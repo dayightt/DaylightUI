@@ -10050,4 +10050,7 @@ L["built in"] = "内置"
 L["no such font"] = "没有此字体"
 L["not the right kind of value"] = "值的类型不正确"
 
+-- Auction House Sell tab: items a vendor pays more for (machine draft, not yet checked by a native speaker).
+L["Vendor %s"] = "商人 %s"
+L["Vendor pays more"] = "商人收购价更高"
 end)

@@ -5080,4 +5080,8 @@ L["Canceled"] = "Annulé"
 L["Won"] = "Remporté"
 L["Outbid"] = "Offre dépassée"
 L["Its player windows, buttons, Compendium, contribute box and dialogs."] = "Ses fenêtres de lecture, boutons, compendium, fenêtre de contribution et dialogues."
+
+-- Auction House Sell tab: items a vendor pays more for (machine draft, not yet checked by a native speaker).
+L["Vendor %s"] = "Marchand %s"
+L["Vendor pays more"] = "Le marchand paie plus"
 end)
