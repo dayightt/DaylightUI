@@ -123,11 +123,13 @@ function Reminder.Bucket()
     return bucketOf(instance())
 end
 
--- A section's gate: left out in a fight when In combat is unticked, else
--- shown unless this place is set to false. A place none lists always shows.
-function Reminder.Shows(where, fighting, state)
+-- A section's gate: when ("out" = out of a fight only, "fight" = only in one,
+-- else always), then shown unless this place is set to false. A place none
+-- lists always shows.
+function Reminder.Shows(where, fighting, state, when)
     if type(where) ~= "table" then where = EMPTY end
-    if fighting and where.in_combat == false then return false end
+    if when == "out" and fighting then return false end
+    if when == "fight" and not fighting then return false end
     local bucket
     if state then bucket = state.bucket else bucket = Reminder.Bucket() end
     if not bucket then return true end
@@ -608,7 +610,8 @@ function Reminder.Collect()
     if fighting then state.secret = true end
     local mine = myClass()
     local grouped = IsInGroup() == true
-    if Reminder.Shows(section("raid").where, fighting, state) then
+    local raid = section("raid")
+    if Reminder.Shows(raid.where, fighting, state, raid.when) then
         raidEntries(state, out, mine, grouped)
         Reminder.giving = grouped and state.giving == true
         for _, fam in ipairs(Data.FAMILIES) do

@@ -171,11 +171,11 @@ T.test("buffs reminder fight: all buffed at the pull, missing after: a plain ico
     stub.LeaveCombat(); stub.secure = false
 end)
 
-T.test("buffs reminder fight: in combat unticked: no raid icon in a fight", function()
+T.test("buffs reminder fight: When = Out of a fight: no raid icon in a fight", function()
     local units = { player = { name = "Me", class = "PRIEST" }, party1 = { name = "War", class = "WARRIOR" } }
     local BL = login(units, { known = { 1243 } })
     plainFortitude(BL)
-    DaylightUI:Set("Buffs", "settings.reminder.raid.where.in_combat", false)
+    DaylightUI:Set("Buffs", "settings.reminder.raid.when", "out")
     BL.Reminder.Refresh(); settle()
     T.truthy(tileOf(BL, "fortitude"), "out of combat: shown")
     stub.EnterCombat()
@@ -183,6 +183,47 @@ T.test("buffs reminder fight: in combat unticked: no raid icon in a fight", func
     stub.RunTimers(); settle()
     T.falsy(tileOf(BL, "fortitude"), "in a fight: gone")
     stub.LeaveCombat()
+end)
+
+T.test("buffs reminder fight: open world with When = Only in a fight: raid icons only while fighting", function()
+    local units = { player = { name = "Me", class = "PRIEST" }, party1 = { name = "War", class = "WARRIOR" } }
+    local BL = login(units, { known = { 1243 } })
+    plainFortitude(BL)
+    DaylightUI:Set("Buffs", "settings.reminder.raid.where.open_world", true)
+    DaylightUI:Set("Buffs", "settings.reminder.raid.when", "fight")
+    BL.Reminder.Refresh(); settle()
+    T.falsy(tileOf(BL, "fortitude"), "out of combat: hidden")
+    stub.EnterCombat()
+    -- The warrior's auras change as the pull starts, before the row looks again.
+    stub.FireEvent("UNIT_AURA", "party1")
+    stub.RunTimers(); settle()
+    T.truthy(tileOf(BL, "fortitude"), "in a fight: shown")
+    stub.LeaveCombat()
+    stub.RunTimers(); settle()
+    T.falsy(tileOf(BL, "fortitude"), "after the fight: hidden again")
+    -- Self buffs and consumables keep showing out of a fight: When is raid buffs' only.
+    T.eq(BL.Reminder.Shows({}, false, nil, nil), true, "a section with no When always shows")
+end)
+
+T.test("buffs reminder fight: a profile with In combat unticked moves to When = Out of a fight", function()
+    local BL = login({ player = { name = "Me", class = "PRIEST" } }, { known = { 1243 } })
+    local p = { modules = { Buffs = { settings = { reminder = { raid = { where = { in_combat = false, dungeon = false } } } } } } }
+    BL.UpgradeReminderWhen(p)
+    local raid = p.modules.Buffs.settings.reminder.raid
+    T.eq(raid.when, "out")
+    T.isnil(raid.where.in_combat, "the old tick is gone")
+    T.eq(raid.where.dungeon, false, "the places stay")
+    -- Ticked (or never touched): nothing saved, When stays Always.
+    local q = { modules = { Buffs = { settings = { reminder = { raid = { where = { in_combat = true } } } } } } }
+    BL.UpgradeReminderWhen(q)
+    T.isnil(q.modules.Buffs.settings.reminder.raid.when)
+    T.isnil(q.modules.Buffs.settings.reminder.raid.where.in_combat)
+    -- The active profile, defaults already copied in.
+    local live = { modules = { Buffs = { settings = { reminder = { raid = { when = "always", where = { in_combat = false } } } } } } }
+    BL.UpgradeReminderWhen(live)
+    T.eq(live.modules.Buffs.settings.reminder.raid.when, "out", "with the default copied in")
+    BL.UpgradeReminderWhen({ modules = {} })
+    BL.UpgradeReminderWhen({})
 end)
 
 T.test("buffs reminder fight: a second buff of yours (Fortitude and Spirit) gets its own icon out of combat; in a fight only the bound one", function()

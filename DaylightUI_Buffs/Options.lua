@@ -469,14 +469,10 @@ local function switchMenu(label, desc, keys, values, isOn, flip, summary, hidden
         height = function() return 36 end }
 end
 
-local PLACES = { open_world = "Open world", dungeon = "Dungeons", raid = "Raids", in_combat = "In combat" }
-local function whereRow(sectionKey, label, withCombat)
+local PLACES = { open_world = "Open world", dungeon = "Dungeons", raid = "Raids" }
+local function whereRow(sectionKey, label)
     local path = R .. sectionKey .. ".where."
-    local function keys()
-        local k = { "open_world", "dungeon", "raid" }
-        if withCombat then k[#k + 1] = "in_combat" end
-        return k
-    end
+    local function keys() return { "open_world", "dungeon", "raid" } end
     local function on(key) return DaylightUI:Get(BL.MODULE, path .. key) ~= false end
     return switchMenu(label, "Where this section's icons show. Battlegrounds and arenas always show them.", keys,
         function() local v = {} for _, k in ipairs(keys()) do v[k] = L[PLACES[k]] end return v end,
@@ -620,7 +616,10 @@ local RAID_NAMES = { fortitude = "Power Word: Fortitude", wild = "Mark of the Wi
 
 local function reminderRaid()
     local rows = {
-        whereRow("raid", "Raid buffs: where to show", true),
+        whereRow("raid", "Raid buffs: where to show"),
+        rDrop("raid.when", "Raid buffs: when to show",
+            { always = "Always", out = "Out of a fight", fight = "Only in a fight" }, { "always", "out", "fight" },
+            "Only in a fight hides them until a fight starts, where you showed them. Icons that first appear in a fight can't be clicked."),
         rToggle("raid.others", "Others are missing my buff",
             "A raid buff you can give shows while someone in your group lacks it, with how many have it. When off, it shows only while you lack it."),
         rToggle("raid.mine", "I'm missing others' buffs",

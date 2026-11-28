@@ -120,7 +120,8 @@ BL.DEFAULTS = {
         -- ReminderRow.lua draws them). Three sections like EllesmereUI's buff
         -- reminders, with its defaults: raid buffs, your own buffs and
         -- consumables. Each section says where it shows: a place set to false
-        -- is left out (open_world, dungeon, raid, and in_combat for raid buffs).
+        -- is left out (open_world, dungeon, raid). Raid buffs also say when:
+        -- always, out of a fight only ("out") or only in one ("fight").
         reminder = {
             enabled = true, cursor = false, cursorCombat = false, tooltips = true, picker = false,
             size = 40, shape = "none", zoom = 7, crop = 10, grow = "CENTER", strata = "MEDIUM", gap = 14,
@@ -135,7 +136,7 @@ BL.DEFAULTS = {
             -- Weapon picks per class: mhImbue, ohImbue, mhTemp, ohTemp (nil = Auto).
             hands = {},
             raid = {
-                where = { open_world = false }, others = true, mine = false, sound = "none",
+                where = { open_world = false }, when = "always", others = true, mine = false, sound = "none",
                 on = { fortitude = true, wild = true, intellect = true, spirit = true, shout = true },
                 blessings = true, shadow = true,
             },
@@ -219,9 +220,26 @@ setmetatable(BL, { __index = function(_, key)
     return db
 end })
 
+-- Raid buffs' old In combat tick, unticked, meant "not in a fight": that is
+-- When = Out of a fight now. Safe to run any number of times.
+-- p is a profile's data { modules = {...} }, saved values over the defaults.
+function BL.UpgradeReminderWhen(p)
+    local m = type(p) == "table" and type(p.modules) == "table" and p.modules.Buffs
+    local s = type(m) == "table" and m.settings
+    local r = type(s) == "table" and s.reminder
+    local raid = type(r) == "table" and r.raid
+    local where = type(raid) == "table" and raid.where
+    if type(where) ~= "table" or where.in_combat == nil then return end
+    -- The live table already holds the default "always" copied in.
+    if where.in_combat == false and (raid.when == nil or raid.when == "always") then raid.when = "out" end
+    where.in_combat = nil
+end
+DUI.DB.RegisterUpgrade(BL.UpgradeReminderWhen)
+
 -- Called when the module is enabled: seeds the categories the first time.
 function BL.UseModule(mod)
     BL.module = mod
+    DUI.SafeCall(BL.UpgradeReminderWhen, DUI.DB.Active())
     if BL.Categories and BL.Categories.Seed then BL.Categories.Seed() end
     BL.Fire("DB_READY")
 end
