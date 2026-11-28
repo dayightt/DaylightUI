@@ -14,6 +14,7 @@ DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Buffs", "Missing raid buff reminders can show only in a fight, or only out of one, wherever you've turned them on" },
     }, fixed = {
+        { "Loot rolls", "A loot roll card no longer stays stuck on screen after your group breaks up" },
         { "Swing timer", "Stays up while you're auto-attacking, even when a swing is late because your target stepped out of reach" },
         { "Bar animations", "No more hard white line on the end of the bar: the end now glows softly in the bar's own color" },
         { "DoT shade", "The dark line where your DoTs' damage stops stays inside the target's health, instead of floating on the missing part" },

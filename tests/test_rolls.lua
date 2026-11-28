@@ -1094,6 +1094,36 @@ T.test("rolls stack: leaving the group ends every roll and its card leaves", fun
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The group breaks up while the client still counts you in it when GROUP_LEFT
+-- comes: the roster clears only with the update after it.
+T.test("rolls stack: a group that breaks up ends the roll once the roster clears", function()
+    local S, RW = rollsLogin()
+    local id = RW.Drop({ name = "Demonic Rune", link = RING, players = SEVEN })
+    cardFor(S, id).buttons.pass:Click()
+    stub.FireEvent("GROUP_LEFT", 1, "Party-1")      -- still listed as grouped
+    stub.SetGroup(false)
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    T.eq(S.RollData.drops[id].done, true, "the roll ended")
+    T.eq(cardFor(S, id).sum:GetText(), S.RollCard.TEXT.leftGroup)
+    tick(S, S.RollStack.Settings().linger + 0.5)
+    T.isnil(next(S.RollData.drops), "no card stays")
+end)
+
+-- The dungeon's group ends while you're still in your own party: its rolls die
+-- with it, even though IsInGroup() with no category still says yes.
+T.test("rolls stack: leaving the instance group ends its rolls while a home party remains", function()
+    local S, RW = rollsLogin()
+    local id = RW.Drop({ name = "Demonic Rune", link = RING, players = SEVEN })
+    cardFor(S, id).buttons.pass:Click()
+    local real = _G.IsInGroup
+    _G.IsInGroup = function(category) return category ~= 2 end
+    stub.FireEvent("GROUP_LEFT", 2, "Party-2")
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    _G.IsInGroup = real
+    T.eq(S.RollData.drops[id].done, true, "the roll ended")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rolls data: after leaving the group a reload brings no roll back", function()
     local S, RW = rollsLogin()
     RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })

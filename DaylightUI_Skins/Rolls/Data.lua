@@ -407,9 +407,18 @@ function RollData.AllCancel(now)
 end
 
 -- You left the group: no pick or winner will come for any roll, so each one
--- ends now instead of waiting out its timer.
-function RollData.LeftGroup(now)
-    if grouped() then return end
+-- ends now instead of waiting out its timer. category is the group GROUP_LEFT
+-- named: leaving a dungeon's group ends its rolls even while your own party
+-- stays. Without one (a roster update), only being out of every group counts,
+-- which also catches a group that broke up while the client still listed you
+-- in it when GROUP_LEFT came.
+function RollData.LeftGroup(now, category)
+    if not next(RollData.drops) then return end
+    if category and type(IsInGroup) == "function" then
+        if IsInGroup(category) == true then return end
+    elseif grouped() then
+        return
+    end
     for id, drop in pairs(RollData.drops) do
         if not drop.done then
             drop.leftGroup = true
@@ -619,7 +628,10 @@ function RollData.Wire()
         if rollID then RollData.Cancel(rollID) end
     end)
     DUI.RegisterEvent("CANCEL_ALL_LOOT_ROLLS", function() RollData.AllCancel(GetTime()) end)
-    DUI.RegisterEvent("GROUP_LEFT", function() RollData.LeftGroup(GetTime()) end)
+    DUI.RegisterEvent("GROUP_LEFT", function(_, category)
+        RollData.LeftGroup(GetTime(), num(category))
+    end)
+    DUI.RegisterEvent("GROUP_ROSTER_UPDATE", function() RollData.LeftGroup(GetTime()) end)
     DUI.RegisterEvent("MAIN_SPEC_NEED_ROLL", function(_, rollID, roll)
         rollID = num(rollID)
         if rollID then RollData.NeedRoll(rollID, num(roll)) end
