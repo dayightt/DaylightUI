@@ -429,6 +429,36 @@ T.test("Molten's and Cinders' ends glow softly, never washing the end out", func
     end
 end)
 
+-- The line on the end is a soft edge in the bar's own color, fading back
+-- from the end, never a hard white rule (on a dark fill a white line read as
+-- a scratch across the bar).
+T.test("the soft styles' end line is a soft edge in the bar's color, not a white rule", function()
+    for _, key in ipairs(SOFT) do
+        for _, reverse in ipairs({ false, true }) do
+            local DUI, bar, _, read = setup({ style = key }, 240, 30)
+            bar:SetReverseFill(reverse)
+            DUI.Style.NoteFill(bar:GetStatusBarTexture(), { 0.5, 0.1, 0.02 }, { 0.9, 0.35, 0.1 })
+            DUI.BarFx.Track(bar, "health", nil, "player", nil, read)
+            DUI.BarFx.Apply(bar)
+            local where = key .. (reverse and ", filling left" or "")
+            local line
+            for _, r in ipairs(lights(bar)) do
+                if r:GetTexture() == DUI.BarFx.WHITE then line = r end
+            end
+            T.truthy(line, where .. ": has its end line")
+            local g = line and line.__gradient
+            T.truthy(g, where .. ": the line fades instead of one flat color")
+            if g then
+                local back, front = g[2], g[3]
+                if reverse then back, front = front, back end
+                T.near(back.a, 0, 0.001, where .. ": clear on the side away from the end")
+                T.truthy(front.a <= 0.6, where .. ": soft at the end, not full strength")
+                T.truthy(front.b < 0.6, where .. ": keeps the fill's hue, not white")
+            end
+        end
+    end
+end)
+
 -- Seen in game: a thin line of the fill showed along the top of Slosh's dark
 -- surface. The cut that keeps a light inside its bar was the game's 8 x 8
 -- white square stretched over the bar, and the client blurs a stretched
@@ -475,4 +505,89 @@ T.test("Flip direction turns Slosh's and Molten's drift around, on bars filling 
             end
         end
     end
+end)
+
+-- Slosh's water only: above the waterline the fill is cut away, so the bar's
+-- own empty part shows there, whatever its texture or color.
+local function cutOn(tex, file)
+    for i = 1, tex:GetNumMaskTextures() do
+        local m = tex:GetMaskTexture(i)
+        if m and m:GetTexture() == file then return m end
+    end
+end
+
+T.test("Slosh cuts the fill above the water, so the bar's empty part shows there", function()
+    local DUI, bar, cfg, read = setup({ style = "slosh", react = true }, 240, 30)
+    local BarFx = DUI.BarFx
+    local fill = bar:GetStatusBarTexture()
+    BarFx.Track(bar, "health", nil, "player", nil, read)
+    local cut = cutOn(fill, BarFx.CUT)
+    T.truthy(cut, "the fill wears the cut")
+    local surface = find(bar, media("surface"))
+    T.truthy(surface, "the waterline")
+    T.isnil(cutOn(surface, BarFx.CUT), "the line sits on the cut, never cut by it")
+    for _, r in ipairs(patterns(bar)) do T.truthy(cutOn(r, BarFx.CUT), "the light inside stays under the water") end
+    -- The cut and the line are one flipbook frame for frame, laid the same way.
+    local anims = {}
+    for _, g in ipairs({ bar:GetAnimationGroups() }) do
+        for _, a in ipairs({ g:GetAnimations() }) do
+            if a:GetObjectType() == "FlipBook" then anims[a:GetTarget()] = { g, a } end
+        end
+    end
+    T.truthy(anims[cut] and anims[surface], "both play")
+    T.eq(anims[cut][1], anims[surface][1], "in one group, so they never drift apart")
+    T.truthy(anims[cut][1]:IsPlaying(), "playing")
+    T.eq(anims[cut][2]:GetFlipBookFrames(), anims[surface][2]:GetFlipBookFrames())
+    T.eq(anims[cut][2]:GetDuration(), anims[surface][2]:GetDuration())
+    T.eq(cut:GetWidth(), surface:GetWidth(), "as wide as the line")
+    T.eq(cut:GetWidth(), 240, "as long as the bar")
+    local p1, rel, p2, _, y = cut:GetPoint(1)
+    T.eq(rel, fill); T.eq(p1, "TOPRIGHT"); T.eq(p2, "TOPRIGHT")
+    T.eq(y, select(5, surface:GetPoint(1)), "from the same height as the line")
+    T.truthy(cut:GetHeight() >= 30 + 2 * y, "covering the whole fill even tipped")
+    -- A hit tips the cut with the line.
+    BarFx.Kick(bar, -1)
+    run(DUI, 0.1)
+    for i = 1, 4 do
+        T.eq(((cut.__vertexOffsets or {})[i] or { 0, 0 })[2], ((surface.__vertexOffsets or {})[i] or { 0, 0 })[2], "tipped together")
+    end
+    T.truthy(((cut.__vertexOffsets or {})[3] or { 0, 0 })[2] < 0, "the end down")
+    run(DUI, 1.5)
+    -- Another style: the fill is whole again.
+    cfg.style = "molten"
+    BarFx.Apply(bar)
+    T.isnil(cutOn(fill, BarFx.CUT), "off the fill with another style")
+    for _, r in ipairs(lights(bar)) do T.isnil(cutOn(r, BarFx.CUT), "and off every layer") end
+    cfg.style = "slosh"
+    BarFx.Apply(bar)
+    T.truthy(cutOn(fill, BarFx.CUT), "back with Slosh")
+    -- Secret colors keep the plain fill, whole.
+    local sv = stub.Secret(0.5)
+    DUI.Style.NoteFillRGB(fill, sv, sv, sv)
+    T.isnil(cutOn(fill, BarFx.CUT), "a plain fill stays whole")
+end)
+
+-- The bar's own shape comes first: a fill cut at both ends keeps them, and
+-- an angle added after Slosh takes the cut's place, never a fourth mask.
+T.test("Slosh's cut gives way to the bar's own shape", function()
+    local DUI, bar, _, read = setup({ style = "slosh" }, 240, 30)
+    local BarFx, Style = DUI.BarFx, DUI.Style
+    local fill = bar:GetStatusBarTexture()
+    Style.AngleFill(bar, nil)
+    local holder = CreateFrame("Frame", nil, UIParent)
+    holder:SetSize(240, 30)
+    Style.Shell(holder)
+    Style.Slant(holder, "both", 8)
+    Style.Clip(holder, fill, "inner")
+    Style.LayoutSlant(holder)
+    local ends = fill:GetNumMaskTextures()
+    T.eq(ends, 2, "cut at both ends")
+    BarFx.Track(bar, "health", nil, "player", nil, read)
+    T.truthy(cutOn(fill, BarFx.CUT), "room for the cut")
+    Style.AngleFill(bar, "right", 8)
+    T.eq(fill:GetNumMaskTextures(), 3, "never a fourth")
+    T.truthy(Style.GetFillMask(bar).added, "the angled end is on")
+    T.isnil(cutOn(fill, BarFx.CUT), "the cut made room for it")
+    for _, r in ipairs(lights(bar)) do T.truthy(r:GetNumMaskTextures() <= 3, "no layer takes a fourth") end
+    T.eq(BarFx.StyleOf(bar), "slosh", "the water still shows")
 end)

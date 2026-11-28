@@ -188,6 +188,12 @@ local function layPatterns(s, p, h, thin, left)
     end
 end
 
+-- The line on the end: a soft edge in the bar's own color, clear where it
+-- starts and lit at the end, as on Embers and the Pixel styles.
+local function endLine(p)
+    if p.lineColor then BarFx.SoftLine(p.line, p.lineColor, BarFx.LINE_ALPHA * (p.alpha or 1), p.flipped) end
+end
+
 -- The end Molten and Cinders share: a glow reaching back from it, a bloom on
 -- it and a bright line along it. Sheen and shade lie over the whole fill.
 local function softEnd(p, s, subs)
@@ -207,7 +213,8 @@ local function layEnd(s, p, h, side, cut, under, thin, left, glowSpan)
     local px = DUI.Pixel.Px(s.bar, 1)
     Pin(p.glow, fill, side, h * glowSpan)
     Pin(p.bloom, fill, side, h * (BarFx.BLOOM_SPAN + (p.boost.bloom or 0)))
-    Pin(p.line, fill, side, thin and px or 2 * px)
+    Pin(p.line, fill, side, thin and 2 * px or 3 * px)
+    endLine(p)
     for _, t in ipairs(p.pinned) do Lean(t, side, cut, under) end
 end
 
@@ -226,6 +233,7 @@ local function light(p)
         if c == BLACK then v = math.min(BarFx.SHADE_MAX, v) end
         t:SetVertexColor(c[1], c[2], c[3], v)
     end
+    endLine(p)
     if p.h and p.bloom then p.bloom:SetWidth(p.h * (BarFx.BLOOM_SPAN + (p.boost.bloom or 0))) end
 end
 
@@ -266,34 +274,35 @@ local function band(s, p, k)
 end
 
 -- ---- Slosh ----
--- Water: soft light drifting inside, a waterline near the top with the empty
--- bar's dark above it, a line down the end. A hit tips the surface (the end
--- down) and dims the water a moment; a heal tips it the other way and runs a
--- band of light along it. The surface is a flipbook (its two ripples run
--- opposite ways, which no single scroll can do), in pieces chained back from
--- the end so none reaches past it.
+-- Water: soft light drifting inside, a waterline near the top, a line down
+-- the end. Above the water the fill is cut away, so the bar's own empty part
+-- shows there, whatever it looks like. A hit tips the surface (the end down)
+-- and dims the water a moment; a heal tips it the other way and runs a band of
+-- light along it. The surface is a flipbook (its two ripples run opposite
+-- ways, which no single scroll can do) as long as the bar, laid back from the
+-- end. The cut is a second flipbook, frame for frame the same line, worn by
+-- the fill as a spare mask (Style.SpareMask): a fill already cut at both ends
+-- and angled has no room for it and keeps its top, with the waterline over it.
 local SURFACE_ROWS = 40 / 64             -- a frame's height in bar heights: 18.75 px on a 30 px bar
-local SURFACE_ROOM = 4 / 30              -- room above the bar's top for the surface to tip down
+local SURFACE_ROOM = 4 / 30              -- room above (and, for the cut, below) the bar for the surface to tip
+local CUT_ROWS = 38 / 30                 -- the cut's frame: the bar and that room on both sides
+BarFx.CUT = M .. "barfx-cut.png"
+BarFx.CUT_COLS = 8
 BarFx.SLOSH_TIP = 4                      -- px a hit tips the end down, on a 30 px bar
 BarFx.SLOSH_HEAL_TIP = 3.4
-BarFx.SLOSH_PIECES = 2
 
 local function tilt(s, p, v)
     p.tip = v
     local w, h = s.bar:GetWidth(), s.bar:GetHeight()
-    if type(w) ~= "number" or w <= 0 or not p.pieceW then return end
+    if type(w) ~= "number" or w <= 0 then return end
     local room = SURFACE_ROOM * h
     -- v is how far the end moves up (down when below 0); the far side moves
-    -- the other way, the slope measured over the bar's width.
-    local function at(e)
-        local d = v * (1 - 2 * e / w)
-        return math.max(-room, math.min(room, d))
-    end
-    for i, t in ipairs(p.surface) do
-        local near, far = at((i - 1) * p.pieceW), at(i * p.pieceW)
-        -- Corners: 1 top left, 2 bottom left, 3 top right, 4 bottom right.
-        local l, r = far, near
-        if p.flipped then l, r = near, far end
+    -- the other way. The line and its cut tip together.
+    local near, far = math.max(-room, math.min(room, v)), math.max(-room, math.min(room, -v))
+    -- Corners: 1 top left, 2 bottom left, 3 top right, 4 bottom right.
+    local l, r = far, near
+    if p.flipped then l, r = near, far end
+    for _, t in ipairs({ p.surface, p.cut }) do
         t:SetVertexOffset(1, 0, l); t:SetVertexOffset(2, 0, l)
         t:SetVertexOffset(3, 0, r); t:SetVertexOffset(4, 0, r)
     end
@@ -308,13 +317,17 @@ BarFx.Add("slosh", function() return L["Slosh"] end, {
         p.depth = over(p, s, sub + 2, "BLEND", BarFx.DEPTH)
         p.dim = over(p, s, sub + 3, "BLEND")
         p.band = over(p, s, sub + 4, "ADD", BarFx.BAND)
-        p.surface = {}
         local g = group(p, s)
-        for i = 1, BarFx.SLOSH_PIECES do
-            p.surface[i] = pinned(p, s, sub + 5, BarFx.SURFACE)
-            p.surface[i]:SetBlendMode("BLEND")
-            flipbook(g, p.surface[i], BarFx.SURFACE_LOOP, BarFx.SURFACE_FRAMES, BarFx.SHEET_COLS)
-        end
+        p.surface = pinned(p, s, sub + 5, BarFx.SURFACE)
+        p.surface:SetBlendMode("BLEND")
+        -- The line sits on the cut, so it never wears it.
+        Style.SkipSpare(p.surface)
+        flipbook(g, p.surface, BarFx.SURFACE_LOOP, BarFx.SURFACE_FRAMES, BarFx.SHEET_COLS)
+        p.cut = s.bar:CreateMaskTexture()
+        p.cut:SetTexture(BarFx.CUT, "CLAMP", "CLAMP")
+        p.cut:SetSnapToPixelGrid(false)
+        p.cut:SetTexelSnappingBias(0)
+        flipbook(g, p.cut, BarFx.SURFACE_LOOP, BarFx.SURFACE_FRAMES, BarFx.CUT_COLS)
         p.line = pinned(p, s, sub + 6, BarFx.WHITE)
         return p
     end,
@@ -323,27 +336,31 @@ BarFx.Add("slosh", function() return L["Slosh"] end, {
         local side, cut, under, thin, left = endOf(bar, h)
         p.h, p.flipped = h, left
         layPatterns(s, p, h, thin, left)
-        -- Two pieces, each one repeat (8 heights) or half the bar, whichever is
-        -- longer, chained back from the end; past the bar's start they're cut.
-        p.pieceW = math.max(8 * h, w / BarFx.SLOSH_PIECES)
-        local back = left and 1 or -1
-        for i, t in ipairs(p.surface) do
+        -- As long as the bar, back from the end: it covers any fill, and past
+        -- the bar's start it's cut. The cut reaches the same way, a little
+        -- above and below the bar so a tipped surface still covers the fill.
+        for t, rows in pairs({ [p.surface] = SURFACE_ROWS, [p.cut] = CUT_ROWS }) do
             t:ClearAllPoints()
-            local x = back * (i - 1) * p.pieceW
-            t:SetPoint("TOP" .. side, fill, "TOP" .. side, x, SURFACE_ROOM * h)
-            t:SetSize(p.pieceW, SURFACE_ROWS * h)
+            t:SetPoint("TOP" .. side, fill, "TOP" .. side, 0, SURFACE_ROOM * h)
+            t:SetSize(w, rows * h)
         end
         local px = DUI.Pixel.Px(bar, 1)
-        Pin(p.line, fill, side, thin and px or 2 * px)
+        Pin(p.line, fill, side, thin and 2 * px or 3 * px)
+        endLine(p)
         Lean(p.line, side, cut, under)
         tilt(s, p, p.tip or 0)
     end,
-    show = playing,
+    show = function(s, p, on)
+        if not on then Style.SpareMask(s.bar:GetStatusBarTexture(), nil) end
+        playing(s, p, on)
+    end,
     paint = function(s, p, lo, hi, alpha)
         -- A fill whose colors are secret keeps its plain look.
         if not hi then return false end
+        Style.SpareMask(s.bar:GetStatusBarTexture(), p.cut)
         masks(s, p)
         p.alpha = alpha
+        p.lineColor = Mix(hi, WHITE, 0.3)
         p.dim:SetVertexColor(0, 0, 0, 0)
         p.rest = {
             [p.patterns[1].tex] = { WHITE, 0.50 },
@@ -351,9 +368,8 @@ BarFx.Add("slosh", function() return L["Slosh"] end, {
             [p.depth] = { WHITE, 1 },
             [p.dim] = { BLACK, 0, "dim" },
             [p.band] = { WHITE, 0, "band" },
-            [p.line] = { WHITE, 0.85 },
         }
-        for _, t in ipairs(p.surface) do p.rest[t] = { WHITE, 1 } end
+        p.rest[p.surface] = { WHITE, 1 }
         light(p)
     end,
     kick = function(s, p, dir, size)
@@ -400,6 +416,7 @@ BarFx.Add("molten", function() return L["Molten"] end, {
         masks(s, p)
         local hot = hotOf(hi)
         p.alpha = alpha
+        p.lineColor = Mix(hi, WHITE, 0.3)
         p.rest = {
             [p.patterns[1].tex] = { WHITE, 1 },   -- the crust is black in the image
             [p.patterns[2].tex] = { hot, 0.50, "seams" },
@@ -409,7 +426,6 @@ BarFx.Add("molten", function() return L["Molten"] end, {
             [p.glow] = { hot, 0.20, "glow" },
             [p.bloom] = { hot, 0.30 },
             [p.band] = { hot, 0, "band" },
-            [p.line] = { Mix(hot, WHITE, 0.5), 0.95 },
         }
         light(p)
     end,
@@ -454,13 +470,13 @@ BarFx.Add("cinders", function() return L["Cinders"] end, {
         masks(s, p)
         local hot = hotOf(hi)
         p.alpha = alpha
+        p.lineColor = Mix(hi, WHITE, 0.3)
         p.rest = {
             [p.depth] = { WHITE, 1 },
             -- The end at half the mock-up's light, like Molten's.
             [p.glow] = { hot, 0.21, "glow" },
             [p.motes] = { hot, BarFx.MOTES_REST, "motes" },
             [p.bloom] = { hot, 0.30 },
-            [p.line] = { Mix(hot, WHITE, 0.5), 0.95 },
         }
         light(p)
     end,
