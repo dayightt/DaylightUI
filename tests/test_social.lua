@@ -1653,6 +1653,11 @@ T.test("social: the status row keeps its line under the tabs when the tabs leave
             end
         end
     end
+    -- The status text is centered on the dot: the dot's middle sits half a line
+    -- under the spot the text's top needs, below a picked tab's underline.
+    local point, rel, relPoint, _, y = f.statusDot:GetPoint(1)
+    T.eq(point, "LEFT"); T.eq(rel, f.sub); T.eq(relPoint, "TOPLEFT")
+    T.truthy(y <= -3 - DaylightUI.Social.Window.STATUS_DROP - DaylightUI.Style.SIZE.small / 2, "the text's top clears the tabs: " .. y)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     clean()
 end)

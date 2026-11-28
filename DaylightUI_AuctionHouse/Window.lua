@@ -40,7 +40,7 @@ Main.TABS = {
     { id = "auctions", text = L["My auctions"] },
 }
 Main.MONEY_X = -6           -- lines up with the X's icon, not its wider click box
-Main.MONEY_Y = 1            -- up from the X's bottom onto the sub line's row
+Main.MONEY_Y = -Win.UNDER_TABS_GAP   -- under the X, clear of the picked tab's underline
 Main.AGE_TICK = 60          -- seconds between repaints of the sub line's age while open
 Main.SEP = "  \194\183  "   -- "  ·  " between the sub line's parts
 Main.LINK_BUSY = 0.35       -- the Full scan link while a scan runs

@@ -25,6 +25,9 @@ Win.MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 Win.COMPACT = 36   -- compact header height, title row only (bags)
 Win.CLOSE_X = -9
 Win.TITLE_Y = -12
+-- Room between the header tabs' row (a picked tab's underline is its bottom edge)
+-- and anything placed right under it.
+Win.UNDER_TABS_GAP = 3
 
 -- Compact headers center the close button on the title. Full headers put it
 -- a bit lower, between the title and sub line.

@@ -346,6 +346,9 @@ T.test("ah window: your gold shows at the right of the sub line and follows it",
     frame(A)
     local f = A.Window.frame
     T.truthy(plain(f.money):find("12", 1, true), plain(f.money))
+    local _, rel, relPoint, _, y = f.money:GetPoint(1)
+    T.eq(rel, f.close); T.eq(relPoint, "BOTTOMRIGHT")
+    T.truthy(y <= -DaylightUI.Win.UNDER_TABS_GAP, "under the tab row, clear of a picked tab's underline: " .. y)
     gold = 223456
     stub.FireEvent("PLAYER_MONEY")
     for _ = 1, 10 do

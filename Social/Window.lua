@@ -147,9 +147,10 @@ local function makeStatus(f)
     f.statusDot:SetTexture(DUI.MEDIA .. "shape-circle.png")
     f.statusDot:SetSize(7, 7)
     -- The row runs under the header tabs, whose underline sits at their bottom edge
-    -- (about 3 px into a normal sub line): it hangs that much lower so a picked tab's
-    -- line never crosses the BattleTag, and still clears the header's rule.
-    f.statusDot:SetPoint("TOPLEFT", f.sub, "TOPLEFT", 0, -3 - Social.STATUS_DROP)
+    -- (about 3 px into a normal sub line): its text hangs that much lower so a picked
+    -- tab's line never crosses the BattleTag. The text is centered on the dot, so the
+    -- dot's middle goes half a line below where the text's top should be.
+    f.statusDot:SetPoint("LEFT", f.sub, "TOPLEFT", 0, -3 - Social.STATUS_DROP - Style.SIZE.small / 2)
     f.status = DUI.Widgets.Link(f, Style.SIZE.small)
     f.status:SetPoint("LEFT", f.statusDot, "RIGHT", 5, 0)
     f.status:SetScript("OnClick", function(self) Social.StatusMenu(self) end)

@@ -16,10 +16,12 @@ DUI.PatchNotes = {
         { "Nameplates", "Both ends of the health bar can be angled either way, or straight, like the other bars (General page)" },
         { "Unit frames", "The player frame's buffs can show only the ones you cast yourself (Player page, Buffs)" },
         { "Unit frames", "Each frame can lean its angled ends at its own angle, or keep following the shared Slant angle. A cast bar under its frame can have its own angle and end shapes too" },
+        { "World map", "Dungeon and raid entrances show their level range when you hover them (thanks Ángel)" },
     }, changed = {
         { "Bar animations", "Slosh colors only the water: above the waves you now see the bar's own background" },
         { "Cooldown Manager", "Keybinds find spells inside your macros: a spell behind a modifier, in a cast sequence or on a second line shows the macro's key" },
     }, fixed = {
+        { "Auction House", "Your gold under the tabs, and the status line in the Social window, no longer touch the picked tab's underline" },
         { "Chat", "Clicking a profession or recipe link in chat opens it every time, even when the click lands just beside the link" },
         { "Unit frames", "The gold and silver dragon around an elite's portrait no longer shows a thin line of its own beside the ring" },
         { "Proc Alerts", "Missile Barrage lights up even when Clearcasting procs at the same time" },
@@ -28,6 +30,10 @@ DUI.PatchNotes = {
         { "Cooldown Manager", "A Beast Mastery hunter's Frenzy shows when your pet gets it: before, it never lit up" },
         { "Bar animations", "An empty rage or power bar angled at both ends no longer shows a bright line at its end with Embers, Comet or the other glowing styles" },
         { "Bar textures", "Glass, Silk and the other Daylight UI textures on a gradient bar no longer leave a dark box past its angled end" },
+        { "Tooltip", "In a fight, hovering an object right after a creature no longer shows an empty box under the name (thanks Matt)" },
+        { "Social", "Friend and recent ally tooltips show everything, with nothing cut off (thanks Ángel)" },
+        { "Action bars", "The shaman totem bar's backdrop fits its buttons, and its slots, totem list and arrows look like your action bars (thanks Pinno)" },
+        { "Translations", "The newest settings in Simplified Chinese (thanks Levis)" },
     } },
     { version = "2.4.3", date = "2026-11-27", summary = "Bar animations that run either way, angled ends you can set on every bar, and a mailbox and spellbook that do everything the game's own do.", new = {
         { "Bar animations", "Flip direction: any bar animation can run the other way along the bar" },
