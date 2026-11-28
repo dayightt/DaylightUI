@@ -4756,10 +4756,12 @@ end
 -- The picked color (Ghost color: One color), which takes no lift, or the
 -- bar's colors as last painted: the color its painter gave the ghost (st.r,
 -- g, b), the sweep's middle, the fill's pair, or a color the client keeps
--- secret, passed straight back. A faded ghost stays clear until the next hit.
-local function paintGhost(st)
-    if st.fading or st.clear then return end
-    local bar, t, a = st.bar, st.tex, ghostAlpha()
+-- secret, passed straight back. k: how far a fade has left it (1 when
+-- unfaded). The alpha always rides in the color, since the client drops
+-- SetAlpha on a texture wearing a gradient.
+local function paintGhost(st, k)
+    local bar, t = st.bar, st.tex
+    local a = ghostAlpha() * (k or 1)
     local own = ghostOwnColor()
     st.lift:SetVertexColor(1, 1, 1, own and 0 or a * UF.GHOST_LIFT)
     if own then
@@ -4784,18 +4786,19 @@ local function paintGhost(st)
     end
 end
 
--- After a paint of the bar (UF.PaintHealth, UF.PaintPower).
+-- After a paint of the bar (UF.PaintHealth, UF.PaintPower). A fading ghost
+-- takes the new colors at its next fade step; a clear one at its next hit.
 function UF.PaintGhost(bar)
     local st = bar.ghost
-    if st and st.on then paintGhost(st) end
+    if st and st.on and not (st.fading or st.clear) then paintGhost(st) end
 end
 
--- Clear until the next hit. The helper's new value draws a frame late, so a
+-- Hidden until the next hit. The helper's new value draws a frame late, so a
 -- ghost lit again now would flash at its old size.
 local function clearGhost(st)
     st.fading, st.clear = nil, true
-    st.tex:SetAlpha(0)
-    st.lift:SetAlpha(0)
+    st.tex:Hide()
+    st.lift:Hide()
 end
 
 local function stopGhost(st)
@@ -4823,12 +4826,7 @@ local function drainGhost(st)
     st.holding = nil
     if UF.colors and UF.colors.ghostDrain == "fade" then
         st.fading = true
-        local a = ghostAlpha()
-        local lift = ghostOwnColor() and 0 or a * UF.GHOST_LIFT
-        Motion.Tween(st, 1, 0, UF.GHOST_FADE, function(k)
-            st.tex:SetAlpha(a * k)
-            st.lift:SetAlpha(lift * k)
-        end, function()
+        Motion.Tween(st, 1, 0, UF.GHOST_FADE, function(k) paintGhost(st, k) end, function()
             clearGhost(st)
             st.helper:SetValue(st.to)
             demoLater(st)
@@ -4841,6 +4839,8 @@ end
 
 function holdGhost(st)
     st.holding, st.fading, st.clear = true, nil, nil
+    st.tex:Show()
+    st.lift:Show()
     paintGhost(st)
     layGhost(st)
     Motion.Tween(st, 0, 1, ghostDelay(), nil, function() drainGhost(st) end)

@@ -290,6 +290,9 @@ end
 local function held(st) return stub.Plain(st.helper:GetValue()) end
 -- The alpha the ghost was painted with, one color or its gradient pair.
 local function painted(t) return t.__vertex and t.__vertex[4] or t.__gradient[2].a end
+-- How solid the ghost shows: hidden is 0, and the client drops SetAlpha on a
+-- texture wearing a gradient, so its colors' alpha is what shows.
+local function seen(t) return t:IsShown() and painted(t) or 0 end
 
 local function ghostFrame(which, drain)
     local f, ns = make(PLAYER, { width = 220, height = 48, powerHeight = 10, showName = true, showPercent = true })
@@ -398,11 +401,11 @@ T.test("fade: the ghost fades where it is, then the helper takes the value", fun
     motion(0.85)
     T.eq(held(st), 8, "still there, fading")
     motion(ns.UF.GHOST_FADE / 2)
-    T.truthy(st.tex.__alpha < ns.UF.colors.ghostAlpha, "fading")
+    T.truthy(seen(st.tex) < ns.UF.colors.ghostAlpha, "fading")
     motion(ns.UF.GHOST_FADE)
     T.eq(held(st), 5)
     T.isnil(st.helper.__interp, "taken at once, under the fill")
-    T.eq(st.tex.__alpha, 0, "stays clear until the next drop")
+    T.eq(seen(st.tex), 0, "stays clear until the next drop")
     stub.units.player.health = 3
     ns.UF.UpdateHealth(f)
     T.near(painted(st.tex), ns.UF.colors.ghostAlpha, nil, "lit again by the next drop")
@@ -413,7 +416,13 @@ local function watchGhost(st)
     local log, alpha = {}, nil
     local tex, h = st.tex, st.helper
     local sa, sv, sg, hv = tex.SetAlpha, tex.SetVertexColor, tex.SetGradient, h.SetValue
-    tex.SetAlpha = function(self, a) alpha = a; return sa(self, a) end
+    local hide, show = tex.Hide, tex.Show
+    tex.SetAlpha = function(self, a)
+        if not self.__gradient then alpha = a end
+        return sa(self, a)
+    end
+    tex.Hide = function(self) alpha = 0; return hide(self) end
+    tex.Show = function(self) show(self); alpha = painted(self) end
     tex.SetGradient = function(self, o, lo, hi) alpha = hi.a; return sg(self, o, lo, hi) end
     tex.SetVertexColor = function(self, r, g, b, a) alpha = a; return sv(self, r, g, b, a) end
     h.SetValue = function(self, v, how)
@@ -446,16 +455,44 @@ T.test("fade works on both bars with Health and power, and power filling doesn't
     stub.units.player.health, stub.units.player.power = 5, 30
     ns.UF.UpdateHealth(f)
     ns.UF.UpdatePowerValue(f)
-    -- Power fills a little every frame from here on.
-    for i = 1, 90 do
+    -- Power fills a little every frame through the wait and into the fade.
+    for i = 1, 70 do
         stub.units.player.power = 30 + i * 0.1
         ns.UF.UpdatePowerValue(f)
         motion(1 / 60)
     end
-    T.eq(hs.tex.__alpha, 0, "health faded")
-    T.eq(ps.tex.__alpha, 0, "power faded too")
+    for _ = 1, 30 do motion(1 / 60) end
+    T.eq(seen(hs.tex), 0, "health faded")
+    T.eq(seen(ps.tex), 0, "power faded too")
     T.eq(held(hs), 5)
     T.truthy(held(ps) > 30, "and its helper took the power as the fade ended")
+end)
+
+T.test("fade: a power bar repainted every tick in its own gradient still fades smoothly to clear", function()
+    local f, ns = ghostFrame("both", "fade")
+    local st = f.power.ghost
+    stub.units.player.power = 30
+    ns.UF.UpdatePowerValue(f)
+    T.truthy(st.tex.__gradient, "the power gradient's pair")
+    local last, stalls, jumps = ns.UF.colors.ghostAlpha, 0, 0
+    local started = false
+    for _ = 1, 120 do
+        ns.UF.UpdatePower(f) -- repaints the bar (UF.PaintPower) each tick
+        motion(1 / 60)
+        local now = seen(st.tex)
+        if started and now > 0 then
+            if now >= last then stalls = stalls + 1 end
+            if last - now > 0.1 then jumps = jumps + 1 end
+        end
+        if now < ns.UF.colors.ghostAlpha then started = true end
+        if now == 0 then break end
+        last = now
+    end
+    T.truthy(started, "the fade ran")
+    T.eq(seen(st.tex), 0, "faded to clear")
+    T.eq(stalls, 0, "no stall")
+    T.eq(jumps, 0, "no jump")
+    T.isnil(st.tex.__alpha, "faded through its colors, never SetAlpha")
 end)
 
 T.test("Power only: a ghost on power bars and none on health", function()
