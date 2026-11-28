@@ -93,7 +93,7 @@ end
 local function layout(s, p, w, h)
     local bar = s.bar
     local fill = bar:GetStatusBarTexture()
-    local left = bar.GetReverseFill ~= nil and bar:GetReverseFill() == true
+    local left = BarFx.Leftward(s)
     local side = left and "LEFT" or "RIGHT"
     local _, cut, under = Style.GetFillAngle(bar)
     cut = cut or 0

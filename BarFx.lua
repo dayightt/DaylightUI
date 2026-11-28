@@ -334,18 +334,23 @@ local function flowFor(style)
     return style == "flow" or (def ~= nil and def.flow == true)
 end
 
--- Plays a style's looping group, backwards when the bar is flipped: every
--- style's sheet moves along the bar, so playing it back turns it around.
--- over starts it from the top; a flip turned on or off does too, and one the
--- client stopped (hidden, a loading screen) is started again.
+-- Plays a style's looping group. over starts it from the top; one the client
+-- stopped (hidden, a loading screen) is started again.
 function BarFx.PlayLoop(s, g, over)
-    local back = s.flip == true
-    if over or g.duiBack ~= back or not g:IsPlaying() then
+    if over or not g:IsPlaying() then
         g:Stop()
-        g:Play(back)
-        g.duiBack = back
+        g:Play()
     end
     if g.SetAnimationSpeedMultiplier then g:SetAnimationSpeedMultiplier(math.max(0.05, s.speed or 1)) end
+end
+
+-- Whether a style draws its end on the fill's left: a bar filling left, or one
+-- flipped. Flip mirrors the whole animation end to end, so a flipped bar draws
+-- exactly what a bar filling the other way does.
+function BarFx.Leftward(s)
+    local bar = s.bar
+    local left = bar.GetReverseFill ~= nil and bar:GetReverseFill() == true
+    return left ~= (s.flip == true)
 end
 
 local function hidePieces(s, keep)
@@ -387,7 +392,7 @@ local function apply(s)
     if not style then stop(s); return end
     s.style = style
     s.speed = BarFx.Get(s, "speed") or 1
-    -- A flip turned on or off starts Flow over below, and the patterns are laid again.
+    -- A flip turned on or off starts Flow over below, and each style is laid again.
     s.flip = BarFx.Get(s, "flip") == true
     -- The fill goes to the bottom of its layer, so every style's layers draw over it.
     s.bar:GetStatusBarTexture():SetDrawLayer("ARTWORK", BarFx.FILL_SUB)

@@ -608,55 +608,67 @@ T.test("Flip direction rolls Flow the other way, and keeps it through every rest
     T.eq(plays[#plays], false, "unflipped: forward again")
 end)
 
--- Every style moves along the bar (Comet's sparks, Tide's swell, Cinders'
--- motes...), so Flip turns each one around: its running loops play backwards
--- through a repaint and a show, and forwards again once unflipped.
-T.test("Flip direction turns every animation around", function()
+-- Flip mirrors the animation end to end: a flipped bar filling right draws
+-- each style exactly as an unflipped bar filling left does (the same art, on
+-- the same side of the fill, facing the same way), and plays it forwards.
+-- Flow and Tide lie over the whole fill, so they are checked above and below.
+local function drawnAs(bar)
+    local out = {}
+    for _, r in ipairs({ bar:GetRegions() }) do
+        if r:GetObjectType() == "Texture" and r:IsShown() and r ~= bar:GetStatusBarTexture() then
+            local point, rel, relPoint = r:GetPoint(1)
+            local coords = r.GetTexCoord and table.concat({ r:GetTexCoord() }, ",") or ""
+            out[#out + 1] = tostring(r:GetTexture()) .. " " .. tostring(point) .. ">" .. tostring(relPoint)
+                .. (rel == bar:GetStatusBarTexture() and " fill" or "") .. " " .. coords
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+T.test("Flip direction mirrors every animation, as on a bar filling the other way", function()
     local styles = {}
     do
         local DUI = stub.Load({})
-        for _, k in ipairs(DUI.BarFx.ORDER) do styles[#styles + 1] = k end
+        for _, k in ipairs(DUI.BarFx.ORDER) do
+            if k ~= "flow" and k ~= "tide" and k ~= "auto" and not DUI.BarFx.RETIRED[k] then styles[#styles + 1] = k end
+        end
     end
-    T.truthy(#styles >= 10, "every style is checked")
+    T.truthy(#styles >= 8, "every style is checked")
     for _, style in ipairs(styles) do
-        local DUI, bar, cfg, read = setup({ style = style })
-        local groups = {}
+        -- Flipped, filling right.
+        local DUI, bar, cfg, read = setup({ style = style, flip = true })
+        local back = false
         local make = bar.CreateAnimationGroup
         bar.CreateAnimationGroup = function(self, ...)
             local g = make(self, ...)
-            groups[#groups + 1] = g
             local play = g.Play
             g.Play = function(me, reverse, ...)
-                me.wentBack = reverse == true
+                if reverse == true then back = true end
                 return play(me, reverse, ...)
             end
             return g
         end
         DUI.BarFx.Track(bar, "health", nil, "player", nil, read)
         stub.RunTimers()
-        local function check(back, when)
-            local running = 0
-            for _, g in ipairs(groups) do
-                if g:IsPlaying() then
-                    running = running + 1
-                    T.eq(g.wentBack, back, style .. ": " .. when)
-                end
-            end
-            -- Molten moves only by its drifting patterns, turned in test_barfx_soft.
-            if style ~= "molten" then T.truthy(running > 0, style .. ": something runs " .. when) end
-        end
-        check(false, "forward unless flipped")
-        cfg.flip = true
-        DUI.BarFx.Apply(bar)
-        stub.RunTimers()
-        check(true, "backwards once flipped")
-        bar:Hide(); bar:Show()
-        stub.RunTimers()
-        check(true, "still backwards after a show")
+        local flipped = drawnAs(bar)
+        T.eq(back, false, style .. ": mirrored art moves the mirrored way, so nothing plays backwards")
+        -- And back again (each setup loads a fresh game, so read this bar first).
         cfg.flip = false
         DUI.BarFx.Apply(bar)
         stub.RunTimers()
-        check(false, "forward again")
+        local unflipped = drawnAs(bar)
+        -- Unflipped, filling left.
+        local DUI2, bar2, _, read2 = setup({ style = style })
+        bar2:SetReverseFill(true)
+        DUI2.Style.AngleFill(bar2, "left", 8)
+        DUI2.BarFx.Track(bar2, "health", nil, "player", nil, read2)
+        stub.RunTimers()
+        T.deq(flipped, drawnAs(bar2), style .. ": flipped looks like a bar filling the other way")
+        local DUI3, bar3, _, read3 = setup({ style = style })
+        DUI3.BarFx.Track(bar3, "health", nil, "player", nil, read3)
+        stub.RunTimers()
+        T.deq(unflipped, drawnAs(bar3), style .. ": unflipped, it is back to normal")
     end
 end)
 

@@ -129,8 +129,6 @@ local function playing(s, p, on)
         if not on then
             g:Stop()
         elseif i <= still then
-            -- The flipbooks (Slosh's surface, Cinders' motes) play backwards
-            -- when flipped; the patterns turn by swapping their drift above.
             BarFx.PlayLoop(s, g, over)
         else
             if over then g:Stop() end
@@ -154,9 +152,9 @@ local function piece(s, name)
 end
 
 -- Where the end is: side, cut, under, thin, left.
-local function endOf(bar, h)
-    local left = bar.GetReverseFill ~= nil and bar:GetReverseFill() == true
-    local _, cut, under = Style.GetFillAngle(bar)
+local function endOf(s, h)
+    local left = BarFx.Leftward(s)
+    local _, cut, under = Style.GetFillAngle(s.bar)
     return left and "LEFT" or "RIGHT", cut or 0, under == true, h < BarFx.THIN, left
 end
 
@@ -173,9 +171,9 @@ local function layPatterns(s, p, h, thin, left)
         local loop = wide / (pat.speed * h / 30)
         pat.right:GetAnimations():SetDuration(loop)
         pat.left:GetAnimations():SetDuration(loop)
-        -- Toward the end is right on a bar filling right, left on one filling
-        -- left; a flipped bar drifts each pattern the other way.
-        local want = ((pat.away ~= (s.flip == true)) == left) and pat.right or pat.left
+        -- Toward the end is right on a bar drawn rightward, left on one drawn
+        -- leftward (filling left, or flipped).
+        local want = (pat.away == left) and pat.right or pat.left
         if pat.group ~= want then
             local was = pat.group
             pat.group = want
@@ -333,7 +331,7 @@ BarFx.Add("slosh", function() return L["Slosh"] end, {
     end,
     layout = function(s, p, w, h)
         local bar, fill = s.bar, s.bar:GetStatusBarTexture()
-        local side, cut, under, thin, left = endOf(bar, h)
+        local side, cut, under, thin, left = endOf(s, h)
         p.h, p.flipped = h, left
         layPatterns(s, p, h, thin, left)
         -- As long as the bar, back from the end: it covers any fill, and past
@@ -405,7 +403,7 @@ BarFx.Add("molten", function() return L["Molten"] end, {
         return p
     end,
     layout = function(s, p, w, h)
-        local side, cut, under, thin, left = endOf(s.bar, h)
+        local side, cut, under, thin, left = endOf(s, h)
         p.h = h
         layPatterns(s, p, h, thin, left)
         layEnd(s, p, h, side, cut, under, thin, left, BarFx.MOLTEN_GLOW)
@@ -453,7 +451,7 @@ BarFx.Add("cinders", function() return L["Cinders"] end, {
         return p
     end,
     layout = function(s, p, w, h)
-        local side, cut, under, thin, left = endOf(s.bar, h)
+        local side, cut, under, thin, left = endOf(s, h)
         p.h = h
         local art = (thin and "thin" or "tall") .. side
         if p.art ~= art then
