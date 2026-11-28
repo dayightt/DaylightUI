@@ -153,7 +153,10 @@ T.test("the Player page has the same Debuffs and Buffs cards, on the player's ke
     local filter = keys["playerAuras.debuffFilter"]
     T.isnil(filter.values.mine, "no mine/others on yourself: all or the ones you can dispel")
     T.truthy(filter.values.dispel)
-    T.isnil(keys["playerAuras.buffFilter"], "purging your own buffs means nothing")
+    local bf = keys["playerAuras.buffFilter"]
+    T.truthy(bf, "the player's buffs can show only yours")
+    T.truthy(bf.values.mine); T.truthy(bf.values.all)
+    T.isnil(bf.values.purge, "purging your own buffs means nothing")
     T.isnil(keys["playerAuras.maxOtherDebuffs"])
     T.eq(#O.ValidatePage(O.GetPage("UnitFrames.player")), 0)
     -- The target's cards are untouched.
@@ -283,6 +286,21 @@ T.test("the player's debuffs can show only the ones you can dispel", function()
     T.eq(d.__groups.dispel.filter, "HARMFUL|RAID_PLAYER_DISPELLABLE")
     T.eq(d.__groups.all.max, 0)
     T.truthy(d.__groups.dispel.max > 0)
+end)
+
+T.test("the player's buffs can show only the ones you cast", function()
+    local DUI, ns = login()
+    DUI:Set("UnitFrames", "playerAuras.buffs", true)
+    local b = ns.playerAuras.buffs
+    T.truthy(b.__groups.buffs.max > 0, "every buff by default")
+    T.isnil(b.__groups.mine, "the mine group waits until it's picked")
+    DUI:Set("UnitFrames", "playerAuras.buffFilter", "mine")
+    T.eq(b.__groups.mine.filter, "HELPFUL|PLAYER")
+    T.eq(b.__groups.buffs.max, 0)
+    T.truthy(b.__groups.mine.max > 0)
+    DUI:Set("UnitFrames", "playerAuras.buffFilter", "all")
+    T.eq(b.__groups.mine.max, 0, "back to every buff")
+    T.truthy(b.__groups.buffs.max > 0)
 end)
 
 T.test("the target's time numbers, sweep and tooltips follow their switches, built in from the start", function()

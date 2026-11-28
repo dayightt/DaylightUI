@@ -266,7 +266,7 @@ ns.DEFAULTS = {
                     buffSize = 16, maxBuffs = 8, debuffSpacing = 3, buffSpacing = 3, debuffRows = 2, buffRows = 2, debuffPerRow = 0, buffPerRow = 0,
                     debuffTimeSize = 12, buffTimeSize = 9, debuffCountSize = 10, buffCountSize = 10,
                     debuffFilter = "all", debuffTimers = true, buffTimers = true, debuffShortTimers = false, buffShortTimers = false,
-                    debuffSwipe = false, buffSwipe = false, debuffTips = true, buffTips = true },
+                    debuffSwipe = false, buffSwipe = false, debuffTips = true, buffTips = true, buffFilter = "all" },
     -- Text sizes per frame. Party and raid share theirs.
     playerText = { name = 12, percent = 11, big = 20, power = 0 },
     targetText = { name = 12, percent = 11, big = 20, power = 0 },
