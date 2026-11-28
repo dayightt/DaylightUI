@@ -1218,7 +1218,11 @@ end
 function Widget:SetShadowOffset(x, y) self.__shadowOffset = { x, y } end
 function Widget:SetShadowColor(r, g, b, a) self.__shadowColor = { r, g, b, a } end
 -- StatusBar
-function Widget:SetStatusBarTexture(p) self.__barTexture = p end
+-- A file goes on the fill texture, as in game (a texture object becomes the fill).
+function Widget:SetStatusBarTexture(p)
+    self.__barTexture = p
+    if type(p) == "string" or type(p) == "number" then self:GetStatusBarTexture().__texture = p end
+end
 function Widget:GetStatusBarTexture()
     self.__fill = self.__fill or new("Texture", nil, self)
     return self.__fill

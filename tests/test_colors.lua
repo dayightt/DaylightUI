@@ -487,11 +487,12 @@ T.test("colors: a frame's own health and power colors win over the Colors page's
     T.rgb(me.health.__barColor, { S.ClassColor("MAGE") }, "back to the Colors page's")
 end)
 
--- The MOD pieces a fill in three or more colors wears (Style.PaintBarStops).
+-- The pieces a fill in three or more colors wears (Style.PaintBarStops).
 local function piecesOn(bar)
     local n = 0
+    local fill = bar:GetStatusBarTexture()
     for _, r in ipairs({ bar:GetRegions() }) do
-        if r.GetBlendMode and r:GetBlendMode() == "MOD" and r:IsShown() and r.__gradient then n = n + 1 end
+        if r ~= fill and r:IsShown() and r.__gradient and r:GetTexture() == fill:GetTexture() then n = n + 1 end
     end
     return n
 end

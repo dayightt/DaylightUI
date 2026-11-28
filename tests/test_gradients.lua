@@ -349,8 +349,9 @@ end)
 -- A bar's own custom gradient (Gradients.PaintStops, Style.PaintBarStops).
 local function stopPieces(bar)
     local out = {}
+    local fill = bar:GetStatusBarTexture()
     for _, r in ipairs({ bar:GetRegions() }) do
-        if r.GetBlendMode and r:GetBlendMode() == "MOD" and tostring(r:GetTexture()):find("WHITE8x8", 1, true) then
+        if r ~= fill and r.__gradient and r:GetTexture() == fill:GetTexture() then
             out[#out + 1] = r
         end
     end
@@ -408,34 +409,59 @@ T.test("three or more colors lay a piece per quarter of the fill, two use the fi
     T.deq(bar.__barColor, { 0, 0, 1, 1 }, "at its middle (the third of five)")
 end)
 
--- The client draws MOD textures at full strength whatever the alpha: a faded
--- bar left its colors tinting the world (the experience bar under a faded
--- info panel, from a player's screenshot).
-T.test("the pieces ease to white as their bar fades, so nothing is left tinting the world", function()
+-- The client ignores masks on a MOD texture: on an angled bar the last piece
+-- ran past the angled end, tinting the world there (a cast bar near its end,
+-- from a player's screenshot). The pieces are drawn in a normal blend, in the
+-- fill's own texture, and carry every mask the fill has.
+T.test("the pieces stay inside an angled bar's ends", function()
+    local DUI = stub.Load()
+    local Style = DUI.Style
+    local holder = CreateFrame("Frame", nil, UIParent)
+    holder:SetSize(200, 20)
+    Style.Shell(holder)
+    Style.Slant(holder, "right", 8)
+    local bar = Style.Bar(holder)
+    bar:SetAllPoints(holder)
+    Style.Clip(holder, bar:GetStatusBarTexture(), "inner")
+    Style.AngleFill(bar, "right", 8)
+    DUI.Gradients.PaintStops(bar, { count = 3, c1 = { 1, 0, 0 }, c2 = { 0, 1, 0 }, c3 = { 0, 0, 1 } })
+    local fill = bar:GetStatusBarTexture()
+    local pieces = {}
+    for _, r in ipairs({ bar:GetRegions() }) do
+        if r ~= fill and r.__gradient and r:IsShown() then pieces[#pieces + 1] = r end
+    end
+    T.eq(#pieces, 4)
+    T.truthy(fill:GetNumMaskTextures() > 0, "the fill is cut to the bar's ends")
+    for _, t in ipairs(pieces) do
+        T.eq(t:GetBlendMode(), "BLEND", "a MOD texture would ignore the masks")
+        T.eq(t:GetTexture(), fill:GetTexture(), "the fill's own texture, so its shading stays")
+        for i = 1, fill:GetNumMaskTextures() do
+            local m, has = fill:GetMaskTexture(i), false
+            for j = 1, t:GetNumMaskTextures() do if t:GetMaskTexture(j) == m then has = true end end
+            T.truthy(has, "the piece wears the fill's mask " .. i)
+        end
+    end
+end)
+
+-- The pieces draw in a normal blend, so they fade with their bar by themselves:
+-- their colors stay put whatever the bar's alpha (eased toward white, they
+-- washed the bar out as it faded).
+T.test("the pieces keep their colors while their bar fades", function()
     local DUI = stub.Load()
     DUI:Set("general", "softness", 0)
     DUI:Set("general", "brightness", 1)
     local holder = CreateFrame("Frame", nil, UIParent)
     local bar = DUI.Style.Bar(holder)
     bar:SetSize(200, 20)
-    local cfg = { count = 3, c1 = { 1, 0, 0 }, c2 = { 0, 1, 0 }, c3 = { 0, 0, 1 } }
-    DUI.Gradients.PaintStops(bar, cfg)
+    DUI.Gradients.PaintStops(bar, { count = 3, c1 = { 1, 0, 0 }, c2 = { 0, 1, 0 }, c3 = { 0, 0, 1 } })
     local pieces = stopPieces(bar)
-    T.eq(ends(pieces[1]), "1.00,0.00,0.00>0.50,0.50,0.00")
     holder:SetAlpha(0.5)
     DUI.Style.FollowMods()
-    T.eq(ends(pieces[1]), "1.00,0.50,0.50>0.75,0.75,0.50", "half way to white at half alpha")
-    holder:SetAlpha(0)
+    T.eq(ends(pieces[1]), "1.00,0.00,0.00>0.50,0.50,0.00", "half faded")
+    holder:SetAlphaFromBoolean(stub.Secret(true), 0, 0)
+    DUI.Style.AlphaCap(holder, 0)
     DUI.Style.FollowMods()
-    for _, t in ipairs(pieces) do T.eq(ends(t), "1.00,1.00,1.00>1.00,1.00,1.00", "faded out, they multiply to nothing") end
-    cfg.c1 = { 0, 1, 1 }
-    DUI.Gradients.PaintStops(bar, cfg)
-    T.eq(ends(pieces[1]):sub(1, 14), "1.00,1.00,1.00", "a repaint while faded stays faded")
-    holder:SetAlpha(1)
-    DUI.Fade.SetUIAlpha(0, "afk")
-    T.eq(ends(pieces[1]):sub(1, 14), "1.00,1.00,1.00", "the whole screen faded (AFK) counts too")
-    DUI.Fade.SetUIAlpha(1, "afk")
-    T.eq(ends(pieces[1]), "0.00,1.00,1.00>0.00,1.00,0.50", "back in full when the screen comes back")
+    T.eq(ends(pieces[1]), "1.00,0.00,0.00>0.50,0.50,0.00", "behind a secret alpha")
 end)
 
 T.test("a picked bar texture's shading over a gradient goes while its bar is mostly faded", function()
