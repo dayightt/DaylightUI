@@ -293,7 +293,8 @@ T.test("party buff timers can hide while more than a minute is left, once restri
     stub.RunTimers()
     local o = btn.__timeOpts
     T.eq(formatAt(o, 12), "%ds", "12 s: shown")
-    T.eq(formatAt(o, 59.5), "%ds", "59 s: shown")
+    T.eq(formatAt(o, 58.5), "%ds", "59 s: shown")
+    T.eq(formatAt(o, 59.5), "", "rounds up to a minute: nothing written")
     T.eq(formatAt(o, 60), "", "a minute or more: nothing written")
     T.eq(formatAt(o, 1800), "")
     T.falsy(o.textColor, "no see-through color curve: in game it left long times showing")

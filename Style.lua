@@ -582,14 +582,17 @@ function Style.DurationFormatter(upTo)
     if type(make) ~= "function" then return nil end
     local rounding = Enum and Enum.NumericRuleFormatRounding
     local steps = {}
+    -- Rounded up, a time just under upTo already reads as upTo (59.5 s is 1m),
+    -- so the cut comes a second early.
+    local cut = upTo and (upTo > 1 and upTo - 0.9999 or upTo)
     for _, s in ipairs(Style.DURATION_STEPS) do
-        if upTo and s.threshold >= upTo then break end
+        if cut and s.threshold >= cut then break end
         local step = { threshold = s.threshold, format = s.format, step = 1 }
         if rounding and rounding.Up then step.rounding = rounding.Up end
         if s.div then step.components = { { div = s.div, step = 1 } } end
         steps[#steps + 1] = step
     end
-    if upTo then steps[#steps + 1] = { threshold = upTo, format = "", step = 1 } end
+    if cut then steps[#steps + 1] = { threshold = cut, format = "", step = 1 } end
     local ok, f = DUI.SafeReturn(make)
     if ok and f and DUI.SafeCall(f.SetBreakpoints, f, steps) then durationFormatters[key] = f end
     return durationFormatters[key] or nil
