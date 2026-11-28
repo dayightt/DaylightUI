@@ -730,7 +730,9 @@ UF.PREDICTION = {
     heals = { color = { 0.55, 0.95, 0.6 }, alpha = 0.5 },
     ownHeals = { color = { 0.5, 1, 0 }, alpha = 0.5 },           -- the healer role's green
     absorbs = { color = { 0.85, 0.92, 1.0 }, alpha = 0.55 },     -- the overshield's stripes, the same way
-    healAbsorbs = { color = { 0.93, 0.36, 0.30 }, alpha = 0.55 }, -- Style.INK.BAD, on the same stripes
+    -- Style.INK.BAD. The game's shield stripes are blue art that a color can't
+    -- tint, so heal absorbs wear Daylight UI's white stripes, which take any.
+    healAbsorbs = { color = { 0.93, 0.36, 0.30 }, alpha = 0.55, stripes = DUI.MEDIA .. "exec-stripes.png" },
 }
 -- An overshield: a shield bigger than the missing health. The part that doesn't
 -- fit runs back over the health from the frame's end, striped like any shield,
@@ -740,6 +742,7 @@ UF.OVERSHIELD = {
     glow = "Interface\\RaidFrame\\Shield-Overshield",
     alpha = 0.55,            -- the stripes over the health (also a shield's alpha)
     glowWidth = 10,
+    lightPx = 2,             -- the animated light's strip width (Overshield glow)
 }
 
 -- Every unit button (these and the group headers' buttons) uses this template.
@@ -3255,7 +3258,24 @@ function UF.CreateOvershield(f)
         Style.Clip(f, tex, "inner")
         Style.Clip(f, o.glow, "inner")
     end
+    -- The Overshield glow runs round this strip at the end the overshield grows
+    -- from. It sits in the overshield, so the client's flag shows and hides it.
+    o.light = CreateFrame("Frame", nil, o)
     f.overshield = o
+end
+
+-- The Overshield glow on (a plain true, or the client's secret flag, which the
+-- overshield's alpha already follows) or off. Only a change calls the glow.
+local function overshieldLight(f, over)
+    local o = f.overshield
+    local want = f.overshieldLight ~= nil and (isSecret(over) or over == true)
+    if f.overshieldLit == want then return end
+    f.overshieldLit = want
+    local W = DUI.Widgets
+    if not want then return W.GlowAround(o.light, false) end
+    local k = f.overshieldLightColor
+    W.GlowAround(o.light, true, { style = f.overshieldLight, frame = o.light, parent = o.light, layer = "OVERLAY",
+        sub = 7, inset = 0, thick = Pixel.Px(o.light, UF.OVERSHIELD.lightPx), lo = { k[1], k[2], k[3] } })
 end
 
 -- Health filling bottom to top (fillVertical): heals and shields stack upward
@@ -3292,6 +3312,11 @@ local function layoutPredictionVertical(f)
         -- The game's art is an upright line, rotated to lie along the top
         -- (stretched as is, it smeared into a blob).
         o.glow:SetTexCoord(0, 0, 1, 0, 0, 1, 1, 1)
+        local from = fromTop and "TOP" or "BOTTOM"
+        o.light:ClearAllPoints()
+        o.light:SetPoint(from .. "LEFT", f.health, from .. "LEFT", 0, 0)
+        o.light:SetPoint(from .. "RIGHT", f.health, from .. "RIGHT", 0, 0)
+        o.light:SetHeight(UF.OVERSHIELD.glowWidth)
         o:SetShown(f.predictAbsorbs and f.overshieldOn)
     end
     -- A heal absorb comes down from the fill's top.
@@ -3323,8 +3348,9 @@ end
 -- page gives it its own color (overshieldPaint) or texture (overshieldStyle).
 -- Also stores on the frame whether it shows (overshield) and which end it fills
 -- from (overshieldReverse), whether your heals are apart (splitHeals) and
--- whether it shows heal absorbs (healAbsorbsOn, only with its heals on), for
--- LayoutPrediction and UpdatePrediction.
+-- whether it shows heal absorbs (healAbsorbsOn, only with its heals on) and the
+-- Overshield glow's style (overshieldLight, nil at None), for LayoutPrediction
+-- and UpdatePrediction.
 local function paintSegment(s, c, a)
     s:SetStatusBarColor(c[1], c[2], c[3], a)
     s.wedge:SetStatusBarColor(c[1], c[2], c[3], a)
@@ -3348,11 +3374,22 @@ function UF.StylePrediction(f)
             paintSegment(f.heals, hc, P.heals.alpha)
         end
     end
+    local file, tile = UF.ShieldTexture(c.absorbStyle)
     if f.healAbsorbsOn then
         local hac = type(c.healAbsorbColor) == "table" and c.healAbsorbColor or P.healAbsorbs.color
-        f.healAbsorbs:SetStatusBarColor(hac[1], hac[2], hac[3], P.healAbsorbs.alpha)
+        local ha = f.healAbsorbs
+        ha:SetStatusBarColor(hac[1], hac[2], hac[3], P.healAbsorbs.alpha)
+        -- The shield texture setting, but white stripes for the game's blue ones.
+        local hf, ht = file, tile
+        if hf == UF.OVERSHIELD.stripes then hf = P.healAbsorbs.stripes end
+        local tex = ha:GetStatusBarTexture()
+        tex:SetTexture(hf, ht and "REPEAT" or nil, ht and "REPEAT" or nil)
+        if tex.SetHorizTile then tex:SetHorizTile(ht); tex:SetVertTile(ht) end
     end
-    local file, tile = UF.ShieldTexture(c.absorbStyle)
+    local light = c.overshieldGlow
+    f.overshieldLight = f.overshieldOn and type(light) == "string" and DUI.Motion.GLOW_STYLES[light] and light or nil
+    f.overshieldLightColor = oc
+    f.overshieldLit = nil
     local oFile, oTile = file, tile
     local os = c.overshieldStyle
     if type(os) == "string" and os ~= "shield" then oFile, oTile = UF.ShieldTexture(os) end
@@ -3429,6 +3466,13 @@ function UF.LayoutPrediction(f)
         o.glow:SetPoint("BOTTOM", fill, "BOTTOM" .. free, 0, 0)
         o.glow:SetWidth(UF.OVERSHIELD.glowWidth)
         o.glow:SetTexCoord(0, 0, 0, 1, 1, 0, 1, 1)
+        -- The glow's strip sits clear of an angled end, inside the bar.
+        local from = free == "RIGHT" and "LEFT" or "RIGHT"
+        local x = from == "RIGHT" and -c or c
+        o.light:ClearAllPoints()
+        o.light:SetPoint("TOP" .. from, f.health, "TOP" .. from, x, 0)
+        o.light:SetPoint("BOTTOM" .. from, f.health, "BOTTOM" .. from, x, 0)
+        o.light:SetWidth(UF.OVERSHIELD.glowWidth)
         o:SetShown(f.predictAbsorbs and f.overshieldOn)
     end
     -- A heal absorb runs from the fill's edge back over it, wearing the fill's
@@ -3642,8 +3686,10 @@ function UF.UpdatePrediction(f, max)
             o:SetMinMaxValues(0, max)
             o:SetValue(amount(UnitGetTotalAbsorbs, u))
             if not pcall(o.SetAlphaFromBoolean, o, over, 1, 0) then o:SetAlpha(0) end
+            overshieldLight(f, over)
         else
             o:SetAlpha(0)
+            overshieldLight(f, false)
         end
     end
 end

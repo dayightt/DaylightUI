@@ -1016,7 +1016,7 @@ T.test("heal absorbs: striped over the end of the health in their own color, net
     UF.LayoutPrediction(f)
     local ha = f.healAbsorbs
     T.truthy(ha:IsShown())
-    T.eq(ha:GetStatusBarTexture().__texture, UF.OVERSHIELD.stripes, "the game's stripes")
+    T.eq(ha:GetStatusBarTexture().__texture, UF.PREDICTION.healAbsorbs.stripes, "white stripes, so the color shows")
     T.eq(ha.__barColor[1], 1); T.eq(ha.__barColor[2], 0)
     -- The target grows left: the bar starts at the fill's left edge and runs
     -- back to the right, over the fill.
@@ -1134,6 +1134,80 @@ T.test("a heal absorb changing redraws the frame only while heal absorbs are on"
     f.heals:SetValue(-1)
     stub.FireEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "target")
     T.eq(f.heals.__value, -1, "off: nothing read")
+end)
+
+-- In game the heal absorb showed in the shield's blue: the game's
+-- Shield-Overlay stripes are blue art, and a bar's color only multiplies it.
+T.test("the heal absorb color shows on any shield texture, and holds when its bar's texture is swapped", function()
+    local f, ns = make(TARGET, TCFG)
+    local UF = ns.UF
+    local ha = f.healAbsorbs
+    UF.ConfigureColors({ healAbsorbs = true, healAbsorbColor = { 1, 0, 0 } })
+    UF.LayoutPrediction(f)
+    local tex = ha:GetStatusBarTexture()
+    T.truthy(tex.__texture ~= UF.OVERSHIELD.stripes, "never the game's blue stripes")
+    T.eq(tex.__texture, UF.PREDICTION.healAbsorbs.stripes)
+    UF.ConfigureColors({ healAbsorbs = true, healAbsorbColor = { 1, 0, 0 }, absorbStyle = "plain" })
+    UF.LayoutPrediction(f)
+    T.eq(tex.__texture, "Interface\\Buttons\\WHITE8x8", "the Shield texture setting reaches it")
+    -- Another addon puts its own texture on the bar after the paint.
+    ha:SetStatusBarTexture("Interface\\AddOns\\Other\\bar")
+    T.eq(ha.__barColor[1], 1); T.eq(ha.__barColor[2], 0); T.eq(ha.__barColor[3], 0)
+    UF.ConfigureColors(nil)
+end)
+
+T.test("overshield glow: None by default; a style lights the overshield's end only while the shield runs past full", function()
+    local f, ns = make(TARGET, TCFG)
+    local UF = ns.UF
+    T.eq(ns.DEFAULTS.colors.overshieldGlow, "none")
+    local over = false
+    _G.Enum.UnitDamageAbsorbClampMode = { MissingHealth = 0 }
+    _G.CreateUnitHealPredictionCalculator = function()
+        return { SetDamageAbsorbClampMode = function() end, GetDamageAbsorbs = function() return 10, over end }
+    end
+    _G.UnitGetDetailedHealPrediction = function() end
+    stub.units.target = healUnit({ absorbs = 40 })
+    local light = f.overshield.light
+    UF.ConfigureColors(ns.DEFAULTS.colors)
+    UF.LayoutPrediction(f)
+    over = true
+    UF.UpdatePrediction(f)
+    T.isnil(light.glowDriver, "None: no glow made")
+    UF.ConfigureColors({ overshieldGlow = "comet", overshieldPaint = "custom", overshieldColor = { 1, 0, 1 } })
+    UF.LayoutPrediction(f)
+    UF.UpdatePrediction(f)
+    T.truthy(light.glowDriver and light.glowDriver:IsShown(), "lit past full")
+    T.eq(light.glowStyle, "comet")
+    T.eq(light.glowColors[1][1], 1, "in the overshield's color"); T.eq(light.glowColors[1][2], 0)
+    T.eq(light:GetParent(), f.overshield, "inside the overshield, so its flag hides it too")
+    local p, rel, rp = light:GetPoint(1)
+    T.eq(rel, f.health); T.eq(p, rp)
+    T.eq(p, "TOPLEFT", "the target's overshield grows from its left end")
+    local function settle()
+        local d = DaylightUI.Motion.Driver()
+        if d then stub.RunOnUpdate(d, 1) end
+    end
+    over = false
+    UF.UpdatePrediction(f)
+    settle()
+    T.falsy(light.glowDriver:IsShown(), "gone once the shield fits")
+    -- In a fight the flag is secret: the glow runs and the overshield's alpha gates it.
+    over = stub.Secret(true)
+    UF.UpdatePrediction(f)
+    T.truthy(light.glowDriver:IsShown())
+    T.eq(f.overshield.__alphaFromBoolean[1], over)
+    -- Motion off keeps it away.
+    over = false
+    UF.UpdatePrediction(f)
+    settle()
+    DaylightUI:Set("general", "motion", false)
+    UF.LayoutPrediction(f)
+    over = true
+    UF.UpdatePrediction(f)
+    T.falsy(light.glowDriver:IsShown(), "motion off: no glow")
+    DaylightUI:Set("general", "motion", true)
+    _G.CreateUnitHealPredictionCalculator, _G.UnitGetDetailedHealPrediction = nil, nil
+    UF.ConfigureColors(nil)
 end)
 
 T.test("test mode shows a sample heal absorb and your share of the heals once they're on", function()
