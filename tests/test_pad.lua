@@ -1455,6 +1455,32 @@ T.test("pad: the world map comes off the controller's list for a fight and back 
     clearAll()
 end)
 
+-- A map alone on the list stays there: taking it off emptied the game's list
+-- from addon code, the bindings went back to core, and the game refused its
+-- own SetPreferredGamepadInteractTarget, then RunBinding and DescendStop as the
+-- map was closed (a player's report, opening and closing the map a lot).
+T.test("pad: a world map alone on the controller's list stays on it through a fight", function()
+    local DUI = stub.Load()
+    local m = strict(true)
+    fresh(m)
+    local oldMap = _G.WorldMapFrame
+    local map = CreateFrame("Frame", nil, UIParent)
+    _G.WorldMapFrame = map
+    m:FrameShown(map)
+    stub.SetRestriction("Combat", true)
+    stub.EnterCombat()
+    T.eq(has(m, map), true, "kept, as the game's own UI keeps it")
+    T.eq(m.toCore, 0, "the game's list never emptied from addon code")
+    T.eq(m.refused, 0)
+    stub.SetRestriction("Combat", false)
+    stub.LeaveCombat()
+    stub.RunTimers()
+    T.eq(has(m, map), true)
+    T.eq(m.toCore, 0); T.eq(m.refused, 0)
+    _G.WorldMapFrame = oldMap
+    clearAll()
+end)
+
 T.test("pad: a world map closed in the fight isn't put back on the list", function()
     local DUI = stub.Load()
     local m = strict(true)
@@ -1463,6 +1489,7 @@ T.test("pad: a world map closed in the fight isn't put back on the list", functi
     local map = CreateFrame("Frame", nil, UIParent)
     _G.WorldMapFrame = map
     m:FrameShown(map)
+    m:FrameShown(CreateFrame("Frame", nil, UIParent), true)   -- a pop-up, so the map comes off
     stub.SetRestriction("Combat", true)
     stub.EnterCombat()
     map:Hide()

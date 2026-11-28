@@ -1295,15 +1295,21 @@ local function handBack()
     if not m or combatActive() then return end
     -- The world map, a game window, would keep the D-pad through the fight. Only
     -- the map: the game's pop-ups would lose where focus returns to, and loot
-    -- rolls showing at a pull need the D-pad.
+    -- rolls showing at a pull need the D-pad. And only while another shown
+    -- window stays listed: emptying the list from addon code hands the bindings
+    -- back to core and the game's own calls (SetPreferredGamepadInteractTarget,
+    -- and RunBinding and DescendStop as the map closes later) are refused. A
+    -- lone map keeps the D-pad, as with the game's own UI.
     local map, list = _G.WorldMapFrame, m.shownFrames
     if type(map) == "table" and type(list) == "table" and not followed[map] and not forgetting[map] and not told[map] then
+        local listed, other = false, false
         for _, f in ipairs(list) do
-            if f == map then
-                m:FrameHidden(map)
-                if map:IsShown() then relist[#relist + 1] = map end
-                break
-            end
+            if f == map then listed = true
+            elseif type(f) == "table" and f.IsShown and f:IsShown() and not told[f] then other = true end
+        end
+        if listed and other then
+            m:FrameHidden(map)
+            if map:IsShown() then relist[#relist + 1] = map end
         end
     end
     for frame in pairs(told) do
