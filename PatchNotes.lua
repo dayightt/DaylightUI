@@ -14,7 +14,7 @@ DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Nameplates", "Debuff cooldown swipe: your debuffs on enemy plates can darken like a clock as they run out (Auras page)" },
         { "Nameplates", "Both ends of the health bar can be angled either way, or straight, like the other bars (General page)" },
-        { "Unit frames", "The player frame's buffs can show only the ones you cast yourself (Player page, Buffs)" },
+        { "Unit frames", "The player frame's and Personal Display's buffs can show only the ones you cast yourself (Buff filter, on each page's Buffs card)" },
         { "Unit frames", "Each frame can lean its angled ends at its own angle, or keep following the shared Slant angle. A cast bar under its frame can have its own angle and end shapes too" },
         { "World map", "Dungeon and raid entrances show their level range when you hover them (thanks Ángel)" },
     }, changed = {

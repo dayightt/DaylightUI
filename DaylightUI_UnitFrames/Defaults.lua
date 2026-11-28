@@ -227,7 +227,7 @@ ns.DEFAULTS = {
                            buffSize = 20, maxBuffs = 8, debuffSpacing = 3, buffSpacing = 3, debuffRows = 2, buffRows = 2, debuffPerRow = 0, buffPerRow = 0,
                            debuffTimeSize = 12, buffTimeSize = 9, debuffCountSize = 10, buffCountSize = 10,
                            debuffFilter = "all", debuffTimers = true, buffTimers = true, debuffShortTimers = false, buffShortTimers = false,
-                           debuffSwipe = false, buffSwipe = false, debuffTips = true, buffTips = true },
+                           debuffSwipe = false, buffSwipe = false, debuffTips = true, buffTips = true, buffFilter = "all" },
                  fade = DaylightUI.Fade.Defaults({ mode = "ooc", target = true, delay = 2 }) },
     -- Spot, grow and nudge (Spots.lua) for each row. Both over the frame,
     -- side by side: buffs from the left end, debuffs from the right, as on

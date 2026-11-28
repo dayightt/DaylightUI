@@ -123,6 +123,28 @@ T.test("buffs and debuffs: off and unmade until asked, then on the display", fun
     T.eq(rel, PR.frame)
 end)
 
+T.test("the display's buffs can show only the ones you cast", function()
+    local DUI, ns, PR = login()
+    local row
+    for _, g in ipairs(DUI.Options.GetPage("UnitFrames.personal").groups) do
+        for _, it in ipairs(g.items or {}) do
+            if it.key == "personal.auras.buffFilter" then row = it end
+        end
+    end
+    T.truthy(row, "a Buff filter row on the page")
+    T.truthy(row.values.mine); T.isnil(row.values.purge)
+    DUI:Set("UnitFrames", "personal.auras.buffs", true)
+    stub.RunTimers()
+    local b = PR.auras.buffs
+    T.truthy(b.__groups.buffs.max > 0, "every buff by default")
+    DUI:Set("UnitFrames", "personal.auras.buffFilter", "mine")
+    stub.RunTimers()
+    T.eq(b.__groups.mine.filter, "HELPFUL|PLAYER")
+    T.eq(b.__groups.buffs.max, 0)
+    T.truthy(b.__groups.mine.max > 0)
+    T.eq(ns.playerAuras == nil or ns.playerAuras.buffs.__groups.mine == nil, true, "the player frame's rows are untouched")
+end)
+
 T.test("a row under the bars clears the combo row and what's docked", function()
     local DUI, _, PR = login("ROGUE", "ENERGY")
     DUI:Set("UnitFrames", "personal.auras.buffs", true)

@@ -1222,7 +1222,7 @@ local function unitAuraCards(prefix, own, desc)
         table.insert(buffs, 3, { type = "dropdown", key = k("buffFilter"), label = "Buff filter", since = "1.8.0",
             values = { all = "All buffs", mine = "Only mine" }, order = { "all", "mine" }, disabled = bOff,
             desc = "Every buff on your pet, or only the ones you cast on it." })
-    elseif own and prefix == "playerAuras" then
+    elseif own then
         table.insert(buffs, 3, { type = "dropdown", key = k("buffFilter"), label = "Buff filter", since = "2.4.4",
             values = { all = "All buffs", mine = "Only mine" }, order = { "all", "mine" }, disabled = bOff,
             desc = "Every buff on you, or only the ones you cast yourself." })
