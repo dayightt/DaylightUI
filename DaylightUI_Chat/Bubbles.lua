@@ -18,7 +18,7 @@ Bubbles.WRAP = 240
 Bubbles.PAD = 8
 -- Square corners with the bottom-right one cut at 45 degrees, as on the rich
 -- tooltip's cards. The accent band runs along the bottom, and the tail hangs
--- under it, its tip over the speaker, kept clear of the cut.
+-- under it, its tip in the middle over the speaker, kept clear of the cut.
 Bubbles.CUT = 0.29 -- of the bubble's height, so a bigger bubble keeps the same look
 Bubbles.BAND = 4
 Bubbles.TAIL_W = 10
@@ -199,19 +199,6 @@ local function matchScale(f)
     f:SetScale(k / ui)
 end
 
--- How far the speaker is from the balloon's middle, read from the game's own
--- tail. The stand-in shares the balloon's scale and center, so the offset
--- carries over as it is. Without a plain reading the balloon is taken to be
--- centered over the speaker.
-local function speakerOffset(child)
-    local tail = child and child.Tail
-    if type(tail) ~= "table" then return 0 end
-    local tx = positive(tail, tail.GetCenter)
-    local cx = positive(child, child.GetCenter)
-    if not tx or not cx then return 0 end
-    return tx - cx
-end
-
 local function layout(f)
     matchScale(f)
     local size = face(f)
@@ -247,9 +234,12 @@ local function layout(f)
     local tw, th = Pixel.Snap(f, Bubbles.TAIL_W), Pixel.Snap(f, Bubbles.TAIL_H)
     f.tail:SetSize(tw, th)
     f.tail:ClearAllPoints()
-    -- The tip sits under the speaker, kept inside the bubble and off the cut.
-    local tip = total / 2 + speakerOffset(f.balloon)
-    tip = math.max(0, math.min(tip, total - cut - tw))
+    -- The client pins a bubble's words by their bottom middle on the speaker and
+    -- wraps the balloon evenly around them, so the speaker is always under the
+    -- middle. The balloon's own tail can't be read for this: it is reused from
+    -- bubble to bubble and can still sit where an older line had it, seen in
+    -- game 100 px off and flipping sides. Kept off the cut on a tiny bubble.
+    local tip = math.max(0, math.min(total / 2, total - cut - tw))
     f.tail:SetPoint("TOPLEFT", f, "BOTTOMLEFT", Pixel.Snap(f, tip), 0)
     Style.CutCorner(f.tail, tw, f.tail.tex)
     local edge = Pixel.Px(f, band > 0 and 2 or 1)

@@ -820,39 +820,33 @@ local function tailTip(mine)
     return x
 end
 
-T.test("chat: a long bubble's tail still points at the speaker, where the game's own tail is", function()
+-- In game the client anchors a bubble's words by their bottom middle on the
+-- speaker and wraps the balloon evenly around them, so the speaker is always
+-- under the balloon's middle. The balloon's own Tail texture is reused from
+-- bubble to bubble, and read while the client lays out a new line it can still
+-- sit where an older, shorter bubble had it: 103 px off in game, and either side.
+T.test("chat: a bubble's tail stays under the speaker, whatever the game's reused tail reads", function()
     login()
     local Bubbles = stub.chatModule.Bubbles
-    -- A whole sentence, wide enough to wrap: the old tail sat a sixth of the
-    -- way along and slid far left of the speaker's head.
     local long = string.rep("i made the jump hugeeeee ", 6)
-    local outer, art = makeBubble(long)
-    art.__center = { 500, 300 }
-    -- The game's tail sits under the speaker, here 10 px left of the balloon's middle.
-    art.Tail = art:CreateTexture()
-    art.Tail.__center = { 490, 270 }
-    stub.SetBubbles({ outer })
-    Bubbles.DressAll()
-    local mine = Bubbles.OverlayOf(outer)
-    local w = mine:GetWidth()
-    T.truthy(w > 200, "a wide bubble: " .. tostring(w))
-    T.near(tailTip(mine), w / 2 - 10, 1, "the tip under the game's tail")
-    -- A few words: the tip still follows the game's tail.
-    local outer2, art2 = makeBubble("i made the jump")
-    art2.__center = { 500, 300 }
-    art2.Tail = art2:CreateTexture()
-    art2.Tail.__center = { 500, 270 }
+    for _, stale in ipairs({ -103, 0, 90 }) do
+        local outer, art = makeBubble(long)
+        art.__center = { 500, 300 }
+        art.Tail = art:CreateTexture()
+        art.Tail.__center = { 500 + stale, 270 }
+        stub.SetBubbles({ outer })
+        Bubbles.DressAll()
+        local mine = Bubbles.OverlayOf(outer)
+        local w = mine:GetWidth()
+        T.truthy(w > 200, "a wide bubble: " .. tostring(w))
+        T.near(tailTip(mine), w / 2, 1, "tail read " .. stale .. " px off: the tip still in the middle")
+    end
+    -- A few words, and no game tail at all: the middle too.
+    local outer2 = makeBubble("i made the jump")
     stub.SetBubbles({ outer2 })
     Bubbles.DressAll()
     local small = Bubbles.OverlayOf(outer2)
     T.near(tailTip(small), small:GetWidth() / 2, 1, "short: under the middle")
-    -- No game tail to read (or a secret one): the balloon sits centered over
-    -- the speaker, so the tip goes to the middle.
-    local outer3 = makeBubble(long)
-    stub.SetBubbles({ outer3 })
-    Bubbles.DressAll()
-    local plain = Bubbles.OverlayOf(outer3)
-    T.near(tailTip(plain), plain:GetWidth() / 2, 1, "no game tail: the middle")
 end)
 
 T.test("chat: a bubble's line can wear its speaker's class; the tail stays dark with colored edges", function()
