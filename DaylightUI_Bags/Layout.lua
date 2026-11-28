@@ -1458,6 +1458,16 @@ local function restoreFading(window)
     wipe(window.fading)
 end
 
+-- The grid back to full, its fade ended. A cross-fade cut short somewhere left
+-- the whole bag dim until a reload, so every opening and layout makes sure.
+local function wholeGrid(window)
+    local grid = window.items
+    if not (grid and grid.GetAlpha) then return end
+    window.gridBack = nil
+    DUI.Motion.Tween(gridKey(window), 1, 1, 0)
+    if grid:GetAlpha() < 1 then grid:SetAlpha(1) end
+end
+
 -- Ends running glides and a cross-fade where they were going. full: new pieces
 -- that were fading in show whole at once too, and so does the grid; otherwise
 -- the grid fades back in from where it was (a layout made mid-way).
@@ -1473,14 +1483,16 @@ local function settleMoves(window, full)
     if cross then
         window.crossing = nil
         arrive(cross)
-        local key = gridKey(window)
-        if full then
-            DUI.Motion.Tween(key, 1, 1, 0)
-            window.items:SetAlpha(1)
-        else
-            DUI.Motion.Tween(key, window.items:GetAlpha(), 1, DUI.Motion.NORMAL, key.step)
+        if not full then
+            local key = gridKey(window)
+            local back = {}
+            window.gridBack = back
+            DUI.Motion.Tween(key, window.items:GetAlpha(), 1, DUI.Motion.NORMAL, key.step, function()
+                if window.gridBack == back then window.gridBack = nil end
+            end)
         end
     end
+    if full then wholeGrid(window) end
 end
 
 -- Everything moving in the window lands at once: a fight needs the bag as it is.
@@ -1506,6 +1518,8 @@ end
 -- it everything lands whole at once (the window opening).
 function Layout.Whole(window, now)
     if not now then Layout.Settle(window) end
+    -- No cross-fade and no fade back running: nothing has a reason to keep the grid dim.
+    if not (window.crossing or window.gridBack) then wholeGrid(window) end
     for _, s in ipairs(window.set.Slots()) do makeWhole(window, s.button, now) end
     for _, b in ipairs(window.set.Twins and window.set.Twins() or {}) do makeWhole(window, b, now) end
     for _, h in ipairs(window.headings or {}) do makeWhole(window, h, now) end

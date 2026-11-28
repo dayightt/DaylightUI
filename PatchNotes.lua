@@ -21,6 +21,8 @@ DUI.PatchNotes = {
         { "Bar animations", "Slosh colors only the water: above the waves you now see the bar's own background" },
         { "Cooldown Manager", "Keybinds find spells inside your macros: a spell behind a modifier, in a cast sequence or on a second line shows the macro's key" },
     }, fixed = {
+        { "Bags", "The bag no longer stays dim and see-through until a reload after a vendor, the Auction House or a quest giver" },
+        { "Bags", "The controller's Bags button in the main menu wheel closes the bag again, in a fight too" },
         { "Quests", "With the damage meter under the minimap set to show only in a fight, the quest tracker moves down with it at the pull instead of covering it" },
         { "Controller", "Starting a fight with the world map open no longer makes the game block its own actions when you close the map later" },
         { "Tooltip", "Hovering an item in your bags while it's compared to your gear no longer lowers your frame rate" },

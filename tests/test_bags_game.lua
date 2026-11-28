@@ -96,6 +96,11 @@ local function setup(opts)
     for _, n in ipairs({ "OpenBackpack", "CloseBackpack", "ToggleBackpack", "OpenBag", "CloseBag", "ToggleBag" }) do
         _G[n] = function() end
     end
+    -- The controller radial's Bags slice (GamepadRadial.lua, ContainerFrame.lua):
+    -- a bare Hide of the combined bag, or OpenBackpack.
+    _G.ToggleBackpack_Combined = function()
+        if combined:IsShown() then combined:Hide() else combined:Show() end
+    end
     -- The template: the game's update methods, recorded.
     local create = CreateFrame
     _G.CreateFrame = function(kind, name, parent, template)
@@ -220,6 +225,22 @@ local function open(ns)
     stub.RunTimers()
     return ns.window
 end
+
+T.test("bags game: the controller radial's Bags closes the bag, in a fight too", function()
+    local ns = login()
+    local f = open(ns)
+    T.truthy(f:IsShown(), "open")
+    stub.EnterCombat()
+    ToggleBackpack_Combined()
+    stub.RunTimers()
+    T.falsy(ContainerFrameCombinedBags:IsShown(), "the game's bag closed")
+    T.falsy(DaylightUI.Motion.Shown(f), "and Daylight UI's with it")
+    ToggleBackpack_Combined()
+    stub.RunTimers()
+    T.truthy(DaylightUI.Motion.Shown(f), "the next press opens it again")
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
 
 -- The game's UpdateJunkItem (ContainerFrame.lua): the coin goes on a gray item
 -- with a price only while a vendor's window is open.

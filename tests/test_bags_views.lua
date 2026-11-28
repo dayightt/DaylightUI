@@ -1985,6 +1985,28 @@ T.test("bags: spots held at a vendor close up when the vendor closes", function(
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Seen in game: the whole grid stuck at a low alpha after a vendor, the Auction
+-- House or a quest giver, until a reload. Whatever cut its fade short, the next
+-- opening or layout puts it back whole.
+T.test("bags: a grid left dim by a fade cut short is whole again at the next opening or layout", function()
+    local ns = login()
+    local f = open(ns)
+    local Motion = DaylightUI.Motion
+    local function cut()
+        f.crossing, f.gridBack = nil, nil
+        if f.gridFade then Motion.Tween(f.gridFade, 0.3, 0.3, 0) end
+        f.items:SetAlpha(0.3)
+    end
+    cut()
+    CloseAllBags(); f:Hide(); stub.RunTimers()
+    OpenAllBags(); stub.RunTimers()
+    T.eq(f.items:GetAlpha(), 1, "reopening shows the grid whole")
+    cut()
+    ns.Relayout()
+    T.eq(f.items:GetAlpha(), 1, "a layout too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("bags: more than EASE_MAX moves cross-fade instead", function()
     local ns = login()
     local L, Motion = ns.Layout, DaylightUI.Motion

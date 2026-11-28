@@ -14,8 +14,10 @@ local DUI = DaylightUI
 local OC = {}
 ns.OpenClose = OC
 
+-- ToggleBackpack_Combined is the controller radial's Bags: it closes the game's
+-- combined bag with a bare Hide, which nothing else reports.
 OC.FUNCTIONS = { "OpenAllBags", "CloseAllBags", "ToggleAllBags", "OpenBackpack", "CloseBackpack",
-                 "ToggleBackpack", "OpenBag", "CloseBag", "ToggleBag" }
+                 "ToggleBackpack", "OpenBag", "CloseBag", "ToggleBag", "ToggleBackpack_Combined" }
 
 OC.hidden = CreateFrame("Frame")
 OC.hidden:Hide()
