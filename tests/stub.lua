@@ -2251,11 +2251,16 @@ _G.C_RestrictedActions = {
 function stub.SetInstance(kind) stub.instance = kind end
 
 -- C_NamePlate.GetNamePlateForUnit takes a plain token only: a chained one
--- ("targettarget", "focustarget", "nameplate2target") errors in the client.
+-- ("targettarget", "focustarget", "nameplate2target") or an arena one
+-- ("arena2") errors in the client.
 -- A test's own GetNamePlateForUnit calls this first.
 function stub.CheckPlateUnit(unit)
-    if type(unit) == "string" and #unit > 6 and unit:sub(-6) == "target" then
+    if type(unit) ~= "string" then return end
+    if #unit > 6 and unit:sub(-6) == "target" then
         error("bad argument #1 to 'get' (Target-of-target unit tokens are not allowed for this call. - Usage: local nameplate = C_NamePlate.GetNamePlateForUnit(unitToken [, includeForbidden]))", 2)
+    end
+    if unit:find("^arena%d+$") then
+        error("bad argument #1 to 'get' (Arena<n> unit tokens are not allowed for this call. - Usage: local nameplate = C_NamePlate.GetNamePlateForUnit(unitToken [, includeForbidden]))", 2)
     end
 end
 
