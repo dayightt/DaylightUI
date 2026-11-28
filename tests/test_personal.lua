@@ -1034,7 +1034,8 @@ T.test("incoming heals and shields cost nothing while the display is off, and th
     PR.ShowSample()
     T.eq(stub.Plain(body.heals.__value), PR.SAMPLE.heals)
     T.eq(stub.Plain(body.absorbs.__value), PR.SAMPLE.absorbs)
-    T.eq(body.overshield:GetAlpha(), 0)
+    T.eq(body.overshield:GetAlpha(), 1, "the sample's shield runs past full")
+    T.eq(stub.Plain(body.overshield.__value), PR.SAMPLE.overshield)
     stub.units.player.incoming = 30
     stub.FireEvent("UNIT_HEAL_PREDICTION", "player")
     T.eq(stub.Plain(body.heals.__value), PR.SAMPLE.heals, "the sample stands still")

@@ -804,7 +804,7 @@ end
 
 -- Test mode and the options page: sample values on the live display
 
-PR.SAMPLE = { health = 72, healthValue = 3600, power = 58, powerValue = 1856, combo = 3, heals = 10, absorbs = 8, healAbsorbs = 6 }
+PR.SAMPLE = { health = 72, healthValue = 3600, power = 58, powerValue = 1856, combo = 3, heals = 10, absorbs = 18, overshield = 26, healAbsorbs = 6 }
 
 function PR.ShowSample()
     local h, cfg = PR.frame, db()
@@ -825,7 +825,6 @@ function PR.FillSample(h, cfg)
     local body = h.body
     if body.heals then
         ns.UF.SamplePrediction(body, s)
-        body.overshield:SetAlpha(0)
     end
     local bar = h.powerBar
     local _, token = UnitPowerType("player")

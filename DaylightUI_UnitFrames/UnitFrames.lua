@@ -5281,12 +5281,22 @@ function UF.UpdateRange(f)
 end
 
 -- A sample's heals, shields and heal absorb (plain numbers of ours) on f's
--- bars, out of 100. With your heals apart, half the heal is yours.
+-- bars, out of 100. With your heals apart, half the heal is yours. A sample's
+-- overshield is its whole shield where that's more than its missing health.
 function UF.SamplePrediction(f, s)
     local heals = f.predictHeals and (s.heals or 0) or 0
     local mine = heals
     if f.splitHeals then mine = heals / 2 end
     UF.SetPrediction(f, 100, mine, f.predictAbsorbs and (s.absorbs or 0) or 0, heals - mine, s.healAbsorbs or 0)
+    local o = f.overshield
+    if not o then return end
+    local over = f.predictAbsorbs and f.overshieldOn ~= false and type(s.overshield) == "number"
+    if over then
+        o:SetMinMaxValues(0, 100)
+        o:SetValue(s.overshield)
+    end
+    o:SetAlpha(over and 1 or 0)
+    overshieldLight(f, over)
 end
 
 -- Draws the frame from f.test, a sample unit (test mode), instead of a real

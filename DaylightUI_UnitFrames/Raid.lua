@@ -43,6 +43,7 @@ function Raid.SampleFor(i)
     if i == 4 then s.target = true end   -- your target, shown with its outline
     if i == 4 then s.heals = 20 end
     if i == 9 then s.absorbs = 15 end
+    if i == 5 then s.absorbs, s.overshield = 5, 10 end   -- at 95%: a shield past full
     if i == 12 then s.healAbsorbs = 15 end
     -- A tank and a healer here and there, not always at the top of a group.
     local roles = { [1] = "TANK", [2] = "HEALER", [9] = "TANK", [7] = "HEALER", [15] = "HEALER",

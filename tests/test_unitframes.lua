@@ -1210,6 +1210,36 @@ T.test("overshield glow: None by default; a style lights the overshield's end on
     UF.ConfigureColors(nil)
 end)
 
+T.test("a sample with a shield past full shows its overshield, lit when a glow is picked, and none with Overshield off", function()
+    local f, ns = make(TARGET, TCFG)
+    local UF = ns.UF
+    local o = f.overshield
+    T.eq(ns.Party.SAMPLES[4].overshield, 15, "Jasnah's shield runs past her missing health")
+    T.truthy(ns.Raid.SampleFor(5).overshield, "and a raid tile's")
+    UF.ConfigureColors({ overshieldGlow = "circle" })
+    UF.LayoutPrediction(f)
+    f.test = { class = "MAGE", health = 88, absorbs = 12, overshield = 15 }
+    UF.ShowSample(f)
+    T.eq(o:GetAlpha(), 1)
+    T.eq(o.__value, 15); T.eq(o.__max, 100)
+    T.truthy(o.light.glowDriver and o.light.glowDriver:IsShown(), "the glow runs on it")
+    f.test = { class = "MAGE", health = 50, absorbs = 10 }
+    UF.ShowSample(f)
+    T.eq(o:GetAlpha(), 0, "a shield that fits: no overshield")
+    for _, split in ipairs({ "heals", "custom" }) do
+        UF.ConfigureColors({ overshield = false, healAbsorbs = true, ownHealPaint = split })
+        UF.LayoutPrediction(f)
+        f.test = { class = "MAGE", health = 88, absorbs = 12, overshield = 15 }
+        UF.ShowSample(f)
+        T.eq(o:GetAlpha(), 0, "Overshield off: none")
+        UF.ConfigureColors({ healAbsorbs = true, ownHealPaint = split })
+        UF.LayoutPrediction(f)
+        UF.ShowSample(f)
+        T.eq(o:GetAlpha(), 1, "on again, with heal absorbs and the split " .. split)
+    end
+    UF.ConfigureColors(nil)
+end)
+
 T.test("test mode shows a sample heal absorb and your share of the heals once they're on", function()
     local f, ns = make(TARGET, TCFG)
     local UF = ns.UF
