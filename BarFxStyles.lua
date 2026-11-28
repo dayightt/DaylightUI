@@ -78,15 +78,16 @@ end
 -- The end's line: a soft edge in the bar's own color, clear where it starts
 -- and lit at the end. A flat line at full strength read as a white scratch.
 BarFx.LINE_ALPHA = 0.55
-local function paintLine(p)
-    local c, a = p.lineColor, p.lineAlpha
-    if not c then return end
+function BarFx.SoftLine(t, c, a, left)
     local lit, clear = CreateColor(c[1], c[2], c[3], a), CreateColor(c[1], c[2], c[3], 0)
-    if p.left then
-        p.line:SetGradient("HORIZONTAL", lit, clear)
+    if left then
+        t:SetGradient("HORIZONTAL", lit, clear)
     else
-        p.line:SetGradient("HORIZONTAL", clear, lit)
+        t:SetGradient("HORIZONTAL", clear, lit)
     end
+end
+local function paintLine(p)
+    if p.lineColor then BarFx.SoftLine(p.line, p.lineColor, p.lineAlpha, p.left) end
 end
 
 local function layout(s, p, w, h)
