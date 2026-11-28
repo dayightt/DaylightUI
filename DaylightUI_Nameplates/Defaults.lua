@@ -96,6 +96,7 @@ ns.DEFAULTS = {
     buffSpot = "above", buffGrow = "left", buffX = 0, buffY = 0,
     predictHeals = true,    -- incoming heals, on the health bar
     predictAbsorbs = true,  -- shields, on the health bar
+    predictHealAbsorbs = false, -- effects that soak up healing, back over the health's end
     dotTint = true, -- your DoTs' remaining damage, shaded on the health bar
     dotSkull = true, -- ...plus a skull past the bar end when they'll kill it
     dotsDoesItDie = true, -- with the Does It Die addon installed, its numbers drive the shade and skull (target frame too)

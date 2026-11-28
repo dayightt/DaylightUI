@@ -95,6 +95,7 @@ Plate.QUEST_COLOR = { 1, 0.82, 0.1 }
 Plate.PREDICTION = {
     heals = { color = { 0.55, 0.95, 0.6 }, alpha = 0.5 },
     absorbs = { color = { 0.85, 0.92, 1.0 }, alpha = 0.55 },
+    healAbsorbs = { color = { 0.93, 0.36, 0.30 }, alpha = 0.55, texture = "Interface\\RaidFrame\\Shield-Overlay" },
 }
 -- Ways to mark your target's plate, and the colors offered.
 Plate.TARGET_STYLES = { outline = "Outline", glow = "Glow", none = "Nothing" }
@@ -449,6 +450,21 @@ function Plate.Create(parent, sample)
         s:SetValue(0)
         p[key] = s
     end
+    -- A heal absorb: the game's stripes back over the end of the fill, hidden
+    -- until the setting is on. Built here with the others, never on a live plate.
+    local HA = Plate.PREDICTION.healAbsorbs
+    local ha = CreateFrame("StatusBar", nil, hp)
+    ha:SetStatusBarTexture(HA.texture)
+    local haTex = ha:GetStatusBarTexture()
+    haTex:SetTexture(HA.texture, "REPEAT", "REPEAT")
+    if haTex.SetHorizTile then haTex:SetHorizTile(true); haTex:SetVertTile(true) end
+    ha:SetFrameLevel(bar:GetFrameLevel() + 1)
+    ha:SetStatusBarColor(HA.color[1], HA.color[2], HA.color[3], HA.alpha)
+    ha:SetMinMaxValues(0, 1)
+    ha:SetValue(0)
+    ha:SetReverseFill(true)
+    ha:Hide()
+    p.healAbsorbs = ha
     -- Your DoTs' remaining damage (DUI.Dots): a veil over the part of the fill they'll
     -- still take, and a skull past the bar's end when it's lethal. Built with the
     -- plate (never on a plate in combat), hidden until used.
@@ -995,6 +1011,15 @@ function Plate.Layout(p)
         Style.AngleFill(s, fillCut > 0 and "right" or nil, fillCut, fillUnder)
         anchor = s:GetStatusBarTexture()
     end
+    -- The heal absorb runs from the fill's edge back over it, leaning with it.
+    if cfg().predictHealAbsorbs == true then
+        local fill = p.health:GetStatusBarTexture()
+        p.healAbsorbs:ClearAllPoints()
+        p.healAbsorbs:SetPoint("TOPRIGHT", fill, "TOPRIGHT", 0, 0)
+        p.healAbsorbs:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0)
+        p.healAbsorbs:SetWidth(full)
+        Style.SameMasks(p.healAbsorbs:GetStatusBarTexture(), fill)
+    end
     -- Your DoTs' veil from the fill's moving edge back, and the skull's size (placed
     -- by Plate.PlaceSpots, past the bar's right end by default).
     DUI.Dots.LayoutVeil(p.dotVeil, p.health, false)
@@ -1099,8 +1124,10 @@ end
 
 -- The plate's heal prediction calculator, filled for its unit, or nil when the
 -- client has none. Heals and shields are both held to the missing health, so
--- neither runs past the end of the bar. One per plate, made the first time.
-local function filledCalc(p, u)
+-- neither runs past the end of the bar, and a heal absorb to the health. While
+-- heal absorbs show, heals and heal absorbs eat into each other; with them off
+-- the calculator keeps the client's own mode. One per plate, made the first time.
+local function filledCalc(p, u, healAbsorbs)
     if type(CreateUnitHealPredictionCalculator) ~= "function" or type(UnitGetDetailedHealPrediction) ~= "function" then
         return nil
     end
@@ -1114,7 +1141,17 @@ local function filledCalc(p, u)
         local heal = Enum.UnitIncomingHealClampMode and Enum.UnitIncomingHealClampMode.MissingHealth
         if type(heal) == "number" and calc.SetIncomingHealClampMode then DUI.SafeCall(calc.SetIncomingHealClampMode, calc, heal) end
         if calc.SetIncomingHealOverflowPercent then DUI.SafeCall(calc.SetIncomingHealOverflowPercent, calc, 1) end
+        local clamp = Enum.UnitHealAbsorbClampMode and Enum.UnitHealAbsorbClampMode.CurrentHealth
+        if type(clamp) == "number" and calc.SetHealAbsorbClampMode then DUI.SafeCall(calc.SetHealAbsorbClampMode, calc, clamp) end
+        p.healAbsorbModeWas = calc.GetHealAbsorbMode and calc:GetHealAbsorbMode() or nil
+        p.healAbsorbMode = p.healAbsorbModeWas
         p.healCalc = calc
+    end
+    local want = p.healAbsorbModeWas
+    if healAbsorbs then want = Enum.UnitHealAbsorbMode and Enum.UnitHealAbsorbMode.ReducedByIncomingHeals end
+    if type(want) == "number" and p.healAbsorbMode ~= want and calc.SetHealAbsorbMode then
+        DUI.SafeCall(calc.SetHealAbsorbMode, calc, want)
+        p.healAbsorbMode = want
     end
     if not pcall(UnitGetDetailedHealPrediction, u, nil, calc) then return nil end
     return calc
@@ -1126,19 +1163,21 @@ local function fromCalc(calc, method)
     if ok then return v end
 end
 
--- Incoming heals and absorb shield: whole amounts (maybe secret) go straight into
--- the bars, never compared or tested. This runs on every prediction event of
--- every plate, so no tables, show/hide only when the setting changes, and
--- nothing is read for a bar that's off.
+-- Incoming heals, absorb shield and heal absorb: whole amounts (maybe secret) go
+-- straight into the bars, never compared or tested. This runs on every
+-- prediction event of every plate, so no tables, show/hide only when the setting
+-- changes, and nothing is read for a bar that's off.
 function Plate.UpdatePrediction(p)
     local u = p.unit
     local c = cfg()
     local heals, absorbs = c.predictHeals == true, c.predictAbsorbs == true
+    local healAbsorbs = c.predictHealAbsorbs == true
     if p.healsOn ~= heals then p.healsOn = heals; p.heals:SetShown(heals) end
     if p.absorbsOn ~= absorbs then p.absorbsOn = absorbs; p.absorbs:SetShown(absorbs) end
-    if not (heals or absorbs) then return end
+    if p.healAbsorbsOn ~= healAbsorbs then p.healAbsorbsOn = healAbsorbs; p.healAbsorbs:SetShown(healAbsorbs) end
+    if not (heals or absorbs or healAbsorbs) then return end
     local max = UnitHealthMax(u)
-    local calc = filledCalc(p, u)
+    local calc = filledCalc(p, u, healAbsorbs)
     if heals then
         local v = fromCalc(calc, "GetIncomingHeals")
         if type(v) == "nil" then v = amount(UnitGetIncomingHeals, u) end
@@ -1150,6 +1189,12 @@ function Plate.UpdatePrediction(p)
         if type(v) == "nil" then v = amount(UnitGetTotalAbsorbs, u) end
         p.absorbs:SetMinMaxValues(0, max)
         p.absorbs:SetValue(v)
+    end
+    if healAbsorbs then
+        local v = fromCalc(calc, "GetHealAbsorbs")
+        if type(v) == "nil" then v = 0 end
+        p.healAbsorbs:SetMinMaxValues(0, max)
+        p.healAbsorbs:SetValue(v)
     end
 end
 
@@ -3542,6 +3587,7 @@ end
 Plate.UNIT_EVENTS = {
     UNIT_HEALTH = "health", UNIT_MAXHEALTH = "health",
     UNIT_HEAL_PREDICTION = "predict", UNIT_ABSORB_AMOUNT_CHANGED = "predict",
+    UNIT_HEAL_ABSORB_AMOUNT_CHANGED = "healAbsorb",
     UNIT_NAME_UPDATE = "name", UNIT_FACTION = "color", UNIT_FLAGS = "color",
     UNIT_LEVEL = "level", UNIT_CLASSIFICATION_CHANGED = "level",
     -- A mob changing power type (a druid's form): a caster color comes or goes.
@@ -3575,6 +3621,8 @@ function Plate.OnEvent(p, event, unit, ...)
         if event == "UNIT_MAXHEALTH" then Plate.UpdatePrediction(p) end
     elseif what == "predict" then
         Plate.UpdatePrediction(p)
+    elseif what == "healAbsorb" then
+        if p.healAbsorbsOn then Plate.UpdatePrediction(p) end
     elseif what == "mobTarget" then
         Plate.UpdateMobTarget(p)
     elseif what == "portrait" then

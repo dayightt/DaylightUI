@@ -1242,6 +1242,37 @@ T.test("raid heals: a tile reads its heals once a frame, its health at once", fu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("raid heal absorbs: a filling-upward tile shows them from the fill's top, read once a frame while on", function()
+    local DUI, ns = login()
+    stub.SetGroup(true, true, 10)
+    stub.units.raid3 = { name = "Teft", isPlayer = true, class = "WARRIOR", health = 40, maxHealth = 80,
+                         healAbsorbs = 10, incoming = 0 }
+    DUI:Set("UnitFrames", "raid.fillVertical", true)
+    local b = tile(ns, "raid3")
+    stub.RunTimers()
+    stub.HealCalc()
+    local reads, real = 0, ns.UF.UpdatePrediction
+    ns.UF.UpdatePrediction = function(...) reads = reads + 1; return real(...) end
+    local fire = b:GetScript("OnEvent")
+    fire(b, "UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "raid3")
+    stub.RunTimers()
+    T.eq(reads, 0, "off: nothing read")
+    DUI:Set("UnitFrames", "colors.healAbsorbs", true)
+    stub.RunTimers()
+    T.truthy(b.healAbsorbs:IsShown())
+    T.eq(b.healAbsorbs.__orientation, "VERTICAL")
+    T.eq(select(2, b.healAbsorbs:GetPoint(1)), b.health:GetStatusBarTexture())
+    reads = 0
+    fire(b, "UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "raid3")
+    fire(b, "UNIT_HEAL_PREDICTION", "raid3")
+    T.eq(reads, 0, "folded with the other prediction events")
+    stub.RunTimers()
+    T.eq(reads, 1)
+    T.eq(stub.Plain(b.healAbsorbs.__value), 10)
+    ns.UF.UpdatePrediction = real
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The header can take a member off a tile (a release, a roster shuffle) in the
 -- frame between a heal event and its read.
 T.test("raid heals: a tile that loses its member before the read stays quiet", function()

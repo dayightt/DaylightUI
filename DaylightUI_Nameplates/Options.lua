@@ -375,6 +375,8 @@ ns.OPTIONS = { pages = {
               desc = "A green sliver on the health bar for heals on their way, as the unit frames show them." },
             { type = "toggle", key = "predictAbsorbs", label = "Shields",
               desc = "A pale sliver on the health bar for an absorb shield, as the unit frames show them." },
+            { type = "toggle", key = "predictHealAbsorbs", label = "Heal absorbs", since = "2.4.4",
+              desc = "Effects that soak up healing, as red stripes back over the end of the health. Heals on their way eat into them first." },
             { type = "toggle", key = "dotTint", label = "DoT damage left",
               desc = "Your damage over time spells: the end of the health they will still take is shaded darker. The color is on Unit Frames > Look." },
             { type = "toggle", key = "dotsDoesItDie", label = "Use Does It Die's numbers",

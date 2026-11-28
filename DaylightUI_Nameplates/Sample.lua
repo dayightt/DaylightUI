@@ -86,7 +86,7 @@ Sample.ENEMY = {
 Sample.FRIEND = {
     name = "Navani", class = "PRIEST", key = "PRIEST", reaction = 5, guild = "Bridge Four", level = 25, health = 90, healthValue = 1840,
     party = true, -- in your group, so Group names applies to her
-    heals = 6, absorbs = 0, power = 55, powerValue = 1650, powerToken = "MANA",
+    heals = 6, absorbs = 0, healAbsorbs = 10, power = 55, powerValue = 1650, powerToken = "MANA",
     helps = {
         { icon = I .. "Spell_Holy_Renew", time = "12s" },
         { icon = I .. "Spell_Holy_WordFortitude", time = "29m" },
@@ -157,7 +157,7 @@ Sample.PARTS = {
     { label = "Health bar", at = at("hp"),
       keys = { "width", "height", "slant", "slantUnder", "slantLeft", "slantUnderLeft", "slantAngle", "scale", "media.health", "healthColor", "healthCustom",
                "bossBar", "bossColor", "rareBar", "rareColor", "questBar", "questColor", "casterBar", "casterColor",
-               "predictHeals", "predictAbsorbs", "dotTint", "execute", "executePct", "executeStyle",
+               "predictHeals", "predictAbsorbs", "predictHealAbsorbs", "dotTint", "execute", "executePct", "executeStyle",
                "threat", "threatBar", "threatBorder", "threatGlow", "threatPulse", "threatFill",
                "threatAggro", "threatWarn", "threatLost",
                "targetStyle", "targetAccent", "targetLight", "targetOutline", "targetGlow", "dimOthers",
@@ -573,6 +573,10 @@ local function refresh(s, width, maxH)
         p[key]:SetShown(on)
         p[key .. "On"] = on
     end
+    p.healAbsorbsOn = c.predictHealAbsorbs == true
+    p.healAbsorbs:SetMinMaxValues(0, 100)
+    p.healAbsorbs:SetValue(u.healAbsorbs or 0)
+    p.healAbsorbs:SetShown(p.healAbsorbsOn)
     local tint, skull = not friendly and c.dotTint ~= false, not friendly and c.dotSkull ~= false
     DUI.Dots.PaintSample(tint and p.dotVeil or nil, skull and p.dotSkull or nil, 100, u.dots or 0, true)
     if not tint then p.dotVeil:Hide() end
