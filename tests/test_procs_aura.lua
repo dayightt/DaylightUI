@@ -173,6 +173,21 @@ T.test("procs aura: Fingers of Frost is shown by the client from its buff, so a 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Clearcasting also makes Arcane Missiles free, so a free Missiles can't say
+-- Missile Barrage is up: with both at once only Clearcasting lit. The client
+-- shows Missile Barrage from its own buff instead.
+T.test("procs aura: Missile Barrage is shown from its buff, so it lights next to Clearcasting", function()
+    local ns = load("MAGE")
+    local slot = ns.Game.slots.missilebarrage and ns.Game.slots.missilebarrage[1]
+    T.truthy(slot and slot.button, "Missile Barrage has a game-shown slot")
+    local c = _G.DaylightUIProcsAuras
+    T.deq(c.__slots["DaylightUIProcs_missilebarrage_1"].opts.candidateFilters.includeSpellIDs, { [400589] = true })
+    stub.EnterCombat()
+    T.deq(enabledSlots(ns, "missilebarrage"), { 1 }, "on in a fight")
+    T.deq(enabledSlots(ns, "clearcasting"), {}, "Clearcasting stays the engine's (it has no buff list)")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("procs aura: these procs default to no sound", function()
     local ns = load()
     for _, p in ipairs(ns.Data.PROCS) do

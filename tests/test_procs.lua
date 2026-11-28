@@ -283,7 +283,9 @@ T.test("procs: haste on both spells is not a proc; the usual ratio is learned ag
     T.truthy(ns.Flares.Shown("decimation"), "faster than the new usual")
 end)
 
-T.test("procs: a free spell shows Clearcasting; Missile Barrage does not show while Clearcasting explains it", function()
+-- Missile Barrage is shown by the client from its buff (test_procs_aura), so
+-- free spells only ever light Clearcasting here, whatever Missiles costs.
+T.test("procs: free spells show Clearcasting and never light Missile Barrage from a cost", function()
     local ns = load("MAGE", { FROSTBOLT, FIREBALL, MISSILES })
     stub.EnterCombat()
     cost(FROSTBOLT, 100); cost(FIREBALL, 120); cost(MISSILES, 200)
@@ -291,34 +293,11 @@ T.test("procs: a free spell shows Clearcasting; Missile Barrage does not show wh
     cost(FROSTBOLT, 0); cost(FIREBALL, 0); cost(MISSILES, 0)
     step(0.2)
     T.truthy(ns.Flares.Shown("clearcasting"))
-    T.falsy(ns.Flares.Shown("missilebarrage"), "Clearcasting explains the free Missiles")
+    T.falsy(ns.Flares.Shown("missilebarrage"), "a free Missiles says nothing about Missile Barrage")
     cost(FROSTBOLT, 100); cost(FIREBALL, 120)
     step(0.2)
     T.falsy(ns.Flares.Shown("clearcasting"))
-    T.truthy(ns.Flares.Shown("missilebarrage"), "only Missiles free")
-end)
-
--- A mage who turned the Clearcasting alert off still gets Clearcasting itself:
--- every free Arcane Missiles it gives must not light Missile Barrage.
-T.test("procs: with the Clearcasting alert off, Clearcasting still never shows as Missile Barrage", function()
-    local ns = load("MAGE", { FROSTBOLT, FIREBALL, MISSILES })
-    ns.Alerts.Set("clearcasting", "enabled", false)
-    stub.EnterCombat()
-    cost(FROSTBOLT, 100); cost(FIREBALL, 120); cost(MISSILES, 200)
-    step()
-    cost(FROSTBOLT, 0); cost(FIREBALL, 0); cost(MISSILES, 0)
-    stub.FireEvent("UNIT_AURA", "player")
-    step(0.2)
-    step(0.2)
-    T.falsy(ns.Flares.Shown("clearcasting"), "its alert is off")
-    T.falsy(ns.Flares.Shown("missilebarrage"), "Clearcasting explains the free Missiles")
-    T.falsy(ns.Engine.Watched("clearcasting"), "not counted as an alert watched")
-    -- Frostbolt spends Clearcasting; a real Missile Barrage after it still shows.
-    cost(FROSTBOLT, 100); cost(FIREBALL, 120); cost(MISSILES, 200)
-    step(0.2)
-    cost(MISSILES, 0)
-    step(0.2)
-    T.truthy(ns.Flares.Shown("missilebarrage"), "only Missiles free")
+    T.falsy(ns.Flares.Shown("missilebarrage"), "only its buff shows it")
 end)
 
 -- The client lists every cost a spell can have; one tied to an aura (a form,
@@ -326,87 +305,23 @@ end)
 T.test("procs: a cost tied to an aura the player lacks is not read as the spell's cost", function()
     local ns = load("MAGE", { FROSTBOLT, FIREBALL, MISSILES })
     stub.EnterCombat()
-    cost(FROSTBOLT, 100); cost(FIREBALL, 120)
-    local function missiles(barrage)
-        stub.spellCosts[MISSILES] = {
-            { cost = 0, requiredAuraID = 400589, hasRequiredAura = barrage },
-            { cost = 200, requiredAuraID = 0, hasRequiredAura = false },
+    local function tied(id, base, has)
+        stub.spellCosts[id] = {
+            { cost = 0, requiredAuraID = 12536, hasRequiredAura = has },
+            { cost = base, requiredAuraID = 0, hasRequiredAura = false },
         }
     end
-    missiles(false)
+    local function both(has) tied(FROSTBOLT, 100, has); tied(FIREBALL, 120, has) end
+    both(false)
     step()
     step(0.2)
-    T.falsy(ns.Flares.Shown("missilebarrage"), "the free cost needs a buff the player hasn't got")
-    missiles(true)
+    T.falsy(ns.Flares.Shown("clearcasting"), "the free cost needs a buff the player hasn't got")
+    both(true)
     step(0.2)
-    T.truthy(ns.Flares.Shown("missilebarrage"), "the buff is there: free")
-    missiles(false)
+    T.truthy(ns.Flares.Shown("clearcasting"), "the buff is there: free")
+    both(false)
     step(0.2)
-    T.falsy(ns.Flares.Shown("missilebarrage"), "gone with the buff")
-end)
-
--- Clearcasting frees every spell, Arcane Missiles too, so once it's up the cost
--- alone can't tell whether Missile Barrage is there. One already shown stays
--- until Arcane Missiles is cast (Missile Barrage pays for it before
--- Clearcasting) or its 15 s are over.
-T.test("procs: Clearcasting landing while Missile Barrage is up keeps both flares", function()
-    local ns = load("MAGE", { FROSTBOLT, FIREBALL, MISSILES })
-    stub.EnterCombat()
-    cost(FROSTBOLT, 100); cost(FIREBALL, 120); cost(MISSILES, 200)
-    step()
-    cost(MISSILES, 0)
-    step(0.2)
-    T.truthy(ns.Flares.Shown("missilebarrage"), "Missiles free alone")
-    cost(FROSTBOLT, 0); cost(FIREBALL, 0)
-    step(0.2)
-    T.truthy(ns.Flares.Shown("clearcasting"), "Clearcasting lands")
-    T.truthy(ns.Flares.Shown("missilebarrage"), "Missile Barrage stays")
-    local mb, cc = ns.Flares.live.missilebarrage, ns.Flares.live.clearcasting
-    T.truthy(mb.spot ~= cc.spot, "each at its own spot, both readable")
-    -- Frostbolt spends Clearcasting: Missile Barrage is still there.
-    cast(FROSTBOLT)
-    cost(FROSTBOLT, 100); cost(FIREBALL, 120)
-    step(0.2)
-    T.falsy(ns.Flares.Shown("clearcasting"))
-    T.truthy(ns.Flares.Shown("missilebarrage"), "still up after Clearcasting ends")
-    cast(MISSILES)
-    cost(MISSILES, 200)
-    step(0.2)
-    step(0.4)
-    T.falsy(ns.Flares.Shown("missilebarrage"), "gone once Missiles is cast")
-end)
-
-T.test("procs: casting Missiles under both spends Missile Barrage and leaves Clearcasting", function()
-    local ns = load("MAGE", { FROSTBOLT, FIREBALL, MISSILES })
-    stub.EnterCombat()
-    cost(FROSTBOLT, 100); cost(FIREBALL, 120); cost(MISSILES, 200)
-    step()
-    cost(MISSILES, 0)
-    step(0.2)
-    cost(FROSTBOLT, 0); cost(FIREBALL, 0)
-    step(0.2)
-    T.truthy(ns.Flares.Shown("missilebarrage") and ns.Flares.Shown("clearcasting"))
-    cast(MISSILES)
-    step(0.2)
-    step(0.4)
-    T.falsy(ns.Flares.Shown("missilebarrage"), "Missile Barrage paid for it")
-    T.truthy(ns.Flares.Shown("clearcasting"), "Clearcasting stays, everything still free")
-end)
-
-T.test("procs: Missile Barrage kept under Clearcasting still ends after its 15 s", function()
-    local ns = load("MAGE", { FROSTBOLT, FIREBALL, MISSILES })
-    stub.EnterCombat()
-    cost(FROSTBOLT, 100); cost(FIREBALL, 120); cost(MISSILES, 200)
-    step()
-    cost(MISSILES, 0)
-    step(0.2)
-    step(10)
-    cost(FROSTBOLT, 0); cost(FIREBALL, 0)
-    step(0.2)
-    T.truthy(ns.Flares.Shown("missilebarrage"))
-    step(5.2)
-    T.falsy(ns.Flares.Shown("missilebarrage"), "its time is up, Clearcasting alone explains the free Missiles")
-    T.truthy(ns.Flares.Shown("clearcasting"))
+    T.falsy(ns.Flares.Shown("clearcasting"), "gone with the buff")
 end)
 
 T.test("procs: Elemental Focus ignores a Lightning Bolt that is instant", function()
