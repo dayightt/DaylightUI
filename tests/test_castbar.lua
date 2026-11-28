@@ -1707,3 +1707,45 @@ T.test("under its frame a cast bar with its own angle takes its own ends", funct
     T.eq(Style.GetSlant(ns.targetCastbarFree).side, "both", "sliding out, its own ends")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- With its own angle a cast bar under its frame is a box of its own, so it
+-- must start under the frame's angled bottom corners, not out at the frame's
+-- top corners where the bar would stick out past the frame's edge.
+T.test("a cast bar of its own shape fits under its frame's angled ends", function()
+    local DUI, ns = stub.Load({ module = true })
+    stub.RunTimers()
+    local function set(k, v) DUI:Set("UnitFrames", k, v); stub.RunTimers() end
+    set("player.portrait", "none")
+    set("player.slantOuter", true)
+    set("playerCastbar.ownAngle", true)
+    set("playerCastbar.lean", 0.5)
+    set("playerCastbar.slantLeft", true)
+    local h, f = ns.playerCastbar, ns.frames.player
+    T.truthy(h.column and h.column.own, "hung, its own shape")
+    T.eq(f.ends, "both", "the frame has both ends angled")
+    local k = (f.endCut or f.cut) / f:GetHeight()
+    local depth = f:GetHeight() - h.column.lift
+    local inset = k * depth
+    T.truthy(inset > 1, "the frame's ends cut in")
+    local _, rel, _, x = h:GetPoint(1)
+    T.eq(rel, f)
+    T.near(x, inset, 0.6, "its left starts under the frame's edge")
+    T.near(h:GetWidth(), f:GetWidth() - 2 * inset, 0.6, "its right ends under the frame's edge")
+    -- The swing bars hung under it take the same box.
+    set("swing.enabled", true)
+    local sw = ns.swing
+    T.truthy(type(sw) == "table" and sw.column, "the swing bars hang under it")
+    T.near(sw:GetWidth(), h:GetWidth(), 0.6, "the swing bars are as wide as it")
+    -- Below the frame, matching it, the target's fits under its bottom corners too.
+    set("target.portrait", "none")
+    set("target.slantOuter", true)
+    set("targetCastbar.at", "below")
+    set("targetCastbar.fitFrame", true)
+    set("targetCastbar.ownAngle", true)
+    set("targetCastbar.lean", 0.5)
+    local t, tf = ns.targetCastbarFree, ns.frames.target
+    T.eq(tf.ends, "both", "the target frame has both ends angled")
+    local tc = tf.endCut or tf.cut
+    T.near(t:GetWidth(), tf:GetWidth() - 2 * tc, 1.1, "as wide as the frame's bottom")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

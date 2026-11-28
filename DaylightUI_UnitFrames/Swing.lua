@@ -1157,12 +1157,18 @@ function ST.Hang(h)
     -- Docked to the personal display the column moves with it. Hung from the
     -- cast bar it's carried already; hung from the frame it moves here.
     local dx, dy = ns.Personal.ShiftFor("column", h)
+    -- Under a cast bar of its own shape the bars take its box, which starts
+    -- under the frame's angled edge.
+    local hung = cb and cb.column
+    local ownBox = hung and hung.f == f and hung.own and hung.inL ~= nil
+    local inL = ownBox and hung.inL or 0
+    h:SetWidth(ownBox and cb:GetWidth() or f:GetWidth())
     h:ClearAllPoints()
     if p == 1 and not (cbOn and cb.slide.p ~= 1) then
-        if above == cb then dx, dy = 0, 0 end
-        h:SetPoint("TOPLEFT", above, "BOTTOMLEFT", dx, tuck + dy)
+        if above == cb then dx, dy, inL = 0, 0, 0 end
+        h:SetPoint("TOPLEFT", above, "BOTTOMLEFT", dx + inL, tuck + dy)
     else
-        h:SetPoint("TOPLEFT", f, "TOPLEFT", dx, -(depth - T) + dy)
+        h:SetPoint("TOPLEFT", f, "TOPLEFT", dx + inL, -(depth - T) + dy)
     end
     -- Above what it hangs from, so its straight top border covers the rounded
     -- tip of the angle above (and below the portrait). While it slides out from

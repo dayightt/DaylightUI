@@ -370,13 +370,18 @@ function CB.Hang(h)
     local drop = H * (1 - h.slide.p)
     local dx, dy = 0, 0
     if h == ns.playerCastbar then dx, dy = ns.Personal.ShiftFor("column", h) end
+    local own = c.own
+    -- Its own shape starts under the frame's edge where its top meets it.
+    local inL, inR = 0, 0
+    if own then inL, inR = CB.EdgeInset(f, c.fH - lift) end
+    c.inL = inL
     h:ClearAllPoints()
-    h:SetPoint("TOPLEFT", f, "BOTTOMLEFT", dx, lift + drop + dy)
+    h:SetPoint("TOPLEFT", f, "BOTTOMLEFT", dx + inL, lift + drop + dy)
+    h:SetWidth(f:GetWidth() - inL - inR)
     local total = c.fH + H - lift - drop
     -- One reused shape table, since this runs every frame of a slide.
     local ref = c.ref or {}
     c.ref = ref
-    local own = c.own
     if own then
         -- Its own shape: its own ends at its own angle, a box of its own.
         local cut = own.ends and Pixel.Snap(h, H * own.k) or 0
@@ -450,6 +455,22 @@ function CB.OwnShape(cfg)
     local right, left = cfg.slant == true, cfg.slantLeft == true
     return { k = k, ends = right and left and "both" or right and "right" or left and "left" or nil,
              under = ns.UF.UnderOf(right, left, cfg.slantUnder, cfg.slantUnderLeft) }
+end
+
+-- How far in frame f's angled ends are at depth (down from its top), left and
+-- right. A cast bar of its own shape under the frame starts there, so it sits
+-- under the frame's edge instead of sticking out past it. A flipped end leans
+-- the other way: its widest point is the frame's bottom corner.
+function CB.EdgeInset(f, depth)
+    local fH = f:GetHeight()
+    if not (type(fH) == "number" and fH > 0) then return 0, 0 end
+    local k = (f.endCut or f.cut or 0) / fH
+    local function at(side)
+        if not ns.UF.HasEnd(f.ends, side) then return 0 end
+        local d = ns.UF.FlipAt(f, side) and (fH - depth) or depth
+        return math.max(0, k * d)
+    end
+    return at("left"), at("right")
 end
 
 -- Between the player frame and the target's ("middle"): from the player frame's
@@ -634,8 +655,18 @@ function CB.Layout(h, cfg, parentCfg)
         -- A flipped end leans under: its bottom corner sticks out. Each end flips on its own.
         local flipRight, flipLeft = cfg.slantUnder, cfg.slantUnderLeft
         local slope = ns.UF.AngleOf(cfg.ownAngle, cfg.lean)
+        local shift = 0
         if f and (at == "above" or at == "below") and cfg.fitFrame == true then
-            width = f:GetWidth() * f:GetEffectiveScale() / h:GetEffectiveScale()
+            local ratio = f:GetEffectiveScale() / h:GetEffectiveScale()
+            width = f:GetWidth() * ratio
+            -- A shape of its own spans the frame's edge on the side it sits
+            -- by (its bottom corners below it, its top ones above), so it
+            -- never sticks out past the frame's angled ends.
+            if CB.OwnSlope(cfg) then
+                local l, r = CB.EdgeInset(f, at == "below" and f:GetHeight() or 0)
+                width = width - (l + r) * ratio
+                shift = (l - r) / 2 * ratio
+            end
             -- As wide as its frame it wears the frame's ends too, at the
             -- frame's slope, so the two read as one shape, unless it has its
             -- own angle: then its own ends and angle.
@@ -656,9 +687,9 @@ function CB.Layout(h, cfg, parentCfg)
         if cfg.reverseFill == true then edge = left and "left" or nil else edge = right and "right" or nil end
         Style.AngleFill(h.bar, edge, cut * (height - 2 * T) / height, ns.UF.EdgeUnder(under, edge))
         if h.near and at == "above" then
-            CB.PlaceAt(h, h.near, at, cfg.x, cfg.y)
+            CB.PlaceAt(h, h.near, at, (tonumber(cfg.x) or 0) + shift, cfg.y)
         elseif h.near and at == "below" then
-            h.belowAt = { x = cfg.x, y = tonumber(cfg.y) or 0 }
+            h.belowAt = { x = (tonumber(cfg.x) or 0) + shift, y = tonumber(cfg.y) or 0 }
             CB.PlacePips(h)
         end
     end
