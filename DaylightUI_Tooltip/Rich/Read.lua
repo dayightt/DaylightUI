@@ -144,8 +144,21 @@ end
 function Read.Unit(tip)
     if type(tip.GetUnit) ~= "function" then return nil end
     local _, unit = tip:GetUnit()
-    if isSecret(unit) then return Read.WorldUnit(tip) end
+    if isSecret(unit) then return Read.OwnerUnit(tip) or Read.WorldUnit(tip) end
     if type(unit) ~= "string" then return nil end
+    return unit
+end
+
+-- In a dungeon the game hands a unit frame's tooltip its unit secret too. The
+-- frame it hangs from still says which unit it shows: Daylight UI's frames by
+-- their unitToken, any secure unit button by its unit attribute.
+function Read.OwnerUnit(tip)
+    local owner = tip.GetOwner and tip:GetOwner()
+    if isSecret(owner) or type(owner) ~= "table" then return nil end
+    local unit = owner.unitToken
+    if unit == nil and type(owner.GetAttribute) == "function" then unit = owner:GetAttribute("unit") end
+    if isSecret(unit) or type(unit) ~= "string" then return nil end
+    if UnitExists(unit) ~= true then return nil end
     return unit
 end
 

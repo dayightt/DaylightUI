@@ -421,6 +421,30 @@ T.test("tooltip: a secret unit is left alone", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- In a dungeon the game hands a unit frame's tooltip its unit secret; the frame
+-- under the mouse still knows which unit it shows.
+T.test("tooltip: a party frame in a dungeon (secret unit token) still takes its class colors", function()
+    login()
+    stub.units.party1 = { name = "Zozo", class = "HUNTER", isPlayer = true }
+    local owner = CreateFrame("Button", nil, UIParent)
+    owner.unitToken = "party1"
+    GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+    GameTooltipTextLeft1.__textColor = nil
+    show(GameTooltip, Enum.TooltipDataType.Unit, function(t) t.__unit = stub.Secret("party1") end)
+    local r = DaylightUI.Style.ClassColor("HUNTER")
+    T.truthy(GameTooltipTextLeft1.__textColor, "the name is dressed")
+    T.near(GameTooltipTextLeft1.__textColor[1], r, 1e-6, "in its class color")
+    T.near(GameTooltipStatusBar.__color[1], r, 1e-6, "and the health bar")
+    -- A button that only says its unit by attribute (any secure unit button).
+    local other = CreateFrame("Button", nil, UIParent)
+    other:SetAttribute("unit", "party1")
+    GameTooltip:SetOwner(other, "ANCHOR_NONE")
+    GameTooltipTextLeft1.__textColor = nil
+    show(GameTooltip, Enum.TooltipDataType.Unit, function(t) t.__unit = stub.Secret("party1") end)
+    T.truthy(GameTooltipTextLeft1.__textColor, "read from its unit attribute too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("tooltip: class colors can be turned off; the health bar still colors", function()
     login()
     DaylightUI:Set("Tooltip", "classColors", false)

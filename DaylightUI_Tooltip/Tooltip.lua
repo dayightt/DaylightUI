@@ -584,8 +584,7 @@ function Tip.OnUnit(tip)
     if not skinned[tip] then return end
     -- Still dressed, so pressing Shift shows it as it is.
     if Tip.HideNow(tip) then Tip.MuteUnit(tip) end
-    local ok, _, unit = pcall(tip.GetUnit, tip)
-    unit = ok and plain(unit) or nil
+    local unit = ns.RichRead.Unit(tip)
     if type(unit) ~= "string" then return end
     Tip.AddExtras(tip, unit)
     Tip.LastName(tip, unit)
