@@ -330,7 +330,7 @@ T.test("a health drop leaves a ghost of the part lost, which drains after the wa
     ns.UF.UpdateHealth(f)
     T.eq(stub.Plain(f.health:GetValue()), 5)
     T.eq(held(st), 8, "the helper keeps the old value while it waits")
-    T.near(painted(st.tex), ns.UF.GHOST_ALPHA)
+    T.near(painted(st.tex), ns.UF.colors.ghostAlpha)
     -- Another drop while it waits doesn't start the wait again.
     motion(0.5)
     stub.units.player.health = 4
@@ -398,11 +398,86 @@ T.test("fade: the ghost fades where it is, then the helper takes the value", fun
     motion(0.85)
     T.eq(held(st), 8, "still there, fading")
     motion(ns.UF.GHOST_FADE / 2)
-    T.truthy(st.tex.__alpha < ns.UF.GHOST_ALPHA, "fading")
+    T.truthy(st.tex.__alpha < ns.UF.colors.ghostAlpha, "fading")
     motion(ns.UF.GHOST_FADE)
     T.eq(held(st), 5)
     T.isnil(st.helper.__interp, "taken at once, under the fill")
-    T.near(painted(st.tex), ns.UF.GHOST_ALPHA, nil, "ready for the next drop")
+    T.eq(st.tex.__alpha, 0, "stays clear until the next drop")
+    stub.units.player.health = 3
+    ns.UF.UpdateHealth(f)
+    T.near(painted(st.tex), ns.UF.colors.ghostAlpha, nil, "lit again by the next drop")
+end)
+
+-- The ghost's alpha as each call leaves it, and its value at each helper move.
+local function watchGhost(st)
+    local log, alpha = {}, nil
+    local tex, h = st.tex, st.helper
+    local sa, sv, sg, hv = tex.SetAlpha, tex.SetVertexColor, tex.SetGradient, h.SetValue
+    tex.SetAlpha = function(self, a) alpha = a; return sa(self, a) end
+    tex.SetGradient = function(self, o, lo, hi) alpha = hi.a; return sg(self, o, lo, hi) end
+    tex.SetVertexColor = function(self, r, g, b, a) alpha = a; return sv(self, r, g, b, a) end
+    h.SetValue = function(self, v, how)
+        log[#log + 1] = { value = stub.Plain(v), alpha = alpha }
+        return hv(self, v, how)
+    end
+    return log, function() return alpha end
+end
+
+T.test("fade: the ghost is clear before the helper takes the new value, and stays clear", function()
+    local f, ns = ghostFrame("health", "fade")
+    local st = f.health.ghost
+    local log, alpha = watchGhost(st)
+    stub.units.player.health = 5
+    ns.UF.UpdateHealth(f)
+    for _ = 1, 120 do motion(1 / 60) end
+    T.eq(#log, 1, "one move")
+    T.eq(log[1].value, 5)
+    T.eq(log[1].alpha, 0, "already clear when the helper moves: the new size draws a frame late")
+    T.eq(alpha(), 0, "never lit again at the old size")
+    -- A health paint meanwhile (a recolor) leaves it clear.
+    ns.UF.UpdateIdentity(f)
+    T.eq(alpha(), 0)
+end)
+
+T.test("fade works on both bars with Health and power, and power filling doesn't hold it up", function()
+    local f, ns = ghostFrame("both", "fade")
+    local hs, ps = f.health.ghost, f.power.ghost
+    T.truthy(hs and ps)
+    stub.units.player.health, stub.units.player.power = 5, 30
+    ns.UF.UpdateHealth(f)
+    ns.UF.UpdatePowerValue(f)
+    -- Power fills a little every frame from here on.
+    for i = 1, 90 do
+        stub.units.player.power = 30 + i * 0.1
+        ns.UF.UpdatePowerValue(f)
+        motion(1 / 60)
+    end
+    T.eq(hs.tex.__alpha, 0, "health faded")
+    T.eq(ps.tex.__alpha, 0, "power faded too")
+    T.eq(held(hs), 5)
+    T.truthy(held(ps) > 30, "and its helper took the power as the fade ended")
+end)
+
+T.test("Power only: a ghost on power bars and none on health", function()
+    local f = ghostFrame("power")
+    T.isnil(f.health.ghost, "health")
+    T.truthy(f.power.ghost and f.power.ghost.on, "power")
+end)
+
+T.test("Ghost color One color and Ghost opacity", function()
+    local f, ns = ghostFrame("health")
+    local st = f.health.ghost
+    T.eq(ns.DEFAULTS.colors.ghostPaint, "bar")
+    T.eq(ns.DEFAULTS.colors.ghostAlpha, 0.35)
+    ns.UF.colors.ghostAlpha = 0.6
+    ns.UF.UpdateIdentity(f)
+    T.near(painted(st.tex), 0.6, nil, "the bar's own color at the picked opacity")
+    T.near(st.lift.__vertex[4], 0.6 * ns.UF.GHOST_LIFT, nil, "lifted")
+    ns.UF.colors.ghostPaint, ns.UF.colors.ghostColor = "custom", { 0.2, 0.4, 0.9 }
+    ns.UF.UpdateIdentity(f)
+    T.rgb(st.tex.__vertex, { 0.2, 0.4, 0.9 }, "one color")
+    T.near(st.tex.__vertex[4], 0.6)
+    T.eq(st.lift.__vertex[4], 0, "a picked color takes no lift")
 end)
 
 T.test("a new unit, or motion off, shows no ghost: the helper takes the value at once", function()

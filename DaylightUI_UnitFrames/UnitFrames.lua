@@ -4682,20 +4682,32 @@ end
 -- A helper bar of the same shape, never seen, keeps the old value: the
 -- game's values go straight into its SetValue, so a secret one is never read.
 -- The ghost is two textures under the fill (BORDER) over the helper's fill,
--- in the bar's own colors with a white lift over them. Only the part past
--- the fill shows, so a rise shows nothing. Built the first time it's on.
+-- in the bar's own colors with a white lift over them, or in one picked
+-- color. Only the part past the fill shows, so a rise shows nothing. Built
+-- the first time it's on.
 local Motion = DUI.Motion
 
-UF.GHOST_ALPHA = 0.35 -- the ghost's opacity, so the bar's empty part still shows through
-UF.GHOST_LIFT = 0.3   -- the white lift's share of it
+UF.GHOST_LIFT = 0.3   -- the white lift's share of the ghost's opacity
 UF.GHOST_FADE = Motion.SLOW
 UF.GHOST_DEMO = { every = 2.5, hit = 0.2 } -- a sample's made-up hit: how often, and how much of the bar
 local GHOST_HELPER = "Interface\\Buttons\\WHITE8X8"
 
--- power: a power bar, which only "Health and power" covers.
+-- power: a power bar, which "Power" and "Health and power" cover.
 function UF.GhostOn(power)
     local w = UF.colors and UF.colors.ghost
-    return w == "both" or (w == "health" and not power)
+    return w == "both" or w == (power and "power" or "health")
+end
+
+-- Ghost color: One color, or nil for the bar's own.
+local function ghostOwnColor()
+    local c = UF.colors
+    return c and c.ghostPaint == "custom" and type(c.ghostColor) == "table" and c.ghostColor or nil
+end
+
+-- Ghost opacity (Look > Ghost bar).
+local function ghostAlpha()
+    local a = UF.colors and UF.colors.ghostAlpha
+    return type(a) == "number" and a or ns.DEFAULTS.colors.ghostAlpha
 end
 
 local function ghostDelay()
@@ -4741,12 +4753,19 @@ local function layGhost(st)
     maskGhost(st, st.lift)
 end
 
--- The bar's colors as last painted: the color its painter gave the ghost
--- (st.r, g, b), the sweep's middle, the fill's pair, or a color the client
--- keeps secret, passed straight back.
+-- The picked color (Ghost color: One color), which takes no lift, or the
+-- bar's colors as last painted: the color its painter gave the ghost (st.r,
+-- g, b), the sweep's middle, the fill's pair, or a color the client keeps
+-- secret, passed straight back. A faded ghost stays clear until the next hit.
 local function paintGhost(st)
-    if st.fading then return end
-    local bar, t, a = st.bar, st.tex, UF.GHOST_ALPHA
+    if st.fading or st.clear then return end
+    local bar, t, a = st.bar, st.tex, ghostAlpha()
+    local own = ghostOwnColor()
+    st.lift:SetVertexColor(1, 1, 1, own and 0 or a * UF.GHOST_LIFT)
+    if own then
+        t:SetVertexColor(own[1], own[2], own[3], a)
+        return
+    end
     local _, sweep = Style.BarGrainOf(bar)
     local lo, hi = Style.FillColors(bar:GetStatusBarTexture())
     if type(st.r) ~= "nil" then
@@ -4763,7 +4782,6 @@ local function paintGhost(st)
         local r, g, b = bar:GetStatusBarColor()
         t:SetVertexColor(r, g, b, a)
     end
-    st.lift:SetVertexColor(1, 1, 1, a * UF.GHOST_LIFT)
 end
 
 -- After a paint of the bar (UF.PaintHealth, UF.PaintPower).
@@ -4772,13 +4790,18 @@ function UF.PaintGhost(bar)
     if st and st.on then paintGhost(st) end
 end
 
+-- Clear until the next hit. The helper's new value draws a frame late, so a
+-- ghost lit again now would flash at its old size.
+local function clearGhost(st)
+    st.fading, st.clear = nil, true
+    st.tex:SetAlpha(0)
+    st.lift:SetAlpha(0)
+end
+
 local function stopGhost(st)
     Motion.Tween(st, 0, 0, 0)
     st.holding = nil
-    if st.fading then
-        st.fading = nil
-        paintGhost(st)
-    end
+    if st.fading then clearGhost(st) end
 end
 
 local holdGhost
@@ -4795,18 +4818,19 @@ local function demoLater(st)
 end
 
 -- The wait is over: the helper glides down to the bar's value, or the ghost
--- fades and the helper then takes the value.
+-- fades and the helper then takes the value, clear.
 local function drainGhost(st)
     st.holding = nil
     if UF.colors and UF.colors.ghostDrain == "fade" then
         st.fading = true
+        local a = ghostAlpha()
+        local lift = ghostOwnColor() and 0 or a * UF.GHOST_LIFT
         Motion.Tween(st, 1, 0, UF.GHOST_FADE, function(k)
-            st.tex:SetAlpha(UF.GHOST_ALPHA * k)
-            st.lift:SetAlpha(UF.GHOST_ALPHA * UF.GHOST_LIFT * k)
+            st.tex:SetAlpha(a * k)
+            st.lift:SetAlpha(lift * k)
         end, function()
-            st.fading = nil
+            clearGhost(st)
             st.helper:SetValue(st.to)
-            paintGhost(st)
             demoLater(st)
         end)
         return
@@ -4816,7 +4840,7 @@ local function drainGhost(st)
 end
 
 function holdGhost(st)
-    st.holding, st.fading = true, nil
+    st.holding, st.fading, st.clear = true, nil, nil
     paintGhost(st)
     layGhost(st)
     Motion.Tween(st, 0, 1, ghostDelay(), nil, function() drainGhost(st) end)
@@ -4857,7 +4881,7 @@ function UF.GhostRange(bar, max, power)
     end
     st = st or buildGhost(bar)
     if not st.on then
-        st.on, st.fresh = true, true
+        st.on, st.fresh, st.clear = true, true, nil
         st.tex:Show()
         st.lift:Show()
         paintGhost(st)
@@ -4877,13 +4901,14 @@ end
 
 -- The bar's value moved to v (maybe secret). The helper keeps the old one
 -- until the wait is over, so a drop shows the part just lost. A change while
--- it waits doesn't start the wait again.
+-- it waits or fades only moves where it ends: power fills a little every
+-- frame, which would otherwise keep the ghost from ever fading.
 function UF.GhostHit(bar, v)
     local st = bar.ghost
     if not (st and st.on) then return end
     if st.fresh or not Motion.On() then return UF.GhostFollow(bar, v) end
     st.to = v
-    if not st.holding then holdGhost(st) end
+    if not (st.holding or st.fading) then holdGhost(st) end
 end
 
 -- A power bar's type, after UF.GhostHit. A new one (a druid form) is a
