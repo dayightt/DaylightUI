@@ -1104,8 +1104,9 @@ function Box.BindKeys()
 end
 
 -- Links only the game's own click may open: names (their menu, a whisper) and
--- channel tags (they open the chat box). A secret link counts too.
-Box.GAME_ONLY = { player = true, BNplayer = true, playerCommunity = true, channel = true }
+-- channel tags (they open the chat box), and a linked profession or recipe (from
+-- Daylight UI's click the game opens nothing). A secret link counts too.
+Box.GAME_ONLY = { player = true, BNplayer = true, playerCommunity = true, channel = true, trade = true, enchant = true }
 function Box.GameOnly(link)
     if type(link) ~= "string" then return false end
     if secret(link) then return true end

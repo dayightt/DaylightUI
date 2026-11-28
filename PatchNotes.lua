@@ -20,6 +20,7 @@ DUI.PatchNotes = {
         { "Bar animations", "Slosh colors only the water: above the waves you now see the bar's own background" },
         { "Cooldown Manager", "Keybinds find spells inside your macros: a spell behind a modifier, in a cast sequence or on a second line shows the macro's key" },
     }, fixed = {
+        { "Chat", "Clicking a profession or recipe link in chat opens it every time, even when the click lands just beside the link" },
         { "Unit frames", "The gold and silver dragon around an elite's portrait no longer shows a thin line of its own beside the ring" },
         { "Proc Alerts", "Missile Barrage lights up even when Clearcasting procs at the same time" },
         { "Buffs", "Clicking a missing-buff icon casts the buff every time it drops, not only the first time after a reload" },

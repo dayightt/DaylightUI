@@ -2985,7 +2985,7 @@ end)
 -- blocked Invite()", a player's report), as Copy Character Name was. So a name
 -- or channel clicked on the box itself never reaches the game's click: the
 -- twins are laid again, and the next click is the game's own.
-T.test("chat daylight: a name or channel clicked on the box itself never runs the game's click from Daylight UI", function()
+T.test("chat daylight: a name, channel or profession link clicked on the box itself never runs the game's click from Daylight UI", function()
     local _, box = daylight()
     local CH = stub.chatModule
     local calls, synced = 0, 0
@@ -2993,7 +2993,8 @@ T.test("chat daylight: a name or channel clicked on the box itself never runs th
     local sync = CH.Links.Sync
     CH.Links.Sync = function(...) synced = synced + 1; return sync(...) end
     for _, link in ipairs({ "player:Robb-Realm:77:GUILD", "BNplayer:Kira:3:78:BN_WHISPER",
-                            "playerCommunity:Robb:1", "channel:CHANNEL:2" }) do
+                            "playerCommunity:Robb:1", "channel:CHANNEL:2",
+                            "trade:Player-1-0A:2108:165", "enchant:2149" }) do
         for _, button in ipairs({ "LeftButton", "RightButton" }) do
             box:GetScript("OnHyperlinkClick")(box, link, "[x]", button)
         end
