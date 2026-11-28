@@ -1030,3 +1030,77 @@ T.test("swing: under a cast bar of its own shape, the bars take that shape", fun
     T.eq(sl.cut, DaylightUI.Pixel.Snap(r.main, r.main:GetHeight() * 0.6), "at its angle, over the bar's own height")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("swing: auto-attack on, a late swing (out of reach, turned away) keeps the bar up, full, until the attack stops", function()
+    local _, ns = login(function() stub.swing.speeds = { 2.0, 0, 0 } end, "default")
+    local h = ns.swing
+    local main = rows(h).main
+    stub.units.player.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.FireEvent("PLAYER_ENTER_COMBAT")
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.truthy(main:IsShown(), "swinging: shown")
+    -- The target steps out of reach as the swing lands: no next swing for 3 s.
+    stub.FireEvent("PLAYER_SWING_RANGE_UPDATE", Enum.PlayerSwingType.MainHand, false, true)
+    for _ = 1, 30 do
+        stub.Advance(0.1)
+        stub.RunOnUpdate(main, 0.1)
+        stub.RunOnUpdate(h.slide.driver, 0.1)
+    end
+    T.truthy(h:IsShown() and main:IsShown(), "still auto-attacking: the bar stays")
+    T.eq(h.slide.goal, 1, "not sliding away")
+    T.near(main.bar:GetValue(), 1, 1e-6, "held full: the swing is ready, waiting on reach")
+    T.eq(main.time:GetText(), "", "no time while waiting")
+    -- Back in reach: the next swing runs on as usual.
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    T.truthy(main.start, "the next swing starts")
+    T.near(main.bar:GetValue(), 0, 1e-6, "from empty")
+    -- The attack stops (target dead, attack toggled off) while a swing is
+    -- waiting: the bar goes.
+    stub.Advance(2.1)
+    stub.RunOnUpdate(main, 2.1)
+    stub.FireEvent("PLAYER_LEAVE_COMBAT")
+    stub.Advance(ns.Swing.GRACE)
+    stub.RunOnUpdate(main, ns.Swing.GRACE)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.falsy(h:IsShown(), "attack off: gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing: a reload while auto-attacking still holds a late swing", function()
+    local _, ns = login(function()
+        stub.swing.speeds = { 2.0, 0, 0 }
+        stub.swing.current[6603] = true
+    end, "default")
+    local h = ns.swing
+    local main = rows(h).main
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    stub.Advance(2.5)
+    stub.RunOnUpdate(main, 2.5)
+    stub.Advance(ns.Swing.GRACE)
+    stub.RunOnUpdate(main, ns.Swing.GRACE)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.truthy(h:IsShown() and main:IsShown(), "the attack was already on: kept")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing: Auto Shot on, a late shot keeps the ranged bar up until it stops", function()
+    local _, ns = login(function() stub.swing.speeds = { 2.6, 0, 3.0 } end, "default")
+    local h = ns.swing
+    local r = rows(h)
+    stub.FireEvent("START_AUTOREPEAT_SPELL")
+    stub.FireEvent("PLAYER_SWING", 3.0, Enum.PlayerSwingType.Ranged)
+    stub.Advance(3.0 + ns.Swing.RANGED_GRACE + 1)
+    stub.RunOnUpdate(r.ranged, 3.0 + ns.Swing.RANGED_GRACE + 1)
+    stub.Advance(ns.Swing.RANGED_GRACE)
+    stub.RunOnUpdate(r.ranged, ns.Swing.RANGED_GRACE)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.truthy(r.ranged:IsShown(), "still shooting: kept")
+    stub.FireEvent("STOP_AUTOREPEAT_SPELL")
+    stub.Advance(ns.Swing.RANGED_GRACE)
+    stub.RunOnUpdate(r.ranged, ns.Swing.RANGED_GRACE)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.falsy(r.ranged:IsShown(), "stopped: gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

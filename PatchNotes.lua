@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Swing timer", "Stays up while you're auto-attacking, even when a swing is late because your target stepped out of reach" },
+    } },
     { version = "2.4.4", date = "2026-11-28", summary = "Show only your own buffs, set each frame's slant on its own, watch your debuffs tick down on nameplates, and a big batch of fixes.", new = {
         { "Nameplates", "Your debuffs on enemy plates can darken like a clock as they run out" },
         { "Nameplates", "Both ends of the health bar can lean either way, or stay straight" },
