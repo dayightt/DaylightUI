@@ -13,6 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", fixed = {
         { "Swing timer", "Stays up while you're auto-attacking, even when a swing is late because your target stepped out of reach" },
+        { "Bar animations", "Embers, Comet and the Pixel animations no longer draw a hard white line on the end of the bar: the end now glows softly in the bar's own color" },
     } },
     { version = "2.4.4", date = "2026-11-28", summary = "Show only your own buffs, set each frame's slant on its own, watch your debuffs tick down on nameplates, and a big batch of fixes.", new = {
         { "Nameplates", "Your debuffs on enemy plates can darken like a clock as they run out" },

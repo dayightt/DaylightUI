@@ -290,3 +290,33 @@ T.test("a pixel sheet is tinted from the bar's second color mixed toward white",
         end
     end
 end)
+
+-- The line on the fill's end is a soft edge in the bar's own color, fading
+-- back from the end, never a hard white rule (on a dark fill a white line
+-- read as a scratch across the bar).
+T.test("the end's line is a soft edge in the bar's color, not a white rule", function()
+    for _, key in ipairs({ "comet", "embers", "pixelsparks", "pixelblaze", "pixelarc" }) do
+        for _, reverse in ipairs({ false, true }) do
+            local DUI, bar, _, read = setup({ style = key })
+            bar:SetReverseFill(reverse)
+            DUI.Style.NoteFill(bar:GetStatusBarTexture(), { 0.5, 0.1, 0.02 }, { 0.9, 0.35, 0.1 })
+            DUI.BarFx.Track(bar, "health", nil, "player", nil, read)
+            DUI.BarFx.Apply(bar)
+            local where = key .. (reverse and ", filling left" or "")
+            local line
+            for _, r in ipairs(lights(bar)) do
+                if r:GetTexture() == DUI.BarFx.WHITE then line = r end
+            end
+            T.truthy(line, where .. ": has its end line")
+            local g = line and line.__gradient
+            T.truthy(g, where .. ": the line fades instead of one flat color")
+            if g then
+                local back, front = g[2], g[3]
+                if reverse then back, front = front, back end
+                T.truthy(near(back.a, 0), where .. ": clear on the side away from the end")
+                T.truthy(front.a <= 0.6, where .. ": soft at the end, not full strength")
+                T.truthy(front.b < 0.6, where .. ": keeps the fill's hue, not white")
+            end
+        end
+    end
+end)

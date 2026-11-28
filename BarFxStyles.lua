@@ -75,6 +75,20 @@ local function pixelPin(t, bar, fill, side, h, cut, thin, sheet)
     for i = 1, 4 do t:SetVertexOffset(i, 0, 0) end
 end
 
+-- The end's line: a soft edge in the bar's own color, clear where it starts
+-- and lit at the end. A flat line at full strength read as a white scratch.
+BarFx.LINE_ALPHA = 0.55
+local function paintLine(p)
+    local c, a = p.lineColor, p.lineAlpha
+    if not c then return end
+    local lit, clear = CreateColor(c[1], c[2], c[3], a), CreateColor(c[1], c[2], c[3], 0)
+    if p.left then
+        p.line:SetGradient("HORIZONTAL", lit, clear)
+    else
+        p.line:SetGradient("HORIZONTAL", clear, lit)
+    end
+end
+
 local function layout(s, p, w, h)
     local bar = s.bar
     local fill = bar:GetStatusBarTexture()
@@ -101,7 +115,9 @@ local function layout(s, p, w, h)
         pin(p.sheet, fill, side, h * (thin and BarFx.THIN_SPAN or BarFx.SHEET_SPAN))
     end
     pin(p.flare, fill, side, h * BarFx.FLARE_SPAN)
-    pin(p.line, fill, side, thin and px or 2 * px, px)
+    pin(p.line, fill, side, thin and 2 * px or 3 * px, px)
+    p.left = left
+    paintLine(p)
     for _, t in ipairs(p.layers) do
         if not (p.pixel and t == p.sheet) then lean(t, side, cut, under == true) end
     end
@@ -187,7 +203,8 @@ local function def(name, tints, sheet, gray)
             for _, t in ipairs(p.layers) do Style.SameMasks(t, fill, true) end
             local sheet, line, flash = tints(lightOf(hi))
             p.sheet:SetVertexColor(sheet[1], sheet[2], sheet[3], alpha)
-            p.line:SetVertexColor(line[1], line[2], line[3], alpha)
+            p.lineColor, p.lineAlpha = line, BarFx.LINE_ALPHA * alpha
+            paintLine(p)
             -- The flash keeps the alpha its fade left it at.
             p.flare:SetVertexColor(flash[1], flash[2], flash[3], p.flare:GetAlpha())
         end,
@@ -197,7 +214,7 @@ end
 -- A white-hot head riding the fill's end, with streaks racing back behind it.
 local WHITE_HOT = { 1, 1, 1 }
 BarFx.Add("comet", function() return L["Comet"] end, def("comet", function(hi)
-    return mix(hi, WHITE_HOT, 0.6), WHITE_HOT, mix(hi, WHITE_HOT, 0.8)
+    return mix(hi, WHITE_HOT, 0.6), mix(hi, WHITE_HOT, 0.3), mix(hi, WHITE_HOT, 0.8)
 end))
 
 -- A glowing, flickering end with sparks lifting off it and cooling as they
@@ -205,13 +222,13 @@ end))
 -- brightness still carries the cooling, and the picked colors light it.
 BarFx.EMBER_HOT = { 1, 0.92, 0.66 }
 BarFx.Add("embers", function() return L["Embers"] end, def("embers", function(hi)
-    return mix(hi, BarFx.EMBER_HOT, 0.25), mix(hi, BarFx.EMBER_HOT, 0.7), mix(hi, BarFx.EMBER_HOT, 0.5)
+    return mix(hi, BarFx.EMBER_HOT, 0.25), mix(hi, BarFx.EMBER_HOT, 0.3), mix(hi, BarFx.EMBER_HOT, 0.5)
 end, nil, true))
 
 -- Chunky pixel art at the fill's end (sparks, a stepped flame, a crackling
 -- bolt), kept on whole screen pixels so it stays crisp at any bar height.
 local function pixelTints(hi)
-    return mix(hi, WHITE_HOT, 0.6), WHITE_HOT, mix(hi, WHITE_HOT, 0.8)
+    return mix(hi, WHITE_HOT, 0.6), mix(hi, WHITE_HOT, 0.3), mix(hi, WHITE_HOT, 0.8)
 end
 BarFx.Add("pixelsparks", function() return L["Pixel Sparks"] end, def("pixelsparks", pixelTints, BarFx.PIXEL))
 BarFx.Add("pixelblaze", function() return L["Pixel Blaze"] end, def("pixelblaze", pixelTints, BarFx.PIXEL))
