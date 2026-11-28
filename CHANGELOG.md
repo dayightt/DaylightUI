@@ -1,3 +1,35 @@
+# DaylightUI 2.4.4
+
+Show only your own buffs, set each frame's slant on its own, watch your debuffs tick down on nameplates, and a big batch of fixes.
+
+## New
+- Nameplates: Your debuffs on enemy plates can darken like a clock as they run out
+- Nameplates: Both ends of the health bar can lean either way, or stay straight
+- Unit frames: The player frame and Personal Display can show only the buffs you cast
+- Unit frames: Each frame can have its own slant angle, and its cast bar its own end shapes
+- World map: Dungeon and raid entrances show their level range when you hover them (thanks Ángel)
+
+## Changed
+- Bar animations: Slosh colors only the water: above the waves you see the bar's own background
+- Cooldown Manager: Keybinds find spells inside your macros and show the macro's key
+
+## Fixed
+- Bags: No longer stuck dim after a vendor or quest giver, and the controller wheel's Bags button closes them again
+- Quests: The tracker moves down at a pull instead of covering a damage meter that slides out
+- Controller: Starting a fight with the world map open no longer blocks the game's own actions later
+- Tooltip: Comparing an item in your bags no longer drops your frame rate
+- Tooltip: Party and raid frames get Daylight UI's tooltip in dungeons too
+- Auras: Icon times now match the Cooldown Manager bars' times
+- Unit frames: Elites, rares and bosses show their badge even with no portrait or name tab
+- Proc Alerts: Missile Barrage lights up even when Clearcasting procs at the same time
+- Buffs: A missing-buff icon casts the buff every time it drops, not only once
+- Cooldown Manager: A Beast Mastery hunter's Frenzy shows when your pet gets it
+- Bars: Glowing styles and textures like Glass and Silk stay inside a bar's angled ends
+- Social: Friend and recent ally tooltips show everything, nothing cut off (thanks Ángel)
+- Action bars: The shaman totem bar fits its buttons and looks like your action bars (thanks Pinno)
+- Little touches: Chat profession links open every time, no empty box in creature-then-object tooltips (thanks Matt), gold and tab underlines no longer touch, and no stray line by an elite's dragon
+- Translations: The newest settings in Simplified Chinese (thanks Levis)
+
 # DaylightUI 2.4.3
 
 Bar animations that run either way, angled ends you can set on every bar, and a mailbox and spellbook that do everything the game's own do.
@@ -18,7 +50,7 @@ Bar animations that run either way, angled ends you can set on every bar, and a 
 - Spellbook: The spellbook and talents do what the game's do: Alt-click self-cast, Shift-P for pet spells, autocast marks, search by what a spell does, drag talents onto your bars
 - Quests: Quests started from an item show at the top of the tracker again, and quest item buttons link, light up and stay like the game's
 - Social: Whispering a friend added by character name reaches them again, and the social tabs no longer run into your BattleTag
-- Unit frames: The personal display comes back when you mouse over it, like every other part of the UI
+- Unit frames: The personal display comes back when you mouse over it, like every other part of the UI, and no longer shows a handle in unlock mode while it's turned off
 - Proc Alerts: Proc alerts and the Molten, Cinders and Slosh bar animations no longer show as green boxes for some players
 - Action bars: Long item cooldowns (like the Salt Shaker) show the same time on your bars as in your bags
 - Cooldown Manager: A recast glow turns off once its debuff is gone
