@@ -4677,14 +4677,252 @@ function UF.UnitState(u)
     return nil
 end
 
+-- Ghost bar (Look > Ghost bar): when a health or power bar drops, the part
+-- just lost stays behind the fill for a moment, then drains or fades away.
+-- A helper bar of the same shape, never seen, keeps the old value: the
+-- game's values go straight into its SetValue, so a secret one is never read.
+-- The ghost is two textures under the fill (BORDER) over the helper's fill,
+-- in the bar's own colors with a white lift over them. Only the part past
+-- the fill shows, so a rise shows nothing. Built the first time it's on.
+local Motion = DUI.Motion
+
+UF.GHOST_ALPHA = 0.35 -- the ghost's opacity, so the bar's empty part still shows through
+UF.GHOST_LIFT = 0.3   -- the white lift's share of it
+UF.GHOST_FADE = Motion.SLOW
+UF.GHOST_DEMO = { every = 2.5, hit = 0.2 } -- a sample's made-up hit: how often, and how much of the bar
+local GHOST_HELPER = "Interface\\Buttons\\WHITE8X8"
+
+-- power: a power bar, which only "Health and power" covers.
+function UF.GhostOn(power)
+    local w = UF.colors and UF.colors.ghost
+    return w == "both" or (w == "health" and not power)
+end
+
+local function ghostDelay()
+    local d = UF.colors and UF.colors.ghostDelay
+    return type(d) == "number" and d or 0
+end
+
+-- The ghost's masks: the helper's angled end, then the fill's own (its
+-- clipped ends) but not the fill's angled end, which sits where the ghost
+-- starts. A texture takes three at most.
+local ghostMasks = {}
+local function maskGhost(st, tex)
+    local fill = st.bar:GetStatusBarTexture()
+    local edge = Style.GetFillMask(st.bar)
+    for m in pairs(ghostMasks) do ghostMasks[m] = nil end
+    local n = 0
+    for _, from in ipairs({ st.helper:GetStatusBarTexture(), fill }) do
+        for i = 1, from:GetNumMaskTextures() do
+            local m = from:GetMaskTexture(i)
+            if m and m ~= edge and not ghostMasks[m] and n < 3 then
+                ghostMasks[m] = true
+                n = n + 1
+            end
+        end
+    end
+    for i = tex:GetNumMaskTextures(), 1, -1 do
+        local m = tex:GetMaskTexture(i)
+        if m and not ghostMasks[m] then tex:RemoveMaskTexture(m) elseif m then ghostMasks[m] = false end
+    end
+    for m, add in pairs(ghostMasks) do
+        if add then tex:AddMaskTexture(m) end
+    end
+end
+
+-- The helper lies the bar's way, with the bar's angled end. Laid again at
+-- each hit, so it follows any layout since.
+local function layGhost(st)
+    local bar, h = st.bar, st.helper
+    h:SetOrientation(bar:GetOrientation())
+    h:SetReverseFill(bar:GetReverseFill() == true)
+    Style.AngleFill(h, Style.GetFillAngle(bar))
+    maskGhost(st, st.tex)
+    maskGhost(st, st.lift)
+end
+
+-- The bar's colors as last painted: the color its painter gave the ghost
+-- (st.r, g, b), the sweep's middle, the fill's pair, or a color the client
+-- keeps secret, passed straight back.
+local function paintGhost(st)
+    if st.fading then return end
+    local bar, t, a = st.bar, st.tex, UF.GHOST_ALPHA
+    local _, sweep = Style.BarGrainOf(bar)
+    local lo, hi = Style.FillColors(bar:GetStatusBarTexture())
+    if type(st.r) ~= "nil" then
+        t:SetVertexColor(st.r, st.g, st.b, a)
+    elseif sweep then
+        local r, g, b = Style.FlatSweep()
+        t:SetVertexColor(r, g, b, a)
+    elseif lo and lo[1] == hi[1] and lo[2] == hi[2] and lo[3] == hi[3] then
+        t:SetVertexColor(lo[1], lo[2], lo[3], a)
+    elseif lo then
+        local o = DUI.Gradients and DUI.Gradients.Orientation() or "HORIZONTAL"
+        Style.Gradient(t, o, lo[1], lo[2], lo[3], a, hi[1], hi[2], hi[3], a)
+    else
+        local r, g, b = bar:GetStatusBarColor()
+        t:SetVertexColor(r, g, b, a)
+    end
+    st.lift:SetVertexColor(1, 1, 1, a * UF.GHOST_LIFT)
+end
+
+-- After a paint of the bar (UF.PaintHealth, UF.PaintPower).
+function UF.PaintGhost(bar)
+    local st = bar.ghost
+    if st and st.on then paintGhost(st) end
+end
+
+local function stopGhost(st)
+    Motion.Tween(st, 0, 0, 0)
+    st.holding = nil
+    if st.fading then
+        st.fading = nil
+        paintGhost(st)
+    end
+end
+
+local holdGhost
+
+-- A sample's next made-up hit, while it's on screen.
+local function demoLater(st)
+    if not (st.demo and Motion.On()) then return end
+    Motion.Tween(st, 0, 1, UF.GHOST_DEMO.every, nil, function()
+        if not (st.demo and st.on and st.helper:IsVisible()) then return end
+        local max = st.demoMax
+        st.helper:SetValue(math.min(max, st.to + max * UF.GHOST_DEMO.hit))
+        holdGhost(st)
+    end)
+end
+
+-- The wait is over: the helper glides down to the bar's value, or the ghost
+-- fades and the helper then takes the value.
+local function drainGhost(st)
+    st.holding = nil
+    if UF.colors and UF.colors.ghostDrain == "fade" then
+        st.fading = true
+        Motion.Tween(st, 1, 0, UF.GHOST_FADE, function(k)
+            st.tex:SetAlpha(UF.GHOST_ALPHA * k)
+            st.lift:SetAlpha(UF.GHOST_ALPHA * UF.GHOST_LIFT * k)
+        end, function()
+            st.fading = nil
+            st.helper:SetValue(st.to)
+            paintGhost(st)
+            demoLater(st)
+        end)
+        return
+    end
+    Style.GlideBar(st.helper, st.to)
+    demoLater(st)
+end
+
+function holdGhost(st)
+    st.holding, st.fading = true, nil
+    paintGhost(st)
+    layGhost(st)
+    Motion.Tween(st, 0, 1, ghostDelay(), nil, function() drainGhost(st) end)
+end
+
+local function buildGhost(bar)
+    local h = CreateFrame("StatusBar", nil, bar)
+    h:SetAllPoints(bar)
+    h:SetAlpha(0)
+    h:SetStatusBarTexture(GHOST_HELPER)
+    h:SetMinMaxValues(0, 1)
+    h:SetValue(0)
+    local st = { bar = bar, helper = h }
+    for i, key in ipairs({ "tex", "lift" }) do
+        local t = bar:CreateTexture(nil, "BORDER", nil, i - 1)
+        Style.TrackBar(t, "fill", Style.BarSlot(bar))
+        t:SetAllPoints(h:GetStatusBarTexture())
+        st[key] = t
+    end
+    st.lift:SetBlendMode("ADD")
+    h:SetScript("OnShow", function() demoLater(st) end)
+    bar.ghost = st
+    return st
+end
+
+-- The bar's range, set wherever the bar's is. The first time the option is
+-- on it builds the ghost; once it's off it puts it away.
+function UF.GhostRange(bar, max, power)
+    local st = bar.ghost
+    if not UF.GhostOn(power) then
+        if st and st.on then
+            stopGhost(st)
+            st.on, st.demo = false, nil
+            st.tex:Hide()
+            st.lift:Hide()
+        end
+        return
+    end
+    st = st or buildGhost(bar)
+    if not st.on then
+        st.on, st.fresh = true, true
+        st.tex:Show()
+        st.lift:Show()
+        paintGhost(st)
+    end
+    st.helper:SetMinMaxValues(0, max)
+end
+
+-- The helper takes the fill's value with no ghost: a new unit, a sample, a
+-- fill growing in. glide: the fill glides there, so the helper does too.
+function UF.GhostFollow(bar, v, glide)
+    local st = bar.ghost
+    if not (st and st.on) then return end
+    st.to, st.fresh, st.demo = v, nil, nil
+    stopGhost(st)
+    if glide then Style.GlideBar(st.helper, v) else st.helper:SetValue(v) end
+end
+
+-- The bar's value moved to v (maybe secret). The helper keeps the old one
+-- until the wait is over, so a drop shows the part just lost. A change while
+-- it waits doesn't start the wait again.
+function UF.GhostHit(bar, v)
+    local st = bar.ghost
+    if not (st and st.on) then return end
+    if st.fresh or not Motion.On() then return UF.GhostFollow(bar, v) end
+    st.to = v
+    if not st.holding then holdGhost(st) end
+end
+
+-- A power bar's type, after UF.GhostHit. A new one (a druid form) is a
+-- different bar, so the helper takes its value at once.
+function UF.GhostToken(bar, token, v)
+    local st = bar.ghost
+    if not (st and st.on) or isSecret(token) then return end
+    if type(st.token) ~= "nil" and st.token ~= token then UF.GhostFollow(bar, v) end
+    st.token = token
+end
+
+-- A test mode or options sample: plain numbers of ours. A sample never
+-- changes, so it shows a made-up hit every few seconds.
+function UF.GhostSample(bar, max, v, power)
+    UF.GhostRange(bar, max, power)
+    local st = bar.ghost
+    if not (st and st.on) then return end
+    if st.demo and st.to == v and st.demoMax == max then return end
+    UF.GhostFollow(bar, v)
+    st.demo, st.demoMax = true, max
+    demoLater(st)
+end
+
 function UF.UpdateHealth(f, instant)
     local u = f.unitToken
     -- A new unit (a swap): the previous one's death fade must not carry over.
     if instant and f.moments then ns.Moments.Still(f) end
     local max = UnitHealthMax(u)
     Style.SetBarRange(f.health, 0, max)
+    UF.GhostRange(f.health, max)
+    local hp = UnitHealth(u)
     -- Arriving (Arrive.lua): the fill keeps growing whatever comes in.
-    if f.arriving and GetTime() < f.arriving then Style.GlideBar(f.health, UnitHealth(u)) else Style.SetBarValue(f.health, UnitHealth(u), instant) end
+    if f.arriving and GetTime() < f.arriving then
+        Style.GlideBar(f.health, hp)
+        UF.GhostFollow(f.health, hp, true)
+    else
+        Style.SetBarValue(f.health, hp, instant)
+        if instant then UF.GhostFollow(f.health, hp) else UF.GhostHit(f.health, hp) end
+    end
     UF.ApplyGradient(f)
     -- A change of state recolors the bar (gray while dead or away).
     if instant then UF.UpdatePrediction(f, max) else UF.PredictSoon(f, max) end
@@ -4795,9 +5033,13 @@ function UF.UpdatePower(f, instant)
     -- event for every tile is skipped. The druid mana strip still needs it.
     if not f.power or (not f.power:IsShown() and not f.altMana) then return end
     local u = f.unitToken
-    f.power:SetMinMaxValues(0, UnitPowerMax(u))
-    UF.FeedPower(f, UnitPower(u), instant)
+    local max = UnitPowerMax(u)
+    f.power:SetMinMaxValues(0, max)
+    UF.GhostRange(f.power, max, true)
+    local v = UnitPower(u)
+    UF.FeedPower(f, v, instant)
     local _, token = UnitPowerType(u)
+    UF.GhostToken(f.power, token, v)
     UF.PaintPower(f.power, token, u, f)
     DUI.BarFx.SetPower(f.power, token, f.fxWhere, u, UF.FxCfg(f, "power"))
     if f.powerText:IsShown() then UF.WritePower(f.powerText, f.powerFormat, u, f.hideFullPower, f.powerPercentSign) end
@@ -5506,11 +5748,13 @@ function UF.ShowSample(f)
     UF.ApplyHiddenClass(f)
     Style.SetBarRange(f.health, 0, 100)
     Style.SetBarValue(f.health, s.health, true)
+    UF.GhostSample(f.health, 100, s.health)
     UF.SamplePrediction(f, s)
     UF.UpdateDots(f)
     if f.power then
         f.power:SetMinMaxValues(0, 100)
         Style.SetBarValue(f.power, s.power or 0, true)
+        UF.GhostSample(f.power, 100, s.power or 0, true)
         UF.PaintPower(f.power, s.powerToken or "MANA", f.unitToken, f)
         if f.powerText:IsShown() then
             UF.WriteSamplePower(f.powerText, f.powerFormat, s.power, s.powerValue, f.powerPercentSign, f.hideFullPower,
@@ -5648,13 +5892,20 @@ end
 -- Drops (a spell, rage decay) and secret values go straight to the bar.
 UF.POWER_GLIDE = 2
 local watched, gliding = {}, {}   -- UF.WatchPower's frames, and the ones currently gliding
+-- The power bar's ghost (UF.GhostHit) on every value fed to the bar.
+local function ghostPower(f, v, instant)
+    if instant then UF.GhostFollow(f.power, v) else UF.GhostHit(f.power, v) end
+end
+
 function UF.FeedPower(f, v, instant)
     if isSecret(v) then
         f.polledPower, f.glideTo = nil, nil
         Style.SetBarValue(f.power, v, instant)
+        ghostPower(f, v, instant)
         return
     end
     if v == f.polledPower and not instant then return end
+    ghostPower(f, v, instant)
     local old = f.polledPower
     f.polledPower = v
     if not instant and old and v > old and f.unitToken ~= "player" then

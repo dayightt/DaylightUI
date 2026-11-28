@@ -253,7 +253,11 @@ local function fills(f, v)
     local u = f.unitToken
     if type(u) ~= "string" or not UnitExists(u) then return end
     f.health:SetValue(v or UnitHealth(u))
-    if f.power and f.power:IsShown() then f.power:SetValue(v or UnitPower(u)) end
+    ns.UF.GhostFollow(f.health, v or UnitHealth(u))
+    if f.power and f.power:IsShown() then
+        f.power:SetValue(v or UnitPower(u))
+        ns.UF.GhostFollow(f.power, v or UnitPower(u))
+    end
 end
 
 function Moments.Login()

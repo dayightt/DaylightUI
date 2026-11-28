@@ -498,7 +498,10 @@ function PR.UpdateHealth(instant)
     local bar = h.healthBar
     local max = UnitHealthMax("player")
     Style.SetBarRange(bar, 0, max)
-    Style.SetBarValue(bar, UnitHealth("player"), instant)
+    ns.UF.GhostRange(bar, max)
+    local hp = UnitHealth("player")
+    Style.SetBarValue(bar, hp, instant)
+    if instant then ns.UF.GhostFollow(bar, hp) else ns.UF.GhostHit(bar, hp) end
     if h.body.heals then ns.UF.UpdatePrediction(h.body, max) end
     -- The "gradient" health color follows the health, same as UF.UpdateHealth.
     ns.UF.ApplyGradient(h.paint)
@@ -533,12 +536,15 @@ function PR.UpdatePower(instant)
     local h = PR.frame
     if not h or h.test or not h.powerBar:IsShown() then return end
     local bar = h.powerBar
-    bar:SetMinMaxValues(0, UnitPowerMax("player"))
+    local max = UnitPowerMax("player")
+    bar:SetMinMaxValues(0, max)
+    ns.UF.GhostRange(bar, max, true)
     local _, token = UnitPowerType("player")
     ns.UF.PaintPower(bar, token, "player", h.paint)
     ns.UF.UpdateAltMana(h.body.altMana, h.body.druidMana, token, instant)
     PR.polled = nil
     PR.FeedPower(instant)
+    if bar.ghost then ns.UF.GhostToken(bar, token, UnitPower("player")) end
     PR.WakePower()
     PR.PowerWake()
 end
@@ -550,6 +556,7 @@ function PR.FeedPower(instant)
     PR.polled = not isSecret(v) and v or nil
     local h = PR.frame
     Style.SetBarValue(h.powerBar, v, instant)
+    if instant then ns.UF.GhostFollow(h.powerBar, v) else ns.UF.GhostHit(h.powerBar, v) end
     if h.powerText:IsShown() then
         local cfg = db()
         ns.UF.WritePower(h.powerText, cfg.powerFormat, "player", cfg.hideFullPower, cfg.powerPercentSign)
@@ -872,6 +879,7 @@ function PR.FillSample(h, cfg)
     PR.PaintHealth(h, s.health)
     Style.SetBarRange(h.healthBar, 0, 100)
     Style.SetBarValue(h.healthBar, s.health, true)
+    ns.UF.GhostSample(h.healthBar, 100, s.health)
     local body = h.body
     if body.heals then
         ns.UF.SamplePrediction(body, s)
@@ -886,6 +894,7 @@ function PR.FillSample(h, cfg)
         body.altMana:SetMinMaxValues(0, 100)
         Style.SetBarValue(body.altMana, s.mana, true)
     end
+    ns.UF.GhostSample(bar, 100, s.power, true)
     ns.UF.WriteSampleHealth(h.healthText, cfg.healthText, s.health, s.healthValue, cfg.percentSign, cfg.hideFullHealth)
     ns.UF.WriteSamplePower(h.powerText, cfg.powerFormat, s.power, s.powerValue, cfg.powerPercentSign, nil, token)
     if h.combo then ns.Combo.ShowSample(h.combo, s.combo) end
