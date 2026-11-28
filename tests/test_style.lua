@@ -1069,10 +1069,18 @@ T.test("aura times read 13m and 7s, not 13 m: the client formats them with our r
     local DUI = stub.Load()
     local f = DUI.Style.DurationFormatter()
     T.truthy(f, "a formatter")
-    T.eq(f.steps[1].format, "", "nothing under a second (a no-end aura reports 0)")
+    T.eq(f.steps[1].format, "", "nothing at 0 (a no-end aura reports 0)")
     T.eq(f.steps[2].format, "%ds")
     T.eq(f.steps[3].format, "%dm"); T.eq(f.steps[3].components[1].div, 60)
     T.eq(f.steps[4].format, "%dh")
+    -- An aura's icon and its bar read the same number: both count down rounding
+    -- up (a Rend at 5.4 s read "6" on its bar and "5s" on the plate).
+    local clock = DUI.Style.ClockFormatter()
+    T.eq(f.steps[2].rounding, clock.steps[2].rounding, "rounded the way the bars are")
+    T.eq(f.steps[2].threshold, 0.001, "the last second reads 1s, as the bar's 1")
+    T.eq(f.steps[3].threshold, 59.0001, "59.5 rounds up to a minute: 1m, never 60s")
+    T.eq(f.steps[4].threshold, 3599.0001)
+    T.eq(f.steps[5].threshold, 86399.0001)
     local btn = CreateFrame("Button", nil, UIParent)
     function btn:SetDurationText(fs, opts) self.fs, self.opts = fs, opts end
     local fs = btn:CreateFontString()

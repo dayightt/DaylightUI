@@ -21,6 +21,7 @@ DUI.PatchNotes = {
         { "Bar animations", "Slosh colors only the water: above the waves you now see the bar's own background" },
         { "Cooldown Manager", "Keybinds find spells inside your macros: a spell behind a modifier, in a cast sequence or on a second line shows the macro's key" },
     }, fixed = {
+        { "Auras", "Buff and debuff times on icons round the same way as on bars, so a debuff's icon and its Cooldown Manager bar show the same number" },
         { "Auction House", "Your gold under the tabs, and the status line in the Social window, no longer touch the picked tab's underline" },
         { "Chat", "Clicking a profession or recipe link in chat opens it every time, even when the click lands just beside the link" },
         { "Unit frames", "The gold and silver dragon around an elite's portrait no longer shows a thin line of its own beside the ring" },

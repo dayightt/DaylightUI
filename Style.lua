@@ -558,14 +558,16 @@ end
 -- secret), and by default it writes "13 m". This formatter makes it "13m",
 -- "7s", "2h": whole units, the largest that fits.
 
--- Under a second shows nothing. An aura with no end reports 0 left, and "0s"
--- on it would read as expiring.
+-- Rounded up to the second like a countdown, the way the bars' clock is, so an
+-- aura's icon and its bar always read the same number. Each step starts just
+-- past the last value the one before can show (59.5 reads "1m", never "60s").
+-- Nothing at 0: an aura with no end reports 0 left, and "0s" would read as expiring.
 Style.DURATION_STEPS = {
     { threshold = 0, format = "" },
-    { threshold = 1, format = "%ds" },
-    { threshold = 60, format = "%dm", div = 60 },
-    { threshold = 3600, format = "%dh", div = 3600 },
-    { threshold = 86400, format = "%dd", div = 86400 },
+    { threshold = 0.001, format = "%ds" },
+    { threshold = 59.0001, format = "%dm", div = 60 },
+    { threshold = 3599.0001, format = "%dh", div = 3600 },
+    { threshold = 86399.0001, format = "%dd", div = 86400 },
 }
 
 local durationFormatters = {}
@@ -583,7 +585,7 @@ function Style.DurationFormatter(upTo)
     for _, s in ipairs(Style.DURATION_STEPS) do
         if upTo and s.threshold >= upTo then break end
         local step = { threshold = s.threshold, format = s.format, step = 1 }
-        if rounding and rounding.Down then step.rounding = rounding.Down end
+        if rounding and rounding.Up then step.rounding = rounding.Up end
         if s.div then step.components = { { div = s.div, step = 1 } } end
         steps[#steps + 1] = step
     end

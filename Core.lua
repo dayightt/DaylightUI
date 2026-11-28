@@ -37,12 +37,13 @@ function DUI.GradientText(text)
 end
 
 -- Aura-style time left in whole units, the largest that fits ("55s", "3m").
--- Shared by the buff bar and totem timers. Nothing under a second, like the
--- aura buttons' own text (Style.DURATION_STEPS), since "0s" reads as ended.
+-- Shared by the buff bar and totem timers. Rounded up to the second like the
+-- aura buttons' own text (Style.DURATION_STEPS); nothing at 0, since "0s" reads as ended.
 function DUI.FormatTime(seconds)
     seconds = tonumber(seconds)
-    if not seconds or seconds < 1 then return "" end
-    if seconds < 60 then return string.format("%ds", math.floor(seconds)) end
+    if not seconds or seconds <= 0 then return "" end
+    seconds = math.ceil(seconds)
+    if seconds < 60 then return string.format("%ds", seconds) end
     if seconds < 3600 then return string.format("%dm", math.floor(seconds / 60)) end
     if seconds < 86400 then return string.format("%dh", math.floor(seconds / 3600)) end
     return string.format("%dd", math.floor(seconds / 86400))
