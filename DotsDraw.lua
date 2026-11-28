@@ -37,7 +37,9 @@ end
 
 function Dots.TintVeil(veil, c)
     c = type(c) == "table" and c or Dots.TINT
-    veil.bar:SetStatusBarColor(c[1] or 0, c[2] or 0, c[3] or 0, c[4] or Dots.TINT[4])
+    local r, g, b, a = c[1] or 0, c[2] or 0, c[3] or 0, c[4] or Dots.TINT[4]
+    veil.bar:SetStatusBarColor(r, g, b, a)
+    veil.wedge:SetVertexColor(r, g, b, a)
 end
 
 -- A hidden veil over bar. veil.bar is the client's bar, veil.edge the line.
@@ -51,6 +53,13 @@ function Dots.NewVeil(bar, level)
     v:SetMinMaxValues(0, 1)
     v:SetValue(0)
     veil.bar = v
+    -- The band's angled back end: a wedge laid behind it (Dots.LayoutVeil).
+    local w = v:CreateTexture(nil, "ARTWORK")
+    w:SetTexture(WHITE)
+    w.mask = v:CreateMaskTexture()
+    w:AddMaskTexture(w.mask)
+    w:Hide()
+    veil.wedge = w
     veil.edge = v:CreateTexture(nil, "OVERLAY")
     veil.edge:SetColorTexture(0, 0, 0, EDGE_ALPHA)
     Dots.TintVeil(veil, Dots.TINT)
@@ -61,8 +70,12 @@ end
 -- Hangs the veil off bar's moving edge (growLeft = fill grows leftward), as
 -- wide as the bar and growing back into the fill. It shares the fill's angled
 -- edge mask so it ends exactly where the fill does. Its other end, where the
--- damage stops, is cut at the same angle (the dark line leans with it) so the
--- band keeps parallel sides.
+-- damage stops, leans the same way, so the band keeps parallel sides and is
+-- as thick as the damage left all the way down. The band's square back gets
+-- a wedge behind it, a cut wide, filling out that lean, as the heal and
+-- shield bars do; the line runs along the wedge's slope. Cutting the lean out
+-- of the band instead put the line a whole cut ahead of the shade, and with
+-- little damage left it stood alone past the fill, on the bar's empty part.
 function Dots.LayoutVeil(veil, bar, growLeft)
     local v = veil.bar
     local lead = growLeft and "LEFT" or "RIGHT"
@@ -76,24 +89,44 @@ function Dots.LayoutVeil(veil, bar, growLeft)
     local tex = v:GetStatusBarTexture()
     local side, cut, under = Style.GetFillAngle(bar)
     local m = side and Style.GetFillMask(bar) or nil
+    local w = veil.wedge
     if veil.mask ~= m then
-        if veil.mask then tex:RemoveMaskTexture(veil.mask) end
-        if m then tex:AddMaskTexture(m) end
+        if veil.mask then
+            tex:RemoveMaskTexture(veil.mask)
+            w:RemoveMaskTexture(veil.mask)
+        end
+        if m then
+            tex:AddMaskTexture(m)
+            -- With less damage left than the cut, the wedge reaches past the
+            -- fill's leaning edge: the edge cuts it back.
+            w:AddMaskTexture(m)
+        end
         veil.mask = m
     end
+    w:ClearAllPoints()
+    if m then
+        w:SetPoint("TOP" .. lead, tex, "TOP" .. back, 0, 0)
+        w:SetPoint("BOTTOM" .. lead, tex, "BOTTOM" .. back, 0, 0)
+        w:SetWidth(cut)
+        w.mask:SetTexture(Style.SlantImage(true, side, under), "CLAMP", "CLAMP")
+        w.mask:ClearAllPoints()
+        w.mask:SetPoint("TOP" .. back, w, "TOP" .. back, 0, 0)
+        w.mask:SetPoint("BOTTOM" .. back, w, "BOTTOM" .. back, 0, 0)
+        w.mask:SetWidth(4 * cut)
+    end
+    w:SetShown(m ~= nil)
     local e = veil.edge
     e:ClearAllPoints()
     e:SetPoint("TOP", tex, "TOP" .. back, 0, 0)
     e:SetPoint("BOTTOM", tex, "BOTTOM" .. back, 0, 0)
     e:SetWidth(DUI.Pixel.Px(bar, EDGE_PX))
-    Style.AngleTrail(v, side, cut, under)
-    -- Vertex 1 is upper left, 3 upper right, 2 and 4 the lower ones. Shift the
-    -- line out along the cut the way the trail mask runs: at the top, or at the
-    -- bottom on an edge leaning under (its bottom corner ahead).
+    -- Vertex 1 is upper left, 3 upper right, 2 and 4 the lower ones. The corner
+    -- that trails on the fill's edge (the bottom, or the top on an edge leaning
+    -- under) moves back along the cut.
     if e.SetVertexOffset then
-        local lean = side == "right" and cut or side == "left" and -cut or 0
-        local top, bottom = lean, 0
-        if under then top, bottom = 0, lean end
+        local lean = m and (side == "right" and -cut or cut) or 0
+        local top, bottom = 0, lean
+        if under then top, bottom = lean, 0 end
         DUI.SafeCall(e.SetVertexOffset, e, 1, top, 0)
         DUI.SafeCall(e.SetVertexOffset, e, 3, top, 0)
         DUI.SafeCall(e.SetVertexOffset, e, 2, bottom, 0)

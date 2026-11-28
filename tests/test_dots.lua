@@ -1033,22 +1033,43 @@ T.test("dots draw: the veil hangs off the fill's moving edge and grows back into
     T.truthy(veil:DoesClipChildren(), "never past the bar's start when lethal")
 end)
 
-T.test("dots draw: an angled fill angles both ends of the veil, and its line leans", function()
+-- The veil is a band of the fill as thick as the damage left, both its ends
+-- leaning like the fill's edge. Its back end is a wedge behind the band (as
+-- the heal and shield bars do it), so the line where the damage stops leans
+-- back from the band, never out past the fill's edge. Pushed forward instead,
+-- the line stood a whole cut ahead of the shade and, with little damage left,
+-- out on the bar's empty part (seen in game).
+T.test("dots draw: an angled fill leans the veil's back end and its line back into the fill", function()
     local DUI, Dots = world()
     local _, b = bar()
+    -- The usual lean: the top corner ahead (/ on the right).
     DUI.Style.AngleFill(b, "right", 6)
     local veil = Dots.NewVeil(b)
     Dots.LayoutVeil(veil, b, false)
-    local masks = veil.bar:GetStatusBarTexture().__masks or {}
-    T.eq(#masks, 2, "the fill's edge plus the trail at the damage's end")
+    local tex = veil.bar:GetStatusBarTexture()
+    local masks = tex.__masks or {}
+    T.eq(#masks, 1, "the band wears the fill's edge only: nothing cut off its back")
     T.eq(masks[1], DUI.Style.GetFillMask(b))
+    -- The line's bottom moves back along the cut, its top stays on the band's back.
     local off = veil.edge.__vertexOffsets
-    T.eq(off[1][1], 6); T.eq(off[3][1], 6)
-    -- A square fill: no masks, and the line upright again.
+    T.eq(off[1][1], 0); T.eq(off[3][1], 0)
+    T.eq(off[2][1], -6, "the line's bottom leans back into the fill"); T.eq(off[4][1], -6)
+    -- The wedge sits behind the band, a cut wide, cut by the same line.
+    local w = veil.wedge
+    T.truthy(w and w:IsShown(), "a wedge fills the band's back end")
+    local p, rel, rp = w:GetPoint(1)
+    T.eq(p, "TOPRIGHT"); T.eq(rel, tex); T.eq(rp, "TOPLEFT")
+    T.eq(w:GetWidth(), 6)
+    local wm = w.__masks or {}
+    T.eq(#wm, 2, "its own cut plus the fill's edge, so a little damage stays inside the fill")
+    T.eq(wm[1].__texture, DUI.Style.SlantImage(true, "right", false))
+    T.eq(wm[2], DUI.Style.GetFillMask(b))
+    -- A square fill: no masks, no wedge, the line upright again.
     DUI.Style.AngleFill(b, nil, 0)
     Dots.LayoutVeil(veil, b, false)
-    T.eq(#(veil.bar:GetStatusBarTexture().__masks or {}), 0)
-    T.eq(veil.edge.__vertexOffsets[1][1], 0)
+    T.eq(#(tex.__masks or {}), 0)
+    T.eq(veil.edge.__vertexOffsets[2][1], 0)
+    T.falsy(w:IsShown())
 end)
 
 T.test("dots draw: a flipped fill edge flips the veil's back end and its line", function()
@@ -1058,20 +1079,29 @@ T.test("dots draw: a flipped fill edge flips the veil's back end and its line", 
     DUI.Style.AngleFill(b, "right", 6, true)
     local veil = Dots.NewVeil(b)
     Dots.LayoutVeil(veil, b, false)
-    local masks = veil.bar:GetStatusBarTexture().__masks or {}
-    T.eq(#masks, 2)
-    T.eq(masks[1], DUI.Style.GetFillMask(b))
-    -- The back end is the same line turned round: the left end's cut image.
-    T.eq(masks[2].__texture, DUI.MEDIA .. "mask-slant-l.png", "the damage's end leans the fill's way")
-    -- The line's bottom moves out along the cut, its top stays.
+    T.eq((veil.wedge.__masks or {})[1].__texture, DUI.Style.SlantImage(true, "right", true))
+    -- Now the line's top moves back, its bottom stays.
     local off = veil.edge.__vertexOffsets
-    T.eq(off[1][1], 0); T.eq(off[3][1], 0)
-    T.eq(off[2][1], 6); T.eq(off[4][1], 6)
-    -- Back to the usual lean: top out again, bottom back.
+    T.eq(off[1][1], -6); T.eq(off[3][1], -6)
+    T.eq(off[2][1], 0); T.eq(off[4][1], 0)
+    -- Back to the usual lean: bottom back again, top in place.
     DUI.Style.AngleFill(b, "right", 6)
     Dots.LayoutVeil(veil, b, false)
     off = veil.edge.__vertexOffsets
-    T.eq(off[1][1], 6); T.eq(off[2][1], 0)
+    T.eq(off[1][1], 0); T.eq(off[2][1], -6)
+end)
+
+T.test("dots draw: a fill growing left leans the veil's line back to the right", function()
+    local DUI, Dots = world()
+    local _, b = bar()
+    b:SetReverseFill(true)
+    DUI.Style.AngleFill(b, "left", 6)
+    local veil = Dots.NewVeil(b)
+    Dots.LayoutVeil(veil, b, true)
+    local off = veil.edge.__vertexOffsets
+    T.eq(off[1][1], 0); T.eq(off[2][1], 6, "back is to the right on a fill growing left")
+    local p, rel, rp = veil.wedge:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, veil.bar:GetStatusBarTexture()); T.eq(rp, "TOPRIGHT")
 end)
 
 T.test("dots draw: the skull rides the end of a long bar in a small window", function()

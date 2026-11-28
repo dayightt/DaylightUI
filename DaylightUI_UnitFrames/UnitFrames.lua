@@ -167,7 +167,10 @@ function UF.HasEnd(ends, end_) return ends == "both" or (type(end_) == "string" 
 -- keeps that end's clip alone. Run before the frame's Style.Slant.
 function UF.ClipToStart(f)
     local start = f.growLeft and "right" or "left"
-    if f.dotVeil then Style.ClipSpan(f.dotVeil.bar:GetStatusBarTexture(), nil, nil, start) end
+    if f.dotVeil then
+        Style.ClipSpan(f.dotVeil.bar:GetStatusBarTexture(), nil, nil, start)
+        Style.ClipSpan(f.dotVeil.wedge, nil, nil, start)
+    end
     if f.cost then Style.ClipSpan(f.cost:GetStatusBarTexture(), nil, nil, start) end
 end
 
@@ -3243,7 +3246,10 @@ function UF.CreateDots(f)
     local Dots = DUI.Dots
     f.dotVeil = Dots.NewVeil(f.health, 1)
     -- Nothing past the frame's own angled end (a reversed fill starts there).
-    if f.spec.slant then Style.Clip(f, f.dotVeil.bar:GetStatusBarTexture(), "inner") end
+    if f.spec.slant then
+        Style.Clip(f, f.dotVeil.bar:GetStatusBarTexture(), "inner")
+        Style.Clip(f, f.dotVeil.wedge, "inner")
+    end
     f.dotSkull = Dots.NewSkull(f.overlay, 18)
     f.dotSkull:SetFrameLevel(f:GetFrameLevel() + 12)   -- above the portrait's ring
     f.health:HookScript("OnSizeChanged", function()

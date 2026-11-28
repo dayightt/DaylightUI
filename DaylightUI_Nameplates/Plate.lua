@@ -972,7 +972,7 @@ function Plate.Layout(p)
     -- background and mouseover light are leaned without a mask.
     local clips = p.leftClips
     if not clips then
-        clips = { p.dotVeil.bar:GetStatusBarTexture() }
+        clips = { p.dotVeil.bar:GetStatusBarTexture(), p.dotVeil.wedge }
         for _, tex in pairs(p.classLayers or {}) do clips[#clips + 1] = tex end
         p.leftClips = clips
     end
