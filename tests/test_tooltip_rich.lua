@@ -1021,6 +1021,34 @@ local function compare(tip, changes, addon)
     end)
 end
 
+-- A bag slot's 0.2 s refill hides the tooltip and shows it again in the same
+-- frame (its SetOwner), and the compares with it: the same cards come back,
+-- built once, not again for every refill (low frame rate while comparing).
+T.test("rich tooltip: a refill that hides and shows in one frame keeps the item and compare cards", function()
+    local _, Panel = login("rich")
+    items()
+    local RI = stub.tooltip.RichItems
+    fillItem(GameTooltip, "greaves", GREAVES)
+    compare(ShoppingTooltip1, CHANGES)
+    update()
+    local built = 0
+    local orig = RI.Build
+    RI.Build = function(...) built = built + 1; return orig(...) end
+    for _ = 1, 3 do
+        GameTooltip:Hide(); ShoppingTooltip1:Hide()
+        fillItem(GameTooltip, "greaves", GREAVES)
+        compare(ShoppingTooltip1, CHANGES)
+        update()
+    end
+    RI.Build = orig
+    T.eq(built, 0, "nothing built again")
+    for _, tip in ipairs({ GameTooltip, ShoppingTooltip1 }) do
+        local p = Panel.Get(tip)
+        T.truthy(p and p:IsShown() and not p.chrome, "its card still shows")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Seen by a player who dual wields: both compare tooltips said only
 -- "Equipped", and opening to the right the game put the off hand next to the
 -- item, where it read as the main hand.
