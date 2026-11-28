@@ -21,6 +21,7 @@ DUI.PatchNotes = {
         { "Bar animations", "Slosh colors only the water: above the waves you now see the bar's own background" },
         { "Cooldown Manager", "Keybinds find spells inside your macros: a spell behind a modifier, in a cast sequence or on a second line shows the macro's key" },
     }, fixed = {
+        { "Quests", "With the damage meter under the minimap set to show only in a fight, the quest tracker moves down with it at the pull instead of covering it" },
         { "Controller", "Starting a fight with the world map open no longer makes the game block its own actions when you close the map later" },
         { "Tooltip", "Hovering an item in your bags while it's compared to your gear no longer lowers your frame rate" },
         { "Tooltip", "Party and raid frames get Daylight UI's tooltip in dungeons too: class colors, border and health bar" },

@@ -71,6 +71,14 @@ local function underPanel()
     local s = panel:GetEffectiveScale() / UIParent:GetEffectiveScale()
     local bottom = panel:GetBottom() * s - P.GAP
     local MF = ns.MeterFrame
+    -- A fight starting: the meter may be on its way out (shown only in a fight),
+    -- and the list can't follow it once the fight locks it. It goes straight to
+    -- where the meter will end up.
+    local g, slide = P.geo, P.slide
+    if P.inCombat and g and g.column and g.panelOn and P.side == "below" and slide and slide.goal
+        and slide.goal ~= slide.p and panel:GetTop() then
+        bottom = (panel:GetTop() - (g.base + slide.goal * g.room)) * s - P.GAP
+    end
     if Tracker.Replaced() then
         bottom = bottom - (MF.chain or MF.DockedHeight(true))
     else
@@ -254,7 +262,8 @@ function Tracker.PlaceAnchor(follow)
     local first = anchor.x == nil
     if Tracker.Replaced() then
         if not moved() then x = ownX(cx) end
-        glideAnchor(x, y, follow ~= true and not first and DUI.Movers.unlocked ~= true)
+        -- No glide as a fight starts: its steps would run in the fight, where it can't move.
+        glideAnchor(x, y, follow ~= true and not first and DUI.Movers.unlocked ~= true and not ns.Panel.inCombat)
         -- The minimap's frame changed size (its Size, border or padding): the
         -- tracker matching it takes the new width.
         local _, br, _, mr = Tracker.MapSpan()

@@ -263,6 +263,37 @@ T.test("info panel: Below, the quest tracker glides down with the meter and the 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A meter shown only in a fight slides out at the pull, when the quest item
+-- buttons can no longer move: the tracker goes straight to where the meter
+-- ends up, before the fight locks it, rather than staying over the meter.
+T.test("info panel: Below, a meter that comes out at a pull has the quest tracker under it for the fight", function()
+    local DUI = login()
+    local ns = stub.infopanel
+    local P, Tr = ns.Panel, ns.Tracker
+    DUI.questsOwnTracker = true
+    function P.panel:GetRight() return 1900 end
+    function P.panel:GetBottom() return 1000 - self:GetHeight() end
+    function P.panel:GetTop() return 1000 end
+    local function y() return select(5, Tr.anchor:GetPoint(1)) end
+    local function glide() local d = DUI.Motion.Driver(); if d then stub.RunOnUpdate(d, 1) end end
+    DUI:Set("InfoPanel", "map.meterSide", "below")
+    DUI:Set("InfoPanel", "meter.inCombat", true)
+    settle()
+    Tr.Apply(DUI:Get("InfoPanel", "tracker"))
+    glide()
+    local folded = y()
+    T.near(folded, P.panel:GetBottom() - P.GAP, 0.01, "under the folded panel out of a fight")
+    -- The game's lockdown starts right after PLAYER_REGEN_DISABLED; the fake
+    -- game's EnterCombat reports it during the event already.
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.EnterCombat()
+    stub.RunOnUpdate(P.slide.driver, P.SLIDE * 2)
+    glide()
+    T.truthy(P.slide.p > 0.99, "the meter is out")
+    T.near(y(), P.panel:GetBottom() - P.GAP, 0.01, "the tracker is under it for the fight")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("info panel: the minimap's box has its own background and border", function()
     local DUI = login()
     local P = stub.infopanel.Panel
