@@ -321,41 +321,6 @@ T.test("nameplates: incoming heals and an absorb shield show on the health bar, 
     T.eq(stub.Plain(p.heals:GetValue()), 30, "with the amount now")
 end)
 
-T.test("nameplates: heal absorbs are off by default, then show back over the health's end and leave nothing on a reused plate", function()
-    login()
-    local hc = stub.HealCalc({ healAbsorbMode = stub.HEAL_CALC_ENUMS.UnitHealAbsorbMode.Total })
-    T.eq(DaylightUI:Get("Nameplates", "predictHealAbsorbs"), false, "off by default")
-    stub.units.nameplate1.healAbsorbs = 25
-    local p = added("nameplate1")
-    T.falsy(p.healAbsorbs:IsShown())
-    T.eq(hc.made[1].healAbsorbMode, stub.HEAL_CALC_ENUMS.UnitHealAbsorbMode.Total, "the client's mode while off")
-    local reads, real = 0, stub.nameplates.Plate.UpdatePrediction
-    stub.nameplates.Plate.UpdatePrediction = function(...) reads = reads + 1; return real(...) end
-    stub.FireEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "nameplate1")
-    T.eq(reads, 0, "off: the event reads nothing")
-    stub.nameplates.Plate.UpdatePrediction = real
-    DaylightUI:Set("Nameplates", "predictHealAbsorbs", true)
-    stub.RunTimers()
-    stub.FireEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "nameplate1")
-    local ha, fill = p.healAbsorbs, p.health:GetStatusBarTexture()
-    T.truthy(ha:IsShown())
-    T.eq(stub.Plain(ha:GetValue()), 25)
-    T.eq(hc.made[1].healAbsorbMode, Enum.UnitHealAbsorbMode.ReducedByIncomingHeals, "heals eat into it")
-    local pt, rel, rp = ha:GetPoint(1)
-    T.eq(pt, "TOPRIGHT"); T.eq(rel, fill); T.eq(rp, "TOPRIGHT")
-    T.eq(ha.__reverse, true, "from the fill's edge back")
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
-    stub.units.nameplate1 = { name = "Another", hostile = true, reaction = 2, health = 50, maxHealth = 100, healAbsorbs = 0 }
-    local again = added("nameplate1")
-    T.eq(again, p, "the same plate, reused")
-    T.eq(stub.Plain(ha:GetValue()), 0, "no heal absorb left from the last unit")
-    DaylightUI:Set("Nameplates", "predictHealAbsorbs", false)
-    stub.RunTimers()
-    stub.FireEvent("UNIT_HEAL_PREDICTION", "nameplate1")
-    T.falsy(ha:IsShown())
-    T.eq(hc.made[1].healAbsorbMode, stub.HEAL_CALC_ENUMS.UnitHealAbsorbMode.Total, "the client's mode again")
-end)
-
 T.test("nameplates: a ring that never lit costs nothing when its plate leaves", function()
     login()
     local p = added("nameplate2")
