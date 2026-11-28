@@ -333,6 +333,24 @@ local function sample4()
     }
 end
 
+T.test("buffs reminder: a buff that drops again gets a click button again (a reused tile)", function()
+    local BL = login(PARTY)
+    local Row = BL.ReminderRow
+    local self = { { key = "c", kind = "self", spell = 6117, macro = "/cast [nocombat,@player] Mage Armor", short = "Mage Armor" } }
+    local function clickable()
+        for _, b in ipairs(Row.buttons) do
+            if b:IsShown() and b:GetAttribute("type1") == "macro" then return true end
+        end
+        return false
+    end
+    Row.Set(self); settle()
+    T.truthy(clickable(), "the first time")
+    Row.Set({}); stub.RunTimers(); settle()
+    T.falsy(clickable(), "gone while the buff is up")
+    Row.Set(self); settle()
+    T.truthy(clickable(), "the buff dropped again: clicking casts it again")
+end)
+
 T.test("buffs reminder: the row: one tile per entry, centered, 14 px apart, names under", function()
     local BL = login(PARTY)
     local Row = BL.ReminderRow

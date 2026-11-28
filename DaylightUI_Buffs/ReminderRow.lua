@@ -637,6 +637,9 @@ local function layout(list, cursor, sample, rebreathe, hold)
                 if not free:IsShown() and not free.key then t = free break end
             end
             t = t or newTile(cursor)
+            -- A reused tile faded out earlier: without this it still counts as
+            -- leaving, and no click button is laid over it.
+            t.leaving, t.goneKey = nil, nil
             paintTile(t)
             fill(t, e)
             if hold and nextX then
