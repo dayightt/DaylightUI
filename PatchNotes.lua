@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Chat", "Chat tabs have their own Battle.net whispers switch again, under Whispers, so one tab can hold Battle.net friends and another whispers (Whispers still turns both on or off)" },
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
         { "Minimap", "Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)" },
+        { "Druid bars", "Druid form bars are back: see the rage Bear Form and the energy Cat Form will give you before you shift (Furor included), and your mana while in a form. Under, over or beside your player frame, or moved anywhere (Unit Frames > Druid Form Bars)" },
     }, fixed = {
         { "Controller", "Controller players can use their bags in a fight: the wheel and bag keys open the game's own bag during combat, and Daylight UI's bag comes back after" },
         { "Bags", "Cooldowns on items in your bags count down again instead of sitting at 1h until they're ready" },

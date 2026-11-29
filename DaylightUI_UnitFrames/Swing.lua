@@ -1055,9 +1055,11 @@ function ST.Place(h)
         -- deep as the cast bar's top would hang from it).
         -- tuck: how far it overlaps the bottom of what it hangs from.
         local fH, onLine = f:GetHeight(), (f.foot or 0) > 0 and f.line ~= nil
-        local base = fH - ns.CastBar.Lift(f, T) + T
+        -- Past what sits under the frame too (a druid's form bars, CastBar.Room).
+        local room = ns.CastBar.Room(cb)
+        local base = fH - ns.CastBar.Lift(f, T) + T + room
         h.column = { f = f, fH = fH, T = T, height = height, base = base,
-                     under = onLine and f.line or f, tuck = onLine and (T - base + fH + f.foot) or T }
+                     under = onLine and f.line or f, tuck = onLine and (T - base + fH + f.foot) or (T - room) }
         h:SetWidth(f:GetWidth())
         ST.Hang(h)
     else

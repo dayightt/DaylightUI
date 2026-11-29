@@ -177,12 +177,13 @@ end)
 
 -- The druid resource bars were removed: the mana strip on the power bar shows
 -- mana in a form. A player who had the bars on gets the strip back on.
-T.test("druid bars are gone; a player who had them on gets the mana strip", function()
+-- Upgrade step 26 (2.4.2) cleared the first druid bars' settings. Its rule still
+-- runs for a profile that skipped it; the form bars came back with their own
+-- settings (druid.*, test_druidbars.lua).
+T.test("druid bars: the 2.4.1 settings are cleared and the mana strip is back on for whoever had them", function()
     local DUI, ns = stub.Load({ module = true, before = function()
         stub.units.player = { name = "Leafy", isPlayer = true, class = "DRUID", powerType = 1, powerToken = "RAGE" }
     end })
-    T.falsy(_G.DaylightUIDruidBars, "no druid bars made")
-    T.falsy(ns.DruidBars)
     local function profile(bars, strip)
         return { modules = { UnitFrames = { groupFrames = 25,
             player = { druidMana = strip, druidBars = { enabled = bars, width = 120 } } } },

@@ -134,6 +134,14 @@ ns.DEFAULTS = {
               colors = { main = { 0.80, 0.68, 0.46 }, off = { 0.62, 0.56, 0.46 }, ranged = { 0.50, 0.66, 0.52 },
                          queued = { 0.86, 0.44, 0.32 } },
               fade = DaylightUI.Fade.Defaults() },
+    -- Druid form bars (DruidBars.lua): the rage and energy each form will start
+    -- with, and mana in a form. Their own page, settings and unlock handle.
+    druid = { enabled = true, layout = "under", attach = true, width = 0, height = 12, spacing = 2, growUp = false, reverseFill = false,
+              shell = { own = false, borderPx = 1, cornerPx = 2, shadowPx = 2 },
+              slant = true, slantLeft = false, slantUnder = false, slantUnderLeft = false, ownAngle = false, lean = 0.21,
+              fill = "pair", colors = { mana = { 0.22, 0.42, 0.86 }, rage = { 0.86, 0.24, 0.18 }, energy = { 0.92, 0.80, 0.30 } },
+              faintAlpha = 0.3, showText = true, textFormat = "value", showLabel = true, textSize = 10, iconSize = 16,
+              showMana = true, showRage = true, showEnergy = true, showFormBar = false, furor = "auto" },
     combo = { enabled = true, size = 14, fullRed = true,
         height = 0, gap = 3, x = 0, y = 0,
         color = { 1.0, 0.82, 0.25 }, fullColor = { 0.95, 0.22, 0.2 },
@@ -311,7 +319,7 @@ for _, k in ipairs(ns.MEDIA_FRAMES) do
 end
 -- The target's threat % tag. "general" uses the frame's health font.
 ns.DEFAULTS.target.media.threatFont = G
-for _, k in ipairs({ "playerCastbar", "targetCastbar", "focusCastbar", "partyCastbar", "swing" }) do
+for _, k in ipairs({ "playerCastbar", "targetCastbar", "focusCastbar", "partyCastbar", "swing", "druid" }) do
     ns.DEFAULTS[k].media = { bar = G, barBack = G, font = G }
 end
 -- Each cast bar's two texts, set on their own: the spell name and the time.
@@ -571,7 +579,7 @@ ns.BARFX_FRAMES = { "player", "target", "focus", "pet", "targettarget", "focusta
 for _, k in ipairs(ns.BARFX_FRAMES) do
     ns.DEFAULTS[k].barFx = { health = DaylightUI.BarFx.Defaults(), power = DaylightUI.BarFx.Defaults() }
 end
-for _, k in ipairs({ "playerCastbar", "targetCastbar", "focusCastbar", "partyCastbar", "swing" }) do
+for _, k in ipairs({ "playerCastbar", "targetCastbar", "focusCastbar", "partyCastbar", "swing", "druid" }) do
     ns.DEFAULTS[k].barFx = DaylightUI.BarFx.Defaults()
 end
 

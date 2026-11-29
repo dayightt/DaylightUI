@@ -339,7 +339,7 @@ end
 -- also covers the raid's 40 tiles. A dragged slider goes through here every
 -- frame. A refresh queued during combat keeps the widest scope requested.
 local ONE, FRAMES, NO_RAID, ALL = 1, 2, 3, 4
-local REACH = { playerCastbar = FRAMES, targetCastbar = FRAMES, focusCastbar = FRAMES, swing = FRAMES,
+local REACH = { playerCastbar = FRAMES, targetCastbar = FRAMES, focusCastbar = FRAMES, swing = FRAMES, druid = FRAMES,
                 targetAuras = FRAMES, playerAuras = FRAMES, focusAuras = FRAMES, petAuras = FRAMES, combo = FRAMES, personal = ONE,
                 arena = FRAMES, arenaText = FRAMES,
                 party = NO_RAID, partyText = NO_RAID, partyCastbar = NO_RAID, partyPet = NO_RAID, partyPetText = NO_RAID,
@@ -454,7 +454,10 @@ function ns.Refresh(mod, path, hold)
         -- The display first, since your cast bar and swing bars on their own may follow it.
         ns.Personal.Layout(db.personal)
         ns.PowerBar.RegenApply()
+        -- The druid form bars before the cast bar, which hangs past them.
+        ns.DruidBars.Layout(db.druid)
         CB.Layout(ns.playerCastbar, db.playerCastbar)
+        CB.PipsUp(ns.playerCastbar, ns.DruidBars.Room() > 0)
         ns.Swing.Layout(ns.swing, db.swing, ns.playerCastbar)
         ns.Personal.Dock()
         ns.Personal.PlaceAuras()
@@ -945,6 +948,12 @@ function ns.Build(mod)
                 list[2] = ns.PowerBar.Create(f)
                 DUI.Movers.Register(list[2], ns.PowerBar.KeyFor(spec.unit), POWER_MOVERS[spec.unit][1], POWER_MOVERS[spec.unit][2])
             end
+            if spec.unit == "player" then
+                -- The druid form bars (fade with the frame; their own handle once moved).
+                list[#list + 1] = ns.DruidBars.Create(f)
+                DUI.Movers.Register(ns.DruidBars.Holder(), ns.DruidBars.KEY, "Druid Form Bars", ns.DruidBars.HOME)
+                DUI.Movers.Suspend(ns.DruidBars.KEY, true)
+            end
             if f.threatTag then
                 -- Its standalone threat % tag, when used (fades with the frame).
                 list[#list + 1] = UF.CreateThreatHolder(f)
@@ -995,6 +1004,16 @@ function ns.Build(mod)
         ns.playerCastbar.under = ns.frames.player
         ns.playerCastbar.near = ns.frames.player
         ns.playerCastbar.moverKey = "unitframes.playerCastbar"
+        -- Under the frame it hangs past the druid form bars while they show.
+        ns.playerCastbar.roomOf = ns.DruidBars.Room
+        ns.playerCastbar.pips = DUI.Motion.Slider(function() CB.PlacePips(ns.playerCastbar) end,
+            { parent = ns.playerCastbar, dur = DUI.Motion.FAST, p = 0 })
+        ns.DruidBars.onRoom = function(room)
+            local h = ns.playerCastbar
+            -- A different number of rows needs the cast bar laid out again (after a fight).
+            if (h.room or 0) ~= room then DUI.AfterCombat(function() ns.Refresh(mod) end, "UnitFrames.druidRoom") end
+            CB.PipsUp(h, room > 0)
+        end
         DUI.Movers.Register(ns.playerCastbar, "unitframes.playerCastbar", "Player Cast Bar", { "BOTTOM", nil, "BOTTOM", 0, 180 })
         -- Its own fade. The key stays out of the unit frames' hushes, so a craft
         -- at a campfire still shows its cast.

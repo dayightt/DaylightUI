@@ -46,6 +46,8 @@ ClickBinder.lua
 ClickCastPage.lua
 AuraListsPage.lua
 PowerBar.lua
+FormModel.lua
+DruidBars.lua
 Personal.lua
 Arrive.lua
 Moments.lua

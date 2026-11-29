@@ -4511,6 +4511,8 @@ function UF.UpdatePower(f, instant)
             local _, class = UnitClass(u)
             shown = class == "DRUID"
         end
+        -- The druid form bars' mana bar takes its place while it shows.
+        if shown and ns.DruidBars and ns.DruidBars.ShowsMana() then shown = false end
         f.altMana:SetShown(shown and true or false)
         if shown then
             f.altMana:SetMinMaxValues(0, UnitPowerMax(u, MANA))

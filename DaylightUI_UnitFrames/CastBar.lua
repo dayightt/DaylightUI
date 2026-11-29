@@ -416,6 +416,7 @@ end
 local function pipRoom(h)
     return (h.room or 0) * (h.pips and h.pips.p or 0)
 end
+CB.Room = pipRoom
 
 -- Puts the bar (and its clip) where the pips' fraction says, right now.
 function CB.PlacePips(h)
@@ -576,7 +577,9 @@ function CB.Layout(h, cfg, parentCfg)
     local tall = 2 * Pixel.Snap(h, (tonumber(cfg.height) or 0) / 2) + (cfg.borderOutside and 2 * T or 0)
     local cut = 0
     h.lead = 0
-    h.room, h.belowAt = cfg.drop, nil
+    -- The room under the frame: the target's combo pips, or the player's
+    -- druid form bars (h.roomOf).
+    h.room, h.belowAt = cfg.drop or (h.roomOf and h.roomOf()), nil
     -- Between the frames: a trapezoid with both ends leaning under (CB.Middle).
     local middle = at == "middle" and not h.into and not hang and type(frames) == "table" and type(frames.player) == "table"
     h.middle = middle or nil
