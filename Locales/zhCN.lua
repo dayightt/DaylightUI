@@ -5309,6 +5309,7 @@ L["It starts folded away: the tab on the panel's edge slides it out."] = "默认
 L["Items sorted into groups by type. To move an item to another group, drag it onto that group's heading or Alt-right-click it. Click a heading to collapse it; right-click Recent to clear it. Alt-right-click also locks an item so it's never sold or disenchanted."] = "物品按类型分入各分组。要将物品移到其他分组，可将其拖到该分组标题上，或对物品 Alt+右键点击。点击标题可折叠；右键“最近”可清空。Alt+右键点击还会锁定物品，使其不会被出售或分解。"
 L["Its bag, bank and guild bank windows, slots and buttons. Another look can still be picked in Bagnon's own options."] = "其背包、银行和公会银行窗口、栏位与按钮。仍可在 Bagnon 自己的设置中选择其他外观。"
 L["Its bag, bank and guild bank windows, slots, buttons and settings, while its own Blizzard look is picked."] = "其背包、银行和公会银行窗口、栏位、按钮与设置，同时保留其自带的暴雪外观。"
+L["Its player windows, buttons, Compendium, contribute box and dialogs."] = "播放窗口、按钮、纲要、贡献窗口和对话框。"
 L["Junk, sold at the next vendor"] = "垃圾，下次访问商人时出售"
 L["Just left of the panel, level with its top"] = "位于面板左侧，与其顶部平齐"
 L["Just left of the panel, the first row resting on its bottom edge"] = "位于面板左侧，第一行紧贴其底边"
