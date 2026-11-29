@@ -607,6 +607,11 @@ local function barGroup(def)
                           disabled = hidden }
     items[#items + 1] = { type = "toggle", key = k("vertical"), label = "Vertical bar",
                           desc = "Buttons run top to bottom instead of left to right.", disabled = hidden }
+    if def.kind == "totem" then
+        items[#items + 1] = { type = "toggle", key = k("sets"), label = "Show every totem set",
+                              desc = "A bar for each Call spell you know, each with its own call button and totems. Right-click a totem to pick another.",
+                              hidden = function() return not ns.Totems.IsShaman() end, disabled = hidden }
+    end
     if caps.rows then
         -- No saved pick follows the bar's own way (Bars.Corner), so the row reads it.
         items[#items + 1] = { type = "dropdown", key = k("corner"), label = "Start corner",

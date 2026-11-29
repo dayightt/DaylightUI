@@ -192,7 +192,7 @@ T.test("switch: the new defaults are there", function()
     T.eq(d.bars.stance.icons, 10); T.eq(d.bars.pet.icons, 10)
     T.eq(d.bars.possess.visible, "always")
     T.eq(d.bars.bar5.visible, "hidden"); T.eq(d.bars.bar8.visible, "hidden")
-    T.deq(d.bars.totem, { size = 60, pad = 2, rows = 1, vertical = false, visible = "always",
+    T.deq(d.bars.totem, { size = 60, pad = 2, rows = 1, vertical = false, visible = "always", sets = false,
                           fade = { mode = "never", alpha = 0, mouseover = true, target = true, targetEnemy = false, delay = 4.5, opacity = 1 } })
     T.eq(d.bars.possess.fade.mode, "never")
     T.eq(d.bars.left.fade.mode, "always"); T.eq(d.bars.left.fade.delay, 3)

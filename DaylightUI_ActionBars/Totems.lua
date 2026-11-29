@@ -594,6 +594,7 @@ function Totems.Apply()
             if type(PlayerFrame_ToPlayerArt) == "function" then hooksecurefunc("PlayerFrame_ToPlayerArt", again) end
         end
     end
+    DUI.SafeCall(ns.TotemSets.Skin)
     local mc = Totems.IsShaman() and MultiCastActionBarFrame
     if mc then
         for i = 1, 12 do
@@ -711,7 +712,14 @@ Totems.KIND = {
                 end)
             end)
         end
+        ns.TotemSets.Setup(holder)
         pin(mc, function()
+            -- Every totem set showing as rows of Daylight UI's own: the game's bar waits
+            -- parked with the game's other bars.
+            if ns.TotemSets.Holding() then
+                if mc:GetParent() ~= ns.Park.Frame() then mc:SetParent(ns.Park.Frame()) end
+                return
+            end
             -- A load in a fight can't put the bar in its holder, and something else may
             -- move it out later. Outside the holder the bar's fade never reaches it.
             if mc:GetParent() ~= holder then mc:SetParent(holder) end
@@ -728,6 +736,23 @@ Totems.KIND = {
         if type(mc) ~= "table" or not Totems.IsShaman() then
             holder:SetSize(1, 1)
             return
+        end
+        -- Every totem set at once (TotemSets.lua), when the shaman knows a Call.
+        local Sets = ns.TotemSets
+        if Sets.On() then
+            local sw, sh = Sets.Layout(holder, cfg)
+            if sw then
+                if mc:GetParent() ~= ns.Park.Frame() then mc:SetParent(ns.Park.Frame()) end
+                holder:SetSize(math.max(sw, 1), math.max(sh, 1))
+                return
+            end
+        else
+            Sets.HideAll()
+        end
+        if mc:GetParent() ~= holder then
+            mc:SetParent(holder)
+            Totems.Plain(mc, "ClearAllPoints")(mc)
+            Totems.Plain(mc, "SetPoint")(mc, "CENTER", holder, "CENTER", 0, 0)
         end
         local s = cfg.size / 100
         Totems.Plain(mc, "SetScale")(mc, s)
@@ -749,6 +774,7 @@ Totems.KIND = {
     -- game's HasMultiCastActionBar; with none it only shows in Edit Mode).
     -- Rechecked as the game fills it (Totems.WatchInUse).
     InUse = function()
+        if ns.TotemSets.Holding() then return true end
         return Totems.IsShaman() and type(HasMultiCastActionBar) == "function" and HasMultiCastActionBar() == true
     end,
     Rule = function() return "[petbattle][vehicleui][overridebar] hide; " end,

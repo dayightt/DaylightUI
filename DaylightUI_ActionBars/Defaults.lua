@@ -108,7 +108,7 @@ ns.DEFAULTS = {
         stance = bar({ size = 60, icons = 10, visible = "always" }),
         pet = bar({ size = 60, icons = 10, visible = "always" }),
         possess = bar({ size = 60, visible = "always" }),
-        totem = bar({ size = 60, visible = "always" }),
+        totem = bar({ size = 60, visible = "always", sets = false }),   -- sets: every totem set as its own row (TotemSets.lua)
     },
     -- The buttons' look, applied live.
     look = {
