@@ -122,10 +122,11 @@ end
 -- levels the group finder suggests for the activity of that name (the same ones
 -- Lfg shows), or, for what it doesn't list (the raids), the game's dungeon list.
 -- "" for an entrance neither knows. raid: the entrance is a raid, which may be listed under a
--- shorter name.
-function Levels.InstanceText(name, level, raid)
+-- shorter name. mapID: the instance's map, matched first, since a zone's name is not always
+-- the activity's ("The Hall of Thanes" is listed as "Hall of Thanes").
+function Levels.InstanceText(name, level, raid, mapID)
     local Data = DUI.Lfg and DUI.Lfg.Data
-    local range = Data and Data.LevelsByName(name, raid)
+    local range = Data and Data.LevelsByName(name, raid, mapID)
     return range and Levels.Span(range, level) or ""
 end
 

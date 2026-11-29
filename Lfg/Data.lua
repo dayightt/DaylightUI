@@ -113,6 +113,7 @@ end
 -- re-reads them, and so does LFG_LIST_AVAILABILITY_UPDATE (Data.Forget).
 local cats, catsFor
 local byName   -- activity name -> the game's info table, for every available activity
+local byMap    -- instance map id -> the same table
 local legacy   -- instance name -> { low, high } from the older dungeon list; read once, it does not change while you play
 local function catsStamp()
     local e = Data.Entry()
@@ -121,17 +122,16 @@ end
 
 function Data.Forget()
     Data.activities = {}
-    byName = nil   -- the older dungeon list (legacy) is kept
+    byName, byMap = nil, nil   -- the older dungeon list (legacy) is kept
     cats, catsFor = nil, nil
 end
 
 -- The activity with this name (full or short, as the game words it in this language),
 -- whatever the player's level: how an outside list, like a map's dungeon entrances,
 -- finds the suggested levels. Read once, again after Data.Forget.
-function Data.ActivityByName(name)
-    if type(name) ~= "string" or name == "" then return nil end
+local function readNames()
     if not byName then
-        byName = {}
+        byName, byMap = {}, {}
         for _, cat in ipairs(ask("GetAvailableCategories") or {}) do
             for _, id in ipairs(ask("GetAvailableActivities", cat) or {}) do
                 local a = Data.Activity(id)
@@ -139,11 +139,25 @@ function Data.ActivityByName(name)
                     for _, n in ipairs({ plain(a.fullName), plain(a.shortName) }) do
                         if type(n) == "string" and n ~= "" and not byName[n] then byName[n] = a end
                     end
+                    local m = plain(a.mapID)
+                    if type(m) == "number" and m > 0 and not byMap[m] then byMap[m] = a end
                 end
             end
         end
     end
+end
+
+function Data.ActivityByName(name)
+    if type(name) ~= "string" or name == "" then return nil end
+    readNames()
     return byName[name]
+end
+
+-- The activity for this instance map id, the same way.
+function Data.ActivityByMap(mapID)
+    if type(mapID) ~= "number" then return nil end
+    readNames()
+    return byMap[mapID]
 end
 
 -- The group finder has no raids on Forever, but the game's older dungeon list still
@@ -169,9 +183,10 @@ end
 -- The suggested levels of the instance with this name: { low, high }, from the group
 -- finder when it has the activity, else from the game's older dungeon list (raids). raid: the
 -- name may be inside the zone's, which a dungeon the group finder doesn't list must not match.
-function Data.LevelsByName(name, raid)
-    if type(name) ~= "string" or name == "" then return nil end
-    local a = Data.ActivityByName(name)
+function Data.LevelsByName(name, raid, mapID)
+    local a = Data.ActivityByMap(mapID)
+    if not a and (type(name) ~= "string" or name == "") then return nil end
+    a = a or Data.ActivityByName(name)
     if a then
         local lo, hi = a.minLevelSuggestion or 0, a.maxLevelSuggestion or 0
         if lo == 0 and hi == 0 then return nil end
