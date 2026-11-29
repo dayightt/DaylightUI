@@ -1649,7 +1649,7 @@ function Parts.Tone(b, tone)
     b.main = tone == "main"
     if b.SetGlow then b.SetGlow(b.main) end
     local c = (tone == "main" and Parts.YES) or (tone == "no" and Parts.NO) or DUI.Widgets.BUTTON.text
-    b.text:SetTextColor(c[1], c[2], c[3], 1)
+    DUI.Widgets.ButtonInk(b, c)
 end
 
 local function button(foot, i)

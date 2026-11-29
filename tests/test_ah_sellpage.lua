@@ -197,12 +197,21 @@ T.test("sell: before its search a row shows the saved price and Post waits", fun
     local linen = lineOf(page, "Linen Cloth")
     T.truthy(plain(linen.lineSpec.sub):find("ago", 1, true), plain(linen.lineSpec.sub))
     A.SellPage.Pick("2589", true)
-    T.truthy(page.right.box.post.off, "Post waits for the search")
+    local post = page.right.box.post
+    T.truthy(post.off, "Post waits for the search")
+    -- grayed out, not its green "go" color, while the price is being checked
+    local INK = DaylightUI.Style.INK
+    local r, g, b = post.text:GetTextColor()
+    T.eq(string.format("%.2f %.2f %.2f", r, g, b), string.format("%.2f %.2f %.2f", INK.OFF[1], INK.OFF[2], INK.OFF[3]), "Post reads gray")
     stub.Key(function() A.SellPage.Post() end)
     T.eq(AHW.Calls("PostCommodity"), 0, "nothing posts on a saved price")
     T.eq(said(page), "Still checking its price. Click again in a moment.")
     AHW.Settle()
     T.eq(page.right.form.price:GetText(), "9c", "the search is back")
+    T.falsy(post.off)
+    r, g, b = post.text:GetTextColor()
+    local yes = DaylightUI.Win.Parts.YES
+    T.eq(string.format("%.2f %.2f %.2f", r, g, b), string.format("%.2f %.2f %.2f", yes[1], yes[2], yes[3]), "its color is back")
     quiet()
 end)
 

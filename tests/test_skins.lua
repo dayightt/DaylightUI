@@ -226,14 +226,14 @@ T.test("skins: a button keeps the Daylight font under the mouse, after it and wh
     local label = b:GetFontString()
     local file, size = label:GetFont()
     T.eq(file, Style.FONT, "dressed in the Daylight font")
-    local function same(why)
+    local function same(why, ink)
         local f, s = label:GetFont()
         T.eq(f, file, why); T.eq(s, size, why .. ", same size")
-        T.rgb(label.__textColor, W.BUTTON.text, why .. ", the button's ink")
+        T.rgb(label.__textColor, ink or W.BUTTON.text, why .. ", the button's ink")
     end
     stub.MouseEnter(b); same("under the mouse")
     stub.MouseLeave(b); same("after the mouse leaves")
-    b:Disable(); same("disabled")
+    b:Disable(); same("disabled", Style.INK.OFF)
     b:Enable(); same("enabled again")
     -- The player picks another font: the hover font follows it.
     DaylightUI:Set("general", "font", "fira")

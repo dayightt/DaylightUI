@@ -481,7 +481,24 @@ function W.ButtonLook(b, s, text, quiet)
         if s.down and not s.off then vertical(s.fill, BTN.fillBottom, BTN.fillTop)
         else vertical(s.fill, BTN.fillTop, BTN.fillBottom) end
         s.lit:SetShown(not s.down)
-        if s.text then s.text:SetAlpha(s.off and 0.45 or 1) end
+        if s.text then
+            -- Off reads gray whatever its own color is (a green Post went on
+            -- looking ready while it waited); its color comes back when it's on.
+            if s.off and not s.onColor then
+                s.onColor = { s.text:GetTextColor() }
+                W.TextColor(s.text, Style.INK.OFF)
+            elseif not s.off and s.onColor then
+                local c = s.onColor
+                s.onColor = nil
+                -- a caller that recolored it meanwhile keeps its own color
+                local r, g, bl = s.text:GetTextColor()
+                local off = Style.INK.OFF
+                if math.abs(r - off[1]) + math.abs(g - off[2]) + math.abs(bl - off[3]) < 0.01 then
+                    s.text:SetTextColor(c[1], c[2], c[3], c[4])
+                end
+            end
+            s.text:SetAlpha(s.off and 0.7 or 1)
+        end
     end
     -- Mouse entered or left. Callers with their own OnEnter call this.
     function s.Hover(on)
@@ -502,6 +519,16 @@ function W.ButtonLook(b, s, text, quiet)
     return s
 end
 
+-- A button's text color. While the button is off it stays gray and this
+-- color waits until it's on again.
+function W.ButtonInk(b, c)
+    if b.off and b.onColor then
+        b.onColor = { c[1], c[2], c[3], c[4] or 1 }
+    else
+        W.TextColor(b.text, c)
+    end
+end
+
 -- The same look on a button from a game template whose OnClick belongs to the
 -- game (the bank's Buy tab). Sets the mouse and size scripts, never OnClick.
 function W.DressButton(b, text)
@@ -520,7 +547,7 @@ function W.DressButton(b, text)
     function b.SetActive(on)
         b.active = on
         b.Light(b:IsMouseOver() == true)
-        W.TextColor(b.text, on and C.value or BTN.text)
+        W.ButtonInk(b, on and C.value or BTN.text)
     end
     -- Off: dimmed and ignores clicks.
     function b.SetOff(on)
