@@ -1,3 +1,33 @@
+# DaylightUI 2.4.5
+
+Border and shadow colors everywhere, a play area for ultrawide screens, every totem set at once, raid pets, and a batch of fixes.
+
+## New
+- General: Pick border and shadow colors for every Daylight UI window, panel and frame, all at once or each on its own (General > Appearance > Borders and shadows)
+- General: Ultrawide screens: pick a play area in General > Size and every Daylight UI frame and window stays inside it
+- Action bars: Shamans can show every totem set at once, each with its own call button
+- Unit frames: Portraits can have a thin ring or none, square ones can be wide or tall, and the target now faces you
+- Buffs: Missing raid buff reminders can show only in a fight, or only out of one
+
+## Changed
+- Bar animations: Flip direction now mirrors the whole animation to the other end of the bar, instead of playing it backwards
+
+## Fixed
+- Unit frames: Raid frames can show hunter and warlock pets, like the game's own, so healers can heal them (off until you turn it on)
+- Unit frames: Cast bars, the swing timer and the Ribbon power line no longer look full too early or poke past the frame's slanted edge
+- Swing timer: Stays up while you're auto-attacking, even when a swing is late because your target stepped out of reach
+- World map: Forever's own dungeons, like the Hall of Thanes, show their level range when you hover the entrance
+- Options: Clicking the nameplate preview, or changing a setting with a controller, no longer drops you on the wrong page
+- Bags: An item that arrives before the game has its picture, like one from the mailbox, no longer shows as an empty square
+- Trainers: A recipe's tooltip at a profession trainer shows the item it makes, not the WoW logo
+- Character window: A title that goes after your name, like 'of the Gelkis', shows after it again
+- Character window: Clicking a weapon skill on the Skills page in a fight no longer shows an error (thanks Matt)
+- Auction House: The sell page no longer shows an error right after you post, sell or move a stack
+- Loot rolls: A loot roll card no longer stays stuck on screen after your group breaks up
+- Damage meter: A meter's header that shows on hover stays open while you use one of its menus (thanks Axel)
+- Little touches: Softer bar ends instead of a hard white line, no thin lines across multi-color bars, the DoT shade's line stays inside the health, speech bubble tails point at the speaker, and the tracker's headings aren't cut off at the top
+- Translations: More of the tooltip settings in Simplified Chinese (thanks Levis)
+
 # DaylightUI 2.4.4
 
 Show only your own buffs, set each frame's slant on its own, watch your debuffs tick down on nameplates, and a big batch of fixes.
@@ -57,7 +87,7 @@ Bar animations that run either way, angled ends you can set on every bar, and a 
 - Auction House: The Sell tab lists other sellers' auctions by the price you see
 - Professions: Clicking the tab you're already on no longer closes the profession window
 - Group finder: On an account without an authenticator, the note box on List yourself is grayed out and says why, like the game's: before, you could type a note nobody else ever saw
-- Cast bars: A target or focus cast bar above or below its frame leans at the ends like the frame
+- Cast bars: A target or focus cast bar above or below its frame leans at the ends like the frame, carrying on the frame's slant instead of sticking out past it
 - Little touches: Spells glide into place when you hide passives or fold a section, the minimap's quest areas fade with the map, the quest tracker's hover highlight sits evenly round the text (thanks Naerian), quests asking for gold show what you have, and the window swap link reads right
 
 # DaylightUI 2.4.2
