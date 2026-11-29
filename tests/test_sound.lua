@@ -335,3 +335,13 @@ T.test("sound: a dropdown let go without a pick plays its close sound, a right-c
     catcher():Click()
     T.eq(W.kits[k + 1], SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF, "the game's dropdown close kit")
 end)
+
+-- The game's Auction House frame, held aside behind Daylight UI's, still plays
+-- its own open and close. Under soft sounds those are muted and Daylight UI's
+-- play in their place, so opening the Auction House is heard once.
+T.test("sound: the Auction House's open and close are swapped for the soft ones", function()
+    local DUI = stub.Load()
+    local open, close = DUI.Sound.REPLACE.AUCTION_WINDOW_OPEN, DUI.Sound.REPLACE.AUCTION_WINDOW_CLOSE
+    T.truthy(open and open.ours == "open" and open.files[1] == 567482, "open: auctionwindowopen.ogg")
+    T.truthy(close and close.ours == "close" and close.files[1] == 567499, "close: auctionwindowclose.ogg")
+end)

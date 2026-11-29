@@ -104,6 +104,11 @@ Sound.GAME = {
     { file = 567464, ours = "close", kits = {   -- game menu close
         "IG_MAINMENU_CLOSE", 89, 683,
     } },
+    -- The Auction House's own frame stays open behind Daylight UI's window and
+    -- plays these. Files from the community listfile (auctionwindowopen.ogg,
+    -- auctionwindowclose.ogg); not yet checked against every kit that plays them.
+    { file = 567482, ours = "open", kits = { "AUCTION_WINDOW_OPEN" } },
+    { file = 567499, ours = "close", kits = { "AUCTION_WINDOW_CLOSE" } },
     { file = 567481, ours = "click", kits = {   -- game menu option
         "BEHAVIORAL_NOTIFICATION_TY", "IG_CHAT_EMOTE_BUTTON", "IG_MAINMENU_CONTINUE", "IG_MAINMENU_LOGOUT",
         "IG_MAINMENU_OPTION", "IG_MAINMENU_QUIT", "UI_72_BUILDINGS_CONTRIBUTE_POWER_MENU_CLICK",

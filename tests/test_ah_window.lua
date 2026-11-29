@@ -377,3 +377,31 @@ T.test("ah window: under the game's window sounds it plays none of its own", fun
     settle(A)
     for _, k in ipairs(kits) do T.truthy(k ~= 1 and k ~= 2, "never the character window's: " .. k) end
 end)
+
+-- Under Daylight UI's soft sounds the parked game frame's own open sound is
+-- muted and swapped for the soft one, which Daylight UI's window plays too:
+-- heard once, never the game's and the soft one together.
+T.test("ah window: under soft sounds opening is heard once, softly", function()
+    local files, kits, muted = {}, {}, {}
+    local A = AHW.Load({ auctions = {} }, { before = function()
+        _G.AuctionHouseFrame = nil
+        _G.SOUNDKIT = { AUCTION_WINDOW_OPEN = 5274, AUCTION_WINDOW_CLOSE = 5275 }
+        _G.PlaySound = function(kit) kits[#kits + 1] = kit end
+        _G.PlaySoundFile = function(file) files[#files + 1] = file end
+        _G.MuteSoundFile = function(id) muted[id] = true end
+        gameAH()
+    end })
+    local _, ns = A, stub.auctionhouse
+    ns.Replicate.SETTLE, ns.Replicate.EMPTY_WAIT = 0, 0
+    stub.Advance(1)
+    for k in pairs(files) do files[k] = nil end
+    T.truthy(muted[567482] and muted[567499], "the game's Auction House sounds are muted")
+    AHW.Open()
+    -- the game's frame plays its kit as it shows (AuctionHouseFrameMixin:OnShow)
+    PlaySound(SOUNDKIT.AUCTION_WINDOW_OPEN)
+    settle(ns)
+    T.truthy(ns.Window.IsOpen())
+    local soft = 0
+    for _, f in ipairs(files) do if f == DaylightUI.Sound.FILES.open then soft = soft + 1 end end
+    T.eq(soft, 1, "one soft open: " .. table.concat(files, ", "))
+end)
