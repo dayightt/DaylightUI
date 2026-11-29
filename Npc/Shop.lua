@@ -815,6 +815,45 @@ function Shop.PaintTabs(page)
     page.search:SetShown(S.tab == "shop")
 end
 
+-- The D-pad measures each stop from its middle and moves to the nearest within 45
+-- degrees. On the shelf the wide search box's middle sat nearer to a left tile
+-- than the tile beside it, and the page (a stop of its own, as it takes a dropped
+-- bag item) nearer still, so a press jumped about and the left column was
+-- skipped. Measured from their left ends instead, as the game's Settings lists
+-- are, tiles line up in columns under the search box, and the page stops being a
+-- stop while what's on it stays one. Left and right still had the tabs and the
+-- search box about as near as the next tile, so each tile names the one beside
+-- it (the game's jump override, a plain frame, out of a fight). Up and down stay
+-- the game's own, which scrolls a long shelf as it goes.
+function Shop.PadStops(page, shown)
+    local W = DUI.Widgets
+    if not DUI.Pad.On() then return end
+    if not page.padMarked and type(SmartNavigation_MarkFrameIgnoredContainerFrame) == "function" then
+        page.padMarked = true
+        DUI.AfterCombat(function() SmartNavigation_MarkFrameIgnoredContainerFrame(page) end, page)
+        W.PadSpot(page.search)
+    end
+    for _, b in ipairs(shown) do
+        if not b.padSpotted then
+            b.padSpotted = true
+            W.PadSpot(b)
+        end
+    end
+    local D, jump = SMART_NAV_INPUT_DIRECTION, SmartNavigation_AddJumpNavigationOverride
+    local clear = SmartNavigation_ClearJumpNavigationOverridesInDirection
+    if InCombatLockdown() or type(D) ~= "table" or type(jump) ~= "function" or type(clear) ~= "function" then return end
+    for i, b in ipairs(shown) do
+        local left = i % 2 == 1
+        local beside = left and shown[i + 1] or (not left and shown[i - 1]) or nil
+        local dir = left and D.RIGHT or D.LEFT
+        if beside then jump(b, dir, beside) else clear(b, dir) end
+        -- The right column's top tile has nothing straight above it.
+        if i == 2 then
+            if page.search:IsShown() then jump(b, D.UP, page.search) else clear(b, D.UP) end
+        end
+    end
+end
+
 function Shop.Fill(page)
     Shop.PaintTabs(page)
     local shelf = Shop.List()   -- read once for tiles and wallet
@@ -828,6 +867,7 @@ function Shop.Fill(page)
         Shop.AskClose()
     else
         local shown = s:Items(tiles(list))
+        Shop.PadStops(page, shown)
         askFollow(shown)
         Shop.ReportTiles(shown)
     end

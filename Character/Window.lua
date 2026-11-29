@@ -226,6 +226,8 @@ function Window.Open(id)
     local f = ns.window
     if not f then return end
     local opening = not Window.IsOpen()
+    -- An addon that made its pop-up after the slots were lent (a late load).
+    if opening and ns.Slots then ns.Slots.GuestsToUs() end
     Window.LayoutTabs()
     Window.ShowPage(id, opening)
     if opening then
