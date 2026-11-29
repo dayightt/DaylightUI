@@ -91,6 +91,10 @@ T.test("pet page: a hunter's pet shows its name, level, family, loyalty, XP and 
     ns.PetPage.PaintFooter(page, ns.PetPage.Read())
     T.truthy(foot.dietText:GetWidth() <= 10, "the diet is cut, not the XP: " .. foot.dietText:GetWidth())
     T.truthy(foot.dietText:GetWidth() < full)
+    -- With no room at all the width stays at 1: 0 would mean "no limit" in game.
+    foot:SetWidth(1)
+    ns.PetPage.PaintFooter(page, ns.PetPage.Read())
+    T.eq(foot.dietText:GetWidth(), 1, "never 0 (no limit)")
 end)
 
 T.test("pet page: an unhappy pet's face and color, and a loyalty it is losing", function()

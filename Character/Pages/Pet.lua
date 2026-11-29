@@ -260,7 +260,8 @@ function PetPage.PaintFooter(page, d)
             if mood then used = used + foot.mood:GetWidth() + PetPage.FOOT_GAP end
             if loyalty then used = used + foot.loyaltyText:GetWidth() + PetPage.FOOT_GAP end
             if d.xp then room = room - math.ceil(foot.xpText:GetStringWidth() or 0) - PetPage.FOOT_GAP end
-            width = math.max(0, math.min(width, room - used))
+            -- At least 1: a width of 0 means "no limit" in game.
+            width = math.max(1, math.min(width, room - used))
         end
         foot.dietText:SetWidth(width)
         after = foot.dietText
