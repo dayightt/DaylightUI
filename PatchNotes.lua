@@ -15,6 +15,9 @@ DUI.PatchNotes = {
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
         { "Minimap", "Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)" },
     }, fixed = {
+        { "Nameplates", "Big defensives now show a boss's own shield, like Commander Springvale's Divine Shield in Shadowfang Keep" },
+        { "Nameplates", "In big crowds every nameplate takes Daylight UI's look after a reload or loading screen, not just the first 40" },
+        { "Nameplates", "The light running around your target's outline no longer shows square corners past the plate's edge" },
         { "Action bars", "Square action buttons keep their border even with General's border opacity turned down" },
         { "Tooltip", "Hovering items in your bags no longer drops your frame rate, with or without the comparison tooltip" },
         { "Tooltip", "A mob you just killed shows its face and level on its tooltip, not a blank square and '??'" },

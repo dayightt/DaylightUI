@@ -584,19 +584,53 @@ local function glowCuts(b)
     return b.glowCutTL or 0, b.glowCutTR or 0, b.glowCut or 0, b.glowCutBL or 0
 end
 
+-- How round each corner is (shape.round): the radius of the curve the band runs
+-- outside of, 0 for a square or angled corner. Top left, top right, bottom
+-- right, bottom left, as glowCuts.
+local NO_ROUND = {}
+local function glowRound(b)
+    local r = b.glowRound or NO_ROUND
+    return r.tl or 0, r.tr or 0, r.br or 0, r.bl or 0
+end
+
+-- A point past a rounded corner is pulled onto the band's own curve (radius r
+-- round the corner's center plus half the band), so a light turns the corner
+-- the way the outline does instead of through its square.
+local function glowBend(b, x, y)
+    local i, T, w, h = b.glowInset, b.glowThick, b.glowW, b.glowH
+    local tl, tr, br, bl = glowRound(b)
+    for k = 1, 4 do
+        local r = k == 1 and tl or k == 2 and tr or k == 3 and br or bl
+        if r > 0 then
+            local left, top = k == 1 or k == 4, k == 1 or k == 2
+            local cx = left and (i + T + r) or (i + w - T - r)
+            local cy = top and -(i + T + r) or -(i + h - T - r)
+            local dx, dy = x - cx, y - cy
+            if (left and dx < 0 or not left and dx > 0) and (top and dy > 0 or not top and dy < 0) then
+                local d = math.sqrt(dx * dx + dy * dy)
+                if d > 0 then
+                    local s = (r + T / 2) / d
+                    return cx + dx * s, cy + dy * s
+                end
+            end
+        end
+    end
+    return x, y
+end
+
 -- The middle of the band at a distance round it.
 local function glowPoint(b, d)
     local i, T, w, h, L = b.glowInset, b.glowThick, b.glowW, b.glowH, b.glowLen
     local tl, tr, br, bl = glowCuts(b)
     local side, along = glowSide(b, d % b.glowAround)
-    if side == 1 then return i + tl + along, -(i + T / 2) end
+    if side == 1 then return glowBend(b, i + tl + along, -(i + T / 2)) end
     if side == 2 then
         local s = along / L[2]
-        return i + w - (tr + (br - tr) * s) - T / 2, -(i + h * s)
+        return glowBend(b, i + w - (tr + (br - tr) * s) - T / 2, -(i + h * s))
     end
-    if side == 3 then return i + w - br - along, -(i + h - T / 2) end
+    if side == 3 then return glowBend(b, i + w - br - along, -(i + h - T / 2)) end
     local s = along / L[4]
-    return i + bl + (tl - bl) * s + T / 2, -(i + h - h * s)
+    return glowBend(b, i + bl + (tl - bl) * s + T / 2, -(i + h - h * s))
 end
 
 -- Textures come from two pools made as needed and reused every frame: soft dots
@@ -637,7 +671,28 @@ end
 -- A strip on one side from p0 to p1 along it, alpha a0 and color c0 at p0 running
 -- to a1 and c1 at p1. Its two colors are kept on the texture and refilled, so a
 -- frame makes no new tables.
+local cutA, cutB = { 0, 0, 0 }, { 0, 0, 0 }
 local function glowPiece(b, side, p0, p1, a0, a1, c0, c1)
+    -- A strip stops where a rounded corner's curve begins: a straight strip there
+    -- would draw the corner square, outside the shape it runs round.
+    if b.glowRound then
+        local tl, tr, br, bl = glowRound(b)
+        local from = side == 1 and tl or side == 2 and tr or side == 3 and br or bl
+        local to = side == 1 and tr or side == 2 and br or side == 3 and bl or tl
+        local T, L = b.glowThick, b.glowLen[side]
+        local q0 = from > 0 and math.max(p0, T + from) or p0
+        local q1 = to > 0 and math.min(p1, L - T - to) or p1
+        if q1 - q0 < 0.5 then return end
+        if q0 ~= p0 or q1 ~= p1 then
+            local f0, f1 = (q0 - p0) / (p1 - p0), (q1 - p0) / (p1 - p0)
+            for k = 1, 3 do
+                cutA[k] = c0[k] + (c1[k] - c0[k]) * f0
+                cutB[k] = c0[k] + (c1[k] - c0[k]) * f1
+            end
+            a0, a1 = a0 + (a1 - a0) * f0, a0 + (a1 - a0) * f1
+            c0, c1, p0, p1 = cutA, cutB, q0, q1
+        end
+    end
     if p1 - p0 < 0.5 or (a0 <= 0.01 and a1 <= 0.01) then return end
     local tex = glowTex(b, b.glowStrips)
     local i, T, w, h = b.glowInset, b.glowThick, b.glowW, b.glowH
@@ -929,6 +984,8 @@ end
 --   frame   what they run round; inset  in from its edges (negative = outside it)
 --   thick   how wide a strip is; cut  how far in the lower right corner sits
 --           (or cuts = { tl, tr, br, bl }, each corner in from its side)
+--   round   { tl, tr, br, bl }: a rounded corner's radius, so lights turn it on
+--           the curve and no strip draws the corner square
 --   size    a light's size; scale  { size, thick } as shares of the frame's
 --           short side instead, following it as it resizes (thick is then the least)
 --   lo, hi  the two colors (default: the accent's ends)
@@ -960,6 +1017,8 @@ function W.GlowAround(host, on, shape)
     local cuts = type(shape.cuts) == "table" and shape.cuts or nil
     host.glowCut = (cuts and cuts.br) or shape.cut or 0
     host.glowCutTL, host.glowCutTR, host.glowCutBL = cuts and cuts.tl or 0, cuts and cuts.tr or 0, cuts and cuts.bl or 0
+    -- round = { tl, tr, br, bl }: each corner's curve radius, read every frame.
+    host.glowRound = type(shape.round) == "table" and shape.round or nil
     host.glowSize = shape.size
     -- scale = { size, thick }: a light's size and a strip's width as shares of
     -- the frame's short side, read every frame.

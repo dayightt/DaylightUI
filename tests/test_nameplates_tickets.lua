@@ -210,10 +210,10 @@ T.test("nameplates: an enemy player's Divine Protection shows only as the client
     -- A plate set up for a mob first, then handed to the paladin, mid-fight.
     stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate2")
     local mob = added("nameplate1")
-    local big = mob.auras.defensives.__groups.big
-    T.eq(big.filter, "HELPFUL", "a mob keeps the named list")
-    T.truthy(big.opts.candidateFilters.includeSpellIDs[642], "Divine Shield on it")
-    T.falsy(showing(mob), "a mob's buffs never fill the slot")
+    T.truthy(showing(mob), "a mob's own shield fills it (the client won't match a mob's buff by id)")
+    dp.dispellable = true
+    T.falsy(showing(mob), "a buff anyone could dispel never takes it on a mob")
+    dp.dispellable = nil
     stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
     stub.units.nameplate3, stub.units.nameplate1 = stub.units.nameplate2, nil
     local reused = added("nameplate3")
@@ -227,6 +227,38 @@ T.test("nameplates: an enemy player's Divine Protection shows only as the client
     stub.RunTimers()
     T.falsy(showing(reused), "switched off: none shown")
     DaylightUI:Set("Nameplates", "defensives", true)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Players' report: Commander Springvale's Divine Shield never showed on his
+-- Shadowfang Keep plate with Big defensives on, in 10+ runs. The client only
+-- tests a buff's spell id on someone you can help, so the named list never
+-- matched anything on a mob.
+T.test("nameplates: a boss's Divine Shield shows in the big defensive spot", function()
+    login()
+    local shows = require("aura_rules")
+    stub.units.nameplate4 = { name = "Commander Springvale", reaction = 2, hostile = true, level = 24,
+        classification = "elite", health = 100, maxHealth = 100 }
+    local mob = { canAssist = false, groupMember = false }
+    local p = added("nameplate4")
+    local c = p.auras.defensives
+    local function showing(aura)
+        for _, key in ipairs(c.__groupOrder) do
+            local g = c.__groups[key]
+            if (g.max or 0) > 0 and shows({ filter = g.filter, opts = g.opts }, mob, aura) then return true end
+        end
+        return false
+    end
+    -- His own rank, as the player's check found it, and any other id: neither
+    -- readable by the client on a mob, in a fight under the dungeon's restrictions.
+    for _, id in ipairs({ 642, 13874 }) do
+        T.truthy(showing({ spellId = id, duration = 12, secret = false }), "out of a fight: " .. id)
+        stub.EnterCombat()
+        stub.RunTimers()
+        T.truthy(showing({ spellId = id, duration = 12, secret = true }), "in the fight: " .. id)
+        stub.LeaveCombat()
+    end
+    T.falsy(showing({ spellId = 10938, duration = 1800, dispellable = true }), "a dispellable buff stays out")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -262,5 +294,110 @@ T.test("nameplates: an enemy player's long buffs never take the big defensive sp
         end
     end
     stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Players' report: with an outline light on, each pass showed the plate's
+-- square corners outside its rounded outline before fading. The lights' strips
+-- ran into the corners. Every style, a whole turn, must stay inside the curve.
+T.test("nameplates: the target outline light never shows square corners past the rounded outline", function()
+    login()
+    local DUI = DaylightUI
+    local NP = stub.nameplates
+    local mob = { name = "Defias Cutpurse", reaction = 2, hostile = true, health = 100, maxHealth = 100 }
+    stub.units.nameplate1 = mob
+    local p = added("nameplate1")
+    stub.units.target = mob
+    local runs = {}
+    for _, style in ipairs(DUI.Widgets.GLOW_STYLE_ORDER) do
+        runs[#runs + 1] = { style, true }
+        runs[#runs + 1] = { style, false }
+    end
+    for _, run in ipairs(runs) do
+        local style = run[1]
+        -- Both the angled right end and a square one (every corner rounded).
+        DUI:Set("Nameplates", "slant", run[2])
+        DUI:Set("Nameplates", "targetLight", style)
+        stub.RunTimers()
+        stub.FireEvent("PLAYER_TARGET_CHANGED")
+        stub.RunTimers()
+        local ring = p.outline
+        T.truthy(ring.glowDriver and ring.glowDriver:IsShown(), style .. ": the light runs")
+        T.truthy(ring.round and ring.round.TOPLEFT, "the outline's corners are rounded")
+        local KEYS = { "TOPLEFT", "TOPRIGHT", "BOTTOMRIGHT", "BOTTOMLEFT" }
+        local w, h = p.hp:GetWidth(), p.hp:GetHeight()
+        local T_ = ring.glowThick
+        local r = p.body.radius
+
+        -- Each corner's box (x0, x1, top y, bottom y) round the bar, frame TOPLEFT origin.
+        local boxes = {
+            { -T_, r, T_, -r }, { w - r, w + T_, T_, -r },
+            { w - r, w + T_, -h + r, -h - T_ }, { -T_, r, -h + r, -h - T_ },
+        }
+        local centers = { { r, -r }, { w - r, -r }, { w - r, -h + r }, { r, -h + r } }
+        -- A corner an angled end makes sharp has no curve to keep inside.
+        for k, key in ipairs(KEYS) do
+            if not ring.round[key] then boxes[k], centers[k] = { 0, 0, 0, 0 }, { 0 / 0, 0 / 0 } end
+        end
+        local tick = ring.glowDriver:GetScript("OnUpdate")
+        for _ = 1, 200 do
+            tick(ring.glowDriver, 0.023)
+            for _, t in ipairs(ring.glowStrips) do
+                if t:IsShown() and t:GetAlpha() > 0 then
+                    local _, _, _, x, y = t:GetPoint(1)
+                    local tw, th = t:GetSize()
+                    for k, b in ipairs(boxes) do
+                        local ox = math.min(x + tw, b[2]) - math.max(x, b[1])
+                        local oy = math.min(y, b[3]) - math.max(y - th, b[4])
+                        T.truthy(ox <= 0.01 or oy <= 0.01, style .. ": a strip in corner " .. k)
+                    end
+                end
+            end
+            for _, t in ipairs(ring.glowDots) do
+                if t:IsShown() then
+                    local _, _, _, x, y = t:GetPoint(1)
+                    for k, c in ipairs(centers) do
+                        local outX = (k == 1 or k == 4) and x < c[1] or (k == 2 or k == 3) and x > c[1]
+                        local outY = (k == 1 or k == 2) and y > c[2] or (k == 3 or k == 4) and y < c[2]
+                        if outX and outY then
+                            local d = math.sqrt((x - c[1]) ^ 2 + (y - c[2]) ^ 2)
+                            T.truthy(d <= r + T_ / 2 + 0.01, style .. ": a light off the curve at corner " .. k)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's report: in a packed city some friendly players kept the game's
+-- look, the more players in view the worse. The client numbers its plates up to
+-- nameplate150, while the plates already up at a /reload and the check after a
+-- loading screen, death or layer swap looked at the first 40 only.
+T.test("nameplates: every plate in a crowd of more than 40 is Daylight UI's, after a reload and a resync", function()
+    local crowd = 60
+    local function player(i)
+        return { name = "Crowd" .. i, isPlayer = true, class = "MAGE", reaction = 5, faction = "Alliance",
+            health = 100, maxHealth = 100 }
+    end
+    login(function()
+        for i = 1, crowd do stub.units["nameplate" .. i] = player(i) end
+    end)
+    local M = stub.nameplates.Manager
+    local missing = {}
+    for i = 1, crowd do
+        if not M.byUnit["nameplate" .. i] then missing[#missing + 1] = i end
+    end
+    T.eq(#missing, 0, "already up at the reload: " .. table.concat(missing, ","))
+    -- Plates that came up while the plates were handed back (a loading screen).
+    for i = 1, crowd do stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate" .. i) end
+    M.Sync()
+    missing = {}
+    for i = 1, crowd do
+        local p = M.byUnit["nameplate" .. i]
+        if not (p and p:IsShown()) then missing[#missing + 1] = i end
+    end
+    T.eq(#missing, 0, "taken again by the check: " .. table.concat(missing, ","))
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

@@ -64,6 +64,14 @@ for _, id in ipairs({
     3169,                   -- Limited Invulnerability Potion
 }) do Auras.BIG_DEFENSIVES[id] = true end
 
+-- On a hostile NPC the client never tests a buff's spell id (only on someone you
+-- can help), so the named list could match nothing there: a boss's Divine Shield
+-- never showed. A mob's slot takes its buffs nobody can dispel instead, judged
+-- by the client in C (plain in a fight), the one running out soonest first: a
+-- shield or a cooldown beats a long shout, and permanent ones sort last.
+-- Enemy players keep the list (their blessings are many and not all dispellable).
+Auras.MOB_DEFENSIVES = "HELPFUL|!DISPELLABLE"
+
 Auras.KINDS = {
     debuffs = { key = "mine", filter = "HARMFUL|PLAYER|!CROWD_CONTROL" },
     cc = { key = "cc", filter = "HARMFUL|CROWD_CONTROL" },
@@ -497,7 +505,29 @@ end
 
 -- Points the containers at the plate's unit (nil = none). Enemy plates get all of
 -- them; friendly plates only the one for your own buffs (when enabled).
+-- Whether the big defensive slot reads this plate's unit as a hostile NPC.
+function Auras.MobSlot(p, unit)
+    if not unit or p.friendly then return false end
+    return ns.Plate.Plain(UnitIsPlayer, unit) ~= true
+end
+
+-- The slot's group follows the unit a pooled plate shows now: a mob's buffs
+-- nobody can dispel, or the named list. Only a change is handed to the client.
+local function defensivesFor(p, unit)
+    local c = p.auras and p.auras.defensives
+    if not c then return end
+    local mob = Auras.MobSlot(p, unit)
+    if c.mob == mob then return end
+    local k = Auras.KINDS.defensives
+    local filter = mob and Auras.MOB_DEFENSIVES or k.filter
+    if DUI.SafeCall(c.SetAuraGroupFilterString, c, k.key, filter)
+        and DUI.SafeCall(c.SetAuraGroupCandidateFilters, c, k.key, (not mob) and k.candidateFilters or nil) then
+        c.mob = mob
+    end
+end
+
 function Auras.SetUnit(p, unit)
+    defensivesFor(p, unit)
     local fc = ns.cfg.friendly
     local mine = type(fc) == "table" and fc.myBuffs == true
     for what, c in pairs(p.auras or {}) do

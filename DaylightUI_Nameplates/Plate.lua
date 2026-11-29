@@ -3322,6 +3322,18 @@ function Plate.GlowCuts(p)
     return t
 end
 
+-- Which outline corners are curved (Plate.LayoutRing) and how much, so the lights
+-- turn them on the curve. Filled in place: the light reads it every frame.
+function Plate.GlowRound(p)
+    local round, r, t = p.outline.round or {}, p.body and p.body.radius or 0, p.glowRound or {}
+    p.glowRound = t
+    t.tl = round.TOPLEFT and r or 0
+    t.tr = round.TOPRIGHT and r or 0
+    t.br = round.BOTTOMRIGHT and r or 0
+    t.bl = round.BOTTOMLEFT and r or 0
+    return t
+end
+
 function Plate.ShowCircle(p, on, c, threat)
     local W = DUI.Widgets
     if not W or not W.GlowAround then return end
@@ -3331,7 +3343,8 @@ function Plate.ShowCircle(p, on, c, threat)
     elseif not c.targetAccent then lo = c.targetOutline end
     local depth = Pixel.Px(p.hp, Plate.OUTLINE_PX)
     W.GlowAround(p.outline, true, {
-        style = on, frame = p.hp, inset = -depth, thick = depth, cuts = Plate.GlowCuts(p), scale = Plate.CIRCLE_SCALE,
+        style = on, frame = p.hp, inset = -depth, thick = depth, cuts = Plate.GlowCuts(p), round = Plate.GlowRound(p),
+        scale = Plate.CIRCLE_SCALE,
         lo = lo, parent = p.outline, layer = "OVERLAY", sub = 4,
     })
 end

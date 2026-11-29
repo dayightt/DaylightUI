@@ -6,7 +6,7 @@
 --
 -- group: what AddAuraGroup got, { filter, opts }.
 -- aura: { spellId, harmful, duration, mine, cc, canApply, fromPlayer, neverSecret, boss,
--- nameplateOnly, secret }. secret: its data is secret (an enemy's in a fight or
+-- nameplateOnly, dispellable, secret }. secret: its data is secret (an enemy's in a fight or
 -- under restrictions), so a candidate filter that reads it rejects the aura, as
 -- EllesmereUI saw in battlegrounds; filter strings are judged by the client.
 -- unit: { canAssist, groupMember } (groupMember: you, your group, or their pets:
@@ -29,6 +29,9 @@ local function passesString(filter, aura)
     if wants.PLAYER and not aura.mine then return false end
     if wants["!PLAYER"] and aura.mine then return false end
     if wants["!CROWD_CONTROL"] and aura.cc then return false end
+    -- DISPELLABLE: the client's own flag, judged in C, plain on secret auras too.
+    if wants.DISPELLABLE and not aura.dispellable then return false end
+    if wants["!DISPELLABLE"] and aura.dispellable then return false end
     if aura.nameplateOnly and not wants.INCLUDE_NAME_PLATE_ONLY then return false end
     return true
 end

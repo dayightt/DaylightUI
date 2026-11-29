@@ -23,9 +23,12 @@ hidden:Hide()
 local byUnit = {} -- unit -> its Daylight UI plate
 local spare = {} -- plates not on any game plate
 Manager.byUnit = byUnit
--- Plates are built at login, out of combat: one per plate the game can show
--- (nameplate1-40), so none is ever built mid-fight.
+-- Plates are built at login, out of combat, enough for most places, so a crowd
+-- rarely needs one built later (Manager.Take).
 Manager.PREPARE = 40
+-- The client numbers its plates nameplate1 to nameplate150 (its unit tokens), so
+-- a packed city can have more than PREPARE up at once.
+Manager.TOKENS = 150
 
 -- Plates live here while not on a game plate.
 local home = CreateFrame("Frame", nil, UIParent)
@@ -686,7 +689,7 @@ function Manager.Sync()
     for unit, p in pairs(byUnit) do
         if plain(UnitExists, unit) == false or get(unit, secure) ~= p.nameplate then Manager.Removed(unit) end
     end
-    for i = 1, Manager.PREPARE do
+    for i = 1, Manager.TOKENS do
         local unit = "nameplate" .. i
         if not byUnit[unit] and plain(UnitExists, unit) == true then
             local np = get(unit, secure)
@@ -1112,7 +1115,7 @@ function Manager.Start()
         end)
     end))
     -- Plates already up (a reload with enemies around).
-    for i = 1, 40 do
+    for i = 1, Manager.TOKENS do
         local unit = "nameplate" .. i
         if plain(UnitExists, unit) == true then DUI.SafeCall(Manager.Added, unit) end
     end
@@ -1225,7 +1228,7 @@ function Manager.CheckLines(detail)
     local secure = issecure and issecure() or false
     local wrongs, fine, count, ours = {}, {}, 0, 0
     for _ in pairs(byUnit) do ours = ours + 1 end
-    for i = 1, Manager.PREPARE do
+    for i = 1, Manager.TOKENS do
         local unit = "nameplate" .. i
         local ok, np = pcall(get, unit, secure)
         if ok and type(np) == "table" then
@@ -1273,7 +1276,7 @@ function Manager.Probe()
     if not get then return 0, 0 end
     local secure = issecure and issecure() or false
     local done, failed = 0, 0
-    for i = 1, Manager.PREPARE do
+    for i = 1, Manager.TOKENS do
         local ok, np = pcall(get, "nameplate" .. i, secure)
         if ok and type(np) == "table" and not forbidden(np) then
             if pcall(np.SetStackingBoundsFrame, np, np) then done = done + 1 else failed = failed + 1 end

@@ -1471,11 +1471,14 @@ T.test("nameplates: your debuffs, crowd control and purgeable buffs have their c
     -- game: Divine Shield, Ice Block, Evasion... all false), so the slot names them.
     -- The client matches that list only on someone you can help (or a spell it
     -- marks never secret); an enemy player's plate keeps the same list
-    -- (test_nameplates_tickets).
+    -- (test_nameplates_tickets). A mob's slot takes its buffs nobody can dispel
+    -- instead, since the list could never match there.
     local big = p.auras.defensives.__groups.big
-    T.eq(big.filter, "HELPFUL", "every buff, narrowed by the list")
+    T.eq(big.filter, "HELPFUL|!DISPELLABLE", "a mob: its buffs nobody can dispel")
+    local kind = stub.nameplates.Auras.KINDS.defensives
+    T.eq(kind.filter, "HELPFUL", "anyone else: every buff, narrowed by the list")
     local shows = require("aura_rules")
-    local group = { filter = big.filter, opts = big.opts }
+    local group = { filter = kind.filter, opts = { candidateFilters = kind.candidateFilters } }
     local ally = { canAssist = true, groupMember = true }
     local enemy = { canAssist = false, groupMember = false }
     T.truthy(shows(group, ally, { spellId = 1020 }), "Divine Shield rank 2 on someone you can help")
