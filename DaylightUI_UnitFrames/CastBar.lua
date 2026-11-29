@@ -688,11 +688,31 @@ function CB.Layout(h, cfg, parentCfg)
             -- A shape of its own spans the frame's edge on the side it sits
             -- by (its bottom corners below it, its top ones above), so it
             -- never sticks out past the frame's angled ends.
+            local l, r
             if CB.OwnSlope(cfg) then
-                local l, r = CB.EdgeInset(f, at == "below" and f:GetHeight() or 0)
-                width = width - (l + r) * ratio
-                shift = (l - r) / 2 * ratio
+                l, r = CB.EdgeInset(f, at == "below" and f:GetHeight() or 0)
+            else
+                -- Wearing the frame's ends, it carries on the frame's slant
+                -- across the gap, so each end starts where that line is at the
+                -- bar's corner on the frame's box: its top for a plain end,
+                -- its bottom for a flipped one. Started at the frame's own
+                -- corner instead, the bar stuck out past the frame's edge.
+                local y = (tonumber(cfg.y) or 0) - pipRoom(h)
+                local top, bottom
+                if at == "below" then
+                    top = f:GetHeight() + (CB.AT_GAP + (f.foot or 0) - y) / ratio
+                    bottom = top + tall / ratio
+                else
+                    bottom = -(CB.AT_GAP + y) / ratio
+                    top = bottom - tall / ratio
+                end
+                local lT, rT = CB.EdgeInset(f, top)
+                local lB, rB = CB.EdgeInset(f, bottom)
+                l = ns.UF.FlipAt(f, "left") and lB or lT
+                r = ns.UF.FlipAt(f, "right") and rB or rT
             end
+            width = width - (l + r) * ratio
+            shift = (l - r) / 2 * ratio
             -- As wide as its frame it wears the frame's ends too, at the
             -- frame's slope, so the two read as one shape, unless it has its
             -- own angle: then its own ends and angle.

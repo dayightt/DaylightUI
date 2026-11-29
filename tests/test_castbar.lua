@@ -719,12 +719,15 @@ T.test("the target's cast bar can sit above or below its frame, centered, with a
     T.eq(x, 0); T.truthy(y > 0)
     T.truthy(ns.auras.aboveLift >= h:GetHeight(), "the debuffs above move out past it")
     DUI:Set("UnitFrames", "targetCastbar.at", "below")
+    stub.RunTimers()
+    -- Centered under the frame's slanted bottom, not its box.
+    local _, _, _, x0 = h:GetPoint(1)
     DUI:Set("UnitFrames", "targetCastbar.x", 10)
     DUI:Set("UnitFrames", "targetCastbar.y", 5)
     stub.RunTimers()
     local p2, rel2, rp2, x2, y2 = h:GetPoint(1)
     T.eq(p2, "TOP"); T.eq(rel2, target); T.eq(rp2, "BOTTOM")
-    T.eq(x2, 10); T.eq(y2, -ns.CastBar.AT_GAP + 5, "nudged")
+    T.near(x2 - x0, 10, 0.6, "nudged sideways"); T.eq(y2, -ns.CastBar.AT_GAP + 5, "nudged")
     T.truthy(ns.auras.buffDrop >= h:GetHeight(), "the buffs below move out past it")
     stub.units.target = { name = "Mob", cast = { name = "Fireball", notInterruptible = false, duration = stub.Duration(1) } }
     stub.FireEvent("UNIT_SPELLCAST_START", "target")
@@ -1007,10 +1010,21 @@ T.test("above or below its frame the target's cast bar is as wide as the frame, 
     local h, target = ns.targetCastbarFree, ns.frames.target
     DUI:Set("UnitFrames", "targetCastbar.at", "below")
     stub.RunTimers()
-    T.near(h:GetWidth() * h:GetEffectiveScale(), target:GetWidth() * target:GetEffectiveScale(), 1, "the frame's width")
+    -- The frame's width, less how far its slanted ends have come in by the bar's top.
+    local function want()
+        local fH = target:GetHeight()
+        local k = (target.endCut or target.cut or 0) / fH
+        local depth = fH + (ns.CastBar.AT_GAP + (target.foot or 0)) * h:GetEffectiveScale() / target:GetEffectiveScale()
+        local n = 0
+        for _, side in ipairs({ "left", "right" }) do
+            if ns.UF.HasEnd(target.ends, side) and not ns.UF.FlipAt(target, side) then n = n + 1 end
+        end
+        return (target:GetWidth() - n * k * depth) * target:GetEffectiveScale()
+    end
+    T.near(h:GetWidth() * h:GetEffectiveScale(), want(), 1, "the frame's width")
     DUI:Set("UnitFrames", "target.width", 220)
     stub.RunTimers()
-    T.near(h:GetWidth() * h:GetEffectiveScale(), target:GetWidth() * target:GetEffectiveScale(), 1, "follows a wider frame")
+    T.near(h:GetWidth() * h:GetEffectiveScale(), want(), 1, "follows a wider frame")
     DUI:Set("UnitFrames", "targetCastbar.fitFrame", false)
     DUI:Set("UnitFrames", "targetCastbar.width", 300)
     stub.RunTimers()
@@ -1783,5 +1797,36 @@ T.test("a full cast bar under its frame ends at the angled edge", function()
     ns.CastBar.Hang(h)
     set("playerCastbar.height", 40)
     check("a taller bar")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen in game: below its frame and as wide as it, the target's bar wears the
+-- frame's angled end, but started out at the frame's top corner. Hanging lower
+-- than the frame's bottom, its slant sat well outside the frame's edge, so the
+-- bar stuck out past the frame. It now starts where the frame's slant carries
+-- on to at the bar's top, so the two read as one line.
+T.test("a cast bar below its frame carries on the frame's angled edge", function()
+    local DUI, ns = stub.Load({ module = true })
+    stub.RunTimers()
+    local function set(k, v) DUI:Set("UnitFrames", k, v); stub.RunTimers() end
+    set("target.portrait", "none")
+    set("target.slantOuter", true)
+    set("targetCastbar.at", "below")
+    set("targetCastbar.fitFrame", true)
+    set("targetCastbar.ownAngle", false)
+    local t, tf = ns.targetCastbarFree, ns.frames.target
+    T.isnil(t.column, "below, not hung")
+    local fH = tf:GetHeight()
+    local k = (tf.endCut or tf.cut) / fH
+    local depth = fH + ns.CastBar.AT_GAP + (tf.foot or 0)
+    local function inset(side)
+        if not ns.UF.HasEnd(tf.ends, side) or ns.UF.FlipAt(tf, side) then return 0 end
+        return k * depth
+    end
+    local l, r = inset("left"), inset("right")
+    T.truthy(l + r > 5, "the frame's ends cut in by the bar's top")
+    T.near(t:GetWidth(), tf:GetWidth() - l - r, 1.1, "no wider than the frame's slant at its top")
+    local _, _, _, x = t:GetPoint(1)
+    T.near(x, (l - r) / 2, 0.6, "shifted to sit under the frame")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

@@ -87,7 +87,7 @@ DUI.PatchNotes = {
         { "Auction House", "The Sell tab lists other sellers' auctions by the price you see" },
         { "Professions", "Clicking the tab you're already on no longer closes the profession window" },
         { "Group finder", "On an account without an authenticator, the note box on List yourself is grayed out and says why, like the game's: before, you could type a note nobody else ever saw" },
-        { "Cast bars", "A target or focus cast bar above or below its frame leans at the ends like the frame" },
+        { "Cast bars", "A target or focus cast bar above or below its frame leans at the ends like the frame, carrying on the frame's slant instead of sticking out past it" },
         { "Little touches", "Spells glide into place when you hide passives or fold a section, the minimap's quest areas fade with the map, the quest tracker's hover highlight sits evenly round the text (thanks Naerian), quests asking for gold show what you have, and the window swap link reads right" },
     } },
     { version = "2.4.2", date = "2026-11-27", summary = "XP orbs that stream into your XP bar, missing buffs shown as icons above you, and a character window that does everything the game's own window does.", new = {
