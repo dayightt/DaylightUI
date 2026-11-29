@@ -3258,28 +3258,7 @@ function UF.CreateOvershield(f)
         Style.Clip(f, tex, "inner")
         Style.Clip(f, o.glow, "inner")
     end
-    -- The Overshield glow's light runs along this strip at the end the
-    -- overshield grows from. It sits in the overshield, so the client's flag
-    -- shows and hides it.
-    o.light = CreateFrame("Frame", nil, o)
     f.overshield = o
-end
-
--- The Overshield glow: a light the client moves (Motion.Shuttle), so it costs no
--- Lua. A sample's plain flag shows or hides it. The client's flag is secret even
--- out of combat, so a live frame keeps it on and the overshield's alpha, set
--- from that flag, shows it only with a shield. Only a change calls it.
-local function overshieldLight(f, over)
-    local on = f.overshieldLight == true and DUI.Motion.On() and (isSecret(over) or over == true)
-    if f.overshieldLit == on then return end
-    f.overshieldLit = on
-    local o = f.overshield
-    if on then
-        o.shuttle = o.shuttle or DUI.Motion.Shuttle(o.light)
-        o.shuttle.Set(true, f.overshieldLightColor)
-    elseif o.shuttle then
-        o.shuttle.Set(false)
-    end
 end
 
 -- Health filling bottom to top (fillVertical): heals and shields stack upward
@@ -3316,11 +3295,6 @@ local function layoutPredictionVertical(f)
         -- The game's art is an upright line, rotated to lie along the top
         -- (stretched as is, it smeared into a blob).
         o.glow:SetTexCoord(0, 0, 1, 0, 0, 1, 1, 1)
-        local from = fromTop and "TOP" or "BOTTOM"
-        o.light:ClearAllPoints()
-        o.light:SetPoint(from .. "LEFT", f.health, from .. "LEFT", 0, 0)
-        o.light:SetPoint(from .. "RIGHT", f.health, from .. "RIGHT", 0, 0)
-        o.light:SetHeight(UF.OVERSHIELD.glowWidth)
         o:SetShown(f.predictAbsorbs and f.overshieldOn)
     end
     -- A heal absorb comes down from the fill's top.
@@ -3352,9 +3326,8 @@ end
 -- page gives it its own color (overshieldPaint) or texture (overshieldStyle).
 -- Also stores on the frame whether it shows (overshield) and which end it fills
 -- from (overshieldReverse), whether your heals are apart (splitHeals) and
--- whether it shows heal absorbs (healAbsorbsOn, only with its heals on) and the
--- Overshield glow (overshieldLight), for LayoutPrediction
--- and UpdatePrediction.
+-- whether it shows heal absorbs (healAbsorbsOn, only with its heals on), for
+-- LayoutPrediction and UpdatePrediction.
 local function paintSegment(s, c, a)
     s:SetStatusBarColor(c[1], c[2], c[3], a)
     s.wedge:SetStatusBarColor(c[1], c[2], c[3], a)
@@ -3390,9 +3363,6 @@ function UF.StylePrediction(f)
         tex:SetTexture(hf, ht and "REPEAT" or nil, ht and "REPEAT" or nil)
         if tex.SetHorizTile then tex:SetHorizTile(ht); tex:SetVertTile(ht) end
     end
-    f.overshieldLight = f.overshieldOn and c.overshieldGlow == true
-    f.overshieldLightColor = oc
-    f.overshieldLit = nil
     local oFile, oTile = file, tile
     local os = c.overshieldStyle
     if type(os) == "string" and os ~= "shield" then oFile, oTile = UF.ShieldTexture(os) end
@@ -3469,13 +3439,6 @@ function UF.LayoutPrediction(f)
         o.glow:SetPoint("BOTTOM", fill, "BOTTOM" .. free, 0, 0)
         o.glow:SetWidth(UF.OVERSHIELD.glowWidth)
         o.glow:SetTexCoord(0, 0, 0, 1, 1, 0, 1, 1)
-        -- The glow's strip sits clear of an angled end, inside the bar.
-        local from = free == "RIGHT" and "LEFT" or "RIGHT"
-        local x = from == "RIGHT" and -c or c
-        o.light:ClearAllPoints()
-        o.light:SetPoint("TOP" .. from, f.health, "TOP" .. from, x, 0)
-        o.light:SetPoint("BOTTOM" .. from, f.health, "BOTTOM" .. from, x, 0)
-        o.light:SetWidth(UF.OVERSHIELD.glowWidth)
         o:SetShown(f.predictAbsorbs and f.overshieldOn)
     end
     -- A heal absorb runs from the fill's edge back over it, wearing the fill's
@@ -3693,10 +3656,8 @@ function UF.UpdatePrediction(f, max)
             o:SetMinMaxValues(0, max)
             o:SetValue(amount(UnitGetTotalAbsorbs, u))
             if not pcall(o.SetAlphaFromBoolean, o, over, 1, 0) then o:SetAlpha(0) end
-            overshieldLight(f, over)
         else
             o:SetAlpha(0)
-            overshieldLight(f, false)
         end
     end
 end
@@ -5303,7 +5264,6 @@ function UF.SamplePrediction(f, s)
         o:SetValue(s.overshield)
     end
     o:SetAlpha(over and 1 or 0)
-    overshieldLight(f, over)
 end
 
 -- Draws the frame from f.test, a sample unit (test mode), instead of a real

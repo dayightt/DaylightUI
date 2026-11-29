@@ -3158,9 +3158,6 @@ ns.OPTIONS = { pages = {
               choices = function() return shieldTextures(true) end,
               desc = "The overshield's look: the same as the shield texture, or its own.",
               disabled = function(get) return get("colors.overshield") == false end },
-            { type = "toggle", key = "colors.overshieldGlow", label = "Overshield glow", since = "2.4.5",
-              desc = "A soft light gliding up and down the end the overshield grows from, in its color, while a shield is bigger than the health missing. It stays away while motion is off.",
-              disabled = function(get) return get("colors.overshield") == false end },
         } },
         { label = "Class icons", desc = "On the portrait rings of the player, target and focus frames.", items = {
             { type = "dropdown", key = "portraits.icons", label = "Icon style",
