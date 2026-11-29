@@ -1223,8 +1223,10 @@ local function install()
         local b = S().bags and S().bags[bag]
         return b and b[slot], bag, slot
     end
+    -- The client refuses a location with no item in it ("bad argument #1"),
+    -- seen in game when the bags changed before BAG_UPDATE_DELAYED.
     local function checkLoc(fn, loc)
-        if type(loc) ~= "table" or type(loc.GetBagAndSlot) ~= "function" then
+        if type(loc) ~= "table" or type(loc.GetBagAndSlot) ~= "function" or slotOf(loc) == nil then
             error(fn .. ": bad argument #1 (an ItemLocation)", 3)
         end
     end
@@ -1251,6 +1253,7 @@ local function install()
         return n
     end
     def("GetAvailablePostCount", function(loc)
+        checkLoc("GetAvailablePostCount", loc)
         local it = slotOf(loc)
         return it and available(it.itemID) or 0
     end)

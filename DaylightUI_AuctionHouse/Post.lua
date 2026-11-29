@@ -117,13 +117,17 @@ function Post.Round(copper, kind, down, key)
 end
 
 -- The biggest stack of it the game would take: loc, bag, slot. The `false`
--- keeps the game from printing an error for Daylight UI's asking.
+-- keeps the game from printing an error for Daylight UI's asking. The bag
+-- list is only read again once the bags settle, so a slot may already be
+-- empty: the game errors when asked about one, so it's checked first, as the
+-- game's own sell window does.
 local function location(key)
     if not (ItemLocation and ItemLocation.CreateFromBagAndSlot) then return nil end
     local a = api()
     for _, s in ipairs(ns.Bags.Stacks(key)) do
         local loc = ItemLocation:CreateFromBagAndSlot(s.bag, s.slot)
-        if not (a and a.IsSellItemValid) or a.IsSellItemValid(loc, false) ~= false then
+        if loc:IsValid()
+            and (not (a and a.IsSellItemValid) or a.IsSellItemValid(loc, false) ~= false) then
             return loc, s.bag, s.slot
         end
     end

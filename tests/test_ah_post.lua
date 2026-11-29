@@ -394,6 +394,21 @@ T.test("a_stack_the_game_wont_sell_is_passed_over", function()
     quiet()
 end)
 
+-- A stack can leave its slot (posted, sold, moved) before the bags' settle
+-- event; the game refuses to be asked about the empty slot.
+T.test("an_emptied_slot_before_the_bags_settle_is_skipped", function()
+    local M = load()
+    AHW.Open()
+    T.eq(M.Post.Most("2589") > 0, true)
+    for _, b in pairs(AHW.Bags()) do
+        for slot, it in pairs(b) do if it.itemID == LINEN then b[slot] = nil end end
+    end
+    M.Post.Most("2589")
+    T.falsy(M.Post.Sellable("2589"))
+    T.isnil(M.Post.Kind("2589"))
+    quiet()
+end)
+
 -- Forever takes no copper on a single item ("Internal auction error", in the
 -- game's own window too); a commodity takes it. A copper price for gear is
 -- never sent.
