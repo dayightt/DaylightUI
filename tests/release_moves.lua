@@ -8,7 +8,22 @@
 -- "*|<piece>" for one piece in every case -> why.
 -- Emptied at each release, when tests/release_snapshot.lua writes the new snapshot.
 return {
-    values = {},
+    values = {
+        ["general.lastNames.character"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+        ["general.lastNames.focus"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+        ["general.lastNames.focustarget"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+        ["general.lastNames.inspect"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+        ["general.lastNames.nameplates"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+        ["general.lastNames.party"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+        ["general.lastNames.partyTarget"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+        ["general.lastNames.pet"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+        ["general.lastNames.player"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+        ["general.lastNames.raid"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+        ["general.lastNames.target"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+        ["general.lastNames.targettarget"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+        ["general.lastNames.threat"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+        ["general.lastNames.tooltip"] = "the on/off switch became a name style; true reads as full and false as first, so the same name shows",
+    },
     frames = {},
     plates = {},
 }

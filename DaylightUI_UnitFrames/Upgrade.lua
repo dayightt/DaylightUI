@@ -237,7 +237,7 @@ ns.UPGRADE_STEPS[5] = function(uf, pos, general)
             -- First and last names: use the tiles' switch.
             if ln then
                 local v = ln.healerParty
-                if v == nil then v = true end
+                if v == nil or v == true then v = "full" elseif v == false then v = "first" end
                 ln.party = v
             end
         end
@@ -255,7 +255,7 @@ ns.UPGRADE_STEPS[5] = function(uf, pos, general)
         end
         if ln then
             local v = ln.healer
-            if v == nil then v = true end
+            if v == nil or v == true then v = "full" elseif v == false then v = "first" end
             ln.raid = v
         end
     end

@@ -27,10 +27,12 @@ DB.GENERAL_DEFAULTS = {
     windowBar = "general", -- bars in Daylight UI's windows (W.Bar); "general" = barTexture
     windowBack = "general", -- their empty part; "general" = barBack
     accent = "classGradient",
-    lastNames = { -- first and last names, one switch per element
-        player = true, target = true, targettarget = true, focus = true, focustarget = true, pet = true, partyTarget = true,
-        party = true, raid = true, nameplates = true, tooltip = true, character = true, inspect = true,
-        threat = false, -- the threat meter's rows are narrow
+    lastNames = { -- how players' names are written, one style per element (DUI.NAME_STYLES)
+        player = "full", target = "full", targettarget = "full", focus = "full", focustarget = "full", pet = "full",
+        partyTarget = "full", party = "full", raid = "full", nameplates = "full", tooltip = "full", character = "full",
+        inspect = "full",
+        threat = "first", -- the threat meter's rows are narrow
+        rolls = "first", -- loot roll cards: a first name unless two share it
     },
     rpNames = true, -- Total RP 3 roleplay names instead of the game's (DUI.UnitName)
     accentColor = { 0.412, 0.365, 0.667 }, -- the accent when set to a custom color
@@ -883,6 +885,16 @@ function DB.WindowBackFix(p)
     g.windowTint = nil
 end
 
+-- Name styles were once an on/off switch per element: on became "full"
+-- (first and last), off "first". A profile from before keeps what it showed.
+function DB.NameStyles(p)
+    local t = type(p) == "table" and type(p.general) == "table" and p.general.lastNames
+    if type(t) ~= "table" then return end
+    for k, v in pairs(t) do
+        if v == true then t[k] = "full" elseif v == false then t[k] = "first" end
+    end
+end
+
 -- Makes sure a profile's tables exist with every default filled in.
 local function fill(p)
     -- Old fade settings migrate first, since the defaults would wipe chat's old
@@ -893,6 +905,7 @@ local function fill(p)
     if type(p.modules) ~= "table" then p.modules = {} end
     DB.BuffScales(p)
     DB.WindowBackFix(p)
+    DB.NameStyles(p)
     DB.SectionLooks(p)
     DB.MergeDefaults(p.general, DB.GENERAL_DEFAULTS)
     for name, defaults in pairs(moduleDefaults) do
@@ -1041,6 +1054,9 @@ function DB.RegisterUpgrade(fn) DB.UPGRADES[#DB.UPGRADES + 1] = fn end
 function DB.RunUpgrades(p)
     for _, fn in ipairs(DB.UPGRADES) do DUI.SafeCall(fn, p) end
 end
+-- The core's own, first, so a copied or imported profile's old name
+-- switches become styles before wrong kinds are dropped.
+DB.RegisterUpgrade(DB.NameStyles)
 
 -- Only what differs from the defaults is saved, in every profile. The unsaved
 -- stand-in isn't saved at all.

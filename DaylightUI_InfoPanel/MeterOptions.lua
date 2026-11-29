@@ -443,11 +443,7 @@ function MO.Page()
         win({ type = "color", key = "win.pullColor", label = "Pull line color", kinds = THREAT,
               disabled = function(get) return get("win.pullLine") ~= true end,
               desc = "The color of the pull line across the threat bars." }),
-        win({ type = "toggle", label = "First and last names", kinds = THREAT,
-              get = function() return DUI:Get("general", "lastNames.threat") == true end,
-              set = function(v) DUI:Set("general", "lastNames.threat", v) end,
-              default = function() return false end,
-              desc = "Players' last names after their first on the threat meters. When off, first names only, which fit the narrow rows better." }),
+        win(DUI.NameStyleOption("threat", "on the threat meters (first names fit the narrow rows best)", { key = false, kinds = THREAT })),
     }
     local what = "every meter's and threat meter's bars"
     -- A gradient in colors of the player's own, right under the bar color pick.

@@ -642,6 +642,12 @@ T.test("rolls card: rows sort best first and the winner wears the accent", funct
     DaylightUI:Set("general", "lastNames.rolls", true)
     S.RollCard.Fill(card, S.RollData.drops[id], { mode = "full", open = true, settings = S.RollStack.Settings() })
     T.eq(card.rows[1].name:GetText(), "Bram Holloway", "full names when asked")
+    DaylightUI:Set("general", "lastNames.rolls", "initialLast")
+    S.RollCard.Fill(card, S.RollData.drops[id], { mode = "full", open = true, settings = S.RollStack.Settings() })
+    T.eq(card.rows[1].name:GetText(), "B. Holloway", "a short style")
+    DaylightUI:Set("general", "lastNames.rolls", "first")
+    S.RollCard.Fill(card, S.RollData.drops[id], { mode = "full", open = true, settings = S.RollStack.Settings() })
+    T.eq(card.rows[1].name:GetText(), "Bram", "first names again")
 end)
 
 T.test("rolls card: text colors follow the look rules", function()

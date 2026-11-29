@@ -1,16 +1,10 @@
 -- The unit frames' options pages as data. The core window draws them in its
 -- "Unit Frames" section.
 
--- First and last names: a switch per element, stored in general.lastNames.
--- Nameplates and tooltips have the same switch on their own pages.
+-- How names are written: a style per element, stored in general.lastNames.
+-- Nameplates and tooltips have the same row on their own pages.
 local function lastNames(element)
-    local path = "lastNames." .. element
-    return { type = "toggle", key = path, label = "First and last names",
-        desc = "Players' last names after their first, on this frame only. "
-            .. "Where the game hides names (in combat, in places) only the first name shows.",
-        get = function() return DaylightUI:Get("general", path) == true end,
-        set = function(v) DaylightUI:Set("general", path, v) end,
-        default = function() return DaylightUI.DB.GENERAL_DEFAULTS.lastNames[element] == true end }
+    return DaylightUI.NameStyleOption(element, "on this frame")
 end
 
 local _, ns = ...

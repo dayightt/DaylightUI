@@ -80,16 +80,18 @@ end
 
 local function hexOf(c) return DUI.Win.Parts.Hex(c) end
 
--- The first name white, the last name tan, as one title.
+-- The name in the tooltip's name style as one title. When it starts with the
+-- whole first name, the first name is white and the rest tan.
 function Players.Title(unit)
     local first = plain(UnitName(unit))
     local full = plain(DUI.UnitName(unit, "tooltip"))
     if type(first) ~= "string" then return full end
-    if type(full) == "string" and #full > #first and full:sub(1, #first) == first then
-        local last = full:sub(#first + 1):gsub("^%s+", "")
+    if type(full) ~= "string" then return first end
+    if #full > #first and full:sub(1, #first + 1) == first .. " " then
+        local last = full:sub(#first + 2)
         if last ~= "" then return first .. " " .. hexOf(Style.INK.LABEL) .. last .. "|r" end
     end
-    return first
+    return full
 end
 
 local function rgb(r, g, b) return { r, g, b } end

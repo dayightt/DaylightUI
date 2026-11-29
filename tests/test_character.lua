@@ -2922,7 +2922,7 @@ T.test("character header: a title after the name with no leading space stays aft
     T.eq(ns.window.nameText:GetText(), UnitName("player") .. " of the Gelkis")
 end)
 
-T.test("character header: your first and last name, on its own switch", function()
+T.test("character header: your name in its own style", function()
     local DUI, ns = load()
     stub.units.player = stub.units.player or { name = UnitName("player") }
     stub.units.player.lastName = "Dadoopy"
@@ -2932,14 +2932,19 @@ T.test("character header: your first and last name, on its own switch", function
     DUI:Set("general", "lastNames.character", false)
     ns.Window.PaintHeader()
     T.eq(ns.window.nameText:GetText(), UnitName("player"), "off: the first name")
+    DUI:Set("general", "lastNames.character", "firstInitial")
+    ns.Window.PaintHeader()
+    T.eq(ns.window.nameText:GetText(), UnitName("player") .. " D.", "a short style")
+    DUI:Set("general", "lastNames.character", "first")
     local found
     for _, g in ipairs(ns.OPTIONS.pages[1].groups) do
         for _, it in ipairs(g.items) do if it.key == "lastNames.character" then found = it end end
     end
-    T.truthy(found, "a switch on the Character page")
-    T.eq(found.get(), false)
-    found.set(true)
-    T.eq(DUI:Get("general", "lastNames.character"), true)
+    T.truthy(found, "a name style row on the Character page")
+    T.eq(found.type, "dropdown")
+    T.eq(found.get(), "first")
+    found.set("initials")
+    T.eq(DUI:Get("general", "lastNames.character"), "initials")
 end)
 
 T.test("character list: headers in color, striped rows starting again under each", function()

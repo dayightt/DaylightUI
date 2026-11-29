@@ -104,6 +104,7 @@ local function checkFile(path)
             -- Old settings get migrated first (DB.Fill), so check what is read after that.
             p = copy(p)
             if DUI.FadeUpgrade then DUI.FadeUpgrade.Run(p) end
+            if DUI.DB and DUI.DB.NameStyles then DUI.DB.NameStyles(p) end
             walk(p.general, defaults.general, at .. " general")
             for mod, saved in pairs(p.modules or {}) do
                 if defaults.modules[mod] == nil then

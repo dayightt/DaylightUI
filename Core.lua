@@ -116,16 +116,16 @@ function DUI.Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage(PRINT_LABEL .. " " .. tostring(msg))
 end
 
--- A unit's name for our frames. With the Last names setting on, a player shows
--- first and last name ("Bone Money"; on this client the second name value is
+-- A unit's name for Daylight UI's frames, in the name style picked for that
+-- frame ("Bone Money", "B. Money"...; on this client the second name value is
 -- a surname, not a realm). A secret name (in combat, in some places) can't be
--- concatenated, so it's returned as the first name alone, as the game gives it.
--- Each element has its own switch (general.lastNames.<element>). element is
+-- cut or joined, so it's returned as the first name alone, as the game gives it.
+-- Each element has its own style (general.lastNames.<element>). element is
 -- passed for nameplates and tooltips, otherwise derived from the unit token
 -- (party1 -> "party", raid7 -> "raid", boss2 -> "boss").
 -- Total RP 3 (totalRP3 3.5.4, Core/Player.lua): a player with a roleplay
 -- profile (not the default one, whose id ends in "*") shows the name from it,
--- first or first and last by the same switch. Only through its public calls,
+-- written in the same style. Only through its public calls,
 -- each in a pcall, and a secret name never reaches it. Its Player objects
 -- hold no state, so one per character is cached.
 local rpPlayers = {}
@@ -133,7 +133,7 @@ local function plainString(v)
     if issecretvalue and issecretvalue(v) then return nil end
     return type(v) == "string" and v ~= "" and v or nil
 end
-local function roleplayName(unit, full)
+local function roleplayName(unit)
     local TRP = AddOn_TotalRP3
     if type(TRP) ~= "table" or type(TRP.Player) ~= "table" or type(TRP3_NameUtil) ~= "table" or type(TRP3_API) ~= "table" then return nil end
     if DUI.DB.General().rpNames == false then return nil end
@@ -142,7 +142,7 @@ local function roleplayName(unit, full)
     local okI, id = pcall(TRP3_NameUtil.GetQualifiedName, unit)
     id = okI and plainString(id) or nil
     if not id then return nil end
-    local ok, name = pcall(function()
+    local ok, name, last = pcall(function()
         local reg, prof = TRP3_API.register, TRP3_API.profile
         local player = rpPlayers[id]
         if not player then
@@ -152,10 +152,10 @@ local function roleplayName(unit, full)
             rpPlayers[id] = player
         end
         if prof and prof.isDefaultProfile(player:GetProfileID()) then return nil end
-        if full then return player:GetRoleplayingName() end
-        return player:GetFirstName() or player:GetRoleplayingName()
+        return player:GetFirstName() or player:GetRoleplayingName(), player:GetLastName()
     end)
-    return ok and plainString(name) or nil
+    if not ok then return nil end
+    return plainString(name), plainString(last)
 end
 
 -- New data from Total RP 3 (someone's profile arrived, you switched yours).
@@ -170,20 +170,71 @@ function DUI.RoleplayNamesChanged()
     end)
 end
 
+-- How a player's name is written, per element (general.lastNames.<element>).
+-- Labels show the shape; the option menus list them in this order.
+DUI.NAME_STYLES = { full = "First Last", first = "First", last = "Last",
+    initialLast = "F. Last", firstInitial = "First L.", initials = "F. L." }
+DUI.NAME_STYLE_ORDER = { "full", "first", "last", "initialLast", "firstInitial", "initials" }
+
+-- The options row that picks an element's style, the same on every page that
+-- shows names. where finishes the sentence ("on this frame"); extra fields
+-- (hidden, disabled, kinds...) are copied onto the row.
+function DUI.NameStyleOption(element, where, extra)
+    local path = "lastNames." .. element
+    local row = { type = "dropdown", key = path, label = "Name style",
+        values = DUI.NAME_STYLES, order = DUI.NAME_STYLE_ORDER,
+        desc = "How players' names are written " .. where .. ": in full, only the first or last name, "
+            .. "or shortened to initials. Where the game hides names (in combat, in places) only the first name shows.",
+        get = function() return DUI.NameStyle(element) end,
+        set = function(v) DUI:Set("general", path, v) end,
+        default = function() return DUI.DB.GENERAL_DEFAULTS.lastNames[element] end }
+    for k, v in pairs(extra or {}) do row[k] = v end
+    -- key = false: a page whose keys all live in its own module (the meters)
+    -- reads and writes through get and set alone.
+    if row.key == false then row.key = nil end
+    return row
+end
+
+-- The style an element uses. Profiles saved before the styles held a plain
+-- on/off switch (on = first and last), which still reads right.
+function DUI.NameStyle(element)
+    local on = DUI.DB.General().lastNames
+    local v = type(on) == "table" and on[element] or nil
+    if v == true then return "full" end
+    if type(v) == "string" and DUI.NAME_STYLES[v] then return v end
+    return "first"
+end
+
+-- A name's first letter with a dot. Takes the whole UTF-8 letter, so names
+-- like "Élodie" keep their accent.
+local function initial(word)
+    local letter = word:match("^[%z\1-\127\194-\244][\128-\191]*")
+    return letter and (letter .. ".") or word
+end
+
+-- first and last written in a style. No last name (most creatures) or a
+-- secret one (it can't be cut or joined): the first name as given.
+function DUI.StyleName(first, last, style)
+    if style == "first" or type(first) ~= "string" or type(last) ~= "string" then return first end
+    if issecretvalue and (issecretvalue(first) or issecretvalue(last)) then return first end
+    if first == "" or last == "" then return first end
+    if style == "last" then return last end
+    if style == "initialLast" then return initial(first) .. " " .. last end
+    if style == "firstInitial" then return first .. " " .. initial(last) end
+    if style == "initials" then return initial(first) .. " " .. initial(last) end
+    return first .. " " .. last
+end
+
 function DUI.UnitName(unit, element)
     if type(UnitFullName) ~= "function" then return UnitName(unit) end
     local first, last = UnitFullName(unit)
     element = element or (type(unit) == "string" and unit:match("^(%a+)%d*$")) or unit
-    local on = DUI.DB.General().lastNames
-    local full = type(on) == "table" and on[element] == true
+    local style = DUI.NameStyle(element)
     if plainString(first) then
-        local rp = roleplayName(unit, full)
-        if rp then return rp end
+        local rpFirst, rpLast = roleplayName(unit)
+        if rpFirst then return DUI.StyleName(rpFirst, rpLast, style) end
     end
-    if not full or type(last) ~= "string" then return first end
-    if issecretvalue and (issecretvalue(first) or issecretvalue(last)) then return first end
-    if type(first) ~= "string" or last == "" then return first end
-    return first .. " " .. last
+    return DUI.StyleName(first, last, style)
 end
 
 -- How hard a unit is for you, as { r, g, b }, the way the game's own target

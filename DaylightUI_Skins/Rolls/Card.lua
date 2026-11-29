@@ -90,14 +90,19 @@ RollCard.Word = word
 
 local function hex(c) return DUI.Win.Parts.Hex(c) end
 
--- First names unless the player asked for full ones (General's last-name
--- switches), or two on the roll share a first name.
+-- In the roll list's name style (first names by default), but in full when
+-- two on the roll share a first name, so they tell apart.
 local function shownName(p, drop)
-    if DUI:Get("general", "lastNames.rolls") == true or p.key ~= p.first then return p.name or p.first end
+    local full = p.name or p.first
+    if p.key ~= p.first then return full end
     for key, q in pairs(drop and drop.players or {}) do
-        if q ~= p and q.first == p.first and key ~= p.first then return p.name or p.first end
+        if q ~= p and q.first == p.first and key ~= p.first then return full end
     end
-    return p.first
+    local last
+    if type(full) == "string" and type(p.first) == "string" and full:sub(1, #p.first + 1) == p.first .. " " then
+        last = full:sub(#p.first + 2)
+    end
+    return DUI.StyleName(p.first, last, DUI.NameStyle("rolls"))
 end
 
 -- A pick's icon: Daylight UI's art, or the game's when picked in the options

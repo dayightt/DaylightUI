@@ -248,11 +248,7 @@ ns.OPTIONS = { pages = {
       desc = "What each enemy plate shows on and around its bar, and its colors.",
       groups = {
         { label = "Name", tab = "Text", items = with({
-            { type = "toggle", key = "lastNames.nameplates", label = "First and last names",
-              desc = "Players' last names after their first, on nameplates. Where the game hides names (in combat, in places) only the first name shows.",
-              get = function() return DaylightUI:Get("general", "lastNames.nameplates") == true end,
-              set = function(v) DaylightUI:Set("general", "lastNames.nameplates", v) end,
-              default = function() return true end },
+            DaylightUI.NameStyleOption("nameplates", "on nameplates"),
             { type = "dropdown", key = "nameColor", label = "Name color",
               values = { reaction = "Reaction", class = "Class and reaction", classGradient = "Class gradient", white = "White" },
               order = { "reaction", "class", "classGradient", "white" },

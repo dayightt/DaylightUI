@@ -455,7 +455,7 @@ T.test("upgrade 5: healer frames become the party's and the raid's settings, in 
     local w, h = 5 * 80 + 4 * 4, 56
     T.near(pos["unitframes.party"][1], 0, 1e-6)
     T.near(pos["unitframes.party"][2], -UIParent:GetHeight() / 2 + 140 + h / 2, 1e-6, "the old default spot")
-    T.eq(p.general.lastNames.party, false)
+    T.eq(p.general.lastNames.party, "first")
     for _, k in ipairs({ "healerFrames", "healer", "healerText", "healerParty", "healerPartyText" }) do
         T.isnil(uf[k], k .. " gone")
     end
@@ -498,7 +498,7 @@ T.test("upgrade 5: a sparse profile (healer frames on, nothing else saved) doesn
         ns.UpgradeGroupFrames(q)
         T.deq(q, before, "shape " .. i .. ": a second run changes nothing")
     end
-    T.eq(shapes[6].general.lastNames.raid, false, "the raid tiles' names switch carried over")
+    T.eq(shapes[6].general.lastNames.raid, "first", "the raid tiles' names switch carried over")
     T.isnil(shapes[6].general.lastNames.healer)
 end)
 

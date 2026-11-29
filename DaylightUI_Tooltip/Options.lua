@@ -251,11 +251,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "guildRank", label = "Guild rank", desc = "A player's guild rank, after their guild name." },
             { type = "toggle", key = "buffs", label = "Friendly players' buffs",
               desc = "A friendly player's buffs as a row of small icons, so you can see what they're missing before you rebuff. Not in combat: the game hides other players' buffs then." },
-            { type = "toggle", key = "lastNames.tooltip", label = "First and last names",
-              desc = "Players' last names after their first, on tooltips. Where the game hides names (in combat, in places) only the first name shows.",
-              get = function() return DaylightUI:Get("general", "lastNames.tooltip") == true end,
-              set = function(v) DaylightUI:Set("general", "lastNames.tooltip", v) end,
-              default = function() return true end },
+            DaylightUI.NameStyleOption("tooltip", "on tooltips"),
             -- Lives in the Quests module (GiverTips.lua), which draws it even with this module off.
             { type = "toggle", key = "mapQuests.tooltip", scope = "Quests", label = "Quests in NPC tooltips",
               desc = "Point at a quest giver to see the quests you can pick up from them and the ones ready to hand in, each with its level in its difficulty color. Needs Questie.",
