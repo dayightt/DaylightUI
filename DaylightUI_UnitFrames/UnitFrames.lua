@@ -743,7 +743,6 @@ UF.OVERSHIELD = {
     glow = "Interface\\RaidFrame\\Shield-Overshield",
     alpha = 0.55,            -- the stripes over the health (also a shield's alpha)
     glowWidth = 10,
-    lightPx = 2,             -- the animated light's strip width (Overshield glow)
 }
 
 -- Every unit button (these and the group headers' buttons) uses this template.
@@ -3259,35 +3258,25 @@ function UF.CreateOvershield(f)
         Style.Clip(f, tex, "inner")
         Style.Clip(f, o.glow, "inner")
     end
-    -- The Overshield glow runs round this strip at the end the overshield grows
-    -- from. It sits in the overshield, so the client's flag shows and hides it.
+    -- The Overshield glow's light runs along this strip at the end the
+    -- overshield grows from. It sits in the overshield, so the client's flag
+    -- shows and hides it.
     o.light = CreateFrame("Frame", nil, o)
     f.overshield = o
 end
 
--- The Overshield glow: the picked style on a plain true, nothing on a plain
--- false. A secret flag can't tell, so the client-run light (Motion.Shuttle) goes
--- on instead: it costs no Lua, and the overshield's alpha, set from the flag,
--- shows it only with a shield. Only a change calls either.
+-- The Overshield glow: a light the client moves (Motion.Shuttle), so it costs no
+-- Lua. A sample's plain flag shows or hides it. The client's flag is secret even
+-- out of combat, so a live frame keeps it on and the overshield's alpha, set
+-- from that flag, shows it only with a shield. Only a change calls it.
 local function overshieldLight(f, over)
+    local on = f.overshieldLight == true and DUI.Motion.On() and (isSecret(over) or over == true)
+    if f.overshieldLit == on then return end
+    f.overshieldLit = on
     local o = f.overshield
-    local mode = "off"
-    if f.overshieldLight and DUI.Motion.On() then
-        if isSecret(over) then mode = "client" elseif over == true then mode = "glow" end
-    end
-    if f.overshieldLit == mode then return end
-    f.overshieldLit = mode
-    local k = f.overshieldLightColor
-    if mode == "glow" then
-        DUI.Widgets.GlowAround(o.light, true, { style = f.overshieldLight, frame = o.light, parent = o.light,
-            layer = "OVERLAY", sub = 7, inset = 0, thick = Pixel.Px(o.light, UF.OVERSHIELD.lightPx),
-            lo = { k[1], k[2], k[3] } })
-    else
-        DUI.Widgets.GlowAround(o.light, false)
-    end
-    if mode == "client" then
+    if on then
         o.shuttle = o.shuttle or DUI.Motion.Shuttle(o.light)
-        o.shuttle.Set(true, k)
+        o.shuttle.Set(true, f.overshieldLightColor)
     elseif o.shuttle then
         o.shuttle.Set(false)
     end
@@ -3364,7 +3353,7 @@ end
 -- Also stores on the frame whether it shows (overshield) and which end it fills
 -- from (overshieldReverse), whether your heals are apart (splitHeals) and
 -- whether it shows heal absorbs (healAbsorbsOn, only with its heals on) and the
--- Overshield glow's style (overshieldLight, nil at None), for LayoutPrediction
+-- Overshield glow (overshieldLight), for LayoutPrediction
 -- and UpdatePrediction.
 local function paintSegment(s, c, a)
     s:SetStatusBarColor(c[1], c[2], c[3], a)
@@ -3401,8 +3390,7 @@ function UF.StylePrediction(f)
         tex:SetTexture(hf, ht and "REPEAT" or nil, ht and "REPEAT" or nil)
         if tex.SetHorizTile then tex:SetHorizTile(ht); tex:SetVertTile(ht) end
     end
-    local light = c.overshieldGlow
-    f.overshieldLight = f.overshieldOn and type(light) == "string" and DUI.Motion.GLOW_STYLES[light] and light or nil
+    f.overshieldLight = f.overshieldOn and c.overshieldGlow == true
     f.overshieldLightColor = oc
     f.overshieldLit = nil
     local oFile, oTile = file, tile

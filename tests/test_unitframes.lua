@@ -1156,11 +1156,11 @@ T.test("the heal absorb color shows on any shield texture, and holds when its ba
     UF.ConfigureColors(nil)
 end)
 
-T.test("overshield glow: None by default; a style lights the overshield's end only while the shield runs past full", function()
+T.test("overshield glow: off by default; on, a light the client moves runs at the overshield's end with no Lua", function()
     local f, ns = make(TARGET, TCFG)
     local UF = ns.UF
-    T.eq(ns.DEFAULTS.colors.overshieldGlow, "none")
-    local over = false
+    T.eq(ns.DEFAULTS.colors.overshieldGlow, false)
+    local over = stub.Secret(true)
     _G.Enum.UnitDamageAbsorbClampMode = { MissingHealth = 0 }
     _G.CreateUnitHealPredictionCalculator = function()
         return { SetDamageAbsorbClampMode = function() end, GetDamageAbsorbs = function() return 10, over end }
@@ -1170,51 +1170,37 @@ T.test("overshield glow: None by default; a style lights the overshield's end on
     local light = f.overshield.light
     UF.ConfigureColors(ns.DEFAULTS.colors)
     UF.LayoutPrediction(f)
-    over = true
     UF.UpdatePrediction(f)
-    T.isnil(light.glowDriver, "None: no glow made")
-    UF.ConfigureColors({ overshieldGlow = "comet", overshieldPaint = "custom", overshieldColor = { 1, 0, 1 } })
+    T.isnil(f.overshield.shuttle, "off: no light made")
+    UF.ConfigureColors({ overshieldGlow = true, overshieldPaint = "custom", overshieldColor = { 1, 0, 1 } })
     UF.LayoutPrediction(f)
     UF.UpdatePrediction(f)
-    T.truthy(light.glowDriver and light.glowDriver:IsShown(), "lit past full")
-    T.eq(light.glowStyle, "comet")
-    T.eq(light.glowColors[1][1], 1, "in the overshield's color"); T.eq(light.glowColors[1][2], 0)
-    T.eq(light:GetParent(), f.overshield, "inside the overshield, so its flag hides it too")
-    local p, rel, rp = light:GetPoint(1)
-    T.eq(rel, f.health); T.eq(p, rp)
-    T.eq(p, "TOPLEFT", "the target's overshield grows from its left end")
-    local function settle()
-        local d = DaylightUI.Motion.Driver()
-        if d then stub.RunOnUpdate(d, 1) end
-    end
-    over = false
-    UF.UpdatePrediction(f)
-    settle()
-    T.falsy(light.glowDriver:IsShown(), "gone once the shield fits")
-    -- In a fight the flag is secret: no Lua glow, but the client-run light,
-    -- which the overshield's alpha shows only with a shield.
-    over = stub.Secret(true)
-    UF.UpdatePrediction(f)
-    settle()
-    T.falsy(light.glowDriver:IsShown(), "no per-frame glow on a secret flag")
+    -- The client's flag is secret even out of combat: the light stays on and
+    -- the overshield's alpha, set from the flag, shows it only with a shield.
     local sh = f.overshield.shuttle
     T.truthy(sh and sh.light:IsShown() and sh.group:IsPlaying(), "the client moves its light")
     T.eq(sh.group.__looping, "BOUNCE")
     T.eq(sh.light:GetParent(), light)
+    T.eq(sh.light.__vertex[1], 1, "in the overshield's color"); T.eq(sh.light.__vertex[2], 0)
     T.eq(f.overshield.__alphaFromBoolean[1], over)
-    over = true
-    UF.UpdatePrediction(f)
-    T.falsy(sh.light:IsShown(), "a plain flag again: the picked glow, not the client light")
-    T.truthy(light.glowDriver:IsShown())
-    -- Motion off keeps it away.
+    T.isnil(light.glowDriver, "no per-frame glow")
+    T.eq(light:GetParent(), f.overshield, "inside the overshield, so its flag hides it too")
+    local p, rel, rp = light:GetPoint(1)
+    T.eq(rel, f.health); T.eq(p, rp)
+    T.eq(p, "TOPLEFT", "the target's overshield grows from its left end")
+    -- A plain flag shows or hides it directly.
     over = false
     UF.UpdatePrediction(f)
-    settle()
-    DaylightUI:Set("general", "motion", false)
-    UF.LayoutPrediction(f)
+    T.falsy(sh.light:IsShown(), "a plain false: off")
     over = true
     UF.UpdatePrediction(f)
-    T.falsy(light.glowDriver:IsShown(), "motion off: no glow")
+    T.truthy(sh.light:IsShown(), "a plain true: on")
+    -- Motion off keeps it away.
+    DaylightUI:Set("general", "motion", false)
+    UF.LayoutPrediction(f)
+    over = stub.Secret(true)
+    UF.UpdatePrediction(f)
+    T.falsy(sh.light:IsShown(), "motion off: no light")
     DaylightUI:Set("general", "motion", true)
     _G.CreateUnitHealPredictionCalculator, _G.UnitGetDetailedHealPrediction = nil, nil
     UF.ConfigureColors(nil)
@@ -1243,22 +1229,23 @@ T.test("your heals apart, with no split from the calculator: every heal goes to 
     UF.ConfigureColors(nil)
 end)
 
-T.test("a sample with a shield past full shows its overshield, lit when a glow is picked, and none with Overshield off", function()
+T.test("a sample with a shield past full shows its overshield, lit when Overshield glow is on, and none with Overshield off", function()
     local f, ns = make(TARGET, TCFG)
     local UF = ns.UF
     local o = f.overshield
     T.eq(ns.Party.SAMPLES[4].overshield, 15, "Jasnah's shield runs past her missing health")
     T.truthy(ns.Raid.SampleFor(5).overshield, "and a raid tile's")
-    UF.ConfigureColors({ overshieldGlow = "circle" })
+    UF.ConfigureColors({ overshieldGlow = true })
     UF.LayoutPrediction(f)
     f.test = { class = "MAGE", health = 88, absorbs = 12, overshield = 15 }
     UF.ShowSample(f)
     T.eq(o:GetAlpha(), 1)
     T.eq(o.__value, 15); T.eq(o.__max, 100)
-    T.truthy(o.light.glowDriver and o.light.glowDriver:IsShown(), "the glow runs on it")
+    T.truthy(o.shuttle and o.shuttle.light:IsShown(), "the same light as in play")
     f.test = { class = "MAGE", health = 50, absorbs = 10 }
     UF.ShowSample(f)
     T.eq(o:GetAlpha(), 0, "a shield that fits: no overshield")
+    T.falsy(o.shuttle.light:IsShown(), "and no light")
     for _, split in ipairs({ "heals", "custom" }) do
         UF.ConfigureColors({ overshield = false, healAbsorbs = true, ownHealPaint = split })
         UF.LayoutPrediction(f)

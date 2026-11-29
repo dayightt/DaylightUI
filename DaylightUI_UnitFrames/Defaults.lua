@@ -292,7 +292,7 @@ ns.DEFAULTS = {
                healColor = { 0.55, 0.95, 0.6 }, absorbColor = { 0.85, 0.92, 1.0 }, absorbStyle = "stripes", overheal = true,
                ownHealPaint = "heals", ownHealColor = { 0.5, 1, 0 }, healAbsorbs = false, healAbsorbColor = ink(INK.BAD),
                overshield = true, overshieldReverse = false, overshieldPaint = "shield",
-               overshieldColor = { 0.85, 0.92, 1.0 }, overshieldStyle = "shield", overshieldGlow = "none",
+               overshieldColor = { 0.85, 0.92, 1.0 }, overshieldStyle = "shield", overshieldGlow = false,
                dotTint = { 0, 0, 0, 0.45 },
                dispelMagic = { 0.25, 0.55, 0.95 }, dispelCurse = { 0.62, 0.3, 0.9 },
                dispelDisease = { 0.7, 0.5, 0.18 }, dispelPoison = { 0.3, 0.7, 0.25 },

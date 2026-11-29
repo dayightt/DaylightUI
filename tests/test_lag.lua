@@ -136,7 +136,7 @@ end)
 T.test("idle in a fight with an Overshield glow and a secret overshield flag: no new per-frame work", function()
     local DUI = stub.Load(ALL)
     stub.FireEvent("PLAYER_ENTERING_WORLD")
-    DUI:Set("UnitFrames", "colors.overshieldGlow", "circle")
+    DUI:Set("UnitFrames", "colors.overshieldGlow", true)
     settle()
     stub.HealCalc()
     stub.SetUnits({ player = stub.units.player,
