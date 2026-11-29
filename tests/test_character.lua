@@ -2523,6 +2523,39 @@ T.test("character game: a click on a skill shows it in the pane, a weapon skill 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("character game: in a fight a weapon skill's glancing numbers are secret, its hit and crit still show", function()
+    local list = skills()
+    list[8] = CW.skill("Swords", { skillID = 43, skillLineCategoryID = 6, rank = 298, maxRank = 300 })
+    local _, ns = load({ skills = list })
+    _G.GetGlancingBlowChance = function() return stub.Secret(0.4) end
+    _G.GetGlancingBlowPenalty = function() return stub.Secret(0.35) end
+    local page = openPage(ns, "SkillsFrame")
+    local swords
+    for _, it in ipairs(page.list.items) do if it.text == "Swords" then swords = it end end
+    local ok, err = pcall(ns.List.Click, page.list, swords)
+    T.truthy(ok, tostring(err))
+    T.eq(page.pane.title:GetText(), "Swords")
+    local function shown()
+        local out = {}
+        for _, l in ipairs(page.lines or {}) do
+            if l.head:IsShown() then out[#out + 1] = l.head:GetText() end
+            if l.label:IsShown() then out[#out + 1] = l.label:GetText() .. "=" .. l.value:GetText() end
+        end
+        return out
+    end
+    local fight = { "VS A MOB OF YOUR LEVEL", "Hit=-0.08%", "Crit=-0.08%", "VS A RAID BOSS", "Hit=-0.68%", "Crit=-0.68%" }
+    T.deq(shown(), fight, "no Glancing line while its numbers are secret")
+    -- The fight ends: the numbers are plain again and the line comes back.
+    _G.GetGlancingBlowChance = function() return 0.4 end
+    _G.GetGlancingBlowPenalty = function() return 0.35 end
+    stub.FireEvent("PLAYER_REGEN_ENABLED")
+    stub.RunTimers()
+    fight[#fight + 1] = "Glancing=40% for 35% less"
+    T.deq(shown(), fight, "out of combat the Glancing line shows again")
+    _G.GetGlancingBlowChance, _G.GetGlancingBlowPenalty = nil, nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("character game: an enchant on worn gear swells the model's glow and lights the slot", function()
     local _, ns = load()
     openPage(ns, "PaperDollFrame")
