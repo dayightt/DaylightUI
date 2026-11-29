@@ -1577,6 +1577,7 @@ local function registerEvents()
         end
     end)
     DUI.RegisterEvent("BAG_UPDATE_COOLDOWN", soon(fillCooldowns))
+    DUI.RegisterEvent("ITEM_DATA_LOAD_RESULT", function(_, itemID) ns.Items.Loaded(itemID) end)
     -- The junk coin follows the vendor's window, read a frame later so the
     -- window has opened or closed by then.
     local junkAgain = soon(function()

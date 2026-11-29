@@ -1234,15 +1234,46 @@ end
 -- Fills a slot from the game in the same order the game fills its own
 -- (ContainerFrameMixin:UpdateItems). Each call is guarded, so methods this
 -- client lacks are skipped.
+-- Slots holding an item whose picture hasn't loaded yet (button -> itemID).
+-- Seen in game on an item taken from the mailbox: the slot sat blank (hover
+-- still showed the item) until something moved it. The game is asked for the
+-- item, and ITEM_DATA_LOAD_RESULT fills the slot again (Items.Loaded).
+local iconWait = setmetatable({}, { __mode = "k" })
+
+function Items.Loaded(itemID)
+    if type(itemID) ~= "number" then return end
+    for btn, id in pairs(iconWait) do
+        if id == itemID then
+            iconWait[btn] = nil
+            local owner = GameTooltip and GameTooltip:IsShown() and GameTooltip:GetOwner() or nil
+            if btn:IsShown() then Items.Fill(btn, owner) end
+        end
+    end
+end
+
+local function waitForIcon(btn, info, shown)
+    local id = info and info.itemID
+    if shown ~= nil or type(id) ~= "number" or isSecret(id) then
+        iconWait[btn] = nil
+        return
+    end
+    if iconWait[btn] == id then return end
+    iconWait[btn] = id
+    if C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
+        DUI.SafeCall(C_Item.RequestLoadItemDataByID, id)
+    end
+end
+
 function Items.Fill(btn, tooltipOwner)
     local holder = btn:GetParent()
     local bag, slot = holder and holder:GetID(), btn:GetID()
     local info = Items.InfoAt(bag, slot)
     local texture = info and info.iconFileID
     -- A slot can report an item with no icon yet (seen on a freshly looted pattern
-    -- in Forever) and still have none after the single wait below. Fall back to the
-    -- item's own icon, otherwise it stayed blank until the item moved.
+    -- in Forever). Fall back to the item's own icon; with none yet either, the
+    -- slot fills again once the item loads (waitForIcon).
     local shown = Items.IconOf(info)
+    if not ns.Saved.Is(bag) then waitForIcon(btn, info, shown) end
     local count = info and info.stackCount
     local locked = info and info.isLocked
     local quality = info and info.quality

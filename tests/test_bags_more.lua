@@ -1591,6 +1591,32 @@ local function bagChanged(bag)
     stub.FireEvent("BAG_UPDATE_DELAYED")
 end
 
+-- An item taken from the mailbox can land before the client has its picture:
+-- the slot sat blank under Recent (hover still showed the item) until it moved.
+T.test("bags: an item that arrives before its icon loads is drawn when the icon does", function()
+    local ns = login({ view = "categories" })
+    local f = open(ns)
+    -- An item the client hasn't loaded has no picture from any of the item calls yet.
+    local instant, loaded = C_Item.GetItemInfoInstant, false
+    C_Item.GetItemInfoInstant = function(item)
+        if (item == 4241 or item == "|Hitem:4241|h") and not loaded then return nil end
+        return instant(item)
+    end
+    world.items[0][3] = { stackCount = 1, quality = 1, itemID = 4241, hyperlink = "|Hitem:4241|h" }
+    bagChanged(0)
+    stub.RunTimers()
+    local btn = ns.Bags.buttons[0][3]
+    T.eq(btn.dluiShown, nil, "no icon yet")
+    world.items[0][3].iconFileID = 133639
+    loaded = true
+    stub.FireEvent("ITEM_DATA_LOAD_RESULT", 4241, true)
+    stub.RunTimers()
+    T.eq(btn.dluiShown, 133639, "drawn once it loaded")
+    T.eq(btn.calls.SetItemButtonTexture[1], 133639)
+    T.truthy(f:IsShown())
+    C_Item.GetItemInfoInstant = instant
+end)
+
 T.test("bags: made ready quietly after login; the first open fills nothing", function()
     local ns = login()
     local c = countFills(ns)
