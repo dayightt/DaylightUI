@@ -1644,6 +1644,7 @@ function Tip.OnCleared(tip)
         return
     end
     Tip.questLines = nil
+    Tip.questData = nil
     -- Either can read back secret for a world tooltip in combat. Treat unknown
     -- (nil here) as unchanged, never as a different owner.
     local owner = tip.GetOwner and plain(tip:GetOwner())
@@ -1935,13 +1936,106 @@ function Tip.PaintQuestRow(text)
     return (text:gsub(Tip.DROP_GRAY, Hex({ Style.Accent() }) .. "%1|r"))
 end
 
+-- Questie on Forever hides the game's own quest lines on a mob or object and
+-- adds back only the quests its database links to it. A quest it doesn't know
+-- (often one of Forever's own) then vanished from the tooltip while the
+-- nameplate still counted it. A line hidden that way was never drawn, so the
+-- game gave it no lineIndex. Each quest the game named whose title no drawn
+-- line shows is put back the way Questie writes its rows: its title, then your
+-- own objectives (a party member's progress is left to Questie).
+
+-- From the post-call: keep the fill's data for after Questie's post-call.
+function Tip.NoteQuests(tip, data)
+    if tip ~= GameTooltip then return end
+    Tip.questData = nil
+    local types = Enum and Enum.TooltipDataType
+    local kind = type(data) == "table" and plain(data.type) or nil
+    if not types or kind == nil or not (kind == types.Unit or kind == types.Object) then return end
+    Tip.questData = data
+end
+
+-- The hidden quests in the data, plain only: { { title, id, rows = { { text, done } } } }.
+-- Nil when any quest line can't be read.
+function Tip.HiddenQuests(data)
+    local list = plain(data.lines)
+    if type(list) ~= "table" then return nil end
+    local Rich = ns.Rich
+    local me = plain(UnitName("player"))
+    local out, quest, mine = {}, nil, true
+    for _, line in ipairs(list) do
+        if isSecret(line) or type(line) ~= "table" then return nil end
+        local kind = line.type
+        if isSecret(kind) then return nil end
+        if kind == Rich.QUEST_TITLE or kind == Rich.QUEST_OBJECTIVE or kind == Rich.QUEST_PLAYER then
+            local text, index = line.leftText, line.lineIndex
+            if isSecret(text) or isSecret(index) then return nil end
+            local hidden = index == nil and type(text) == "string" and text ~= ""
+            if kind == Rich.QUEST_TITLE then
+                quest, mine = nil, true
+                if hidden then
+                    local id = plain(line.id)
+                    quest = { title = text, id = type(id) == "number" and id or nil, rows = {} }
+                    out[#out + 1] = quest
+                end
+            elseif kind == Rich.QUEST_PLAYER then
+                mine = hidden and type(me) == "string" and Rich.Bare(text):match("^(%S+)") == me
+            elseif quest and mine and hidden then
+                local done = plain(line.completed)
+                quest.rows[#quest.rows + 1] = { text = Rich.Bare(text), done = done == true }
+            end
+        end
+    end
+    return out
+end
+
+-- Whether a drawn line already shows this title (Questie's may lead with "[51]"
+-- or end with the quest's id).
+local function titleShown(tip, title)
+    local want = ns.Rich.Bare(title):lower()
+    for i = 1, plain(tip:NumLines()) or 0 do
+        local line = Tip.Line(tip, i)
+        local text = line and plain(line:GetText())
+        if type(text) == "string" and ns.Rich.Bare(text):lower():find(want, 1, true) then return true end
+    end
+    return false
+end
+
+function Tip.RestoreQuests(tip)
+    local data = Tip.questData
+    if tip ~= GameTooltip or not data then return end
+    Tip.questData = nil
+    local quests = Tip.HiddenQuests(data)
+    if not quests then return end
+    local Hex, INK = DUI.Win.Parts.Hex, Style.INK
+    local added = false
+    for _, q in ipairs(quests) do
+        if #q.rows > 0 and not titleShown(tip, q.title) then
+            local c = ns.Rich.QuestColor(q.id, q.title) or INK.VALUE
+            tip:AddLine(ns.Rich.Bare(q.title), c[1], c[2], c[3])
+            for _, row in ipairs(q.rows) do
+                -- A finished count gets Complete from Tip.PaintQuestRow, as Questie's do.
+                local dim = row.done and not row.text:find("%d+%s*/%s*%d+")
+                tip:AddLine("   " .. Hex(dim and INK.OFF or INK.TEXT) .. row.text .. "|r")
+            end
+            added = true
+        end
+    end
+    -- Tip.PaintQuestRows re-fits the tooltip once for both.
+    Tip.questGrew = added
+end
+
 function Tip.PaintQuestRows(tip)
+    local grew = Tip.questGrew
+    Tip.questGrew = nil
     -- The rich card lays these rows out itself (Rich.Lines).
-    if ns.Rich.On(tip) then return end
+    if ns.Rich.On(tip) then
+        if grew and tip:IsShown() then tip:Show() end
+        return
+    end
     local n = plain(tip:NumLines())
     if type(n) ~= "number" or n == Tip.questLines then return end
     Tip.questLines = n
-    local refit = false
+    local refit = grew == true
     for i = 2, n do
         local line = Tip.Line(tip, i)
         local text = line and plain(line:GetText())
@@ -2041,6 +2135,7 @@ function Tip.HandOrder(tip)
 end
 
 function Tip.OnUpdate(tip)
+    DUI.SafeCall(Tip.RestoreQuests, tip)
     Tip.PaintQuestRows(tip)
     Tip.Settle(tip)
     Tip.HideArt(tip)
@@ -2133,6 +2228,7 @@ function Tip.Build(mod)
             if TDP.AllTypes then TDP.AddTooltipPostCall(TDP.AllTypes, function(tip, data)
                 DUI.SafeCall(Tip.Skin, tip)
                 DUI.SafeCall(Tip.OnData, tip, data)
+                DUI.SafeCall(Tip.NoteQuests, tip, data)
                 local kind = type(data) == "table" and plain(data.type) or nil
                 if kind == nil or not tinted[kind] then Tip.Settle(tip) end
                 ns.Rich.Filled(tip, data)

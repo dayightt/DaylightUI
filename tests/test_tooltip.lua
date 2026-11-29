@@ -1658,10 +1658,12 @@ end)
 -- In a fight (the global cooldown) a macro's lines and colors all read secret,
 -- like a spell's. Its data's lines say which one is the spell's description.
 T.test("tooltip: in a fight a macro's spell description still turns white", function()
-    local was = Enum.TooltipDataLineType
+    local was
     login(function()
         itemWorld()
         Enum.TooltipDataType.Macro = 25
+        -- Kept here, not before login: loading sets up the list again.
+        was = Enum.TooltipDataLineType
         Enum.TooltipDataLineType = { SpellName = 13, SpellDescription = 34 }   -- the game's TooltipInfoSharedDocumentation
     end)
     local at = withLines(GameTooltip)
@@ -1787,12 +1789,14 @@ T.test("tooltip: a recipe's item keeps the game's colors whole, white lines and 
     T.eq(at(6):GetText(), "Equip: Increases healing done by up to 9.")
     T.rgb(at(7).__textColor, { 1, 1, 1 })
     -- a common (white) item: found by the data's item name line
-    Enum.TooltipDataLineType = Enum.TooltipDataLineType or { ItemName = 22 }
+    local was = Enum.TooltipDataLineType
+    Enum.TooltipDataLineType = { ItemName = 22 }
     recipe("Copper Mace", { 1, 1, 1 }, { id = 3, lines = { { type = 22, leftText = "Copper Mace" } } })
     T.rgb(at(2).__textColor, INK.LABEL)
     T.rgb(at(3).__textColor, { 1, 1, 1 }, "a common item's name stays the game's white")
     T.eq(at(5):GetText(), "109 Armor")
     T.rgb(at(5).__textColor, { 1, 1, 1 })
+    Enum.TooltipDataLineType = was
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1992,6 +1996,98 @@ T.test("tooltip: a finished Questie objective says Complete, dim, with no drop c
     GameTooltip:AddLine("Target: Someone")
     update(GameTooltip, 0.02)
     T.eq(at(3):GetText(), "   " .. off .. "3/3 Nightsaber Fang  " .. good .. word .. "|r", "marked once")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen in game: Questie on Forever hides the game's own quest lines on a mob
+-- (a line pre-call, so the game gives them no lineIndex) and adds back only
+-- the quests its database links to that mob. A Forever quest it doesn't know
+-- was gone from the tooltip while the nameplate still said 0/5.
+local function satyrData(lines)
+    local data = { lines = {
+        { type = 2, leftText = "Legashi Satyr", lineIndex = 1 },
+        { type = 0, leftText = "Level 51", lineIndex = 2 },
+    } }
+    for _, l in ipairs(lines) do data.lines[#data.lines + 1] = l end
+    return data
+end
+local SATYR_QUEST = {
+    { type = 17, id = 5535, leftText = "Satyr Slaying!" },
+    { type = 8, leftText = "0/5 Legashi Satyr slain", completed = false },
+    { type = 8, leftText = "Legashi Rogue slain: 2/2", completed = true },
+}
+
+T.test("tooltip: a quest the game names on a mob that nothing drew is put back, once a fill", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    local Parts, Style = DaylightUI.Win.Parts, DaylightUI.Style
+    local update = GameTooltip:GetScript("OnUpdate")
+    local shows = 0
+    local show = GameTooltip.Show
+    function GameTooltip:Show(...) shows = shows + 1; return show(self, ...) end
+    fill(GameTooltip, Enum.TooltipDataType.Unit, satyrData(SATYR_QUEST), { "Legashi Satyr", "Level 51" })
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 5, "the title and both objectives")
+    T.truthy(at(3):GetText():find("Satyr Slaying!", 1, true), "the quest's title")
+    T.eq(at(4):GetText(), "   " .. Parts.Hex(Style.INK.TEXT) .. "0/5 Legashi Satyr slain|r", "written as Questie's rows")
+    T.truthy(at(5):GetText():find(DaylightUI.L["Complete"], 1, true), "a finished one painted like Questie's")
+    T.eq(shows, 1, "the tooltip re-fits")
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 5, "once a fill")
+    -- A refill puts it back again.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, satyrData(SATYR_QUEST), { "Legashi Satyr", "Level 51" })
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 5, "after a refill too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("tooltip: a quest Questie or the game already shows is not put back", function()
+    login(itemWorld)
+    withLines(GameTooltip)
+    local update = GameTooltip:GetScript("OnUpdate")
+    -- Questie knows it: its rows land after Daylight UI's post-call, title with its level.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, satyrData(SATYR_QUEST), { "Legashi Satyr", "Level 51" })
+    GameTooltip:AddLine("|cFF40C040[51] Satyr Slaying!|r")
+    GameTooltip:AddLine("   |cFFEEEEEE0/5 Legashi Satyr slain  |cFF999999[100%]|r")
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 4, "Questie's copy stays the only one")
+    -- No Questie: the game drew its own lines (they carry a lineIndex).
+    local drawn = {
+        { type = 17, id = 5535, leftText = "Satyr Slaying!", lineIndex = 3 },
+        { type = 8, leftText = "0/5 Legashi Satyr slain", lineIndex = 4 },
+    }
+    fill(GameTooltip, Enum.TooltipDataType.Unit, satyrData(drawn),
+        { "Legashi Satyr", "Level 51", "Satyr Slaying!", "0/5 Legashi Satyr slain" })
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 4, "the game's own lines stay the only ones")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("tooltip: in a group only your own objectives are put back; secret lines are left", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    local update = GameTooltip:GetScript("OnUpdate")
+    local me = UnitName("player")
+    fill(GameTooltip, Enum.TooltipDataType.Unit, satyrData({
+        { type = 17, leftText = "Satyr Slaying!" },
+        { type = 18, leftText = me },
+        { type = 8, leftText = "1/5 Legashi Satyr slain" },
+        { type = 18, leftText = "Someone Else" },
+        { type = 8, leftText = "4/5 Legashi Satyr slain" },
+        { type = 17, leftText = "Their Quest Only" },
+        { type = 18, leftText = "Someone Else" },
+        { type = 8, leftText = "0/8 Legashi Hellcaller slain" },
+    }), { "Legashi Satyr", "Level 51" })
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 4, "your quest and your count")
+    T.truthy(at(4):GetText():find("1/5 Legashi Satyr slain", 1, true))
+    -- Under a restriction the lines come secret: nothing is read or added.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, satyrData({
+        { type = 17, leftText = stub.Secret("Satyr Slaying!") },
+        { type = 8, leftText = stub.Secret("0/5 Legashi Satyr slain") },
+    }), { "Legashi Satyr", "Level 51" })
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 2, "secret quest lines are left alone")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

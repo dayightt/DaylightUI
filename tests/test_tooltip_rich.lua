@@ -672,6 +672,42 @@ T.test("rich tooltip: Questie's drop chance lands on the game's own row for the 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Seen in game: Questie hid the game's quest lines on a mob and, not knowing
+-- the quest, added none back; the nameplate said 0/5 and the card no quest.
+T.test("rich tooltip: a quest Questie hid and didn't add back is on the card", function()
+    local _, Panel = login("rich")
+    DaylightUI.Npc.Data.QuestColor = function() return { 0.9, 0.5, 0.1 } end
+    stub.units.mouseover = { name = "Legashi Satyr", isPlayer = false, reaction = 2, level = 51, health = 50, maxHealth = 100 }
+    local data = { type = Enum.TooltipDataType.Unit, lines = {
+        { type = 2, leftText = "Legashi Satyr", lineIndex = 1 },
+        { type = 0, leftText = "Level 51", lineIndex = 2 },
+        { type = 17, id = 5535, leftText = "Satyr Slaying!" },       -- hidden: no lineIndex
+        { type = 8, leftText = "0/5 Legashi Satyr slain" },
+    } }
+    local tip = GameTooltip
+    tip:SetOwner(UIParent, "ANCHOR_NONE")
+    tip.__unit = "mouseover"
+    tip:AddLine("Legashi Satyr")
+    tip:AddLine("Level 51")
+    for _, fn in ipairs(post.ALL or {}) do fn(tip, data) end
+    for _, fn in ipairs(post[data.type] or {}) do fn(tip, data) end
+    tip:Show()
+    tip:GetScript("OnUpdate")(tip, 0.02)
+    local p = Panel.Get(tip)
+    local sections, rows = {}, {}
+    for i = 1, p.count do
+        local it = p.items[i]
+        if it.kind == "section" then sections[#sections + 1] = it end
+        if it.kind == "row" then rows[#rows + 1] = it end
+    end
+    T.eq(#sections, 1, "the quest")
+    T.eq(stub.Text(sections[1].fs), "SATYR SLAYING!")
+    T.eq(#rows, 1, "its objective")
+    T.eq(stub.Text(rows[1].label), "Legashi Satyr slain")
+    T.eq(stub.Text(rows[1].value), "0 / 5")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Seen in game: a full health bar's angled end showed a black corner.
 T.test("rich tooltip: a bar's track is cut at the same angle as its fill", function()
     login("rich")
