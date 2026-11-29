@@ -15,8 +15,8 @@
 -- search older than FRESH is checked again by itself.
 --
 -- The price: the cheapest one up from someone else, less the undercut setting
--- (gear and recipes go a whole silver under, as the game takes only silver
--- for them), never under the smallest step. When the cheapest is yours (or
+-- (recipes go a whole silver under, as the game takes only silver for
+-- them), never under the smallest step. When the cheapest is yours (or
 -- another of your characters'), the same price. No one else selling: the
 -- usual price. Neither: the player types one.
 --
@@ -720,8 +720,8 @@ function P.Post()
     if not P.checked[r.key] then return P.Say(POST_SAYS.checking, "WARN") end
     if not unit then return P.Say(L["Type a price first."], "WARN") end
     if qty < 1 then return P.Say(L["Type how many to post."], "WARN") end
-    -- A typed price off the step the Auction House takes (gear and recipes:
-    -- whole silver) goes up to the next one, shown first, never posted unseen.
+    -- A typed price off the step the Auction House takes (recipes: whole
+    -- silver) goes up to the next one, shown first, never posted unseen.
     local kind = P.Kind(r.key, r.classID)
     local bid = kind == "item" and P.edit and P.edit.bid or nil
     if kind == "item" and P.edit and P.edit.badBid then
@@ -1304,6 +1304,9 @@ local function buildBox(right)
     box.post:SetPoint("RIGHT", box, "RIGHT", -84, 0)
     Parts.Tone(box.post, "main")
     box.post:SetScript("OnClick", function() P.Post() end)
+    -- The client skips a disabled button's OnEnter unless told otherwise, and
+    -- an off Post is exactly when its hover has to say why.
+    box.post:SetMotionScriptsWhileDisabled(true)
     box.post:HookScript("OnEnter", postTip)
     box.post:HookScript("OnLeave", function(b) if GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end end)
     box.skip = W.Button(box, L["Skip"], 30)

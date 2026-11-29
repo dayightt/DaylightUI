@@ -4,7 +4,7 @@ local stub = require("stub")
 -- The Sell tab (DaylightUI_AuctionHouse/SellPage.lua) on the fake Auction
 -- House with real bags: the bag items under the game's item classes, each
 -- searched once a visit; a pick fills the cheapest price, or under it by the
--- undercut setting (copper for a commodity, whole silver for gear); Post (the
+-- undercut setting (copper, whole silver for a recipe); Post (the
 -- button or the key)
 -- sends it in the click and picks the next; refusals and the game's price
 -- warning say what to do.
@@ -241,18 +241,27 @@ T.test("sell: with an undercut set, a pick fills the price under the cheapest", 
     quiet()
 end)
 
-T.test("sell: gear goes a whole silver under", function()
-    local A = load()
+-- The game's own window takes copper for gear (a player's armor was up at
+-- 1g 6s 69c); only a recipe needs whole silver.
+T.test("sell: gear goes a copper under, a recipe a whole silver", function()
+    local A = load({ auctions = {
+        { itemID = SWORD, name = "Ridge Cleaver", count = 1, buyout = 2 * G + 500, classID = 2, quality = 2 },
+        { itemID = PATTERN, name = "Pattern: Red Linen Robe", count = 1, buyout = 5000, classID = 9 },
+    } })
     local page = open(A)
     A.SellPage.Pick("2207", true)
     AHW.Settle()
     local right = page.right
-    T.eq(right.form.price:GetText(), "2g 4s", "1c under 2g 5s lands on 2g 4s")
-    T.eq(plain(right.form.hint:GetText()), "1s under the cheapest")
+    T.eq(right.form.price:GetText(), "2g 4s 99c", "1c under 2g 5s")
+    T.eq(plain(right.form.hint:GetText()), "1c under the cheapest")
     right.box.post:Click()
-    T.eq(AHW.Log("PostItem")[1][5], 2 * G + 400)
+    T.eq(AHW.Log("PostItem")[1][5], 2 * G + 499)
     AHW.Settle()
-    T.truthy(said(page):find("Posted 1 Ridge Cleaver at 2g 4s each.", 1, true), said(page))
+    T.truthy(said(page):find("Posted 1 Ridge Cleaver at 2g 4s 99c each.", 1, true), said(page))
+    A.SellPage.Pick("2598", true)
+    AHW.Settle()
+    T.eq(right.form.price:GetText(), "49s", "1c under 50s lands on 49s")
+    T.eq(plain(right.form.hint:GetText()), "1s under the cheapest")
     quiet()
 end)
 
@@ -366,7 +375,7 @@ T.test("sell: the game's price warning asks for one more click", function()
     quiet()
 end)
 
-T.test("sell: a typed price is used; gear's goes up to whole silver first", function()
+T.test("sell: a typed price is used, copper on gear too; a recipe's goes up to whole silver first", function()
     local A = load()
     local page = open(A)
     A.SellPage.Pick("2589", true)
@@ -379,13 +388,19 @@ T.test("sell: a typed price is used; gear's goes up to whole silver first", func
     AHW.Settle()
     A.SellPage.Pick("2207", true)
     AHW.Settle()
-    typeIn(page.right.form.price, "1g 99s 99c")
+    typeIn(page.right.form.price, "1g 6s 69c")
     page.right.box.post:Click()
-    T.eq(AHW.Calls("PostItem"), 0, "not posted at a price it didn't show")
-    T.truthy(said(page):find("whole silver only for this item: 2g each", 1, true), said(page))
-    T.eq(page.right.form.price:GetText(), "2g")
+    T.eq(AHW.Log("PostItem")[1][5], 10669, "gear posts at its copper price, as in the game's window")
+    AHW.Settle()
+    A.SellPage.Pick("2598", true)
+    AHW.Settle()
+    typeIn(page.right.form.price, "49s 99c")
     page.right.box.post:Click()
-    T.eq(AHW.Log("PostItem")[1][5], 2 * G)
+    T.eq(AHW.Calls("PostItem"), 1, "not posted at a price it didn't show")
+    T.truthy(said(page):find("whole silver only for this item: 50s each", 1, true), said(page))
+    T.eq(page.right.form.price:GetText(), "50s")
+    page.right.box.post:Click()
+    T.eq(AHW.Log("PostItem")[2][5], 5000)
     AHW.Settle()
     -- a price that doesn't read
     typeIn(page.right.form.price, "lots")
@@ -554,12 +569,22 @@ T.test("sell: gear takes a starting bid, stackable goods don't", function()
     T.eq(said(page), "The starting bid has to be under the price.")
     typeIn(form.bid, "1g 50s 50c")
     page.right.box.post:Click()
-    T.eq(AHW.Calls("PostItem"), 0, "shown on the silver step first")
-    T.eq(form.bid:GetText(), "1g 51s")
-    page.right.box.post:Click()
     local args = AHW.Log("PostItem")[1]
-    T.eq(args[4], 15100, "the starting bid")
-    T.eq(args[5], 2 * G + 400, "the price")
+    T.eq(args[4], 15050, "the starting bid, copper and all")
+    T.eq(args[5], 2 * G + 499, "the price")
+    AHW.Settle()
+    -- a recipe's bid goes up to whole silver, shown first
+    A.SellPage.Pick("2598", true)
+    AHW.Settle()
+    typeIn(form.price, "50s")
+    typeIn(form.bid, "20s 50c")
+    page.right.box.post:Click()
+    T.eq(AHW.Calls("PostItem"), 1, "shown on the silver step first")
+    T.eq(form.bid:GetText(), "21s")
+    page.right.box.post:Click()
+    args = AHW.Log("PostItem")[2]
+    T.eq(args[4], 2100, "the recipe's starting bid")
+    T.eq(args[5], 5000)
     AHW.Settle()
     quiet()
 end)

@@ -14,7 +14,7 @@ ns.DEFAULTS = {
     askHigh = true,           -- a buy over askAbove of the usual price asks once more
     askAbove = 1.5,
     dealBelow = 0.7,          -- a price at or under this share of the usual one shows as a deal
-    -- Copper under the cheapest when Sell fills a price (gear rounds to whole silver).
+    -- Copper under the cheapest when Sell fills a price (recipes round to whole silver).
     -- 0 posts at the same price: undercutting by a copper only drags the price down.
     undercut = 0,
     undercutPct = 0,          -- a share under the cheapest instead (0 = the copper above)
@@ -84,7 +84,7 @@ ns.OPTIONS = { pages = {
         { label = "Selling", items = {
             { type = "slider", key = "undercut", label = "Undercut by", min = 0, max = 100, step = 1, unit = "c",
               disabled = function(get) return (get("undercutPct") or 0) > 0 end,
-              desc = "How far under the cheapest one up Sell puts your price, in copper. Gear and recipes go a whole silver under, as the game only takes them in silver." },
+              desc = "How far under the cheapest one up Sell puts your price, in copper. Recipes go a whole silver under, as the game only takes them in silver." },
             { type = "slider", key = "undercutPct", label = "Undercut by percent", min = 0, max = 0.2, step = 0.01, unit = "%",
               desc = "Goes a share under the cheapest instead, like 5% under. At 0% Sell uses the copper above." },
             { type = "dropdown", key = "hours", label = "Auction length",

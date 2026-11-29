@@ -5,13 +5,14 @@
 --
 --   ns.Post.HOURS = { 2, 8, 24 }        Forever's durations; the game's duration is the index
 --   ns.Post.Index(hours) -> 1 | 2 | 3   (24 for anything else)
---   ns.Post.Step(kind, key) -> 100 | 1  the smallest price step the AH takes: a single piece of
---       gear or a recipe ("item", classID Weapon, Armor, Recipe) only whole silver (Forever
---       answers "Internal auction error" to a recipe at 49s 99c, in the game's own window too:
---       seen in game), and so does everything when the game says it takes no copper
---       (SupportsCopperValues false). Any other single item takes copper (a Silver Rod posts at
---       4s 50c in the game's window, seen in game), and so does a commodity (ore at
---       3s 73c). No key, or a class the game hasn't loaded: whole silver (never refused).
+--   ns.Post.Step(kind, key) -> 100 | 1  the smallest price step the AH takes: a recipe
+--       ("item", classID Recipe) only whole silver (Forever answers "Internal auction error"
+--       to a recipe at 49s 99c, in the game's own window too: seen in game), and so does
+--       everything when the game says it takes no copper (SupportsCopperValues false, the
+--       game's own AuctionHouseUtil.SanitizeAuctionHousePrice). Gear takes copper (armor
+--       posted at 1g 6s 69c in the game's window, seen in game), so does any other single
+--       item (a Silver Rod at 4s 50c) and a commodity (ore at 3s 73c). No key, or a class the
+--       game hasn't loaded: whole silver (never refused).
 --   ns.Post.Round(copper, kind, down, key) -> copper   onto that step: up, like the game's own
 --       box (AuctionHouseUtil.SanitizeAuctionHousePrice), or down (an undercut); nil stays nil
 --   ns.Post.Kind(key) -> "commodity" | "item" | nil   nil: not in the bags, or the game
@@ -94,7 +95,7 @@ end
 
 local function api() return C_AuctionHouse end
 
-local WHOLE = { [2] = true, [4] = true, [9] = true }   -- Enum.ItemClass Weapon, Armor, Recipe
+local WHOLE = { [9] = true }   -- Enum.ItemClass Recipe
 local function wholeOnly(key)
     local id = key and ns.Items.ID(key)
     local classID = id and select(3, ns.Items.Gear(id))

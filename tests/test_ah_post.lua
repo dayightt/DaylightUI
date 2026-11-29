@@ -409,44 +409,66 @@ T.test("an_emptied_slot_before_the_bags_settle_is_skipped", function()
     quiet()
 end)
 
--- Forever takes no copper on a single item ("Internal auction error", in the
--- game's own window too); a commodity takes it. A copper price for gear is
--- never sent.
-T.test("a_single_item_takes_whole_silver_only", function()
-    local M = load()
+-- Forever takes no copper on a recipe ("Internal auction error", in the
+-- game's own window too); everything else takes it. A copper price for a
+-- recipe is never sent.
+T.test("a_recipe_takes_whole_silver_only", function()
+    local RECIPE = 5772
+    local M = load({
+        items = { [RECIPE] = { name = "Pattern: Red Woolen Bag", classID = 9 } },
+        bags = { [0] = { { itemID = RECIPE, stackCount = 1, name = "Pattern: Red Woolen Bag" } } },
+    })
     AHW.Open()
-    T.eq(M.Post.Step("item"), 100)
+    T.eq(M.Post.Kind("5772"), "item")
+    T.eq(M.Post.Step("item", "5772"), 100)
     T.eq(M.Post.Step("commodity"), 1)
-    T.eq(M.Post.Round(4999, "item"), 5000, "up, like the game's own box")
-    T.eq(M.Post.Round(4999, "item", true), 4900, "down: an undercut")
+    T.eq(M.Post.Round(4999, "item", false, "5772"), 5000, "up, like the game's own box")
+    T.eq(M.Post.Round(4999, "item", true, "5772"), 4900, "down: an undercut")
     T.eq(M.Post.Round(4999, "commodity", true), 4999)
     T.isnil(M.Post.Round(nil, "item"))
-    T.deq({ click(function() return M.Post.Send("2207", 1, 4999, 24) end) }, { false, "silver" })
-    T.deq({ click(function() return M.Post.Send("2207", 1, 5000, 24, nil, 2550) end) }, { false, "silver" }, "a bid too")
+    T.deq({ click(function() return M.Post.Send("5772", 1, 4999, 24) end) }, { false, "silver" })
+    T.deq({ click(function() return M.Post.Send("5772", 1, 5000, 24, nil, 2550) end) }, { false, "silver" }, "a bid too")
     T.eq(AHW.Calls("PostItem"), 0, "nothing sent")
     local w = watcher()
-    T.eq(click(function() return M.Post.Send("2207", 1, 4900, 24, w.fn) end), true)
+    T.eq(click(function() return M.Post.Send("5772", 1, 4900, 24, w.fn) end), true)
     AHW.Settle()
     T.deq(w.done, { { true } })
     quiet()
 end)
 
--- Any other single item takes copper: a player posted a Silver Rod at 4s 50c in
--- the game's own window, where the addon rounded it up to 5s.
-T.test("a_single_item_that_isnt_gear_or_a_recipe_takes_copper", function()
-    local ROD = 6338
+-- Gear takes copper: players post Red Mageweave Pants and swords at copper
+-- prices in the game's own window (one was up at 1g 6s 69c), where the addon
+-- rounded them up to whole silver. So does any other single item (a Silver Rod
+-- at 4s 50c).
+T.test("gear_and_other_single_items_take_copper", function()
+    local ROD, PANTS = 6338, 10009
     local M = load({
-        items = { [ROD] = { name = "Silver Rod", classID = 7 } },
-        bags = { [0] = { { itemID = ROD, stackCount = 1, name = "Silver Rod" } } },
+        items = {
+            [ROD] = { name = "Silver Rod", classID = 7 },
+            [PANTS] = { name = "Red Mageweave Pants", classID = 4 },
+        },
+        bags = { [0] = {
+            { itemID = ROD, stackCount = 1, name = "Silver Rod" },
+            { itemID = PANTS, stackCount = 1, name = "Red Mageweave Pants" },
+            { itemID = SWORD, stackCount = 1, name = "Ridge Cleaver" },
+        } },
     })
     AHW.Open()
     T.eq(M.Post.Kind("6338"), "item")
     T.eq(M.Post.Step("item", "6338"), 1)
-    T.eq(M.Post.Round(450, "item", false, "6338"), 450)
-    T.eq(M.Post.Round(4999, "item", true, "2207"), 4900, "a sword still whole silver")
+    T.eq(M.Post.Step("item", "10009"), 1, "armor")
+    T.eq(M.Post.Step("item", "2207"), 1, "a weapon")
+    T.eq(M.Post.Round(10669, "item", false, "10009"), 10669)
+    T.eq(M.Post.Round(4999, "item", true, "2207"), 4999, "a sword's undercut keeps its copper")
     local w = watcher()
     T.eq(click(function() return M.Post.Send("6338", 1, 450, 8, w.fn) end), true)
     AHW.Settle()
-    T.deq(w.done, { { true } })
+    T.eq(click(function() return M.Post.Send("10009", 1, 10669, 8, w.fn, 9969) end), true, "1g 6s 69c, bid 99s 69c")
+    AHW.Settle()
+    T.eq(click(function() return M.Post.Send("2207", 1, 4999, 8, w.fn) end), true)
+    AHW.Settle()
+    T.deq(w.done, { { true }, { true }, { true } })
+    T.eq(AHW.Log("PostItem")[2][5], 10669)
+    T.eq(AHW.Log("PostItem")[2][4], 9969)
     quiet()
 end)

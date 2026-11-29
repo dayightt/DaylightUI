@@ -196,11 +196,11 @@
 --     else all at once; CancelSell stops the rest). Each new auction fires
 --     AUCTION_HOUSE_AUCTION_CREATED(auctionID). The items leave the bag slot when the answer comes
 --     (BAG_UPDATE_DELAYED). A bad slot, too few in it, a price under 1c or spec.postFails answer
---     AUCTION_HOUSE_SHOW_ERROR(1) (AUCTION_MULTISELL_FAILURE too for a multisell). A gear or
---     recipe post (classID 2, 4, 9) whose buyout or bid isn't whole silver answers
+--     AUCTION_HOUSE_SHOW_ERROR(1) (AUCTION_MULTISELL_FAILURE too for a multisell). A
+--     recipe post (classID 9) whose buyout or bid isn't whole silver answers
 --     AUCTION_HOUSE_SHOW_ERROR(DatabaseError), "Internal auction error" (Forever, in the game's
---     own window too: seen in game); any other single item (a Silver Rod: a player posted one
---     at 4s 50c in the game's window) and a commodity take copper. Deposits:
+--     own window too: seen in game); gear (armor up at 1g 6s 69c), any other single item (a
+--     Silver Rod: a player posted one at 4s 50c in the game's window) and a commodity take copper. Deposits:
 --     vendorSell (or 1) x qty x duration, at least 1 (a GUESS at the formula: only its existence matters).
 --     QueryOwnedAuctions(sorts) answers OWNED_AUCTIONS_UPDATED; GetOwnedAuctionInfo(i) is the docs'
 --     OwnedAuctionInfo (status 0 active, 1 sold). CancelAuction(id) (hardware-only, throttled) on an
@@ -877,7 +877,7 @@ local function install()
         end
     end
 
-    -- Forever's answer (a single item still takes whole silver only: postAnswer).
+    -- Forever's answer (a recipe still takes whole silver only: postAnswer).
     def("SupportsCopperValues", function() return true end)
 
     -- The docs' CloseAuctionHouse: closes the window like the player does.
@@ -1298,7 +1298,7 @@ local function install()
     local function postAnswer(kind, loc, dur, qty, price, bid)
         local it, bag, slot = slotOf(loc)
         local classID = it and C_Item and C_Item.GetItemInfo and select(12, C_Item.GetItemInfo(it.itemID))
-        local whole = classID == 2 or classID == 4 or classID == 9
+        local whole = classID == 9
         if kind == "item" and whole and (price % 100 ~= 0 or (bid and bid % 100 ~= 0)) then
             if qty > 1 then fire("AUCTION_MULTISELL_FAILURE") end
             fire("AUCTION_HOUSE_SHOW_ERROR", AHW.DATABASE_ERROR)
