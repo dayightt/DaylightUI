@@ -25,7 +25,7 @@ DUI.PatchNotes = {
         { "Bags", "An item that arrives before the game has its picture, like one taken from the mailbox, no longer sits as an empty square under Recent" },
         { "Trainers", "A recipe's tooltip at a profession trainer shows the item it makes, not the WoW logo" },
         { "Quests", "The tops of the letters in the tracker's section headings are no longer cut off" },
-        { "Character window", "A title that goes after your name, like "of the Gelkis", shows after it again instead of in front" },
+        { "Character window", "A title that goes after your name, like 'of the Gelkis', shows after it again instead of in front" },
         { "Unit frames", "Your cast bar no longer looks full before the cast is done: the bars under the player frame now fill right up to their slanted end, and so do the swing timer and the Ribbon style's power line" },
         { "Loot rolls", "A loot roll card no longer stays stuck on screen after your group breaks up" },
         { "Swing timer", "Stays up while you're auto-attacking, even when a swing is late because your target stepped out of reach" },
