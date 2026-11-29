@@ -12,7 +12,7 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
-    { version = "2.5", date = "2026-11-29", summary = "Pick how names are written, mark your target on the minimap, see heal absorbs, and an Auction House and profession window that work like the game's own.", new = {
+    { version = "2.5.1", date = "2026-11-29", summary = "Pick how names are written, mark your target on the minimap, see heal absorbs, and an Auction House and profession window that work like the game's own.", new = {
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
         { "Minimap", "Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)" },
         { "Unit frames", "Heal absorbs show as red stripes over the end of the health, and your own incoming heals can have a color of their own (thanks Pinno)" },

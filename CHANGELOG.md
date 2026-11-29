@@ -1,4 +1,4 @@
-# DaylightUI 2.5
+# DaylightUI 2.5.1
 
 Pick how names are written, mark your target on the minimap, see heal absorbs, and an Auction House and profession window that work like the game's own.
 
