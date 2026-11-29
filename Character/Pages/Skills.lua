@@ -146,8 +146,12 @@ function Skills.Weapon(s)
     -- Glancing blows (melee only). The game's own pane calls these two; they aren't in its API docs.
     if not ranged and type(GetGlancingBlowChance) == "function" and type(GetGlancingBlowPenalty) == "function" then
         local defense = Skills.BOSS_LEVEL * Skills.PER_LEVEL
-        out.glance = GetGlancingBlowChance(skill, defense) * 100
-        out.penalty = GetGlancingBlowPenalty(skill, defense) * 100
+        local chance, penalty = GetGlancingBlowChance(skill, defense), GetGlancingBlowPenalty(skill, defense)
+        -- In a fight these come back secret: no math on them, so the pane leaves the Glancing line out
+        -- until combat ends and the page redraws.
+        if not DUI.IsSecret(chance) and not DUI.IsSecret(penalty) then
+            out.glance, out.penalty = chance * 100, penalty * 100
+        end
     end
     return out
 end
