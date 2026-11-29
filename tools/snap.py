@@ -274,7 +274,8 @@ class Snap:
             mw, mh = max(1, mb[2] - mb[0]), max(1, mb[3] - mb[1])
             a = src.getchannel("A")
             ma = (a if a.getextrema() != (255, 255) else src.convert("L")).resize((mw, mh), Image.BILINEAR)
-            full = clamp_place(ma, mb, box, (m.get("wrap") or "CLAMP").upper() == "CLAMP")
+            wrap = (m.get("wrap") or "CLAMP").upper()
+            full = clamp_place(ma, mb, box, wrap == "CLAMP", wrap == "CLAMPTOWHITE")
             img.putalpha(ImageChops.multiply(img.getchannel("A"), full))
         return img
 
@@ -382,10 +383,11 @@ class Snap:
         return canvas.convert("RGB")
 
 
-def clamp_place(ma, mb, box, clamp):
-    """The mask ma (placed at image box mb) over the region at box: a region-sized L image."""
+def clamp_place(ma, mb, box, clamp, white=False):
+    """The mask ma (placed at image box mb) over the region at box: a region-sized L image.
+    Outside the mask: its edges carried on (clamp), white (CLAMPTOWHITE) or black."""
     w, h = box[2] - box[0], box[3] - box[1]
-    out = Image.new("L", (w, h), 0)
+    out = Image.new("L", (w, h), 255 if white else 0)
     ox, oy = mb[0] - box[0], mb[1] - box[1]
     if not clamp:
         out.paste(ma, (ox, oy))
