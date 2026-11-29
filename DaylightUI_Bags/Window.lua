@@ -1684,6 +1684,9 @@ function ns.Build(mod)
     -- How many currencies the footer has room for: the character window's
     -- "Show in the backpack" switch stops there, as the game's does for its bag.
     DUI.BagCurrencyMax = ns.Currency.MAX
+    -- Another window shows an item in the bag (the profession window's See in bag,
+    -- the game's reagent menu on a controller): the bag opens with its name searched.
+    DUI.BagsShowItem = function(name) ns.OpenClose.ShowItem(name) end
     DUI.AfterCombat(function()
         local f = bagWindow()
         if ns.Slots then ns.Slots.Create(f) end

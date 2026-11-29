@@ -148,6 +148,19 @@ function OC.Hold()
     return true
 end
 
+-- Open this bag, held like the bank's (OC.Hold) when the game has none open, with
+-- an item's name in its search. The search empties again when the bag closes.
+function OC.ShowItem(name)
+    if type(name) ~= "string" or not ns.window then return end
+    local function search()
+        local f = ns.window
+        if f:IsShown() and f.search then f.search:SetText(name) end
+    end
+    if ns.window:IsShown() then return search() end
+    OC.Hold()
+    C_Timer.After(0, search)   -- OC.Follow shows it on the next frame
+end
+
 -- What a game open/close/toggle call means for a bag held open by OC.Hold: an
 -- open hands it to the game, a close or a toggle closes it (the player sees it
 -- open, so a toggle means close). CloseAllBags(frame) only closes what that frame

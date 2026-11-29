@@ -56,11 +56,40 @@ local function itemTip(b)
     GameTooltip:Show()
 end
 
--- A click on a material you can make picks its recipe.
+-- A click on a material you can make picks its recipe. Shift-click with no chat box
+-- open (nothing took the link) searches the list for it, as the game's does.
 local function matClick(b)
     local m = b.spec and b.spec.mat
-    local id = m and Recipe.MakerOf(m.itemID)
+    if not m then return end
+    if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
+        if m.name then ns.List.SearchFor(m.name) end
+        return
+    end
+    local id = Recipe.MakerOf(m.itemID)
     if id then ns.Window.Select(id) end
+end
+
+-- A material's controller menu (the game's Y on a reagent): See in bag, Search the
+-- Auction House while it's open, Share.
+local function matMenu(b)
+    local m = b.spec and b.spec.mat
+    if not m then return end
+    local keys, values = {}, {}
+    if DUI.BagsShowItem and m.name then
+        keys[#keys + 1] = "bag"
+        values.bag = CONTEXT_ACTION_LABEL_SEE_IN_BAG or L["See in bag"]
+    end
+    if DUI.AuctionHouseSearch and DUI.AuctionHouseShown and DUI.AuctionHouseShown() and m.name then
+        keys[#keys + 1] = "ah"
+        values.ah = BUTTON_LAG_AUCTIONHOUSE or L["Auction House"]
+    end
+    keys[#keys + 1] = "share"
+    values.share = SOCIAL_SHARE_TEXT or L["Share"]
+    DUI.Widgets.OpenMenu(b, keys, values, nil, function(k)
+        if k == "bag" then DUI.BagsShowItem(m.name)
+        elseif k == "ah" then DUI.AuctionHouseSearch(m.name)
+        else DUI.Pad.Share(itemLink(m.itemID), b) end
+    end)
 end
 
 local function resultTip(b)
@@ -496,6 +525,26 @@ function Recipe.WatchCooldown(r, line)
     end)
 end
 
+-- Walking up to an anvil or a fire sends no event, so the game's crafting page checks
+-- its requirements every 0.75 s while shown. This does the same only while the shown
+-- recipe has requirements, and reads the list again when one turns met or unmet.
+Recipe.REQ_TICK = 0.75
+
+function Recipe.WatchRequirements(r, has)
+    local token = {}
+    Recipe.reqWatch = token
+    if not (has and C_Timer) then return end
+    local was = ns.Data.MissingRequirement(r.id)
+    local function look()
+        if Recipe.reqWatch ~= token or ns.Make.recipe ~= r then return end
+        local pane = Recipe.pane
+        if not (pane and pane:IsVisible()) then return end
+        if ns.Data.MissingRequirement(r.id) ~= was then return ns.List.Soon(0) end
+        C_Timer.After(Recipe.REQ_TICK, look)
+    end
+    C_Timer.After(Recipe.REQ_TICK, look)
+end
+
 function Recipe.Build(pane)
     Recipe.pane = pane
     pane.stack = Win.Parts.Stack(pane, { top = 12, bottom = ns.Make.FOOT })
@@ -522,10 +571,14 @@ function Recipe.Fill(pane, r, keepScroll)
     local name = type(q) == "number" and { Win.Parts.QualityColor(q) } or INK.TITLE
     local count = r.count > 0 and string.format(L["You can make %d"], r.count) or (not r.free and L["Missing materials"]) or ""
     s:Line({ recipe = r, icon = r.icon, text = r.name, color = name,
-        sub = ns.Data.SkillWords(r.difficulty), subColor = ns.Data.Color(r.difficulty),
+        sub = ns.Data.SkillWords(r.difficulty, r.skillUps), subColor = ns.Data.Color(r.difficulty),
         value = count, valueColor = r.count > 0 and { Style.Accent() } or INK.LABEL, tooltip = resultTip,
         link = function() return ns.Data.ResultLink(r) end })
     Recipe.Acts(s, r)
+    -- A recipe the game won't let you make: its reason, where the cooldown goes.
+    if r.disabled and r.disabledWhy then
+        s:Text(r.disabledWhy, { color = INK.BAD, size = Style.SIZE.small, gap = 8 })
+    end
     local cd = Recipe.CooldownWords(r.id)
     pane.cooldown = cd and s:Text(cd, { color = INK.TEXT, size = Style.SIZE.small, gap = 8 }) or nil
     Recipe.WatchCooldown(r, pane.cooldown)
@@ -542,12 +595,13 @@ function Recipe.Fill(pane, r, keepScroll)
             local short = m.have < m.need
             items[#items + 1] = { mat = m, name = m.name or "", texture = m.icon, quality = m.quality, nameColor = INK.VALUE,
                 sub = string.format(L["%d / %d"], m.have, m.need), subColor = short and INK.BAD or INK.GOOD,
-                tooltip = itemTip, onClick = matClick, link = function() return itemLink(m.itemID) end }
+                tooltip = itemTip, onClick = matClick, onMenu = matMenu, link = function() return itemLink(m.itemID) end }
         end
         s:Items(items)
     end
     local req = requires(r.id)
     if req then s:Text(req, { color = INK.TEXT, size = Style.SIZE.small, gap = 12 }) end
+    Recipe.WatchRequirements(r, req ~= nil)
     Recipe.Profit(s, r)
     pane.pieces = s:End()
     s:ScrollTo(at)

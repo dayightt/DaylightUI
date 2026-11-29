@@ -1653,8 +1653,11 @@ local function button(foot, i)
     if b then return b end
     b = DUI.Widgets.Button(foot.frame, "", 28)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    -- An off button still hovers, so its tip can say why it's off (the game's
+    -- Create button does).
+    b:SetMotionScriptsWhileDisabled(true)
     -- spec.tip() adds DUI.Tips rows for a hover (what it does, a second action on
-    -- right-click), drawn again on each hover so a cost stays current.
+    -- right-click, why it's off), drawn again on each hover so a cost stays current.
     b:HookScript("OnEnter", function(self)
         local spec = self.spec
         if not (spec and spec.tip and GameTooltip) then return end

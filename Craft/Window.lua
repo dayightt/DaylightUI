@@ -351,10 +351,27 @@ local function showRecipe(page, keep)
     ns.Recipe.Fill(page.recipe, id and data and data.byID[id] or nil, keep)
 end
 
+-- A recipe the game asked to open (OPEN_RECIPE_RESPONSE, from the tracker's click),
+-- taken once the list that holds it is in, as the game's frame waits for its list.
+-- Returns its id when the list has it.
+local function wanted()
+    local id, data = Craft.wanted, ns.List.data
+    if not (id and data and data.prof and data.byID[id]) or ns.Data.Changing() then return nil end
+    Craft.wanted = nil
+    return id
+end
+
 local function fill(page)
     page.list:SetWidth(Craft.ListWidth((Craft.Size())))   -- grip size (Win.Resizable)
     ns.List.Fill(page.list)
     local prof = ns.List.data.prof
+    local want = wanted()
+    if want then
+        Craft.picked[prof.id] = want
+        ns.List.PaintPick(want)
+        local line = ns.List.lines and ns.List.lines[want]
+        if line and line:IsShown() then page.list.stack:Reveal(line) end
+    end
     if prof and not Craft.Picked() then
         Craft.picked[prof.id] = ns.List.First()
         ns.List.PaintPick(Craft.picked[prof.id])
@@ -389,6 +406,8 @@ function Craft.Refreshed()
     if not (page and Win.IsOpen(f)) then return end
     local prof = ns.List.data.prof
     if prof and prof.id ~= Craft.shown then return Craft.Refill() end
+    local want = wanted()
+    if want then Craft.Select(want) end
     header(f, prof)
     showRecipe(page, true)
     Craft.TellState()
@@ -945,6 +964,17 @@ function Craft.Build(mod)
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", Craft.Unpin)
     DUI.RegisterEvent("TRADE_SKILL_SHOW", function() C_Timer.After(0, Craft.TradeSkillShown) end)
     DUI.RegisterEvent("TRADE_SKILL_LIST_UPDATE", function() C_Timer.After(0, Craft.Settled) end)
+    DUI.RegisterEvent("OPEN_RECIPE_RESPONSE", function(_, recipeID)
+        if DUI.IsSecret(recipeID) or type(recipeID) ~= "number" then return end
+        Craft.wanted = recipeID
+        -- Already open on its profession: pick it now. Otherwise the list it comes
+        -- with takes it (fill, Craft.Refreshed).
+        C_Timer.After(0, function()
+            if not Win.IsOpen(f) or ns.Data.Changing() then return end
+            local want = wanted()
+            if want then Craft.Select(want) end
+        end)
+    end)
     -- A skill point can arrive without a list update, so re-read the skill for the header.
     DUI.RegisterEvent("SKILL_LINES_CHANGED", function()
         if not Win.IsOpen(f) then return end

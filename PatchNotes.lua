@@ -22,6 +22,11 @@ DUI.PatchNotes = {
         { "Auction House", "Drop an item from your bags on the window to sell it, right-clicks in the game's own bags work too, Tab moves between the boxes, and selling several pieces of gear counts them and can be stopped" },
         { "Auction House", "Gear can be posted for copper, like in the game's own window, instead of being rounded up to whole silver" },
         { "Auction House", "Post turns off and says why when you can't pay the deposit, a soft sound plays when a purchase or post goes through, opening no longer plays two sounds, filters and sorting are kept after a reload, and holding Ctrl over an item shows the try-on cursor" },
+        { "Professions", "Create stays off until you're at the anvil or fire a recipe needs, and hovering it says why it can't be made" },
+        { "Professions", "Search by a material's name or by item level (like 50-60 or ~45), Shift-click an item into the search, and Shift-click a material to find what uses it" },
+        { "Professions", "Clicking a tracked recipe opens the window on that recipe; Shift-click links it or stops tracking, and right-click can open it" },
+        { "Professions", "Recipes show their own Create words, how many skill points an orange one gives, and why one the game locks can't be made" },
+        { "Controller", "In the profession window, Y on a recipe can share it, and Y on a material can find it in your bags, search the Auction House or share it" },
     }, changed = {
         { "Windows", "Smoother everywhere: the highlight slides to the row you pick, a tab's underline slides over to the tab you click, counts like quest kills and free bag slots roll to their new number, new titles lift in, and settings that appear open up gently" },
     } },

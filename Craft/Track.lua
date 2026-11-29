@@ -76,7 +76,8 @@ local function headTip(b)
     Tips.Clear()
     Tips.Title(b.recipe and b.recipe.name or "")
     Tips.Hint(L["Click: open the recipe"])
-    Tips.Hint(L["Right-click: stop tracking"])
+    Tips.Hint(L["Shift-click: link it, or stop tracking"])
+    Tips.Hint(L["Right-click: more"])
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
 end
@@ -90,6 +91,34 @@ end)
 
 local function hideTip(b)
     if GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+end
+
+-- A click, the game's tracker's way (OnBlockHeaderClick): Shift links the recipe
+-- while a chat box is open, Shift without one stops tracking it, else it opens.
+function Track.Click(r)
+    local mod = type(IsModifiedClick) == "function" and IsModifiedClick
+    local U = type(ChatFrameUtil) == "table" and ChatFrameUtil or nil
+    if mod and mod("CHATLINK") and U and type(U.GetActiveWindow) == "function" and U.GetActiveWindow() then
+        local link = call("GetRecipeLink", r.id)
+        if type(link) == "string" and type(U.InsertLink) == "function" then U.InsertLink(link) end
+        return
+    end
+    if mod and mod("RECIPEWATCHTOGGLE") then return Track.Set(r.id, false) end
+    call("OpenRecipe", r.id)
+end
+
+-- Right-click: View Recipe (while the spell is known) and Untrack.
+function Track.Menu(owner, r)
+    local keys, values = {}, {}
+    local SB = C_SpellBook
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
+    if SB and type(SB.IsSpellInSpellBook) == "function" and SB.IsSpellInSpellBook(r.id, bank, false) == true then
+        keys[1], values.view = "view", PROFESSIONS_TRACKING_VIEW_RECIPE or L["View Recipe"]
+    end
+    keys[#keys + 1], values.untrack = "untrack", PROFESSIONS_UNTRACK_RECIPE or L["Untrack"]
+    DUI.Widgets.OpenMenu(owner, keys, values, nil, function(k)
+        if k == "view" then call("OpenRecipe", r.id) else Track.Set(r.id, false) end
+    end, nil, { atCursor = true })
 end
 
 local function makeHead()
@@ -111,12 +140,8 @@ local function makeHead()
         local r = self.recipe
         if not r then return end
         if DUI.Sound then DUI.Sound.Play("click") end
-        if button == "RightButton" then
-            DUI.Widgets.OpenMenu(self, { "untrack" }, { untrack = PROFESSIONS_UNTRACK_RECIPE or L["Untrack"] }, nil,
-                function() Track.Set(r.id, false) end, nil, { atCursor = true })
-        else
-            call("OpenRecipe", r.id)
-        end
+        if button == "RightButton" then return Track.Menu(self, r) end
+        Track.Click(r)
     end)
     return b
 end

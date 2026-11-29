@@ -172,7 +172,7 @@ T.test("api windows: recipe lines are frames of their own, by recipe id", functi
     T.truthy(API.Attach(row), "a holder on a line")
     T.truthy(#only(log, "FrameStyled", "craftrow") >= 4)
     -- A search: the hidden lines let go.
-    stub.craft.List.Search("bolt")
+    stub.craft.List.Search("linen")
     frame(3)
     T.isnil(API.GetCraftRow(101), "hidden by the search")
     T.truthy(API.GetCraftRow(104))

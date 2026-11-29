@@ -646,3 +646,12 @@ ns.RegisterEvent("ITEM_LOCK_CHANGED", function(_, bag, slot) Main.TakeGameSell(b
 -- The key binding (Bindings.xml): Post or Cancel the next one.
 _G.BINDING_NAME_DAYLIGHTUI_AH_ACT = L["Auction House: post or cancel the next one"]
 DUI.AuctionHouseKey = Main.Key
+
+-- Other windows search the Auction House while this window is up (the profession
+-- window's material menu, as the game's reagent menu does on a controller).
+DUI.AuctionHouseShown = function() return Main.IsOpen() and Main.Docked() end
+DUI.AuctionHouseSearch = function(text)
+    if not (DUI.AuctionHouseShown() and type(text) == "string" and text ~= "") then return end
+    if Main.frame.tab ~= "buy" then Main.ShowTab("buy") end
+    ns.BuyPage.Submit(text, true)
+end

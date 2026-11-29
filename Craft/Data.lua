@@ -162,6 +162,7 @@ end
 -- of what it makes. Enchants make no item, so they stay white like on the recipe page,
 -- and so do uncached items until their info arrives.
 function Data.NameColor(recipe, rarity)
+    if recipe.disabled then return DUI.Style.INK.OFF end   -- can't be made: the game's lock
     if not rarity then return Data.Color(recipe.difficulty) end
     local q = Data.OutputQuality(recipe.id)
     if type(q) == "number" then return { DUI.Win.Parts.QualityColor(q) } end
@@ -169,8 +170,12 @@ function Data.NameColor(recipe, rarity)
 end
 
 -- Difficulty label (the recipe's top line).
-function Data.SkillWords(difficulty)
-    if difficulty == Data.OPTIMAL then return L["Always a skill point"] end
+-- n: skill points an orange recipe gives (numSkillUps; the game shows more than one).
+function Data.SkillWords(difficulty, n)
+    if difficulty == Data.OPTIMAL then
+        if type(n) == "number" and n > 1 then return string.format(L["Always %d skill points"], n) end
+        return L["Always a skill point"]
+    end
     if difficulty == Data.MEDIUM then return L["Usually a skill point"] end
     if difficulty == Data.EASY then return L["Sometimes a skill point"] end
     return L["No skill points"]
@@ -294,6 +299,15 @@ function Data.ResultLink(recipe)
     return nil
 end
 
+-- The made item's level (GetItemInfo's fourth answer), for the search's level
+-- range; nil for an enchant or an item not loaded yet.
+function Data.OutputLevel(id)
+    local item = Data.OutputItem(id)
+    if not (item and C_Item and type(C_Item.GetItemInfo) == "function") then return nil end
+    local _, _, _, level = C_Item.GetItemInfo(item)
+    return num(level)
+end
+
 -- How many one craft makes, on average (some make 1 to 3).
 function Data.Yield(id)
     local s = schematic(id)
@@ -381,6 +395,29 @@ function Data.CanMake(recipe)
     return type(recipe) == "table" and (recipe.count > 0 or recipe.free == true)
 end
 
+-- Whether something the recipe requires (an anvil, a fire) is missing right now.
+-- Read on each call: walking away from the fire changes it with no list event.
+function Data.MissingRequirement(id)
+    local list = call("GetRecipeRequirements", id)
+    if type(list) ~= "table" then return false end
+    for _, req in ipairs(list) do
+        if type(req) == "table" and req.met == false then return true end
+    end
+    return false
+end
+
+-- Why a recipe can't be made now, in the game's words and its order
+-- (ValidateCraftRequirements), or nil when it can. A disabled recipe shows its own
+-- reason elsewhere, so its answer is an empty string.
+function Data.WhyNot(recipe)
+    if type(recipe) ~= "table" then return "" end
+    if recipe.disabled then return "" end
+    if Data.Waiting(recipe.id) then return PROFESSIONS_RECIPE_COOLDOWN or L["On cooldown"] end
+    if Data.MissingRequirement(recipe.id) then return PROFESSIONS_MISSING_REQUIREMENT or L["Missing requirement"] end
+    if not Data.CanMake(recipe) then return PROFESSIONS_INSUFFICIENT_REAGENTS or L["Missing materials"] end
+    return nil
+end
+
 -- Everything the list needs: { prof, sections = { { id, name, order, recipes } }, byID }.
 -- Sections in the game's category order, recipes in the game's list order.
 function Data.Read()
@@ -395,7 +432,10 @@ function Data.Read()
             local mats = Data.Materials(id)
             local recipe = { id = id, name = str(r.name) or "", icon = r.icon, link = str(r.hyperlink), favorite = r.favorite == true,
                 difficulty = num(r.relativeDifficulty) or Data.TRIVIAL, skillUps = num(r.numSkillUps) or 0,
-                canSkillUp = r.canSkillUp ~= false, enchant = r.isEnchantingRecipe == true, verb = str(r.alternateVerb),
+                canSkillUp = r.canSkillUp ~= false, enchant = r.isEnchantingRecipe == true,
+                -- The recipe's own word first, then the profession's (ValidateControls).
+                verb = str(r.abilityVerb) or str(r.alternateVerb), allVerb = str(r.abilityAllVerb),
+                disabled = r.disabled == true, disabledWhy = str(r.disabledReason),
                 count = num(call("GetCraftableCount", id)) or 0, mats = mats, sub = Data.MaterialsLine(mats),
                 free = call("HasNoReagentCost", id) == true }
             local cat = num(r.categoryID) and category(r.categoryID, cats) or nil

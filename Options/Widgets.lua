@@ -1560,7 +1560,34 @@ function W.Input(parent, opts)
     e:SetScript("OnEscapePressed", function(self)
         if opts.search and (self:GetText() or "") ~= "" then self:SetText("") else self:ClearFocus() end
     end)
+    if opts.itemNames then W.TakeItemNames(e) end
     return e
+end
+
+-- A box that takes an item's name when one is Shift-clicked while it has the
+-- focus, the way the game's profession search does (ChatFrameUtil.InsertLink checks
+-- its own box first). The game only knows its own box, so Daylight UI follows
+-- HandleModifiedItemClick, which every item click (bags, chat, our lists) goes
+-- through, with a post-hook: the game's click runs first and untouched.
+local nameBoxes
+function W.TakeItemNames(box)
+    if not nameBoxes then
+        nameBoxes = {}
+        if type(HandleModifiedItemClick) == "function" then
+            hooksecurefunc("HandleModifiedItemClick", function(link)
+                if type(link) ~= "string" or DUI.IsSecret(link) or not string.find(link, "item:", 1, true) then return end
+                if not (type(IsModifiedClick) == "function" and IsModifiedClick("CHATLINK")) then return end
+                for b in pairs(nameBoxes) do
+                    if b:IsVisible() and b:HasFocus() then
+                        local name = C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(link)
+                        if type(name) == "string" and not DUI.IsSecret(name) then b:SetText(name) end
+                        return
+                    end
+                end
+            end)
+        end
+    end
+    nameBoxes[box] = true
 end
 
 -- An amount of money to type: gold, silver and copper boxes in a row, each with

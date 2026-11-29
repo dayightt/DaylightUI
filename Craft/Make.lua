@@ -52,10 +52,18 @@ local function verb(r)
     return r.verb or CREATE_PROFESSION or L["Create"]
 end
 
-local function allWords(n, enchant)
+local function allWords(n, enchant, own)
     local fmt = PROFESSIONS_CREATE_ALL_FORMAT or "%s [%d]"
-    local word = enchant and PROFESSIONS_ENCHANT_ALL or PROFESSIONS_CREATE_ALL
+    local word = enchant and PROFESSIONS_ENCHANT_ALL or own or PROFESSIONS_CREATE_ALL
     return string.format(fmt, word or (enchant and L["Enchant all"]) or L["Create all"], n)
+end
+
+-- Why Create is off, on its hover in the bad color (the game's
+-- SetCreateButtonTooltipText).
+local function whyTip(r)
+    local why = ns.Data.WhyNot(r)
+    if not why or why == "" then return nil end
+    return function() DUI.Tips.Text(why, Style.INK.BAD) end
 end
 
 -- Enchant target item
@@ -218,13 +226,13 @@ end
 
 function Make.Create()
     local r = Make.recipe
-    if not ns.Data.CanMake(r) then return end
+    if ns.Data.WhyNot(r) ~= nil then return end
     Make.Start(r, Make.Many(r) and (Make.amount or 1) or 1)
 end
 
 function Make.CreateAll()
     local r = Make.recipe
-    if not r or r.count < 2 or not Make.Many(r) then return end
+    if not r or r.count < 2 or not Make.Many(r) or ns.Data.WhyNot(r) ~= nil then return end
     Make.Start(r, r.count)
 end
 
@@ -381,12 +389,12 @@ end
 function Make.PadKeys(f)
     local function can(n)
         local r = Make.recipe
-        return r ~= nil and not Make.state and (r.count >= n or (n == 1 and ns.Data.CanMake(r))) and not ns.Data.Waiting(r.id)
+        return r ~= nil and not Make.state and (r.count >= n or n == 1) and ns.Data.WhyNot(r) == nil
     end
     f.padKeys = f.padKeys or {}
     table.insert(f.padKeys, { key = "X", label = function() return Make.recipe and verb(Make.recipe) or L["Create"] end,
         run = function() Make.Create() end, when = function() return can(1) end,
-        hold = { label = function() return allWords(Make.recipe.count, Make.recipe.enchant) end,
+        hold = { label = function() return allWords(Make.recipe.count, Make.recipe.enchant, Make.recipe.allVerb) end,
                  run = function() Make.CreateAll() end,
                  when = function() return can(2) and Make.Many(Make.recipe) end } })
 end
@@ -404,10 +412,11 @@ function Make.Paint(r)
         return
     end
     local many = Make.Many(r)
-    local waiting = ns.Data.Waiting(r.id)
-    local list = { { text = verb(r), primary = true, off = not ns.Data.CanMake(r) or waiting, onClick = Make.Create } }
+    local blocked = ns.Data.WhyNot(r) ~= nil
+    local tip = whyTip(r)
+    local list = { { text = verb(r), primary = true, off = blocked, onClick = Make.Create, tip = tip } }
     if many then
-        list[2] = { text = allWords(r.count, r.enchant), off = r.count < 2 or waiting, onClick = Make.CreateAll }
+        list[2] = { text = allWords(r.count, r.enchant, r.allVerb), off = blocked or r.count < 2, onClick = Make.CreateAll, tip = tip }
     end
     foot:Set(list)
     Make.box = Make.box or amountBox(foot)

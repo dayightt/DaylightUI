@@ -1137,15 +1137,22 @@ local function stateFont(b, over)
     fs.__textColor = { c[1], c[2], c[3], c[4] or 1 }
 end
 -- The mouse onto a button and off it: its state's font first, then its script.
+-- The client runs a disabled button's OnEnter and OnLeave only after
+-- SetMotionScriptsWhileDisabled(true) (SimpleButtonAPI).
+local function motionOff(b) return b.__disabled == true and not b.__motionWhileDisabled end
+function Widget:SetMotionScriptsWhileDisabled(on) self.__motionWhileDisabled = on and true or nil end
+function Widget:GetMotionScriptsWhileDisabled() return self.__motionWhileDisabled == true end
 function stub.MouseEnter(b)
     b.__over = true
     stateFont(b, true)
+    if motionOff(b) then return end
     local fn = b.__scripts and b.__scripts.OnEnter
     if fn then fn(b) end
 end
 function stub.MouseLeave(b)
     b.__over = nil
     stateFont(b, false)
+    if motionOff(b) then return end
     local fn = b.__scripts and b.__scripts.OnLeave
     if fn then fn(b) end
 end

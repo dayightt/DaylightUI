@@ -25,7 +25,7 @@ View.ITEM_WAIT = 0.2   -- s to let item info settle before re-reading the list
 local function open() return View.frame ~= nil and Win.IsOpen(View.frame) end
 
 local function keep(recipe)
-    return not View.filter or string.find(string.lower(recipe.name), View.filter, 1, true) ~= nil
+    return not View.filter or ns.List.Matches(recipe, View.filter)
 end
 
 -- Click: only the modified clicks of the player's own list (no tracking of
@@ -101,8 +101,8 @@ local function build(page)
     page.bar = W.Bar(page, W.BAR_H)
     page.bar:SetPoint("TOPLEFT", page, "TOPLEFT", View.EDGE, -View.BAR_Y)
     page.bar:SetPoint("TOPRIGHT", page, "TOPRIGHT", -View.EDGE, -View.BAR_Y)
-    page.search = W.Input(page, { search = true, hint = SEARCH or L["Search"], onChange = function(t)
-        View.filter = (type(t) == "string" and t ~= "") and string.lower(t) or nil
+    page.search = W.Input(page, { search = true, itemNames = true, hint = SEARCH or L["Search"], onChange = function(t)
+        View.filter = ns.List.ParseSearch(t)
         View.Render()
     end })
     page.search:SetPoint("TOPLEFT", page, "TOPLEFT", View.EDGE, -View.SEARCH_Y)

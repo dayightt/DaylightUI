@@ -23,7 +23,7 @@ List.TOP = 76         -- height of search and chips
 List.SEARCH_Y = 10    -- search row (Rarity colors beside it)
 List.CHIPS_Y = 46     -- chip row (a second row below when Slot doesn't fit)
 List.EVENTS = { "TRADE_SKILL_LIST_UPDATE", "BAG_UPDATE_DELAYED", "NEW_RECIPE_LEARNED", "GET_ITEM_INFO_RECEIVED",
-    "TRADE_SKILL_FAVORITES_CHANGED", "TRACKED_RECIPE_UPDATE" }
+    "TRADE_SKILL_FAVORITES_CHANGED", "TRACKED_RECIPE_UPDATE", "PLAYER_TALENT_UPDATE" }
 List.ITEM_WAIT = 0.2  -- s to let item info settle before re-reading the list
 
 
@@ -108,12 +108,44 @@ local function byProfit(list)
     end)
 end
 
+-- The search, read the game's way (Professions.OnRecipeListSearchTextChanged): "~N"
+-- is the made item's level N give or take 2, "A-B" or a lone number a level range;
+-- anything else a word in the recipe's name or one of its materials' names.
+function List.ParseSearch(text)
+    if type(text) ~= "string" or text == "" then return nil end
+    local approx = text:match("^~(%d+)")
+    local lo, hi
+    if approx then
+        lo, hi = tonumber(approx) - 2, tonumber(approx) + 2
+    else
+        local a, b = text:match("^(%d+)%s*-*%s*(%d*)$")
+        if a then lo, hi = tonumber(a), tonumber(b ~= "" and b or a) end
+    end
+    if lo then
+        lo = math.max(1, math.min(10000, lo))
+        hi = math.max(1, math.min(10000, math.max(lo, hi)))
+        return { lo = lo, hi = hi }
+    end
+    return { word = string.lower(text) }
+end
+
+function List.Matches(recipe, want)
+    if want.lo then
+        local level = ns.Data.OutputLevel(recipe.id)
+        return level ~= nil and level >= want.lo and level <= want.hi
+    end
+    if string.find(string.lower(recipe.name), want.word, 1, true) then return true end
+    for _, m in ipairs(recipe.mats or {}) do
+        if m.name and string.find(string.lower(m.name), want.word, 1, true) then return true end
+    end
+    return false
+end
+
 local function keep(recipe)
     if List.chipOn.skill and not ns.Data.SkillsUp(recipe) then return false end
     if List.chipOn.mats and not ns.Data.CanMake(recipe) then return false end
     if List.slot and not (List.inSlot and List.inSlot[recipe.id]) then return false end
-    local want = List.filter
-    if want and not string.find(string.lower(recipe.name), want, 1, true) then return false end
+    if List.filter and not List.Matches(recipe, List.filter) then return false end
     return true
 end
 
@@ -127,6 +159,12 @@ local function tooltip(b)
         GameTooltip:SetRecipeResultItem(r.id)
     elseif r.link and type(GameTooltip.SetHyperlink) == "function" then
         GameTooltip:SetHyperlink(r.link)
+    end
+    -- A recipe the game won't let you make says why (the game's lock icon).
+    if r.disabled and r.disabledWhy then
+        DUI.Tips.Clear()
+        DUI.Tips.Text(r.disabledWhy, Style.INK.BAD)
+        DUI.Tips.Flush(GameTooltip)
     end
     GameTooltip:Show()
     return ns.Data.ResultLink(r)   -- Shift compares the made item
@@ -148,9 +186,16 @@ function List.Menu(b)
         keys[#keys + 1] = "track"
         values.track = T.Is(r.id) and (PROFESSIONS_UNTRACK_RECIPE or L["Untrack"]) or (PROFESSIONS_TRACK_RECIPE or L["Track Recipe"])
     end
+    -- A controller has no Shift: its menu shares the recipe too (the game's Y).
+    if DUI.Pad and DUI.Pad.On() then
+        keys[#keys + 1] = "share"
+        values.share = SOCIAL_SHARE_TEXT or L["Share"]
+    end
     if #keys == 0 then return end
     DUI.Widgets.OpenMenu(b, keys, values, nil, function(k)
-        if k == "favorite" then List.Favorite(r, not r.favorite) else T.Set(r.id, not T.Is(r.id)) end
+        if k == "favorite" then List.Favorite(r, not r.favorite)
+        elseif k == "share" then DUI.Pad.Share(ns.Data.RecipeLink(r), b)
+        else T.Set(r.id, not T.Is(r.id)) end
     end, nil, { atCursor = true })
 end
 
@@ -362,8 +407,15 @@ function List.First()
 end
 
 function List.Search(text)
-    List.filter = (type(text) == "string" and text ~= "") and string.lower(text) or nil
+    List.filter = List.ParseSearch(text)
     List.Render(List.pane)
+end
+
+-- Put words in the search box (a material Shift-clicked), searching at once.
+function List.SearchFor(text)
+    local box = List.pane and List.pane.search
+    if box then box:SetText(text) end
+    List.Search(text)
 end
 
 local function chip(pane, key, text, x)
@@ -401,7 +453,7 @@ end
 -- The list side of the page (pane: a frame on the page's left, List.W wide).
 function List.Build(pane)
     List.pane = pane
-    local box = DUI.Widgets.Input(pane, { search = true, hint = SEARCH or L["Search"],
+    local box = DUI.Widgets.Input(pane, { search = true, itemNames = true, hint = SEARCH or L["Search"],
         onChange = function(t) List.Search(t) end })
     pane.rarity = rarityChip(pane)
     box:SetPoint("TOPLEFT", pane, "TOPLEFT", List.EDGE, -List.SEARCH_Y)

@@ -91,6 +91,8 @@ end
 
 PW.CATEGORIES = { [10] = { name = "Materials", uiOrder = 5 }, [11] = { name = "Cloth Armor", uiOrder = 10 },
                   [20] = { name = "Everyday Meals", uiOrder = 10 } }
+-- The made items' levels (GetItemInfo's fourth answer), for the search's level range.
+PW.LEVELS = { [7048] = 45, [4344] = 10, [4305] = 15, [2996] = 5, [5763] = 20, [2679] = 5 }
 PW.ITEMS = { [4305] = "Bolt of Silk Cloth", [2321] = "Fine Thread", [4306] = "Silk Cloth", [2996] = "Bolt of Linen Cloth",
              [2320] = "Coarse Thread", [2589] = "Linen Cloth", [2997] = "Bolt of Woolen Cloth", [2672] = "Stringy Wolf Meat",
              [7048] = "Azure Silk Hood", [4344] = "Brown Linen Shirt", [5763] = "Red Woolen Bag", [2679] = "Charred Wolf Meat" }
@@ -320,6 +322,20 @@ local function install()
         if spellInfo then return spellInfo(slot, bank) end
         return nil
     end
+    -- The game's modified item click (ItemButtonTemplate.lua): Shift hands the link
+    -- to ChatFrameUtil.InsertLink, which says whether anything took it.
+    _G.HandleModifiedItemClick = function(link)
+        if not link then return false end
+        if type(IsModifiedClick) == "function" and IsModifiedClick("CHATLINK") then
+            local U = _G.ChatFrameUtil
+            return type(U) == "table" and type(U.InsertLink) == "function" and U.InsertLink(link) == true
+        end
+        return false
+    end
+    C_SpellBook.IsSpellInSpellBook = function(id)
+        local r = recipe(id)
+        return r ~= nil and r.learned ~= false
+    end
     C_SpellBook.PickupSpellBookItem = function(slot, bank) record("PickupSpellBookItem", slot, bank) end
     C_Item.GetItemLocation = function(guid)
         for _, item in ipairs(S().enchantItems or {}) do
@@ -354,7 +370,7 @@ local function install()
                 for _, p in ipairs(S().profs) do for _, r in ipairs(p.recipes) do if r.out == id then return r.quality end end end
                 return 1
             end
-            return known, "|cffffffff|Hitem:" .. id .. "|h[" .. known .. "]|h|r"
+            return known, "|cffffffff|Hitem:" .. id .. "|h[" .. known .. "]|h|r", 1, PW.LEVELS[id] or 1
         end
     end
     local casting = keep(_G, "UnitCastingInfo")
@@ -423,6 +439,10 @@ local function install()
             return { recipeID = r.id, name = r.name, icon = 2000 + r.id, categoryID = r.cat, learned = r.learned ~= false,
                 relativeDifficulty = r.difficulty, numSkillUps = r.skillUps or 1, canSkillUp = r.difficulty ~= 3,
                 favorite = r.favorite == true,
+                -- A recipe the game won't let you make (its lock icon and reason), and
+                -- a recipe's own words for Create and Create All.
+                disabled = r.disabled ~= nil, disabledReason = r.disabled,
+                abilityVerb = r.verb, abilityAllVerb = r.allVerb,
                 isEnchantingRecipe = r.enchant == true, isDummyRecipe = false,
                 -- The made item's link. An enchant makes none.
                 hyperlink = not r.enchant and ("|cffffffff|Hitem:" .. (9000 + r.id) .. "|h[" .. r.name .. "]|h|r") or nil }
@@ -531,7 +551,21 @@ local function install()
             if not recraft then for i, t in ipairs(S().tracked) do out[i] = t end end
             return out
         end,
-        OpenRecipe = function(id) record("OpenRecipe", id) end,
+        -- The tracker's click (Blizzard_ProfessionsRecipeTracker.lua). The client
+        -- opens the recipe's profession and answers OPEN_RECIPE_RESPONSE; when it
+        -- answers relative to the list isn't in the game's Lua, so here it comes
+        -- while the list is still changing (the game's own frame defers it then).
+        OpenRecipe = function(id)
+            record("OpenRecipe", id)
+            local _, p = recipe(id)
+            if not p then return end
+            C_Timer.After(0, function()
+                S().changing = true
+                stub.FireEvent("OPEN_RECIPE_RESPONSE", id, p.skillLine, p.skillLine)
+                S().changing = false
+                PW.Open(p.skillLine)
+            end)
+        end,
         -- A recipe with free = true keeps its materials listed but costs none (a rogue's
         -- poisons with the Reagent Economy Legacy perk): GetCraftableCount still counts
         -- the bags, as a guess; the game's own window never asks it.
