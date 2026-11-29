@@ -334,6 +334,10 @@ local function onOverlay(event, spellID)
     end
     g.overlay = event == "SPELL_ACTIVATION_OVERLAY_SHOW"
     g.overlayAt = now
+    -- The client shows its alert again when the buff lands again while it's up
+    -- (its own handler checks for that). The boosted spell doesn't change then,
+    -- so this is the only sign the buff's time started over.
+    if g.overlay and g.active then g.renewAt = now end
     Engine.Soon()
 end
 
@@ -557,6 +561,8 @@ local function decide(p, g, now)
         if p.mode == "usable" and g.openAt and g.openAt < now and now - g.openAt < p.dur then g.startedAt = g.openAt end
         if g.from then g.startedAt = g.from end
     end
+    if active and g.renewAt and g.active then g.startedAt = g.renewAt end
+    g.renewAt = nil
     g.active = active
     return active
 end

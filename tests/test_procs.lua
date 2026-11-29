@@ -455,6 +455,34 @@ T.test("procs: Shadow Trance shows from the game's alert OR an instant Shadow Bo
     DaylightUI.Sound.Alert = real
 end)
 
+-- Nightfall landing again while Shadow Trance is up: Shadow Bolt stays instant,
+-- so only the game's alert firing again says the buff started over.
+T.test("procs: Shadow Trance procced again while up starts its time over", function()
+    local ns = load("WARLOCK", { SHADOWBOLT })
+    ns.Alerts.Set("trance", "drain", true)
+    stub.EnterCombat()
+    stub.castTimes[SHADOWBOLT] = 3000
+    step()
+    stub.castTimes[SHADOWBOLT] = 0
+    overlay(17941, true)
+    step()
+    local f = ns.Flares.live.trance
+    T.truthy(f, "shown")
+    T.near(f.endsAt - GetTime(), 10, 0.3, "its full time")
+    step(6)
+    T.near(f.endsAt - GetTime(), 4, 0.3, "ticking down")
+    overlay(17941, true)
+    step()
+    T.near(ns.Flares.live.trance.endsAt - GetTime(), 10, 0.3, "procced again: full time again")
+    T.near(ns.Flares.live.trance.drainEnd - GetTime(), 10, 0.3, "the drain starts over too")
+    -- The client may also hide its alert and show it again for a refresh.
+    step(5)
+    overlay(17941, false)
+    overlay(17941, true)
+    step()
+    T.near(ns.Flares.live.trance.endsAt - GetTime(), 10, 0.3, "hidden and shown again: full time again")
+end)
+
 T.test("procs: a Stormstrike cooldown that ends early shows the reset flare; a normal 8 s one does not", function()
     local ns = load("SHAMAN", { STORMSTRIKE })
     stub.EnterCombat()
