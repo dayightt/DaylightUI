@@ -244,11 +244,11 @@ local STEW = QW.quest(1, "Westfall Stew", { objs = {
 
 T.test("quests layout: header, zone, quest at the anatomy board's sizes", function()
     local b = lay({ quests = { STEW } })
-    T.eq(b[1].key, "section:quests"); T.eq(b[1].y, 0); T.eq(b[1].h, 26)       -- 15 + 3 + 2 + 6
+    T.eq(b[1].key, "section:quests"); T.eq(b[1].y, 0); T.eq(b[1].h, 28)       -- 2 + 15 + 3 + 2 + 6
     T.eq(b[1].count, "1/25")
-    T.eq(b[2].key, "zone:Westfall"); T.eq(b[2].y, 26); T.eq(b[2].h, 18)        -- 2 + 13 + 3
+    T.eq(b[2].key, "zone:Westfall"); T.eq(b[2].y, 28); T.eq(b[2].h, 18)        -- 2 + 13 + 3
     local q = b[3]
-    T.eq(q.key, "quest:1"); T.eq(q.y, 44)
+    T.eq(q.key, "quest:1"); T.eq(q.y, 46)
     T.eq(q.lines[1].kind, "title"); T.eq(q.lines[1].h, 15)
     T.eq(q.lines[2].key, "obj:1"); T.eq(q.lines[2].y, 16); T.eq(q.lines[2].h, 14)
     T.eq(q.lines[3].y, 31)
