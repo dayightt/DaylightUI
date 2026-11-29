@@ -1234,22 +1234,64 @@ end
 -- Fills a slot from the game in the same order the game fills its own
 -- (ContainerFrameMixin:UpdateItems). Each call is guarded, so methods this
 -- client lacks are skipped.
--- Slots holding an item whose picture hasn't loaded yet (button -> itemID).
--- Seen in game on an item taken from the mailbox: the slot sat blank (hover
+-- Slots holding an item whose picture hasn't arrived yet (button -> { id, left }).
+-- Seen in game on mail and on loot opened at once: the slot sat blank (hover
 -- still showed the item) until something moved it. The game is asked for the
--- item, and ITEM_DATA_LOAD_RESULT fills the slot again (Items.Loaded).
+-- item, and ITEM_DATA_LOAD_RESULT fills the slot again (Items.Loaded). An item
+-- the client already knows gets no answer though, while its picture can still
+-- come a moment later, so a slot in view also checks again every ICON_RETRY
+-- seconds, ICON_TRIES times, and once more when its window opens.
+Items.ICON_RETRY = 0.5
+Items.ICON_TRIES = 20
 local iconWait = setmetatable({}, { __mode = "k" })
+local retryDue = false
+
+local function tooltipOwner()
+    return GameTooltip and GameTooltip:IsShown() and GameTooltip:GetOwner() or nil
+end
 
 function Items.Loaded(itemID)
     if type(itemID) ~= "number" then return end
-    for btn, id in pairs(iconWait) do
-        if id == itemID then
-            iconWait[btn] = nil
-            local owner = GameTooltip and GameTooltip:IsShown() and GameTooltip:GetOwner() or nil
-            if btn:IsShown() then Items.Fill(btn, owner) end
-        end
+    local due = {}
+    for btn, w in pairs(iconWait) do
+        if w.id == itemID then due[#due + 1] = btn end
+    end
+    for _, btn in ipairs(due) do
+        iconWait[btn] = nil
+        if btn:IsShown() then Items.Fill(btn, tooltipOwner()) end
     end
 end
+
+-- Fills each waiting slot in view whose picture can now be read (or whose item
+-- changed); one in view that still has none uses up a try. Hidden ones wait for
+-- their window to open (Items.CheckIcons from its OnShow).
+local checkLater
+local function checkIcons(fromTimer)
+    if fromTimer then retryDue = false end
+    local due = {}
+    for btn in pairs(iconWait) do
+        if btn:IsVisible() then due[#due + 1] = btn end
+    end
+    local again = false
+    for _, btn in ipairs(due) do
+        local w = iconWait[btn]
+        local holder = btn:GetParent()
+        local info = w and holder and Items.InfoAt(holder:GetID(), btn:GetID())
+        if w and (not info or info.itemID ~= w.id or Items.IconOf(info) ~= nil) then
+            Items.Fill(btn, tooltipOwner())
+        elseif w then
+            w.left = w.left - 1
+            if w.left <= 0 then iconWait[btn] = nil else again = true end
+        end
+        if iconWait[btn] then again = true end
+    end
+    if again and not retryDue then
+        retryDue = true
+        C_Timer.After(Items.ICON_RETRY, checkLater)
+    end
+end
+checkLater = function() checkIcons(true) end
+function Items.CheckIcons() checkIcons(false) end
 
 local function waitForIcon(btn, info, shown)
     local id = info and info.itemID
@@ -1257,10 +1299,15 @@ local function waitForIcon(btn, info, shown)
         iconWait[btn] = nil
         return
     end
-    if iconWait[btn] == id then return end
-    iconWait[btn] = id
+    local w = iconWait[btn]
+    if w and w.id == id then return end
+    iconWait[btn] = { id = id, left = Items.ICON_TRIES }
     if C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
         DUI.SafeCall(C_Item.RequestLoadItemDataByID, id)
+    end
+    if not retryDue then
+        retryDue = true
+        C_Timer.After(Items.ICON_RETRY, checkLater)
     end
 end
 

@@ -384,6 +384,7 @@ function Window.Create(spec)
         self.opening = true
         if self.stale then Window.Relayout(self) end
         Window.FillDirty(self)
+        ns.Items.CheckIcons()   -- slots filled while closed whose picture came late
         self.opening = nil
         ns.Items.ShineNew(self)
         if spec.onShow then spec.onShow(self) end

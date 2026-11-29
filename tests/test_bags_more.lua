@@ -1617,6 +1617,38 @@ T.test("bags: an item that arrives before its icon loads is drawn when the icon 
     C_Item.GetItemInfoInstant = instant
 end)
 
+-- Seen in game: loot in a fight, open the bag at once, and the new item's slot
+-- sat blank (its BoE tag and tooltip there) for as long as it stayed open. The
+-- item was already known to the client, so no load answer ever came: only its
+-- picture arrived a moment later, with no event at all.
+T.test("bags: loot opened at once gets its picture even when no load answer comes", function()
+    for _, fight in ipairs({ false, true }) do
+        local ns = login({ view = "categories" })
+        local instant, known = C_Item.GetItemInfoInstant, false
+        C_Item.GetItemInfoInstant = function(item)
+            if (item == 4241 or item == "|Hitem:4241|h") and not known then return nil end
+            return instant(item)
+        end
+        stub.combat = fight
+        world.items[0][3] = { stackCount = 1, quality = 2, itemID = 4241, hyperlink = "|Hitem:4241|h" }
+        world.bind["|Hitem:4241|h"] = 2
+        bagChanged(0)
+        local f = open(ns)
+        local btn = ns.Bags.buttons[0][3]
+        T.eq(btn.dluiShown, nil, "no picture yet")
+        T.eq(ns.Items.Parts(btn).bind:GetText(), "BoE", "the rest of the slot is there")
+        -- The picture arrives, and the game says nothing.
+        world.items[0][3].iconFileID = 133639
+        known = true
+        stub.RunTimers()
+        T.truthy(f:IsShown())
+        T.eq(btn.dluiShown, 133639, "drawn while the bag stays open" .. (fight and " (in a fight)" or ""))
+        T.eq(btn.icon:GetAlpha(), 1, "and seen")
+        stub.combat = false
+        C_Item.GetItemInfoInstant = instant
+    end
+end)
+
 T.test("bags: made ready quietly after login; the first open fills nothing", function()
     local ns = login()
     local c = countFills(ns)

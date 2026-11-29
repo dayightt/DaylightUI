@@ -13,6 +13,8 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
+    }, fixed = {
+        { "Bags", "New loot shows its picture when you open your bags right after looting, instead of an empty square" },
     } },
     { version = "2.4.5", date = "2026-11-28", summary = "Border and shadow colors everywhere, a play area for ultrawide screens, every totem set at once, raid pets, and a batch of fixes.", new = {
         { "General", "Pick border and shadow colors for every Daylight UI window, panel and frame, all at once or each on its own (General > Appearance > Borders and shadows)" },
