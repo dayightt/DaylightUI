@@ -53,6 +53,8 @@ return {
         ["DaylightUI_Skins/Packs/Addons/RXPGuides.lua|w|UpdateSubTheme"] = "RestedXP V2's guide window: its theme set its font, colors and button art again, ours back",
         ["DaylightUI_Skins/Packs/Addons/RXPGuides.lua|w.guideSteps|SetRows"] = "RestedXP V2's step list, its rows made and refilled: dressed",
         ["DaylightUI_Skins/Packs/Addons/ForeverDungeonJournal.lua|api|name"] = "ForeverDungeonJournal's own exported refreshes and window toggles (RefreshHomeCards, RefreshLootNow, ToggleSettingsPanel...): what they fill or make dressed",
+        ["DaylightUI_Skins/Packs/Addons/Hekili.lua|H|CreateDisplay"] = "Hekili's own display build (every option, profile or spec change): its buttons dressed again after it",
+        ["DaylightUI_Skins/Packs/Addons/Hekili.lua|H|BuildUI"] = "Hekili's own whole rebuild, which ends with a Masque re-skin and makes its notification text: dressed again after it",
         ["DaylightUI_Skins/Packs/Addons/NeedRoll.lua|f|Paint"] = "NeedRoll's own pill buttons (Theme:Pill) paint their label gold on each hover and tone: our button ink back",
         ["DaylightUI_Skins/Packs/Addons/NeedRoll.lua|f|SetSelected"] = "NeedRoll's own list rows (Theme:Row) say here that they're picked: our wash follows",
         ["DaylightUI_Skins/Packs/Addons/NeedRoll.lua|f|PaintShut"] = "NeedRoll's own section headers repaint shut or open here: our band and ink follow",

@@ -45,6 +45,7 @@ Packs\Addons\DBM.lua
 Packs\Addons\BigWigs.lua
 Packs\Addons\Attune.lua
 Packs\Addons\OPie.lua
+Packs\Addons\Hekili.lua
 Packs\Addons\PrettyTooltip.lua
 Packs\Addons\Bagnon.lua
 Packs\Addons\Baganator.lua

@@ -489,6 +489,24 @@ local RECIPES = {
         if tab ~= "" then DUI.OptionsPanel.SetTab(tab) end
         return _G.DaylightUIOptions
     end },
+    hekili = { about = "Hekili's Classic row and Timeline in the action bar look (a fake Hekili)", world = "hekiliworld",
+        before = function(HW) HW.Install({ main = "classic", tl = "timeline" }) end, open = function(_, _, HW)
+        local s = require("stub")
+        local main, tl = _G.HekiliDisplaymain, _G.HekiliDisplaytl
+        main:ClearAllPoints()
+        main:SetPoint("BOTTOMLEFT", UIParent, "CENTER", -160, 20)
+        tl:ClearAllPoints()
+        tl:SetPoint("TOPLEFT", UIParent, "CENTER", -160, -20)
+        local icons = { 132355, 132369, 132340, 136012, 132333 }
+        for i, b in ipairs(main.Buttons) do b.Texture:SetTexture(icons[i]) end
+        for i, b in ipairs(tl.Buttons) do b.Texture:SetTexture(icons[i]); b.Eta:SetText(i == 1 and "1.2" or i == 2 and "2.7" or "") end
+        HW.Publish("tl", icons[1])
+        s.RunTimers()
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetPoint("TOPLEFT", main, "TOPLEFT", -20, 20)
+        box:SetPoint("BOTTOMRIGHT", tl, "BOTTOMRIGHT", 20, -20)
+        return box
+    end },
     book = { about = "the spellbook [spells|talents] [fight: opened by P in a fight, its cast layer on]", world = "bookworld", before = function(BW)
         BW.world({})()
         DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { Book = { enabled = true } } } } }
