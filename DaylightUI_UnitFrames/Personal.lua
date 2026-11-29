@@ -198,6 +198,29 @@ function PR.Docks(kind)
     return cfg ~= nil and cfg.enabled == true and cfg[kind] == true
 end
 
+-- Whether that bar stands on its own, the only place the display may carry it
+-- from. Hung under the player frame, above it or between the frames, a bar
+-- stays with the frame whatever the switch says.
+function PR.OnOwn(kind)
+    if kind == "castbar" then
+        local cb = ns.playerCastbar
+        return cb ~= nil and cb.enabled ~= false and cb.onOwn == true
+    end
+    local sw = ns.swing
+    if not (sw and sw.enabled) then return false end
+    if sw.together then return true end
+    for _, row in ipairs(sw.rows or {}) do
+        if row.alone then return true end
+    end
+    return false
+end
+
+-- Docked and on its own: the bar follows the display.
+function PR.Follows(kind)
+    if not kind then return PR.Follows("castbar") or PR.Follows("swing") end
+    return PR.Docks(kind) and PR.OnOwn(kind)
+end
+
 -- Puts the bars and numbers on h. The real display and the options page's
 -- preview are both built here, so the preview always looks like the real one.
 function PR.Build(h)
@@ -260,7 +283,7 @@ function PR.Create()
     -- Unlocking holds the display at the docked bars' resting spot; locking
     -- lets it follow the camera again, the bars with it.
     DUI.On("UnlockChanged", function()
-        if PR.Docks("castbar") or PR.Docks("swing") then
+        if PR.Follows() then
             PR.still = 0
             PR.Wake()
             PR.Dock()
@@ -386,10 +409,10 @@ function PR.Step(dt)
         PR.still, PR.lastZoom = 0, zoom
     end
     local tx, ty = PR.Spot(zoom, cfg)
-    -- Unlocked with bars docked, it rests where they were placed, so each
-    -- shows on its own spot (PR.Dock).
+    -- Unlocked with bars following it, it rests where they were placed, so
+    -- each shows on its own spot (PR.Dock).
     local rx, ry = tonumber(cfg.followX), tonumber(cfg.followY)
-    if DUI.Movers.unlocked and rx and ry and (PR.Docks("castbar") or PR.Docks("swing")) then
+    if DUI.Movers.unlocked and rx and ry and PR.Follows() then
         tx, ty = rx, ry
     end
     if not PR.x or not Motion.On() then
@@ -668,16 +691,15 @@ function PR.Layout(cfg)
     elseif h:IsShown() then PR.UpdateAll() end
 end
 
--- Docked bars follow the display. Each keeps its own look and the spot it was
--- given (under the player frame, between the frames, or on its own), and moves
--- by however far the display has moved since then. personal.followX and
--- followY hold where the display stood when that spot was given: in unlock mode
--- the display holds still there, so every bar shows and drags on its own spot,
--- and once locked they ride along with the camera again.
+-- Docked bars on their own follow the display. Each keeps its own look and the
+-- spot it was given on its own mover, and moves by however far the display has
+-- moved since then. personal.followX and followY hold where the display stood
+-- when that spot was given: in unlock mode the display holds still there, so
+-- every such bar shows and drags on its own spot, and once locked they ride
+-- along with the camera again.
 --
--- What hangs off another piece goes with it: the bars hung under the player
--- frame are one column, and swing bars fanned under the cast bar go with it, so
--- docking either one carries the whole column or fan.
+-- A bar hung under the player frame, above it or between the frames belongs to
+-- the frame and never follows, whatever the switches say.
 
 -- How far the display has moved from its resting spot, in UIParent units.
 function PR.Delta()
@@ -688,20 +710,12 @@ function PR.Delta()
     return PR.x - rx, PR.y - ry
 end
 
--- What a docked bar's pieces are moved by: "cast" (the cast bar on its own,
--- above the frame or between the frames), "swing" (the swing bars on their
--- own), "column" (whatever hangs under the player frame).
+-- What a bar on its own is moved by: "cast" (the cast bar) or "swing" (the
+-- swing bars, as a group or one alone).
 function PR.ShiftOf(part)
-    local cb, sw = ns.playerCastbar, ns.swing
-    local cast, swing = PR.Docks("castbar"), PR.Docks("swing")
     local on
-    if part == "column" then
-        on = (cast and cb ~= nil and cb.column ~= nil) or (swing and sw ~= nil and sw.attached == true)
-    elseif part == "cast" then
-        on = cast or (swing and sw ~= nil and sw.fan == true)
-    else
-        on = swing
-    end
+    if part == "cast" then on = PR.Follows("castbar")
+    elseif part == "swing" then on = PR.Follows("swing") end
     if not on then return 0, 0 end
     return PR.Delta()
 end
@@ -756,26 +770,19 @@ PR.Carry = carry
 function PR.Dock()
     local h, cfg = PR.frame, db()
     if not (h and cfg) then return end
-    local any = PR.Docks("castbar") or PR.Docks("swing")
-    -- The first bar docked takes the display's spot now as its rest, so
+    -- The first bar to follow takes the display's spot now as its rest, so
     -- nothing jumps when it's switched on.
-    if any and PR.following and PR.x and not DUI.Movers.unlocked
+    if PR.Follows() and PR.following and PR.x and not DUI.Movers.unlocked
         and not (tonumber(cfg.followX) and tonumber(cfg.followY)) then
         cfg.followX, cfg.followY = PR.x, PR.y
         DUI.DB.Keep()
     end
+    -- Only bars on their own are carried. One that isn't (any more) was just
+    -- placed by its own layout, by the player frame.
     local cb, sw = ns.playerCastbar, ns.swing
-    if cb and not cb.inFrame then
-        -- Its clip under the player frame holds the hung swing bars too.
-        if cb.column or (sw and sw.attached) then ns.CastBar.Refollow(cb) end
-        if not cb.column then carry(cb, "cast") end
-    end
+    if cb and cb.onOwn then carry(cb, "cast") end
     if sw then
-        if sw.attached then
-            ns.Swing.Refollow(sw)
-        elseif sw.together then
-            carry(sw, "swing")
-        end
+        if sw.together then carry(sw, "swing") end
         for _, row in ipairs(sw.rows or {}) do
             if row.alone and row.pod then carry(row.pod, "swing") end
         end

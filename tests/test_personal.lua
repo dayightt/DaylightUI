@@ -157,8 +157,8 @@ T.test("a row under the bars clears the combo row and what's docked", function()
     T.eq(PR.auras.buffDrop, bare, "a docked cast bar stays where it was put, so the row doesn't move")
 end)
 
--- Docked bars follow the display: each keeps its own look and spot and moves
--- by however far the display has moved since (Personal.Dock).
+-- Docked bars on their own follow the display: each keeps its own look and
+-- spot and moves by however far the display has moved since (Personal.Dock).
 local function moveCamera(PR, zoom)
     stub.cameraZoom = zoom
     PR.Wake()
@@ -250,25 +250,108 @@ T.test("docked bars: unlocked, the display rests where they were placed; locked,
     shiftOf(sw, x0, y0, PR, px0, py0)
 end)
 
-T.test("docked bars: what hangs under the player frame goes as one column", function()
+-- Every point a frame has now, to see later that nothing moved it.
+local function pointsOf(f)
+    local out = {}
+    for i = 1, f:GetNumPoints() do out[i] = { f:GetPoint(i) } end
+    return out
+end
+
+local function samePoints(f, was, what)
+    T.eq(f:GetNumPoints(), #was, what .. ": as many points")
+    for i, p in ipairs(was) do
+        local p2, rel2, rp2, x2, y2 = f:GetPoint(i)
+        T.eq(p2, p[1], what); T.eq(rel2, p[2], what .. ": same frame"); T.eq(rp2, p[3], what)
+        T.near(x2, p[4], 0.01, what .. ": not moved across")
+        T.near(y2, p[5], 0.01, what .. ": not moved up or down")
+    end
+end
+
+-- Docking was only ever meant for bars on their own. Under the frame, above it
+-- or between the frames, a bar belongs to the player frame and never follows
+-- the camera, whatever either switch says (2.4.4 carried them all).
+for _, at in ipairs({ "below", "above", "middle" }) do
+    T.test("a cast bar " .. at .. " the player frame never follows the display, docked or not, swing timers docked too", function()
+        local DUI, ns, PR = login()
+        local cb, sw = ns.playerCastbar, ns.swing
+        DUI:Set("UnitFrames", "swing.enabled", true)
+        DUI:Set("UnitFrames", "playerCastbar.at", at)
+        stub.RunTimers()
+        if at == "below" then
+            T.truthy(cb.column, "hung under the player frame")
+            T.truthy(sw.attached, "the swing bars hang under it")
+        elseif at == "middle" then
+            T.truthy(sw.fan, "the swing bars fan under it")
+        end
+        local cast, swing = pointsOf(cb), pointsOf(sw)
+        local clip = cb.clip and pointsOf(cb.clip)
+        DUI:Set("UnitFrames", "personal.castbar", true)
+        DUI:Set("UnitFrames", "personal.swing", true)
+        stub.RunTimers()
+        T.falsy(PR.Follows(), "nothing follows the display")
+        for _, zoom in ipairs({ 6, 1 }) do
+            local py0 = PR.y
+            moveCamera(PR, zoom)
+            T.truthy(math.abs(PR.y - py0) > 5, "the display moved")
+            samePoints(cb, cast, at .. ", zoom " .. zoom .. ": the cast bar")
+            samePoints(sw, swing, at .. ", zoom " .. zoom .. ": the swing bars")
+            if clip then samePoints(cb.clip, clip, at .. ", zoom " .. zoom .. ": the cast bar's clip") end
+        end
+        -- Unlocked, the display keeps following the camera: no bar of its own to show.
+        moveCamera(PR, 6)
+        local py = PR.y
+        T.truthy(DUI.Movers.Unlock())
+        stub.RunTimers()
+        frames(PR, 400)
+        T.near(PR.y, py, 0.01, "unlock doesn't pull the display to a resting spot")
+        DUI.Movers.Lock()
+        stub.RunTimers()
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
+T.test("a cast bar on its own follows the display; the swing bars left hung under the frame don't", function()
     local DUI, ns, PR = login()
     local cb, sw = ns.playerCastbar, ns.swing
     DUI:Set("UnitFrames", "swing.enabled", true)
+    DUI:Set("UnitFrames", "playerCastbar.at", "free")
     stub.RunTimers()
-    T.truthy(cb.column, "the cast bar hangs under the player frame")
-    T.truthy(sw.attached, "the swing bars hang under it too")
+    T.truthy(sw.attached, "the swing bars still hang under the player frame")
     local _, _, _, cx0, cy0 = cb:GetPoint(1)
-    local _, _, _, sx0, sy0 = sw:GetPoint(1)
-    local _, _, _, kx0, ky0 = cb.clip:GetPoint(1)
+    local swing = pointsOf(sw)
     DUI:Set("UnitFrames", "personal.castbar", true)
+    DUI:Set("UnitFrames", "personal.swing", true)
     stub.RunTimers()
-    T.truthy(cb.column, "docked, it still hangs the same way")
+    T.truthy(PR.Follows("castbar")); T.falsy(PR.Follows("swing"))
     local px0, py0 = PR.x, PR.y
     moveCamera(PR, 6)
     shiftOf(cb, cx0, cy0, PR, px0, py0)
-    shiftOf(cb.clip, kx0, ky0, PR, px0, py0)
-    shiftOf(sw, sx0, sy0, PR, px0, py0)
+    samePoints(sw, swing, "the hung swing bars")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("the follow switches gray out, with the reason, while the bar isn't on its own", function()
+    local DUI = login()
+    local rows = {}
+    for _, g in ipairs(DUI.Options.GetPage("UnitFrames.personal").groups) do
+        for _, it in ipairs(g.items or {}) do
+            if it.key == "personal.castbar" or it.key == "personal.swing" then rows[it.key] = it end
+        end
+    end
+    local cast, swing = rows["personal.castbar"], rows["personal.swing"]
+    T.truthy(cast and swing, "both rows on the page")
+    local function get(k) return DUI:Get("UnitFrames", k) end
+    T.truthy(cast.disabled(get), "under the frame by default: grayed out")
+    T.truthy(string.find(cast.desc, "On its own", 1, true), "its desc says how to get it back")
+    DUI:Set("UnitFrames", "playerCastbar.at", "free")
+    T.falsy(cast.disabled(get), "on its own: free to switch")
+    T.truthy(swing.disabled(get), "hung swing timers: grayed out")
+    T.truthy(string.find(swing.desc, "Detach as group", 1, true))
+    DUI:Set("UnitFrames", "swing.attach", false)
+    T.falsy(swing.disabled(get), "detached as a group")
+    DUI:Set("UnitFrames", "swing.attach", true)
+    DUI:Set("UnitFrames", "swing.bars.off.detach", true)
+    T.falsy(swing.disabled(get), "one bar detached on its own")
 end)
 
 -- A player's report: with the camera close the docked cast bar's fill was gone,
@@ -295,22 +378,6 @@ T.test("docked bars: the hung cast bar keeps its whole fill however far the disp
     T.truthy(cb:GetEffectiveAlpha() > 0.99, "the docked cast bar isn't")
     T.near(cb.trim.right, r0, 0.01, "and keeps its whole fill")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("docked bars: swing bars fanned under the cast bar take it along", function()
-    local DUI, ns, PR = login()
-    local cb, sw = ns.playerCastbar, ns.swing
-    DUI:Set("UnitFrames", "swing.enabled", true)
-    DUI:Set("UnitFrames", "playerCastbar.at", "middle")
-    stub.RunTimers()
-    T.truthy(sw.fan, "fanned under the cast bar between the frames")
-    local _, _, _, cx0, cy0 = cb:GetPoint(1)
-    DUI:Set("UnitFrames", "personal.swing", true)
-    stub.RunTimers()
-    local px0, py0 = PR.x, PR.y
-    moveCamera(PR, 6)
-    shiftOf(cb, cx0, cy0, PR, px0, py0)
-    T.eq(select(2, sw:GetPoint(1)), cb, "the swing bars stay under it")
 end)
 
 T.test("test mode wakes the display, with its rows", function()

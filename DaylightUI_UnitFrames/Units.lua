@@ -451,7 +451,7 @@ function ns.Refresh(mod, path, hold)
                                          width = fc.width, fitFrame = fc.fitFrame, height = fc.height, showIcon = fc.showIcon, slant = fSlides or fc.slant, slantLeft = fc.slantLeft, slantUnder = not fSlides and fc.slantUnder, slantUnderLeft = not fSlides and fc.slantUnderLeft, ownAngle = fc.ownAngle, lean = fc.lean,
                                          spell = fc.spell, time = fc.time, reverseFill = fc.reverseFill, strata = fc.strata, shell = fc.shell })
         DUI.Movers.Suspend("unitframes.focusCastbar", fAt ~= "free")
-        -- The display first, since your cast bar and swing bars may stand under it.
+        -- The display first, since your cast bar and swing bars on their own may follow it.
         ns.Personal.Layout(db.personal)
         ns.PowerBar.RegenApply()
         CB.Layout(ns.playerCastbar, db.playerCastbar)

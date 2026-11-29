@@ -16,6 +16,7 @@ DUI.PatchNotes = {
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
         { "Minimap", "Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)" },
     }, fixed = {
+        { "Personal display", "A cast bar or swing timers attached to the player frame stay with it again when docking to the Personal Display is on: only bars set on their own follow the camera" },
         { "World map", "Opening the world map in a fight no longer causes a blocked-action error" },
         { "Quests", "The tracker leaves room for the damage meter's open button under the minimap, and dropped back onto the minimap panel's edge it follows the meter again" },
         { "Proc alerts", "Shadow Trance's shrinking timer starts over when Nightfall procs again while it's still up" },

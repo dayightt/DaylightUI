@@ -1069,7 +1069,7 @@ function ST.Place(h)
         end
         ST.PlaceTimes(h)
     end
-    -- Docked to the personal display, it moves with it (Personal.Dock).
+    -- Docked to the personal display, bars on their own move with it (Personal.Dock).
     if ns.Personal.Docks("swing") or ns.Personal.Docks("castbar") then ns.Personal.Dock() end
     for _, row in ipairs(h.rows) do
         row.label:ClearAllPoints()
@@ -1233,9 +1233,6 @@ function ST.Hang(h)
     -- From the frame's top down to where this top border's outer edge meets the
     -- piece above (measured like the cast bar's bottom).
     local depth = base - h:GetHeight() * (1 - p)
-    -- Docked to the personal display the column moves with it. Hung from the
-    -- cast bar it's carried already; hung from the frame it moves here.
-    local dx, dy = ns.Personal.ShiftFor("column", h)
     -- Under a cast bar of its own shape the bars take its box, which starts
     -- under the frame's angled edge.
     local hung = cb and cb.column
@@ -1244,10 +1241,10 @@ function ST.Hang(h)
     h:SetWidth(ownBox and cb:GetWidth() or f:GetWidth())
     h:ClearAllPoints()
     if p == 1 and not (cbOn and cb.slide.p ~= 1) then
-        if above == cb then dx, dy, inL = 0, 0, 0 end
-        h:SetPoint("TOPLEFT", above, "BOTTOMLEFT", dx + inL, tuck + dy)
+        if above == cb then inL = 0 end
+        h:SetPoint("TOPLEFT", above, "BOTTOMLEFT", inL, tuck)
     else
-        h:SetPoint("TOPLEFT", f, "TOPLEFT", dx + inL, -(depth - T) + dy)
+        h:SetPoint("TOPLEFT", f, "TOPLEFT", inL, -(depth - T))
     end
     -- Above what it hangs from, so its straight top border covers the rounded
     -- tip of the angle above (and below the portrait). While it slides out from
@@ -1292,8 +1289,7 @@ function ST.Hang(h)
                 row.endCut = side and cut * (total - (ref.drop.right or 0)) / total or 0
                 -- This far down the edge is well inside the bar, so the fill stops
                 -- there (a full bar is a swing landing); its time keeps to where
-                -- the bar settles. Docked, the column moves whole, shape and all,
-                -- so the display's shift never counts here.
+                -- the bar settles.
                 local top, lag = total - height + T, h:GetHeight() * (1 - p)
                 local trim = row.trim or {}
                 row.trim = trim
@@ -1306,12 +1302,6 @@ function ST.Hang(h)
         end
     end
     ST.PlaceTimes(h)
-end
-
--- Hung under the player frame and docked to the personal display: placed
--- again as the display moves (Personal.Dock).
-function ST.Refollow(h)
-    if h and h.attached and h.column then ST.Hang(h) end
 end
 
 -- Sized and placed from the settings: hung under the player frame's column
@@ -1337,8 +1327,8 @@ function ST.Layout(h, cfg, castbar)
     end
     -- Hung under the player frame (under the cast bar while it hangs there) it
     -- takes the frame's size, otherwise its own. Detaching the cast bar leaves
-    -- the swing bars hung. Docked to the personal display it keeps all of
-    -- this and only moves with the display (Personal.Dock).
+    -- the swing bars hung. Only bars on their own follow the personal display
+    -- when docked, keeping all of this (Personal.Dock).
     -- With the cast bar between the frames (and shown), they fan out under it.
     local fan = cfg.attach and castbar ~= nil and castbar.middle == true and castbar.enabled == true
     local hung = not fan and cfg.attach and castbar ~= nil and castbar.under ~= nil

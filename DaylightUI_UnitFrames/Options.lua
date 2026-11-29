@@ -3398,11 +3398,20 @@ ns.OPTIONS = { pages = {
             { type = "slider", key = "personal.comboY", label = "Personal combo points up / down", min = -50, max = 50, step = 1, unit = "px",
               desc = "Nudges the personal display's row of combo points up or down.", disabled = offAny("personal.enabled", "personal.combo") },
         } },
-        { label = "Docked bars", desc = "Your cast bar and swing timers move with the personal display as the camera zooms. They keep their own look and the spot you gave them: place them in /dui unlock, where the display holds still.", items = {
+        { label = "Docked bars", desc = "Your cast bar and swing timers standing on their own move with the personal display as the camera zooms. They keep their own look and the spot you gave them: place them in /dui unlock, where the display holds still. Bars under, above or beside the player frame stay with the frame.", items = {
             { type = "toggle", key = "personal.swing", label = "Swing timers follow the personal display",
-              desc = "Your swing timers move with the personal display, keeping their own look and spot. Hung under the player frame or fanned under the cast bar, the cast bar comes along too.", disabled = off("personal.enabled") },
+              desc = "Your swing timers move with the personal display, keeping their own look and spot. Only swing timers detached from the player frame follow it: turn on Detach as group, or detach a bar on its own, on the Swing Timer page.",
+              disabled = function(get)
+                  if get("personal.enabled") ~= true then return true end
+                  if get("swing.attach") == false then return false end
+                  for _, hand in ipairs(SWING_HANDS) do
+                      if get("swing.bars." .. hand[1] .. ".detach") == true then return false end
+                  end
+                  return true
+              end },
             { type = "toggle", key = "personal.castbar", label = "Cast bar follows the personal display",
-              desc = "Your cast bar moves with the personal display, keeping its own look and spot. Swing timers hung or fanned under it come along too.", disabled = off("personal.enabled") },
+              desc = "Your cast bar moves with the personal display, keeping its own look and spot. Only a cast bar on its own follows it: set Your cast bar position to On its own on the Cast Bars page.",
+              disabled = function(get) return get("personal.enabled") ~= true or get("playerCastbar.at") ~= "free" end },
         } },
         shellCard("personal", "personal.enabled"),
         DaylightUI.Options.BarFxCard({ module = "UnitFrames", choices = {

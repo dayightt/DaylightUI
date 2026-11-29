@@ -339,26 +339,11 @@ function CB.Clip(h, f, lift)
     clip:SetFrameLevel(math.max(0, f:GetFrameLevel() - 1))
     -- The frame's border, in the clip's own scale (the frame uses the UI's).
     local top = lift * f:GetEffectiveScale() / clip:GetEffectiveScale()
-    -- Your column docked to the personal display moves with it.
-    local dx, dy = 0, 0
-    if h == ns.playerCastbar then
-        h.clipAt = h.clipAt or {}
-        h.clipAt.f, h.clipAt.lift = f, lift
-        dx, dy = ns.Personal.ShiftFor("column", clip)
-    end
     clip:ClearAllPoints()
-    clip:SetPoint("TOPLEFT", f, "BOTTOMLEFT", -CB.CLIP_MARGIN + dx, top + dy)
-    clip:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", CB.CLIP_MARGIN + dx, top + dy)
+    clip:SetPoint("TOPLEFT", f, "BOTTOMLEFT", -CB.CLIP_MARGIN, top)
+    clip:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", CB.CLIP_MARGIN, top)
     clip:SetHeight(1000)
     return clip
-end
-
--- Your column under the player frame, docked to the personal display: placed
--- again as the display moves (Personal.Dock).
-function CB.Refollow(h)
-    local at = h.clipAt
-    if at and at.f then CB.Clip(h, at.f, at.lift) end
-    if h.column then CB.Hang(h) end
 end
 
 -- How far below the frame the bar sits: tucked up by its height times what's
@@ -368,15 +353,13 @@ function CB.Hang(h)
     if not c then return end
     local f, lift, H, T = c.f, c.lift, c.height, c.T
     local drop = H * (1 - h.slide.p)
-    local dx, dy = 0, 0
-    if h == ns.playerCastbar then dx, dy = ns.Personal.ShiftFor("column", h) end
     local own = c.own
     -- Its own shape starts under the frame's edge where its top meets it.
     local inL, inR = 0, 0
     if own then inL, inR = CB.EdgeInset(f, c.fH - lift) end
     c.inL = inL
     h:ClearAllPoints()
-    h:SetPoint("TOPLEFT", f, "BOTTOMLEFT", dx + inL, lift + drop + dy)
+    h:SetPoint("TOPLEFT", f, "BOTTOMLEFT", inL, lift + drop)
     h:SetWidth(f:GetWidth() - inL - inR)
     local total = c.fH + H - lift - drop
     -- One reused shape table, since this runs every frame of a slide.
@@ -402,9 +385,6 @@ function CB.Hang(h)
     Style.AngleFill(h.bar, side, cut * (H - 2 * T) / total)
     -- The edge this far down is well inside the bar, so the fill stops there:
     -- a full bar is a finished cast. The texts keep to where it settles.
-    -- Docked to the personal display the whole column moves as one, shape
-    -- included, so the shift never counts here: it once trimmed the fill away
-    -- with the camera close.
     local top = c.fH - lift - drop + T
     local trim = h.trim or {}
     h.trim = trim
@@ -601,6 +581,8 @@ function CB.Layout(h, cfg, parentCfg)
     local middle = at == "middle" and not h.into and not hang and type(frames) == "table" and type(frames.player) == "table"
     h.middle = middle or nil
     local free = not h.into and not hang and not middle
+    -- On its own mover: the only spot the personal display may carry (Personal.Dock).
+    h.onOwn = free and at == "free" or nil
     -- Hung under a frame or standing between the frames it draws with that
     -- frame, so it can tuck under it. A party bar lives in its frame and a bar
     -- inside a frame is part of it. Otherwise it takes its own strata.
