@@ -500,6 +500,8 @@ local function install_traits()
     C_SpecializationInfo.SetActiveSpecGroup = function(g)
         record("SetActiveSpecGroup", g)
         if g == BW.state.active or not BW.state.dual then return end
+        -- Moving cuts the cast short, and the game sends no event for that.
+        if BW.state.interrupt then return end
         C_Timer.After(BW.SWITCH_DELAY, function()
             BW.state.active = g
             if not treeOf(BW.CONFIG2) then BW.trees[BW.CONFIG2] = BW.NewTree({ blank = true }) end

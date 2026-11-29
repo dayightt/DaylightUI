@@ -500,6 +500,13 @@ T.test("windows: the main action's glow circles while shown and rests when off",
         end
     end
     T.eq(main.glowFade, 0)
+    -- Clicked while hovered and turned off at once (the book's Activate): the
+    -- hover's fade back must not redraw the lights after the glow went away.
+    main.SetOff(true)
+    for _ = 1, 5 do stub.RunOnUpdate(DUI.Motion.Driver(), 0.1) end
+    for _, d in ipairs(main.glowDots) do T.falsy(d:IsShown(), "no light left frozen on an off button") end
+    for _, s in ipairs(main.glowStrips) do T.falsy(s:IsShown(), "no tail left frozen on an off button") end
+    main.SetOff(false)
     main.GlowHover(false)
     -- Off (nothing to accept yet): it rests, and comes back with the button.
     foot:Set({ { text = "Accept", primary = true, off = true }, { text = "Decline", tone = "no" } })

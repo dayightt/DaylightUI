@@ -834,7 +834,9 @@ function Talents.Buttons(page)
     local bar = page.actions
     local shown = Talents.group or TD.ActiveGroup()
     if shown ~= TD.ActiveGroup() then
-        local busy = Spend.activating == shown or InCombatLockdown()
+        -- Like the game's button, never off while the switch casts: moving cuts
+        -- the cast short with no event, and the next click has to go through.
+        local busy = InCombatLockdown()
         bar:Set({ { text = TALENT_SPEC_ACTIVATE or L["Activate"], primary = true, off = busy,
             onClick = function() if Spend.Activate(shown) then Talents.Buttons(page) end end } })
         bar.why = busy and InCombatLockdown() and (ERR_NOT_IN_COMBAT or L["Not in combat."]) or nil

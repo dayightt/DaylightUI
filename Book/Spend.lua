@@ -17,7 +17,7 @@ local Spend = {}
 ns.Spend = Spend
 
 Spend.COMMIT_WAIT = 10   -- like the game's maximumCommitTime: no answer by then counts as failed
-Spend.SWITCH_WAIT = 8    -- after this, an unfinished set switch re-enables Activate
+Spend.SWITCH_WAIT = 8    -- after this, an unfinished set switch is forgotten (no chime later)
 
 local function call(fn, ...)
     if type(fn) ~= "function" then return nil end

@@ -927,7 +927,11 @@ end
 
 local function glowFadeTo(b, to, dur, done)
     local M = DUI.Motion
-    local function step(v) b.glowFade = v; glowPlace(b) end
+    -- A fade still running when the glow stops must not draw the lights again.
+    local function step(v)
+        b.glowFade = v
+        if b.glowDriver:IsShown() then glowPlace(b) end
+    end
     if M then M.Tween(b.glowDots, b.glowFade, to, dur, step, done)
     else step(to); if done then done() end end
 end
@@ -958,7 +962,11 @@ end
 
 local function glowShow(b, live)
     b.glowDriver:SetShown(live == true)
-    if not live then glowHideRest(b) end
+    if not live then
+        -- End a hover fade left running, or it would leave the lights frozen.
+        if DUI.Motion then DUI.Motion.Tween(b.glowDots, b.glowFade, b.glowFade, 0) end
+        glowHideRest(b)
+    end
 end
 
 function W.Glow(b)
