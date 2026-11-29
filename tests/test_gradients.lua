@@ -482,12 +482,11 @@ T.test("a picked bar texture's shading over a gradient goes while its bar is mos
     T.falsy(t:IsShown(), "its painter's off stays off")
 end)
 
--- Each piece is pinned to fractions of the fill, so a join can land between
--- two screen pixels. The client then left a hairline between two pieces where
--- the fill under them showed in its middle color: thin lines across a cast bar,
--- like a channel's ticks (seen in game). Each piece but the last reaches one
--- pixel into the next, so a join is never a gap.
-T.test("the pieces overlap at each join, so no line shows between them", function()
+-- Each piece wears the fill's own texture. Shown whole, every piece had the
+-- texture's darker ends, so a dark line ran across the bar at each join (on a
+-- cast bar it looked like a channel's ticks, seen in game). Each piece shows
+-- only its own stretch of the texture, so the joins meet seamlessly.
+T.test("each piece shows only its own stretch of the texture, so no line shows at a join", function()
     for _, vertical in ipairs({ false, true }) do
         local DUI = stub.Load()
         if vertical then DUI:Set("general", "gradients.orientation", "VERTICAL") end
@@ -497,17 +496,16 @@ T.test("the pieces overlap at each join, so no line shows between them", functio
                                         c3 = { 0, 0, 1 }, c4 = { 1, 1, 1 } })
         local pieces = stopPieces(bar)
         T.eq(#pieces, 4)
-        local far = vertical and "TOP" or "RIGHT"
-        local px = DUI.Pixel.Px(bar, 1)
+        local want = vertical
+            and { "0,1,0.75,1", "0,1,0.5,0.75", "0,1,0.25,0.5", "0,1,0,0.25" }
+            or { "0,0.25,0,1", "0.25,0.5,0,1", "0.5,0.75,0,1", "0.75,1,0,1" }
         for i, t in ipairs(pieces) do
-            local reach
-            for n = 1, t:GetNumPoints() do
-                local p, _, _, x, y = t:GetPoint(n)
-                if p == far then reach = (vertical and y or x) or 0 end
-            end
-            local want = i < #pieces and px or 0
-            T.eq(reach, want, (vertical and "up" or "across") .. ", piece " .. i .. "'s far edge")
+            T.eq(table.concat({ t:GetTexCoord() }, ","), want[i],
+                (vertical and "up" or "across") .. ", piece " .. i .. "'s part of the texture")
         end
+        -- A new bar texture (a repaint) keeps each piece on its own stretch.
+        DUI.Style.LayBarStops(bar)
+        T.eq(table.concat({ pieces[2]:GetTexCoord() }, ","), want[2], "after the pieces are laid again")
     end
 end)
 

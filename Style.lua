@@ -3133,12 +3133,7 @@ end
 
 -- Where piece i of n starts and ends along the fill, as anchor points: the
 -- fill itself (0, 0.5, 1) or one of its two invisible halves (0.25, 0.75).
--- A join can fall between two screen pixels, and the client then left a
--- hairline there showing the fill under it in its middle color (thin lines
--- across the bar, seen in game). So each piece but the last reaches one pixel
--- into the next; at the join both are the same color, so the overlap can't show.
-local function pinPiece(t, fill, halves, i, vertical, px)
-    local reach = i < Style.STOP_PIECES and px or 0
+local function pinPiece(t, fill, halves, i, vertical)
     local lo, hi = (i - 1) / Style.STOP_PIECES, i / Style.STOP_PIECES
     local function at(x)
         if x == 0 then return fill, vertical and "BOTTOM" or "LEFT" end
@@ -3153,12 +3148,24 @@ local function pinPiece(t, fill, halves, i, vertical, px)
         t:SetPoint("LEFT", fill, "LEFT")
         t:SetPoint("RIGHT", fill, "RIGHT")
         t:SetPoint("BOTTOM", a, ap)
-        t:SetPoint("TOP", b, bp, 0, reach)
+        t:SetPoint("TOP", b, bp)
     else
         t:SetPoint("TOP", fill, "TOP")
         t:SetPoint("BOTTOM", fill, "BOTTOM")
         t:SetPoint("LEFT", a, ap)
-        t:SetPoint("RIGHT", b, bp, reach, 0)
+        t:SetPoint("RIGHT", b, bp)
+    end
+end
+
+-- A piece wears the fill's texture, but only its own stretch of it. Shown
+-- whole, each piece had the texture's soft darker ends, and a dark line ran
+-- across the bar at every join (seen in game).
+local function cropPiece(t, i, vertical)
+    local lo, hi = (i - 1) / Style.STOP_PIECES, i / Style.STOP_PIECES
+    if vertical then
+        t:SetTexCoord(0, 1, 1 - hi, 1 - lo)
+    else
+        t:SetTexCoord(lo, hi, 0, 1)
     end
 end
 
@@ -3185,11 +3192,9 @@ local function buildStops(bar, vertical)
         end
         barStops[bar] = e
     end
-    -- A screen pixel's size changes with the UI scale: lay them again then too.
-    local px = DUI.Pixel.Px(bar, 1)
-    if e.fill ~= fill or e.vertical ~= vertical or e.px ~= px then
+    if e.fill ~= fill or e.vertical ~= vertical then
         if e.fill then stopsBar[e.fill] = nil end
-        e.fill, e.vertical, e.px = fill, vertical, px
+        e.fill, e.vertical = fill, vertical
         stopsBar[fill] = bar
         local h1, h2 = e.halves[1], e.halves[2]
         h1:ClearAllPoints()
@@ -3205,7 +3210,10 @@ local function buildStops(bar, vertical)
             h2:SetPoint("TOPLEFT", fill, "TOP")
             h2:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT")
         end
-        for i, t in ipairs(e.pieces) do pinPiece(t, fill, e.halves, i, vertical, px) end
+        for i, t in ipairs(e.pieces) do
+            pinPiece(t, fill, e.halves, i, vertical)
+            cropPiece(t, i, vertical)
+        end
     end
     return e
 end
@@ -3221,8 +3229,9 @@ function Style.LayBarStops(bar)
         local fill = bar:GetStatusBarTexture()
         fill:SetDrawLayer("ARTWORK", stopsLayer())
         local file = fill:GetTexture() or WHITE
-        for _, t in ipairs(e.pieces) do
+        for i, t in ipairs(e.pieces) do
             t:SetTexture(file)
+            cropPiece(t, i, e.vertical)
             t:SetDrawLayer("ARTWORK", stopsLayer() + 1)
             Style.SameMasks(t, fill)
         end
