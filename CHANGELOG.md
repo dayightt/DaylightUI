@@ -9,6 +9,7 @@ Pick how names are written, mark your target on the minimap, see heal absorbs, a
 - Druid bars: Druid form bars: see the rage and energy Bear and Cat Form will give you before you shift (Furor included), and your mana while in a form (Unit Frames > Druid Form Bars)
 
 ## Changed
+- Meters: Hovering a player in the meter gives each of their spells its own bar color, the same one every fight
 - Windows: Smoother everywhere: highlights and tab underlines slide to what you pick, counts roll to their new number, and new settings open gently
 
 ## Fixed
@@ -25,6 +26,7 @@ Pick how names are written, mark your target on the minimap, see heal absorbs, a
 - Bags: Item cooldowns count down again instead of sitting at 1h, and new loot shows its picture right away
 - Personal display: A cast bar or swing timers on the player frame stay with it when docking is on, and a docked cast bar keeps its fill up close
 - Quests: A quest's reward choices no longer show up empty when the turn-in page opens before their items load
+- Meters: A spell that hits with both weapons, like Whirlwind, shows once in a player's spell list instead of twice
 - Little touches: Shadow Trance's timer restarts when Nightfall procs again, square action buttons keep their border, the target's outline light has no square corners, and the quest tracker leaves room for the meter's button
 - Translations: The newest settings in Simplified Chinese (thanks Levis)
 
