@@ -402,15 +402,18 @@ function CB.Hang(h)
     Style.AngleFill(h.bar, side, cut * (H - 2 * T) / total)
     -- The edge this far down is well inside the bar, so the fill stops there:
     -- a full bar is a finished cast. The texts keep to where it settles.
-    local top = c.fH - lift - drop - dy + T
+    -- Docked to the personal display the whole column moves as one, shape
+    -- included, so the shift never counts here: it once trimmed the fill away
+    -- with the camera close.
+    local top = c.fH - lift - drop + T
     local trim = h.trim or {}
     h.trim = trim
-    trim.left = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "left", top, T) - dx)
-    trim.right = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top, T) + dx)
+    trim.left = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "left", top, T))
+    trim.right = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top, T))
     local settled = h.trimText or {}
     h.trimText = settled
-    settled.left = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "left", top + drop, T) - dx)
-    settled.right = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top + drop, T) + dx)
+    settled.left = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "left", top + drop, T))
+    settled.right = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top + drop, T))
     CB.PlaceFill(h)
     if h.moved then h.moved() end
 end

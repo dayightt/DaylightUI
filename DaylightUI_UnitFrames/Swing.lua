@@ -1292,13 +1292,14 @@ function ST.Hang(h)
                 row.endCut = side and cut * (total - (ref.drop.right or 0)) / total or 0
                 -- This far down the edge is well inside the bar, so the fill stops
                 -- there (a full bar is a swing landing); its time keeps to where
-                -- the bar settles.
+                -- the bar settles. Docked, the column moves whole, shape and all,
+                -- so the display's shift never counts here.
                 local top, lag = total - height + T, h:GetHeight() * (1 - p)
                 local trim = row.trim or {}
                 row.trim = trim
-                trim.left = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "left", top, T) - dx)
-                trim.right = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top, T) + dx)
-                row.timeTrim = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top + lag, T) + dx)
+                trim.left = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "left", top, T))
+                trim.right = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top, T))
+                row.timeTrim = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top + lag, T))
             end
             if own then row.trim, row.timeTrim = nil, nil end
             placeRowFill(row)

@@ -271,6 +271,32 @@ T.test("docked bars: what hangs under the player frame goes as one column", func
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player's report: with the camera close the docked cast bar's fill was gone,
+-- only a sliver of its border left.
+T.test("docked bars: the hung cast bar keeps its whole fill however far the display moves", function()
+    local DUI, ns, PR = login()
+    local cb = ns.playerCastbar
+    DUI:Set("UnitFrames", "personal.castbar", true)
+    stub.RunTimers()
+    T.truthy(cb.column, "hung under the player frame")
+    local l0, r0 = cb.trim.left, cb.trim.right
+    local w0 = cb:GetWidth()
+    for _, zoom in ipairs({ 1, 6, 28 }) do
+        moveCamera(PR, zoom)
+        T.near(cb.trim.left, l0, 0.01, "zoom " .. zoom .. ": the fill starts where it did")
+        T.near(cb.trim.right, r0, 0.01, "zoom " .. zoom .. ": and stops where it did")
+        T.truthy(w0 - cb.trim.left - cb.trim.right > w0 / 2, "most of the bar still fills")
+    end
+    -- The same player hid the display at 0% opacity to keep only the docked bars.
+    DUI:Set("UnitFrames", "personal.fade.opacity", 0)
+    stub.RunTimers()
+    for _ = 1, 20 do stub.Advance(0.1); DUI.Fade.Step(); DUI.Fade.Animate(0.1) end
+    T.truthy(PR.frame:GetEffectiveAlpha() < 0.01, "the display itself is hidden")
+    T.truthy(cb:GetEffectiveAlpha() > 0.99, "the docked cast bar isn't")
+    T.near(cb.trim.right, r0, 0.01, "and keeps its whole fill")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("docked bars: swing bars fanned under the cast bar take it along", function()
     local DUI, ns, PR = login()
     local cb, sw = ns.playerCastbar, ns.swing

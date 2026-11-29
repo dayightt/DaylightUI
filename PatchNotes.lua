@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
         { "Minimap", "Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)" },
     }, fixed = {
+        { "Personal display", "A cast bar docked to the Personal Display keeps its fill when the camera is zoomed in close" },
         { "Bags", "New loot shows its picture when you open your bags right after looting, instead of an empty square" },
         { "Tooltip", "With Questie on, a creature you need for one of Forever's own quests shows that quest on its tooltip again, instead of nothing" },
         { "Auction House", "Hovering a price shows every seller, the time left and whether you hold the bid; My auctions shows who bid or bought; the Sell tab's listings show their tooltip and Shift-click links them" },
