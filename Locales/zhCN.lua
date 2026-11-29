@@ -9766,7 +9766,7 @@ L["How players' names are written on tooltips: in full, only the first or last n
 L["How solid the bar's border is: at 0 it's fully see-through."] = "计量条边框的不透明度：为 0 时完全透明。"
 L["How solid this bar's border is: at 0 it's fully see-through."] = "此计量条的边框不透明度：为 0 时完全透明。"
 L["How solid this frame's border is: at 0 it's fully see-through."] = "此框体边框的不透明度：为 0 时完全透明。"
-L["How thick the ring is. A thicker ring leaves a smaller picture inside. Hairline is one pixel; None leaves only the picture, and aggro then reddens the frame's border instead. The red aggro ring follows it."] = "头像环的粗细。环越粗，内部的头像就越小。发丝为 1 像素；无则只保留头像，此时仇恨会改为将框体边框染红。红色仇恨环会跟随此设置。"
+L["How thick the ring is. A thicker ring leaves a smaller picture inside. Hairline is one pixel; None leaves only the picture, and aggro then reddens the frame's border instead. The red aggro ring follows it."] = "头像环的粗细。环越粗，内部的头像就越小。细线为 1 像素；无则只保留头像，此时仇恨会改为将框体边框染红。红色仇恨环会跟随此设置。"
 L["Hunter and warlock pets as tiles of their own beside the raid, built like the raid tiles and colored like their owner."] = "猎人和术士的宠物以独立方块显示在团队旁边，样式与团队方块一致，颜色与其主人相同。"
 L["Last"] = "姓"
 L["Leave them"] = "保持原样"
