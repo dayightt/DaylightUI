@@ -1,3 +1,33 @@
+# DaylightUI 2.5
+
+Pick how names are written, mark your target on the minimap, see heal absorbs, and an Auction House and profession window that work like the game's own.
+
+## New
+- Names: Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)
+- Minimap: Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)
+- Unit frames: Heal absorbs show as red stripes over the end of the health, and your own incoming heals can have a color of their own (thanks Pinno)
+- Druid bars: Druid form bars: see the rage and energy Bear and Cat Form will give you before you shift (Furor included), and your mana while in a form (Unit Frames > Druid Form Bars)
+
+## Changed
+- Windows: Smoother everywhere: highlights and tab underlines slide to what you pick, counts roll to their new number, and new settings open gently
+
+## Fixed
+- Auction House: Works like the game's own window: every seller and bid on hover, drop items in to sell, gear posted for copper, and Post says why when you can't pay
+- Professions: Works like the game's own window: Create waits for the anvil or fire, search by material or item level, and tracked recipes open on a click
+- Controller: Use your bags in a fight, the vendor D-pad reaches every item, and linking things in chat or a chat set to never hide no longer misbehaves
+- Chat: Each chat tab has its own Battle.net whispers switch again, and Battle.net whispers from the whisper card always go out
+- Character window: The Pet page shows your pet's mood, loyalty and what it eats (thanks Ángel), and GearQuest Forever's upgrade list shows again
+- Tooltip: No more frame drops hovering bag items, a mob you just killed shows its face and level, and other addons' long lines fit inside
+- Tooltip: With Questie on, a creature you need for one of Forever's own quests shows that quest again
+- Nameplates: A boss's own shield shows as a big defensive, and in big crowds every nameplate takes Daylight UI's look, not just the first 40
+- World map: Entrances to Forever's newer dungeons, like Blackmaw Hold and the Drowned City, show on the map (thanks tr0tsky0), and opening it in a fight no longer errors
+- Arenas: No more error on every hit against an enemy player in an arena (thanks Matt)
+- Bags: Item cooldowns count down again instead of sitting at 1h, and new loot shows its picture right away
+- Personal display: A cast bar or swing timers on the player frame stay with it when docking is on, and a docked cast bar keeps its fill up close
+- Quests: A quest's reward choices no longer show up empty when the turn-in page opens before their items load
+- Little touches: Shadow Trance's timer restarts when Nightfall procs again, square action buttons keep their border, the target's outline light has no square corners, and the quest tracker leaves room for the meter's button
+- Translations: The newest settings in Simplified Chinese (thanks Levis)
+
 # DaylightUI 2.4.5
 
 Border and shadow colors everywhere, a play area for ultrawide screens, every totem set at once, raid pets, and a batch of fixes.
@@ -26,6 +56,7 @@ Border and shadow colors everywhere, a play area for ultrawide screens, every to
 - Loot rolls: A loot roll card no longer stays stuck on screen after your group breaks up
 - Damage meter: A meter's header that shows on hover stays open while you use one of its menus (thanks Axel)
 - Little touches: Softer bar ends instead of a hard white line, no thin lines across multi-color bars, the DoT shade's line stays inside the health, speech bubble tails point at the speaker, and the tracker's headings aren't cut off at the top
+- Speech bubbles: A party or raid leader's lines, raid and instance chat, and emotes now get the Daylight speech bubbles too
 - Translations: More of the tooltip settings in Simplified Chinese (thanks Levis)
 
 # DaylightUI 2.4.4
