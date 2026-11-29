@@ -3243,6 +3243,19 @@ C_Spell.GetSpellDescription = function(id) local s = stub.spells and stub.spells
 -- stub.spells[id].rank is the game's rank text ("Rank 3"), nil for a spell with no ranks.
 C_Spell.GetSpellSubtext = function(id) local s = stub.spells and stub.spells[id]; return s and s.rank end
 C_Spell.PickupSpell = function(id) stub.cursor = { "spell", id } end
+-- What the game says about a spell; by name it answers with the spell of that
+-- name in your spellbook. Some test worlds put a fuller one in.
+C_Spell.GetSpellInfo = function(id)
+    if type(id) == "string" then
+        for sid, sp in pairs(stub.spells or {}) do
+            if sp.name == id and stub.knownSpells[sid] then return { name = id, castTime = 0, spellID = sid } end
+        end
+        return nil
+    end
+    local s = stub.spells and stub.spells[id]
+    if s == nil and not stub.knownSpells[id] then return nil end
+    return { name = s and s.name or tostring(id), castTime = 0, spellID = id }
+end
 -- Attacks that go off on your next swing (Heroic Strike, Raptor Strike, Maul,
 -- Cleave) answer true at any distance, seen in game.
 stub.NEXT_SWING = { [78] = true, [2973] = true, [6807] = true, [845] = true }
@@ -4148,6 +4161,13 @@ function stub.SpellReads()
         return maybe(u ~= nil and u[1] == true), maybe(u ~= nil and u[2] == true)
     end
     C_Spell.GetSpellInfo = function(id)
+        -- By name the game answers with the spell of that name in your spellbook.
+        if type(id) == "string" then
+            for sid, sp in pairs(stub.spells or {}) do
+                if sp.name == id and stub.knownSpells[sid] then return { name = id, castTime = 0, spellID = sid } end
+            end
+            return nil
+        end
         local s, ct = stub.spells and stub.spells[id], stub.castTimes[id]
         if s == nil and ct == nil and not stub.knownSpells[id] then return nil end
         return { name = s and s.name or tostring(id), castTime = maybe(ct or 0), spellID = id }

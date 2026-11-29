@@ -3078,6 +3078,52 @@ T.test("new ranks: a talent set swap places nothing, and a swap that can't land 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A warrior on Forever keeps only the newest rank. Trained in one talent set, the
+-- game swaps it on that set's bars, but the other set's bars still hold the old
+-- rank, which the game takes off them on the switch. Seen in game: whole buttons
+-- gone after the switch, still gone after a reload.
+T.test("new ranks: spells trained in the other talent set come back on this set's bars after a switch", function()
+    login()
+    local RU = stub.actionbars.RankUp
+    local function clock(s) stub.now = (stub.now or 0) + s end
+    local function switch(to, bars)
+        stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", to, to == 1 and 2 or 1)
+        for slot = 1, 12 do stub.slots[slot] = bars[slot] end
+        stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 0)
+        clock(RU.SWAP_QUIET + 1)
+        stub.RunTimers()
+    end
+    stub.spells[11566] = { name = "Heroic Strike", rank = "Rank 6" }
+    stub.spells[11567] = { name = "Heroic Strike", rank = "Rank 7" }
+    stub.spells[11574] = { name = "Rend", rank = "Rank 6" }
+    stub.knownSpells[11566], stub.knownSpells[11574] = true, true
+    -- Talent set 1: Heroic Strike in slot 4, Rend in slot 5.
+    switch(1, { [4] = { texture = "t", spellID = 11566 }, [5] = { texture = "t", spellID = 11574 } })
+    -- Talent set 2, then rank 7 trained there: rank 6 leaves the spellbook and the
+    -- game swaps it on set 2's bars itself.
+    switch(2, { [4] = { texture = "t", spellID = 11566 } })
+    stub.knownSpells[11566], stub.knownSpells[11567] = nil, true
+    stub.slots[4] = { texture = "t", spellID = 11567 }
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 4)
+    clock(10)
+    stub.RunTimers()
+    -- Back to set 1: the game drops the rank you no longer know.
+    switch(1, { [5] = { texture = "t", spellID = 11574 } })
+    T.eq(stub.slots[4] and stub.slots[4].spellID, 11567, "Heroic Strike back, at the rank you know")
+    T.eq(stub.slots[5] and stub.slots[5].spellID, 11574, "Rend untouched")
+    -- A spell the player takes off stays off after the next round of switches.
+    stub.cursor = { "spell", 11574 }
+    stub.slots[5] = nil
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 5)
+    stub.cursor = nil
+    clock(10)
+    switch(2, { [4] = { texture = "t", spellID = 11567 } })
+    switch(1, { [4] = { texture = "t", spellID = 11567 } })
+    T.isnil(stub.slots[5], "taken off on purpose: stays empty")
+    T.isnil(GetCursorInfo(), "nothing left on the cursor")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Spell costs on the buttons (look.costs): off until switched on, the game's own
 -- cost of the slot's spell, in its power's color, soft red while short of it.
 T.test("action bars: spell costs show on the buttons, red while you're short", function()
