@@ -380,7 +380,7 @@ local function paintFilter(f, b, look)
     f.sep:SetWidth(Rows.FILTER_SEP)
     f.sep:ClearAllPoints()
     f.sep:Show()
-    local y = b.textH + Layout.HEADER_PAD + Layout.HEADER_LINE + 3
+    local y = Layout.HEADER_TOP + b.textH + Layout.HEADER_PAD + Layout.HEADER_LINE + 3
     local right = f
     for i = #words, 1, -1 do
         local w = words[i]
@@ -409,19 +409,19 @@ local function paintHeader(f, b, look)
     Style.SetTextSize(f.label, s.header)
     Look.PaintText(f.label, look, "header", DUI.Style.Upper(b.label))
     f.label:ClearAllPoints()
-    f.label:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+    f.label:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -Layout.HEADER_TOP)
     Style.SetTextSize(f.count, s.header)
     f.count:SetText(b.count)
     f.count:SetTextColor(Look.Color(look, "done"))
     f.count:ClearAllPoints()
-    f.count:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(Rows.CHEVRON + 4), 0)
+    f.count:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(Rows.CHEVRON + 4), -Layout.HEADER_TOP)
     f.chevron:ClearAllPoints()
-    f.chevron:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -1)
+    f.chevron:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -1 - Layout.HEADER_TOP)
     Rows.LightChevron(f, false, true)
     turnChevron(f, b)
     Look.PaintTexture(f.rule, look, "headerLine", 0.9)
     f.rule:ClearAllPoints()
-    local y = b.textH + Layout.HEADER_PAD
+    local y = Layout.HEADER_TOP + b.textH + Layout.HEADER_PAD
     f.rule:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -y)
     f.rule:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -y)
     f.rule:SetHeight(Layout.HEADER_LINE)

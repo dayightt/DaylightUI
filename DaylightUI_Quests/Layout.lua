@@ -21,6 +21,7 @@ Layout.PARTY_W = 24          -- room on the title's right for the party mark (Lo
 Layout.VOICE_W = 18          -- room on the title's right for Spoken's Play button (Voice.lua)
 Layout.LINE_GAP = 1
 Layout.QUEST_GAP = { normal = 7, compact = 4 }
+Layout.HEADER_TOP = 2        -- above the header text: the list's top edge clips, and capitals with an outline reach past the line's height
 Layout.HEADER_PAD = 3        -- below the header text, above its line
 Layout.HEADER_LINE = 2
 Layout.HEADER_GAP = 6        -- below the line
@@ -304,7 +305,7 @@ function Layout.Build(snap, o, measure)
         local textH = lineH(o.sizes.header, DaylightUI.Style.Upper(label), o.width - 30, measure)
         push({ key = "section:" .. id, kind = "header", id = id, label = label, count = count,
                folded = folds[id] == true, textH = textH, filter = filter,
-               h = textH + Layout.HEADER_PAD + Layout.HEADER_LINE + Layout.HEADER_GAP + (filter and Layout.FilterH(o) or 0) })
+               h = Layout.HEADER_TOP + textH + Layout.HEADER_PAD + Layout.HEADER_LINE + Layout.HEADER_GAP + (filter and Layout.FilterH(o) or 0) })
     end
     local total = 0
     for _, g in ipairs(snap.groups) do total = total + #g.quests end
