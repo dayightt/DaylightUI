@@ -34,6 +34,9 @@ DUI.PatchNotes = {
         { "Speech bubbles", "The little tail points at whoever is talking again, instead of jumping off to one side" },
         { "Bars", "No more thin lines across a bar filled with three or more colors, like a cast bar that looked as if it had channel ticks" },
         { "Unit frames", "Raid frames can show hunter and warlock pets, so healers can heal them (Unit Frames > Raid 10 > Extras > Show pets, off until you turn it on)" },
+        { "Character window", "Clicking a weapon skill on the Skills page in a fight no longer shows an error (thanks Matt)" },
+        { "Damage meter", "A meter's header that shows on hover stays open while you use one of its menus (thanks Axel)" },
+        { "Translations", "More of the tooltip settings in Simplified Chinese (thanks Levis)" },
     }, changed = {
         { "Bar animations", "Flip direction now mirrors the whole animation to the other end of the bar, the way the target frame shows it, instead of just playing it backwards" },
     } },
