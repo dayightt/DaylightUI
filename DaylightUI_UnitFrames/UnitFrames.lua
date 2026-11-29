@@ -3272,7 +3272,7 @@ end
 local function overshieldLight(f, over)
     local o = f.overshield
     local mode = "off"
-    if f.overshieldLight ~= nil and DUI.Motion.On() then
+    if f.overshieldLight and DUI.Motion.On() then
         if isSecret(over) then mode = "client" elseif over == true then mode = "glow" end
     end
     if f.overshieldLit == mode then return end
