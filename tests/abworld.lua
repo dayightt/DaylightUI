@@ -23,7 +23,7 @@ function M.world()
     _G.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
     _G.GetTime = function() return stub.now or 0 end
     -- Like the client, nothing at all (not nil) when the cursor is empty.
-    _G.GetCursorInfo = function() if stub.cursor then return stub.cursor end end
+    _G.GetCursorInfo = function() local c = stub.cursor; if c then return c[1], c[2] end end
     C_Timer.NewTicker = function(_, fn) return { Cancel = function() end, fn = fn } end
     -- Slots 2 and 3 have actions; the rest are empty.
     stub.noMana = {}

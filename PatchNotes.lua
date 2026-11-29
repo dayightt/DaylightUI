@@ -13,6 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", fixed = {
         { "Talents", "Activate no longer grays out after you click it, so you can try again right away if moving stopped the switch, and the glow on a window's main button no longer freezes when you click it" },
+        { "Action bars", "Spells no longer go missing from your bars when you switch talent sets after training new ranks" },
         { "Chat", "Works like the game's chat: the wheel scrolls three lines (and follows the game's wheel setting), tabs show their name on hover, a middle-click offers to close a tab, and a new chat color repaints older lines too" },
     } },
     { version = "2.5.1", date = "2026-11-29", summary = "Pick how names are written, mark your target on the minimap, see heal absorbs, and an Auction House and profession window that work like the game's own.", new = {

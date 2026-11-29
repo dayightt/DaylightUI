@@ -1533,7 +1533,7 @@ T.test("paint: something on the cursor shows the empty slots", function()
         local d = DaylightUI.Motion.Driver()
         for _ = 1, frames do if d then stub.RunOnUpdate(d, 1 / 60) end end
     end
-    stub.cursor = "spell"
+    stub.cursor = { "spell", 1 }
     stub.FireEvent("CURSOR_CHANGED")
     run(3)
     local mid = Skin.GetParts(btn("main", 5)).back:GetAlpha()

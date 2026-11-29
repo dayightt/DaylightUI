@@ -2689,7 +2689,7 @@ T.test("action bars: cursor changes redo the empty slots only when dragging star
     Skin.UpdateEmpty = function(...) calls = calls + 1; return real(...) end
     for _ = 1, 5 do stub.FireEvent("CURSOR_CHANGED") end
     T.eq(calls, 0, "nothing on the cursor, still nothing: no pass")
-    stub.cursor = "spell"
+    stub.cursor = { "spell", 1 }
     stub.FireEvent("CURSOR_CHANGED")
     T.truthy(calls > 0, "a drag starts: the empty slots show")
     stub.cursor = nil
@@ -3035,6 +3035,46 @@ T.test("new ranks: a learned rank takes the place of the one before it, in rank 
     stub.RunTimers()
     T.eq(stub.slots[1].spellID, 8005, "off: left alone")
     T.truthy(RU, "its part is there")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("new ranks: a talent set swap places nothing, and a swap that can't land never empties a slot", function()
+    login()
+    stub.spells[78] = { name = "Heroic Strike", rank = "Rank 1" }
+    stub.spells[284] = { name = "Heroic Strike", rank = "Rank 2" }
+    stub.spells[285] = { name = "Heroic Strike", rank = "Rank 3" }
+    -- The swap teaches the set's spells again while its bars arrive: the game
+    -- puts its own ranks in, so Daylight UI keeps its hands off.
+    stub.slots[4] = { texture = "tex78", spellID = 78 }
+    stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", 1, 2)
+    stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", 284, 1, false)
+    stub.RunTimers()
+    T.eq(stub.slots[4] and stub.slots[4].spellID, 78, "nothing placed during a swap")
+    -- A pick-up that didn't land: the slot keeps its spell.
+    stub.now = (stub.now or 0) + 5   -- abworld's clock, past the swap
+    local pickup = C_Spell.PickupSpell
+    C_Spell.PickupSpell = function() end
+    stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", 284, 1, false)
+    stub.RunTimers()
+    C_Spell.PickupSpell = pickup
+    T.eq(stub.slots[4] and stub.slots[4].spellID, 78, "kept when the pick-up failed")
+    -- A place that put something else in: what came off goes back.
+    local place = PlaceAction
+    _G.PlaceAction = function(slot)
+        _G.PlaceAction = place
+        local old = stub.slots[slot]
+        stub.slots[slot] = nil
+        stub.cursor = old and { "spell", old.spellID } or nil
+    end
+    stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", 284, 1, false)
+    stub.RunTimers()
+    _G.PlaceAction = place
+    T.eq(stub.slots[4] and stub.slots[4].spellID, 78, "put back when the place went wrong")
+    -- Once the swap is over, a trained rank still goes in.
+    stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", 284, 1, false)
+    stub.RunTimers()
+    T.eq(stub.slots[4] and stub.slots[4].spellID, 284, "trained after the swap: upgraded")
+    T.isnil(GetCursorInfo(), "nothing left on the cursor")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

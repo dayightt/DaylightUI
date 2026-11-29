@@ -49,20 +49,50 @@ end
 
 function RU.On() return DUI:Get("ActionBars", "rankUp") ~= false end
 
+local function holds(slot, name, rank)
+    local kind, id = GetActionInfo(slot)
+    return kind == "spell" and type(id) == "number" and nameOf(id) == name and RU.RankOf(id) == rank
+end
+
 -- Puts newID in each slot holding the rank below it. Returns how many changed.
+-- Every step is checked before the cursor is cleared: clearing it throws away
+-- whatever it holds, so anything but the old rank just swapped off goes back
+-- into its slot instead. A swap that didn't land leaves the slot as it was.
 function RU.Apply(newID)
     local n = 0
+    local name, r = nameOf(newID), RU.RankOf(newID)
     for _, slot in ipairs(RU.Slots(newID)) do
-        C_Spell.PickupSpell(newID)
-        PlaceAction(slot)     -- the old rank comes onto the cursor...
-        ClearCursor()         -- ...and goes
-        n = n + 1
+        if GetCursorInfo() then return n end
+        if holds(slot, name, r - 1) then
+            C_Spell.PickupSpell(newID)
+            if GetCursorInfo() ~= "spell" then
+                ClearCursor()
+                return n
+            end
+            PlaceAction(slot)
+            if holds(slot, name, r) then
+                ClearCursor()     -- the old rank, lifted off by the swap
+                n = n + 1
+            elseif GetCursorInfo() then
+                PlaceAction(slot) -- put back what came off
+                ClearCursor()
+            end
+        end
     end
     return n
 end
 
+-- Swapping talent sets swaps every bar and teaches and unteaches spells, so the
+-- learned events around it are not training. Placing actions while the new
+-- set's bars are still arriving emptied slots, so nothing is placed then.
+local swappedAt
+function RU.Swapping()
+    return swappedAt ~= nil and GetTime() - swappedAt < RU.SWAP_QUIET
+end
+RU.SWAP_QUIET = 3  -- seconds
+
 function RU.Flush()
-    if not RU.On() then wipe(queue); return end
+    if not RU.On() or RU.Swapping() then wipe(queue); return end
     if InCombatLockdown() then return DUI.AfterCombat(RU.Flush, "ActionBars.rankUp") end
     if GetCursorInfo() then return C_Timer.After(RU.RETRY, RU.Flush) end
     local list = queue
@@ -72,9 +102,13 @@ function RU.Flush()
 end
 
 function RU.Learned(id)
-    if type(id) ~= "number" or not RU.On() then return end
+    if type(id) ~= "number" or not RU.On() or RU.Swapping() then return end
     queue[#queue + 1] = id
     if #queue == 1 then C_Timer.After(RU.WAIT, RU.Flush) end
 end
 
 DUI.RegisterEvent("LEARNED_SPELL_IN_SKILL_LINE", function(_, id) RU.Learned(id) end)
+DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", function()
+    swappedAt = GetTime()
+    wipe(queue)
+end)
