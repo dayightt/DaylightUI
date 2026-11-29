@@ -279,29 +279,27 @@ end
 -- A card of a fixed width first widens as far as it may (Panel.GROW) to keep
 -- the two on one line: a price under a long label ("Region Market Value Avg")
 -- reads best beside it.
-local function row(p, left, right, rightColor, leftColor)
+-- The most room a card's rows can have inside it: its board's width at the
+-- player's card width, a fixed card widened as far as it may.
+function Foreign.Inner(p)
     local Panel = ns.RichPanel
-    Panel.Row(p, left, right, rightColor, leftColor)
-    local item = p.items[p.count]
-    if not (item and item.kind == "row" and item.value) then return end
-    local lw, rw = item.label:GetStringWidth(), item.value:GetStringWidth()
-    if type(lw) ~= "number" or type(rw) ~= "number" or isSecret(lw) or isSecret(rw) then return end
-    local most = Panel.WIDTH[p.kind] or Panel.WIDTH.other
-    if Panel.FIXED[p.kind] then most = math.floor(most * Panel.GROW) end
-    local inner = most - 2 * (p.padX or Panel.PAD_X)
-    local need = lw + Panel.ROW_GAP_X + rw
-    if need <= inner then
-        item.need = need
-        return
-    end
+    local most = (Panel.WIDTH[p.kind] or Panel.WIDTH.other) * Panel.WidthScale()
+    if Panel.FIXED[p.kind] then most = most * Panel.GROW end
+    return math.floor(most) - 2 * (p.padX or Panel.PAD_X)
+end
+
+-- The row just added, split: its words on a line of their own (none when
+-- blank), the right side under them at the right edge, or wrapped like a
+-- sentence when it's wider than the card on its own (a long list of zones, a
+-- quest's rewards): at the right it ran out past the card's left edge.
+local function split(p, item, left, right, rw, inner, rightColor, leftColor)
+    local Panel = ns.RichPanel
     -- Undo the row: its two texts were the last taken from the pool.
     item.label:Hide()
     item.value:Hide()
     p.used.text = p.used.text - 2
     p.items[p.count], p.count = nil, p.count - 1
     if not Foreign.Blank(left) then Panel.Text(p, left, leftColor) end
-    -- A right side wider than the card on its own (a long list of zones)
-    -- would run past the left edge at the right: it wraps like a sentence.
     if rw > inner then
         Panel.Text(p, right, rightColor)
     else
@@ -309,7 +307,47 @@ local function row(p, left, right, rightColor, leftColor)
         p.items[p.count].need = rw
     end
 end
+
+local function row(p, left, right, rightColor, leftColor)
+    local Panel = ns.RichPanel
+    Panel.Row(p, left, right, rightColor, leftColor)
+    local item = p.items[p.count]
+    if not (item and item.kind == "row" and item.value) then return end
+    local lw, rw = item.label:GetStringWidth(), item.value:GetStringWidth()
+    if type(lw) ~= "number" or type(rw) ~= "number" or isSecret(lw) or isSecret(rw) then return end
+    local inner = Foreign.Inner(p)
+    local need = lw + Panel.ROW_GAP_X + rw
+    if need <= inner then
+        item.need = need
+        return
+    end
+    split(p, item, left, right, rw, inner, rightColor, leftColor)
+end
 Foreign.Row = row
+
+-- A two-sided line of the card's own (an addon's own tooltip, whose lines all
+-- count as the card's: Polestar's quest rows). Its label wraps beside the
+-- right side, unless the right side leaves it too little room ("Leads to"
+-- one word a line) or is wider than the card itself (Polestar's "Choose: ...
+-- · 4,600 XP" with a blank label ran out past the card's left edge): then
+-- it's split as another addon's row is.
+Foreign.LABEL_ROOM = 0.4 -- the share of the room a wrapping label keeps at least
+function Foreign.OwnRow(p, left, right, rightColor, leftColor)
+    local Panel = ns.RichPanel
+    Panel.Row(p, left, right, rightColor, leftColor, nil, nil, true)
+    local item = p.items[p.count]
+    if not (item and item.kind == "row" and item.value) then return end
+    local rw = item.value:GetStringWidth()
+    if type(rw) ~= "number" or isSecret(rw) or isSecret(left) then return end
+    local inner = Foreign.Inner(p)
+    local blank = Foreign.Blank(left)
+    if rw <= inner and (blank or inner - Panel.ROW_GAP_X - rw >= inner * Foreign.LABEL_ROOM) then return end
+    if not blank then
+        local lw = item.label:GetStringWidth()
+        if type(lw) == "number" and not isSecret(lw) and lw + Panel.ROW_GAP_X + rw <= inner then return end
+    end
+    split(p, item, left, right, rw, inner, rightColor, leftColor)
+end
 
 -- One line, repainted. money: the money frame on it, if any.
 function Foreign.Line(p, line, money)

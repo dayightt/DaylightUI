@@ -213,6 +213,15 @@ end
 function Rich.Hidden(tip)
     local s = state[tip]
     endPill(tip, s)
+    -- An owner refilling it under the mouse (a bag slot, five times a second):
+    -- it shows again at once, so the card stays as it is. Letting it go and
+    -- muting the game's lines again each time cost frames while hovering bags.
+    local kept = Panel.Get(tip)
+    if s and kept and kept:IsShown() and not kept.chrome and ns.TipGhost.Refilling(tip) then
+        s.dirty = s.dirty or s.data ~= nil
+        s.hiddenAt = GetTime()
+        return
+    end
     -- The data stays until the tooltip is cleared: an owner may fill it, hide
     -- it and show it again at once, and that show must build the card.
     -- A build already asked for (the game may clear a tooltip before hiding
@@ -545,7 +554,8 @@ function Rich.Lines(p, n, lines, from, skip, ruled)
             elseif line.right then
                 -- A long left side wraps rather than being cut: the game's tooltip
                 -- can't wrap it, so this is where a long objective gets its room.
-                Panel.Row(p, line.left or "", line.right, valueColor(line), nil, nil, nil, true)
+                -- A right side too wide for that goes under it (Foreign.OwnRow).
+                ns.RichForeign.OwnRow(p, line.left or "", line.right, valueColor(line))
             elseif Rich.IsFlavor(line) then
                 Rich.Flavor(p, line)
             elseif hasCoin(line) then

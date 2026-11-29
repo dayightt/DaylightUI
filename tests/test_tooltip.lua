@@ -2315,6 +2315,26 @@ T.test("tooltip: fades out as a ghost where it was, as the game hides it", funct
     tip:Show()
     T.falsy(g:IsShown(), "a refill leaves no ghost")
 
+    -- A bag slot refills its tooltip every 0.2 s by hiding and showing it
+    -- again (its SetOwner), the mouse still on the slot: no copy is made at
+    -- all, as copying every line five times a second dropped the frame rate.
+    local slot = CreateFrame("Button", nil, UIParent)
+    up()
+    tip.__owner = slot
+    stub.MouseEnter(slot)
+    local made = 0
+    local show = g.Show
+    g.Show = function(self) made = made + 1; return show(self) end
+    tip:Hide()
+    tip:Show()
+    T.eq(made, 0, "a slot's refill copies nothing")
+    stub.MouseLeave(slot)
+    stub.Advance(0.1)
+    tip:Hide()
+    T.eq(made, 1, "the mouse gone from the slot: the ghost as before")
+    g.Show = nil
+    tip.__owner = nil
+
     up()
     stub.combat = true
     tip:Hide()

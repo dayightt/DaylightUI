@@ -188,11 +188,13 @@ function Tip.Skin(tip)
     tip:HookScript("OnShow", Tip.FadeIn)
     tip:HookScript("OnHide", function(self)
         DUI.SafeCall(ns.TipGhost.Take, self)
-        Tip.OnFadeHide(self); Tip.ResetColors(self); Tip.Unmute(self)
+        -- An owner refilling it under the mouse tints it again at once: the
+        -- border waits for that (Tip.Settle) rather than painting twice.
+        Tip.OnFadeHide(self); Tip.ResetColors(self, ns.TipGhost.Refilling(self)); Tip.Unmute(self)
         DUI.SafeCall(ns.Rich.Hidden, self)
     end)
     tip:HookScript("OnTooltipCleared", function(self)
-        Tip.ResetColors(self, Tip.Refilling(self))
+        Tip.ResetColors(self, Tip.Refilling(self) or ns.TipGhost.Refilling(self))
         Tip.HideArt(self)
         Tip.OnCleared(self)
         ns.Rich.Cleared(self)
@@ -1540,11 +1542,19 @@ Tip.PLUGIN_LINES = {
 
 -- kind = "unit" | "item" | "spell" | "world" | "compare". Returns whether
 -- anything was added.
-function Tip.Plugins(kind, tip, data)
+-- The plugins listening for a kind of tooltip, or nil when none: most
+-- players run none, and an item refills five times a second.
+function Tip.PluginsFor(kind, tip)
     local R = DUI.APIReport
-    if not (skinned[tip] and type(R) == "table" and R.TooltipLines) then return false end
+    if not (skinned[tip] and type(R) == "table" and R.TooltipLines) then return nil end
     local list = R.TooltipLines(kind)
-    if not list or #list == 0 then return false end
+    if not list or #list == 0 then return nil end
+    return list
+end
+
+function Tip.Plugins(kind, tip, data)
+    local list = Tip.PluginsFor(kind, tip)
+    if not list then return false end
     adding, added = tip, false
     for _, e in ipairs(list) do DUI.SafeCallAs(e.owner, e.fn, Tip.PLUGIN_LINES, data) end
     adding = nil
@@ -1580,6 +1590,7 @@ end
 -- (Show only while it's shown: called when it isn't, it runs the game's show
 -- handlers under the addon's taint).
 function Tip.PluginsShown(kind, tip, data)
+    if not Tip.PluginsFor(kind, tip) then return end
     if Tip.Plugins(kind, tip, Tip.PluginData(kind, tip, data)) and tip:IsShown() then tip:Show() end
 end
 
@@ -2237,7 +2248,7 @@ function Tip.Build(mod)
                 TDP.AddTooltipPostCall(types.Unit, function(tip, data)
                     DUI.SafeCall(Tip.OnUnit, tip)
                     DUI.SafeCall(Tip.PaintQuestPlayers, tip, data)
-                    DUI.SafeCall(Tip.Plugins, "unit", tip, Tip.PluginData("unit", tip, data))
+                    if Tip.PluginsFor("unit", tip) then DUI.SafeCall(Tip.Plugins, "unit", tip, Tip.PluginData("unit", tip, data)) end
                     Tip.Settle(tip)
                 end)
             end
@@ -2302,6 +2313,13 @@ function Tip.Build(mod)
         if type(GameTooltip_SetDefaultAnchor) == "function" and type(GameTooltip) == "table" then
             hooksecurefunc("GameTooltip_SetDefaultAnchor", Tip.OnDefaultAnchor)
         end
+        -- A creature's face on the card comes once the client has its model.
+        local function faces()
+            local tip = GameTooltip
+            if type(tip) == "table" then ns.RichPanel.RedrawPortrait(ns.RichPanel.Get(tip)) end
+        end
+        DUI.RegisterEvent("UNIT_PORTRAIT_UPDATE", faces)
+        DUI.RegisterEvent("PORTRAITS_UPDATED", faces)
         -- This event fires on every cursor move, many times a frame, so the
         -- handler is created once and only checks once, next frame.
         DUI.RegisterEvent("WORLD_CURSOR_TOOLTIP_UPDATE", DUI.Soon(function() DUI.SafeCall(Tip.OnWorldCursor) end))

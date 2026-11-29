@@ -139,6 +139,40 @@ T.test("rich tooltip: Simple leaves the skinned look untouched", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Seen by players with Polestar: its quest tooltip is its own (no data, so
+-- every line counts as the card's) and writes "Choose: ... · 4,600 XP" as a
+-- double line with a blank left side. That right side ran out past the card's
+-- left edge, and "Leads to" beside a long title wrapped one word a line.
+T.test("rich tooltip: another addon's own tooltip keeps a long right side inside the card, labels whole", function()
+    local _, Panel = login("rich")
+    local long = "Choose: Forsaken Greataxe or Gnarled Necromancer's Staff · 4,600 XP"
+    local title = "\"Rear Guard Patrol\" (part 2 of 3)"
+    fill(99, { "Turn in \"Rear Guard Patrol\"", { "Quest", "Rear Guard Patrol" }, { "Leads to", title }, { " ", long } })
+    update()
+    local p = Panel.Get(GameTooltip)
+    local inner = p.wantW - 2 * (p.padX or Panel.PAD_X)
+    local rows, texts = {}, {}
+    for i = 1, p.count do
+        local it = p.items[i]
+        if it.kind == "row" then rows[#rows + 1] = it end
+        if it.kind == "text" then texts[stub.Text(it.fs)] = it end
+    end
+    for _, it in ipairs(rows) do
+        if it.value then
+            T.truthy(it.value:GetStringWidth() <= inner + 0.5, "no right side wider than the card: " .. stub.Text(it.value))
+        end
+    end
+    T.truthy(texts[long], "the long right side wraps like a sentence")
+    T.truthy(texts["Leads to"], "its label on a line of its own, whole")
+    local under
+    for _, it in ipairs(rows) do if it.value and stub.Text(it.value) == title then under = it end end
+    T.truthy(under and stub.Text(under.label) == "", "the title under it, at the right")
+    local quest
+    for _, it in ipairs(rows) do if stub.Text(it.label) == "Quest" then quest = it end end
+    T.truthy(quest, "a row that fits stays a row")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rich tooltip: a card over the muted game tooltip, carried by it", function()
     local Tip, Panel = login("rich")
     -- A data type with no painter of its own (a mailbox, a world object).
@@ -1113,6 +1147,58 @@ T.test("rich tooltip: a refill that hides and shows in one frame keeps the item 
         local p = Panel.Get(tip)
         T.truthy(p and p:IsShown() and not p.chrome, "its card still shows")
     end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The same refill from a bag slot with the mouse on it (the slot owns the
+-- tooltip): five times a second, so the card stays put through it. Nothing is
+-- let go and muted again, no border painted back and tinted again: that work
+-- dropped the frame rate while hovering bags (more with a compare).
+T.test("rich tooltip: a bag slot's refill under the mouse lets nothing go and repaints nothing", function()
+    local _, Panel = login("rich")
+    items()
+    local Style = DaylightUI.Style
+    local slot = CreateFrame("Button", nil, UIParent)
+    stub.MouseEnter(slot)
+    -- The slot owns the tooltip (ContainerFrameItemButtonMixin:OnUpdate's
+    -- SetOwner), the tooltip its compare (TooltipComparisonManager).
+    local owners = { [GameTooltip] = slot, [ShoppingTooltip1] = GameTooltip }
+    local saved = {}
+    for tip, owner in pairs(owners) do
+        local own = tip.SetOwner
+        saved[tip] = own
+        tip.SetOwner = function(self, _, anchor) return own(self, owner, anchor) end
+    end
+    local function refill()
+        GameTooltip:Hide(); ShoppingTooltip1:Hide()
+        fillItem(GameTooltip, "greaves", GREAVES)
+        compare(ShoppingTooltip1, CHANGES)
+        update()
+    end
+    refill()
+    stub.Advance(0.2)
+    refill()
+    local unmuted, painted = 0, 0
+    local unmute, paint = Panel.Unmute, Style.PaintShellColors
+    Panel.Unmute = function(...) unmuted = unmuted + 1; return unmute(...) end
+    Style.PaintShellColors = function(...) painted = painted + 1; return paint(...) end
+    for _ = 1, 3 do
+        stub.Advance(0.2)
+        refill()
+    end
+    Panel.Unmute, Style.PaintShellColors = unmute, paint
+    T.eq(unmuted, 0, "the game's lines never brought back to mute again")
+    T.eq(painted, 0, "the border never reset and tinted again")
+    local p = Panel.Get(GameTooltip)
+    T.truthy(p:IsShown() and not p.chrome, "the card shows")
+    T.eq(GameTooltipTextLeft1:GetAlpha(), 0, "the game's lines still muted under it")
+    -- The mouse leaves: the tooltip goes for real and lets everything go.
+    stub.MouseLeave(slot)
+    stub.Advance(0.2)
+    GameTooltip:Hide()
+    T.eq(GameTooltipTextLeft1:GetAlpha(), 1, "its lines given back")
+    T.falsy(p:IsShown(), "the card put away")
+    for tip, own in pairs(saved) do tip.SetOwner = own end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -2297,6 +2383,49 @@ T.test("rich tooltip: a mob's card, as the board lays it out", function()
     for _, it in ipairs(itemsOf(p, "text")) do
         T.falsy(stub.Text(it.fs):find("Level 23"), "the level line lives in the header")
     end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen by a player: every mob they killed showed a blank face, a red "??" and
+-- the game's "Level 12" line on its corpse until looted. The client draws a
+-- face only once its model is ready and says so with UNIT_PORTRAIT_UPDATE /
+-- PORTRAITS_UPDATED (UnitFrame.lua redraws on both); a corpse's UnitLevel
+-- isn't its level (TargetFrameMixin:CheckLevel shows a skull for a corpse),
+-- while the game's own level line still says it.
+T.test("rich tooltip: a corpse's card gets its face when the client has it, and its level from the game's line", function()
+    local _, Panel = login("rich")
+    _G.CORPSE = "Corpse"
+    boar({ dead = true, level = -1, health = 0, pct = 0 })
+    local tip = GameTooltip
+    tip:SetOwner(UIParent, "ANCHOR_NONE")
+    tip.__unit = "mouseover"
+    tip:AddLine("Ridgeback Boar")
+    tip:AddLine("Level 23")
+    tip:AddLine("Corpse")
+    local data = { type = Enum.TooltipDataType.Unit, lines = { {}, {}, {} } }
+    for _, fn in ipairs(post.ALL or {}) do fn(tip, data) end
+    for _, fn in ipairs(post[data.type] or {}) do fn(tip, data) end
+    tip:Show()
+    update()
+    local p = Panel.Get(tip)
+    local head = p.items[1]
+    T.eq(stub.Text(head.right), "23", "the level the game's line says, not ??")
+    T.rgb({ head.right:GetTextColor() }, DaylightUI.Style.INK.OFF, "dim: nothing left to fight")
+    for _, it in ipairs(itemsOf(p, "text")) do
+        T.falsy(stub.Text(it.fs):find("Level 23"), "the level line lives in the header")
+    end
+    -- The face wasn't ready when the card was built: the client says when it is.
+    local art = head.icon.art
+    art.__portraitUnit = nil
+    stub.FireEvent("UNIT_PORTRAIT_UPDATE", "mouseover")
+    T.eq(art.__portraitUnit, "mouseover", "drawn again as its face comes")
+    art.__portraitUnit = nil
+    stub.FireEvent("PORTRAITS_UPDATED")
+    T.eq(art.__portraitUnit, "mouseover", "and when every face is redone")
+    tip:Hide()
+    art.__portraitUnit = nil
+    stub.FireEvent("PORTRAITS_UPDATED")
+    T.isnil(art.__portraitUnit, "nothing once the card is gone")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

@@ -15,6 +15,9 @@ DUI.PatchNotes = {
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
         { "Minimap", "Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)" },
     }, fixed = {
+        { "Tooltip", "Hovering items in your bags no longer drops your frame rate, with or without the comparison tooltip" },
+        { "Tooltip", "A mob you just killed shows its face and level on its tooltip, not a blank square and '??'" },
+        { "Tooltip", "Long lines other addons add to tooltips, like Polestar quest rewards, stay inside the tooltip, and labels are no longer squeezed to one word per line" },
         { "Personal display", "A cast bar docked to the Personal Display keeps its fill when the camera is zoomed in close" },
         { "Bags", "New loot shows its picture when you open your bags right after looting, instead of an empty square" },
         { "Tooltip", "With Questie on, a creature you need for one of Forever's own quests shows that quest on its tooltip again, instead of nothing" },

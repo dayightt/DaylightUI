@@ -268,6 +268,21 @@ function World.LevelText(unit, text)
     return text
 end
 
+-- The level the game's own level line says ("Level 12"), for a corpse: the
+-- client reads a dead creature's UnitLevel as unknown (the card showed "??")
+-- while its tooltip still names the level.
+function World.LineLevel(lines, own)
+    local Bare, W = ns.Rich.Bare, World.Words()
+    local pattern = "^" .. DUI.GamePattern(W.level)
+    for i = 2, own do
+        local t = lines[i] and lines[i].left
+        local rest = type(t) == "string" and Bare(t):match(pattern)
+        local level = rest and rest:match("^(%d+)")
+        if level then return level end
+    end
+    return nil
+end
+
 -- Sorts a creature's own lines (2 to own): the level line is the header's,
 -- a "Skinnable" line a tag in the color the game gave it, a line before the
 -- level its title ("Innkeeper"), any other a fact.
@@ -374,6 +389,11 @@ function World.Mob(p, tip, unit, data, n, lines, light)
     local Panel, Rich = ns.RichPanel, ns.Rich
     local own = ownCount(data, n)
     local level, levelColor = World.Level(unit)
+    if level == "??" and n > 0 and plain(UnitIsDead(unit)) == true then
+        local said = World.LineLevel(lines, own)
+        -- Dim: there's nothing left to fight.
+        if said then level, levelColor = said, Style.INK.OFF end
+    end
     local r = World.ReadMob(lines, own, level)
     -- No lines (the game hid them): its name from the unit, maybe secret.
     if n == 0 then r.title = DUI.UnitName(unit, "tooltip") or "" end

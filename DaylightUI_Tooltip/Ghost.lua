@@ -273,6 +273,22 @@ local function done(g)
     giveBack(g)
 end
 
+-- A bag slot (or DialogueUI's reward) refills its tooltip every 0.2 s by
+-- hiding it and showing it again at once (its SetOwner), the mouse still on
+-- it. That hide is no goodbye: copying every line, or lending the card out
+-- and back, five times a second cost frames. The world's own owners (the
+-- screen) are always under the mouse, so they never count.
+function Ghost.Refilling(tip)
+    local owner = tip.GetOwner and tip:GetOwner()
+    if isSecret(owner) or type(owner) ~= "table" or owner == UIParent or owner == rawget(_G, "WorldFrame") then
+        return false
+    end
+    -- A compare tooltip goes and comes back with the tooltip it belongs to.
+    if type(owner.shoppingTooltips) == "table" and owner ~= tip then return Ghost.Refilling(owner) end
+    if type(owner.IsMouseOver) ~= "function" or type(owner.IsVisible) ~= "function" then return false end
+    return owner:IsVisible() == true and owner:IsMouseOver() == true
+end
+
 -- The tooltip is going: from its OnHide, or as it's muted when the mouse
 -- leaves something in the world.
 function Ghost.Take(tip)
@@ -282,6 +298,7 @@ function Ghost.Take(tip)
     if tip.IsForbidden and tip:IsForbidden() then return end
     -- Shown and gone in one frame: it was never drawn.
     if shownAt[tip] == GetTime() then return end
+    if Ghost.Refilling(tip) then return end
     local a = tip:GetAlpha()
     if not num(a) or a < Ghost.MIN_ALPHA then return end
     local n = notes[tip]
