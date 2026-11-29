@@ -1671,12 +1671,12 @@ T.test("bags: categories view open, a change refills that bag and moved stack to
     T.eq(c.n, 12, "bag 1's 12 slots, not every slot")
     T.eq(ns.Bags.buttons[1][3].calls.SetItemButtonTexture[1], 113)
     c.n = 0
-    -- More Bread. The combined total sits on the backpack's Bread, so the backpack
-    -- refills too.
-    world.items[1][3] = { iconFileID = 108, stackCount = 2, quality = 1, hyperlink = "|Hitem:8|h", itemID = 8, itemName = "Bread" }
-    bagChanged(1)
-    T.eq(c.n, 12 + 16, "bag 1 and the backpack")
-    T.eq(ns.Bags.buttons[0][8].calls.count, 14, "5 + 7 + 2 Bread on one tile")
+    -- More Bread in the backpack. The combined total sits on bag 1's fuller
+    -- Bread, so bag 1 refills too.
+    world.items[0][3] = { iconFileID = 108, stackCount = 2, quality = 1, hyperlink = "|Hitem:8|h", itemID = 8, itemName = "Bread" }
+    bagChanged(0)
+    T.eq(c.n, 16 + 12, "the backpack and bag 1")
+    T.eq(ns.Bags.buttons[1][1].calls.count, 14, "5 + 7 + 2 Bread on one tile")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1708,17 +1708,17 @@ end)
 T.test("bags: categories view open, a combined stack sold: the next stack takes its spot", function()
     local ns = catLogin()
     local B = ns.Bags
-    local first, other = B.buttons[0][8], B.buttons[1][1]
+    local first, other = B.buttons[1][1], B.buttons[0][8]   -- 7 Bread shows, 5 folded in
     local x, y = spot(first)
-    world.items[0][8] = nil
-    bagChanged(0)
+    world.items[1][1] = nil
+    bagChanged(1)
     T.truthy(other:IsShown(), "the other bread shows")
     T.deq({ spot(other) }, { x, y }, "in the same spot")
     T.falsy(first:IsShown())
-    T.eq(other.calls.count, 7, "with what's left")
+    T.eq(other.calls.count, 5, "with what's left")
     -- That one sold too, and the spot stays, empty.
-    world.items[1][1] = nil
-    bagChanged(1)
+    world.items[0][8] = nil
+    bagChanged(0)
     T.truthy(other:IsShown())
     T.deq({ spot(other) }, { x, y })
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -1843,7 +1843,7 @@ T.test("bags: categories view changed while closed is grouped right on open, lai
     T.eq(relayouts, 0, "opening doesn't lay it out again")
     T.eq(c.n, 0)
     T.eq(groupOf(ns, B.buttons[0][3]), "consumable")
-    T.eq(B.buttons[0][3].calls.count or B.buttons[0][8].calls.count, 15, "the total of all the bread")
+    T.eq(B.buttons[1][1].calls.count, 15, "the total of all the bread, on the fullest stack")
 end)
 
 T.test("bags: closed, a burst of loot is laid out once, a moment after the last", function()
@@ -2131,8 +2131,8 @@ end)
 T.test("bags: categories view open, something else sold: a stack folded into another stays hidden", function()
     local ns = catLogin()
     local B = ns.Bags
-    local other = B.buttons[1][1]
-    T.falsy(other:IsShown(), "folded into the first bread")
+    local other = B.buttons[0][8]   -- the 5 Bread, folded into the 7
+    T.falsy(other:IsShown(), "folded into the fuller bread")
     world.items[0][1] = nil
     bagChanged(0)
     T.falsy(other:IsShown(), "still folded, not shown at an old spot")
@@ -2301,7 +2301,7 @@ T.test("bags: categories view, an item whose stack size loads late combines once
     world.maxStack[8] = nil
     ns.Relayout()
     ns.FillAll()
-    local first, other = B.buttons[0][8], B.buttons[1][1]
+    local full, other = B.buttons[1][1], B.buttons[0][8]
     T.truthy(other:IsShown(), "not known to stack yet: shown apart")
     T.truthy(#loaded >= 1, "asked to be told when it loads")
     world.maxStack[8] = 20
@@ -2309,8 +2309,8 @@ T.test("bags: categories view, an item whose stack size loads late combines once
     for i, fn in ipairs(loaded) do now[i] = fn end
     for _, fn in ipairs(now) do fn() end
     stub.RunTimers()
-    T.falsy(other:IsShown(), "folded into the first once loaded")
-    T.eq(first.dluiCount, 12)
+    T.falsy(other:IsShown(), "folded into the fuller one once loaded")
+    T.eq(full.dluiCount, 12)
     _G.Item = nil
 end)
 

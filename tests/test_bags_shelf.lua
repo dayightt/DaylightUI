@@ -132,18 +132,18 @@ end
 T.test("bags: Shelf open, a combined stack sold and bought back: both stacks still show", function()
     local ns, f = shelf()
     local B = ns.Bags
-    local first, other = B.buttons[0][8], B.buttons[1][1]
+    local first, other = B.buttons[1][1], B.buttons[0][8]   -- 7 Bread shows, 5 folded in
     T.truthy(first:IsShown() and not other:IsShown(), "the two Bread stacks show as one")
     everyItemShows(ns, "laid out")
     -- Sold: the other stack takes its spot and the bag holds still.
-    local sold = world.items[0][8]
-    world.items[0][8] = nil
-    bagChanged(0)
+    local sold = world.items[1][1]
+    world.items[1][1] = nil
+    bagChanged(1)
     T.truthy(other:IsShown() and not first:IsShown(), "the other stack took its spot")
     T.truthy(f.stale, "held still")
     -- Bought back, into the very slot it left.
-    world.items[0][8] = sold
-    bagChanged(0)
+    world.items[1][1] = sold
+    bagChanged(1)
     everyItemShows(ns, "bought back")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
