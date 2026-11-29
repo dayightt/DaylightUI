@@ -424,6 +424,7 @@ function Bars.Create(f)
     holder = CreateFrame("Frame", "DaylightUIDruidBars", UIParent)
     holder:SetSize(120, 14)
     holder.player = f
+    holder.homeLevel = holder:GetFrameLevel()
     holder:Hide()
     rows = {}
     for i, p in ipairs(Bars.POWERS) do rows[i] = makeRow(p) end
@@ -647,6 +648,17 @@ function Bars.Update(instant)
             holder:SetPoint("BOTTOMLEFT", rel, "TOPLEFT", 0, 4)
         else
             holder:SetPoint(Bars.OVER[1], player, Bars.OVER[2], Bars.OVER[3], Bars.OVER[4])
+        end
+    end
+    -- Hung, the rows draw just under the frame's level, so the portrait ring
+    -- sits over their left ends as it does over the hung cast bar. A level
+    -- picked in Layers wins.
+    if not holder.layerOwn then
+        local level = hung and math.max(0, player:GetFrameLevel() - 1) or holder.homeLevel
+        if holder:GetFrameLevel() ~= level then
+            ns.UF.NoteLevels(holder)
+            holder:SetFrameLevel(level)
+            ns.UF.Relevel(holder)
         end
     end
     holder:SetShown(count > 0)

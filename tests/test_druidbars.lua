@@ -245,6 +245,45 @@ T.test("druid bars: each layout places its rows (under, over, form icons); detac
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Hung under the frame the rows draw under the portrait ring, like the hung
+-- cast bar: over it, the mana row covered the portrait's bottom.
+T.test("druid bars: hung under the frame, every row draws under the portrait", function()
+    local DUI, ns = druid({ powerType = 1, powerToken = "RAGE", power = 10 })
+    DUI:Set("UnitFrames", "druid.showFormBar", true)
+    stub.RunTimers()
+    local f = ns.frames.player
+    T.truthy(f.portrait and f.portrait:IsShown(), "the player frame has its portrait")
+    T.eq(_G.DaylightUIDruidBars:GetFrameStrata(), f:GetFrameStrata(), "the frame's strata")
+    local function check(where)
+        local ring = ns.Layers.LowOf(f.portrait)
+        local seen = 0
+        for _, r in ipairs(ns.DruidBars.Rows()) do
+            if r.on then
+                seen = seen + 1
+                -- The bar, its Furor part, its texts and the secret energy pieces.
+                for _, part in ipairs({ r.bar, r.faint, r.over, r.secret }) do
+                    T.truthy(ns.Layers.TopOf(part) < ring, where .. ": " .. r.power.key .. " row reaches "
+                        .. ns.Layers.TopOf(part) .. ", the portrait starts at " .. ring)
+                end
+                T.truthy(r:GetFrameLevel() >= f:GetFrameLevel(), where .. ": " .. r.power.key .. " row not under the frame")
+            end
+        end
+        T.truthy(seen >= 2, "mana and the form rows show")
+    end
+    check("fresh")
+    -- The frame on a much higher level than the rows' holder started at, as in game.
+    f:SetFrameLevel(20)
+    ns.UF.HomePortrait(f)
+    DUI:Set("UnitFrames", "druid.height", 10)
+    stub.RunTimers()
+    check("frame raised")
+    -- Moved on their own they go back to their own level.
+    DUI:Set("UnitFrames", "druid.attach", false)
+    stub.RunTimers()
+    T.truthy(_G.DaylightUIDruidBars:GetFrameLevel() < 20, "detached: their own level")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("druid bars: nothing for other classes", function()
     local _, ns = stub.Load({ module = true, before = function()
         stub.units.player = { name = "Hunts", isPlayer = true, class = "HUNTER" }
