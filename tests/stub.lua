@@ -1268,7 +1268,12 @@ function Widget:GetStatusBarTexture()
     return self.__fill
 end
 function Widget:SetMinMaxValues(lo, hi) self.__min, self.__max = lo, hi end
-function Widget:SetValue(v, interp) self.__value = v; self.__interp = interp end
+-- The fill texture is sized by the value, so a secret value gives it secret
+-- anchoring: its width and height read back secret, as seen in game.
+function Widget:SetValue(v, interp)
+    self.__value = v; self.__interp = interp
+    if self.__type == "StatusBar" then self:GetStatusBarTexture().__heldSecret = isSecret(v) or nil end
+end
 function Widget:GetMinMaxValues() return self.__min, self.__max end
 function Widget:GetValue() return self.__value end
 function Widget:SetStatusBarColor(r, g, b, a) self.__barColor = { r, g, b, a } end

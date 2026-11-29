@@ -343,8 +343,11 @@ local function sweepStance(bar, was, now)
             Style.Gradient(old, "HORIZONTAL", a[1], a[2], a[3], l, b[1], b[2], b[3], r)
         end
     end, function() old:Hide() end)
-    band:SetHeight(math.max(1, bar:GetHeight() or 1))
-    DUI.Motion.Sweep(band, fill, { width = 28, dur = DUI.Motion.SLOW, color = now[2], alpha = 0.9 })
+    -- Across the whole bar: the fill's own size is secret while the bar holds
+    -- a secret value, the bar's never is.
+    local h = bar:GetHeight()
+    band:SetHeight(isSecret(h) and 1 or math.max(1, h or 1))
+    DUI.Motion.Sweep(band, bar, { width = 28, dur = DUI.Motion.SLOW, color = now[2], alpha = 0.9 })
 end
 
 local function paintStance(bar, rgb, mode)

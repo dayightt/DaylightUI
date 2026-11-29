@@ -550,6 +550,12 @@ function Motion.Sweep(tex, over, opts)
     tex:Show()
     Motion.Tween(opts.key or tex, 0, 1, opts.dur or 0.5, function(p)
         local w = over:GetWidth() or 0
+        -- A frame sized by a secret (a bar's fill under a secret value) has a
+        -- secret width that can't be measured: the light just isn't shown.
+        if DUI.IsSecret(w) then
+            tex:Hide()
+            return
+        end
         tex:ClearAllPoints()
         tex:SetPoint("CENTER", over, "LEFT", inset + (opts.reverse and 1 - p or p) * (w - 2 * inset), 0)
         local a = p < 0.15 and p / 0.15 or (p > 0.75 and (1 - p) / 0.25 or 1)

@@ -313,6 +313,26 @@ T.test("colors: a stance change sweeps the new color in once, and only on a real
     _G.GetShapeshiftForm = nil
 end)
 
+-- Seen in game: a rage bar holding a secret value has a secret fill width, and
+-- the sweep measured it ("arithmetic on local 'w' (a secret number value)").
+T.test("colors: a stance change on a bar holding a secret rage value sweeps without an error", function()
+    local DUI, ns = login()
+    warrior(1)
+    stanceSet(DUI, true)
+    local f = ns.frames.player
+    ns.UF.UpdateAll(f, true)
+    f.power:SetValue(stub.Secret(40))
+    stub.errors = {}
+    warrior(2)
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    T.truthy(f.power.stanceBand:IsShown(), "the band runs")
+    stub.RunOnUpdate(DUI.Motion.Driver(), 0.1)
+    stub.RunOnUpdate(DUI.Motion.Driver(), 1)
+    T.eq(#stub.errors, 0, stub.errors[1])
+    T.falsy(f.power.stanceBand:IsShown(), "and is gone after")
+    _G.GetShapeshiftForm = nil
+end)
+
 T.test("colors: power in one color; names in the unit's color", function()
     local DUI, ns = login()
     local S = DaylightUI.Style
