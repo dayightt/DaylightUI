@@ -1094,6 +1094,30 @@ T.test("incoming heals and shields hang off the health fill, the player frame's 
     T.eq(body.heals.__barColor[2], 0, "the Colors page's heal color")
 end)
 
+T.test("the personal display shows heal absorbs and your own heals once the Colors page turns them on", function()
+    local DUI, ns, PR = login()
+    local body = PR.frame.body
+    local hc = stub.HealCalc()
+    stub.units.player.incoming, stub.units.player.incomingMine = 10, 4
+    stub.units.player.healAbsorbs = 0
+    stub.FireEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "player")
+    T.falsy(body.healAbsorbs:IsShown(), "off by default")
+    DUI:Set("UnitFrames", "colors.healAbsorbs", true)
+    DUI:Set("UnitFrames", "colors.ownHealPaint", "custom")
+    T.truthy(body.healAbsorbs:IsShown())
+    T.truthy(body.healsOther:IsShown())
+    stub.units.player.incoming, stub.units.player.healAbsorbs = 0, 20
+    stub.FireEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "player")
+    T.eq(stub.Plain(body.healAbsorbs.__value), 20, "a new heal absorb shows at once")
+    T.eq(hc.lastHealer, "player")
+    PR.ShowSample()
+    T.eq(stub.Plain(body.healAbsorbs.__value), PR.SAMPLE.healAbsorbs, "and in the sample")
+    T.eq(stub.Plain(body.heals.__value), PR.SAMPLE.heals / 2, "half the sample heal is yours")
+    PR.HideSample()
+    DUI:Set("UnitFrames", "personal.predictHeals", false)
+    T.falsy(body.healAbsorbs:IsShown(), "they go with the display's incoming heals")
+end)
+
 T.test("incoming heals and shields cost nothing while the display is off, and the sample shows them", function()
     local DUI, ns, PR = login(nil, nil, false)
     T.isnil(PR.frame.body.heals, "no bars made")
@@ -1103,7 +1127,8 @@ T.test("incoming heals and shields cost nothing while the display is off, and th
     PR.ShowSample()
     T.eq(stub.Plain(body.heals.__value), PR.SAMPLE.heals)
     T.eq(stub.Plain(body.absorbs.__value), PR.SAMPLE.absorbs)
-    T.eq(body.overshield:GetAlpha(), 0)
+    T.eq(body.overshield:GetAlpha(), 1, "the sample's shield runs past full")
+    T.eq(stub.Plain(body.overshield.__value), PR.SAMPLE.overshield)
     stub.units.player.incoming = 30
     stub.FireEvent("UNIT_HEAL_PREDICTION", "player")
     T.eq(stub.Plain(body.heals.__value), PR.SAMPLE.heals, "the sample stands still")

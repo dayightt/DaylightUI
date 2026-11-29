@@ -723,10 +723,17 @@ local function isSecret(v) return issecretvalue ~= nil and issecretvalue(v) end
 -- secret. Each starts with the frame's angle. A small wedge bar fills the
 -- triangle between the fill's angled edge and the segment's square start. The
 -- wedge's range is 0..1, so any amount fills it and none empties it, with no
--- comparison needed.
+-- comparison needed. With your heals in a color of their own, yours come first
+-- (f.heals) and everyone else's after (f.healsOther). A heal absorb runs back
+-- from the fill's edge over the health, as the game's frames draw it.
 UF.PREDICTION = {
     heals = { color = { 0.55, 0.95, 0.6 }, alpha = 0.5 },
+    ownHeals = { color = { 0.5, 1, 0 }, alpha = 0.5 },           -- the healer role's green
     absorbs = { color = { 0.85, 0.92, 1.0 }, alpha = 0.55 },     -- the overshield's stripes, the same way
+    -- The game's shield stripes are blue art that a color can't tint, so heal
+    -- absorbs wear Daylight UI's white stripes, which take any.
+    healAbsorbs = { color = { Style.INK.BAD[1], Style.INK.BAD[2], Style.INK.BAD[3] }, alpha = 0.55,
+                    stripes = DUI.MEDIA .. "exec-stripes.png" },
 }
 -- An overshield: a shield bigger than the missing health. The part that doesn't
 -- fit runs back over the health from the frame's end, striped like any shield,
@@ -3172,7 +3179,7 @@ local function striped(f)
 end
 
 local function predictionBar(f, kind)
-    if kind == "absorbs" then return striped(f) end
+    if kind ~= "heals" then return striped(f) end
     local s = Style.Bar(f, "seamless", UF.MediaOf(f.spec).bars.health)
     Style.BarBack(s):Hide()
     return s
@@ -3203,17 +3210,33 @@ end
 
 function UF.CreatePrediction(f)
     f.heals = segment(f, "heals", 1)
+    f.healsOther = segment(f, "heals", 1)
+    f.healsOther:Hide()
+    f.healsOther.wedge:Hide()
     f.absorbs = segment(f, "absorbs", 1)
+    local ha = predictionBar(f, "healAbsorbs")
+    ha:SetFrameLevel(f.health:GetFrameLevel() + 1)
+    ha:SetMinMaxValues(0, 1)
+    ha:SetValue(0)
+    ha:Hide()
+    f.healAbsorbs = ha
     UF.CreateOvershield(f)
     -- The bars are as long as the health bar and kept in sync whenever it
     -- resizes, so one laid out before its tile had a size (0 px) still shows.
     f.health:HookScript("OnSizeChanged", function(bar, w, h)
         if bar:GetOrientation() == "VERTICAL" then
-            f.heals:SetHeight(h); f.absorbs:SetHeight(h)
+            f.heals:SetHeight(h); f.healsOther:SetHeight(h); f.absorbs:SetHeight(h); f.healAbsorbs:SetHeight(h)
         else
-            f.heals:SetWidth(w); f.absorbs:SetWidth(w)
+            f.heals:SetWidth(w); f.healsOther:SetWidth(w); f.absorbs:SetWidth(w); f.healAbsorbs:SetWidth(w)
         end
     end)
+end
+
+-- The bars chained off the fill's end: the heals (yours, then everyone
+-- else's when they're apart), then the shield.
+local function chainOf(f)
+    if f.splitHeals then return { f.heals, f.healsOther, f.absorbs } end
+    return { f.heals, f.absorbs }
 end
 
 function UF.CreateOvershield(f)
@@ -3244,7 +3267,7 @@ end
 local function layoutPredictionVertical(f)
     local h = f.health:GetHeight()
     local anchor = f.health:GetStatusBarTexture()
-    for _, s in ipairs({ f.heals, f.absorbs }) do
+    for _, s in ipairs(chainOf(f)) do
         s:ClearAllPoints()
         s:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 0, 0)
         s:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, 0)
@@ -3274,8 +3297,18 @@ local function layoutPredictionVertical(f)
         o.glow:SetTexCoord(0, 0, 1, 0, 0, 1, 1, 1)
         o:SetShown(f.predictAbsorbs and f.overshieldOn)
     end
+    -- A heal absorb comes down from the fill's top.
+    local ha, fill = f.healAbsorbs, f.health:GetStatusBarTexture()
+    ha:ClearAllPoints()
+    ha:SetPoint("TOPLEFT", fill, "TOPLEFT", 0, 0)
+    ha:SetPoint("TOPRIGHT", fill, "TOPRIGHT", 0, 0)
+    ha:SetHeight(h)
+    ha:SetOrientation("VERTICAL")
+    ha:SetReverseFill(true)
     f.heals:SetShown(f.predictHeals)
+    f.healsOther:SetShown(f.predictHeals and f.splitHeals)
     f.absorbs:SetShown(f.predictAbsorbs)
+    ha:SetShown(f.healAbsorbsOn)
 end
 
 -- The shield's texture per the Colors page: stripes (the default, and the
@@ -3292,7 +3325,13 @@ end
 -- wedge bars follow the shield, and so does the overshield unless the Colors
 -- page gives it its own color (overshieldPaint) or texture (overshieldStyle).
 -- Also stores on the frame whether it shows (overshield) and which end it fills
--- from (overshieldReverse), for LayoutPrediction.
+-- from (overshieldReverse), whether your heals are apart (splitHeals) and
+-- whether it shows heal absorbs (healAbsorbsOn, only with its heals on), for
+-- LayoutPrediction and UpdatePrediction.
+local function paintSegment(s, c, a)
+    s:SetStatusBarColor(c[1], c[2], c[3], a)
+    s.wedge:SetStatusBarColor(c[1], c[2], c[3], a)
+end
 function UF.StylePrediction(f)
     local c = UF.colors or {}
     local P = UF.PREDICTION
@@ -3302,11 +3341,28 @@ function UF.StylePrediction(f)
     f.overshieldOn = c.overshield ~= false
     f.overhealOn = c.overheal ~= false
     f.overshieldReverse = c.overshieldReverse == true
+    f.splitHeals = c.ownHealPaint == "custom"
+    f.healAbsorbsOn = c.healAbsorbs == true and f.predictHeals == true
     if f.heals then
-        f.heals:SetStatusBarColor(hc[1], hc[2], hc[3], P.heals.alpha)
-        f.heals.wedge:SetStatusBarColor(hc[1], hc[2], hc[3], P.heals.alpha)
+        if f.splitHeals then
+            paintSegment(f.heals, type(c.ownHealColor) == "table" and c.ownHealColor or P.ownHeals.color, P.ownHeals.alpha)
+            paintSegment(f.healsOther, hc, P.heals.alpha)
+        else
+            paintSegment(f.heals, hc, P.heals.alpha)
+        end
     end
     local file, tile = UF.ShieldTexture(c.absorbStyle)
+    if f.healAbsorbsOn then
+        local hac = type(c.healAbsorbColor) == "table" and c.healAbsorbColor or P.healAbsorbs.color
+        local ha = f.healAbsorbs
+        ha:SetStatusBarColor(hac[1], hac[2], hac[3], P.healAbsorbs.alpha)
+        -- The shield texture setting, but white stripes for the game's blue ones.
+        local hf, ht = file, tile
+        if hf == UF.OVERSHIELD.stripes then hf = P.healAbsorbs.stripes end
+        local tex = ha:GetStatusBarTexture()
+        tex:SetTexture(hf, ht and "REPEAT" or nil, ht and "REPEAT" or nil)
+        if tex.SetHorizTile then tex:SetHorizTile(ht); tex:SetVertTile(ht) end
+    end
     local oFile, oTile = file, tile
     local os = c.overshieldStyle
     if type(os) == "string" and os ~= "shield" then oFile, oTile = UF.ShieldTexture(os) end
@@ -3333,7 +3389,7 @@ end
 function UF.LayoutPrediction(f)
     UF.StylePrediction(f)
     if f.health:GetOrientation() == "VERTICAL" then return layoutPredictionVertical(f) end
-    for _, s in ipairs({ f.heals, f.absorbs, f.overshield }) do s:SetOrientation("HORIZONTAL") end
+    for _, s in ipairs({ f.heals, f.healsOther, f.absorbs, f.overshield, f.healAbsorbs }) do s:SetOrientation("HORIZONTAL") end
     local growLeft = f.growLeft
     if type(growLeft) ~= "boolean" then growLeft = f.spec.slant == "left" end
     local lead = growLeft and "LEFT" or "RIGHT"
@@ -3344,7 +3400,7 @@ function UF.LayoutPrediction(f)
     c = edge and c or 0
     local w = f.health:GetWidth()
     local anchor = f.health:GetStatusBarTexture()
-    for _, s in ipairs({ f.heals, f.absorbs }) do
+    for _, s in ipairs(chainOf(f)) do
         s:ClearAllPoints()
         s:SetPoint("TOP" .. back, anchor, "TOP" .. lead, 0, 0)
         s:SetPoint("BOTTOM" .. back, anchor, "BOTTOM" .. lead, 0, 0)
@@ -3385,9 +3441,24 @@ function UF.LayoutPrediction(f)
         o.glow:SetTexCoord(0, 0, 0, 1, 1, 0, 1, 1)
         o:SetShown(f.predictAbsorbs and f.overshieldOn)
     end
+    -- A heal absorb runs from the fill's edge back over it, wearing the fill's
+    -- masks so its start leans with that edge.
+    local ha, fill = f.healAbsorbs, f.health:GetStatusBarTexture()
+    if f.healAbsorbsOn then
+        ha:ClearAllPoints()
+        ha:SetPoint("TOP" .. lead, fill, "TOP" .. lead, 0, 0)
+        ha:SetPoint("BOTTOM" .. lead, fill, "BOTTOM" .. lead, 0, 0)
+        ha:SetWidth(w)
+        ha:SetReverseFill(not growLeft)
+        Style.SameMasks(ha:GetStatusBarTexture(), fill)
+    end
+    local others = f.predictHeals and f.splitHeals
     f.heals:SetShown(f.predictHeals)
+    f.healsOther:SetShown(others)
     f.absorbs:SetShown(f.predictAbsorbs)
+    ha:SetShown(f.healAbsorbsOn)
     f.heals.wedge:SetShown(c > 0 and f.predictHeals)
+    f.healsOther.wedge:SetShown(c > 0 and others)
     f.absorbs.wedge:SetShown(c > 0 and f.predictAbsorbs)
 end
 
@@ -3469,9 +3540,16 @@ local function setPredictBar(s, max, v)
 end
 
 -- Runs on every health change of every frame and tile, so no tables per call.
-function UF.SetPrediction(f, max, heals, absorbs)
+-- heals is yours alone while your heals are apart, and others is everyone
+-- else's. others and healAbsorbs are only read while their bars are on.
+function UF.SetPrediction(f, max, heals, absorbs, others, healAbsorbs)
     setPredictBar(f.heals, max, heals)
     setPredictBar(f.absorbs, max, absorbs)
+    if f.splitHeals then setPredictBar(f.healsOther, max, others) end
+    if f.healAbsorbsOn then
+        f.healAbsorbs:SetMinMaxValues(0, max)
+        f.healAbsorbs:SetValue(healAbsorbs)
+    end
 end
 
 -- The frame's heal prediction calculator (one per frame, never shared), filled
@@ -3481,7 +3559,10 @@ end
 -- the health's end but never longer than that (a 5 health totem once showed
 -- one a whole frame long). With overheal off the heal stops at the missing
 -- health. Absorbs fit in the missing health, and what doesn't fit is the
--- overshield.
+-- overshield. A heal absorb never runs past the health, and while heal absorbs
+-- show, heals and heal absorbs eat into each other as they will in play; with
+-- them off the calculator keeps the client's own mode. With your heals apart
+-- the calculator is filled with you as the healer.
 UF.HEAL_OVERFLOW = 1.25
 local function filledCalc(f, u)
     if type(CreateUnitHealPredictionCalculator) ~= "function" or type(UnitGetDetailedHealPrediction) ~= "function" then
@@ -3496,6 +3577,10 @@ local function filledCalc(f, u)
         if type(mode) == "number" and calc.SetDamageAbsorbClampMode then DUI.SafeCall(calc.SetDamageAbsorbClampMode, calc, mode) end
         local heal = Enum.UnitIncomingHealClampMode and Enum.UnitIncomingHealClampMode.MissingHealth
         if type(heal) == "number" and calc.SetIncomingHealClampMode then DUI.SafeCall(calc.SetIncomingHealClampMode, calc, heal) end
+        local clamp = Enum.UnitHealAbsorbClampMode and Enum.UnitHealAbsorbClampMode.CurrentHealth
+        if type(clamp) == "number" and calc.SetHealAbsorbClampMode then DUI.SafeCall(calc.SetHealAbsorbClampMode, calc, clamp) end
+        f.healAbsorbModeWas = calc.GetHealAbsorbMode and calc:GetHealAbsorbMode() or nil
+        f.healAbsorbMode = f.healAbsorbModeWas
         f.healCalc = calc
     end
     local overflow = f.overhealOn == false and 1 or UF.HEAL_OVERFLOW
@@ -3503,7 +3588,14 @@ local function filledCalc(f, u)
         DUI.SafeCall(calc.SetIncomingHealOverflowPercent, calc, overflow)
         f.healOverflow = overflow
     end
-    if not DUI.SafeCall(UnitGetDetailedHealPrediction, u, nil, calc) then return nil end
+    local want = f.healAbsorbModeWas
+    if f.healAbsorbsOn then want = Enum.UnitHealAbsorbMode and Enum.UnitHealAbsorbMode.ReducedByIncomingHeals end
+    if type(want) == "number" and f.healAbsorbMode ~= want and calc.SetHealAbsorbMode then
+        DUI.SafeCall(calc.SetHealAbsorbMode, calc, want)
+        f.healAbsorbMode = want
+    end
+    local healer = f.splitHeals and "player" or nil
+    if not DUI.SafeCall(UnitGetDetailedHealPrediction, u, healer, calc) then return nil end
     return calc
 end
 
@@ -3519,14 +3611,31 @@ function UF.Absorbs(f, u, calc)
     return fits, over
 end
 
--- The incoming heal, capped at UF.HEAL_OVERFLOW. May be secret, so it only goes
--- to the bars. Without the calculator, the whole heal.
+-- The incoming heal, capped at UF.HEAL_OVERFLOW, and 0 for others. With your
+-- heals apart: yours, then everyone else's, and with no split to be had the
+-- whole heal as everyone else's. May be secret, so they only go to the bars.
+-- Without the calculator, the whole heal.
 function UF.Heals(f, u, calc)
+    local all
     if calc and calc.GetIncomingHeals then
-        local fits = calc:GetIncomingHeals()
-        if type(fits) ~= "nil" then return fits end
+        local fits, mine, others = calc:GetIncomingHeals()
+        if type(fits) ~= "nil" then
+            if f.splitHeals and type(mine) ~= "nil" and type(others) ~= "nil" then return mine, others end
+            all = fits
+        end
     end
-    return amount(UnitGetIncomingHeals, u)
+    if type(all) == "nil" then all = amount(UnitGetIncomingHeals, u) end
+    if f.splitHeals then return 0, all end
+    return all, 0
+end
+
+-- The heal absorb left after incoming heals, held to the health. May be
+-- secret. Without the calculator, none.
+function UF.HealAbsorbs(calc)
+    if not (calc and calc.GetHealAbsorbs) then return 0 end
+    local v = calc:GetHealAbsorbs()
+    if type(v) == "nil" then return 0 end
+    return v
 end
 
 -- max: the unit's max health when the caller already read it.
@@ -3534,12 +3643,13 @@ function UF.UpdatePrediction(f, max)
     if f.test then return end
     local u = f.unitToken
     -- No "x and amount or 0": an amount may be secret and can't be tested.
-    local heals, absorbs, over = 0, 0, nil
+    local heals, absorbs, over, others, healAbsorbs = 0, 0, nil, 0, 0
     local calc = (f.predictHeals or f.predictAbsorbs) and filledCalc(f, u) or nil
-    if f.predictHeals then heals = UF.Heals(f, u, calc) end
+    if f.predictHeals then heals, others = UF.Heals(f, u, calc) end
     if f.predictAbsorbs then absorbs, over = UF.Absorbs(f, u, calc) end
+    if f.healAbsorbsOn then healAbsorbs = UF.HealAbsorbs(calc) end
     if type(max) == "nil" then max = UnitHealthMax(u) end
-    UF.SetPrediction(f, max, heals, absorbs)
+    UF.SetPrediction(f, max, heals, absorbs, others, healAbsorbs)
     local o = f.overshield
     if o then
         if f.predictAbsorbs and f.overshieldOn ~= false and type(over) ~= "nil" then
@@ -5138,6 +5248,24 @@ function UF.UpdateRange(f)
     paintRange(f)
 end
 
+-- A sample's heals, shields and heal absorb (plain numbers of ours) on f's
+-- bars, out of 100. With your heals apart, half the heal is yours. A sample's
+-- overshield is its whole shield where that's more than its missing health.
+function UF.SamplePrediction(f, s)
+    local heals = f.predictHeals and (s.heals or 0) or 0
+    local mine = heals
+    if f.splitHeals then mine = heals / 2 end
+    UF.SetPrediction(f, 100, mine, f.predictAbsorbs and (s.absorbs or 0) or 0, heals - mine, s.healAbsorbs or 0)
+    local o = f.overshield
+    if not o then return end
+    local over = f.predictAbsorbs and f.overshieldOn ~= false and type(s.overshield) == "number"
+    if over then
+        o:SetMinMaxValues(0, 100)
+        o:SetValue(s.overshield)
+    end
+    o:SetAlpha(over and 1 or 0)
+end
+
 -- Draws the frame from f.test, a sample unit (test mode), instead of a real
 -- one: { name, class | reaction, health, healthValue, power, powerToken,
 -- classification, marker, portraitClass }.
@@ -5150,7 +5278,7 @@ function UF.ShowSample(f)
     UF.ApplyHiddenClass(f)
     Style.SetBarRange(f.health, 0, 100)
     Style.SetBarValue(f.health, s.health, true)
-    UF.SetPrediction(f, 100, f.predictHeals and (s.heals or 0) or 0, f.predictAbsorbs and (s.absorbs or 0) or 0)
+    UF.SamplePrediction(f, s)
     UF.UpdateDots(f)
     if f.power then
         f.power:SetMinMaxValues(0, 100)
@@ -5239,6 +5367,7 @@ local UNIT_EVENTS = {
         ns.Texts.Update(f, "identity")
     end,
     UNIT_ABSORB_AMOUNT_CHANGED = UF.PredictSoon,
+    UNIT_HEAL_ABSORB_AMOUNT_CHANGED = function(f) if f.healAbsorbsOn then UF.PredictSoon(f) end end,
     PLAYER_FLAGS_CHANGED = function(f) ns.Texts.Update(f, "flags") end,   -- AFK, DND (extra texts)
     UNIT_MODEL_CHANGED = UF.UpdatePortrait,
 }
