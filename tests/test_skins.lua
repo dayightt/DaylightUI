@@ -2959,6 +2959,24 @@ T.test("skins: world map pins show entrances, your flight masters and boats, mer
     T.eq(got[1].pin.kind, "dungeon")
     T.eq(got[1].pin.lines[1][1], "Excavation Site: Wetlands")
     T.near(got[1].pin.x, 0.534, 0.0001)
+    -- A dungeon the client's Map table doesn't list yet has no instance id: the
+    -- game isn't asked for its name (it would name the zone you're in).
+    C_Map.GetMapInfo = function(id)
+        if id == 1449 then return { mapType = 3, name = "Un'Goro Crater" } end
+        return info(id)
+    end
+    local realZone = _G.GetRealZoneText
+    _G.GetRealZoneText = function(id) if type(id) ~= "number" then return "Wetlands" end return realZone(id) end
+    f.mapID = 1449
+    P.MapSet()
+    got = {}
+    for _, b in ipairs(shown()) do
+        if b.pin.family == "instance" then got[#got + 1] = b end
+    end
+    _G.GetRealZoneText = realZone
+    T.eq(#got, 1, "Shaper's Terrace's entrance")
+    T.eq(got[1].pin.lines[1][1], "Shaper's Terrace", "its own name")
+    T.near(got[1].pin.y, 0.061, 0.0001)
     -- With every switch off the pins are hidden and nothing is polled.
     DaylightUI:Set("Skins", "mapDungeons", false)
     DaylightUI:Set("Skins", "mapTravel", false)

@@ -40,9 +40,9 @@ Party.SAMPLES = {
     { name = "Lift", class = "PRIEST", health = 100, healthValue = 1900, power = 85, powerValue = 2040, powerToken = "MANA",
       portraitClass = "PRIEST", level = 20, heals = 10, role = "HEALER", dispel = "Magic" },
     { name = "Shallan", class = "WARLOCK", health = 54, healthValue = 1600, power = 40, powerValue = 1040, powerToken = "MANA",
-      portraitClass = "WARLOCK", level = 19, marker = 3, role = "DAMAGER", target = true },
+      portraitClass = "WARLOCK", level = 19, marker = 3, role = "DAMAGER", target = true, healAbsorbs = 12 },
     { name = "Jasnah", class = "MAGE", health = 88, healthValue = 1700, power = 72, powerValue = 1800, powerToken = "MANA",
-      portraitClass = "MAGE", level = 20, absorbs = 15, role = "DAMAGER" },
+      portraitClass = "MAGE", level = 20, absorbs = 12, overshield = 15, role = "DAMAGER" },
 }
 
 -- You as a sample, with your own name and class.

@@ -71,12 +71,20 @@ Pins.TRAVEL = {
 -- C_EncounterJournal.GetDungeonEntrancesForMap returns nothing, so their entrances
 -- come from the Forever guides: { kind, instance map id, zone map, x, y, players,
 -- name }. If the game's data gains one later, that wins and it can be dropped
--- here. Manor Mistmantle's entrance isn't known yet.
+-- here. Manor Mistmantle's entrance isn't known yet. Dungeons the client's Map
+-- table doesn't list yet have false for the instance map id and show their name.
+-- Dalaran sits on a zone border, so it has a pin on both maps.
 Pins.ENTRANCES = {
     { "dungeon", 2998, 1437, 0.534, 0.653, 5, "Excavation Site: Wetlands" },
     { "dungeon", 2999, 1420, 0.633, 0.675, 5, "Ruins of Lordaeron" },
     { "dungeon", 3065, 1455, 0.435, 0.520, 5, "The Hall of Thanes" },
     { "dungeon", 2959, 1421, 0.696, 0.461, 5, "City of Dalaran" },
+    { "dungeon", 2959, 1416, 0.085, 0.593, 5, "City of Dalaran" },
+    { "dungeon", false, 1445, 0.753, 0.141, 5, "Alcaz Prison" },
+    { "dungeon", false, 1447, 0.386, 0.332, 5, "Blackmaw Hold" },
+    { "dungeon", false, 1449, 0.481, 0.061, 5, "Shaper's Terrace" },
+    { "dungeon", false, 2548, 0.375, 0.373, 5, "Krol'dok Stronghold" },
+    { "dungeon", false, 1434, 0.213, 0.278, 5, "Drowned City" },
 }
 
 local cfg, frame, drawnFor, drawnW, drawnScale
@@ -128,7 +136,7 @@ end
 
 -- One tooltip line for a pin: title and what it is.
 local function instanceLine(e)
-    local name = call(GetRealZoneText, e[2])
+    local name = e[2] and call(GetRealZoneText, e[2])
     if type(name) ~= "string" or name == "" then name = e[7] end
     if e[1] == "raid" then return name, string.format(L["Raid, %d players"], e[6]), "raid", e[2] end
     return name, L["Dungeon"], "dungeon", e[2]

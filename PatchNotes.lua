@@ -16,7 +16,12 @@ DUI.PatchNotes = {
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
         { "Minimap", "Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)" },
         { "Druid bars", "Druid form bars are back: see the rage Bear Form and the energy Cat Form will give you before you shift (Furor included), and your mana while in a form. Under, over or beside your player frame, or moved anywhere (Unit Frames > Druid Form Bars)" },
+        { "Unit frames", "Heal absorbs show as red stripes over the end of the health, and your own incoming heals can have a color of their own (Unit Frames > Colors > Heals and shields) (thanks Pinno)" },
     }, fixed = {
+        { "Character window", "The Pet page shows your pet's mood, loyalty and what it eats (thanks Ángel)" },
+        { "Arenas", "No more error on every hit against an enemy player in an arena (thanks Matt)" },
+        { "World map", "Entrances to Forever's newer dungeons show on the map: Alcaz Prison, Blackmaw Hold, Shaper's Terrace, Krol'dok Stronghold, the Drowned City, and City of Dalaran on Alterac Mountains too (thanks tr0tsky0)" },
+        { "Translations", "The newest settings in Simplified Chinese (thanks Levis)" },
         { "Controller", "Controller players can use their bags in a fight: the wheel and bag keys open the game's own bag during combat, and Daylight UI's bag comes back after" },
         { "Bags", "Cooldowns on items in your bags count down again instead of sitting at 1h until they're ready" },
         { "Controller", "Buying from a vendor with a controller: the D-pad moves to the item next to you and reaches every item" },

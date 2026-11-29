@@ -117,9 +117,9 @@ local function barTextures(f)
         add(Style.BarBack(f.power))
         add(f.separator)
     end
-    if f.heals then
-        add(f.heals:GetStatusBarTexture())
-        if f.heals.wedge then add(f.heals.wedge:GetStatusBarTexture()) end
+    for _, s in ipairs({ f.heals, f.healsOther }) do
+        add(s:GetStatusBarTexture())
+        if s.wedge then add(s.wedge:GetStatusBarTexture()) end
     end
     if f.absorbs then
         add(f.absorbs:GetStatusBarTexture())

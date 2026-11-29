@@ -2279,11 +2279,16 @@ _G.C_RestrictedActions = {
 function stub.SetInstance(kind) stub.instance = kind end
 
 -- C_NamePlate.GetNamePlateForUnit takes a plain token only: a chained one
--- ("targettarget", "focustarget", "nameplate2target") errors in the client.
+-- ("targettarget", "focustarget", "nameplate2target") or an arena one
+-- ("arena2") errors in the client.
 -- A test's own GetNamePlateForUnit calls this first.
 function stub.CheckPlateUnit(unit)
-    if type(unit) == "string" and #unit > 6 and unit:sub(-6) == "target" then
+    if type(unit) ~= "string" then return end
+    if #unit > 6 and unit:sub(-6) == "target" then
         error("bad argument #1 to 'get' (Target-of-target unit tokens are not allowed for this call. - Usage: local nameplate = C_NamePlate.GetNamePlateForUnit(unitToken [, includeForbidden]))", 2)
+    end
+    if unit:find("^arena%d+$") then
+        error("bad argument #1 to 'get' (Arena<n> unit tokens are not allowed for this call. - Usage: local nameplate = C_NamePlate.GetNamePlateForUnit(unitToken [, includeForbidden]))", 2)
     end
 end
 
@@ -3426,6 +3431,77 @@ C_Secrets.ShouldUnitThreatValuesBeSecret = function(u, mob) return stub.ThreatSe
 C_Secrets.ShouldUnitThreatStateBeSecret = function(u, mob) return stub.ThreatSecret("threatState", u, mob) end
 _G.UnitGetIncomingHeals = function(u) local x = U(u); return x and x.incoming end
 _G.UnitGetTotalAbsorbs = function(u) local x = U(u); return x and x.absorbs end
+
+-- The client's heal prediction calculator (UnitHealPredictionCalculator*Documentation),
+-- switched on per test with stub.HealCalc() until the next stub.Load. A unit's
+-- amounts come from stub.units[u]: incoming (all heals), incomingMine (the
+-- player's), absorbs, healAbsorbs, health, maxHealth. Clamped as the docs say.
+-- Under a restriction every amount and flag comes back secret. Returns the
+-- calculators made (each keeps its modes) and lastHealer. opts.healAbsorbMode:
+-- the mode a new calculator starts in (the docs don't say; 0 here).
+stub.HEAL_CALC_ENUMS = {
+    UnitDamageAbsorbClampMode = { MissingHealth = 0, MissingHealthWithoutIncomingHeals = 1, MaximumHealth = 2 },
+    UnitHealAbsorbClampMode = { CurrentHealth = 0, MaximumHealth = 1 },
+    UnitHealAbsorbMode = { ReducedByIncomingHeals = 0, Total = 1 },
+    UnitIncomingHealClampMode = { MissingHealth = 0, MaximumHealth = 1 },
+}
+local function calcOut(v)
+    if stub.plainSecrets or not stub.AurasRestricted() then return v end
+    return stub.Secret(v)
+end
+local function fillCalc(c, x)
+    local P = stub.Plain
+    local max, health = P(x.maxHealth) or 1, P(x.health) or 0
+    local missing = math.max(0, max - health)
+    local incoming, mine, ha = P(x.incoming) or 0, P(x.incomingMine) or 0, P(x.healAbsorbs) or 0
+    if c.healAbsorbMode == 0 then
+        local eaten = math.min(incoming, ha)
+        incoming, ha = incoming - eaten, ha - eaten
+    end
+    local cap = c.healClamp == 0 and missing + (c.overflow - 1) * max or max
+    local heals = math.min(incoming, cap)
+    mine = c.healer and math.min(mine, heals) or 0
+    local room = c.absorbClamp == 0 and math.max(0, missing - heals) or c.absorbClamp == 1 and missing or max
+    local absorbs = P(x.absorbs) or 0
+    local haCap = c.healAbsorbClamp == 0 and health or max
+    c.v = { heals = heals, mine = mine, others = heals - mine, healsClamped = incoming > cap,
+            absorb = math.min(absorbs, room), absorbClamped = absorbs > room,
+            healAbsorb = math.min(ha, haCap), healAbsorbClamped = ha > haCap }
+end
+function stub.HealCalc(opts)
+    local hc = { made = {} }
+    local startMode = opts and opts.healAbsorbMode or 0
+    for name, values in pairs(stub.HEAL_CALC_ENUMS) do Enum[name] = values end
+    _G.CreateUnitHealPredictionCalculator = function()
+        local c = { absorbClamp = 0, healClamp = 0, healAbsorbClamp = 0, healAbsorbMode = startMode, overflow = 1 }
+        function c.SetDamageAbsorbClampMode(self, m) self.absorbClamp = m end
+        function c.SetIncomingHealClampMode(self, m) self.healClamp = m end
+        function c.SetHealAbsorbClampMode(self, m) self.healAbsorbClamp = m end
+        function c.SetHealAbsorbMode(self, m) self.healAbsorbMode = m end
+        function c.GetHealAbsorbMode(self) return self.healAbsorbMode end
+        function c.SetIncomingHealOverflowPercent(self, p) self.overflow = p end
+        function c.GetIncomingHeals(self)
+            local v = self.v
+            return calcOut(v.heals), calcOut(v.mine), calcOut(v.others), calcOut(v.healsClamped)
+        end
+        function c.GetDamageAbsorbs(self) return calcOut(self.v.absorb), calcOut(self.v.absorbClamped) end
+        function c.GetHealAbsorbs(self) return calcOut(self.v.healAbsorb), calcOut(self.v.healAbsorbClamped) end
+        fillCalc(c, {})
+        hc.made[#hc.made + 1] = c
+        return c
+    end
+    _G.UnitGetDetailedHealPrediction = function(u, healer, c)
+        if isSecret(u) or isSecret(healer) then error("UnitGetDetailedHealPrediction refuses a secret argument", 2) end
+        hc.lastHealer, c.healer = healer, healer
+        fillCalc(c, U(u) or {})
+    end
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function()
+        _G.CreateUnitHealPredictionCalculator, _G.UnitGetDetailedHealPrediction = nil, nil
+        for name in pairs(stub.HEAL_CALC_ENUMS) do Enum[name] = nil end
+    end
+    return hc
+end
 -- Death and connection checks refuse a missing unit, as in game.
 _G.UnitIsDead = function(u)
     needUnit(u, "UnitIsDead", "local result = UnitIsDead(unit)")

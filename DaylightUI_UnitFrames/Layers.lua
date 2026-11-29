@@ -69,9 +69,9 @@ end
 -- stripe draw over it.
 local HEALTH = part("health", "Health bar", function(f) return f.health end,
     { glue = function(f)
-        local heals, absorbs, mood = f.heals, f.absorbs, happinessOf(f)
-        return { DUI.Style.GetShell(f), heals, heals and heals.wedge, absorbs, absorbs and absorbs.wedge,
-                 f.overshield, mood and mood.band }
+        local heals, others, absorbs, mood = f.heals, f.healsOther, f.absorbs, happinessOf(f)
+        return { DUI.Style.GetShell(f), heals, heals and heals.wedge, others, others and others.wedge,
+                 absorbs, absorbs and absorbs.wedge, f.healAbsorbs, f.overshield, mood and mood.band }
     end })
 local function power(unit)
     return part("power", "Power bar", function(f) return f.freePower and powerFree(unit) and f.freePower or f.power end,

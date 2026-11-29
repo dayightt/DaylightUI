@@ -158,7 +158,7 @@ function Sample.LayoutLooks(box, width)
         UF.ShowSample(f)
         -- Nor incoming heals or shields: their bars at the health's end can
         -- leave a sliver even at nothing, which reads as part of the look.
-        for _, bar in ipairs({ f.heals, f.absorbs, f.overshield }) do
+        for _, bar in ipairs({ f.heals, f.healsOther, f.absorbs, f.healAbsorbs, f.overshield }) do
             if bar then
                 bar:Hide()
                 if bar.wedge then bar.wedge:Hide() end

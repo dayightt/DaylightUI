@@ -253,6 +253,8 @@ function PR.Create()
             PR.UpdatePower()
         elseif event == "UNIT_HEAL_PREDICTION" or event == "UNIT_ABSORB_AMOUNT_CHANGED" then
             ns.UF.UpdatePrediction(h.body)
+        elseif event == "UNIT_HEAL_ABSORB_AMOUNT_CHANGED" then
+            if h.body.healAbsorbsOn then ns.UF.UpdatePrediction(h.body) end
         else
             PR.UpdateShown()
         end
@@ -314,7 +316,8 @@ end
 -- health ones only while it has a health bar.
 local EVENTS = { "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_TARGET_CHANGED" }
 local UNIT_EVENTS = { "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }
-local HEALTH_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED" }
+local HEALTH_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED",
+                        "UNIT_HEAL_ABSORB_AMOUNT_CHANGED" }
 function PR.Listen(on, health)
     local h = PR.frame
     health = on and health
@@ -808,7 +811,7 @@ end
 
 -- Test mode and the options page: sample values on the live display
 
-PR.SAMPLE = { health = 72, healthValue = 3600, power = 58, powerValue = 1856, combo = 3, heals = 10, absorbs = 8 }
+PR.SAMPLE = { health = 72, healthValue = 3600, power = 58, powerValue = 1856, combo = 3, heals = 10, absorbs = 18, overshield = 26, healAbsorbs = 6 }
 
 function PR.ShowSample()
     local h, cfg = PR.frame, db()
@@ -828,8 +831,7 @@ function PR.FillSample(h, cfg)
     Style.SetBarValue(h.healthBar, s.health, true)
     local body = h.body
     if body.heals then
-        ns.UF.SetPrediction(body, 100, body.predictHeals and s.heals or 0, body.predictAbsorbs and s.absorbs or 0)
-        body.overshield:SetAlpha(0)
+        ns.UF.SamplePrediction(body, s)
     end
     local bar = h.powerBar
     local _, token = UnitPowerType("player")
