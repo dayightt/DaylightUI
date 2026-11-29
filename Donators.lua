@@ -81,6 +81,7 @@ Donators.LIST = {
     "Scandalari",
     "Talair Duskwind",
     "Valadeus",
+    "Saint",
     "HappyS",
     "ramnokri",
     "Shady",
