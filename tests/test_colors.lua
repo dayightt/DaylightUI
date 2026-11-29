@@ -201,6 +201,118 @@ T.test("colors: power gradient paints the power type's pair, mirrored on the tar
     T.eq(grad[2], hi, "target mirrored"); T.eq(grad[3], lo)
 end)
 
+-- A warrior on rage in stance n (1 Battle, 2 Defensive, 3 Berserker, the
+-- game's places on the stance bar). Each test puts the global back.
+local function warrior(n, class)
+    _G.GetShapeshiftForm = function() return n end
+    stub.units.player = { name = "Me", isPlayer = true, class = class or "WARRIOR", powerToken = "RAGE",
+                          power = 50, maxPower = 100 }
+end
+
+local function stanceSet(DUI, on)
+    DUI:Set("UnitFrames", "colors.rageStance", on)
+    stub.RunTimers()
+end
+
+-- The two ends a stance color paints as, the way Gradients.PaintFrom builds them.
+local function stanceEnds(DUI, key)
+    local c = DUI:Get("UnitFrames", "colors." .. key)
+    return DUI.Gradients.PaintRGBOf(DUI.Gradients.PairFrom(c))
+end
+
+local function gradOf(bar)
+    local g = bar:GetStatusBarTexture().__gradient
+    return g and { g[2].r, g[2].g, g[2].b }, g and { g[3].r, g[3].g, g[3].b }
+end
+
+T.test("colors: rage by stance paints your rage in the stance's color, and only with the switch on", function()
+    local DUI, ns = login()
+    warrior(1)
+    local f = ns.frames.player
+    ns.UF.UpdateAll(f, true)
+    local lo, hi = DUI.Gradients.Colors("RAGE")
+    local a, b = gradOf(f.power)
+    T.rgb(a, { lo.r, lo.g, lo.b }, "off: rage's own pair")
+    T.rgb(b, { hi.r, hi.g, hi.b })
+    stanceSet(DUI, true)
+    ns.UF.UpdateAll(f, true)
+    local want1, want2 = stanceEnds(DUI, "rageBattle")
+    a, b = gradOf(f.power)
+    T.rgb(a, want1, "battle stance"); T.rgb(b, want2)
+    for n, key in ipairs({ "rageBattle", "rageDefensive", "rageBerserker" }) do
+        warrior(n)
+        stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+        want1, want2 = stanceEnds(DUI, key)
+        a, b = gradOf(f.power)
+        T.rgb(a, want1, key .. " painted at once"); T.rgb(b, want2)
+    end
+    _G.GetShapeshiftForm = nil
+end)
+
+T.test("colors: rage by stance follows the power color mode and a picked stance color", function()
+    local DUI, ns = login()
+    local S = DaylightUI.Style
+    warrior(2)
+    stanceSet(DUI, true)
+    DUI:Set("UnitFrames", "colors.power", "type")
+    DUI:Set("UnitFrames", "colors.rageDefensive", { 0, 0.5, 1 })
+    stub.RunTimers()
+    local f = ns.frames.player
+    ns.UF.UpdateAll(f, true)
+    T.rgb(f.power.__barColor, { S.Soften(0, 0.5, 1) }, "one plain color in By power type")
+    _G.GetShapeshiftForm = nil
+end)
+
+T.test("colors: rage by stance leaves a bear's rage, other warriors and a secret stance alone", function()
+    local DUI, ns = login()
+    stanceSet(DUI, true)
+    local lo = DUI.Gradients.Colors("RAGE")
+    warrior(1, "DRUID")   -- Bear Form is the druid's first form, on rage too
+    local f = ns.frames.player
+    ns.UF.UpdateAll(f, true)
+    T.rgb((gradOf(f.power)), { lo.r, lo.g, lo.b }, "a druid's rage")
+    warrior(1)
+    stub.units.target = { name = "Them", isPlayer = true, class = "WARRIOR", powerToken = "RAGE", power = 5, maxPower = 10 }
+    ns.UF.UpdateAll(ns.frames.target, true)
+    local _, hi = gradOf(ns.frames.target.power)
+    T.rgb(hi, { lo.r, lo.g, lo.b }, "another warrior: rage's pair (mirrored)")
+    _G.GetShapeshiftForm = function() return stub.Secret(2) end
+    ns.UF.UpdateAll(f, true)
+    T.rgb((gradOf(f.power)), { lo.r, lo.g, lo.b }, "a secret stance: rage's pair")
+    _G.GetShapeshiftForm = nil
+end)
+
+T.test("colors: a stance change sweeps the new color in once, and only on a real change", function()
+    local DUI, ns = login()
+    warrior(1)
+    stanceSet(DUI, true)
+    local f = ns.frames.player
+    ns.UF.UpdateAll(f, true)
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    T.falsy(f.power.stanceOld and f.power.stanceOld:IsShown(), "same stance: no sweep")
+    warrior(3)
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    local old = f.power.stanceOld
+    T.truthy(old and old:IsShown(), "the old color lies over the fill")
+    T.truthy(f.power.stanceBand:IsShown(), "a bright band runs across")
+    local want1, want2 = stanceEnds(DUI, "rageBerserker")
+    local a, b = gradOf(f.power)
+    T.rgb(a, want1, "the fill is already the new color"); T.rgb(b, want2)
+    stub.RunOnUpdate(DUI.Motion.Driver(), 1)
+    T.falsy(old:IsShown(), "the old color is gone after the sweep")
+    T.falsy(f.power.stanceBand:IsShown(), "the band too")
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    T.falsy(old:IsShown(), "the same stance again: nothing replays")
+    DUI:Set("general", "motion", false)
+    stub.RunTimers()
+    warrior(2)
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    T.falsy(old:IsShown(), "motion off: the color just changes")
+    want1 = stanceEnds(DUI, "rageDefensive")
+    T.rgb((gradOf(f.power)), want1)
+    _G.GetShapeshiftForm = nil
+end)
+
 T.test("colors: power in one color; names in the unit's color", function()
     local DUI, ns = login()
     local S = DaylightUI.Style

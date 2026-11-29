@@ -270,6 +270,119 @@ function UF.PaintHealth(f, r, g, b, pct)
     return false
 end
 
+-- Rage by stance (colors.rageStance): a warrior's own rage takes a color per
+-- stance. The game numbers stances by their place on the stance bar, 1 Battle,
+-- 2 Defensive, 3 Berserker. A druid's Bear Form is form 1 on rage too, so only
+-- a warrior counts, and only your own rage: the game doesn't say another
+-- warrior's stance.
+UF.STANCE_KEYS = { "rageBattle", "rageDefensive", "rageBerserker" }
+
+-- Your class can read secret under the client's restrictions, so the last
+-- plain answer is kept.
+local playerClass
+local function isWarrior()
+    local _, class = UnitClass("player")
+    if type(class) == "string" and not isSecret(class) then playerClass = class end
+    return playerClass == "WARRIOR"
+end
+
+-- Your stance's place on the stance bar, or nil when it can't be read.
+function UF.Stance()
+    if type(GetShapeshiftForm) ~= "function" then return nil end
+    local n = GetShapeshiftForm()
+    if isSecret(n) or type(n) ~= "number" then return nil end
+    return n
+end
+
+-- The { r, g, b } your rage paints in, or nil to paint it like any power.
+function UF.StanceColor(token, unit)
+    local c = UF.colors
+    if not (c and c.rageStance == true) or unit ~= "player" then return nil end
+    if isSecret(token) or token ~= "RAGE" or not isWarrior() then return nil end
+    local n = UF.Stance()
+    local rgb = n and UF.STANCE_KEYS[n] and c[UF.STANCE_KEYS[n]]
+    return type(rgb) == "table" and rgb or nil
+end
+
+-- The stance change: the new color is painted at once, then the old one is
+-- wiped off from left to right under a bright band in the new color, so a
+-- glance catches the switch. A horizontal gradient keeps the old pair while
+-- it wipes; a vertical one fades the old color's middle out.
+local function stanceLayers(bar)
+    if bar.stanceOld then return bar.stanceOld, bar.stanceBand end
+    local old = bar:CreateTexture(nil, "ARTWORK", nil, 1)
+    Style.FollowFill(bar, old)
+    old:Hide()
+    local band = bar:CreateTexture(nil, "OVERLAY", nil, 6)
+    band:SetTexture(DUI.MEDIA .. "glow.png")
+    band:SetBlendMode("ADD")
+    band:Hide()
+    bar.stanceOld, bar.stanceBand = old, band
+    return old, band
+end
+
+UF.STANCE_EDGE = 0.35   -- how soft the wipe's edge is, as a share of the bar
+local function sweepStance(bar, was, now)
+    local fill = bar:GetStatusBarTexture()
+    if not DUI.Motion.On() or not bar:IsVisible() or type(fill) ~= "table" then return end
+    local old, band = stanceLayers(bar)
+    local a, b = was[1], was[2]
+    old:SetTexture(fill:GetTexture())
+    old:SetVertexColor(1, 1, 1, 1)
+    old:Show()
+    local flat = DUI.Gradients.Orientation() ~= "HORIZONTAL"
+    local w = UF.STANCE_EDGE
+    DUI.Motion.Tween(old, 0, 1, DUI.Motion.SLOW, function(p)
+        -- The wipe's edge runs from just before the start to just past the end.
+        local e = p * (1 + 2 * w) - w
+        local l = math.min(1, math.max(0, (0 - e) / w + 0.5))
+        local r = math.min(1, math.max(0, (1 - e) / w + 0.5))
+        if flat then
+            old:SetVertexColor((a[1] + b[1]) / 2, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2, (l + r) / 2)
+        else
+            Style.Gradient(old, "HORIZONTAL", a[1], a[2], a[3], l, b[1], b[2], b[3], r)
+        end
+    end, function() old:Hide() end)
+    band:SetHeight(math.max(1, bar:GetHeight() or 1))
+    DUI.Motion.Sweep(band, fill, { width = 28, dur = DUI.Motion.SLOW, color = now[2], alpha = 0.9 })
+end
+
+local function paintStance(bar, rgb, mode)
+    Style.ClearBarStops(bar)
+    local a, b
+    if mode == "gradient" or mode == "customGradient" then
+        local lo, hi = DUI.Gradients.PairFrom(rgb)
+        UF.SetBarColor(bar, DUI.Gradients.MidOf(lo, hi))
+        bar:SetStatusBarColor(1, 1, 1, 1)
+        DUI.Gradients.PaintPair(bar:GetStatusBarTexture(), lo, hi)
+        a, b = DUI.Gradients.PaintRGBOf(lo, hi)
+    else
+        local r, g, bl = Style.Soften(rgb[1], rgb[2], rgb[3])
+        UF.SetBarColor(bar, r, g, bl)
+        a = { r, g, bl }
+        b = a
+    end
+    -- Whichever paint first sees the new stance runs the sweep: a rage change
+    -- can arrive before the stance event.
+    local n, was = UF.Stance(), bar.stanceEnds
+    if was and bar.stanceN ~= n then sweepStance(bar, was, { a, b }) end
+    bar.stanceN, bar.stanceEnds = n, { a, b }
+end
+
+-- Repaints your own rage bars when the stance changes (the player frame,
+-- the free power bar is the same bar, and the personal display).
+function UF.StanceChanged()
+    local c = UF.colors
+    if not (c and c.rageStance == true) or not isWarrior() then return end
+    local _, token = UnitPowerType("player")
+    local f = ns.frames and ns.frames.player
+    if type(f) == "table" and f.power and not f.test and f.power:IsShown() then
+        UF.PaintPower(f.power, token, "player", f)
+    end
+    if ns.Personal and ns.Personal.UpdatePower then ns.Personal.UpdatePower() end
+end
+DUI.RegisterEvent("UPDATE_SHAPESHIFT_FORM", function() UF.StanceChanged() end)
+
 -- unit: the bar's unit, so the target's gradient mirrors like its health.
 -- f (optional): its frame, whose own power color wins.
 function UF.PaintPower(bar, token, unit, f)
@@ -286,6 +399,9 @@ function UF.PaintPower(bar, token, unit, f)
         if mode == "custom" and type(f.powerCustom) == "table" then custom = f.powerCustom end
         if mode == "customGradient" and type(f.powerStops) == "table" then stops = f.powerStops end
     end
+    local stance = UF.StanceColor(token, unit)
+    if stance then return paintStance(bar, stance, mode) end
+    bar.stanceN, bar.stanceEnds = nil, nil
     local mirror = (unit == "target" or unit == "targettarget") and not (UF.colors and UF.colors.mirrorGradient == false)
     if mode == "gradient" and DUI.Gradients then
         DUI.Gradients.Paint(bar, DUI.Gradients.PowerKey(token), UF.SetBarColor, mirror)

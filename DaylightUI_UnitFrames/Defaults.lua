@@ -296,6 +296,9 @@ ns.DEFAULTS = {
     colors = { health = "classGradient", mirrorGradient = true, healthColor = { 0.35, 0.75, 0.35 }, backBrightness = 0.4,
                healthGradient = DaylightUI.Style.DefaultStops(), powerGradient = DaylightUI.Style.DefaultStops(),
                power = "gradient", powerColor = { 0.3, 0.5, 0.95 }, name = "white",
+               -- A warrior's own rage in a color per stance (Colors.lua).
+               rageStance = false, rageBattle = { 0.95, 0.28, 0.2 }, rageDefensive = { 0.38, 0.6, 0.92 },
+               rageBerserker = { 1.0, 0.6, 0.16 },
                threat = "health", threatColor = { 0.92, 0.2, 0.18 }, threatWarn = { 1.0, 0.55, 0.12 },
                healColor = { 0.55, 0.95, 0.6 }, absorbColor = { 0.85, 0.92, 1.0 }, absorbStyle = "stripes", overheal = true,
                ownHealPaint = "heals", ownHealColor = { 0.5, 1, 0 }, healAbsorbs = false, healAbsorbColor = ink(INK.BAD),

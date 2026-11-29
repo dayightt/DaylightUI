@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
+    { version = "Unreleased", new = {
+        { "Unit frames", "Warriors can give their rage bar a color for each stance, with a sweep of the new color when they switch (Unit Frames > Colors)" },
+    }, fixed = {
         { "Talents", "Activate no longer grays out after you click it, so you can try again right away if moving stopped the switch, and the glow on a window's main button no longer freezes when you click it" },
         { "Action bars", "Spells you trained a new rank of no longer go missing from your other talent set's bars: they come back at the new rank when you switch" },
         { "Unit frames", "The druid form bars under the player frame no longer cover the portrait: its ring sits over their ends like it does over the cast bar" },
