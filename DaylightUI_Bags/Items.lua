@@ -279,6 +279,17 @@ function Items.Cursor()
     if tryOn or (slotButton.dluiReadable and not selling) then ShowInspectCursor() end
 end
 
+-- The game's tooltip refreshes its owner every TOOLTIP_UPDATE_TIME (GameTooltip.lua
+-- GameTooltip_IsUpdateNeeded), and the slot's refresh puts the plain pointer back.
+-- So the pointer is set again only on the frame that refresh ran, when the
+-- tooltip's timer was just set back to the full period, not on every frame.
+-- A modifier pressed mid-hover (Ctrl to try on) sets it at once.
+local function refreshed(tip)
+    -- A tooltip without the game's timer refreshes its owner on every update.
+    local t = tip.updateTooltipTimer
+    return t == nil or t == (TOOLTIP_UPDATE_TIME or 0.2)
+end
+
 local function cursorOver(slotButton)
     -- Only the game's own bag button: an alt's saved item has no pointer of its own.
     if not slotButton.GetBagID then return end
@@ -286,7 +297,10 @@ local function cursorOver(slotButton)
     if not tooltipWatched and GameTooltip and GameTooltip.HookScript then
         tooltipWatched = true
         GameTooltip:HookScript("OnUpdate", function(tip)
-            if cursorSlot and tip:GetOwner() == cursorSlot then Items.Cursor() end
+            if cursorSlot and refreshed(tip) and tip:GetOwner() == cursorSlot then Items.Cursor() end
+        end)
+        DUI.RegisterEvent("MODIFIER_STATE_CHANGED", function()
+            if cursorSlot and GameTooltip:GetOwner() == cursorSlot then Items.Cursor() end
         end)
     end
     Items.Cursor()
@@ -509,6 +523,12 @@ function Items.Dress(btn)
     local cd = btn.Cooldown or btn.cooldown
     local countdown = type(cd) == "table" and cd.GetCountdownFontString and cd:GetCountdownFontString()
     if countdown then font(countdown, Items.COOLDOWN_SIZE) end
+    -- The client writes the numbers itself, from the formatter it's given. With its
+    -- own, an hour's cooldown (a sleeping bag, the Hearthstone) read "1h" until it
+    -- was over; Daylight UI's duration format goes by the time left, as the aura
+    -- icons' does.
+    local clock = Style.DurationFormatter()
+    if clock and type(cd) == "table" and cd.SetCountdownFormatter then DUI.SafeCall(cd.SetCountdownFormatter, cd, clock) end
     p.shade = btn:CreateTexture(nil, "ARTWORK", nil, 3)
     p.shade:SetTexture(Items.SHADE)
     p.shade:SetVertexColor(0, 0, 0, Items.SHADE_ALPHA)

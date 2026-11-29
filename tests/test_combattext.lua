@@ -394,3 +394,37 @@ T.test("combat text: a page switch shows its new state the moment it's clicked",
     T.eq(switch.on, true, "drawn on")
     done()
 end)
+
+-- A player moved the Top stream in unlock mode and saw numbers keep flying from
+-- the bottom of the screen to the top. The Top stream's lines must sit on its
+-- handle wherever it is put, never travel across the screen, and switching
+-- combat text off must leave nothing of it (or of the game's own text) showing.
+T.test("combat text: the Top stream follows its handle, and off shows nothing at all", function()
+    local DUI, send = load()
+    local CT = DUI.CombatText
+    DUI.Movers.MoveTo("combattext.notes", 60, -250)
+    local anchor = CT.Stage().streams.notes.anchor
+    local _, rel, _, x, y = anchor:GetPoint(1)
+    T.eq(rel, UIParent); T.near(x, 60, 1); T.near(y, -250, 1)
+    send("SPELL_ACTIVE", "Overpower")
+    send("SPELL_ACTIVE", "Execute")
+    local lines = live(DUI, "notes")
+    T.eq(#lines, 2)
+    for i = 1, 20 do
+        run(DUI, 0.05)
+        for _, l in ipairs(lines) do
+            local _, on, _, lx, ly = l.frame:GetPoint(1)
+            T.eq(on, anchor, "on the Top stream's handle")
+            T.truthy(math.abs(lx) < 1 and ly >= 0 and ly < 80, "stays by the handle: " .. lx .. ", " .. ly .. " at step " .. i)
+        end
+    end
+    _G.CombatText = CreateFrame("Frame")
+    _G.CombatText:Show()
+    CT.Set("enabled", false)
+    T.eq(#live(DUI, "notes"), 0, "off clears the Top stream")
+    T.falsy(_G.CombatText:IsShown(), "and the game's own text stays hidden")
+    send("SPELL_ACTIVE", "Overpower")
+    send("DAMAGE", 12)
+    for _, id in ipairs(CT.STREAM_ORDER) do T.eq(#live(DUI, id), 0, id .. " stays empty") end
+    done()
+end)
