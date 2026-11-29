@@ -461,7 +461,7 @@ ns.OPTIONS = { pages = {
         } },
         { label = "Chat bubbles", items = {
             { type = "toggle", key = "bubbles", label = "Chat bubbles",
-              desc = "Daylight UI look for speech bubbles (say, yell, party). Instances keep the game's bubbles, since addons can't change them there." },
+              desc = "Daylight UI look for speech bubbles (say, yell, emotes, party, raid). Instances keep the game's bubbles, since addons can't change them there." },
             { type = "slider", key = "bubbleSize", label = "Chat bubble text size", min = 6, max = 24, step = 1, unit = "px",
               desc = "Text size in speech bubbles. Applies from the next bubble.",
               disabled = function(get) return get("bubbles") ~= true end },

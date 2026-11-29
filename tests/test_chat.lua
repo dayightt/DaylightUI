@@ -796,6 +796,26 @@ T.test("chat: a speech bubble is drawn by a frame of Daylight UI's own, the game
     T.isnil(Bubbles.OverlayOf(b2), "forbidden (an instance): left alone")
 end)
 
+-- Every kind of chat the client draws a bubble for: a group leader's line, raid
+-- and instance chat, emotes and an NPC's lines too, not only say, yell and party.
+T.test("chat: every line the game draws a bubble for gets the Daylight look", function()
+    login()
+    local Bubbles = stub.chatModule.Bubbles
+    for _, e in ipairs({ "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
+        "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER", "CHAT_MSG_EMOTE",
+        "CHAT_MSG_MONSTER_EMOTE", "CHAT_MSG_MONSTER_PARTY", "CHAT_MSG_MONSTER_WHISPER" }) do
+        local b, art = makeBubble("ty")
+        stub.SetBubbles({ b })
+        stub.Advance(1)
+        stub.FireEvent(e, "ty")
+        stub.RunTimers()
+        local mine = Bubbles.OverlayOf(b)
+        T.truthy(mine and mine:IsShown(), e .. ": drawn")
+        T.eq(art:GetAlpha(), 0, e .. ": the game's balloon faded out")
+        stub.SetBubbles({})
+    end
+end)
+
 T.test("chat: a speech bubble has square corners with the bottom-right one cut, an accent band and a tail", function()
     login()
     local Style = DaylightUI.Style

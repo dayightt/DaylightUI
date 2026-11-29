@@ -402,9 +402,14 @@ end
 -- For the tests: the frame drawing a game bubble.
 function Bubbles.OverlayOf(outer) return overlay[outer] end
 
--- Say, yell and party lines (and monster versions) show bubbles; whispers, guild
--- and the rest never do.
-Bubbles.EVENTS = { "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_MONSTER_SAY", "CHAT_MSG_MONSTER_YELL", "CHAT_MSG_PARTY" }
+-- Every line the client can draw a bubble for: say, yell, emotes, party and raid
+-- (their leaders too, in the leader's own color), instance chat, and an NPC's
+-- lines. Whispers between players and guild chat never get one.
+Bubbles.EVENTS = { "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_EMOTE",
+    "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
+    "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER",
+    "CHAT_MSG_MONSTER_SAY", "CHAT_MSG_MONSTER_YELL", "CHAT_MSG_MONSTER_EMOTE",
+    "CHAT_MSG_MONSTER_PARTY", "CHAT_MSG_MONSTER_WHISPER" }
 
 local built = false
 function Bubbles.Build(mod)
@@ -415,7 +420,7 @@ function Bubbles.Build(mod)
     -- frame; a line in a later frame checks again.
     local queuedAt
     local function onMessage(event, text, _, _, _, _, _, _, _, _, _, _, guid)
-        if event ~= "CHAT_MSG_MONSTER_SAY" and event ~= "CHAT_MSG_MONSTER_YELL" then Bubbles.Heard(text, guid) end
+        if not event:find("^CHAT_MSG_MONSTER_") then Bubbles.Heard(text, guid) end
         -- With the skin off, still look when balloons are owed their alpha.
         if not on() and (inside or not next(owed)) then return end
         local now = GetTime()

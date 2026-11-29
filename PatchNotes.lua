@@ -43,6 +43,7 @@ DUI.PatchNotes = {
         { "Loot rolls", "A loot roll card no longer stays stuck on screen after your group breaks up" },
         { "Damage meter", "A meter's header that shows on hover stays open while you use one of its menus (thanks Axel)" },
         { "Little touches", "Softer bar ends instead of a hard white line, no thin lines across multi-color bars, the DoT shade's line stays inside the health, speech bubble tails point at the speaker, and the tracker's headings aren't cut off at the top" },
+        { "Speech bubbles", "A party or raid leader's lines, raid and instance chat, and emotes now get the Daylight speech bubbles too" },
         { "Translations", "More of the tooltip settings in Simplified Chinese (thanks Levis)" },
     }, changed = {
         { "Bar animations", "Flip direction now mirrors the whole animation to the other end of the bar, instead of playing it backwards" },
