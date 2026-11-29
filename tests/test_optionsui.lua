@@ -749,6 +749,11 @@ T.test("picker card: a Settings for row, only the picked thing's rows show", fun
     picker.item.set("2")
     P.Refresh()
     T.truthy(row2:IsShown())
+    -- the row going away fades first, then hides
+    for _ = 1, 60 do
+        local d = DUI.Win.Feel.Driver()
+        if d then stub.RunOnUpdate(d, 1 / 60) end
+    end
     T.falsy(row1:IsShown())
     -- A jump to square 3's row picks square 3.
     local lit = P.JumpTo({ "s3.on" })
