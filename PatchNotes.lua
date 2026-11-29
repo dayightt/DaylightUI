@@ -13,9 +13,12 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
+        { "Minimap", "Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)" },
     }, fixed = {
         { "Bags", "New loot shows its picture when you open your bags right after looting, instead of an empty square" },
         { "Tooltip", "With Questie on, a creature you need for one of Forever's own quests shows that quest on its tooltip again, instead of nothing" },
+    }, changed = {
+        { "Windows", "Smoother everywhere: the highlight slides to the row you pick, counts like quest kills and free bag slots roll to their new number, new titles lift in, and settings that appear open up gently" },
     } },
     { version = "2.4.5", date = "2026-11-28", summary = "Border and shadow colors everywhere, a play area for ultrawide screens, every totem set at once, raid pets, and a batch of fixes.", new = {
         { "General", "Pick border and shadow colors for every Daylight UI window, panel and frame, all at once or each on its own (General > Appearance > Borders and shadows)" },

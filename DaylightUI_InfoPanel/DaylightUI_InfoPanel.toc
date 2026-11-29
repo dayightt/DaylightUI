@@ -32,6 +32,7 @@ MeterWindows.lua
 MeterFrame.lua
 Report.lua
 Minimap.lua
+MapTrack.lua
 Drawer.lua
 DataTexts.lua
 DataBar.lua

@@ -988,6 +988,10 @@ function Widget:CreateAnimationGroup()
         function a:GetToAlpha() return self.__toAlpha or 0 end
         function a:SetScaleTo(x, y) self.__scaleTo = { x, y } end
         function a:GetScaleTo() local s = self.__scaleTo or { 1, 1 } return s[1], s[2] end
+        if kind == "Translation" then
+            function a:SetOffset(x, y) self.__offset = { x, y } end
+            function a:GetOffset() local o = self.__offset or { 0, 0 } return o[1], o[2] end
+        end
         return a
     end
     function g:GetAnimations() return unpack(self.__anims) end
@@ -3599,6 +3603,8 @@ _G.Enum.StartTimerType = { PvPBeginTimer = 0, ChallengeModeCountdown = 1, Player
 _G.Enum.WeaponSlot = { MainHand = 0, OffHand = 1, Ranged = 2 }
 _G.Enum.ItemEnchantType = { None = 0, Permanent = 1, Temporary = 2, Imbue = 3 }
 _G.Enum.PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 }
+-- The minimap's tracking filters (the game's MinimapConstantsDocumentation): the ones tests use.
+_G.Enum.MinimapTrackingFilter = { Unfiltered = 0, Auctioneer = 1, Banker = 2, TaxiNode = 8, Mailbox = 64, Target = 16384, Focus = 32768, QuestPOIs = 65536 }
 function stub.SetWeaponEnchants(list) stub.weaponEnchants = list or {} end
 _G.C_Item = {
     -- The item onto the cursor, as the game's PickupItem does.
@@ -4135,10 +4141,25 @@ function stub.Reset()
     -- dynamicDifficulty, isDynamic, instanceID, groupSize, lfgDungeonID,
     -- hasWorldTier); stub.difficulty is the difficulty id (0 in the open world).
     stub.difficulty = nil
-    -- The minimap's trackers (C_Minimap): stub.tracking = { { spellID, type, active, name } }.
-    stub.tracking = {}
+    -- The minimap's trackers (C_Minimap): stub.tracking = { { spellID, filterID, type, active, name } }.
+    -- SetTracking fires MINIMAP_UPDATE_TRACKING, as the game does.
+    stub.tracking, stub.trackingSets = {}, 0
     _G.C_Minimap = {
         GetNumTrackingTypes = function() return #stub.tracking end,
+        GetTrackingFilter = function(i)
+            if issecretvalue and issecretvalue(i) then error("GetTrackingFilter: secret argument") end
+            local t = stub.tracking[i]
+            if not t then return nil end
+            return { spellID = t.spellID, filterID = t.filterID }
+        end,
+        SetTracking = function(i, on)
+            if issecretvalue and (issecretvalue(i) or issecretvalue(on)) then error("SetTracking: secret argument") end
+            local t = stub.tracking[i]
+            if not t then return end
+            t.active = on == true
+            stub.trackingSets = (stub.trackingSets or 0) + 1
+            stub.FireEvent("MINIMAP_UPDATE_TRACKING")
+        end,
         GetTrackingInfo = function(i)
             if issecretvalue and issecretvalue(i) then error("GetTrackingInfo: secret argument") end
             local t = stub.tracking[i]
@@ -4684,7 +4705,7 @@ function stub.Load(opts)
     end
     if opts.infopanel then
         local IP = {}
-        loadFiles("DaylightUI_InfoPanel/", { "Defaults.lua", "Panel.lua", "XPBar.lua", "XPGain.lua", "XPSource.lua", "XPOrbs.lua", "Rows.lua", "MeterHeader.lua", "Meter.lua", "ThreatView.lua", "ThreatMeter.lua", "DeathLog.lua", "Breakdown.lua", "BreakdownWindow.lua", "Summary.lua", "MeterWindows.lua", "MeterFrame.lua", "Report.lua", "Minimap.lua", "Drawer.lua", "DataTexts.lua", "DataBar.lua", "Broker.lua", "Tracker.lua",
+        loadFiles("DaylightUI_InfoPanel/", { "Defaults.lua", "Panel.lua", "XPBar.lua", "XPGain.lua", "XPSource.lua", "XPOrbs.lua", "Rows.lua", "MeterHeader.lua", "Meter.lua", "ThreatView.lua", "ThreatMeter.lua", "DeathLog.lua", "Breakdown.lua", "BreakdownWindow.lua", "Summary.lua", "MeterWindows.lua", "MeterFrame.lua", "Report.lua", "Minimap.lua", "MapTrack.lua", "Drawer.lua", "DataTexts.lua", "DataBar.lua", "Broker.lua", "Tracker.lua",
                                              "MeterOptions.lua", "Options.lua", "Module.lua" }, "DaylightUI_InfoPanel", IP)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_InfoPanel")
         stub.infopanel = IP
