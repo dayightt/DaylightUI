@@ -20,6 +20,8 @@ DUI.PatchNotes = {
         { "Action bars", "Shamans can show every totem set at once, each with its own call button (Action Bars > Bar Layout > Totem Bar > Show every totem set)" },
         { "Unit frames", "Portraits can have a hairline or no ring at all, a square portrait can be wide or tall, and the classic portrait moves in design mode; the target's face now looks toward you" },
     }, fixed = {
+        { "Controller", "Changing a setting that redraws the options page no longer sends you back to Home" },
+        { "Options", "Clicking a part of the nameplate preview opens the page with its settings, whichever nameplate page you're on" },
         { "Bags", "An item that arrives before the game has its picture, like one taken from the mailbox, no longer sits as an empty square under Recent" },
         { "Trainers", "A recipe's tooltip at a profession trainer shows the item it makes, not the WoW logo" },
         { "Quests", "The tops of the letters in the tracker's section headings are no longer cut off" },

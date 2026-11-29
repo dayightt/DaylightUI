@@ -386,6 +386,10 @@ local function build()
     frame:SetMovable(true)
     frame:SetClampedToScreen(true)
     frame:RegisterForDrag("LeftButton")
+    -- When the row the D-pad was on goes away (a setting that redraws its page),
+    -- it stays on this page instead of the window's top left, the page list,
+    -- whose first entry would show Home.
+    frame.padFallback = function() return Panel.FirstStop() end
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
     frame:SetScript("OnHide", function()
@@ -1045,10 +1049,41 @@ end
 -- the rows. Clears a search that would hide them. A setting that's currently
 -- hidden (it depends on another) scrolls to its card instead.
 -- Returns the highlighted rows.
+-- The page of the same module holding one of these settings, when the one
+-- showing has none of them: a sample shared by every page of a module (the
+-- nameplates') points at settings on its other pages.
+local function pageHolding(keys)
+    local here = Options.GetPage(current)
+    if not (here and here.scope) then return nil end
+    local want = {}
+    for _, key in ipairs(keys) do want[key] = true end
+    for id, page in Options.Pages() do
+        if id ~= current and page.scope == here.scope and not (page.hidden and page.hidden()) then
+            for _, group in ipairs(page.groups or {}) do
+                for _, item in ipairs(group.items or {}) do
+                    if item.key and want[item.key] then return id end
+                end
+            end
+        end
+    end
+end
+
 function Panel.JumpTo(keys)
     local pf = pageFrames[current]
     if not pf then return {} end
     if query ~= "" then clearSearch() end
+    local found = false
+    for _, key in ipairs(keys) do
+        if pf.Find(key) then found = true break end
+    end
+    if not found then
+        local other = pageHolding(keys)
+        if other then
+            Panel.Show(other)
+            pf = pageFrames[current]
+            if not pf then return {} end
+        end
+    end
     local holder, many = nil, false
     for _, key in ipairs(keys) do
         local card = pf.Find(key)

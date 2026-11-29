@@ -683,6 +683,17 @@ T.test("pad: a changed list is found again and the D-pad goes where it's aimed, 
     DUI.Pad.Settle()
     stub.RunTimers()
     T.truthy(nav.top, "a hidden row gives the stop up")
+    -- A window can say where the D-pad goes instead (the options window: the
+    -- page's first row). Top left there is the page list, whose first entry,
+    -- once the D-pad lands on it, shows the Home page.
+    nav.top, nav.target = nil, nil
+    local first = CreateFrame("Button", nil, f)
+    first:Show()
+    f.padFallback = function() return first end
+    DUI.Pad.Settle()
+    stub.RunTimers()
+    T.eq(nav.target, first, "the window's own fallback")
+    T.falsy(nav.top, "not the top left")
     clearAll()
 end)
 

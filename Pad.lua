@@ -1171,7 +1171,22 @@ local function settle()
         nav:SetTargetButtonForFrame(f, aim)
     else
         local b = nav.GetCurrentButton and nav:GetCurrentButton()
-        if b and not b:IsVisible() then nav:SelectTopLeftButton() end
+        if b and not b:IsVisible() then
+            -- A window can name a better stop than its top left: in the options
+            -- window that is the page list, and landing on its first entry
+            -- shows the Home page (a setting that redraws its rows sent the
+            -- player there).
+            local back, up = nil, b
+            while type(up) == "table" and not back do
+                if type(up.padFallback) == "function" then back = up.padFallback() end
+                up = up.GetParent and up:GetParent() or nil
+            end
+            if type(back) == "table" and back:IsVisible() then
+                nav:SetTargetButtonForFrame(f, back)
+            else
+                nav:SelectTopLeftButton()
+            end
+        end
     end
 end
 
