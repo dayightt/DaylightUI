@@ -1639,6 +1639,56 @@ T.test("action bars: border style, corners and shadow, on bars and the Cooldown 
     T.eq(s.opts.noBorder, true)
 end)
 
+-- A player's report: square buttons showed no border at all (Flat, 4 px, class
+-- color) while a bar with round buttons had its class-colored ring. Their windows'
+-- borders were turned down in General, and the square shell followed that while
+-- a shape's ring never did. The bar's own Border style decides, for every shape.
+T.test("action bars: a square button's border shows in every style and color, whatever General's opacity", function()
+    local DUI = login()
+    local Skin = stub.actionbars.Skin
+    local b = _G.DaylightUIBar1Button2
+    local function edge()
+        local s = Skin.GetParts(b).back
+        local top = s.border.TOP
+        local _, _, _, a = top:GetVertexColor()
+        return top, a, s
+    end
+    for _, gen in ipairs({ 1, 0.3, 0 }) do
+        DUI:Set("general", "borderAlpha", gen)
+        for _, own in ipairs({ false, true }) do
+            local base = own and "barLooks.main." or "look."
+            if own then DUI:Set("ActionBars", "look.borderStyle", "none") end
+            for _, style in ipairs({ "daylight", "flat" }) do
+                for _, color in ipairs({ "shell", "class", "custom", "accent" }) do
+                    DUI:Set("ActionBars", base .. "shape", "square")
+                    DUI:Set("ActionBars", base .. "borderStyle", style)
+                    DUI:Set("ActionBars", base .. "border", 4)
+                    DUI:Set("ActionBars", base .. "corners", "rounded")
+                    DUI:Set("ActionBars", base .. "shadow", false)
+                    DUI:Set("ActionBars", base .. "borderColor", color)
+                    DUI:Set("ActionBars", base .. "borderCustom", { 0, 1, 0 })
+                    settle()
+                    local top, a, s = edge()
+                    local what = string.format("General opacity %s, %s, %s, %s", gen, own and "bar 1's own look" or "all bars", style, color)
+                    T.falsy(s.opts.noBorder, what .. ": the shell draws its border")
+                    T.truthy(top:IsShown(), what .. ": the top edge is shown")
+                    T.eq(a, 1, what .. ": the border is solid")
+                end
+            end
+            DUI:Set("ActionBars", "look.borderStyle", nil)
+            for _, k in ipairs({ "shape", "borderStyle", "border", "corners", "shadow", "borderColor", "borderCustom" }) do
+                DUI:Set("ActionBars", "barLooks.main." .. k, nil)
+            end
+        end
+    end
+    DUI:Set("ActionBars", "look.borderStyle", "none")
+    settle()
+    local _, a = edge()
+    T.eq(a, 0, "Border style None still draws none")
+    DUI:Set("general", "borderAlpha", 1)
+    DUI:Set("ActionBars", "look.borderStyle", nil)
+end)
+
 T.test("action bars: button shapes mask the icon and draw the border in the shape", function()
     local DUI = login()
     local Skin = stub.actionbars.Skin

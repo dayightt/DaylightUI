@@ -68,7 +68,9 @@ function Skin.BorderPx(L)
 end
 
 -- Applies a look's border style to a shell's options (Border style, Corners, Shadow).
--- Returns true when it changed anything.
+-- Returns true when it changed anything. The border is always solid: the look's own
+-- Border style decides whether there is one (None draws none), not General's Border
+-- opacity, which once left square buttons with no border while a shape's ring showed.
 function Skin.StyleShellOpts(o, L)
     local shaped = Skin.ShapeOf(L) ~= nil
     local flat, none = L.borderStyle == "flat" or shaped, L.borderStyle == "none" or shaped
@@ -76,8 +78,9 @@ function Skin.StyleShellOpts(o, L)
     local corner = (L.corners == "square" or shaped) and 0 or nil
     local noBack = shaped or nil
     if o.flat == flat and o.noBorder == none and o.shadowAlpha == shadow and o.cornerPx == corner
-        and o.noBackground == noBack then return false end
+        and o.noBackground == noBack and o.borderAlpha == 1 then return false end
     o.flat, o.noBorder, o.shadowAlpha, o.cornerPx, o.noBackground = flat, none, shadow, corner, noBack
+    o.borderAlpha = 1
     return true
 end
 

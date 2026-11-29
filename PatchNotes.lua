@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
         { "Minimap", "Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)" },
     }, fixed = {
+        { "Action bars", "Square action buttons keep their border even with General's border opacity turned down" },
         { "Tooltip", "Hovering items in your bags no longer drops your frame rate, with or without the comparison tooltip" },
         { "Tooltip", "A mob you just killed shows its face and level on its tooltip, not a blank square and '??'" },
         { "Tooltip", "Long lines other addons add to tooltips, like Polestar quest rewards, stay inside the tooltip, and labels are no longer squeezed to one word per line" },
