@@ -5,9 +5,14 @@ build on its frames: add healer features to the raid tiles, put a marker on name
 own window in the same shells, fonts and colors, or put your settings on Daylight UI's own options
 pages.
 
-Build on what's on this page: it keeps working from update to update. You (or your AI) may read
-any of Daylight UI's files to see how it works and which function to hook, but never copy its code,
-art or text into your addon: write your own.
+Matching Daylight UI's look is a choice, never a rule. A plugin can just as well give Daylight UI a
+look of its own, from one bar's fill up to every frame: see [Your own look](#your-own-look).
+
+Build on what's on this page: it keeps working from update to update. When nothing here does what
+you need, you may use Daylight UI's own functions and tables too
+([Daylight UI's internals](#daylight-uis-internals)), knowing those can change in any update. You
+(or your AI) may read any of Daylight UI's files to see how it works and what to call or hook, but
+never copy its code, art or text into your addon: write your own.
 
 Having an AI write the code? Read the next section first. The rest of the page is the full list
 of calls.
@@ -21,17 +26,21 @@ calls that don't exist. Paste this at the start of your chat so it writes code t
 I'm writing a World of Warcraft addon for WoW: Forever (Interface 16001). It runs on the modern
 client (Midnight 12.x rules): secret values in combat and under addon restrictions, C_* namespaces.
 It builds on the Daylight UI addon, through DaylightUI.API. Rules:
-- Use the calls in Daylight UI's API.md (I'll paste it) first. Don't invent DaylightUI calls.
+- Use the calls in Daylight UI's API.md (I'll paste it) first. When none does what I want, you may
+  use Daylight UI's own functions and tables (DaylightUI.Style, DaylightUI:GetModule(name).ns...),
+  but tell me each one you used: they aren't promised and can change in any update. Never invent a
+  call that isn't in API.md or in Daylight UI's files.
 - You may read any of Daylight UI's files (the DaylightUI folder and every DaylightUI_ module
-  folder) to understand how it works and find the function to Paint over or hook. Never copy its
-  code, art or text into my addon: write the code yourself, in your own words.
-- Make windows and controls with API.Skin, API.Text, API.Button, API.Close, API.Switch, API.Input,
-  API.Bar and API.Menu, not the game's templates or hand-made textures.
-- Text colors from API.Colors() (VALUE, TEXT, LABEL, OFF, GOOD, WARN, BAD) or API.Accent(); text
-  sizes "tiny", "small", "body", "head", "title". No typed-in colors.
+  folder) to understand how it works and find the function to Paint over, call or hook. Never copy
+  its code, art or text into my addon: write the code yourself, in your own words.
+- If I want my addon to match Daylight UI's look: make windows and controls with API.Skin,
+  API.Text, API.Button, API.Close, API.Switch, API.Input, API.Bar and API.Menu; text colors from
+  API.Colors() (VALUE, TEXT, LABEL, OFF, GOOD, WARN, BAD) or API.Accent(); text sizes "tiny",
+  "small", "body", "head", "title". If I want a look of my own, draw it my way: that's allowed.
 - To restyle Daylight UI's frames use me.Paint(kind, fn, { owns = {...} }) and the parts it hands
-  over; to add things, draw on API.Attach(frame). Never move, resize, show or hide Daylight UI's
-  frames.
+  over; to add things, draw on API.Attach(frame); to change the look everywhere, me.Wrap Daylight
+  UI's Style functions. Don't move, resize, show or hide Daylight UI's frames themselves: its movers
+  place them, its fade owns their alpha, and many are protected in combat.
 - Health, threat and other combat values can be secret: never compare them, do math on them or use
   them in an if. Check with issecretvalue(x).
 - Never use hooksecurefunc on Daylight UI's frames or the game's frames' methods. To change one of
@@ -182,6 +191,37 @@ white), labels `LABEL` (tan), unavailable things `OFF`. Use color only on the on
 glance needs: a number that matters in the accent, `GOOD`/`WARN`/`BAD` for done, low and out. Avoid
 plain gray.
 
+## Your own look
+
+All of the above is for plugins that want to blend in. A plugin with a look of its own is just as
+welcome: its own textures, fonts, colors and shapes, on its own windows or over Daylight UI's
+frames. From the smallest change to the biggest:
+
+- **One piece of one kind of frame:** `me.Paint` with `owns` ([Paint](#paint-your-look-on-daylight-uis-frames)).
+  Daylight UI stops coloring and texturing what you claim, and your function runs after each of its
+  paints.
+- **Pieces of your own on a frame:** draw them on `API.Attach(frame)`, in any look.
+- **Unit frames shaped your way:** `me.AddFrameStyle` ([Frame styles](#frame-styles-18)), with your
+  own heights and pieces.
+- **Your own glow:** `me.AddGlowStyle` ([Glow styles](#glow-styles-19)).
+- **Everything at once:** every shell (border, band, shadow, background) Daylight UI puts on a frame
+  is laid out by `DaylightUI.Style.LayoutShell`, every text it makes comes from `Style.Text`, every
+  button from `DaylightUI.Widgets.Button`. Wrap them and your look reaches every frame, including
+  ones made later and every repaint after a settings change:
+
+```lua
+local me = DaylightUI.API.For("Brutal")
+me.Wrap(DaylightUI.Style, "LayoutShell", function(original, shell, ...)
+    original(shell, ...)              -- or skip it and draw the whole shell yourself
+    Brutal:Dress(shell, shell:GetParent())
+end)
+```
+
+Wrap at your file's load: Daylight UI loads first and builds most of its frames at login, after
+you. Frames already on screen pick it up at the next repaint (`DaylightUI.NotifyStyleChanged()`
+asks for one, run once the fight is over). These are Daylight UI's internals, not promised calls: read
+[Daylight UI's internals](#daylight-uis-internals) for what that means.
+
 ## Build on Daylight UI's frames
 
 ### Find a frame
@@ -295,8 +335,9 @@ end, "MyAddon")
 ```
 
 `API.Attach(frame)` gives you a plain frame laid over Daylight UI's frame, above its art. It's the
-same holder every time you ask. Draw on that, never on Daylight UI's own parts: those change
-between versions. Only Daylight UI's frames (the ones the frame events and lookups hand you) get a
+same holder every time you ask. Draw your own pieces on that rather than on Daylight UI's: its
+parts can change between versions (to restyle the parts themselves, use
+[Paint](#paint-your-look-on-daylight-uis-frames)). Only Daylight UI's frames (the ones the frame events and lookups hand you) get a
 holder; any other frame gets `nil`.
 
 To tint a tile's or a line's own pieces, ask for them by name: `API.GetPart(frame, part)`, `part` =
@@ -439,10 +480,26 @@ unit: the frames showing that unit redraw it. `text` may return a secret (it's p
 whole); the color is optional. `sample` shows on test mode and the options preview. A text whose
 addon is gone shows nothing.
 
-### Change one of Daylight UI's functions
+### Daylight UI's internals
 
-When Paint isn't enough, hook the function itself. **Not promised:** Daylight UI's functions can be
-renamed or changed in any update, and your hook then does nothing or breaks; that's on your addon.
+When nothing on this page does what you need, use Daylight UI's own code: it's all yours to call,
+read and hook. The core is the global `DaylightUI` (`DaylightUI.Style`, `DaylightUI.Widgets`,
+`DaylightUI.Motion`...), each module's parts are `DaylightUI:GetModule(name).ns`, and reading
+Daylight UI's files tells you what each does.
+
+**They can break with any update.** Only the calls on this page are promised. Daylight UI's own
+functions, tables and frame fields can be renamed, moved or changed in any update, even a small
+fix, with no warning: your code then does nothing or errors, and fixing it is up to your addon.
+So:
+
+- Check whether a call on this page does the job first, even a little less neatly.
+- Read internals defensively: check a table or function is there before using it, so an update
+  makes your feature quietly stop rather than throw errors at players.
+- Test your plugin after each Daylight UI update.
+- Say what you reached in for ([Help](#help)): a call several plugins need is likely to become a
+  promised one.
+
+To change what one of Daylight UI's functions does, hook it:
 
 ```lua
 local UF = DaylightUI:GetModule("UnitFrames").ns.UF
@@ -453,10 +510,13 @@ end)
 me.Unhook(h)
 ```
 
-Only Daylight UI's own tables (the core `DaylightUI`, a module's `ns`, a table inside either);
-a frame or the game's tables are refused with one line in chat. Several addons can hook the same
-function. An error in your hook names your addon; a `Wrap` that errors falls back to Daylight UI's
-function so the frame keeps working. Each module's parts: `DaylightUI:GetModule(name).ns`.
+Only Daylight UI's own tables can be hooked: the core `DaylightUI`, a module's `ns`, or a table up
+to four tables inside either. A frame or one of the game's tables (even one Daylight UI keeps a
+reference to) is refused with one line in chat: hooking the game's would break its own calls.
+Several addons can hook the same function. An error in your hook names your addon; a `Wrap` that
+errors falls back to Daylight UI's function so the frame keeps working. A hook only reaches callers
+that look the function up in its table, as Daylight UI's code does; a copy someone saved before you
+hooked keeps the old one.
 
 ### Your settings beside Daylight UI's
 
@@ -1238,8 +1298,9 @@ Daylight UI runs on the modern client's addon rules, and so does your code:
 - **Protected frames.** Raid, party and unit frames are secure: you can't move, show, hide or
   resize them in combat. `API.Attach`'s holder is a plain child, so drawing on it is fine; don't
   reparent, re-anchor or resize Daylight UI's frames.
-- **Paint and events first, hooks last.** Paint, the events and the calls on this page keep working
-  across updates; a hooked function (`me.Hook`) can change in any of them.
+- **Paint and events first, internals last.** Paint, the events and the calls on this page keep
+  working across updates; Daylight UI's own functions and tables, and anything you hook with
+  `me.Hook` or `me.Wrap`, can change in any of them.
 
 ## When something goes wrong
 

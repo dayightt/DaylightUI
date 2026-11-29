@@ -2190,7 +2190,7 @@ function Report.Changers() return changeOrder end
 -- Named hooks (1.3): me.Hook(tbl, "Fn", after), me.Wrap(tbl, "Fn",
 -- fn(original, ...)), me.Unhook(handle). Only on Daylight UI's own tables (the
 -- core, a module's ns, or a table inside either), never a frame and never the
--- game's. Several plugins on one function all keep working, each runs under
+-- game's, even one Daylight UI keeps a reference to. Several plugins on one function all keep working, each runs under
 -- its own name, and a wrap that errors falls back to Daylight UI's own.
 
 local hooked = {} -- tbl -> name -> { orig, wraps = {}, afters = {}, fn }
@@ -2202,22 +2202,41 @@ local function isWidget(t)
     return not ok or type(got) == "function"
 end
 
--- Daylight UI's own: the core table, a module's ns, or a table one or two
--- levels inside either.
-local function ours(tbl)
-    if type(tbl) ~= "table" or tbl == _G or isWidget(tbl) then return false end
-    local roots = { DUI }
-    for _, mod in DUI.Modules() do
-        if type(mod.ns) == "table" then roots[#roots + 1] = mod.ns end
+-- Daylight UI keeps references to some of the game's tables. Those are globals
+-- under the game's names, and hooking one would taint the game's own calls.
+local function gameTable(tbl)
+    for name, v in pairs(_G) do
+        if v == tbl and not (type(name) == "string" and name:find("^DaylightUI")) then return true end
     end
-    for _, root in ipairs(roots) do
-        if root == tbl then return true end
-        for _, a in pairs(root) do
-            if a == tbl then return true end
-            if type(a) == "table" and not isWidget(a) then
-                for _, b in pairs(a) do if b == tbl then return true end end
+    return false
+end
+
+-- How far below the core table or a module's ns a plugin can reach to hook.
+local HOOK_DEPTH = 4
+
+-- Daylight UI's own: the core table, a module's ns, or a table up to
+-- HOOK_DEPTH levels inside either, searched nearest first.
+local function ours(tbl)
+    if type(tbl) ~= "table" or tbl == _G or isWidget(tbl) or gameTable(tbl) then return false end
+    local level, seen = { DUI }, { [DUI] = true }
+    for _, mod in DUI.Modules() do
+        local ns = mod.ns
+        if type(ns) == "table" and not seen[ns] then seen[ns] = true; level[#level + 1] = ns end
+    end
+    for depth = 0, HOOK_DEPTH do
+        local deeper = {}
+        for _, t in ipairs(level) do
+            if t == tbl then return true end
+            if depth < HOOK_DEPTH then
+                for _, v in pairs(t) do
+                    if type(v) == "table" and not seen[v] and v ~= _G and not isWidget(v) then
+                        seen[v] = true
+                        deeper[#deeper + 1] = v
+                    end
+                end
             end
         end
+        level = deeper
     end
     return false
 end
