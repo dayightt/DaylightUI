@@ -118,6 +118,24 @@ T.test("border colors: the gradient border still sweeps with every choice", func
     T.truthy(s.border.TOP.__gradient, "a gradient accent sweeps the outline by itself")
 end)
 
+-- At a thin heavy border the band's top is one pixel, the same pixel as its lit
+-- line: a flat lit line there hid the band's color along the whole top edge.
+T.test("border colors: the heavy band's lit top line lights the band's own color", function()
+    local DUI = stub.Load()
+    DUI:Set("general", "accent", "gradient")
+    DUI:Set("general", "gradientBorder", true)
+    DUI:Set("general", "heavyBorder", true)
+    DUI:Set("general", "borderPx", 3)
+    stub.RunTimers()
+    local s = shellOn({ window = true })
+    T.truthy(s.band.TOP.__gradient, "the band sweeps")
+    T.truthy(s.lit:IsShown(), "the lit line is drawn")
+    T.eq(s.lit.__blend, "ADD", "it brightens the band under it instead of covering it")
+    -- On the plain band it still comes out as the old lit color.
+    local lit, band = rgbOf(s.lit), DUI.Style.BAND
+    T.near(band[1] + lit[1], DUI.Style.BAND_LIT[1], 0.01, "the plain look keeps its lit line")
+end)
+
 T.test("border colors: a section's own color, General's while global, copied when switched off", function()
     local DUI = stub.Load({ qol = true })
     local S = DUI.Style

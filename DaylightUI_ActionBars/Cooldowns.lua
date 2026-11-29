@@ -191,7 +191,7 @@ function CD.StyleText(item, given)
         styleText(bar.Duration, t.timeSize)
         inkKept(bar.Duration, t.timeColor)
         if p.host and p.host.SetAlpha then p.host:SetAlpha(Look(block, "icon") ~= false and 1 or 0) end
-        CD.Colour(item, bar, p, Look(block, "color"), block)
+        CD.Color(item, bar, p, Look(block, "color"), block)
     end
 end
 
@@ -642,8 +642,8 @@ end
 -- The fill color by the block's color mode: your class's pair from the Gradients
 -- page (like the unit frames and swing timer), the Daylight gradient, or one color
 -- per spell. The background comes from CD.BackOf.
-function CD.Colour(item, bar, p, mode, block)
-    CD.ColourBase(item, bar, p, mode, nil, block and ns.CdmData.Look(block, "barStops"))
+function CD.Color(item, bar, p, mode, block)
+    CD.ColorBase(item, bar, p, mode, nil, block and ns.CdmData.Look(block, "barStops"))
     local Fx = ns.CdmEffects
     local b = Fx and Fx.ButtonOf(item) or item.button
     local back, v
@@ -656,7 +656,7 @@ end
 
 -- button = the spell's saved options when the item isn't held yet (CdmBars).
 -- stops = the block's custom gradient, for mode "customGradient".
-function CD.ColourBase(item, bar, p, mode, button, stops)
+function CD.ColorBase(item, bar, p, mode, button, stops)
     local Fx = ns.CdmEffects
     local b = button or (Fx and Fx.ButtonOf(item)) or item.button
     local own = Fx and Fx.Get(b, "barMode")
@@ -696,7 +696,7 @@ function CD.ColourBase(item, bar, p, mode, button, stops)
         Style.SetBarGradient(bar, false)
         -- Spell IDs can be secret in combat, so only look them up outside it and
         -- keep the last color otherwise.
-        if not p.spellColour and not InCombatLockdown() then
+        if not p.spellColor and not InCombatLockdown() then
             local id
             if type(item.GetSpellID) == "function" then
                 local ok, v = pcall(item.GetSpellID, item)
@@ -704,10 +704,10 @@ function CD.ColourBase(item, bar, p, mode, button, stops)
             end
             if id == nil and type(item.cooldownInfo) == "table" then id = item.cooldownInfo.spellID end
             if type(id) == "number" and not isSecret(id) then
-                p.spellColour = CD.PALETTE[id % #CD.PALETTE + 1]
+                p.spellColor = CD.PALETTE[id % #CD.PALETTE + 1]
             end
         end
-        local c = p.spellColour or CD.PALETTE[1]
+        local c = p.spellColor or CD.PALETTE[1]
         paint(p)(bar, c[1], c[2], c[3])
         Style.NoteFillRGB(bar:GetStatusBarTexture(), c[1], c[2], c[3])
     else

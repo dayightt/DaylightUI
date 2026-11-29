@@ -1120,8 +1120,12 @@ function Style.Shell(frame, opts)
         s.lineSlant[side] = s:CreateTexture(nil, "BORDER", nil, 2)
         s.lineSlant[side]:SetTexture(WHITE)
     end
+    -- The lit line adds light to the band under it rather than covering it in
+    -- one color: on a thin border the band's top is that same pixel, and a flat
+    -- color there hid an accent or gradient band along the whole top edge.
     s.lit = s:CreateTexture(nil, "BORDER", nil, 2)
     s.lit:SetTexture(WHITE)
+    s.lit:SetBlendMode("ADD")
     s.bevelTop = s:CreateTexture(nil, "BORDER", nil, 1)
     s.bevelBottom = s:CreateTexture(nil, "BORDER", nil, 1)
     return Style.FinishShell(frame, s, true)
@@ -1778,7 +1782,7 @@ function Style.LayoutShell(s)
     if not s.lean then
     local Tb = math.max(0, T - 2 * one)
     local Rb = math.max(0, R - one)
-    local band, lc = s.band, Style.BAND_LIT
+    local band, lit, dark = s.band, Style.BAND_LIT, Style.BAND
     for key, sign in pairs(FILLET_SIGN) do
         local c = band[key]
         c:ClearAllPoints()
@@ -1814,7 +1818,8 @@ function Style.LayoutShell(s)
     s.lit:SetPoint("TOPLEFT", s, "TOPLEFT", eL, -one)
     s.lit:SetPoint("TOPRIGHT", s, "TOPRIGHT", -eR, -one)
     s.lit:SetHeight(one)
-    s.lit:SetVertexColor(lc[1], lc[2], lc[3], ba)
+    -- How much lighter the lit line is than the plain band, added to any band.
+    s.lit:SetVertexColor(lit[1] - dark[1], lit[2] - dark[2], lit[3] - dark[3], ba)
 
     s.bg:ClearAllPoints()
     s.bg:SetPoint("TOPLEFT", s, "TOPLEFT", T, -T)

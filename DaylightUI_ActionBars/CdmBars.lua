@@ -481,8 +481,8 @@ local function layoutShield(h)
     s:SetFrameLevel(h.over:GetFrameLevel() - 1)
     s:SetStatusBarTexture(Style.BarFile("fill", ns.MEDIA.bars.cdm))
     Style.SetBarGradient(s, false)
-    s.spellColour = nil
-    CD.ColourBase(h, s, s, block and Look(block, "color") or ns.CdmData.BAR_LOOK.color, h.button,
+    s.spellColor = nil
+    CD.ColorBase(h, s, s, block and Look(block, "color") or ns.CdmData.BAR_LOOK.color, h.button,
         block and Look(block, "barStops"))
     s.fx = s.fx or {}
     CD.TrackFx(h, s, s.fx, true)
@@ -630,10 +630,10 @@ function B.LayoutButton(h, btn, parts)
     parts.bar:SetAlpha(shield and 0 or 1)
     if shield then parts.time:SetAlpha(0) end
     Style.SetBarGradient(parts.bar, false)
-    parts.spellColour = nil
-    CD.ColourBase(h, parts.bar, parts, block and Look(block, "color") or ns.CdmData.BAR_LOOK.color, h.button,
+    parts.spellColor = nil
+    CD.ColorBase(h, parts.bar, parts, block and Look(block, "color") or ns.CdmData.BAR_LOOK.color, h.button,
         block and Look(block, "barStops"))
-    -- No background color set: paint the empty part dark (ColourBase painted the cover).
+    -- No background color set: paint the empty part dark (ColorBase painted the cover).
     if not back then parts.backTex:SetVertexColor(parts.back:GetVertexColor()) end
     -- With "Show missing buffs" off (h.bare) Daylight UI's empty bar is gone, so the button
     -- wears the whole bar look itself (background, borders, name) and nothing shows

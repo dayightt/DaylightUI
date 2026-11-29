@@ -690,11 +690,11 @@ function Skin.UpdateRange(btn, has)
         return Skin.Painted(btn)
     end
     local a0, r0, g0, b0 = parts.tintA, parts.tintR or 1, parts.tintG or 1, parts.tintB or 1
-    local colour = r ~= nil or parts.tintR ~= nil
+    local tinted = r ~= nil or parts.tintR ~= nil
     local r1, g1, b1 = r or 1, g or 1, b or 1
     parts.tweening = true
     DUI.Motion.Tween(parts, 0, 1, DUI.Motion.FAST, function(p)
-        if colour then
+        if tinted then
             setTint(btn, parts, lerp(a0, a, p), lerp(r0, r1, p), lerp(g0, g1, p), lerp(b0, b1, p), shadeOn)
         else
             setTint(btn, parts, lerp(a0, a, p), nil, nil, nil, shadeOn)

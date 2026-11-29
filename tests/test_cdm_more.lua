@@ -6056,12 +6056,12 @@ T.test("cdm bars: a custom gradient fill, the spell's own or its group's; only a
 
     local bar = S.Bar(UIParent)
     local fill = bar:GetStatusBarTexture()
-    CD.ColourBase({}, bar, {}, "class", set.pieces[11])
+    CD.ColorBase({}, bar, {}, "class", set.pieces[11])
     T.eq(#S.FillStops(fill), 3, "the spell's own colors")
-    CD.ColourBase({}, bar, {}, "customGradient", { barMode = "block" },
+    CD.ColorBase({}, bar, {}, "customGradient", { barMode = "block" },
         { count = 4, c1 = { 1, 0, 0 }, c2 = { 0, 1, 0 }, c3 = { 0, 0, 1 }, c4 = { 1, 1, 0 } })
     T.eq(#S.FillStops(fill), 4, "the group's")
-    CD.ColourBase({}, bar, {}, "customGradient", { barMode = "solid", barColor = { 1, 0, 0 } })
+    CD.ColorBase({}, bar, {}, "customGradient", { barMode = "solid", barColor = { 1, 0, 0 } })
     T.isnil(S.FillStops(fill), "a spell's own solid color wins")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
