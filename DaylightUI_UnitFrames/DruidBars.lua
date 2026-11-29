@@ -482,7 +482,7 @@ function Bars.OnEvent(event, unit, kind)
     end
 end
 
-local EVENTS = { "UPDATE_SHAPESHIFT_FORM", "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_TALENT_UPDATE",
+local EVENTS = { "UPDATE_SHAPESHIFT_FORM", "SPELLS_CHANGED", "LEARNED_SPELL_IN_SKILL_LINE", "PLAYER_TALENT_UPDATE",
                  "TRAIT_CONFIG_UPDATED", "TRAIT_CONFIG_LIST_UPDATED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGOUT" }
 
 -- How wide the rows are for the layout (the frame's width under it, by default).

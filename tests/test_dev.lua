@@ -566,16 +566,16 @@ T.test("dev garbage core: counts each event handler under its event, then puts t
     _G.DaylightUIDevDB = nil
     local safe, style = DUI.SafeCall, DUI.Style.Text
     local keep = {}
-    DUI.RegisterEvent("DEV_GARBAGE_PROBE", function() for i = 1, 50 do keep[i] = { i } end end)
+    DUI.RegisterEvent("BARBER_SHOP_OPEN", function() for i = 1, 50 do keep[i] = { i } end end)
     local n = ns.Garbage.Run("Core", 1)
     T.truthy(n and n > 100, "plenty of core functions watched")
     T.truthy(DUI.SafeCall ~= safe and DUI.Style.Text ~= style, "wrapped for the run")
-    for _ = 1, 20 do stub.FireEvent("DEV_GARBAGE_PROBE") end
+    for _ = 1, 20 do stub.FireEvent("BARBER_SHOP_OPEN") end
     stub.RunOnUpdate(ns.Garbage.clock, 1.1)
     T.eq(DUI.SafeCall, safe, "put back after")
     T.eq(DUI.Style.Text, style)
     local all = table.concat(DaylightUIDevDB.garbage[1].lines, " | ")
-    T.truthy(all:find("event DEV_GARBAGE_PROBE", 1, true), all)
+    T.truthy(all:find("event BARBER_SHOP_OPEN", 1, true), all)
 end)
 
 T.test("dev mem: walks our namespaces and saved settings once each and names the biggest", function()

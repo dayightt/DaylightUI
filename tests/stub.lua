@@ -517,9 +517,21 @@ function Widget:HookScript(h, fn)
     parts[both] = { prev, fn }
     self.__scripts[h] = both
 end
-function Widget:RegisterEvent(e) self.__events[e] = true; listen(self, e) end
+-- The client errors on an event it doesn't have ("Attempt to register unknown
+-- event"), and a loop over a list then stops there, leaving the rest unregistered.
+-- Addon code is held to the game's event docs; tests and the game's own code may
+-- use names of their own.
+local function checkEvent(e)
+    if stub.unknownEvents[e] then error("Attempt to register unknown event \"" .. e .. "\"", 3) end
+    local docs = stub.docEvents
+    if not docs or docs[e] or (stub.inGame or 0) > 0 then return end
+    local src = debug.getinfo(3, "S").source or ""
+    if src:find("tests[/\\]") then return end
+    error("Attempt to register unknown event \"" .. tostring(e) .. "\"", 3)
+end
+function Widget:RegisterEvent(e) checkEvent(e); self.__events[e] = true; listen(self, e) end
 function Widget:RegisterUnitEvent(e, ...)
-    if stub.unknownEvents[e] then error("Attempt to register unknown event \"" .. e .. "\"") end
+    checkEvent(e)
     self.__events[e] = true
     listen(self, e)
     self.__unitEvents[e] = { ... }
@@ -4662,6 +4674,7 @@ function stub.WrapSecrets()
         local SecretAPI = require("secret_api")
         stub.secretApi = SecretAPI.Load() > 0 and SecretAPI.functions or false
         stub.secretEvents = stub.secretApi and SecretAPI.events or nil
+        stub.docEvents = stub.secretApi and SecretAPI.allEvents or nil
         stub.secretNested, stub.secretStructs = SecretAPI.nested, SecretAPI.structs
     end
     if not stub.secretApi then return end
