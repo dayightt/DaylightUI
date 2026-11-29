@@ -1494,7 +1494,9 @@ T.test("ghost bar: the personal display's health and power keep the part just lo
     T.truthy(ps and ps.on, "power")
     T.eq(stub.Plain(hs.helper:GetValue()), 60)
     stub.units.player.health, stub.units.player.power = 40, 5
-    PR.UpdateHealth()
+    -- The game's events start the waits: UNIT_HEALTH, UNIT_POWER_FREQUENT.
+    h.__scripts.OnEvent(h, "UNIT_HEALTH")
+    h.__scripts.OnEvent(h, "UNIT_POWER_FREQUENT")
     PR.FeedPower()
     T.eq(stub.Plain(hs.helper:GetValue()), 60, "holds the old health")
     T.eq(stub.Plain(ps.helper:GetValue()), 20, "holds the old power")

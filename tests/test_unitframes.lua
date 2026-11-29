@@ -287,6 +287,13 @@ local function motion(dt)
     if d and d:GetScript("OnUpdate") then stub.RunOnUpdate(d, dt) end
 end
 
+-- dt seconds on: the clock, the motion kit's tweens, then the game timers due.
+local function tick(dt)
+    stub.Advance(dt)
+    motion(dt)
+    stub.RunTimersOnce()
+end
+
 local function held(st) return stub.Plain(st.helper:GetValue()) end
 -- The alpha the ghost was painted with, one color or its gradient pair.
 local function painted(t) return t.__vertex and t.__vertex[4] or t.__gradient[2].a end
@@ -312,7 +319,7 @@ T.test("ghost bar is off by default, and a frame then gets no helper bar or ghos
     stub.units.player = { name = "X", isPlayer = true, class = "MAGE", health = 8, maxHealth = 10, pct = 80 }
     ns.UF.UpdateAll(f, true)
     stub.units.player.health = 5
-    ns.UF.UpdateHealth(f)
+    ns.UF.UpdateHealth(f, nil, true)
     T.isnil(f.health.ghost)
     T.isnil(f.power.ghost)
     T.eq(#{ f.health:GetChildren() }, 0, "nothing built on the health bar")
@@ -330,24 +337,84 @@ T.test("a health drop leaves a ghost of the part lost, which drains after the wa
     T.eq(st.tex:GetBlendMode(), "BLEND")
     T.eq(st.lift:GetBlendMode(), "ADD", "a white lift lightens it")
     stub.units.player.health = 5
-    ns.UF.UpdateHealth(f)
+    ns.UF.UpdateHealth(f, nil, true)
     T.eq(stub.Plain(f.health:GetValue()), 5)
     T.eq(held(st), 8, "the helper keeps the old value while it waits")
-    T.near(painted(st.tex), ns.UF.colors.ghostAlpha)
-    -- Another drop while it waits doesn't start the wait again.
-    motion(0.5)
+    T.near(painted(st.tex), ns.UF.GHOST_ALPHA)
+    -- Another drop while it waits moves the wait's end.
+    tick(0.5)
     stub.units.player.health = 4
-    ns.UF.UpdateHealth(f)
-    T.eq(held(st), 8)
-    motion(0.35)
+    ns.UF.UpdateHealth(f, nil, true)
+    tick(0.5)
+    T.eq(held(st), 8, "still waiting: the second drop moved the end")
+    tick(0.35)
     T.eq(held(st), 4, "drains to the newest value")
-    T.eq(st.helper.__interp, GLIDE, "gliding down")
-    -- A heal: the helper lies under the fill, so nothing shows; it drains up later.
+    T.eq(st.helper.__interp, GLIDE, "the client's glide, not a tween")
+    T.isnil(DaylightUI.Motion.Driver() and DaylightUI.Motion.Driver():GetScript("OnUpdate"), "no Lua runs per frame")
+    -- A heal (secret here): the helper lies under the fill, so nothing shows.
     stub.units.player.health = 9
-    ns.UF.UpdateHealth(f)
+    ns.UF.UpdateHealth(f, nil, true)
     T.eq(held(st), 4)
-    motion(0.9)
-    T.eq(held(st), 9)
+    tick(0.9)
+    T.eq(held(st), 9, "it can't tell a secret heal: the wait runs, under the fill")
+end)
+
+T.test("only the game's events start a ghost's wait: the polls and other updates never do", function()
+    local f, ns = ghostFrame("both")
+    local hs, ps = f.health.ghost, f.power.ghost
+    stub.units.player.health, stub.units.player.power = 5, 40
+    ns.UF.UpdateHealth(f)
+    ns.UF.PollOnce(f)
+    ns.UF.UpdatePower(f)
+    T.falsy(hs.holding, "health: no wait from a plain update")
+    T.falsy(ps.holding, "power: no wait from the poll or a max change")
+    T.eq(held(hs), 5, "the helper just follows")
+    stub.units.player.power = 30
+    ns.UF.UpdatePowerValue(f)
+    T.truthy(ps.holding, "UNIT_POWER_FREQUENT starts it")
+end)
+
+T.test("secret power for many polls in a row: no hold restarts, nothing runs per frame once the ghost is gone", function()
+    local f, ns = ghostFrame("both")
+    local st = f.power.ghost
+    local starts, timers = 0, 0
+    local show = st.tex.Show
+    st.tex.Show = function(self) starts = starts + 1; return show(self) end
+    -- Game timers that fire when due, as the client's do.
+    local after, queue = C_Timer.After, {}
+    C_Timer.After = function(d, fn)
+        timers = timers + 1
+        queue[#queue + 1] = { at = GetTime() + d, fn = fn }
+    end
+    local function frame()
+        stub.Advance(1 / 60)
+        local now, due = GetTime(), {}
+        for i = #queue, 1, -1 do
+            if queue[i].at <= now then due[#due + 1] = table.remove(queue, i) end
+        end
+        for _, t in ipairs(due) do t.fn() end
+        motion(1 / 60)
+    end
+    -- One spend, the event and then the per-frame poll, secret throughout.
+    stub.units.player.power = stub.Secret(20)
+    ns.UF.UpdatePowerValue(f)
+    local gone, after1 = nil, 0
+    for _ = 1, 300 do
+        stub.units.player.power = stub.Secret(20)
+        ns.UF.PollPower(f, 1 / 60)
+        frame()
+        if not gone and not (st.holding or st.fading) then gone, after1 = true, timers end
+        if gone then
+            local d = DaylightUI.Motion.Driver()
+            T.isnil(d and d:GetScript("OnUpdate"), "the motion kit is idle once the ghost is gone")
+        end
+    end
+    C_Timer.After = after
+    T.eq(starts, 1, "one hold, never restarted by the poll")
+    T.eq(timers, 1, "one game timer for the wait")
+    T.truthy(gone, "the ghost is gone")
+    T.eq(timers, after1, "no timer since")
+    T.eq(st.helper.__interp, GLIDE, "drained by the client's glide")
 end)
 
 T.test("an angled bar's ghost ends in the helper's angled edge, not the fill's", function()
@@ -361,7 +428,7 @@ T.test("an angled bar's ghost ends in the helper's angled edge, not the fill's",
     stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, health = 40, maxHealth = 50 }
     ns.UF.UpdateAll(f, true)
     stub.units.target.health = 20
-    ns.UF.UpdateHealth(f)
+    ns.UF.UpdateHealth(f, nil, true)
     local st = f.health.ghost
     local side, cut = S.GetFillAngle(f.health)
     T.truthy(side, "the target's fill is angled")
@@ -379,17 +446,17 @@ T.test("the ghost takes secret health straight into its helper, never reading it
     local st = f.health.ghost
     local hp, max = stub.Secret(3), stub.Secret(10)
     stub.units.player.health, stub.units.player.maxHealth = hp, max
-    ns.UF.UpdateHealth(f)
+    ns.UF.UpdateHealth(f, nil, true)
     T.eq(held(st), 8)
     T.eq(st.helper.__max, max, "the range passes whole")
-    motion(0.9)
+    tick(0.9)
     T.eq(st.helper:GetValue(), hp, "the same secret, untouched")
     -- A secret fill color (By health in a fight) passes straight back into the ghost.
     local r = stub.Secret(0.5)
     f.health:SetStatusBarColor(r, r, r, 1)
     DaylightUI.Style.NoteFillRGB(f.health:GetStatusBarTexture(), r, r, r)
     stub.units.player.health = stub.Secret(2)
-    ns.UF.UpdateHealth(f)
+    ns.UF.UpdateHealth(f, nil, true)
     T.eq(st.tex.__vertex[1], r)
 end)
 
@@ -397,18 +464,18 @@ T.test("fade: the ghost fades where it is, then the helper takes the value", fun
     local f, ns = ghostFrame("health", "fade")
     local st = f.health.ghost
     stub.units.player.health = 5
-    ns.UF.UpdateHealth(f)
-    motion(0.85)
+    ns.UF.UpdateHealth(f, nil, true)
+    tick(0.85)
     T.eq(held(st), 8, "still there, fading")
-    motion(ns.UF.GHOST_FADE / 2)
-    T.truthy(seen(st.tex) < ns.UF.colors.ghostAlpha, "fading")
-    motion(ns.UF.GHOST_FADE)
+    tick(ns.UF.GHOST_FADE / 2)
+    T.truthy(seen(st.tex) < ns.UF.GHOST_ALPHA, "fading")
+    tick(ns.UF.GHOST_FADE)
     T.eq(held(st), 5)
     T.isnil(st.helper.__interp, "taken at once, under the fill")
     T.eq(seen(st.tex), 0, "stays clear until the next drop")
     stub.units.player.health = 3
-    ns.UF.UpdateHealth(f)
-    T.near(painted(st.tex), ns.UF.colors.ghostAlpha, nil, "lit again by the next drop")
+    ns.UF.UpdateHealth(f, nil, true)
+    T.near(painted(st.tex), ns.UF.GHOST_ALPHA, nil, "lit again by the next drop")
 end)
 
 -- The ghost's alpha as each call leaves it, and its value at each helper move.
@@ -437,8 +504,8 @@ T.test("fade: the ghost is clear before the helper takes the new value, and stay
     local st = f.health.ghost
     local log, alpha = watchGhost(st)
     stub.units.player.health = 5
-    ns.UF.UpdateHealth(f)
-    for _ = 1, 120 do motion(1 / 60) end
+    ns.UF.UpdateHealth(f, nil, true)
+    for _ = 1, 120 do tick(1 / 60) end
     T.eq(#log, 1, "one move")
     T.eq(log[1].value, 5)
     T.eq(log[1].alpha, 0, "already clear when the helper moves: the new size draws a frame late")
@@ -453,15 +520,15 @@ T.test("fade works on both bars with Health and power, and power filling doesn't
     local hs, ps = f.health.ghost, f.power.ghost
     T.truthy(hs and ps)
     stub.units.player.health, stub.units.player.power = 5, 30
-    ns.UF.UpdateHealth(f)
+    ns.UF.UpdateHealth(f, nil, true)
     ns.UF.UpdatePowerValue(f)
     -- Power fills a little every frame through the wait and into the fade.
     for i = 1, 70 do
         stub.units.player.power = 30 + i * 0.1
         ns.UF.UpdatePowerValue(f)
-        motion(1 / 60)
+        tick(1 / 60)
     end
-    for _ = 1, 30 do motion(1 / 60) end
+    for _ = 1, 30 do tick(1 / 60) end
     T.eq(seen(hs.tex), 0, "health faded")
     T.eq(seen(ps.tex), 0, "power faded too")
     T.eq(held(hs), 5)
@@ -474,17 +541,17 @@ T.test("fade: a power bar repainted every tick in its own gradient still fades s
     stub.units.player.power = 30
     ns.UF.UpdatePowerValue(f)
     T.truthy(st.tex.__gradient, "the power gradient's pair")
-    local last, stalls, jumps = ns.UF.colors.ghostAlpha, 0, 0
+    local last, stalls, jumps = ns.UF.GHOST_ALPHA, 0, 0
     local started = false
     for _ = 1, 120 do
         ns.UF.UpdatePower(f) -- repaints the bar (UF.PaintPower) each tick
-        motion(1 / 60)
+        tick(1 / 60)
         local now = seen(st.tex)
         if started and now > 0 then
             if now >= last then stalls = stalls + 1 end
             if last - now > 0.1 then jumps = jumps + 1 end
         end
-        if now < ns.UF.colors.ghostAlpha then started = true end
+        if now < ns.UF.GHOST_ALPHA then started = true end
         if now == 0 then break end
         last = now
     end
@@ -501,35 +568,30 @@ T.test("Power only: a ghost on power bars and none on health", function()
     T.truthy(f.power.ghost and f.power.ghost.on, "power")
 end)
 
-T.test("Ghost color One color and Ghost opacity", function()
+T.test("drain by default, in the bar's own color at a fixed opacity with a lift", function()
     local f, ns = ghostFrame("health")
     local st = f.health.ghost
-    T.eq(ns.DEFAULTS.colors.ghostPaint, "bar")
-    T.eq(ns.DEFAULTS.colors.ghostAlpha, 0.35)
-    ns.UF.colors.ghostAlpha = 0.6
+    T.eq(ns.DEFAULTS.colors.ghostDrain, "drain")
+    T.isnil(ns.DEFAULTS.colors.ghostPaint); T.isnil(ns.DEFAULTS.colors.ghostAlpha)
+    ns.UF.colors.health = "class"
     ns.UF.UpdateIdentity(f)
-    T.near(painted(st.tex), 0.6, nil, "the bar's own color at the picked opacity")
-    T.near(st.lift.__vertex[4], 0.6 * ns.UF.GHOST_LIFT, nil, "lifted")
-    ns.UF.colors.ghostPaint, ns.UF.colors.ghostColor = "custom", { 0.2, 0.4, 0.9 }
-    ns.UF.UpdateIdentity(f)
-    T.rgb(st.tex.__vertex, { 0.2, 0.4, 0.9 }, "one color")
-    T.near(st.tex.__vertex[4], 0.6)
-    T.eq(st.lift.__vertex[4], 0, "a picked color takes no lift")
+    T.near(painted(st.tex), ns.UF.GHOST_ALPHA)
+    T.near(st.lift.__vertex[4], ns.UF.GHOST_ALPHA * ns.UF.GHOST_LIFT, nil, "lifted")
 end)
 
 T.test("a new unit, or motion off, shows no ghost: the helper takes the value at once", function()
     local f, ns = ghostFrame("health")
     local st = f.health.ghost
     stub.units.player.health = 5
-    ns.UF.UpdateHealth(f)
+    ns.UF.UpdateHealth(f, nil, true)
     stub.units.player.health = 10
     ns.UF.UpdateAll(f, true)
     T.eq(held(st), 10)
-    motion(1)
+    tick(1)
     T.eq(held(st), 10, "the old unit's wait is gone")
     DaylightUI:Set("general", "motion", false)
     stub.units.player.health = 2
-    ns.UF.UpdateHealth(f)
+    ns.UF.UpdateHealth(f, nil, true)
     T.eq(held(st), 2)
     DaylightUI:Set("general", "motion", true)
 end)
@@ -575,18 +637,18 @@ T.test("a sample shows a made-up hit every few seconds while it's on screen", fu
     f.test = { name = "Grell", reaction = 2, health = 62 }
     ns.UF.UpdateAll(f)
     T.eq(held(st), 62)
-    motion(ns.UF.GHOST_DEMO.every + 0.01)
+    tick(ns.UF.GHOST_DEMO.every + 0.01)
     T.near(held(st), 62 + 100 * ns.UF.GHOST_DEMO.hit, nil, "jumps past the sample's value")
-    motion(0.85)
+    tick(0.85)
     T.eq(held(st), 62, "and drains back")
     -- Shown again each poll (target of target): the demo keeps going.
     ns.UF.UpdateAll(f)
-    motion(ns.UF.GHOST_DEMO.every + 0.01)
+    tick(ns.UF.GHOST_DEMO.every + 0.01)
     T.truthy(held(st) - 62 ~= 0)
     -- Back to the real unit: no more demo.
     f.test = nil
     ns.UF.UpdateAll(f, true)
-    motion(ns.UF.GHOST_DEMO.every * 2)
+    tick(ns.UF.GHOST_DEMO.every * 2)
     T.eq(held(st), 8)
 end)
 

@@ -151,6 +151,8 @@ local function layBody(s, w, h, p, right, left, flipRight, flipLeft)
         s.separator:SetHeight(line)
     end
     Style.LayoutShell(Style.GetShell(s))
+    ns.UF.LayGhost(health)
+    ns.UF.LayGhost(power)
     return H, cut
 end
 
@@ -248,7 +250,7 @@ function PR.Create()
             -- Combo points belong to the target here (Combo.lua).
             if h.combo then ns.Combo.Update(h.combo, true) end
         elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
-            PR.UpdateHealth()
+            PR.UpdateHealth(nil, event == "UNIT_HEALTH")
             -- "Only when something changes": your health changing brings it
             -- back, as it does the player frame.
             DUI.Fade.Wake(PR.FADE)
@@ -257,6 +259,8 @@ function PR.Create()
             PR.WakePower()
             -- Mana fills back in a form while the form's own power holds still.
             ns.UF.FeedAltMana(h.body.altMana)
+            -- The poll fills the bar; only this event starts a ghost's wait.
+            if h.powerBar.ghost then ns.UF.GhostHit(h.powerBar, UnitPower("player")) end
         elseif event == "UNIT_MAXPOWER" or event == "UNIT_DISPLAYPOWER" then
             PR.UpdatePower()
         elseif event == "UNIT_HEAL_PREDICTION" or event == "UNIT_ABSORB_AMOUNT_CHANGED" then
@@ -492,7 +496,8 @@ end
 
 -- Bars
 
-function PR.UpdateHealth(instant)
+-- hit: UNIT_HEALTH, the only update that starts a ghost's wait.
+function PR.UpdateHealth(instant, hit)
     local h = PR.frame
     if not h or h.test or not h.healthBar:IsShown() then return end
     local bar = h.healthBar
@@ -501,7 +506,13 @@ function PR.UpdateHealth(instant)
     ns.UF.GhostRange(bar, max)
     local hp = UnitHealth("player")
     Style.SetBarValue(bar, hp, instant)
-    if instant then ns.UF.GhostFollow(bar, hp) else ns.UF.GhostHit(bar, hp) end
+    if instant then
+        ns.UF.GhostFollow(bar, hp)
+    elseif hit then
+        ns.UF.GhostHit(bar, hp)
+    else
+        ns.UF.GhostTrack(bar, hp)
+    end
     if h.body.heals then ns.UF.UpdatePrediction(h.body, max) end
     -- The "gradient" health color follows the health, same as UF.UpdateHealth.
     ns.UF.ApplyGradient(h.paint)
@@ -556,7 +567,7 @@ function PR.FeedPower(instant)
     PR.polled = not isSecret(v) and v or nil
     local h = PR.frame
     Style.SetBarValue(h.powerBar, v, instant)
-    if instant then ns.UF.GhostFollow(h.powerBar, v) else ns.UF.GhostHit(h.powerBar, v) end
+    if instant then ns.UF.GhostFollow(h.powerBar, v) end
     if h.powerText:IsShown() then
         local cfg = db()
         ns.UF.WritePower(h.powerText, cfg.powerFormat, "player", cfg.hideFullPower, cfg.powerPercentSign)
