@@ -3931,6 +3931,31 @@ T.test("window scale: Ctrl + wheel sizes a game window, kept and put back, never
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- When the UI scale changes (the client puts its own on just after login), the
+-- game sets every open panel back to scale 1 through its panel delegate, which
+-- calls no UpdateUIPanelPositions. The Escape menu opened then grew to the
+-- game's size until it was opened again.
+T.test("window scale: an open game window keeps its size when the UI scale changes", function()
+    stub.Load({ skins = true, before = function()
+        stub.PanelManager({ DemoMenuPanel = { area = "center", pushable = 0 } })
+    end })
+    local f = CreateFrame("Frame", "DemoMenuPanel", UIParent)
+    f:SetSize(300, 400)
+    f:Hide()
+    stub.FireEvent("ADDON_LOADED", "Blizzard_Demo")
+    stub.RunTimers()
+    DaylightUI:Get("Skins", "windowScales").DemoMenuPanel = 0.8
+    DaylightUI:Set("general", "scale", 0.9)
+    stub.RunTimers()
+    ShowUIPanel(f)
+    T.near(f:GetScale(), 0.72, 1e-6, "its own size times the Daylight UI scale")
+    stub.FireEvent("UI_SCALE_CHANGED")
+    stub.RunTimers()
+    T.near(f:GetScale(), 0.72, 1e-6, "still its size after the game's refit")
+    UIPanelWindows.DemoMenuPanel = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("window scale: the game's windows follow the Daylight UI scale, a Ctrl + wheel size on top", function()
     stub.Load({ skins = true })
     local f = CreateFrame("Frame", "DemoGamePanel", UIParent)

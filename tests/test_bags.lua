@@ -1465,6 +1465,26 @@ T.test("bags: a hovered bag slot's tooltip follows a swap under the mouse", func
         realOwner, realSetOwner, realShown, realInv, realShow, realHide
 end)
 
+-- Clicked off, the strip stayed off for one close, then came back on a later open.
+T.test("bags: the bag slots button turned off keeps the strip off through every later open", function()
+    local ns = login()
+    local f = open(ns)
+    DaylightUI:Set("Bags", "showSlots", true); stub.RunTimers()
+    T.truthy(ns.Slots.strip:IsVisible(), "on")
+    stub.MouseEnter(f.slotsButton)
+    f.slotsButton:GetScript("OnClick")(f.slotsButton, "LeftButton"); stub.RunTimers()
+    stub.MouseLeave(f.slotsButton)
+    T.falsy(ns.module.db.showSlots, "the click saved it off")
+    T.falsy(ns.Slots.strip:IsVisible(), "the strip went away")
+    for i = 1, 3 do
+        f:Hide(); stub.RunTimers()
+        stub.FireEvent("BAG_UPDATE_DELAYED"); stub.RunTimers()
+        open(ns)
+        T.falsy(ns.Slots.strip:IsVisible(), "still off after opening " .. i)
+        T.falsy(ns.module.db.showSlots, "still saved off after opening " .. i)
+    end
+end)
+
 T.test("bags: the strip's key button shows and hides the keyring, and is there only when the game has one", function()
     local ns = login({ keyring = true })
     ns.module.db.showKeyring = nil
