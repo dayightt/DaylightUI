@@ -69,7 +69,9 @@ local function underPanel()
     local panel = P.panel
     if not (panel and panel:GetRight() and panel:GetBottom()) then return nil end
     local s = panel:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    local bottom = panel:GetBottom() * s - P.GAP
+    -- The fold tab on the panel's bottom edge hangs below it: start under the tab.
+    local tab = (P.tabBelow or 0) * s
+    local bottom = panel:GetBottom() * s - P.GAP - tab
     local MF = ns.MeterFrame
     -- A fight starting: the meter may be on its way out (shown only in a fight),
     -- and the list can't follow it once the fight locks it. It goes straight to
@@ -77,7 +79,7 @@ local function underPanel()
     local g, slide = P.geo, P.slide
     if P.inCombat and g and g.column and g.panelOn and P.side == "below" and slide and slide.goal
         and slide.goal ~= slide.p and panel:GetTop() then
-        bottom = (panel:GetTop() - (g.base + slide.goal * g.room)) * s - P.GAP
+        bottom = (panel:GetTop() - (g.base + slide.goal * g.room)) * s - P.GAP - tab
     end
     if Tracker.Replaced() then
         bottom = bottom - (MF.chain or MF.DockedHeight(true))
@@ -180,11 +182,26 @@ local function followOwn(pos, room)
     local ax = ownX(x)
     local cx = ax - h:GetWidth() / 2 - UIParent:GetWidth() / 2
     local cy = y - h:GetHeight() / 2 - UIParent:GetHeight() / 2
-    if not follows(Tracker.OWN_MOVER, saved, cx, cy) then return end
-    local right = UIParent:GetWidth() / 2 + saved[1] + h:GetWidth() / 2
-    local top = UIParent:GetHeight() / 2 + saved[2] + h:GetHeight() / 2
-    local atX = math.abs(right - x) < 1 or math.abs(right - (x - Tracker.EDGE)) < 1 or math.abs(right - ax) < 1
-    if atX and math.abs(top - y) <= room + 1 then
+    local function edges()
+        return UIParent:GetWidth() / 2 + saved[1] + h:GetWidth() / 2,
+            UIParent:GetHeight() / 2 + saved[2] + h:GetHeight() / 2
+    end
+    local function lined(right)
+        return math.abs(right - x) < 1 or math.abs(right - (x - Tracker.EDGE)) < 1 or math.abs(right - ax) < 1
+    end
+    -- Dropped with its top flush on the panel's bottom edge and its right edge
+    -- lined up (where the magnet puts it): the player wants it hanging there,
+    -- so it hangs from the anchor again and follows the meter.
+    local panel = ns.Panel.panel
+    local flush = false
+    if DUI.Movers.Valid(saved) and panel and panel:GetBottom() then
+        local right, top = edges()
+        local s = panel:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        flush = lined(right) and math.abs(top - panel:GetBottom() * s) <= 1
+    end
+    if not flush and not follows(Tracker.OWN_MOVER, saved, cx, cy) then return end
+    local right, top = edges()
+    if flush or (lined(right) and math.abs(top - y) <= room + 1) then
         pos[Tracker.OWN_MOVER] = nil
         if DUI.Movers.Get(Tracker.OWN_MOVER) then DUI.Movers.Apply(Tracker.OWN_MOVER) end
     end

@@ -1117,6 +1117,30 @@ T.test("quests tracker: a spot moved by hand just under the panel stays after a 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player's report: snapping the tracker back onto the panel's bottom edge
+-- never made it follow the meter again, and any other spot overlapped it.
+-- Dropped flush on that edge (the magnet's snap), it hangs from the anchor again.
+T.test("quests tracker: dropped flush on the panel's bottom edge, it hangs under the panel again", function()
+    load({ quests = {} }, { login = false, infopanel = true, before = QW.panelWorld })
+    local P = stub.infopanel.Panel
+    function P.panel:GetRight() return 1900 end
+    function P.panel:GetBottom() return 700 end
+    stub.FireEvent("PLAYER_LOGIN")
+    stub.RunTimers()
+    local h = DaylightUIQuestTracker
+    local Movers = DaylightUI.Movers
+    h.__center = { 1900 - h:GetWidth() / 2, 700 - h:GetHeight() / 2 }
+    Movers.Save("quests.tracker", true)
+    h.__center = nil
+    T.truthy(DaylightUI.DB.Positions()["quests.tracker"], "saved where it was dropped")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    T.isnil(DaylightUI.DB.Positions()["quests.tracker"], "flush on the panel: the panel's spot again")
+    local point, rel = h:GetPoint(1)
+    T.eq(point, "TOPRIGHT"); T.eq(rel, DaylightUITrackerAnchor, "hangs from the anchor, so it follows the meter")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 local function spyMotion()
     local M, seen = DaylightUI.Motion, {}
     for _, name in ipairs({ "Bump", "Pop", "Flash" }) do
@@ -2018,6 +2042,45 @@ T.test("quests clicks: Link in chat puts the link in the open chat box, else say
     T.deq(QW.Calls("untrack"), {}, "linked, not untracked")
     _G.IsModifiedClick = function() return false end
     _G.ChatFrameUtil, _G.GetQuestLink, _G.ChatFrame_OpenChat = nil, nil, nil
+end)
+
+-- A controller player's report: chat opened, then over to the quest log to link a
+-- quest, and Enter (or Escape) got "the game blocked
+-- SetPreferredGamepadInteractTarget() (DaylightUI_Quests)". Moving to the log
+-- had cleared the box's focus; the game's InsertLink gave it back from inside
+-- Daylight UI's click, so the chat's controller focus was taken under its taint.
+T.test("quests clicks: a link into a chat box the controller left never takes the box's focus", function()
+    local Tr, ns = tracker({ quests = { STEW } })
+    local q = Tr.shown[3].quest
+    _G.GetQuestLink = function(id) return "|Hquest:" .. id .. "|h[Q" .. id .. "]|h" end
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    local chat = stub.GameChat()
+    chat.Open()
+    chat.box:SetText("Just completed ")
+    chat.Away()
+    ns.Clicks.Do("link", q)
+    T.eq(chat.box:GetText(), "Just completed |Hquest:1|h[Q1]|h", "the link went in after the text")
+    chat.Open()      -- the player back in the box (the D-pad, a click or Enter)
+    chat.Enter()
+    T.deq(chat.blocked, {}, "nothing refused after sending")
+    -- Shift-click on a row, then Escape.
+    chat.Open(); chat.Away()
+    _G.IsModifiedClick = function(k) return k == "CHATLINK" end
+    click(Tr, "quest:1")
+    _G.IsModifiedClick = function() return false end
+    T.eq(chat.box:GetText(), "|Hquest:1|h[Q1]|h")
+    chat.Open()
+    chat.Enter()
+    T.deq(chat.blocked, {}, "nothing refused after a Shift-click either")
+    -- Still in the box (a mouse player): linked the same way.
+    chat.Open()
+    ns.Clicks.Do("link", q)
+    T.eq(chat.box:GetText(), "|Hquest:1|h[Q1]|h")
+    T.truthy(chat.box:HasFocus(), "the box keeps the keyboard")
+    chat.Enter()
+    T.deq(chat.blocked, {})
+    chat.done()
+    _G.InputUtil, _G.GetQuestLink = nil, nil
 end)
 
 T.test("quests clicks: Quest details opens our own card, never the game's popup", function()

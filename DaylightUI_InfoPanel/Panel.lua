@@ -798,6 +798,10 @@ function Panel.Layout(db)
         local xpOnTop = db.xp.enabled and not xpDetached
         Panel.tabEdge = (side == "above" and not xpOnTop) and "TOP" or "BOTTOM"
     end
+    -- On the bottom edge the tab hangs below the panel, right where the quest
+    -- tracker's buttons and docked windows would sit. They start under it,
+    -- kept whether the tab shows now or not, so nothing jumps at a pull.
+    Panel.tabBelow = (Panel.tabEdge == "BOTTOM" and panelOn and not detached) and Panel.TAB[1] or 0
     Panel.PlaceArrow(0)
     arrow.icon:ClearAllPoints()
     if column then

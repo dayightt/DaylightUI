@@ -83,7 +83,9 @@ local function dockHome(id, dock)
         if h and not h.dead and docked(e, positions) then prev = h.frame end
     end
     local x = P.across == "right" and "LEFT" or "RIGHT"
-    if dock == "below" then return { "TOP" .. x, prev, "BOTTOM" .. x, 0, -MF.GAP } end
+    -- The first one under the panel starts below its fold tab.
+    local tab = prev == P.holder and (P.tabBelow or 0) or 0
+    if dock == "below" then return { "TOP" .. x, prev, "BOTTOM" .. x, 0, -MF.GAP - tab } end
     return { "BOTTOM" .. x, prev, "TOP" .. x, 0, MF.GAP }
 end
 
