@@ -36,7 +36,6 @@ DUI.PatchNotes = {
         { "Minimap", "Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)" },
         { "Unit frames", "Heal absorbs show as red stripes over the end of the health, and your own incoming heals can have a color of their own (thanks Pinno)" },
         { "Druid bars", "Druid form bars: see the rage and energy Bear and Cat Form will give you before you shift (Furor included), and your mana while in a form (Unit Frames > Druid Form Bars)" },
-        { "Spoken", "Spoken's player windows, Compendium, contribute box and dialogs in the Daylight UI look" },
     }, fixed = {
         { "Auction House", "Works like the game's own window: every seller and bid on hover, drop items in to sell, gear posted for copper, and Post says why when you can't pay" },
         { "Professions", "Works like the game's own window: Create waits for the anvil or fire, search by material or item level, and tracked recipes open on a click" },
