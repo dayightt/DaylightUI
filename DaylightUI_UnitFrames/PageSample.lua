@@ -78,7 +78,13 @@ PageSample.PARTS = {
     { label = "Power bar", at = at("power"), keys = { "%s.showPower", "%s.powerHeight", "%s.powerAt", "%s.powerWidth", "%s.powerSlant", "%s.ribbonGap", "%s.regenSweep", "%s.regenTicks", "%s.backPower", "%s.backPowerAlpha" },
       size = { w = "%s.width", h = "%s.powerHeight", link = { h = "%s.height" } },
       linkIf = function(f) return not f.powerLine end },
-    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitLook", "%s.portraitRing", "%s.portraitDragon", "%s.portraitDragonColor", "%s.portraitScale" } },
+    -- A classic portrait on the frame is nudged off its place; set into the
+    -- frame (2.0) it stays at the frame's end, and on its own it moves in
+    -- unlock mode instead.
+    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitBox", "%s.portraitLook", "%s.portraitRing", "%s.portraitRingWidth",
+                                                       "%s.portraitDragon", "%s.portraitDragonColor", "%s.portraitScale", "%s.portraitX", "%s.portraitY" },
+      move = { home = true, x = "%s.portraitX", y = "%s.portraitY" },
+      moveIf = function(f) return f.portraitNudge == true end },
     { label = "Card picture", at = at("backdrop"), keys = { "%s.portrait", "%s.stripHeight" } },
     -- On the bar the name moves to a spot. In its tab, the tab slides along the
     -- frame's top (tabMove, UF.TabDots). On a name row it doesn't move.
@@ -714,6 +720,29 @@ local function refreshRaid(s, width, maxH)
     local fw, fh = ns.Group.Footprint(line, #s.members, true, w, h, ns.Group.NestCut(line, g.opts.spec, s.holder))
     s.holder:SetSize(fw, fh)
     local up, down, left, right = PageSample.GroupReach(cfg, first)
+    -- A pet beside the tile while that size shows pets (RaidPets.lua).
+    local RP, pet = ns.RaidPets, s.pet
+    local pcfg, ptext = RP.ConfigFrom(cfg), text
+    if pet and pcfg and RP.Shows(cfg) then
+        local pg = RP.group
+        local pw = 2 * Pixel.Snap(pet, pcfg.width / 2)
+        local ph = 2 * Pixel.Snap(pet, pcfg.height / 2)
+        pg:LayoutSamples({ pet }, s.holder, pcfg, ptext, pw, ph)
+        pg:FillSamples({ pet }, 1, pcfg)
+        pet:SetAlpha(d.raid.enabled == false and PageSample.OFF_ALPHA or 1)
+        local gap = tonumber(cfg.groupSpacing) or 4
+        pet:ClearAllPoints()
+        if RP.At(cfg) == "left" then
+            pet:SetPoint("TOPRIGHT", first, "TOPLEFT", -gap, 0)
+            left = math.max(left, gap + pw)
+        else
+            pet:SetPoint("TOPLEFT", first, "TOPRIGHT", gap, 0)
+            right = math.max(right, gap + pw)
+        end
+        down = math.max(down, ph - h)
+    elseif pet then
+        RP.group:FillSamples({ pet }, 0, pcfg)
+    end
     return fit(s.frame, s.holder, fw, fh, left, false, up, down, width, maxH, right, s.Zoom())
 end
 
@@ -728,6 +757,10 @@ local function newRaid(parent, size)
         b:EnableMouse(false)   -- display only, the strip's hotspots take the clicks
         s.members[i] = b
     end
+    s.pet = ns.RaidPets.group:NewSampleButton(s.holder, 1)
+    s.pet.fullSample = true
+    s.pet:EnableMouse(false)
+    s.pet:Hide()
     function s.Refresh(width, maxH) return refreshRaid(s, width, maxH) end
     addable(s, "raid", true)
     -- A size that follows 10 can't be changed here, so there's nothing to drag or add.

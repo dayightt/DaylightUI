@@ -2387,3 +2387,23 @@ T.test("a portrait never hides the end of the health or power bar", function()
     T.near(sideGap(f, f.health, "LEFT"), -select(5, f.health:GetPoint(1)), 0.01, "a portrait on its own")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("socket: the ring's join and its cut in the bar wear General's border color", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+    end)
+    local UF, Style = ns.UF, DUI.Style
+    local red, blue = { 0.9, 0.1, 0.1 }, { 0.1, 0.2, 0.9 }
+    DUI:Set("general", "borderColor", "custom")
+    DUI:Set("general", "borderCustom", red)
+    DUI:Set("general", "shadowColor", "custom")
+    DUI:Set("general", "shadowCustom", blue)
+    stub.RunTimers()
+    local f = ns.frames.player
+    UF.UpdateAll(f, true)
+    local j = Style.GetShell(f).join
+    T.truthy(f.socketOn)
+    T.rgb({ j.outline:GetVertexColor() }, red, "the join's outline")
+    T.rgb({ j.shadow:GetVertexColor() }, blue, "the join's shadow")
+    T.rgb({ f.socket.gap:GetVertexColor() }, red, "the ring's cut inside the bar")
+end)

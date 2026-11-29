@@ -413,6 +413,9 @@ function Panel.Look(f, look, shell)
         elseif shell ~= nil then   -- a bar that can have its own look, now without it
             s.opts.borderPx, s.opts.cornerPx, s.opts.shadowPx = Panel.XP_BORDER, nil, nil
         end
+        -- Its own opacity, Border color and Shadow color, else the look's.
+        s.opts.borderAlpha = own and tonumber(own.borderAlpha) or nil
+        s.opts.colorsFrom = own
     end
 end
 

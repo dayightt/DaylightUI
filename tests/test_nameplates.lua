@@ -5358,3 +5358,26 @@ T.test("nameplates: the General page has a menu for each end of the health bar",
     local S = DaylightUI.Style
     T.eq(S.EndGlyph("right", true, false), "slash", "the shipped right end reads / as before")
 end)
+
+T.test("nameplates: the body wears General's border color and shadow color", function()
+    login()
+    local S = DaylightUI.Style
+    local red, blue = { 0.9, 0.1, 0.1 }, { 0.1, 0.2, 0.9 }
+    local p = added("nameplate1")
+    local b = p.body
+    T.rgb({ b.layers.outline.mid:GetVertexColor() }, S.BORDER, "Daylight UI's outline by default")
+    T.rgb({ b.shadow.TOPLEFT:GetVertexColor() }, { 0, 0, 0 }, "a black shadow by default")
+    DaylightUI:Set("general", "borderColor", "custom")
+    DaylightUI:Set("general", "borderCustom", red)
+    DaylightUI:Set("general", "shadowColor", "custom")
+    DaylightUI:Set("general", "shadowCustom", blue)
+    stub.RunTimers()
+    T.rgb({ b.layers.outline.mid:GetVertexColor() }, red, "the picked outline")
+    T.rgb({ b.fillet.TOPLEFT:GetVertexColor() }, red, "its caps")
+    if b.geo.heavy then
+        local k = S.BAND_K
+        T.rgb({ b.layers.band.mid:GetVertexColor() }, { red[1] * k, red[2] * k, red[3] * k }, "a darker band")
+    end
+    T.rgb({ b.shadow.TOPLEFT:GetVertexColor() }, blue, "the picked shadow")
+    T.near(b.shadow.TOP.__gradient[2].b, blue[3], 1e-6, "its edges too")
+end)

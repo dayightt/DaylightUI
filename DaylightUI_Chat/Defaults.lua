@@ -23,9 +23,6 @@ ns.DEFAULTS = {
     sideAlphaOwn = false,   -- off: the second panel is as solid as the main one
     sideAlpha = 0.85, -- used when sideAlphaOwn is on, with the chat's own look
     sideHides = "chat", -- "chat" follows the main panel; otherwise one of the hides values
-    -- The border color of every chat panel, with the chat's own look.
-    borderColor = "shell",  -- "shell", "accent", "class" or "custom"
-    borderCustom = { 0.72, 0.70, 0.66 },
     -- "never", "fights" (panel and tabs float away in combat), "fightsIdle" (also
     -- fades the whole chat when nothing new arrives for a while), or "always"
     -- (only the lines show).

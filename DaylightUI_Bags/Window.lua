@@ -167,8 +167,9 @@ function Window.Place(f)
     if type(pos) == "table" and type(pos[1]) == "number" and type(s) == "number" and s > 0 then
         f:SetPoint(type(pos.at) == "string" and pos.at or "TOPLEFT", UIParent, "BOTTOMLEFT", pos[1] * u / s, pos[2] * u / s)
     else
+        -- Counted from the play area's edges (General > Size), like every default spot.
         local d = f.defaultPoint
-        f:SetPoint(d[1], UIParent, d[2], d[3], d[4])
+        f:SetPoint(d[1], UIParent, d[2], DUI.Movers.AreaX(d[2], d[3]), d[4])
     end
 end
 

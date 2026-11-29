@@ -100,6 +100,7 @@ local XP_MIN, XP_MAX = ns.Panel.XP_MIN, ns.Panel.XP_MAX
 local function shellGroup(id, label, gate, attached)
     local k = function(s) return id .. ".shell." .. s end
     local dis = function(get) return get(gate) ~= true or get(k("own")) ~= true end
+    local colors = { DaylightUI.Options.BorderColorRows(k(""), "bar", dis) }
     return { label = label,
         desc = attached and "Attached to the info panel, the bar follows the panel's border. Turn on its own look to give it a border, corners and shadow of its own."
             or "This bar's own outline, corners and shadow. When off, it follows General > Appearance.",
@@ -110,8 +111,13 @@ local function shellGroup(id, label, gate, attached)
               desc = "0 leaves just the bar, with no outline round it.", disabled = dis },
             { type = "slider", key = k("cornerPx"), label = "Corner rounding", min = 0, max = 24, step = 1, unit = "px",
               desc = "How round the bar's corners are. 0 keeps them sharp.", disabled = dis },
+            { type = "slider", key = k("borderAlpha"), label = "Border opacity", min = 0, max = 1, step = 0.05, unit = "%",
+              since = DaylightUI.Options.BORDER_COLORS_SINCE, disabled = dis,
+              desc = "How solid the bar's border is: at 0 it's fully see-through." },
+            colors[1], colors[2],
             { type = "slider", key = k("shadowPx"), label = "Shadow size", min = 0, max = 12, step = 1, unit = "px",
               desc = "How far the bar's shadow spreads. 0 leaves no shadow.", disabled = dis },
+            colors[3], colors[4],
         } }
 end
 

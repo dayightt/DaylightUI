@@ -46,6 +46,12 @@ DB.GENERAL_DEFAULTS = {
     brightness = 0.95,
     borderAlpha = 1,
     shadowAlpha = 0.35,
+    -- Every border and shadow at rest (Style.RestColorsOf): "shell" and "black"
+    -- are the look's own colors; else "accent", "class" or "custom" (the color below).
+    borderColor = "shell",
+    borderCustom = { 0.72, 0.70, 0.66 },
+    shadowColor = "black",
+    shadowCustom = { 0.72, 0.70, 0.66 },
     windowAlpha = 0.85, -- every window's background, Daylight UI's and skinned game ones (Shell opts.window)
     windowTint = "daylight", -- their color: "daylight" (the look's own), "class" (a dark class tint), "custom"
     windowTintColor = { 0.078, 0.078, 0.090 }, -- the color when windowTint is "custom"
@@ -470,7 +476,8 @@ DB.BACKS = { { "Chat", "panelAlpha" }, { "InfoPanel", "panelAlpha" }, { "Quests"
 -- The border, shadow and background settings a window or panel can have of
 -- its own (Style.LookOf), under General's names.
 DB.LOOK_KEYS = { "heavyBorder", "gradientBorder", "borderPx", "cornerPx", "borderAlpha",
-                 "shadowPx", "shadowAlpha", "windowAlpha", "windowTint", "windowTintColor" }
+                 "shadowPx", "shadowAlpha", "windowAlpha", "windowTint", "windowTintColor",
+                 "borderColor", "borderCustom", "shadowColor", "shadowCustom" }
 
 -- Every section with a "Use Daylight UI global style" switch ({ scope, path of
 -- its look table }). General's Apply turns them all back on
@@ -541,6 +548,15 @@ local function boxLook(p, m, scope, path, own, alpha, border)
     if border then clear(m, border) end
 end
 
+-- A section's old border color pick of its own (shown only with its own look)
+-- becomes its look's Border color: plain = the choice that meant none.
+local function oldColor(vals, mode, custom, plain)
+    if mode == nil or mode == plain then return false end
+    vals.borderColor = mode
+    if mode == "custom" and type(custom) == "table" then vals.borderCustom = copy(custom) end
+    return true
+end
+
 local function chatLook(p, chat)
     local vals, mine = {}, chat.sideAlphaOwn == true
     if chat.panelAlphaOwn == true then vals.windowAlpha, mine = num(chat.panelAlpha, 0.85), true end
@@ -551,9 +567,9 @@ local function chatLook(p, chat)
     elseif chat.border == "daylight" and chat.style == "classic" then
         mine = true
     end
-    if chat.borderColor ~= nil and chat.borderColor ~= "shell" then mine = true end
+    if oldColor(vals, chat.borderColor, chat.borderCustom, "shell") then mine = true end
     if mine then ownLook(p, chat, "Chat", "frameStyle", vals) end
-    clear(chat, "panelAlphaOwn", "panelAlpha", "border", "borderSize")
+    clear(chat, "panelAlphaOwn", "panelAlpha", "border", "borderSize", "borderColor", "borderCustom")
 end
 
 local function infoPanelLook(p, ip)
@@ -628,9 +644,12 @@ function DB.SectionLooks(p)
     local qol = mod("QoL")
     if qol then
         for _, part in ipairs({ "lootFeed", "flight" }) do
-            local color = qol[part .. "BorderColor"]
-            if color ~= nil and color ~= "normal" then ownLook(p, qol, "QoL", part .. "Frame") end
+            local vals = {}
+            if oldColor(vals, qol[part .. "BorderColor"], qol[part .. "BorderCustom"], "normal") then
+                ownLook(p, qol, "QoL", part .. "Frame", vals)
+            end
             boxLook(p, qol, "QoL", part .. "Frame", part .. "AlphaOwn", part .. "Alpha", part .. "Border")
+            clear(qol, part .. "BorderColor", part .. "BorderCustom")
         end
     end
 end

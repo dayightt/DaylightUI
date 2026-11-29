@@ -160,3 +160,33 @@ function ns.UpgradeXPStops(p)
     xp.customGradient = stops
 end
 DaylightUI.DB.RegisterUpgrade(ns.UpgradeXPStops)
+
+-- The XP and reputation bars' own border now has its own opacity, Border color
+-- and Shadow color, starting from General's defaults.
+for _, bar in ipairs({ "xp", "rep" }) do
+    local gd, shell = DaylightUI.DB.GENERAL_DEFAULTS, ns.DEFAULTS[bar].shell
+    shell.borderAlpha = gd.borderAlpha
+    shell.borderColor, shell.borderCustom = gd.borderColor, DaylightUI.DB.Copy(gd.borderCustom)
+    shell.shadowColor, shell.shadowCustom = gd.shadowColor, DaylightUI.DB.Copy(gd.shadowCustom)
+end
+
+-- Before that, an own border took the panel's opacity: one already switched on
+-- keeps the opacity it showed.
+function ns.UpgradeShellAlpha(p)
+    if type(p) ~= "table" or p.shellAlpha1 or type(p.modules) ~= "table" then return end
+    p.shellAlpha1 = true
+    local ip = p.modules.InfoPanel
+    if type(ip) ~= "table" then return end
+    local look = type(ip.frameStyle) == "table" and ip.frameStyle or {}
+    local g = type(p.general) == "table" and p.general or {}
+    local a = tonumber(g.borderAlpha) or 1
+    if look.global == false then a = tonumber(look.borderAlpha) or 1 end
+    if a == 1 then return end
+    for _, bar in ipairs({ "xp", "rep" }) do
+        local shell = type(ip[bar]) == "table" and ip[bar].shell
+        if type(shell) == "table" and shell.own == true and (shell.borderAlpha == nil or shell.borderAlpha == 1) then
+            shell.borderAlpha = a
+        end
+    end
+end
+DaylightUI.DB.RegisterUpgrade(ns.UpgradeShellAlpha)

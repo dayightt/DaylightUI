@@ -1218,12 +1218,12 @@ end
 -- color objects are kept on the shell until one of them changes.
 local function boolColors(s, border, band, a)
     local c = s.boolColors
+    local nb, nd = Style.RestColors(s)
     if c and c.a == a and c.b1 == border[1] and c.b2 == border[2] and c.b3 == border[3]
-       and c.d1 == band[1] and c.d2 == band[2] and c.d3 == band[3] then
+       and c.d1 == band[1] and c.d2 == band[2] and c.d3 == band[3] and c.nb == nb and c.nd == nd then
         return c
     end
-    local nb, nd = Style.BORDER, Style.BAND
-    c = { a = a, b1 = border[1], b2 = border[2], b3 = border[3], d1 = band[1], d2 = band[2], d3 = band[3],
+    c = { a = a, b1 = border[1], b2 = border[2], b3 = border[3], d1 = band[1], d2 = band[2], d3 = band[3], nb = nb, nd = nd,
           onB = CreateColor(border[1], border[2], border[3], a), offB = CreateColor(nb[1], nb[2], nb[3], a),
           onD = CreateColor(band[1], band[2], band[3], a), offD = CreateColor(nd[1], nd[2], nd[3], a) }
     s.boolColors = c
@@ -1333,6 +1333,76 @@ function Style.ShadowColors(color, a)
     return pair[1], pair[2]
 end
 
+-- Resting colors: what a shell's outline, heavy band and shadow wear while
+-- nothing lights it, from its look's Border color and Shadow color (General's,
+-- or a section's own). "shell" and "black" keep the look's own colors. A picked
+-- color goes on the outline and, darker, on the band; the accent's outline also
+-- runs along a gradient accent. Read at paint time, so an accent change or
+-- another character's class shows at the next paint.
+Style.BAND_K = 0.7
+-- One table per look and slot, replaced only when its numbers change, so the
+-- caches keyed by a color table (ShadowColors, the secret-flag colors) stay
+-- right and a repaint makes no garbage.
+local restKept = setmetatable({}, { __mode = "k" })
+local function kept(owner, slot, r, g, b)
+    local t = restKept[owner]
+    if not t then
+        t = {}
+        restKept[owner] = t
+    end
+    local c = t[slot]
+    if not (c and c[1] == r and c[2] == g and c[3] == b) then
+        c = { r, g, b }
+        t[slot] = c
+    end
+    return c
+end
+
+local function toneOf(mode, custom)
+    if mode == "accent" then return Style.Accent() end
+    if mode == "class" then
+        local _, token = UnitClass("player")
+        if isSecret(token) or token == nil then return nil end
+        return Style.ClassColor(token)
+    end
+    if mode == "custom" and type(custom) == "table" and type(custom[1]) == "number"
+       and type(custom[2]) == "number" and type(custom[3]) == "number" then
+        return custom[1], custom[2], custom[3]
+    end
+end
+
+-- look: a look table (Style.LookOf), nil for General's. heavy: the shell draws
+-- a band. Returns border, band, shadow ({ r, g, b } each, never to be written
+-- into) and the outline's sweep pair, or nil.
+function Style.RestColorsOf(look, heavy)
+    if type(look) ~= "table" then look = general() end
+    if type(look) ~= "table" then return Style.BORDER, Style.BAND, BLACK, nil end
+    local border, band, pair = Style.BORDER, Style.BAND, nil
+    local r, g, b = toneOf(look.borderColor, look.borderCustom)
+    if r then
+        border = kept(look, "border", r, g, b)
+        if heavy then
+            local k = Style.BAND_K
+            band = kept(look, "band", r * k, g * k, b * k)
+        end
+        if look.borderColor == "accent" and CreateColor ~= nil then
+            local lo, hi = Style.AccentPair()
+            if lo then pair = accentShellPair(lo, hi) end
+        end
+    end
+    local shadow = BLACK
+    r, g, b = toneOf(look.shadowColor, look.shadowCustom)
+    if r then shadow = kept(look, "shadow", r, g, b) end
+    return border, band, shadow, pair
+end
+
+-- A shell's resting colors. A piece with a border of its own (a unit frame's
+-- own border and shadow) names the table its colors come from in opts.colorsFrom.
+function Style.RestColors(s)
+    local look = s and s.opts and s.opts.colorsFrom or shellLook(s)
+    return Style.RestColorsOf(look, s ~= nil and Style.IsHeavy(s))
+end
+
 -- A two-color gradient on a texture with no new color objects: the client's
 -- CreateColor copies ColorMixin (about 2 KB), so a gradient painted on every
 -- refill or bar update made heaps of garbage and the game stalled to clear it.
@@ -1402,14 +1472,15 @@ end
 -- the pair, or false.
 -- The outline's and band's sweeps for a shell (each a pair, or false/nil) and
 -- its border alpha, shared by the shell itself and a join painted with it.
-local function shellSweeps(s, g)
+-- restPair: the resting color's own sweep (an accent border on a gradient accent).
+local function shellSweeps(s, g, restPair)
     local opts = s.opts
     local lo, hi
     if g.gradientBorder and CreateColor ~= nil then lo, hi = Style.AccentPair() end
     local pair = lo and accentShellPair(lo, hi)
     local heavy = Style.IsHeavy(s)
     local own = CreateColor ~= nil and opts.borderPair or nil
-    local sweepBorder = own or (pair and not heavy and not opts.borderColor and pair)
+    local sweepBorder = own or (not opts.borderColor and ((pair and not heavy and pair) or restPair))
     local sweepBand = pair and heavy and not opts.bandColor and pair
     return shellAlpha(s, g), sweepBorder, sweepBand
 end
@@ -1417,8 +1488,9 @@ end
 function Style.PaintShellColors(s)
     local g = shellLook(s)
     local opts = s.opts
-    local ba, sweepBorder, sweepBand = shellSweeps(s, g)
-    local bc, dc = opts.borderColor or Style.BORDER, opts.bandColor or Style.BAND
+    local rb, rd, _, rp = Style.RestColors(s)
+    local ba, sweepBorder, sweepBand = shellSweeps(s, g, rp)
+    local bc, dc = opts.borderColor or rb, opts.bandColor or rd
     local r, g2, b = bc[1], bc[2], bc[3]
     for key, tex in pairs(s.border) do putColor(tex, key, r, g2, b, ba, sweepBorder) end
     for key, tex in pairs(s.fillet) do putColor(tex, key, r, g2, b, ba, sweepBorder) end
@@ -1430,6 +1502,21 @@ function Style.PaintShellColors(s)
     for key, tex in pairs(s.band) do putColor(tex, key, r, g2, b, ba, sweepBand) end
     for side, tex in pairs(s.bandSlant) do putColor(tex, side, r, g2, b, ba, sweepBand) end
     if cut then putColor(cut.band, "BOTTOMRIGHT", r, g2, b, ba, sweepBand) end
+    if s.join then Style.PaintJoin(s.join, s) end
+end
+
+-- The shadow's color and strength alone, no layout (a Shadow color change).
+function Style.PaintShadow(s)
+    local sh = s and s.shadow
+    if not (sh and sh.TOP) then return end
+    local a = s.opts.shadowAlpha or shellLook(s).shadowAlpha
+    local sc = s.opts.shadowColor or select(3, Style.RestColors(s))
+    for _, key in ipairs(CORNER_KEYS) do sh[key]:SetVertexColor(sc[1], sc[2], sc[3], a) end
+    local full, none = Style.ShadowColors(sc, a)
+    sh.TOP:SetGradient("VERTICAL", full, none)
+    sh.BOTTOM:SetGradient("VERTICAL", none, full)
+    sh.LEFT:SetGradient("HORIZONTAL", none, full)
+    sh.RIGHT:SetGradient("HORIZONTAL", full, none)
     if s.join then Style.PaintJoin(s.join, s) end
 end
 
@@ -1461,13 +1548,14 @@ end
 function Style.PaintJoin(j, s)
     local g = shellLook(s)
     local opts = s.opts
-    local ba, sweepBorder, sweepBand = shellSweeps(s, g)
+    local rb, rd, rs, rp = Style.RestColors(s)
+    local ba, sweepBorder, sweepBand = shellSweeps(s, g, rp)
     local side = j.side or "left"
-    local bc = opts.borderColor or Style.BORDER
+    local bc = opts.borderColor or rb
     putColor(j.outline, side, bc[1], bc[2], bc[3], ba, sweepBorder)
     -- Pieces of the frame's own border around the join (fillets where it meets
     -- the bar's edges): the shell's colors, never aggro's.
-    local dc = opts.bandColor or Style.BAND
+    local dc = opts.bandColor or rd
     for _, t in ipairs(j.outlines or {}) do putColor(t, side, bc[1], bc[2], bc[3], ba, sweepBorder) end
     for _, t in ipairs(j.bands or {}) do putColor(t, side, dc[1], dc[2], dc[3], ba, sweepBand) end
     local c = j.color or opts.bandColor
@@ -1487,7 +1575,7 @@ function Style.PaintJoin(j, s)
     end
     paintBand(j.band)
     for _, t in ipairs(j.rings or {}) do paintBand(t) end
-    local sc = opts.shadowColor or BLACK
+    local sc = opts.shadowColor or rs
     j.shadow:SetVertexColor(sc[1], sc[2], sc[3], (opts.shadowAlpha or g.shadowAlpha) * (j.shadowK or 1))
 end
 
@@ -1504,9 +1592,10 @@ function Style.JoinBandFromBoolean(j, s, flag, color)
     if not j.band.SetVertexColorFromBoolean then return end
     local a = shellAlpha(s, shellLook(s))
     local c = j.boolColors
-    if not (c and c.a == a and c[1] == color[1] and c[2] == color[2] and c[3] == color[3]) then
-        local nd = Style.BAND
-        c = { a = a, color[1], color[2], color[3],
+    if not (c and c.a == a and c[1] == color[1] and c[2] == color[2] and c[3] == color[3]
+            and c.nd == select(2, Style.RestColors(s))) then
+        local _, nd = Style.RestColors(s)
+        c = { a = a, color[1], color[2], color[3], nd = nd,
               on = CreateColor(color[1], color[2], color[3], a), off = CreateColor(nd[1], nd[2], nd[3], a) }
         j.boolColors = c
     end
@@ -1748,7 +1837,7 @@ function Style.LayoutShell(s)
     end
 
     local a = s.opts.shadowAlpha or g.shadowAlpha
-    local sc = s.opts.shadowColor or BLACK
+    local sc = s.opts.shadowColor or select(3, Style.RestColors(s))
     -- The shadow follows the outline. With a curve wider than the border, its
     -- corners center on the curve's center and its edges start where the curve
     -- ends, so no square shadow shows outside a round corner.
@@ -3588,6 +3677,9 @@ local function startFromGeneral(scope, lookPath)
 end
 
 local BACK_ONLY = { windowAlpha = true, windowTint = true, windowTintColor = true }
+-- Keys that only recolor: the border's and the shadow's.
+local BORDER_ONLY = { borderColor = true, borderCustom = true }
+local SHADOW_ONLY = { shadowColor = true, shadowCustom = true }
 
 -- A section's own look changed: lay out just its shells (only the background
 -- for an opacity or color), so dragging a slider never re-lays out every frame.
@@ -3605,6 +3697,10 @@ DUI.On("SettingChanged", function(scope, path, value)
         if sScope == scope and sPath == lookPath then
             if BACK_ONLY[key] then
                 if s.bg then Style.PaintBack(s) end
+            elseif BORDER_ONLY[key] then
+                Style.PaintShellColors(s)
+            elseif SHADOW_ONLY[key] then
+                Style.PaintShadow(s)
             elseif s.alwaysLayout or visible(s) then
                 Style.LayoutShell(s)
             else

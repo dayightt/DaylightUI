@@ -47,9 +47,16 @@ Socket.VIGNETTE = DUI.MEDIA .. "portrait-vignette.png"
 
 -- The ring's size on the classic ring's radius R: the line's outer radius,
 -- its inside as a share of that, and the picture's radius (Classic's size).
-function Socket.RingSize(R, width)
-    local ratio = Socket.RING_WIDTHS[width] or Socket.RING_WIDTHS.normal
+-- px: one screen pixel in the radius's terms, for a hairline line (and none
+-- at all for None).
+function Socket.RingSize(R, width, px)
     local inside = (Socket.PICTURE + Socket.HAIR) * R
+    local flat = ns.UF.FLAT_WIDTHS[width]
+    if flat then
+        local outer = inside + flat * (px or 0)
+        return outer, inside / outer, Socket.PICTURE * R
+    end
+    local ratio = Socket.RING_WIDTHS[width] or Socket.RING_WIDTHS.normal
     return inside / ratio, ratio, Socket.PICTURE * R
 end
 
@@ -99,9 +106,9 @@ end
 -- where it will sit, since the frame may not know yet.
 function Socket.Outer(f, R, width, shapeArt, free)
     local s = shapeArt and ns.UF.SQUARE or 1
-    local line = Socket.RingSize(R, width)
     local m = measure(f)
     if free ~= nil then m = (free and f.portraitHolder) or f end
+    local line = Socket.RingSize(R, width, Pixel.Px(m, 1) / s)
     local T = Pixel.Px(m, Style.BorderPx(f))
     return (line * s + T) / s
 end
@@ -116,22 +123,24 @@ function Socket.Join(f)
 end
 
 -- The part of the square [cx-r, cx+r] x [cy-r, cy+r] inside the box, and its
--- texture coordinates (v grows downward). nil when they don't overlap.
-function Socket.Crop(cx, cy, r, left, right, bottom, top)
-    local x0, x1 = math.max(cx - r, left), math.min(cx + r, right)
+-- texture coordinates (v grows downward). nil when they don't overlap. rx:
+-- a wide or tall box's half-width (r when left out).
+function Socket.Crop(cx, cy, r, left, right, bottom, top, rx)
+    rx = rx or r
+    local x0, x1 = math.max(cx - rx, left), math.min(cx + rx, right)
     local y0, y1 = math.max(cy - r, bottom), math.min(cy + r, top)
-    if x1 <= x0 or y1 <= y0 or r <= 0 then return nil end
-    local d = 2 * r
-    local u0, u1 = (x0 - (cx - r)) / d, (x1 - (cx - r)) / d
-    local v0, v1 = ((cy + r) - y1) / d, ((cy + r) - y0) / d
+    if x1 <= x0 or y1 <= y0 or r <= 0 or rx <= 0 then return nil end
+    local u0, u1 = (x0 - (cx - rx)) / (2 * rx), (x1 - (cx - rx)) / (2 * rx)
+    local v0, v1 = ((cy + r) - y1) / (2 * r), ((cy + r) - y0) / (2 * r)
     return x0, x1, y0, y1, u0, u1, v0, v1
 end
 
 -- How far along the bar, from its outer end, the outline crosses the bar's
--- bottom edge. nil when the shape is shorter than the bar.
-function Socket.JoinX(reach, dy, off, square)
+-- bottom edge. nil when the shape is shorter than the bar. wide: how much
+-- further a wide square reaches along the bar.
+function Socket.JoinX(reach, dy, off, square, wide)
     if not (reach > dy) then return nil end
-    if square then return reach - off end
+    if square then return reach + (wide or 0) - off end
     return math.sqrt(reach * reach - dy * dy) - off
 end
 
@@ -187,8 +196,8 @@ end
 
 -- Places a cropped piece: the part of a square of half-size r at (cx, cy)
 -- that lies inside the bar.
-local function placeCrop(tex, f, cx, cy, r, box)
-    local x0, x1, y0, y1, u0, u1, v0, v1 = Socket.Crop(cx, cy, r, box[1], box[2], box[3], box[4])
+local function placeCrop(tex, f, cx, cy, r, box, wide)
+    local x0, x1, y0, y1, u0, u1, v0, v1 = Socket.Crop(cx, cy, r, box[1], box[2], box[3], box[4], r + (wide or 0))
     if not x0 then
         tex:Hide()
         return
@@ -200,9 +209,10 @@ local function placeCrop(tex, f, cx, cy, r, box)
     tex:Show()
 end
 
-local function placeWhole(tex, rel, size, x, y, point)
+-- wide: how much wider than tall on each side (a wide or tall square).
+local function placeWhole(tex, rel, size, x, y, point, wide)
     tex:ClearAllPoints()
-    tex:SetSize(size, size)
+    tex:SetSize(size + 2 * (wide or 0), size)
     tex:SetPoint("CENTER", rel, point or "CENTER", x or 0, y or 0)
 end
 
@@ -278,7 +288,7 @@ function Socket.LayoutEdges(f, shell, join, geo, cx, cy, one, heavy)
     end
 end
 
--- geo = { R, half, off, outerRight, shapeArt, opening, free }, or nil for off.
+-- geo = { R, half, wide, off, outerRight, shapeArt, opening, free }, or nil for off.
 function Socket.Layout(f, geo)
     local p = f.portrait
     local shell = shellFor(f)
@@ -297,7 +307,9 @@ function Socket.Layout(f, geo)
     f.socketOn = true
     local side = geo.outerRight and "right" or "left"
     local solid, soft = solidArt(geo.shapeArt), shadowArt(geo.shapeArt)
-    local half = geo.half
+    local half, D = geo.half, geo.wide or 0
+    -- A wide or tall box is a plain rectangle.
+    if D ~= 0 then solid = ns.UF.SOLID_FILE end
     local m = measure(f)
     local one = Pixel.Px(m, 1)
     local heavy = Style.IsHeavy(shell)
@@ -308,9 +320,9 @@ function Socket.Layout(f, geo)
     -- edge, its soft edge pixels were shaded less than the ones just inside and
     -- showed as a ring of bright specks round the art.
     local open = 2 * geo.opening + 2 * Pixel.Px(m, Socket.GAP_PX)
-    p.vignette:SetSize(open, open)
+    p.vignette:SetSize(open + 2 * D, open)
     p.vignetteMask:SetTexture(solid, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    p.vignetteMask:SetSize(open, open)
+    p.vignetteMask:SetSize(open + 2 * D, open)
     p.vignette:Show()
 
     local socket = f.socket or makeSocket(f)
@@ -326,9 +338,9 @@ function Socket.Layout(f, geo)
         own.outline:SetTexture(solid)
         own.band:SetTexture(solid)
         own.shadow:SetTexture(soft)
-        placeWhole(own.outline, p, 2 * half)
-        placeWhole(own.band, p, 2 * (half - one))
-        placeWhole(own.shadow, p, shadowSize(m, shell, half), 0, -one)
+        placeWhole(own.outline, p, 2 * half, 0, 0, nil, D)
+        placeWhole(own.band, p, 2 * (half - one), 0, 0, nil, D)
+        placeWhole(own.shadow, p, shadowSize(m, shell, half), 0, -one, nil, D)
         own.outline:Show()
         own.band:SetShown(heavy)
         own.shadow:Show()
@@ -350,9 +362,9 @@ function Socket.Layout(f, geo)
     join.outline:SetTexture(solid)
     join.band:SetTexture(solid)
     join.shadow:SetTexture(soft)
-    placeWhole(join.outline, f, 2 * half, cx, cy, "BOTTOMLEFT")
-    placeWhole(join.band, f, 2 * (half - one), cx, cy, "BOTTOMLEFT")
-    placeWhole(join.shadow, f, shadowSize(f, shell, half), cx, cy - one, "BOTTOMLEFT")
+    placeWhole(join.outline, f, 2 * half, cx, cy, "BOTTOMLEFT", D)
+    placeWhole(join.band, f, 2 * (half - one), cx, cy, "BOTTOMLEFT", D)
+    placeWhole(join.shadow, f, shadowSize(f, shell, half), cx, cy - one, "BOTTOMLEFT", D)
     join.outline:Show()
     join.band:SetShown(heavy)
     join.shadow:Show()
@@ -363,23 +375,23 @@ function Socket.Layout(f, geo)
     -- Inside the bar the ring keeps its whole border, outline and band, so it
     -- is as thick there as outside, with a soft shadow it casts on the bar.
     local box = { T, W - T, T, H - T }
-    local bc = shell.opts.borderColor or Style.BORDER
+    local bc = shell.opts.borderColor or (Style.RestColors(shell))
     socket.gap:SetTexture(solid)
     socket.gap:SetVertexColor(bc[1], bc[2], bc[3], 1)
-    placeCrop(socket.gap, f, cx, cy, half, box)
+    placeCrop(socket.gap, f, cx, cy, half, box, D)
     socket.gapBand:SetTexture(solid)
-    placeCrop(socket.gapBand, f, cx, cy, half - one, box)
+    placeCrop(socket.gapBand, f, cx, cy, half - one, box, D)
     if not heavy then socket.gapBand:Hide() end
     local toward = geo.outerRight and -1 or 1
     local shift = Pixel.Px(f, Socket.CAST_SHIFT)
     socket.cast:SetTexture(soft)
     socket.cast:SetVertexColor(0, 0, 0, Socket.CAST_ALPHA)
     placeCrop(socket.cast, f, cx + toward * shift, cy - shift,
-        half * (1 + Socket.CAST_REACH), box)
+        half * (1 + Socket.CAST_REACH), box, D)
 
     -- The level tag sits on the bottom join, when the ring reaches past it.
-    f.socketJoinX = Socket.JoinX(half, cy, geo.off, geo.shapeArt ~= nil)
-        and (Socket.TAG_AT * geo.R - geo.off) or nil
+    f.socketJoinX = Socket.JoinX(half, cy, geo.off, geo.shapeArt ~= nil, D)
+        and (Socket.TAG_AT * geo.R + D - geo.off) or nil
     -- The set just shown takes the threat color the frame has now.
     Socket.Threat(f, f.threatNow, f.threatFlag)
 end

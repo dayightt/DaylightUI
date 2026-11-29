@@ -177,7 +177,8 @@ end
 -- A shape's border and band colors (nil = the shell's own).
 function Skin.PaintShape(st, border, band)
     if not st.shape then return end
-    local b, n = border or Style.BORDER, band or Style.BAND
+    local rb, rn = Style.RestColorsOf(nil, true)   -- General's Border color at rest
+    local b, n = border or rb, band or rn
     st.shapeOuter:SetVertexColor(b[1], b[2], b[3], 1)
     st.shapeBand:SetVertexColor(n[1], n[2], n[3], 1)
 end
@@ -840,8 +841,8 @@ local function paintColor(parts, color)
     end
 end
 -- The plain color a state shows as (for the glide's ends).
-local function plainOf(color)
-    if color == Skin.NORMAL then return Style.BORDER end
+local function plainOf(color, parts)
+    if color == Skin.NORMAL then return (Style.RestColors(parts.back)) end
     if color == Skin.STATE.lit then return { Style.Accent() } end
     return color
 end
@@ -875,7 +876,7 @@ function Skin.PaintBorder(btn, parts)
         paintColor(parts, color)
         return Skin.Painted(btn)
     end
-    local a, b = plainOf(was), plainOf(color)
+    local a, b = plainOf(was, parts), plainOf(color, parts)
     DUI.Motion.Tween(parts.back, 0, 1, DUI.Motion.FAST, function(p)
         local c = { lerp(a[1], b[1], p), lerp(a[2], b[2], p), lerp(a[3], b[3], p) }
         local band = { c[1] * 0.45, c[2] * 0.45, c[3] * 0.45 }

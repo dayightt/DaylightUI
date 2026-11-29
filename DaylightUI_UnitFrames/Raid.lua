@@ -316,6 +316,8 @@ function Raid.LayoutNow(d)
     Raid.Pin(cfg)
     Raid.Layout(cfg, text, d.range)
     Raid.PlaceHolder(Raid.laidSize)
+    -- The pets beside it take the same size's setup (RaidPets.lua).
+    if ns.RaidPets then ns.RaidPets.Layout(d) end
 end
 
 -- The holder is as big as the raid size in use, so it's held by the corner
@@ -411,7 +413,10 @@ function Raid.SpotDefault()
     if type(x) ~= "number" or type(y) ~= "number" then return { "TOPLEFT", nil, "TOPLEFT", 20, -220 } end
     return { "CENTER", nil, "CENTER", x, y }
 end
-function Raid.ShowPreview(on) Raid.group:ShowPreview(on) end
+function Raid.ShowPreview(on)
+    Raid.group:ShowPreview(on)
+    if ns.RaidPets then ns.RaidPets.ShowPreview(on) end
+end
 
 local function preview(on)
     local d = db()

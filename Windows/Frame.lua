@@ -456,7 +456,8 @@ function Win.New(spec)
     f.host:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
     f.pages, f.defs = {}, {}
     f.room = true   -- other windows slide aside for it (Win.Room)
-    f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
+    -- Inside the play area (General > Size), like every default spot.
+    f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", DUI.Movers.AreaX("TOPLEFT", 16), -116)
     return f
 end
 

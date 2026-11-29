@@ -51,7 +51,7 @@ local function drawLight(f, v)
     local p = f.portrait
     local cd = p.arriveLight
     if not cd then return end
-    if not v or v >= 1 then
+    if not v or v >= 1 or p.flatOn then
         cd:Hide()
         return
     end
@@ -118,10 +118,13 @@ function Arrive.Start(f, fadeKey, fromHere)
     local k = keys(f)
     local p = f.portrait
     if p and p:IsShown() and f.portraitEdge then
-        local cd = light(p)
-        cd:SetSwipeTexture(p.fillFile or ns.UF.RING_FILE)
-        cd:SetSize(p.ring:GetWidth(), p.ring:GetHeight())
-        cd.head:SetSize(0.4 * p:GetWidth(), 0.4 * p:GetWidth())
+        -- A flat ring has no band to light: its sweep would cover the picture.
+        if not p.flatOn then
+            local cd = light(p)
+            cd:SetSwipeTexture(p.fillFile or ns.UF.RING_FILE)
+            cd:SetSize(p.ring:GetWidth(), p.ring:GetHeight())
+            cd.head:SetSize(0.4 * p:GetWidth(), 0.4 * p:GetWidth())
+        end
         Motion.Tween(k.pop, 0, 1, Motion.SLOW, function(e) popStep(f, e) end)
     end
     if f.tab and f.tab:IsShown() then

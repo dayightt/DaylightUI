@@ -639,6 +639,41 @@ ns.UPGRADE_STEPS[26] = function(uf, pos)
     pos["unitframes.druidBars"] = nil
 end
 
+-- The classic ring's shadow now grows and shrinks with the frame's own shadow.
+-- A profile whose frame shadow isn't the default would see its rings' shadow
+-- change size, so it keeps the old fixed one on every frame that would.
+ns.UPGRADE_STEPS[27] = function(uf, _, general, run)
+    if run.from <= 0 then return end
+    local base = tonumber(general and general.shadowPx) or 4
+    for _, key in ipairs({ "player", "target", "focus", "targettarget", "focustarget", "pet", "party", "arena" }) do
+        local cfg = uf[key]
+        local shell = type(cfg) == "table" and type(cfg.shell) == "table" and cfg.shell or nil
+        local px = base
+        if shell and shell.own == true and tonumber(shell.shadowPx) then px = tonumber(shell.shadowPx) end
+        if px ~= 4 then
+            if type(cfg) ~= "table" then
+                cfg = {}
+                uf[key] = cfg
+            end
+            cfg.portraitShadowFixed = true
+        end
+    end
+end
+
+-- A piece's own border now has its own opacity too, where it used General's.
+-- One already switched on keeps the opacity it showed.
+ns.UPGRADE_STEPS[28] = function(uf, _, general, run)
+    if run.from <= 0 then return end
+    local a = tonumber(general and general.borderAlpha)
+    if not a or a == 1 then return end
+    for _, cfg in pairs(uf) do
+        local shell = type(cfg) == "table" and cfg.shell
+        if type(shell) == "table" and shell.own == true and (shell.borderAlpha == nil or shell.borderAlpha == 1) then
+            shell.borderAlpha = a
+        end
+    end
+end
+
 -- p: a profile's data { modules = {...}, positions = {...}, general = {...} }.
 -- Each step also gets this run: from = the last step done before it (0 for a
 -- new profile), picked = settings an earlier step set from the player's own

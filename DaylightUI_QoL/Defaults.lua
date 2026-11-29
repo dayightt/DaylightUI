@@ -138,8 +138,6 @@ ns.DEFAULTS = {
     -- lines up on). A core step split the old lootFeedSlant / lootFeedSlantSide.
     lootFeedLeft = true, lootFeedRight = true, lootFeedFlipLeft = false, lootFeedFlipRight = false,
     lootFeedAngle = 0.4, -- how far the angled ends lean: the cut's width as a share of the height
-    lootFeedBorderColor = "normal", -- normal | quality | accent | custom
-    lootFeedBorderCustom = { DaylightUI.Style.ACCENT[1], DaylightUI.Style.ACCENT[2], DaylightUI.Style.ACCENT[3] },
     lootFeedShine = true,   -- the light that runs across a new line
     flightTimer = true,     -- the destination and time left while on a flight path
     flightWelcome = true,   -- "Welcome to <place>" on landing
@@ -156,8 +154,6 @@ ns.DEFAULTS = {
     flightWelcomeSize = 30, -- the welcome's place name
     flightBack = true,
     flightFrame = DaylightUI.Style.LookDefaults(), -- border, shadow and opacity, or General's
-    flightBorderColor = "normal", -- normal | accent | custom
-    flightBorderCustom = { DaylightUI.Style.ACCENT[1], DaylightUI.Style.ACCENT[2], DaylightUI.Style.ACCENT[3] },
     flightAccentLine = true, -- the accent line along the box's top
     fishClick = false,      -- a quick right-click on the world casts Fishing with a pole in hand (Fishing.lua)
     fishScene = true,       -- water along the bottom while the line is in, a splash on the catch (Fishing.lua)

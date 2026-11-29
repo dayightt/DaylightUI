@@ -2253,7 +2253,7 @@ function Tip.StyleAuraTooltip()
     if type(inbound) ~= "table" or type(inbound.SetTooltipBackdrop) ~= "function" or not CreateColor then return end
     local look = Style.LookOf(LOOK)
     local edge = DUI.Pixel.Px(UIParent, look.borderPx)
-    local bg, border = Style.BackColor(LOOK), Style.BORDER
+    local bg, border = Style.BackColor(LOOK), (Style.RestColorsOf(look, false))
     DUI.SafeCall(inbound.SetTooltipBackdrop, {
         backdropInfo = {
             bgFile = Tip.WHITE, edgeFile = Tip.WHITE, edgeSize = edge,

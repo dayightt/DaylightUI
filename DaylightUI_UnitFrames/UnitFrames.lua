@@ -238,8 +238,24 @@ UF.RING_LIT_FILE = DUI.MEDIA .. "portrait-band-lit.png"
 -- (red band, sweep, pulse, arrival light) uses the same file, so each fits
 -- whichever ring is picked.
 UF.RING_WIDTHS = { thin = 0.85, normal = 0.772, thick = 0.68 }
-UF.RING_WIDTH_NAMES = { thin = "Thin", normal = "Normal", thick = "Thick" }
-UF.RING_WIDTH_ORDER = { "thin", "normal", "thick" }
+UF.RING_WIDTH_NAMES = { none = "None", hairline = "Hairline", thin = "Thin", normal = "Normal", thick = "Thick" }
+UF.RING_WIDTH_ORDER = { "none", "hairline", "thin", "normal", "thick" }
+-- Hairline and None have no art: the ring is a solid shape in the ring's color
+-- under the picture, one screen pixel of it showing round the edge (none for
+-- None). A wide or tall square is drawn that way too, at its thickness's width.
+UF.FLAT_WIDTHS = { hairline = 1, none = 0 }
+-- A square portrait's box (<frame>.portraitBox): its width over its height.
+-- The height stays the square's, so the frame's top and bottom are untouched.
+UF.PORTRAIT_BOXES = { square = "Square", wide = "Wide", tall = "Tall" }
+UF.PORTRAIT_BOX_ORDER = { "square", "wide", "tall" }
+UF.BOX_WIDTH = { square = 1, wide = 1.35, tall = 0.75 }
+UF.SOLID_FILE = "Interface\\Buttons\\WHITE8x8"
+-- The classic ring's soft shadow was drawn for the frame shadow's default
+-- size, so it grows and shrinks with the frame's own from there.
+UF.SHADOW_BASE_PX = 4
+-- A 3D model on a portrait at the frame's right end turns this far (radians)
+-- toward the bar, as its 2D face is mirrored.
+UF.MODEL_TURN = 0.45
 -- art: a square shape's art name (UF.ShapeArt), nil for the round ring.
 function UF.RingFiles(width, line, art)
     width = UF.RING_WIDTHS[width] and width or "normal"
@@ -1476,6 +1492,9 @@ function UF.WriteShell(s, own)
         s.opts.borderPx = own and tonumber(own.borderPx) or nil
         s.opts.cornerPx = own and tonumber(own.cornerPx) or nil
         s.opts.shadowPx = own and tonumber(own.shadowPx) or nil
+        s.opts.borderAlpha = own and tonumber(own.borderAlpha) or nil
+        -- Its own Border color and Shadow color (Style.RestColors).
+        s.opts.colorsFrom = own
     end
     return own and tonumber(own.borderPx) or DUI.DB.General().borderPx
 end
@@ -1489,6 +1508,9 @@ function UF.ApplyShell(f, cfg)
     s.opts.borderPx = own and tonumber(own.borderPx) or base.borderPx
     s.opts.cornerPx = own and tonumber(own.cornerPx) or base.cornerPx
     s.opts.shadowPx = own and tonumber(own.shadowPx) or base.shadowPx
+    s.opts.borderAlpha = own and tonumber(own.borderAlpha) or base.borderAlpha
+    -- Its own Border color and Shadow color (Style.RestColors).
+    s.opts.colorsFrom = own
     local tabPx = UF.TAB_BORDER
     if own then
         local px = tonumber(own.borderPx) or 0
@@ -1509,6 +1531,9 @@ function UF.ApplyShell(f, cfg)
                 ts.opts.cornerPx = own and tonumber(own.cornerPx) or nil
                 ts.opts.shadowPx = nil
             end
+            -- The tab and tags wear the frame's border colors.
+            ts.opts.colorsFrom = own
+            ts.opts.borderAlpha = own and tonumber(own.borderAlpha) or nil
         end
     end
     local ts = f.tab and Style.GetShell(f.tab)
@@ -2102,7 +2127,8 @@ end
 -- v is how far around the red reaches (0-1, clockwise from the top), a is the
 -- head's alpha. nil v hides both.
 local function drawFill(p, v, a)
-    if not v then
+    -- A flat ring's line is under the picture: a sweep over it would cover it.
+    if not v or p.flatOn then
         p.fill:Hide()
         p.head:Hide()
         return
@@ -2180,6 +2206,8 @@ function UF.CreatePortrait(f)
     p.threatBand:SetTexture(UF.RING_FILE)
     p.threatBand:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.threatBand:Hide()
+    -- The art ring and band; a flat ring (UF.FlatRing) takes their place.
+    p.ringArt, p.bandArt = p.ring, p.threatBand
     -- Aggro pulse: a light copy of the band breathing over the red, so "on you"
     -- reads differently from a red enemy bar. The animation runs on the glow
     -- frame's alpha, while whether it shows (possibly a secret flag) is set on
@@ -2274,6 +2302,14 @@ function UF.RingShape(f, cfg)
     -- pixel off, the ring drew a pixel wider on one side.
     local off = Pixel.Snap(f, R * UF.PORTRAIT_OUT)
     local shapeArt = UF.ShapeArt(cfg.portraitShape, outerRight)
+    -- A classic portrait on the frame can be nudged off its place (Design
+    -- mode). Set into the frame it can't: the border runs on round it.
+    ring.nudge = not free and not socket and cfg.portraitLook == "classic"
+    if ring.nudge then
+        local nx, ny = Pixel.Snap(f, tonumber(cfg.portraitX) or 0), Pixel.Snap(f, tonumber(cfg.portraitY) or 0)
+        off = off + (outerRight and nx or -nx)
+        y = y + ny
+    end
     -- Set into the frame, the ring is built from the inside out on the classic
     -- ring's radius: the picture keeps its size and the frame's border goes
     -- round the socket's thin line, so a thicker border makes the whole ring a
@@ -2284,6 +2320,11 @@ function UF.RingShape(f, cfg)
     ring.R, ring.Rb, ring.off, ring.shapeArt, ring.y = R, Rb, off, shapeArt, y
     -- A square's half-side, or the ring's radius: how far it reaches each way.
     ring.half = shapeArt and R * UF.SQUARE or R
+    -- Wide and tall squares: how much more (or less) it reaches each way
+    -- along the bar than up and down.
+    local kx = shapeArt == "square" and UF.BOX_WIDTH[cfg.portraitBox] or 1
+    ring.wide = ring.half * (kx - 1)
+    ring.halfW = ring.half + ring.wide
     return ring
 end
 
@@ -2293,7 +2334,7 @@ end
 function UF.RingEdge(f, ring, y)
     local dy = math.abs(y - (f:GetHeight() / 2 + ring.y))
     if dy >= ring.half then return 0 end
-    if ring.shapeArt then return ring.half - ring.off end
+    if ring.shapeArt then return ring.halfW - ring.off end
     return math.sqrt(ring.half * ring.half - dy * dy) - ring.off
 end
 
@@ -2349,24 +2390,32 @@ function UF.LayoutPortrait(f, cfg)
     f.portraitScale = ring.portraitScale
     local socket = ring.socket
     local R, Rb, off, shapeArt, half = ring.R, ring.Rb, ring.off, ring.shapeArt, ring.half
+    local D = ring.wide   -- how much wider than tall each layer is, per side
     f.portraitY = ring.y
-    if f.portraitFree then holder:SetSize(2 * R, 2 * R) end
+    f.portraitNudge = ring.nudge
+    if f.portraitFree then holder:SetSize(2 * R + 2 * D, 2 * R) end
     p.shapeArt = shapeArt
     p.corners = UF.ShapeCorners(shapeArt)
-    f.portraitOverlap = half - off  -- how far the ring reaches over the bar
+    f.portraitOverlap = half + D - off  -- how far the ring reaches over the bar
+    local s = shapeArt and UF.SQUARE or 1
+    local flatPx = UF.FLAT_WIDTHS[cfg.portraitRingWidth]
+    local flat = type(flatPx) == "number" or D ~= 0
+    local at = f.portraitFree and holder or f
+    local px = Pixel.Px(at, 1) / s   -- one screen pixel, in the radius's terms
     local Rk, ratio, inner
     if socket then
-        Rk, ratio, inner = ns.Socket.RingSize(Rb, cfg.portraitRingWidth)
+        Rk, ratio, inner = ns.Socket.RingSize(Rb, cfg.portraitRingWidth, px)
         f.ringFile, f.ringLitFile = ns.Socket.RingFiles(cfg.portraitRingWidth, shapeArt)
         -- The black gap between the picture and the line is a share of the
         -- ring, under a pixel at normal sizes: the picture's soft edge then
         -- lay over it and bright art showed there as loose specks. Keep it
         -- whole screen pixels wide.
-        local gap = Pixel.Px(f.portraitFree and holder or f, ns.Socket.GAP_PX) / (shapeArt and UF.SQUARE or 1)
+        local gap = Pixel.Px(at, ns.Socket.GAP_PX) / s
         inner = math.min(inner, Rk * ratio - gap)
     else
         Rk = R
         f.ringFile, f.ringLitFile, ratio = UF.RingFiles(cfg.portraitRingWidth, cfg.portraitRingLine, shapeArt)
+        if flatPx then ratio = 1 - flatPx * px / Rk end
         inner = Rk * ratio
     end
     local k = Rk / R
@@ -2378,12 +2427,13 @@ function UF.LayoutPortrait(f, cfg)
     -- sized from the ring and never rounded on its own: rounding it moved the
     -- opening a fraction of a pixel off the ring and a sliver of dragon showed
     -- beside it.
-    p.ring:SetSize(art, art)
+    p.ringArt:SetSize(art, art)
     if shapeArt then
         -- A square elite wears a gold frame with corner thorns, drawn in the
-        -- band's image size, one for each end like the band.
+        -- band's image size, one for each end like the band; stretched with a
+        -- wide or tall box.
         p.elite:SetTexture(DUI.MEDIA .. "portrait-" .. shapeArt .. "-elite.png")
-        p.elite:SetSize(art, art)
+        p.elite:SetSize(art * (half + D) / half, art)
         p.elite:SetTexCoord(0, 1, 0, 1)
     else
         -- The dragon wraps the outer side. Drawn for a ring on the right, mirrored
@@ -2405,55 +2455,61 @@ function UF.LayoutPortrait(f, cfg)
     end
     f.ownDragon = f.spec.unit == "player" and cfg.portraitDragon == true
     f.dragonColor = cfg.portraitDragonColor
-    p.threatBand:SetSize(art, art)
+    p.bandArt:SetSize(art, art)
     p.pulse:SetSize(art, art)
     p.fill:SetSize(art, art)
     p.head:SetSize(0.8 * Rk, 0.8 * Rk)
     p.radius = half * k * (1 + ratio) / 2   -- the band's middle
     -- The bezel reaches the ring's opening (a thin ring's opening is wider than
     -- the bezel, and a 3D model's corners showed in the gap), and the model's
-    -- straight edges stay where the bezel is solid.
-    local rimOuter = math.max(UF.RIM_OUTER, ratio - 0.01)
+    -- straight edges stay where the bezel is solid. A flat ring's line is
+    -- under the model, so there the model stops at the opening.
+    local rimOuter = flat and ratio or math.max(UF.RIM_OUTER, ratio - 0.01)
     p.rim:SetSize(2 * Rk * rimOuter, 2 * Rk * rimOuter)
     p.model:ClearAllPoints()
+    -- How big the ring's soft shadow is next to the one it was drawn with.
+    local shadowK = UF.RingShadow(f, cfg)
+    local edge = flat and 0 or 2
     if shapeArt then
         -- The opening is the outer shape scaled down, so one image of it
         -- fills its box (the mask and the dark backing); the glow image holds
-        -- the shape at half its size.
-        local hole = DUI.MEDIA .. "portrait-" .. shapeArt .. "-hole.png"
+        -- the shape at half its size. A wide or tall box is a plain rectangle.
+        local hole = D ~= 0 and UF.SOLID_FILE or DUI.MEDIA .. "portrait-" .. shapeArt .. "-hole.png"
         local glow = DUI.MEDIA .. "portrait-" .. shapeArt .. "-glow.png"
         local box = 2 * inner * UF.SQUARE
         p.mask:SetTexture(hole, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         p.disc:SetTexture(hole)
         p.shadow:SetTexture(glow)
         p.halo:SetTexture(glow)
-        p.mask:SetSize(box, box)
-        p.disc:SetSize(box + 2, box + 2)
+        p.mask:SetSize(box + 2 * D, box)
+        p.disc:SetSize(box + edge + 2 * D, box + edge)
         if socket then
             -- Black from the frame's band in to the picture: the gap and the
             -- hairlines on either side of the socket's thin line.
             local back = 2 * math.max(0, half - ns.Socket.Inset(f))
-            p.disc:SetSize(back, back)
+            p.disc:SetSize(back + 2 * D, back)
         end
-        p.shadow:SetSize(4.2 * half, 4.2 * half)
-        p.halo:SetSize(UF.SQUARE_HALO * half, UF.SQUARE_HALO * half)
+        local shadow = half * (2 + 2.2 * (shadowK or 0))
+        p.shadow:SetSize(shadow + 2 * D, shadow)
+        p.halo:SetSize(UF.SQUARE_HALO * half + 2 * D, UF.SQUARE_HALO * half)
         p.haloPeak = UF.HALO_ALPHA * UF.SQUARE_HALO_DIM
         -- A model can't be masked: it fills the opening's straight part, its
         -- edges under the band. Angled trims the tucked-in corner's side.
         local trim = shapeArt == "square" and 0 or UF.SQUARE_LEAN * box
-        p.model:SetSize(box - trim, box)
+        p.model:SetSize(box - trim + 2 * D, box)
         p.model:SetPoint("CENTER", p, "CENTER", (outerRight and -trim or trim) / 2, 0)
-        p.classSize = UF.CLASS_ICON_FILL * inner * UF.SQUARE
-        p.faceSize = box
+        p.classSize = UF.CLASS_ICON_FILL * (inner * UF.SQUARE + math.max(0, D))
+        p.faceW, p.faceH = box + 2 * D, box
     else
         p.mask:SetTexture(DUI.MEDIA .. "crest-disc.png", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         p.disc:SetTexture(DUI.MEDIA .. "crest-disc.png")
         p.shadow:SetTexture(DUI.MEDIA .. "crest-glow.png")
         p.halo:SetTexture(DUI.MEDIA .. "crest-glow.png")
-        p.shadow:SetSize(2.6 * R, 2.6 * R)
+        local shadow = R * (2 + 0.6 * (shadowK or 0))
+        p.shadow:SetSize(shadow, shadow)
         p.halo:SetSize(UF.HALO_SIZE * R, UF.HALO_SIZE * R)
         p.haloPeak = UF.HALO_ALPHA
-        p.disc:SetSize(2 * inner + 2, 2 * inner + 2)
+        p.disc:SetSize(2 * inner + edge, 2 * inner + edge)
         if socket then
             local back = 2 * math.max(0, R - ns.Socket.Inset(f))
             p.disc:SetSize(back, back)
@@ -2465,14 +2521,18 @@ function UF.LayoutPortrait(f, cfg)
         -- The model's corners reach just under the ring's outer edge.
         -- Never past the ring's outer edge, where the frame's band begins.
         local side = 2 * Rk * math.min(1 / math.sqrt(2), math.max(0.97 / math.sqrt(2), UF.RIM_SOLID * rimOuter + 0.001))
+        if flat then side = side * ratio end
         p.model:SetSize(side, side)
         p.model:SetPoint("CENTER", p, "CENTER", 0, 0)
         p.classSize = UF.CLASS_ICON_FILL * inner
-        p.faceSize = 2 * inner
+        p.faceW, p.faceH = 2 * inner, 2 * inner
     end
+    local swapped = UF.FlatRing(f, p, flat and {
+        file = D ~= 0 and UF.SOLID_FILE or shapeArt and DUI.MEDIA .. "portrait-" .. shapeArt .. "-hole.png" or ns.Socket.DISC,
+        outer = 2 * Rk * s, inside = 2 * Rk * ratio * s, wide = 2 * D, line = flatPx ~= 0 } or nil)
     -- The band in the art just picked, even on a frame with no unit to paint
     -- yet. UF.PaintRing colors it (and picks the lit art) on the next update.
-    if p.bandFile ~= f.ringFile then
+    if swapped or p.bandFile ~= f.ringFile then
         p.bandFile = f.ringFile
         p.ring:SetTexture(f.ringFile)
         p.fillFile = f.ringFile
@@ -2481,11 +2541,11 @@ function UF.LayoutPortrait(f, cfg)
         p.fill:SetSwipeTexture(f.ringFile)
     end
     -- One shadow: the socket's, under the join, replaces the ring's own.
-    p.shadow:SetShown(not socket)
+    p.shadow:SetShown(not socket and type(shadowK) == "number")
     -- The socket's black backing reaches out to the frame's band, so the aggro
     -- glow goes above it there, or the backing hides it right round the ring.
     p.halo:SetDrawLayer("BACKGROUND", socket and 1 or -7)
-    local geo = socket and { R = R, half = half, off = off, outerRight = outerRight, shapeArt = shapeArt,
+    local geo = socket and { R = R, half = half, wide = D, off = off, outerRight = outerRight, shapeArt = shapeArt,
         opening = shapeArt and inner * UF.SQUARE or inner, free = f.portraitFree } or nil
     p:Show()
     if f.portraitFree then
@@ -2496,22 +2556,77 @@ function UF.LayoutPortrait(f, cfg)
         return
     end
     -- The tab starts clear of the ring, and the ring is clickable like the frame.
-    f.ringInset = half - off
+    f.ringInset = half + D - off
     f.tabInset = f.ringInset + 8
-    local reach = half + off
+    local reach = math.max(0, half + D + off)
     f.ringReach = reach   -- how far the ring reaches past the outer end
     -- The shell's corner caps sit above the ring (Style.Shell's s.over). At the
     -- ring's end they're removed once the ring reaches past the corner's curve
     -- along the bar's top and bottom edges (a small ring leaves them showing).
     -- A square's inner side is straight, so it covers them all the way down.
-    local edge = f:GetHeight() / 2 + math.abs(f.portraitY)
+    local top = f:GetHeight() / 2 + math.abs(f.portraitY)
     local corner = Pixel.Px(f, shell and shell.opts.cornerPx or DUI:Get("general", "cornerPx") or 0)
-    local along = shapeArt and half or math.sqrt(math.max(0, R * R - edge * edge))
-    if shell and half > edge and along - off >= corner then
+    local along = shapeArt and (half + D) or math.sqrt(math.max(0, R * R - top * top))
+    if shell and half > top and along - off >= corner then
         shell.opts.coveredEnd = outerRight and "right" or "left"
     end
     ns.Socket.Layout(f, geo)
     UF.SetHitRect(f, outerRight and 0 or -reach, outerRight and -reach or 0)
+end
+
+-- How big the classic ring's soft shadow is next to the one it was drawn
+-- with: the frame's shadow size over the default. nil = no shadow. A profile
+-- from before it followed the frame keeps the old one (portraitShadowFixed).
+function UF.RingShadow(f, cfg)
+    if cfg.portraitShadowFixed == true then return 1 end
+    local shell = Style.GetShell(f)
+    local S = tonumber(shell and shell.opts.shadowPx) or tonumber(DUI:Get("general", "shadowPx")) or UF.SHADOW_BASE_PX
+    if S <= 0 then return nil end
+    return S / UF.SHADOW_BASE_PX
+end
+
+-- A ring with no art (hairline, none, a wide or tall box): a solid shape in
+-- the ring's color under the picture with the black opening over it, so only
+-- the line round the edge shows; the red aggro band is the same shape. The
+-- ring and band the rest of the code paints are swapped for these.
+-- spec = { file, outer, inside, wide, line }, nil for the art ring. Returns
+-- whether the ring changed between the two.
+function UF.FlatRing(f, p, spec)
+    local was = p.flatOn
+    if not spec then
+        p.flatOn, p.noRing = nil, nil
+        p.ring, p.threatBand = p.ringArt, p.bandArt
+        p.ringArt:Show()
+        p.pulse:Show()
+        if p.flat then p.flat:Hide(); p.flatRed:Hide(); p.flatIn:Hide() end
+        return was == true
+    end
+    if not p.flat then
+        p.flat = p:CreateTexture(nil, "BACKGROUND", nil, 2)
+        p.flatRed = p:CreateTexture(nil, "BACKGROUND", nil, 3)
+        p.flatIn = p:CreateTexture(nil, "BACKGROUND", nil, 4)
+        for _, t in ipairs({ p.flat, p.flatRed, p.flatIn }) do
+            t:SetPoint("CENTER", p, "CENTER", 0, 0)
+            t:Hide()
+        end
+    end
+    p.flatOn = true
+    p.noRing = not spec.line or nil
+    p.bandArt:Hide()
+    p.ring, p.threatBand = p.flat, p.flatRed
+    p.ringArt:Hide()
+    -- The pulse's light would lie over the picture: the halo breathes alone.
+    p.pulse:Hide()
+    f.ringFile, f.ringLitFile = spec.file, spec.file
+    p.flat:SetSize(spec.outer + spec.wide, spec.outer)
+    p.flatRed:SetSize(spec.outer + spec.wide, spec.outer)
+    p.flatIn:SetSize(spec.inside + spec.wide, spec.inside)
+    p.flatIn:SetTexture(spec.file)
+    p.flatIn:SetVertexColor(0.02, 0.02, 0.02, 1)
+    p.flat:SetShown(spec.line)
+    p.flatIn:SetShown(spec.line)
+    if not spec.line then p.flatRed:Hide() end
+    return not was
 end
 
 -- The portrait at scale s (popping in as the frame arrives), its middle where
@@ -2788,15 +2903,35 @@ function UF.UpdatePortrait(f)
         DUI.SafeCall(p.model.SetUnit, p.model, u)
         DUI.SafeCall(p.model.SetPortraitZoom, p.model, 1)
         DUI.SafeCall(p.model.SetCamDistanceScale, p.model, UF.MODEL_CLOSER)
+        -- At the frame's right end the model turns toward its bar.
+        DUI.SafeCall(p.model.SetFacing, p.model, f.spec.slant == "left" and -UF.MODEL_TURN or 0)
         UF.FollowModels(f)
         return
     end
     p.model:Hide()
     p.rim:Hide()
     DUI.SafeCall(SetPortraitTexture, p.icon, u)
-    Style.CropIcon(p.icon)
-    p.icon:SetSize(p.faceSize, p.faceSize)
+    UF.FaceCoords(p, f.spec.slant == "left")
+    p.icon:SetSize(p.faceW, p.faceH)
     p.icon:Show()
+end
+
+-- The face cropped like an icon, then to the opening's shape so a wide or
+-- tall box isn't stretched; a portrait at the frame's right end is mirrored
+-- so the face looks toward its bar, as the class icon does.
+function UF.FaceCoords(p, mirror)
+    local c = Style.ICON_CROP
+    local l, r, t, b = c[1], c[2], c[3], c[4]
+    local w, h = p.faceW or 1, p.faceH or 1
+    if w > h then
+        local cut = (b - t) * (1 - h / w) / 2
+        t, b = t + cut, b - cut
+    elseif h > w then
+        local cut = (r - l) * (1 - w / h) / 2
+        l, r = l + cut, r - cut
+    end
+    if mirror then l, r = r, l end
+    p.icon:SetTexCoord(l, r, t, b)
 end
 
 -- Name on the bar: inside the health bar at the portrait's end, with the raid
@@ -3477,6 +3612,7 @@ function UF.RingFill(f, on, snap)
         return
     end
     p.fillGoal = goal
+    if p.flatOn then snap = true end
     if not on then p.threatBand:Hide(); UF.Pulse(p, nil) end
     local from = p.fillAt
     DUI.Motion.Tween(p, from, goal, snap and 0 or UF.RING_FILL_TIME * math.abs(goal - from), function(v)
@@ -3499,7 +3635,8 @@ end
 -- boolean, which the client's setters turn into aggro or nothing.
 function UF.ApplyThreat(f, level, flag)
     local p = f.portrait
-    local ring = p and p:IsShown()
+    -- With no ring drawn (None) the frame's border or tab takes the color.
+    local ring = p and p:IsShown() and not p.noRing
     local red = UF.THREAT_COLORS.aggro
     if not f.showThreat then level, flag = nil, nil end
     local c = level and UF.THREAT_COLORS[level]
@@ -4791,10 +4928,19 @@ local function setFaded(f, m)
     secretAlpha(f, nil, false)
 end
 
--- Your party or raid, the units the game range-checks. Not you, and not your
--- pet, since the check reads pets as out of range even right beside you.
+-- A group member's pet token (raidpet3, partypet1), shown by the raid's pet
+-- tiles. Your own pet's token is "pet", which isn't one.
+local function groupPet(u)
+    if type(u) ~= "string" then return false end
+    return (u:find("^raidpet%d+$") or u:find("^partypet%d$")) and true or false
+end
+
+-- Your party or raid, the units the game range-checks, and their pets. Not
+-- you, and not your pet, since the check reads pets as out of range even
+-- right beside you.
 function UF.InGroup(u)
     if plain(UnitIsUnit, u, "player") == true or plain(UnitIsUnit, u, "pet") == true then return false end
+    if groupPet(u) then return true end
     -- UnitInRaid returns the raid slot number.
     return plain(UnitInParty, u) == true or type(plain(UnitInRaid, u)) == "number"
 end
@@ -4807,7 +4953,7 @@ end
 -- hides the group (a secret UnitInParty/UnitInRaid under restrictions reads false).
 UF.rosterGen = 0
 local function rosterToken(u)   -- u: a plain unit token
-    return u == "player" or u:find("^party%d+$") or u:find("^raid%d+$")
+    return u == "player" or u:find("^party%d+$") or u:find("^raid%d+$") or groupPet(u)
 end
 local function inGroupCached(f, u)
     if f.groupFor == u and f.groupGen == UF.rosterGen then return f.inGroup end
@@ -4881,6 +5027,12 @@ local function readRange(f)
         inRange = C_Spell.IsSpellInRange(UF.rangeSpell, u)
         -- nil means the check was invalid this time, so use the game's check.
         if not isSecret(inRange) and inRange == nil then inRange = nil else checked = true end
+    end
+    -- Pets read as out of range to UnitInRange (see UF.InGroup), so without
+    -- a heal to check by a pet tile stays as it is.
+    if not checked and groupPet(u) then
+        f.rangeRead, f.rangeIn = "unchecked", nil
+        return
     end
     if not checked then inRange, checked = UnitInRange(u) end
     if not isSecret(checked) and checked ~= true then

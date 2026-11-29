@@ -159,6 +159,10 @@ local staleChecked = false
 -- that once froze a player's game. See EditMode.AutoSave.
 local written = false
 
+-- Whether a layout was written this session already (writes left for the
+-- next session's start wait then).
+function EditMode.Written() return written end
+
 -- Whether the profile's layout (the active one when not given) is active.
 function EditMode.IsActive(profile) return isOurs(activeSaved(), profile) end
 

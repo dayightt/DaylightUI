@@ -29,15 +29,16 @@ for _, item in ipairs(logFade.items) do
         item.desc = "Fade out of combat: fades a while after a fight and comes back in one. Fade in combat: fades a while into a fight and comes back after. Fade until mouseover: stays faded until your mouse is over it. Only when something changes: gone until you loot something or a skill goes up, then back for a moment."
     end
 end
-local BORDER_COLOR = { normal = "Daylight UI", quality = "Quality color", accent = "Accent color", custom = "One color" }
-local lootLook = DaylightUI.Options.LookRows("lootFeedFrame", function(get) return get("lootFeed") ~= true end, nil, {
-    { type = "dropdown", key = "lootFeedBorderColor", label = "Loot feed border color", values = BORDER_COLOR,
-      order = { "normal", "quality", "accent", "custom" },
-      desc = "The Daylight UI border, the item's quality color, your accent color (General > Appearance), or a color you pick." },
-    { type = "color", key = "lootFeedBorderCustom", label = "Custom loot feed border color",
-      desc = "The border color of every loot feed line when Loot feed border color is One color.",
-      disabled = function(get) return get("lootFeedBorderColor") ~= "custom" end },
-})
+-- The feed alone can wear each item's quality color as its border.
+local lootLook = DaylightUI.Options.LookRows("lootFeedFrame", function(get) return get("lootFeed") ~= true end)
+for _, item in ipairs(lootLook) do
+    if item.key == "lootFeedFrame.borderColor" then
+        item.values.quality = "Quality color"
+        table.insert(item.order, 2, "quality")
+        item.desc = "The color of every loot feed line's border: Daylight UI's own dark outline, the item's quality color, "
+            .. "your accent color, your class color, or a color you pick. A heavy border's band takes a darker shade of it."
+    end
+end
 
 -- The zone title page's pieces.
 local ZONE_MOVER = "qol.zone"
@@ -79,15 +80,7 @@ zoneFont.since = "2.2.5"
 local FLIGHT_MOVER, WELCOME_MOVER = "qol.flight", "qol.welcome"
 local function flightOff(get) return get("flightTimer") ~= true end
 local function welcomeOff(get) return flightOff(get) or get("flightWelcome") == false end
-local FLIGHT_BORDER = { normal = "Daylight UI", accent = "Accent color", custom = "One color" }
-local flightLook = DaylightUI.Options.LookRows("flightFrame", flightOff, nil, {
-    { type = "dropdown", key = "flightBorderColor", label = "Flight timer border color", values = FLIGHT_BORDER,
-      order = { "normal", "accent", "custom" },
-      desc = "The Daylight UI border, your accent color (General > Appearance), or a color you pick." },
-    { type = "color", key = "flightBorderCustom", label = "Custom flight timer border color",
-      desc = "The flight timer's border color when Flight timer border color is One color.",
-      disabled = function(get) return get("flightBorderColor") ~= "custom" end },
-})
+local flightLook = DaylightUI.Options.LookRows("flightFrame", flightOff)
 
 -- A loot feed end's menu (straight, / or \). Its lean is kept against the
 -- lean it has in the pair, which follows Flip the loot feed, so a mirrored

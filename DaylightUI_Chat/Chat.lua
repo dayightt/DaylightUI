@@ -235,21 +235,13 @@ local function panelFor(cf)
 end
 
 -- ---------------------------------------------------------------------
--- Panel borders (border, borderSize, borderColor): one look for the corner panel,
--- the second panel and every undocked window. Same choices and colors as the
--- action bars' border settings.
+-- Panel borders: one look for the corner panel, the second panel and every
+-- undocked window, its Border color included.
 -- ---------------------------------------------------------------------
-
-local looked = setmetatable({}, { __mode = "k" }) -- chat panel shell -> true
 
 -- Where every chat panel keeps its border, shadow and background (Style.LookOf).
 local LOOK = "Chat"
 Chat.LOOK = LOOK
-
--- The border color picked with the chat's own look; the global style has none.
-local function borderColor()
-    return cfg and Style.LookOwn(LOOK) and cfg.borderColor or "shell"
-end
 
 -- On the global style the Classic chat keeps a thin line: the full Daylight
 -- frame belongs to the Daylight chat box.
@@ -260,36 +252,16 @@ local function lookOf(back)
     return { look = LOOK, bgAlpha = back, panel = true }
 end
 
--- A chat panel's resting border color, or nil for the shell's own (Default).
+-- A chat panel's resting border color, which the grip's light eases back to.
 function Chat.BorderRest(s)
-    if not (s and looked[s] and cfg) then return nil end
-    local m = borderColor()
-    if m == "accent" then
-        return { Style.Accent() }
-    elseif m == "class" then
-        local _, token = UnitClass("player")
-        local r, g, b = Style.ClassColor(token)
-        return r and { r, g, b } or nil
-    elseif m == "custom" and type(cfg.borderCustom) == "table" then
-        return cfg.borderCustom
-    end
-    return nil
+    if not s then return nil end
+    return (Style.RestColors(s))
 end
 
--- Resting colors: the accent lights it (a gradient accent sweeps the outline). A
--- picked color goes on the outline, and on the Daylight frame a darker one on its
--- band. Any other shell (the edit box's) goes back to its own colors.
-Chat.BAND_K = 0.7
+-- Back to the resting colors: the shell paints its Border color itself, a
+-- gradient accent's sweep and the heavy border's darker band included.
 function Chat.PaintBorder(s)
-    if not s then return end
-    local heavy = Style.IsHeavy(s)
-    if looked[s] and borderColor() == "accent" then
-        Style.LightShell(s, heavy and Chat.BAND_K or nil)
-        return
-    end
-    local c = Chat.BorderRest(s)
-    local k = Chat.BAND_K
-    Style.SetShellColors(s, c, (c and heavy) and { c[1] * k, c[2] * k, c[3] * k } or nil)
+    if s then Style.SetShellColors(s, nil) end
 end
 
 -- Second panel background: its own opacity (with the chat's own look), or the
@@ -304,7 +276,6 @@ end
 local function dressShell(p, back)
     local s = Style.Shell(p, lookOf(back))
     if not s then return end
-    looked[s] = true
     Chat.PaintBorder(s)
 end
 

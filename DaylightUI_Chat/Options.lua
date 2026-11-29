@@ -9,16 +9,7 @@ local linkTipsOff = function(get) return get("linkTooltips") ~= true end
 local sideOff = function() return not ns.Tabs.SideShown() end
 local noBackground = function(get) return get("panelShown") ~= true end
 local globalLook = function(get) return get("frameStyle.global") ~= false end
--- The border color rows use the same words and choices as the action bars.
-local COLOR_MODE = { shell = "Default", accent = "Accent color", class = "Class color", custom = "One color" }
-local COLOR_MODE_ORDER = { "shell", "accent", "class", "custom" }
-local lookRows = DaylightUI.Options.LookRows("frameStyle", noBackground, nil, {
-    { type = "dropdown", key = "borderColor", label = "Chat border color", values = COLOR_MODE, order = COLOR_MODE_ORDER,
-      desc = "The color of every chat panel's border. The border still lights up in your accent color while you drag a corner to size the chat." },
-    { type = "color", key = "borderCustom", label = "Custom chat border color",
-      desc = "The border color when Chat border color is set to One color.",
-      disabled = function(get) return get("borderColor") ~= "custom" end },
-})
+local lookRows = DaylightUI.Options.LookRows("frameStyle", noBackground)
 
 -- Words and phrases the spam filter hides: an input to add one, then a row per
 -- word with an X.

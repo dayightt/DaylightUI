@@ -309,9 +309,10 @@ end
 local LOOK = { "QoL", "lootFeedFrame" }
 local function noBorder() return Style.LookOf(LOOK).borderAlpha == 0 end
 
--- The border color picked with the feed's own look; the global style has none.
-local function borderMode()
-    return Style.LookOwn(LOOK) and db("lootFeedBorderColor") or "normal"
+-- The item's quality as the border: a Border color choice only the feed has,
+-- picked with its own look.
+local function byQuality()
+    return Style.LookOwn(LOOK) and Style.LookOf(LOOK).borderColor == "quality"
 end
 
 -- Shell options from the settings. Each row gets its own table because a
@@ -322,29 +323,17 @@ local function shellOpts()
         shadowAlpha = (noBack and noBorder()) and 0 or nil }
 end
 
--- Its border: the default one, the item's quality, the accent or the player's own.
+-- Its border: the item's quality, else the shell's own Border color.
 local function paintBorder(row)
-    local s, mode = row.shell, borderMode()
+    local s = row.shell
     if not s then return end
-    local c = db("lootFeedBorderCustom")
-    if mode == "accent" then
-        Style.LightShell(s)
-    elseif mode == "quality" and row.entry then
-        Style.SetShellColors(s, qualityColor(row.entry))
-    elseif mode == "custom" and type(c) == "table" then
-        Style.SetShellColors(s, { c[1], c[2], c[3] })
-    else
-        Style.SetShellColors(s, nil)
-    end
+    Style.SetShellColors(s, (byQuality() and row.entry) and qualityColor(row.entry) or nil)
 end
 
 -- The resting border color, which the epic flash eases back to.
 local function borderGoal(row)
-    local mode, c = borderMode(), db("lootFeedBorderCustom")
-    if mode == "accent" then return { Style.Accent() } end
-    if mode == "quality" and row.entry then return qualityColor(row.entry) end
-    if mode == "custom" and type(c) == "table" then return { c[1], c[2], c[3] } end
-    return Style.BORDER
+    if byQuality() and row.entry then return qualityColor(row.entry) end
+    return (Style.RestColors(row.shell))
 end
 
 -- The item's own tooltip; money and the sample have no link: the name alone.

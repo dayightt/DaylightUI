@@ -12,13 +12,23 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
+        { "General", "Pick a border color and a shadow color for every Daylight UI window and panel, or a different one for any window or panel (General > Appearance > Borders and shadows)" },
+        { "Unit frames", "A frame or bar with its own border can have its own border opacity, border color and shadow color too" },
+        { "Info panel", "The experience and reputation bars' own border can have its own opacity, border color and shadow color" },
         { "Buffs", "Missing raid buff reminders can show only in a fight, or only out of one, wherever you've turned them on" },
+        { "General", "Ultrawide screens: pick a play area in General > Size and every Daylight UI frame, window and ready-made layout stays inside it, away from the far edges" },
+        { "Action bars", "Shamans can show every totem set at once, each with its own call button (Action Bars > Bar Layout > Totem Bar > Show every totem set)" },
+        { "Unit frames", "Portraits can have a hairline or no ring at all, a square portrait can be wide or tall, and the classic portrait moves in design mode; the target's face now looks toward you" },
     }, fixed = {
         { "Loot rolls", "A loot roll card no longer stays stuck on screen after your group breaks up" },
         { "Swing timer", "Stays up while you're auto-attacking, even when a swing is late because your target stepped out of reach" },
         { "Bar animations", "No more hard white line on the end of the bar: the end now glows softly in the bar's own color" },
         { "DoT shade", "The dark line where your DoTs' damage stops stays inside the target's health, instead of floating on the missing part" },
         { "Speech bubbles", "The little tail points at whoever is talking again, instead of jumping off to one side" },
+        { "Bars", "No more thin lines across a bar filled with three or more colors, like a cast bar that looked as if it had channel ticks" },
+        { "Unit frames", "Raid frames can show hunter and warlock pets, so healers can heal them (Unit Frames > Raid 10 > Extras > Show pets, off until you turn it on)" },
+    }, changed = {
+        { "Bar animations", "Flip direction now mirrors the whole animation to the other end of the bar, the way the target frame shows it, instead of just playing it backwards" },
     } },
     { version = "2.4.4", date = "2026-11-28", summary = "Show only your own buffs, set each frame's slant on its own, watch your debuffs tick down on nameplates, and a big batch of fixes.", new = {
         { "Nameplates", "Your debuffs on enemy plates can darken like a clock as they run out" },

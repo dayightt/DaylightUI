@@ -369,7 +369,8 @@ function ns.ApplyStrata(db)
         local s = ns.StrataOf(db[spec.unit])
         for _, piece in ipairs(f and f.pieces or {}) do piece:SetFrameStrata(s) end
     end
-    local holders = { { ns.Party.holder, db.party }, { ns.Raid.holder, db.raid }, { ns.Arena.holder, db.arena } }
+    local holders = { { ns.Party.holder, db.party }, { ns.Raid.holder, db.raid }, { ns.RaidPets.holder, db.raid },
+                      { ns.Arena.holder, db.arena } }
     for _, h in ipairs(holders) do
         if h[1] then h[1]:SetFrameStrata(ns.StrataOf(h[2])) end
     end
@@ -577,6 +578,7 @@ local function registerEvents()
         for _, f in pairs(ns.frames) do one(f) end
         for _, b in ipairs(ns.Party.group.buttons) do one(b) end
         for _, b in ipairs(ns.Raid.buttons) do one(b) end
+        for _, b in ipairs(ns.RaidPets.buttons) do one(b) end
         for _, b in ipairs(ns.Arena.buttons) do one(b) end
     end)
     DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
@@ -1031,6 +1033,11 @@ function ns.Build(mod)
                 { scale = false, active = function() return ns.Raid.OwnSpot(n) end })
         end
         ns.Raid.CreatePreview()
+        -- The raid's pets: beside the raid, or on a handle of their own (RaidPets.lua).
+        local pets = ns.RaidPets.Create()
+        DUI.Movers.Register(pets, ns.RaidPets.KEY, "Raid Pets", ns.RaidPets.Default, { scale = false })
+        DUI.Movers.Suspend(ns.RaidPets.KEY, true)
+        ns.RaidPets.group:CreatePreview()
         -- The party: a header of buttons in a plain holder that carries the
         -- mover. Its first frame starts where the first party frame always did
         -- (LEFT 70, 160, by its center).
@@ -1040,10 +1047,20 @@ function ns.Build(mod)
         ns.Party.CreatePreview()
         -- Party and raid: every tile in the group fades together, and hovering
         -- one wakes them all since you're about to click one.
+        -- The raid's pet tiles fade with the raid.
+        local raidTiles = {}
+        local function withPets(list)
+            for i = #raidTiles, 1, -1 do raidTiles[i] = nil end
+            for _, b in ipairs(list) do raidTiles[#raidTiles + 1] = b end
+            for _, b in ipairs(ns.RaidPets.buttons) do raidTiles[#raidTiles + 1] = b end
+            return raidTiles
+        end
         for _, g in ipairs(ns.Group.all) do
             if g.key == "party" or g.key == "raid" then
+                local frames = function() return g.buttons end
+                if g.key == "raid" then frames = function() return withPets(g.buttons) end end
                 DUI.Fade.Register{ key = "UnitFrames." .. g.key, scope = "UnitFrames", path = g.key .. ".fade",
-                    page = "UnitFrames." .. g.key, frames = function() return g.buttons end, paint = UF.PaintFade, whole = true }
+                    page = "UnitFrames." .. g.key, frames = frames, paint = UF.PaintFade, whole = true }
             end
         end
         ns.PartyTargets.RegisterFade()

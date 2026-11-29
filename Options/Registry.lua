@@ -906,8 +906,59 @@ end
 -- section from General's values (Style.lua). extra: more rows that belong to
 -- the section's own look (a border color), shown only while it's off too.
 local function lookOff(path) return function(get) return get(path .. ".global") ~= false end end
+
+-- The Border color and Shadow color rows, each with its One color picker under
+-- it. prefix: "" for General, else a look path and a dot. kind: whose border
+-- the descriptions speak of (BORDER_WORDS). dis: an extra disabled rule (a
+-- piece's own look switched off). Fresh tables each call, so a section can add
+-- a choice of its own (the loot feed's quality color).
+Options.BORDER_COLORS_SINCE = "2.4.5"
+local BORDER_WORDS = {
+    general = { "The color of every Daylight UI border, on frames, windows and panels: Daylight UI's own dark outline, your accent color, your class color, or a color you pick. A heavy border's band takes a darker shade of it.",
+                "The color of the soft shadow around Daylight UI's frames and windows: black, your accent color, your class color, or a color you pick. A light color glows instead of shading." },
+    section = { "The color of its border: Daylight UI's own dark outline, your accent color, your class color, or a color you pick. A heavy border's band takes a darker shade of it.",
+                "The color of the soft shadow around it: black, your accent color, your class color, or a color you pick. A light color glows instead of shading." },
+    frame = { "The color of this frame's border: Daylight UI's own dark outline, your accent color, your class color, or a color you pick. A heavy border's band takes a darker shade of it.",
+              "The color of this frame's shadow: black, your accent color, your class color, or a color you pick. A light color glows instead of shading." },
+    bar = { "The color of this bar's border: Daylight UI's own dark outline, your accent color, your class color, or a color you pick. A heavy border's band takes a darker shade of it.",
+            "The color of this bar's shadow: black, your accent color, your class color, or a color you pick. A light color glows instead of shading." },
+}
+local function pickOnChoose(key, fallback)
+    return function(k)
+        if k ~= "custom" or not DUI.Widgets then return end
+        local c = DUI:Get("general", key) or { fallback[1], fallback[2], fallback[3] }
+        DUI.Widgets.PickCustom(c, function(col) DUI:Set("general", key, col) end)
+    end
+end
+function Options.BorderColorRows(prefix, kind, dis)
+    local since, words = Options.BORDER_COLORS_SINCE, BORDER_WORDS[kind] or BORDER_WORDS.section
+    local function gate(own)
+        if not dis then return own end
+        return function(get) return dis(get) == true or (own ~= nil and own(get) == true) end
+    end
+    local border = { type = "dropdown", key = prefix .. "borderColor", label = "Border color", since = since,
+        values = { shell = "Daylight UI", accent = "Accent color", class = "Class color", custom = "One color" },
+        order = { "shell", "accent", "class", "custom" }, desc = words[1] }
+    local borderCustom = { type = "color", key = prefix .. "borderCustom", label = "Custom border color", since = since,
+        desc = "The border, when Border color is One color.",
+        disabled = gate(function(get) return get(prefix .. "borderColor") ~= "custom" end) }
+    local shadow = { type = "dropdown", key = prefix .. "shadowColor", label = "Shadow color", since = since,
+        values = { black = "Black", accent = "Accent color", class = "Class color", custom = "One color" },
+        order = { "black", "accent", "class", "custom" }, desc = words[2] }
+    local shadowCustom = { type = "color", key = prefix .. "shadowCustom", label = "Custom shadow color", since = since,
+        desc = "The shadow, when Shadow color is One color.",
+        disabled = gate(function(get) return get(prefix .. "shadowColor") ~= "custom" end) }
+    border.disabled, shadow.disabled = gate(nil), gate(nil)
+    if kind == "general" then
+        border.onPick = pickOnChoose("borderCustom", DUI.DB.GENERAL_DEFAULTS.borderCustom)
+        shadow.onPick = pickOnChoose("shadowCustom", DUI.DB.GENERAL_DEFAULTS.shadowCustom)
+    end
+    return border, borderCustom, shadow, shadowCustom
+end
+
 function Options.LookRows(path, dis, since, extra)
     local off = lookOff(path)
+    local colors = { Options.BorderColorRows(path .. ".", "section") }
     local function row(item)
         item.since = item.since or since
         local own = item.disabled
@@ -932,10 +983,12 @@ function Options.LookRows(path, dis, since, extra)
               desc = "Rounds the corners, up to about three times the border thickness." }),
         row({ type = "slider", key = path .. ".borderAlpha", label = "Border opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How solid the border is: at 0 it's fully see-through." }),
+        row(colors[1]), row(colors[2]),
         row({ type = "slider", key = path .. ".shadowPx", label = "Shadow size", min = 0, max = 12, step = 1, unit = "px",
               desc = "How far the soft shadow around it reaches." }),
         row({ type = "slider", key = path .. ".shadowAlpha", label = "Shadow opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How dark the shadow around it is." }),
+        row(colors[3]), row(colors[4]),
         row({ type = "slider", key = path .. ".windowAlpha", label = "Background opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How solid its background is: at 0 it's fully see-through." }),
         row({ type = "dropdown", key = path .. ".windowTint", label = "Background color",
@@ -1355,6 +1408,7 @@ Options.RegisterPage({
     },
 })
 
+local generalColors = { Options.BorderColorRows("", "general") }
 Options.RegisterPage({
     id = "appearance", section = "core", label = "Appearance", scope = "general", defaults = DUI.DB.GENERAL_DEFAULTS,
     desc = "The look shared by everything Daylight UI draws.",
@@ -1422,6 +1476,18 @@ Options.RegisterPage({
               desc = "The size of the whole interface, the game's windows too. Daylight UI keeps it the same when the game "
                   .. "changes its own (a new resolution, another monitor), so your frames stay where you put them. "
                   .. "It takes the place of the game's UI scale setting, for every character on this account." },
+            { type = "dropdown", label = "Play area", since = "2.4.5",
+              choices = function() return DUI.Movers.PlayAreaChoices() end,
+              get = function() return DUI.Movers.PlayAreaShape() end,
+              set = function(v) DUI.Movers.SetPlayArea(v) end,
+              default = function() return "full" end,
+              hidden = function()
+                  local _, keys = DUI.Movers.PlayAreaChoices()
+                  return #keys <= 1
+              end,
+              desc = "On a very wide screen, keeps every Daylight UI frame, window and ready-made layout inside a narrower part "
+                  .. "of it, in the middle, so nothing ends up at the far edges. Full screen uses the whole width. "
+                  .. "It's for every character on this account." },
             { type = "slider", key = "scale", label = "Daylight UI scale", min = 0.5, max = 2, step = 0.05, unit = "x",
               desc = "Makes every Daylight UI frame and window bigger or smaller. To size one frame alone, unlock the frames and scroll over it." },
             { type = "slider", key = "fontScale", label = "Text scale", min = 0.7, max = 1.6, step = 0.05, unit = "x",
@@ -1467,10 +1533,12 @@ Options.RegisterPage({
               desc = "Rounds the corners, up to about three times the border thickness." },
             { type = "slider", key = "borderAlpha", label = "Border opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How solid the borders around Daylight UI's frames and windows are: at 0 they're fully see-through." },
+            generalColors[1], generalColors[2],
             { type = "slider", key = "shadowPx", label = "Shadow size", min = 0, max = 12, step = 1, unit = "px",
               desc = "How far the soft shadow around Daylight UI's frames and windows reaches." },
             { type = "slider", key = "shadowAlpha", label = "Shadow opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How dark the shadow around Daylight UI's frames and windows is." },
+            generalColors[3], generalColors[4],
         } },
         { label = "Windows", items = {
             { type = "slider", key = "windowAlpha", label = "Window background opacity", min = 0, max = 1, step = 0.05, unit = "%",
@@ -1572,7 +1640,7 @@ local function barFxItems(spec, c)
         { type = "slider", key = base .. "speed", label = "Animation speed", min = 0.25, max = 3, step = 0.05, unit = "x", since = "1.8.5",
           disabled = none, desc = "How fast the animation moves. 1x is its usual pace." },
         { type = "toggle", key = base .. "flip", label = "Flip direction", since = "2.4.3",
-          disabled = none, desc = "Runs the animation the other way along the bar." },
+          disabled = none, desc = "Mirrors the animation end to end, as it looks on a bar that fills the other way." },
         { type = "slider", key = base .. "strength", label = "Animation strength", min = 0.1, max = 1, step = 0.05, unit = "%", since = "1.8.5",
           disabled = none, desc = "How strongly the animation shows over the bar's own fill. Lower blends it in softly." },
         { type = "dropdown", key = base .. "colors", label = "Animation colors", since = "1.8.5",

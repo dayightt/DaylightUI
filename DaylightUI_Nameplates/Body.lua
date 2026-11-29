@@ -182,6 +182,7 @@ local function placeShadow(b)
     local gen = general()
     local S = Pixel.Px(s, gen.shadowPx)
     local a = gen.shadowAlpha
+    local _, _, sc = Style.RestColorsOf(gen, g.heavy)
     local T, R = g.T, g.R
     local round = R > T
     local E = round and R or T
@@ -198,7 +199,7 @@ local function placeShadow(b)
         c:SetSize(Ek + S, Ek + S)
         local an = ART.SHADOW_ANCHOR[key]
         c:SetPoint(an[1], s, key, an[2] * (Ek + cut), an[3] * Ek)
-        c:SetVertexColor(0, 0, 0, a)
+        c:SetVertexColor(sc[1], sc[2], sc[3], a)
         c:SetShown(not (joined and (key == "TOPLEFT" or key == "TOPRIGHT")))
     end
     local l, r = g.l, g.r
@@ -211,7 +212,7 @@ local function placeShadow(b)
     sh.BOTTOM:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -(r.angled and (r.bottom + T) or E), -S)
     placeSideShadow(b, "l", S, E)
     placeSideShadow(b, "r", S, E)
-    local full, none = Style.ShadowColors(nil, a)
+    local full, none = Style.ShadowColors(sc, a)
     -- VERTICAL: first color at the bottom; HORIZONTAL: first color at the left.
     sh.TOP:SetGradient("VERTICAL", full, none)
     sh.BOTTOM:SetGradient("VERTICAL", none, full)
@@ -253,11 +254,13 @@ function Body.Paint(b)
     if not g then return end
     local gen = general()
     local a = b.opts.noBorder and 0 or gen.borderAlpha
-    local bc = b.borderColor or Style.BORDER
-    local nc = b.bandColor or Style.BAND
+    local rb, rd, _, rp = Style.RestColorsOf(gen, g.heavy)
+    local bc = b.borderColor or rb
+    local nc = b.bandColor or rd
     local lo, hi
     if gen.gradientBorder and CreateColor ~= nil then lo, hi = Style.AccentPair() end
-    local sweepBorder = lo and not g.heavy and not b.borderColor and sweepPair(lo, hi, a)
+    local sweepBorder = not b.borderColor and ((lo and not g.heavy and sweepPair(lo, hi, a))
+        or (rp and sweepPair(rp[1], rp[2], a)))
     local sweepBand = lo and g.heavy and not b.bandColor and sweepPair(lo, hi, a)
     local L = b.layers
     paintLayer(L.outline, bc[1], bc[2], bc[3], a, sweepBorder)

@@ -39,6 +39,8 @@ Group.SORT_ATTRS = {
 -- "Group, then role" (raid only): one header per raid group, each sorted by
 -- role. A single header using it (the party, one group) just sorts by role.
 Group.SORT_ATTRS.grouprole = Group.SORT_ATTRS.role
+-- Roster order, never grouped: the raid's pets (RaidPets.lua). No option offers it.
+Group.SORT_ATTRS.index = { sortMethod = "INDEX" }
 
 Group.SAMPLE_DISPEL_ICON = "Interface\\Icons\\Spell_Shadow_CurseOfTounges"
 
@@ -80,6 +82,13 @@ local INIT = [[
 --   layoutButton(b)   extra parts laid out with each real button (the party's pets)
 --   isOn(cfg)         -> is it switched on (default cfg.enabled; the raid: its 10-player switch)
 --   groupHeaders      n: also make a header per raid group 1..n, for "Group, then role"
+--   template          the header's template (default SecureGroupHeaderTemplate; the raid's pets use the game's pet header)
+--   plain             true: its buttons get no dispel icon, tint, glow or private aura slots
+--   scaleKey          the mover whose size the holder takes (default its own)
+--   previewOf         another group whose test mode and reveal it shows with
+--   previewMax        the most samples it ever shows (default maxCount)
+--   unitChanged(b, unit)  told a button's new unit before it's redrawn
+--   fullSample(cfg)   the options page's one sample (b.fullSample)
 function Group.New(opts)
     local g = setmetatable({ opts = opts, key = opts.key, buttons = {}, bare = {}, headers = {} }, Group)
     Group.all[#Group.all + 1] = g
@@ -229,6 +238,7 @@ function Group:Take(b)
         -- Only an actual change rewires the events and auras.
         if value == btn.unitToken then return end
         btn.unitToken = value
+        if g.opts.unitChanged then g.opts.unitChanged(btn, value) end
         -- Record who it is now, so the roster pass a frame later (Units.lua)
         -- doesn't redo all of this.
         btn.rosterWho = type(value) == "string" and UnitExists(value) and ns.WhoOn(value) or nil
@@ -259,15 +269,17 @@ function Group:Dress(b)
     end
     UF.Build(b, self.opts.spec)
     b.group = self
-    GP.CreateDispel(b)
-    GP.CreateTint(b)
-    GP.CreateGlow(b)
+    if not self.opts.plain then
+        GP.CreateDispel(b)
+        GP.CreateTint(b)
+        GP.CreateGlow(b)
+    end
     GP.MakeTargetMark(b)
     if self.opts.auraGroups then
         b.auraSet = ns.AuraGroups.Create(b, type(b.unitToken) == "string" and b.unitToken or nil)
     end
     if self.opts.dress then self.opts.dress(b) end
-    ns.GroupPrivate.Create(b)
+    if not self.opts.plain then ns.GroupPrivate.Create(b) end
     self.buttons[#self.buttons + 1] = b
     if type(ClickCastFrames) == "table" then ClickCastFrames[b] = true end
     -- Click-casting bindings (ClickCast.lua).
@@ -275,6 +287,7 @@ function Group:Dress(b)
     -- Unit first, so Wire registers its unit events once and the roster pass a
     -- frame later knows who it already drew.
     b.unitToken = b:GetAttribute("unit")
+    if self.opts.unitChanged then self.opts.unitChanged(b, b.unitToken) end
     b.rosterWho = type(b.unitToken) == "string" and UnitExists(b.unitToken) and ns.WhoOn(b.unitToken) or nil
     UF.Wire(b)
     GP.PointAuras(b)
@@ -334,6 +347,7 @@ end
 -- protected parent are allowed in combat (Group:Dress) and redone afterwards.
 -- The boss debuff slots too (their anchors wait out combat on their own).
 function Group:LayoutAuras(b, cfg)
+    if self.opts.plain then return end
     GP.LayoutDispel(b, cfg)
     ns.GroupPrivate.Layout(b, cfg)
     if b.auraSet then
@@ -346,7 +360,7 @@ end
 -- Sets up one secure header: its buttons' template, the fixed attributes, the
 -- size snippet, Clique, and setup for each button it creates.
 function Group:MakeHeader(name, parent)
-    local h = CreateFrame("Frame", name, parent, "SecureGroupHeaderTemplate")
+    local h = CreateFrame("Frame", name, parent, self.opts.template or "SecureGroupHeaderTemplate")
     h:SetAttribute("template", UF.BUTTON_TEMPLATE)   -- also pingable (UnitFrames.lua)
     for k, v in pairs(self.opts.attrs) do h:SetAttribute(k, v) end
     h:SetAttribute("initialConfigFunction", INIT)
@@ -510,7 +524,7 @@ function Group:Layout(cfg, text, range)
     if self.sweep then cfg, text = self.sweep.cfg, self.sweep.text end
     local h, holder = self.header, self.holder
     local g = DUI.DB.General()
-    holder:SetScale(DUI.Movers.Scale("unitframes." .. tostring(self.key)))
+    holder:SetScale(DUI.Movers.Scale(self.opts.scaleKey or ("unitframes." .. tostring(self.key))))
     local w = 2 * Pixel.Snap(holder, cfg.width / 2)
     local ht = 2 * Pixel.Snap(holder, cfg.height / 2)
     h:SetAttribute("unitWidth", w)
@@ -612,6 +626,7 @@ end
 
 -- A sweep shows its group even with the test box unticked.
 function Group:Previewing()
+    if self.opts.previewOf then return self.opts.previewOf:Previewing() end
     return self.revealed == true or (DUI.testMode and (self.sweep ~= nil or DUI.TestPartShown(self.key)))
 end
 
@@ -669,7 +684,7 @@ end
 function Group:EnsurePreview()
     if self.preview or not self.previewWanted then return self.preview end
     self.preview = {}
-    for i = 1, self.opts.maxCount do
+    for i = 1, self.opts.previewMax or self.opts.maxCount do
         local b = self:NewSampleButton(self.holder, i, self.opts.dress)
         b:Hide()
         self.preview[i] = b

@@ -110,8 +110,13 @@ function Profiles.Snapshot(name)
     end
     p.layout = EditMode.Export(name) or src.pendingLayout
     -- The screen's shape it was made on, so an import on a wider or narrower
-    -- screen can bring the frames to the same places.
-    p.screen = { UIParent:GetWidth(), UIParent:GetHeight() }
+    -- screen can bring the frames to the same places. That's the play area's
+    -- (General > Size), where Daylight UI's frames are; the whole screen goes
+    -- along when it's wider, for the Edit Mode layout, which counts from its edges.
+    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+    local area = DUI.Movers.Width()
+    p.screen = { area, h }
+    if w - area >= 0.5 then p.full = { w, h } end
     return p
 end
 
@@ -179,11 +184,12 @@ function Profiles.Check(v)
     for _, key in ipairs({ "general", "modules", "positions" }) do
         if v[key] ~= nil and type(v[key]) ~= "table" then return nil, L["the profile is damaged"] end
     end
-    local s = v.screen
-    if not (type(s) == "table" and type(s[1]) == "number" and type(s[2]) == "number" and s[1] > 0 and s[2] > 0
-            and s[1] < math.huge and s[2] < math.huge) then
-        v.screen = nil
+    local function size(s)
+        return type(s) == "table" and type(s[1]) == "number" and type(s[2]) == "number" and s[1] > 0 and s[2] > 0
+            and s[1] < math.huge and s[2] < math.huge
     end
+    if not size(v.screen) then v.screen = nil end
+    if not (v.screen and size(v.full)) then v.full = nil end
     -- A damaged position would leave its frame unplaced at every login, so drop it.
     for key, pos in pairs(v.positions or {}) do
         if not DUI.Movers.Valid(pos) then v.positions[key] = nil end
@@ -244,7 +250,7 @@ function Profiles.Take(shared, take)
     local offered = {}
     for _, part in ipairs(Profiles.Parts(shared)) do offered[part.key] = true end
     local function theirs(key) return take[key] or not offered[key] end
-    local p = { v = shared.v, screen = shared.screen, modules = {} }
+    local p = { v = shared.v, screen = shared.screen, full = shared.full, modules = {} }
     p.general = copy(theirs(Profiles.GENERAL) and shared.general or mine.general)
     p.positions = copy(theirs(Profiles.POSITIONS) and shared.positions or mine.positions)
     p.layout = theirs(Profiles.LAYOUT) and shared.layout or mine.layout
@@ -261,7 +267,7 @@ end
 -- A profile to share with only the parts in take (a set of Parts keys); the
 -- rest are left out, so whoever imports it keeps their own for those.
 function Profiles.Only(p, take)
-    local out = { v = p.v, screen = p.screen, modules = {} }
+    local out = { v = p.v, screen = p.screen, full = p.full, modules = {} }
     if take[Profiles.GENERAL] then out.general = copy(p.general) end
     if take[Profiles.POSITIONS] then out.positions = copy(p.positions) end
     if take[Profiles.LAYOUT] then out.layout = p.layout end
@@ -313,15 +319,24 @@ Profiles.FIT_EDGE = 0.25 -- and at each edge
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 
 -- Both screens and k, or nil when they're the same one (or either isn't known).
+-- A screen here is the play area (Movers.Width), where Daylight UI's frames
+-- are. full: the whole screen the profile was made on, when its play area was
+-- narrower (else the same as s); fw and W are the whole widths there and here,
+-- for the Edit Mode layout, which counts from the screen's edges. same: the
+-- play areas match and only the whole screens differ, so only that layout
+-- needs fitting.
 -- On a narrower screen also, in the old screen's units: half its width (half),
 -- the new one's (room), and how far out the middle reaches (mid) and how far
 -- in the edges do (edge).
-local function screens(s)
-    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+local function screens(s, full)
+    local W, h = UIParent:GetWidth(), UIParent:GetHeight()
+    local w = DUI.Movers.Width()
     if not (type(s) == "table" and w and h and w > 0 and h > 0) then return nil end
+    local fw = type(full) == "table" and type(full[1]) == "number" and full[1] or s[1]
     local k, near = h / s[2], Profiles.FIT_NEAR
-    if math.abs(k - 1) <= near and math.abs(w / h - s[1] / s[2]) <= near * w / h then return nil end
-    local fs = { sw = s[1], sh = s[2], w = w, h = h, k = k }
+    local same = math.abs(k - 1) <= near and math.abs(w / h - s[1] / s[2]) <= near * w / h
+    if same and math.abs(W / h - fw / s[2]) <= near * W / h then return nil end
+    local fs = { sw = s[1], sh = s[2], w = w, h = h, k = k, fw = fw, W = W, same = same }
     local half, room = s[1] / 2, w / 2 / k
     if room < half * (1 - near) then
         fs.narrow, fs.half, fs.room = true, half, room
@@ -565,28 +580,34 @@ local function fitAnchor(fs, a)
     -- is taken from the middle first and given its side like ours.
     -- A point placed off the old screen on purpose (a bar tucked under the
     -- bottom edge) keeps its overhang, times k.
-    local x, y = sg[1] * fs.sw / 2 + a.offsetX, sg[2] * fs.sh / 2 + a.offsetY
+    -- The offsets count from the whole screen's edges (fw there, W here), the
+    -- fit from the play area's.
+    local x, y = sg[1] * fs.fw / 2 + a.offsetX, sg[2] * fs.sh / 2 + a.offsetY
     local nx, ny = fitX(fs, sideOf(fs, x), x), y * fs.k
     if math.abs(x) <= fs.sw / 2 then nx = clamp(nx, -fs.w / 2, fs.w / 2) end
     if math.abs(y) <= fs.sh / 2 then ny = clamp(ny, -fs.h / 2, fs.h / 2) end
     x, y = nx, ny
-    a.offsetX, a.offsetY = x - sg[1] * fs.w / 2, y - sg[2] * fs.h / 2
+    local ox, oy = x - sg[1] * fs.W / 2, y - sg[2] * fs.h / 2
+    local moved = math.abs(ox - a.offsetX) > 0.01 or math.abs(oy - a.offsetY) > 0.01
+    a.offsetX, a.offsetY = ox, oy
+    return moved
 end
 
 -- The Edit Mode layout text fitted to this screen: the spots of pieces moved
 -- off their default (the game places the rest from the edges) and the size
 -- sliders. Read and written back by the game itself; text it can't read
--- comes back as it is.
+-- comes back as it is. Also returns whether any piece moved.
 local function fitLayout(text, fs)
     local E = C_EditMode
     local layout = type(E and E.ConvertLayoutInfoToString) == "function" and EditMode.FromText(text)
-    if not layout then return text end
+    if not layout then return text, false end
     local sizes = layoutSizes()
+    local moved = false
     for _, entry in ipairs(layout.systems) do
         if type(entry) == "table" then
             if not entry.isInDefaultPosition then
-                fitAnchor(fs, entry.anchorInfo)
-                fitAnchor(fs, entry.anchorInfo2)
+                if fitAnchor(fs, entry.anchorInfo) then moved = true end
+                if fitAnchor(fs, entry.anchorInfo2) then moved = true end
             end
             local own = sizes[entry.system]
             if own and type(entry.settings) == "table" then
@@ -597,7 +618,8 @@ local function fitLayout(text, fs)
         end
     end
     local done, s = DUI.SafeReturn(E.ConvertLayoutInfoToString, layout)
-    return done and type(s) == "string" and s or text
+    if done and type(s) == "string" then return s, moved end
+    return text, false
 end
 
 -- The shared profile p fitted to this screen, for the parts in take (a set
@@ -606,12 +628,20 @@ end
 -- (from, to), or p itself when it was made on this screen or doesn't say
 -- which (a string from before screens were saved).
 function Profiles.Fit(p, take)
-    local fs = screens(p.screen)
+    local fs = screens(p.screen, p.full)
     if not fs then return p end
     local M = DUI.Movers
     local function taken(key) return not take or take[key] end
     local spots = holds(p.positions) and taken(Profiles.POSITIONS)
     local layout = type(p.layout) == "string" and taken(Profiles.LAYOUT)
+    -- The same play area on a screen of another width: Daylight UI's frames
+    -- are already where they were, only the Edit Mode layout's edges moved.
+    if fs.same then
+        if not layout then return p end
+        local out = copy(p)
+        out.layout = fitLayout(out.layout, fs)
+        return out
+    end
     local out = copy(p)
     local general = holds(out.general) and taken(Profiles.GENERAL) and out.general or nil
     if not (general or spots or layout) then return p end
@@ -634,6 +664,52 @@ function Profiles.Fit(p, take)
     end
     if layout then out.layout = fitLayout(out.layout, fs) end
     return out, Profiles.ShapeName(fs.sw / fs.sh), Profiles.ShapeName(fs.w / fs.h)
+end
+
+-- Brings in the pieces placed outside a play area just made narrower (from:
+-- its width before; Movers.SetPlayArea asks first). They're fitted the way an
+-- import from a screen that wide would be: a piece by an edge keeps its gap
+-- from that edge, one further in moves in as far as it must, in order, and
+-- nothing changes size. Pieces already inside stay put. The Edit Mode
+-- layout's moved pieces come in too, written once with a reload, but only
+-- while Daylight UI's layout is the one in use, nothing was written this
+-- session and the controller UI is off (a write loop once froze a player's
+-- game, and the controller UI crashes on a layout switch). The game's own
+-- panels in their default places stay where the game puts them.
+-- dry: only says whether anything would move.
+function Profiles.BringIn(from, dry)
+    local M = DUI.Movers
+    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+    local spots = copy(DUI.DB.Positions())
+    for mod, paths in pairs(Profiles.WINDOW_SPOTS) do
+        for path, key in pairs(paths) do
+            local v = M.Get(key) and spotToShared(key, DUI:Get(mod, path))
+            if v then spots[key] = v end
+        end
+    end
+    local p = { screen = { from, h }, full = { w, h }, positions = spots }
+    local out = Profiles.Fit(p, { [Profiles.POSITIONS] = true })
+    local half = M.Width() / 2
+    local moves = {}
+    for key, v in pairs(spots) do
+        local to = out ~= p and out.positions and out.positions[key]
+        local bw = M.SizeOf(key)
+        if to and bw and M.Valid(v) and not M.Locked(key) and math.abs(v[1]) + bw / 2 > half + 0.5 then
+            moves[#moves + 1] = { key, to[1], to[2] }
+        end
+    end
+    local text, moved = nil, false
+    local fs = screens(p.screen, p.full)
+    if fs and EditMode.IsActive() and not EditMode.Written() and not EditMode.GamepadMode() then
+        local now = EditMode.Export()
+        if now then text, moved = fitLayout(now, fs) end
+    end
+    if dry then return #moves > 0 or moved end
+    for _, m in ipairs(moves) do M.MoveTo(m[1], m[2], m[3]) end
+    if moved and EditMode.Replace(text) then
+        EditMode.AskReload(L["The game's frames you moved in Edit Mode were brought into the play area too. Reload to see them there?"])
+    end
+    return #moves > 0 or moved
 end
 
 -- The profiles
@@ -981,7 +1057,7 @@ Profiles.PRESET_OVER = {
 }
 
 local function fitToScreen(key, at)
-    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+    local w, h = DUI.Movers.Width(), UIParent:GetHeight()
     local refW, refH = Profiles.PRESET_SCREEN[1], Profiles.PRESET_SCREEN[2]
     -- The game returns sizes slightly off; treat the screen it was made on as equal.
     local narrower = w < refW - 1

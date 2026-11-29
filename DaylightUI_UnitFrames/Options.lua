@@ -1548,6 +1548,7 @@ end
 local function shellCard(id, gate, bar)
     local k = function(s) return id .. ".shell." .. s end
     local dis = offAny(gate, k("own"))
+    local colors = { DaylightUI.Options.BorderColorRows(k(""), bar and "bar" or "frame", dis) }
     return { label = "Border and shadow",
         desc = bar and "This bar's own outline, corners and shadow, to match a power bar of its own or stand apart."
             or "This frame's own outline, corners and shadow, so it can stand apart from the rest of your UI.",
@@ -1559,8 +1560,14 @@ local function shellCard(id, gate, bar)
               desc = "0 leaves just the bars, with no outline round them.", disabled = dis },
             { type = "slider", key = k("cornerPx"), label = "Corner rounding", min = 0, max = 24, step = 1, unit = "px",
               desc = "How round this frame's corners are. 0 keeps them sharp.", disabled = dis },
+            { type = "slider", key = k("borderAlpha"), label = "Border opacity", min = 0, max = 1, step = 0.05, unit = "%",
+              since = DaylightUI.Options.BORDER_COLORS_SINCE, disabled = dis,
+              desc = bar and "How solid this bar's border is: at 0 it's fully see-through."
+                  or "How solid this frame's border is: at 0 it's fully see-through." },
+            colors[1], colors[2],
             { type = "slider", key = k("shadowPx"), label = "Shadow size", min = 0, max = 12, step = 1, unit = "px",
               desc = "How far this frame's shadow spreads. 0 leaves no shadow.", disabled = dis },
+            colors[3], colors[4],
         } }
 end
 
@@ -1671,6 +1678,25 @@ local function petCard()
         { type = "slider", key = "partyPetText.percent", label = "Pet health text size", min = 6, max = 24, step = 1,
           desc = "How big the pets' health text is.", disabled = offAny("party.enabled", p("enabled"), p("showPercent")) },
         fontRow(p("media.healthFont"), "Pet health text font", "The pets' health text", offAny("party.enabled", p("enabled"), p("showPercent"))),
+    } }
+end
+
+-- The raid's pets (RaidPets.lua): a block of tiles beside the raid, each raid
+-- size its own like the rest of its look.
+local function raidPetCard()
+    local k = function(s) return "raid.pets." .. s end
+    local petsOff = offAny("raid.enabled", k("show"))
+    return { label = "Pets", desc = "Hunter and warlock pets as tiles of their own beside the raid, built like the raid tiles and colored like their owner.", items = {
+        { type = "toggle", key = k("show"), label = "Show pets", disabled = off("raid.enabled"),
+          desc = "Each pet out in the raid gets a tile you can click to target or heal, click-casting included." },
+        { type = "dropdown", key = k("at"), label = "Pet position", values = ns.RaidPets.AT, order = ns.RaidPets.AT_ORDER,
+          desc = "Beside the raid, moving with it as it grows, or anywhere: Free gives the pets their own unlock handle.", disabled = petsOff },
+        { type = "slider", key = k("perLine"), label = "Pets per line", min = 1, max = 40, step = 1,
+          desc = "How many pet tiles fit in a line before a new line starts. They line up the way the raid's tiles grow.", disabled = petsOff },
+        { type = "slider", key = k("extraWidth"), label = "Pet extra width", min = -40, max = 80, step = 1, unit = "px",
+          desc = "Makes each pet tile wider than a raid tile, or narrower below 0.", disabled = petsOff },
+        { type = "slider", key = k("extraHeight"), label = "Pet extra height", min = -20, max = 40, step = 1, unit = "px",
+          desc = "Makes each pet tile taller than a raid tile, or shorter below 0.", disabled = petsOff },
     } }
 end
 
@@ -1807,7 +1833,8 @@ local BASIC_FIELDS = { enabled = true, style = true, width = true, height = true
     strata = true }
 -- The portrait's own rows get a card (and tab) of their own.
 local PORTRAIT_FIELDS = { portrait = true, portraitShape = true, portraitLook = true, portraitAt = true, portraitIconsStay = true, portraitRing = true,
-    portraitRingWidth = true, portraitRingLine = true, portraitDragon = true, portraitDragonColor = true, portraitScale = true }
+    portraitRingWidth = true, portraitRingLine = true, portraitDragon = true, portraitDragonColor = true, portraitScale = true,
+    portraitBox = true, portraitX = true, portraitY = true }
 local function splitFrame(prefix, items, power)
     local basic, bars, portrait = {}, {}, {}
     for _, it in ipairs(items) do
@@ -1986,6 +2013,11 @@ local function framePage(id, label, desc, opts)
             values = UF.PORTRAIT_SHAPES, order = UF.PORTRAIT_SHAPE_ORDER,
             desc = "A round ring, a square, or a square with its outer side angled like the frame's end. The aggro fill, arrival light and elite frame follow the shape.",
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = onCard }
+        frame[#frame + 1] = { type = "dropdown", key = k("portraitBox"), label = "Square portrait shape",
+            values = UF.PORTRAIT_BOXES, order = UF.PORTRAIT_BOX_ORDER,
+            desc = "Square, or a box wider or narrower than it is tall. The picture stays centered and is cropped to fill it.",
+            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end,
+            hidden = function(get) return onCard(get) or get(k("portraitShape")) ~= "square" end }
         frame[#frame + 1] = { type = "dropdown", key = k("portraitLook"), label = "Portrait look", since = "2.0",
             values = ns.Socket.LOOKS, order = ns.Socket.LOOK_ORDER,
             desc = "2.0 runs the frame's border on around the portrait, so the two read as one piece. Classic lays the ring over the frame's end, as before. A portrait on its own wears the same border as a ring.",
@@ -2008,12 +2040,13 @@ local function framePage(id, label, desc, opts)
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = onCard }
         frame[#frame + 1] = { type = "dropdown", key = k("portraitRingWidth"), label = "Ring thickness", since = "1.8.1",
             values = UF.RING_WIDTH_NAMES, order = UF.RING_WIDTH_ORDER,
-            desc = "How thick the ring is. A thicker ring leaves a smaller picture inside. The red aggro ring and its lights follow it.",
+            desc = "How thick the ring is. A thicker ring leaves a smaller picture inside. Hairline is one pixel; None leaves only the picture, and aggro then reddens the frame's border instead. The red aggro ring follows it.",
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = onCard }
         frame[#frame + 1] = { type = "toggle", key = k("portraitRingLine"), label = "Line round the middle", since = "1.8.1",
             desc = "The thin dark line round the middle of the ring. When off, the ring is one smooth band. A portrait set into its frame has a thin ring with no line.",
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get)
-                or get(k("portraitLook")) ~= "classic" end, hidden = onCard }
+                or get(k("portraitLook")) ~= "classic" or UF.FLAT_WIDTHS[get(k("portraitRingWidth"))] ~= nil
+                or (get(k("portraitShape")) == "square" and (get(k("portraitBox")) or "square") ~= "square") end, hidden = onCard }
         if opts.dragon then
             frame[#frame + 1] = { type = "toggle", key = k("portraitDragon"), label = "Dragon around the portrait",
                 desc = "The elite dragon wraps your own portrait too.",
@@ -2041,6 +2074,18 @@ local function framePage(id, label, desc, opts)
         frame[#frame + 1] = { type = "slider", key = k("portraitScale"), label = "Portrait size", min = 0.6, max = 1.5, step = 0.05, unit = "%",
             desc = "How big the portrait ring is next to the frame's height.",
             disabled = function(get) return shown(get) or tooShort(get) end, hidden = onCard }
+        -- Only the classic portrait on the frame moves: set into the frame it
+        -- is part of the border, and on its own it moves in unlock mode.
+        local function stuck(get)
+            return shown(get) or get(k("portrait")) == "none" or tooShort(get) or get(k("portraitLook")) ~= "classic"
+                or (opts.portraitFree and get(k("portraitAt")) == "free")
+        end
+        frame[#frame + 1] = { type = "slider", key = k("portraitX"), label = "Portrait left / right", min = -60, max = 60, step = 1, unit = "px",
+            desc = "Nudges the portrait sideways from its place at the frame's end, and the bars follow it. Classic look only; on its own the portrait moves anywhere in unlock mode.",
+            disabled = stuck, hidden = onCard }
+        frame[#frame + 1] = { type = "slider", key = k("portraitY"), label = "Portrait up / down", min = -60, max = 60, step = 1, unit = "px",
+            desc = "Nudges the portrait up or down from its place at the frame's end. Classic look only; on its own the portrait moves anywhere in unlock mode.",
+            disabled = stuck, hidden = onCard }
     end
     for _, row in ipairs(frameEndRows(id, id, "Frame", shown, opts.portrait, opts.endNote)) do
         frame[#frame + 1] = row
@@ -2784,6 +2829,7 @@ local function raidPage(size)
               desc = "Tank, healer or damage, from the role they picked. Nothing shows for an unknown or unset role.",
               disabled = off("raid.enabled") },
         }, targetItems(function(s) return "raid." .. s end, "raid.enabled")) },
+        raidPetCard(),
         size == 10 and { label = "Leader tools", items = {
             { type = "toggle", key = "leader.enabled", label = "Leader tools", anySize = true,
               desc = "A small crown tab that opens ready check, role check, a pull timer, and target and world markers. It shows while you lead the group or assist in a raid. When off, these are only in the game's slash commands.",

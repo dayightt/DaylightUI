@@ -286,6 +286,23 @@ function stub.PanelManager(windows)
         clean = nil
         if not ok then error(err, 0) end
     end
+    -- On UI_SCALE_CHANGED the game puts every open panel back to scale 1, or
+    -- smaller if it no longer fits (EventImplementation.lua HandleUiScaleChanged,
+    -- FrameUtil.UpdateScaleForFitSpecific). It goes through the panel delegate,
+    -- so the global UpdateUIPanelPositions isn't called on the way.
+    _G.UpdateScaleForFitForOpenPanels = function()
+        local ui = _G.UIParent
+        for _, o in ipairs(open) do
+            if o:IsShown() then
+                o:SetScale(1)
+                local h, v = ui:GetWidth() / o:GetWidth(), ui:GetHeight() / o:GetHeight()
+                if h < 1 or v < 1 then o:SetScale(math.min(h, v)) end
+            end
+        end
+    end
+    local events = CreateFrame("Frame")
+    events:RegisterEvent("UI_SCALE_CHANGED")
+    events:SetScript("OnEvent", function() _G.UpdateScaleForFitForOpenPanels() end)
 end
 _G.EnumerateFrames = function(prev)
     local i = prev and frameIndex[prev] or 0
@@ -4686,6 +4703,281 @@ function stub.Load(opts)
         if DUI.Fade and not opts.intro then DUI.Fade.SkipIntro() end
     end
     return DUI, UF
+end
+
+-- ---------------------------------------------------------------------
+-- The shaman's totem sets as the game keeps them (WoW: Forever's classic totem
+-- bar): three sets of four totem slots in a block of action slots of their own,
+-- C_ActionBar.GetMultiCastBarIndex()'s page (SecureTemplates.lua CalculateAction:
+-- ID + (page - 1) * 12, the game's buttons' ID being (set - 1) * 4 + totem slot,
+-- MultiCastActionBarFrame.lua). GetMultiCastTotemSpells(slot) lists the totems
+-- known for an element, and SetMultiCastSpell(action, spell) puts one in a slot
+-- (spell 0 empties it). The game's secure action "multispell" calls it with the
+-- button's action and spell, which says it's protected: an addon's own call is
+-- refused here, a secure click or the game's code may make it.
+-- stub.MultiCast{ barIndex = 12, spells = { [slot] = { ids } } } installs it;
+-- stub.multiCast.set[action] = spell records each change.
+-- ---------------------------------------------------------------------
+stub.ACTIONBARS_FILES_TOTEM_SETS = "TotemSets.lua"
+do
+    local list = stub.ACTIONBARS_FILES
+    local have = false
+    for _, f in ipairs(list) do if f == stub.ACTIONBARS_FILES_TOTEM_SETS then have = true end end
+    if not have then
+        for i, f in ipairs(list) do
+            if f == "Bars.lua" then table.insert(list, i, stub.ACTIONBARS_FILES_TOTEM_SETS); break end
+        end
+    end
+end
+stub.MULTI_CAST_SUMMON = { 66842, 66843, 66844 }   -- Call of the Elements, Ancestors, Spirits
+stub.MULTI_CAST_RECALL = { 36936 }                 -- Totemic Recall
+function stub.MultiCast(opts)
+    opts = opts or {}
+    local mc = { set = {}, barIndex = opts.barIndex, spells = opts.spells }
+    if mc.barIndex == nil then mc.barIndex = 12 end
+    -- Earth, fire, water, air by slot (FIRE_TOTEM_SLOT = 1, EARTH 2, WATER 3, AIR 4).
+    mc.spells = mc.spells or { [1] = { 3599, 8190 }, [2] = { 8071, 2484 }, [3] = { 5394, 5675 }, [4] = { 8512, 10595 } }
+    stub.multiCast = mc
+    local keep = {}
+    local function put(t, k, v)
+        keep[#keep + 1] = { t, k, rawget(t, k) }
+        t[k] = v
+    end
+    put(_G, "FIRE_TOTEM_SLOT", 1); put(_G, "EARTH_TOTEM_SLOT", 2); put(_G, "WATER_TOTEM_SLOT", 3); put(_G, "AIR_TOTEM_SLOT", 4)
+    put(_G, "SHAMAN_TOTEM_PRIORITIES", { 2, 1, 3, 4 })
+    put(_G, "NUM_MULTI_CAST_PAGES", 3); put(_G, "NUM_MULTI_CAST_BUTTONS_PER_PAGE", 4)
+    put(_G, "TOTEM_MULTI_CAST_SUMMON_SPELLS", stub.MULTI_CAST_SUMMON)
+    put(_G, "TOTEM_MULTI_CAST_RECALL_SPELLS", stub.MULTI_CAST_RECALL)
+    put(_G, "MULTI_CAST_TOOLTIP_NO_TOTEM", "No totem")
+    _G.C_ActionBar = _G.C_ActionBar or {}
+    put(C_ActionBar, "GetMultiCastBarIndex", function() return mc.barIndex end)
+    put(_G, "GetMultiCastTotemSpells", function(slot)
+        local t = mc.spells[slot]
+        if t then return unpack(t) end
+    end)
+    put(_G, "SetMultiCastSpell", function(action, spell)
+        if (stub.inSecure or 0) == 0 and (stub.inGame or 0) == 0 then
+            error("ADDON_ACTION_BLOCKED: SetMultiCastSpell from addon code", 2)
+        end
+        mc.set[action] = spell
+        if type(stub.slots) == "table" then
+            stub.slots[action] = spell ~= 0 and { texture = "tex" .. spell, spellID = spell } or nil
+        end
+        stub.FireEvent("ACTIONBAR_SLOT_CHANGED", action)
+        stub.FireEvent("UPDATE_MULTI_CAST_ACTIONBAR")
+    end)
+    _G.Enum = _G.Enum or {}
+    put(Enum, "SpellBookSpellBank", Enum.SpellBookSpellBank or { Player = 0, Pet = 1 })
+    _G.C_SpellBook = _G.C_SpellBook or {}
+    put(C_SpellBook, "IsSpellInSpellBook", function(id) return stub.knownSpells[id] == true end)
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function()
+        for i = #keep, 1, -1 do keep[i][1][keep[i][2]] = keep[i][3] end
+        stub.multiCast = nil
+    end
+end
+-- SECURE_ACTIONS.multispell, and the secure "useparent-" lookup it reads the
+-- action through (SecureButton_GetModifiedAttribute): an attribute the button
+-- lacks is read from its parent when "useparent-<name>" is set on it. Runs
+-- before the rest of the click, as the client's handler does.
+do
+    local click = stub.SecureClick
+    local function lookup(b, name, suffix)
+        for _, key in ipairs({ name .. suffix, "*" .. name .. suffix, name .. "*", "*" .. name .. "*", name }) do
+            local v = b:GetAttribute(key)
+            if v ~= nil then
+                if v == "" then return nil end
+                return v
+            end
+        end
+        if b:GetAttribute("useparent-" .. name) or b:GetAttribute("useparent*") then
+            local p = b:GetParent()
+            if p then return lookup(p, name, suffix) end
+        end
+    end
+    stub.SecureClick = function(b, button, down)
+        button = button or "LeftButton"
+        local keyDown = b:GetAttribute("useOnKeyDown")
+        if keyDown == nil then keyDown = stub.keyDownCVar ~= false end
+        local acts = (down == true and keyDown) or (down ~= true and not keyDown)
+        local suffix = button == "RightButton" and "2" or "1"
+        if acts and lookup(b, "type", suffix) == "multispell" and type(_G.SetMultiCastSpell) == "function" then
+            local action, spell = lookup(b, "action", suffix), lookup(b, "spell", suffix)
+            if action and spell then
+                stub.inSecure = (stub.inSecure or 0) + 1
+                local ok, err = pcall(_G.SetMultiCastSpell, tonumber(action) or action, tonumber(spell) or spell)
+                stub.inSecure = stub.inSecure - 1
+                if not ok then error(err, 0) end
+            end
+        end
+        return click(b, button, down)
+    end
+end
+
+-- ---------------------------------------------------------------------
+-- The raid's pet tiles (DaylightUI_UnitFrames/RaidPets.lua) and the game's pet
+-- header, SecureGroupPetHeaderTemplate (SecureGroupHeaders.lua,
+-- SecureGroupPetHeader_Update and configureChildren, copied where it matters).
+-- A raid lists raidpet1..n for members whose pet exists, a party pet, then
+-- partypet1..n (the "pet" only with showPlayer), filtered by the owner's group
+-- (groupFilter, all eight when unset), in roster order unless sorted. Buttons
+-- come from configureChildren: made, set up by the header's
+-- initialConfigFunction snippet (self = the button, run in the header's
+-- environment), the header's _initialAttribute-* copied on, then placed and
+-- handed their unit. As the client does, a button made in a fight gets no
+-- setup at all (see tests/test_group.lua). It updates on GROUP_ROSTER_UPDATE,
+-- UNIT_NAME_UPDATE and UNIT_PET while shown, and on any attribute but _ignore.
+-- stub.PetHeaders() installs the template (call it in stub.Load's before);
+-- stub.secure is set so the visibility driver runs.
+-- ---------------------------------------------------------------------
+stub.MODULE_FILES_RAID_PETS = "RaidPets.lua"
+do
+    local list = stub.MODULE_FILES
+    local have = false
+    for _, f in ipairs(list) do if f == stub.MODULE_FILES_RAID_PETS then have = true end end
+    if not have then
+        for i, f in ipairs(list) do
+            if f == "Raid.lua" then table.insert(list, i + 1, stub.MODULE_FILES_RAID_PETS); break end
+        end
+    end
+end
+do
+    local REL = { TOP = { "BOTTOM", 0, -1 }, BOTTOM = { "TOP", 0, 1 }, LEFT = { "RIGHT", 1, 0 }, RIGHT = { "LEFT", -1, 0 },
+                  TOPLEFT = { "BOTTOMRIGHT", 1, -1 }, TOPRIGHT = { "BOTTOMLEFT", -1, -1 },
+                  BOTTOMLEFT = { "TOPRIGHT", 1, 1 }, BOTTOMRIGHT = { "TOPLEFT", -1, 1 } }
+    local function rel(point)
+        local a = REL[string.upper(point or "")]
+        if not a then return "CENTER", 0, 0 end
+        return a[1], a[2], a[3]
+    end
+    -- GetGroupHeaderType and GetPetUnit.
+    local function petUnits(h)
+        local kind, start, stop
+        local n = stub.groupSize or 0
+        if IsInRaid() and h:GetAttribute("showRaid") then
+            kind, start, stop = "RAID", 1, n
+        elseif IsInGroup() and h:GetAttribute("showParty") then
+            kind, start, stop = "PARTY", h:GetAttribute("showPlayer") and 0 or 1, n - 1
+        elseif h:GetAttribute("showSolo") then
+            kind, start, stop = "SOLO", 0, n - 1
+        end
+        local units = {}
+        if not kind then return units end
+        local filter = {}
+        for g in string.gmatch(h:GetAttribute("groupFilter") or "1,2,3,4,5,6,7,8", "[^,]+") do filter[g] = true end
+        for i = start, stop do
+            local owner = kind == "RAID" and ("raid" .. i) or (i > 0 and ("party" .. i) or "player")
+            local pet = kind == "RAID" and ("raidpet" .. i) or (i > 0 and ("partypet" .. i) or "pet")
+            local o = stub.units[owner]
+            local subgroup = kind == "RAID" and tostring(o and o.subgroup or 1) or "1"
+            local class = o and o.class
+            if UnitExists(pet) and (o and o.name) and (filter[subgroup] or (class and filter[class])) then
+                units[#units + 1] = h:GetAttribute("useOwnerUnit") and owner or pet
+            end
+        end
+        return units
+    end
+    -- The header's initialConfigFunction, with the few calls Daylight UI's
+    -- snippet makes: the header's attributes and frame refs, CallMethod.
+    local function runInit(h, b)
+        local code = h:GetAttribute("initialConfigFunction")
+        if type(code) ~= "string" then return end
+        local header = { GetAttribute = function(_, k) return h:GetAttribute(k) end,
+                         GetFrameRef = function() return nil end,
+                         CallMethod = function(_, m, ...) return h[m](h, ...) end }
+        local me = { GetParent = function() return header end,
+                     SetWidth = function(_, v) b:SetWidth(v) end, SetHeight = function(_, v) b:SetHeight(v) end,
+                     SetAttribute = function(_, k, v) b:SetAttribute(k, v) end,
+                     GetAttribute = function(_, k) return b:GetAttribute(k) end, GetName = function() return b:GetName() end }
+        local chunk = assert(loadstring(code, "initialConfigFunction"))
+        setfenv(chunk, { self = me })
+        chunk()
+    end
+    local function update(h)
+        local units = petUnits(h)
+        stub.inSecure = (stub.inSecure or 0) + 1
+        local ok, err = pcall(function()
+            local first = h:GetAttribute("startingIndex") or 1
+            local shown = #units - (first - 1)
+            local perColumn, columns = h:GetAttribute("unitsPerColumn"), 1
+            if perColumn and shown > perColumn then
+                columns = math.min(math.ceil(shown / perColumn), h:GetAttribute("maxColumns") or 1)
+            else
+                perColumn = shown
+            end
+            local finish = math.min((first - 1) + perColumn * columns, #units)
+            shown = finish - (first - 1)
+            for i = 1, math.max(1, shown) do
+                if not h:GetAttribute("child" .. i) then
+                    local b = CreateFrame("Button", h:GetName() .. "UnitButton" .. i, h, h:GetAttribute("template"))
+                    h[i] = b
+                    if not InCombatLockdown() then   -- the client's bug: no setup in a fight
+                        runInit(h, b)
+                        local names = h:GetAttribute("_initialAttributeNames")
+                        if type(names) == "string" then
+                            for n in names:gmatch("[^,]+") do b:SetAttribute(n, h:GetAttribute("_initialAttribute-" .. n)) end
+                        end
+                    end
+                    local ignore = h:GetAttribute("_ignore")
+                    h:SetAttribute("_ignore", true)
+                    h:SetAttribute("child" .. i, b)
+                    h:SetAttribute("_ignore", ignore)
+                end
+            end
+            local point = h:GetAttribute("point") or "TOP"
+            local relPoint, xm, ym = rel(point)
+            local xOff, yOff = h:GetAttribute("xOffset") or 0, h:GetAttribute("yOffset") or 0
+            local colPoint, colRel, cxm, cym
+            if columns > 1 then
+                colPoint = h:GetAttribute("columnAnchorPoint")
+                colRel, cxm, cym = rel(colPoint)
+            end
+            local spacing = h:GetAttribute("columnSpacing") or 0
+            local num, inColumn, prev = 0, 0, h
+            for i = first, finish do
+                num, inColumn = num + 1, inColumn + 1
+                if inColumn > perColumn then inColumn = 1 end
+                local b = h:GetAttribute("child" .. num)
+                if num == 1 then
+                    b:SetPoint(point, prev, point, 0, 0)
+                    if colPoint then b:SetPoint(colPoint, prev, colPoint, 0, 0) end
+                elseif inColumn == 1 then
+                    b:SetPoint(colPoint, h:GetAttribute("child" .. (num - perColumn)), colRel, cxm * spacing, cym * spacing)
+                else
+                    b:SetPoint(point, prev, relPoint, math.abs(xm) * xOff, math.abs(ym) * yOff)
+                end
+                b:SetAttribute("unit", units[i])
+                b:Show()
+                prev = b
+            end
+            while true do
+                num = num + 1
+                local b = h:GetAttribute("child" .. num)
+                if not b then break end
+                b:Hide()
+                b:ClearAllPoints()
+                b:SetAttribute("unit", nil)
+            end
+        end)
+        stub.inSecure = stub.inSecure - 1
+        if not ok then error(err, 0) end
+    end
+    stub.PetHeaderUpdate = update
+    function stub.PetHeaders()
+        stub.secure = true
+        stub.TEMPLATES.SecureGroupPetHeaderTemplate = function(h)
+            h:Hide()
+            h:SetScript("OnShow", update)
+            h:SetScript("OnAttributeChanged", function(self, name)
+                if name == "_ignore" or self:GetAttribute("_ignore") then return end
+                if self:IsVisible() then update(self) end
+            end)
+            h:SetScript("OnEvent", function(self) if self:IsVisible() then update(self) end end)
+            h:RegisterEvent("GROUP_ROSTER_UPDATE")
+            h:RegisterEvent("UNIT_NAME_UPDATE")
+            h:RegisterEvent("UNIT_PET")
+        end
+    end
 end
 
 stub.Reset()
