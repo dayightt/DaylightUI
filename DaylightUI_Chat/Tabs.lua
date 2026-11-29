@@ -348,6 +348,16 @@ function Tabs.NewMenu(owner, onSide)
 end
 
 -- Right-click on tab i.
+-- A middle-click closes a tab in the game's chat. A Daylight tab holds its own
+-- channel picks, so it offers Remove with the same second click as the menu.
+function Tabs.CloseMenu(owner, i)
+    local tabs = ns.Box.Tabs()
+    if #tabs <= 1 or not tabs[i] or lastMain(i) then return end
+    DUI.Widgets.OpenMenu(owner, { "remove" }, { remove = L["Remove tab"] }, nil, function(k)
+        if k == "remove" then Tabs.Remove(i) end
+    end, 180, { atCursor = true, confirm = { remove = true } })
+end
+
 function Tabs.OpenMenu(owner, i)
     local tabs = ns.Box.Tabs()
     local tab = tabs[i]

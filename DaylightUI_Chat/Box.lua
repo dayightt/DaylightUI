@@ -393,6 +393,9 @@ function Box.Feed(cf, text, r, g, b, id, _, _, event, args)
     if not secret(text) and (type(text) ~= "string" or text == "") then return end
     if not fresh(cf, text, args) then return end
     if type(event) == "nil" then event = ns.Kinds.Heard(cf) end
+    -- The chat type id, so a changed chat color can repaint the line (Box.Recolor).
+    local tid = type(id) == "number" and not secret(id) and id or nil
+    local function push(e) e.tid = tid; Box.Push(e) end
     local _, kind = ns.Kinds.Of(id, event, args, text)
     if kind == "tradeskill" and Box.OthersCraft(text, type(args) == "table" and args[12]) then return end
     text = named(text, event, args)
@@ -402,13 +405,13 @@ function Box.Feed(cf, text, r, g, b, id, _, _, event, args)
         and ns.Talk.Keeps(event, args) then return end
     local line = lineOf(args)
     if secret(text) then
-        Box.Push({ text, r, g, b, kind, line = line })
+        push({ text, r, g, b, kind, line = line })
         return
     end
     -- Classic: kept as-is for a switch back. Spam, alerts and group links are
     -- Daylight box features.
     if not Box.On() then
-        Box.Push({ shape(text, event), r, g, b, kind, line = line })
+        push({ shape(text, event), r, g, b, kind, line = line })
         return
     end
     -- Plain line: drop spam, light alert words, add role icons to group lines.
@@ -433,8 +436,29 @@ function Box.Feed(cf, text, r, g, b, id, _, _, event, args)
             channel = type(args) == "table" and not secret(args[9]) and args[9] or nil, line = line })
         if shown == false then return end
     end
-    Box.Push({ shown, r, g, b, kind, alert = hit or nil, here = askedFrom(kind), line = line })
+    push({ shown, r, g, b, kind, alert = hit or nil, here = askedFrom(kind), line = line })
     if hit then ns.Feel.Shine() end
+end
+
+-- A chat color changed: the game repaints the lines already shown of that type
+-- (ChatFrameMixin:UpdateColorByID), Whisper taking Reply along. The box does the
+-- same to its kept lines and redraws, keeping where you were reading.
+function Box.Recolor(chatType, r, g, b)
+    if type(chatType) ~= "string" or type(r) ~= "number" then return end
+    local up = string.upper(chatType)
+    local info = (ChatTypeInfo and ChatTypeInfo[up]) or (_G.ChatAdditionalColors and _G.ChatAdditionalColors[up])
+    if type(info) ~= "table" or type(info.id) ~= "number" then return end
+    local ids = { [info.id] = true }
+    local reply = up == "WHISPER" and ChatTypeInfo and ChatTypeInfo.REPLY
+    if type(reply) == "table" and type(reply.id) == "number" then ids[reply.id] = true end
+    local hit = false
+    for _, e in ipairs(log) do
+        if e.tid and ids[e.tid] then e[2], e[3], e[4] = r, g, b; hit = true end
+    end
+    if not (hit and Box.On()) then return end
+    for _, P in ipairs({ main, side }) do
+        if P.frame then Box.Refill(P, true) end
+    end
 end
 
 -- The game hides a message it finds inappropriate behind a "Show Message" link.
@@ -815,12 +839,14 @@ local function tabButton(P, i)
     -- Its own underline stays hidden; one shared line glides between tabs.
     b = DUI.Widgets.Tab(P.rail, "", { size = ns.Chat.TabText(), paintLine = function(t) t:SetAlpha(0) end })
     b.pane = P
-    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
     b:SetScript("OnClick", function(_, button)
         -- The mouse was released after a drag, not a click (same frame).
         if Box.dropped == b and Box.droppedAt == GetTime() then return end
         if button == "RightButton" then
             ns.Tabs.OpenMenu(b, i)
+        elseif button == "MiddleButton" then
+            ns.Tabs.CloseMenu(b, i)
         else
             Box.Pick(i, true)
             ns.Tabs.TalkHere(i)
@@ -834,8 +860,22 @@ local function tabButton(P, i)
     b:SetScript("OnDragStop", function()
         if Box.PanStop() then Box.dropped, Box.droppedAt = b, GetTime() else Box.DragStop() end
     end)
-    b:HookScript("OnEnter", function() b.hover = true end)
-    b:HookScript("OnLeave", function() b.hover = nil end)
+    -- The game's tab says its name and that right-click has its options.
+    b:HookScript("OnEnter", function()
+        b.hover = true
+        local tab = Box.Tabs()[i]
+        if Box.Dragging() or not tab then return end
+        GameTooltip:SetOwner(b, "ANCHOR_TOP")
+        DUI.Tips.Clear()
+        DUI.Tips.Title(tab.name or "")
+        DUI.Tips.Hint(_G.CHAT_TAB_RIGHT_CLICK or DUI.L["Right-click for options"])
+        DUI.Tips.Flush()
+        GameTooltip:Show()
+    end)
+    b:HookScript("OnLeave", function()
+        b.hover = nil
+        if GameTooltip:GetOwner() == b then GameTooltip:Hide() end
+    end)
     -- Unread count, small, in the accent after the label.
     b.dot = Style.Text(b, Style.SIZE.tiny, "LEFT")
     b.dot:SetPoint("BOTTOMLEFT", b.text, "TOPRIGHT", 2, -6)
@@ -856,6 +896,8 @@ end
 -- ---------------------------------------------------------------------
 
 local drag
+
+function Box.Dragging() return drag ~= nil end
 
 function Box.TabButton(i) return paneOf(Box.Tabs()[i]).buttons[i] end
 
@@ -1067,7 +1109,24 @@ local function onWheel(f, delta)
         if delta > 0 then f:ScrollToTop() else f:ScrollToBottom() end
     elseif IsShiftKeyDown() then
         if delta > 0 then f:PageUp() else f:PageDown() end
-    elseif delta > 0 then f:ScrollUp() else f:ScrollDown() end
+    else
+        -- Three lines a notch, as the game's chat (ScrollUtil).
+        f:ScrollByAmount(delta > 0 and 3 or -3)
+    end
+end
+
+-- The game's "Mouse wheel scrolls chat" (chatMouseScroll): off, its chat never
+-- takes the wheel, so the camera zooms over it. Unknown counts as on.
+function Box.WheelOn()
+    if type(GetCVarBool) ~= "function" then return true end
+    return GetCVarBool("chatMouseScroll") ~= false
+end
+
+function Box.SyncWheel()
+    local on = Box.WheelOn()
+    for _, P in ipairs({ main, side }) do
+        if P.frame then P.frame:EnableMouseWheel(on) end
+    end
 end
 
 -- The game's scroll keys move its selected window, which is parked out of sight.
@@ -1140,7 +1199,7 @@ local function buildPane(P, holder, panel, name)
     end)
     frame:SetScript("OnHyperlinkEnter", function(f, link) ns.LinkTips.OnEnter(f, link) end)
     frame:SetScript("OnHyperlinkLeave", function(f) ns.LinkTips.OnLeave(f) end)
-    frame:EnableMouseWheel(true)
+    frame:EnableMouseWheel(Box.WheelOn())
     frame:SetScript("OnMouseWheel", onWheel)
     frame:SetOnScrollChangedCallback(function(f)
         DUI.SafeCall(ns.Links.Sync, f)
@@ -1162,6 +1221,10 @@ local function build(holder)
     main.holder, main.panel = holder, ns.Chat.Panel()
     buildPane(main, holder, main.panel, "DaylightUIChatBox")
     DUI.RegisterEvent("UPDATE_BINDINGS", Box.BindKeys)
+    DUI.RegisterEvent("CVAR_UPDATE", function(_, name)
+        if name == "chatMouseScroll" then Box.SyncWheel() end
+    end)
+    DUI.RegisterEvent("UPDATE_CHAT_COLOR", function(_, chatType, r, g, b) Box.Recolor(chatType, r, g, b) end)
     Box.BuildFooter()
     Box.BuildSide()
 end

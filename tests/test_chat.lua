@@ -6887,3 +6887,125 @@ T.test("chat daylight: a secret line (a Battle.net whisper) still gets its twin,
     T.truthy(twinOf(CH, box, 1), "a redraw keeps it")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- The game's tab says its name and that a right-click has options
+-- (FloatingChatFrame.xml, ChatTabTemplate OnEnter).
+T.test("chat daylight: a tab under the mouse says its name and that right-click has its options", function()
+    local Box = daylight()
+    local b = Box.main.buttons[1]
+    local tip = fakeTooltip()
+    local Tips = DaylightUI.Tips
+    local saved = { Title = Tips.Title, Hint = Tips.Hint, Flush = Tips.Flush }
+    local words = {}
+    Tips.Title = function(t) words[#words + 1] = t end
+    Tips.Hint = function(t) words[#words + 1] = t end
+    Tips.Flush = function() end
+    b:GetScript("OnEnter")(b)
+    Tips.Title, Tips.Hint, Tips.Flush = saved.Title, saved.Hint, saved.Flush
+    T.truthy(tip:IsShown(), "a tooltip shows")
+    T.eq(tip.owner, b, "on the tab")
+    T.eq(words[1], Box.Tabs()[1].name, "its name")
+    T.truthy(words[2] and string.find(words[2], "ight", 1, true), "and the right-click hint")
+    b:GetScript("OnLeave")(b)
+    T.falsy(tip:IsShown(), "gone with the mouse")
+    _G.GameTooltip = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game closes a tab on a middle-click (FCF_Tab_OnClick). A Daylight tab holds
+-- its channel picks, so it asks a second click first, as Remove in its menu does.
+T.test("chat daylight: a middle-click on a tab offers Remove, asking a second click; the last main tab can't go", function()
+    local Box = daylight()
+    local Tabs = stub.chatModule.Tabs
+    local n = #Box.Tabs()
+    T.truthy(n > 1, "more than one tab")
+    local b = Box.main.buttons[2]
+    local open, got = DaylightUI.Widgets.OpenMenu, nil
+    DaylightUI.Widgets.OpenMenu = function(owner, keys, values, _, onPick, _, opts)
+        got = { owner = owner, keys = keys, onPick = onPick, opts = opts }
+    end
+    b:GetScript("OnClick")(b, "MiddleButton")
+    T.truthy(got, "a menu opens")
+    T.eq(#got.keys, 1, "with one pick")
+    T.eq(got.keys[1], "remove")
+    T.truthy(got.opts and got.opts.confirm and got.opts.confirm.remove, "that asks a second click")
+    T.eq(#Box.Tabs(), n, "nothing removed yet")
+    got.onPick("remove")
+    T.eq(#Box.Tabs(), n - 1, "removed")
+    got = nil
+    while #Box.Tabs() > 1 do Tabs.Remove(#Box.Tabs()) end
+    local first = Box.main.buttons[1]
+    first:GetScript("OnClick")(first, "MiddleButton")
+    T.falsy(got, "the last tab: no menu")
+    DaylightUI.Widgets.OpenMenu = open
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game scrolls three lines a notch, and not at all when its "Mouse wheel
+-- scrolls chat" is off (chatMouseScroll; ScrollUtil.InitScrollingMessageFrameWithScrollBar),
+-- leaving the wheel to the camera.
+T.test("chat daylight: the wheel scrolls three lines a notch, and leaves the wheel alone when the game's chat scroll is off", function()
+    local _, box = daylight()
+    for i = 1, 30 do said(ChatFrame1, "line " .. i, "CHAT_MSG_GUILD", i) end
+    box:GetScript("OnMouseWheel")(box, 1)
+    T.eq(box:GetScrollOffset(), 3, "three lines up")
+    box:GetScript("OnMouseWheel")(box, -1)
+    T.eq(box:GetScrollOffset(), 0, "three back down")
+    local oldBool = _G.GetCVarBool
+    _G.GetCVarBool = function(k) if k == "chatMouseScroll" then return false end end
+    stub.FireEvent("CVAR_UPDATE", "chatMouseScroll", "0")
+    T.falsy(box:IsMouseWheelEnabled(), "the wheel goes past the chat, to the camera")
+    _G.GetCVarBool = function(k) if k == "chatMouseScroll" then return true end end
+    stub.FireEvent("CVAR_UPDATE", "chatMouseScroll", "1")
+    T.truthy(box:IsMouseWheelEnabled(), "back on")
+    _G.GetCVarBool = oldBool
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game recolors the lines already shown when a chat color changes
+-- (UPDATE_CHAT_COLOR, ChatFrameMixin:UpdateColorByID); Whisper takes Reply along.
+T.test("chat daylight: a changed chat color repaints the lines already in the box", function()
+    local Box, box = daylight()
+    said(ChatFrame1, "guild line", "CHAT_MSG_GUILD", 1, 3)
+    said(ChatFrame1, "say line", "CHAT_MSG_SAY", 2, 4)
+    box:ScrollUp()
+    local at = box:GetScrollOffset()
+    _G.ChatTypeInfo.GUILD.r, _G.ChatTypeInfo.GUILD.g, _G.ChatTypeInfo.GUILD.b = 0, 0, 1
+    stub.FireEvent("UPDATE_CHAT_COLOR", "GUILD", 0, 0, 1)
+    local guild, say
+    for i = 1, box:GetNumMessages() do
+        local text, r, g, b = box:GetMessageInfo(i)
+        if string.find(text, "guild line", 1, true) then guild = { r, g, b } end
+        if string.find(text, "say line", 1, true) then say = { r, g, b } end
+    end
+    T.truthy(guild and say, "both lines shown")
+    T.eq(guild[1], 0); T.eq(guild[2], 0); T.eq(guild[3], 1, "the guild line takes the new color")
+    T.eq(say[1], 1, "the say line keeps its own")
+    T.eq(box:GetScrollOffset(), at, "where you were reading stays")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game's scroll bar shows with the mouse over the chat whenever there's
+-- more than fits (FCF_FadeInScrollbar), not only once scrolled up.
+T.test("chat daylight: with the mouse over the lines the scroll bar shows pale at the newest line", function()
+    local _, box = daylight()
+    local Feel, Chat = stub.chatModule.Feel, stub.chatModule.Chat
+    for i = 1, 30 do said(ChatFrame1, "line " .. i, "CHAT_MSG_GUILD", i) end
+    Chat.Pass()
+    T.falsy(Feel.Bar(box) and Feel.Bar(box):IsShown(), "away at rest")
+    stub.MouseEnter(box)
+    Chat.Pass()
+    local bar = Feel.Bar(box)
+    T.truthy(bar and bar:IsShown(), "the mouse brings it")
+    T.falsy(bar.lit, "pale: you're at the newest line")
+    bar.To(0)
+    T.truthy(box:AtTop(), "and dragging it scrolls up")
+    stub.MouseLeave(box)
+    bar.To(bar.max)
+    Chat.Pass()
+    T.truthy(bar:IsShown(), "it fades before it goes")
+    stub.Advance(5)
+    Chat.Pass()
+    T.falsy(bar:IsShown(), "the mouse gone and back at the newest: away")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
