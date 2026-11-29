@@ -85,16 +85,15 @@ function Clicks.Focus(q)
     ST.SetSuperTrackedQuestID(on and 0 or q.id)
 end
 
--- Inserts the quest's link into an open chat box using the game's own insert,
--- like Book, Craft and Legacy do. Returns true if it went in. Never opens a box:
--- ChatFrame_OpenChat from addon code writes the box's fields tainted. Both the
--- tracker and the journal link through here; callers check
--- IsModifiedClick("CHATLINK") themselves.
+-- Inserts the quest's link into an open chat box (DUI.InsertLink, which never
+-- hands the box the keyboard from Daylight UI's code). Returns true if it went
+-- in. Never opens a box: ChatFrame_OpenChat from addon code writes the box's
+-- fields tainted. Both the tracker and the journal link through here; callers
+-- check IsModifiedClick("CHATLINK") themselves.
 function Clicks.LinkQuest(questID)
-    local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
     local l = type(GetQuestLink) == "function" and GetQuestLink(questID)
-    if type(insert) ~= "function" or type(l) ~= "string" or l == "" then return false end
-    return insert(l) == true
+    if type(l) ~= "string" then return false end
+    return DUI.InsertLink(l)
 end
 local link = Clicks.LinkQuest
 

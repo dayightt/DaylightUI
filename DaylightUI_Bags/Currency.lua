@@ -33,9 +33,8 @@ function Currency.Click(id)
     if type(id) ~= "number" then return end
     local C = C_CurrencyInfo
     if IsModifiedClick("CHATLINK") then
-        local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
         local link = type(C.GetCurrencyLink) == "function" and C.GetCurrencyLink(id) or nil
-        if link and type(insert) == "function" and insert(link) then return end
+        if link and DUI.InsertLink(link) then return end
     end
     if IsModifiedClick("TOKENWATCHTOGGLE") then
         if type(C.SetCurrencyBackpackByID) == "function" then C.SetCurrencyBackpackByID(id, false) end

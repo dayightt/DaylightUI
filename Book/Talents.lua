@@ -433,8 +433,7 @@ function Talents.Click(b, button)
     if not node then return end
     if type(IsModifiedClick) == "function" and IsModifiedClick("CHATLINK") and node.spellID then
         local link = type(C_Spell) == "table" and C_Spell.GetSpellLink and C_Spell.GetSpellLink(node.spellID)
-        local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
-        if link and insert then insert(link) end
+        if link then DUI.InsertLink(link) end
         return
     end
     local box = b.box

@@ -2957,6 +2957,59 @@ function stub.ReplyTell(lastTell)
     return _G.LAST_ACTIVE_CHAT_EDIT_BOX
 end
 
+-- The game's chat box with the controller UI on (Blizzard_ChatFrameBase). Its
+-- OnEditFocusGained (ChatFrameEditBox.lua) runs ChatFrameUtil.ActivateChat and
+-- chatFrame:SetGamepadFocus = FrameControlsManager:FrameShown(chatFrame)
+-- (Mainline FloatingChatFrame.lua); OnEditFocusLost runs FrameHidden. Listed while
+-- an addon's code is on the stack, its footer's bindings go on the stack tainted,
+-- and taking it off again (Enter sends, Escape cancels) has the game refuse
+-- SetPreferredGamepadInteractTarget, blamed on that addon (chat.blocked).
+-- chat.Away() is the D-pad going to another window: the frame's UnfocusGamepad
+-- clears the box's focus, and it stays the active box. ChatFrameUtil.InsertLink is
+-- the Mainline override's chat part: Insert into the active box, then SetFocus.
+-- Returns chat; chat.done() puts ChatFrameUtil back.
+function stub.GameChat()
+    local chat = { blocked = {} }
+    local frame = CreateFrame("Frame", nil, UIParent)
+    local eb = CreateFrame("EditBox", nil, frame)
+    chat.box = eb
+    local listedBy
+    local function padUI() return _G.InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() end
+    eb.Insert = function(self, text) self:SetText((self:GetText() or "") .. text) end
+    eb:SetScript("OnEditFocusGained", function(self)
+        _G.ACTIVE_CHAT_EDIT_BOX = self
+        stub.SetLastActiveWindow(self)
+        self:Show()
+        if padUI() then listedBy = addonOnStack() or false end
+    end)
+    eb:SetScript("OnEditFocusLost", function()
+        if padUI() and listedBy then
+            chat.blocked[#chat.blocked + 1] = listedBy
+            stub.FireEvent("ADDON_ACTION_FORBIDDEN", listedBy, "SetPreferredGamepadInteractTarget()")
+        end
+        listedBy = nil
+    end)
+    local was = _G.ChatFrameUtil
+    _G.ChatFrameUtil = {
+        GetActiveWindow = function() return _G.ACTIVE_CHAT_EDIT_BOX end,
+        InsertLink = function(text)
+            if not text then return false end
+            local active = _G.ACTIVE_CHAT_EDIT_BOX
+            if active then
+                active:Insert(text)
+                active:SetFocus()
+                return true
+            end
+            return false
+        end,
+    }
+    function chat.Open() eb:Show(); eb:SetFocus() end
+    function chat.Away() eb:ClearFocus() end
+    function chat.Enter() eb:ClearFocus(); eb:SetText(""); eb:Hide(); _G.ACTIVE_CHAT_EDIT_BOX = nil end
+    function chat.done() _G.ChatFrameUtil, _G.ACTIVE_CHAT_EDIT_BOX = was, nil end
+    return chat
+end
+
 -- Key bindings: stub.bindings[command] = { key, ... }. Override bindings are kept
 -- by key in stub.overrides and are protected in combat, like the client.
 _G.GetBindingKey = function(cmd)

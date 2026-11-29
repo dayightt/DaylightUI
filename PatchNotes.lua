@@ -16,6 +16,7 @@ DUI.PatchNotes = {
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
         { "Minimap", "Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)" },
     }, fixed = {
+        { "Controller", "Linking anything in chat with a controller (quests, spells, items, currencies, achievements) no longer causes a blocked-action error when you send or cancel the message" },
         { "Chat", "With a controller, chat messages no longer vanish a few seconds after you type when the chat is set to never hide" },
         { "Chat", "Battle.net whispers sent from the whisper card or whisper box always go out" },
         { "Nameplates", "Big defensives now show a boss's own shield, like Commander Springvale's Divine Shield in Shadowfang Keep" },

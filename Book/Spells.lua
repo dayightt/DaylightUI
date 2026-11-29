@@ -429,8 +429,7 @@ function Spells.Modified(b, button)
         if IsModifiedClick("PICKUPACTION") then Spells.Pickup(cell) end
         return
     end
-    local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
-    if type(insert) ~= "function" then return end
+    local insert = DUI.InsertLink
     local macro = _G.MacroFrameText
     if type(macro) == "table" and macro.HasFocus and macro:HasFocus() then
         if cell.passive then return end

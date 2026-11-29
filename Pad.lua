@@ -1465,13 +1465,44 @@ local function channels()
 end
 Pad.Channels = channels
 
+-- A link into the open chat box (or whatever the game's insert puts it in: the
+-- macro text, the search it fills). Returns true when something took it.
+-- The game's insert also gives the box the keyboard back (SetFocus). With the
+-- controller UI on, going to another window takes it away, and getting it back
+-- puts the chat on the controller's window list from inside this call: under
+-- Daylight UI's taint, so sending or cancelling then had the game refuse
+-- SetPreferredGamepadInteractTarget. A box that lost the keyboard just gets the
+-- link; the player's own way back into it (the D-pad, a click, Enter) focuses it.
+-- The boxes the game's insert serves before the chat (Mainline
+-- ChatFrameUtilOverrides.lua), each only while it has the keyboard.
+local function focused(box)
+    return type(box) == "table" and type(box.HasFocus) == "function" and box:HasFocus() == true
+end
+local function gameBoxFocused()
+    local P, C = _G.ProfessionsFrame, _G.CommunitiesFrame
+    local search = type(P) == "table" and type(P.CraftingPage) == "table" and type(P.CraftingPage.RecipeList) == "table"
+        and P.CraftingPage.RecipeList.SearchBox
+    return focused(_G.MacroFrameText) or focused(search) or (type(C) == "table" and focused(C.ChatEditBox))
+end
+
+function DUI.InsertLink(link)
+    if type(link) ~= "string" or link == "" then return false end
+    local U = type(ChatFrameUtil) == "table" and ChatFrameUtil or nil
+    local box = U and type(U.GetActiveWindow) == "function" and U.GetActiveWindow()
+    if type(box) == "table" and type(box.Insert) == "function" and not focused(box) and not gameBoxFocused() then
+        box:Insert(link)
+        return true
+    end
+    local insert = (U and U.InsertLink) or ChatEdit_InsertLink
+    if type(insert) ~= "function" then return false end
+    return insert(link) == true
+end
+
 -- Puts a link in the open chat box; with none open, a channel is picked from a
 -- menu beside owner (at the mouse without one).
 function Pad.Share(link, owner)
     if type(link) ~= "string" or link == "" then return end
-    local U = type(ChatFrameUtil) == "table" and ChatFrameUtil or nil
-    local insert = U and U.InsertLink or ChatEdit_InsertLink
-    if type(insert) == "function" and insert(link) then return end
+    if DUI.InsertLink(link) then return end
     local keys, values = channels()
     DUI.Widgets.OpenMenu(owner or UIParent, keys, values, nil, function(chatType)
         if locked() then return end

@@ -119,13 +119,11 @@ function Links.LinkQuestie(link, text, button)
     if secret(link) or secret(text) then return false end
     local id = string.match(link, "^questie:(%d+)")
     if not id or not (IsModifiedClick and IsModifiedClick("CHATLINK")) then return false end
-    local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
-    if type(insert) ~= "function" then return false end
     local native = type(GetQuestLink) == "function" and GetQuestLink(tonumber(id))
     if type(native) ~= "string" or native == "" then
         native = "[" .. questName(text) .. " (" .. id .. ")]"
     end
-    return insert(native) == true
+    return DUI.InsertLink(native)
 end
 
 -- True for a community invite click, which must never go to SetItemRef from here.
@@ -138,9 +136,7 @@ function Links.ClubTicket(link, text, button)
     if type(link) ~= "string" or secret(link) then return false end
     if not string.find(link, "^clubTicket:") then return false end
     if button == "LeftButton" and IsModifiedClick and IsModifiedClick("CHATLINK") then
-        local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
-        if type(insert) == "function" and type(text) == "string"
-            and not secret(text) and insert(text) then return true end
+        if type(text) == "string" and not secret(text) and DUI.InsertLink(text) then return true end
     end
     DUI.Print(L["Community invites only open from the game's own chat: set Chat style to Classic, then click it."])
     return true

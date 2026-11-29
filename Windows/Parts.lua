@@ -59,7 +59,11 @@ function Parts.ItemClick(link, location)
     if type(HandleModifiedItemClick) ~= "function" then return false end
     if type(link) == "function" then link = link() end
     if type(location) == "function" then location = location() end
-    return link ~= nil and HandleModifiedItemClick(link, location) == true
+    if link == nil then return false end
+    -- The game's own link step, through DUI.InsertLink: the game's insert would
+    -- hand a chat box the keyboard from inside this click (Pad.lua says why).
+    if type(IsModifiedClick) == "function" and IsModifiedClick("CHATLINK") and DUI.InsertLink(link) then return true end
+    return HandleModifiedItemClick(link, location) == true
 end
 
 -- Holding the dressing-room key (Ctrl) over an item shows the try-on cursor,

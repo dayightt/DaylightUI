@@ -76,8 +76,7 @@ local function make(id)
     -- the button takes both halves of a click.
     b:SetScript("PostClick", function(self, _, down)
         if down or not (IsModifiedClick and IsModifiedClick("CHATLINK")) then return end
-        local insert = ChatFrameUtil and ChatFrameUtil.InsertLink
-        if not (type(insert) == "function" and type(self.link) == "string" and insert(self.link) == true) then
+        if not DUI.InsertLink(self.link) then
             DUI.ShowError(ns.Clicks.LINK_NO_CHAT)
         end
     end)

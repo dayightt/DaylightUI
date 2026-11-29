@@ -1421,6 +1421,54 @@ T.test("pad chat: sharing on a controller with no box open picks a channel inste
     done(); clear()
 end)
 
+-- A controller player's report (quests): chat opened, over to another window to
+-- link something, and Enter or Escape got "the game blocked
+-- SetPreferredGamepadInteractTarget()". Going to the other window cleared the
+-- box's focus; the game's InsertLink gave it back from inside Daylight UI's click,
+-- so the chat's controller focus was taken under its taint. Every link goes
+-- through DUI.InsertLink: Pad.Share, and Parts.ItemClick's Shift step.
+T.test("pad chat: a link into a chat box the controller left never takes the box's focus", function()
+    local DUI = stub.Load()
+    controller(true)
+    local chat = stub.GameChat()
+    local link = "|Hitem:6948|h[Hearthstone]|h"
+    chat.Open(); chat.box:SetText("look "); chat.Away()
+    DUI.Pad.Share(link)
+    T.eq(chat.box:GetText(), "look " .. link, "Pad.Share: the link went in")
+    chat.Open(); chat.Enter()
+    T.deq(chat.blocked, {}, "Pad.Share: nothing refused after sending")
+    -- An item row's Shift-click goes through the game's HandleModifiedItemClick
+    -- (ItemButtonTemplate.lua), whose link step is the same InsertLink.
+    local was = { _G.IsModifiedClick, _G.HandleModifiedItemClick }
+    _G.IsModifiedClick = function(k) return k == "CHATLINK" end
+    _G.HandleModifiedItemClick = function(l)
+        if IsModifiedClick("CHATLINK") and ChatFrameUtil.InsertLink(l) then return true end
+        return false
+    end
+    chat.Open(); chat.Away()
+    T.truthy(DUI.Win.Parts.ItemClick(link), "taken")
+    T.eq(chat.box:GetText(), link, "Parts.ItemClick: the link went in")
+    chat.Open(); chat.Enter()
+    T.deq(chat.blocked, {}, "Parts.ItemClick: nothing refused after sending")
+    -- The macro text has the keyboard: the game's insert puts it there, as before.
+    local macro = CreateFrame("EditBox", "MacroFrameText", UIParent)
+    local into
+    macro.Insert = function(_, t) into = t end
+    chat.Open(); chat.Away()
+    macro:SetFocus()
+    local insert = ChatFrameUtil.InsertLink
+    ChatFrameUtil.InsertLink = function(l)
+        if MacroFrameText:HasFocus() then MacroFrameText:Insert(l) return true end
+        return insert(l)
+    end
+    T.truthy(DUI.InsertLink(link))
+    T.eq(into, link, "into the macro, not the chat")
+    macro:ClearFocus()
+    _G.MacroFrameText = nil
+    _G.IsModifiedClick, _G.HandleModifiedItemClick = was[1], was[2]
+    chat.done(); clear()
+end)
+
 T.test("pad chat: sharing with a mouse and no box open picks a channel too, never opening the game's box", function()
     local DUI = stub.Load()
     controller(false)

@@ -94,9 +94,8 @@ function Currency.ModifiedClick(item)
     if not c or c.header then return false end
     local C = C_CurrencyInfo
     if IsModifiedClick("CHATLINK") then
-        local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
         local link = type(C.GetCurrencyListLink) == "function" and C.GetCurrencyListLink(c.index) or nil
-        if link and type(insert) == "function" and insert(link) then return true end
+        if link and DUI.InsertLink(link) then return true end
     end
     if IsModifiedClick("TOKENWATCHTOGGLE") then
         Currency.SetWatched(c, not c.backpack)
