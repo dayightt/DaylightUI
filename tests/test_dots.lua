@@ -559,6 +559,46 @@ T.test("dots: with GUIDs hidden, a hit on your target's target asks no plate", f
     _G.C_NamePlate = nil
 end)
 
+T.test("dots: with GUIDs hidden, a hit on an arena token asks no plate", function()
+    local _, Dots = world()
+    hiddenGUIDs()
+    stub.units.arena2 = stub.units.target
+    cast(COR)
+    tick(3)
+    local before, errors = Dots.Left("target"), #stub.errors
+    T.noerror(function()
+        stub.FireEvent("UNIT_COMBAT", "arena2", "WOUND", "", stub.Secret(9), SHADOW)
+    end)
+    T.isnil(Dots.KeyOf("arena2"), "an arena token can't be told apart")
+    T.eq(Dots.Left("target"), before, "the hit is dropped")
+    T.eq(#stub.errors, errors, tostring(stub.errors[errors + 1]))
+    stub.units.arena2 = nil
+    stub.SetRestriction("Map", false)
+    _G.C_NamePlate = nil
+end)
+
+T.test("dots: with GUIDs hidden, a token the plate lookup refuses is reported and dropped", function()
+    local _, Dots = world()
+    hiddenGUIDs()
+    _G.C_NamePlate = { GetNamePlateForUnit = function(unit)
+        if unit == "boss1" then error("bad argument #1 to 'get' (unit token not allowed)", 2) end
+    end }
+    stub.units.boss1 = stub.units.target
+    cast(COR)
+    tick(3)
+    local before, errors = Dots.Left("target"), #stub.errors
+    T.noerror(function()
+        stub.FireEvent("UNIT_COMBAT", "boss1", "WOUND", "", stub.Secret(9), SHADOW)
+    end)
+    T.eq(Dots.Left("target"), before, "the hit is dropped")
+    T.eq(#stub.errors, errors + 1, "the refusal is reported once")
+    T.truthy(tostring(stub.errors[errors + 1]):find("unit token not allowed", 1, true))
+    T.isnil(Dots.KeyOf("boss1"))
+    stub.units.boss1 = nil
+    stub.SetRestriction("Map", false)
+    _G.C_NamePlate = nil
+end)
+
 T.test("dots: a recast that misses keeps the one still running", function()
     local _, Dots = world()
     cast(COR)
