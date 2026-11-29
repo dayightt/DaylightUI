@@ -45,10 +45,10 @@ local function paintColor(key, label, modeLabel)
              hidden = function(get) return get("colors." .. key .. "Mode") ~= "custom" end }
 end
 
--- Questie's own tracker picked (Use Daylight UI's quest tracker off): the
--- tracker rows have nothing to change.
+-- Use Daylight UI's quest tracker off (the game's or Questie's shows instead):
+-- the tracker rows have nothing to change.
 local function questieTracker(get)
-    return get("tracker") == false and ns.Bridge ~= nil and ns.Bridge.Loaded() == true
+    return get("tracker") == false
 end
 
 -- Quest box background opacity: the general window opacity or its own.
@@ -98,8 +98,7 @@ ns.OPTIONS = { pages = {
         } },
         { label = "Behavior", items = {
             { type = "toggle", key = "tracker", label = "Use Daylight UI's quest tracker",
-              desc = "Questie is on: when off, Questie's own tracker shows instead and the tracker rows on this page do nothing. Daylight UI's journal, marker and arrow stay either way.",
-              hidden = function() return not (ns.Bridge and ns.Bridge.Loaded()) end },
+              desc = "When off, the game's own quest tracker shows instead (Questie's, with Questie on) and the tracker rows on this page do nothing. Daylight UI's journal, marker and arrow stay either way. Without Questie the change shows after a reload." },
             { type = "dropdown", key = "filter", label = "Quests to show", values = FILTERS, order = { "all", "zone", "log" },
               desc = "Every tracked quest, only the zone you're in, or every quest in your log without tracking them. The controls over the list switch the first two." },
             { type = "toggle", key = "filterRow", label = "Filter under the title",

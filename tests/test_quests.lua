@@ -58,6 +58,55 @@ T.test("quests: with Kaliel's Tracker loaded ours stays off", function()
     T.eq(ObjectiveTrackerManager.AddContainer, QW.originals.AddContainer, "the game's tracker left alone")
 end)
 
+-- The profile's `tracker` switch saved off, the way a player leaves it.
+local function savedOff()
+    load()
+    local saved = _G.DaylightUIDB
+    local p = saved.profileData[DaylightUI.DB.ActiveName()]
+    p.modules = p.modules or {}
+    p.modules.Quests = p.modules.Quests or {}
+    p.modules.Quests.tracker = false
+    return saved
+end
+
+T.test("quests: the tracker switched off leaves the game's tracker alone", function()
+    local saved = savedOff()
+    local _, ns = load(nil, { before = function() _G.DaylightUIDB = saved end })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.falsy(ns.Blizzard.starved, "the game's tracker starts")
+    T.eq(ObjectiveTrackerManager.AddContainer, QW.originals.AddContainer, "its setup left alone")
+    T.falsy(DaylightUI.questsOwnTracker, "the info panel places the game's tracker")
+    T.falsy(_G.DaylightUIQuestTracker and DaylightUIQuestTracker:IsShown(), "ours not built")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    T.eq(ObjectiveTrackerFrame:GetAlpha(), 1, "the game's tracker stays visible")
+end)
+
+-- Questie loads after this addon: its tracker is the one the switch picked,
+-- so the game's still steps aside before it starts.
+T.test("quests: the tracker switched off, Questie loading later still stops the game's", function()
+    local saved = savedOff()
+    local _, ns = load(nil, { before = function() _G.DaylightUIDB = saved end })
+    T.falsy(ns.Blizzard.starved)
+    stub.loadedAddOns.Questie = true
+    stub.FireEvent("ADDON_LOADED", "Questie")
+    T.eq(ns.Blizzard.starved, true, "Questie's tracker replaces the game's")
+    stub.loadedAddOns.Questie = nil
+end)
+
+T.test("quests: the tracker switch shows without Questie", function()
+    load()
+    local item
+    for _, page in ipairs(DaylightUI:GetModule("Quests").options.pages) do
+        for _, g in ipairs(page.groups or {}) do
+            for _, it in ipairs(g.items or {}) do
+                if it.key == "tracker" then item = it end
+            end
+        end
+    end
+    T.truthy(item, "the switch exists")
+    T.falsy(type(item.hidden) == "function" and item.hidden(function() end), "shown without Questie")
+end)
+
 local function snap(spec)
     local _, ns = load(spec)
     return ns.Data.Snapshot(), ns
@@ -3125,7 +3174,7 @@ T.test("choice: Questie's tracker, the journal's tooltip still works", function(
     _G.Questie = nil
 end)
 
-T.test("choice: without Questie no switch", function()
+T.test("choice: without Questie no question, and the switch waits for a reload", function()
     local _, ns = load({ quests = {} })
     stub.RunTimers()
     T.falsy(choiceShown(), "nothing asked")
@@ -3137,10 +3186,14 @@ T.test("choice: without Questie no switch", function()
         end
     end
     T.truthy(item, "the switch is in the options")
-    T.truthy(item.hidden and item.hidden(), "hidden without Questie")
-    -- Even set off (a profile from a PC with Questie), ours still draws.
+    -- Set off, ours keeps drawing until the reload hands over to the game's.
+    local asked
+    local was = DaylightUI.EditMode.AskReload
+    DaylightUI.EditMode.AskReload = function(text) asked = text end
     DaylightUI:Set("Quests", "tracker", false)
-    T.eq(ns.Tracker.Wanted(), true, "no Questie: ours is the only tracker")
+    DaylightUI.EditMode.AskReload = was
+    T.eq(ns.Tracker.Wanted(), true, "the game's tracker can't start before a reload")
+    T.truthy(asked, "asks for the reload")
 end)
 
 -- ---------------------------------------------------------------------

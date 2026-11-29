@@ -75,8 +75,43 @@ function B.Mute()
     mute(QuestTimerFrame)
 end
 
-if B.ENABLED then B.Starve() end
+-- The profile's "Use Daylight UI's quest tracker" switch, read from the saved
+-- settings themselves: the game's tracker must be stopped while addons load,
+-- before the module's settings are ready. Only a saved false counts.
+function B.SwitchedOff()
+    local DB = DUI.DB
+    if type(DB) ~= "table" or type(DB.Root) ~= "function" then return false end
+    DB.Root()
+    local p = DB.Active()
+    local q = type(p) == "table" and type(p.modules) == "table" and p.modules.Quests
+    return type(q) == "table" and q.tracker == false
+end
+
+local function questieLoaded()
+    local loaded = C_AddOns and C_AddOns.IsAddOnLoaded
+    return type(loaded) == "function" and loaded("Questie") == true
+end
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
-events:SetScript("OnEvent", function() B.Mute() end)
+events:SetScript("OnEvent", function(_, event, name)
+    if event == "ADDON_LOADED" then
+        -- Switched off with Questie on means Questie's tracker, so the game's
+        -- still steps aside. ADDON_LOADED comes before the game sets its tracker up.
+        if name == "Questie" then
+            events:UnregisterEvent("ADDON_LOADED")
+            B.Starve()
+        end
+        return
+    end
+    B.Mute()
+end)
+
+-- Switched off without Questie: the game's own tracker runs untouched.
+if B.ENABLED then
+    if not B.SwitchedOff() or questieLoaded() then
+        B.Starve()
+    else
+        events:RegisterEvent("ADDON_LOADED")
+    end
+end

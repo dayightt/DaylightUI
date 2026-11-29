@@ -60,8 +60,13 @@ DaylightUI:RegisterModule("Quests", {
             DaylightUI.Fire("QuestMapsChanged")
             -- Questie only builds its tracker while loading (its own toggle reloads too),
             -- so switching to it needs a reload. Switching back doesn't.
-            if DaylightUI:Get("Quests", "tracker") == false and ns.Bridge and ns.Bridge.Loaded() then
-                DaylightUI.EditMode.AskReload(DaylightUI.L["Questie's tracker shows after a reload. Reload now?"])
+            if ns.Bridge and ns.Bridge.Loaded() then
+                if DaylightUI:Get("Quests", "tracker") == false then
+                    DaylightUI.EditMode.AskReload(DaylightUI.L["Questie's tracker shows after a reload. Reload now?"])
+                end
+            else
+                -- The game sets its tracker up once, at login: either way needs a reload.
+                DaylightUI.EditMode.AskReload(DaylightUI.L["The quest tracker changes after a reload. Reload now?"])
             end
             return
         end
