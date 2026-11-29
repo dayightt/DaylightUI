@@ -2879,6 +2879,16 @@ T.test("character header: your title with your name, before or after it as the g
     T.eq(ns.window.nameText:GetText(), me, "no title: the name alone")
 end)
 
+-- Some titles have no leading space from GetTitleName though they go after
+-- the name ("of the Gelkis"): the game's own name line still puts them there.
+T.test("character header: a title after the name with no leading space stays after it", function()
+    local DUI, ns = load({ titles = { { name = "of the Gelkis", known = true, format = "%s of the Gelkis" } }, title = 1 })
+    DUI:Set("general", "lastNames.character", false)
+    ToggleCharacter("PaperDollFrame")
+    ns.Follow.Tick()
+    T.eq(ns.window.nameText:GetText(), UnitName("player") .. " of the Gelkis")
+end)
+
 T.test("character header: your first and last name, on its own switch", function()
     local DUI, ns = load()
     stub.units.player = stub.units.player or { name = UnitName("player") }

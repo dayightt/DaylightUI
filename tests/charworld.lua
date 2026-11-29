@@ -332,6 +332,17 @@ local function installModelAndMenus()
     _G.IsTitleKnown = function(i) return titles[i] ~= nil and titles[i].known == true end
     _G.GetTitleName = function(i) return titles[i] and titles[i].name end
     _G.GetCurrentTitle = function() return S().title or 0 end
+    -- The game's own name line (CharacterFrame's title): the title's side
+    -- comes from its "%s" in the game's data, which a title may carry as
+    -- `format`; GetTitleName alone doesn't always say it with a space.
+    _G.UnitPVPName = function(unit)
+        local name = UnitName(unit)
+        local t = unit == "player" and titles[S().title or 0]
+        if not t then return name end
+        if t.format then return (string.gsub(t.format, "%%s", name)) end
+        if string.sub(t.name, 1, 1) == " " then return name .. t.name end
+        return t.name .. name
+    end
     -- Only the game's own code may change your title: from addon code the
     -- client refuses it (ADDON_ACTION_BLOCKED "SetCurrentTitle()", seen in game).
     _G.SetCurrentTitle = function(i)

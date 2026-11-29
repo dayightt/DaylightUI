@@ -35,16 +35,26 @@ function Menus.TitleList()
     return keys, values, (type(cur) == "number" and cur > 0) and tostring(cur) or Menus.NONE
 end
 
--- Your name with the title you wear, the way the game shows it. The game's
--- title text has a space on the side your name goes ("Private " or " the
--- Explorer").
+-- Your name with the title you wear, the way the game shows it. The side
+-- comes from the game's own name line (UnitPVPName, what its character frame
+-- shows): some titles that go after the name ("of the Gelkis") come from
+-- GetTitleName without the leading space the older ones have.
+local function titleFirst(title)
+    local pvp = type(UnitPVPName) == "function" and UnitPVPName("player") or nil
+    if type(pvp) == "string" and not (issecretvalue and issecretvalue(pvp)) then
+        local at = string.find(pvp, title, 1, true)
+        if at then return at == 1 end
+    end
+    return string.sub(title, 1, 1) ~= " "
+end
+
 function Menus.WithTitle(name)
     local cur = type(GetCurrentTitle) == "function" and GetCurrentTitle() or 0
     if type(name) ~= "string" or type(cur) ~= "number" or cur <= 0 then return name end
     local title = GetTitleName(cur)
     if type(title) ~= "string" or trim(title) == "" then return name end
-    if string.sub(title, 1, 1) == " " then return name .. " " .. trim(title) end
-    return trim(title) .. " " .. name
+    if titleFirst(title) then return trim(title) .. " " .. name end
+    return name .. " " .. trim(title)
 end
 
 -- The /settitle line for a choice, or nil when the game has no such command.
