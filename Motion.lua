@@ -619,6 +619,67 @@ function Motion.EdgeRun(frame, opts)
     return run
 end
 
+-- A soft light that glides from one end of a frame to the other and back for
+-- as long as it's on, along the frame's longer side. The client moves it (a
+-- bouncing Translation), so no Lua runs while it goes, and it can sit in a
+-- frame whose alpha the client sets from a secret flag. With motion off it
+-- rests in the middle.
+--   local shuttle = Motion.Shuttle(frame, { time = 1.2 })
+--   shuttle.Set(true, { r, g, b })
+--   shuttle.Set(false)
+Motion.SHUTTLE_TIME = Motion.SLOW * 3   -- seconds from one end to the other
+Motion.SHUTTLE_LENGTH = 0.35            -- the light's length, as a share of the frame's
+function Motion.Shuttle(frame, opts)
+    opts = opts or {}
+    local shuttle = {}
+    local light = frame:CreateTexture(nil, "OVERLAY", nil, 6)
+    light:SetTexture(DUI.MEDIA .. "glow.png")
+    light:SetBlendMode("ADD")
+    light:Hide()
+    local g = light:CreateAnimationGroup()
+    g:SetLooping("BOUNCE")
+    local move = g:CreateAnimation("Translation")
+    move:SetSmoothing("IN_OUT")
+    shuttle.light, shuttle.group = light, g
+    function shuttle.Set(on, color)
+        if not on then
+            g:Stop()
+            light:Hide()
+            shuttle.on = nil
+            return
+        end
+        if color then light:SetVertexColor(color[1], color[2], color[3]) end
+        light:SetAlpha(opts.alpha or 1)
+        light:Show()
+        local w, h = frame:GetWidth() or 0, frame:GetHeight() or 0
+        local upright = h > w
+        local long, short = upright and h or w, upright and w or h
+        local len = math.max(long * (opts.length or Motion.SHUTTLE_LENGTH), short)
+        if upright then light:SetSize(short, len) else light:SetSize(len, short) end
+        light:ClearAllPoints()
+        if not Motion.On() or long <= 0 then
+            g:Stop()
+            light:SetPoint("CENTER", frame, "CENTER", 0, 0)
+            shuttle.on = true
+            return
+        end
+        if shuttle.on and g:IsPlaying() and shuttle.w == w and shuttle.h == h then return end
+        shuttle.on, shuttle.w, shuttle.h = true, w, h
+        g:Stop()
+        local travel = long - len
+        if upright then
+            light:SetPoint("TOP", frame, "TOP", 0, 0)
+            move:SetOffset(0, -travel)
+        else
+            light:SetPoint("LEFT", frame, "LEFT", 0, 0)
+            move:SetOffset(travel, 0)
+        end
+        move:SetDuration(opts.time or Motion.SHUTTLE_TIME)
+        g:Play()
+    end
+    return shuttle
+end
+
 -- Sliders: something tucked away (p 0) coming out (p 1) and back, eased in and
 -- out, turning around from wherever it is if the goal changes partway.
 -- apply(sl) places it where p says, done(sl) runs on arrival. Each slider has

@@ -730,9 +730,10 @@ UF.PREDICTION = {
     heals = { color = { 0.55, 0.95, 0.6 }, alpha = 0.5 },
     ownHeals = { color = { 0.5, 1, 0 }, alpha = 0.5 },           -- the healer role's green
     absorbs = { color = { 0.85, 0.92, 1.0 }, alpha = 0.55 },     -- the overshield's stripes, the same way
-    -- Style.INK.BAD. The game's shield stripes are blue art that a color can't
-    -- tint, so heal absorbs wear Daylight UI's white stripes, which take any.
-    healAbsorbs = { color = { 0.93, 0.36, 0.30 }, alpha = 0.55, stripes = DUI.MEDIA .. "exec-stripes.png" },
+    -- The game's shield stripes are blue art that a color can't tint, so heal
+    -- absorbs wear Daylight UI's white stripes, which take any.
+    healAbsorbs = { color = { Style.INK.BAD[1], Style.INK.BAD[2], Style.INK.BAD[3] }, alpha = 0.55,
+                    stripes = DUI.MEDIA .. "exec-stripes.png" },
 }
 -- An overshield: a shield bigger than the missing health. The part that doesn't
 -- fit runs back over the health from the frame's end, striped like any shield,
@@ -3264,18 +3265,32 @@ function UF.CreateOvershield(f)
     f.overshield = o
 end
 
--- The Overshield glow on (a plain true, or the client's secret flag, which the
--- overshield's alpha already follows) or off. Only a change calls the glow.
+-- The Overshield glow: the picked style on a plain true, nothing on a plain
+-- false. A secret flag can't tell, so the client-run light (Motion.Shuttle) goes
+-- on instead: it costs no Lua, and the overshield's alpha, set from the flag,
+-- shows it only with a shield. Only a change calls either.
 local function overshieldLight(f, over)
     local o = f.overshield
-    local want = f.overshieldLight ~= nil and (isSecret(over) or over == true)
-    if f.overshieldLit == want then return end
-    f.overshieldLit = want
-    local W = DUI.Widgets
-    if not want then return W.GlowAround(o.light, false) end
+    local mode = "off"
+    if f.overshieldLight ~= nil and DUI.Motion.On() then
+        if isSecret(over) then mode = "client" elseif over == true then mode = "glow" end
+    end
+    if f.overshieldLit == mode then return end
+    f.overshieldLit = mode
     local k = f.overshieldLightColor
-    W.GlowAround(o.light, true, { style = f.overshieldLight, frame = o.light, parent = o.light, layer = "OVERLAY",
-        sub = 7, inset = 0, thick = Pixel.Px(o.light, UF.OVERSHIELD.lightPx), lo = { k[1], k[2], k[3] } })
+    if mode == "glow" then
+        DUI.Widgets.GlowAround(o.light, true, { style = f.overshieldLight, frame = o.light, parent = o.light,
+            layer = "OVERLAY", sub = 7, inset = 0, thick = Pixel.Px(o.light, UF.OVERSHIELD.lightPx),
+            lo = { k[1], k[2], k[3] } })
+    else
+        DUI.Widgets.GlowAround(o.light, false)
+    end
+    if mode == "client" then
+        o.shuttle = o.shuttle or DUI.Motion.Shuttle(o.light)
+        o.shuttle.Set(true, k)
+    elseif o.shuttle then
+        o.shuttle.Set(false)
+    end
 end
 
 -- Health filling bottom to top (fillVertical): heals and shields stack upward
@@ -3646,17 +3661,21 @@ function UF.Absorbs(f, u, calc)
 end
 
 -- The incoming heal, capped at UF.HEAL_OVERFLOW, and 0 for others. With your
--- heals apart: yours, then everyone else's. May be secret, so they only go to
--- the bars. Without the calculator, the whole heal.
+-- heals apart: yours, then everyone else's, and with no split to be had the
+-- whole heal as everyone else's. May be secret, so they only go to the bars.
+-- Without the calculator, the whole heal.
 function UF.Heals(f, u, calc)
+    local all
     if calc and calc.GetIncomingHeals then
         local fits, mine, others = calc:GetIncomingHeals()
         if type(fits) ~= "nil" then
             if f.splitHeals and type(mine) ~= "nil" and type(others) ~= "nil" then return mine, others end
-            return fits, 0
+            all = fits
         end
     end
-    return amount(UnitGetIncomingHeals, u), 0
+    if type(all) == "nil" then all = amount(UnitGetIncomingHeals, u) end
+    if f.splitHeals then return 0, all end
+    return all, 0
 end
 
 -- The heal absorb left after incoming heals, held to the health. May be

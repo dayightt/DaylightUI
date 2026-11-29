@@ -1191,11 +1191,21 @@ T.test("overshield glow: None by default; a style lights the overshield's end on
     UF.UpdatePrediction(f)
     settle()
     T.falsy(light.glowDriver:IsShown(), "gone once the shield fits")
-    -- In a fight the flag is secret: the glow runs and the overshield's alpha gates it.
+    -- In a fight the flag is secret: no Lua glow, but the client-run light,
+    -- which the overshield's alpha shows only with a shield.
     over = stub.Secret(true)
     UF.UpdatePrediction(f)
-    T.truthy(light.glowDriver:IsShown())
+    settle()
+    T.falsy(light.glowDriver:IsShown(), "no per-frame glow on a secret flag")
+    local sh = f.overshield.shuttle
+    T.truthy(sh and sh.light:IsShown() and sh.group:IsPlaying(), "the client moves its light")
+    T.eq(sh.group.__looping, "BOUNCE")
+    T.eq(sh.light:GetParent(), light)
     T.eq(f.overshield.__alphaFromBoolean[1], over)
+    over = true
+    UF.UpdatePrediction(f)
+    T.falsy(sh.light:IsShown(), "a plain flag again: the picked glow, not the client light")
+    T.truthy(light.glowDriver:IsShown())
     -- Motion off keeps it away.
     over = false
     UF.UpdatePrediction(f)
@@ -1207,6 +1217,29 @@ T.test("overshield glow: None by default; a style lights the overshield's end on
     T.falsy(light.glowDriver:IsShown(), "motion off: no glow")
     DaylightUI:Set("general", "motion", true)
     _G.CreateUnitHealPredictionCalculator, _G.UnitGetDetailedHealPrediction = nil, nil
+    UF.ConfigureColors(nil)
+end)
+
+T.test("your heals apart, with no split from the calculator: every heal goes to everyone else's bar", function()
+    local f, ns = make(TARGET, TCFG)
+    local UF = ns.UF
+    _G.Enum.UnitDamageAbsorbClampMode = { MissingHealth = 0 }
+    _G.CreateUnitHealPredictionCalculator = function()
+        return { SetDamageAbsorbClampMode = function() end, GetIncomingHeals = function() return 14 end,
+                 GetDamageAbsorbs = function() return 0, false end }
+    end
+    _G.UnitGetDetailedHealPrediction = function() end
+    stub.units.target = healUnit()
+    UF.ConfigureColors({ ownHealPaint = "custom" })
+    UF.LayoutPrediction(f)
+    UF.UpdatePrediction(f)
+    T.eq(f.heals.__value, 0, "none painted as yours")
+    T.eq(f.healsOther.__value, 14)
+    _G.CreateUnitHealPredictionCalculator, _G.UnitGetDetailedHealPrediction = nil, nil
+    f.healCalc = nil
+    UF.UpdatePrediction(f)
+    T.eq(f.heals.__value, 0, "no calculator: the same")
+    T.eq(stub.Plain(f.healsOther.__value), stub.units.target.incoming)
     UF.ConfigureColors(nil)
 end)
 

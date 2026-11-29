@@ -131,6 +131,24 @@ T.test("idle in a fight with meter windows out: no new per-frame work, within th
     stub.SetGroup(false)
 end)
 
+-- In a fight the overshield flag can be secret, so whether there's a shield
+-- can't be told. An Overshield glow then has to cost nothing per frame.
+T.test("idle in a fight with an Overshield glow and a secret overshield flag: no new per-frame work", function()
+    local DUI = stub.Load(ALL)
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    DUI:Set("UnitFrames", "colors.overshieldGlow", "circle")
+    settle()
+    stub.HealCalc()
+    stub.SetUnits({ player = stub.units.player,
+                    target = { name = "Defias Thug", health = 800, maxHealth = 1000, reaction = 2, level = 20, absorbs = 500 } })
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    stub.EnterCombat()
+    stub.FireEvent("UNIT_ABSORB_AMOUNT_CHANGED", "target")
+    stub.FireEvent("UNIT_ABSORB_AMOUNT_CHANGED", "player")
+    settle()
+    check("fight")
+end)
+
 T.test("no ticker runs faster than the fade's 0.1 s", function()
     stub.Load(ALL)
     stub.FireEvent("PLAYER_ENTERING_WORLD")
