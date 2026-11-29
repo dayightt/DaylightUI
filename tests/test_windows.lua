@@ -1247,6 +1247,117 @@ T.test("windows: pick: motion off lands at once, the same end as with it on", fu
     T.falsy(rows()[1].pick:IsShown())
 end)
 
+-- Header tabs: the underline stretches from the old tab to the new one, the
+-- same move as a picked row. Each tab's line rests on b.lineRest; the fake game
+-- lays nothing out, so each rest spot says where it is (tab i at x = 100 * i).
+local function tabWindow(n)
+    local DUI = stub.Load()
+    local Win = DUI.Win
+    local f = Win.New({ name = "DaylightUIGlideTabs", w = 600, h = 300 })
+    local list = {}
+    for i = 1, n do list[i] = { id = "t" .. i, text = "Tab " .. i } end
+    Win.Tabs(f, list, function() end)
+    f.GetTop = function() return 0 end
+    f.GetLeft = function() return 0 end
+    for i, b in ipairs(f.tabs) do
+        local rest = b.lineRest
+        rest.GetTop = function() return -22 end
+        rest.GetBottom = function() return -24 end
+        rest.GetLeft = function() return 100 * i end
+        rest.GetRight = function() return 100 * i + 60 end
+    end
+    f:Show()
+    Win.PickTab(f, "t1")
+    local function run(t)
+        for _ = 1, math.floor(t / 0.02 + 0.5) do stub.RunOnUpdate(DUI.Motion.Driver(), 0.02) end
+    end
+    return DUI, f, run
+end
+
+local function near(a, b) return math.abs(a - b) < 0.01 end
+
+T.test("windows: tabs: a click on another tab stretches the line there from the old tab", function()
+    local DUI, f, run = tabWindow(4)
+    local one, three = f.tabs[1], f.tabs[3]
+    T.eq(one.line:GetPoint(1), "ALL", "the first pick sits still")
+    three:Click()
+    T.truthy(three.line:IsShown()); T.falsy(one.line:IsShown())
+    local p, rel, _, x = three.line:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, three.lineRest)
+    T.eq(x, -200, "it starts under tab 1, 200 px to the left")
+    T.truthy(DUI.Motion.Stretching(three.line) ~= nil, "and is moving")
+    run(0.3)
+    T.eq(three.line:GetPoint(1), "ALL", "settled under tab 3")
+    -- Back to the left: the new tab comes before the old one in the loop, so the
+    -- old line is still showing when the new one reads where it was.
+    f.tabs[2]:Click()
+    local _, _, _, x2 = f.tabs[2].line:GetPoint(1)
+    T.eq(x2, 100, "starts under tab 3, to the right")
+end)
+
+T.test("windows: tabs: a picked tab dragged to another spot glides from where it is now", function()
+    local _, f = tabWindow(4)
+    f.tabs[1].lineRest.GetLeft = function() return 500 end
+    f.tabs[1].lineRest.GetRight = function() return 560 end
+    f.tabs[3]:Click()
+    local _, _, _, x = f.tabs[3].line:GetPoint(1)
+    T.eq(x, 200, "from tab 1's new spot, right of tab 3")
+end)
+
+T.test("windows: tabs: a click mid-glide carries on from where the line is", function()
+    local _, f, run = tabWindow(4)
+    f.tabs[4]:Click()
+    run(0.04)
+    f.tabs[2]:Click()
+    local _, _, _, x = f.tabs[2].line:GetPoint(1)
+    T.truthy(x > -100 and x < 200, "between tab 1 and tab 4, not tab 4's own spot: " .. x)
+    run(0.3)
+    for i, b in ipairs(f.tabs) do T.eq(b.line:IsShown(), i == 2, "only tab 2's line: " .. i) end
+end)
+
+T.test("windows: tabs: the label eases into the accent and the old one back to tan", function()
+    local DUI, f, run = tabWindow(3)
+    local Style = DUI.Style
+    local ar, ag, ab = Style.Accent()
+    local tan = Style.INK.LABEL
+    f.tabs[2]:Click()
+    local r = f.tabs[2].text:GetTextColor()
+    T.falsy(near(r, ar), "not the accent on the first frame")
+    run(0.3)
+    local r2, g2, b2 = f.tabs[2].text:GetTextColor()
+    T.truthy(near(r2, ar) and near(g2, ag) and near(b2, ab), "the accent once it lands")
+    local r1 = f.tabs[1].text:GetTextColor()
+    T.truthy(near(r1, tan[1]), "the old tab back to tan")
+end)
+
+T.test("windows: tabs: a hidden window, the first pick and motion off land at once", function()
+    local DUI, f = tabWindow(3)
+    f:Hide()
+    DUI.Win.PickTab(f, "t3")
+    T.eq(f.tabs[3].line:GetPoint(1), "ALL", "no glide nobody sees")
+    f:Show()
+    DUI.DB.General().motion = false
+    f.tabs[1]:Click()
+    T.eq(f.tabs[1].line:GetPoint(1), "ALL")
+    local r = f.tabs[1].text:GetTextColor()
+    T.truthy(near(r, (DUI.Style.Accent())), "motion off: the accent at once")
+end)
+
+T.test("windows: tabs: a pick writes nothing on the frame the tabs sit on (the game's windows)", function()
+    local DUI = stub.Load()
+    local host = CreateFrame("Frame", nil, UIParent)
+    local looks = {}
+    for i = 1, 2 do
+        local tab = CreateFrame("Button", nil, host)
+        local label = tab:CreateFontString(nil, "ARTWORK")
+        looks[i] = DUI.Widgets.TabLook(tab, {}, label, { under = 4, quiet = true })
+    end
+    looks[1].Pick(true)
+    looks[1].Pick(false, true)
+    looks[2].Pick(true, true)
+    T.isnil(rawget(host, "__duiPick"), "the remembered pick lives in Daylight UI's own table")
+end)
+
 T.test("windows: pick: the picked line has its 2 px accent edge, gone when unpicked", function()
     local DUI, _, rows = pickList(3)
     local lines = rows()

@@ -21,7 +21,7 @@ DUI.PatchNotes = {
         { "Auction House", "Drop an item from your bags on the window to sell it, right-clicks in the game's own bags work too, Tab moves between the boxes, and selling several pieces of gear counts them and can be stopped" },
         { "Auction House", "Post turns off and says why when you can't pay the deposit, a soft sound plays when a purchase or post goes through, opening no longer plays two sounds, filters and sorting are kept after a reload, and holding Ctrl over an item shows the try-on cursor" },
     }, changed = {
-        { "Windows", "Smoother everywhere: the highlight slides to the row you pick, counts like quest kills and free bag slots roll to their new number, new titles lift in, and settings that appear open up gently" },
+        { "Windows", "Smoother everywhere: the highlight slides to the row you pick, a tab's underline slides over to the tab you click, counts like quest kills and free bag slots roll to their new number, new titles lift in, and settings that appear open up gently" },
     } },
     { version = "2.4.5", date = "2026-11-28", summary = "Border and shadow colors everywhere, a play area for ultrawide screens, every totem set at once, raid pets, and a batch of fixes.", new = {
         { "General", "Pick border and shadow colors for every Daylight UI window, panel and frame, all at once or each on its own (General > Appearance > Borders and shadows)" },

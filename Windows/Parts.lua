@@ -856,14 +856,22 @@ end
 -- callers unpick the old row and pick the new one in the same moment, in either order.
 Parts.PICK_CARRY = 0.12
 
+-- The last pick under each parent, kept here rather than on the parent: tabs
+-- restyled on the game's own windows share this, and nothing is written on a
+-- game frame.
+local pickMem = setmetatable({}, { __mode = "k" })
+function Parts.PickMemory(parent) return pickMem[parent] end
+
 -- The one place a picked wash shows or hides. b is the row (or tile), tex its
 -- wash, key who the row is (the same thing picked again after a refill rides its
 -- row instead of traveling). The parent remembers the last pick and where it
 -- was, so a pick of another row stretches the wash there from the old spot
 -- (Motion.Stretch). A hidden list, a first pick or a pick long after the last
 -- one went shows at once. still: shown or hidden in place and not remembered (a
--- list where several rows are picked at once).
-function Parts.PickWash(b, tex, on, key, still)
+-- list where several rows are picked at once). home: where tex rests when it
+-- isn't the whole row (a tab's underline), b's parent still says which picks
+-- belong together.
+function Parts.PickWash(b, tex, on, key, still, home)
     local M = DUI.Motion
     if still and on then
         -- Already shown (maybe still traveling here as the list's own pick): leave it be.
@@ -871,8 +879,9 @@ function Parts.PickWash(b, tex, on, key, still)
         return
     end
     local parent = b:GetParent()
-    local mem = parent and parent.__duiPick
+    local mem = parent and pickMem[parent]
     local now = type(GetTime) == "function" and GetTime() or 0
+    home = home or b
     if not on then
         if mem and mem.tex == tex then
             -- Keep where it is drawn now, so a pick in the same moment carries on from there.
@@ -888,8 +897,8 @@ function Parts.PickWash(b, tex, on, key, still)
         return
     end
     if not parent then tex:Show(); return end
-    if not mem then mem = {}; parent.__duiPick = mem end
-    local t, bo, l, r = rectIn(b, parent)
+    if not mem then mem = {}; pickMem[parent] = mem end
+    local t, bo, l, r = rectIn(home, parent)
     local from
     if t and mem.rect and mem.key ~= nil and mem.key ~= key and parent:IsVisible() then
         local old = mem.tex
@@ -909,7 +918,7 @@ function Parts.PickWash(b, tex, on, key, still)
     mem.rect = t and { t, bo, l, r } or nil
     tex:Show()
     if from then
-        M.Stretch(tex, b, from[1] - t, from[2] - bo, from[3] - l, from[4] - r)
+        M.Stretch(tex, home, from[1] - t, from[2] - bo, from[3] - l, from[4] - r)
     else
         M.StretchLand(tex)
     end
@@ -1499,7 +1508,7 @@ function Table:Draw()
     end
     -- The picked row scrolled out of view: its frame went to another row, so note
     -- where the row is now for the next pick to travel from.
-    local mem, p = self.view.__duiPick, self.picked
+    local mem, p = pickMem[self.view], self.picked
     if mem and p and self.rows[p] and mem.key == self.rows[p] and not self.shown[p] then
         local top = -(self.tops[p] - at)
         mem.rect = { top, top - self:RowHeight(p), 0, w }

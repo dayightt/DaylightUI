@@ -229,6 +229,11 @@ function Win.PickTab(f, id)
     if not f.tabs then return end
     local was = f.tab
     f.tab = id
+    -- The picked tab may have moved since its pick (dragged to another spot, refit
+    -- to a wider font): note where it is now, so the line travels from there.
+    for _, b in ipairs(f.tabs) do
+        if b.id == was and was ~= id then b.Pick(true) end
+    end
     for _, b in ipairs(f.tabs) do b.Pick(b.id == id, was ~= nil) end
 end
 

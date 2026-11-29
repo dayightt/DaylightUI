@@ -1777,35 +1777,79 @@ function W.TabLook(b, s, text, opts)
     opts = opts or {}
     s.text = text
     local inset = opts.inset or 0
+    -- Where the line rests (it draws nothing). The line itself sits on it, and
+    -- leaves it only while it travels from another tab or grows in.
+    s.lineRest = b:CreateTexture(nil, "ARTWORK")
+    s.lineRest:SetHeight(2)
+    s.lineRest:SetAlpha(0)
+    if opts.under then s.lineRest:SetPoint("TOP", text, "BOTTOM", 0, -opts.under)
+    else s.lineRest:SetPoint("BOTTOM", b, "BOTTOM", inset / 2, 0) end
     s.line = b:CreateTexture(nil, "ARTWORK")
     s.line:SetTexture(WHITE)
-    s.line:SetHeight(2)
-    if opts.under then s.line:SetPoint("TOP", text, "BOTTOM", 0, -opts.under)
-    else s.line:SetPoint("BOTTOM", b, "BOTTOM", inset / 2, 0) end
+    s.line:SetAllPoints(s.lineRest)
     s.line:Hide()
+    s.litKey, s.growKey = {}, {}
     local function full() return math.max(0.01, (b:GetWidth() or 0) - inset) end
+    -- s.lit: 0 tan (or white under the mouse), 1 the accent; it eases between on a pick.
     function s.Paint(over)
+        s.over = over
+        local lit = s.lit or 0
         if s.off then Style.InkText(s.text, "OFF")
-        elseif s.picked then Style.InkText(s.text, "pop")
-        else Style.InkText(s.text, over and "VALUE" or "LABEL") end
-        s.line:SetShown(s.picked == true)
+        elseif lit >= 1 then Style.InkText(s.text, "pop")
+        elseif lit <= 0 then Style.InkText(s.text, over and "VALUE" or "LABEL")
+        else
+            local c = Style.INK[over and "VALUE" or "LABEL"]
+            local r, g, bl = Style.Accent()
+            s.text:SetTextColor(c[1] + (r - c[1]) * lit, c[2] + (g - c[2]) * lit, c[3] + (bl - c[3]) * lit, 1)
+        end
         if s.picked then (opts.paintLine or function(t) Style.PaintAccent(t, 1) end)(s.line) end
     end
-    -- animate: grow the line in. Used for player clicks, not refills.
+    local function rest()
+        s.line:ClearAllPoints()
+        s.line:SetAllPoints(s.lineRest)
+    end
+    -- From the middle out, p 0 to 1.
+    local function grow(p)
+        local cut = full() * (1 - p) / 2
+        s.line:ClearAllPoints()
+        s.line:SetPoint("TOPLEFT", s.lineRest, "TOPLEFT", cut, 0)
+        s.line:SetPoint("BOTTOMRIGHT", s.lineRest, "BOTTOMRIGHT", -cut, 0)
+    end
+    -- animate: a player's click. The line stretches over from the tab picked
+    -- before it (Parts.PickWash, the same move as a picked row), or grows in from
+    -- the middle when there was none; the label eases into the accent. Refills
+    -- (animate false) land at once.
     function s.Pick(on, animate)
         local was = s.picked
         s.picked = on and true or nil
-        s.Paint(b:IsMouseOver() == true)
-        if not on then return end
         local M = DUI.Motion
-        if animate and not was and M and M.On() then
-            local w = full()
-            M.Tween(s.line, 0, 1, M.FAST, function(p) s.line:SetWidth(math.max(0.01, w * p)) end)
-        elseif not was then
-            s.line:SetWidth(full())
+        local moving = animate and M and M.On() and b:IsVisible()
+        local to = on and 1 or 0
+        if moving and (s.lit or 0) ~= to then
+            M.Tween(s.litKey, s.lit or 0, to, M.FAST, function(v) s.lit = v; s.Paint(s.over) end)
+        else
+            if M then M.Tween(s.litKey, to, to, 0) end
+            s.lit = to
+        end
+        if s.growing then
+            M.Tween(s.growKey, 1, 1, 0)
+            s.growing = nil
+            rest()
+        end
+        if on then s.lineRest:SetWidth(full()) end
+        s.Paint(b:IsMouseOver() == true)
+        local Parts = DUI.Win and DUI.Win.Parts
+        if not Parts then s.line:SetShown(on == true); return end
+        Parts.PickWash(b, s.line, on == true, s, nil, s.lineRest)
+        if not on or was then return end
+        if not moving then
+            M.StretchLand(s.line)
+        elseif not M.Stretching(s.line) then
+            s.growing = true
+            M.Tween(s.growKey, 0, 1, M.FAST, grow, function() s.growing = nil; rest() end)
         end
     end
-    function s.Fit() if s.picked then s.line:SetWidth(full()) end end
+    function s.Fit() s.lineRest:SetWidth(full()) end
     if not opts.quiet then b:HookScript("OnSizeChanged", s.Fit) end
     return s
 end
