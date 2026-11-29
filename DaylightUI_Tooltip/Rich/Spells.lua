@@ -367,7 +367,12 @@ local function spellId(data)
     return type(id) == "number" and id or nil
 end
 
+-- A frame of Daylight UI's own can say which icon it shows (a trainer's row:
+-- a recipe's spell often has only the game's placeholder art, the WoW logo,
+-- while the row shows the item it makes).
 local function iconOf(tip, id)
+    local owner = tip.GetOwner and tip:GetOwner()
+    if type(owner) == "table" and owner.dluiTipIcon then return owner.dluiTipIcon end
     if id and C_Spell and type(C_Spell.GetSpellTexture) == "function" then
         local tex = plain(C_Spell.GetSpellTexture(id))
         if tex then return tex end

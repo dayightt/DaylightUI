@@ -1617,6 +1617,20 @@ T.test("rich tooltip: a spell's card, as the board lays it out", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A trainer's recipe spell often has only the game's placeholder art (the
+-- WoW logo); the row it's hovered from knows the item it makes.
+T.test("rich tooltip: a recipe hovered on a trainer shows its row's icon, not the spell's placeholder", function()
+    local _, Panel = login("rich")
+    spells()
+    local row = CreateFrame("Button", nil, UIParent)
+    row.dluiTipIcon = 134586
+    fillSpell(116, FROSTBOLT, nil, row)
+    local head = Panel.Get(GameTooltip).items[1]
+    T.eq(head.icon.art:GetTexture(), 134586)
+    fillSpell(116, FROSTBOLT)
+    T.eq(Panel.Get(GameTooltip).items[1].icon.art:GetTexture(), 135846, "anywhere else the spell's own")
+end)
+
 T.test("rich tooltip: a spell's cooldown takes the range's tile", function()
     local _, Panel = login("rich")
     spells()

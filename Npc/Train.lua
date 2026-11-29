@@ -294,6 +294,7 @@ local function tooltip(s)
     return function(b)
         if not GameTooltip then return end
         GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+        b.dluiTipIcon = s.icon   -- the item a recipe makes: its spell's own art is often a placeholder
         if sample() or not GameTooltip.SetTrainerService then
             GameTooltip:SetText(s.name)
         else
