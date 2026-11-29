@@ -526,9 +526,10 @@ end
 local function fillHeader(page)
     placeDonators(page.id == "home")
     local section = sectionOf(page)
-    header.title:SetText(T(page.label))
+    -- Another page's name lifts through the last one's.
+    DUI.Motion.Swap(header.title, T(page.label))
     local sectionLabel = section and section.label or ""
-    header.section:SetText(sectionLabel ~= page.label and T(sectionLabel) or "")
+    DUI.Motion.Swap(header.section, sectionLabel ~= page.label and T(sectionLabel) or "")
     W.TextColor(header.section, Theme.Section(page.section).color)
     header.desc:SetText(T(page.desc or ""))
 end
@@ -740,7 +741,7 @@ function Panel.FirstStop()
     -- Cards are laid out top left first, so take the first row in view.
     for _, card in ipairs(pf.cards or {}) do
         for _, row in ipairs(card.rows or {}) do
-            if row.padRow and row:IsVisible() then return row end
+            if row.padRow and not row.leaving and row:IsVisible() then return row end
         end
     end
     -- Custom pages (Home, Profiles list) use their top-left button.
@@ -754,7 +755,7 @@ function Panel.FirstStop()
         end
     end
     local function walk(f)
-        if f.padRow then return consider(f) end
+        if f.padRow then return not f.leaving and consider(f) or nil end
         if f:IsObjectType("Button") and f:IsEnabled() and f:IsMouseEnabled() then return consider(f) end
         for _, child in ipairs({ f:GetChildren() }) do walk(child) end
     end
@@ -773,7 +774,7 @@ function Panel.PadRows()
     if not pf or not pf:IsVisible() then return out end
     for _, card in ipairs(pf.cards or {}) do
         for _, row in ipairs(card.rows or {}) do
-            if row.padRow and row:IsVisible() then out[#out + 1] = row end
+            if row.padRow and not row.leaving and row:IsVisible() then out[#out + 1] = row end
         end
     end
     return out

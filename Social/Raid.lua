@@ -414,7 +414,7 @@ local function paintTop(page)
     local t, h, d = Data().Counts()
     local n = #Raid.roster
     local pop = Win.Parts.Hex({ Style.Pop() })
-    page.count:SetText(string.format(L["%s / %d"], pop .. n .. "|r", Raid.MAX))
+    DUI.Motion.Roll(page.count, string.format(L["%s / %d"], pop .. n .. "|r", Raid.MAX))   -- someone joins or leaves: it rolls
     page.roles:SetText(W().RoleText("TANK", 14) .. " " .. pop .. t .. "|r    " .. W().RoleText("HEALER", 14) .. " " .. pop .. h
         .. "|r    " .. W().RoleText("DAMAGER", 14) .. " " .. pop .. d .. "|r")
     local leads = Data().Leads()

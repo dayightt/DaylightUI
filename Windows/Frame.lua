@@ -768,9 +768,11 @@ end
 function Win.SetTitle(f, title, color, sub)
     -- A player's name can be secret in combat, so no truth test here.
     if type(title) == "nil" then title = "" end
-    f.title:SetText(title)
+    -- New words lift through (another NPC, someone else inspected); a secret one
+    -- is written at once (Motion.Swap never compares it).
+    DUI.Motion.Swap(f.title, title)
     if color then f.title:SetTextColor(color[1], color[2], color[3]) else Style.InkText(f.title, "VALUE") end
-    if f.sub then f.sub:SetText(sub or "") end
+    if f.sub then DUI.Motion.Swap(f.sub, sub) end
 end
 
 -- Show a unit's portrait. If the unit doesn't exist (a quest from a board or

@@ -557,12 +557,13 @@ T.test("W.Confirm asked again on the same button wires it once, with the new wor
     for _ in pairs(rawget(b, "__hookParts") or {}) do now = now + 1 end
     T.eq(now, hooks, "one OnHide hook, however often it's asked")
     T.eq(b.text:GetText(), "Second", "the new words")
+    -- The words are written through Motion.Swap (they lift through when they change).
     local texts = 0
-    local set = b.text.SetText
-    b.text.SetText = function(fs, ...) texts = texts + 1; return set(fs, ...) end
+    local swap = DUI.Motion.Swap
+    DUI.Motion.Swap = function(fs, ...) if fs == b.text then texts = texts + 1 end; return swap(fs, ...) end
     b.Paint()
     T.eq(texts, 1, "one paint, not a chain of them")
-    b.text.SetText = set
+    DUI.Motion.Swap = swap
     b:Click()
     T.eq(b.text:GetText(), "Click again")
     stub.Advance(1)   -- past W.CONFIRM_GAP: a real second click, not a double-click
@@ -1091,4 +1092,50 @@ T.test("slant angle: every bar with angled ends has its own slider, up to 45 deg
             T.eq(row.item.unit, p[4], p[2])
         end
     end
+end)
+
+-- Changed words lift through (Motion.Swap) on the shared controls.
+local function lifting(fs)
+    local g = fs.__duiMotion and fs.__duiMotion.swapIn
+    return g ~= nil and g:IsPlaying() and fs.__duiGhost ~= nil and fs.__duiGhost:IsShown()
+end
+
+T.test("Confirm: Click again lifts in and back out", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    local b = W.Button(UIParent, "", 24)
+    local acted = 0
+    W.Confirm(b, "Delete", function() acted = acted + 1 end)
+    b:Click()
+    T.eq(b.text:GetText(), "Click again")
+    T.truthy(lifting(b.text), "Click again lifts in")
+    stub.Advance(1)
+    b:Click()
+    T.eq(acted, 1, "the second click acts while the words move")
+    T.eq(b.text:GetText(), "Delete")
+    T.truthy(lifting(b.text), "and the label lifts back")
+    b.Paint()
+    T.eq(b.text.__duiGhost:GetText(), "Click again", "a repaint with the same words starts nothing new")
+end)
+
+T.test("MenuButton: a new label lifts through instead of the old fade", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    local b = W.MenuButton(UIParent, "All")
+    b.SetLabel("This zone")
+    T.eq(b.text:GetText(), "This zone")
+    T.truthy(lifting(b.text))
+    local m = b.text.__duiMotion
+    T.falsy(m and m.fade and m.fade:IsPlaying(), "no plain fade on top")
+end)
+
+T.test("questions: a queued question taking over the box lifts its words through", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    W.Ask({ key = "a", text = "First" })
+    W.Ask({ key = "b", text = "Second" })
+    local f = _G.DaylightUIAsk
+    W.Answer(false)
+    T.eq(f.text:GetText(), "Second")
+    T.truthy(lifting(f.text), "the next question lifts in")
 end)

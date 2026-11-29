@@ -72,7 +72,7 @@ local function catRow(s, c, name, sub)
         color = Challenges.cat == c.id and Style.INK.VALUE or Style.INK.TEXT,
         value = pop(done) .. "/" .. total, valueColor = Style.INK.LABEL,
         dot = Data().Unviewed(c.id) and { Style.Pop() } or nil, picked = Challenges.cat == c.id,
-        onClick = function() Challenges.Pick(c.id) end })
+        id = "cat:" .. tostring(c.id), onClick = function() Challenges.Pick(c.id) end })
     b.name:ClearAllPoints()
     b.name:SetPoint("LEFT", b, "LEFT", (sub and 18 or 8) + (b.dot:IsShown() and 14 or 0), 0)
     b.name:SetPoint("RIGHT", b, "RIGHT", -60, 0)
@@ -92,6 +92,8 @@ function Challenges.RenderCats(keep)
     local page = Challenges.page
     local s = page.cats
     local at = keep and s:Scrolled()
+    -- A heading folded or opened: the rows under it glide, new ones lift in.
+    local spots = keep and s:Spots() or nil
     s:Begin()
     local function walk(list, sub)
         for _, c in ipairs(list) do
@@ -118,6 +120,7 @@ function Challenges.RenderCats(keep)
     walk(Challenges.tree or {}, false)
     page.catPieces = s:End()
     if at then s:ScrollTo(at) end
+    s:Ease(spots)
 end
 
 -- Challenge row
@@ -210,7 +213,9 @@ local function laySteps(b, steps, w, y)
         p:ClearAllPoints()
         p:SetSize(alone and w or colW, h)
         p:SetPoint("TOPLEFT", b.more, "TOPLEFT", (alone and 0) or col * (colW + 16), -rowY)
-        p.text:SetText(counted and (st.text ~= "" and (st.text .. "  ") or "") .. pop(st.have) .. " / " .. st.need or st.text)
+        -- A step's count rolls as it goes up; a piece showing another step writes at once.
+        DUI.Motion.Roll(p.text, counted and (st.text ~= "" and (st.text .. "  ") or "") .. pop(st.have) .. " / " .. st.need or st.text,
+            nil, tostring(st.text) .. "/" .. tostring(st.need))
         Style.InkText(p.text, st.done and "TEXT" or "LABEL")
         local c = st.done and Style.INK.GOOD or Style.INK.OFF
         p.dot:SetVertexColor(c[1], c[2], c[3], 1)
@@ -349,7 +354,7 @@ function Challenges.RenderList(keep)
     for _, c in ipairs(list) do
         local open = Challenges.opened == c.id
         local h, steps, dh = measure(page, c, w, open)
-        local b = s:Piece("ch", makeRow, h, 2)
+        local b = s:Piece("ch", makeRow, h, 2, "ch:" .. tostring(c.id))
         fillRow(b, c, open, steps, dh, w)
         if open then openRow = b end
     end
@@ -406,13 +411,19 @@ function Challenges.Pick(id)
     ns.Window.Header()
 end
 
--- Expand one challenge (nil: none); its steps fade in.
+-- Expand one challenge (nil: none): the rows below glide to make room and its
+-- steps lift in one after another.
 function Challenges.Open(id)
     Challenges.opened = id
+    local s = Challenges.page.list
+    local spots = s:Spots()
     local open = Challenges.RenderList(true)
+    s:Ease(spots)
     if open and Motion.On() then
-        open.more:SetAlpha(0)
-        Motion.Tween(open.more, 0, 1, Motion.FAST, function(a) open.more:SetAlpha(a) end)
+        local pieces = {}
+        for _, p in ipairs(open.steps or {}) do if p:IsShown() then pieces[#pieces + 1] = p end end
+        if open.track:IsShown() then pieces[#pieces + 1] = open.track end
+        Win.Feel.Stagger(pieces, Win.Feel.HEAD)
     end
 end
 

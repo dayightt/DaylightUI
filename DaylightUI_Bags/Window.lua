@@ -1197,9 +1197,9 @@ function Window.UpdateFooter(f)
             local hex = DUI.Win.Parts.Hex(c and c.color or { DUI.Style.Pop() })
             s = s .. " / " .. hex .. e.free .. "|r"
         end
-        f.free:SetText(s)
+        DUI.Motion.Roll(f.free, s)   -- free slots roll as loot comes in and goes
     else
-        f.free:SetText(string.format("%d / %d", free, total))
+        DUI.Motion.Roll(f.free, string.format("%d / %d", free, total))
     end
     local role = "pop"   -- free slots use the accent, read at paint time
     if bag and type(free) == "number" then

@@ -233,7 +233,7 @@ local function progressText()
     local row = Make.row
     if not (s and row) then return end
     local pop = Win.Parts.Hex({ Style.Pop() })
-    row.text:SetText(string.format(L["Making %s of %s"], pop .. math.min(s.done + 1, s.total) .. "|r", pop .. s.total .. "|r"))
+    DUI.Motion.Roll(row.text, string.format(L["Making %s of %s"], pop .. math.min(s.done + 1, s.total) .. "|r", pop .. s.total .. "|r"))
 end
 
 -- The bar follows the current cast (UnitCastingInfo start and end, in ms).

@@ -633,3 +633,43 @@ T.test("legacy: the game's window is dressed only while it's the pick", function
     T.truthy(Kit.ShellOf(LegacySystemFrame), "picked: the Daylight UI look")
     clean()
 end)
+
+T.test("legacy trees: the points left roll when they change", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "trees")
+    local page = ns.Trees.page
+    T.eq(page.left:GetText(), "3")
+    local p = ns.Data.Points()
+    local real = ns.Data.Points
+    ns.Data.Points = function() local q = {}; for k, v in pairs(p) do q[k] = v end; q.left = 2; return q end
+    ns.Trees.Fill(page)
+    T.eq(page.left:GetText(), "2")
+    T.truthy(page.left.__duiRoll and page.left.__duiRoll.holder:IsShown(), "rolls down to 2")
+    ns.Data.Points = real
+end)
+
+T.test("legacy challenges: opening a challenge lifts its steps in and glides the rows below", function()
+    local ns = load()
+    open(ns, "challenges")
+    local C = ns.Challenges
+    C.Pick(11)
+    frame(10)
+    local rows = shownOf(C.page.list, "ch")
+    table.sort(rows, function(a, b) return (a.stackY or 0) < (b.stackY or 0) end)
+    local row, below
+    for i, b in ipairs(rows) do
+        if not row and rows[i + 1] and #(b.ch.steps or { 1 }) > 0 then row, below = b, rows[i + 1] end
+    end
+    T.truthy(row and below, "a row with one under it")
+    local Feel = DaylightUI.Win.Feel
+    C.Open(row.ch.id)
+    T.truthy(row.more:IsShown())
+    T.eq(row.steps[1]:GetAlpha(), 0, "its steps wait their turn")
+    T.truthy(Feel.Moving(row.steps[1]), "and lift in")
+    local _, _, _, _, y = below:GetPoint(1)
+    T.truthy(y > -(below.stackY or 0) + 0.5, "the row below starts where it was and glides down")
+    frame(30)
+    T.eq(row.steps[1]:GetAlpha(), 1)
+    clean()
+end)

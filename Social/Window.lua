@@ -67,14 +67,14 @@ function Social.Header()
     f.status.SetLabel(Social.STATUS_WORD[status])
     local on = ns.Data.Online()
     local _, _, tag = ns.Data.Me()
-    f.online:SetText("·  " .. string.format(L["%s online"], Win.Parts.Hex({ Style.Pop() }) .. on .. "|r"))
+    DUI.Motion.Roll(f.online, "·  " .. string.format(L["%s online"], Win.Parts.Hex({ Style.Pop() }) .. on .. "|r"))
     Social.LayTag(f, tag)
     -- Requests: count on its tab, in the accent.
     local n = #ns.Data.Invites()
     local tab = Social.Tab("requests")
     if tab then
         local word = L["Requests"]
-        tab.text:SetText(n > 0 and (word .. " " .. Win.Parts.Hex({ Style.Pop() }) .. n .. "|r") or word)
+        DUI.Motion.Roll(tab.text, n > 0 and (word .. " " .. Win.Parts.Hex({ Style.Pop() }) .. n .. "|r") or word)
         tab.FitWidth()
         Social.FitTitle()
     end

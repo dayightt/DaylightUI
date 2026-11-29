@@ -305,7 +305,7 @@ local function tooltip(s)
 end
 
 local function lineFor(s, cash, noSlot, prof)
-    local spec = { service = s, icon = s.icon, text = s.name, sub = withNeeds(prof and Train.Needs(s) or s.sub, s),
+    local spec = { service = s, id = Train.Key(s), icon = s.icon, text = s.name, sub = withNeeds(prof and Train.Needs(s) or s.sub, s),
         value = costText(s.cost), tooltip = tooltip(s) }
     if s.kind ~= "available" then
         spec.dim = true
@@ -368,8 +368,9 @@ local function paintSkill(page, name, rank, max, bonus)
     if not on then return end
     f.text:SetText(name or L["Skill"])
     -- With a bonus, as the game's TRADESKILL_RANK_WITH_MODIFIER: "118 (+15) / 150".
-    if bonus then f.value:SetText(string.format(L["%d (+%d) / %d"], rank, bonus, max or rank))
-    else f.value:SetText(string.format("%d / %d", rank, max or rank)) end
+    -- The rank rolls as it goes up while the window is open.
+    if bonus then Parts.Count(f.value, string.format(L["%d (+%d) / %d"], rank, bonus, max or rank), name)
+    else Parts.Count(f.value, string.format("%d / %d", rank, max or rank), name) end
     DUI.Style.InkText(f.value, "pop")   -- skill numbers pop
     -- Same as the profession window's skill bar: set the range, glide to the rank (instant
     -- while the window isn't open yet), accent read at paint time.
@@ -445,9 +446,13 @@ function Train.Fill(page)
             color = Parts.DIM,
             onEnter = function(b) DUI.Style.InkText(b.text, "VALUE") end,
             onLeave = function(b) DUI.Style.InkText(b.text, "LABEL") end,
+            id = "known",
             onClick = function()
                 S.knownOpen = not S.knownOpen
+                -- The known lines lift in under it (or go) instead of popping.
+                local spots = s:Spots()
                 Train.Refresh()
+                s:Ease(spots)
             end })
         page.known = row.text
         if S.knownOpen then

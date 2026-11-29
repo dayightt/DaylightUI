@@ -748,6 +748,441 @@ function Motion.Settle(frame)
     if m.glide then m.glide:Stop() end
 end
 
+-- A picked wash moving to its new row. tex normally covers owner
+-- (SetAllPoints); it starts dTop, dBottom, dLeft, dRight off owner's edges (UI
+-- units, + is up or right: where the old pick was) and each edge eases home.
+-- The edges on the side it travels toward lead (FAST), the others follow
+-- (NORMAL), so the wash stretches toward the new row and settles there. It ends
+-- exactly on SetAllPoints(owner). Motion off lands at once.
+local function stretchHome(tex, s)
+    if s.lead then Motion.Tween(s.lead, 0, 0, 0) end
+    if s.trail then Motion.Tween(s.trail, 0, 0, 0) end
+    s.running = nil
+    tex:ClearAllPoints()
+    tex:SetAllPoints(s.owner or tex:GetParent())
+end
+
+function Motion.Stretch(tex, owner, dTop, dBottom, dLeft, dRight)
+    local s = tex.__duiStretch
+    if not s then s = { lead = {}, trail = {} }; tex.__duiStretch = s end
+    s.owner = owner
+    dTop, dBottom, dLeft, dRight = dTop or 0, dBottom or 0, dLeft or 0, dRight or 0
+    if not Motion.On() or (dTop == 0 and dBottom == 0 and dLeft == 0 and dRight == 0) then
+        stretchHome(tex, s)
+        return
+    end
+    s.t, s.b, s.l, s.r = dTop, dBottom, dLeft, dRight
+    s.running = true
+    local function place()
+        tex:ClearAllPoints()
+        tex:SetPoint("TOPLEFT", owner, "TOPLEFT", s.l, s.t)
+        tex:SetPoint("BOTTOMRIGHT", owner, "BOTTOMRIGHT", s.r, s.b)
+    end
+    -- The old spot above means it travels down, so the bottom edge leads; old
+    -- spot on the left means it travels right, so the right edge leads.
+    local down = dTop > 0 or (dTop == 0 and dBottom > 0)
+    local right = dLeft < 0 or (dLeft == 0 and dRight < 0)
+    local left = 2
+    local function arrived()
+        left = left - 1
+        if left == 0 then stretchHome(tex, s) end
+    end
+    Motion.Tween(s.lead, 1, 0, Motion.FAST, function(k)
+        if down then s.b = dBottom * k else s.t = dTop * k end
+        if right then s.r = dRight * k else s.l = dLeft * k end
+        place()
+    end, arrived)
+    Motion.Tween(s.trail, 1, 0, Motion.NORMAL, function(k)
+        if down then s.t = dTop * k else s.b = dBottom * k end
+        if right then s.l = dLeft * k else s.r = dRight * k end
+        place()
+    end, arrived)
+end
+
+-- Where a stretching texture's edges are now, off its owner's (top, bottom,
+-- left, right), or nil when it is at rest.
+function Motion.Stretching(tex)
+    local s = tex.__duiStretch
+    if s and s.running then return s.t, s.b, s.l, s.r end
+end
+
+-- A stretch still playing jumps to its end.
+function Motion.StretchLand(tex)
+    local s = tex.__duiStretch
+    if s and s.running then stretchHome(tex, s) end
+end
+
+-- Words that change lift through: the old ones rise SWAP_LIFT px as they fade
+-- (FAST), the new ones come up from SWAP_LIFT px below and settle (NORMAL,
+-- SWAP_DELAY later). The new words are written at once, so anything laid out
+-- from the text (a button fitting its label) sees them straight away; only the
+-- drawing moves. The client moves both (animation groups), since the text's
+-- owner may re-anchor it at any time.
+Motion.SWAP_LIFT, Motion.SWAP_DELAY = 3, 0.04
+
+-- A plain string worth animating: not secret, no escape codes (a color, a texture).
+local function plainWords(s)
+    return type(s) == "string" and not DUI.IsSecret(s) and s ~= "" and not string.find(s, "|", 1, true)
+end
+
+-- Reads every value off a region; nil when any is secret.
+local function readPlain(...)
+    for i = 1, select("#", ...) do
+        if DUI.IsSecret((select(i, ...))) then return nil end
+    end
+    return true
+end
+
+local function stopSwap(fs)
+    local m = fs.__duiMotion
+    if m and m.swapIn then m.swapIn:Stop() end
+    local ghost = fs.__duiGhost
+    if ghost then
+        if ghost.__duiSwapOut then ghost.__duiSwapOut:Stop() end
+        ghost:Hide()
+    end
+end
+
+-- The ghost: one copy of the text, made once, dressed like the text at each swap.
+-- Returns nil when anything about the text reads secret.
+local function dressGhost(fs, words)
+    local parent = fs:GetParent()
+    if not parent then return end
+    local file, size, flags = fs:GetFont()
+    local r, g, b, a = fs:GetTextColor()
+    local layer, sub = fs:GetDrawLayer()
+    local n = fs:GetNumPoints() or 0
+    if not file or not readPlain(r, g, b, a, n) then return end
+    local points = {}
+    for i = 1, n do
+        local p = { fs:GetPoint(i) }
+        if not readPlain(p[4], p[5]) then return end
+        points[i] = p
+    end
+    local w = n <= 1 and fs:GetWidth() or nil
+    if w ~= nil and not readPlain(w) then return end
+    local ghost = fs.__duiGhost
+    if not ghost then
+        ghost = parent:CreateFontString(nil, layer or "ARTWORK")
+        fs.__duiGhost = ghost
+        local out = ghost:CreateAnimationGroup()
+        local rise = out:CreateAnimation("Translation")
+        rise:SetOffset(0, Motion.SWAP_LIFT)
+        rise:SetDuration(Motion.FAST)
+        rise:SetSmoothing("OUT")
+        local fade = out:CreateAnimation("Alpha")
+        fade:SetFromAlpha(1)
+        fade:SetToAlpha(0)
+        fade:SetDuration(Motion.FAST)
+        fade:SetSmoothing("OUT")
+        out:SetScript("OnFinished", function() ghost:Hide() end)
+        ghost.__duiSwapOut, ghost.__duiSwapFade = out, fade
+    end
+    ghost:SetDrawLayer(layer or "ARTWORK", sub)
+    ghost:SetFont(file, size, flags)
+    ghost:SetTextColor(r, g, b, a)
+    local sr, sg, sb, sa = fs:GetShadowColor()
+    if type(sr) == "number" and readPlain(sr, sg, sb, sa) then ghost:SetShadowColor(sr, sg, sb, sa) end
+    local sx, sy = fs:GetShadowOffset()
+    if type(sx) == "number" and readPlain(sx, sy) then ghost:SetShadowOffset(sx, sy) end
+    ghost:SetJustifyH(fs:GetJustifyH() or "CENTER")
+    if fs.GetJustifyV then ghost:SetJustifyV(fs:GetJustifyV() or "MIDDLE") end
+    ghost:SetWordWrap(fs:CanWordWrap() == true)
+    ghost:SetSpacing(fs:GetSpacing() or 0)
+    ghost:ClearAllPoints()
+    for i = 1, n do
+        local p = points[i]
+        ghost:SetPoint(p[1], p[2], p[3], p[4], p[5])
+    end
+    if w then ghost:SetWidth(w) end
+    ghost:SetText(words)
+    return ghost
+end
+
+function Motion.Swap(fs, text)
+    if type(text) == "nil" then text = "" end
+    local old = fs:GetText()
+    -- The same words again (a repaint on hover) leave a lift that is playing alone.
+    if type(old) == "string" and type(text) == "string" and not DUI.IsSecret(old) and not DUI.IsSecret(text)
+        and old == text then return end
+    stopSwap(fs)
+    fs:SetText(text)
+    if not Motion.On() or fs:IsVisible() ~= true then return end
+    -- Check the old words first: comparing with a secret would error.
+    if not plainWords(old) or not plainWords(text) or old == text then return end
+    -- Both settle at the text's own alpha (a dimmed label stays dimmed).
+    local own = fs:GetAlpha()
+    if type(own) ~= "number" or DUI.IsSecret(own) then return end
+    local ghost = dressGhost(fs, old)
+    if not ghost then return end
+    ghost:SetAlpha(own)
+    ghost.__duiSwapFade:SetFromAlpha(own)
+    ghost:Show()
+    ghost.__duiSwapOut:Play()
+    local g = group(fs, "swapIn")
+    if not g.__built then
+        -- Drawn low and clear while it waits, then up and in.
+        local jump = g:CreateAnimation("Translation")
+        jump:SetOffset(0, -Motion.SWAP_LIFT)
+        jump:SetDuration(0)
+        jump:SetOrder(1)
+        local hold = g:CreateAnimation("Alpha")
+        hold:SetFromAlpha(0)
+        hold:SetToAlpha(0)
+        hold:SetDuration(Motion.SWAP_DELAY)
+        hold:SetOrder(1)
+        local up = g:CreateAnimation("Translation")
+        up:SetOffset(0, Motion.SWAP_LIFT)
+        up:SetDuration(Motion.NORMAL)
+        up:SetSmoothing("OUT")
+        up:SetOrder(2)
+        local fade = g:CreateAnimation("Alpha")
+        fade:SetFromAlpha(0)
+        fade:SetDuration(Motion.NORMAL)
+        fade:SetSmoothing("OUT")
+        fade:SetOrder(2)
+        g.fade = fade
+        g.__built = true
+    end
+    g.fade:SetToAlpha(own)
+    g:Play()
+end
+
+-- Small counts roll, like an odometer: only the characters that changed move,
+-- lined up from the right ("9/10" to "10/10" keeps "/10" still). A count going
+-- up brings its new digit up from below, going down from above, one text height
+-- over NORMAL, inside a clipped holder. The new digit arrives as warm light
+-- (ROLL_LIGHT) and cools to the text's own color over SLOW, and the whole number
+-- gives a small bump. The real text is written at once (layout sees it) and only
+-- hidden while the roll draws it. Gold and item levels keep CountTo.
+Motion.ROLL_LIGHT = { 1, 0.91, 0.745 }
+
+-- A count's characters and the color code each wears (nil: the text's own), or
+-- nil when it holds any other escape (a texture, a link) and can't be rolled.
+local function chars(s)
+    local out, colors = {}, {}
+    local color, i, n = nil, 1, #s
+    while i <= n do
+        if string.sub(s, i, i) == "|" then
+            local hex = string.match(s, "^|c(%x%x%x%x%x%x%x%x)", i)
+            if hex then
+                color, i = hex, i + 10
+            elseif string.sub(s, i + 1, i + 1) == "r" then
+                color, i = nil, i + 2
+            else
+                return nil
+            end
+        else
+            local ch = string.match(s, "^[%z\1-\127\194-\244][\128-\191]*", i) or string.sub(s, i, i)
+            out[#out + 1] = ch
+            colors[#out] = color
+            i = i + #ch
+        end
+    end
+    return out, colors
+end
+
+local function hexColor(hex)
+    return tonumber(string.sub(hex, 3, 4), 16) / 255, tonumber(string.sub(hex, 5, 6), 16) / 255,
+        tonumber(string.sub(hex, 7, 8), 16) / 255
+end
+
+-- Old and new characters paired up: { old = i?, new = j?, same }. Lined up from
+-- the right ("9/10" to "10/10" keeps "/10" still), or from the left when that
+-- keeps more still ("Requests" to "Requests 2"). Each roll pairs the two
+-- strings it has, so a count that got shorter lines up with the next one
+-- (10/10, 3/10, 4/10). Returns nil for a string that can't be rolled.
+function Motion.RollPairs(old, new)
+    local a, ac = chars(old)
+    local b, bc = chars(new)
+    if not (a and b) then return nil end
+    -- The same character in another color only takes the new color: it doesn't roll.
+    local function same(i, j)
+        return a[i] ~= nil and a[i] == b[j]
+    end
+    local right, left, kr, kl = {}, {}, 0, 0
+    for k = 0, math.max(#a, #b) - 1 do
+        local i, j = #a - k, #b - k
+        local eq = same(i, j)
+        if eq then kr = kr + 1 end
+        right[#right + 1] = { old = i >= 1 and i or nil, new = j >= 1 and j or nil, same = eq }
+        local li, lj = k + 1, k + 1
+        local leq = same(li, lj)
+        if leq then kl = kl + 1 end
+        left[#left + 1] = { old = li <= #a and li or nil, new = lj <= #b and lj or nil, same = leq }
+    end
+    return kl > kr and left or right, a, b, ac, bc
+end
+
+local function landRoll(fs)
+    local r = fs.__duiRoll
+    if not (r and r.running) then return end
+    r.running = nil
+    Motion.Tween(r.key, 0, 0, 0)
+    r.holder:Hide()
+    fs:SetAlpha(r.own)
+end
+Motion.RollLand = landRoll
+
+local function rollPiece(r, n)
+    local p = r.pieces[n]
+    if not p then
+        p = r.holder:CreateFontString(nil, "ARTWORK")
+        p:SetWordWrap(false)
+        p:SetJustifyH("LEFT")
+        r.pieces[n] = p
+    end
+    p:SetFont(r.file, r.size, r.flags)
+    if r.shadow then
+        p:SetShadowColor(r.shadow[1], r.shadow[2], r.shadow[3], r.shadow[4])
+        p:SetShadowOffset(r.shadow[5], r.shadow[6])
+    end
+    p:Show()
+    return p
+end
+
+-- How wide a run of characters is, in the text's font.
+local function widthOf(r, list, upTo)
+    if upTo < 1 then return 0 end
+    r.ruler:SetText(table.concat(list, "", 1, upTo))
+    local w = r.ruler:GetStringWidth()
+    return type(w) == "number" and not DUI.IsSecret(w) and w or 0
+end
+
+-- who: who the count belongs to, for a text reused for something else (a pooled
+-- tracker line): a count of something new is written at once. up: the count grew
+-- (worked out from the first number when nil). Returns true when it rolls.
+function Motion.Roll(fs, text, up, who)
+    if type(text) == "nil" then text = "" end
+    local same = who == nil or fs.__duiRollWho == who
+    local r = fs.__duiRoll
+    -- The same count written again (a refill) lets a roll that is playing carry on.
+    if same and r and r.running and not DUI.IsSecret(text) and text == r.to then return true end
+    landRoll(fs)
+    local old = fs:GetText()
+    fs.__duiRollWho = who
+    fs:SetText(text)
+    if not same or not Motion.On() or fs:IsVisible() ~= true then return false end
+    -- Plain strings only; color codes are kept, any other escape is written as it is.
+    if type(old) ~= "string" or DUI.IsSecret(old) or old == "" or type(text) ~= "string"
+        or DUI.IsSecret(text) or text == "" or old == text then return false end
+    local list, a, b, ac, bc = Motion.RollPairs(old, text)
+    if not list then return false end
+    local moving = false
+    for _, pr in ipairs(list) do if not pr.same then moving = true; break end end
+    if not moving then return false end   -- only a color changed
+    local own, parent = fs:GetAlpha(), fs:GetParent()
+    local file, size, flags = fs:GetFont()
+    local newW, rectW, h = fs:GetStringWidth(), fs:GetWidth(), fs:GetStringHeight()
+    if not (parent and file) or not readPlain(own, newW, rectW, h) or type(newW) ~= "number" then return false end
+    if type(h) ~= "number" or h <= 0 then h = size or 12 end
+    if not r then
+        r = { key = {}, pieces = {} }
+        r.holder = CreateFrame("Frame", nil, parent)
+        r.holder:SetClipsChildren(true)
+        r.holder:EnableMouse(false)
+        r.ruler = r.holder:CreateFontString(nil, "ARTWORK")
+        r.ruler:SetAlpha(0)
+        fs.__duiRoll = r
+    end
+    r.file, r.size, r.flags = file, size, flags
+    r.ruler:SetFont(file, size, flags)
+    local sr, sg, sb, sa = fs:GetShadowColor()
+    local sx, sy = fs:GetShadowOffset()
+    r.shadow = type(sr) == "number" and type(sx) == "number" and readPlain(sr, sg, sb, sa, sx, sy)
+        and { sr, sg, sb, sa, sx, sy } or nil
+    local oldW = widthOf(r, a, #a)
+    if up == nil then
+        local o, n = tonumber(string.match(old, "%d+")), tonumber(string.match(text, "%d+"))
+        up = not (o and n and n < o)
+    end
+    -- Where a string w wide starts from the text's left edge: a text of a set
+    -- width places it by its justify, one sized to its words keeps the side it
+    -- is anchored by still.
+    local fixed = type(rectW) == "number" and rectW > newW + 0.5
+    local justify = fs:GetJustifyH() or "CENTER"
+    local point = fs:GetPoint(1)
+    point = type(point) == "string" and point or "CENTER"
+    local span = fixed and rectW or newW
+    local function lead(w)
+        local side = fixed and justify or (point:find("LEFT") and "LEFT") or (point:find("RIGHT") and "RIGHT") or "CENTER"
+        if side == "LEFT" then return 0 elseif side == "RIGHT" then return span - w end
+        return (span - w) / 2
+    end
+    local oldAt, newAt = lead(oldW), lead(newW)
+    local padL = math.ceil(math.max(0, -oldAt)) + 1
+    local padR = math.ceil(math.max(0, oldAt + oldW - span)) + 1
+    local holder = r.holder
+    holder:ClearAllPoints()
+    holder:SetPoint("TOPLEFT", fs, "TOPLEFT", -padL, 0)
+    holder:SetPoint("BOTTOMRIGHT", fs, "BOTTOMRIGHT", padR, 0)
+    -- Each piece: its character, x from where it was to where it goes, y the
+    -- same, and whether it fades out (an old digit) or cools from light (a new one).
+    local dir = up and 1 or -1
+    local jobs, n = {}, 0
+    for _, pr in ipairs(list) do
+        local nx = pr.new and padL + newAt + widthOf(r, b, pr.new - 1)
+        local ox = pr.old and padL + oldAt + widthOf(r, a, pr.old - 1)
+        if pr.same then
+            n = n + 1
+            jobs[n] = { p = rollPiece(r, n), x0 = ox, x1 = nx, y0 = 0, y1 = 0, hex = bc[pr.new] }
+            jobs[n].p:SetText(b[pr.new])
+        else
+            if pr.old then
+                n = n + 1
+                jobs[n] = { p = rollPiece(r, n), x0 = ox, x1 = ox, y0 = 0, y1 = dir * h, out = true, hex = ac[pr.old] }
+                jobs[n].p:SetText(a[pr.old])
+            end
+            if pr.new then
+                n = n + 1
+                jobs[n] = { p = rollPiece(r, n), x0 = nx, x1 = nx, y0 = -dir * h, y1 = 0, lit = true, hex = bc[pr.new] }
+                jobs[n].p:SetText(b[pr.new])
+            end
+        end
+    end
+    for i = n + 1, #r.pieces do r.pieces[i]:Hide() end
+    r.own, r.running, r.jobs, r.to = own, true, jobs, text
+    fs:SetAlpha(0)
+    holder:SetAlpha(1)
+    holder:Show()
+    local light = Motion.ROLL_LIGHT
+    Motion.Tween(r.key, 0, 1, Motion.SLOW, function(e)
+        if not r.running then return end
+        -- Someone else wrote the text, or it went out of view: give it back now.
+        local now = fs:GetText()
+        if fs:IsVisible() ~= true or DUI.IsSecret(now) or now ~= text then landRoll(fs); return end
+        local tr, tg, tb = fs:GetTextColor()
+        if not readPlain(tr, tg, tb) then landRoll(fs); return end
+        -- Someone set the text's alpha meanwhile (a hover dim): that is its own
+        -- alpha now, worn by the pieces and given back at the end.
+        local a = fs:GetAlpha()
+        if type(a) == "number" and not DUI.IsSecret(a) and a > 0 then
+            r.own, own = a, a
+            fs:SetAlpha(0)
+        end
+        local t = 1 - (1 - e) ^ (1 / 3)   -- plain progress over SLOW
+        local m = math.min(1, t * Motion.SLOW / Motion.NORMAL)
+        local mv = 1 - (1 - m) ^ 3
+        local c = math.sin(t * math.pi / 2)
+        for _, j in ipairs(r.jobs) do
+            local p = j.p
+            p:ClearAllPoints()
+            p:SetPoint("LEFT", holder, "LEFT", j.x0 + (j.x1 - j.x0) * mv, j.y0 + (j.y1 - j.y0) * mv)
+            -- A character in a color code keeps that color, the rest the text's own.
+            local er, eg, eb = tr, tg, tb
+            if j.hex then er, eg, eb = hexColor(j.hex) end
+            if j.lit then
+                p:SetTextColor(light[1] + (er - light[1]) * c, light[2] + (eg - light[2]) * c, light[3] + (eb - light[3]) * c)
+            else
+                p:SetTextColor(er, eg, eb)
+            end
+            p:SetAlpha(own * (j.out and (1 - mv) or 1))
+        end
+    end, function() landRoll(fs) end)
+    Motion.Bump(holder)
+    return true
+end
+
 -- Kicks: an interrupted enemy cast (nameplates, unit frame cast bars) plays
 -- one of these, picked by the player (`Motion.KICKS`):
 --   blade     a bright line slices along the bar, then it splits into top and

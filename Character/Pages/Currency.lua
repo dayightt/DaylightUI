@@ -147,10 +147,14 @@ function Currency.ShowPane(page)
     local P, c = page.pane, picked(page)
     P:SetShown(c ~= nil)
     if not c then return end
-    P.title:SetText(c.name)
+    -- Another pick's name lifts through the last one's.
+    DUI.Motion.Swap(P.title, c.name)
     -- The most you can hold, when there is a most (the game's Total Maximum row).
-    P.sub:SetText(c.max > 0 and string.format("%s / %s", ns.List.Number(c.quantity), ns.List.Number(c.max))
-        or ns.List.Number(c.quantity))
+    -- The same currency counting rolls its number, another one lifts through.
+    local amount = c.max > 0 and string.format("%s / %s", ns.List.Number(c.quantity), ns.List.Number(c.max))
+        or ns.List.Number(c.quantity)
+    if P.subWho == c.name then DUI.Win.Parts.Count(P.sub, amount, c.name) else DUI.Motion.Swap(P.sub, amount) end
+    P.subWho = c.name
     local week = Currency.Week(c)
     P.bar:SetShown(week ~= nil)
     if week then

@@ -321,7 +321,8 @@ function Talents.PaintTile(b)
     if b.over and state == "locked" then light = 0.52 end
     b.icon:SetVertexColor(light, light, light, 1)
     b.badge:SetShown(state ~= "locked")
-    b.rank:SetText(string.format("%d/%d", node.rank, node.max))
+    -- A rank spent or taken back rolls; a tile showing another talent writes at once.
+    DUI.Motion.Roll(b.rank, string.format("%d/%d", node.rank, node.max), nil, node.id)
     local c = Talents.Staged(node) and Talents.STAGED or state == "max" and Talents.FULL or state == "part" and { Style.Pop() } or state == "avail" and Style.INK.LABEL or Style.INK.OFF
     b.rank:SetTextColor(c[1], c[2], c[3], 1)
     b:SetAlpha(b.dim and Talents.DIM or 1)
@@ -635,7 +636,7 @@ function Talents.FillTree(box, t, pitch, size, data, px)
     if t.icon then box.icon:SetTexture(t.icon) end
     box.icon:SetShown(t.icon ~= nil)
     box.name:SetText(t.name)
-    box.pts:SetText(tostring(t.spent))
+    DUI.Motion.Roll(box.pts, tostring(t.spent), nil, t.id or t.name)
     Style.InkText(box.pts, t.spent > 0 and "VALUE" or "OFF")
     box.name:SetTextColor(Talents.TreeColor(box.index or 1, box.token or classToken()))
     local ar, ag, ab = Style.Accent()

@@ -1013,8 +1013,9 @@ function BP.PaintPick()
     for i, b in pairs(t.shown) do
         local d = t.rows[i]
         if b.pick and d then
-            if d == S.open then Parts.PickLine(b, true)
-            elseif d.kind == "step" and not d.auctionID then Parts.PickLine(b, reach[d] == true) end
+            -- The open row and the steps a buy covers are lit beside the table's own pick.
+            if d == S.open then Parts.PickLine(b, true, true)
+            elseif d.kind == "step" and not d.auctionID then Parts.PickLine(b, reach[d] == true, true) end
         end
     end
 end
@@ -1103,7 +1104,7 @@ local function fillLine(b, d, cols)
     Style.InkText(x.usual, "VALUE")
     x.pct:SetText(d.pct and (d.pct .. "%") or "")
     Style.InkText(x.pct, pctRole(d.pct))
-    if d == S.open then Parts.PickLine(b, true) end
+    if d == S.open then Parts.PickLine(b, true, true) end
 end
 
 local function makeStep(b)
@@ -1146,7 +1147,7 @@ local function fillStep(b, d, cols)
     Style.InkText(x.unit, d.unit and "VALUE" or "LABEL")
     x.pct:SetText(d.pct and (d.pct .. "%") or "")
     Style.InkText(x.pct, pctRole(d.pct))
-    if not d.auctionID then Parts.PickLine(b, covered()[d] == true) end
+    if not d.auctionID then Parts.PickLine(b, covered()[d] == true, true) end
 end
 
 -- The item's own tooltip (the Tooltip module adds its auction line).

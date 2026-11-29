@@ -107,8 +107,9 @@ local function rowFrame(L, i)
     r.mark = r:CreateTexture(nil, "ARTWORK")      -- and a bar down its left edge, so it is plain which one is open
     r.mark:SetTexture(List.WHITE)
     r.mark:SetWidth(List.MARK_W)
-    r.mark:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
-    r.mark:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
+    -- On the wash, not the row, so it travels with the wash to a newly picked row.
+    r.mark:SetPoint("TOPLEFT", r.pick, "TOPLEFT", 0, 0)
+    r.mark:SetPoint("BOTTOMLEFT", r.pick, "BOTTOMLEFT", 0, 0)
     r.mark:Hide()
     r.line = r:CreateTexture(nil, "ARTWORK")   -- under a header; white so ns.Colors.Line can tint it
     r.line:SetTexture(List.WHITE)
@@ -369,7 +370,7 @@ function List.Draw(L)
                 if c then r.text:SetTextColor(c[1], c[2], c[3]) else Style.InkText(r.text, "TEXT") end
                 ns.Colors.Stripe(r.stripe, mark)
             end
-            r.right:SetText(item.right or "")
+            DUI.Win.Parts.Count(r.right, item.right, item.key)   -- a rank or amount of the same row rolls
             local c = item.rightColor or { Style.Pop() }   -- right-hand numbers use the accent
             r.right:SetTextColor(c[1], c[2], c[3])
             local b = item.bar
@@ -383,7 +384,7 @@ function List.Draw(L)
             end
             List.ShowBarText(r)
             local sel = not head and item.key == L.selectedKey
-            r.pick:SetShown(sel)
+            DUI.Win.Parts.PickWash(r, r.pick, sel, item.key)
             r.mark:SetShown(sel)
             if sel then
                 local t = item.tint   -- a row may have a color of its own (a statistics category), else the accent

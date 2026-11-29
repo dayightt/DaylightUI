@@ -638,7 +638,7 @@ function CharacterPage.PaintFooter(page, sum, repairAt)
     if counts and was and sum.level > was then CharacterPage.Upgrade(foot) end
     local dura = sum.durability and string.format("%d%%", math.floor(sum.durability * 100 + 0.5))
     if dura and on then dura = C.Wrap(dura, C.Durability(sum.durability, repairAt)) end
-    page.foot.dura:SetText(dura and string.format(L["Durability %s"], dura) or "")
+    DUI.Motion.Roll(page.foot.dura, dura and string.format(L["Durability %s"], dura) or "")
     -- Ammo: the whole count (never cut), in the accent, and red when you're out.
     local ammo = sum.ammo and tostring(sum.ammo)
     if ammo and on then
@@ -647,7 +647,7 @@ function CharacterPage.PaintFooter(page, sum, repairAt)
     end
     local text = ammo and string.format(L["Ammo %s"], ammo) or ""
     if ammo and sum.ammoName then text = text .. " (" .. sum.ammoName .. ")" end   -- which ammo, if the game knows it yet
-    page.foot.ammo:SetText(text)
+    DUI.Motion.Roll(page.foot.ammo, text)   -- the count rolls as arrows are shot
 end
 
 -- The average went up: the number nudges and a light runs across it.

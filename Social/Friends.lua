@@ -73,7 +73,7 @@ end
 function Friends.Head(stack, key, label, count, folds, render)
     local b = stack:Piece("head", makeHead, 22, 12, "head:" .. tostring(key))
     b.text:SetText(DUI.Style.Upper(label or ""))
-    b.count:SetText(count or "")
+    Win.Parts.Count(b.count, count, key)
     local folded = folds and folds[key] == true
     b.state:SetText(folded and "+" or "")
     b.onFold = folds and function()

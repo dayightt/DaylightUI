@@ -180,7 +180,11 @@ function Journal.ToggleFold(name)
     local t = folds()
     t[name] = not t[name] or nil
     sound("toggle")
+    -- The zone's quests lift in (or go) and the zones below glide to their new spot.
+    local s = f and f.list and f.list.stack
+    local spots = s and s:Spots()
     Journal.FillList(false)
+    if s then s:Ease(spots) end
 end
 
 -- List page pieces
@@ -407,7 +411,8 @@ function Journal.FillList(lift)
         if #list > 0 then
             -- A search shows every match, including in folded zones.
             local folded = S.query == "" and t[g.name] == true
-            local z = s:Piece("zone", makeZone, zoneH, 8)
+            local z = s:Piece("zone", makeZone, zoneH, 8, "zone:" .. tostring(g.name))
+            local sameZone = z.zone == g.name
             z.zone = g.name
             if z.fitted ~= size then
                 z.fitted = size
@@ -416,11 +421,20 @@ function Journal.FillList(lift)
             z.text:SetText(db.journalZoneCaps ~= false and DUI.Style.Upper(g.name) or g.name)
             z.count:SetText(folded and tostring(#list) or "")
             z.count:SetTextColor(Journal.VALUE[1], Journal.VALUE[2], Journal.VALUE[3])
-            z.chevron:SetRotation(folded and math.pi / 2 or 0)
+            -- The chevron turns (FAST) when its own zone folds or opens; a reused one snaps.
+            local turn = folded and math.pi / 2 or 0
+            z.chevKey = z.chevKey or {}
+            if sameZone and z.chevAt and z.chevAt ~= turn and z:IsVisible() then
+                DUI.Motion.Tween(z.chevKey, z.chevAt, turn, DUI.Motion.FAST, function(a) z.chevron:SetRotation(a) end)
+            else
+                DUI.Motion.Tween(z.chevKey, turn, turn, 0)
+                z.chevron:SetRotation(turn)
+            end
+            z.chevAt = turn
             z.Paint(z:IsMouseOver() == true)
             if not folded then
                 for _, q in ipairs(list) do
-                    paintQuest(s:Piece("quest", makeQuest, rowH, 0), q)
+                    paintQuest(s:Piece("quest", makeQuest, rowH, 0, "quest:" .. tostring(q.id)), q)
                     shown = shown + 1
                 end
             end
@@ -433,7 +447,7 @@ function Journal.FillList(lift)
     s:ScrollTo(keep)
     if Journal.spot then Journal.Spot(Journal.spot) end   -- Questie may have drawn new icons
     local over = data.count > data.max
-    f.list.count:SetText(data.count .. "/" .. data.max)
+    DUI.Win.Parts.Count(f.list.count, data.count .. "/" .. data.max)
     local c = over and Style.INK.BAD or Journal.VALUE
     f.list.count:SetTextColor(c[1], c[2], c[3])
     if lift then Win().Feel.Stagger(s.pieces, 0) end
@@ -478,7 +492,7 @@ local function paintObj(b, o, lk)
     b.text:SetTextColor(c[1], c[2], c[3])
     local frac
     if o.kind == "count" and (o.need or 0) > 0 then
-        b.count:SetText(o.have .. "/" .. o.need)
+        DUI.Win.Parts.Count(b.count, o.have .. "/" .. o.need, o.text)
         frac = math.min(1, (o.have or 0) / o.need)
     elseif o.kind == "bar" then
         b.count:SetText(o.pct .. "%")

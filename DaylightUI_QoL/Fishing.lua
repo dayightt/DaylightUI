@@ -829,7 +829,7 @@ function Scene.Craft(name, id, from, to)
     total = made + left + 1
     open(name, id, start, to + left * pace)
     f.count:SetShown(total > 1)
-    f.count:SetText(string.format("%d / %d", made + 1, total))
+    DUI.Win.Parts.Count(f.count, string.format("%d / %d", made + 1, total))
 end
 
 -- One of the batch is done.

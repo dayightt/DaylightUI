@@ -98,6 +98,13 @@ local function makeRow(parent)
     b.pick = tex(b, "BORDER", Win.Parts.PICKED)
     b.pick:SetAllPoints(b)
     b.pick:Hide()
+    -- The picked row's accent edge, on the wash so it travels with it.
+    b.pickEdge = tex(b, "BORDER")
+    b.pickEdge:SetDrawLayer("BORDER", 1)
+    b.pickEdge:SetWidth(Win.Parts.PICK_EDGE)
+    b.pickEdge:SetPoint("TOPLEFT", b.pick, "TOPLEFT", 0, 0)
+    b.pickEdge:SetPoint("BOTTOMLEFT", b.pick, "BOTTOMLEFT", 0, 0)
+    b.pickEdge:Hide()
     b.sep = tex(b, "BORDER", Rows.SEP)
     b.sep:SetHeight(1)
     b.sep:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", Rows.SEP_INSET, 0)
@@ -254,10 +261,17 @@ function Rows.Row(stack, spec)
     return b
 end
 
-function Rows.Pick(b, on)
-    if b.spec then b.spec.picked = on end
-    b.pick:SetShown(on)
-    if on then Style.PaintAccent(b.pick, 0.16) end
+-- still: one of several picked at once (the listing's activities), never traveling.
+function Rows.Pick(b, on, still)
+    local spec = b.spec
+    still = still or (spec and spec.multi)
+    if spec then spec.picked = on end
+    if on then
+        Style.PaintAccent(b.pick, 0.16)
+        Style.PaintAccent(b.pickEdge, 1, "VERTICAL")
+    end
+    b.pickEdge:SetShown(on)
+    Win.Parts.PickWash(b, b.pick, on, spec and (spec.id or spec.text) or b, still)
 end
 
 -- Group members: who's in, which roles are still needed

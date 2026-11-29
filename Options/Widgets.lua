@@ -406,13 +406,10 @@ function W.MenuButton(parent, text, h)
     b.text:SetPoint("LEFT", b, "LEFT", 12, 0)
     b.text:SetJustifyH("LEFT")
     function b.SetLabel(words, min)
-        local was = b.text:GetText()
-        b.text:SetText(words or "")
+        DUI.Motion.Swap(b.text, words)   -- written at once, so the width below fits the new words
         local w = b.text:GetStringWidth()
         if type(w) ~= "number" then w = 60 end
         b:SetWidth(math.max(min or W.MENU_BUTTON_MIN, math.ceil(w) + 12 + 10 + 10 + 8))
-        local M = DUI.Motion
-        if M and was and was ~= "" and was ~= words and b:IsVisible() then M.Fade(b.text, 0, 1, M.FAST) end
     end
     b.SetLabel(text)
     return b
@@ -1000,7 +997,7 @@ function W.Link(parent, size, opts)
         if M then M.Tween(b.line, at, on and 1 or 0, M.FAST, draw) else draw(on and 1 or 0) end
     end
     function b.SetLabel(text)
-        b.text:SetText(text or "")
+        DUI.Motion.Swap(b.text, text)
         local w = b.text:GetStringWidth()
         b:SetWidth(type(w) == "number" and w > 0 and w or 200)
     end
@@ -1152,7 +1149,7 @@ function W.PadRow(row)
         row.Leave()
     end
     function row.OnSmartNavClick()
-        if row.padA and not row.disabled then row.padA() end
+        if row.padA and not row.disabled and not row.leaving then row.padA() end
     end
     padMarks(row)
 end
@@ -2497,12 +2494,13 @@ function W.Confirm(b, label, func, asking, quick)
     local base = b.Paint
     function b.Paint()
         if base then base() end
+        -- The ask and the label lift through each other (a repaint with the same words moves nothing).
         if b.armed then
-            b.text:SetText(ask.asking or L["Click again"])
+            DUI.Motion.Swap(b.text, ask.asking or L["Click again"])
             W.TextColor(b.text, DUI.Style.INK.WARN)   -- "Click again" in INK.WARN (C.warn is BAD)
         else
             local words = ask.label
-            b.text:SetText(type(words) == "function" and words() or words)
+            DUI.Motion.Swap(b.text, type(words) == "function" and words() or words)
             W.TextColor(b.text, b.active and C.value or BTN.text)
         end
         if b.fit then b.FitWidth(b.fit) end
@@ -3473,7 +3471,7 @@ function W.dropdown(row, page, item)
         -- shownAs(v) overrides the box text for a value (a General media pick shows
         -- what General is set to, see Registry's MediaPick).
         local name = (item.shownAs and item.shownAs(v)) or values[v] or (DUI.Media and DUI.Media.SharedName(v))
-        b.text:SetText(Options.Text(name or (item.fallback and values[item.fallback]) or ""))
+        DUI.Motion.Swap(b.text, Options.Text(name or (item.fallback and values[item.fallback]) or ""))
     end
     b:SetScript("OnEnter", function()
         W.Tint(b.bg, C.controlHover)
@@ -3993,7 +3991,10 @@ function W.Row(card, page, group, item)
         -- first fill and hidden rows are set at once.
         local first = not row.filled
         row.filled = true
-        W.EaseAlpha(row, disabled and 0.35 or 1, not first and row.disabled ~= disabled)
+        -- A row lifting in or fading out of its card keeps that move (card.Layout).
+        if not (row.lifting or row.leaving) then
+            W.EaseAlpha(row, disabled and 0.35 or 1, not first and row.disabled ~= disabled)
+        end
         row.disabled = disabled
         if row.Update then row.Update() end
         local changed = not disabled and row.reset ~= nil and not Options.IsDefault(page, item)
@@ -4059,26 +4060,133 @@ function W.Card(parent, page, group)
     card.rows = {}
     for _, item in ipairs(group.items) do card.rows[#card.rows + 1] = W.Row(card, page, group, item) end
 
-    -- Places the rows left by the search and hidden(); returns how many.
-    function card.Layout(query)
+    -- Where a row sits, down from the card's top. Its two anchors move together.
+    local function placeRow(row, y)
+        row.drawnY = y
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -y)
+        row:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, -y)
+    end
+    -- A row on its way out: a cover takes its clicks and the D-pad skips it
+    -- (row.leaving) from the first frame, while it fades.
+    local function cover(row, on)
+        row.leaving = on or nil
+        if on and not row.block then
+            row.block = CreateFrame("Frame", nil, row)
+            row.block:SetAllPoints(row)
+            row.block:SetFrameLevel(row:GetFrameLevel() + 30)
+            row.block:EnableMouse(true)
+        end
+        if row.block then row.block:SetShown(on == true) end
+    end
+
+    -- Places the rows left by the search and hidden(); returns how many. With
+    -- ease (a setting flipped on the page in view) the card grows to its new
+    -- height while the rows it reveals lift in one after another; rows it hides
+    -- fade first, then the space closes. Rows staying glide to their new spot.
+    function card.Layout(query, ease)
+        local Feel, M = DUI.Win.Feel, DUI.Motion
         card.top = top()
+        ease = ease == true and M.On() and card:IsVisible()
         local y, count = card.top, 0
+        local leaving, coming = {}, {}
         for _, row in ipairs(card.rows) do
             local show = not Options.IsHidden(page, row.item) and Options.Matches(group, row.item, query)
-            row:SetShown(show)
+            local was = row.laid == true
+            row.laid = show
             if show then
+                local fromY = row.drawnY
+                -- Back before it finished fading out: it comes in again from where it is.
+                local back = row.leaving and row:GetAlpha() or nil
+                cover(row, false)
+                Feel.Cancel(row, "leave")
+                row:Show()
+                local restWas = row.offsetY
                 row.offsetY = y   -- down from the card's top (Panel.JumpTo)
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -y)
-                row:SetPoint("TOPRIGHT", card, "TOPRIGHT", 0, -y)
+                if ease and not was then
+                    coming[#coming + 1] = row
+                    row.backFrom = back
+                    placeRow(row, y)
+                elseif row.lifting and ease and math.abs((restWas or y) - y) < 0.5 then
+                    -- Still lifting in where it belongs: let it finish.
+                elseif ease and fromY and math.abs(fromY - y) > 0.5 then
+                    row.moveTo = y
+                    placeRow(row, fromY)
+                else
+                    Feel.Cancel(row, "move")
+                    placeRow(row, y)
+                end
+                if not ease and row.lifting then
+                    Feel.Cancel(row, "alpha")
+                    row.lifting = nil
+                    row:SetAlpha(row.disabled and 0.35 or 1)
+                end
                 if row.Measure then row.Measure() end
                 row.line:SetShown(count > 0)
                 y = y + row:GetHeight()
                 count = count + 1
+            elseif ease and (was or row.leaving) then
+                leaving[#leaving + 1] = row
+            else
+                if row.leaving or row.lifting then row:SetAlpha(row.disabled and 0.35 or 1) end
+                cover(row, false)
+                row.lifting = nil
+                Feel.Cancel(row, "leave"); Feel.Cancel(row, "move"); Feel.Cancel(row, "alpha")
+                row:Hide()
             end
         end
-        card:SetHeight(y + (group.bare and 0 or 6))
+        local goal = y + (group.bare and 0 or 6)
+        card.goalH = goal
         card.count = count   -- W.Chips skips cards with nothing to show
+        local from = card:GetHeight()
+        local folding = #leaving > 0
+        local wait = folding and Feel.HEAD or 0
+        card.folding = folding or nil
+        if not ease or (math.abs((from or 0) - goal) < 0.5 and #coming == 0 and not folding) then
+            Feel.Cancel(card, "height")
+            card:SetClipsChildren(false)
+            card:SetHeight(goal)
+            for _, row in ipairs(card.rows) do
+                if row.moveTo then placeRow(row, row.moveTo); row.moveTo = nil end
+            end
+            return count
+        end
+        -- Rows hidden now fade out together, then the height closes.
+        for _, row in ipairs(leaving) do
+            -- Already fading (the page laid out again meanwhile): let it finish.
+            if not row.leaving then
+                cover(row, true)
+                Feel.Cancel(row, "alpha"); Feel.Cancel(row, "move")
+                local rest = row.disabled and 0.35 or 1
+                row.lifting = nil
+                Feel.Run(row, "leave", row:GetAlpha(), 0, M.FAST, "sine", function(a) row:SetAlpha(a) end,
+                    function() row:Hide(); row:SetAlpha(rest); cover(row, false) end)
+            end
+        end
+        -- Rows that stay but move glide there, after the fade when folding.
+        for _, row in ipairs(card.rows) do
+            local to = row.moveTo
+            if to then
+                row.moveTo = nil
+                Feel.Run(row, "move", row.drawnY, to, M.NORMAL, "cubic", function(v) placeRow(row, v) end, nil, wait)
+            end
+        end
+        -- New rows lift in one after another (Feel.Piece's numbers).
+        for i, row in ipairs(coming) do
+            local delay = Feel.HEAD + math.min(i - 1, Feel.STEPS - 1) * Feel.STEP
+            local a0 = row.backFrom or 0
+            row.backFrom = nil
+            local restY = row.offsetY
+            row:SetAlpha(a0)
+            placeRow(row, restY + Feel.LIFT)
+            row.lifting = true
+            Feel.Run(row, "alpha", a0, row.disabled and 0.35 or 1, Feel.PIECE, "sine", function(a) row:SetAlpha(a) end,
+                function() row.lifting = nil end, delay)
+            Feel.Run(row, "move", restY + Feel.LIFT, restY, Feel.PIECE, "cubic", function(v) placeRow(row, v) end, nil, delay)
+        end
+        card:SetClipsChildren(true)
+        Feel.Run(card, "height", from, goal, M.NORMAL, "cubic", function(v) card:SetHeight(v) end,
+            function() card:SetClipsChildren(false) end, wait)
         return count
     end
     function card.Refresh()
@@ -4159,9 +4267,19 @@ function W.Page(parent, page, width)
     -- shares the full width so no column is left empty. Cards are anchored
     -- before their rows are laid out so wrapped text knows its width.
     -- Returns the number of visible rows.
+    -- The first layout after the page shows lands at once.
+    p:HookScript("OnHide", function() p.laidFor = nil end)
     function p.Layout(query)
         local width = p:GetWidth()
         if type(width) ~= "number" or width <= 0 then width = W.COLUMN_MIN end
+        -- Eased only when what's asked for is the same as last time (a setting
+        -- flipped on the page in view); a search, another tab, the Design filter,
+        -- a chip's focus, a new width or the first layout land at once.
+        local Feel = DUI.Win.Feel
+        local was = p.laidFor
+        local ease = was ~= nil and p:IsVisible() and (query or "") == "" and was.query == (query or "")
+            and was.tab == p.tab and was.filter == p.filter and was.focus == p.focus and was.width == width
+        p.laidFor = { query = query or "", tab = p.tab, filter = p.filter, focus = p.focus, width = width }
         local max = W.Columns(width)
         local n, colW = max, 0
         local heights = {}
@@ -4180,7 +4298,13 @@ function W.Page(parent, page, width)
                 and shows(card, query) and card or false
         end
         local total, inRun = 0, false
+        -- A card folding above holds the cards below until its rows have faded.
+        local folding = false
         for index, card in ipairs(p.cards) do
+            -- Where it is drawn now (mid-glide too), for the glide to its new spot.
+            local shownBefore = card:IsShown()
+            local dx0, dy0 = Feel.Stop(card)
+            local fromX, fromY = (card.offsetX or 0) - dx0, (card.offsetY or 0) - dy0
             card:ClearAllPoints()
             if placed[index] then
                 local full = card.wide or p.focus ~= nil or max == 1
@@ -4211,11 +4335,15 @@ function W.Page(parent, page, width)
                 card:SetWidth(full and width or colW)
                 card:SetPoint("TOPLEFT", p, "TOPLEFT", x, -y)
                 card.offsetX, card.offsetY, card.column = x, y, col   -- (Panel.JumpTo)
-                local rows = card.Layout(query)
+                local rows = card.Layout(query, ease)
                 card:SetShown(rows > 0)
                 if rows > 0 then
+                    if ease and shownBefore and (math.abs(fromX - x) > 0.5 or math.abs(fromY - y) > 0.5) then
+                        Feel.Glide(card, fromX - x, y - fromY, DUI.Motion.NORMAL, folding and Feel.HEAD or 0)
+                    end
+                    if card.folding then folding = true end
                     total = total + rows
-                    local below = y + card:GetHeight() + W.CARD_GAP
+                    local below = y + (card.goalH or card:GetHeight()) + W.CARD_GAP
                     if full then
                         for i = 1, max do heights[i] = below end
                     else
@@ -4780,10 +4908,11 @@ askShow = function(spec)
     askBox = askBox or askBuild()
     local f = askBox
     f.spec = spec
-    f.title:SetText(spec.title or "Daylight UI")
+    -- A question taking over the box lifts its words through the last one's.
+    DUI.Motion.Swap(f.title, spec.title or "Daylight UI")
     local width = spec.width or W.ASK_W
     f.text:SetWidth(width - 2 * Win.EDGE)
-    f.text:SetText(spec.text or "")
+    DUI.Motion.Swap(f.text, spec.text)
     local textH = f.text:GetStringHeight()
     local h = Win.COMPACT + W.ASK_TOP + (type(textH) == "number" and math.ceil(textH) or SIZE.body) + W.ASK_FOOT
     if f.shownPreview and f.shownPreview ~= spec.preview and f.shownPreview.hide then

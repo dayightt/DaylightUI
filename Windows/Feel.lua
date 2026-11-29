@@ -105,6 +105,17 @@ local function start(frame, kind, from, to, dur, ease, apply, done, delay)
 end
 
 function Feel.Moving(frame) return jobs[frame] ~= nil end
+
+-- One move of a caller's own on Feel's driver: apply(v) gets v eased from
+-- `from` to `to` over dur ("sine" or "cubic"), after delay seconds (apply isn't
+-- called while it waits: place the start yourself). A new Run of the same kind
+-- on the frame replaces it; motion off lands at once.
+function Feel.Run(frame, kind, from, to, dur, ease, apply, done, delay)
+    start(frame, kind, from, to, dur, ease or "cubic", apply, done, delay)
+end
+
+-- Stops one kind of move where it is (no done).
+function Feel.Cancel(frame, kind) stop(frame, kind) end
 -- For tests. nil until the first move.
 function Feel.Driver() return driver end
 
@@ -189,16 +200,20 @@ end
 -- over dur. Uses the same curve as Feel.Size, so the two stay in step.
 -- Motion.Glide's Translation animation snaps to whole pixels and made bag
 -- slots jitter next to a resizing window.
-function Feel.Glide(frame, dx, dy, dur)
+-- delay holds it drawn where it was that long first (a fold closing after its
+-- rows faded).
+function Feel.Glide(frame, dx, dy, dur, delay)
     local at = rest(frame)
     if not at or locked(frame) then return end
     local x0, y0 = dx, dy
-    start(frame, "glide", 1, 0, dur or (DUI.Motion and DUI.Motion.NORMAL or 0.2), "cubic", function(p)
+    local function apply(p)
         local now = rest(frame)
         if not now then return end
         now.dx, now.dy = x0 * p, y0 * p
         place(frame, now)
-    end)
+    end
+    start(frame, "glide", 1, 0, dur or (DUI.Motion and DUI.Motion.NORMAL or 0.2), "cubic", apply, nil, delay)
+    if (delay or 0) > 0 and Feel.Moving(frame) then apply(1) end
 end
 
 -- Stops a glide where it is and returns how far from rest it was (dx, dy).

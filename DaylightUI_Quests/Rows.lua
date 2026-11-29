@@ -306,7 +306,10 @@ local function paintLine(f, l, ln, b, look, fx)
         Style.SetTextSize(l.count, s.objective)
         l.count:ClearAllPoints()
         l.count:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -ln.y)
-        l.count:SetText(o.kind == "count" and (o.have .. "/" .. o.need) or (o.kind == "bar" and (o.pct .. "%")) or "")
+        -- The count rolls to its new number (only the digits that changed move); a
+        -- line reused for another objective is written at once.
+        DUI.Motion.Roll(l.count, o.kind == "count" and (o.have .. "/" .. o.need) or (o.kind == "bar" and (o.pct .. "%")) or "",
+            nil, tostring(f.key) .. tostring(l.key))
         l.count:SetTextColor(Look.Color(look, "count"))
         l.count:SetShown(counted and not o.done)
         l.tick:ClearAllPoints()
@@ -411,7 +414,7 @@ local function paintHeader(f, b, look)
     f.label:ClearAllPoints()
     f.label:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -Layout.HEADER_TOP)
     Style.SetTextSize(f.count, s.header)
-    f.count:SetText(b.count)
+    DUI.Win.Parts.Count(f.count, b.count, b.key)   -- the log's n/max and a folded zone's count roll
     f.count:SetTextColor(Look.Color(look, "done"))
     f.count:ClearAllPoints()
     f.count:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(Rows.CHEVRON + 4), -Layout.HEADER_TOP)
@@ -441,7 +444,7 @@ local function paintZone(f, b, look)
     if not f.hovered then Rows.LightChevron(f, false, true) end
     turnChevron(f, b)
     Style.SetTextSize(f.count, look.s.zone)
-    f.count:SetText(b.count)
+    DUI.Win.Parts.Count(f.count, b.count, b.key)   -- the log's n/max and a folded zone's count roll
     f.count:SetTextColor(Look.Color(look, "done"))
     f.count:ClearAllPoints()
     f.count:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(Rows.CHEVRON + 4), -Layout.ZONE_TOP)
@@ -679,8 +682,6 @@ function E.Objective(f, l, last, o, look)
         Rows.Sheen(l, f)
         Motion.Pop(l.tick, 0.6, Motion.NORMAL)
         lerpColor(l.label, { Look.Color(look, "objective") }, { Rows.ObjColor(look, o) }, Motion.SLOW, "quests:obj:" .. tostring(f.key) .. l.key)
-    elseif o.kind == "count" and type(last.have) == "number" and o.have > last.have then
-        Motion.Bump(l.count, 1.15, Motion.FAST)
     end
 end
 

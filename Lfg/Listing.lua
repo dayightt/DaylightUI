@@ -618,7 +618,7 @@ function Listing.Render(page)
             for _, a in ipairs(g.acts) do
                 Listing.rows[a.id] = ns.Rows.Row(s, { kind = "act", height = ns.Rows.ACTIVITY, text = a.name, sep = true,
                     color = Data().LevelColor(a.info), value = Data().Levels(a.info), valueColor = Style.INK.LABEL,
-                    picked = Listing.sel[a.id] == true, dim = not Data().CanEdit(),
+                    picked = Listing.sel[a.id] == true, multi = true, dim = not Data().CanEdit(),
                     onClick = function() Listing.Toggle(a.id) end })
             end
         end

@@ -196,10 +196,13 @@ function Skills.ShowPane(page)
     P:SetShown(s ~= nil)
     for _, l in ipairs(page.lines or {}) do l.label:Hide(); l.value:Hide(); l.head:Hide() end
     if not s then return end
-    P.title:SetText(s.name)
+    DUI.Motion.Swap(P.title, s.name)   -- another pick's name lifts through the last one's
     local ranked = s.max > 1
-    P.sub:SetText(ranked and (s.modifier > 0 and string.format("%d (+%d) / %d", s.rank, s.modifier, s.max)
-        or string.format("%d / %d", s.rank, s.max)) or "")
+    -- The same skill going up rolls its rank, another skill lifts through.
+    local rank = ranked and (s.modifier > 0 and string.format("%d (+%d) / %d", s.rank, s.modifier, s.max)
+        or string.format("%d / %d", s.rank, s.max)) or ""
+    if P.subWho == s.name then DUI.Win.Parts.Count(P.sub, rank, s.name) else DUI.Motion.Swap(P.sub, rank) end
+    P.subWho = s.name
     Style.InkText(P.sub, "pop")
     P.bar:SetShown(ranked)
     if ranked then

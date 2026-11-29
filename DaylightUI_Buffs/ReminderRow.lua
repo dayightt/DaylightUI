@@ -441,7 +441,7 @@ local function fill(t, e)
     -- The corner: a giver's count (whatever the setting), else the bag count
     -- of what the click uses, a rank, or a badge such as 2/3.
     if e.kind == "give" and e.total then
-        t.count:SetText(string.format("%d/%d", e.have or 0, e.total))
+        DUI.Win.Parts.Count(t.count, string.format("%d/%d", e.have or 0, e.total), e.spell)   -- one more buffed: it rolls
         Style.InkText(t.count, "pop")
         t.count:Show()
     elseif (e.count or e.badge) and opt("count", true) ~= false then

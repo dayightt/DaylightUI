@@ -683,13 +683,11 @@ T.test("controls_mogul: stack_ease_glides_and_fades", function()
     end
     fill(false)
     local before = s:Spots()
-    local fades, real = {}, DUI.Motion.Fade
-    DUI.Motion.Fade = function(r, from, to, dur) fades[#fades + 1] = { r = r, from = from, dur = dur }; return real(r, from, to, dur) end
     local pieces = fill(true)
     s:Ease(before)
     local plate, weapons = pieces[3], pieces[4]
-    T.eq(fades[1].r, plate, "the new row fades in")
-    T.eq(fades[1].dur, DUI.Motion.NORMAL)
+    T.eq(plate:GetAlpha(), 0, "the new row waits its turn")
+    T.truthy(DUI.Win.Feel.Moving(plate), "and lifts in (Feel.Piece)")
     local y0 = before.weapons
     local y = -select(5, weapons:GetPoint(1))
     T.eq(y, y0, "the row below starts where it was")
@@ -698,7 +696,6 @@ T.test("controls_mogul: stack_ease_glides_and_fades", function()
     T.truthy(y > y0 and y < weapons.stackY, "gliding down: " .. y)
     tweens(DUI, 1)
     T.eq(-select(5, weapons:GetPoint(1)), weapons.stackY)
-    DUI.Motion.Fade = real
     -- motion off: everything at its spot
     DUI:Set("general", "motion", false)
     before = s:Spots()

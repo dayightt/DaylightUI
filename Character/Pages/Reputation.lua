@@ -89,8 +89,8 @@ function Reputation.ShowPane(page)
     local P, f = page.pane, picked(page)
     P:SetShown(f ~= nil)
     if not f then return end
-    P.title:SetText(f.name)
-    P.sub:SetText(Reputation.StandingName(f.reaction))
+    DUI.Motion.Swap(P.title, f.name)   -- another pick's name lifts through the last one's
+    DUI.Motion.Swap(P.sub, Reputation.StandingName(f.reaction))
     local c = ns.List.Light("REP_" .. f.reaction) or plainColor(f.reaction)
     P.sub:SetTextColor(c[1], c[2], c[3])
     local b = Reputation.Bar(f)

@@ -4093,3 +4093,27 @@ T.test("character slots: the ammo slot draws no words over the ranged weapon", f
     T.falsy(ammo.name:IsShown(), "ammo name stays hidden after a swap")
     T.falsy(ammo.line:IsShown(), "ammo count stays hidden after a swap")
 end)
+
+-- Small counts roll (Motion.Roll): the footer's durability and ammo.
+T.test("character page: durability that drops rolls its number; a color only change doesn't", function()
+    local _, ns, DUI = charPage({ items = { Chest = CW.item("Chest", { cur = 20, max = 100 }),
+                                             Legs = CW.item("Legs", { cur = 80, max = 100 }) } })
+    DUI:Set("Character", "footColors", false)
+    local page = openChar(ns)
+    T.eq(page.foot.dura:GetText(), "Durability 50%")
+    CW.state.items[CW.SLOT_IDS.Legs].cur = 60
+    stub.FireEvent("UPDATE_INVENTORY_DURABILITY")
+    stub.RunTimers()
+    ns.Follow.Tick()
+    T.eq(page.foot.dura:GetText(), "Durability 40%", "written at once")
+    local r = page.foot.dura.__duiRoll
+    T.truthy(r and r.holder:IsShown(), "the number rolls")
+    for _ = 1, 30 do stub.RunOnUpdate(DUI.Motion.Driver(), 1 / 30) end
+    T.eq(page.foot.dura:GetAlpha(), 1, "back after")
+    DUI:Set("Character", "footColors", true)
+    stub.RunTimers()
+    ns.Follow.Tick()
+    T.truthy(page.foot.dura:GetText():find("|c", 1, true), "colored now")
+    T.falsy(r.holder:IsShown(), "only its color changed: nothing rolls")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

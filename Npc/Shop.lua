@@ -402,8 +402,8 @@ function Shop.Buy(it, tile, n)
     if n then Shop.BuyLots(it, n) else BuyMerchantItem(it.index) end
     if tile then
         local spec = tile.spec
-        Parts.PaintPick(tile, true, true)   -- one soft glow
-        C_Timer.After(0.35, function() if tile.spec == spec then Parts.PaintPick(tile, false) end end)
+        Parts.PaintPick(tile, true, true, true)   -- one soft glow, in place
+        C_Timer.After(0.35, function() if tile.spec == spec then Parts.PaintPick(tile, false, nil, true) end end)
         if cost > 0 then ghost(tile, "-" .. short(cost)) end
     end
 end

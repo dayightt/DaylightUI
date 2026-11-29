@@ -678,3 +678,390 @@ T.test("Rock tips out, swings past level and settles, then lets Lua rest", funct
     M.Rock("off", 4, function(v) calls = calls + 1; last = v end)
     T.eq(calls, 1); T.eq(last, 0)
 end)
+
+-- Motion.Stretch: a picked wash moving to its new row.
+local function stretchRig()
+    local DUI = stub.Load()
+    local M = DUI.Motion
+    local owner = CreateFrame("Button", nil, UIParent)
+    owner:SetSize(300, 36)
+    local tex = owner:CreateTexture()
+    tex:SetAllPoints(owner)
+    local function run(t)
+        local n = math.floor(t / 0.02 + 1e-9)
+        for _ = 1, n do stub.RunOnUpdate(M.Driver(), 0.02) end
+        local rest = t - n * 0.02
+        if rest > 1e-9 then stub.RunOnUpdate(M.Driver(), rest) end
+    end
+    local function edges()
+        local top, bottom
+        for i = 1, tex:GetNumPoints() do
+            local p, _, _, x, y = tex:GetPoint(i)
+            if p == "TOPLEFT" then top = { x, y } elseif p == "BOTTOMRIGHT" then bottom = { x, y } end
+        end
+        return top, bottom
+    end
+    return DUI, M, owner, tex, run, edges
+end
+
+T.test("Stretch: leading edge FAST, trailing NORMAL", function()
+    local _, M, owner, tex, run, edges = stretchRig()
+    -- The old pick was one row (36) above: it travels down, so the bottom edge leads.
+    M.Stretch(tex, owner, 36, 36)
+    local top, bottom = edges()
+    T.eq(top[2], 36, "starts on the old row's top")
+    T.eq(bottom[2], 36, "and its bottom")
+    run(M.FAST / 2)
+    top, bottom = edges()
+    T.truthy(top[2] - bottom[2] > 0.5, "stretched mid-way: the bottom ran ahead of the top")
+    run(M.FAST / 2 + 0.001)
+    top, bottom = edges()
+    T.near(bottom[2], 0, 1e-6, "the bottom is home after FAST")
+    T.truthy(top[2] > 0.5, "the top isn't yet")
+    run(M.NORMAL - M.FAST)
+    T.eq(tex:GetPoint(1), "ALL", "back on all points after NORMAL")
+    T.eq(tex:GetNumPoints(), 1)
+    T.isnil(M.Stretching(tex), "at rest")
+    -- Going up, the top leads.
+    M.Stretch(tex, owner, -72, -72)
+    run(M.FAST + 0.001)
+    top, bottom = edges()
+    T.near(top[2], 0, 1e-6, "the top is home first going up")
+    T.truthy(bottom[2] < -0.5, "the bottom follows")
+    -- Sideways in a grid: the old tile on the left, so the right edge leads.
+    M.Stretch(tex, owner, 0, 0, -150, -150)
+    run(M.FAST + 0.001)
+    top, bottom = edges()
+    T.near(bottom[1], 0, 1e-6, "the right edge is home first")
+    T.truthy(top[1] < -0.5, "the left follows")
+    run(M.NORMAL)
+    T.eq(tex:GetPoint(1), "ALL")
+end)
+
+T.test("Stretch: motion off lands at once", function()
+    local _, M, owner, tex, _, _ = stretchRig()
+    setMotion(false)
+    M.Stretch(tex, owner, 36, 36)
+    T.eq(tex:GetPoint(1), "ALL", "on its row at once")
+    T.isnil(M.Stretching(tex))
+end)
+
+T.test("Stretch: a land mid-way puts it home, and Stretching says where the edges are", function()
+    local _, M, owner, tex, run = stretchRig()
+    M.Stretch(tex, owner, 36, 36)
+    run(0.05)
+    local t, b = M.Stretching(tex)
+    T.truthy(t > b and b > 0, "the bottom closer to home than the top")
+    M.StretchLand(tex)
+    T.eq(tex:GetPoint(1), "ALL")
+    T.isnil(M.Stretching(tex))
+    run(0.3)
+    T.eq(tex:GetPoint(1), "ALL", "nothing runs on afterwards")
+end)
+
+-- Motion.Swap: changed words lift through.
+local function swapRig()
+    local DUI = stub.Load()
+    local f = CreateFrame("Frame", nil, UIParent)
+    local fs = DUI.Style.Text(f, DUI.Style.SIZE.body, "LEFT")
+    fs:SetPoint("LEFT", f, "LEFT", 4, 0)
+    fs:SetText("Innkeeper Farley")
+    return DUI, DUI.Motion, f, fs
+end
+
+local function anims(g)
+    local out = {}
+    for _, a in ipairs({ g:GetAnimations() }) do out[#out + 1] = a end
+    return out
+end
+
+T.test("Swap: ghost rises and fades, new text rises in", function()
+    local _, M, f, fs = swapRig()
+    M.Swap(fs, "Brother Danil")
+    T.eq(fs:GetText(), "Brother Danil", "the new words are written at once")
+    local ghost = fs.__duiGhost
+    T.truthy(ghost and ghost:IsShown(), "a ghost shows the old words")
+    T.eq(ghost:GetText(), "Innkeeper Farley")
+    T.eq(ghost:GetParent(), f, "on the text's own parent")
+    T.eq(select(4, ghost:GetPoint(1)), 4, "in the text's spot")
+    local out = ghost.__duiSwapOut
+    T.truthy(out:IsPlaying())
+    local rise, fade
+    for _, a in ipairs(anims(out)) do
+        if a:GetObjectType() == "Translation" then rise = a else fade = a end
+    end
+    T.deq({ rise:GetOffset() }, { 0, 3 }, "rises 3")
+    T.eq(rise:GetDuration(), M.FAST)
+    T.eq(fade:GetFromAlpha(), 1); T.eq(fade:GetToAlpha(), 0); T.eq(fade:GetDuration(), M.FAST)
+    local g = fs.__duiMotion.swapIn
+    T.truthy(g:IsPlaying(), "the new words lift in")
+    local wait, up, show = 0, nil, nil
+    for _, a in ipairs(anims(g)) do
+        if a:GetOrder() == 1 then wait = math.max(wait, a:GetDuration())
+        elseif a:GetObjectType() == "Translation" then up = a else show = a end
+    end
+    T.eq(wait, M.SWAP_DELAY, "0.04 s later")
+    T.deq({ up:GetOffset() }, { 0, 3 }, "from 3 below up to rest")
+    T.eq(up:GetDuration(), M.NORMAL)
+    T.eq(show:GetFromAlpha(), 0); T.eq(show:GetToAlpha(), 1); T.eq(show:GetDuration(), M.NORMAL)
+end)
+
+T.test("Swap: same words, hidden text, first text, motion off: written, nothing plays", function()
+    local DUI, M, f, fs = swapRig()
+    local function quiet(why)
+        T.isnil(fs.__duiGhost and fs.__duiGhost:IsShown() and true or nil, why .. ": no ghost")
+        local g = fs.__duiMotion and fs.__duiMotion.swapIn
+        T.falsy(g and g:IsPlaying(), why .. ": no lift")
+    end
+    M.Swap(fs, "Innkeeper Farley")
+    quiet("same words")
+    fs:SetText("")
+    M.Swap(fs, "Brother Danil")
+    T.eq(fs:GetText(), "Brother Danil"); quiet("first words")
+    f:Hide()
+    M.Swap(fs, "Corina Steele")
+    T.eq(fs:GetText(), "Corina Steele"); quiet("hidden")
+    f:Show()
+    DUI.DB.General().motion = false
+    M.Swap(fs, "Innkeeper Farley")
+    T.eq(fs:GetText(), "Innkeeper Farley"); quiet("motion off")
+    M.Swap(fs, nil)
+    T.eq(fs:GetText(), "", "nil writes nothing")
+end)
+
+T.test("Swap: a color code or texture escape is written at once", function()
+    local _, M, _, fs = swapRig()
+    M.Swap(fs, "|cffff0000Red|r")
+    T.eq(fs:GetText(), "|cffff0000Red|r")
+    T.falsy(fs.__duiGhost and fs.__duiGhost:IsShown(), "no ghost for a color code")
+    M.Swap(fs, "Plain")
+    T.falsy(fs.__duiGhost and fs.__duiGhost:IsShown(), "nor from one")
+    M.Swap(fs, "Coin |TInterface\\MoneyFrame\\UI-GoldIcon:0|t")
+    T.falsy(fs.__duiGhost and fs.__duiGhost:IsShown(), "nor for a texture")
+end)
+
+T.test("Swap: a second swap mid-way reuses the one ghost", function()
+    local _, M, f, fs = swapRig()
+    M.Swap(fs, "Brother Danil")
+    local ghost = fs.__duiGhost
+    local made = 0
+    local real = f.CreateFontString
+    f.CreateFontString = function(...) made = made + 1; return real(...) end
+    M.Swap(fs, "Corina Steele")
+    T.eq(made, 0, "no second ghost")
+    T.eq(fs.__duiGhost, ghost)
+    T.eq(ghost:GetText(), "Brother Danil", "it now shows the words just replaced")
+    T.eq(fs:GetText(), "Corina Steele")
+end)
+
+T.test("Swap: a secret on either side is written at once, never compared", function()
+    local _, M, _, fs = swapRig()
+    M.Swap(fs, stub.Secret("Someone"))
+    T.falsy(fs.__duiGhost and fs.__duiGhost:IsShown(), "no ghost for a secret")
+    M.Swap(fs, "Plain again")
+    -- As in game, a text that showed a secret keeps reading secret afterwards.
+    T.eq(rawget(fs, "__text"), "Plain again")
+    T.falsy(fs.__duiGhost and fs.__duiGhost:IsShown(), "nor from one")
+end)
+
+-- Motion.Roll: small counts roll, lit.
+local function rollRig(text, point)
+    local DUI = stub.Load()
+    local f = CreateFrame("Frame", nil, UIParent)
+    local fs = DUI.Style.Text(f, DUI.Style.SIZE.body, "RIGHT")
+    fs:SetPoint(point or "TOPRIGHT", f, "TOPRIGHT", 0, 0)
+    fs:SetText(text or "4/10")
+    local M = DUI.Motion
+    local function run(t)
+        for _ = 1, math.floor(t / 0.02 + 0.5) do stub.RunOnUpdate(M.Driver(), 0.02) end
+    end
+    return DUI, M, f, fs, run
+end
+
+-- The pieces a roll draws: { text, x, y, alpha } for each shown one.
+local function drawn(fs)
+    local out = {}
+    local r = fs.__duiRoll
+    if not (r and r.holder:IsShown()) then return out end
+    for _, p in ipairs(r.pieces) do
+        if p:IsShown() then
+            local _, _, _, x, y = p:GetPoint(1)
+            out[#out + 1] = { text = p:GetText(), x = x, y = y, alpha = p:GetAlpha(), piece = p }
+        end
+    end
+    return out
+end
+
+T.test("Roll: only changed digits move", function()
+    local _, M, _, fs = rollRig("4/10")
+    T.eq(M.Roll(fs, "5/10"), true, "it rolls")
+    T.eq(fs:GetText(), "5/10", "the real text is written at once")
+    T.eq(fs:GetAlpha(), 0, "and hidden while the roll draws it")
+    local seen, moving = {}, 0
+    for _, d in ipairs(drawn(fs)) do
+        seen[d.text] = (seen[d.text] or 0) + 1
+        if d.y ~= 0 then moving = moving + 1 end
+    end
+    T.eq(seen["/"], 1, "/ drawn once"); T.eq(seen["1"], 1); T.eq(seen["0"], 1)
+    T.eq(seen["4"], 1, "the old digit"); T.eq(seen["5"], 1, "the new digit")
+    T.eq(moving, 1, "one rolling pair: the old digit at rest, the new one below")
+    local pairs_ = M.RollPairs("4/10", "5/10")
+    local changed = 0
+    for _, p in ipairs(pairs_) do if not p.same then changed = changed + 1 end end
+    T.eq(changed, 1)
+end)
+
+T.test("Roll: 10/10 to 3/10 lines up", function()
+    local _, M, _, fs, run = rollRig("10/10")
+    M.Roll(fs, "3/10")
+    run(0.5)
+    T.eq(fs:GetAlpha(), 1, "the text back after the roll")
+    M.Roll(fs, "4/10")
+    local old, new
+    for _, d in ipairs(drawn(fs)) do
+        if d.text == "3" then old = d elseif d.text == "4" then new = d end
+    end
+    T.truthy(old and new, "the 3 rolls out and the 4 in")
+    T.eq(new.x, old.x, "the 4 lands in the slot that held the 3")
+    for _, d in ipairs(drawn(fs)) do
+        if d.text == "/" or d.text == "1" or d.text == "0" then T.eq(d.y, 0, d.text .. " stays still") end
+    end
+    -- The pairs from the right, for the shorter count.
+    local list = M.RollPairs("10/10", "3/10")
+    T.eq(list[4].same, false); T.eq(list[5].new, nil, "the 1 in front has nothing to pair with")
+end)
+
+T.test("Roll: growing comes from below, shrinking from above", function()
+    local _, M, _, fs, run = rollRig("4/10")
+    M.Roll(fs, "5/10")
+    for _, d in ipairs(drawn(fs)) do
+        if d.text == "5" then T.truthy(d.y < 0, "the new digit starts below") end
+    end
+    run(M.NORMAL + 0.02)
+    for _, d in ipairs(drawn(fs)) do
+        if d.text == "5" then T.eq(d.y, 0, "and settles at rest after NORMAL") end
+        if d.text == "4" then T.truthy(d.y > 0 and d.alpha < 0.01, "the old one went up and out") end
+    end
+    run(0.4)
+    M.Roll(fs, "3/10")
+    for _, d in ipairs(drawn(fs)) do
+        if d.text == "3" then T.truthy(d.y > 0, "shrinking: the new digit comes from above") end
+    end
+    M.Roll(fs, "9/10", false)
+    for _, d in ipairs(drawn(fs)) do
+        if d.text == "9" then T.truthy(d.y > 0, "the caller's up wins over the numbers") end
+    end
+end)
+
+T.test("Roll: the new digit starts lit and cools to the text's color", function()
+    local _, M, _, fs, run = rollRig("4/10")
+    M.Roll(fs, "5/10")
+    fs:SetTextColor(0.5, 1, 0.5)   -- set after Roll: the color the roll heads for
+    local five
+    for _, d in ipairs(drawn(fs)) do if d.text == "5" then five = d.piece end end
+    local r, g, b = five:GetTextColor()
+    T.deq({ r, g, b }, M.ROLL_LIGHT, "warm light at first")
+    run(0.02)
+    for _, d in ipairs(drawn(fs)) do
+        if d.text == "/" then
+            local cr, cg, cb = d.piece:GetTextColor()
+            T.deq({ cr, cg, cb }, { 0.5, 1, 0.5 }, "unchanged characters wear the text's color")
+        end
+    end
+    run(M.SLOW - 0.06)
+    r, g, b = five:GetTextColor()
+    T.near(r, 0.5, 0.05); T.near(g, 1, 0.05); T.near(b, 0.5, 0.05)
+    run(0.1)
+    T.eq(fs:GetAlpha(), 1, "the text is back")
+    T.falsy(fs.__duiRoll.holder:IsShown(), "the holder gone")
+end)
+
+T.test("Roll: secret, escape codes, motion off: written at once", function()
+    local DUI, M, _, fs = rollRig("4/10")
+    T.eq(M.Roll(fs, stub.Secret("5/10")), false)
+    T.eq(fs:GetAlpha(), 1)
+    local _, M2, _, fs2 = rollRig("4/10")
+    T.eq(M2.Roll(fs2, "4/10 |TInterface/Icons/Coin:0|t"), false, "a texture escape is written as it is")
+    T.eq(fs2:GetText(), "4/10 |TInterface/Icons/Coin:0|t")
+    DaylightUI.DB.General().motion = false
+    T.eq(M2.Roll(fs2, "6/10"), false)
+    T.eq(fs2:GetText(), "6/10"); T.eq(fs2:GetAlpha(), 1)
+    T.truthy(DUI ~= nil)
+end)
+
+T.test("Roll: hidden mid-roll gives the text back", function()
+    local _, M, f, fs, run = rollRig("4/10")
+    fs:SetAlpha(0.8)
+    M.Roll(fs, "5/10")
+    run(0.04)
+    f:Hide()
+    run(0.02)
+    T.eq(fs:GetAlpha(), 0.8, "its own alpha, at once")
+    T.falsy(fs.__duiRoll.holder:IsShown())
+    f:Show()
+    M.Roll(fs, "6/10")
+    run(0.04)
+    fs:SetText("7/10")   -- the owner writes it some other way mid-roll
+    run(0.02)
+    T.eq(fs:GetAlpha(), 0.8, "written by someone else: given back too")
+end)
+
+T.test("Roll: a pooled text showing something else is written at once", function()
+    local _, M, _, fs = rollRig("4/10")
+    M.Roll(fs, "4/10", nil, "quest A")
+    T.eq(M.Roll(fs, "1/5", nil, "quest B"), false, "another objective: no roll")
+    T.eq(fs:GetText(), "1/5")
+    T.eq(M.Roll(fs, "2/5", nil, "quest B"), true, "the same one counting up rolls")
+end)
+
+T.test("Roll and Swap: the same words again let the move carry on", function()
+    local _, M, _, fs, run = rollRig("4/10")
+    M.Roll(fs, "5/10")
+    run(0.04)
+    T.eq(M.Roll(fs, "5/10"), true, "a refill writing the same count")
+    T.eq(fs:GetAlpha(), 0, "the roll still draws it")
+    T.truthy(fs.__duiRoll.holder:IsShown())
+    local _, M2, _, ws = swapRig()
+    M2.Swap(ws, "Brother Danil")
+    M2.Swap(ws, "Brother Danil")   -- a repaint on hover
+    T.truthy(ws.__duiMotion.swapIn:IsPlaying(), "the lift goes on")
+    T.truthy(ws.__duiGhost:IsShown())
+end)
+
+T.test("Roll: a number in a color code keeps its color as it rolls", function()
+    local _, M, _, fs, run = rollRig("Online |cff336699" .. "4|r")
+    T.eq(M.Roll(fs, "Online |cff336699" .. "5|r"), true, "color codes roll")
+    local five, o
+    for _, d in ipairs(drawn(fs)) do
+        if d.text == "5" then five = d.piece elseif d.text == "O" then o = d end
+    end
+    T.truthy(five and o, "the words and the new digit drawn, the codes not")
+    T.eq(o.y, 0, "the words stay still")
+    run(M.SLOW - 0.02)
+    local r, g, b = five:GetTextColor()
+    T.near(r, 0x33 / 255, 0.03); T.near(g, 0x66 / 255, 0.03); T.near(b, 0x99 / 255, 0.03)
+end)
+
+T.test("Roll: words that gain a count line up from the left", function()
+    local _, M = rollRig("x")
+    local list = M.RollPairs("Requests", "Requests 2")
+    local moving = 0
+    for _, p in ipairs(list) do if not p.same then moving = moving + 1 end end
+    T.eq(moving, 2, "only the space and the 2 are new")
+    list = M.RollPairs("9/10", "10/10")
+    moving = 0
+    for _, p in ipairs(list) do if not p.same then moving = moving + 1 end end
+    T.eq(moving, 2, "a count still lines up from the right")
+end)
+
+T.test("Roll: an alpha set mid-roll (a hover dim) is worn by the roll and kept after", function()
+    local _, M, _, fs, run = rollRig("4/10")
+    M.Roll(fs, "5/10")
+    run(0.04)
+    fs:SetAlpha(0.5)
+    run(0.02)
+    T.eq(fs:GetAlpha(), 0, "still drawn by the roll")
+    for _, d in ipairs(drawn(fs)) do if d.text == "/" then T.near(d.alpha, 0.5, 1e-6, "the pieces dim with it") end end
+    run(0.5)
+    T.eq(fs:GetAlpha(), 0.5, "the dim stays once the roll ends")
+end)

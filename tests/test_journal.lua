@@ -1111,3 +1111,24 @@ T.test("journal: focusing another quest while a page is open turns to its page",
     stub.FireEvent("SUPER_TRACKING_CHANGED"); stub.RunTimers()
     T.eq(f.quest:IsShown(), false, "on the list nothing opens")
 end)
+
+T.test("journal: a zone opening lifts its quests in, the chevron turns, the zones below glide", function()
+    local J = load()
+    local f = open(J)
+    local zone = shown(f.list.stack.pieces, "zone")[1]
+    zone:Click()   -- folded
+    local Feel = DaylightUI.Win.Feel
+    for _ = 1, 40 do
+        if Feel.Driver() then stub.RunOnUpdate(Feel.Driver(), 0.02) end
+        if DaylightUI.Motion.Driver() then stub.RunOnUpdate(DaylightUI.Motion.Driver(), 0.02) end
+    end
+    zone = shown(f.list.stack.pieces, "zone")[1]
+    zone:Click()   -- open again
+    local quests = shown(f.list.stack.pieces, "quest")
+    local fresh = 0
+    for _, q in ipairs(quests) do if q:GetAlpha() == 0 and Feel.Moving(q) then fresh = fresh + 1 end end
+    T.truthy(fresh > 0, "the zone's quests lift in")
+    T.truthy(zone.chevKey and zone.chevAt == 0, "the chevron turns back open")
+    local zones = shown(f.list.stack.pieces, "zone")
+    T.truthy(#zones < 2 or zones[2].glideKey ~= nil, "the next zone glides to its spot")
+end)

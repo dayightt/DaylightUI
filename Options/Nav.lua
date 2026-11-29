@@ -42,7 +42,8 @@ local function paintSection(b)
     local alpha = (b.on or b.hover) and Nav.ICON_ALPHA.on or (b.empty and Nav.ICON_ALPHA.empty or Nav.ICON_ALPHA.off)
     b.icon:SetAlpha(alpha)
     W.TextColor(b.text, (b.on or b.hover) and C.text or (b.empty and C.faint or C.dim))
-    b.wash:SetShown(b.on)
+    -- The picked section's wash stretches over from the one picked before.
+    DUI.Win.Parts.PickWash(b, b.wash, b.on == true, b.section.id)
 end
 
 local function sectionButton(nav, section)

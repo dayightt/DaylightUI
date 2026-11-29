@@ -476,3 +476,19 @@ T.test("trainer game: the skill bar shows a bonus to the skill", function()
     frame()
     T.eq(page(N).skill.value:GetText(), "118 (+15) / 150")
 end)
+
+T.test("trainer: opening the known spells lifts them in under the fold", function()
+    local N = load()
+    NW.Trainer()
+    frame()
+    local s = page(N).stack
+    local row
+    for _, b in ipairs(s.pieces) do if b.spec and b.spec.id == "known" then row = b end end
+    T.truthy(row, "the fold row")
+    row:Click()
+    local lifting = 0
+    for _, b in ipairs(s.pieces) do
+        if b.lineSpec and b.lineSpec.service and b.lineSpec.service.kind == "used" and b:GetAlpha() == 0 then lifting = lifting + 1 end
+    end
+    T.eq(lifting, 2, "both known spells lift in")
+end)

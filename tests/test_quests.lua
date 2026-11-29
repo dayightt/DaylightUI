@@ -1191,14 +1191,43 @@ T.test("quests tracker: a quest event that changes nothing shown paints nothing;
     ns.Rows.Paint, ns.Data.Snapshot = orig, snap
 end)
 
-T.test("quests effects: a count going up bumps that number only", function()
+T.test("quests effects: a count going up rolls and bumps that number only", function()
     local Tr, ns, settle = tracker({ quests = { STEW, QW.quest(2, "B", { objs = { { text = "1/5 Y", have = 1, need = 5 } } }) } })
     local seen = spyMotion()
     QW.state.quests[1].objs[2] = { text = "4/6 Goretusk Snout", have = 4, need = 6 }
     stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
     local count2 = Tr.frames["quest:1"].lines["obj:2"].count
-    T.eq(count(seen, "Bump", count2), 1)
+    local roll = count2.__duiRoll
+    T.truthy(roll and roll.holder:IsShown(), "the count rolls")
+    T.eq(count(seen, "Bump", roll.holder), 1, "the rolled number bumps")
     T.eq(#seen, 1, "nothing else moved")
+end)
+
+T.test("quests effects: objective count rolls in a fight and nothing moves", function()
+    local Tr, ns, settle = tracker({ quests = { STEW } })
+    settle()
+    local f = Tr.frames["quest:1"]
+    local points = {}
+    for key, l in pairs(f.lines) do if l.label then points[key] = { l.label:GetPoint(1) } end end
+    local fpoint = { f:GetPoint(1) }
+    stub.EnterCombat()
+    QW.state.quests[1].objs[2] = { text = "4/6 Goretusk Snout", have = 4, need = 6 }
+    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
+    local c = f.lines["obj:2"].count
+    T.eq(c:GetText(), "4/6", "the count is written at once")
+    T.truthy(c.__duiRoll and c.__duiRoll.holder:IsShown(), "and rolls, in a fight too")
+    local function same(a, b, why)
+        for i = 1, 5 do T.truthy(a[i] == b[i], why .. " (" .. i .. "): " .. tostring(a[i]) .. " vs " .. tostring(b[i])) end
+    end
+    same({ f:GetPoint(1) }, fpoint, "the quest's block stays where it was")
+    for key, l in pairs(f.lines) do
+        if l.label then same({ l.label:GetPoint(1) }, points[key], "line " .. key .. " stays put") end
+    end
+    for _ = 1, 30 do stub.RunOnUpdate(DaylightUI.Motion.Driver(), 1 / 30) end
+    T.eq(c:GetAlpha(), 1, "the count's own text is back after the roll")
+    T.falsy(c.__duiRoll.holder:IsShown())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.LeaveCombat()
 end)
 
 T.test("quests effects: an objective done gets the sheen and the tick", function()
