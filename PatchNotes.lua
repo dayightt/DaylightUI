@@ -14,7 +14,9 @@ DUI.PatchNotes = {
     { version = "Unreleased", fixed = {
         { "Talents", "Activate no longer grays out after you click it, so you can try again right away if moving stopped the switch, and the glow on a window's main button no longer freezes when you click it" },
         { "Action bars", "Spells you trained a new rank of no longer go missing from your other talent set's bars: they come back at the new rank when you switch" },
+        { "Unit frames", "The druid form bars under the player frame no longer cover the portrait: its ring sits over their ends like it does over the cast bar" },
         { "Chat", "Works like the game's chat: the wheel scrolls three lines (and follows the game's wheel setting), tabs show their name on hover, a middle-click offers to close a tab, and a new chat color repaints older lines too" },
+        { "Borders", "With thin heavy borders, the top edge of windows and panels shows your accent or gradient color like the other sides" },
     } },
     { version = "2.5.1", date = "2026-11-29", summary = "Pick how names are written, mark your target on the minimap, see heal absorbs, and an Auction House and profession window that work like the game's own.", new = {
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
