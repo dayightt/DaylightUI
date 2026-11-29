@@ -3327,7 +3327,7 @@ T.test("info panel: the hover breakdown lays itself out only when its shape chan
     local rows = {}
     for _, c in ipairs(stub.Children(B.Frame())) do if c.amount and c:IsShown() then rows[#rows + 1] = c end end
     T.eq(rows[1].amount.__text, "900  78%", "the numbers still follow")
-    stub.meter.spells[3] = { spellID = 2, totalAmount = 50 }
+    stub.meter.spells[3] = { spellID = 3, totalAmount = 50 }
     B.Refresh()
     T.eq(fits, 5, "a third spell: laid out again")
     R.Layout = fit

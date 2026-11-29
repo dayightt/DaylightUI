@@ -11,7 +11,11 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Meters", "A spell that hits with both weapons, like Whirlwind, shows once in a player's spell list instead of twice" },
+    }, changed = {
+        { "Meters", "Hovering a player in the meter gives each of their spells its own bar color, the same one every fight" },
+    } },
     { version = "2.5", date = "2026-11-29", summary = "Pick how names are written, mark your target on the minimap, see heal absorbs, and an Auction House and profession window that work like the game's own.", new = {
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
         { "Minimap", "Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)" },

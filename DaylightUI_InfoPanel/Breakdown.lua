@@ -112,8 +112,53 @@ function Breakdown.Spells(src, meter)
         local amount = s.totalAmount
         if type(amount) == "nil" then amount = 0 end
         out[#out + 1] = { name = name, icon = icon, amount = amount, rate = s.amountPerSecond, id = id, overkill = s.overkillAmount,
-                          avoidable = s.isAvoidable, deadly = s.isDeadly }
+                          avoidable = s.isAvoidable, deadly = s.isDeadly, creature = s.creatureName }
     end
+    return Breakdown.MergeSameName(out)
+end
+
+-- Plain numbers added, or nil when either can't be (secret or missing).
+local function addPlain(a, b)
+    if type(a) ~= "number" or type(b) ~= "number" or isSecret(a) or isSecret(b) then return nil end
+    return a + b
+end
+
+-- A flag true on either entry; a secret flag is kept as it is, never tested.
+local function eitherTrue(a, b)
+    if isSecret(a) or isSecret(b) then return a end
+    return a == true or b == true
+end
+
+-- Some spells come back from the game as two entries with one name: a
+-- dual-wield Whirlwind logs each hand's hits under its own spell id. Shown
+-- apart they read as the same spell twice, so entries with the same name (and
+-- the same pet, for a pet's spells) become one row with the amounts added,
+-- biggest first again. Only plain names, ids and amounts can be compared and
+-- added; in a fight, where they're secret, the list stays as the game gave it.
+function Breakdown.MergeSameName(list)
+    for _, s in ipairs(list) do
+        if isSecret(s.amount) or isSecret(s.id) or isSecret(s.name) or isSecret(s.creature)
+           or type(s.amount) ~= "number" or type(s.id) ~= "number" or type(s.name) ~= "string" then
+            return list
+        end
+    end
+    local byKey, out = {}, {}
+    for _, s in ipairs(list) do
+        local key = s.name .. "\0" .. (type(s.creature) == "string" and s.creature or "")
+        local into = byKey[key]
+        if into then
+            if s.amount > into.amount then into.id, into.icon = s.id, s.icon or into.icon end
+            into.amount = into.amount + s.amount
+            into.rate = addPlain(into.rate, s.rate)
+            into.overkill = addPlain(into.overkill, s.overkill) or into.overkill or s.overkill
+            into.avoidable = eitherTrue(into.avoidable, s.avoidable)
+            into.deadly = eitherTrue(into.deadly, s.deadly)
+        else
+            byKey[key] = s
+            out[#out + 1] = s
+        end
+    end
+    if #out < #list then table.sort(out, function(a, b) return a.amount > b.amount end) end
     return out
 end
 
@@ -242,10 +287,77 @@ local function plainTotal(list)
     return total > 0 and total or nil
 end
 
-local function fillRow(row, s, top, total, paint)
+-- Each spell's bar gets its own color, so the rows tell apart at a glance.
+-- A spell's color comes from its name, so it keeps the same one fight to
+-- fight; when a spell above already has that color it takes the next free
+-- one, so no two rows in the list ever match. There are as many colors as
+-- rows (Breakdown.ROWS).
+Breakdown.SPELL_COLORS = {
+    { 0.90, 0.70, 0.45 },   -- tan
+    { 0.38, 0.66, 0.95 },   -- sky
+    { 0.95, 0.42, 0.36 },   -- coral
+    { 0.40, 0.82, 0.66 },   -- teal
+    { 0.68, 0.56, 0.95 },   -- violet
+    { 1.00, 0.80, 0.32 },   -- amber
+    { 0.92, 0.48, 0.66 },   -- rose
+    { 0.62, 0.82, 0.40 },   -- green
+}
+
+local function nameSpot(name, n)
+    if type(name) ~= "string" or isSecret(name) then return nil end
+    local h = 5381
+    for i = 1, #name do h = (h * 33 + name:byte(i)) % 16777216 end
+    return h % n + 1
+end
+
+-- The color index of each of the first count spells. Clashes are settled in
+-- name order, not by amount, so the same spells keep the same colors when
+-- they swap places; a secret name (no color of its own) goes last.
+local order = {}
+local function byName(a, b)
+    local na, nb = order[a], order[b]
+    if na and nb then return na < nb end
+    if na or nb then return na ~= nil end
+    return a < b
+end
+function Breakdown.SpellColors(spells, count, out)
+    out = out or {}
+    local n = #Breakdown.SPELL_COLORS
+    local used, idx = {}, {}
+    for i = 1, count do
+        local name = spells[i].name
+        order[i] = (type(name) == "string" and not isSecret(name)) and name or nil
+        idx[i] = i
+    end
+    table.sort(idx, byName)
+    for _, i in ipairs(idx) do
+        local at = nameSpot(order[i], n) or i
+        for _ = 1, n do
+            if not used[at] then break end
+            at = at % n + 1
+        end
+        used[at] = true
+        out[i] = at
+    end
+    for i = 1, count do order[i] = nil end
+    return out
+end
+
+-- A spell's bar in its color, as a gradient when the meter's bars are
+-- gradients, else flat.
+local function paintSpell(bar, rgb, meter)
+    local cfg = meter.Config and meter.Config() or {}
+    if cfg.gradient == true and DUI.Gradients then
+        DUI.Gradients.PaintFrom(bar, rgb)
+    else
+        Style.SetBarColor(bar, Style.Soften(rgb[1], rgb[2], rgb[3]))
+    end
+end
+
+local function fillRow(row, s, top, total, paint, i)
     row.bar:SetMinMaxValues(0, top)
     row.bar:SetValue(s.amount)
-    paint(row.bar)
+    paint(row.bar, i)
     row.name:SetText(s.name)
     local amount = ns.Meter.Short(s.amount)
     if total and not isSecret(s.amount) then
@@ -299,6 +411,9 @@ function Breakdown.Refresh()
     Breakdown.sub:SetText(string.format(L["%s · %s"], DUI.Style.Upper(L[meter.Mode().name]), (meter.FightTitle())))
     Style.InkText(Breakdown.sub, "LABEL")
     local paint = function(bar) meter.Paint(bar, src) end
+    local spot = Breakdown.SpellColors(spells, count, laid.colors)
+    laid.colors = spot
+    local paintRow = function(bar, i) paintSpell(bar, Breakdown.SPELL_COLORS[spot[i]], meter) end
     local top = 1
     if count > 0 then top = spells[1].amount end   -- not `and/or`, the amount may be secret
     local total = plainTotal(spells)
@@ -337,7 +452,7 @@ function Breakdown.Refresh()
                     row.icon:SetTexture(s.icon)
                     Style.CropIcon(row.icon)
                 end
-                fillRow(row, s, top, total, paint)
+                fillRow(row, s, top, total, paintRow, i)
             end
         end
     end

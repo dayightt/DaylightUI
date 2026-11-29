@@ -1433,6 +1433,93 @@ T.test("meter tip: Shift-click reports that player's spells", function()
     T.truthy(lines[2]:find("75%", 1, true))
 end)
 
+-- Whirlwind's two hands come back as two spells with one name.
+local function twoHands()
+    local names = { [6603] = "Attack", [1680] = "Whirlwind", [1681] = "Whirlwind", [5308] = "Execute", [23881] = "Bloodthirst" }
+    C_Spell.GetSpellName = function(id) return names[id] end
+    stub.meter.sources = { { name = "Kaladin", classFilename = "WARRIOR", totalAmount = 3000, sourceGUID = "Player-3" } }
+    stub.meter.spells = {
+        { spellID = 6603, totalAmount = 1800, amountPerSecond = 60 },
+        { spellID = 5308, totalAmount = 497, amountPerSecond = 16 },
+        { spellID = 23881, totalAmount = 390, amountPerSecond = 13 },
+        { spellID = 1680, totalAmount = 311, amountPerSecond = 10, overkillAmount = 5 },
+        { spellID = 1681, totalAmount = 209, amountPerSecond = 7, overkillAmount = 2 },
+    }
+end
+
+T.test("meter tip: a spell listed twice under one name (both hands of Whirlwind) is one row with both amounts", function()
+    login()
+    local M, B, R = stub.infopanel.Meter, stub.infopanel.Breakdown, stub.infopanel.Report
+    twoHands()
+    local spells = B.Spells(stub.meter.sources[1], M)
+    T.eq(#spells, 4, "Whirlwind once")
+    T.eq(spells[2].name, "Whirlwind", "520 puts it above Execute")
+    T.eq(spells[2].amount, 520)
+    T.eq(spells[2].rate, 17)
+    T.eq(spells[2].overkill, 7)
+    T.eq(spells[2].id, 1680, "the bigger hand's spell for the icon and tooltip")
+    T.eq(spells[3].name, "Execute")
+    M.Draw()
+    hoverRow(1)
+    local names = {}
+    for _, r in ipairs(tipRows()) do names[#names + 1] = stub.Text(r.name) end
+    T.eq(table.concat(names, ","), "Attack,Whirlwind,Execute,Bloodthirst", "the hover shows it once")
+    local lines = R.Lines(M, 10, M.rows[1].src)
+    local count = 0
+    for _, l in ipairs(lines) do if l:find("Whirlwind", 1, true) then count = count + 1 end end
+    T.eq(count, 1, "a report says it once")
+    -- In a fight the amounts are secret: they can't be added, so the rows stay apart.
+    for _, s in ipairs(stub.meter.spells) do s.totalAmount = stub.Secret(s.totalAmount) end
+    local live = B.Spells(stub.meter.sources[1], M)
+    T.eq(#live, 5, "secret amounts are never added up")
+    -- A secret spell (no plain name) never merges with another, even both unnamed.
+    stub.meter.spells = { { spellID = stub.Secret(1680), totalAmount = 10 }, { spellID = stub.Secret(1681), totalAmount = 5 } }
+    T.eq(#B.Spells(stub.meter.sources[1], M), 2)
+end)
+
+T.test("meter tip: each spell's bar has its own color, kept fight to fight and never the same as another row", function()
+    login()
+    local M, B = stub.infopanel.Meter, stub.infopanel.Breakdown
+    twoHands()
+    M.Draw()
+    hoverRow(1)
+    local function colors()
+        local out = {}
+        for _, r in ipairs(tipRows()) do
+            local _, hi = DaylightUI.Style.FillColors(r.bar:GetStatusBarTexture())
+            T.truthy(hi, "painted")
+            out[stub.Text(r.name)] = string.format("%.3f,%.3f,%.3f", hi[1], hi[2], hi[3])
+        end
+        return out
+    end
+    T.eq(#tipRows(), 4, "four spell rows")
+    local first = colors()
+    local seen = {}
+    for name, c in pairs(first) do
+        T.isnil(seen[c], name .. " shares its color with " .. tostring(seen[c]))
+        seen[c] = name
+    end
+    -- Another fight, the same spells in another order: each keeps its color.
+    stub.meter.spells[1].totalAmount, stub.meter.spells[3].totalAmount = 100, 2500
+    stub.infopanel.Breakdown.Refresh()
+    local second = colors()
+    for name, c in pairs(first) do T.eq(second[name], c, name .. " keeps its color") end
+    -- Your own spells in a fight: secret amounts, the two hands apart, still no two rows alike.
+    stub.meter.sources[1].isLocalPlayer = true
+    stub.EnterCombat()
+    M.Draw()
+    T.noerror(function() hoverRow(1); stub.infopanel.Breakdown.Refresh() end)
+    local shown, seen2 = tipRows(), {}
+    T.eq(#shown, 5)
+    for _, r in ipairs(shown) do
+        local _, hi = DaylightUI.Style.FillColors(r.bar:GetStatusBarTexture())
+        local c = string.format("%.3f,%.3f,%.3f", hi[1], hi[2], hi[3])
+        T.isnil(seen2[c], "two rows share a color in a fight")
+        seen2[c] = true
+    end
+    stub.LeaveCombat()
+end)
+
 -- ---------------------------------------------------------------------
 -- Rows, header and threat view: edge cases
 -- ---------------------------------------------------------------------
