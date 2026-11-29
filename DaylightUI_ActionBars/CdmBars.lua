@@ -321,6 +321,32 @@ function B.Cooldown(id, parent)
     return f
 end
 
+-- A bar for the layout editor: the same shape and skin as a real one, filled and
+-- timed by the editor's sample instead of a spell. Never in a block, so it takes
+-- the piece's look from the block it's handed.
+function B.Sample(parent)
+    local f = CreateFrame("Frame", nil, parent)
+    shape(f)
+    local time = f.Bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    time:SetPoint("RIGHT", f.Bar, "RIGHT", -4, 0)
+    time:SetJustifyH("RIGHT")
+    f.Bar.Duration = time
+    DUI.SafeCall(CD.SkinItem, f)
+    return f
+end
+
+-- Paints a sample bar for one piece: block = Data.PieceBlock, button = its saved
+-- options, w x h its size.
+function B.PaintSample(f, block, button, w, h, texture, name)
+    f.button = button
+    f.cooldownInfo.spellID = ns.CdmOwn and ns.CdmOwn.SpellOf(f.cooldownID) or f.cooldownInfo.spellID
+    if type(texture) ~= "nil" then f.Icon.Icon:SetTexture(texture) end
+    f.Bar.Name:SetText(name or "")
+    CD.StyleText(f, block)
+    ns.BuffBars.LayoutSample(f, w, h, block)
+    f.Bar.Duration:SetAlpha(ns.CdmData.Look(block, "time") ~= false and 1 or 0)
+end
+
 function B.UpdateAll()
     for _, f in pairs(cooldowns) do
         if f:IsShown() then DUI.SafeCall(B.UpdateCooldown, f) end

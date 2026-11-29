@@ -151,8 +151,9 @@ local function inkBack(fs)
     end
 end
 
--- Fonts and the bar's fill; redone on a style change.
-function CD.StyleText(item)
+-- Fonts and the bar's fill; redone on a style change. given = the block to dress it
+-- for when the bar sits in none (the layout editor's sample bars).
+function CD.StyleText(item, given)
     local own = CD.TextOf(item)
     local charges = item.ChargeCount
     local cc = own and own.countColor or Skin.COUNT_COLOR
@@ -171,7 +172,7 @@ function CD.StyleText(item)
         -- Only a bar in one of the player's bar blocks gets its block's look.
         -- The others keep the game's, with just Daylight UI's font and border.
         local p = skinned[item]
-        local block = p and ns.CdmRows and ns.CdmRows.BlockOf(item)
+        local block = given or (p and ns.CdmRows and ns.CdmRows.BlockOf(item))
         CD.TrackFx(item, bar, p, block ~= nil and block.kind == "bar")
         if not (block and block.kind == "bar") then
             styleText(bar.Name, CD.TEXT)

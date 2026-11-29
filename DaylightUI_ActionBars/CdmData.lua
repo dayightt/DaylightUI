@@ -803,7 +803,7 @@ function Data.PieceBlock(set, id)
     local look = function(k) return Data.PieceLook(set, id, k) end
     return { kind = shape, dir = "row", grow = "start", wrap = "down", perLine = 1, spacing = 0,
         size = h, width = w, x = 0, y = 0,
-        color = look("color"), icon = look("icon"), text = look("text"), time = look("time"),
+        color = look("color"), barStops = look("barStops"), icon = look("icon"), text = look("text"), time = look("time"),
         back = look("back"), backColor = look("backColor"), backGradient = look("backGradient"),
         iconText = shape == "icon" and Data.TextOf(set, id) or nil,
         barText = shape == "bar" and Data.TextOf(set, id, Data.BAR_TEXT_KEYS) or nil,

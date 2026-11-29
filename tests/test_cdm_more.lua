@@ -2473,10 +2473,38 @@ T.test("cdm card: the editor's preview follows every Look row, icon and bar", fu
     T.truthy(c and math.abs(c[1] - 0.2) < 0.001 and math.abs(c[2] - 0.6) < 0.001, "the spell's own fill color")
     lookRow(Card, "cdm.card.backMode").set("solid")
     lookRow(Card, "cdm.card.backColor").set({ 0.5, 0.1, 0.7, 0.8 })
-    local back = DUI.Style.BarBack(b.bar)
+    local back = AB.Cooldowns.Parts(b.sample).back
     local r, g, bl = back:GetVertexColor()
     T.near(r, 0.5, 0.001, "the spell's own background"); T.near(bl, 0.7, 0.001)
     CreateFrame = make
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The bars in the editor (/cdm) were a look-alike of their own: one border round the
+-- whole piece, an icon with no frame, the general bar texture, no gap. A bar piece
+-- there has to be built by the real bar's own code.
+T.test("cdm editor: a bar piece is drawn by the real bar's pieces, not a look-alike", function()
+    local DUI, AB, Ed, D = edWorld()
+    local set, Style = D.Current(), DUI.Style
+    D.AddChain(set, { 12 }, "bar", 0, -200)
+    Ed.Changed()
+    local f = Ed.PreviewOf(12)
+    local s = f.sample
+    T.truthy(s and s:IsShown(), "a real bar stands in the piece")
+    local p = AB.Cooldowns.Parts(s)
+    T.truthy(p and p.slot and p.barShell, "the bar wears the real bar's border frame")
+    T.truthy(Style.GetShell(s.Icon), "the icon has its own border, as on screen")
+    T.falsy(Style.GetShell(f):IsShown(), "no border round the whole piece")
+    T.truthy(select(4, s.Bar:GetPoint(1)) > 0, "the bar starts after the icon")
+    T.eq(s.Bar.Name:GetText(), "Spell 112", "the spell's name")
+    -- The group's own gradient reaches the bar on screen too, not only the editor's.
+    local stops = { count = 2, c1 = { 1, 0, 0 }, c2 = { 0, 0, 1 } }
+    T.truthy(D.SetLook(set, 12, "barStops", stops, true))
+    T.deq(D.PieceBlock(set, 12).barStops, stops, "the block carries the group's gradient")
+    -- An icon piece keeps its square look.
+    D.AddChain(set, { 11 }, "icon", 0, 0)
+    Ed.Changed()
+    T.truthy(Style.GetShell(Ed.PreviewOf(11)):IsShown(), "an icon piece keeps its border")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -2680,17 +2708,18 @@ T.test("cdm editor: a bar preview follows its Show name and Name position", func
     local f
     for _, c in ipairs(stub.Children(Ed.Overlay())) do if c.id == 21 then f = c end end
     T.truthy(f, "the preview piece")
-    T.eq(select(1, f.name:GetPoint(1)), "LEFT", "left by default")
-    T.eq(f.name:GetAlpha(), 1)
+    local name = f.sample.Bar.Name
+    T.eq(select(1, name:GetPoint(1)), "LEFT", "left by default")
+    T.eq(name:GetAlpha(), 1)
     T.truthy(D.SetSpellValue(set, 21, "nameAlign", "center"))
     Ed.Changed(); stub.RunTimers()
-    T.eq(select(1, f.name:GetPoint(1)), "CENTER", "centred")
-    T.eq(f.name:GetJustifyH(), "CENTER")
+    T.eq(select(1, name:GetPoint(1)), "CENTER", "centred")
+    T.eq(name:GetJustifyH(), "CENTER")
     T.truthy(D.SetSpellValue(set, 21, "nameAlign", "left"))
     T.truthy(D.SetSpellValue(set, 21, "showName", false))
     Ed.Changed(); stub.RunTimers()
-    T.eq(select(1, f.name:GetPoint(1)), "LEFT", "back on the left")
-    T.eq(f.name:GetAlpha(), 0, "hidden")
+    T.eq(select(1, name:GetPoint(1)), "LEFT", "back on the left")
+    T.eq(name:GetAlpha(), 0, "hidden")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

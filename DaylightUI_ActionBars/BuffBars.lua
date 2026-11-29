@@ -25,14 +25,15 @@ end
 -- Lays out one bar at width x height: square icon on the left, bar filling the rest
 -- after a 1px gap (or all of it with the icon off).
 local sizing = false
-local function layoutBar(item, p, w, h)
+local function layoutBar(item, p, w, h, wantIcon)
     local icon, bar = p.host, p.bar
     item:SetSize(w, h)
     -- The bar sits one border width inside its space, since its border frame
     -- (CD.PlaceSlot) fills the space exactly.
     local T = p.slot and Pixel.Px(bar, DUI.Style.BorderPx(p.slot)) or 0
     bar:ClearAllPoints()
-    if BB.WantIcon(item, p) then
+    if wantIcon == nil then wantIcon = BB.WantIcon(item, p) end
+    if wantIcon then
         if not icon:IsShown() then icon:Show() end
         local is, fs = num(icon:GetEffectiveScale()), num(item:GetEffectiveScale())
         local side = (is and fs and is > 0) and h * fs / is or h
@@ -65,6 +66,14 @@ function BB.LayoutBar(item, w, h)
     sizing = true
     DUI.SafeCall(layoutBar, item, p, w, h)
     sizing = false
+end
+
+-- A bar outside the layout (the editor's sample) laid out the same way, the icon by
+-- the block's Show icon.
+function BB.LayoutSample(item, w, h, block)
+    local p = CD.Parts(item)
+    if not (p and p.bar and w and h) then return end
+    layoutBar(item, p, w, h, ns.CdmData.Look(block, "icon") ~= false and p.host ~= item)
 end
 
 -- Bars skinned at least once. While in a block they are reshaped whenever the game
