@@ -481,3 +481,50 @@ T.test("ah auctions: Cancel rests while the Auction House answers something else
     T.falsy(page.foot.buttons[1].spec.off, "free again")
     quiet()
 end)
+
+local function fakeTip()
+    local tip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    tip.rows = {}
+    function tip:SetOwner(o) self.owner = o; self.rows = {} end
+    function tip:IsOwned(o) return self.owner == o end
+    function tip:ClearLines() self.rows = {} end
+    function tip:NumLines() return #self.rows end
+    function tip:SetHyperlink(link) self.rows[#self.rows + 1] = "item " .. plain(link) end
+    function tip:SetItemByID(id) self.rows[#self.rows + 1] = "item " .. tostring(id) end
+    function tip:SetItemKey(id) self.rows[#self.rows + 1] = "item " .. tostring(id) end
+    function tip:AddLine(text) self.rows[#self.rows + 1] = plain(text) end
+    function tip:AddDoubleLine(l, r) self.rows[#self.rows + 1] = plain(l) .. " " .. plain(r) end
+    _G.GameTooltip = tip
+    return tip
+end
+
+-- The game's My auctions asks who bid on an auction, or who bought a sold one,
+-- and names them on hover (RequestOwnedAuctionBidderInfo, the bidder cells).
+T.test("ah auctions: the hover names who bid, or who bought a sold one", function()
+    local A, page = load()
+    for _, a in ipairs(AHW.Auctions()) do
+        if a.itemID == ICECAP and a.sold then a.buyer = "Mira" end
+        if a.itemID == SWORD and a.mine then a.buyer = "Kel" end
+    end
+    local tip = fakeTip()
+    local b = frameOf(page, ICECAP)
+    stub.MouseEnter(b)
+    T.eq(AHW.Calls("RequestOwnedAuctionBidderInfo"), 1, "asked once")
+    AHW.Advance(1)
+    local text = table.concat(tip.rows, " | ")
+    T.truthy(text:find("Bought by Mira", 1, true), "the buyer, once the game answers: " .. text)
+    stub.MouseLeave(b)
+    stub.MouseEnter(b)
+    T.eq(AHW.Calls("RequestOwnedAuctionBidderInfo"), 1, "kept: not asked again")
+    stub.MouseLeave(b)
+    b = frameOf(page, SWORD)
+    stub.MouseEnter(b)
+    AHW.Advance(1)
+    text = table.concat(tip.rows, " | ")
+    T.truthy(text:find("Highest bid from Kel", 1, true), text)
+    stub.MouseLeave(b)
+    b = frameOf(page, LINEN)
+    stub.MouseEnter(b)
+    T.eq(AHW.Calls("RequestOwnedAuctionBidderInfo"), 2, "nothing asked for one with no bid")
+    quiet()
+end)

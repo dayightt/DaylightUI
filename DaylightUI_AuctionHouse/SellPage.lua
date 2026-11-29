@@ -747,6 +747,10 @@ function P.Post()
         P.Say(format(L["The Auction House takes whole silver only for this item: %s each. Click Post to post it."], money(onStep)), "WARN")
         return P.Paint()
     end
+    local deposit = ns.Post.Deposit(r.key, qty, hours)
+    if deposit and P.ShortOf(deposit) then
+        return P.Say(format(L["You need %s for the deposit."], money(deposit)), "WARN")
+    end
     local low = P.LowWords(r, qty, unit)
     local ask = r.key .. ":" .. qty .. ":" .. unit
     if low and asked ~= ask then
@@ -758,8 +762,12 @@ function P.Post()
     local ok, why, detail = ns.Post.Send(r.key, qty, unit, hours, function(done, reason, said)
         busy = false
         if done then return posted(r, qty, unit) end
-        P.Say(postSays(reason, said, true), "WARN")
-        if reason == "failed" then   -- some of a multisell may be up: price and count are both old now
+        if reason == "stopped" and type(said) == "table" then
+            P.Say(format(L["Stopped: %d of %d went up."], said.made, said.total), "GOOD")
+        else
+            P.Say(postSays(reason, said, true), "WARN")
+        end
+        if reason == "failed" or reason == "stopped" then   -- some of a multisell may be up: price and count are both old now
             P.checked[r.key] = nil
             ns.Post.Owned(function() refresh() end)
         end
@@ -855,15 +863,44 @@ function P.WhyOf(r)
 end
 
 -- The card: deposit, what it brings, Post and Skip.
+-- True when your gold is under the deposit: the game refuses the post.
+function P.ShortOf(deposit)
+    if type(deposit) ~= "number" or type(GetMoney) ~= "function" then return false end
+    local have = GetMoney()
+    return type(have) == "number" and have < deposit
+end
+
+-- The reason Post is off, on its hover.
+local function postTip(b)
+    if not (b.why and GameTooltip and DUI.Tips) then return end
+    GameTooltip:SetOwner(b, "ANCHOR_TOP")
+    DUI.Tips.Clear()
+    DUI.Tips.Text(b.why)
+    DUI.Tips.Flush(GameTooltip)
+    GameTooltip:Show()
+end
+P.PostTip = postTip
+
+-- Post and Skip while several gear auctions go up: the count, and Stop.
+local function paintSelling(box, selling)
+    box.post.text:SetText(format(L["Posting %d of %d..."], selling.made, selling.total))
+    box.skip.text:SetText(L["Stop"])
+    box.skip.SetOff(selling.stopping == true)
+end
+
 function P.PaintBox()
     if not page then return end
     local r = P.picked and byKey[P.picked]
-    if not r then return end
+    if not r then
+        -- the item can leave the bag before all its auctions are made
+        local selling = busy and ns.Post.Selling()
+        if selling then paintSelling(page.right.box, selling) else page.right.box.skip.text:SetText(L["Skip"]) end
+        return
+    end
     local box = page.right.box
     local qty, unit, hours = P.Numbers(r)
     local deposit = qty > 0 and ns.Post.Deposit(r.key, qty, hours) or nil
     box.deposit:SetText(deposit and money(deposit) or DASH)
-    Style.InkText(box.deposit, deposit and "VALUE" or "LABEL")
     local get = unit and qty > 0 and floor(unit * qty * (1 - P.CUT)) or nil
     box.get:SetText(get and money(get) or DASH)
     Style.InkText(box.get, get and "VALUE" or "LABEL")
@@ -872,16 +909,30 @@ function P.PaintBox()
     local warned = P.Warned(r)
     local lowAsk = unit and asked == r.key .. ":" .. qty .. ":" .. unit
     local label
+    local selling = busy and ns.Post.Selling()
     if busy then label = L["Posting..."]
     elseif old then label = L["Check the price again"]
     elseif warned then label = L["The game asks: click again"]
     elseif lowAsk then label = L["Post anyway"]
     else label = format(L["Post %d"], qty) end
     box.post.text:SetText(label)
-    -- off while a click would be refused: no price yet, or the Auction House busy answering
-    box.post.SetOff(busy or not c or (not old and (not unit or qty < 1)) or not ns.AH.CanAct())
+    -- off while a click would be refused, and its hover says why (the game's Post does both)
+    local short = deposit and P.ShortOf(deposit)
+    local why
+    if busy then why = nil
+    elseif not c then why = POST_SAYS.checking
+    elseif not old and not unit then why = L["Type a price first."]
+    elseif not old and qty < 1 then why = L["Type how many to post."]
+    elseif short then why = format(L["You need %s for the deposit."], money(deposit))
+    elseif not ns.AH.CanAct() then why = POST_SAYS.throttled end
+    box.post.why = why
+    box.post.SetOff(busy or why ~= nil)
+    Style.InkText(box.deposit, short and "BAD" or (deposit and "VALUE" or "LABEL"))
     Parts.Tone(box.post, (warned or lowAsk) and "no" or "main")
+    box.skip.text:SetText(L["Skip"])
     box.skip.SetOff(busy)
+    -- while several gear auctions go up, Skip stops the rest instead
+    if selling then paintSelling(box, selling) end
     local key = GetBindingKey and GetBindingKey("DAYLIGHTUI_AH_ACT")
     box.key:SetText(key and format(L["or press %s"], pop(key)) or "")
     local form = page.right.form
@@ -921,6 +972,25 @@ function P.Match(unit)
     P.PaintBox()
 end
 
+-- A listing's own item (gear's stats differ by auction), else the item's.
+function P.ListingLink(d)
+    if type(d.link) == "string" and d.link ~= "" then return d.link end
+    return ns.Items.Hyperlink(d.key or d.itemID)
+end
+
+-- The item, then who sells it and how long is left, as the game's sell list shows.
+function P.ListingTip(b, d)
+    if not (GameTooltip and d.itemID) then return end
+    GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+    if type(d.link) == "string" and d.link ~= "" and GameTooltip.SetHyperlink then
+        GameTooltip:SetHyperlink(d.link)
+    else
+        ns.Items.SetTip(GameTooltip, d.key, d.itemID)
+    end
+    ns.Tooltip.AuctionLines(GameTooltip, d)
+    GameTooltip:Show()
+end
+
 local function paintAH(r)
     local right = page.right
     local c = P.checked[r.key]
@@ -929,7 +999,8 @@ local function paintAH(r)
         if type(a.unit) == "number" and a.unit >= 1 and (a.key == nil or a.key == r.key) then
             local qty = a.qty or 1
             list[#list + 1] = { kind = "line", unit = a.unit, qty = qty, own = math.min(qty, (a.own or 0) + (a.acct or 0)),
-                n = #list + 1 }
+                n = #list + 1, key = r.key, itemID = r.itemID, link = a.link, auctionID = a.auctionID,
+                owner = a.owner, owners = a.owners, totalOwners = a.totalOwners, timeLeft = a.timeLeft, bidder = a.bidder }
         end
     end
     -- by the price shown: the server ranks an item's auctions by their bid
@@ -1191,6 +1262,11 @@ local function buildForm(right, sale)
         typed("bid", text, true)
     end)
     form.bid:SetPoint("TOPLEFT", form, "TOPLEFT", P.LABEL_W, -3 * P.FORM_STEP)
+    -- the game's order: quantity, starting bid (gear only), price
+    W.TabOrder({ form.qty, form.bid, form.price }, function(b)
+        local r = b == form.bid and P.picked and byKey[P.picked]
+        return b == form.bid and not (r and P.Kind(r.key, r.classID) == "item")
+    end)
     form.bidHint = Style.Text(form, Style.SIZE.small, "LEFT")
     form.bidHint:SetPoint("LEFT", form.bid, "RIGHT", 10, 0)
     form.bidHint:SetPoint("RIGHT", form, "TOPRIGHT", 0, -(3 * P.FORM_STEP + W.INPUT_H / 2))
@@ -1228,10 +1304,15 @@ local function buildBox(right)
     box.post:SetPoint("RIGHT", box, "RIGHT", -84, 0)
     Parts.Tone(box.post, "main")
     box.post:SetScript("OnClick", function() P.Post() end)
+    box.post:HookScript("OnEnter", postTip)
+    box.post:HookScript("OnLeave", function(b) if GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end end)
     box.skip = W.Button(box, L["Skip"], 30)
     box.skip:SetPoint("TOPLEFT", box.post, "TOPRIGHT", 6, 0)
     box.skip:SetPoint("RIGHT", box, "RIGHT", -12, 0)
-    box.skip:SetScript("OnClick", function() P.Skip() end)
+    box.skip:SetScript("OnClick", function()
+        if busy and ns.Post.Selling() then ns.Post.Stop(); return P.PaintBox() end
+        P.Skip()
+    end)
     box.key = Style.Text(box, Style.SIZE.small, "CENTER")
     Style.InkText(box.key, "LABEL")
     box.key:SetPoint("TOP", box, "TOP", 0, -114)
@@ -1303,6 +1384,9 @@ local function buildLower(right)
         end },
         fill = { line = fillAH },
         onClick = function(_, d) P.Match(d.unit) end,
+        onEnter = P.ListingTip,
+        onLeave = function(b) if GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end end,
+        link = function(d) return P.ListingLink(d) end,
     })
     right.ahEmpty = Style.Text(left, Style.SIZE.body, "CENTER")
     Style.InkText(right.ahEmpty, "LABEL")
@@ -1464,6 +1548,9 @@ ns.On("AHClosed", function()
     if visible() then refresh() end
 end)
 DUI.On("StyleChanged", function() if visible() then refresh() end end)
+ns.On("PostProgress", function() if visible() then P.PaintBox() end end)
+-- Gold in or out changes whether the deposit can be paid.
+ns.RegisterEvent("PLAYER_MONEY", function() if visible() then P.PaintBox() end end)
 ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", function()
     if waitingInfo and visible() then refresh() end
 end)

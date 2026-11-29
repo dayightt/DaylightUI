@@ -793,3 +793,211 @@ T.test("sell: hovering the picked item's name shows its tooltip", function()
     T.falsy(tip:IsShown(), "gone when the mouse leaves")
     quiet()
 end)
+
+local function fakeTip()
+    local tip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    tip.rows = {}
+    function tip:SetOwner(o) self.owner = o; self.rows = {} end
+    function tip:IsOwned(o) return self.owner == o end
+    function tip:ClearLines() self.rows = {} end
+    function tip:NumLines() return #self.rows end
+    function tip:SetHyperlink(link) self.rows[#self.rows + 1] = "item " .. plain(link) end
+    function tip:SetItemKey(id) self.rows[#self.rows + 1] = "item " .. tostring(id) end
+    function tip:SetItemByID(id) self.rows[#self.rows + 1] = "item " .. (C_Item.GetItemInfo(id) or tostring(id)) end
+    function tip:AddLine(text) self.rows[#self.rows + 1] = plain(text) end
+    function tip:AddDoubleLine(l, r) self.rows[#self.rows + 1] = plain(l) .. " " .. plain(r) end
+    _G.GameTooltip = tip
+    return tip
+end
+
+-- The game's sell frame lists the item's auctions with the item's tooltip,
+-- sellers and time left on hover, and Shift links one (ItemSellFrame's list).
+T.test("sell: a listing's hover shows the item and who sells it, Shift links it", function()
+    local A = load()
+    local page = open(A)
+    local tip = fakeTip()
+    A.SellPage.Pick("2592", true)
+    AHW.Settle()
+    local t = page.right.ah
+    t.view:SetSize(300, 200)
+    t:Layout()
+    local row = t.shown[1]
+    stub.MouseEnter(row)
+    local text = table.concat(tip.rows, " | ")
+    T.truthy(text:find("Wool Cloth", 1, true), "the item: " .. text)
+    T.truthy(text:find("Seller", 1, true), "who sells it: " .. text)
+    stub.MouseLeave(row)
+    local linked
+    local old = _G.HandleModifiedItemClick
+    _G.HandleModifiedItemClick = function(link) linked = link; return true end
+    row:Click()
+    _G.HandleModifiedItemClick = old
+    T.truthy(linked and plain(linked):find("Wool Cloth", 1, true), "Shift-click links the item: " .. tostring(linked))
+    T.eq(page.right.form.price:GetText() == "32c" and "took the price" or "kept", "kept", "a link click doesn't take the price")
+    quiet()
+end)
+
+T.test("sell: a post that went through plays the soft done sound", function()
+    local A = load()
+    local page = open(A)
+    A.SellPage.Pick("2592", true)
+    AHW.Settle()
+    local played = {}
+    local old = DaylightUI.Sound.Play
+    DaylightUI.Sound.Play = function(name, ...) played[#played + 1] = name; return old(name, ...) end
+    page.right.box.post:Click()
+    AHW.Settle()
+    DaylightUI.Sound.Play = old
+    local n = 0
+    for _, s in ipairs(played) do if s == "done" then n = n + 1 end end
+    T.eq(n, 1, "one soft sound for the post: " .. table.concat(played, ","))
+    quiet()
+end)
+
+-- The game's Post turns off while your gold is under the deposit, and its
+-- hover says why (AuctionHouseSellFrameMixin:CanPostItem).
+T.test("sell: Post is off with too little gold for the deposit, and its hover says why", function()
+    local A = load()
+    local page = open(A)
+    local tip = fakeTip()
+    local old = _G.GetMoney
+    _G.GetMoney = function() return 0 end
+    A.SellPage.Pick("2592", true)
+    AHW.Settle()
+    local post = page.right.box.post
+    T.truthy(post.off, "Post is off")
+    stub.MouseEnter(post)
+    T.truthy(table.concat(tip.rows, " | "):find("deposit", 1, true), "it says why: " .. table.concat(tip.rows, " | "))
+    stub.MouseLeave(post)
+    post:Click()
+    T.eq(AHW.Calls("PostCommodity"), 0, "nothing sent")
+    _G.GetMoney = function() return 100 * 10000 end
+    stub.FireEvent("PLAYER_MONEY")
+    AHW.Settle()
+    T.falsy(post.off, "on again once the gold is there")
+    tip.rows = {}
+    stub.MouseEnter(post)
+    T.falsy(table.concat(tip.rows, " | "):find("deposit", 1, true), "no reason on a Post that works")
+    stub.MouseLeave(post)
+    _G.GetMoney = old
+    quiet()
+end)
+
+-- The game's sell frame tabs quantity -> starting bid (gear) -> price and
+-- round again, Shift-Tab backwards (UpdateFocusTabbing).
+T.test("sell: Tab and Shift-Tab move between quantity, starting bid and price", function()
+    local A = load()
+    local page = open(A)
+    local form = page.right.form
+    local function tab(box, back)
+        local old = _G.IsShiftKeyDown
+        _G.IsShiftKeyDown = function() return back == true end
+        box:GetScript("OnTabPressed")(box)
+        _G.IsShiftKeyDown = old
+    end
+    A.SellPage.Pick("2207", true)   -- the sword: gear has a starting bid
+    AHW.Settle()
+    form.qty:SetFocus()
+    tab(form.qty)
+    T.truthy(form.bid:HasFocus(), "quantity -> starting bid")
+    tab(form.bid)
+    T.truthy(form.price:HasFocus(), "starting bid -> price")
+    tab(form.price)
+    T.truthy(form.qty:HasFocus(), "price -> quantity")
+    tab(form.qty, true)
+    T.truthy(form.price:HasFocus(), "Shift: quantity -> price")
+    A.SellPage.Pick("2592", true)   -- wool: no starting bid
+    AHW.Settle()
+    form.qty:SetFocus()
+    tab(form.qty)
+    T.truthy(form.price:HasFocus(), "a stackable skips the hidden bid")
+    quiet()
+end)
+
+-- The game's sell frame takes an item dropped on it, dragged or clicked there
+-- with it on the cursor (AuctionHouseSellFrameOverlayMixin). Daylight UI's
+-- window takes it anywhere on the window, and leaves a drop elsewhere alone.
+T.test("sell: an item dropped on the window goes on Sell", function()
+    local A = load()
+    local page = open(A)
+    A.Window.ShowTab("buy")
+    local oldFoci = _G.GetMouseFoci
+    C_Container.PickupContainerItem(0, 2)   -- the wool
+    _G.GetMouseFoci = function() return { UIParent } end
+    stub.FireEvent("GLOBAL_MOUSE_UP", "LeftButton")
+    T.eq(A.Window.frame.tab, "buy", "let go off the window: nothing")
+    T.truthy(stub.cursor ~= nil, "still on the cursor")
+    _G.GetMouseFoci = function() return { page.right.box.post } end
+    stub.FireEvent("GLOBAL_MOUSE_UP", "LeftButton")
+    T.eq(A.Window.frame.tab, "sell")
+    T.eq(A.SellPage.picked, "2592", "the wool is picked")
+    T.isnil(stub.cursor, "the cursor is empty again")
+    _G.GetMouseFoci = function() return { A.Window.frame } end
+    stub.FireEvent("GLOBAL_MOUSE_UP", "LeftButton")
+    T.eq(A.SellPage.picked, "2592", "a click with nothing held changes nothing")
+    _G.GetMouseFoci = oldFoci
+    quiet()
+end)
+
+-- The game's multisell shows "Creating 3 of 10" with an X that stops the rest
+-- (AuctionHouseMultisellProgressFrame, CancelSell).
+T.test("sell: posting several gear auctions counts them and can be stopped", function()
+    local A = load({ multisellGap = 1, bags = { [0] = {
+        { itemID = SWORD, stackCount = 1, name = "Ridge Cleaver" },
+        { itemID = SWORD, stackCount = 1, name = "Ridge Cleaver" },
+        { itemID = SWORD, stackCount = 1, name = "Ridge Cleaver" },
+        { itemID = SWORD, stackCount = 1, name = "Ridge Cleaver" },
+    } } })
+    local page = open(A)
+    A.SellPage.Pick("2207", true)
+    AHW.Settle()
+    local box = page.right.box
+    typeIn(page.right.form.qty, "4")
+    AHW.Settle()
+    box.post:Click()
+    T.eq(plain(box.post.text:GetText()), "Posting 0 of 4...")
+    for _ = 1, 30 do
+        if plain(box.post.text:GetText()) ~= "Posting 0 of 4..." then break end
+        AHW.Advance(0.1)
+    end
+    T.eq(plain(box.post.text:GetText()), "Posting 1 of 4...")
+    T.eq(plain(box.skip.text:GetText()), "Stop")
+    T.falsy(box.skip.off, "Stop can be clicked")
+    AHW.Advance(1)
+    T.eq(plain(box.post.text:GetText()), "Posting 2 of 4...")
+    box.skip:Click()
+    T.eq(AHW.Calls("CancelSell"), 1)
+    AHW.Settle()
+    T.eq(said(page), "Stopped: 2 of 4 went up.")
+    T.eq(plain(box.skip.text:GetText()), "Skip", "Skip again once it's over")
+    quiet()
+end)
+
+-- With the game's own bags (the Bags module off) a right-click hands the item
+-- to the game's frame, held aside: AuctionHouseFrameMixin:SetPostItem puts it
+-- in its sell slot and locks it (C_Item.LockItem, ITEM_LOCK_CHANGED). Daylight
+-- UI's Sell page takes it and lets go of the lock.
+T.test("sell: a right-click in the game's own bags puts the item on Sell", function()
+    local A = load()
+    open(A)
+    A.Window.ShowTab("buy")
+    local unlocked = {}
+    C_Item.UnlockItem = function(loc) unlocked[#unlocked + 1] = loc end
+    local game = rawget(_G, "AuctionHouseFrame")
+    local held
+    game.ItemSellFrame = { GetItem = function() return held end }
+    game.CommoditiesSellFrame = { GetItem = function() return nil end }
+    -- the game's SetPostItem for the sword in bag 0 slot 4
+    held = ItemLocation:CreateFromBagAndSlot(0, 4)
+    stub.FireEvent("ITEM_LOCK_CHANGED", 0, 4)
+    T.eq(A.Window.frame.tab, "sell")
+    T.eq(A.SellPage.picked, "2207", "the sword is on Sell")
+    T.eq(#unlocked, 1, "its lock let go")
+    -- a lock elsewhere (Daylight UI's own post, a trade) isn't the game's slot
+    A.Window.ShowTab("buy")
+    stub.FireEvent("ITEM_LOCK_CHANGED", 0, 2)
+    T.eq(A.Window.frame.tab, "buy", "another slot's lock changes nothing")
+    stub.FireEvent("ITEM_LOCK_CHANGED", 0, 4)
+    T.eq(A.Window.frame.tab, "buy", "the same hand-over is taken once")
+    quiet()
+end)

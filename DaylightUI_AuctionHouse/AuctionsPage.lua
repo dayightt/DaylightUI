@@ -27,6 +27,35 @@ local Parts = DUI.Win.Parts
 local A = {}
 ns.AuctionsPage = A
 
+-- Who bid on an auction of yours, or bought a sold one, named on its hover as
+-- the game's My auctions does. The game sends the name as "" until it's asked
+-- for (RequestOwnedAuctionBidderInfo), then in OWNED_AUCTION_BIDDER_INFO_RECEIVED.
+-- Names are kept by auction, so each is asked for once a visit.
+local bidders, askedBidder, hovered = {}, {}, nil
+function A.BidderLine(b, d)
+    local id = d.auctionID
+    if type(id) ~= "number" or d.bidder == nil then return end
+    hovered = { b = b, id = id }
+    local name = bidders[id] or (d.bidder ~= "" and d.bidder or nil)
+    if not name and not askedBidder[id] and C_AuctionHouse and C_AuctionHouse.RequestOwnedAuctionBidderInfo then
+        askedBidder[id] = true
+        local got = C_AuctionHouse.RequestOwnedAuctionBidderInfo(id)
+        if type(got) == "string" and got ~= "" then bidders[id], name = got, got end
+    end
+    if not (name and DUI.Tips) then return end
+    DUI.Tips.Clear()
+    DUI.Tips.Gap()
+    DUI.Tips.Text(string.format(d.sold and L["Bought by %s"] or L["Highest bid from %s"], name))
+    DUI.Tips.Flush(GameTooltip)
+end
+ns.RegisterEvent("OWNED_AUCTION_BIDDER_INFO_RECEIVED", function(_, id, name)
+    if type(id) ~= "number" or type(name) ~= "string" or name == "" then return end
+    bidders[id] = name
+    local h = hovered
+    if h and h.id == id and GameTooltip and GameTooltip:IsOwned(h.b) and A.page then A.page.table.tip(h.b) end
+end)
+ns.On("AHClosed", function() bidders, askedBidder, hovered = {}, {}, nil end)
+
 A.TITLE_TOP = 14
 A.META_TOP = 36
 A.CHIPS_TOP = 60
@@ -173,7 +202,7 @@ local function build()
         local c = A.checked[o.itemID]
         local r = {
             kind = "line", auctionID = o.auctionID, key = o.key, itemID = o.itemID, qty = o.qty, unit = o.unit,
-            buyout = o.buyout, sold = o.sold, left = o.left, bid = o.bid,
+            buyout = o.buyout, sold = o.sold, left = o.left, bid = o.bid, bidder = o.bidder,
             name = (info and ns.Items.KeyName(o.key, info.name)) or string.format(L["Item %d"], o.itemID or 0),
             icon = info and info.icon, quality = info and info.quality,
         }
@@ -761,6 +790,7 @@ function A.Build(p)
             if d.kind ~= "line" or not GameTooltip then return end
             GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
             ns.Items.SetTip(GameTooltip, d.key, d.itemID)
+            A.BidderLine(b, d)
             GameTooltip:Show()
         end,
         onLeave = function(b)

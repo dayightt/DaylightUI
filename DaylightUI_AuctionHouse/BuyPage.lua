@@ -818,11 +818,13 @@ local function stepsOf(row, auctions)
                     steps[#steps + 1] = { kind = "step", auctionID = a.auctionID, unit = unit, buyout = buyout,
                         minBid = minBid, bid = (a.bid or 0) > 0 and a.bid or nil,
                         qty = a.qty, owner = a.owner, timeLeft = a.timeLeft, pct = pctOf(unit, usual),
-                        mine = (type(a.own) == "number" and a.own > 0) or nil }
+                        mine = (type(a.own) == "number" and a.own > 0) or nil,
+                        owners = a.owners, totalOwners = a.totalOwners, bidder = a.bidder, link = a.link }
                 end
             else
                 local own = type(a.own) == "number" and a.own > 0 and math.min(a.own, a.qty) or nil
-                steps[#steps + 1] = { kind = "step", unit = a.unit, qty = a.qty, own = own, pct = pctOf(a.unit, usual) }
+                steps[#steps + 1] = { kind = "step", unit = a.unit, qty = a.qty, own = own, pct = pctOf(a.unit, usual),
+                    owner = a.owner, owners = a.owners, totalOwners = a.totalOwners, timeLeft = a.timeLeft }
             end
         end
     end
@@ -1150,12 +1152,19 @@ local function fillStep(b, d, cols)
     if not d.auctionID then Parts.PickLine(b, covered()[d] == true, true) end
 end
 
--- The item's own tooltip (the Tooltip module adds its auction line).
+-- The item's own tooltip (the Tooltip module adds its auction line). A price
+-- step shows its own auction's item when it has one (gear's stats differ), then
+-- who sells it, the time left and your bid, as the game's price rows do.
 local function onEnter(b, d)
     local row = d.kind == "step" and S.open or d
     if not (row and row.kind == "line" and type(row.itemID) == "number" and GameTooltip) then return end
     GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
-    ns.Items.SetTip(GameTooltip, row.key, row.itemID)
+    if d.kind == "step" and type(d.link) == "string" and d.link ~= "" and GameTooltip.SetHyperlink then
+        GameTooltip:SetHyperlink(d.link)
+    else
+        ns.Items.SetTip(GameTooltip, row.key, row.itemID)
+    end
+    if d.kind == "step" then ns.Tooltip.AuctionLines(GameTooltip, d) end
     GameTooltip:Show()
 end
 local function onLeave(b)
@@ -2209,8 +2218,49 @@ function BP.PaintTools()
     if animated(page.where) and was ~= label and label ~= "" then Motion.Fade(page.where, 0, 1, Motion.FAST) end
 end
 
+-- The game keeps its filters per character and its column sort for everyone
+-- through a reload (its saved g_auctionHouseFilters and sorts); Daylight UI keeps
+-- the same. The price cap stays for the visit only: left on unseen, it would
+-- hide what's for sale.
+local function playerID()
+    local id = UnitGUID and UnitGUID("player")
+    if type(id) ~= "string" or (issecretvalue and issecretvalue(id)) then return nil end
+    return id
+end
+
+function BP.SaveFilters()
+    local id = playerID()
+    if not id then return end
+    local f = S.filters
+    local picked = {}
+    for v, on in pairs(f.picked) do picked[v] = on end
+    ns.DB.Table("buyFilters")[id] = { minLevel = f.minLevel, maxLevel = f.maxLevel, usable = f.usable or nil, picked = picked }
+end
+
+local function hasColumn(id)
+    for _, c in ipairs(BP.COLS) do if c.id == id then return true end end
+    return false
+end
+
+function BP.LoadSaved()
+    local id = playerID()
+    local saved = id and ns.DB.Table("buyFilters")[id]
+    if type(saved) == "table" then
+        local f = S.filters
+        f.minLevel, f.maxLevel = tonumber(saved.minLevel), tonumber(saved.maxLevel)
+        f.usable = saved.usable == true
+        f.picked = {}
+        for v, on in pairs(type(saved.picked) == "table" and saved.picked or {}) do
+            if type(v) == "number" and type(on) == "boolean" then f.picked[v] = on end
+        end
+    end
+    local sort = ns.DB.Table("buySort")
+    if type(sort.id) == "string" and hasColumn(sort.id) then S.sort.id, S.sort.desc = sort.id, sort.desc == true end
+end
+
 -- A filter changed: the search on screen again with it.
 function BP.ApplyFilters()
+    BP.SaveFilters()
     BP.PaintTools()
     if S.query then BP.Run(S.query) end
 end
@@ -2381,8 +2431,13 @@ function BP.Build(p)
     right:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", 0, 0)
     p.right = right
 
+    BP.LoadSaved()
     buildLeft(left)
     buildTools(right)
+    local f = S.filters
+    page.from:SetText(f.minLevel and tostring(f.minLevel) or "")
+    page.to:SetText(f.maxLevel and tostring(f.maxLevel) or "")
+    page.from.was, page.to.was = page.from:GetText(), page.to:GetText()
     local t = Parts.Table(right, {
         head = BP.COLS, top = BP.TABLE_TOP, bottom = BP.FOOT,
         rowHeight = { line = Parts.LINE, step = BP.STEP_H },
@@ -2392,9 +2447,14 @@ function BP.Build(p)
         padMore = function(d)
             if d.kind == "line" and type(d.itemID) == "number" then return function(b) BP.RowMenu(d, b) end end
         end,
-        link = function(d) return ns.Items.RowLink(d.kind == "step" and S.open or d) end,
+        link = function(d)
+            if d.kind == "step" and type(d.link) == "string" and d.link ~= "" then return d.link end
+            return ns.Items.RowLink(d.kind == "step" and S.open or d)
+        end,
         onSort = function(id, desc)
             S.sort.id, S.sort.desc = id, desc
+            local saved = ns.DB.Table("buySort")
+            saved.id, saved.desc = id, desc == true
             -- a cut-off list asks the server again in the new order
             if S.capped and SERVER_SORT[id] and S.query then return BP.Run(S.query) end
             BP.SortRows()

@@ -67,6 +67,7 @@
 --                                       window ignores the payload and refreshes)
 --   auctions' `account = true`          one of the account's (search rows say containsAccountItem)
 --   auctions' `timeLeftSeconds`         a commodity row's time left (nil: the game doesn't say)
+--   auctions' `bidder`                  gear's high bidder: a GUID, or "me" for the player's
 --   auctions' `mine = true`             the player's own (search rows say containsOwnerItem, owners
 --                                       "player"; QueryOwnedAuctions lists them); `sold = true` with it:
 --                                       sold, still listed (status Sold) like the game's
@@ -191,7 +192,8 @@
 --     nothing is sent until ConfirmPost* with the same values). A commodity post is one auction of
 --     qty at unitPrice; an item post of qty makes qty auctions of 1 at `buyout` each (the game's
 --     multisell: AUCTION_MULTISELL_START(qty) first and AUCTION_MULTISELL_UPDATE(n, qty) after each
---     when qty > 1; one message for all of them: a GUESS). Each new auction fires
+--     when qty > 1; one message for all of them: a GUESS; spec.multisellGap = seconds between them,
+--     else all at once; CancelSell stops the rest). Each new auction fires
 --     AUCTION_HOUSE_AUCTION_CREATED(auctionID). The items leave the bag slot when the answer comes
 --     (BAG_UPDATE_DELAYED). A bad slot, too few in it, a price under 1c or spec.postFails answer
 --     AUCTION_HOUSE_SHOW_ERROR(1) (AUCTION_MULTISELL_FAILURE too for a multisell). A gear or
@@ -653,7 +655,8 @@ local function itemRows(key, exact)
                 itemKey = { itemID = a.itemID, itemLevel = a.level or 0, itemSuffix = suffixOf(a), battlePetSpeciesID = 0 },
                 owners = { a.mine and "player" or (a.owner or "Seller") }, totalNumberOfOwners = 1, timeLeft = a.timeLeft or 2,
                 auctionID = a.auctionID, quantity = a.count, itemLink = linkOf(a), containsOwnerItem = a.mine == true,
-                containsAccountItem = a.account == true, containsSocketedItem = false, bidder = nil,
+                containsAccountItem = a.account == true, containsSocketedItem = false,
+                bidder = a.bidder == "me" and UnitGUID("player") or a.bidder,
                 minBid = a.minBid or (buyout == nil and 1 or nil), bidAmount = a.bid, buyoutAmount = buyout,
                 timeLeftSeconds = nil,
             }
@@ -1317,13 +1320,42 @@ local function install()
             return
         end
         if qty > 1 then fire("AUCTION_MULTISELL_START", qty) end
-        for n = 1, qty do
+        local function make(n)
             local a = newAuction(owned, 1, price, dur)
             fire("AUCTION_HOUSE_AUCTION_CREATED", a.auctionID)
             pay(-a.deposit)
             if qty > 1 then fire("AUCTION_MULTISELL_UPDATE", n, qty) end
         end
+        local gap = S().multisellGap
+        if not (gap and qty > 1) then
+            for n = 1, qty do make(n) end
+            return
+        end
+        -- one auction every `gap` seconds; CancelSell stops the rest (a GUESS: the
+        -- client then answers AUCTION_MULTISELL_FAILURE) and they go back in the bag
+        S().selling = { left = qty }
+        for n = 1, qty do
+            later(gap * (n - 1), function()
+                local sell = S().selling
+                if not sell then return end
+                if sell.stopped then
+                    S().selling = nil
+                    S().bags[bag] = S().bags[bag] or {}
+                    local back = qty - n + 1
+                    local slotted = S().bags[bag][slot]
+                    if slotted then slotted.stackCount = slotted.stackCount + back
+                    else S().bags[bag][slot] = { itemID = id, stackCount = back, name = name } end
+                    fire("AUCTION_MULTISELL_FAILURE")
+                    return
+                end
+                make(n)
+                if n == qty then S().selling = nil end
+            end, true)
+        end
     end
+    def("CancelSell", function()
+        if S().selling then S().selling.stopped = true end
+    end)
     local function post(kind, fn, loc, dur, qty, price, confirming, bid)
         checkLoc(fn, loc)
         checkDuration(fn, dur)
@@ -1410,8 +1442,16 @@ local function install()
             -- but a SOLD one's is the whole sale (seen by players: 9 Swiftthistle sold for
             -- 70s 11c showed as 70s 11c each, 6g 30s 99c in all)
             bidAmount = a.bid, buyoutAmount = (a.buyout or 0) > 0 and (a.sold and a.buyout or math.floor(a.buyout / a.count)) or nil,
-            bidder = a.bid and "Someone" or nil,
+            -- "" until asked, like the game's (AuctionHouseTableCellAllAuctionsPriceMixin:UpdateBidder)
+            bidder = (a.bid or a.sold) and "" or nil,
         }
+    end)
+    -- The name comes later, in OWNED_AUCTION_BIDDER_INFO_RECEIVED: a.buyer, else "Someone".
+    def("RequestOwnedAuctionBidderInfo", function(id)
+        checkNumbers("RequestOwnedAuctionBidderInfo", id)
+        local a = auctionByID(id)
+        if a then later(0.2, function() fire("OWNED_AUCTION_BIDDER_INFO_RECEIVED", id, a.buyer or "Someone") end) end
+        return nil
     end)
     def("CanCancelAuction", function(id) local a = auctionByID(id); return a ~= nil and a.mine == true and not a.sold end)
     def("GetCancelCost", function() return S().cancelCost end)
@@ -1558,6 +1598,13 @@ local function installBags()
     function Loc:IsValid() return S().bags[self.bag] ~= nil and S().bags[self.bag][self.slot] ~= nil end
     function Loc:IsBagAndSlot() return true end
     _G.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return setmetatable({ bag = bag, slot = slot }, Loc) end }
+    -- A bag item picked up onto the cursor: GetCursorInfo says "item", C_Cursor where it came from.
+    C_Container.PickupContainerItem = function(bag, slot)
+        local it = S().bags[bag] and S().bags[bag][slot]
+        if it then stub.cursor = { "item", it.itemID, ItemLocation:CreateFromBagAndSlot(bag, slot) } end
+    end
+    _G.C_Cursor = _G.C_Cursor or {}
+    C_Cursor.GetCursorItem = function() local c = stub.cursor; return c and c[1] == "item" and c[3] or nil end
 end
 
 -- The player's bags as the world holds them (a test may change them).
@@ -1642,7 +1689,7 @@ function AHW.world(spec)
             dropAsks = copy(spec.dropAsks or {}), missing = copy(spec.missing or {}), staleRows = copy(spec.staleRows or {}), uncached = {}, loading = {},
             replicate = {}, commodity = {}, items = {}, searches = {}, browse = nil, bids = {},
             quoteBump = spec.quoteBump or 0, quoteFails = spec.quoteFails == true,
-            quoteSeconds = spec.quoteSeconds or 300,
+            quoteSeconds = spec.quoteSeconds or 300, multisellGap = spec.multisellGap,
             soldOut = copy(spec.soldOut or {}), purchase = nil,
             favorites = copy(spec.favorites or {}), responseFirst = spec.responseFirst == true,
             readyEarly = spec.readyEarly == true, emptyOnce = copy(spec.emptyOnce or {}),

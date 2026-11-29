@@ -17,6 +17,9 @@ DUI.PatchNotes = {
     }, fixed = {
         { "Bags", "New loot shows its picture when you open your bags right after looting, instead of an empty square" },
         { "Tooltip", "With Questie on, a creature you need for one of Forever's own quests shows that quest on its tooltip again, instead of nothing" },
+        { "Auction House", "Hovering a price shows every seller, the time left and whether you hold the bid; My auctions shows who bid or bought; the Sell tab's listings show their tooltip and Shift-click links them" },
+        { "Auction House", "Drop an item from your bags on the window to sell it, right-clicks in the game's own bags work too, Tab moves between the boxes, and selling several pieces of gear counts them and can be stopped" },
+        { "Auction House", "Post turns off and says why when you can't pay the deposit, a soft sound plays when a purchase or post goes through, opening no longer plays two sounds, filters and sorting are kept after a reload, and holding Ctrl over an item shows the try-on cursor" },
     }, changed = {
         { "Windows", "Smoother everywhere: the highlight slides to the row you pick, counts like quest kills and free bag slots roll to their new number, new titles lift in, and settings that appear open up gently" },
     } },

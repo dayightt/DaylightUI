@@ -52,6 +52,23 @@ function W.EaseShown(region, on, instant)
     region:SetShown(on)
 end
 
+-- Tab moves to the next box in boxes and Shift-Tab to the one before, round
+-- the ends, as the game's forms do. A hidden box, or one skip(box) says to pass
+-- (on its way out), is jumped over.
+function W.TabOrder(boxes, skip)
+    local function usable(b) return b:IsShown() and not (skip and skip(b)) end
+    for i, e in ipairs(boxes) do
+        e:SetScript("OnTabPressed", function()
+            local step = (IsShiftKeyDown and IsShiftKeyDown()) and -1 or 1
+            local n = #boxes
+            for k = 1, n - 1 do
+                local b = boxes[(i - 1 + step * k) % n + 1]
+                if usable(b) then b:SetFocus(); return end
+            end
+        end)
+    end
+end
+
 -- Money as coin icons with the digits in INK.MONEY. opts.pad zero-pads
 -- silver and copper once a higher coin shows ("1g 05s 09c"), opts.color =
 -- false leaves the digits uncolored. Returns "" for secrets and non-numbers.
@@ -1568,8 +1585,8 @@ function W.Coins(parent, opts)
         x = x + w + W.COINS.gap
         c[key], boxes[i] = e, e
     end
-    for i, e in ipairs(boxes) do
-        e:SetScript("OnTabPressed", function() boxes[i % #boxes + 1]:SetFocus() end)
+    W.TabOrder(boxes)
+    for _, e in ipairs(boxes) do
         if opts.onEnter then e:SetScript("OnEnterPressed", function() opts.onEnter() end) end
         if opts.onEscape then e:SetScript("OnEscapePressed", function() opts.onEscape() end) end
     end

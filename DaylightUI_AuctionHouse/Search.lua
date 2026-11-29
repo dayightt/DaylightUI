@@ -32,12 +32,14 @@
 -- auctions (nil with no rows): the raw results in the order the client gave
 -- them (cheapest first), one per row read, for buying and posting: a
 -- commodity's { unit, qty, own (how many of them are this character's:
--- numOwnerItems), acct, owner, owners (every seller of that price), timeLeft (the
+-- numOwnerItems), acct, owner, owners (every seller of that price; totalOwners
+-- counts them all when the list is cut short), timeLeft (the
 -- band of timeLeftSeconds, nil when the game doesn't say) } per price; gear's { auctionID, unit = buyout each (0: bid
 -- only), buyout (what one costs, one click buys one: the same as unit, 0: bid only:
 -- it can be bid on, never bought), minBid, bid (the standing bid, 0 none), qty (how
 -- many like auctions the row holds), key, timeLeft
--- (Enum.AuctionHouseTimeLeftBand), owner (the first of owners), own (qty when
+-- (Enum.AuctionHouseTimeLeftBand), owner (the first of owners), owners, totalOwners,
+-- bidder (the high bidder's GUID), link (this auction's own item), own (qty when
 -- it is the player's: containsOwnerItem, else 0), acct }. acct = how many are your
 -- other characters' (containsAccountItem), never counted in own: an alt's auction can
 -- still be bought, but posting doesn't undercut it. A commodity price says only that
@@ -235,7 +237,8 @@ local function readRow(j, index)
             local others = (tonumber(r.totalNumberOfOwners) or 1) - (own > 0 and 1 or 0)
             j.auctions[#j.auctions + 1] = { unit = math.floor(r.unitPrice), qty = r.quantity, own = own,
                 acct = r.containsAccountItem == true and others <= 1 and r.quantity - own or 0,
-                owner = owners and owners[1] or nil, owners = owners, timeLeft = bandOf(r.timeLeftSeconds) }
+                owner = owners and owners[1] or nil, owners = owners, totalOwners = tonumber(r.totalNumberOfOwners),
+                timeLeft = bandOf(r.timeLeftSeconds) }
         end
         return
     end
@@ -261,6 +264,8 @@ local function readRow(j, index)
         minBid = tonumber(r.minBid) or 0, bid = tonumber(r.bidAmount) or 0, qty = qty, key = key,
         timeLeft = r.timeLeft, owner = owner, own = r.containsOwnerItem == true and qty or 0,
         acct = r.containsAccountItem == true and r.containsOwnerItem ~= true and qty or 0,
+        owners = type(r.owners) == "table" and r.owners or nil, totalOwners = tonumber(r.totalNumberOfOwners),
+        bidder = r.bidder, link = r.itemLink,
     }
 end
 

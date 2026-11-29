@@ -194,14 +194,39 @@ local function postEvents(kind, qty)
         AUCTION_HOUSE_POST_ERROR = function() return false, "failed", ns.AH.Words(_G.AUCTION_POSTING_ERROR_TEXT) end,
     }
     if kind == "item" and qty > 1 then
+        -- the game's progress bar: "Creating 3 of 10", with an X that stops the rest
+        Post.selling = { made = 0, total = qty }
         events.AUCTION_MULTISELL_UPDATE = function(made, total)
-            if type(made) == "number" and type(total) == "number" and made >= total then return true end
+            if type(made) == "number" and type(total) == "number" then
+                if Post.selling then Post.selling.made, Post.selling.total = made, total end
+                ns.Fire("PostProgress", made, total)
+                if made >= total then return true end
+            end
         end
-        events.AUCTION_MULTISELL_FAILURE = function() return false, "failed" end
+        events.AUCTION_MULTISELL_FAILURE = function()
+            if Post.selling and Post.selling.stopping then return false, "stopped" end
+            return false, "failed"
+        end
     else
         events.AUCTION_HOUSE_AUCTION_CREATED = function() return true end
     end
     return events
+end
+
+-- A post of several gear auctions under way: { made, total }, nil otherwise.
+Post.selling = nil
+function Post.Selling() return Post.selling end
+
+-- Stops a post of several gear auctions after the ones already made, as the
+-- X on the game's progress bar does (CancelSell). The post then ends with
+-- "stopped". True when there was one to stop.
+function Post.Stop()
+    local s = Post.selling
+    local a = api()
+    if not (s and a and a.CancelSell) or s.stopping then return false end
+    s.stopping = true
+    a.CancelSell()
+    return true
 end
 
 local function call(p, confirming)
@@ -235,6 +260,11 @@ local function act(p, confirming)
                 early = { reason, detail }
                 return
             end
+            local selling = Post.selling
+            Post.selling = nil
+            -- a stopped post tells how many went up: { made, total }
+            if reason == "stopped" and selling then detail = { made = selling.made, total = selling.total } end
+            if ok and DaylightUI.Sound then DaylightUI.Sound.Play("done") end
             if p.onDone then ns.SafeCall(p.onDone, ok, reason, detail) end
         end,
     })
@@ -314,6 +344,8 @@ local function readOwned()
                 buyout = total, unit = unit,
                 bid = tonumber(r.bidAmount) or 0, sold = sold,
                 left = not sold and tonumber(r.timeLeftSeconds) or nil,
+                -- the high bidder, or a sold one's buyer: "" until asked (AuctionsPage.lua)
+                bidder = type(r.bidder) == "string" and r.bidder or nil,
             }
         end
     end

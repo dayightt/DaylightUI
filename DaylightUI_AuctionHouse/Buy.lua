@@ -96,6 +96,8 @@ local function finish(p, ok, reason, detail)
     if cur ~= p then return end
     cur = nil
     if p.itemID and CANCELS[reason] then dropQuote() end
+    -- The game rings a coin when a purchase goes through; Daylight UI's soft bell instead.
+    if ok and p.kind ~= "bid" and DaylightUI.Sound then DaylightUI.Sound.Play("done") end
     if p.onDone then ns.SafeCall(p.onDone, ok, reason, detail) end
 end
 

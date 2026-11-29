@@ -96,10 +96,12 @@ local function load(opts)
         favorites = opts.favorites }
     for k, v in pairs(opts.spec or {}) do spec[k] = v end
     local _, A = AHW.Load(spec, {
+        prices = opts.prices,
         before = function()
             _G.AuctionHouseFrame = nil
             gameAH()
             fakeCategories()
+            if opts.guid then _G.UnitGUID = function(u) if u == "player" then return opts.guid end end end
         end,
     })
     A.Replicate.SETTLE, A.Replicate.EMPTY_WAIT = 0, 0
@@ -926,5 +928,105 @@ T.test("ah buy page: gear steps start at the cheapest, whatever came first", fun
     AHW.Settle()
     tween(A, 1)
     T.eq(textOf(page.foot.buttons[1].text), "Buy for 40 24 93", "the clicked one kept")
+    quiet()
+end)
+
+-- A GameTooltip that keeps its lines, owner and item, for reading back.
+local function fakeTip()
+    local tip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    tip.rows = {}
+    function tip:SetOwner(o) self.owner = o; self.rows = {} end
+    function tip:IsOwned(o) return self.owner == o end
+    function tip:ClearLines() self.rows = {} end
+    function tip:NumLines() return #self.rows end
+    function tip:SetHyperlink(link) self.link = link; self.rows[#self.rows + 1] = "item " .. tostring(link) end
+    function tip:SetItemKey(id) self.rows[#self.rows + 1] = "item " .. tostring(id) end
+    function tip:AddLine(text) self.rows[#self.rows + 1] = plain(text) end
+    function tip:AddDoubleLine(l, r) self.rows[#self.rows + 1] = plain(l) .. " " .. plain(r) end
+    _G.GameTooltip = tip
+    return tip
+end
+local function tipText() return table.concat(GameTooltip.rows, " | ") end
+
+-- The game's price rows add who sells, how long is left and your bid under the
+-- item (AuctionHouseUtil.AddAuctionHouseTooltipInfo).
+T.test("ah buy page: a price row's hover says who sells it, the time left and your bid", function()
+    local list = auctions()
+    list[7].minBid, list[7].bid, list[7].bidder = 12500, 12000, "me"   -- Mira's sword: you hold the bid
+    list[#list + 1] = { itemID = RUNECLOTH, name = "Runecloth", count = 40, buyout = 40 * 10500, level = 50,
+        classID = 7, subClassID = 5, owner = "Kel" }
+    local A, page = load({ auctions = list })
+    fakeTip()
+    enter(page.box, "short sword")
+    AHW.Settle()
+    local t = page.table
+    t:Row(1):Click()
+    AHW.Settle()
+    tween(A, 1)
+    stub.MouseEnter(t.shown[3])
+    local text = tipText()
+    T.truthy(text:find("Seller Mira", 1, true), text)
+    T.truthy(text:find("Time left", 1, true), text)
+    T.truthy(text:find("You're the highest bidder", 1, true), text)
+    stub.MouseLeave(t.shown[3])
+    stub.MouseEnter(t.shown[2])
+    T.falsy(tipText():find("highest bidder", 1, true), "Brann's has no bid of yours")
+    stub.MouseLeave(t.shown[2])
+
+    enter(page.box, "runecloth")
+    AHW.Settle()
+    t:Row(1):Click()
+    AHW.Settle()
+    tween(A, 1)
+    stub.MouseEnter(t.shown[2])
+    text = tipText()
+    T.truthy(text:find("Sellers Seller, Kel", 1, true), "both sellers of the cheapest price: " .. text)
+    quiet()
+end)
+
+-- The game rings its coin sound when a purchase goes through; Daylight UI plays
+-- its own soft one there, and nothing for a buy that didn't happen.
+T.test("ah buy page: a purchase that went through plays the soft done sound", function()
+    local A, page = load()
+    local played = {}
+    local old = DaylightUI.Sound.Play
+    DaylightUI.Sound.Play = function(name, ...) played[#played + 1] = name; return old(name, ...) end
+    enter(page.box, "short sword")
+    AHW.Settle()
+    local t = page.table
+    t:Row(1):Click()
+    AHW.Settle()
+    tween(A, 1)
+    t:Row(2):Click()
+    played = {}
+    page.foot.buttons[1]:Click()
+    AHW.Settle()
+    DaylightUI.Sound.Play = old
+    local n = 0
+    for _, s in ipairs(played) do if s == "done" then n = n + 1 end end
+    T.eq(n, 1, "one soft sound for the purchase: " .. table.concat(played, ","))
+    quiet()
+end)
+
+-- The game keeps its filters per character (g_auctionHouseFilters,
+-- SavedVariablesPerCharacter) and its column sort for everyone
+-- (g_auctionHouseSortsBySearchContext): both survive a /reload.
+T.test("ah buy page: filters stay with the character and the sort stays, through a reload", function()
+    local A, page = load({ guid = "Player-1-AAA" })
+    page.usable:Click()
+    page.from:SetText("20")
+    page.from:GetScript("OnEnterPressed")(page.from)
+    page.table.opts.onSort("pct", true)
+    local saved = DaylightUIAuctionDB
+    A, page = load({ guid = "Player-1-AAA", prices = saved })
+    T.truthy(A.BuyPage.state.filters.usable, "Usable kept")
+    T.eq(A.BuyPage.state.filters.minLevel, 20, "the level range kept")
+    T.eq(page.from:GetText(), "20", "and shown")
+    T.eq(A.BuyPage.state.sort.id, "pct", "the sort kept")
+    T.truthy(A.BuyPage.state.sort.desc)
+    A = load({ guid = "Player-1-BBB", prices = DaylightUIAuctionDB })
+    T.falsy(A.BuyPage.state.filters.usable, "another character has its own filters")
+    T.isnil(A.BuyPage.state.filters.minLevel)
+    T.eq(A.BuyPage.state.sort.id, "pct", "the sort is everyone's")
     quiet()
 end)

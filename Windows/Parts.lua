@@ -62,6 +62,33 @@ function Parts.ItemClick(link, location)
     return link ~= nil and HandleModifiedItemClick(link, location) == true
 end
 
+-- Holding the dressing-room key (Ctrl) over an item shows the try-on cursor,
+-- as the game's item lists do, and letting go puts the normal one back. The
+-- game re-checks every frame while hovered; the key's own event does the same
+-- without a per-frame script.
+local tryOnRow
+function Parts.TryOnCursor(b)
+    tryOnRow = b
+    if type(IsModifiedClick) == "function" and IsModifiedClick("DRESSUP") and type(ShowInspectCursor) == "function" then
+        ShowInspectCursor()
+    end
+end
+function Parts.TryOnLeave(b)
+    if tryOnRow ~= b then return end
+    tryOnRow = nil
+    if type(ResetCursor) == "function" then ResetCursor() end
+end
+DUI.RegisterEvent("MODIFIER_STATE_CHANGED", function()
+    local b = tryOnRow
+    if not b then return end
+    if not (b:IsShown() and b:IsMouseOver() == true) then return Parts.TryOnLeave(b) end
+    if type(IsModifiedClick) == "function" and IsModifiedClick("DRESSUP") then
+        if type(ShowInspectCursor) == "function" then ShowInspectCursor() end
+    elseif type(ResetCursor) == "function" then
+        ResetCursor()
+    end
+end)
+
 -- The item compare, the game's way: on with Shift (the COMPAREITEMS modifier)
 -- or the "always compare items" setting, off again once neither holds. link is
 -- the item to compare when the tooltip shows something that isn't the item's
@@ -1225,9 +1252,11 @@ local function makeTableRow(t, kind)
         local d = self.data
         if not (d and d.dim) then Parts.Light(self.hi, true) end
         if d and t.opts.onEnter then t.tip(self) end
+        if d and t.opts.link then Parts.TryOnCursor(self) end
     end)
     b:SetScript("OnLeave", function(self)
         Parts.Light(self.hi, false)
+        Parts.TryOnLeave(self)
         self.UpdateTooltip = nil
         if self.data and t.opts.onLeave then t.opts.onLeave(self, self.data) end
     end)
