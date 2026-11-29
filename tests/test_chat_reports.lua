@@ -1,0 +1,284 @@
+local stub = require("stub")
+
+-- Chat: players' reports, each with the game's own behavior it hit. Kept apart
+-- from test_chat.lua so two people fixing chat at once never share one file.
+
+local CHAT_FRAME_TEXTURES_LIST = { "Background", "TopLeftTexture", "ButtonFrameBackground" }
+
+-- A game chat window as tests/test_chat.lua makes it: its lines, history,
+-- redraw and the fade calls of ScrollingMessageFrameSecureMixin.
+local function chatWindow(i, docked)
+    local name = "ChatFrame" .. i
+    local cf = CreateFrame("Frame", name, UIParent)
+    cf:SetFont("GameFont", 14, "")
+    cf.isDocked = docked
+    cf:EnableMouse(true)
+    cf:EnableMouseWheel(true)
+    for _, s in ipairs(CHAT_FRAME_TEXTURES) do cf:CreateTexture(name .. s):SetTexture("art") end
+    cf.buttonFrame = CreateFrame("Frame", name .. "ButtonFrame", cf)
+    cf.ScrollBar = CreateFrame("Frame", nil, cf)
+    cf.ScrollToBottomButton = CreateFrame("Button", nil, cf)
+    cf.clickAnywhereButton = CreateFrame("Button", name .. "ClickAnywhereButton", cf)
+    cf.messageTypeList = { "SAY", "WHISPER", "BN_WHISPER", "GUILD", "SYSTEM", "CHANNEL" }
+    function cf:ContainsMessageGroup(group)
+        for _, g in pairs(self.messageTypeList) do if g == group then return true end end
+        return false
+    end
+    cf.channelList, cf.zoneChannelList = {}, {}
+    cf.lines = {}
+    function cf:AddMessage(msg, r, g, b, ...)
+        local extra = { n = select("#", ...), ... }
+        table.insert(self.lines, { msg, extra[4], r, g, b, timestamp = GetTime(), extra = extra })
+    end
+    function cf:GetNumMessages() return #self.lines end
+    function cf:GetMessageInfo(n)
+        local l = self.lines[n]
+        if not l then return end
+        return l[1], l[3], l[4], l[5], unpack(l.extra, 1, l.extra.n)
+    end
+    function cf:GetID() return i end
+    -- ScrollingMessageFrameMixin: 120 s from ChatFrameMixin:OnLoad, fading on.
+    cf.timeVisibleSecs, cf.shouldFadeAfterInactivity, cf.fadeResets = 120, true, 0
+    function cf:SetTimeVisible(t) self.timeVisibleSecs = t end
+    function cf:GetTimeVisible() return self.timeVisibleSecs end
+    function cf:SetFading(on) self.shouldFadeAfterInactivity = not not on end
+    function cf:GetFading() return self.shouldFadeAfterInactivity end
+    function cf:ResetAllFadeTimes() self.fadeResets = self.fadeResets + 1 end
+    -- The game's FloatingChatFrameMixin (FloatingChatFrame.lua): the controller's
+    -- focus shows every line, and losing it fades them again from now on.
+    function cf:FocusGamepad() self:SetFading(false) end
+    function cf:UnfocusGamepad()
+        self:SetFading(true)
+        self:ResetAllFadeTimes()
+    end
+    cf.visibleLines, cf.onDisplayRefreshedCallbacks = {}, {}
+    function cf:AddOnDisplayRefreshedCallback(fn) table.insert(self.onDisplayRefreshedCallbacks, fn) end
+    local tab = CreateFrame("Button", name .. "Tab", UIParent)
+    for _, k in ipairs({ "Left", "Middle", "Right", "ActiveLeft", "ActiveMiddle", "ActiveRight" }) do
+        tab[k] = tab:CreateTexture(); tab[k]:SetTexture("tab art")
+    end
+    tab.Text = tab:CreateFontString()
+    tab.Text:SetFont("GameFont", 10, "")
+    local eb = CreateFrame("EditBox", name .. "EditBox", UIParent)
+    eb:SetFont("GameFont", 14, "")
+    eb.header = eb:CreateFontString()
+    eb.header:SetFont("GameFont", 14, "")
+    for _, k in ipairs({ "Left", "Right", "Mid" }) do eb:CreateTexture(name .. "EditBox" .. k):SetTexture("box art") end
+    eb.focusLeft = eb:CreateTexture(); eb.focusLeft:SetTexture("focus art")
+    table.insert(CHAT_FRAMES, name)
+    return cf
+end
+
+local function login(style, before)
+    local DUI = stub.Load({ chat = true, before = function()
+        _G.CHAT_FRAMES = {}
+        _G.CHAT_FRAME_TEXTURES = CHAT_FRAME_TEXTURES_LIST
+        _G.GeneralDockManager = CreateFrame("Frame", "GeneralDockManager", UIParent)
+        _G.GENERAL_CHAT_DOCK = GeneralDockManager
+        chatWindow(1, true)
+        chatWindow(2, true)
+        _G.FCFDock_GetSelectedWindow = function() return ChatFrame1 end
+        stub.cvars = {}
+        _G.GetCVar = function(k) return stub.cvars[k] end
+        _G.SetCVar = function(k, v) stub.cvars[k] = v end
+        _G.FCF_IsChatWindowIndexActive = function(id) return id <= 2 end
+        _G.COMBATLOG = nil
+        _G.ChatFrameUtil = { AddMessageEventFilter = function() end, RemoveMessageEventFilter = function() end }
+        _G.EventRegistry = { RegisterCallback = function() end }
+        _G.ChatTypeInfo = { SYSTEM = { id = 1, r = 1, g = 1, b = 0 }, WHISPER = { id = 7, r = 1, g = 0.5, b = 1 },
+                            BN_WHISPER = { id = 9, r = 0, g = 1, b = 1 }, SAY = { id = 4, r = 1, g = 1, b = 1 } }
+        if before then before() end
+    end })
+    DUI:Set("Chat", "style", style or "classic")
+    stub.RunTimers()
+    return DUI, stub.chatModule
+end
+
+-- Ticket: "In controller mode, chat text sometimes disappears even with fading
+-- disabled or set to never." With the controller UI on the chat is the game's own
+-- windows. Every time typing ends the game runs the chat window's UnfocusGamepad,
+-- which turns the window's line fading back on and restarts every line's clock;
+-- Daylight UI only told the window to stop fading when its own state changed, so
+-- from then on each line faded after Daylight UI's short line time.
+for _, hides in ipairs({ "never", "fightsIdle" }) do
+    T.test("chat reports: lines stay after the controller hands the chat window back (hides " .. hides .. ")", function()
+        local DUI, CH = login("classic")
+        DUI:Set("Chat", "hides", hides)
+        stub.RunTimers()
+        CH.Chat.Pass()
+        CH.Chat.UpdateFade()
+        T.eq(ChatFrame1:GetFading(), false, "lines stay while the panel shows")
+        -- Typing with the controller UI on: the game's focus, then its unfocus.
+        ChatFrame1:FocusGamepad()
+        CH.Chat.UpdateFade()
+        ChatFrame1:UnfocusGamepad()
+        T.eq(ChatFrame1:GetFading(), true, "the game turned fading back on")
+        CH.Chat.UpdateFade()
+        T.eq(ChatFrame1:GetFading(), false, "the next look keeps the lines")
+        T.eq(ChatFrame2:GetFading(), false, "every docked window")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
+-- Floating, the lines fade on their own: the game's unfocus is left as it is.
+T.test("chat reports: a floating chat still lets its lines fade after the controller's unfocus", function()
+    local DUI, CH = login("classic")
+    DUI:Set("Chat", "hides", "always")
+    stub.RunTimers()
+    CH.Chat.Pass()
+    CH.Chat.UpdateFade()
+    ChatFrame1:FocusGamepad()
+    ChatFrame1:UnfocusGamepad()
+    CH.Chat.UpdateFade()
+    T.eq(ChatFrame1:GetFading(), true, "floating lines still fade")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Ticket: "I used to have a BNET and a Whisper tab, now all bnet/whispers are one
+-- again." The game's own chat settings have a Battle.net whisper switch apart
+-- from Whispers (ChatConfigFrame.lua, BN_WHISPER), and so does the Show window.
+T.test("chat reports: Battle.net whispers have their own switch again, beside Whispers", function()
+    local DUI, CH = login("daylight")
+    local Kinds = CH.Kinds
+    DUI:Set("Chat", "tabs", {
+        { name = "BNet", kinds = { bnet = true }, v = Kinds.VERSION },
+        { name = "Whisper", kinds = { whisper = true }, v = Kinds.VERSION },
+    })
+    stub.RunTimers()
+    local tabs = CH.Box.Tabs()
+    T.truthy(Kinds.Shows(tabs[1], "bnet"), "the BNet tab shows Battle.net whispers")
+    T.falsy(Kinds.Shows(tabs[1], "whisper"), "and not character whispers")
+    T.truthy(Kinds.Shows(tabs[2], "whisper"), "the Whisper tab shows whispers")
+    T.falsy(Kinds.Shows(tabs[2], "bnet"), "and not Battle.net ones")
+    CH.Filter.Open(1)
+    local row, whisperAt, bnetAt
+    for n, b in ipairs(CH.Filter.Rows()) do
+        if b.kind == "bnet" then row, bnetAt = b, n end
+        if b.kind == "whisper" then whisperAt = n end
+    end
+    T.truthy(row, "the Show window has its Battle.net whispers row")
+    T.eq(bnetAt, whisperAt + 1, "right under Whispers")
+    T.eq(CH.Filter.TypeOf("bnet"), "BN_WHISPER", "in its own color")
+    CH.Filter.Close()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Turning Whispers on or off takes Battle.net whispers along, so a new tab with
+-- Whispers on doesn't miss a friend's whispers; the Battle.net switch alone only
+-- changes itself.
+T.test("chat reports: the Whispers switch takes Battle.net whispers along, their own switch only themselves", function()
+    local DUI, CH = login("daylight")
+    local Kinds = CH.Kinds
+    DUI:Set("Chat", "tabs", { { name = "Talk", kinds = { say = true }, v = Kinds.VERSION } })
+    stub.RunTimers()
+    CH.Tabs.SetKind(1, "whisper", true)
+    local tab = CH.Box.Tabs()[1]
+    T.truthy(Kinds.Shows(tab, "whisper") and Kinds.Shows(tab, "bnet"), "Whispers on: both")
+    CH.Tabs.SetKind(1, "bnet", false)
+    tab = CH.Box.Tabs()[1]
+    T.truthy(Kinds.Shows(tab, "whisper"), "whispers stay")
+    T.falsy(Kinds.Shows(tab, "bnet"), "Battle.net whispers off alone")
+    CH.Tabs.SetKind(1, "whisper", false)
+    CH.Tabs.SetKind(1, "whisper", true)
+    tab = CH.Box.Tabs()[1]
+    T.truthy(Kinds.Shows(tab, "bnet"), "Whispers back on brings them back")
+    CH.Tabs.SetKind(1, "whisper", false)
+    tab = CH.Box.Tabs()[1]
+    T.falsy(Kinds.Shows(tab, "whisper") or Kinds.Shows(tab, "bnet"), "Whispers off: both off")
+    -- An everything tab the same way.
+    DUI:Set("Chat", "tabs", { { name = "All", all = true, v = Kinds.VERSION } })
+    stub.RunTimers()
+    CH.Tabs.SetKind(1, "whisper", false)
+    tab = CH.Box.Tabs()[1]
+    T.falsy(Kinds.Shows(tab, "bnet"), "everything but whispers: no Battle.net whispers either")
+    CH.Tabs.SetKind(1, "bnet", true)
+    tab = CH.Box.Tabs()[1]
+    T.truthy(Kinds.Shows(tab, "bnet"), "Battle.net whispers back alone")
+    T.falsy(Kinds.Shows(tab, "whisper"), "whispers still off")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Saved tabs: one saved while the two were one switch (tab version 9) gets a
+-- Battle.net switch that matches its Whispers; one saved before that keeps the
+-- Battle.net switch it had.
+T.test("chat reports: saved tabs get their Battle.net whispers switch back as they had it", function()
+    local DUI, CH = login("daylight")
+    local Kinds = CH.Kinds
+    DUI:Set("Chat", "tabs", {
+        { name = "Merged on", kinds = { whisper = true, say = true }, v = 9 },
+        { name = "Merged off", kinds = { say = true }, v = 9 },
+        { name = "All merged off", all = true, kinds = { whisper = false }, v = 9 },
+        { name = "All merged on", all = true, v = 9 },
+        { name = "Old bnet only", kinds = { bnet = true }, v = 8 },
+        { name = "Old whisper only", kinds = { whisper = true }, v = 8 },
+        { name = "Old all, bnet off", all = true, kinds = { bnet = false }, v = 8 },
+        { name = "Very old", kinds = { whisper = true }, v = 2 },
+    })
+    stub.RunTimers()
+    local tabs = CH.Box.Tabs()
+    local function both(i) return Kinds.Shows(tabs[i], "whisper"), Kinds.Shows(tabs[i], "bnet") end
+    T.deq({ both(1) }, { true, true }, "merged, Whispers on: both")
+    T.deq({ both(2) }, { false, false }, "merged, Whispers off: neither")
+    T.deq({ both(3) }, { false, false }, "everything tab with Whispers off: neither")
+    T.deq({ both(4) }, { true, true }, "everything tab: both")
+    T.deq({ both(5) }, { false, true }, "a Battle.net tab from before keeps only Battle.net whispers")
+    T.deq({ both(6) }, { true, false }, "a whisper tab from before keeps only whispers")
+    T.deq({ both(7) }, { true, false }, "an everything tab that left Battle.net out keeps it out")
+    T.deq({ both(8) }, { true, true }, "a tab from before the first split gets both")
+    for i, tab in ipairs(tabs) do T.eq(tab.v, Kinds.VERSION, "tab " .. i .. " upgraded once") end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A Battle.net whisper lands on the tab with Battle.net whispers on, a
+-- character's whisper on the one with Whispers on.
+T.test("chat reports: each whisper lands on its own tab", function()
+    local DUI, CH = login("daylight")
+    DUI:Set("Chat", "whispersIn", "chat")
+    DUI:Set("Chat", "tabs", {
+        { name = "BNet", kinds = { bnet = true }, v = CH.Kinds.VERSION },
+        { name = "Whisper", kinds = { whisper = true }, v = CH.Kinds.VERSION },
+    })
+    stub.RunTimers()
+    local box = DaylightUIChatBox
+    local function texts()
+        local out = {}
+        for i = 1, box:GetNumMessages() do out[i] = (box:GetMessageInfo(i)) end
+        return table.concat(out, "|")
+    end
+    ChatFrame1:AddMessage("[Kira]: hey", 0, 1, 1, 9, nil, nil, "CHAT_MSG_BN_WHISPER", { "hey", "Kira", n = 14 })
+    ChatFrame1:AddMessage("[Bob] whispers: yo", 1, 0.5, 1, 7, nil, nil, "CHAT_MSG_WHISPER", { "yo", "Bob", n = 14 })
+    CH.Box.Pick(1)
+    T.eq(texts(), "[Kira]: hey")
+    CH.Box.Pick(2)
+    T.eq(texts(), "[Bob] whispers: yo")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- BNSendWhisper is only the game's deprecation fallback (Blizzard_DeprecatedBattleNet,
+-- loaded only with the loadDeprecationFallbacks CVar on): without it a Battle.net
+-- whisper typed in the card or Daylight UI's whisper box went nowhere. The real
+-- call is C_BattleNet.SendWhisper (BattleNetDocumentation).
+T.test("chat reports: a Battle.net whisper still sends without the game's old BNSendWhisper", function()
+    local _, CH = login("daylight")
+    local sent = {}
+    local oldBN, oldB = _G.BNSendWhisper, _G.C_BattleNet
+    _G.BNSendWhisper = nil
+    _G.C_BattleNet = setmetatable({ SendWhisper = function(id, text) sent[#sent + 1] = { id, text } return true end },
+        { __index = oldB })
+    local ok = CH.Talk.Send({ key = "bn:7", bn = 7, name = "Kira" }, "hey")
+    T.truthy(ok, "the card says it went")
+    T.deq(sent[1], { 7, "hey" }, "sent through the game's Battle.net call")
+    -- Daylight UI's own whisper box (Classic chat, or no card) too.
+    local oldPrompt = DaylightUI.Widgets.Prompt
+    local accept
+    DaylightUI.Widgets.Prompt = function(_, _, onAccept) accept = onAccept end
+    local oldWhisper = DaylightUI.ChatWhisper
+    DaylightUI.ChatWhisper = nil
+    DaylightUI.Pad.Whisper({ bn = 9, name = "Jaina" })
+    T.truthy(accept, "the box asks for the words")
+    accept("yo")
+    DaylightUI.Widgets.Prompt, DaylightUI.ChatWhisper = oldPrompt, oldWhisper
+    _G.BNSendWhisper, _G.C_BattleNet = oldBN, oldB
+    T.deq(sent[2], { 9, "yo" }, "sent from the box as well")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

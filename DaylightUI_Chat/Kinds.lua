@@ -62,7 +62,7 @@ Kinds.CHANNELS = {
 Kinds.RENAMED = { ["ch:tradelocal"] = Kinds.TRADE_LOCAL }
 
 -- Every kind, in tab editor order.
-Kinds.ORDER = { "say", "yell", "emote", "whisper", "bnalert", "party", "instance", "raid", "warning",
+Kinds.ORDER = { "say", "yell", "emote", "whisper", "bnet", "bnalert", "party", "instance", "raid", "warning",
                 "icons", "pvp", "guild", "officer", "general", "trade", "lfg", "defense", "channel", "loot",
                 "currency", "money", "tradeskill", "opening", "progress", "reputation", "skill", "achievement",
                 "pet", "misc", "npc", "boss", "system" }
@@ -80,18 +80,18 @@ Kinds.SPLIT = {
             system = { "pvp", "pet", "misc", "icons", "bnalert" } },
     [7] = {}, -- not a split, see Kinds.LEFT_OUT
     [8] = {}, -- not a split, see Kinds.EVERYTHING_LEAVES
-    [9] = {}, -- not a split, see Kinds.MERGED
+    [9] = {}, -- not a split: Battle.net whispers went under Whispers here, see Kinds.UNMERGED
+    [10] = {}, -- not a split, see Kinds.UNMERGED
 }
-Kinds.VERSION = 9
+Kinds.VERSION = 10
 
--- Kinds whose switch went into another's at that tab version: kind -> the one
--- that now decides it. Battle.net whispers follow Whispers: with two switches a
--- friend's Battle.net whispers skipped a tab that had Whispers on. A tab shows
--- the merged kind if either was on. The lines keep their own kind for tags.
-Kinds.MERGED = {
-    [9] = { bnet = "whisper" },
+-- Tab version 9 put Battle.net whispers under the Whispers switch; version 10
+-- gives them their own again, as the game's chat settings have (players kept a
+-- tab for each). A tab saved in between gets a Battle.net switch matching its
+-- Whispers (kind -> the kind it copies); a tab saved before still has its own.
+Kinds.UNMERGED = {
+    [10] = { bnet = "whisper" },
 }
-Kinds.SAME = { bnet = "whisper" }
 
 -- Kinds a saved tab stops showing at that tab version. Crafting reached every
 -- tab that showed everything, and loot tabs through the split above, so a busy
@@ -112,7 +112,8 @@ Kinds.EVERYTHING_LEAVES = {
 -- switch predates its split, so if it was saved off it stays off.
 function Kinds.Upgrade(tab)
     if type(tab) ~= "table" or (tab.v or 1) >= Kinds.VERSION then return end
-    for v = (tab.v or 1) + 1, Kinds.VERSION do
+    local from = tab.v or 1
+    for v = from + 1, Kinds.VERSION do
         if type(tab.kinds) == "table" then
             for old, more in pairs(Kinds.SPLIT[v]) do
                 if tab.kinds[old] then
@@ -137,16 +138,10 @@ function Kinds.Upgrade(tab)
                 tab.kinds[k] = false
             end
         end
-        if type(tab.kinds) == "table" then
-            for old, into in pairs(Kinds.MERGED[v] or {}) do
-                local a, b = tab.kinds[old], tab.kinds[into]
-                if tab.all then
-                    -- An everything tab shows a kind unless it's switched off: off only if both were.
-                    if a == false and b == false then tab.kinds[into] = false else tab.kinds[into] = nil end
-                else
-                    tab.kinds[into] = (a == true or b == true) or nil
-                end
-                tab.kinds[old] = nil
+        -- Only a tab saved while the two were one switch.
+        if from == v - 1 and type(tab.kinds) == "table" then
+            for kind, like in pairs(Kinds.UNMERGED[v] or {}) do
+                if tab.kinds[kind] == nil then tab.kinds[kind] = tab.kinds[like] end
             end
         end
     end
@@ -458,7 +453,6 @@ end
 -- "Other channels". An everything tab shows all but the kinds switched off in it.
 function Kinds.Shows(tab, kind)
     if type(tab) ~= "table" then return false end
-    kind = Kinds.SAME[kind] or kind
     if tab.all then return not (type(tab.kinds) == "table" and tab.kinds[kind] == false) end
     if type(tab.kinds) ~= "table" then return false end
     local on = tab.kinds[kind]

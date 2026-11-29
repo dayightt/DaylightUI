@@ -4521,64 +4521,6 @@ T.test("chat daylight: the channel list's TradeLocal is Trade (Local), one row, 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- A player missed their Battle.net friend's whispers on a tab with Whispers on,
--- and kept seeing them on one with Whispers off: Battle.net whispers had a switch
--- of their own. One Whispers switch covers both now.
-T.test("chat daylight: one Whispers switch covers Battle.net whispers too; saved tabs keep whispers if either was on", function()
-    local Box, box = daylight(function()
-        ChatTypeInfo.WHISPER = { id = 7, r = 1, g = 0.5, b = 1 }
-        ChatTypeInfo.BN_WHISPER = { id = 9, r = 0, g = 1, b = 1 }
-    end)
-    local CH = stub.chatModule
-    local Kinds = CH.Kinds
-    DaylightUI:Set("Chat", "tabs", {
-        { name = "Both", kinds = { whisper = true, bnet = false }, v = 8 },
-        { name = "Bnet only", kinds = { bnet = true }, v = 8 },
-        { name = "All, whispers off", all = true, kinds = { whisper = false }, v = 8 },
-        { name = "All, both off", all = true, kinds = { whisper = false, bnet = false }, v = 8 },
-        { name = "Old", kinds = { whisper = true }, v = 2 },
-        { name = "None", kinds = { party = true }, v = 2 },
-        { name = "Old all", all = true, v = 2 },
-    })
-    stub.RunTimers()
-    local tabs = Box.Tabs()
-    T.eq(tabs[1].kinds.whisper, true, "on and off: on")
-    T.eq(tabs[2].kinds.whisper, true, "only Battle.net on: whispers on")
-    T.isnil(tabs[3].kinds.whisper, "an everything tab with Battle.net still on shows whispers")
-    T.eq(tabs[4].kinds.whisper, false, "both off: off")
-    T.eq(tabs[5].kinds.whisper, true, "a tab saved long ago keeps its whispers")
-    T.falsy(tabs[6].kinds.whisper, "nothing it didn't show")
-    T.falsy(tabs[6].kinds.instance, "an older split isn't run again: instance off stays off")
-    T.isnil(tabs[7].kinds and tabs[7].kinds.whisper, "an old everything tab shows them all")
-    for i, tab in ipairs(tabs) do
-        T.isnil(tab.kinds and tab.kinds.bnet, "no Battle.net switch left on tab " .. i)
-        T.eq(tab.v, Kinds.VERSION)
-    end
-    T.truthy(Kinds.Shows(tabs[1], "bnet"), "Whispers on: Battle.net whispers show")
-    T.falsy(Kinds.Shows(tabs[4], "bnet"), "Whispers off: they don't")
-    -- A Battle.net whisper lands where Whispers is on, and only there.
-    DaylightUI:Set("Chat", "tabs", {
-        { name = "Gen", all = true, kinds = { whisper = false }, v = Kinds.VERSION },
-        { name = "G/I", kinds = { whisper = true, say = true }, v = Kinds.VERSION },
-    })
-    stub.RunTimers()
-    Box.Pick(1)
-    ChatFrame1:AddMessage("[Kira]: hey", 0, 1, 1, 9, nil, nil, "CHAT_MSG_BN_WHISPER", { "hey", "Kira", n = 14 })
-    T.eq(#boxTexts(box), 0, "not on the tab with Whispers off")
-    Box.Pick(2)
-    T.eq(table.concat(boxTexts(box), "|"), "[Kira]: hey", "on the tab with Whispers on")
-    CH.Filter.Open(2)
-    local whisperRow, bnetRow
-    for _, b in ipairs(CH.Filter.Rows()) do
-        if b.kind == "whisper" then whisperRow = b end
-        if b.kind == "bnet" then bnetRow = b end
-    end
-    T.truthy(whisperRow, "the Whispers switch")
-    T.falsy(bnetRow, "no Battle.net whispers row")
-    CH.Filter.Close()
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
 T.test("chat daylight: a tab dragged along the row moves there; the menu has no Move left/right", function()
     local Box = daylight()
     local Tabs = stub.chatModule.Tabs

@@ -9,7 +9,7 @@
 --   strings that can't be saved.
 -- * A whisper with secret text or sender (chat lockdown) isn't kept. It still
 --   shows in the chat box (Talk.Keeps), as do away, busy and offline notices.
--- * Sending uses C_ChatInfo.SendChatMessage / BNSendWhisper, never during chat
+-- * Sending uses C_ChatInfo.SendChatMessage / DaylightUI.Pad.SendBNet, never during chat
 --   lockdown (says so once).
 -- * Away message: once per person per AWAY_GAP seconds, while flagged Away, in
 --   an instance, or in combat, depending on the setting. Never to someone you
@@ -286,8 +286,7 @@ function Talk.Send(c, text)
         return false
     end
     if c.bn then
-        if type(BNSendWhisper) ~= "function" then return false end
-        BNSendWhisper(c.bn, text)
+        if not DUI.Pad.SendBNet(c.bn, text) then return false end
     else
         C_ChatInfo.SendChatMessage(text, "WHISPER", nil, c.name)
     end

@@ -49,10 +49,12 @@ local function save(tabs) DUI:Set("Chat", "tabs", tabs) end
 -- Changes (the tests call these too)
 -- ---------------------------------------------------------------------
 
-function Tabs.SetKind(i, kind, on)
-    local tabs = editable()
-    local tab = tabs[i]
-    if not tab then return end
+-- Kinds a switch takes along: turning Whispers on or off sets Battle.net whispers
+-- the same, so a tab picked for whispers never misses a friend's. Their own
+-- switch still changes them alone (a tab for each).
+Tabs.ALONG = { whisper = { "bnet" } }
+
+local function setKind(tab, kind, on)
     if kind == "all" then
         tab.all = on or nil
         -- Everything on means every kind, even one it left out before.
@@ -78,6 +80,14 @@ function Tabs.SetKind(i, kind, on)
         else tab.kinds[kind] = nil end
         tab.v = ns.Kinds.VERSION
     end
+end
+
+function Tabs.SetKind(i, kind, on)
+    local tabs = editable()
+    local tab = tabs[i]
+    if not tab then return end
+    setKind(tab, kind, on)
+    for _, more in ipairs(Tabs.ALONG[kind] or {}) do setKind(tab, more, on) end
     save(tabs)
 end
 

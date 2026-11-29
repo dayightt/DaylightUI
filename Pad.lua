@@ -1423,6 +1423,16 @@ function Pad.WhisperTarget(who)
     return who
 end
 
+-- A Battle.net whisper. BNSendWhisper is only the game's deprecation fallback,
+-- there only while its loadDeprecationFallbacks setting is on, so the current
+-- call is used when the old one is missing.
+function Pad.SendBNet(id, text)
+    if type(BNSendWhisper) == "function" then BNSendWhisper(id, text) return true end
+    local B = C_BattleNet
+    if type(B) == "table" and type(B.SendWhisper) == "function" then B.SendWhisper(id, text) return true end
+    return false
+end
+
 -- who = { name = "Name-Realm" } or a Battle.net friend { bn = bnetAccountID,
 -- name = their account name }.
 function Pad.Whisper(who)
@@ -1432,7 +1442,7 @@ function Pad.Whisper(who)
     DUI.Widgets.Prompt(string.format(L["Whisper %s"], who.name), "", function(text)
         if locked() then return end
         if who.bn then
-            if type(BNSendWhisper) == "function" then BNSendWhisper(who.bn, text) end
+            Pad.SendBNet(who.bn, text)
         else
             C_ChatInfo.SendChatMessage(text, "WHISPER", nil, who.name)
         end

@@ -12,9 +12,12 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
+        { "Chat", "Chat tabs have their own Battle.net whispers switch again, under Whispers, so one tab can hold Battle.net friends and another whispers (Whispers still turns both on or off)" },
         { "Names", "Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)" },
         { "Minimap", "Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)" },
     }, fixed = {
+        { "Chat", "With a controller, chat messages no longer vanish a few seconds after you type when the chat is set to never hide" },
+        { "Chat", "Battle.net whispers sent from the whisper card or whisper box always go out" },
         { "Nameplates", "Big defensives now show a boss's own shield, like Commander Springvale's Divine Shield in Shadowfang Keep" },
         { "Nameplates", "In big crowds every nameplate takes Daylight UI's look after a reload or loading screen, not just the first 40" },
         { "Nameplates", "The light running around your target's outline no longer shows square corners past the plate's edge" },

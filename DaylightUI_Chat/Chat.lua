@@ -1034,6 +1034,15 @@ function Chat.Lines(all, sideAll)
         local box = ns.Box.side.frame
         if box then showLines(box, sideAll) end
     end
+    -- With the controller UI on, the game's chat window turns its own fading
+    -- back on whenever it loses the controller's focus (UnfocusGamepad, after
+    -- every line typed), and its lines then left after Daylight UI's short line
+    -- time though the chat never hides. Taken back on the next look.
+    if showingAll then
+        for cf in pairs(dressed) do
+            if type(cf.GetFading) == "function" and cf:GetFading() == true then showLines(cf, true) end
+        end
+    end
 end
 
 -- ---------------------------------------------------------------------
