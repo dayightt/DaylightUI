@@ -1749,3 +1749,39 @@ T.test("a cast bar of its own shape fits under its frame's angled ends", functio
     T.near(t:GetWidth(), tf:GetWidth() - 2 * tc, 1.1, "as wide as the frame's bottom")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Seen in game: under the player frame the bar's angled end carries on the
+-- frame's slope, so this far down it sits well inside the bar. The fill still
+-- ran to the bar's border, its last stretch filled out of sight behind the
+-- angle, and the bar looked full with a good part of the cast still to go.
+T.test("a full cast bar under its frame ends at the angled edge", function()
+    local DUI, ns = stub.Load({ module = true })
+    stub.RunTimers()
+    local function set(k, v) DUI:Set("UnitFrames", k, v); stub.RunTimers() end
+    local h, f = ns.playerCastbar, ns.frames.player
+    local function check(label)
+        local c = h.column
+        T.truthy(c and not c.own, label .. ": hung, following the frame's angle")
+        local sl = DaylightUI.Style.GetSlant(h)
+        T.truthy(sl and sl.ref and (sl.side == "right" or sl.side == "both"), label .. ": its right end is angled")
+        local k = sl.cut / sl.ref.height
+        local B = c.T
+        local drop = c.height * (1 - h.slide.p)
+        -- Where the edge's inner line is at the fill's top, in from the bar's right.
+        local top = c.fH - c.lift - drop + B
+        local want = B * math.sqrt(1 + k * k) + k * top
+        T.truthy(want - B > 2, label .. ": the edge is well inside the bar")
+        local _, _, _, x = h.bar:GetPoint(2)
+        T.near(-x, want, 0.01, label .. ": a full fill ends at the edge, not behind it")
+    end
+    check("default")
+    -- Sliding out under the frame the edge moves; the fill follows it.
+    h.slide:Jump(0.5)
+    ns.CastBar.Hang(h)
+    check("half out")
+    h.slide:Jump(1)
+    ns.CastBar.Hang(h)
+    set("playerCastbar.height", 40)
+    check("a taller bar")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

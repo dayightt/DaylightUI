@@ -1196,11 +1196,23 @@ local function clipUnder(h, cb, under, tuck)
     end
 end
 
--- Each bar's time, clear of its angled end.
+-- A bar's fill inside its border, short of a hung bar's angled ends (row.trim,
+-- from ST.Hang).
+local function placeRowFill(row)
+    local T = row.fillT
+    if not T then return end
+    local trim = row.trim
+    row.bar:ClearAllPoints()
+    row.bar:SetPoint("TOPLEFT", row, "TOPLEFT", T + (trim and trim.left or 0), -T)
+    row.bar:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -T - (trim and trim.right or 0), T)
+end
+
+-- Each bar's time, clear of its angled end (the fill already stops short of
+-- part of it).
 function ST.PlaceTimes(h)
     for _, row in ipairs(h.rows) do
         row.time:ClearAllPoints()
-        row.time:SetPoint("RIGHT", row.bar, "RIGHT", -(ns.CastBar.PAD + (row.endCut or 0)), 0)
+        row.time:SetPoint("RIGHT", row.bar, "RIGHT", -(ns.CastBar.PAD + math.max(0, (row.endCut or 0) - (row.timeTrim or 0))), 0)
         if row.lineShare then placeLine(row, row.lineShare) end
     end
 end
@@ -1278,7 +1290,18 @@ function ST.Hang(h)
                 -- Each bar further down cuts further in, so its time stays clear of
                 -- its own angled end, like the cast bar's.
                 row.endCut = side and cut * (total - (ref.drop.right or 0)) / total or 0
+                -- This far down the edge is well inside the bar, so the fill stops
+                -- there (a full bar is a swing landing); its time keeps to where
+                -- the bar settles.
+                local top, lag = total - height + T, h:GetHeight() * (1 - p)
+                local trim = row.trim or {}
+                row.trim = trim
+                trim.left = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "left", top, T) - dx)
+                trim.right = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top, T) + dx)
+                row.timeTrim = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top + lag, T) + dx)
             end
+            if own then row.trim, row.timeTrim = nil, nil end
+            placeRowFill(row)
         end
     end
     ST.PlaceTimes(h)
@@ -1409,9 +1432,9 @@ function ST.Layout(h, cfg, castbar)
         else
             row.icon:Hide()
         end
-        row.bar:ClearAllPoints()
-        row.bar:SetPoint("TOPLEFT", row, "TOPLEFT", rT, -rT)
-        row.bar:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -rT, rT)
+        row.fillT = rT
+        if not hungRow then row.trim, row.timeTrim = nil, nil end
+        placeRowFill(row)
         Style.SetTextSize(row.label, size)
         Style.SetTextSize(row.time, size)
         -- Each bar's own name and time switches apply when attached too, but

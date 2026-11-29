@@ -44,7 +44,10 @@ T.test("swing: a bar for the main hand under the cast bar, as wide as it; the ga
     local _, _, _, lx0 = r.main.label:GetPoint(1)
     T.eq(lx0, ns.CastBar.PAD, "the label 3px in from the bar's edge")
     local _, _, _, tx = r.main.time:GetPoint(1)
-    T.near(tx, -(ns.CastBar.PAD + sl.cut), 1e-6, "the time clear of its angled end")
+    -- The fill stops short of part of the angle, so the time is measured from
+    -- the bar's border.
+    T.truthy(r.main.trim.right > 0, "the fill stops short of the angle")
+    T.near(tx - r.main.trim.right, -(ns.CastBar.PAD + sl.cut), 1e-6, "the time clear of its angled end")
     ns.playerCastbar:Show()                            -- a cast starts
     stub.RunOnUpdate(ns.playerCastbar.slide.driver, 1)  -- done sliding out
     local _, rel2 = h:GetPoint(1)
@@ -1102,5 +1105,25 @@ T.test("swing: Auto Shot on, a late shot keeps the ranged bar up until it stops"
     stub.RunOnUpdate(r.ranged, ns.Swing.RANGED_GRACE)
     stub.RunOnUpdate(h.slide.driver, 1)
     T.falsy(r.ranged:IsShown(), "stopped: gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen in game on the cast bar above it: hung under the player frame each bar's
+-- angled end carries on the frame's slope, well inside the bar this far down,
+-- and a fill run to the bar's border looked full before the swing landed.
+T.test("swing: a full hung bar ends at its angled edge", function()
+    local _, ns = login()
+    local Style = DaylightUI.Style
+    local h, r = ns.swing, rows(ns.swing)
+    T.truthy(h.column and r.main:IsShown(), "hung, the main hand showing")
+    local sl = Style.GetSlant(r.main)
+    T.truthy(sl and sl.ref and (sl.side == "right" or sl.side == "both"), "its right end is angled")
+    local k = sl.cut / sl.ref.height
+    local B = h.column.T
+    local top = sl.ref.height - r.main:GetHeight() + B
+    local want = B * math.sqrt(1 + k * k) + k * top
+    T.truthy(want - B > 2, "the edge is well inside the bar")
+    local _, _, _, x = r.main.bar:GetPoint(2)
+    T.near(-x, want, 0.01, "a full fill ends at the edge, not behind it")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

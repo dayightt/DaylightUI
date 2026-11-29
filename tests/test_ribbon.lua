@@ -555,3 +555,23 @@ T.test("bar ends: Ribbon's power line leans back in under a flipped end, and its
     T.eq(sl.side, "left")
     T.isnil((S.GetFillAngle(f.line.set.power)), "its fill runs toward the straight end")
 end)
+
+-- The line carries on the frame's angled end, well inside the line this far
+-- down; a fill run to its border filled its last stretch out of sight, so full
+-- power showed before it was.
+T.test("Ribbon: a full power line ends at its angled edge", function()
+    local DUI, ns = login()
+    ribbon(DUI, ns)
+    local f = ns.frames.player
+    local line = f.line
+    local sl = DaylightUI.Style.GetSlant(line)
+    T.truthy(sl and sl.ref and (sl.side == "right" or sl.side == "both"), "its right end is angled")
+    local k = sl.cut / sl.ref.height
+    local B = DaylightUI.Pixel.Px(line, DaylightUI.Style.BorderPx(line))
+    local top = sl.ref.height - line:GetHeight() + B
+    local want = B * math.sqrt(1 + k * k) + k * top
+    T.truthy(want - B > 1, "the edge is inside the line")
+    local _, _, _, x = f.power:GetPoint(2)
+    T.near(-x, want, 0.01, "a full fill ends at the edge, not behind it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

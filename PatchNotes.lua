@@ -20,6 +20,7 @@ DUI.PatchNotes = {
         { "Action bars", "Shamans can show every totem set at once, each with its own call button (Action Bars > Bar Layout > Totem Bar > Show every totem set)" },
         { "Unit frames", "Portraits can have a hairline or no ring at all, a square portrait can be wide or tall, and the classic portrait moves in design mode; the target's face now looks toward you" },
     }, fixed = {
+        { "Unit frames", "Your cast bar no longer looks full before the cast is done: the bars under the player frame now fill right up to their slanted end, and so do the swing timer and the Ribbon style's power line" },
         { "Loot rolls", "A loot roll card no longer stays stuck on screen after your group breaks up" },
         { "Swing timer", "Stays up while you're auto-attacking, even when a swing is late because your target stepped out of reach" },
         { "Bar animations", "No more hard white line on the end of the bar: the end now glows softly in the bar's own color" },

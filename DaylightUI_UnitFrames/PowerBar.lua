@@ -224,6 +224,12 @@ function PB.LayoutLine(f, cfg, text, side, cut, show)
     f.powerRing = more
     local l, r = T, T
     if ring and ring.outerRight then r = T + more else l = T + more end
+    -- This far down the frame's angled edge is well inside the line, so the
+    -- fill stops there: a full bar ends where it shows, not behind the angle.
+    local top = fH + gap + T
+    local trimL = ns.UF.HangFillInset(ref, ends, lineCut, "left", top, T)
+    local trimR = ns.UF.HangFillInset(ref, ends, lineCut, "right", top, T)
+    l, r = math.max(l, T + trimL), math.max(r, T + trimR)
     p:ClearAllPoints()
     p:SetPoint("TOPLEFT", h, "TOPLEFT", l, -T)
     p:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", -r, T)
@@ -235,7 +241,8 @@ function PB.LayoutLine(f, cfg, text, side, cut, show)
     Style.AngleFill(p, fillSide, lineCut * (H - 2 * T) / total)
     -- Its texts stay clear of the angle at the line, nearly the whole cut this
     -- far down.
-    ns.UF.LayoutPowerExtras(f, cfg, text, side, innerCut, total, true, innerCut + 4)
+    local trimmed = side == "left" and l - T or side == "right" and r - T or 0
+    ns.UF.LayoutPowerExtras(f, cfg, text, side, innerCut, total, true, math.max(4, innerCut + 4 - trimmed))
     h:Show()
     f.foot = gap + H
 end

@@ -157,6 +157,23 @@ function UF.HangEnds(f, total, ref, fH)
     return ends, cut
 end
 
+-- How far a bar inside a hung piece must stop short of the piece's end_ so a
+-- full bar ends where the angled edge does. The edge carries on the frame's
+-- slope, so this far down it is well inside the piece's own width: a fill run
+-- to the piece's border filled its last stretch out of sight, and a cast bar
+-- looked done before the cast was. ref, ends, cut: from UF.HangEnds; top: how
+-- far below the frame's top the bar's top edge is; T: the piece's border.
+function UF.HangFillInset(ref, ends, cut, end_, top, T)
+    if not ref or not UF.HasEnd(ends, end_) or type(cut) ~= "number" or cut <= 0 then return 0 end
+    local total = ref.height
+    if type(total) ~= "number" or total <= 0 then return 0 end
+    local drop = (type(ref.drop) == "table" and ref.drop[end_]) or 0
+    -- Style.LayoutSlant keeps the contents a border's width in, measured square
+    -- to the edge, so a little more across.
+    local inner = T * math.sqrt(total * total + cut * cut) / total
+    return math.max(0, inner + cut * math.max(0, top - drop) / total - T)
+end
+
 -- Whether ends (Style.Slant's side) includes end_.
 function UF.HasEnd(ends, end_) return ends == "both" or (type(end_) == "string" and ends == end_) end
 

@@ -388,6 +388,8 @@ function CB.Hang(h)
         Style.Slant(h, own.ends, cut, nil, own.under)
         local side = ns.UF.HasEnd(own.ends, c.side) and c.side or nil
         Style.AngleFill(h.bar, side, cut * (H - 2 * T) / H, ns.UF.EdgeUnder(own.under, side))
+        h.trim, h.trimText = nil, nil
+        CB.PlaceFill(h)
         if h.moved then h.moved() end
         return
     end
@@ -398,7 +400,31 @@ function CB.Hang(h)
     -- The fill's moving edge carries the angle of the end it runs toward.
     local side = ns.UF.HasEnd(ends, c.side) and c.side or nil
     Style.AngleFill(h.bar, side, cut * (H - 2 * T) / total)
+    -- The edge this far down is well inside the bar, so the fill stops there:
+    -- a full bar is a finished cast. The texts keep to where it settles.
+    local top = c.fH - lift - drop - dy + T
+    local trim = h.trim or {}
+    h.trim = trim
+    trim.left = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "left", top, T) - dx)
+    trim.right = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top, T) + dx)
+    local settled = h.trimText or {}
+    h.trimText = settled
+    settled.left = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "left", top + drop, T) - dx)
+    settled.right = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top + drop, T) + dx)
+    CB.PlaceFill(h)
     if h.moved then h.moved() end
+end
+
+-- The fill inside its border, past the spell icon (fillLead) and short of a
+-- hung bar's angled ends (h.trim, from CB.Hang).
+function CB.PlaceFill(h)
+    local T = h.fillT
+    if not T then return end
+    local trim = h.trim
+    local l, r = trim and trim.left or 0, trim and trim.right or 0
+    h.bar:ClearAllPoints()
+    h.bar:SetPoint("TOPLEFT", h, "TOPLEFT", T + (h.fillLead or 0) + l, -T)
+    h.bar:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", -T - r, T)
 end
 
 -- What sits under the frame right now (the target's combo pips, a druid's only
@@ -696,9 +722,9 @@ function CB.Layout(h, cfg, parentCfg)
     if h.under and not h.inFrame then DUI.Movers.Suspend(h.moverKey, at ~= "free") end
     -- The fill runs the whole bar (under a portrait ring, if any), or starts
     -- past the spell icon. The icon and text start past the ring.
-    h.bar:ClearAllPoints()
-    h.bar:SetPoint("TOPLEFT", h, "TOPLEFT", T, -T)
-    h.bar:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", -T, T)
+    h.fillT, h.fillLead = T, 0
+    if not hang then h.trim, h.trimText = nil, nil end
+    CB.PlaceFill(h)
     local contentLead = h.lead
     if h.icon and cfg.showIcon and not hang and not middle then
         local s = tall - 2 * T
@@ -711,7 +737,8 @@ function CB.Layout(h, cfg, parentCfg)
         contentLead = lead + s
         -- The fill starts past the icon: run under it, a cast's first stretch
         -- filled out of sight and the bar looked like nothing had started.
-        h.bar:SetPoint("TOPLEFT", h, "TOPLEFT", T + contentLead, -T)
+        h.fillLead = contentLead
+        CB.PlaceFill(h)
     elseif h.icon then
         h.icon:Hide()
     end
@@ -758,8 +785,11 @@ function CB.Layout(h, cfg, parentCfg)
     -- With the icon up the bar already starts past it, so the text doesn't
     -- step over it a second time.
     local iconLead = iconUp and contentLead or 0
-    local leftPad = CB.PAD + (iconUp and 0 or contentLead) + (clearLeft and endCut or 0)
-    local rightPad = CB.PAD + ((slant == "right" or slant == "both") and endCut or 0)
+    -- Hung under a frame the fill already stops short of each angled end
+    -- (CB.Hang), so the text only needs the rest of the angle.
+    local tt = h.trimText
+    local leftPad = CB.PAD + (iconUp and 0 or contentLead) + (clearLeft and math.max(0, endCut - (tt and tt.left or 0)) or 0)
+    local rightPad = CB.PAD + ((slant == "right" or slant == "both") and math.max(0, endCut - (tt and tt.right or 0)) or 0)
     if h.into then
         -- The frame's portrait ring sits over the outer end; the power bar
         -- already starts at it (powerRing), so only what's left.
