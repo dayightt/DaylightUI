@@ -67,7 +67,8 @@ T.test("journal: covers the game's panel, a level up, the game's pieces see-thro
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     local f = open(J)
     T.truthy(f, "built")
-    T.eq(f:GetParent(), QuestMapFrame, "a child of the game's panel: shows, hides and fades with it")
+    T.eq(f:GetParent(), J.holder, "in a holder of its own, outside the map")
+    T.eq(select(2, f:GetPoint(1)), QuestMapFrame, "lying over the game's panel")
     T.eq(f:GetFrameStrata(), "HIGH")
     T.eq(f:GetFrameLevel(), J.LEVEL)
     T.eq(f:IsVisible(), true)
@@ -75,6 +76,53 @@ T.test("journal: covers the game's panel, a level up, the game's pieces see-thro
     T.eq(QuestMapFrame.Background:GetAlpha(), 0)
     T.eq(QuestMapFrame:IsShown(), true, "the game's panel itself never hidden")
     T.eq(f:IsMouseEnabled(), true, "clicks land on ours")
+end)
+
+-- A player's report: pressing M in a fight, "the game blocked
+-- Button:SetPassThroughButtons()". The game shows the map, lays out its quest
+-- panel and refreshes every pin in one call; the journal's scripts (and its
+-- widgets') inside the map ran in the middle of it, so the refresh went on
+-- tainted. Nothing of Daylight UI's may have a script inside the map: the journal
+-- lives outside and follows the panel from hooks on the map itself.
+T.test("journal: nothing of Daylight UI's runs inside the world map; the journal still follows its panel", function()
+    local J = load(nil, { before = function() _G.UpdateUIPanelPositions = function() end end })
+    local f = open(J)
+    local inside = stub.AddonScriptsInside(WorldMapFrame, { "OnShow", "OnHide", "OnSizeChanged", "OnEnable", "OnDisable" })
+    T.eq(#inside, 0, "Daylight UI code inside the world map: " .. table.concat(inside, ", "))
+    T.eq(f:IsVisible(), true, "shown with the map")
+    T.eq(f:GetFrameStrata(), QuestMapFrame:GetFrameStrata())
+    T.truthy(#shown(f.list.stack.pieces, "quest") > 0, "its list filled")
+    -- The map's side panel closed, then opened again (SetQuestLogPanelShown).
+    QuestMapFrame:Hide(); UpdateUIPanelPositions(WorldMapFrame)
+    T.eq(f:IsVisible(), false, "gone with the panel")
+    QuestMapFrame:Show(); UpdateUIPanelPositions(WorldMapFrame)
+    T.eq(f:IsVisible(), true, "back with it")
+    -- The map fading as you move, and a bigger map: the journal fades and scales along.
+    WorldMapFrame:SetAlpha(0.5)
+    WorldMapFrame:SetScale(1.25)
+    stub.RunOnUpdate(J.holder, 0.02)
+    T.near(f:GetEffectiveAlpha(), QuestMapFrame:GetEffectiveAlpha(), 0.001, "fades with the map")
+    T.near(f:GetEffectiveScale(), QuestMapFrame:GetEffectiveScale(), 0.001, "scales with the map")
+    WorldMapFrame:SetAlpha(1); WorldMapFrame:SetScale(1)
+    QW.ShowLog(false)
+    T.eq(f:IsVisible(), false, "closed with the map")
+    T.eq(J.holder:IsShown(), false, "its holder hidden: nothing runs while the map is shut")
+    -- The controller's D-pad reaches only buttons inside the map it focuses, so
+    -- with the controller UI on the journal goes back inside the panel.
+    _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    QW.ShowLog(true)
+    stub.RunTimers()
+    T.eq(f:GetParent(), QuestMapFrame, "controller: inside the panel")
+    T.eq(f:IsVisible(), true)
+    QW.ShowLog(false)
+    _G.GamepadMode, _G.InputUtil = nil, nil
+    QW.ShowLog(true)
+    stub.RunTimers()
+    T.eq(f:GetParent(), J.holder, "mouse again: back in its holder")
+    T.eq(f:IsVisible(), true)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.UpdateUIPanelPositions = nil
 end)
 
 T.test("journal: footer buttons sized by their words, Show on map never cut", function()

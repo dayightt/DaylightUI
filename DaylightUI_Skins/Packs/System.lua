@@ -1008,7 +1008,8 @@ end
 -- Whether the quest text the map shares with the game's quest window was last
 -- shown on the map (QuestInfo_Display moves it to whichever window shows a quest).
 local questTextOnMap = false
-local function questDetails(Kit)
+local function questDetails(Kit, host)
+    host = host or _G.WorldMapFrame
     local qm = _G.QuestMapFrame
     local d = type(qm) == "table" and qm.DetailsFrame
     if type(d) ~= "table" then return end
@@ -1020,7 +1021,7 @@ local function questDetails(Kit)
     local back = d.BackFrame
     if type(back) == "table" then
         Kit.Strip(back)
-        Kit.Button(back.BackButton)
+        Kit.Button(back.BackButton, host)
     end
     for _, key in ipairs({ "AbandonButton", "ShareButton", "TrackButton" }) do
         local b = d[key]
@@ -1032,7 +1033,7 @@ local function questDetails(Kit)
                 if Kit.Kind(r) == "Texture" and r ~= b:GetHighlightTexture() then Kit.Hide(r) end
             end
         end
-        Kit.Button(b)
+        Kit.Button(b, host)
     end
     local sf = d.ScrollFrame
     if type(sf) == "table" then Kit.ScrollBar(sf.ScrollBar) end
@@ -1103,28 +1104,32 @@ Engine.Window({ key = "worldmap", pack = "system", frame = "WorldMapFrame", auto
                 if o ~= filter and (k == "DropdownButton" or ((k == "Button" or k == "Frame") and arrow)) then Kit.Dropdown(o) end
             end
         end
+        -- Everything inside the map is dressed quietly, with the map as host:
+        -- the game shows, hides and enables these pieces inside its own opening of
+        -- the map, before it places the quest pins, and a script of ours on one
+        -- left that tainted (blocked in a fight).
         local toggle = f.SidePanelToggle
         if type(toggle) == "table" then
-            Kit.PageButton(toggle.CloseButton, "left")
-            Kit.PageButton(toggle.OpenButton, "right")
+            Kit.PageButton(toggle.CloseButton, "left", f)
+            Kit.PageButton(toggle.OpenButton, "right", f)
         end
         local qm = _G.QuestMapFrame
         if type(qm) == "table" then
             Kit.Hide(qm.Background)
             Kit.Hide(qm.VerticalSeparator)
             for _, key in ipairs({ "QuestsTab", "EventsTab", "MapLegendTab" }) do
-                Kit.SideTab(qm[key], nil, Kit.SIDE_TAB_CROP)
+                Kit.SideTab(qm[key], nil, Kit.SIDE_TAB_CROP, nil, f)
             end
             local qs = _G.QuestScrollFrame
             if type(qs) == "table" then
                 Kit.Hide(qs.BorderFrame)
                 if type(qs.Contents) == "table" then Kit.Hide(qs.Contents.Separator) end
-                Kit.EditBox(qs.SearchBox)
+                Kit.EditBox(qs.SearchBox, f)
                 Kit.ScrollBar(qs.ScrollBar)
                 questHeaders(Kit, qs.Contents)
                 questCount(Kit, qs)
             end
-            questDetails(Kit)
+            questDetails(Kit, f)
         end
         if not mapHooked then
             mapHooked = true

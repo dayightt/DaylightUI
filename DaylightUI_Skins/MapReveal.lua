@@ -156,7 +156,10 @@ local function build()
     frame:SetAllPoints(child)
     frame:EnableMouse(false)
     Reveal.frame = frame
-    frame:SetScript("OnShow", function() Reveal.Draw() end)
+    -- Drawn from the map's own OnShow, which runs after the game's: a script
+    -- on this frame, inside the map, would run inside the game's opening of it
+    -- and taint the quest pins it places next (blocked in a fight).
+    f:HookScript("OnShow", function() if frame:IsVisible() then Reveal.Draw() end end)
     DUI.On("OpenMapStitched", function() if frame:IsVisible() then Reveal.Draw() end end)
     -- A new map (zone picked, or up a level in the nav bar): the game's map
     -- canvases announce each one, so nothing needs to be polled per frame.

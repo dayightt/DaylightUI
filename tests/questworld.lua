@@ -398,8 +398,10 @@ function QW.map()
     C_Map.GetMapInfo = function(id) return { mapID = id, mapType = QW.state.mapType or 3 } end
 end
 
+-- As in the game, the panel is laid out inside the map's own OnShow, so a hook on
+-- the map's OnShow (which runs after the game's) finds it shown.
 function QW.ShowLog(on)
-    if on then WorldMapFrame:Show(); QuestMapFrame:Show() else WorldMapFrame:Hide() end
+    if on then QuestMapFrame:Show(); WorldMapFrame:Show() else WorldMapFrame:Hide() end
 end
 
 -- What the info panel reads as it loads (its own tests' world has more): the

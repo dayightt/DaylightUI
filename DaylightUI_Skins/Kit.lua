@@ -656,9 +656,11 @@ function Kit.Window(frame, opts)
         if isTable(frame[key]) then keep[frame[key]] = true end
     end
     Kit.Strip(frame, keep)
-    -- quiet: no script on the shell's frame (see Kit.Button).
-    local extra = (opts.noBackground or opts.quiet) and { noBackground = opts.noBackground, quiet = opts.quiet } or nil
-    Kit.Shell(frame, "window", extra)
+    -- The shell is a frame inside the window, so it never gets a script of its
+    -- own: the game shows the window from its own code (the world map opened
+    -- mid-fight), and a script on a piece inside it ran first and left the rest
+    -- of that code tainted, so the game blocked what it did next.
+    Kit.Shell(frame, "window", { noBackground = opts.noBackground, quiet = true })
     local title = titleOf(frame)
     Kit.Font(title, Style.SIZE.title)
     Kit.Light(title, Style.INK.VALUE)
@@ -709,11 +711,11 @@ end
 Kit.GHOST = {}
 
 -- A panel inside or beside a window (side panel, set list): art stripped,
--- window look.
+-- window look. Quiet like the window's own shell, for the same reason.
 function Kit.Panel(frame)
     if not isTable(frame) or not frame.CreateTexture or not once("panel", frame) then return end
     Kit.Strip(frame)
-    Kit.Shell(frame, "window")
+    Kit.Shell(frame, "window", { quiet = true })
 end
 
 -- An inset panel: art stripped, a shade darker than the window.
@@ -861,11 +863,34 @@ local function hoverHooks(btn, enter, leave)
     btn:HookScript("OnShow", wire)
 end
 
-local function look(btn, shell)
+local quietHost
+-- host: the window that shows it. Given, the control is dressed quietly (see
+-- the quiet controls below): no trace, it lights in the accent on hover, and its
+-- pressed and grayed-out looks are read while the window is shown.
+local function look(btn, shell, host)
     if looks[btn] then return looks[btn].shell end
     local l = { shell = shell or Kit.Shell(btn, "control") }
     looks[btn] = l
     l.wash = Kit.HoverWash(btn)
+    if host then
+        btn:HookScript("OnEnter", function() l.hover = true; paintLook(btn) end)
+        btn:HookScript("OnLeave", function() l.hover, l.down = false, false; paintLook(btn) end)
+        local off
+        quietHost(host)[btn] = function(gone)
+            if gone then
+                l.hover, l.down, off = false, false, nil
+                paintLook(btn)
+                return
+            end
+            local nowOff = (btn.IsEnabled and not btn:IsEnabled()) or false
+            local down = (not nowOff and btn.GetButtonState and btn:GetButtonState() == "PUSHED") or false
+            if nowOff == off and down == (l.down or false) then return end
+            off, l.down = nowOff, down
+            paintLook(btn)
+        end
+        paintLook(btn)
+        return l.shell
+    end
     -- The trace only fits when the outline is the button's own edges.
     local s = l.shell
     if s and s.lite and s.host == btn and DUI.Widgets and DUI.Widgets.Trace then
@@ -929,7 +954,7 @@ quietPoller:SetScript("OnUpdate", function()
     end
 end)
 
-local function quietHost(host)
+function quietHost(host)
     if quietOf[host] then return quietOf[host] end
     local list = {}
     quietOf[host] = list
@@ -1133,11 +1158,12 @@ function Kit.InputOf(eb) return inputOf[eb] end
 
 -- A page button (a merchant's Prev/Next): small square button with a chevron
 -- and its label beside it. dir is "left" or "right". Returns the chevron.
-function Kit.PageButton(btn, dir)
+-- host: dressed quietly, as Kit.Button.
+function Kit.PageButton(btn, dir, host)
     if not isTable(btn) or not btn.CreateTexture or not once("page", btn) then return end
     hideButtonArt(btn)
     Kit.Strip(btn)
-    look(btn)
+    look(btn, nil, host)
     local c = chevron(btn, Kit.ROTATION[dir] or Kit.ROTATION.right)
     c:SetPoint("CENTER", btn, "CENTER", 0, 0)
     for _, r in ipairs({ btn:GetRegions() }) do
@@ -1168,7 +1194,8 @@ end
 
 -- The game's "filters changed" badge (UIResetButtonTemplate, a red circle with
 -- a yellow X that resets filters) becomes a small accent X. The game still
--- shows and hides it.
+-- shows and hides it, from inside the map's own opening, so nothing of ours
+-- runs on its show.
 Kit.BADGE_SIZE = 9
 function Kit.ResetBadge(btn)
     if not isTable(btn) or not btn.CreateTexture or not once("badge", btn) then return end
@@ -1185,7 +1212,6 @@ function Kit.ResetBadge(btn)
     paint(false)
     btn:HookScript("OnEnter", function() paint(true) end)
     btn:HookScript("OnLeave", function() paint(false) end)
-    btn:HookScript("OnShow", function() paint(false) end)
 end
 
 -- A checkbox becomes an on/off switch (same look as W.Switch): the box and tick
@@ -1519,7 +1545,11 @@ end
 -- that outline (the tab frame is wider than its icon). whole: put the tab look
 -- on the tab's own frame instead, for tabs flush against the window edge where
 -- an outline around just the icon would float (the friends window).
-function Kit.SideTab(tab, isSelected, crop, whole)
+-- host: the window that shows it. Given, the tab is repainted from that window's
+-- own OnShow, never its own (it sits inside the window, so its script would run
+-- inside the game's call that shows it).
+local repaintHosts = setmetatable({}, { __mode = "k" })
+function Kit.SideTab(tab, isSelected, crop, whole, host)
     if not isTable(tab) or not tab.CreateTexture or not once("sidetab", tab) then return end
     local name = tab.GetName and tab:GetName()
     local icon = tab.Icon or tab.icon or (type(name) == "string" and (_G[name .. "Icon"] or _G[name .. "IconTexture"]))
@@ -1540,7 +1570,14 @@ function Kit.SideTab(tab, isSelected, crop, whole)
     paintRow(tab)
     -- On click, or when shown (window opening, a tab the game adds).
     tab:HookScript("OnMouseUp", repaintSoon)
-    tab:HookScript("OnShow", repaintShown)
+    if host then
+        if not repaintHosts[host] then
+            repaintHosts[host] = true
+            host:HookScript("OnShow", repaintShown)
+        end
+    else
+        tab:HookScript("OnShow", repaintShown)
+    end
 end
 
 -- A text tab, same look as W.Tab: words only, tan at rest, light on hover,

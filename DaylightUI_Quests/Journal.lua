@@ -1,8 +1,13 @@
 -- Quest journal in the world map's quest log slot. The game's panel
--- (QuestMapFrame) keeps running underneath. The journal is a child of it, one
--- level up, so it shows, hides, moves and fades with it automatically. The game's
--- own pieces in the panel only go to alpha 0 (never Hide, a hook on its methods,
--- or a field written on it) and come back when the journal is switched off.
+-- (QuestMapFrame) keeps running underneath. The journal lies over it, one level
+-- up, but lives in a holder of its own outside the map: the game shows the map
+-- and lays out its panel inside one call, then refreshes its pins, and any script
+-- of Daylight UI's on a piece inside the map ran in the middle of that, so in a
+-- fight the game blocked the pins' refresh. The holder follows the panel from
+-- hooks on the map itself (they run after the game's code) and, while shown, its
+-- strata, scale and fade. The game's own pieces in the panel only go to alpha 0
+-- (never Hide, a hook on its methods, or a field written on it) and come back
+-- when the journal is switched off.
 --
 -- Layout: quests by zone, then a single quest opening as its own page, with Show
 -- on map, Track, Share and Abandon along the bottom. It only acts through the
@@ -1337,10 +1342,67 @@ function Journal.PaintBack()
     f.bg:SetVertexColor(bg[1], bg[2], bg[3], db.journalOpacity)
 end
 
+-- The holder shows while the journal is on and the game's panel is on screen,
+-- with the panel's strata, scale and fade. Its OnUpdate (only while shown) keeps
+-- up with the map fading as you move, a scale change, and the panel going away.
+local holder
+local function plainNumber(v) return type(v) == "number" and not (issecretvalue and issecretvalue(v)) end
+-- With the controller UI on, the game's D-pad reaches only buttons inside the
+-- window it focuses (the map), so the journal stays inside the panel there.
+function Journal.Inside()
+    return DUI.Pad.On() == true
+end
+
+function Journal.Follow()
+    local qm = Journal.Panel()
+    if not (holder and qm and f) then return end
+    local parent = Journal.Inside() and qm or holder
+    if f:GetParent() ~= parent and not InCombatLockdown() then
+        f:SetParent(parent)
+        f:SetAllPoints(qm)
+    end
+    if f:GetParent() == qm or not (f:IsShown() and qm:IsVisible()) then
+        if holder:IsShown() then holder:Hide() end
+        return
+    end
+    local strata = qm:GetFrameStrata()
+    if holder:GetFrameStrata() ~= strata then holder:SetFrameStrata(strata) end
+    local ui = UIParent:GetEffectiveScale()
+    local scale = ui > 0 and qm:GetEffectiveScale() / ui or 1
+    if math.abs(holder:GetScale() - scale) > 0.0001 then holder:SetScale(scale) end
+    -- Unreadable (a secret alpha somewhere up the map's chain): left as it is.
+    local uiAlpha, mapAlpha = UIParent:GetEffectiveAlpha(), qm:GetEffectiveAlpha()
+    if plainNumber(uiAlpha) and plainNumber(mapAlpha) then
+        local alpha = uiAlpha > 0 and math.min(1, mapAlpha / uiAlpha) or 0
+        if math.abs(holder:GetAlpha() - alpha) > 0.001 then holder:SetAlpha(alpha) end
+    end
+    if not holder:IsShown() then holder:Show() end
+end
+
 function Journal.Build()
     local qm = Journal.Panel()
     if f or not qm then return f end
-    f = CreateFrame("Frame", "DaylightUIQuestJournal", qm)
+    holder = CreateFrame("Frame", "DaylightUIQuestJournalHolder", UIParent)
+    holder:SetAllPoints(UIParent)
+    holder:Hide()
+    holder:SetScript("OnUpdate", Journal.Follow)
+    Journal.holder = holder
+    -- Shown with the map (the game's OnShow has laid the panel out by then; once
+    -- more a frame later in case it lays it out after), and after the map's side
+    -- panel opens or closes (SetQuestLogPanelShown ends in UpdateUIPanelPositions).
+    local map = _G.WorldMapFrame
+    if type(map) == "table" and map.HookScript then
+        map:HookScript("OnShow", function()
+            Journal.Follow()
+            C_Timer.After(0, Journal.Follow)
+        end)
+        map:HookScript("OnHide", Journal.Follow)
+    end
+    if type(_G.UpdateUIPanelPositions) == "function" then
+        hooksecurefunc("UpdateUIPanelPositions", Journal.Follow)
+    end
+    DUI.On("PadChanged", function() DUI.AfterCombat(Journal.Follow, "journal:follow") end)
+    f = CreateFrame("Frame", "DaylightUIQuestJournal", holder)
     f:SetAllPoints(qm)
     f:SetFrameLevel(Journal.LEVEL)
     f:EnableMouse(true)
@@ -1379,7 +1441,9 @@ function Journal.Build()
     f:SetScript("OnShow", function()
         -- The game sets the panel's strata when the map takes it (HIGH).
         if qm.GetFrameStrata then f:SetFrameStrata(qm:GetFrameStrata()) end
-        f:SetFrameLevel(Journal.LEVEL)
+        -- Over the panel's own pieces: no longer its child, so never under its level.
+        local base = type(qm.GetFrameLevel) == "function" and qm:GetFrameLevel() or 0
+        f:SetFrameLevel(math.max(Journal.LEVEL, base + 100))
         for _, e in ipairs(Journal.EVENTS) do pcall(f.events.RegisterEvent, f.events, e) end
         Journal.Veil(true)   -- a piece the game created since
         S.query = f.list.search:GetText() or ""
@@ -1419,9 +1483,11 @@ function Journal.Apply()
         Journal.QuietList()
         Journal.Veil(true)
         f:Show()
+        Journal.Follow()
         if f:IsVisible() then Journal.Refresh(true) end
     elseif f then
         f:Hide()
+        Journal.Follow()
         Journal.Veil(false)
     end
 end
