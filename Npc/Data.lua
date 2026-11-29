@@ -242,6 +242,17 @@ function Data.LogChoices(questID)
     return type(n) == "number" and n or nil
 end
 
+-- The item IDs of the quest log's choices (GetQuestLogChoiceInfo's sixth return,
+-- there even before the item is cached). Empty when the log can't tell.
+function Data.LogChoiceItems(questID)
+    local out = {}
+    for i = 1, Data.LogChoices(questID) or 0 do
+        local id = select(6, call(GetQuestLogChoiceInfo, i, questID))
+        if type(id) == "number" then out[#out + 1] = id end
+    end
+    return out
+end
+
 -- A quest handed in without ever being accepted has no log entry. When it does, its
 -- data may still be missing; Data.LoadQuest asks the server for it.
 function Data.InLog(questID)

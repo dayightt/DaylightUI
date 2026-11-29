@@ -511,6 +511,14 @@ local function installQuest()
         local l = logged(id)
         return l and not l.loading and l.choices or 0
     end
+    -- A log choice's item (the log's `items`: item IDs, one per choice), as the game's
+    -- GetQuestLogChoiceInfo answers: no name while the item isn't cached, its ID always.
+    _G.GetQuestLogChoiceInfo = function(i, id)
+        local l = logged(id)
+        local itemID = l and not l.loading and (l.items or {})[i]
+        if not itemID then return nil end
+        return nil, nil, 1, 1, true, itemID
+    end
     _G.GetNumQuestItems = function() return #(Q().required or {}) end
     _G.IsQuestItemHidden = function() return 0 end
     -- A reward's `lootType` is what the client answers for it (0 = an item).

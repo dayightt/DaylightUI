@@ -638,6 +638,26 @@ T.test("npc: hand-in: choices the log promised that come long after the page sti
     T.eq(N.Buttons()[1].text, "Choose a reward", "back to the normal page")
 end)
 
+-- A page with none of the log's choices: the client may still be waiting on those
+-- items, and nothing on the page names them. The log does, so the window asks the
+-- game to load each and re-reads the page when one lands.
+T.test("npc: hand-in: a page missing the log's choices asks the game for the log's items", function()
+    local N = load()
+    local q = NW.Candles({ log = { choices = 2, items = { 5405, 6058 } } })
+    local late = q.choices
+    q.choices = {}
+    NW.Quest("COMPLETE", q)
+    frame()
+    local asked = {}
+    for _, c in ipairs(NW.Calls("ContinueOnItemLoad")) do asked[#asked + 1] = c[1] end
+    table.sort(asked)
+    T.deq(asked, { 5405, 6058 }, "both of the log's choice items asked for")
+    q.choices = late
+    NW.LoadItem(5405)
+    frame()
+    T.eq(#N.tiles, #late, "the page re-read when one landed")
+end)
+
 -- Seen in game: the server's page came without the choices the log has, and
 -- they never came (asking again with CompleteQuest brought nothing). Only
 -- talking to the NPC again does, so after a moment the page says so and the

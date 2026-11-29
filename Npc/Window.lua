@@ -860,23 +860,27 @@ end
 -- A reward whose item isn't cached has no name yet, and QUEST_ITEM_UPDATE doesn't
 -- always follow. Ask the game to load each one, as its own quest window does, and
 -- refill when it arrives. Each item is asked for once per page.
+-- A reward page with none of the choices the quest log has names no items at all,
+-- so the log's choice items are asked for instead: the page can be waiting on them.
 function Npc.LoadItems(d)
     if S.sample or not d or not (Item and Item.CreateFromItemID) then return end
     local waits = S.itemWaits
     if not waits then return end
-    for _, list in ipairs({ d.choices or {}, d.rewards or {}, d.required or {} }) do
-        for _, it in ipairs(list) do
-            local id = it.loading and it.itemID
-            if type(id) == "number" and not waits[id] then
-                waits[id] = true
-                local ok, item = pcall(Item.CreateFromItemID, Item, id)
-                if ok and type(item) == "table" then
-                    item:ContinueOnItemLoad(function()
-                        if S.itemWaits == waits then Npc.RefillSoon() end
-                    end)
-                end
-            end
+    local function ask(id)
+        if type(id) ~= "number" or waits[id] then return end
+        waits[id] = true
+        local ok, item = pcall(Item.CreateFromItemID, Item, id)
+        if ok and type(item) == "table" then
+            item:ContinueOnItemLoad(function()
+                if S.itemWaits == waits then Npc.RefillSoon() end
+            end)
         end
+    end
+    for _, list in ipairs({ d.choices or {}, d.rewards or {}, d.required or {} }) do
+        for _, it in ipairs(list) do ask(it.loading and it.itemID) end
+    end
+    if S.mode == "reward" and #(d.choices or {}) == 0 then
+        for _, id in ipairs(ns.Data.LogChoiceItems(d.questID)) do ask(id) end
     end
 end
 
