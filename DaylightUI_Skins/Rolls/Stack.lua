@@ -272,6 +272,11 @@ local function cardFor(drop)
     Motion.AlphaTo(card, 1, 0)
     card:SetAlpha(1)
     card:Show()
+    -- A new roll needs its buttons clicked, so the stack comes up over anything
+    -- else in its strata: other addons open panels there as a roll starts
+    -- (OneForAll's loot list) and those took the clicks. The game's own confirm
+    -- box still comes up over the stack, since the game raises it as it shows.
+    RollStack.frame:Raise()
     cards[drop.rollID] = card
     return card, true
 end

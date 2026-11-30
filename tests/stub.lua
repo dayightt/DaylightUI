@@ -699,6 +699,17 @@ function Widget:GetFrameStrata()
     return nil
 end
 function Widget:GetFrameLevel() return self.__level end
+-- Raise puts a frame on top of every other frame in its strata, as in the client
+-- (whose frame levels stop at 10000).
+function Widget:Raise()
+    local strata, top = self:GetFrameStrata(), 0
+    for _, w in ipairs(frames) do
+        if w ~= self and type(w.__level) == "number" and w.GetFrameStrata and w:GetFrameStrata() == strata then
+            top = math.max(top, w.__level)
+        end
+    end
+    self.__level = math.min(10000, math.max(self.__level or 0, top + 1))
+end
 -- In secure mode an attribute change runs what the client would run: the frame's
 -- _onstate-<name> snippet for a "state-<name>" attribute, and its OnAttributeChanged.
 -- An attribute written outside secure code keeps the writer's taint, as a field

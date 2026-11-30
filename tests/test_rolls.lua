@@ -736,6 +736,24 @@ T.test("rolls stack: one roll shows in full with its list", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Another addon's panel in the same strata, already high (OneForAll's loot list
+-- under its dungeon tracker opens itself as a roll starts and takes the mouse):
+-- the stack comes up over it, or its buttons can't be clicked.
+T.test("rolls stack: a new roll comes up over another addon's panel", function()
+    local S, RW = rollsLogin()
+    local panel = CreateFrame("Frame", nil, UIParent)
+    panel:SetFrameStrata("DIALOG")
+    panel:SetFrameLevel(60)
+    panel:EnableMouse(true)
+    panel:Show()
+    RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    local St = S.RollStack
+    T.truthy(St.frame:GetFrameLevel() > panel:GetFrameLevel(), "the stack is above the panel")
+    panel:SetFrameLevel(St.frame:GetFrameLevel() + 5)
+    RW.Drop({ name = "Robe of Volatile Power", link = ROBE, players = SEVEN })
+    T.truthy(St.frame:GetFrameLevel() > panel:GetFrameLevel(), "and again for the next roll")
+end)
+
 T.test("rolls stack: a click on the card folds or opens its list", function()
     local S, RW = rollsLogin()
     local St = S.RollStack
