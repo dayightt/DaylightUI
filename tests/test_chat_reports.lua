@@ -282,3 +282,58 @@ T.test("chat reports: a Battle.net whisper still sends without the game's old BN
     T.deq(sent[2], { 9, "yo" }, "sent from the box as well")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- A ticket (2.4.2): in a battleground a player couldn't whisper a Battle.net
+-- friend and looked for a switch to allow it. Chat lockdown (battlegrounds,
+-- dungeons, raids, boss fights) holds for the whole match, and the game refuses
+-- whispers sent by addon code then (C_BattleNet.SendWhisper and SendChatMessage
+-- are HasRestrictions in BattleNetDocumentation / ChatInfoDocumentation). The
+-- game's own chat box still sends, so the card and Daylight UI's whisper box say
+-- how to whisper anyway, and say it again on a later try, not once a session
+-- with "this fight" while the battleground went on.
+T.test("chat reports: locked chat says how to whisper anyway, every time you try", function()
+    local _, CH = login("daylight")
+    local sent, said = {}, {}
+    local oldBN, oldB, oldInfo = _G.BNSendWhisper, _G.C_BattleNet, _G.C_ChatInfo
+    local locked = true
+    _G.C_ChatInfo = setmetatable({ InChatMessagingLockdown = function() return locked end }, { __index = oldInfo })
+    local oldPrint = DaylightUI.Print
+    _G.BNSendWhisper = nil
+    _G.C_BattleNet = setmetatable({ SendWhisper = function(id, text) sent[#sent + 1] = { id, text } return true end },
+        { __index = oldB })
+    DaylightUI.Print = function(text) said[#said + 1] = text end
+    local kira = { key = "bn:7", bn = 7, name = "Kira" }
+    local ok = CH.Talk.Send(kira, "hey")
+    T.falsy(ok, "the card keeps the words")
+    T.eq(#sent, 0, "addon code never sends in chat lockdown")
+    T.eq(#said, 1, "one line says why")
+    T.truthy(said[1] and string.find(said[1], "/w", 1, true), "and how to whisper anyway: " .. tostring(said[1]))
+    T.falsy(said[1] and string.find(said[1], "fight", 1, true), "a battleground isn't one fight: " .. tostring(said[1]))
+    -- Enter pressed again at once: no second line.
+    CH.Talk.Send(kira, "hey")
+    T.eq(#said, 1, "not twice in a row")
+    -- A later try, the same match or the next one, in the same session: said again.
+    stub.Advance(DaylightUI.Pad.LOCK_GAP)
+    CH.Talk.Send(kira, "hey")
+    T.eq(#said, 2, "said again on a later try")
+    -- Daylight UI's own whisper box (Classic chat, or no card) says the same.
+    local oldPrompt, oldWhisper = DaylightUI.Widgets.Prompt, DaylightUI.ChatWhisper
+    local accept
+    DaylightUI.Widgets.Prompt = function(_, _, onAccept) accept = onAccept end
+    DaylightUI.ChatWhisper = nil
+    stub.Advance(DaylightUI.Pad.LOCK_GAP)
+    DaylightUI.Pad.Whisper({ bn = 9, name = "Jaina" })
+    T.truthy(accept, "the box asks for the words")
+    accept("yo")
+    DaylightUI.Widgets.Prompt, DaylightUI.ChatWhisper = oldPrompt, oldWhisper
+    T.eq(#sent, 0, "the box doesn't send either")
+    T.eq(#said, 3, "the box says it too")
+    T.eq(said[3], said[1], "the same words")
+    -- Unlocked again, the card sends.
+    locked = false
+    T.truthy(CH.Talk.Send(kira, "back"), "sent once chat is open")
+    T.deq(sent[1], { 7, "back" })
+    DaylightUI.Print = oldPrint
+    _G.BNSendWhisper, _G.C_BattleNet, _G.C_ChatInfo = oldBN, oldB, oldInfo
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

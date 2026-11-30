@@ -1401,14 +1401,25 @@ end)
 -- control is the game's own instead: it lands on the game's player link laid
 -- over the control (Pad.WhisperOver), and the game opens its chat box itself.
 
-local function locked()
+-- Chat lockdown holds for a whole battleground, dungeon or raid, and the game
+-- refuses whispers sent by addon code meanwhile. Its own chat box still sends
+-- them, so Daylight UI's whisper boxes say how, at most once every LOCK_GAP
+-- seconds (Enter pressed twice gets one line). True while locked.
+Pad.LOCK_GAP = 30
+local toldLockedAt
+function Pad.ChatLocked()
     local C = C_ChatInfo
-    if C and type(C.InChatMessagingLockdown) == "function" and C.InChatMessagingLockdown() == true then
-        DUI.Print(L["Chat is locked during this fight: whispers can be sent again after it."])
-        return true
+    if not (C and type(C.InChatMessagingLockdown) == "function" and C.InChatMessagingLockdown() == true) then
+        return false
     end
-    return false
+    local now = GetTime()
+    if not toldLockedAt or now - toldLockedAt >= Pad.LOCK_GAP then
+        toldLockedAt = now
+        DUI.Print(L["Chat is locked here, so Daylight UI can't send this whisper. To whisper now, click their name in chat or type /w in the chat box."])
+    end
+    return true
 end
+local locked = Pad.ChatLocked
 
 -- A friend added by character name sits in the Battle.net list, but a Battle.net
 -- whisper to them goes nowhere. The game's own SendBNetTell asks the client for the

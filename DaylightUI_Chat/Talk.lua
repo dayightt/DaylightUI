@@ -10,7 +10,7 @@
 -- * A whisper with secret text or sender (chat lockdown) isn't kept. It still
 --   shows in the chat box (Talk.Keeps), as do away, busy and offline notices.
 -- * Sending uses C_ChatInfo.SendChatMessage / DaylightUI.Pad.SendBNet, never during chat
---   lockdown (says so once).
+--   lockdown (says how to whisper with the game's chat box instead).
 -- * Away message: once per person per AWAY_GAP seconds, while flagged Away, in
 --   an instance, or in combat, depending on the setting. Never to someone you
 --   whispered in that time. Daylight style only.
@@ -268,23 +268,14 @@ end
 -- Sending
 -- ---------------------------------------------------------------------
 
-function Talk.Locked()
-    return C_ChatInfo ~= nil and type(C_ChatInfo.InChatMessagingLockdown) == "function"
-        and C_ChatInfo.InChatMessagingLockdown() == true
-end
-
 -- True if it was sent. The game reports it back as sent, which heard() picks up.
+-- In chat lockdown nothing goes out and the words stay in the box; Pad.ChatLocked
+-- says how to whisper through the game's own chat box instead.
 function Talk.Send(c, text)
     if not c or type(text) ~= "string" then return false end
     text = string.match(text, "^%s*(.-)%s*$")
     if text == "" then return false end
-    if Talk.Locked() then
-        if not Talk.toldLocked then
-            Talk.toldLocked = true
-            DUI.Print(L["Chat is locked during this fight: whispers can be sent again after it."])
-        end
-        return false
-    end
+    if DUI.Pad.ChatLocked() then return false end
     if c.bn then
         if not DUI.Pad.SendBNet(c.bn, text) then return false end
     else
