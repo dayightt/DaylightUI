@@ -360,6 +360,8 @@ ns.OPTIONS = { pages = {
               desc = "How big the skull, star and other raid markers by the bar are." },
         }, spotItems("Raid marker", { spot = "markerPos", x = "markerX", y = "markerY" })) },
         { label = "Health bar", tab = "Bar", items = with({
+            { type = "toggle", key = "reverseFill", label = "Reverse health fill",
+              desc = "Fill nameplate health bars from right to left, so health drains toward the right. Heals, shields, DoT shading and the execute range follow the same direction." },
             { type = "dropdown", key = "healthColor", label = "Health bar color",
               values = { class = "Class and reaction", classGradient = "Class gradient", gradient = "By health (green to red)",
                          custom = "One color", customGradient = "Custom gradient" },
