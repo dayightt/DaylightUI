@@ -1048,8 +1048,12 @@ L["Came in"] = "Einnahmen"
 L["Went out"] = "Ausgaben"
 
 -- Machine draft below this line: not yet checked by a native speaker.
-L["Signals"] = "Signale"
-L["How this spell glows when its other settings ask for it. Signals gives each reason its own shape: corners for a proc, ticks when usable, ripples when ready, a border that runs down while the buff is up, a comet when it's time to recast, dashes when it's missing. Ring is one marching ring for all of them; the rest are soft lights moving round its edge."] = "Wie dieser Zauber leuchtet, wenn seine anderen Einstellungen danach fragen. Signale gibt jedem Grund eine eigene Form: Ecken für einen Proc, Markierungen wenn nutzbar, Wellen wenn bereit, ein Rand, der abläuft, solange der Buff aktiv ist, ein Komet, wenn es Zeit zum Nachwirken ist, eine gestrichelte Linie, wenn er fehlt. Ring ist ein wandernder Ring für alles; die übrigen sind weiche Lichter, die um den Rand laufen."
+L["Brackets"] = "Klammern"
+L["Ticks"] = "Striche"
+L["Ripple"] = "Welle"
+L["Chase"] = "Jagd"
+L["Dashes"] = "Gestrichelt"
+L["How this spell glows when its other settings ask for it (ready, usable, buff up or missing, time to recast): a ring, a shape round its edge, or a soft light moving round it."] = "Wie dieser Zauber leuchtet, wenn seine anderen Einstellungen danach fragen (bereit, nutzbar, Buff aktiv oder fehlend, Zeit zum Nachwirken): ein Ring, eine Form um seinen Rand oder ein weiches Licht, das um ihn läuft."
 -- New texts since #82: draft written with AI help, not yet checked by a native speaker.
 L["Zone levels"] = "Zonenstufen"
 L["Hover a zone on the world map to see its level range after its name, colored by how hard it is for you: green is easy, yellow is right for you, red is too high."] = "Zeige auf der Weltkarte mit der Maus auf eine Zone, dann steht ihr Stufenbereich hinter dem Namen. Die Farbe sagt, wie schwer sie für dich ist: Grün ist leicht, Gelb passt, Rot ist zu hoch."

@@ -867,17 +867,20 @@ function STYLE.shine(b, at, fade, lo, hi, size)
     glowDot(b, L[1] + L[2] + bot, size, hi, 0.8 * e)
 end
 
--- Signals: shapes that each say one thing (the Cooldown Manager gives each reason
--- to glow its own), drawn just outside a square-cornered frame. Every distance is a
+-- Signals: glow shapes drawn just outside a square-cornered frame, picked as a
+-- spell's glow Style in the Cooldown Manager. Every distance is a
 -- share of the frame's short side, measured from its edge to the middle of the
 -- stroke, so they grow and shrink with it. At rest nothing reaches further than
 -- W.SIGNAL_REACH past the edge: the game's own spell alert is 1.4 times the button,
 -- a fifth of it past each side. Each is fn(b, at, fade, lo, hi, size, age), age =
 -- seconds since it was lit; one that returns "still" has stopped moving, so its
 -- clock stops and what it drew stays. With motion off each draws its resting state
--- and stands still. Not glow styles: they aren't in the style menus.
+-- and stands still. Not in the shared glow style menus (main buttons, nameplates).
 W.SIGNAL_REACH = 0.2
 W.SIGNALS = {}
+-- Their names in the Cooldown Manager's Style menu ("march" is the ring itself).
+W.SIGNAL_ORDER = { "bracket", "tap", "ripple", "band", "chase", "dash" }
+W.SIGNAL_NAMES = { bracket = "Brackets", tap = "Ticks", ripple = "Ripple", band = "Band", chase = "Chase", dash = "Dashes" }
 local SIG = W.SIGNALS
 -- Each signal's numbers, shares of the short side (seconds for times).
 W.SIGNAL_SIZES = {}
@@ -1124,19 +1127,13 @@ function SIG.ripple(b, _, fade, lo, hi, _, age)
     if done then return "still" end
 end
 
--- Buff up: a band all round over a faint track, in one flat color. Standing
--- still: whoever shows how much time is left drains it (the Cooldown Manager
--- lays the client's own cooldown over it, b.glowDrain, and then only the track
--- is drawn here).
+-- Band: a steady lit band all round over a faint track.
 SIZES.band = { out = 0.08, thick = 0.10, track = 0.08 }
 function SIG.band(b, _, fade, lo, hi)
     local P = SIZES.band
     sigBand(b, P.out, P.thick)
     sigOutline(b, P.track * fade, WHITE_RGB, WHITE_RGB)
-    if not b.glowDrain then
-        local c = hi or lo
-        sigOutline(b, 0.9 * fade, c, c)
-    end
+    sigOutline(b, 0.9 * fade, lo, hi)
     return "still"
 end
 
@@ -1391,7 +1388,6 @@ local function signalAround(host, on, shape)
     host.glowFrame = frame
     host.glowCut, host.glowCutTL, host.glowCutTR, host.glowCutBL, host.glowRound = 0, 0, 0, 0, nil
     host.glowSize, host.glowScale = shape.size, nil
-    host.glowDrain = shape.drain == true
     if shape.lo then host.glowColors = { shape.lo, shape.hi or shape.lo } else glowPaint(host) end
     if fresh then host.glowAge, host.glowAt = 0, 0 end
     -- A light's fade still running would keep writing the strength.

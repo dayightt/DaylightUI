@@ -2450,18 +2450,14 @@ T.test("cdm card: the glow Style row plays each style on the spell in the editor
     for _, r in ipairs(Card.ROWS.look) do if r.item and r.item.key == "cdm.card.glowStyle" then style = r.item end end
     T.truthy(style and style.hover, "the row previews on hover")
     local f = Ed.PreviewOf(11)
-    -- Signals, Ring, then the lights.
+    -- Ring, the shapes, then the lights.
     local values, order = style.choices()
-    T.eq(order[1], "signal"); T.eq(values.signal, "Signals")
-    T.eq(order[2], "ring")
-    T.eq(order[3], DUI.Motion.GLOW_STYLE_ORDER[1])
-    -- Signals plays the spell's own shape: the first glow it has on, else the ring.
-    style.hover("signal")
-    T.eq(Fx.GlowFrame(f).glowStyle, "march", "no glow on: the ring")
-    set.pieces[11].upGlow = true
-    style.hover("signal")
-    T.eq(Fx.GlowFrame(f).glowStyle, "band", "buff up's border")
-    set.pieces[11].upGlow = nil
+    T.eq(order[1], "ring")
+    T.eq(order[2], "bracket"); T.eq(values.bracket, "Brackets")
+    T.eq(order[7], "dash")
+    T.eq(order[8], DUI.Motion.GLOW_STYLE_ORDER[1])
+    style.hover("chase")
+    T.eq(Fx.GlowFrame(f).glowStyle, "chase", "a shape plays on the spell")
     style.hover("twinkle")
     local host = Fx.PreviewHost(f)
     T.truthy(host.glowDriver:IsShown(), "the lights run on the spell's preview")

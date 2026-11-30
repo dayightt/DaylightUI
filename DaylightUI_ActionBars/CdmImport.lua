@@ -408,8 +408,6 @@ local function shareable(set)
     local s = copy(set)
     s.old, s.tracksLeft = nil, nil
     s.tracksKept = true
-    -- An imported piece with no glow style of its own takes today's default.
-    s.signals = true
     return s
 end
 
@@ -527,7 +525,7 @@ function Import.Open(g, refresh)
                     tostring(Data.Profile(id).name), g))
                 return
             end
-            local set = Import.Build({ v = Data.FORMAT, pieces = {}, chains = {}, signals = true }, what.rows, Import.ViewerLooks())
+            local set = Import.Build({ v = Data.FORMAT, pieces = {}, chains = {} }, what.rows, Import.ViewerLooks())
             local name = what.pick.name
             if type(name) ~= "string" or name == "" then name = L["Imported"] end
             local id = Data.NewProfile(name, nil, set)

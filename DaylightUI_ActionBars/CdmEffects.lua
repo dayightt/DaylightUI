@@ -45,7 +45,7 @@ Fx.DEFAULTS = { readySound = "none", usableSound = "none", buffSound = "none", b
     glow = true, size = 0, noSwipe = false, noGcd = false, reverse = false, desat = "game",
     onCd = "show", onReady = "show", onUnusable = "show", onShort = "show", cdAlpha = 0.4, readyGlow = false, usableGlow = false, activeGlow = true, noDurationSwipe = false,
     barMode = "block", backMode = "block", showName = true, nameAlign = "left", fillBy = "shield",
-    shieldAmount = true, glowStyle = "signal", inactiveFlash = false, missing = false, missingGlow = false, upGlow = false, clipGlow = false, hideActive = false, hideMissing = false, chargeLines = true,
+    shieldAmount = true, glowStyle = "ring", inactiveFlash = false, missing = false, missingGlow = false, upGlow = false, clipGlow = false, hideActive = false, hideMissing = false, chargeLines = true,
     fxStyle = "group", fxColors = "group" }
 
 -- Show in: each form, stance or stealth of the class the spell can be left out of
@@ -243,21 +243,17 @@ end
 local accentGen = 0          -- bumped on a style change, since the accent may differ
 DUI.On("StyleChanged", function() accentGen = accentGen + 1 end)
 
--- A spell's glow style: "signal" (a shape for each reason to glow, Fx.SIGNAL_OF),
--- "ring", or one of the animated lights (Motion.GLOW_STYLES), which run round the
--- item's edge. A light with motion off, or a plugin's style that isn't loaded,
--- falls back to the ring.
+-- A spell's glow style: "ring" (Daylight UI's marching ring), one of the shapes
+-- (DUI.Widgets.SIGNALS: brackets, ticks, ripple, band, chase, dashes), or one of
+-- the animated lights (Motion.GLOW_STYLES). Shapes rest standing still with motion
+-- off; a light then, or a plugin's style that isn't loaded, falls back to the ring.
 function Fx.GlowStyle(button)
     local s = Fx.Get(button, "glowStyle")
-    if s == "signal" then return "signal" end
+    if s == "ring" or DUI.Widgets.SIGNALS[s] then return s end
     if not (DUI.Motion.GLOW_STYLES[s] and DUI.Motion.On()) then return "ring" end
     return s
 end
 
--- Signals: the shape (DUI.Widgets.SIGNALS) each reason to glow draws, by its
--- color key. A glow with no reason (an action button's, a plugin's) draws the ring.
-Fx.SIGNAL_OF = { glowColor = "bracket", usableGlowColor = "tap", readyGlowColor = "ripple",
-                 upGlowColor = "band", clipGlowColor = "chase", missingGlowColor = "dash" }
 -- A glow's color pick ("glow", "readyGlow"...): "accent", "solid" or "gradient".
 -- Unset, a color saved before the pick existed keeps reading as Solid.
 function Fx.GlowMode(button, glow)
@@ -289,7 +285,7 @@ end
 Fx.GLOW_SCALE = { size = 0.7, thick = 0.08 }
 
 -- Lays the picked style on a lit glow: the ring's pieces, or the lights.
-local function styleGlow(g, item, c, style, drain)
+local function styleGlow(g, item, c, style)
     -- The ring is Daylight UI's marching band.
     if style == "ring" then style = "march" end
     local lo, hi
@@ -297,14 +293,8 @@ local function styleGlow(g, item, c, style, drain)
         if c.lo then lo, hi = c.lo, c.hi else lo = c end
     end
     if DUI.Widgets.SIGNALS[style] then
-        -- The buff-up band is one flat color: a pair's bright end, or the accent.
-        if style == "band" then
-            lo = hi or lo or { DUI.Style.Accent() }
-            hi = lo
-        end
         DUI.Widgets.GlowAround(g, true, {
             style = style, frame = item, parent = g, layer = "OVERLAY", sub = 7, lo = lo, hi = hi,
-            drain = drain,
         })
         return
     end
@@ -329,92 +319,18 @@ local function samePaint(was, c)
     return was.lo == nil and was.accent == nil and sameRGB(was, c)
 end
 
--- Buff up drains: the client's own cooldown, its swipe a hollow band, empties the
--- band clockwise from the top as the buff runs out. Only on an icon (a bar drains
--- itself), only with a plain end time from Daylight UI's own clock (SetCooldown
--- refuses secrets), else the whole band stands lit. It sits in the glow frame, a
--- frame of Daylight UI's, never in the client's aura button.
-Fx.DRAIN_FILE = DUI.MEDIA .. "signal-band.png"
-Fx.DRAIN_PAD = 0.13       -- the band's outer edge past the icon, a share of its short side
-local drainEnd = setmetatable({}, weak)    -- item -> when its buff ends (plain)
-local drainLasts = setmetatable({}, weak)  -- item -> how long its buff lasts (plain)
-local drains = setmetatable({}, weak)      -- item -> its drain (a Cooldown)
-
-local function plainNumber(v) return not secret(v) and type(v) == "number" end
-
-local function drainWanted(item)
-    local ends, lasts = drainEnd[item], drainLasts[item]
-    if not ends or not lasts or ends <= GetTime() or kinds[item] == "bar" then return false end
-    local w, h = item:GetWidth(), item:GetHeight()
-    if not plainNumber(w) or not plainNumber(h) or w <= 0 or h <= 0 then return false end
-    return w <= h * 1.25 and h <= w * 1.25
-end
-
--- c = the band's one color {r,g,b}.
-local function setDrain(item, g, on, c)
-    local cd = drains[item]
-    if not on then
-        if cd then cd:Hide(); cd.shownEnd, cd.shownLasts = nil, nil end
-        return
-    end
-    if not cd then
-        cd = CreateFrame("Cooldown", nil, g)
-        cd:SetSwipeTexture(Fx.DRAIN_FILE)
-        cd:SetDrawEdge(false)
-        cd:SetDrawBling(false)
-        cd:SetHideCountdownNumbers(true)
-        cd:SetReverse(false)
-        drains[item] = cd
-    end
-    local w, h = item:GetWidth(), item:GetHeight()
-    local pad = math.min(w, h) * Fx.DRAIN_PAD
-    cd:ClearAllPoints()
-    cd:SetPoint("TOPLEFT", item, "TOPLEFT", -pad, pad)
-    cd:SetPoint("BOTTOMRIGHT", item, "BOTTOMRIGHT", pad, -pad)
-    cd:SetSwipeColor(c[1], c[2], c[3], 0.9)
-    local ends, lasts = drainEnd[item], drainLasts[item]
-    if cd.shownEnd ~= ends or cd.shownLasts ~= lasts then
-        cd.shownEnd, cd.shownLasts = ends, lasts
-        cd:SetCooldown(ends - lasts, lasts)
-    end
-    cd:Show()
-end
-
--- The drain's frame (for tests).
-function Fx.DrainOf(item) return drains[item] end
-
--- The band's one color: a picked pair's bright end, or the accent.
-local function bandColor(c)
-    if type(c) == "table" then return c.lo and c.hi or c end
-    return { DUI.Style.Accent() }
-end
-
--- What a glow draws: a reason's own shape under Signals (the ring when it has no
--- reason), the ring, or a light.
-local function drawnAs(button, colorKey)
-    local style = Fx.GlowStyle(button)
-    if style == "signal" then return Fx.SIGNAL_OF[colorKey] or "ring" end
-    return style
-end
-
-local function lightGlow(item, c, colorKey, button)
+local function lightGlow(item, c, button)
     local was = litAs[item]
-    local style = drawnAs(button or opts[item], colorKey)
+    local style = Fx.GlowStyle(button or opts[item])
     local still = not Motion.On()
-    local drain = style == "band" and drainWanted(item)
-    if lit[item] and was and was.style == style and was.still == still and was.drain == drain and samePaint(was, c) then
-        -- Only the buff's time may have moved (a refresh).
-        if drain then setDrain(item, glows[item], true, bandColor(c)) end
-        return
-    end
+    if lit[item] and was and was.style == style and was.still == still and samePaint(was, c) then return end
     local g = glowOf(item)
     -- Lit again after going out: the shape arrives afresh.
     if not lit[item] or (was and was.still ~= still) then DUI.Widgets.GlowAround(g, false) end
     if not g:IsShown() then g:Show() end
-    styleGlow(g, item, c, style, drain)
-    setDrain(item, g, drain, bandColor(c))
+    styleGlow(g, item, c, style)
     litAs[item] = paintedAs(c, style)
-    litAs[item].still, litAs[item].drain = still, drain
+    litAs[item].still = still
     lit[item] = true
     glowing[item] = true
     driver:SetScript("OnUpdate", fade)
@@ -428,7 +344,7 @@ local function showGlow(item, on, button)
         driver:SetScript("OnUpdate", fade)
         return
     end
-    lightGlow(item, Fx.GlowPaint(button or opts[item], on), on, button)
+    lightGlow(item, Fx.GlowPaint(button or opts[item], on), button)
 end
 
 -- The same glow on anything else (an action button's queued spell, Skin.lua).
@@ -446,7 +362,7 @@ function Fx.PreviewGlow(frame, style, button)
     if type(frame) ~= "table" then return end
     local c, found
     for _, key in ipairs(GLOW_KEYS) do
-        if not found and Fx.Get(button, key) == true then found, c = key .. "Color", Fx.GlowPaint(button, key .. "Color") end
+        if not found and Fx.Get(button, key) == true then found, c = true, Fx.GlowPaint(button, key .. "Color") end
     end
     local host = previewHosts[frame]
     if not host then host = {}; previewHosts[frame] = host end
@@ -462,9 +378,9 @@ function Fx.PreviewGlow(frame, style, button)
             inset = 0, thick = DUI.Pixel.Px(frame, 2), scale = Fx.GLOW_SCALE, lo = lo, hi = hi,
         })
     else
-        -- Signals shows the shape of that glow (the ring when none is on).
+        -- The ring and the shapes.
         DUI.Widgets.GlowAround(host, false)
-        lightGlow(frame, c, found or nil, { glowStyle = style == "signal" and "signal" or "ring" })
+        lightGlow(frame, c, { glowStyle = DUI.Widgets.SIGNALS[style] and style or "ring" })
     end
     local token = {}
     host.previewToken = token
@@ -1413,12 +1329,8 @@ refreshNow = function(item) refresh(item, false) end
 -- CdmRows each pass after Fx.Apply. An item not otherwise held (a stand-in, an
 -- aura holder) only gets the missing glow, from button.
 local looseLit = setmetatable({}, weak)
--- endsAt, lasts: when the buff ends and how long it lasts, for buff up's drain;
--- anything not a plain number counts as not known.
-function Fx.SetDown(item, button, isDown, isDue, endsAt, lasts)
+function Fx.SetDown(item, button, isDown, isDue)
     down[item], due[item] = isDown, isDue
-    local known = isDown == false and plainNumber(endsAt) and plainNumber(lasts) and lasts > 0
-    drainEnd[item], drainLasts[item] = known and endsAt or nil, known and lasts or nil
     if opts[item] then refreshNow(item); return end
     local want = buffGlow(button, isDown, isDue)
     looseLit[item] = want and true or nil

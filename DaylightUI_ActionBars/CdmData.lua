@@ -115,8 +115,7 @@ Data.OLD_KEYS = { "cdmLayout", "cdmLayoutOn", "cdmHideUnplaced",
     "cdmBars", "cdmDock", "cdmGrow", "cdmBarHeight", "cdmMatchWidth", "cdmWidth",
     "cdmGap", "cdmOffset", "cdmColor", "cdmIcon", "cdmText", "cdmTime" }
 
--- A brand-new layout has every one-time step below behind it already.
-local function emptySet() return { v = Data.FORMAT, pieces = {}, chains = {}, signals = true } end
+local function emptySet() return { v = Data.FORMAT, pieces = {}, chains = {} } end
 
 -- A set with something in it, in either format (old blocks or pieces).
 function Data.HasPieces(set)
@@ -204,14 +203,6 @@ local function normalize(set, ox, oy)
             if type(p) == "table" and p.onReady == "usable" then
                 p.onReady, p.onUnusable = nil, "hide"
             end
-        end
-    end
-    -- Glows now default to Signals (a shape per reason). A layout from before keeps
-    -- the ring it had on every piece with no style of its own.
-    if not set.signals then
-        set.signals = true
-        for _, p in pairs(set.pieces) do
-            if type(p) == "table" and p.glowStyle == nil then p.glowStyle = "ring" end
         end
     end
     -- The buff swipe's unset color used to be the game's yellow, now the accent.
@@ -1531,7 +1522,7 @@ function Data.SetSpellValue(set, id, key, value)
     elseif spec.sound then
         if not DUI.Sound.IsAlert(value) then return false end
     elseif spec.glow then
-        if value ~= "ring" and value ~= "signal" and not DUI.Motion.GLOW_STYLES[value] then return false end
+        if value ~= "ring" and not DUI.Widgets.SIGNALS[value] and not DUI.Motion.GLOW_STYLES[value] then return false end
     elseif spec.barFx then
         if value ~= "group" and value ~= "none" and not DUI.BarFx.STYLES[value] then return false end
     else

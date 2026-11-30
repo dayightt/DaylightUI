@@ -5826,8 +5826,12 @@ L["Your attacks ignore %.0f of the target's armor."] = "你的攻击忽略目标
 L["Your spells ignore %.0f of the target's resistances."] = "你的法术忽略目标 %.0f 点抗性。"
 
 -- Machine draft below this line: not yet checked by a native speaker.
-L["Signals"] = "信号"
-L["How this spell glows when its other settings ask for it. Signals gives each reason its own shape: corners for a proc, ticks when usable, ripples when ready, a border that runs down while the buff is up, a comet when it's time to recast, dashes when it's missing. Ring is one marching ring for all of them; the rest are soft lights moving round its edge."] = "当其他设置要求时，此法术如何发光。信号为每种原因提供独特的形状：触发时为四角，可用时为短刻线，就绪时为波纹，增益存在时边框随时间流逝，该重新施放时为彗星，缺失时为虚线。光环为所有情况使用同一个流动光环；其余为沿边缘移动的柔光。"
+L["Brackets"] = "四角"
+L["Ticks"] = "刻线"
+L["Ripple"] = "波纹"
+L["Chase"] = "追逐"
+L["Dashes"] = "虚线"
+L["How this spell glows when its other settings ask for it (ready, usable, buff up or missing, time to recast): a ring, a shape round its edge, or a soft light moving round it."] = "当其他设置要求时（就绪、可用、增益存在或缺失、该重新施放时），此法术如何发光：一个光环、沿边缘的形状，或绕其移动的柔光。"
 L["A crown on the party leader's frame. It rides with the name tab or portrait until you pick a spot for it."] = "队长框体上的王冠。 在你为它选好位置之前，它跟随名字标签或头像。"
 L["Adds a chat tab, or a combat log tab."] = "添加聊天标签页或战斗记录标签页。"
 L["Alerts and timers"] = "警报与计时条"

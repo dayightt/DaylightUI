@@ -553,9 +553,6 @@ local closed = {}
 local closedUp = {}
 -- id -> whether it's time to cast it again (the recast glow, CdmAuras.Clip).
 local clips = {}
--- id -> the aura holder or watch that knows when its buff ends (buff up's drain).
-local endsBy = {}
-Rows.endsBy = endsBy
 local pairA, pairB = { items = {}, extra = {} }, { items = {}, extra = {} }
 local items, extra = pairA.items, pairA.extra
 local function wipe(t) for k in pairs(t) do t[k] = nil end end
@@ -817,7 +814,6 @@ local function heldState(id, p, item)
         end
     elseif A and t then
         local w = A.Watch(id)
-        endsBy[id] = w
         up = buffUp(w.ids)
         -- A row that doesn't list the rank you know can't call the buff down.
         if up == false and A.Short(id) then up = nil end
@@ -992,7 +988,7 @@ function Rows.Update()
     wipe(extra); wipe(shown); wipe(items)
     -- id -> true when its buff is down, false when up (nil: not a buff, or can't
     -- tell yet because CdmAuras.IsUp has no answer).
-    wipe(downs); wipe(closed); wipe(closedUp); wipe(clips); wipe(tracked); wipe(Rows.endsBy)
+    wipe(downs); wipe(closed); wipe(closedUp); wipe(clips); wipe(tracked)
     if ns.CdmAuras then ns.CdmAuras.ClipPass() end
     if on then
         local Own = ns.CdmOwn
@@ -1042,7 +1038,6 @@ function Rows.Update()
             local closedNow = false
             if holder then
                 local up = truthUp(id, holder)
-                Rows.endsBy[id] = holder
                 local knows = up ~= nil or ns.CdmAuras.Knows(holder)
                 -- The game's item for this buff sits in a row that only shows in a
                 -- fight. It answers there, and out of one the aura reads plainly, so
@@ -1197,7 +1192,7 @@ function Rows.Update()
     wipe(told)
     for id, item in pairs(items) do
         told[item] = true
-        Fx.SetDown(item, set.pieces[id], downs[id], clips[id], ns.CdmAuras and ns.CdmAuras.EndOf(Rows.endsBy[id]))
+        Fx.SetDown(item, set.pieces[id], downs[id], clips[id])
     end
     -- Closed while up: pass along what this pass read (a drop reopens its spot).
     for id in pairs(closedUp) do

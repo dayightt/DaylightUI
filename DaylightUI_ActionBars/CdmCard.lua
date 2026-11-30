@@ -557,15 +557,18 @@ Card.ROWS = {
         { head = L["Glow"], show = function() return true end },
         { show = function() return true end, item = spell("glowStyle", { type = "dropdown", label = "Style",
             choices = function()
+                -- Ring, the shapes, then the lights.
                 local values, order = DUI.Motion.GlowChoices(nil, { "ring", "Ring" })
-                values.signal = "Signals"
-                table.insert(order, 1, "signal")
+                for i, key in ipairs(DUI.Widgets.SIGNAL_ORDER) do
+                    values[key] = DUI.Widgets.SIGNAL_NAMES[key]
+                    table.insert(order, i + 1, key)
+                end
                 return values, order
             end,
             -- Each style plays on the spell in the editor as the mouse rests on it.
             hover = function(k) Card.PreviewGlow(k) end,
             onPick = function(k) Card.PreviewGlow(k) end,
-            desc = "How this spell glows when its other settings ask for it. Signals gives each reason its own shape: corners for a proc, ticks when usable, ripples when ready, a border that runs down while the buff is up, a comet when it's time to recast, dashes when it's missing. Ring is one marching ring for all of them; the rest are soft lights moving round its edge." }) },
+            desc = "How this spell glows when its other settings ask for it (ready, usable, buff up or missing, time to recast): a ring, a shape round its edge, or a soft light moving round it." }) },
         { head = L["Swipe"], show = isIcon },
         { show = both(isIcon, isCooldown), item = spell("noSwipe", { type = "toggle", label = "Hide on cooldown",
             desc = "No dark sweep over the icon while the spell is on cooldown." }) },

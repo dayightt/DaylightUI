@@ -31,7 +31,7 @@ DUI.PatchNotes = {
         { "Nameplates", "Tanks: a mob another tank is holding turns teal instead of yellow, so you can tell it from a loose add (Nameplates > Threat)" },
         { "Action bars", "Give a button a second key: open Bind keys (/kb), pick Key 2 and press a key over the button. Buttons show both keys" },
         { "Cooldown Manager", "A buff someone else put on you, like Battle Shout or Mark of the Wild, set to hide while it's up no longer shows again as soon as a fight starts" },
-        { "Cooldown Manager", "Glows you can tell apart: a proc, a usable or ready spell, a buff running down, time to recast and a missing buff each get their own shape (a spell's Glow Style: Signals). The ring is brighter and clearer, and your current layouts keep it" },
+        { "Cooldown Manager", "Better looking glows: the ring is brighter and clearer, and a spell's glow Style adds six new shapes: Brackets, Ticks, Ripple, Band, Chase and Dashes" },
     } },
     { version = "2.5.2", date = "2026-11-29", summary = "Color a warrior's rage by stance, switch back to the game's quest tracker, and a Social window that does everything the game's own does.", new = {
         { "Unit frames", "Warriors can color their rage bar by stance (Unit Frames > Colors)" },
