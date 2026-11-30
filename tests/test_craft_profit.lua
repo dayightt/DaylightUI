@@ -23,6 +23,7 @@ end
 -- The profession window with the Auction House addon on (ah = false: off).
 local function load(opts)
     opts = opts or {}
+    _G.Auctionator = opts.auctionator
     local before = function()
         stub.SetTime(NOW)
         PW.world(opts.craft or {})()
@@ -33,6 +34,21 @@ local function load(opts)
     end
     local _, A = AHW.Load(nil, { before = before })
     return stub.craft, A
+end
+
+-- Auctionator's public price calls, answering from the tables given (prices
+-- and vendor prices by item, ages in days). Its scans finishing: fire each
+-- function in the second return.
+local function auctionator(prices, ages, vendor)
+    local listeners = {}
+    local function caller(id) assert(type(id) == "string" and id ~= "", "Invalid callerID") end
+    local api = {
+        GetAuctionPriceByItemID = function(c, id) caller(c); return prices[id] end,
+        GetAuctionAgeByItemID = function(c, id) caller(c); return prices[id] and (ages and ages[id] or 0) or nil end,
+        GetVendorPriceByItemID = function(c, id) caller(c); return vendor and vendor[id] end,
+        RegisterForDBUpdate = function(c, fn) caller(c); listeners[#listeners + 1] = fn end,
+    }
+    return { API = { v1 = api } }, listeners
 end
 
 local function price(A, itemID, copper)
@@ -265,4 +281,73 @@ T.test("craft profit: new prices repaint the open window", function()
     A.Fire("PricesChanged", "US-PvE")
     frame(3)
     T.eq(rowTexts(profitPiece(page)), "Materials, Sells for, Auction House cut, Profit")
+end)
+
+T.test("craft profit: Auctionator's prices when picked", function()
+    local ator = auctionator({ [SILK] = 40, [BOLT] = 500 })
+    local ns, A = load({ auctionator = ator })
+    price(A, SILK, 50)
+    price(A, BOLT, 300)
+    DaylightUI:Set("Professions", "profitPrices", "auctionator")
+    open(ns)
+    local p = ns.Profit.Of(recipe(ns, 102))
+    T.eq(p.cost, 160)
+    T.eq(p.value, 500)
+    T.eq(p.profit, 500 - 25 - 160)
+end)
+
+T.test("craft profit: Daylight UI's prices stay the default with Auctionator on", function()
+    local ator = auctionator({ [SILK] = 40, [BOLT] = 500 })
+    local ns, A = load({ auctionator = ator })
+    price(A, SILK, 50)
+    price(A, BOLT, 300)
+    open(ns)
+    T.eq(ns.Profit.Of(recipe(ns, 102)).value, 300)
+end)
+
+T.test("craft profit: Auctionator alone, without Daylight UI's Auction House", function()
+    local ator = auctionator({ [SILK] = 40, [BOLT] = 500, [HOOD] = 2000 }, { [BOLT] = 3 }, { [THREAD] = 100 })
+    local ns = load({ ah = false, auctionator = ator, craft = { profitPrices = "auctionator" } })
+    DaylightUI:Set("Professions", "profitPrices", "auctionator")
+    local page = open(ns)
+    ns.Window.Pick(101)
+    frame(5)
+    local p = ns.Profit.Of(recipe(ns, 101))
+    T.eq(p.mats[2].src, "vendor")
+    T.eq(p.mats[2].each, 100)
+    T.eq(p.value, 2000)
+    T.eq(page.list.profit:IsShown(), true, "the Profit chip shows")
+    T.eq(rowTexts(profitPiece(page)), "Materials, Sells for, Auction House cut, Profit")
+    local b = ns.Profit.Of(recipe(ns, 102))
+    T.eq(b.seenAt, NOW - 3 * 86400, "Auctionator's age in days")
+end)
+
+T.test("craft profit: picked Auctionator but it's off, Daylight UI's prices", function()
+    local ns, A = load()
+    price(A, SILK, 50)
+    price(A, BOLT, 300)
+    DaylightUI:Set("Professions", "profitPrices", "auctionator")
+    open(ns)
+    T.eq(ns.Profit.Of(recipe(ns, 102)).value, 300)
+end)
+
+T.test("craft profit: an Auctionator scan and a swap repaint the open window", function()
+    local prices = { [SILK] = 40 }
+    local ator, listeners = auctionator(prices)
+    local ns, A = load({ auctionator = ator })
+    price(A, SILK, 50)
+    DaylightUI:Set("Professions", "profitPrices", "auctionator")
+    local page = open(ns)
+    ns.Window.Pick(102)
+    frame(5)
+    T.eq(rowTexts(profitPiece(page)), "Materials")
+    T.truthy(#listeners >= 1, "listens for Auctionator's scans")
+    prices[BOLT] = 500
+    for _, fn in ipairs(listeners) do fn() end
+    frame(3)
+    T.eq(rowTexts(profitPiece(page)), "Materials, Sells for, Auction House cut, Profit")
+    T.eq(ns.Profit.Of(recipe(ns, 102)).value, 500)
+    DaylightUI:Set("Professions", "profitPrices", "daylight")
+    frame(5)
+    T.eq(rowTexts(profitPiece(page)), "Materials")
 end)

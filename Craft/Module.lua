@@ -41,6 +41,7 @@ DUI:RegisterModule("Professions", {
     OnSettingChanged = function()
         ns.Swap.Apply()
         if ns.Window then ns.Window.Apply() end
+        ns.Profit.Recheck()
     end,
     OnStyleChanged = function()
         if ns.Window then ns.Window.Apply() end

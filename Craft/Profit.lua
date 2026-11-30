@@ -1,6 +1,7 @@
 -- What a recipe costs to make and what it sells for, from the prices the
--- Auction House addon remembers (DaylightUI.AuctionPrices). Without that addon
--- there are no prices, and the window shows no profit at all.
+-- Auction House addon remembers (DaylightUI.AuctionPrices), or Auctionator's
+-- scans when the player picks those. Without either there are no prices, and
+-- the window shows no profit at all.
 --
 -- A material costs the cheapest of: its Auction House price, what a vendor
 -- sells it for, and what making it yourself costs (when the open profession
@@ -25,7 +26,82 @@ Profit.DEPTH = 3   -- crafts deep a made material is followed
 local floor = math.floor
 local function round(v) return floor(v + 0.5) end
 
-local function source() return DUI.AuctionPrices end
+-- Auctionator's prices, read through its public API and shaped like the
+-- Auction House addon's. Its database keeps the lowest price of the latest
+-- scan and how many days ago that was.
+local Ator = { CALLER = "Daylight UI", CUT = 0.05 }
+Profit.Auctionator = Ator
+
+local function atorAPI()
+    local a = rawget(_G, "Auctionator")
+    local api = type(a) == "table" and type(a.API) == "table" and a.API.v1
+    if type(api) == "table" and type(api.GetAuctionPriceByItemID) == "function" then return api end
+    return nil
+end
+
+local function number(v) return type(v) == "number" and v > 0 and v or nil end
+
+function Ator.Item(itemID)
+    local api = atorAPI()
+    local price = api and number(api.GetAuctionPriceByItemID(Ator.CALLER, itemID))
+    if not price then return nil end
+    local days = api.GetAuctionAgeByItemID and api.GetAuctionAgeByItemID(Ator.CALLER, itemID)
+    local at = type(days) == "number" and time and time() - days * 86400 or nil
+    return price, at
+end
+
+-- What a vendor sells one for: the cheapest Auctionator or the Auction House
+-- addon learned at a merchant.
+function Ator.Vendor(itemID)
+    local api = atorAPI()
+    local a = api and api.GetVendorPriceByItemID and number(api.GetVendorPriceByItemID(Ator.CALLER, itemID))
+    local P = DUI.AuctionPrices
+    local b = P and P.Vendor(itemID)
+    if a and b then return math.min(a, b) end
+    return a or b
+end
+
+local BIND_ON_PICKUP = 1   -- C_Item.GetItemInfo's bindType
+function Ator.Soulbound(itemID)
+    local P = DUI.AuctionPrices
+    if P then return P.Soulbound(itemID) end
+    if not (C_Item and C_Item.GetItemInfo) then return false end
+    local _, _, _, _, _, _, _, _, _, _, _, _, _, bindType = C_Item.GetItemInfo(itemID)
+    return bindType == BIND_ON_PICKUP
+end
+
+-- Auctionator only knows the day a price was seen.
+function Ator.Seen(at)
+    local days = type(at) == "number" and time and math.floor((time() - at) / 86400 + 0.5)
+    if not days then return nil end
+    if days < 1 then return L["Seen today"] end
+    return string.format(L["Seen %s ago"], days == 1 and L["1 day"] or string.format(L["%d days"], days))
+end
+
+-- Auctionator says when a scan finished; asked once, the first time it's read.
+local listening = false
+local function listen(api)
+    if listening or type(api.RegisterForDBUpdate) ~= "function" then return end
+    listening = true
+    DUI.SafeCall(api.RegisterForDBUpdate, Ator.CALLER, function() DUI.Fire("AuctionPricesChanged") end)
+end
+
+-- Where prices come from: Auctionator when picked and on, else the Auction
+-- House addon. Nil when neither has any.
+local function source()
+    if ns.Setting("profitPrices") == "auctionator" then
+        local api = atorAPI()
+        if api then
+            listen(api)
+            return Ator
+        end
+    end
+    return DUI.AuctionPrices
+end
+Profit.Source = source
+
+-- True while Auctionator is on, so it can be picked.
+function Profit.HasAuctionator() return atorAPI() ~= nil end
 
 -- True while prices can be read at all.
 function Profit.On()
@@ -205,7 +281,7 @@ end
 -- Prices moved (a scan, a search, a merchant): drop what's kept and repaint once
 -- the burst is over, only while the window shows.
 local soon = false
-DUI.On("AuctionPricesChanged", function()
+local function changed()
     Profit.Drop()
     local shown = ns.List and ns.List.pane
     if soon or not (C_Timer and shown and shown:IsVisible()) then return end
@@ -217,4 +293,14 @@ DUI.On("AuctionPricesChanged", function()
         ns.List.Render(pane, true)
         if ns.Window then ns.Window.Refreshed() end
     end)
-end)
+end
+DUI.On("AuctionPricesChanged", changed)
+
+-- A setting changed: when it swapped where prices come from, start over.
+local lastSource
+function Profit.Recheck()
+    local now = source()
+    if now == lastSource then return end
+    lastSource = now
+    changed()
+end

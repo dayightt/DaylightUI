@@ -392,8 +392,9 @@ local function sellTip(row)
     else
         Tips.Text(L["Its usual price at the Auction House."])
     end
-    local P = DUI.AuctionPrices
-    if p.seenAt and P and P.Ago then Tips.Sub(string.format(L["Seen %s ago"], P.Ago(p.seenAt))) end
+    local P = ns.Profit.Source()
+    local seen = p.seenAt and P and (P.Seen and P.Seen(p.seenAt) or P.Ago and string.format(L["Seen %s ago"], P.Ago(p.seenAt)))
+    if seen then Tips.Sub(seen) end
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
 end
@@ -401,7 +402,7 @@ end
 local function cutTip(row)
     if not GameTooltip then return end
     DUI.Widgets.Tooltip(row, L["Auction House cut"],
-        string.format(L["The Auction House keeps %s of every sale."], string.format("%g%%", (DUI.AuctionPrices and DUI.AuctionPrices.CUT or 0.05) * 100)))
+        string.format(L["The Auction House keeps %s of every sale."], string.format("%g%%", ((ns.Profit.Source() or {}).CUT or 0.05) * 100)))
 end
 
 local function makeProfit(parent)
