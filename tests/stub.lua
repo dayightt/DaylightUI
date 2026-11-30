@@ -664,6 +664,10 @@ function Widget:SetAllPoints(rel)
     self.__points = { { "ALL", rel or self.__parent } }
 end
 function Widget:GetNumPoints() return #self.__points end
+-- A tooltip remembers how it was owned (GameTooltip:SetOwner/GetAnchorType).
+-- Tests that need the owner or the clear on a new owner define their own.
+function Widget:SetOwner(owner, anchor) self.__anchorType = anchor end
+function Widget:GetAnchorType() return self.__anchorType end
 -- GetPoint is "SecretWhenAnchoringSecret" in the API docs. Once a text shows a
 -- secret value its anchoring is secret and the offsets come back secret. This
 -- caused a player's error: arithmetic on a secret number when nudging health text.

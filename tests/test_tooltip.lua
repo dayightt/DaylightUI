@@ -1458,6 +1458,42 @@ T.test("tooltip: short item stats, on out of the box, procs left alone", functio
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Pawn (and stat or price addons like it) fills a hidden tooltip of its own,
+-- owned by UIParent with ANCHOR_NONE and never placed, to read an item's
+-- stats from the game's sentences. Shortened lines there read as no stats.
+T.test("tooltip: another addon's hidden scanning tooltip keeps the game's lines", function()
+    local Tip = login(itemWorld)
+    local Item = Enum.TooltipDataType.Item
+    local scan = CreateFrame("GameTooltip", "PawnPrivateTooltip1", UIParent)
+    scan.NineSlice = CreateFrame("Frame", nil, scan)
+    local at = withLines(scan)
+    local HIT = "Equip: Improves your chance to hit by 1%."
+    local FOOD = "Use: Restores 530 health over 24 sec. Must remain seated while eating."
+    local lines = { "Sword", "+10 Stamina", HIT, FOOD }
+    scan:SetOwner(UIParent, "ANCHOR_NONE")
+    fill(scan, Item, { id = 1001, hyperlink = "sword" }, lines)
+    for i, t in ipairs(lines) do T.eq(at(i):GetText(), t, "line " .. i .. " as the game wrote it") end
+    T.eq(scan:NumLines(), #lines, "no lines added")
+    T.isnil(Tip.Shell(scan), "never skinned: no one sees it")
+    -- The same kind of tooltip placed on the screen is a tooltip people read.
+    local shown = CreateFrame("GameTooltip", "SomeAddonItemTooltip", UIParent)
+    shown.NineSlice = CreateFrame("Frame", nil, shown)
+    local seen = withLines(shown)
+    shown:SetOwner(UIParent, "ANCHOR_NONE")
+    shown:SetPoint("CENTER", UIParent, "CENTER")
+    fill(shown, Item, { id = 1001, hyperlink = "sword" }, { "Sword", HIT })
+    T.truthy(Tip.Shell(shown), "a placed one is skinned")
+    T.truthy(seen(2):GetText() ~= HIT, "and its stats shortened")
+    -- Tooltips the game positions itself (the cursor) have no points either.
+    local cursor = CreateFrame("GameTooltip", "SomeAddonCursorTooltip", UIParent)
+    cursor.NineSlice = CreateFrame("Frame", nil, cursor)
+    local held = withLines(cursor)
+    cursor:SetOwner(UIParent, "ANCHOR_CURSOR")
+    fill(cursor, Item, { id = 1001, hyperlink = "sword" }, { "Sword", HIT })
+    T.truthy(held(2):GetText() ~= HIT, "a cursor tooltip is shortened")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("tooltip: food, drink, potions and bandages in a few words, under the short stats switch", function()
     login(itemWorld)
     local at = withLines(GameTooltip)

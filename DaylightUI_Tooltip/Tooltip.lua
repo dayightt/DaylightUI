@@ -116,6 +116,21 @@ end
 
 function Tip.Shell(tip) return skinned[tip] end
 
+-- Another addon's hidden tooltip, filled only to read an item's or spell's
+-- lines (Pawn, stat weight and price addons): owned with ANCHOR_NONE and never
+-- placed, so nobody can see it. Its lines must stay exactly as the game wrote
+-- them, or that addon reads shortened stats as no stats at all. The game's own
+-- tooltips are never scanners, even between an ANCHOR_NONE owner and their point.
+local NAMED_SET = {}
+for _, n in ipairs(Tip.NAMED) do NAMED_SET[n] = true end
+function Tip.Scanner(tip)
+    if type(tip) ~= "table" or not (tip.GetAnchorType and tip.GetNumPoints) then return false end
+    local name = tip.GetName and tip:GetName()
+    if name and NAMED_SET[name] then return false end
+    if plain(tip:GetAnchorType()) ~= "ANCHOR_NONE" then return false end
+    return plain(tip:GetNumPoints()) == 0
+end
+
 -- ---------------------------------------------------------------------
 -- Look
 -- ---------------------------------------------------------------------
@@ -2256,6 +2271,7 @@ function Tip.Build(mod)
             if types and types.Unit then tinted[types.Unit] = true end
             if types and types.Item then tinted[types.Item] = true end
             if TDP.AllTypes then TDP.AddTooltipPostCall(TDP.AllTypes, function(tip, data)
+                if Tip.Scanner(tip) then return end
                 DUI.SafeCall(Tip.Skin, tip)
                 DUI.SafeCall(Tip.OnData, tip, data)
                 DUI.SafeCall(Tip.NoteQuests, tip, data)
@@ -2265,6 +2281,7 @@ function Tip.Build(mod)
             end) end
             if types and types.Unit then
                 TDP.AddTooltipPostCall(types.Unit, function(tip, data)
+                    if Tip.Scanner(tip) then return end
                     DUI.SafeCall(Tip.OnUnit, tip)
                     DUI.SafeCall(Tip.PaintQuestPlayers, tip, data)
                     if Tip.PluginsFor("unit", tip) then DUI.SafeCall(Tip.Plugins, "unit", tip, Tip.PluginData("unit", tip, data)) end
@@ -2278,6 +2295,7 @@ function Tip.Build(mod)
             end
             if types and types.Item then
                 TDP.AddTooltipPostCall(types.Item, function(tip, data)
+                    if Tip.Scanner(tip) then return end
                     DUI.SafeCall(Tip.NoteHand, tip, data)
                     DUI.SafeCall(Tip.OnItem, tip, data)
                     Tip.Settle(tip)
@@ -2291,6 +2309,7 @@ function Tip.Build(mod)
             for _, kind in ipairs({ "Object", "Corpse" }) do
                 if types and types[kind] then
                     TDP.AddTooltipPostCall(types[kind], function(tip, data)
+                        if Tip.Scanner(tip) then return end
                         if kind == "Object" then DUI.SafeCall(Tip.OnObject, tip) end
                         DUI.SafeCall(Tip.PluginsShown, "world", tip, data)
                     end)
@@ -2299,6 +2318,7 @@ function Tip.Build(mod)
             for _, kind in ipairs(Tip.SPELL_KINDS) do
                 if types and types[kind] then
                     TDP.AddTooltipPostCall(types[kind], function(tip, data)
+                        if Tip.Scanner(tip) then return end
                         DUI.SafeCall(Tip.OnSpellLines, tip, data)
                         DUI.SafeCall(Tip.PluginsShown, "spell", tip, data)
                     end)
@@ -2308,7 +2328,7 @@ function Tip.Build(mod)
             -- type. Its id is the macro's, so it gets the look but no Spell ID.
             if types and types.Macro then
                 TDP.AddTooltipPostCall(types.Macro, function(tip, data)
-                    if skinned[tip] and not ns.Rich.On(tip) then DUI.SafeCall(Tip.PaintSpell, tip, data) end
+                    if skinned[tip] and not ns.Rich.On(tip) and not Tip.Scanner(tip) then DUI.SafeCall(Tip.PaintSpell, tip, data) end
                 end)
             end
         end
