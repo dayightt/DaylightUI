@@ -2306,6 +2306,9 @@ local function framePage(id, label, desc, opts)
         extras[#extras + 1] = { type = "toggle", key = k("showClassification"), label = "Elite and rare crest",
             desc = "Gold for elites and bosses, silver for rares: a dragon around the portrait, or a small horned-helm crest on the name tab when portraits are off.",
             disabled = shown }
+        extras[#extras + 1] = { type = "toggle", key = k("crestCircle"), label = "Crest circle",
+            desc = "The dark circle and ring behind the crest's helm. Off: the helm alone, a little bigger, with a dark edge.",
+            disabled = offAny(k("enabled"), k("showClassification")) }
     end
     if opts.portrait then
         extras[#extras + 1] = { type = "toggle", key = k("showLevel"), label = "Level",
@@ -2313,6 +2316,9 @@ local function framePage(id, label, desc, opts)
                 .. ", colored by how hard the unit is for you." .. needHome,
             disabled = homeDis }
         local levelOff = function(get) return homeDis(get) or get(k("showLevel")) == false end
+        extras[#extras + 1] = { type = "toggle", key = k("levelCircle"), label = "Level circle",
+            desc = "The circle behind the level (the tag, on a portrait set into the frame). Off: just the number, a little bigger, with a dark edge.",
+            disabled = levelOff }
         extras[#extras + 1] = { type = "dropdown", key = k("levelPos"), label = "Level position", values = LEVEL_SPOTS,
             order = LEVEL_ORDER, desc = "Where the level badge sits: on the portrait, under it at the ring's foot, or any spot on or around the frame. You can also drag it in Design mode.", disabled = levelOff }
         extras[#extras + 1] = { type = "slider", key = k("levelX"), label = "Level left / right", min = -50, max = 50, step = 1,

@@ -212,6 +212,13 @@ UF.CREST_COLORS = { gold = { 0.94, 0.77, 0.31 }, silver = { 0.84, 0.86, 0.90 } }
 -- crest's color instead, and the status icons stand this far off its outer end.
 UF.BARE_ICON_GAP = 3
 UF.CREST_SIZE = 22
+-- The helm as a share of the crest: inside the ring, or alone (its art's helm
+-- is 52 of 64 px, so the helm itself spans the whole crest).
+UF.CREST_EMBLEM = 0.72
+UF.CREST_EMBLEM_BARE = 64 / 52
+-- With Level circle off: the digits and the skull grow into the circle's room.
+UF.LEVEL_BARE_TEXT = 1.2
+UF.LEVEL_BARE_SKULL = 0.8
 -- The level tag on a socket's join (tools/make_socket_art.py): its height and
 -- width as shares of the ring's radius. It wears its own colors, the frame
 -- border's, so the badge's tint is left off it.
@@ -1781,6 +1788,7 @@ function UF.Layout(f, cfg, text, keepSize)
     f.leaderPicked = UF.PickedSize(cfg.leaderPx, UF.CORNER_CROWN)
     f.rolePicked = UF.PickedSize(cfg.roleSize, UF.CORNER_ICON)
     f.showMarker, f.showClassification = cfg.showMarker, cfg.showClassification
+    f.crestCircle = cfg.crestCircle ~= false
     if f.markerSpot then
         -- At a spot (tiles, a party button in corner mode, or moved): small.
         f.markerSize = cfg.markerSize or UF.CORNER_ICON
@@ -1960,6 +1968,7 @@ function UF.Layout(f, cfg, text, keepSize)
     if f.backdrop then UF.LayoutBackdrop(f, cfg, side, cut) end
     f.crestOnTab = not (f.portrait and f.portrait:IsShown())
     f.showLevel, f.showLeader, f.showResting = cfg.showLevel ~= false, cfg.showLeader ~= false, cfg.showResting ~= false
+    f.levelCircle = cfg.levelCircle ~= false
     f.showPvP = cfg.showPvP ~= false
     -- "ring" means on the portrait (the socket's tag on the join), "foot" the
     -- ring's foot (both the frame's corner without one), else a Spots spot.
@@ -2015,6 +2024,7 @@ function UF.Layout(f, cfg, text, keepSize)
         f.crest:SetPoint("CENTER", on, "TOP" .. (outerRight and "RIGHT" or "LEFT"), 0, 0)
         f.crest:SetFrameLevel(f.tab:GetFrameLevel() + 4)
         f.crest:SetSize(UF.CREST_SIZE, UF.CREST_SIZE)
+        UF.CrestLook(f)
     end
     -- Extra texts (Add piece), placed like any piece and written below.
     ns.Texts.Layout(f, cfg)
@@ -2095,7 +2105,7 @@ function UF.CreateCrest(f)
     c.glow = layer("crest-glow.png", "BACKGROUND", 0, 2.0)
     c.disc = layer("crest-disc.png", "ARTWORK", 0, 1.0)
     c.ring = layer("crest-ring.png", "ARTWORK", 1, 1.0)
-    c.emblem = layer("emblem.png", "OVERLAY", 0, 0.72)
+    c.emblem = layer("emblem.png", "OVERLAY", 0, UF.CREST_EMBLEM)
     local b = Style.BORDER
     c.disc:SetVertexColor(b[1], b[2], b[3], 1)
     c:SetScript("OnSizeChanged", function(self, w)
@@ -2112,6 +2122,22 @@ function UF.CreateCrest(f)
     f.tabEdge:Hide()
     c:Hide()
     f.crest = c
+end
+
+-- With Crest circle off the helm stands alone, the size of the whole crest, in
+-- art that carries its own dark edge so it reads on the tab and on the world.
+-- Sized here as well as in OnSizeChanged, which a same-size SetSize never fires.
+function UF.CrestLook(f)
+    local c, circle = f.crest, f.crestCircle ~= false
+    c.disc:SetShown(circle)
+    c.ring:SetShown(circle)
+    c.glow:SetShown(circle)
+    c.emblem:SetTexture(DUI.MEDIA .. (circle and "emblem.png" or "emblem-edged.png"))
+    c.emblem.scale = circle and UF.CREST_EMBLEM or UF.CREST_EMBLEM_BARE
+    local w = c:GetWidth()
+    for _, t in ipairs({ c.glow, c.disc, c.ring, c.emblem }) do
+        t:SetSize(w * t.scale, w * t.scale)
+    end
 end
 
 -- The aggro fill's drawing, kept in one place so the technique can change on
@@ -4017,6 +4043,7 @@ end
 -- at the frame's outer bottom corner.
 function UF.LayoutStatus(f, cfg)
     local st, p = f.status, f.portrait
+    local textPx
     local outerRight = f.spec.slant == "left"
     local out = outerRight and 1 or -1
     local icons = st.icons
@@ -4060,10 +4087,10 @@ function UF.LayoutStatus(f, cfg)
                 icons.level:SetVertexColor(1, 1, 1, 1)
                 f.levelTagged = true
             end
-            Style.SetTextSize(st.levelText, math.max(8, math.floor(R * 0.25 + 0.5)))
+            textPx = math.max(8, math.floor(R * 0.25 + 0.5))
         else
             icons.level:SetPoint("CENTER", p, "CENTER", 0, -R * 0.9)
-            Style.SetTextSize(st.levelText, math.max(8, math.floor(R * 0.38 + 0.5)))
+            textPx = math.max(8, math.floor(R * 0.38 + 0.5))
         end
         if icons.role then
             local z = f.rolePicked or R * UF.ROLE_SIZE
@@ -4094,7 +4121,7 @@ function UF.LayoutStatus(f, cfg)
         icons.rest:SetPoint(inner, f, outer, gap, 0)
         icons.pvp:SetPoint("BOTTOM" .. inner, f, "BOTTOM" .. outer, gap, 0)
         icons.level:SetPoint("CENTER", f, "BOTTOM" .. outer, 0, 0)
-        Style.SetTextSize(st.levelText, math.max(8, math.floor(R * 0.38 + 0.5)))
+        textPx = math.max(8, math.floor(R * 0.38 + 0.5))
         if icons.role then
             local r = f.rolePicked or z
             icons.role:SetSize(r, r)
@@ -4117,7 +4144,7 @@ function UF.LayoutStatus(f, cfg)
         -- The PvP flag beside the name tab, level with it, on its outer side.
         icons.pvp:SetPoint(inner, f.tab, outer, (outerRight and 1 or -1) * 3, 0)
         icons.level:SetPoint("CENTER", f, "BOTTOM" .. outer, 0, 0)
-        Style.SetTextSize(st.levelText, math.max(8, math.floor(R * 0.38 + 0.5)))
+        textPx = math.max(8, math.floor(R * 0.38 + 0.5))
         if icons.role then
             local z = f.rolePicked or s * 0.9
             icons.role:SetSize(z, z)
@@ -4139,7 +4166,16 @@ function UF.LayoutStatus(f, cfg)
     local nudge = f.levelTagged and UF.LEVEL_NUDGE_TAG or onRing and UF.LEVEL_NUDGE or UF.LEVEL_NUDGE_BARE
     st.levelText:ClearAllPoints()
     st.levelText:SetPoint("CENTER", icons.level, "CENTER", nudge[1], nudge[2])
-    local b = icons.level:GetHeight() * UF.SKULL_SIZE
+    -- Level circle off: the circle (or the set-in portrait's tag) goes see-through
+    -- and stays as the anchor; the digits get a dark edge and the room it left.
+    local bare = f.levelCircle == false
+    icons.level:SetAlpha(bare and 0 or 1)
+    if st.levelBare ~= bare then
+        st.levelBare = bare
+        Style.DressText(st.levelText, nil, bare and { outline = "OUTLINE" } or nil)
+    end
+    Style.SetTextSize(st.levelText, bare and math.floor(textPx * UF.LEVEL_BARE_TEXT + 0.5) or textPx)
+    local b = icons.level:GetHeight() * (bare and UF.LEVEL_BARE_SKULL or UF.SKULL_SIZE)
     st.skull:SetSize(b, b)
 end
 

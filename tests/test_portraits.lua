@@ -641,6 +641,75 @@ T.test("other units' levels are colored by difficulty; skull-level units show a 
     T.eq(f.status.levelText.__text.secretFormat, "%d", "a secret level still shows")
 end)
 
+T.test("Crest circle off: the helm alone, bigger, with its dark edge, on the tab and on a bare frame", function()
+    local DUI, ns = login()
+    DUI:Set("UnitFrames", "target.portrait", "none")
+    local f = ns.frames.target
+    stub.units.target = { name = "Grell", isPlayer = false, reaction = 2, classification = "elite" }
+    ns.UF.UpdateAll(f, true)
+    local c = f.crest
+    T.truthy(c.disc:IsShown() and c.ring:IsShown() and c.glow:IsShown(), "the circle by default")
+    T.eq(c.emblem.__texture, DUI.MEDIA .. "emblem.png")
+    local inside = c.emblem:GetWidth()
+    DUI:Set("UnitFrames", "target.crestCircle", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(c:IsShown(), "the crest still shows")
+    T.falsy(c.disc:IsShown()); T.falsy(c.ring:IsShown()); T.falsy(c.glow:IsShown())
+    T.eq(c.emblem.__texture, DUI.MEDIA .. "emblem-edged.png", "the helm with its own dark edge")
+    T.truthy(c.emblem:GetWidth() > inside, "it fills the crest's room, no ring to sit inside")
+    T.rgb(c.emblem.__vertex, ns.UF.CREST_COLORS.gold, "still gold")
+    stub.units.target.classification = "rare"
+    ns.UF.UpdateAll(f, true)
+    T.rgb(c.emblem.__vertex, ns.UF.CREST_COLORS.silver, "and silver for a rare")
+    -- Name on the bar: the crest moves to the frame's corner, still circleless.
+    DUI:Set("UnitFrames", "target.showName", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.falsy(c.disc:IsShown())
+    DUI:Set("UnitFrames", "target.crestCircle", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(c.disc:IsShown() and c.ring:IsShown(), "back on")
+    T.eq(c.emblem.__texture, DUI.MEDIA .. "emblem.png")
+    T.near(c.emblem:GetWidth(), inside, 0.01)
+end)
+
+T.test("Level circle off: the number alone, outlined and a little bigger; the skull bigger", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    local st = f.status
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27, classification = "elite" }
+    ns.UF.UpdateAll(f, true)
+    local size = st.levelText.__font[2]
+    local skull = st.skull:GetWidth()
+    T.eq(st.icons.level:GetAlpha(), 1, "the circle by default")
+    DUI:Set("UnitFrames", "target.levelCircle", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(st.levelText:IsShown())
+    T.eq(st.icons.level:GetAlpha(), 0, "no circle")
+    T.truthy(tostring(st.levelText.__font[3]):find("OUTLINE"), "a dark edge round the digits")
+    T.truthy(st.levelText.__font[2] > size, "a little bigger")
+    stub.units.target.level = -1
+    ns.UF.UpdateStatus(f)
+    T.truthy(st.skull:IsShown())
+    T.truthy(st.skull:GetWidth() > skull, "the skull fills the room too")
+    -- A portrait set into its frame wears a tag, not a circle: gone too.
+    for _, look in ipairs({ "classic", "socket" }) do
+        DUI:Set("UnitFrames", "target.portraitLook", look)
+        stub.RunTimers()
+        ns.UF.UpdateAll(f, true)
+        T.eq(st.icons.level:GetAlpha(), 0, look)
+    end
+    DUI:Set("UnitFrames", "target.levelCircle", true)
+    stub.RunTimers()
+    stub.units.target.level = 27
+    ns.UF.UpdateAll(f, true)
+    T.eq(st.icons.level:GetAlpha(), 1, "back on")
+    T.eq(st.levelText.__font[3], DUI.Style.Outline(), "the usual outline setting again")
+end)
+
 T.test("the level badge matches the ring and keeps its size without a portrait", function()
     local DUI, ns = login()
     -- The round badge: a portrait set into its frame wears a tag instead.

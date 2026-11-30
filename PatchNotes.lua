@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Group finder", "List yourself remembers the playstyle you picked last (Learning, Relaxed, Competitive...), even after a reload" },
         { "Cooldown Manager", "Glow on proc: each spell can turn off its glow when the game lights it up, like Riposte after a parry" },
         { "Chat", "With short tags on, the box you type in shows the channel short too: [G] instead of [1. General - Searing Gorge]" },
+        { "Unit frames", "Crest circle and Level circle switches: turn them off to show just the elite helm or the level number, without the circle behind it" },
     }, changed = {
         { "Target frame", "A sharper horned helm on the elite and rare crest, shown when portraits are off" },
     }, fixed = {
