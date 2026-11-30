@@ -1,3 +1,28 @@
+# DaylightUI 2.5.3
+
+Tanks see mobs another tank holds in teal, druids keep their mana in forms, new Cooldown Manager glows, and a Mac crash fixed.
+
+## New
+- Nameplates: Tanks: a mob another tank is holding turns teal instead of yellow, so you can tell it from a loose add
+- Personal display: Druids see their mana as a thin strip on the personal display in cat or bear form
+- Cooldown Manager: Brighter glows, and six new glow shapes to pick from: Brackets, Ticks, Ripple, Band, Chase and Dashes
+- Spoken: Spoken's windows and dialogs wear the Daylight UI look (thanks Benjamin)
+
+## Fixed
+- Character: Picking or making an equipment set in Daylight UI's character window no longer crashes the game on Mac
+- Action bars: Paladins, hunters and other classes with auras or aspects: the action bars no longer redraw over and over, costing frame rate
+- Action bars: Rogues: your bar always swaps to your Stealth buttons when you enter Stealth
+- Action bars: A button can have a second key again: open Bind keys (/kb), pick Key 2 and press a key over it
+- Bags: Running the mouse over new loot in your bags no longer makes your frame rate dip
+- Cooldown Manager: A buff someone else put on you, like Battle Shout, set to hide no longer reappears when a fight starts
+- Quests: The quest arrow and marker no longer keep leading to a quest you've stopped tracking
+- Flight timer: The flight timer no longer says you're almost there when you still have minutes to fly
+- Whisper: Shift-clicking an item, quest or spell while typing a whisper puts its link in your reply
+- Game menu: The Escape menu keeps Daylight UI's look when first opened in a fight
+- Damage meter: A meter window under the minimap joins it and slides with it, and the chat no longer jumps as it does
+- Little touches: Easier-to-read keybinds on bright icons, amber zone names in unclaimed land, no stray line by the elite dragon, no old speech bubble lines, and micro menu buttons that stop glowing (thanks bmfurtado)
+- Translations: More of Daylight UI is in Simplified Chinese (thanks Levis)
+
 # DaylightUI 2.5.2
 
 Color a warrior's rage by stance, switch back to the game's quest tracker, and a Social window that does everything the game's own does.

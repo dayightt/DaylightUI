@@ -11,30 +11,26 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
+    { version = "Unreleased" },
+    { version = "2.5.3", date = "2026-11-30", summary = "Tanks see mobs another tank holds in teal, druids keep their mana in forms, new Cooldown Manager glows, and a Mac crash fixed.", new = {
+        { "Nameplates", "Tanks: a mob another tank is holding turns teal instead of yellow, so you can tell it from a loose add" },
+        { "Personal display", "Druids see their mana as a thin strip on the personal display in cat or bear form" },
+        { "Cooldown Manager", "Brighter glows, and six new glow shapes to pick from: Brackets, Ticks, Ripple, Band, Chase and Dashes" },
+        { "Spoken", "Spoken's windows and dialogs wear the Daylight UI look (thanks Benjamin)" },
+    }, fixed = {
         { "Character", "Picking or making an equipment set in Daylight UI's character window no longer crashes the game on Mac" },
-        { "Flight timer", "The flight timer no longer says you're almost there when you still have minutes to fly" },
-        { "Quests", "The quest arrow and marker no longer keep leading to a quest you've stopped tracking, even after logging back in" },
-        { "Game menu", "The Escape menu keeps Daylight UI's look when first opened in a fight, and the Cooldown Manager button's name stays inside it" },
-        { "Whisper", "Shift-clicking an item, quest or spell while typing a whisper puts its link in your reply" },
-        { "Action bars", "Keybinds are easier to read on bright spell icons" },
-        { "Action bars", "Rogues: your bar always swaps to your Stealth buttons when you enter Stealth, instead of sometimes staying on your normal buttons" },
-        { "Action bars", "Paladins, hunters and other classes with auras or aspects: the action bars no longer redraw every button over and over, which could cost a lot of frame rate" },
-        { "Minimap", "The zone name no longer turns white in lands no faction holds with its color set to By zone: it shows amber, like the game's own minimap" },
-        { "Damage meter", "With the meter under or over the minimap, a meter window put right under it joins it: as wide as the map, sliding with it, the quest list below" },
-        { "Chat", "With Match the info panel's size on, the chat no longer grows and shrinks as the damage meter slides out above or below the minimap" },
+        { "Action bars", "Paladins, hunters and other classes with auras or aspects: the action bars no longer redraw over and over, costing frame rate" },
+        { "Action bars", "Rogues: your bar always swaps to your Stealth buttons when you enter Stealth" },
+        { "Action bars", "A button can have a second key again: open Bind keys (/kb), pick Key 2 and press a key over it" },
         { "Bags", "Running the mouse over new loot in your bags no longer makes your frame rate dip" },
-        { "Unit frames", "The thin light line between the round portrait and an elite or rare's dragon is gone in the 2.0 portrait look too" },
-        { "Speech bubbles", "An old line no longer hangs over the wrong person or spot after someone else starts talking" },
-        { "Micro menu", "Sweeping the mouse along the micro menu no longer leaves buttons lit behind it (thanks bmfurtado)" },
+        { "Cooldown Manager", "A buff someone else put on you, like Battle Shout, set to hide no longer reappears when a fight starts" },
+        { "Quests", "The quest arrow and marker no longer keep leading to a quest you've stopped tracking" },
+        { "Flight timer", "The flight timer no longer says you're almost there when you still have minutes to fly" },
+        { "Whisper", "Shift-clicking an item, quest or spell while typing a whisper puts its link in your reply" },
+        { "Game menu", "The Escape menu keeps Daylight UI's look when first opened in a fight" },
+        { "Damage meter", "A meter window under the minimap joins it and slides with it, and the chat no longer jumps as it does" },
+        { "Little touches", "Easier-to-read keybinds on bright icons, amber zone names in unclaimed land, no stray line by the elite dragon, no old speech bubble lines, and micro menu buttons that stop glowing (thanks bmfurtado)" },
         { "Translations", "More of Daylight UI is in Simplified Chinese (thanks Levis)" },
-    }, new = {
-        { "Personal display", "Druids see their mana as a thin strip on the personal display while in cat or bear form" },
-        { "Nameplates", "Tanks: a mob another tank is holding turns teal instead of yellow, so you can tell it from a loose add (Nameplates > Threat)" },
-        { "Action bars", "Give a button a second key: open Bind keys (/kb), pick Key 2 and press a key over the button. Buttons show both keys" },
-        { "Cooldown Manager", "A buff someone else put on you, like Battle Shout or Mark of the Wild, set to hide while it's up no longer shows again as soon as a fight starts" },
-        { "Cooldown Manager", "Better looking glows: the ring is brighter and clearer, and a spell's glow Style adds six new shapes: Brackets, Ticks, Ripple, Band, Chase and Dashes" },
-        { "Spoken", "Spoken's player windows, Compendium, contribute box and dialogs wear the Daylight UI look (thanks Benjamin)" },
     } },
     { version = "2.5.2", date = "2026-11-29", summary = "Color a warrior's rage by stance, switch back to the game's quest tracker, and a Social window that does everything the game's own does.", new = {
         { "Unit frames", "Warriors can color their rage bar by stance (Unit Frames > Colors)" },
