@@ -5736,6 +5736,7 @@ L["In the middle, the swing timers fanning out under it."] = "En el centro, con 
 L["Info Panel > Meters"] = "Panel de información > Medidores"
 L["Its bag, bank and guild bank windows, slots and buttons. Another look can still be picked in Bagnon's own options."] = "Sus ventanas de bolsas, banco y banco de hermandad, ranuras y botones. En las opciones de Bagnon se puede seguir eligiendo otro aspecto."
 L["Its bag, bank and guild bank windows, slots, buttons and settings, while its own Blizzard look is picked."] = "Sus ventanas de bolsas, banco y banco de hermandad, ranuras, botones y ajustes, mientras esté elegido su aspecto de Blizzard."
+L["Its player windows, buttons, Compendium, contribute box and dialogs."] = "Sus ventanas del reproductor, botones, compendio, ventana de contribución y diálogos."
 L["Killing blow"] = "Golpe de gracia"
 L["Left end"] = "Extremo izquierdo"
 L["Left of the frame"] = "A la izquierda del marco"

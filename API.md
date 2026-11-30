@@ -589,7 +589,7 @@ What `Kit` offers for the game's own templates:
 |---|---|
 | `Kit.Window(frame, opts)` | A whole window: art stripped, the window shell, title font, the close X. `opts.noBackground`, `opts.keep` (texture keys to leave). |
 | `Kit.Auto(root, opts)` | Walks a window and dresses every control it finds (buttons, boxes, tabs, checkboxes, dropdowns, scroll bars, item buttons, bars). `opts`: `skip` (a set of frames to leave), `bars`, `rows = false`, `controlsOnly`, `shownOnly`, `depth`. A big window is walked a little each frame, and the walk waits out a fight. |
-| `Kit.Panel(frame)` / `Kit.Inset(frame)` | A side panel / an inset, a shade darker. |
+| `Kit.Panel(frame, opts)` / `Kit.Inset(frame)` | A side panel / an inset, a shade darker. `opts.keep` (texture keys to leave). |
 | `Kit.SidePane(pane, skip)` | A detail pane beside a list: art gone, title in the player's font, the rest by `Kit.Auto`. |
 | `Kit.Strip(frame, keep)` | Hides a frame's textures. `keep`: a set of textures to leave. |
 | `Kit.Font(fs, size, color)` | The player's font on a font string. |

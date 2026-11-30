@@ -642,6 +642,14 @@ function Kit.WatchFocusGlows()
     end
 end
 
+local function regionsAt(frame, keys)
+    local regions = {}
+    for _, key in ipairs(keys or {}) do
+        if isTable(frame[key]) then regions[frame[key]] = true end
+    end
+    return regions
+end
+
 -- Dresses a game window: strips its art, adds the window look behind it, sets
 -- the title font, a W.Close button, and a darker inset. opts:
 --   noBackground  border only (map windows)
@@ -651,11 +659,7 @@ end
 function Kit.Window(frame, opts)
     if not isTable(frame) or not once("window", frame) then return end
     opts = opts or {}
-    local keep = {}
-    for _, key in ipairs(opts.keep or {}) do
-        if isTable(frame[key]) then keep[frame[key]] = true end
-    end
-    Kit.Strip(frame, keep)
+    Kit.Strip(frame, regionsAt(frame, opts.keep))
     -- The shell is a frame inside the window, so it never gets a script of its
     -- own: the game shows the window from its own code (the world map opened
     -- mid-fight), and a script on a piece inside it ran first and left the rest
@@ -712,9 +716,10 @@ Kit.GHOST = {}
 
 -- A panel inside or beside a window (side panel, set list): art stripped,
 -- window look. Quiet like the window's own shell, for the same reason.
-function Kit.Panel(frame)
+-- opts.keep: keys of the panel's own regions to leave, as for Kit.Window.
+function Kit.Panel(frame, opts)
     if not isTable(frame) or not frame.CreateTexture or not once("panel", frame) then return end
-    Kit.Strip(frame)
+    Kit.Strip(frame, regionsAt(frame, opts and opts.keep))
     Kit.Shell(frame, "window", { quiet = true })
 end
 

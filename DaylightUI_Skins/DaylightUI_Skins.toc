@@ -49,6 +49,7 @@ Packs\Addons\Hekili.lua
 Packs\Addons\PrettyTooltip.lua
 Packs\Addons\Bagnon.lua
 Packs\Addons\Baganator.lua
+Packs\Addons\Spoken.lua
 MapMove.lua
 MapRevealData.lua
 MapReveal.lua
