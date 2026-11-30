@@ -2637,7 +2637,7 @@ T.test("bags: list rows read name, kind, level, count and sell value", function(
     end
     ns.Relayout()
     ns.FillAll()
-    local row = B.buttons[0][8].dluiRow
+    local row = B.buttons[1][1].dluiRow
     T.eq(row.name:GetText(), "Bread")
     T.eq(row.kind:GetText(), "Consumable")
     T.eq(row.count:GetText(), "12", "both stacks of bread, combined")
@@ -2700,7 +2700,7 @@ end)
 T.test("bags: a folded group in the list is its heading alone; leaving the list squares the slots again", function()
     local ns, f = listLogin()
     local B = ns.Bags
-    local bread = B.buttons[0][8]
+    local bread = B.buttons[1][1]
     T.truthy(bread.dluiRow:IsShown())
     ns.Categories.ToggleCollapsed("consumable")
     stub.RunTimers()
@@ -2735,7 +2735,7 @@ T.test("bags: list columns fit their headings and their widest words", function(
         end
     end
     T.truthy(head.cells.kind:GetWidth() >= #"Miscellaneous" * 7, "the kind column fits its widest word")
-    local row = ns.Bags.buttons[0][8].dluiRow
+    local row = ns.Bags.buttons[1][1].dluiRow
     T.truthy(row.name:GetWidth() >= ns.Layout.LIST_NAME_MIN, "a name keeps its room")
     C_Item.GetItemInfoInstant = instant
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))

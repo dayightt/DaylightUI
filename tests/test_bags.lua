@@ -2194,24 +2194,79 @@ end)
 T.test("bags: stacks of the same item show as one, with the total", function()
     local ns = catLogin()
     local B = ns.Bags
-    local first, other = B.buttons[0][8], B.buttons[1][1]
-    T.eq(groupOf(ns, first), "consumable")
+    local full, other = B.buttons[1][1], B.buttons[0][8]   -- 7 Bread and 5
+    T.eq(groupOf(ns, full), "consumable")
     local _, hidden = groupOf(ns, other)
-    T.truthy(hidden, "the second stack is folded into the first")
+    T.truthy(hidden, "the smaller stack is folded into the fuller one")
     T.falsy(other:IsShown())
-    T.eq(first.dluiCount, 12, "the total on the one that shows")
-    T.eq(first.calls.count, 12)
+    T.eq(full.dluiCount, 12, "the total on the one that shows")
+    T.eq(full.calls.count, 12)
     DaylightUI:Set("Bags", "view", "grid")
     stub.RunTimers()
     T.truthy(other:IsShown(), "the grid shows every slot")
-    T.isnil(first.dluiCount)
+    T.isnil(full.dluiCount)
 end)
 
 T.test("bags: a combined stack splits only its own stack", function()
     local ns = catLogin()
-    local first = ns.Bags.buttons[0][8]
-    T.eq(first.calls.count, 12, "the total shows")
-    T.truthy(first.count < 12, "the split box offers the real stack")
+    local full = ns.Bags.buttons[1][1]   -- the 7 of 12 Bread
+    T.eq(full.calls.count, 12, "the total shows")
+    T.truthy(full.count < 12, "the split box offers the real stack")
+end)
+
+-- A spell cast on a bag item (a crate that takes 20 Heavy Leather) lands on the
+-- slot the tile stands for: the game's slot click uses its own bag and slot
+-- (ContainerFrameItemButtonMixin:OnClick), so the tile must be the fullest stack.
+T.test("bags: a combined stack stands for its fullest stack, so a spell that needs a whole stack lands on it", function()
+    local ns = catLogin()
+    local B = ns.Bags
+    world.items[0][8].stackCount = 3
+    world.items[1][1].stackCount = 20
+    ns.Relayout()
+    ns.FillAll()
+    local small, full = B.buttons[0][8], B.buttons[1][1]
+    T.truthy(full:IsShown(), "the 20 shows")
+    T.falsy(small:IsShown(), "the 3 is folded into it")
+    T.eq(full.calls.count, 23, "with the total")
+    T.eq(full.count, 20, "the split box offers the 20")
+    local spellIsTargeting = _G.SpellIsTargeting
+    _G.SpellIsTargeting = function() return true end
+    full:GetScript("OnEnter")(full)
+    T.falsy(_G.DaylightUIBagUse and _G.DaylightUIBagUse:IsShown(), "a pending spell gets the slot's own click")
+    T.deq({ full:GetBagID(), full:GetID() }, { 1, 1 }, "on the 20's bag and slot")
+    full:GetScript("OnLeave")(full)
+    _G.SpellIsTargeting = spellIsTargeting
+    -- Equal stacks keep the first one, as before.
+    world.items[0][8].stackCount = 20
+    ns.Relayout()
+    ns.FillAll()
+    T.truthy(small:IsShown(), "two 20s: the first slot shows")
+    T.falsy(full:IsShown())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Used up while the bag stays open (Layout.Hold): the next fullest stack takes
+-- the spot, so the next cast lands on a whole stack too.
+T.test("bags: the fullest stack used up while open: the next fullest takes its spot", function()
+    local ns = catLogin()
+    local B = ns.Bags
+    world.items[0][8].stackCount = 3
+    world.items[1][1].stackCount = 20
+    world.items[1][3] = { iconFileID = 108, stackCount = 20, quality = 1, hyperlink = "|Hitem:8|h", itemID = 8, itemName = "Bread" }
+    ns.Relayout()
+    ns.FillAll()
+    local small, full, spare = B.buttons[0][8], B.buttons[1][1], B.buttons[1][3]
+    T.truthy(full:IsShown(), "the first 20 shows")
+    T.eq(full.calls.count, 43)
+    world.items[1][1] = nil
+    stub.FireEvent("BAG_UPDATE", 1)
+    stub.FireEvent("BAG_UPDATE_DELAYED")
+    stub.RunTimers()
+    T.truthy(spare:IsShown(), "the other 20 takes the spot")
+    T.falsy(small:IsShown(), "not the 3")
+    T.eq(spare.calls.count, 23, "with what's left")
+    T.eq(spare.count, 20)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 -- The game's pick up and put down, as far as stacking goes. Dropping on the same
@@ -2335,22 +2390,22 @@ end)
 T.test("bags: stacks show apart while trading, at the mail and auction house, or with combining off", function()
     local ns = catLogin()
     local B = ns.Bags
-    local first, other = B.buttons[0][8], B.buttons[1][1]
+    local full, other = B.buttons[1][1], B.buttons[0][8]
     for _, ev in ipairs({ { "TRADE_SHOW", "TRADE_CLOSED" }, { "MAIL_SHOW", "MAIL_CLOSED" },
                           { "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" } }) do
         stub.FireEvent(ev[1])
         stub.RunTimers()
         T.truthy(other:IsShown(), ev[1] .. ": every stack shows")
-        T.isnil(first.dluiCount)
+        T.isnil(full.dluiCount)
         stub.FireEvent(ev[2])
         stub.RunTimers()
         T.falsy(other:IsShown(), ev[2] .. ": combined again")
-        T.eq(first.dluiCount, 12)
+        T.eq(full.dluiCount, 12)
     end
     DaylightUI:Set("Bags", "combineStacks", false)
     stub.RunTimers()
     T.truthy(other:IsShown(), "combining off")
-    T.isnil(first.dluiCount)
+    T.isnil(full.dluiCount)
 end)
 
 T.test("bags: a trade opens the bags and closes them again; bags already open stay open", function()
@@ -3230,6 +3285,30 @@ T.test("bags: an extra stack of an item you have fades in, the others keep their
     T.eq(select(5, a:GetPoint(1)), ay)
     T.eq(select(4, b:GetPoint(1)), bx, "the second too")
     T.eq(select(5, b:GetPoint(1)), by)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Loot tops up a smaller stack until it is the fullest, and lands an item in a
+-- new slot: the eased layout moves the tile onto that stack, in the same spot.
+T.test("bags: a combined tile that moves to another stack of its item glides, not fades", function()
+    local ns, f = catLogin()
+    world.items[0][8].stackCount = 3
+    world.items[1][1].stackCount = 20
+    ns.Relayout()
+    settleFeel()
+    local was, now = ns.Bags.buttons[1][1], ns.Bags.buttons[0][8]
+    T.truthy(was:IsShown() and not now:IsShown(), "the 20 is the tile")
+    local wx, wy = at(was)
+    world.items[0][8].stackCount = 20
+    world.items[1][3] = { iconFileID = 113, stackCount = 1, quality = 1, hyperlink = "|Hitem:13|h", itemID = 13 }
+    ns.Layout.easing = true
+    ns.Relayout()
+    ns.Layout.easing = false
+    T.truthy(now:IsShown(), "two 20s: the first slot is the tile now")
+    T.eq(ns.Items.Fader(now):GetAlpha(), 1, "it doesn't fade in")
+    T.isnil(f.fading and f.fading[was], "the old one doesn't fade out over it")
+    T.eq(select(4, now:GetPoint(1)), wx, "it starts from the tile's spot")
+    T.eq(select(5, now:GetPoint(1)), wy)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
