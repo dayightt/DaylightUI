@@ -180,6 +180,23 @@ T.test("cdm import: the paste box makes a new profile named after the layout, pi
     T.eq(D.Profile(old).set.pieces[41].shape, "icon")
 end)
 
+T.test("cdm import: the name box starts with the layout's name; a typed name wins", function()
+    local I, D, encode, class = world()
+    local tag = class * 10 + 1
+    local spec
+    _G.DaylightUITestDUI.Profiles.ShowPaste = function(s) spec = s end
+    I.Open(1, function() end)
+    T.truthy(spec.name, "the box asks for a name")
+    local what = spec.read(encode({ 5, {}, { [tag] = { [1] = { { 11, 12 } } } }, { [1] = "Luxthos Prot" } }))
+    T.eq(spec.name(what), "Luxthos Prot")
+    T.eq(spec.go(what, "  My tank  "), nil)
+    T.eq(D.Profile(D.Use(1)).name, "My tank")
+    -- Left blank: the layout's own name.
+    I.Open(2, function() end)
+    T.eq(spec.go(spec.read(encode({ 5, {}, { [tag] = { [1] = { { 11 } } } }, { [1] = "Luxthos Prot" } })), ""), nil)
+    T.eq(D.Profile(D.Use(2)).name, "Luxthos Prot")
+end)
+
 T.test("cdm import: each row is drawn as the game draws it: spot, size, padding, per line, direction", function()
     local I, D = world()
     -- The fake game doesn't lay frames out, so viewers say where they are and carry
@@ -286,10 +303,12 @@ T.test("cdm export: a whole layout and its look go out as text and come back as 
     T.truthy(what, said)
     T.truthy(string.find(said, "Raid night", 1, true))
     T.truthy(string.find(said, "3", 1, true), "counts the spells")
-    T.eq(spec.go(what), nil)
+    T.eq(spec.name(what), "Raid night", "the name box starts with its name")
+    T.eq(spec.go(what, "Raid night alt"), nil)
 
     local id = D.Use(2)
     T.truthy(id and id ~= mine, "a new profile for talent set 2")
+    T.eq(D.Profile(id).name, "Raid night alt", "named as typed")
     local got = D.Get(2)
     T.eq(got.pieces[11].onCd, "fade")
     T.eq(got.pieces[12].missingGlow, true)

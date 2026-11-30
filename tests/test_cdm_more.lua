@@ -3177,7 +3177,7 @@ T.test("cdm editor: the top bar holds every button once the talent set's label i
         if b:IsShown() and b:GetObjectType() == "Button" then wide = wide + b:GetWidth(); n = n + 1 end
     end
     wide = wide + (n - 1) * 8
-    T.eq(n, 8, "talent set, import, export, reset, live preview, two snaps, done")
+    T.eq(n, 9, "talent set, rename, import, export, reset, live preview, two snaps, done")
     T.truthy(pill:GetWidth() >= wide, "bar " .. pill:GetWidth() .. " vs what it holds " .. wide)
     T.truthy(snap:GetWidth() > 0 and mag:GetWidth() > 0)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -3667,6 +3667,41 @@ T.test("cdm editor: the top bar's Reset empties the layout after Click again; Im
     DUI.Profiles.ShowPaste = function(spec) opened = spec end
     Ed.PillButton("import"):Click()
     T.truthy(opened and opened.read, "the paste box")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm editor: Rename in the top bar renames the layout in use, and saves one not saved yet first", function()
+    local DUI, AB, Ed, D = edWorld()
+    stub.SetUnits({ player = { class = "WARRIOR" } })
+    T.eq(D.MyClass(), "WARRIOR")
+    T.isnil(D.Use(Ed.Group()), "nothing saved yet")
+    local W = DUI.Widgets
+    local was = W.Prompt
+    local asked, answer
+    W.Prompt = function(text, initial, onAccept) asked = { text = text, initial = initial }; onAccept(answer) end
+    -- Nothing saved yet for this talent set: Rename saves it, then names it.
+    answer = "Raid night"
+    Ed.PillButton("rename"):Click()
+    local id = D.Use(Ed.Group())
+    T.truthy(id, "saved as a profile")
+    T.eq(D.Profile(id).name, "Raid night")
+    -- Renamed again: the box starts with the old name, the menu shows the new one.
+    answer = "  Dungeons  "
+    Ed.PillButton("rename"):Click()
+    T.eq(asked.initial, "Raid night")
+    T.eq(D.Use(Ed.Group()), id, "the same profile")
+    T.eq(D.Profile(id).name, "Dungeons")
+    -- A blank answer keeps the name.
+    answer = "   "
+    Ed.PillButton("rename"):Click()
+    T.eq(D.Profile(id).name, "Dungeons")
+    W.Prompt = was
+    local got
+    local open = W.OpenMenu
+    W.OpenMenu = function(owner, keys, values) got = values end
+    Ed.PillButton("set"):Click()
+    W.OpenMenu = open
+    T.eq(got["1:" .. id], "Dungeons", "the talent set menu lists the new name")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

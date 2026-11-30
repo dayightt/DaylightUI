@@ -1852,6 +1852,7 @@ function Profiles.ShowImport()
     b.name:Show()
     b.name:SetAlpha(1)
     b.name:SetText("")
+    b.name.hint:SetText(L["Name this profile"]) -- ShowPaste may have changed it
     b.edit:SetText("")
     local pending, take, count, shown
     local into = false
@@ -1987,15 +1988,35 @@ end
 
 -- The same box for any other text to paste in (the Cooldown Manager's layout
 -- strings). spec = { title, hint, read = fn(text) -> what, summary | nil, why;
--- button = fn(what) -> its label; go = fn(what) -> nil | why }. There's no
--- name to give, and it closes once go accepts.
+-- button = fn(what) -> its label; go = fn(what, name) -> nil | why;
+-- name = fn(what) -> the name it suggests, and nameHint, for a name box }.
+-- Without spec.name there's no name to give. It closes once go accepts.
 function Profiles.ShowPaste(spec)
     local b = showBox(spec.title, spec.hint)
     local W = DUI.Widgets
     b.go:Show()
-    b.name:Hide()
     b.edit:SetText("")
     local pending
+    -- The name box starts with the pasted string's own name, until it's typed in.
+    local suggested
+    local function named() return strtrim(b.name:GetText() or "") end
+    if spec.name then
+        b.name:Show()
+        b.name:SetAlpha(1)
+        b.name:SetText("")
+        b.name.hint:SetText(spec.nameHint or L["Name this profile"])
+        b.name.hint:Show()
+        b.name:SetScript("OnTextChanged", function(self) self.hint:SetShown(self:GetText() == "") end)
+    else
+        b.name:Hide()
+    end
+    local function suggest(what)
+        if not spec.name then return end
+        local now = named()
+        if now ~= "" and now ~= suggested then return end
+        suggested = what and spec.name(what) or nil
+        b.name:SetText(suggested or "")
+    end
     local function label(what)
         b.go.text:SetText(spec.button and spec.button(what) or L["Import"])
     end
@@ -2015,19 +2036,22 @@ function Profiles.ShowPaste(spec)
             W.TextColor(b.status, W.COLORS.warn)
         end
         label(what)
+        suggest(what)
         b.go:SetAlpha(what and 1 or 0.4)
     end
     b.edit:SetScript("OnTextChanged", check)
-    b.go:SetScript("OnClick", function()
+    local function go()
         if not pending then return end
-        local why = spec.go(pending)
+        local why = spec.go(pending, spec.name and named() or nil)
         if why then
             b.status:SetText(string.format(L["Can't import: %s."], tostring(why)))
             W.TextColor(b.status, W.COLORS.warn)
             return
         end
         DUI.Motion.Vanish(b)
-    end)
+    end
+    b.go:SetScript("OnClick", go)
+    b.name:SetScript("OnEnterPressed", spec.name and go or nil)
     check()
     b.edit:SetFocus()
     return b

@@ -329,6 +329,23 @@ function Ed.LayoutMenu(owner)
     end })
 end
 
+-- Asks a new name for the layout this talent set uses. One not saved yet is
+-- saved first, so the name has somewhere to go.
+function Ed.AskRename()
+    local g = Ed.Group()
+    Data.Ensure(g)
+    local id = Data.Use(g)
+    local p = Data.Profile(id)
+    if not p then return end
+    local old = tostring(p.name)
+    DUI.Widgets.Prompt(string.format(L["Rename %s:"], old), old, function(name)
+        if Data.RenameProfile(id, name) then
+            Data.Changed()
+            if ui and ui.overlay:IsShown() then Ed.Draw() end
+        end
+    end)
+end
+
 -- Which talent set's layout is being edited (nil = the one in use).
 function Ed.Group() return Data.CurrentIndex() end
 function Ed.SetGroup(g)
@@ -1541,13 +1558,15 @@ function build()
     ui.set = W().MenuButton(pill, "", 26)
     ui.set:SetScript("OnClick", function(b) Ed.LayoutMenu(b) end)
     ui.set:SetPoint("LEFT", title, "RIGHT", 14, 0)
+    ui.rename = pillButton(pill, L["Rename"], function() Ed.AskRename() end)
+    ui.rename:SetPoint("LEFT", ui.set, "RIGHT", 8, 0)
     -- Import turns a layout string (Daylight UI's or the game's) into a new profile
     -- for this talent set; Export gives the one in use as text to share. Reset
     -- empties the profile in use, with a confirm.
     ui.import = pillButton(pill, L["Import"], function()
         ns.CdmImport.Open(Ed.Group(), function() Ed.SetGroup(Ed.Group()) end)
     end)
-    ui.import:SetPoint("LEFT", ui.set, "RIGHT", 8, 0)
+    ui.import:SetPoint("LEFT", ui.rename, "RIGHT", 8, 0)
     ui.export = pillButton(pill, L["Export"], function()
         ns.CdmImport.ShowExport(Data.Use(Ed.Group()))
     end)
@@ -1568,7 +1587,7 @@ function build()
     local function fitPill()
         local tw = title:GetStringWidth()
         if type(tw) ~= "number" then tw = 120 end
-        pill:SetWidth(14 + tw + 14 + ui.set:GetWidth() + 8 + ui.import:GetWidth() + 8 + ui.export:GetWidth() + 8 + ui.reset:GetWidth() + 8 + ui.live:GetWidth()
+        pill:SetWidth(14 + tw + 14 + ui.set:GetWidth() + 8 + ui.rename:GetWidth() + 8 + ui.import:GetWidth() + 8 + ui.export:GetWidth() + 8 + ui.reset:GetWidth() + 8 + ui.live:GetWidth()
             + 8 + ui.snap:GetWidth() + 8 + ui.mag:GetWidth() + 8 + ui.done:GetWidth() + 14)
     end
     ui.fitPill = fitPill

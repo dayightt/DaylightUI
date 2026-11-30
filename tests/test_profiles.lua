@@ -670,6 +670,44 @@ T.test("profiles: importing makes a new profile, chosen for this character", fun
     T.eq(stub.Asked(), "profile", "asked to reload into it")
 end)
 
+T.test("profiles: the paste box's name box starts with the string's name, keeps a typed one, Enter imports", function()
+    me()
+    local DUI = login()
+    local P = DUI.Profiles
+    local gotName
+    local function spec(withName)
+        return { title = "t", hint = "h",
+            read = function(text) if text ~= "" then return { n = text }, "ok" end return nil, "empty" end,
+            name = withName and function(what) return "From " .. what.n end or nil,
+            nameHint = "Name this layout",
+            go = function(_, name) gotName = name end }
+    end
+    stub.Dismiss()
+    P.ShowPaste(spec(true))
+    local box = _G.DaylightUIProfileBox
+    T.truthy(box.name:IsShown(), "a name box")
+    T.eq(box.name.hint:GetText(), "Name this layout")
+    box.edit:SetText("a")
+    T.eq(box.name:GetText(), "From a", "filled with the string's name")
+    box.edit:SetText("b")
+    T.eq(box.name:GetText(), "From b", "follows a new string while untouched")
+    box.name:SetText("Mine")
+    box.edit:SetText("c")
+    T.eq(box.name:GetText(), "Mine", "a typed name stays")
+    box.name:GetScript("OnEnterPressed")(box.name)
+    T.eq(gotName, "Mine", "Enter imports with it")
+    -- Without spec.name the box has no name field, and the profile import gets its own hint back.
+    P.ShowPaste(spec(false))
+    T.falsy(box.name:IsShown())
+    gotName = "x"
+    box.edit:SetText("a")
+    box.go:GetScript("OnClick")()
+    T.isnil(gotName)
+    P.ShowImport()
+    T.eq(box.name.hint:GetText(), DUI.L["Name this profile"])
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("profiles: importing only some parts keeps yours for the rest", function()
     talents(1, 1)
     me()

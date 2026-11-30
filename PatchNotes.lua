@@ -18,6 +18,7 @@ DUI.PatchNotes = {
         { "Unit frames", "Crest circle and Level circle switches: turn them off to show just the elite helm or the level number, without the circle behind it" },
     }, changed = {
         { "Target frame", "A sharper horned helm on the elite and rare crest, shown when portraits are off" },
+        { "Cooldown Manager", "Rename a layout right in the layout editor, and name a layout as you import it" },
     }, fixed = {
         { "Cooldown Manager", "The proc glow is the game's own ring again, as it was before 2.5.3" },
         { "Group finder", "Every group shows its roles on its row: groups listed with Upper Blackrock Spire or a raid no longer show none, and bigger groups show how many tanks, healers and damage they have and want" },
