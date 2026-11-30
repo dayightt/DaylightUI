@@ -20,10 +20,36 @@ function Pixel.Refresh()
 end
 Pixel.Refresh()
 
+-- Frames that hold a game window shrunk out of sight while it waits (the window
+-- kit's aside holder), keyed to true. A border sized for a pixel at that scale
+-- came back hundreds of pixels thick once the window was handed back to the
+-- game at its real size, so a frame inside one measures pixels as if the
+-- holder weren't there.
+Pixel.holders = setmetatable({}, { __mode = "k" })
+Pixel.HELD_BELOW = 0.05 -- no real window draws this small; only then are the holders looked for
+
+function Pixel.Holder(frame) Pixel.holders[frame] = true end
+
+local function unheld(frame, es)
+    local f, depth = frame, 0
+    while f and depth < 40 do
+        if Pixel.holders[f] then
+            local s = f:GetScale()
+            if type(s) == "number" and s > 0 then return es / s end
+            return es
+        end
+        f = f.GetParent and f:GetParent()
+        depth = depth + 1
+    end
+    return es
+end
+
 -- One physical pixel in frame's coordinate space.
 function Pixel.Unit(frame)
-    local es = (frame or UIParent):GetEffectiveScale()
+    frame = frame or UIParent
+    local es = frame:GetEffectiveScale()
     if not es or es <= 0 then es = 1 end
+    if es < Pixel.HELD_BELOW then es = unheld(frame, es) end
     return Pixel.perfect / es
 end
 

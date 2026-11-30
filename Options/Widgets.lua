@@ -700,25 +700,34 @@ end
 -- frame makes no new tables.
 local cutA, cutB = { 0, 0, 0 }, { 0, 0, 0 }
 local function glowPiece(b, side, p0, p1, a0, a1, c0, c1)
+    local T, L = b.glowThick, b.glowLen[side]
+    local q0, q1 = p0, p1
     -- A strip stops where a rounded corner's curve begins: a straight strip there
     -- would draw the corner square, outside the shape it runs round.
     if b.glowRound then
         local tl, tr, br, bl = glowRound(b)
         local from = side == 1 and tl or side == 2 and tr or side == 3 and br or bl
         local to = side == 1 and tr or side == 2 and br or side == 3 and bl or tl
-        local T, L = b.glowThick, b.glowLen[side]
-        local q0 = from > 0 and math.max(p0, T + from) or p0
-        local q1 = to > 0 and math.min(p1, L - T - to) or p1
+        if from > 0 then q0 = math.max(q0, T + from) end
+        if to > 0 then q1 = math.min(q1, L - T - to) end
+    end
+    -- The top and bottom strips cover the corners, so a side strip stops a
+    -- strip's width short of them: the lights are added together, and both
+    -- strips there drew a brighter square in each corner.
+    if (side == 2 or side == 4) and b.glowH and b.glowH > 0 then
+        local trim = T * L / b.glowH
+        q0, q1 = math.max(q0, trim), math.min(q1, L - trim)
+    end
+    if q0 ~= p0 or q1 ~= p1 then
         if q1 - q0 < 0.5 then return end
-        if q0 ~= p0 or q1 ~= p1 then
-            local f0, f1 = (q0 - p0) / (p1 - p0), (q1 - p0) / (p1 - p0)
-            for k = 1, 3 do
-                cutA[k] = c0[k] + (c1[k] - c0[k]) * f0
-                cutB[k] = c0[k] + (c1[k] - c0[k]) * f1
-            end
-            a0, a1 = a0 + (a1 - a0) * f0, a0 + (a1 - a0) * f1
-            c0, c1, p0, p1 = cutA, cutB, q0, q1
+        local f0, f1 = (q0 - p0) / (p1 - p0), (q1 - p0) / (p1 - p0)
+        for k = 1, 3 do
+            local from, to = c0[k], c1[k]
+            cutA[k] = from + (to - from) * f0
+            cutB[k] = from + (to - from) * f1
         end
+        a0, a1 = a0 + (a1 - a0) * f0, a0 + (a1 - a0) * f1
+        c0, c1, p0, p1 = cutA, cutB, q0, q1
     end
     if p1 - p0 < 0.5 or (a0 <= 0.01 and a1 <= 0.01) then return end
     local tex = glowTex(b, b.glowStrips)

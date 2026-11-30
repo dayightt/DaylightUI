@@ -246,6 +246,27 @@ T.test("windows: an aside window lent to the game and taken back", function()
     T.eq(game:GetParent(), F.aside)
     T.eq(hides, 0, "taking it back never hid it")
 end)
+
+-- Beast Training opened with its borders hundreds of pixels thick after a
+-- style change (a minimized game restored) while it waited under the holder.
+T.test("windows: borders laid out under the aside holder keep their real pixel size when lent", function()
+    local DUI = stub.Load()
+    local F, Style, Pixel = DUI.Win.Followers, DUI.Style, DUI.Pixel
+    local game = CreateFrame("Frame", "TestAsidePixels", UIParent)
+    game:SetSize(300, 200)
+    local px = Pixel.Px(game, 1)
+    local s = Style.Shell(game, { window = true })
+    local radius = s.radius
+    T.truthy(type(radius) == "number" and radius > 0 and radius < 40)
+    game:Hide()
+    local def = DUI.Win.Follow({ key = "asidepx", frames = { w = function() return game end }, aside = { w = true } })
+    T.eq(game:GetParent(), F.aside)
+    T.near(Pixel.Px(game, 1), px, 1e-6, "a pixel is measured at the scale it will show at")
+    Style.RepaintAll()
+    game:Show(); F.Tick()
+    T.eq(F.Lend(def, "w"), true)
+    T.near(s.radius, radius, 1e-6, "the corner kept its size")
+end)
 T.test("windows: header tabs: the picked one lit, a click picks and tells, the title stops short of them", function()
     local DUI = stub.Load()
     local Win = DUI.Win
@@ -521,6 +542,38 @@ T.test("windows: the main action's glow circles while shown and rests when off",
     DUI:Set("general", "motion", false)
     main.RefreshGlow()
     T.eq(main.glowDriver:IsShown(), false, "motion off snaps everything still")
+end)
+
+T.test("windows: a glow's edge strips never overlap in the corners", function()
+    -- The strips are added light: two of them on one corner drew a brighter
+    -- square there (the missing buffs' Breathing glow, seen in game).
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    local host = CreateFrame("Frame", nil, UIParent)
+    host:SetSize(40, 40)
+    W.GlowAround(host, true, { style = "breathe", frame = host, scale = { size = 0.7, thick = 0.08 } })
+    local d = host.glowDriver
+    T.truthy(d, "the glow is made")
+    local md = DUI.Motion.Driver()
+    if md then for _ = 1, 5 do stub.RunOnUpdate(md, 0.1) end end
+    d.__scripts.OnUpdate(d, 0.7)
+    local boxes = {}
+    for _, s in ipairs(host.glowStrips) do
+        if s:IsShown() then
+            local _, _, _, x, y = s:GetPoint(1)
+            local w, h = s:GetSize()
+            boxes[#boxes + 1] = { x, y, w, h }
+        end
+    end
+    T.eq(#boxes, 4, "all four edges lit")
+    for i = 1, #boxes do
+        for j = i + 1, #boxes do
+            local a, c = boxes[i], boxes[j]
+            local ox = math.min(a[1] + a[3], c[1] + c[3]) - math.max(a[1], c[1])
+            local oy = math.min(a[2], c[2]) - math.max(a[2] - a[4], c[2] - c[4])
+            T.truthy(ox <= 0.01 or oy <= 0.01, "strips " .. i .. " and " .. j .. " overlap")
+        end
+    end
 end)
 
 T.test("windows: keys are ours only out of combat, and every other key goes on", function()

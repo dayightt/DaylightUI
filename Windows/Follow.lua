@@ -47,6 +47,7 @@ Follow.aside:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
 Follow.aside:SetAlpha(0)
 Follow.aside:SetScale(Follow.ASIDE_SCALE)
 Follow.aside:EnableMouse(false)
+DUI.Pixel.Holder(Follow.aside)
 Follow.GAP = 20   -- space between the window and the next game window
 Follow.AWAY = 10000    -- offsets this large mean the window was moved off screen on purpose
 Follow.SHRUNK = 0.01   -- scales below this mean the window was shrunk away
