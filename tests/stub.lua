@@ -4307,6 +4307,16 @@ function stub.Reset()
     stub.reloaded = nil
     _G.ReloadUI = function() stub.reloaded = true end
     stub.inGroup, stub.inRaid, stub.groupSize = false, false, nil
+    -- Your PvP flag's countdown: stub.pvpTimer = milliseconds left, nil while
+    -- it isn't running (GetPVPTimer answers milliseconds, as the game's player
+    -- frame reads it). Changing it doesn't fire PVP_TIMER_UPDATE by itself.
+    stub.pvpTimer = nil
+    _G.IsPVPTimerRunning = function() return stub.pvpTimer ~= nil end
+    _G.GetPVPTimer = function() return stub.pvpTimer or 0 end
+    _G.UnitIsPVPFreeForAll = function(u)
+        needUnit(u, "UnitIsPVPFreeForAll", "local result = UnitIsPVPFreeForAll(unit)")
+        local x = U(u); return x ~= nil and x.ffa == true
+    end
     -- Where the player is (stub.SetInstance). nil = the open world.
     stub.instance = nil
     _G.IsInInstance = function() local k = stub.instance or "none"; return k ~= "none", k end

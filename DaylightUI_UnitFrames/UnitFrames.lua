@@ -3988,6 +3988,13 @@ function UF.CreateStatus(f)
     st.icons.level:SetVertexColor(m[1], m[2], m[3], 1)
     local n = UF.PVP_NEUTRAL
     st.icons.pvp:SetVertexColor(n[1], n[2], n[3], 1)
+    -- Your PvP flag's countdown under the crossed swords, like the game's own
+    -- player frame shows once the flag is on its way off (UF.UpdatePvPTimer).
+    if f.spec.unit == "player" then
+        st.pvpTimer = Style.Text(st, Style.SIZE.tiny, "CENTER", UF.MediaOf(f.spec).fonts.name)
+        st.pvpTimer:SetPoint("TOP", st.icons.pvp, "BOTTOM", 0, 2)
+        st.pvpTimer:Hide()
+    end
     -- Units too high to show a level get a skull in the badge instead.
     st.skull = st:CreateTexture(nil, "OVERLAY")
     st.skull:SetTexture(DUI.MEDIA .. "status-skull.png")
@@ -4157,6 +4164,40 @@ local function plain(fn, ...)
     return v
 end
 
+-- The PvP flag's countdown: the game's player frame starts it from GetPVPTimer
+-- (milliseconds left) on PVP_TIMER_UPDATE and at login, and shows it only
+-- while the flag icon is up. A quarter-second ticker runs only while it counts.
+local function pvpTick(f)
+    local st = f.status
+    local fs = st.pvpTimer
+    local left = st.pvpEnd and st.pvpEnd - GetTime()
+    if not left or left <= 0 then
+        st.pvpEnd = nil
+        if st.pvpTicker then st.pvpTicker:Cancel(); st.pvpTicker = nil end
+        if fs:IsShown() then DUI.Motion.AlphaTo(fs, 0, DUI.Motion.FAST, true) end
+        return
+    end
+    local s = math.floor(left)
+    if type(SecondsToTimeAbbrev) == "function" then
+        fs:SetFormattedText(SecondsToTimeAbbrev(s))
+    else
+        fs:SetFormattedText("%d", s)
+    end
+    Style.InkText(fs, "pop")
+    if not st.pvpTicker then
+        DUI.Motion.AlphaTo(fs, 1, DUI.Motion.FAST, true)
+        st.pvpTicker = C_Timer.NewTicker(0.25, function() pvpTick(f) end)
+    end
+end
+
+function UF.UpdatePvPTimer(f)
+    local st = f and f.status
+    if not (st and st.pvpTimer) then return end
+    local left = st.pvpOn and plainFlag(IsPVPTimerRunning) and plain(GetPVPTimer)
+    st.pvpEnd = (type(left) == "number" and left > 0) and GetTime() + left / 1000 or nil
+    pvpTick(f)
+end
+
 -- sample: a test mode unit { level, leader, pvp } instead of the real one.
 -- A status icon appearing or disappearing eases (NORMAL) when the same unit's
 -- state changed (animate: resting, a new leader, the PvP flag), and changes
@@ -4175,6 +4216,8 @@ function UF.UpdateStatus(f, sample, animate)
         for _, t in pairs(st.icons) do t:Hide() end
         st.skull:Hide()
         st.levelText:Hide()
+        st.pvpOn = false
+        UF.UpdatePvPTimer(f)
         return
     end
     local u = f.unitToken
@@ -4198,6 +4241,12 @@ function UF.UpdateStatus(f, sample, animate)
     if f.showPvP and pvp then
         local c = (faction and UF.PVP_COLORS[faction]) or UF.PVP_NEUTRAL
         st.icons.pvp:SetVertexColor(c[1], c[2], c[3], 1)
+    end
+    if st.pvpTimer then
+        -- The game shows no countdown with a free-for-all flag or a sample.
+        st.pvpOn = (f.showPvP and pvp and not sample and u == "player"
+            and not plainFlag(UnitIsPVPFreeForAll, u)) or false
+        UF.UpdatePvPTimer(f)
     end
     -- Level: yours in white, anyone else's by how hard they'd be for you.
     local level

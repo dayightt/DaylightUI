@@ -703,6 +703,8 @@ local function registerEvents()
         end
         later(status)
     end)
+    -- Your PvP flag's countdown started, stopped or was reset.
+    DUI.RegisterEvent("PVP_TIMER_UPDATE", function() UF.UpdatePvPTimer(ns.frames.player) end)
     -- Role icons: someone picked a role, or the roster changed who's there.
     local function roles()
         for _, f in pairs(ns.frames) do

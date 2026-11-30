@@ -2842,3 +2842,44 @@ T.test("frame angle: raid tiles at their own angle nest by it", function()
     local spec = { unit = "raid1", slant = "right", group = true }
     T.eq(ns.Group.NestCut(cfg, spec), DaylightUI.Pixel.Snap(UIParent, 40 * 0.5))
 end)
+
+-- The game's player frame counts the PvP flag down under its icon once the
+-- flag is on its way off (after guards flag you, say). Daylight UI kept the
+-- icon and dropped the countdown.
+T.test("the player frame counts down the PvP flag's timer like the game's own", function()
+    local _, ns = stub.Load({ module = true })
+    stub.RunTimers()
+    local f = ns.frames.player
+    stub.units.player = stub.units.player or { name = "X", isPlayer = true, class = "MAGE" }
+    stub.units.player.pvp, stub.units.player.faction = true, "Horde"
+    stub.FireEvent("UNIT_FACTION", "player")
+    stub.RunTimers()
+    local fs = f.status.pvpTimer
+    T.truthy(fs, "the player frame has a countdown")
+    T.falsy(fs:IsShown(), "no countdown while the flag stays on")
+    -- The flag starts running out: 87 seconds left.
+    stub.pvpTimer = 87000
+    stub.FireEvent("PVP_TIMER_UPDATE", "player")
+    T.truthy(fs:IsShown(), "shown once the timer runs")
+    T.eq(fs:GetText(), "87")
+    stub.Advance(10)
+    stub.RunTickers()
+    T.eq(fs:GetText(), "77", "counts down on its own")
+    -- Attacking again stops the timer: the flag stays on.
+    stub.pvpTimer = nil
+    stub.FireEvent("PVP_TIMER_UPDATE", "player")
+    T.isnil(f.status.pvpTicker, "nothing ticks while the timer isn't running")
+    -- Runs out on its own.
+    stub.pvpTimer = 5000
+    stub.FireEvent("PVP_TIMER_UPDATE", "player")
+    stub.Advance(6)
+    stub.RunTickers()
+    T.isnil(f.status.pvpTicker, "stops when it reaches zero")
+    -- No countdown under a free-for-all flag, as in the game.
+    stub.units.player.ffa = true
+    stub.pvpTimer = 60000
+    stub.FireEvent("UNIT_FACTION", "player")
+    stub.RunTimers()
+    T.isnil(f.status.pvpEnd, "free-for-all: no countdown")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
