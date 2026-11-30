@@ -3,6 +3,7 @@ local _, DUI = ...
 DUI.AddLanguage("ruRU", function(L)
 
 -- Machine draft below this line: not yet checked by a native speaker.
+L["Signals"] = "Сигналы"
 L["A crown on the party leader's frame. It rides with the name tab or portrait until you pick a spot for it."] = "Корона на рамке лидера группы. Следует за вкладкой имени или портретом, пока вы не выберете ему место."
 L["Adds a chat tab, or a combat log tab."] = "Добавляет вкладку чата или вкладку журнала боя."
 L["Alerts and timers"] = "Оповещения и таймеры"

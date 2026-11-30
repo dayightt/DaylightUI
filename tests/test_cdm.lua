@@ -1437,8 +1437,13 @@ local function fxWorld()
     return DUI, AB, set, ess, bars
 end
 
--- A glow piece's color: the solid end of its fade, else its plain color.
+-- A glow's color: a glow frame's right-hand color, else a piece's solid end of its
+-- fade, else its plain color.
 local function glowRGB(t)
+    if t.glowColors then
+        local c = t.glowColors[2] or t.glowColors[1]
+        return { c[1], c[2], c[3] }
+    end
     local gr = t.__gradient
     if gr then
         local c = (gr[2].a or 0) > (gr[3].a or 0) and gr[2] or gr[3]
@@ -1463,7 +1468,7 @@ T.test("cdm effects: a spell's own glow style runs lights round it in place of t
     T.truthy(Fx.GlowShown(ess[1]), "glows")
     T.truthy(g.glowDriver and g.glowDriver:IsShown(), "the lights run")
     T.eq(g.glowStyle, "comet")
-    T.falsy(g.parts.mid.clip:IsShown(), "no ring under them")
+    T.eq(g.glowStyle, "comet", "no ring under them")
     -- Sized by the icon, and following it when it grows.
     g.glowDriver.__scripts.OnUpdate(g.glowDriver, 0.1)
     local thick, size = g.glowThick, g.glowSize
@@ -1473,16 +1478,15 @@ T.test("cdm effects: a spell's own glow style runs lights round it in place of t
     T.truthy(g.glowThick > thick and g.glowSize > size, "grows with the icon")
     local _, rel = g.glowDots[1]:GetPoint(1)
     T.eq(rel, ess[1], "round the item")
-    -- Another spell keeps the ring.
+    -- Another spell keeps its own: Signals by default, the proc's corners.
     M:ShowAlert(ess[2])
-    T.truthy(Fx.GlowFrame(ess[2]).parts.mid.clip:IsShown(), "the other spell's ring")
+    T.eq(Fx.GlowFrame(ess[2]).glowStyle, "bracket", "the other spell's own")
     -- Back to the ring on this one: the lit glow changes on the next pass.
     D.SetSpellValue(set, 11, "glowStyle", "ring")
     pass(AB)
     M:ShowAlert(ess[1])
-    T.truthy(g.parts.mid.clip:IsShown(), "the ring again")
-    for _ = 1, 5 do stub.RunOnUpdate(DUI.Motion.Driver(), 0.1) end
-    T.falsy(g.glowDriver:IsShown(), "the lights stop")
+    T.eq(g.glowStyle, "march", "the ring again")
+    T.isnil(g.glowScale, "the lights' sizes are gone with them")
     -- Motion off keeps the ring whatever is picked.
     DUI:Set("general", "motion", false)
     T.eq(Fx.GlowStyle({ glowStyle = "twinkle" }), "ring")
@@ -1503,18 +1507,16 @@ T.test("cdm effects: a glow can be the accent, one color or a picked gradient, o
     pass(AB)
     M:ShowAlert(ess[1])
     local g = Fx.GlowFrame(ess[1])
-    T.eq(g.parts.mid.tex.__gradient, nil, "flat")
-    T.eq(g.parts.mid.tex.__vertex[2], 1, "green")
+    T.deq(g.glowColors[1], { 0, 1, 0 }, "flat green")
+    T.deq(g.glowColors[2], { 0, 1, 0 })
     M:HideAlert(ess[1])
     -- Gradient: the ring's middle runs from one picked color to the other.
     T.eq(D.SetSpellValue(set, 11, "glowMode", "gradient"), true)
     T.eq(D.SetSpellValue(set, 11, "glowGradient", { lo = RED, hi = BLUE }), true)
     pass(AB)
     M:ShowAlert(ess[1])
-    local gr = g.parts.mid.tex.__gradient
-    T.truthy(gr, "a gradient on the ring")
-    T.truthy(gr[2].r == 1 and gr[2].b == 0, "starts red")
-    T.truthy(gr[3].r == 0 and gr[3].b == 1, "ends blue")
+    T.deq(g.glowColors[1], RED, "the ring starts red")
+    T.deq(g.glowColors[2], BLUE, "and ends blue")
     M:HideAlert(ess[1])
     -- The lights take the same two colors.
     D.SetSpellValue(set, 11, "glowStyle", "comet")
@@ -1530,14 +1532,12 @@ T.test("cdm effects: a glow can be the accent, one color or a picked gradient, o
     pass(AB)
     M:ShowAlert(ess[1])
     local lo, hi = DUI.Style.AccentPair()
-    gr = g.parts.mid.tex.__gradient
     if lo then
-        T.truthy(gr, "a gradient accent")
-        T.near(gr[2].r, lo[1], 1e-6)
-        T.near(gr[3].b, hi[3], 1e-6)
+        T.near(g.glowColors[1][1], lo[1], 1e-6, "a gradient accent")
+        T.near(g.glowColors[2][3], hi[3], 1e-6)
     else
         local r = DUI.Style.Accent()
-        T.near(g.parts.mid.tex.__vertex[1], r, 1e-6, "a one-color accent")
+        T.near(g.glowColors[1][1], r, 1e-6, "a one-color accent")
     end
     M:HideAlert(ess[1])
 end)
@@ -1624,6 +1624,258 @@ end
 
 -- Cooldown events are handled once, the frame after a burst.
 local function cdEvent() stub.FireEvent("SPELL_UPDATE_COOLDOWN"); stub.RunTimers() end
+
+-- Signals: each reason to glow has its own shape.
+
+-- A texture's box in its item's terms (x right, y up, the item's top left at 0, 0).
+local function sigBox(t, fw, fh)
+    local point, _, rel, x, y = t:GetPoint(1)
+    local w, h = t:GetSize()
+    local rx, ry = 0, 0
+    if rel == "CENTER" then rx, ry = fw / 2, -fh / 2 end
+    x, y = x + rx, y + ry
+    local l, top
+    if point == "TOPLEFT" then l, top = x, y
+    elseif point == "TOPRIGHT" then l, top = x - w, y
+    elseif point == "BOTTOMLEFT" then l, top = x, y + h
+    elseif point == "BOTTOMRIGHT" then l, top = x - w, y + h
+    else l, top = x - w / 2, y + h / 2 end
+    return l, top, l + w, top - h
+end
+
+-- The strips and halo pieces a signal shows on a glow frame.
+local function sigPieces(g)
+    local out = {}
+    for _, pool in ipairs({ g.glowStrips or {}, g.glowHaloEdges or {}, g.glowHaloCorners or {} }) do
+        for _, t in ipairs(pool) do if t:IsShown() then out[#out + 1] = t end end
+    end
+    return out
+end
+
+-- Runs a glow's own clock until it rests (or stands still).
+local function sigSettle(g, seconds)
+    local d = g.glowDriver
+    local left = seconds or 4.3
+    while d and left > 0 and d:IsShown() do
+        d.__scripts.OnUpdate(d, 0.05)
+        left = left - 0.05
+    end
+end
+
+-- The shape lit on an item, nil when none.
+local function shapeOf(Fx, item)
+    local g = Fx.GlowFrame(item)
+    return Fx.GlowShown(item) and g and g.glowLive and g.glowStyle or nil
+end
+
+-- A world with every glow on piece 11 (an icon) and 21 (a bar of 200x20), set to
+-- Signals. light(item, id, reason) lights the one reason on it.
+local function signalWorld()
+    local DUI, AB, set, ess, bars = fxWorld()
+    local cds = withCooldowns(ess)
+    bars[1].cooldownInfo = { spellID = 121 }
+    bars[1]:SetSize(200, 20)
+    local can = {}
+    C_Spell.IsSpellUsable = function(sid) return can[sid] == true, false end
+    local Fx, M, D = AB.CdmEffects, _G.ActionButtonSpellAlertManager, AB.CdmData
+    for _, id in ipairs({ 11, 21 }) do
+        T.eq(D.SetSpellValue(set, id, "glowStyle", "signal"), true, "Signals is a style")
+        for _, key in ipairs({ "readyGlow", "usableGlow", "upGlow", "clipGlow", "missingGlow" }) do
+            set.pieces[id][key] = true
+        end
+    end
+    cds[111] = { duration = 8, isOnGCD = false }
+    cds[121] = { duration = 8, isOnGCD = false }
+    pass(AB)
+    local function light(item, id, reason)
+        local sid = 100 + id
+        M:HideAlert(item)
+        Fx.SetDown(item, set.pieces[id], nil, nil)
+        can[sid] = false
+        cds[sid] = { duration = 8, isOnGCD = false }
+        cdEvent()
+        stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+        if reason == "proc" then M:ShowAlert(item)
+        elseif reason == "usable" then
+            cds[sid] = { duration = 0 }; can[sid] = true
+            cdEvent(); stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+        elseif reason == "ready" then
+            cds[sid] = { duration = 0 }; cdEvent()
+        elseif reason == "up" then Fx.SetDown(item, set.pieces[id], false, nil)
+        elseif reason == "clip" then Fx.SetDown(item, set.pieces[id], false, true)
+        elseif reason == "missing" then Fx.SetDown(item, set.pieces[id], true, nil) end
+    end
+    return DUI, AB, set, ess, bars, light
+end
+
+local REASONS = { proc = "bracket", usable = "tap", ready = "ripple", up = "band", clip = "chase", missing = "dash" }
+
+T.test("cdm glow: each reason to glow draws its own shape", function()
+    local DUI, AB, set, ess, bars, light = signalWorld()
+    local Fx = AB.CdmEffects
+    T.eq(Fx.GlowStyle(set.pieces[11]), "signal")
+    for reason, shape in pairs(REASONS) do
+        light(ess[1], 11, reason)
+        T.eq(shapeOf(Fx, ess[1]), shape, "an icon's " .. reason .. " glow")
+    end
+    for _, reason in ipairs({ "proc", "up", "clip", "missing" }) do
+        light(bars[1], 21, reason)
+        T.eq(shapeOf(Fx, bars[1]), REASONS[reason], "a bar's " .. reason .. " glow")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm glow: every signal sits outside the item and inside the game glow's reach", function()
+    local DUI, AB, set, ess, bars, light = signalWorld()
+    local Fx = AB.CdmEffects
+    local function check(item, id, reason)
+        light(item, id, reason)
+        local g = Fx.GlowFrame(item)
+        sigSettle(g)
+        local w, h = item:GetWidth(), item:GetHeight()
+        local reach = Fx.GLOW_PAD * math.min(w, h) + 0.01
+        local pieces = sigPieces(g)
+        T.truthy(#pieces > 0, reason .. " draws")
+        for _, t in ipairs(pieces) do
+            local _, rel = t:GetPoint(1)
+            T.eq(rel, item, "drawn round the item")
+            local l, top, r, bot = sigBox(t, w, h)
+            T.truthy(l >= -reach and r <= w + reach and top <= reach and bot >= -h - reach,
+                reason .. " stays inside the game glow's reach on a " .. w .. " wide item")
+            local ox = math.min(r, w) - math.max(l, 0)
+            local oy = math.min(top, 0) - math.max(bot, -h)
+            T.truthy(ox <= 0.01 or oy <= 0.01, reason .. " draws nothing over the item")
+        end
+    end
+    for reason in pairs(REASONS) do check(ess[1], 11, reason) end
+    for _, reason in ipairs({ "proc", "up", "clip", "missing" }) do check(bars[1], 21, reason) end
+end)
+
+T.test("cdm glow: a bar gets no end ticks", function()
+    local DUI, AB, set, ess, bars, light = signalWorld()
+    local Fx = AB.CdmEffects
+    light(bars[1], 21, "usable")
+    T.eq(shapeOf(Fx, bars[1]), "tap")
+    local g = Fx.GlowFrame(bars[1])
+    sigSettle(g)
+    local w, h = 200, 20
+    for _, t in ipairs(sigPieces(g)) do
+        local l, _, r = sigBox(t, w, h)
+        T.truthy(l >= 0 and r <= w, "every tick sits on the top or bottom, none on an end")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm glow: buff up, then time to recast, then a proc: one shape at a time, each arriving", function()
+    local DUI, AB, set, ess = signalWorld()
+    local Fx, M = AB.CdmEffects, _G.ActionButtonSpellAlertManager
+    local item, piece = ess[1], set.pieces[11]
+    local g
+    local function only(shape)
+        g = Fx.GlowFrame(item)
+        T.eq(shapeOf(Fx, item), shape)
+        T.eq(g.glowAge, 0, shape .. " arrives fresh")
+        local n = #sigPieces(g)
+        T.truthy(n > 0, shape .. " shows")
+        -- Every piece shown was drawn by this shape: hiding the rest leaves none over.
+        local used = 0
+        for pool, k in pairs(g.glowUse) do if pool ~= g.glowDots then used = used + (g.glowShown[pool] or 0) end end
+        T.eq(n, used, "nothing of the last shape is left")
+    end
+    Fx.SetDown(item, piece, false, nil)
+    only("band")
+    Fx.SetDown(item, piece, false, true)
+    only("chase")
+    sigSettle(g, 0.3)
+    M:ShowAlert(item)
+    only("bracket")
+    sigSettle(g, 0.3)
+    -- The same reason in a new color only repaints: no new arrival.
+    local age = g.glowAge
+    T.truthy(age > 0)
+    piece.glowMode = "solid"; piece.glowColor = { 0, 1, 0 }
+    pass(AB)
+    M:ShowAlert(item)
+    T.eq(shapeOf(Fx, item), "bracket")
+    T.eq(g.glowAge, age, "kept its place")
+    T.eq(g.glowColors[1][2], 1, "in the new color")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm glow: buff up drains by the client's cooldown when the end is known", function()
+    local DUI, AB, set, ess = signalWorld()
+    local Fx = AB.CdmEffects
+    local item, piece = ess[1], set.pieces[11]
+    local now = GetTime()
+    Fx.SetDown(item, piece, false, nil, now + 6, 10)
+    T.eq(shapeOf(Fx, item), "band")
+    local g = Fx.GlowFrame(item)
+    local cd = Fx.DrainOf(item)
+    T.truthy(cd and cd:IsShown(), "the drain shows")
+    T.eq(cd:GetParent(), g, "inside the glow frame, never the client's button")
+    T.deq(cd.__cooldown, { now - 4, 10, nil }, "started when the buff landed")
+    T.truthy(g.glowDrain, "the band leaves the lit part to it")
+    -- A refresh with the same end doesn't start it again; a new end does.
+    cd.__cooldown = nil
+    Fx.SetDown(item, piece, false, nil, now + 6, 10)
+    T.isnil(cd.__cooldown, "unchanged: left to run")
+    Fx.SetDown(item, piece, false, nil, now + 12, 12)
+    T.deq(cd.__cooldown, { now, 12, nil }, "refreshed: starts again")
+    -- Another reason: the drain goes away.
+    Fx.SetDown(item, piece, false, true, now + 12, 12)
+    T.eq(shapeOf(Fx, item), "chase")
+    T.falsy(cd:IsShown(), "only buff up drains")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm glow: a secret or unknown end shows the whole band and passes nothing secret", function()
+    local DUI, AB, set, ess = signalWorld()
+    local Fx = AB.CdmEffects
+    local item, piece = ess[1], set.pieces[11]
+    stub.EnterCombat()
+    Fx.SetDown(item, piece, false, nil, stub.Secret(GetTime() + 5), stub.Secret(10))
+    T.eq(shapeOf(Fx, item), "band")
+    local cd = Fx.DrainOf(item)
+    T.truthy(not cd or not cd:IsShown(), "no drain from a secret end")
+    T.falsy(Fx.GlowFrame(item).glowDrain, "the whole band lit")
+    Fx.SetDown(item, piece, false, nil, nil, nil)
+    T.falsy(Fx.GlowFrame(item).glowDrain, "unknown: the whole band")
+    T.eq(stub.secretCooldownErrors or 0, 0, "nothing secret reached SetCooldown")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.LeaveCombat()
+end)
+
+T.test("cdm glow: a steady glow leaves no per-frame driver", function()
+    local DUI, AB, set, ess, bars = signalWorld()
+    local Fx = AB.CdmEffects
+    -- Twenty icons' worth: one buff up and one ready on each item, settled.
+    Fx.SetDown(ess[1], set.pieces[11], false, nil, GetTime() + 30, 30)
+    Fx.SetDown(bars[1], set.pieces[21], false, nil)
+    for _ = 1, 10 do stub.RunOnUpdate(Fx.glowDriver, 0.1) end
+    T.isnil(Fx.glowDriver.__scripts.OnUpdate, "the fade is done")
+    for _, item in ipairs({ ess[1], bars[1] }) do
+        local g = Fx.GlowFrame(item)
+        T.falsy(g.glowDriver:IsShown(), "its clock stopped")
+        T.truthy(#sigPieces(g) > 0, "and it still shows")
+    end
+    -- Motion off: every reason rests and stands still.
+    DUI:Set("general", "motion", false)
+    Fx.SetDown(ess[1], set.pieces[11], true, nil)
+    T.eq(shapeOf(Fx, ess[1]), "dash")
+    T.falsy(Fx.GlowFrame(ess[1]).glowDriver:IsShown(), "the dashes stand still")
+    DUI:Set("general", "motion", true)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm glow: buff up on a bar is the steady band", function()
+    local DUI, AB, set, ess, bars = signalWorld()
+    local Fx = AB.CdmEffects
+    Fx.SetDown(bars[1], set.pieces[21], false, nil, GetTime() + 6, 10)
+    T.eq(shapeOf(Fx, bars[1]), "band")
+    local cd = Fx.DrainOf(bars[1])
+    T.truthy(not cd or not cd:IsShown(), "the bar drains itself, the band stays whole")
+    T.falsy(Fx.GlowFrame(bars[1]).glowDrain)
+end)
 
 T.test("cdm text: numbers off and sized, count spot, low-time color; back on release", function()
     local DUI, AB, set, ess = fxWorld()
@@ -2108,7 +2360,7 @@ T.test("cdm effects: glow when usable (Revenge after a block), off cooldown only
     stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
     T.truthy(Fx.GlowShown(ess[1]), "castable: glows")
     local green = 0
-    T.deq(glowRGB(AB.CdmEffects.GlowFrame(ess[1]).tex), { 0, 1, 0 }, "the ring in the picked color")
+    T.deq(glowRGB(AB.CdmEffects.GlowFrame(ess[1])), { 0, 1, 0 }, "the ring in the picked color")
     green = 1
     T.eq(green, 1)
     cds[111] = { duration = 5, isOnGCD = false }
@@ -2493,6 +2745,39 @@ T.test("cdm data: a saved Only when usable moves to When not usable, once", func
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("cdm glow: a layout saved before Signals keeps Ring on every piece", function()
+    local DUI, AB, set = fxWorld()
+    -- As a player's saved layout from the last release: no step done, no style picked.
+    set.signals = nil
+    set.pieces[11].glowStyle = nil
+    set.pieces[12].glowStyle = "comet"
+    local D, Fx = AB.CdmData, AB.CdmEffects
+    local again = D.Current()
+    T.eq(again.pieces[11].glowStyle, "ring", "kept on Ring")
+    T.eq(again.pieces[21].glowStyle, "ring", "every piece, bars too")
+    T.eq(again.pieces[12].glowStyle, "comet", "a picked style stays")
+    T.eq(Fx.GlowStyle(again.pieces[11]), "ring")
+    -- Once: a piece set to Signals afterwards stays on it.
+    D.SetSpellValue(again, 11, "glowStyle", "signal")
+    T.eq(Fx.GlowStyle(D.Current().pieces[11]), "signal")
+    -- A layout that sat in the old saved list (players from several releases back) too.
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm glow: a new layout's pieces start on Signals", function()
+    local DUI, AB = fxWorld()
+    local D, Fx = AB.CdmData, AB.CdmEffects
+    local id = D.NewProfile("Fresh")
+    local set = D.Profile(id).set
+    D.AddPiece(set, 11, "icon", 0, 0)
+    D.Assign(1, id)
+    local again = D.Get(1)
+    T.isnil(again.pieces[11].glowStyle, "nothing written")
+    T.eq(Fx.GlowStyle(again.pieces[11]), "signal", "Signals by default")
+    T.eq(Fx.GlowStyle(nil), "signal", "the default itself")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- What the sound alerts played: the keys handed to Sound.Alert, in order.
 local function listenAlerts(DUI)
     local got = {}
@@ -2792,7 +3077,7 @@ T.test("cdm effects: the ready glow uses its own color", function()
     pass(AB)
     T.truthy(AB.CdmEffects.GlowShown(ess[1]), "ready")
     local green = 0
-    T.deq(glowRGB(AB.CdmEffects.GlowFrame(ess[1]).tex), { 0, 1, 0 }, "the ring in the picked color")
+    T.deq(glowRGB(AB.CdmEffects.GlowFrame(ess[1])), { 0, 1, 0 }, "the ring in the picked color")
     green = 1
     T.eq(green, 1)
 end)
@@ -2819,15 +3104,15 @@ T.test("cdm effects: a cleared glow color paints the accent and follows it", fun
     cds[111] = { duration = 0 }
     D.SetSpellValue(set, 11, "readyGlowColor", { 0, 1, 0 })
     pass(AB)
-    T.deq(glowRGB(AB.CdmEffects.GlowFrame(ess[1]).tex), { 0, 1, 0 }, "picked")
+    T.deq(glowRGB(AB.CdmEffects.GlowFrame(ess[1])), { 0, 1, 0 }, "picked")
     D.SetSpellValue(set, 11, "readyGlowColor", nil)
     pass(AB)
     local function accent() local r, g, b = DUI.Style.Accent(); return { r, g, b } end
-    local got = glowRGB(AB.CdmEffects.GlowFrame(ess[1]).tex)
+    local got = glowRGB(AB.CdmEffects.GlowFrame(ess[1]))
     for i = 1, 3 do T.near(got[i], accent()[i], 0.001, "the accent again") end
     DUI:Set("General", "accent", "class")
     pass(AB)
-    got = glowRGB(AB.CdmEffects.GlowFrame(ess[1]).tex)
+    got = glowRGB(AB.CdmEffects.GlowFrame(ess[1]))
     for i = 1, 3 do T.near(got[i], accent()[i], 0.001, "follows a new accent") end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

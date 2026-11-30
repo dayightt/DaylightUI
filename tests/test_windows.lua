@@ -576,6 +576,123 @@ T.test("windows: a glow's edge strips never overlap in the corners", function()
     end
 end)
 
+-- A texture's box in its frame's terms (x right, y up, the frame's top left at
+-- 0, 0), from its one anchor and its size.
+local function sigBox(t, fw, fh)
+    local point, _, rel, x, y = t:GetPoint(1)
+    local w, h = t:GetSize()
+    local rx, ry = 0, 0
+    if rel == "CENTER" then rx, ry = fw / 2, -fh / 2 end
+    x, y = x + rx, y + ry
+    local l, top
+    if point == "TOPLEFT" then l, top = x, y
+    elseif point == "TOPRIGHT" then l, top = x - w, y
+    elseif point == "BOTTOMLEFT" then l, top = x, y + h
+    elseif point == "BOTTOMRIGHT" then l, top = x - w, y + h
+    else l, top = x - w / 2, y + h / 2 end
+    return l, top, l + w, top - h
+end
+
+-- Every strip and halo piece a signal shows (its soft dots left out: a light's
+-- box is mostly empty).
+local function sigPieces(host)
+    local out = {}
+    for _, pool in ipairs({ host.glowStrips, host.glowHaloEdges, host.glowHaloCorners }) do
+        for _, t in ipairs(pool) do if t:IsShown() then out[#out + 1] = t end end
+    end
+    return out
+end
+
+local function sigRun(host, seconds)
+    local d = host.glowDriver
+    local left = seconds
+    while left > 0 and d:IsShown() do
+        local dt = math.min(0.05, left)
+        d.__scripts.OnUpdate(d, dt)
+        left = left - dt
+    end
+end
+
+T.test("glow signals: each shape draws outside the frame by its share and follows a resize", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    T.truthy(type(W.SIGNALS) == "table", "the signals are shared")
+    for _, key in ipairs({ "bracket", "tap", "ripple", "band", "chase", "dash", "march" }) do
+        T.truthy(type(W.SIGNALS[key]) == "function", key .. " is a signal")
+        local frame = CreateFrame("Frame", nil, UIParent)
+        frame:SetSize(40, 40)
+        local host = {}
+        W.GlowAround(host, true, { style = key, frame = frame, parent = frame, layer = "OVERLAY", sub = 7 })
+        -- 4.3 s in: every arrival over, the ticks tapped in.
+        sigRun(host, 4.3)
+        local function check(size)
+            local pieces = sigPieces(host)
+            T.truthy(#pieces > 0, key .. " draws")
+            local reach = W.SIGNAL_REACH * size + 0.01
+            local far = 0
+            for _, t in ipairs(pieces) do
+                local l, top, r, bot = sigBox(t, size, size)
+                T.truthy(l >= -reach and r <= size + reach and top <= reach and bot >= -size - reach,
+                    key .. " stays inside the game glow's reach")
+                -- Outside the frame: no overlap with its inside.
+                local ox = math.min(r, size) - math.max(l, 0)
+                local oy = math.min(top, 0) - math.max(bot, -size)
+                T.truthy(ox <= 0.01 or oy <= 0.01, key .. " draws nothing over the frame")
+                far = math.max(far, r)
+            end
+            return far
+        end
+        local was = check(40)
+        frame:SetSize(60, 60)
+        local s = host.glowSizer and host.glowSizer.__scripts and host.glowSizer.__scripts.OnSizeChanged
+        if s then s(host.glowSizer) end
+        if host.glowDriver:IsShown() then host.glowDriver.__scripts.OnUpdate(host.glowDriver, 0) end
+        T.truthy(check(60) > was + 10, key .. " follows the frame's new size")
+    end
+end)
+
+T.test("glow signals: a still shape stops its driver and keeps its pieces", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    local frame = CreateFrame("Frame", nil, UIParent)
+    frame:SetSize(36, 36)
+    local host = {}
+    W.GlowAround(host, true, { style = "band", frame = frame, parent = frame })
+    T.eq(host.glowDriver:IsShown(), false, "the band stands still from the start")
+    T.truthy(#sigPieces(host) >= 4, "and keeps its pieces")
+    local ripple = {}
+    W.GlowAround(ripple, true, { style = "ripple", frame = frame, parent = frame })
+    T.eq(ripple.glowDriver:IsShown(), true, "the ripples move")
+    sigRun(ripple, 1)
+    T.eq(ripple.glowDriver:IsShown(), false, "the lit edge left after them stands still")
+    T.truthy(#sigPieces(ripple) >= 4)
+    -- Lit again with nothing changed: no new arrival.
+    W.GlowAround(ripple, true, { style = "ripple", frame = frame, parent = frame })
+    T.eq(ripple.glowDriver:IsShown(), false, "a refresh doesn't restart it")
+    -- Motion off: every signal draws at rest and stands still.
+    DUI:Set("general", "motion", false)
+    for _, key in ipairs({ "bracket", "tap", "chase", "dash", "march" }) do
+        local h = {}
+        W.GlowAround(h, true, { style = key, frame = frame, parent = frame })
+        T.eq(h.glowDriver:IsShown(), false, key .. " stands still with motion off")
+        T.truthy(#sigPieces(h) > 0, key .. " still shows")
+    end
+    DUI:Set("general", "motion", true)
+    -- Switched off: gone.
+    W.GlowAround(host, false)
+    T.eq(#sigPieces(host), 0, "off hides it")
+end)
+
+T.test("glow signals: none of them is in the style menus", function()
+    local DUI = stub.Load()
+    local values = DUI.Motion.GlowChoices("Off")
+    for key in pairs(DUI.Widgets.SIGNALS) do
+        T.isnil(values[key], key .. " isn't a glow style")
+        T.isnil(DUI.Widgets.GLOW_STYLES[key])
+    end
+    T.eq(#DUI.API.GlowStyles(), 5, "the plugin API lists the five lights")
+end)
+
 T.test("windows: keys are ours only out of combat, and every other key goes on", function()
     local DUI = stub.Load()
     local Win = DUI.Win

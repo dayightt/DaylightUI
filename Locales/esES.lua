@@ -5889,6 +5889,8 @@ L["Your windows"] = "Tus ventanas"
 L["new window"] = "ventana nueva"
 
 -- Machine draft below this line: not yet checked by a native speaker.
+L["Signals"] = "Señales"
+L["How this spell glows when its other settings ask for it. Signals gives each reason its own shape: corners for a proc, ticks when usable, ripples when ready, a border that runs down while the buff is up, a comet when it's time to recast, dashes when it's missing. Ring is one marching ring for all of them; the rest are soft lights moving round its edge."] = "Cómo brilla este hechizo cuando sus otros ajustes lo piden. Señales da a cada motivo su propia forma: esquinas para un proc, marcas cuando se puede usar, ondas cuando está listo, un borde que se agota mientras el beneficio está activo, un cometa cuando toca volver a lanzarlo, trazos cuando falta. Anillo es un solo anillo en marcha para todo; el resto son luces suaves que recorren su borde."
 L["A crown on the party leader's frame. It rides with the name tab or portrait until you pick a spot for it."] = "Una corona en el marco del líder del grupo. Va con la pestaña del nombre o el retrato hasta que le elijas un sitio."
 L["Adds a chat tab, or a combat log tab."] = "Añade una pestaña de chat o una del registro de combate."
 L["Alerts and timers"] = "Alertas y temporizadores"
@@ -6919,7 +6921,6 @@ L["How solid the empty part of this frame's power bar is. Lower lets the world s
 L["How strongly the animation shows over the bar's own fill. Lower blends it in softly."] = "Con qué fuerza se ve la animación sobre el relleno propio de la barra. Más bajo la integra suavemente."
 L["How the bar moves. Flow rolls the bar's colors along it; Tide does too and surges with every heal and hit. By power type picks one that suits mana, rage or energy. Needs Motion effects (General > Appearance)."] = "Cómo se mueve la barra. Flujo hace avanzar los colores de la barra por ella; Marea también, y se agita con cada curación y cada golpe. Por tipo de poder elige uno que encaje con maná, ira o energía. Necesita Efectos de movimiento (General > Apariencia)."
 L["How the bar moves. Flow rolls the bar's colors along it; Tide does too and surges with every heal and hit. Needs Motion effects (General > Appearance)."] = "Cómo se mueve la barra. Flujo hace avanzar los colores de la barra por ella; Marea también, y se agita con cada curación y cada golpe. Necesita Efectos de movimiento (General > Apariencia)."
-L["How this spell glows when its other settings ask for it (ready, usable, buff up or missing, time to recast): the game's spell alert ring, or a soft light moving round its edge."] = "Cómo resplandece este hechizo cuando sus otros ajustes lo piden (listo, utilizable, beneficio activo o ausente, hora de volver a lanzarlo): el aro de alerta de hechizo del juego, o una luz suave que recorre su borde."
 L["Lock equipment set items"] = "Bloquear los objetos de los conjuntos de equipo"
 L["Main button glow"] = "Resplandor del botón principal"
 L["Name the new set:"] = "Nombre del conjunto nuevo:"

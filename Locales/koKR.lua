@@ -3,6 +3,7 @@ local _, DUI = ...
 DUI.AddLanguage("koKR", function(L)
 
 -- Machine draft below this line: not yet checked by a native speaker.
+L["Signals"] = "신호"
 L["A crown on the party leader's frame. It rides with the name tab or portrait until you pick a spot for it."] = "파티장의 프레임에 왕관이 표시됩니다. 위치를 직접 정하기 전까지는 이름 탭이나 초상화를 따라갑니다."
 L["Adds a chat tab, or a combat log tab."] = "대화 탭이나 전투 기록 탭을 추가합니다."
 L["Alerts and timers"] = "경보와 타이머"

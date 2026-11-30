@@ -1048,6 +1048,8 @@ L["Came in"] = "Einnahmen"
 L["Went out"] = "Ausgaben"
 
 -- Machine draft below this line: not yet checked by a native speaker.
+L["Signals"] = "Signale"
+L["How this spell glows when its other settings ask for it. Signals gives each reason its own shape: corners for a proc, ticks when usable, ripples when ready, a border that runs down while the buff is up, a comet when it's time to recast, dashes when it's missing. Ring is one marching ring for all of them; the rest are soft lights moving round its edge."] = "Wie dieser Zauber leuchtet, wenn seine anderen Einstellungen danach fragen. Signale gibt jedem Grund eine eigene Form: Ecken für einen Proc, Markierungen wenn nutzbar, Wellen wenn bereit, ein Rand, der abläuft, solange der Buff aktiv ist, ein Komet, wenn es Zeit zum Nachwirken ist, eine gestrichelte Linie, wenn er fehlt. Ring ist ein wandernder Ring für alles; die übrigen sind weiche Lichter, die um den Rand laufen."
 -- New texts since #82: draft written with AI help, not yet checked by a native speaker.
 L["Zone levels"] = "Zonenstufen"
 L["Hover a zone on the world map to see its level range after its name, colored by how hard it is for you: green is easy, yellow is right for you, red is too high."] = "Zeige auf der Weltkarte mit der Maus auf eine Zone, dann steht ihr Stufenbereich hinter dem Namen. Die Farbe sagt, wie schwer sie für dich ist: Grün ist leicht, Gelb passt, Rot ist zu hoch."
@@ -2158,7 +2160,6 @@ L["How this bar moves. All bars follows Cooldown Manager > Bar animation. Needs 
 L["How fast this bar's animation moves. 1x is its usual pace."] = "Tempo der Animation dieser Leiste. 1x ist das normale Tempo."
 L["How strongly the animation shows over the bar's own fill."] = "Legt fest, wie deutlich die Animation über der Füllung der Leiste zu sehen ist."
 L["The colors the animation moves: the bar's own, your accent, your class's pair, or two of your own."] = "Die Farben der Animation: die der Leiste, deine Akzentfarbe, das Farbpaar deiner Klasse oder zwei eigene."
-L["How this spell glows when its other settings ask for it (ready, usable, buff up or missing, time to recast): the game's spell alert ring, or a soft light moving round its edge."] = "Legt fest, wie dieser Zauber leuchtet, wenn seine anderen Einstellungen es verlangen (bereit, einsetzbar, Buff aktiv oder fehlend, Zeit zum Neuwirken): mit dem Ring der Zauberalarmierungen des Spiels oder mit einem weichen Licht, das um den Rand läuft."
 L["Use Daylight UI's Cooldown Manager"] = "Abklingzeitmanager von Daylight UI nutzen"
 L["Daylight UI style layout and look for the game's Cooldown Manager. When off, it's left exactly as the game draws it and /cdm opens the game's own settings."] = "Layout und Aussehen im Daylight-UI-Stil für den Abklingzeitmanager des Spiels. Sonst bleibt er genau so, wie das Spiel ihn zeichnet, und /cdm öffnet die Einstellungen des Spiels."
 L["Talent set 1 cooldown layout"] = "Layout der Talentspezialisierung 1"

@@ -556,11 +556,16 @@ Card.ROWS = {
             desc = "How much the shield can still soak, on the icon in place of its time. Its size and color are the cooldown numbers'." }) },
         { head = L["Glow"], show = function() return true end },
         { show = function() return true end, item = spell("glowStyle", { type = "dropdown", label = "Style",
-            choices = function() return DUI.Motion.GlowChoices(nil, { "ring", "Ring" }) end,
+            choices = function()
+                local values, order = DUI.Motion.GlowChoices(nil, { "ring", "Ring" })
+                values.signal = "Signals"
+                table.insert(order, 1, "signal")
+                return values, order
+            end,
             -- Each style plays on the spell in the editor as the mouse rests on it.
             hover = function(k) Card.PreviewGlow(k) end,
             onPick = function(k) Card.PreviewGlow(k) end,
-            desc = "How this spell glows when its other settings ask for it (ready, usable, buff up or missing, time to recast): the game's spell alert ring, or a soft light moving round its edge." }) },
+            desc = "How this spell glows when its other settings ask for it. Signals gives each reason its own shape: corners for a proc, ticks when usable, ripples when ready, a border that runs down while the buff is up, a comet when it's time to recast, dashes when it's missing. Ring is one marching ring for all of them; the rest are soft lights moving round its edge." }) },
         { head = L["Swipe"], show = isIcon },
         { show = both(isIcon, isCooldown), item = spell("noSwipe", { type = "toggle", label = "Hide on cooldown",
             desc = "No dark sweep over the icon while the spell is on cooldown." }) },

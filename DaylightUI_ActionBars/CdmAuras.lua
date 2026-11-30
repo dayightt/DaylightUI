@@ -890,6 +890,16 @@ local function goneAt(h)
     return h.selfDebuff and h.endsAt + A.SELF_LATE or h.endsAt
 end
 
+-- When a holder's buff ends and how long it lasts, both plain, while it's up (the
+-- Cooldown Manager's buff-up glow drains by them); nil when that isn't known.
+function A.EndOf(h)
+    if type(h) ~= "table" or h.up ~= true then return nil end
+    local ends, lasts = h.endsAt, h.auraLasts
+    if isSecret(ends) or isSecret(lasts) or type(ends) ~= "number" or type(lasts) ~= "number" then return nil end
+    if lasts <= 0 or ends <= GetTime() then return nil end
+    return ends, lasts
+end
+
 -- Show state, time and stacks. Fades use FAST so combat info isn't delayed.
 -- Hide (Buff up) keeps it hidden while up.
 function paintFace(h)

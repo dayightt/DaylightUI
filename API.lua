@@ -1113,7 +1113,7 @@ function API.GlowAround(frame, on, opts)
     local c
     if num(opts.r) and num(opts.g) and num(opts.b) then c = { opts.r, opts.g, opts.b } end
     DUI.Widgets.GlowAround(host, on ~= false, {
-        style = opts.style, frame = frame, parent = frame, layer = "OVERLAY", sub = 7,
+        style = DUI.Motion.GLOW_STYLES[opts.style] and opts.style or nil, frame = frame, parent = frame, layer = "OVERLAY", sub = 7,
         inset = num(opts.inset) or 0, thick = num(opts.thick) or DUI.Pixel.Px(frame, 2),
         size = num(opts.size), lo = c,
     })

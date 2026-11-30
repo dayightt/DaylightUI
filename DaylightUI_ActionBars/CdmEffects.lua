@@ -45,7 +45,7 @@ Fx.DEFAULTS = { readySound = "none", usableSound = "none", buffSound = "none", b
     glow = true, size = 0, noSwipe = false, noGcd = false, reverse = false, desat = "game",
     onCd = "show", onReady = "show", onUnusable = "show", onShort = "show", cdAlpha = 0.4, readyGlow = false, usableGlow = false, activeGlow = true, noDurationSwipe = false,
     barMode = "block", backMode = "block", showName = true, nameAlign = "left", fillBy = "shield",
-    shieldAmount = true, glowStyle = "ring", inactiveFlash = false, missing = false, missingGlow = false, upGlow = false, clipGlow = false, hideActive = false, hideMissing = false, chargeLines = true,
+    shieldAmount = true, glowStyle = "signal", inactiveFlash = false, missing = false, missingGlow = false, upGlow = false, clipGlow = false, hideActive = false, hideMissing = false, chargeLines = true,
     fxStyle = "group", fxColors = "group" }
 
 -- Show in: each form, stance or stealth of the class the spell can be left out of
@@ -180,130 +180,30 @@ function Fx.GameMouse(item)
 end
 
 -- Glow -----------------------------------------------------------------
--- The game's own proc glow (the looping spell alert ring every player knows) on a
--- Daylight UI frame, recolored to the option's color or the accent (a gradient accent
--- runs across it). Three hand-made glows were tried first and read as a border, a
--- blob and a slab; it has to glow and move. The game's alert manager is never
--- touched. It fades in fast (fight info never waits) and out gently. With motion
--- off the fades snap, but the ring itself always turns: a stopped flipbook shows
--- its whole sheet.
+-- Every glow is drawn by Daylight UI on a frame of its own over the item: under
+-- Signals a shape for each reason to glow, else the ring (a lit band with dashes
+-- marching round it) or one of the lights. All of them come from the shared glow
+-- pieces (DUI.Widgets.GlowAround, W.SIGNALS). The game's alert manager is never
+-- touched. A glow fades in fast (fight info never waits) and out gently; with
+-- motion off the fades snap and the shapes stand still.
 
 local Motion = DUI.Motion
 
--- From ActionButtonSpellAlerts.xml: the loop's atlas and flipbook, 1.4 times the
--- button size (ActionButtonSpellAlerts.lua).
-Fx.GLOW_ATLAS = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
-Fx.GLOW_ROWS, Fx.GLOW_COLUMNS, Fx.GLOW_FRAMES = 6, 5, 30
-Fx.GLOW_LOOP = 1          -- seconds per turn
-Fx.GLOW_PAD = 0.2         -- how far it reaches past each edge, as a share of the item's short side
-
-Fx.GLOW_MID = 0.4         -- the share of the ring's width that is straight edge, stretched along a bar
-
--- The ring is square art, so stretched over a bar its corners smear into a blob.
--- A wide item gets it in three pieces: each end a square ring cut in half, and
--- between them the ring's straight middle stretched. Each piece runs its own
--- flipbook in one group, so they turn together.
-local PIECES = { "left", "mid", "right" }
+-- How far a glow may reach past each edge at rest, as a share of the item's short
+-- side: the game's spell alert is 1.4 times the button (ActionButtonSpellAlerts.lua).
+Fx.GLOW_PAD = 0.2
 
 local function glowOf(item)
     local g = glows[item]
     if g then return g end
     g = CreateFrame("Frame", nil, item)
     g:SetFrameLevel(item:GetFrameLevel() + 6)
+    g:SetAllPoints(item)
     g.a = 0
-    local ag = g:CreateAnimationGroup()
-    ag:SetLooping("REPEAT")
-    g.parts = {}
-    for _, key in ipairs(PIECES) do
-        local clip = CreateFrame("Frame", nil, g)
-        clip:SetClipsChildren(true)
-        local holder = CreateFrame("Frame", nil, clip)
-        local t = holder:CreateTexture(nil, "OVERLAY")
-        t:SetAllPoints(holder)
-        t:SetAtlas(Fx.GLOW_ATLAS)
-        -- The game's art is gold; desaturate it so Daylight UI's color tints true.
-        t:SetDesaturated(true)
-        local fb = ag:CreateAnimation("FlipBook")
-        fb:SetTarget(t)
-        fb:SetDuration(Fx.GLOW_LOOP)
-        fb:SetFlipBookRows(Fx.GLOW_ROWS)
-        fb:SetFlipBookColumns(Fx.GLOW_COLUMNS)
-        fb:SetFlipBookFrames(Fx.GLOW_FRAMES)
-        fb:SetFlipBookFrameWidth(0)
-        fb:SetFlipBookFrameHeight(0)
-        g.parts[key] = { clip = clip, holder = holder, tex = t }
-    end
-    g.tex = g.parts.mid.tex
-    g.anim = ag
     g:SetAlpha(0)
     g:Hide()
     glows[item] = g
     return g
-end
-
--- Around the item, reaching past each edge by the same amount (bars too).
-local function sizeGlow(g, item)
-    local w, h = item:GetWidth(), item:GetHeight()
-    if type(w) ~= "number" or w <= 0 then w = 36 end
-    if type(h) ~= "number" or h <= 0 then h = w end
-    g.w, g.h = w, h
-    local pad = math.min(w, h) * Fx.GLOW_PAD
-    g:ClearAllPoints()
-    g:SetPoint("TOPLEFT", item, "TOPLEFT", -pad, pad)
-    g:SetPoint("BOTTOMRIGHT", item, "BOTTOMRIGHT", pad, -pad)
-    local gw, gh = w + 2 * pad, h + 2 * pad
-    local P = g.parts
-    for _, key in ipairs(PIECES) do
-        P[key].clip:ClearAllPoints()
-        P[key].holder:ClearAllPoints()
-    end
-    g.wide = gw > gh * 1.25
-    if not g.wide then
-        P.mid.clip:SetAllPoints(g)
-        P.mid.holder:SetAllPoints(g)
-        P.left.clip:Hide()
-        P.right.clip:Hide()
-        return
-    end
-    local half = gh / 2
-    P.left.clip:SetPoint("TOPLEFT", g, "TOPLEFT")
-    P.left.clip:SetSize(half, gh)
-    P.left.holder:SetPoint("TOPLEFT", g, "TOPLEFT")
-    P.left.holder:SetSize(gh, gh)
-    P.right.clip:SetPoint("TOPRIGHT", g, "TOPRIGHT")
-    P.right.clip:SetSize(half, gh)
-    P.right.holder:SetPoint("TOPRIGHT", g, "TOPRIGHT")
-    P.right.holder:SetSize(gh, gh)
-    P.mid.clip:SetPoint("TOPLEFT", g, "TOPLEFT", half, 0)
-    P.mid.clip:SetPoint("BOTTOMRIGHT", g, "BOTTOMRIGHT", -half, 0)
-    P.mid.holder:SetPoint("CENTER", g, "CENTER")
-    P.mid.holder:SetSize((gw - gh) / Fx.GLOW_MID, gh)
-    P.left.clip:Show()
-    P.right.clip:Show()
-end
-
--- c = {r,g,b}, or nil for the accent (a gradient accent runs across the ring:
--- on a bar the left end takes one color, the right end the other).
--- c = {r,g,b}, a picked pair {lo,hi}, or nil for the accent.
-local function paintGlow(g, c)
-    local P = g.parts
-    if type(c) == "table" and not c.lo then
-        for _, key in ipairs(PIECES) do P[key].tex:SetVertexColor(c[1], c[2], c[3], 1) end
-        return
-    end
-    local lo, hi
-    if type(c) == "table" then lo, hi = c.lo, c.hi else lo, hi = DUI.Style.AccentPair() end
-    if lo and CreateColor then
-        local L, H = CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1)
-        for _, key in ipairs(PIECES) do P[key].tex:SetVertexColor(1, 1, 1, 1) end
-        if g.wide then
-            P.left.tex:SetGradient("HORIZONTAL", L, L)
-            P.right.tex:SetGradient("HORIZONTAL", H, H)
-        end
-        P.mid.tex:SetGradient("HORIZONTAL", L, H)
-    else
-        for _, key in ipairs(PIECES) do P[key].tex:SetVertexColor(DUI.Style.Accent()) end
-    end
 end
 
 -- What a lit glow was painted with (plain numbers, or "accent"), so a refresh that
@@ -330,22 +230,11 @@ local function fade(_, dt)
         if g.a == goal then
             glowing[item] = nil
             if goal == 0 then
-                g.anim:Stop()
+                DUI.Widgets.GlowAround(g, false)
                 g:Hide()
             end
         else
             any = true
-        end
-        -- Resized while lit (an icon's own size, the editor), so follow it.
-        if goal == 1 and (item:GetWidth() ~= g.w or item:GetHeight() ~= g.h) then
-            local wasWide = g.wide
-            sizeGlow(g, item)
-            local as = litAs[item]
-            -- The lights keep the ring's pieces away (sizeGlow shows them for a ring).
-            if as and as.style ~= "ring" then
-                for _, key in ipairs(PIECES) do g.parts[key].clip:Hide() end
-            end
-            if g.wide ~= wasWide and as then paintGlow(g, as.accent == nil and as or nil) end
         end
     end
     if not any then driver:SetScript("OnUpdate", nil) end
@@ -354,15 +243,21 @@ end
 local accentGen = 0          -- bumped on a style change, since the accent may differ
 DUI.On("StyleChanged", function() accentGen = accentGen + 1 end)
 
--- A spell's glow style: "ring" (the game's proc ring) or one of the animated
--- lights (Motion.GLOW_STYLES), which run round the item's edge. Motion off, a
--- glow with no spell behind it (an action button's) or a plugin's style that
--- isn't loaded keep the ring.
+-- A spell's glow style: "signal" (a shape for each reason to glow, Fx.SIGNAL_OF),
+-- "ring", or one of the animated lights (Motion.GLOW_STYLES), which run round the
+-- item's edge. A light with motion off, or a plugin's style that isn't loaded,
+-- falls back to the ring.
 function Fx.GlowStyle(button)
     local s = Fx.Get(button, "glowStyle")
+    if s == "signal" then return "signal" end
     if not (DUI.Motion.GLOW_STYLES[s] and DUI.Motion.On()) then return "ring" end
     return s
 end
+
+-- Signals: the shape (DUI.Widgets.SIGNALS) each reason to glow draws, by its
+-- color key. A glow with no reason (an action button's, a plugin's) draws the ring.
+Fx.SIGNAL_OF = { glowColor = "bracket", usableGlowColor = "tap", readyGlowColor = "ripple",
+                 upGlowColor = "band", clipGlowColor = "chase", missingGlowColor = "dash" }
 -- A glow's color pick ("glow", "readyGlow"...): "accent", "solid" or "gradient".
 -- Unset, a color saved before the pick existed keeps reading as Solid.
 function Fx.GlowMode(button, glow)
@@ -394,18 +289,24 @@ end
 Fx.GLOW_SCALE = { size = 0.7, thick = 0.08 }
 
 -- Lays the picked style on a lit glow: the ring's pieces, or the lights.
-local function styleGlow(g, item, c, style)
-    local ring = style == "ring"
-    for _, key in ipairs(PIECES) do g.parts[key].clip:SetShown(ring and (key == "mid" or g.wide)) end
-    if ring then
-        DUI.Widgets.GlowAround(g, false)
-        if not g.anim:IsPlaying() then g.anim:Play() end
-        return
-    end
-    g.anim:Stop()
+local function styleGlow(g, item, c, style, drain)
+    -- The ring is Daylight UI's marching band.
+    if style == "ring" then style = "march" end
     local lo, hi
     if type(c) == "table" then
         if c.lo then lo, hi = c.lo, c.hi else lo = c end
+    end
+    if DUI.Widgets.SIGNALS[style] then
+        -- The buff-up band is one flat color: a pair's bright end, or the accent.
+        if style == "band" then
+            lo = hi or lo or { DUI.Style.Accent() }
+            hi = lo
+        end
+        DUI.Widgets.GlowAround(g, true, {
+            style = style, frame = item, parent = g, layer = "OVERLAY", sub = 7, lo = lo, hi = hi,
+            drain = drain,
+        })
+        return
     end
     DUI.Widgets.GlowAround(g, true, {
         style = style, frame = item, inset = 0, thick = DUI.Pixel.Px(item, 2), scale = Fx.GLOW_SCALE,
@@ -428,16 +329,92 @@ local function samePaint(was, c)
     return was.lo == nil and was.accent == nil and sameRGB(was, c)
 end
 
-local function lightGlow(item, c)
+-- Buff up drains: the client's own cooldown, its swipe a hollow band, empties the
+-- band clockwise from the top as the buff runs out. Only on an icon (a bar drains
+-- itself), only with a plain end time from Daylight UI's own clock (SetCooldown
+-- refuses secrets), else the whole band stands lit. It sits in the glow frame, a
+-- frame of Daylight UI's, never in the client's aura button.
+Fx.DRAIN_FILE = DUI.MEDIA .. "signal-band.png"
+Fx.DRAIN_PAD = 0.13       -- the band's outer edge past the icon, a share of its short side
+local drainEnd = setmetatable({}, weak)    -- item -> when its buff ends (plain)
+local drainLasts = setmetatable({}, weak)  -- item -> how long its buff lasts (plain)
+local drains = setmetatable({}, weak)      -- item -> its drain (a Cooldown)
+
+local function plainNumber(v) return not secret(v) and type(v) == "number" end
+
+local function drainWanted(item)
+    local ends, lasts = drainEnd[item], drainLasts[item]
+    if not ends or not lasts or ends <= GetTime() or kinds[item] == "bar" then return false end
+    local w, h = item:GetWidth(), item:GetHeight()
+    if not plainNumber(w) or not plainNumber(h) or w <= 0 or h <= 0 then return false end
+    return w <= h * 1.25 and h <= w * 1.25
+end
+
+-- c = the band's one color {r,g,b}.
+local function setDrain(item, g, on, c)
+    local cd = drains[item]
+    if not on then
+        if cd then cd:Hide(); cd.shownEnd, cd.shownLasts = nil, nil end
+        return
+    end
+    if not cd then
+        cd = CreateFrame("Cooldown", nil, g)
+        cd:SetSwipeTexture(Fx.DRAIN_FILE)
+        cd:SetDrawEdge(false)
+        cd:SetDrawBling(false)
+        cd:SetHideCountdownNumbers(true)
+        cd:SetReverse(false)
+        drains[item] = cd
+    end
+    local w, h = item:GetWidth(), item:GetHeight()
+    local pad = math.min(w, h) * Fx.DRAIN_PAD
+    cd:ClearAllPoints()
+    cd:SetPoint("TOPLEFT", item, "TOPLEFT", -pad, pad)
+    cd:SetPoint("BOTTOMRIGHT", item, "BOTTOMRIGHT", pad, -pad)
+    cd:SetSwipeColor(c[1], c[2], c[3], 0.9)
+    local ends, lasts = drainEnd[item], drainLasts[item]
+    if cd.shownEnd ~= ends or cd.shownLasts ~= lasts then
+        cd.shownEnd, cd.shownLasts = ends, lasts
+        cd:SetCooldown(ends - lasts, lasts)
+    end
+    cd:Show()
+end
+
+-- The drain's frame (for tests).
+function Fx.DrainOf(item) return drains[item] end
+
+-- The band's one color: a picked pair's bright end, or the accent.
+local function bandColor(c)
+    if type(c) == "table" then return c.lo and c.hi or c end
+    return { DUI.Style.Accent() }
+end
+
+-- What a glow draws: a reason's own shape under Signals (the ring when it has no
+-- reason), the ring, or a light.
+local function drawnAs(button, colorKey)
+    local style = Fx.GlowStyle(button)
+    if style == "signal" then return Fx.SIGNAL_OF[colorKey] or "ring" end
+    return style
+end
+
+local function lightGlow(item, c, colorKey, button)
     local was = litAs[item]
-    local style = Fx.GlowStyle(opts[item])
-    if lit[item] and was and was.style == style and samePaint(was, c) then return end
+    local style = drawnAs(button or opts[item], colorKey)
+    local still = not Motion.On()
+    local drain = style == "band" and drainWanted(item)
+    if lit[item] and was and was.style == style and was.still == still and was.drain == drain and samePaint(was, c) then
+        -- Only the buff's time may have moved (a refresh).
+        if drain then setDrain(item, glows[item], true, bandColor(c)) end
+        return
+    end
     local g = glowOf(item)
-    sizeGlow(g, item)
-    paintGlow(g, type(c) == "table" and c or nil)
+    -- Lit again after going out: the shape arrives afresh.
+    if not lit[item] or (was and was.still ~= still) then DUI.Widgets.GlowAround(g, false) end
     if not g:IsShown() then g:Show() end
-    styleGlow(g, item, c, style)
+    styleGlow(g, item, c, style, drain)
+    setDrain(item, g, drain, bandColor(c))
     litAs[item] = paintedAs(c, style)
+    litAs[item].still, litAs[item].drain = still, drain
     lit[item] = true
     glowing[item] = true
     driver:SetScript("OnUpdate", fade)
@@ -451,7 +428,7 @@ local function showGlow(item, on, button)
         driver:SetScript("OnUpdate", fade)
         return
     end
-    lightGlow(item, Fx.GlowPaint(button or opts[item], on))
+    lightGlow(item, Fx.GlowPaint(button or opts[item], on), on, button)
 end
 
 -- The same glow on anything else (an action button's queued spell, Skin.lua).
@@ -469,7 +446,7 @@ function Fx.PreviewGlow(frame, style, button)
     if type(frame) ~= "table" then return end
     local c, found
     for _, key in ipairs(GLOW_KEYS) do
-        if not found and Fx.Get(button, key) == true then found, c = true, Fx.GlowPaint(button, key .. "Color") end
+        if not found and Fx.Get(button, key) == true then found, c = key .. "Color", Fx.GlowPaint(button, key .. "Color") end
     end
     local host = previewHosts[frame]
     if not host then host = {}; previewHosts[frame] = host end
@@ -485,8 +462,9 @@ function Fx.PreviewGlow(frame, style, button)
             inset = 0, thick = DUI.Pixel.Px(frame, 2), scale = Fx.GLOW_SCALE, lo = lo, hi = hi,
         })
     else
+        -- Signals shows the shape of that glow (the ring when none is on).
         DUI.Widgets.GlowAround(host, false)
-        Fx.SetGlow(frame, true, c)
+        lightGlow(frame, c, found or nil, { glowStyle = style == "signal" and "signal" or "ring" })
     end
     local token = {}
     host.previewToken = token
@@ -1435,8 +1413,12 @@ refreshNow = function(item) refresh(item, false) end
 -- CdmRows each pass after Fx.Apply. An item not otherwise held (a stand-in, an
 -- aura holder) only gets the missing glow, from button.
 local looseLit = setmetatable({}, weak)
-function Fx.SetDown(item, button, isDown, isDue)
+-- endsAt, lasts: when the buff ends and how long it lasts, for buff up's drain;
+-- anything not a plain number counts as not known.
+function Fx.SetDown(item, button, isDown, isDue, endsAt, lasts)
     down[item], due[item] = isDown, isDue
+    local known = isDown == false and plainNumber(endsAt) and plainNumber(lasts) and lasts > 0
+    drainEnd[item], drainLasts[item] = known and endsAt or nil, known and lasts or nil
     if opts[item] then refreshNow(item); return end
     local want = buffGlow(button, isDown, isDue)
     looseLit[item] = want and true or nil
