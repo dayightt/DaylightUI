@@ -617,7 +617,7 @@ T.test("glow signals: each shape draws outside the frame by its share and follow
     local DUI = stub.Load()
     local W = DUI.Widgets
     T.truthy(type(W.SIGNALS) == "table", "the signals are shared")
-    for _, key in ipairs({ "bracket", "tap", "ripple", "band", "chase", "dash", "march" }) do
+    for _, key in ipairs({ "bracket", "tap", "ripple", "band", "chase", "dash" }) do
         T.truthy(type(W.SIGNALS[key]) == "function", key .. " is a signal")
         local frame = CreateFrame("Frame", nil, UIParent)
         frame:SetSize(40, 40)
@@ -671,7 +671,7 @@ T.test("glow signals: a still shape stops its driver and keeps its pieces", func
     T.eq(ripple.glowDriver:IsShown(), false, "a refresh doesn't restart it")
     -- Motion off: every signal draws at rest and stands still.
     DUI:Set("general", "motion", false)
-    for _, key in ipairs({ "bracket", "tap", "chase", "dash", "march" }) do
+    for _, key in ipairs({ "bracket", "tap", "chase", "dash" }) do
         local h = {}
         W.GlowAround(h, true, { style = key, frame = frame, parent = frame })
         T.eq(h.glowDriver:IsShown(), false, key .. " stands still with motion off")

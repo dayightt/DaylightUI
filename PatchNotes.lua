@@ -13,7 +13,9 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Group finder", "List yourself remembers the playstyle you picked last (Learning, Relaxed, Competitive...), even after a reload" },
+        { "Cooldown Manager", "Glow on proc: each spell can turn off its glow when the game lights it up, like Riposte after a parry" },
     }, fixed = {
+        { "Cooldown Manager", "The proc glow is the game's own ring again, as it was before 2.5.3" },
         { "Group finder", "Every group shows its roles on its row: groups listed with Upper Blackrock Spire or a raid no longer show none, and bigger groups show how many tanks, healers and damage they have and want" },
     } },
     { version = "2.5.3", date = "2026-11-30", summary = "Tanks see mobs another tank holds in teal, druids keep their mana in forms, new Cooldown Manager glows, and a Mac crash fixed.", new = {

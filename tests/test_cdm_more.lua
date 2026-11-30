@@ -239,6 +239,8 @@ end
 -- A glow's color: a glow frame's right-hand color, else a piece's solid end of its
 -- fade, else its plain color.
 local function glowRGB(t)
+    -- The game's ring paints its own texture; the shapes and lights keep their colors.
+    if t.parts and t.parts.mid.clip:IsShown() then t = t.tex end
     if t.glowColors then
         local c = t.glowColors[2] or t.glowColors[1]
         return { c[1], c[2], c[3] }
@@ -706,49 +708,22 @@ T.test("cdm effects: an unchanged glow or gray isn't painted again on every cool
     DUI.Style.AccentPair = realP
 end)
 
--- Earlier versions drew four flat 2 px lines (a border), hand-made lights (a blob),
--- then the game's own proc art desaturated and tinted (dim). The ring is now Daylight
--- UI's own: a lit band with a halo and dashes marching round it, easing in and out.
-
--- The top edge (its top and bottom, y up from the item's top) of the widest strip
--- drawn across the top of an item.
-local function topBand(g)
-    local best, top, bot
-    for _, t in ipairs(g.glowStrips or {}) do
-        if t:IsShown() then
-            local point, _, rel, _, y = t:GetPoint(1)
-            local w, h = t:GetSize()
-            if point == "TOPLEFT" and rel == "TOPLEFT" and w > h and y > 0 and (not best or w > best) then
-                best, top, bot = w, y, y - h
-            end
-        end
-    end
-    return top, bot
-end
-
-T.test("cdm glow: the ring is Daylight UI's own marching band, on icons and bars", function()
+-- Earlier versions drew four flat 2 px lines, which read as a border rather than
+-- a glow, then hand-made lights that read as a blob. Now it's the game's own proc
+-- glow, recolored, easing in and out.
+T.test("cdm effects: the glow is the game's proc ring, turning, recolored, easing in and out", function()
     local DUI, AB, set, ess = fxWorld()
     local cds = withCooldowns(ess)
     local Fx = AB.CdmEffects
     set.pieces[11].readyGlow = true
-    set.pieces[11].glowStyle = "ring"
     cds[111] = { duration = 0 }
     pass(AB)
     local g = Fx.GlowFrame(ess[1])
     T.truthy(g and g:IsShown(), "lit")
-    T.eq(g.glowStyle, "march", "the marching ring")
+    T.eq(g.tex.__atlas or g.tex:GetAtlas(), Fx.GLOW_ATLAS, "the game's proc loop art")
+    T.truthy(g.tex:IsDesaturated(), "grayed, so our color tints it true")
+    T.truthy(g.anim:IsPlaying(), "turning")
     T.eq(g:GetParent(), ess[1], "a frame of ours on the item, not the game's alert")
-    for _, region in ipairs({ g:GetRegions() }) do
-        T.truthy(region.__atlas ~= "UI-HUD-ActionBar-Proc-Loop-Flipbook", "none of the game's proc art")
-    end
-    T.isnil(Fx.GLOW_ATLAS, "the game's art is gone")
-    -- The band: 0.10 of the short side past the edge to its middle, 0.10 thick.
-    g.glowDriver.__scripts.OnUpdate(g.glowDriver, 1)
-    local s = math.min(ess[1]:GetWidth(), ess[1]:GetHeight())
-    local top, bot = topBand(g)
-    T.near(top, 0.15 * s, 0.01, "its outer edge")
-    T.near(bot, 0.05 * s, 0.01, "its inner edge")
-    -- It eases in FAST and out NORMAL.
     T.eq(g:GetAlpha(), 0, "eases in from nothing")
     local drv = Fx.glowDriver
     stub.RunOnUpdate(drv, 0.05)
@@ -756,37 +731,93 @@ T.test("cdm glow: the ring is Daylight UI's own marching band, on icons and bars
     T.truthy(mid > 0 and mid < 1, "partway in")
     stub.RunOnUpdate(drv, 0.2)
     T.near(g:GetAlpha(), 1, 0.001, "fully in, FAST")
-    T.isnil(drv.__scripts.OnUpdate, "the fade is done")
-    T.truthy(g.glowDriver:IsShown(), "the dashes march")
+    T.isnil(drv.__scripts.OnUpdate, "nothing runs of ours once it's in: the ring turns by itself")
+    -- Off: eases out, then hides and stops.
     cds[111] = { duration = 8, isOnGCD = false }
     cdEvent()
     T.falsy(Fx.GlowShown(ess[1]))
+    T.truthy(g:IsShown(), "still fading")
     stub.RunOnUpdate(drv, 0.1)
     T.truthy(g:GetAlpha() > 0 and g:GetAlpha() < 1, "partway out")
     stub.RunOnUpdate(drv, 0.3)
     T.falsy(g:IsShown(), "gone")
-    T.falsy(g.glowDriver:IsShown(), "the dashes stop")
+    T.falsy(g.anim:IsPlaying(), "stopped")
     T.isnil(drv.__scripts.OnUpdate, "the driver stops with nothing lit")
-    -- Motion off: lit at once, standing still.
+    -- Motion off: the fade snaps, but the ring still turns (a stopped flipbook shows its whole sheet).
     DUI.DB.General().motion = false
     cds[111] = { duration = 0 }
     cdEvent()
     stub.RunOnUpdate(drv, 0.01)
     T.eq(g:GetAlpha(), 1, "at once")
-    T.falsy(g.glowDriver:IsShown(), "still")
-    T.truthy(topBand(g), "and shown")
+    T.truthy(g.anim:IsPlaying())
     DUI.DB.General().motion = nil
-    -- A bar: the same band, sized by its short side, in the picked color.
+end)
+
+-- The ring is square art: stretched over a long bar its corners smeared into a
+-- blob across the whole bar (seen in game on a seal bar).
+T.test("cdm effects: a bar's glow keeps square ends and stretches only the ring's straight middle", function()
+    local DUI, AB = fxWorld()
+    local Fx = AB.CdmEffects
     local bar = CreateFrame("Frame", nil, UIParent)
     bar:SetSize(200, 20)
     Fx.SetGlow(bar, true, { 1, 0, 1 })
-    local gb = Fx.GlowFrame(bar)
-    T.eq(gb.glowStyle, "march")
-    T.deq(gb.glowColors[1], { 1, 0, 1 }, "in the picked color")
-    gb.glowDriver.__scripts.OnUpdate(gb.glowDriver, 1)
-    top, bot = topBand(gb)
-    T.near(top, 3, 0.01, "0.15 of 20 out")
-    T.near(bot, 1, 0.01)
+    local g = Fx.GlowFrame(bar)
+    local P = g.parts
+    local gh = 20 + 2 * 20 * Fx.GLOW_PAD
+    T.truthy(g.wide, "split for a wide item")
+    T.truthy(P.left.clip:IsShown() and P.right.clip:IsShown(), "both ends drawn")
+    T.near(P.left.holder:GetWidth(), gh, 0.01, "the left end is the whole ring, square")
+    T.near(P.left.holder:GetHeight(), gh, 0.01)
+    T.near(P.left.clip:GetWidth(), gh / 2, 0.01, "cut in half")
+    T.near(P.right.holder:GetWidth(), gh, 0.01, "the right end too")
+    T.near(P.mid.holder:GetWidth(), (200 + 2 * 20 * Fx.GLOW_PAD - gh) / Fx.GLOW_MID, 0.01,
+        "the middle shows only the ring's straight edge")
+    for _, key in ipairs({ "left", "mid", "right" }) do
+        T.truthy(P[key].clip:DoesClipChildren(), key .. " is clipped")
+        T.deq({ P[key].tex:GetVertexColor() }, { 1, 0, 1, 1 }, key .. " in the picked color")
+    end
+    -- A square icon keeps the one whole ring.
+    local icon = CreateFrame("Frame", nil, UIParent)
+    icon:SetSize(36, 36)
+    Fx.SetGlow(icon, true)
+    local gi = Fx.GlowFrame(icon)
+    T.falsy(gi.wide)
+    T.falsy(gi.parts.left.clip:IsShown(), "no ends on an icon")
+    T.eq(select(2, gi.parts.mid.holder:GetPoint(1)), gi, "the whole ring over it")
+end)
+
+-- 2.5.3 swapped the game's ring for a dashed one and the proc glow had no switch.
+-- The ring is the default again, and each spell can turn its proc glow off.
+T.test("cdm effects: the game's proc lights the ring by default, and Glow on proc turns it off", function()
+    local DUI, AB, set, ess = fxWorld()
+    local Fx, M, D = AB.CdmEffects, _G.ActionButtonSpellAlertManager, AB.CdmData
+    pass(AB)
+    M:ShowAlert(ess[1])
+    local g = Fx.GlowFrame(ess[1])
+    T.truthy(Fx.GlowShown(ess[1]), "a proc glows on a spell nobody touched")
+    T.eq(g.tex:GetAtlas(), Fx.GLOW_ATLAS, "the game's ring")
+    T.truthy(g.anim:IsPlaying() and g.parts.mid.clip:IsShown(), "turning")
+    T.isnil(g.glowStyle, "no shape drawn with it")
+    M:HideAlert(ess[1])
+    T.eq(D.SetSpellValue(set, 11, "glow", false), true)
+    pass(AB)
+    M:ShowAlert(ess[1])
+    T.falsy(Fx.GlowShown(ess[1]), "turned off: the proc doesn't glow")
+    M:ShowAlert(ess[2])
+    T.truthy(Fx.GlowShown(ess[2]), "another spell still glows")
+    -- A shape picked, then back to Ring: the shape goes and the ring turns again.
+    D.SetSpellValue(set, 12, "glowStyle", "chase")
+    pass(AB)
+    M:ShowAlert(ess[2])
+    local g2 = Fx.GlowFrame(ess[2])
+    T.eq(g2.glowStyle, "chase")
+    T.falsy(g2.anim:IsPlaying() or g2.parts.mid.clip:IsShown(), "no ring under the shape")
+    D.SetSpellValue(set, 12, "glowStyle", "ring")
+    pass(AB)
+    M:ShowAlert(ess[2])
+    T.falsy(g2.glowDriver and g2.glowDriver:IsShown(), "the shape is gone")
+    T.truthy(g2.anim:IsPlaying() and g2.parts.mid.clip:IsShown(), "the ring again")
+    M:HideAlert(ess[1]); M:HideAlert(ess[2])
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -4813,7 +4844,7 @@ T.test("cdm custom: Glow when not active lights our aura icon and bar while the 
     refresh(AB)
     local gf = Fx.GlowFrame(h)
     T.deq(glowRGB(gf), { 1, 1, 1 }, "in the picked white")
-    T.deq(gf.glowColors[1], { 1, 1, 1 }, "no accent gradient left on it")
+    T.isnil(gf.tex.__gradient, "no accent gradient left on it")
     stub.SetAuras("player", "HELPFUL", { { spellId = 20375, name = "Seal of Command" } })
     stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
     T.falsy(Fx.GlowShown(h), "a seal up: no glow")

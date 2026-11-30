@@ -878,7 +878,7 @@ end
 -- and stands still. Not in the shared glow style menus (main buttons, nameplates).
 W.SIGNAL_REACH = 0.2
 W.SIGNALS = {}
--- Their names in the Cooldown Manager's Style menu ("march" is the ring itself).
+-- Their names in the Cooldown Manager's Style menu, after Ring (the game's proc glow).
 W.SIGNAL_ORDER = { "bracket", "tap", "ripple", "band", "chase", "dash" }
 W.SIGNAL_NAMES = { bracket = "Brackets", tap = "Ticks", ripple = "Ripple", band = "Band", chase = "Chase", dash = "Dashes" }
 local SIG = W.SIGNALS
@@ -886,7 +886,7 @@ local SIG = W.SIGNALS
 W.SIGNAL_SIZES = {}
 local SIZES = W.SIGNAL_SIZES
 local HALO_ALPHA = 0.45
-local sigLo, sigHi, sigMid = { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }
+local sigMid = { 0, 0, 0 }
 local WHITE_RGB = { 1, 1, 1 }
 
 local function easeOut(p)
@@ -1156,27 +1156,6 @@ function SIG.dash(b, _, fade, lo, hi, _, age)
     local a = still and P.high or P.low + (P.high - P.low) * (0.5 - 0.5 * math.cos(age * TAU / P.beat))
     local s = b.glowShort
     sigDashes(b, P.dash * s, P.gap * s, 0, a * fade, lo, hi)
-    if still then return "still" end
-end
-
--- The ring: a lit band with a halo, dashes in a lighter color marching round it
--- clockwise. It arrives from further out with a flash, like the game's proc burst.
-SIZES.march = { out = 0.10, from = 0.40, thick = 0.10, band = 0.45, dash = 0.20, gap = 0.16,
-              dashThick = 0.06, lift = 0.35, speed = 1.4 }
-function SIG.march(b, _, fade, lo, hi, _, age)
-    local P, still = SIZES.march, sigStill()
-    local e = still and 1 or easeOut(age / DUI.Motion.NORMAL)
-    local out = P.out + (P.from - P.out) * (1 - e)
-    sigBand(b, out, P.thick)
-    sigOutline(b, P.band * fade, lo, hi)
-    mix(sigMid, lo, hi, 0.5)
-    haloAll(b, haloDepth(b, P.out), sigMid, HALO_ALPHA * fade)
-    sigBand(b, out, P.dashThick)
-    mix(sigLo, lo, WHITE_RGB, P.lift)
-    mix(sigHi, hi, WHITE_RGB, P.lift)
-    local s = b.glowShort
-    sigDashes(b, P.dash * s, P.gap * s, -(still and 0 or age * P.speed * s), (0.4 + 0.6 * e) * fade, sigLo, sigHi)
-    sigFlash(b, age)
     if still then return "still" end
 end
 

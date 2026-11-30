@@ -555,6 +555,10 @@ Card.ROWS = {
         { show = isShieldIcon, item = spell("shieldAmount", { type = "toggle", label = "Show shield amount",
             desc = "How much the shield can still soak, on the icon in place of its time. Its size and color are the cooldown numbers'." }) },
         { head = L["Glow"], show = function() return true end },
+        -- The game lights only a few spells on Forever (Riposte after a parry,
+        -- Shadow Trance), but those it does light glow here unless turned off.
+        { show = function() return true end, item = spell("glow", { type = "toggle", label = "Glow on proc",
+            desc = "Glows when the game lights the spell up, like Riposte after a parry." }) },
         { show = function() return true end, item = spell("glowStyle", { type = "dropdown", label = "Style",
             choices = function()
                 -- Ring, the shapes, then the lights.
@@ -723,8 +727,6 @@ Card.ROWS = {
         { show = both(isIcon, isCooldown), item = spell("desat", { type = "dropdown", label = "Gray out",
             values = { game = "Default", grey = "Gray", color = "Stay colored" }, order = { "game", "grey", "color" } }) },
         -- Usable applies to cooldowns only; Buff only has nothing to be usable.
-        -- WoW Forever fires no proc alerts, so there's no proc glow row (its code
-        -- stays idle in CdmEffects). Turned on for Slice and Dice, nothing glowed.
         { head = L["Usable"], show = isCooldown },
         { show = isCooldown, item = spell("onUnusable", { type = "dropdown", label = "Not usable",
             values = { show = "Show", fade = "Fade", hide = "Hide" }, order = { "show", "fade", "hide" },

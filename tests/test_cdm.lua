@@ -1440,6 +1440,8 @@ end
 -- A glow's color: a glow frame's right-hand color, else a piece's solid end of its
 -- fade, else its plain color.
 local function glowRGB(t)
+    -- The game's ring paints its own texture; the shapes and lights keep their colors.
+    if t.parts and t.parts.mid.clip:IsShown() then t = t.tex end
     if t.glowColors then
         local c = t.glowColors[2] or t.glowColors[1]
         return { c[1], c[2], c[3] }
@@ -1468,7 +1470,7 @@ T.test("cdm effects: a spell's own glow style runs lights round it in place of t
     T.truthy(Fx.GlowShown(ess[1]), "glows")
     T.truthy(g.glowDriver and g.glowDriver:IsShown(), "the lights run")
     T.eq(g.glowStyle, "comet")
-    T.eq(g.glowStyle, "comet", "no ring under them")
+    T.falsy(g.parts.mid.clip:IsShown(), "no ring under them")
     -- Sized by the icon, and following it when it grows.
     g.glowDriver.__scripts.OnUpdate(g.glowDriver, 0.1)
     local thick, size = g.glowThick, g.glowSize
@@ -1480,13 +1482,14 @@ T.test("cdm effects: a spell's own glow style runs lights round it in place of t
     T.eq(rel, ess[1], "round the item")
     -- Another spell keeps the ring.
     M:ShowAlert(ess[2])
-    T.eq(Fx.GlowFrame(ess[2]).glowStyle, "march", "the other spell's ring")
+    T.truthy(Fx.GlowFrame(ess[2]).parts.mid.clip:IsShown(), "the other spell's ring")
     -- Back to the ring on this one: the lit glow changes on the next pass.
     D.SetSpellValue(set, 11, "glowStyle", "ring")
     pass(AB)
     M:ShowAlert(ess[1])
-    T.eq(g.glowStyle, "march", "the ring again")
-    T.isnil(g.glowScale, "the lights' sizes are gone with them")
+    T.truthy(g.parts.mid.clip:IsShown(), "the ring again")
+    for _ = 1, 5 do stub.RunOnUpdate(DUI.Motion.Driver(), 0.1) end
+    T.falsy(g.glowDriver:IsShown(), "the lights stop")
     -- Motion off keeps the ring whatever is picked.
     DUI:Set("general", "motion", false)
     T.eq(Fx.GlowStyle({ glowStyle = "twinkle" }), "ring")
@@ -1507,16 +1510,18 @@ T.test("cdm effects: a glow can be the accent, one color or a picked gradient, o
     pass(AB)
     M:ShowAlert(ess[1])
     local g = Fx.GlowFrame(ess[1])
-    T.deq(g.glowColors[1], { 0, 1, 0 }, "flat green")
-    T.deq(g.glowColors[2], { 0, 1, 0 })
+    T.eq(g.parts.mid.tex.__gradient, nil, "flat")
+    T.eq(g.parts.mid.tex.__vertex[2], 1, "green")
     M:HideAlert(ess[1])
     -- Gradient: the ring's middle runs from one picked color to the other.
     T.eq(D.SetSpellValue(set, 11, "glowMode", "gradient"), true)
     T.eq(D.SetSpellValue(set, 11, "glowGradient", { lo = RED, hi = BLUE }), true)
     pass(AB)
     M:ShowAlert(ess[1])
-    T.deq(g.glowColors[1], RED, "the ring starts red")
-    T.deq(g.glowColors[2], BLUE, "and ends blue")
+    local gr = g.parts.mid.tex.__gradient
+    T.truthy(gr, "a gradient on the ring")
+    T.truthy(gr[2].r == 1 and gr[2].b == 0, "starts red")
+    T.truthy(gr[3].r == 0 and gr[3].b == 1, "ends blue")
     M:HideAlert(ess[1])
     -- The lights take the same two colors.
     D.SetSpellValue(set, 11, "glowStyle", "comet")
@@ -1532,12 +1537,14 @@ T.test("cdm effects: a glow can be the accent, one color or a picked gradient, o
     pass(AB)
     M:ShowAlert(ess[1])
     local lo, hi = DUI.Style.AccentPair()
+    gr = g.parts.mid.tex.__gradient
     if lo then
-        T.near(g.glowColors[1][1], lo[1], 1e-6, "a gradient accent")
-        T.near(g.glowColors[2][3], hi[3], 1e-6)
+        T.truthy(gr, "a gradient accent")
+        T.near(gr[2].r, lo[1], 1e-6)
+        T.near(gr[3].b, hi[3], 1e-6)
     else
         local r = DUI.Style.Accent()
-        T.near(g.glowColors[1][1], r, 1e-6, "a one-color accent")
+        T.near(g.parts.mid.tex.__vertex[1], r, 1e-6, "a one-color accent")
     end
     M:HideAlert(ess[1])
 end)

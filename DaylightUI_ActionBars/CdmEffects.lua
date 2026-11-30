@@ -180,18 +180,29 @@ function Fx.GameMouse(item)
 end
 
 -- Glow -----------------------------------------------------------------
--- Every glow is drawn by Daylight UI on a frame of its own over the item: under
--- Signals a shape for each reason to glow, else the ring (a lit band with dashes
--- marching round it) or one of the lights. All of them come from the shared glow
--- pieces (DUI.Widgets.GlowAround, W.SIGNALS). The game's alert manager is never
--- touched. A glow fades in fast (fight info never waits) and out gently; with
--- motion off the fades snap and the shapes stand still.
+-- Every glow sits on a frame of its own over the item. The default, Ring, is the
+-- game's own proc glow (the looping spell alert every player knows), recolored to
+-- the option's color or the accent. The shapes (W.SIGNALS) and the lights are
+-- picks on top of it, drawn by the shared glow pieces (DUI.Widgets.GlowAround).
+-- The game's alert manager is never touched. A glow fades in fast (fight info
+-- never waits) and out gently. With motion off the fades snap and the shapes
+-- stand still, but the ring keeps turning: a stopped flipbook shows its whole sheet.
 
 local Motion = DUI.Motion
 
--- How far a glow may reach past each edge at rest, as a share of the item's short
--- side: the game's spell alert is 1.4 times the button (ActionButtonSpellAlerts.lua).
-Fx.GLOW_PAD = 0.2
+-- From ActionButtonSpellAlerts.xml: the loop's atlas and flipbook, 1.4 times the
+-- button size (ActionButtonSpellAlerts.lua).
+Fx.GLOW_ATLAS = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
+Fx.GLOW_ROWS, Fx.GLOW_COLUMNS, Fx.GLOW_FRAMES = 6, 5, 30
+Fx.GLOW_LOOP = 1          -- seconds per turn
+Fx.GLOW_PAD = 0.2         -- how far it reaches past each edge, as a share of the item's short side
+Fx.GLOW_MID = 0.4         -- the share of the ring's width that is straight edge, stretched along a bar
+
+-- The ring is square art, so stretched over a bar its corners smear into a blob.
+-- A wide item gets it in three pieces: each end a square ring cut in half, and
+-- between them the ring's straight middle stretched. Each piece runs its own
+-- flipbook in one group, so they turn together.
+local PIECES = { "left", "mid", "right" }
 
 local function glowOf(item)
     local g = glows[item]
@@ -200,10 +211,106 @@ local function glowOf(item)
     g:SetFrameLevel(item:GetFrameLevel() + 6)
     g:SetAllPoints(item)
     g.a = 0
+    local ag = g:CreateAnimationGroup()
+    ag:SetLooping("REPEAT")
+    g.parts = {}
+    for _, key in ipairs(PIECES) do
+        local clip = CreateFrame("Frame", nil, g)
+        clip:SetClipsChildren(true)
+        local holder = CreateFrame("Frame", nil, clip)
+        local t = holder:CreateTexture(nil, "OVERLAY")
+        t:SetAllPoints(holder)
+        t:SetAtlas(Fx.GLOW_ATLAS)
+        -- The game's art is gold; desaturate it so Daylight UI's color tints true.
+        t:SetDesaturated(true)
+        local fb = ag:CreateAnimation("FlipBook")
+        fb:SetTarget(t)
+        fb:SetDuration(Fx.GLOW_LOOP)
+        fb:SetFlipBookRows(Fx.GLOW_ROWS)
+        fb:SetFlipBookColumns(Fx.GLOW_COLUMNS)
+        fb:SetFlipBookFrames(Fx.GLOW_FRAMES)
+        fb:SetFlipBookFrameWidth(0)
+        fb:SetFlipBookFrameHeight(0)
+        clip:Hide()
+        g.parts[key] = { clip = clip, holder = holder, tex = t }
+    end
+    g.tex = g.parts.mid.tex
+    g.anim = ag
     g:SetAlpha(0)
     g:Hide()
     glows[item] = g
     return g
+end
+
+-- The ring round the item, reaching past each edge by the same amount (bars too).
+-- The shapes and lights place themselves by the item, so this size is the ring's.
+local function sizeRing(g, item)
+    local w, h = item:GetWidth(), item:GetHeight()
+    if type(w) ~= "number" or w <= 0 then w = 36 end
+    if type(h) ~= "number" or h <= 0 then h = w end
+    g.w, g.h = w, h
+    local pad = math.min(w, h) * Fx.GLOW_PAD
+    g:ClearAllPoints()
+    g:SetPoint("TOPLEFT", item, "TOPLEFT", -pad, pad)
+    g:SetPoint("BOTTOMRIGHT", item, "BOTTOMRIGHT", pad, -pad)
+    local gw, gh = w + 2 * pad, h + 2 * pad
+    local P = g.parts
+    for _, key in ipairs(PIECES) do
+        P[key].clip:ClearAllPoints()
+        P[key].holder:ClearAllPoints()
+    end
+    g.wide = gw > gh * 1.25
+    if not g.wide then
+        P.mid.clip:SetAllPoints(g)
+        P.mid.holder:SetAllPoints(g)
+        return
+    end
+    local half = gh / 2
+    P.left.clip:SetPoint("TOPLEFT", g, "TOPLEFT")
+    P.left.clip:SetSize(half, gh)
+    P.left.holder:SetPoint("TOPLEFT", g, "TOPLEFT")
+    P.left.holder:SetSize(gh, gh)
+    P.right.clip:SetPoint("TOPRIGHT", g, "TOPRIGHT")
+    P.right.clip:SetSize(half, gh)
+    P.right.holder:SetPoint("TOPRIGHT", g, "TOPRIGHT")
+    P.right.holder:SetSize(gh, gh)
+    P.mid.clip:SetPoint("TOPLEFT", g, "TOPLEFT", half, 0)
+    P.mid.clip:SetPoint("BOTTOMRIGHT", g, "BOTTOMRIGHT", -half, 0)
+    P.mid.holder:SetPoint("CENTER", g, "CENTER")
+    P.mid.holder:SetSize((gw - gh) / Fx.GLOW_MID, gh)
+end
+
+-- c = {r,g,b}, a picked pair {lo,hi}, or nil for the accent (a gradient accent
+-- runs across the ring: on a bar the left end takes one color, the right the other).
+local function paintRing(g, c)
+    local P = g.parts
+    if type(c) == "table" and not c.lo then
+        for _, key in ipairs(PIECES) do P[key].tex:SetVertexColor(c[1], c[2], c[3], 1) end
+        return
+    end
+    local lo, hi
+    if type(c) == "table" then lo, hi = c.lo, c.hi else lo, hi = DUI.Style.AccentPair() end
+    if lo and CreateColor then
+        local L, H = CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1)
+        for _, key in ipairs(PIECES) do P[key].tex:SetVertexColor(1, 1, 1, 1) end
+        if g.wide then
+            P.left.tex:SetGradient("HORIZONTAL", L, L)
+            P.right.tex:SetGradient("HORIZONTAL", H, H)
+        end
+        P.mid.tex:SetGradient("HORIZONTAL", L, H)
+    else
+        for _, key in ipairs(PIECES) do P[key].tex:SetVertexColor(DUI.Style.Accent()) end
+    end
+end
+
+-- Shows the ring's pieces (and turns it) or puts them away for another style.
+local function showRing(g, on)
+    for _, key in ipairs(PIECES) do g.parts[key].clip:SetShown(on and (key == "mid" or g.wide)) end
+    if on then
+        if not g.anim:IsPlaying() then g.anim:Play() end
+    else
+        g.anim:Stop()
+    end
 end
 
 -- What a lit glow was painted with (plain numbers, or "accent"), so a refresh that
@@ -231,10 +338,19 @@ local function fade(_, dt)
             glowing[item] = nil
             if goal == 0 then
                 DUI.Widgets.GlowAround(g, false)
+                showRing(g, false)
                 g:Hide()
             end
         else
             any = true
+        end
+        -- A ring resized while lit (an icon's own size, the editor) follows it.
+        local as = litAs[item]
+        if goal == 1 and as and as.style == "ring" and (item:GetWidth() ~= g.w or item:GetHeight() ~= g.h) then
+            local wasWide = g.wide
+            sizeRing(g, item)
+            showRing(g, true)
+            if g.wide ~= wasWide then paintRing(g, as.accent == nil and as or nil) end
         end
     end
     if not any then driver:SetScript("OnUpdate", nil) end
@@ -243,7 +359,7 @@ end
 local accentGen = 0          -- bumped on a style change, since the accent may differ
 DUI.On("StyleChanged", function() accentGen = accentGen + 1 end)
 
--- A spell's glow style: "ring" (Daylight UI's marching ring), one of the shapes
+-- A spell's glow style: "ring" (the game's proc ring), one of the shapes
 -- (DUI.Widgets.SIGNALS: brackets, ticks, ripple, band, chase, dashes), or one of
 -- the animated lights (Motion.GLOW_STYLES). Shapes rest standing still with motion
 -- off; a light then, or a plugin's style that isn't loaded, falls back to the ring.
@@ -284,10 +400,16 @@ end
 -- big icon or a tall bar gets a glow to match.
 Fx.GLOW_SCALE = { size = 0.7, thick = 0.08 }
 
--- Lays the picked style on a lit glow: the ring's pieces, or the lights.
+-- Lays the picked style on a lit glow: the game's ring, a shape, or a light.
 local function styleGlow(g, item, c, style)
-    -- The ring is Daylight UI's marching band.
-    if style == "ring" then style = "march" end
+    if style == "ring" then
+        DUI.Widgets.GlowAround(g, false)
+        sizeRing(g, item)
+        paintRing(g, type(c) == "table" and c or nil)
+        showRing(g, true)
+        return
+    end
+    showRing(g, false)
     local lo, hi
     if type(c) == "table" then
         if c.lo then lo, hi = c.lo, c.hi else lo = c end
