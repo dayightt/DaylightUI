@@ -447,6 +447,45 @@ T.test("character window: icons only is narrower; the scale is the setting's", f
     T.eq(ns.window:GetScale(), 1.2)
 end)
 
+T.test("character window: a crowded header (big text, one more tab) widens the window so your name keeps its room, after a fight", function()
+    local W, ns, DUI = win()
+    DUI:Set("Character", "names", false)
+    DUI:Set("general", "fontScale", 1.6)
+    stub.RunTimers()
+    local f = ns.window
+    local b = DaylightUI.Widgets.Tab(f, "Advisor", { size = DaylightUI.Win.TAB_SIZE })
+    b.id = "advisor"
+    W.Register("advisor", { Build = function() end, Available = function() return true end })
+    for _, id in ipairs({ "pvp", "currency" }) do
+        local def = W.pages[id]
+        if def then def.Available = function() return true end end
+    end
+    f.tabs[#f.tabs + 1] = b
+    local function nameRoom()
+        local used = 0
+        for _, t in ipairs(f.tabs) do if t:IsShown() then used = used + t:GetWidth() + DaylightUI.Win.TAB_GAP end end
+        return f:GetWidth() - 40 - (f.headerRoom or 0) - used - W.EDGE
+    end
+    -- The fake game's text doesn't grow with the font scale, so the name asks
+    -- for more room here to crowd the header the way big text does in game.
+    local room = W.NAME_ROOM
+    W.NAME_ROOM = 400
+    stub.EnterCombat()
+    W.LayoutTabs()
+    T.eq(f:GetWidth(), 780, "the window holds the game's slot buttons, so it waits out the fight")
+    stub.LeaveCombat()
+    T.truthy(f:GetWidth() > 780, "wider for the tabs: " .. tostring(f:GetWidth()))
+    T.truthy(nameRoom() >= W.NAME_ROOM - 1, "the name and level keep their room: " .. nameRoom())
+    T.eq(W.Width(), f:GetWidth(), "the pages lay out to the same width")
+    -- Back to normal text: the window goes back to its own width.
+    DUI:Set("general", "fontScale", 1)
+    W.NAME_ROOM = room
+    stub.RunTimers()
+    W.LayoutTabs()
+    T.eq(f:GetWidth(), 780)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("character window: the header says who you are", function()
     local W, ns = win()
     W.PaintHeader()

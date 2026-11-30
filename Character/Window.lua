@@ -52,7 +52,9 @@ function ns.Setting(key) return ns.module and ns.module.db and ns.module.db[key]
 
 function Window.Register(id, def) Window.pages[id] = def end
 function Window.HasPage(id) return Window.pages[id] ~= nil end
-function Window.Width() return ns.Setting("names") == false and Window.W_ICONS or Window.W end
+function Window.Width()
+    return (ns.Setting("names") == false and Window.W_ICONS or Window.W) + (Window.extra or 0)
+end
 
 function Window.PageInfo(id)
     for _, p in ipairs(Window.PAGES) do if p.id == id then return p end end
@@ -129,6 +131,8 @@ end
 function Window.LayoutTabs()
     local f = ns.window
     local right = f.headerRight or f.close
+    local gap = DUI.Win.TAB_GAP
+    local used = 0
     for i = #f.tabs, 1, -1 do
         local b = f.tabs[i]
         local on = Window.TabShown(b.id)
@@ -136,15 +140,36 @@ function Window.LayoutTabs()
         if on then
             b.FitWidth(4, Window.TAB_MIN)
             b:ClearAllPoints()
-            b:SetPoint("RIGHT", right, "LEFT", -DUI.Win.TAB_GAP, 0)
+            b:SetPoint("RIGHT", right, "LEFT", -gap, 0)
             right = b
+            used = used + (b:GetWidth() or 0) + gap
         end
     end
     -- Keep the name and level line clear of the tabs.
     if right ~= (f.headerRight or f.close) then
-        f.title:SetPoint("RIGHT", right, "LEFT", -DUI.Win.TAB_GAP, 0)
-        f.sub:SetPoint("RIGHT", right, "LEFT", -DUI.Win.TAB_GAP, 0)
+        f.title:SetPoint("RIGHT", right, "LEFT", -gap, 0)
+        f.sub:SetPoint("RIGHT", right, "LEFT", -gap, 0)
     end
+    Window.FitHeader(used)
+end
+
+-- The name and level keep at least NAME_ROOM beside the tabs. More tabs than
+-- the window was drawn for (a pet, a longer translation, a page another addon
+-- adds) widen the window instead of squeezing your name down to one letter.
+-- The window holds the game's slot buttons, so its size only changes out of combat.
+Window.NAME_ROOM = 170
+Window.extra = 0
+function Window.FitHeader(used)
+    local f = ns.window
+    local need = Window.EDGE + Window.NAME_ROOM + used + 40 + (f.headerRoom or 0)
+    local base = ns.Setting("names") == false and Window.W_ICONS or Window.W
+    Window.wantExtra = math.max(0, math.ceil(need - base))
+    if Window.wantExtra == Window.extra then return end
+    DUI.AfterCombat(function()
+        if Window.wantExtra == Window.extra then return end
+        Window.extra = Window.wantExtra
+        Window.Apply()
+    end, "characterWidth")
 end
 
 -- Highlights the selected tab with its underline, in the color picked in options.
