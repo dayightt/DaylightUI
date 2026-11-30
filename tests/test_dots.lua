@@ -148,6 +148,30 @@ T.test("dots: French Corruption and Immolation in every wording the client uses"
     Dots.UseLocale("enUS")
 end)
 
+-- A French warlock casting Immolation and Plaie d'agonie, worded as Forever's
+-- own French tooltips (top ranks; Agony ramps up, so it keeps its back-loaded ticks).
+T.test("dots: a French warlock's Immolation and Plaie d'agonie show and tick down", function()
+    local _, Dots = world()
+    local NB = "\194\160"
+    stub.spells = {
+        [IMMOLATE] = { name = "Immolation", desc = "Brûle l’ennemi et lui inflige 158" .. NB .. "points de dégâts de feu, puis 275" .. NB .. "points supplémentaires de dégâts de feu en 15" .. NB .. "s." },
+        [AGONY] = { name = "Plaie d'agonie", desc = "Afflige la cible d’une plaie d’agonie qui lui inflige 552 points de dégâts d’ombre en 24 sec. Les dégâts sont progressifs et sont plus importants avec le temps. La cible ne peut être victime que d’une plaie par démoniste à la fois." },
+    }
+    Dots.UseLocale("frFR")
+    T.eq(Dots.Upfront(stub.spells[IMMOLATE].desc), 158, "Immolation's hit")
+    cast(AGONY)
+    T.eq(Dots.Left("target"), 552, "Plaie d'agonie shows")
+    for _ = 1, 4 do tick(2); hit(23, SHADOW) end
+    T.eq(Dots.Left("target"), 460, "its light ticks go first")
+    Dots.Forget()
+    cast(IMMOLATE); hit(158, 4)
+    T.eq(Dots.Left("target"), 275, "Immolation shows its DoT, not its hit")
+    tick(3); hit(55, 4)
+    T.eq(Dots.Left("target"), 220, "and ticks down")
+    Dots.UseLocale("enUS")
+    stub.spells = SPELLS
+end)
+
 -- Spanish and Portuguese clients, worded as the classic tooltips on Wowhead
 -- (the Spanish Corruption line is also the one a player reported).
 local SPANISH = {
