@@ -77,3 +77,13 @@ T.test("bags: an item only in this character's bags adds nothing", function()
     T.eq(#rows(ns, { id = 4306 }), 0, "the bags are right there")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Every character carries a Hearthstone, so a list of alts under it says
+-- nothing.
+T.test("bags: the Hearthstone shows no counts even with alts carrying one", function()
+    local ns = login()
+    bags(ns, { { 6948, 1 } })
+    bank(ns, { { 6948, 1 } })
+    T.eq(#rows(ns, { id = 6948 }), 0, "no counts under the Hearthstone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

@@ -256,6 +256,11 @@ local function where(bags, bank)
     return out
 end
 
+-- Items every character carries, where a list of alts would say nothing.
+local NO_COUNTS = {
+    [6948] = true, -- Hearthstone
+}
+
 -- How many of an item each character has, under its tooltip: whenever some
 -- are somewhere other than this character's bags (its bank, the account bank,
 -- another character). The game's tooltip never says what a bank holds, and
@@ -266,6 +271,7 @@ function Saved.OnTip(tip, data)
     if type(viewer) == "table" and viewer.tipCounts == false then return end
     local id = data.id
     if type(id) ~= "number" or (issecretvalue and issecretvalue(id)) then return end
+    if NO_COUNTS[id] then return end
     local s = savedCounts()
     local bank = s.bank[id] and s.bank[id].n or 0
     local account = s.account[id] and s.account[id].n or 0
