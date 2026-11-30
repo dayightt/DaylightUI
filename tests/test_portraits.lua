@@ -2199,6 +2199,66 @@ T.test("the dragon's opening lands on the ring's own whole pixels at any size an
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Seen in game on elites and rares with the 2.0 look, at every Portrait size:
+-- a thin light line between the ring and the dragon's dark outline. The 2.0
+-- line ends right at the dragon's opening with no dark edge of its own, so
+-- the dragon's metal just past the opening sat beside it, and the client's
+-- texture filtering drew it as a line of its own. The classic band has a
+-- dark outline out to a little further, which hid it there. So the dragon
+-- must be dark outline from its opening to a pixel past the thinnest ring's
+-- edge: whichever ring sits on top, only outline shows beside it.
+T.test("the dragon is dark outline wherever it meets any portrait ring", function()
+    local _, ns = login()
+    local UF, Socket = ns.UF, ns.Socket
+    local png = require("png")
+    local function file(path) return "Media/" .. path:match("([^\\/]+)$") end
+    -- How far out a picture's opaque part reaches, as a share of its half-size.
+    local function reach(img, scale)
+        local c, far = img.width / 2, 0
+        for y = 0, img.height - 1 do
+            for x = 0, img.width - 1 do
+                local _, _, _, a = img:get(x, y)
+                if a >= 128 then
+                    local r = math.sqrt((x + 0.5 - c) ^ 2 + (y + 0.5 - c) ^ 2) / (c * scale)
+                    if r > far then far = r end
+                end
+            end
+        end
+        return far
+    end
+    local edges, thinnest = {}, math.huge
+    for _, width in ipairs({ "thin", "normal", "thick" }) do
+        for _, line in ipairs({ true, false }) do
+            local band = UF.RingFiles(width, line)
+            edges[#edges + 1] = file(band)
+        end
+        edges[#edges + 1] = file((Socket.RingFiles(width)))
+    end
+    for _, path in ipairs(edges) do
+        local e = reach(png.read(path), 1)
+        T.truthy(e >= UF.RING_OUTER - 0.01, path .. " covers the dragon's opening (reaches " .. e .. ")")
+        thinnest = math.min(thinnest, e)
+    end
+    -- The 2.0 line's outer edge is about 30 screen pixels from the middle at
+    -- 100%, where it is 0.6 of the art's half-size: 0.02 more is a whole pixel.
+    local dark = thinnest + 0.02
+    local dragon = png.read(file(UF.DRAGON_FILE))
+    local c = dragon.width / 2
+    local bad, first = 0, nil
+    for y = 0, dragon.height - 1 do
+        for x = 0, dragon.width - 1 do
+            local r, g, b, a = dragon:get(x, y)
+            -- In the ring's terms: the ring fills DRAGON_RING of the dragon.
+            local at = math.sqrt((x + 0.5 - c) ^ 2 + (y + 0.5 - c) ^ 2) / (c * UF.DRAGON_RING)
+            if a >= 40 and at < dark and r + g + b >= 240 then
+                bad = bad + 1
+                first = first or string.format("(%d, %d) at %.3f: %d %d %d", x, y, at, r, g, b)
+            end
+        end
+    end
+    T.eq(bad, 0, "light dragon pixels inside " .. dark .. " of the ring's half-size, first " .. tostring(first))
+end)
+
 -- Seen in game: specks of bright color sat in the socket's black gap round
 -- many class icons. The gap was a share of the ring's size, under one screen
 -- pixel at normal sizes, so the picture's soft cut edge lay over it and the
