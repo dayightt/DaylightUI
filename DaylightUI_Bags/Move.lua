@@ -1,7 +1,8 @@
 -- Move what you searched for. While the bag's search or a filter picks out some
 -- items and a trade, the mail's send page, a vendor or the bank is open, a
 -- button at the end of the filter row sends every match there, one at a time,
--- the same way a right-click would. Selling asks for a second click.
+-- the same way a right-click would. Selling asks for a second click. In the bank
+-- window the same button sends the bank's matches to the bags.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -20,9 +21,16 @@ local function call(fn, ...)
     if ok then return v end
 end
 
--- Where a right-click sends a bag item now, and how many more fit there (nil
--- for no limit), or nil when nothing open takes items.
-function Move.Where()
+-- Where a right-click in window f sends its item now, and how many more fit
+-- there (nil for no limit), or nil when nothing open takes items. A bank item
+-- only goes to the bags. Only the live bags and bank hold the client's items: the
+-- viewer's saved slots are not the client's to use.
+function Move.Where(f)
+    if f == nil or (f ~= ns.window and f ~= ns.bank) then return nil end
+    if f == ns.bank then
+        if ns.Bank.open then return "bags" end
+        return nil
+    end
     if Move.trading then
         local max, used = MAX_TRADABLE_ITEMS or 6, 0
         for i = 1, max do if call(GetTradePlayerItemLink, i) then used = used + 1 end end
@@ -37,12 +45,31 @@ function Move.Where()
     if ns.Bank and ns.Bank.open then return "bank" end
 end
 
-local function label(where)
-    if where == "vendor" then return L["Sell %d"] end
-    if where == "trade" then return L["Move %d to trade"] end
-    if where == "mail" then return L["Move %d to mail"] end
-    return L["Move %d to bank"]
-end
+-- What each place Move.Where names offers: the button's text, read as it shows
+-- since the picked language comes on after this file loads, whether a heading's
+-- right-click sends its group there (only between bags and bank), its free
+-- slots (none given: no limit) and how an item is sent there (none given: a
+-- plain right-click).
+-- The bank counts only the bank type its window shows, and a use names that
+-- bank: which bank the client fills for a use that names none is undocumented.
+-- The bags count only plain bags: a profession bag refuses most items, so its
+-- free slots would keep the move stepping while the client turns each item away.
+local DESTINATIONS = {
+    vendor = { label = function() return L["Sell %d"] end },
+    trade = { label = function() return L["Move %d to trade"] end },
+    mail = { label = function() return L["Move %d to mail"] end },
+    bags = {
+        label = function() return L["Move %d to bags"] end,
+        takesGroups = true,
+        free = function() return (ns.Bags.Free(true)) end,
+    },
+    bank = {
+        label = function() return L["Move %d to bank"] end,
+        takesGroups = true,
+        free = function() return (ns.Bank.set.Free()) end,
+        use = function(item) C_Container.UseContainerItem(item.bag, item.slot, nil, ns.Bank.bankType) end,
+    },
+}
 
 -- Whether the bag's search or a filter is picking out items.
 function Move.Searching(f)
@@ -50,31 +77,40 @@ function Move.Searching(f)
     return f.chip ~= nil or (type(t) == "string" and t ~= "")
 end
 
--- The bag items the search and filter pick out, as { bag, slot, link, value }.
--- A vendor only gets what sells for something and isn't locked.
-function Move.Matches(f, where)
+-- The entries pick makes from window f's unlocked items outside the keyring.
+-- pick(s, slot, info) returns an item's entry, or nil to leave the item out.
+local function pickItems(f, pick)
     local out = {}
-    local Cat, Items = ns.Categories, ns.Items
-    for _, s in ipairs(ns.Bags.Slots()) do
+    for _, s in ipairs(f.set.Slots()) do
         if s.section ~= "keyring" then
             local slot = s.button:GetID()
-            local info = Items.InfoAt(s.bag, slot)
-            if info and not info.isLocked and Items.Fits(s.bag, slot, info, f)
-                and (not f.chip or ns.Window.ItemInChip(f, Cat.Facts(s.bag, slot, info))) then
-                local value = 0
-                if where == "vendor" then value = ns.Junk.PriceOf(info) * (info.stackCount or 1) end
-                if where ~= "vendor" or (not info.hasNoValue and value > 0 and not Cat.Guarded(s.bag, slot, info)) then
-                    out[#out + 1] = { bag = s.bag, slot = slot, link = info.hyperlink, value = value }
-                end
-            end
+            local info = ns.Items.InfoAt(s.bag, slot)
+            local entry = info and not info.isLocked and pick(s, slot, info)
+            if entry then out[#out + 1] = entry end
         end
     end
     return out
 end
 
+-- The window's items the search and filter pick out, as { bag, slot, link, value }.
+-- A vendor only gets what sells for something and isn't locked.
+function Move.Matches(f, where)
+    local Cat, Items = ns.Categories, ns.Items
+    return pickItems(f, function(s, slot, info)
+        if not Items.Fits(s.bag, slot, info, f) then return nil end
+        if f.chip and not ns.Window.ItemInChip(f, Cat.Facts(s.bag, slot, info)) then return nil end
+        local value = 0
+        if where == "vendor" then value = ns.Junk.PriceOf(info) * (info.stackCount or 1) end
+        if where ~= "vendor" or (not info.hasNoValue and value > 0 and not Cat.Guarded(s.bag, slot, info)) then
+            return { bag = s.bag, slot = slot, link = info.hyperlink, value = value }
+        end
+        return nil
+    end)
+end
+
 -- What the button would move now: the list (cut to what fits) and where.
 local function plan(f)
-    local where, room = Move.Where()
+    local where, room = Move.Where(f)
     if not where or busy or not Move.Searching(f) then return {}, where end
     local list = Move.Matches(f, where)
     if room then
@@ -89,6 +125,134 @@ local function sold(count, total)
         or string.format(L["Sold %d items for %s."], count, money))
 end
 
+-- Free slots where has (math.huge for no limit).
+local function freeSlots(where)
+    local free = DESTINATIONS[where].free
+    return free and free() or math.huge
+end
+
+-- Whether item is still on its way: locked in its old slot until the server
+-- answers, while its new slot already counts as free.
+local function onItsWay(item)
+    local info = ns.Items.InfoAt(item.bag, item.slot)
+    return type(info) == "table" and info.isLocked == true and info.hyperlink == item.link
+end
+
+-- Whether where takes the next item once the moved items on their way land:
+-- "room", "full", or "wait" while only items on their way fill it, since they
+-- may just stack onto what is there and free their slot.
+local function roomFor(where, moved)
+    local coming = 0
+    for _, item in ipairs(moved) do
+        if onItsWay(item) then coming = coming + 1 end
+    end
+    if freeSlots(where) - coming > 0 then return "room" end
+    return coming > 0 and "wait" or "full"
+end
+
+local function useItem(item, where)
+    local use = DESTINATIONS[where].use
+    if use then
+        use(item)
+        return
+    end
+    C_Container.UseContainerItem(item.bag, item.slot)
+end
+
+-- Moves the list ({ bag, slot, link } from window f) to where, one item a step.
+-- An item picked up or changed since is skipped. The move stops once f's items
+-- go somewhere else (or nowhere) instead, or where is full; what already moved
+-- stays there. Returns whether it started.
+function Move.Start(f, list, where)
+    if busy or #list == 0 then return false end
+    busy = true
+    -- Guarded: an error here would leave busy set with no step left to clear it.
+    DUI.SafeCall(Move.Sync, f)
+    local i, moved = 0, {}
+    local function finish()
+        busy = false
+        if #moved > 0 then ns.Junk.CloseUp(moved, GetTime(), f) end
+        Move.Queue()
+    end
+    local step, waitingSince
+    -- Whether the move waits a step for items on their way. Only for Junk.SETTLE:
+    -- an answer that never comes would otherwise hold the move, and busy, forever.
+    local function waits(room)
+        if room ~= "wait" then
+            waitingSince = nil
+            return false
+        end
+        waitingSince = waitingSince or GetTime()
+        return GetTime() - waitingSince < ns.Junk.SETTLE
+    end
+    -- Moves the next item and queues the step after it; true once the move is done.
+    local function advance()
+        if Move.Where(f) ~= where then return true end
+        local room = roomFor(where, moved)
+        if waits(room) then
+            C_Timer.After(ns.Junk.STEP, step)
+            return false
+        end
+        if room ~= "room" then return true end
+        i = i + 1
+        local item = list[i]
+        if not item then return true end
+        -- Still the same item in that slot, not picked up since?
+        local ok, info = pcall(C_Container.GetContainerItemInfo, item.bag, item.slot)
+        if ok and info and not info.isLocked and info.hyperlink == item.link then
+            if DUI.SafeCall(useItem, item, where) then moved[#moved + 1] = item end
+        end
+        C_Timer.After(ns.Junk.STEP, step)
+        return false
+    end
+    -- An error ends the move too, or busy would hold every later move back.
+    step = function()
+        local ok, done = DUI.SafeReturn(advance)
+        if done or not ok then finish() end
+    end
+    step()
+    return true
+end
+
+-- Whether an item shows under group key's heading in window f, as the layout
+-- draws it: a new item also under its own group while twins show and its twin
+-- exists (none is made in combat), and Recent under a chip only with the new
+-- items the chip lets through.
+local function drawnUnder(f, key, s, slot, facts)
+    local own = ns.Categories.Assign(facts, s.section)
+    if own ~= "recent" then return own == key end
+    if key == "recent" then return ns.Window.ItemInChip(f, facts) end
+    return ns.Layout.ShowsTwins(f) and ns.Categories.Assign(facts, s.section, true) == key
+        and f.set.Twin(s.bag, slot) ~= nil
+end
+
+-- Whether the bank shown turns away the bag item at bag, slot (Bank.Refuses),
+-- as the bags dim it and Move.Matches leaves it out through Items.Fits.
+local function bankRefuses(f, bag, slot)
+    return f == ns.window and ns.Bank.Refuses(bag, slot)
+end
+
+-- The items group key holds in window f, folded or not, as { bag, slot, link }.
+-- The keyring's stay out, as in Move.Matches, and so does what the bank refuses.
+function Move.GroupItems(f, key)
+    return pickItems(f, function(s, slot, info)
+        if bankRefuses(f, s.bag, slot) or not drawnUnder(f, key, s, slot, ns.Categories.Facts(s.bag, slot, info)) then return nil end
+        return { bag = s.bag, slot = slot, link = info.hyperlink }
+    end)
+end
+
+-- A right-click on group key's heading in window f. With group moves on and the
+-- bank open, it sends the group to the other side and returns true; otherwise
+-- (or with nothing in the group to move) the heading does what it always did.
+-- While a move runs it takes the click and adds nothing, since the player meant a move.
+function Move.Group(f, key)
+    if ns.Setting("groupMove") ~= true then return false end
+    local where = Move.Where(f)
+    if not (where and DESTINATIONS[where].takesGroups) then return false end
+    if busy then return true end
+    return Move.Start(f, Move.GroupItems(f, key), where)
+end
+
 function Move.Run(f)
     local list, where = plan(f)
     if #list == 0 then return end
@@ -101,28 +265,7 @@ function Move.Run(f)
         end)
         return
     end
-    busy = true
-    Move.Sync(f)
-    local i, moved = 0, {}
-    local function finish()
-        busy = false
-        if #moved > 0 then ns.Junk.CloseUp(moved, GetTime()) end
-        Move.Queue()
-    end
-    local function step()
-        if Move.Where() ~= where then return finish() end
-        i = i + 1
-        local item = list[i]
-        if not item then return finish() end
-        -- Still the same item in that slot, not picked up since?
-        local ok, info = pcall(C_Container.GetContainerItemInfo, item.bag, item.slot)
-        if ok and info and not info.isLocked and info.hyperlink == item.link then
-            DUI.SafeCall(C_Container.UseContainerItem, item.bag, item.slot)
-            moved[#moved + 1] = item
-        end
-        C_Timer.After(ns.Junk.STEP, step)
-    end
-    step()
+    Move.Start(f, list, where)
 end
 
 -- The two buttons (plain, and one that asks again before selling), at the end of
@@ -144,7 +287,7 @@ function Move.Sync(f)
     if not (f and f.move) then return end
     local list, where = plan(f)
     local want = #list > 0 and (where == "vendor" and f.moveSell or f.move) or nil
-    local text = want and string.format(label(where), #list) or nil
+    local text = want and string.format(DESTINATIONS[where].label(), #list) or nil
     if want == f.moveShown and text == f.moveText then return end
     f.moveShown, f.moveText = want, text
     if want == f.move then
@@ -165,25 +308,28 @@ function Move.Queue()
     C_Timer.After(0, function()
         queued = false
         DUI.SafeCall(Move.Sync, ns.window)
+        DUI.SafeCall(Move.Sync, ns.bank)
     end)
 end
 
 -- Places the shown button at the right end of the filter row's last line, or on
--- a line of its own when the filters leave no room. Returns the lines it adds.
+-- a line of its own when the filters leave no room (lines: Window.FilterLines,
+-- whose endX and endLine say where the filters end). Returns the lines it adds.
 -- It fades in dropping a little like the filters and fades out where it was.
-function Move.Place(f, on, x, line, top, width, eases)
+function Move.Place(f, on, lines, eases)
     if not f.move then return 0 end
     local M, Wd, Feel = DUI.Motion, DUI.Widgets, DUI.Win.Feel
+    local x, line = lines.endX, lines.endLine
     local added = 0
     for _, b in ipairs({ f.move, f.moveSell }) do
         local show = on and f.moveShown == b
         if show then
             local bw = b:GetWidth()
-            if x > 0 and x + bw > width then
+            if lines.Wraps(x, bw, line) then
                 line, added = line + 1, 1
             end
             b:ClearAllPoints()
-            b:SetPoint("TOPRIGHT", f, "TOPLEFT", ns.Window.EDGE + width, top - line * Wd.TAB_H - (Wd.TAB_H - b:GetHeight()) / 2)
+            b:SetPoint("TOPRIGHT", f, "TOPLEFT", ns.Window.EDGE + lines.Width(line), lines.Y(line) - (Wd.TAB_H - b:GetHeight()) / 2)
             if not b.laid and eases then
                 b:SetAlpha(0)
                 M.AlphaTo(b, 1, M.NORMAL)
