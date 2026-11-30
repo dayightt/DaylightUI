@@ -62,6 +62,8 @@ Search.KEYWORDS = {
     soulbound = function(f) return f.bound == true end,
     set = function(f) return f.inSet == true end,
     locked = function(f) return f.locked == true end,
+    -- A quest item no quest still needs (QuestNeed.lua).
+    done = function(f) return f.questDone == true end,
     -- Clams, lockboxes, bags of loot: anything the game opens with a right-click.
     open = function(f) return f.openable == true end,
 }
@@ -73,6 +75,8 @@ end
 do
     local open = string.lower(L["open"])
     if open ~= "open" and not K[open] then K[open] = K.open end
+    local done = string.lower(L["done"])
+    if done ~= "done" and not K[done] then K[done] = K.done end
 end
 
 -- The game's own names for item types and equip slots work as keywords too,
@@ -208,6 +212,7 @@ function Search.Tip(tip)
     row(L["Binding"], string.format(L["boe (binds on equip), bou (binds on use), %s"], W.soulbound))
     row(L["Equipment set"], string.format(L["%s, or the set's name"], W.set))
     row(LOCKED or L["Locked"], W.locked)
+    row(L["Quest items no quest needs"], L["done"])
     row(QUALITY or L["Quality"], list(W.poor, W.common, W.uncommon, W.rare, W.epic, W.legendary))
     row(L["Compare"], list("q>" .. W.rare, "q>=" .. W.uncommon, "q<" .. W.epic))
     row(L["Item level"], "ilvl>20, ilvl<=10, ilvl20-30")
@@ -479,6 +484,8 @@ function Search.Facts(bag, slot, info, quest)
         quest = qok and q or nil
     end
     if type(quest) == "table" then f.questItem = quest.isQuestItem == true or quest.questID ~= nil end
+    -- Another character's saved bags are never judged by this character's quests.
+    f.questDone = not ns.Saved.Is(bag) and ns.QuestNeed.Done(info.itemID, f.name, quest, f.bindType)
     return f
 end
 

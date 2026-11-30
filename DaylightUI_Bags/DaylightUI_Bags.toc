@@ -21,6 +21,7 @@ Plugins.lua
 ItemTree.lua
 Categories.lua
 Junk.lua
+QuestNeed.lua
 Repair.lua
 Bags.lua
 Layout.lua

@@ -4174,3 +4174,155 @@ T.test("bags: hovering a tool whose hint has nothing to say shows no hint and no
     b:GetScript("OnEnter")(b)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Quest items no quest still needs (QuestNeed.lua). A fake quest log with the
+-- game's own rules: SetAbandonQuest picks the selected quest, and
+-- GetAbandonQuestItems lists what abandoning that quest would destroy
+-- (QuestMapQuestOptions_AbandonQuest). quests: { id, items, objectives }.
+local function questLog(quests, done)
+    local log = { selected = 0, abandon = 0, quests = quests, done = done or {} }
+    local QL = _G.C_QuestLog or {}
+    _G.C_QuestLog = QL
+    local function find(id) for _, q in ipairs(log.quests) do if q.id == id then return q end end end
+    QL.GetNumQuestLogEntries = function() return #log.quests, #log.quests end
+    QL.GetInfo = function(i) local q = log.quests[i]; return q and { questID = q.id, isHeader = false } or nil end
+    QL.GetQuestObjectives = function(id)
+        local out, q = {}, find(id)
+        for i, text in ipairs(q and q.objectives or {}) do
+            out[i] = { text = text, type = "item", finished = false, numFulfilled = 0, numRequired = 1 }
+        end
+        return out
+    end
+    QL.GetSelectedQuest = function() return log.selected end
+    QL.SetSelectedQuest = function(id) log.selected = id end
+    QL.SetAbandonQuest = function() log.abandon = log.selected end
+    QL.GetAbandonQuest = function() return log.abandon end
+    QL.GetAbandonQuestItems = function() local q = find(log.abandon); return q and q.items or {} end
+    QL.IsQuestFlaggedCompleted = function(id) return log.done[id] == true end
+    return log
+end
+
+-- Four quest items in the backpack: a Murloc Fin (item 701), a Gnoll Paw (702),
+-- a Sealed Letter that starts quest 900 (703), a Strange Totem (704), beside the
+-- plain items of the bag world. Each slot's quest info is the game's.
+local function questItems(ns)
+    world.items[0][7] = { iconFileID = 107, stackCount = 3, quality = 1, hyperlink = "|Hitem:701|h", itemID = 701, isBound = true }
+    world.items[0][8] = { iconFileID = 108, stackCount = 2, quality = 1, hyperlink = "|Hitem:702|h", itemID = 702, isBound = true }
+    world.items[0][9] = { iconFileID = 109, stackCount = 1, quality = 1, hyperlink = "|Hitem:703|h", itemID = 703, isBound = true }
+    world.items[0][10] = { iconFileID = 110, stackCount = 1, quality = 1, hyperlink = "|Hitem:704|h", itemID = 704, isBound = true }
+    world.quest = { ["0:7"] = { isQuestItem = true, isActive = false }, ["0:8"] = { isQuestItem = true, isActive = false },
+                    ["0:9"] = { isQuestItem = false, questID = 900, isActive = false }, ["0:10"] = { isQuestItem = true, isActive = false } }
+    C_Container.GetContainerItemQuestInfo = function(bag, slot)
+        return world.quest[bag .. ":" .. slot] or { isQuestItem = false, isActive = false }
+    end
+    local names = { ["|Hitem:701|h"] = "Murloc Fin", ["|Hitem:702|h"] = "Gnoll Paw", ["|Hitem:703|h"] = "Sealed Letter",
+                    ["|Hitem:704|h"] = "Strange Totem" }
+    local plain = C_Item.GetItemInfo
+    C_Item.GetItemInfo = function(link)
+        if names[link] then return names[link], link, 1, 10, 1, "Quest", "Quest", 20, "", 1, 0, 12, 0, 4 end
+        return plain(link)
+    end
+    ns.QuestNeed.Forget()
+end
+
+local function faded(btn) return btn.icon:GetAlpha() < 1 end
+
+T.test("bags: a quest item no quest in the log needs fades with a check; the ones still needed don't", function()
+    local ns = login()
+    questLog({ { id = 10, items = { 701 }, objectives = { "Murloc Fin: 1/8" } },
+               { id = 11, items = {}, objectives = { "Gnoll Paw: 2/6" } } }, { [900] = true })
+    questItems(ns)
+    local f = open(ns)
+    ns.FillAll()
+    local fin, paw, letter, totem = buttonOf(f, "|Hitem:701|h"), buttonOf(f, "|Hitem:702|h"), buttonOf(f, "|Hitem:703|h"), buttonOf(f, "|Hitem:704|h")
+    T.falsy(fin.dluiQuestDone, "the quest owns the fin")
+    T.falsy(faded(fin))
+    T.falsy(paw.dluiQuestDone, "an objective names the paw")
+    T.eq(letter.dluiQuestDone, 703, "the letter's quest is done")
+    T.truthy(faded(letter))
+    T.falsy(letter.IconQuestTexture:IsShown(), "no quest mark on it")
+    T.eq(totem.dluiQuestDone, 704, "no quest asks for the totem")
+    T.truthy(faded(totem))
+    -- Plain items are never judged.
+    T.falsy(buttonOf(f, "|Hitem:1|h").dluiQuestDone)
+    T.falsy(buttonOf(f, "|Hitem:2|h").dluiQuestDone)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: taking the quest that wants a done-looking item brings it back at once", function()
+    local ns = login()
+    local log = questLog({}, {})
+    questItems(ns)
+    local f = open(ns)
+    ns.FillAll()
+    local totem = buttonOf(f, "|Hitem:704|h")
+    T.truthy(totem.dluiQuestDone, "no quests yet")
+    log.quests[1] = { id = 12, items = { 704 }, objectives = { "Bring the totem to Grek" } }
+    stub.FireEvent("QUEST_ACCEPTED", 12)
+    stub.RunTimers()
+    T.falsy(totem.dluiQuestDone, "the new quest owns it")
+    T.falsy(faded(totem))
+    -- Turned in: no quest needs it again.
+    table.remove(log.quests, 1)
+    stub.FireEvent("QUEST_REMOVED", 12)
+    stub.RunTimers()
+    T.truthy(totem.dluiQuestDone)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a quest log that arrives after the bag filled refills it", function()
+    local ns = login()
+    local log = questLog({}, {})
+    questItems(ns)
+    local f = open(ns)
+    ns.FillAll()
+    T.truthy(buttonOf(f, "|Hitem:701|h").dluiQuestDone, "read before the log came")
+    log.quests = { { id = 10, items = { 701 }, objectives = {} } }
+    stub.FireEvent("QUEST_LOG_UPDATE")
+    stub.RunTimers()
+    T.falsy(buttonOf(f, "|Hitem:701|h").dluiQuestDone, "the log came: the fin is needed")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: reading what quests need leaves the game's Abandon box on the quest the player chose", function()
+    local ns = login()
+    local log = questLog({ { id = 10, items = { 701 } }, { id = 11, items = { 702 } }, { id = 12, items = {} } }, {})
+    questItems(ns)
+    -- The player asked to abandon quest 11 in the game's quest log; its box is up.
+    log.selected = 11
+    C_QuestLog.SetAbandonQuest()
+    log.selected = 12
+    open(ns)
+    ns.QuestNeed.Forget()
+    ns.FillAll()
+    T.eq(log.abandon, 11, "accepting the box still abandons quest 11")
+    T.eq(log.selected, 12, "the selected quest is put back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a done quest item's tooltip says no quest needs it, and search 'done' finds only those", function()
+    local ns = login()
+    questLog({ { id = 10, items = { 701 }, objectives = {} } }, {})
+    questItems(ns)
+    local f = open(ns)
+    ns.FillAll()
+    local fin, totem = buttonOf(f, "|Hitem:701|h"), buttonOf(f, "|Hitem:704|h")
+    local function tip(owner, id)
+        local rows, add, own = {}, GameTooltip.AddLine, GameTooltip.GetOwner
+        GameTooltip.AddLine = function(_, text) rows[#rows + 1] = text end
+        GameTooltip.GetOwner = function() return owner end
+        ns.QuestNeed.OnTip(GameTooltip, { id = id })
+        GameTooltip.AddLine, GameTooltip.GetOwner = add, own
+        return rows
+    end
+    local r = tip(totem, 704)
+    T.eq(#r, 1)
+    T.truthy(r[1]:find("No quest you have needs this.", 1, true))
+    T.eq(#tip(fin, 701), 0, "the fin is needed")
+    T.eq(#tip(totem, 701), 0, "another item's tooltip on that slot says nothing")
+    local match = ns.Search.Parse("done")
+    T.truthy(ns.Search.Matches(0, 10, world.items[0][10], match), "the totem")
+    T.falsy(ns.Search.Matches(0, 7, world.items[0][7], match), "the fin")
+    T.falsy(ns.Search.Matches(0, 1, world.items[0][1], match), "a plain item")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

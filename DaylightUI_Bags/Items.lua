@@ -119,6 +119,7 @@ Items.LOCK_SIZE = 11         -- lock mark, px
 Items.DOT_GLOW = 2.2        -- glow size, times the dot
 Items.DOT_GLOW_ALPHA = 0.3
 Items.DOT_PX = 6            -- new-item dot, centered on the slot's top left corner
+Items.DONE_SIZE = 11         -- check on a quest item no quest needs, px
 Items.KEEP_PX = 2           -- line under a kept slot (Keep.lua)
 Items.LOCK_ATLAS = "QuestSharing-Padlock"   -- the game's own padlock (from its action button level lock)
 Items.LEVEL_SIZE = Style.SIZE.tiny   -- gear item level, bottom left (same size as the character window's)
@@ -547,6 +548,10 @@ function Items.Dress(btn)
     p.lock:SetAtlas(Items.LOCK_ATLAS)
     p.lock:SetDesaturated(true)
     p.lock:Hide()
+    -- A quest item no quest needs any more (QuestNeed.lua): a small check bottom left.
+    p.done = btn:CreateTexture(nil, "OVERLAY", nil, 4)
+    p.done:SetTexture(DUI.MEDIA .. "ui-check.png")
+    p.done:Hide()
     -- A slot Clean Up leaves alone (Keep.lua): an accent line along the bottom.
     p.keep = btn:CreateTexture(nil, "OVERLAY", nil, 2)
     p.keep:SetColorTexture(1, 1, 1, 1)
@@ -736,6 +741,10 @@ function Items.Place(btn)
     p.newGlow:ClearAllPoints()
     p.newGlow:SetSize(glow, glow)
     p.newGlow:SetPoint("CENTER", p.newDot, "CENTER", 0, 0)
+    local d = Pixel.Px(btn, Items.DONE_SIZE)
+    p.done:ClearAllPoints()
+    p.done:SetSize(d, d)
+    p.done:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", T + 1, T + 1)
     p.keep:ClearAllPoints()
     p.keep:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", T, T)
     p.keep:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -T, T)
@@ -790,9 +799,10 @@ function Items.Paint(btn, hasItem, quality, itemID, bag)
     end
     local icon = btn.icon or btn.Icon
     local poor = hasItem and type(quality) == "number" and quality <= 0 and setting(btn, "greyPoor") == true
+    local faded = poor or (hasItem and btn.dluiQuestDone ~= nil)
     if icon then
-        icon:SetAlpha(not hasItem and 0 or poor and Items.POOR_ALPHA or 1)
-        if poor then icon:SetDesaturated(true) end
+        icon:SetAlpha(not hasItem and 0 or faded and Items.POOR_ALPHA or 1)
+        if faded then icon:SetDesaturated(true) end
     end
     p.shade:SetShown(hasItem and true or false)
     p.well:SetShown(not hasItem)
@@ -1152,6 +1162,23 @@ function Items.Retint(btn, all)
     tintSlot(btn, bag, slot, info, info and (info.iconFileID or btn.dluiShown))
 end
 
+-- The check on a quest item no quest needs any more, in the accent; fades in
+-- when it newly appears on a slot already in view.
+function Items.PaintDone(btn)
+    local p = dressed[btn]
+    if not p then return end
+    local on = btn.dluiQuestDone ~= nil
+    if on then
+        local r, g, b = Style.Accent()
+        p.done:SetVertexColor(r, g, b, 1)
+    end
+    if on ~= p.done:IsShown() then
+        p.done:SetShown(on)
+        if on and p.doneSeen and btn:IsVisible() and DUI.Motion then DUI.Motion.Fade(p.done, 0, 1, DUI.Motion.FAST) end
+    end
+    p.doneSeen = true
+end
+
 -- Icon in the vendor red, or normal.
 function Items.Tint(btn, bad)
     btn.dluiUnusable = bad or nil
@@ -1387,6 +1414,11 @@ function Items.Fill(btn, tooltipOwner)
     run(SetItemButtonDesaturated, btn, locked)
     call(btn, "UpdateExtended")
     call(btn, "UpdateQuestItem", q.isQuestItem, q.questID, q.isActive)
+    -- A quest item no quest needs any more loses the game's quest border or "!"
+    -- (a done quest's starter still got the "!"), and Paint fades it.
+    local done = info ~= nil and ns.QuestNeed.At(bag, slot, info, quest)
+    btn.dluiQuestDone = done and info.itemID or nil
+    if done and type(btn.IconQuestTexture) == "table" and btn.IconQuestTexture.Hide then btn.IconQuestTexture:Hide() end
     call(btn, "UpdateNewItem", quality)
     -- No shimmer and no glow frame: stop the sweep and pulse the game just started and
     -- hide its glows (white on common items, a second frame around the ring; the store
@@ -1413,6 +1445,7 @@ function Items.Fill(btn, tooltipOwner)
     Items.Paint(btn, shown ~= nil, quality, info and info.itemID, bag)
     tintSlot(btn, bag, slot, info, shown)
     local pending = Items.Details(btn, info, bag, slot)
+    Items.PaintDone(btn)
     ns.Plugins.Paint(btn, info, bag, slot)   -- other addons' marks (Plugins.lua)
     ns.ItemTree.Paint(btn, info, bag)        -- ItemTree's keep, sell or use-now dot
     Items.Report(btn, bag, slot, info)
