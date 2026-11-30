@@ -1,3 +1,26 @@
+# DaylightUI 2.5.2
+
+Color a warrior's rage by stance, switch back to the game's quest tracker, and a Social window that does everything the game's own does.
+
+## New
+- Unit frames: Warriors can color their rage bar by stance (Unit Frames > Colors)
+- Quests: Turn off the quest tracker to use the game's own (Quest Tracker > Behavior)
+- Cooldown Manager: Glows can follow your accent, or use one color or a gradient you pick
+- Cooldown Manager: Overpower, Revenge, Riposte and other reactive strikes show how long they stay lit
+
+## Fixed
+- Social: The Social window has everything the game's does again: friends of friends, offline whispers, saved raids, reporting
+- Whisper: Whisper buttons open the game's own chat box again, with your sent lines on Up and Down
+- Chat: Scrolling, tabs and colors work like the game's chat, and Battle.net names in chat are clickable again
+- Action bars: Swapping talent sets keeps newly trained ranks on your bars, and Activate stays clickable
+- Bags: Combined stacks now work for items that need a full stack, like 20 leather
+- Druid bars: Druid form bars are off by default again, sit under the portrait, and no longer stutter
+- Tooltip: Fresh corpses show their face and level, no flicker in fights, and party frames keep Daylight UI's tooltip
+- Auction House: Recipes show their own price, Post grays out while prices load, and the Sell list stays still
+- Unit frames: Your player frame counts down the PvP flag's timer, like the game's own
+- Translations: The newest settings in Simplified Chinese (thanks Levis)
+- Little touches: Accent on thin borders' top edge, cleaner glow corners and pet training window, light bar styles on health-colored bars, French DoT timers, controller Y on map zone headings, the quest list moves with the meter in fights, the setup guide's banner and close button, no more cut-off name in the character window, profession filters that wrap
+
 # DaylightUI 2.5.1
 
 Pick how names are written, mark your target on the minimap, see heal absorbs, and an Auction House and profession window that work like the game's own.
