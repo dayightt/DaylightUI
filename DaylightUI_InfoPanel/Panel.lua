@@ -580,6 +580,10 @@ function Panel.Layout(db)
         panelH = (T + pad) + map + (stripOn and (pad + dataH) or (T + pad))
         meterH = panelH - 2 * (T + pad)
     end
+    -- The panel's height at rest: the map and its texts, never the meter sliding
+    -- out of its top or bottom. The chat's "match the info panel" size follows
+    -- this, so the chat stays put while the meter comes and goes.
+    local rest = (mapOn or stripOn or (m.enabled == true and not detached)) and panelH or 0
     local xpDetached = db.xp.detached
     -- Free to move, it's no longer part of the panel's own size.
     local xpH = (db.xp.enabled and not xpDetached) and (db.xp.height + 2 * xT) or 0
@@ -827,8 +831,16 @@ function Panel.Layout(db)
     Panel.lastMapOn = mapOn
     Panel.SetBare(bare, glide and Panel.placed == true)
     Panel.SlideMeter(meterIn and 1 or 0, glide)
+    if rest ~= Panel.rest then
+        Panel.rest = rest
+        DUI.Fire("InfoPanelRestChanged")
+    end
     return xT
 end
+
+-- The panel's resting height (its own units), 0 while it has nothing to show.
+function Panel.Rest() return Panel.rest or 0 end
+DUI.InfoPanelRest = Panel.Rest
 
 -- Places the fold tab tucked behind the panel's border. `out` pushes it further
 -- out when the threat meter covers that edge.

@@ -219,6 +219,92 @@ T.test("info panel: Below, the player's meter windows line up under the meter an
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player's report: with the meter under the map, a second meter window put
+-- right under the panel by hand kept its own spot, so it lay over the quest
+-- tracker once the meter slid out, at its own width. Dropped there, it joins
+-- the column: as wide as the panel, moving with the meter, the tracker under it.
+T.test("info panel: Below, a meter window dropped under the panel joins the column and the quest tracker goes under it", function()
+    local DUI = login()
+    local ns = stub.infopanel
+    local P, MF, Tr = ns.Panel, ns.MeterFrame, ns.Tracker
+    DUI.questsOwnTracker = true
+    DUI.QuestItemsShown = function() return false end
+    -- The fake game has no layout: the panel pinned by its top-right corner.
+    local TOP, RIGHT = 1000, 1900
+    function P.holder:GetTop() return TOP end
+    function P.holder:GetBottom() return TOP - self:GetHeight() end
+    function P.holder:GetRight() return RIGHT end
+    function P.holder:GetLeft() return RIGHT - self:GetWidth() end
+    function P.panel:GetRight() return RIGHT end
+    function P.panel:GetBottom() return TOP - P.holder:GetHeight() end
+    function P.panel:GetTop() return P.panel:GetBottom() + self:GetHeight() end
+    local function y() return select(5, Tr.anchor:GetPoint(1)) end
+    local function glide() local d = DUI.Motion.Driver(); if d then stub.RunOnUpdate(d, 1) end end
+    DUI:Set("InfoPanel", "map.meterSide", "below")
+    -- The panel's meter only in a fight: folded now, out at the pull.
+    DUI:Set("InfoPanel", "meter.inCombat", true)
+    settle()
+    local id = ns.Windows.Add("damage")
+    stub.RunTimers()
+    settle()
+    local h = MF.hosts[id]
+    local f, key = h.frame, MF.Key(id)
+    local function ownWidth()
+        for _, e in ipairs(ns.Windows.Own()) do if e.id == id then return e.cfg.width end end
+    end
+    T.eq(select(2, f:GetPoint(1)), P.holder, "a new window docks under the panel")
+    T.near(f:GetWidth(), P.holder:GetWidth(), 0.01, "as wide as the panel, lined up with it")
+    T.truthy(MF.ColumnWide(id), "its Window width row is hidden then")
+    -- Moved away by hand: its own spot, its own width.
+    local function at(top, right)
+        function f:GetTop() return top end
+        function f:GetBottom() return top - self:GetHeight() end
+        function f:GetRight() return right end
+        function f:GetLeft() return right - self:GetWidth() end
+    end
+    DUI.DB.Positions()[key] = { -300, -200 }
+    at(400, 900)
+    DUI.Movers.Apply(key)
+    ns.RefreshMeters(ns.module)
+    stub.RunTimers()
+    T.truthy(DUI.DB.Positions()[key], "dropped elsewhere: it keeps its spot")
+    T.eq(select(2, f:GetPoint(1)), UIParent)
+    T.near(h.area:GetWidth(), ownWidth(), 0.01, "its own width")
+    T.falsy(MF.ColumnWide(id), "its Window width row shows")
+    -- Dropped flush under where the meter's edge is once it's out (the magnet's
+    -- spot), right edges lined up: it joins the column again.
+    local g = P.geo
+    at(TOP - (g.top + g.base + g.room), RIGHT)
+    DUI.Movers.Apply(key)
+    ns.RefreshMeters(ns.module)
+    stub.RunTimers()
+    T.isnil(DUI.DB.Positions()[key], "attached: its own spot let go")
+    T.eq(select(2, f:GetPoint(1)), P.holder, "hangs from the panel")
+    T.near(f:GetWidth(), P.holder:GetWidth(), 0.01, "as wide as the panel again")
+    Tr.Apply(DUI:Get("InfoPanel", "tracker"))
+    glide()
+    local hh = f:GetHeight()
+    T.near(y(), P.panel:GetBottom() - P.GAP - P.tabBelow - hh - MF.GAP, 0.01, "the tracker under the window")
+    -- The pull: the meter slides out, the window rides its edge, the tracker under both.
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.EnterCombat()
+    stub.RunOnUpdate(P.slide.driver, P.SLIDE / 2)
+    T.near(y(), P.panel:GetBottom() - P.GAP - P.tabBelow - hh - MF.GAP, 0.01, "mid-slide, under the window")
+    stub.RunOnUpdate(P.slide.driver, P.SLIDE * 2)
+    glide()
+    T.truthy(P.slide.p > 0.99, "the meter is out")
+    T.eq(select(2, f:GetPoint(1)), P.holder, "the window still hangs from the panel")
+    T.near(y(), P.panel:GetBottom() - P.GAP - P.tabBelow - hh - MF.GAP, 0.01, "under the meter and the window")
+    stub.LeaveCombat()
+    -- Beside the map there's no column: its own width again.
+    DUI:Set("InfoPanel", "map.meterSide", "left")
+    settle()
+    stub.RunTimers()
+    T.near(h.area:GetWidth(), ownWidth(), 0.01, "beside the map: its own width")
+    DUI.QuestItemsShown = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("info panel: Below, the quest tracker glides down with the meter and the docked windows, never in a fight", function()
     local DUI = login()
     local ns = stub.infopanel
@@ -3974,7 +4060,11 @@ T.test("info panel: warm text, the accent on what a glance needs", function()
     is(Map.location.text, INK.WARN, "contested zone: amber")
     kind = nil
     Map.UpdateLocation()
-    is(Map.location.text, INK.VALUE, "no PvP kind: value")
+    is(Map.location.text, INK.WARN, "no PvP kind: amber like the game's gold, never white")
+    kind = "friendly"
+    Map.UpdateLocation()
+    stub.RunOnUpdate(DaylightUI.Motion.Driver(), 1)
+    is(Map.location.text, INK.GOOD, "a zone change repaints: friendly green")
     -- Each map text takes its own size and color from the options.
     kind = "contested"
     DaylightUI:Set("InfoPanel", "map.location.colorBy", "custom")

@@ -346,13 +346,16 @@ end
 -- The corner panel
 
 -- The chat's size inside the panel. When set to match and the info panel exists,
--- it's the info panel's size with its meter out (body height; meter width, gap
--- and minimap across). Otherwise the chat's own settings.
+-- it's the info panel's size with its meter out beside the map (the panel's
+-- resting height; meter width, gap and minimap across). The resting height
+-- leaves out a meter sliding out of the map's top or bottom, so the chat never
+-- changes size as the meter comes and goes. Otherwise the chat's own settings.
 function Chat.Size()
     local body = _G.DaylightUIInfoPanelBody
-    if cfg.matchInfo and type(body) == "table" and (body:GetHeight() or 0) > 0 then
+    local rest = type(body) == "table" and type(DUI.InfoPanelRest) == "function" and DUI.InfoPanelRest() or 0
+    if cfg.matchInfo and rest > 0 then
         local inset = Pixel.Px(body, Style.BorderPx(body)) + Chat.INFO_PAD
-        local inner = body:GetHeight() - 2 * inset
+        local inner = rest - 2 * inset
         local meter = DUI:Get("InfoPanel", "meter.width") or 0
         local mapOn = DUI:Get("InfoPanel", "map.enabled")
         local w = meter + (mapOn and (inner + inset) or 0)
@@ -1359,6 +1362,9 @@ function Chat.Build(mod)
         Chat.Layout()
         Chat.Pass()
     end)
+    -- Its resting size changes after the setting that changed it (in a fight the
+    -- info panel waits for the fight's end): match it then too.
+    DUI.On("InfoPanelRestChanged", function() Chat.Layout() end)
     DUI.On("SettingChanged", function(scope, path)
         if scope == "InfoPanel" then Chat.Layout() end
         -- Idle fade just turned on (even mid-fight, before Chat.Refresh): start its clock

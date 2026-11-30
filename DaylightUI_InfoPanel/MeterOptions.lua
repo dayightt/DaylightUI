@@ -485,6 +485,8 @@ function MO.Page()
                       local db = ns.module.db
                       return db.meter.detached ~= true and stacked() and db.map.enabled == true
                   end
+                  -- A window of the player's lined up under or over the map is the column's width.
+                  if ns.MeterFrame.ColumnWide(MO.picked) then return true end
                   return MO.picked == "threat" and get("win.at") == "below"
               end,
               desc = "How wide the window is. Dragging its corner in unlock mode sets it too." }),

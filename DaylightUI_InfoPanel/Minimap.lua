@@ -436,7 +436,7 @@ end
 
 Map.LOCATION_INSET = 28      -- room left at each side for the corner buttons
 -- The zone name wears its PvP color (the game's kinds, softened like Daylight UI's
--- tooltips'); no kind = a plain value.
+-- tooltips'); no kind = amber, like the game's gold.
 local INK = Style.INK
 Map.ZONE_COLORS = {
     sanctuary = { 0.55, 0.80, 0.92 },
@@ -450,7 +450,9 @@ function Map.ZoneColor()
     if type(kind) == "string" and not isSecret(kind) and Map.ZONE_COLORS[kind] then
         return Map.ZONE_COLORS[kind]
     end
-    return INK.VALUE
+    -- A zone with no PvP kind (most open land on a normal realm) gets the game's
+    -- own gold there, which reads as the contested amber, never plain white.
+    return INK.WARN
 end
 -- A text's saved color (map.<text>.color), its default white when unset.
 function Map.TextColor(cfg)
@@ -458,7 +460,7 @@ function Map.TextColor(cfg)
     if type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" and type(c[3]) == "number" then
         return c
     end
-    return INK.VALUE
+    return INK.WARN
 end
 -- The zone name's color: its PvP color, or the player's own pick.
 function Map.LocationColor()
