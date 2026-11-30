@@ -784,6 +784,21 @@ T.test("lfg: List yourself sorts activities by level or A to Z, and keeps the pi
     T.eq(L.page.sort.text:GetText(), "Sort: Level")
 end)
 
+T.test("lfg: the playstyle picked last is there again after a reload", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "list")
+    local L = ns.Listing
+    L.page.styleChips[3]:GetScript("OnClick")(L.page.styleChips[3])
+    T.eq(DaylightUI:Get("GroupFinder", "playstyle"), 3, "saved")
+    L.style = nil   -- a reload: the page starts from the saved pick
+    tab(ns, "find")
+    tab(ns, "list")
+    T.eq(L.style, 3, "Competitive again")
+    T.truthy(L.page.styleChips[3].active, "its button lit")
+    T.falsy(L.page.styleChips[1].active)
+end)
+
 T.test("lfg: listed, the page offers Update and Unlist", function()
     local ns = load()
     open(ns)

@@ -247,11 +247,20 @@ function Listing.KeepRole()
     end
 end
 
--- Playstyle (kept for the session, like the game's page).
+-- Playstyle. The last one picked is saved, so the next listing starts on it (the game's
+-- page forgets it at every reload).
 function Listing.PickStyle(id)
     if not Data().CanEdit() then return end
     Listing.style = id
+    DUI:Set("GroupFinder", "playstyle", id)
     Listing.Paint()
+end
+
+-- Not listed and nothing picked this session: start on the saved pick.
+function Listing.SavedStyle()
+    if Listing.style then return end
+    local id = ns.Setting and ns.Setting("playstyle")
+    if Data().PlaystyleWord(id) then Listing.style = id end
 end
 
 -- The note: the game's box, borrowed
@@ -745,8 +754,11 @@ end
 
 function Listing.Fill(page)
     page = page or Listing.page
-    if not Listing.Load() and Listing.npf == nil then
-        Listing.npf = type(GetCVarBool) == "function" and GetCVarBool("lfgNewPlayerFriendly") == true or false
+    if not Listing.Load() then
+        if Listing.npf == nil then
+            Listing.npf = type(GetCVarBool) == "function" and GetCVarBool("lfgNewPlayerFriendly") == true or false
+        end
+        Listing.SavedStyle()
     end
     Listing.roles = nil
     Listing.Render(page)
