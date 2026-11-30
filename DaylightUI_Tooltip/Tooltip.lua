@@ -1530,7 +1530,8 @@ function Tip.OnItemLines(tip, data)
 end
 
 -- Repaints a spell's lines to match Daylight UI's tooltips. The cost gets its
--- power's color, other short lines become labels, and the description and other
+-- power's color, other short lines and requirements become labels, and the
+-- description and other
 -- sentences get the text color with their numbers colored by DUI.Tips.Numbers.
 -- Only the game's white and yellow lines change, so the title, red lines (an
 -- unmet requirement) and lines with their own color codes keep theirs. A recipe's
@@ -1538,7 +1539,6 @@ end
 local function isYellow(r, g, b) return DUI.Tips.GameColor(r, g, b) == "yellow" end
 local function isWhite(r, g, b) return DUI.Tips.GameColor(r, g, b) == "white" end
 local function isRed(r, g, b) return DUI.Tips.GameColor(r, g, b) == "red" end
-Tip.SHORT_LINE = DUI.Tips.SHORT_LINE
 local function itemNameOf(data)
     local kind = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemName
     if not (kind and type(data) == "table" and type(data.lines) == "table") then return nil end
@@ -1637,9 +1637,10 @@ function Tip.PaintSpell(tip, data)
                     if power then
                         fs:SetTextColor(Style.PowerColor(power))
                     else
-                        -- a short line (cast time, range) is a label, a sentence (an aura's) is text
+                        -- a short line (cast time, range) or a requirement is a
+                        -- label, a sentence (an aura's) is text
                         fs:SetText(numbersOf(text))
-                        local c = #text <= Tip.SHORT_LINE and Tips.LABEL or Tips.TEXT
+                        local c = Tips.IsLabel(text) and Tips.LABEL or Tips.TEXT
                         DUI.Palette.Paint(fs, "SetTextColor", c, 1)
                     end
                 end

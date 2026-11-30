@@ -1945,6 +1945,56 @@ T.test("rich tooltip: an aura and a macro's spell get the card; an item macro th
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The text item showing exactly these words, or nil.
+local function textOf(p, words)
+    for _, it in ipairs(kinds(p, "text")) do
+        if stub.Text(it.fs) == words then return it end
+    end
+end
+
+T.test("rich tooltip: a spell's white 'Requires' line is a fact however many stances it names", function()
+    local _, Panel = login("rich")
+    spells()
+    local INK, SIZE = DaylightUI.Style.INK, DaylightUI.Style.SIZE
+    local function isFact(p, words, what)
+        local it = textOf(p, words)
+        T.truthy(it, what .. ": shown")
+        T.rgb({ it.fs:GetTextColor() }, INK.LABEL, what .. ": in the label color")
+        T.eq(select(2, it.fs:GetFont()), SIZE.small, what .. ": small")
+        local list = kinds(p, "text")
+        T.eq(list[#list], it, what .. ": under the description")
+    end
+    local stances = "Requires Battle Stance, Berserker Stance"
+    T.truthy(#stances > DaylightUI.Tips.SHORT_LINE, "longer than a short line")
+    fillSpell(7372, {
+        { "Hamstring", "Rank 2", WHITE_LINE, RANK_GRAY },
+        { "10 Rage", "Melee Range" },
+        { "Instant", stances },
+        { "Maims the enemy, reducing movement speed by 50% for 15 sec.", nil, YELLOW },
+    })
+    local p = Panel.Get(GameTooltip)
+    T.eq(p.kind, "spell")
+    isFact(p, stances, "two stances")
+    fillSpell(1680, {
+        { "Whirlwind", nil, WHITE_LINE },
+        { "25 Rage", "Melee Range" },
+        { "Instant", "10 sec cooldown" },
+        { "Requires Berserker Stance", nil, WHITE_LINE },
+        { "In a whirlwind of steel you attack up to 4 enemies within 8 yards.", nil, YELLOW },
+    })
+    update()
+    isFact(p, "Requires Berserker Stance", "one stance")
+    -- Any other long white line is an aura's sentence: the description.
+    local sentence = "Increases Intellect by 31 for all party members."
+    fillSpell(10157, { "Arcane Intellect", { sentence, nil, WHITE_LINE } }, Enum.TooltipDataType.UnitAura)
+    update()
+    local desc = kinds(p, "text")[1]
+    T.truthy(stub.Text(desc.fs):find("Increases Intellect by", 1, true), "the aura's sentence first")
+    T.rgb({ desc.fs:GetTextColor() }, INK.TEXT, "in the text color")
+    T.eq(select(2, desc.fs:GetFont()), SIZE.body, "full size")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Seen in game (a frame by frame recording): the character window's stat
 -- tooltips are only the game's own lines, no data. The game clears the
 -- tooltip, hides it and shows it again with new lines: the card has to come.
