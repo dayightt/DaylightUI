@@ -35,6 +35,7 @@ local Flight = {
     TICK = 0.1,         -- seconds between updates while flying
     START_WAIT = 10,    -- seconds after picking a flight point to wait for take-off
     MIN_LEARN = 5,      -- a shorter "flight" is a hiccup, not a route: not learned
+    TRUST = 0.25,       -- a learned time this far (a share) from the game's path length is wrong
     RESUME_MAX = 3600,  -- a saved flight older than this is stale (after a /reload)
     SOON = 10,          -- seconds left under which the time turns amber
     LEAVE_INSET = 5,    -- the land-early button's room from the box's top right corner
@@ -710,13 +711,21 @@ end
 
 local function stopDriver() if driver then driver:Hide() end end
 
+-- Whether a flown time fits the game's own path length for the route. A
+-- whole flight lands within a few seconds of it, so one far off was cut
+-- short (or ran on) some way the timer didn't see.
+local function fits(t, guess)
+    if not guess then return true end
+    return math.abs(t - guess) <= guess * Flight.TRUST
+end
+
 local function land()
     local f = flight
     flight = nil
     saved(false)
     stopDriver()
     local took = GetTime() - f.start
-    if f.key and not f.early and took >= Flight.MIN_LEARN then
+    if f.key and not f.early and took >= Flight.MIN_LEARN and fits(took, f.guess) then
         Flight.Routes()[f.key] = math.floor(took + 0.5)
     end
     Flight.Update()
@@ -724,10 +733,14 @@ local function land()
 end
 
 -- Your own last flight of the route first; then the game's paths; then the
--- way back's flight, close enough to count down from.
+-- way back's flight, close enough to count down from. A learned time far
+-- from the path length (saved before it was checked on landing) gives way
+-- to the path length.
 local function knownTime(key, back, guess)
     local routes = Flight.Routes()
-    return (key and routes[key]) or guess or (back and routes[back]) or nil
+    local own = key and routes[key]
+    if type(own) == "number" and fits(own, guess) then return own end
+    return guess or (back and routes[back]) or nil
 end
 
 local function remember()
@@ -749,6 +762,13 @@ end
 function Flight.Tick()
     if flight then
         if not onTaxi() then land() return end
+        -- Still in the air past the time counted down from: the game's path
+        -- length takes over while it's longer, rather than "Almost there".
+        local took = GetTime() - flight.start
+        if not flight.early and flight.total and flight.guess and took > flight.total
+            and flight.guess > took then
+            flight.total = flight.guess
+        end
         if holder and holder:IsShown() then
             show(flight.name, flight.from, GetTime() - flight.start, flight.total, flight.stops,
                 flight.landAt, not flight.early, flight.names)

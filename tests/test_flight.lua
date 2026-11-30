@@ -133,11 +133,12 @@ T.test("flight: a first flight counts down from the game's path length", functio
     stub.Advance(70)
     F.Tick()
     T.eq(box.time:GetText(), "0:30")
+    stub.Advance(20)
     land(F)
-    T.eq(F.Routes()["2>7"], 70, "your own time is learned all the same")
+    T.eq(F.Routes()["2>7"], 90, "your own time is learned all the same")
     leave()
     fly(F, 3)
-    T.eq(box.time:GetText(), "1:10", "and beats the path's guess next time")
+    T.eq(box.time:GetText(), "1:30", "and beats the path's guess next time")
 end)
 
 T.test("flight: pointing at a stop's dot names it", function()
@@ -195,6 +196,7 @@ end)
 
 T.test("flight: a learned route shows the time left and fills as you fly", function()
     local F = login()
+    noPaths()
     F.Routes()["2>6"] = 100
     fly(F)
     local box = bar().f
@@ -217,6 +219,62 @@ T.test("flight: a learned route shows the time left and fills as you fly", funct
     T.eq(F.Routes()["2>6"], 105, "the newest flight's time replaces the old one")
 end)
 
+-- A Horde flight master in Undercity (node 11) with Tarren Mill (node 13) and
+-- Kargath (node 21, a direct path of its own) reachable.
+local function undercity()
+    mapNodes = {
+        { slotIndex = 1, nodeID = 11, name = "Undercity, Tirisfal", state = 0 },
+        { slotIndex = 2, nodeID = 13, name = "Tarren Mill, Hillsbrad", state = 1 },
+        { slotIndex = 3, nodeID = 21, name = "Kargath, Badlands", state = 1 },
+    }
+    hops = { [2] = { { 1, 2 } }, [3] = { { 1, 3 } } }
+end
+
+T.test("flight: a learned time far under the path's doesn't end the flight early", function()
+    local F = login()
+    undercity()
+    local path = stub.qol.FlightPaths["11>21"]
+    T.truthy(path and path > 400, "the shipped table has Undercity to Kargath")
+    -- An earlier flight saved about the time to Tarren Mill as the whole route.
+    F.Routes()["11>21"] = 141
+    fly(F, 3)
+    local box = bar().f
+    T.eq(box.name:GetText(), "Kargath")
+    T.eq(box.time:GetText(), F.FormatTime(path), "counts down from the path, not the bad time")
+    stub.Advance(131)   -- over the water by Tarren Mill
+    F.Tick()
+    T.eq(box.time:GetText(), F.FormatTime(path - 131), "minutes left, not 0:10")
+    T.truthy(box.bar:GetValue() < 0.3, "the line isn't nearly full")
+end)
+
+T.test("flight: a flight cut far short of the path isn't learned", function()
+    local F = login()
+    undercity()
+    fly(F, 3)
+    stub.Advance(141)   -- off at Tarren Mill without the land-early call being seen
+    land(F)
+    T.isnil(F.Routes()["11>21"], "not saved as the route's time")
+    leave()
+    local path = stub.qol.FlightPaths["11>21"]
+    fly(F, 3)
+    stub.Advance(path - 3)
+    land(F)
+    T.eq(F.Routes()["11>21"], path - 3, "a whole flight still is")
+end)
+
+T.test("flight: running past the learned time hands over to the path's", function()
+    local F = login()
+    undercity()
+    local path = stub.qol.FlightPaths["11>21"]
+    F.Routes()["11>21"] = path - 60   -- close enough to trust
+    fly(F, 3)
+    local box = bar().f
+    T.eq(box.time:GetText(), F.FormatTime(path - 60), "your own time first")
+    stub.Advance(path - 40)
+    F.Tick()
+    T.eq(box.time:GetText(), F.FormatTime(40), "still flying: the path's time left, not Almost there")
+end)
+
 T.test("flight: without the client's flight point list, names are the key", function()
     local F = login(false)
     noPaths()
@@ -228,6 +286,7 @@ end)
 
 T.test("flight: a map opened before the client has its points still learns the route", function()
     local F = login()
+    noPaths()
     local later = mapNodes
     mapNodes = {}
     stub.FireEvent("TAXIMAP_OPENED", 1)
@@ -472,6 +531,7 @@ end)
 
 T.test("flight: the line moves on every frame in the air, the text on the tick", function()
     local F = login()
+    noPaths()
     F.Routes()["2>6"] = 100
     fly(F)
     local box = bar().f
