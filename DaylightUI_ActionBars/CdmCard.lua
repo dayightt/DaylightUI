@@ -90,6 +90,14 @@ function Card.Fallback(key, set, id)
         local lo, hi = G.RGB(G.KeyFor("player"))
         return { lo = lo, hi = hi }
     end
+    -- A glow's own gradient starts from the accent's two ends, else the class pair.
+    if string.find(key, "[gG]lowGradient$") then
+        local lo, hi = DUI.Style.AccentPair()
+        if lo then return { lo = { lo[1], lo[2], lo[3] }, hi = { hi[1], hi[2], hi[3] } } end
+        local G = DUI.Gradients
+        lo, hi = G.RGB(G.KeyFor("player"))
+        return { lo = lo, hi = hi }
+    end
     if key == "activeColor" and ns.CdmEffects then return ns.CdmEffects.ActiveColor(nil) end
     -- Icon text: unset follows the action bars' look (CD.TextLook).
     local Skin = ns.Skin
@@ -143,6 +151,37 @@ local function spell(key, item)
         end
     end
     return item
+end
+
+local GLOW_MODES = { values = { accent = "Accent", solid = "Solid", gradient = "Gradient" },
+    order = { "accent", "solid", "gradient" } }
+
+-- A glow's color rows ("readyGlow"...): the pick, then a swatch for Solid or the
+-- two colors for Gradient. Each row table carries glowRows, spliced in below ROWS.
+local function glowColorRows(glow, label, when)
+    local colorKey = glow .. "Color"
+    local function mode()
+        local _, _, p = picked()
+        return ns.CdmEffects.GlowMode(p, glow)
+    end
+    local pick = spell(glow .. "Mode", { type = "dropdown", label = label,
+        values = GLOW_MODES.values, order = GLOW_MODES.order,
+        desc = "Accent follows your accent color (General), a gradient one included. Solid is one color of your own, Gradient runs between two." })
+    pick.get = mode
+    pick.set = function(v)
+        local set, id = picked()
+        if not id or not Data.SetSpellValue(set, id, glow .. "Mode", v) then return end
+        -- Accent leaves no old color behind to read as Solid again.
+        if v == "accent" then Data.SetSpellValue(set, id, colorKey, nil) end
+        changed()
+    end
+    return { glowRows = {
+        { show = when, item = pick },
+        { show = function(...) return when(...) and mode() == "solid" end,
+          item = spell(colorKey, { type = "color", label = "Color" }) },
+        { show = function(...) return when(...) and mode() == "gradient" end,
+          item = spell(glow .. "Gradient", { type = "gradient", label = "Colors" }) },
+    } }
 end
 
 -- A look key, either the piece's own (over its chain's) or the whole chain's.
@@ -660,8 +699,7 @@ Card.ROWS = {
             desc = "Hide shows the spell only while it's on cooldown. It keeps its gap: the other spells don't move." }) },
         { show = isCooldown, item = spell("readyGlow", { type = "toggle", label = "Glow",
             desc = "Glows while the spell is off cooldown." }) },
-        { show = function(...) return isCooldown(...) and opt("readyGlow") == true end,
-          item = spell("readyGlowColor", { type = "color", label = "Glow color" }) },
+        glowColorRows("readyGlow", "Glow color", function(...) return isCooldown(...) and opt("readyGlow") == true end),
         { show = isCooldown, item = soundRow("readySound", "Sound",
             "Plays once as the spell comes off cooldown, never on the global cooldown.") },
         { head = L["On cooldown"], show = isCooldown },
@@ -688,8 +726,7 @@ Card.ROWS = {
             desc = "While it's off cooldown but you lack the energy, rage or mana for it: Kick shows only once you can afford it. Show tints it blue. Hide keeps its gap: the other spells don't move." }) },
         { show = isCooldown, item = spell("usableGlow", { type = "toggle", label = "Glow when usable",
             desc = "Glows while you can cast it and it's off cooldown: Revenge after a block, dodge or parry, Overpower after a dodge, Execute on a low target." }) },
-        { show = function(...) return isCooldown(...) and opt("usableGlow") == true end,
-          item = spell("usableGlowColor", { type = "color", label = "Usable glow color" }) },
+        glowColorRows("usableGlow", "Usable glow color", function(...) return isCooldown(...) and opt("usableGlow") == true end),
         { show = isCooldown, item = soundRow("usableSound", "Sound when usable",
             "Plays once as you become able to cast it: Revenge after a block, Overpower after a dodge, Execute on a low target. Rage or mana coming back doesn't count.") },
         -- Every spell, buffs too: these hide whatever the spell shows, so a
@@ -701,14 +738,13 @@ Card.ROWS = {
         { show = function(...) return showsBuff(...) and tellsState(...) and opt("hideActive") ~= true end,
           item = spell("upGlow", { type = "toggle", label = "Glow",
             desc = "Glows while the buff is up: Clearcasting, Nightfall." }) },
-        { show = function(...) return showsBuff(...) and tellsState(...) and opt("hideActive") ~= true and opt("upGlow") == true end,
-          item = spell("upGlowColor", { type = "color", label = "Glow color" }) },
+        glowColorRows("upGlow", "Glow color", function(...)
+            return showsBuff(...) and tellsState(...) and opt("hideActive") ~= true and opt("upGlow") == true end),
         { show = function(...) return showsBuff(...) and cast(...) and not (tellsState(...) and opt("hideActive") == true) end,
           item = spell("clipGlow", { type = "toggle", label = "Glow to recast",
             desc = "Glows when it's time to cast it again: your next cast would land just as it runs out. Cast any sooner and a damage over time spell loses the ticks it had left." }) },
-        { show = function(...) return showsBuff(...) and cast(...) and not (tellsState(...) and opt("hideActive") == true)
-              and opt("clipGlow") == true end,
-          item = spell("clipGlowColor", { type = "color", label = "Recast color" }) },
+        glowColorRows("clipGlow", "Recast color", function(...) return showsBuff(...) and cast(...)
+            and not (tellsState(...) and opt("hideActive") == true) and opt("clipGlow") == true end),
         { show = function(...) return showsBuff(...) and tellsState(...) end, item = soundRow("buffSound", "Sound",
             "Plays once as the buff lands, like Clearcasting or Nightfall.") },
         { show = function(...) return isIcon(...) and hasBuff(...) and opt("noDurationSwipe") ~= true end,
@@ -724,8 +760,8 @@ Card.ROWS = {
         { show = function(...) return shownMissing(...) and tellsState(...) end,
           item = spell("missingGlow", { type = "toggle", label = "Glow",
             desc = "Glows while the buff is down, to remind you to cast it." }) },
-        { show = function(...) return shownMissing(...) and tellsState(...) and opt("missingGlow") == true end,
-          item = spell("missingGlowColor", { type = "color", label = "Glow color" }) },
+        glowColorRows("missingGlow", "Glow color", function(...)
+            return shownMissing(...) and tellsState(...) and opt("missingGlow") == true end),
         { show = function(...) return isBar(...) and buffOnly(...) and opt("missing") == true end,
           item = spell("inactiveFlash", { type = "toggle", label = "Flash",
             desc = "The empty bar pulses while the buff is down." }) },
@@ -773,6 +809,17 @@ Card.ROWS = {
             desc = "Frees it right where it is, with everything hanging off it.", func = unhook } },
     },
 }
+
+-- Put each glow's color rows in where glowColorRows left its marker.
+for _, rows in pairs(Card.ROWS) do
+    for i = #rows, 1, -1 do
+        local group = rows[i].glowRows
+        if group then
+            table.remove(rows, i)
+            for k = #group, 1, -1 do table.insert(rows, i, group[k]) end
+        end
+    end
+end
 
 -- A custom gradient's rows (how many colors, then each one), all kept in one
 -- saved table that read() and write(t) get and set: right under the row whose

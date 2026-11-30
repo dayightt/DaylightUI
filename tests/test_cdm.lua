@@ -1489,6 +1489,59 @@ T.test("cdm effects: a spell's own glow style runs lights round it in place of t
     M:HideAlert(ess[1]); M:HideAlert(ess[2])
 end)
 
+-- A glow's color: the accent, one color, or a gradient of two picked for it.
+-- Saved colors from before the choice existed stay one flat color.
+T.test("cdm effects: a glow can be the accent, one color or a picked gradient, on the ring and the lights", function()
+    local DUI, AB, set, ess = fxWorld()
+    local Fx, M, D = AB.CdmEffects, _G.ActionButtonSpellAlertManager, AB.CdmData
+    local RED, BLUE = { 1, 0, 0 }, { 0, 0, 1 }
+    T.eq(D.SetSpellValue(set, 11, "glowMode", "rainbow"), false, "only a known mode")
+    T.eq(D.SetSpellValue(set, 11, "glowGradient", { lo = RED }), false, "both ends")
+    -- An old save: a color with no mode is one flat color.
+    D.SetSpellValue(set, 11, "glowColor", { 0, 1, 0 })
+    T.eq(Fx.GlowMode(set.pieces[11], "glow"), "solid", "an old color reads as Solid")
+    pass(AB)
+    M:ShowAlert(ess[1])
+    local g = Fx.GlowFrame(ess[1])
+    T.eq(g.parts.mid.tex.__gradient, nil, "flat")
+    T.eq(g.parts.mid.tex.__vertex[2], 1, "green")
+    M:HideAlert(ess[1])
+    -- Gradient: the ring's middle runs from one picked color to the other.
+    T.eq(D.SetSpellValue(set, 11, "glowMode", "gradient"), true)
+    T.eq(D.SetSpellValue(set, 11, "glowGradient", { lo = RED, hi = BLUE }), true)
+    pass(AB)
+    M:ShowAlert(ess[1])
+    local gr = g.parts.mid.tex.__gradient
+    T.truthy(gr, "a gradient on the ring")
+    T.truthy(gr[2].r == 1 and gr[2].b == 0, "starts red")
+    T.truthy(gr[3].r == 0 and gr[3].b == 1, "ends blue")
+    M:HideAlert(ess[1])
+    -- The lights take the same two colors.
+    D.SetSpellValue(set, 11, "glowStyle", "comet")
+    pass(AB)
+    M:ShowAlert(ess[1])
+    T.truthy(g.glowColors[1][1] == 1 and g.glowColors[1][3] == 0, "lights start red")
+    T.truthy(g.glowColors[2][1] == 0 and g.glowColors[2][3] == 1, "and end blue")
+    M:HideAlert(ess[1])
+    -- Accent: the saved color stays out of it.
+    T.eq(D.SetSpellValue(set, 11, "glowMode", "accent"), true)
+    T.eq(Fx.GlowPaint(set.pieces[11], "glowColor"), nil, "the accent")
+    D.SetSpellValue(set, 11, "glowStyle", "ring")
+    pass(AB)
+    M:ShowAlert(ess[1])
+    local lo, hi = DUI.Style.AccentPair()
+    gr = g.parts.mid.tex.__gradient
+    if lo then
+        T.truthy(gr, "a gradient accent")
+        T.near(gr[2].r, lo[1], 1e-6)
+        T.near(gr[3].b, hi[3], 1e-6)
+    else
+        local r = DUI.Style.Accent()
+        T.near(g.parts.mid.tex.__vertex[1], r, 1e-6, "a one-color accent")
+    end
+    M:HideAlert(ess[1])
+end)
+
 T.test("cdm effects: proc glow follows the game's alert on claimed items only", function()
     local DUI, AB, set, ess = fxWorld()
     local Fx, M = AB.CdmEffects, _G.ActionButtonSpellAlertManager

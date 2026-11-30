@@ -1341,6 +1341,12 @@ Data.SPELL_FIELDS = {
     hideActive = { bool = true }, hideMissing = { bool = true },
     readySound = { sound = true }, usableSound = { sound = true }, buffSound = { sound = true }, buffEndSound = { sound = true },
 }
+-- Each glow's color pick (<glow>Mode: unset reads Solid when a color was saved, else
+-- Accent) and its own two colors for Gradient (<glow>Gradient {lo,hi}).
+for _, glow in ipairs({ "glow", "readyGlow", "usableGlow", "upGlow", "clipGlow", "missingGlow" }) do
+    Data.SPELL_FIELDS[glow .. "Mode"] = { values = { "accent", "solid", "gradient" } }
+    Data.SPELL_FIELDS[glow .. "Gradient"] = { gradient = true }
+end
 
 local function oneOf(list, v)
     for _, x in ipairs(list) do if x == v then return true end end

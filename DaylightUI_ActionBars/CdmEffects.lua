@@ -284,13 +284,15 @@ end
 
 -- c = {r,g,b}, or nil for the accent (a gradient accent runs across the ring:
 -- on a bar the left end takes one color, the right end the other).
+-- c = {r,g,b}, a picked pair {lo,hi}, or nil for the accent.
 local function paintGlow(g, c)
     local P = g.parts
-    if type(c) == "table" then
+    if type(c) == "table" and not c.lo then
         for _, key in ipairs(PIECES) do P[key].tex:SetVertexColor(c[1], c[2], c[3], 1) end
         return
     end
-    local lo, hi = DUI.Style.AccentPair()
+    local lo, hi
+    if type(c) == "table" then lo, hi = c.lo, c.hi else lo, hi = DUI.Style.AccentPair() end
     if lo and CreateColor then
         local L, H = CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1)
         for _, key in ipairs(PIECES) do P[key].tex:SetVertexColor(1, 1, 1, 1) end
@@ -361,6 +363,32 @@ function Fx.GlowStyle(button)
     if not (DUI.Motion.GLOW_STYLES[s] and DUI.Motion.On()) then return "ring" end
     return s
 end
+-- A glow's color pick ("glow", "readyGlow"...): "accent", "solid" or "gradient".
+-- Unset, a color saved before the pick existed keeps reading as Solid.
+function Fx.GlowMode(button, glow)
+    local m = Fx.Get(button, glow .. "Mode")
+    if m == "accent" or m == "solid" or m == "gradient" then return m end
+    return type(Fx.Get(button, glow .. "Color")) == "table" and "solid" or "accent"
+end
+
+-- What a glow is painted with, from its color key ("readyGlowColor"): {r,g,b},
+-- a pair {lo,hi}, or nil for the accent.
+function Fx.GlowPaint(button, colorKey)
+    if type(colorKey) ~= "string" then return nil end
+    local glow = string.sub(colorKey, 1, -6)
+    local mode = Fx.GlowMode(button, glow)
+    if mode == "gradient" then
+        local pair = Fx.Get(button, glow .. "Gradient")
+        if type(pair) == "table" and pair.lo and pair.hi then return pair end
+        return nil
+    elseif mode == "solid" then
+        local c = Fx.Get(button, colorKey)
+        if type(c) == "table" then return c end
+        return { DUI.Style.Accent() }
+    end
+    return nil
+end
+
 -- A light's size and a strip's width, as shares of the item's short side, so a
 -- big icon or a tall bar gets a glow to match.
 Fx.GLOW_SCALE = { size = 0.7, thick = 0.08 }
@@ -375,32 +403,41 @@ local function styleGlow(g, item, c, style)
         return
     end
     g.anim:Stop()
+    local lo, hi
+    if type(c) == "table" then
+        if c.lo then lo, hi = c.lo, c.hi else lo = c end
+    end
     DUI.Widgets.GlowAround(g, true, {
         style = style, frame = item, inset = 0, thick = DUI.Pixel.Px(item, 2), scale = Fx.GLOW_SCALE,
-        lo = type(c) == "table" and c or nil, parent = g, layer = "OVERLAY", sub = 7,
+        lo = lo, hi = hi, parent = g, layer = "OVERLAY", sub = 7,
     })
+end
+
+local function sameRGB(a, b) return a[1] == b[1] and a[2] == b[2] and a[3] == b[3] end
+
+-- What a glow is painted with, kept to tell a refresh that changes nothing.
+local function paintedAs(c, style)
+    if type(c) ~= "table" then return { accent = accentGen, style = style } end
+    if c.lo then return { lo = { c.lo[1], c.lo[2], c.lo[3] }, hi = { c.hi[1], c.hi[2], c.hi[3] }, style = style } end
+    return { c[1], c[2], c[3], style = style }
+end
+
+local function samePaint(was, c)
+    if type(c) ~= "table" then return was.accent == accentGen end
+    if c.lo then return was.lo ~= nil and sameRGB(was.lo, c.lo) and sameRGB(was.hi, c.hi) end
+    return was.lo == nil and was.accent == nil and sameRGB(was, c)
 end
 
 local function lightGlow(item, c)
     local was = litAs[item]
     local style = Fx.GlowStyle(opts[item])
-    if lit[item] and was and was.style == style then
-        if type(c) == "table" then
-            if was[1] == c[1] and was[2] == c[2] and was[3] == c[3] then return end
-        elseif was.accent == accentGen then
-            return
-        end
-    end
+    if lit[item] and was and was.style == style and samePaint(was, c) then return end
     local g = glowOf(item)
     sizeGlow(g, item)
     paintGlow(g, type(c) == "table" and c or nil)
     if not g:IsShown() then g:Show() end
     styleGlow(g, item, c, style)
-    if type(c) == "table" then
-        litAs[item] = { c[1], c[2], c[3], style = style }
-    else
-        litAs[item] = { accent = accentGen, style = style }
-    end
+    litAs[item] = paintedAs(c, style)
     lit[item] = true
     glowing[item] = true
     driver:SetScript("OnUpdate", fade)
@@ -414,7 +451,7 @@ local function showGlow(item, on, button)
         driver:SetScript("OnUpdate", fade)
         return
     end
-    lightGlow(item, Fx.Get(button or opts[item], on))
+    lightGlow(item, Fx.GlowPaint(button or opts[item], on))
 end
 
 -- The same glow on anything else (an action button's queued spell, Skin.lua).
@@ -430,19 +467,22 @@ local previewHosts = setmetatable({}, weak)
 local GLOW_KEYS = { "readyGlow", "usableGlow", "upGlow", "clipGlow", "missingGlow" }
 function Fx.PreviewGlow(frame, style, button)
     if type(frame) ~= "table" then return end
-    local c
+    local c, found
     for _, key in ipairs(GLOW_KEYS) do
-        if c == nil and Fx.Get(button, key) == true then c = Fx.Get(button, key .. "Color") end
+        if not found and Fx.Get(button, key) == true then found, c = true, Fx.GlowPaint(button, key .. "Color") end
     end
-    c = type(c) == "table" and c or nil
     local host = previewHosts[frame]
     if not host then host = {}; previewHosts[frame] = host end
     local lights = DUI.Motion.GLOW_STYLES[style] and DUI.Motion.On()
     if lights then
         Fx.SetGlow(frame, false)
+        local lo, hi
+        if type(c) == "table" then
+            if c.lo then lo, hi = c.lo, c.hi else lo = c end
+        end
         DUI.Widgets.GlowAround(host, true, {
             style = style, frame = frame, parent = frame, layer = "OVERLAY", sub = 7,
-            inset = 0, thick = DUI.Pixel.Px(frame, 2), scale = Fx.GLOW_SCALE, lo = c,
+            inset = 0, thick = DUI.Pixel.Px(frame, 2), scale = Fx.GLOW_SCALE, lo = lo, hi = hi,
         })
     else
         DUI.Widgets.GlowAround(host, false)

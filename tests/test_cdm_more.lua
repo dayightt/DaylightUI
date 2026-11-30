@@ -2414,6 +2414,37 @@ T.test("cdm card: the glow Style row plays each style on the spell in the editor
     T.falsy(Fx.GlowShown(f), "a preview rests after a moment")
 end)
 
+-- The glow color row: the accent was only reachable through a reset arrow, and a
+-- gradient not at all. A Color pick shows the swatch or the two-color picker.
+T.test("cdm card: each glow has an Accent, Solid or Gradient color pick", function()
+    local DUI, AB, Ed, D = edWorld()
+    local set, Card = D.Current(), AB.CdmCard
+    D.AddChain(set, { 11 }, "icon", 0, 0)
+    Ed.Changed()
+    Ed.Select(11)
+    local function row(key)
+        for _, r in ipairs(Card.ROWS.show) do if r.item and r.item.key == key then return r end end
+    end
+    local function shown(r) return r.show(set, 11, set.pieces[11]) == true end
+    D.SetSpellValue(set, 11, "readyGlow", true)
+    D.SetSpellValue(set, 11, "readyGlowColor", { 0, 1, 0 })
+    local mode, solid, grad = row("cdm.card.readyGlowMode"), row("cdm.card.readyGlowColor"), row("cdm.card.readyGlowGradient")
+    T.truthy(mode and solid and grad, "three rows")
+    T.eq(mode.item.get(), "solid", "an old color reads as Solid")
+    T.truthy(shown(solid) and not shown(grad))
+    mode.item.set("gradient")
+    T.truthy(shown(grad) and not shown(solid), "Gradient shows the pair")
+    local pair = grad.item.get()
+    T.truthy(type(pair) == "table" and pair.lo and pair.hi, "a pair to start from")
+    mode.item.set("accent")
+    T.falsy(shown(grad) or shown(solid), "Accent: no color rows")
+    T.eq(set.pieces[11].readyGlowColor, nil, "the old color goes")
+    T.eq(mode.item.get(), "accent")
+    for _, key in ipairs({ "usableGlowMode", "upGlowMode", "clipGlowMode", "missingGlowMode" }) do
+        T.truthy(row("cdm.card." .. key), key)
+    end
+end)
+
 -- A player's paladin: checking Reverse on the swipe showed in game but not on the
 -- spell in the editor. Every Look row the card offers has to show on the preview.
 local function lookRow(Card, key)
@@ -3317,7 +3348,7 @@ T.test("cdm card: Usable rows only for a cooldown, and no proc glow row (Forever
     T.isnil(row("cdm.card.glow"), "no proc glow row")
     T.isnil(row("cdm.card.glowColor"), "no proc glow color row")
     set.pieces[12].usableGlow = true
-    for _, key in ipairs({ "cdm.card.usableGlow", "cdm.card.usableGlowColor", "cdm.card.usableSound" }) do
+    for _, key in ipairs({ "cdm.card.usableGlow", "cdm.card.usableGlowMode", "cdm.card.usableSound" }) do
         local r = row(key)
         Ed.Select(12)
         T.falsy(r.show(set, 12, set.pieces[12]), key .. ": Buff only has nothing to be usable off")
