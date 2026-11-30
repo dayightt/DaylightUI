@@ -117,6 +117,37 @@ T.test("dots: a French client reads its own tooltips and spell names", function(
     stub.spells = SPELLS
 end)
 
+-- The French client can write its seconds "12 s" and put a no-break space
+-- after a number; Immolation and Corruption then read as no DoT at all, while
+-- the English client worked.
+T.test("dots: French Corruption and Immolation in every wording the client uses", function()
+    local _, Dots = world()
+    Dots.UseLocale("frFR")
+    local NB = "\194\160"
+    local cases = {
+        { "Corrompt la cible et lui inflige 40 points de dégâts d’Ombre en 12 sec.", 40, SHADOW, 12 },
+        { "Corrompt la cible et lui inflige 40 points de dégâts d’Ombre en 12 s.", 40, SHADOW, 12 },
+        { "Corrompt la cible et lui inflige 40" .. NB .. "points de dégâts d’Ombre en 12" .. NB .. "s.", 40, SHADOW, 12 },
+        { "Brûle l’ennemi et lui inflige 8 points de dégâts de feu, puis 15 points supplémentaires de dégâts de feu en 15 sec.", 15, 4, 15 },
+        { "Brûle l’ennemi et lui inflige 8" .. NB .. "points de dégâts de Feu, puis 15" .. NB .. "points supplémentaires de dégâts de Feu en 15" .. NB .. "s.", 15, 4, 15 },
+    }
+    for i, c in ipairs(cases) do
+        local total, school, dur = Dots.Parse(c[1])
+        T.eq(total, c[2], "case " .. i .. ": the DoT's damage")
+        T.eq(school, c[3], "case " .. i .. ": its school")
+        T.eq(dur, c[4], "case " .. i .. ": its length")
+    end
+    -- Immolation's upfront hit is read too, so its ticks can be learned.
+    T.eq(Dots.Upfront(cases[4][1]), 8, "the hit before the DoT")
+    T.eq(Dots.Upfront(cases[5][1]), 8, "with no-break spaces")
+    T.eq(Dots.Upfront("Brûle l’ennemi et lui inflige 9 à 12 points de dégâts des Arcanes, puis 12 points de dégâts des Arcanes supplémentaires en 9 s."), 10.5, "a range")
+    T.eq(Dots.Upfront(cases[1][1]), 0, "Corruption has none")
+    -- A language with no hit pattern of its own still says it can't tell.
+    Dots.UseLocale("deDE")
+    T.isnil(Dots.Upfront("Verbrennt den Feind und verursacht 8 Punkt(e) Feuerschaden und weitere 15 Punkt(e) Feuerschaden im Verlauf von 15 Sek."))
+    Dots.UseLocale("enUS")
+end)
+
 -- Spanish and Portuguese clients, worded as the classic tooltips on Wowhead
 -- (the Spanish Corruption line is also the one a player reported).
 local SPANISH = {

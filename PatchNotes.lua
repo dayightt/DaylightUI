@@ -23,6 +23,7 @@ DUI.PatchNotes = {
         { "Borders", "With thin heavy borders, the top edge of windows and panels shows your accent or gradient color like the other sides" },
         { "Auction House", "The Post button grays out while the Auction House is still checking an item's price, so it no longer looks ready to click (any button you can't click looks gray now too)" },
         { "Druid bars", "Shifting forms with the druid form bars on no longer makes the game stutter for a moment" },
+        { "DoT timers", "DoT predictions on health bars work on French game clients" },
         { "Quests", "The quest list moves down with the damage meter when you open it in a fight, instead of waiting for the fight to end" },
         { "Auction House", "Clicking items on the Sell tab no longer makes the list jump around after a full scan" },
     } },

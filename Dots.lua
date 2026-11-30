@@ -67,22 +67,28 @@ Dots.PATTERNS = {
     drain = "(%d+) health.-every (%d+%.?%d*) sec",
     lasts = "[Ll]asts (%d+%.?%d*) sec",
     awards = "Awards (%d+) combo point",
+    -- A hit before the DoT (Immolate's): "11 to 13 Fire damage", "11 Fire damage".
+    range = "(%d+) to (%d+)",
+    hit = "(%d+)[^%d]-damage",
     -- How the game groups big numbers and writes decimals here ("1,214").
     thousands = { "," },
 }
 
 -- The French client words its tooltips its own way: "inflige 40 points de
--- dégâts d'Ombre en 12 sec.", "perd 15 points de vie en 9 sec." (Rend).
+-- dégâts d'Ombre en 12 sec.", "perd 15 points de vie en 9 sec." (Rend). The
+-- seconds may also be written "12 s", so the patterns stop at the "s".
 Dots.LOCALES = {
     frFR = {
         finisher = "Coup de grâce",
-        perPoint = "(%d+) points?%s*:%s*(%d+)[^%d]-dégâts en (%d+%.?%d*) sec",
+        perPoint = "(%d+) points?%s*:%s*(%d+)[^%d]-dégâts en (%d+%.?%d*) s",
         weapon = "[Ee]nduit une arme",
         heal = "^Rend ",
-        over = "(%d+) points? ([^%d]-) en (%d+%.?%d*) sec",
-        drain = "(%d+) points de vie.-toutes les (%d+%.?%d*) sec",
-        lasts = "[Dd]ure (%d+%.?%d*) sec",
+        over = "(%d+) points? ([^%d]-) en (%d+%.?%d*) s",
+        drain = "(%d+) points de vie.-toutes les (%d+%.?%d*) s",
+        lasts = "[Dd]ure (%d+%.?%d*) s",
         awards = "gagnez (%d+) points? de combo",
+        range = "(%d+) à (%d+)",
+        hit = "(%d+) points? de dégâts",
         thousands = { "\194\160", "\226\128\175", " " }, decimal = ",",
     },
     -- Spanish puts the school after the damage: "causando 40 p. de daño de
@@ -360,6 +366,10 @@ local function plainNumbers(desc)
         for _ = 1, 2 do desc = string.gsub(desc, grouped, "%1%2") end -- twice for 1,234,567
     end
     if P.decimal then desc = string.gsub(desc, "(%d)" .. P.decimal .. "(%d)", "%1.%2") end
+    -- French puts a no-break space between a number and its word ("40 points",
+    -- "12 s"); the patterns are written with plain spaces.
+    desc = string.gsub(desc, "\194\160", " ")
+    desc = string.gsub(desc, "\226\128\175", " ")
     return desc
 end
 
@@ -600,10 +610,12 @@ function Dots.Upfront(desc)
     if not last then return 0 end
     local head = string.sub(desc, 1, last.at - 1)
     if not string.find(head, "%d") then return 0 end
-    if Dots.PATTERNS ~= ENGLISH then return nil end
-    local lo, hi = string.match(head, "(%d+) to (%d+)")
+    -- A language with no hit pattern of its own can't be read here.
+    local P = Dots.PATTERNS
+    if P ~= ENGLISH and rawget(P, "hit") == nil then return nil end
+    local lo, hi = string.match(head, P.range)
     if lo then return (tonumber(lo) + tonumber(hi)) / 2 end
-    return tonumber(string.match(head, "(%d+)[^%d]-damage") or "")
+    return tonumber(string.match(head, P.hit) or "")
 end
 
 local function tallyCast(dot, direct)
