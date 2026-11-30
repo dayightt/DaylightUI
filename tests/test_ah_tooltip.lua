@@ -115,6 +115,27 @@ T.test("ah tooltip: the lines go in once when the post-call runs twice", functio
     T.deq(lefts(GameTooltip.__rows), { "Auction", "Seen 1 min ago" })
 end)
 
+-- Seen by a player: a recipe's tooltip showed the auction price of the item it
+-- makes. The recipe's data link names the crafted item; its id is the recipe's.
+T.test("ah tooltip: a recipe shows its own price, not the crafted item's", function()
+    local M = load()
+    local RECIPE, MADE = 8395, 8204
+    M.Store.Record("US-PvE", tostring(RECIPE), 1380, 5, NOW)
+    M.Store.Record("US-PvE", tostring(MADE), 22098, 5, NOW)
+    local tip = GameTooltip
+    tip:ClearLines()
+    tip.__link = link(MADE)
+    tip:AddLine("Pattern: Tough Scorpid Helm")
+    local data = { type = 0, id = RECIPE, hyperlink = link(MADE) }
+    for _, fn in ipairs(post[0] or {}) do fn(tip, data) end
+    T.deq(lefts(tip.__rows), { "Auction", "Seen 1 min ago" })
+    T.eq(tip.__rows[2].right, DaylightUI.Widgets.Money(1380), "the recipe's price")
+    -- An item's own link (a suffix kept) still wins over its bare id.
+    T.deq(lefts(fill(link(MADE))), { "Auction", "Seen 1 min ago" })
+    T.eq(GameTooltip.__rows[2].right, DaylightUI.Widgets.Money(22098))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("ah tooltip: no line while DaylightMogul owns the Auction House", function()
     local M = load({ mogul = true })
     T.eq(M.mogul, true)

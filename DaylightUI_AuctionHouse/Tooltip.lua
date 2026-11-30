@@ -22,17 +22,26 @@ end
 
 -- The item as a link or an item ID: the data's link, else the tooltip's own
 -- item, else the data's ID.
+-- A recipe's tooltip holds the item it makes, and its link can name that
+-- item instead of the recipe: a link that isn't the data's own item gives way
+-- to the data's ID, or the recipe showed the crafted item's price.
 local function itemOf(tip, data)
-    local link = type(data) == "table" and plain(data.hyperlink) or nil
-    if type(link) == "string" then return link end
+    local id = type(data) == "table" and plain(data.id) or nil
+    if type(id) ~= "number" then id = nil end
+    local function own(link)
+        if type(link) ~= "string" then return nil end
+        local linked = tonumber(link:match("item:(%d+)"))
+        if id and linked and linked ~= id then return nil end
+        return link
+    end
+    local link = own(type(data) == "table" and plain(data.hyperlink) or nil)
+    if link then return link end
     if type(tip.GetItem) == "function" then
         local _, got = tip:GetItem()
-        got = plain(got)
-        if type(got) == "string" then return got end
+        got = own(plain(got))
+        if got then return got end
     end
-    local id = type(data) == "table" and plain(data.id) or nil
-    if type(id) == "number" then return id end
-    return nil
+    return id
 end
 
 -- True when a left text of the tooltip already reads `text`: the post-calls
