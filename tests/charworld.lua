@@ -382,14 +382,13 @@ local function installModelAndMenus()
             end
         end,
         GetNumEquipmentSets = function() return #sets end,
-        -- A set's items = { [slot id] = item id } (0 empty, 1 ignored) and
-        -- where = { [slot id] = location } (-1 missing, 0 empty, 1 ignored).
+        -- A set's items = { [slot id] = item id } (0 empty, 1 ignored).
         GetItemIDs = function(id)
             for _, s in ipairs(sets) do if s.id == id then return s.items or {} end end
         end,
-        GetItemLocations = function(id)
-            for _, s in ipairs(sets) do if s.id == id then return s.where or {} end end
-        end,
+        -- On some sets this crashed the client ("stack overwrite detected"), so
+        -- a call is only recorded: Daylight UI must never make it.
+        GetItemLocations = function(id) record("GetItemLocations", id); return {} end,
         GetIgnoredSlots = function(id)
             for _, s in ipairs(sets) do if s.id == id then return s.ignored or {} end end
         end,

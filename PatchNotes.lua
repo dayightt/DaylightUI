@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Character", "Picking or making an equipment set in Daylight UI's character window no longer crashes the game on Mac" },
+    } },
     { version = "2.5.2", date = "2026-11-29", summary = "Color a warrior's rage by stance, switch back to the game's quest tracker, and a Social window that does everything the game's own does.", new = {
         { "Unit frames", "Warriors can color their rage bar by stance (Unit Frames > Colors)" },
         { "Quests", "Turn off the quest tracker to use the game's own (Quest Tracker > Behavior)" },

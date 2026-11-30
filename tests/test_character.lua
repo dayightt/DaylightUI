@@ -1687,19 +1687,35 @@ local function clickRow(key, button)
 end
 
 -- Fury: a helm in bag 1 slot 3, a ring in the bank, a missing chest, the shirt
--- left alone and an empty neck.
-local PLAYER, BAGS = 0x00100000, 0x00200000
+-- left alone and an empty neck. Tank's helm is the one you wear.
 local function furySets()
-    return { { id = 1, name = "Tank", worn = true, items = { [1] = 101 }, where = { [1] = PLAYER + 1 } },
+    return { { id = 1, name = "Tank", worn = true, items = { [1] = 101 } },
         { id = 2, name = "Fury", lost = 1,
           items = { [1] = 201, [2] = 0, [4] = 1, [5] = 202, [11] = 203 },
-          where = { [1] = PLAYER + BAGS + 256 + 3, [2] = 0, [4] = 1, [5] = -1, [11] = 0x00400000 + 40 },
           ignored = { [4] = true } },
         { id = 3, name = "PvP" } }
 end
 
+-- The bags hold { [bag] = { [slot] = item id } }; bank = { [item id] = count }.
+-- Saved where stub.Reset puts them back, so the next test gets the stub's own.
+local function fakeGear(bags, bank)
+    stub.bagSaved = stub.bagSaved or { C_Item.GetItemCount, C_Item.GetItemSpell, _G.GetInventoryItemID, C_Item.GetItemInfoInstant }
+    stub.bagSaved.container = stub.bagSaved.container or { _G.C_Container, C_Item.GetItemInfo, C_Item.GetItemCooldown,
+        C_Item.IsItemDataCachedByID }
+    local own = {}
+    for k, v in pairs(_G.C_Container or {}) do own[k] = v end
+    _G.C_Container = own
+    C_Container.GetContainerNumSlots = function(bag) return bags[bag] and 16 or 0 end
+    C_Container.GetContainerItemID = function(bag, slot) return bags[bag] and bags[bag][slot] end
+    C_Item.GetItemCount = function(item, includeBank)
+        local n = 0
+        for _, list in pairs(bags) do for _, id in pairs(list) do if id == item then n = n + 1 end end end
+        return n + (includeBank and bank[item] or 0)
+    end
+end
+
 local function setsWorld(spec)
-    spec = spec or { sets = furySets() }
+    spec = spec or { sets = furySets(), items = { Head = CW.item("Tank Helm", { itemID = 101 }) } }
     local DUI, ns = load(spec)
     local info = C_Item.GetItemInfo
     local known = { [201] = "Fury Helm", [202] = "Fury Chest", [203] = "Fury Ring" }
@@ -1710,6 +1726,7 @@ local function setsWorld(spec)
     end
     _G.C_Container = _G.C_Container or {}
     C_Container.GetContainerItemLink = function(bag, slot) return bag == 1 and slot == 3 and "|Hitem:201|h[Fury Helm]|h" or nil end
+    fakeGear({ [1] = { [3] = 201 } }, { [203] = 1 })
     return DUI, ns
 end
 
@@ -1740,6 +1757,35 @@ T.test("character sets: a set read as its items and where each one is", function
     T.deq({ set.items[2].key, set.items[2].where }, { "Chest", "missing" })
     T.deq({ set.items[3].key, set.items[3].where }, { "Finger0", "bank" })
     T.isnil(ns.Sets.Read(9))
+end)
+
+-- A player's client crashed ("stack overwrite detected") inside
+-- C_EquipmentSet.GetItemLocations when a set was picked in the panel. The
+-- game's own equipment manager never calls it, and neither may Daylight UI.
+T.test("character sets: picking a set, and the game's set events, never ask the game where its items are", function()
+    local _, ns = setsWorld()
+    local panel = openSets(ns)
+    ns.Sets.Pick(2)
+    ns.Sets.Pick(1)
+    ns.Sets.Pick(3)
+    stub.FireEvent("EQUIPMENT_SETS_CHANGED")
+    stub.FireEvent("EQUIPMENT_SWAP_FINISHED", true, 2)
+    stub.FireEvent("BAG_UPDATE_DELAYED")
+    T.truthy(panel:IsShown())
+    T.deq(CW.Calls("GetItemLocations"), {}, "never called")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("character sets: a ring worn on the other finger, and a pair of the same ring, are each found once", function()
+    local _, ns = setsWorld({ sets = { { id = 4, name = "Rings", items = { [11] = 301, [12] = 302, [13] = 401, [14] = 401 } } },
+        items = { Finger1 = CW.item("Band", { itemID = 301 }), Finger0 = CW.item("Loop", { itemID = 302 }),
+            Trinket0 = CW.item("Charm", { itemID = 401 }) } })
+    fakeGear({ [0] = { [5] = 401 } }, {})
+    local set = ns.Sets.Read(4)
+    local got = {}
+    for _, e in ipairs(set.items) do got[#got + 1] = { e.key, e.where, e.wornIn or e.bag, e.swaps } end
+    T.deq(got, { { "Finger0", "worn", 12, true }, { "Finger1", "worn", 11, true }, { "Trinket0", "worn", 13, false },
+        { "Trinket1", "bags", 0, true } })
 end)
 
 T.test("character sets: the button opens the panel beside the window, on the set you wear", function()
