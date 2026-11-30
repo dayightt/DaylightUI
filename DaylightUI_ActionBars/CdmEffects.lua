@@ -1139,7 +1139,7 @@ local function readUsable(item)
     castable[item], short[item] = nil, nil
     if not (glow or kinds[item] == "icon" or Fx.Get(b, "onUnusable") ~= "show"
         or Fx.Get(b, "onShort") ~= "show" or Fx.Get(b, "usableSound") ~= "none"
-        or DUI.APIReport.Wants("CooldownUsable")) then return end
+        or DUI.APIReport.Wants("CooldownUsable") or ns.CdmWindow.FamilyOf(Fx.SpellOf(item))) then return end
     local ok, can, noPower
     local C = ns.CdmCustom
     if C and C.ItemOf(item.cooldownID) then   -- an item with none left in your bags reads not usable
@@ -1407,6 +1407,8 @@ local function refresh(item, read)
     end
     applyAlpha(item)
     showGlow(item, wantsGlow(item))
+    -- Overpower and the other strikes that open for a few seconds: their time left.
+    ns.CdmWindow.Set(item, Fx.SpellOf(item), castable[item] == true and cdState[item] ~= true, kinds[item])
 end
 
 function Fx.Refresh(item) refresh(item, true) end
@@ -1550,6 +1552,7 @@ function Fx.Clear(item)
     buffOnly[item] = nil
     wasUsable[item], realCool[item], armed[item], castAt[item] = nil, nil, nil, nil
     showGlow(item, false)
+    ns.CdmWindow.Clear(item)
     opts[item], kinds[item], own[item] = nil, nil, nil
 end
 

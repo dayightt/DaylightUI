@@ -36,6 +36,7 @@ CdmTether.lua
 CdmSpells.lua
 CdmCustom.lua
 CdmEffects.lua
+CdmWindow.lua
 CdmRows.lua
 CdmOwn.lua
 CdmAuras.lua

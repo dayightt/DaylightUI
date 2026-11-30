@@ -837,6 +837,43 @@ local function barsWorld()
     return DUI, AB, set, w, ess, icons, bars
 end
 
+-- As a bar, Overpower's 5 s window drains the bar, with the seconds at its end.
+T.test("cdm window: a lit Overpower bar drains over its 5 s and goes back to full", function()
+    local DUI, AB, set, w = barsWorld()
+    _G.C_CooldownViewer.GetCooldownViewerCooldownInfo = function(id)
+        return { spellID = id == 11 and 7384 or 100 + id }
+    end
+    local says = false
+    C_Spell.IsSpellUsable = function(sid) return sid == 7384 and says, false end
+    w.cds[7384] = { duration = 0, isActive = false, isOnGCD = false }
+    place(AB.CdmData, set, 11, 1)
+    pass(AB)
+    local f = AB.CdmBars.CooldownFrame(11)
+    T.truthy(f, "drawn as Daylight UI's cooldown bar")
+    local CW = AB.CdmWindow
+    local function frame(dt) stub.Advance(dt); stub.RunOnUpdate(CW.driver, dt) end
+    T.eq(f.Bar:GetValue(), 1, "ready: full")
+    says = true
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.eq(CW.Left(f), 5, "lit: 5 s")
+    local p = CW.Parts(f)
+    T.truthy(p and p.bar, "the bar's own parts, no line round it")
+    T.eq(p.text:GetText(), "5.0")
+    frame(2)
+    T.near(f.Bar:GetValue(), 0.6, 0.001, "drained by 2/5")
+    T.eq(p.text:GetText(), "3.0")
+    -- A cooldown event in between redraws the bar full; the next frame drains it again.
+    stub.FireEvent("SPELL_UPDATE_COOLDOWN"); stub.RunTimers()
+    frame(0.5)
+    T.near(f.Bar:GetValue(), 0.5, 0.001, "still draining after the bar's own update")
+    says = false
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.isnil(CW.Left(f), "not usable: done")
+    T.eq(f.Bar:GetValue(), 1, "back to full: ready")
+    T.eq(p.text:GetText(), "", "no seconds left over")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A warrior's Charge placed as an icon never showed. The game files it under
 -- Tracked Buffs (it tracks the stun) and hides its buff icon until a stun lands,
 -- while the editor offers it as a cooldown.
