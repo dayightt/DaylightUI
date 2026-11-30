@@ -294,6 +294,18 @@ local function group(open, ctype, inner, close)
     return open .. "[" .. tag .. "]" .. close
 end
 
+-- A Battle.net friend's real name is a protected |K...|k string, and the game puts
+-- it inside the name link's data too. Link patterns stop at the first "|", so
+-- while a line is matched these names are swapped for plain markers, then put back.
+local K_OPEN, K_CLOSE = "\001", "\002"
+function Tags.HideNames(text)
+    return (string.gsub(text, "|K([^|]*)|k", K_OPEN .. "%1" .. K_CLOSE))
+end
+function Tags.ShowNames(text)
+    if not string.find(text, K_OPEN, 1, true) then return text end
+    return (string.gsub(text, K_OPEN .. "([^" .. K_CLOSE .. "]*)" .. K_CLOSE, "|K%1|k"))
+end
+
 -- "Name says: ", "To Name: "...
 local function speech(link)
     return "[" .. lineTag .. "] " .. link .. ": "
@@ -342,7 +354,7 @@ function Tags.Shorten(msg, event)
         local pattern = speechPattern(fmt)
         if pattern then
             lineTag = Tags.own[sp[3]] or Tags.Default(sp[2])
-            out = string.gsub(out, pattern, speech, 1)
+            out = Tags.ShowNames((string.gsub(Tags.HideNames(out), pattern, speech, 1)))
             lineTag = nil
         end
     end

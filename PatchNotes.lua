@@ -26,6 +26,7 @@ DUI.PatchNotes = {
         { "Professions", "The filter buttons wrap onto more rows instead of running into the recipe side in longer languages" },
         { "Setup guide", "The first page's 'First light' label no longer hides under the sunrise banner" },
         { "Look", "Glowing borders no longer show bright squares in their corners, and the hunter's pet training window no longer sometimes opens with huge black borders and gray rows" },
+        { "Chat", "Clicking a Battle.net friend's name in the chat box opens a whisper to them again, and Up and Down in the whisper card and whisper box bring back the lines you sent" },
         { "Tooltip", "A creature you just killed shows its face and level before you loot it, map and bag tooltips no longer flicker in a fight, and party frames keep the Daylight UI tooltip in dungeons" },
         { "Auction House", "A recipe's tooltip shows the recipe's own auction price, not the price of the item it makes" },
         { "Unit frames", "Your player frame counts down the PvP flag's timer under the PvP icon, like the game's own frame" },

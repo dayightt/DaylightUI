@@ -83,6 +83,12 @@ function Recall.OnKey(eb, key)
         end
         return
     end
+    Recall.Step(eb, key)
+end
+
+-- Up/Down through the kept lines in a box. Shared by the game's box (above) and
+-- Daylight UI's own typing boxes.
+function Recall.Step(eb, key)
     if #lines == 0 then return end
     local text = eb:GetText()
     if secret(text) then return end
@@ -94,6 +100,29 @@ function Recall.OnKey(eb, key)
     local show = pos == 0 and draft or lines[#lines - pos + 1]
     lastSet = show
     eb:SetText(show)
+end
+
+-- A line sent from one of Daylight UI's own boxes (the whisper card, the
+-- whisper prompt): the game's pre-send callback never sees those.
+function Recall.Keep(text)
+    pos, lastSet = 0, nil
+    if type(text) == "string" and not secret(text) then keep(string.match(text, "^%s*(.-)%s*$")) end
+end
+
+-- Up/Down in one of Daylight UI's own boxes. The box and its text are Daylight
+-- UI's, so nothing here touches the game's chat box, and nothing pauses in a
+-- chat lockdown (the box can't send then anyway, so the line just waits).
+function Recall.OwnKey(eb, key)
+    if not Recall.enabled or (key ~= "UP" and key ~= "DOWN") then return end
+    if held(IsAltKeyDown) or held(IsControlKeyDown) or held(IsShiftKeyDown) then return end
+    Recall.Step(eb, key)
+end
+
+function Recall.Own(eb)
+    if type(eb) ~= "table" or boxes[eb] ~= nil or type(eb.HookScript) ~= "function" then return end
+    boxes[eb] = false
+    eb:HookScript("OnKeyDown", Recall.OwnKey)
+    Recall.SetMode(eb)
 end
 
 -- Plain arrows only reach the box with its alt-arrow mode off. The old mode is
@@ -117,3 +146,6 @@ function Recall.Apply(cfg)
     Recall.registered = true
     EventRegistry:RegisterCallback("ChatFrame.OnEditBoxPreSendText", function(_, eb) Recall.OnSend(eb) end, Recall)
 end
+
+-- The whisper prompt (Pad.Whisper, in the core) walks and keeps the same lines.
+DaylightUI.ChatRecall = { Key = Recall.OwnKey, Keep = Recall.Keep }

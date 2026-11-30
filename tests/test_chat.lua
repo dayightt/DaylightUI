@@ -6888,6 +6888,33 @@ T.test("chat daylight: a secret line (a Battle.net whisper) still gets its twin,
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player's report: a Battle.net friend's real name in a whisper line still did
+-- nothing when clicked. The game puts the name in the link as a protected |K...|k
+-- string (ChatFrameOverrides.lua, GetBNPlayerLink(arg2, ...)), and its "|" stopped
+-- every link pattern: no twin, no short tag, brackets kept.
+T.test("chat daylight: a Battle.net real name (a |K string) keeps its twin, tag and bracket drop", function()
+    local _, box = daylight()
+    local CH = stub.chatModule
+    local real = "|Kq12|k"
+    local link = "|HBNplayer:" .. real .. ":12:0:BN_WHISPER:" .. real .. "|h[" .. real .. "]|h"
+    -- The twin keeps the name a link the game's click opens.
+    box:AddMessage(link .. ": hi")
+    box:FakeRefresh()
+    local t = twinOf(CH, box, 1)
+    T.truthy(t, "the line with a real name has its twin")
+    T.truthy(t and string.find(t:GetText(), link, 1, true), "the name stays the game's whole link in the twin")
+    -- Short tags: the game's "To %s: " line gets its tag, and the name loses its brackets.
+    local savedFmt = _G.CHAT_BN_WHISPER_INFORM_GET
+    _G.CHAT_BN_WHISPER_INFORM_GET = "To %s: "
+    local out = CH.Tags.Shorten(string.format("To %s: ", link) .. "yo", "CHAT_MSG_BN_WHISPER_INFORM")
+    _G.CHAT_BN_WHISPER_INFORM_GET = savedFmt
+    T.truthy(out and string.find(out, "] " .. link .. ": yo", 1, true), "the line gets its tag, the link whole")
+    local twin = CH.Links.Twin(link .. ": hi")
+    T.eq(select(2, CH.Links.Twin(link .. ": hi")), true, "Twin finds the link")
+    T.eq(twin, link .. ": hi", "and leaves it as it was")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The game's tab says its name and that a right-click has options
 -- (FloatingChatFrame.xml, ChatTabTemplate OnEnter).
 T.test("chat daylight: a tab under the mouse says its name and that right-click has its options", function()
@@ -7007,5 +7034,45 @@ T.test("chat daylight: with the mouse over the lines the scroll bar shows pale a
     stub.Advance(5)
     Chat.Pass()
     T.falsy(bar:IsShown(), "the mouse gone and back at the newest: away")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's report: a Whisper from the group finder or friends list typed in the
+-- whisper card (or the whisper box with whispers kept in the chat), where Up/Down
+-- did nothing, so the line already sent to one group couldn't be sent to the next.
+T.test("chat daylight: Up and Down in the whisper card and the whisper box bring back sent lines", function()
+    daylight(function() arrowBox(ChatFrame1EditBox) end)
+    local CH = stub.chatModule
+    local eb = ChatFrame1EditBox
+    send(eb, "lf Ragefire, priest heals")
+    T.truthy(DaylightUI.ChatWhisper({ name = "Hiereia" }), "the card opens for the whisper")
+    local box = CH.Convo.Thread().input
+    box:SetText("")
+    key(box, "UP")
+    T.eq(box:GetText(), "lf Ragefire, priest heals", "Up brings back the line sent from the chat box")
+    key(box, "DOWN")
+    T.eq(box:GetText(), "", "Down past the newest gives back the draft")
+    box:SetText("  inv please ")
+    -- Out of a chat lockdown, whatever an earlier test left behind.
+    local lockdown = C_ChatInfo.InChatMessagingLockdown
+    C_ChatInfo.InChatMessagingLockdown = function() return false end
+    box:GetScript("OnEnterPressed")(box)
+    T.eq(CH.Recall.Lines()[#CH.Recall.Lines()], "inv please", "a line sent from the card is kept too")
+    CH.Convo.Close()
+    -- The whisper box (no card): the same lines, and what it sends is kept.
+    local oldPrompt, oldWhisper = DaylightUI.Widgets.Prompt, DaylightUI.ChatWhisper
+    local accept, opts
+    DaylightUI.Widgets.Prompt = function(_, _, onAccept, o) accept, opts = onAccept, o end
+    DaylightUI.ChatWhisper = nil
+    DaylightUI.Pad.Whisper({ name = "Zata" })
+    DaylightUI.Widgets.Prompt, DaylightUI.ChatWhisper = oldPrompt, oldWhisper
+    T.truthy(opts and type(opts.onKey) == "function", "the whisper box takes Up/Down")
+    local p = CreateFrame("EditBox", nil, UIParent)
+    p:SetText("")
+    opts.onKey(p, "UP")
+    T.eq(p:GetText(), "inv please", "Up in the whisper box brings back the newest line")
+    accept("summon?")
+    C_ChatInfo.InChatMessagingLockdown = lockdown
+    T.eq(CH.Recall.Lines()[#CH.Recall.Lines()], "summon?", "a line sent from the whisper box is kept")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

@@ -5080,6 +5080,12 @@ local function askBuild()
     f.input = W.Input(f.host)
     f.input:SetScript("OnEnterPressed", function() askAnswer(true) end)
     f.input:SetScript("OnEscapePressed", function() askAnswer(false) end)
+    -- input.onKey(box, key): a question's own keys, such as Up/Down through sent lines.
+    f.input:HookScript("OnKeyDown", function(box, key)
+        local s = f.spec
+        local onKey = s and s.input and s.input.onKey
+        if type(onKey) == "function" then DUI.SafeCall(onKey, box, key) end
+    end)
     f.coins = W.Coins(f.host, { onEnter = function() askAnswer(true) end, onEscape = function() askAnswer(false) end })
     f.coins:Hide()
     f.foot = Win.Parts.Footer(f.host)
@@ -5223,7 +5229,7 @@ end)
 -- click (friend invites and broadcasts refuse to run from a timer).
 function W.Prompt(text, initial, onAccept, opts)
     W.Ask({ key = "prompt", text = text, yes = ACCEPT or L["Accept"], no = CANCEL or L["Cancel"],
-        input = { initial = initial, empty = opts and opts.empty },
+        input = { initial = initial, empty = opts and opts.empty, onKey = opts and opts.onKey },
         onYes = onAccept })
 end
 

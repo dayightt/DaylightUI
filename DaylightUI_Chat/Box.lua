@@ -184,7 +184,8 @@ local function shape(text, event)
     -- Drop the brackets around names: [Name] -> Name (the link still works). A name
     -- whose "]" isn't right before its link's end is left alone, so the match can't
     -- run on to an item link later in the line.
-    return (string.gsub(text, "(|H[Bb]?[Nn]?player:[^|]*|h)%[(.-)%](|h)", unbracket))
+    local out = string.gsub(ns.Tags.HideNames(text), "(|H[Bb]?[Nn]?player:[^|]*|h)%[(.-)%](|h)", unbracket)
+    return ns.Tags.ShowNames(out)
 end
 
 -- Does this tab show this line? By kind, or as an answer to a query made from it.

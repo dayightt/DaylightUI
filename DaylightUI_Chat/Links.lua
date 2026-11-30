@@ -186,11 +186,12 @@ end
 -- a link the game must click is left in it.
 function Links.Twin(text)
     local any = false
-    local out = string.gsub(text, "|H([^:|]+)([^|]*)|h(.-)|h", function(kind, _, shown)
+    -- A Battle.net real name inside a link's data has a "|" of its own (Tags.HideNames).
+    local out = string.gsub(ns.Tags.HideNames(text), "|H([^:|]+)([^|]*)|h(.-)|h", function(kind, _, shown)
         if own(kind) then return shown end
         any = true
     end)
-    return out, any
+    return ns.Tags.ShowNames(out), any
 end
 
 local function makeMirror(box)

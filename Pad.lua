@@ -1439,6 +1439,8 @@ function Pad.Whisper(who)
     if type(who) ~= "table" or type(who.name) ~= "string" or who.name == "" then return end
     who = Pad.WhisperTarget(who)
     if not Pad.On() and type(DUI.ChatWhisper) == "function" and DUI.ChatWhisper(who) then return end
+    -- Up/Down walk the lines you sent, as in the chat box (the Chat module's recall).
+    local recall = type(DUI.ChatRecall) == "table" and DUI.ChatRecall or nil
     DUI.Widgets.Prompt(string.format(L["Whisper %s"], who.name), "", function(text)
         if locked() then return end
         if who.bn then
@@ -1446,7 +1448,8 @@ function Pad.Whisper(who)
         else
             C_ChatInfo.SendChatMessage(text, "WHISPER", nil, who.name)
         end
-    end)
+        if recall then DUI.SafeCall(recall.Keep, text) end
+    end, { onKey = recall and recall.Key })
 end
 
 -- The channels a link can go to right now, in the game's own words.

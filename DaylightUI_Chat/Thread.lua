@@ -308,7 +308,11 @@ Thread.LINKS = {
 
 local function send(t, text)
     local c = t.c and ns.Talk.Get(t.c)
-    if c and ns.Talk.Send(c, text) then return true end
+    if c and ns.Talk.Send(c, text) then
+        -- Up in any typing box brings it back, as a line sent from the chat box does.
+        ns.Recall.Keep(text)
+        return true
+    end
     return false
 end
 
@@ -383,6 +387,7 @@ function Thread.New(parent, opts)
         box:ClearFocus()
     end)
     t.input:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
+    ns.Recall.Own(t.input) -- Up/Down: the lines you sent, as in the chat box
     local bottom = t.input
     -- The lines in between.
     t.list = CreateFrame("ScrollFrame", nil, parent)
