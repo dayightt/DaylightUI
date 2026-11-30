@@ -218,7 +218,7 @@ function Friends.Menu(owner, f)
             W().Ask({ key = "removeFriend", text = string.format(text, f.account), yes = ACCEPT or L["Accept"],
                 no = CANCEL or L["Cancel"], onYes = function() BNRemoveFriend(f.id) end })
         end
-    end, nil, { atCursor = true })
+    end, nil, { atCursor = true, whisper = { whisper = Data().FriendWho(f) } })
 end
 
 -- The page
@@ -253,7 +253,7 @@ function Friends.Spec(f)
     if Data().CanInviteFriend(f) then
         buttons[#buttons + 1] = { text = Friends.InviteWord(f), primary = true, onClick = function() Data().InviteFriend(picked()) end }
     end
-    buttons[#buttons + 1] = { text = WHISPER or L["Whisper"], onClick = function() Data().WhisperFriend(picked()) end }
+    buttons[#buttons + 1] = { text = WHISPER or L["Whisper"], whisper = Data().FriendWho(f), onClick = function() Data().WhisperFriend(picked()) end }
     local rows = {}
     local function add(label, value, color)
         if value and value ~= "" then rows[#rows + 1] = { label = label, value = value, color = color } end

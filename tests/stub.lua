@@ -2937,6 +2937,29 @@ _G.InlineHyperlinkFrame_OnClick = function(self, link, text, button)
     SetItemRef(link, text, button)
 end
 
+-- LinkUtil.lua (Blizzard_SharedXML), line for line: the game's player and
+-- Battle.net name links.
+_G.LinkUtil = _G.LinkUtil or {}
+function LinkUtil.FormatLink(linkType, linkDisplayText, ...)
+    local linkFormatTable = { ("|H%s"):format(linkType), ... }
+    local returnLink = table.concat(linkFormatTable, ":")
+    if linkDisplayText then
+        return returnLink .. ("|h%s|h"):format(linkDisplayText)
+    else
+        return returnLink .. "|h"
+    end
+end
+_G.GetPlayerLink = function(characterName, linkDisplayText, lineID, chatType, chatTarget)
+    if lineID or chatType or chatTarget then
+        return LinkUtil.FormatLink("player", linkDisplayText, characterName, lineID or 0, chatType or 0, chatTarget or "")
+    else
+        return LinkUtil.FormatLink("player", linkDisplayText, characterName)
+    end
+end
+_G.GetBNPlayerLink = function(name, linkDisplayText, bnetIDAccount, lineID, chatType, chatTarget)
+    return LinkUtil.FormatLink("BNplayer", linkDisplayText, name, bnetIDAccount, lineID or 0, chatType, chatTarget)
+end
+
 -- The chat box Enter and the REPLY key open (Blizzard_ChatFrameBase: ChatFrameUtil.lua,
 -- ChatFrameEditBox.lua). LAST_ACTIVE_CHAT_EDIT_BOX is a plain global. Written
 -- while an addon's code is on the stack (its click ran the game's OpenChat, or it

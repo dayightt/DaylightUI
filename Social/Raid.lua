@@ -115,7 +115,7 @@ function Raid.Menu(owner, m)
         elseif k == "remove" then call(P.UninviteUnit, m.name, nil, true)
         elseif k == "report" then Data().Report("GroupMember", m.name, guid)
         elseif k == "copy" then Data().CopyName(m.name) end
-    end, nil, { atCursor = true })
+    end, nil, { atCursor = true, whisper = { whisper = { name = m.name } } })
 end
 
 -- Visible rows

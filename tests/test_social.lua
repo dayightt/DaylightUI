@@ -1110,9 +1110,16 @@ T.test("social: a picked friend opens a detail card on the right and the window 
     T.truthy(text:find("Note: Heals on Tuesdays", 1, true), "their note: " .. text)
     T.truthy(text:find("\"Running ZF later\"", 1, true), "what they said: " .. text)
     -- No Add friend on a friend: they are one already.
+    local whisper
     for _, b in ipairs(d.buttons) do
         if b:IsShown() then T.truthy(b.text:GetText() ~= "Add friend", "no Add friend on a friend") end
+        if b:IsShown() and b.text:GetText() == "Whisper" then whisper = b end
     end
+    -- Whisper's mouse click is the game's own Battle.net name link: the game
+    -- opens its chat box itself, like its friends list.
+    local o = whisper and whisper.whisperOver
+    T.truthy(o and o:IsShown(), "the game's link over Whisper")
+    T.truthy(string.find(o.text:GetText() or "", "^|HBNplayer:Mara:"), "Mara's Battle.net link: " .. tostring(o.text:GetText()))
     -- Picked again: the card closes and the window goes back.
     stub.Key(function() mara:Click() end)
     frame(30)

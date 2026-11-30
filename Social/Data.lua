@@ -282,9 +282,15 @@ function Data.Broadcast(text)
     if B then call(B.SetCustomMessage, text or "") end
 end
 
+-- Who a whisper to a friend goes to (Pad.Whisper, Pad.WhisperOver).
+function Data.FriendWho(f)
+    if not (f and f.account) then return nil end
+    return { bn = f.id, name = f.account }
+end
+
 function Data.WhisperFriend(f)
-    if not (f and f.account) then return end
-    DUI.Pad.Whisper({ bn = f.id, name = f.account })
+    local who = Data.FriendWho(f)
+    if who then DUI.Pad.Whisper(who) end
 end
 
 -- Invite when they're in this game, on the same ruleset and faction (or a server that

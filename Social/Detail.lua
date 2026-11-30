@@ -228,9 +228,12 @@ function Detail:Set(spec)
             b:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", Detail.PAD, Detail.PAD + (n - i) * (Detail.BUTTON + Detail.BUTTON_GAP))
             Win.Parts.Tone(b, s.primary == true and "main" or nil)
             b.SetOff(s.off)
+            -- s.whisper = who: a mouse click is the game's own whisper (Pad.WhisperOver).
+            DUI.Pad.WhisperOver(b, not s.off and s.whisper or nil)
             b:Show()
         else
             b.spec = nil
+            DUI.Pad.WhisperOver(b, nil)
             b:Hide()
         end
     end

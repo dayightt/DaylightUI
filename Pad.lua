@@ -1397,7 +1397,9 @@ end)
 -- pad also stopped working until a reload. So a whisper goes to the Daylight
 -- chat's card (DUI.ChatWhisper, when the Chat module can show one) or is typed in
 -- Daylight UI's own box and sent from there, and a link goes into a box that's
--- already open or straight to the channel picked.
+-- already open or straight to the channel picked. A mouse click on a Whisper
+-- control is the game's own instead: it lands on the game's player link laid
+-- over the control (Pad.WhisperOver), and the game opens its chat box itself.
 
 local function locked()
     local C = C_ChatInfo
@@ -1450,6 +1452,72 @@ function Pad.Whisper(who)
         end
         if recall then DUI.SafeCall(recall.Keep, text) end
     end, { onKey = recall and recall.Key })
+end
+
+-- The game's own link for a person, shown as `text`: a Battle.net friend's
+-- (account name and id) or a character's. nil when there's no name.
+function Pad.WhisperLink(who, text)
+    if type(who) ~= "table" or type(who.name) ~= "string" or who.name == "" then return nil end
+    if who.bn then
+        if type(GetBNPlayerLink) ~= "function" then return nil end
+        return GetBNPlayerLink(who.name, text, who.bn)
+    end
+    if type(GetPlayerLink) ~= "function" then return nil end
+    return GetPlayerLink(who.name, text)
+end
+
+-- A mouse click on a Whisper control lands on the game's own player link, laid
+-- unseen over the whole control on a frame made from the game's
+-- InlineHyperlinkFrameTemplate. That template's click is the game's code, which
+-- opens the game's chat box set to whisper that person, as a name clicked in
+-- chat does. None of Daylight UI's code runs inside the click, so the box stays
+-- clean (see above). On a controller the D-pad can't press a link: the overlay
+-- hides and the control's own click runs Pad.Whisper. who = nil hides it too.
+-- after(): runs once the game has handled the click (a menu closing).
+local function fillOver(o, host)
+    local w, h = host:GetWidth(), host:GetHeight()
+    w = type(w) == "number" and math.max(1, math.floor(w)) or 1
+    h = type(h) == "number" and math.max(1, math.floor(h)) or 1
+    -- A link's click area is its text, so its text is a clear picture the size of the control.
+    o.text:SetText(Pad.WhisperLink(o.who, "|TInterface\\Buttons\\WHITE8X8:" .. h .. ":" .. w .. "|t") or "")
+end
+
+function Pad.WhisperOver(host, who, after)
+    if type(host) ~= "table" then return end
+    local o = host.whisperOver
+    if type(who) ~= "table" or Pad.On() or not Pad.WhisperLink(who, "") then
+        if o then o.who = nil; o:Hide() end
+        return
+    end
+    if not o then
+        o = CreateFrame("Frame", nil, host, "InlineHyperlinkFrameTemplate")
+        o:EnableMouse(false) -- the link takes the click; the wheel and the rest reach the control
+        o:SetAlpha(0)        -- the control is what shows
+        o:SetAllPoints(host)
+        o:SetFrameLevel(host:GetFrameLevel() + 3)
+        o.text = DUI.Style.Text(o, DUI.Style.SIZE.body, "CENTER")
+        o.text:SetAllPoints(o)
+        o.text.english = true -- a name and a clear picture, nothing to translate
+        -- Hovering the link is hovering the control: its own light, no link tooltip.
+        o:SetScript("OnHyperlinkEnter", function()
+            local fn = host:GetScript("OnEnter")
+            if fn then DUI.SafeCall(fn, host) end
+        end)
+        o:SetScript("OnHyperlinkLeave", function()
+            local fn = host:GetScript("OnLeave")
+            if fn then DUI.SafeCall(fn, host) end
+        end)
+        -- After the game's own click.
+        o:HookScript("OnHyperlinkClick", function()
+            DUI.Sound.Play("click")
+            if type(o.after) == "function" then DUI.SafeCall(o.after) end
+        end)
+        host:HookScript("OnSizeChanged", function() if o.who then fillOver(o, host) end end)
+        host.whisperOver = o
+    end
+    o.who, o.after = who, after
+    fillOver(o, host)
+    o:Show()
 end
 
 -- The channels a link can go to right now, in the game's own words.

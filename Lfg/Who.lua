@@ -69,7 +69,7 @@ function Who.Spec(p)
     local r, g, b = 1, 1, 1
     if p.token then r, g, b = Style.ClassTextColor(p.token) end
     -- Only the buttons that apply: Invite when the game would let you (alone, or leading or assisting).
-    local buttons = { { text = WHISPER or L["Whisper"], primary = true, onClick = function() Data().Whisper(Who.picked) end } }
+    local buttons = { { text = WHISPER or L["Whisper"], primary = true, whisper = { name = p.name }, onClick = function() Data().Whisper(Who.picked) end } }
     if Data().CanInviteName(p.name) then
         buttons[#buttons + 1] = { text = INVITE or L["Invite"], onClick = function() Data().Invite(Who.picked) end }
     end

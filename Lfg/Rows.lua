@@ -378,5 +378,5 @@ function Rows.Menu(owner, name, canInvite)
     end
     W().OpenMenu(owner, keys, values, nil, function(k)
         if k == "whisper" then ns.Data.Whisper(name) elseif k == "invite" then ns.Data.Invite(name) end
-    end, nil, { atCursor = true })
+    end, nil, { atCursor = true, whisper = { whisper = { name = name } } })
 end

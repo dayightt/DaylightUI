@@ -88,7 +88,7 @@ function Allies.Menu(owner, a)
         elseif k == "ignore" then Data().Ignore(a.name)
         elseif k == "report" then Data().Report("RecentAlly", a.name, a.guid)
         elseif k == "copy" then Data().CopyName(a.name) end
-    end, nil, { atCursor = true })
+    end, nil, { atCursor = true, whisper = { whisper = { name = a.name } } })
 end
 
 local function picked()
@@ -111,7 +111,7 @@ function Allies.Spec(a)
         buttons[#buttons + 1] = { text = INVITE or L["Invite"], primary = true, onClick = function() local x = picked(); if x then Data().Invite(x.name) end end }
     end
     if a.online then
-        buttons[#buttons + 1] = { text = WHISPER or L["Whisper"], onClick = function() local x = picked(); if x then Data().Whisper(x.name) end end }
+        buttons[#buttons + 1] = { text = WHISPER or L["Whisper"], whisper = { name = a.name }, onClick = function() local x = picked(); if x then Data().Whisper(x.name) end end }
     end
     buttons[#buttons + 1] = { text = a.pinned and L["Unpin"] or L["Pin"], onClick = function() local x = picked(); if x then Data().Pin(x, not x.pinned) end end }
     if Data().CanFriendAlly(a) and not a.requested then

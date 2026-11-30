@@ -3295,6 +3295,7 @@ local function fillRow(r, n)
     -- opts.hints[k]: a quiet info line in the label color, not a choice.
     local hint = opts.hints and opts.hints[k]
     r.key, r.title = k, title or hint
+    DUI.Pad.WhisperOver(r, opts.whisper and opts.whisper[k] or nil, W.CloseMenu)
     local picked
     if opts.checked then picked = not title and opts.checked(k) == true else picked = k == open.current end
     r.check:SetShown(picked and true or false)
@@ -3398,6 +3399,8 @@ end
 --   secure = function(key) -> attributes or nil: on a controller, A on that
 --     row runs this secure action (casting a spell on a bag item), then
 --     onPick(key). A mouse click on it only calls onPick.
+--   whisper = { [key] = who }: a mouse click on that row is the game's own
+--     whisper to who (DUI.Pad.WhisperOver); onPick(key) runs on a controller.
 local cursorSpot
 function W.OpenMenu(owner, keys, values, current, onPick, width, opts)
     if not menu then

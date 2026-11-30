@@ -31,6 +31,7 @@ DUI.PatchNotes = {
         { "Look", "Glowing borders no longer show bright squares in their corners, and the hunter's pet training window no longer sometimes opens with huge black borders and gray rows" },
         { "Social", "Works more like the game's Social window: you can whisper offline friends, see why a friend can't be invited, unblock Battle.net players, and report players. The Raid page shows main tanks, keeps ready checks up a moment, and lists every saved instance with its bosses on hover" },
         { "Chat", "Clicking a Battle.net friend's name in the chat box opens a whisper to them again, and Up and Down in the whisper card and whisper box bring back the lines you sent" },
+        { "Whisper", "Whisper in the friends list, group finder and raid tab opens the game's own chat box set to that person again, with your sent lines on Up and Down, instead of a separate window" },
         { "Tooltip", "A creature you just killed shows its face and level before you loot it, map and bag tooltips no longer flicker in a fight, and party frames keep the Daylight UI tooltip in dungeons" },
         { "Auction House", "A recipe's tooltip shows the recipe's own auction price, not the price of the item it makes" },
         { "Unit frames", "Your player frame counts down the PvP flag's timer under the PvP icon, like the game's own frame" },

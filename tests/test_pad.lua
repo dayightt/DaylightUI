@@ -1560,3 +1560,59 @@ T.test("pad: a world map closed in the fight isn't put back on the list", functi
     clearAll()
 end)
 
+
+-- A Whisper button and a menu's Whisper line: the mouse click lands on the
+-- game's own name link laid over it, so the game opens its chat box set to
+-- that person, and none of Daylight UI's code is on the stack while it does
+-- (the box stays clean; a player wanted the chat box, not a separate window).
+T.test("pad chat: a mouse Whisper is the game's own name link, with no Daylight UI code in the click", function()
+    local DUI = stub.Load()
+    controller(false)
+    local got = {}
+    local setItemRef = _G.SetItemRef
+    _G.SetItemRef = function(link, _, button)
+        got[#got + 1] = { link = link, button = button, game = (stub.gameClick or 0) > 0, addon = stub.AddonOnStack() }
+    end
+    local function linkOf(o) return string.match(o.text:GetText() or "", "^|H(.-)|h") end
+    local b = CreateFrame("Button", nil, UIParent)
+    b:SetSize(120, 26)
+    local after = 0
+    DUI.Pad.WhisperOver(b, { name = "Arthas" }, function() after = after + 1 end)
+    local o = b.whisperOver
+    T.truthy(o and o:IsShown(), "the game's link lies over the button")
+    T.eq(linkOf(o), "player:Arthas")
+    o.__scripts.OnHyperlinkClick(o, linkOf(o), o.text:GetText(), "LeftButton")
+    T.eq(#got, 1, "the game's own link click")
+    T.truthy(got[1].game, "run as the game's code")
+    T.isnil(got[1].addon, "no Daylight UI code on the stack in the click")
+    T.eq(after, 1, "after runs once the game has handled it")
+    -- A Battle.net friend: the game's Battle.net name link.
+    DUI.Pad.WhisperOver(b, { bn = 7, name = "Jaina" })
+    T.eq(linkOf(o), "BNplayer:Jaina:7:0")
+    -- On a controller the D-pad can't press a link: the button's own click runs.
+    controller(true)
+    DUI.Pad.WhisperOver(b, { name = "Arthas" })
+    T.falsy(o:IsShown(), "no link on a controller")
+    controller(false)
+    DUI.Pad.WhisperOver(b, nil)
+    T.falsy(o:IsShown(), "no one to whisper, no link")
+    -- A menu's Whisper line gets it too, and the menu closes after the game's click.
+    local W = DUI.Widgets
+    local picked
+    W.OpenMenu(b, { "whisper", "invite" }, { whisper = "Whisper", invite = "Invite" }, nil,
+        function(k) picked = k end, nil, { whisper = { whisper = { name = "Thrall" } } })
+    local H = require("helpers")
+    local row, other = H.menuRowOf(W, "whisper"), H.menuRowOf(W, "invite")
+    local ro = row and row.whisperOver
+    T.truthy(ro and ro:IsShown(), "the Whisper line wears the link")
+    T.eq(linkOf(ro), "player:Thrall")
+    T.falsy(other.whisperOver and other.whisperOver:IsShown(), "other lines don't")
+    ro.__scripts.OnHyperlinkClick(ro, linkOf(ro), ro.text:GetText(), "LeftButton")
+    T.eq(got[#got].link, "player:Thrall")
+    T.isnil(got[#got].addon, "no Daylight UI code on the stack in the click")
+    T.isnil(W.menuOwner, "the menu closed")
+    T.isnil(picked, "Daylight UI's own whisper didn't run as well")
+    _G.SetItemRef = setItemRef
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    clear()
+end)

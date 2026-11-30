@@ -330,7 +330,7 @@ function Browse.Spec(r)
     elseif type(r.leader.name) == "string" then
         local can = Data().CanInvite(r)
         if can then buttons[#buttons + 1] = { text = INVITE or L["Invite"], primary = true, onClick = function() acts.invite(r) end } end
-        buttons[#buttons + 1] = { text = WHISPER or L["Whisper"], primary = not can, onClick = function() acts.whisper(r) end }
+        buttons[#buttons + 1] = { text = WHISPER or L["Whisper"], primary = not can, whisper = { name = r.leader.name }, onClick = function() acts.whisper(r) end }
     end
     local icon
     if r.leader.class and DUI.ClassIcon then icon = { DUI.ClassIcon(r.leader.class) } end
