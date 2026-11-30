@@ -333,6 +333,28 @@ local function install()
         later("BN_FRIEND_LIST_SIZE_CHANGED")
     end
     _G.BNSendFriendInvite = function(text, note) record("BNSendFriendInvite", text, note) end
+    -- A friend's friends (FriendsFriendsFrame): asked, then BN_REQUEST_FOF_SUCCEEDED a frame
+    -- later; read mutual first, then the rest (the client's order). S().fof[id] = { { id, name, mutual } }.
+    local function fofOf(id) return (S().fof or {})[id] or {} end
+    _G.BNRequestFOFInfo = function(id) record("BNRequestFOFInfo", id); later("BN_REQUEST_FOF_SUCCEEDED") end
+    _G.BNGetNumFOF = function(id)
+        local m, p = 0, 0
+        for _, x in ipairs(fofOf(id)) do if x[3] then m = m + 1 else p = p + 1 end end
+        return m, p
+    end
+    _G.BNGetFOFInfo = function(showMutual, showPotential, i)
+        local list = {}
+        for _, want in ipairs({ true, false }) do
+            for _, x in ipairs(S().fofAsked and fofOf(S().fofAsked) or {}) do
+                if x[3] == want and ((want and showMutual) or (not want and showPotential)) then list[#list + 1] = x end
+            end
+        end
+        local x = list[i]
+        if x then return x[1], x[2], x[3] end
+    end
+    local askFof = _G.BNRequestFOFInfo
+    _G.BNRequestFOFInfo = function(id) S().fofAsked = id; askFof(id) end
+    _G.BNSendFriendInviteByID = function(id, note) record("BNSendFriendInviteByID", id, note) end
     local function inviteIndex(id) for i, v in ipairs(S().invites) do if v.inviteID == id then return i end end end
     _G.BNAcceptFriendInvite = function(id)
         record("BNAcceptFriendInvite", id)
@@ -561,7 +583,7 @@ function SW.world(spec)
             allies = spec.allies or SW.Allies(), ignores = spec.ignores or { "Grimble Sootfoot", "Vexx Darkmantle" },
             saved = spec.saved or { { "Molten Core", 3 * 86400, 10, 6 }, { "Onyxia's Lair", 4 * 86400, 1, 1 } },
             roster = spec.raid, alliesReady = spec.alliesReady, enabled = spec.system, blocked = spec.blocked,
-            bosses = spec.bosses, extend = spec.extend }
+            bosses = spec.bosses, extend = spec.extend, fof = spec.fof }
         _G.SocialUIFrame = nil
         install()
         frame()   -- Blizzard_SocialUI loads with the game (not on demand), so its frame exists before the addon's

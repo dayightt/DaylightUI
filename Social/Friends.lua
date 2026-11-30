@@ -106,10 +106,52 @@ end
 -- What the button says: the game asks to be invited into a group a friend is already in
 -- ("request"), suggests when you're in a group you don't lead, and invites anyone else.
 function Friends.InviteWord(f)
-    local kind = Data().InviteKind(f)
+    -- The kind is the game's for the character the invite goes to.
+    local _, first = Data().Invitable(f)
+    local kind = Data().InviteKind(first or f)
     if kind == "REQUEST_INVITE" then return REQUEST_INVITE or L["Request invite"] end
     if kind == "SUGGEST_INVITE" then return SUGGEST_INVITE or L["Suggest invite"] end
     return INVITE or L["Invite"]
+end
+
+-- Someone of theirs can be invited now.
+function Friends.CanInvite(f) return f ~= nil and (Data().Invitable(f)) > 0 end
+
+-- Invite a friend. On two or more characters you could invite, the game asks which
+-- (its party button's account menu): the shared menu at the button, each character in
+-- its class color with level and zone, one you can't invite off with why.
+Friends.PICK_W = 250
+function Friends.Invite(owner, f)
+    local n, first = Data().Invitable(f)
+    if n == 0 then return end
+    if n == 1 then return Data().InviteFriend(first) end
+    local keys, values, hints, titles = { "head" }, { head = L["Invite which character?"] }, {}, { head = true }
+    local label = Win.Parts.Hex(Style.INK.LABEL)
+    local off, bad = Win.Parts.Hex(Style.INK.OFF), Win.Parts.Hex(Style.INK.BAD)
+    for i, t in ipairs(Data().InviteTargets(f)) do
+        local a = t.acc
+        local name = a.char or a.game or "?"
+        if t.ok then
+            local k = "acc:" .. tostring(a.gameAccountID)
+            keys[#keys + 1] = k
+            local where = {}
+            if a.level then where[#where + 1] = string.format(L["Level %s"], a.level) end
+            if a.zone then where[#where + 1] = a.zone end
+            values[k] = Rows().Named(name, a.class) .. (#where > 0 and ("  " .. label .. table.concat(where, " · ") .. "|r") or "")
+        else
+            local k = "why:" .. i
+            keys[#keys + 1] = k
+            hints[k] = true
+            values[k] = off .. name .. "|r" .. (t.why and ("  " .. bad .. t.why .. "|r") or "")
+        end
+    end
+    W().OpenMenu(owner, keys, values, nil, function(k)
+        local id = tonumber((k:match("^acc:(%d+)$")))
+        if not id then return end
+        for _, t in ipairs(Data().InviteTargets(f)) do
+            if t.ok and t.acc.gameAccountID == id then return Data().InviteFriend(t.acc) end
+        end
+    end, Friends.PICK_W, { titles = titles, hints = hints })
 end
 
 -- "Level 46 Tauren Hunter" for one character.
@@ -199,7 +241,9 @@ function Friends.Menu(owner, f)
     local function add(k, v) keys[#keys + 1] = k; values[k] = v end
     -- A Battle.net whisper reaches an offline friend too: the game's offline menu has it.
     add("whisper", WHISPER or L["Whisper"])
-    if Data().CanInviteFriend(f) then add("invite", Friends.InviteWord(f)) end
+    if Friends.CanInvite(f) then add("invite", Friends.InviteWord(f)) end
+    -- Their friends, on the card's back (the game's View friends).
+    if Data().CanViewFriends(f) then add("view", VIEW_FRIENDS_OF_FRIENDS or L["View friends"]) end
     add("note", L["Set note..."])
     add("favorite", f.favorite and L["Remove from favorites"] or L["Add to favorites"])
     add("remove", L["Remove friend..."])
@@ -207,7 +251,8 @@ function Friends.Menu(owner, f)
     if Data().CanReport(f.guid) then add("report", REPORT_IN_WORLD_PLAYER or REPORT_PLAYER or L["Report player"]) end
     W().OpenMenu(owner, keys, values, nil, function(k)
         if k == "whisper" then Data().WhisperFriend(f)
-        elseif k == "invite" then Data().InviteFriend(f)
+        elseif k == "invite" then Friends.Invite(owner, f)
+        elseif k == "view" then Friends.ShowFriendsOf(f)
         elseif k == "note" then
             W().Prompt(string.format(L["A note for %s:"], f.account), f.note or "", function(text) Data().SetNote(f, text) end)
         elseif k == "favorite" then Data().SetFavorite(f, not f.favorite)
@@ -227,6 +272,15 @@ local function pick(id)
     Friends.picked = id
     for _, b in ipairs(Friends.rows or {}) do Rows().Pick(b, b.spec.friend.id == id) end
     Friends.PaintDetail()
+    -- Their friends showing: the card stays turned over for the newly picked friend, as the
+    -- game's window follows the selection; one whose friends can't be viewed turns it back.
+    local d = Friends.page and Friends.page.detail
+    if not id and Friends.fof then Friends.fof.friend = nil end
+    if id and d and d:IsFlipped() then
+        local f
+        for _, x in ipairs(Friends.list or {}) do if x.id == id then f = x end end
+        if f and Data().CanViewFriends(f) then Friends.ShowFriendsOf(f) else Friends.HideFriendsOf() end
+    end
 end
 
 local function picked()
@@ -250,8 +304,10 @@ function Friends.Spec(f)
     local _, dim = Friends.Title(f)
     local ink = Style.INK
     local buttons = {}
-    if Data().CanInviteFriend(f) then
-        buttons[#buttons + 1] = { text = Friends.InviteWord(f), primary = true, onClick = function() Data().InviteFriend(picked()) end }
+    if Friends.CanInvite(f) then
+        -- On two or more characters you could invite, it opens the menu of them (more).
+        buttons[#buttons + 1] = { text = Friends.InviteWord(f), primary = true, more = (Data().Invitable(f)) > 1,
+            onClick = function(b) Friends.Invite(b, picked() or f) end }
     end
     buttons[#buttons + 1] = { text = WHISPER or L["Whisper"], whisper = Data().FriendWho(f), onClick = function() Data().WhisperFriend(picked()) end }
     local rows = {}
@@ -340,7 +396,7 @@ local function friendRow(s, f)
         dot = ns.Window.StatusColor(f.status), picked = f.id == Friends.picked,
         -- A quick Invite at the row's right end, when that friend can be invited now
         -- (the panel's Invite does the same for the picked row).
-        action = Data().CanInviteFriend(f) and { tip = Friends.InviteWord(f), onClick = function() Data().InviteFriend(f) end } or nil,
+        action = Friends.CanInvite(f) and { tip = Friends.InviteWord(f), onClick = function(row) Friends.Invite(row.action or row, f) end } or nil,
         onClick = function() pick(Friends.picked ~= f.id and f.id or nil) end,
         onMenu = function(row) Friends.Menu(row, f) end,
         onEnter = function(row) Friends.Tip(row, f) end })
@@ -489,11 +545,131 @@ function Friends.Build(page)
     page.note:Hide()
     page.detail = ns.Detail.New(page, { refill = function() Friends.Render(true) end,
         side = function(open) ns.Window.SetSide("friends", open) end, fit = function(p) Friends.Fit(page, p) end })
+    DUI.RegisterEvent("BN_REQUEST_FOF_SUCCEEDED", function()
+        local fof = Friends.fof
+        if not (fof and fof.friend) then return end
+        fof.waiting = nil
+        Friends.RenderFriendsOf(true)
+    end)
+    -- Off Battle.net their friends can't be shown: back to the card, as the game closes its window.
+    DUI.RegisterEvent("BN_DISCONNECTED", function() if Friends.fof and Friends.fof.friend then Friends.HideFriendsOf() end end)
     -- GROUP_ROSTER_UPDATE: a friend who joins the group has no Invite any more.
     for _, e in ipairs({ "BN_FRIEND_LIST_SIZE_CHANGED", "BN_FRIEND_INFO_CHANGED", "BN_CONNECTED", "BN_DISCONNECTED",
         "IGNORELIST_UPDATE", "BN_BLOCK_LIST_UPDATED", "BN_CUSTOM_MESSAGE_CHANGED", "FRIENDLIST_UPDATE", "GROUP_ROSTER_UPDATE" }) do
         DUI.RegisterEvent(e, function() ns.Window.Refresh("friends") end)
     end
+end
+
+-- A friend's friends, on the card's back (the game's FriendsFriendsFrame): "‹ Name" back
+-- to the card, the friend's name, chips for its three views, and the list. Someone you
+-- can ask has the row's "+" (one click sends the request, as the game's Send request
+-- after picking); a mutual friend or one already asked is dimmed and says so.
+Friends.FOF_VIEWS = { "all", "potential", "mutual" }
+DUI.WithLanguage(function()
+    Friends.FOF_WORD = { all = FRIENDS_FRIENDS_CHOICE_EVERYONE or L["Everyone"],
+        potential = FRIENDS_FRIENDS_CHOICE_POTENTIAL or L["Potential"], mutual = FRIENDS_FRIENDS_CHOICE_MUTUAL or L["Mutual"] }
+end)
+Friends.FOF_ROW = 28
+Friends.FOF_PAD = 12
+Friends.FOF_TOP = 92   -- the list starts under the back link, the name and the chips
+
+local function buildFriendsOf(page)
+    local d = page.detail
+    local back = d.back
+    local fof = { view = "all", requested = {} }
+    Friends.fof = fof
+    local P = Friends.FOF_PAD
+    -- Back: the shared down chevron turned to point left, then the friend's name.
+    fof.arrow = W().Icon(back, "ui-chevron.png", 10, Style.INK.LABEL)
+    fof.arrow:SetRotation(-math.pi / 2)
+    fof.arrow:SetPoint("TOPLEFT", back, "TOPLEFT", P, -(P + 5))
+    fof.back = W().Link(back, Style.SIZE.small)
+    fof.back:SetPoint("TOPLEFT", back, "TOPLEFT", P + 14, -P)
+    fof.back:SetScript("OnClick", function() Friends.HideFriendsOf() end)
+    fof.title = Style.Text(back, Style.SIZE.body, "LEFT")
+    fof.title:SetPoint("TOPLEFT", back, "TOPLEFT", P, -(P + 26))
+    fof.title:SetPoint("RIGHT", back, "RIGHT", -P, 0)
+    fof.title:SetWordWrap(false)
+    Style.InkText(fof.title, "VALUE")
+    fof.chips = {}
+    local x = P
+    for _, id in ipairs(Friends.FOF_VIEWS) do
+        local b = W().Chip(back, Friends.FOF_WORD[id])
+        b.FitWidth()
+        b:SetPoint("TOPLEFT", back, "TOPLEFT", x, -(P + 50))
+        b:SetScript("OnClick", function()
+            fof.view = id
+            Friends.RenderFriendsOf(true)
+        end)
+        fof.chips[id] = b
+        x = x + b:GetWidth() + W().CHIP_GAP
+    end
+    fof.stack = Win.Parts.Stack(back, { top = Friends.FOF_TOP, bottom = P, side = 4 })
+    -- The card's width is known: a turned-over back measured before it shows would read none.
+    fof.stack.wide = ns.Detail.W - 8
+    fof.note = Style.Text(back, Style.SIZE.body, "CENTER")
+    fof.note:SetPoint("TOP", back, "TOP", 0, -(Friends.FOF_TOP + 24))
+    fof.note:SetWidth(ns.Detail.W - 2 * P)
+    Style.InkText(fof.note, "LABEL")
+    return fof
+end
+
+function Friends.RenderFriendsOf(ease)
+    local fof = Friends.fof
+    if not (fof and fof.friend) then return end
+    for id, b in pairs(fof.chips) do b.SetOn(fof.view == id) end
+    local s = fof.stack
+    local spots = ease and s:Spots() or nil
+    local list = fof.waiting and {} or Data().FriendsOf(fof.friend, fof.view)
+    s:Begin()
+    for _, p in ipairs(list) do
+        local asked = fof.requested[p.id] == true
+        local dim = p.mutual or asked
+        -- Mutual says so outside the Mutual view, where it would say nothing.
+        local word = (p.mutual and fof.view ~= "mutual") and (FRIENDS_FRIENDS_MUTUAL_TEXT or L["mutual"])
+            or (asked and (FRIENDS_FRIENDS_REQUESTED_TEXT or L["requested"])) or nil
+        local b = Rows().Row(s, { kind = "fof", height = Friends.FOF_ROW, text = p.name, id = "fof:" .. p.id,
+            color = dim and Style.INK.OFF or Style.INK.VALUE, value = word, valueColor = Style.INK.OFF,
+            action = (not dim) and { icon = "ui-plus.png", tip = L["Send friend request"], onClick = function(row)
+                fof.requested[p.id] = true
+                Data().RequestFriend(p.id)
+                Friends.RenderFriendsOf(true)
+            end } or nil })
+        if fof.shine == p.id then Win.Parts.Shine(b) end
+    end
+    fof.shine = nil
+    s:End()
+    s:Ease(spots)
+    fof.note:SetShown(#list == 0)
+    fof.note:SetText(fof.waiting and L["Asking Battle.net..."] or L["No friends match."])
+end
+
+-- Turn the card over to this friend's friends (asked from Battle.net each time, as the
+-- game's window does when it opens).
+function Friends.ShowFriendsOf(f)
+    local page = Friends.page
+    if not (page and Data().CanViewFriends(f)) then return end
+    if Friends.picked ~= f.id then
+        Friends.picked = f.id
+        for _, b in ipairs(Friends.rows or {}) do Rows().Pick(b, b.spec.friend.id == f.id) end
+        Friends.PaintDetail()
+    end
+    local fof = Friends.fof or buildFriendsOf(page)
+    local same = fof.friend and fof.friend.id == f.id
+    fof.friend = f
+    if not same then fof.view, fof.requested = "all", {} end
+    fof.waiting = true
+    fof.back.SetLabel(f.char or f.account)
+    fof.title:SetText(string.format(FRIENDS_FRIENDS_HEADER or L["%s's friends"], f.account))
+    Friends.RenderFriendsOf()
+    page.detail:Flip(true)
+    Data().AskFriendsOf(f)
+end
+
+function Friends.HideFriendsOf()
+    local page = Friends.page
+    if page and page.detail then page.detail:Flip(false) end
+    if Friends.fof then Friends.fof.friend = nil end
 end
 
 -- The game's Ignore list key (ToggleIgnorePanel): the ignored players unfolded and in view.

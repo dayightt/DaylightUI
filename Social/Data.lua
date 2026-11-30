@@ -174,7 +174,7 @@ local function friend(info, index)
     local g = type(info.gameAccountInfo) == "table" and info.gameAccountInfo or {}
     local f = { id = num(info.bnetAccountID), account = str(info.accountName) or str(info.battleTag) or "?",
         tag = str(info.battleTag), favorite = info.isFavorite == true, note = str(info.note),
-        broadcast = str(info.customMessage), gameAccountID = num(g.gameAccountID) }
+        broadcast = str(info.customMessage), gameAccountID = num(g.gameAccountID), friendLevel = num(info.friendLevel) }
     -- When the broadcast was sent: the game's card says it for one sent within a year.
     local sent = f.broadcast and ago(info.customMessageTime)
     if sent and sent < 365 * 86400 then f.broadcastAgo = sent end
@@ -336,10 +336,41 @@ function Data.InviteFriend(f)
     call(B.InviteFriend, f.gameAccountID)
 end
 
+local blockOf
+
+-- Everyone a friend could be invited as: the character in focus and each other game
+-- account, as the game's invite button lists them (FriendsListTemplates'
+-- ShowPartyInviteTargetSelectionDropdown). Each: { acc (the account, as Data.InviteFriend
+-- takes it), ok (can be invited now), why (or why not) }. Other games are listed too,
+-- off, as the game's menu has them.
+function Data.InviteTargets(f)
+    local out = {}
+    if not f or f.status == "off" then return out end
+    local function add(a)
+        if a.inGame or a.game then
+            local ok = Data.CanInviteFriend(a)
+            out[#out + 1] = { acc = a, ok = ok, why = not ok and blockOf(a) or nil }
+        end
+    end
+    add(f)
+    for _, o in ipairs(f.others or {}) do add(o) end
+    return out
+end
+
+-- How many of them can be invited now: two or more and the game asks which.
+function Data.Invitable(f)
+    local n, first = 0, nil
+    for _, t in ipairs(Data.InviteTargets(f)) do
+        if t.ok then n = n + 1; first = first or t.acc end
+    end
+    return n, first
+end
+
 -- Why an online friend can't be invited, in the game's own words (FriendsListUtil's
 -- GetGameAccountPartyInviteRestriction and its ERR_TRAVEL_PASS texts), or nil when they can
 -- be, or are offline, or are already in the group.
-function Data.InviteBlock(f)
+-- One game account's reason, whatever their other accounts allow.
+function blockOf(f)
     if not f or f.status == "off" or Data.CanInviteFriend(f) then return nil end
     if not f.inGame then return _G.ERR_TRAVEL_PASS_NOT_WOW or L["Not playing World of Warcraft"] end
     if f.char and Data.InGroup(f.char, f.realmName) then return nil end
@@ -348,6 +379,12 @@ function Data.InviteBlock(f)
     if f.region == false then return _G.ERR_TRAVEL_PASS_DIFFERENT_REGION or L["In another region"] end
     if not Data.SameRuleset(f.realm) then return L["On another ruleset"] end
     return nil
+end
+
+function Data.InviteBlock(f)
+    -- Another of their accounts can be invited: nothing to explain on the friend.
+    if f and f.others and Data.Invitable(f) > 0 then return nil end
+    return blockOf(f)
 end
 
 -- Report a player through the game's own report window, as its menus do
@@ -431,6 +468,34 @@ function Data.Connected()
     if type(BNConnected) ~= "function" then return true end
     return call(BNConnected) == true
 end
+
+-- A friend's friends (the game's View friends, FriendsFriendsFrame): asked from
+-- Battle.net, then read when BN_REQUEST_FOF_SUCCEEDED says they came. A World of
+-- Warcraft (title) friend's can't be viewed.
+function Data.CanViewFriends(f)
+    return f ~= nil and f.id ~= nil and f.friendLevel ~= Data.TITLE_FRIEND and type(BNRequestFOFInfo) == "function"
+end
+
+function Data.AskFriendsOf(f) if Data.CanViewFriends(f) then call(BNRequestFOFInfo, f.id) end end
+
+-- view: "all", "potential" (not your friends yet) or "mutual". { id, name, mutual }.
+function Data.FriendsOf(f, view)
+    local out = {}
+    if not (f and f.id) then return out end
+    local mutual, potential = call(BNGetNumFOF, f.id)
+    mutual, potential = num(mutual) or 0, num(potential) or 0
+    local showMutual = view ~= "potential"
+    local showPotential = view ~= "mutual"
+    local n = (showMutual and mutual or 0) + (showPotential and potential or 0)
+    for i = 1, n do
+        local id, name, isMutual = call(BNGetFOFInfo, showMutual, showPotential, i)
+        id, name = num(id), str(name)
+        if id and name then out[#out + 1] = { id = id, name = name, mutual = isMutual == true } end
+    end
+    return out
+end
+
+function Data.RequestFriend(id) if num(id) then call(BNSendFriendInviteByID, id) end end
 
 function Data.SetNote(f, note) if f and f.id then call(BNSetFriendNote, f.id, note or "") end end
 function Data.SetFavorite(f, on) if f and f.id then call(BNSetFriendFavoriteFlag, f.id, on == true) end end

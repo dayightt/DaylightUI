@@ -646,7 +646,7 @@ T.test("social: the right-click menu: note, favorite, remove asks first", functi
     open(ns)
     local kit = rows(ns.Friends.page.stack, "friend")[4]
     local m = menuOf(function() kit.spec.onMenu(kit) end)
-    T.eq(table.concat(m.keys, ","), "whisper,invite,note,favorite,remove,report")
+    T.eq(table.concat(m.keys, ","), "whisper,invite,view,note,favorite,remove,report")
     m.pick("favorite")
     T.eq(SW.Calls("BNSetFriendFavoriteFlag")[1][2], true)
     m.pick("remove")
@@ -2009,5 +2009,117 @@ T.test("social: the raid menu copies a name and reports a member; a level-up red
     frame(2)
     T.eq(ns.Raid.page.cards[2].slots[3].level:GetText(), "59")
     _G.UnitGUID = guid
+    clean()
+end)
+
+-- A friend's friends on the card's back, and the invite picker for a friend on two
+-- game accounts (the picks in the social mock-ups, take A of each).
+
+T.test("social: View friends turns the card over to their friends; + sends a request; back returns", function()
+    local ns = load({ fof = { [3] = { { 501, "Bramble#2231", false }, { 502, "Jonno", true }, { 503, "Quill#4417", false } } } })
+    open(ns)
+    local page = ns.Friends.page
+    local kit = friendNamed(ns, "Kit")
+    local m = menuOf(function() ns.Friends.Menu(ns.Window.frame, kit) end)
+    T.truthy(m.values.view, "View friends in the menu")
+    stub.Key(function() m.pick("view") end)
+    frame(30)
+    local d = page.detail
+    T.truthy(d:IsOpen(), "the card opened for them")
+    T.truthy(d:IsFlipped(), "turned over")
+    T.eq(SW.Calls("BNRequestFOFInfo")[1][1], 3, "asked Battle.net")
+    local fof = ns.Friends.fof
+    local list = rows(fof.stack, "fof")
+    T.eq(#list, 3, "everyone")
+    T.eq(list[1].spec.action and "+" or "none", "none", "a mutual friend first, dimmed, no +")
+    T.truthy(list[2].spec.action, "a potential friend has +")
+    stub.Key(function() list[2].spec.action.onClick(list[2]) end)
+    T.eq(SW.Calls("BNSendFriendInviteByID")[1][1], 501)
+    frame(5)
+    list = rows(fof.stack, "fof")
+    T.isnil(list[2].spec.action, "requested: no + any more")
+    -- The chips: the game's three views.
+    stub.Key(function() fof.chips.mutual:Click() end)
+    frame(5)
+    T.eq(#rows(fof.stack, "fof"), 1, "mutual only")
+    stub.Key(function() fof.chips.potential:Click() end)
+    frame(5)
+    T.eq(#rows(fof.stack, "fof"), 2, "potential only")
+    -- Back to the card.
+    stub.Key(function() fof.back:Click() end)
+    frame(30)
+    T.falsy(d:IsFlipped())
+    T.truthy(d.frame:IsShown())
+    clean()
+end)
+
+T.test("social: a World of Warcraft friend's friends can't be viewed, as the game has it", function()
+    local friends = SW.Friends()
+    friends[3].friendLevel = 3
+    local ns = load({ friends = friends })
+    open(ns)
+    local m = menuOf(function() ns.Friends.Menu(ns.Window.frame, friendNamed(ns, "Kit")) end)
+    T.isnil(m.values.view)
+    clean()
+end)
+
+T.test("social: picking another friend while their friends show turns to the new friend's", function()
+    local ns = load({ fof = { [3] = { { 501, "Bramble#2231", false } }, [1] = { { 601, "Wynn#1093", false } } } })
+    open(ns)
+    local m = menuOf(function() ns.Friends.Menu(ns.Window.frame, friendNamed(ns, "Kit")) end)
+    stub.Key(function() m.pick("view") end)
+    frame(30)
+    local mara
+    for _, b in ipairs(rows(ns.Friends.page.stack, "friend")) do if b.spec.friend.account == "Mara" then mara = b end end
+    stub.Key(function() mara:Click() end)
+    frame(30)
+    T.truthy(ns.Friends.page.detail:IsFlipped(), "still turned over")
+    T.eq(SW.Calls("BNRequestFOFInfo")[2][1], 1, "asked for Mara's")
+    T.eq(rows(ns.Friends.fof.stack, "fof")[1].spec.text, "Wynn#1093")
+    clean()
+end)
+
+T.test("social: a friend on two characters you can invite: Invite opens a menu of them; one you can't is off with why", function()
+    local friends = SW.Friends()
+    friends[3].gameAccounts = {
+        { gameAccountID = 777, clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID, characterName = "Wren Haddock",
+          classFilename = "ROGUE", characterLevel = 33, areaName = "Ironforge", raceName = "Gnome", playerGuid = "Player-1-Wren" },
+        { gameAccountID = 778, clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID, characterName = "Kael Ashmoor",
+          classFilename = "MAGE", characterLevel = 50, areaName = "Tanaris", raceName = "Human", playerGuid = "Player-1-Kael",
+          realmDisplayName = "CAMWOW US1 Realm 3 PvE" },
+    }
+    friends[3].gameAccountInfo.realmDisplayName = "CAMWOW US1 Realm 8 PvP"
+    friends[3].gameAccounts[1].realmDisplayName = "CAMWOW US1 Realm 8 PvP"
+    local ns = load({ friends = friends })
+    DaylightUI.Alts.RulesetOf = function(r) return type(r) == "string" and r:match("(%a+)$") or nil end
+    DaylightUI.Alts.SameRuleset = function(r) return r == nil or r:match("(%a+)$") == "PvP" end
+    open(ns)
+    local kit = friendNamed(ns, "Kit")
+    T.eq((ns.Data.Invitable(kit)), 2, "two to pick from")
+    local spec = ns.Friends.Spec(kit)
+    T.truthy(spec.buttons[1].more, "Invite shows it opens a menu")
+    local m = menuOf(function() spec.buttons[1].onClick(ns.Friends.page.detail.buttons[1]) end)
+    T.truthy(m, "a menu, not an invite")
+    T.eq(#SW.Calls("InviteFriend"), 0)
+    local picks = 0
+    for _, k in ipairs(m.keys) do if not k:find("^why") and k ~= "head" then picks = picks + 1 end end
+    T.eq(picks, 2, "the two you can invite")
+    local why
+    for _, k in ipairs(m.keys) do if k:find("^why") then why = m.values[k] end end
+    T.truthy(why and why:find("Kael Ashmoor", 1, true) and why:find("ruleset", 1, true), tostring(why))
+    m.pick("acc:777")
+    T.eq(SW.Calls("InviteFriend")[1][1], 777, "the one picked")
+    clean()
+end)
+
+T.test("social: a friend with one character you can invite: Invite invites at once, no menu", function()
+    local ns = load()
+    open(ns)
+    local kit = friendNamed(ns, "Kit")
+    local spec = ns.Friends.Spec(kit)
+    T.falsy(spec.buttons[1].more)
+    local m = menuOf(function() spec.buttons[1].onClick(ns.Friends.page.detail.buttons[1]) end)
+    T.isnil(m, "no menu")
+    T.eq(SW.Calls("InviteFriend")[1][1], kit.gameAccountID)
     clean()
 end)

@@ -201,7 +201,8 @@ end
 -- spec: { kind (pool), height, text, color, sub, subColor, note (third line), value,
 -- valueColor, age, roles = { { role, open } }, dot (status dot color), picked, dim, sep (a line
 -- under the row),
--- id (identity across refills, for Stack:Ease), onClick(b), onMenu(b), onEnter(b) }
+-- id (identity across refills, for Stack:Ease), onClick(b), onMenu(b), onEnter(b),
+-- action = { tip, onClick(b), icon (a Media file, default Rows.ACTION_ICON) } }
 function Rows.Row(stack, spec)
     local h = spec.height or Rows.GROUP
     local b = stack:Piece(spec.kind or "row", makeRow, h, 2, spec.id)
@@ -227,6 +228,8 @@ function Rows.Row(stack, spec)
     if n > 0 then room = room + n * (W().ROLE + 3) end
     local action = spec.action ~= nil
     b.action:SetShown(action)
+    -- spec.action.icon: another Media icon than Invite's (a friend's friend's "+" request).
+    if action then b.action.SetIcon(spec.action.icon or Rows.ACTION_ICON) end
     if action then room = room + Rows.ACTION_W + Rows.ACTION_INSET - 4 end
     local vw = b.value:GetStringWidth()
     if (spec.value or "") ~= "" and type(vw) == "number" then room = math.max(room, vw + 18) end

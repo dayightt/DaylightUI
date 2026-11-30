@@ -46,6 +46,8 @@ Detail.PERSON = 26      -- a person's line (spec.rows[i].people): a role badge, 
 Detail.PEOPLE = 10      -- most of them
 Detail.BADGE = 16
 Detail.PERSON_RULE = { 1, 1, 1, 0.05 }
+Detail.CHEVRON = 10     -- the small down arrow after a button's word that opens a menu
+Detail.CHEVRON_GAP = 5
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local function W() return DUI.Widgets end
@@ -121,6 +123,9 @@ function Detail.New(page, opts)
         b:SetScript("OnClick", function(self)
             if self.spec and not self.spec.off and self.spec.onClick then self.spec.onClick(self) end
         end)
+        -- A button that opens a menu (spec.more) says so with a small down arrow after its word.
+        b.chev = W().Icon(b, "ui-chevron.png", Detail.CHEVRON, Style.INK.LABEL, "OVERLAY")
+        b.chev:Hide()
         b:Hide()
         d.buttons[i] = b
     end
@@ -148,14 +153,43 @@ function Detail.New(page, opts)
     end
     -- The controller's X presses the main button (Pad.FindParts finds it through this).
     f.padFooter = { frame = f, buttons = d.buttons }
+    -- The card's other face, in the same place: a page turns it over to show something
+    -- about the person (a friend's friends) and back again (Detail:Flip). Empty here: the
+    -- page fills it.
+    local back = CreateFrame("Frame", nil, page)
+    back:SetAllPoints(f)
+    back.fill = tex(back, "BACKGROUND", Detail.FILL)
+    back.fill:SetAllPoints(back)
+    back:SetAlpha(0)
+    back:Hide()
+    d.back = back
     return d
 end
+
+-- Turn the card over to its back (on) or to its front, the two crossing FAST. The window
+-- keeps its width: the back sits where the card is.
+function Detail:Flip(on)
+    on = on == true
+    if (self.flipped == true) == on then return end
+    self.flipped = on or nil
+    local show, hide = on and self.back or self.frame, on and self.frame or self.back
+    local M = DUI.Motion
+    show:Show()
+    M.Tween(show, show:GetAlpha(), 1, M.FAST, function(a) show:SetAlpha(a) end)
+    M.Tween(hide, hide:GetAlpha(), 0, M.FAST, function(a) hide:SetAlpha(a) end, function()
+        if (self.flipped == true) ~= on then return end
+        hide:Hide()
+    end)
+end
+
+function Detail:IsFlipped() return self.flipped == true end
 
 -- spec: { icon = { file, l, r, t, b } or nil, initial (the badge's letter's source, when
 -- the title can't be read), title, color, sub,
 -- rows = { { label, value, color, lines (most lines of the value, default MAX_LINES),
 -- spacing (pixels between the value's lines), people = { { role, open, name, level } } (in
--- place of the value: a line to each, the badge, the name and the level lined up) } }, buttons = { { text, primary, onClick } } }, or nil
+-- place of the value: a line to each, the badge, the name and the level lined up) } }, buttons = { { text, primary, onClick,
+-- more (it opens a menu: a down arrow after the word) } } }, or nil
 -- to close. Returns true when the card opened or closed (the list is laid out again at
 -- its new width next frame).
 function Detail:Set(spec)
@@ -163,6 +197,15 @@ function Detail:Set(spec)
     if not spec then
         if not self.open then return false end
         self.open = false
+        -- Closing from its back: the back goes with it, and it opens on its front next time.
+        if self.flipped then
+            self.flipped = nil
+            local back = self.back
+            DUI.Motion.Tween(back, back:GetAlpha(), 0, DUI.Motion.NORMAL, function(a) back:SetAlpha(a) end, function()
+                if not self.flipped then back:Hide() end
+            end)
+            self.frame:SetAlpha(0)
+        end
         self:Fade(false)
         self:Slide(false)
         if self.opts.side then self.opts.side(false) end
@@ -230,6 +273,19 @@ function Detail:Set(spec)
             b.SetOff(s.off)
             -- s.whisper = who: a mouse click is the game's own whisper (Pad.WhisperOver).
             DUI.Pad.WhisperOver(b, not s.off and s.whisper or nil)
+            b.chev:SetShown(s.more == true)
+            b.text:ClearAllPoints()
+            if s.more then
+                -- The word and the arrow as one pair, centered.
+                local w = b.text:GetStringWidth()
+                if type(w) ~= "number" then w = 0 end
+                local shift = math.floor((Detail.CHEVRON + Detail.CHEVRON_GAP) / 2 + 0.5)
+                b.text:SetPoint("CENTER", b, "CENTER", -shift, 0)
+                b.chev:ClearAllPoints()
+                b.chev:SetPoint("LEFT", b, "CENTER", math.floor(w / 2 + 0.5) - shift + Detail.CHEVRON_GAP, 0)
+            else
+                b.text:SetPoint("CENTER", b, "CENTER", 0, 0)
+            end
             b:Show()
         else
             b.spec = nil
@@ -307,6 +363,7 @@ function Detail:Set(spec)
     end
     if self.open then return false end
     self.open = true
+    if self.flipped then return false end
     f:Show()
     self:Fade(true)
     self:Slide(true)
