@@ -17,6 +17,8 @@ Window.EDGE = 10             -- inner margin
 Window.TITLE = DUI.Win.HEADER   -- header height: portrait, title and sub line
 Window.ROW = 22              -- tool row height (search and buttons)
 Window.GAP = 6               -- between rows
+Window.TOOL_GAP = 4          -- between the tool row's buttons
+Window.SEARCH_GAP = 6        -- between the search box (or the filters in its place) and the buttons
 Window.FOOTER_ROW = 18       -- the footer's text and button row
 Window.BAR_GAP = 2           -- between that row and the row above it
 Window.SELL_ROW = 18         -- the row holding the free-slots bar and Sell junk
@@ -737,19 +739,43 @@ function Window.FirstSlot(f)
 end
 
 function Window.LayoutTools(f)
-    local right
+    local right = f.noHeader and f.bankButton or nil
     for _, b in ipairs(f.tools) do
         b:ClearAllPoints()
         if b:IsShown() then
-            if right then b:SetPoint("RIGHT", right, "LEFT", -4, 0)
-            elseif f.noHeader and f.bankButton then b:SetPoint("RIGHT", f.bankButton, "LEFT", -4, 0)
+            if right then b:SetPoint("RIGHT", right, "LEFT", -Window.TOOL_GAP, 0)
             else b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -Window.EDGE, -(Window.Top(f) + Window.GAP)) end
             right = b
         end
     end
-    if right then f.search:SetPoint("RIGHT", right, "LEFT", -6, 0)
-    elseif f.noHeader and f.bankButton then f.search:SetPoint("RIGHT", f.bankButton, "LEFT", -6, 0)
+    f.toolsEnd = right
+    if right then f.search:SetPoint("RIGHT", right, "LEFT", -Window.SEARCH_GAP, 0)
     else f.search:SetPoint("RIGHT", f, "RIGHT", -Window.EDGE, 0) end
+end
+
+-- A tool button came or went outside a full layout. The box stretches by its
+-- anchor; the filters in its place flow by width, so they are laid out again.
+function Window.ToolsChanged(f)
+    Window.LayoutTools(f)
+    if f.searchLaid == false and f.filtersLaid then DUI.SafeCall(Window.Relayout, f, true, true) end
+end
+
+-- How far a tool row widget's right edge sits in from the window's right edge.
+-- The row is anchored right to left, so this follows the anchors, not the
+-- window's width, which may still be easing.
+local function inFromRight(f, obj)
+    local _, rel, _, x = obj:GetPoint(1)
+    if rel == f or not rel then return -(x or 0) end
+    return inFromRight(f, rel) + rel:GetWidth() - x
+end
+
+-- The width the tool row leaves left of its buttons, where the search box sits,
+-- for a window whose slots are width wide.
+function Window.ToolRowRoom(f, width)
+    local taken = Window.EDGE
+    local last = f.toolsEnd
+    if last then taken = inFromRight(f, last) + last:GetWidth() + Window.SEARCH_GAP end
+    return width + Window.EDGE + Window.Inset(f) - taken
 end
 
 -- A chip shows only its groups; nothing picked shows everything. Custom groups
@@ -777,13 +803,39 @@ function Window.PaintChips(f, animate)
     for _, b in ipairs(f.chips or {}) do b.Pick(b.id == (f.chip or "all"), animate) end
 end
 
--- The filters show while the search has focus or text, or a filter is picked.
-function Window.FiltersWanted(f)
-    if f.chip then return true end
+-- Whether the search has focus or text.
+function Window.SearchInUse(f)
     local eb = f.search
     if not eb then return false end
     local t = eb:GetText()
     return (type(t) == "string" and t ~= "") or eb:HasFocus() == true
+end
+
+-- The bag's switch hides the search box in every window; a search started some
+-- other way (OC.ShowItem) shows it again until it's cleared.
+function Window.SearchShown(f)
+    return ns.Setting("showSearch") ~= false or Window.SearchInUse(f)
+end
+
+-- The filters show while the search is in use or a filter is picked, and always
+-- while they stand in for a hidden search box.
+function Window.FiltersWanted(f)
+    return f.chip ~= nil or Window.SearchInUse(f) or not Window.SearchShown(f)
+end
+
+-- Shows or hides the search box when that changed, fading as the filters do when
+-- the layout eases. The filters follow, as they take the box's place.
+function Window.LayoutSearch(f, eases)
+    local shown = Window.SearchShown(f)
+    if f.searchLaid == shown then return end
+    f.searchLaid = shown
+    f.filtersShown = Window.FiltersWanted(f)
+    local M = DUI.Motion
+    if shown then
+        M.AlphaTo(f.search, 1, eases and M.NORMAL or 0)
+    else
+        M.AlphaTo(f.search, 0, eases and M.FAST or 0, true)
+    end
 end
 
 function Window.OverFilters(f)
@@ -798,7 +850,7 @@ end
 -- left for them.
 function Window.SyncFilters(f)
     local want = Window.FiltersWanted(f)
-    if want == (f.filtersShown or false) then return end
+    if want == (f.filtersShown or false) and Window.SearchShown(f) == f.searchLaid then return end
     f.filtersShown = want
     if not f.items then return end
     if not f:IsShown() then
@@ -835,12 +887,42 @@ function Window.PickChip(f, id, quiet)
     end
 end
 
+-- Where the filters' lines go: under the tool row, or with the search box hidden,
+-- the first line in the box's place left of the buttons and the rest under the
+-- row. Y(line) is a line's top, Width(line) how far right it reaches from the
+-- edge, and Wraps whatever is width bw at x no longer fits on its line. endX
+-- and endLine, where the filters end, are for the layout to fill in.
+function Window.FilterLines(f, width)
+    local TAB_H = DUI.Widgets.TAB_H
+    local row = -(Window.Top(f) + Window.GAP)
+    local under = row - Window.ROW - Window.GAP
+    local lines = { onRow = not Window.SearchShown(f), endX = 0, endLine = 0 }
+    local room = lines.onRow and Window.ToolRowRoom(f, width) or width
+    function lines.Width(line) return line == 0 and room or width end
+    function lines.Y(line)
+        if not lines.onRow then return under - line * TAB_H end
+        if line == 0 then return row + (TAB_H - Window.ROW) / 2 end
+        return under - (line - 1) * TAB_H
+    end
+    -- The first word on a line that starts under the row always stays on it.
+    function lines.Wraps(x, bw, line)
+        return x + bw > lines.Width(line) and (x > 0 or (line == 0 and lines.onRow))
+    end
+    -- The room the lines under the tool row take, with the gap below them.
+    function lines.Below(line)
+        local n = lines.onRow and line or line + 1
+        return n > 0 and n * TAB_H + Window.GAP or 0
+    end
+    return lines
+end
+
 -- Places the filters in as many lines as the grid's width needs and moves the
--- slots below them. Returns the room they take, 0 while hidden. When the layout
--- eases they fade in dropping a little and fade out where they are; otherwise
--- they come and go at once.
+-- slots below them. Returns the room they take under the tool row, 0 while
+-- hidden. When the layout eases they fade in dropping a little and fade out
+-- where they are; otherwise they come and go at once.
 function Window.LayoutChips(f, width)
-    local Wd, M = DUI.Widgets, DUI.Motion
+    local M = DUI.Motion
+    local lines = Window.FilterLines(f, width)
     local top = -(Window.Top(f) + Window.GAP + Window.ROW + Window.GAP)
     local on = f.filtersShown == true
     local eases = ns.Layout.Eases(f)
@@ -851,9 +933,9 @@ function Window.LayoutChips(f, width)
         local x, line, lastX = 0, 0, 0
         for _, b in ipairs(f.chips or {}) do
             local bw = b:GetWidth()
-            if x > 0 and x + bw > width then x, line = 0, line + 1 end
+            if lines.Wraps(x, bw, line) then x, line = 0, line + 1 end
             b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", f, "TOPLEFT", Window.EDGE + x, top - line * Wd.TAB_H)
+            b:SetPoint("TOPLEFT", f, "TOPLEFT", Window.EDGE + x, lines.Y(line))
             lastX = x + bw + Window.FILTER_GAP
             x = lastX
             if not was and eases then
@@ -864,10 +946,11 @@ function Window.LayoutChips(f, width)
                 M.AlphaTo(b, 1, 0)
             end
         end
-        line = line + ns.Move.Place(f, true, lastX, line, top, width, eases)
-        h = (line + 1) * Wd.TAB_H + Window.GAP
+        lines.endX, lines.endLine = lastX, line
+        line = line + ns.Move.Place(f, true, lines, eases)
+        h = lines.Below(line)
     else
-        ns.Move.Place(f, false, 0, 0, top, width, eases)
+        ns.Move.Place(f, false, lines, eases)
         for _, b in ipairs(f.chips or {}) do
             if was and eases then
                 M.AlphaTo(b, 0, M.FAST, true)
@@ -1363,6 +1446,7 @@ relayout = function(f, synced, moved)
     local eases = ns.Layout.Eases(f)
     if not eases and Feel.Moving(f.items) then Feel.Settle(f.items) end
     local _, _, _, _, wasY = f.items:GetPoint(1)
+    Window.LayoutSearch(f, eases)
     local chipH = Window.LayoutChips(f, w)
     local _, _, _, _, nowY = f.items:GetPoint(1)
     local H = Window.Top(f) + Window.GAP + Window.ROW + Window.GAP + chipH + (f.listLead or 0) + h + Window.GAP + Window.FOOTER + E
@@ -1770,7 +1854,10 @@ function ns.Refresh(mod)
             DUI.Win.Repaint(w)
             Window.PaintChips(w)
             Window.ApplyHeader(w)
+            -- The search box's switch eases the tool row as the filters coming do.
+            ns.Layout.easing = Window.SearchShown(w) ~= w.searchLaid
             Window.Relayout(w)
+            ns.Layout.easing = false
             Window.FillAll(w)
         end
         if ns.Slots then ns.Slots.Apply() end

@@ -3101,3 +3101,280 @@ T.test("bags: a long cleanup in batches ends with every slot in place and filled
         T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     end
 end)
+
+-- The search box: a bag switch, on by default, that shows or hides the box in
+-- the bags and the bank alike. Hidden, the filters take its place on the tool
+-- row, and a search started another way shows the box until it's cleared.
+local SEARCH_LABEL = "Show the search box"
+
+-- The row on the Bags page with this label, and the row above it.
+local function bagsRow(label)
+    for _, group in ipairs(DaylightUI.Options.GetPage("Bags.bags").groups) do
+        for i, it in ipairs(group.items or {}) do
+            if it.label == label then return it, group.items[i - 1] end
+        end
+    end
+end
+
+T.test("bags: the search box is a bag switch, on by default, right above the header switch", function()
+    login()
+    local O = DaylightUI.Options
+    local page = O.GetPage("Bags.bags")
+    local item = bagsRow(SEARCH_LABEL)
+    local _, above = bagsRow("Show the bag's header")
+    T.truthy(item, "on the Bags page")
+    T.eq(above, item, "next to Show the bag's header")
+    T.truthy(item.desc:find("search box") and item.desc:find("bank"), "the description says it's the search box, in the bank too")
+    T.truthy(O.Get(page, item), "on to start")
+    T.truthy(O.Set(page, item, false))
+    T.eq(DaylightUI:Get("Bags", "showSearch"), false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- How far a widget's right edge sits in from the window's right edge, followed
+-- along its anchors (the fake game does no layout).
+local function rightInset(f, obj)
+    for i = 1, obj:GetNumPoints() do
+        local p, rel, relPoint, x = obj:GetPoint(i)
+        if p == "RIGHT" or p == "TOPRIGHT" then
+            if rel == f then return -x end
+            if relPoint == "LEFT" then return rightInset(f, rel) + rel:GetWidth() - x end
+        end
+    end
+end
+
+-- The left edge of the tool row's leftmost button, in from the window's right edge.
+local function toolsLeft(f)
+    local most = 0
+    for _, b in ipairs(f.tools) do
+        if b:IsShown() then most = math.max(most, rightInset(f, b) + b:GetWidth()) end
+    end
+    return most
+end
+
+-- The filters on the tool row's line, left to right, and those on lines below.
+local function filtersByLine(f)
+    local _, _, _, rowY = anchorOf(f.chips[1], "TOPLEFT")
+    local onRow, below = {}, {}
+    for _, b in ipairs(f.chips) do
+        local _, _, _, y = anchorOf(b, "TOPLEFT")
+        if y == rowY then onRow[#onRow + 1] = b else below[#below + 1] = b end
+    end
+    return onRow, below
+end
+
+local function searchWorld(opts)
+    local ns = login({ view = "grid" })
+    categoryWorld()
+    for key, value in pairs(opts) do DaylightUI:Set("Bags", key, value) end
+    stub.RunTimers()
+    local f = open(ns)
+    runMotion(30, 0.05)
+    DaylightUI.Win.Feel.Settle(f); DaylightUI.Win.Feel.Settle(f.items)
+    return ns, f
+end
+
+T.test("bags: with the search box hidden, the sort button still cleans up the bags", function()
+    local _, f = searchWorld({ showSearch = false })
+    T.falsy(f.search:IsShown())
+    f.sort:GetScript("OnClick")(f.sort)
+    T.eq(world.sorted, 1, "the game was asked to clean up")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+for _, header in ipairs({ true, false }) do
+    for _, box in ipairs({ true, false }) do
+        local name = ("bags: header %s, search box %s: the tool row lays out cleanly"):format(header and "shown" or "hidden", box and "shown" or "hidden")
+        T.test(name, function()
+            local _, f = searchWorld({ showHeader = header, showSearch = box, columns = 14 })
+            T.eq(f.search:IsShown(), box, "the box follows the switch")
+            T.truthy(f.sort:IsShown() and f.viewButton:IsShown(), "the tool buttons stay")
+            -- Tool row top (56 under the header, 4 without), then gap 6, row 22, gap 6.
+            T.eq(gridTop(f), header and 90 or 38, "the grid right under the tool row")
+            if box then
+                T.falsy(f.chips[1]:IsShown(), "the filters wait for the search")
+                T.truthy(rightInset(f, f.search) >= toolsLeft(f), "the box ends left of the buttons")
+            else
+                T.truthy(filtersShown(f), "the filters show at rest")
+                local _, _, x, y = anchorOf(f.chips[1], "TOPLEFT")
+                local _, _, _, boxY = anchorOf(f.search, "TOPLEFT")
+                T.eq(x, 10, "from the left edge, where the box was")
+                T.truthy(math.abs(y - boxY) <= 1, "on the tool row")
+                local onRow, below = filtersByLine(f)
+                T.eq(#below, 0, "all on the row in a bag this wide")
+                for _, b in ipairs(onRow) do
+                    local _, _, bx = anchorOf(b, "TOPLEFT")
+                    T.truthy(bx + b:GetWidth() <= f:GetWidth() - toolsLeft(f), "clear of the buttons")
+                end
+                f.chips[6]:Click()
+                stub.RunTimers()
+                T.eq(f.chip, "junk", "a filter still filters")
+                T.truthy(filtersShown(f), "and they stay")
+            end
+            T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+        end)
+    end
+end
+
+T.test("bags: with the search box hidden in a narrow bag, the filters that don't fit beside the buttons go on a line under them", function()
+    local _, f = searchWorld({ showHeader = false, showSearch = false, columns = 6 })
+    local onRow, below = filtersByLine(f)
+    T.truthy(#onRow > 0 and #below > 0, "some on the row, the rest under it")
+    for _, b in ipairs(onRow) do
+        local _, _, bx = anchorOf(b, "TOPLEFT")
+        T.truthy(bx + b:GetWidth() <= f:GetWidth() - toolsLeft(f), "clear of the buttons")
+    end
+    local _, _, x, y = anchorOf(below[1], "TOPLEFT")
+    T.eq(x, 10, "the next line starts at the left edge")
+    -- Tool row at 4, then gap 6, row 22, gap 6; the filter line is 24 high, then gap 6.
+    T.eq(y, -38, "under the tool row")
+    T.eq(gridTop(f), 68, "the grid under that line")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bank: the bag's search box switch hides the bank's box too", function()
+    local ns = bankLogin()
+    DaylightUI:Set("Bags", "showSearch", false)
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    runMotion(30, 0.05)
+    local f = ns.bank
+    T.falsy(f.search:IsShown(), "no box in the bank")
+    T.truthy(filtersShown(f), "its filters in the box's place")
+    DaylightUI:Set("Bags", "showSearch", true)
+    stub.RunTimers()
+    runMotion(30, 0.05)
+    T.truthy(f.search:IsShown(), "back with the switch")
+    T.falsy(f.chips[1]:IsShown(), "the filters wait for the search again")
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: with the search box hidden, a search for an item by name shows the box until it's cleared", function()
+    local _, f = searchWorld({ showSearch = false })
+    DaylightUI.BagsShowItem("Bread")
+    stub.RunTimers()
+    runMotion(30, 0.05)
+    T.truthy(f.search:IsShown(), "the box shows with the search")
+    T.eq(f.search:GetText(), "Bread")
+    T.eq(f.search:GetAlpha(), 1)
+    local _, _, _, y = anchorOf(f.chips[1], "TOPLEFT")
+    -- Header 56, then gap 6, the box's row 22, gap 6.
+    T.eq(y, -90, "the filters move under the box")
+    f.search:SetText("")
+    stub.RunTimers()
+    runMotion(30, 0.05)
+    T.falsy(f.search:IsShown(), "cleared: the box goes again")
+    T.truthy(filtersShown(f), "and the filters take its place")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: with the search box hidden, a search started while the bag is closed shows the box when it opens", function()
+    local ns = login({ view = "grid" })
+    DaylightUI:Set("Bags", "showSearch", false)
+    stub.RunTimers()
+    local f = ns.window
+    T.falsy(f:IsShown())
+    DaylightUI.BagsShowItem("Bread")
+    stub.RunTimers()
+    runMotion(30, 0.05)
+    T.truthy(f:IsShown(), "the bag opens")
+    T.truthy(f.search:IsShown() and f.search:GetText() == "Bread", "with the box and its search")
+    f:Hide()
+    stub.RunTimers()
+    T.falsy(f.search:IsShown(), "closed, the search ends and the box goes with it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: switching the search box off and on eases the open bag's tool row", function()
+    local _, f = searchWorld({})
+    DaylightUI:Set("Bags", "showSearch", false)
+    stub.RunTimers()
+    T.truthy(f.search:IsShown(), "the box fades out")
+    T.truthy(f.chips[1]:IsShown() and f.chips[1]:GetAlpha() < 1, "the filters fade in")
+    runMotion(30, 0.05)
+    T.falsy(f.search:IsShown(), "then the box is gone")
+    T.eq(f.chips[1]:GetAlpha(), 1)
+    DaylightUI:Set("Bags", "showSearch", true)
+    stub.RunTimers()
+    T.truthy(f.search:IsShown() and f.search:GetAlpha() < 1, "the box fades back in")
+    T.truthy(f.chips[1]:IsShown(), "the filters fade out")
+    runMotion(30, 0.05)
+    T.eq(f.search:GetAlpha(), 1)
+    T.falsy(f.chips[1]:IsShown(), "then they wait for the search")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: with the search box hidden, a filter at the bank still offers Move, on the tool row clear of the buttons", function()
+    local ns, f, used = moveWorld({ bank = true })
+    DaylightUI:Set("Bags", "showSearch", false)
+    DaylightUI:Set("Bags", "columns", 20)
+    f.search:SetText("")
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    runMotion(30, 0.05)
+    T.falsy(f.search:IsShown(), "no box")
+    f.chips[6]:Click()
+    stub.RunTimers()
+    T.eq(f.chip, "junk")
+    local b = moveButton(f)
+    T.eq(b and b.text:GetText(), "Move 1 to bank", "the filter's item can go to the bank")
+    local _, _, x, y = anchorOf(b, "TOPRIGHT")
+    local _, _, _, rowY = anchorOf(f.chips[1], "TOPLEFT")
+    T.truthy(math.abs(y - rowY) < DaylightUI.Widgets.TAB_H / 2, "after the filters on the tool row, in a bag this wide")
+    T.truthy(x <= f:GetWidth() - toolsLeft(f), "clear of the buttons")
+    b:GetScript("OnClick")(b)
+    runMoves()
+    T.truthy(#used > 0, "they move")
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: with the search box hidden, switching the header lays the open bag out once", function()
+    local ns, f = searchWorld({ showSearch = false })
+    local W = ns.Window
+    local relayout, laid = W.Relayout, 0
+    W.Relayout = function(w, ...)
+        if w == f then laid = laid + 1 end
+        return relayout(w, ...)
+    end
+    DaylightUI:Set("Bags", "showHeader", false)
+    stub.RunTimers()
+    W.Relayout = relayout
+    T.eq(laid, 1, "one layout for one switch")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: switching the search box on in the same change as the header still eases the box in", function()
+    local _, f = searchWorld({ showSearch = false })
+    DaylightUI.Batch(function()
+        DaylightUI:Set("Bags", "showHeader", false)
+        DaylightUI:Set("Bags", "showSearch", true)
+    end)
+    stub.RunTimers()
+    T.truthy(f.search:IsShown() and f.search:GetAlpha() < 1, "the box fades in")
+    runMotion(30, 0.05)
+    T.eq(f.search:GetAlpha(), 1)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: with the search box hidden, a tool button that appears moves the filters out of its way", function()
+    -- Seven columns: the filters on the row end where a new button would sit.
+    local ns, f = searchWorld({ showSearch = false, columns = 7 })
+    T.falsy(f.disenchantButton:IsShown())
+    stub.knownSpells[ns.Disenchant.SPELL] = true
+    stub.FireEvent("SPELLS_CHANGED")
+    stub.RunTimers()
+    runMotion(30, 0.05)
+    DaylightUI.Win.Feel.Settle(f)
+    T.truthy(f.disenchantButton:IsShown(), "an enchanter now")
+    local onRow = filtersByLine(f)
+    for _, b in ipairs(onRow) do
+        local _, _, bx = anchorOf(b, "TOPLEFT")
+        T.truthy(bx + b:GetWidth() <= f:GetWidth() - toolsLeft(f), "clear of the new button")
+    end
+    stub.knownSpells[ns.Disenchant.SPELL] = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

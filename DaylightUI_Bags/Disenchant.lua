@@ -80,7 +80,7 @@ local function Tool(spec)
             if T.caster then T.caster.Hide() end
             T.SetOn(false)
         end
-        ns.Window.LayoutTools(f)
+        ns.Window.ToolsChanged(f)
     end
 
     -- Staying on (spec.keep = whether a slot's item can take the spell).
