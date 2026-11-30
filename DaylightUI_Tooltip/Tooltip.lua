@@ -1569,8 +1569,7 @@ function Tip.StyleOf(tip) return ns.Rich.On(tip) and "rich" or "simple" end
 function Tip.PluginData(kind, tip, data)
     local style = Tip.StyleOf(tip)
     if kind == "unit" then
-        local _, unit = tip.GetUnit and tip:GetUnit()
-        return { unit = plain(unit), style = style }
+        return { unit = ns.RichRead.Unit(tip), style = style }
     end
     if kind == "item" or kind == "compare" then
         local link = Tip.ItemLink and Tip.ItemLink(tip, data) or nil
@@ -1832,6 +1831,18 @@ function Tip.Park(tip)
     anchorTo(tip, "TOPRIGHT", UIParent, "BOTTOMLEFT", -Tip.PARK, -Tip.PARK)
 end
 
+-- Whether the mouse is on one of the UI's frames rather than the world.
+function Tip.OverUI()
+    if type(GetMouseFoci) ~= "function" then return false end
+    local ok, foci = pcall(GetMouseFoci)
+    if not ok or type(foci) ~= "table" then return false end
+    local world = rawget(_G, "WorldFrame")
+    for _, f in ipairs(foci) do
+        if f ~= nil and f ~= world then return true end
+    end
+    return false
+end
+
 function Tip.OnWorldCursor()
     local tip = GameTooltip
     if not (cfg and type(tip) == "table" and tip:IsShown()) then return end
@@ -1849,6 +1860,11 @@ function Tip.OnWorldCursor()
     -- counts as the world's (as in OnCleared), never another owner.
     local owner = tip.GetOwner and tip:GetOwner()
     if not isSecret(owner) and owner ~= UIParent then return end
+    -- A secret owner may be anyone's (a map pin, a bag slot): with the mouse on
+    -- one of the UI's frames it isn't the world's tooltip, and muting it there
+    -- made it blink on every cursor update in a fight.
+    -- The fight pill is only ever a world unit's.
+    if isSecret(owner) and not pill and Tip.OverUI() then return end
     if pill then ns.RichPill.Leave() end
     if pill and cfg.fadeOut then return end
     DUI.SafeCall(ns.TipGhost.Take, tip)
@@ -2347,8 +2363,7 @@ function Tip.OnBarUnit(tip)
     if tip ~= GameTooltip then return end
     forgetBar()
     Tip.PaintHiddenClass(nil)
-    local ok, _, unit = pcall(tip.GetUnit, tip)
-    unit = ok and plain(unit) or nil
+    local unit = ns.RichRead.Unit(tip)
     if type(unit) ~= "string" then return end
     local r, g, b = Tip.UnitColor(unit)
     if r then return colorBar(unit, r, g, b) end

@@ -2429,6 +2429,80 @@ T.test("rich tooltip: a corpse's card gets its face when the client has it, and 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Seen again after that fix: the same blank face and "??" on a corpse not yet
+-- looted. The game finds the tooltip's unit by GUID (TooltipUtil.GetDisplayedUnit
+-- -> UnitTokenFromGUID), and a lootable corpse keeps a nameplate for its loot
+-- sparkle. Guess, not seen: that plate's token is what came back, and it reads
+-- nothing (no level, reaction, type or face), while "mouseover" is the corpse.
+T.test("rich tooltip: a corpse handed back as its nameplate token is read through the mouseover", function()
+    local _, Panel = login("rich")
+    _G.CORPSE = "Corpse"
+    boar({ dead = true, level = 12, health = 0, pct = 0, guid = "Creature-0-1-2-3-4-5" })
+    -- The plate's token: the same unit, but nothing reads from it.
+    stub.units.nameplate3 = { name = "Ridgeback Boar", guid = "Creature-0-1-2-3-4-5", widgetsOnly = true }
+    local tip = GameTooltip
+    local getUnit = tip.GetUnit
+    function tip:GetUnit() return "Ridgeback Boar", "nameplate3", "Creature-0-1-2-3-4-5" end
+    tip:SetOwner(UIParent, "ANCHOR_NONE")
+    tip:AddLine("Ridgeback Boar")
+    tip:AddLine("Level 12")
+    tip:AddLine("Corpse")
+    local data = { type = Enum.TooltipDataType.Unit, lines = { {}, {}, {} } }
+    for _, fn in ipairs(post.ALL or {}) do fn(tip, data) end
+    for _, fn in ipairs(post[data.type] or {}) do fn(tip, data) end
+    tip:Show()
+    update()
+    local p = Panel.Get(tip)
+    local head = p.items[1]
+    T.eq(head.icon.art.__portraitUnit, "mouseover", "its face drawn from the unit that has one")
+    T.eq(stub.Text(head.right), "12", "its level, not ??")
+    T.rgb({ head.right:GetTextColor() }, DaylightUI.Style.INK.OFF, "dim: a corpse")
+    tip:Hide()
+    -- Even when no token reads it, the game's own line names the level.
+    stub.units.mouseover = nil
+    tip:SetOwner(UIParent, "ANCHOR_NONE")
+    tip:AddLine("Ridgeback Boar")
+    tip:AddLine("Level 12")
+    tip:AddLine("Corpse")
+    for _, fn in ipairs(post.ALL or {}) do fn(tip, data) end
+    for _, fn in ipairs(post[data.type] or {}) do fn(tip, data) end
+    tip:Show()
+    update()
+    head = Panel.Get(tip).items[1]
+    T.eq(stub.Text(head.right), "12", "the line's level")
+    T.rgb({ head.right:GetTextColor() }, DaylightUI.Style.INK.OFF, "dim by the game's Corpse line")
+    tip:Hide()
+    tip.GetUnit = getUnit
+    stub.units.nameplate3 = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen by a player in a dungeon: hovering a party frame showed the game's
+-- plain tooltip unless that member was their target. Guess, not seen: the
+-- game's lookup by GUID came back with no token at all (not a secret one).
+T.test("rich tooltip: a unit frame's tooltip with no unit from the game reads the frame's own", function()
+    local _, Panel = login("rich")
+    stub.units.party1 = { name = "Zozo", isPlayer = true, class = "HUNTER", reaction = 5, level = 28,
+        health = 90, pct = 90, maxHealth = 100 }
+    local frame = CreateFrame("Button", nil, UIParent)
+    frame.unitToken = "party1"
+    local tip = GameTooltip
+    tip:SetOwner(frame, "ANCHOR_NONE")
+    tip.__unit = nil
+    tip:AddLine("Zozo")
+    tip:AddLine("Level 28 Night Elf")
+    local data = { type = Enum.TooltipDataType.Unit, lines = { {}, {} } }
+    for _, fn in ipairs(post.ALL or {}) do fn(tip, data) end
+    for _, fn in ipairs(post[data.type] or {}) do fn(tip, data) end
+    tip:Show()
+    update()
+    T.eq(stub.tooltip.RichRead.Unit(tip), "party1", "the frame's unit")
+    T.truthy(Panel.Get(tip):IsShown(), "the card, not the game's look")
+    tip:Hide()
+    stub.units.party1 = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rich tooltip: a mob's rare and elite tags, a skull level, a friendly NPC's title", function()
     local _, Panel = login("rich")
     boar({ classification = "rareelite", level = -1 })

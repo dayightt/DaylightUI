@@ -1020,6 +1020,40 @@ T.test("tooltip: leaving a unit in combat hides its tooltip at once, though its 
     stub.combat = false
 end)
 
+-- Seen by a player: in a fight, a world map icon's tooltip (and a bag item's)
+-- blinked on and off. Every owner reads secret then, so each world cursor
+-- update took it for a world tooltip the mouse had left, and muted it.
+T.test("tooltip: in combat a map pin's tooltip stays, though its owner reads secret", function()
+    login()
+    DaylightUI:Set("Tooltip", "fadeOut", false)
+    stub.RunTimers()
+    _G.C_TooltipInfo = { GetWorldCursor = function() return nil end }
+    stub.units.mouseover = nil
+    stub.combat = true
+    local pin = CreateFrame("Button", nil, UIParent)
+    local getOwner = GameTooltip.GetOwner
+    function GameTooltip:GetOwner() return stub.Secret(self.__owner) end
+    local foci = _G.GetMouseFoci
+    _G.GetMouseFoci = function() return { pin } end
+    GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+    GameTooltip:Show()
+    GameTooltip:SetAlpha(1)
+    for _ = 1, 3 do
+        stub.FireEvent("WORLD_CURSOR_TOOLTIP_UPDATE", 0)  -- mobs moving behind the map
+        stub.RunTimers()
+        T.eq(GameTooltip:GetAlpha(), 1, "still shown over the pin")
+    end
+    -- Over the world again, it's the world's tooltip and goes at once.
+    _G.GetMouseFoci = function() return { WorldFrame } end
+    stub.FireEvent("WORLD_CURSOR_TOOLTIP_UPDATE", 0)
+    stub.RunTimers()
+    T.eq(GameTooltip:GetAlpha(), 0, "gone once the mouse is on the world")
+    GameTooltip:GetScript("OnHide")(GameTooltip)
+    _G.GetMouseFoci = foci
+    GameTooltip.GetOwner = getOwner
+    stub.combat = false
+end)
+
 T.test("tooltip: every tooltip the game already made is skinned at load, the buff bar's too", function()
     login(function()
         -- The buff bar's tooltip: the client fills it itself, so no data hook ever sees it.

@@ -143,10 +143,26 @@ end
 -- The unit a tooltip shows, plain, or nil.
 function Read.Unit(tip)
     if type(tip.GetUnit) ~= "function" then return nil end
-    local _, unit = tip:GetUnit()
-    if isSecret(unit) then return Read.OwnerUnit(tip) or Read.WorldUnit(tip) end
-    if type(unit) ~= "string" then return nil end
-    return unit
+    local _, unit, guid = tip:GetUnit()
+    -- Secret, or nothing at all: in a dungeon the game's lookup by GUID can
+    -- come back empty for a party member who isn't your target.
+    if isSecret(unit) or type(unit) ~= "string" then return Read.OwnerUnit(tip) or Read.WorldUnit(tip) end
+    return Read.Mouseover(tip, unit, guid)
+end
+
+-- The game finds a tooltip's unit by its GUID, and a lootable corpse still has
+-- a nameplate (for its loot sparkle) that the lookup can hand back. That token
+-- reads nothing (no level, reaction or face), so the world's tooltip takes the
+-- mouseover token when it is the same unit.
+function Read.Mouseover(tip, unit, guid)
+    if unit == "mouseover" or tip ~= GameTooltip then return unit end
+    if isSecret(guid) or type(guid) ~= "string" then return unit end
+    local owner = tip.GetOwner and tip:GetOwner()
+    if not isSecret(owner) and owner ~= UIParent then return unit end
+    if UnitExists("mouseover") ~= true then return unit end
+    local over = UnitGUID("mouseover")
+    if isSecret(over) or over ~= guid then return unit end
+    return "mouseover"
 end
 
 -- In a dungeon the game hands a unit frame's tooltip its unit secret too. The
@@ -157,6 +173,8 @@ function Read.OwnerUnit(tip)
     if isSecret(owner) or type(owner) ~= "table" then return nil end
     local unit = owner.unitToken
     if unit == nil and type(owner.GetAttribute) == "function" then unit = owner:GetAttribute("unit") end
+    -- The game's own unit frames keep it in a field.
+    if unit == nil then unit = owner.displayedUnit or owner.unit end
     if isSecret(unit) or type(unit) ~= "string" then return nil end
     if UnitExists(unit) ~= true then return nil end
     return unit

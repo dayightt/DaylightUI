@@ -22,6 +22,7 @@ DUI.PatchNotes = {
         { "Chat", "Works like the game's chat: the wheel scrolls three lines (and follows the game's wheel setting), tabs show their name on hover, a middle-click offers to close a tab, and a new chat color repaints older lines too" },
         { "Borders", "With thin heavy borders, the top edge of windows and panels shows your accent or gradient color like the other sides" },
         { "Auction House", "The Post button grays out while the Auction House is still checking an item's price, so it no longer looks ready to click (any button you can't click looks gray now too)" },
+        { "Tooltip", "A creature you just killed shows its face and level before you loot it, map and bag tooltips no longer flicker in a fight, and party frames keep the Daylight UI tooltip in dungeons" },
         { "Unit frames", "Your player frame counts down the PvP flag's timer under the PvP icon, like the game's own frame" },
         { "Bar animation", "Slosh, Molten, Cinders and Daybreak also play on health bars colored by their health, and turning motion off with the options open no longer errors" },
         { "Druid bars", "Shifting forms with the druid form bars on no longer makes the game stutter for a moment" },
