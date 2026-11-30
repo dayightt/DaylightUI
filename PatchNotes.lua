@@ -25,6 +25,7 @@ DUI.PatchNotes = {
         { "Chat", "With Match the info panel's size on, the chat no longer grows and shrinks as the damage meter slides out above or below the minimap" },
         { "Bags", "Running the mouse over new loot in your bags no longer makes your frame rate dip" },
         { "Unit frames", "The thin light line between the round portrait and an elite or rare's dragon is gone in the 2.0 portrait look too" },
+        { "Speech bubbles", "An old line no longer hangs over the wrong person or spot after someone else starts talking" },
     }, new = {
         { "Personal display", "Druids see their mana as a thin strip on the personal display while in cat or bear form" },
         { "Nameplates", "Tanks: a mob another tank is holding turns teal instead of yellow, so you can tell it from a loose add (Nameplates > Threat)" },

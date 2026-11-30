@@ -313,6 +313,10 @@ local function draw(outer)
     local ok, child, fs, isShown = pcall(parts, outer)
     if not ok or not child then return end
     if childOf[outer] and childOf[outer] ~= child then releaseChild(outer) end
+    -- The client pools balloons: one taken by a new speaker still carries the old
+    -- holder's stand-in, which would show the old words over the new speaker.
+    local prev = ownerOf[child]
+    if prev and prev ~= outer then release(prev) end
     if not isShown then return release(outer) end
     local okText, text = pcall(fs.GetText, fs)
     -- Secret words can be shown but not measured: the game's own bubble stays.
@@ -371,6 +375,13 @@ function Bubbles.DressAll()
     -- Without forbidden ones: those can't be read or faded.
     local ok, list = pcall(C_ChatBubbles.GetAllChatBubbles)
     if not ok or type(list) ~= "table" then return end
+    -- A holder the client no longer lists may have lost its balloon to a line
+    -- Daylight UI can't draw, without hiding: let its stand-in go.
+    local listed = {}
+    for _, outer in pairs(list) do listed[outer] = true end
+    for outer in pairs(shown) do
+        if not listed[outer] then release(outer) end
+    end
     for _, outer in pairs(list) do
         if type(outer) == "table" then
             hook(outer)

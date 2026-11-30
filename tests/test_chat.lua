@@ -979,6 +979,9 @@ T.test("chat: a pooled balloon that moves to another bubble stays with its new o
     stub.SetBubbles({ b2 })
     Bubbles.DressAll()
     T.eq(select(2, Bubbles.OverlayOf(b2):GetPoint(1)), art, "drawn by its new holder")
+    stub.Advance(1)
+    stub.RunTimers()
+    T.falsy(Bubbles.OverlayOf(b1):IsShown(), "the old line doesn't ride the balloon to its new speaker")
     -- The old holder only hears about it afterwards.
     b1:Hide()
     stub.RunTimers()
@@ -991,6 +994,25 @@ T.test("chat: a pooled balloon that moves to another bubble stays with its new o
     Bubbles.DressAll()
     T.eq(select(2, Bubbles.OverlayOf(b2):GetPoint(1)), art2, "re-pinned to the new balloon")
     T.eq(art2:GetAlpha(), 0)
+end)
+
+T.test("chat: a balloon reused for a line Daylight UI can't draw drops the old words", function()
+    login()
+    local Bubbles = stub.chatModule.Bubbles
+    local b1, art = makeBubble("For the Crusade!")
+    stub.SetBubbles({ b1 })
+    Bubbles.DressAll()
+    T.truthy(Bubbles.OverlayOf(b1):IsShown())
+    -- The client moves the balloon to a holder it no longer lists for addons,
+    -- and b1 never hides.
+    local b2 = CreateFrame("Frame", nil, UIParent)
+    art:SetParent(b2)
+    stub.SetBubbles({})
+    Bubbles.DressAll()
+    stub.Advance(1)
+    stub.RunTimers()
+    T.falsy(Bubbles.OverlayOf(b1):IsShown(), "the old words don't stay over another speaker")
+    T.eq(art:GetAlpha(), 1, "the game draws its balloon again")
 end)
 
 T.test("chat: a bubble that goes out of sight takes its look along and gets it back", function()
