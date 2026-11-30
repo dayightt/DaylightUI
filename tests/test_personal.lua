@@ -1354,3 +1354,59 @@ T.test("bar ends: the personal display's four shapes; heals lean with it, docked
         T.eq(cb.side, ownSide, c[5]); T.eq(cb.under, ownUnder, c[5] .. ": docked bars keep their own ends")
     end
 end)
+
+T.test("a druid in a form sees their mana on the personal display, and it keeps up", function()
+    local DUI, ns, PR = login("DRUID", "MANA")
+    local u = stub.units.player
+    u.mana, u.maxMana = 800, 1000
+    stub.combat = true
+    for _ = 1, 4 do stub.Advance(0.1); DUI.Fade.Step(); DUI.Fade.Animate(0.1) end
+    local strip = PR.frame.body.altMana
+    T.truthy(strip, "the personal display has its own strip")
+    T.falsy(strip:IsShown(), "caster form: the bar is mana already")
+    -- Into cat form mid-fight.
+    u.powerToken, u.power, u.maxPower = "ENERGY", 100, 100
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    T.truthy(strip:IsShown())
+    T.eq(stub.Plain(strip.__value), 800); T.eq(stub.Plain(strip.__max), 1000)
+    T.truthy(strip:GetHeight() < PR.frame.powerBar:GetHeight(), "a thin strip along the power bar")
+    local r, g, b = unpack(strip.__barColor)
+    T.truthy(b > r and b > g, "painted mana blue")
+    -- Mana regen in form, while the energy holds still.
+    u.mana = 850
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    T.eq(stub.Plain(strip.__value), 850, "the strip follows the mana")
+    -- The druid form bars' own mana row lives elsewhere: this one stays.
+    if ns.DruidBars then ns.DruidBars.ShowsMana = function() return true end end
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    T.truthy(strip:IsShown(), "the form bars' mana row doesn't hide the personal display's strip")
+    -- Its own switch.
+    DUI:Set("UnitFrames", "personal.druidMana", false)
+    stub.combat = false; stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.combat = true
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    T.falsy(strip:IsShown(), "switched off")
+    DUI:Set("UnitFrames", "personal.druidMana", true)
+    stub.combat = false; stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.combat = true
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    T.truthy(strip:IsShown())
+    -- Back to caster form.
+    u.powerToken, u.power, u.maxPower = "MANA", 850, 1000
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    T.falsy(strip:IsShown())
+end)
+
+T.test("other classes never get the personal display's mana strip", function()
+    local _, _, PR = login("ROGUE", "ENERGY")
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    local strip = PR.frame.body.altMana
+    T.truthy(not strip or not strip:IsShown())
+end)
+
+T.test("the personal display's power bar off takes the mana strip with it", function()
+    local DUI, _, PR = login("DRUID", "ENERGY")
+    stub.units.player.mana, stub.units.player.maxMana = 500, 1000
+    DUI:Set("UnitFrames", "personal.showPower", false)
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    local strip = PR.frame.body.altMana
+    T.truthy(not strip or not strip:IsShown())
+end)

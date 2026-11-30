@@ -69,6 +69,8 @@ local function makeBody(parent, media)
         end))
     end
     s.separator = Style.Separator(s)
+    -- Druid mana in a form, the player frame's strip.
+    s.altMana = ns.UF.CreateAltMana(s, s.power, media.bars.power, true, false)
     for _, tex in ipairs({ s.health:GetStatusBarTexture(), Style.BarBack(s.health), s.power:GetStatusBarTexture(),
                            Style.BarBack(s.power), s.separator }) do
         Style.Clip(s, tex, "inner")
@@ -249,6 +251,8 @@ function PR.Create()
             PR.UpdateHealth()
         elseif event == "UNIT_POWER_FREQUENT" then
             PR.WakePower()
+            -- Mana fills back in a form while the form's own power holds still.
+            ns.UF.FeedAltMana(h.body.altMana)
         elseif event == "UNIT_MAXPOWER" or event == "UNIT_DISPLAYPOWER" then
             PR.UpdatePower()
         elseif event == "UNIT_HEAL_PREDICTION" or event == "UNIT_ABSORB_AMOUNT_CHANGED" then
@@ -528,6 +532,7 @@ function PR.UpdatePower(instant)
     bar:SetMinMaxValues(0, UnitPowerMax("player"))
     local _, token = UnitPowerType("player")
     ns.UF.PaintPower(bar, token, "player", h.paint)
+    ns.UF.UpdateAltMana(h.body.altMana, h.body.druidMana, token, instant)
     PR.polled = nil
     PR.FeedPower(instant)
     PR.WakePower()
@@ -619,6 +624,9 @@ function PR.Shape(h, cfg, made)
     h:SetSize(h.body:GetWidth(), H)
     h.cut, h.foot, h.cutSide = cut, 0, (left and not right) and "left" or "right"
     PR.LayoutNumbers(h, cfg, cut, H, showHealth)
+    -- Druid mana rides on the power bar, so it goes when the bar does.
+    h.body.druidMana = p > 0 and cfg.druidMana ~= false
+    if p > 0 then ns.UF.LayoutAltMana(h.body.altMana, h.body.power, p) else h.body.altMana:Hide() end
     -- Incoming heals and shields, using the player frame's bars and colors.
     local body = h.body
     body.predictHeals = showHealth and cfg.predictHeals ~= false
@@ -811,7 +819,7 @@ end
 
 -- Test mode and the options page: sample values on the live display
 
-PR.SAMPLE = { health = 72, healthValue = 3600, power = 58, powerValue = 1856, combo = 3, heals = 10, absorbs = 18, overshield = 26, healAbsorbs = 6 }
+PR.SAMPLE = { health = 72, healthValue = 3600, power = 58, powerValue = 1856, mana = 64, combo = 3, heals = 10, absorbs = 18, overshield = 26, healAbsorbs = 6 }
 
 function PR.ShowSample()
     local h, cfg = PR.frame, db()
@@ -838,6 +846,11 @@ function PR.FillSample(h, cfg)
     ns.UF.PaintPower(bar, token, "player", h.paint)
     bar:SetMinMaxValues(0, 100)
     Style.SetBarValue(bar, s.power, true)
+    -- A druid in a form sees the sample mana strip too.
+    if bar:IsShown() and ns.UF.UpdateAltMana(body.altMana, body.druidMana, token, true) then
+        body.altMana:SetMinMaxValues(0, 100)
+        Style.SetBarValue(body.altMana, s.mana, true)
+    end
     ns.UF.WriteSampleHealth(h.healthText, cfg.healthText, s.health, s.healthValue, cfg.percentSign, cfg.hideFullHealth)
     ns.UF.WriteSamplePower(h.powerText, cfg.powerFormat, s.power, s.powerValue, cfg.powerPercentSign, nil, token)
     if h.combo then ns.Combo.ShowSample(h.combo, s.combo) end

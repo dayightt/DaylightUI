@@ -25,6 +25,8 @@ DUI.PatchNotes = {
         { "Chat", "With Match the info panel's size on, the chat no longer grows and shrinks as the damage meter slides out above or below the minimap" },
         { "Bags", "Running the mouse over new loot in your bags no longer makes your frame rate dip" },
         { "Unit frames", "The thin light line between the round portrait and an elite or rare's dragon is gone in the 2.0 portrait look too" },
+    }, new = {
+        { "Personal display", "Druids see their mana as a thin strip on the personal display while in cat or bear form" },
     } },
     { version = "2.5.2", date = "2026-11-29", summary = "Color a warrior's rage by stance, switch back to the game's quest tracker, and a Social window that does everything the game's own does.", new = {
         { "Unit frames", "Warriors can color their rage bar by stance (Unit Frames > Colors)" },

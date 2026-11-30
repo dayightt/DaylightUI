@@ -233,7 +233,7 @@ ns.DEFAULTS = {
     -- Your bars at your feet, like Legion's personal resource display
     -- (Personal.lua). Shown in combat or with a target, hidden otherwise.
     personal = { enabled = false, follow = "feet", x = 0, y = -35, width = 150, height = 10,
-                 powerHeight = 5, showHealth = true, showPower = true, combo = true, slant = true, slantLeft = false, castbar = false, swing = false,
+                 powerHeight = 5, showHealth = true, showPower = true, druidMana = true, combo = true, slant = true, slantLeft = false, castbar = false, swing = false,
                  comboStretch = true, comboSize = 14, comboHeight = 0, comboX = 0, comboY = 0,
                  predictHeals = true, predictAbsorbs = true,
                  -- Its own rows, shaped like playerAuras: off, over the bars, buffs from the left, debuffs from the right.

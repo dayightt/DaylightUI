@@ -46,12 +46,7 @@ local function makeSet(h, f)
     set.powerText = Style.Text(overlay, 10, f.spec.slant == "left" and "LEFT" or "RIGHT", media.fonts.power)
     set.powerText:Hide()
     if f.altMana then
-        set.altMana = Style.Bar(h, nil, media.bars.power)
-        set.altMana:SetFrameLevel(set.power:GetFrameLevel() + 1)
-        Style.Clip(h, set.altMana:GetStatusBarTexture(), "inner")
-        Style.Clip(h, Style.BarBack(set.altMana), "inner")
-        set.altMana:SetReverseFill(f.spec.slant == "left")
-        set.altMana:Hide()
+        set.altMana = ns.UF.CreateAltMana(h, set.power, media.bars.power, true, f.spec.slant == "left")
     end
     if f.cost then set.costHolder, set.cost = ns.UF.CostBar(h, set.power, h) end
     return set

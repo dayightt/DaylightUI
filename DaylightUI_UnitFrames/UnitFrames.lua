@@ -856,14 +856,7 @@ function UF.Build(f, spec)
     if spec.unit == "player" and f.power then
         -- Druid forms hide your mana, so show a thin strip of it along the
         -- bottom of the power bar while they do.
-        f.altMana = Style.Bar(f, nil, media.bars.power)
-        f.altMana:SetFrameLevel(f.power:GetFrameLevel() + 1)
-        if spec.slant then
-            Style.Clip(f, f.altMana:GetStatusBarTexture(), "inner")
-            Style.Clip(f, Style.BarBack(f.altMana), "inner")
-        end
-        f.altMana:SetReverseFill(spec.slant == "left")
-        f.altMana:Hide()
+        f.altMana = UF.CreateAltMana(f, f.power, media.bars.power, spec.slant and true or false, spec.slant == "left")
         UF.CreateCost(f, spec)
     end
     -- The power line a style can hang under the frame, created with the frame
@@ -4603,18 +4596,8 @@ function UF.LayoutPowerExtras(f, cfg, text, side, cut, H, free, endPad)
     end
     Style.SetTextSize(f.powerText, psize)
     f.powerText:SetShown(on and cfg.showPowerText == true)
-    -- Druid mana: along the bottom of the power bar, a third of its height.
     if f.altMana then
-        local h = math.max(2, Pixel.Snap(f, cfg.powerHeight * 0.3))
-        f.altMana:ClearAllPoints()
-        f.altMana:SetPoint("BOTTOMLEFT", f.power, "BOTTOMLEFT", 0, 0)
-        f.altMana:SetPoint("BOTTOMRIGHT", f.power, "BOTTOMRIGHT", 0, 0)
-        f.altMana:SetHeight(h)
-        -- Its edge copies the power fill's (laid out just before), flip included.
-        local edge, pc, pu = Style.GetFillAngle(f.power)
-        local pH = f.power:GetHeight()
-        Style.AngleFill(f.altMana, edge, (edge and pH > 0) and pc * h / pH or 0, pu)
-        Style.SetBarColor(f.altMana, Style.PowerColor("MANA"))
+        UF.LayoutAltMana(f.altMana, f.power, cfg.powerHeight)
         f.druidMana = on and cfg.druidMana ~= false
     end
     if f.cost then
@@ -4664,20 +4647,60 @@ function UF.UpdatePower(f, instant)
     DUI.BarFx.SetPower(f.power, token, f.fxWhere, u, UF.FxCfg(f, "power"))
     if f.powerText:IsShown() then UF.WritePower(f.powerText, f.powerFormat, u, f.hideFullPower, f.powerPercentSign) end
     if f.altMana then
-        -- Shown only while your power isn't mana (a form) and you have mana.
-        local shown = f.druidMana and not isSecret(token) and token ~= "MANA" and token ~= nil
-        if shown then
-            local _, class = UnitClass(u)
-            shown = class == "DRUID"
-        end
         -- The druid form bars' mana bar takes its place while it shows.
-        if shown and ns.DruidBars and ns.DruidBars.ShowsMana() then shown = false end
-        f.altMana:SetShown(shown and true or false)
-        if shown then
-            f.altMana:SetMinMaxValues(0, UnitPowerMax(u, MANA))
-            Style.SetBarValue(f.altMana, UnitPower(u, MANA), instant)
-        end
+        UF.UpdateAltMana(f.altMana, f.druidMana and not (ns.DruidBars and ns.DruidBars.ShowsMana()), token, instant)
     end
+end
+
+-- Druid forms hide your mana, so a thin strip of it rides along the bottom of
+-- the power bar while they do: the player frame's, its free power bar's and
+-- the personal display's. holder owns the clip (an angled shell), power is
+-- the bar it sits on.
+function UF.CreateAltMana(holder, power, texture, clip, reverse)
+    local bar = Style.Bar(holder, nil, texture)
+    bar:SetFrameLevel(power:GetFrameLevel() + 1)
+    if clip then
+        Style.Clip(holder, bar:GetStatusBarTexture(), "inner")
+        Style.Clip(holder, Style.BarBack(bar), "inner")
+    end
+    bar:SetReverseFill(reverse and true or false)
+    bar:Hide()
+    return bar
+end
+
+-- Along the bottom of the power bar, a third of its height, its moving edge
+-- copying the power fill's (which must be laid out first), flip included.
+function UF.LayoutAltMana(bar, power, powerHeight)
+    local h = math.max(2, Pixel.Snap(bar, (tonumber(powerHeight) or 0) * 0.3))
+    bar:ClearAllPoints()
+    bar:SetPoint("BOTTOMLEFT", power, "BOTTOMLEFT", 0, 0)
+    bar:SetPoint("BOTTOMRIGHT", power, "BOTTOMRIGHT", 0, 0)
+    bar:SetHeight(h)
+    local edge, pc, pu = Style.GetFillAngle(power)
+    local pH = power:GetHeight()
+    Style.AngleFill(bar, edge, (edge and pH > 0) and pc * h / pH or 0, pu)
+    Style.SetBarColor(bar, Style.PowerColor("MANA"))
+end
+
+-- Shown only while on, your power isn't mana (a form) and you're a druid.
+-- token is the player's power token, which may be secret.
+function UF.UpdateAltMana(bar, on, token, instant)
+    local shown = on and not isSecret(token) and token ~= "MANA" and token ~= nil
+    if shown then
+        local _, class = UnitClass("player")
+        shown = class == "DRUID"
+    end
+    bar:SetShown(shown and true or false)
+    if shown then
+        bar:SetMinMaxValues(0, UnitPowerMax("player", MANA))
+        Style.SetBarValue(bar, UnitPower("player", MANA), instant)
+    end
+    return shown and true or false
+end
+
+-- The strip's value alone, on a plain power change.
+function UF.FeedAltMana(bar)
+    if bar:IsShown() then Style.SetBarValue(bar, UnitPower("player", MANA)) end
 end
 
 -- A plain power change (UNIT_POWER_FREQUENT, every tile, hundreds per second in
@@ -4690,9 +4713,7 @@ function UF.UpdatePowerValue(f)
     local u = f.unitToken
     UF.FeedPower(f, UnitPower(u))
     if f.powerText:IsShown() then UF.WritePower(f.powerText, f.powerFormat, u, f.hideFullPower, f.powerPercentSign) end
-    if f.altMana and f.altMana:IsShown() then
-        Style.SetBarValue(f.altMana, UnitPower(u, MANA))
-    end
+    if f.altMana then UF.FeedAltMana(f.altMana) end
 end
 
 -- The part of the power a cast in progress, or a queued next-swing attack, will
