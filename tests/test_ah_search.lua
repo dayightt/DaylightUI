@@ -955,3 +955,44 @@ T.test("a_refresh_asks_the_held_results_again", function()
     T.isnil((M.Search.Last(LINEN)), "and forgotten when the AH closes")
     quiet(M)
 end)
+
+T.test("bridge_last_is_this_visits_search_and_request_prices_a_list", function()
+    local M = load({
+        commodities = { [LINEN] = true, [WOOL] = true },
+        auctions = {
+            { itemID = LINEN, count = 20, buyout = 2000 },   -- 100 each
+            { itemID = LINEN, count = 5, buyout = 400 },     -- 80 each: the low
+            { itemID = WOOL, count = 4, buyout = 1200 },     -- 300 each
+        },
+    })
+    T.eq(M.Bridge.Request({ LINEN }, function() end), false, "the AH is shut")
+    AHW.Open()
+    T.isnil(M.Bridge.Last(LINEN), "nothing searched this visit")
+    local heard = {}
+    local ok = M.Bridge.Request({ LINEN, WOOL, LINEN, "junk" }, function(id, price, qty, reason)
+        heard[#heard + 1] = { id, price, qty, reason }
+    end)
+    T.eq(ok, true)
+    AHW.Settle()
+    T.eq(#heard, 2, "once per item, a repeat and junk left out")
+    table.sort(heard, function(a, b) return a[1] < b[1] end)
+    T.deq(heard[1], { LINEN, 80, 25 })
+    T.deq(heard[2], { WOOL, 300, 4 })
+    local price, qty, seenAt = M.Bridge.Last(LINEN)
+    T.eq(price, 80); T.eq(qty, 25)
+    T.eq(seenAt, M.Game.Now(), "when the search answered")
+    T.eq((M.Bridge.Item(LINEN)), 80, "and stored, like any search")
+    -- a callback that errors is reported and doesn't stop the others
+    local after, before = 0, #stub.errors
+    M.Bridge.Request({ LINEN, WOOL }, function(id)
+        after = after + 1
+        if id == LINEN then error("plugin bug") end
+    end)
+    AHW.Settle()
+    T.eq(after, 2, "both answered")
+    T.eq(#stub.errors, before + 1, "the plugin's error went to the error handler")
+    table.remove(stub.errors)
+    AHW.Close()
+    T.isnil(M.Bridge.Last(LINEN), "forgotten when the AH closes")
+    quiet(M)
+end)

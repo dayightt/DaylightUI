@@ -1120,6 +1120,56 @@ function API.GlowAround(frame, on, opts)
     return true
 end
 
+-- The rest of the window kit's pieces (1.18), each the one Daylight UI's own
+-- windows use, so a plugin's window looks and moves the same.
+function API.Scroll(...) return DUI.Widgets.Scroll(...) end
+function API.Light(...) return DUI.Win.Parts.Light(...) end
+function API.Rule(...) return DUI.Win.Parts.Rule(...) end
+function API.Tab(...) return DUI.Widgets.Tab(...) end
+function API.TabLook(...) return DUI.Widgets.TabLook(...) end
+function API.Link(...) return DUI.Widgets.Link(...) end
+function API.Chip(...) return DUI.Widgets.Chip(...) end
+function API.Icon(...) return DUI.Widgets.Icon(...) end
+function API.IconButton(...) return DUI.Widgets.IconButton(...) end
+function API.ProgressBar(...) return DUI.Widgets.Bar(...) end
+function API.Grip(...) return DUI.Win.Grip(...) end
+function API.Money(...) return DUI.Widgets.Coins(...) end
+
+-- Only bars from API.ProgressBar have the fill this paints.
+function API.BarAccent(bar, alpha)
+    if type(bar) ~= "table" or type(bar.fill) ~= "table" then return false end
+    DUI.Widgets.BarAccent(bar, alpha)
+    return true
+end
+
+function API.PaintAccent(tex, alpha, orientation)
+    if type(tex) ~= "table" or type(tex.SetVertexColor) ~= "function" then return false end
+    DUI.Style.PaintAccent(tex, alpha, orientation)
+    return true
+end
+
+-- How tall the accent line along a window's top is (Win.LINE; the window kit
+-- loads after this file, so the number is kept here and a test holds them equal).
+API.LINE = 2
+
+-- The secure button a row of a window opens to cast through. It needs a
+-- global name: a secure button without one can't be clicked by key bindings
+-- or found again after a reload.
+function API.Caster(spec)
+    if type(spec) ~= "table" or type(spec.name) ~= "string" then return nil end
+    return DUI.Win.Caster(spec)
+end
+
+-- The options window's surface colors (window, card, control, line...), each
+-- a copy so a plugin can't change Daylight UI's own.
+function API.CardColors()
+    local out = {}
+    for k, c in pairs(DUI.Widgets.COLORS) do
+        if type(c) == "table" then out[k] = { c[1], c[2], c[3], c[4] } end
+    end
+    return out
+end
+
 function API.Accent() return DUI.Style.Accent() end
 
 local INK_KEYS = { "TITLE", "VALUE", "TEXT", "LABEL", "OFF", "GOOD", "WARN", "BAD", "DAMAGE", "MONEY" }

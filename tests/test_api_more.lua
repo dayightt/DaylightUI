@@ -96,3 +96,71 @@ T.test("api more: the AFK screen tells plugins when it comes and goes", function
     Afk.Leave(true)
     T.eq(log[1], "shown"); T.eq(log[2], "hidden")
 end)
+
+-- DaylightUI.API 1.18: the rest of the window kit's pieces, so a plugin's
+-- window is built from the same parts as Daylight UI's own.
+T.test("api more: the window kit's pieces, each the same one Daylight UI uses", function()
+    local DUI, API = load()
+    T.truthy(API.minor >= 18, "API 1.18")
+    local W, Win, Parts = DUI.Widgets, DUI.Win, DUI.Win.Parts
+    local parent = CreateFrame("Frame", nil, UIParent)
+    parent:SetSize(300, 200)
+
+    local sf = CreateFrame("ScrollFrame", nil, parent)
+    sf:SetAllPoints(parent)
+    local bar = API.Scroll(sf, { step = 30 })
+    T.truthy(type(bar) == "table" and type(bar.Update) == "function", "a scroll pill with Update")
+
+    local rule = API.Rule(parent)
+    T.eq(rule:GetObjectType(), "Texture", "a divider")
+    local light = parent:CreateTexture(nil, "HIGHLIGHT")
+    light:SetColorTexture(1, 1, 1, 0.06)
+    API.Light(light, true, true)
+    T.eq(light:IsShown(), true, "the row lights")
+    API.Light(light, false, true)
+    T.eq(light:IsShown(), false, "and goes out")
+
+    local tab = API.Tab(parent, "Spells")
+    T.truthy(type(tab.Pick) == "function", "a whole tab")
+    local own = CreateFrame("Button", nil, parent)
+    local label = API.Text(own, "body")
+    local look = API.TabLook(own, nil, label)
+    T.truthy(type(look.Pick) == "function" and type(look.Paint) == "function", "the tab look on a button of yours")
+
+    local link = API.Link(parent)
+    T.truthy(type(link.SetLabel) == "function", "a link")
+    local chip = API.Chip(parent, "All")
+    T.truthy(type(chip.SetOn) == "function" and type(chip.FitWidth) == "function", "a chip")
+    T.eq(API.Icon(parent, "gear-small.png", 14):GetObjectType(), "Texture", "an icon")
+    local ib = API.IconButton(parent, "gear-small.png", "Options", function() end)
+    T.truthy(type(ib.SetIcon) == "function" and type(ib.SetOff) == "function", "an icon button")
+
+    local pbar = API.ProgressBar(parent, 6)
+    T.eq(pbar:GetObjectType(), "StatusBar")
+    T.eq(pbar:GetHeight(), 6)
+    T.eq(API.BarAccent(pbar), true, "painted in the accent")
+    T.eq(API.BarAccent({}), false, "not a progress bar")
+
+    local win = CreateFrame("Frame", nil, UIParent)
+    win:SetSize(400, 300)
+    local grip = API.Grip(win, { min = { 200, 150 } })
+    T.truthy(grip and win.grip == grip, "a resize grip")
+
+    local colors = API.CardColors()
+    T.deq(colors.card, { W.COLORS.card[1], W.COLORS.card[2], W.COLORS.card[3], W.COLORS.card[4] })
+    T.truthy(colors.card ~= W.COLORS.card, "a copy")
+
+    local t = parent:CreateTexture()
+    T.eq(API.PaintAccent(t, 0.5), true)
+    T.eq(API.PaintAccent(nil), false)
+    T.eq(API.LINE, Win.LINE)
+
+    local caster = API.Caster({ name = "TesterCast", above = function() return parent end })
+    T.truthy(type(caster.Over) == "function" and type(caster.Hide) == "function", "a secure cast overlay")
+    T.eq(API.Caster({}), nil, "no name: no secure button")
+
+    local coins = API.Money(parent)
+    coins.Set(12345)
+    T.eq(coins.Copper(), 12345, "a money box that reads back what it was set to")
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)

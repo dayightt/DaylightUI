@@ -328,3 +328,25 @@ T.test("prior_is_the_market_before_today", function()
     T.isnil(M.Store.Prior("US-PvE", "404", t0 + DAY), "never seen")
     T.isnil(M.Store.Prior(nil, "2589", t0 + DAY))
 end)
+
+T.test("bridge_shown_is_the_tooltips_price_when_seen_and_whether_the_lines_are_on", function()
+    local M = known()
+    local at = 1700000000
+    M.Store.Record("US-PvE", "2589", 120, 20, at)
+    local price, seenAt, on = M.Bridge.Shown(2589)
+    T.eq(price, 120, "the tooltip's Auction line")
+    T.eq(seenAt, at)
+    T.eq(on, true, "price lines on by default")
+    -- an old sighting: Item turns to the usual price, the tooltip still shows the last low
+    stub.SetTime(at + 3 * DAY)
+    T.eq((M.Bridge.Shown(2589)), 120, "the tooltip's line, however old")
+    local old = M.Setting
+    M.Setting = function(key) if key == "tooltip" then return false end return old(key) end
+    local p2, _, on2 = M.Bridge.Shown(2589)
+    M.Setting = old
+    T.eq(p2, 120, "the price is still known")
+    T.eq(on2, false, "the player switched the price lines off")
+    local none, noneAt, noneOn = M.Bridge.Shown(12345)
+    T.isnil(none); T.isnil(noneAt)
+    T.eq(noneOn, true, "never seen: no price, the switch still answers")
+end)

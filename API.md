@@ -55,12 +55,12 @@ wrong" below).
 
 ```lua
 local API = DaylightUI.API
-print(API.major, API.minor)   -- 1, 17
+print(API.major, API.minor)   -- 1, 18
 ```
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -178,6 +178,21 @@ UI's own settings with `me.AddDefaults("UnitFrames", { neonGlow = 0.5 })`.
 | `API.Switch(parent)` | An on/off switch. `sw.SetOn(true)`. |
 | `API.Input(parent, opts)` | A text or search box. `opts`: `search`, `hint`, `numeric`, `onChange = function(text) end`. |
 | `API.Menu(owner, keys, values, current, onPick, width, opts)` | A dropdown menu under `owner`. `keys` = the order, `values[key]` = the shown word, `onPick(key)`. `opts.atCursor = true` for a right-click menu. |
+| `API.Tab(parent, text, opts)` (1.18) | A text tab: tan at rest, light on hover, the accent when picked, an underline that grows from the middle. `b.Pick(on)`, `b.SetOff(on)`, `b.FitWidth(pad, min)`. You size, place and set `OnClick`. |
+| `API.TabLook(button, store, text, opts)` (1.18) | The same look on a button of your own: `text` is its font string, `store` a table to keep it on (`nil` = the button). You call `s.Paint(over)` on hover and `s.Pick(on, animate)`. `opts.under` puts the line right under the text. |
+| `API.Link(parent, size, opts)` (1.18) | A text link: quiet text that turns the accent on hover as an underline grows. `b.SetLabel(text)` sizes it; set `OnClick`. |
+| `API.Chip(parent, text)` (1.18) | A small rounded pill whose outline lights on hover and fills with the accent when picked: `b.SetOn(on)`, `b.FitWidth()`. |
+| `API.Icon(parent, file, size, color, layer)` (1.18) | One of Daylight UI's icons (`file` names a picture in its `Media` folder, `"gear-small.png"`), tinted `color` (`{ r, g, b }`, tan when left out). |
+| `API.IconButton(parent, file, tip, onClick, size, desc)` (1.18) | A bare icon as a button: tan at rest, the accent on hover, a small bump on a press, its name in a tooltip (`tip`: text or a function). `b.SetIcon(file)`, `b.SetOff(on)` (dimmed, the tooltip says why). |
+| `API.Money(parent, opts)` (1.18) | An amount of money to type: gold, silver and copper boxes, each with its coin. `c.Copper()` reads it, `c.Set(copper)` fills it, `c.Focus()`; Tab steps through. `opts.onEnter`, `opts.onEscape`. |
+| `API.ProgressBar(parent, height)` (1.18) | The rounded progress pill of Daylight UI's windows (a `StatusBar` from 0 to 1, in the player's bar texture). Color it with `API.BarAccent(bar, alpha)`. |
+| `API.Scroll(scrollFrame, opts)` (1.18) | The thin scroll pill beside a list: shows while it overflows, full while scrolling or hovered, the wheel glides. `bar.Update()` after you refill. `opts`: `x` (gap), `step` (pixels per notch), `wheel = false` (you handle the wheel and call `bar.Wheel(delta)`), `read`/`write` for a list that isn't a ScrollFrame. |
+| `API.Rule(parent, vertical)` (1.18) | A faint 1 px divider. You anchor it. |
+| `API.Light(texture, on, instant)` (1.18) | Eases a row's hover highlight in or out. Make the texture yourself, faint white (`SetColorTexture(1, 1, 1, 0.06)`); `instant` skips the ease, for a refill. |
+| `API.Grip(window, opts)` (1.18) | A resize grip in the bottom-right corner. `opts`: `min = { w, h }`, `set(w, h)` and `save(x, y)` to keep the size and spot, `resized(w, h, live)`, `reset()` (right-click). Not in a fight on a protected window. |
+| `API.PaintAccent(texture, alpha, orientation)` (1.18) | Fills a texture with the accent: its gradient when the player picked one, else the one color. `"VERTICAL"` runs dark at the bottom to light at the top. `API.LINE` is how tall the accent line along a window's top is. |
+| `API.CardColors()` (1.18) | The options window's surfaces, each `{ r, g, b, a }`: `window`, `sidebar`, `list`, `stage`, `card`, `cardEdge`, `cardLit`, `line`, `control`, `controlHover`, `track`. |
+| `API.Caster(spec)` (1.18) | A secure cast button that sits over a row of your window, so a click on the row casts (windows can't hold secure buttons and still open in a fight). `spec`: `name` (a global name, required), `above()` (your window), `enter(row)`, `leave(row)`, `drag(row)`, `drop(row)`, `post(row, button)`. From a row's `OnEnter`: `c.Over(row, { type1 = "spell", spell = id })`; `c.Hide()` when the window closes. It hides when a fight starts; in a fight a click casts nothing. |
 | `API.Accent()` | The player's accent color, `r, g, b`. Read it each time you paint; it can change. |
 | `API.Colors()` | The text colors, each `{ r, g, b }`: `TITLE`, `VALUE`, `TEXT`, `LABEL`, `OFF`, `GOOD`, `WARN`, `BAD`, `DAMAGE`, `MONEY`. |
 | `API.Font()` | The path of the player's font. |
@@ -1171,6 +1186,10 @@ price things: a profession planner, a spreadsheet, a shopping list.
 | `AuctionPrices.Vendor(id)` | What a merchant sells one for, as last seen at one |
 | `AuctionPrices.Soulbound(id)` | `true` for an item that can never be sold |
 | `AuctionPrices.CUT` | The house's share of a sale: `0.05` |
+| `AuctionPrices.Shown(id)` (1.18) | `price, seenAt, on`: what the item tooltip's Auction line shows (the newest sighting's lowest buyout, however old), when it was seen, and whether the player has the price lines switched on. `on` answers even for an item never seen |
+| `AuctionPrices.Last(id)` (1.18) | `price, quantity, seenAt`: what the Auction House answered when the item was last searched this visit. Nil when it wasn't, and after the Auction House closes |
+| `AuctionPrices.Request(ids, fn)` (1.18) | Searches the Auction House for each item (one ID or a list), behind the player's own searches. `fn(id, price, quantity, reason)` runs once per item; `price` is nil with a reason when none came (`"closed"`, `"timeout"`, `"uncached"`). Returns `false, "closed"` while the Auction House is shut |
+| `AuctionPrices.Ago(at)` | A time one of these calls gave, as a few words in the player's language: `"12 min"`, `"2 h"`, `"3 days"` |
 
 Each call answers `nil` for an item never seen, and none of them makes a table to read
 (`Offer` returns three numbers). `DaylightUI.On("AuctionPricesChanged", fn)` says when a
