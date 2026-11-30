@@ -50,6 +50,19 @@ function Rich.Filled(tip, data)
     Rich.Hook(tip)
     local s = stateOf(tip)
     s.data, s.dirty, s.refill = data, true, true
+    s.filling = Rich.CompareFill(tip)
+end
+
+-- The game fills a compare tooltip in append mode (TooltipComparisonManager):
+-- ProcessInfo shows it right after the item's lines, the stat changes come
+-- after that, and SetShown ends the fill. Building at that first Show built
+-- every compare card twice, and the second build could never be skipped as a
+-- refill of the same lines: moving from item to item with Shift held lost
+-- frames. A fill like that is built at its SetShown, or at the next update.
+function Rich.CompareFill(tip)
+    if type(tip.CompareHeader) ~= "table" then return false end
+    local info = rawget(tip, "processingInfo")
+    return type(info) == "table" and info.append == true
 end
 
 -- Emptied for new content: rebuilt from whatever comes next, data or not (an
@@ -57,7 +70,7 @@ end
 function Rich.Cleared(tip)
     local s = state[tip]
     if s then
-        s.data, s.dirty = nil, true
+        s.data, s.dirty, s.filling = nil, true, false
         if s.pieces then
             for k in pairs(s.pieces) do s.pieces[k] = nil end
         end
@@ -110,10 +123,11 @@ local function caughtUp(tip, s)
     if n ~= s.lines then return Rich.Build(tip) end
     Panel.Mute(p)
 end
-local function nativeShown(tip)
+local function nativeShown(tip, ended)
     if not Rich.On(tip) then return end
     local s = state[tip]
-    if s and tip:IsShown() then
+    if s and ended then s.filling = false end
+    if s and tip:IsShown() and not s.filling then
         if s.dirty then DUI.SafeCall(Rich.Build, tip) else DUI.SafeCall(caughtUp, tip, s) end
     end
     if ns.Tooltip.Muted(tip) and not holding then
@@ -127,7 +141,7 @@ function Rich.Hook(tip)
     hooked[tip] = true
     hooksecurefunc(tip, "Show", nativeShown)
     hooksecurefunc(tip, "SetShown", function(self, on)
-        if not isSecret(on) and on then nativeShown(self) end
+        if not isSecret(on) and on then nativeShown(self, true) end
     end)
     hooksecurefunc(tip, "SetAlpha", function(self, a)
         if holding or not ns.Tooltip.Muted(self) then return end
@@ -147,6 +161,7 @@ function Rich.Shown(tip)
     if s and s.hiddenAt == GetTime() and s.kind ~= "unit" and Rich.Kind(s.data) == s.kind then
         Panel.KeepSize(Panel.Get(tip))
     end
+    if s and s.filling then return end
     if s and s.dirty then Rich.Build(tip) end
     local p = Panel.Get(tip)
     if p and p:IsShown() then Panel.Fit(p) end
@@ -160,6 +175,7 @@ Rich.BAR_EVERY = 0.1
 function Rich.Step(tip)
     local s = state[tip]
     if not s then return end
+    s.filling = false
     if s.dirty then return Rich.Build(tip) end
     local Pill = ns.RichPill
     if s.unit or s.world then

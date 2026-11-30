@@ -23,6 +23,7 @@ DUI.PatchNotes = {
         { "Nameplates", "Mobs with a passive aura, like thorns, no longer show it as a big defensive icon on their nameplate" },
         { "Cooldown Manager", "The proc glow is the game's own ring again, as it was before 2.5.3" },
         { "Group finder", "Every group shows its roles on its row: groups listed with Upper Blackrock Spire or a raid no longer show none, and bigger groups show how many tanks, healers and damage they have and want" },
+        { "Tooltip", "Rich tooltips: holding Shift to compare an item with two you wear, like rings or trinkets, no longer drops your frame rate as you move between items" },
     } },
     { version = "2.5.3", date = "2026-11-30", summary = "Tanks see mobs another tank holds in teal, druids keep their mana in forms, new Cooldown Manager glows, and a Mac crash fixed.", new = {
         { "Nameplates", "Tanks: a mob another tank is holding turns teal instead of yellow, so you can tell it from a loose add" },
