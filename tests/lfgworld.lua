@@ -95,6 +95,8 @@ local function counts(r)
     c.TANK_REMAINING = math.max(0, 1 - c.TANK)
     c.HEALER_REMAINING = math.max(0, 1 - c.HEALER)
     c.DAMAGER_REMAINING = math.max(0, 3 - c.DAMAGER)
+    -- A listing may say what it still wants itself (a ten-player group asking for one more tank).
+    for role, n in pairs(r.remaining or {}) do c[role .. "_REMAINING"] = n end
     local lead = r.members[1].lfgRoles or {}
     c.LEADER_ROLE_TANK, c.LEADER_ROLE_HEALER, c.LEADER_ROLE_DAMAGER = lead.tank == true, lead.healer == true, lead.dps == true
     return c

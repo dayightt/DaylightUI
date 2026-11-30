@@ -267,7 +267,7 @@ local function rowOf(s, r)
     return ns.Rows.Row(s, { kind = "group", height = r.note and ns.Rows.GROUP_NOTE or ns.Rows.GROUP, result = r, sep = true,
         text = r.mine and (L["Your listing"] .. ": " .. r.text) or r.text,
         color = Style.INK.VALUE,
-        sub = sub, note = r.note, roles = ns.Rows.Badges(r), age = ns.Rows.Age(r.age), dim = r.delisted,
+        sub = sub, note = r.note, roles = ns.Rows.Badges(r), value = ns.Rows.RoleCounts(r), age = ns.Rows.Age(r.age), dim = r.delisted,
         picked = Browse.open == r.id,
         onEnter = function(b) ns.Rows.Tip(b, r) end,
         onClick = function() Browse.Toggle(r.id) end,

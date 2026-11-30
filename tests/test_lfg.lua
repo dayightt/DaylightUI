@@ -1433,6 +1433,55 @@ T.test("lfg: a raid too big to name shows how many of each class are in", functi
     T.truthy(all:find("Mage", 1, true) and all:find("Paladin", 1, true), "the card has the classes: " .. all)
 end)
 
+-- Seen in game: a group listed for Blackrock Depths and both Spires (ten players at
+-- most) showed no roles on its row, though its tooltip had them.
+T.test("lfg: a small group listed with a ten-player activity still shows its role badges", function()
+    local res = { { id = 41, activityIDs = { 801, 800 }, age = 60, comment = "", members = {
+        { name = "Kib Zero", classFilename = "PALADIN", level = 60, assignedRole = "DAMAGER", areaName = "Searing Gorge" },
+        { name = "Thunder Quod", classFilename = "SHAMAN", level = 52, assignedRole = "DAMAGER" },
+        { name = "Zalan Fogcaller", classFilename = "ROGUE", level = 55, assignedRole = "DAMAGER" } } } }
+    local ns = load({ results = res, level = 60 })
+    open(ns)
+    tab(ns, "find")
+    local row = rows(ns.Browse.page.stack, "group")[1]
+    T.truthy(row, "the group is listed")
+    local filled, open = 0, 0
+    for _, b in ipairs(row.badges) do
+        if b:IsShown() then if b.art:GetAlpha() < 1 then open = open + 1 else filled = filled + 1 end end
+    end
+    T.eq(filled, 3, "three damage in")
+    T.eq(open, 2, "a tank and a healer still wanted")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+local function plainText(s)
+    return (s or ""):gsub("|T.-|t", "#"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+end
+
+T.test("lfg: a group too big for five badges shows each role's count on its row", function()
+    local res = bigGroup(7, 801)
+    res[1].remaining = { TANK = 1, HEALER = 1, DAMAGER = 1 }
+    local ns = load({ results = res, level = 60 })
+    open(ns)
+    tab(ns, "find")
+    local row = rows(ns.Browse.page.stack, "group")[1]
+    T.truthy(row, "the group is listed")
+    for _, b in ipairs(row.badges) do T.falsy(b:IsShown(), "ten places don't fit five badges") end
+    local text = plainText(row.value:GetText())
+    T.truthy(text:find("# 1/2", 1, true), "one tank of two: " .. text)
+    T.truthy(text:find("# 5/6", 1, true), "five damage of six: " .. text)
+    T.truthy(row.value:IsShown(), "the counts show")
+    -- Nothing still wanted: only what the group has.
+    res = bigGroup(9, 801)
+    ns = load({ results = res, level = 60 })
+    open(ns)
+    tab(ns, "find")
+    row = rows(ns.Browse.page.stack, "group")[1]
+    text = plainText(row.value:GetText())
+    T.truthy(text:find("# 7", 1, true) and not text:find("/", 1, true), "seven damage, no wanted count: " .. text)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("lfg: a full ten-player group with a long note still names everyone on the card", function()
     local res = bigGroup(10, 801)
     res[1].comment = "LFM good old fast class run, nothing reserved on the Hand of Ragnaros, need key, bring health pots and fire resist, summons at the stone"

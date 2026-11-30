@@ -222,6 +222,10 @@ function Rows.Row(stack, spec)
     b.value:SetTextColor(vc[1], vc[2], vc[3])
     b.age:SetText(spec.age or "")
     local hasAge = (spec.age or "") ~= ""
+    -- A value over an age sits on the badges' line at the top, clear of the age.
+    b.value:ClearAllPoints()
+    if hasAge then b.value:SetPoint("TOPRIGHT", b, "TOPRIGHT", -8, -6)
+    else b.value:SetPoint("RIGHT", b, "RIGHT", -8, 0) end
     local n = badges(b, spec.roles, hasAge)
     -- Text stops short of whatever is on the right.
     local room = 10
@@ -279,9 +283,10 @@ end
 
 -- Group members: who's in, which roles are still needed
 
--- Row badges: a solo player's roles; a dungeon group's five slots (filled when taken,
--- rings when open); none for bigger groups (their counts show when opened and in the
--- tooltip).
+-- Row badges: a solo player's roles; a group's places (filled when taken, rings when
+-- open) whenever they fit in Rows.BADGES, whatever its activity's size (a small group
+-- listed for a dungeon and a ten-player Spire still shows its five). A group with more
+-- places than that gets Rows.RoleCounts instead.
 function Rows.Badges(r)
     local out = {}
     if r.solo then
@@ -291,14 +296,28 @@ function Rows.Badges(r)
         end
         return out
     end
-    if r.size > 5 then return out end
     local have, open = ns.Data.Places(r)
     for _, role in ipairs(ns.Data.ROLES) do
         for _ = 1, have[role] do out[#out + 1] = { role = role } end
         for _ = 1, open[role] do out[#out + 1] = { role = role, open = true } end
     end
-    while #out > Rows.BADGES do table.remove(out) end
+    if #out > Rows.BADGES then return {} end
     return out
+end
+
+-- A bigger group's roles on its row: each role's icon and how many it has, and out of
+-- how many when it still wants more ("1/2"). nil when the badges show instead.
+function Rows.RoleCounts(r)
+    if r.solo or #Rows.Badges(r) > 0 then return nil end
+    local have, open = ns.Data.Places(r)
+    local pop, label = Win.Parts.Hex({ Style.Accent() }), Win.Parts.Hex(Style.INK.LABEL)
+    local bits = {}
+    for _, role in ipairs(ns.Data.ROLES) do
+        local s = W().RoleText(role, 14) .. " " .. pop .. have[role] .. "|r"
+        if open[role] > 0 then s = s .. label .. "/" .. (have[role] + open[role]) .. "|r" end
+        bits[#bits + 1] = s
+    end
+    return table.concat(bits, "   ")
 end
 
 -- "3 / 40" plus role counts, for groups too big to list by name.

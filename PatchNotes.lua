@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Group finder", "Every group shows its roles on its row: groups listed with Upper Blackrock Spire or a raid no longer show none, and bigger groups show how many tanks, healers and damage they have and want" },
+    } },
     { version = "2.5.3", date = "2026-11-30", summary = "Tanks see mobs another tank holds in teal, druids keep their mana in forms, new Cooldown Manager glows, and a Mac crash fixed.", new = {
         { "Nameplates", "Tanks: a mob another tank is holding turns teal instead of yellow, so you can tell it from a loose add" },
         { "Personal display", "Druids see their mana as a thin strip on the personal display in cat or bear form" },
