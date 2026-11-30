@@ -320,7 +320,7 @@ local function buildChrome(page, version)
     k:EnableMouse(false)
     local p = DUI.InstallerChrome.Plaque(k, Welcome.PLAQUE_H, Welcome.PLAQUE_SLANT, 24)
     p:SetWidth(Welcome.PLAQUE_W)
-    p:SetPoint("CENTER", win, "TOP", 0, -(UI.BANNER_H - 8))
+    p:SetPoint("CENTER", win, "TOP", 0, -(UI.BANNER_H - 8 + UI.Drop()))
     k.plaque = p
     for i, toLeft in ipairs({ true, false }) do
         local line = k:CreateTexture(nil, "ARTWORK")
@@ -833,7 +833,7 @@ function Welcome.Show(after)
         end
     end
     UI.Open({
-        width = Welcome.WIDTH, height = Welcome.HEIGHT, lit = true,
+        width = Welcome.WIDTH, height = Welcome.HEIGHT, lit = true, xRow = true,
         close = Welcome.OnClosed,
         next = Welcome.Next,
         back = Welcome.Back,

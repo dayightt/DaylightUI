@@ -24,7 +24,7 @@ DUI.PatchNotes = {
         { "Auction House", "The Post button grays out while the Auction House is still checking an item's price, so it no longer looks ready to click (any button you can't click looks gray now too)" },
         { "Character window", "Your name and level no longer get cut down to a letter when the window's tabs fill the top: the window grows a little instead" },
         { "Professions", "The filter buttons wrap onto more rows instead of running into the recipe side in longer languages" },
-        { "Setup guide", "The first page's 'First light' label no longer hides under the sunrise banner" },
+        { "Setup guide", "The first page's 'First light' label no longer hides under the sunrise banner, and the close button sits above the banner, so it no longer looks like it only closes the banner" },
         { "Look", "Glowing borders no longer show bright squares in their corners, and the hunter's pet training window no longer sometimes opens with huge black borders and gray rows" },
         { "Chat", "Clicking a Battle.net friend's name in the chat box opens a whisper to them again, and Up and Down in the whisper card and whisper box bring back the lines you sent" },
         { "Tooltip", "A creature you just killed shows its face and level before you loot it, map and bag tooltips no longer flicker in a fight, and party frames keep the Daylight UI tooltip in dungeons" },

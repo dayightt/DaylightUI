@@ -527,7 +527,7 @@ function Installer.Show()
     }
     Installer.pages = {}
     UI.Open({
-        width = UI.SHOW_W, height = UI.SHOW_H, lit = true,
+        width = UI.SHOW_W, height = UI.SHOW_H, lit = true, xRow = true,
         close = Installer.OnClosed,
         next = Installer.Next,
         back = Installer.Back,
