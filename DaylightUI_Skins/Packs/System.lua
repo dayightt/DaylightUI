@@ -12,10 +12,18 @@ local Engine = ns.Engine
 
 
 -- Game menu: its dialog border (a separate frame) and header art go;
--- Kit.Window puts the title in the title row.
-Engine.Window({ key = "gamemenu", pack = "system", frame = "GameMenuFrame", hide = { ".Border" },
-    after = function(Kit, f)
+-- Kit.Window puts the title in the title row. The menu isn't protected and is
+-- often opened mid-fight, so it's dressed in combat too. Its buttons come from a
+-- pool the game fills on OnShow and again on OnEvent while it's open (store and
+-- trial changes), so a button made then is dressed as well.
+local menuEvents = false
+Engine.Window({ key = "gamemenu", pack = "system", frame = "GameMenuFrame", hide = { ".Border" }, combat = true,
+    after = function(Kit, f, again)
         if type(f.Header) == "table" then Kit.Strip(f.Header) end
+        if not menuEvents and again then
+            menuEvents = true
+            f:HookScript("OnEvent", function() again() end)
+        end
     end })
 Engine.Window({ key = "addons", pack = "system", frame = "AddonList", watch = true })
 -- The macro window, dressed quietly like the confirm boxes below. With the

@@ -71,6 +71,20 @@ local function hasCooldowns()
     return type(DUI.OpenCooldownManager) == "function" or type(_G.CooldownViewerSettings) == "table"
 end
 
+-- The game's labels are short, and its menu buttons draw them in its large font
+-- with no width of their own, so a longer one (the Cooldown Manager entry, or
+-- either in another language) ran past the button's ends. Held inside them, it
+-- wraps onto a second line instead. The pool hands the same buttons out again;
+-- a label that fits looks the same with the limit left on.
+local LABEL_INSET = 16
+local function fitLabel(btn)
+    if type(btn) ~= "table" or type(btn.GetFontString) ~= "function" then return end
+    local fs = btn:GetFontString()
+    local w = btn:GetWidth()
+    if type(fs) ~= "table" or type(w) ~= "number" or w <= LABEL_INSET * 2 then return end
+    fs:SetWidth(w - LABEL_INSET * 2)
+end
+
 -- The menu builds its buttons from a list (InitButtons/AddButton) with gaps
 -- between sections. Daylight UI's goes right above AddOns, taking the gap above it so
 -- it heads that section, and the menu lays itself out to fit.
@@ -87,6 +101,8 @@ local function addToMenu(menu)
             openCooldowns()
         end, not ok, why)
     end
+    fitLabel(b)
+    fitLabel(cd)
     if type(b) ~= "table" or type(menu.buttonPool) ~= "table" then return end
     for other in menu.buttonPool:EnumerateActive() do
         if other ~= b and other ~= cd and other:GetText() == ADDONS and type(other.layoutIndex) == "number" then

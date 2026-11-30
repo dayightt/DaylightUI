@@ -168,6 +168,8 @@ end
 --   watch                 rerun over the shown parts whenever one of the
 --                         window's pages is shown, for windows that build lazily
 --   after(Kit, f, again)  custom work; again() reruns the pass next frame
+--   combat                dress it in a fight too: a small window that isn't
+--                         protected and is often opened in one (the game menu)
 -- With again set, only shown parts are visited (hidden pages get theirs when
 -- shown). onPage: see Kit.Auto.
 local function applyWindow(def, Kit, f, again, onPage)
@@ -227,13 +229,22 @@ function Engine.Window(def)
         -- Windows build parts later (pages, tabs, lists), so the shown parts
         -- are revisited each time the window, or a watched page, is shown.
         -- This hook runs after the game's own, so new parts get skinned in the
-        -- same frame and are never seen undressed. Never in combat, at most
-        -- once per frame. A second request in the same frame (e.g. the
+        -- same frame and are never seen undressed. Not in combat (unless the
+        -- skin says combat), at most once per frame. A second request in the same frame (e.g. the
         -- spellbook filling its pages right after opening) schedules one more
         -- pass next frame, but only if Kit.Shape says something changed.
         local ranThisFrame, askedAgain, shape = false, false, nil
-        local function again(ifChanged)
-            if InCombatLockdown and InCombatLockdown() then return end
+        local again
+        -- Opened in a fight: dressed when it ends if it's still open, or it would
+        -- stay plain until it's opened again.
+        local function afterFight()
+            if f:IsShown() then again() end
+        end
+        function again(ifChanged)
+            if InCombatLockdown and InCombatLockdown() and not (def.combat and not f:IsProtected()) then
+                DUI.AfterCombat(afterFight, "skins:again:" .. def.key)
+                return
+            end
             -- Replaced by a Daylight UI window for now: nothing to dress while it's covered.
             if def.skip and def.skip() then return end
             if ranThisFrame then

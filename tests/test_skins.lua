@@ -2301,6 +2301,79 @@ T.test("skins: the game menu's header title goes in the title row", function()
     T.eq(title.__font[1], DaylightUI.Style.FONT, "our font")
 end)
 
+-- The game menu takes its buttons from a pool (MainMenuFrameTemplates.lua),
+-- made the first time the menu needs them: on its OnShow, and again on its
+-- OnEvent (STORE_STATUS_CHANGED, TRIAL_STATUS_UPDATE) while it's open. The
+-- skin's pass waited out any fight, so a menu first opened in combat showed the
+-- game's plain red buttons, as did a button the pool made while it was open.
+local function pooledMenu()
+    local f = window("GameMenuFrame")
+    f.TitleContainer = nil
+    f.Header = CreateFrame("Frame", nil, f)
+    f.Header.Text = f.Header:CreateFontString()
+    local pool, want = {}, 3
+    function f:InitButtons()
+        for i = 1, want do
+            if not pool[i] then
+                pool[i] = button(nil, self)
+                pool[i]:SetSize(200, 36)
+            end
+            pool[i]:GetFontString():SetText("Button " .. i)
+            pool[i]:Show()
+        end
+    end
+    f:SetScript("OnShow", function(self) self:InitButtons() end)
+    f:SetScript("OnEvent", function(self) self:InitButtons() end)
+    f:Hide()
+    return pool, function(n) want = n end
+end
+
+T.test("skins: the game menu's buttons are dressed when it's first opened in a fight", function()
+    local pool
+    login(function() pool = pooledMenu() end)
+    local Kit = stub.skins.Kit
+    T.truthy(Kit.ShellOf(GameMenuFrame), "the menu itself is dressed at login")
+    stub.EnterCombat()
+    GameMenuFrame:Show()
+    stub.RunTimers()
+    T.eq(#pool, 3)
+    for i, b in ipairs(pool) do T.truthy(Kit.ButtonOf(b), "button " .. i .. " in the Daylight look, in the fight") end
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("skins: a game menu button the pool makes while the menu is open gets dressed", function()
+    local pool, setWant
+    login(function() pool, setWant = pooledMenu() end)
+    local Kit = stub.skins.Kit
+    GameMenuFrame:Show()
+    stub.RunTimers()
+    T.truthy(Kit.ButtonOf(pool[3]), "the first ones dressed")
+    setWant(4)
+    GameMenuFrame:GetScript("OnEvent")(GameMenuFrame, "STORE_STATUS_CHANGED")
+    stub.RunTimers()
+    T.truthy(Kit.ButtonOf(pool[4]), "the new one too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Any other window opened in a fight waits for it to end, then is dressed if
+-- it's still open, rather than staying plain until it's opened again.
+T.test("skins: a window opened in a fight is dressed once the fight ends", function()
+    login()
+    local Kit, f = stub.skins.Kit, TradeFrame
+    f:Hide()
+    stub.EnterCombat()
+    local b = button(nil, f)
+    b:SetSize(120, 22)
+    f:Show()
+    stub.RunTimers()
+    T.falsy(Kit.ButtonOf(b), "left alone in the fight")
+    stub.LeaveCombat()
+    stub.RunTimers()
+    T.truthy(Kit.ButtonOf(b), "dressed after it, still open")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The controller's focus glow on the game menu (FrameGlowMixin): its piece
 -- around the dialog header framed nothing once the header was gone, and the
 -- game set the glow's opacity and color only when the setting changed, so after

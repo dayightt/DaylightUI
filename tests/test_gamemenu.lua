@@ -144,6 +144,31 @@ T.test("the Cooldown Manager button is grayed out with the game's reason when it
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game's menu buttons (MainMenuFrameButtonTemplate) are 200 wide with the
+-- game's large font and no width on the label, so "DUI Cooldown Manager" ran
+-- past both ends of its button. Its label is held inside the button's ends.
+T.test("the Daylight UI labels stay inside their buttons", function()
+    stub.Load({ login = false })
+    local menu, active = gameMenu()
+    fakeSettings()
+    local add = menu.AddButton
+    function menu:AddButton(...)
+        local b = add(self, ...)
+        b:SetSize(200, 36)
+        local fs = b:CreateFontString()
+        fs:SetText(b:GetText())
+        function b:GetFontString() return fs end
+        return b
+    end
+    stub.FireEvent("PLAYER_LOGIN")
+    menu:Show()
+    local b = cdmButton(active)
+    local fs = b:GetFontString()
+    local w = fs:GetWidth()
+    T.truthy(w > 0 and w <= 200 - 32, "held inside the button's ends")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("no Cooldown Manager at all: no button", function()
     stub.Load({ login = false })
     local menu, active = gameMenu()
