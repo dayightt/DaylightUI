@@ -2040,3 +2040,32 @@ T.test("craft: without SkillUp Forever, no SkillUp link", function()
     open(ns)
     T.falsy(ns.Spells.row.skillup:IsShown())
 end)
+
+T.test("craft: long chip words (Spanish) wrap to more rows inside the list, and the list starts under them", function()
+    stub.Load({ before = PW.world(), locale = function(L)
+        L["Skill-ups"], L["Have materials"] = "Aumentos de habilidad", "Componentes disponibles"
+        L["Profit"], L["Slot"] = "Beneficio", "Ranura"
+    end })
+    local ns = stub.craft
+    open(ns)
+    local list = page(ns).list
+    list.profit:Show()   -- as with Auction House prices known
+    ns.List.LayoutChips(list)
+    local W = DaylightUI.Widgets
+    local width, lowest = list:GetWidth(), 0
+    for _, key in ipairs({ "skill", "mats", "profit", "slot" }) do
+        local b = list[key]
+        T.truthy(b:IsShown(), key .. " shows")
+        local _, _, _, x, y = b:GetPoint(1)
+        T.truthy(x + b:GetWidth() <= width - ns.List.EDGE, key .. " stays inside the list")
+        lowest = math.max(lowest, -y + W.CHIP_HEIGHT)
+    end
+    T.truthy(lowest > ns.List.CHIPS_Y + W.CHIP_HEIGHT, "they took more than one row")
+    local sf, top = list.stack.scroll, nil
+    for i = 1, sf:GetNumPoints() do
+        local point, _, _, _, y = sf:GetPoint(i)
+        if point == "TOPLEFT" then top = y end
+    end
+    T.truthy(top and -top >= lowest, "the recipes start under the last row of chips")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

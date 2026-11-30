@@ -418,10 +418,9 @@ function List.SearchFor(text)
     List.Search(text)
 end
 
-local function chip(pane, key, text, x)
+local function chip(pane, key, text)
     local b = DUI.Widgets.Chip(pane, text)
     b.FitWidth()
-    b:SetPoint("TOPLEFT", pane, "TOPLEFT", x, -List.CHIPS_Y)
     b:SetScript("OnClick", function(self)
         List.chipOn[key] = not List.chipOn[key]
         self.SetOn(List.chipOn[key])
@@ -459,9 +458,9 @@ function List.Build(pane)
     box:SetPoint("TOPLEFT", pane, "TOPLEFT", List.EDGE, -List.SEARCH_Y)
     box:SetPoint("RIGHT", pane.rarity, "LEFT", -DUI.Widgets.CHIP_GAP, 0)
     pane.search = box
-    pane.skill = chip(pane, "skill", L["Skill-ups"], List.EDGE)
-    pane.mats = chip(pane, "mats", L["Have materials"], List.EDGE + pane.skill:GetWidth() + DUI.Widgets.CHIP_GAP)
-    pane.profit = chip(pane, "profit", L["Profit"], List.EDGE + pane.skill:GetWidth() + pane.mats:GetWidth() + 2 * DUI.Widgets.CHIP_GAP)
+    pane.skill = chip(pane, "skill", L["Skill-ups"])
+    pane.mats = chip(pane, "mats", L["Have materials"])
+    pane.profit = chip(pane, "profit", L["Profit"])
     pane.profit:HookScript("OnEnter", function(self)
         DUI.Widgets.Tooltip(self, L["Profit"], L["Puts the recipes that earn the most first, from the prices the Auction House has shown you."])
     end)
@@ -476,6 +475,7 @@ function List.Build(pane)
     pane.note:SetPoint("CENTER", pane, "CENTER", 0, 0)
     Style.InkText(pane.note, "LABEL")   -- empty-list text
     pane.note:Hide()
+    List.LayoutChips(pane)
     for _, e in ipairs(List.EVENTS) do
         -- Item info arrives (GET_ITEM_INFO_RECEIVED fires for any item, often many in a row):
         -- read once things settle.
@@ -485,27 +485,28 @@ end
 
 -- Slot chip: a menu for one slot or all
 
--- Next to the other chips, or on its own row when it doesn't fit (the list starts
--- lower then).
+-- The chips run left to right and wrap to another row when the next one doesn't
+-- fit the list's width (longer words in other languages, Profit and Slot both
+-- shown); the list starts under the last row.
 function List.LayoutChips(pane)
-    local b = pane.slot
-    local top = List.TOP
-    if b:IsShown() then
-        b.FitWidth()
-        local x = List.EDGE + pane.skill:GetWidth() + pane.mats:GetWidth() + 2 * DUI.Widgets.CHIP_GAP
-        if pane.profit:IsShown() then x = x + pane.profit:GetWidth() + DUI.Widgets.CHIP_GAP end
-        local w = pane:GetWidth()
-        if type(w) ~= "number" or w <= 0 then w = List.W end
-        b:ClearAllPoints()
-        if x + b:GetWidth() <= w - List.EDGE then
-            b:SetPoint("TOPLEFT", pane, "TOPLEFT", x, -List.CHIPS_Y)
-        else
-            b:SetPoint("TOPLEFT", pane, "TOPLEFT", List.EDGE, -(List.CHIPS_Y + DUI.Widgets.CHIP_HEIGHT + DUI.Widgets.CHIP_GAP))
-            top = top + DUI.Widgets.CHIP_HEIGHT + DUI.Widgets.CHIP_GAP
+    local W = DUI.Widgets
+    local w = pane:GetWidth()
+    if type(w) ~= "number" or w <= 0 then w = List.W end
+    local x, row = List.EDGE, 0
+    for _, b in ipairs({ pane.skill, pane.mats, pane.profit, pane.slot }) do
+        if b:IsShown() then
+            b.FitWidth()
+            local bw = b:GetWidth()
+            if x > List.EDGE and x + bw > w - List.EDGE then
+                x, row = List.EDGE, row + 1
+            end
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", pane, "TOPLEFT", x, -(List.CHIPS_Y + row * (W.CHIP_HEIGHT + W.CHIP_GAP)))
+            x = x + bw + W.CHIP_GAP
         end
     end
     local sf = pane.stack.scroll
-    sf:SetPoint("TOPLEFT", pane, "TOPLEFT", Win.Parts.EDGE, -top)
+    sf:SetPoint("TOPLEFT", pane, "TOPLEFT", Win.Parts.EDGE, -(List.TOP + row * (W.CHIP_HEIGHT + W.CHIP_GAP)))
 end
 
 local function paintSlot(pane)
