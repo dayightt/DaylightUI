@@ -311,6 +311,63 @@ T.test("marker pin: untracking its quest clears the pin", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Tracking the pin takes the game's pick off the quest. Untracking the quest then
+-- handed the pick back on release, so the arrow kept pointing at a quest nothing
+-- tracked (ticket: "arrow still showing even though no quests are being tracked").
+T.test("marker pin: untracking its quest leaves nothing for the arrow", function()
+    local ns, _, map = load({ world = { quests = { KILL }, focus = 100 }, questie = DB,
+        settings = { ["nav.marker"] = true, ["nav.arrow"] = true }, before = onMap })
+    ns.Route.Refresh()
+    T.truthy(map.waypoint, "our pin")
+    -- The game: one thing super-tracked at a time, now the pin.
+    QW.state.focus = nil
+    C_QuestLog.RemoveQuestWatch(100)
+    stub.FireEvent("QUEST_WATCH_LIST_CHANGED")
+    stub.RunTimers()
+    stub.RunTickers()
+    T.isnil(map.waypoint, "the pin goes")
+    T.falsy((QW.state.focus or 0) > 0, "the untracked quest isn't picked again")
+    local a = ns.Arrow.Frame()
+    ns.Arrow.Wake()
+    for _ = 1, 20 do stub.RunOnUpdate(a, 0.1) end
+    T.isnil(ns.Arrow.Target(), "the arrow has nothing to point at")
+    T.near(a:GetAlpha(), 0, 0.01, "and fades away")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The client keeps the pin over a relog while the game tracks the pin, not the
+-- quest, so after it the pin's quest was unknown and the pin (and the arrow on
+-- it) stayed for good, even with the quest untracked.
+T.test("marker pin: after a relog, its quest is still known", function()
+    local _, _, map = load({ world = { quests = { KILL }, focus = 100 },
+        settings = { ["nav.marker"] = true }, before = onMap })
+    local pin, saved = map.waypoint, _G.DaylightUIDB
+    T.truthy(pin, "the marker set its pin")
+    local function relog(quest)
+        return load({ world = { quests = { quest } }, questie = DB, saved = saved, waypoint = pin,
+            settings = { ["nav.arrow"] = true },
+            before = function() onMap(); C_SuperTrack.SetSuperTrackedUserWaypoint(true) end })
+    end
+    -- Still tracked: the pin stays and is followed.
+    local ns, _, map2 = relog(KILL)
+    stub.RunTimers()
+    T.truthy(map2.waypoint, "the pin stays")
+    T.eq(ns.Route.quest, 100, "its quest is known again")
+    -- Untracked while logged out: the pin goes, and so does the arrow.
+    local untracked = QW.quest(100, "Wolves", { watched = false,
+        objs = { { text = "Wolf slain", have = 1, need = 5, type = "monster" } } })
+    local ns3, _, map3 = relog(untracked)
+    stub.RunTimers()
+    stub.RunTickers()
+    T.isnil(map3.waypoint, "the pin goes")
+    T.falsy((QW.state.focus or 0) > 0, "nothing picked")
+    local a = ns3.Arrow.Frame()
+    ns3.Arrow.Wake()
+    for _ = 1, 20 do stub.RunOnUpdate(a, 0.1) end
+    T.isnil(ns3.Arrow.Target(), "the arrow has nothing to point at")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("marker pin: nothing picked any more clears the pin", function()
     local ns, _, map = load({ world = { quests = { KILL }, focus = 100 },
         settings = { ["nav.marker"] = true }, before = onMap })

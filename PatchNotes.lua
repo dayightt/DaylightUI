@@ -14,6 +14,7 @@ DUI.PatchNotes = {
     { version = "Unreleased", fixed = {
         { "Character", "Picking or making an equipment set in Daylight UI's character window no longer crashes the game on Mac" },
         { "Flight timer", "The flight timer no longer says you're almost there when you still have minutes to fly" },
+        { "Quests", "The quest arrow and marker no longer keep leading to a quest you've stopped tracking, even after logging back in" },
     } },
     { version = "2.5.2", date = "2026-11-29", summary = "Color a warrior's rage by stance, switch back to the game's quest tracker, and a Social window that does everything the game's own does.", new = {
         { "Unit frames", "Warriors can color their rage bar by stance (Unit Frames > Colors)" },
