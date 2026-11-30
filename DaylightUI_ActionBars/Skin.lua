@@ -416,18 +416,27 @@ function Skin.UpdateKey(btn)
     local parts, hk = Skin.GetParts(btn), btn.HotKey
     if not (parts and parts.key and type(hk) == "table" and hk.GetText) then return end
     local raw = hk:GetText() or ""
-    -- The slow pass asks every 0.2 s, so only re-shorten when the game's text or the
-    -- short-names setting changed (Shorten runs 30+ gsubs).
+    local second = ns.Keys and ns.Keys.second[btn] or nil
+    -- The slow pass asks every 0.2 s, so only re-shorten when the game's text, the
+    -- second key or the short-names setting changed (Shorten runs 30+ gsubs).
     local short = parts.L.shortKeys == true
-    if raw == parts.rawKey and parts.rawShort == short and parts.keyText ~= nil then return end
-    parts.rawKey, parts.rawShort = raw, short
+    if raw == parts.rawKey and second == parts.rawSecond and parts.rawShort == short and parts.keyText ~= nil then return end
+    parts.rawKey, parts.rawSecond, parts.rawShort = raw, second, short
     local text = raw
     if text == (RANGE_INDICATOR or "●") then
         text = ""
     elseif short then
         text = Skin.Shorten(text)
     end
-    if parts.keyText ~= text then
+    -- A second key follows in the label color when both fit on the button, else a plus.
+    if second and text ~= "" then
+        local hex = DUI.Win.Parts.Hex(Style.INK.LABEL)
+        -- A middle dot between them, or a space in a font with no dot (it would draw a box).
+        local dot = Style.HasDot(parts.key:GetFont()) and "\194\183" or " "
+        parts.key:SetText(text .. hex .. dot .. (short and Skin.Shorten(second) or second) .. "|r")
+        if parts.key:GetStringWidth() > btn:GetWidth() - 4 then parts.key:SetText(text .. hex .. "+|r") end
+        parts.keyText = parts.key:GetText()
+    elseif parts.keyText ~= text then
         parts.keyText = text
         parts.key:SetText(text)
     end

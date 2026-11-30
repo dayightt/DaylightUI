@@ -239,7 +239,7 @@ local DISPLAY = {
     -- tech
     { "blackops", "Black Ops One", "BlackOpsOne", true, cyrillic = "russo" },
     { "audiowide", "Audiowide", "Audiowide", cyrillic = "russo" },
-    { "orbitron", "Orbitron", "Orbitron-Black", cyrillic = "russo" },
+    { "orbitron", "Orbitron", "Orbitron-Black", cyrillic = "russo", noDot = true },
     { "chakra", "Chakra Petch", "ChakraPetch-Bold", cyrillic = "russo" },
     { "rubikmono", "Rubik Mono", "RubikMonoOne", true, cyrillic = true },
     -- Azeroth (none of the bundled fonts with Russian letters is close: the game's own is)
@@ -278,12 +278,21 @@ local DISPLAY = {
 Style.FONT_PICKS = { "expressway", "ptsans", "archivo", "barlow", "fira", "poppins", "lato", "russo", "game", "arialn" }
 Style.FONT_ORDER = { "expressway", "ptsans", "archivo", "barlow", "fira", "poppins", "lato", "inter", "atkinson", "russo" }
 for _, d in ipairs(DISPLAY) do
-    Style.FONTS[d[1]] = { label = d[2], file = FONTS .. d[3] .. ".ttf", display = d[4], cyrillic = d.cyrillic }
+    Style.FONTS[d[1]] = { label = d[2], file = FONTS .. d[3] .. ".ttf", display = d[4], cyrillic = d.cyrillic, noDot = d.noDot }
     Style.FONT_ORDER[#Style.FONT_ORDER + 1] = d[1]
 end
 Style.FONT_ORDER[#Style.FONT_ORDER + 1] = "game"
 Style.FONT_ORDER[#Style.FONT_ORDER + 1] = "arialn"
 Style.FONT = Style.FONTS.expressway.file
+
+-- Whether a font file draws the middle dot (a font marked noDot draws a box for it).
+-- Fonts that aren't Daylight UI's are taken to have it.
+function Style.HasDot(file)
+    for _, f in pairs(Style.FONTS) do
+        if f.file == file then return f.noDot ~= true end
+    end
+    return true
+end
 
 -- Clients whose own text is in the Russian alphabet.
 Style.CYRILLIC_LOCALES = { ruRU = true }

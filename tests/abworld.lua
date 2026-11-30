@@ -297,6 +297,7 @@ function M.newWorld(opts)
     M.lastSaved = saved
     stub.secure = true
     stub.bindings = opts.bindings or {}
+    stub.savedBindings = nil
     -- The player's class (only a shaman has the totem bar).
     if opts.class then stub.units.player = { name = "Tester", class = opts.class } end
     _G.DaylightUIDB = { modules = { ActionBars = opts.ab or {} }, positions = opts.positions or {} }

@@ -3088,7 +3088,51 @@ _G.GetBindingAction = function(key)
 end
 _G.GetBindingText = function(key) return key end
 _G.GetCurrentBindingSet = function() return 1 end
-_G.SaveBindings = function() end
+-- The client's: a key belongs to one command at a time, a command keeps its keys
+-- in the order they were bound (the game's KeybindListener relies on that), and
+-- nil unbinds the key. Refused in combat. Nothing lasts until SaveBindings;
+-- LoadBindings takes the last saved set back (Quick Keybind's Cancel).
+_G.SetBinding = function(key, cmd)
+    blockedInCombat("SetBinding")
+    for c, keys in pairs(stub.bindings) do
+        for i = #keys, 1, -1 do if keys[i] == key then table.remove(keys, i) end end
+        if #keys == 0 then stub.bindings[c] = nil end
+    end
+    if cmd then
+        stub.bindings[cmd] = stub.bindings[cmd] or {}
+        table.insert(stub.bindings[cmd], key)
+    end
+    return true
+end
+local function copyBindings(from)
+    local out = {}
+    for c, keys in pairs(from or {}) do out[c] = { unpack(keys) } end
+    return out
+end
+_G.SaveBindings = function() stub.savedBindings = copyBindings(stub.bindings) end
+_G.LoadBindings = function() stub.bindings = copyBindings(stub.savedBindings or stub.bindings) end
+_G.IsMetaKeyDown = function() return stub.meta == true end
+-- From the game's Blizzard_SharedXML/BindingUtil.lua, line for line.
+do
+    local metaKeys = { LALT = 1, RALT = 2, LCTRL = 3, RCTRL = 4, LSHIFT = 5, RSHIFT = 6, LMETA = 7, RMETA = 8,
+                       ALT = 9, CTRL = 10, SHIFT = 11, META = 12 }
+    local ignoredKeys = { UNKNOWN = true, BUTTON1 = true, BUTTON2 = true }
+    local mouse = { LeftButton = "BUTTON1", RightButton = "BUTTON2", MiddleButton = "BUTTON3" }
+    for i = 1, 31 do mouse["Button" .. i] = "BUTTON" .. i end
+    _G.GetConvertedKeyOrButton = function(k) return mouse[k] or k end
+    _G.IsMetaKey = function(k) return metaKeys[k] ~= nil end
+    _G.IsKeyPressIgnoredForBinding = function(k) return IsMetaKey(k) or ignoredKeys[k] == true end
+    _G.CreateKeyChordStringUsingMetaKeyState = function(key)
+        local chord = {}
+        if IsAltKeyDown() then table.insert(chord, "ALT") end
+        if IsControlKeyDown() then table.insert(chord, "CTRL") end
+        if IsShiftKeyDown() then table.insert(chord, "SHIFT") end
+        if IsMetaKeyDown() then table.insert(chord, "META") end
+        if not IsMetaKey(key) then table.insert(chord, key) end
+        return table.concat(chord, "-")
+    end
+    _G.GetBindingName = function(binding) return _G["BINDING_NAME_" .. tostring(binding)] or binding end
+end
 -- The game's own Settings rows set these (ModifiedClickSettingMixin).
 stub.modifiedClicks = {}
 _G.GetModifiedClick = function(action) return stub.modifiedClicks[action] or "NONE" end

@@ -28,6 +28,7 @@ DUI.PatchNotes = {
     }, new = {
         { "Personal display", "Druids see their mana as a thin strip on the personal display while in cat or bear form" },
         { "Nameplates", "Tanks: a mob another tank is holding turns teal instead of yellow, so you can tell it from a loose add (Nameplates > Threat)" },
+        { "Action bars", "Give a button a second key: open Bind keys (/kb), pick Key 2 and press a key over the button. Buttons show both keys" },
         { "Cooldown Manager", "A buff someone else put on you, like Battle Shout or Mark of the Wild, set to hide while it's up no longer shows again as soon as a fight starts" },
     } },
     { version = "2.5.2", date = "2026-11-29", summary = "Color a warrior's rage by stance, switch back to the game's quest tracker, and a Social window that does everything the game's own does.", new = {

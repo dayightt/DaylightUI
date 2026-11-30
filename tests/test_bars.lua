@@ -2204,6 +2204,115 @@ T.test("keys: Quick Keybind mode: our buttons bind instead of casting, then cast
     T.eq(b.commandName, "ACTIONBUTTON2", "the command Quick Keybind binds")
 end)
 
+-- Fresh bindings each test: SetBinding changes the table in place.
+local function twoKeys()
+    return { ACTIONBUTTON1 = { "1" }, MULTIACTIONBAR1BUTTON2 = { "SHIFT-2" }, ACTIONBUTTON4 = { "4", "F" } }
+end
+local function press(key)
+    local f = AB().Keys.capture
+    T.truthy(f and f:IsKeyboardEnabled(), "the key is caught over the button")
+    f:GetScript("OnKeyDown")(f, key)
+end
+local function hover(b)
+    b:GetScript("OnEnter")(b)
+end
+
+T.test("keys: a button with two keys shows both, the second one dimmer", function()
+    login({ bindings = twoKeys() })
+    local text = keyText(btn("main", 4))
+    T.truthy(string.find(text, "^4"), "the first key first: " .. text)
+    T.truthy(string.find(text, "F", 2, true), "then the second: " .. text)
+    T.truthy(string.find(text, "|c", 1, true), "the second in a dimmer color")
+    T.eq(keyText(btn("main", 1)), "1", "one key: just that key")
+end)
+
+T.test("keys: two keys too wide for the button show the first and a plus", function()
+    local b = twoKeys()
+    b.ACTIONBUTTON1 = { "CTRL-SHIFT-F12", "ALT-SHIFT-MOUSEWHEELUP" }
+    login({ bindings = b })
+    DaylightUI:Set("ActionBars", "look.shortKeys", false)
+    stub.FireEvent("UPDATE_BINDINGS")
+    local text = keyText(btn("main", 1))
+    T.truthy(string.find(text, "^CTRL%-SHIFT%-F12"), text)
+    T.truthy(string.find(text, "+", 1, true), "a plus for the second: " .. text)
+    T.falsy(string.find(text, "MOUSEWHEEL", 1, true), text)
+end)
+
+T.test("keys: Quick Keybind's Key 2 binds a second key and keeps the first", function()
+    login({ bindings = twoKeys() })
+    local K = AB().Keys
+    QuickKeybindFrame:Show()
+    stub.RunTimers()
+    T.truthy(K.strip and K.strip:IsShown(), "the Key 1 / Key 2 chips show with the mode")
+    T.eq(K.slot, 1, "Key 1 at first, the game's own")
+    local b = btn("main", 1)
+    hover(b)
+    T.falsy(K.capture and K.capture:IsKeyboardEnabled(), "on Key 1 the game takes the key")
+    K.chips[2]:Click("LeftButton")
+    T.eq(K.slot, 2)
+    hover(b)
+    press("Q")
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "Q" }, "second key added, first kept")
+    T.truthy(string.find(keyText(b), "Q", 1, true), "the button shows it")
+    press("E")
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "E" }, "a new second key replaces the old")
+    stub.shift = true
+    press("LSHIFT")
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "E" }, "Shift alone binds nothing")
+    press("R")
+    stub.shift = false
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "SHIFT-R" }, "with Shift held")
+    -- A key another button had moves here, as in the game's own Quick Keybind.
+    stub.shift = true
+    press("2")
+    stub.shift = false
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "SHIFT-2" })
+    T.isnil(stub.bindings.MULTIACTIONBAR1BUTTON2, "taken from bar 2's button")
+    T.truthy(string.find(K.status:GetText() or "", "MULTIACTIONBAR1BUTTON2", 1, true), "and the strip says from where")
+    -- Mouse buttons too, but not the left and right ones.
+    b:Click("MiddleButton")
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "BUTTON3" })
+    b:Click("LeftButton")
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "BUTTON3" }, "a left click binds nothing")
+    press("ESCAPE")
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1" }, "Escape clears the second key only")
+    -- A button with no first key: the key becomes its only one.
+    hover(btn("main", 2))
+    press("Z")
+    T.deq(stub.bindings.ACTIONBUTTON2, { "Z" })
+    btn("main", 2):GetScript("OnLeave")(btn("main", 2))
+    T.falsy(K.capture:IsKeyboardEnabled(), "off the buttons, keys are the game's again")
+    K.chips[1]:Click("LeftButton")
+    b:Click("Button4")
+    T.eq(stub.quickClicks[#stub.quickClicks][2], "Button4", "Key 1: the game's binding again")
+    QuickKeybindFrame:Hide()
+    stub.RunTimers()
+    T.falsy(K.strip:IsShown(), "the chips go with the mode")
+    QuickKeybindFrame:Show()
+    stub.RunTimers()
+    T.eq(K.slot, 1, "a new visit starts on Key 1")
+    QuickKeybindFrame:Hide()
+    stub.RunTimers()
+    noBlocked()
+end)
+
+T.test("keys: Key 2 never binds in a fight", function()
+    login({ bindings = twoKeys() })
+    local K = AB().Keys
+    QuickKeybindFrame:Show()
+    stub.RunTimers()
+    K.chips[2]:Click("LeftButton")
+    hover(btn("main", 1))
+    stub.EnterCombat()
+    local f = K.capture
+    if f:IsKeyboardEnabled() then f:GetScript("OnKeyDown")(f, "Q") end
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1" })
+    noBlocked()
+    stub.LeaveCombat()
+    QuickKeybindFrame:Hide()
+    stub.RunTimers()
+end)
+
 T.test("keys: Quick Keybind lifts our bars above the game's frames, then puts them back", function()
     login({ bindings = BINDINGS })
     holder("main"):SetFrameStrata("MEDIUM")     -- the real client always has one

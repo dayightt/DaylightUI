@@ -15,8 +15,12 @@ Keys.POLL = 0.1              -- how often a held key is rechecked (in case of a 
 
 local function buttons() return ns.Buttons.All() end
 
+-- A button's second key's text, for the skin's label (Skin.UpdateKey).
+Keys.second = setmetatable({}, { __mode = "k" })
+
 -- Copies the game's keybind text onto each button. The skin's label shows it
--- (shortened, and blank for the game's range dot when unbound).
+-- (shortened, and blank for the game's range dot when unbound), and a second
+-- key after it.
 function Keys.UpdateText()
     for _, btn in ipairs(buttons()) do
         local hk = btn.HotKey
@@ -24,12 +28,13 @@ function Keys.UpdateText()
             -- The game's template hides this text itself when it thinks there's
             -- no key. Daylight UI's buttons never get that update, so show it.
             hk:Show()
-            local key = GetBindingKey(btn.commandName)
+            local key, key2 = GetBindingKey(btn.commandName)
             if type(key) == "string" then
                 hk:SetText(GetBindingText(key, true))
             else
                 hk:SetText(RANGE_INDICATOR or "●")
             end
+            Keys.second[btn] = type(key) == "string" and type(key2) == "string" and GetBindingText(key2, true) or nil
             if ns.Skin and ns.Skin.UpdateKey then ns.Skin.UpdateKey(btn) end
         end
     end
@@ -388,6 +393,166 @@ function Keys.QuickMode(on)
         if btn.DoModeChange then btn:DoModeChange(Keys.quick) end
         if Keys.quick then btn:SetAttribute("type", nil) else btn:SetAttribute("type", "action") end
     end
+    -- Each visit starts on Key 1, the game's own.
+    Keys.ShowStrip(Keys.quick)
+end
+
+-- Key 2. The game's Quick Keybind always binds a button's first key (it listens
+-- on slot 1 only). With Key 2 picked, Daylight UI catches the key over its own
+-- buttons and binds the second the way the game's KeybindListener binds a slot
+-- (ProcessInput, RebindKeysInOrder), leaving the first alone. Nothing is saved
+-- here: the mode's Okay saves it with the rest and its Cancel takes it back.
+Keys.slot = 1
+
+-- Binds input (a key, or a mouse button's name) as cmd's second key. Returns
+-- whether it was used, so a key that wasn't goes on to the game's frame.
+function Keys.BindSecond(cmd, input)
+    if InCombatLockdown() or type(cmd) ~= "string" or type(input) ~= "string" then return false end
+    local k1, k2 = GetBindingKey(cmd)
+    if input == "ESCAPE" then
+        if type(k2) == "string" then SetBinding(k2, nil) end
+        Keys.Say(nil)
+        Keys.UpdateText()
+        return true
+    end
+    local key = GetConvertedKeyOrButton(input)
+    if IsKeyPressIgnoredForBinding(key) then return false end
+    local chord = CreateKeyChordStringUsingMetaKeyState(key)
+    if chord == k1 or chord == k2 then return true end
+    -- The key leaves whatever had it (the game's UnbindKey), then the keys go back
+    -- in order with the new one second.
+    local before = GetBindingAction(chord)
+    if type(k1) == "string" then SetBinding(k1, nil) end
+    if type(k2) == "string" then SetBinding(k2, nil) end
+    SetBinding(chord, nil)
+    if type(k1) == "string" then SetBinding(k1, cmd) end
+    SetBinding(chord, cmd)
+    if type(before) == "string" and before ~= "" and before ~= cmd then
+        Keys.Say(DUI.L["%s was taken from %s."]:format(GetBindingText(chord), GetBindingName(before)))
+    else
+        Keys.Say(nil)
+    end
+    Keys.UpdateText()
+    return true
+end
+
+-- The strip's one line: what the last key did, or nothing.
+function Keys.Say(text)
+    local fs = Keys.status
+    if not fs then return end
+    fs:SetText(text or "")
+    Keys.LayoutStrip()
+end
+
+-- The frame that catches keys over a button while Key 2 is picked, above the
+-- game's Quick Keybind frame so the key never reaches it.
+function Keys.Capture()
+    if Keys.capture then return Keys.capture end
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:Hide()
+    f:SetScript("OnKeyDown", function(self, key)
+        local used = Keys.hover and DUI.SafeCall(Keys.BindSecond, Keys.hover.commandName, key)
+        if not InCombatLockdown() then self:SetPropagateKeyboardInput(not used) end
+    end)
+    Keys.capture = f
+    return f
+end
+
+-- Keys are caught only over one of Daylight UI's buttons, on Key 2, out of a fight.
+function Keys.UpdateCapture()
+    if InCombatLockdown() then return end
+    local on = (Keys.quick and Keys.slot == 2 and Keys.hover) and true or false
+    if not Keys.capture and not on then return end
+    local f = Keys.Capture()
+    f:SetShown(on)
+    f:EnableKeyboard(on)
+end
+
+function Keys.Hover(btn, on)
+    if on then Keys.hover = btn elseif Keys.hover == btn then Keys.hover = nil end
+    Keys.UpdateCapture()
+end
+
+function Keys.PickSlot(slot)
+    Keys.slot = slot == 2 and 2 or 1
+    if Keys.chips then
+        for i, chip in ipairs(Keys.chips) do chip.SetOn(i == Keys.slot) end
+    end
+    Keys.Say(nil)
+    Keys.UpdateCapture()
+end
+
+-- The Key 1 / Key 2 chips, under the game's Quick Keybind frame while it's open,
+-- with one line under them when a key was taken from somewhere else.
+Keys.STRIP_PAD = 8
+function Keys.LayoutStrip()
+    local strip, W = Keys.strip, DUI.Widgets
+    if not strip then return end
+    local pad = Keys.STRIP_PAD
+    local row = 0
+    for _, chip in ipairs(Keys.chips) do
+        chip.FitWidth()
+        row = row + chip:GetWidth()
+    end
+    row = row + W.CHIP_GAP * (#Keys.chips - 1)
+    local w, h = row + pad * 2, pad * 2 + W.CHIP_HEIGHT
+    local said = (Keys.status:GetText() or "") ~= ""
+    Keys.status:SetShown(said)
+    if said then
+        w = math.max(w, Keys.status:GetStringWidth() + pad * 2)
+        h = h + pad + Keys.status:GetStringHeight()
+        Keys.status:ClearAllPoints()
+        Keys.status:SetPoint("TOP", strip, "TOP", 0, -(pad * 2 + W.CHIP_HEIGHT))
+    end
+    strip:SetSize(w, h)
+    local x = (w - row) / 2
+    for _, chip in ipairs(Keys.chips) do
+        chip:ClearAllPoints()
+        chip:SetPoint("TOPLEFT", strip, "TOPLEFT", x, -pad)
+        x = x + chip:GetWidth() + W.CHIP_GAP
+    end
+end
+
+function Keys.Strip()
+    if Keys.strip then return Keys.strip end
+    local W, Style = DUI.Widgets, DUI.Style
+    local strip = CreateFrame("Frame", nil, UIParent)
+    strip:SetFrameStrata("DIALOG")
+    strip:EnableMouse(true)
+    Style.Shell(strip, { window = true })
+    Keys.chips = {}
+    for i, label in ipairs({ KEY1 or DUI.L["Key 1"], KEY2 or DUI.L["Key 2"] }) do
+        local chip = W.Chip(strip, label)
+        chip:SetScript("OnClick", function() Keys.PickSlot(i) end)
+        Keys.chips[i] = chip
+    end
+    Keys.status = Style.Text(strip, Style.SIZE.small, "CENTER")
+    Style.InkText(Keys.status, "LABEL")
+    strip:Hide()
+    Keys.strip = strip
+    return strip
+end
+
+function Keys.ShowStrip(on)
+    Keys.slot = 1
+    if not on then
+        Keys.hover = nil
+        if Keys.strip then Keys.strip:Hide() end
+        Keys.UpdateCapture()
+        return
+    end
+    local strip = Keys.Strip()
+    Keys.PickSlot(1)
+    strip:ClearAllPoints()
+    local q = _G.QuickKeybindFrame
+    if type(q) == "table" and q.GetBottom then
+        strip:SetPoint("TOP", q, "BOTTOM", 0, -8)
+    else
+        strip:SetPoint("TOP", UIParent, "TOP", 0, -200)
+    end
+    strip:Show()
+    DUI.Motion.Appear(strip)
 end
 
 -- The Action Bars page's Bind keys button opens the game's Quick Keybind mode the
@@ -456,8 +621,12 @@ function Keys.Wire()
     directions()
     for _, btn in ipairs(buttons()) do
         btn:HookScript("OnClick", function(self, button)
-            if Keys.quick and self.QuickKeybindButtonOnClick then self:QuickKeybindButtonOnClick(button) end
+            if not Keys.quick then return end
+            if Keys.slot == 2 then DUI.SafeCall(Keys.BindSecond, self.commandName, button)
+            elseif self.QuickKeybindButtonOnClick then self:QuickKeybindButtonOnClick(button) end
         end)
+        btn:HookScript("OnEnter", function(self) if Keys.quick then Keys.Hover(self, true) end end)
+        btn:HookScript("OnLeave", function(self) if Keys.quick then Keys.Hover(self, false) end end)
     end
     local q = _G.QuickKeybindFrame
     if type(q) == "table" and q.HookScript then
