@@ -8,9 +8,7 @@
 -- "*|<piece>" for one piece in every case -> why.
 -- Emptied at each release, when tests/release_snapshot.lua writes the new snapshot.
 return {
-    values = {
-        ["UnitFrames.druid.enabled"] = "The druid form bars came on for every druid in 2.5 without being asked for: they go back off, and druids who want them turn them on.",
-    },
+    values = {},
     frames = {},
     plates = {},
 }
