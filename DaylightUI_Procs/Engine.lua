@@ -123,9 +123,9 @@ end
 -- Overpower outside Battle Stance: the target's dodge opens a 5 s window, kept
 -- as a hidden buff on you that can't be read in a fight, and the game says the
 -- spell can't be used outside Battle Stance, so it never lit up for a warrior
--- who'd swap stances to use it. UNIT_COMBAT's action stays plain, so a dodge
--- by the target opens the window here. It can't tell whose attack was dodged,
--- so in Battle Stance the game's own answer stands.
+-- who'd swap stances to use it. So your target's dodge of your own attack
+-- (DUI.Dodges) opens the window here. In Battle Stance the game's own answer
+-- stands.
 local BATTLE_STANCE = 2457
 local dodgedAt = nil
 
@@ -639,15 +639,16 @@ local function onCast(_, unit, _, spellID)
     soon()
 end
 
--- The target dodged: only a warrior watching Overpower cares.
-local function onTargetHit(_, unit, action)
-    if not started or isSecret(action) or action ~= "DODGE" then return end
+-- The target dodged your attack (DUI.Dodges tells yours from a teammate's):
+-- only a warrior watching Overpower cares.
+local function onTargetDodged(now)
+    if not started then return end
     local any = false
     for _, p in ipairs(ns.Data.Mine()) do
         if p.afterDodge and state[p.key] then any = true end
     end
     if not any then return end
-    dodgedAt = GetTime()
+    dodgedAt = now or GetTime()
     soon()
 end
 
@@ -673,7 +674,10 @@ function Engine.Start(mod)
     -- The proc's buff landing out of a fight, when nothing polls.
     DUI.RegisterUnitEvent("UNIT_AURA", soon, "player")
     DUI.RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", onCast, "player")
-    DUI.RegisterUnitEvent("UNIT_COMBAT", onTargetHit, "target")
+    for _, p in ipairs(ns.Data.Mine()) do
+        if p.afterDodge then DUI.Dodges.Watch() end
+    end
+    DUI.On("TargetDodgedYou", onTargetDodged)
     DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_SHOW", onOverlay)
     DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_HIDE", onOverlay)
     DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", onCooldowns)

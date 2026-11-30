@@ -43,6 +43,7 @@ Health.lua
 Weapons.lua
 Threat.lua
 Interrupt.lua
+Dodges.lua
 Spots.lua
 Dots.lua
 DotsDraw.lua
