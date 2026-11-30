@@ -128,8 +128,9 @@ end
 BarFx.DaybreakLight = lightOf
 
 local function paint(s, p, lo, hi, alpha)
-    -- The bar's own colors unknown (secret): the plain bar shows until they are.
-    if not hi then return false end
+    -- The bar's own colors unknown (secret, as on a health bar colored by its
+    -- health): the accent's light, like Comet, so the bar still moves.
+    hi = BarFx.LightOf(hi)
     local fill = s.bar:GetStatusBarTexture()
     for _, t in ipairs(p.layers) do Style.SameMasks(t, fill, true) end
     local r, g, b = lightOf(hi)

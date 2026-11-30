@@ -23,6 +23,7 @@ DUI.PatchNotes = {
         { "Borders", "With thin heavy borders, the top edge of windows and panels shows your accent or gradient color like the other sides" },
         { "Auction House", "The Post button grays out while the Auction House is still checking an item's price, so it no longer looks ready to click (any button you can't click looks gray now too)" },
         { "Unit frames", "Your player frame counts down the PvP flag's timer under the PvP icon, like the game's own frame" },
+        { "Bar animation", "Slosh, Molten, Cinders and Daybreak also play on health bars colored by their health, and turning motion off with the options open no longer errors" },
         { "Druid bars", "Shifting forms with the druid form bars on no longer makes the game stutter for a moment" },
         { "DoT timers", "DoT predictions on health bars work on French game clients" },
         { "Controller", "Pressing Y on a zone name in the map's quest list opens a working Track all / Untrack all menu" },

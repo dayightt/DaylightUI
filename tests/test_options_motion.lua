@@ -325,3 +325,23 @@ T.test("options motion: the page refreshed again mid-fold lets the rows finish f
     T.falsy(kid:IsShown())
     T.eq(kid:GetAlpha(), 1, "its own alpha back for next time")
 end)
+
+-- A NEW badge's pulse chains one tween into the next. With motion turned off
+-- mid-pulse a tween ends inside its own call, so the chain recursed until the
+-- client stopped it ("C stack overflow" from Nav.lua).
+T.test("options motion: a NEW badge's pulse stops cleanly when motion goes off", function()
+    local DUI = stub.Load({ module = true })
+    local owner = CreateFrame("Frame", nil, UIParent)
+    owner:SetSize(10, 10)
+    owner:Show()
+    local tex = owner:CreateTexture()
+    local pulse = DUI.OptionsNav.Pulse(owner, tex)
+    pulse:Play()
+    settle(0.1)
+    T.truthy(tex:GetAlpha() < 1, "pulsing")
+    DUI:Set("general", "motion", false)
+    settle(10)
+    T.eq(tex:GetAlpha(), 1, "rests at full")
+    T.truthy(pulse:IsPlaying(), "still marked as playing, for when motion comes back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

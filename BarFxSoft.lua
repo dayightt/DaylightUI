@@ -353,8 +353,9 @@ BarFx.Add("slosh", function() return L["Slosh"] end, {
         playing(s, p, on)
     end,
     paint = function(s, p, lo, hi, alpha)
-        -- A fill whose colors are secret keeps its plain look.
-        if not hi then return false end
+        -- A fill whose colors are secret (a health bar colored by its health)
+        -- takes the accent's light, like Comet: these layers only light it.
+        hi = BarFx.LightOf(hi)
         Style.SpareMask(s.bar:GetStatusBarTexture(), p.cut)
         masks(s, p)
         p.alpha = alpha
@@ -410,7 +411,7 @@ BarFx.Add("molten", function() return L["Molten"] end, {
     end,
     show = playing,
     paint = function(s, p, lo, hi, alpha)
-        if not hi then return false end
+        hi = BarFx.LightOf(hi)
         masks(s, p)
         local hot = hotOf(hi)
         p.alpha = alpha
@@ -464,7 +465,7 @@ BarFx.Add("cinders", function() return L["Cinders"] end, {
     end,
     show = playing,
     paint = function(s, p, lo, hi, alpha)
-        if not hi then return false end
+        hi = BarFx.LightOf(hi)
         masks(s, p)
         local hot = hotOf(hi)
         p.alpha = alpha

@@ -136,14 +136,18 @@ T.test("Cinders brightens on a hit, swells on a heal, then lets Lua rest", funct
     T.isnil(DUI.Motion.Driver().__scripts.OnUpdate, "then no Lua runs")
 end)
 
-T.test("the soft styles show nothing on a fill whose colors are secret", function()
+-- A health bar colored by its health has secret colors all the time, in and
+-- out of a fight: the soft styles light it in the accent instead of leaving
+-- every health bar still while the power bars move.
+T.test("the soft styles still play on a fill whose colors are secret", function()
     for _, key in ipairs({ "cinders", "molten", "slosh" }) do
         local DUI, bar, _, read = setup({ style = key })
         DUI.BarFx.Track(bar, "health", nil, "player", nil, read)
         T.truthy(#lights(bar) > 0, key .. ": shows with plain colors")
         local s = stub.Secret(0.5)
         DUI.Style.NoteFillRGB(bar:GetStatusBarTexture(), s, s, s)
-        T.eq(#lights(bar), 0, key .. ": the plain fill stays")
+        T.truthy(#lights(bar) > 0, key .. ": still shows with secret colors")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     end
 end)
 
@@ -561,10 +565,10 @@ T.test("Slosh cuts the fill above the water, so the bar's empty part shows there
     cfg.style = "slosh"
     BarFx.Apply(bar)
     T.truthy(cutOn(fill, BarFx.CUT), "back with Slosh")
-    -- Secret colors keep the plain fill, whole.
+    -- Secret colors (a health bar colored by its health): Slosh stays on.
     local sv = stub.Secret(0.5)
     DUI.Style.NoteFillRGB(fill, sv, sv, sv)
-    T.isnil(cutOn(fill, BarFx.CUT), "a plain fill stays whole")
+    T.truthy(cutOn(fill, BarFx.CUT), "still Slosh with secret colors")
 end)
 
 -- The bar's own shape comes first: a fill cut at both ends keeps them, and

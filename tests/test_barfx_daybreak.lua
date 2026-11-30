@@ -429,14 +429,12 @@ T.test("Disabling or reloading Daybreak leaves only the intended idle motion", f
     DUI.BarFx.Refresh()
     T.truthy(idle:IsShown() and anim:IsPlaying(), "motion on: back")
     T.falsy(react:IsShown(), "with no old reaction")
-    -- Colors the game keeps secret: the plain bar, then back on a usable pair.
+    -- Colors the game keeps secret: the accent's light, then back on a usable pair.
     hit()
     local fill = bar:GetStatusBarTexture()
     DUI.Style.NoteFillRGB(fill, nil)
     DUI.BarFx.Painted(fill)
-    if DUI.BarFx.Colors({ bar = bar, cfg = read }) == nil then
-        T.falsy(idle:IsShown() or react:IsShown(), "unknown colors: hidden")
-    end
+    T.truthy(idle:IsShown() and anim:IsPlaying(), "unknown colors: still lit")
     DUI.Gradients.PaintUnit(bar, "player")
     T.truthy(idle:IsShown() and anim:IsPlaying(), "known again: back")
     -- A loading screen: the client leaves a group "playing" that never moves.
