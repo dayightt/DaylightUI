@@ -2571,7 +2571,7 @@ end)
 
 -- Group moves: a right-click on a group's heading at the bank sends the group
 -- to the other side, behind a bag switch that starts off.
-local GROUP_MOVE_LABEL = "Right-click a heading to move its group"
+local GROUP_MOVE_LABEL = "Move groups by right-click"
 
 -- The row on the Bags page with this label, and the row above it.
 local function bagsRow(label)
