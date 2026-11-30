@@ -171,7 +171,10 @@ local function settle(btn)
     if not parts or not parts.from then return end
     local db = ns.db or {}
     local open = btn:GetButtonState() == "PUSHED"
-    local hover = btn:IsMouseOver()
+    -- Hovered as the game's enter and leave scripts last said. The mouse can still be
+    -- inside a button's rectangle when it leaves for a neighbor (they share an edge),
+    -- so IsMouseOver alone would leave it lit; it only rules a stale enter out.
+    local hover = parts.hover == true and btn:IsMouseOver()
     parts.locked = not btn:IsEnabled()
     -- An open window shows as a lit border, a line under the icon, or both.
     local mark = db.microOpenMark or "border"
@@ -354,8 +357,8 @@ function Menus.SkinMicro(btn, name)
 
     if btn.HookScript then
         local function now() settle(btn) end
-        btn:HookScript("OnEnter", now)
-        btn:HookScript("OnLeave", now)
+        btn:HookScript("OnEnter", function() parts.hover = true; settle(btn) end)
+        btn:HookScript("OnLeave", function() parts.hover = false; settle(btn) end)
         btn:HookScript("OnEnable", now)
         btn:HookScript("OnDisable", now)
         btn:HookScript("OnMouseDown", function()
