@@ -171,6 +171,41 @@ local function fontInput(eb)
     for _, key in ipairs(INPUT_TEXTS) do inputFont(eb[key]) end
 end
 
+-- The label the game writes before the typed text ("[1. General - Zone]: ") gets
+-- the channel's short tag, like the lines. The game rewrites it whenever the box
+-- opens or changes channel, so it's checked while typing; the typed text then
+-- starts after the shorter label (the game's inset minus the width saved).
+-- Only the label's and box's own methods are called: nothing written on them.
+local shortHeader = setmetatable({}, { __mode = "k" }) -- the label Daylight UI last wrote, per box
+local function plain(...)
+    for i = 1, select("#", ...) do
+        local v = select(i, ...)
+        if type(v) ~= "number" or secret(v) then return false end
+    end
+    return true
+end
+function Chat.ShortHeader(eb, typing)
+    if not typing then return end
+    local header, suffix = eb.header, eb.headerSuffix
+    if type(header) ~= "table" or not header.GetText then return end
+    local text = header:GetText()
+    if text == nil or secret(text) or text == shortHeader[eb] then return end
+    local short = ns.Tags.Header(text)
+    if not short or ns.Tags.Protected() then return end
+    local suffixShown = type(suffix) == "table" and suffix.IsShown and suffix:IsShown()
+    if secret(suffixShown) then return end
+    local before = suffixShown and header:GetWidth() + suffix:GetWidth() or header:GetStringWidth()
+    local left, right, top, bottom = eb:GetTextInsets()
+    if not plain(before, left, right, top, bottom) then return end
+    header:SetWidth(0)
+    header:SetText(short)
+    if suffixShown then suffix:Hide() end
+    shortHeader[eb] = short
+    local after = header:GetStringWidth()
+    if not plain(after) then return end
+    eb:SetTextInsets(math.max(0, left - before + after), right, top, bottom)
+end
+
 -- The chat windows, in one list rebuilt on every call (the watcher asks a few
 -- times a second). Read it, don't keep it.
 local frameList = {}
@@ -1231,6 +1266,7 @@ function Chat.Input(dt)
             eb:EnableMouse(typing)
         end
         ns.Feel.InputColor(eb, typing)
+        Chat.ShortHeader(eb, typing)
     end
     if ns.Box.On() then ns.Box.Typing(any) end
     inputBusy = any or easing

@@ -7222,3 +7222,38 @@ T.test("chat daylight: a Shift-clicked item goes into the whisper box, not into 
     _G.HandleModifiedItemClick, _G.IsModifiedClick = wasClick, wasMod
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- The typing box's label: the game writes "[1. General - Zone]: " there (its
+-- UpdateHeader) each time the box opens or switches channel, and starts the typed
+-- text after it (SetTextInsets). Short tags shorten it like the lines.
+T.test("chat: short tags shorten the channel in the typing box's label, and the typed text follows", function()
+    login()
+    local Chat = stub.chatModule.Chat
+    local eb = ChatFrame1EditBox
+    function eb:HasFocus() return true end
+    local function gameHeader(text)
+        eb.header:SetWidth(0)
+        eb.header:SetText(text)
+        eb:SetTextInsets(15 + eb.header:GetStringWidth(), 13, 0, 0)
+        Chat.Step(1)
+    end
+    gameHeader("[1. General - Searing Gorge]: ")
+    T.eq(eb.header:GetText(), "[G]: ", "the channel as its short tag")
+    T.eq((eb:GetTextInsets()), 15 + eb.header:GetStringWidth(), "the typed text starts right after it")
+    T.eq(select(2, eb:GetTextInsets()), 13, "the right side left as the game set it")
+    gameHeader("[2. Trade - Searing Gorge]: ")
+    T.eq(eb.header:GetText(), "[T]: ", "switching channel while typing too")
+    gameHeader("[5. raidbuddies]: ")
+    T.eq(eb.header:GetText(), "[5]: ", "a channel with no tag by its number, as in the lines")
+    gameHeader("Say: ")
+    T.eq(eb.header:GetText(), "Say: ", "other chat left as the game wrote it")
+    DaylightUI:Set("Chat", "channelNumbers", true)
+    stub.RunTimers()
+    gameHeader("[1. General - Searing Gorge]: ")
+    T.eq(eb.header:GetText(), "[1. G]: ", "Channel numbers on: the number stays")
+    DaylightUI:Set("Chat", "shortTags", false)
+    stub.RunTimers()
+    gameHeader("[1. General - Searing Gorge]: ")
+    T.eq(eb.header:GetText(), "[1. General - Searing Gorge]: ", "short tags off: the game's own label")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

@@ -274,6 +274,17 @@ local function channel(open, inner, close)
     return open .. "[" .. (tag or num or name) .. "]" .. close
 end
 
+-- The typing box's label, "[1. General - Zone]: ", with the same tag as the lines:
+-- "[G]: ". Nil when it isn't a numbered channel or nothing changes.
+function Tags.Header(text)
+    if not Tags.enabled or type(text) ~= "string" or secret(text) then return nil end
+    local inner, rest = string.match(text, "^%[(%d+%. .-)%](.*)$")
+    if not inner then return nil end
+    local tag = channel("", inner, "")
+    local out = tag and tag .. rest
+    return out ~= text and out or nil
+end
+
 -- "[Guild]", "[Party Leader]"...
 local function group(open, ctype, inner, close)
     if crossesLink(inner) then return nil end
