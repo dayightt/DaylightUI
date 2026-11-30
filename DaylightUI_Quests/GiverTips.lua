@@ -333,11 +333,10 @@ end
 
 function GT.Enable(m)
     mod = m
-    local TDP = TooltipDataProcessor
-    local types = Enum and Enum.TooltipDataType
-    if hooked or type(TDP) ~= "table" or type(TDP.AddTooltipPostCall) ~= "function" or not types then return end
+    if hooked then return end
+    local Tips = DUI.Tips
     hooked = true
-    if types.Unit then TDP.AddTooltipPostCall(types.Unit, function(tip, data) DUI.SafeCall(GT.OnUnit, tip, data) end) end
-    if types.Item then TDP.AddTooltipPostCall(types.Item, paint) end
-    if types.Object then TDP.AddTooltipPostCall(types.Object, function(tip, data) DUI.SafeCall(GT.OnObject, tip, data) end) end
+    Tips.OnFill("Unit", function(tip, data) DUI.SafeCall(GT.OnUnit, tip, data) end)
+    Tips.OnFill("Item", paint)
+    Tips.OnFill("Object", function(tip, data) DUI.SafeCall(GT.OnObject, tip, data) end)
 end

@@ -292,3 +292,47 @@ function Tips.Numbers(text, other)
     out[#out + 1] = text:sub(at)
     return table.concat(out)
 end
+
+-- The game's own tooltips, by name. Never another addon's scanner (Tips.Scanner).
+Tips.GAME_TOOLTIPS = { "GameTooltip", "ItemRefTooltip", "ShoppingTooltip1", "ShoppingTooltip2",
+                       "ItemRefShoppingTooltip1", "ItemRefShoppingTooltip2", "EmbeddedItemTooltip", "BuffFrameTooltip" }
+local GAME_TIP = {}
+for _, n in ipairs(Tips.GAME_TOOLTIPS) do GAME_TIP[n] = true end
+
+-- Another addon's hidden tooltip, filled only to read an item's or spell's
+-- lines (Pawn, stat weight and price addons): owned with ANCHOR_NONE and never
+-- placed, so nobody can see it. Its lines must stay exactly as the game wrote
+-- them, or that addon reads shortened stats as no stats at all. The game's own
+-- tooltips are never scanners, even between an ANCHOR_NONE owner and their point.
+function Tips.Scanner(tip)
+    if type(tip) ~= "table" or not (tip.GetAnchorType and tip.GetNumPoints) then return false end
+    local name = tip.GetName and tip:GetName()
+    if type(name) == "string" and GAME_TIP[name] then return false end
+    local anchor = tip:GetAnchorType()
+    if DUI.IsSecret(anchor) or anchor ~= "ANCHOR_NONE" then return false end
+    local points = tip:GetNumPoints()
+    return not DUI.IsSecret(points) and points == 0
+end
+
+-- The one way Daylight UI hooks a tooltip as the game fills it: fn(tip, data)
+-- runs after the game's lines for that data type ("Item", "Unit", "Spell"...,
+-- or "All"), or before them with before = true, and never on another addon's
+-- hidden scanner. Returns true once hooked; false when the client has no such
+-- type, so a caller can try again later.
+function Tips.OnFill(kind, fn, before)
+    local TDP = TooltipDataProcessor
+    if type(TDP) ~= "table" then return false end
+    local add = before and TDP.AddTooltipPreCall or TDP.AddTooltipPostCall
+    local key
+    if kind == "All" then
+        key = TDP.AllTypes
+    else
+        local types = Enum and Enum.TooltipDataType
+        key = type(types) == "table" and types[kind] or nil
+    end
+    if type(add) ~= "function" or key == nil then return false end
+    add(key, function(tip, data)
+        if not Tips.Scanner(tip) then fn(tip, data) end
+    end)
+    return true
+end

@@ -328,10 +328,8 @@ function Junk.Register()
     if type(MerchantFrame_UpdateMerchantInfo) == "function" then
         hooksecurefunc("MerchantFrame_UpdateMerchantInfo", Junk.GameButton)
     end
-    local TDP, types = TooltipDataProcessor, Enum and Enum.TooltipDataType
-    if not tipHooked and type(TDP) == "table" and type(TDP.AddTooltipPostCall) == "function" and types and types.Item then
-        tipHooked = true
-        TDP.AddTooltipPostCall(types.Item, function(tip, data) DUI.SafeCall(Junk.OnTip, tip, data) end)
+    if not tipHooked then
+        tipHooked = DUI.Tips.OnFill("Item", function(tip, data) DUI.SafeCall(Junk.OnTip, tip, data) end)
     end
     DUI.RegisterEvent("MERCHANT_SHOW", function() Junk.OnVendor(); refreshButton() end)
     DUI.RegisterEvent("MERCHANT_CLOSED", function() Junk.vendorOpen = false; refreshButton(); Junk.Fold() end)

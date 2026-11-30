@@ -21,8 +21,7 @@ ns.Tooltip = Tip
 -- Skinned at login, along with every other tooltip that exists by then
 -- (Tip.SkinAll). Ones created later are skinned the first time they show with
 -- data. The aura buttons' tooltip is different: see Tip.StyleAuraTooltip.
-Tip.NAMED = { "GameTooltip", "ItemRefTooltip", "ShoppingTooltip1", "ShoppingTooltip2",
-              "ItemRefShoppingTooltip1", "ItemRefShoppingTooltip2", "EmbeddedItemTooltip", "BuffFrameTooltip" }
+Tip.NAMED = DUI.Tips.GAME_TOOLTIPS
 -- A plain border, as thick as the tooltips' own setting or General's. No warm
 -- band, since a tooltip has no bars inside to cover the band's corner
 -- pieces. Class and quality colors tint all of it.
@@ -115,21 +114,6 @@ local function plain(v)
 end
 
 function Tip.Shell(tip) return skinned[tip] end
-
--- Another addon's hidden tooltip, filled only to read an item's or spell's
--- lines (Pawn, stat weight and price addons): owned with ANCHOR_NONE and never
--- placed, so nobody can see it. Its lines must stay exactly as the game wrote
--- them, or that addon reads shortened stats as no stats at all. The game's own
--- tooltips are never scanners, even between an ANCHOR_NONE owner and their point.
-local NAMED_SET = {}
-for _, n in ipairs(Tip.NAMED) do NAMED_SET[n] = true end
-function Tip.Scanner(tip)
-    if type(tip) ~= "table" or not (tip.GetAnchorType and tip.GetNumPoints) then return false end
-    local name = tip.GetName and tip:GetName()
-    if name and NAMED_SET[name] then return false end
-    if plain(tip:GetAnchorType()) ~= "ANCHOR_NONE" then return false end
-    return plain(tip:GetNumPoints()) == 0
-end
 
 -- ---------------------------------------------------------------------
 -- Look
@@ -2261,77 +2245,58 @@ function Tip.Build(mod)
     end)
     if not hooked then
         hooked = true
-        local TDP = TooltipDataProcessor
+        local OnFill = DUI.Tips.OnFill
         local types = Enum and Enum.TooltipDataType
-        if TDP and TDP.AddTooltipPostCall then
-            -- A refill's border reset waits for these (Tip.Refilling). The unit
-            -- and item post-calls settle it after tinting; this one covers
-            -- every other data type.
-            local tinted = {}
-            if types and types.Unit then tinted[types.Unit] = true end
-            if types and types.Item then tinted[types.Item] = true end
-            if TDP.AllTypes then TDP.AddTooltipPostCall(TDP.AllTypes, function(tip, data)
-                if Tip.Scanner(tip) then return end
-                DUI.SafeCall(Tip.Skin, tip)
-                DUI.SafeCall(Tip.OnData, tip, data)
-                DUI.SafeCall(Tip.NoteQuests, tip, data)
-                local kind = type(data) == "table" and plain(data.type) or nil
-                if kind == nil or not tinted[kind] then Tip.Settle(tip) end
-                ns.Rich.Filled(tip, data)
-            end) end
-            if types and types.Unit then
-                TDP.AddTooltipPostCall(types.Unit, function(tip, data)
-                    if Tip.Scanner(tip) then return end
-                    DUI.SafeCall(Tip.OnUnit, tip)
-                    DUI.SafeCall(Tip.PaintQuestPlayers, tip, data)
-                    if Tip.PluginsFor("unit", tip) then DUI.SafeCall(Tip.Plugins, "unit", tip, Tip.PluginData("unit", tip, data)) end
-                    Tip.Settle(tip)
-                end)
-            end
-            -- Before the game's item rules run, so its own flag keeps the
-            -- automatic compare away (its OnHide clears the flag again).
-            if types and types.Item and TDP.AddTooltipPreCall then
-                TDP.AddTooltipPreCall(types.Item, function(tip) DUI.SafeCall(Tip.NoAutoCompare, tip) end)
-            end
-            if types and types.Item then
-                TDP.AddTooltipPostCall(types.Item, function(tip, data)
-                    if Tip.Scanner(tip) then return end
-                    DUI.SafeCall(Tip.NoteHand, tip, data)
-                    DUI.SafeCall(Tip.OnItem, tip, data)
-                    Tip.Settle(tip)
-                    DUI.SafeCall(Tip.OnItemLines, tip, data)
-                    DUI.SafeCall(Tip.PluginsShown, "item", tip, data)
-                    -- A compare tooltip's item (what you have on) also runs "compare" (1.12).
-                    if type(tip.CompareHeader) == "table" then DUI.SafeCall(Tip.PluginsShown, "compare", tip, data) end
-                end)
-            end
-            -- Things in the world that aren't units: nodes, chests, a mailbox (1.12).
-            for _, kind in ipairs({ "Object", "Corpse" }) do
-                if types and types[kind] then
-                    TDP.AddTooltipPostCall(types[kind], function(tip, data)
-                        if Tip.Scanner(tip) then return end
-                        if kind == "Object" then DUI.SafeCall(Tip.OnObject, tip) end
-                        DUI.SafeCall(Tip.PluginsShown, "world", tip, data)
-                    end)
-                end
-            end
-            for _, kind in ipairs(Tip.SPELL_KINDS) do
-                if types and types[kind] then
-                    TDP.AddTooltipPostCall(types[kind], function(tip, data)
-                        if Tip.Scanner(tip) then return end
-                        DUI.SafeCall(Tip.OnSpellLines, tip, data)
-                        DUI.SafeCall(Tip.PluginsShown, "spell", tip, data)
-                    end)
-                end
-            end
-            -- A macro on an action bar shows its spell's lines under its own data
-            -- type. Its id is the macro's, so it gets the look but no Spell ID.
-            if types and types.Macro then
-                TDP.AddTooltipPostCall(types.Macro, function(tip, data)
-                    if skinned[tip] and not ns.Rich.On(tip) and not Tip.Scanner(tip) then DUI.SafeCall(Tip.PaintSpell, tip, data) end
-                end)
-            end
+        -- A refill's border reset waits for these (Tip.Refilling). The unit
+        -- and item post-calls settle it after tinting; this one covers
+        -- every other data type.
+        local tinted = {}
+        if types and types.Unit then tinted[types.Unit] = true end
+        if types and types.Item then tinted[types.Item] = true end
+        OnFill("All", function(tip, data)
+            DUI.SafeCall(Tip.Skin, tip)
+            DUI.SafeCall(Tip.OnData, tip, data)
+            DUI.SafeCall(Tip.NoteQuests, tip, data)
+            local kind = type(data) == "table" and plain(data.type) or nil
+            if kind == nil or not tinted[kind] then Tip.Settle(tip) end
+            ns.Rich.Filled(tip, data)
+        end)
+        OnFill("Unit", function(tip, data)
+            DUI.SafeCall(Tip.OnUnit, tip)
+            DUI.SafeCall(Tip.PaintQuestPlayers, tip, data)
+            if Tip.PluginsFor("unit", tip) then DUI.SafeCall(Tip.Plugins, "unit", tip, Tip.PluginData("unit", tip, data)) end
+            Tip.Settle(tip)
+        end)
+        -- Before the game's item rules run, so its own flag keeps the
+        -- automatic compare away (its OnHide clears the flag again).
+        OnFill("Item", function(tip) DUI.SafeCall(Tip.NoAutoCompare, tip) end, true)
+        OnFill("Item", function(tip, data)
+            DUI.SafeCall(Tip.NoteHand, tip, data)
+            DUI.SafeCall(Tip.OnItem, tip, data)
+            Tip.Settle(tip)
+            DUI.SafeCall(Tip.OnItemLines, tip, data)
+            DUI.SafeCall(Tip.PluginsShown, "item", tip, data)
+            -- A compare tooltip's item (what you have on) also runs "compare" (1.12).
+            if type(tip.CompareHeader) == "table" then DUI.SafeCall(Tip.PluginsShown, "compare", tip, data) end
+        end)
+        -- Things in the world that aren't units: nodes, chests, a mailbox (1.12).
+        for _, kind in ipairs({ "Object", "Corpse" }) do
+            OnFill(kind, function(tip, data)
+                if kind == "Object" then DUI.SafeCall(Tip.OnObject, tip) end
+                DUI.SafeCall(Tip.PluginsShown, "world", tip, data)
+            end)
         end
+        for _, kind in ipairs(Tip.SPELL_KINDS) do
+            OnFill(kind, function(tip, data)
+                DUI.SafeCall(Tip.OnSpellLines, tip, data)
+                DUI.SafeCall(Tip.PluginsShown, "spell", tip, data)
+            end)
+        end
+        -- A macro on an action bar shows its spell's lines under its own data
+        -- type. Its id is the macro's, so it gets the look but no Spell ID.
+        OnFill("Macro", function(tip, data)
+            if skinned[tip] and not ns.Rich.On(tip) then DUI.SafeCall(Tip.PaintSpell, tip, data) end
+        end)
         -- Post-hooks only (they run after the game's code). Re-owning the
         -- tooltip from a hook taints the game's world cursor tooltip code,
         -- which then errors. Daylight UI's own frame keeps a default-placed tooltip on
@@ -2373,12 +2338,10 @@ end
 function Tip.BarOnly(mod)
     cfg = mod.db
     Tip.StyleBar()
-    local bar, TDP = GameTooltipStatusBar, TooltipDataProcessor
+    local bar = GameTooltipStatusBar
     if type(bar) == "table" and bar.SetAlpha then bar:SetAlpha(1) end
-    local kind = Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit
-    if not hooked and kind and TDP and TDP.AddTooltipPostCall then
-        hooked = true
-        TDP.AddTooltipPostCall(kind, function(tip) DUI.SafeCall(Tip.OnBarUnit, tip) end)
+    if not hooked then
+        hooked = DUI.Tips.OnFill("Unit", function(tip) DUI.SafeCall(Tip.OnBarUnit, tip) end)
     end
 end
 

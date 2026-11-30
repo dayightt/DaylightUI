@@ -263,7 +263,7 @@ local LOCALE_SINKS = {
     ":SetFormattedText%(%s*(\"[^\"]*\")",
     ":AddLine%(%s*%(?(\"[^\"]*\")",
     ":AddDoubleLine%(%s*%(?(\"[^\"]*\")",
-    "Tips%.%a+%(%s*%(?(\"[^\"]*\")",
+    "Tips%.[^O]%a*%(%s*%(?(\"[^\"]*\")", -- not Tips.OnFill("Item"): a data type
     "DUI%.Print%(%s*%(?(\"[^\"]*\")",
     "DaylightUI%.Print%(%s*%(?(\"[^\"]*\")",
     "W%.Button%([^,]+,%s*(\"[^\"]*\")",

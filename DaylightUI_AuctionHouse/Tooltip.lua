@@ -287,12 +287,8 @@ end
 
 -- Registered at load: the Tooltip module loads after this addon, so its own
 -- post-calls (the rich card reading other addons' lines) run after these.
-if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall
-    and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
-    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, Tooltip.OnItem)
-    if Enum.TooltipDataType.Spell then
-        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Spell, Tooltip.OnSpell)
-    end
+if DUI.Tips.OnFill("Item", Tooltip.OnItem) then
+    DUI.Tips.OnFill("Spell", Tooltip.OnSpell)
 end
 
 -- What the game's own Auction House adds under an auction's item tooltip:

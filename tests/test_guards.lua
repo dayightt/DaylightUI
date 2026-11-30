@@ -76,6 +76,11 @@ local RULES = {
     -- keep Escape from the game menu while the window fades out.
     { "special-frames", "Escape for a window of ours goes through Motion.EscapeFor (Win.New and Motion.Window use it)",
       function(l) return l:find("UISpecialFrames", 1, true) and l:find("insert", 1, true) end },
+    -- Pawn and other addons read item stats from a hidden tooltip of their own.
+    -- A hook that rewrote every tooltip rewrote theirs too, and Pawn read no
+    -- stats. Tips.OnFill hooks a data type and skips those scanners.
+    { "tooltip-hook", "hook a tooltip's fill with DUI.Tips.OnFill: it leaves other addons' hidden scanning tooltips alone",
+      function(l) return l:find("AddTooltipPostCall", 1, true) or l:find("AddTooltipPreCall", 1, true) end },
     { "mouseisover", "MouseIsOver is gone in this client: use frame:IsMouseOver()",
       function(l) return (" " .. l):find("[^%w_:%.]MouseIsOver%(") end },
     { "events-list-remove", "our buttons leave the game's events list by nil in place, never tremove (rule 4)",

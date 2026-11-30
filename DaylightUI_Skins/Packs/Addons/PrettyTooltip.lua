@@ -183,9 +183,9 @@ end
 Engine.Register({ key = "prettytooltip", pack = "addons", addon = ADDON, switch = "prettytooltip",
     label = "PrettyTooltip", thirdParty = true, apply = function(_, def)
     local TDP = _G.TooltipDataProcessor
-    if not (isTable(TDP) and TDP.AddTooltipPostCall and TDP.AllTypes) then return end
+    if not (isTable(TDP) and TDP.AllTypes) then return end
     for _, name in ipairs(PS.FONTS) do Style.DressText(_G[name]) end
-    TDP.AddTooltipPostCall(TDP.AllTypes, Engine.Safe(def, function(tip, data) PS.OnData(def, tip, data) end))
+    DUI.Tips.OnFill("All", Engine.Safe(def, function(tip, data) PS.OnData(def, tip, data) end))
     -- Panels created before now (none after a /reload, but a late start could).
     PS.Walk(def)
 end })

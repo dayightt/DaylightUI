@@ -294,5 +294,6 @@ return {
     },
     rules = {
         ["Motion.lua|special-frames"] = "Motion.EscapeFor, the one Escape stand-in every window of ours uses",
+        ["Tips.lua|tooltip-hook"] = "Tips.OnFill, the one tooltip hook every module uses: it skips other addons' hidden scanners",
     },
 }

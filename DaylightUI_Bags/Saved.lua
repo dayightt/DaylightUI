@@ -160,10 +160,8 @@ end
 
 function Saved.Start()
     DUI.On("BagsSaved", Saved.ForgetCounts)
-    local TDP, types = TooltipDataProcessor, Enum and Enum.TooltipDataType
-    if not tipHooked and type(TDP) == "table" and type(TDP.AddTooltipPostCall) == "function" and types and types.Item then
-        tipHooked = true
-        TDP.AddTooltipPostCall(types.Item, function(tip, data) DUI.SafeCall(Saved.OnTip, tip, data) end)
+    if not tipHooked then
+        tipHooked = DUI.Tips.OnFill("Item", function(tip, data) DUI.SafeCall(Saved.OnTip, tip, data) end)
     end
     -- Nothing new is saved while the viewer is off (Viewer.On).
     DUI.RegisterEvent("PLAYER_LOGOUT", function()
