@@ -26,12 +26,15 @@ DUI.PatchNotes = {
         { "Bags", "Running the mouse over new loot in your bags no longer makes your frame rate dip" },
         { "Unit frames", "The thin light line between the round portrait and an elite or rare's dragon is gone in the 2.0 portrait look too" },
         { "Speech bubbles", "An old line no longer hangs over the wrong person or spot after someone else starts talking" },
+        { "Micro menu", "Sweeping the mouse along the micro menu no longer leaves buttons lit behind it (thanks bmfurtado)" },
+        { "Translations", "More of Daylight UI is in Simplified Chinese (thanks Levis)" },
     }, new = {
         { "Personal display", "Druids see their mana as a thin strip on the personal display while in cat or bear form" },
         { "Nameplates", "Tanks: a mob another tank is holding turns teal instead of yellow, so you can tell it from a loose add (Nameplates > Threat)" },
         { "Action bars", "Give a button a second key: open Bind keys (/kb), pick Key 2 and press a key over the button. Buttons show both keys" },
         { "Cooldown Manager", "A buff someone else put on you, like Battle Shout or Mark of the Wild, set to hide while it's up no longer shows again as soon as a fight starts" },
         { "Cooldown Manager", "Better looking glows: the ring is brighter and clearer, and a spell's glow Style adds six new shapes: Brackets, Ticks, Ripple, Band, Chase and Dashes" },
+        { "Spoken", "Spoken's player windows, Compendium, contribute box and dialogs wear the Daylight UI look (thanks Benjamin)" },
     } },
     { version = "2.5.2", date = "2026-11-29", summary = "Color a warrior's rage by stance, switch back to the game's quest tracker, and a Social window that does everything the game's own does.", new = {
         { "Unit frames", "Warriors can color their rage bar by stance (Unit Frames > Colors)" },
