@@ -67,8 +67,22 @@ function Social.Header()
     f.status.SetLabel(Social.STATUS_WORD[status])
     local on = ns.Data.Online()
     local _, _, tag = ns.Data.Me()
-    DUI.Motion.Roll(f.online, "·  " .. string.format(L["%s online"], Win.Parts.Hex({ Style.Pop() }) .. on .. "|r"))
+    -- Off Battle.net the game's bar drops your status and BattleTag and says so.
+    local connected = ns.Data.Connected()
+    f.status:SetShown(connected)
+    f.statusDot:SetShown(connected)
+    if connected then
+        DUI.Motion.Roll(f.online, "·  " .. string.format(L["%s online"], Win.Parts.Hex({ Style.Pop() }) .. on .. "|r"))
+    else
+        f.online:SetText(Win.Parts.Hex(Style.INK.WARN) .. (BATTLENET_UNAVAILABLE or L["Battle.net is unavailable."]) .. "|r")
+        tag = nil
+    end
     Social.LayTag(f, tag)
+    if not connected then
+        f.online:ClearAllPoints()
+        f.online:SetPoint("LEFT", f.statusDot, "LEFT", 0, 0)
+        f.online:SetPoint("RIGHT", f, "RIGHT", -Win.EDGE, 0)
+    end
     -- Requests: count on its tab, in the accent.
     local n = #ns.Data.Invites()
     local tab = Social.Tab("requests")
@@ -328,7 +342,19 @@ function Social.Changed(_, shown)
         if Win.IsOpen(f) then shut(f) end
         return
     end
-    Social.Open(Social.AskedTab())
+    local page = Social.AskedTab()
+    local side = Social.AskedSide()
+    Social.Open(side == Social.SIDE_IGNORE and "friends" or page)
+    if side == Social.SIDE_IGNORE then ns.Friends.ShowIgnored() end
+end
+
+-- The side window the game was asked for with its tab (ToggleIgnorePanel asks for the
+-- Ignore list beside Friends), consumed like the tab. SocialUISideWindowType's order.
+Social.SIDE_IGNORE = 3
+function Social.AskedSide()
+    local g = Social.Game()
+    if not (g and type(g.ConsumeDeferredSideWindow) == "function") then return nil end
+    return g:ConsumeDeferredSideWindow()
 end
 
 function Social.SaveSpot(x, y)

@@ -13,7 +13,7 @@ local Win = DUI.Win
 local Requests = {}
 ns.Requests = Requests
 
-Requests.TOP = 8
+Requests.TOP = 40   -- under the Add friend button
 Requests.ROW = 44
 Requests.BUTTON = 22
 
@@ -49,8 +49,14 @@ local function makeRow(parent)
     b.sub:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -3)
     Style.InkText(b.sub, "LABEL")
     b:EnableMouse(true)
-    b:SetScript("OnEnter", function(self) Win.Parts.Light(self.hi, true) end)
-    b:SetScript("OnLeave", function(self) Win.Parts.Light(self.hi, false) end)
+    b:SetScript("OnEnter", function(self)
+        Win.Parts.Light(self.hi, true)
+        if self.request then Requests.Tip(self, self.request) end
+    end)
+    b:SetScript("OnLeave", function(self)
+        Win.Parts.Light(self.hi, false)
+        if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
     return b
 end
 
@@ -64,12 +70,42 @@ local function leave(b, shine, act)
     M.Tween(b, 1, 0, M.NORMAL, function(a) b:SetAlpha(a) end, act)
 end
 
+-- The game's Decline menu: Decline, Report, and Block for a Battle.net request (it asks
+-- first: a second click here).
 function Requests.Menu(owner, r, b)
-    W().OpenMenu(owner, { "decline", "block" }, { decline = DECLINE or L["Decline"], block = L["Block requests from them"] }, nil,
+    local keys = { "decline", "report" }
+    local values = { decline = DECLINE or L["Decline"], report = REPORT_PLAYER or L["Report player"] }
+    if Data().CanBlock(r) then
+        keys[#keys + 1] = "block"
+        values.block = L["Block requests from them"]
+    end
+    W().OpenMenu(owner, keys, values, nil,
         function(k)
             if k == "block" then leave(b, false, function() Data().Block(r.id) end)
+            elseif k == "report" then Data().ReportRequest(r)
             else leave(b, false, function() Data().Decline(r.id) end) end
-        end, 200)
+        end, 200, { confirm = { block = true } })
+end
+
+-- What kind of friend they'd be, in the game's words (SOCIAL_UI_FRIEND_REQUESTS_CARD_*).
+function Requests.Kind(r)
+    if r.level == 2 then return _G.SOCIAL_UI_FRIEND_REQUESTS_CARD_REAL_ID_LABEL or L["Real ID friend"] end
+    if r.level == 1 then return _G.SOCIAL_UI_FRIEND_REQUESTS_CARD_BATTLE_NET_LABEL or L["Battle.net friend"] end
+    if r.level == 3 then return _G.SOCIAL_UI_FRIEND_REQUESTS_CARD_TITLE_LABEL or L["World of Warcraft friend"] end
+end
+
+-- The game's request card hover: when it was sent, who, and what kind of friend.
+function Requests.Tip(owner, r)
+    if not (GameTooltip and r) then return end
+    local T = DUI.Tips
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    T.Clear()
+    T.Title(r.account)
+    local kind = Requests.Kind(r)
+    if kind then T.Sub(kind) end
+    if r.age then T.Text(string.format(L["Sent %s"], Data().Ago(r.age)), Style.INK.LABEL) end
+    T.Flush(GameTooltip)
+    GameTooltip:Show()
 end
 
 function Requests.Render(keep)
@@ -82,6 +118,7 @@ function Requests.Render(keep)
     for _, r in ipairs(list) do
         local b = s:Piece("request", makeRow, Requests.ROW, 2)
         b:SetAlpha(1)
+        b.request = r
         b.name:SetText(r.account)
         b.sub:SetText(r.age and string.format(L["Sent %s"], Data().Ago(r.age)) or "")
         b.accept.SetOff(false)
@@ -93,10 +130,18 @@ function Requests.Render(keep)
     page.pieces = s:End()
     if at then s:ScrollTo(at) end
     page.note:SetShown(#list == 0)
+    page.add.SetOff(Data().FriendsOff())
 end
 
 function Requests.Build(page)
     Requests.page = page
+    -- Add friend here too, as the game's Requests page has it: the same button as Friends'.
+    page.add = W().IconButton(page, "ui-plus.png", function()
+        return L["Add friend"], Data().FriendsOff() and (ADDING_FRIENDS_DISABLED or L["Adding friends is turned off."]) or nil
+    end, function()
+        W().Prompt(L["Add a friend: a BattleTag (Name#1234) or a character's name."], "", function(text) Data().AddFriend(text) end, { now = true })
+    end, W().INPUT_H)
+    page.add:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, -10)
     page.stack = Win.Parts.Stack(page, { top = Requests.TOP, bottom = 12 })
     page.note = Style.Text(page, Style.SIZE.body, "CENTER")
     page.note:SetPoint("CENTER", page, "CENTER", 0, 0)
@@ -110,7 +155,7 @@ end
 function Requests.Fill() Requests.Render() end
 
 function Requests.Pieces(page)
-    local out = {}
+    local out = { page.add }
     for i, p in ipairs(page.pieces or {}) do
         if i > 12 then break end
         out[#out + 1] = p

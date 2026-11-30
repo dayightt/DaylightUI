@@ -1371,7 +1371,8 @@ end
 -- Tan at rest, accent on hover, a small bump when pressed, click sound and
 -- tooltip. icon is a Media file, tip is text or a function returning text,
 -- size is the hit box (W.ICON_BUTTON, icon drawn at 14). b.SetIcon(file)
--- swaps the icon, e.g. the lock's open and closed states.
+-- swaps the icon, e.g. the lock's open and closed states. b.SetOff(on) dims it
+-- and ignores clicks; its tooltip still shows, to say why.
 -- desc is an optional line under the name (text or a function); a tip function
 -- may also return it as a second value.
 W.ICON_BUTTON, W.ICON_BUTTON_ICON = 20, 14
@@ -1387,6 +1388,11 @@ function W.IconButton(parent, icon, tip, onClick, size, desc)
     b.over = 0
     local function paint(p)
         b.over = p
+        if b.off then
+            local c = Style.INK.OFF
+            b.icon:SetVertexColor(c[1], c[2], c[3], 1)
+            return
+        end
         local lo, r, g, bl = Style.INK.LABEL, Style.Accent()
         b.icon:SetVertexColor(lo[1] + (r - lo[1]) * p, lo[2] + (g - lo[2]) * p, lo[3] + (bl - lo[3]) * p, 1)
     end
@@ -1424,9 +1430,15 @@ function W.IconButton(parent, icon, tip, onClick, size, desc)
         token = token + 1
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
-    b:SetScript("OnMouseDown", function() DUI.Motion.Bump(b.icon, 0.85) end)
-    b:SetScript("OnClick", function(self, button) if onClick then onClick(self, button) end end)
-    b:SetScript("PostClick", function() if DUI.Sound then DUI.Sound.Play("click") end end)
+    b:SetScript("OnMouseDown", function() if not b.off then DUI.Motion.Bump(b.icon, 0.85) end end)
+    b:SetScript("OnClick", function(self, button) if onClick and not b.off then onClick(self, button) end end)
+    b:SetScript("PostClick", function() if DUI.Sound and not b.off then DUI.Sound.Play("click") end end)
+    function b.SetOff(on)
+        on = on == true
+        if b.off == on then return end
+        b.off = on
+        paint(b.over)
+    end
     paint(0)
     return b
 end

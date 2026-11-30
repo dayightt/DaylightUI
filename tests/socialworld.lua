@@ -50,6 +50,7 @@ function SW.Friends()
     local function wow(char, class, level, zone, extra)
         local g = { gameAccountID = 100 + #char, clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID,
             characterName = char, classFilename = class, characterLevel = level, areaName = zone, raceName = "Dwarf",
+            playerGuid = "Player-1-" .. char,
             isGameAFK = false, isGameBusy = false }
         for k, v in pairs(extra or {}) do g[k] = v end
         return g
@@ -141,6 +142,13 @@ local function frame()
         self.deferredOpenTabType = nil
         return t
     end
+    -- A side window asked for with a tab (ToggleIgnorePanel): kept the same way.
+    function f:SetDeferredSideWindow(side) self.deferredSideWindowType = side end
+    function f:ConsumeDeferredSideWindow()
+        local t = self.deferredSideWindowType
+        self.deferredSideWindowType = nil
+        return t
+    end
     function f:GetDataForAvailableTab(tab)
         for _, d in ipairs(self.availableTabData) do if d.tabType == tab then return d end end
         return nil
@@ -157,6 +165,7 @@ local function frame()
         self.availableTabData = {}
         for _, t in ipairs(SW.ORDER) do self.availableTabData[#self.availableTabData + 1] = { tabType = t } end
         local want = self:ConsumeDeferredOpenTab()
+        self:ConsumeDeferredSideWindow()
         if not (want and self:GetDataForAvailableTab(want)) then want = self.lastSelectedTabType or SW.ORDER[1] end
         self:SelectTab(want)
     end)
@@ -186,6 +195,18 @@ function SW.Toggle(tab)
     asGame(function()
         if not C_SocialUI.IsSystemEnabled() then return end
         if tab then toggleToTab(tab) else ToggleUIPanel(frame()) end
+    end)
+end
+
+-- ToggleIgnorePanel (Camelot FriendsFrame.lua): Friends with the Ignore list beside it
+-- (SocialUIControl.ToggleToTabAndSideWindow; SocialUISideWindowType.IgnoreListFrame = 3).
+function SW.ToggleIgnore()
+    asGame(function()
+        local f = frame()
+        if f:IsShown() then return end
+        f:SetDeferredOpenTab(SW.TAB.Friends)
+        f:SetDeferredSideWindow(3)
+        ToggleUIPanel(f)
     end)
 end
 
@@ -271,7 +292,24 @@ local function install()
     _G.WOW_PROJECT_ID = _G.WOW_PROJECT_ID or 18
 
     -- Battle.net
-    _G.BNConnected = function() return true end
+    _G.BNConnected = function() return S().connected ~= false end
+    -- Battle.net blocks (the Ignore list's second half): id, name.
+    _G.BNGetNumBlocked = function() return #(S().blocked or {}) end
+    _G.BNGetBlockedInfo = function(i) local b = (S().blocked or {})[i]; if b then return b[1], b[2] end end
+    _G.C_SocialRestrictions = { IsFriendsDisabled = function() return S().friendsOff == true end,
+        IsAgeVerificationRestricted = function() return false end }
+    -- The kind of invite the game would send (Mainline's GetDisplayedInviteType).
+    _G.GetDisplayedInviteType = function() return S().inviteType or "INVITE" end
+    _G.GetServerTime = function() return time() end
+    -- The game's report window (ReportFrame, ReportInfo, PlayerLocation, C_ReportSystem).
+    _G.PlayerLocation = {
+        CreateFromGUID = function(_, guid) return { guid = guid } end,
+        CreateFromBattleNetID = function(_, id) return { bnet = id } end,
+    }
+    Enum.ReportType = Enum.ReportType or { GroupMember = 7, Friend = 8, RecentAlly = 17 }   -- ReportSystemConstantsDocumentation
+    _G.C_ReportSystem = { CanReportPlayer = function(loc) return type(loc) == "table" end }
+    _G.ReportInfo = { CreateReportInfoFromType = function(_, t) return { reportType = t } end }
+    _G.ReportFrame = { InitiateReport = function(_, info, name, loc, bnet) record("Report", info.reportType, name, loc, bnet) end }
     _G.BNFeaturesEnabledAndConnected = function() return true end
     -- The 8th return is whether you appear offline: the game's own
     -- SocialUIUtil.GetPresenceTypeSelf reads it from here.
@@ -340,7 +378,13 @@ local function install()
             if not stub.HardwareOnly("C_BattleNet.SetCustomMessage") then return end
             record("SetCustomMessage", text); S().broadcast = text; later("BN_CUSTOM_MESSAGE_CHANGED")
         end,
-        SetBlocked = function(id, on) record("SetBlocked", id, on) end,
+        SetBlocked = function(id, on)
+            record("SetBlocked", id, on)
+            if on == false then
+                for i, b in ipairs(S().blocked or {}) do if b[1] == id then table.remove(S().blocked, i); break end end
+                later("BN_BLOCK_LIST_UPDATED")
+            end
+        end,
         AreTitleFriendsEnabled = function() return true end,
         -- A friend added by character name (friendLevel Title) is whispered as that
         -- character: the game's ChatFrameUtil.SendBNetTell asks this first. A
@@ -440,7 +484,7 @@ local function install()
         local m = r[i]
         if not m then return nil end
         local x = m[7] or {}
-        return m[1], m[6], m[4], m[3], CLASS_WORD[m[2]], m[2], "Molten Core", not x.offline, x.dead == true, nil, false, m[5]
+        return m[1], m[6], m[4], m[3], CLASS_WORD[m[2]], m[2], "Molten Core", not x.offline, x.dead == true, x.duty, false, m[5]
     end
     _G.GetGroupMemberCountsForDisplay = function()
         local c = { TANK = 0, HEALER = 0, DAMAGER = 0, NOROLE = 0 }
@@ -478,6 +522,7 @@ local function install()
         end,
         AllowedToDoPartyConversion = function(toRaid) return toRaid and S().partyLead == true end,
         InviteUnit = function(name) record("InviteUnit", name) end,
+        IsPartyFull = function() return S().partyFull == true end,
         -- The client only has these here (PartyInfoDocumentation.lua). The game's
         -- own menu calls them with the full name, as an exact match.
         PromoteToLeader = function(name, exact) record("PromoteToLeader", name, exact) end,
@@ -487,26 +532,36 @@ local function install()
     }, { __index = party or nil })
     _G.PromoteToLeader, _G.PromoteToAssistant, _G.DemoteAssistant, _G.UninviteUnit = nil, nil, nil, nil
     _G.RequestRaidInfo = function() record("RequestRaidInfo") end
+    -- saved: { name, reset, bosses, killed, { expired, extended, extendDisabled } }.
     _G.GetNumSavedInstances = function() return #S().saved end
     _G.GetSavedInstanceInfo = function(i)
         local s = S().saved[i]
         if not s then return nil end
-        return s[1], i, s[2], 9, true, false, 0, true, 40, "40 Player", s[3], s[4]
+        local x = s[5] or {}
+        return s[1], i, s[2], 9, not (x.expired or x.extended), x.extended == true, 0, true, 40, "40 Player", s[3], s[4], x.extendDisabled == true
     end
+    _G.GetSavedInstanceChatLink = function(i) local s = S().saved[i]; return s and ("|cffff8000|Hinstancelock:" .. i .. "|h[" .. s[1] .. "]|h|r") end
+    _G.SetSavedInstanceExtend = function(i, on) record("SetSavedInstanceExtend", i, on) end
+    _G.GetNumSavedWorldBosses = function() return #(S().bosses or {}) end
+    _G.GetSavedWorldBossInfo = function(i) local b = (S().bosses or {})[i]; if b then return b[1], 50 + i, b[2] end end
+    _G.C_RaidLocks = { IsRaidLockExtendFeatureSupported = function() return S().extend == true end }
 end
 
 -- spec: friends, invites, allies, ignores, saved (defaults: the samples above),
 -- enabled (the module's switch, default true), raid (a roster, in a raid from the
--- start), alliesReady (false: the client has none cached yet).
+-- start), alliesReady (false: the client has none cached yet), blocked ({ id, name }
+-- Battle.net blocks), bosses ({ name, reset } world bosses), extend (the client has lock
+-- extending).
 function SW.world(spec)
     spec = spec or {}
     return function()
         SW.state = { calls = {}, friends = spec.friends or SW.Friends(),
-            invites = spec.invites or { { inviteID = 21, accountName = "Bramblefoot#2231", creationTimestamp = time() - 2 * 86400 },
-                { inviteID = 22, accountName = "Nyx#9810", creationTimestamp = time() - 600 } },
+            invites = spec.invites or { { inviteID = 21, accountName = "Bramblefoot#2231", creationTimestamp = time() - 2 * 86400, friendLevel = 1 },
+                { inviteID = 22, accountName = "Nyx#9810", creationTimestamp = time() - 600, friendLevel = 1 } },
             allies = spec.allies or SW.Allies(), ignores = spec.ignores or { "Grimble Sootfoot", "Vexx Darkmantle" },
             saved = spec.saved or { { "Molten Core", 3 * 86400, 10, 6 }, { "Onyxia's Lair", 4 * 86400, 1, 1 } },
-            roster = spec.raid, alliesReady = spec.alliesReady, enabled = spec.system }
+            roster = spec.raid, alliesReady = spec.alliesReady, enabled = spec.system, blocked = spec.blocked,
+            bosses = spec.bosses, extend = spec.extend }
         _G.SocialUIFrame = nil
         install()
         frame()   -- Blizzard_SocialUI loads with the game (not on demand), so its frame exists before the addon's

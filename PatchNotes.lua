@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Unit frames", "Warriors can give their rage bar a color for each stance, with a sweep of the new color when they switch (Unit Frames > Colors)" },
         { "Quests", "Turn off Daylight UI's quest tracker to use the game's own, even without Questie (Quest Tracker > Behavior)" },
         { "Cooldown Manager", "Each spell's glow color can follow your accent, be one color or a gradient of two colors you pick (Layout editor > Show)" },
+        { "Cooldown Manager", "Overpower, Revenge, Riposte, Counterattack and Mongoose Bite show how long you have left to use them once they light up" },
     }, fixed = {
         { "Talents", "Activate no longer grays out after you click it, so you can try again right away if moving stopped the switch, and the glow on a window's main button no longer freezes when you click it" },
         { "Action bars", "Spells you trained a new rank of no longer go missing from your other talent set's bars: they come back at the new rank when you switch" },
@@ -26,6 +27,7 @@ DUI.PatchNotes = {
         { "Professions", "The filter buttons wrap onto more rows instead of running into the recipe side in longer languages" },
         { "Setup guide", "The first page's 'First light' label no longer hides under the sunrise banner, and the close button sits above the banner, so it no longer looks like it only closes the banner" },
         { "Look", "Glowing borders no longer show bright squares in their corners, and the hunter's pet training window no longer sometimes opens with huge black borders and gray rows" },
+        { "Social", "Works more like the game's Social window: you can whisper offline friends, see why a friend can't be invited, unblock Battle.net players, and report players. The Raid page shows main tanks, keeps ready checks up a moment, and lists every saved instance with its bosses on hover" },
         { "Chat", "Clicking a Battle.net friend's name in the chat box opens a whisper to them again, and Up and Down in the whisper card and whisper box bring back the lines you sent" },
         { "Tooltip", "A creature you just killed shows its face and level before you loot it, map and bag tooltips no longer flicker in a fight, and party frames keep the Daylight UI tooltip in dungeons" },
         { "Auction House", "A recipe's tooltip shows the recipe's own auction price, not the price of the item it makes" },

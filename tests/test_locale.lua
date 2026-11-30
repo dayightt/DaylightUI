@@ -524,7 +524,7 @@ T.test("pseudo sweep: the social window", function()
     for _, a in ipairs(SW.Allies()) do allow(a.characterData.name) end
     allow("Bramblefoot#2231"); allow("Nyx#9810")
     for _, m in ipairs(SW.Roster()) do allow(m[1]); allow(m[1]:match("^(%S+)")) end
-    allow("Molten Core"); allow("Onyxia's Lair")
+    allow("Molten Core"); allow("Onyxia's Lair"); allow("40 Player")
     local bad = {}
     SW.Toggle()
     stub.RunTimers()
