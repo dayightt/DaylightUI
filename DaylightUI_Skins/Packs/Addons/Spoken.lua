@@ -89,16 +89,12 @@ function Look.RoundButton(Kit, button)
     Kit.Button(button)
 end
 
--- The large window: our shell behind the words; the portrait's own art gone, its model kept.
+-- The large window: our shell behind the words; the portrait stays on its own plate, which
+-- would otherwise leave an empty block left of the text.
 function Look.PlayerFrame(Kit, frame)
     if not isTable(frame) then return end
-    Kit.Panel(frame)
+    Kit.Panel(frame, { keep = { "portrait" } })
     fade(frame.background)
-    local portrait = frame.portrait
-    if isTable(portrait) then
-        fade(portrait.background)
-        fade(isTable(portrait.border) and portrait.border.texture)
-    end
     if isTable(frame.container) then refont(Kit, frame.container.name, Kit.TEXT) end
 end
 

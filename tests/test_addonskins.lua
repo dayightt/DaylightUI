@@ -2012,6 +2012,12 @@ local function fakeSpoken(ellesmere)
     local frame = CreateFrame("Frame", "SpokenPlayerFrame", UIParent)
     frame:SetSize(400, 120)
     frame.background = frame:CreateTexture()
+    -- Its portrait: the plate behind, the speaker's picture, the plate's border above.
+    local portrait = CreateFrame("Frame", nil, frame)
+    portrait.background = portrait:CreateTexture()
+    portrait.border = CreateFrame("Frame", nil, portrait)
+    portrait.border.texture = portrait.border:CreateTexture()
+    frame.portrait = portrait
     S.PlayerFrame = { frame = frame, IsShowing = function() return true end, RefreshConfig = function() end }
     S.Ellesmere = { On = function() return ellesmere == true end }
     S.Options = { Setup = function() end, AddPage = function() end }
@@ -2058,6 +2064,17 @@ T.test("spoken: its large window wears the Daylight UI look from login", functio
     T.truthy(stub.skins.Kit.ShellOf(S.PlayerFrame.frame), "in our shell")
     T.eq(S.PlayerFrame.frame.background:GetAlpha(), 0, "its rock gone")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    spokenDone()
+end)
+
+T.test("spoken: its large window keeps the portrait's plate", function()
+    local S
+    login(function() S = fakeSpoken() end)
+    stub.RunTimers()
+    local portrait = S.PlayerFrame.frame.portrait
+    T.eq(portrait:GetAlpha(), 1, "the portrait shown")
+    T.eq(portrait.background:GetAlpha(), 1, "its plate kept")
+    T.eq(portrait.border.texture:GetAlpha(), 1, "the plate's border kept")
     spokenDone()
 end)
 
