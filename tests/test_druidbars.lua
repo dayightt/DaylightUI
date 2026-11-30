@@ -171,6 +171,39 @@ T.test("druid bars: rage is what Bear Form will start with, never the number the
     T.eq(r.value:GetText(), "0", "the number is only the sure part")
 end)
 
+-- A player's frame rate dropped to nothing for half a second on every shift:
+-- each spell or talent event walked the whole talent tree for Furor.
+T.test("druid bars: a shift never walks the talent tree, a talent change reads Furor from its node", function()
+    local DUI, ns = druid({ before = function() furor(5) end })
+    stub.RunTimers()
+    local walks, nodes = 0, 0
+    local getTree, getNode = C_Traits.GetTreeNodes, C_Traits.GetNodeInfo
+    C_Traits.GetTreeNodes = function(...) walks = walks + 1; return getTree(...) end
+    C_Traits.GetNodeInfo = function(...) nodes = nodes + 1; return getNode(...) end
+    for _, token in ipairs({ "ENERGY", "RAGE", "MANA", "ENERGY" }) do
+        shift(token)
+        stub.FireEvent("SPELLS_CHANGED")
+        stub.FireEvent("SPELLS_CHANGED")
+        stub.RunTimers()
+    end
+    T.eq(walks, 0, "no tree walk on a shift or a spell event")
+    T.eq(nodes, 0, "no talent read at all on a shift")
+    T.eq(wanted(ns), "MANA,RAGE", "the rows still follow the form")
+    -- Furor dropped to rank 2: the next talent event reads only its own node.
+    C_Traits.GetNodeInfo = function(_, id)
+        nodes = nodes + 1
+        return { entryIDs = { id }, activeRank = id == 101 and 2 or 1 }
+    end
+    stub.FireEvent("TRAIT_CONFIG_UPDATED", 7)
+    stub.RunTimers()
+    T.eq(walks, 0, "the node found before is read again, not the whole tree")
+    T.eq(nodes, 1)
+    T.eq(row(ns, "rage").bar:GetValue(), 0, "rank 2: nothing sure")
+    T.truthy(row(ns, "rage").faint:IsShown(), "the new rank's chance shows")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    DUI:Set("UnitFrames", "druid.enabled", false)
+end)
+
 T.test("druid bars: cat form's energy comes back from what you left with and climbs while you're out of form, then stops ticking", function()
     local _, ns = druid({ powerType = 3, powerToken = "ENERGY", power = 50, before = function() furor(3) end })
     stub.RunTimers()

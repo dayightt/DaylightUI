@@ -87,14 +87,43 @@ local function readKnown()
     if cat ~= nil then state.knows.cat = cat end
 end
 
+local function plain(v) if isSecret(v) then return nil end return v end
+
+-- The spell a talent node's entry teaches, nil when it can't be read.
+local function entrySpell(configID, entryID)
+    local entry = C_Traits.GetEntryInfo(configID, entryID)
+    local def = type(entry) == "table" and entry.definitionID and C_Traits.GetDefinitionInfo(entry.definitionID)
+    return type(def) == "table" and plain(def.spellID) or nil
+end
+
+local function nodeRank(node)
+    local r = plain(node.activeRank) or plain(node.ranksPurchased)
+    return type(r) == "number" and r or nil
+end
+
+-- Furor's rank from the node found last time, while it still holds Furor.
+-- Walking the whole tree costs hundreds of client calls, so it is done once.
+local function cachedFuror(configID)
+    local at = state.furorAt
+    if not (at and at.config == configID) then return nil end
+    local node = C_Traits.GetNodeInfo(configID, at.node)
+    local entries = type(node) == "table" and type(node.entryIDs) == "table" and node.entryIDs or {}
+    for _, entryID in ipairs(entries) do
+        if entrySpell(configID, entryID) == Bars.FUROR then return nodeRank(node), true end
+    end
+    state.furorAt = nil
+    return nil, false
+end
+
 -- Furor's rank from the talent tree (the node whose entry's spell is Furor),
 -- read the way the game's talent frame does. nil when the tree isn't loaded or
 -- can't be read; 0 when all of it reads and Furor isn't there.
 function Bars.ReadFuror()
     if not (C_ClassTalents and C_ClassTalents.GetActiveConfigID and C_Traits and C_Traits.GetConfigInfo) then return nil end
-    local function plain(v) if isSecret(v) then return nil end return v end
     local configID = plain(C_ClassTalents.GetActiveConfigID())
     if type(configID) ~= "number" then return nil end
+    local rank, found = cachedFuror(configID)
+    if found then return rank end
     local config = C_Traits.GetConfigInfo(configID)
     if type(config) ~= "table" or type(config.treeIDs) ~= "table" or #config.treeIDs == 0 then return nil end
     local unreadable = false
@@ -106,13 +135,11 @@ function Bars.ReadFuror()
             local entries = type(node) == "table" and type(node.entryIDs) == "table" and node.entryIDs or {}
             if #entries == 0 then unreadable = true end
             for _, entryID in ipairs(entries) do
-                local entry = C_Traits.GetEntryInfo(configID, entryID)
-                local def = type(entry) == "table" and entry.definitionID and C_Traits.GetDefinitionInfo(entry.definitionID)
-                local spell = type(def) == "table" and plain(def.spellID) or nil
+                local spell = entrySpell(configID, entryID)
                 if spell == nil then unreadable = true end
                 if spell == Bars.FUROR then
-                    local r = plain(node.activeRank) or plain(node.ranksPurchased)
-                    return type(r) == "number" and r or nil
+                    state.furorAt = { config = configID, node = nodeID }
+                    return nodeRank(node)
                 end
             end
         end
@@ -476,10 +503,19 @@ function Bars.OnEvent(event, unit, kind)
     elseif event == "PLAYER_LOGOUT" then
         Bars.Save()
     else
-        -- Spells, talents, or a fight's end (talents read only out of one).
+        -- Spells, talents, or a fight's end. Spell events come often (a shift
+        -- can send them), so only talent events and a fight's end read Furor
+        -- (out of a fight only), and the rows are laid out again only when a
+        -- form was learned or lost; otherwise just the values are redrawn.
+        local bear, cat = state.knows.bear, state.knows.cat
         readKnown()
-        readFuror()
-        Bars.Update()
+        local spells = event == "SPELLS_CHANGED" or event == "LEARNED_SPELL_IN_SKILL_LINE"
+        if not spells then readFuror() end
+        if state.knows.bear ~= bear or state.knows.cat ~= cat or event == "PLAYER_REGEN_ENABLED" then
+            Bars.Update()
+        elseif not spells then
+            Bars.Values(true)
+        end
     end
 end
 
