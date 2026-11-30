@@ -677,6 +677,8 @@ end)
 
 T.test("Level circle off: the number alone, outlined and a little bigger; the skull bigger", function()
     local DUI, ns = login()
+    -- A texture has one alpha in game: an elite's gold must not bring the circle back.
+    stub.AlphaRule = true
     local f = ns.frames.target
     local st = f.status
     stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27, classification = "elite" }
@@ -708,6 +710,7 @@ T.test("Level circle off: the number alone, outlined and a little bigger; the sk
     ns.UF.UpdateAll(f, true)
     T.eq(st.icons.level:GetAlpha(), 1, "back on")
     T.eq(st.levelText.__font[3], DUI.Style.Outline(), "the usual outline setting again")
+    stub.AlphaRule = nil
 end)
 
 T.test("the level badge matches the ring and keeps its size without a portrait", function()

@@ -4037,6 +4037,15 @@ function UF.CreateStatus(f)
     f.status = st
 end
 
+-- Every paint of the level circle goes through here. A texture has one alpha
+-- in game, shared by SetAlpha and its vertex color, so Level circle off rides
+-- in the color's alpha or the next paint (an elite's gold) brings it back.
+function UF.PaintLevelBadge(f, c)
+    local st = f.status
+    st.levelBadgeColor = c
+    st.icons.level:SetVertexColor(c[1], c[2], c[3], f.levelCircle == false and 0 or 1)
+end
+
 -- With a portrait: crown on top, Zzz on the outer shoulder, PvP at the outer
 -- hip (clear of an attached cast bar and swing timers), level at the foot.
 -- Without: crown and Zzz above the name tab, the PvP flag beside the tab, level
@@ -4055,7 +4064,7 @@ function UF.LayoutStatus(f, cfg)
     if f.levelTagged then
         f.levelTagged = nil
         local m = f.levelRing or UF.LEVEL_RING
-        icons.level:SetVertexColor(m[1], m[2], m[3], 1)
+        UF.PaintLevelBadge(f, m)
     end
     -- The crown and role icon at home are nudged from there (leaderX/Y,
     -- roleX/Y), and sized by Corner crown / Role icon size once picked.
@@ -4084,7 +4093,7 @@ function UF.LayoutStatus(f, cfg)
                 icons.level:SetTexture(UF.LEVEL_TAG_FILE)
                 icons.level:SetTexCoord(outerRight and 1 or 0, outerRight and 0 or 1, 0, 1)
                 icons.level:SetSize(UF.LEVEL_TAG_W * z, UF.LEVEL_TAG * z)
-                icons.level:SetVertexColor(1, 1, 1, 1)
+                UF.PaintLevelBadge(f, UF.WHITE)
                 f.levelTagged = true
             end
             textPx = math.max(8, math.floor(R * 0.25 + 0.5))
@@ -4169,7 +4178,7 @@ function UF.LayoutStatus(f, cfg)
     -- Level circle off: the circle (or the set-in portrait's tag) goes see-through
     -- and stays as the anchor; the digits get a dark edge and the room it left.
     local bare = f.levelCircle == false
-    icons.level:SetAlpha(bare and 0 or 1)
+    UF.PaintLevelBadge(f, st.levelBadgeColor or UF.LEVEL_RING)
     if st.levelBare ~= bare then
         st.levelBare = bare
         Style.DressText(st.levelText, nil, bare and { outline = "OUTLINE" } or nil)
@@ -4948,7 +4957,7 @@ function UF.ApplyCrest(f, c)
         if f.status then
             local m = f.crestShown and UF.ELITE_RING_COLORS[kind] or UF.LEVEL_RING
             f.levelRing = m
-            if not f.levelTagged then f.status.icons.level:SetVertexColor(m[1], m[2], m[3], 1) end
+            if not f.levelTagged then UF.PaintLevelBadge(f, m) end
         end
         -- The tab's lit top edge. A name row has no shell to edge.
         f.tabEdge:SetShown(f.crestShown and not f.nameRow)
