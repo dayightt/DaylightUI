@@ -16,6 +16,7 @@ DUI.PatchNotes = {
         { "Flight timer", "The flight timer no longer says you're almost there when you still have minutes to fly" },
         { "Quests", "The quest arrow and marker no longer keep leading to a quest you've stopped tracking, even after logging back in" },
         { "Game menu", "The Escape menu keeps Daylight UI's look when first opened in a fight, and the Cooldown Manager button's name stays inside it" },
+        { "Whisper", "Shift-clicking an item, quest or spell while typing a whisper puts its link in your reply" },
     } },
     { version = "2.5.2", date = "2026-11-29", summary = "Color a warrior's rage by stance, switch back to the game's quest tracker, and a Social window that does everything the game's own does.", new = {
         { "Unit frames", "Warriors can color their rage bar by stance (Unit Frames > Colors)" },

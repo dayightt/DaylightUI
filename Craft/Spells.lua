@@ -125,11 +125,9 @@ end
 function Spells.Modified(b, button)
     local s = b.spell
     if not s or button ~= "LeftButton" or not IsModifiedClick("CHATLINK") then return end
-    local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
-    if type(insert) ~= "function" then return end
     local link = C_SpellBook.GetSpellBookItemTradeSkillLink and C_SpellBook.GetSpellBookItemTradeSkillLink(s.slot, s.bank)
     link = link or (C_SpellBook.GetSpellBookItemLink and C_SpellBook.GetSpellBookItemLink(s.slot, s.bank))
-    if link then insert(link) end
+    if link then DUI.InsertLink(link) end
 end
 
 -- The row

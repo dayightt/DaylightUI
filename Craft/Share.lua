@@ -42,6 +42,5 @@ end
 function Share.Insert()
     local link = Share.Link()
     if not link then return false end
-    local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
-    return type(insert) == "function" and insert(link) == true
+    return DUI.InsertLink(link) == true
 end

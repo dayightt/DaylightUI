@@ -129,8 +129,10 @@ end
 
 -- style is "classic" (the game's windows, most tests here) unless asked for
 -- "daylight" (the Daylight chat box, the module's default).
-local function login(before, style)
-    local DUI = stub.Load({ chat = true, before = function()
+-- infopanel: the info panel loaded too, in its own fake world (tests/panelworld.lua).
+local function login(before, style, infopanel)
+    local DUI = stub.Load({ chat = true, infopanel = infopanel, before = function()
+        if infopanel then require("panelworld").world() end
         _G.CHAT_FRAMES = {}
         _G.CHAT_FRAME_TEXTURES = { "Background", "TopLeftTexture", "ButtonFrameBackground" }
         _G.GeneralDockManager = CreateFrame("Frame", "GeneralDockManager", UIParent)
@@ -1970,6 +1972,43 @@ T.test("chat: dragging the corner grip sizes the chat and keeps it as Width and 
     T.eq(DaylightUI:Get("Chat", "width"), 600)
     T.eq(DaylightUI:Get("Chat", "height"), 300)
     T.eq(holder:GetWidth(), 600 + 2 * inset, "laid out at the new size")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's report: with the meter under (or over) the minimap, "Match the info
+-- panel's size" read the panel's height the moment the meter was toggled, before
+-- its slide: the chat grew when the meter folded and shrank when it came out.
+T.test("chat: matching the info panel, it keeps one size while the meter slides out of the map's bottom or top", function()
+    local DUI = login(nil, nil, true)
+    local P = stub.infopanel.Panel
+    local holder = DaylightUIChat
+    local function settle() stub.RunOnUpdate(P.slide.driver, 1); stub.RunTimers() end
+    T.eq(DUI:Get("Chat", "matchInfo"), true, "on by default")
+    DUI:Set("InfoPanel", "meter.enabled", true)
+    settle()
+    -- The meter beside the map: the panel's height never changes with it.
+    local w0, h0 = holder:GetWidth(), holder:GetHeight()
+    for _, side in ipairs({ "below", "above" }) do
+        DUI:Set("InfoPanel", "map.meterSide", side)
+        settle()
+        T.near(holder:GetHeight(), h0, 0.01, side .. ": the same size as with the meter beside the map")
+        T.near(holder:GetWidth(), w0, 0.01, side .. ": the same width")
+        DUI:Set("InfoPanel", "meter.enabled", false)
+        settle()
+        T.near(holder:GetHeight(), h0, 0.01, side .. ": the meter folded, the chat stays")
+        DUI:Set("InfoPanel", "meter.enabled", true)
+        stub.RunOnUpdate(P.slide.driver, P.SLIDE / 2)
+        T.near(holder:GetHeight(), h0, 0.01, side .. ": mid-slide, the chat stays")
+        settle()
+        T.near(holder:GetHeight(), h0, 0.01, side .. ": the meter out, the chat stays")
+    end
+    -- Changed in a fight, the panel waits for its end: the chat matches it then.
+    local map = DUI:Get("InfoPanel", "map.size")
+    stub.EnterCombat()
+    DUI:Set("InfoPanel", "map.size", map + 40)
+    stub.LeaveCombat()
+    settle()
+    T.near(holder:GetHeight(), h0 + 40, 0.01, "the bigger map, once the fight is over")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -7074,5 +7113,90 @@ T.test("chat daylight: Up and Down in the whisper card and the whisper box bring
     accept("summon?")
     C_ChatInfo.InChatMessagingLockdown = lockdown
     T.eq(CH.Recall.Lines()[#CH.Recall.Lines()], "summon?", "a line sent from the whisper box is kept")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's report: Shift-clicking an item or a quest while typing in the
+-- whisper card did nothing. The game's insert (ChatFrameUtil.InsertLink, Mainline
+-- ChatFrameUtilOverrides.lua) only knows its own chat box, and every item click
+-- ends in HandleModifiedItemClick (ItemButtonTemplate.lua), copied here.
+local function gameItemClick(link)
+    if not link then return false end
+    if IsModifiedClick("CHATLINK") then
+        if ChatFrameUtil.InsertLink(link) then return true end
+    end
+    return false
+end
+
+T.test("chat daylight: a Shift-clicked item or quest goes into the whisper card's reply box", function()
+    local wasClick, wasMod = _G.HandleModifiedItemClick, _G.IsModifiedClick
+    _G.HandleModifiedItemClick = gameItemClick
+    local shift = true
+    _G.IsModifiedClick = function(k) return k == "CHATLINK" and shift end
+    daylight()
+    local chat = stub.GameChat()
+    local item = "|cffffffff|Hitem:2589::::::::1:::::::|h[Linen Cloth]|h|r"
+    local quest = "|cffffff00|Hquest:783:1|h[A Threat Within]|h|r"
+    T.truthy(DaylightUI.ChatWhisper({ name = "Hiereia" }), "the card opens for the whisper")
+    local box = stub.chatModule.Convo.Thread().input
+    box:SetText("wts ")
+    box:SetFocus()
+    T.truthy(box:HasFocus(), "typing in the reply box")
+    -- An item from the bags, through the game's own click.
+    HandleModifiedItemClick(item)
+    T.eq(box:GetText(), "wts " .. item, "the game's item click lands in the reply box")
+    -- A quest from Daylight UI's tracker or journal, through DUI.InsertLink.
+    T.eq(DaylightUI.InsertLink(quest), true, "Daylight UI's own link click says the box took it")
+    T.eq(box:GetText(), "wts " .. item .. quest, "and the quest lands in the reply box too")
+    T.eq(chat.box:GetText() or "", "", "the game's chat box got nothing")
+    -- The reply box let go: links are the game's again.
+    box:ClearFocus()
+    box:SetText("")
+    HandleModifiedItemClick(item)
+    T.eq(box:GetText(), "", "a box without the keyboard takes nothing")
+    -- The game's chat box open and typed in: it takes the link, once.
+    chat.Open()
+    HandleModifiedItemClick(item)
+    T.eq(chat.box:GetText(), item, "the game's open chat box takes the link")
+    T.eq(box:GetText(), "", "and the reply box doesn't get a second copy")
+    chat.Enter()
+    -- A plain click links nothing.
+    box:SetFocus()
+    shift = false
+    HandleModifiedItemClick(item)
+    T.eq(box:GetText(), "", "a plain click is no link")
+    stub.chatModule.Convo.Close()
+    chat.done()
+    _G.HandleModifiedItemClick, _G.IsModifiedClick = wasClick, wasMod
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The same with whispers kept in the chat: the whisper box (W.Prompt) takes links
+-- while it has the keyboard; any other question's box doesn't.
+T.test("chat daylight: a Shift-clicked item goes into the whisper box, not into other questions", function()
+    local wasClick, wasMod = _G.HandleModifiedItemClick, _G.IsModifiedClick
+    _G.HandleModifiedItemClick = gameItemClick
+    _G.IsModifiedClick = function(k) return k == "CHATLINK" end
+    daylight()
+    local chat = stub.GameChat()
+    local item = "|cffffffff|Hitem:2589::::::::1:::::::|h[Linen Cloth]|h|r"
+    local W = DaylightUI.Widgets
+    local oldWhisper = DaylightUI.ChatWhisper
+    DaylightUI.ChatWhisper = nil
+    DaylightUI.Pad.Whisper({ name = "Zata" })
+    DaylightUI.ChatWhisper = oldWhisper
+    local ask = _G.DaylightUIAsk
+    T.truthy(ask and ask.input, "the whisper box is up")
+    ask.input:SetText("")
+    ask.input:SetFocus()
+    HandleModifiedItemClick(item)
+    T.eq(ask.input:GetText(), item, "the item lands in the whisper box")
+    W.Prompt("Name the set", "", function() end)
+    ask.input:SetText("")
+    ask.input:SetFocus()
+    HandleModifiedItemClick(item)
+    T.eq(ask.input:GetText(), "", "a name box doesn't take links")
+    chat.done()
+    _G.HandleModifiedItemClick, _G.IsModifiedClick = wasClick, wasMod
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

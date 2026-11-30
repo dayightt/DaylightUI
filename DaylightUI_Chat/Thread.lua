@@ -388,6 +388,7 @@ function Thread.New(parent, opts)
     end)
     t.input:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
     ns.Recall.Own(t.input) -- Up/Down: the lines you sent, as in the chat box
+    DUI.LinkBox(t.input) -- a Shift-clicked item, quest or spell goes into the reply
     local bottom = t.input
     -- The lines in between.
     t.list = CreateFrame("ScrollFrame", nil, parent)

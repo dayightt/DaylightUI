@@ -1451,7 +1451,7 @@ function Pad.Whisper(who)
             C_ChatInfo.SendChatMessage(text, "WHISPER", nil, who.name)
         end
         if recall then DUI.SafeCall(recall.Keep, text) end
-    end, { onKey = recall and recall.Key })
+    end, { onKey = recall and recall.Key, links = true })
 end
 
 -- The game's own link for a person, shown as `text`: a Battle.net friend's
@@ -1556,8 +1556,45 @@ local function gameBoxFocused()
     return focused(_G.MacroFrameText) or focused(search) or (type(C) == "table" and focused(C.ChatEditBox))
 end
 
+-- Daylight UI's own boxes that take a Shift-clicked link while you type in them
+-- (the whisper card's reply, the whisper prompt). The game's insert only knows
+-- its own chat box, so a link clicked while one of these has the keyboard went
+-- nowhere. ok(box), when given, says whether the box takes links right now.
+local linkBoxes = {}
+local function linkBox()
+    for box, ok in pairs(linkBoxes) do
+        if focused(box) and box:IsVisible() and (ok == true or ok(box) == true) then return box end
+    end
+    return nil
+end
+
+local itemHooked
+function DUI.LinkBox(box, ok)
+    if type(box) ~= "table" or type(box.Insert) ~= "function" then return end
+    linkBoxes[box] = type(ok) == "function" and ok or true
+    -- The game's own item clicks (bags, gear, loot, its chat links) all end in
+    -- HandleModifiedItemClick, whose insert finds no chat box to take the link.
+    -- A post-hook on that global function: the game's click runs first and
+    -- untouched. When the game's chat box was open it took the link and the
+    -- keyboard, so no box of Daylight UI's is focused any more and nothing doubles.
+    if not itemHooked and type(HandleModifiedItemClick) == "function" then
+        itemHooked = true
+        hooksecurefunc("HandleModifiedItemClick", function(link)
+            if type(link) ~= "string" or DUI.IsSecret(link) then return end
+            if not (type(IsModifiedClick) == "function" and IsModifiedClick("CHATLINK")) then return end
+            local mine = linkBox()
+            if mine then mine:Insert(link) end
+        end)
+    end
+end
+
 function DUI.InsertLink(link)
     if type(link) ~= "string" or link == "" then return false end
+    local mine = linkBox()
+    if mine then
+        mine:Insert(link)
+        return true
+    end
     local U = type(ChatFrameUtil) == "table" and ChatFrameUtil or nil
     local box = U and type(U.GetActiveWindow) == "function" and U.GetActiveWindow()
     if type(box) == "table" and type(box.Insert) == "function" and not focused(box) and not gameBoxFocused() then

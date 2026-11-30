@@ -904,6 +904,13 @@ function Widget:ClearFocus()
     focusScript(self, "OnEditFocusLost")
 end
 function Widget:HasFocus() return stub.focus == self end
+-- EditBox:Insert puts text in at the cursor; the fake box's cursor is always at
+-- the end. Like the client, it refuses a secret.
+function Widget:Insert(text)
+    if isSecret(text) then error("bad argument #1 to 'Insert' (secret value)", 2) end
+    if type(text) ~= "string" then return end
+    self:SetText((self:GetText() or "") .. text)
+end
 -- A secret alpha gives the frame the secret Alpha aspect (SecretArgumentsAddAspect).
 -- No number (nothing passed) errors as in the client.
 function Widget:SetAlpha(a)

@@ -4952,6 +4952,7 @@ end
 -- input = { initial, hint, empty, locked }: a text box. onYes gets its trimmed
 --   text and isn't called when it's empty unless `empty`; `locked` keeps the
 --   text as given, selected, for copying.
+--   `links`: a Shift-clicked item, quest or spell goes into it (a whisper).
 -- money = { initial, empty }: gold, silver and copper boxes (W.Coins) instead.
 --   onYes gets the copper and isn't called for none unless `empty`.
 -- owner: the box sits over this region (the money it asks about) instead of
@@ -5101,6 +5102,11 @@ local function askBuild()
         local onKey = s and s.input and s.input.onKey
         if type(onKey) == "function" then DUI.SafeCall(onKey, box, key) end
     end)
+    -- input.links: a Shift-clicked item or quest goes into the box (a whisper).
+    DUI.LinkBox(f.input, function()
+        local s = f.spec
+        return s ~= nil and s.input ~= nil and s.input.links == true
+    end)
     f.coins = W.Coins(f.host, { onEnter = function() askAnswer(true) end, onEscape = function() askAnswer(false) end })
     f.coins:Hide()
     f.foot = Win.Parts.Footer(f.host)
@@ -5242,9 +5248,10 @@ end)
 -- A one-line text prompt (a name, a rename, a search) in the question box.
 -- onAccept gets the trimmed text, never empty unless opts.empty, inside the
 -- click (friend invites and broadcasts refuse to run from a timer).
+-- opts: empty, onKey(box, key), links (see W.Ask's input).
 function W.Prompt(text, initial, onAccept, opts)
     W.Ask({ key = "prompt", text = text, yes = ACCEPT or L["Accept"], no = CANCEL or L["Cancel"],
-        input = { initial = initial, empty = opts and opts.empty, onKey = opts and opts.onKey },
+        input = { initial = initial, empty = opts and opts.empty, onKey = opts and opts.onKey, links = opts and opts.links },
         onYes = onAccept })
 end
 

@@ -892,8 +892,7 @@ function Craft.PadKeys(f)
         run = function(at)
             local r = recipeOf(at)
             DUI.Widgets.OpenMenu(at, { "share" }, { share = SOCIAL_SHARE_TEXT or L["Share"] }, nil, function()
-                local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
-                if type(insert) == "function" then insert(r.link) end
+                DUI.InsertLink(r.link)
             end, 160)
         end })
     table.insert(f.padKeys, { key = "MENU_RIGHT", label = FILTER or L["Filter"],
