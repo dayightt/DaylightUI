@@ -723,6 +723,45 @@ local function tick(S, seconds)
     end
 end
 
+-- Seen in game: Need on a book for another class sat dimmed, did nothing when
+-- pressed and said nothing under the mouse. The client runs a disabled
+-- button's OnEnter only after SetMotionScriptsWhileDisabled(true); the game's
+-- own roll buttons have it (GroupLootFrame.xml) and show the reason in red.
+-- Hovered through the real enter, not by calling the script, while the group
+-- keeps picking and the card fills again under the mouse.
+T.test("rolls card: an off roll button says why under the mouse, while the group picks", function()
+    local S, RW = rollsLogin()
+    local id = RW.Drop({ name = "Book: Gift of the Wild", link = "|cff0070dd|Hitem:17682|h[Book: Gift of the Wild]|h|r",
+        quality = 3, canNeed = false, reasonNeed = 1, players = SEVEN })
+    local card = cardFor(S, id)
+    local need = card.buttons.need
+    T.eq(need.off, true, "Need is off for this class")
+    T.falsy(need:IsEnabled(), "and takes no clicks")
+    local shown, owner, lines = false, nil, {}
+    local realTip, realTips = _G.GameTooltip, DaylightUI.Tips
+    _G.GameTooltip = { SetOwner = function(_, o) owner = o end, Show = function() shown = true end,
+        Hide = function() shown = false end, IsShown = function() return shown end,
+        IsOwned = function(_, o) return owner == o end }
+    DaylightUI.Tips = { Clear = function() lines = {} end, Title = function(t) lines[#lines + 1] = t end,
+        Text = function(t) lines[#lines + 1] = t end, Flush = function() end }
+    local rest = need.icon:GetWidth()
+    stub.MouseEnter(need)
+    T.truthy(shown and owner == need, "the off Need shows its tooltip")
+    T.eq(lines[#lines], LOOT_ROLL_INELIGIBLE_REASON1, "with the game's reason")
+    RW.Pick(id, "Bram Holloway", "greed")
+    T.truthy(shown and owner == need, "still up while the group picks")
+    settle()
+    T.eq(need.trace.p, 0, "an off button doesn't light up under the mouse")
+    T.near(need.icon:GetWidth(), rest, 0.01, "nor does its icon grow")
+    stub.MouseLeave(need)
+    T.falsy(shown, "gone when the mouse leaves")
+    _G.GameTooltip, DaylightUI.Tips = realTip, realTips
+    card.buttons.greed:Click()
+    local drop = S.RollData.drops[id]
+    T.truthy(drop.pending == "greed" or drop.mine == "greed", "Greed still rolls")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rolls stack: one roll shows in full with its list", function()
     local S, RW = rollsLogin()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })

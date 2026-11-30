@@ -261,6 +261,10 @@ function RollCard.New(parent)
     for _, kind in ipairs(RollCard.KINDS) do
         local b = W.Button(card.buttonBox, word(kind), 30)
         b.kind = kind
+        -- A button that's off still hovers, so its tooltip can say why (Need on
+        -- an item for another class), as the game's own roll buttons do. The
+        -- client runs no OnEnter on a disabled button without this.
+        b:SetMotionScriptsWhileDisabled(true)
         W.ButtonIcon(b, "roll-" .. kind .. ".png")
         b:SetScript("OnClick", function() press(card, kind) end)
         b:HookScript("OnEnter", tooltip)

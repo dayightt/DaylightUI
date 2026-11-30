@@ -20,6 +20,7 @@ DUI.PatchNotes = {
         { "Target frame", "A sharper horned helm on the elite and rare crest, shown when portraits are off" },
         { "Cooldown Manager", "Rename a layout right in the layout editor, and name a layout as you import it" },
     }, fixed = {
+        { "Loot rolls", "A dimmed roll button, like Need on an item for another class, now tells you why when you point at it, as the game's own does" },
         { "Unit frames", "Raid frames in battlegrounds show incoming heals on everyone again as people leave and join, not just a few" },
         { "Info panel", "With Soul bag size on, the Soul Shards tooltip now says when no soul bag is equipped, so the switch no longer seems to do nothing" },
         { "Chat", "In battlegrounds, dungeons and raids, the whisper window now tells you how to whisper anyway (click the name in chat or type /w) instead of saying to wait until the fight ends" },
