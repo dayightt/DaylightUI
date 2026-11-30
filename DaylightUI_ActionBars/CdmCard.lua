@@ -499,7 +499,7 @@ local function unhook()
     changed()
 end
 
--- Move back / forward: swap places with the spell before or after it.
+-- Move forward / back: swap places with the spell before (toward the front) or after it.
 local function before() local set, id = picked(); return id and (Data.Neighbors(set, id)) or nil end
 local function after() local set, id = picked(); return id and select(2, Data.Neighbors(set, id)) or nil end
 local function swapWith(other)
@@ -789,11 +789,11 @@ Card.ROWS = {
         -- Side by side as halves, always both in a group of several, with the one
         -- that has nowhere to go grayed. Hiding one made the other jump around.
         { show = several, half = 1,
-          item = { type = "button", key = "cdm.card.back", label = "Swap with the one before", text = "Move back",
+          item = { type = "button", key = "cdm.card.forward", label = "Swap with the one before", text = "Move forward",
             desc = "Trades places with the spell before it in the group. Each keeps its own look and options.",
             func = swapWith(before), disabled = function() return before() == nil end } },
         { show = several, half = 2,
-          item = { type = "button", key = "cdm.card.forward", label = "Swap with the one after", text = "Move forward",
+          item = { type = "button", key = "cdm.card.back", label = "Swap with the one after", text = "Move back",
             desc = "Trades places with the spell after it in the group. Each keeps its own look and options.",
             func = swapWith(after), disabled = function() return after() == nil end } },
         { head = L["When to show"], show = always },
