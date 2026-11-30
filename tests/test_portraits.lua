@@ -675,6 +675,34 @@ T.test("Crest circle off: the helm alone, bigger, with its dark edge, on the tab
     T.near(c.emblem:GetWidth(), inside, 0.01)
 end)
 
+T.test("Elite outline off: a bare target frame keeps its usual border, the crest stays gold", function()
+    local DUI, ns = login()
+    local Style = DUI.Style
+    DUI:Set("UnitFrames", "target.portrait", "none")
+    DUI:Set("UnitFrames", "target.showName", false)
+    stub.RunTimers()
+    local f = ns.frames.target
+    stub.units.target = { name = "Grell", isPlayer = false, reaction = 2, classification = "elite" }
+    ns.UF.UpdateAll(f, true)
+    local s = Style.GetShell(f)
+    T.truthy(f.crest:IsShown(), "the crest at the corner")
+    T.rgb(s.opts.borderColor, ns.UF.CREST_COLORS.gold, "gold outline by default")
+    DUI:Set("UnitFrames", "target.eliteOutline", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.eq(s.opts.borderColor, nil, "the usual border")
+    T.truthy(f.crest:IsShown(), "the crest still shows")
+    T.rgb(f.crest.emblem.__vertex, ns.UF.CREST_COLORS.gold, "still gold")
+    -- A rare, then back on.
+    stub.units.target.classification = "rare"
+    ns.UF.UpdateAll(f, true)
+    T.eq(s.opts.borderColor, nil, "no silver outline either")
+    DUI:Set("UnitFrames", "target.eliteOutline", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.rgb(s.opts.borderColor, ns.UF.CREST_COLORS.silver, "back on: silver for a rare")
+end)
+
 T.test("Level circle off: the number alone, outlined and a little bigger; the skull bigger", function()
     local DUI, ns = login()
     -- A texture has one alpha in game: an elite's gold must not bring the circle back.

@@ -2309,6 +2309,9 @@ local function framePage(id, label, desc, opts)
         extras[#extras + 1] = { type = "toggle", key = k("crestCircle"), label = "Crest circle",
             desc = "The dark circle and ring behind the crest's helm. Off: the helm alone, a little bigger, with a dark edge.",
             disabled = offAny(k("enabled"), k("showClassification")) }
+        extras[#extras + 1] = { type = "toggle", key = k("eliteOutline"), label = "Elite outline",
+            desc = "With no portrait and no name tab, the frame's border turns gold for elites and silver for rares. Off: the usual border, the crest still shows.",
+            disabled = offAny(k("enabled"), k("showClassification")) }
     end
     if opts.portrait then
         extras[#extras + 1] = { type = "toggle", key = k("showLevel"), label = "Level",

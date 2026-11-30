@@ -1789,6 +1789,7 @@ function UF.Layout(f, cfg, text, keepSize)
     f.rolePicked = UF.PickedSize(cfg.roleSize, UF.CORNER_ICON)
     f.showMarker, f.showClassification = cfg.showMarker, cfg.showClassification
     f.crestCircle = cfg.crestCircle ~= false
+    f.eliteOutline = cfg.eliteOutline ~= false
     if f.markerSpot then
         -- At a spot (tiles, a party button in corner mode, or moved): small.
         f.markerSize = cfg.markerSize or UF.CORNER_ICON
@@ -4949,7 +4950,7 @@ function UF.ApplyCrest(f, c)
         f.crest:SetShown(f.crestShown and not onRing)
         -- With no ring and no tab the frame's own border takes the badge's color
         -- too, until aggro paints it.
-        local edge = (f.crestShown and not onRing and not tabShown) and UF.CREST_COLORS[kind] or nil
+        local edge = (f.crestShown and f.eliteOutline and not onRing and not tabShown) and UF.CREST_COLORS[kind] or nil
         if edge ~= f.eliteEdge then
             f.eliteEdge = edge
             if f.threatShell and not f.threatOn then UF.PaintEliteEdge(f, f.threatShell) end
