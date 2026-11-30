@@ -241,7 +241,7 @@ function Bars.RegisterFades(db)
         wake = function() return GetCursorInfo() ~= nil end }
     -- The Cooldown Manager layout.
     if ns.CdmRows then
-        DUI.Fade.Register{ key = "ActionBars.cdm", scope = "ActionBars", path = "cdmFade",
+        DUI.Fade.Register{ key = ns.CdmRows.FADE, scope = "ActionBars", path = "cdmFade",
             page = "ActionBars.cdm.layout", frames = ns.CdmRows.FadeFrames, paint = ns.CdmRows.PaintFade }
     end
     -- The game's Request Stop / leave vehicle button. It has no fade of its own

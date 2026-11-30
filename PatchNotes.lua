@@ -20,6 +20,8 @@ DUI.PatchNotes = {
         { "Target frame", "A sharper horned helm on the elite and rare crest, shown when portraits are off" },
         { "Cooldown Manager", "Rename a layout right in the layout editor, and name a layout as you import it" },
     }, fixed = {
+        { "Cooldown Manager", "Arcane Blast's stack timer no longer runs short in the fight after one that ended with stacks still up" },
+        { "Cooldown Manager", "The fade choice \"Only when something changes\" now brings the icons back when a spell goes on or comes off cooldown, a proc lights up or a tracked buff comes or goes" },
         { "Nameplates", "Mobs with a passive aura, like thorns, no longer show it as a big defensive icon on their nameplate" },
         { "Cooldown Manager", "The proc glow is the game's own ring again, as it was before 2.5.3" },
         { "Group finder", "Every group shows its roles on its row: groups listed with Upper Blackrock Spire or a raid no longer show none, and bigger groups show how many tanks, healers and damage they have and want" },

@@ -6219,3 +6219,159 @@ T.test("cdm bars: a custom gradient fill, the spell's own or its group's; only a
     T.isnil(S.FillStops(fill), "a spell's own solid color wins")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- On Forever each new Arcane Blast stack writes the debuff again with only the time
+-- still left as its duration, its end unchanged (a player's log: x4, duration 10.1,
+-- the end still 18 s from the first cast). Kept as the debuff's length, a fight
+-- ended with stacks up left the next fight timing the stack for 10 s, not 18.
+T.test("cdm self debuff: a stack written again with its time left never shortens the next fight's 18 s, icon and bar", function()
+    local DUI, AB, E, D, set, _, _, icons = auraWorld(false, { 31 })
+    stub.SetUnits({ player = { class = "MAGE" } })
+    AB.CdmSpells.MAGE = { { 400574, 1239696, aura = true } }
+    stub.knownSpells = { [400574] = true }
+    AB.CdmCustom.Forget()
+    withCategories({ [2] = { 31 } }, { [2] = { 31 } })
+    _G.C_CooldownViewer.GetCooldownViewerCooldownInfo = function(id) return { spellID = id == 31 and 400574 or 100 + id, selfAura = true } end
+    unplace(D, set, 41)
+    place(D, set, 31, 1, 1)
+    icons[1]:SetIsActive(false)
+    -- The debuff as the game writes it: n stacks, the time left as its duration, one end.
+    local function onYou(n, left, ends)
+        stub.auras.player = { HARMFUL = { { spellId = 400573, duration = left, expirationTime = ends,
+            applications = n, sourceUnit = "player", isHarmful = true, isFromPlayerOrPlayerPet = true } } }
+        stub.FireEvent("UNIT_AURA", "player", { isFullUpdate = true }); stub.RunTimers()
+        AB.CdmRows.Refresh(); stub.RunTimers()
+    end
+    local function gone()
+        stub.auras.player = {}
+        stub.FireEvent("UNIT_AURA", "player", { isFullUpdate = true }); stub.RunTimers()
+    end
+    local function fourCasts()
+        local ends = GetTime() + 18
+        onYou(1, 18, ends)
+        stub.Advance(2.6); onYou(2, ends - GetTime(), ends)
+        stub.Advance(2.6); onYou(3, ends - GetTime(), ends)
+        stub.Advance(2.7); onYou(4, ends - GetTime(), ends)
+        return ends
+    end
+    local facts = AB.CdmCustom.SELF_DEBUFF[400574]
+    for _, shape in ipairs({ "icon", "bar" }) do
+        if shape == "bar" then D.SetShape(set, 31, "bar") end
+        AB.CdmRows.Refresh(); stub.RunTimers()
+        local h = AB.CdmAuras.Frame(31)
+        if shape == "bar" then h = AB.CdmBars.AuraFrame(31) end
+        T.truthy(h and h.face, shape .. ": drawn by ours")
+        -- Four casts out of a fight, as in the player's log.
+        local ends = fourCasts()
+        T.eq(h.selfStacks, 4, shape .. ": read")
+        T.near(h.auraLasts, 18, 0.01, shape .. ": still 18 s long, though the game now says 10.1")
+        T.near(h.face.shownEnd, ends, 0.01, shape .. ": the end the game says")
+        -- It runs out; the next fight's first cast starts a full 18 s.
+        stub.Advance(ends - GetTime() + 0.1); gone()
+        T.eq(h.face.alphaTo, 0, shape .. ": gone")
+        stub.combat = true
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "pull-" .. shape, 400574); stub.RunTimers()
+        T.near(h.endsAt - GetTime(), 18, 0.01, shape .. ": the pull's stack lasts 18 s")
+        stub.Advance(12); stub.RunTimers()
+        T.eq(h.face.alphaTo, 1, shape .. ": 12 s in it's still on you in game, so still shown")
+        stub.Advance(7.2); stub.RunTimers()
+        T.eq(h.face.alphaTo, 0, shape .. ": gone after its 18 s")
+        stub.combat = false
+        -- After a reload the first read can already be a rewritten one, with no length
+        -- before it to keep: the spell's own 18 s.
+        h.auraLasts, h.endsAt = nil, nil
+        onYou(4, 10.1, GetTime() + 10.1)
+        T.near(h.auraLasts, 18, 0.01, shape .. ": the spell's own length, not 10.1")
+        gone()
+        -- Any aura whose end stays put keeps its length, known or not.
+        h.auraLasts, h.endsAt = nil, nil
+        local keep = facts.lasts
+        facts.lasts = nil
+        fourCasts()
+        facts.lasts = keep
+        T.near(h.auraLasts, 18, 0.01, shape .. ": the end didn't move, so neither did its length")
+        gone()
+        stub.FireEvent("PLAYER_DEAD"); stub.RunTimers()
+    end
+    noCategories()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- "Only when something changes" on the Cooldown Manager never brought it back out
+-- of a fight (a player's paladin and mage): nothing told the fade a cooldown had
+-- started or a buff had changed. Every moment the CDM marks does now, icon and bar.
+T.test("cdm fade: Only when something changes brings the layout back on a cooldown, a proc or a buff, icon and bar", function()
+    local DUI, AB, set, ess, bars = fxWorld()
+    DUI.DB.General().motion = false
+    withCategories({ [0] = { 11 }, [3] = { 21 } }, { [0] = { 11 }, [3] = { 21 } })
+    _G.C_CooldownViewer.GetCooldownViewerCooldownInfo = function(id)
+        return { spellID = 100 + id, selfAura = false, hasAura = true }
+    end
+    _G.GetSpellBaseCooldown = function(sid) return sid == 111 and 6000 or 0 end
+    C_Spell.GetSpellInfo = function() return { castTime = 2000 } end
+    AB.CdmSpells.FACTS[111], AB.CdmSpells.FACTS[121] = { cd = 6, lasts = 18 }, { lasts = 18 }
+    AB.CdmOwn.Forget()
+    local cds = withCooldowns(ess)
+    cds[111] = { duration = 0 }
+    pass(AB)
+    local F = DUI.Fade
+    DUI:Set("ActionBars", "cdmFade.mode", "float")
+    DUI:Set("ActionBars", "cdmFade.mouseover", false)
+    DUI:Set("ActionBars", "cdmFade.alpha", 0)
+    DUI:Set("ActionBars", "cdmFade.delay", 2)
+    stub.RunTimers()
+    local layout = AB.CdmRows.FadeFrames()[1]
+    T.truthy(layout and layout:IsShown(), "the layout is up")
+    local function away(why)
+        stub.Advance(2.5); F.Step()
+        T.eq(layout:GetAlpha(), 0, why)
+    end
+    local function back(why)
+        F.Step()
+        T.eq(layout:GetAlpha(), 1, why)
+    end
+    away("nothing changing, out of a fight: away")
+    -- The GCD alone is no change.
+    cds[111] = { duration = 1.5, isOnGCD = true }
+    cdEvent(); F.Step()
+    T.eq(layout:GetAlpha(), 0, "the global cooldown: still away")
+    -- A cooldown starts, then ends.
+    cds[111] = { duration = 8, isOnGCD = false, isActive = true }
+    cdEvent()
+    back("a cooldown started: back")
+    away("then away after its delay")
+    cds[111] = { duration = 0 }
+    ess[1].Cooldown:GetScript("OnCooldownDone")(ess[1].Cooldown)
+    back("ready again: back")
+    away("and away again")
+    -- A proc.
+    ActionButtonSpellAlertManager:ShowAlert(ess[1])
+    back("a proc: back")
+    away("then away")
+    -- A tracked buff gained and lost, on an icon and on a bar.
+    for _, case in ipairs({ { ess[1], "icon" }, { bars[1], "bar" } }) do
+        local item, shape = case[1], case[2]
+        local function up(on)
+            if shape == "bar" then item:SetIsActive(on) else item:SetAura(on) end
+            stub.RunTimers()
+            pass(AB)
+        end
+        up(false); away(shape .. ": settled")
+        up(true)
+        back(shape .. ": a buff gained: back")
+        away(shape .. ": then away")
+        up(false)
+        back(shape .. ": the buff lost: back")
+        away(shape .. ": then away")
+    end
+    -- Another pick: a change wakes nothing.
+    DUI:Set("ActionBars", "cdmFade.mode", "ooc")
+    stub.RunTimers()
+    away("Fade out of combat: away")
+    ActionButtonSpellAlertManager:HideAlert(ess[1])
+    F.Step()
+    T.eq(layout:GetAlpha(), 0, "Fade out of combat: a change doesn't bring it back")
+    _G.GetSpellBaseCooldown = nil
+    noCategories()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

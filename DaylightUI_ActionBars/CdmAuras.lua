@@ -960,6 +960,22 @@ function A.SelfDebuffGroup(id, ids)
     return "HARMFUL|PLAYER", { maxDuration = n and (math.ceil(n) + 1) or A.SELF_DEBUFF_CAP }
 end
 
+-- The length to keep for an aura just read. On Forever each new Arcane Blast stack
+-- writes the debuff again with only the time still left as its duration, while its
+-- end stays put: the timer still runs from the first stack. Kept as the length, the
+-- next fight's first cast timed the stack for those few seconds. So an aura whose
+-- end hasn't moved keeps the length it had, and a counted self debuff never takes
+-- one shorter than its spell's own (a read after a reload has nothing before it).
+local function lengthOf(h, dur, ends)
+    if dur <= 0 then return dur end
+    local had = h.auraLasts
+    if had and dur < had and h.endsAt and ends and math.abs(ends - h.endsAt) < 0.05 then return had end
+    local facts = h.selfDebuff and A.SelfDebuffFacts(h.id)
+    local known = facts and facts.lasts
+    if known and dur < known then return known end
+    return dur
+end
+
 -- A found aura's stacks, length and end: a counted debuff's face shows them, and
 -- the recast glow needs the end.
 local function learn(h, a)
@@ -974,7 +990,7 @@ local function learn(h, a)
     end
     local dur, ends = plain(a.duration), plain(a.expirationTime)
     if not dur then return end
-    h.auraLasts = dur
+    h.auraLasts = lengthOf(h, dur, ends)
     h.endsAt = dur > 0 and ends or nil
     watchEnd(h)
 end

@@ -110,6 +110,7 @@ end
 -- follow) and on the game's viewers. Their items belong to the game and are never
 -- Daylight UI's to hide, so it's alpha only, multiplied by the viewer's own Edit Mode
 -- opacity (which the game sets with SetAlpha).
+Rows.FADE = "ActionBars.cdm"
 local fadeList = {}
 function Rows.FadeFrames()
     for i = #fadeList, 1, -1 do fadeList[i] = nil end

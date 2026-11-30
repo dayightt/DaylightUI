@@ -801,7 +801,11 @@ end
 -- Plugins hear the moments too (DaylightUI.API: CooldownReady, CooldownStarted,
 -- CooldownUsable, CooldownProc, CooldownBuffUp, CooldownBuffDown), by spell and
 -- the piece's key. id = the piece's key when the caller knows it better than the item.
+-- Each of these moments is also what the layout's Visible pick "Only when something
+-- changes" waits for: a cooldown starting or ending, a spell turning usable, a proc,
+-- a tracked buff gained or lost brings the layout back for a moment.
 local function tell(event, item, id, on)
+    if ns.CdmRows then DUI.Fade.Wake(ns.CdmRows.FADE) end
     local R = DUI.APIReport
     if not R.Wants(event) then return end
     local key = id
