@@ -111,6 +111,41 @@ T.test("a new party leader gets the crown on their button", function()
     T.truthy(b.status.icons.leader:IsShown(), "the crown follows the leader")
 end)
 
+-- A member leaving moves the ones after them up: "party2" now names the old
+-- party3, and the button keeps its token. stub.UnitEventsKeepPlayer as in
+-- test_raid's battleground test.
+T.test("party heals: a member who moves up a party slot still shows incoming heals", function()
+    local _, ns = login()
+    stub.HealCalc()
+    stub.UnitEventsKeepPlayer()
+    local function member(name, i)
+        return { name = name, isPlayer = true, class = "PRIEST", health = 50, maxHealth = 100, incoming = 0,
+                 guid = "Player-1-0" .. i }
+    end
+    local kaladin, shallan, adolin = member("Kaladin", 1), member("Shallan", 2), member("Adolin", 3)
+    stub.SetGroup(true, false, 4)
+    local b1 = button(ns, 1, "party1", kaladin)
+    local b2 = button(ns, 2, "party2", shallan)
+    local b3 = button(ns, 3, "party3", adolin)
+    stub.RunTimers()
+    -- Shallan leaves: Adolin is party2 now, the third button empties.
+    stub.units.party2, stub.units.party3 = adolin, nil
+    stub.SetGroup(true, false, 3)
+    b3:SetAttribute("unit", nil)
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    stub.RunTimers()
+    T.eq(b2.unitToken, "party2", "the button kept its token")
+    adolin.incoming = 20
+    stub.FireEvent("UNIT_HEAL_PREDICTION", "party2")
+    stub.RunTimers()
+    T.eq(stub.Plain(b2.heals.__value), 20, "his button shows the heal on its way")
+    kaladin.incoming = 15
+    stub.FireEvent("UNIT_HEAL_PREDICTION", "party1")
+    stub.RunTimers()
+    T.eq(stub.Plain(b1.heals.__value), 15, "a member who never moved, as before")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("test mode fills the party with sample members", function()
     local DUI, ns = login()
     DUI.SetTestMode(true)

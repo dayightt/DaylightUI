@@ -761,7 +761,11 @@ local function registerEvents()
     -- everything (Group.lua's OnAttributeChanged, which keeps rosterWho).
     -- Someone new on the same token gets everything, including the target
     -- outline and their pet's button (the pet token stays, but its owner's
-    -- class and pet are new).
+    -- class and pet are new). Its unit events are registered again too, as for
+    -- a new token: in a battleground, where someone leaving moves everyone after
+    -- them up a raid slot, tiles kept missing the incoming heals of the player
+    -- who moved onto their token, and a sort change (which hands every tile a
+    -- new token, so registers it again) brought them back.
     local function roster()
         for _, f in pairs(ns.frames) do
             if not f.test then
@@ -779,10 +783,14 @@ local function registerEvents()
                 UF.UpdateRole(b)
             elseif UnitExists(b.unitToken) then
                 b.rosterWho = who
+                UF.RegisterUnitEvents(b)
                 ns.GroupParts.PointAuras(b)
                 UF.UpdateAll(b, true)   -- status, crown and role included
                 ns.GroupParts.UpdateTargetMark(b)
-                if b.pet then ns.PartyPets.Refresh(b.pet) end
+                if b.pet then
+                    UF.RegisterUnitEvents(b.pet)
+                    ns.PartyPets.Refresh(b.pet)
+                end
                 if b.ptarget then ns.PartyTargets.Refresh(b.ptarget) end
             else
                 b.rosterWho = nil

@@ -1288,6 +1288,82 @@ T.test("raid heals: a tile that loses its member before the read stays quiet", f
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A 40-player battleground: someone leaving moves everyone after them up a raid
+-- slot, so the header keeps most tiles on their unit token (raid19) while the
+-- player on it changes. stub.UnitEventsKeepPlayer stands for a client whose
+-- unit event registrations stay with the player who held the token then.
+T.test("raid heals in a battleground: a player who moves up a raid slot still shows his incoming heals", function()
+    local DUI, ns = login()
+    stub.HealCalc()
+    stub.UnitEventsKeepPlayer()
+    stub.SetRestriction("PvPMatch", true)
+    local roster = {}
+    local function member(name, i)
+        return { name = name, isPlayer = true, class = "PRIEST", health = 50, maxHealth = 100, incoming = 0,
+                 guid = "Player-1-" .. i }
+    end
+    for i = 1, 40 do roster[i] = member("Member" .. i, i) end
+    local function seat()
+        for i = 1, 40 do stub.units["raid" .. i] = roster[i] end
+        stub.SetGroup(true, true, #roster)
+    end
+    seat()
+    local tiles = {}
+    for i = 1, 40 do
+        local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton" .. i, ns.Raid.header)
+        b:SetAttribute("unit", "raid" .. i)
+        ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+        tiles[i] = b
+    end
+    stub.RunTimers()
+    -- The client announces a heal on each of the player's tokens.
+    local function healOn(who, amount)
+        who.incoming = amount
+        for i = 1, 40 do
+            if stub.units["raid" .. i] == who then stub.FireEvent("UNIT_HEAL_PREDICTION", "raid" .. i) end
+        end
+        stub.RunTimers()
+    end
+    local function healsOn(b) return stub.Plain(b.heals.__value) end
+
+    stub.EnterCombat()
+    -- Member3 leaves: Member4 to Member40 each move up a slot, the last tile empties.
+    table.remove(roster, 3)
+    seat()
+    tiles[40]:SetAttribute("unit", nil)
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    stub.RunTimers()
+    local moved = roster[19]
+    T.eq(moved.name, "Member20")
+    T.eq(tiles[19].unitToken, "raid19", "the tile kept its token")
+    healOn(moved, 30)
+    T.eq(healsOn(tiles[19]), 30, "the tile showing him shows the heal on its way")
+    T.eq(healsOn(tiles[20]), 0, "the tile he left shows its own player's, none")
+    moved.health = 70
+    stub.FireEvent("UNIT_HEALTH", "raid19")
+    T.eq(stub.Plain(tiles[19].health.__value), 70, "and his health moves on it too")
+    healOn(roster[2], 25)
+    T.eq(healsOn(tiles[2]), 25, "a player who never moved, as before")
+
+    -- Someone joins: the last tile takes them.
+    roster[#roster + 1] = member("Newcomer", 41)
+    seat()
+    tiles[40]:SetAttribute("unit", "raid40")
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    stub.RunTimers()
+    healOn(roster[40], 12)
+    T.eq(healsOn(tiles[40]), 12, "and a newcomer's tile")
+    -- A second leaver further up: everyone below moves again.
+    table.remove(roster, 30)
+    seat()
+    tiles[40]:SetAttribute("unit", nil)
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    stub.RunTimers()
+    healOn(roster[35], 18)
+    T.eq(healsOn(tiles[35]), 18, "after the next shuffle too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The roster pass then redraws the emptied tile's crown, role and status: the
 -- game refuses a missing unit for the leader and PvP checks.
 T.test("raid roster: a tile the header emptied drops its crown without asking the game", function()

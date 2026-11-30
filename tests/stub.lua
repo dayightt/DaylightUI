@@ -530,11 +530,42 @@ local function checkEvent(e)
     error("Attempt to register unknown event \"" .. tostring(e) .. "\"", 3)
 end
 function Widget:RegisterEvent(e) checkEvent(e); self.__events[e] = true; listen(self, e) end
+-- stub.UnitEventsKeepPlayer(): a guess about the client, not seen in game, off
+-- unless a test turns it on (until the next stub.Reset). A unit event registered
+-- for a party or raid token keeps following the player who held that token
+-- when it was registered, so after a roster shuffle a frame still on "raid5"
+-- hears the player who moved up to "raid4" and not the one who moved onto
+-- "raid5". A battleground report fit it: incoming heals went missing on raid
+-- tiles as people left, and a sort change (every tile gets a new token, so
+-- registers again) brought them back. Other tokens (target, focus, player)
+-- follow whoever they name, as the target frame, never registered again,
+-- shows. keepPlayers notes who held each group token at registration.
+local KEPT_TOKENS = { "^raid%d", "^party%d", "^raidpet%d", "^partypet%d" }
+local function keepPlayers(w, e, ...)
+    local kept = rawget(w, "__unitWho")
+    if not kept then kept = {}; w.__unitWho = kept end
+    local who = {}
+    for i = 1, select("#", ...) do
+        local u = select(i, ...)
+        if type(u) == "string" then
+            for _, p in ipairs(KEPT_TOKENS) do
+                if u:find(p) then who[i] = stub.units[u]; break end
+            end
+        end
+    end
+    kept[e] = who
+end
+function stub.UnitEventsKeepPlayer()
+    stub.unitEventsKeepPlayer = true
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function() stub.unitEventsKeepPlayer = nil end
+end
 function Widget:RegisterUnitEvent(e, ...)
     checkEvent(e)
     self.__events[e] = true
     listen(self, e)
     self.__unitEvents[e] = { ... }
+    if stub.unitEventsKeepPlayer then keepPlayers(self, e, ...) end
 end
 function Widget:UnregisterEvent(e) self.__events[e] = nil; self.__unitEvents[e] = nil end
 function Widget:UnregisterAllEvents() self.__events = {}; self.__unitEvents = {} end
@@ -1989,7 +2020,18 @@ function stub.FireEvent(event, ...)
             local pass = true
             if filter and #filter > 0 then
                 pass = false
-                for _, u in ipairs(filter) do if u == unit then pass = true end end
+                -- stub.UnitEventsKeepPlayer: a group token registered while
+                -- someone held it hears that player, wherever they are now.
+                local kept = stub.unitEventsKeepPlayer and rawget(f, "__unitWho")
+                kept = kept and kept[event]
+                for i, u in ipairs(filter) do
+                    local who = kept and kept[i]
+                    if who then
+                        if who == stub.units[unit] then pass = true end
+                    elseif u == unit then
+                        pass = true
+                    end
+                end
             end
             if pass then
                 if secretArgs then callHandler(f.__scripts.OnEvent, secretArgs, nargs, f, event, ...)
