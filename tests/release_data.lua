@@ -1830,7 +1830,7 @@ return {
     },
     ["damageFont"] = "Interface\\AddOns\\DaylightUI\\Media\\fonts\\ExpresswayFree.ttf",
     ["lastVersion"] = "test",
-    ["notesSeen"] = "2.5.2",
+    ["notesSeen"] = "2.5.3",
     ["oneStandard"] = true,
     ["profileData"] = {
       ["DPS/Tank"] = {
@@ -4362,6 +4362,9 @@ return {
     ["Nameplates.threatLost.1"] = 0.98,
     ["Nameplates.threatLost.2"] = 0.84,
     ["Nameplates.threatLost.3"] = 0.26,
+    ["Nameplates.threatOffTank.1"] = 0.19,
+    ["Nameplates.threatOffTank.2"] = 0.76,
+    ["Nameplates.threatOffTank.3"] = 0.81,
     ["Nameplates.threatPct"] = false,
     ["Nameplates.threatPctColor"] = "threat",
     ["Nameplates.threatPctCustom.1"] = 0.95,
@@ -4752,6 +4755,7 @@ return {
     ["Skins.addonSkins.prettytooltip"] = true,
     ["Skins.addonSkins.questie"] = true,
     ["Skins.addonSkins.rxp"] = true,
+    ["Skins.addonSkins.spoken"] = true,
     ["Skins.barSlant"] = 0.6,
     ["Skins.breathSlant"] = true,
     ["Skins.breathSlantLeft"] = false,
@@ -6987,6 +6991,7 @@ return {
     ["UnitFrames.personal.comboStretch"] = true,
     ["UnitFrames.personal.comboX"] = 0,
     ["UnitFrames.personal.comboY"] = 0,
+    ["UnitFrames.personal.druidMana"] = true,
     ["UnitFrames.personal.enabled"] = false,
     ["UnitFrames.personal.fade.alpha"] = 0,
     ["UnitFrames.personal.fade.delay"] = 2,
@@ -10048,5 +10053,5 @@ return {
     ["general.windowTintColor.2"] = 0.078,
     ["general.windowTintColor.3"] = 0.09,
   },
-  ["version"] = "2.5.2",
+  ["version"] = "2.5.3",
 }
