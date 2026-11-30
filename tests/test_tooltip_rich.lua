@@ -1259,6 +1259,16 @@ T.test("rich tooltip: with a weapon in each hand each compare says which hand, t
     worn = {}
     shop(a, "Item-other", "Polished Zweihander")
     T.eq(stub.Text(Panel.Get(a).items[1].list[1].text), "EQUIPPED")
+    -- Two compares with no off hand (two rings, two trinkets): nothing is read
+    -- on the frames they show, as a player's frame rate dropped while comparing.
+    shop(b, "Item-other2", "Band of the Unicorn")
+    local reads = 0
+    local pointA, pointB = a.GetPoint, b.GetPoint
+    a.GetPoint = function(...) reads = reads + 1; return pointA(...) end
+    b.GetPoint = function(...) reads = reads + 1; return pointB(...) end
+    update(); update()
+    a.GetPoint, b.GetPoint = pointA, pointB
+    T.eq(reads, 0, "no hand to put in order: the compares' points aren't read")
     _G.ItemLocation, C_Item.GetItemGUID, C_Item.DoesItemExist = oldLoc, oldGuid, oldExists
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

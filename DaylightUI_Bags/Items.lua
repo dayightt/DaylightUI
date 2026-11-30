@@ -807,15 +807,21 @@ local shone = {}
 
 local seen = {}   -- bag:slot:item keys whose dot was cleared by a hover
 
+-- Whether the game flags a slot's item as new. A saved copy never is.
+function Items.IsNew(bag, slot)
+    if not (C_NewItems and C_NewItems.IsNewItem) or ns.Saved.Is(bag) then return false end
+    local ok, new = pcall(C_NewItems.IsNewItem, bag, slot)
+    return ok and new == true
+end
+
 function Items.NoteNew(btn, bag, slot, info)
     btn.dluiShine, btn.dluiNew = nil, nil
     local quality = info and info.quality
     local p = dressed[btn]
     if type(quality) == "number" and quality >= Items.SHINE_QUALITY and not ns.Saved.Is(bag) then
         local id = info.itemID or info.hyperlink
-        if id ~= nil and C_NewItems and C_NewItems.IsNewItem then
-            local ok, new = pcall(C_NewItems.IsNewItem, bag, slot)
-            if ok and new == true then
+        if id ~= nil then
+            if Items.IsNew(bag, slot) then
                 local key = bag .. ":" .. slot .. ":" .. tostring(id)
                 if not shone[key] then btn.dluiShine = key end
                 if not seen[key] then btn.dluiNew = key end
@@ -1357,6 +1363,9 @@ function Items.Fill(btn, tooltipOwner)
     btn.dluiTexture, btn.dluiShown = texture, shown
     -- The item this slot shows on screen, so an eased layout can glide it from here.
     btn.dluiKey = info and (info.itemID or info.hyperlink) or nil
+    -- The game's new flag this fill saw, so a change of flags refills only the
+    -- slots it touched (Window.NewFlagsChanged).
+    btn.dluiNewFlag = info ~= nil and Items.IsNew(bag, slot) or nil
     btn.dluiReadable = readable or nil
     -- Never the button's SetHasItem, SetReadable or UpdateCooldown (it calls
     -- SetHasItem): run from here they leave hasItem and readable tainted on the

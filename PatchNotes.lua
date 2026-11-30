@@ -23,6 +23,7 @@ DUI.PatchNotes = {
         { "Minimap", "The zone name no longer turns white in lands no faction holds with its color set to By zone: it shows amber, like the game's own minimap" },
         { "Damage meter", "With the meter under or over the minimap, a meter window put right under it joins it: as wide as the map, sliding with it, the quest list below" },
         { "Chat", "With Match the info panel's size on, the chat no longer grows and shrinks as the damage meter slides out above or below the minimap" },
+        { "Bags", "Running the mouse over new loot in your bags no longer makes your frame rate dip" },
     } },
     { version = "2.5.2", date = "2026-11-29", summary = "Color a warrior's rage by stance, switch back to the game's quest tracker, and a Social window that does everything the game's own does.", new = {
         { "Unit frames", "Warriors can color their rage bar by stance (Unit Frames > Colors)" },

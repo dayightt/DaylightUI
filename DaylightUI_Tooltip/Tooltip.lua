@@ -2137,6 +2137,9 @@ function Tip.HandOrder(tip)
     if type(shops) ~= "table" then return end
     local a, b = shops[1], shops[2]
     if not (type(a) == "table" and type(b) == "table" and a:IsShown() and b:IsShown()) then return end
+    -- Only an off hand ever moves. Two rings or trinkets read nothing, as this
+    -- runs every frame a compare shows.
+    if Tip.hands[a] ~= Tip.OFF_HAND and Tip.hands[b] ~= Tip.OFF_HAND then return end
     local pa, pb = pointsOf(a), pointsOf(b)
     if not (pa and pb) then return end
     local function hangsOn(points, f)

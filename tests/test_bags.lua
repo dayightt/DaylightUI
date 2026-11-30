@@ -674,6 +674,55 @@ T.test("bags: a new item keeps a small dot until hovered", function()
     _G.C_NewItems = nil
 end)
 
+-- A player saw the frame rate drop while running the mouse over bag items, and
+-- a 52 ms hitch on a hover. The game's bag button clears the item's new flag on
+-- every enter and tooltip refresh (ContainerFrameItemButtonMixin:OnUpdate,
+-- C_NewItems.RemoveNewItem), and the flags changing fires BAG_NEW_ITEMS_UPDATED.
+-- That refilled every slot of the bag, and the hovered slot's tooltip with it.
+T.test("bags: a new flag cleared by a hover refills that slot alone, never the tooltip", function()
+    local ns = login()
+    local newSlots = {}
+    _G.C_NewItems = { IsNewItem = function(bag, slot) return newSlots[bag .. ":" .. slot] == true end }
+    open(ns)
+    local Items, B = ns.Items, ns.Bags
+    world.items[0][7] = { iconFileID = 307, stackCount = 1, quality = 2, hyperlink = "|Hitem:307|h", itemID = 307 }
+    world.items[0][8] = { iconFileID = 308, stackCount = 1, quality = 2, hyperlink = "|Hitem:308|h", itemID = 308 }
+    newSlots["0:7"] = true
+    stub.FireEvent("BAG_UPDATE", 0); stub.FireEvent("BAG_UPDATE_DELAYED"); stub.RunTimers()
+    local green, late = B.buttons[0][7], B.buttons[0][8]
+    T.truthy(Items.Parts(green).newDot:IsShown(), "new loot has its dot")
+    -- The mouse rests on it and its tooltip shows.
+    local tip = GameTooltip
+    local realOwner, realShown = tip.GetOwner, tip.IsShown
+    tip.GetOwner = function() return green end
+    tip.IsShown = function() return true end
+    local refreshed = 0
+    green.UpdateTooltip = function() refreshed = refreshed + 1 end
+    green:GetScript("OnEnter")(green)
+    local fills, fill = {}, Items.Fill
+    Items.Fill = function(btn, ...) fills[#fills + 1] = btn; return fill(btn, ...) end
+    -- The game clears the hovered item's flag and says so.
+    newSlots["0:7"] = nil
+    stub.FireEvent("BAG_NEW_ITEMS_UPDATED"); stub.RunTimers()
+    T.eq(#fills, 1, "one slot filled again, not the whole bag")
+    T.eq(fills[1], green, "the hovered one, whose flag changed")
+    T.eq(refreshed, 0, "its tooltip isn't filled again: the same item")
+    -- Every refresh after clears nothing more.
+    fills = {}
+    stub.FireEvent("BAG_NEW_ITEMS_UPDATED"); stub.RunTimers()
+    T.eq(#fills, 0, "no flag changed: nothing filled")
+    -- A flag the game sets a moment after the item landed still marks it.
+    newSlots["0:8"] = true
+    stub.FireEvent("BAG_NEW_ITEMS_UPDATED"); stub.RunTimers()
+    T.eq(#fills, 1, "only the newly flagged slot")
+    T.truthy(Items.Parts(late).newDot:IsShown(), "and it gets its dot")
+    Items.Fill = fill
+    tip.GetOwner, tip.IsShown = realOwner, realShown
+    green.UpdateTooltip = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.C_NewItems = nil
+end)
+
 T.test("bags: a slot's hover ring settles after a shine and when the bag closes", function()
     local ns = login()
     _G.C_NewItems = { IsNewItem = function(bag, slot) return slot == 7 end }
