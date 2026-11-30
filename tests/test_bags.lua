@@ -2516,6 +2516,59 @@ T.test("bags: soul shards (which don't stack) show as one stack, with the count;
     T.truthy(B.buttons[1][1]:IsShown(), "while Bread shows apart")
 end)
 
+-- Ticket: Soul Shards in a group of the player's own showed one by one, out in
+-- the world, with Stack Soul Shards on. The only thing that turns the pile off
+-- with the setting on is a trade, mailbox or auction house still counted as
+-- open. The game's own windows close on PLAYER_INTERACTION_MANAGER_FRAME_HIDE
+-- (PlayerInteractionFrameManager.lua), and a loading screen ends any visit, so
+-- a close event the client skipped must not keep them apart until a reload.
+T.test("bags: soul shards pile again once the mailbox, auction house or trade is over, even without its close event", function()
+    local ns = login({ view = "categories" })
+    categoryWorld()
+    world.class[6265] = 15
+    world.maxStack[6265] = 1
+    for _, s in ipairs({ 3, 4, 5 }) do
+        world.items[1][s] = { iconFileID = 134075, stackCount = 1, quality = 1, hyperlink = "|Hitem:6265|h", itemID = 6265, itemName = "Soul Shard" }
+    end
+    -- The player's own group, holding only what was moved into it.
+    local Cat = ns.Categories
+    local key = Cat.AddCustom("Soul Shards")
+    Cat.Pin(6265, key)
+    -- The game's values (PlayerInteractionManagerConstantsDocumentation).
+    local kinds = Enum.PlayerInteractionType or {}
+    Enum.PlayerInteractionType = kinds
+    kinds.TradePartner, kinds.MailInfo, kinds.Auctioneer = 1, 17, 21
+    open(ns); ns.Relayout(); ns.FillAll()
+    local B = ns.Bags
+    local first = B.buttons[1][3]
+    T.eq(first.dluiCount, 3, "one pile in the player's own group")
+    T.falsy(B.buttons[1][4]:IsShown())
+    -- At the mailbox they show apart; the visit ends with the game's own close
+    -- signal and no MAIL_CLOSED.
+    stub.FireEvent("MAIL_SHOW"); stub.RunTimers()
+    T.truthy(B.buttons[1][4]:IsShown(), "apart at the mailbox")
+    stub.FireEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", kinds.MailInfo); stub.RunTimers()
+    T.eq(first.dluiCount, 3, "a pile again once the mailbox is gone")
+    T.falsy(B.buttons[1][4]:IsShown(), "the other shards fold into it again")
+    -- The same for the auction house.
+    stub.FireEvent("AUCTION_HOUSE_SHOW"); stub.RunTimers()
+    T.truthy(B.buttons[1][4]:IsShown(), "apart at the auction house")
+    stub.FireEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", kinds.Auctioneer); stub.RunTimers()
+    T.eq(first.dluiCount, 3, "a pile again after the auction house")
+    -- Another interaction ending (a vendor) leaves an open mailbox alone.
+    stub.FireEvent("MAIL_SHOW"); stub.RunTimers()
+    stub.FireEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 5); stub.RunTimers()
+    T.truthy(B.buttons[1][4]:IsShown(), "still apart while the mailbox stays")
+    stub.FireEvent("MAIL_CLOSED"); stub.RunTimers()
+    -- A trade cut off by a loading screen.
+    stub.FireEvent("TRADE_SHOW"); stub.RunTimers()
+    T.truthy(B.buttons[1][4]:IsShown(), "apart in a trade")
+    stub.FireEvent("PLAYER_ENTERING_WORLD", false, false); stub.RunTimers()
+    T.eq(first.dluiCount, 3, "a pile again after the loading screen")
+    T.falsy(B.buttons[1][4]:IsShown())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("bags: groups flow with headings; a heading folds its group; dropping an item on one pins it", function()
     local ns, f = catLogin()
     local B, Cat = ns.Bags, ns.Categories

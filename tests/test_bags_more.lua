@@ -1649,6 +1649,112 @@ T.test("bags: loot opened at once gets its picture even when no load answer come
     end
 end)
 
+-- Ticket (reopened): a quest item looted with full bags sat as a blank square
+-- under Recent, its tooltip there on a hover, until Recent was cleared. Its
+-- bag's update came before the item did and the item had no picture yet, so the
+-- slot read the same as the empty one it fell into: the next layout put it under
+-- Recent but never filled it, and nothing waited for its picture.
+T.test("bags: loot that lands after its bag's update with no picture yet still gets it (full bags, Recent, its twin)", function()
+    for _, twin in ipairs({ false, true }) do
+        local ns = login({ view = "categories" })
+        DaylightUI:Set("Bags", "emptySlots", "grouped")
+        DaylightUI:Set("Bags", "recentInGroup", twin)
+        stub.RunTimers()
+        -- The bags full but for 0:3, their free tile.
+        for s = 7, 16 do world.items[0][s] = { iconFileID = 120, stackCount = 1, quality = 1, itemID = 20, hyperlink = "|Hitem:20|h" } end
+        for s = 1, 12 do world.items[1][s] = { iconFileID = 120, stackCount = 1, quality = 1, itemID = 20, hyperlink = "|Hitem:20|h" } end
+        bagChanged(0)
+        bagChanged(1)
+        local f = open(ns)
+        stub.RunTimers()
+        local btn = ns.Bags.buttons[0][3]
+        T.isnil(btn.dluiKey, "the last free slot")
+        local instant, known = C_Item.GetItemInfoInstant, false
+        C_Item.GetItemInfoInstant = function(item)
+            if (item == 4251 or item == "|Hitem:4251|h") and not known then return nil end
+            return instant(item)
+        end
+        _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 3 end }
+        -- The quest item is in the slot, its bag's update long gone; another bag
+        -- changes and the open bag lays out again.
+        world.items[0][3] = { stackCount = 1, quality = 1, itemID = 4251, hyperlink = "|Hitem:4251|h" }
+        world.items[5][1].stackCount = 3
+        bagChanged(5)
+        stub.RunTimers()
+        local label = twin and " (also in its own group)" or ""
+        T.eq(groupOf(ns, btn), "recent", "laid out under Recent" .. label)
+        T.truthy(btn:IsShown())
+        -- Its picture arrives, and the game says nothing.
+        world.items[0][3].iconFileID = 133640
+        known = true
+        stub.RunTimers()
+        T.truthy(f:IsShown())
+        T.eq(btn.dluiShown, 133640, "drawn under Recent" .. label)
+        T.eq(btn.icon:GetAlpha(), 1, "and seen" .. label)
+        if twin then
+            local copy = btn.dluiTwin
+            T.truthy(copy and copy:IsShown(), "its copy in its own group")
+            T.eq(copy and copy.dluiShown, 133640, "drawn there too")
+        end
+        _G.C_NewItems = nil
+        C_Item.GetItemInfoInstant = instant
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The picture can come long after a slot's tries ran out (seen in game: blank
+-- until something else refilled it). The slot keeps waiting: the game's answer
+-- for the item, the pointer on it, and the bag opening again each draw it.
+T.test("bags: a slot whose picture comes after its tries ran out still gets it", function()
+    local ns = login({ view = "categories" })
+    local f = open(ns)
+    local instant, known = C_Item.GetItemInfoInstant, {}
+    C_Item.GetItemInfoInstant = function(item)
+        local id = type(item) == "number" and item or tonumber(tostring(item):match("item:(%d+)"))
+        if id and id >= 4261 and id <= 4264 and not known[id] then return nil end
+        return instant(item)
+    end
+    local btn = ns.Bags.buttons[0][3]
+    local function lands(id)
+        world.items[0][3] = { stackCount = 1, quality = 1, itemID = id, hyperlink = "|Hitem:" .. id .. "|h" }
+        bagChanged(0)
+        for _ = 1, ns.Items.ICON_TRIES + 5 do stub.RunTimersOnce() end
+        T.isnil(btn.dluiShown, id .. ": no picture, and its tries used up")
+        T.truthy(btn:IsShown())
+    end
+    local function arrives(id)
+        world.items[0][3].iconFileID = 130000 + id
+        known[id] = true
+    end
+    -- The game's answer to the slot's own request, late.
+    lands(4261)
+    arrives(4261)
+    stub.FireEvent("ITEM_DATA_LOAD_RESULT", 4261, true)
+    T.eq(btn.dluiShown, 134261, "drawn on the game's answer")
+    -- Something else asked for the item (its tooltip): that answer counts too.
+    lands(4262)
+    arrives(4262)
+    stub.FireEvent("GET_ITEM_INFO_RECEIVED", 4262, true)
+    T.eq(btn.dluiShown, 134262, "drawn when the item's info arrives")
+    -- No answer at all: the pointer on the blank slot looks again.
+    lands(4263)
+    arrives(4263)
+    btn:GetScript("OnEnter")(btn)
+    T.eq(btn.dluiShown, 134263, "drawn on a hover")
+    btn:GetScript("OnLeave")(btn)
+    -- Or the bag closed and opened again.
+    lands(4264)
+    CloseAllBags()
+    stub.RunTimers()
+    stub.FinishFade(f)
+    T.falsy(f:IsShown())
+    arrives(4264)
+    open(ns)
+    T.eq(btn.dluiShown, 134264, "drawn when the bag opens again")
+    C_Item.GetItemInfoInstant = instant
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("bags: made ready quietly after login; the first open fills nothing", function()
     local ns = login()
     local c = countFills(ns)

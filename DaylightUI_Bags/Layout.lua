@@ -366,6 +366,15 @@ Layout.APART = {
     MAIL_SHOW = "MAIL_CLOSED",
     AUCTION_HOUSE_SHOW = "AUCTION_HOUSE_CLOSED",
 }
+-- The same visits as the game's player interactions (Enum.PlayerInteractionType).
+-- The game's own windows close on PLAYER_INTERACTION_MANAGER_FRAME_HIDE, so that
+-- ends a visit here too: trusting only the close event above left stacks and
+-- Soul Shards shown apart, out in the world, whenever it didn't come.
+Layout.APART_KIND = {
+    TRADE_SHOW = "TradePartner",
+    MAIL_SHOW = "MailInfo",
+    AUCTION_HOUSE_SHOW = "Auctioneer",
+}
 Layout.apart = {}
 
 -- Whether stacks of the same item are currently shown as one.
@@ -409,6 +418,7 @@ function Layout.Register()
     registered = true
     DUI.RegisterEvent("MODIFIER_STATE_CHANGED", Layout.CheckDrop)
     DUI.RegisterEvent("CURSOR_CHANGED", Layout.CheckDrop)
+    local sets = {}
     for show, closed in pairs(Layout.APART) do
         local function set(open)
             if (Layout.apart[show] == true) == open then return end
@@ -416,9 +426,21 @@ function Layout.Register()
             ns.Relayout()
             ns.FillAll()
         end
+        sets[show] = set
         DUI.RegisterEvent(show, function() set(true) end)
         DUI.RegisterEvent(closed, function() set(false) end)
     end
+    DUI.RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(_, kind)
+        local kinds = type(Enum) == "table" and Enum.PlayerInteractionType
+        if type(kinds) ~= "table" or type(kind) ~= "number" then return end
+        for show, name in pairs(Layout.APART_KIND) do
+            if kinds[name] == kind then sets[show](false) end
+        end
+    end)
+    -- A loading screen ends any trade, mailbox or auction house visit.
+    DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+        for show in pairs(Layout.APART) do sets[show](false) end
+    end)
 end
 
 -- Groups and their contents: { key, name, entries, breakBefore, breakAfter }.

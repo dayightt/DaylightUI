@@ -20,6 +20,8 @@ DUI.PatchNotes = {
         { "Target frame", "A sharper horned helm on the elite and rare crest, shown when portraits are off" },
         { "Cooldown Manager", "Rename a layout right in the layout editor, and name a layout as you import it" },
     }, fixed = {
+        { "Bags", "Soul Shards and combined stacks no longer stay shown one by one out in the world after a visit to the mailbox, auction house or a trade" },
+        { "Bags", "New loot no longer sits as a blank square under Recent when its picture arrives late" },
         { "Cooldown Manager", "Arcane Blast's stack timer no longer runs short in the fight after one that ended with stacks still up" },
         { "Cooldown Manager", "The fade choice \"Only when something changes\" now brings the icons back when a spell goes on or comes off cooldown, a proc lights up or a tracked buff comes or goes" },
         { "Nameplates", "Mobs with a passive aura, like thorns, no longer show it as a big defensive icon on their nameplate" },
