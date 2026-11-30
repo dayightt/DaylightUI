@@ -3287,6 +3287,16 @@ T.test("bags: with the search box hidden, a search started while the bag is clos
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("bags: a layout that fails while the search box switches leaves later layouts without easing", function()
+    local ns, f = searchWorld({})
+    f.chips[1].ClearAllPoints = function() error("layout boom") end
+    DaylightUI:Set("Bags", "showSearch", false)
+    stub.RunTimers()
+    T.truthy(tostring(stub.errors[1]):find("layout boom"), "the layout's error is still reported")
+    T.falsy(ns.Layout.Eases(f))
+    stub.errors = {}
+end)
+
 T.test("bags: switching the search box off and on eases the open bag's tool row", function()
     local _, f = searchWorld({})
     DaylightUI:Set("Bags", "showSearch", false)

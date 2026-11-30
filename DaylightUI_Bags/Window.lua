@@ -1856,8 +1856,10 @@ function ns.Refresh(mod)
             Window.ApplyHeader(w)
             -- The search box's switch eases the tool row as the filters coming do.
             ns.Layout.easing = Window.SearchShown(w) ~= w.searchLaid
-            Window.Relayout(w)
+            -- A failure must not leave every later layout easing, and still ends the refresh.
+            local laid = DUI.SafeCall(Window.Relayout, w)
             ns.Layout.easing = false
+            if not laid then return end
             Window.FillAll(w)
         end
         if ns.Slots then ns.Slots.Apply() end
