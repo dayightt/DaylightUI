@@ -1035,3 +1035,29 @@ T.test("sell: a right-click in the game's own bags puts the item on Sell", funct
     T.eq(A.Window.frame.tab, "buy", "the same hand-over is taken once")
     quiet()
 end)
+
+-- The game can forget items it knew (seen after a full scan): GetItemInfo
+-- answers nothing for a moment. A click repaints the list, and it must not
+-- turn every line into "Item 1234" and back, gliding them around under the
+-- cursor.
+T.test("sell: a click keeps the list in place when the game forgets item names", function()
+    local A = load()
+    local page = open(A)
+    local function order()
+        local out = {}
+        for _, b in ipairs(page.left.stack.used) do
+            if b:IsShown() and (b.lineSpec or b.isSection) then
+                out[#out + 1] = (b.isSection and "# " or "") .. plain(b.lineSpec and b.lineSpec.text or b.text and b.text:GetText())
+            end
+        end
+        return table.concat(out, " | ")
+    end
+    local before = order()
+    for _, id in ipairs({ LINEN, WOOL, POTION, SWORD, PATTERN }) do AHW.state.uncached[id] = true end
+    lineOf(page, "Wool Cloth"):Click()
+    T.eq(order(), before, "the lines and headings stay as they were")
+    AHW.Settle()
+    T.eq(order(), before, "and once the game knows them again")
+    T.eq(A.SellPage.picked, tostring(WOOL), "the clicked line is picked")
+    quiet()
+end)

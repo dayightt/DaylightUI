@@ -88,6 +88,11 @@ local quietUntil = 0
 local waking = false
 local waitingInfo = false   -- a row's item isn't loaded yet: its name comes with ITEM_DATA_LOAD_RESULT
 local kinds, takes = {}, {}  -- ns.Post.Kind and ns.Post.Sellable, until the bags change
+-- What the game said about each bag item, kept: the client can forget an item
+-- it knew for a moment (seen after a full scan), and every click repaints the
+-- list, so a forgotten name would turn lines into "Item 1234" under "Other"
+-- and glide them around until the game answers again.
+local known, auctionable = {}, {}
 
 local format, floor = string.format, math.floor
 local SEP = "  \194\183  "
@@ -278,9 +283,27 @@ function P.Floor(auctions)
     return nil
 end
 
+local function infoOf(id)
+    local info = id and known[id]
+    if info then return info end
+    info = ns.Items.Info(id)
+    if info and id then known[id] = info end
+    return info
+end
+
+-- CanAuction says yes while the game hasn't loaded the item, so only an
+-- answer read from loaded data is kept.
+local function canAuction(id)
+    local yes = auctionable[id]
+    if yes ~= nil then return yes end
+    yes = ns.Items.CanAuction(id)
+    if infoOf(id) then auctionable[id] = yes end
+    return yes
+end
+
 local function makeRow(key)
     local id = ns.Items.ID(key)
-    local info = ns.Items.Info(id)
+    local info = infoOf(id)
     if not info then waitingInfo = true end
     local r = {
         key = key, itemID = id, quality = info and info.quality, icon = info and info.icon, classID = info and info.classID,
@@ -304,7 +327,7 @@ function P.Rows()
     waitingInfo = false
     for _, key in ipairs(ns.Bags.Keys()) do
         local id = ns.Items.ID(key)
-        if id and ns.Items.CanAuction(id) and ns.Bags.Free(key) > 0 and sellable(key) then
+        if id and canAuction(id) and ns.Bags.Free(key) > 0 and sellable(key) then
             local r = makeRow(key)
             rows[#rows + 1] = r
             byKey[key] = r
