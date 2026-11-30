@@ -167,6 +167,9 @@ function Items.Any()
     for id in pairs(want) do if buttons[id] and buttons[id]:IsShown() then return true end end
     return false
 end
+-- The info panel moves the tracker's anchor in a fight only while no button
+-- shows: these can't follow the list until the fight ends.
+DUI.QuestItemsShown = Items.Any
 
 -- The list's view, used to line buttons up and to tell what's scrolled out of sight.
 local function view() return ns.Tracker and ns.Tracker.view end

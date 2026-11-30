@@ -59,6 +59,17 @@ local function moved()
     return DUI.DB.Positions()[Tracker.MOVER]
 end
 
+-- Daylight UI's own tracker is plain frames, so it may move in a fight. Its
+-- quest item buttons are secure and placed in screen spots, and the game won't
+-- move them until the fight ends: while one shows, the list waits too, or it
+-- would slide away from its buttons. Unknown (no Quests module): it waits.
+local function itemsShown()
+    local shown = DUI.QuestItemsShown
+    return type(shown) ~= "function" or shown() == true
+end
+local function held() return InCombatLockdown() and itemsShown() end
+Tracker.Held = held
+
 -- Under the panel, where the tracker's corner goes: in UIParent units from the screen's bottom-left. nil until the
 -- panel has a place.
 -- With the meter below the map, also under the meter windows docked there.
@@ -74,10 +85,10 @@ local function underPanel()
     local bottom = panel:GetBottom() * s - P.GAP - tab
     local MF = ns.MeterFrame
     -- A fight starting: the meter may be on its way out (shown only in a fight),
-    -- and the list can't follow it once the fight locks it. It goes straight to
-    -- where the meter will end up.
+    -- and with item buttons beside it the list can't follow it once the fight
+    -- locks them. It goes straight to where the meter will end up.
     local g, slide = P.geo, P.slide
-    if P.inCombat and g and g.column and g.panelOn and P.side == "below" and slide and slide.goal
+    if P.inCombat and itemsShown() and g and g.column and g.panelOn and P.side == "below" and slide and slide.goal
         and slide.goal ~= slide.p and panel:GetTop() then
         bottom = (panel:GetTop() - (g.base + slide.goal * g.room)) * s - P.GAP - tab
     end
@@ -222,8 +233,9 @@ function Tracker.FollowStrip()
 end
 
 -- Daylight UI's own tracker hangs from the anchor, so moving it moves the list.
--- Its quest item buttons can't follow in a fight, so nothing here moves it
--- then: a glide under way stops and the rest waits for the fight's end.
+-- Its quest item buttons can't follow in a fight, so while one shows nothing
+-- here moves it then: a glide under way stops and the rest waits for the
+-- fight's end. Without them the list follows in the fight too.
 Tracker.GLIDE = "infopanel:trackerAnchor"
 local function setAnchor(x, y)
     anchor.x, anchor.y = x, y
@@ -241,7 +253,7 @@ local function glideAnchor(x, y, glide)
         return
     end
     DUI.Motion.Tween(Tracker.GLIDE, 0, 1, DUI.Motion.NORMAL, function(t)
-        if InCombatLockdown() then
+        if held() then
             DUI.Motion.Tween(Tracker.GLIDE, 0, 0, 0)
             anchor.goalX, anchor.goalY = nil, nil
             DUI.AfterCombat(Tracker.PlaceAnchor, "tracker:anchor")
@@ -252,9 +264,9 @@ local function glideAnchor(x, y, glide)
 end
 
 -- Each step of the meter's slide or of the docked windows coming and going:
--- the list keeps right under them, out of a fight.
+-- the list keeps right under them, in a fight too unless item buttons show.
 function Tracker.Follow()
-    if not Tracker.Replaced() or anchor.x == nil or InCombatLockdown() then return end
+    if not Tracker.Replaced() or anchor.x == nil or held() then return end
     Tracker.PlaceAnchor(true)
 end
 
@@ -279,8 +291,10 @@ function Tracker.PlaceAnchor(follow)
     local first = anchor.x == nil
     if Tracker.Replaced() then
         if not moved() then x = ownX(cx) end
-        -- No glide as a fight starts: its steps would run in the fight, where it can't move.
-        glideAnchor(x, y, follow ~= true and not first and DUI.Movers.unlocked ~= true and not ns.Panel.inCombat)
+        -- No glide as a fight starts with item buttons showing: its steps would
+        -- run in the fight, where the list can't move.
+        glideAnchor(x, y, follow ~= true and not first and DUI.Movers.unlocked ~= true
+            and not (ns.Panel.inCombat and itemsShown()))
         -- The minimap's frame changed size (its Size, border or padding): the
         -- tracker matching it takes the new width.
         local _, br, _, mr = Tracker.MapSpan()

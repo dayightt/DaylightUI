@@ -263,6 +263,51 @@ T.test("info panel: Below, the quest tracker glides down with the meter and the 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player's report: opening the meter in a fight left the tracker under it
+-- until the fight ended. With no quest item button showing nothing beside the
+-- list is locked, so it follows the meter in the fight; with one it still waits.
+T.test("info panel: Below, the quest tracker follows the meter opened in a fight unless item buttons show", function()
+    local DUI = login()
+    local ns = stub.infopanel
+    local P, Tr = ns.Panel, ns.Tracker
+    DUI.questsOwnTracker = true
+    local items = false
+    DUI.QuestItemsShown = function() return items end
+    function P.panel:GetRight() return 1900 end
+    function P.panel:GetBottom() return 1000 - self:GetHeight() end
+    function P.panel:GetTop() return 1000 end
+    local function y() return select(5, Tr.anchor:GetPoint(1)) end
+    local function glide() local d = DUI.Motion.Driver(); if d then stub.RunOnUpdate(d, 1) end end
+    DUI:Set("InfoPanel", "map.meterSide", "below")
+    DUI:Set("InfoPanel", "meter.enabled", false)
+    settle()
+    Tr.Apply(DUI:Get("InfoPanel", "tracker"))
+    glide()
+    local folded = y()
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.EnterCombat()
+    P.arrow:GetScript("OnClick")(P.arrow)
+    stub.RunOnUpdate(P.slide.driver, P.SLIDE / 2)
+    T.truthy(y() < folded, "on its way down with the meter, in the fight")
+    T.near(y(), P.panel:GetBottom() - P.GAP - P.tabBelow, 0.01, "right under the meter's edge mid-slide")
+    settle()
+    glide()
+    T.truthy(P.slide.p > 0.99, "the meter is out")
+    T.near(y(), P.panel:GetBottom() - P.GAP - P.tabBelow, 0.01, "under the open meter, still in the fight")
+    -- An item button beside the list: folding the meter leaves the list where it is.
+    items = true
+    local open = y()
+    P.arrow:GetScript("OnClick")(P.arrow)
+    settle()
+    glide()
+    T.eq(y(), open, "held while an item button shows")
+    stub.LeaveCombat()
+    glide()
+    T.near(y(), P.panel:GetBottom() - P.GAP - P.tabBelow, 0.01, "after the fight, under the folded meter")
+    DUI.QuestItemsShown = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A player's report: with the meter under the map, the fold tab on the panel's
 -- bottom edge hung over the tracker's All / This zone buttons, and the tracker
 -- covered it. Whatever hangs under the panel starts below the tab.
