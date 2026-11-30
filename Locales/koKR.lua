@@ -4965,4 +4965,5 @@ L["Expired"] = "만료됨"
 L["Canceled"] = "취소됨"
 L["Won"] = "낙찰됨"
 L["Outbid"] = "상회 입찰"
+L["Its player windows, buttons, Compendium, contribute box and dialogs."] = "플레이어 창, 버튼, 개요서, 기여 창과 대화 상자."
 end)

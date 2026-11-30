@@ -1997,3 +1997,132 @@ T.test("baganator: its switch off leaves it as it draws itself", function()
     T.falsy(stub.skins.Kit.ShellOf(f), "no shell of ours")
     baganatorDone()
 end)
+
+-- ---------------------------------------------------------------------
+-- Spoken (WoW: Forever). It fires no event when it builds a window, so the skin
+-- follows the functions that build each one: its modules in _G.SpokenEnv, the
+-- Compendium in _G.SpokenCompendium, its API in _G.Spoken. While its own
+-- EllesmereUI look is on (SpokenEnv.Ellesmere:On()), its windows are that look's.
+-- ---------------------------------------------------------------------
+
+local function fakeSpoken(ellesmere)
+    stub.installedAddOns.Spoken, stub.loadedAddOns.Spoken = true, true
+    local S = {}
+    -- The large window, built at login.
+    local frame = CreateFrame("Frame", "SpokenPlayerFrame", UIParent)
+    frame:SetSize(400, 120)
+    frame.background = frame:CreateTexture()
+    -- Its portrait: the plate behind, the speaker's picture, the plate's border above.
+    local portrait = CreateFrame("Frame", nil, frame)
+    portrait.background = portrait:CreateTexture()
+    portrait.border = CreateFrame("Frame", nil, portrait)
+    portrait.border.texture = portrait.border:CreateTexture()
+    frame.portrait = portrait
+    S.PlayerFrame = { frame = frame, IsShowing = function() return true end, RefreshConfig = function() end }
+    S.Ellesmere = { On = function() return ellesmere == true end }
+    S.Options = { Setup = function() end, AddPage = function() end }
+    _G.SpokenEnv = S
+    -- The Compendium, built the first time it opens, its tabs named after it.
+    _G.SpokenCompendium = {
+        Window = function()
+            if _G.SpokenCompendiumWindow then return _G.SpokenCompendiumWindow end
+            local w = CreateFrame("Frame", "SpokenCompendiumWindow", UIParent)
+            w:SetSize(600, 400)
+            w.Bg = w:CreateTexture()
+            local tab = CreateFrame("Button", "SpokenCompendiumWindowTab1", w)
+            tab:SetSize(80, 24)
+            tab.key = "people"
+            return w
+        end,
+    }
+    -- The contribute box, built the first time a contribution is shown.
+    _G.Spoken = {
+        ShowContribution = function()
+            local box = _G.SpokenContributeBox or CreateFrame("Frame", "SpokenContributeBox", UIParent)
+            box:SetSize(400, 300)
+        end,
+    }
+    -- A settings page, in the game's own settings window.
+    local page = CreateFrame("Frame", "SpokenOptionsPanel", UIParent)
+    page.button = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    S.page = page
+    return S
+end
+
+local function spokenDone()
+    for _, name in ipairs({ "SpokenEnv", "SpokenCompendium", "Spoken", "SpokenPlayerFrame", "SpokenCompendiumWindow",
+        "SpokenCompendiumWindowTab1", "SpokenContributeBox", "SpokenOptionsPanel" }) do
+        _G[name] = nil
+    end
+    stub.loadedAddOns.Spoken, stub.installedAddOns.Spoken = nil, nil
+end
+
+T.test("spoken: its large window wears the Daylight UI look from login", function()
+    local S
+    login(function() S = fakeSpoken() end)
+    stub.RunTimers()
+    T.truthy(stub.skins.Kit.ShellOf(S.PlayerFrame.frame), "in our shell")
+    T.eq(S.PlayerFrame.frame.background:GetAlpha(), 0, "its rock gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    spokenDone()
+end)
+
+T.test("spoken: its large window keeps the portrait's plate", function()
+    local S
+    login(function() S = fakeSpoken() end)
+    stub.RunTimers()
+    local portrait = S.PlayerFrame.frame.portrait
+    T.eq(portrait:GetAlpha(), 1, "the portrait shown")
+    T.eq(portrait.background:GetAlpha(), 1, "its plate kept")
+    T.eq(portrait.border.texture:GetAlpha(), 1, "the plate's border kept")
+    spokenDone()
+end)
+
+T.test("spoken: the Compendium and the contribute box are dressed as Spoken builds them", function()
+    login(function() fakeSpoken() end)
+    stub.RunTimers()
+    local Kit = stub.skins.Kit
+    local window = SpokenCompendium:Window()
+    Spoken:ShowContribution()
+    stub.RunTimers()
+    T.truthy(Kit.ShellOf(window), "the Compendium in our shell")
+    T.truthy(Kit.TabOf(_G.SpokenCompendiumWindowTab1), "its tabs ours")
+    T.truthy(Kit.ShellOf(_G.SpokenContributeBox), "the contribute box in our shell")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    spokenDone()
+end)
+
+T.test("spoken: its settings pages keep the game's settings window look", function()
+    local S
+    login(function() S = fakeSpoken() end)
+    stub.RunTimers()
+    S.page:Hide()
+    S.page:Show()
+    stub.RunTimers()
+    T.falsy(stub.skins.Kit.ButtonOf(S.page.button), "the game's red button kept")
+    spokenDone()
+end)
+
+T.test("spoken: its EllesmereUI look stays its own", function()
+    local S
+    login(function() S = fakeSpoken(true) end)
+    stub.RunTimers()
+    local window = SpokenCompendium:Window()
+    stub.RunTimers()
+    local Kit = stub.skins.Kit
+    T.falsy(Kit.ShellOf(S.PlayerFrame.frame), "the large window left to it")
+    T.falsy(Kit.ShellOf(window), "the Compendium too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    spokenDone()
+end)
+
+T.test("spoken: its switch off leaves it as it draws itself", function()
+    local S
+    login(function()
+        DaylightUIDB.modules.Skins = { addonSkins = { spoken = false } }
+        S = fakeSpoken()
+    end)
+    stub.RunTimers()
+    T.falsy(stub.skins.Kit.ShellOf(S.PlayerFrame.frame), "no shell of ours")
+    spokenDone()
+end)

@@ -2250,6 +2250,22 @@ T.test("action bars: the micro tiles take a spacing, a hover grow, an open line 
     stub.MouseLeave(q)
     settle()
     T.eq(parts.icon:GetWidth(), 18, "back on leave")
+    -- Moving on to the next button: the game runs OnLeave while the mouse is still
+    -- inside this one's rectangle (neighbors share an edge, and IsMouseOver counts it).
+    stub.MouseEnter(q)
+    settle()
+    q.IsMouseOver = function() return true end
+    stub.MouseLeave(q)
+    settle()
+    T.eq(parts.icon:GetWidth(), 18, "left for a neighbor: not stuck grown")
+    T.eq(parts.lift, 0, "nor lit")
+    q.IsMouseOver = nil
+    -- A repaint with the mouse resting in the rectangle doesn't light it either.
+    q.IsMouseOver = function() return true end
+    Menus.PaintMicro()
+    settle()
+    T.eq(parts.lift, 0, "a repaint without an enter stays unlit")
+    q.IsMouseOver = nil
     DUI:Set("ActionBars", "microHoverGrow", false)
     stub.MouseEnter(q)
     settle()

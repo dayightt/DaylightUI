@@ -4966,4 +4966,5 @@ L["Expired"] = "Время истекло"
 L["Canceled"] = "Отменено"
 L["Won"] = "Выиграно"
 L["Outbid"] = "Перекуплено"
+L["Its player windows, buttons, Compendium, contribute box and dialogs."] = "Окна проигрывателя, кнопки, Компендиум, окно вклада и диалоги."
 end)

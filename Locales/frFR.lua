@@ -5078,4 +5078,5 @@ L["Expired"] = "Expiré"
 L["Canceled"] = "Annulé"
 L["Won"] = "Remporté"
 L["Outbid"] = "Offre dépassée"
+L["Its player windows, buttons, Compendium, contribute box and dialogs."] = "Ses fenêtres de lecture, boutons, compendium, fenêtre de contribution et dialogues."
 end)
