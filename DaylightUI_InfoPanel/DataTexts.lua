@@ -1446,11 +1446,15 @@ DT.TEXTS = {
         tip = function()
             tipTitle(L["Soul Shards"])
             line(L["In your bags"], tostring(DT.ReadShards()), { Style.Accent() })
-            local slots, free = 0, 0
-            if DT.SoulBagOn() then slots, free = DT.ReadSoulBag() end
-            if slots > 0 then
-                line(L["Soul bag slots"], tostring(slots))
-                line(L["Free slots"], tostring(free), { Style.Accent() })
+            if DT.SoulBagOn() then
+                local slots, free = DT.ReadSoulBag()
+                if slots > 0 then
+                    line(L["Soul bag slots"], tostring(slots))
+                    line(L["Free slots"], tostring(free), { Style.Accent() })
+                else
+                    -- Say why no size shows, or the switch looks broken.
+                    hint(L["No soul bag equipped."])
+                end
             end
             gap()
             hint(L["Click: bags"])

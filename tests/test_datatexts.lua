@@ -1407,6 +1407,27 @@ T.test("data texts: shards show the soul bag's size beside them, the tooltip its
     _G.GetItemCount = nil
 end)
 
+T.test("data texts: with soul bag size on and no soul bag worn, the shards tooltip says so", function()
+    -- A player turned the switch on with no soul bag in the bag slots: the
+    -- text stayed "Shards 4" and nothing told them why, so the switch read as broken.
+    local DUI = login({ bags = { [0] = { 16, 4, 0 }, [1] = { 20, 8, 0 }, [2] = { 12, 12, 0 } } }, function()
+        _G.GetItemCount = function(id) return id == 6265 and 4 or 0 end
+    end)
+    DUI:Set("InfoPanel", "data.slot3", "shards")
+    stub.RunTimers()
+    measureLikeTheGame()
+    hover(3)
+    T.falsy(tipText():find("No soul bag", 1, true), "off as shipped: the tooltip is as it was")
+    DUI:Set("InfoPanel", "data.soulBag", true)
+    stub.RunTimers()
+    measureLikeTheGame()
+    T.eq(shown()[3], "Shards 4", "no size to show: the count alone")
+    hover(3)
+    T.truthy(tipText():find("No soul bag equipped", 1, true), tipText())
+    T.falsy(tipText():find("Soul bag slots", 1, true), tipText())
+    _G.GetItemCount = nil
+end)
+
 T.test("data texts: a right-click on crit picks which crit it shows (a melee hybrid wants attack crit)", function()
     local DUI = login(nil, function()
         _G.GetCritChance = function() return 12.5 end
