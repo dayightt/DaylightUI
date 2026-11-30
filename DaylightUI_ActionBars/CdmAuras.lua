@@ -369,10 +369,17 @@ end
 -- them once it has none (ApplyVisibility in Blizzard_CustomAuraButton.lua), in a
 -- fight too, while the aura itself and the button's own shown state are secret. An
 -- empty looping group handed to it tells whether any of the holder's buttons is up.
+-- Counts the moments a holder's aura was read plainly and its button came up, so
+-- A.IsUp can tell which came last (several can land in one frame).
+local moment = 0
 local function shownChanged(h, btn, up)
     h.shownButtons = h.shownButtons or {}
     local was = next(h.shownButtons) ~= nil
     h.shownButtons[btn] = up or nil
+    if up then
+        moment = moment + 1
+        h.playedAt = moment
+    end
     if was ~= (next(h.shownButtons) ~= nil) and h.wantsUp and ns.CdmRows then ns.CdmRows.Refresh() end
 end
 
@@ -425,7 +432,7 @@ end
 -- doesn't mean "on the target" (Battle Shout reports false).
 local function setup(h, id)
     h.id, h.containers, h.err = id, {}, nil
-    h.anyCaster, h.shownButtons = nil, nil
+    h.anyCaster, h.shownButtons, h.carryEnds, h.playedAt, h.plainAt = nil, nil, nil, nil, nil
     local C = ns.CdmCustom
     local custom = C ~= nil and C.Is(id)
     -- Custom pieces only build containers out of combat, since it's unclear whether
@@ -1061,6 +1068,47 @@ local function readWeapon(h)
     return true
 end
 
+-- A buff anyone can cast, read plainly: what the read found is kept for when auras
+-- turn secret (h.carryEnds = its end, 0 for none). A pass is asked for as it ends,
+-- so a buff running out in a fight shows as missing.
+local function carry(h)
+    if h.up ~= true then
+        h.carryEnds = nil
+        return
+    end
+    local ends = h.endsAt
+    if type(ends) ~= "number" or ends <= GetTime() then
+        h.carryEnds = 0
+        return
+    end
+    if h.carryEnds == ends then return end
+    h.carryEnds = ends
+    local function due()
+        if h.carryEnds ~= ends then return end
+        -- A timer can come back early: wait out the rest.
+        if GetTime() < ends then C_Timer.After(ends - GetTime() + 0.05, due); return end
+        if h.wantsUp and ns.CdmRows then ns.CdmRows.Refresh() end
+    end
+    C_Timer.After(ends - GetTime() + 0.05, due)
+end
+
+-- The copy read before the fight, still on you: until its end, and never past
+-- your death (buffs drop then).
+local function carried(h)
+    local ends = h.carryEnds
+    if ends == nil then return false end
+    local dead = UnitIsDeadOrGhost("player")
+    if not isSecret(dead) and dead == true then
+        h.carryEnds = nil
+        return false
+    end
+    if ends ~= 0 and GetTime() >= ends then
+        h.carryEnds = nil
+        return false
+    end
+    return true
+end
+
 -- Whether the holder's aura is up, for the few holders that can say so themselves:
 -- the pet piece, a weapon enchant, the pieces counted from your own casts, and an
 -- aura the game never hides (read by its id, in a fight too). Every other buff is the game's own item's
@@ -1098,9 +1146,25 @@ function A.IsUp(h)
         return h.up
     end
     if h.anyCaster and not h.neverSecret then
-        -- Anyone's copy counts: read where auras are plain, else whether the
-        -- client's button for it is up.
-        if readable() then h.up = found(h) else h.up = next(h.shownButtons or {}) ~= nil end
+        -- Anyone's copy counts. Where auras are plain, read it.
+        if readable() then
+            h.up = found(h)
+            moment = moment + 1
+            h.plainAt = moment
+            carry(h)
+            return h.up
+        end
+        -- In a fight, whether the client's button for it is up. Its shown animation
+        -- is that word, but only once it has played since the last plain read: in
+        -- game it stayed silent through a fight for a buff someone else cast before
+        -- the pull. Until it speaks, the copy read before stays up until its end.
+        local shown = next(h.shownButtons or {}) ~= nil
+        if shown or (h.playedAt or 0) > (h.plainAt or 0) then
+            h.up = shown
+            if not shown then h.carryEnds = nil end
+        else
+            h.up = carried(h)
+        end
         return h.up
     end
     if not h.neverSecret then return nil end

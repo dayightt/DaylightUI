@@ -990,3 +990,109 @@ T.test("cdm game: a group buff with its row hidden is still told by its own butt
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 end
+
+-- A druid's Mark of the Wild, cast on them by another druid before the pull, set
+-- to show only while missing (Buff up Hide, Buff missing Show with its glow). The
+-- game's item never lights for someone else's cast, so in a fight the holder's own
+-- word is all there is. Out of a fight that's a plain read of the aura; in one, the
+-- client's button playing its shown animation (A.WatchShown). In game that tell
+-- left the buff showing all fight (a player's report), so here it stays silent
+-- through the fight: what was read before the pull has to carry it, up to the
+-- aura's known end.
+local MARK, MARK_TOP = 1126, 9885
+local MARK_RANKS = { 1126, 5232, 6756, 5234, 8907, 9884, 9885 }
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: another druid's Mark of the Wild cast before the pull stays hidden all fight (" .. shape .. ")", function()
+    local DUI, AB, D, R, Fx = classWorld("DRUID", MARK, MARK_RANKS)
+    local id = CW.ID(MARK, BUFFS)
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    local p = set.pieces[id]
+    p.track, p.hideActive, p.missing, p.missingGlow = "buff", true, true, true
+    pass(AB)
+    local function holder()
+        return shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+    end
+    local function seen()
+        local h = holder()
+        local out = {}
+        if h.underBox and h.underBox:IsShown() and (h.underAlpha or 1) > 0 then out[#out + 1] = "icon" end
+        if Fx.GlowShown(h) then out[#out + 1] = "glow" end
+        return #out == 0 and "hidden" or table.concat(out, "+")
+    end
+    local missing = shape == "bar" and "glow" or "icon+glow"
+    T.eq(seen(), missing, "not up: the reminder")
+    CW.Aura("player", MARK_TOP, { duration = 1800, sourceUnit = "party1" }); stub.RunTimers()
+    T.falsy(CW.Item(id).isActive, "the game's item never lights for another druid's cast")
+    T.eq(R.DrawnBy(id), shape == "bar" and "aura bar" or "aura icon", "drawn by Daylight UI's holder")
+    T.eq(seen(), "hidden", "up out of a fight: hidden")
+    stub.Advance(60)
+    stub.EnterCombat(); stub.FireEvent("PLAYER_REGEN_DISABLED"); stub.RunTimers()
+    T.eq(seen(), "hidden", "a fight starts with it up: still hidden")
+    stub.Advance(30); R.Refresh(); stub.RunTimers()
+    T.eq(seen(), "hidden", "half a minute in: still hidden")
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    T.eq(seen(), "hidden", "a form swap: still hidden")
+    -- It runs out in the fight: missing, so it shows.
+    stub.Advance(1800); stub.RunTimers(); stub.RunTimers()
+    T.eq(seen(), missing, "ran out in the fight: the reminder")
+    stub.LeaveCombat(); stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Where the client's button tell does speak in the fight, it wins over what was
+-- read before: a copy dispelled or clicked off mid-fight shows as missing at once.
+T.test("cdm game: another druid's Mark of the Wild taken off mid-fight shows as missing (" .. shape .. ")", function()
+    local DUI, AB, D, R, Fx = classWorld("DRUID", MARK, MARK_RANKS)
+    local id = CW.ID(MARK, BUFFS)
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    local p = set.pieces[id]
+    p.track, p.hideActive, p.missing, p.missingGlow = "buff", true, true, true
+    pass(AB)
+    local function holder()
+        return shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+    end
+    local function button()
+        for _, k in ipairs(holder().containers) do
+            if k.unit == "player" and k.filter == "HELPFUL" then return k.c.__groups.a.button end
+        end
+    end
+    CW.Aura("player", MARK_TOP, { duration = 1800, sourceUnit = "party1" })
+    stub.AuraVisible(button(), true); stub.RunTimers()
+    T.falsy(Fx.GlowShown(holder()), "up: no glow")
+    stub.Advance(1)
+    stub.EnterCombat(); stub.FireEvent("PLAYER_REGEN_DISABLED")
+    -- The client hands every button its aura again as a fight starts (UNIT_FLAGS).
+    stub.AuraVisible(button(), false); stub.AuraVisible(button(), true); stub.RunTimers()
+    T.falsy(Fx.GlowShown(holder()), "a fight starts with it up: no glow")
+    stub.Advance(5)
+    CW.Unaura("player", MARK_TOP); stub.AuraVisible(button(), false); stub.RunTimers()
+    T.truthy(Fx.GlowShown(holder()), "taken off mid-fight: the reminder glows")
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The reverse: Buff up Show, Buff missing Hide. Another druid's copy shows in the
+-- fight as the client's own button, nothing of Daylight UI's over or under it.
+T.test("cdm game: another druid's Mark of the Wild set to show only while up, in a fight (" .. shape .. ")", function()
+    local DUI, AB, D, R, Fx = classWorld("DRUID", MARK, MARK_RANKS)
+    local id = CW.ID(MARK, BUFFS)
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    local p = set.pieces[id]
+    p.track, p.hideMissing, p.upGlow = "buff", true, true
+    pass(AB)
+    local h = shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+    CW.Aura("player", MARK_TOP, { duration = 1800, sourceUnit = "party1" }); stub.RunTimers()
+    stub.Advance(60)
+    stub.EnterCombat(); stub.FireEvent("PLAYER_REGEN_DISABLED"); stub.RunTimers()
+    T.eq(h.containers[1].c:GetAlpha(), 1, "the client's button can show")
+    T.falsy(h.underBox and h.underBox:IsShown(), "no grayed icon")
+    T.truthy(Fx.GlowShown(h), "up in a fight: its up glow")
+    stub.Advance(1800); stub.RunTimers(); stub.RunTimers()
+    T.falsy(Fx.GlowShown(h), "ran out: no glow round nothing")
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
