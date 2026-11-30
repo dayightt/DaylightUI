@@ -11,9 +11,7 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
-        { "Loot rolls", "Need and Greed can be clicked again with OneForAll's loot roll list open" },
-    } },
+    { version = "Unreleased" },
     { version = "2.5.2", date = "2026-11-29", summary = "Color a warrior's rage by stance, switch back to the game's quest tracker, and a Social window that does everything the game's own does.", new = {
         { "Unit frames", "Warriors can color their rage bar by stance (Unit Frames > Colors)" },
         { "Quests", "Turn off the quest tracker to use the game's own (Quest Tracker > Behavior)" },
@@ -29,6 +27,7 @@ DUI.PatchNotes = {
         { "Tooltip", "Fresh corpses show their face and level, no flicker in fights, and party frames keep Daylight UI's tooltip" },
         { "Auction House", "Recipes show their own price, Post grays out while prices load, and the Sell list stays still" },
         { "Unit frames", "Your player frame counts down the PvP flag's timer, like the game's own" },
+        { "Loot rolls", "Need and Greed can be clicked again with OneForAll's loot roll list open" },
         { "Translations", "The newest settings in Simplified Chinese (thanks Levis)" },
         { "Little touches", "Accent on thin borders' top edge, cleaner glow corners and pet training window, light bar styles on health-colored bars, French DoT timers, controller Y on map zone headings, the quest list moves with the meter in fights, the setup guide's banner and close button, no more cut-off name in the character window, profession filters that wrap" },
     } },
