@@ -136,9 +136,10 @@ Plate.NAME_LIGHTEN = 0.45 -- NPC names: reaction color, lightened to stand out f
 -- orange when it's about to switch. Where it shows is a setting (threatBar,
 -- threatBorder, threatGlow, any combination; bar color alone is the default).
 -- Each state has a color setting, plus a pair for threatFill "pair":
-Plate.THREAT = { aggro = { 0.92, 0.2, 0.18 }, warn = { 1.0, 0.55, 0.12 }, lost = { 0.98, 0.84, 0.26 } }
-Plate.THREAT_KEY = { aggro = "threatAggro", warn = "threatWarn", lost = "threatLost" }
-Plate.THREAT_PAIR = { aggro = "THREAT_ON", warn = "THREAT_WARN", lost = "THREAT_LOST" }
+Plate.THREAT = { aggro = { 0.92, 0.2, 0.18 }, warn = { 1.0, 0.55, 0.12 }, lost = { 0.98, 0.84, 0.26 },
+                 offtank = { 0.19, 0.76, 0.81 } }
+Plate.THREAT_KEY = { aggro = "threatAggro", warn = "threatWarn", lost = "threatLost", offtank = "threatOffTank" }
+Plate.THREAT_PAIR = { aggro = "THREAT_ON", warn = "THREAT_WARN", lost = "THREAT_LOST", offtank = "THREAT_OFFTANK" }
 Plate.THREAT_BAND_DIM = 0.45 -- border band strength, as a fraction of the threat color
 -- Threat pulse (threatPulse): a light over the fill in the threat color (peak
 -- alpha), and the glow ring dimming to glowLow. Seconds per brighten or dim,
@@ -1673,7 +1674,8 @@ function Plate.UpdateClassText(p)
 end
 
 -- Your standing on a mob: "aggro" (attacking you), "warn" (about to switch),
--- "lost" (you're on its list, it's on someone else), or nil (normal color). Only
+-- "lost" (you're on its list, it's on someone else), "offtank" (a tank only:
+-- another tank in the group holds it), or nil (normal color). Only
 -- in a group or with a pet (solo, every mob you fight is on you anyway), and only
 -- while the game reports it (DUI.Threat reads plain answers only). One rule for
 -- every role except who "about to switch" means: for a tank, losing it; for
@@ -1702,6 +1704,8 @@ function Plate.ThreatStateOf(u)
     if DUI.Threat.IsTank() then
         if status == 3 then return "aggro" end
         if status == 2 then return "warn" end
+        -- A mob the other tank holds is fine; a loose one on a healer isn't.
+        if DUI.Threat.OtherTankHolds(u) then return "offtank" end
         return "lost"
     end
     if level == "aggro" then return "aggro" end

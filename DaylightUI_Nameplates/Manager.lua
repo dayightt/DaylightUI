@@ -1079,12 +1079,13 @@ function Manager.Start()
     end
     -- Threat colors follow combat and your role, on the bars (not the names), once
     -- on the frame after a burst (a raid filling sends dozens of roster events).
-    -- Roster, role and pet events only matter when having company or being the tank
-    -- changed (what Plate.ThreatColor checks); combat always does.
+    -- Roster, role and pet events only matter when having company, being the tank or
+    -- the other tanks changed (what Plate.ThreatColor checks); combat always does.
     local recolorQueued, recolorForce, groupKey = false, false, nil
     local function recolor()
         recolorQueued = false
-        local key = (DUI.Threat.Shared() and 1 or 0) + (DUI.Threat.IsTank() and 2 or 0)
+        -- Who the other tanks are counts too: a mob one of them holds has its own color.
+        local key = (DUI.Threat.Shared() and 1 or 0) + (DUI.Threat.IsTank() and 2 or 0) + 4 * #DUI.Threat.OtherTanks()
         local force = recolorForce
         recolorForce = false
         if not force and key == groupKey then return end

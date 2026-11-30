@@ -279,7 +279,7 @@ return {
         ["Sound.lua"] = 1,
         ["Style.lua"] = 21,
         ["Taint.lua"] = 5,
-        ["Threat.lua"] = 4,
+        ["Threat.lua"] = 6, -- reads: the raid roster's main tank and another tank's threat state, either may be refused
         ["Tour.lua"] = 5,
         ["Weapons.lua"] = 2,
         ["Windows/Follow.lua"] = 0,

@@ -950,6 +950,105 @@ T.test("nameplates: a tank sees what they hold in red, loose adds in yellow", fu
     stub.role = nil
 end)
 
+-- Roles per unit for the other-tank tests: you're the tank, the others say their own.
+local function rolesPerUnit(me)
+    _G.UnitGroupRolesAssigned = function(u)
+        if u == "player" then return me or "TANK" end
+        local x = stub.units[u]
+        return (x and x.role) or "NONE"
+    end
+end
+
+T.test("nameplates: a tank sees a mob another tank holds in its own color, not as a loose add", function()
+    login(function() stub.role = "TANK" end)
+    rolesPerUnit("TANK")
+    stub.units.party1 = { name = "Brick", isPlayer = true, class = "WARRIOR", role = "TANK" }
+    stub.units.party2 = { name = "Zap", isPlayer = true, class = "MAGE", role = "DAMAGER" }
+    stub.SetGroup(true, false, 3)
+    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
+    local p = added("nameplate1")
+    local S = DaylightUI.Style
+    local list = function(who, status)
+        stub.units.nameplate1.threatList = { player = { status = 0, scaled = 40, raw = 0, value = 0 },
+                                             [who] = { status = status, scaled = 100, raw = 100, value = 0 } }
+        stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    end
+    list("party1", 3)
+    T.near(fillRed(p), S.Soften(0.19, 0.76, 0.81), 1e-6, "the other tank has it: teal")
+    T.eq(p.threatState, "offtank")
+    T.falsy(p.threatLight:IsShown(), "held by a tank: calm, no pulse")
+    list("party2", 3)
+    T.near(fillRed(p), S.Soften(0.98, 0.84, 0.26), 1e-6, "the mage has it: still yellow")
+    list("party1", 3)
+    stub.units.nameplate1.threatList.player = { status = 3, scaled = 100, raw = 100, value = 0 }
+    stub.units.nameplate1.threatList.party1.status = 0
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    T.near(fillRed(p), S.Soften(0.92, 0.2, 0.18), 1e-6, "taunted back: red")
+    -- The other tank drops their role with nothing else changing: the plate follows.
+    list("party1", 3)
+    stub.units.party1.role = "DAMAGER"
+    stub.FireEvent("PLAYER_ROLES_ASSIGNED"); stub.RunTimers()
+    T.near(fillRed(p), S.Soften(0.98, 0.84, 0.26), 1e-6, "no longer a tank: yellow")
+    stub.SetGroup(false, false, 0)
+    stub.role = nil
+end)
+
+T.test("nameplates: in a raid the main tank counts as a tank, and you never count as your own other tank", function()
+    login(function() stub.role = "TANK" end)
+    rolesPerUnit("TANK")
+    stub.units.raid1 = stub.units.player
+    stub.units.raid2 = { name = "Brick", isPlayer = true, class = "WARRIOR", duty = "MAINTANK" }
+    stub.units.raid3 = { name = "Zap", isPlayer = true, class = "MAGE", role = "DAMAGER" }
+    stub.SetGroup(true, true, 3)
+    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
+    local p = added("nameplate1")
+    local S = DaylightUI.Style
+    stub.units.nameplate1.threatList = { player = { status = 0, scaled = 40, raw = 0, value = 0 },
+                                         raid1 = { status = 0, scaled = 40, raw = 0, value = 0 },
+                                         raid2 = { status = 3, scaled = 100, raw = 100, value = 0 } }
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    T.near(fillRed(p), S.Soften(0.19, 0.76, 0.81), 1e-6, "the main tank has it: teal")
+    stub.units.nameplate1.threatList.raid2.status = 0
+    stub.units.nameplate1.threatList.raid3 = { status = 3, scaled = 100, raw = 100, value = 0 }
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    T.near(fillRed(p), S.Soften(0.98, 0.84, 0.26), 1e-6, "a mage has it: yellow")
+    stub.SetGroup(false, false, 0)
+    stub.role = nil
+end)
+
+T.test("nameplates: damage and healers see no other-tank color", function()
+    login(function() stub.role = "DAMAGER" end)
+    rolesPerUnit("DAMAGER")
+    stub.units.party1 = { name = "Brick", isPlayer = true, class = "WARRIOR", role = "TANK" }
+    stub.SetGroup(true, false, 2)
+    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
+    local p = added("nameplate1")
+    stub.units.nameplate1.threatList = { player = { status = 0, scaled = 40, raw = 0, value = 0 },
+                                         party1 = { status = 3, scaled = 100, raw = 100, value = 0 } }
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    T.near(fillRed(p), DaylightUI.Style.Soften(0.98, 0.84, 0.26), 1e-6, "on the tank: yellow, as always")
+    stub.SetGroup(false, false, 0)
+    stub.role = nil
+end)
+
+T.test("nameplates: the other tank's color is a setting, and a pair with the gradient style", function()
+    local NP = login(function() stub.role = "TANK" end)
+    rolesPerUnit("TANK")
+    stub.units.party1 = { name = "Brick", isPlayer = true, class = "WARRIOR", role = "TANK" }
+    stub.SetGroup(true, false, 2)
+    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
+    local p = added("nameplate1")
+    DaylightUI:Set("Nameplates", "threatOffTank", { 0.5, 0, 1 })
+    stub.units.nameplate1.threatList = { player = { status = 0, scaled = 40, raw = 0, value = 0 },
+                                         party1 = { status = 3, scaled = 100, raw = 100, value = 0 } }
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    T.near(fillRed(p), DaylightUI.Style.Soften(0.5, 0, 1), 1e-6, "your color")
+    T.eq(NP.Plate.THREAT_PAIR.offtank, "THREAT_OFFTANK")
+    T.truthy(DaylightUI.Gradients.Colors("THREAT_OFFTANK"), "its gradient is on the Gradients page")
+    stub.SetGroup(false, false, 0)
+    stub.role = nil
+end)
+
 T.test("nameplates: only the threat state that needs you breathes", function()
     local NP = login(function() stub.role = "DAMAGER" end)
     local p = added("nameplate1")

@@ -3474,11 +3474,13 @@ local function threatEntry(u, mob)
 end
 _G.UnitIsAFK = function(u) local x = U(u); return x ~= nil and x.afk == true end   -- secret in chat lockdown, per the docs
 _G.UnitIsDND = function(u) local x = U(u); return x ~= nil and x.dnd == true end   -- same
--- The raid roster by index: a unit "raidN" whose subgroup is its group (name, rank, subgroup, ...).
+-- The raid roster by index, as the client's: name, rank, subgroup, level, class
+-- name, class token, zone, online, dead, duty ("MAINTANK"/"MAINASSIST" from the
+-- unit's .duty), master looter, combat role (the unit's .role).
 _G.GetRaidRosterInfo = function(i)
     local x = U("raid" .. tostring(i))
     if not x then return nil end
-    return x.name, 0, x.subgroup or 1
+    return x.name, 0, x.subgroup or 1, x.level, x.class, x.class, nil, true, x.dead == true, x.duty, false, x.role or "NONE"
 end
 -- name, rank name, rank index, as the client's.
 _G.GetGuildInfo = function(u) local x = U(u); if x then return x.guild, x.guildRank, x.guildRank and 1 or nil end end

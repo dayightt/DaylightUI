@@ -30,12 +30,13 @@ Sample.zoom = 1 -- the strip's Zoom, shared by every nameplate page for the sess
 Sample.inExecute = false -- "Execute range" chip: enemy at that health with the band lit (every page, for the session)
 Sample.threatView = "aggro" -- Threat page chips: which threat state to show (Plate.ThreatState's)
 Sample.THREAT_VIEWS = { -- chips are laid from the right; keep them short or they cover the aura rows
+    { key = "offtank", label = "Tank" },
     { key = "lost", label = "Lost" },
     { key = "warn", label = "Switching" },
     { key = "aggro", label = "On you" },
 }
 -- Threat % shown per state (other pages use the calm "lost" one).
-Sample.THREAT_PCT = { lost = 45, warn = 92, aggro = 100 }
+Sample.THREAT_PCT = { offtank = 30, lost = 45, warn = 92, aggro = 100 }
 
 Sample.friendView = "player" -- Friendly page chips: a player (with guild) or an NPC (with title)
 Sample.FRIEND_VIEWS = {
@@ -159,7 +160,7 @@ Sample.PARTS = {
                "bossBar", "bossColor", "rareBar", "rareColor", "questBar", "questColor", "casterBar", "casterColor",
                "predictHeals", "predictAbsorbs", "dotTint", "execute", "executePct", "executeStyle",
                "threat", "threatBar", "threatBorder", "threatGlow", "threatPulse", "threatFill",
-               "threatAggro", "threatWarn", "threatLost",
+               "threatAggro", "threatWarn", "threatLost", "threatOffTank",
                "targetStyle", "targetAccent", "targetLight", "targetOutline", "targetGlow", "dimOthers",
                "targetScale", "target.width", "target.height", "target.scale",
                "friendly.enabled", "friendly.width", "friendly.height", "friendly.healthColor", "friendly.healthCustom" },

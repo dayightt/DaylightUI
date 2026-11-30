@@ -81,6 +81,7 @@ R("CAST_LOCKED", { group = "cast", label = "Can't interrupt", lo = { 0.22, 0.20,
 R("THREAT_ON",   { group = "threat", label = "Attacking you",     lo = { 0.46, 0.07, 0.06 }, hi = { 0.95, 0.28, 0.24 } })
 R("THREAT_WARN", { group = "threat", label = "About to switch",   lo = { 0.55, 0.27, 0.04 }, hi = { 1.00, 0.66, 0.22 } })
 R("THREAT_LOST", { group = "threat", label = "Not attacking you", lo = { 0.60, 0.46, 0.06 }, hi = { 1.00, 0.90, 0.38 } })
+R("THREAT_OFFTANK", { group = "threat", label = "Another tank has it", lo = { 0.05, 0.36, 0.42 }, hi = { 0.38, 0.88, 0.92 } })
 R("SWING_MAIN",  { group = "swing", label = "Main hand",    lo = { 0.45, 0.30, 0.05 }, hi = { 1.00, 0.80, 0.35 } })
 R("SWING_OFF",   { group = "swing", label = "Off hand",     lo = { 0.30, 0.24, 0.14 }, hi = { 0.85, 0.78, 0.62 } })
 R("SWING_RANGED",{ group = "swing", label = "Ranged",       lo = { 0.15, 0.35, 0.15 }, hi = { 0.60, 0.95, 0.45 } })
