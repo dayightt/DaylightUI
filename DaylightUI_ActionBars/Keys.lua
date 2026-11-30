@@ -356,6 +356,9 @@ end
 
 function Keys.OnEvent(event)
     if event == "UPDATE_BINDINGS" or event == "PLAYER_ENTERING_WORLD" then Keys.UpdateText() end
+    -- A paladin's aura or a hunter's aspect sends this far more often than the
+    -- form really changes: nothing to rebuild then.
+    if event == "UPDATE_SHAPESHIFT_FORM" and ns.Paging and not ns.Paging.FormMoved("keys") then return end
     castKeys = nil
     if flyoutsQueued then return end
     flyoutsQueued = true

@@ -1259,7 +1259,9 @@ applyLook = function(btn)
         end
     end
     local key = parts.key
-    styleText(key, L.keybindSize)
+    -- A full-strength shadow: thin key text over a bright icon (Inner Fire) misread
+    -- "S5" as "S6" with the usual soft one, most of all with the outline off.
+    Style.DressText(key, L.keybindSize, { slot = ns.MEDIA.font, shadow = 1 })
     local c = L.keybindColor
     if not Skin.Owned(btn, "hotkey") then key:SetTextColor(c[1], c[2], c[3]) end
     -- Keybind tucked into the icon's top-right corner, count in the bottom-right.
@@ -1540,9 +1542,16 @@ function Skin.Wire()
     local function full() Skin.QueueRefresh() end
     for _, e in ipairs({ "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR",
                          "PET_BAR_UPDATE", "UPDATE_BINDINGS", "PLAYER_ENTERING_WORLD", "EDIT_MODE_LAYOUTS_UPDATED",
-                         "UPDATE_SHAPESHIFT_FORM", "UPDATE_SHAPESHIFT_FORMS" }) do
+                         "UPDATE_SHAPESHIFT_FORMS" }) do
         DUI.RegisterEvent(e, full)
     end
+    -- The form event comes far more often than the form changes: only a real
+    -- change redoes every button and the stance bar's lit form. Otherwise just
+    -- the game's buttons, since the game's stance bar rewrites its icon tints on
+    -- each one (StanceBarMixin:UpdateState).
+    DUI.RegisterEvent("UPDATE_SHAPESHIFT_FORM", function()
+        if not ns.Paging or ns.Paging.FormMoved("skin") then full() else Skin.QueueRefresh("usable") end
+    end)
     -- Usable changes come with every cast and power tick. Daylight UI's own buttons are
     -- repainted by Buttons' usable painter, so only the game's here.
     local function usable() Skin.QueueRefresh("usable") end

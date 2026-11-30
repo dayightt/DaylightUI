@@ -27,7 +27,14 @@ end
 -- left the caster bar up in Cat Form; the FormBars addon pages by form for the same
 -- reason), so a druid's bars page by the form itself ([form:N], N = its place on the
 -- stance bar). Travel and Aquatic have no bar of their own (page 1).
-Paging.FORM_BONUS = { [768] = 1, [5487] = 3, [9634] = 3, [24858] = 4 }
+-- A rogue's Stealth is a form on the stance bar too, with bonus bar 1, and the
+-- bonus bar goes stale the same way: the bar stayed on its normal page in
+-- Stealth until the next time the rogue left it. So Stealth pages by the form
+-- as well (ranks 1-4, and the client's own Stealth form spell 1256867). Vanish
+-- isn't a form (its stealth is an aura of its own), as in the game's own bar.
+Paging.FORM_BONUS = { [768] = 1, [5487] = 3, [9634] = 3, [24858] = 4,
+                      [1784] = 1, [1785] = 1, [1786] = 1, [1787] = 1, [1256867] = 1 }
+Paging.FORM_CLASSES = { DRUID = true, ROGUE = true }
 
 -- A prowling cat can get a bar of its own (bonus bar 2, page 8), which paging by
 -- form alone can't see. It's a switch, off by default: most cat players keep their
@@ -57,13 +64,13 @@ local function knowsShadowform()
     return ok and not isSecret(yes) and yes == true
 end
 
--- For a druid: bonus bar -> "form:N" (or "form:N/M"), from the current stance bar.
--- A priest's is fixed, or empty without Shadowform (no form pages). nil for any
--- other class, or a druid who knows none of the forms (then the bonus bar is used,
--- as before).
+-- For a druid or a rogue: bonus bar -> "form:N" (or "form:N/M"), from the current
+-- stance bar. A priest's is fixed, or empty without Shadowform (no form pages). nil
+-- for any other class, or one who knows none of the forms yet (then the bonus bar
+-- is used, as before).
 function Paging.FormConds()
     if Paging.Class() == "PRIEST" then return knowsShadowform() and Paging.PRIEST_FORMS or {} end
-    if Paging.Class() ~= "DRUID" then return nil end
+    if not Paging.FORM_CLASSES[Paging.Class() or ""] then return nil end
     if type(GetNumShapeshiftForms) ~= "function" or type(GetShapeshiftFormInfo) ~= "function" then return nil end
     local out, any = {}, false
     for i = 1, GetNumShapeshiftForms() or 0 do
@@ -76,6 +83,38 @@ function Paging.FormConds()
         end
     end
     return any and out or nil
+end
+
+-- The form you're in, how many there are and the bonus bar, as one value; nil when
+-- any of it can't be read. A paladin's auras and a hunter's aspects are stance bar
+-- forms too, and UPDATE_SHAPESHIFT_FORM comes far more often than any of this
+-- changes, so the bars repaint only when this value moves (Paging.FormMoved).
+function Paging.FormState()
+    local n = type(GetNumShapeshiftForms) == "function" and GetNumShapeshiftForms() or 0
+    if isSecret(n) or type(n) ~= "number" then return nil end
+    local on = 0
+    if type(GetShapeshiftFormInfo) == "function" then
+        for i = 1, n do
+            local _, active = GetShapeshiftFormInfo(i)
+            if isSecret(active) then return nil end
+            if active then on = i break end
+        end
+    end
+    local AB = type(C_ActionBar) == "table" and C_ActionBar or {}
+    local offsetOf = AB.GetBonusBarOffset or GetBonusBarOffset
+    local offset = type(offsetOf) == "function" and offsetOf() or 0
+    if isSecret(offset) then return nil end
+    return n .. ":" .. on .. ":" .. tostring(offset)
+end
+
+-- Whether the form state changed since this caller ("buttons", "skin") last asked.
+-- Unreadable counts as changed, so nothing is ever left unpainted.
+local formSeen = {}
+function Paging.FormMoved(who)
+    local now = Paging.FormState()
+    if now ~= nil and formSeen[who] == now then return false end
+    formSeen[who] = now
+    return true
 end
 
 -- A rule's "bonusbar:N" (1-4, the forms) as this character's condition: a druid's

@@ -1164,6 +1164,86 @@ T.test("paging: a rogue's Stealth stays on page 7", function()
     stub.SetConditions({})
 end)
 
+-- A rogue's bar sometimes stayed on its normal buttons in Stealth (in a dungeon,
+-- between packs). Stealth is a form with bonus bar 1, and the client's bonus bar
+-- goes stale as it does on a druid's powershift, so the rogue's bar pages by the
+-- form itself. Worst case: a /reload in a fight, a loading screen in it, then
+-- in and out of Stealth with the bonus bar saying the opposite.
+T.test("paging: a rogue's bar 1 pages by Stealth itself, so a stale bonus bar never leaves the normal bar up", function()
+    login({ class = "ROGUE", formSpells = { 1784 }, login = false })
+    stub.combat = true
+    stub.FireEvent("PLAYER_LOGIN")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    local h = holder("main")
+    local rule = h.__stateDriver.page
+    T.truthy(rule:find("[form:1] 7", 1, true), rule)
+    T.falsy(rule:find("bonusbar:1", 1, true), "never the bonus bar once Stealth is known")
+    T.truthy(rule:find("[bonusbar:5] 11", 1, true), "possess stays")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    -- Into Stealth while the bonus bar still says normal.
+    stub.SetConditions({ combat = true, ["form:1"] = true, stealth = true })
+    T.eq(h:GetAttribute("actionpage"), 7, "the Stealth bar")
+    T.eq(btn("main", 1):GetAttribute("action"), 73)
+    T.eq(keyPage(1), 7, "a key casts what the button shows")
+    -- Out of Stealth with the bonus bar stuck on 1.
+    stub.SetConditions({ combat = true, ["bonusbar:1"] = true })
+    T.eq(h:GetAttribute("actionpage"), 1, "the normal bar")
+    T.eq(keyPage(1), 1)
+    -- Vanish hides you without the Stealth form: the normal bar, as the game's own.
+    stub.SetConditions({ combat = true, stealth = true })
+    T.eq(h:GetAttribute("actionpage"), 1)
+    stub.SetConditions({ combat = true, ["form:1"] = true, stealth = true })
+    T.eq(h:GetAttribute("actionpage"), 7, "again and again")
+    noBlocked()
+    stub.LeaveCombat()
+    stub.SetConditions({})
+    T.eq(h:GetAttribute("actionpage"), 1)
+    noBlocked()
+end)
+
+T.test("paging: a rogue's bars 2-8 Stealth pick follows the form too", function()
+    login({ class = "ROGUE", formSpells = { 1787 } })
+    DaylightUI:Set("ActionBars", "bars.bar5.paging.stealth", 2)
+    T.eq(holder("bar5").__stateDriver.page, "[form:1] 2; 4")
+    stub.SetConditions({ ["form:1"] = true })
+    T.eq(pageOf(MultiBarLeftButton1), 2)
+    stub.SetConditions({})
+    noBlocked()
+end)
+
+-- A paladin's auras and a hunter's aspects are stance bar forms, and the form event
+-- comes far more often than the form changes (a paladin's and a hunter's frame
+-- rate dropped by a third or more). Each one repainted every button on every bar
+-- and redid the whole skin; only a real change may.
+T.test("paint: a form event with no form change repaints nothing; a real change repaints once", function()
+    login({ class = "PALADIN", formSpells = { 465, 7294 } })
+    stub.form = 1
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    stub.RunTimers()
+    local B, Skin = AB().Buttons, AB().Skin
+    local paints, fulls = 0, 0
+    local paint, forms = B.Paint, Skin.UpdateForms
+    B.Paint = function(...) paints = paints + 1; return paint(...) end
+    Skin.UpdateForms = function(...) fulls = fulls + 1; return forms(...) end
+    -- What runs anyway with no event, so only the events' own work is counted.
+    for _ = 1, 50 do stub.RunTimers() end
+    local basePaints, baseFulls = paints, fulls
+    for _ = 1, 50 do
+        stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+        stub.RunTimers()
+    end
+    local idle, idleFull = paints - basePaints, fulls - baseFulls
+    stub.form = 2
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    stub.RunTimers()
+    local moved, movedFull = paints - basePaints - idle, fulls - baseFulls - idleFull
+    B.Paint, Skin.UpdateForms = paint, forms
+    T.eq(idle, 0, "50 form events in the same aura: no button repainted")
+    T.eq(idleFull, 0, "and no full skin pass")
+    T.truthy(moved >= 12, "a new aura repaints the bars: " .. moved)
+    T.eq(movedFull, 1, "one full skin pass, the stance bar's lit aura with it")
+end)
+
 T.test("paging: Bear and Dire Bear are one form: either page bar 1 to the bear bar", function()
     login({ class = "DRUID", formSpells = { 9634, 768 } })
     T.truthy(AB().Paging.Rule():find("[form:2] 7; [form:1] 9", 1, true))

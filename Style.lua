@@ -3344,6 +3344,8 @@ function Style.Outline()
 end
 
 local flagsOf = setmetatable({}, { __mode = "k" })
+-- A text's own shadow strength (DressText opts.shadow), for small text over busy art.
+local shadowOf = setmetatable({}, { __mode = "k" })
 
 local fontSlot = setmetatable({}, { __mode = "k" }) -- text -> its slot (Media.RegisterSlot)
 
@@ -3541,7 +3543,7 @@ function Style.ApplyFont(fs)
     local g = general()
     local file = fontOf[fs] or Style.FontFile(fontSlot[fs])
     local size, flags = (textSize[fs] or 12) * g.fontScale, flagsOf[fs] or Style.Outline()
-    local shadow = g.textShadow == false and 0 or Style.TEXT_SHADOW[3]
+    local shadow = g.textShadow == false and 0 or shadowOf[fs] or Style.TEXT_SHADOW[3]
     Style.SetFace(fs, file, size, flags, shadow)
     fs:SetShadowColor(0, 0, 0, shadow)
     gaveFile[fs], gaveSize[fs], gaveFlags[fs], gaveShadow[fs] = file, size, flags, shadow
@@ -3555,7 +3557,7 @@ local function repaintFont(fs)
     if gaveFile[fs] == (fontOf[fs] or Style.FontFile(fontSlot[fs]))
         and gaveSize[fs] == (textSize[fs] or 12) * g.fontScale
         and gaveFlags[fs] == (flagsOf[fs] or Style.Outline())
-        and gaveShadow[fs] == (g.textShadow == false and 0 or Style.TEXT_SHADOW[3]) then return end
+        and gaveShadow[fs] == (g.textShadow == false and 0 or shadowOf[fs] or Style.TEXT_SHADOW[3]) then return end
     Style.ApplyFont(fs)
 end
 
@@ -3570,7 +3572,8 @@ end
 -- size nil keeps the size it had (Daylight UI's or the game's). opts: outline (flags
 -- instead of the Outline setting, "" for an edit box), slot (a slot's font,
 -- Media.RegisterSlot), untracked (set once, for text on the client's locked
--- aura buttons that a repaint must not touch).
+-- aura buttons that a repaint must not touch), shadow (the shadow's strength
+-- instead of the usual soft one, for small text over bright icons).
 function Style.DressText(fs, size, opts)
     if type(fs) ~= "table" or type(fs.SetFont) ~= "function" then return end
     if size == nil then
@@ -3583,6 +3586,7 @@ function Style.DressText(fs, size, opts)
     textSize[fs] = size
     flagsOf[fs] = opts and opts.outline or nil
     if opts and opts.slot then fontSlot[fs] = opts.slot end
+    shadowOf[fs] = opts and opts.shadow or nil
     fs:SetShadowOffset(Style.TEXT_SHADOW[1], Style.TEXT_SHADOW[2])
     Style.ApplyFont(fs)
     if opts and opts.untracked then textSize[fs] = nil end

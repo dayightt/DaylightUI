@@ -620,7 +620,13 @@ Buttons.EVENTS = {
     -- Something on the cursor: show the empty slots so it can be dropped.
     CURSOR_CHANGED = function() ns.Skin.SetDragging(type((GetCursorInfo())) ~= "nil") end,
     PLAYER_ENTERING_WORLD = function() Buttons.WatchRange(); Buttons.QueueAll() end,
-    UPDATE_SHAPESHIFT_FORM = "all", UPDATE_BONUS_ACTIONBAR = "all",
+    -- Comes far more often than the form changes (a paladin's aura, a hunter's
+    -- aspect), and each one repainted every button: only a real change does.
+    -- Bar 1's own page change repaints its buttons through their "action" attribute.
+    UPDATE_SHAPESHIFT_FORM = function()
+        if not ns.Paging or ns.Paging.FormMoved("buttons") then Buttons.QueueAll() end
+    end,
+    UPDATE_BONUS_ACTIONBAR = "all",
     ACTIONBAR_PAGE_CHANGED = "all", UPDATE_VEHICLE_ACTIONBAR = "all", UPDATE_OVERRIDE_ACTIONBAR = "all",
 }
 
