@@ -82,17 +82,7 @@ end
 -- the banner. Read when it shows, not once when it's made: the banner's art is
 -- made later, page by page, and its levels can end up over a number fixed early.
 function Chrome.OverBanner(p)
-    local function lift()
-        local f = DUI.InstallerUI.Frame()
-        local b = f and f.banner
-        local top = f and f:GetFrameLevel() or 0
-        if b then
-            for _, part in ipairs({ b, b.sky, b.over, b.sunrise, b.sunrise and b.sunrise.front }) do
-                if type(part) == "table" and part.GetFrameLevel then top = math.max(top, part:GetFrameLevel()) end
-            end
-        end
-        p:SetFrameLevel(top + 10)
-    end
+    local function lift() p:SetFrameLevel(DUI.InstallerUI.BannerTop() + 10) end
     p:HookScript("OnShow", lift)
     lift()
 end

@@ -1821,6 +1821,24 @@ T.test("installer opening: a profile pack gets its own card after Make it mine, 
     T.eq(DUI.Installer.Target(), "Test UI")
 end)
 
+-- The client draws everything a scroll frame holds (it clips them) at the scroll
+-- frame's own level, whatever their own levels say: a piece of a page is only
+-- over the banner when the scroll frame holding the page is.
+T.test("installer opening: the plaque on the banner's edge draws over the banner, not under it", function()
+    local DUI = login()
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    DUI.Installer.Go("welcome")
+    local UI = DUI.InstallerUI
+    local page = DUI.Installer.pages.welcome
+    local holder = page.plaque
+    while holder and holder:GetObjectType() ~= "ScrollFrame" do holder = holder:GetParent() end
+    T.truthy(holder, "the page sits in the window's scroll frame")
+    T.truthy(holder:GetFrameLevel() > UI.BannerTop(), "the page area is above the banner's art: "
+        .. holder:GetFrameLevel() .. " vs " .. UI.BannerTop())
+    T.truthy(UI.Frame().close:GetFrameLevel() > page.plaque:GetFrameLevel(), "the X stays on top")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("installer opening: with motion off every piece is there at once", function()
     local DUI = login()
     stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")

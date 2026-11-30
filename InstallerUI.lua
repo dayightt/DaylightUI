@@ -176,6 +176,24 @@ local function placeBanner(spec)
     b.back:SetTexCoord(0, 1, crop[1], crop[2])
 end
 
+-- The highest frame level in the banner's art (its sunrises are made later,
+-- one per crop, so this is read each time, never kept).
+function UI.BannerTop()
+    local top = frame and frame:GetFrameLevel() or 0
+    local b = frame and frame.banner
+    if not b then return top end
+    local parts = { b, b.sky, b.over }
+    for _, sr in pairs(b.sunrises or {}) do
+        parts[#parts + 1] = sr
+        parts[#parts + 1] = sr.front
+        parts[#parts + 1] = sr.clip
+    end
+    for _, part in ipairs(parts) do
+        if type(part) == "table" and part.GetFrameLevel then top = math.max(top, part:GetFrameLevel()) end
+    end
+    return top
+end
+
 local function buildRail()
     local r = CreateFrame("Frame", nil, frame)
     r:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
@@ -469,6 +487,11 @@ function UI.SetPage(page, opts)
     frame.rail:SetShown(rail)
     frame.banner:SetShown(banner)
     if banner then placeBanner(not opts.full and opts.banner or nil) end
+    -- A scroll frame clips what it holds, and the client draws those children
+    -- together at the scroll frame's own level: a page's piece on the banner's
+    -- edge (the opening's plaque) can't rise over the banner by its own level,
+    -- and the banner hid half of it. So the page area sits above the banner's art.
+    frame.scroll:SetFrameLevel(banner and UI.BannerTop() + 1 or frame:GetFrameLevel() + 1)
     frame.header:SetShown(not opts.full and not bare)
     frame.footer:SetShown(not opts.full and not bare)
     frame.scroll.bar:SetShown(not bare)
