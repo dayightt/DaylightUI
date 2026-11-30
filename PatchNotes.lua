@@ -15,6 +15,8 @@ DUI.PatchNotes = {
         { "Group finder", "List yourself remembers the playstyle you picked last (Learning, Relaxed, Competitive...), even after a reload" },
         { "Cooldown Manager", "Glow on proc: each spell can turn off its glow when the game lights it up, like Riposte after a parry" },
         { "Chat", "With short tags on, the box you type in shows the channel short too: [G] instead of [1. General - Searing Gorge]" },
+    }, changed = {
+        { "Target frame", "A sharper horned helm on the elite and rare crest, shown when portraits are off" },
     }, fixed = {
         { "Cooldown Manager", "The proc glow is the game's own ring again, as it was before 2.5.3" },
         { "Group finder", "Every group shows its roles on its row: groups listed with Upper Blackrock Spire or a raid no longer show none, and bigger groups show how many tanks, healers and damage they have and want" },
