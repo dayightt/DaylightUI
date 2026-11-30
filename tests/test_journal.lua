@@ -998,6 +998,33 @@ T.test("journal on a controller: X tracks or untracks the quest on the row or pa
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The map's own Y in its quest log opens its header menu on whatever button the
+-- D-pad stands on (WorldMapMixin:OpenQuestOptions), and on Daylight UI's zone
+-- heading that menu had no zone: Track all and Untrack all did nothing.
+T.test("journal on a controller: Y on a zone heading opens its Track all / Untrack all menu", function()
+    local function padOn()
+        _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end,
+            HandlePopupShown = function() end, HandlePopupHide = function() end } }
+        _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    end
+    local J = load(nil, { before = padOn })
+    local at
+    _G.SmartNavigation = { GetCurrentButton = function() return at end }
+    local f = open(J)
+    for _, p in ipairs(f.list.stack.pieces) do
+        if p.zone == "Elwynn Forest" and not p.quest then at = p end
+    end
+    T.truthy(at, "the zone's heading")
+    stub.RunTimers()
+    T.truthy(stub.overrides.PAD4, "Y on a zone heading is Daylight UI's")
+    _G[stub.overrides.PAD4.click]:Click()
+    T.eq(DaylightUI.Widgets.menuOwner, at, "the zone menu, on the heading")
+    QW.ShowLog(false)
+    stub.RunTimers()
+    _G.GamepadMode, _G.InputUtil, _G.SmartNavigation = nil, nil, nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The game's rule, taught here: in its quest log the world map's controller
 -- footer binds D-pad left to "World Map" (Blizzard_WorldMap.lua, questLogFooter's
 -- focusMap, GAMEPAD_DPAD_LEFT), so its cursor never moves left inside the panel.

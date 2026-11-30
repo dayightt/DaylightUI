@@ -1132,6 +1132,12 @@ local function padQuest(stop)
     if S.page == "quest" and S.quest then return find(S.quest), nil end
 end
 
+-- A zone's heading on the list: its zone's name.
+local function padZone(stop)
+    if S.page ~= "list" or type(stop) ~= "table" or type(stop.quest) == "table" then return nil end
+    return type(stop.zone) == "string" and stop.zone or nil
+end
+
 -- The map keeps its own controller footer under its bottom right corner (it
 -- says Back), so the journal's bar sits to its left instead of on top of it.
 Journal.PAD_FOOTERS = { "questLogFooter", "questDetailsFooter", "worldMapFooter" }
@@ -1162,11 +1168,16 @@ function Journal.PadSetup()
               return q and q.watched and (UNTRACK_QUEST or L["Untrack"]) or (TRACK_QUEST or L["Track"])
           end,
           run = function(at) local q = padQuest(at); if q then Journal.Track(q) end end },
+        -- On a zone's heading too: left to the game's own Y, the map opened its
+        -- header menu on Daylight UI's heading, which it can't read a zone from,
+        -- so Track all and Untrack all did nothing.
         { key = "Y", follow = true, label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
-          when = function(at) return padQuest(at) ~= nil end,
+          when = function(at) return padQuest(at) ~= nil or padZone(at) ~= nil end,
           run = function(at)
               local q, row = padQuest(at)
-              if q then Journal.Menu(q, row or f.quest.footer.frame) end
+              if q then return Journal.Menu(q, row or f.quest.footer.frame) end
+              local zone = padZone(at)
+              if zone then Journal.ZoneMenu(zone, at) end
           end },
         { key = "MENU_LEFT", follow = true, label = SEARCH or L["Search"],
           when = function() return S.page == "list" and f.list.search:IsVisible() end,
