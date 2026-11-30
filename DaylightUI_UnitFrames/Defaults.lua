@@ -140,7 +140,7 @@ ns.DEFAULTS = {
               fade = DaylightUI.Fade.Defaults() },
     -- Druid form bars (DruidBars.lua): the rage and energy each form will start
     -- with, and mana in a form. Their own page, settings and unlock handle.
-    druid = { enabled = true, layout = "under", attach = true, width = 0, height = 12, spacing = 2, growUp = false, reverseFill = false,
+    druid = { enabled = false, layout = "under", attach = true, width = 0, height = 12, spacing = 2, growUp = false, reverseFill = false,
               shell = { own = false, borderPx = 1, cornerPx = 2, shadowPx = 2 },
               slant = true, slantLeft = false, slantUnder = false, slantUnderLeft = false, ownAngle = false, lean = 0.21,
               fill = "pair", colors = { mana = { 0.22, 0.42, 0.86 }, rage = { 0.86, 0.24, 0.18 }, energy = { 0.92, 0.80, 0.30 } },

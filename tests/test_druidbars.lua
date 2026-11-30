@@ -15,6 +15,24 @@ local function druid(opts)
     end })
 end
 
+-- The bars start off; most tests here are about a druid who turned them on.
+local druidOff = druid
+druid = function(opts)
+    local DUI, ns = druidOff(opts)
+    if not (opts and opts.off) then
+        DUI:Set("UnitFrames", "druid.enabled", true)
+        stub.RunTimers()
+    end
+    return DUI, ns
+end
+
+T.test("druid bars: off until the druid turns them on, mana in forms stays on", function()
+    local DUI = druidOff()
+    stub.RunTimers()
+    T.eq(DUI:Get("UnitFrames", "druid.enabled"), false, "form bars off by default")
+    T.eq(DUI:Get("UnitFrames", "player.druidMana"), true, "the player frame's mana in forms stays on")
+end)
+
 -- Furor, from the client's tooltip (foreverdb.net/spell/17056): at rank r a 20r%
 -- chance of 10 Rage on entering Bear Form; entering Cat Form restores 20r% of
 -- the Energy held on leaving it, plus 2r Energy a second outside Bear and Cat

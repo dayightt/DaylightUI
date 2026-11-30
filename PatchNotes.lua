@@ -17,7 +17,7 @@ DUI.PatchNotes = {
     }, fixed = {
         { "Talents", "Activate no longer grays out after you click it, so you can try again right away if moving stopped the switch, and the glow on a window's main button no longer freezes when you click it" },
         { "Action bars", "Spells you trained a new rank of no longer go missing from your other talent set's bars: they come back at the new rank when you switch" },
-        { "Unit frames", "The druid form bars under the player frame no longer cover the portrait: its ring sits over their ends like it does over the cast bar" },
+        { "Unit frames", "The druid form bars are off again unless you turn them on (Unit Frames > Druid Form Bars), and no longer cover the portrait when on" },
         { "Chat", "Works like the game's chat: the wheel scrolls three lines (and follows the game's wheel setting), tabs show their name on hover, a middle-click offers to close a tab, and a new chat color repaints older lines too" },
         { "Borders", "With thin heavy borders, the top edge of windows and panels shows your accent or gradient color like the other sides" },
         { "Auction House", "The Post button grays out while the Auction House is still checking an item's price, so it no longer looks ready to click (any button you can't click looks gray now too)" },
