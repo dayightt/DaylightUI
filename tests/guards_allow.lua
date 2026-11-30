@@ -107,7 +107,7 @@ return {
         ["Character/Pages/Pet.lua"] = 2,
         ["Character/Pages/PvP.lua"] = 5,
         ["Character/Pages/Reputation.lua"] = 1,
-        ["Character/Sets.lua"] = 3,
+        ["Character/Sets.lua"] = 2,
         ["Character/Slots.lua"] = 2,
         ["Character/StatText.lua"] = 4,
         ["Character/Stats.lua"] = 4,
