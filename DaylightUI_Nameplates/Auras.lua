@@ -67,10 +67,15 @@ for _, id in ipairs({
 -- On a hostile NPC the client never tests a buff's spell id (only on someone you
 -- can help), so the named list could match nothing there: a boss's Divine Shield
 -- never showed. A mob's slot takes its buffs nobody can dispel instead, judged
--- by the client in C (plain in a fight), the one running out soonest first: a
--- shield or a cooldown beats a long shout, and permanent ones sort last.
+-- by the client in C (plain in a fight), the one running out soonest first.
+-- Many mobs carry a permanent passive nobody can dispel (an Anvilrage
+-- Guardsman's thorns), so only buffs up to a minute count: the client's
+-- duration limit also drops permanent ones. In a fight the mob's aura data is
+-- secret and the client may refuse to read its duration (not yet seen on a mob).
 -- Enemy players keep the list (their blessings are many and not all dispellable).
 Auras.MOB_DEFENSIVES = "HELPFUL|!DISPELLABLE"
+Auras.MOB_DEFENSIVE_SECONDS = 60
+Auras.MOB_CANDIDATES = { maxDuration = Auras.MOB_DEFENSIVE_SECONDS }
 
 Auras.KINDS = {
     debuffs = { key = "mine", filter = "HARMFUL|PLAYER|!CROWD_CONTROL" },
@@ -521,7 +526,7 @@ local function defensivesFor(p, unit)
     local k = Auras.KINDS.defensives
     local filter = mob and Auras.MOB_DEFENSIVES or k.filter
     if DUI.SafeCall(c.SetAuraGroupFilterString, c, k.key, filter)
-        and DUI.SafeCall(c.SetAuraGroupCandidateFilters, c, k.key, (not mob) and k.candidateFilters or nil) then
+        and DUI.SafeCall(c.SetAuraGroupCandidateFilters, c, k.key, mob and Auras.MOB_CANDIDATES or k.candidateFilters) then
         c.mob = mob
     end
 end

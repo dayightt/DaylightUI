@@ -210,6 +210,10 @@ T.test("nameplates: an enemy player's Divine Protection shows only as the client
     -- A plate set up for a mob first, then handed to the paladin, mid-fight.
     stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate2")
     local mob = added("nameplate1")
+    -- A mob's slot keeps only short buffs, and the client can't read the length
+    -- of a buff whose data is secret in a fight.
+    T.falsy(showing(mob), "a secret buff fails the mob slot's duration limit")
+    dp.secret = false
     T.truthy(showing(mob), "a mob's own shield fills it (the client won't match a mob's buff by id)")
     dp.dispellable = true
     T.falsy(showing(mob), "a buff anyone could dispel never takes it on a mob")
@@ -250,15 +254,39 @@ T.test("nameplates: a boss's Divine Shield shows in the big defensive spot", fun
         return false
     end
     -- His own rank, as the player's check found it, and any other id: neither
-    -- readable by the client on a mob, in a fight under the dungeon's restrictions.
+    -- readable by the client on a mob. In the fight his buffs are secret, and
+    -- the slot's duration limit (which keeps mobs' passives out) can't read them.
     for _, id in ipairs({ 642, 13874 }) do
         T.truthy(showing({ spellId = id, duration = 12, secret = false }), "out of a fight: " .. id)
         stub.EnterCombat()
         stub.RunTimers()
-        T.truthy(showing({ spellId = id, duration = 12, secret = true }), "in the fight: " .. id)
+        T.falsy(showing({ spellId = id, duration = 12, secret = true }), "in the fight: " .. id)
         stub.LeaveCombat()
     end
     T.falsy(showing({ spellId = 10938, duration = 1800, dispellable = true }), "a dispellable buff stays out")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen in game: an Anvilrage Guardsman's permanent thorns aura (449669) filled
+-- the big defensive spot. A mob's slot takes buffs nobody can dispel, and many
+-- mobs carry a passive like that, so the slot keeps only short buffs.
+T.test("nameplates: a mob's passive or long buff never takes the big defensive spot", function()
+    login()
+    local shows = require("aura_rules")
+    stub.units.nameplate5 = { name = "Anvilrage Guardsman", reaction = 2, hostile = true, level = 54,
+        classification = "elite", health = 100, maxHealth = 100 }
+    local mob = { canAssist = false, groupMember = false }
+    local c = added("nameplate5").auras.defensives
+    local function showing(aura)
+        for _, key in ipairs(c.__groupOrder) do
+            local g = c.__groups[key]
+            if (g.max or 0) > 0 and shows({ filter = g.filter, opts = g.opts }, mob, aura) then return true end
+        end
+        return false
+    end
+    T.falsy(showing({ spellId = 449669, duration = 0 }), "a permanent passive stays out")
+    T.falsy(showing({ spellId = 6673, duration = 120 }), "a two-minute shout stays out")
+    T.truthy(showing({ spellId = 642, duration = 12 }), "a short shield still shows")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
