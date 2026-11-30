@@ -17,6 +17,8 @@ DUI.PatchNotes = {
         { "Cooldown Manager", "Each spell's glow color can follow your accent, be one color or a gradient of two colors you pick (Layout editor > Show)" },
         { "Cooldown Manager", "Overpower, Revenge, Riposte, Counterattack and Mongoose Bite show how long you have left to use them once they light up" },
     }, fixed = {
+        { "Bags", "With Combine stacks on, an item that needs a whole stack (like a crate that takes 20 leather) now works on the combined tile, which stands for your fullest stack" },
+        { "Translations", "The newest settings in Simplified Chinese (thanks Levis)" },
         { "Talents", "Activate no longer grays out after you click it, so you can try again right away if moving stopped the switch, and the glow on a window's main button no longer freezes when you click it" },
         { "Action bars", "Spells you trained a new rank of no longer go missing from your other talent set's bars: they come back at the new rank when you switch" },
         { "Unit frames", "The druid form bars are off again unless you turn them on (Unit Frames > Druid Form Bars), and no longer cover the portrait when on" },
