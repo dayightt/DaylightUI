@@ -220,8 +220,8 @@ end
 function CW.Parts(item) return parts[item] end
 
 -- The same thing happening again while the spell is lit gives it its full time
--- back. In Battle Stance a dodge by someone else's swing counts too, since the
--- event doesn't say whose attack it was.
+-- back. The target's dodge counts only when it was your attack (DUI.Dodges):
+-- in a group the target dodges everyone's.
 local function matches(fam, unit, action, flag)
     if not fam or fam.unit ~= unit then return false end
     if fam.on[action] then return true end
@@ -247,8 +247,12 @@ local function renewed(unit, action, flag)
 end
 
 local events = CreateFrame("Frame")
-events:RegisterUnitEvent("UNIT_COMBAT", "player", "target")
+events:RegisterUnitEvent("UNIT_COMBAT", "player")
 events:SetScript("OnEvent", function(_, _, unit, action, flag)
     if next(open) == nil and next(spent) == nil then return end
     renewed(unit, action, flag)
+end)
+DUI.On("TargetDodgedYou", function()
+    if next(open) == nil and next(spent) == nil then return end
+    renewed("target", "DODGE")
 end)

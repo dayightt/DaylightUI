@@ -1122,28 +1122,26 @@ end
 -- Overpower on Forever: a dodge by your target opens a 5 s window, kept as a
 -- hidden buff on you that can't be read in a fight. The game only answers
 -- "usable" in Battle Stance, so outside it Overpower never lit up for a warrior
--- who'd swap stances to use it. Outside Battle Stance, the target's dodge
--- (UNIT_COMBAT's action stays plain) opens the window here. It can't tell whose
--- attack was dodged, so in Battle Stance the game's own answer stands.
+-- who'd swap stances to use it. Outside Battle Stance, the target's dodge of
+-- your own attack (DUI.Dodges: in a group the target dodges everyone's) opens
+-- the window here. In Battle Stance the game's own answer stands.
 Fx.OVERPOWER = { [7384] = true, [7887] = true, [11584] = true, [11585] = true }
 Fx.OVERPOWER_WINDOW = 5
 local dodgedAt = nil
 
 local function overpowerOpen(sid)
-    return Fx.OVERPOWER[sid] == true and dodgedAt ~= nil and formNow ~= "Battle"
+    if Fx.OVERPOWER[sid] ~= true then return false end
+    -- Listening starts once a piece shows Overpower: only warriors pay for it.
+    DUI.Dodges.Watch()
+    return dodgedAt ~= nil and formNow ~= "Battle"
         and GetTime() - dodgedAt < Fx.OVERPOWER_WINDOW
 end
 
-local dodges = CreateFrame("Frame")
-dodges:RegisterUnitEvent("UNIT_COMBAT", "target")
-dodges:RegisterEvent("PLAYER_TARGET_CHANGED")
-dodges:SetScript("OnEvent", function(_, event, _, action)
-    if event == "PLAYER_TARGET_CHANGED" then
-        if dodgedAt then dodgedAt = nil; Fx.Soon(false) end
-        return
-    end
-    if secret(action) or action ~= "DODGE" then return end
-    dodgedAt = GetTime()
+DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
+    if dodgedAt then dodgedAt = nil; Fx.Soon(false) end
+end)
+DUI.On("TargetDodgedYou", function(now)
+    dodgedAt = now
     Fx.Soon(false)
     -- Nothing else says when the window ends.
     C_Timer.After(Fx.OVERPOWER_WINDOW + 0.05, function() Fx.Soon(false) end)
