@@ -1451,6 +1451,13 @@ end
 -- role: "radio" the chosen one, "marker" a raid-target row, "title" a heading.
 local function menuInk(fs, role)
     local r, g, b = fs:GetTextColor()
+    -- A row showing a secret (a name in a dungeon) reads its color back as
+    -- secret: its color can't be judged, so only the row's role decides.
+    if isSecret(r) or isSecret(g) or isSecret(b) then
+        if role == "radio" then Style.InkText(fs, "pop")
+        elseif role == "marker" then Style.InkText(fs, "TEXT") end
+        return
+    end
     if menuGray(r, g, b) then return end
     if role == "radio" then Style.InkText(fs, "pop"); return end
     if role == "title" then
