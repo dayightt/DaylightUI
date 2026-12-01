@@ -85,13 +85,15 @@ function Bug.Setup()
     local scale = UIParent:GetEffectiveScale()
     local _, off = Bug.Modules()
     local tainted = Bug.PlateCache()
-    return string.format("[Game %s (%s) %s, %s %s, screen %sx%s at UI scale %s, modules off: %s%s]",
+    local broken = DUI.Watchdog and DUI.Watchdog.Summary() or {}
+    return string.format("[Game %s (%s) %s, %s %s, screen %sx%s at UI scale %s, modules off: %s%s%s]",
         tostring(version or "?"), tostring(build or "?"),
         DUI.LOCALE == DUI.CLIENT_LOCALE and tostring(DUI.LOCALE) or (tostring(DUI.CLIENT_LOCALE) .. "/" .. tostring(DUI.LOCALE)),
         tostring(call(UnitClassBase, "player") or "?"), tostring(call(UnitLevel, "player") or "?"),
         tostring(width or "?"), tostring(height or "?"),
         type(scale) == "number" and string.format("%.2f", scale) or "?", listed(off),
-        #tainted > 0 and (", plate settings tainted: " .. table.concat(tainted, ", ")) or "")
+        #tainted > 0 and (", plate settings tainted: " .. table.concat(tainted, ", ")) or "",
+        #broken > 0 and (", undone by another addon: " .. table.concat(broken, "; ")) or "")
 end
 
 local secret = DUI.IsSecret

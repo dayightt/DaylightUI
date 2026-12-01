@@ -323,9 +323,12 @@ function QW.world(spec)
             table.insert(self.lines, l .. " | " .. tostring(r))
             self.colors[#self.lines] = { lc = { lr, lg, lb }, rc = { rr, rg, rb } }
         end
-        -- The game's tracker, as far as the switch-off touches it.
+        -- The game's tracker, as far as the switch-off touches it. AddContainer
+        -- keeps the container as the game's does (Blizzard_ObjectiveTrackerManager.lua),
+        -- and QW.TrackerInit runs the game's setup the way its Init does.
         _G.ObjectiveTrackerManager = {
-            AddContainer = function() end, AssignModulesOrder = function() end,
+            containers = {},
+            AddContainer = function(self, c) self.containers[c] = true end, AssignModulesOrder = function() end,
             SetModuleContainer = function() end, UpdateAll = function() end,
         }
         QW.originals = {}
@@ -349,6 +352,15 @@ end
 -- strata HIGH; its list, details and background are its own pieces.)
 -- QW.ShowLog(on) is L: the map with the panel. The panel alone hides with the side
 -- toggle (the game's SetQuestLogPanelShown shows and hides it).
+-- The game's ObjectiveTrackerManager:Init, which runs once after
+-- PLAYER_ENTERING_WORLD: whatever the setup functions are at that moment.
+function QW.TrackerInit()
+    local m = ObjectiveTrackerManager
+    m:AddContainer(ObjectiveTrackerFrame)
+    m:AssignModulesOrder({})
+    m:UpdateAll()
+end
+
 function QW.map()
     local map = CreateFrame("Frame", "WorldMapFrame", UIParent)
     map:Hide()

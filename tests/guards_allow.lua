@@ -282,6 +282,7 @@ return {
         ["Taint.lua"] = 5,
         ["Threat.lua"] = 6, -- reads: the raid roster's main tank and another tank's threat state, either may be refused
         ["Tour.lua"] = 5,
+        ["Watchdog.lua"] = 1, -- read: issecurevariable on another addon's table, which the client may refuse
         ["Weapons.lua"] = 2,
         ["Windows/Follow.lua"] = 0,
         ["Windows/Keys.lua"] = 1,

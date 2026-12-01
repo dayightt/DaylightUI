@@ -49,6 +49,7 @@ Dots.lua
 DotsDraw.lua
 PrivateAuras.lua
 Taint.lua
+Watchdog.lua
 BugReport.lua
 PlateReport.lua
 WorldWatch.lua
