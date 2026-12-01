@@ -137,7 +137,7 @@ end
 -- One tooltip line for a pin: title and what it is.
 local function instanceLine(e)
     local name = e[2] and call(GetRealZoneText, e[2])
-    if type(name) ~= "string" or name == "" then name = e[7] end
+    if type(name) ~= "string" or name == "" then name = L[e[7]] end
     if e[1] == "raid" then return name, string.format(L["Raid, %d players"], e[6]), "raid", e[2] end
     return name, L["Dungeon"], "dungeon", e[2]
 end
