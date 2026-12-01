@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Quests", "If another addon brings the game's quest tracker back or hides Daylight UI's, it's put right, or a chat line names the addon" },
     }, fixed = {
         { "Group finder", "Players listed alone no longer show a damage icon by their name when they listed as something else" },
+        { "Auction House", "Tooltip prices no longer go back to an older price when a full scan ends after you checked an item on Buy or Sell" },
     } },
     { version = "2.5.4", date = "2026-11-30", summary = "Friendly plates just for your group, Auctionator prices for profession profit, Pawn works again, and lots of fixes.", new = {
         { "Nameplates", "Show friendly player plates only for your party or raid (Friendly page)" },
