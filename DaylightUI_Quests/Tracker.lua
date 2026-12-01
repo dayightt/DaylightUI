@@ -1020,10 +1020,15 @@ end
 -- corner; the old handle was wider). Marked `follows`: a spot that was the panel's
 -- corner may still follow the data text strip (the info panel's
 -- Tracker.FollowStrip); moving it by hand saves a plain one.
+-- Each old spot is carried over once: the info panel letting go of the copy, or a
+-- Reset, would otherwise bring it back at every login. A new spot saved for the
+-- game's tracker carries over again.
 function Tracker.Migrate()
     local pos = DUI.DB.Positions()
     local old = pos[Tracker.OLD_MOVER]
-    if pos[Tracker.MOVER] or type(old) ~= "table" or type(old[1]) ~= "number" then return end
+    if type(old) ~= "table" or type(old[1]) ~= "number" or old.carried then return end
+    old.carried = true
+    if pos[Tracker.MOVER] then return end
     pos[Tracker.MOVER] = { old[1] + (Tracker.OLD_W - Tracker.HOLDER[1]) / 2, old[2], follows = true }
 end
 

@@ -1190,6 +1190,85 @@ T.test("quests tracker: dropped flush on the panel's bottom edge, it hangs under
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player's report: with the meter under the minimap and two meter windows
+-- docked under it, the list stayed right under the folded panel, over the
+-- windows, and didn't move when the meter slid out at a pull. Its spot was the
+-- game's tracker's old one under the panel, carried over at every login and
+-- kept because the docked windows had moved the list's spot further down.
+T.test("quests tracker: an old spot under the panel lets go with two windows docked, so the list hangs under both and slides with the meter", function()
+    local Tr = tracker({ quests = { STEW } }, { infopanel = true, before = QW.panelWorld })
+    local DUI = DaylightUI
+    local IP = stub.infopanel
+    local P, IT, MF = IP.Panel, IP.Tracker, IP.MeterFrame
+    -- The fake game has no layout: the panel pinned by its top-right corner.
+    local TOP, RIGHT = 1000, 1900
+    function P.holder:GetTop() return TOP end
+    function P.holder:GetBottom() return TOP - self:GetHeight() end
+    function P.holder:GetRight() return RIGHT end
+    function P.holder:GetLeft() return RIGHT - self:GetWidth() end
+    function P.panel:GetRight() return RIGHT end
+    function P.panel:GetBottom() return TOP - P.holder:GetHeight() end
+    function P.panel:GetTop() return P.panel:GetBottom() + self:GetHeight() end
+    local function y() return select(5, IT.anchor:GetPoint(1)) end
+    local function glide() local d = DUI.Motion.Driver(); if d then stub.RunOnUpdate(d, 1) end end
+    DUI:Set("InfoPanel", "map.meterSide", "below")
+    -- The panel's meter (off in a new setup) only in a fight: folded now, out at the pull.
+    DUI:Set("InfoPanel", "meter.enabled", true)
+    DUI:Set("InfoPanel", "meter.inCombat", true)
+    stub.RunTimers()
+    stub.RunOnUpdate(P.slide.driver, 1)
+    local one, two = IP.Windows.Add("damage"), IP.Windows.Add("healing")
+    stub.RunTimers()
+    stub.RunOnUpdate(P.slide.driver, 1)
+    glide()
+    local f1, f2 = MF.hosts[one].frame, MF.hosts[two].frame
+    T.eq(select(2, f1:GetPoint(1)), P.holder, "the first window docks under the panel")
+    T.eq(select(2, f2:GetPoint(1)), f1, "the second under the first")
+    T.truthy(P.slide.p < 0.01, "the meter is folded")
+    -- The game's tracker's spot from before: its top-right at the folded
+    -- panel's bottom corner, carried over to this tracker at login.
+    local W, H = UIParent:GetWidth(), UIParent:GetHeight()
+    local pos = DUI.DB.Positions()
+    pos["infopanel.tracker"] = { RIGHT - IT.HANDLE[1] / 2 - W / 2, P.panel:GetBottom() - P.GAP - IT.HANDLE[2] / 2 - H / 2, follows = true }
+    pos["quests.tracker"] = nil
+    Tr.Migrate()
+    T.truthy(pos["quests.tracker"], "carried over")
+    DUI.Movers.Apply("quests.tracker")
+    stub.RunTimers()
+    IT.Apply(DUI:Get("InfoPanel", "tracker"))
+    stub.RunTimers()
+    glide()
+    T.isnil(pos["quests.tracker"], "Daylight UI's spot under the panel: let go")
+    local h = DaylightUIQuestTracker
+    local point, rel = h:GetPoint(1)
+    T.eq(point, "TOPRIGHT"); T.eq(rel, DaylightUITrackerAnchor, "hangs from the anchor again")
+    local function under() return P.panel:GetBottom() - P.GAP - P.tabBelow - f1:GetHeight() - MF.GAP - f2:GetHeight() - MF.GAP end
+    T.near(y(), under(), 0.01, "under both windows")
+    -- The next login doesn't carry the old spot over again.
+    Tr.Migrate()
+    T.isnil(pos["quests.tracker"], "carried over once")
+    -- The pull: the meter slides out, both windows ride its edge, the list under them.
+    local folded = y()
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.EnterCombat()
+    stub.RunOnUpdate(P.slide.driver, P.SLIDE / 2)
+    T.truthy(y() < folded, "on its way down mid-slide")
+    T.near(y(), under(), 0.01, "mid-slide, under both windows")
+    stub.RunOnUpdate(P.slide.driver, P.SLIDE * 2)
+    glide()
+    T.truthy(P.slide.p > 0.99, "the meter is out")
+    T.near(y(), under(), 0.01, "under the meter and both windows")
+    T.eq(select(2, h:GetPoint(1)), DaylightUITrackerAnchor, "still on the anchor")
+    -- The fight ends: the meter folds and the list comes back up with it.
+    stub.LeaveCombat()
+    stub.RunTimers()
+    stub.RunOnUpdate(P.slide.driver, P.SLIDE * 2)
+    glide()
+    T.truthy(P.slide.p < 0.01, "folded again")
+    T.near(y(), folded, 0.01, "back under the windows at rest")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 local function spyMotion()
     local M, seen = DaylightUI.Motion, {}
     for _, name in ipairs({ "Bump", "Pop", "Flash" }) do

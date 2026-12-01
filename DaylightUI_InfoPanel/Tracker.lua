@@ -100,6 +100,23 @@ local function underPanel()
     return panel:GetRight() * s, bottom
 end
 
+-- How high and how low the list can hang under the panel (UIParent units):
+-- the panel's bottom edge at rest, and the spot under the meter slid all the
+-- way out with every docked window under it. nil until the panel has a place.
+local function underSpan()
+    local P = ns.Panel
+    local panel = P.panel
+    if not (panel and panel:GetBottom()) then return nil end
+    local s = panel:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local g = P.geo
+    -- Under the map the panel grows down as the meter slides out, from its
+    -- top, which stays put.
+    local grows = g and g.column and g.panelOn and P.side == "below" and panel:GetTop() ~= nil
+    local rest = grows and (panel:GetTop() - g.base) * s or panel:GetBottom() * s
+    local low = rest - P.GAP - (P.tabBelow or 0) * s - (grows and g.room * s or 0)
+    return rest, low - ns.MeterFrame.DockedHeight(false)
+end
+
 -- The minimap's frame (the box with its padding and border) and the map
 -- picture inside it, as left and right edges in UIParent units: boxLeft,
 -- boxRight, mapLeft, mapRight. nil while no map shows or the panel has no place.
@@ -212,7 +229,14 @@ local function followOwn(pos, room)
     end
     if not flush and not follows(Tracker.OWN_MOVER, saved, cx, cy) then return end
     local right, top = edges()
-    if flush or (lined(right) and math.abs(top - y) <= room + 1) then
+    -- A spot Daylight UI wrote under the panel (one carried over from the game's
+    -- tracker) is let go anywhere the list could hang there: from the panel at
+    -- rest down to under the meter slid out and every window docked below it.
+    -- Measured against the list's spot of the moment alone, a spot written at
+    -- rest was kept whenever a docked window or the open meter moved that spot
+    -- down, and the list stayed put over them.
+    local high, low = underSpan()
+    if flush or (lined(right) and high and top <= high + room + 1 and top >= low - room - 1) then
         pos[Tracker.OWN_MOVER] = nil
         if DUI.Movers.Get(Tracker.OWN_MOVER) then DUI.Movers.Apply(Tracker.OWN_MOVER) end
     end
