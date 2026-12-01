@@ -623,9 +623,14 @@ local function lateQuests()
     questsAll = true
     queueQuests()
 end
-function Manager.QuestsChanged(event)
+function Manager.QuestsChanged(event, unit)
     -- Marks and colors off: nothing to update (turning one on refreshes every plate).
     if not questsWanted() then return end
+    -- A party member's log changing: the marks count only your own objectives,
+    -- and a change to yours comes for "player" (and QUEST_LOG_UPDATE) too.
+    if event == "UNIT_QUEST_LOG_CHANGED" and type(unit) == "string" and not isSecret(unit) and unit ~= "player" then
+        return
+    end
     if Manager.QUEST_ALL[event] then questsAll = true end
     if event == "QUEST_ACCEPTED" then C_Timer.After(Manager.QUEST_LATE, lateQuests) end
     queueQuests()

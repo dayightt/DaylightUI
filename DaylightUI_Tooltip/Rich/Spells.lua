@@ -562,6 +562,30 @@ function Spells.Build(p, tip, data, n, lines)
     local sp = {}
     local cd = tip == GameTooltip and Spells.Cooldown(tip) or nil
     if cd then sp.ends = cd.ends end
+    -- A recipe counts its reagents in the bags: never kept on a refill.
+    sp.recipe = (r.reagents or r.tools) and true or nil
     Spells.Card(p, tip, r, lines, school, id, light, cd)
     return sp
+end
+
+-- What the spell's card shows that isn't in its lines, handed to add one by
+-- one (Rich.Build compares them on a refill): who shows it, the spell and its
+-- icon, and the action button's cooldown and charges. The game refills an
+-- action button's tooltip every 0.2 s, and the card stays as it is while
+-- these and the lines don't change; "Ready in" keeps counting (Spells.Tick).
+function Spells.Extras(tip, data, add)
+    local owner = tip.GetOwner and tip:GetOwner()
+    add(owner)
+    local id = spellId(data)
+    add(id)
+    add(iconOf(tip, id))
+    add(tip == GameTooltip)
+    local cd = tip == GameTooltip and Spells.Cooldown(tip) or nil
+    add(cd ~= nil)
+    if cd then
+        add(cd.ends)
+        add(cd.charges)
+        add(cd.most)
+        add(type(cd.duration))
+    end
 end

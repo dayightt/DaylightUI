@@ -40,6 +40,37 @@ Tip.ANCHOR_DEFAULT = { "BOTTOMRIGHT", nil, "BOTTOMRIGHT", -100, 100 }
 
 local cfg
 
+-- Lines painted the same way each time are remembered by their words: an
+-- item's or an action button's tooltip refills five times a second with the
+-- very same lines. Forgotten whenever the settings or the look change
+-- (Tip.Refresh moves paintGen), and when a memo grows past MEMO_MAX.
+local paintGen = 0
+local MEMO_MAX = 256
+local function newMemo() return { n = 0, gen = -1, t = {} } end
+local function memoGet(m, key)
+    if m.gen ~= paintGen then
+        wipe(m.t)
+        m.n, m.gen = 0, paintGen
+    end
+    return m.t[key]
+end
+local function memoSet(m, key, v)
+    if m.n >= MEMO_MAX then
+        wipe(m.t)
+        m.n = 0
+    end
+    m.n = m.n + 1
+    m.t[key] = v
+    return v
+end
+-- Tips.Numbers for a plain line, remembered.
+local numbersMemo = newMemo()
+local function numbersOf(text)
+    local out = memoGet(numbersMemo, text)
+    if out == nil then out = memoSet(numbersMemo, text, DUI.Tips.Numbers(text)) end
+    return out
+end
+
 -- The tooltips' border, shadow and background (Style.LookOf): their own, or
 -- General's with the tooltips' own design on top (a little more solid). The
 -- simple look's box is always flat; the rich card takes the heavy border.
@@ -866,6 +897,7 @@ function Tip.ItemLevel(link)
 end
 
 -- "Item ID 12345" / "Spell ID 12345" at the bottom.
+local idMemo = newMemo()
 function Tip.AddID(tip, label, id)
     id = plain(id)
     if type(id) ~= "number" then return end
@@ -875,7 +907,16 @@ function Tip.AddID(tip, label, id)
     local ar, ag, ab = Style.Accent() -- label in the accent, like Daylight UI's own tooltips
     tip:AddDoubleLine(label, text, ar, ag, ab, v[1], v[2], v[3])
     -- On the rich card it's Daylight UI's own row, never hidden with other addons' lines.
-    ns.Rich.Piece(tip, { kind = "row", label = label, value = text, color = v, labelColor = { ar, ag, ab } })
+    -- The card only reads the piece, so the same one serves every refill.
+    local byId = memoGet(idMemo, label) or memoSet(idMemo, label, {})
+    local piece = byId[id]
+    if not piece then
+        if (byId.count or 0) >= MEMO_MAX then wipe(byId) end
+        byId.count = (byId.count or 0) + 1
+        piece = { kind = "row", label = label, value = text, color = v, labelColor = { ar, ag, ab } }
+        byId[id] = piece
+    end
+    ns.Rich.Piece(tip, piece)
 end
 
 -- Short green stats, an idea from EasyGreenStats: an item's "Equip:" sentence in
@@ -1146,31 +1187,45 @@ function Tip.ShortsOn() return cfg and cfg.greenStats and true or false end
 
 -- An item's stat lines: green Equip sentences shortened, then those and the
 -- game's white "+10 Stamina" / "+5 Fire Resistance" lines colored.
+-- One line's new text and whether it takes the good color, or false when the
+-- line stays the game's.
+local function shortLine(text)
+    -- Only "Equip: ..." and "+N ..." lines can change. Both check a prefix
+    -- first, so other lines cost no pattern match.
+    local short = Tip.ShortStat(text)
+    local painted = Tip.PaintStats(short or text)
+    local useWord = type(ITEM_SPELL_TRIGGER_ONUSE) == "string" and ITEM_SPELL_TRIGGER_ONUSE or "Use:"
+    local use, fed
+    if not (short or painted) and text:sub(1, #useWord) == useWord then
+        use, fed = Tip.ShortUse((text:sub(#useWord + 1):gsub("^%s+", "")))
+    end
+    if use then return useWord .. " " .. use .. (fed and ("\n" .. Tip.WELL_FED .. " " .. fed) or ""), true end
+    if painted then return painted, false end
+    if short then return DUI.Tips.Numbers(short), true end
+    return false, false
+end
+
+local shortMemo, shortGood = newMemo(), newMemo()
 function Tip.ShortenStats(tip)
     local n = tip.NumLines and plain(tip:NumLines())
     if type(n) ~= "number" then return end
     for i = 2, n do
         local line = Tip.Line(tip, i)
         local text = line and line.GetText and plain(line:GetText())
-        -- Only "Equip: ..." and "+N ..." lines can change. Both check a prefix
-        -- first, so other lines cost no pattern match.
-        local short = Tip.ShortStat(text)
-        local painted = Tip.PaintStats(short or text)
-        local useWord = type(ITEM_SPELL_TRIGGER_ONUSE) == "string" and ITEM_SPELL_TRIGGER_ONUSE or "Use:"
-        local use, fed
-        if not (short or painted) and type(text) == "string" and text:sub(1, #useWord) == useWord then
-            use, fed = Tip.ShortUse((text:sub(#useWord + 1):gsub("^%s+", "")))
-        end
-        if use then
-            local c = Style.INK.GOOD
-            line:SetText(useWord .. " " .. use .. (fed and ("\n" .. Tip.WELL_FED .. " " .. fed) or ""))
-            line:SetTextColor(c[1], c[2], c[3])
-        elseif painted then
-            line:SetText(painted)
-        elseif short then
-            local c = Style.INK.GOOD
-            line:SetText(DUI.Tips.Numbers(short))
-            line:SetTextColor(c[1], c[2], c[3])
+        if type(text) == "string" then
+            local out, good = memoGet(shortMemo, text), memoGet(shortGood, text)
+            if out == nil then
+                out, good = shortLine(text)
+                memoSet(shortMemo, text, out)
+                memoSet(shortGood, text, good)
+            end
+            if out then
+                line:SetText(out)
+                if good then
+                    local c = Style.INK.GOOD
+                    line:SetTextColor(c[1], c[2], c[3])
+                end
+            end
         end
     end
 end
@@ -1197,31 +1252,48 @@ function Tip.VendorText(text)
     return text
 end
 
+local coinsMemo = newMemo()
 function Tip.PaintCoins(tip)
     local n = tip.NumLines and plain(tip:NumLines())
     if type(n) ~= "number" then return end
     for i = 2, n do
         local line = Tip.Line(tip, i)
-        local coins = Tip.OwnCoins(line and line.GetText and plain(line:GetText()))
-        if coins then line:SetText(Tip.VendorText(coins)) end
+        local text = line and line.GetText and plain(line:GetText())
+        -- Most lines have no coins: only those are remembered.
+        if type(text) == "string" and text:find("|A:coin-", 1, true) then
+            local out = memoGet(coinsMemo, text)
+            if out == nil then
+                local coins = Tip.OwnCoins(text)
+                out = memoSet(coinsMemo, text, coins and Tip.VendorText(coins) or false)
+            end
+            if out then line:SetText(out) end
+        end
     end
 end
 
 -- How many of an item fit in one bag slot, or nil when it doesn't stack (or
 -- isn't loaded yet: the game refills the tooltip once it is).
+-- The nth of a pcall's returns when it ran, else nil: no closure per call.
+local function eighth(ok, ...) if ok then return (select(8, ...)) end end
+local function eleventh(ok, ...) if ok then return (select(11, ...)) end end
+
 function Tip.StackSize(link)
     if type(link) ~= "string" or not (C_Item and C_Item.GetItemInfo) then return nil end
-    local ok, n = pcall(function() return select(8, C_Item.GetItemInfo(link)) end)
-    n = ok and plain(n) or nil
+    local n = plain(eighth(pcall(C_Item.GetItemInfo, link)))
     if type(n) == "number" and n > 1 then return n end
     return nil
 end
 
 -- "Stacks to 20": the words in the label color, the number in the accent.
+local stackMemo, popScratch = newMemo(), {}
 function Tip.AddStack(tip, link)
     local n = Tip.StackSize(link)
     if not n then return end
-    local text = L["Stacks to %s"]:format(DUI.Win.Parts.Hex({ Style.Pop() }) .. n .. "|r")
+    local text = memoGet(stackMemo, n)
+    if not text then
+        popScratch[1], popScratch[2], popScratch[3] = Style.Pop()
+        text = memoSet(stackMemo, n, L["Stacks to %s"]:format(DUI.Win.Parts.Hex(popScratch) .. n .. "|r"))
+    end
     if Tip.HasLine(tip, text) then return end
     local c = Style.INK.LABEL
     tip:AddLine(text, c[1], c[2], c[3])
@@ -1268,8 +1340,7 @@ function Tip.QuestPrice(tip, data)
     if hasSellLine(data) or not (C_Item and C_Item.GetItemInfo) then return nil end
     local key = Tip.ItemLink(tip, data) or (type(data) == "table" and plain(data.id))
     if not key then return nil end
-    local ok, price = pcall(function() return select(11, C_Item.GetItemInfo(key)) end)
-    price = ok and plain(price) or nil
+    local price = plain(eleventh(pcall(C_Item.GetItemInfo, key)))
     if type(price) ~= "number" or price <= 0 then return nil end
     return price * questCount(info)
 end
@@ -1420,7 +1491,7 @@ function Tip.PaintSpell(tip, data)
                 if isYellow(r, g, b) then
                     -- the description: yellow becomes Daylight UI's text color (like a
                     -- creature's lines), with its numbers colored
-                    fs:SetText(Tips.Numbers(text))
+                    fs:SetText(numbersOf(text))
                     fs:SetTextColor(INK.TEXT[1], INK.TEXT[2], INK.TEXT[3])
                 elseif isWhite(r, g, b) then
                     local power = text:find("%d") and Tips.PowerIn(text)
@@ -1428,7 +1499,7 @@ function Tip.PaintSpell(tip, data)
                         fs:SetTextColor(Style.PowerColor(power))
                     else
                         -- a short line (cast time, range) is a label, a sentence (an aura's) is text
-                        fs:SetText(Tips.Numbers(text))
+                        fs:SetText(numbersOf(text))
                         local c = #text <= Tip.SHORT_LINE and Tips.LABEL or Tips.TEXT
                         fs:SetTextColor(c[1], c[2], c[3])
                     end
@@ -2085,12 +2156,13 @@ end
 -- item's guid against the two weapon slots): 16 main hand, 17 off hand.
 Tip.MAIN_HAND, Tip.OFF_HAND = 16, 17
 Tip.hands = setmetatable({}, { __mode = "k" })
+local HAND_SLOTS = { Tip.MAIN_HAND, Tip.OFF_HAND } -- never written to
 
 function Tip.HandOf(data)
     local guid = type(data) == "table" and plain(data.guid) or nil
     if type(guid) ~= "string" or not (C_Item and C_Item.GetItemGUID and type(ItemLocation) == "table"
         and ItemLocation.CreateFromEquipmentSlot) then return nil end
-    for _, slot in ipairs({ Tip.MAIN_HAND, Tip.OFF_HAND }) do
+    for _, slot in ipairs(HAND_SLOTS) do
         local loc = ItemLocation:CreateFromEquipmentSlot(slot)
         if plain(C_Item.DoesItemExist(loc)) == true and plain(C_Item.GetItemGUID(loc)) == guid then return slot end
     end
@@ -2110,19 +2182,30 @@ function Tip.HandWord(slot)
     return nil
 end
 
--- A compare tooltip's points, as { point, relativeTo, relativePoint, x, y }
--- each, or nil when any of them can't be read.
-local function pointsOf(f)
+-- A compare tooltip's points into out, as { point, relativeTo, relativePoint,
+-- x, y } each, and how many, or nil when any of them can't be read. The
+-- tables are kept: this runs every frame a compare shows.
+local function pointsOf(f, out)
     local n = plain(f:GetNumPoints())
     if type(n) ~= "number" or n < 1 then return nil end
-    local out = {}
     for i = 1, n do
         local a, rel, b, x, y = f:GetPoint(i)
         a, rel, b, x, y = plain(a), plain(rel), plain(b), plain(x), plain(y)
         if type(a) ~= "string" or type(rel) ~= "table" then return nil end
-        out[i] = { a, rel, b or a, x or 0, y or 0 }
+        local pt = out[i]
+        if not pt then
+            pt = {}
+            out[i] = pt
+        end
+        pt[1], pt[2], pt[3], pt[4], pt[5] = a, rel, b or a, x or 0, y or 0
     end
-    return out
+    return n
+end
+local pointsA, pointsB = {}, {}
+
+local function hangsOn(points, n, f)
+    for i = 1, n do if points[i][2] == f then return true end end
+    return false
 end
 
 -- The game hangs one compare tooltip on the item's tooltip and the other on
@@ -2139,26 +2222,26 @@ function Tip.HandOrder(tip)
     -- Only an off hand ever moves. Two rings or trinkets read nothing, as this
     -- runs every frame a compare shows.
     if Tip.hands[a] ~= Tip.OFF_HAND and Tip.hands[b] ~= Tip.OFF_HAND then return end
-    local pa, pb = pointsOf(a), pointsOf(b)
-    if not (pa and pb) then return end
-    local function hangsOn(points, f)
-        for _, pt in ipairs(points) do if pt[2] == f then return true end end
-        return false
-    end
+    local na, nb = pointsOf(a, pointsA), pointsOf(b, pointsB)
+    if not (na and nb) then return end
     -- The near one hangs on the tooltip only; the far one on the near one.
-    local near, far, pn, pf
-    if hangsOn(pb, a) and not hangsOn(pa, b) then
-        near, far, pn, pf = a, b, pa, pb
-    elseif hangsOn(pa, b) and not hangsOn(pb, a) then
-        near, far, pn, pf = b, a, pb, pa
+    local near, far, pn, pf, nn, nf
+    if hangsOn(pointsB, nb, a) and not hangsOn(pointsA, na, b) then
+        near, far, pn, pf, nn, nf = a, b, pointsA, pointsB, na, nb
+    elseif hangsOn(pointsA, na, b) and not hangsOn(pointsB, nb, a) then
+        near, far, pn, pf, nn, nf = b, a, pointsB, pointsA, nb, na
     else
         return
     end
     if not (Tip.hands[near] == Tip.OFF_HAND and Tip.hands[far] == Tip.MAIN_HAND) then return end
     near:ClearAllPoints()
     far:ClearAllPoints()
-    for _, pt in ipairs(pn) do far:SetPoint(pt[1], pt[2], pt[3], pt[4], pt[5]) end
-    for _, pt in ipairs(pf) do
+    for i = 1, nn do
+        local pt = pn[i]
+        far:SetPoint(pt[1], pt[2], pt[3], pt[4], pt[5])
+    end
+    for i = 1, nf do
+        local pt = pf[i]
         near:SetPoint(pt[1], pt[2] == near and far or pt[2], pt[3], pt[4], pt[5])
     end
 end
@@ -2318,9 +2401,13 @@ function Tip.Build(mod)
             hooksecurefunc("GameTooltip_SetDefaultAnchor", Tip.OnDefaultAnchor)
         end
         -- A creature's face on the card comes once the client has its model.
-        local function faces()
+        -- UNIT_PORTRAIT_UPDATE fires for every unit around (each nameplate's),
+        -- so only the card's own unit redraws it.
+        local function faces(event, unit)
             local tip = GameTooltip
-            if type(tip) == "table" then ns.RichPanel.RedrawPortrait(ns.RichPanel.Get(tip)) end
+            if type(tip) ~= "table" then return end
+            local only = event == "UNIT_PORTRAIT_UPDATE" and unit or nil
+            ns.RichPanel.RedrawPortrait(ns.RichPanel.Get(tip), only)
         end
         DUI.RegisterEvent("UNIT_PORTRAIT_UPDATE", faces)
         DUI.RegisterEvent("PORTRAITS_UPDATED", faces)
@@ -2381,6 +2468,7 @@ end
 
 function Tip.Refresh(mod)
     cfg = mod.db
+    paintGen = paintGen + 1
     Tip.ApplyFonts()
     Tip.StyleBar()
     DUI.SafeCall(Tip.StyleAuraTooltip)

@@ -2957,3 +2957,63 @@ T.test("nameplates: the body wears General's border color and shadow color", fun
     T.rgb({ b.shadow.TOPLEFT:GetVertexColor() }, blue, "the picked shadow")
     T.near(b.shadow.TOP.__gradient[2].b, blue[3], 1e-6, "its edges too")
 end)
+
+-- The target outline's long edges carry the accent's two colors. A target
+-- switch repaints them: with the same two color objects each time, not two
+-- new ones per edge (the game's color objects are big).
+T.test("nameplates: switching targets repaints the outline's gradient with kept colors", function()
+    login()
+    for i = 3, 5 do
+        stub.units["nameplate" .. i] = { name = "Whelp " .. i, hostile = true, reaction = 2, health = 50, maxHealth = 100, pct = 50 }
+    end
+    local p3 = added("nameplate3")
+    added("nameplate4")
+    local top = p3.outline.pieces.TOP
+    local seen = {}
+    local real = top.SetGradient
+    top.SetGradient = function(self, o, a, b)
+        seen[#seen + 1] = { a, b }
+        return real(self, o, a, b)
+    end
+    for _ = 1, 3 do
+        stub.units.target = stub.units.nameplate3
+        stub.FireEvent("PLAYER_TARGET_CHANGED")
+        stub.units.target = stub.units.nameplate4
+        stub.FireEvent("PLAYER_TARGET_CHANGED")
+    end
+    top.SetGradient = real
+    T.truthy(#seen >= 2, "the outline painted on each switch to it (" .. #seen .. ")")
+    T.truthy(seen[1][1] == seen[#seen][1] and seen[1][2] == seen[#seen][2], "the same two colors kept")
+    local lo = DaylightUI.Style.AccentPair()
+    T.near(seen[#seen][1].r, lo[1], 1e-6, "in the accent's colors")
+    stub.units.target = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- UNIT_QUEST_LOG_CHANGED comes for every party member's log too. The marks
+-- count only your own objectives, so only yours is followed.
+T.test("nameplates: a party member's quest log changing reads nothing", function()
+    local work = crowd()
+    for i = 3, 6 do added("nameplate" .. i) end
+    stub.RunTimers()
+    local Plate = stub.nameplates.Plate
+    local real, sigs = Plate.QuestSig, 0
+    Plate.QuestSig = function(...)
+        sigs = sigs + 1
+        return real(...)
+    end
+    local ok, err = pcall(function()
+        local _, scans = work(function()
+            for _ = 1, 5 do stub.FireEvent("UNIT_QUEST_LOG_CHANGED", "party1") end
+            stub.RunTimers()
+        end)
+        T.eq(sigs, 0, "a party member's log: the quest log isn't walked")
+        T.eq(scans, 0, "and no tooltip read")
+        stub.FireEvent("UNIT_QUEST_LOG_CHANGED", "player")
+        stub.RunTimers()
+        T.eq(sigs, 1, "your own: followed")
+    end)
+    Plate.QuestSig = real
+    if not ok then error(err, 0) end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

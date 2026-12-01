@@ -1228,7 +1228,7 @@ function Plate.PaintExecute(tex, alpha, c, fade)
     local lo, hi = Plate.ExecuteColors(c)
     if (fade or lo ~= hi) and tex.SetGradient and CreateColor then
         tex:SetVertexColor(1, 1, 1, alpha)
-        tex:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], fade and 0 or alpha), CreateColor(hi[1], hi[2], hi[3], alpha))
+        Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], fade and 0 or alpha, hi[1], hi[2], hi[3], alpha)
         return
     end
     tex:SetVertexColor(lo[1], lo[2], lo[3], alpha)
@@ -3310,7 +3310,7 @@ function Plate.UpdateTarget(p)
                 local a = sweep == "daylight" and Style.GRADIENT[right and 2 or 1] or (right and hi or lo)
                 if long and lo and tex.SetGradient then
                     tex:SetVertexColor(1, 1, 1, 1)
-                    tex:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
+                    Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
                 else
                     if long and sweep == "daylight" then a = WHITE end
                     tex:SetVertexColor(a[1], a[2], a[3], 1)
