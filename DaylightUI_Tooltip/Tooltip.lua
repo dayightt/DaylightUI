@@ -96,8 +96,18 @@ end
 -- fat colored frame. On the global style they keep the thickness tooltips
 -- always had; with their own look on, the player's number is used as set.
 Tip.FLAT_PX = 3
-function Tip.FlatPx(g)
+-- Very simple: the Simple tooltip in a plain thin frame, with its color (class,
+-- reaction, quality, else the accent) only as a line along the top, the same
+-- light a Rich card has.
+Tip.VERY_SIMPLE_PX = 1
+function Tip.VerySimple(style)
+    if style == nil then style = cfg and cfg.style end
+    return style == "verysimple"
+end
+
+function Tip.FlatPx(g, style)
     if Style.LookOwn(LOOK) then return g end
+    if Tip.VerySimple(style) then return Tip.VERY_SIMPLE_PX end
     return Tip.FLAT_PX
 end
 
@@ -291,12 +301,91 @@ function Tip.ShowShell(tip, on)
     if hs and hs:IsShown() ~= on then hs:SetShown(on) end
 end
 
--- Border colors for a tooltip and its header tab (nil = normal).
+-- The accent's pair for the top light, as a Rich card has it when nothing
+-- else colors it. Kept until the look or settings change (Tip.Refresh).
+local accentLight, accentGen
+function Tip.AccentLight()
+    if accentLight and accentGen == paintGen then return accentLight end
+    local lo, hi = Style.AccentPair()
+    if lo then
+        accentLight = { lo, hi }
+    else
+        local r, g, b = Style.Accent()
+        local a, z = DUI.Gradients.PairFrom({ r, g, b })
+        accentLight = { z, a }
+    end
+    accentGen = paintGen
+    return accentLight
+end
+
+-- The top light for a border color: a unit's pair runs from its light end,
+-- one color starts lifted (an item's quality, as on its Rich card), none is
+-- the accent. An item refills five times a second with the same color, so
+-- the last answer is kept per shell.
+function Tip.LightOf(s, c, pair)
+    if not c then return Tip.AccentLight() end
+    -- Compared by value: a tooltip shown again after a clear brings new tables.
+    local m = s.lightMemo
+    local lo, hi = pair and pair[1], pair and pair[2]
+    if m and m.r == c[1] and m.g == c[2] and m.b == c[3] and m.lo == lo and m.hi == hi then return m.out end
+    m = m or {}
+    m.r, m.g, m.b, m.lo, m.hi = c[1], c[2], c[3], lo, hi
+    m.out = pair and { hi, lo } or { ns.RichItems.Lift(c), { c[1], c[2], c[3] } }
+    s.lightMemo = m
+    return m.out
+end
+
+-- Lays the top light along a shell's top, inside its border (nil hides it).
+-- owner: the frame the shell dresses, for its border thickness.
+function Tip.PaintLight(s, owner, pair)
+    s.lightPair = pair
+    local t = s.tipLight
+    if not pair then
+        if t and t:IsShown() then t:Hide() end
+        return
+    end
+    if not t then
+        t = s:CreateTexture(nil, "OVERLAY", nil, 7)
+        t:SetTexture(Tip.WHITE)
+        s.tipLight = t
+    end
+    local edge = DUI.Pixel.Px(owner, Style.BorderPx(owner))
+    if t.edge ~= edge then
+        t.edge = edge
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", s, "TOPLEFT", edge, -edge)
+        t:SetPoint("TOPRIGHT", s, "TOPRIGHT", -edge, -edge)
+        t:SetHeight(ns.RichPanel.LIGHT_H)
+    end
+    if t.pair ~= pair then
+        t.pair = pair
+        local lo, hi = pair[1], pair[2]
+        Style.Gradient(t, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
+    end
+    if not t:IsShown() then t:Show() end
+end
+
+-- Border colors for a tooltip and its header tab (nil = normal). Very simple
+-- keeps the plain border and puts the color in the top light instead.
+local function paintColors(s, owner, c, pair, very)
+    if very then
+        Style.SetShellColors(s, nil)
+        Tip.PaintLight(s, owner, Tip.LightOf(s, c, pair))
+    else
+        Style.SetShellColors(s, c, nil, pair)
+        Tip.PaintLight(s, owner, nil)
+    end
+end
+
 function Tip.Colors(tip, c, pair)
+    local very = Tip.VerySimple()
     local s = skinned[tip]
-    if s then Style.SetShellColors(s, c, nil, pair) end
+    if s then
+        s.curColor, s.curPair = c, pair
+        paintColors(s, tip, c, pair, very)
+    end
     local hs = headers[tip]
-    if hs then Style.SetShellColors(hs, c, nil, pair) end
+    if hs then paintColors(hs, tip.CompareHeader, c, pair, very) end
 end
 
 local barR, barG, barB -- Daylight UI's health bar color, if any
@@ -368,18 +457,20 @@ function Tip.Tint(tip, r, g, b, pair)
     local s = skinned[tip]
     if not s then return end
     pending[tip] = nil
-    local c = s.opts.borderColor
+    local c = s.curColor
     if not (type(c) == "table" and c[1] == r and c[2] == g and c[3] == b and c[4] == nil) then c = { r, g, b } end
     Tip.Colors(tip, c, pair)
 end
 
 -- The unit's class (or reaction) gradient for the border when Gradient border
--- is on, else nil. Returns the existing table if the border already uses it.
+-- is on, else nil. Very simple's top light always runs along it, as a Rich
+-- card's does. Returns the existing table if the border already uses it.
 function Tip.BorderPair(unit, tip)
-    if not (cfg.borderGradient and DUI.Gradients) then return nil end
+    if not ((cfg.borderGradient or Tip.VerySimple()) and DUI.Gradients) then return nil end
     local lo, hi = DUI.Gradients.PaintRGB(DUI.Gradients.KeyFor(unit))
+    if type(lo) ~= "table" or type(hi) ~= "table" then return nil end
     local s = tip and skinned[tip]
-    local now = s and s.opts.borderPair
+    local now = s and s.curPair
     if type(now) == "table" and now[1] == lo and now[2] == hi then return now end
     return { lo, hi }
 end
@@ -2454,7 +2545,7 @@ function Tip.StyleAuraTooltip()
     local inbound = _G.AuraContainerInbound
     if type(inbound) ~= "table" or type(inbound.SetTooltipBackdrop) ~= "function" or not CreateColor then return end
     local look = Style.LookOf(LOOK)
-    local edge = DUI.Pixel.Px(UIParent, look.borderPx)
+    local edge = DUI.Pixel.Px(UIParent, Tip.BorderPx())
     local bg, border = Style.BackColor(LOOK), (Style.RestColorsOf(look, false))
     DUI.SafeCall(inbound.SetTooltipBackdrop, {
         backdropInfo = {
@@ -2485,6 +2576,9 @@ function Tip.Refresh(mod)
         keepUnder(tip)
     end
     for _, s in pairs(headers) do Style.LayoutShell(s) end
+    -- A switch to or from Very simple moves a shown tooltip's color between
+    -- its border and its top light; an accent change repaints the light.
+    for tip, s in pairs(skinned) do Tip.Colors(tip, s.curColor, s.curPair) end
     -- The look switched, or the card's settings changed: built again (or
     -- put away) before the next draw.
     for tip in pairs(skinned) do

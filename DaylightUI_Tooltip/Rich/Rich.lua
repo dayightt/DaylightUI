@@ -296,11 +296,7 @@ function Rich.Light(tip, data, kind)
             if type(lo) == "table" and type(hi) == "table" then return { hi, lo } end
         end
     end
-    local lo, hi = Style.AccentPair()
-    if lo then return { lo, hi } end
-    local r, g, b = Style.Accent()
-    local a, z = DUI.Gradients.PairFrom({ r, g, b })
-    return { z, a }
+    return Tip.AccentLight()
 end
 
 -- Which card a data type gets (its widest size and light).
