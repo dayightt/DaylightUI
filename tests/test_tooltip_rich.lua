@@ -2037,6 +2037,33 @@ T.test("rich tooltip: in a fight a world object is the pill too, so it never swa
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Something that isn't a unit has no bar to make room for: its pill is one
+-- line, and the room comes back when a creature is under the mouse again.
+T.test("rich tooltip: a world object's pill is one line, a creature's keeps room for its bar", function()
+    local Tip = login("rich")
+    stub.units.mouseover = { name = "Southsea Swashbuckler", isPlayer = false, reaction = 2, health = 87, maxHealth = 100 }
+    stub.EnterCombat()
+    local function world(kind, set)
+        local tip = GameTooltip
+        GameTooltip_SetDefaultAnchor(tip, UIParent)
+        tip.__unit = kind == Enum.TooltipDataType.Unit and "mouseover" or nil
+        set(tip)
+        local data = { type = kind }
+        for _, fn in ipairs(post.ALL or {}) do fn(tip, data) end
+        for _, fn in ipairs(post[kind] or {}) do fn(tip, data) end
+        tip:Show()
+        update()
+    end
+    world(Enum.TooltipDataType.Unit, function(t) t:AddLine("Southsea Swashbuckler") end)
+    local pill = _G.DaylightUITooltipPill
+    local tall = pill:GetHeight()
+    world(4, function(t) t:AddLine("Ox Bones") end)
+    T.truthy(pill:GetHeight() < tall, "one line, no room for a bar")
+    world(Enum.TooltipDataType.Unit, function(t) t:AddLine("Southsea Swashbuckler") end)
+    T.eq(pill:GetHeight(), tall, "the bar's room is back for a creature")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Seen in game in a dungeon out of combat: under the map restriction the game's
 -- GetUnit hands back the unit's token secret (UnitTokenFromGUID is
 -- SecretWhenUnitIdentityRestricted) and every line is secret. The tooltip

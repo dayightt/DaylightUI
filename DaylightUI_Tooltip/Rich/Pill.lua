@@ -96,7 +96,14 @@ function Pill.Layout()
     if not f then return end
     local cfg = ns.Tooltip.Config()
     f:SetScale((tonumber(cfg and cfg.scale) or 1) * DUI.Movers.Scale() * ns.RichPanel.Scale())
-    local h = Pill.PAD_TOP + lineHeight() + Pill.BAR_GAP + Pill.BAR_H + Pill.PAD_BOTTOM
+    -- Something that isn't a unit has no bar: one line, the same room above
+    -- and below it.
+    local h = Pill.PAD_TOP + lineHeight()
+    if f.noBar then
+        h = h + Pill.PAD_TOP
+    else
+        h = h + Pill.BAR_GAP + Pill.BAR_H + Pill.PAD_BOTTOM
+    end
     f:SetSize(Pill.W, h)
     local one = DUI.Pixel.Px(f, 1)
     f.light:ClearAllPoints()
@@ -165,6 +172,10 @@ end
 -- yellow, friendly green), the bar in that pair.
 function Pill.Fill(unit, tip)
     local f = Pill.Frame()
+    if f.noBar then
+        f.noBar = false
+        Pill.Layout()
+    end
     local Tip = ns.Tooltip
     local player = plain(UnitIsPlayer(unit)) == true
     fillLevel(f, unit)
@@ -196,6 +207,10 @@ end
 -- text), no health.
 function Pill.FillWorld(tip)
     local f = Pill.Frame()
+    if not f.noBar then
+        f.noBar = true
+        Pill.Layout()
+    end
     local first = ns.Tooltip.Line(tip, 1)
     f.level:SetText("")
     Pill.PlaceName(f, false)
