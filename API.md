@@ -60,7 +60,7 @@ print(API.major, API.minor)   -- 1, 18
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -222,7 +222,12 @@ frames. From the smallest change to the biggest:
 - **Unit frames shaped your way:** `me.AddFrameStyle` ([Frame styles](#frame-styles-18)), with your
   own heights and pieces.
 - **Your own glow:** `me.AddGlowStyle` ([Glow styles](#glow-styles-19)).
-- **Everything at once:** every shell (border, band, shadow, background) Daylight UI puts on a frame
+- **Every frame's border, corners and shadow (1.20):** `me.AddShellStyle`
+  ([Shell styles](#shell-styles-120)), picked by players in General.
+- **How windows open and close, the accent, the UI sounds (1.20):** `me.AddWindowMotion`,
+  `me.AddAccent`, `me.AddSoundSet` ([below](#window-motions-120)).
+- **Everything at once:** a shell style (above) covers every shell; when it can't do what you need,
+  every shell (border, band, shadow, background) Daylight UI puts on a frame
   is laid out by `DaylightUI.Style.LayoutShell`, every text it makes comes from `Style.Text`, every
   button from `DaylightUI.Widgets.Button`. Wrap them and your look reaches every frame, including
   ones made later and every repaint after a settings change:
@@ -1136,6 +1141,88 @@ end)
 The style's key is saved as `"<your plugin>:<key>"`. With your plugin off, frames that wore it
 show Daylight until it's back, with their heights kept. Register it when your addon loads; called
 again with the same key, it updates the style.
+
+## Shell styles (1.20)
+
+```lua
+me.AddShellStyle("hard", {
+    label = "Hard",
+    desc = "Square black borders with a hard drop shadow.",
+    hide = { "border", "band", "shadow" },   -- Daylight UI's pieces you draw yourself
+    layout = function(layer, look)
+        -- layer: a frame over the shell, yours: make textures once, place them each call
+        layer.edge = layer.edge or layer:CreateTexture(nil, "BORDER")
+        layer.edge:SetAllPoints()
+        layer.edge:SetColorTexture(unpack(look.border))
+    end,
+})
+```
+
+Your style joins Daylight in General > Appearance > Borders and shadows (the Shell style menu shows
+once a plugin adds a style) as `"YourPlugin:hard"`. Picked, it draws every frame and window Daylight
+UI makes: unit frames, bars, plates, windows, panels, tooltips.
+
+- `hide`: any of `"border"` (the outline and its corners), `"band"` (the heavy border's warm band and
+  lit line), `"shadow"`, `"background"`, `"bevel"`. Daylight UI still lays them out, then hides them.
+- `layout(layer, look)` runs after each layout of a shell: when it's made, resized, and on every
+  look change. `layer` is a frame of the shell's own, the same size; keep your textures on it and
+  place them again each call. `look`: `borderPx`, `cornerPx`, `shadowPx` (screen pixels, already
+  sized for the UI scale), `border`, `band`, `shadow`, `background` (each `{ r, g, b, a }`, the
+  player's colors and opacities for that frame), `heavy`, `window` (it's a window or panel), `lean`,
+  `w`, `h` (the frame's size; `nil` when the game keeps it secret) and `frame`.
+- `lean = true`: also draw the small icons' thin shells (aura buttons). Off, they keep Daylight's
+  edge. Those buttons are the game's and locked in a fight, so their layout only runs outside one.
+- Hover and highlight colors (a lit button edge) are Daylight UI's own and go on its pieces: with
+  `border` hidden, read `API.Accent()` in your layout if you want them.
+- A style whose `layout` errors is said once in chat and Daylight is drawn from then on. With your
+  plugin off, frames draw Daylight and the player's pick is kept for when it's back.
+- `API.ShellStyles()` lists them, Daylight first: `{ key, label }`.
+
+## Window motions (1.20)
+
+```lua
+me.AddWindowMotion("swoop", {
+    label = "Swoop",
+    open = function(m, t) m:Alpha(t); m:Offset(-40 * (1 - t), 0) end,     -- t: 0 to 1, eased
+    close = function(m, t) m:Alpha(1 - t); m:Offset(0, -12 * t) end,
+})
+```
+
+Your motion joins Glide in General > Appearance > Motion's Window motion menu (shown once a plugin
+adds one). Picked, it moves Daylight UI's windows as they open and close, every frame of the move:
+`t` runs from 0 to 1 over Daylight UI's own times, so every window keeps one rhythm. `m:Alpha(a)` (0 to
+1) and `m:Offset(dx, dy)` (pixels from the window's spot, up to 200) are all you set; the window ends
+at full alpha on its own spot. Leave out `open` or `close` and that way is a plain fade. Windows
+that only fade (the bags, the options window) take your alpha but never move: moving them each
+frame costs frame rate. Motion effects off still snaps everything. A motion that errors is said
+once and windows glide again. `API.WindowMotions()` lists them, Glide first.
+
+## Accents (1.20)
+
+```lua
+me.AddAccent("synth", { label = "Synth", stops = { { 1, 0, 0.8 }, { 0, 0.9, 1 } } })
+```
+
+Your accent joins the Accent color menu (General > Appearance > Color) as `"YourPlugin:synth"`. Two
+to five colors make a gradient, drawn wherever the custom gradient is (lists, borders with
+Gradient window borders on, text along it); one color is a plain accent. Call it again with new
+colors to change them: everything repaints once, after any fight. It isn't for animation: a
+repaint every frame would make the whole UI lag. With your plugin off, the default accent shows and
+the pick is kept. `API.Accents()` lists every choice.
+
+## Sound sets (1.20)
+
+```lua
+me.AddSoundSet("synth", { label = "Synth", sounds = {
+    open = "Interface\\AddOns\\MyPlugin\\open.ogg", close = 567890, click = "lsm:Synth Click" } })
+```
+
+Your set joins each menu in General > Sound (Windows open & close, Menu & tab clicks...) beside
+Soft. Picked, its sounds play in place of Daylight UI's soft ones, and the game's own stay muted as
+with Soft. `sounds`: any of `open`, `close`, `click`, `toggle`, `dismiss`, `snap`, `spend`,
+`refund`, `apply`, `done`, `gone`, each a file path, a file id, or `"lsm:<name>"` from
+LibSharedMedia. One you leave out (or a shared one that isn't there) plays Daylight UI's.
+`API.SoundSets()` lists them.
 
 ## Chat (1.7)
 

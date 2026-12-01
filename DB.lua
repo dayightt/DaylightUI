@@ -68,6 +68,8 @@ DB.GENERAL_DEFAULTS = {
     smoothBars = true,
     motion = true, -- windows glide in, spells ping, numbers count up. Off snaps everything
     buttonGlow = "circle", -- the main buttons' animated glow: "none" or a W.GLOW_STYLES key
+    windowMotion = "glide", -- how windows open and close: "glide" or a plugin's "<plugin>:<key>" (Motion.WINDOW_MOTIONS)
+    shellStyle = "daylight", -- how every shell is drawn: "daylight" or a plugin's "<plugin>:<key>" (Style.SHELL_STYLES)
     portraitFlare = true, -- the ring of embers round a window's icon as it opens (Win.PlayGlow). Needs motion
     sounds = true, -- soft UI sounds instead of the game's (Sound.lua). Off = the game's everywhere
     soundKinds = { -- per kind: "soft" (Daylight UI's) | "game" (the game's) | "none" (Sound.KINDS)

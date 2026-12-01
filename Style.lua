@@ -790,7 +790,38 @@ function Style.StopsOf(s)
     return p
 end
 
-local function customAccent() return Style.StopsOf(general().accentGradient) end
+-- Accents other addons add (API.md "Accents"), as "<plugin>:<key>" in the
+-- Accent color menu: { saved = the stops as the custom gradient saves them,
+-- one = the color when it's a single one }.
+Style.PLUGIN_ACCENTS = {}
+
+-- Adds or updates one. spec: label, stops ({ r, g, b } each, 1 to 5), owner.
+function Style.AddAccent(key, spec)
+    local saved = { count = #spec.stops }
+    for i, c in ipairs(spec.stops) do saved["c" .. i] = { c[1], c[2], c[3] } end
+    if not Style.PLUGIN_ACCENTS[key] then Style.ACCENT_ORDER[#Style.ACCENT_ORDER + 1] = key end
+    Style.ACCENTS[key] = spec.owner and string.format("%s (%s)", spec.label, spec.owner) or spec.label
+    Style.PLUGIN_ACCENTS[key] = { saved = saved, one = #spec.stops == 1 and saved.c1 or nil }
+    if general().accent == key and DUI.NotifyStyleChanged then DUI.NotifyStyleChanged() end
+end
+
+-- The accent in effect: one whose addon is gone reads as the default (the
+-- saved pick is kept for when it's back).
+local function accentKey()
+    local a = general().accent
+    if type(a) == "string" and string.find(a, ":", 1, true) and not Style.PLUGIN_ACCENTS[a] then
+        return DUI.DB.GENERAL_DEFAULTS.accent
+    end
+    return a
+end
+
+-- The gradient the "custom" sweep draws: a plugin's accent when one is picked,
+-- else the player's own custom gradient.
+local function customAccent()
+    local p = Style.PLUGIN_ACCENTS[accentKey()]
+    if p then return (not p.one) and Style.StopsOf(p.saved) or nil end
+    return Style.StopsOf(general().accentGradient)
+end
 
 -- The spot t (0 to 1) along a list of { r, g, b } stops, evenly spaced.
 function Style.StopsAt(stops, t)
@@ -811,7 +842,7 @@ end
 -- The custom gradient's colors regardless of the current accent (the setup
 -- guide's swatch), or nil.
 function Style.CustomAccentStops()
-    local p = customAccent()
+    local p = Style.StopsOf(general().accentGradient)
     return p and p.stops
 end
 
@@ -828,10 +859,10 @@ end
 -- Anything but "daylight" is drawn from AccentPair across a shape.
 function Style.AccentSweep()
     if DUI.Gradients and DUI.Gradients.Flat() then return nil end -- General > Gradients off means one color
-    local a = general().accent
+    local a = accentKey()
     if a == "gradient" then return "daylight" end
     if a == "classGradient" and classAccent() then return "class" end
-    if a == "customGradient" and customAccent() then return "custom" end
+    if (a == "customGradient" or Style.PLUGIN_ACCENTS[a]) and customAccent() then return "custom" end
     return nil
 end
 
@@ -942,23 +973,26 @@ end
 
 function Style.Accent()
     local g = general()
-    if g.accent == "custom" then
+    local a = accentKey()
+    if a == "custom" then
         local c = g.accentColor
         if type(c) == "table" and type(c[1]) == "number" then return c[1], c[2], c[3] end
     end
-    if g.accent == "gradient" then
+    if a == "gradient" then
         local m = Style.GRADIENT_MID
         return m[1], m[2], m[3]
     end
-    if g.accent == "classGradient" then
+    if a == "classGradient" then
         local c = classAccent()
         if c then return c.mid[1], c.mid[2], c.mid[3] end
     end
-    if g.accent == "customGradient" then
+    local plugin = Style.PLUGIN_ACCENTS[a]
+    if plugin and plugin.one then return plugin.one[1], plugin.one[2], plugin.one[3] end
+    if a == "customGradient" or plugin then
         local c = customAccent()
         if c then return c.mid[1], c.mid[2], c.mid[3] end
     end
-    if g.accent == "class" or g.accent == "classGradient" then
+    if a == "class" or a == "classGradient" then
         local _, token = UnitClass("player")
         local r, gr, b = Style.RawClassColor(token)
         if r then return r, gr, b end
@@ -1682,11 +1716,16 @@ end
 -- A shell's background color. Windows (opts.window) and panels with a look of
 -- their own (opts.look) take their section's opacity and color; other panels
 -- (opts.panel) take General's color.
-function Style.PaintBack(s)
+local function backOf(s)
     local o = s.opts
     local look = o.look or (type(o.window) == "string" and o.window) or nil
     local bgc = o.bgColor or ((o.window or o.panel or o.look) and Style.BackColor(look)) or Style.BACKGROUND
     local bgA = o.bgAlpha or ((o.window or o.look) and Style.BackAlpha(look)) or Style.BACKGROUND_ALPHA
+    return bgc, bgA
+end
+
+function Style.PaintBack(s)
+    local bgc, bgA = backOf(s)
     s.bg:SetColorTexture(bgc[1], bgc[2], bgc[3], bgA)
 end
 
@@ -1698,9 +1737,119 @@ function Style.TakeLayoutCount()
     return n
 end
 
+-- Shell styles: other addons draw the shell their own way (API.md "Shell
+-- styles"), picked in General (`shellStyle`). Daylight UI lays its own shell out as
+-- always, then hides the pieces the style takes over and runs the style's
+-- layout on a layer of the shell's own, so every option and every frame keeps
+-- working and picking Daylight again brings everything back.
+Style.SHELL_STYLES = { daylight = { label = "Daylight" } }
+Style.SHELL_STYLE_ORDER = { "daylight" }
+Style.SHELL_PIECES = { "border", "band", "shadow", "background", "bevel" }
+
+-- The textures of one of a shell's piece groups.
+local function piecesOf(s, group, out)
+    local function add(t) if t then out[#out + 1] = t end end
+    local function all(list) for _, t in pairs(list or {}) do add(t) end end
+    if group == "border" then
+        all(s.border); all(s.fillet); all(s.slantFill); all(s.lineSlant)
+        if s.cutEdge then add(s.cutEdge.outline) end
+    elseif group == "band" then
+        all(s.band); all(s.bandSlant); add(s.lit)
+        if s.cutEdge then add(s.cutEdge.band) end
+    elseif group == "shadow" then
+        all(s.shadow)
+    elseif group == "background" then
+        add(s.bg)
+    elseif group == "bevel" then
+        add(s.bevelTop); add(s.bevelBottom)
+    end
+    return out
+end
+
+-- Adds or updates a style. spec: label, desc, hide (piece groups), layout(layer, look), lean, owner.
+function Style.AddShellStyle(key, spec)
+    if not Style.SHELL_STYLES[key] then Style.SHELL_STYLE_ORDER[#Style.SHELL_STYLE_ORDER + 1] = key end
+    local hide = {}
+    for _, group in ipairs(spec.hide or {}) do hide[#hide + 1] = group end
+    Style.SHELL_STYLES[key] = { label = spec.label, desc = spec.desc, hide = hide, layout = spec.layout,
+                                lean = spec.lean == true, owner = spec.owner }
+    if general().shellStyle == key and DUI.NotifyStyleChanged then DUI.NotifyStyleChanged() end
+end
+
+-- The style to draw with now, or nil for Daylight's own. One that's gone (its
+-- addon off) or broke draws Daylight's; the saved pick is kept.
+function Style.PickedShellStyle()
+    local key = general().shellStyle
+    local st = key and key ~= "daylight" and Style.SHELL_STYLES[key]
+    if st and not st.broken then return key, st end
+    return nil
+end
+
+-- What a style's layout is told: sizes in screen pixels, the player's colors,
+-- one table per shell refilled each time.
+local function shellStyleLook(s, g, T, R, S, w, h)
+    local look = s.styleLook or {}
+    s.styleLook = look
+    local rb, rd, sc = Style.RestColors(s)
+    local bc, dc = s.opts.borderColor or rb, s.opts.bandColor or rd
+    local ba = shellAlpha(s, g)
+    local bgc, bgA = backOf(s)
+    local sa = s.opts.shadowAlpha or g.shadowAlpha
+    sc = s.opts.shadowColor or sc
+    look.borderPx, look.cornerPx, look.shadowPx = T, R, S
+    look.border = { bc[1], bc[2], bc[3], ba }
+    look.band = { dc[1], dc[2], dc[3], ba }
+    look.shadow = { sc[1], sc[2], sc[3], sa }
+    look.background = { bgc[1], bgc[2], bgc[3], bgA }
+    look.heavy, look.window, look.lean = Style.IsHeavy(s), s.opts.window ~= nil and s.opts.window ~= false, s.lean
+    look.w, look.h, look.frame = w, h, s:GetParent()
+    return look
+end
+
+-- Run at the end of every layout: hide what the style takes over, then its layout.
+local function applyShellStyle(s, g, T, R, S, w, h)
+    local key, st = Style.PickedShellStyle()
+    if st and s.lean and not st.lean then st = nil end
+    if not st then
+        if s.styleLayer then s.styleLayer:Hide() end
+        return
+    end
+    local hid = {}
+    local list = {}
+    for _, group in ipairs(st.hide) do piecesOf(s, group, list) end
+    for _, t in ipairs(list) do
+        if t:IsShown() then
+            t:Hide()
+            hid[#hid + 1] = t
+        end
+    end
+    s.styleHid = hid
+    local layer = s.styleLayer
+    if not layer then
+        layer = CreateFrame("Frame", nil, s)
+        layer:SetAllPoints(s)
+        layer:EnableMouse(false)
+        s.styleLayer = layer
+    end
+    layer:Show()
+    local ok = DUI.SafeCallAs(st.owner or key, st.layout, layer, shellStyleLook(s, g, T, R, S, w, h))
+    if not ok and not st.broken then
+        -- Drawn as Daylight from now on, everywhere at once.
+        st.broken = true
+        if DUI.Print then DUI.Print(string.format(DUI.L["%s: its shell style stopped working, so Daylight UI's own is drawn."], st.owner or key)) end
+        if DUI.NotifyStyleChanged then DUI.NotifyStyleChanged() end
+    end
+end
+
 function Style.LayoutShell(s)
     layoutCount = layoutCount + 1
     s.dirty = false
+    -- What a shell style hid last time shows again: this layout decides anew.
+    local hid = s.styleHid
+    if hid then
+        s.styleHid = nil
+        for _, t in ipairs(hid) do t:Show() end
+    end
     -- Laid out from whatever is current now, so the last Style.Slant's record of
     -- what it laid out from no longer stands (that call notes it again after).
     local was = Style.GetSlant(s:GetParent())
@@ -2028,8 +2177,11 @@ function Style.LayoutShell(s)
     if S <= 0 then
         for _, tex in pairs(sh) do tex:Hide() end
     end
+    local sw = (ok and not secret and type(w) == "number") and w or nil
+    local shh = (ok and not secret and type(h) == "number") and h or nil
     if s.lean then
         Style.PaintShellColors(s)
+        applyShellStyle(s, g, T, R, S, sw, shh)
         return
     end
     for _, side in ipairs(ENDS) do
@@ -2081,6 +2233,7 @@ function Style.LayoutShell(s)
     s.lit:SetShown(heavy and not joined and not s.opts.noLit)
     Style.PaintShellColors(s)
     Style.LayoutSlant(s:GetParent())
+    applyShellStyle(s, g, T, R, S, sw, shh)
 end
 
 -- Marks a frame's top and/or bottom as overlapped by a neighbor in a stack

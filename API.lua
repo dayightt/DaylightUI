@@ -1752,6 +1752,124 @@ function View.AddGlowStyle(v, key, spec)
     return true
 end
 
+-- Shell styles (1.20): me.AddShellStyle(key, { label, desc, hide, layout, lean })
+-- adds a way to draw every shell (border, band, shadow, background, bevel) to
+-- General > Borders and shadows, as "Plugin:key". Daylight UI hides the piece
+-- groups in hide and runs layout(layer, look) after each layout of a shell
+-- (Style.lua). Called again, it updates the style.
+local SHELL_PIECE = {}
+for _, k in ipairs(DUI.Style.SHELL_PIECES) do SHELL_PIECE[k] = true end
+function View.AddShellStyle(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label) or type(spec.layout) ~= "function" then
+        chat(L["%s: a shell style needs a key, a label and a layout function."], v.name)
+        return false
+    end
+    local hide = {}
+    for _, group in ipairs(type(spec.hide) == "table" and spec.hide or {}) do
+        if SHELL_PIECE[group] then hide[#hide + 1] = group
+        else chat(L["%s: a shell style can hide border, band, shadow, background or bevel, not %s."], v.name, tostring(group)) end
+    end
+    local full = v.name .. ":" .. key
+    if not DUI.Style.SHELL_STYLES[full] then Report.Count(v.name, "shellstyles") end
+    DUI.Style.AddShellStyle(full, { label = spec.label, desc = str(spec.desc), hide = hide, layout = spec.layout,
+                                    lean = spec.lean == true, owner = v.name })
+    DUI.Fire("ShellStylesChanged")
+    return true
+end
+
+-- The shell styles a player can pick (1.20), Daylight first: a list of { key, label }.
+function API.ShellStyles()
+    local out = {}
+    for _, k in ipairs(DUI.Style.SHELL_STYLE_ORDER) do
+        out[#out + 1] = { key = k, label = DUI.Style.SHELL_STYLES[k].label }
+    end
+    return out
+end
+
+-- Window motions (1.20): me.AddWindowMotion(key, { label, open, close }) adds a
+-- way for Daylight UI's windows to open and close to General > Motion, as
+-- "Plugin:key". open(m, t) and close(m, t) run each frame of the move, t from
+-- 0 to 1 over Daylight UI's own time (Motion.lua). Called again, it updates it.
+function View.AddWindowMotion(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label)
+        or (type(spec.open) ~= "function" and type(spec.close) ~= "function") then
+        chat(L["%s: a window motion needs a key, a label and an open or close function."], v.name)
+        return false
+    end
+    local full = v.name .. ":" .. key
+    if not DUI.Motion.WINDOW_MOTIONS[full] then Report.Count(v.name, "motions") end
+    DUI.Motion.AddWindowMotion(full, { label = spec.label, owner = v.name,
+        open = type(spec.open) == "function" and spec.open or nil,
+        close = type(spec.close) == "function" and spec.close or nil })
+    DUI.Fire("WindowMotionsChanged")
+    return true
+end
+
+-- The window motions a player can pick (1.20), Glide first: a list of { key, label }.
+function API.WindowMotions()
+    local M, out = DUI.Motion, {}
+    for _, k in ipairs(M.WINDOW_MOTION_ORDER) do out[#out + 1] = { key = k, label = M.WINDOW_MOTIONS[k].label } end
+    return out
+end
+
+-- Accents (1.20): me.AddAccent(key, { label, stops }) adds an accent to
+-- General > Color's Accent color menu, as "Plugin:key": one color, or a
+-- gradient of 2 to 5 drawn like the custom gradient (Style.lua). Called again,
+-- it changes the colors and repaints once, after any fight.
+function View.AddAccent(v, key, spec)
+    local stops = type(spec) == "table" and spec.stops
+    local good = str(key) and str(spec and spec.label) and type(stops) == "table" and #stops >= 1 and #stops <= 5
+    for _, c in ipairs(good and stops or {}) do
+        if type(c) ~= "table" or type(c[1]) ~= "number" or type(c[2]) ~= "number" or type(c[3]) ~= "number" then good = false end
+    end
+    if not good then
+        chat(L["%s: an accent needs a key, a label and 1 to 5 colors, each { r, g, b }."], v.name)
+        return false
+    end
+    local clamp = function(x) return math.max(0, math.min(1, x)) end
+    local own = {}
+    for i, c in ipairs(stops) do own[i] = { clamp(c[1]), clamp(c[2]), clamp(c[3]) } end
+    local full = v.name .. ":" .. key
+    if not DUI.Style.PLUGIN_ACCENTS[full] then Report.Count(v.name, "accents") end
+    DUI.Style.AddAccent(full, { label = spec.label, stops = own, owner = v.name })
+    return true
+end
+
+-- The accents a player can pick (1.20), Daylight UI's first: a list of { key, label }.
+function API.Accents()
+    local S, out = DUI.Style, {}
+    for _, k in ipairs(S.ACCENT_ORDER) do out[#out + 1] = { key = k, label = S.ACCENTS[k] } end
+    return out
+end
+
+-- Sound sets (1.20): me.AddSoundSet(key, { label, sounds }) adds a choice to
+-- each of General > Sounds' menus, as "Plugin:key". sounds: any of open,
+-- close, click, toggle, dismiss, snap, spend, refund, apply, done, gone, each a
+-- file path, a file id or "lsm:<name>"; one it has no file for plays Daylight UI's.
+function View.AddSoundSet(v, key, spec)
+    local sounds = type(spec) == "table" and spec.sounds
+    if not str(key) or not str(spec and spec.label) or type(sounds) ~= "table" then
+        chat(L["%s: a sound set needs a key, a label and its sounds."], v.name)
+        return false
+    end
+    local own = {}
+    for name, file in pairs(sounds) do
+        if DUI.Sound.KINDS[name] and (str(file) or type(file) == "number") then own[name] = file
+        else chat(L["%s: a sound set has no sound called %s."], v.name, tostring(name)) end
+    end
+    local full = v.name .. ":" .. key
+    if not DUI.Sound.SETS[full] then Report.Count(v.name, "soundsets") end
+    DUI.Sound.AddSet(full, { label = spec.label, owner = v.name, sounds = own })
+    return true
+end
+
+-- The sound sets a player can pick (1.20): a list of { key, label }.
+function API.SoundSets()
+    local out = {}
+    for _, k in ipairs(DUI.Sound.SET_ORDER) do out[#out + 1] = { key = k, label = DUI.Sound.SETS[k].label } end
+    return out
+end
+
 -- Setup guide pages (1.7): me.AddSetupStep({ id, title, desc, groups,
 -- onFinish, quick }), after Daylight UI's own pages. groups are the guide's
 -- own (rows = { { scope, key } }, cards...) over options of the plugin's

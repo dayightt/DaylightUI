@@ -13,7 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Tooltip", "Hold Shift over a stack to see what one of them sells for at a vendor" },
-        { "Plugins", "Other addons can now restyle Daylight UI's windows, buff icons, chat, info panel, data texts, XP bar and combat text: daylightui.com/plugins" },
+        { "Plugins", "Other addons can now restyle Daylight UI's windows, buff icons, chat, info panel, data texts, XP bar and combat text, and add border styles, window animations, accent colors and sound sets you pick in General: daylightui.com/plugins" },
     }, fixed = {
         { "Windows", "The question box, icon picker, bug report, quest choice and meter breakdown windows take a new accent color at once" },
         { "Nameplates", "Clicking empty space above or below an enemy's nameplate no longer targets it: only the bar and its name do" },

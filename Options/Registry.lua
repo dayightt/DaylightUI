@@ -809,6 +809,20 @@ local GENERAL_KEY = { font = "font", bar = "barTexture", back = "barBack" }
 -- (the accent's).
 local ORDINAL = { "First", "Second", "Third", "Fourth", "Fifth" }
 
+-- A menu of looks other addons add beside Daylight UI's own (shell styles,
+-- window motions): each plugin's shows its addon's name after its label.
+function Options.PluginChoices(styles, order)
+    local values, keys = {}, {}
+    for _, k in ipairs(order) do
+        local st = styles[k]
+        local label = type(st) == "table" and st.label or tostring(st)
+        local owner = type(st) == "table" and st.owner
+        values[k] = owner and string.format("%s (%s)", label, owner) or label
+        keys[#keys + 1] = k
+    end
+    return values, keys
+end
+
 -- Lists of rows one after another, for a group that takes in a helper's rows.
 function Options.Join(...)
     local out = {}
@@ -1033,8 +1047,18 @@ local SOUND_VALUES = { soft = "Soft", game = "The game's own", none = "None" }
 local SOUND_SOFT = { soft = "Soft", none = "None" }
 local function soundKind(kind, label, desc, noGame)
     return { type = "dropdown", key = "soundKinds." .. kind, label = label, desc = desc,
-             values = noGame and SOUND_SOFT or SOUND_VALUES,
-             order = noGame and { "soft", "none" } or { "soft", "game", "none" },
+             -- Then the sound sets other addons add (Sound.SETS).
+             choices = function()
+                 local values, order = {}, noGame and { "soft", "none" } or { "soft", "game", "none" }
+                 for k, v in pairs(noGame and SOUND_SOFT or SOUND_VALUES) do values[k] = v end
+                 local S = DUI.Sound
+                 for _, k in ipairs(S and S.SET_ORDER or {}) do
+                     local set = S.SETS[k]
+                     values[k] = string.format("%s (%s)", set.label, set.owner or "?")
+                     order[#order + 1] = k
+                 end
+                 return values, order
+             end,
              fallback = "soft",
              onPick = function() if DUI.Sound then DUI.Sound.Sample(kind) end end,
              disabled = function(get) return get("sounds") == false end }
@@ -1519,13 +1543,21 @@ Options.RegisterPage({
               desc = "Dims every bar color." },
         }) },
         { label = "Borders and shadows", items = {
+            { type = "dropdown", key = "shellStyle", label = "Shell style", since = "2.6",
+              choices = function() return Options.PluginChoices(DUI.Style.SHELL_STYLES, DUI.Style.SHELL_STYLE_ORDER) end,
+              fallback = "daylight",
+              hidden = function() return #DUI.Style.SHELL_STYLE_ORDER <= 1 end,
+              desc = "How the border, corners and shadow of every Daylight UI frame and window are drawn. "
+                  .. "Styles other than Daylight come from addons you have installed." },
             { type = "toggle", key = "heavyBorder", label = "Heavy border",
               desc = "Adds a warm band inside the black outline, lit along the top. When off, the border is a plain dark line." },
             { type = "toggle", key = "gradientBorder", label = "Gradient window borders",
               desc = "When the accent color is a gradient (Daylight's, your class's or your own), every Daylight UI border runs along it: windows, panels, frames and nameplates. Needs Gradients on (General > Gradients).",
               disabled = function(get)
                   local a = get("accent")
-                  return (a ~= "gradient" and a ~= "classGradient" and a ~= "customGradient") or DUI.Gradients.Flat()
+                  local plugin = DUI.Style.PLUGIN_ACCENTS[a]
+                  return (a ~= "gradient" and a ~= "classGradient" and a ~= "customGradient" and not (plugin and not plugin.one))
+                      or DUI.Gradients.Flat()
               end },
             { type = "slider", key = "borderPx", label = "Border thickness", min = 1, max = 16, step = 1, unit = "px",
               desc = "In screen pixels, so it stays sharp at any UI scale. Heavy border needs 3 or more." },
@@ -1563,6 +1595,13 @@ Options.RegisterPage({
         { label = "Motion", items = {
             { type = "toggle", key = "motion", label = "Motion effects",
               desc = "Windows glide in and out, tooltips fade in, a spell's icon pops when it's ready, gold and XP count up. When off, everything snaps into place." },
+            { type = "dropdown", key = "windowMotion", label = "Window motion", since = "2.6",
+              choices = function() return Options.PluginChoices(DUI.Motion.WINDOW_MOTIONS, DUI.Motion.WINDOW_MOTION_ORDER) end,
+              fallback = "glide",
+              hidden = function() return #DUI.Motion.WINDOW_MOTION_ORDER <= 1 end,
+              disabled = function(get) return get("motion") == false end,
+              desc = "How Daylight UI's windows move as they open and close. Motions other than Glide come from addons "
+                  .. "you have installed. Needs Motion effects (General > Appearance)." },
             { type = "dropdown", key = "buttonGlow", label = "Main button glow",
               choices = function() return DUI.Motion.GlowChoices("Off") end,
               disabled = function(get) return get("motion") == false end,
