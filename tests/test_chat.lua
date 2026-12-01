@@ -6854,6 +6854,21 @@ T.test("chat: every options page is valid", function()
     T.falsy(stub.ChatContains("Options ("))
 end)
 
+-- In a dungeon the game can hand back a secret anchor count for the typing box.
+-- The box is placed again rather than the count compared.
+T.test("chat daylight: a secret anchor count still puts the typing box in the footer", function()
+    local Box = daylight()
+    local CH = stub.chatModule
+    ChatFrame1EditBox:ClearAllPoints()
+    ChatFrame1EditBox:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+    function ChatFrame1EditBox:GetNumPoints() return stub.Secret(1) end
+    CH.Chat.Hold(false)
+    ChatFrame1EditBox.GetNumPoints = nil
+    local _, rel = ChatFrame1EditBox:GetPoint(1)
+    T.eq(rel, Box.Field(), "the game's box over the footer's field")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("chat daylight: a step of the watcher failing still keeps the game's window out of sight", function()
     local Box, box = daylight()
     local Chat = stub.chatModule.Chat
