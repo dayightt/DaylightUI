@@ -365,6 +365,17 @@ function Items.Name(itemID)
     return nil
 end
 
+-- The item's icon, which the client knows without loading the item, so a row
+-- never shows an empty square while its name is on the way. Nil when the game
+-- doesn't say.
+function Items.Icon(itemID)
+    if type(itemID) ~= "number" or not C_Item then return nil end
+    local icon = C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID)
+    if icon == nil and C_Item.GetItemInfoInstant then icon = select(5, C_Item.GetItemInfoInstant(itemID)) end
+    if issecretvalue and issecretvalue(icon) then return nil end
+    return icon
+end
+
 -- Asks the game to load an item (ITEM_DATA_LOAD_RESULT / GET_ITEM_INFO_RECEIVED follow).
 function Items.Request(itemID)
     if type(itemID) == "number" and C_Item and C_Item.RequestLoadItemDataByID then

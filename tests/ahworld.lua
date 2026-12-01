@@ -1504,6 +1504,15 @@ local function install()
         if k then return from(k) end
         return nil
     end
+    -- The icon alone, from the same preloaded data (GetItemInfoInstant's fifth
+    -- value): cached or not. Whether the client answers it before the item
+    -- loads is a guess, as for GetItemInfoInstant's icon.
+    item.GetItemIconByID = function(v)
+        if type(v) ~= "number" and type(v) ~= "string" then
+            error("GetItemIconByID: bad argument #1 (itemInfo)", 2)
+        end
+        return select(5, item.GetItemInfoInstant(v))
+    end
     item.IsItemDataCachedByID = function(v)
         record("IsItemDataCachedByID", v)
         local id = idOf(v)

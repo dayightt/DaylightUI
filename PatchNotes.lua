@@ -16,6 +16,7 @@ DUI.PatchNotes = {
     }, fixed = {
         { "Group finder", "Players listed alone no longer show a damage icon by their name when they listed as something else" },
         { "Auction House", "Tooltip prices no longer go back to an older price when a full scan ends after you checked an item on Buy or Sell" },
+        { "Auction House", "My auctions names a sold item no longer in your bags and shows its icon, instead of \"Item 1234\" and an empty square" },
     } },
     { version = "2.5.4", date = "2026-11-30", summary = "Friendly plates just for your group, Auctionator prices for profession profit, Pawn works again, and lots of fixes.", new = {
         { "Nameplates", "Show friendly player plates only for your party or raid (Friendly page)" },

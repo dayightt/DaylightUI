@@ -1061,3 +1061,18 @@ T.test("sell: a click keeps the list in place when the game forgets item names",
     T.eq(A.SellPage.picked, tostring(WOOL), "the clicked line is picked")
     quiet()
 end)
+
+-- An item the game hasn't loaded yet shows its icon at once (the client knows
+-- it without loading), never an empty square, and its name when it comes.
+T.test("sell: an item still loading shows its icon, then its name", function()
+    local A = load({ neverCache = { [PATTERN] = true } })
+    AHW.state.uncached[PATTERN] = true
+    local page = open(A)
+    local b = lineOf(page, "Item " .. PATTERN)
+    T.eq(b.lineSpec.icon, "tex:" .. PATTERN, "the icon doesn't wait for the name")
+    AHW.Cache(PATTERN)
+    AHW.Settle()
+    b = lineOf(page, "Pattern: Red Linen Robe")
+    T.eq(b.lineSpec.icon, "tex:" .. PATTERN)
+    quiet()
+end)

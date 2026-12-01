@@ -306,7 +306,8 @@ local function makeRow(key)
     local info = infoOf(id)
     if not info then waitingInfo = true end
     local r = {
-        key = key, itemID = id, quality = info and info.quality, icon = info and info.icon, classID = info and info.classID,
+        key = key, itemID = id, quality = info and info.quality, classID = info and info.classID,
+        icon = info and info.icon or ns.Items.Icon(id),
         name = info and ns.Items.KeyName(key, info.name) or format(L["Item %d"], id or 0),
         have = ns.Post.Most(key),
     }
