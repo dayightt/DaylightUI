@@ -279,6 +279,34 @@ T.test("on a controller the cursor sits on Daylight UI's tile of the same member
     padOff()
 end)
 
+T.test("on a controller raid cursor anchors follow the matching Daylight raid tiles", function()
+    local _, ns = stub.Load({ module = true })
+    padOn()
+    local anchors, ignored = {}, {}
+    _G.CreateAnchor = function(point, rel, relPoint) return { point = point, rel = rel, relPoint = relPoint } end
+    _G.SmartNavigation_SetCustomCursorAnchorPointForFrame = function(f, a) anchors[f] = a end
+    _G.SmartNavigation_MarkFrameIgnored = function(f) ignored[f] = true end
+    _G.SmartNavigation_ClearIgnoreStatus = function(f) ignored[f] = nil end
+    local _, _, _, container = gameGroupFrames()
+    local game = CreateFrame("Button", nil, container)
+    game:SetAttribute("unit", "raid3")
+    ns.Blizzard.Apply(DaylightUI.DB.MergeDefaults({}, ns.DEFAULTS))
+    local header = ns.Raid.header
+    local tile = CreateFrame("Button", "DaylightUITestRaidPadMember", header)
+    tile:SetAttribute("unit", "raid3")
+    header.initialConfigFunction(header, tile:GetName())
+    header:Show()
+    container:Show()
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    stub.RunTimers()
+    T.truthy(anchors[game], "the game's raid button has a cursor anchor")
+    T.eq(anchors[game].rel, tile, "the cursor points at the matching Daylight tile")
+    T.falsy(ignored[game], "the member can be reached")
+    _G.CreateAnchor, _G.SmartNavigation_SetCustomCursorAnchorPointForFrame = nil, nil
+    _G.SmartNavigation_MarkFrameIgnored, _G.SmartNavigation_ClearIgnoreStatus = nil, nil
+    padOff()
+end)
+
 -- Two pieces of the game's CompactUnitFrameTemplate ignore their parents' alpha
 -- in its XML (CompactUnitFrame.xml): the target box (selectionHighlight, atlas
 -- RaidFrame-TargetFrame, shown while the member is your target) and the ready

@@ -1259,6 +1259,59 @@ function Tracker.Wanted()
     return true
 end
 
+-- Blizzard's L+R+Up calls FrameShown(ObjectiveTrackerFrame). Daylight keeps
+-- that tracker empty, so the game's OnSmartNavFocus hands focus straight back
+-- (FrameHidden) in the same moment, often before any focus event reaches us.
+-- So react to the request itself, not to whatever focus state survives it, and
+-- transfer one frame later through Daylight's usual Pad machinery (which owns
+-- the hints, Back and combat handoff).
+local padHandoffPending = false
+function Tracker.PadHandoff()
+    local pad = DUI.Pad
+    if padHandoffPending or not (pad and pad.On() and Tracker.built and holder) or InCombatLockdown() then return end
+    padHandoffPending = true
+    C_Timer.After(0, function()
+        padHandoffPending = false
+        local m = GamepadMode and GamepadMode.FrameControlsManager
+        if not m or InCombatLockdown() or not pad.On() or not Tracker.Wanted() or not holder:IsShown() then
+            return
+        end
+        -- Another window took the D-pad meanwhile: leave it alone.
+        local active = m.GetActiveFrame and m:GetActiveFrame()
+        if active and active ~= ObjectiveTrackerFrame and active ~= holder and m.isUIFocused then
+            return
+        end
+        if pad.FocusManual(holder) and m:GetActiveFrame() == holder then pad.Forget(ObjectiveTrackerFrame) end
+    end)
+end
+
+local padHooked = false
+function Tracker.HookPad()
+    local m = GamepadMode and GamepadMode.FrameControlsManager
+    if padHooked or not (m and m.FrameShown) then return end
+    padHooked = true
+    hooksecurefunc(m, "FrameShown", function(_, frame)
+        if frame == ObjectiveTrackerFrame then Tracker.PadHandoff() end
+    end)
+    -- On some presses the game's FrameShown(ObjectiveTrackerFrame) never
+    -- returns normally (the empty tracker hides itself inside it and the rest
+    -- of the call fails), so the hook above doesn't run. What it leaves behind:
+    -- the tracker taken off the list while the game still points at it as its
+    -- focused frame. A plain tracker update hiding it doesn't change that.
+    hooksecurefunc(m, "FrameHidden", function(self, frame)
+        if frame ~= ObjectiveTrackerFrame or self.focusedFrame == ObjectiveTrackerFrame then return end
+        C_Timer.After(0, function()
+            local listed = false
+            for _, f in ipairs(type(self.shownFrames) == "table" and self.shownFrames or {}) do
+                if f == ObjectiveTrackerFrame then listed = true; break end
+            end
+            if self.focusedFrame == ObjectiveTrackerFrame and not listed then
+                Tracker.PadHandoff()
+            end
+        end)
+    end)
+end
+
 -- `tracker` changed: fade out and go, or appear (built the first time) and fade
 -- in. Out of combat only, since the item buttons are secure.
 function Tracker.Follow()
@@ -1375,6 +1428,22 @@ function Tracker.Build(mod)
     -- has laid the map out again.
     DUI.On("MinimapSpanChanged", function() if db.matchMap then Tracker.Apply() end end)
     Tracker.built = true
+    -- No returnToPlayerControl (or any other flag the game reads) on holder:
+    -- the game's FrameHidden reads it in secure code, an addon-set value taints
+    -- that path, and the game then blocks its own focus calls for every window.
+    holder.padFirst = function()
+        for _, b in ipairs(shown) do
+            local f = frames[b.key]
+            if b.kind == "quest" and f and f:IsVisible() then return f end
+        end
+    end
+    DUI.Pad.Follow(holder, function() DUI.Pad.Leaving(holder) end, true)
+    if EventRegistry and EventRegistry.RegisterCallback then
+        -- The controller manager can appear after Daylight builds (gamepad mode
+        -- switched on later): hook it the first time it reports anything.
+        EventRegistry:RegisterCallback("Gamepad.RefreshFrameFocus", function() Tracker.HookPad() end, Tracker)
+    end
+    Tracker.HookPad()
     Tracker.Render(false)
     Tracker.hoverTicker = C_Timer.NewTicker(0.1, function()
         DUI.SafeCall(Tracker.Hovered)

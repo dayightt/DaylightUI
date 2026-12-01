@@ -40,6 +40,26 @@ T.test("frames take their default places", function()
     T.eq(totRel, ns.frames.target)
 end)
 
+T.test("controller defaults clear the crossbars without moving saved positions", function()
+    local DUI, ns = login()
+    local was = DUI.Pad.On
+    DUI.Pad.On = function() return true end
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    local _, _, _, _, y = ns.frames.player:GetPoint(1)
+    T.near(y, DUI.Movers.PAD_DEFAULTS["unitframes.player"][2])
+    DUI.DB.Positions()["unitframes.target"] = { 420, 120 }
+    DUI.Movers.Apply("unitframes.target")
+    DUI.Pad.On = function() return false end
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    local _, _, _, x, savedY = ns.frames.target:GetPoint(1)
+    T.near(x, 420); T.near(savedY, 120)
+    local _, _, _, _, mouseY = ns.frames.player:GetPoint(1)
+    T.near(mouseY, DUI.Movers.DEFAULTS["unitframes.player"][2])
+    DUI.Pad.On = was
+end)
+
 T.test("a saved position accounts for a non-default scale at login", function()
     local _, ns = stub.Load({ module = true, before = function()
         DaylightUIDB = { general = { scale = 2 }, positions = { ["unitframes.player"] = { 100, 50 } } }

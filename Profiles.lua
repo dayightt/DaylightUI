@@ -955,6 +955,9 @@ Profiles.PRESETS = {
     ["DPS/Tank"] = {
         UnitFrames = {},
     },
+    -- Uses Blizzard's controller crossbars and Daylight's controller-aware
+    -- default frame positions. No game Edit Mode layout is installed for it.
+    Gamepad = { UnitFrames = {} },
     -- A starting point for healers, built only from ordinary Party and Raid
     -- settings (anything here can be set by hand on those pages): the group as
     -- square tiles in a row under you, you included, with missing health shown and

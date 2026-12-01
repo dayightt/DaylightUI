@@ -1428,9 +1428,41 @@ local eachBar = BL.EachBar
 local hidingHooked = false
 local pendingHide = false
 
+-- Controller: the game's L+R+Y browses its own buff frame
+-- (BuffFrame:SetGamepadFocus) and grays that shortcut out while the frame is
+-- hidden. Daylight UI's bar can't take the D-pad (the client keeps its
+-- buttons' places secret), so in gamepad mode the stock frames stay shown at
+-- alpha 0 and appear, in place of the bars, only while the controller is in them.
+local function padUI()
+    return type(InputUtil) == "table" and type(InputUtil.IsGamepadUIEnabled) == "function"
+        and InputUtil.IsGamepadUIEnabled() or false
+end
+local padBrowsing = {}  -- [stock frame] = true while the controller is in it
+local padHolding = false
+local function padAlpha(frame) return padBrowsing[frame] and 1 or 0 end
+
+local function padBrowse(frame, on)
+    padBrowsing[frame] = on or nil
+    if editModeActive or not BL.DB.settings.hideBlizzardFrames then return end
+    frame:SetAlpha(padAlpha(frame))
+    local any = next(padBrowsing) ~= nil
+    if any == padHolding then return end
+    padHolding = any
+    eachBar(function(bar)
+        if any then DUI.Fade.Hold(bar:FadeKey(), true) end
+        bar.frame:SetAlpha((any or bar.previewActive) and 0 or 1)
+        if bar.weaponFrame then bar.weaponFrame:SetAlpha(any and 0 or 1) end
+        if not any and not bar.previewActive then DUI.Fade.Hold(bar:FadeKey(), false) end
+    end)
+end
+
 local guarding = false
 local function guardShow(frame)
     if guarding or editModeActive or not BL.DB.settings.hideBlizzardFrames then return end
+    if padUI() then
+        frame:SetAlpha(padAlpha(frame))
+        return
+    end
     if inCombat() then
         -- Still at alpha 0 from the last hide; really hidden once the fight ends.
         pendingHide = true
@@ -1444,7 +1476,12 @@ end
 
 local function setStockFramesHidden(hidden)
     for _, frame in ipairs({ BuffFrame, DebuffFrame }) do
-        if hidden then
+        if hidden and padUI() then
+            guarding = true
+            frame:SetAlpha(padAlpha(frame))
+            frame:Show()
+            guarding = false
+        elseif hidden then
             frame:Hide()
             frame:SetAlpha(0)
         else
@@ -1479,6 +1516,24 @@ function BL.ApplyBlizzardHiding()
         for _, frame in ipairs({ BuffFrame, DebuffFrame }) do
             frame:HookScript("OnShow", guardShow)
         end
+        -- The controller entering or leaving them: the game's focus manager
+        -- reports every change (no hook on the frames' own focus methods).
+        if EventRegistry and EventRegistry.RegisterCallback then
+            DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "Gamepad.RefreshFrameFocus", function()
+                local m = GamepadMode and GamepadMode.FrameControlsManager
+                local active = m and m.isUIFocused and m.focusedFrame or nil
+                for _, frame in ipairs({ BuffFrame, DebuffFrame }) do
+                    local on = active == frame
+                    if (padBrowsing[frame] or false) ~= on then padBrowse(frame, on) end
+                end
+            end, BL)
+        end
+        -- Gamepad mode switched on or off: keep the stock frames or hide them.
+        -- An event of our own, not the game's transition callbacks (an addon
+        -- function among those would taint the game's other subscribers).
+        DUI.RegisterEvent("INPUT_DEVICE_INTERFACE_TRANSITION", function()
+            C_Timer.After(0, function() if not editModeActive then BL.ApplyBlizzardHiding() end end)
+        end)
         -- The game re-shows these when Edit Mode (re)applies its layout.
         if EventRegistry and EventRegistry.RegisterCallback then
             DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "EditMode.SavedLayouts.LayoutsApplied", function()

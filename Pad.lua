@@ -80,6 +80,7 @@ Pad.NEXT_TAB = "DaylightUIPadNextTab"
 local told = setmetatable({}, { __mode = "k" }) -- frames the game knows are open
 Pad.aimed = setmetatable({}, { __mode = "k" }) -- padFirst already ran for this opening
 local followed = setmetatable({}, { __mode = "k" }) -- every frame the game is kept informed about
+local manualFollow = setmetatable({}, { __mode = "k" }) -- HUD frames stay visible while not focused
 local fight = false -- handed back, fight not over yet
 local forgetting = setmetatable({}, { __mode = "k" }) -- parked game windows waiting for one of Daylight UI's to be listed
 
@@ -1091,17 +1092,53 @@ function Pad.Returning(frame)
     if followed[frame] and frame:IsShown() then sync(frame) end
 end
 
-function Pad.Follow(frame, close)
+function Pad.Follow(frame, close, manual)
     followed[frame] = true
+    manualFollow[frame] = manual and true or nil
     if close then
         frame.SmartNavigationCloseHandler = function() close(); return true end
     end
     frame.FocusGamepad, frame.UnfocusGamepad = focusGained, focusLost
+    -- A HUD element can stay visible without taking focus until its shortcut
+    -- is used. It must still use the same focus and release machinery as a window.
+    if manual then return end
     -- One frame later, because a game window Daylight UI replaces opens in the same moment
     -- and the D-pad goes to whichever was announced last.
     frame:HookScript("OnShow", function(self) C_Timer.After(0, function() sync(self) end) end)
     frame:HookScript("OnHide", function(self) sync(self) end)
     if frame:IsShown() then sync(frame) end
+end
+
+function Pad.FocusManual(frame)
+    local m = manager()
+    if not followed[frame] or not frame:IsShown() or fight or InCombatLockdown() or not m then return false end
+    -- The game may have dropped the frame without telling us (its menu or HUD
+    -- mode hides every listed frame): start over rather than trust `told`.
+    if told[frame] and type(m.shownFrames) == "table" then
+        local listed = false
+        for _, f in ipairs(m.shownFrames) do if f == frame then listed = true; break end end
+        if not listed then told[frame] = nil; Pad.aimed[frame] = nil end
+    end
+    if told[frame] then
+        if m.isUIFocused and m.GetActiveFrame and m:GetActiveFrame() == frame then return true end
+        -- Listed but not focused. Only the game's wrapped calls may move focus
+        -- (its FocusFrame isn't wrapped: called from here the game refuses its
+        -- own SetPreferredGamepadInteractTarget), so take it off and announce it
+        -- again, but only while another shown window keeps the list from
+        -- emptying (see `drop`). Otherwise the game already focuses it itself.
+        local other = false
+        if type(m.shownFrames) == "table" then
+            for _, f in ipairs(m.shownFrames) do
+                if f ~= frame and type(f) == "table" and f.IsShown and f:IsShown() then other = true; break end
+            end
+        end
+        if not other then return true end
+        told[frame] = nil
+        Pad.aimed[frame] = nil
+        m:FrameHidden(frame)
+    end
+    sync(frame, true)
+    return told[frame] == true
 end
 
 -- Waits for the fight to end (`takeBack`), each frame's latest request
@@ -1350,7 +1387,9 @@ local function takeBack()
     -- padSecond frames last, with focus unless another Daylight UI window is open.
     local second = {}
     for frame in pairs(followed) do
-        if frame.padSecond then second[#second + 1] = frame else sync(frame) end
+        if not manualFollow[frame] then
+            if frame.padSecond then second[#second + 1] = frame else sync(frame) end
+        end
     end
     for _, frame in ipairs(second) do
         local other = false

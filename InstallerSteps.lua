@@ -122,6 +122,11 @@ local function openingCards()
     list[#list + 1] = { key = "Immersive Preset", title = L["Immersive"],
         line = L["Everything fades until you need it. The world comes first."],
         state = { role = "Immersive Preset", fight = false } }
+    if DUI.EditMode.GamepadMode() then
+        list[#list + 1] = { key = "Gamepad", title = L["Gamepad"],
+            line = L["Controller bars with player and target frames above them."],
+            state = { role = "Gamepad", fight = true } }
+    end
     list[#list + 1] = { key = "mine", title = L["Make it mine"], line = L["Pick your own look, one easy choice at a time."],
         state = { role = "blueprint" } }
     local packs = {}

@@ -21,6 +21,20 @@ Movers.DEFAULTS = {
     ["buffs.buff"] = { 496.11, 543.89 },
 }
 
+-- Blizzard's controller crossbars occupy the lower center of the screen.
+-- Only change untouched defaults; a position chosen by the player stays theirs.
+Movers.PAD_DEFAULTS = {
+    ["unitframes.player"] = { -207.78, -145 },
+    ["unitframes.target"] = { 207.78, -145 },
+}
+
+local function defaultPosition(key)
+    if DUI.Pad and DUI.Pad.On() and Movers.PAD_DEFAULTS[key] then
+        return Movers.PAD_DEFAULTS[key]
+    end
+    return Movers.DEFAULTS[key]
+end
+
 local entries, order, handles = {}, {}, {}
 local grid, gridDirty = nil, true
 
@@ -293,7 +307,7 @@ end
 function Movers.DefaultSpot(key, sw, sh)
     local e = entries[key]
     if not e or e.proxy or e.suspended then return nil end
-    local fixed = Movers.DEFAULTS[key]
+    local fixed = defaultPosition(key)
     if fixed then return "CENTER", fixed[1], fixed[2], fixed[1], fixed[2], 0 end
     local d = e.default
     if type(d) == "function" then d = d() end
@@ -350,7 +364,7 @@ function Movers.Apply(key)
     DUI.AfterCombat(function()
         local f = e.frame
         applyScale(e)
-        local saved = savedAt(key) or Movers.DEFAULTS[key]
+        local saved = savedAt(key) or defaultPosition(key)
         local r = ratio(f)
         f:ClearAllPoints()
         if saved and saved.at and finite(saved.ax) and finite(saved.ay) then
@@ -371,6 +385,12 @@ function Movers.Apply(key)
         DUI.Fire("MoverApplied", key)
     end, "mover:" .. key)
 end
+
+DUI.On("PadChanged", function()
+    for key in pairs(Movers.PAD_DEFAULTS) do
+        if entries[key] and not savedAt(key) then Movers.Apply(key) end
+    end
+end)
 
 -- Sets one piece's own size, rounded to a step and clamped to MIN-MAX (1 is
 -- stored as nil). The piece is redrawn right away.

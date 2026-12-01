@@ -15,6 +15,14 @@ return {
         ["DaylightUI_ActionBars/PadSkin.lua|GamepadActionBarStyleUtil|ApplyExpandedActionBarStyle"] = "a controller bar grows when its trigger is held: our look back on",
         ["DaylightUI_ActionBars/PadSkin.lua|GamepadActionBarStyleUtil|ApplyCollapsedActionBarStyle"] = "a controller bar shrinks again: our look back on",
 
+        -- The game's controller focus manager, a plain table. L+R+Up calls
+        -- FrameShown(ObjectiveTrackerFrame); the game's tracker is empty under
+        -- Daylight, so it gives focus back in the same call and no focus state
+        -- is left to read afterwards. Post-hook only notes the request; the
+        -- handoff runs a frame later, out of combat, through Pad.
+        ["DaylightUI_Quests/Tracker.lua|m|FrameShown"] = "L+R+Up asks for the quest tracker: hand the D-pad to Daylight's tracker a frame later",
+        ["DaylightUI_Quests/Tracker.lua|m|FrameHidden"] = "L+R+Up whose FrameShown call failed midway: seen from the empty tracker hiding itself",
+
         -- The rich tooltip, put on only once that look is in use (Rich.Hook). The
         -- client's Show and its own fade put a muted tooltip back at full opacity
         -- between two updates, and the game's own tooltip drew for a frame (seen in

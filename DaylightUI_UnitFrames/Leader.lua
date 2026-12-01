@@ -318,6 +318,7 @@ end
 
 function Leader.Close(now)
     if not card or not Leader.open or InCombatLockdown() then return end
+    if DUI.Pad then DUI.Pad.Leaving(card) end   -- before the Hide, see Pad.Leaving
     start(false)
     if now then finish() end
 end
@@ -700,6 +701,7 @@ local function build()
 
     Leader.markerSections = { target, world }
     Leader.tab, Leader.card, Leader.driver = tab, card, driver
+    Leader.SetupPad()
     -- Its handle shows while the tools are on and the group frames are up.
     DUI.Movers.Register(tab, Leader.MOVER, "Leader Tools", Leader.HOME, {
         active = function()
@@ -1035,6 +1037,55 @@ end
 
 local function replace()
     if Leader.db then Leader.Apply(Leader.db) end
+end
+
+-- Controller. The game's left menu button opens its raid manager (the leader
+-- tools) while it's shown and no window has the D-pad; Daylight UI hides that
+-- manager, so the same button opens this card instead, which then takes the
+-- D-pad like any Daylight UI window (B closes it). Bound only while that
+-- holds; the bindings can't change in a fight, where a bound button clicks
+-- the tab and its snippet shows or hides the card. A world marker waits for
+-- a spot on the ground: while one does, A places it (the game's manager binds
+-- the same command for the same reason).
+local padOpen, padPlace
+
+local function padManager()
+    local pad = DUI.Pad
+    if not (pad and pad.On()) then return nil end
+    return GamepadMode and GamepadMode.FrameControlsManager or nil
+end
+
+function Leader.PadBind()
+    if not padOpen or InCombatLockdown() then return end
+    local m = padManager()
+    local free = m and type(m.shownFrames) == "table" and #m.shownFrames == 0
+    if free and tab and tab:IsShown() and not Leader.open then
+        SetOverrideBindingClick(padOpen, true, DUI.Pad.KeyOf("MENU_LEFT"), "DaylightUILeaderTab")
+    else
+        ClearOverrideBindings(padOpen)
+    end
+    local placing = m and card and m.isUIFocused and m.focusedFrame == card and SpellIsTargeting()
+    if placing then
+        SetOverrideBinding(padPlace, true, DUI.Pad.KeyOf("A"), "CAMERAORSELECTORMOVE")
+    else
+        ClearOverrideBindings(padPlace)
+    end
+end
+
+function Leader.SetupPad()
+    if padOpen or not DUI.Pad then return end
+    padOpen = CreateFrame("Frame")
+    padPlace = CreateFrame("Frame")
+    DUI.Pad.Follow(card, function() Leader.Close() end)
+    tab:HookScript("OnShow", Leader.PadBind)
+    tab:HookScript("OnHide", Leader.PadBind)
+    if EventRegistry and EventRegistry.RegisterCallback then
+        DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "Gamepad.RefreshFrameFocus", Leader.PadBind, Leader)
+    end
+    DUI.RegisterEvent("CURRENT_SPELL_CAST_CHANGED", Leader.PadBind)
+    DUI.RegisterEvent("PLAYER_REGEN_ENABLED", Leader.PadBind)
+    DUI.RegisterEvent("INPUT_DEVICE_INTERFACE_TRANSITION", function() C_Timer.After(0, Leader.PadBind) end)
+    Leader.PadBind()
 end
 
 -- A filling raid sends dozens of roster updates at once, so place once on the

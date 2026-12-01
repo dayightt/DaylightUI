@@ -1175,30 +1175,35 @@ T.test("installer: renaming a profile while its layout can't be renamed doesn't 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("installer finish: when it can't finish it says why, Try again works, and Back returns", function()
-    local DUI = login()
+T.test("installer finish: controller mode preserves the game's layout", function()
+    local DUI = login({ before = function()
+        Enum.InputDeviceInterfaceType = { Gamepad = 1 }
+        C_InputInterfaceStyle = { GetCurrentStyle = function() return 1 end }
+    end })
     stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
-    local pad = true
     local was = DUI.EditMode.GamepadMode
-    DUI.EditMode.GamepadMode = function() return pad end
-    choose(DUI, "mine"); go(DUI)
+    DUI.EditMode.GamepadMode = function() return true end
+    T.truthy(card(DUI, "Gamepad"), "controller setup is offered")
+    choose(DUI, "Gamepad"); go(DUI)
     DUI.Installer.ToFinish()
     local page = DUI.Installer.pages.finish
-    T.falsy(DUI.Installer.flow.finished)
-    T.truthy(string.find(page.line:GetText(), "Controller mode", 1, true))
-    T.eq(page.go.text:GetText(), "Try again"); T.truthy(page.back:IsShown())
+    T.truthy(DUI.Installer.flow.finished)
     T.eq(#saved.layouts, 0)
-    T.isnil(DUI.Installer.State())
+    T.eq(DUI.Installer.State(), "installed")
+    T.truthy(DaylightUIDB.profileData.Gamepad, "controller profile created")
+    T.eq(DUI.Profiles.Chosen("pad"), "Gamepad")
+    T.eq(DUI.Profiles.Chosen("character"), "DPS/Tank", "keyboard profile is preserved")
     stub.RunTimers()
-    T.falsy(DUI.InstallerUI.ReloadButton() and DUI.InstallerUI.ReloadButton():IsShown())
-    press(page.back)
-    T.truthy(string.find(DUI.Installer.flow.page, "^q:"), "back on the last question")
-    DUI.Installer.ToFinish()
-    pad = false
-    press(page.go)
-    T.truthy(DUI.Installer.flow.finished); T.falsy(page.back:IsShown())
+    T.falsy(page.back:IsShown())
     T.eq(page.go.text:GetText(), "Reload and play")
     DUI.EditMode.GamepadMode = was
+    DUI = reload({ before = function()
+        Enum.InputDeviceInterfaceType = { Gamepad = 1 }
+        C_InputInterfaceStyle = { GetCurrentStyle = function() return 1 end }
+    end })
+    T.eq(DUI.DB.ActiveName(), "Gamepad", "controller profile is active after reload")
+    T.eq(#saved.layouts, 0, "reload did not create an Edit Mode layout")
+    C_InputInterfaceStyle = nil
 end)
 
 T.test("installer finish: a fight never shows the reload button, and Finish waits for its end", function()
