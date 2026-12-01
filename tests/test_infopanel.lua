@@ -766,6 +766,52 @@ T.test("info panel: XP hover details open toward the screen's middle, or where p
     T.eq(XP.TipSide(f), "below", "picked by hand")
 end)
 
+-- A bar moved to the screen's bottom edge: its details stay on screen.
+T.test("info panel: XP hover details never run off the screen", function()
+    local DUI = login()
+    local XP = stub.infopanel.XP
+    local f, tip = XP.frame, GameTooltip
+    local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
+    -- A filled tooltip's size; the fake GameTooltip here has no lines to measure.
+    tip.__w, tip.__h = 250, 120
+    local function hover()
+        f.__scripts.OnEnter(f)
+        local p, rel, rp = tip:GetPoint(1)
+        f.__scripts.OnLeave(f)
+        return p, rel, rp
+    end
+    -- Narrow, bottom left: beside it, growing up from its bottom edge.
+    f.__w, f.__h, f.__center = 200, 10, { 150, 8 }
+    local p, rel, rp = hover()
+    T.eq(rel, f, "anchored to the bar")
+    T.eq(p, "BOTTOMLEFT", "grows up, not down past the bottom")
+    T.eq(rp, "BOTTOMRIGHT")
+    -- Narrow, top left: hangs down as before.
+    f.__center = { 150, sh - 20 }
+    p, _, rp = hover()
+    T.eq(p, "TOPLEFT", "hangs down from the top as before")
+    T.eq(rp, "TOPRIGHT")
+    -- Picked "below" on a bar at the bottom: opens above instead.
+    DUI:Set("InfoPanel", "xp.tipSide", "below")
+    f.__w, f.__center = sw / 2, { sw / 2, 8 }
+    p, _, rp = hover()
+    T.eq(p, "BOTTOM", "no room below: above")
+    T.eq(rp, "TOP")
+    -- Picked "right" on a bar at the right edge: opens left instead.
+    DUI:Set("InfoPanel", "xp.tipSide", "right")
+    f.__w, f.__center = 200, { sw - 100, sh / 2 + 100 }
+    p, _, rp = hover()
+    T.eq(p, "TOPRIGHT", "no room right: left")
+    T.eq(rp, "TOPLEFT")
+    -- Above a narrow bar in the bottom left corner: lined up with its left edge.
+    DUI:Set("InfoPanel", "xp.tipSide", "above")
+    f.__w, f.__center = 40, { 20, 8 }
+    p, _, rp = hover()
+    T.eq(p, "BOTTOMLEFT", "kept off the left edge")
+    T.eq(rp, "TOPLEFT")
+    DUI:Set("InfoPanel", "xp.tipSide", "auto")
+end)
+
 T.test("info panel: at the cap, reputation's gradient is its standing's pair", function()
     local DUI = login()
     local XP, G = stub.infopanel.XP, DUI.Gradients

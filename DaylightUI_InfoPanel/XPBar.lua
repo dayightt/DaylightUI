@@ -219,6 +219,7 @@ function XP.Build(frame)
         end
         Tips.Flush(GameTooltip)
         GameTooltip:Show()
+        XP.AnchorTip(self)
     end)
     frame:SetScript("OnLeave", function()
         GameTooltip:Hide()
@@ -274,18 +275,76 @@ function XP.TipSide(frame, side)
     return cx * s > sw / 2 and "left" or "right"
 end
 
+-- Beside the bar the tooltip hangs down from its top edge, or grows up from its
+-- bottom edge when hanging down would run past the screen's bottom. Above or
+-- below it is centered, or lined up with the bar's edge near a screen side.
 XP.TIP_POINTS = {
     left = { "TOPRIGHT", "TOPLEFT", -1, 0 },
     right = { "TOPLEFT", "TOPRIGHT", 1, 0 },
     above = { "BOTTOM", "TOP", 0, 1 },
     below = { "TOP", "BOTTOM", 0, -1 },
+    leftUp = { "BOTTOMRIGHT", "BOTTOMLEFT", -1, 0 },
+    rightUp = { "BOTTOMLEFT", "BOTTOMRIGHT", 1, 0 },
+    aboveLeft = { "BOTTOMLEFT", "TOPLEFT", 0, 1 },
+    aboveRight = { "BOTTOMRIGHT", "TOPRIGHT", 0, 1 },
+    belowLeft = { "TOPLEFT", "BOTTOMLEFT", 0, -1 },
+    belowRight = { "TOPRIGHT", "BOTTOMRIGHT", 0, -1 },
 }
 
-function XP.PlaceTip(frame, side)
-    local p = XP.TIP_POINTS[XP.TipSide(frame, side)] or XP.TIP_POINTS.left
-    GameTooltip:SetOwner(frame, "ANCHOR_NONE")
+local function plainNumber(v) return type(v) == "number" and not secret(v) and v or nil end
+
+-- The bar's edges and the tooltip's size in UIParent units, or nil when any of
+-- them can't be read (not laid out yet, or secret).
+local function tipRoom(frame, tip)
+    local cx, cy = frame:GetCenter()
+    cx, cy = plainNumber(cx), plainNumber(cy)
+    local w, h = plainNumber(frame:GetWidth()), plainNumber(frame:GetHeight())
+    local tw, th = plainNumber(tip:GetWidth()), plainNumber(tip:GetHeight())
+    local ui = plainNumber(UIParent:GetEffectiveScale())
+    local fs, ts = plainNumber(frame:GetEffectiveScale()), plainNumber(tip:GetEffectiveScale())
+    if not (cx and cy and w and h and tw and th and ui and fs and ts) or ui <= 0 or th <= 0 then return nil end
+    local s, t = fs / ui, ts / ui
+    return {
+        left = (cx - w / 2) * s, right = (cx + w / 2) * s,
+        bottom = (cy - h / 2) * s, top = (cy + h / 2) * s,
+        w = tw * t, h = th * t, gap = XP.TIP_GAP * s,
+        sw = UIParent:GetWidth(), sh = UIParent:GetHeight(),
+    }
+end
+
+-- The anchor that keeps the tooltip on screen: the side that has no room flips
+-- to the other one when that one has more, and the free edge picks the corner.
+function XP.TipPoint(frame, side, tip)
+    side = XP.TipSide(frame, side)
+    local r = tip and tipRoom(frame, tip)
+    if not r then return side end
+    local over, under = r.sh - r.top - r.gap, r.bottom - r.gap
+    local leftRoom, rightRoom = r.left - r.gap, r.sw - r.right - r.gap
+    if side == "below" and under < r.h and over > under then side = "above"
+    elseif side == "above" and over < r.h and under > over then side = "below"
+    elseif side == "left" and leftRoom < r.w and rightRoom > leftRoom then side = "right"
+    elseif side == "right" and rightRoom < r.w and leftRoom > rightRoom then side = "left" end
+    if side == "left" or side == "right" then
+        if r.top - r.h < 0 and r.bottom + r.h <= r.sh then return side .. "Up" end
+        return side
+    end
+    local mid = (r.left + r.right) / 2
+    if mid - r.w / 2 < 0 then return side .. "Left" end
+    if mid + r.w / 2 > r.sw then return side .. "Right" end
+    return side
+end
+
+-- Anchors the tooltip by the bar. Run once filled and shown as well, since
+-- only then is its size known.
+function XP.AnchorTip(frame, side)
+    local p = XP.TIP_POINTS[XP.TipPoint(frame, side, GameTooltip)] or XP.TIP_POINTS.left
     GameTooltip:ClearAllPoints()
     GameTooltip:SetPoint(p[1], frame, p[2], p[3] * XP.TIP_GAP, p[4] * XP.TIP_GAP)
+end
+
+function XP.PlaceTip(frame, side)
+    GameTooltip:SetOwner(frame, "ANCHOR_NONE")
+    XP.AnchorTip(frame, side)
 end
 
 -- ---------------------------------------------------------------------
@@ -684,6 +743,7 @@ function Rep.Build(mod)
             BreakUpLargeNumbers(d.max), math.floor(d.value / d.max * 100)))
         Tips.Flush(GameTooltip)
         GameTooltip:Show()
+        XP.AnchorTip(self, Rep.tipSide)
     end)
     f:SetScript("OnLeave", function() GameTooltip:Hide() end)
     Rep.grip = ns.Panel.BarGrip(f, function(w, h)
