@@ -1,8 +1,9 @@
 -- Mailbox Inbox page: search and filter chips over the letter list (sender, subject,
 -- gold or items, days left, a tick), the selected letter on the right (its text, auction
 -- mail shown as a receipt, items to take one by one), Collect all under the list (only
--- the ticked letters while any are ticked), and the letter's Take, Reply, Return and
--- Delete under it. Shift-click on a letter takes all of it, as in the game's inbox.
+-- the ticked letters while any are ticked, only the sold auctions while Shift is held),
+-- and the letter's Take, Reply, Return and Delete under it. Shift-click on a letter
+-- takes all of it, as in the game's inbox.
 --
 -- Everything goes through the game's mail functions, one command at a time, since the
 -- client refuses a second while one is pending (C_Mail.IsCommandPending). Collect all
@@ -246,6 +247,24 @@ function Inbox.AuctionSubject(subject)
         if item and item ~= "" then return item, p[2] end
     end
     return nil
+end
+
+-- A sold auction whose gold is here to take: its invoice says "seller" (a
+-- "seller_temp_invoice" letter's gold is still on its way), or, with no invoice, an
+-- auction house letter with the client's sold subject.
+function Inbox.Sold(l)
+    if not (Inbox.Tickable(l) and l.money > 0 and l.ah) then return false end
+    if l.invoice then return l.invoice.type == "seller" end
+    local _, kind = Inbox.AuctionSubject(l.subject)
+    return kind == L["Sold"]
+end
+
+-- Shift held turns Collect all into Collect sold, by click or by key. Not while the
+-- search box has the keyboard, where Shift is typing.
+function Inbox.SoldOnly()
+    local box = Inbox.list and Inbox.list.search
+    if box and box:HasFocus() then return false end
+    return type(IsShiftKeyDown) == "function" and call(IsShiftKeyDown) == true
 end
 
 -- The list
@@ -714,7 +733,8 @@ local function skipSlot(i, a)
     return call(HasInboxItem, i, a) ~= true
 end
 
--- Collecting ticked letters only: where each one is now.
+-- When a run takes only some letters (the ticked ones, or the sold ones), where each
+-- of them is now.
 local function tickedSpots()
     if not S.only then return nil end
     local spots = {}
@@ -722,7 +742,7 @@ local function tickedSpots()
     return spots
 end
 
--- A ticked letter about to be emptied leaves the run's list, so an identical letter
+-- A listed letter about to be emptied leaves the run's list, so an identical letter
 -- moving up into its spot isn't taken too.
 local function emptying(i, after)
     if not S.only or after then return end
@@ -752,15 +772,28 @@ local function freeSlots()
     return C_Container and tonumber(call(C_Container.CalculateTotalNumberOfFreeBagSlots))
 end
 
-function Inbox.Collect()
+-- With sold set, it takes only the sold auctions, ticked or not. Their ticks go now, as
+-- they would in a ticked run, and ticks on other letters stay for the next press.
+function Inbox.Collect(sold)
     if S.collecting or pending() then return end
-    S.collecting, S.failed, S.left, S.full = true, {}, {}, false
-    -- With letters ticked, only those (copies: the ticks themselves stay as they are).
-    S.only = nil
-    if #S.ticked > 0 then
-        S.only = {}
-        for j, id in ipairs(S.ticked) do S.only[j] = { key = id.key, ends = id.ends, index = id.index } end
+    local only
+    if sold == true then
+        local letters = Inbox.Letters()
+        local tickOf, kept = pairIds(S.ticked, letters), {}
+        only = {}
+        for _, l in ipairs(letters) do
+            if Inbox.Sold(l) then only[#only + 1] = Inbox.Id(l)
+            elseif tickOf[l] then kept[#kept + 1] = S.ticked[tickOf[l]] end
+        end
+        if #only == 0 then return end
+        S.ticked = kept
+    elseif #S.ticked > 0 then
+        -- With letters ticked, only those (copies: the ticks themselves stay as they are).
+        only = {}
+        for j, id in ipairs(S.ticked) do only[j] = { key = id.key, ends = id.ends, index = id.index } end
     end
+    S.collecting, S.failed, S.left, S.full = true, {}, {}, false
+    S.only, S.sold = only, sold == true
     S.at = { letter = 1, slot = Inbox.SLOTS }
     S.count = call(GetInboxNumItems) or 0
     if C_Mail then call(C_Mail.SetOpeningAll, true) end
@@ -795,9 +828,10 @@ end
 
 function Inbox.StopCollecting()
     if not S.collecting then return end
-    -- The ticks left are the ticked letters not emptied (bags full, a refused take).
-    if S.only then S.ticked = S.only end
-    S.collecting, S.at, S.tried, S.only = false, nil, nil, nil
+    -- The ticks left are the ticked letters not emptied (bags full, a refused take). A
+    -- sold run leaves the ticks as they are.
+    if S.only and not S.sold then S.ticked = S.only end
+    S.collecting, S.at, S.tried, S.only, S.sold = false, nil, nil, nil, nil
     if C_Mail then call(C_Mail.SetOpeningAll, false) end
     Inbox.Render()
 end
@@ -859,19 +893,31 @@ function Inbox.PaintFooter(pane)
     local take = L["Take"]
     if asked("take") then take = L["Click again to pay"] elseif l and l.cod > 0 then take = string.format(L["Pay %s"], DUI.MoneyString(l.cod)) end
     local short = Inbox.Short(l)
-    local anyGold = false
-    for _, x in ipairs(read.letters or {}) do if (x.money > 0 or x.items > 0) and x.cod == 0 then anyGold = true end end
+    local anyGold, sold = false, 0
+    for _, x in ipairs(read.letters or {}) do
+        if (x.money > 0 or x.items > 0) and x.cod == 0 then anyGold = true end
+        if Inbox.Sold(x) then sold = sold + 1 end
+    end
     local delete = DELETE or L["Delete"]
     if asked("delete") then delete = L["Click again"] elseif l and not l.canDelete then delete = MAIL_RETURN or L["Return"] end
     -- Collect all under the list (whole inbox), and the selected letter's four buttons
-    -- sharing the width under the letter (five in one row overlapped).
+    -- sharing the width under the letter (five in one row overlapped). Shift held makes
+    -- Collect all take only the sold auctions, ticked letters or not.
     local ticks = #S.ticked
     if Inbox.list and Inbox.list.foot then
         local collect = ns.Game("OPEN_ALL_MAIL_BUTTON", L["Collect all"])
+        local shift = Inbox.SoldOnly()
+        S.shift = shift   -- what this paint showed, so only a change of Shift paints again
+        local none = ticks == 0 and not anyGold
         if S.collecting then collect = L["Collecting..."]
+        elseif shift then collect, none = string.format(L["Collect sold (%d)"], sold), sold == 0
         elseif ticks > 0 then collect = string.format(L["Collect ticked (%d)"], ticks) end
+        -- The hover tells about Shift only when Shift would do something: the button
+        -- can be pressed, there are sold auctions to take, and Shift isn't held yet.
+        local hint = not (shift or S.collecting or busy or none) and sold > 0
         Inbox.list.foot:Set({
-            { text = collect, primary = true, off = busy or (ticks == 0 and not anyGold), onClick = Inbox.Collect,
+            { text = collect, primary = true, off = busy or none, onClick = function() Inbox.Collect(Inbox.SoldOnly()) end,
+              tip = hint and function() DUI.Tips.Text(L["Shift for sold only"]) end or nil,
               key = Inbox.KeyName() },
         })
     end
@@ -976,6 +1022,14 @@ function Inbox.Build(page)
     DUI.RegisterEvent("MAIL_SUCCESS", function() if list:IsVisible() then Inbox.PaintFooter() end end)
     DUI.RegisterEvent("MAIL_FAILED", function(_, itemID) failed(itemID); if list:IsVisible() then Inbox.PaintFooter() end end)
     DUI.RegisterEvent("MAIL_OPEN_ALL_CANCELED", function() Inbox.StopCollecting() end)
+    -- Shift pressed or let go repaints Collect all as Collect sold and back, and with
+    -- the mouse on it, its hover goes or comes back to match. Ctrl and Alt, or Shift
+    -- while the search box has the keyboard, change nothing on show, so they don't.
+    DUI.RegisterEvent("MODIFIER_STATE_CHANGED", function()
+        if not list:IsVisible() or Inbox.SoldOnly() == S.shift then return end
+        Inbox.PaintFooter()
+        list.foot:Hover(1)
+    end)
     DUI.RegisterEvent("MAIL_CLOSED", function() Inbox.StopCollecting(); S.picked, Inbox.read, S.ticked = nil, nil, {} end)
 end
 

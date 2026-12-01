@@ -7296,4 +7296,7 @@ L["Expired"] = "Abgelaufen"
 L["Canceled"] = "Abgebrochen"
 L["Won"] = "Gewonnen"
 L["Outbid"] = "Überboten"
+-- Mailbox: Shift on Collect all takes only the sold auctions (machine draft, not yet checked by a native speaker).
+L["Collect sold (%d)"] = "Verkaufte abholen (%d)"
+L["Shift for sold only"] = "Umschalt: nur Verkauftes"
 end)

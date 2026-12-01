@@ -1739,6 +1739,18 @@ function Parts.Tone(b, tone)
     DUI.Widgets.ButtonInk(b, c)
 end
 
+-- spec.tip() adds DUI.Tips rows for a hover (what it does, a second action on
+-- right-click, why it's off), drawn again on each hover so a cost stays current.
+local function showTip(b)
+    local spec = b.spec
+    if not (spec and spec.tip and GameTooltip) then return end
+    GameTooltip:SetOwner(b, "ANCHOR_TOP")
+    DUI.Tips.Clear()
+    spec.tip()
+    DUI.Tips.Flush(GameTooltip)
+    GameTooltip:Show()
+end
+
 local function button(foot, i)
     local b = foot.buttons[i]
     if b then return b end
@@ -1747,17 +1759,7 @@ local function button(foot, i)
     -- An off button still hovers, so its tip can say why it's off (the game's
     -- Create button does).
     b:SetMotionScriptsWhileDisabled(true)
-    -- spec.tip() adds DUI.Tips rows for a hover (what it does, a second action on
-    -- right-click, why it's off), drawn again on each hover so a cost stays current.
-    b:HookScript("OnEnter", function(self)
-        local spec = self.spec
-        if not (spec and spec.tip and GameTooltip) then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        DUI.Tips.Clear()
-        spec.tip()
-        DUI.Tips.Flush(GameTooltip)
-        GameTooltip:Show()
-    end)
+    b:HookScript("OnEnter", showTip)
     b:HookScript("OnLeave", function(self)
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
@@ -1873,6 +1875,16 @@ function Footer:Beside(b, dir)
     for i, x in ipairs(order) do
         if x == b then return order[i + dir] end
     end
+end
+
+-- Draw the hover of button i again while the mouse is on it, after Set gave the
+-- button a new tip or took it away (a modifier key changing what it does). The
+-- old hover goes, and the new one shows if the button has a tip now.
+function Footer:Hover(i)
+    local b = self.buttons[i or 1]
+    if not (b and b:IsShown() and b:IsMouseOver() and GameTooltip) then return end
+    if GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+    showTip(b)
 end
 
 -- Press a footer button from the keyboard (Enter or Space), with a bump.

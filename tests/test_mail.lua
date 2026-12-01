@@ -1267,6 +1267,238 @@ T.test("inbox: of identical letters only the ticked one is taken", function()
     T.eq(#ns.Inbox.state.ticked, 0, "a second click unticks")
 end)
 
+-- ---------------------------------------------------------------------
+-- Shift on Collect all: the sold auctions only
+-- ---------------------------------------------------------------------
+
+local function sold(item, gold)
+    return { sender = "Alliance Auction House", subject = "Auction successful: " .. item, money = gold,
+        invoice = { type = "seller", item = item, bid = gold, count = 1 } }
+end
+-- An auction house letter the client gave no invoice for: its subject says sold.
+local function soldNoInvoice(item, gold)
+    return { sender = "Alliance Auction House", subject = "Auction successful: " .. item, money = gold, canReply = false }
+end
+local function mixedBox()
+    return {
+        sold("Heavy Leather (20)", 48500),
+        expired(1),
+        { sender = "Alliance Auction House", subject = "Auction won: Linen Cloth (20)", items = { { name = "Linen Cloth", itemID = 2589, count = 20 } },
+          invoice = { type = "buyer", item = "Linen Cloth", bid = 200, count = 20 } },
+        { sender = "Brannoc Ironhide", subject = "Ore money", money = 15000 },
+        { sender = "Alliance Auction House", subject = "Auction successful: Silk Cloth (20)",
+          invoice = { type = "seller_temp_invoice", item = "Silk Cloth", bid = 9000, count = 20 } },
+        soldNoInvoice("Wool Cloth (20)", 3000),
+    }
+end
+local function shift(on)
+    stub.shift = on or nil
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", on and 1 or 0)
+    frame(2)
+end
+
+T.test("inbox: Shift on Collect all takes only the sold auctions' gold, the rest stays", function()
+    local ns = load({ money = 0, letters = mixedBox() })
+    MW.Open()
+    frame(20)
+    T.truthy(button(ns, "Collect all"), "Collect all without Shift")
+    shift(true)
+    local b = button(ns, "Collect sold (2)")
+    T.truthy(b, "Shift held: the sold letters counted, the one with gold on its way left out")
+    T.falsy(b.spec.off)
+    press(ns, "Collect sold")
+    shift(false)
+    settle()
+    T.eq(GetMoney(), 48500 + 3000, "both sales' gold, with or without an invoice")
+    T.eq(#MW.Bags(), 0, "no items taken")
+    local left = {}
+    for _, l in ipairs(MW.Inbox()) do left[#left + 1] = l.subject end
+    table.sort(left)
+    T.eq(table.concat(left, " | "), "Auction expired: Linen Cloth (20) | Auction successful: Silk Cloth (20) | Auction won: Linen Cloth (20) | Ore money",
+        "expired, won, the player's letter and the sale still on its way stay")
+    T.falsy(ns.Inbox.state.collecting, "done")
+    T.eq(#ns.Inbox.state.ticked, 0, "no ticks left behind")
+    T.truthy(button(ns, "Collect all"), "Shift let go: back to Collect all")
+    T.eq(#MW.Calls("Refused"), 0, "never two commands at once")
+
+    -- Without Shift, Collect all takes the rest as before.
+    press(ns, "Collect all")
+    settle()
+    T.eq(GetMoney(), 48500 + 3000 + 15000, "the player's gold too")
+    T.eq(#MW.Bags(), 2, "the expired and the won cloth")
+end)
+
+T.test("inbox: with no sold letters, Collect sold is greyed out while Shift is held", function()
+    local ns = load({ money = 0, letters = { expired(1), { sender = "Brannoc Ironhide", subject = "Ore money", money = 15000 } } })
+    MW.Open()
+    frame(20)
+    shift(true)
+    local b = button(ns, "Collect sold (0)")
+    T.truthy(b, "the label says none")
+    T.truthy(b.spec.off, "and it's off")
+    press(ns, "Collect sold")
+    settle()
+    T.eq(GetMoney(), 0, "nothing taken")
+    T.falsy(ns.Inbox.state.collecting)
+    shift(false)
+    b = button(ns, "Collect all")
+    T.truthy(b and not b.spec.off, "Shift let go: Collect all, on")
+end)
+
+T.test("inbox: Shift while typing in the search box leaves Collect all as it is", function()
+    local ns = load({ money = 0, letters = mixedBox() })
+    MW.Open()
+    frame(20)
+    ns.Inbox.list.search:SetFocus()
+    shift(true)
+    T.truthy(button(ns, "Collect all"), "Shift is typing there")
+    ns.Inbox.list.search:ClearFocus()
+    shift(true)
+    T.truthy(button(ns, "Collect sold (2)"))
+    shift(false)
+end)
+
+-- The hover sits above the button like every footer's, and goes while Shift
+-- is held: the button says it then.
+T.test("inbox: Collect all's hover says what Shift does until Shift is held", function()
+    local ns = load({ money = 0, letters = mixedBox() })
+    MW.Open()
+    frame(20)
+    local tip = { lines = {} }
+    function tip:SetOwner(owner, anchor) self.owner, self.anchor, self.lines, self.shown = owner, anchor, {}, false end
+    function tip:AddLine(text) self.lines[#self.lines + 1] = text end
+    function tip:AddDoubleLine(a) self.lines[#self.lines + 1] = a end
+    function tip:Show() self.shown = true end
+    function tip:Hide() self.shown, self.owner = false, nil end
+    function tip:IsOwned(f) return self.owner == f end
+    local was = _G.GameTooltip
+    _G.GameTooltip = tip
+    local b = button(ns, "Collect all")
+    b.__over = true
+    b:GetScript("OnEnter")(b)
+    T.truthy(tip.shown, "a hover")
+    T.eq(tip.anchor, "ANCHOR_TOP", "above the button, as on every footer")
+    T.eq(table.concat(tip.lines, " "), "Shift for sold only")
+    shift(true)
+    T.falsy(tip.shown, "Shift held with the mouse on it: the hover goes")
+    T.falsy(button(ns, "Collect sold").spec.tip, "and none on the next hover")
+    shift(false)
+    T.truthy(tip.shown and tip:IsOwned(b), "Shift let go: it comes back")
+    T.eq(table.concat(tip.lines, " "), "Shift for sold only")
+    b.__over = nil
+    _G.GameTooltip = was
+end)
+
+-- The hint is there only when Shift would do something with the button.
+T.test("inbox: the Shift hint goes with no sold letters, nothing to take, or a run going", function()
+    local ns = load({ money = 0, letters = { expired(1), { sender = "Brannoc Ironhide", subject = "Ore money", money = 15000 } } })
+    MW.Open()
+    frame(20)
+    T.falsy(button(ns, "Collect all").spec.tip, "no sold letters: Shift would do nothing")
+    ns = load({ money = 0, letters = mixedBox() })
+    MW.Open()
+    frame(20)
+    T.truthy(button(ns, "Collect all").spec.tip, "sold letters: the hint")
+    press(ns, "Collect all")
+    local b = button(ns, "Collecting")
+    T.truthy(b, "a run going")
+    T.falsy(b.spec.tip, "and no hint while it runs")
+    settle()
+    b = button(ns, "Collect all")
+    T.truthy(b.spec.off, "all taken: off")
+    T.falsy(b.spec.tip, "and no hint")
+end)
+
+-- Only Shift changes the button: Ctrl and Alt, or Shift while typing in the search
+-- box, leave the footer as it is.
+T.test("inbox: Ctrl, Alt and Shift in the search box don't repaint Collect all", function()
+    local ns = load({ money = 0, letters = mixedBox() })
+    MW.Open()
+    frame(20)
+    local paints, paint = 0, ns.Inbox.PaintFooter
+    ns.Inbox.PaintFooter = function(...) paints = paints + 1; return paint(...) end
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LCTRL", 1)
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LALT", 1)
+    T.eq(paints, 0, "Ctrl and Alt: nothing")
+    ns.Inbox.list.search:SetFocus()
+    shift(true)
+    shift(false)
+    T.eq(paints, 0, "Shift while typing: nothing")
+    ns.Inbox.list.search:ClearFocus()
+    shift(true)
+    T.eq(paints, 1, "Shift: one repaint")
+    T.truthy(button(ns, "Collect sold (2)"))
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LCTRL", 1)
+    T.eq(paints, 1, "Ctrl with Shift held: nothing")
+    shift(false)
+    T.eq(paints, 2, "Shift let go: one more")
+    ns.Inbox.PaintFooter = paint
+end)
+
+-- Sold wins over the ticks while Shift is held: the sold letters go, ticked or not,
+-- and the ticks on other letters stay for the next press.
+T.test("inbox: Shift collects the sold letters even with others ticked; those ticks stay", function()
+    local ns = load({ money = 0, letters = mixedBox() })
+    DaylightUI:Set("Mailbox", "ticks", true)
+    MW.Open()
+    frame(20)
+    tick(lines(ns)[1])   -- a sold letter
+    tick(lines(ns)[4])   -- the player's gold
+    frame(2)
+    T.truthy(button(ns, "Collect ticked (2)"))
+    shift(true)
+    press(ns, "Collect sold (2)")
+    shift(false)
+    settle()
+    T.eq(GetMoney(), 48500 + 3000, "both sales, not the ticked player letter")
+    T.eq(#ns.Inbox.state.ticked, 1, "the sold letter's tick went with it")
+    T.truthy(button(ns, "Collect ticked (1)"), "the player letter is still ticked")
+    press(ns, "Collect ticked (1)")
+    settle()
+    T.eq(GetMoney(), 48500 + 3000 + 15000)
+    T.eq(#MW.Bags(), 0, "nothing else taken")
+end)
+
+-- A sold letter whose gold is refused is left in the run's list. That list never
+-- becomes ticks.
+T.test("inbox: a sold letter the client refuses doesn't turn into a tick", function()
+    local ns = load({ money = 0, letters = { sold("Heavy Leather (20)", 48500), expired(1), sold("Wool Cloth (20)", 3000) } })
+    DaylightUI:Set("Mailbox", "ticks", true)
+    MW.Open()
+    frame(20)
+    local was = _G.TakeInboxMoney
+    _G.TakeInboxMoney = function(i)
+        if MW.Inbox()[i].subject:find("Heavy", 1, true) then stub.FireEvent("MAIL_FAILED"); return end
+        was(i)
+    end
+    shift(true)
+    press(ns, "Collect sold (2)")
+    shift(false)
+    settle()
+    _G.TakeInboxMoney = was
+    T.falsy(ns.Inbox.state.collecting, "done")
+    T.eq(GetMoney(), 3000, "the other sale's gold")
+    T.eq(#ns.Inbox.state.ticked, 0, "no ticks made")
+    T.truthy(button(ns, "Collect all"))
+end)
+
+T.test("inbox: Shift with the dialogue key collects the sold letters only", function()
+    local ns = load({ money = 0, letters = mixedBox() })
+    MW.Open()
+    frame(20)
+    local k = ns.Window.frame.keys
+    shift(true)
+    T.truthy(stub.Text(button(ns, "Collect sold (2)").text):find("Space", 1, true), "the key hint stays")
+    k:GetScript("OnKeyDown")(k, "SPACE")
+    T.eq(k:GetPropagateKeyboardInput(), false)
+    k:GetScript("OnKeyUp")(k, "SPACE")
+    shift(false)
+    settle()
+    T.eq(GetMoney(), 48500 + 3000, "the sales only")
+    T.eq(#MW.Bags(), 0)
+    T.eq(#MW.Inbox(), 4)
+end)
+
 -- Longer words (Spanish, German): each letter 14 px instead of the stub's 7 (per = 5 for short ones).
 local function wide(spec, per)
     local keep = stub.measure

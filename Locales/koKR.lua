@@ -4967,4 +4967,7 @@ L["Canceled"] = "취소됨"
 L["Won"] = "낙찰됨"
 L["Outbid"] = "상회 입찰"
 L["Its player windows, buttons, Compendium, contribute box and dialogs."] = "플레이어 창, 버튼, 개요서, 기여 창과 대화 상자."
+-- Mailbox: Shift on Collect all takes only the sold auctions (machine draft, not yet checked by a native speaker).
+L["Collect sold (%d)"] = "판매 대금 받기 (%d)"
+L["Shift for sold only"] = "Shift: 판매된 것만"
 end)
