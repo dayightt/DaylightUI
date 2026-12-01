@@ -1283,6 +1283,8 @@ function Widget:SetWordWrap(on) self.__wordWrap = on and true or false end
 function Widget:CanWordWrap() return self.__wordWrap ~= false end
 function Widget:SetMaxLines(n) self.__maxLines = n end
 function Widget:GetMaxLines() return self.__maxLines or 0 end
+function Widget:SetTextScale(s) self.__textScale = s end
+function Widget:GetTextScale() return self.__textScale or 1 end
 function Widget:SetFormattedText(fmt, ...)
     local args = { ... }
     for i = 1, select("#", ...) do args[i] = stub.Plain(args[i]) end
