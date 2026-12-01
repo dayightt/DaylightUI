@@ -4419,6 +4419,11 @@ function stub.Reset()
     stub.ResetTimers()
     stub.chat, stub.errors, stub.modifiedClicks = {}, {}, {}
     stub.units, stub.loadedAddOns, stub.unknownEvents = {}, {}, {}
+    -- The client's check of an event name, the same one RegisterEvent makes.
+    _G.C_EventUtils = { IsEventValid = function(e)
+        if type(e) ~= "string" or stub.unknownEvents[e] then return false end
+        return stub.docEvents == nil or stub.docEvents[e] == true
+    end }
     stub.spells = {}
     stub.keyDownCVar = nil
     stub.inWorldUI, stub.bubbles = true, nil
