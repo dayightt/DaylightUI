@@ -121,7 +121,8 @@ Items.DOT_GLOW_ALPHA = 0.3
 Items.DOT_PX = 6            -- new-item dot, centered on the slot's top left corner
 Items.DONE_SIZE = 11         -- check on a quest item no quest needs, px
 Items.KEEP_PX = 2           -- line under a kept slot (Keep.lua)
-Items.LOCK_ATLAS = "QuestSharing-Padlock"   -- the game's own padlock (from its action button level lock)
+Items.LOCK_ART = "ui-lock.png"   -- white, so the accent shows at its own brightness
+Items.LOCK_SHADE = 0.85         -- the black outline behind it, so it reads on light icon art
 Items.LEVEL_SIZE = Style.SIZE.tiny   -- gear item level, bottom left (same size as the character window's)
 Items.COOLDOWN_SIZE = Style.SIZE.body   -- the game's countdown text ("37m"), fits the smallest slot
 -- The game's art has its own fixed size, drawn for a 37 px slot. It never follows
@@ -576,9 +577,15 @@ function Items.Dress(btn)
     -- Locked item (never sold or disenchanted): a small padlock top right, with the
     -- set mark next to it.
     p.lock = btn:CreateTexture(nil, "OVERLAY", nil, 4)
-    p.lock:SetAtlas(Items.LOCK_ATLAS)
-    p.lock:SetDesaturated(true)
+    p.lock:SetTexture(DUI.MEDIA .. Items.LOCK_ART)
     p.lock:Hide()
+    -- The game's padlock art came out near black once tinted with a dark accent,
+    -- and a light one vanished on pale icons: a white lock in the accent over a
+    -- black copy one pixel bigger reads on any icon.
+    p.lockShade = btn:CreateTexture(nil, "OVERLAY", nil, 3)
+    p.lockShade:SetTexture(DUI.MEDIA .. Items.LOCK_ART)
+    p.lockShade:SetVertexColor(0, 0, 0, Items.LOCK_SHADE)
+    p.lockShade:Hide()
     -- A quest item no quest needs any more (QuestNeed.lua): a small check bottom left.
     p.done = btn:CreateTexture(nil, "OVERLAY", nil, 4)
     p.done:SetTexture(DUI.MEDIA .. "ui-check.png")
@@ -765,6 +772,10 @@ function Items.Place(btn)
     p.lock:ClearAllPoints()
     p.lock:SetSize(k, k)
     p.lock:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -T, -T)
+    local edge = Pixel.Px(btn, 1)
+    p.lockShade:ClearAllPoints()
+    p.lockShade:SetPoint("TOPLEFT", p.lock, "TOPLEFT", -edge, edge)
+    p.lockShade:SetPoint("BOTTOMRIGHT", p.lock, "BOTTOMRIGHT", edge, -edge)
     local dot = Pixel.Art(btn, Items.DOT_PX)
     p.newDot:ClearAllPoints()
     p.newDot:SetSize(dot, dot)
@@ -1309,8 +1320,12 @@ function Items.Details(btn, info, bag, slot)
     end
     if locked ~= p.lock:IsShown() then
         p.lock:SetShown(locked)
+        p.lockShade:SetShown(locked)
         -- Fade the lock in when it's newly set (not on a slot's first fill).
-        if locked and p.lockSeen and btn:IsVisible() and DUI.Motion then DUI.Motion.Fade(p.lock, 0, 1, DUI.Motion.FAST) end
+        if locked and p.lockSeen and btn:IsVisible() and DUI.Motion then
+            DUI.Motion.Fade(p.lock, 0, 1, DUI.Motion.FAST)
+            DUI.Motion.Fade(p.lockShade, 0, 1, DUI.Motion.FAST)
+        end
     end
     p.lockSeen = true
     local keptSlot = ns.Keep.Offered(btn, bag, slot) and ns.Keep.At(bag, slot) ~= nil
