@@ -17,6 +17,7 @@ DUI.PatchNotes = {
         { "Group finder", "Players listed alone no longer show a damage icon by their name when they listed as something else" },
         { "Auction House", "Tooltip prices no longer go back to an older price when a full scan ends after you checked an item on Buy or Sell" },
         { "Auction House", "My auctions names a sold item no longer in your bags and shows its icon, instead of \"Item 1234\" and an empty square" },
+        { "Auction House", "The Auction House no longer stutters when many items load at once, as in a busy city" },
         { "Mailbox", "After Okay on the game's \"send to a stranger?\" question, the letter clears and says it was sent, so the same gold isn't sent twice" },
     } },
     { version = "2.5.4", date = "2026-11-30", summary = "Friendly plates just for your group, Auctionator prices for profession profit, Pawn works again, and lots of fixes.", new = {

@@ -287,15 +287,16 @@ end
 -- then merged pairwise a budget a frame. Until a build is done the last
 -- complete index serves. It's rebuilt when the ruleset knows a different
 -- number of items. Only names the game already holds go in; one it hadn't
--- loaded is added when it arrives (its item event), never by asking for it or
+-- loaded is added after it arrives (its item event), never by asking for it or
 -- building again: asking for thousands of names made the game itself stall
 -- while typing.
-local index = { rkey = nil, n = -1, entries = {}, missing = {}, builtAt = 0 }
+local index = { rkey = nil, n = -1, entries = {}, missing = {}, arrived = {}, builtAt = 0, merges = 0 }
 BP.nameIndex = index
 local build
 BP.MERGE_BUDGET = 8000
 BP.CONTAINS_LOOKED = 2000
 BP.INDEX_SLICE = 100      -- names looked up a frame while building: each unknown one is a load for the game
+BP.INSERT_MOST = 16       -- arrived names put in one by one; more go in with one merge
 
 local function byLower(a, b) return a[1] < b[1] end
 
@@ -310,28 +311,36 @@ local function merge(a, b)
     return out
 end
 
+-- Only names the game already holds: asking for one it doesn't makes it load
+-- the item, and thousands of those stall the game while the player types.
+local function heldName(id)
+    local cached = C_Item and C_Item.IsItemDataCachedByID
+    if cached and not cached(id) then return nil end
+    return ns.Items.Name(id)
+end
+
 local function buildStep(job)
     if build ~= job then return end
     local keys = job.keys
     if job.pos <= #keys then
         local chunk = {}
-        local last = math.min(job.pos + BP.INDEX_SLICE - 1, #keys)
-        local cached = C_Item and C_Item.IsItemDataCachedByID
-        for k = job.pos, last do
+        local last, stop, k = math.min(job.pos + BP.INDEX_SLICE - 1, #keys), ns.Game.Deadline(), job.pos
+        while k <= last do
             local id = ns.Items.ID(keys[k])
-            -- only names the game already holds: asking for one it doesn't makes it load
-            -- the item, and thousands of those stall the game while the player types
-            local name = id and (not cached or cached(id)) and ns.Items.Name(id) or nil
+            local name = id and heldName(id)
             if name then chunk[#chunk + 1] = { string.lower(name), name, id }
             elseif id then job.missing[id] = true end
+            k = k + 1
+            if ns.Game.Late(stop) then break end
         end
-        job.pos = last + 1
+        job.pos = k
         table.sort(chunk, byLower)
         job.runs[#job.runs + 1] = chunk
     elseif #job.runs > 1 then
-        local done, nextRuns, r, k = 0, {}, job.runs, 1
+        local done, nextRuns, r, k, stop = 0, {}, job.runs, 1, ns.Game.Deadline()
         while k <= #r do
-            if done >= BP.MERGE_BUDGET or k == #r then
+            -- MERGE_BUDGET names or the frame's time, whichever comes first, a pair at least
+            if done >= BP.MERGE_BUDGET or k == #r or (done > 0 and ns.Game.Late(stop)) then
                 for m = k, #r do nextRuns[#nextRuns + 1] = r[m] end
                 break
             end
@@ -348,6 +357,12 @@ local function buildStep(job)
         index.rkey, index.entries, index.n, index.missing = job.rkey, out, job.n, job.missing
         index.builtAt = GetTime()
         build = nil
+        -- names that arrived after their slice was read go in with the next arrivals
+        for _, id in ipairs(job.late) do
+            index.missing[id] = true
+            index.arrived[id] = true
+            index.pending = true
+        end
         if page and page.complete and page.box:HasFocus() then page.complete:Refresh() end
         return
     end
@@ -365,25 +380,88 @@ local function ensureIndex(rkey)
     for key in pairs(items or {}) do
         if not string.find(key, ":", 1, true) then keys[#keys + 1] = key end
     end
-    local job = { rkey = rkey, keys = keys, pos = 1, runs = {}, missing = {}, n = n }
+    local job = { rkey = rkey, keys = keys, pos = 1, runs = {}, missing = {}, late = {}, n = n }
     build = job
     C_Timer.After(0, function() buildStep(job) end)
 end
 
--- A name the index was missing, now loaded: put in its sorted place.
+-- The build running now, nil when none (the tests watch it).
+function BP.IndexBuilding() return build end
+
+-- An item the index was missing has loaded. It's only noted here: putting each
+-- name in its sorted place shifted up to 30,000 entries, and a capital or a
+-- big browse sends hundreds of these events a second. They all go in together
+-- when the index is next read (mergeArrived).
 function BP.IndexLearn(itemID)
-    if not index.missing[itemID] then return end
-    local name = ns.Items.Name(itemID)
-    if not name then return end
-    index.missing[itemID] = nil
+    if index.missing[itemID] then
+        index.arrived[itemID] = true
+        index.pending = true
+    end
+    -- a build still reading noted it missing already, and hands that list over
+    if build and build.missing[itemID] then
+        build.missing[itemID] = nil
+        build.late[#build.late + 1] = itemID
+    end
+end
+
+-- The names that arrived since the last read go into the index in one go:
+-- sorted as a small batch, then a few put in their places, or many merged in
+-- one pass. A name already in is left out, as a build leaves it out (the one
+-- already there stays). One the game no longer holds stays missing.
+local function mergeArrived()
+    if not index.pending then return end
+    index.pending = false
+    local batch = {}
+    for id in pairs(index.arrived) do
+        index.arrived[id] = nil   -- clearing a field while walking the table is allowed
+        local name = index.missing[id] and heldName(id)
+        if name then
+            index.missing[id] = nil
+            batch[#batch + 1] = { string.lower(name), name, id }
+        end
+    end
+    if #batch == 0 then return end
+    table.sort(batch, byLower)
+    index.merges = index.merges + 1
+    local e = index.entries
+    if #batch <= BP.INSERT_MOST then
+        for _, ent in ipairs(batch) do
+            local lo, hi = 1, #e + 1
+            while lo < hi do
+                local mid = math.floor((lo + hi) / 2)
+                if e[mid][1] < ent[1] then lo = mid + 1 else hi = mid end
+            end
+            if not (e[lo] and e[lo][1] == ent[1]) then table.insert(e, lo, ent) end
+        end
+        return
+    end
+    local out, n, i, j, na, nb, last = {}, 0, 1, 1, #e, #batch, nil
+    while i <= na or j <= nb do
+        local ent
+        if j > nb or (i <= na and e[i][1] <= batch[j][1]) then
+            ent, i = e[i], i + 1
+        else
+            ent, j = batch[j], j + 1
+        end
+        if ent[1] ~= last then
+            n = n + 1
+            out[n] = ent
+            last = ent[1]
+        end
+    end
+    index.entries = out
+end
+
+-- The itemID of a name (any case) the index holds, or nil.
+function BP.IndexFind(name)
+    mergeArrived()
     local lower, e = string.lower(name), index.entries
     local lo, hi = 1, #e + 1
     while lo < hi do
         local mid = math.floor((lo + hi) / 2)
         if e[mid][1] < lower then lo = mid + 1 else hi = mid end
     end
-    if e[lo] and e[lo][1] == lower then return end
-    table.insert(e, lo, { lower, name, itemID })
+    return e[lo] and e[lo][1] == lower and e[lo][3] or nil
 end
 
 -- W.Complete's suggest: names that start with what's typed, then names that
@@ -396,6 +474,7 @@ function BP.Suggest(text)
     if not rkey then return nil end
     ensureIndex(rkey)
     if index.rkey ~= rkey then return nil end
+    mergeArrived()
     local e = index.entries
     local lo, hi = 1, #e + 1
     while lo < hi do

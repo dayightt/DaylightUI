@@ -141,12 +141,7 @@ end
 local function idOfName(itemName)
     local id = ns.Items.IDByName(itemName)
     if id then return id end
-    local index = ns.BuyPage and ns.BuyPage.nameIndex
-    local lower = itemName:lower()
-    for _, e in ipairs(index and index.entries or {}) do
-        if e[1] == lower then return e[3] end
-    end
-    return nil
+    return ns.BuyPage and ns.BuyPage.IndexFind(itemName) or nil
 end
 
 -- What each bundle costs at its last seen price, the cheapest total on the

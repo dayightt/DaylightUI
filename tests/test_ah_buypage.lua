@@ -844,6 +844,128 @@ T.test("ah buy page: suggestions never make the game load names, and learn them 
     quiet()
 end)
 
+-- The suggestions' index as { lower name, name, itemID } lines, in order.
+local function indexLines(BP)
+    local out = {}
+    for i, e in ipairs(BP.nameIndex.entries) do out[i] = e[1] .. "|" .. e[2] .. "|" .. tostring(e[3]) end
+    return out
+end
+
+-- A capital or a big browse sends hundreds of item events a second: each name
+-- the index missed is only noted, and they all go in together the next time
+-- the box needs them, ending exactly as a fresh build of the same names.
+T.test("ah buy page: a storm of arriving names joins the suggestions in one merge, as a fresh build would", function()
+    local FIRST, N, DUP, LAST = 40000, 600, 40999, 41000
+    local items = { [DUP] = { name = "BOLT OF RUNECLOTH" }, [LAST] = { name = "Zzz Last" } }
+    for i = 1, N do
+        items[FIRST + i] = { name = string.format("Rune %04d %s", (i * 7919) % 10000, i % 2 == 0 and "Cloth" or "Hide") }
+    end
+    local A = load({ spec = { items = items } })
+    local BP = A.BuyPage
+    local storm = {}
+    A.Store.Record(RKEY, tostring(BOLT), 65000, 1, A.Game.Now())
+    for i = 1, N do
+        if i % 3 ~= 1 then   -- a third the game holds already
+            AHW.state.uncached[FIRST + i] = true
+            storm[#storm + 1] = FIRST + i
+        end
+        A.Store.Record(RKEY, tostring(FIRST + i), 100, 1, A.Game.Now())
+    end
+    AHW.state.uncached[DUP] = true
+    storm[#storm + 1] = DUP
+    A.Store.Record(RKEY, tostring(DUP), 100, 1, A.Game.Now())
+    BP.Suggest("rune")
+    AHW.Settle()
+    local idx = BP.nameIndex
+    local before, merges = #idx.entries, idx.merges or 0
+    for _, id in ipairs(storm) do AHW.Cache(id) end
+    T.eq(#idx.entries, before, "nothing moved while the names came")
+    local function suggested()
+        local out = {}
+        for _, s in ipairs(BP.Suggest("rune") or {}) do out[#out + 1] = s.insert end
+        return table.concat(out, ",")
+    end
+    local lazy = suggested()
+    T.eq(idx.merges, merges + 1, "one merge for every name that came")
+    T.eq(#idx.entries, before + #storm - 1, "each came once, the copy of a name already in left out")
+    local lines = indexLines(BP)
+    local bolts = 0
+    for _, line in ipairs(lines) do
+        if line:find("^bolt of runecloth|") then
+            bolts = bolts + 1
+            T.eq(line, "bolt of runecloth|Bolt of Runecloth|" .. BOLT, "the name already in stays")
+        end
+    end
+    T.eq(bolts, 1)
+    -- the same names built from scratch: one more item known starts a build
+    A.Store.Record(RKEY, tostring(LAST), 100, 1, A.Game.Now())
+    BP.Suggest("rune")
+    AHW.Settle()
+    local fresh = {}
+    for _, line in ipairs(indexLines(BP)) do
+        if not line:find("^zzz last|") and not line:find("^bolt of runecloth|") then fresh[#fresh + 1] = line end
+    end
+    local kept = {}
+    for _, line in ipairs(lines) do
+        if not line:find("^bolt of runecloth|") then kept[#kept + 1] = line end
+    end
+    T.eq(#kept, #fresh)
+    T.eq(table.concat(kept, "\n"), table.concat(fresh, "\n"), "the same names in the same order")
+    T.eq(suggested(), lazy, "the same suggestions")
+    quiet()
+end)
+
+-- A name that arrives while a build is still reading joins too: the build
+-- had already noted it missing, and the index it hands over keeps that list.
+T.test("ah buy page: a name that arrives while the suggestions are being built still joins them", function()
+    local LATE = 30001
+    local A = load({ auctions = (function()
+        local list = auctions()
+        list[#list + 1] = { itemID = LATE, name = "Runeweave Sash", count = 1, buyout = 500, cached = false }
+        return list
+    end)() })
+    A.Store.Record(RKEY, tostring(LATE), 500, 1, A.Game.Now())
+    A.BuyPage.Suggest("rune")   -- starts the build
+    AHW.Frame()                 -- its first slice reads the names: the sash isn't loaded
+    T.truthy(A.BuyPage.IndexBuilding(), "still building")
+    AHW.Cache(LATE)
+    AHW.Settle()
+    local out = {}
+    for _, s in ipairs(A.BuyPage.Suggest("rune") or {}) do out[#out + 1] = s.insert end
+    T.truthy(table.concat(out, ","):find("Runeweave Sash", 1, true), table.concat(out, ","))
+    quiet()
+end)
+
+-- The build's merge passes stop when the frame's time is out, like its reads.
+T.test("ah buy page: building the suggestions merges within the frame's time", function()
+    local items, N = {}, 2000
+    for i = 1, N do items[50000 + i] = { name = "Name " .. i } end
+    local A = load({ spec = { items = items } })
+    local BP = A.BuyPage
+    local look = _G.debugprofilestop
+    -- frames of merging only: the names read at no cost, then the clock as given
+    local function mergeFrames(clock)
+        BP.Suggest("zz")
+        _G.debugprofilestop = function() return 0 end
+        while BP.IndexBuilding() and BP.IndexBuilding().pos <= #BP.IndexBuilding().keys do AHW.Frame() end
+        _G.debugprofilestop = clock
+        local n = 0
+        while BP.IndexBuilding() do AHW.Frame(); n = n + 1 end
+        _G.debugprofilestop = look
+        return n
+    end
+    for i = 1, N / 2 do A.Store.Record(RKEY, tostring(50000 + i), 100, 1, A.Game.Now()) end
+    local fast = mergeFrames(function() return 0 end)
+    for i = N / 2 + 1, N do A.Store.Record(RKEY, tostring(50000 + i), 100, 1, A.Game.Now()) end
+    local ms = 0
+    local slow = mergeFrames(function() ms = ms + 10; return ms end)   -- every look: 10 ms later
+    T.truthy(slow > fast * 2, "a pair a frame once the time is out: " .. fast .. " then " .. slow)
+    local names = 0
+    for _, e in ipairs(BP.nameIndex.entries) do if e[2]:find("^Name ") then names = names + 1 end end
+    T.eq(names, N)
+    quiet()
+end)
+
 T.test("ah buy page: Confirm takes the click as soon as its total shows, a double-click on Buy still can't buy", function()
     local A, page = load({ spec = { step = 0.5 } })
     enter(page.box, "runecloth")
