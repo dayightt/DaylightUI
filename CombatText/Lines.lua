@@ -12,6 +12,44 @@ local CT = DUI.CombatText
 local Motion, Style = DUI.Motion, DUI.Style
 
 local GLOW = DUI.MEDIA .. "glow.png"
+
+-- Plugins paint each line ("combattext" kind, API.md), and the low health and
+-- mana warnings. Lines come and go fast in a fight, so with no plugin painting
+-- this costs one table read a line. The API loads after this file, so it's
+-- looked up when used.
+local apiParts = setmetatable({}, { __mode = "k" })   -- a line's frame (or a warning) -> its parts
+local apiInfo = setmetatable({}, { __mode = "k" })
+local opened = false
+local function api()
+    local R = DUI.APIReport
+    if R and not opened then
+        opened = true
+        R.Parts("combattext", function(key) return apiParts[key] end)
+        R.Info("combattext", function(key) return apiInfo[key] end)
+    end
+    return R
+end
+function CT.ApiOwned(part)
+    local R = api()
+    return R ~= nil and R.Owned("combattext", part)
+end
+function CT.ApiMade(key, parts)
+    local R = api()
+    if not R then return end
+    apiParts[key] = parts
+    R.Made("combattext", key)
+end
+-- info is kept per line and refilled, never made anew in a fight.
+function CT.ApiPainted(key, kind, crit, stream, school, warning)
+    local R = DUI.APIReport
+    if not (R and R.Painting("combattext")) then return end
+    local i = apiInfo[key]
+    if not i then i = {}; apiInfo[key] = i end
+    i.kind, i.crit, i.stream, i.school, i.warning = kind, crit == true, stream, school, warning
+    R.Painted("combattext", key, i)
+end
+-- A plugin may ask to paint before any line was made.
+DUI.On("Login", api)
 local WHITE = "Interface\\Buttons\\WHITE8x8"
 
 CT.GAP = 4              -- px between lines
@@ -71,6 +109,7 @@ local function newLine(stage)
 
     line.rule = f:CreateTexture(nil, "ARTWORK")
     line.rule:SetTexture(WHITE)
+    CT.ApiMade(f, { text = line.fs, tick = line.tick, rule = line.rule, flare = line.flare })
     return line
 end
 
@@ -81,7 +120,8 @@ local function dress(line, s, r, g, b, crit)
     fs:ClearAllPoints()
     fs:SetPoint(align, line.frame, align, 0, 0)
     fs:SetJustifyH(align)
-    fs:SetTextColor(r, g, b)
+    local claims = CT.ApiOwned("text") or CT.ApiOwned("tick") or CT.ApiOwned("flare") or CT.ApiOwned("rule")
+    if not (claims and CT.ApiOwned("text")) then fs:SetTextColor(r, g, b) end
     if CT.Get("shadow") ~= false then
         fs:SetShadowOffset(1, -1)
         fs:SetShadowColor(0, 0, 0, 0.75)
@@ -94,7 +134,7 @@ local function dress(line, s, r, g, b, crit)
     elseif align == "LEFT" then tick:SetPoint("RIGHT", fs, "LEFT", -7, 0)
     else tick:SetPoint("RIGHT", fs, "LEFT", -6, 0) end
     tick:SetSize(2, math.floor(line.size * 0.72))
-    tick:SetVertexColor(r, g, b, 0.85)
+    if not (claims and CT.ApiOwned("tick")) then tick:SetVertexColor(r, g, b, 0.85) end
     tick:SetShown(CT.Get("tick") == true)
 
     local look = crit and CT.Get("crit") or "plain"
@@ -104,7 +144,7 @@ local function dress(line, s, r, g, b, crit)
     flare:ClearAllPoints()
     flare:SetPoint("CENTER", fs, "CENTER", 0, 0)
     flare:SetSize(line.size * CT.FLARE_W, line.size * CT.FLARE_H)
-    flare:SetVertexColor(r, g, b)
+    if not (claims and CT.ApiOwned("flare")) then flare:SetVertexColor(r, g, b) end
     flare:SetAlpha(0)
     flare:SetShown(line.light > 0)
 
@@ -115,7 +155,7 @@ local function dress(line, s, r, g, b, crit)
     line.align = align
     line.ruled = crit and look ~= "plain" and CT.Get("underline") == true
     -- A hidden underline isn't painted: the next line to show one paints it then.
-    if line.ruled then CT.PaintRule(line, r, g, b) end
+    if line.ruled and not (claims and CT.ApiOwned("rule")) then CT.PaintRule(line, r, g, b) end
     rule:SetShown(line.ruled == true)
 end
 

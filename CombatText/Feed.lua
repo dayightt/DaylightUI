@@ -123,10 +123,11 @@ end
 local function paintSchool(line, mask)
     local c = CT.SchoolColor(mask)
     if c then
-        line.fs:SetTextColor(c[1], c[2], c[3])
-        line.tick:SetVertexColor(c[1], c[2], c[3], 0.85)
-        line.flare:SetVertexColor(c[1], c[2], c[3])
-        if line.ruled then CT.PaintRule(line, c[1], c[2], c[3]) end
+        if not CT.ApiOwned("text") then line.fs:SetTextColor(c[1], c[2], c[3]) end
+        if not CT.ApiOwned("tick") then line.tick:SetVertexColor(c[1], c[2], c[3], 0.85) end
+        if not CT.ApiOwned("flare") then line.flare:SetVertexColor(c[1], c[2], c[3]) end
+        if line.ruled and not CT.ApiOwned("rule") then CT.PaintRule(line, c[1], c[2], c[3]) end
+        CT.ApiPainted(line.frame, line.apiKind, line.crit, line.apiStream, mask)
     end
 end
 
@@ -156,6 +157,10 @@ function CT.Show(stage, mt, data, a3, a4)
         end
     end
     local line = stage:Add(k.stream, r, g, bl, crit, fmt, a, b, c)
+    if line then
+        line.apiKind, line.apiStream = kind, k.stream
+        CT.ApiPainted(line.frame, kind, crit, k.stream)
+    end
     return line, kind
 end
 
@@ -234,11 +239,21 @@ local function paintWarnLook()
     local face = DUI.GameFonts.CombatTextWanted() or Style.FONT
     for _, fs in ipairs({ warn.health, warn.mana }) do
         fs:SetFont(face, s.size * (tonumber(DUI.DB.General().fontScale) or 1), CT.Get("outline") or "")
-        fs:SetTextColor(c[1], c[2], c[3])
+        if not CT.ApiOwned("text") then fs:SetTextColor(c[1], c[2], c[3]) end
         fs:SetShadowOffset(1, -1)
         fs:SetShadowColor(0, 0, 0, 0.75)
+        CT.ApiPainted(fs, "low", false, "notes", nil, fs == warn.health and "health" or "mana")
     end
 end
+
+-- A claim on the warnings' text starts or ends: their own look back. Lines are
+-- too short-lived to need it: the next one is drawn with the look of the moment.
+DUI.On("Login", function()
+    if not DUI.APIReport then return end
+    DUI.APIReport.Repainter("combattext", function(key)
+        if key == warn.health or key == warn.mana then paintWarnLook() end
+    end)
+end)
 
 function CT.Live()
     return CT.Get("enabled") ~= false
@@ -354,6 +369,8 @@ DUI.On("Login", function()
     paintWarnLook()   -- set the font first, the client refuses text on a FontString without one
     warn.health:SetText(_G.HEALTH_LOW or L["Low health"])
     warn.mana:SetText(_G.MANA_LOW or L["Low mana"])
+    CT.ApiMade(warn.health, { text = warn.health })
+    CT.ApiMade(warn.mana, { text = warn.mana })
 
     events = CreateFrame("Frame")
     events:SetScript("OnEvent", onEvent)

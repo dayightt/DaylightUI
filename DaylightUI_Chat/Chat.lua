@@ -73,6 +73,14 @@ local panels = setmetatable({}, { __mode = "k" }) -- undocked chat frame -> its 
 local holder, panel, area -- the corner panel and the chat's spot inside it
 local tabRow, rule -- the tab label layer (on the dock) and the line under the tabs
 
+-- Plugins paint the chat ("chat" kind, API.md): one frame, the holder, whose
+-- parts are Daylight UI's own pieces, never the game's chat windows or tabs.
+local R = DUI.APIReport
+function Chat.ApiOwned(part) return R ~= nil and R.Owned("chat", part) end
+function Chat.ApiPainted()
+    if R and holder and R.Painting("chat") then R.Painted("chat", holder) end
+end
+
 local function kind(obj)
     return type(obj) == "table" and obj.GetObjectType and obj:GetObjectType() or nil
 end
@@ -311,7 +319,7 @@ end
 local function dressShell(p, back)
     local s = Style.Shell(p, lookOf(back))
     if not s then return end
-    Chat.PaintBorder(s)
+    if not Chat.ApiOwned("panel") then Chat.PaintBorder(s) end
 end
 
 -- Applies the border settings to every chat panel (on a setting or style change,
@@ -438,7 +446,9 @@ local function buildPanel()
     -- The login fade-in outlines the chat even with its background off (its panel
     -- border is traced while it shows).
     DUI.Fade.RevealAlso(function() if not panel:IsShown() then return holder end end)
+    if R then R.Made("chat", holder) end
 end
+
 
 -- The Scale slider (and the wheel over the chat's unlock handle) scales the panel
 -- and the game's docked windows with their tab row together, so the text grows
@@ -1444,4 +1454,29 @@ function Chat.Refresh(mod)
     Chat.Wake()
     Chat.WakeSide()
     Chat.UpdateFade()
+    Chat.ApiPainted()
+end
+
+-- The chat's pieces for plugins (after every table they come from is declared).
+if R then
+    R.Parts("chat", function()
+        local floats, inputs, tabs = {}, {}, {}
+        for _, p in pairs(panels) do floats[#floats + 1] = Style.GetShell(p) end
+        for _, back in pairs(ns.Feel.InputBacks()) do inputs[#inputs + 1] = Style.GetShell(back) end
+        for _, label in pairs(labels) do tabs[#tabs + 1] = label end
+        local Box = ns.Box
+        local side = Box.side and Box.side.panel
+        return {
+            panel = panel and Style.GetShell(panel), area = area, rule = rule, tabRow = tabRow, labels = tabs,
+            floats = floats, inputs = inputs, side = side and Style.GetShell(side),
+            box = Box.main and Box.main.frame, boxTopLine = Box.main and Box.main.topLine,
+            boxTabs = Box.main and Box.main.buttons, sideTabs = Box.side and Box.side.buttons,
+        }
+    end)
+    R.Info("chat", function() return { style = ns.Box.On() and "daylight" or "classic" } end)
+    R.Repainter("chat", function()
+        Chat.DressPanels()
+        ns.Box.Repaint()
+        ns.Feel.ResetInputColors()
+    end)
 end

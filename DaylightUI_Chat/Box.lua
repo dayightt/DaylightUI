@@ -1454,7 +1454,7 @@ function Box.Dress(on)
             topLine:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -2)
             topLine:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -2)
             topLine:SetShown(on and cfg.topLine ~= false)
-            if topLine:IsShown() then Style.PaintAccent(topLine, 0.9) end
+            if topLine:IsShown() and not ns.Chat.ApiOwned("boxTopLine") then Style.PaintAccent(topLine, 0.9) end
         end
     end
     local grip = ns.Chat.grip
@@ -1728,7 +1728,9 @@ end
 function Box.Repaint()
     for _, P in ipairs(panes) do
         for _, b in ipairs(P.buttons) do b.Paint(false); if b.picked then b.Pick(true) end end
-        if P.topLine and P.topLine:IsShown() then Style.PaintAccent(P.topLine, 0.9) end
+        if P.topLine and P.topLine:IsShown() and not ns.Chat.ApiOwned("boxTopLine") then
+            Style.PaintAccent(P.topLine, 0.9)
+        end
     end
     if side.rule then side.rule:SetColorTexture(1, 1, 1, 0.06) end
     Box.Font()

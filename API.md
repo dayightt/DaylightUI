@@ -60,7 +60,7 @@ print(API.major, API.minor)   -- 1, 18
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -216,6 +216,9 @@ frames. From the smallest change to the biggest:
   Daylight UI stops coloring and texturing what you claim, and your function runs after each of its
   paints.
 - **Pieces of your own on a frame:** draw them on `API.Attach(frame)`, in any look.
+- **Everything else Daylight UI draws (1.19):** its windows, the game's windows it dresses, buff and
+  debuff icons, the chat, the info panel and minimap, data texts, the XP bar and combat text are
+  all `me.Paint` kinds too ([Paint](#paint-your-look-on-daylight-uis-frames)).
 - **Unit frames shaped your way:** `me.AddFrameStyle` ([Frame styles](#frame-styles-18)), with your
   own heights and pieces.
 - **Your own glow:** `me.AddGlowStyle` ([Glow styles](#glow-styles-19)).
@@ -292,6 +295,19 @@ Since 1.17:
   `"<plugin>:<key>"`. Icons are reused: `FrameUnitChanged` when one shows another buff,
   `FrameRemoved` when its buff stops missing. Test mode and the options' preview icons come as
   previews.
+
+Since 1.19, for painting (no `unit`; `FrameMade` tells you about each one as it's made):
+
+- `"window"`: each of Daylight UI's windows (spellbook, character, bags, NPC, mail, group finder,
+  the Ask box...).
+- `"gamewindow"`: each of the game's windows the Skins module dresses (friends, guild, the map...).
+- `"aura"`: a buff or debuff icon: the buff bars', the unit frames' and the raid tiles'.
+- `"chat"`: the chat, one frame (its holder).
+- `"infopanel"`: the info panel with its minimap and the data bar, one frame (its holder).
+- `"datatext"`: one data text slot, in the panel, the data bar or a plugin's panel.
+- `"xpbar"`: the XP bar, and the separate reputation bar.
+- `"combattext"`: one scrolling combat text line (lines are reused), and the low health and low
+  mana warnings.
 
 Since 1.5:
 
@@ -442,6 +458,15 @@ chat. When you stop, the piece passes to the next plugin that asked for it, or b
 | `"tooltip"` (1.12) | `panel`, `light`, `banner`, `icon`, `title`, `bar`; 1.13: `dps` (a weapon's big damage per second line) | each layout of the Rich card ([Tooltips](#tooltips-17-112)) | `{ kind, style, unit, link, spellID }` |
 | `"rollcard"` (1.13) | `card`, `line` (the quality line along its top), `icon`, `name`, `sub`, `summary` (the line saying where the roll stands), `bar` and `time` (the time left), `buttons` (by pick: `need`, `greed`, `transmog`, `disenchant`, `pass`), `rows` (the open list's players, best first: each `{ frame, name, roll, bar, pick, tag, player }`) | a new roll on the card, each pick, roll and winner, the time running low | `{ rollID, link, itemID, quality, done, mine (your pick), winner (a name), timeLow, sample, players = { { name, class, pick, roll, self, winner }, ... } }` |
 
+| `"window"` (1.19) | `shell`, `topLine` (the accent line along the top), `rule` (the line under the header), `title`, `sub`, `close`, `portrait`, `portraitRim`, `tabs` (a list), `bankTabs` (the bank's), `headerRight` (the icon left of the close X), `grip` | made, a new title, each style change, the window's own settings | `{ name }`: the window's global name (`"DaylightUIAsk"`, `"DaylightUIBags"`...) |
+| `"gamewindow"` (1.19) | `shell`, `topLine`, `title`, `close` | dressed, each time it shows, each style change | `{ name }`: the game frame's name |
+| `"aura"` (1.19) | buff bars: `icon`, `edge`, `edgeR` (the edge's two halves), `caps` (its corners by `TOPLEFT`...), `shade`, `duration`, `count`, `cooldown`, `badge`; unit frames and raid tiles: `icon`, `shade`, `duration`, `count`, `cooldown`, `edge` (a debuff's), `border` (a buff's outline shell), `halo` | made, each restyle (a setting, a style change), the weapon slots on each enchant change | buff bars: `{ bar, group, helpful, weapon, popout }` (`bar` is `"buffs"` or `"debuffs"`); unit frames: `{ frame, helpful, tile }` |
+| `"chat"` (1.19) | `panel` (the corner panel's shell), `area`, `rule`, `tabRow`, `labels` (the tab labels), `floats` (undocked windows' shells), `inputs` (the edit boxes' backdrop shells), `side` (the second panel's shell), `box`, `boxTopLine`, `boxTabs`, `sideTabs` (the Daylight chat box's) | each refresh (a setting, a style change), the edit box changing channel | `{ style }`: `"daylight"` or `"classic"` |
+| `"infopanel"` (1.19) | `body`, `xpBox`, `meterBox`, `dataBox`, `meterWindow` (shells), `arrow` (the fold tab), `ring` and `north` (a round map's ring), `buttons` (`calendar`, `tracking`, `mail`, each `{ case, glyph }`), `location`, `clock`, `fps`, `coords`, `dataBar` (`{ body, line, light, tab }`) | each refresh (a setting, a style change), the map re-fit, a claimed minimap button lighting or going quiet | `nil`, or `{ button, lit, alert }` for a claimed minimap button |
+| `"datatext"` (1.19) | `text`, `icon` | each time its text changes (never on a poll that changes nothing), a new layout | `{ key, ink }`: the text's key (`"gold"`, `"fps"`...) and `ink()`, the color Daylight UI would draw its number in |
+| `"xpbar"` (1.19) | the XP bar: `bar`, `fill`, `rested`, `banked`, `text`, `restedSpan`, `shimmer`, `ticks`, `repBar`, `repShine`, `shell`; the reputation bar: `bar`, `fill`, `text`, `shine`, `shell` | each XP or reputation change, a setting, a style change | `{ which, rep, color }`: `which` is `"xp"`, `"rep"` (the XP bar showing a reputation) or `"repbar"`, `rep` the standing, `color` Daylight UI's |
+| `"combattext"` (1.19) | `text`, `tick`, `rule`, `flare`; a warning has `text` only | each line shown, its spell school's color arriving a moment later, a setting | `{ kind, crit, stream, school, warning }` (no amount: it's secret) |
+
 Loot roll cards: claims honored are `line` and `name` (the item's quality color) and `bar` (the
 time left: Daylight UI's accent, and its warning color near the end; `info.timeLow` says which). The
 buttons press the game's own roll, so leave their clicks alone.
@@ -450,6 +475,34 @@ Action buttons: claims honored are `icon` (Daylight UI stops tinting, fading and
 `border` (the border and band stop changing color: read `info.border` to light it yourself),
 `hotkey`, `count` and `macro` (their text color). Only bars 1-8 are buttons of Daylight UI's; the
 stance and pet buttons are the game's.
+
+Windows (1.19): claims honored are `topLine`, `rule`, `portraitRim`, `tabs`, `grip` and `title` (its
+color). The shell is laid out again by Daylight UI on every style change, then your function runs:
+paint it there. Game windows: `topLine` and `title`. Their parts are only what Daylight UI added or
+restyled, so leave the game's own frame alone (writing to it can break the game's code).
+
+Aura icons (1.19): the game makes these buttons and locks them in a fight, a boss encounter, a
+keystone and a PvP match, even between pulls. Your function is never called while they're locked:
+those paints wait and run once it lifts, so a painter started mid-fight paints after it. Claims
+honored are `edge` on the buff bars' buffs and `border` on the unit frames' buffs. A debuff's edge
+is its dispel color, drawn by the game: fight information, so it stays Daylight UI's. There's no
+`info` about the aura itself (the game hides it in a fight).
+
+Chat (1.19): claims honored are `panel` (every chat panel's border color), `inputs` (the edit boxes'
+borders, which take the channel's color) and `boxTopLine`. Only Daylight UI's own pieces are parts:
+the game's chat windows, tabs and edit boxes feed its secure code, so leave them alone.
+
+Info panel (1.19): claims honored are `ring` (with `north`), `buttons`, `clock`, `fps` and `coords`.
+A claimed minimap button is never lit by Daylight UI: your function is called with `{ button, lit,
+alert }` when it should light or go quiet.
+
+Data texts (1.19): a claimed `text` is drawn with no color codes, so your `SetTextColor` shows;
+`info.ink()` gives the color Daylight UI would have used.
+
+XP bar (1.19): a claimed `fill` leaves both the fill and the rested part to you.
+
+Combat text (1.19): claims honored are `text`, `tick`, `flare` and `rule`, the school's color
+included. Lines come fast in a fight: keep your function short.
 
 Pieces a unit frame doesn't have (a raid tile's portrait) are `nil`. Claims that are honored on
 every repaint, the per-tick health color too: `healthFill`, `healthBack`, `powerFill`, `powerBack`,

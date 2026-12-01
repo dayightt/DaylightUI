@@ -84,6 +84,13 @@ end
 Panel.holder = CreateFrame("Frame", "DaylightUIInfoPanel", UIParent)
 Panel.panel = CreateFrame("Frame", "DaylightUIInfoPanelBody", Panel.holder)
 
+-- Plugins paint the panel ("infopanel" kind, API.md): one frame, the holder.
+local R = DUI.APIReport
+function Panel.ApiOwned(part) return R ~= nil and R.Owned("infopanel", part) end
+function Panel.ApiPainted(info)
+    if R and R.Painting("infopanel") then R.Painted("infopanel", Panel.holder, info) end
+end
+
 -- The fold tabs show while the mouse is near. One shared check every
 -- HOVER_EVERY s covers all shown tabs, plus an immediate check when one shows.
 Panel.HOVER_EVERY = 0.05
@@ -204,6 +211,10 @@ function Panel.Build(mod)
         { bottom = true })
     DUI.Movers.Register(xp, "infopanel.xp", "Experience Bar", Panel.xpDefault)
     Panel.BuildXPGrip(xp, mod)
+    if R then
+        Panel.mod = mod
+        R.Made("infopanel", holder)
+    end
 end
 
 -- Bottom-right resize grip for a meter window, shown only while unlocked.
@@ -315,6 +326,28 @@ function Panel.BuildXPGrip(xp, mod)
         DUI:Set("InfoPanel", "xp.height", h)
     end, function() return ns.XP.vertical end)
     DUI.On("UnlockChanged", function() Panel.UpdateXPGrip(mod.db) end)
+end
+
+if R then
+    R.Parts("infopanel", function()
+        local Map, Bar = ns.Minimap, ns.DataBar
+        local buttons = {}
+        for _, d in pairs(Map.Dressed and Map.Dressed() or {}) do
+            buttons[d.kind or (#buttons + 1)] = { case = d.shell, glyph = d.glyph }
+        end
+        local function text(f) return f and f.text end
+        return {
+            body = Style.GetShell(Panel.panel), xpBox = Panel.xp and Style.GetShell(Panel.xp),
+            meterBox = Panel.meterBox and Style.GetShell(Panel.meterBox),
+            dataBox = Panel.dataBox and Style.GetShell(Panel.dataBox),
+            meterWindow = Panel.meterFrame and Style.GetShell(Panel.meterFrame),
+            arrow = Panel.arrow, ring = Map.ring and Map.ring.tex, north = Map.ring and Map.ring.north,
+            buttons = buttons, location = text(Map.location), clock = text(Map.clock), fps = text(Map.fps),
+            coords = text(Map.coords),
+            dataBar = Bar.body and { body = Style.GetShell(Bar.body), line = Bar.line, light = Bar.light, tab = Bar.tab },
+        }
+    end)
+    R.Repainter("infopanel", function() if Panel.mod then ns.Refresh(Panel.mod) end end)
 end
 
 function Panel.UpdateXPGrip(db)
@@ -1145,6 +1178,7 @@ function ns.Refresh(mod)
     DUI.SafeCall(ns.DataTexts.Apply, db.data)
     DUI.SafeCall(ns.DataBar.Apply, db)
     DUI.SafeCall(ns.Tracker.Apply, db.tracker)
+    Panel.ApiPainted()
 end
 
 -- ---------------------------------------------------------------------
