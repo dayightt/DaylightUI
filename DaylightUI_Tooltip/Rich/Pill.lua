@@ -203,7 +203,10 @@ function Pill.FillWorld(tip)
     f.name:SetPoint("TOPRIGHT", f, "TOPRIGHT", -Pill.PAD_X, -Pill.PAD_TOP)
     if type(first) == "table" and first.GetText then
         f.name:SetText(first:GetText())
-        f.name:SetTextColor(first:GetTextColor())
+        -- Only its color: a rebuild mutes the tooltip's lines first, so the
+        -- alpha it reads here can be 0 (or secret) and the name vanished.
+        local r, g, b = first:GetTextColor()
+        f.name:SetTextColor(r, g, b, 1)
     else
         f.name:SetText("")
     end
@@ -259,20 +262,33 @@ function Pill.Show(tip, unit)
     ns.Tooltip.Mute(tip, "pill")
 end
 
+-- Whether the pill still has no name: the game shows a world tooltip a moment
+-- before it fills its lines, so the first fill can come up empty. A secret text
+-- is a name: it is never compared.
+function Pill.NameEmpty(f)
+    local text = f.name:GetText()
+    if isSecret(text) then return false end
+    return text == nil or text == ""
+end
+
 -- Each frame while it shows: kept in place (the cursor moves), health kept live, and it
 -- fades out once the creature under the mouse is gone.
 function Pill.Step(tip, unit)
     local f = Pill.frame
     if not (f and f:IsShown()) then return end
     Pill.Place(tip)
-    if not unit then return end
     if f.leaving then return end
+    if not unit then
+        if Pill.NameEmpty(f) then Pill.FillWorld(tip) end
+        return
+    end
     -- Gone first: painted from a token that no longer answers, the bar would
     -- empty to black as the pill fades out.
     if plain(UnitExists(unit)) == false then return Pill.Leave() end
     local now = GetTime()
     if now >= (f.next or 0) then
         f.next = now + ns.Rich.BAR_EVERY
+        if Pill.NameEmpty(f) then Pill.Fill(unit, tip) end
         -- One spec, kept: PaintBar only reads it.
         local spec = f.barSpec or { health = true }
         f.barSpec = spec
