@@ -264,9 +264,15 @@ function Send.Send()
     Send.PaintFooter(page)
     -- The letter being answered, at its current position (the inbox may have changed since).
     local reply = S.reply and ns.Inbox and ns.Inbox.Find(S.reply)
-    S.calling = true   -- the SendMail hook below hears this call as this page's own
-    SendMail(to, subject, page.body:GetText() or "", reply and reply.index or nil)
+    -- The SendMail hook below hears this call as this page's own. Cleared whatever
+    -- happens, or a later letter would be taken for it; an error means nothing went.
+    S.calling = true
+    local ok = DUI.SafeCall(SendMail, to, subject, page.body:GetText() or "", reply and reply.index or nil)
     S.calling = false
+    if not ok then
+        S.sending, S.waiting = false, false
+        Send.PaintFooter(page)
+    end
 end
 
 local function sent()

@@ -793,6 +793,27 @@ T.test("send: another addon's letter after a Cancel leaves the form alone", func
     T.falsy(ns.Send.state.waiting)
 end)
 
+-- A client call can raise an error. The letter never went: the error reaches the
+-- error log, Send comes back, and the next letter (anyone's) is not taken for it.
+T.test("send: SendMail raising an error gives Send back and forgets that letter", function()
+    local ns = load({ money = 100000, letters = {} })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ysella Brightwind")
+    page.gold:SetText("2")
+    MW.Throw("the client refused")
+    local before = #stub.errors
+    T.truthy(pcall(sendPress, ns, "Send"), "the click itself doesn't break")
+    T.eq(#stub.errors, before + 1, "the error reaches the error log")
+    T.falsy(ns.Send.state.sending, "Send works again")
+    T.falsy(ns.Send.state.calling, "no call left marked as the page's own")
+    sendPress(ns, "Send")
+    settle()
+    T.eq(#MW.Sent(), 1)
+    T.eq(stub.Text(page.said), "Sent to Ysella Brightwind.")
+end)
+
 -- After Okay the letter is on its way: another addon trying a letter then is
 -- refused by the client (one command at a time), and the letter still clears the form.
 T.test("send: another addon's try while an Okayed letter goes changes nothing", function()

@@ -528,6 +528,11 @@ local function install()
     end
     _G.SendMail = function(to, subject, body)
         record("SendMail", to, subject, body)
+        if S().throw then
+            local why = S().throw
+            S().throw = nil
+            error(why)
+        end
         if type(to) ~= "string" or not to:find("%S+%s+%S+") then
             fire("UI_ERROR_MESSAGE", 457, "Please enter a full character name.")
             return
@@ -590,6 +595,9 @@ function MW.OtherBox() _G.SendMailFrame_EnableSendMailButton() end
 
 -- Whether the next letters go to strangers (the box asks) or to friends.
 function MW.Strangers(on) S().strangers = on end
+
+-- The next SendMail raises this error instead of sending (a client call can).
+function MW.Throw(why) S().throw = why end
 
 -- The player holds an item on the cursor (picked from the bags).
 function MW.Cursor(item) S().cursor = item end
