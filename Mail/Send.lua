@@ -231,6 +231,11 @@ end
 function Send.Send()
     local page = Send.page
     if not page or S.sending then return end
+    -- One mail command at a time: a letter Okayed in the stranger box may still be on
+    -- its way after the box gave the button back.
+    if C_Mail and call(C_Mail.IsCommandPending) == true then
+        return Send.Say(L["Wait: the mailbox is still busy."], "WARN")
+    end
     local to = trim(page.to:GetText())
     if not to:find("%S+%s+%S+") then
         return Send.Say(L["Write the full name: first and last."], "WARN")
@@ -253,7 +258,9 @@ function Send.Send()
     local subject = trim(page.subject:GetText())
     if subject == "" then subject = items[1] and items[1].name or Send.GoldSubject(amount) end
     if subject == "" then return Send.Say(L["Write a subject."], "WARN") end
-    S.sending, S.to = true, to
+    -- sending: the button is off. waiting: the letter may still answer, even after the
+    -- stranger box has given the button back.
+    S.sending, S.waiting, S.to, S.box = true, true, to, nil
     Send.PaintFooter(page)
     -- The letter being answered, at its current position (the inbox may have changed since).
     local reply = S.reply and ns.Inbox and ns.Inbox.Find(S.reply)
@@ -261,8 +268,8 @@ function Send.Send()
 end
 
 local function sent()
-    if not S.sending then return end
-    S.sending = false
+    if not S.waiting then return end
+    S.sending, S.waiting, S.box = false, false, nil
     if DUI.Sound then DUI.Sound.Play("done") end
     Send.Remember(S.to)
     local page = Send.page
@@ -291,9 +298,37 @@ function Send.MailError(kind)
 end
 
 local function refused()
-    if not S.sending then return end
+    if not S.waiting then return end
+    S.sending, S.waiting, S.box = false, false, nil
+    Send.PaintFooter()
+end
+
+-- A letter to someone outside your friends and guild first asks in the client's
+-- "send to a stranger?" box. Its opening is an event; its closing is not. Okay sends
+-- the letter from the client's secure side and Cancel sends nothing, and both only
+-- hide the box, whose OnHide calls SendMailFrame_EnableSendMailButton to wake the
+-- game's own Send button. This page's button wakes too, but Okay's letter still
+-- answers later and empties the form then. Every secure box's OnHide makes that call
+-- (a trade, a stranger's gold taken in the inbox), so it counts only while the box
+-- for this page's letter is up. The box's event is in the game's docs but not yet
+-- seen reaching addons: until it has been heard once, the call counts while this
+-- page's letter waits for the box.
+local function boxOpened()
+    S.heard = true
+    if S.sending then S.box = "open" end
+end
+
+local function boxClosed()
+    local mine = S.box == "open" or (not S.heard and S.sending and not S.box)
+    if not mine then return end
+    S.box = "closed"
     S.sending = false
     Send.PaintFooter()
+end
+
+-- The client closing that letter's box itself: nothing went, nothing will answer.
+local function boxCanceled()
+    if S.box then refused() end
 end
 
 -- Building the page
@@ -492,15 +527,14 @@ function Send.Build(page)
     DUI.RegisterEvent("MAIL_FAILED", refused)
     -- A send the client never answered ends with the mailbox, or Send would stay off until /reload.
     DUI.RegisterEvent("MAIL_CLOSED", refused)
-    -- A letter to someone outside your friends and guild first asks in the client's
-    -- secure transfer box. Cancelling it sends nothing and fires no MAIL_FAILED: the
-    -- box only calls this global to wake the game's own Send button, and Daylight UI's follows it.
+    -- The stranger box (see boxClosed): a post-hook, it runs after the game's code.
+    DUI.RegisterEvent("SECURE_TRANSFER_CONFIRM_SEND_MAIL", boxOpened)
     if type(_G.SendMailFrame_EnableSendMailButton) == "function" then
-        hooksecurefunc("SendMailFrame_EnableSendMailButton", refused)
+        hooksecurefunc("SendMailFrame_EnableSendMailButton", boxClosed)
     end
-    DUI.RegisterEvent("SECURE_TRANSFER_CANCEL", refused)
+    DUI.RegisterEvent("SECURE_TRANSFER_CANCEL", boxCanceled)
     DUI.RegisterEvent("UI_ERROR_MESSAGE", function(_, kind, msg)
-        if S.sending and Send.MailError(kind) then refused(); if type(msg) == "string" then Send.Say(msg, "WARN") end end
+        if S.waiting and Send.MailError(kind) then refused(); if type(msg) == "string" then Send.Say(msg, "WARN") end end
     end)
 end
 
