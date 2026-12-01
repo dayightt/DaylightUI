@@ -314,22 +314,38 @@ end
 -- Text in the pair, dark to light from left to right (invert swaps), as a
 -- string of per-letter color codes. Draw it with a white font color. Anything
 -- that isn't a plain string (a secret name) is returned unchanged.
+-- Each pair keeps its painted texts, and a built pair is made again whenever a
+-- setting or the style changes, so a kept text is never stale. Capped per pair.
+Gradients.TEXT_KEEP = 128
+local textChars, textOut = {}, {}
 function Gradients.Text(key, text)
     if isSecret(text) or type(text) ~= "string" or text == "" then return text end
     local e = built(key)
+    local invert = settings().invert and true or false
+    local kept = invert and e.textsInverted or e.texts
+    if not kept or (e.textCount or 0) >= Gradients.TEXT_KEEP then
+        kept = {}
+        if invert then e.textsInverted = kept else e.texts = kept end
+        e.textCount = 0
+    end
+    local done = kept[text]
+    if done then return done end
     local lo, hi = e.lo, e.hi
-    if settings().invert then lo, hi = hi, lo end
-    local chars = {}
-    for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = ch end
-    local n, out = #chars, {}
-    for i, ch in ipairs(chars) do
+    if invert then lo, hi = hi, lo end
+    local chars, out, n = textChars, textOut, 0
+    for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do n = n + 1; chars[n] = ch end
+    for i = 1, n do
         local t = n > 1 and (i - 1) / (n - 1) or 0.5
         out[i] = string.format("|cff%02x%02x%02x%s|r",
             math.floor((lo[1] + (hi[1] - lo[1]) * t) * 255 + 0.5),
             math.floor((lo[2] + (hi[2] - lo[2]) * t) * 255 + 0.5),
-            math.floor((lo[3] + (hi[3] - lo[3]) * t) * 255 + 0.5), ch)
+            math.floor((lo[3] + (hi[3] - lo[3]) * t) * 255 + 0.5), chars[i])
     end
-    return table.concat(out)
+    done = table.concat(out, "", 1, n)
+    for i = 1, n do chars[i], out[i] = nil, nil end
+    kept[text] = done
+    e.textCount = e.textCount + 1
+    return done
 end
 
 function Gradients.Orientation()
@@ -601,14 +617,24 @@ function Gradients.PaintCombo(pips, cfg)
         else
             r, g, b = Style.Soften(col[1], col[2], col[3])
         end
+        -- The pip keeps its own pair table and two colors, refilled on each paint.
         local pair
         if key then
             Gradients.Paint(bar, key)
             r, g, b = Gradients.Mid(key)
-            pair = { Gradients.Colors(key) }
+            pair = pip.keyPair or {}
+            pip.keyPair = pair
+            pair[1], pair[2] = Gradients.Colors(key)
         elseif lo and CreateColor then
             Style.PaintBarStops(bar, { lo, hi }, nil, "HORIZONTAL")
-            pair = { CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1) }
+            pair = pip.ownPair
+            if not pair then
+                pair = { CreateColor(0, 0, 0, 1), CreateColor(0, 0, 0, 1) }
+                pip.ownPair = pair
+            end
+            local a, z = pair[1], pair[2]
+            a.r, a.g, a.b, a.a = lo[1], lo[2], lo[3], 1
+            z.r, z.g, z.b, z.a = hi[1], hi[2], hi[3], 1
         else
             Style.SetBarColor(bar, r, g, b)
         end
@@ -633,18 +659,19 @@ end
 -- lerp and a fading glow, never a scale. Nothing with motion off.
 Gradients.COMBO_FLASH = 1 -- how close to white it starts
 Gradients.COMBO_SPARK = 0.55 -- total flash time in seconds (the first ~fifth is held)
+-- Runs every frame of a flash, so it makes no closures or colors.
+local function lift(x, v) return x + (1 - x) * v end
 local function comboTint(pip, v)
     local c, pair = pip.color, pip.pair
     if not c then return end
-    local function lift(x) return x + (1 - x) * v end
     local tex = pip.bar:GetStatusBarTexture()
     if pair and tex and tex.SetGradient and CreateColor then
         local lo, hi = pair[1], pair[2]
         pip.bar:SetStatusBarColor(1, 1, 1, 1)
-        tex:SetGradient(Gradients.Orientation(), CreateColor(lift(lo.r), lift(lo.g), lift(lo.b), 1),
-            CreateColor(lift(hi.r), lift(hi.g), lift(hi.b), 1))
+        Style.Gradient(tex, Gradients.Orientation(), lift(lo.r, v), lift(lo.g, v), lift(lo.b, v), 1,
+            lift(hi.r, v), lift(hi.g, v), lift(hi.b, v), 1)
     else
-        pip.bar:SetStatusBarColor(lift(c[1]), lift(c[2]), lift(c[3]), 1)
+        pip.bar:SetStatusBarColor(lift(c[1], v), lift(c[2], v), lift(c[3], v), 1)
     end
 end
 

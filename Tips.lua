@@ -236,12 +236,52 @@ function Tips.CodeSpans(text)
     end
 end
 
+-- Tooltips refill several times a second and repaint the same sentences, so
+-- each sentence's colored copy is kept with what its colors came from: the
+-- other color, the accent and the softening the power colors use. A copy made
+-- from anything else is made again. Capped, since sentences come and go.
+Tips.NUMBERS_KEEP = 512
+local numbersKept, numbersCount = {}, 0
+
+local function rgbOf(c)
+    if type(c) ~= "table" then return false, false, false end
+    return c[1], c[2], c[3]
+end
+
+local numbersBuild
 -- Returns text with its numbers colored. Only standalone numbers, and only on
 -- a line without its own color codes (a |r would end that color early). Plain
 -- strings only, never a secret. other: the color for a number that is none of
 -- those (a spell card gives its school's), else the accent.
 function Tips.Numbers(text, other)
     if type(text) ~= "string" or DUI.IsSecret(text) or text:find("|[cC]") then return text end
+    local or_, og, ob = rgbOf(other)
+    local pr, pg, pb = Style.Pop()
+    local gen = DUI.DB.General()
+    local soft, bright = gen and gen.softness, gen and gen.brightness
+    -- The client's language and its words never change in a session; they're
+    -- checked so a copy can't outlive them anyway.
+    local loc, dmg, mana = DUI.CLIENT_LOCALE, _G.DAMAGE, _G.MANA
+    local kept = numbersKept[text]
+    if kept and kept.or_ == or_ and kept.og == og and kept.ob == ob and kept.pr == pr and kept.pg == pg
+        and kept.pb == pb and kept.soft == soft and kept.bright == bright
+        and kept.loc == loc and kept.dmg == dmg and kept.mana == mana then
+        return kept.out
+    end
+    local out = numbersBuild(text, other)
+    if not kept then
+        if numbersCount >= Tips.NUMBERS_KEEP then numbersKept, numbersCount = {}, 0 end
+        kept = {}
+        numbersKept[text] = kept
+        numbersCount = numbersCount + 1
+    end
+    kept.or_, kept.og, kept.ob, kept.pr, kept.pg, kept.pb = or_, og, ob, pr, pg, pb
+    kept.soft, kept.bright, kept.out = soft, bright, out
+    kept.loc, kept.dmg, kept.mana = loc, dmg, mana
+    return out
+end
+
+numbersBuild = function(text, other)
     local W = words()
     local low = string.lower(text)
     local nums = {}
