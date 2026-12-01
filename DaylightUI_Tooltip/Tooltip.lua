@@ -1343,8 +1343,19 @@ function Tip.VendorText(text)
     return text
 end
 
+-- "Vendor: 25c each": what one of a stack sells for, shown while Shift is held.
+function Tip.EachText(each)
+    return ("%s: %s"):format(L["Vendor"], L["%s each"]:format(DUI.Widgets.Money(each)))
+end
+
+local function isSellText(text)
+    local word = SELL_PRICE
+    return type(word) == "string" and word ~= "" and text:sub(1, #word) == word
+end
+
+-- each: one item's price when Shift asks for it (Tip.EachPrice), else nil.
 local coinsMemo = newMemo()
-function Tip.PaintCoins(tip)
+function Tip.PaintCoins(tip, each)
     local n = tip.NumLines and plain(tip:NumLines())
     if type(n) ~= "number" then return end
     for i = 2, n do
@@ -1352,10 +1363,15 @@ function Tip.PaintCoins(tip)
         local text = line and line.GetText and plain(line:GetText())
         -- Most lines have no coins: only those are remembered.
         if type(text) == "string" and text:find("|A:coin-", 1, true) then
-            local out = memoGet(coinsMemo, text)
-            if out == nil then
-                local coins = Tip.OwnCoins(text)
-                out = memoSet(coinsMemo, text, coins and Tip.VendorText(coins) or false)
+            local out
+            if each and isSellText(text) then
+                out = Tip.EachText(each)
+            else
+                out = memoGet(coinsMemo, text)
+                if out == nil then
+                    local coins = Tip.OwnCoins(text)
+                    out = memoSet(coinsMemo, text, coins and Tip.VendorText(coins) or false)
+                end
             end
             if out then line:SetText(out) end
         end
@@ -1409,13 +1425,38 @@ local function questCount(info)
     return (type(n) == "number" and n > 1) and n or 1
 end
 
-local function hasSellLine(data)
+-- The game's sell price data line, or nil.
+local function sellLineOf(data)
     local kind = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.SellPrice
-    if not (kind and type(data) == "table" and type(data.lines) == "table") then return false end
+    if not (kind and type(data) == "table" and type(data.lines) == "table") then return nil end
     for _, line in ipairs(data.lines) do
-        if type(line) == "table" and plain(line.type) == kind then return true end
+        if type(line) == "table" and plain(line.type) == kind then return line end
     end
-    return false
+    return nil
+end
+local function hasSellLine(data) return sellLineOf(data) ~= nil end
+
+-- What one item sells for, from the item's own info, or nil.
+local function oneSells(tip, data)
+    if not (C_Item and C_Item.GetItemInfo) then return nil end
+    local key = Tip.ItemLink(tip, data) or (type(data) == "table" and plain(data.id))
+    if not key then return nil end
+    local price = plain(eleventh(pcall(C_Item.GetItemInfo, key)))
+    if type(price) ~= "number" or price <= 0 then return nil end
+    return price
+end
+
+-- With Shift held over a stack: what one of them sells for. The game's price
+-- is the whole stack's, so nil for a single one (nothing to tell apart), for
+-- a min/max pair, and for a price that reads secret.
+function Tip.EachPrice(tip, data)
+    if not (IsShiftKeyDown and IsShiftKeyDown()) then return nil end
+    local line = sellLineOf(data)
+    local total = line and plain(line.price)
+    if type(total) ~= "number" or plain(line.maxPrice) then return nil end
+    local each = oneSells(tip, data)
+    if not each or total <= each then return nil end
+    return each
 end
 
 -- A quest reward's vendor value for the whole stack, as the bags show it, or nil.
@@ -1428,18 +1469,18 @@ function Tip.QuestPrice(tip, data)
         info = tip.infoList[1]
     end
     if not (type(info) == "table" and Tip.QUEST_GETTERS[info.getterName]) then return nil end
-    if hasSellLine(data) or not (C_Item and C_Item.GetItemInfo) then return nil end
-    local key = Tip.ItemLink(tip, data) or (type(data) == "table" and plain(data.id))
-    if not key then return nil end
-    local price = plain(eleventh(pcall(C_Item.GetItemInfo, key)))
-    if type(price) ~= "number" or price <= 0 then return nil end
-    return price * questCount(info)
+    if hasSellLine(data) then return nil end
+    local price = oneSells(tip, data)
+    if not price then return nil end
+    return price * questCount(info), price
 end
 
 function Tip.AddQuestPrice(tip, data)
-    local price = Tip.QuestPrice(tip, data)
+    local price, each = Tip.QuestPrice(tip, data)
     if not price then return end
-    local coins = DUI.Widgets.Money(price)
+    -- Shift over a stack: one of them, as the bags show it.
+    local one = price > each and IsShiftKeyDown and IsShiftKeyDown()
+    local coins = one and L["%s each"]:format(DUI.Widgets.Money(each)) or DUI.Widgets.Money(price)
     local text = ("%s: %s"):format(L["Vendor"], coins)
     if Tip.HasLine(tip, text) then return end
     local c = Style.INK.VALUE
@@ -1452,7 +1493,7 @@ end
 -- An item: a quest reward's sell price, its level (gear only) with Item level
 -- on, how many fit in a stack, its ID with IDs on.
 function Tip.OnItemLines(tip, data)
-    if skinned[tip] then Tip.PaintCoins(tip) end
+    if skinned[tip] then Tip.PaintCoins(tip, Tip.EachPrice(tip, data)) end
     if skinned[tip] then Tip.AddQuestPrice(tip, data) end
     -- The rich card has its own stat lines, item level tag and no stack line.
     local rich = ns.Rich.On(tip)

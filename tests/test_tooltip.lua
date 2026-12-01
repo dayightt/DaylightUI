@@ -1640,6 +1640,60 @@ T.test("tooltip: the game's money lines wear Daylight UI's coins, and Sell Price
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game's sell price is the whole stack's (TooltipDataRules.SellPrice prints
+-- lineData.price). Shift shows what one of them sells for, in both looks, and
+-- a quest reward's stack does the same.
+T.test("tooltip: Shift over a stack shows one item's vendor price", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    local was = { Enum.TooltipDataLineType, C_Item.GetItemInfo, _G.GetQuestItemInfo, _G.IsShiftKeyDown }
+    _G.SELL_PRICE = "Sell Price"
+    Enum.TooltipDataLineType = { SellPrice = 11 }
+    local prices = { potion = 25, sword = 1554 }
+    C_Item.GetItemInfo = function(link)
+        if prices[link] then return link, link, 2, 10, 1, "", "", 20, "", 1, prices[link] end
+    end
+    local shift = false
+    _G.IsShiftKeyDown = function() return shift end
+    local W = DaylightUI.Widgets
+    local coin = function(n, what) return n .. "|A:coin-" .. what .. ":14:14:2:0|a" end
+    local function potions(n)
+        fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion",
+            lines = { {}, { type = Enum.TooltipDataLineType.SellPrice, price = 25 * n } } },
+            { "Potion", "Sell Price: " .. coin(25 * n, "copper") })
+    end
+
+    potions(20)
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(500), "the stack, as the game says")
+    shift = true
+    potions(20)
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(25) .. " each", "Shift: one of them")
+    T.eq(GameTooltip:NumLines(), 2, "the line changes, none added")
+    potions(1)
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(25), "a single one has no 'each'")
+    shift = false
+    potions(20)
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(500), "let go: the stack again")
+
+    -- A quest reward of five potions.
+    GameTooltip.infoList = { { getterName = "GetQuestItem", getterArgs = { "reward", 1 } } }
+    _G.GetQuestItemInfo = function() return "Potion", 1, 5, 1, true, 1003 end
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(125), "a reward: the five")
+    shift = true
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(25) .. " each", "a reward with Shift: one")
+    GameTooltip.infoList = nil
+
+    -- A price the game hides keeps the game's line.
+    potions(20)
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion",
+        lines = { {}, { type = 11, price = stub.Secret(500) } } }, { "Potion", "Sell Price: " .. coin(500, "copper") })
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(500), "a secret price: the stack's")
+    Enum.TooltipDataLineType, C_Item.GetItemInfo, _G.GetQuestItemInfo, _G.IsShiftKeyDown = unpack(was, 1, 4)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The client leaves the sell price out of a quest reward's data, so the game
 -- prints none (TooltipDataRules.SellPrice only paints a SellPrice line it's given).
 T.test("tooltip: quest rewards show their sell price, the whole stack, once", function()
