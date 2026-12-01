@@ -59,7 +59,7 @@ DUI.PatchNotes = {
         { "Tooltip", "Pawn reads item stats again with short stats and rich tooltips on" },
         { "Tooltip", "Rich tooltips no longer stutter when comparing rings or trinkets, and a dead mob's face no longer stays blank" },
         { "Cooldown Manager", "The proc glow is the game's own ring again, as before 2.5.3" },
-        { "Cooldown Manager", "Overpower lights only when your own attack is dodged, not other players'" },
+        { "Cooldown Manager", "Overpower lights only when your own attack is dodged, not other players', and its time left no longer starts over when you swap stances" },
         { "Cooldown Manager", "The \"Only when something changes\" fade, Arcane Blast's stack timer, and Move forward going the wrong way" },
         { "Unit frames", "Target portraits no longer show the wrong face in fights, and battleground raid frames show incoming heals on everyone again" },
         { "Social", "Adding a friend or changing your status from a right-click menu no longer fails with \"Interface action failed\"" },

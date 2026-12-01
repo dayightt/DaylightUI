@@ -2545,6 +2545,59 @@ T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Swapping stances with Overpower lit put its count back to 5: on the swap the
+-- game says "not usable" for a moment, which closed the count, and the yes
+-- after it started a new one.
+T.test("cdm window: a stance swap keeps Overpower's time left", function()
+    local DUI, AB, set, ess = fxWorld()
+    local cds = withCooldowns(ess)
+    cds[111], cds[7384] = { duration = 0 }, { duration = 0 }
+    stub.units.player = stub.units.player or { name = "Tester" }
+    stub.units.player.class = "WARRIOR"
+    local stance, says = 3, {}
+    local spells = { 2457, 71, 2458 }
+    _G.GetNumShapeshiftForms = function() return #spells end
+    _G.GetShapeshiftFormInfo = function(i) return 132349 + i, stance == i, true, spells[i] end
+    C_Spell.IsSpellUsable = function(sid) return says[sid] == true, false end
+    ess[1].cooldownInfo.overrideSpellID = 7384
+    local CW = AB.CdmWindow
+    pass(AB)
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    local function frame(dt) stub.Advance(dt); stub.RunOnUpdate(CW.driver, dt) end
+    -- Dodged in Berserker Stance, then 2 s later into Battle Stance: the game
+    -- says no on the swap, then yes.
+    myDodge(); stub.RunTimers()
+    frame(2)
+    stance = 1
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    says[7384] = true
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.near(CW.Left(ess[1]), 3, 0.001, "into Battle Stance: still 3 s left")
+    -- And back out, the game saying no for a moment again.
+    frame(1)
+    says[7384] = false
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    stance = 3
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    T.near(CW.Left(ess[1]), 2, 0.001, "back to Berserker Stance: 2 s left")
+    -- A new dodge still gives the full time back.
+    myDodge(); stub.RunTimers()
+    T.eq(CW.Left(ess[1]), 5, "a new dodge: 5 s")
+    -- Cast it, then lit again after its cooldown: a new window, full time.
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 7384); stub.RunTimers()
+    cds[7384] = { duration = 5, startTime = GetTime(), isActive = true }
+    cdEvent()
+    stance = 1
+    says[7384] = true
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    T.isnil(CW.Left(ess[1]), "on its cooldown: no count")
+    frame(1)
+    cds[7384] = { duration = 0 }
+    cdEvent()
+    T.eq(CW.Left(ess[1]), 5, "after a cast: a new 5 s")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Arcane Shot with every Visibility on Show vanished with no target (not
 -- usable, out of range), on and off cooldown.
 T.test("cdm effects: every Visibility on Show keeps a spell shown when it isn't usable", function()
