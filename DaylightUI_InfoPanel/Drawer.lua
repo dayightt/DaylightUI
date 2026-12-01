@@ -227,7 +227,9 @@ local function place(f)
     Map.PlaceAt(f, "CENTER", cell, "CENTER", 0, 0)
 end
 
+local taken = 0   -- buttons taken so far, so a scan knows whether it found any
 local function take(f)
+    taken = taken + 1
     owned[f] = true
     buttons[#buttons + 1] = f
     cells[f] = newCell(Drawer.clip)
@@ -350,7 +352,8 @@ function Drawer.Layout()
             list[#list + 1] = { thing = b, key = key, name = key or "~" }
         end
     end
-    if #compartment() > 0 then
+    Drawer.menuShown = #compartment() > 0
+    if Drawer.menuShown then
         local more = moreCell()
         list[#list + 1] = { thing = more, key = Drawer.MENU_KEY, name = "", menu = true }
     end
@@ -448,8 +451,23 @@ local function lookIn(src, pins)
     end
 end
 
-function Drawer.Collect()
+-- Any addon compartment entry, without building the sorted list.
+local function anyEntry()
+    local frame = _G.AddonCompartmentFrame
+    local reg = type(frame) == "table" and frame.registeredAddons
+    if type(reg) ~= "table" then return false end
+    for _, data in ipairs(reg) do
+        if type(data) == "table" then return true end
+    end
+    return false
+end
+
+-- onlyNew: a scan because the map's children changed (pins come and go all
+-- the time). It lays out only when it took a button or the menu square came or
+-- went; every other caller lays out as before.
+function Drawer.Collect(onlyNew)
     if not (Drawer.strip and Drawer.on) then return end
+    local before = taken
     local pins = pinLists()
     for _, key in ipairs(SOURCES) do
         local src = _G[key]
@@ -462,7 +480,7 @@ function Drawer.Collect()
             if free(f) then take(f) end
         end
     end
-    Drawer.Layout()
+    if not (onlyNew == true and taken == before and Drawer.menuShown == anyEntry()) then Drawer.Layout() end
     -- Count after taking, since taken buttons have left the map.
     for _, key in ipairs(SOURCES) do
         counts[key] = childCount(_G[key])
@@ -736,7 +754,7 @@ function Drawer.IsOpen() return Drawer.open == true end
 function Drawer.Watch()
     local g, P = Drawer.glyph, ns.Panel
     if not (g and Drawer.on) then return end
-    if changed() then Drawer.Collect() end
+    if changed() then Drawer.Collect(true) end
     local over = P.mapArea:IsMouseOver() == true
     -- At rest (the mouse away, the drawer shut, its corner button gone and unlit):
     -- nothing more to look at. The corner button sits inside the map's area.

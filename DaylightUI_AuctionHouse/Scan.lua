@@ -10,7 +10,10 @@
 --
 -- Every key the scan saw is recorded once (ns.Store.Record), each suffixed
 -- item also under its plain itemID key (the cheapest of its suffixes, all
--- of them counted), SLICE keys a frame; then the ruleset's full-scan time,
+-- of them counted), SLICE keys a frame, stamped when the list was asked: the
+-- list is the house as it was then, and a search made while a cold cache
+-- keeps the scan reading has seen newer auctions, so it must stay the newest
+-- sighting. Then the ruleset's full-scan time,
 -- one "PricesChanged" (payload: the ruleset key) and "ScanEnded" for the band. With no
 -- ruleset key nothing is asked and nothing stored. The cooldown runs from
 -- the moment the list was asked of the game (Store.MarkAsked), not from the
@@ -127,7 +130,7 @@ end
 -- away whole. Every frame of it runs guarded: an error anywhere (the first
 -- lines included) is reported and ends the scan, so a later one isn't
 -- refused as "already running" forever.
-local function save(rkey, rows, skipped, total)
+local function save(rkey, rows, skipped, total, seenAt)
     local list, bases, at, known
     local i, priced = 1, 0
     local step
@@ -145,7 +148,7 @@ local function save(rkey, rows, skipped, total)
         local last, stop = math.min(i + ns.Game.SLICE - 1, #list), ns.Game.Deadline()
         while i <= last do
             local r = list[i]
-            local ok = ns.Store.Record(rkey, r.key, r.unit, r.qty, at)
+            local ok = ns.Store.Record(rkey, r.key, r.unit, r.qty, seenAt or at)
             if ok and bases[r.key] == r then priced = priced + 1 end
             i = i + 1
             if ns.Game.Late(stop) then break end
@@ -186,7 +189,7 @@ function Scan.Full()
     running, savedShare, reached, savingUnique = true, 0, 0, 0
     -- A start that fails at once (onDone runs inside Start) is answered by
     -- the return value, not also by a chat line.
-    local starting, failedAtOnce = true, nil
+    local starting, failedAtOnce, askedAt = true, nil, nil
     local started, why = ns.Replicate.Start(function(rows, reason, skipped, total)
         if starting then
             failedAtOnce = reason
@@ -194,9 +197,10 @@ function Scan.Full()
             return
         end
         if not rows then return stopped(reason) end
-        save(rkey, rows, skipped, total)
+        save(rkey, rows, skipped, total, askedAt)
     end, function()
-        ns.Store.MarkAsked(rkey, ns.Game.Now())
+        askedAt = ns.Game.Now()
+        ns.Store.MarkAsked(rkey, askedAt)
     end)
     starting = false
     if started then

@@ -112,12 +112,23 @@ local function dress(line, s, r, g, b, crit)
     rule:SetPoint("TOPLEFT", fs, "BOTTOMLEFT", 0, -1)
     rule:SetPoint("TOPRIGHT", fs, "BOTTOMRIGHT", 0, -1)
     rule:SetHeight(2)
-    if rule.SetGradient and CreateColor then
-        local near, far = CreateColor(r, g, b, 0.9), CreateColor(r, g, b, 0)
-        if align == "RIGHT" then rule:SetGradient("HORIZONTAL", far, near) else rule:SetGradient("HORIZONTAL", near, far) end
-    end
+    line.align = align
     line.ruled = crit and look ~= "plain" and CT.Get("underline") == true
+    -- A hidden underline isn't painted: the next line to show one paints it then.
+    if line.ruled then CT.PaintRule(line, r, g, b) end
     rule:SetShown(line.ruled == true)
+end
+
+-- The underline fades out away from the text's side. Style.Gradient keeps the
+-- two colors on the texture, so a hit makes none.
+function CT.PaintRule(line, r, g, b)
+    local rule = line.rule
+    if not (rule.SetGradient and CreateColor) then return end
+    if line.align == "RIGHT" then
+        Style.Gradient(rule, "HORIZONTAL", r, g, b, 0, r, g, b, 0.9)
+    else
+        Style.Gradient(rule, "HORIZONTAL", r, g, b, 0.9, r, g, b, 0)
+    end
 end
 
 -- Distance along the stream, including how far newer lines pushed it.
@@ -193,7 +204,10 @@ local function step(stage, dt)
             end
         end
     end
-    if not any then stage.root:SetScript("OnUpdate", nil) end
+    if not any then
+        stage.root:SetScript("OnUpdate", nil)
+        stage.running = false
+    end
 end
 
 -- Adds a line. fmt and its values go straight to SetFormattedText, they may be secret.
@@ -241,8 +255,8 @@ function Stage:Add(id, r, g, b, crit, fmt, a, b2, c, d)
     line.frame:Show()
     live[#live + 1] = line
 
-    local stage = self
-    stage.root:SetScript("OnUpdate", function(_, dt) step(stage, dt) end)
+    if not self.running then self.root:SetScript("OnUpdate", self.onUpdate) end
+    self.running = true
     return line
 end
 
@@ -264,6 +278,7 @@ end
 -- Clears the stage immediately (page closed, text switched off).
 function Stage:Clear()
     self.root:SetScript("OnUpdate", nil)
+    self.running = false
     for _, stream in pairs(self.streams) do
         for i = #stream.live, 1, -1 do
             local l = table.remove(stream.live, i)
@@ -278,6 +293,8 @@ function CT.NewStage(root, opts)
     opts = opts or {}
     local stage = setmetatable({ root = root, spare = {}, streams = {},
         scale = opts.scale or 1, fontScale = opts.fontScale }, Stage)
+    -- One driver per stage, made once and set only while lines live.
+    stage.onUpdate = function(_, dt) step(stage, dt) end
     for _, id in ipairs(CT.STREAM_ORDER) do
         local anchor = CreateFrame("Frame", nil, root)
         anchor:SetSize(1, 1)

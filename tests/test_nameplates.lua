@@ -568,8 +568,11 @@ T.test("nameplates: cast times are written at once, then every 0.05 s by one sha
         local real = c.time.SetFormattedText
         c.time.SetFormattedText = function(self, ...) writes = writes + 1; return real(self, ...) end
     end
-    stub.units.nameplate1.cast = { name = "Fireball", texture = 1, notInterruptible = false, duration = stub.Duration(2) }
-    stub.units.nameplate3.cast = { name = "Howl", texture = 1, notInterruptible = false, duration = stub.Duration(2) }
+    -- Time left on each cast, moved by hand between ticks.
+    local left = 2
+    local function counting() return { GetRemainingDuration = function() return left end } end
+    stub.units.nameplate1.cast = { name = "Fireball", texture = 1, notInterruptible = false, duration = counting() }
+    stub.units.nameplate3.cast = { name = "Howl", texture = 1, notInterruptible = false, duration = counting() }
     stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
     stub.FireEvent("UNIT_SPELLCAST_START", "nameplate3")
     T.eq(writes, 2, "each new cast writes its time at once")
@@ -577,8 +580,19 @@ T.test("nameplates: cast times are written at once, then every 0.05 s by one sha
     local tick = ticker:GetScript("OnUpdate")
     tick(ticker, 0.016); tick(ticker, 0.016)
     T.eq(writes, 2, "not again within 0.05 s")
+    left = 1.9
     tick(ticker, 0.03)
     T.eq(writes, 4, "then every casting plate, once")
+    T.eq(stub.Text(p.cast.time), "1.9")
+    -- The text shows tenths and the ticker runs twice a tenth: a tenth that
+    -- didn't change isn't written again.
+    left = 1.88
+    tick(ticker, 0.06)
+    T.eq(writes, 4, "still 1.9: nothing written")
+    left = 1.84
+    tick(ticker, 0.06)
+    T.eq(writes, 6, "1.8: written")
+    T.eq(stub.Text(p.cast.time), "1.8")
     stub.units.nameplate1.cast, stub.units.nameplate3.cast = nil, nil
     stub.FireEvent("UNIT_SPELLCAST_STOP", "nameplate1")
     stub.FireEvent("UNIT_SPELLCAST_STOP", "nameplate3")

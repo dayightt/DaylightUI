@@ -62,19 +62,44 @@ local function on(key)
     return not (ns.Setting and ns.Setting(key) == false)
 end
 
+-- The last answer of Tooltip.Lines and what it was for. The game fills an item
+-- tooltip again every 0.2 s, so the same rows come back until the item, Shift,
+-- the stack, a setting, the second or a stored price changes.
+local memo = {}
+
+local function remembered(link, held, stack, rkey, now, s, u, a)
+    local m = memo
+    return m.rows ~= nil and m.link == link and m.held == held and m.stack == stack and m.rkey == rkey
+        and m.now == now and m.version == ns.Store.version and m.s == s and m.u == u and m.a == a
+end
+
 -- The lines for `link`, as { left, right, leftInk, rightInk } rows, or nil
 -- when there's no price. held: Shift is down; stack: how many the tooltip
 -- stands for. Kept apart from the tooltip so the options page can show it.
+-- Read the rows, never change them: the same table may come back next time.
 function Tooltip.Lines(link, held, stack)
     local rkey = ns.Ruleset.Key()
     if not rkey then return nil end
+    held = held and true or false
+    local now = ns.Game.Now()
+    local s, u, a = on("tooltipStack"), on("tooltipUsual"), on("tooltipAge")
+    if remembered(link, held, stack, rkey, now, s, u, a) then return memo.rows end
+    local rows = Tooltip.Read(link, held, stack, rkey, now)
+    -- Only an answer with a price is kept: a missing one may come once the item loads.
+    if rows then
+        memo.link, memo.held, memo.stack, memo.rkey, memo.now = link, held, stack, rkey, now
+        memo.version, memo.s, memo.u, memo.a, memo.rows = ns.Store.version, s, u, a, rows
+    end
+    return rows
+end
+
+function Tooltip.Read(link, held, stack, rkey, now)
     local key, _, unplaced = ns.Items.Key(link)
     -- A random-suffix item whose suffix hasn't been seen at the AH: the plain
     -- item's price is another roll's, so nothing.
     if not key or unplaced then return nil end
     local min = ns.Store.Min(rkey, key)
     if not min then return nil end
-    local now = ns.Game.Now()
     local usual = ns.Store.Market(rkey, key, now)
     local seenAt = ns.Store.SeenAt(rkey, key)
     local wholeStack = on("tooltipStack")
@@ -99,8 +124,9 @@ end
 
 -- The tooltip's own text lines, from the fill's data when it has them, else
 -- from the drawn left texts. Secret ones are skipped.
+local scratch = {}
 local function textLines(tip, name, data)
-    local out = {}
+    local out = wipe(scratch)
     local lines = type(data) == "table" and plain(data.lines) or nil
     if type(lines) == "table" then
         for _, line in ipairs(lines) do
@@ -122,16 +148,21 @@ end
 -- Bundle lines such as "- 20 Peacebloom" (a Waylaid Crate's use text lists
 -- the bundles that fill it, one per line). Color codes are dropped and an
 -- "x" after the count is allowed, as some languages write "20 x Name".
+local function bundlesIn(text, found)
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    for piece in (text .. "\n"):gmatch("([^\n]*)\n") do
+        local count, item = piece:match("^%s*%-%s*(%d+)%s*[xX\195\151]?%s+(.-)%s*$")
+        if count and item ~= "" then
+            found[#found + 1] = { count = tonumber(count), name = item }
+        end
+    end
+end
+
 function Tooltip.Bundles(lines)
     local found = {}
     for _, text in ipairs(lines) do
-        text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-        for piece in (text .. "\n"):gmatch("([^\n]*)\n") do
-            local count, item = piece:match("^%s*%-%s*(%d+)%s*[xX\195\151]?%s+(.-)%s*$")
-            if count and item ~= "" then
-                found[#found + 1] = { count = tonumber(count), name = item }
-            end
-        end
+        -- Every bundle line has a dash, so a line without one is never taken apart.
+        if string.find(text, "-", 1, true) then bundlesIn(text, found) end
     end
     return found
 end
@@ -141,20 +172,23 @@ end
 local function idOfName(itemName)
     local id = ns.Items.IDByName(itemName)
     if id then return id end
-    local index = ns.BuyPage and ns.BuyPage.nameIndex
-    local lower = itemName:lower()
-    for _, e in ipairs(index and index.entries or {}) do
-        if e[1] == lower then return e[3] end
-    end
-    return nil
+    return ns.BuyPage and ns.BuyPage.IndexFind(itemName) or nil
 end
 
 -- What each bundle costs at its last seen price, the cheapest total on the
 -- heading row. Nil unless at least one bundle names an item the game knows,
 -- so a "- 3 ..." line in some other item's text adds nothing.
+local function anyDash(lines)
+    for _, text in ipairs(lines) do
+        if string.find(text, "-", 1, true) then return true end
+    end
+    return false
+end
+
 function Tooltip.FillLines(lines)
     local rkey = ns.Ruleset.Key()
     if not rkey then return nil end
+    if not anyDash(lines) then return nil end   -- most items: nothing to take apart
     local bundles = Tooltip.Bundles(lines)
     if not bundles[1] then return nil end
     local INK = DUI.Style.INK

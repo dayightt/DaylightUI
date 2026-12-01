@@ -267,6 +267,7 @@ T.test("a fight starting runs a light along each frame's top edge; ending, a war
     stub.FireEvent("PLAYER_REGEN_DISABLED")
     stub.RunTimers()
     T.truthy(light(ns.frames.player, "edge") and light(ns.frames.player, "edge"):IsShown(), "on you at once")
+    step(DUI, 0.05)
     T.truthy(light(f, "edge") and light(f, "edge"):IsShown(), "and on the target, a beat later")
     local r, g, b = DUI.Style.Accent()
     T.near(select(1, light(f, "edge"):GetVertexColor()), r, 0.001, "in the accent")
@@ -274,6 +275,7 @@ T.test("a fight starting runs a light along each frame's top edge; ending, a war
     T.falsy(light(f, "edge"):IsShown(), "gone once it has run")
     stub.FireEvent("PLAYER_REGEN_ENABLED")
     stub.RunTimers()
+    step(DUI, 0.05)
     local gold = DUI.Style.INK.MONEY
     T.truthy(light(f, "edge"):IsShown(), "the fight ending: a light again")
     T.near(select(1, light(f, "edge"):GetVertexColor()), gold[1], 0.001, "warm, going out")

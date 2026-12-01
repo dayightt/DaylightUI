@@ -201,9 +201,9 @@ function Parts.Rule(parent, vertical)
 end
 
 -- Color table to a "|cffrrggbb" escape.
+local function hexByte(v) return math.max(0, math.min(255, math.floor((v or 1) * 255 + 0.5))) end
 function Parts.Hex(c)
-    local function h(v) return math.max(0, math.min(255, math.floor((v or 1) * 255 + 0.5))) end
-    return string.format("|cff%02x%02x%02x", h(c[1]), h(c[2]), h(c[3]))
+    return string.format("|cff%02x%02x%02x", hexByte(c[1]), hexByte(c[2]), hexByte(c[3]))
 end
 
 -- kit: the game's own sound kit for this click when the player picks the game's
@@ -426,9 +426,16 @@ function Stack:Ease(before, from)
         if not b.col and type(to) == "number" then
             b.glideKey = b.glideKey or {}
             local was = on and b.stackKey and before[b.stackKey]
-            local function at(y)
-                b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+            -- Made once per piece (a refill eases every row), placing it in the
+            -- list it was last eased in.
+            b.glideIn = child
+            local at = b.glideAt
+            if not at then
+                at = function(y)
+                    b:ClearAllPoints()
+                    b:SetPoint("TOPLEFT", b.glideIn, "TOPLEFT", 0, -y)
+                end
+                b.glideAt = at
             end
             if on and b.stackKey and was == nil then
                 -- New pieces (a tree node's children) lift in one after another.
@@ -1602,6 +1609,10 @@ end
 
 function Table:Open(index, n) growRows(self, index or 0, n or 1, 0, 1) end
 function Table:Close(index, n, done) growRows(self, index or 0, n or 1, 1, 0, done) end
+
+-- True while rows are gliding open or shut. A caller about to refill the list
+-- can wait for it: SetRows during a glide snaps the rows to their end.
+function Table:Growing() return self.growing ~= nil end
 
 -- ---------------------------------------------------------------------
 -- Footer: buttons along the bottom, main action on the left like the game's

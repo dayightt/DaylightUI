@@ -1236,6 +1236,36 @@ T.test("windows: Escape closes an open menu first, and the window under it stays
     T.eq(gameEscape(), false, "and the closed menu left nothing behind")
 end)
 
+-- In game, a pick made after the menu hid its pressed row lost the click, and the game
+-- refused what needed one (adding a friend from a right-click menu).
+T.test("windows: a menu's pick runs while the pressed row still shows; a submenu it opens stays", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    local f = menuOverWindow(DUI)
+    local seen
+    local function openIt()
+        W.OpenMenu(f.pick, { "a", "more" }, { a = "A", more = "More" }, nil, function(k)
+            if k == "more" then
+                W.OpenMenu(f.pick, { "b" }, { b = "B" }, nil, function(x) seen = x end)
+            else
+                seen = W.MenuRow(1):IsVisible()
+            end
+        end, nil, { more = { more = true } })
+    end
+    openIt()
+    W.MenuRow(1):Click()
+    T.eq(seen, true, "the pressed row still shows during the pick")
+    T.falsy(W.menuOwner, "the menu closes after the pick")
+    openIt()
+    W.MenuRow(2):Click()
+    T.truthy(W.menuOwner, "the submenu the pick opened stays open")
+    T.eq(W.MenuRow(1) and W.MenuRow(1).key, "b")
+    W.MenuRow(1):Click()
+    T.eq(seen, "b")
+    T.falsy(W.menuOwner)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("windows: a menu closes when what opened it goes away, like the game's", function()
     local DUI = stub.Load()
     local W, Win = DUI.Widgets, DUI.Win

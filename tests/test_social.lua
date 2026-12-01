@@ -751,6 +751,34 @@ T.test("social: Add friend and a broadcast reach the game inside the prompt's cl
     clean()
 end)
 
+-- In game, Add friend from an ally's right-click menu was refused ("the game blocked
+-- UNKNOWN()"): the menu hid the pressed row before the pick ran, and the click was lost.
+T.test("social: Add friend and a status picked from a menu reach the game inside the row's click", function()
+    local ns = load()
+    local f = open(ns)
+    tab(ns, "allies")
+    local W = DaylightUI.Widgets
+    local H = require("helpers")
+    local row
+    for _, b in ipairs(rows(ns.Allies.page.stack, "ally")) do if b.spec.ally.name == "Odessa Reed" then row = b end end
+    stub.errors = {}
+    row.spec.onMenu(row)
+    local friend = H.menuRowOf(W, "friend")
+    T.truthy(friend, "Add friend is on the menu")
+    SW.Press(friend)
+    T.eq(#stub.errors, 0, "the game refused it: " .. tostring(stub.errors[1]))
+    local sent = SW.Calls("SendTitleFriendInviteByName")[1]
+    T.eq(sent and sent[1], "Odessa Reed")
+    T.isnil(W.menuOwner, "the menu closes after the pick")
+    -- The status menu in the header picks the same way.
+    f.status:Click()
+    SW.Press(H.menuRowOf(W, "away"))
+    T.eq(#stub.errors, 0, "the game refused it: " .. tostring(stub.errors[1]))
+    T.eq(#SW.Calls("SetAFK"), 1)
+    T.isnil(W.menuOwner)
+    clean()
+end)
+
 T.test("social: recent allies under Pinned (and legacy friends) and Recent, the client's order; chips filter", function()
     local ns = load()
     open(ns)

@@ -216,7 +216,29 @@ local function refresh(owner)
         end
     end
 end
-DUI.RegisterEvent("GROUP_ROSTER_UPDATE", function() if RP.buttons[1] then refresh(nil) end end)
+-- A filling raid or a battleground sends these in bursts, and each one redrew
+-- every pet tile: they're gathered into one pass on the next frame.
+local dueOwners, dueAll, armed = {}, false, false
+local function refreshDue()
+    armed = false
+    if dueAll then
+        dueAll = false
+        wipe(dueOwners)
+        refresh(nil)
+        return
+    end
+    for owner in pairs(dueOwners) do
+        dueOwners[owner] = nil
+        refresh(owner)
+    end
+end
+local function refreshSoon(owner)
+    if owner == nil then dueAll = true else dueOwners[owner] = true end
+    if armed then return end
+    armed = true
+    C_Timer.After(0, refreshDue)
+end
+DUI.RegisterEvent("GROUP_ROSTER_UPDATE", function() if RP.buttons[1] then refreshSoon(nil) end end)
 DUI.RegisterEvent("UNIT_PET", function(_, unit)
-    if RP.buttons[1] and type(unit) == "string" and not DUI.IsSecret(unit) then refresh(unit) end
+    if RP.buttons[1] and type(unit) == "string" and not DUI.IsSecret(unit) then refreshSoon(unit) end
 end)

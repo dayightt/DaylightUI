@@ -307,3 +307,31 @@ T.test("aside: a newly tracked quest's icons draw in a few frames, not Questie's
     T.eq(drawn, 0)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("aside: a long queue is worked within a time budget each frame, every turn still taken", function()
+    local clock, drawn = 0, 0
+    -- Each turn at the queue takes 3 ms: more than a frame's budget.
+    local map = { ProcessQueue = function() drawn = drawn + 1; clock = clock + 3 end }
+    load(function() questie({ QuestieMap = map }) end)
+    -- A clock the test moves (each reading still ticks a little, so no loop waits forever).
+    local realClock = _G.debugprofilestop
+    _G.debugprofilestop = function() clock = clock + 0.001; return clock end
+    local QA = DaylightUI.QuestieAside
+    local p = Questie.db.profile
+    p.trackerEnabled, p.hideUntrackedQuestsMapIcons = false, true
+    stub.FireEvent("QUEST_WATCH_LIST_CHANGED", 5, true)
+    local f = QA.hurryFrame
+    stub.RunOnUpdate(f, 0.016)
+    T.eq(drawn, 1, "one slow turn fills the frame's budget")
+    stub.RunOnUpdate(f, 0.016)
+    T.eq(drawn, 2, "the next frame takes one more")
+    -- The queue empties: turns are quick again and the owed ones are taken at once.
+    map.ProcessQueue = function() drawn = drawn + 1 end
+    stub.Advance(QA.HURRY_FOR + 0.1)
+    stub.RunOnUpdate(f, 0.016)
+    T.eq(drawn, 2 * QA.HURRY_PER_FRAME, "every turn the hurry was due comes, just later")
+    stub.RunOnUpdate(f, 0.016)
+    T.isnil(f.__scripts.OnUpdate, "then it stops")
+    _G.debugprofilestop = realClock
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

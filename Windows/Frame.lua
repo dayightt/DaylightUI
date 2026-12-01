@@ -101,7 +101,7 @@ local function paintGlow(t)
     local lo, hi = Style.AccentPair()
     if lo and CreateColor then
         t:SetVertexColor(1, 1, 1, 1)
-        t:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
+        Style.Gradient(t, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
     else
         t:SetVertexColor(Style.Accent())
     end

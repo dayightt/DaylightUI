@@ -68,8 +68,9 @@ function Fade.Over(f)
     local ok, over = pcall(f.IsMouseOver, f)
     if ok and not isSecret(over) then return over == true end
     local l, r, t, b = f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom()
-    for _, v in ipairs({ l, r, t, b }) do
-        if type(v) ~= "number" or isSecret(v) then return false end
+    if type(l) ~= "number" or type(r) ~= "number" or type(t) ~= "number" or type(b) ~= "number"
+        or isSecret(l) or isSecret(r) or isSecret(t) or isSecret(b) then
+        return false
     end
     local x, y = GetCursorPosition()
     local s = f:GetEffectiveScale()
@@ -428,6 +429,19 @@ function Fade.NotWhole(f, why, on)
     DUI.AfterCombat(wholeNow, "fade:whole")
 end
 
+-- The list as it was last asked to fade whole, so a frame of a fade (every
+-- frame while it moves) that finds the same frames asks nothing again.
+local function sameAsSynced(e, list)
+    local snap = e.wholeSnap
+    if not (snap and e.wholeSyncedOn) then return false end
+    local n = 0
+    for i, f in ipairs(list) do
+        if snap[i] ~= f then return false end
+        n = i
+    end
+    return snap[n + 1] == nil
+end
+
 -- A list may be refilled in place, so keep membership separately. Each area
 -- owns its own reason: leaving one area must not clear another area's request
 -- or the unit frames' range fade. Retain the token and membership on re-register.
@@ -439,14 +453,23 @@ local function syncWhole(e)
         owned = {}
         e.wholeFrames = owned
     end
+    local list = on and listOf(e)
+    if on and sameAsSynced(e, list) then return end
     local pass = (e.wholePass or 0) + 1
     e.wholePass = pass
+    local snap = e.wholeSnap or {}
+    e.wholeSnap = snap
+    local n = 0
     if on then
-        for _, f in ipairs(listOf(e)) do
+        for _, f in ipairs(list) do
             owned[f] = pass
             Fade.Whole(f, e.wholeKey, true)
+            n = n + 1
+            snap[n] = f
         end
     end
+    for i = n + 1, #snap do snap[i] = nil end
+    e.wholeSyncedOn = on
     for f, seen in pairs(owned) do
         if not on or seen ~= pass then
             owned[f] = nil
@@ -549,6 +572,7 @@ function Fade.Step()
     for _, key in ipairs(order) do
         local e = entries[key]
         local jumped = false
+        local painted = e.paintedAt
         if not (Fade.intro and loginPhase and e.introStart) then
             local goal, pace = Fade.Goal(e, now)
             if snap then
@@ -579,8 +603,9 @@ function Fade.Step()
             if newcomers(e) then paint(e) end
         end
         -- A frame can leave, or its fade become Never, without any alpha change.
-        -- Only areas currently needing whole-fading read their lists here.
-        syncWhole(e)
+        -- Only areas currently needing whole-fading read their lists here. A
+        -- paint just now has done it already.
+        if e.paintedAt == painted then syncWhole(e) end
     end
     if modsDue then followMods() end
     if moving then driver:Show() end
@@ -1305,7 +1330,20 @@ end
 DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() Fade.fighting = true; Fade.Step() end)
 DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() Fade.fighting = false; Fade.peaceAt = GetTime(); Fade.Step() end)
 -- "Show with a target": back as soon as you pick one; the delay runs once it's gone.
-DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function() Fade.Step() end)
+-- An area set to Never with nothing capping or hushing it is shown whatever the
+-- target (Fade.Goal's first answer), so when every area is like that (the
+-- default) a new target has nothing to check before the next tick.
+local function anyGoalMoves()
+    if next(hushes) ~= nil then return true end
+    for _, key in ipairs(order) do
+        local e = entries[key]
+        if e.cap or e.peeking or Fade.Read(e) ~= "never" then return true end
+    end
+    return false
+end
+DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
+    if anyGoalMoves() then Fade.Step() end
+end)
 -- The fade-in starts once the loading screen is gone and the game has stopped
 -- stuttering (before that it plays out unseen, behind the loading screen or
 -- in choppy frames while the world streams in). Any hitch restarts the count

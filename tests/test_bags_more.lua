@@ -2404,13 +2404,19 @@ T.test("bags: categories view, an item whose stack size loads late combines once
         return { IsItemEmpty = function() return false end,
                  ContinueOnItemLoad = function(_, fn) loaded[#loaded + 1] = fn end }
     end }
-    world.maxStack[8] = nil
+    -- Two stacks of an item just looted, its data not loaded yet (once loaded,
+    -- an item's data stays: Daylight UI keeps it per item).
+    world.class[80] = world.class[8]
+    for _, at in ipairs({ { 0, 8 }, { 1, 1 } }) do
+        local it = world.items[at[1]][at[2]]
+        it.itemID, it.hyperlink = 80, "|Hitem:80|h"
+    end
     ns.Relayout()
     ns.FillAll()
     local full, other = B.buttons[1][1], B.buttons[0][8]
     T.truthy(other:IsShown(), "not known to stack yet: shown apart")
     T.truthy(#loaded >= 1, "asked to be told when it loads")
-    world.maxStack[8] = 20
+    world.maxStack[80] = 20
     local now = {}
     for i, fn in ipairs(loaded) do now[i] = fn end
     for _, fn in ipairs(now) do fn() end
@@ -4430,5 +4436,24 @@ T.test("bags: a done quest item's tooltip says no quest needs it, and search 'do
     T.truthy(ns.Search.Matches(0, 10, world.items[0][10], match), "the totem")
     T.falsy(ns.Search.Matches(0, 7, world.items[0][7], match), "the fin")
     T.falsy(ns.Search.Matches(0, 1, world.items[0][1], match), "a plain item")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: with the done quest mark off, nothing fades, the tooltip is quiet and 'done' finds nothing", function()
+    local ns = login()
+    questLog({ { id = 10, items = { 701 }, objectives = {} } }, { [900] = true })
+    questItems(ns)
+    DaylightUI:Set("Bags", "questDone", false)
+    local f = open(ns)
+    ns.FillAll()
+    local letter, totem = buttonOf(f, "|Hitem:703|h"), buttonOf(f, "|Hitem:704|h")
+    T.falsy(totem.dluiQuestDone, "no mark on the totem")
+    T.falsy(faded(totem))
+    T.falsy(letter.dluiQuestDone, "nor on the done quest's letter")
+    T.truthy(letter.IconQuestTexture:IsShown(), "the game's own quest mark stays")
+    T.falsy(ns.Search.Matches(0, 10, world.items[0][10], ns.Search.Parse("done")))
+    DaylightUI:Set("Bags", "questDone", true)
+    ns.FillAll()
+    T.eq(totem.dluiQuestDone, 704, "switched back on, it marks again")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

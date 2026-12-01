@@ -366,7 +366,10 @@ function Rows.Tip(owner, r)
         if classes ~= "" then T.Text(classes) end
     else
         for _, m in ipairs(r.members) do
-            T.Line(W().RoleText(m.role) .. " " .. Rows.Named(m.name, m.class),
+            -- Someone listed alone has no party role: the server says damage for everyone,
+            -- so their listed roles go on the line below instead, as in the game's tooltip.
+            local badge = r.solo and "" or (W().RoleText(m.role) .. " ")
+            T.Line(badge .. Rows.Named(m.name, m.class),
                 (type(m.level) == "number" and (m.level .. " ") or "") .. Rows.ClassWord(m.class))
         end
         if r.solo then

@@ -1542,7 +1542,23 @@ local function learnAll() eachBar(function(bar) bar:Learn() end) end
 -- Once next frame, however many came in, since a pre-pull rebuff sends a burst.
 local learnSoon = DUI.Soon(function() DUI.SafeCall(learnAll) end)
 
-BL.OnPlayer("UNIT_AURA", function(_, unit)
+-- An update that only refreshed auras already up (a new duration, a stack): no
+-- new spell id to learn and no count to change, so nothing is read now. The kept
+-- list is dropped, since its order and times are old, and the hover reads it
+-- again when it needs it. One that can't be read plainly counts as a change.
+local function plainList(t) return t == nil or (BL.PlainTable(t) ~= nil and not isSecret(t)) end
+local function refreshedOnly(info)
+    if type(info) ~= "table" or isSecret(info) or BL.PlainTable(info) == nil then return false end
+    if (issecretvalue and issecretvalue(info.isFullUpdate)) or info.isFullUpdate == true then return false end
+    local added, removed = info.addedAuras, info.removedAuraInstanceIDs
+    if not (plainList(added) and plainList(removed)) then return false end
+    return (added == nil or #added == 0) and (removed == nil or #removed == 0)
+end
+local function forgetOne(bar)
+    if bar:IsDebuff() then bar:Learn() else bar:InvalidateMembers() end
+end
+
+BL.OnPlayer("UNIT_AURA", function(_, unit, info)
     -- Registered for the player only. Under restrictions the client sends the
     -- unit token itself as a secret (SecretWhenAurasRestricted in the game
     -- docs), so a secret one is the player too.
@@ -1554,7 +1570,7 @@ BL.OnPlayer("UNIT_AURA", function(_, unit)
         DUI.AfterRestrictions(learnAll, "buffs:learn")
         return
     end
-    learnSoon()
+    if refreshedOnly(info) then eachBar(forgetOne) else learnSoon() end
     if BL.Bar.frame and BL.DB.settings.hideBlizzardFrames and BuffFrame and BuffFrame:IsShown() then
         BL.ApplyBlizzardHiding()
     end

@@ -2694,14 +2694,28 @@ end
 -- the lit band (a hidden class's, secret, or a one-color accent), or neither
 -- (the plain gray). mode: a ring color other than the frame's (your dragon's
 -- class gradient).
+-- The ring's own pairs are refilled on each paint rather than made: a pair is
+-- handed straight to SetGradient and never kept.
+local ringPair = {}
+local function pairOf(mode, a, b)
+    local c = ringPair[mode]
+    if not c then
+        c = { CreateColor(a[1], a[2], a[3], 1), CreateColor(b[1], b[2], b[3], 1) }
+        ringPair[mode] = c
+    else
+        local lo, hi = c[1], c[2]
+        lo.r, lo.g, lo.b, lo.a = a[1], a[2], a[3], 1
+        hi.r, hi.g, hi.b, hi.a = b[1], b[2], b[3], 1
+    end
+    return c[1], c[2]
+end
 local function ringColors(f, mode)
     mode = mode or f.ringColor
     mode = UF.RING_COLORS[mode] and mode or "light"
     local Grad = DUI.Gradients
     local lo, hi, sr, sg, sb
     if mode == "dark" then
-        local b, l = Style.BAND, Style.BAND_LIT
-        lo, hi = CreateColor(b[1], b[2], b[3], 1), CreateColor(l[1], l[2], l[3], 1)
+        lo, hi = pairOf("dark", Style.BAND, Style.BAND_LIT)
     elseif mode == "class" then
         if f.test then
             lo, hi = Grad.Colors(f.test.portraitClass or "HOSTILE")
@@ -2712,13 +2726,12 @@ local function ringColors(f, mode)
     elseif mode == "accent" then
         local a, b = Style.AccentPair()
         if a then
-            lo, hi = CreateColor(a[1], a[2], a[3], 1), CreateColor(b[1], b[2], b[3], 1)
+            lo, hi = pairOf("accent", a, b)
         else
             sr, sg, sb = Style.Accent()
         end
     elseif mode == "daylight" then
-        local a, b = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
-        lo, hi = CreateColor(a[1], a[2], a[3], 1), CreateColor(b[1], b[2], b[3], 1)
+        lo, hi = pairOf("daylight", Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2])
     end
     return mode, lo, hi, sr, sg, sb
 end
@@ -2851,17 +2864,23 @@ function UF.UpdateBackdrop(f)
         b.wash:SetVertexColor(sr, sg, sb, a)
     elseif lo then
         b.wash:SetVertexColor(1, 1, 1, 1)
-        local l, h = CreateColor(lo.r, lo.g, lo.b, a), CreateColor(hi.r, hi.g, hi.b, a * 0.4)
-        if outerRight then l, h = h, l end
-        b.wash:SetGradient("HORIZONTAL", l, h)   -- last, since a plain color clears it
+        -- Last, since a plain color clears it.
+        if outerRight then
+            Style.Gradient(b.wash, "HORIZONTAL", hi.r, hi.g, hi.b, a * 0.4, lo.r, lo.g, lo.b, a)
+        else
+            Style.Gradient(b.wash, "HORIZONTAL", lo.r, lo.g, lo.b, a, hi.r, hi.g, hi.b, a * 0.4)
+        end
     else
         local n = Style.NEUTRAL
         b.wash:SetVertexColor(n[1], n[2], n[3], a)
     end
     local k = Style.BACKGROUND
-    local clear, solid = CreateColor(k[1], k[2], k[3], 0), CreateColor(k[1], k[2], k[3], 1)
     b.fade:SetVertexColor(1, 1, 1, 1)
-    if outerRight then b.fade:SetGradient("HORIZONTAL", solid, clear) else b.fade:SetGradient("HORIZONTAL", clear, solid) end
+    if outerRight then
+        Style.Gradient(b.fade, "HORIZONTAL", k[1], k[2], k[3], 1, k[1], k[2], k[3], 0)
+    else
+        Style.Gradient(b.fade, "HORIZONTAL", k[1], k[2], k[3], 0, k[1], k[2], k[3], 1)
+    end
     local mode = f.backdropMode
     if mode == "class" then
         local isPlayer, token
@@ -3881,27 +3900,27 @@ end
 -- secret "is tanking" lights them through the client). A square's elite
 -- frame has no eyes and keeps its color.
 local function paintEliteBase(f, p, rc)
-    if UF.Owned(f, "dragon") then return nil end
+    if UF.Owned(f, "dragon") then return end
     if rc ~= "own" then
         p.elite:SetVertexColor(rc[1], rc[2], rc[3], 1)
-        return rc
+        return
     end
     local pick = UF.DRAGON_COLORS[f.dragonColor] and f.dragonColor or "class"
     local metal = UF.ELITE_RING_COLORS[pick]
     if metal then
         p.elite:SetVertexColor(metal[1], metal[2], metal[3], 1)
-        return metal
+        return
     end
     if pick == "accent" then
         local a, b = Style.AccentPair()
         if a then
             p.elite:SetVertexColor(1, 1, 1, 1)
-            p.elite:SetGradient("VERTICAL", CreateColor(a[1], a[2], a[3], 1), CreateColor(b[1], b[2], b[3], 1))
-            return b
+            Style.Gradient(p.elite, "VERTICAL", a[1], a[2], a[3], 1, b[1], b[2], b[3], 1)
+            return
         end
         local r, g, bl = Style.Accent()
         p.elite:SetVertexColor(r, g, bl, 1)
-        return { r, g, bl }
+        return
     end
     local _, lo, hi, sr, sg, sb = ringColors(f, "class")
     if type(sr) ~= "nil" then
@@ -3910,30 +3929,34 @@ local function paintEliteBase(f, p, rc)
     elseif lo then
         p.elite:SetVertexColor(1, 1, 1, 1)
         p.elite:SetGradient("VERTICAL", lo, hi)   -- last, since a plain color clears it
-        return { hi.r, hi.g, hi.b }
+        return
     end
     local g = UF.RING_COLOR
     p.elite:SetVertexColor(g[1], g[2], g[3], 1)
-    return g
+end
+
+-- One of the dragon's eyes: lit by aggro (a plain one, or the client's from a
+-- secret flag), else out.
+local function lightEye(f, p, t)
+    if not p.elite:IsShown() or p.shapeArt then
+        t:Hide()
+    elseif f.threatNow then
+        t:SetAlpha(1)
+        t:Show()
+    elseif type(f.threatFlag) ~= "nil" then
+        t:Show()
+        t:SetAlphaFromBoolean(f.threatFlag, 1, 0)
+    else
+        t:Hide()
+    end
 end
 
 function UF.PaintElite(f)
     local p = f.portrait
     local rc = p and p.eliteColor
     if not rc then return end
-    for _, t in ipairs({ p.eye, p.eyeCore }) do
-        if not p.elite:IsShown() or p.shapeArt then
-            t:Hide()
-        elseif f.threatNow then
-            t:SetAlpha(1)
-            t:Show()
-        elseif type(f.threatFlag) ~= "nil" then
-            t:Show()
-            t:SetAlphaFromBoolean(f.threatFlag, 1, 0)
-        else
-            t:Hide()
-        end
-    end
+    lightEye(f, p, p.eye)
+    lightEye(f, p, p.eyeCore)
     if not p.elite:IsShown() then return end
     paintEliteBase(f, p, rc)
 end
@@ -4242,6 +4265,17 @@ end
 -- state changed (animate: resting, a new leader, the PvP flag), and changes
 -- instantly on a unit swap, a setting or a sample.
 local function showIcon(tex, on, animate)
+    -- Already resting where it's asked to be (no fade under way): the status
+    -- pass asks every icon of every frame and tile, and almost none change.
+    local key = tex.__duiAlphaKey
+    if not (key and type(key.goal) ~= "nil") then
+        if not on then
+            if not tex:IsShown() then return end
+        elseif tex:IsShown() then
+            local a = tex:GetAlpha()
+            if not isSecret(a) and a == 1 then return end
+        end
+    end
     DUI.Motion.AlphaTo(tex, on and 1 or 0, animate and DUI.Motion.NORMAL or 0, true)
 end
 
@@ -4313,7 +4347,12 @@ function UF.UpdateStatus(f, sample, animate)
         if u ~= "player" then
             -- A sample has no unit, just its level.
             local dc = DUI.LevelColor(not sample and u or nil, level)
-            if dc then c = { Style.Lighten(dc.r, dc.g, dc.b, UF.LEVEL_LIFT) } end
+            if dc then
+                -- Painted straight away: the status pass runs for every frame and tile.
+                local r, g, b = Style.Lighten(dc.r, dc.g, dc.b, UF.LEVEL_LIFT)
+                st.levelText:SetTextColor(r, g, b)
+                return
+            end
         end
     end
     st.levelText:SetTextColor(c[1], c[2], c[3])
@@ -5300,6 +5339,7 @@ local function ownAlpha(part, f)
     return true
 end
 
+local NO_KIDS = {}   -- read-only, for a frame with no parts fading with it
 -- The fade's alpha times the kept range answer. A frame repaints its pieces
 -- (f.pieces past the first) and the parts that fade with it (f.fadeKids).
 local paintAlpha
@@ -5309,7 +5349,7 @@ function paintRange(f)
     if f.fadeOf then return end
     local pieces = f.pieces
     if pieces then for i = 2, #pieces do paintAlpha(pieces[i]) end end
-    for _, part in ipairs(f.fadeKids or {}) do
+    for _, part in ipairs(f.fadeKids or NO_KIDS) do
         -- Never read its alpha back. It can be secret after a secret dim.
         if ownAlpha(part, f) then paintAlpha(part) else part:SetAlpha(1) end
     end

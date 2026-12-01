@@ -1844,3 +1844,87 @@ T.test("data bar: its Slant angle sets how far the ends and the middle tab reach
     T.eq(S.GetSlant(bar().body).cut, DUI:Get("InfoPanel", "databar.height"), "never longer than the bar is tall")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- The framerate is polled twice a second and changes on nearly every poll. It
+-- used to build four color tables a poll and measure both its versions twice
+-- (an extra SetText and GetStringWidth each) even when only a digit changed.
+local function systemSlot()
+    local D = DT()
+    for i, k in ipairs(D.keys) do if k == "system" then return D.slots[i] end end
+end
+
+T.test("data texts: the framerate's poll writes its text once and measures nothing while only digits change", function()
+    login()
+    local D = DT()
+    local fps = 58
+    _G.GetFramerate = function() return fps end
+    D.Update(true)
+    D.Layout()
+    local s = systemSlot()
+    T.truthy(s, "the framerate is in the default strip")
+    local writes, widths = 0, 0
+    local set, width = s.text.SetText, s.text.GetStringWidth
+    s.text.SetText = function(...) writes = writes + 1; return set(...) end
+    s.text.GetStringWidth = function(...) widths = widths + 1; return width(...) end
+    fps = 61
+    D.Update(true)
+    T.truthy(plain(s.text:GetText()):find("61 fps", 1, true), plain(s.text:GetText()))
+    T.eq(writes, 1, "the new number written once")
+    T.eq(widths, 0, "only a digit changed: nothing measured")
+    writes = 0
+    D.Update(true)
+    T.eq(writes, 0, "the same number: nothing written")
+    fps = 120
+    D.Update(true)
+    T.truthy(widths > 0, "a digit more: measured again")
+    T.truthy(plain(s.text:GetText()):find("120 fps", 1, true), plain(s.text:GetText()))
+    s.text.SetText, s.text.GetStringWidth = nil, nil
+    _G.GetFramerate = function() return 119.6 end
+end)
+
+T.test("data texts: polling the same framerate makes next to no garbage", function()
+    login()
+    local D = DT()
+    _G.GetFramerate = function() return 60 end
+    D.Update(true)
+    local kb = require("helpers").garbageMadeBy(function() D.Update(true) end, 100)
+    T.truthy(kb < 2, "100 polls made " .. kb .. " KB (four color tables a poll before)")
+    _G.GetFramerate = function() return 119.6 end
+end)
+
+T.test("data texts: a broker object nobody put in a slot changing redraws nothing", function()
+    login()
+    local lib = fakeBroker()
+    stub.FireEvent("PLAYER_ENTERING_WORLD")   -- the look for the library and its callbacks
+    local obj = lib:NewDataObject("Busy", { type = "data source", label = "Busy", text = "1" })
+    stub.RunTimers()
+    T.truthy(DT().TEXTS["ldb:Busy"], "known, but in no slot")
+    local updates = 0
+    local saved = {}
+    for i, S in ipairs(DT().strips) do
+        saved[i] = S.Update
+        S.Update = function(...) updates = updates + 1; return saved[i](...) end
+    end
+    for n = 2, 20 do obj.text = tostring(n) end
+    stub.RunTimers()
+    T.eq(updates, 0, "no strip went through its texts for it")
+    for i, S in ipairs(DT().strips) do S.Update = saved[i] end
+    _G.LibStub = nil
+end)
+
+T.test("data texts: the speed read gives back the same table while nothing changed", function()
+    login(nil, function()
+        _G.GetUnitSpeed = function() return 0, 7, 0, 4.72 end
+        _G.IsSwimming = function() return false end
+        _G.IsFlying = function() return false end
+    end)
+    local a = DT().ReadSpeed()
+    T.eq(a.run, 100)
+    T.eq(DT().ReadSpeed(), a, "polled: no new table for the same speeds")
+    _G.GetUnitSpeed = function() return 0, 11.2, 0, 4.72 end
+    local b = DT().ReadSpeed()
+    T.truthy(b ~= a, "a new table once a number changed")
+    T.eq(b.run, 160)
+    T.eq(a.run, 100, "the old one is never written again")
+    _G.GetUnitSpeed, _G.IsSwimming, _G.IsFlying = nil, nil, nil
+end)

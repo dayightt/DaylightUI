@@ -372,6 +372,25 @@ T.test("lfg: hovering a group shows the whole party", function()
     T.truthy(row.sub:GetText():find("Relaxed", 1, true), "on the row too, at a glance")
 end)
 
+-- The server hands a player listed alone a party role of damage whatever they listed as
+-- (seen in game: a druid listed only as healer). The game's own tooltip shows the roles
+-- they listed for a solo player and never that party role.
+T.test("lfg: a player listed alone shows only the roles they listed", function()
+    local ns = load({ results = { { id = 50, activityIDs = { 798 }, age = 60, comment = "",
+        members = { { name = "Zilda Bear", classFilename = "DRUID", level = 57, assignedRole = "DAMAGER",
+            lfgRoles = { tank = false, healer = true, dps = false } } } } } })
+    open(ns)
+    tab(ns, "find")
+    local tip = recordTips()
+    local row = rows(ns.Browse.page.stack, "group")[1]
+    row:GetScript("OnEnter")(row)
+    local text = table.concat(tip.lines, "\n")
+    local W = DaylightUI.Widgets
+    T.truthy(text:find("Zilda Bear", 1, true), text)
+    T.truthy(text:find(W.RoleText("HEALER"), 1, true), "the role they listed: " .. text)
+    T.falsy(text:find(W.RoleText("DAMAGER"), 1, true), "no damage icon they never listed: " .. text)
+end)
+
 T.test("lfg: the leader's zone shows on the row, the tooltip and the card", function()
     local ns = load()
     open(ns)

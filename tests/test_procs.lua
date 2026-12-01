@@ -654,3 +654,27 @@ T.test("procs: with Only in combat off, Infusion of Light shows out of a fight w
     step()
     T.truthy(ns.Flares.Shown("infusion"), "seen at once")
 end)
+
+-- The engine checks five times a second in a fight and on every usable change.
+T.test("procs: a check while a flare is up makes no garbage and repaints nothing", function()
+    local ns = load("WARRIOR", { OVERPOWER })
+    stub.EnterCombat()
+    step()
+    usable(OVERPOWER, true)
+    stub.FireEvent("SPELL_UPDATE_USABLE")
+    step()
+    T.truthy(ns.Flares.Shown("overpower"))
+    T.eq(ns.Data.Mine(), ns.Data.Mine(), "the class's list is kept")
+    -- With the drain off (Overpower's default) the flare was shown as renewed by
+    -- every check: repainted, and listeners told of a renewal.
+    local paints, paint = 0, ns.Flares.Paint
+    ns.Flares.Paint = function(...) paints = paints + 1; return paint(...) end
+    for _ = 1, 5 do ns.Engine.Refresh() end
+    T.eq(paints, 0, "five checks, no repaint")
+    ns.Flares.Paint = paint
+    local kb = require("helpers").garbageMadeBy(function() ns.Engine.Refresh() end, 20)
+    T.truthy(kb < 2, "garbage of 20 checks: " .. kb .. " KB")
+    -- Still the same proc and time left.
+    local f = ns.Flares.live.overpower
+    T.truthy(f.info.left and f.info.left > 0 and f.info.left <= 5, "time left " .. tostring(f.info.left))
+end)

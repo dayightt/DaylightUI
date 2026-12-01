@@ -148,7 +148,7 @@ function W.TintDaylight(tex, alpha)
     local a, b = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
     if tex.SetGradient and CreateColor then
         tex:SetVertexColor(1, 1, 1, alpha)
-        tex:SetGradient("HORIZONTAL", CreateColor(a[1], a[2], a[3], alpha), CreateColor(b[1], b[2], b[3], alpha))
+        Style.Gradient(tex, "HORIZONTAL", a[1], a[2], a[3], alpha, b[1], b[2], b[3], alpha)
     else
         local m = Style.GRADIENT_MID
         tex:SetVertexColor(m[1], m[2], m[3], alpha)
@@ -255,28 +255,30 @@ local BTN = W.BUTTON
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 
 local function vertical(tex, top, bottom)
-    W.Tint(tex, { 1, 1, 1 })
+    tex:SetVertexColor(1, 1, 1, 1)
     if tex.SetGradient and CreateColor then
-        tex:SetGradient("VERTICAL", CreateColor(bottom[1], bottom[2], bottom[3], 1), CreateColor(top[1], top[2], top[3], 1))
+        Style.Gradient(tex, "VERTICAL", bottom[1], bottom[2], bottom[3], 1, top[1], top[2], top[3], 1)
     else
         W.Tint(tex, top)
     end
 end
 
--- Color at t (0 left, 1 right) along a gradient accent.
+-- Color at t (0 left, 1 right) along a gradient accent, as r, g, b. Runs on
+-- every frame of a hover, so it makes no tables.
 local function accentAt(lo, hi, t)
-    if not lo then return { Style.Accent() } end
-    return { lo[1] + (hi[1] - lo[1]) * t, lo[2] + (hi[2] - lo[2]) * t, lo[3] + (hi[3] - lo[3]) * t }
+    if not lo then return Style.Accent() end
+    return lo[1] + (hi[1] - lo[1]) * t, lo[2] + (hi[2] - lo[2]) * t, lo[3] + (hi[3] - lo[3]) * t
 end
 
 -- A horizontal piece from x0 to x1 (fractions of the width) in its slice of the accent.
 local function across(tex, lo, hi, x0, x1)
-    local a, z = accentAt(lo, hi, x0), accentAt(lo, hi, x1)
+    local r, g, b = accentAt(lo, hi, x0)
     if lo and tex.SetGradient and CreateColor then
+        local r2, g2, b2 = accentAt(lo, hi, x1)
         tex:SetVertexColor(1, 1, 1, 1)
-        tex:SetGradient("HORIZONTAL", CreateColor(a[1], a[2], a[3], 1), CreateColor(z[1], z[2], z[3], 1))
+        Style.Gradient(tex, "HORIZONTAL", r, g, b, 1, r2, g2, b2, 1)
     else
-        tex:SetVertexColor(a[1], a[2], a[3], 1)
+        tex:SetVertexColor(r, g, b, 1)
     end
 end
 
@@ -363,9 +365,10 @@ function W.Trace(frame, inset, thick, layer, quiet)
         if CreateColor then lo, hi = Style.AccentPair() end
         across(tr.top, lo, hi, 0, topW / w)
         across(tr.bottom, lo, hi, 0, bottomW / w)
-        local l, r = accentAt(lo, hi, 0), accentAt(lo, hi, 1)
-        tr.left:SetVertexColor(l[1], l[2], l[3], 1)
-        tr.right:SetVertexColor(r[1], r[2], r[3], 1)
+        local lr, lg, lb = accentAt(lo, hi, 0)
+        tr.left:SetVertexColor(lr, lg, lb, 1)
+        local rr, rg, rb = accentAt(lo, hi, 1)
+        tr.right:SetVertexColor(rr, rg, rb, 1)
         -- The end lights appear at once and go out when the two ends meet.
         local a = gleam and math.min(1, (1 - p) * 4) * G.alpha or 0
         for i, g in ipairs(tr.gleams) do
@@ -383,12 +386,15 @@ function W.Trace(frame, inset, thick, layer, quiet)
             end
         end
     end
+    -- Made once: a hover starts a tween on every enter and leave.
+    local function drawIn(p) tr.Draw(p, true) end
+    local function drawOut(p) tr.Draw(p, false) end
     function tr.To(on)
         local goal = on and 1 or 0
         if goal == tr.p then return end
         local M = DUI.Motion
         if M then
-            M.Tween(tr, tr.p, goal, goal == 1 and M.NORMAL or M.FAST, function(p) tr.Draw(p, goal == 1) end)
+            M.Tween(tr, tr.p, goal, goal == 1 and M.NORMAL or M.FAST, goal == 1 and drawIn or drawOut)
         else
             tr.Draw(goal)
         end
@@ -681,15 +687,56 @@ local function glowTex(b, pool, kind)
     return t
 end
 
+-- The pooled textures are placed, sized and colored on every frame of a glow,
+-- and in a resting or pulsing glow most of that is the same as the frame
+-- before. Each texture remembers what it was last given (only these set it),
+-- so a call that would change nothing is skipped.
+local function glowAnchor(t, point, rel, relPoint, x, y)
+    if t.gX == x and t.gY == y and t.gRel == rel and t.gPoint == point and t.gRelPoint == relPoint then return end
+    t.gX, t.gY, t.gRel, t.gPoint, t.gRelPoint = x, y, rel, point, relPoint
+    t:ClearAllPoints()
+    t:SetPoint(point, rel, relPoint, x, y)
+end
+
+local function glowSize(t, w, h)
+    if t.gW == w and t.gH == h then return end
+    t.gW, t.gH = w, h
+    t:SetSize(w, h)
+end
+
+local function glowTint(t, r, g, b, a)
+    if t.gR == r and t.gG == g and t.gB == b and t.gA == a then return end
+    t.gR, t.gG, t.gB, t.gA = r, g, b, a
+    t:SetVertexColor(r, g, b, a)
+end
+
+local function glowAlpha(t, a)
+    if t.gAlpha == a then return end
+    t.gAlpha = a
+    t:SetAlpha(a)
+end
+
+-- A strip's two-color gradient, over a white vertex color (a plain vertex
+-- color set afterwards would clear it), skipped when both colors are as before.
+local function glowGradient(t, orientation, r0, g0, b0, a0, r1, g1, b1, a1)
+    local from, to = t.glowFrom, t.glowTo
+    if t.gOrient == orientation and from.r == r0 and from.g == g0 and from.b == b0 and from.a == a0
+        and to.r == r1 and to.g == g1 and to.b == b1 and to.a == a1 then return end
+    t.gOrient = orientation
+    from.r, from.g, from.b, from.a = r0, g0, b0, a0
+    to.r, to.g, to.b, to.a = r1, g1, b1, a1
+    t:SetVertexColor(1, 1, 1, 1)
+    t:SetGradient(orientation, from, to)
+end
+
 local function glowDot(b, d, size, c, alpha)
     if alpha <= 0.01 then return end
     local t = glowTex(b, b.glowDots, true)
     local x, y = glowPoint(b, d)
-    t:ClearAllPoints()
-    t:SetPoint("CENTER", b.glowFrame or b, "TOPLEFT", x, y)
-    t:SetSize(size, size)
-    t:SetVertexColor(c[1], c[2], c[3], 1)
-    t:SetAlpha(alpha)
+    glowAnchor(t, "CENTER", b.glowFrame or b, "TOPLEFT", x, y)
+    glowSize(t, size, size)
+    glowTint(t, c[1], c[2], c[3], 1)
+    glowAlpha(t, alpha)
     t:Show()
 end
 
@@ -756,20 +803,15 @@ local function glowPiece(b, side, p0, p1, a0, a1, c0, c1)
         x, y = i + bl + (tl - bl) * f1, -(i + h - h * f1)
         len, lean = h * (f1 - f0), (tl - bl) * (f1 - f0)
     end
-    tex:ClearAllPoints()
-    tex:SetPoint("TOPLEFT", b.glowFrame or b, "TOPLEFT", x, y)
-    if horiz then tex:SetSize(len, T) else tex:SetSize(T, len) end
+    glowAnchor(tex, "TOPLEFT", b.glowFrame or b, "TOPLEFT", x, y)
+    if horiz then glowSize(tex, len, T) else glowSize(tex, T, len) end
     glowLean(tex, lean)
     tex:Show()
     -- Gradients run left to right and bottom to top; the right and bottom sides
     -- are walked the other way.
     if side == 2 or side == 3 then a0, a1, c0, c1 = a1, a0, c1, c0 end
     if tex.SetGradient and CreateColor then
-        local from, to = tex.glowFrom, tex.glowTo
-        from.r, from.g, from.b, from.a = c0[1], c0[2], c0[3], a0
-        to.r, to.g, to.b, to.a = c1[1], c1[2], c1[3], a1
-        tex:SetVertexColor(1, 1, 1, 1)
-        tex:SetGradient(horiz and "HORIZONTAL" or "VERTICAL", from, to)
+        glowGradient(tex, horiz and "HORIZONTAL" or "VERTICAL", c0[1], c0[2], c0[3], a0, c1[1], c1[2], c1[3], a1)
     else
         tex:SetVertexColor(c1[1], c1[2], c1[3], math.max(a0, a1))
     end
@@ -969,27 +1011,24 @@ local function haloEdge(b, side, p0, p1, H, c, a)
     local t = glowTex(b, b.glowHaloEdges)
     local X0, X1, Y0, Y1 = haloFrame(b)
     local f = b.glowFrame or b
-    t:ClearAllPoints()
-    local from, to = t.glowFrom, t.glowTo
-    from.r, from.g, from.b, from.a = c[1], c[2], c[3], a
-    to.r, to.g, to.b, to.a = c[1], c[2], c[3], 0
-    t:SetVertexColor(1, 1, 1, 1)
+    local r, g, bl = c[1], c[2], c[3]
+    local grad = t.SetGradient and glowGradient or nil
     if side == 1 then
-        t:SetPoint("BOTTOMLEFT", f, "TOPLEFT", X0 + p0, Y0)
-        t:SetSize(p1 - p0, H)
-        if t.SetGradient then t:SetGradient("VERTICAL", from, to) end
+        glowAnchor(t, "BOTTOMLEFT", f, "TOPLEFT", X0 + p0, Y0)
+        glowSize(t, p1 - p0, H)
+        if grad then grad(t, "VERTICAL", r, g, bl, a, r, g, bl, 0) end
     elseif side == 2 then
-        t:SetPoint("TOPLEFT", f, "TOPLEFT", X1, Y0 - p0)
-        t:SetSize(H, p1 - p0)
-        if t.SetGradient then t:SetGradient("HORIZONTAL", from, to) end
+        glowAnchor(t, "TOPLEFT", f, "TOPLEFT", X1, Y0 - p0)
+        glowSize(t, H, p1 - p0)
+        if grad then grad(t, "HORIZONTAL", r, g, bl, a, r, g, bl, 0) end
     elseif side == 3 then
-        t:SetPoint("TOPLEFT", f, "TOPLEFT", X1 - p1, Y1)
-        t:SetSize(p1 - p0, H)
-        if t.SetGradient then t:SetGradient("VERTICAL", to, from) end
+        glowAnchor(t, "TOPLEFT", f, "TOPLEFT", X1 - p1, Y1)
+        glowSize(t, p1 - p0, H)
+        if grad then grad(t, "VERTICAL", r, g, bl, 0, r, g, bl, a) end
     else
-        t:SetPoint("BOTTOMRIGHT", f, "TOPLEFT", X0, Y1 + p0)
-        t:SetSize(H, p1 - p0)
-        if t.SetGradient then t:SetGradient("HORIZONTAL", to, from) end
+        glowAnchor(t, "BOTTOMRIGHT", f, "TOPLEFT", X0, Y1 + p0)
+        glowSize(t, H, p1 - p0)
+        if grad then grad(t, "HORIZONTAL", r, g, bl, 0, r, g, bl, a) end
     end
     t:Show()
 end
@@ -999,15 +1038,17 @@ local function haloCorner(b, k, H, c, a)
     local t = glowTex(b, b.glowHaloCorners, "corner")
     local X0, X1, Y0, Y1 = haloFrame(b)
     local f = b.glowFrame or b
-    t:ClearAllPoints()
-    if k == 1 then t:SetPoint("BOTTOMRIGHT", f, "TOPLEFT", X0, Y0)
-    elseif k == 2 then t:SetPoint("BOTTOMLEFT", f, "TOPLEFT", X1, Y0)
-    elseif k == 3 then t:SetPoint("TOPLEFT", f, "TOPLEFT", X1, Y1)
-    else t:SetPoint("TOPRIGHT", f, "TOPLEFT", X0, Y1) end
-    t:SetSize(H, H)
-    t:SetTexCoord(HALO_CORNER[k][1], HALO_CORNER[k][2], HALO_CORNER[k][3], HALO_CORNER[k][4])
-    t:SetVertexColor(c[1], c[2], c[3], 1)
-    t:SetAlpha(a)
+    if k == 1 then glowAnchor(t, "BOTTOMRIGHT", f, "TOPLEFT", X0, Y0)
+    elseif k == 2 then glowAnchor(t, "BOTTOMLEFT", f, "TOPLEFT", X1, Y0)
+    elseif k == 3 then glowAnchor(t, "TOPLEFT", f, "TOPLEFT", X1, Y1)
+    else glowAnchor(t, "TOPRIGHT", f, "TOPLEFT", X0, Y1) end
+    glowSize(t, H, H)
+    if t.gCorner ~= k then
+        t.gCorner = k
+        t:SetTexCoord(HALO_CORNER[k][1], HALO_CORNER[k][2], HALO_CORNER[k][3], HALO_CORNER[k][4])
+    end
+    glowTint(t, c[1], c[2], c[3], 1)
+    glowAlpha(t, a)
     t:Show()
 end
 
@@ -1026,12 +1067,11 @@ local function sigFlash(b, age)
     if sigStill() or age >= DUI.Motion.SLOW then return end
     local p = age / DUI.Motion.SLOW
     local t = glowTex(b, b.glowDots, true)
-    t:ClearAllPoints()
-    t:SetPoint("CENTER", b.glowFrame or b, "CENTER", 0, 0)
+    glowAnchor(t, "CENTER", b.glowFrame or b, "CENTER", 0, 0)
     local size = b.glowShort * (0.6 + 1.2 * p)
-    t:SetSize(size, size)
-    t:SetVertexColor(1, 1, 1, 1)
-    t:SetAlpha(0.6 * (1 - p))
+    glowSize(t, size, size)
+    glowTint(t, 1, 1, 1, 1)
+    glowAlpha(t, 0.6 * (1 - p))
     t:Show()
 end
 
@@ -1263,22 +1303,41 @@ local function glowPlace(b)
     glowHideRest(b)
 end
 
+-- The host keeps one pair table (and, for a single-color accent, its two
+-- colors), refilled each time: a glow is lit again on every target switch.
+local function glowSetColors(b, lo, hi)
+    local c = b.glowColorsKept
+    if not c then
+        c = {}
+        b.glowColorsKept = c
+    end
+    c[1], c[2] = lo, hi
+    b.glowColors = c
+end
+
 local function glowPaint(b)
     local lo, hi
     if CreateColor then lo, hi = Style.AccentPair() end
     if not lo then
         local r, g, bl = Style.Accent()
-        lo, hi = { r, g, bl }, { r, g, bl }
+        lo, hi = b.glowSolidLo or {}, b.glowSolidHi or {}
+        b.glowSolidLo, b.glowSolidHi = lo, hi
+        lo[1], lo[2], lo[3] = r, g, bl
+        hi[1], hi[2], hi[3] = r, g, bl
     end
-    b.glowColors = { lo, hi }
+    glowSetColors(b, lo, hi)
 end
 
 local function glowFadeTo(b, to, dur, done)
     local M = DUI.Motion
     -- A fade still running when the glow stops must not draw the lights again.
-    local function step(v)
-        b.glowFade = v
-        if b.glowDriver:IsShown() then glowPlace(b) end
+    local step = b.glowFadeStep
+    if not step then
+        step = function(v)
+            b.glowFade = v
+            if b.glowDriver:IsShown() then glowPlace(b) end
+        end
+        b.glowFadeStep = step
     end
     if M then M.Tween(b.glowDots, b.glowFade, to, dur, step, done)
     else step(to); if done then done() end end
@@ -1367,7 +1426,7 @@ local function signalAround(host, on, shape)
     host.glowFrame = frame
     host.glowCut, host.glowCutTL, host.glowCutTR, host.glowCutBL, host.glowRound = 0, 0, 0, 0, nil
     host.glowSize, host.glowScale = shape.size, nil
-    if shape.lo then host.glowColors = { shape.lo, shape.hi or shape.lo } else glowPaint(host) end
+    if shape.lo then glowSetColors(host, shape.lo, shape.hi or shape.lo) else glowPaint(host) end
     if fresh then host.glowAge, host.glowAt = 0, 0 end
     -- A light's fade still running would keep writing the strength.
     if DUI.Motion then DUI.Motion.Tween(host.glowDots, host.glowFade, host.glowFade, 0) end
@@ -1429,7 +1488,7 @@ function W.GlowAround(host, on, shape)
     -- the frame's short side, read every frame.
     host.glowScale = type(shape.scale) == "table" and shape.scale or nil
     host.glowMinThick = shape.thick
-    if shape.lo then host.glowColors = { shape.lo, shape.hi or shape.lo } else glowPaint(host) end
+    if shape.lo then glowSetColors(host, shape.lo, shape.hi or shape.lo) else glowPaint(host) end
     if not host.glowDriver:IsShown() or host.glowFade < 1 then
         if not host.glowDriver:IsShown() then host.glowFade = 0 end
         glowShow(host, true)
@@ -2713,8 +2772,8 @@ function W.DayBars(parent, h, opts)
         c.fill:SetVertexColor(1, 1, 1, 1)
         if c.fill.SetGradient and CreateColor then
             -- bright end away from the middle line
-            if v > 0 then c.fill:SetGradient("VERTICAL", CreateColor(a[1], a[2], a[3], 1), CreateColor(b[1], b[2], b[3], 1))
-            else c.fill:SetGradient("VERTICAL", CreateColor(b[1], b[2], b[3], 1), CreateColor(a[1], a[2], a[3], 1)) end
+            if v > 0 then Style.Gradient(c.fill, "VERTICAL", a[1], a[2], a[3], 1, b[1], b[2], b[3], 1)
+            else Style.Gradient(c.fill, "VERTICAL", b[1], b[2], b[3], 1, a[1], a[2], a[3], 1) end
         else
             c.fill:SetVertexColor(b[1], b[2], b[3], 1)
         end
@@ -3459,6 +3518,18 @@ local function dismiss()
     if type(o) == "table" and o.dropdown and DUI.Sound then DUI.Sound.Play("dismiss") end
 end
 
+-- A picked row: the pick runs first and the menu closes after it. Hiding the
+-- pressed row before the pick lost the click, and the game then refused the
+-- calls that need one (adding a friend: "the game blocked UNKNOWN()"). A pick
+-- that opens another menu (a submenu) keeps that one open.
+local function pickAndClose(pick, key)
+    local serial = open.serial
+    open.picking = true
+    DUI.SafeCall(pick, key)
+    open.picking = nil
+    if open.serial == serial then W.CloseMenu() end
+end
+
 local function buildMenu()
     catcher = CreateFrame("Button", nil, UIParent)
     catcher:SetAllPoints(UIParent)
@@ -3600,8 +3671,7 @@ local function makeRow(i)
             if open.keys == keys then drawMenu() end
             return
         end
-        W.CloseMenu()
-        open.onPick(self.key)
+        pickAndClose(open.onPick, self.key)
     end)
     -- Live preview of each choice on hover.
     r:SetScript("OnEnter", function(self)
@@ -3787,6 +3857,7 @@ function W.OpenMenu(owner, keys, values, current, onPick, width, opts)
         owner = cursorSpot
     end
     open.keys, open.values, open.current, open.onPick, open.opts = keys, values, current, onPick, opts
+    open.serial = (open.serial or 0) + 1
     open.armed = nil
     -- Open with the current choice in view.
     open.offset = 0
@@ -3833,7 +3904,9 @@ function W.OpenMenu(owner, keys, values, current, onPick, width, opts)
     end
     -- Opened fresh, it slides out of the owner while fading in. Redrawn while
     -- already open (a menu of switches), it stays put.
-    local fresh = not catcher:IsShown() or W.menuOwner ~= owner
+    -- Opened from a pick, the old menu is still up until the pick ends: it
+    -- counts as fresh, as it did when the old one closed first.
+    local fresh = open.picking or not catcher:IsShown() or W.menuOwner ~= owner
     catcher:Show()
     DUI.Win.KeysOn(catcher, true)
     DUI.Motion.EscapeShown(catcher.escape, true)
@@ -4248,7 +4321,7 @@ function W.GradientPair(parent, row, get, set, preview)
         if preview then a, b = preview() end
         f.preview:SetVertexColor(1, 1, 1, 1)
         if CreateColor and f.preview.SetGradient then
-            f.preview:SetGradient("HORIZONTAL", CreateColor(a[1], a[2], a[3], 1), CreateColor(b[1], b[2], b[3], 1))
+            Style.Gradient(f.preview, "HORIZONTAL", a[1], a[2], a[3], 1, b[1], b[2], b[3], 1)
         end
     end
     return f

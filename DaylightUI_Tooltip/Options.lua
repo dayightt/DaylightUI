@@ -122,9 +122,11 @@ ns.OPTIONS = { pages = {
       groups = {
         { label = "Style", items = {
             { type = "dropdown", key = "style", label = "Tooltip style", since = "2.0",
-              values = { rich = "Rich", simple = "Simple" }, order = { "rich", "simple" },
+              values = { rich = "Rich", simple = "Simple", verysimple = "Very simple" }, order = { "rich", "simple", "verysimple" },
               desc = "Rich: Daylight UI's own cards, with a colored light along the top and everything laid out as rows. "
-                  .. "Simple: the game's tooltips in the Daylight UI look. In a fight Rich keeps its frame around the game's own lines." },
+                  .. "Simple: the game's tooltips in the Daylight UI look. "
+                  .. "Very simple: like Simple with a thin plain border, the class, reaction or quality color only as a line along the top. "
+                  .. "In a fight Rich keeps its frame around the game's own lines." },
             { type = "dropdown", key = "pill", label = "Fight pill", since = "2.0",
               values = { combat = "In combat", always = "Always", never = "Never" }, order = { "combat", "always", "never" },
               desc = "A player or creature as one small line where the tooltip would be: their name, their health and a thin bar. Hold the full card key to see the whole card.",
@@ -211,12 +213,12 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "classColors", label = "Class-colored names",
               desc = "A player's name in their class color; other units in their reaction's color." },
             { type = "toggle", key = "classBorder", label = "Class-colored border",
-              desc = "The border in a player's class color, other units in their reaction color." },
+              desc = "The border in a player's class color, other units in their reaction color. Very simple colors the line along the top instead." },
             { type = "toggle", key = "borderGradient", label = "Gradient border",
               desc = "The class-colored border in the unit's class (or reaction) gradient from General > Gradients, running left to right.",
               disabled = function(get) return get("classBorder") == false end },
             { type = "toggle", key = "qualityBorder", label = "Item quality border",
-              desc = "Items that are uncommon or better get a border in their quality color." },
+              desc = "Items that are uncommon or better get a border in their quality color. Very simple colors the line along the top instead." },
             { type = "toggle", key = "cardLight", label = "Colored light along the card's top", since = SINCE,
               desc = "A thin line in the class, reaction or quality color across the top of each Rich card.",
               hidden = notRich },

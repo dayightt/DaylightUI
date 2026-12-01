@@ -72,6 +72,19 @@ T.test("nameplate sample: every piece showing leads to settings on its page", fu
     end
 end)
 
+T.test("nameplate sample: Blizzard red overrides an enemy player's gradient", function()
+    local DUI, ns = load()
+    ns.Sample.ENEMY.class = "ROGUE"
+    DUI:Set("Nameplates", "nameColor", "classGradient")
+    DUI:Set("Nameplates", "redEnemyPlayers", true)
+    stub.RunTimers()
+    local s = sample(ns, "bars")
+    T.rgb(s.p.name.__textColor, { 1, 0, 0 })
+    T.eq(stub.Text(s.p.name), ns.Sample.ENEMY.name, "no gradient in the red name")
+    ns.Sample.ENEMY.class = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplate sample: the enemy is your target, carrying every piece", function()
     local _, ns = load()
     local s = sample(ns, "plates")
@@ -640,16 +653,3 @@ T.test("nameplate sample: the enemy's target drags, resizes and takes its color 
     T.near(select(3, s.p.mobTarget:GetTextColor()), 0.9, 1e-6, "One color: the picked color")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
-T.test("nameplate sample: Blizzard red overrides an enemy player's gradient", function()
-    local DUI, ns = load()
-    ns.Sample.ENEMY.class = "ROGUE"
-    DUI:Set("Nameplates", "nameColor", "classGradient")
-    DUI:Set("Nameplates", "redEnemyPlayers", true)
-    stub.RunTimers()
-    local s = sample(ns, "bars")
-    T.rgb(s.p.name.__textColor, { 1, 0, 0 })
-    T.eq(stub.Text(s.p.name), ns.Sample.ENEMY.name, "no gradient in the red name")
-    ns.Sample.ENEMY.class = nil
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-

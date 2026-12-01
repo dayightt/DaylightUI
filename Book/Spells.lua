@@ -658,8 +658,13 @@ end
 function Spells.Soon()
     local page = Spells.page
     if not page then return end
-    -- Hidden or frozen for combat: refill when next needed.
-    if Spells.frozen or not page:IsVisible() then Spells.dirty = true; return end
+    -- Hidden or frozen for combat: refill when next needed. Shut out of a
+    -- fight, the combat cast buttons are laid out again shortly.
+    if Spells.frozen or not page:IsVisible() then
+        Spells.dirty = true
+        if not Spells.frozen and ns.Fight then ns.Fight.PrelaySoon() end
+        return
+    end
     if Spells.pending then return end
     Spells.pending = true
     C_Timer.After(0, function()
@@ -1035,7 +1040,8 @@ function Spells.Prepare(f)
     f.goalW = keep
 end
 
--- Every castable row with its box in list coordinates (x, y from the top, w, h).
+-- Every castable row with its box in list coordinates (x, y from the top, w, h)
+-- and what it casts (attrs).
 function Spells.Rows(page)
     local out = {}
     local cast = ns.Cast
@@ -1043,8 +1049,10 @@ function Spells.Rows(page)
         if p.cells and p.cw and type(p.stackY) == "number" then
             for k = 1, p.n or 2 do
                 local b = p.cells[k]
-                if b and b:IsShown() and b.cell and cast and cast.Attributes(b.cell) then
-                    out[#out + 1] = { row = b, x = (k - 1) * (p.cw + Spells.COL_GAP), y = p.stackY, w = p.cw, h = Spells.ROW }
+                local attrs = b and b:IsShown() and b.cell and cast and cast.Attributes(b.cell)
+                if attrs then
+                    out[#out + 1] = { row = b, x = (k - 1) * (p.cw + Spells.COL_GAP), y = p.stackY, w = p.cw, h = Spells.ROW,
+                        attrs = attrs }
                 end
             end
         end

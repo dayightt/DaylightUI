@@ -240,6 +240,14 @@ function Engine.Window(def)
         local function afterFight()
             if f:IsShown() then again() end
         end
+        -- The next frame after a pass: a second request in between gets one more.
+        local function nextFrame()
+            ranThisFrame = false
+            if askedAgain then
+                askedAgain = false
+                again(true)
+            end
+        end
         function again(ifChanged)
             if InCombatLockdown and InCombatLockdown() and not (def.combat and not f:IsProtected()) then
                 DUI.AfterCombat(afterFight, "skins:again:" .. def.key)
@@ -253,13 +261,7 @@ function Engine.Window(def)
             end
             if ifChanged == true and shape and shape == Kit.Shape(f) then return end
             ranThisFrame = true
-            C_Timer.After(0, function()
-                ranThisFrame = false
-                if askedAgain then
-                    askedAgain = false
-                    again(true)
-                end
-            end)
+            C_Timer.After(0, nextFrame)
             local t0 = Kit.Profiling and debugprofilestop()
             if def.thirdParty then
                 -- The skin's own hooks use Engine.Safe(def), so a failure in

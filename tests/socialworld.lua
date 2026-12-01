@@ -17,8 +17,8 @@
 --     later, GetGroupMemberCountsForDisplay, and saved raids.
 --
 -- SW.world(spec) is stub.Load's "before". A test then plays SW.Toggle(tab),
--- SW.Close(), SW.Login(index), SW.Invite(name), SW.Raid(list, lead), and reads
--- SW.Calls(kind).
+-- SW.Close(), SW.Login(index), SW.Invite(name), SW.Raid(list, lead), SW.Press(button)
+-- (the player's click, lost once that button hides), and reads SW.Calls(kind).
 
 local stub = require("stub")
 
@@ -37,6 +37,25 @@ local function asGame(fn, ...)
     local ok, err = pcall(fn, ...)
     stub.inSecure = stub.inSecure - 1
     if not ok then error(err, 2) end
+end
+
+-- The player's click on a button (a menu row, a card button). In game the click
+-- stops counting once the pressed button is hidden: a call that needs it, made
+-- after that, is refused with "UNKNOWN()" (seen with the profession window's
+-- Create, craftworld's PW.Press).
+function SW.Press(button)
+    S().pressed = button
+    local ok, err = pcall(button.Click, button)
+    S().pressed = nil
+    if not ok then error(err, 0) end
+end
+local function hardware(what)
+    local b = S().pressed
+    if b and not b:IsVisible() then
+        stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: UNKNOWN() (" .. what .. ", the pressed button was hidden)"
+        return false
+    end
+    return stub.HardwareOnly(what)
 end
 SW.AsGame = asGame
 
@@ -382,22 +401,22 @@ local function install()
         GetFriendInviteInfo = function(i) return copy(S().invites[i]) end,
         InviteFriend = function(gameAccountID) record("InviteFriend", gameAccountID) end,
         SetAFK = function(on)
-            if not stub.HardwareOnly("C_BattleNet.SetAFK") then return end
+            if not hardware("C_BattleNet.SetAFK") then return end
             record("SetAFK", on); S().afk = on; later("BN_INFO_CHANGED")
         end,
         SetDND = function(on)
-            if not stub.HardwareOnly("C_BattleNet.SetDND") then return end
+            if not hardware("C_BattleNet.SetDND") then return end
             record("SetDND", on); S().dnd = on; later("BN_INFO_CHANGED")
         end,
         SetAppearOffline = function(on)
-            if not stub.HardwareOnly("C_BattleNet.SetAppearOffline") then return end
+            if not hardware("C_BattleNet.SetAppearOffline") then return end
             record("SetAppearOffline", on); S().hidden = on; later("BN_INFO_CHANGED")
         end,
         -- A friend's account by their character. You aren't your own friend:
         -- the game's own UI never asks this for you (it reads BNGetInfo).
         GetAccountInfoByGUID = function() return nil end,
         SetCustomMessage = function(text)
-            if not stub.HardwareOnly("C_BattleNet.SetCustomMessage") then return end
+            if not hardware("C_BattleNet.SetCustomMessage") then return end
             record("SetCustomMessage", text); S().broadcast = text; later("BN_CUSTOM_MESSAGE_CHANGED")
         end,
         SetBlocked = function(id, on)
@@ -416,7 +435,7 @@ local function install()
             if f and f.friendLevel == 3 then return f.titleTarget end
         end,
         SendTitleFriendInviteByName = function(name)
-            if not stub.HardwareOnly("C_BattleNet.SendTitleFriendInviteByName") then return end
+            if not hardware("C_BattleNet.SendTitleFriendInviteByName") then return end
             record("SendTitleFriendInviteByName", name)
         end,
         IsBattleNetFriendsListEnabled = function() return true end,
@@ -535,11 +554,11 @@ local function install()
         IsRaidListEnabled = function() return true end,
         IsEveryoneAssistant = function() return S().allAssist == true end,
         SetEveryoneIsAssistant = function(on)
-            if not stub.HardwareOnly("C_PartyInfo.SetEveryoneIsAssistant") then return end
+            if not hardware("C_PartyInfo.SetEveryoneIsAssistant") then return end
             record("SetEveryoneIsAssistant", on); S().allAssist = on; later("GROUP_ROSTER_UPDATE")
         end,
         ConvertToRaid = function()
-            if not stub.HardwareOnly("C_PartyInfo.ConvertToRaid") then return end
+            if not hardware("C_PartyInfo.ConvertToRaid") then return end
             record("ConvertToRaid")
         end,
         AllowedToDoPartyConversion = function(toRaid) return toRaid and S().partyLead == true end,

@@ -1190,6 +1190,85 @@ T.test("quests tracker: dropped flush on the panel's bottom edge, it hangs under
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player's report: with the meter under the minimap and two meter windows
+-- docked under it, the list stayed right under the folded panel, over the
+-- windows, and didn't move when the meter slid out at a pull. Its spot was the
+-- game's tracker's old one under the panel, carried over at every login and
+-- kept because the docked windows had moved the list's spot further down.
+T.test("quests tracker: an old spot under the panel lets go with two windows docked, so the list hangs under both and slides with the meter", function()
+    local Tr = tracker({ quests = { STEW } }, { infopanel = true, before = QW.panelWorld })
+    local DUI = DaylightUI
+    local IP = stub.infopanel
+    local P, IT, MF = IP.Panel, IP.Tracker, IP.MeterFrame
+    -- The fake game has no layout: the panel pinned by its top-right corner.
+    local TOP, RIGHT = 1000, 1900
+    function P.holder:GetTop() return TOP end
+    function P.holder:GetBottom() return TOP - self:GetHeight() end
+    function P.holder:GetRight() return RIGHT end
+    function P.holder:GetLeft() return RIGHT - self:GetWidth() end
+    function P.panel:GetRight() return RIGHT end
+    function P.panel:GetBottom() return TOP - P.holder:GetHeight() end
+    function P.panel:GetTop() return P.panel:GetBottom() + self:GetHeight() end
+    local function y() return select(5, IT.anchor:GetPoint(1)) end
+    local function glide() local d = DUI.Motion.Driver(); if d then stub.RunOnUpdate(d, 1) end end
+    DUI:Set("InfoPanel", "map.meterSide", "below")
+    -- The panel's meter (off in a new setup) only in a fight: folded now, out at the pull.
+    DUI:Set("InfoPanel", "meter.enabled", true)
+    DUI:Set("InfoPanel", "meter.inCombat", true)
+    stub.RunTimers()
+    stub.RunOnUpdate(P.slide.driver, 1)
+    local one, two = IP.Windows.Add("damage"), IP.Windows.Add("healing")
+    stub.RunTimers()
+    stub.RunOnUpdate(P.slide.driver, 1)
+    glide()
+    local f1, f2 = MF.hosts[one].frame, MF.hosts[two].frame
+    T.eq(select(2, f1:GetPoint(1)), P.holder, "the first window docks under the panel")
+    T.eq(select(2, f2:GetPoint(1)), f1, "the second under the first")
+    T.truthy(P.slide.p < 0.01, "the meter is folded")
+    -- The game's tracker's spot from before: its top-right at the folded
+    -- panel's bottom corner, carried over to this tracker at login.
+    local W, H = UIParent:GetWidth(), UIParent:GetHeight()
+    local pos = DUI.DB.Positions()
+    pos["infopanel.tracker"] = { RIGHT - IT.HANDLE[1] / 2 - W / 2, P.panel:GetBottom() - P.GAP - IT.HANDLE[2] / 2 - H / 2, follows = true }
+    pos["quests.tracker"] = nil
+    Tr.Migrate()
+    T.truthy(pos["quests.tracker"], "carried over")
+    DUI.Movers.Apply("quests.tracker")
+    stub.RunTimers()
+    IT.Apply(DUI:Get("InfoPanel", "tracker"))
+    stub.RunTimers()
+    glide()
+    T.isnil(pos["quests.tracker"], "Daylight UI's spot under the panel: let go")
+    local h = DaylightUIQuestTracker
+    local point, rel = h:GetPoint(1)
+    T.eq(point, "TOPRIGHT"); T.eq(rel, DaylightUITrackerAnchor, "hangs from the anchor again")
+    local function under() return P.panel:GetBottom() - P.GAP - P.tabBelow - f1:GetHeight() - MF.GAP - f2:GetHeight() - MF.GAP end
+    T.near(y(), under(), 0.01, "under both windows")
+    -- The next login doesn't carry the old spot over again.
+    Tr.Migrate()
+    T.isnil(pos["quests.tracker"], "carried over once")
+    -- The pull: the meter slides out, both windows ride its edge, the list under them.
+    local folded = y()
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.EnterCombat()
+    stub.RunOnUpdate(P.slide.driver, P.SLIDE / 2)
+    T.truthy(y() < folded, "on its way down mid-slide")
+    T.near(y(), under(), 0.01, "mid-slide, under both windows")
+    stub.RunOnUpdate(P.slide.driver, P.SLIDE * 2)
+    glide()
+    T.truthy(P.slide.p > 0.99, "the meter is out")
+    T.near(y(), under(), 0.01, "under the meter and both windows")
+    T.eq(select(2, h:GetPoint(1)), DaylightUITrackerAnchor, "still on the anchor")
+    -- The fight ends: the meter folds and the list comes back up with it.
+    stub.LeaveCombat()
+    stub.RunTimers()
+    stub.RunOnUpdate(P.slide.driver, P.SLIDE * 2)
+    glide()
+    T.truthy(P.slide.p < 0.01, "folded again")
+    T.near(y(), folded, 0.01, "back under the windows at rest")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 local function spyMotion()
     local M, seen = DaylightUI.Motion, {}
     for _, name in ipairs({ "Bump", "Pop", "Flash" }) do
@@ -3972,4 +4051,58 @@ T.test("quests items: walking into the quest's area runs a light round its butto
     stub.FireEvent("QUEST_WATCH_LIST_CHANGED", 3, true)
     stub.RunTimersOnce()   -- the layout, not yet the light's end
     T.truthy(ns.Items.buttons[3].areaRun.on, "lit on set-up")
+end)
+
+-- Speed: every render repaints the blocks it keeps. A repaint that changes
+-- nothing on a quest leaves its hover wash alone instead of measuring its last
+-- line again, and hands back one shared events table.
+T.test("quests rows: a repaint with nothing new doesn't measure the last line again", function()
+    -- Text measured as the client does: 7 px a letter, 14 px a line.
+    stub.measure = function(fs, unbounded)
+        local text = (fs.__text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        local w, set = #text * 7, fs:GetWidth() or 0
+        if unbounded then return w, 14 end
+        local lines = set > 0 and math.max(1, math.ceil(w / set)) or 1
+        return (set > 0 and math.min(w, set) or w), lines * 14
+    end
+    local Tr, ns = tracker({ quests = { STEW, QW.quest(2, "B", { objs = { { text = "1/5 Y", have = 1, need = 5 } } }) } })
+    local f = Tr.frames["quest:1"]
+    local b = f.block
+    local label = f.lines[b.lines[#b.lines].key].label
+    local measures = 0
+    local measure = label.GetStringHeight
+    label.GetStringHeight = function(...) measures = measures + 1; return measure(...) end
+    local first = ns.Rows.Paint(f, b, ns.Rows.look, {})
+    measures = 0
+    local p1, rel1, rp1, x1, y1 = f.hi:GetPoint(2)
+    for _ = 1, 3 do T.eq(ns.Rows.Paint(f, b, ns.Rows.look, {}), first, "one events table, reused") end
+    T.eq(measures, 0, "the same last line: not measured again")
+    local p2, rel2, rp2, x2, y2 = f.hi:GetPoint(2)
+    T.eq(p2, p1); T.eq(rel2, rel1); T.eq(rp2, rp1); T.eq(x2, x1); T.eq(y2, y1, "the wash where it was")
+    -- Another gap (a compact list): measured and placed again.
+    local gap = b.gap or 0
+    b.gap = gap + 4
+    ns.Rows.PlaceWash(f, b)
+    T.truthy(measures > 0, "a change measures again")
+    b.gap = gap
+    ns.Rows.PlaceWash(f, b)
+    label.GetStringHeight = nil
+    stub.measure = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests tracker: hovering keeps each row's dim tween key and step instead of making new ones", function()
+    local Tr = tracker({ quests = { STEW, QW.quest(2, "B", { objs = { { text = "1/5 Y", have = 1, need = 5 } } }) } })
+    local M = DaylightUI.Motion
+    local tween, steps = M.Tween, {}
+    M.Tween = function(key, from, to, dur, step, ...)
+        if key == "quests:dim:quest:2" then steps[#steps + 1] = step end
+        return tween(key, from, to, dur, step, ...)
+    end
+    local f = Tr.frames["quest:1"]
+    for _ = 1, 3 do Tr.HoverDim(f); Tr.HoverDim(nil) end
+    M.Tween = tween
+    T.eq(#steps, 6, "every hover tweens the other row")
+    for i = 2, #steps do T.eq(steps[i], steps[1], "the same step each time") end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

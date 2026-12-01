@@ -117,16 +117,16 @@ local function paintIcon(parts, p)
     local icon, hi = parts.icon, Style.INK.VALUE
     local rest = parts.restAlpha or 1
     icon:SetAlpha(rest + (1 - rest) * p)
-    local function mix(c)
-        return CreateColor(c[1] + (hi[1] - c[1]) * p, c[2] + (hi[2] - c[2]) * p, c[3] + (hi[3] - c[3]) * p, 1)
-    end
     local a, b = parts.from, parts.to
     if parts.locked then a, b = Style.INK.OFF, Style.INK.OFF end
+    -- This runs on every frame of a hover's glide, so no color objects or tables.
+    local r1, g1, b1 = a[1] + (hi[1] - a[1]) * p, a[2] + (hi[2] - a[2]) * p, a[3] + (hi[3] - a[3]) * p
+    local r2, g2, b2 = b[1] + (hi[1] - b[1]) * p, b[2] + (hi[2] - b[2]) * p, b[3] + (hi[3] - b[3]) * p
     icon:SetVertexColor(1, 1, 1, 1)
     if parts.standing then
-        icon:SetGradient("VERTICAL", mix(b), mix(a))    -- the bottom is the later end
+        Style.Gradient(icon, "VERTICAL", r2, g2, b2, 1, r1, g1, b1, 1)    -- the bottom is the later end
     else
-        icon:SetGradient("HORIZONTAL", mix(a), mix(b))
+        Style.Gradient(icon, "HORIZONTAL", r1, g1, b1, 1, r2, g2, b2, 1)
     end
 end
 
@@ -161,7 +161,7 @@ local function openLine(btn, parts)
     end
     local a, b = parts.from, parts.to
     line:SetVertexColor(1, 1, 1, 1)
-    line:SetGradient("HORIZONTAL", CreateColor(a[1], a[2], a[3], 1), CreateColor(b[1], b[2], b[3], 1))
+    Style.Gradient(line, "HORIZONTAL", a[1], a[2], a[3], 1, b[1], b[2], b[3], 1)
     return line
 end
 
@@ -198,9 +198,12 @@ local function settle(btn)
     end
     local to = (open or hover) and not parts.locked and 1 or 0
     -- Motion paints at once when there's nothing to ease, so a new slice shows too.
-    M.Tween(parts.icon, parts.lift, to, M.FAST, function(p) paintIcon(parts, p) end)
+    -- The steps are made once per button: this runs on every hover and state change.
+    parts.paintStep = parts.paintStep or function(p) paintIcon(parts, p) end
+    parts.sizeStep = parts.sizeStep or function(g) sizeIcon(parts, g) end
+    M.Tween(parts.icon, parts.lift, to, M.FAST, parts.paintStep)
     local grow = hover and not parts.locked and db.microHoverGrow ~= false and M.On() and 1 or 0
-    M.Tween(parts.growKey, parts.grow, grow, M.FAST, function(g) sizeIcon(parts, g) end)
+    M.Tween(parts.growKey, parts.grow, grow, M.FAST, parts.sizeStep)
 end
 
 -- Paints the sweep over the row as it stands, each button's state, and the two

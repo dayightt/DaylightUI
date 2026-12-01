@@ -144,18 +144,35 @@ function Totems.Time(left)
 end
 
 -- If the game won't give the time, its own text shows instead.
+-- A number that changes exactly when Totems.Time's text does, so the time is only
+-- written (and its string made) when it reads differently. 0 = no text.
+function Totems.TimeKey(left)
+    if type(left) ~= "number" or left < 1 then return 0 end
+    if left >= 86400 then return math.ceil(left / 86400) * 4 + 3 end
+    if left >= 3600 then return math.ceil(left / 3600) * 4 + 2 end
+    if left >= 60 then return math.ceil(left / 60) * 4 + 1 end
+    return math.floor(left) * 4
+end
+
+local function setTime(d, left)
+    local key = Totems.TimeKey(left)
+    if d.timeKey == key then return end
+    d.timeKey = key
+    d.time:SetText(key == 0 and "" or Totems.Time(left))
+end
+
 local function tick(btn, d, fs)
     if d.noTime then
-        d.time:SetText("")
+        setTime(d, nil)
         if fs then fs:SetAlpha(0) end
         return
     end
     local left = timeLeft(btn.slot or (btn.GetID and btn:GetID()))
     if left then
-        d.time:SetText(Totems.Time(left))
+        setTime(d, left)
         if fs then fs:SetAlpha(0) end
     else
-        d.time:SetText("")
+        setTime(d, nil)
         if fs then fs:SetAlpha(1) end
     end
 end

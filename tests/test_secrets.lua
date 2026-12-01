@@ -30,6 +30,17 @@ T.test("the game's API docs are here: the fake game knows which values are secre
     T.truthy(n > 100, "no secret list: run py tools/fetch_blizzard.py (it fetches tests/blizzard/api/)")
 end)
 
+-- The client's own check of an event name answers the way RegisterEvent does:
+-- an addon can ask first instead of erroring on a name this client lacks.
+T.test("C_EventUtils.IsEventValid agrees with what RegisterEvent takes", function()
+    stub.Load()
+    T.eq(type(C_EventUtils), "table")
+    T.eq(C_EventUtils.IsEventValid("PLAYER_LOGIN"), true)
+    T.eq(C_EventUtils.IsEventValid("NO_SUCH_EVENT_ANYWHERE"), stub.docEvents == nil)
+    stub.unknownEvents.PLAYER_LOGIN = true
+    T.eq(C_EventUtils.IsEventValid("PLAYER_LOGIN"), false, "a name the test marks unknown")
+end)
+
 -- Seen in game: UnitHealth ("SecretReturns") is secret out of combat too.
 -- UnitHealthMax is secret only under restrictions.
 T.test("health is secret always; max health only in combat and in a battleground", function()

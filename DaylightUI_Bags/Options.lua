@@ -335,6 +335,8 @@ ns.OPTIONS = { pages = {
               desc = "Shows the game's small gold coin on gray items, like the default bags." },
             { type = "toggle", key = "markCheapJunk", label = "Mark the cheapest junk", disabled = off,
               desc = "A small dot on the bottom left corner of the gray item worth the least, so when your bag is full you know what to throw away. Its tooltip says what it sells for." },
+            { type = "toggle", key = "questDone", label = "Mark quest items no quest needs", disabled = off,
+              desc = "A quest item no quest in your log asks for, or the starter of a quest you've done, fades with a small check. Search done to find them." },
             { type = "toggle", key = "itemTreeMarks", label = "Show ItemTree's marks", disabled = off, hidden = noItemTree,
               desc = "A small dot on the top right corner from ItemTree: green to keep, gold to sell, the accent to open or use now. Search keep, sell, usenow or needed to find them." },
         } },

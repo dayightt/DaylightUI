@@ -222,8 +222,8 @@ function Pill.Place(tip)
     if where ~= "cursor" then
         local rel = where == "handle" and ns.Tooltip.anchor or (tip or GameTooltip)
         local point = where == "handle" and corner or "TOPLEFT"
-        if f.at and f.at[1] == rel and f.at[2] == point then return end
-        f.at = { rel, point }
+        if f.atRel == rel and f.atPoint == point then return end
+        f.atRel, f.atPoint, f.atX, f.atY = rel, point, nil, nil
         f:ClearAllPoints()
         f:SetPoint(point, rel, point, 0, 0)
         return
@@ -232,9 +232,9 @@ function Pill.Place(tip)
     local s = f:GetEffectiveScale()
     if type(x) ~= "number" or type(s) ~= "number" or s <= 0 then return end
     x, y = x / s + Pill.CURSOR_X, y / s + Pill.CURSOR_Y
-    local at = f.at
-    if at and type(at[1]) == "number" and math.abs(at[1] - x) < 0.01 and math.abs(at[2] - y) < 0.01 then return end
-    f.at = { x, y }
+    -- Plain fields, not a table: this runs every frame the cursor moves.
+    if f.atX and math.abs(f.atX - x) < 0.01 and math.abs(f.atY - y) < 0.01 then return end
+    f.atRel, f.atPoint, f.atX, f.atY = nil, nil, x, y
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x, y)
 end
@@ -273,7 +273,11 @@ function Pill.Step(tip, unit)
     local now = GetTime()
     if now >= (f.next or 0) then
         f.next = now + ns.Rich.BAR_EVERY
-        ns.RichPanel.PaintBar(f.bar, { unit = unit, health = true, pair = f.barPair })
+        -- One spec, kept: PaintBar only reads it.
+        local spec = f.barSpec or { health = true }
+        f.barSpec = spec
+        spec.unit, spec.pair = unit, f.barPair
+        ns.RichPanel.PaintBar(f.bar, spec)
         DUI.Health.Write(f.pct, "percent", unit, true)
     end
 end
@@ -292,7 +296,7 @@ end
 function Pill.Hide()
     local f = Pill.frame
     if f then
-        f.leaving, f.at = nil, nil
+        f.leaving, f.atRel, f.atPoint, f.atX, f.atY = nil, nil, nil, nil, nil
         f:Hide()
     end
 end

@@ -156,10 +156,41 @@ local function font(fs, size) Style.DressText(fs, size) end
 -- What's in a bag slot (nil if empty or the game refused). Shared by the bag
 -- helpers (Stack, Swap, Junk) so cursor and combat checks live in one place.
 -- Saved copies (Saved.lua) are read from there.
-function Items.InfoAt(bag, slot)
+local function readInfo(bag, slot)
     if ns.Saved.Is(bag) then return ns.Saved.Info(bag, slot) end
     local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
     return ok and info or nil
+end
+
+-- While a layout runs (Items.HoldInfo), each slot is read from the game once:
+-- grouping, the record of what each slot held and the stale-fill check all ask
+-- about the same slots, every read makes a new table in the game, and nothing in
+-- the bags can change before the layout ends. Kept for that frame only.
+local heldInfo, holding, heldAt = {}, 0, nil
+
+function Items.HoldInfo(on)
+    local now = GetTime()
+    if on then
+        -- A layout that broke off with an error last frame left the count up.
+        if heldAt ~= now then holding = 0; wipe(heldInfo); heldAt = now end
+        holding = holding + 1
+        return
+    end
+    holding = holding - 1
+    if holding <= 0 then holding = 0; wipe(heldInfo) end
+end
+
+function Items.InfoAt(bag, slot)
+    if holding > 0 and type(bag) == "number" and type(slot) == "number" and heldAt == GetTime() then
+        local key = bag * 1024 + slot
+        local v = heldInfo[key]
+        if v == nil then
+            v = readInfo(bag, slot) or false
+            heldInfo[key] = v
+        end
+        return v or nil
+    end
+    return readInfo(bag, slot)
 end
 
 -- A bag's free slots and family (what it can hold), like the game's
@@ -1011,8 +1042,46 @@ end
 Items.UNUSABLE = DUI.Npc.Shop.BAD_ICON
 Items.RECIPE = Enum and Enum.ItemClass and Enum.ItemClass.Recipe or 9
 local unusable = {}   -- link -> true / false
+local recipes = {}    -- link -> true for the recipes in unusable
 
-function Items.ForgetUsable() wipe(unusable) end
+-- What a change can turn: nil forgets every answer. "red" forgets only items
+-- read as unusable: a level, a skill point or a newly learned skill only ever
+-- makes things usable, so the rest keep their answer and no tooltip is read
+-- again for them. "recipes" also forgets every recipe (one just learned reads
+-- Already known on its other copies).
+function Items.ForgetUsable(what)
+    if what == nil then
+        wipe(unusable)
+        wipe(recipes)
+        return
+    end
+    for link, bad in pairs(unusable) do
+        if bad or (what == "recipes" and recipes[link]) then
+            unusable[link], recipes[link] = nil, nil
+        end
+    end
+end
+
+-- Whether a skill line or profession went since the last look (unlearning one
+-- can turn usable things red). True when it can't be told, so everything is
+-- read again as before.
+local lastSkills, lastProfs
+local function known(...)
+    local n = 0
+    for i = 1, select("#", ...) do
+        if select(i, ...) ~= nil then n = n + 1 end
+    end
+    return n
+end
+function Items.SkillsLost()
+    local api = C_SkillInfo
+    local count = type(api) == "table" and type(api.GetNumSkillLines) == "function" and api.GetNumSkillLines()
+    if type(count) ~= "number" then return true end
+    local profs = type(GetProfessions) == "function" and known(GetProfessions()) or 0
+    local lost = lastSkills == nil or count < lastSkills or profs < (lastProfs or 0)
+    lastSkills, lastProfs = count, profs
+    return lost
+end
 
 -- Red as the game writes it (RED_FONT_COLOR 1 / 0.125 / 0.125, read back rounded).
 -- nil when the color is secret (client restrictions), so unknown.
@@ -1094,11 +1163,13 @@ local function readUnusable(bag, slot, link)
     if classID == Items.RECIPE then
         -- A recipe's tooltip includes the crafted item's lines (its level in red too),
         -- so ask the game whether the recipe can be learned instead.
-        if not C_Item.IsUsableItem then return false end
+        if not C_Item.IsUsableItem then return false, true end
         local ok, usable = pcall(C_Item.IsUsableItem, link)
         if not ok or isSecret(usable) then return nil end
-        if not usable then return true end
-        return recipeSkillTooLow(bag, slot)
+        if not usable then return true, true end
+        local low = recipeSkillTooLow(bag, slot)
+        if low == nil then return nil end
+        return low, true
     end
     local equip = C_Item.IsEquippableItem and C_Item.IsEquippableItem(link)
     local spell = C_Item.GetItemSpell and C_Item.GetItemSpell(link)
@@ -1129,9 +1200,10 @@ function Items.Unusable(bag, slot, info)
     if type(link) ~= "string" or ns.Saved.Is(bag) then return false end
     local known = unusable[link]
     if known ~= nil then return known end
-    local ok, bad = pcall(readUnusable, bag, slot, link)
+    local ok, bad, recipe = pcall(readUnusable, bag, slot, link)
     if not ok or bad == nil then return nil end     -- unknown for now, asked again on the next fill
     unusable[link] = bad
+    recipes[link] = recipe or nil
     return bad
 end
 

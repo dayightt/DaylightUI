@@ -584,6 +584,20 @@ local function registerEvents()
         for _, b in ipairs(ns.RaidPets.buttons) do one(b) end
         for _, b in ipairs(ns.Arena.buttons) do one(b) end
     end)
+    -- The client redrew its portrait images, and a face drawn before can now
+    -- show someone else (your own, the focus's), or be the blank one handed
+    -- out before a new unit's art was ready. The game's own frames draw every
+    -- portrait again on this event, so every shown frame and tile does too.
+    DUI.RegisterEvent("PORTRAITS_UPDATED", function()
+        local function one(f)
+            if not f:IsShown() then return end
+            if f.test or (type(f.unitToken) == "string" and UnitExists(f.unitToken)) then UF.UpdatePortrait(f) end
+        end
+        for _, f in pairs(ns.frames) do one(f) end
+        for _, b in ns.Group.Buttons() do one(b) end
+        for _, b in ipairs(ns.Arena.buttons) do one(b) end
+        for _, b in ipairs(ns.PartyTargets.buttons) do one(b) end
+    end)
     DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
         UF.UpdateAll(ns.frames.target, true)
         UF.UpdateAll(ns.frames.targettarget, true)
@@ -817,10 +831,13 @@ local function registerEvents()
         members = now
         later(roster)
     end)
-    DUI.RegisterEvent("RAID_TARGET_UPDATE", function()
+    -- Marking several mobs in a row (a marking macro) sends a burst of these,
+    -- each one asking every frame and tile: one pass on the next frame.
+    local function markers()
         for _, f in pairs(ns.frames) do UF.UpdateMarker(f, true) end
         for _, b in ns.Group.Buttons() do UF.UpdateMarker(b, true) end
-    end)
+    end
+    DUI.RegisterEvent("RAID_TARGET_UPDATE", function() later(markers) end)
 end
 
 -- Units whose fade can wait for full health (the Fade card's "fullHealth").
@@ -947,6 +964,7 @@ function ns.Build(mod)
             local f = UF.Create(spec)
             ns.frames[spec.unit] = f
             UF.Wire(f)
+            ns.Moments.Prepare(f)
             DUI.APIReport.Made("unit", f, spec.unit, false)
             if spec.poll then UF.EnablePolling(f, spec.poll) end
             f.moverKey = "unitframes." .. spec.unit

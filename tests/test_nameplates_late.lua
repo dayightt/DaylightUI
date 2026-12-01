@@ -2131,6 +2131,40 @@ T.test("nameplates: Group names paints your party and raid on friendly plates in
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplates: Only my group hides friendly players outside your party or raid, follows the roster, and leaves NPCs", function()
+    login()
+    local DUI = DaylightUI
+    local set = function(k, v) DUI:Set("Nameplates", k, v) end
+    stub.units.nameplate3 = { name = "Stormwind Guard", reaction = 5, health = 100, maxHealth = 100 }
+    stub.units.nameplate4 = { name = "Thrall", isPlayer = true, class = "SHAMAN", reaction = 5, health = 100, maxHealth = 100, party = true }
+    local stranger, guard, mate = added("nameplate2"), added("nameplate3"), added("nameplate4")
+    T.eq(DUI:Get("Nameplates", "friendly.groupOnly"), false, "off as shipped")
+    T.truthy(stranger:IsShown() and guard:IsShown() and mate:IsShown(), "off: every friendly plate shows")
+    set("friendly.groupOnly", true); stub.RunTimers()
+    T.falsy(stranger:IsShown(), "a friendly player outside the group: no plate")
+    T.eq(stranger.nameplate.__hit, nil, "and nothing to click where it was")
+    T.truthy(mate:IsShown(), "a party member keeps theirs")
+    T.truthy(mate.nameplate.__hit ~= nil, "still clickable")
+    T.truthy(guard:IsShown(), "friendly NPCs keep theirs")
+    -- Joins mid-fight, by raid: shows on the roster event, clickable again.
+    stub.inCombat = true
+    stub.units.nameplate2.raid = true
+    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
+    T.truthy(stranger:IsShown(), "joined the raid: the plate comes back")
+    T.truthy(stranger.nameplate.__hit ~= nil, "clickable again")
+    stub.units.nameplate2.raid = nil
+    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
+    T.falsy(stranger:IsShown(), "left: hidden again")
+    stub.inCombat = false
+    -- A new plate for someone outside the group arrives hidden.
+    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate2"); stub.RunTimers()
+    T.falsy(added("nameplate2"):IsShown(), "arrives hidden")
+    -- Switched off: everyone back.
+    set("friendly.groupOnly", false); stub.RunTimers()
+    T.truthy(stub.nameplates.Manager.byUnit.nameplate2:IsShown(), "off again: back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: Group mark marks your group's friendly plates beside the name, which keeps its class color", function()
     login()
     local DUI = DaylightUI
@@ -2162,6 +2196,42 @@ T.test("nameplates: Group mark marks your group's friendly plates beside the nam
     stub.units.nameplate2.party = nil
     stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
     T.falsy(m.before:IsShown() or m.after:IsShown(), "left the group: no mark")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("nameplates: Blizzard red overrides enemy player names and leaves friends alone", function()
+    local ns = login()
+    local DUI, P = DaylightUI, ns.Plate
+    DUI:Set("Nameplates", "redEnemyPlayers", true)
+    stub.units.nameplate3 = { name = "Enemy", isPlayer = true, class = "ROGUE", hostile = true,
+        reaction = 2, pvp = true, health = 50, maxHealth = 100 }
+    local foe, friend = added("nameplate3"), added("nameplate2")
+    for _, mode in ipairs({ "white", "class", "classGradient", "reaction" }) do
+        DUI:Set("Nameplates", "nameColor", mode); stub.RunTimers()
+        T.rgb(foe.name.__textColor, { 1, 0, 0 }, mode .. ": exact Blizzard red")
+        T.eq(stub.Text(foe.name), "Enemy", "no gradient escapes")
+        T.eq(foe.name:GetAlpha(), 1, "no class copies cover red")
+    end
+    DUI:Set("Nameplates", "friendly.nameColor", "white"); stub.RunTimers()
+    T.rgb(friend.name.__textColor, DUI.Style.INK.VALUE, "friendly white preserved")
+    -- Enemy identity remains readable when the class and PvP flag are hidden.
+    local oldClass, oldPvp = UnitClass, UnitIsPVP
+    _G.UnitClass = function() return stub.Secret("Rogue"), stub.Secret("ROGUE"), stub.Secret(4) end
+    _G.UnitIsPVP = function() return stub.Secret(true) end
+    P.UpdateNameColor(foe)
+    T.rgb(foe.name.__textColor, { 1, 0, 0 }, "hidden class still red")
+    T.eq(foe.name:GetAlpha(), 1)
+    _G.UnitClass, _G.UnitIsPVP = oldClass, oldPvp
+    stub.units.nameplate3.hostile, stub.units.nameplate3.pvp = false, false
+    stub.units.nameplate3.reaction = 4
+    stub.FireEvent("UNIT_FACTION", "nameplate3"); stub.RunTimers()
+    T.truthy(foe.friendly, "unflagged opponent is friendly")
+    T.rgb(foe.name.__textColor, DUI.Style.INK.VALUE, "unflagged opponent keeps friendly white")
+    DUI:Set("Nameplates", "redEnemyPlayers", false)
+    DUI:Set("Nameplates", "nameColor", "white")
+    stub.units.nameplate3.hostile, stub.units.nameplate3.reaction = true, 2
+    stub.FireEvent("UNIT_FACTION", "nameplate3"); stub.RunTimers()
+    T.rgb(foe.name.__textColor, DUI.Style.INK.VALUE, "override off restores chosen color")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -2713,6 +2783,112 @@ T.test("nameplates: the health bar's left end angles too, either way, live, and 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The lights laid over a fill (threat breathing, the execute range's "Whole bar",
+-- the cast's interrupt hit) wore only the fill's moving-edge mask, so with an
+-- angled left end a square corner of light showed past the border, as an upright
+-- line left of the plate (seen in game while threat breathed).
+local function wearsFillMasks(tex, fill)
+    local has = {}
+    for _, m in ipairs(tex.__masks or {}) do has[m] = true end
+    for _, m in ipairs(fill.__masks or {}) do
+        if not has[m] then return false end
+    end
+    return maskCount(tex) == maskCount(fill)
+end
+
+T.test("nameplates: the lights over a fill are cut like it at an angled left end, turned on live, flipped and off again", function()
+    withExecuteCurves(function()
+        login(function() stub.units.player.class = "WARRIOR" end)
+        local DUI = DaylightUI
+        local real = _G.UnitThreatSituation
+        stub.inGroup = true
+        _G.UnitThreatSituation = function() return 3 end
+        DUI:Set("Nameplates", "execute", "auto")
+        DUI:Set("Nameplates", "executeStyle", "bar")
+        stub.RunTimers()
+        -- Up, breathing and lit before the left end is angled: the worst order, as
+        -- the lights already wear the fill's masks when a new one comes.
+        local p = added("nameplate1")
+        stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+        T.truthy(p.threatLight:IsShown(), "threat breathes on the fill")
+        T.truthy(p.exec.fill and p.exec.fill:IsShown(), "the execute range lights the whole fill")
+        local fill, castFill = p.health:GetStatusBarTexture(), p.cast.bar:GetStatusBarTexture()
+        local lights = { { p.threatLight, fill, "the threat light" }, { p.exec.fill, fill, "the execute light" },
+                         { p.cast.light, castFill, "the cast's interrupt light" } }
+        local function check(n, when)
+            for _, l in ipairs(lights) do
+                T.eq(maskCount(l[2]), n, l[3] .. "'s fill, " .. when)
+                T.truthy(wearsFillMasks(l[1], l[2]), l[3] .. " is cut like its fill, " .. when)
+            end
+        end
+        check(1, "square left end")
+        DUI:Set("Nameplates", "slantLeft", true)
+        stub.RunTimers()
+        check(2, "left end angled")
+        DUI:Set("Nameplates", "slantUnderLeft", true)
+        stub.RunTimers()
+        check(2, "left end flipped")
+        -- A cast interrupted right then flashes inside the bar too.
+        stub.units.player.guid = "Player-1-00000001"
+        stub.units.nameplate1.cast = { name = "Fireball", notInterruptible = false, duration = stub.Duration(2) }
+        stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
+        stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "nameplate1", "Cast-1", 133, "Player-1-00000001", nil)
+        T.truthy(p.cast.light:GetAlpha() > 0, "the hit flashes")
+        check(2, "while the hit flashes")
+        -- Back to straight: no mask is left behind on a light.
+        DUI:Set("Nameplates", "slantLeft", false)
+        DUI:Set("Nameplates", "slantUnderLeft", false)
+        stub.RunTimers()
+        check(1, "square again")
+        DUI:Set("Nameplates", "slantLeft", true)
+        stub.RunTimers()
+        check(2, "angled again")
+        _G.UnitThreatSituation = real
+        stub.inGroup = false
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end)
+
+-- A picked bar texture over the Daylight gradient (the core's grain layer, made
+-- the first time the gradient is painted) copied the fill's clip only if the fill
+-- had one then. On a cast bar painted while its left end was square, turning the
+-- angled left end on later left that layer square, past the border.
+T.test("nameplates: a cast bar's bar texture over the Daylight gradient follows an angled left end turned on later, and off again", function()
+    login()
+    local DUI = DaylightUI
+    DUI:Set("general", "barTexture", "glass")
+    DUI:Set("Nameplates", "castFill", "daylight")
+    stub.RunTimers()
+    local p = added("nameplate1")
+    local u = stub.units.nameplate1
+    u.cast = { name = "Fireball", notInterruptible = false, duration = stub.Duration(2) }
+    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
+    local bar = p.cast.bar
+    local fill = bar:GetStatusBarTexture()
+    local grain
+    for _, r in ipairs({ bar:GetRegions() }) do
+        if r ~= fill and (r.__texture or ""):find("bar%-glass%-shade") then grain = r end
+    end
+    T.truthy(grain, "the picked texture's shade laid over the gradient")
+    T.eq(maskCount(fill), 1, "square left end: the fill wears its moving edge's mask")
+    T.truthy(wearsFillMasks(grain, fill), "and so does the layer over it")
+    u.cast = nil
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "nameplate1")
+    DUI:Set("Nameplates", "slantLeft", true)
+    stub.RunTimers()
+    T.eq(maskCount(fill), 2, "left end angled later: one more mask on the fill")
+    T.truthy(wearsFillMasks(grain, fill), "the layer over it is cut the same way")
+    DUI:Set("Nameplates", "slantUnderLeft", true)
+    stub.RunTimers()
+    T.truthy(wearsFillMasks(grain, fill), "flipped too")
+    DUI:Set("Nameplates", "slantLeft", false)
+    DUI:Set("Nameplates", "slantUnderLeft", false)
+    stub.RunTimers()
+    T.eq(maskCount(fill), 1)
+    T.truthy(wearsFillMasks(grain, fill), "straight again: no left mask left behind on it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: the right end flipped leans the other way, the fill and the bars under it too", function()
     login()
     local DUI = DaylightUI
@@ -2817,39 +2993,64 @@ T.test("nameplates: the body wears General's border color and shadow color", fun
     T.rgb({ b.shadow.TOPLEFT:GetVertexColor() }, blue, "the picked shadow")
     T.near(b.shadow.TOP.__gradient[2].b, blue[3], 1e-6, "its edges too")
 end)
-T.test("nameplates: Blizzard red overrides enemy player names and leaves friends alone", function()
-    local ns = login()
-    local DUI, P = DaylightUI, ns.Plate
-    DUI:Set("Nameplates", "redEnemyPlayers", true)
-    stub.units.nameplate3 = { name = "Enemy", isPlayer = true, class = "ROGUE", hostile = true,
-        reaction = 2, pvp = true, health = 50, maxHealth = 100 }
-    local foe, friend = added("nameplate3"), added("nameplate2")
-    for _, mode in ipairs({ "white", "class", "classGradient", "reaction" }) do
-        DUI:Set("Nameplates", "nameColor", mode); stub.RunTimers()
-        T.rgb(foe.name.__textColor, { 1, 0, 0 }, mode .. ": exact Blizzard red")
-        T.eq(stub.Text(foe.name), "Enemy", "no gradient escapes")
-        T.eq(foe.name:GetAlpha(), 1, "no class copies cover red")
+
+
+-- The target outline's long edges carry the accent's two colors. A target
+-- switch repaints them: with the same two color objects each time, not two
+-- new ones per edge (the game's color objects are big).
+T.test("nameplates: switching targets repaints the outline's gradient with kept colors", function()
+    login()
+    for i = 3, 5 do
+        stub.units["nameplate" .. i] = { name = "Whelp " .. i, hostile = true, reaction = 2, health = 50, maxHealth = 100, pct = 50 }
     end
-    DUI:Set("Nameplates", "friendly.nameColor", "white"); stub.RunTimers()
-    T.rgb(friend.name.__textColor, DUI.Style.INK.VALUE, "friendly white preserved")
-    -- Enemy identity remains readable when the class and PvP flag are hidden.
-    local oldClass, oldPvp = UnitClass, UnitIsPVP
-    _G.UnitClass = function() return stub.Secret("Rogue"), stub.Secret("ROGUE"), stub.Secret(4) end
-    _G.UnitIsPVP = function() return stub.Secret(true) end
-    P.UpdateNameColor(foe)
-    T.rgb(foe.name.__textColor, { 1, 0, 0 }, "hidden class still red")
-    T.eq(foe.name:GetAlpha(), 1)
-    _G.UnitClass, _G.UnitIsPVP = oldClass, oldPvp
-    stub.units.nameplate3.hostile, stub.units.nameplate3.pvp = false, false
-    stub.units.nameplate3.reaction = 4
-    stub.FireEvent("UNIT_FACTION", "nameplate3"); stub.RunTimers()
-    T.truthy(foe.friendly, "unflagged opponent is friendly")
-    T.rgb(foe.name.__textColor, DUI.Style.INK.VALUE, "unflagged opponent keeps friendly white")
-    DUI:Set("Nameplates", "redEnemyPlayers", false)
-    DUI:Set("Nameplates", "nameColor", "white")
-    stub.units.nameplate3.hostile, stub.units.nameplate3.reaction = true, 2
-    stub.FireEvent("UNIT_FACTION", "nameplate3"); stub.RunTimers()
-    T.rgb(foe.name.__textColor, DUI.Style.INK.VALUE, "override off restores chosen color")
+    local p3 = added("nameplate3")
+    added("nameplate4")
+    local top = p3.outline.pieces.TOP
+    local seen = {}
+    local real = top.SetGradient
+    top.SetGradient = function(self, o, a, b)
+        seen[#seen + 1] = { a, b }
+        return real(self, o, a, b)
+    end
+    for _ = 1, 3 do
+        stub.units.target = stub.units.nameplate3
+        stub.FireEvent("PLAYER_TARGET_CHANGED")
+        stub.units.target = stub.units.nameplate4
+        stub.FireEvent("PLAYER_TARGET_CHANGED")
+    end
+    top.SetGradient = real
+    T.truthy(#seen >= 2, "the outline painted on each switch to it (" .. #seen .. ")")
+    T.truthy(seen[1][1] == seen[#seen][1] and seen[1][2] == seen[#seen][2], "the same two colors kept")
+    local lo = DaylightUI.Style.AccentPair()
+    T.near(seen[#seen][1].r, lo[1], 1e-6, "in the accent's colors")
+    stub.units.target = nil
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- UNIT_QUEST_LOG_CHANGED comes for every party member's log too. The marks
+-- count only your own objectives, so only yours is followed.
+T.test("nameplates: a party member's quest log changing reads nothing", function()
+    local work = crowd()
+    for i = 3, 6 do added("nameplate" .. i) end
+    stub.RunTimers()
+    local Plate = stub.nameplates.Plate
+    local real, sigs = Plate.QuestSig, 0
+    Plate.QuestSig = function(...)
+        sigs = sigs + 1
+        return real(...)
+    end
+    local ok, err = pcall(function()
+        local _, scans = work(function()
+            for _ = 1, 5 do stub.FireEvent("UNIT_QUEST_LOG_CHANGED", "party1") end
+            stub.RunTimers()
+        end)
+        T.eq(sigs, 0, "a party member's log: the quest log isn't walked")
+        T.eq(scans, 0, "and no tooltip read")
+        stub.FireEvent("UNIT_QUEST_LOG_CHANGED", "player")
+        stub.RunTimers()
+        T.eq(sigs, 1, "your own: followed")
+    end)
+    Plate.QuestSig = real
+    if not ok then error(err, 0) end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

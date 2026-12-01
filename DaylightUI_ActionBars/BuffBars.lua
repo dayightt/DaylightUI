@@ -167,9 +167,14 @@ end
 -- Sets the bar height and the time's size and color. The container slot changes at
 -- once, the client's button only after restrictions.
 local function fitClock(h, height, size, color)
-    local key = table.concat({ tostring(height), tostring(size), color[1], color[2], color[3], clockGen }, "|")
-    if key == h.fitAs then return end
-    h.fitAs, h.h, h.size, h.color = key, height, size, color
+    local was = h.clockFit
+    if was and was[1] == height and was[2] == size and was[3] == color[1] and was[4] == color[2]
+        and was[5] == color[3] and was[6] == clockGen then
+        return
+    end
+    if not was then was = {}; h.clockFit = was end
+    was[1], was[2], was[3], was[4], was[5], was[6] = height, size, color[1], color[2], color[3], clockGen
+    h.h, h.size, h.color = height, size, color
     for _, k in ipairs(h.containers or {}) do
         pcall(k.c.SetAuraGroupLayout, k.c, "a", clockLayout(h))
         pcall(k.c.SetFlowLayoutMaximumLineSize, k.c, h.w)
@@ -197,7 +202,9 @@ local function look(item)
 end
 
 local used = {}
-local function syncOne(item)
+local syncOne
+local function syncSafe(item) DUI.SafeCall(syncOne, item) end
+function syncOne(item)
     local bar = item.Bar
     local text = type(bar) == "table" and bar.Duration
     if type(text) ~= "table" or not text.SetShown then return end
@@ -236,7 +243,7 @@ function BB.SyncClocks()
     local v = _G[BB.VIEWER]
     if type(v) ~= "table" then return end
     wipe(used)
-    CD.EachItem(v, function(item) DUI.SafeCall(syncOne, item) end)
+    CD.EachItem(v, syncSafe)
     for id, h in pairs(clocks) do
         if not used[id] and h.item then
             h.item = nil

@@ -470,12 +470,50 @@ end
 -- often isn't yet when the card is built) and says so with
 -- UNIT_PORTRAIT_UPDATE or PORTRAITS_UPDATED, as the game's unit frames redraw
 -- on both. A shown card's face is drawn again then.
-function Panel.RedrawPortrait(p)
+-- only: the unit an event named; another unit's face leaves the card's alone.
+-- When the two can't be compared (a secret answer), it redraws as before.
+local function sameUnit(a, b)
+    if a == b then return true end
+    local ok, same = pcall(UnitIsUnit, a, b)
+    if not ok then return true end
+    if isSecret(same) then return true end
+    return same == true
+end
+
+function Panel.RedrawPortrait(p, only)
     if not (p and p:IsShown() and p.tip and p.tip:IsShown()) then return end
     local head = p.items[1]
     local unit = head and head.kind == "header" and head.spec and head.spec.portrait
     if not (unit and head.icon) or isSecret(unit) or UnitExists(unit) ~= true then return end
+    if type(only) == "string" and not isSecret(only) and not sameUnit(only, unit) then return end
     DUI.SafeCall(SetPortraitTexture, head.icon.art, unit, true)
+end
+
+-- A face the client hasn't drawn yet can come back blank and be ready a moment
+-- later with no event at all. A living unit's card is rebuilt often enough to
+-- pick it up, but nothing rebuilds a corpse's card until it is looted, so its
+-- face stayed blank. The face is asked for again a few times after each card
+-- is built, one timer at a time per card.
+Panel.FACE_RETRY = { 0.1, 0.3, 1, 2.5 }
+
+function Panel.FaceLater(p)
+    p.faceStep = 1
+    if p.faceWaiting then return end
+    -- A card built again while a timer waits starts the steps over from there.
+    local function step()
+        local wait = Panel.FACE_RETRY[p.faceStep]
+        if not wait then
+            p.faceWaiting = nil
+            return
+        end
+        p.faceStep = p.faceStep + 1
+        p.faceWaiting = true
+        C_Timer.After(wait, function()
+            Panel.RedrawPortrait(p)
+            step()
+        end)
+    end
+    step()
 end
 
 -- spec: icon (file or id) or portrait (a unit: its face), iconSize, iconCoords ({ l, r, t, b }, else the
@@ -492,6 +530,7 @@ function Panel.Header(p, spec)
             -- Square, no round mask: the card cuts its corner itself.
             ic.art:SetTexture(nil)
             DUI.SafeCall(SetPortraitTexture, ic.art, spec.portrait, true)
+            Panel.FaceLater(p)
         else
             ic.art:SetTexture(spec.icon)
         end

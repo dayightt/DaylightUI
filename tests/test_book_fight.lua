@@ -292,9 +292,72 @@ T.test("book fight: a fight starting with the list already right reads nothing a
     DaylightUI:Set("Book", "hideLowRanks", false)
     stub.RunTimers()
     stub.EnterCombat()
-    T.eq(reads, 1, "a setting changed while it was shut: read again")
+    T.eq(reads, 1, "a setting changed while it was shut: read again (once, ahead of the pull)")
     stub.LeaveCombat()
     ns.SpellData.Read = read
+end)
+
+-- Counts the work a pull does on its first frame: spell list reads, cast
+-- buttons given new attributes, and secure layouts of the list.
+local function pullWork(ns)
+    local W = DaylightUI.Win
+    local reads, sets, lays = 0, 0, 0
+    local read, set, exec = ns.SpellData.Read, W.SetCast, _G.SecureHandlerExecute
+    ns.SpellData.Read = function(...) reads = reads + 1; return read(...) end
+    W.SetCast = function(...) sets = sets + 1; return set(...) end
+    _G.SecureHandlerExecute = function(f, ...)
+        if f == ns.Fight.h.list then lays = lays + 1 end
+        return exec(f, ...)
+    end
+    stub.EnterCombat()
+    ns.SpellData.Read, W.SetCast, _G.SecureHandlerExecute = read, set, exec
+    return reads, sets, lays
+end
+
+T.test("book fight: a pull on an unchanged list rewrites no cast button", function()
+    local ns = load({ loaded = true })
+    stub.EnterCombat()
+    T.truthy(#casts(ns) > 0, "the list has cast buttons")
+    stub.LeaveCombat()
+    stub.RunTimers()
+    local reads, sets, lays = pullWork(ns)
+    T.eq(reads, 0, "nothing read again")
+    T.eq(sets, 0, "no cast button given its attributes again")
+    T.eq(lays, 0, "the list isn't laid out again")
+    stub.LeaveCombat()
+end)
+
+T.test("book fight: spells changing while the book is shut are laid out before the pull", function()
+    local ns = load({ loaded = true })
+    stub.EnterCombat()
+    stub.LeaveCombat()
+    stub.RunTimers()
+    local items = BW.book.lines[2].items
+    items[#items + 1] = { name = "Overpower", sub = "Rank 1", spellID = 7384, icon = 23 }
+    stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE")
+    stub.FireEvent("SPELLS_CHANGED")
+    stub.RunTimers()   -- a moment later, still out of combat
+    local reads, sets = pullWork(ns)
+    T.eq(reads, 0, "the list was read ahead, not on the fight's first frame")
+    T.eq(sets, 0, "the cast buttons were set ahead too")
+    local found
+    for _, b in ipairs(casts(ns)) do
+        if b:GetAttribute("spell") == 7384 then found = b end
+    end
+    T.truthy(found, "the new spell has its cast button in the fight")
+    T.eq(found:GetAttribute("type1"), "spell")
+    stub.LeaveCombat()
+end)
+
+T.test("book fight: a spell change in a fight, book shut, is laid out once it ends", function()
+    local ns = load({ loaded = true })
+    stub.EnterCombat()
+    stub.FireEvent("SPELLS_CHANGED")
+    stub.LeaveCombat()
+    stub.RunTimers()
+    local reads = pullWork(ns)
+    T.eq(reads, 0, "read after the last fight, not at the next pull")
+    stub.LeaveCombat()
 end)
 
 T.test("book fight: a /reload in a fight builds the layer after it; that fight keeps the game's book", function()

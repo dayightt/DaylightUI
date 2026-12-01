@@ -357,7 +357,10 @@ function Book.Apply()
     local spells = f.pages.spells
     -- Eased: a list switch (on the page or the options page) glides the spells to their new places.
     if spells and spells:IsVisible() then ns.Spells.Fill(spells, true, true)
-    elseif ns.Spells then ns.Spells.dirty = true end   -- refill on next use, including combat cast buttons
+    elseif ns.Spells then   -- refill on next use, and lay the combat cast buttons out ahead of a fight
+        ns.Spells.dirty = true
+        if ns.Fight then ns.Fight.PrelaySoon() end
+    end
     local training = f.pages.training
     if training and training:IsVisible() then ns.Training.Refresh() end   -- repaint accent and gold
     if Book.follow then Win.Followers.WriteWidth(Book.follow) end
