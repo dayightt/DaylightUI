@@ -1569,3 +1569,28 @@ T.test("buffs: the order setting goes to every group of both bars, and the hover
     T.eq(c.__sortSets, sent)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Out of combat every change to your auras read them all again, a refresh of
+-- one already up (its new duration, a stack) too.
+T.test("buffs: an aura only refreshed reads nothing now; one gained or lost reads them all", function()
+    local BL = login()
+    auras()
+    stub.RunTimers()
+    local reads, collect = 0, BL.Auras.Collect
+    BL.Auras.Collect = function(...) reads = reads + 1; return collect(...) end
+    BL.Bar.freshEntries = {}
+    stub.FireEvent("UNIT_AURA", "player", { updatedAuraInstanceIDs = { 4 } })
+    stub.RunTimers()
+    T.eq(reads, 0, "a refresh: no read")
+    T.isnil(BL.Bar.freshEntries, "the kept list is dropped, so the hover reads it fresh")
+    landed(5, 1243)
+    T.truthy(reads > 0, "a buff gained: read")
+    local was = reads
+    left(5)
+    T.truthy(reads > was, "and lost")
+    was = reads
+    stub.FireEvent("UNIT_AURA", "player", stub.Secret({ updatedAuraInstanceIDs = { 4 } }))
+    stub.RunTimers()
+    T.truthy(reads > was, "a payload that can't be read counts as a change")
+    BL.Auras.Collect = collect
+end)

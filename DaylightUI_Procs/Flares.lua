@@ -791,12 +791,19 @@ function Flares.Show(key, info)
         return
     end
     if f then
-        local renewed = info.left and (not f.drainEnd or math.abs(GetTime() + info.left - f.drainEnd) > 0.25)
+        -- Measured against the end it was last shown with, not the drain's: with
+        -- the drain off (or motion off) there's none, and every check of the
+        -- engine repainted the flare and told listeners of a renewal.
+        local was = f.endsAt
+        local renewed = info.left and (not was or math.abs(GetTime() + info.left - was) > 0.25)
         local restacked = info.stacks ~= f.info.stacks
         f.info = info
         f.endsAt = info.left and GetTime() + info.left or nil
         if f.stackDim ~= stackDim then f.stackDim = stackDim; shade(f) end
-        if renewed or (not info.left and f.drainEnd) then drain(f) end
+        -- A drain switched on (or motion back on) while the flare is up starts now.
+        local stalled = not renewed and info.left and not f.drainEnd and info.dur and info.dur > 0
+            and ns.Alerts.Get(key, "drain") ~= false and Motion.On()
+        if renewed or stalled or (not info.left and f.drainEnd) then drain(f) end
         if renewed or restacked then tell("ProcRenewed", f, info.stacks) end
         return f
     end

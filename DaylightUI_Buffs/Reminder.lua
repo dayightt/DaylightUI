@@ -654,11 +654,13 @@ end
 -- ---------------------------------------------------------------------
 
 local heard -- the keys of the last look; nil until the first look after login
+local heardSpare = {}   -- the other of the two tables heard takes turns with
 
 function Reminder.ResetSounds() heard = nil end
 
 local function sounds(list)
-    local now = {}
+    local now = heardSpare
+    wipe(now)
     for _, e in ipairs(list) do
         if e.kind ~= "track" then
             now[e.key] = true
@@ -670,6 +672,7 @@ local function sounds(list)
             end
         end
     end
+    heardSpare = heard or {}
     heard = now
 end
 
@@ -680,15 +683,23 @@ end
 local Row -- BL.ReminderRow, read when first needed (it loads first)
 local function row() Row = Row or BL.ReminderRow return Row end
 
-local lookTimer
+-- Every aura change looks again, mostly with the same next crossing, so the timer
+-- is only set again when that moved.
+local lookTimer, lookAt
+local function lookNow()
+    lookTimer, lookAt = nil, nil
+    Reminder.RefreshSoon()
+end
 local function armLook()
-    if lookTimer then lookTimer:Cancel(); lookTimer = nil end
     local at = Reminder.nextLook
+    if lookTimer and at == lookAt then return end
+    if lookTimer then lookTimer:Cancel(); lookTimer, lookAt = nil, nil end
     if not at then return end
     local wait = math.max(0.1, at - GetTime())
-    lookTimer = C_Timer.NewTimer(wait, function() lookTimer = nil; Reminder.RefreshSoon() end)
+    lookTimer, lookAt = C_Timer.NewTimer(wait, lookNow), at
 end
 
+local haveScratch = {}
 function Reminder.Refresh()
     local R = row()
     if not R or Reminder.sample then return end
@@ -700,7 +711,8 @@ function Reminder.Refresh()
     local list = Reminder.Collect()
     -- In a fight a raid buff the client won't let be read keeps its icon.
     if Reminder.Fighting() then
-        local have = {}
+        local have = haveScratch
+        wipe(have)
         for _, e in ipairs(list) do have[e.key] = true end
         for _, t in ipairs(R.active) do
             local e = t.entry
@@ -799,6 +811,7 @@ local function watchGroup(units)
 end
 
 -- Registers what the row needs now, and nothing when it's off.
+local watchUnits = {}
 function Reminder.Watch()
     local on = Reminder.Enabled()
     registerAll(on)
@@ -812,7 +825,8 @@ function Reminder.Watch()
         if S and S.Watch then S.Watch(want) end
         if I and I.Watch then I.Watch(want) end
     end
-    local units = {}
+    local units = watchUnits
+    wipe(units)
     if on and Reminder.giving and IsInGroup() then
         if IsInRaid() then
             for i = 1, 40 do

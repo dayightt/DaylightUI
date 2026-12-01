@@ -2805,7 +2805,10 @@ T.test("cdm sounds: usable sounds as the condition comes true, not as rage comes
     usableEvent()
     T.eq(#got, 1, "a secret answer changes nothing")
     C_Spell.IsSpellUsable = function(sid) return can[sid] == true, noPower[sid] == true end
+    -- A cooldown starts with its own event, as in the game; a usable change
+    -- alone never reads the cooldown of a spell last read as ready.
     cds[111] = { duration = 8, isOnGCD = false }
+    cdEvent()
     can[111] = true
     usableEvent()
     T.eq(#got, 1, "on cooldown: not usable yet")

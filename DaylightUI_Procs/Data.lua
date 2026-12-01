@@ -242,13 +242,19 @@ function Data.Have(p)
 end
 
 -- The procs Proc Alerts may watch for this character: its class's, then the gear ones.
+-- Asked on every check (five a second in a fight), so the list is kept for the
+-- class. Read only: every caller shares it.
+local mineClass, mineCount, mineList
 function Data.Mine()
-    local class, out = Data.Class(), {}
+    local class = Data.Class()
+    if mineList and class == mineClass and #Data.PROCS == mineCount then return mineList end
+    local out = {}
     for _, p in ipairs(Data.PROCS) do
         if p.class == class then out[#out + 1] = p end
     end
     for _, p in ipairs(Data.PROCS) do
         if p.class == "GEAR" then out[#out + 1] = p end
     end
+    mineClass, mineCount, mineList = class, #Data.PROCS, out
     return out
 end
