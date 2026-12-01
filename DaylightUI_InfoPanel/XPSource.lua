@@ -161,7 +161,13 @@ function XPSource.Sample(unit)
     -- An enemy's name is secret in a PvP match or a restricted map: kept out then.
     local name = UnitName(unit)
     if secret(name) then name = nil end
-    samples[guid] = { x = x, y = y, t = now(), name = name }
+    -- The same mob under the cursor is sampled 10 times a second: keep its table.
+    local s = samples[guid]
+    if s then
+        s.x, s.y, s.t, s.name = x, y, now(), name
+    else
+        samples[guid] = { x = x, y = y, t = now(), name = name }
+    end
     prune()
     return true
 end

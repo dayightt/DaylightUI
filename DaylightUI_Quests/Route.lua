@@ -64,16 +64,7 @@ local function stillPicked(questID)
 end
 
 -- Player position: map, x, y (0-1). nil inside an instance.
-local function here()
-    local map = call("C_Map", "GetBestMapForUnit", "player")
-    if type(map) ~= "number" then return nil end
-    local pos = call("C_Map", "GetPlayerMapPosition", map, "player")
-    if type(pos) ~= "table" then return nil end
-    local x, y = pos.x, pos.y
-    if type(pos.GetXY) == "function" then x, y = pos:GetXY() end
-    if type(x) ~= "number" or type(y) ~= "number" then return nil end
-    return map, x, y
-end
+local function here() return ns.Data.PlayerSpot() end
 
 -- The quest's own spot on this map, where the world map draws its icon (the quest
 -- giver's "?" once ready). A list of one, or empty.

@@ -534,21 +534,30 @@ function Buttons.QueueAll() queuedAll = true; later() end
 -- each would waste the frame. Only visible buttons are painted: bars 5-8 start hidden, and a bar
 -- shown only in or out of combat is hidden the rest of the time. A skipped button is
 -- marked and painted in full when it shows.
-local wanted, wantedPending = {}, false
+-- Two tables take turns, so a flush makes none: the one being painted from, and
+-- the one a painter's own request lands in meanwhile.
+local wanted, spare, wantedPending = {}, {}, false
+local paintBatch = 0
 local function flushWanted()
     wantedPending = false
     local names = wanted
-    wanted = {}
+    wipe(spare)
+    wanted, spare = spare, names
     if not next(names) then return end
+    paintBatch = paintBatch + 1
+    local Ping = ns.Ping
+    if Ping then Ping.BeginPaint(paintBatch) end
     for _, btn in ipairs(list) do
         if btn:IsVisible() then Buttons.Paint(btn, names) else btn.paintStale = true end
     end
+    if Ping then Ping.EndPaint() end
 end
+local function flushSafe() DUI.SafeCall(flushWanted) end
 function Buttons.QueuePaint(names)
     for n in pairs(names) do wanted[n] = true end
     if wantedPending then return end
     wantedPending = true
-    C_Timer.After(0, function() DUI.SafeCall(flushWanted) end)
+    C_Timer.After(0, flushSafe)
 end
 
 local function only(...)

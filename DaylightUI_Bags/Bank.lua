@@ -442,7 +442,7 @@ function Bank.Build()
         defaultPoint = Bank.DEFAULT_POINT,
         onClose = function() call(bankFn("CloseBankFrame")) end,
         footer = footer, updateFooter = updateFooter,
-        afterLayout = function() Bank.LayoutStrip() end,
+        afterLayout = function() Bank.LayoutStrip(); Bank.NoteLaid() end,
         itemsMin = function(w) return noteRoom(w) end,
         tools = {
             { key = "sort", icon = W.SORT_ICON, title = L["Clean up the bank"],
@@ -554,6 +554,36 @@ local function noSlots()
     return true
 end
 
+-- What the bank looked like at its last layout: the bank shown, and each tab's
+-- id and size.
+local laid = { ids = {}, sizes = {} }
+function Bank.NoteLaid()
+    laid.bankType = Bank.bankType
+    wipe(laid.ids)
+    wipe(laid.sizes)
+    for i, b in ipairs(Bank.List()) do
+        laid.ids[i], laid.sizes[i] = b.id, ns.Bags.NumSlots(b.id)
+    end
+end
+
+-- True when a look now would find nothing new: the same tabs and sizes as laid
+-- out, nothing waiting to fill, and every slot showing what it holds. Then the
+-- look a frame after opening needs no second layout and fill.
+function Bank.SameAsLaid(f)
+    if f.stale or f.dirtyAll or next(f.dirty) then return false end
+    if laid.bankType ~= Bank.bankType then return false end
+    local list = Bank.List()
+    if #list ~= #laid.ids then return false end
+    for i, b in ipairs(list) do
+        if laid.ids[i] ~= b.id or laid.sizes[i] ~= ns.Bags.NumSlots(b.id) then return false end
+    end
+    local Items = ns.Items
+    for _, s in ipairs(f.set.Slots()) do
+        if Items.Outdated(s.button, Items.InfoAt(s.bag, s.button:GetID())) then return false end
+    end
+    return true
+end
+
 function Bank.Reread()
     local f = Bank.window
     local tries = math.floor(Bank.READ_FOR / Bank.READ_EVERY)
@@ -562,7 +592,7 @@ function Bank.Reread()
         -- Still empty: pick the bank again (Character first), like on open.
         if noSlots() then Bank.bankType = nil; Bank.Open() end
         Bank.PaintNote(f)
-        ns.Window.Changed(f)
+        if not Bank.SameAsLaid(f) then ns.Window.Changed(f) end
         ns.Window.UpdateFooter(f)
         Bank.RefreshStrip()
         ns.Saved.SaveBankSoon()

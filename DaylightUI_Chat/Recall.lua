@@ -9,7 +9,8 @@
 -- Slash commands the game handles itself (/dance, /who) are cleared from the box
 -- before that callback, so Enter keeps them ("/s hi" stays as typed, not "hi").
 -- While the game blocks addon chat (boss fights, Mythic+), recall pauses and
--- says so once.
+-- says so, again on a later try after NOTICE_GAP seconds: told only once a
+-- session, the arrows went quiet for the rest of the dungeon or battleground.
 
 local _, ns = ...
 local secret = DaylightUI.IsSecret
@@ -18,13 +19,14 @@ local Recall = {}
 ns.Recall = Recall
 
 Recall.MAX = 50
+Recall.NOTICE_GAP = 30
 Recall.NOTICE = DaylightUI.Win.Parts.Hex(DaylightUI.Style.INK.LABEL) .. DaylightUI.L["Arrow-key recall is paused here. Alt+Up and Alt+Down still work."] .. "|r"
 
 local lines = {} -- sent lines, oldest first
 local pos = 0 -- 0 = the draft, n = nth newest line
 local draft = "" -- box text when recall started
 local lastSet -- text recall last put in the box
-local noticed = false
+local noticedAt -- GetTime() of the last "paused" notice
 local enteredAt -- GetTime() of the Enter that kept a slash command
 local boxes = setmetatable({}, { __mode = "k" }) -- box -> its alt-arrow mode before Recall changed it
 
@@ -76,8 +78,9 @@ function Recall.OnKey(eb, key)
     if not Recall.enabled or (key ~= "UP" and key ~= "DOWN") then return end
     if held(IsAltKeyDown) or held(IsControlKeyDown) or held(IsShiftKeyDown) then return end
     if restricted() then
-        if not noticed then
-            noticed = true
+        local t = now()
+        if not noticedAt or t - noticedAt >= Recall.NOTICE_GAP then
+            noticedAt = t
             local cf = eb.chatFrame or _G.DEFAULT_CHAT_FRAME
             if type(cf) == "table" and cf.AddMessage then cf:AddMessage(Recall.NOTICE) end
         end

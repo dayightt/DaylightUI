@@ -876,22 +876,42 @@ end
 -- Text in the accent. With a gradient accent it's colored letter by letter
 -- along it (draw on a white font color); otherwise unchanged. Returns the
 -- text and whether it was colored. Anything that isn't a plain string (a
--- secret name) is returned unchanged.
+-- secret name) is returned unchanged. Each text's colored copy is kept, since
+-- the same names and labels are painted again and again.
+Style.ACCENT_TEXT_KEEP = 256
+local accentTexts, accentTextCount = {}, 0
+local accentChars, accentOut = {}, {}
 function Style.AccentText(text)
     local kind = Style.AccentSweep()
     if not kind or type(text) ~= "string" or isSecret(text) or text == "" then
         return text, false
     end
     if kind == "daylight" then return DUI.GradientText(text), true end
-    local chars, out = {}, {}
-    for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = ch end
-    local n = #chars
-    for i, ch in ipairs(chars) do
+    -- The class pair and the custom stops are new tables whenever a color in
+    -- them changes, so a kept text painted from the same table is never stale.
+    local from = kind == "class" and classAccent().lo or customAccent().stops
+    local kept = accentTexts[text]
+    if kept and kept.kind == kind and kept.from == from then return kept.out, true end
+    local chars, out = accentChars, accentOut
+    local n = 0
+    for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do n = n + 1; chars[n] = ch end
+    for i = 1, n do
         local r, g, b = Style.AccentAt(n > 1 and (i - 1) / (n - 1) or 0.5)
         out[i] = string.format("|cff%02x%02x%02x%s", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5),
-            math.floor(b * 255 + 0.5), ch)
+            math.floor(b * 255 + 0.5), chars[i])
     end
-    return table.concat(out) .. "|r", true
+    out[n + 1] = "|r"
+    local result = table.concat(out, "", 1, n + 1)
+    for i = 1, n + 1 do chars[i], out[i] = nil, nil end
+    if not kept then
+        -- Capped, since names and counts come and go.
+        if accentTextCount >= Style.ACCENT_TEXT_KEEP then accentTexts, accentTextCount = {}, 0 end
+        kept = {}
+        accentTexts[text] = kept
+        accentTextCount = accentTextCount + 1
+    end
+    kept.kind, kept.from, kept.out = kind, from, result
+    return result, true
 end
 
 -- Paints a font string in the accent: letter by letter with a gradient
@@ -956,7 +976,7 @@ function Style.PaintAccent(tex, alpha, orientation)
     local a, b = Style.AccentPair()
     if a and tex.SetGradient and CreateColor then
         tex:SetVertexColor(1, 1, 1, alpha)
-        tex:SetGradient(orientation or "HORIZONTAL", CreateColor(a[1], a[2], a[3], alpha), CreateColor(b[1], b[2], b[3], alpha))
+        Style.Gradient(tex, orientation or "HORIZONTAL", a[1], a[2], a[3], alpha, b[1], b[2], b[3], alpha)
         return
     end
     local r, g, b = Style.Accent()
@@ -1681,6 +1701,10 @@ end
 function Style.LayoutShell(s)
     layoutCount = layoutCount + 1
     s.dirty = false
+    -- Laid out from whatever is current now, so the last Style.Slant's record of
+    -- what it laid out from no longer stands (that call notes it again after).
+    local was = Style.GetSlant(s:GetParent())
+    if was then was.laid = false end
     if s.cutEdge then layoutCutEdge(s, Style.GetCut(s:GetParent())) end
     local g = shellLook(s)
     local borderPx = shellBorderPx(s)
@@ -2090,6 +2114,100 @@ local clipOf = setmetatable({}, { __mode = "k" }) -- texture -> { frame, clip },
 
 function Style.GetSlant(frame) return slantOf[frame] end
 
+-- What a slant's last layout was made from, so asking again for the same shape
+-- can skip it. Anything else that lays the frame out (a repaint, the shell
+-- made again, a seam, a clip added or moved) clears sl.laid, so only the
+-- inputs below are left to compare. Every setting change and repaint moves
+-- lookGen: a look changed in a fight waits for the repaint after it, and a
+-- slant asked for meanwhile must still pick it up the way it always did.
+local lookGen = 0
+local function lookMoved() lookGen = lookGen + 1 end
+DUI.On("SettingChanged", lookMoved)
+DUI.On("RepaintCore", lookMoved)
+
+local SLANT_KEYS = { "side", "cut", "under", "hasRef", "refFrame", "refH", "drop", "dropL", "dropR", "fw", "fh",
+    "fu", "sw", "sh", "su", "border", "heavy", "corner", "shadow", "shadowA", "look", "gen", "edgeCut", "seam" }
+local slantNow = {}
+
+-- A frame's size as plain numbers, or nil when it can't be read or is secret.
+local function plainSize(f)
+    local okW, w = pcall(f.GetWidth, f)
+    local okH, h = pcall(f.GetHeight, f)
+    if not (okW and okH) or type(w) ~= "number" or type(h) ~= "number" or isSecret(w) or isSecret(h) then return nil end
+    return w, h
+end
+
+-- Fills t with the slant's inputs now. False when one can't be read (a secret
+-- size), so nothing is skipped then.
+local function slantInputs(t, frame, s, side, cut, ref, under)
+    t.side, t.cut, t.under = side, cut, under
+    t.hasRef = ref ~= nil
+    t.refFrame, t.refH, t.drop, t.dropL, t.dropR = nil, nil, nil, nil, nil
+    if ref then
+        local d = ref.drop
+        t.refFrame, t.refH = ref.frame, ref.height
+        if type(d) == "table" then t.dropL, t.dropR = d.left, d.right else t.drop = d end
+    end
+    local fw, fh = plainSize(frame)
+    if not fw then return false end
+    t.fw, t.fh, t.fu = fw, fh, DUI.Pixel.Unit(frame)
+    local look = shellLook(s)
+    t.look, t.gen, t.border = look, lookGen, shellBorderPx(s)
+    t.sw, t.sh, t.su, t.heavy, t.corner, t.shadow, t.shadowA, t.edgeCut, t.seam = nil, nil, nil, nil, nil, nil, nil, nil, nil
+    if s then
+        local sw, sh = plainSize(s)
+        if not sw then return false end
+        local o = s.opts
+        t.sw, t.sh, t.su = sw, sh, DUI.Pixel.Unit(s)
+        t.heavy = Style.IsHeavy(s)
+        t.corner, t.shadow, t.shadowA = o.cornerPx or look.cornerPx, o.shadowPx or look.shadowPx, o.shadowAlpha or look.shadowAlpha
+        t.edgeCut, t.seam = s.cutEdge and Style.GetCut(frame) or nil, s.seam
+    end
+    return true
+end
+
+-- The shell's own options are compared one by one: a caller may change one in
+-- place before asking for the slant again.
+local function sameOpts(sl, opts)
+    local snap, n = sl.optsSnap, 0
+    for k, v in pairs(opts) do
+        if snap[k] ~= v then return false end
+        n = n + 1
+    end
+    return n == sl.optsN
+end
+
+local function slantSame(sl, frame, s, side, cut, ref, under)
+    local was = sl.key
+    -- A shell marked for its next show was skipped by a repaint while hidden.
+    if s and s.dirty then return false end
+    if not (was and slantInputs(slantNow, frame, s, side, cut, ref, under)) then return false end
+    for _, k in ipairs(SLANT_KEYS) do
+        if slantNow[k] ~= was[k] then return false end
+    end
+    if s then return sameOpts(sl, s.opts) end
+    return true
+end
+
+-- Records what this layout was made from. Returns whether it could.
+local function slantNote(sl, frame, s, side, cut, ref, under)
+    local key = sl.key or {}
+    sl.key = key
+    if not slantInputs(key, frame, s, side, cut, ref, under) then return false end
+    if s then
+        local snap = sl.optsSnap or {}
+        sl.optsSnap = snap
+        for k in pairs(snap) do snap[k] = nil end
+        local n = 0
+        for k, v in pairs(s.opts) do
+            snap[k] = v
+            n = n + 1
+        end
+        sl.optsN = n
+    end
+    return true
+end
+
 -- side is "left", "right", "both" or nil (no slant). cut is the width of each
 -- angled part in the frame's own units. ref (optional) continues another
 -- frame's angle: { frame = f, height = h } measures the cut from f's top
@@ -2145,10 +2263,39 @@ function Style.Slant(frame, side, cut, ref, under)
     -- No cut means a straight end. An end marked angled loses its side edge and
     -- gets a zero-width mask, which cut the combo pips' outline and background.
     if not cut or cut <= 0 then side = nil end
-    sl.side, sl.cut, sl.ref = side, cut, ref
-    sl.under = (not ref and under and (side == under or side == "both") and (under ~= "both" or side == "both")) and under or nil
+    under = (not ref and under and (side == under or side == "both") and (under ~= "both" or side == "both")) and under or nil
     local s = shellOf[frame]
+    -- Asked again for the same shape on a frame that hasn't changed (a cast bar
+    -- sliding down keeps calling this), the layout already drawn stands. The
+    -- fill's masks may have moved since, so the layers copying them still follow.
+    if sl.laid and slantSame(sl, frame, s, side, cut, ref, under) then
+        sl.ref = ref
+        for _, clip in ipairs(sl.clips) do Style.ResyncMasks(clip.tex) end
+        return
+    end
+    sl.side, sl.cut, sl.ref, sl.under = side, cut, ref, under
     if s then Style.LayoutShell(s) else Style.LayoutSlant(frame) end
+    sl.laid = slantNote(sl, frame, s, side, cut, ref, under)
+end
+
+-- Textures laid over another one (Style.ClipLike): source texture -> { [over] = true },
+-- and each follower's source, so a second ClipLike moves it.
+local likeOf = setmetatable({}, { __mode = "k" })
+local likeSource = setmetatable({}, { __mode = "k" })
+
+-- Takes a texture's clip off a frame, with the masks that clip put on it.
+local function unclip(frame, tex)
+    local sl = slantOf[frame]
+    if not sl then return end
+    for i, had in ipairs(sl.clips) do
+        if had.tex == tex then
+            for _, m in pairs(had.masked or {}) do tex:RemoveMaskTexture(m) end
+            for _, m in pairs(had.stopped or {}) do tex:RemoveMaskTexture(m) end
+            table.remove(sl.clips, i)
+            sl.laid = false
+            return
+        end
+    end
 end
 
 -- inset: the line the texture stays inside. until (optional): a deeper line it
@@ -2164,36 +2311,65 @@ function Style.Clip(frame, tex, inset, until_, only)
         sl = { clips = {} }
         slantOf[frame] = sl
     end
+    sl.laid = false
+    local found
     for _, had in ipairs(sl.clips) do
         if had.tex == tex then
             had.inset, had.until_, had.only = inset, until_, only
             clipOf[tex] = { frame = frame, clip = had }
-            return
+            found = true
+            break
         end
     end
-    local clip = { tex = tex, inset = inset, until_ = until_, only = only }
-    sl.clips[#sl.clips + 1] = clip
-    clipOf[tex] = { frame = frame, clip = clip }
+    if not found then
+        local clip = { tex = tex, inset = inset, until_ = until_, only = only }
+        sl.clips[#sl.clips + 1] = clip
+        clipOf[tex] = { frame = frame, clip = clip }
+    end
+    -- Textures laid over this one follow it, also when it was clipped only after
+    -- they asked: a fill clipped later (an end turned angled, a bar used again)
+    -- left them square. One moved to another frame leaves the old one, or it
+    -- would wear both frames' masks.
+    local like = likeOf[tex]
+    if like then
+        for over in pairs(like) do
+            local was = clipOf[over]
+            if was and was.frame ~= frame then unclip(was.frame, over) end
+            Style.Clip(frame, over, inset, until_, only)
+        end
+    end
 end
 
 -- Move a texture's clip to other named lines. Pass only the fields that change.
+-- Textures laid over it (Style.ClipLike) move with it.
 function Style.ClipSpan(tex, inset, until_, only)
     local c = clipOf[tex]
     if not c then return end
     local clip = c.clip
+    local sl = slantOf[c.frame]
+    if sl then sl.laid = false end
     if inset ~= nil then clip.inset = inset end
     if until_ ~= nil then clip.until_ = until_ end
     if only ~= nil then clip.only = only end
+    for over in pairs(likeOf[tex] or {}) do Style.ClipSpan(over, inset, until_, only) end
     return clip.inset, clip.until_
 end
 
 -- Clips a texture laid over another (a bar's fill) the same way, now and at
--- every layout. Does nothing if tex isn't clipped (yet).
+-- every layout. If tex isn't clipped yet, over takes the clip as soon as tex
+-- does, and follows it from then on.
 function Style.ClipLike(over, tex)
+    local old = likeSource[over]
+    if old and old ~= tex and likeOf[old] then likeOf[old][over] = nil end
+    likeSource[over] = tex
+    likeOf[tex] = likeOf[tex] or setmetatable({}, { __mode = "k" })
+    likeOf[tex][over] = true
     local c = clipOf[tex]
     if not c then return end
     -- Asked again, it follows the fill's clip as it is now (Style.Clip keeps one
     -- entry per texture and frame).
+    local was = clipOf[over]
+    if was and was.frame ~= c.frame then unclip(was.frame, over) end
     Style.Clip(c.frame, over, c.clip.inset, c.clip.until_, c.clip.only)
     Style.LayoutSlant(c.frame)
 end
@@ -2205,6 +2381,7 @@ end
 function Style.Near(frame, tex, end_)
     if not end_ then return end
     local sl = slantOf[frame]
+    sl.laid = false
     for i = #sl.clips, 1, -1 do
         local clip = sl.clips[i]
         if clip.tex == tex then clip.near = end_ return end
@@ -2326,6 +2503,7 @@ local slantDepth = {} -- reused by every layout; only read inside it
 function Style.LayoutSlant(frame)
     local sl = slantOf[frame]
     if not sl then return end
+    sl.laid = false
     local side, cut = sl.side, sl.cut or 0
     local T = DUI.Pixel.Px(frame, Style.BorderPx(frame))
     local one = DUI.Pixel.Px(frame, 1)
@@ -2645,11 +2823,16 @@ function Style.SkipSpare(tex) skipSpare[tex] = true end
 -- the fill's size, such as a light pinned to its moving end: it is also cut
 -- to the bar's rectangle, so it can't reach past a nearly empty fill. A fill
 -- with three masks is cut at both ends already and a texture takes no fourth.
+-- The masks a layer should wear, refilled by each call (no Lua runs inside the
+-- mask calls, so one table serves every call).
+local wantMasks = {}
 function Style.SameMasks(tex, fill, inside)
     sameOf[fill] = sameOf[fill] or {}
     if inside == nil then inside = sameOf[fill][tex] == "inside" end
     sameOf[fill][tex] = inside and "inside" or true
-    local want, n, spare = {}, 0, nil
+    local want, n, spare = wantMasks, 0, nil
+    -- Left over only if a call before this one errored part way.
+    for m in pairs(want) do want[m] = nil end
     for i = 1, fill:GetNumMaskTextures() do
         local m = fill:GetMaskTexture(i)
         if m and spareMask[m] then spare = m end
@@ -2700,6 +2883,7 @@ function Style.SameMasks(tex, fill, inside)
     end
     for m in pairs(want) do
         if m then tex:AddMaskTexture(m) end
+        want[m] = nil
     end
     -- AngleFill keeps moving the fill's own edge mask onto it from here.
     local edge = fillMask[fill:GetParent()]
@@ -3124,7 +3308,7 @@ function Style.PaintAccentBar(bar, paintBack)
     local tex = lo and CreateColor and bar:GetStatusBarTexture()
     if type(tex) ~= "table" or not tex.SetGradient then return false end
     bar:SetStatusBarColor(1, 1, 1, 1)
-    tex:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
+    Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
     Style.NoteFill(tex, lo, hi)
     return true
 end

@@ -607,6 +607,30 @@ T.test("the personal combo row takes its own size and nudges", function()
     T.truthy(h.comboReach > reach, "what's docked under it moves down past it")
 end)
 
+-- The pips take both of the display's ends, each leaning its own way: with
+-- the left end at / and the right at \ they used to follow the right alone.
+T.test("the personal combo pips follow both of the display's ends", function()
+    local DUI, _, PR = login("ROGUE", "ENERGY")
+    local Style = DUI.Style
+    local c = PR.frame.combo
+    T.eq(Style.GetSlant(c.pips[1]).side, "right", "the right end alone by default")
+    DUI:Set("UnitFrames", "personal.slantLeft", true)
+    DUI:Set("UnitFrames", "personal.slantUnder", true)
+    DUI:Set("UnitFrames", "personal.slantUnderLeft", true)
+    stub.RunTimers()
+    for i, pip in ipairs(c.pips) do
+        T.eq(Style.GetSlant(pip).side, "both", "pip " .. i .. " angled at both ends")
+        T.eq(Style.GetSlant(pip).under, "both", "pip " .. i .. " flipped at both ends")
+    end
+    DUI:Set("UnitFrames", "personal.slantUnder", false)
+    stub.RunTimers()
+    T.eq(Style.GetSlant(c.pips[1]).under, "left", "only the left end flipped")
+    DUI:Set("UnitFrames", "personal.slant", false)
+    stub.RunTimers()
+    T.eq(Style.GetSlant(c.pips[1]).side, "left", "the left end alone")
+    T.eq(Style.GetSlant(c.pips[1]).under, "left", "still flipped")
+end)
+
 T.test("hidden while dead, back when alive", function()
     local _, _, PR = login()
     stub.units.player.dead = true

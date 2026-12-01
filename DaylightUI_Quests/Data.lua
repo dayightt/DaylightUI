@@ -274,6 +274,47 @@ function Data.Here(has)
     return real
 end
 
+-- The player's map and spot on it: map, x, y (0-1), or nil inside an instance or
+-- under restrictions. The game's map position is a new table on every read, and
+-- the arrow and marker ask every frame, so it's read again only when the plain
+-- world position (UnitPosition, no table) or the map changed. Once a second it's
+-- read anyway: if the map spot moved while the world position didn't, the world
+-- position can't be trusted here and every call reads the map from then on.
+Data.SPOT_CHECK = 1
+local spot = { trust = true, check = 0 }
+local function secret(v) return DaylightUI.IsSecret(v) end
+local function plainNumber(v) return type(v) == "number" and not secret(v) end
+
+local function readSpot(map)
+    local pos = call(api(C_Map, "GetPlayerMapPosition"), map, "player")
+    if type(pos) ~= "table" then return nil end
+    local x, y = pos.x, pos.y
+    if type(pos.GetXY) == "function" then x, y = pos:GetXY() end
+    if not (plainNumber(x) and plainNumber(y)) then return nil end
+    return x, y
+end
+
+function Data.PlayerSpot()
+    local map = call(api(C_Map, "GetBestMapForUnit"), "player")
+    if not plainNumber(map) then return nil end
+    local wx, wy
+    if spot.trust then
+        local a, b = call(_G.UnitPosition, "player")
+        if plainNumber(a) and plainNumber(b) then wx, wy = a, b end
+    end
+    local now = GetTime()
+    local still = wx ~= nil and spot.map == map and spot.wx == wx and spot.wy == wy
+    if still and now < spot.check then
+        if spot.x then return map, spot.x, spot.y end
+        return nil
+    end
+    local x, y = readSpot(map)
+    if still and (x ~= spot.x or y ~= spot.y) then spot.trust = false end
+    spot.map, spot.wx, spot.wy, spot.x, spot.y, spot.check = map, wx, wy, x, y, now + Data.SPOT_CHECK
+    if x then return map, x, y end
+    return nil
+end
+
 local function mapKind(name, fallback)
     local kinds = type(Enum) == "table" and Enum.UIMapType
     return type(kinds) == "table" and kinds[name] or fallback

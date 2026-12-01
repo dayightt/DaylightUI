@@ -572,7 +572,10 @@ end
 -- tab row. The game resets them at times (layout loading, chat style changes),
 -- so put them back whenever they've moved.
 local function anchoredTo(f, rel, n)
-    if f:GetNumPoints() ~= n then return false end
+    -- In a dungeon the game can hand back a secret count here (seen in game).
+    -- It can't be compared, so the frame is simply placed again.
+    local count = f:GetNumPoints()
+    if secret(count) or count ~= n then return false end
     local _, r = f:GetPoint(1)
     return r == rel
 end

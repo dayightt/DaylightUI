@@ -59,6 +59,19 @@ local function oldest(test)
     return best
 end
 
+-- The tests oldest() runs on the hot paths (every history update, every chat
+-- line), as fixed functions reading their arguments from `want`, so a lookup
+-- makes no new closure.
+local want = {}
+local function isKeyed(x) return x.encounterID == want.encounter and x.lootListKey == want.key end
+local function isHistory(x) return x.historyID == want.key and not x.lootListKey end
+local function isID(x) return x.historyID == want.id or x.lootListKey == want.id end
+local function isUnpaired(x) return not x.historyID and not x.lootListKey and sameItem(x, want.link) end
+local function keyed(encounterID, key)
+    want.encounter, want.key = encounterID, key
+    return oldest(isKeyed)
+end
+
 local function nextSeq(drop)
     drop.seq = (drop.seq or 0) + 1
     return drop.seq
@@ -197,10 +210,21 @@ end
 -- A chat line's id is the drop's Loot History key, so a copy already paired with
 -- the history is paired with its chat lines too.
 local function byID(id)
-    return oldest(function(x) return x.historyID == id or x.lootListKey == id end)
+    want.id = id
+    return oldest(isID)
 end
 local function unpaired(link)
-    return oldest(function(x) return not x.historyID and not x.lootListKey and sameItem(x, link) end)
+    want.link = link
+    return oldest(isUnpaired)
+end
+
+-- The oldest open copy where want.line's player has nothing of its kind yet.
+local function isOpenFor(x)
+    local line = want.line
+    if x.done or not sameItem(x, line.link) then return false end
+    local p = line.who and (x.players[line.who] or x.players[(ns.RollChat.Names(line.who))])
+    if line.kind == "roll" then return not (p and p.roll) end
+    return not (p and p.pick)
 end
 
 local function chatDrop(line)
@@ -213,12 +237,8 @@ local function chatDrop(line)
     end
     -- Lines without an id: the oldest open copy where this player still has
     -- nothing of that kind.
-    return oldest(function(x)
-        if x.done or not sameItem(x, line.link) then return false end
-        local p = line.who and (x.players[line.who] or x.players[(ns.RollChat.Names(line.who))])
-        if line.kind == "roll" then return not (p and p.roll) end
-        return not (p and p.pick)
-    end)
+    want.line = line
+    return oldest(isOpenFor)
 end
 
 function RollData.Chat(line, now)
@@ -318,9 +338,12 @@ function RollData.History(encounterID, key, now)
     local info = C_LootHistory.GetSortedInfoForDrop(encounterID, key)
     if type(info) ~= "table" then return end
     local link = plain(info.itemHyperlink, "string")
-    local drop = oldest(function(x) return x.encounterID == encounterID and x.lootListKey == key end)
-        or oldest(function(x) return x.historyID == key and not x.lootListKey end)
-        or pairCopy(encounterID, key, link)
+    local drop = keyed(encounterID, key)
+    if not drop then
+        want.key = key
+        drop = oldest(isHistory)
+    end
+    drop = drop or pairCopy(encounterID, key, link)
     if not drop then return end
     -- The first record seats the whole group and makes the total known: the
     -- card's ticks and count change even though nobody has picked yet.
@@ -462,7 +485,7 @@ function RollData.RebuildPicked(now)
             local state = plain(info.playerRollState, "number")
             local started, length = plain(info.startTime, "number"), plain(info.duration, "number")
             local left = clock and started and length and (length - (clock - started)) / 1000
-            local held = key and oldest(function(x) return x.encounterID == encounterID and x.lootListKey == key end)
+            local held = key and keyed(encounterID, key)
             local id = key and -(encounterID * 100000 + key)
             if key and not held and not RollData.drops[id] and not RollData.ended[historyKey(encounterID, key)]
                 and type(info.winner) == "nil"
@@ -515,28 +538,27 @@ function RollData.Remove(rollID)
     end
 end
 
+local function byPicked(a, b)
+    local sa, sb = a.seq or math.huge, b.seq or math.huge
+    if sa ~= sb then return sa < sb end
+    return (a.name or "") < (b.name or "")
+end
+local function byBest(a, b)
+    local RANK = RollData.RANK
+    if a.won ~= b.won then return a.won == true end
+    local ra, rb = RANK[a.pick or "choosing"] or 0, RANK[b.pick or "choosing"] or 0
+    if ra ~= rb then return ra > rb end
+    local na, nb = a.roll or -1, b.roll or -1
+    if na ~= nb then return na > nb end
+    return (a.name or "") < (b.name or "")
+end
+
 -- The players to list. "best": Need above Greed above Pass, then the highest
 -- roll, then the name, so the winner leads. "picked": the order they chose in.
 function RollData.Sorted(drop, how)
     local list = {}
     for _, key in ipairs(drop.order) do list[#list + 1] = drop.players[key] end
-    local RANK = RollData.RANK
-    if how == "picked" then
-        table.sort(list, function(a, b)
-            local sa, sb = a.seq or math.huge, b.seq or math.huge
-            if sa ~= sb then return sa < sb end
-            return (a.name or "") < (b.name or "")
-        end)
-    else
-        table.sort(list, function(a, b)
-            if a.won ~= b.won then return a.won == true end
-            local ra, rb = RANK[a.pick or "choosing"] or 0, RANK[b.pick or "choosing"] or 0
-            if ra ~= rb then return ra > rb end
-            local na, nb = a.roll or -1, b.roll or -1
-            if na ~= nb then return na > nb end
-            return (a.name or "") < (b.name or "")
-        end)
-    end
+    table.sort(list, how == "picked" and byPicked or byBest)
     return list
 end
 
@@ -551,10 +573,7 @@ local function copies(drop)
     for _, d in pairs(RollData.drops) do
         if sameKind(d, drop) then list[#list + 1] = d end
     end
-    table.sort(list, function(a, b)
-        if a.start ~= b.start then return a.start < b.start end
-        return a.rollID < b.rollID
-    end)
+    table.sort(list, byAge)
     return list
 end
 
@@ -588,11 +607,12 @@ end
 -- copy you never pressed, while a copy you did press has no such word, means
 -- the two were paired the wrong way round. Left alone, a win on one copy ended
 -- the other before you could roll on it.
+local function pressed(d) return d.pending ~= nil or d.took ~= nil end
+
 mend = function(drop)
     if drop.watch then return end
     local list = copies(drop)
     if #list < 2 then return end
-    local function pressed(d) return d.pending ~= nil or d.took ~= nil end
     for _, x in ipairs(list) do
         if x.said and not pressed(x) and not x.watch then
             for _, y in ipairs(list) do

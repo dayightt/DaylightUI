@@ -255,7 +255,7 @@ end
 -- quest's area for the current map and is asked whether the player's spot is in
 -- it (UpdateMouseOverTooltip(x, y) returns the quest whose area holds that spot).
 -- Never shown. A client that can't create one never reports "in".
-local zoneFrame, zoneKey, zoneWait = nil, nil, 0
+local zoneFrame, zoneKey, zoneMap, zoneWait = nil, nil, nil, 0
 local inZone = false
 
 local function zoneQuest()
@@ -280,16 +280,9 @@ end
 
 local function checkZone()
     local q = zoneQuest()
-    local C = _G.C_Map
-    if not q or type(C) ~= "table" then return false end
-    local ok, map = pcall(C.GetBestMapForUnit, "player")
-    if not ok or type(map) ~= "number" then return false end
-    local pos
-    ok, pos = pcall(C.GetPlayerMapPosition, map, "player")
-    if not ok or type(pos) ~= "table" then return false end
-    local x, y = pos.x, pos.y
-    if type(pos.GetXY) == "function" then x, y = pos:GetXY() end
-    if type(x) ~= "number" or type(y) ~= "number" then return false end
+    if not q then return false end
+    local map, x, y = ns.Data.PlayerSpot()
+    if not map then return false end
     if nearSpots(q, map, x, y) then return true end
     if Nav.noZone then return false end
     if not zoneFrame then
@@ -301,12 +294,11 @@ local function checkZone()
         b:EnableMouse(false)
         zoneFrame = b
     end
-    local key = map .. ":" .. q
-    if key ~= zoneKey then
+    if zoneKey ~= q or zoneMap ~= map then
         DUI.SafeCall(zoneFrame.SetMapID, zoneFrame, map)
         DUI.SafeCall(zoneFrame.DrawNone, zoneFrame)
         DUI.SafeCall(zoneFrame.DrawBlob, zoneFrame, q, true)
-        zoneKey = key
+        zoneKey, zoneMap = q, map
     end
     local asked, id = pcall(zoneFrame.UpdateMouseOverTooltip, zoneFrame, x, y)
     return asked and id == q
@@ -398,9 +390,12 @@ local function onUpdate(_, dt)
         x, y = glide.fx + (x - glide.fx) * k, glide.fy + (y - glide.fy) * k
         if k >= 1 then glide = nil end
     end
-    cur.x, cur.y = x, y
-    f:ClearAllPoints()
-    f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+    -- Standing still the spot doesn't move: anchor only on a real move.
+    if x ~= cur.x or y ~= cur.y then
+        cur.x, cur.y = x, y
+        f:ClearAllPoints()
+        f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
+    end
 
     -- Marker and edge arrow crossfade (FAST) as the spot leaves the screen edge and
     -- comes back, which happens often while turning.
@@ -411,8 +406,11 @@ local function onUpdate(_, dt)
     f.body:SetShown(cur.edge < 1)
     f.body:SetAlpha(1 - cur.edge)
     if clamped then
-        f.arrow:ClearAllPoints()
-        f.arrow:SetPoint("CENTER", f, "CENTER", 0, 0)
+        if not f.arrowPlaced then
+            f.arrowPlaced = true
+            f.arrow:ClearAllPoints()
+            f.arrow:SetPoint("CENTER", f, "CENTER", 0, 0)
+        end
         f.arrow:SetRotation(turn)
     end
 

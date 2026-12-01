@@ -3692,6 +3692,47 @@ T.test("skins: a menu row whose glow has a secret height is checked without comp
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A row showing a secret (a name in a dungeon) reads its text color back as
+-- secret too. A player got "attempt to perform arithmetic on local 'a' (a
+-- secret number value)" from the menu's color check.
+T.test("skins: a menu row with a secret text color is left as it is", function()
+    local callbacks = {}
+    login(function()
+        _G.EventRegistry = {
+            RegisterCallback = function(_, event, fn, owner) callbacks[event] = function(...) fn(owner, ...) end end,
+        }
+    end)
+    local Kit = stub.skins.Kit
+    local menu = CreateFrame("Frame", nil, UIParent)
+    menu.bg = menu:CreateTexture()
+    local row = CreateFrame("Button", nil, menu)
+    local fs = row:CreateFontString()
+    fs:SetTextColor(0.5, 0.5, 0.5)
+    fs:SetText(stub.Secret("Someone"))
+    -- In game a secret number answers type() with "number" and only errors
+    -- when used, so make the fake one answer the same way here.
+    local realType, realCheck = type, issecretvalue
+    local function fake(v) return realType(v) == "table" and rawget(v, "__secret") == true end
+    _G.issecretvalue = fake
+    _G.type = function(v)
+        local inner = v
+        while fake(inner) do inner = rawget(inner, "__value") end
+        if fake(v) and realType(inner) == "number" then return "number" end
+        return realType(v)
+    end
+    local ok, err = pcall(function()
+        callbacks["MenuProxy.OnShow"](menu)
+        stub.RunTimers()
+        local holder
+        for _, c in ipairs({ menu:GetParent():GetChildren() }) do if Kit.ShellOf(c) then holder = c end end
+        local tick = holder and holder.__scripts and holder.__scripts.OnUpdate
+        if tick then tick(holder, 0.2) end
+    end)
+    _G.type, _G.issecretvalue = realType, realCheck
+    T.truthy(ok, tostring(err))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("skins: a unit menu's rows, tick, arrow and raid icons take our look", function()
     local callbacks = {}
     login(function()

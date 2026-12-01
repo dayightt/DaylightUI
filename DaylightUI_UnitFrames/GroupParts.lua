@@ -549,12 +549,22 @@ end
 function GP.UpdateTargetMark(b)
     local f = b.targetMark
     if not f or not b.markOn then return end
+    -- Its fade's key and step, made once: every target change asks every tile.
+    local key = b.markKey
+    if not key then
+        key = "tmark:" .. tostring(b)
+        b.markKey = key
+        b.markStep = function(a)
+            b.markA = a
+            f:SetAlpha(a)
+        end
+    end
     local unit = b.unitToken
     local ok, is = false, nil
     if type(unit) == "string" then ok, is = true, UnitIsUnit(unit, "target") end
     if ok and isSecret(is) then
         b.markWas, b.markA = nil, nil
-        DUI.Motion.Tween("tmark:" .. tostring(b), 0, 0, 0)   -- stops a plain fade
+        DUI.Motion.Tween(key, 0, 0, 0)   -- stops a plain fade
         f:Show()
         f:SetAlphaFromBoolean(is, 1, 0)
         return
@@ -564,10 +574,7 @@ function GP.UpdateTargetMark(b)
     b.markWas = want
     f:Show()
     -- Start from wherever a running fade left it (a quick target hop).
-    DUI.Motion.Tween("tmark:" .. tostring(b), b.markA or 0, want and 1 or 0, DUI.Motion.FAST, function(a)
-        b.markA = a
-        f:SetAlpha(a)
-    end)
+    DUI.Motion.Tween(key, b.markA or 0, want and 1 or 0, DUI.Motion.FAST, b.markStep)
 end
 
 -- Every group tile, on a target change.

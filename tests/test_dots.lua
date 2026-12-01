@@ -326,6 +326,10 @@ T.test("dots: a Russian client reads its own tooltips", function()
     T.eq((Dots.Parse(RUSSIAN[AGONY].desc)), 84, "Curse of Agony names its total last")
     T.eq((Dots.Parse(RUSSIAN[1822].desc)), 39, "Rake's bleed")
     T.eq(select(2, Dots.Parse(RUSSIAN[14914].desc)), 2, "Holy")
+    -- Earth Shock's hit, then a 2 sec school lockout in the next sentence.
+    T.isnil(Dots.Parse("Мгновенно поражает цель ударом, нанося 21–24 ед. урона от сил природы. Кроме того, прерывает произнесение заклинаний и не дает применять заклинания этой школы в течение 2 сек."),
+        "a lockout in the next sentence is no DoT")
+    T.eq((Dots.Parse("Наносит противнику 25 ед. урона от огня и еще 28 ед. урона от огня в течение 12 сек.")), 28, "Flame Shock's burn")
     Dots.UseLocale("enUS")
 end)
 
@@ -1329,4 +1333,76 @@ T.test("dots: a failed or interrupted cast stops hearing at once", function()
         T.eq(reads, 0, event .. ": the send is dropped, no hits read")
     end
     T.isnil(Dots.Left("target"))
+end)
+
+-- Counts the description readings a piece of work makes.
+local function readsDuring(Dots, work)
+    local parse, upfront, n = Dots.Parse, Dots.Upfront, 0
+    Dots.Parse = function(...) n = n + 1; return parse(...) end
+    Dots.Upfront = function(...) n = n + 1; return upfront(...) end
+    local ok, err = pcall(work)
+    Dots.Parse, Dots.Upfront = parse, upfront
+    if not ok then error(err, 0) end
+    return n
+end
+
+T.test("dots: a cast that can't matter (a direct hit, a heal) reads no description", function()
+    local _, Dots = world()
+    cast(686)
+    cast(139)
+    local n = readsDuring(Dots, function()
+        for _ = 1, 5 do cast(686); cast(139) end
+    end)
+    T.eq(n, 0, "Shadow Bolt and Renew, cast again: nothing read")
+    T.isnil(Dots.Left("target"))
+end)
+
+T.test("dots: a DoT cast again with the same description reads it once; a new text is read again", function()
+    local _, Dots = world()
+    local was = SPELLS[COR].desc
+    cast(COR)
+    T.eq(Dots.Left("target"), 40)
+    local n = readsDuring(Dots, function()
+        for _ = 1, 5 do cast(COR) end
+    end)
+    T.eq(n, 0, "the same Corruption five times: read from the first time")
+    T.eq(Dots.Left("target"), 40, "and still drawn the same")
+    SPELLS[COR].desc = "Corrupts the target, causing 60 Shadow damage over 12 sec."
+    n = readsDuring(Dots, function() cast(COR) end)
+    SPELLS[COR].desc = was
+    T.truthy(n >= 1, "a new rank's text is read")
+    T.eq(Dots.Left("target"), 60, "and drawn by it")
+end)
+
+T.test("dots: a finisher's reading is kept per combo point count", function()
+    local _, Dots = world()
+    stub.comboPoints = 3
+    cast(RIP)
+    T.eq(Dots.Left("target"), 90, "three points")
+    stub.comboPoints = 5
+    cast(RIP)
+    T.eq(Dots.Left("target"), 138, "five points: its own reading")
+    stub.comboPoints = 3
+    local n = readsDuring(Dots, function() cast(RIP) end)
+    T.eq(n, 0, "three points again: kept")
+    T.eq(Dots.Left("target"), 90)
+    stub.comboPoints = nil
+end)
+
+T.test("dots: ticks landing in many instants make no new records once warmed up", function()
+    local _, Dots = world()
+    local H = require("helpers")
+    cast(COR)
+    cast(IMMOLATE)
+    local nine = stub.Secret(9) -- one secret for every hit, so the test makes none of its own
+    local function hits()
+        stub.Advance(0.001)
+        stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", nine, SHADOW)
+        stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", nine, SHADOW)
+        stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", nine, 4)
+    end
+    for _ = 1, 20 do hits() end
+    local kb = H.garbageMadeBy(hits, 200)
+    T.truthy(kb < 4, string.format("600 secret hits over 200 instants made %.2f KB", kb))
+    T.truthy(Dots.Left("target") ~= nil, "the DoTs are still up")
 end)

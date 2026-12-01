@@ -238,6 +238,12 @@ end
 
 Data.schematics = {}
 
+-- Set when a read meets an item the client hasn't loaded yet (a material's name, a
+-- made item's quality, level or link). GET_ITEM_INFO_RECEIVED fires for every item
+-- anywhere, so the list only reads again for it while this is set.
+Data.unloaded = false
+function Data.Unloaded() Data.unloaded = true end
+
 local function schematic(id)
     local s = Data.schematics[id]
     if s == nil then
@@ -247,6 +253,9 @@ local function schematic(id)
     end
     return s or nil
 end
+
+-- The cached schematic, for other parts that only read it.
+function Data.Schematic(id) return schematic(id) end
 
 local function have(itemID)
     if C_Item and type(C_Item.GetItemCount) == "function" then return num(C_Item.GetItemCount(itemID)) or 0 end
@@ -264,6 +273,7 @@ function Data.Materials(id)
         local itemID = type(first) == "table" and num(first.itemID)
         if itemID and slot.hiddenInCraftingForm ~= true and slot.required ~= false then
             local name = C_Item and C_Item.GetItemNameByID and str(C_Item.GetItemNameByID(itemID))
+            if not name then Data.Unloaded() end
             out[#out + 1] = { itemID = itemID, name = name, need = num(slot.quantityRequired) or 1, have = have(itemID),
                 icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID) or nil,
                 quality = C_Item and C_Item.GetItemQualityByID and num(C_Item.GetItemQualityByID(itemID)) or nil }
@@ -305,7 +315,9 @@ function Data.OutputLevel(id)
     local item = Data.OutputItem(id)
     if not (item and C_Item and type(C_Item.GetItemInfo) == "function") then return nil end
     local _, _, _, level = C_Item.GetItemInfo(item)
-    return num(level)
+    level = num(level)
+    if not level then Data.Unloaded() end
+    return level
 end
 
 -- How many one craft makes, on average (some make 1 to 3).
@@ -321,7 +333,11 @@ end
 function Data.OutputQuality(id)
     local s = schematic(id)
     local item = s and num(s.outputItemID)
-    if item and C_Item and type(C_Item.GetItemQualityByID) == "function" then return num(C_Item.GetItemQualityByID(item)) end
+    if item and C_Item and type(C_Item.GetItemQualityByID) == "function" then
+        local q = num(C_Item.GetItemQualityByID(item))
+        if not q then Data.Unloaded() end
+        return q
+    end
     return nil
 end
 
@@ -416,6 +432,21 @@ function Data.WhyNot(recipe)
     if Data.MissingRequirement(recipe.id) then return PROFESSIONS_MISSING_REQUIREMENT or L["Missing requirement"] end
     if not Data.CanMake(recipe) then return PROFESSIONS_INSUFFICIENT_REAGENTS or L["Missing materials"] end
     return nil
+end
+
+-- Bags changed: only what you have of each material and how many of each recipe you
+-- can make move with them, so those are read again in place. Returns whether any did.
+function Data.Recount(data)
+    local moved = false
+    for id, r in pairs(type(data) == "table" and data.byID or {}) do
+        local count = num(call("GetCraftableCount", id)) or 0
+        if count ~= r.count then r.count, moved = count, true end
+        for _, m in ipairs(r.mats) do
+            local n = have(m.itemID)
+            if n ~= m.have then m.have, moved = n, true end
+        end
+    end
+    return moved
 end
 
 -- Everything the list needs: { prof, sections = { { id, name, order, recipes } }, byID }.

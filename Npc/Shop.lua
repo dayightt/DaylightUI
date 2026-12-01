@@ -46,9 +46,15 @@ Shop.state = S
 
 -- Reading the shop
 
+-- Set while something the shelf shows waits for its item info (a name, a link, a
+-- quality, a junk price). GET_ITEM_INFO_RECEIVED fires for every item anywhere, so
+-- only then does it refresh the shelf, as the game's own shop listens for it only
+-- while a quality border is missing (MerchantFrame_RegisterForQualityUpdates).
+Shop.pending = nil
+
 -- Item quality from its link. Uncached items still carry it in the color tag (|cnIQ<n>:).
 local function qualityOf(link)
-    if type(link) ~= "string" then return nil end
+    if type(link) ~= "string" then Shop.pending = true; return nil end
     local tag = tonumber(link:match("|cnIQ(%d+):"))
     if not C_Item then return tag end
     if fn(C_Item.GetItemQualityByID) then
@@ -59,6 +65,7 @@ local function qualityOf(link)
         local ok, _, _, q = pcall(C_Item.GetItemInfo, link)
         if ok and type(q) == "number" then return q end
     end
+    Shop.pending = true
     return tag
 end
 Shop.QualityOf = qualityOf
@@ -67,6 +74,7 @@ function Shop.Items()
     local out = {}
     for i = 1, call(GetMerchantNumItems) or 0 do
         local info = C_MerchantFrame and fn(C_MerchantFrame.GetItemInfo) and C_MerchantFrame.GetItemInfo(i)
+        if not (type(info) == "table" and info.name) then Shop.pending = true end
         if type(info) == "table" and info.name then
             local link = call(GetMerchantItemLink, i)
             local name, texture, available = info.name, info.texture, info.numAvailable
@@ -132,7 +140,7 @@ function Shop.Junk()
             end
         end
     end
-    if whole then Shop.junk = { n, value } end
+    if whole then Shop.junk = { n, value } else Shop.pending = true end
     return n, value
 end
 
@@ -647,20 +655,36 @@ function Shop.Cursor(it)
     end
 end
 
-local function tooltip(it)
-    return function(b)
-        Shop.Cursor(it)
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
-        if ns.Window.state.sample then
-            GameTooltip:SetText(it.name or "")
-        elseif it.buyback then
-            if GameTooltip.SetBuybackItem then GameTooltip:SetBuybackItem(it.index) end
-        elseif GameTooltip.SetMerchantItem then
-            GameTooltip:SetMerchantItem(it.index)
-        end
-        GameTooltip:Show()
+-- One set of tile callbacks for every tile: each reads its item from the tile's spec,
+-- so a shelf refill makes no new functions.
+local function itemOf(b) return b and b.spec and b.spec.shopItem end
+
+-- it: the item, when the caller has it (the last buyback line); a tile's own otherwise.
+local function tileTip(b, it)
+    it = it or itemOf(b)
+    if not it then return end
+    Shop.Cursor(it)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+    if ns.Window.state.sample then
+        GameTooltip:SetText(it.name or "")
+    elseif it.buyback then
+        if GameTooltip.SetBuybackItem then GameTooltip:SetBuybackItem(it.index) end
+    elseif GameTooltip.SetMerchantItem then
+        GameTooltip:SetMerchantItem(it.index)
     end
+    GameTooltip:Show()
+end
+
+local function tileLeave() call(ResetCursor) end
+local function tileClick(b)
+    local it = itemOf(b)
+    if it then Shop.Click(it, b) end
+end
+local function tileDrag(b)
+    local it = itemOf(b)
+    if not it then return end
+    if it.buyback then BuybackItem(it.index) else call(PickupMerchantItem, it.index) end
 end
 
 -- A limited item's stock after its price, as the game's shop shows "(5)" on it: the
@@ -693,12 +717,10 @@ local function tiles(list)
                 sub = sub, subColor = (dear or red) and Shop.BAD or (it.price > 0 and Shop.PRICE) or nil,
                 tint = red and Shop.BAD_ICON or gone and Shop.GONE_ICON or nil,
                 nameColor = red and Shop.BAD or gone and Style.INK.OFF or nil, quest = it.quest,
-                tooltip = tooltip(it), compare = not it.buyback and "always" or nil,
-                leave = function() call(ResetCursor) end, link = it.link and function() return it.link end or nil,
-                onClick = function(b) Shop.Click(it, b) end, onReceive = Shop.SellCursor, shopItem = it,
-                onDrag = not ns.Window.state.sample and function()
-                    if it.buyback then BuybackItem(it.index) else call(PickupMerchantItem, it.index) end
-                end or nil }
+                tooltip = tileTip, compare = not it.buyback and "always" or nil,
+                leave = tileLeave, link = it.link,
+                onClick = tileClick, onReceive = Shop.SellCursor, shopItem = it,
+                onDrag = not ns.Window.state.sample and tileDrag or nil }
         end
     end
     return out
@@ -748,7 +770,7 @@ function Shop.PaintLast(page)
             value = it.price > 0 and short(it.price) or "", valueColor = it.price > Shop.MoneyNow() and Shop.BAD or Shop.PRICE,
             id = "last", link = it.link and function() return it.link end or nil,
             onClick = buy, onRightClick = buy,   -- any button buys back, like the game's
-            tooltip = tooltip(it), leave = function() call(ResetCursor) end })
+            tooltip = function(b) tileTip(b, it) end, leave = tileLeave })
         last.stack:End()
         -- width passed in: the window may still be gliding wider or not laid out yet
         line:SetWidth(Shop.W - 2 * (Parts.EDGE + Shop.LAST_PAD))
@@ -855,6 +877,7 @@ function Shop.PadStops(page, shown)
 end
 
 function Shop.Fill(page)
+    Shop.pending = nil   -- set again by the reads below while an item still loads
     Shop.PaintTabs(page)
     local shelf = Shop.List()   -- read once for tiles and wallet
     Shop.PaintWallet(shelf)

@@ -55,6 +55,10 @@ end
 -- (copper per unit). Adds to the item's daily lows; what was last seen is
 -- replaced unless this sighting is older than the one stored. False when
 -- nothing was stored (no ruleset, or a record that makes no sense).
+-- Moves on every change to the stored prices, so a reader can keep an answer
+-- until it does (the tooltip's price lines).
+Store.version = 0
+
 function Store.Record(rkey, key, unit, qty, at)
     if rkey == nil or key == nil then return false end
     if type(unit) ~= "number" or unit < 1 or type(at) ~= "number" then return false end
@@ -75,6 +79,7 @@ function Store.Record(rkey, key, unit, qty, at)
     if item.t == nil or at >= item.t then
         item.m, item.t, item.q = unit, at, qty or 0
     end
+    Store.version = Store.version + 1
     return true
 end
 
@@ -175,6 +180,7 @@ function Store.Trim(rkey, now)
         if type(item) ~= "table" or type(item.t) ~= "number" or item.t < oldest then
             items[key] = nil   -- clearing a field while walking the table is allowed
             dropped = dropped + 1
+            Store.version = Store.version + 1
         elseif plain(key) then
             kept = kept + 1
         end
@@ -245,6 +251,7 @@ local function trimSliced(list, now)
                     if type(item) ~= "table" or type(item.t) ~= "number" or item.t < oldest then
                         items[key] = nil   -- clearing a field while walking the table is allowed
                         dropped = dropped + 1
+                        Store.version = Store.version + 1
                     elseif plain(key) then
                         kept = kept + 1
                     end
@@ -285,6 +292,7 @@ function Store.Clear(rkey)
     local data = peek(rkey)
     if not data then return true end
     data.items, data.n, data.last, data.full = nil, nil, nil, nil
+    Store.version = Store.version + 1
     added = added + 1   -- a walk across frames (the login trim) starts again
     return true
 end

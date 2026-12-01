@@ -174,16 +174,28 @@ end
 -- In a fight the total is secret, and a text showing a secret answers a
 -- secret width. The room is then measured on a plain number of the widest
 -- likely size, in the total's own font, on a text of its own.
+-- The sample never changes, so its width is kept per font (asked every tick
+-- of a fight).
 local measure
+local measured = {}
 function Header.SecretTotalWidth(h)
     local font, size, flags = h.total:GetFont()
     if not font then return nil end
+    local scale = UIParent:GetEffectiveScale()
+    if measured.w and measured.font == font and measured.size == size and measured.flags == flags
+        and measured.sample == Header.TOTAL_SAMPLE and measured.scale == scale then
+        return measured.w
+    end
     measure = measure or UIParent:CreateFontString(nil, "BACKGROUND")
     measure:Hide()
     if measure:SetFont(font, size, flags) == false then return nil end
     measure:SetText(Header.TOTAL_SAMPLE)
     local w = measure:GetStringWidth()
-    if type(w) == "number" and not isSecret(w) then return w end
+    if type(w) == "number" and not isSecret(w) then
+        measured.font, measured.size, measured.flags, measured.sample, measured.w = font, size, flags, Header.TOTAL_SAMPLE, w
+        measured.scale = scale
+        return w
+    end
 end
 Header.TOTAL_SAMPLE = "888.8K"
 
@@ -204,9 +216,14 @@ function Header.PlaceFight(h, snap)
         end
     end
     -- The link is as wide as its words, up to the room left (glides there).
-    local function place(r)
-        h.fightRoom = r
-        h.fightLink:SetPoint("RIGHT", h.inner, "RIGHT", -r, 0)
+    -- One placer per header, made once: this runs every tick of a fight.
+    local place = h.placeFight
+    if not place then
+        place = function(r)
+            h.fightRoom = r
+            h.fightLink:SetPoint("RIGHT", h.inner, "RIGHT", -r, 0)
+        end
+        h.placeFight = place
     end
     if snap or h.fightRoom == nil then
         DUI.Motion.Tween(h.fightLink, 0, 0, 0)

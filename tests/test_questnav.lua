@@ -783,3 +783,84 @@ T.test("gathering nodes: asleep with nothing near, a slow look wakes it when a n
     T.near(ns.Arrow.Target().y, 0.57, 0.001, "the herb")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- ---------------------------------------------------------------------
+-- Speed: the player's spot, the marker's anchor, the plate kind
+-- ---------------------------------------------------------------------
+
+-- The arrow asks for the player's spot every frame. The game's map position is
+-- a new table each read, so standing still only the plain world position is read.
+T.test("quest arrow: standing still it doesn't read the map position every frame", function()
+    local ns, _, map = load({ world = { quests = { KILL }, focus = 100 }, questie = DB, settings = { ["nav.arrow"] = true } })
+    local reads = 0
+    local read = C_Map.GetPlayerMapPosition
+    C_Map.GetPlayerMapPosition = function(...) reads = reads + 1; return read(...) end
+    local wx, wy = 100.5, 200.5
+    _G.UnitPosition = function() return wx, wy, 0, 0 end
+    local a = ns.Arrow.Frame()
+    stub.RunOnUpdate(a, 0.016)
+    reads = 0
+    for _ = 1, 30 do stub.RunOnUpdate(a, 0.016) end
+    T.eq(reads, 0, "standing still: no map position read")
+    T.near(ns.Arrow.Target().x, 0.6, 0.001, "still pointing")
+    -- Walking: the spot is read again at once.
+    map.px, map.py, wx = 0.12, 0.12, 120.5
+    stub.RunOnUpdate(a, 0.016)
+    T.eq(reads, 1)
+    local spotMap, x, y = ns.Data.PlayerSpot()
+    T.eq(spotMap, 52); T.near(x, 0.12, 0.001); T.near(y, 0.12, 0.001)
+    _G.UnitPosition = nil
+end)
+
+T.test("quest arrow: a spot the game guides to keeps its target table from pick to pick", function()
+    local ns = load({ world = { quests = { KILL }, focus = 100 }, questie = DB, settings = { ["nav.arrow"] = true } })
+    C_Navigation.GetNextWaypointForMap = function() return 0.3, 0.4 end
+    ns.Arrow.Pick()
+    local first = ns.Arrow.Target()
+    T.near(first.x, 0.3, 0.001)
+    for _ = 1, 3 do ns.Arrow.Pick() end
+    T.eq(ns.Arrow.Target(), first, "the same spot: no new table each second")
+    C_Navigation.GetNextWaypointForMap = function() return 0.5, 0.4 end
+    ns.Arrow.Pick()
+    T.truthy(ns.Arrow.Target() ~= first, "a new spot: a new table")
+    T.near(first.x, 0.3, 0.001, "the old one is left as it was")
+    C_Navigation.GetNextWaypointForMap = nil
+end)
+
+T.test("quest marker: a spot that doesn't move isn't anchored again every frame", function()
+    local ns = load({})
+    local f = ns.Nav.Frame()
+    stub.RunOnUpdate(f, 0.016)
+    local points = 0
+    local setPoint = f.SetPoint
+    f.SetPoint = function(...) points = points + 1; return setPoint(...) end
+    for _ = 1, 20 do stub.RunOnUpdate(f, 0.016) end
+    T.eq(points, 0, "the client's frame stood still: no new anchor")
+    stub.RunOnUpdate(f, 0.016)
+    f.SetPoint = nil
+    local _, _, _, x, y = f:GetPoint()
+    T.near(x, 400, 1); T.near(y, 300, 1)
+end)
+
+T.test("plate kind: many plates read the quest log once per change, and not at all when Questie answers", function()
+    local ns = load({ world = { quests = { KILL } }, questie = DB, settings = {} })
+    local walks = 0
+    local getInfo = C_QuestLog.GetInfo
+    C_QuestLog.GetInfo = function(i)
+        if i == 1 then walks = walks + 1 end
+        return getInfo(i)
+    end
+    for _ = 1, 10 do T.eq(DaylightUI.QuestKindForUnit("Creature-0-1-2-3-7-0"), "kill") end
+    T.eq(walks, 1, "ten plates, one walk of the log")
+    stub.FireEvent("QUEST_LOG_UPDATE")
+    DaylightUI.QuestKindForUnit("Creature-0-1-2-3-7-0")
+    T.eq(walks, 2, "walked again after the log changed")
+    T.isnil(DaylightUI.QuestKindForUnit("Creature-0-1-2-3-99-0"), "one no quest needs")
+    T.eq(walks, 2)
+    local plateKind = ns.Bridge.PlateKind
+    ns.Bridge.PlateKind = function() return "loot" end
+    stub.FireEvent("QUEST_LOG_UPDATE")
+    T.eq(DaylightUI.QuestKindForUnit("Creature-0-1-2-3-7-0"), "loot", "Questie's answer")
+    T.eq(walks, 2, "QuestieDB not asked when Questie answered")
+    ns.Bridge.PlateKind = plateKind
+end)

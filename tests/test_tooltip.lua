@@ -528,6 +528,54 @@ T.test("tooltip: items of uncommon quality and up get a border in their color", 
     T.isnil(s.opts.bandColor, "option off")
 end)
 
+T.test("tooltip: Very simple keeps a thin plain border and puts the color in a line along the top", function()
+    local Tip = login(function() stub.qualities = { rare = 3, common = 1 } end)
+    local Style = DaylightUI.Style
+    local s = Tip.Shell(GameTooltip)
+    DaylightUI:Set("Tooltip", "style", "verysimple")
+    stub.RunTimers()
+    T.eq(Style.BorderPx(GameTooltip), 1, "a one pixel border")
+    show(GameTooltip, Enum.TooltipDataType.Item, function(t) t.__link = "rare" end)
+    T.isnil(s.opts.borderColor, "the border stays plain")
+    T.isnil(s.opts.borderPair)
+    T.truthy(s.tipLight and s.tipLight:IsShown(), "the top line shows")
+    T.near(s.lightPair[2][1], 0.3, 1e-6, "ending in rare's color")
+    local light = s.lightPair
+    show(GameTooltip, Enum.TooltipDataType.Item, function(t) t.__link = "rare" end)
+    T.eq(s.lightPair, light, "the same item again makes no new tables")
+    show(GameTooltip, Enum.TooltipDataType.Item, function(t) t.__link = "common" end)
+    T.eq(s.lightPair, Tip.AccentLight(), "a common item: the accent, as a Rich card has")
+    show(GameTooltip, Enum.TooltipDataType.Unit, function(t) t.__unit = "mouseover" end)
+    local lo, hi = DaylightUI.Gradients.PaintRGB(DaylightUI.Gradients.KeyFor("mouseover"))
+    T.eq(s.lightPair[1], hi, "a unit: its class or reaction gradient, from the light end")
+    T.eq(s.lightPair[2], lo)
+    T.isnil(s.opts.borderColor, "still a plain border")
+    -- Back to Simple while it's shown: the color returns to the border.
+    show(GameTooltip, Enum.TooltipDataType.Item, function(t) t.__link = "rare" end)
+    DaylightUI:Set("Tooltip", "style", "simple")
+    stub.RunTimers()
+    T.eq(Style.BorderPx(GameTooltip), 3)
+    T.near(s.opts.borderColor[1], 0.3, 1e-6, "Simple: rare's border again")
+    T.falsy(s.tipLight:IsShown(), "and no top line")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("tooltip: Very simple's compare tab is plain with its own top line", function()
+    local Tip = login(function() stub.qualities = { rare = 3 } end)
+    DaylightUI:Set("Tooltip", "style", "verysimple")
+    stub.RunTimers()
+    local tip = CreateFrame("GameTooltip", "ShoppingTooltip1", UIParent)
+    tip.NineSlice = CreateFrame("Frame", nil, tip)
+    tip.CompareHeader = CreateFrame("Frame", nil, tip)
+    Tip.Skin(tip)
+    local hs = Tip.HeaderShell(tip)
+    T.truthy(hs, "the tab is dressed")
+    Tip.Tint(tip, 0.3, 0.5, 1)
+    T.isnil(hs.opts.borderColor, "the tab's border stays plain")
+    T.truthy(hs.tipLight and hs.tipLight:IsShown(), "it gets the line too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("tooltip: the health bar sits under the tooltip and can be hidden", function()
     login()
     local p = { GameTooltipStatusBar:GetPoint(1) }
@@ -1102,6 +1150,11 @@ T.test("tooltip: the aura buttons' tooltip (the client's own) gets our backdrop 
     DaylightUI:Set("Tooltip", "frameStyle.windowAlpha", 0.5)
     stub.RunTimers()
     T.eq(got.centerColor.a, 0.5, "follows the Background opacity setting")
+    -- On the global style it's as thin as the other tooltips, not General's thick window border.
+    DaylightUI:Set("Tooltip", "frameStyle.global", true)
+    DaylightUI:Set("general", "borderPx", 10)
+    stub.RunTimers()
+    T.eq(got.backdropInfo.edgeSize, DaylightUI.Pixel.Px(UIParent, 3), "the tooltips' 3 pixels")
     _G.AuraContainerInbound = nil
 end)
 
@@ -2303,6 +2356,40 @@ end)
 -- The game hides a tooltip itself (an owner's OnLeave) and it can't be held
 -- open, so a copy of it fades out where it was drawn. Never in combat, never
 -- with Motion off, never when its spots are secret.
+T.test("tooltip: a Very simple ghost keeps its top line and thin border", function()
+    local Tip = login()
+    local G = stub.tooltip.TipGhost
+    DaylightUI:Set("Tooltip", "style", "verysimple")
+    stub.RunTimers()
+    local tip = GameTooltip
+    local line = withLines(tip)
+    tip:Hide()
+    stub.Advance(1)
+    fill(tip, Enum.TooltipDataType.Item, {}, { "Linen Cloth" })
+    tip:Show()
+    function tip:GetLeft() return 400 end
+    function tip:GetTop() return 300 end
+    function tip:GetRect() return 400, 240, 160, 60 end
+    local l1 = line(1)
+    function l1:GetLeft() return 410 end
+    function l1:GetTop() return 290 end
+    function l1:GetWidth() return 80 end
+    function l1:GetHeight() return 14 end
+    stub.Advance(0.02)
+    tip:GetScript("OnUpdate")(tip, 0.02)
+    local d = DaylightUI.Motion.Driver()
+    if d then stub.RunOnUpdate(d, DaylightUI.Motion.NORMAL * 2) end
+    Tip.Tint(tip, 0.9, 0.1, 0.1)
+    tip:Hide()
+    local g = G.Of(tip)
+    T.truthy(g and g:IsShown(), "a ghost")
+    T.isnil(g.shell.opts.borderColor, "a plain border")
+    T.eq(DaylightUI.Style.BorderPx(g.box), 1, "as thin as the tooltip's")
+    T.truthy(g.shell.tipLight and g.shell.tipLight:IsShown(), "with the top line")
+    T.rgb(g.shell.lightPair[2], { 0.9, 0.1, 0.1 }, "in the color the tooltip had")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("tooltip: fades out as a ghost where it was, as the game hides it", function()
     local Tip = login()
     local G = stub.tooltip.TipGhost

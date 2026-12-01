@@ -1463,11 +1463,12 @@ local function redoStale()
         end
     end
 end
+local function redoStaleSafe() DUI.SafeCall(redoStale) end
 function Skin.RedoSoon(btn)
     staleShown[btn] = true
     if staleQueued then return end
     staleQueued = true
-    C_Timer.After(0, function() DUI.SafeCall(redoStale) end)
+    C_Timer.After(0, redoStaleSafe)
 end
 
 -- Buttons a range event touched: their art and key restored on the next frame.
@@ -1483,14 +1484,15 @@ queueRangeTouched = DUI.Soon(function() DUI.SafeCall(redoTouched) end)
 
 local afterQueued = false
 -- kind = "usable", "procs", or nil for everything.
+local function refreshAfterSafe()
+    afterQueued = false
+    DUI.SafeCall(refreshAfter)
+end
 function Skin.QueueRefresh(kind)
     want[kind or "full"] = true
     if afterQueued then return end
     afterQueued = true
-    C_Timer.After(0, function()
-        afterQueued = false
-        DUI.SafeCall(refreshAfter)
-    end)
+    C_Timer.After(0, refreshAfterSafe)
 end
 
 -- The watcher: whether a button is held down by a click, for the icon's dip (keys go

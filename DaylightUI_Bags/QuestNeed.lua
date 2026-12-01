@@ -92,6 +92,7 @@ end
 -- the slot's GetContainerItemQuestInfo, bindType the item's bind type, name its
 -- name. Anything not yet known reads as needed.
 function Need.Done(itemID, name, quest, bindType)
+    if DUI:Get("Bags", "questDone") == false then return false end
     if type(itemID) ~= "number" or isSecret(itemID) then return false end
     local q = type(quest) == "table" and quest or nil
     local starts = q and q.questID

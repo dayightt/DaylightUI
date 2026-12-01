@@ -2398,6 +2398,14 @@ T.test("cdm effects: the warrior stance you're in is lit, and the light moves wi
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Your own swing, and the target dodging it the moment its result lands
+-- (DUI.Dodges tells your dodged attacks from a teammate's).
+local function myDodge()
+    stub.FireEvent("PLAYER_SWING", 2.6, Enum.PlayerSwingType.MainHand)
+    stub.Advance(0.45)
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+end
+
 -- On Forever the game says Overpower isn't usable outside Battle Stance even
 -- right after a dodge, so a warrior in Defensive or Berserker never saw it light
 -- up to swap stances for it.
@@ -2423,7 +2431,12 @@ T.test("cdm effects: Overpower lights up after the target dodges, in any stance"
     stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", stub.Secret(40), 1)
     stub.RunTimers()
     T.falsy(Fx.GlowShown(ess[1]), "a hit isn't a dodge")
+    -- A teammate's attack dodged, nothing of yours near it: not your window.
+    stub.Advance(3)
     stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+    stub.RunTimers()
+    T.falsy(Fx.GlowShown(ess[1]), "someone else's dodge: not lit")
+    myDodge()
     stub.RunTimers()
     T.truthy(Fx.GlowShown(ess[1]), "dodged in Berserker Stance: lit")
     T.falsy(Fx.GlowShown(ess[2]), "only Overpower")
@@ -2432,12 +2445,12 @@ T.test("cdm effects: Overpower lights up after the target dodges, in any stance"
     stub.Advance(1.1); stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
     T.falsy(Fx.GlowShown(ess[1]), "the window ran out")
     -- A new target: the dodge was the old one's.
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); stub.RunTimers()
+    myDodge(); stub.RunTimers()
     T.truthy(Fx.GlowShown(ess[1]))
     stub.FireEvent("PLAYER_TARGET_CHANGED"); stub.RunTimers()
     T.falsy(Fx.GlowShown(ess[1]), "another target: gone")
     -- Cast it: spent.
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); stub.RunTimers()
+    myDodge(); stub.RunTimers()
     stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 7384); stub.RunTimers()
     T.falsy(Fx.GlowShown(ess[1]), "used: gone")
     -- In Battle Stance the game knows whose dodge it was: its answer stands.
@@ -2471,7 +2484,7 @@ T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, 
     stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
     local function frame(dt) stub.Advance(dt); stub.RunOnUpdate(CW.driver, dt) end
     T.isnil(CW.Left(ess[1]), "nothing to count before a dodge")
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); stub.RunTimers()
+    myDodge(); stub.RunTimers()
     T.eq(CW.Left(ess[1]), 5, "the dodge: 5 s")
     local p = CW.Parts(ess[1])
     T.truthy(p and p.frame:IsShown(), "drawn on the icon")
@@ -2490,10 +2503,13 @@ T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, 
     stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
     T.eq(CW.Left(ess[2]), 5, "Revenge starts its own 5 s")
     T.near(CW.Left(ess[1]), 3, 0.001, "Overpower keeps its own")
+    -- A teammate's attack dodged while it's lit: no time back.
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); stub.RunTimers()
+    T.near(CW.Left(ess[1]), 3, 0.001, "someone else's dodge doesn't renew it")
     -- Dodged again while lit: full time back. The target's dodge is Overpower's
     -- trigger, not Revenge's.
-    frame(1)
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); stub.RunTimers()
+    frame(0.55)
+    myDodge(); stub.RunTimers()
     T.eq(CW.Left(ess[1]), 5, "a new dodge: 5 s again")
     T.near(CW.Left(ess[2]), 4, 0.001, "Revenge isn't renewed by the target's dodge")
     stub.FireEvent("UNIT_COMBAT", "player", "WOUND", "BLOCK", stub.Secret(30), 1); stub.RunTimers()
@@ -2510,7 +2526,7 @@ T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, 
     T.eq(CW.Left(ess[2]), 5, "a parry starts it again")
     -- Cast it: gone at once.
     says[6572] = false
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); stub.RunTimers()
+    myDodge(); stub.RunTimers()
     T.eq(CW.Left(ess[1]), 5)
     stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 7384); stub.RunTimers()
     stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
@@ -2789,7 +2805,10 @@ T.test("cdm sounds: usable sounds as the condition comes true, not as rage comes
     usableEvent()
     T.eq(#got, 1, "a secret answer changes nothing")
     C_Spell.IsSpellUsable = function(sid) return can[sid] == true, noPower[sid] == true end
+    -- A cooldown starts with its own event, as in the game; a usable change
+    -- alone never reads the cooldown of a spell last read as ready.
     cds[111] = { duration = 8, isOnGCD = false }
+    cdEvent()
     can[111] = true
     usableEvent()
     T.eq(#got, 1, "on cooldown: not usable yet")

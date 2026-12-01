@@ -184,14 +184,36 @@ end
 
 -- The line with the box's own links turned into their plain words, and whether
 -- a link the game must click is left in it.
+local twinAny = false
+local function twinLink(kind, _, shown)
+    if own(kind) then return shown end
+    twinAny = true
+end
 function Links.Twin(text)
-    local any = false
+    twinAny = false
     -- A Battle.net real name inside a link's data has a "|" of its own (Tags.HideNames).
-    local out = string.gsub(ns.Tags.HideNames(text), "|H([^:|]+)([^|]*)|h(.-)|h", function(kind, _, shown)
-        if own(kind) then return shown end
-        any = true
-    end)
-    return ns.Tags.ShowNames(out), any
+    local out = string.gsub(ns.Tags.HideNames(text), "|H([^:|]+)([^|]*)|h(.-)|h", twinLink)
+    return ns.Tags.ShowNames(out), twinAny
+end
+
+-- Links.Twin by the line's text: every redraw and scroll of the box asks again
+-- for each shown line, mostly the same ones. Forgotten when it grows past
+-- Links.TWIN_KEEP.
+Links.TWIN_KEEP = 256
+local twinOut, twinHas, twinCount = {}, {}, 0
+function Links.TwinOf(text)
+    local out = twinOut[text]
+    if out ~= nil then return out, twinHas[text] end
+    local any
+    out, any = Links.Twin(text)
+    if twinCount >= Links.TWIN_KEEP then
+        wipe(twinOut)
+        wipe(twinHas)
+        twinCount = 0
+    end
+    twinCount = twinCount + 1
+    twinOut[text], twinHas[text] = out, any
+    return out, any
 end
 
 local function makeMirror(box)
@@ -245,7 +267,7 @@ function Links.Sync(box)
             -- only the box, which never opens a name.
             copy, any, hidden = text, true, true
         elseif type(text) == "string" and string.find(text, "|H", 1, true) then
-            copy, any = Links.Twin(text)
+            copy, any = Links.TwinOf(text)
         end
         if any then
             f = f or makeMirror(box)

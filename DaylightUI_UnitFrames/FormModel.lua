@@ -55,14 +55,18 @@ end
 --   gain, cap the part from time, and the most Furor gives back
 --   base, fraction  the stored Energy and the share of it restored, for
 --                   drawing a secret base without math
-function Model.PredictEnergy(state, rank, now, maxEnergy)
+-- into (optional): a table to fill and return instead of a new one, for a
+-- caller asking ten times a second.
+function Model.PredictEnergy(state, rank, now, maxEnergy, into)
+    local p = into or {}
     if rank <= 0 then
-        return { value = 0, gain = 0, cap = 0, base = 0, fraction = 0 }
+        p.value, p.gain, p.cap, p.base, p.fraction = 0, 0, 0, 0, 0
+        return p
     end
     local fraction = rank / Model.FUROR_MAX_RANK
     local cap = math.min(20 * rank, maxEnergy)
     local gain = math.min(cap, 2 * rank * Model.SecondsOutside(state, now))
-    local p = { gain = gain, cap = cap, base = state.base, fraction = fraction }
+    p.gain, p.cap, p.base, p.fraction, p.value = gain, cap, state.base, fraction, nil
     if gain >= cap then
         p.value = whole(cap)
     elseif not isSecret(state.base) then
@@ -81,11 +85,13 @@ end
 
 -- The Rage Bear Form would start with: sure, and the most it may be (Furor's
 -- chance below rank 5).
-function Model.PredictRage(rank, maxRage)
+function Model.PredictRage(rank, maxRage, into)
     local chance = math.max(0, math.min(rank, Model.FUROR_MAX_RANK)) * 20
     local sure = chance >= 100 and Model.FUROR_RAGE or 0
     local possible = chance > 0 and Model.FUROR_RAGE or 0
-    return { guaranteed = math.min(sure, maxRage), possible = math.min(possible, maxRage), chance = chance }
+    local p = into or {}
+    p.guaranteed, p.possible, p.chance = math.min(sure, maxRage), math.min(possible, maxRage), chance
+    return p
 end
 
 -- A copy saved variables can hold. A secret base can't be known later, so it

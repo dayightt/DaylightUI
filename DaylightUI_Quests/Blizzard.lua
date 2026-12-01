@@ -57,10 +57,12 @@ local function mute(f)
     f:EnableMouse(false)
 end
 
--- The empty frame left behind: transparent and click-through.
-function B.Mute()
+-- The empty frame left behind: transparent and click-through. again: another
+-- addon turned it back on, so every piece is muted again.
+function B.Mute(again)
     local f = ObjectiveTrackerFrame
     if not (B.starved and type(f) == "table") then return end
+    if again then muted = setmetatable({}, { __mode = "k" }) end
     f:SetAlpha(0)
     -- Its background too. Only the emptied AddContainer would have set it to the Edit
     -- Mode opacity, so it sits at full alpha and full frame height: a big black box
@@ -85,6 +87,56 @@ function B.SwitchedOff()
     local p = DB.Active()
     local q = type(p) == "table" and type(p.modules) == "table" and p.modules.Quests
     return type(q) == "table" and q.tracker == false
+end
+
+-- The addon that put one of the emptied setup functions back, if one did.
+function B.Culprit()
+    local m = ObjectiveTrackerManager
+    if type(m) ~= "table" then return nil end
+    for _, name in ipairs(B.EMPTIED) do
+        if m[name] ~= noop then
+            local by = DUI.Watchdog.Owner(m, name)
+            if by then return by end
+        end
+    end
+    return nil
+end
+
+local function readable(v) return type(v) == "boolean" or (type(v) == "number" and not DUI.IsSecret(v)) end
+
+-- What another addon can undo, for the core's watchdog. Each answer is what
+-- broke (English, for /dui bug), the addon when the game knows it, and how to
+-- put it right.
+function B.Check()
+    if not B.starved then return nil end
+    local m, f = ObjectiveTrackerManager, ObjectiveTrackerFrame
+    -- The game's tracker got set up after all: an addon put the setup functions
+    -- back, or ran them before this addon emptied them. Muting it again hides
+    -- it, but it keeps running, so this is always reported.
+    if type(m) == "table" and type(m.containers) == "table" and type(f) == "table" and m.containers[f] then
+        return "the game's tracker was set up", B.Culprit(), function() B.Mute(true) end
+    end
+    if type(f) == "table" then
+        local a, mouse = f:GetAlpha(), f:IsMouseEnabled()
+        if (readable(a) and a > 0) or (readable(mouse) and mouse) then
+            return "the game's tracker was shown again", nil, function() B.Mute(true) end
+        end
+    end
+    local T = ns.Tracker
+    if not (T and T.built and not T.instanceAway and not T.going and T.Wanted()) then return nil end
+    local h = T.holder
+    if h:GetParent() ~= UIParent then
+        return "the tracker was moved into another frame", DUI.Watchdog.Owner(h, "SetParent"), function()
+            h:SetParent(UIParent)
+        end
+    end
+    if not h:IsShown() then
+        return "the tracker was hidden", DUI.Watchdog.Owner(h, "Hide") or DUI.Watchdog.Owner(h, "Show"), function()
+            h:Show()
+            if ns.Items and ns.Items.holder then ns.Items.holder:Show() end
+        end
+    end
+    return nil
 end
 
 local function questieLoaded()
@@ -115,3 +167,5 @@ if B.ENABLED then
         events:RegisterEvent("ADDON_LOADED")
     end
 end
+
+DUI.Watchdog.Register("Quests", { label = DUI.L["quest tracker"], check = B.Check })

@@ -15,7 +15,8 @@ end
 ns.DEFAULTS = {
     media = DaylightUI.Media.AreaDefaults(ns.MEDIA_BARS, ns.MEDIA_FONTS),
     -- "simple": the game's tooltip in the Daylight UI look; "rich": Daylight UI's
-    -- own cards drawn over it (Rich/).
+    -- own cards drawn over it (Rich/); "verysimple": Simple in a thin plain
+    -- border, its color as a line along the top.
     style = "rich",
     pill = "never", -- a unit as one small line where the tooltip would be: "combat" (and under restrictions), "always", "never"
     pillKey = "shift", -- held, the full card in the pill's place: "shift", "ctrl", "alt", "none"

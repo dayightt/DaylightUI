@@ -360,7 +360,7 @@ ns.OPTIONS = { pages = {
               desc = "How big the skull, star and other raid markers by the bar are." },
         }, spotItems("Raid marker", { spot = "markerPos", x = "markerX", y = "markerY" })) },
         { label = "Health bar", tab = "Bar", items = with({
-            { type = "toggle", key = "reverseFill", label = "Reverse health fill",
+            { type = "toggle", key = "reverseFill", label = "Reverse health fill", since = "2.5.4",
               desc = "Fill nameplate health bars from right to left, so health drains toward the right. Heals, shields, DoT shading and the execute range follow the same direction." },
             { type = "dropdown", key = "healthColor", label = "Health bar color",
               values = { class = "Class and reaction", classGradient = "Class gradient", gradient = "By health (green to red)",
@@ -657,6 +657,8 @@ ns.OPTIONS = { pages = {
         { label = "Friendly plates", items = {
             { type = "toggle", key = "friendly.hideInInstance", since = "1.6.5", label = "Hide friendly plates in instances",
               desc = "No plates over friendly players and NPCs in dungeons, raids, battlegrounds and arenas. They come back as you leave." },
+            { type = "toggle", key = "friendly.groupOnly", since = "2.5.4", label = "Only my group's players",
+              desc = "Friendly players get a plate only when they're in your party or raid. Everyone else shows none, so busy towns stay clear. Friendly NPCs keep theirs." },
             { type = "toggle", key = "friendly.totems", label = "Totems as badges", since = "1.8.0",
               desc = "A friendly totem shows as a small round badge with its picture, ringed in its element's color, instead of its long name." },
             { type = "slider", key = "friendly.totemSize", since = "2.2.4", label = "Totem badge size", min = 0, max = 60, step = 1, unit = "px",

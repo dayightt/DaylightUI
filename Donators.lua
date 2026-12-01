@@ -83,6 +83,7 @@ Donators.LIST = {
     "Talair Duskwind",
     "Valadeus",
     "Saint",
+    "Bruno",
     "HappyS",
     "ramnokri",
     "Shady",
@@ -152,6 +153,7 @@ Donators.MONTHLY = {
     "AJ",
     "Valadeus",
     "Plank",
+    "Bruno",
 }
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"

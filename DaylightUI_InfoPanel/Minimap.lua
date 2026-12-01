@@ -371,16 +371,40 @@ end
 
 Map.COORDS_EVERY = 0.2   -- seconds between redraws
 
-function Map.ReadCoords()
-    if type(C_Map) ~= "table" or type(C_Map.GetBestMapForUnit) ~= "function"
-        or type(C_Map.GetPlayerMapPosition) ~= "function" then return end
-    local mapID = C_Map.GetBestMapForUnit("player")
-    if type(mapID) ~= "number" then return end
+local function readMapSpot(mapID)
     local pos = C_Map.GetPlayerMapPosition(mapID, "player")
     if type(pos) ~= "table" or type(pos.GetXY) ~= "function" then return end
     local x, y = pos:GetXY()
     if type(x) ~= "number" or type(y) ~= "number" then return end
     return x * 100, y * 100
+end
+
+-- The game's map position is a new table on every read (5 a second here), so
+-- it's read again only when the plain world position (UnitPosition, no table) or
+-- the map changed. Once a second it's read anyway: if the map spot moved while
+-- the world position didn't, the world position can't be trusted on this client
+-- and every call reads the map from then on.
+Map.SPOT_CHECK = 1
+local spot = { trust = true, check = 0 }
+local function plainNumber(v) return type(v) == "number" and not isSecret(v) end
+
+function Map.ReadCoords()
+    if type(C_Map) ~= "table" or type(C_Map.GetBestMapForUnit) ~= "function"
+        or type(C_Map.GetPlayerMapPosition) ~= "function" then return end
+    local mapID = C_Map.GetBestMapForUnit("player")
+    if not plainNumber(mapID) then return end
+    local wx, wy
+    if spot.trust and type(UnitPosition) == "function" then
+        local ok, a, b = pcall(UnitPosition, "player")
+        if ok and plainNumber(a) and plainNumber(b) then wx, wy = a, b end
+    end
+    local now = GetTime()
+    local still = wx ~= nil and spot.map == mapID and spot.wx == wx and spot.wy == wy
+    if still and now < spot.check then return spot.x, spot.y end
+    local x, y = readMapSpot(mapID)
+    if still and (x ~= spot.x or y ~= spot.y) then spot.trust = false end
+    spot.map, spot.wx, spot.wy, spot.x, spot.y, spot.check = mapID, wx, wy, x, y, now + Map.SPOT_CHECK
+    return x, y
 end
 
 local function ensureCoords(mm)
@@ -913,15 +937,29 @@ local function mapShows()
     return type(a) == "number" and a > 0.999
 end
 
-local asks = 0
-local function redrawOnceShown(mine)
+-- One look is queued at a time, with fixed functions (it runs 10 times a second
+-- until the map shows): a newer ask takes over the queued look, and once the map
+-- is redrawn a look still queued does nothing.
+local asks, waiting, queued = 0, nil, false
+local redrawOnceShown
+local function redrawAgain() DUI.SafeCall(Map.Redraw) end
+local function lookAgain()
+    queued = false
+    if waiting == asks then redrawOnceShown(waiting) end
+end
+function redrawOnceShown(mine)
     if mine ~= asks or not (Map.cfg and Map.cfg.enabled) then return end
     if not mapShows() then
-        C_Timer.After(Map.REDRAW_LOOK, function() redrawOnceShown(mine) end)
+        waiting = mine
+        if not queued then
+            queued = true
+            C_Timer.After(Map.REDRAW_LOOK, lookAgain)
+        end
         return
     end
+    waiting = nil
     DUI.SafeCall(Map.Redraw)
-    C_Timer.After(Map.REDRAW_AGAIN, function() DUI.SafeCall(Map.Redraw) end)
+    C_Timer.After(Map.REDRAW_AGAIN, redrawAgain)
 end
 
 local function redrawSoon()

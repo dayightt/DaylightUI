@@ -230,9 +230,9 @@ function Plate.SoftOnly(p)
 end
 
 -- The plate is shown unless it's on a corpse, only there as your soft target,
--- or hidden for a test.
+-- outside your group with Only my group's players on, or hidden for a test.
 function Plate.ShowNow(p)
-    p:SetShown(not p.corpse and not p.softOnly and not (ns.Manager and ns.Manager.testHidden))
+    p:SetShown(not p.corpse and not p.softOnly and not p.groupHidden and not (ns.Manager and ns.Manager.testHidden))
 end
 
 -- Once hidden it stays hidden until the plate goes, unless recheck is set (a show
@@ -470,12 +470,15 @@ function Plate.Create(parent, sample)
     -- over one.
     p.threatGlow = Plate.Ring(p, hp, Plate.GLOW, "ADD", "BACKGROUND")
     -- Threat pulse: a light on the fill itself (clipped to its shape, like the cast
-    -- bar's interrupt hit), plus the glow ring's own alpha.
+    -- bar's interrupt hit), plus the glow ring's own alpha. It wears every mask the
+    -- fill wears, kept in step as they change: with only the moving edge's, an
+    -- angled left end showed a square corner of light past the border.
     local P = Plate.THREAT_PULSE
     p.threatLight = bar:CreateTexture(nil, "ARTWORK", nil, 3)
     p.threatLight:SetTexture(Plate.LINE)
     p.threatLight:SetBlendMode("ADD")
-    p.threatLight:SetAllPoints(bar:GetStatusBarTexture())
+    Style.FollowFill(bar, p.threatLight)
+    Style.SameMasks(p.threatLight, bar:GetStatusBarTexture())
     p.threatLight:Hide()
     p.threatPulse = p.threatLight:CreateAnimationGroup()
     p.threatPulseAnim = p.threatPulse:CreateAnimation("Alpha")
@@ -1198,19 +1201,17 @@ function Plate.NewExecute(bar)
     return e
 end
 
--- "Whole bar": a light over the health fill itself, clipped to its shape (the
--- fill's one mask, like the threat light). Created on first use.
+-- "Whole bar": a light over the health fill itself, clipped to its shape (every
+-- mask the fill wears, its angled left end too, like the threat light). Created
+-- on first use.
 function Plate.ExecuteFill(p)
     local e = p.exec
     if not e.fill then
         local bar = p.health
         e.fill = bar:CreateTexture(nil, "ARTWORK", nil, 4)
-        e.fill:SetAllPoints(bar:GetStatusBarTexture())
+        Style.FollowFill(bar, e.fill)
+        Style.SameMasks(e.fill, bar:GetStatusBarTexture())
         e.fill:SetAlpha(0)
-    end
-    local fm = Style.GetFillMask(p.health)
-    if fm and e.fillMask ~= fm then
-        if DUI.SafeCall(e.fill.AddMaskTexture, e.fill, fm) then e.fillMask = fm end
     end
     return e.fill
 end
@@ -1233,10 +1234,12 @@ function Plate.PaintExecute(tex, alpha, c, fade)
     local lo, hi = Plate.ExecuteColors(c)
     if (fade or lo ~= hi) and tex.SetGradient and CreateColor then
         tex:SetVertexColor(1, 1, 1, alpha)
-        local low = CreateColor(lo[1], lo[2], lo[3], fade and 0 or alpha)
-        local high = CreateColor(hi[1], hi[2], hi[3], alpha)
-        if c.reverseFill == true then low, high = high, low end
-        tex:SetGradient("HORIZONTAL", low, high)
+        local lowAlpha, highAlpha = fade and 0 or alpha, alpha
+        if c.reverseFill == true then
+            lo, hi = hi, lo
+            lowAlpha, highAlpha = highAlpha, lowAlpha
+        end
+        Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], lowAlpha, hi[1], hi[2], hi[3], highAlpha)
         return
     end
     tex:SetVertexColor(lo[1], lo[2], lo[3], alpha)
@@ -1926,10 +1929,6 @@ function Plate.ApplyThreatPulse(p, t)
             p.threatPulse:Stop()
             p.threatGlowPulse:Stop()
         end
-        local fm = Style.GetFillMask(p.health)
-        if fm and p.threatLightMask ~= fm then
-            if DUI.SafeCall(p.threatLight.AddMaskTexture, p.threatLight, fm) then p.threatLightMask = fm end
-        end
         p.threatLight:SetVertexColor(t[1], t[2], t[3], P.strength)
         p.threatLight:Show()
         if not p.threatPulse:IsPlaying() then p.threatPulse:Play() end
@@ -2098,6 +2097,24 @@ local function paintNameColor(p, c, u)
         local nr, ng, nb = Style.ReactionColor(UnitReaction(u, "player"))
         p.name:SetTextColor(Style.Lighten(nr, ng, nb, Plate.NAME_LIGHTEN))
     end
+end
+
+-- With friendly.groupOnly on, a friendly player outside your party or raid gets no
+-- plate and no click area. Friendly NPCs are left to the game's own switch.
+function Plate.GroupHidden(p)
+    if not p.friendly or p.isSample or p.object or not p.unit then return false end
+    if Plate.Cfg(p).groupOnly ~= true or plain(UnitIsPlayer, p.unit) ~= true then return false end
+    return not Plate.InGroup(p)
+end
+
+-- Returns true if the answer changed.
+function Plate.UpdateGroupHidden(p)
+    local now = Plate.GroupHidden(p)
+    if now == (p.groupHidden == true) then return false end
+    p.groupHidden = now
+    Plate.ShowNow(p)
+    if ns.Manager then ns.Manager.OwnClicks(p) end
+    return true
 end
 
 function Plate.UpdateNameColor(p)
@@ -3312,7 +3329,7 @@ function Plate.UpdateTarget(p)
                 local a = sweep == "daylight" and Style.GRADIENT[right and 2 or 1] or (right and hi or lo)
                 if long and lo and tex.SetGradient then
                     tex:SetVertexColor(1, 1, 1, 1)
-                    tex:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
+                    Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
                 else
                     if long and sweep == "daylight" then a = WHITE end
                     tex:SetVertexColor(a[1], a[2], a[3], 1)
@@ -3691,6 +3708,7 @@ function Plate.UpdateFriendly(p)
     if now == p.friendly then return false end
     p.friendly = now
     Plate.UpdateSoftOnly(p, true)
+    Plate.UpdateGroupHidden(p)
     listen(p, unit)
     if now then ns.Cast.Stop(p, true) end
     Plate.Layout(p)
@@ -3712,6 +3730,7 @@ function Plate.Install(p, unit)
     Plate.PlaceStack(p)
     p.corpse = Plate.IsCorpse(unit)
     p.softOnly = Plate.SoftOnly(p)
+    p.groupHidden = Plate.GroupHidden(p)
     Plate.ShowNow(p)
 end
 
@@ -3721,7 +3740,7 @@ function Plate.Uninstall(p)
     -- The next unit starts clean: no size group, no known color or mark, nothing of
     -- this unit left showing. Its level, guild or title line, quest mark and raid
     -- marker arrive the frame after it's shown (Plate.UpdateFirst).
-    p.sizeGroup, p.colored, p.corpse, p.softOnly, p.threatSize = nil, nil, nil, nil, nil
+    p.sizeGroup, p.colored, p.corpse, p.softOnly, p.threatSize, p.groupHidden = nil, nil, nil, nil, nil, nil
     p.guild, p.questShownNow, p.questTextNow, p.questUnit = nil, nil, nil, nil
     p.questKindNow, p.questRNow = nil, nil
     p.level:SetText("")

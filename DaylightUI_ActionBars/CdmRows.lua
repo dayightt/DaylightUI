@@ -394,7 +394,8 @@ local function place(item, block, f, button)
     item:SetPoint("CENTER", f, "CENTER", 0, 0)
     item:SetSize(w, h)
     if block.kind == "bar" and not item.placeholder then
-        sizes[item] = { w, h }
+        local size = sizes[item]
+        if size then size[1], size[2] = w, h else sizes[item] = { w, h } end
         ns.BuffBars.LayoutBar(item, w, h)
         -- Daylight UI's own bars also fit their timer pieces (CdmBars).
         if item.fitBar then item.fitBar(item, w, h, block, button) end
@@ -561,7 +562,7 @@ local function wipe(t) for k in pairs(t) do t[k] = nil end end
 -- The pass now running (Rows.Update), read by claim() and drawOurs().
 local passSet, passOn, passHide, passName, passKnown
 
--- The spell list, read once per pass (in combat Own.Known isn't cached).
+-- The spell list, read once per pass (in combat Own.Known may not be cached).
 local function knownNow()
     passKnown = passKnown or ns.CdmOwn.Known()
     return passKnown
@@ -677,6 +678,12 @@ local function sleeps(ids)
     return false
 end
 
+-- The buff item claim() is filing under each of its spells.
+local filing
+local function fileBuff(sid)
+    if not buffItems[sid] then buffItems[sid] = filing end
+end
+
 -- One of the game's items (in viewer passName): held in its piece, hidden so Daylight UI's
 -- can draw it, or released.
 local function claim(item)
@@ -688,9 +695,9 @@ local function claim(item)
     auraKind[item] = AURA_VIEWERS[name] or nil
     if AURA_VIEWERS[name] then
         hook(item)
-        eachSpell(id, function(sid)
-            if not buffItems[sid] then buffItems[sid] = item end
-        end)
+        filing = item
+        eachSpell(id, fileBuff)
+        filing = nil
     end
     -- The game's item doesn't show what the spell is set to show (CdmOwn.GameDraws
     -- has the whole rule): a buff item tracked as its cooldown or both (Shield
@@ -790,10 +797,50 @@ local function redrawCard()
     if not first or tracked[sel] == false then DUI.SafeCall(Card.Draw) end
 end
 
+-- Every piece's box for the pieces up this pass. A pass runs on every aura change in
+-- a fight, mostly with the same pieces up, so the last answer is kept while the
+-- layout (Data.version), the set, the pieces up and each chain's saved spot (the
+-- editor moves those while dragging) are what they were. Read only.
+local laid = { shown = {}, x = {}, y = {} }
+local function sameAsLaid(set)
+    if laid.boxes == nil or laid.set ~= set or laid.version ~= Data.version then return false end
+    for id in pairs(shown) do if not laid.shown[id] then return false end end
+    for id in pairs(laid.shown) do if not shown[id] then return false end end
+    for _, root in ipairs(Data.Index(set).roots) do
+        local p = set.pieces[root]
+        if not p or laid.x[root] ~= p.x or laid.y[root] ~= p.y then return false end
+    end
+    return true
+end
+function Rows.layoutFor(set)
+    if sameAsLaid(set) then return laid.boxes end
+    local boxes = Data.Layout(set, shown)
+    wipe(laid.shown); wipe(laid.x); wipe(laid.y)
+    for id in pairs(shown) do laid.shown[id] = true end
+    for _, root in ipairs(Data.Index(set).roots) do
+        local p = set.pieces[root]
+        if p then laid.x[root], laid.y[root] = p.x, p.y end
+    end
+    laid.boxes, laid.set, laid.version = boxes, set, Data.version
+    return boxes
+end
+
 -- Starts or ends a pass for claim() and drawOurs().
 local function setPass(set, on, hide)
     passSet, passOn, passHide, passKnown = set, on, hide, nil
     wipe(tracks)
+end
+
+-- Daylight UI's own icons and bars (CdmOwn, CdmBars) take the same options as the
+-- game's held items: On cooldown, While ready, the glows. Not the aura holders or
+-- stand-ins. Runs inside a pass (passSet). On Rows, not a local: Rows.Update is
+-- at Lua's limit of upvalues.
+function Rows.applyOwn(id, item)
+    if mine[id] ~= item and not extra[item] then
+        local set = passSet
+        Fx.Apply(item, set.pieces[id], blocks[id].kind, true, ns.CdmOwn.BuffOnly(id, set.pieces[id], knownNow()))
+        if blocks[id].kind == "icon" then DUI.SafeCall(CD.StyleIconText, item, blocks[id]) end
+    end
 end
 
 -- A placed spell the game's own item draws: whether its buff is up, and its recast
@@ -1121,7 +1168,7 @@ function Rows.Update()
             end
         end
         local layout = frames[g].layout
-        local boxes = Data.Layout(set, shown)
+        local boxes = Rows.layoutFor(set)
         placeTethers(g, set, items, closed, boxes)
         -- A closed-up Daylight UI buff stays shown where it gave up its spot, with
         -- nothing visible while down, so its button comes up there the moment the
@@ -1163,19 +1210,11 @@ function Rows.Update()
         -- A bar takes its chain's look (color, icon, text, time); an icon its text.
         if kind == "bar" then DUI.SafeCall(CD.StyleText, item) else DUI.SafeCall(CD.StyleIconText, item, blocks[id]) end
     end
-    -- Daylight UI's own icons and bars (CdmOwn, CdmBars) take the same options: On cooldown,
-    -- While ready, the glows. Not the aura holders or stand-ins.
-    local function applyOwn(id, item)
-        if mine[id] ~= item and not extra[item] then
-            Fx.Apply(item, set.pieces[id], blocks[id].kind, true, ns.CdmOwn.BuffOnly(id, set.pieces[id], knownNow()))
-            if blocks[id].kind == "icon" then DUI.SafeCall(CD.StyleIconText, item, blocks[id]) end
-        end
-    end
-    for id, item in pairs(items) do applyOwn(id, item) end
+    for id, item in pairs(items) do Rows.applyOwn(id, item) end
     -- One closed up by its Hide keeps listening for its cooldown. One closed while
     -- its buff is up keeps its Hide's alpha.
     for id, item in pairs(closed) do
-        if Fx.Gone(item) or closedUp[id] then applyOwn(id, item) end
+        if Fx.Gone(item) or closedUp[id] then Rows.applyOwn(id, item) end
     end
     -- Daylight UI's own bars too (CdmBars: Rend, spells the game draws as icons). Their fill
     -- and background colors come from the same pass.
@@ -1222,11 +1261,15 @@ function Rows.Update()
 end
 
 -- What the chains' show rules depend on right now (all plain in a fight).
-function Rows.Now()
+-- into: a table to fill instead of a new one (Rows.Away runs with every pass).
+function Rows.Now(into)
     local kind = select(2, IsInInstance())
-    return { fight = InCombatLockdown(), group = IsInGroup(), target = UnitExists("target"),
-        mounted = IsMounted(), instance = kind == "party" or kind == "raid" or kind == "pvp" or kind == "arena" }
+    local t = into or {}
+    t.fight, t.group, t.target, t.mounted = InCombatLockdown(), IsInGroup(), UnitExists("target"), IsMounted()
+    t.instance = kind == "party" or kind == "raid" or kind == "pvp" or kind == "arena"
+    return t
 end
+local nowScratch = {}
 
 -- A chain hidden by its show rules goes see-through. Alpha only, since the game's
 -- items can't be moved in combat. With the editor open (Rows.editing) the whole
@@ -1234,7 +1277,7 @@ end
 -- items, so a target change or mounting doesn't trigger a layout.
 function Rows.Away()
     if not lastOn then return end
-    local now = Rows.Now()
+    local now = Rows.Now(nowScratch)
     for id, item in pairs(lastItems) do
         local block = blocks[id]
         local gone = Rows.editing or (block ~= nil and Data.Away(block, now))

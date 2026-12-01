@@ -164,7 +164,7 @@ end
 -- Which key casts what, by spell name. The Cooldown Manager icons ask; a piece's
 -- spell can be a different rank than the one on the bar, so never by id. Built on
 -- first use and dropped on Keys.EVENTS. The first bar with a key wins.
-local castKeys
+local castKeys, partialKeys
 local function isPlain(v) return not isSecret(v) end
 
 local function nameIn(slot)
@@ -331,14 +331,22 @@ end
 -- The key that casts this spell or item name, as the game writes it, or nil.
 function Keys.CastKey(name)
     if type(name) ~= "string" or not isPlain(name) then return nil end
-    local map = castKeys
+    local map = castKeys or partialKeys
     if not map then
         local partial
         if DUI.Pad.On() then map, partial = buildPadKeys() else map, partial = buildCastKeys() end
-        if not partial then castKeys = map end
+        if partial then partialKeys = map else castKeys = map end
     end
     return map[name] or map[string.lower(name)]
 end
+
+-- A map read while some slot was unreadable: the same reading gives the same map
+-- until the restriction or the fight ends, or the bars or bindings change
+-- (Keys.OnEvent). Every icon of every layout pass asks, so it's kept until then.
+local function forgetPartial() partialKeys = nil end
+DUI.RegisterEvent("PLAYER_REGEN_ENABLED", forgetPartial)
+DUI.RegisterEvent("PLAYER_REGEN_DISABLED", forgetPartial)
+DUI.RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", forgetPartial)
 
 -- The text follows the bindings. The flyout keys follow the bindings and whatever is
 -- in each slot (a drag, a page change).
@@ -364,7 +372,7 @@ function Keys.OnEvent(event)
     -- A paladin's aura or a hunter's aspect sends this far more often than the
     -- form really changes: nothing to rebuild then.
     if event == "UPDATE_SHAPESHIFT_FORM" and ns.Paging and not ns.Paging.FormMoved("keys") then return end
-    castKeys = nil
+    castKeys, partialKeys = nil, nil
     if flyoutsQueued then return end
     flyoutsQueued = true
     C_Timer.After(0, flyoutsTimer)

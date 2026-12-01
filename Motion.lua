@@ -488,9 +488,26 @@ end
 -- Asked for the same goal while already heading there, it carries on, unless
 -- dur is 0: a snap always lands at once (a recycled plate's cast bar). Motion
 -- off or a secret alpha goes straight there.
-function Motion.AlphaTo(region, to, dur, hide)
+-- Each region keeps one key with its step and done made once, reading the goal
+-- off the key: this runs from per-event paths (a cast bar, a mark), and two new
+-- closures a call were steady garbage.
+local function alphaKey(region)
     local key = region.__duiAlphaKey
-    if not key then key = {}; region.__duiAlphaKey = key end
+    if key and key.step then return key end
+    -- A key someone else left without its steps gets them, or the next tween
+    -- would paint nothing and leave the region where it stood.
+    key = key or {}
+    key.step = function(a) region:SetAlpha(a) end
+    key.done = function()
+        key.goal = nil
+        if key.hide and key.to <= 0 then region:Hide() end
+    end
+    region.__duiAlphaKey = key
+    return key
+end
+
+function Motion.AlphaTo(region, to, dur, hide)
+    local key = alphaKey(region)
     local shown = region:IsShown()
     if to > 0 and not shown then
         region:SetAlpha(0)
@@ -504,12 +521,8 @@ function Motion.AlphaTo(region, to, dur, hide)
     if DUI.IsSecret(from) then from = to end
     local snap = type(dur) == "number" and dur <= 0
     if key.goal == to and from ~= to and not snap then return end
-    key.goal = to
-    Motion.Tween(key, from, to, dur or Motion.FAST, function(a) region:SetAlpha(a) end,
-        function()
-            key.goal = nil
-            if hide and to <= 0 then region:Hide() end
-        end)
+    key.goal, key.to, key.hide = to, to, hide
+    Motion.Tween(key, from, to, dur or Motion.FAST, key.step, key.done)
 end
 
 -- Counts a number from what this text last showed up to `to`, writing each
@@ -518,7 +531,15 @@ end
 -- true when it counts.
 function Motion.CountTo(fs, to, fmt, dur)
     local key = fs.__duiCountKey
-    if not key then key = {}; fs.__duiCountKey = key end
+    if not key then
+        key = {}
+        -- Made once per text, reading the goal and format off the key.
+        key.step = function(v)
+            local goal = key.to
+            fs:SetText(key.fmt(v == goal and goal or math.floor(v + 0.5)))
+        end
+        fs.__duiCountKey = key
+    end
     local from = key.shown
     local plain = type(to) == "number" and not DUI.IsSecret(to)
     key.shown = plain and to or nil
@@ -527,9 +548,8 @@ function Motion.CountTo(fs, to, fmt, dur)
         fs:SetText(fmt(to))
         return false
     end
-    Motion.Tween(key, from, to, dur or Motion.NORMAL, function(v)
-        fs:SetText(fmt(v == to and to or math.floor(v + 0.5)))
-    end)
+    key.to, key.fmt = to, fmt
+    Motion.Tween(key, from, to, dur or Motion.NORMAL, key.step)
     return true
 end
 

@@ -34,25 +34,52 @@ local function bankType(name) return Enum and Enum.BankType and Enum.BankType[na
 
 -- Reading the game's containers
 
--- One container as it is now (nil if it has no slots).
-local function read(id, section)
+-- Whether a saved record still says what a slot holds now.
+local function same(rec, info)
+    return type(rec) == "table" and rec[1] == info.hyperlink and rec[2] == (info.stackCount or 1)
+        and rec[3] == info.iconFileID and rec[4] == info.quality and rec[5] == (info.isBound and true or nil)
+end
+
+-- One container as it is now (nil if it has no slots). prev is its last saved
+-- copy: records that still match are kept, and a container where nothing
+-- changed comes back as that copy, so a save after loot or a sale makes no new
+-- tables for what stayed.
+local function read(id, section, prev)
     local size = ns.Bags.NumSlots(id)
     if type(size) ~= "number" or size <= 0 then return nil end
     local _, family = call(C_Container.GetContainerNumFreeSlots, id)
-    local items = {}
+    family = type(family) == "number" and family ~= 0 and family or nil
+    local old = type(prev) == "table" and prev.section == section and prev.size == size and prev.family == family
+        and type(prev.items) == "table" and prev.items or nil
+    local items = not old and {} or nil
     for slot = 1, size do
         local info = ns.Items.InfoAt(id, slot)
-        if type(info) == "table" and info.iconFileID then
-            items[slot] = { info.hyperlink, info.stackCount or 1, info.iconFileID, info.quality, info.isBound and true or nil }
+        local has = type(info) == "table" and info.iconFileID
+        local rec = old and old[slot]
+        if items then
+            if has then
+                items[slot] = (rec and same(rec, info)) and rec
+                    or { info.hyperlink, info.stackCount or 1, info.iconFileID, info.quality, info.isBound and true or nil }
+            end
+        elseif (has and not same(rec, info)) or (not has and rec ~= nil) then
+            -- The first change: what came before it is kept as it was.
+            items = {}
+            for s = 1, slot - 1 do items[s] = old[s] end
+            if has then
+                items[slot] = { info.hyperlink, info.stackCount or 1, info.iconFileID, info.quality, info.isBound and true or nil }
+            end
         end
     end
-    return { section = section, size = size, family = type(family) == "number" and family ~= 0 and family or nil, items = items }
+    if not items then return prev end
+    return { section = section, size = size, family = family, items = items }
 end
 
-local function readList(list)
+-- prev: the list's last saved copy, matched container by container in order.
+local function readList(list, prev)
     local out = {}
+    prev = type(prev) == "table" and prev or nil
     for _, b in ipairs(list) do
-        local c = read(b.id, b.section)
+        local c = read(b.id, b.section, prev and prev[#out + 1])
         if c then out[#out + 1] = c end
     end
     return out
@@ -81,7 +108,7 @@ local function readBank(kind, saved)
         local skip = not (type(size) == "number" and size > 0) and noBag(kind, i)
         if type(tab.ID) == "number" and not skip then list[#list + 1] = { id = tab.ID, section = "bank" } end
     end
-    local out = readList(list)
+    local out = readList(list, saved)
     if #out == 0 or #out < #list then return nil end         -- a tab still reports 0 slots
     if type(saved) == "table" and #tabs < #saved then return nil end -- tab list not all here
     return out
@@ -109,7 +136,8 @@ end
 -- with no bags at all never replaces a saved copy.
 function Saved.SaveBags()
     if not DUI.DB.CharKey() then return end
-    local bags = readList(ns.Bags.List())
+    local c = DUI.DB.Character()
+    local bags = readList(ns.Bags.List(), type(c.inventory) == "table" and c.inventory.bags or nil)
     if #bags == 0 then return end
     local inv = mine()
     inv.bags, inv.time = bags, time()
@@ -119,17 +147,24 @@ end
 -- Saves a while after the last bag change (loot and vendor sales come in
 -- bursts), same as Prep: each change restarts the wait. Waits for combat to
 -- end, since reading every slot makes a table per item.
-local bagsWait = 0
+local bagsWait = 0   -- waits still running; only the last one to end saves
 Saved.BAGS_SETTLE = 2
+
+local function saveIfOn()
+    if ns.Viewer.On() then Saved.SaveBags() end
+end
+
+-- One fixed function for every wait, so loot and money make no new closures.
+local function bagsSettled()
+    bagsWait = bagsWait - 1
+    if bagsWait > 0 then return end
+    bagsWait = 0
+    DUI.AfterCombat(saveIfOn, "bags:save")
+end
+
 function Saved.SaveBagsSoon()
     bagsWait = bagsWait + 1
-    local mine = bagsWait
-    C_Timer.After(Saved.BAGS_SETTLE, function()
-        if bagsWait ~= mine then return end
-        DUI.AfterCombat(function()
-            if ns.Viewer.On() then Saved.SaveBags() end
-        end, "bags:save")
-    end)
+    C_Timer.After(Saved.BAGS_SETTLE, bagsSettled)
 end
 
 -- Saves whichever banks are visible now (only while one is open).
@@ -149,13 +184,14 @@ end
 
 -- Once on the next frame, however many times it's asked (a deposit is a burst).
 local armed = false
+local function saveBankNow()
+    armed = false
+    if ns.Bank and ns.Bank.open and ns.Viewer.On() then Saved.SaveBank() end
+end
 function Saved.SaveBankSoon()
     if armed then return end
     armed = true
-    C_Timer.After(0, function()
-        armed = false
-        if ns.Bank and ns.Bank.open and ns.Viewer.On() then Saved.SaveBank() end
-    end)
+    C_Timer.After(0, saveBankNow)
 end
 
 function Saved.Start()

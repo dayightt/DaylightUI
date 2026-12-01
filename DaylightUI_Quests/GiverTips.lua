@@ -212,12 +212,29 @@ local function lineText(name, i)
     return fs, text
 end
 
-function GT.QuestByName(title)
+-- Every quest line of every hovered mob asks, so the log's titles are read
+-- once after each change: [title] = { questID, level }, the first of a name.
+local byTitle   -- nil = read the log again on the next ask
+local function readTitles()
+    local out = {}
     local n = call(QL("GetNumQuestLogEntries"))
     for i = 1, (type(n) == "number" and n or 0) do
         local info = call(QL("GetInfo"), i)
-        if type(info) == "table" and not info.isHeader and info.title == title then return info.questID, info.level end
+        local title = type(info) == "table" and not info.isHeader and plain(info.title)
+        if type(title) == "string" and out[title] == nil then out[title] = { info.questID, info.level } end
     end
+    return out
+end
+function GT.ForgetTitles() byTitle = nil end
+for _, e in ipairs({ "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "PLAYER_ENTERING_WORLD" }) do
+    DUI.RegisterEvent(e, GT.ForgetTitles)
+end
+
+function GT.QuestByName(title)
+    if type(title) ~= "string" then return nil end
+    byTitle = byTitle or readTitles()
+    local hit = byTitle[title]
+    if hit then return hit[1], hit[2] end
 end
 
 function GT.PaintQuestLines(tip, data)
