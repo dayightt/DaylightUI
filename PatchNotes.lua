@@ -11,8 +11,11 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
+    { version = "Unreleased", new = {
+        { "Tooltip", "Hold Shift over a stack to see what one of them sells for at a vendor" },
+    }, fixed = {
         { "Nameplates", "Clicking empty space above or below an enemy's nameplate no longer targets it: only the bar and its name do" },
+        { "Bags", "The padlock on locked items is bright and easy to see, and small marks on bag slots are no longer tiny on 1440p and 4K screens" },
     } },
     { version = "2.5.5", date = "2026-12-01", summary = "Much less stuttering all over, a new Very simple tooltip style, wider frames, and lots of fixes.", new = {
         { "Options", "Unit frames, cast bars, Cooldown Manager bars and the quest tracker can be up to 600 wide (was 400)" },
