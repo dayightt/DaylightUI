@@ -167,8 +167,8 @@ function Panel.Build(mod)
     arrow:SetScript("OnClick", function()
         DUI:Set("InfoPanel", "meter.enabled", not mod.db.meter.enabled)
         -- A setting change waits for the fight to end, but the meter is wanted
-        -- right now. Laying out the meters alone is safe in combat: it runs
-        -- each time a fight starts.
+        -- right now. The meters alone are laid out at once, unless the panel
+        -- is protected in a group (ns.RefreshMeters waits then).
         if InCombatLockdown() then ns.RefreshMeters(mod) end
     end)
     arrow:SetScript("OnEnter", function(self) self.icon:SetVertexColor(Style.Accent()) end)
@@ -1154,6 +1154,15 @@ end
 -- Apply of the minimap, data texts and XP bar re-registers events and
 -- requests the guild roster, so it's skipped here.
 function ns.RefreshMeters(mod)
+    -- In a group the minimap holds the game's protected pieces, which makes the
+    -- panel around it protected: mid-fight its size can't change, so the meters
+    -- are laid out once the fight ends. A fight's start is fine (it comes just
+    -- before the lockdown), which is when the meter usually slides out.
+    local h = Panel.holder
+    if InCombatLockdown() and h and h:IsProtected() then
+        DUI.AfterCombat(function() ns.RefreshMeters(mod) end, "infopanel:meters")
+        return
+    end
     local db = mod.db
     Panel.Layout(db)
     DUI.SafeCall(ns.Meter.Apply, db.meter)

@@ -1217,6 +1217,37 @@ T.test("info panel: the meter can wait for a group, for combat, or both", functi
     T.truthy(P.meterArea:IsShown(), "test mode always shows it")
 end)
 
+-- A player's report: inviting or being invited mid-fight, "the game blocked
+-- DaylightUIInfoPanel:SetHeight()" and a dozen more, and the meter then never
+-- slid out. In a group the minimap holds the game's protected pieces, so the
+-- panel around it is protected too: its layout waits for the fight's end.
+T.test("info panel: a group joined mid-fight brings the meter after the fight, nothing blocked", function()
+    local DUI = login()
+    local P = stub.infopanel.Panel
+    DUI:Set("InfoPanel", "meter.inGroup", true)
+    settle()
+    T.falsy(P.meterArea:IsShown(), "solo: away")
+    stub.EnterCombat()
+    stub.secure = true
+    Minimap.__protected = true
+    stub.errors = {}
+    stub.inGroup = true
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    -- The fold tab in the same fight waits too.
+    P.arrow:GetScript("OnClick")(P.arrow)
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    P.arrow:GetScript("OnClick")(P.arrow)
+    stub.LeaveCombat()
+    settle()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(P.meterArea:IsShown(), "in the group, after the fight: there")
+    Minimap.__protected = nil
+    stub.secure = false
+end)
+
 T.test("info panel: the fold tab opens and folds the meter in a fight too", function()
     local DUI = login()
     local P = stub.infopanel.Panel
