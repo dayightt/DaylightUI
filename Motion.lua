@@ -493,8 +493,10 @@ end
 -- closures a call were steady garbage.
 local function alphaKey(region)
     local key = region.__duiAlphaKey
-    if key then return key end
-    key = {}
+    if key and key.step then return key end
+    -- A key someone else left without its steps gets them, or the next tween
+    -- would paint nothing and leave the region where it stood.
+    key = key or {}
     key.step = function(a) region:SetAlpha(a) end
     key.done = function()
         key.goal = nil

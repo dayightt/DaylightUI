@@ -312,8 +312,8 @@ end
 -- A parent's children in creation order. Scanning all ~30000 widgets per call
 -- used to be a big part of the sweeps' time.
 local function byAge(a, b) return frameIndex[a] < frameIndex[b] end
-function stub.Children(parent, keep)
-    local out = {}
+function stub.Children(parent, keep, into)
+    local out = into or {}
     for w in pairs(kids[parent] or {}) do
         local i = frameIndex[w]
         if i and frames[i] == w and w.__parent == parent and (keep == nil or keep(w)) then out[#out + 1] = w end
@@ -338,10 +338,23 @@ end
 local REGIONS = { Texture = true, FontString = true, MaskTexture = true, Line = true }
 local function isRegion(w) return REGIONS[w.__type] == true end
 local function isFrame(w) return not REGIONS[w.__type] end
-function Widget:GetNumRegions() return select("#", Widget.GetRegions(self)) end
-function Widget:GetRegions() return unpack(stub.Children(self, isRegion)) end
-function Widget:GetChildren() return unpack(stub.Children(self, isFrame)) end
-function Widget:GetNumChildren() return select("#", self:GetChildren()) end
+-- The game hands these back as plain values, with no table behind them, so the
+-- fake game fills one scratch list and unpacks it at once: tests that count
+-- garbage see only Daylight UI's.
+local scratchKids = {}
+local function unpackKids(parent, keep)
+    for i = #scratchKids, 1, -1 do scratchKids[i] = nil end
+    local list = stub.Children(parent, keep, scratchKids)
+    return unpack(list, 1, #list)
+end
+local function countKids(parent, keep)
+    for i = #scratchKids, 1, -1 do scratchKids[i] = nil end
+    return #stub.Children(parent, keep, scratchKids)
+end
+function Widget:GetNumRegions() return countKids(self, isRegion) end
+function Widget:GetRegions() return unpackKids(self, isRegion) end
+function Widget:GetChildren() return unpackKids(self, isFrame) end
+function Widget:GetNumChildren() return countKids(self, isFrame) end
 
 function Widget:GetObjectType() return self.__type end
 function Widget:IsObjectType(t) return self.__type == t or (t == "Button" and self.__type == "CheckButton") end
