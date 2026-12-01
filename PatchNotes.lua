@@ -15,11 +15,15 @@ DUI.PatchNotes = {
         { "Group finder", "List yourself remembers the playstyle you picked last (Learning, Relaxed, Competitive...), even after a reload" },
         { "Cooldown Manager", "Glow on proc: each spell can turn off its glow when the game lights it up, like Riposte after a parry" },
         { "Chat", "With short tags on, the box you type in shows the channel short too: [G] instead of [1. General - Searing Gorge]" },
+        { "Professions", "Profit can use Auctionator's scan prices instead: pick Auctionator under Profit prices from in the Professions options" },
+        { "Nameplates", "Only my group's players: show friendly player plates just for your party or raid, so busy towns stay clear (Friendly page)" },
         { "Unit frames", "Crest circle and Level circle switches: turn them off to show just the elite helm or the level number, without the circle behind it, and an Elite outline switch to keep the target frame's border its usual color on elites and rares" },
     }, changed = {
         { "Target frame", "A sharper horned helm on the elite and rare crest, shown when portraits are off" },
         { "Cooldown Manager", "Rename a layout right in the layout editor, and name a layout as you import it" },
+        { "Bags", "The Hearthstone's tooltip no longer lists every character carrying one" },
     }, fixed = {
+        { "Overpower", "No longer lights up in Berserker or Defensive Stance when the target dodges someone else's attack: Proc Alerts and the Cooldown Manager now only count your own dodged attacks" },
         { "Nameplates", "Nameplates with an angled left end no longer show a faint straight line poking past that end while threat pulses, in execute range or when a cast is interrupted" },
         { "Quests", "The quest list no longer stays over the meter windows under the minimap: it sits below them and slides down with the meter" },
         { "Unit frames", "The target and target-of-target portraits no longer show the wrong face, like your focus or yourself, during fights" },
@@ -37,6 +41,7 @@ DUI.PatchNotes = {
         { "Cooldown Manager", "The proc glow is the game's own ring again, as it was before 2.5.3" },
         { "Group finder", "Every group shows its roles on its row: groups listed with Upper Blackrock Spire or a raid no longer show none, and bigger groups show how many tanks, healers and damage they have and want" },
         { "Tooltip", "Rich tooltips: holding Shift to compare an item with two you wear, like rings or trinkets, no longer drops your frame rate as you move between items" },
+        { "Tooltip", "Pawn reads every item's stats again with short stats and rich tooltips on, so its scores and upgrade arrows are right (Pawn's own warning about Daylight UI goes away in its next update)" },
     } },
     { version = "2.5.3", date = "2026-11-30", summary = "Tanks see mobs another tank holds in teal, druids keep their mana in forms, new Cooldown Manager glows, and a Mac crash fixed.", new = {
         { "Nameplates", "Tanks: a mob another tank is holding turns teal instead of yellow, so you can tell it from a loose add" },
