@@ -290,13 +290,14 @@ end
 -- loaded is added after it arrives (its item event), never by asking for it or
 -- building again: asking for thousands of names made the game itself stall
 -- while typing.
-local index = { rkey = nil, n = -1, entries = {}, missing = {}, arrived = {}, builtAt = 0, merges = 0 }
+local index = { rkey = nil, n = -1, entries = {}, missing = {}, arrived = {}, extra = {}, builtAt = 0, merges = 0 }
 BP.nameIndex = index
 local build
 BP.MERGE_BUDGET = 8000
 BP.CONTAINS_LOOKED = 2000
 BP.INDEX_SLICE = 100      -- names looked up a frame while building: each unknown one is a load for the game
 BP.INSERT_MOST = 16       -- arrived names put in one by one; more go in with one merge
+BP.MERGE_LOOK = 256       -- names merged between looks at the clock
 
 local function byLower(a, b) return a[1] < b[1] end
 
@@ -357,7 +358,19 @@ local function buildStep(job)
         index.rkey, index.entries, index.n, index.missing = job.rkey, out, job.n, job.missing
         index.builtAt = GetTime()
         build = nil
-        -- names that arrived after their slice was read go in with the next arrivals
+        -- names that arrived after their slice was read, or were still waiting
+        -- to go into the old list, go in with the next arrivals
+        local waiting = index.merging and index.merging.batch or {}
+        index.merging = nil
+        for _, list in ipairs({ waiting, index.extra }) do
+            for _, ent in ipairs(list) do
+                if index.missing[ent[3]] then
+                    index.arrived[ent[3]] = true
+                    index.pending = true
+                end
+            end
+        end
+        index.extra = {}
         for _, id in ipairs(job.late) do
             index.missing[id] = true
             index.arrived[id] = true
@@ -404,38 +417,51 @@ function BP.IndexLearn(itemID)
     end
 end
 
--- The names that arrived since the last read go into the index in one go:
--- sorted as a small batch, then a few put in their places, or many merged in
--- one pass. A name already in is left out, as a build leaves it out (the one
--- already there stays). One the game no longer holds stays missing.
-local function mergeArrived()
-    if not index.pending then return end
-    index.pending = false
-    local batch = {}
-    for id in pairs(index.arrived) do
-        index.arrived[id] = nil   -- clearing a field while walking the table is allowed
-        local name = index.missing[id] and heldName(id)
-        if name then
-            index.missing[id] = nil
-            batch[#batch + 1] = { string.lower(name), name, id }
+-- The first place in a sorted list whose name is not before `key`.
+local function lowerBound(e, key)
+    local lo, hi = 1, #e + 1
+    while lo < hi do
+        local mid = math.floor((lo + hi) / 2)
+        if e[mid][1] < key then lo = mid + 1 else hi = mid end
+    end
+    return lo
+end
+
+-- The index's names in order from the first at or after `key`, across the
+-- index and the names not in it yet (a merge's batch, then later arrivals), so
+-- a lookup in the middle of a merge finds what the finished merge will hold.
+-- A name in more than one list comes once, the index's own first. Stops when
+-- fn returns true.
+local function walk(key, fn)
+    local lists, at = { index.entries }, {}
+    if index.merging then lists[#lists + 1] = index.merging.batch end
+    if index.extra[1] then lists[#lists + 1] = index.extra end
+    for k, list in ipairs(lists) do at[k] = lowerBound(list, key) end
+    local last
+    while true do
+        local best, from
+        for k, list in ipairs(lists) do
+            local ent = list[at[k]]
+            if ent and (not best or ent[1] < best[1]) then best, from = ent, k end
+        end
+        if not best then return end
+        at[from] = at[from] + 1
+        if best[1] ~= last then
+            last = best[1]
+            if fn(best) then return end
         end
     end
-    if #batch == 0 then return end
-    table.sort(batch, byLower)
-    index.merges = index.merges + 1
-    local e = index.entries
-    if #batch <= BP.INSERT_MOST then
-        for _, ent in ipairs(batch) do
-            local lo, hi = 1, #e + 1
-            while lo < hi do
-                local mid = math.floor((lo + hi) / 2)
-                if e[mid][1] < ent[1] then lo = mid + 1 else hi = mid end
-            end
-            if not (e[lo] and e[lo][1] == ent[1]) then table.insert(e, lo, ent) end
-        end
-        return
-    end
-    local out, n, i, j, na, nb, last = {}, 0, 1, 1, #e, #batch, nil
+end
+
+-- One frame's part of a big merge: names until the frame's time is out (a
+-- look at the clock every BP.MERGE_LOOK names), then the rest next frame. The
+-- index stays as it was until the merge is done, its new names read from the
+-- batch meanwhile (walk). A name already in is left out, the index's own kept.
+local function mergeStep(job)
+    if index.merging ~= job then return end
+    local e, batch, out = job.from, job.batch, job.out
+    local i, j, n, last, na, nb = job.i, job.j, job.n, job.last, #job.from, #job.batch
+    local stop, looked = ns.Game.Deadline(), 0
     while i <= na or j <= nb do
         local ent
         if j > nb or (i <= na and e[i][1] <= batch[j][1]) then
@@ -448,20 +474,67 @@ local function mergeArrived()
             out[n] = ent
             last = ent[1]
         end
+        looked = looked + 1
+        if looked >= BP.MERGE_LOOK then
+            if ns.Game.Late(stop) then break end
+            looked = 0
+        end
     end
-    index.entries = out
+    if i > na and j > nb then
+        index.entries, index.merging = out, nil
+        return
+    end
+    job.i, job.j, job.n, job.last = i, j, n, last
+    C_Timer.After(0, function() mergeStep(job) end)
 end
 
--- The itemID of a name (any case) the index holds, or nil.
-function BP.IndexFind(name)
-    mergeArrived()
-    local lower, e = string.lower(name), index.entries
-    local lo, hi = 1, #e + 1
-    while lo < hi do
-        local mid = math.floor((lo + hi) / 2)
-        if e[mid][1] < lower then lo = mid + 1 else hi = mid end
+-- The names that arrived since the last read are read and sorted into the
+-- list not yet merged (index.extra). A few then go in their places at once;
+-- more go in with one merge, spread over frames by the clock (mergeStep). One
+-- the game no longer holds stays missing.
+local function mergeArrived()
+    if index.pending then
+        index.pending = false
+        local batch = {}
+        for id in pairs(index.arrived) do
+            index.arrived[id] = nil   -- clearing a field while walking the table is allowed
+            local name = index.missing[id] and heldName(id)
+            if name then
+                index.missing[id] = nil
+                batch[#batch + 1] = { string.lower(name), name, id }
+            end
+        end
+        table.sort(batch, byLower)
+        if batch[1] then index.extra = index.extra[1] and merge(index.extra, batch) or batch end
     end
-    return e[lo] and e[lo][1] == lower and e[lo][3] or nil
+    if index.merging or not index.extra[1] then return end
+    local extra, e = index.extra, index.entries
+    index.extra = {}
+    index.merges = index.merges + 1
+    if #extra <= BP.INSERT_MOST then
+        for _, ent in ipairs(extra) do
+            local at = lowerBound(e, ent[1])
+            if not (e[at] and e[at][1] == ent[1]) then table.insert(e, at, ent) end
+        end
+        return
+    end
+    index.merging = { from = e, batch = extra, out = {}, i = 1, j = 1, n = 0 }
+    mergeStep(index.merging)
+end
+
+-- The merge under way, nil when none (the tests watch it).
+function BP.IndexMerging() return index.merging end
+
+-- The itemID of a name (any case) the index holds, or nil. An index built for
+-- another ruleset is only read: the names that came wait for its rebuild.
+function BP.IndexFind(name)
+    if index.rkey and index.rkey == ns.Ruleset.Key() then mergeArrived() end
+    local lower, id = string.lower(name), nil
+    walk(lower, function(ent)
+        if ent[1] == lower then id = ent[3] end
+        return true
+    end)
+    return id
 end
 
 -- W.Complete's suggest: names that start with what's typed, then names that
@@ -475,13 +548,12 @@ function BP.Suggest(text)
     ensureIndex(rkey)
     if index.rkey ~= rkey then return nil end
     mergeArrived()
-    local e = index.entries
-    local lo, hi = 1, #e + 1
-    while lo < hi do
-        local mid = math.floor((lo + hi) / 2)
-        if e[mid][1] < typed then lo = mid + 1 else hi = mid end
-    end
-    if e[lo] and e[lo][1] == typed then return nil end
+    local whole = false
+    walk(typed, function(ent)
+        whole = ent[1] == typed
+        return true
+    end)
+    if whole then return nil end
     local list, seen = {}, {}
     local function add(ent, label)
         seen[ent[1]] = true
@@ -489,22 +561,21 @@ function BP.Suggest(text)
         list[#list + 1] = { insert = ent[2], from = 1, to = #text, label = label or ent[2],
             note = info and ns.Items.ClassName(info.classID) or nil }
     end
-    local k = lo
-    while k <= #e and #list < BP.SUGGEST_MAX and string.sub(e[k][1], 1, #typed) == typed do
-        add(e[k])
-        k = k + 1
-    end
-    local accent = hex({ Style.Accent() })
-    for j = 1, math.min(#e, BP.CONTAINS_LOOKED) do
-        if #list >= BP.SUGGEST_MAX then break end
-        local ent = e[j]
+    walk(typed, function(ent)
+        if #list >= BP.SUGGEST_MAX or string.sub(ent[1], 1, #typed) ~= typed then return true end
+        add(ent)
+    end)
+    local accent, looked = hex({ Style.Accent() }), 0
+    walk("", function(ent)
+        if looked >= BP.CONTAINS_LOOKED or #list >= BP.SUGGEST_MAX then return true end
+        looked = looked + 1
         local at = not seen[ent[1]] and string.find(ent[1], typed, 1, true)
         if at then
             local name = ent[2]
             add(ent, string.sub(name, 1, at - 1) .. accent .. string.sub(name, at, at + #typed - 1) .. "|r"
                 .. string.sub(name, at + #typed))
         end
-    end
+    end)
     return list
 end
 

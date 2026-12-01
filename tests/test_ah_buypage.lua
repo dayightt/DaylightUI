@@ -854,28 +854,36 @@ end
 -- A capital or a big browse sends hundreds of item events a second: each name
 -- the index missed is only noted, and they all go in together the next time
 -- the box needs them, ending exactly as a fresh build of the same names.
-T.test("ah buy page: a storm of arriving names joins the suggestions in one merge, as a fresh build would", function()
-    local FIRST, N, DUP, LAST = 40000, 600, 40999, 41000
-    local items = { [DUP] = { name = "BOLT OF RUNECLOTH" }, [LAST] = { name = "Zzz Last" } }
+-- The world of a storm: N named items the ruleset knows, a third of them
+-- held by the game and in the suggestions' index (built), the rest plus a
+-- different-case copy of "Bolt of Runecloth" not loaded yet (`storm`).
+local STORM_FIRST, STORM_DUP, STORM_LAST = 40000, 45001, 45002
+local function stormWorld(N)
+    local items = { [STORM_DUP] = { name = "BOLT OF RUNECLOTH" }, [STORM_LAST] = { name = "Zzz Last" } }
     for i = 1, N do
-        items[FIRST + i] = { name = string.format("Rune %04d %s", (i * 7919) % 10000, i % 2 == 0 and "Cloth" or "Hide") }
+        items[STORM_FIRST + i] = { name = string.format("Rune %04d %s", (i * 7919) % 10000, i % 2 == 0 and "Cloth" or "Hide") }
     end
     local A = load({ spec = { items = items } })
-    local BP = A.BuyPage
     local storm = {}
     A.Store.Record(RKEY, tostring(BOLT), 65000, 1, A.Game.Now())
     for i = 1, N do
         if i % 3 ~= 1 then   -- a third the game holds already
-            AHW.state.uncached[FIRST + i] = true
-            storm[#storm + 1] = FIRST + i
+            AHW.state.uncached[STORM_FIRST + i] = true
+            storm[#storm + 1] = STORM_FIRST + i
         end
-        A.Store.Record(RKEY, tostring(FIRST + i), 100, 1, A.Game.Now())
+        A.Store.Record(RKEY, tostring(STORM_FIRST + i), 100, 1, A.Game.Now())
     end
-    AHW.state.uncached[DUP] = true
-    storm[#storm + 1] = DUP
-    A.Store.Record(RKEY, tostring(DUP), 100, 1, A.Game.Now())
-    BP.Suggest("rune")
+    AHW.state.uncached[STORM_DUP] = true
+    storm[#storm + 1] = STORM_DUP
+    A.Store.Record(RKEY, tostring(STORM_DUP), 100, 1, A.Game.Now())
+    A.BuyPage.Suggest("rune")
     AHW.Settle()
+    return A, A.BuyPage, storm, items
+end
+
+T.test("ah buy page: a storm of arriving names joins the suggestions in one merge, as a fresh build would", function()
+    local LAST = STORM_LAST
+    local A, BP, storm = stormWorld(600)
     local idx = BP.nameIndex
     local before, merges = #idx.entries, idx.merges or 0
     for _, id in ipairs(storm) do AHW.Cache(id) end
@@ -912,6 +920,61 @@ T.test("ah buy page: a storm of arriving names joins the suggestions in one merg
     T.eq(#kept, #fresh)
     T.eq(table.concat(kept, "\n"), table.concat(fresh, "\n"), "the same names in the same order")
     T.eq(suggested(), lazy, "the same suggestions")
+    quiet()
+end)
+
+-- A big merge stops when the frame's time is out and goes on next frame;
+-- meanwhile every name is still found, from the index and the names not in
+-- it yet, and the suggestions are the ones the finished merge gives.
+T.test("ah buy page: a big merge of arriving names stays within the frame's time, and finds every name meanwhile", function()
+    local A, BP, storm, items = stormWorld(1500)
+    local idx = BP.nameIndex
+    local before = #idx.entries
+    for _, id in ipairs(storm) do AHW.Cache(id) end
+    local prefixes = { "rune", "rune 1", "rune 5", "rune 9", "rune 99", "cloth", "hide", "bolt" }
+    local function suggested(typed)
+        local out = {}
+        for _, s in ipairs(BP.Suggest(typed) or {}) do out[#out + 1] = s.insert .. "=" .. plain(s.label) end
+        return table.concat(out, ",")
+    end
+    local look = _G.debugprofilestop
+    local ms = 0
+    _G.debugprofilestop = function() ms = ms + 10; return ms end   -- every look: 10 ms later
+    BP.Suggest("rune")
+    T.truthy(BP.IndexMerging(), "still merging after the frame's time")
+    local midway, found = {}, 0
+    for k, typed in ipairs(prefixes) do midway[k] = suggested(typed) end
+    for _, id in ipairs(storm) do
+        local want = id == STORM_DUP and BOLT or id
+        if BP.IndexFind(items[id].name) == want then found = found + 1 end
+    end
+    T.eq(found, #storm, "every name found while the merge is under way")
+    local frames = 0
+    while BP.IndexMerging() do AHW.Frame(); frames = frames + 1 end
+    _G.debugprofilestop = look
+    T.truthy(frames > 1, "spread over frames: " .. frames)
+    T.eq(#idx.entries, before + #storm - 1)
+    local lines = indexLines(BP)
+    for k = 2, #lines do T.truthy(lines[k - 1] < lines[k], "sorted, each once: " .. lines[k]) end
+    for k, typed in ipairs(prefixes) do T.eq(midway[k], suggested(typed), "the same suggestions for " .. typed) end
+    quiet()
+end)
+
+-- A lookup for another ruleset's index (the tooltip's) reads it as it is and
+-- leaves the names that came for the build of the ruleset in play.
+T.test("ah buy page: a name lookup never merges into an index built for another ruleset", function()
+    local A, BP, storm, items = stormWorld(60)
+    local idx = BP.nameIndex
+    local before, merges = #idx.entries, idx.merges or 0
+    for _, id in ipairs(storm) do AHW.Cache(id) end
+    local key = A.Ruleset.Key
+    A.Ruleset.Key = function() return "US-PvP" end
+    T.eq(BP.IndexFind("Bolt of Runecloth"), BOLT, "names it holds are still found")
+    T.isnil(BP.IndexFind(items[storm[1]].name), "the arrivals wait")
+    T.eq(idx.merges or 0, merges, "no merge")
+    T.eq(#idx.entries, before)
+    A.Ruleset.Key = key
+    T.eq(BP.IndexFind(items[storm[1]].name), storm[1], "in once its own ruleset reads it")
     quiet()
 end)
 
