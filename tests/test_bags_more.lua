@@ -2493,12 +2493,14 @@ T.test("bags: a slot's padlock is as big a part of the slot on a 4K screen as at
         stub.RunTimers()
         local lock = ns.Items.Parts(btn).lock
         T.truthy(lock:IsShown(), "the padlock shows")
-        T.truthy(tostring(lock:GetTexture()):find("ui-lock.png", 1, true), "Daylight UI's white lock, so the accent shows at its own brightness")
+        T.truthy(tostring(lock:GetTexture()):find("ui-lock.png", 1, true), "Daylight UI's own lock, not the game's dark padlock")
         local r, g, b = lock:GetVertexColor()
-        local ar, ag, ab = DaylightUI.Style.Accent()
-        T.near(r + g + b, ar + ag + ab, 1e-3, "tinted the accent")
+        local gray = DaylightUI.Style.ACCENT
+        T.near(r + g + b, gray[1] + gray[2] + gray[3], 1e-3, "light gray whatever the accent")
         local shade = ns.Items.Parts(btn).lockShade
-        T.truthy(shade and shade:IsShown(), "a dark outline behind it, so it reads on pale icons")
+        T.truthy(shade and shade:IsShown(), "a black outline behind it")
+        local sr, sg, sb, sa = shade:GetVertexColor()
+        T.eq(sr + sg + sb, 0, "solid black"); T.eq(sa, 1, "not see-through")
         share[#share + 1] = lock:GetWidth() / btn:GetWidth()
     end
     T.near(share[2], share[1], 0.02, "4K padlock share " .. share[2] .. " vs 1080p " .. share[1])
