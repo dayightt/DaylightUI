@@ -1603,6 +1603,10 @@ end
 function Table:Open(index, n) growRows(self, index or 0, n or 1, 0, 1) end
 function Table:Close(index, n, done) growRows(self, index or 0, n or 1, 1, 0, done) end
 
+-- True while rows are gliding open or shut. A caller about to refill the list
+-- can wait for it: SetRows during a glide snaps the rows to their end.
+function Table:Growing() return self.growing ~= nil end
+
 -- ---------------------------------------------------------------------
 -- Footer: buttons along the bottom, main action on the left like the game's
 -- ---------------------------------------------------------------------
