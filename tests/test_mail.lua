@@ -771,6 +771,46 @@ T.test("send: another secure box closing leaves the letter going", function()
     T.eq(page.gold:GetText(), "", "the form empties")
 end)
 
+-- Cancel and Okay close the box the same way, so a canceled letter still looks
+-- like it may answer. Another addon's letter going next is not its answer: the
+-- form stays as typed and nothing says "Sent to".
+T.test("send: another addon's letter after a Cancel leaves the form alone", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.Transfer(false)
+    MW.Strangers(false)
+    SendMail("Ysella Brightwind", "Herbs", "")
+    settle()
+    T.eq(#MW.Sent(), 1, "the other addon's letter went")
+    T.eq(page.gold:GetText(), "2", "the form stays as typed")
+    T.eq(page.to:GetText(), "Ima Skint")
+    T.falsy(stub.Text(page.said) == "Sent to Ima Skint.", "says nothing about a letter that never went")
+    T.falsy(ns.Send.state.waiting)
+end)
+
+-- After Okay the letter is on its way: another addon trying a letter then is
+-- refused by the client (one command at a time), and the letter still clears the form.
+T.test("send: another addon's try while an Okayed letter goes changes nothing", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.Transfer(true)
+    SendMail("Ysella Brightwind", "Herbs", "")
+    settle()
+    T.eq(#MW.Sent(), 1)
+    T.eq(stub.Text(page.said), "Sent to Ima Skint.")
+    T.eq(page.gold:GetText(), "")
+end)
+
 -- The client can close the box itself (SECURE_TRANSFER_CANCEL), after its own
 -- OnHide already woke the Send button: nothing went, nothing will answer.
 T.test("send: the client closing the stranger box cancels the letter", function()

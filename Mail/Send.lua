@@ -260,16 +260,18 @@ function Send.Send()
     if subject == "" then return Send.Say(L["Write a subject."], "WARN") end
     -- sending: the button is off. waiting: the letter may still answer, even after the
     -- stranger box has given the button back.
-    S.sending, S.waiting, S.to, S.box = true, true, to, nil
+    S.sending, S.waiting, S.to, S.box, S.going = true, true, to, nil, nil
     Send.PaintFooter(page)
     -- The letter being answered, at its current position (the inbox may have changed since).
     local reply = S.reply and ns.Inbox and ns.Inbox.Find(S.reply)
+    S.calling = true   -- the SendMail hook below hears this call as this page's own
     SendMail(to, subject, page.body:GetText() or "", reply and reply.index or nil)
+    S.calling = false
 end
 
 local function sent()
     if not S.waiting then return end
-    S.sending, S.waiting, S.box = false, false, nil
+    S.sending, S.waiting, S.box, S.going = false, false, nil, nil
     if DUI.Sound then DUI.Sound.Play("done") end
     Send.Remember(S.to)
     local page = Send.page
@@ -299,7 +301,7 @@ end
 
 local function refused()
     if not S.waiting then return end
-    S.sending, S.waiting, S.box = false, false, nil
+    S.sending, S.waiting, S.box, S.going = false, false, nil, nil
     Send.PaintFooter()
 end
 
@@ -323,12 +325,25 @@ local function boxClosed()
     if not mine then return end
     S.box = "closed"
     S.sending = false
+    -- Okay sends before the box hides, so a mail command pending now is that letter
+    -- on its way. None pending: most likely Cancel, which looks the same from here.
+    S.going = C_Mail and call(C_Mail.IsCommandPending) == true or nil
     Send.PaintFooter()
 end
 
 -- The client closing that letter's box itself: nothing went, nothing will answer.
 local function boxCanceled()
     if S.box then refused() end
+end
+
+-- Another letter going (another addon's, or the game's own form): a letter of this
+-- page's whose box closed with nothing on its way was canceled, so the next
+-- MAIL_SEND_SUCCESS or mail error is not its answer.
+local function otherLetter()
+    if S.calling then S.calling = false; return end
+    if S.waiting and not S.sending and not S.going then
+        S.waiting, S.box = false, nil
+    end
 end
 
 -- Building the page
@@ -533,6 +548,7 @@ function Send.Build(page)
         hooksecurefunc("SendMailFrame_EnableSendMailButton", boxClosed)
     end
     DUI.RegisterEvent("SECURE_TRANSFER_CANCEL", boxCanceled)
+    if type(SendMail) == "function" then hooksecurefunc("SendMail", otherLetter) end
     DUI.RegisterEvent("UI_ERROR_MESSAGE", function(_, kind, msg)
         if S.waiting and Send.MailError(kind) then refused(); if type(msg) == "string" then Send.Say(msg, "WARN") end end
     end)
