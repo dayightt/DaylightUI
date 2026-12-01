@@ -28,6 +28,7 @@ DUI.PatchNotes = {
         { "Unlock mode", "Proc alerts have their own box in the unlock list, so their big handle can be tucked away to reach the frames under it" },
         { "Menus", "Right-click menus no longer cause an error in dungeons when they list someone's name" },
         { "Chat", "The chat window no longer causes an error in dungeons while keeping its typing box in place" },
+        { "Personal display", "Combo points take the angle of both of the display's ends, not just the right one" },
     } },
     { version = "2.5.4", date = "2026-11-30", summary = "Friendly plates just for your group, Auctionator prices for profession profit, Pawn works again, and lots of fixes.", new = {
         { "Nameplates", "Show friendly player plates only for your party or raid (Friendly page)" },
