@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Nameplates", "Clicking empty space above or below an enemy's nameplate no longer targets it: only the bar and its name do" },
+    } },
     { version = "2.5.5", date = "2026-12-01", summary = "Much less stuttering all over, a new Very simple tooltip style, wider frames, and lots of fixes.", new = {
         { "Options", "Unit frames, cast bars, Cooldown Manager bars and the quest tracker can be up to 600 wide (was 400)" },
         { "Quests", "If another addon brings the game's quest tracker back or hides Daylight UI's, it's put right, or a chat line names the addon" },
