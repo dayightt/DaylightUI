@@ -1446,16 +1446,17 @@ function Pad.SendBNet(id, text)
     return false
 end
 
--- who = { name = "Name-Realm" } or a Battle.net friend { bn = bnetAccountID,
--- name = their account name }.
-function Pad.Whisper(who)
-    if type(who) ~= "table" or type(who.name) ~= "string" or who.name == "" then return end
-    who = Pad.WhisperTarget(who)
-    if not Pad.On() and type(DUI.ChatWhisper) == "function" and DUI.ChatWhisper(who) then return end
+-- The whisper box. The question box closes as it's answered, so a line the game
+-- won't take from addon code (chat lockdown) opens the box again with the words
+-- still in it, as the whisper card keeps them, instead of losing them.
+local function whisperBox(who, words)
     -- Up/Down walk the lines you sent, as in the chat box (the Chat module's recall).
     local recall = type(DUI.ChatRecall) == "table" and DUI.ChatRecall or nil
-    DUI.Widgets.Prompt(string.format(L["Whisper %s"], who.name), "", function(text)
-        if locked() then return end
+    DUI.Widgets.Prompt(string.format(L["Whisper %s"], who.name), words or "", function(text)
+        if locked() then
+            whisperBox(who, text)
+            return
+        end
         if who.bn then
             Pad.SendBNet(who.bn, text)
         else
@@ -1463,6 +1464,15 @@ function Pad.Whisper(who)
         end
         if recall then DUI.SafeCall(recall.Keep, text) end
     end, { onKey = recall and recall.Key, links = true })
+end
+
+-- who = { name = "Name-Realm" } or a Battle.net friend { bn = bnetAccountID,
+-- name = their account name }.
+function Pad.Whisper(who)
+    if type(who) ~= "table" or type(who.name) ~= "string" or who.name == "" then return end
+    who = Pad.WhisperTarget(who)
+    if not Pad.On() and type(DUI.ChatWhisper) == "function" and DUI.ChatWhisper(who) then return end
+    whisperBox(who)
 end
 
 -- The game's own link for a person, shown as `text`: a Battle.net friend's

@@ -27,7 +27,7 @@ DUI.PatchNotes = {
         { "Loot rolls", "A dimmed roll button, like Need on an item for another class, now tells you why when you point at it, as the game's own does" },
         { "Unit frames", "Raid frames in battlegrounds show incoming heals on everyone again as people leave and join, not just a few" },
         { "Info panel", "With Soul bag size on, the Soul Shards tooltip now says when no soul bag is equipped, so the switch no longer seems to do nothing" },
-        { "Chat", "In battlegrounds, dungeons and raids, the whisper window now tells you how to whisper anyway (click the name in chat or type /w) instead of saying to wait until the fight ends" },
+        { "Chat", "In battlegrounds, dungeons and raids, whisper boxes keep what you typed and tell you how to whisper anyway (click the name in chat or type /w), and Up in the chat box says why it brings nothing back there" },
         { "Bags", "Soul Shards and combined stacks no longer stay shown one by one out in the world after a visit to the mailbox, auction house or a trade" },
         { "Bags", "New loot no longer sits as a blank square under Recent when its picture arrives late" },
         { "Cooldown Manager", "Arcane Blast's stack timer no longer runs short in the fight after one that ended with stacks still up" },

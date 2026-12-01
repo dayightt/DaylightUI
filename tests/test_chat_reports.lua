@@ -337,3 +337,72 @@ T.test("chat reports: locked chat says how to whisper anyway, every time you try
     _G.BNSendWhisper, _G.C_BattleNet, _G.C_ChatInfo = oldBN, oldB, oldInfo
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Ticket (2.5.3): "chat during combat doesnt send, and doesnt reserve history at
+-- all, its like it didnt happen." In chat lockdown (C_ChatInfo.InChatMessagingLockdown:
+-- boss fights, dungeons, battlegrounds) Up and Down can't put a sent line back in
+-- the game's chat box: text put there by addon code gets that line refused. The
+-- pause was said once a session, so for the rest of the dungeon or battleground
+-- the arrows did nothing with no word why. It's said again on a later try.
+T.test("chat reports: in locked chat, Up says again on a later try why it recalls nothing", function()
+    local _, CH = login("daylight")
+    local R = CH.Recall
+    local eb = ChatFrame1EditBox
+    eb.chatFrame = ChatFrame1
+    local oldInfo = _G.C_ChatInfo
+    local locked = true
+    _G.C_ChatInfo = setmetatable({ InChatMessagingLockdown = function() return locked end }, { __index = oldInfo })
+    local function notices()
+        local n = 0
+        for _, l in ipairs(ChatFrame1.lines) do if l[1] == R.NOTICE then n = n + 1 end end
+        return n
+    end
+    local function up() eb:GetScript("OnKeyDown")(eb, "UP") end
+    R.Keep("inc left")
+    eb:SetText("draft")
+    up(); up()
+    T.eq(eb:GetText(), "draft", "nothing is put in the box while chat is locked")
+    T.eq(notices(), 1, "said once, not on every press")
+    stub.Advance(R.NOTICE_GAP)
+    up()
+    T.eq(notices(), 2, "said again on a later try, in the same dungeon or the next")
+    T.eq(eb:GetText(), "draft", "and still nothing put in the box")
+    locked = false
+    up()
+    T.eq(eb:GetText(), "inc left", "the sent line comes back once chat opens")
+    _G.C_ChatInfo = oldInfo
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The same ticket, in Daylight UI's whisper box (the Classic chat style, or no
+-- whisper card): the question box closes as it's answered, so a whisper refused
+-- in chat lockdown took the typed words with it. The box comes back holding them,
+-- as the whisper card keeps them, and they go out once chat opens.
+T.test("chat reports: in locked chat the whisper box keeps your words", function()
+    login("classic")
+    local W = DaylightUI.Widgets
+    local oldInfo, oldPrint, oldWhisper = _G.C_ChatInfo, DaylightUI.Print, DaylightUI.ChatWhisper
+    local locked, sent, said = true, {}, {}
+    _G.C_ChatInfo = setmetatable({
+        InChatMessagingLockdown = function() return locked end,
+        SendChatMessage = function(text, kind, _, target) sent[#sent + 1] = { text, kind, target } end,
+    }, { __index = oldInfo })
+    DaylightUI.Print = function(text) said[#said + 1] = text end
+    DaylightUI.ChatWhisper = nil
+    DaylightUI.Pad.Whisper({ name = "Zata" })
+    local ask = _G.DaylightUIAsk
+    T.truthy(ask and W.Asking(), "the whisper box is up")
+    ask.input:SetText("inv pls")
+    ask.input:GetScript("OnEnterPressed")(ask.input)
+    T.eq(#sent, 0, "nothing goes out from addon code while chat is locked")
+    T.eq(#said, 1, "one line says why, and how to whisper anyway")
+    T.truthy(W.Asking(), "the whisper box is back")
+    T.eq(ask.input:GetText(), "inv pls", "holding your words")
+    locked = false
+    ask.input:GetScript("OnEnterPressed")(ask.input)
+    T.deq(sent[1], { "inv pls", "WHISPER", "Zata" }, "sent once chat opens")
+    T.eq(#sent, 1, "once")
+    T.falsy(W.Asking(), "and the box closes")
+    _G.C_ChatInfo, DaylightUI.Print, DaylightUI.ChatWhisper = oldInfo, oldPrint, oldWhisper
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
