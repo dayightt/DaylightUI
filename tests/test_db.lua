@@ -417,3 +417,31 @@ T.test("bar ends: one switch for both ends is split so every end looks as it did
     T.isnil(pd.Plain.modules.InfoPanel.databar.angledRight, "untouched: nothing written")
     T.eq(pd.Plain.barEnds1, true)
 end)
+
+-- The bags' mark on quest items no quest needs came later: profiles from
+-- before keep their bags as they were (off), once; new installs and new
+-- profiles have it on.
+T.test("the done quest item mark starts off in profiles from before it, on in new ones", function()
+    local DUI = stub.Load({ bags = true, before = function()
+        DaylightUIDB = { version = 2, profileData = {
+            Old = { modules = { Tooltip = { textSize = 13 } } },
+            On = { modules = { Bags = { questDone = true } } } } }
+    end })
+    local pd = DaylightUIDB.profileData
+    T.eq(pd.Old.modules.Bags.questDone, false, "an existing profile keeps its bags as they were")
+    T.eq(pd.On.modules.Bags.questDone, true, "one switched on stays on")
+    pd.Old.modules.Bags.questDone = true
+    DUI.DB.Init()
+    T.eq(pd.Old.modules.Bags.questDone, true, "only once")
+    DUI.Profiles.Create("Fresh")
+    T.eq(pd.Fresh.questDone1, true, "a new profile is marked")
+end)
+
+T.test("a fresh install starts with the done quest item mark on", function()
+    local DUI = stub.Load({ bags = true })
+    local first = DaylightUIDB.profileData[DUI.DB.DEFAULT]
+    T.eq(first.questDone1, true)
+    T.eq(DUI:Get("Bags", "questDone"), true)
+    DUI.DB.Init()
+    T.eq(DUI:Get("Bags", "questDone"), true, "still on on the next load")
+end)

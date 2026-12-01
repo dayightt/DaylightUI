@@ -753,6 +753,14 @@ function DB.KeepPlateHeight(p)
     if p.modules.Nameplates.offsetY == nil then p.modules.Nameplates.offsetY = 14 end
 end
 
+-- The bags' mark on quest items no quest needs came later: a profile from
+-- before keeps its bags looking as they did, with the mark off.
+function DB.KeepQuestItems(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.Bags) ~= "table" then p.modules.Bags = {} end
+    if p.modules.Bags.questDone == nil then p.modules.Bags.questDone = false end
+end
+
 -- Bar ends became one setting per end. Where one switch covered both ends,
 -- the saved choice is split so each end looks as it did: the data bar's
 -- angled (now its left end) gives its right end the same, and the loot
@@ -835,6 +843,10 @@ local function migrate(sv)
         if type(p) == "table" and not p.plateLow1 then
             p.plateLow1 = true
             DB.KeepPlateHeight(p)
+        end
+        if type(p) == "table" and not p.questDone1 then
+            p.questDone1 = true
+            DB.KeepQuestItems(p)
         end
         if type(p) == "table" and not p.barEnds1 then
             p.barEnds1 = true
@@ -935,7 +947,7 @@ local function point()
     if type(pd[DB.activeName]) ~= "table" then DB.activeName = DB.Fallback() end
     if type(pd[DB.activeName]) ~= "table" then
         -- The account's first profile. Whatever the setup guide saves comes from this.
-        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, plateLow1 = true, unsaved = true,
+        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, plateLow1 = true, questDone1 = true, unsaved = true,
                               general = {},
                               modules = DB.StandardStart() }
         pd[DB.activeName].general.localFont = DB.NonLatinClient() or nil
