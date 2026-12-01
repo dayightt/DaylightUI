@@ -341,14 +341,12 @@ T.test("a health drop leaves a ghost of the part lost, which drains after the wa
     T.eq(stub.Plain(f.health:GetValue()), 5)
     T.eq(held(st), 8, "the helper keeps the old value while it waits")
     T.near(painted(st.tex), ns.UF.GHOST_ALPHA)
-    -- Another drop while it waits moves the wait's end.
+    -- Another drop while it waits keeps the first hit's end.
     tick(0.5)
     stub.units.player.health = 4
     ns.UF.UpdateHealth(f, nil, true)
-    tick(0.5)
-    T.eq(held(st), 8, "still waiting: the second drop moved the end")
     tick(0.35)
-    T.eq(held(st), 4, "drains to the newest value")
+    T.eq(held(st), 4, "drains one wait after the first hit, to the newest value")
     T.eq(st.helper.__interp, GLIDE, "the client's glide, not a tween")
     T.isnil(DaylightUI.Motion.Driver() and DaylightUI.Motion.Driver():GetScript("OnUpdate"), "no Lua runs per frame")
     -- A heal (secret here): the helper lies under the fill, so nothing shows.
@@ -357,6 +355,22 @@ T.test("a health drop leaves a ghost of the part lost, which drains after the wa
     T.eq(held(st), 4)
     tick(0.9)
     T.eq(held(st), 9, "it can't tell a secret heal: the wait runs, under the fill")
+end)
+
+T.test("steady hits and heals never hold a ghost past one wait; the next drop starts fresh", function()
+    local f, ns = ghostFrame("health")
+    local st = f.health.ghost
+    -- A tank: a secret health event every 0.2 s, hits and heals alike.
+    local drained
+    for i = 1, 6 do
+        stub.units.player.health = stub.Secret(i % 2 == 0 and 7 or 6)
+        ns.UF.UpdateHealth(f, nil, true)
+        tick(0.2)
+        if not st.holding then drained = drained or i end
+    end
+    T.eq(drained, 4, "drained one wait after the first hit")
+    T.truthy(st.holding, "a later event starts a fresh wait")
+    T.eq(stub.Plain(held(st)), 7, "the fresh wait holds from where the drain left it")
 end)
 
 T.test("only the game's events start a ghost's wait: the polls and other updates never do", function()

@@ -4925,18 +4925,15 @@ end
 -- A game event moved the bar to v (maybe secret). The helper keeps the old
 -- value until the wait is over, so a drop shows the part just lost; a heal
 -- can't be told apart while secret, but it hides behind the fill. A hit
--- while it waits only moves the wait's end; a plain rise doesn't.
+-- while it waits only moves where it ends, so the ghost drains one wait
+-- after the hit that started it, even under steady hits and heals.
 function UF.GhostHit(bar, v)
     local st = bar.ghost
     if not (st and st.on) then return end
     if st.fresh or not Motion.On() then return UF.GhostFollow(bar, v) end
     if rose(st, v) then return UF.GhostTrack(bar, v) end
     st.to = v
-    if st.holding then
-        waitGhost(st, ghostDelay(), drainGhost)
-    elseif not st.fading then
-        holdGhost(st)
-    end
+    if not (st.holding or st.fading) then holdGhost(st) end
 end
 
 -- Any other update of the bar (a poll, a max change): it starts no wait. A
