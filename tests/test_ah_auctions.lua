@@ -557,3 +557,27 @@ T.test("ah auctions: a sold item whose data loads late gets its name and icon", 
     T.eq(rowOf(A, ICECAP).name, "Icecap")
     quiet()
 end)
+
+-- A row whose item never loads must not make every other item load repaint
+-- the list: a full scan loads thousands while My auctions shows.
+T.test("ah auctions: only the waiting row's own item load repaints", function()
+    local auctions = {}
+    for i, a in ipairs(AUCTIONS) do
+        local c = {}
+        for k, v in pairs(a) do c[k] = v end
+        if c.itemID == ICECAP then c.cached = false end
+        auctions[i] = c
+    end
+    local A, page = load({ auctions = auctions, spec = { neverCache = { [ICECAP] = true } } })
+    local paints, real = 0, A.AuctionsPage.Paint
+    A.AuctionsPage.Paint = function(...) paints = paints + 1 return real(...) end
+    for id = 30001, 30040 do stub.FireEvent("ITEM_DATA_LOAD_RESULT", id, true) end
+    settle()
+    T.eq(paints, 0, "other items loading leave the list alone")
+    AHW.Cache(ICECAP)
+    settle()
+    A.AuctionsPage.Paint = real
+    T.eq(paints, 1, "the waiting item's own load repaints once")
+    T.eq(stub.Text(frameOf(page, ICECAP).name), "Icecap")
+    quiet()
+end)

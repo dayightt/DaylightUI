@@ -176,3 +176,22 @@ T.test("hyperlink_is_the_whole_link", function()
     T.eq(M.Items.RowLink({ kind = "own", key = "2589" }), nil, "only item rows")
     C_Item.GetItemInfo = old
 end)
+
+-- A row's icon: GetItemIconByID first, else the icon GetItemInfoInstant knows.
+-- A secret answer or a raised error falls back too, and an error is reported
+-- rather than stopping the list that asked.
+T.test("ah items: Icon falls back past a secret or failing GetItemIconByID", function()
+    local A = AHW.Mog({ ah = { auctions = { { itemID = 2589, count = 1, buyout = 10, cached = false } } } })
+    T.eq(A.Items.Icon(2589), "tex:2589", "the fake's preloaded icon")
+    C_Item.GetItemIconByID = function() return stub.Secret("tex:secret") end
+    T.eq(A.Items.Icon(2589), "tex:2589", "a secret answer: the instant icon")
+    C_Item.GetItemIconByID = function() error("no such item") end
+    T.eq(A.Items.Icon(2589), "tex:2589", "a raised error: the instant icon")
+    T.eq(#stub.errors, 1, "the error is reported")
+    stub.errors = {}
+    C_Item.GetItemInfoInstant = function() error("refused") end
+    T.isnil(A.Items.Icon(2589), "neither answers: no icon")
+    T.eq(#stub.errors, 1, "the new error reported; the repeated one is counted, not shown again")
+    stub.errors = {}
+    T.isnil(A.Items.Icon("2589"), "not an itemID")
+end)

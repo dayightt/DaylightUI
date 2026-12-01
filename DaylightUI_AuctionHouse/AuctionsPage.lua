@@ -199,8 +199,9 @@ A.StatusOf = function(r) return statusOf(r) end
 -- knew for a moment, and a sold one is no longer in the bags to keep it
 -- loaded. An item not in yet is asked for once a visit, its row shows the
 -- icon meanwhile (the client knows it without loading), and the list is drawn
--- again when the data comes (ITEM_DATA_LOAD_RESULT).
-local known, askedLoad, waitingInfo = {}, {}, false
+-- again when that item's data comes (ITEM_DATA_LOAD_RESULT for it, not for
+-- every item the game loads: a full scan loads thousands).
+local known, askedLoad, waiting = {}, {}, {}
 
 local function infoOf(id)
     local info = known[id]
@@ -210,8 +211,9 @@ local function infoOf(id)
         known[id] = info
         return info
     end
-    waitingInfo = true
-    if type(id) == "number" and not askedLoad[id] then
+    if type(id) ~= "number" then return nil end
+    waiting[id] = true
+    if not askedLoad[id] then
         askedLoad[id] = true
         ns.Items.Request(id)
     end
@@ -228,7 +230,7 @@ end
 
 local function build()
     rows = {}
-    waitingInfo = false
+    waiting = {}
     for _, o in ipairs(ns.Post.Mine()) do
         local name, icon, quality = looks(o)
         local c = A.checked[o.itemID]
@@ -900,8 +902,8 @@ end
 
 ns.On("OwnedChanged", refresh)
 -- A row's item came in: one repaint for a burst of them (refresh waits a frame).
-ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", function()
-    if waitingInfo and visible() then refresh() end
+ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", function(_, itemID)
+    if type(itemID) == "number" and waiting[itemID] and visible() then refresh() end
 end)
 -- A Cancel click that would have been refused can go now (or no longer can).
 ns.On("LineChanged", function() if visible() and not moving then paintFooter() end end)

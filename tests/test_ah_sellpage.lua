@@ -1076,3 +1076,22 @@ T.test("sell: an item still loading shows its icon, then its name", function()
     T.eq(b.lineSpec.icon, "tex:" .. PATTERN)
     quiet()
 end)
+
+-- A line whose item never loads must not make every other item load repaint
+-- the list: a full scan loads thousands while Sell shows.
+T.test("sell: only the waiting line's own item load repaints", function()
+    local A = load({ neverCache = { [PATTERN] = true } })
+    AHW.state.uncached[PATTERN] = true
+    local page = open(A)
+    local paints, real = 0, A.SellPage.Paint
+    A.SellPage.Paint = function(...) paints = paints + 1 return real(...) end
+    for id = 30001, 30040 do stub.FireEvent("ITEM_DATA_LOAD_RESULT", id, true) end
+    AHW.Settle()
+    T.eq(paints, 0, "other items loading leave the list alone")
+    AHW.Cache(PATTERN)
+    AHW.Settle()
+    A.SellPage.Paint = real
+    T.eq(paints, 1, "the waiting item's own load repaints once")
+    T.truthy(lineOf(page, "Pattern: Red Linen Robe"))
+    quiet()
+end)
