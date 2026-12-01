@@ -25,6 +25,7 @@ DUI.PatchNotes = {
         { "Auction House", "The Auction House no longer stutters when many items load at once, as in a busy city" },
         { "Mailbox", "The Send form clears and says the letter was sent after Okay on the game's \"send to a stranger?\" question" },
         { "Nameplates", "On Russian clients, Earth Shock no longer shades the target's health bar as if it left damage over time" },
+        { "Unlock mode", "Proc alerts have their own box in the unlock list, so their big handle can be tucked away to reach the frames under it" },
     } },
     { version = "2.5.4", date = "2026-11-30", summary = "Friendly plates just for your group, Auctionator prices for profession profit, Pawn works again, and lots of fixes.", new = {
         { "Nameplates", "Show friendly player plates only for your party or raid (Friendly page)" },
