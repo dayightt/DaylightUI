@@ -95,7 +95,7 @@ local function noTint(key, ...)
     end
 end
 
-local SIZE = { min = 60, max = 400 }
+local SIZE = { min = 60, max = 600 }
 
 local NAME_COLORS = { global = "Same as the Look page", white = "White", class = "Class and reaction",
     classGradient = "Class gradient", custom = "One color" }
