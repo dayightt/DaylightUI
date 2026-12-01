@@ -2131,6 +2131,40 @@ T.test("nameplates: Group names paints your party and raid on friendly plates in
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplates: Only my group hides friendly players outside your party or raid, follows the roster, and leaves NPCs", function()
+    login()
+    local DUI = DaylightUI
+    local set = function(k, v) DUI:Set("Nameplates", k, v) end
+    stub.units.nameplate3 = { name = "Stormwind Guard", reaction = 5, health = 100, maxHealth = 100 }
+    stub.units.nameplate4 = { name = "Thrall", isPlayer = true, class = "SHAMAN", reaction = 5, health = 100, maxHealth = 100, party = true }
+    local stranger, guard, mate = added("nameplate2"), added("nameplate3"), added("nameplate4")
+    T.eq(DUI:Get("Nameplates", "friendly.groupOnly"), false, "off as shipped")
+    T.truthy(stranger:IsShown() and guard:IsShown() and mate:IsShown(), "off: every friendly plate shows")
+    set("friendly.groupOnly", true); stub.RunTimers()
+    T.falsy(stranger:IsShown(), "a friendly player outside the group: no plate")
+    T.eq(stranger.nameplate.__hit, nil, "and nothing to click where it was")
+    T.truthy(mate:IsShown(), "a party member keeps theirs")
+    T.truthy(mate.nameplate.__hit ~= nil, "still clickable")
+    T.truthy(guard:IsShown(), "friendly NPCs keep theirs")
+    -- Joins mid-fight, by raid: shows on the roster event, clickable again.
+    stub.inCombat = true
+    stub.units.nameplate2.raid = true
+    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
+    T.truthy(stranger:IsShown(), "joined the raid: the plate comes back")
+    T.truthy(stranger.nameplate.__hit ~= nil, "clickable again")
+    stub.units.nameplate2.raid = nil
+    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
+    T.falsy(stranger:IsShown(), "left: hidden again")
+    stub.inCombat = false
+    -- A new plate for someone outside the group arrives hidden.
+    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate2"); stub.RunTimers()
+    T.falsy(added("nameplate2"):IsShown(), "arrives hidden")
+    -- Switched off: everyone back.
+    set("friendly.groupOnly", false); stub.RunTimers()
+    T.truthy(stub.nameplates.Manager.byUnit.nameplate2:IsShown(), "off again: back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: Group mark marks your group's friendly plates beside the name, which keeps its class color", function()
     login()
     local DUI = DaylightUI

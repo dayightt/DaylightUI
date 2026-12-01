@@ -282,6 +282,8 @@ end
 
 function Manager.Unclickable(unit)
     if plain(UnitNameplateShowsWidgetsOnly, unit) == true then return true end
+    local p = byUnit[unit]
+    if p and p.groupHidden then return true end
     if plain(UnitIsPlayer, unit) ~= true or plain(UnitIsFriend, "player", unit) ~= true then return false end
     return GetCVar(Manager.NAME_ONLY_CVAR) == "1"
 end
@@ -706,6 +708,7 @@ function Manager.Refresh()
     Manager.ApplySize()
     Manager.Each(function(p)
         if p.unit then
+            ns.Plate.UpdateGroupHidden(p)
             ns.Plate.Layout(p)
             ns.Auras.SetUnit(p, p.unit)
             ns.Plate.UpdateAll(p)
@@ -1109,6 +1112,7 @@ function Manager.Start()
     -- (Plate.InGroupName), only on plates whose answer changed.
     DUI.RegisterEvent("GROUP_ROSTER_UPDATE", DUI.Soon(function()
         Manager.Each(function(p)
+            ns.Plate.UpdateGroupHidden(p)
             if p.friendly and (ns.Plate.InGroupName(p) ~= (p.groupName == true)
                 or (ns.Plate.Cfg(p).partyMark or "none") ~= "none" and ns.Plate.InGroup(p) ~= (p.groupMarkOn == true)) then
                 ns.Plate.UpdateNameColor(p)

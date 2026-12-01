@@ -230,9 +230,9 @@ function Plate.SoftOnly(p)
 end
 
 -- The plate is shown unless it's on a corpse, only there as your soft target,
--- or hidden for a test.
+-- outside your group with Only my group's players on, or hidden for a test.
 function Plate.ShowNow(p)
-    p:SetShown(not p.corpse and not p.softOnly and not (ns.Manager and ns.Manager.testHidden))
+    p:SetShown(not p.corpse and not p.softOnly and not p.groupHidden and not (ns.Manager and ns.Manager.testHidden))
 end
 
 -- Once hidden it stays hidden until the plate goes, unless recheck is set (a show
@@ -2083,6 +2083,24 @@ local function paintNameColor(p, c, u)
     end
 end
 
+-- With friendly.groupOnly on, a friendly player outside your party or raid gets no
+-- plate and no click area. Friendly NPCs are left to the game's own switch.
+function Plate.GroupHidden(p)
+    if not p.friendly or p.isSample or p.object or not p.unit then return false end
+    if Plate.Cfg(p).groupOnly ~= true or plain(UnitIsPlayer, p.unit) ~= true then return false end
+    return not Plate.InGroup(p)
+end
+
+-- Returns true if the answer changed.
+function Plate.UpdateGroupHidden(p)
+    local now = Plate.GroupHidden(p)
+    if now == (p.groupHidden == true) then return false end
+    p.groupHidden = now
+    Plate.ShowNow(p)
+    if ns.Manager then ns.Manager.OwnClicks(p) end
+    return true
+end
+
 function Plate.UpdateNameColor(p)
     local u = p.unit
     local c = Plate.Cfg(p)
@@ -3674,6 +3692,7 @@ function Plate.UpdateFriendly(p)
     if now == p.friendly then return false end
     p.friendly = now
     Plate.UpdateSoftOnly(p, true)
+    Plate.UpdateGroupHidden(p)
     listen(p, unit)
     if now then ns.Cast.Stop(p, true) end
     Plate.Layout(p)
@@ -3695,6 +3714,7 @@ function Plate.Install(p, unit)
     Plate.PlaceStack(p)
     p.corpse = Plate.IsCorpse(unit)
     p.softOnly = Plate.SoftOnly(p)
+    p.groupHidden = Plate.GroupHidden(p)
     Plate.ShowNow(p)
 end
 
@@ -3704,7 +3724,7 @@ function Plate.Uninstall(p)
     -- The next unit starts clean: no size group, no known color or mark, nothing of
     -- this unit left showing. Its level, guild or title line, quest mark and raid
     -- marker arrive the frame after it's shown (Plate.UpdateFirst).
-    p.sizeGroup, p.colored, p.corpse, p.softOnly, p.threatSize = nil, nil, nil, nil, nil
+    p.sizeGroup, p.colored, p.corpse, p.softOnly, p.threatSize, p.groupHidden = nil, nil, nil, nil, nil, nil
     p.guild, p.questShownNow, p.questTextNow, p.questUnit = nil, nil, nil, nil
     p.questKindNow, p.questRNow = nil, nil
     p.level:SetText("")
