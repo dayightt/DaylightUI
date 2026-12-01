@@ -30,6 +30,23 @@ T.test("the client's locale is read before Core.lua", function()
     end)
 end)
 
+-- The dungeons the client's map table doesn't list yet carry a name of their own
+-- (the world map's pins), which used to show in English on every client.
+T.test("the map pins' own dungeon names are in the client's language", function()
+    local names
+    withLocale("esES", function()
+        stub.Load{ login = false, skins = true }
+        names = {}
+        for _, e in ipairs(stub.skins.MapPins.ENTRANCES) do names[e[3]] = e[7] end
+    end)
+    local es = K.LoadLanguage(K.LanguageFiles().esES, "esES")
+    for id, english in pairs({ [1445] = "Alcaz Prison", [1447] = "Blackmaw Hold", [1449] = "Shaper's Terrace",
+                               [2548] = "Krol'dok Stronghold", [1434] = "Drowned City" }) do
+        T.truthy(es[english] and es[english] ~= "" and es[english] ~= english, english .. " is translated")
+        T.eq(names[id], es[english], english .. " shows its Spanish name")
+    end
+end)
+
 -- The language picked on Home, saved account-wide, is put on as the saved
 -- settings load: before any module file runs, so their text reads it too.
 T.test("a picked language shows on Daylight UI's text, the client keeps its own", function()

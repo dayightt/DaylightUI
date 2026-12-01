@@ -80,11 +80,11 @@ Pins.ENTRANCES = {
     { "dungeon", 3065, 1455, 0.435, 0.520, 5, "The Hall of Thanes" },
     { "dungeon", 2959, 1421, 0.696, 0.461, 5, "City of Dalaran" },
     { "dungeon", 2959, 1416, 0.085, 0.593, 5, "City of Dalaran" },
-    { "dungeon", false, 1445, 0.753, 0.141, 5, "Alcaz Prison" },
-    { "dungeon", false, 1447, 0.386, 0.332, 5, "Blackmaw Hold" },
-    { "dungeon", false, 1449, 0.481, 0.061, 5, "Shaper's Terrace" },
-    { "dungeon", false, 2548, 0.375, 0.373, 5, "Krol'dok Stronghold" },
-    { "dungeon", false, 1434, 0.213, 0.278, 5, "Drowned City" },
+    { "dungeon", false, 1445, 0.753, 0.141, 5, L["Alcaz Prison"] },
+    { "dungeon", false, 1447, 0.386, 0.332, 5, L["Blackmaw Hold"] },
+    { "dungeon", false, 1449, 0.481, 0.061, 5, L["Shaper's Terrace"] },
+    { "dungeon", false, 2548, 0.375, 0.373, 5, L["Krol'dok Stronghold"] },
+    { "dungeon", false, 1434, 0.213, 0.278, 5, L["Drowned City"] },
 }
 
 local cfg, frame, drawnFor, drawnW, drawnScale
