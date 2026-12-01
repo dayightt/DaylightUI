@@ -1770,3 +1770,83 @@ T.test("fade: a frame that left faded and rejoins at full gets full again", func
     settle(F)
     T.eq(w:GetAlpha(), 1, "the window is painted full too")
 end)
+
+-- How many times the areas ask Fade.Whole while work runs.
+local function wholeAsksDuring(F, work)
+    local real, n = F.Whole, 0
+    F.Whole = function(...)
+        n = n + 1
+        return real(...)
+    end
+    local ok, err = pcall(work)
+    F.Whole = real
+    if not ok then error(err, 0) end
+    return n
+end
+
+T.test("fade: a whole area moving or resting asks for its buffers once, not every frame or tick", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local list = {}
+    for i = 1, 5 do list[i] = counted(frame(false)) end
+    area(DUI, "whole", { mode = "ooc", alpha = 0.4, delay = 0, mouseover = true }, list, { whole = true })
+    settle(F)
+    T.eq(list[1]:GetAlpha(), 0.4, "faded")
+    T.eq(list[1].buffer, true)
+    local asks = wholeAsksDuring(F, function()
+        for _ = 1, 5 do F.Step() end
+        list[1].__over = true
+        F.Step()
+        play(F, 1)
+    end)
+    T.eq(list[1]:GetAlpha(), 1, "back under the mouse")
+    T.eq(asks, 0, "the same five frames: nothing asked again over a second of fading and six ticks")
+    -- A frame joining the list in place mid-fade still fades whole at once.
+    list[1].__over = false
+    stub.Advance(1)
+    F.Step()
+    local joined = counted(frame(false))
+    list[6] = joined
+    play(F, 0.05)
+    T.eq(joined.buffer, true, "the newcomer is asked for on the next frame of the fade")
+    play(F, 2)
+    T.eq(joined:GetAlpha(), 0.4)
+end)
+
+T.test("fade: a new target with every area on Never checks nothing", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    area(DUI, "tn", { mode = "never" }, { frame() })
+    settle(F)
+    local real, steps = F.Step, 0
+    F.Step = function(...)
+        steps = steps + 1
+        return real(...)
+    end
+    stub.units.target = { name = "Boar" }
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    T.eq(steps, 0, "nothing can change: no check")
+    DUI:Set("general", "tn.mode", "ooc")
+    DUI:Set("general", "tn.target", true)
+    steps = 0
+    stub.units.target = { name = "Wolf" }
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    T.eq(steps, 1, "an area that shows with a target is checked at once")
+    F.Step = real
+    stub.units.target = nil
+end)
+
+T.test("fade: measuring the cursor on a frame with a secret answer makes no garbage", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local H = require("helpers")
+    local f = CreateFrame("Frame", nil, UIParent)
+    local yes = stub.Secret(true)
+    function f:IsMouseOver() return yes end
+    function f:GetLeft() return 10 end
+    function f:GetRight() return 50 end
+    function f:GetTop() return 50 end
+    function f:GetBottom() return 10 end
+    local kb = H.garbageMadeBy(function() F.Over(f) end, 500)
+    T.truthy(kb < 1, string.format("500 checks made %.2f KB", kb))
+end)

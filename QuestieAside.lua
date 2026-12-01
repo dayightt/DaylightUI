@@ -91,18 +91,31 @@ end
 -- Questie draws new map icons from a queue, 24 every 0.2 s, so a quest with
 -- hundreds of spawns spreads over the map for seconds. That used to happen
 -- once at login; with untracked quests hidden it happens on every track.
--- For a short while after a watch change, work the queue every frame instead.
-QA.HURRY_FOR, QA.HURRY_PER_FRAME = 2, 4
+-- For a short while after a watch change, work the queue HURRY_PER_FRAME times
+-- a frame instead. A frame that has spent HURRY_MS on it leaves the rest of its
+-- turns to the next frames, so a long queue never makes one frame stutter; the
+-- turns still all come, just spread out.
+QA.HURRY_FOR, QA.HURRY_PER_FRAME, QA.HURRY_MS = 2, 4, 2
 local hurry, hurryUntil
+local owed = 0 -- turns at the queue not taken yet
 
 local function hurryTick()
     local M = module("QuestieMap")
-    if not M or type(M.ProcessQueue) ~= "function" or GetTime() > hurryUntil then
+    local now = GetTime()
+    if now <= hurryUntil then owed = owed + QA.HURRY_PER_FRAME end
+    if not M or type(M.ProcessQueue) ~= "function" or owed <= 0 then
+        owed = 0
         hurry:SetScript("OnUpdate", nil)
         return
     end
-    for _ = 1, QA.HURRY_PER_FRAME do M.ProcessQueue() end
+    local start = debugprofilestop()
+    repeat
+        owed = owed - 1
+        M.ProcessQueue()
+    until owed <= 0 or debugprofilestop() - start >= QA.HURRY_MS
 end
+
+local function onHurry() DUI.SafeCall(hurryTick) end
 
 function QA.Hurry()
     local q = _G.Questie
@@ -112,7 +125,7 @@ function QA.Hurry()
     hurry = hurry or CreateFrame("Frame")
     QA.hurryFrame = hurry
     hurryUntil = GetTime() + QA.HURRY_FOR
-    hurry:SetScript("OnUpdate", function() DUI.SafeCall(hurryTick) end)
+    hurry:SetScript("OnUpdate", onHurry)
 end
 
 DUI.RegisterEvent("QUEST_WATCH_LIST_CHANGED", function(_, _, added)

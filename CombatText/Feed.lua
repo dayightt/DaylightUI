@@ -99,11 +99,25 @@ end
 
 -- UNIT_COMBAT gives a hit's school and the combat text gives its amount, in
 -- either order within the same frame. These hold whichever half came first.
+-- Their entries are reused, so a hit makes no table.
 local waitingLines, waitingSchools = {}, {}
+local spareWaits = {}
+
+local function done(w)
+    w.line, w.mask = nil, nil
+    spareWaits[#spareWaits + 1] = w
+end
 
 local function fresh(list)
     local now = GetTime()
-    while list[1] and list[1].at ~= now do table.remove(list, 1) end
+    while list[1] and list[1].at ~= now do done(table.remove(list, 1)) end
+end
+
+local function wait(list, at, line, mask)
+    fresh(list)   -- drop halves whose match never came, or they pile up
+    local w = table.remove(spareWaits) or {}
+    w.at, w.line, w.mask = at, line, mask
+    list[#list + 1] = w
 end
 
 local function paintSchool(line, mask)
@@ -112,6 +126,7 @@ local function paintSchool(line, mask)
         line.fs:SetTextColor(c[1], c[2], c[3])
         line.tick:SetVertexColor(c[1], c[2], c[3], 0.85)
         line.flare:SetVertexColor(c[1], c[2], c[3])
+        if line.ruled then CT.PaintRule(line, c[1], c[2], c[3]) end
     end
 end
 
@@ -259,16 +274,24 @@ local function onEvent(_, event, a1, a2, a3, a4, a5)
         if line and kind == "spell" and CT.Get("schoolColors") ~= false then
             fresh(waitingSchools)
             local s = table.remove(waitingSchools, 1)
-            if s then paintSchool(line, s.mask)
-            else waitingLines[#waitingLines + 1] = { at = GetTime(), line = line } end
+            if s then
+                paintSchool(line, s.mask)
+                done(s)
+            else
+                wait(waitingLines, GetTime(), line, nil)
+            end
         end
     elseif event == "UNIT_COMBAT" then
         -- unit, action, flag, amount, school. Action and school stay plain.
         if a2 ~= "WOUND" or not plain(a5) or a5 == 1 then return end
         fresh(waitingLines)
         local l = table.remove(waitingLines, 1)
-        if l then paintSchool(l.line, a5)
-        else waitingSchools[#waitingSchools + 1] = { at = GetTime(), mask = a5 } end
+        if l then
+            paintSchool(l.line, a5)
+            done(l)
+        else
+            wait(waitingSchools, GetTime(), nil, a5)
+        end
     elseif event == "PLAYER_REGEN_DISABLED" then
         CT.Show(stage, "ENTERING_COMBAT")
     elseif event == "PLAYER_REGEN_ENABLED" then

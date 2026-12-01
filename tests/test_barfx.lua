@@ -705,3 +705,62 @@ T.test("an empty rage bar angled at both ends shows nothing of its end light", f
     end
     T.truthy(found > 0, "Embers' lights are there")
 end)
+
+-- Counts Lua instructions (every 10th) over five runs of fn.
+local function workOf(fn)
+    if jit then jit.off(); jit.flush() end
+    local ran = 0
+    debug.sethook(function() ran = ran + 1 end, "", 10)
+    for _ = 1, 5 do fn() end
+    debug.sethook()
+    if jit then jit.on() end
+    return ran * 10 / 5
+end
+
+T.test("a hit kicks only the bars of the unit it landed on, and costs nothing for a unit with none", function()
+    local DUI = stub.Load({})
+    local Style = DUI.Style
+    local function hit(unit) stub.FireEvent("UNIT_COMBAT", unit, "WOUND", "", stub.Secret(50), 1) end
+    local base = workOf(function() hit("party1") end)
+    local cfg = { style = "tide", react = true }
+    local read = DUI.BarFx.Reader(function() return cfg end)
+    local bars = {}
+    for i = 1, 40 do
+        local bar = Style.Bar(UIParent)
+        bar:SetSize(80, 20)
+        DUI.Gradients.PaintUnit(bar, "player")
+        DUI.BarFx.Track(bar, "health", "raid", "raid" .. i, nil, read)
+        bars[i] = bar
+    end
+    local kicked = {}
+    local realKick = DUI.BarFx.Kick
+    DUI.BarFx.Kick = function(bar, dir)
+        kicked[#kicked + 1] = bar
+        return realKick(bar, dir)
+    end
+    hit("raid7")
+    T.eq(#kicked, 1, "one bar shows raid7")
+    T.truthy(kicked[1] == bars[7])
+    kicked = {}
+    DUI.BarFx.SetUnit(bars[7], "raid8")
+    hit("raid7")
+    T.eq(#kicked, 0, "the bar moved on to another unit")
+    hit("raid8")
+    T.eq(#kicked, 2, "and now reacts to that one's hits")
+    kicked = {}
+    local work = workOf(function() hit("party1") end)
+    T.truthy(work - base < 150, string.format("a hit on a unit with no bar: %d instructions over the bare event, 40 bars tracked", work - base))
+    cfg.style = "flow"
+    for _, bar in ipairs(bars) do DUI.BarFx.Apply(bar) end
+    hit("raid8")
+    T.eq(#kicked, 0, "Flow doesn't react to hits")
+    cfg.style = "tide"
+    DUI.BarFx.Apply(bars[3])
+    hit("raid3")
+    T.eq(#kicked, 1, "a bar put back in Tide reacts again")
+    DUI.BarFx.Track(bars[3], "power", "raid", "raid3", nil, read)
+    kicked = {}
+    hit("raid3")
+    T.eq(#kicked, 0, "a power bar never reacts")
+    DUI.BarFx.Kick = realKick
+end)
