@@ -20,6 +20,7 @@ DUI.PatchNotes = {
         { "Target frame", "A sharper horned helm on the elite and rare crest, shown when portraits are off" },
         { "Cooldown Manager", "Rename a layout right in the layout editor, and name a layout as you import it" },
     }, fixed = {
+        { "Unit frames", "The target and target-of-target portraits no longer show the wrong face, like your focus or yourself, during fights" },
         { "Social", "Adding someone as a friend or changing your status from a right-click menu in the Social window no longer fails with \"Interface action failed because of an AddOn\"" },
         { "Info panel", "The experience and reputation bar details no longer open off the edge of the screen when the bar sits near an edge" },
         { "Loot rolls", "A dimmed roll button, like Need on an item for another class, now tells you why when you point at it, as the game's own does" },

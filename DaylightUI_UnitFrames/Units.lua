@@ -584,6 +584,20 @@ local function registerEvents()
         for _, b in ipairs(ns.RaidPets.buttons) do one(b) end
         for _, b in ipairs(ns.Arena.buttons) do one(b) end
     end)
+    -- The client redrew its portrait images, and a face drawn before can now
+    -- show someone else (your own, the focus's), or be the blank one handed
+    -- out before a new unit's art was ready. The game's own frames draw every
+    -- portrait again on this event, so every shown frame and tile does too.
+    DUI.RegisterEvent("PORTRAITS_UPDATED", function()
+        local function one(f)
+            if not f:IsShown() then return end
+            if f.test or (type(f.unitToken) == "string" and UnitExists(f.unitToken)) then UF.UpdatePortrait(f) end
+        end
+        for _, f in pairs(ns.frames) do one(f) end
+        for _, b in ns.Group.Buttons() do one(b) end
+        for _, b in ipairs(ns.Arena.buttons) do one(b) end
+        for _, b in ipairs(ns.PartyTargets.buttons) do one(b) end
+    end)
     DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
         UF.UpdateAll(ns.frames.target, true)
         UF.UpdateAll(ns.frames.targettarget, true)

@@ -2222,6 +2222,44 @@ T.test("target of target, focus target and pet: a portrait when picked, off by d
     T.truthy(tot.__hitRect[1] < 0 or tot.__hitRect[2] < 0, "the ring is clickable")
 end)
 
+-- Mid-fight the target and target of target showed the focus's face (a tank)
+-- or the player's own. The client redraws its portrait images and says so
+-- with PORTRAITS_UPDATED; a face not drawn again keeps what it left behind.
+T.test("in a fight, every frame draws its own face again when the client redraws portraits", function()
+    local TANK, HEAL, OGRE = "Player-1-TANK", "Player-1-HEAL", "Creature-0-OGRE"
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+        stub.units.focus = { name = "Tanky", guid = TANK, isPlayer = true, class = "WARRIOR", reaction = 5, health = 5, maxHealth = 10 }
+        stub.units.target = { name = "Ogre", guid = OGRE, isPlayer = false, reaction = 2, health = 5, maxHealth = 10 }
+        stub.units.targettarget = { name = "Healy", guid = HEAL, isPlayer = true, class = "PRIEST", reaction = 5, health = 5, maxHealth = 10 }
+    end)
+    -- The target keeps its default (an NPC's face); the others show faces too.
+    DUI:Set("UnitFrames", "focus.portrait", "2d")
+    DUI:Set("UnitFrames", "targettarget.portrait", "2d")
+    stub.RunTimers()
+    local target, tot, focus = ns.frames.target, ns.frames.targettarget, ns.frames.focus
+    stub.EnterCombat()
+    -- Out of order, as a fight sends them.
+    stub.FireEvent("UNIT_TARGET", "target")
+    stub.FireEvent("PLAYER_FOCUS_CHANGED")
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    stub.FireEvent("UNIT_PORTRAIT_UPDATE", "focus")
+    stub.FireEvent("UNIT_PORTRAIT_UPDATE", "player")
+    for _, f in ipairs({ target, tot, focus }) do T.truthy(f:IsShown() and f.portrait:IsShown(), f.unitToken .. " shows a portrait") end
+    local function own(why)
+        T.eq(target.portrait.icon.__portraitWho, OGRE, "the target's face " .. why)
+        T.eq(tot.portrait.icon.__portraitWho, HEAL, "the target of target's face " .. why)
+        T.eq(focus.portrait.icon.__portraitWho, TANK, "the focus's face " .. why)
+    end
+    own("after the swaps")
+    for _, who in ipairs({ TANK, stub.PLAYER_GUID }) do
+        stub.PortraitsReused(who)
+        stub.FireEvent("PORTRAITS_UPDATED")
+        own("once the client redrew portraits")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- At a UI scale like 0.71 on a 1080-line screen, the ring's middle sat half a
 -- pixel off and its picture an odd number of pixels wide at some Portrait
 -- sizes (100, 105, 110 %), so one side drew a pixel wider than the other.

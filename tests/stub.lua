@@ -3336,9 +3336,22 @@ _G.C_AddOns = {
 }
 -- Refuses a secret unit, as the game's docs say. The third argument leaves
 -- the round mask off (a square face).
+-- __portraitWho is whose face it now shows (the unit's GUID at the time).
 _G.SetPortraitTexture = function(tex, unit, square)
     if issecretvalue and issecretvalue(unit) then error("SetPortraitTexture: secret argument") end
     tex.__portraitUnit, tex.__portraitSquare = unit, square == true
+    tex.__portraitWho = UnitGUID(unit)
+    stub.portraitTextures = stub.portraitTextures or setmetatable({}, { __mode = "k" })
+    stub.portraitTextures[tex] = true
+end
+-- The client redraws its portrait images and sends PORTRAITS_UPDATED so every
+-- face gets drawn again (the game's unit frames, inspect window and character
+-- button all do). A texture that isn't drawn again keeps showing whatever the
+-- client left behind it: players saw the focus's or their own face on the
+-- target. stub.PortraitsReused(guid) puts that face on every drawn texture;
+-- the test then fires PORTRAITS_UPDATED itself.
+function stub.PortraitsReused(guid)
+    for tex in pairs(stub.portraitTextures or {}) do tex.__portraitWho = guid end
 end
 _G.UnitIsUnit = function(a, b)
     local x, y = U(a), U(b)
