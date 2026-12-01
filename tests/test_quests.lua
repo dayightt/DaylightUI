@@ -1973,10 +1973,12 @@ local function click(Tr, key, button)
     f:GetScript("OnClick")(f, button or "LeftButton")
 end
 
-T.test("quests clicks: a click opens the map to the quest and pings it", function()
+-- Not pinged: a ping asked from addon code leaves the game's ping pin tainted, and
+-- later map refreshes in a fight were blocked (SetPassThroughButtons).
+T.test("quests clicks: a click opens the map to the quest, never pinging its pin", function()
     local Tr = tracker({ quests = { STEW } })
     click(Tr, "quest:1")
-    T.deq(QW.Calls("map"), { 52 }); T.deq(QW.Calls("ping"), { 1 })
+    T.deq(QW.Calls("map"), { 52 }); T.deq(QW.Calls("ping"), {})
 end)
 
 T.test("quests clicks: not in combat; the game's error line says so", function()
