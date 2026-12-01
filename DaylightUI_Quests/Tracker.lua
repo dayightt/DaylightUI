@@ -204,8 +204,9 @@ function Tracker.Shown(id)
 end
 
 -- Same thing as a list, in tracker order.
-function Tracker.ShownIDs()
-    local out = {}
+-- out: a table to fill instead of a new one (the arrow asks every second).
+function Tracker.ShownIDs(out)
+    if out then wipe(out) else out = {} end
     for _, b in ipairs(shown) do
         if b.kind == "quest" and inTracker[b.quest.id] then out[#out + 1] = b.quest.id end
     end
@@ -272,7 +273,15 @@ function Tracker.HoverDim(f)
             -- Always tweened, even to where it is: moving from one quest to the next
             -- leaves an undim running on the dim ones, and this replaces it.
             local to = (on and fr ~= f) and Tracker.DIM or 1
-            M.Tween("quests:dim:" .. key, fr.dim or 1, to, M.FAST, function(a) ns.Rows.Dim(fr, a) end)
+            -- Every hover runs this for every row: each frame keeps its tween key
+            -- and step, made again only when it shows another block.
+            if fr.dimFor ~= key then fr.dimFor, fr.dimKey = key, "quests:dim:" .. key end
+            local step = fr.dimStep
+            if not step then
+                step = function(a) ns.Rows.Dim(fr, a) end
+                fr.dimStep = step
+            end
+            M.Tween(fr.dimKey, fr.dim or 1, to, M.FAST, step)
         end
     end
 end
@@ -521,7 +530,10 @@ function Tracker.Render(animate, ifChanged)
     if not Tracker.zoneDrag then Tracker.NoteProgress(snap) end
     local blocks, height, readyIDs = ns.Layout.Build(snap, Tracker.Options(), Tracker.Measure)
     if ifChanged and not Tracker.held and ns.Layout.Same(shown, blocks) then
-        Tracker.reasons = { enter = {}, leave = {}, far = {}, fold = false }
+        -- Nothing new to show (most log updates): the reasons are cleared in place.
+        local r = Tracker.reasons
+        wipe(r.enter); wipe(r.leave); wipe(r.far)
+        r.fold = false
         return
     end
     local look = Tracker.Look()

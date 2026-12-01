@@ -235,7 +235,10 @@ function XP.Build(frame)
             if e == "UPDATE_FACTION" or e == "PLAYER_ENTERING_WORLD" then XP.RepGain(e == "UPDATE_FACTION") end
         end)
     end
-    for _, e in ipairs({ "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "PLAYER_ENTERING_WORLD" }) do
+    -- The log update comes many times a second while questing and fighting:
+    -- counted once a frame.
+    DUI.RegisterEvent("QUEST_LOG_UPDATE", DUI.Soon(function() XP.CountBanked() end))
+    for _, e in ipairs({ "QUEST_TURNED_IN", "PLAYER_ENTERING_WORLD" }) do
         DUI.RegisterEvent(e, XP.CountBanked)
     end
     ns.XPSource.Build()

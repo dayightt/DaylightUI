@@ -37,8 +37,37 @@ function Rows.PlaceWash(f, b)
     local bottom
     if last then
         local l = f.lines[last.key]
-        local sh = l and l.label and l.label.GetStringHeight and l.label:GetStringHeight()
-        if type(sh) == "number" and not DUI.IsSecret(sh) and sh > 0 then bottom = last.y + sh else bottom = last.y + (last.h or 0) end
+        local label = l and l.label
+        -- Painted on every render: the same last line, text, width and font as the
+        -- last measured one leave the wash where it is, without measuring again.
+        local text, w, font, size, flags
+        if label and label.GetText then
+            text, w = label:GetText(), label:GetWidth()
+            font, size, flags = label:GetFont()
+            if DUI.IsSecret(text) or DUI.IsSecret(w) then text = nil end
+        end
+        local was = f.washAt
+        if text and was and was.label == label and was.text == text and was.w == w and was.font == font
+            and was.size == size and was.flags == flags and was.gap == gap and was.y == last.y then
+            return
+        end
+        local sh = label and label.GetStringHeight and label:GetStringHeight()
+        if type(sh) == "number" and not DUI.IsSecret(sh) and sh > 0 then
+            bottom = last.y + sh
+            if text then
+                was = was or {}
+                f.washAt = was
+                was.label, was.text, was.w, was.font, was.size, was.flags = label, text, w, font, size, flags
+                was.gap, was.y = gap, last.y
+            else
+                f.washAt = nil
+            end
+        else
+            bottom = last.y + (last.h or 0)
+            f.washAt = nil
+        end
+    else
+        f.washAt = nil
     end
     f.hi:ClearAllPoints()
     -- Above, half the gap to the quest before it.
@@ -514,9 +543,11 @@ local function paintBlock(f, b, look, opts, events)
     end
 end
 
+-- What a paint reports (events.ready), one table reused: callers read it at once.
+local NO_OPTS, events = {}, {}
 function Rows.Paint(f, b, look, opts)
-    opts = opts or {}
-    local events = {}
+    opts = opts or NO_OPTS
+    events.ready = nil
     f.key, f.block = b.key, b
     f:SetHeight(math.max(1, b.h))
     if b.kind == "header" then paintHeader(f, b, look)

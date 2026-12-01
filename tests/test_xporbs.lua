@@ -536,3 +536,21 @@ T.test("xp orbs api: a plugin's own burst flies to the bar and changes nothing",
     T.eq(me.ShowXPOrbs(300, 500, 99) and #Orbs.bursts[1].orbs, 30, "at most 30")
     T.eq(me.ShowXPOrbs("x", 500), false, "a spot is two numbers")
 end)
+
+-- While a mob stays under the cursor it's sampled ten times a second: its one
+-- table is kept up to date rather than a new one made each time.
+T.test("xp orbs: the same mob sampled again keeps its table, with the new spot", function()
+    local _, Src = login()
+    hover("nameplate1", "Creature-1", "Defias Pillager", 700, 600)
+    local first = Src.samples["Creature-1"]
+    T.truthy(first, "sampled")
+    stub.Advance(0.1)
+    hover("nameplate1", "Creature-1", "Defias Pillager", 710, 590)
+    T.eq(Src.samples["Creature-1"], first, "the same table")
+    T.near(first.x, 710, 0.01, "at the new spot")
+    T.near(first.y, 590, 0.01)
+    died("Creature-1")
+    line(KILL:format("Defias Pillager", 240))
+    local got = take(Src, 240)
+    T.near(got.src.x, 710, 0.01, "the burst starts from the latest spot")
+end)

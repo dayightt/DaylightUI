@@ -4400,7 +4400,7 @@ function stub.BagReads()
 end
 
 -- Globals Reset clears (the addon under test and its saved variables). Another addon that copies this file changes the list.
-stub.RESET_GLOBALS = { "DaylightUIDB", "DaylightUIAuctionDB", "DaylightUI", "SLASH_DAYLIGHTUI1" }
+stub.RESET_GLOBALS = { "DaylightUIDB", "DaylightUIAuctionDB", "DaylightUI", "SLASH_DAYLIGHTUI1", "UnitPosition" }
 -- stub.feelOwner is the table whose .Win.Feel FinishFade settles (nil = DaylightUI).
 stub.feelOwner = nil
 -- loadFiles(dir, files, addonName, ns, after) loads an addon's files like the client (defined below).
