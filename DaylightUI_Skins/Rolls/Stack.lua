@@ -27,8 +27,12 @@ function RollStack.On()
     return DUI:Get("Skins", "rolls.enabled") ~= false
 end
 
--- Every rolls setting, defaults filled in.
+-- Every rolls setting, defaults filled in. Read once and kept: the stack asks
+-- for them every frame while a roll shows. Any setting change or repaint drops
+-- the copy, and with it every card's filled look (RollStack.Forget).
+local settings
 function RollStack.Settings()
+    if settings then return settings end
     local out = {}
     local defaults = ns.DEFAULTS.rolls or {}
     for key, value in pairs(defaults) do
@@ -36,6 +40,7 @@ function RollStack.Settings()
         if v == nil then v = value end
         out[key] = v
     end
+    settings = out
     return out
 end
 
@@ -109,16 +114,32 @@ RollStack.brackets = {}
 
 local function now() return GetTime() end
 
+-- Rolls whose cards must be filled again on the next layout: a roll's own
+-- change marks only it; anything else (a new roll or one leaving, which moves
+-- the twins' numbers, a hover, a setting, a repaint) marks them all.
+local changed = {}
+local everything = true
+
+function RollStack.Forget()
+    settings = nil
+    everything = true
+end
+DUI.On("SettingChanged", RollStack.Forget)
+DUI.On("StyleChanged", RollStack.Forget)
+DUI.On("NamesChanged", RollStack.Forget)
+
 local function fighting() return InCombatLockdown and InCombatLockdown() == true end
+
+local function byAge(a, b)
+    if a.start ~= b.start then return a.start < b.start end
+    return a.rollID < b.rollID
+end
 
 -- Every held roll, oldest first, with copies of one item next to each other.
 local function all()
     local list = {}
     for _, d in pairs(Data.drops) do list[#list + 1] = d end
-    table.sort(list, function(a, b)
-        if a.start ~= b.start then return a.start < b.start end
-        return a.rollID < b.rollID
-    end)
+    table.sort(list, byAge)
     if RollStack.Settings().twins == false then return list end
     local out, placed = {}, {}
     for _, d in ipairs(list) do
@@ -178,9 +199,11 @@ local function hoverOnly(s)
 end
 
 -- The one list shown on compact cards: the card under the mouse, else the
--- roll just finished, else the only roll.
-local function openCompact()
-    local shown, s = RollStack.Shown(), RollStack.Settings()
+-- roll just finished, else the only roll. A layout pass hands in the list it
+-- already has.
+local function openCompact(shown)
+    shown = shown or RollStack.Shown()
+    local s = RollStack.Settings()
     for _, d in ipairs(shown) do if hovered(d) then return d end end
     if hoverOnly(s) then return nil end
     local newest
@@ -194,7 +217,7 @@ local function openCompact()
 end
 
 -- Whether a roll's group list shows.
-local function listOpen(drop, mode)
+local function listOpen(drop, mode, shown)
     local s = RollStack.Settings()
     -- Until you've picked, a roll stays small: the list comes after your roll.
     if s.list == "off" or not (drop.mine or drop.done or drop.watch) then return false end
@@ -202,7 +225,7 @@ local function listOpen(drop, mode)
     if chosen[drop.rollID] ~= nil then return chosen[drop.rollID] end
     if hoverOnly(s) then return hovered(drop) end
     if mode == "full" then return true end
-    return openCompact() == drop
+    return openCompact(shown) == drop
 end
 
 function RollStack.Open()
@@ -290,6 +313,7 @@ local function leave(rollID, atOnce)
     cards[rollID] = nil
     card.leaving = true
     card.drop = nil
+    card.filled = nil
     -- Waiting for room is not leaving: the roll keeps the list state its
     -- player clicked for it.
     if not atOnce then chosen[rollID] = nil end
@@ -427,6 +451,19 @@ local function needed(s)
     return h + Style.SIZE.small + gap
 end
 
+-- Fills a card unless it already shows this roll, unchanged, in this look.
+local function fill(card, d, mode, open, s)
+    local f = card.filled
+    if f and not everything and not changed[d.rollID] and f.drop == d and f.mode == mode
+        and f.open == open and f.settings == s then
+        return
+    end
+    f = f or {}
+    f.drop, f.mode, f.open, f.settings = d, mode, open, s
+    card.filled = f
+    Card.Fill(card, d, { mode = mode, open = open, settings = s })
+end
+
 -- Keeps the stack on screen: lists fold first (the one under the mouse keeps
 -- its own), then rolls past what fits wait their turn, the ones you've picked
 -- or that are over first. A roll waiting on your pick keeps its place.
@@ -436,7 +473,7 @@ function fit(shown, s, keep)
     for i, card in ipairs(order) do
         local d = shown[i]
         if card.look and card.look.open and not hovered(d) then
-            Card.Fill(card, d, { mode = "compact", open = false, settings = s })
+            fill(card, d, "compact", false, s)
         end
     end
     while #order > 1 and needed(s) > room do
@@ -456,8 +493,23 @@ end
 -- change places glide there, leaving ones fade.
 local layout
 function RollStack.Layout()
+    everything = true
+    RollStack.Relayout()
+end
+
+-- One roll changed: its card is filled again, the others only move if they must.
+function RollStack.Changed(rollID, what)
+    if rollID == nil or what == "start" or what == "gone" then everything = true
+    else changed[rollID] = true end
+    RollStack.Relayout()
+end
+
+function RollStack.Relayout()
     if RollStack.broken or not RollStack.frame then return end
-    if not DUI.SafeCall(layout) then RollStack.GiveBack() end
+    local ok = DUI.SafeCall(layout)
+    everything = false
+    wipe(changed)
+    if not ok then RollStack.GiveBack() end
 end
 
 layout = function()
@@ -476,7 +528,7 @@ layout = function()
         local card, new = cardFor(d)
         order[i] = card
         card:SetWidth(s.width or 300)
-        Card.Fill(card, d, { mode = mode, open = listOpen(d, mode), settings = s })
+        fill(card, d, mode, listOpen(d, mode, shown), s)
         card.isNew = new
     end
     shown = fit(shown, s, keep)
@@ -565,6 +617,7 @@ end
 
 -- After a setting changes or the look repaints.
 function RollStack.Refresh()
+    RollStack.Forget()
     if RollStack.frame then RollStack.Layout() end
 end
 
@@ -582,7 +635,7 @@ function RollStack.Apply()
     end
     makeFrame()
     -- Every change shows at once: picks and the winner never wait.
-    DUI.On("RollChanged", function() RollStack.Layout() end)
+    DUI.On("RollChanged", RollStack.Changed)
     DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function()
         Data.Rebuild(now())
         RollStack.Layout()

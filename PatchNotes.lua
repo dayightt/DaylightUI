@@ -15,6 +15,8 @@ DUI.PatchNotes = {
         { "Options", "Unit frames, cast bars, Cooldown Manager bars and the quest tracker can be up to 600 wide (was 400)" },
         { "Quests", "If another addon brings the game's quest tracker back or hides Daylight UI's, it's put right, or a chat line names the addon" },
     }, fixed = {
+        { "Everywhere", "Less stuttering: pulling, casting, hovering buttons and tooltips, looting, questing and standing in town make much less work for the game" },
+        { "Combat text", "A spell crit's underline takes its school's color, like the number above it" },
         { "Group finder", "Players listed alone no longer show a damage icon by their name when they listed as something else" },
         { "Auction House", "Tooltip prices no longer go back to an older price when a full scan ends after you checked an item on Buy or Sell" },
         { "Auction House", "My auctions names a sold item no longer in your bags and shows its icon, instead of \"Item 1234\" and an empty square" },

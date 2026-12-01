@@ -124,15 +124,24 @@ end
 
 -- One chat line, read: { kind, pick, who, self, link, roll, historyID, offSpec },
 -- or nil for a secret line (the client's chat lockdown) or any other line.
+-- Every loot line is tried against every pattern, so the captures go into one
+-- reused table instead of a new one per pattern.
+local caps, ncaps = {}, 0
+local function take(...)
+    ncaps = select("#", ...)
+    for i = 1, ncaps do caps[i] = select(i, ...) end
+    return (...)
+end
+
 function RollChat.Parse(text)
     if issecretvalue and issecretvalue(text) then return nil end
     if type(text) ~= "string" then return nil end
     for _, b in ipairs(built) do
-        local caps = { text:match(b.pattern) }
-        if caps[1] ~= nil then
+        if take(text:match(b.pattern)) ~= nil then
             local form = b.form
             local line = { kind = form.kind, pick = form.pick, self = form.self or nil, offSpec = form.offSpec or nil }
-            for c, value in ipairs(caps) do
+            for c = 1, ncaps do
+                local value = caps[c]
                 local role = form.args[b.slots[c]]
                 if role == "id" then line.historyID = tonumber(value)
                 elseif role == "roll" then line.roll = tonumber(value)

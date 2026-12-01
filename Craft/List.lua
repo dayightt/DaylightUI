@@ -476,10 +476,19 @@ function List.Build(pane)
     Style.InkText(pane.note, "LABEL")   -- empty-list text
     pane.note:Hide()
     List.LayoutChips(pane)
-    for _, e in ipairs(List.EVENTS) do
-        -- Item info arrives (GET_ITEM_INFO_RECEIVED fires for any item, often many in a row):
-        -- read once things settle.
-        DUI.RegisterEvent(e, function(event) List.Soon(event == "GET_ITEM_INFO_RECEIVED" and List.ITEM_WAIT or 0) end)
+    for _, e in ipairs(List.EVENTS) do DUI.RegisterEvent(e, List.OnEvent) end
+end
+
+-- Item info arrives (GET_ITEM_INFO_RECEIVED fires for any item, often many in a row):
+-- read once things settle, and only while the list still waits for an item. Bags
+-- moving only change counts.
+function List.OnEvent(event)
+    if event == "GET_ITEM_INFO_RECEIVED" then
+        if ns.Data.unloaded then List.Soon(List.ITEM_WAIT) end
+    elseif event == "BAG_UPDATE_DELAYED" then
+        List.Soon(0, true)
+    else
+        List.Soon(0)
     end
 end
 
@@ -548,6 +557,8 @@ function List.Fill(pane)
         List.slot, List.inSlot = nil, nil
         List.slots = ns.Data.Slots()
     end
+    List.whole = nil
+    ns.Data.unloaded = false
     List.data = ns.Data.Read()
     if List.slot then List.inSlot = ns.Data.Filtered() end
     paintSlot(pane)
@@ -558,9 +569,12 @@ end
 -- List events come in bursts (a craft touches bags, the list and skill). Re-read the
 -- next frame (or `wait` s later for item info), only while shown, keeping the scroll.
 -- One read covers the burst: a sooner request replaces a later pending one.
-function List.Soon(wait)
+-- `counts`: only the bags moved, so the counts are read again in place, and nothing
+-- is redrawn when none changed. Any other request in the burst reads everything.
+function List.Soon(wait, counts)
     local pane = List.pane
     if not (pane and pane:IsVisible()) then return end
+    if not counts then List.whole = true end
     wait = wait or 0
     local at = GetTime() + wait
     if List.pending and List.pending <= at then return end
@@ -569,8 +583,15 @@ function List.Soon(wait)
         if List.pending ~= at then return end
         List.pending = nil
         if not pane:IsVisible() or ns.Data.Changing() then return end
-        List.data = ns.Data.Read()
-        if List.slot then List.inSlot = ns.Data.Filtered() end
+        local whole = List.whole or not List.data
+        List.whole = nil
+        if whole then
+            ns.Data.unloaded = false
+            List.data = ns.Data.Read()
+            if List.slot then List.inSlot = ns.Data.Filtered() end
+        elseif not ns.Data.Recount(List.data) then
+            return
+        end
         List.Render(pane, true)
         if ns.Window then ns.Window.Refreshed() end
     end)

@@ -828,6 +828,9 @@ function Npc.OnEvent(_, event, ...)
         end
     elseif S.mode == "merchant" then
         -- Money, bags, durability or stock changed: refresh shelf and footer, once per frame.
+        -- Item info only while something on the shelf still loads, and trainer or quest
+        -- reward events never touch the shelf.
+        if Npc.SHOP_QUIET[event] or (event == "GET_ITEM_INFO_RECEIVED" and not ns.Shop.pending) then return end
         if event == "PLAYER_MONEY" then ns.Shop.RollMoney() end
         if event == "BAG_UPDATE_DELAYED" or event == "BAG_SLOT_FLAGS_UPDATED" then ns.Shop.BagsChanged() end
         if not Npc.shopSoon then
@@ -849,6 +852,9 @@ function Npc.OnEvent(_, event, ...)
         if again then Npc.RefillSoon() end
     end
 end
+
+-- Events that reach a merchant's page but change nothing on it.
+Npc.SHOP_QUIET = { QUEST_ITEM_UPDATE = true, TRAINER_UPDATE = true, TRAINER_SERVICE_INFO_NAME_UPDATE = true }
 
 function Npc.RefillSoon()
     if S.mode and Win.IsOpen(cur()) and not Npc.talkSoon then

@@ -1313,7 +1313,15 @@ end
 -- slots whose combined count changed or whose fill is stale get refilled;
 -- otherwise every slot does.
 local countBefore = {}
+local relayout
 function Window.Relayout(f, synced, moved)
+    -- Each slot is read from the game once for the whole layout (Items.HoldInfo).
+    ns.Items.HoldInfo(true)
+    relayout(f, synced, moved)
+    ns.Items.HoldInfo(false)
+end
+
+relayout = function(f, synced, moved)
     if not f or not ns.module then return end
     if f.sorting then
         -- A cleanup is moving things: its end lays everything out (Window.EndSort).
@@ -1581,8 +1589,9 @@ local function registerEvents()
     -- Refill every slot once on the next frame (one fill, not one per event).
     local fillAll = soon(ns.FillAll)
     DUI.RegisterEvent("EQUIPMENT_SETS_CHANGED", fillAll)
-    -- Level up: usability is re-checked during that one fill.
-    DUI.RegisterEvent("PLAYER_LEVEL_UP", function() ns.Items.ForgetUsable(); fillAll() end)
+    -- Level up: usability is re-checked during that one fill (a level only makes
+    -- red items usable, so only those are read again).
+    DUI.RegisterEvent("PLAYER_LEVEL_UP", function() ns.Items.ForgetUsable("red"); fillAll() end)
     DUI.RegisterEvent("INVENTORY_SEARCH_UPDATE", fillAll)
     DUI.RegisterEvent("BAG_NEW_ITEMS_UPDATED", soon(Window.NewFlagsChanged))
     -- A slot's quest mark (GetContainerItemQuestInfo: a quest item, or a quest it
@@ -1593,10 +1602,15 @@ local function registerEvents()
     DUI.RegisterEvent("QUEST_REMOVED", fillAll)
     -- Usability changed (skill up, recipe learned): re-check the red tint without a
     -- fill, since weapon skills go up often in combat.
+    -- A skill point only turns red items usable, so only those are read again
+    -- (each is a tooltip read, and crafting raises a skill on every make);
+    -- an unlearned profession reads everything again.
     local recheck = soon(ns.RecheckUnusable)
-    for _, event in ipairs({ "SKILL_LINES_CHANGED", "NEW_RECIPE_LEARNED" }) do
-        DUI.RegisterEvent(event, function() ns.Items.ForgetUsable(); recheck() end)
-    end
+    DUI.RegisterEvent("SKILL_LINES_CHANGED", function()
+        ns.Items.ForgetUsable(not ns.Items.SkillsLost() and "red" or nil)
+        recheck()
+    end)
+    DUI.RegisterEvent("NEW_RECIPE_LEARNED", function() ns.Items.ForgetUsable("recipes"); recheck() end)
     DUI.RegisterEvent("ITEM_LOCK_CHANGED", function(_, bag, slot)
         if type(slot) ~= "number" then return end
         for _, f in ipairs(ns.windows) do

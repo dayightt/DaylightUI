@@ -896,8 +896,9 @@ end
 -- Assigning
 
 -- Facts about the item in a slot, for grouping.
-function Cat.Facts(bag, slot, info)
-    local f = ns.Search.Facts(bag, slot, info)
+-- into: a table to fill again instead of a new one (Layout.Groups keeps one per slot).
+function Cat.Facts(bag, slot, info, into)
+    local f = ns.Search.Facts(bag, slot, info, nil, into)
     f.itemID = info.itemID
     f.link = info.hyperlink
     f.count = info.stackCount or 1

@@ -2404,13 +2404,19 @@ T.test("bags: categories view, an item whose stack size loads late combines once
         return { IsItemEmpty = function() return false end,
                  ContinueOnItemLoad = function(_, fn) loaded[#loaded + 1] = fn end }
     end }
-    world.maxStack[8] = nil
+    -- Two stacks of an item just looted, its data not loaded yet (once loaded,
+    -- an item's data stays: Daylight UI keeps it per item).
+    world.class[80] = world.class[8]
+    for _, at in ipairs({ { 0, 8 }, { 1, 1 } }) do
+        local it = world.items[at[1]][at[2]]
+        it.itemID, it.hyperlink = 80, "|Hitem:80|h"
+    end
     ns.Relayout()
     ns.FillAll()
     local full, other = B.buttons[1][1], B.buttons[0][8]
     T.truthy(other:IsShown(), "not known to stack yet: shown apart")
     T.truthy(#loaded >= 1, "asked to be told when it loads")
-    world.maxStack[8] = 20
+    world.maxStack[80] = 20
     local now = {}
     for i, fn in ipairs(loaded) do now[i] = fn end
     for _, fn in ipairs(now) do fn() end
