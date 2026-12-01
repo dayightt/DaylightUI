@@ -2151,6 +2151,25 @@ function Style.Slant(frame, side, cut, ref, under)
     if s then Style.LayoutShell(s) else Style.LayoutSlant(frame) end
 end
 
+-- Textures laid over another one (Style.ClipLike): source texture -> { [over] = true },
+-- and each follower's source, so a second ClipLike moves it.
+local likeOf = setmetatable({}, { __mode = "k" })
+local likeSource = setmetatable({}, { __mode = "k" })
+
+-- Takes a texture's clip off a frame, with the masks that clip put on it.
+local function unclip(frame, tex)
+    local sl = slantOf[frame]
+    if not sl then return end
+    for i, had in ipairs(sl.clips) do
+        if had.tex == tex then
+            for _, m in pairs(had.masked or {}) do tex:RemoveMaskTexture(m) end
+            for _, m in pairs(had.stopped or {}) do tex:RemoveMaskTexture(m) end
+            table.remove(sl.clips, i)
+            return
+        end
+    end
+end
+
 -- inset: the line the texture stays inside. until (optional): a deeper line it
 -- stops at, making it a strip between the two (a name, or a function
 -- returning one). only (optional): "left" or "right" for a piece that belongs
@@ -2164,19 +2183,36 @@ function Style.Clip(frame, tex, inset, until_, only)
         sl = { clips = {} }
         slantOf[frame] = sl
     end
+    local found
     for _, had in ipairs(sl.clips) do
         if had.tex == tex then
             had.inset, had.until_, had.only = inset, until_, only
             clipOf[tex] = { frame = frame, clip = had }
-            return
+            found = true
+            break
         end
     end
-    local clip = { tex = tex, inset = inset, until_ = until_, only = only }
-    sl.clips[#sl.clips + 1] = clip
-    clipOf[tex] = { frame = frame, clip = clip }
+    if not found then
+        local clip = { tex = tex, inset = inset, until_ = until_, only = only }
+        sl.clips[#sl.clips + 1] = clip
+        clipOf[tex] = { frame = frame, clip = clip }
+    end
+    -- Textures laid over this one follow it, also when it was clipped only after
+    -- they asked: a fill clipped later (an end turned angled, a bar used again)
+    -- left them square. One moved to another frame leaves the old one, or it
+    -- would wear both frames' masks.
+    local like = likeOf[tex]
+    if like then
+        for over in pairs(like) do
+            local was = clipOf[over]
+            if was and was.frame ~= frame then unclip(was.frame, over) end
+            Style.Clip(frame, over, inset, until_, only)
+        end
+    end
 end
 
 -- Move a texture's clip to other named lines. Pass only the fields that change.
+-- Textures laid over it (Style.ClipLike) move with it.
 function Style.ClipSpan(tex, inset, until_, only)
     local c = clipOf[tex]
     if not c then return end
@@ -2184,16 +2220,25 @@ function Style.ClipSpan(tex, inset, until_, only)
     if inset ~= nil then clip.inset = inset end
     if until_ ~= nil then clip.until_ = until_ end
     if only ~= nil then clip.only = only end
+    for over in pairs(likeOf[tex] or {}) do Style.ClipSpan(over, inset, until_, only) end
     return clip.inset, clip.until_
 end
 
 -- Clips a texture laid over another (a bar's fill) the same way, now and at
--- every layout. Does nothing if tex isn't clipped (yet).
+-- every layout. If tex isn't clipped yet, over takes the clip as soon as tex
+-- does, and follows it from then on.
 function Style.ClipLike(over, tex)
+    local old = likeSource[over]
+    if old and old ~= tex and likeOf[old] then likeOf[old][over] = nil end
+    likeSource[over] = tex
+    likeOf[tex] = likeOf[tex] or setmetatable({}, { __mode = "k" })
+    likeOf[tex][over] = true
     local c = clipOf[tex]
     if not c then return end
     -- Asked again, it follows the fill's clip as it is now (Style.Clip keeps one
     -- entry per texture and frame).
+    local was = clipOf[over]
+    if was and was.frame ~= c.frame then unclip(was.frame, over) end
     Style.Clip(c.frame, over, c.clip.inset, c.clip.until_, c.clip.only)
     Style.LayoutSlant(c.frame)
 end

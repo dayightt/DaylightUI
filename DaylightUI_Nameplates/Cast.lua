@@ -75,11 +75,12 @@ function Cast.Create(p)
     c.target = Style.Text(over, 9, "RIGHT", ns.Plate.MEDIA.fonts.cast)
     c.target:Hide()
     -- The interrupt hit: a flat light on the fill, clipped to the fill's shape (its
-    -- angled moving edge and the bar's end).
+    -- angled moving edge and an angled left end), kept in step as they change.
     c.light = c.bar:CreateTexture(nil, "ARTWORK", nil, 3)
     c.light:SetTexture("Interface\\Buttons\\WHITE8x8")
     c.light:SetBlendMode("ADD")
-    c.light:SetAllPoints(c.bar:GetStatusBarTexture())
+    Style.FollowFill(c.bar, c.light)
+    Style.SameMasks(c.light, c.bar:GetStatusBarTexture())
     -- Toggled through alpha only. A texture's vertex color alpha and SetAlpha are the
     -- same number, so a clear color followed by SetAlpha(1) left every cast bar white.
     c.light:SetAlpha(0)
@@ -253,11 +254,6 @@ function Cast.Layout(p)
     -- The spell name gives way to the target's name. Its width can be secret (the
     -- name is), which is fine to anchor to; nothing reads it back.
     c.text:SetPoint("RIGHT", cfg.castTarget ~= false and c.target or c.time, "LEFT", -3, 0)
-    -- The light uses the fill's angled moving edge too (same mask).
-    local fm = Style.GetFillMask(c.bar)
-    if fm and c.lightMask ~= fm then
-        if DUI.SafeCall(c.light.AddMaskTexture, c.light, fm) then c.lightMask = fm end
-    end
 end
 
 local WHITE = CreateColor(1, 1, 1, 1)

@@ -2747,6 +2747,112 @@ T.test("nameplates: the health bar's left end angles too, either way, live, and 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The lights laid over a fill (threat breathing, the execute range's "Whole bar",
+-- the cast's interrupt hit) wore only the fill's moving-edge mask, so with an
+-- angled left end a square corner of light showed past the border, as an upright
+-- line left of the plate (seen in game while threat breathed).
+local function wearsFillMasks(tex, fill)
+    local has = {}
+    for _, m in ipairs(tex.__masks or {}) do has[m] = true end
+    for _, m in ipairs(fill.__masks or {}) do
+        if not has[m] then return false end
+    end
+    return maskCount(tex) == maskCount(fill)
+end
+
+T.test("nameplates: the lights over a fill are cut like it at an angled left end, turned on live, flipped and off again", function()
+    withExecuteCurves(function()
+        login(function() stub.units.player.class = "WARRIOR" end)
+        local DUI = DaylightUI
+        local real = _G.UnitThreatSituation
+        stub.inGroup = true
+        _G.UnitThreatSituation = function() return 3 end
+        DUI:Set("Nameplates", "execute", "auto")
+        DUI:Set("Nameplates", "executeStyle", "bar")
+        stub.RunTimers()
+        -- Up, breathing and lit before the left end is angled: the worst order, as
+        -- the lights already wear the fill's masks when a new one comes.
+        local p = added("nameplate1")
+        stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+        T.truthy(p.threatLight:IsShown(), "threat breathes on the fill")
+        T.truthy(p.exec.fill and p.exec.fill:IsShown(), "the execute range lights the whole fill")
+        local fill, castFill = p.health:GetStatusBarTexture(), p.cast.bar:GetStatusBarTexture()
+        local lights = { { p.threatLight, fill, "the threat light" }, { p.exec.fill, fill, "the execute light" },
+                         { p.cast.light, castFill, "the cast's interrupt light" } }
+        local function check(n, when)
+            for _, l in ipairs(lights) do
+                T.eq(maskCount(l[2]), n, l[3] .. "'s fill, " .. when)
+                T.truthy(wearsFillMasks(l[1], l[2]), l[3] .. " is cut like its fill, " .. when)
+            end
+        end
+        check(1, "square left end")
+        DUI:Set("Nameplates", "slantLeft", true)
+        stub.RunTimers()
+        check(2, "left end angled")
+        DUI:Set("Nameplates", "slantUnderLeft", true)
+        stub.RunTimers()
+        check(2, "left end flipped")
+        -- A cast interrupted right then flashes inside the bar too.
+        stub.units.player.guid = "Player-1-00000001"
+        stub.units.nameplate1.cast = { name = "Fireball", notInterruptible = false, duration = stub.Duration(2) }
+        stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
+        stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "nameplate1", "Cast-1", 133, "Player-1-00000001", nil)
+        T.truthy(p.cast.light:GetAlpha() > 0, "the hit flashes")
+        check(2, "while the hit flashes")
+        -- Back to straight: no mask is left behind on a light.
+        DUI:Set("Nameplates", "slantLeft", false)
+        DUI:Set("Nameplates", "slantUnderLeft", false)
+        stub.RunTimers()
+        check(1, "square again")
+        DUI:Set("Nameplates", "slantLeft", true)
+        stub.RunTimers()
+        check(2, "angled again")
+        _G.UnitThreatSituation = real
+        stub.inGroup = false
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end)
+
+-- A picked bar texture over the Daylight gradient (the core's grain layer, made
+-- the first time the gradient is painted) copied the fill's clip only if the fill
+-- had one then. On a cast bar painted while its left end was square, turning the
+-- angled left end on later left that layer square, past the border.
+T.test("nameplates: a cast bar's bar texture over the Daylight gradient follows an angled left end turned on later, and off again", function()
+    login()
+    local DUI = DaylightUI
+    DUI:Set("general", "barTexture", "glass")
+    DUI:Set("Nameplates", "castFill", "daylight")
+    stub.RunTimers()
+    local p = added("nameplate1")
+    local u = stub.units.nameplate1
+    u.cast = { name = "Fireball", notInterruptible = false, duration = stub.Duration(2) }
+    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
+    local bar = p.cast.bar
+    local fill = bar:GetStatusBarTexture()
+    local grain
+    for _, r in ipairs({ bar:GetRegions() }) do
+        if r ~= fill and (r.__texture or ""):find("bar%-glass%-shade") then grain = r end
+    end
+    T.truthy(grain, "the picked texture's shade laid over the gradient")
+    T.eq(maskCount(fill), 1, "square left end: the fill wears its moving edge's mask")
+    T.truthy(wearsFillMasks(grain, fill), "and so does the layer over it")
+    u.cast = nil
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "nameplate1")
+    DUI:Set("Nameplates", "slantLeft", true)
+    stub.RunTimers()
+    T.eq(maskCount(fill), 2, "left end angled later: one more mask on the fill")
+    T.truthy(wearsFillMasks(grain, fill), "the layer over it is cut the same way")
+    DUI:Set("Nameplates", "slantUnderLeft", true)
+    stub.RunTimers()
+    T.truthy(wearsFillMasks(grain, fill), "flipped too")
+    DUI:Set("Nameplates", "slantLeft", false)
+    DUI:Set("Nameplates", "slantUnderLeft", false)
+    stub.RunTimers()
+    T.eq(maskCount(fill), 1)
+    T.truthy(wearsFillMasks(grain, fill), "straight again: no left mask left behind on it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: the right end flipped leans the other way, the fill and the bars under it too", function()
     login()
     local DUI = DaylightUI

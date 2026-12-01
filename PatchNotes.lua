@@ -20,6 +20,7 @@ DUI.PatchNotes = {
         { "Target frame", "A sharper horned helm on the elite and rare crest, shown when portraits are off" },
         { "Cooldown Manager", "Rename a layout right in the layout editor, and name a layout as you import it" },
     }, fixed = {
+        { "Nameplates", "Nameplates with an angled left end no longer show a faint straight line poking past that end while threat pulses, in execute range or when a cast is interrupted" },
         { "Quests", "The quest list no longer stays over the meter windows under the minimap: it sits below them and slides down with the meter" },
         { "Unit frames", "The target and target-of-target portraits no longer show the wrong face, like your focus or yourself, during fights" },
         { "Social", "Adding someone as a friend or changing your status from a right-click menu in the Social window no longer fails with \"Interface action failed because of an AddOn\"" },

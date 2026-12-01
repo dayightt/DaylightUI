@@ -470,12 +470,15 @@ function Plate.Create(parent, sample)
     -- over one.
     p.threatGlow = Plate.Ring(p, hp, Plate.GLOW, "ADD", "BACKGROUND")
     -- Threat pulse: a light on the fill itself (clipped to its shape, like the cast
-    -- bar's interrupt hit), plus the glow ring's own alpha.
+    -- bar's interrupt hit), plus the glow ring's own alpha. It wears every mask the
+    -- fill wears, kept in step as they change: with only the moving edge's, an
+    -- angled left end showed a square corner of light past the border.
     local P = Plate.THREAT_PULSE
     p.threatLight = bar:CreateTexture(nil, "ARTWORK", nil, 3)
     p.threatLight:SetTexture(Plate.LINE)
     p.threatLight:SetBlendMode("ADD")
-    p.threatLight:SetAllPoints(bar:GetStatusBarTexture())
+    Style.FollowFill(bar, p.threatLight)
+    Style.SameMasks(p.threatLight, bar:GetStatusBarTexture())
     p.threatLight:Hide()
     p.threatPulse = p.threatLight:CreateAnimationGroup()
     p.threatPulseAnim = p.threatPulse:CreateAnimation("Alpha")
@@ -1192,19 +1195,17 @@ function Plate.NewExecute(bar)
     return e
 end
 
--- "Whole bar": a light over the health fill itself, clipped to its shape (the
--- fill's one mask, like the threat light). Created on first use.
+-- "Whole bar": a light over the health fill itself, clipped to its shape (every
+-- mask the fill wears, its angled left end too, like the threat light). Created
+-- on first use.
 function Plate.ExecuteFill(p)
     local e = p.exec
     if not e.fill then
         local bar = p.health
         e.fill = bar:CreateTexture(nil, "ARTWORK", nil, 4)
-        e.fill:SetAllPoints(bar:GetStatusBarTexture())
+        Style.FollowFill(bar, e.fill)
+        Style.SameMasks(e.fill, bar:GetStatusBarTexture())
         e.fill:SetAlpha(0)
-    end
-    local fm = Style.GetFillMask(p.health)
-    if fm and e.fillMask ~= fm then
-        if DUI.SafeCall(e.fill.AddMaskTexture, e.fill, fm) then e.fillMask = fm end
     end
     return e.fill
 end
@@ -1908,10 +1909,6 @@ function Plate.ApplyThreatPulse(p, t)
             -- A new speed takes effect on the next play.
             p.threatPulse:Stop()
             p.threatGlowPulse:Stop()
-        end
-        local fm = Style.GetFillMask(p.health)
-        if fm and p.threatLightMask ~= fm then
-            if DUI.SafeCall(p.threatLight.AddMaskTexture, p.threatLight, fm) then p.threatLightMask = fm end
         end
         p.threatLight:SetVertexColor(t[1], t[2], t[3], P.strength)
         p.threatLight:Show()
