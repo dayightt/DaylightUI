@@ -11,14 +11,22 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", new = {
+    { version = "Unreleased" },
+    { version = "2.5.5", date = "2026-12-01", summary = "Much less stuttering all over, a new Very simple tooltip style, wider frames, and lots of fixes.", new = {
         { "Options", "Unit frames, cast bars, Cooldown Manager bars and the quest tracker can be up to 600 wide (was 400)" },
         { "Quests", "If another addon brings the game's quest tracker back or hides Daylight UI's, it's put right, or a chat line names the addon" },
         { "Tooltip", "A \"Very simple\" tooltip style: a thin plain border with the class, enemy or item color as a line along the top" },
     }, fixed = {
         { "Tooltip", "Buff and debuff tooltips have the same thin border as other tooltips instead of a thick one" },
         { "Chat", "A chat tab's unread number no longer stays stuck after you click the tab just as a new line comes in" },
-        { "Everywhere", "Less stuttering: pulling, casting, hovering buttons and tooltips, looting, questing and standing in town make much less work for the game" },
+        { "Combat", "Less stuttering in fights: combat text, damage over time tracking and bar effects do far less work" },
+        { "Unit frames", "Unit frames do much less work when you cast, pull, or your group changes" },
+        { "Spellbook", "Less hitching as a fight starts: the spellbook gets its fight buttons ready beforehand" },
+        { "Action bars", "Action bars, the Cooldown Manager, buffs and proc alerts stop rechecking cooldowns that didn't change" },
+        { "Tooltip", "Tooltips, nameplates and chat no longer redraw what hasn't changed, so hovering stays smooth" },
+        { "Minimap", "The minimap, data texts and quest tracker stop rereading the same things, so questing is smoother" },
+        { "Everywhere", "Button hover glows, fades and angled frames reuse their work instead of redoing it every frame" },
+        { "Bags", "Bags, professions, the vendor and loot rolls refresh only what changed, so looting stutters less" },
         { "Combat text", "A spell crit's underline takes its school's color, like the number above it" },
         { "Group finder", "Players listed alone no longer show a damage icon by their name when they listed as something else" },
         { "Auction House", "Tooltip prices no longer go back to an older price when a full scan ends after you checked an item on Buy or Sell" },
