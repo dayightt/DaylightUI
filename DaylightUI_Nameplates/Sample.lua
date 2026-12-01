@@ -407,7 +407,7 @@ end
 local function nameColor(p, c, u)
     local name = Plate.ShortName(u.name, c)
     if c.redEnemyPlayers == true and not p.friendly and u.class then
-        p.name:SetTextColor(unpack(Plate.PVP_NAME_COLOR))
+        p.name:SetTextColor(unpack(Style.REACTION.hostilePlayer))
     elseif u.party and c.partyName == true then
         local t = c.partyCustom
         p.name:SetTextColor(t[1], t[2], t[3])

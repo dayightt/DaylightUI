@@ -2064,12 +2064,14 @@ function Plate.RedEnemyName(p)
     return cfg().redEnemyPlayers == true and not p.friendly and plain(UnitIsPlayer, p.unit) == true
 end
 
--- Blizzard's hostile name red, without the theme's softening or lightening.
-Plate.PVP_NAME_COLOR = { 1, 0, 0 }
-
+-- Players' names in their class color, NPCs' in their reaction color (green
+-- friendly, yellow neutral, red hostile), slightly lighter. "reaction" applies to
+-- players too, so an enemy player reads red. Or all white. Group members get
+-- their own color when that's on. Red enemy players overrides these choices
+-- with Blizzard's unsoftened hostile player color.
 local function paintNameColor(p, c, u)
     if Plate.RedEnemyName(p) then
-        p.name:SetTextColor(unpack(Plate.PVP_NAME_COLOR))
+        p.name:SetTextColor(unpack(Style.REACTION.hostilePlayer))
     elseif p.groupName then
         local t = c.partyCustom
         p.name:SetTextColor(t[1], t[2], t[3])

@@ -255,7 +255,7 @@ ns.OPTIONS = { pages = {
               desc = "Reaction: every enemy name in red, players too, so friend and foe tell apart at a glance. Or players in their class color, a class gradient, or plain white." },
             { type = "toggle", key = "shortNames", label = "Shorten long names", since = "2.0",
               desc = "Long names keep only their last word whole, the rest as initials (S. C. Commander), on enemy and friendly plates. A name on the bar that still doesn't fit is cut short so it never covers the health text." },
-            { type = "toggle", key = "redEnemyPlayers", label = "Enemy players in Blizzard red",
+            { type = "toggle", key = "redEnemyPlayers", label = "Enemy players in Blizzard red", since = "2.5.4",
               desc = "Use Blizzard's unsoftened red for players you can attack in PvP, overriding Name color. Friendly and unflagged players keep their chosen name colors." },
             { type = "toggle", key = "factionIcon", label = "Other faction's crest",
               desc = "An Alliance or Horde crest by the names of players of the other faction, on enemy and friendly plates alike." },
