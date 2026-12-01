@@ -2487,6 +2487,53 @@ T.test("rich tooltip: a corpse handed back as its nameplate token is read throug
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Seen again after both fixes above: the level right, the face still blank on
+-- every unlooted corpse, and fine on the next mob of the same kind. A guess at
+-- the client, not seen: a face it hasn't drawn yet comes back blank on the
+-- first ask and is ready a moment later with no event, and nothing rebuilds a
+-- corpse's card until looting refills it. Here every ask is blank until the
+-- face is ready, and no event says when it is.
+T.test("rich tooltip: a corpse's face that isn't ready on the first ask is asked for again", function()
+    local _, Panel = login("rich")
+    _G.CORPSE = "Corpse"
+    boar({ dead = true, level = 12, health = 0, pct = 0 })
+    local real = _G.SetPortraitTexture
+    local ready = false
+    _G.SetPortraitTexture = function(tex, unit, square)
+        if not ready then
+            tex.__portraitUnit = nil
+            return
+        end
+        return real(tex, unit, square)
+    end
+    local tip = GameTooltip
+    tip:SetOwner(UIParent, "ANCHOR_NONE")
+    tip.__unit = "mouseover"
+    tip:AddLine("Ridgeback Boar")
+    tip:AddLine("Level 12")
+    tip:AddLine("Corpse")
+    local data = { type = Enum.TooltipDataType.Unit, lines = { {}, {}, {} } }
+    for _, fn in ipairs(post.ALL or {}) do fn(tip, data) end
+    for _, fn in ipairs(post[data.type] or {}) do fn(tip, data) end
+    tip:Show()
+    update()
+    local p = Panel.Get(tip)
+    local art = p.items[1].icon.art
+    T.isnil(art.__portraitUnit, "blank on the first ask")
+    ready = true
+    stub.RunTimersOnce()
+    T.eq(art.__portraitUnit, "mouseover", "its face once the client has it")
+    T.truthy(art.__portraitSquare, "still square")
+    -- Gone: nothing is drawn on a card no one sees, and the asks stop.
+    tip:Hide()
+    art.__portraitUnit = nil
+    stub.RunTimers()
+    T.isnil(art.__portraitUnit, "nothing once the card is gone")
+    T.falsy(p.faceWaiting, "no timer left waiting")
+    _G.SetPortraitTexture = real
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Seen by a player in a dungeon: hovering a party frame showed the game's
 -- plain tooltip unless that member was their target. Guess, not seen: the
 -- game's lookup by GUID came back with no token at all (not a secret one).

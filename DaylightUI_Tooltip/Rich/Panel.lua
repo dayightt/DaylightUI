@@ -478,6 +478,33 @@ function Panel.RedrawPortrait(p)
     DUI.SafeCall(SetPortraitTexture, head.icon.art, unit, true)
 end
 
+-- A face the client hasn't drawn yet can come back blank and be ready a moment
+-- later with no event at all. A living unit's card is rebuilt often enough to
+-- pick it up, but nothing rebuilds a corpse's card until it is looted, so its
+-- face stayed blank. The face is asked for again a few times after each card
+-- is built, one timer at a time per card.
+Panel.FACE_RETRY = { 0.1, 0.3, 1, 2.5 }
+
+function Panel.FaceLater(p)
+    p.faceStep = 1
+    if p.faceWaiting then return end
+    -- A card built again while a timer waits starts the steps over from there.
+    local function step()
+        local wait = Panel.FACE_RETRY[p.faceStep]
+        if not wait then
+            p.faceWaiting = nil
+            return
+        end
+        p.faceStep = p.faceStep + 1
+        p.faceWaiting = true
+        C_Timer.After(wait, function()
+            Panel.RedrawPortrait(p)
+            step()
+        end)
+    end
+    step()
+end
+
 -- spec: icon (file or id) or portrait (a unit: its face), iconSize, iconCoords ({ l, r, t, b }, else the
 -- square crop), iconTile ({ lo, hi }: a gradient tile behind it), iconInset
 -- (the art this far inside the tile), iconEdge ({ r, g, b }: an outline and glow),
@@ -492,6 +519,7 @@ function Panel.Header(p, spec)
             -- Square, no round mask: the card cuts its corner itself.
             ic.art:SetTexture(nil)
             DUI.SafeCall(SetPortraitTexture, ic.art, spec.portrait, true)
+            Panel.FaceLater(p)
         else
             ic.art:SetTexture(spec.icon)
         end
