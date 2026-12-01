@@ -3459,6 +3459,18 @@ local function dismiss()
     if type(o) == "table" and o.dropdown and DUI.Sound then DUI.Sound.Play("dismiss") end
 end
 
+-- A picked row: the pick runs first and the menu closes after it. Hiding the
+-- pressed row before the pick lost the click, and the game then refused the
+-- calls that need one (adding a friend: "the game blocked UNKNOWN()"). A pick
+-- that opens another menu (a submenu) keeps that one open.
+local function pickAndClose(pick, key)
+    local serial = open.serial
+    open.picking = true
+    DUI.SafeCall(pick, key)
+    open.picking = nil
+    if open.serial == serial then W.CloseMenu() end
+end
+
 local function buildMenu()
     catcher = CreateFrame("Button", nil, UIParent)
     catcher:SetAllPoints(UIParent)
@@ -3600,8 +3612,7 @@ local function makeRow(i)
             if open.keys == keys then drawMenu() end
             return
         end
-        W.CloseMenu()
-        open.onPick(self.key)
+        pickAndClose(open.onPick, self.key)
     end)
     -- Live preview of each choice on hover.
     r:SetScript("OnEnter", function(self)
@@ -3787,6 +3798,7 @@ function W.OpenMenu(owner, keys, values, current, onPick, width, opts)
         owner = cursorSpot
     end
     open.keys, open.values, open.current, open.onPick, open.opts = keys, values, current, onPick, opts
+    open.serial = (open.serial or 0) + 1
     open.armed = nil
     -- Open with the current choice in view.
     open.offset = 0
@@ -3833,7 +3845,9 @@ function W.OpenMenu(owner, keys, values, current, onPick, width, opts)
     end
     -- Opened fresh, it slides out of the owner while fading in. Redrawn while
     -- already open (a menu of switches), it stays put.
-    local fresh = not catcher:IsShown() or W.menuOwner ~= owner
+    -- Opened from a pick, the old menu is still up until the pick ends: it
+    -- counts as fresh, as it did when the old one closed first.
+    local fresh = open.picking or not catcher:IsShown() or W.menuOwner ~= owner
     catcher:Show()
     DUI.Win.KeysOn(catcher, true)
     DUI.Motion.EscapeShown(catcher.escape, true)
