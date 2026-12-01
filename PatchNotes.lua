@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Group finder", "Players listed alone no longer show a damage icon by their name when they listed as something else" },
+    } },
     { version = "2.5.4", date = "2026-11-30", summary = "Friendly plates just for your group, Auctionator prices for profession profit, Pawn works again, and lots of fixes.", new = {
         { "Nameplates", "Show friendly player plates only for your party or raid (Friendly page)" },
         { "Professions", "Profit can use Auctionator's scan prices (Professions options)" },
