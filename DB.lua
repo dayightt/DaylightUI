@@ -248,7 +248,8 @@ local function realmOf(first)
 end
 
 -- This character's first name and realm as "First-Realm", the key every
--- character used before last names were added (DaylightMogul still uses it).
+-- character used before last names were added (an older DaylightMogul asks by it;
+-- DaylightMogul now keys characters "First Last-Realm" like DB.CharKey).
 -- Nil while the game doesn't know the name yet (it says "Unknown" early in
 -- loading).
 function DB.ShortKey()
@@ -353,12 +354,15 @@ function DB.AdoptOldKeys()
 end
 
 -- A character's entry: { install, profile, specProfiles = { [1], [2] }, padProfile, lastSpec }.
--- This character's "First-Realm" key (DaylightMogul's) finds its own entry.
+-- This character's old "First-Realm" key (an older DaylightMogul's) finds its own
+-- entry too. Another key with no entry is nil: asking about a character never
+-- makes an empty entry for it (DaylightMogul asks by its own key).
 function DB.Character(key)
     local root = DB.Root()
     if type(root.characters) ~= "table" then root.characters = {} end
     local chars = root.characters
     if key ~= nil and key == DB.ShortKey() then key = nil end
+    if key ~= nil and chars[key] == nil and key ~= DB.CharKey() then return nil end
     key = key or DB.CharKey()
     -- Name not known yet: a scratch entry that's never saved.
     if not key then

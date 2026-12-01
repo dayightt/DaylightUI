@@ -44,7 +44,7 @@ T.test("mogul contract: GameFonts.ClientFont() returns a font path", function()
     T.eq(type(DaylightUI.GameFonts.ClientFont()), "string", "a string")
 end)
 
--- Mogul imports the mailbox ledger once, keyed by Name-Realm like its own.
+-- Mogul imports the mailbox ledger once, keyed like its own (no last name: Name-Realm).
 -- It reads days of flat kinds, items by name, the latest entries and item IDs.
 T.test("mogul contract: DB.Character(key).ledger is the mailbox ledger, in the shape Mogul imports", function()
     local world = MW.world({ money = 100000, letters = {} })
@@ -67,6 +67,31 @@ T.test("mogul contract: DB.Character(key).ledger is the mailbox ledger, in the s
     T.eq(e.kind, "buys"); T.eq(e.amount, -20000); T.eq(e.item, "Heavy Leather"); T.eq(e.count, 20)
     T.eq(type(e.t), "number", "an entry's time")
     T.eq(type(d.ids), "table", "ids: name = itemID")
+    _G.GetRealmName = nil
+end)
+
+-- Mogul keys a character "First Last-Realm" as DaylightUI does, so a character
+-- with a last name finds its own ledger by that key. A key DaylightUI has no
+-- entry for is nil: asking never makes an empty entry for someone it hasn't seen.
+T.test("mogul contract: DB.Character(\"First Last-Realm\").ledger is this character's", function()
+    local world = MW.world({ money = 100000, letters = {} })
+    stub.Load({ before = function()
+        world()
+        _G.GetRealmName = function() return "Forever" end
+        stub.units = stub.units or {}
+        stub.units.player = { name = "Tester", lastName = "Hill", isPlayer = true, guid = "Player-1-0000HILL" }
+    end })
+    local key = UnitName("player") .. " Hill-Forever"
+    T.eq(DaylightUI.DB.CharKey(), key, "the key is First Last-Realm")
+    MW.OpenAH()
+    MW.BuyCommodity({ name = "Heavy Leather", itemID = 4234, count = 20, unit = 1000 })
+    for _ = 1, 30 do MW.Settle(); stub.RunTimers() end
+    MW.CloseAH()
+    local d = DaylightUI.DB.Character(key).ledger
+    T.eq(type(d), "table", "ledger")
+    T.eq(d.days[date("%Y-%m-%d")].buys, -20000, "this character's")
+    T.isnil(DaylightUI.DB.Character("Nobody Else-Forever"), "a key it hasn't seen")
+    T.isnil(DaylightUI.DB.Root().characters["Nobody Else-Forever"], "and no entry made for it")
     _G.GetRealmName = nil
 end)
 
