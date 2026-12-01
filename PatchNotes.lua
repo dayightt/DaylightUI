@@ -12,7 +12,7 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
-        { "Unit frames", "Frames can be up to 600 wide (was 400)" },
+        { "Options", "Unit frames, cast bars, Cooldown Manager bars and the quest tracker can be up to 600 wide (was 400)" },
         { "Quests", "If another addon brings the game's quest tracker back or hides Daylight UI's, it's put right, or a chat line names the addon" },
     }, fixed = {
         { "Group finder", "Players listed alone no longer show a damage icon by their name when they listed as something else" },

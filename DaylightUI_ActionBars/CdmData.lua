@@ -1284,7 +1284,7 @@ end
 
 -- Look keys: a { min, max } range, a list of values, or true for a toggle.
 Data.LOOK_FIELDS = {
-    size = { 16, 64 }, width = { 60, 400 }, height = { 10, 40 },
+    size = { 16, 64 }, width = { 60, 600 }, height = { 10, 40 },
     color = { "class", "gradient", "spell", "customGradient" }, barStops = { stops = true },
     icon = true, text = { 8, 16 }, time = true,
     back = { "dark", "solid", "gradient" }, backColor = { color = true, alpha = true }, backGradient = { gradient = true },

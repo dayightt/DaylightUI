@@ -60,7 +60,7 @@ ns.OPTIONS = { pages = {
         { label = "Layout", items = {
             { type = "toggle", key = "matchMap", label = "Match the minimap's width",
               desc = "As wide as the minimap above it, so their edges line up. When off, it uses the width below." },
-            { type = "slider", key = "width", label = "Quest tracker width", min = 160, max = 400, unit = "px",
+            { type = "slider", key = "width", label = "Quest tracker width", min = 160, max = 600, unit = "px",
               desc = "How wide the list is.", disabled = isOn("matchMap") },
             { type = "slider", key = "maxHeight", label = "Quest tracker height limit", min = 200, max = 1200, step = 10, unit = "px",
               desc = "How tall the quest tracker can grow. Past this, the list scrolls with the mouse wheel." },
