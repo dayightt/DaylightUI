@@ -617,10 +617,17 @@ local function dot(b, on)
         b.dotWords = nil
     end
     local M = DUI.Motion
+    if not on then
+        -- A pop still playing from the last line would set its full alpha back
+        -- when it ends, after the fade out: stop it.
+        local pop = b.dot.__duiPop
+        if pop and pop:IsPlaying() then pop:Stop() end
+    end
     if (b.dotOn == true) ~= (on == true) then
         b.dotOn = on or nil
         relay = true
-        M.Tween(b.dot, b.dot:GetAlpha(), on and 1 or 0, M.FAST, function(a) b.dot:SetAlpha(a) end)
+        M.Tween(b.dot, b.dot:GetAlpha(), on and 1 or 0, M.FAST, function(a) b.dot:SetAlpha(a) end,
+            not on and function() if not b.dotOn then b.dot:SetText("") end end or nil)
     end
     if on and M.On() then M.Pop(b.dot) end
     if relay then Box.LayoutTabs(b.pane) end

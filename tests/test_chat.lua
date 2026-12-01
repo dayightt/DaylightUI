@@ -5550,6 +5550,23 @@ T.test("chat daylight: the header's icons and the footer: counts on tabs, lock, 
     T.eq(guild.dot:GetText(), "2", "two new in Guild")
     Box.Pick(2)
     T.eq(guild.unread, 0, "looked at: cleared")
+    -- Picked while the count still pops from a line just in: the pop's alpha
+    -- animation holds its final alpha (1), so if it's left playing the game puts
+    -- the old number back after the fade out ends.
+    local M = DaylightUI.Motion
+    local on = M.On
+    M.On = function() return true end
+    Box.Pick(1)
+    for n = 1, 7 do said(ChatFrame1, "g" .. n, "CHAT_MSG_GUILD", 10 + n) end
+    T.eq(guild.dot:GetText(), "7", "seven new in Guild")
+    Box.Pick(2)
+    for _ = 1, 30 do
+        if M.Driver() then stub.RunOnUpdate(M.Driver(), 1 / 30) end
+    end
+    local pop = guild.dot.__duiPop
+    if pop and pop:IsPlaying() then guild.dot:SetAlpha(1) end -- the game ends it: SetToFinalAlpha
+    T.truthy(guild.dot:GetAlpha() == 0 or guild.dot:GetText() == "", "picked mid-pop: no count left showing")
+    M.On = on
     -- Lock removes the corner grip.
     Box.main.icons.lock:GetScript("OnClick")(Box.main.icons.lock, "LeftButton")
     stub.RunTimers()

@@ -17,6 +17,7 @@ DUI.PatchNotes = {
         { "Tooltip", "A \"Very simple\" tooltip style: a thin plain border with the class, enemy or item color as a line along the top" },
     }, fixed = {
         { "Tooltip", "Buff and debuff tooltips have the same thin border as other tooltips instead of a thick one" },
+        { "Chat", "A chat tab's unread number no longer stays stuck after you click the tab just as a new line comes in" },
         { "Everywhere", "Less stuttering: pulling, casting, hovering buttons and tooltips, looting, questing and standing in town make much less work for the game" },
         { "Combat text", "A spell crit's underline takes its school's color, like the number above it" },
         { "Group finder", "Players listed alone no longer show a damage icon by their name when they listed as something else" },
