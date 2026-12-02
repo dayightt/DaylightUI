@@ -1103,12 +1103,79 @@ T.test("qol: fishing: the left button, windows, the wrong weapon and a fight lea
     T.eq(bound(), nil, "in a fight")
 end)
 
-T.test("qol: fishing: the line in the water: a click never recasts", function()
+-- A line that missed the school is cast again: a right-click off the bobber
+-- recasts while the line is in. Another channel is never cut.
+T.test("qol: fishing: the line in the water: a click off the bobber casts again", function()
     fishSetup(true)
     local real = _G.UnitChannelInfo
-    _G.UnitChannelInfo = function() return "Fishing" end
+    _G.UnitChannelInfo = function(u)
+        if u == "player" then return "Fishing", "", "", 1000, 31000, false, false, 7620 end
+    end
+    press()
+    local recast = bound()
+    local b = _G.DaylightUIFishCast
+    local spell = b and b:GetAttribute("spell")
+    if b then b:GetScript("PostClick")(b) end
+    _G.UnitChannelInfo = function(u)
+        if u == "player" then return "Evocation", "", "", 1000, 9000, false, false, 12051 end
+    end
     press()
     _G.UnitChannelInfo = real
+    T.truthy(recast, "the line in: recast")
+    T.eq(spell, 7620)
+    T.eq(bound(), nil, "another channel is left alone")
+end)
+
+T.test("qol: fishing: the line in the water: a click on the bobber stays the game's", function()
+    fishSetup(true)
+    local real, was = _G.UnitChannelInfo, _G.C_TooltipInfo
+    _G.UnitChannelInfo = function(u)
+        if u == "player" then return "Fishing", "", "", 1000, 31000, false, false, 7620 end
+    end
+    _G.C_TooltipInfo = { GetWorldCursor = function()
+        return { type = 4, guid = "GameObject-0-6835-1-2-35591-4CE54903B0", lines = { { leftText = "Fishing Bobber" } } }
+    end }
+    press()
+    _G.UnitChannelInfo, _G.C_TooltipInfo = real, was
+    T.eq(bound(), nil, "the bobber reels in")
+end)
+
+-- A school of fish or floating wreckage shows its name, but a right-click on it
+-- does nothing in the game, so it casts. Other objects keep their click.
+T.test("qol: fishing: pointing at a school or wreckage casts; a chest or mailbox stays the game's", function()
+    fishSetup(true)
+    local was = _G.C_TooltipInfo
+    local answer
+    _G.C_TooltipInfo = { GetWorldCursor = function() return answer end }
+    _G.GameTooltip = { IsShown = function() return true end, GetAlpha = function() return 1 end }
+    local function try(a)
+        answer = a
+        press()
+        local took = bound() ~= nil
+        local b = _G.DaylightUIFishCast
+        if took and b then b:GetScript("PostClick")(b) end
+        return took
+    end
+    local wreck = try({ type = 4, guid = "GameObject-0-6835-1-2-180662-00012AB3C4", lines = { { leftText = "Floating Wreckage" } } })
+    local school = try({ type = 4, lines = { { leftText = "Oily Blackmouth School" } } })
+    local mail = try({ type = 4, guid = "GameObject-0-6835-1-2-142075-00012AB3C4", lines = { { leftText = "Mailbox" } } })
+    local chest = try({ type = 4, lines = { { leftText = "Battered Chest" } } })
+    _G.C_TooltipInfo, _G.GameTooltip = was, nil
+    T.eq(wreck, true, "wreckage, known by its GUID")
+    T.eq(school, true, "a school, known by its name when the game gives no GUID")
+    T.eq(mail, false, "a mailbox")
+    T.eq(chest, false, "a chest")
+end)
+
+T.test("qol: fishing: someone standing at the school keeps their click", function()
+    fishSetup(true)
+    local was, exists = _G.C_TooltipInfo, _G.UnitExists
+    _G.C_TooltipInfo = { GetWorldCursor = function()
+        return { type = 4, lines = { { leftText = "Sagefish School" } } }
+    end }
+    _G.UnitExists = function(u) if u == "mouseover" then return true end return exists(u) end
+    press()
+    _G.C_TooltipInfo, _G.UnitExists = was, exists
     T.eq(bound(), nil)
 end)
 
@@ -1231,6 +1298,19 @@ T.test("qol: fishing bait: bait the game does not show on the pole is never put 
     b:GetScript("PostClick")(b)
     press()
     T.eq(b:GetAttribute("type"), "spell", "the next click casts")
+    b:GetScript("PostClick")(b)
+end)
+
+-- A recast cuts the line that was in; that's the Fishing channel stopping, not
+-- the bait failing, so the bait the game doesn't show is not put on again.
+T.test("qol: fishing bait: a recast cutting the line in never puts the bait on again", function()
+    baitSetup()
+    press()
+    local b = _G.DaylightUIFishCast
+    b:GetScript("PostClick")(b)
+    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "player", "Cast-3-1", 7620)
+    press()
+    T.eq(b:GetAttribute("type"), "spell", "still baited")
     b:GetScript("PostClick")(b)
 end)
 
