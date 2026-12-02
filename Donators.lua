@@ -22,7 +22,6 @@ DUI.Donators = Donators
 Donators.LIST = {
     "Harrumph",
     "E leader",
-    "Somebody",
     "Fley",
     "InventorOfTrees",
     "Allkamet",
@@ -41,6 +40,7 @@ Donators.LIST = {
     "Jin Rahk",
     "Vlora",
     "scoobydoomh",
+    "Ben",
     "tanglies",
     "Webster Wyrmcrest",
     "Alcasan",
@@ -85,6 +85,7 @@ Donators.LIST = {
     "Valadeus",
     "Saint",
     "Bruno",
+    "NorthernApe",
     "HappyS",
     "ramnokri",
     "Shady",
@@ -104,6 +105,7 @@ Donators.LIST = {
     "Doyal_Christopher",
     "Caucherman",
     "Gutrush",
+    "Charles",
     "ElJakeo",
     "Oliver",
     "Karchedon",
@@ -116,6 +118,7 @@ Donators.LIST = {
     "Daniel",
     "Dragon Slayer",
     "Auld Gadgie",
+    "Zak McFlimby",
     "Serzhyk",
 }
 
