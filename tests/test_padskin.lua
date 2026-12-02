@@ -132,3 +132,21 @@ T.test("padskin: switched on in a fight it waits for the fight's end", function(
     T.truthy(Skin().IsSkinned(b))
     done()
 end)
+
+-- A player's report: a plugin's hook on the skin's Redress errored on every
+-- controller press, and the error ran on inside the game's secure click
+-- (TriggerSecureClick). Redress from the pad hooks is guarded: the error is
+-- reported, the game's press goes on.
+T.test("padskin: a plugin's error in Redress doesn't break the game's press", function()
+    local DUI, main = setup(true)
+    local b = main.PageUnit.actionBars.topBar.actionButtons[5]
+    hooksecurefunc(Skin(), "Redress", function() error("a plugin's bug") end)
+    stub.errors = {}
+    local ok, err = pcall(b.ApplyPressedStyle, b, true)
+    T.truthy(ok, "the press went on: " .. tostring(err))
+    local bar = main.PageUnit.actionBars.leftBar
+    ok, err = pcall(GamepadActionBarStyleUtil.ApplyExpandedActionBarStyle, bar)
+    T.truthy(ok, "a bar's restyle went on: " .. tostring(err))
+    T.truthy(#stub.errors > 0, "the error is still reported")
+    done()
+end)
