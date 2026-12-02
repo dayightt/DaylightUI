@@ -186,8 +186,10 @@ Data.PROCS = {
       buffIds = { 415407, 415817 }, combatOnly = false, sound = "none" },
     { key = "quickshots", class = "HUNTER", spell = 6150, mode = "aura", design = "bolt", anim = "breathe", dur = 12,
       buffIds = { 6150 }, sound = "none" },
+    -- Deadly Aspects' melee proc is 1299448 on Forever (Aspect of the Beast's);
+    -- 469144 is Aspect of the Falcon's.
     { key = "quickstrikes", class = "HUNTER", spell = 469144, mode = "aura", design = "shards", anim = "breathe", dur = 12,
-      buffIds = { 469144 }, sound = "none" },
+      buffIds = { 469144, 1299448 }, sound = "none" },
     -- Weapons and enchants, any class
     { key = "edward", class = "GEAR", item = 2243, spell = 18803, mode = "aura", design = "pillars", anim = "flash", dur = 4,
       buffIds = { 18803 }, off = true, sound = "none" },

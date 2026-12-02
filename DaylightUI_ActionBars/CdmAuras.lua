@@ -86,9 +86,15 @@ function A.SpellIDs(id)
     -- The aura's own ids from the game's data, when the cast's id isn't the aura's
     -- (Bloodrage, Prayer of Mending).
     local more
+    local procs = ns.CdmOwn and ns.CdmOwn.PROC_BUFFS
     for s in pairs(ids) do
         local fact = C and C.Fact(s)
         for _, a in ipairs(fact and fact.auras or {}) do
+            more = more or {}
+            more[a] = true
+        end
+        -- A talent whose proc is another spell (Improved Stormstrike).
+        for _, a in ipairs(procs and procs[s] or {}) do
             more = more or {}
             more[a] = true
         end

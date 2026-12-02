@@ -57,6 +57,15 @@ function Pixel.Px(frame, n)
     return n * Pixel.Unit(frame)
 end
 
+-- A small mark or icon (a padlock, a dot): `n` pixels on a 1080p screen, and
+-- the same size to the eye on a bigger one, in whole pixels. Px alone suits
+-- lines and borders, which should stay one crisp pixel; a mark sized that way
+-- came out half as big on a 4K screen and was hard to see.
+function Pixel.Art(frame, n)
+    local grow = math.max(1, (768 / 1080) / Pixel.perfect)
+    return Pixel.Snap(frame, n * grow * Pixel.Unit(frame))
+end
+
 -- Nearest whole physical pixel. The epsilon keeps values sitting exactly on a
 -- boundary from flipping between reloads.
 function Pixel.Snap(frame, v)

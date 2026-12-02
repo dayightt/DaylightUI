@@ -229,12 +229,32 @@ T.test("chat: the Scale slider sizes the panel and the docked windows with their
     T.near(ChatFrame1:GetScale(), 1, 0.001, "back to normal at once")
 end)
 
-T.test("chat: the side buttons hidden, and kept hidden", function()
+-- Kept out of sight without a script of Daylight UI's on them: an OnShow hook
+-- runs inside the game's own call that shows them and leaves the rest of it
+-- tainted, and a player's game then errored in its chat tab fade ("endAlpha (a
+-- secret number value, while execution tainted by 'DaylightUI_Chat')").
+local function noOwnShowScript(f, what)
+    local list = {}
+    for _, line in ipairs(stub.AddonScriptsInside(f:GetParent(), { "OnShow", "OnHide" })) do
+        local name = f:GetName()
+        if (name and line:find(name, 1, true)) or line:find("DaylightUI_Chat/Chat.lua", 1, true) then
+            list[#list + 1] = line
+        end
+    end
+    T.eq(#list, 0, what .. ": " .. table.concat(list, ", "))
+end
+
+T.test("chat: the side buttons hidden, and kept hidden, with no script of Daylight UI's on them", function()
     login()
-    T.falsy(ChatFrameChannelButton:IsShown())
+    T.falsy(ChatFrameChannelButton:IsVisible())
     ChatFrameChannelButton:Show()
-    T.falsy(ChatFrameChannelButton:IsShown(), "the game showing it again: hidden again")
-    T.falsy(ChatFrame1.buttonFrame:IsShown())
+    T.falsy(ChatFrameChannelButton:IsVisible(), "the game showing it again: still out of sight")
+    T.falsy(ChatFrame1.buttonFrame:IsVisible())
+    ChatFrame1.ScrollBar:Show()
+    T.falsy(ChatFrame1.ScrollBar:IsVisible(), "the game's scroll bar shown again: still out of sight")
+    noOwnShowScript(ChatFrameChannelButton, "channel button")
+    noOwnShowScript(QuickJoinToastButton, "quick join")
+    noOwnShowScript(ChatFrame1.ScrollBar, "scroll bar")
 end)
 
 T.test("chat: class colors and timestamps are the game's own settings", function()
@@ -637,7 +657,7 @@ end)
 
 T.test("chat: the game's scroll bar stays out of sight; its jump arrow takes no clicks until our pill is over it", function()
     login()
-    T.falsy(ChatFrame1.ScrollBar:IsShown(), "no scroll bar")
+    T.falsy(ChatFrame1.ScrollBar:IsVisible(), "no scroll bar")
     T.falsy(ChatFrame1.ScrollToBottomButton:IsMouseEnabled(), "the arrow takes no clicks at rest")
 end)
 
@@ -5550,6 +5570,23 @@ T.test("chat daylight: the header's icons and the footer: counts on tabs, lock, 
     T.eq(guild.dot:GetText(), "2", "two new in Guild")
     Box.Pick(2)
     T.eq(guild.unread, 0, "looked at: cleared")
+    -- Picked while the count still pops from a line just in: the pop's alpha
+    -- animation holds its final alpha (1), so if it's left playing the game puts
+    -- the old number back after the fade out ends.
+    local M = DaylightUI.Motion
+    local on = M.On
+    M.On = function() return true end
+    Box.Pick(1)
+    for n = 1, 7 do said(ChatFrame1, "g" .. n, "CHAT_MSG_GUILD", 10 + n) end
+    T.eq(guild.dot:GetText(), "7", "seven new in Guild")
+    Box.Pick(2)
+    for _ = 1, 30 do
+        if M.Driver() then stub.RunOnUpdate(M.Driver(), 1 / 30) end
+    end
+    local pop = guild.dot.__duiPop
+    if pop and pop:IsPlaying() then guild.dot:SetAlpha(1) end -- the game ends it: SetToFinalAlpha
+    T.truthy(guild.dot:GetAlpha() == 0 or guild.dot:GetText() == "", "picked mid-pop: no count left showing")
+    M.On = on
     -- Lock removes the corner grip.
     Box.main.icons.lock:GetScript("OnClick")(Box.main.icons.lock, "LeftButton")
     stub.RunTimers()
@@ -6852,6 +6889,21 @@ T.test("chat: every options page is valid", function()
     end
     T.truthy(n > 0, "found the chat pages")
     T.falsy(stub.ChatContains("Options ("))
+end)
+
+-- In a dungeon the game can hand back a secret anchor count for the typing box.
+-- The box is placed again rather than the count compared.
+T.test("chat daylight: a secret anchor count still puts the typing box in the footer", function()
+    local Box = daylight()
+    local CH = stub.chatModule
+    ChatFrame1EditBox:ClearAllPoints()
+    ChatFrame1EditBox:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+    function ChatFrame1EditBox:GetNumPoints() return stub.Secret(1) end
+    CH.Chat.Hold(false)
+    ChatFrame1EditBox.GetNumPoints = nil
+    local _, rel = ChatFrame1EditBox:GetPoint(1)
+    T.eq(rel, Box.Field(), "the game's box over the footer's field")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("chat daylight: a step of the watcher failing still keeps the game's window out of sight", function()

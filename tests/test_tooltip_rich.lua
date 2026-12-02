@@ -3428,6 +3428,38 @@ T.test("rich tooltip: a recipe's reagents on the same line, and a short one in t
     _G.C_TradeSkillUI = nil
 end)
 
+-- A player's report: a recipe's tooltip still flickered. The profession window
+-- refills it every 0.2 s, and its card was built again each time because it
+-- counts reagents in the bags. Built again only when a count changes.
+T.test("rich tooltip: a recipe refilled with the same bag counts isn't built again; a new count is", function()
+    local _, Panel = login("rich")
+    recipeWorld()
+    stub.bagCounts[20001] = 2
+    stub.bagCounts[20002] = 9
+    local lines = {
+        { "Enchanting: Enchant Weapon - Recovery" },
+        "Reagents: |nSoul Dust (6), Large Glimmering Shard (4), |cffff2020Pyrite|r (4)",
+        { "Permanently enchant a Melee Weapon.", nil, YELLOW },
+    }
+    fillSpell(13890, lines)
+    update()
+    local p = Panel.Get(GameTooltip)
+    local builds = 0
+    local finish = Panel.Finish
+    Panel.Finish = function(...) builds = builds + 1; return finish(...) end
+    for _ = 1, 5 do fillSpell(13890, lines); update() end
+    T.eq(builds, 0, "the same counts: kept as it is")
+    stub.bagCounts[20001] = 3
+    fillSpell(13890, lines); update()
+    Panel.Finish = finish
+    T.eq(builds, 1, "a count changed: built again")
+    local hex = DaylightUI.Win.Parts.Hex
+    local INK = DaylightUI.Style.INK
+    T.eq(stub.Text(kinds(p, "row")[1].value), hex(INK.BAD) .. "3|r" .. hex(INK.LABEL) .. " / |r6", "the new count shows")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.C_TradeSkillUI = nil
+end)
+
 T.test("rich tooltip: a spell that only looks like a recipe keeps its title", function()
     local _, Panel = login("rich")
     recipeWorld()

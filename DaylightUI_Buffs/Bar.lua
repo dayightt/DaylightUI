@@ -27,6 +27,18 @@ local Style = DUI.Style
 local W = BL.Widgets
 local Layout = BL.Layout
 
+-- Plugins paint these buttons ("aura" kind, API.md). The client's buttons are
+-- locked while auras are secret; the API holds their paints until that lifts.
+local R = DUI.APIReport
+local function auraOwned(btn, part) return R ~= nil and R.OwnedOn(btn, part) end
+local function auraParts(btn)
+    return { icon = btn.Icon, edge = btn.Edge, edgeR = btn.EdgeR, caps = btn.Caps, shade = btn.Shade,
+             duration = btn.Duration, count = btn.Count, cooldown = btn.Cooldown, badge = btn.Badge }
+end
+local function auraPainted(btn)
+    if R and R.Painting("aura") then R.Painted("aura", btn) end
+end
+
 local POPOUT_LEAVE_DELAY = 0.3
 local POPOUT_PAD = 8
 local POPOUT_COLUMNS = 8
@@ -599,6 +611,10 @@ function BarMixin:WeaponButton(i)
     b:SetScript("OnEnter", weaponButtonOnEnter)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.buttons[i] = b
+    if R then
+        R.MadeShared("aura", b, auraParts(b), { bar = "buffs", helpful = true, weapon = true },
+            function() self.weaponLayoutDirty = true; self:UpdateWeapons() end)
+    end
     return b
 end
 
@@ -616,12 +632,13 @@ function BarMixin:LayoutWeapons(entries)
         btn.slot = entries[i].slot
         shown[i] = btn.slot
         btn:SetIconSize(size, self:BorderPx())
-        btn:SetEdgeCategory(ENCHANT_KEY)
+        if not auraOwned(btn, "edge") then btn:SetEdgeCategory(ENCHANT_KEY) end
         btn:ClearAllPoints()
         btn:SetPoint(corner, f, corner, dir * (i - 1) * (size + spacing), 0)
         btn:SetAlpha(1)
         btn.shownAlpha = 1
         btn:Show()
+        auraPainted(btn)
     end
     for i = #shown, n + 1, -1 do shown[i] = nil end
     self.weaponSlots = shown
@@ -777,6 +794,13 @@ function BarMixin:InitButton(btn, groupKey, edgeKey)
     self.buttons[groupKey] = self.buttons[groupKey] or {}
     table.insert(self.buttons[groupKey], btn)
     self:StyleButton(btn, groupKey)
+    if R then
+        R.MadeShared("aura", btn, auraParts(btn),
+            { bar = self:IsDebuff() and "debuffs" or "buffs", helpful = not self:IsDebuff(), group = groupKey,
+              weapon = edgeKey == ENCHANT_KEY or nil },
+            -- Only ever called once restrictions lift (the API waits for that).
+            function() DUI.SafeCall(self.StyleButton, self, btn, groupKey) end)
+    end
 end
 
 function BarMixin:StyleButton(btn, groupKey)
@@ -785,9 +809,12 @@ function BarMixin:StyleButton(btn, groupKey)
     -- restyle so setting or motion changes reach it.
     Style.SetAuraTime(btn, btn.Duration, (not self:IsDebuff()) and BL.Feel.TimeColor() or nil)
     BL.Feel.TuneSlide(btn)
-    if not self:IsDebuff() then
+    -- A debuff's edge is its dispel color, drawn by the client: fight
+    -- information, so it stays Daylight UI's even when a plugin claims edges.
+    if not self:IsDebuff() and not auraOwned(btn, "edge") then
         W.PaintButtonEdge(btn, btn.edgeKey or groupKey)
     end
+    auraPainted(btn)
 end
 
 -- Re-applies sizes and colors to every button. Buttons can't be touched while
@@ -1255,11 +1282,16 @@ function BarMixin:InitPopoutButton(btn)
     btn:SetApplicationCount(btn.Count)
     btn:SetCancelAuraButtons("RightButtonUp")
     self:StylePopoutButton(btn, c.groupKey)
+    if R then
+        R.MadeShared("aura", btn, auraParts(btn), { bar = "buffs", helpful = true, popout = true },
+            function() if popout then self:StylePopoutButton(btn, popout.groupKey) end end)
+    end
 end
 
 function BarMixin:StylePopoutButton(btn, groupKey)
     W.Fit(btn, self:Size(), self:BorderPx())
-    W.PaintButtonEdge(btn, groupKey)
+    if not auraOwned(btn, "edge") then W.PaintButtonEdge(btn, groupKey) end
+    auraPainted(btn)
     -- The client places these tooltips itself; its anchor API is the only way
     -- to move them.
     local offset = popout and popout.tooltipOffset or -POPOUT_PAD

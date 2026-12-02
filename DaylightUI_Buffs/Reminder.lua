@@ -67,7 +67,8 @@ end
 -- before the lockdown), the lockdown, or a boss encounter (its auras turn
 -- secret before any lockdown).
 function Reminder.Fighting()
-    return (DUI.Fade and DUI.Fade.fighting) == true or InCombatLockdown() or Reminder.encounter == true
+    return Reminder.pulling == true or (DUI.Fade and DUI.Fade.fighting) == true or InCombatLockdown()
+        or Reminder.encounter == true
 end
 
 -- Auras can't be read freely right now: the client's restrictions.
@@ -611,6 +612,14 @@ function Reminder.Collect()
     local mine = myClass()
     local grouped = IsInGroup() == true
     local raid = section("raid")
+    -- Shown only in a fight: read now anyway (in a fight most can't be), so the
+    -- pull shows what was missing just before it.
+    Reminder.waiting = nil
+    if raid.when == "fight" and not fighting and Reminder.Shows(raid.where, true, state, raid.when) then
+        local later = {}
+        raidEntries(state, later, mine, grouped)
+        Reminder.waiting = later
+    end
     if Reminder.Shows(raid.where, fighting, state, raid.when) then
         raidEntries(state, out, mine, grouped)
         Reminder.giving = grouped and state.giving == true
@@ -708,18 +717,35 @@ function Reminder.Refresh()
         Reminder.Watch()
         return
     end
+    local waiting = Reminder.waiting
     local list = Reminder.Collect()
     -- In a fight a raid buff the client won't let be read keeps its icon.
+    if not Reminder.Fighting() then wipe(Reminder.castInFight) end
     if Reminder.Fighting() then
         local have = haveScratch
         wipe(have)
         for _, e in ipairs(list) do have[e.key] = true end
+        -- Only in a fight: what was missing just before the pull.
+        for _, e in ipairs(waiting or EMPTY) do
+            if not e.extra and Reminder.unread[e.key] and not have[e.key] then
+                list[#list + 1] = e
+                have[e.key] = true
+            end
+        end
+        Reminder.waiting = waiting
         for _, t in ipairs(R.active) do
             local e = t.entry
             if e and not t.leaving and (e.kind == "give" or e.kind == "get") and not e.extra
                 and Reminder.unread[e.key] and not have[e.key] then
                 list[#list + 1] = e
             end
+        end
+    end
+    -- Given in this fight by your own cast (Reminder.castInFight): not held.
+    if next(Reminder.castInFight) then
+        for i = #list, 1, -1 do
+            local e = list[i]
+            if (e.kind == "give" or e.kind == "get") and Reminder.castInFight[e.key] then table.remove(list, i) end
         end
     end
     sounds(list)
@@ -760,7 +786,7 @@ local ALWAYS = { "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_D
     "ENCOUNTER_START", "ENCOUNTER_END", "PLAYER_UPDATE_RESTING", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST",
     "PLAYER_MOUNT_DISPLAY_CHANGED", "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED", "SPELLS_CHANGED",
     "ADDON_RESTRICTION_STATE_CHANGED", "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA" }
-local PLAYER_UNIT = { "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE" }
+local PLAYER_UNIT = { "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE", "UNIT_SPELLCAST_SUCCEEDED" }
 
 local registered = false
 local function registerAll(on)
@@ -851,6 +877,27 @@ function Reminder.Registered()
     return n
 end
 
+-- Raid buffs you gave by your own cast in this fight ([key] = true). Most read
+-- secret in a fight, so a held icon would stay until the fight ends; your own
+-- cast events stay plain, so the cast itself says it's up.
+Reminder.castInFight = {}
+local castFamily
+function Reminder.OnCast(spellID)
+    if not Reminder.Fighting() or DUI.IsSecret(spellID) or type(spellID) ~= "number" then return end
+    if not castFamily then
+        castFamily = {}
+        for _, fam in ipairs(Data.FAMILIES) do
+            for _, id in ipairs(fam.single or EMPTY) do castFamily[id] = fam.key end
+            for _, id in ipairs(fam.group or EMPTY) do castFamily[id] = fam.key end
+        end
+    end
+    local key = castFamily[spellID]
+    if key and not Reminder.castInFight[key] then
+        Reminder.castInFight[key] = true
+        Reminder.RefreshSoon()
+    end
+end
+
 local function startFight()
     local R = row()
     if R and not Reminder.sample then R.Fight(true) end
@@ -868,10 +915,20 @@ Reminder.handlers = {}
 
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_REGEN_DISABLED" then
+        -- Looked at once more right now: this comes just before the lockdown,
+        -- while most raid buffs still read plain and a button can still be
+        -- bound, so a buff shown only in a fight can show (and be clicked).
+        wipe(Reminder.castInFight)
+        Reminder.pulling = true
+        DUI.SafeCall(Reminder.Refresh)
+        Reminder.pulling = nil
         startFight()
     elseif event == "ENCOUNTER_START" then
         Reminder.encounter = true
         startFight()
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+        Reminder.OnCast(select(3, ...))
+        return
     elseif event == "PLAYER_REGEN_ENABLED" then
         endFight()
     elseif event == "ENCOUNTER_END" then

@@ -1358,7 +1358,9 @@ local function glowMake(b, opts)
     b.glowAge = 0
     -- The clock, a frame of its own so it stops with what it's on.
     local d = CreateFrame("Frame", nil, on)
-    d:SetScript("OnUpdate", function(_, dt)
+    d:SetScript("OnUpdate", function(self, dt)
+        -- The client can run a clock's update once more in the frame it was hidden.
+        if not self:IsShown() then return end
         b.glowAge = b.glowAge + dt
         b.glowAt = (b.glowAt + dt / (W.GLOW_LAP[b.glowStyle] or W.GLOW.lap)) % 1
         glowPlace(b)
@@ -2448,8 +2450,9 @@ end
 -- the sorted column in the accent with a chevron (up ascending, down
 -- descending), with a faint rule underneath. Color changes ease FAST.
 -- cols: { { id, text, width (px) or fill = true, justify = "LEFT"|"RIGHT",
--- sort = true } }. Clicking a sortable column calls onSort(id, descending):
--- a new column starts ascending, the same one flips. head:SetSort(id,
+-- sort = true, highFirst = true } }. Clicking a sortable column calls
+-- onSort(id, descending): a new column starts ascending (descending with
+-- highFirst: levels, where the best comes first), the same one flips. head:SetSort(id,
 -- descending) paints without calling back. head:Layout(width) places the
 -- labels and returns { [id] = { x, w } }. Fill columns split the leftover
 -- width and the last one takes the rounding. head.cells[id] is the button
@@ -2519,7 +2522,8 @@ function W.ColumnHead(parent, cols, onSort)
         cell:SetScript("OnLeave", function(self) if col.sort then ease(self, "over", 0) end end)
         cell:SetScript("OnClick", function()
             if not col.sort then return end
-            local desc = head.sortId == col.id and not head.descending
+            local desc
+            if head.sortId == col.id then desc = not head.descending else desc = col.highFirst == true end
             head:SetSort(col.id, desc)
             if DUI.Sound then DUI.Sound.Play("click") end
             if onSort then onSort(col.id, desc) end

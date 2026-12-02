@@ -386,6 +386,22 @@ T.test("unlock box: unticking an area hides its handles, kept after a lock", fun
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The proc alerts handle is big and sits over the middle of the screen, so it
+-- needs its own box to get at the frames under it.
+T.test("unlock box: proc alerts have their own box", function()
+    local DUI = stub.Load({ module = true, procs = true })
+    DUI:Set("general", "motion", false)
+    DUI.Movers.Unlock()
+    T.eq(DUI.Movers.AreaOf("procs.anchor"), "procs")
+    local row = unlockRow(DUI, "procs")
+    T.truthy(row, "a Proc alerts box")
+    T.truthy(DUI.Movers.Handle("procs.anchor"):IsShown())
+    row:Click()
+    T.falsy(DUI.Movers.Handle("procs.anchor"):IsShown(), "tucked away")
+    DUI.Movers.Lock()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("unlock box: sits under the Lock bar, the test box under it", function()
     local DUI = stub.Load({ module = true })
     DUI.SetTestMode(true)

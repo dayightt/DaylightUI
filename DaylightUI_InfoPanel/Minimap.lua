@@ -192,8 +192,10 @@ function Map.PaintRing(round, turning)
     if not (round or Map.ring) then return end
     local f = Map.Ring()
     f:SetFrameLevel(Minimap:GetFrameLevel() + 2)
-    f.tex:SetVertexColor(Style.BAND_LIT[1], Style.BAND_LIT[2], Style.BAND_LIT[3], 1)
-    Style.InkText(f.north, "pop")
+    if not ns.Panel.ApiOwned("ring") then
+        f.tex:SetVertexColor(Style.BAND_LIT[1], Style.BAND_LIT[2], Style.BAND_LIT[3], 1)
+        Style.InkText(f.north, "pop")
+    end
     if round and turning then
         f.facing = false
         f:SetScript("OnUpdate", Map.FollowNorth)
@@ -560,8 +562,10 @@ end
 function Map.PaintTexts()
     local cfg = Map.cfg or {}
     for key, f in pairs({ clock = Map.clock, fps = Map.fps, coords = Map.coords }) do
-        local c = Map.TextColor(cfg[key])
-        f.text:SetTextColor(c[1], c[2], c[3])
+        if not ns.Panel.ApiOwned(key) then
+            local c = Map.TextColor(cfg[key])
+            f.text:SetTextColor(c[1], c[2], c[3])
+        end
     end
 end
 function Map.PlaceBottom(mm)
@@ -695,6 +699,7 @@ Map.INVITE_ART = { "GameTimeCalendarInvitesTexture", "GameTimeCalendarInvitesGlo
                    "GameTimeCalendarEventAlarmTexture" }
 
 local dressed = {}           -- the game's button -> its look
+function Map.Dressed() return dressed end
 
 -- Game textures erased for good: the game sets their art and alpha again
 -- on every hover and press, a see-through mask stays on whatever it does.
@@ -736,6 +741,10 @@ function Map.PaintButton(d)
     local lit = alert or d.btn:IsMouseOver() == true or menuOpen(d.btn)
     if d.lit == lit and d.alert == alert then return end
     d.lit, d.alert = lit, alert
+    if ns.Panel.ApiOwned("buttons") then
+        ns.Panel.ApiPainted({ button = d.kind, lit = lit, alert = alert })
+        return
+    end
     if d.kind == "calendar" then
         Style.InkText(d.glyph, lit and "pop" or "LABEL")
     elseif lit then
@@ -902,6 +911,7 @@ function Map.Fit()
     local mod = ns.module
     if mod and ns.Panel.Bare(mod.db) ~= ns.Panel.bare then return ns.Refresh(mod) end
     Map.Apply(cfg)
+    ns.Panel.ApiPainted()
 end
 
 DUI.RegisterEvent("CVAR_UPDATE", function(_, name)

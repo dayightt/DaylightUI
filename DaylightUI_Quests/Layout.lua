@@ -68,8 +68,10 @@ end
 -- with room reserved. party: how many party members are on it, a mark at the
 -- line's right end when o.party is on, room reserved. voice: Spoken has a voice
 -- line for it, a Play button at the right end (before the party mark), room
--- reserved. The title gets whatever width is left after the icon, tag, Play
--- button and party mark.
+-- reserved. slots: other addons' slots on its title (DaylightUI.API's
+-- AddQuestSlot), each { key, w }, room reserved before the Play button. The title
+-- gets whatever width is left after the icon, tag, slots, Play button and party
+-- mark.
 -- A tag's room on the title's line: its width and the gap before it.
 function Layout.TagRoom(tag)
     local look = ns.Look
@@ -77,26 +79,36 @@ function Layout.TagRoom(tag)
     return w + (look and look.TAG_GAP or 5)
 end
 
-function Layout.TitleRoom(width, tag, party, voice)
-    return width - Layout.TITLE_X - (tag and Layout.TagRoom(tag) or 0) - (party and Layout.PARTY_W or 0)
-        - (voice and Layout.VOICE_W or 0)
+Layout.SLOT_GAP = 2           -- between other addons' title slots, and before the Play button
+
+-- The room other addons' slots take on a title line.
+function Layout.SlotsRoom(slots)
+    local w = 0
+    for _, s in ipairs(slots or {}) do w = w + s.w + Layout.SLOT_GAP end
+    return w
 end
 
-local function titleLine(lines, title, o, measure, level, tag, party, voice)
+function Layout.TitleRoom(width, tag, party, voice, slots)
+    return width - Layout.TITLE_X - (tag and Layout.TagRoom(tag) or 0) - (party and Layout.PARTY_W or 0)
+        - (voice and Layout.VOICE_W or 0) - Layout.SlotsRoom(slots)
+end
+
+local function titleLine(lines, title, o, measure, level, tag, party, voice, slots)
     if o.caps then title = DaylightUI.Style.Upper(title) end
     if o.levels and type(level) == "number" and level > 0 then title = "[" .. level .. "] " .. title end
     tag = o.tags and Layout.TAG_W[tag] and tag or nil
     party = o.party and type(party) == "number" and party > 0 and party or nil
     voice = voice == true or nil
-    local room = Layout.TitleRoom(o.width, tag, party, voice)
+    local room = Layout.TitleRoom(o.width, tag, party, voice, slots)
     local h = lineH(o.sizes.title, title, room, measure)
-    lines[1] = { key = "title", kind = "title", y = 0, h = h, text = title, tag = tag, party = party, voice = voice }
+    lines[1] = { key = "title", kind = "title", y = 0, h = h, text = title, tag = tag, party = party, voice = voice,
+        slots = slots }
     return h
 end
 
 local function questBlock(q, o, measure, gap)
     local lines = {}
-    local y = titleLine(lines, q.title, o, measure, q.level, q.tag, q.party, q.voice)
+    local y = titleLine(lines, q.title, o, measure, q.level, q.tag, q.party, q.voice, q.slots)
     local folded = o.folds and o.folds["q" .. q.id]
     if o.foldReady and q.state == "ready" and not q.timer then folded = true end
     -- The game's waypoint line comes first, above the objectives or the hand-in.

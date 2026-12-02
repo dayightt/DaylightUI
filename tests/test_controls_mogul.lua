@@ -190,6 +190,22 @@ T.test("controls_mogul: column_head_sorts_and_flips", function()
     near3(color(head.cells.item.text), accent, "motion off: at once")
 end)
 
+T.test("controls_mogul: column_head_highest_first_column", function()
+    local DUI = stub.Load()
+    local calls = {}
+    local head = DUI.Widgets.ColumnHead(UIParent, {
+        { id = "item", text = "Item", fill = true, sort = true },
+        { id = "level", text = "Level", width = 40, justify = "RIGHT", sort = true, highFirst = true },
+    }, function(id, desc) calls[#calls + 1] = { id, desc } end)
+    head:Layout(300)
+    head.cells.level:Click()
+    T.eq(calls[1][2], true, "a highFirst column starts highest first")
+    head.cells.level:Click()
+    T.eq(calls[2][2], false, "and flips like any other")
+    head.cells.item:Click()
+    T.eq(calls[3][2], false, "other columns still start ascending")
+end)
+
 T.test("controls_mogul: column_head_hover_eases_to_value", function()
     local DUI = stub.Load()
     local W, Style = DUI.Widgets, DUI.Style

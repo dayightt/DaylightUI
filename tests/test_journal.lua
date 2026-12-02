@@ -422,17 +422,21 @@ T.test("journal: a tagged quest's tag after its title and on its page", function
     T.eq(row(f, 1).tag:IsShown(), false, "switched off")
 end)
 
-T.test("journal: Show on map turns the map out of combat, only pings in a fight", function()
+-- Never a ping of the quest's map pin: asked from addon code, the game builds its
+-- ping pin tainted and keeps it, and every later map refresh that reaches it was
+-- blocked in a fight ("the game blocked Frame:SetPassThroughButtons()",
+-- DaylightUI_Quests, seen in game opening a shared map pin).
+T.test("journal: Show on map turns the map out of combat, never pings the map's pins", function()
     local J = load()
     local f = open(J)
     row(f, 1):Click()   -- opening the page turns it once
     foot(f)[1]:Click()
     T.eq(#QW.Calls("map"), 2)
-    T.deq(QW.Calls("ping"), { 1, 1 })
+    T.deq(QW.Calls("ping"), {})
     stub.EnterCombat()
     foot(f)[1]:Click()
     T.eq(#QW.Calls("map"), 2, "the map isn't turned in a fight")
-    T.deq(QW.Calls("ping"), { 1, 1, 1 })
+    T.deq(QW.Calls("ping"), {}, "nor pinged")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1145,7 +1149,7 @@ T.test("journal: Share plays the game's sound", function()
     T.truthy(#QW.Calls("sound") > 0 and QW.Calls("sound")[#QW.Calls("sound")] == SOUNDKIT.IG_QUEST_LOG_OPEN, "IG_QUEST_LOG_OPEN")
 end)
 
--- QuestMapFrame_ShowQuestDetails turns the map to the quest and pings it;
+-- QuestMapFrame_ShowQuestDetails turns the map to the quest (the game also pings it);
 -- going back puts the map where it was (returnMapID).
 T.test("journal: opening a quest turns the map to it, going back returns it", function()
     local J = load()
@@ -1153,7 +1157,7 @@ T.test("journal: opening a quest turns the map to it, going back returns it", fu
     T.eq(WorldMapFrame:GetMapID(), 37)
     row(f, 1):Click()
     T.deq(QW.Calls("map"), { 52 }, "the quest's map")
-    T.deq(QW.Calls("ping"), { 1 })
+    T.deq(QW.Calls("ping"), {}, "its pin never pinged from here")
     J.ShowQuest(3)   -- another quest from its page: the map it came from stays the way back
     J.ShowList()
     T.eq(QW.Calls("map")[#QW.Calls("map")], 37, "back where it was")

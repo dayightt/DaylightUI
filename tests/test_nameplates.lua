@@ -156,6 +156,28 @@ T.test("nameplates: the game's plates (what takes the clicks) cover ours, center
     local point, rel, relPoint, x, y = p:GetPoint(1)
     T.eq(point, "CENTER"); T.eq(rel, plates[1]); T.eq(relPoint, "CENTER")
     T.eq(x, 0); T.eq(y, stub.nameplates.cfg.offsetY, "centered, raised by the Height offset")
+    -- The game's plate grows both ways from its center, so it's taller than the bar
+    -- and name. Only those take the clicks: the box from the name's top to the bar's
+    -- bottom, never the empty half the other side (over the mob itself).
+    local function clickBox()
+        local pad, s = c.clickPad, c.scale
+        local top = c.offsetY + c.height / 2 + c.nameSize + stub.nameplates.Plate.NAME_GAP + 2 + pad
+        local bottom = c.offsetY - c.height / 2 - pad
+        return (c.width + 2 * pad) * s, top * s, (top - bottom) * s
+    end
+    local click = stub.nameplates.Manager.clickOf[plates[1]]
+    T.eq(plates[1].__hit, click)
+    local function checkClick(why)
+        local cw, ctop, ch = clickBox()
+        T.eq(click:GetNumPoints(), 1, why .. ": one anchor, not the whole game plate")
+        local cp, crel, crp, cx, cy = click:GetPoint(1)
+        T.eq(cp, "TOP"); T.eq(crel, plates[1]); T.eq(crp, "CENTER"); T.eq(cx, 0)
+        T.eq(cy, ctop, why .. ": its top at the name's top")
+        T.eq(click:GetWidth(), cw, why .. ": as wide as the bar and margin")
+        T.eq(click:GetHeight(), ch, why .. ": down to the bar's bottom and margin")
+        T.truthy(ch < size[2], why .. ": smaller than the game's plate")
+    end
+    checkClick("default")
     DaylightUI:Set("Nameplates", "height", 20)
     stub.RunTimers()
     T.eq(size[2], select(2, expected()), "again when the bar changes")
@@ -163,6 +185,10 @@ T.test("nameplates: the game's plates (what takes the clicks) cover ours, center
     stub.RunTimers()
     local _, _, _, _, y2 = p:GetPoint(1)
     T.eq(y2, 10, "the height setting nudges it")
+    checkClick("raised plate")
+    DaylightUI:Set("Nameplates", "scale", 1.5)
+    stub.RunTimers()
+    checkClick("scaled plate")
 end)
 
 T.test("nameplates: the level at the bar's left end, in its difficulty color; ?? and + as the game shows them", function()

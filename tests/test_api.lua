@@ -8,16 +8,20 @@ local function load()
     return DUI, DUI.API
 end
 
+-- Frames the core makes at login (windows on the kit, the combat text's
+-- warnings): their events are left out here.
+local AT_LOGIN = { window = true, combattext = true }
+
 -- A recorder: every call as { args... }.
 local function recorder()
     local calls = {}
-    return calls, function(...) calls[#calls + 1] = { ... } end
+    return calls, function(...) if not AT_LOGIN[(...)] then calls[#calls + 1] = { ... } end end
 end
 
 T.test("api: version 1.1 on the same table Plugins reads", function()
     local DUI = load()
     T.eq(DaylightUI.API.major, 1)
-    T.eq(DaylightUI.API.minor, 18)
+    T.eq(DaylightUI.API.minor, 22)
     T.eq(DaylightUI.API, DUI.API)
 end)
 
@@ -68,7 +72,7 @@ T.test("api: Gone clears the unit but the frame stays known: later Unit is only 
     local f = CreateFrame("Frame")
     local seq = {}
     for _, e in ipairs({ "FrameMade", "FrameRemoved", "FrameUnitChanged" }) do
-        API.On(e, function(k, fr, u) seq[#seq + 1] = e .. " " .. tostring(u) end)
+        API.On(e, function(k, fr, u) if not AT_LOGIN[k] then seq[#seq + 1] = e .. " " .. tostring(u) end end)
     end
     DaylightUI.APIReport.Made("nameplate", f, "nameplate1", false)
     DaylightUI.APIReport.Gone("nameplate", f)
@@ -84,8 +88,8 @@ end)
 T.test("api: a handler's error doesn't stop the others and names its owner", function()
     local _, API = load()
     local called = 0
-    API.On("FrameMade", function() error("boom-api-owner") end, "MyPlugin")
-    API.On("FrameMade", function() called = called + 1 end)
+    API.On("FrameMade", function(k) if not AT_LOGIN[k] then error("boom-api-owner") end end, "MyPlugin")
+    API.On("FrameMade", function(k) if not AT_LOGIN[k] then called = called + 1 end end)
     DaylightUI.APIReport.Made("party", CreateFrame("Frame"), "party2", false)
     T.eq(called, 1)
     T.eq(#stub.errors, 1)
@@ -97,12 +101,14 @@ T.test("api: Off and On inside a fire don't skip or double a handler", function(
     local _, API = load()
     local a, b, c = 0, 0, 0
     local hA
-    hA = API.On("FrameMade", function()
+    -- Windows on the kit (made at login) are replayed too: only party frames count here.
+    hA = API.On("FrameMade", function(k)
+        if k ~= "party" then return end
         a = a + 1
         API.Off(hA)
-        API.On("FrameMade", function() c = c + 1 end)
+        API.On("FrameMade", function(k2) if k2 == "party" then c = c + 1 end end)
     end)
-    API.On("FrameMade", function() b = b + 1 end)
+    API.On("FrameMade", function(k) if k == "party" then b = b + 1 end end)
     DaylightUI.APIReport.Made("party", CreateFrame("Frame"), "party1", false)
     -- c joined mid-fire: it hears party1 from the replay, not twice from this fire
     T.eq(a, 1); T.eq(b, 1); T.eq(c, 1)

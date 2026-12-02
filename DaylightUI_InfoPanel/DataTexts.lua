@@ -64,7 +64,17 @@ local function hexRGB(r, g, b)
         math.floor(b * 255 + 0.5))
 end
 local function hex(c) return hexRGB(c[1], c[2], c[3]) end
-local function word(s) return hex(DT.LABEL) .. s .. "|r" end
+
+-- Plugins paint the slots ("datatext" kind, API.md). A slot whose text a
+-- plugin claimed is drawn with no color codes, so the plugin's color shows.
+local R = DUI.APIReport
+local cur   -- the slot being drawn
+local function plain() return R ~= nil and cur ~= nil and R.OwnedOn(cur, "text") end
+
+local function word(text)
+    if plain() then return text end
+    return hex(DT.LABEL) .. text .. "|r"
+end
 -- The color a slot's number is drawn in, read at draw time. "accent" (the
 -- default) follows the accent, and with a gradient accent the slot's `spot`,
 -- how far along the strip it sits. A dark class accent on the dark strip is
@@ -84,8 +94,8 @@ function DT.Ink(s)
     return DUI.Style.AccentAt(s and s.spot)
 end
 
-local cur   -- the slot being drawn
 local function value(s, c)
+    if plain() then return s end
     if c then return hex(c) .. s .. "|r" end
     return hexRGB(DT.Ink(cur)) .. s .. "|r"
 end
@@ -1706,7 +1716,9 @@ end
 -- Builds a strip of texts into S. DT is the panel's strip; DataBar.lua makes
 -- more. opts.tip(slot) places the tooltip, opts.hover(slot, on) reports
 -- mouseover, opts.spot(t) maps a position on the strip to the accent.
+local strips = {}   -- every strip made, for a plugin's repaint
 function DT.New(S, opts)
+    strips[#strips + 1] = S
     opts = opts or {}
     local cfg, area
     local slots, seps = {}, {}
@@ -1782,6 +1794,7 @@ function DT.New(S, opts)
             if t and t.wheel then DUI.SafeCall(t.wheel, delta, self) end
         end)
         slots[i] = s
+        if R then R.Made("datatext", s) end
         return s
     end
 
@@ -1970,6 +1983,7 @@ function DT.New(S, opts)
                     if long ~= s.long or short ~= s.short then
                         s.long, s.short = long, short
                         s.text:SetText(s.isShort and short or long)
+                        if R and R.Painting("datatext") then R.Painted("datatext", s) end
                         -- Lay out for gold's final value (rare, event-driven).
                         if key == "gold" then goldMoved, moved = true, true end
                         if t.count then
@@ -2126,4 +2140,20 @@ function DT.Build(parent, mod)
         DT.Update()
     end)
     DT.SaveMoney()
+end
+
+-- What a painter is told about a slot: its text's key, and the color
+-- Daylight UI would draw its number in (ink), for a plugin that colors it itself.
+if R then
+    R.Parts("datatext", function(s) return { text = s.text, icon = s.icon } end)
+    R.Info("datatext", function(s)
+        return { key = s.key, ink = function() return DT.Ink(s) end }
+    end)
+    -- Every strip drawn again from scratch: claimed texts get their color codes back.
+    R.Repainter("datatext", function()
+        for _, S in ipairs(strips) do
+            for _, slot in ipairs(S.slots or {}) do slot.long, slot.short = nil, nil end
+            if S.Update then DUI.SafeCall(S.Update) end
+        end
+    end, true)
 end

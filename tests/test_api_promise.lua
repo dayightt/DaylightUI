@@ -50,12 +50,14 @@ local VIEW = { "On", "RegisterMover", "RegisterFade", "RegisterTestPart", "Regis
     -- 1.16
     "WatchProc", "AddProcAlert", "ShowProcAlert", "HideProcAlert",
     -- 1.17
-    "AddBuffReminder", "RemoveBuffReminder", "ShowXPOrbs" }
+    "AddBuffReminder", "RemoveBuffReminder", "ShowXPOrbs",
+    -- 1.22
+    "AddQuestSlot", "RemoveQuestSlot", "RefreshQuestSlots" }
 -- Internal only (DUI.APIReport), never on the public table.
 local INTERNAL = { "Made", "Unit", "Back", "Gone", "Occupant", "Styled", "Wants", "Event", "Row", "ListDone", "ListClear",
     "Painted", "Owned", "Repainter", "Painting", "KindOf", "PaintedFrame", "OwnedOn", "SetInfo", "Info", "DataTexts", "DataPanels", "TooltipLines", "BagGroups", "BuffCategories", "BuffReminders",
     "FormatChat", "ChatFormatting", "ChatLinkClicked", "DropOverride", "DropShopFilter", "DropTooltipLines",
-    "DropFormatter", "StartPainter", "Count", "QuestMenu", "QuestMenuClick",
+    "DropFormatter", "StartPainter", "Count", "QuestMenu", "QuestMenuClick", "QuestSlots", "QuestSlotDraw",
     "Changes", "Changers", "Texts", "ApplyDefaults", "FrameStyles" }
 local EVENTS = { "FrameMade", "FrameUnitChanged", "FrameRemoved", "FrameStyled",
                  "StyleChanged", "SettingChanged", "TestModeChanged", "UnlockChanged", "Login" }

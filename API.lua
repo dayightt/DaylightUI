@@ -12,6 +12,10 @@
 -- bars' holders (unit = the bar's key: "main", "bar2"... "stance", "pet").
 -- 1.6: "meterrow", a damage meter window's row (unit = "<window>:<place>").
 -- 1.13: "rollcard", a loot roll's card (unit = the game's roll id).
+-- 1.19, painted only (no unit): "window" (the window kit's), "gamewindow"
+-- (the game's windows the Skins module dresses), "aura" (buff and debuff
+-- icons, locked while auras are secret: Report.Lockable), "chat", "infopanel",
+-- "datatext", "xpbar", "combattext".
 -- Frame events, args (kind, frame, unit, isPreview): FrameMade,
 -- FrameUnitChanged, FrameRemoved, FrameStyled. A frame that changes unit (a
 -- pooled plate) first gets FrameRemoved for the old one. Preview frames (test
@@ -437,9 +441,37 @@ local function tidy(kind)
     paintDirty[kind] = nil
 end
 
+-- Kinds whose frames the client locks while auras are secret (its aura
+-- buttons: combat, a boss, a keystone, a PvP match). Any call on them then
+-- errors, so their paints wait until that lifts (DUI.AfterRestrictions).
+local lockable = {}
+function Report.Lockable(kind) lockable[kind] = true end
+
+local function locked(kind) return lockable[kind] and DUI.Restricted and DUI.Restricted() end
+
+-- Runs fn now, or once restrictions lift for a lockable kind (key: one queued run each).
+local function whenOpen(kind, key, fn)
+    if locked(kind) then DUI.AfterRestrictions(fn, "api-paint:" .. kind .. ":" .. key) else fn() end
+end
+
+local heldPaints = {} -- lockable kind -> { frame -> info or false } waiting for restrictions to lift
 function Report.Painted(kind, frame, info)
     local list = painters[kind]
     if not list then return end
+    if locked(kind) then
+        local held = heldPaints[kind]
+        if not held then
+            held = setmetatable({}, { __mode = "k" })
+            heldPaints[kind] = held
+        end
+        held[frame] = info or false
+        DUI.AfterRestrictions(function()
+            local now = heldPaints[kind]
+            heldPaints[kind] = nil
+            for f, i in pairs(now or {}) do Report.Painted(kind, f, i or nil) end
+        end, "api-paint:" .. kind .. ":held")
+        return
+    end
     paintingNow[kind] = (paintingNow[kind] or 0) + 1
     for i = 1, #list do
         local e = list[i]
@@ -449,6 +481,25 @@ function Report.Painted(kind, frame, info)
     paintingNow[kind] = depth
     if depth == 0 and paintDirty[kind] then tidy(kind) end
 end
+
+-- A kind several modules paint (aura buttons: the buffs and the unit frames).
+-- Each hands over a frame's parts, what it shows and how to repaint it as it
+-- makes it, instead of registering the kind's functions itself.
+local shared = setmetatable({}, { __mode = "k" }) -- frame -> { parts, info, repaint }
+function Report.MadeShared(kind, frame, parts, info, repaint)
+    shared[frame] = { parts = parts, info = info, repaint = repaint }
+    Report.Made(kind, frame)
+end
+local function openShared(kind)
+    Report.Parts(kind, function(f) local s = shared[f]; return s and s.parts end)
+    Report.Info(kind, function(f) local s = shared[f]; return s and s.info end)
+    Report.Repainter(kind, function(f)
+        local s = shared[f]
+        if s and s.repaint then s.repaint(f) end
+    end)
+end
+openShared("aura")
+Report.Lockable("aura")
 
 -- Every frame of kind ever made (real first, then previews), once each.
 local function eachMade(kind, fn)
@@ -510,13 +561,15 @@ local function stopPainter(e)
         end
     end
     if (paintingNow[kind] or 0) > 0 then paintDirty[kind] = true else tidy(kind) end
-    repaintAll(kind)
-    -- What the others paint goes back on top of Daylight UI's look.
-    for _, other in ipairs(painters[kind] or {}) do
-        if not other.dead then
-            eachMade(kind, function(frame) paintOne(other, kind, frame, rowInfo[frame]) end)
+    whenOpen(kind, "stop", function()
+        repaintAll(kind)
+        -- What the others paint goes back on top of Daylight UI's look.
+        for _, other in ipairs(painters[kind] or {}) do
+            if not other.dead then
+                eachMade(kind, function(frame) paintOne(other, kind, frame, rowInfo[frame]) end)
+            end
         end
-    end
+    end)
 end
 
 stopPainterRef = stopPainter
@@ -540,8 +593,11 @@ local function startPainter(owner, kind, fn, opts)
     -- A claimed piece is no longer Daylight UI's, so remove Daylight UI's look from it before the
     -- plugin paints (a gradient overlay, a vertex color).
     if partsOf[kind] then
-        if next(e.owns) then repaintAll(kind) end
-        eachMade(kind, function(frame) if not e.dead then paintOne(e, kind, frame, rowInfo[frame]) end end)
+        whenOpen(kind, tostring(e), function()
+            if e.dead then return end
+            if next(e.owns) then repaintAll(kind) end
+            eachMade(kind, function(frame) if not e.dead then paintOne(e, kind, frame, rowInfo[frame]) end end)
+        end)
     end
     if DUI.Fire then DUI.Fire("PluginsChanged") end
     return e
@@ -550,14 +606,17 @@ end
 -- A kind's parts just arrived (its module loaded after the plugin asked).
 -- Claims take effect and every frame made so far is painted.
 paintAsked = function(kind)
-    local list = painters[kind]
-    if not list then return end
-    local claims = false
-    for _, e in ipairs(list) do if not e.dead and next(e.owns) then claims = true end end
-    if claims then repaintAll(kind) end
-    for _, e in ipairs(list) do
-        if not e.dead then eachMade(kind, function(frame) paintOne(e, kind, frame, rowInfo[frame]) end) end
-    end
+    if not painters[kind] then return end
+    whenOpen(kind, "parts", function()
+        local list = painters[kind]
+        if not list then return end
+        local claims = false
+        for _, e in ipairs(list) do if not e.dead and next(e.owns) then claims = true end end
+        if claims then repaintAll(kind) end
+        for _, e in ipairs(list) do
+            if not e.dead then eachMade(kind, function(frame) paintOne(e, kind, frame, rowInfo[frame]) end) end
+        end
+    end)
 end
 Report.StartPainter = startPainter
 
@@ -1241,9 +1300,9 @@ local function callAs(name, fn, ...)
 end
 
 -- A plugin's options row, reading and writing its key in scope.
-local function pluginRow(src, scope)
+local function pluginRow(src, scope, owner)
     local item = {}
-    for k, v in pairs(src) do item[k] = v end
+    for k, v in pairs(DUI.Options.GuardCustom(src, owner or scope)) do item[k] = v end
     item.anySize = true -- the Raid 20/40 "follows Raid 10" lock doesn't apply to these
     local function getter(key) return DUI:Get(scope, key) end
     -- Only wrapped when they're functions; anything else is left for
@@ -1253,6 +1312,9 @@ local function pluginRow(src, scope)
     if src.type ~= "button" and src.type ~= "text" and src.type ~= "custom" and not src.get and type(src.key) == "string" then
         local key, default = src.key, src.default
         item.key = nil
+        -- Found by "<scope>:<key>" for a jump (a plugin mover's settings button):
+        -- on another module's page a bare key could name that module's setting.
+        item.alsoKeys = { scope .. ":" .. key }
         item.get = function()
             local v = DUI:Get(scope, key)
             if v == nil then
@@ -1296,7 +1358,7 @@ local function placeGroup(pageId, entry)
         if type(src) ~= "table" then
             bad = L["not a table"]
         else
-            item = pluginRow(src, scope)
+            item = pluginRow(src, scope, entry.name)
             bad = DUI.Options.Validate({ item }, {}, {}, "")[1]
             if bad then bad = string.match(bad, "^%[1%]: (.*)$") or bad end
         end
@@ -1373,12 +1435,28 @@ end
 -- RegisterMover and RegisterFade return true once registered, false when
 -- rejected (bad arguments) or on error (reported under the plugin's name).
 -- Movers.Register and Fade.Register return nothing else.
-function View.RegisterMover(v, frame, key, label, default)
+-- opts (1.22): page = an options page id ("MyAddon.main", or a Daylight UI page
+-- the plugin added a group to), setting = a row's key there, scope = the
+-- settings scope that row saves in (the plugin's name by default). The handle's
+-- settings button then opens that page at that row, as Daylight UI's own do.
+function View.RegisterMover(v, frame, key, label, default, opts)
     if type(frame) ~= "table" or not str(key) then return false end
     -- The default is a SetPoint list; anything else would only fail later, when
     -- the mover places the frame.
     if type(default) == "table" and not str(default[1]) then return false end
-    return DUI.SafeCallAs(v.name, DUI.Movers.Register, frame, prefixed(v, key), label, default)
+    if opts ~= nil and (type(opts) ~= "table" or not str(opts.page)
+            or (opts.setting ~= nil and not str(opts.setting)) or (opts.scope ~= nil and not str(opts.scope))) then
+        chat(L["%s: a mover's settings need a page id, and a setting's key if any."], v.name)
+        return false
+    end
+    local full = prefixed(v, key)
+    local ok = DUI.SafeCallAs(v.name, DUI.Movers.Register, frame, full, label, default)
+    if ok and opts then
+        local setting = opts.setting
+        DUI.Movers.OPTIONS[full] = { opts.page, setting,
+            setting and ((opts.scope or v.name) .. ":" .. setting) or nil }
+    end
+    return ok
 end
 
 function View.RegisterFade(v, def)
@@ -1693,6 +1771,253 @@ function View.AddGlowStyle(v, key, spec)
     return true
 end
 
+-- Shell styles (1.20): me.AddShellStyle(key, { label, desc, hide, layout, lean })
+-- adds a way to draw every shell (border, band, shadow, background, bevel) to
+-- General > Borders and shadows, as "Plugin:key". Daylight UI hides the piece
+-- groups in hide and runs layout(layer, look) after each layout of a shell
+-- (Style.lua). Called again, it updates the style.
+local SHELL_PIECE = {}
+for _, k in ipairs(DUI.Style.SHELL_PIECES) do SHELL_PIECE[k] = true end
+function View.AddShellStyle(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label) or type(spec.layout) ~= "function" then
+        chat(L["%s: a shell style needs a key, a label and a layout function."], v.name)
+        return false
+    end
+    local hide = {}
+    for _, group in ipairs(type(spec.hide) == "table" and spec.hide or {}) do
+        if SHELL_PIECE[group] then hide[#hide + 1] = group
+        else chat(L["%s: a shell style can hide border, band, shadow, background or bevel, not %s."], v.name, tostring(group)) end
+    end
+    local full = v.name .. ":" .. key
+    if not DUI.Style.SHELL_STYLES[full] then Report.Count(v.name, "shellstyles") end
+    DUI.Style.AddShellStyle(full, { label = spec.label, desc = str(spec.desc), hide = hide, layout = spec.layout,
+                                    lean = spec.lean == true, owner = v.name })
+    DUI.Fire("ShellStylesChanged")
+    return true
+end
+
+-- The shell styles a player can pick (1.20), Daylight first: a list of { key, label }.
+function API.ShellStyles()
+    local out = {}
+    for _, k in ipairs(DUI.Style.SHELL_STYLE_ORDER) do
+        out[#out + 1] = { key = k, label = DUI.Style.SHELL_STYLES[k].label }
+    end
+    return out
+end
+
+-- Window motions (1.20): me.AddWindowMotion(key, { label, open, close }) adds a
+-- way for Daylight UI's windows to open and close to General > Motion, as
+-- "Plugin:key". open(m, t) and close(m, t) run each frame of the move, t from
+-- 0 to 1 over Daylight UI's own time (Motion.lua). Called again, it updates it.
+function View.AddWindowMotion(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label)
+        or (type(spec.open) ~= "function" and type(spec.close) ~= "function") then
+        chat(L["%s: a window motion needs a key, a label and an open or close function."], v.name)
+        return false
+    end
+    local full = v.name .. ":" .. key
+    if not DUI.Motion.WINDOW_MOTIONS[full] then Report.Count(v.name, "motions") end
+    DUI.Motion.AddWindowMotion(full, { label = spec.label, owner = v.name,
+        open = type(spec.open) == "function" and spec.open or nil,
+        close = type(spec.close) == "function" and spec.close or nil })
+    DUI.Fire("WindowMotionsChanged")
+    return true
+end
+
+-- The window motions a player can pick (1.20), Glide first: a list of { key, label }.
+function API.WindowMotions()
+    local M, out = DUI.Motion, {}
+    for _, k in ipairs(M.WINDOW_MOTION_ORDER) do out[#out + 1] = { key = k, label = M.WINDOW_MOTIONS[k].label } end
+    return out
+end
+
+-- Accents (1.20): me.AddAccent(key, { label, stops }) adds an accent to
+-- General > Color's Accent color menu, as "Plugin:key": one color, or a
+-- gradient of 2 to 5 drawn like the custom gradient (Style.lua). Called again,
+-- it changes the colors and repaints once, after any fight.
+function View.AddAccent(v, key, spec)
+    local stops = type(spec) == "table" and spec.stops
+    local good = str(key) and str(spec and spec.label) and type(stops) == "table" and #stops >= 1 and #stops <= 5
+    for _, c in ipairs(good and stops or {}) do
+        if type(c) ~= "table" or type(c[1]) ~= "number" or type(c[2]) ~= "number" or type(c[3]) ~= "number" then good = false end
+    end
+    if not good then
+        chat(L["%s: an accent needs a key, a label and 1 to 5 colors, each { r, g, b }."], v.name)
+        return false
+    end
+    local clamp = function(x) return math.max(0, math.min(1, x)) end
+    local own = {}
+    for i, c in ipairs(stops) do own[i] = { clamp(c[1]), clamp(c[2]), clamp(c[3]) } end
+    local full = v.name .. ":" .. key
+    if not DUI.Style.PLUGIN_ACCENTS[full] then Report.Count(v.name, "accents") end
+    DUI.Style.AddAccent(full, { label = spec.label, stops = own, owner = v.name })
+    return true
+end
+
+-- The accents a player can pick (1.20), Daylight UI's first: a list of { key, label }.
+function API.Accents()
+    local S, out = DUI.Style, {}
+    for _, k in ipairs(S.ACCENT_ORDER) do out[#out + 1] = { key = k, label = S.ACCENTS[k] } end
+    return out
+end
+
+-- Sound sets (1.20): me.AddSoundSet(key, { label, sounds }) adds a choice to
+-- each of General > Sounds' menus, as "Plugin:key". sounds: any of open,
+-- close, click, toggle, dismiss, snap, spend, refund, apply, done, gone, each a
+-- file path, a file id or "lsm:<name>"; one it has no file for plays Daylight UI's.
+function View.AddSoundSet(v, key, spec)
+    local sounds = type(spec) == "table" and spec.sounds
+    if not str(key) or not str(spec and spec.label) or type(sounds) ~= "table" then
+        chat(L["%s: a sound set needs a key, a label and its sounds."], v.name)
+        return false
+    end
+    local own = {}
+    for name, file in pairs(sounds) do
+        if DUI.Sound.KINDS[name] and (str(file) or type(file) == "number") then own[name] = file
+        else chat(L["%s: a sound set has no sound called %s."], v.name, tostring(name)) end
+    end
+    local full = v.name .. ":" .. key
+    if not DUI.Sound.SETS[full] then Report.Count(v.name, "soundsets") end
+    DUI.Sound.AddSet(full, { label = spec.label, owner = v.name, sounds = own })
+    return true
+end
+
+-- The sound sets a player can pick (1.20): a list of { key, label }.
+function API.SoundSets()
+    local out = {}
+    for _, k in ipairs(DUI.Sound.SET_ORDER) do out[#out + 1] = { key = k, label = DUI.Sound.SETS[k].label } end
+    return out
+end
+
+-- Themes (1.21): me.AddTheme(key, { label, desc, preview, settings }) adds a
+-- card to General > Appearance's Themes row. A theme is a one-time apply of
+-- look settings (THEME_KEYS, General only): the player clicks its card, says
+-- yes, and those settings are set; every one stays theirs to change after.
+-- Daylight's own card puts the same keys back to their defaults.
+local THEME_KEYS = { accent = true, accentColor = true, accentGradient = true, font = true, gameText = true,
+    textOutline = true, textShadow = true, barTexture = true, barBack = true, windowBar = true, windowBack = true,
+    shellStyle = true, windowMotion = true, buttonGlow = true, soundKinds = true }
+for _, k in ipairs(DUI.DB.LOOK_KEYS) do THEME_KEYS[k] = true end
+Report.THEME_KEYS = THEME_KEYS
+
+local function copyValue(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, x in pairs(v) do out[k] = copyValue(x) end
+    return out
+end
+
+local function sameValue(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for k, x in pairs(a) do if not sameValue(x, b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
+-- A theme's value for key, checked like the options check theirs: the same
+-- kind as the default, a known font. Returns the value, or nil and why.
+local function themeValue(key, v)
+    local default = DUI.DB.GENERAL_DEFAULTS[key]
+    if type(v) ~= type(default) then return nil, L["not the right kind of value"] end
+    if key == "font" and not (DUI.Style.FONTS[v] or (DUI.Media and DUI.Media.SharedName(v))) then
+        return nil, L["no such font"]
+    end
+    if key == "soundKinds" then
+        local out = {}
+        for kind, mode in pairs(v) do
+            if default[kind] ~= nil and type(mode) == "string" then out[kind] = mode end
+        end
+        return out
+    end
+    return copyValue(v)
+end
+
+local themes, themeOrder = {}, {}
+function Report.Themes()
+    local out = {}
+    for _, k in ipairs(themeOrder) do out[#out + 1] = themes[k] end
+    return out
+end
+
+function View.AddTheme(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label) or type(spec.settings) ~= "table" then
+        chat(L["%s: a theme needs a key, a label and its settings."], v.name)
+        return false
+    end
+    local settings = {}
+    for k, value in pairs(spec.settings) do
+        if not THEME_KEYS[k] then
+            chat(L["%s: a theme can only set look settings, not %s."], v.name, tostring(k))
+        else
+            local ok, why = themeValue(k, value)
+            if ok == nil then chat(L["%s: the theme's %s was left out: %s."], v.name, k, why)
+            else settings[k] = ok end
+        end
+    end
+    local full = v.name .. ":" .. key
+    if not themes[full] then
+        themeOrder[#themeOrder + 1] = full
+        Report.Count(v.name, "themes")
+    end
+    themes[full] = { key = full, label = spec.label, desc = str(spec.desc), owner = v.name,
+                     preview = str(spec.preview), settings = settings }
+    DUI.Fire("ThemesChanged")
+    return true
+end
+
+-- Every look key back to its default: what Daylight's own card applies.
+local function daylightSettings()
+    local out = {}
+    for k in pairs(THEME_KEYS) do out[k] = DUI.DB.GENERAL_DEFAULTS[k] end
+    return out
+end
+
+-- The settings a theme sets ("daylight" for Daylight's own), or nil.
+function Report.ThemeSettings(key)
+    if key == "daylight" then return daylightSettings() end
+    return themes[key] and themes[key].settings
+end
+
+-- Whether everything the theme sets is what the player has now.
+function Report.ThemeInUse(key)
+    local settings = Report.ThemeSettings(key)
+    if not settings then return false end
+    for k, value in pairs(settings) do
+        if k == "soundKinds" then
+            for kind, mode in pairs(value) do
+                if DUI:Get("general", "soundKinds." .. kind) ~= mode then return false end
+            end
+        elseif not sameValue(DUI:Get("general", k), value) then
+            return false
+        end
+    end
+    return true
+end
+
+-- Applies a theme (1.21): sets its look settings, at once. Daylight UI repaints
+-- once, after any fight. The Themes row asks the player first; a plugin
+-- calling this from its own button should too. false for an unknown theme.
+function API.ApplyTheme(key)
+    local settings = Report.ThemeSettings(key)
+    if not settings then return false end
+    for k, value in pairs(settings) do
+        if k == "soundKinds" then
+            for kind, mode in pairs(value) do DUI:Set("general", "soundKinds." .. kind, mode) end
+        else
+            DUI:Set("general", k, copyValue(value))
+        end
+    end
+    DUI.Fire("ThemeApplied", key)
+    return true
+end
+
+-- The themes a player can pick (1.21), Daylight first: a list of { key, label, owner }.
+function API.Themes()
+    local out = { { key = "daylight", label = "Daylight" } }
+    for _, t in ipairs(Report.Themes()) do out[#out + 1] = { key = t.key, label = t.label, owner = t.owner } end
+    return out
+end
+
 -- Setup guide pages (1.7): me.AddSetupStep({ id, title, desc, groups,
 -- onFinish, quick }), after Daylight UI's own pages. groups are the guide's
 -- own (rows = { { scope, key } }, cards...) over options of the plugin's
@@ -1799,6 +2124,79 @@ function Report.QuestMenuClick(k, q)
             callAs(e.owner, e.onClick, questFacts(q))
             return true
         end
+    end
+    return false
+end
+
+-- Quest title slots (1.22): me.AddQuestSlot(key, { width, draw, show? }) keeps
+-- width pixels (0 to 64) free at the right end of each quest's title in the
+-- tracker and hands draw(slot, quest) a plain frame of that size there after
+-- every layout. show(quest) returning false leaves that quest's title its full
+-- width and the slot hidden. The tracker's own rows are not protected, so the
+-- slot moves with them in a fight; anything secure on it would be blocked.
+Report.QUEST_SLOT_MAX = 64
+local questSlots = {}
+local function questSlotsChanged() DUI.Fire("QuestSlotsChanged") end
+
+function View.AddQuestSlot(v, key, spec)
+    local w = type(spec) == "table" and spec.width
+    if not str(key) or type(w) ~= "number" or w < 0 or w > Report.QUEST_SLOT_MAX or type(spec.draw) ~= "function"
+            or (spec.show ~= nil and type(spec.show) ~= "function") then
+        chat(L["%s: a quest slot needs a key, a width from 0 to 64 and a draw function."], v.name)
+        return false
+    end
+    local full = v.name .. ":" .. key
+    local e = { key = full, width = math.floor(w + 0.5), draw = spec.draw, show = spec.show, owner = v.name }
+    local found = false
+    for i, x in ipairs(questSlots) do
+        if x.key == full then questSlots[i] = e; found = true end
+    end
+    if not found then
+        questSlots[#questSlots + 1] = e
+        Report.Count(v.name, "questslots")
+    end
+    questSlotsChanged()
+    return true
+end
+
+function View.RemoveQuestSlot(v, key)
+    local full = v.name .. ":" .. tostring(key)
+    for i, x in ipairs(questSlots) do
+        if x.key == full then
+            table.remove(questSlots, i)
+            Report.Count(v.name, "questslots", nil, -1)
+            questSlotsChanged()
+            return true
+        end
+    end
+    return false
+end
+
+-- Lays the tracker out again, so every slot's draw runs with the plugin's new state.
+function View.RefreshQuestSlots(v)
+    questSlotsChanged()
+    return true
+end
+
+-- The slots quest q shows, in the order plugins added them: a list of
+-- { key, w } (plain data, so the tracker can tell a layout changed), or nil.
+function Report.QuestSlots(q)
+    local list
+    for _, e in ipairs(questSlots) do
+        local ok, shown = true, true
+        if e.show then ok, shown = callAs(e.owner, e.show, questFacts(q)) end
+        if ok and shown ~= false then
+            list = list or {}
+            list[#list + 1] = { key = e.key, w = e.width }
+        end
+    end
+    return list
+end
+
+-- Runs a slot's draw for quest q; false when the slot is gone or draw errored.
+function Report.QuestSlotDraw(key, slot, q)
+    for _, e in ipairs(questSlots) do
+        if e.key == key then return (callAs(e.owner, e.draw, slot, questFacts(q))) end
     end
     return false
 end
@@ -2033,8 +2431,8 @@ end
 -- Skins another addon's window in Daylight UI's look when that addon loads: fn(Kit)
 -- runs once it's there (return false to be called again as more addons
 -- load). This is the Skins engine's third-party kind: an error in fn names
--- the addon once in chat and stops it, and the player can't turn it off
--- separately. False when the Skins module isn't present. A plugin the game
+-- the addon once in chat and stops it. The player gets a switch for it beside
+-- the built-in addon skins. False when the Skins module isn't present. A plugin the game
 -- loads before DaylightUI_Skins (name sorts first) has its skin held until
 -- Skins loads.
 local SKINS_ADDON = "DaylightUI_Skins"
@@ -2071,7 +2469,12 @@ function View.RegisterSkin(v, addon, fn)
     local key = prefixed(v, addon)
     if skinKeys[key] then return true end
     local Skins = skinsReady()
-    local def = { key = key, addon = addon, label = addon, apply = fn }
+    -- Its own switch on Extras > Window skins, under Other addons, like the
+    -- skins Daylight UI ships. Saved per profile; no dots in the key (a path).
+    local switch = ("plugin_" .. v.name .. "_" .. addon):gsub("[^%w_]", "_")
+    local def = { key = key, addon = addon, label = addon, apply = fn, switch = switch,
+        switchSpec = { addon = addon, label = addon,
+            desc = string.format(L["Its windows in Daylight UI style, dressed by %s."], v.name) } }
     if Skins then
         skinKeys[key] = true
         Skins.Register(def)

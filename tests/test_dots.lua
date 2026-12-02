@@ -326,6 +326,10 @@ T.test("dots: a Russian client reads its own tooltips", function()
     T.eq((Dots.Parse(RUSSIAN[AGONY].desc)), 84, "Curse of Agony names its total last")
     T.eq((Dots.Parse(RUSSIAN[1822].desc)), 39, "Rake's bleed")
     T.eq(select(2, Dots.Parse(RUSSIAN[14914].desc)), 2, "Holy")
+    -- Earth Shock's hit, then a 2 sec school lockout in the next sentence.
+    T.isnil(Dots.Parse("Мгновенно поражает цель ударом, нанося 21–24 ед. урона от сил природы. Кроме того, прерывает произнесение заклинаний и не дает применять заклинания этой школы в течение 2 сек."),
+        "a lockout in the next sentence is no DoT")
+    T.eq((Dots.Parse("Наносит противнику 25 ед. урона от огня и еще 28 ед. урона от огня в течение 12 сек.")), 28, "Flame Shock's burn")
     Dots.UseLocale("enUS")
 end)
 

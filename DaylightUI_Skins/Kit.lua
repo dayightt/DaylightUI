@@ -596,9 +596,19 @@ end
 -- group finder window by its page.
 Kit.Title = leftTitle
 
+-- Plugins paint the dressed windows ("gamewindow" kind, API.md). Their parts
+-- are only Daylight UI's own pieces (the shell, the accent line) plus the title
+-- and X it restyled; what's known about each lives here, never on the game's frame.
+local R = DUI.APIReport
+local dressed = setmetatable({}, { __mode = "k" })   -- window -> { shell, title, close, name }
+local function apiOwned(frame, part) return R ~= nil and R.OwnedOn(frame, part) end
+
 -- The thin accent line along the window's top. Repainted when the accent changes.
 local topLines = setmetatable({}, { __mode = "k" })   -- window -> its line
-local function paintTopLine(line) Style.PaintAccent(line, 0.7) end
+local function paintTopLine(line, frame)
+    if frame and apiOwned(frame, "topLine") then return end
+    Style.PaintAccent(line, 0.7)
+end
 local function topLine(frame)
     local line = frame:CreateTexture(nil, "ARTWORK")
     line:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -606,9 +616,27 @@ local function topLine(frame)
     line:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -2)
     line:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -2)
     topLines[frame] = line
-    paintTopLine(line)
+    paintTopLine(line, frame)
 end
 function Kit.TopLineOf(frame) return topLines[frame] end
+
+if R then
+    R.Parts("gamewindow", function(frame)
+        local d = dressed[frame] or {}
+        return { shell = d.shell, topLine = topLines[frame], title = d.title, close = d.close }
+    end)
+    R.Info("gamewindow", function(frame)
+        local d = dressed[frame]
+        return d and { name = d.name } or nil
+    end)
+    -- Daylight UI's own look back on a window: its accent line and title.
+    R.Repainter("gamewindow", function(frame)
+        local line = topLines[frame]
+        if line then paintTopLine(line, frame) end
+        local d = dressed[frame]
+        if d and d.title and not apiOwned(frame, "title") then Kit.Light(d.title, Style.INK.VALUE) end
+    end)
+end
 
 -- The controller's focus glow (FrameGlowMixin). Its header piece outlines the
 -- game's dialog header, which our windows don't have. The game applies Focus
@@ -695,23 +723,27 @@ end
 --                 added on top would leave it stuck at 0
 function Kit.Window(frame, opts)
     if not isTable(frame) or not once("window", frame) then return end
+    if frame.IsForbidden and frame:IsForbidden() then return end
     opts = opts or {}
     Kit.Strip(frame, regionsAt(frame, opts.keep))
     -- The shell is a frame inside the window, so it never gets a script of its
     -- own: the game shows the window from its own code (the world map opened
     -- mid-fight), and a script on a piece inside it ran first and left the rest
     -- of that code tainted, so the game blocked what it did next.
-    Kit.Shell(frame, "window", { noBackground = opts.noBackground, quiet = true })
+    local shell = Kit.Shell(frame, "window", { noBackground = opts.noBackground, quiet = true })
     local title = titleOf(frame)
     Kit.Font(title, Style.SIZE.title)
-    Kit.Light(title, Style.INK.VALUE)
+    if not apiOwned(frame, "title") then Kit.Light(title, Style.INK.VALUE) end
     if not opts.noBackground then
         leftTitle(frame, title)
         topLine(frame)
     end
     -- Windows that change their title text get it relit on open.
     if kind(title) == "FontString" and frame.HookScript then
-        frame:HookScript("OnShow", function() Kit.Relight(title) end)
+        frame:HookScript("OnShow", function()
+            if not apiOwned(frame, "title") then Kit.Relight(title) end
+            if R then R.PaintedFrame(frame) end
+        end)
     end
     local name = frame.GetName and frame:GetName()
     -- Look up the X by name only if it's not a text button: the guild log's
@@ -719,6 +751,8 @@ function Kit.Window(frame, opts)
     local named = type(name) == "string" and _G[name .. "CloseButton"]
     if isTable(named) and kind(named.Left) == "Texture" then named = nil end
     Kit.Close(frame.CloseButton or named)
+    dressed[frame] = { shell = shell, title = kind(title) == "FontString" and title or nil,
+        close = frame.CloseButton or named or nil, name = type(name) == "string" and name or nil }
     if isTable(frame.TitleContainer) then Kit.Close(frame.TitleContainer.CloseButton) end
     Kit.Close(frame.ClosePanelButton)
     Kit.FocusGlow(frame)
@@ -735,6 +769,7 @@ function Kit.Window(frame, opts)
             frame:HookScript("OnHide", function(self) DUI.Motion.Ghost(self, Kit.GhostDress) end)
         end
     end
+    if R then R.Made("gamewindow", frame) end
 end
 
 -- Dresses a ghost copy: background on the ghost, border and shadow on a frame
@@ -2477,5 +2512,8 @@ DUI.On("StyleChanged", function()
     for tab, t in pairs(tabs) do
         if t.picked then paintTab(tab, true) end
     end
-    for _, line in pairs(topLines) do paintTopLine(line) end
+    for frame, line in pairs(topLines) do paintTopLine(line, frame) end
+    if R and R.Painting("gamewindow") then
+        for frame in pairs(dressed) do R.Painted("gamewindow", frame) end
+    end
 end)

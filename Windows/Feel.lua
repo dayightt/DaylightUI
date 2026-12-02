@@ -157,11 +157,14 @@ local function locked(frame)
     return InCombatLockdown() and frame.IsProtected ~= nil and frame:IsProtected() == true
 end
 
+-- at.mx: a window motion's sideways offset (Motion.StepWindowMotion), on top
+-- of a Room slide's dx.
 local function place(frame, at)
-    at.setX, at.setY = at.x + at.dx, at.y + at.dy
+    local mx = at.mx or 0
+    at.setX, at.setY = at.x + at.dx + mx, at.y + at.dy
     frame:ClearAllPoints()
     frame:SetPoint(at.point, at.rel, at.rp, at.setX, at.setY)
-    if at.dx == 0 and at.dy == 0 then frame.__feelAt = nil end
+    if at.dx == 0 and at.dy == 0 and mx == 0 then frame.__feelAt = nil end
 end
 
 local function shift(frame, dy)
@@ -177,6 +180,14 @@ local function shift(frame, dy)
     place(frame, at)
 end
 Feel.Shift = shift
+
+-- A window motion's offset from rest: sideways on top of any Room slide.
+local function nudge(frame, dx, dy)
+    local at = rest(frame)
+    if not at or locked(frame) then return end
+    at.mx, at.dy = dx, dy
+    place(frame, at)
+end
 
 local function slide(frame, dx)
     local at = rest(frame)
@@ -235,10 +246,40 @@ function Feel.IsOpen(frame) return frame:IsShown() and not frame.__feelClosing e
 
 -- Fade and rise in. A hidden window starts transparent and RISE px low; one
 -- caught mid-close reverses from where it is.
+-- A window motion another addon added (Motion.PickedWindowMotion), for opening
+-- or closing: t runs 0 to 1 on Feel's driver over Daylight UI's own time.
+local function pluginMove(frame, st, way, dur, ease, from, done)
+    stop(frame, "alpha")
+    stop(frame, "move")
+    start(frame, "move", from, 1, dur, ease, function(t)
+        frame.__feelMotionT = t
+        if not DUI.Motion.StepWindowMotion(st, frame, way, t, true, nudge) then
+            stop(frame, "move")
+            run(done)
+        end
+    end, done)
+end
+
 function Feel.Open(frame)
     if frame.__feelClosing and DUI.Pad then DUI.Pad.Returning(frame) end
+    local reopen = frame.__feelClosing and frame.__feelMotionT
     frame.__feelClosing = nil
     if frame.escapeStandIn then DUI.Motion.EscapeShown(frame.escapeStandIn, true) end
+    local st = DUI.Motion.PickedWindowMotion()
+    if st then
+        if not frame:IsShown() then
+            frame:SetAlpha(0)
+            frame:Show()
+        end
+        -- Caught mid-close: it opens again from about where the close had got to.
+        pluginMove(frame, st, "open", Feel.OPEN, "cubic", reopen and (1 - reopen) or 0, function()
+            frame.__feelMotionT = nil
+            frame:SetAlpha(1)
+            nudge(frame, 0, 0)
+        end)
+        if frame.room and Win.Room then Win.Room.Opened(frame) end
+        return
+    end
     local from = frame:IsShown() and frame:GetAlpha() or 0
     local dy = frame:IsShown() and Feel.Offset(frame) or -Feel.RISE
     if not frame:IsShown() then
@@ -271,11 +312,18 @@ function Feel.Close(frame, done)
         stop(frame, "move")
         stop(frame, "slide")
         local at = frame.__feelAt
-        if at then at.dx = 0 end   -- reopen at home, not slid aside
+        if at then at.dx, at.mx = 0, nil end   -- reopen at home, not slid aside or moved by a motion
+        frame.__feelMotionT = nil
         shift(frame, 0)
         frame:Hide()
         frame:SetAlpha(1)
         run(done)
+    end
+    local st = DUI.Motion.PickedWindowMotion()
+    if st then
+        pluginMove(frame, st, "close", Feel.CLOSE, "both", 0, finish)
+        if frame.room and Win.Room then Win.Room.Closed(frame) end
+        return
     end
     local dy = Feel.Offset(frame)
     start(frame, "move", dy, dy - Feel.SINK, Feel.CLOSE, "cubic", function(v) shift(frame, v) end)

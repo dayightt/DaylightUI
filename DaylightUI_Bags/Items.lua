@@ -121,7 +121,9 @@ Items.DOT_GLOW_ALPHA = 0.3
 Items.DOT_PX = 6            -- new-item dot, centered on the slot's top left corner
 Items.DONE_SIZE = 11         -- check on a quest item no quest needs, px
 Items.KEEP_PX = 2           -- line under a kept slot (Keep.lua)
-Items.LOCK_ATLAS = "QuestSharing-Padlock"   -- the game's own padlock (from its action button level lock)
+Items.LOCK_ART = "ui-lock.png"   -- white art, tinted below
+Items.LOCK_COLOR = Style.ACCENT  -- the palette's soft warm gray, the same on every accent
+Items.LOCK_EDGE = 1              -- black outline, px at 1080p (Pixel.Art)
 Items.LEVEL_SIZE = Style.SIZE.tiny   -- gear item level, bottom left (same size as the character window's)
 Items.COOLDOWN_SIZE = Style.SIZE.body   -- the game's countdown text ("37m"), fits the smallest slot
 -- The game's art has its own fixed size, drawn for a 37 px slot. It never follows
@@ -575,10 +577,23 @@ function Items.Dress(btn)
     p.set:Hide()
     -- Locked item (never sold or disenchanted): a small padlock top right, with the
     -- set mark next to it.
-    p.lock = btn:CreateTexture(nil, "OVERLAY", nil, 4)
-    p.lock:SetAtlas(Items.LOCK_ATLAS)
-    p.lock:SetDesaturated(true)
+    -- Its own layer above the ring's corner caps (the shell draws those ten
+    -- levels up), since the lock sits right on the slot's corner.
+    p.lockLayer = CreateFrame("Frame", nil, btn)
+    p.lockLayer:SetAllPoints(btn)
+    p.lockLayer:SetFrameLevel(btn:GetFrameLevel() + 12)
+    p.lock = p.lockLayer:CreateTexture(nil, "OVERLAY", nil, 4)
+    p.lock:SetTexture(DUI.MEDIA .. Items.LOCK_ART)
     p.lock:Hide()
+    -- The game's padlock art came out near black once tinted with a dark accent,
+    -- and an accent-colored one blended into the icon art: a light gray lock over
+    -- a solid black copy a little bigger reads on any icon.
+    p.lockShade = p.lockLayer:CreateTexture(nil, "OVERLAY", nil, 3)
+    p.lockShade:SetTexture(DUI.MEDIA .. Items.LOCK_ART)
+    p.lockShade:SetVertexColor(0, 0, 0, 1)
+    local c = Items.LOCK_COLOR
+    p.lock:SetVertexColor(c[1], c[2], c[3], 1)
+    p.lockShade:Hide()
     -- A quest item no quest needs any more (QuestNeed.lua): a small check bottom left.
     p.done = btn:CreateTexture(nil, "OVERLAY", nil, 4)
     p.done:SetTexture(DUI.MEDIA .. "ui-check.png")
@@ -756,16 +771,23 @@ function Items.Place(btn)
     p.level:ClearAllPoints()
     p.level:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", T + 1, T + 2)
     Style.InkText(p.level, "VALUE")
-    local m = Pixel.Px(btn, Items.SET_SIZE)
+    local m = Pixel.Art(btn, Items.SET_SIZE)
     p.set:ClearAllPoints()
     p.set:SetSize(m, m)
     p.set:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -T - 1, -T - 1)
     p.setBeside = nil
-    local k = Pixel.Px(btn, Items.LOCK_SIZE)
+    local k = Pixel.Art(btn, Items.LOCK_SIZE)
     p.lock:ClearAllPoints()
     p.lock:SetSize(k, k)
-    p.lock:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -T, -T)
-    local dot = Pixel.Px(btn, Items.DOT_PX)
+    local edge = Pixel.Art(btn, Items.LOCK_EDGE)
+    -- On the slot's corner, its outline flush with the slot's edge.
+    p.lock:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -edge, -edge)
+    p.lockSize = k
+    p.lockLayer:SetFrameLevel(btn:GetFrameLevel() + 12)
+    p.lockShade:ClearAllPoints()
+    p.lockShade:SetPoint("TOPLEFT", p.lock, "TOPLEFT", -edge, edge)
+    p.lockShade:SetPoint("BOTTOMRIGHT", p.lock, "BOTTOMRIGHT", edge, -edge)
+    local dot = Pixel.Art(btn, Items.DOT_PX)
     p.newDot:ClearAllPoints()
     p.newDot:SetSize(dot, dot)
     p.newDot:SetPoint("CENTER", btn, "TOPLEFT", -2, 2)
@@ -773,7 +795,7 @@ function Items.Place(btn)
     p.newGlow:ClearAllPoints()
     p.newGlow:SetSize(glow, glow)
     p.newGlow:SetPoint("CENTER", p.newDot, "CENTER", 0, 0)
-    local d = Pixel.Px(btn, Items.DONE_SIZE)
+    local d = Pixel.Art(btn, Items.DONE_SIZE)
     p.done:ClearAllPoints()
     p.done:SetSize(d, d)
     p.done:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", T + 1, T + 1)
@@ -929,7 +951,7 @@ function Items.PaintCheap(btn, on)
     end
     if not p.cheapDot then return end
     if on then
-        local dot = Pixel.Px(btn, Items.DOT_PX)
+        local dot = Pixel.Art(btn, Items.DOT_PX)
         p.cheapDot:ClearAllPoints()
         p.cheapDot:SetSize(dot, dot)
         p.cheapDot:SetPoint("CENTER", btn, "BOTTOMLEFT", -2, -2)
@@ -1303,14 +1325,14 @@ function Items.Details(btn, info, bag, slot)
     end
     p.set:SetShown(inSet)
     local locked = info ~= nil and ns.Categories ~= nil and ns.Categories.IsLocked(info.itemID)
-    if locked then
-        local r, g, b = Style.Accent()
-        p.lock:SetVertexColor(r, g, b, 1)
-    end
     if locked ~= p.lock:IsShown() then
         p.lock:SetShown(locked)
+        p.lockShade:SetShown(locked)
         -- Fade the lock in when it's newly set (not on a slot's first fill).
-        if locked and p.lockSeen and btn:IsVisible() and DUI.Motion then DUI.Motion.Fade(p.lock, 0, 1, DUI.Motion.FAST) end
+        if locked and p.lockSeen and btn:IsVisible() and DUI.Motion then
+            DUI.Motion.Fade(p.lock, 0, 1, DUI.Motion.FAST)
+            DUI.Motion.Fade(p.lockShade, 0, 1, DUI.Motion.FAST)
+        end
     end
     p.lockSeen = true
     local keptSlot = ns.Keep.Offered(btn, bag, slot) and ns.Keep.At(bag, slot) ~= nil
@@ -1322,7 +1344,7 @@ function Items.Details(btn, info, bag, slot)
     if inSet and locked ~= (p.setBeside == true) then
         local T = Items.Inset(btn)
         p.set:ClearAllPoints()
-        if locked then p.set:SetPoint("TOPRIGHT", p.lock, "TOPLEFT", -1, -1)
+        if locked then p.set:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -T - 1 - (p.lockSize or 0), -T - 1)
         else p.set:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -T - 1, -T - 1) end
         p.setBeside = locked or nil
     end

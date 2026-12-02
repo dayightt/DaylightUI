@@ -14,6 +14,14 @@ local DUI = DaylightUI
 local Style, Pixel = DUI.Style, DUI.Pixel
 
 local Auras = {}
+
+-- Plugins paint these buttons too ("aura" kind, API.md); the API holds each
+-- paint until restrictions lift, as the client locks the buttons until then.
+local R = DUI.APIReport
+local function auraOwned(btn, part) return R ~= nil and R.OwnedOn(btn, part) end
+local function auraPainted(btn)
+    if R and R.Painting("aura") then R.Painted("aura", btn) end
+end
 ns.Auras = Auras
 
 -- Debuffs you can dispel (your class and spec). Not HARMFUL|RAID, which is the
@@ -324,13 +332,15 @@ local function dressBorder(btn, parts, again)
     })
     -- Kept out of the global style repaint sets: the client owns the button.
     Style.Untrack(shell)
-    if buff then Style.SetShellColors(shell, Auras.BuffBorderColor(look)) end
+    if buff and not auraOwned(btn, "border") then Style.SetShellColors(shell, Auras.BuffBorderColor(look)) end
     if (HALO_KINDS[parts.kind] or parts.cure) and look.glow then
         parts.halo = Style.AuraHalo(btn, Auras.DISPEL_COLORS, parts.cure, nil, parts.halo)
         Style.PlaceAuraHalo(parts.halo, btn, dimsOf(parts.container, parts.kind)[1])
     elseif parts.halo then
         parts.halo:Hide()
     end
+    if parts.api then parts.api.border, parts.api.halo = shell, parts.halo end
+    auraPainted(btn)
 end
 
 -- A container's own icon border (cfg: a frame's iconBorder settings). Set
@@ -357,8 +367,11 @@ function Auras.RepaintBorders()
             local look = lookOf(parts.container)
             if BUFF_KINDS[parts.kind] and (look.buff == "accent" or look.buff == "class") then
                 local s = Style.GetShell(btn)
-                if s then DUI.SafeCall(Style.SetShellColors, s, Auras.BuffBorderColor(look)) end
+                if s and not auraOwned(btn, "border") then
+                    DUI.SafeCall(Style.SetShellColors, s, Auras.BuffBorderColor(look))
+                end
             end
+            auraPainted(btn)
         end
     end, "auras:border:repaint")
 end
@@ -418,8 +431,19 @@ function Auras.InitButton(btn, kind, container, cure)
     Style.Untrack(count)
     local parts = { icon = icon, kind = kind, container = container, time = time, count = count, cd = cd,
                     edge = edge, cure = cure }
+    if R then
+        parts.api = { icon = icon, shade = shade, duration = time, count = count, cooldown = cd, edge = edge }
+    end
     dressBorder(btn, parts)
     buttons[btn] = parts
+    if R then
+        R.MadeShared("aura", btn, parts.api,
+            { frame = kind, helpful = BUFF_KINDS[kind] == true, tile = Auras.TILE_KINDS[kind] == true },
+            function()
+                DUI.AfterRestrictions(function() DUI.SafeCall(dressBorder, btn, parts, true) end,
+                    "auras:api:" .. tostring(btn))
+            end)
+    end
     if container then
         byContainer[container] = byContainer[container] or setmetatable({}, { __mode = "k" })
         byContainer[container][btn] = parts
@@ -606,9 +630,25 @@ Auras.NewContainer = newContainer
 -- A container's own icon width and gap. Its groups' layouts and its buttons
 -- follow (a stand-in only stores the numbers). Returns { w, h }. Called on
 -- every layout, but only a change does anything.
+local pendingSize = setmetatable({}, { __mode = "k" })
 function Auras.SetOwnSize(c, width, gap)
     local own = ownSize[c]
-    if own and own.width == width and own.gap == gap then return own.s end
+    if own and own.width == width and own.gap == gap then
+        pendingSize[c] = nil
+        return own.s
+    end
+    -- The icons already made can't be resized while auras are locked (a fight,
+    -- a PvP match, a boss), but new ones read the layout at once: a change then
+    -- waits, or one container showed icons of two sizes for a whole match.
+    if own and not plain[c] and DUI.Restricted() then
+        pendingSize[c] = { width = width, gap = gap }
+        DUI.AfterRestrictions(function()
+            local p = pendingSize[c]
+            pendingSize[c] = nil
+            if p then Auras.SetOwnSize(c, p.width, p.gap) end
+        end, "auras:ownsize:" .. tostring(c))
+        return own.s
+    end
     local s = dims(width)
     ownSize[c] = { s = s, gap = gap, width = width }
     local kind = c.dluiKind

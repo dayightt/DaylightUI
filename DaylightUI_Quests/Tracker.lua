@@ -1361,6 +1361,9 @@ function Tracker.Build(mod)
     end
     -- Spoken's voice packs loaded or its quest part toggled: re-check the Play buttons.
     ns.Voice.Enable(function() Tracker.Queue(true, true) end)
+    -- Another addon added, took away or refreshed its title slots: lay out again,
+    -- so every slot is drawn with the addon's new state.
+    DUI.On("QuestSlotsChanged", function() Tracker.Queue(false) end)
     -- Text is drawn to whole pixels, so measured heights can shift slightly with the
     -- UI scale.
     for _, e in ipairs({ "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do

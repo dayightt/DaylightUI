@@ -242,6 +242,13 @@ Own.PROC_TALENTS = {
     [1284536] = { 14909 },     -- Holy Purpose, from Searing Light
 }
 
+-- The other way round: a passive talent the game's row lists whose buff is
+-- another spell nobody casts, so the buff is never learned from a cast (the
+-- game's data: the talent's effect triggers it). By the talent's id.
+Own.PROC_BUFFS = {
+    [1223031] = { 1238931 },   -- Improved Stormstrike
+}
+
 local function spellKnown(sid)
     local known = type(C_SpellBook) == "table" and C_SpellBook.IsSpellKnown
     if type(known) ~= "function" then return false end

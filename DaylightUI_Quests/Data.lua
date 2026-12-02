@@ -181,6 +181,9 @@ function Data.Quest(questID, timers, zone, index, info, focus)
     else
         q.state = "active"
     end
+    -- Room other addons keep on its title (DaylightUI.API's AddQuestSlot).
+    local R = DaylightUI.APIReport
+    q.slots = type(R) == "table" and R.QuestSlots and R.QuestSlots(q) or nil
     q.auto = q.state == "ready" and info.isAutoComplete == true
     if q.state == "ready" then
         local text = call(GetQuestLogCompletionText, index)
