@@ -380,10 +380,12 @@ function Rows.Tip(owner, r)
             local line, of = Rows.Counts(r)
             T.Line(line, of)
         else
-            local _, open = ns.Data.Places(r)
+            local _, open, free = ns.Data.Places(r)
+            local spot = Win.Parts.Hex(Style.INK.OFF) .. L["Open spot"] .. "|r"
             for _, role in ipairs(ns.Data.ROLES) do
-                for _ = 1, open[role] do T.Line(Win.Parts.Hex(Style.INK.OFF) .. L["Open spot"] .. "|r " .. W().RoleText(role), "") end
+                for _ = 1, open[role] do T.Line(spot .. " " .. W().RoleText(role), "") end
             end
+            for _ = 1, free do T.Line(spot, "") end
         end
     end
     T.Gap()

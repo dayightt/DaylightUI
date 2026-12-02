@@ -1416,6 +1416,23 @@ T.test("lfg places: open spots never come to more than the group's size", functi
     T.eq(open.HEALER, 1); T.eq(open.DAMAGER, 1); T.eq(open.TANK, 0)
 end)
 
+-- Upper Blackrock Spire, seven of ten, with remaining counts that don't fit the room:
+-- trimming them in role order handed all three places to tanks. The game's own list
+-- draws an empty slot with no role, so these places are open to anyone.
+T.test("lfg places: a bigger group's spots stay role-less when the counts don't fit", function()
+    local ns = load()
+    local r = { size = 10, members = { {}, {}, {}, {}, {}, {}, {} },
+        counts = { TANK = 2, HEALER = 2, DAMAGER = 3, TANK_REMAINING = 3, HEALER_REMAINING = 3, DAMAGER_REMAINING = 6 } }
+    local _, open, free = ns.Data.Places(r)
+    T.eq(open.TANK + open.HEALER + open.DAMAGER, 0, "no role guessed")
+    T.eq(free, 3, "three places open to anyone")
+    -- Counts that fit stay the game's, and any room past them is open to anyone too.
+    r.counts = { TANK = 2, HEALER = 2, DAMAGER = 3, TANK_REMAINING = 0, HEALER_REMAINING = 1, DAMAGER_REMAINING = 0 }
+    _, open, free = ns.Data.Places(r)
+    T.eq(open.HEALER, 1); T.eq(open.TANK, 0)
+    T.eq(free, 2)
+end)
+
 -- A ten-player group (Upper Blackrock Spire) of nine: the game's own tooltip names every
 -- member of a group up to ten, so the card and tooltip must too, classes and all.
 local function bigGroup(n, act)

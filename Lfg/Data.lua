@@ -483,8 +483,8 @@ function Data.Mine()
     return named(out)
 end
 
--- How many of each role a group has and still wants: { have = {}, open = {} }. For
--- five-player dungeons these are the game's REMAINING counts; bigger groups just count.
+-- How many of each role a group has and still wants, plus how many more places are open
+-- to anyone: have, open, free. The wanted roles are the game's REMAINING counts.
 function Data.Places(r)
     local have, open = {}, {}
     local wanted = 0
@@ -496,28 +496,32 @@ function Data.Places(r)
     -- The game's remaining counts can be off for an activity (four tanks, five
     -- healers and two damage still wanted by a five-player group of four). Its own
     -- list draws only the activity's size, so the places never add up to more than
-    -- the room left: a five-player group's from the usual shape, others cut short.
-    local room = (r.size or 0) - #(r.members or {})
-    if (r.size or 0) > 0 and wanted > math.max(0, room) then
+    -- the room left. A five-player group's come from the usual shape. A bigger group's
+    -- have no shape to go by: its places stay open to anyone, as the game's list draws
+    -- them (an empty slot with no role), never trimmed in role order (all tanks).
+    local room = math.max(0, (r.size or 0) - #(r.members or {}))
+    if (r.size or 0) > 0 and wanted > room then
         for _, role in ipairs(Data.ROLES) do
-            open[role] = r.size == 5 and math.max(0, Data.FIVE_SHAPE[role] - have[role]) or open[role]
+            open[role] = r.size == 5 and math.max(0, Data.FIVE_SHAPE[role] - have[role]) or 0
         end
-        local left = math.max(0, room)
+        local left = room
         for _, role in ipairs(Data.ROLES) do
             open[role] = math.min(open[role], left)
             left = left - open[role]
         end
+        wanted = room - left
     end
-    return have, open
+    local free = (r.size or 0) > 0 and math.max(0, room - wanted) or 0
+    return have, open, free
 end
 Data.FIVE_SHAPE = { TANK = 1, HEALER = 1, DAMAGER = 3 }
 
 -- Does the listing have an open slot for one of the player's roles (HasRemainingSlotsForLocalPlayerRole).
 local function slotFor(r, mine)
-    local _, open = Data.Places(r)
-    local t = open.TANK > 0 and mine.tank
-    local h = open.HEALER > 0 and mine.healer
-    local d = open.DAMAGER > 0 and mine.dps
+    local _, open, free = Data.Places(r)
+    local t = (open.TANK > 0 or free > 0) and mine.tank
+    local h = (open.HEALER > 0 or free > 0) and mine.healer
+    local d = (open.DAMAGER > 0 or free > 0) and mine.dps
     return (t or h or d) == true, t == true, h == true
 end
 

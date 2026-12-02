@@ -13,6 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", fixed = {
         { "Tooltip", "Spell tooltips show the spell's range again when it also has a cooldown" },
+        { "Group finder", "Open spots in groups bigger than five (like Upper Blackrock Spire) no longer all show as tank spots" },
     } },
     { version = "2.6", date = "2026-12-02", summary = "Daylight UI's own guild window, a warm Last light scene when you die, and lots of fixes.", new = {
         { "Guild", "The guild window is now Daylight UI's own: search and filter the roster, a member's card beside the list, guild chat, news and info in one place. The swap icon in its header gives the game's window back" },
