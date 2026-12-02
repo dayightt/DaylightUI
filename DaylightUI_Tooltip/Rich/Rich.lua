@@ -806,7 +806,7 @@ function Rich.Build(tip)
     -- Rebuilding made heaps of garbage and the game stalled to clear it. A
     -- unit's or a spell's card also shows things not in its lines, so those
     -- must match too (readExtras). A recipe's card counts the reagents in the
-    -- bags and is always built again. A bag slot's refill hides the tooltip
+    -- bags and is built again when a count changes. A bag slot's refill hides the tooltip
     -- and shows it again in one frame: the card it had comes back as it was.
     local extrasOK = not secret and not fromUnit and readExtras(tip, s, kind, unit)
     local back = not p:IsShown() and s.cardUp and s.hiddenAt == GetTime() and s.was
@@ -814,7 +814,7 @@ function Rich.Build(tip)
         and (p:IsShown() or (back and not unit and kind ~= "spell"))
     if canSkip and (unit or kind == "spell") then
         canSkip = extrasOK and sameExtras(s.seen)
-            and (unit ~= nil or (lastSpell ~= nil and not lastSpell.recipe))
+            and (unit ~= nil or (lastSpell ~= nil and ns.RichSpells.SameCounts(lastSpell)))
     end
     if canSkip and Read.Same(s.seen, n, lines) then
         s.spell = lastSpell

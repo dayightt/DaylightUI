@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Tooltip", "Hold Shift over a stack to see what one of them sells for at a vendor" },
         { "Plugins", "Other addons can now restyle Daylight UI's windows, buff icons, chat, info panel, data texts, XP bar and combat text, and add border styles, window animations, accent colors and sound sets you pick in General: daylightui.com/plugins" },
     }, fixed = {
+        { "Tooltip", "Recipe tooltips no longer flicker while you hover them: they only redraw when the reagent counts in your bags change" },
         { "Chat", "With the classic chat style, the game no longer floods BugSack with chat tab fade errors blamed on Daylight UI" },
         { "Action bars", "With a controller, an error in an add-on that restyles the action bars no longer stops your button presses from going through" },
         { "Buffs", "Missing raid buffs set to show only in a fight now show at the pull (like Battle Shout), and a raid buff you cast in a fight goes away at once instead of staying until the fight ends" },
