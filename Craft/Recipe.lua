@@ -557,6 +557,84 @@ function Recipe.Build(pane)
     pane.note:Hide()
 end
 
+-- How many you can make, as the recipe side words and colors it.
+local function countWords(r)
+    local text = r.count > 0 and string.format(L["You can make %d"], r.count) or (not r.free and L["Missing materials"]) or ""
+    return text, r.count > 0 and { Style.Accent() } or Style.INK.LABEL
+end
+
+-- A material tile's "have / need" and its color.
+local function haveWords(m)
+    return string.format(L["%d / %d"], m.have, m.need), m.have < m.need and Style.INK.BAD or Style.INK.GOOD
+end
+
+-- Everything the recipe side shows for r except the counts (how many you can make,
+-- what you have of each material), as one string. While it stays the same, a
+-- refresh rewrites only the counts (Recipe.Refresh). An enchant's items to put it on
+-- move with the bags, so an enchant has none and is always filled again.
+local function look(pane, r)
+    if r.enchant then return nil end
+    local D = ns.Data
+    local bits = { r.id, r.name, tostring(r.icon), r.difficulty, r.skillUps, tostring(r.disabled), tostring(r.disabledWhy),
+        tostring(r.favorite), tostring(r.free), tostring(D.OutputQuality(r.id)), tostring(D.CanFavorite()),
+        tostring(D.CanTrack(r)), tostring(ns.Track.Is(r.id)), tostring(Recipe.CooldownWords(r.id)),
+        tostring(requires(r.id)), tostring(ns.Profit.Of(r)), pane.stack:Width() }
+    if ns.Setting("skillUps") == true then
+        local skill = D.Skill(ns.List.data and ns.List.data.prof)
+        local range = D.RangeFor(r, skill)
+        bits[#bits + 1] = tostring(skill)
+        bits[#bits + 1] = range and (range.yellow .. "-" .. range.green .. "-" .. range.gray) or "-"
+        bits[#bits + 1] = tostring(D.ChanceText(D.Chance(r, skill)))
+    end
+    for _, m in ipairs(r.mats) do
+        bits[#bits + 1] = m.itemID .. ":" .. m.need .. ":" .. tostring(m.name) .. ":" .. tostring(m.icon) .. ":" .. tostring(m.quality)
+    end
+    return table.concat(bits, "|")
+end
+
+-- The counts of the recipe already shown, written in place (see look).
+local function recount(pane, r)
+    local Parts = Win.Parts
+    local head = pane.head
+    local spec = head.lineSpec
+    spec.recipe = r
+    spec.link = function() return ns.Data.ResultLink(r) end
+    local count, color = countWords(r)
+    if spec.value ~= count then
+        spec.value, spec.valueColor = count, color
+        Parts.Count(head.value, count, spec.text)
+        DUI.Palette.Paint(head.value, "SetTextColor", color, 1)
+    end
+    for i, m in ipairs(r.mats) do
+        local tile = pane.tiles and pane.tiles[i]
+        local it = tile and tile.spec
+        if it then
+            it.mat = m
+            local sub, subColor = haveWords(m)
+            if it.sub ~= sub then
+                it.sub, it.subColor = sub, subColor
+                tile.sub:SetText(sub)
+                DUI.Palette.Paint(tile.sub, "SetTextColor", subColor, 1)
+            end
+        end
+    end
+    ns.Make.Paint(r)
+    Recipe.WatchCooldown(r, pane.cooldown)
+    Recipe.WatchRequirements(r, pane.requires)
+end
+
+-- The list was read again (a craft, bags, a skill point): the same recipe with only
+-- its counts moved is written in place. Laid out from scratch on every craft of a
+-- long run, its tiles flickered and the hovered one's tooltip was shown again.
+function Recipe.Refresh(pane, r)
+    pane = pane or Recipe.pane
+    if not pane then return end
+    if r and pane.look and pane.shown == r.id and pane:IsVisible() and pane.look == look(pane, r) then
+        return recount(pane, r)
+    end
+    Recipe.Fill(pane, r, true)
+end
+
 -- Show recipe r (from List.data), nil = none. keep: a refill keeps the scroll.
 function Recipe.Fill(pane, r, keepScroll)
     pane = pane or Recipe.pane
@@ -564,16 +642,17 @@ function Recipe.Fill(pane, r, keepScroll)
     local s = pane.stack
     local at = keepScroll and s:Scrolled() or 0
     s:Begin()
+    pane.look, pane.shown, pane.head, pane.tiles, pane.requires = nil, nil, nil, nil, nil
     pane.note:SetShown(r == nil)
     ns.Make.Paint(r)
     if not r then pane.pieces = s:End(); return end
     local INK = Style.INK
     local q = ns.Data.OutputQuality(r.id)
     local name = type(q) == "number" and { Win.Parts.QualityColor(q) } or INK.TITLE
-    local count = r.count > 0 and string.format(L["You can make %d"], r.count) or (not r.free and L["Missing materials"]) or ""
-    s:Line({ recipe = r, icon = r.icon, text = r.name, color = name,
+    local count, countColor = countWords(r)
+    pane.head = s:Line({ recipe = r, icon = r.icon, text = r.name, color = name,
         sub = ns.Data.SkillWords(r.difficulty, r.skillUps), subColor = ns.Data.Color(r.difficulty),
-        value = count, valueColor = r.count > 0 and { Style.Accent() } or INK.LABEL, tooltip = resultTip,
+        value = count, valueColor = countColor, tooltip = resultTip,
         link = function() return ns.Data.ResultLink(r) end })
     Recipe.Acts(s, r)
     -- A recipe the game won't let you make: its reason, where the cooldown goes.
@@ -593,19 +672,21 @@ function Recipe.Fill(pane, r, keepScroll)
         s:Section(L["Materials"])
         local items = {}
         for _, m in ipairs(r.mats) do
-            local short = m.have < m.need
+            local sub, subColor = haveWords(m)
             items[#items + 1] = { mat = m, name = m.name or "", texture = m.icon, quality = m.quality, nameColor = INK.VALUE,
-                sub = string.format(L["%d / %d"], m.have, m.need), subColor = short and INK.BAD or INK.GOOD,
+                sub = sub, subColor = subColor,
                 tooltip = itemTip, onClick = matClick, onMenu = matMenu, link = function() return itemLink(m.itemID) end }
         end
-        s:Items(items)
+        pane.tiles = s:Items(items)
     end
     local req = requires(r.id)
     if req then s:Text(req, { color = INK.TEXT, size = Style.SIZE.small, gap = 12 }) end
+    pane.requires = req ~= nil
     Recipe.WatchRequirements(r, req ~= nil)
     Recipe.Profit(s, r)
     pane.pieces = s:End()
     s:ScrollTo(at)
+    pane.shown, pane.look = r.id, look(pane, r)
 end
 
 function Recipe.Pieces(pane)

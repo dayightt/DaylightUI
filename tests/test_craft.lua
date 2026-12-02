@@ -1867,6 +1867,27 @@ T.test("craft: a favorite goes to the top under Favorites, through the game's ow
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game's favorite list comes back as a new read of the list: the same
+-- profession, so the rows it pushes down glide there rather than jump.
+T.test("craft: a favorite pushes the rows under it down with a glide", function()
+    local ns = load()
+    open(ns)
+    local row = ns.List.lines[102]
+    local function y(b)
+        local _, _, _, _, oy = b:GetPoint(1)
+        return oy
+    end
+    local from = y(row)
+    menu(function() rightClick(ns.List.lines[103]) end).pick("favorite")
+    stub.RunTimers()
+    row = ns.List.lines[102]
+    T.truthy(-row.stackY < from, "Bolt of Silk Cloth has a lower spot")
+    T.near(y(row), from, 0.5, "it starts from where it was")
+    frame(20)
+    T.near(y(row), -row.stackY, 0.5, "and glides there")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("craft: the recipe side's Favorite and Track links say what a click does and do it", function()
     local ns = load()
     DaylightUI.questsOwnTracker = true
@@ -2147,4 +2168,84 @@ T.test("craft speed: the tracked panel ignores item info unless a name is loadin
     T.eq(schematics, 0, "a schematic never changes: read once")
     T.eq(ns.Track.holder.mats[2].count:GetText(), "1 / 2", "the count follows")
     DaylightUI.questsOwnTracker = nil
+end)
+
+-- A long Create all with a long list open: every craft uses materials (the bags'
+-- event) and, as the game's own list reads its counts again then, the list event
+-- too. A row's count rolls in place; nothing else is laid out again, so rows don't
+-- flicker or restart their moves and nothing drops frames.
+local function longList(n)
+    local profs = PW.Sample()
+    local list = profs[1].recipes
+    for i = 1, n do
+        list[#list + 1] = { id = 1000 + i, name = "Pattern " .. i, cat = i % 2 == 0 and 10 or 11, difficulty = i % 4,
+            mats = { { 4306, 1 + i % 3 } }, out = 4305, quality = 1 }
+    end
+    return profs
+end
+
+-- How often each stack lays itself out from scratch, and how many rows it makes.
+local function layouts(ns)
+    local out = { list = 0, rows = 0, recipe = 0 }
+    local p = page(ns)
+    local ls, rs = p.list.stack, p.recipe.stack
+    local lb, ll, rb = ls.Begin, ls.Line, rs.Begin
+    ls.Begin = function(...) out.list = out.list + 1; return lb(...) end
+    ls.Line = function(...) out.rows = out.rows + 1; return ll(...) end
+    rs.Begin = function(...) out.recipe = out.recipe + 1; return rb(...) end
+    out.stop = function() ls.Begin, ls.Line, rs.Begin = nil, nil, nil end
+    return out
+end
+
+local function createAll20(listEvent)
+    local ns = load({ profs = longList(150), bags = { [4306] = 80, [4305] = 5, [2321] = 3, [2589] = 1 } })
+    open(ns)
+    ns.Window.Pick(102)
+    frame(10)
+    T.eq(footer(ns).buttons[2].text:GetText(), "Create all [20]")
+    local work = layouts(ns)
+    footer(ns).buttons[2]:Click()
+    for _ = 1, 20 do
+        PW.Cast()
+        if listEvent then stub.FireEvent("TRADE_SKILL_LIST_UPDATE") end
+        frame(2)
+    end
+    frame(10)
+    work.stop()
+    return ns, work
+end
+
+T.test("craft speed: a 20-craft Create all with a long list lays nothing out again", function()
+    for _, listEvent in ipairs({ false, true }) do
+        local ns, work = createAll20(listEvent)
+        local how = listEvent and " (with the list event)" or " (bags only)"
+        -- List layouts / rows made / recipe side layouts, over the 20 crafts.
+        T.eq(work.list .. " / " .. work.rows .. " / " .. work.recipe, "0 / 0 / 0",
+            "neither side is laid out again per craft" .. how)
+        local lines = ns.List.lines
+        T.eq(lines[102].value:GetText(), "", "the silk is used up: no count" .. how)
+        T.eq(lines[1001].value:GetText(), "", "another recipe of silk follows too" .. how)
+        T.eq(lines[101].value:GetText(), "1", "Azure Silk Hood: one from the bolts made" .. how)
+        T.truthy(lines[102].lineSpec.recipe == ns.List.data.byID[102], "the row holds the recipe now read" .. how)
+        local head = page(ns).recipe.stack.pieces[1]
+        T.eq(head.value:GetText(), "Missing materials", "the recipe side follows" .. how)
+        T.falsy(ns.Make.row:IsShown(), "done: the footer is back" .. how)
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+end)
+
+T.test("craft speed: with Have materials on, a recipe run out of materials still leaves the list", function()
+    local ns = load()
+    open(ns)
+    ns.List.pane.mats:Click()
+    frame(3)
+    T.truthy(ns.List.lines[102] and ns.List.lines[102]:IsShown(), "Bolt of Silk Cloth: two can be made")
+    footer(ns).buttons[2]:Click()
+    PW.Cast()
+    frame(3)
+    T.eq(ns.List.lines[102].value:GetText(), "1", "one left: the count follows in place")
+    PW.Cast()
+    frame(10)
+    T.isnil(ns.List.lines[102], "none left: gone from the list")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

@@ -87,6 +87,7 @@ local function eased(f, piece, on)
 end
 
 local function header(f, prof)
+    f.headerProf = prof and { id = prof.id, name = prof.name, skill = prof.skill, bonus = prof.bonus, max = prof.max }
     if not prof then eased(f, f.drop, false) end
     f.skill.wanted = prof ~= nil
     f.skill:SetShown(prof ~= nil)
@@ -345,10 +346,14 @@ function Craft.Picked()
     return nil
 end
 
-local function showRecipe(page, keep)
+-- refresh: the list was read again, so the recipe side writes only what moved
+-- when it shows the same recipe (Recipe.Refresh).
+local function showRecipe(page, keep, refresh)
     local data = ns.List.data
     local id = Craft.Picked()
-    ns.Recipe.Fill(page.recipe, id and data and data.byID[id] or nil, keep)
+    local r = id and data and data.byID[id] or nil
+    if refresh then return ns.Recipe.Refresh(page.recipe, r) end
+    ns.Recipe.Fill(page.recipe, r, keep)
 end
 
 -- A recipe the game asked to open (OPEN_RECIPE_RESPONSE, from the tracker's click),
@@ -399,8 +404,18 @@ function Craft.Pick(id)
     Craft.TellState()
 end
 
--- List re-read (bags, a craft, a skill-up): the right side and header follow, scrolls kept.
-function Craft.Refreshed()
+-- Whether the header already shows this profession's name and skill.
+local function headerShows(f, prof)
+    local was = f.headerProf
+    if not (was and prof) then return was == prof end
+    return was.id == prof.id and was.name == prof.name and was.skill == prof.skill
+        and was.bonus == prof.bonus and was.max == prof.max
+end
+
+-- List re-read (bags, a craft, a skill-up): the right side and header follow, scrolls
+-- kept. Each craft of a run reads the list, so only what changed is drawn again;
+-- full (a new look or scale) draws both again.
+function Craft.Refreshed(full)
     local f = Craft.frame
     local page = f and f.pages.recipes
     if not (page and Win.IsOpen(f)) then return end
@@ -408,8 +423,8 @@ function Craft.Refreshed()
     if prof and prof.id ~= Craft.shown then return Craft.Refill() end
     local want = wanted()
     if want then Craft.Select(want) end
-    header(f, prof)
-    showRecipe(page, true)
+    if full or not headerShows(f, prof) then header(f, prof) end
+    showRecipe(page, true, not full)
     Craft.TellState()
 end
 
@@ -875,7 +890,7 @@ function Craft.Apply()
     Win.Repaint(f)
     if Win.IsOpen(f) then
         ns.List.Render(f.pages.recipes.list, true)   -- repaint counts and headings in the new accent
-        Craft.Refreshed()
+        Craft.Refreshed(true)
     end
     ns.View.Apply()
 end

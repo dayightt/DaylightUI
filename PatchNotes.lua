@@ -20,6 +20,7 @@ DUI.PatchNotes = {
         { "Combat", "Less stuttering in fights and on target switches: action buttons, threat glows and angled frames redraw only what changed" },
         { "Tooltip", "Hovering a creature or a world object no longer sometimes shows its fight pill without a name (thanks Ángel)" },
         { "Translations", "Spanish is now complete, Chinese gets more lines, and Forever's own dungeons and boat stops on the map show in your language (thanks Ángel and Levis)" },
+        { "Professions", "Crafting many items in a row with the profession window open no longer makes the game stutter" },
     } },
     { version = "2.5.6", date = "2026-12-01", summary = "Plugins can now restyle Daylight UI, Shift shows one item's vendor price, two new nameplate options, and lots of fixes.", new = {
         { "Tooltip", "Hold Shift over a stack to see what one of them sells for at a vendor" },
