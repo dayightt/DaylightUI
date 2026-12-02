@@ -7,7 +7,7 @@ if not T.dev then return end
 -- load after the core like the real addon would. The fake game has no addon list,
 -- profiler or mouse focus, so each test brings its own and puts the old ones back.
 
-local FILES = { "Report.lua", "Perf.lua", "PlateCost.lua", "AuraProbe.lua", "CdmBarProbe.lua", "ClockProbe.lua", "TargetTrace.lua", "Spikes.lua", "Garbage.lua", "Mem.lua", "CdmProbe.lua", "BagProbe.lua", "RingProbe.lua", "QuestXPProbe.lua", "ClickProbe.lua", "BookProbe.lua", "InviteProbe.lua", "GroupProbe.lua", "TipProbe.lua", "InspectProbe.lua", "CraftProbe.lua", "LfgProbe.lua", "MailProbe.lua", "SocialProbe.lua", "LegacyProbe.lua", "NavProbe.lua", "PadLog.lua", "MapProbe.lua", "HookProbe.lua", "BoxProbe.lua", "Waiting.lua", "Locale.lua" }
+local FILES = { "Report.lua", "Perf.lua", "PlateCost.lua", "AuraProbe.lua", "CdmBarProbe.lua", "ClockProbe.lua", "TargetTrace.lua", "Spikes.lua", "Garbage.lua", "Mem.lua", "CdmProbe.lua", "BagProbe.lua", "RingProbe.lua", "QuestXPProbe.lua", "ClickProbe.lua", "BookProbe.lua", "InviteProbe.lua", "GroupProbe.lua", "TipProbe.lua", "InspectProbe.lua", "CraftProbe.lua", "LfgProbe.lua", "MailProbe.lua", "SocialProbe.lua", "LegacyProbe.lua", "NavProbe.lua", "PadLog.lua", "MapProbe.lua", "HookProbe.lua", "BoxProbe.lua", "Waiting.lua", "Locale.lua", "HealCheck.lua" }
 
 local function loadDev()
     local ns = {}
@@ -1200,4 +1200,45 @@ T.test("dev: padlog writes presses, stops, windows and taint only when they chan
     local _, count = text:gsub("press", "")
     T.eq(count, 2, text)
     back()
+end)
+
+T.test("dev: /dui healcheck counts the heal events each raid tile gets in a battleground and saves a line per tile", function()
+    local DUI, UF = stub.Load({ module = true })
+    _G.DaylightUIDevDB = nil
+    stub.HealCalc()
+    stub.SetRestriction("PvPMatch", true)
+    local tiles = {}
+    for i = 1, 3 do
+        stub.units["raid" .. i] = { name = "Member" .. i, isPlayer = true, class = "PRIEST", health = 50,
+            maxHealth = 100, incoming = 0, guid = "Player-1-" .. i }
+    end
+    stub.SetGroup(true, true, 3)
+    for i = 1, 3 do
+        local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton" .. i, UF.Raid.header)
+        b:SetAttribute("unit", "raid" .. i)
+        UF.Raid.header.initialConfigFunction(UF.Raid.header, b:GetName())
+        b:Show()
+        tiles[i] = b
+    end
+    stub.RunTimers()
+    local ns = loadDev()
+    DUI.RunCommand("healcheck")
+    T.truthy(stub.ChatContains("watching 3 tiles"), table.concat(stub.chat, "\n"))
+    stub.units.raid2.incoming = 30
+    stub.FireEvent("UNIT_HEAL_PREDICTION", "raid2")
+    stub.RunTimers()
+    stub.Advance(ns.HealCheck.WATCH + 1)
+    stub.RunTickers()
+    stub.SetRestriction("PvPMatch", false)
+    local out = DaylightUIDevDB and DaylightUIDevDB.healcheck
+    T.truthy(out, table.concat(stub.chat, "\n"))
+    T.eq(#out, 4, "a header and one line per tile")
+    T.truthy(out[1]:find("restricted true", 1, true), out[1])
+    T.truthy(out[3]:find("tok raid2", 1, true), out[3])
+    T.truthy(out[3]:find("sent 1 reached 1", 1, true), out[3])
+    T.truthy(out[3]:find("reads [1-9]"), "the tile read the heal: " .. out[3])
+    T.truthy(out[2]:find("sent 0 reached 0", 1, true), out[2])
+    T.truthy(stub.ChatContains("0 tiles got no UNIT_HEAL_PREDICTION"), table.concat(stub.chat, "\n"))
+    DUI.RunCommand("healcheck off")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
