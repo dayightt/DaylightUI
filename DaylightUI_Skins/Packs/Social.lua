@@ -482,7 +482,13 @@ local function onFrame(frame, names, fn)
     end
 end
 
-Engine.Window({ key = "communities", pack = "social", addon = "Blizzard_Communities", frame = "CommunitiesFrame", watch = true,
+-- Replaced by Daylight UI's guild window while that one covers it.
+local function guildCovered()
+    local G = DaylightUI.Guild and DaylightUI.Guild.Window
+    return type(G) == "table" and type(G.Covers) == "function" and G.Covers() == true
+end
+
+Engine.Window({ key = "communities", pack = "social", addon = "Blizzard_Communities", frame = "CommunitiesFrame", watch = true, skip = guildCovered,
     auto = { lines = true, skip = { ".MaximizeMinimizeFrame", ".GuildMemberDetailFrame" } },
     after = function(Kit, f)
         -- These tabs sit against the window's right edge, so each wears the

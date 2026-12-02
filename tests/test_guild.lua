@@ -170,3 +170,229 @@ T.test("data: the player's guild rights", function()
     T.falsy(r.leader)
     clean()
 end)
+
+-- The window
+
+-- A frame of the world for the window: timers, the follower's look, the moves.
+local function tick(n)
+    for _ = 1, n or 1 do
+        stub.RunTimers()
+        DaylightUI.Win.Followers.Tick()
+        local d = DaylightUI.Win.Feel.Driver()
+        if d then stub.RunOnUpdate(d, 1 / 30) end
+        local m = DaylightUI.Motion.Driver()
+        if m then stub.RunOnUpdate(m, 1 / 30) end
+    end
+end
+
+-- The guild key (the game's ToggleGuildFrame) opens ours.
+local function open(ns)
+    GW.Toggle()
+    tick(20)
+    return ns.Window.frame
+end
+
+local function tab(ns, id)
+    stub.Key(function() ns.Window.ShowTab(id, true) end)
+    tick(20)
+end
+
+local Win = function() return DaylightUI.Win end
+
+T.test("window: the guild key opens ours in the game's place", function()
+    local ns = load()
+    local f = open(ns)
+    T.truthy(f and Win().IsOpen(f), "ours open")
+    T.eq(CommunitiesFrame:GetParent(), Win().Followers.hidden, "the game's frame is parked")
+    T.eq(#GW.Calls("GameOnShow"), 0, "parked: the game's OnShow never ran")
+    T.truthy(#GW.Calls("GuildRoster") > 0, "ours asks for the roster itself")
+    T.eq(f.title:GetText(), "Lanterns of the Vale")
+    local sub = f.sub:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    T.eq(sub, "7 online · 12 members · Officer")   -- online, away, busy count; the phone app doesn't (ML.lua UpdateMemberCount)
+    T.eq(#f.tabs, 4)
+    T.eq(f.tabs[1].id, "roster")
+    T.eq(f.tabs[4].id, "info")
+    clean()
+end)
+
+T.test("window: built from the kit: header, tabs, swap icon, nothing of the game's", function()
+    local ns = load()
+    local f = open(ns)
+    T.truthy(f.portrait and f.portrait:IsShown(), "the tabard in the portrait")
+    T.truthy(f.swap and f.swap:IsShown(), "the swap icon")
+    T.eq(f.spec.w, ns.Window.W + ns.Window.RAIL)
+    T.eq(f:GetWidth(), ns.Window.W + ns.Window.RAIL)
+    T.eq(f:GetHeight(), ns.Window.H)
+    clean()
+end)
+
+T.test("window: closing ours hides the game's; the key again closes ours", function()
+    local ns = load()
+    local f = open(ns)
+    ns.Window.Close()
+    tick(20)
+    T.falsy(CommunitiesFrame:IsShown(), "the game's frame hidden too")
+    T.falsy(Win().IsOpen(f))
+    open(ns)
+    T.truthy(Win().IsOpen(f))
+    GW.Toggle()
+    tick(20)
+    T.falsy(Win().IsOpen(f), "ours follows")
+    clean()
+end)
+
+T.test("window: Escape closes", function()
+    local ns = load()
+    local f = open(ns)
+    GW.Escape()
+    tick(20)
+    T.falsy(Win().IsOpen(f))
+    clean()
+end)
+
+T.test("window: opens in a fight", function()
+    -- Pressed in a fight before the game's frame was ever parked: the game's shows
+    -- as itself (parking waits for the fight's end); ours takes over after.
+    local ns = load()
+    stub.secure = true
+    stub.EnterCombat()
+    GW.Toggle()
+    tick(20)
+    T.truthy(CommunitiesFrame:IsVisible(), "the game's window shows in the fight")
+    T.falsy(ns.Window.frame and Win().IsOpen(ns.Window.frame), "ours waits")
+    GW.Toggle()
+    tick(5)
+    stub.LeaveCombat()
+    stub.secure = false
+    tick(5)
+    local f = open(ns)
+    T.truthy(Win().IsOpen(f), "after the fight the key opens ours")
+    T.eq(CommunitiesFrame:GetParent(), Win().Followers.hidden)
+    -- Parked, it opens and closes in a fight too (nothing of it is protected).
+    GW.Toggle()
+    tick(20)
+    stub.secure = true
+    stub.EnterCombat()
+    open(ns)
+    T.truthy(Win().IsOpen(f))
+    GW.Toggle()
+    tick(20)
+    T.falsy(Win().IsOpen(f))
+    stub.LeaveCombat()
+    stub.secure = false
+    clean()
+end)
+
+T.test("window: opens on Roster the first time, then on the tab last used", function()
+    local ns = load()
+    local f = open(ns)
+    T.eq(f.tab, "roster")
+    tab(ns, "news")
+    ns.Window.Close()
+    tick(20)
+    open(ns)
+    T.eq(f.tab, "news")
+    T.eq(ns.module.db.tab, "news", "kept for next time")
+    clean()
+end)
+
+T.test("window: no minimize button", function()
+    local ns = load()
+    local f = open(ns)
+    for _, b in ipairs({ f:GetChildren() }) do
+        T.falsy(b.minimize or b.MaximizeButton or b.MinimizeButton, "a minimize button")
+    end
+    T.isnil(f.minimize)
+    clean()
+end)
+
+T.test("window: the swap icon hands over to the game's window and it stays picked", function()
+    stub.Load({ before = function() GW.world({ communities = true })() end, skins = true })
+    local ns = stub.guild
+    GW.ClubsLoad()
+    local f = open(ns)
+    T.truthy(Win().IsOpen(f))
+    T.isnil(stub.skins.Kit.ShellOf(CommunitiesFrame), "the skins leave it alone while covered")
+    f.swap:Click()
+    tick(10)
+    T.eq(DaylightUI:Get("Guild", "enabled"), false, "the pick is saved")
+    T.falsy(Win().IsOpen(f), "ours steps aside")
+    T.eq(CommunitiesFrame:GetParent(), UIParent, "the game's window is back")
+    T.truthy(CommunitiesFrame:IsVisible(), "and shows")
+    T.truthy(ns.Window.swap.link:IsShown(), "with its way back")
+    T.falsy(ns.Window.Covers())
+    stub.RunTimers()
+    T.truthy(stub.skins.Kit.ShellOf(CommunitiesFrame), "in the Daylight UI look")
+    GW.Close()
+    tick(10)
+    GW.Toggle()
+    tick(20)
+    T.falsy(Win().IsOpen(f), "the key opens the game's window next time")
+    T.truthy(CommunitiesFrame:IsVisible())
+    clean()
+end)
+
+T.test("window: the game's window's link switches back, no reload", function()
+    stub.Load({ before = function() GW.world({ enabled = false, communities = true })() end, skins = true })
+    local ns = stub.guild
+    GW.ClubsLoad()
+    GW.Toggle()
+    tick(5)
+    T.isnil(ns.Window.frame, "nothing built while the game's is picked")
+    local b = ns.Window.swap.link
+    T.truthy(b and b:IsShown(), "the game's window has the switch")
+    b:Click()
+    tick(20)
+    T.eq(DaylightUI:Get("Guild", "enabled"), true)
+    local f = ns.Window.frame
+    T.truthy(f and Win().IsOpen(f), "ours opens in its place")
+    T.eq(CommunitiesFrame:GetParent(), Win().Followers.hidden)
+    T.truthy(CommunitiesFrame:IsShown(), "still open underneath, so the key closes both")
+    GW.Toggle()
+    tick(20)
+    T.falsy(Win().IsOpen(f))
+    clean()
+end)
+
+T.test("window: switched off, the game's window stays the game's", function()
+    local ns = load({ enabled = false })
+    T.isnil(ns.Window.frame, "nothing built")
+    GW.Toggle()
+    tick(5)
+    T.eq(CommunitiesFrame:GetParent(), UIParent, "not parked")
+    T.truthy(CommunitiesFrame:IsVisible())
+    clean()
+end)
+
+T.test("window: a profile saved before this release opens ours", function()
+    local saved = require("release_check").Copy(require("release_data").saved)
+    stub.Load({ before = function() GW.world()(); DaylightUIDB = saved end })
+    local ns = stub.guild
+    ns.Data.Start()
+    GW.ClubsLoad()
+    T.eq(DaylightUI:Get("Guild", "enabled"), true)
+    local f = open(ns)
+    T.truthy(f and Win().IsOpen(f))
+    clean()
+end)
+
+T.test("window: the window never calls ToggleGuildFrame or loads a game addon", function()
+    local ns = load()
+    local f = open(ns)
+    for _, id in ipairs(ns.Window.PAGES) do tab(ns, id) end
+    ns.Window.Close()
+    tick(20)
+    for _, c in ipairs(GW.Calls("ToggleGuildFrame")) do T.eq(c[1], "game", "ToggleGuildFrame from Daylight UI's code") end
+    T.eq(#GW.Calls("AddonLoad"), 0, "a game addon loaded from Daylight UI's code")
+    T.truthy(f)
+    clean()
+end)
+
+T.test("window: not in a guild, it says so", function()
+    local ns = load({ inGuild = false })
+    local f = open(ns)
+    T.truthy(Win().IsOpen(f))
+    T.eq(f.title:GetText(), GUILD or "Guild")
+    T.truthy(f.sub:GetText():find("not in a guild", 1, true), f.sub:GetText())
+    clean()
+end)

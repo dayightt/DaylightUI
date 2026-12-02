@@ -112,6 +112,7 @@ end
 
 local function frame()
     if _G.CommunitiesFrame then return _G.CommunitiesFrame end
+    if not stub.loadedAddOns.Blizzard_Communities then return nil end
     local f = CreateFrame("Frame", "CommunitiesFrame", UIParent)
     f:Hide()
     f:SetSize(814, 426)
@@ -120,13 +121,35 @@ local function frame()
         if S().inGuild then C_GuildInfo.GuildRoster() end
     end)
     f:SetScript("OnHide", function() record("GameOnHide") end)
+    -- The window's maximize/minimize button beside its X (CommunitiesFrame.xml).
+    f.CloseButton = CreateFrame("Button", nil, f)
+    f.CloseButton:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+    f.MaximizeMinimizeFrame = CreateFrame("Frame", nil, f)
+    f.MaximizeMinimizeFrame:SetPoint("RIGHT", f.CloseButton, "LEFT", 0, 0)
     return f
 end
 GW.Frame = frame
 
+-- Blizzard_Communities loads on demand: the frame exists once it has. Whether the
+-- client loads it at login or at the first key press isn't in the source read
+-- (a guess); the worst case for Daylight UI is the late one, so that's the default.
+function GW.LoadCommunities()
+    if stub.loadedAddOns.Blizzard_Communities then return end
+    stub.loadedAddOns.Blizzard_Communities = true
+    frame()
+    stub.FireEvent("ADDON_LOADED", "Blizzard_Communities")
+end
+
 -- The player's guild key (the game's ToggleGuildFrame, as the game runs it).
-function GW.Toggle() asGame(function() _G.ToggleGuildFrame() end) end
+function GW.Toggle()
+    asGame(function()
+        GW.LoadCommunities()
+        _G.ToggleGuildFrame()
+    end)
+end
 function GW.Close() asGame(function() HideUIPanel(frame()) end) end
+-- Escape: the game's CloseWindows hides the open left panel (UIParentPanelManager).
+function GW.Escape() asGame(function() if _G.CommunitiesFrame and CommunitiesFrame:IsShown() then HideUIPanel(CommunitiesFrame) end end) end
 
 -- The clubs finish loading (INITIAL_CLUBS_LOADED, after login).
 function GW.ClubsLoad()
@@ -179,13 +202,24 @@ local function install()
         f:Hide()
     end)
     set(_G, "ToggleFrame", function(f) if f:IsShown() then HideUIPanel(f) else ShowUIPanel(f) end end)
-    set(_G, "ToggleCommunitiesFrame", function() ToggleFrame(frame()) end)
+    set(_G, "ToggleCommunitiesFrame", function() if frame() then ToggleFrame(frame()) end end)
     set(_G, "ToggleGuildFrame", function()
         record("ToggleGuildFrame", (stub.inSecure or 0) > 0 and "game" or "addon")
         if C_Club.IsEnabled() and C_Club.IsRestricted() == Enum.ClubRestrictionReason.None then
             ToggleCommunitiesFrame()
         end
     end)
+    -- Loading a game addon from Daylight UI's code loads it tainted (Guild Control
+    -- then refuses its C_Discord calls): recorded so a test can say it never happens.
+    local addons = rawget(_G, "C_AddOns")
+    if type(addons) == "table" then
+        local real = addons.LoadAddOn
+        set(addons, "LoadAddOn", function(name, ...)
+            if (stub.inSecure or 0) == 0 then record("AddonLoad", name) end
+            if real then return real(name, ...) end
+        end)
+    end
+    set(_G, "UIParentLoadAddOn", function(name) if (stub.inSecure or 0) == 0 then record("AddonLoad", name) end end)
     set(_G, "IsInGuild", function() return S().inGuild end)
     set(_G, "GetGuildInfo", function(unit)
         if unit ~= "player" or not S().inGuild then return nil end
@@ -279,6 +313,7 @@ function GW.world(spec)
                 viewOfficer = true, editOfficer = true, motd = true, info = true, officer = true, speak = true } }
         _G.CommunitiesFrame = nil
         install()
+        if spec.communities then GW.LoadCommunities() end   -- loaded before Daylight UI
         stub.WrapSecrets()   -- C_Club's reads answer secrets in chat lockdown, by the docs
         if spec.enabled ~= nil then
             DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { Guild = { enabled = spec.enabled } } } } }

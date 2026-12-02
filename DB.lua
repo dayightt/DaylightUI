@@ -495,7 +495,7 @@ DB.LOOK_KEYS = { "heavyBorder", "gradientBorder", "borderPx", "cornerPx", "borde
 -- (Options.ApplyGlobalStyle). Add new ones here. Meter windows the player
 -- makes are handled by the meters themselves.
 DB.WINDOW_SCOPES = { "Bags", "Character", "NPC", "Book", "Inspect", "Professions", "GroupFinder",
-                     "Mailbox", "Social", "Legacy", "Skins", "AuctionHouse" }
+                     "Mailbox", "Social", "Guild", "Legacy", "Skins", "AuctionHouse" }
 DB.LOOKS = { { "Chat", "frameStyle" }, { "InfoPanel", "frameStyle" }, { "InfoPanel", "map.frameStyle" },
              { "InfoPanel", "databar.frameStyle" }, { "InfoPanel", "meter.frameStyle" }, { "InfoPanel", "threat.frameStyle" },
              { "Quests", "frameStyle" }, { "Tooltip", "frameStyle" }, { "Buffs", "settings.frameStyle" },
