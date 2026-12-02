@@ -13,8 +13,10 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Tooltip", "Hold Shift over a stack to see what one of them sells for at a vendor" },
+        { "Nameplates", "Enemy players' names can show in the game's pure red, and health bars can fill from the right: both in Nameplates options (thanks tr1age)" },
         { "Plugins", "Other addons can now restyle Daylight UI's windows, buff icons, chat, info panel, data texts, XP bar and combat text, and add border styles, window animations, accent colors, sound sets and whole themes you pick in General > Appearance: daylightui.com/plugins" },
     }, fixed = {
+        { "Cooldown Manager", "Switching a lit glow to Ring no longer leaves the old glow shape drawn next to it (thanks Pinno)" },
         { "Raid frames", "Buff and HoT icons on raid tiles no longer come in two sizes during a battleground" },
         { "Cooldown Manager", "Improved Stormstrike placed in the Cooldown Manager shows its buff and the time left on it" },
         { "Proc alerts", "The hunter melee proc from Deadly Aspects (Quick Strikes) now lights up" },

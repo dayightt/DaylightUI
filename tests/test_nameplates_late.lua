@@ -3036,7 +3036,6 @@ T.test("nameplates: the body wears General's border color and shadow color", fun
     T.near(b.shadow.TOP.__gradient[2].b, blue[3], 1e-6, "its edges too")
 end)
 
-
 -- The target outline's long edges carry the accent's two colors. A target
 -- switch repaints them: with the same two color objects each time, not two
 -- new ones per edge (the game's color objects are big).
