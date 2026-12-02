@@ -125,6 +125,46 @@ T.test("journal: nothing of Daylight UI's runs inside the world map; the journal
     _G.UpdateUIPanelPositions = nil
 end)
 
+-- A player's report: with OpenMap, its dungeon panel (Bosses, Quests, Loot) never
+-- showed; the quest journal stayed on top. OpenMap docks that panel inside the
+-- game's quest log, far above the log's own pieces, and shows or hides it from its
+-- own side buttons. When the journal was the log's child it lay under it; from
+-- its holder it has to step aside while such a panel covers the log.
+T.test("journal: steps aside while another addon's panel covers the quest log", function()
+    local J = load()
+    local f = open(J)
+    T.eq(J.holder:IsShown(), true)
+    local side = CreateFrame("Frame", nil, QuestMapFrame)
+    side:SetAllPoints(QuestMapFrame)
+    side:SetSize(QuestMapFrame:GetSize())   -- the fake game lays out nothing
+    side:SetFrameLevel(QuestMapFrame:GetFrameLevel() + 600)
+    local before = #stub.tickers
+    side:Show()
+    stub.Advance(0.2)
+    stub.RunOnUpdate(J.holder, 0.2)
+    T.eq(J.holder:IsShown(), false, "the other panel shows, not the journal over it")
+    -- Its own quests tab hides that panel again: the journal comes back. The
+    -- holder is hidden now (no OnUpdate), so a slow ticker looks for that.
+    side:Hide()
+    stub.RunTickers()
+    T.eq(J.holder:IsShown(), true, "back when the panel goes")
+    T.eq(f:IsVisible(), true)
+    local live = 0
+    for i = before + 1, #stub.tickers do if not stub.tickers[i].cancelled then live = live + 1 end end
+    T.truthy(#stub.tickers > before, "a ticker looked while the journal stood aside")
+    T.eq(live, 0, "the ticker stops once the journal is back")
+    -- A small button another addon puts in the log is no reason to step aside.
+    local button = CreateFrame("Button", nil, QuestMapFrame)
+    button:SetSize(24, 24)
+    button:SetPoint("TOPLEFT", QuestMapFrame, "TOPLEFT")
+    button:SetFrameLevel(QuestMapFrame:GetFrameLevel() + 900)
+    button:Show()
+    stub.Advance(0.2)
+    stub.RunOnUpdate(J.holder, 0.2)
+    T.eq(J.holder:IsShown(), true, "a small button leaves the journal shown")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("journal: footer buttons sized by their words, Show on map never cut", function()
     local J = load()
     local f = open(J)

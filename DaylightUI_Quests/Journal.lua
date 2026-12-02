@@ -1365,6 +1365,40 @@ function Journal.Inside()
     return DUI.Pad.On() == true
 end
 
+-- Another addon's panel docked in the game's quest log (OpenMap's dungeon panel:
+-- Bosses, Quests, Loot) covers it from far above the log's own pieces. When the
+-- journal was the log's child it lay under such a panel; from its holder it steps
+-- aside instead. A small button another addon puts in the log doesn't count.
+Journal.COVER_EVERY = 0.2
+function Journal.Covered(qm)
+    local w, h = qm:GetWidth(), qm:GetHeight()
+    if not (plainNumber(w) and plainNumber(h)) or w <= 0 or h <= 0 then return false end
+    local mine = f:GetFrameLevel()
+    for _, c in ipairs({ qm:GetChildren() }) do
+        if c ~= f and not (c.IsForbidden and c:IsForbidden()) and c:IsShown() then
+            local level, cw, ch = c:GetFrameLevel(), c:GetWidth(), c:GetHeight()
+            if plainNumber(level) and level > mine and plainNumber(cw) and plainNumber(ch)
+                and cw >= w * 0.8 and ch >= h * 0.5 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- Looked at every COVER_EVERY on the holder's tick (it walks the log's children),
+-- at once from the map's hooks. While stepped aside the holder is hidden, so a
+-- slow ticker looks for the panel going away, and stops with it or the map.
+local ticking, coverAt, covered, aside = false, 0, false, nil
+local function stepAside(on)
+    if on and not aside then
+        aside = C_Timer.NewTicker(Journal.COVER_EVERY, function() Journal.Follow() end)
+    elseif not on and aside then
+        aside:Cancel()
+        aside = nil
+    end
+end
+
 function Journal.Follow()
     local qm = Journal.Panel()
     if not (holder and qm and f) then return end
@@ -1374,6 +1408,17 @@ function Journal.Follow()
         f:SetAllPoints(qm)
     end
     if f:GetParent() == qm or not (f:IsShown() and qm:IsVisible()) then
+        stepAside(false)
+        if holder:IsShown() then holder:Hide() end
+        return
+    end
+    local now = GetTime()
+    if not ticking or now >= coverAt then
+        coverAt = now + Journal.COVER_EVERY
+        covered = Journal.Covered(qm)
+    end
+    stepAside(covered)
+    if covered then
         if holder:IsShown() then holder:Hide() end
         return
     end
@@ -1397,7 +1442,11 @@ function Journal.Build()
     holder = CreateFrame("Frame", "DaylightUIQuestJournalHolder", UIParent)
     holder:SetAllPoints(UIParent)
     holder:Hide()
-    holder:SetScript("OnUpdate", Journal.Follow)
+    holder:SetScript("OnUpdate", function()
+        ticking = true
+        Journal.Follow()
+        ticking = false
+    end)
     Journal.holder = holder
     -- Shown with the map (the game's OnShow has laid the panel out by then; once
     -- more a frame later in case it lays it out after), and after the map's side
