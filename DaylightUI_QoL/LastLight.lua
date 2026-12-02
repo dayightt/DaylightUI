@@ -22,18 +22,19 @@ local Motion = DUI.Motion
 local LastLight = {
     -- The shade: warm near-black, its rim this dark.
     SHADE = { 0.086, 0.043, 0.020 },
-    RIM = 0.96,
+    RIM = 0.75,
     BELOW = 0.08,       -- the light's middle sits this share of the screen's height under its middle
     OPEN = 0.90,        -- the art's radius at level 0, a share of the screen's width
-    TIGHT = 0.32,       -- and at level 1 (dead)
-    BREATHE = 4,        -- px either way the edge breathes while dead
-    -- The light version: a group, an instance, or a ghost.
-    LIGHT_LEVEL = 0.45,
-    LIGHT_RIM = 0.5,
+    TIGHT = 0.42,       -- and at level 1 (dead)
+    BREATHE = 2,        -- px either way the edge breathes while dead
+    -- The light version: a group, an instance, or a ghost running back (faint
+    -- and still then: no motes, no breathing, the pool dimmed with the shade).
+    LIGHT_LEVEL = 0.25,
+    LIGHT_RIM = 0.3,
     -- The pool of light round you.
     POOL = { 1, 0.75, 0.47 },
     POOL_SIZE = 0.22,   -- its radius, a share of the width
-    POOL_ALPHA = 0.22,
+    POOL_ALPHA = 0.14,
     FLASH = 0.5,        -- the pool's alpha at the return's halfway flash
     -- Motes drifting up.
     MOTES = 26,
@@ -41,14 +42,13 @@ local LastLight = {
     MOTE_SPREAD = 0.19, -- born within this share of the width either side of the middle
     MOTE_RISE = 0.63,   -- and rising this share of the height
     MOTE_FROM = 0.12,   -- they start this share of the height under the light's middle
-    MOTE_ALPHA = 0.9,
+    MOTE_ALPHA = 0.55,
     MOTE_START = 0.5,   -- s after dying before the first one
-    RATE = 3.5,         -- a second
+    RATE = 2,           -- a second
     SWAY = 10,          -- px
     -- The ring that opens the screen again.
     RING = 0.62,        -- its final radius, a share of the width
-    RING_AT = 0.86,     -- where the ring sits in its art (scene-ring.png)
-    RING_COLOR = { 1, 0.93, 0.78 },
+    RING_AT = 0.86,     -- where the ring sits in its art (scene-ring.png), in the player's accent
     -- Times, s.
     FALL = 2.0,
     RETURN = 1.8,
@@ -76,13 +76,13 @@ LastLight.state = "alive"   -- alive | dead
 LastLight.light = { level = 0, dark = 0 }
 local light = LastLight.light
 local ease = { from = { 0, 0 }, to = { 0, 0 }, t = 0, dur = 0 }
-local top = 0               -- the dark the light is heading for or came from: the pool's share of it
 local clock, spawnDebt = 0, 0
 local diedAt, backAt        -- clock at the fall and the return
 local titleKind             -- "fall" | "back" | "sample" | nil
 local titleAt               -- clock the title's beat started
 local preview, run = false, 0
 local hushed = false
+local stir = 1              -- how much the light breathes: eases to 0 while a ghost runs back
 local ghost = false
 
 local function enabled() return mod ~= nil and mod.db ~= nil and mod.db.lastLight == true end
@@ -160,7 +160,6 @@ local function build()
     f.ring = f:CreateTexture(nil, "ARTWORK", nil, 1)
     f.ring:SetTexture(LastLight.RING_ART)
     f.ring:SetBlendMode("ADD")
-    f.ring:SetVertexColor(LastLight.RING_COLOR[1], LastLight.RING_COLOR[2], LastLight.RING_COLOR[3])
     f.ring:Hide()
     f:SetScript("OnUpdate", function(_, dt) step(dt) end)
     return f
@@ -407,15 +406,18 @@ step = function(dt)
     local dead = LastLight.state == "dead"
     -- Breathing: three slow waves never in step, so it never pulses.
     local breath, glowK = 0, 1
-    if moving and dead then
-        breath = LastLight.BREATHE * (0.55 * math.sin(clock * 0.83) + 0.3 * math.sin(clock * 1.37 + 1.1) + 0.15 * math.sin(clock * 2.21 + 2.3))
-        glowK = 1 + 0.08 * math.sin(clock * 1.07 + 0.6) + 0.05 * math.sin(clock * 1.71 + 2.9) + 0.03 * math.sin(clock * 0.53)
+    local still = ghost
+    stir = still and math.max(0, stir - dt / LastLight.SETTLE) or math.min(1, stir + dt / LastLight.SETTLE)
+    if moving and dead and stir > 0 then
+        breath = stir * LastLight.BREATHE * (0.55 * math.sin(clock * 0.83) + 0.3 * math.sin(clock * 1.37 + 1.1) + 0.15 * math.sin(clock * 2.21 + 2.3))
+        glowK = 1 + stir * (0.04 * math.sin(clock * 1.07 + 0.6) + 0.025 * math.sin(clock * 1.71 + 2.9) + 0.015 * math.sin(clock * 0.53))
     end
     paintShade(breath)
-    local presence = top > 0 and math.min(1, light.dark / top) or 0
+    -- The pool and motes follow the shade's darkness: faint shade, faint glow.
+    local presence = math.min(1, light.dark / LastLight.RIM)
     local flash = 0
     if moving then
-        if dead and clock - (diedAt or clock) >= LastLight.MOTE_START then
+        if dead and not still and clock - (diedAt or clock) >= LastLight.MOTE_START then
             spawnDebt = spawnDebt + LastLight.RATE * dt
             while spawnDebt >= 1 do
                 spawnDebt = spawnDebt - 1
@@ -472,9 +474,9 @@ function LastLight.Fall(isPreview, quiet)
     preview = isPreview == true
     LastLight.state = "dead"
     diedAt, backAt = clock, nil
+    stir = ghost and 0 or 1
     f.ring:Hide()
     local level, dark = target()
-    top = dark
     easeTo(level, dark, quiet and 0 or LastLight.FALL)
     setHush(not shared() or preview, quiet)
     if quiet then
@@ -501,6 +503,8 @@ function LastLight.Return(snap)
     backAt = clock
     easeTo(0, 0, LastLight.RETURN)
     if Motion.On() then
+        -- The accent, read now: the player can change it any time.
+        DUI.Style.PaintAccent(f.ring, 1)
         f.ring:Show()
         stepRing()
     end
@@ -536,7 +540,6 @@ function LastLight.Check(quiet)
             local level, dark = target()
             if level ~= ease.to[1] or dark ~= ease.to[2] then
                 easeTo(level, dark, quiet and 0 or LastLight.SETTLE)
-                top = dark
             end
             setHush(not shared(), quiet)
         end

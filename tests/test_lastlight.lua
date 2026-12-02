@@ -125,9 +125,9 @@ T.test("last light: the shade covers the screen around the light, in one warm co
         T.eq(x:IsShown(), size >= 1, side .. " shown only where the art ends inside the screen")
         T.near(x:GetAlpha(), f.vignette:GetAlpha(), 0.001, side .. " as dark as the rim")
     end
-    T.near(f.sides.top:GetHeight(), want.top, 0.5, "top fill reaches the art")
+    if want.top >= 1 then T.near(f.sides.top:GetHeight(), want.top, 0.5, "top fill reaches the art") end
     T.near(f.sides.left:GetWidth(), want.left, 0.5, "left fill reaches the art")
-    T.near(f.sides.left:GetHeight(), H - want.top, 0.5, "the side fills start under the top one: no doubled dark corners")
+    T.near(f.sides.left:GetHeight(), H - math.max(0, want.top) - math.max(0, want.bottom), 0.5, "the side fills sit between the top and bottom ones: no doubled dark corners")
 end)
 
 T.test("last light: motes rise while you are dead, none after", function()
@@ -176,8 +176,8 @@ T.test("last light: the pool of light breathes and never pulses in step", functi
     end
     local sr, sAt = range(sizes)
     local ar, aAt = range(alphas)
-    T.truthy(sr > 3 and sr < 2 * 12, "the light's edge breathes a few px: " .. sr)
-    T.truthy(ar > 0.01, "the pool breathes too")
+    T.truthy(sr > 1.5 and sr < 2 * 6, "the light's edge breathes a few px: " .. sr)
+    T.truthy(ar > 0.003, "the pool breathes too")
     T.truthy(sAt ~= aAt, "the edge and the pool don't peak together")
     -- Never in step: no single period repeats (the same size a second later
     -- every time would be one steady pulse).
@@ -243,6 +243,29 @@ T.test("last light: coming back opens it with a ring and the bars return", funct
     play(8)
     T.falsy(f:IsShown(), "the scene hides when the last mote is done (no work while alive)")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("last light: the return's ring is the player's accent, read when it plays", function()
+    local LL = login()
+    local Style = DaylightUI.Style
+    DaylightUI.DB.General().accent = "daylight"
+    die()
+    play(3)
+    live()
+    play(0.3)
+    local f = frame()
+    local r, g, b = f.ring:GetVertexColor()
+    local ar, ag, ab = Style.Accent()
+    T.rgb({ r, g, b }, { ar, ag, ab }, "one accent color")
+    -- A gradient accent: the ring wears its two ends across.
+    DaylightUI.DB.General().accent = "classGradient"
+    play(3)
+    die()
+    play(3)
+    live()
+    play(0.3)
+    local a = Style.AccentPair()
+    if a then T.truthy(f.ring.__gradient ~= nil, "a gradient accent paints a gradient") end
 end)
 
 T.test("last light: the first title comes after the fall starts and is gone before the run", function()
@@ -355,6 +378,23 @@ T.test("last light: a loading screen while dead brings the scene back settled", 
     T.eq(LL.state, "dead")
     T.near(LL.light.level, LL.LIGHT_LEVEL, 0.001, "still settled after the loading screen")
     T.falsy(title():IsShown(), "no new title")
+end)
+
+T.test("last light: running back as a ghost the light is faint and still: no motes, no breathing", function()
+    local LL = login()
+    die()
+    play(3)
+    stub.units.player.dead, stub.units.player.ghost = false, true
+    stub.FireEvent("PLAYER_ALIVE")
+    play(10)
+    local f = frame()
+    T.eq(motesShown(f), 0, "no motes while you run")
+    local w = f.vignette:GetWidth()
+    play(2)
+    T.near(f.vignette:GetWidth(), w, 0.01, "the edge holds still")
+    T.truthy(LL.light.dark <= 0.3 + 0.001, "the shade is faint: " .. LL.light.dark)
+    T.truthy(LL.light.level <= 0.25 + 0.001, "and wide open: " .. LL.light.level)
+    T.truthy(f.pool:GetAlpha() < LL.POOL_ALPHA * 0.5, "the pool dims with it")
 end)
 
 T.test("last light: a return during the fall turns round from where the light is", function()
