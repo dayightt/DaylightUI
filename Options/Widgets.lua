@@ -5721,6 +5721,18 @@ local function askBuild()
     f.coins = W.Coins(f.host, { onEnter = function() askAnswer(true) end, onEscape = function() askAnswer(false) end })
     f.coins:Hide()
     f.foot = Win.Parts.Footer(f.host)
+    -- Controller: A on a reload question's Yes clicks the secure Reload button
+    -- over it, as a mouse click does. The footer's own Yes can't reload (addon
+    -- code can't), so without this A only printed "Type /reload".
+    f.padKeys = {
+        { key = "A", label = RELOADUI or L["Reload"],
+          when = function(stop)
+              local spec = f.spec
+              return spec ~= nil and spec.reload == true
+                  and stop == f.foot.buttons[1] and askReload ~= nil and askReload:IsShown()
+          end,
+          secure = function() return { type = "click", clickbutton = askReload } end },
+    }
     Win.Drag(f, {})
     Win.Keys(f, function(key)
         if key == "ESCAPE" then askClose(); return true end

@@ -1616,3 +1616,36 @@ T.test("pad chat: a mouse Whisper is the game's own name link, with no Daylight 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     clear()
 end)
+
+T.test("pad: A on a reload question's Yes clicks the secure Reload, in any profile", function()
+    local DUI = stub.Load()
+    fresh(strict(true))
+    local W = DUI.Widgets
+    local at
+    _G.SmartNavigation = { GetCurrentButton = function() return at end }
+    for _, features in ipairs({ true, false }) do
+        DUI.DB.General().padFeatures = features
+        W.Ask({ key = "reload", text = "Reload now?", reload = true, onYes = function() end })
+        stub.RunTimers()
+        at = _G.DaylightUIAsk.foot.buttons[1]
+        stub.RunTimers()
+        local o = stub.overrides.PAD1
+        local who = features and "the Gamepad profile" or "another profile"
+        T.truthy(o, who .. ": A is the secure Reload's")
+        local s = o and _G[o.click]
+        T.eq(s and s:GetAttribute("type"), "click", who)
+        T.eq(s and s:GetAttribute("clickbutton"), _G.DaylightUIAskReload, who)
+        W.Answer(false)
+        stub.RunTimers()
+        at = nil
+    end
+    W.Ask({ key = "plain", text = "Something else?", onYes = function() end })
+    stub.RunTimers()
+    at = _G.DaylightUIAsk.foot.buttons[1]
+    stub.RunTimers()
+    T.isnil(stub.overrides.PAD1, "a question that doesn't reload: the footer's Yes, as before")
+    W.Answer(false)
+    stub.RunTimers()
+    DUI.DB.General().padFeatures = false
+    clearAll()
+end)
