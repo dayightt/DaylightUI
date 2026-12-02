@@ -930,6 +930,32 @@ T.test("meter header: a secret total leaves room for the fight's name without me
     stub.LeaveCombat()
 end)
 
+-- Asked on every draw of a fight (four a second): the sample's width is kept
+-- per font instead of set and measured again each time.
+T.test("meter header: the secret total's stand-in width is measured once per font", function()
+    login()
+    local Header, h = stub.infopanel.MeterHeader, header()
+    local made = {}
+    local create = UIParent.CreateFontString
+    UIParent.CreateFontString = function(self, ...)
+        local fs = create(self, ...)
+        made[#made + 1] = fs
+        return fs
+    end
+    local w = Header.SecretTotalWidth(h)
+    UIParent.CreateFontString = nil
+    T.truthy(type(w) == "number", "a width")
+    local measure = made[#made]
+    T.truthy(measure, "its own text, made on the first ask")
+    local sets = 0
+    if measure then
+        local set = measure.SetText
+        measure.SetText = function(...) sets = sets + 1; return set(...) end
+    end
+    for _ = 1, 5 do T.eq(Header.SecretTotalWidth(h), w) end
+    T.eq(sets, 0, "the same font: not measured again")
+end)
+
 -- ---------------------------------------------------------------------
 -- Fights: every fight, one pick for every window, back to the current
 -- ---------------------------------------------------------------------

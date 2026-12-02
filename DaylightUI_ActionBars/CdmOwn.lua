@@ -21,17 +21,33 @@ local holds = {}    -- [id .. kind] = placeholder frame
 -- pass, since its Cooldown Manager settings may have moved a spell. An empty answer
 -- (game not ready at login) or one read in combat or under restrictions (ids may
 -- come back secret) isn't cached.
-local known
-function Own.Forget() known = nil end
+-- In a fight a read is kept too when nothing in it came back secret, since every
+-- pass would read it again otherwise (a viewer shown at the pull forgets it). It
+-- lasts until the fight or the restriction ends, then the next pass reads it fresh.
+local known, keptInFight = nil, false
+local sawSecret = false
+function Own.Forget() known, keptInFight = nil, false end
 function Own.Known()
     if known then return known end
+    sawSecret = false
     local out = Own.Read()
-    if next(out) and not InCombatLockdown() and not (DUI.Restricted and DUI.Restricted()) then known = out end
+    if next(out) then
+        if not InCombatLockdown() and not (DUI.Restricted and DUI.Restricted()) then
+            known = out
+        elseif not sawSecret then
+            known, keptInFight = out, true
+        end
+    end
     return out
 end
+local function fightOver()
+    if keptInFight then Own.Forget() end
+end
+DUI.RegisterEvent("PLAYER_REGEN_ENABLED", fightOver)
+DUI.RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", fightOver)
 -- What a placed piece is: a spell the game lists (Known), else one from the custom
 -- list (CdmCustom.Entry). nil = nothing to draw. known = a layout pass's Own.Known(),
--- since in combat it isn't cached and each call would read it again.
+-- since in combat it may not be cached and each call would read it again.
 function Own.Entry(id, known)
     local k = (known or Own.Known())[id]
     if k == nil and ns.CdmCustom then k = ns.CdmCustom.Entry(id) end
@@ -49,7 +65,9 @@ function Own.Read()
     local CV = _G.C_CooldownViewer
     for name, cat in pairs(cats) do
         local ids = CV.GetCooldownViewerCategorySet(cat, false)
-        for _, id in ipairs(type(ids) == "table" and ids or {}) do
+        if isSecret(ids) then sawSecret = true end
+        for _, id in ipairs(type(ids) == "table" and not isSecret(ids) and ids or {}) do
+            if isSecret(id) then sawSecret = true end
             -- In two categories the cooldown one wins (pairs order isn't fixed).
             local had = type(id) == "number" and not isSecret(id) and out[id]
             if had == nil or (had and had.aura and not AURA[name]) then
@@ -61,7 +79,11 @@ function Own.Read()
     -- The game files some cooldowns as buffs (Charge, which tracks the stun). An
     -- icon spell with a real cooldown is treated as a cooldown.
     for id, k in pairs(out) do
-        if k.aura and k.kind == "icon" and Own.HasCooldown(Own.SpellOf(id)) then k.aura = false end
+        if k.aura and k.kind == "icon" then
+            local info = ns.CdmData.Info(id)
+            if type(info) == "table" and isSecret(info.spellID) then sawSecret = true end
+            if Own.HasCooldown(Own.SpellOf(id)) then k.aura = false end
+        end
     end
     return out
 end
@@ -198,6 +220,7 @@ function Own.HasCooldown(sid)
     local get = _G.GetSpellBaseCooldown or (C_Spell and C_Spell.GetSpellBaseCooldown)
     if type(get) == "function" then
         local ok, ms = pcall(get, sid)
+        if ok and isSecret(ms) then sawSecret = true end
         if ok and type(ms) == "number" and not isSecret(ms) and ms > 1500 then return true end
     end
     local fact = ns.CdmCustom and ns.CdmCustom.Fact(sid)
@@ -219,10 +242,18 @@ Own.PROC_TALENTS = {
     [1284536] = { 14909 },     -- Holy Purpose, from Searing Light
 }
 
+-- The other way round: a passive talent the game's row lists whose buff is
+-- another spell nobody casts, so the buff is never learned from a cast (the
+-- game's data: the talent's effect triggers it). By the talent's id.
+Own.PROC_BUFFS = {
+    [1223031] = { 1238931 },   -- Improved Stormstrike
+}
+
 local function spellKnown(sid)
     local known = type(C_SpellBook) == "table" and C_SpellBook.IsSpellKnown
     if type(known) ~= "function" then return false end
     local ok, yes = pcall(known, sid)
+    if ok and isSecret(yes) then sawSecret = true end
     return ok and yes == true
 end
 
@@ -233,6 +264,7 @@ function Own.AddProcBuffs(out, CV, cats)
             local ids = CV.GetCooldownViewerCategorySet(cat, true)
             if type(ids) == "table" then
                 for _, id in ipairs(ids) do
+                    if isSecret(id) then sawSecret = true end
                     if type(id) == "number" and not isSecret(id) and out[id] == nil then
                         local info = infoOf(id)
                         local talents = info and Own.PROC_TALENTS[plainNumber(info.spellID) or 0]

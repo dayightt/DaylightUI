@@ -980,8 +980,13 @@ function Plate.Layout(p)
         for _, tex in pairs(p.classLayers or {}) do clips[#clips + 1] = tex end
         p.leftClips = clips
     end
-    local fillCut, fillUnder, leftCut, leftUnder = ns.Body.FitBar(p.body, p.health, { p.hover }, clips)
+    local reverse = c.reverseFill == true
+    p.health:SetReverseFill(reverse)
+    local fillCut, fillUnder, leftCut, leftUnder = ns.Body.FitBar(p.body, p.health, { p.hover }, clips, reverse)
     ends.leftCut, ends.leftUnder = leftCut, leftUnder
+    ends.rightCut, ends.rightUnder = fillCut, fillUnder
+    if reverse then fillCut, fillUnder = leftCut, leftUnder end
+    local lead, back = reverse and "LEFT" or "RIGHT", reverse and "RIGHT" or "LEFT"
     Plate.BackAlpha(p.health)
     Plate.LayoutMarks(p)
     -- Heals, then a shield, starting where the health fill (or the previous bar)
@@ -993,15 +998,16 @@ function Plate.Layout(p)
     for _, key in ipairs({ "heals", "absorbs" }) do
         local s = p[key]
         s:ClearAllPoints()
-        s:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 0, 0)
-        s:SetPoint("BOTTOMLEFT", anchor, "BOTTOMRIGHT", 0, 0)
+        s:SetReverseFill(reverse)
+        s:SetPoint("TOP" .. back, anchor, "TOP" .. lead, 0, 0)
+        s:SetPoint("BOTTOM" .. back, anchor, "BOTTOM" .. lead, 0, 0)
         s:SetWidth(full)
-        Style.AngleFill(s, fillCut > 0 and "right" or nil, fillCut, fillUnder)
+        Style.AngleFill(s, fillCut > 0 and (reverse and "left" or "right") or nil, fillCut, fillUnder)
         anchor = s:GetStatusBarTexture()
     end
     -- Your DoTs' veil from the fill's moving edge back, and the skull's size (placed
     -- by Plate.PlaceSpots, past the bar's right end by default).
-    DUI.Dots.LayoutVeil(p.dotVeil, p.health, false)
+    DUI.Dots.LayoutVeil(p.dotVeil, p.health, reverse)
     DUI.Dots.TintVeil(p.dotVeil, DUI.Dots.Tint())
     DUI.Dots.SizeSkull(p.dotSkull, math.max(10, math.floor(h * 0.9 + 0.5)))
     Plate.LayoutExecute(p, not (nameOnly or kind))
@@ -1228,7 +1234,12 @@ function Plate.PaintExecute(tex, alpha, c, fade)
     local lo, hi = Plate.ExecuteColors(c)
     if (fade or lo ~= hi) and tex.SetGradient and CreateColor then
         tex:SetVertexColor(1, 1, 1, alpha)
-        tex:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], fade and 0 or alpha), CreateColor(hi[1], hi[2], hi[3], alpha))
+        local lowAlpha, highAlpha = fade and 0 or alpha, alpha
+        if c.reverseFill == true then
+            lo, hi = hi, lo
+            lowAlpha, highAlpha = highAlpha, lowAlpha
+        end
+        Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], lowAlpha, hi[1], hi[2], hi[3], highAlpha)
         return
     end
     tex:SetVertexColor(lo[1], lo[2], lo[3], alpha)
@@ -1382,6 +1393,8 @@ function Plate.LayoutExecute(p, show)
         return
     end
     local bar = p.health
+    local reverse = c.reverseFill == true
+    local origin = reverse and "RIGHT" or "LEFT"
     local x = Pixel.Snap(bar, bar:GetWidth() * pct)
     -- Its right edge leans like the fill's moving edge: top corner at the %,
     -- bottom pulled back. Leaned the other way it read a slant's width past it.
@@ -1389,26 +1402,32 @@ function Plate.LayoutExecute(p, show)
     -- fill's (Body.FitBar), so the band never pokes past an angled left end.
     local side, cut, under = Style.GetFillAngle(bar)
     local lean = side == "right" and cut or side == "left" and -cut or 0
-    lean = math.min(lean, x)
+    lean = math.max(-x, math.min(lean, x))
     local ends = p.ends or {}
     local lc = math.min(ends.leftCut or 0, x)
     local ul, ll = ends.leftUnder and lc or 0, ends.leftUnder and 0 or lc
     local ur, lr = under and -lean or 0, under and 0 or -lean
+    if reverse then
+        local rc = math.min(ends.rightCut or 0, x)
+        ul, ll = ur, lr
+        ur, lr = ends.rightUnder and -rc or 0, ends.rightUnder and 0 or -rc
+    end
     local file, tiled = Plate.ExecuteFile(c)
     local fade = c.executeTexture == "fade"
     for _, t in ipairs({ e.band, e.lit }) do
         t:ClearAllPoints()
-        t:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
-        t:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
+        t:SetPoint("TOP" .. origin, bar, "TOP" .. origin, 0, 0)
+        t:SetPoint("BOTTOM" .. origin, bar, "BOTTOM" .. origin, 0, 0)
         t:SetWidth(math.max(x, 1))
         Plate.SetExecuteTexture(t, file, tiled)
         ns.Body.Shape(t, ul, ll, ur, lr)
     end
     local l = e.line
     local px = tonumber(c.executeLineSize) or 2
+    local offset = reverse and -x or x
     l:ClearAllPoints()
-    l:SetPoint("TOP", bar, "TOPLEFT", x, 0)
-    l:SetPoint("BOTTOM", bar, "BOTTOMLEFT", x, 0)
+    l:SetPoint("TOP", bar, "TOP" .. origin, offset, 0)
+    l:SetPoint("BOTTOM", bar, "BOTTOM" .. origin, offset, 0)
     l:SetWidth(Pixel.Px(bar, math.max(px, 1)))
     if l.SetVertexOffset then
         DUI.SafeCall(l.SetVertexOffset, l, 2, -lean, 0)
@@ -1468,7 +1487,7 @@ function Plate.LayoutExecute(p, show)
         local S, sp = Plate.EXECUTE_SPARK, e.spark
         sp:ClearAllPoints()
         sp:SetSize(math.max(6, h * S.width), math.max(8, h * S.height))
-        sp:SetPoint("CENTER", bar, "LEFT", x - lean / 2, 0)
+        sp:SetPoint("CENTER", bar, origin, offset - lean / 2, 0)
         sp:SetVertexColor(hi[1], hi[2], hi[3], 1)
         sp:Show()
         lights[#lights + 1] = sp
@@ -1633,7 +1652,7 @@ function Plate.UpdateClassText(p)
     local u, c = p.unit, Plate.Cfg(p)
     local hidden, id = Plate.HiddenClass(u)
     -- A name or guild line a plugin holds keeps its own color, no copies over it.
-    local nameMine, subMine = not Plate.Owned("name"), not Plate.Owned("guild")
+    local nameMine, subMine = not Plate.Owned("name") and not Plate.RedEnemyName(p), not Plate.Owned("guild")
     local copies = hidden and nameMine and c.nameColor == "classGradient" and not p.groupName
         and Plate.NameShown(p, c)
     local classy = Plate.GuildInClass(c)
@@ -2056,12 +2075,20 @@ function Plate.InGroup(p)
     return plain(UnitInParty, u) == true or type(plain(UnitInRaid, u)) == "number"
 end
 
+-- An attackable player is a PvP enemy, including when their PvP flag is secret.
+function Plate.RedEnemyName(p)
+    return cfg().redEnemyPlayers == true and not p.friendly and plain(UnitIsPlayer, p.unit) == true
+end
+
 -- Players' names in their class color, NPCs' in their reaction color (green
 -- friendly, yellow neutral, red hostile), slightly lighter. "reaction" applies to
 -- players too, so an enemy player reads red. Or all white. Group members get
--- their own color when that's on.
+-- their own color when that's on. Red enemy players overrides these choices
+-- with Blizzard's unsoftened hostile player color.
 local function paintNameColor(p, c, u)
-    if p.groupName then
+    if Plate.RedEnemyName(p) then
+        p.name:SetTextColor(unpack(Style.REACTION.hostilePlayer))
+    elseif p.groupName then
         local t = c.partyCustom
         p.name:SetTextColor(t[1], t[2], t[3])
     elseif c.nameColor == "white" then
@@ -2144,7 +2171,7 @@ function Plate.UpdateName(p)
     if p.retryName and (isSecret(text) or (type(text) == "string" and text ~= "")) then
         p.retryName = nil
     end
-    if Plate.Cfg(p).nameColor == "classGradient" and DUI.Gradients and not p.groupName
+    if Plate.Cfg(p).nameColor == "classGradient" and DUI.Gradients and not p.groupName and not Plate.RedEnemyName(p)
         and not Plate.Owned("name") then
         text = DUI.Gradients.Text(DUI.Gradients.KeyFor(p.unit), text)
     end
@@ -3310,7 +3337,7 @@ function Plate.UpdateTarget(p)
                 local a = sweep == "daylight" and Style.GRADIENT[right and 2 or 1] or (right and hi or lo)
                 if long and lo and tex.SetGradient then
                     tex:SetVertexColor(1, 1, 1, 1)
-                    tex:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
+                    Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
                 else
                     if long and sweep == "daylight" then a = WHITE end
                     tex:SetVertexColor(a[1], a[2], a[3], 1)

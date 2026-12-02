@@ -38,8 +38,12 @@ local function kind(x)
     return x:GetObjectType()
 end
 
+-- One options table for every text: DressText only reads it. Every layout pass
+-- dresses each held item's texts, so a new one each time was garbage.
+local textOpts = {}
 local function styleText(fs, size)
-    Style.DressText(fs, size, { slot = ns.MEDIA.font })
+    textOpts.slot = ns.MEDIA.font
+    Style.DressText(fs, size, textOpts)
 end
 
 -- The icon texture and the frame it sits on (a buff bar's icon is a small frame
@@ -314,9 +318,14 @@ CD.LOW_TICK = 0.1
 local lows = setmetatable({}, { __mode = "k" })     -- item -> { fs, curve }
 local curves = {}                                   -- "r,g,b,at" -> curve
 local lowTicker
+-- A text look's curve, kept with the look (CD.TextLook keeps one per block until the
+-- layout or the bars' look changes), so a layout pass makes no key for it.
+local curveOf = setmetatable({}, { __mode = "k" })   -- text look -> { curve or false, white color }
 local function lowCurve(t)
     if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return nil end
     local c, w = t.lowColor, t.cdColor or Skin.LookFor("cdm").cooldownTextColor
+    local was = curveOf[t]
+    if was and was[2] == w then return was[1] or nil end
     local key = table.concat({ c[1], c[2], c[3], t.lowAt, w[1], w[2], w[3] }, ",")
     if curves[key] == nil then
         curves[key] = false
@@ -328,6 +337,7 @@ local function lowCurve(t)
             curves[key] = cv
         end
     end
+    curveOf[t] = { curves[key], w }
     return curves[key] or nil
 end
 
@@ -366,8 +376,13 @@ local function lowTick()
     local any, busy = false, false
     for item, l in pairs(lows) do
         any = true
-        if counting(item) then busy = true end
-        if item:IsVisible() then paintLow(item, l) end
+        -- The numbers show only while the cooldown frame does, so only those are
+        -- painted. One that starts showing is painted on the next tick, or at once
+        -- by a cooldown event (wake).
+        if counting(item) then
+            busy = true
+            if item:IsVisible() then paintLow(item, l) end
+        end
     end
     lowIdle = busy and 0 or lowIdle + 1
     if any and lowIdle < CD.LOW_IDLE then return end
@@ -418,6 +433,18 @@ local function watchLow(item, fs, t)
     startLow()
 end
 
+-- A charge or stack count on an icon, in its text look t.
+local function styleCount(c, t, icon)
+    if not c then return end
+    styleText(c, t.countSize)
+    CD.Ink(c, t.countColor)
+    -- Left where the game put it until a spot is picked.
+    if t.countSpot ~= "br" or movedCount[c] then
+        movedCount[c] = true
+        CD.PlaceCount(c, icon, t.countSpot)
+    end
+end
+
 -- One icon's text (the game's item or Daylight UI's own icon), from its block.
 function CD.StyleIconText(item, block)
     local t = CD.TextLook(block)
@@ -425,17 +452,8 @@ function CD.StyleIconText(item, block)
     local fs = CD.StyleNumbers(item.Cooldown, t)
     local icon = CD.IconOf(item) or item.Icon
     local charges, stacks = item.ChargeCount, item.Applications
-    for _, c in ipairs({ type(charges) == "table" and charges.Current, type(stacks) == "table" and stacks.Applications }) do
-        if c then
-            styleText(c, t.countSize)
-            CD.Ink(c, t.countColor)
-            -- Left where the game put it until a spot is picked.
-            if t.countSpot ~= "br" or movedCount[c] then
-                movedCount[c] = true
-                CD.PlaceCount(c, icon, t.countSpot)
-            end
-        end
-    end
+    styleCount(type(charges) == "table" and charges.Current, t, icon)
+    styleCount(type(stacks) == "table" and stacks.Applications, t, icon)
     watchLow(item, fs, t)
 end
 
@@ -486,13 +504,20 @@ function CD.StyleKey(fs, on, t)
     CD.PlaceCount(fs, on, CD.COUNT_SPOTS[t.keySpot] and t.keySpot or "tr")
 end
 
+-- Who's on the list, refilled rather than made anew: every pass comes here.
+-- CD.RepaintKeys reads a pair before PaintKey refills it.
+local function keep(item, block, name)
+    local k = keyed[item]
+    if k then k[1], k[2] = block, name else keyed[item] = { block, name } end
+end
+
 function CD.PaintKey(item, block, name)
     local text, t = CD.KeyText(block, name)
     if not text then
         -- Stay on the list: a spell off the bar for a moment (a form change) gets
         -- its key back on the next repaint.
         CD.ClearKey(item)
-        keyed[item] = { block, name }
+        keep(item, block, name)
         return
     end
     local l = keyLabels[item]
@@ -506,7 +531,7 @@ function CD.PaintKey(item, block, name)
     l:SetFrameLevel(item:GetFrameLevel() + CD.KEY_LEVEL)
     CD.StyleKey(l.text, l, t)
     l.text:SetText(text)
-    keyed[item] = { block, name }
+    keep(item, block, name)
     CD.FollowHide(item)
     if not l:IsShown() then
         l:Show()
@@ -522,8 +547,9 @@ function CD.RepaintKeys()
 end
 
 -- Each piece drawn this pass (id -> item). Labels on anything else are removed.
+local gone = {}
 function CD.PaintKeys(items, blocks)
-    local gone = {}
+    wipe(gone)
     for item in pairs(keyed) do gone[item] = true end
     for id, item in pairs(items) do
         gone[item] = nil
@@ -534,6 +560,7 @@ function CD.PaintKeys(items, blocks)
         end
     end
     for item in pairs(gone) do CD.ClearKey(item) end
+    wipe(gone)
 end
 
 -- The item is released: back to the action bars' look.
@@ -553,7 +580,7 @@ end
 -- The fill in its color and the empty part (Daylight UI's own backdrop, p.back) dark. Never
 -- the fill's own color dimmed, which read as one color (a priest's white bar on a
 -- gray-white track).
-local function paint(p)
+local function makePaint(p)
     return function(bar, r, g, b)
         bar:SetStatusBarColor(r, g, b, 1)
         local back = p.back
@@ -562,6 +589,12 @@ local function paint(p)
             back:SetVertexColor(c[1], c[2], c[3], Style.BAR_BACK_ALPHA)
         end
     end
+end
+-- Made once per bar: every pass colors each held bar.
+local function paint(p)
+    local f = p.paint
+    if not f then f = makePaint(p); p.paint = f end
+    return f
 end
 
 -- A bar's name: shown or not, on the left (where the game put it) or centered. The
@@ -887,20 +920,21 @@ local scanner
 -- Icons can appear without a layout pass (a buff icon when an aura lands), so a
 -- light check every so often catches anything nothing else did. Returns true when
 -- it skinned one.
+-- It runs every CD.SCAN for good, so it makes no closures.
+local skinsMade = 0
+local function skinNew(item)
+    if not skinned[item] then
+        skinsMade = skinsMade + 1
+        DUI.SafeCall(CD.SkinItem, item)
+    end
+end
 local function scan()
-    local found = false
+    local before = skinsMade
     for _, name in ipairs(CD.VIEWERS) do
         local v = _G[name]
-        if type(v) == "table" and v.IsShown and v:IsShown() then
-            eachItem(v, function(item)
-                if not skinned[item] then
-                    found = true
-                    DUI.SafeCall(CD.SkinItem, item)
-                end
-            end)
-        end
+        if type(v) == "table" and v.IsShown and v:IsShown() then eachItem(v, skinNew) end
     end
-    return found
+    return skinsMade ~= before
 end
 CD.Scan = scan
 

@@ -428,3 +428,94 @@ T.test("combat text: the Top stream follows its handle, and off shows nothing at
     for _, id in ipairs(CT.STREAM_ORDER) do T.eq(#live(DUI, id), 0, id .. " stays empty") end
     done()
 end)
+
+-- Counts the color objects made while work runs (the fake game's CreateColor
+-- is a tiny table, so garbage alone wouldn't show them).
+local function colorsMadeBy(work)
+    local real, n = _G.CreateColor, 0
+    _G.CreateColor = function(...)
+        n = n + 1
+        return real(...)
+    end
+    local ok, err = pcall(work)
+    _G.CreateColor = real
+    if not ok then error(err, 0) end
+    return n
+end
+
+T.test("combat text: a hit makes no color objects once its frames exist, crits with their underline included", function()
+    local DUI, send = load()
+    T.eq(DUI.CombatText.Get("underline"), true, "crits are underlined by default")
+    for _ = 1, 9 do send("SPELL_DAMAGE_CRIT", 900) end
+    run(DUI, 3)
+    local made = colorsMadeBy(function()
+        for _ = 1, 9 do send("SPELL_DAMAGE_CRIT", 900) end
+        for _ = 1, 9 do send("DAMAGE", 100) end
+    end)
+    T.eq(made, 0, "18 hits on reused frames: no CreateColor")
+    local crit = live(DUI, "hits")[1]
+    T.truthy(crit.ruled and crit.rule.__gradient, "the crit's underline is still painted")
+    done()
+end)
+
+T.test("combat text: a crit's underline fades away from the text's side", function()
+    local DUI, send = load()
+    send("SPELL_DAMAGE_CRIT", 900)
+    local line = live(DUI, "hits")[1]
+    local g = line.rule.__gradient
+    T.eq(g[1], "HORIZONTAL")
+    T.eq(g[2].a, 0, "the hits stream is right-aligned: clear at the left")
+    T.eq(g[3].a, 0.9, "solid by the text")
+    send("HEAL_CRIT", "Friend", 700)
+    local heal = live(DUI, "heals")[1]
+    T.eq(heal.rule.__gradient[2].a, 0.9, "the heals stream is left-aligned: solid at the left")
+    T.eq(heal.rule.__gradient[3].a, 0)
+    done()
+end)
+
+T.test("combat text: a spell crit's underline takes its school's color with the text", function()
+    local DUI, send = load()
+    local frost = DUI.CombatText.SCHOOLS[16]
+    send("SPELL_DAMAGE_CRIT", 900)
+    stub.FireEvent("UNIT_COMBAT", "player", "WOUND", "", 900, 16)
+    local line = live(DUI, "hits")[1]
+    T.truthy(line.ruled, "underlined")
+    local near = line.rule.__gradient[3]
+    T.eq(near.r, frost[1], "underline red")
+    T.eq(near.g, frost[2], "underline green")
+    T.eq(near.b, frost[3], "underline blue")
+    done()
+end)
+
+T.test("combat text: lines added while others move keep one driver, made once", function()
+    local DUI, send = load()
+    local root = DUI.CombatText.Stage().root
+    send("DAMAGE", 5)
+    local first = root:GetScript("OnUpdate")
+    send("DAMAGE", 6)
+    T.truthy(first ~= nil and root:GetScript("OnUpdate") == first, "the same driver, not a new closure per line")
+    run(DUI, 3)
+    T.isnil(root:GetScript("OnUpdate"), "stops when the last line leaves")
+    send("DAMAGE", 7)
+    T.truthy(root:GetScript("OnUpdate") == first, "and starts again as the same driver")
+    done()
+end)
+
+T.test("combat text: a spell's school arriving without its line makes no garbage and doesn't pile up", function()
+    local DUI = load()
+    local H = require("helpers")
+    local function school()
+        stub.Advance(0.01)
+        stub.FireEvent("UNIT_COMBAT", "player", "WOUND", "", 100, 16)
+    end
+    local function swing()
+        stub.Advance(0.01)
+        stub.FireEvent("UNIT_COMBAT", "player", "MISS", "", 100, 16)
+    end
+    for _ = 1, 50 do school() end
+    local base = H.garbageMadeBy(swing, 200)
+    local kb = H.garbageMadeBy(school, 200)
+    T.truthy(kb - base < 1, "200 unmatched schools made " .. string.format("%.2f", kb - base) .. " KB more than ignored events")
+    T.truthy(DUI.CombatText.Stage() ~= nil)
+    done()
+end)

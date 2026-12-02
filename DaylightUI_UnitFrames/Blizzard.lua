@@ -153,7 +153,18 @@ end
 function Blizzard.WatchParked()
     if watching then return end
     watching = true
-    local function soon() C_Timer.After(0, Blizzard.Repark) end
+    -- One repark a frame however many of these arrive (a filling raid sends
+    -- dozens of roster updates at once).
+    local due = false
+    local function now()
+        due = false
+        Blizzard.Repark()
+    end
+    local function soon()
+        if due then return end
+        due = true
+        C_Timer.After(0, now)
+    end
     for _, e in ipairs(Blizzard.REPARK_EVENTS) do DUI.RegisterEvent(e, soon) end
     DUI.On("PadChanged", soon)
     local em = EditModeManagerFrame

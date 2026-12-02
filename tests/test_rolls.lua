@@ -1592,3 +1592,51 @@ T.test("rolls api: the options page's sample cards are previews, never found", f
     T.isnil(DaylightUI.API.GetRollCard(-1))
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- In a raid every player's pick sends a Loot History update and a chat line;
+-- each one used to fill every card on screen again.
+T.test("rolls speed: a pick on one roll fills only its own card again", function()
+    local S, RW = rollsLogin()
+    local ids = {}
+    for i = 1, 4 do ids[i] = RW.Drop({ name = "Item " .. i, link = "|cffa335ee|Hitem:" .. (900 + i) .. "|h[Item " .. i .. "]|h|r", players = SEVEN }) end
+    local fills, others = 0, 0
+    local Fill = S.RollCard.Fill
+    S.RollCard.Fill = function(card, drop, look)
+        if drop.rollID == ids[4] then fills = fills + 1 else others = others + 1 end
+        return Fill(card, drop, look)
+    end
+    RW.Pick(ids[4], "Bram Holloway", "need")
+    RW.Pick(ids[4], "Tomas Reed", "greed")
+    S.RollCard.Fill = Fill
+    T.truthy(fills > 0, "the picked roll's card is filled")
+    T.eq(others, 0, "the other three cards are left as they are")
+    local d = S.RollData.drops[ids[4]]
+    T.eq(d.players[(S.RollChat.Names("Tomas Reed"))].pick, "greed")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("rolls speed: the stack reads its settings once, not every frame", function()
+    local S, RW = rollsLogin()
+    RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    local DUI = DaylightUI
+    local gets, Get = 0, DUI.Get
+    DUI.Get = function(self, scope, ...)
+        if scope == "Skins" then gets = gets + 1 end
+        return Get(self, scope, ...)
+    end
+    tick(S, 1)   -- ten frames
+    DUI.Get = Get
+    T.eq(gets, 0, "no setting read while the roll only ticks")
+    DUI:Set("Skins", "rolls.linger", 9)
+    stub.RunTimers()
+    T.eq(S.RollStack.Settings().linger, 9, "a changed setting is read again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("rolls speed: reading a loot line makes no table per pattern", function()
+    local S = rollsLogin()
+    local line = "You receive loot: |cff9d9d9d|Hitem:2589|h[Linen Cloth]|h|rx2."
+    S.RollChat.Parse(line)
+    local KB = require("helpers").garbageMadeBy(function() S.RollChat.Parse(line) end, 200)
+    T.truthy(KB < 4, "about nothing per plain loot line, got " .. KB .. " KB for 200")
+end)

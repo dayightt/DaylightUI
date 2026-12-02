@@ -3405,6 +3405,38 @@ T.test("rich tooltip: a recipe's reagents on the same line, and a short one in t
     _G.C_TradeSkillUI = nil
 end)
 
+-- A player's report: a recipe's tooltip still flickered. The profession window
+-- refills it every 0.2 s, and its card was built again each time because it
+-- counts reagents in the bags. Built again only when a count changes.
+T.test("rich tooltip: a recipe refilled with the same bag counts isn't built again; a new count is", function()
+    local _, Panel = login("rich")
+    recipeWorld()
+    stub.bagCounts[20001] = 2
+    stub.bagCounts[20002] = 9
+    local lines = {
+        { "Enchanting: Enchant Weapon - Recovery" },
+        "Reagents: |nSoul Dust (6), Large Glimmering Shard (4), |cffff2020Pyrite|r (4)",
+        { "Permanently enchant a Melee Weapon.", nil, YELLOW },
+    }
+    fillSpell(13890, lines)
+    update()
+    local p = Panel.Get(GameTooltip)
+    local builds = 0
+    local finish = Panel.Finish
+    Panel.Finish = function(...) builds = builds + 1; return finish(...) end
+    for _ = 1, 5 do fillSpell(13890, lines); update() end
+    T.eq(builds, 0, "the same counts: kept as it is")
+    stub.bagCounts[20001] = 3
+    fillSpell(13890, lines); update()
+    Panel.Finish = finish
+    T.eq(builds, 1, "a count changed: built again")
+    local hex = DaylightUI.Win.Parts.Hex
+    local INK = DaylightUI.Style.INK
+    T.eq(stub.Text(kinds(p, "row")[1].value), hex(INK.BAD) .. "3|r" .. hex(INK.LABEL) .. " / |r6", "the new count shows")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.C_TradeSkillUI = nil
+end)
+
 T.test("rich tooltip: a spell that only looks like a recipe keeps its title", function()
     local _, Panel = login("rich")
     recipeWorld()
@@ -4370,5 +4402,241 @@ T.test("rich tooltip: two compare tooltips are built once per fill and not again
         local c = Panel.Get(tip)
         T.truthy(c and c:IsShown() and not c.chrome, tip:GetName() .. " card shows")
     end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- ---------------------------------------------------------------------
+-- Refills that bring nothing new build nothing (stutter while hovering)
+-- ---------------------------------------------------------------------
+
+-- Counts the calls of stub.tooltip[part][name] while work runs; put back after.
+local function counting(part, name, work)
+    local t = stub.tooltip[part]
+    local real, n = t[name], 0
+    t[name] = function(...)
+        n = n + 1
+        return real(...)
+    end
+    local ok, err = pcall(work, function() return n end)
+    t[name] = real
+    if not ok then error(err, 0) end
+end
+
+-- The game sets an action button's UpdateTooltip to SetTooltip
+-- (ActionButton.lua), so a hovered spell refills every 0.2 s: the same card
+-- each time, its "Ready in" still counting.
+T.test("rich tooltip: an action button's spell refilling every 0.2 s builds its card once, its countdown still runs", function()
+    local _, Panel = login("rich")
+    spells()
+    stub.ActionSlots({ [5] = { spellID = 116, cooldown = true, cdStart = GetTime() - 5.8, cdDuration = 10 } })
+    local button = actionButton(5)
+    counting("RichSpells", "Card", function(built)
+        fillSpell(116, FROSTBOLT, nil, button)
+        update()
+        T.eq(built(), 1, "built once")
+        for _ = 1, 5 do
+            stub.Advance(0.2)
+            fillSpell(116, FROSTBOLT, nil, button)
+            update()
+        end
+        T.eq(built(), 1, "the 0.2 s refills of the same spell build nothing")
+        local p = Panel.Get(GameTooltip)
+        T.truthy(p:IsShown() and not p.chrome, "the card still shows")
+        T.eq(stub.Text(kinds(p, "row")[1].value), "3.2 sec", "Ready in kept counting")
+        -- Used again: a new cooldown, the same lines. Built again.
+        stub.slots[5].cdStart = GetTime()
+        fillSpell(116, FROSTBOLT, nil, button)
+        update()
+        T.eq(built(), 2, "a cooldown not in the lines builds the card again")
+        T.eq(stub.Text(kinds(p, "row")[1].value), "10 sec")
+        -- Other lines: built again.
+        fillSpell(116, { FROSTBOLT[1], "Instant" }, nil, button)
+        update()
+        T.eq(built(), 3, "new lines build it again")
+        -- Ready: built again from the countdown, as before.
+        stub.Advance(11)
+        update()
+        T.eq(#kinds(p, "row"), 0, "ready: no countdown left")
+    end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A unit frame refills its unit's tooltip every 0.2 s (UnitFrame_UpdateTooltip).
+T.test("rich tooltip: a player's card refilling with the same lines builds once; a new target builds it again", function()
+    local _, Panel = login("rich")
+    DaylightUI:Set("Tooltip", "buffs", true)
+    stub.RunTimers()
+    player({ guid = "Player-1-AELI" })
+    stub.SetAuras("mouseover", "HELPFUL", { { spellId = 1, icon = 111 } })
+    counting("RichPlayers", "Card", function(built)
+        hover("mouseover", { "Aelindra" })
+        T.eq(built(), 1)
+        for _ = 1, 5 do hover("mouseover", { "Aelindra" }) end
+        T.eq(built(), 1, "the same player, the same lines: nothing built")
+        stub.units.mouseovertarget = { name = "Thrall", isPlayer = true, class = "SHAMAN" }
+        hover("mouseover", { "Aelindra" })
+        T.eq(built(), 2, "a new target is on the card: built again")
+        T.eq(stub.Text(rowsOf(Panel.Get(GameTooltip)).Targeting.value), "Thrall")
+        stub.SetAuras("mouseover", "HELPFUL", { { spellId = 1, icon = 111 }, { spellId = 2, icon = 222 } })
+        hover("mouseover", { "Aelindra" })
+        T.eq(built(), 3, "a new buff: built again")
+        stub.units.mouseover.level = 59
+        hover("mouseover", { "Aelindra" })
+        T.eq(built(), 4, "a new level: built again")
+    end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("rich tooltip: a creature's card refilling builds once, its bars stay live, a change builds it again", function()
+    login("rich")
+    boar({ guid = "Creature-0-BOAR" })
+    counting("RichWorld", "Mob", function(built)
+        hover("mouseover", { "Ridgeback Boar", "Level 23 Beast" })
+        T.eq(built(), 1)
+        counting("RichPanel", "PaintBar", function(painted)
+            for _ = 1, 5 do
+                stub.Advance(0.2)
+                hover("mouseover", { "Ridgeback Boar", "Level 23 Beast" })
+            end
+            T.eq(built(), 1, "the same creature, the same lines: nothing built")
+            T.truthy(painted() >= 5, "its health bar still repainted on the card's own clock")
+        end)
+        stub.units.mouseover.reaction = 4
+        hover("mouseover", { "Ridgeback Boar", "Level 23 Beast" })
+        T.eq(built(), 2, "its reaction changed: built again")
+        stub.units.mouseover = { name = "Ridgeback Boar", isPlayer = false, reaction = 4, level = 23,
+            guid = "Creature-0-BOAR2", health = 50, maxHealth = 100 }
+        hover("mouseover", { "Ridgeback Boar", "Level 23 Beast" })
+        T.eq(built(), 3, "another boar of the same name: built again")
+    end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- UNIT_PORTRAIT_UPDATE fires for every unit around (each nameplate's): only
+-- the card's own unit redraws its face.
+T.test("rich tooltip: another unit's portrait event leaves the card's face alone", function()
+    local _, Panel = login("rich")
+    boar()
+    stub.units.nameplate3 = { name = "Kobold", isPlayer = false, reaction = 2, level = 5 }
+    hover("mouseover", { "Ridgeback Boar", "Level 23 Beast" })
+    local art = Panel.Get(GameTooltip).items[1].icon.art
+    art.__portraitUnit = nil
+    stub.FireEvent("UNIT_PORTRAIT_UPDATE", "nameplate3")
+    T.isnil(art.__portraitUnit, "another unit's face: nothing redrawn")
+    stub.FireEvent("UNIT_PORTRAIT_UPDATE", "mouseover")
+    T.eq(art.__portraitUnit, "mouseover", "its own: redrawn")
+    -- The same creature under another token (its nameplate) counts as its own.
+    stub.units.nameplate4 = stub.units.mouseover
+    art.__portraitUnit = nil
+    stub.FireEvent("UNIT_PORTRAIT_UPDATE", "nameplate4")
+    T.eq(art.__portraitUnit, "mouseover", "the same unit by another token: redrawn")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The Simple look repaints a spell's lines on every 0.2 s refill (the game
+-- put its own text back): the colored words are remembered, not worked out
+-- again.
+T.test("simple tooltip: a spell's refills reuse its painted numbers", function()
+    login()
+    spells()
+    local Tips = DaylightUI.Tips
+    local real, calls = Tips.Numbers, 0
+    Tips.Numbers = function(...)
+        calls = calls + 1
+        return real(...)
+    end
+    local ok, err = pcall(function()
+        fillSpell(116, FROSTBOLT)
+        local first = calls
+        local desc = stub.Text(GameTooltipTextLeft4)
+        T.truthy(first > 0 and desc:find("|c", 1, true), "the description's numbers colored")
+        for _ = 1, 5 do fillSpell(116, FROSTBOLT) end
+        T.eq(calls, first, "the refills worked nothing out again")
+        T.eq(stub.Text(GameTooltipTextLeft4), desc, "and look the same")
+        T.rgb({ GameTooltipTextLeft4:GetTextColor() }, DaylightUI.Style.INK.TEXT)
+    end)
+    Tips.Numbers = real
+    if not ok then error(err, 0) end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("simple tooltip: an item's refills reuse its short stats and coins", function()
+    login()
+    local lines = { "Band of Accuracy", "Equip: Improves your chance to hit by 1%.",
+        "Sell Price: 3|A:coin-gold:0:0|a 42|A:coin-silver:0:0|a" }
+    counting("Tooltip", "ShortStat", function(shortened)
+        counting("Tooltip", "OwnCoins", function(coined)
+            fill(Enum.TooltipDataType.Item, lines)
+            local stat, money = stub.Text(GameTooltipTextLeft2), stub.Text(GameTooltipTextLeft3)
+            T.truthy(stat:find("Hit", 1, true) and not stat:find("Improves", 1, true), "shortened: " .. stat)
+            T.truthy(not money:find("|A:coin", 1, true), "Daylight UI's coins: " .. money)
+            local s0, c0 = shortened(), coined()
+            local color = { GameTooltipTextLeft2:GetTextColor() }
+            for _ = 1, 5 do fill(Enum.TooltipDataType.Item, lines) end
+            T.eq(shortened(), s0, "the refills shortened nothing again")
+            T.eq(coined(), c0, "nor made the coins again")
+            T.eq(stub.Text(GameTooltipTextLeft2), stat)
+            T.eq(stub.Text(GameTooltipTextLeft3), money)
+            T.rgb({ GameTooltipTextLeft2:GetTextColor() }, color, "the refills color the stat as the first fill did")
+            -- A setting change forgets them.
+            DaylightUI:Set("Tooltip", "showIDs", true)
+            stub.RunTimers()
+            fill(Enum.TooltipDataType.Item, lines)
+            T.truthy(shortened() > s0, "worked out again after a setting changed")
+        end)
+    end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Tip.HandOrder runs every frame a compare shows: reading the two compares'
+-- points makes no tables.
+T.test("tooltip: comparing two weapons reads their points without making tables", function()
+    local Tip = login("rich")
+    local a, b = GameTooltip.shoppingTooltips[1], GameTooltip.shoppingTooltips[2]
+    a:ClearAllPoints(); a:SetPoint("TOPRIGHT", GameTooltip, "TOPLEFT", 0, 0)
+    b:ClearAllPoints(); b:SetPoint("TOPRIGHT", a, "TOPLEFT", 0, 0)
+    a:Show(); b:Show()
+    -- The far one an off hand, the near one nothing: read, then left as it is.
+    Tip.hands[a], Tip.hands[b] = nil, Tip.OFF_HAND
+    local kb = require("helpers").garbageMadeBy(function() Tip.HandOrder(GameTooltip) end, 500)
+    T.truthy(kb < 1, "garbage per 500 frames: " .. kb .. " KB")
+    -- Still swaps an off hand next to the item.
+    Tip.hands[a], Tip.hands[b] = Tip.OFF_HAND, Tip.MAIN_HAND
+    Tip.HandOrder(GameTooltip)
+    local _, rel = b:GetPoint(1)
+    T.eq(rel, GameTooltip, "the main hand moved next to the item")
+    local _, rel2 = a:GetPoint(1)
+    T.eq(rel2, b, "the off hand hangs on it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The pill follows the cursor every frame and repaints its health every
+-- 0.1 s: neither makes a table each time.
+T.test("rich tooltip: the fight pill follows the cursor and keeps its health without new tables", function()
+    local _, Panel = login("rich")
+    stub.units.mouseover = { name = "Ridgeback Boar", isPlayer = false, reaction = 2, health = 31, maxHealth = 100, level = 23 }
+    stub.EnterCombat()
+    hover("mouseover", { "Ridgeback Boar", "Level 23 Beast" })
+    local pill = _G.DaylightUITooltipPill
+    T.truthy(pill and pill:IsShown(), "the pill shows")
+    T.isnil(pill.at, "its spot kept in plain fields")
+    local specs = {}
+    local real = Panel.PaintBar
+    Panel.PaintBar = function(bar, spec)
+        if bar == pill.bar then specs[#specs + 1] = spec end
+        return real(bar, spec)
+    end
+    local ok, err = pcall(function()
+        for i = 1, 3 do
+            stub.cursorPos = { 100 + i * 10, 200 }
+            stub.Advance(0.2)
+            update()
+        end
+    end)
+    Panel.PaintBar = real
+    if not ok then error(err, 0) end
+    T.truthy(#specs >= 2, "repainted on its clock")
+    T.truthy(specs[1] == specs[#specs], "one spec, kept")
+    T.isnil(pill.at)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

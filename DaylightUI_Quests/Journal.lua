@@ -661,10 +661,11 @@ function Journal.CanAbandon(q)
 end
 
 -- Out of combat the map turns to the quest's zone (same as the tracker). In combat
--- addon code can't change the map, so just the ping.
+-- addon code can't change the map, and pinging the quest's pin from here would
+-- leave the game's ping pin tainted, so the click says so instead.
 function Journal.Map(q)
     if InCombatLockdown() then
-        if EventRegistry and EventRegistry.TriggerEvent then EventRegistry:TriggerEvent("MapCanvas.PingQuestID", q.id) end
+        ns.Clicks.OpenMap(q.id)
         return
     end
     ns.Clicks.OpenMap(q.id)

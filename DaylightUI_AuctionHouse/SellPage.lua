@@ -86,7 +86,7 @@ local busy = false     -- a post is out
 local ownedRead = false
 local quietUntil = 0
 local waking = false
-local waitingInfo = false   -- a row's item isn't loaded yet: its name comes with ITEM_DATA_LOAD_RESULT
+local waiting = {}   -- itemID -> true: a row's item isn't loaded yet, its name comes with its ITEM_DATA_LOAD_RESULT
 local kinds, takes = {}, {}  -- ns.Post.Kind and ns.Post.Sellable, until the bags change
 -- What the game said about each bag item, kept: the client can forget an item
 -- it knew for a moment (seen after a full scan), and every click repaints the
@@ -304,9 +304,10 @@ end
 local function makeRow(key)
     local id = ns.Items.ID(key)
     local info = infoOf(id)
-    if not info then waitingInfo = true end
+    if not info and id then waiting[id] = true end
     local r = {
-        key = key, itemID = id, quality = info and info.quality, icon = info and info.icon, classID = info and info.classID,
+        key = key, itemID = id, quality = info and info.quality, classID = info and info.classID,
+        icon = info and info.icon or ns.Items.Icon(id),
         name = info and ns.Items.KeyName(key, info.name) or format(L["Item %d"], id or 0),
         have = ns.Post.Most(key),
     }
@@ -324,7 +325,7 @@ end
 -- Every bag item the Auction House takes, with its price.
 function P.Rows()
     rows, byKey, heads = {}, {}, nil
-    waitingInfo = false
+    waiting = {}
     for _, key in ipairs(ns.Bags.Keys()) do
         local id = ns.Items.ID(key)
         if id and canAuction(id) and ns.Bags.Free(key) > 0 and sellable(key) then
@@ -1577,6 +1578,7 @@ DUI.On("StyleChanged", function() if visible() then refresh() end end)
 ns.On("PostProgress", function() if visible() then P.PaintBox() end end)
 -- Gold in or out changes whether the deposit can be paid.
 ns.RegisterEvent("PLAYER_MONEY", function() if visible() then P.PaintBox() end end)
-ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", function()
-    if waitingInfo and visible() then refresh() end
+-- Only a waiting row's own item: a full scan loads thousands while Sell shows.
+ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", function(_, itemID)
+    if type(itemID) == "number" and waiting[itemID] and visible() then refresh() end
 end)

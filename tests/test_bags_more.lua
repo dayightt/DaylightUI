@@ -202,7 +202,10 @@ end
 local function carryOn() DaylightUI.DB.Fill(DaylightUI.DB.Active()) end
 
 local function login(opts)
-    stub.Load({ bags = true, before = function() setup(opts) end })
+    stub.Load({ bags = true, before = function()
+        if opts and opts.screen then stub.SetScreen(opts.screen[1], opts.screen[2], 0.63) end
+        setup(opts)
+    end })
     stub.RunTimers()
     DaylightUI:Set("Bags", "view", opts and opts.view or "grid")
     stub.RunTimers()
@@ -2404,13 +2407,19 @@ T.test("bags: categories view, an item whose stack size loads late combines once
         return { IsItemEmpty = function() return false end,
                  ContinueOnItemLoad = function(_, fn) loaded[#loaded + 1] = fn end }
     end }
-    world.maxStack[8] = nil
+    -- Two stacks of an item just looted, its data not loaded yet (once loaded,
+    -- an item's data stays: Daylight UI keeps it per item).
+    world.class[80] = world.class[8]
+    for _, at in ipairs({ { 0, 8 }, { 1, 1 } }) do
+        local it = world.items[at[1]][at[2]]
+        it.itemID, it.hyperlink = 80, "|Hitem:80|h"
+    end
     ns.Relayout()
     ns.FillAll()
     local full, other = B.buttons[1][1], B.buttons[0][8]
     T.truthy(other:IsShown(), "not known to stack yet: shown apart")
     T.truthy(#loaded >= 1, "asked to be told when it loads")
-    world.maxStack[8] = 20
+    world.maxStack[80] = 20
     local now = {}
     for i, fn in ipairs(loaded) do now[i] = fn end
     for _, fn in ipairs(now) do fn() end
@@ -2469,6 +2478,32 @@ T.test("bags: a locked item: the menu locks it, a padlock shows, never junk, nev
     T.falsy(ns.Items.Parts(gray).lock:IsShown(), "unlocked: the padlock goes")
     DaylightUI.Widgets.OpenMenu = openMenu
     C_Item.GetItemInfo = getInfo
+end)
+
+T.test("bags: a slot's padlock is as big a part of the slot on a 4K screen as at 1080p", function()
+    local share = {}
+    for _, screen in ipairs({ { 1920, 1080 }, { 3840, 2160 } }) do
+        local ns = login({ view = "categories", screen = screen })
+        categoryWorld()
+        open(ns)
+        ns.Relayout()
+        ns.FillAll()
+        local btn = ns.Bags.buttons[0][2]
+        ns.Categories.ToggleLock(C_Container.GetContainerItemInfo(0, 2).itemID)
+        stub.RunTimers()
+        local lock = ns.Items.Parts(btn).lock
+        T.truthy(lock:IsShown(), "the padlock shows")
+        T.truthy(tostring(lock:GetTexture()):find("ui-lock.png", 1, true), "Daylight UI's own lock, not the game's dark padlock")
+        local r, g, b = lock:GetVertexColor()
+        local gray = DaylightUI.Style.ACCENT
+        T.near(r + g + b, gray[1] + gray[2] + gray[3], 1e-3, "light gray whatever the accent")
+        local shade = ns.Items.Parts(btn).lockShade
+        T.truthy(shade and shade:IsShown(), "a black outline behind it")
+        local sr, sg, sb, sa = shade:GetVertexColor()
+        T.eq(sr + sg + sb, 0, "solid black"); T.eq(sa, 1, "not see-through")
+        share[#share + 1] = lock:GetWidth() / btn:GetWidth()
+    end
+    T.near(share[2], share[1], 0.02, "4K padlock share " .. share[2] .. " vs 1080p " .. share[1])
 end)
 
 T.test("bags: a locked item's slot takes no clicks at a vendor or under Disenchant; Alt-right-click still unlocks it", function()

@@ -219,15 +219,79 @@ end
 -- sample(parent) builds the live sample (Options/SampleStrip.lua).
 -- mod.section files the pages under another section, ordered by
 -- mod.pageOrder. Skins and the extra windows go under Extras this way.
+-- A plugin's custom row: build, update and height run under its name, so an
+-- error is reported and leaves the row empty instead of breaking the page.
+-- Returns a copy; the plugin's own table is left as it was.
+function Options.GuardCustom(item, name)
+    if type(item) ~= "table" or item.type ~= "custom" then return item end
+    local copy = {}
+    for k, v in pairs(item) do copy[k] = v end
+    local build, update, height = item.build, item.update, item.height
+    if type(build) == "function" then copy.build = function(row) DUI.SafeCallAs(name, build, row) end end
+    if type(update) == "function" then copy.update = function(row) DUI.SafeCallAs(name, update, row) end end
+    if type(height) == "function" then
+        copy.height = function(row)
+            local h
+            DUI.SafeCallAs(name, function() h = height(row) end)
+            return type(h) == "number" and h or nil
+        end
+    end
+    return copy
+end
+
+-- A plugin page's sample (the live preview at the top of the page). The strip
+-- needs frame, Refresh(width, room) -> height and Parts(); a plugin's may give
+-- only the first two. An error, or a sample without a frame, shows no strip.
+function Options.GuardSample(sample, name)
+    if type(sample) ~= "function" then return nil end
+    return function(parent)
+        local got
+        DUI.SafeCallAs(name, function() got = sample(parent) end)
+        if type(got) ~= "table" or type(got.frame) ~= "table" or type(got.Refresh) ~= "function" then
+            return { frame = CreateFrame("Frame", nil, parent), Refresh = function() return 0 end,
+                Parts = function() return {} end }
+        end
+        local s = {}
+        for k, v in pairs(got) do s[k] = v end
+        s.Refresh = function(width, room)
+            local h
+            DUI.SafeCallAs(name, function() h = got.Refresh(width, room) end)
+            return type(h) == "number" and h or 0
+        end
+        s.Parts = function()
+            if type(got.Parts) ~= "function" then return {} end
+            local list
+            DUI.SafeCallAs(name, function() list = got.Parts() end)
+            return type(list) == "table" and list or {}
+        end
+        return s
+    end
+end
+
 function Options.RegisterModule(mod)
     if mod.windowCard then return Options.AddWindowCard(mod) end
     local section = mod.section or mod.name
     if not mod.section then Options.RegisterSection(mod.name, mod.label or mod.name, mod.order or 100) end
+    local plugin = mod.pluginTitle
     for i, p in ipairs(mod.options.pages or {}) do
+        local groups, sample = p.groups, p.sample
+        if plugin then
+            sample = Options.GuardSample(sample, plugin)
+            groups = {}
+            for g, group in ipairs(p.groups or {}) do
+                local copy = {}
+                for k, v in pairs(group) do copy[k] = v end
+                copy.items = {}
+                for j, item in ipairs(type(group.items) == "table" and group.items or {}) do
+                    copy.items[j] = Options.GuardCustom(item, plugin)
+                end
+                groups[g] = copy
+            end
+        end
         Options.RegisterPage({
             id = mod.name .. "." .. tostring(p.id), section = section, label = p.label, desc = p.desc,
-            order = (mod.pageOrder or 0) + i * 10, scope = mod.name, defaults = mod.defaults or {}, groups = p.groups,
-            preview = p.preview, sample = p.sample, hidden = p.hidden, mapKey = p.mapKey, locked = p.locked,
+            order = (mod.pageOrder or 0) + i * 10, scope = mod.name, defaults = mod.defaults or {}, groups = groups,
+            preview = p.preview, sample = sample, hidden = p.hidden, mapKey = p.mapKey, locked = p.locked,
             onShow = p.onShow, hideLocked = p.hideLocked,
         })
     end
@@ -809,6 +873,20 @@ local GENERAL_KEY = { font = "font", bar = "barTexture", back = "barBack" }
 -- (the accent's).
 local ORDINAL = { "First", "Second", "Third", "Fourth", "Fifth" }
 
+-- A menu of looks other addons add beside Daylight UI's own (shell styles,
+-- window motions): each plugin's shows its addon's name after its label.
+function Options.PluginChoices(styles, order)
+    local values, keys = {}, {}
+    for _, k in ipairs(order) do
+        local st = styles[k]
+        local label = type(st) == "table" and st.label or tostring(st)
+        local owner = type(st) == "table" and st.owner
+        values[k] = owner and string.format("%s (%s)", label, owner) or label
+        keys[#keys + 1] = k
+    end
+    return values, keys
+end
+
 -- Lists of rows one after another, for a group that takes in a helper's rows.
 function Options.Join(...)
     local out = {}
@@ -1033,8 +1111,18 @@ local SOUND_VALUES = { soft = "Soft", game = "The game's own", none = "None" }
 local SOUND_SOFT = { soft = "Soft", none = "None" }
 local function soundKind(kind, label, desc, noGame)
     return { type = "dropdown", key = "soundKinds." .. kind, label = label, desc = desc,
-             values = noGame and SOUND_SOFT or SOUND_VALUES,
-             order = noGame and { "soft", "none" } or { "soft", "game", "none" },
+             -- Then the sound sets other addons add (Sound.SETS).
+             choices = function()
+                 local values, order = {}, noGame and { "soft", "none" } or { "soft", "game", "none" }
+                 for k, v in pairs(noGame and SOUND_SOFT or SOUND_VALUES) do values[k] = v end
+                 local S = DUI.Sound
+                 for _, k in ipairs(S and S.SET_ORDER or {}) do
+                     local set = S.SETS[k]
+                     values[k] = string.format("%s (%s)", set.label, set.owner or "?")
+                     order[#order + 1] = k
+                 end
+                 return values, order
+             end,
              fallback = "soft",
              onPick = function() if DUI.Sound then DUI.Sound.Sample(kind) end end,
              disabled = function(get) return get("sounds") == false end }
@@ -1409,10 +1497,73 @@ Options.RegisterPage({
 })
 
 local generalColors = { Options.BorderColorRows("", "general") }
+-- Themes other addons add (API.lua's me.AddTheme): Daylight's own card, then
+-- one card each, drawn in its look. A click asks first, then applies it. The
+-- row is hidden until an addon adds one.
+Options.THEME_CARD_H = 100   -- a card: its picture (62), the gap and the name row
+Options.THEME_COLS = 3
+
+local function themeKeys()
+    local keys = { "daylight" }
+    for _, t in ipairs(DUI.APIReport and DUI.APIReport.Themes() or {}) do keys[#keys + 1] = t.key end
+    return keys
+end
+
+local function themeEntry(key)
+    for _, t in ipairs(DUI.APIReport and DUI.APIReport.Themes() or {}) do if t.key == key then return t end end
+end
+
+local function askTheme(key)
+    local W, L = DUI.Widgets, DUI.L
+    local t = themeEntry(key)
+    local text = t and string.format(L["Use the %s look? It changes your accent, fonts, bar textures, borders, shadows and sounds. You can change any of them after."], t.label)
+        or L["Put Daylight UI's own look back? Your accent, fonts, bar textures, borders, shadows and sounds go back to how they came."]
+    W.Ask({ key = "theme", text = text, yes = L["Apply"], onYes = function() DUI.API.ApplyTheme(key) end })
+end
+
+local THEMES = {
+    type = "custom", label = "", noSearch = true, since = "2.6",
+    hidden = function() return #themeKeys() <= 1 end,
+    build = function(row) row.themeSig = nil end,
+    update = function(row)
+        local keys = themeKeys()
+        local width = row:GetWidth()
+        if type(width) ~= "number" or width <= 0 then width = (DUI.OptionsPanel and DUI.OptionsPanel.CONTENT_WIDTH) or 600 end
+        width = width - 2 * DUI.Widgets.PAD
+        local sig = math.floor(width) .. ":" .. table.concat(keys, ",")
+        if row.themeSig ~= sig then
+            row.themeSig = sig
+            if row.picker then row.picker:Hide() end
+            local Cards = DUI.InstallerCards
+            row.picker = Cards.Picker(row, {
+                keys = keys, cols = Options.THEME_COLS, height = Options.THEME_CARD_H, width = width,
+                label = function(k) local t = themeEntry(k); return t and t.label or "Daylight" end,
+                maker = function(k)
+                    local t = themeEntry(k)
+                    return t and string.format(DUI.L["by %s"], t.owner) or DUI.L["built in"]
+                end,
+                draw = function(c, k, w, h) Cards.Draw.theme(c, k, w, h) end,
+                get = function()
+                    for _, k in ipairs(keys) do if DUI.APIReport.ThemeInUse(k) then return k end end
+                end,
+                set = function(k) askTheme(k) end,
+            })
+            row.picker:SetPoint("TOPLEFT", row, "TOPLEFT", DUI.Widgets.PAD, -6)
+            for k, c in pairs(row.picker.cards) do
+                local t = themeEntry(k)
+                if t and t.desc then c.tooltip = { t.label, t.desc } end
+            end
+        end
+        row.picker.Refresh()
+    end,
+    height = function(row) return (row.picker and row.picker.height or Options.THEME_CARD_H) + 12 end,
+}
+
 Options.RegisterPage({
     id = "appearance", section = "core", label = "Appearance", scope = "general", defaults = DUI.DB.GENERAL_DEFAULTS,
     desc = "The look shared by everything Daylight UI draws.",
     groups = {
+        { label = "Themes", wide = true, items = { THEMES } },
         { label = "Font", items = {
             { type = "dropdown", key = "font", label = "Font", choices = fontChoices, fallback = "expressway",
               preview = "font", fetch = function(key)
@@ -1519,13 +1670,21 @@ Options.RegisterPage({
               desc = "Dims every bar color." },
         }) },
         { label = "Borders and shadows", items = {
+            { type = "dropdown", key = "shellStyle", label = "Shell style", since = "2.6",
+              choices = function() return Options.PluginChoices(DUI.Style.SHELL_STYLES, DUI.Style.SHELL_STYLE_ORDER) end,
+              fallback = "daylight",
+              hidden = function() return #DUI.Style.SHELL_STYLE_ORDER <= 1 end,
+              desc = "How the border, corners and shadow of every Daylight UI frame and window are drawn. "
+                  .. "Styles other than Daylight come from addons you have installed." },
             { type = "toggle", key = "heavyBorder", label = "Heavy border",
               desc = "Adds a warm band inside the black outline, lit along the top. When off, the border is a plain dark line." },
             { type = "toggle", key = "gradientBorder", label = "Gradient window borders",
               desc = "When the accent color is a gradient (Daylight's, your class's or your own), every Daylight UI border runs along it: windows, panels, frames and nameplates. Needs Gradients on (General > Gradients).",
               disabled = function(get)
                   local a = get("accent")
-                  return (a ~= "gradient" and a ~= "classGradient" and a ~= "customGradient") or DUI.Gradients.Flat()
+                  local plugin = DUI.Style.PLUGIN_ACCENTS[a]
+                  return (a ~= "gradient" and a ~= "classGradient" and a ~= "customGradient" and not (plugin and not plugin.one))
+                      or DUI.Gradients.Flat()
               end },
             { type = "slider", key = "borderPx", label = "Border thickness", min = 1, max = 16, step = 1, unit = "px",
               desc = "In screen pixels, so it stays sharp at any UI scale. Heavy border needs 3 or more." },
@@ -1563,6 +1722,13 @@ Options.RegisterPage({
         { label = "Motion", items = {
             { type = "toggle", key = "motion", label = "Motion effects",
               desc = "Windows glide in and out, tooltips fade in, a spell's icon pops when it's ready, gold and XP count up. When off, everything snaps into place." },
+            { type = "dropdown", key = "windowMotion", label = "Window motion", since = "2.6",
+              choices = function() return Options.PluginChoices(DUI.Motion.WINDOW_MOTIONS, DUI.Motion.WINDOW_MOTION_ORDER) end,
+              fallback = "glide",
+              hidden = function() return #DUI.Motion.WINDOW_MOTION_ORDER <= 1 end,
+              disabled = function(get) return get("motion") == false end,
+              desc = "How Daylight UI's windows move as they open and close. Motions other than Glide come from addons "
+                  .. "you have installed. Needs Motion effects (General > Appearance)." },
             { type = "dropdown", key = "buttonGlow", label = "Main button glow",
               choices = function() return DUI.Motion.GlowChoices("Off") end,
               disabled = function(get) return get("motion") == false end,

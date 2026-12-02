@@ -831,10 +831,13 @@ local function registerEvents()
         members = now
         later(roster)
     end)
-    DUI.RegisterEvent("RAID_TARGET_UPDATE", function()
+    -- Marking several mobs in a row (a marking macro) sends a burst of these,
+    -- each one asking every frame and tile: one pass on the next frame.
+    local function markers()
         for _, f in pairs(ns.frames) do UF.UpdateMarker(f, true) end
         for _, b in ns.Group.Buttons() do UF.UpdateMarker(b, true) end
-    end)
+    end
+    DUI.RegisterEvent("RAID_TARGET_UPDATE", function() later(markers) end)
 end
 
 -- Units whose fade can wait for full health (the Fade card's "fullHealth").
@@ -961,6 +964,7 @@ function ns.Build(mod)
             local f = UF.Create(spec)
             ns.frames[spec.unit] = f
             UF.Wire(f)
+            ns.Moments.Prepare(f)
             DUI.APIReport.Made("unit", f, spec.unit, false)
             if spec.poll then UF.EnablePolling(f, spec.poll) end
             f.moverKey = "unitframes." .. spec.unit

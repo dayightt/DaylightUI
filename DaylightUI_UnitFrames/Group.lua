@@ -275,6 +275,8 @@ function Group:Dress(b)
         GP.CreateGlow(b)
     end
     GP.MakeTargetMark(b)
+    -- The light a fight starting runs along its top edge (Moments.lua).
+    ns.Moments.Prepare(b)
     if self.opts.auraGroups then
         b.auraSet = ns.AuraGroups.Create(b, type(b.unitToken) == "string" and b.unitToken or nil)
     end

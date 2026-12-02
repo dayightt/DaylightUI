@@ -55,8 +55,9 @@ function Track.Set(id, on)
 end
 
 -- Name and materials of a tracked recipe, read whether or not its profession is open.
+-- A schematic never changes, so the profession window's cached one is used.
 function Track.Read(id)
-    local s = call("GetRecipeSchematic", id, false)
+    local s = ns.Data.Schematic(id) or call("GetRecipeSchematic", id, false)
     local name = type(s) == "table" and type(s.name) == "string" and s.name or nil
     if not name then
         local info = call("GetRecipeInfo", id)
@@ -184,11 +185,18 @@ end
 
 -- Draws the list. Each count eases in when it changes (a bag filling up), and the
 -- whole panel fades in as the first recipe is tracked and out after the last.
-Track.counts = {}
+-- Track.counts holds what each recipe's material showed last time, keyed by
+-- countKey; Track.next is filled on each draw and the two swap.
+Track.counts, Track.next = {}, {}
+
+-- Item ids stay far under this, so one number keys a recipe and a material.
+local KEY_SPAN = 1e7
+local function countKey(id, itemID) return id * KEY_SPAN + itemID end
 
 function Track.Fill()
     local ids = Track.IDs()
     local want = Track.Needed() and #ids > 0
+    Track.missing = nil
     if not want then
         if holder and holder:IsShown() and not holder.leaving then
             holder.leaving = true
@@ -203,9 +211,10 @@ function Track.Fill()
     local INK = Style.INK
     local y, nh, nm = Track.PAD, 0, 0
     local w = Track.W - 2 * Track.PAD
-    local seen = {}
+    local seen = wipe(Track.next)
     for i, id in ipairs(ids) do
         local r = Track.Read(id)
+        if r.name == "" then Track.missing = true end
         if i > 1 then y = y + Track.GAP end
         nh = nh + 1
         local head = take(holder.heads, makeHead, nh)
@@ -223,20 +232,25 @@ function Track.Fill()
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", holder, "TOPLEFT", Track.PAD + 8, -y)
             b:SetSize(w - 8, Track.LINE)
-            local text = string.format(L["%d / %d"], m.have, m.need)
-            b.count:SetText(text)
+            -- The count's text is only made again when it changed.
+            if b.have ~= m.have or b.need ~= m.need then
+                b.have, b.need = m.have, m.need
+                b.count:SetText(string.format(L["%d / %d"], m.have, m.need))
+            end
             Style.InkText(b.count, m.have >= m.need and "GOOD" or "pop")
+            if not m.name then Track.missing = true end
             b.name:SetText(m.name or (RETRIEVING_ITEM_INFO or L["Loading..."]))
             Style.InkText(b.name, m.have >= m.need and "LABEL" or "TEXT")
-            local key = id .. ":" .. m.itemID
-            seen[key] = text
-            if Track.counts[key] and Track.counts[key] ~= text and DUI.Motion then
+            local key = countKey(id, m.itemID)
+            seen[key] = m.have
+            local was = Track.counts[key]
+            if was and was ~= m.have and DUI.Motion then
                 DUI.Motion.Fade(b.count, 0.3, 1, DUI.Motion.FAST)
             end
             y = y + Track.LINE
         end
     end
-    Track.counts = seen
+    Track.next, Track.counts = Track.counts, seen
     for i = nh + 1, #holder.heads do holder.heads[i]:Hide() end
     for i = nm + 1, #holder.mats do holder.mats[i]:Hide() end
     holder:SetHeight(y + Track.PAD)
@@ -254,11 +268,18 @@ end
 -- frame covers them.
 Track.Soon = DUI.Soon(function() Track.Fill() end)
 
+-- Item info for any item anywhere fires GET_ITEM_INFO_RECEIVED, so it only matters
+-- while a tracked name is still loading.
+function Track.OnEvent(event)
+    if event == "GET_ITEM_INFO_RECEIVED" and not Track.missing then return end
+    Track.Soon()
+end
+
 -- Started at login whatever the profession window: tracking is the game's, and a
 -- tracked recipe needs showing out in the world too.
 function Track.Init()
     if Track.started then return end
     Track.started = true
-    for _, e in ipairs(Track.EVENTS) do DUI.RegisterEvent(e, function() Track.Soon() end) end
+    for _, e in ipairs(Track.EVENTS) do DUI.RegisterEvent(e, Track.OnEvent) end
     Track.Fill()
 end

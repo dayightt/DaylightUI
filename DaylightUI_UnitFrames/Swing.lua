@@ -846,12 +846,24 @@ function ST.Create()
             end
         end })
     h:HookScript("OnShow", function(self)
+        -- Back from the whole UI being hidden (Toggle User Interface): the
+        -- swing or fight that had the bars up may have ended meanwhile.
+        if not wantShown(self) then
+            self.slide:Jump(0)
+            self:Hide()
+            ST.Restack(self)
+            return
+        end
         if (self.column and self.column.f:IsVisible()) or self.together or self.fan then
             self.slide:Jump(0)
             self.slide:To(1)
         end
     end)
-    h:HookScript("OnHide", function(self) self.slide:Jump(1) end)
+    h:HookScript("OnHide", function(self)
+        -- Only for its own hide: hiding the whole UI runs this too, and
+        -- snapping out then would leave the bars up once it's back.
+        if not self:IsShown() then self.slide:Jump(1) end
+    end)
     -- Under the cast bar between the frames: 1 while a cast is up, 0 while
     -- none is and the first bar sits in the cast bar's own spot (ST.Fan).
     h.room = DUI.Motion.Slider(function()

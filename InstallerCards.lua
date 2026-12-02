@@ -316,6 +316,14 @@ function Cards.Picker(parent, opts)
         c.label = W.Font(c.inner, W.BODY, SIZE.body, C.text)
         c.label:SetPoint("BOTTOMLEFT", c.inner, "BOTTOMLEFT", 10, opts.sub and 26 or 8)
         c.label:SetPoint("RIGHT", c.inner, "RIGHT", -10, 0)
+        -- opts.maker(k): who made it, small on the right of the name ("by Neon").
+        local maker = opts.maker and opts.maker(k)
+        if maker then
+            c.maker = W.Font(c.inner, W.BODY, SIZE.tiny, C.dim, "RIGHT")
+            c.maker:SetPoint("BOTTOMRIGHT", c.inner, "BOTTOMRIGHT", -10, opts.sub and 28 or 10)
+            c.maker:SetText(maker)
+            c.label:SetPoint("RIGHT", c.maker, "LEFT", -6, 0)
+        end
         c.label:SetText(opts.label and opts.label(k) or tostring(k))
         if opts.sub then
             c.sub = Cards.Text(c, opts.sub(k), SIZE.small)
@@ -342,11 +350,121 @@ function Cards.Picker(parent, opts)
     return f
 end
 
+-- Drawings (below; the theme's comes first). Each fills a card's top.
+Cards.Draw = {}
+
+-- The player's class color (softened like the frames), else a warm tan.
+local function classColor()
+    local _, token = UnitClass("player")
+    if token then
+        local r, g, b = Style.ClassColor(token)
+        if type(r) == "number" then return { r, g, b } end
+    end
+    return { 0.78, 0.61, 0.43 }
+end
+
+-- A theme's look in small: a frame's bar in its accent with a power line under
+-- it, and a window to the right, each wearing the theme's border sizes and
+-- shell style (Style.Shell's shellStyle), or the picture the theme ships.
+-- key: "daylight" or a plugin theme's (API.lua's Report.Themes).
+Cards.THEME_BAR = { 0.62, 22, 2, 6 }   -- bar width (share of the picture), bar and power heights, gap
+Cards.THEME_WINDOW = 0.3               -- the window's width, share of the picture
+
+-- The accent a theme's settings would paint, as two { r, g, b } ends.
+local function themeAccent(settings)
+    local a = settings.accent or DUI.DB.GENERAL_DEFAULTS.accent
+    local function stopsOf(saved)
+        local p = Style.StopsOf(saved)
+        if p then return p.lo, p.hi end
+    end
+    if a == "gradient" then return Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2] end
+    if a == "classGradient" then
+        local lo, hi = Style.ClassAccentPair()
+        if lo then return lo, hi end
+    end
+    if a == "customGradient" then
+        local lo, hi = stopsOf(settings.accentGradient or DUI:Get("general", "accentGradient"))
+        if lo then return lo, hi end
+    end
+    local plugin = Style.PLUGIN_ACCENTS[a]
+    if plugin then
+        if plugin.one then return plugin.one, plugin.one end
+        local lo, hi = stopsOf(plugin.saved)
+        if lo then return lo, hi end
+    end
+    if a == "custom" then
+        local c = settings.accentColor or DUI:Get("general", "accentColor")
+        if type(c) == "table" then return c, c end
+    end
+    if a == "class" or a == "classGradient" then
+        local c = classColor()
+        return c, c
+    end
+    return Style.ACCENT, Style.ACCENT
+end
+
+function Cards.Draw.theme(card, key, w, h)
+    local R = DUI.APIReport
+    local settings = R and R.ThemeSettings(key) or {}
+    local entry
+    for _, t in ipairs(R and R.Themes() or {}) do if t.key == key then entry = t end end
+    local a = CreateFrame("Frame", nil, card.inner)
+    a:SetSize(w, h)
+    a:SetPoint("TOPLEFT", card.inner, "TOPLEFT", 10, -10)
+    a.bg = W.Round(a, "BACKGROUND", 1)
+    a.bg:SetAllPoints(a)
+    W.Tint(a.bg, C.sidebar)
+    if entry and entry.preview then
+        a.picture = a:CreateTexture(nil, "ARTWORK")
+        a.picture:SetPoint("TOPLEFT", a, "TOPLEFT", 2, -2)
+        a.picture:SetPoint("BOTTOMRIGHT", a, "BOTTOMRIGHT", -2, 2)
+        a.picture:SetTexture(entry.preview)
+        return a
+    end
+    local D = DUI.DB.GENERAL_DEFAULTS
+    local function shellOpts(window)
+        return { window = window or nil, borderPx = settings.borderPx or D.borderPx,
+                 cornerPx = settings.cornerPx or D.cornerPx, shadowPx = settings.shadowPx or D.shadowPx,
+                 borderAlpha = settings.borderAlpha, shadowAlpha = settings.shadowAlpha,
+                 shellStyle = settings.shellStyle or "daylight" }
+    end
+    local B = Cards.THEME_BAR
+    local barW = math.max(20, math.floor(w * B[1]))
+    local bar = CreateFrame("Frame", nil, a)
+    bar:SetSize(barW, B[2])
+    bar:SetPoint("TOPLEFT", a, "TOPLEFT", 10, -12)
+    bar.fill = bar:CreateTexture(nil, "ARTWORK")
+    bar.fill:SetAllPoints(bar)
+    bar.fill:SetTexture("Interface\\Buttons\\WHITE8X8")
+    Style.Shell(bar, shellOpts(false))
+    local power = a:CreateTexture(nil, "ARTWORK")
+    power:SetSize(barW, B[4])
+    power:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -B[3] - 2)
+    power:SetTexture("Interface\\Buttons\\WHITE8X8")
+    local p = Style.POWER.MANA
+    power:SetVertexColor(p[1], p[2], p[3], 1)
+    local win = CreateFrame("Frame", nil, a)
+    win:SetSize(math.max(16, math.floor(w * Cards.THEME_WINDOW)), math.max(16, h - 20))
+    win:SetPoint("TOPRIGHT", a, "TOPRIGHT", -10, -10)
+    Style.Shell(win, shellOpts(true))
+    local function paint()
+        local lo, hi = themeAccent(settings)
+        bar.fill:SetVertexColor(1, 1, 1, 1)
+        if bar.fill.SetGradient and CreateColor then
+            bar.fill:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
+        else
+            bar.fill:SetVertexColor(lo[1], lo[2], lo[3], 1)
+        end
+    end
+    paint()
+    card.redraw = paint
+    return a
+end
+
 -- Drawings. Each fills a card's top (w x h, inside its 10 px inset). One that
 -- shows a setting (the accent, the bar texture) sets card.redraw, which the
 -- picker's Refresh calls so a new pick repaints it.
 
-Cards.Draw = {}
 
 local GREEN, RED, GOLD, STRIP = { 0.36, 0.64, 0.42 }, { 0.75, 0.35, 0.35 }, { 0.79, 0.64, 0.29 }, { 0.23, 0.23, 0.25 }
 -- Faded parts (Immersive Preset fades your frame and the bars out of combat) and the quest tracker's lines.
@@ -397,15 +515,6 @@ function Cards.Draw.role(card, key, w, h)
     return screen(card, w, h, Cards.LAYOUTS[key] or Cards.LAYOUTS["DPS/Tank"])
 end
 
--- The player's class color (softened like the frames), else a warm tan.
-local function classColor()
-    local _, token = UnitClass("player")
-    if token then
-        local r, g, b = Style.ClassColor(token)
-        if type(r) == "number" then return { r, g, b } end
-    end
-    return { 0.78, 0.61, 0.43 }
-end
 
 -- A health bar three-quarters full, colored the way the mode does it.
 function Cards.Draw.health(card, key, w, h)

@@ -2655,3 +2655,58 @@ T.test("npc talk game: an auto-accepted quest's tracker pop-up goes once its pag
     T.deq(removed, {}, "a plain quest has no pop-up to take")
     _G.RemoveAutoQuestPopUp = nil
 end)
+
+-- Speed: what the shelf costs while you stand at a vendor.
+
+local function shelfTiles(N)
+    local out = {}
+    for _, p in ipairs(shop(N).pieces) do if p.spec and p.spec.shopItem then out[#out + 1] = p end end
+    return out
+end
+
+T.test("npc shop speed: item info refreshes the shelf only while one of its items still loads", function()
+    local N, ns = load()
+    local real, loading = C_Item.GetItemQualityByID, true
+    C_Item.GetItemQualityByID = function(link)
+        if type(link) == "string" and loading and link:find("Tough Jerky", 1, true) then return nil end
+        return 1
+    end
+    NW.Merchant()
+    frame(); settle()
+    T.truthy(ns.Shop.pending, "Tough Jerky's quality hasn't loaded")
+    local fills, fill = 0, ns.Shop.Fill
+    ns.Shop.Fill = function(...) fills = fills + 1; return fill(...) end
+    loading = false
+    stub.FireEvent("GET_ITEM_INFO_RECEIVED", 117, true)
+    frame()
+    T.eq(fills, 1, "it loads: the shelf refreshes")
+    T.falsy(ns.Shop.pending, "nothing waits now")
+    fills = 0
+    for i = 1, 5 do stub.FireEvent("GET_ITEM_INFO_RECEIVED", 50000 + i, true) end
+    stub.FireEvent("QUEST_ITEM_UPDATE")
+    stub.FireEvent("TRAINER_UPDATE")
+    frame()
+    T.eq(fills, 0, "someone else's item, quest and trainer events: nothing")
+    stub.FireEvent("PLAYER_MONEY")
+    frame()
+    T.eq(fills, 1, "money still refreshes it")
+    ns.Shop.Fill = fill
+    C_Item.GetItemQualityByID = real
+end)
+
+T.test("npc shop speed: every tile shares one set of callbacks, and a click still buys its own item", function()
+    local N = load()
+    NW.Merchant()
+    frame(); settle()
+    local tiles = shelfTiles(N)
+    T.truthy(#tiles >= 2)
+    T.eq(tiles[1].spec.onClick, tiles[2].spec.onClick, "one click function for all")
+    T.eq(tiles[1].spec.tooltip, tiles[2].spec.tooltip, "one tooltip function for all")
+    stub.FireEvent("PLAYER_MONEY")
+    frame()
+    local again = shelfTiles(N)
+    T.eq(again[1].spec.onClick, tiles[1].spec.onClick, "a refill makes none")
+    again[2]:Click()
+    local buys = NW.Calls("BuyMerchantItem")
+    T.eq(buys[#buys][1], again[2].spec.shopItem.index, "the clicked tile's own item")
+end)

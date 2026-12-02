@@ -59,7 +59,7 @@ local function streamCard(id, tab, lead)
             desc = "Which side of the spot the lines line up on." }),
         r({ type = "slider", key = path .. "life", label = name .. " time on screen", min = 0.6, max = 5, step = 0.1,
             desc = "Seconds a line stays before it fades." }),
-        r({ type = "slider", key = path .. "dist", label = name .. " travel distance", min = 0, max = 400, step = 5, unit = "px",
+        r({ type = "slider", key = path .. "dist", label = name .. " travel distance", min = 0, max = 600, step = 5, unit = "px",
             desc = "How far a line travels. Stack ignores this." }),
         r({ type = "slider", key = path .. "lines", label = name .. " max shown", min = 3, max = 20, step = 1,
             desc = "How many lines show at once. Past this the oldest line leaves early, so a big pull never floods the screen." }),

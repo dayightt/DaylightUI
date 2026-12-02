@@ -376,6 +376,36 @@ local function paintPiece(s)
     def.show(s, p, def.paint(s, p, lo, hi, alpha) ~= false)
 end
 
+-- Health bars wearing a style that reacts to hits, by the unit they show. In a
+-- raid or a battleground UNIT_COMBAT comes hundreds of times a second, so it's
+-- only listened to while a bar can react, and each one looks up its unit's bars.
+local kickers = {}   -- unit -> { [bar] = true }
+local hits = CreateFrame("Frame")
+
+local function listenHits()
+    for _, bars in pairs(kickers) do
+        if next(bars) then
+            if not hits:IsEventRegistered("UNIT_COMBAT") then hits:RegisterEvent("UNIT_COMBAT") end
+            return
+        end
+    end
+    if hits:IsEventRegistered("UNIT_COMBAT") then hits:UnregisterEvent("UNIT_COMBAT") end
+end
+
+local function index(s)
+    local def = BarFx.DEFS[s.style or ""]
+    local want = def and def.kick and s.kind == "health" and type(s.unit) == "string" and s.unit or nil
+    if s.kicksFor == want then return end
+    local old = s.kicksFor and kickers[s.kicksFor]
+    if old then old[s.bar] = nil end
+    if want then
+        kickers[want] = kickers[want] or setmetatable({}, { __mode = "k" })
+        kickers[want][s.bar] = true
+    end
+    s.kicksFor = want
+    listenHits()
+end
+
 local function stop(s)
     if s.flow then
         stopFlow(s.flow)
@@ -383,6 +413,7 @@ local function stop(s)
     end
     hidePieces(s)
     s.style = nil
+    index(s)
 end
 
 local function apply(s)
@@ -413,6 +444,7 @@ local function apply(s)
         layoutPiece(s)
         paintPiece(s)
     end
+    index(s)
 end
 
 -- Follow a bar: kind "health" | "power" | "cast" | "swing", where nil | "raid" |
@@ -447,6 +479,7 @@ function BarFx.SetUnit(bar, unit)
     -- Another unit: a reaction still playing was the last one's.
     if s.unit ~= unit then BarFx.ClearReaction(bar) end
     s.unit = unit
+    index(s)
 end
 
 -- A bar now shows someone else under the same unit token (a new target, a
@@ -527,12 +560,13 @@ end
 
 -- Hits and heals come with UNIT_COMBAT (its action is plain; the amount isn't).
 local KICK = { WOUND = -1, HEAL = 1 }
-DUI.RegisterEvent("UNIT_COMBAT", function(_, unit, action)
+hits:SetScript("OnEvent", function(_, _, unit, action)
     local dir = KICK[action]
     if not dir or type(unit) ~= "string" then return end
-    for bar, s in pairs(worn) do
-        local reacts = BarFx.DEFS[s.style or ""] and BarFx.DEFS[s.style].kick
-        if reacts and s.unit == unit and s.kind == "health" and bar:IsVisible() then BarFx.Kick(bar, dir) end
+    local bars = kickers[unit]
+    if not bars then return end
+    for bar in pairs(bars) do
+        if bar:IsVisible() then BarFx.Kick(bar, dir) end
     end
 end)
 

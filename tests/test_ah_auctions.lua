@@ -528,3 +528,56 @@ T.test("ah auctions: the hover names who bid, or who bought a sold one", functio
     T.eq(AHW.Calls("RequestOwnedAuctionBidderInfo"), 2, "nothing asked for one with no bid")
     quiet()
 end)
+
+-- Seen by a player: a sold item no longer in the bags showed as "Item 3391"
+-- with a black square, because its data came in after the list was drawn and
+-- nothing drew it again. The icon is known at once (GetItemIconByID), and the
+-- name comes in with the item's data, one repaint for a burst of loads.
+T.test("ah auctions: a sold item whose data loads late gets its name and icon", function()
+    local auctions = {}
+    for i, a in ipairs(AUCTIONS) do
+        local c = {}
+        for k, v in pairs(a) do c[k] = v end
+        if c.itemID == ICECAP then c.cached = false end
+        auctions[i] = c
+    end
+    local A, page = load({ auctions = auctions, spec = { neverCache = { [ICECAP] = true } } })
+    local b = frameOf(page, ICECAP)
+    T.eq(stub.Text(b.name), "Item " .. ICECAP, "the name waits for the item's data")
+    T.eq(b.icon:GetTexture(), "tex:" .. ICECAP, "the icon doesn't wait")
+    T.truthy(AHW.Calls("RequestLoadItemDataByID") >= 1, "the item's data was asked for")
+    local paints, real = 0, A.AuctionsPage.Paint
+    A.AuctionsPage.Paint = function(...) paints = paints + 1 return real(...) end
+    AHW.Cache(ICECAP)   -- the load answers late: ITEM_DATA_LOAD_RESULT, GET_ITEM_INFO_RECEIVED
+    settle()
+    A.AuctionsPage.Paint = real
+    T.eq(paints, 1, "one repaint for the burst")
+    b = frameOf(page, ICECAP)
+    T.eq(stub.Text(b.name), "Icecap")
+    T.eq(rowOf(A, ICECAP).name, "Icecap")
+    quiet()
+end)
+
+-- A row whose item never loads must not make every other item load repaint
+-- the list: a full scan loads thousands while My auctions shows.
+T.test("ah auctions: only the waiting row's own item load repaints", function()
+    local auctions = {}
+    for i, a in ipairs(AUCTIONS) do
+        local c = {}
+        for k, v in pairs(a) do c[k] = v end
+        if c.itemID == ICECAP then c.cached = false end
+        auctions[i] = c
+    end
+    local A, page = load({ auctions = auctions, spec = { neverCache = { [ICECAP] = true } } })
+    local paints, real = 0, A.AuctionsPage.Paint
+    A.AuctionsPage.Paint = function(...) paints = paints + 1 return real(...) end
+    for id = 30001, 30040 do stub.FireEvent("ITEM_DATA_LOAD_RESULT", id, true) end
+    settle()
+    T.eq(paints, 0, "other items loading leave the list alone")
+    AHW.Cache(ICECAP)
+    settle()
+    A.AuctionsPage.Paint = real
+    T.eq(paints, 1, "the waiting item's own load repaints once")
+    T.eq(stub.Text(frameOf(page, ICECAP).name), "Icecap")
+    quiet()
+end)

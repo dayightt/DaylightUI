@@ -5,7 +5,10 @@ local stub = require("stub")
 
 local function recorder(API, event, kind)
     local calls = {}
-    API.On(event, function(...) if not kind or (...) == kind then calls[#calls + 1] = { ... } end end)
+    -- Windows on the kit and the combat text's warnings are made at login: these tests watch the others.
+    API.On(event, function(...)
+        if (kind and (...) == kind) or (not kind and (...) ~= "window" and (...) ~= "combattext") then calls[#calls + 1] = { ... } end
+    end)
     return calls
 end
 

@@ -156,6 +156,28 @@ T.test("nameplates: the game's plates (what takes the clicks) cover ours, center
     local point, rel, relPoint, x, y = p:GetPoint(1)
     T.eq(point, "CENTER"); T.eq(rel, plates[1]); T.eq(relPoint, "CENTER")
     T.eq(x, 0); T.eq(y, stub.nameplates.cfg.offsetY, "centered, raised by the Height offset")
+    -- The game's plate grows both ways from its center, so it's taller than the bar
+    -- and name. Only those take the clicks: the box from the name's top to the bar's
+    -- bottom, never the empty half the other side (over the mob itself).
+    local function clickBox()
+        local pad, s = c.clickPad, c.scale
+        local top = c.offsetY + c.height / 2 + c.nameSize + stub.nameplates.Plate.NAME_GAP + 2 + pad
+        local bottom = c.offsetY - c.height / 2 - pad
+        return (c.width + 2 * pad) * s, top * s, (top - bottom) * s
+    end
+    local click = stub.nameplates.Manager.clickOf[plates[1]]
+    T.eq(plates[1].__hit, click)
+    local function checkClick(why)
+        local cw, ctop, ch = clickBox()
+        T.eq(click:GetNumPoints(), 1, why .. ": one anchor, not the whole game plate")
+        local cp, crel, crp, cx, cy = click:GetPoint(1)
+        T.eq(cp, "TOP"); T.eq(crel, plates[1]); T.eq(crp, "CENTER"); T.eq(cx, 0)
+        T.eq(cy, ctop, why .. ": its top at the name's top")
+        T.eq(click:GetWidth(), cw, why .. ": as wide as the bar and margin")
+        T.eq(click:GetHeight(), ch, why .. ": down to the bar's bottom and margin")
+        T.truthy(ch < size[2], why .. ": smaller than the game's plate")
+    end
+    checkClick("default")
     DaylightUI:Set("Nameplates", "height", 20)
     stub.RunTimers()
     T.eq(size[2], select(2, expected()), "again when the bar changes")
@@ -163,6 +185,10 @@ T.test("nameplates: the game's plates (what takes the clicks) cover ours, center
     stub.RunTimers()
     local _, _, _, _, y2 = p:GetPoint(1)
     T.eq(y2, 10, "the height setting nudges it")
+    checkClick("raised plate")
+    DaylightUI:Set("Nameplates", "scale", 1.5)
+    stub.RunTimers()
+    checkClick("scaled plate")
 end)
 
 T.test("nameplates: the level at the bar's left end, in its difficulty color; ?? and + as the game shows them", function()
@@ -568,8 +594,11 @@ T.test("nameplates: cast times are written at once, then every 0.05 s by one sha
         local real = c.time.SetFormattedText
         c.time.SetFormattedText = function(self, ...) writes = writes + 1; return real(self, ...) end
     end
-    stub.units.nameplate1.cast = { name = "Fireball", texture = 1, notInterruptible = false, duration = stub.Duration(2) }
-    stub.units.nameplate3.cast = { name = "Howl", texture = 1, notInterruptible = false, duration = stub.Duration(2) }
+    -- Time left on each cast, moved by hand between ticks.
+    local left = 2
+    local function counting() return { GetRemainingDuration = function() return left end } end
+    stub.units.nameplate1.cast = { name = "Fireball", texture = 1, notInterruptible = false, duration = counting() }
+    stub.units.nameplate3.cast = { name = "Howl", texture = 1, notInterruptible = false, duration = counting() }
     stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
     stub.FireEvent("UNIT_SPELLCAST_START", "nameplate3")
     T.eq(writes, 2, "each new cast writes its time at once")
@@ -577,8 +606,19 @@ T.test("nameplates: cast times are written at once, then every 0.05 s by one sha
     local tick = ticker:GetScript("OnUpdate")
     tick(ticker, 0.016); tick(ticker, 0.016)
     T.eq(writes, 2, "not again within 0.05 s")
+    left = 1.9
     tick(ticker, 0.03)
     T.eq(writes, 4, "then every casting plate, once")
+    T.eq(stub.Text(p.cast.time), "1.9")
+    -- The text shows tenths and the ticker runs twice a tenth: a tenth that
+    -- didn't change isn't written again.
+    left = 1.88
+    tick(ticker, 0.06)
+    T.eq(writes, 4, "still 1.9: nothing written")
+    left = 1.84
+    tick(ticker, 0.06)
+    T.eq(writes, 6, "1.8: written")
+    T.eq(stub.Text(p.cast.time), "1.8")
     stub.units.nameplate1.cast, stub.units.nameplate3.cast = nil, nil
     stub.FireEvent("UNIT_SPELLCAST_STOP", "nameplate1")
     stub.FireEvent("UNIT_SPELLCAST_STOP", "nameplate3")

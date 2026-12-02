@@ -31,14 +31,24 @@ Moments.BREATH = 0.9        -- seconds the last breath takes to rise and fade
 Moments.BREATH_RISE = 10    -- px it rises
 Moments.BREATH_ALPHA = 0.45
 
--- A small frame over the body holding a light, created on first use.
+-- A small frame over the body holding a light, made on first use (or ahead,
+-- Moments.Prepare).
 -- "edge" is a thin strip along the top, "body" covers the whole frame.
 local function holder(f, kind)
     f.moments = f.moments or {}
     local h = f.moments[kind]
-    if h then return h end
+    if h then
+        -- Made ahead of the first fight (Moments.Prepare), so the frame's level
+        -- is read again here, where it was first read when lights were made on use.
+        if h.level ~= f:GetFrameLevel() then
+            h.level = f:GetFrameLevel()
+            h:SetFrameLevel(h.level + 8)
+        end
+        return h
+    end
     h = CreateFrame("Frame", nil, f)
-    h:SetFrameLevel(f:GetFrameLevel() + 8)
+    h.level = f:GetFrameLevel()
+    h:SetFrameLevel(h.level + 8)
     if kind == "edge" then
         h:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
         h:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0)
@@ -87,19 +97,133 @@ local function frames()
     return list
 end
 
--- A light on each frame in turn, the whole ripple starting within STEPS_MAX.
-local function ripple(all, kind, look, color)
-    local n = #all
-    local gap = n > 1 and math.min(Moments.STEP, Moments.STEPS_MAX / (n - 1)) or 0
-    for i, f in ipairs(all) do
-        if i == 1 or gap <= 0 then
-            sweep(f, kind, look, color)
-        else
-            C_Timer.After((i - 1) * gap, function()
-                if live(f) then sweep(f, kind, look, color) end
-            end)
+-- A ripple's lights all run on one tween of the shared motion driver. A pull
+-- lights every frame and tile, and one timer and one tween per light made a
+-- burst of work (and garbage) on the first frame of every fight. Each light
+-- still starts after its own wait and moves exactly as Motion.Sweep moves one
+-- (the tween's ease-out over its own time, counted from the frame it started),
+-- and a later light on the same texture takes over from the one before, as a
+-- tween on that texture would.
+local owner = setmetatable({}, { __mode = "k" })   -- light texture -> the ripple moving it
+local spare = {}                                     -- finished ripples, to reuse
+Moments.RIPPLE_SPARE = 0.25  -- seconds the ripple's tween runs past its last light's end, for late frames
+
+-- Where a light is at eased progress e, as Motion.Sweep's step puts it.
+local function place(R, i, e)
+    local tex, over, inset = R.tex[i], R.over[i], R.inset[i]
+    local w = over:GetWidth() or 0
+    -- A frame sized by a secret has a width that can't be measured: the light
+    -- just isn't shown.
+    if isSecret(w) then
+        tex:Hide()
+        return
+    end
+    tex:ClearAllPoints()
+    tex:SetPoint("CENTER", over, "LEFT", inset + e * (w - 2 * inset), 0)
+    local a = e < 0.15 and e / 0.15 or (e > 0.75 and (1 - e) / 0.25 or 1)
+    tex:SetAlpha(R.look.alpha * a)
+end
+
+-- Starts light i at the ripple's time now (sweep's measuring, then
+-- Motion.Sweep's start). false when it can't run.
+local function begin(R, i, now)
+    if not Motion.On() then return false end
+    local f, kind = R.frames[i], R.kind
+    local h = holder(f, kind)
+    local w, H = f:GetWidth() or 0, f:GetHeight() or 0
+    if w <= 0 then return false end
+    local t = h.light
+    t:SetHeight(kind == "edge" and Pixel.Px(f, 3) or H * 1.2)
+    R.tex[i], R.over[i], R.inset[i], R.began[i] = t, h, w * Moments.BAND * 0.25, now
+    -- A sweep of Motion's still on this texture (a tile's own ready light) ends here.
+    Motion.Tween(t, 0, 0, 0)
+    owner[t] = R
+    t:ClearAllPoints()
+    t:SetWidth(w * Moments.BAND)
+    t:SetVertexColor(R.r, R.g, R.b)
+    t:SetAlpha(0)
+    t:Show()
+    place(R, i, 0)
+    return true
+end
+
+-- A light done (or never started): its slot stops counting.
+local function finish(R, i)
+    local t = R.tex[i]
+    if t and owner[t] == R then
+        owner[t] = nil
+        place(R, i, 1)
+        t:Hide()
+    end
+    R.began[i] = false
+end
+
+-- One step of the ripple's tween. The tween eases its value; the ripple needs
+-- its plain time, so the ease is taken back off (as Motion.Spring does).
+local function stepRipple(R, e)
+    local now = R.total * (1 - (1 - math.min(1, math.max(0, e))) ^ (1 / 3))
+    local dur = R.look.dur
+    for i = 1, R.n do
+        local b = R.began[i]
+        if b == nil then
+            if now >= R.at[i] then
+                if not (live(R.frames[i]) and begin(R, i, now)) then R.began[i] = false end
+            end
+        elseif b then
+            local t = R.tex[i]
+            if owner[t] ~= R then
+                R.began[i] = false   -- another light took this texture over
+            else
+                local p = (now - b) / dur
+                if p >= 1 then finish(R, i) else place(R, i, 1 - (1 - p) ^ 3) end
+            end
         end
     end
+end
+
+local function endRipple(R)
+    for i = 1, R.n do
+        if R.began[i] then finish(R, i) end
+        R.frames[i], R.tex[i], R.over[i] = nil, nil, nil
+    end
+    R.n = 0
+    spare[#spare + 1] = R
+end
+
+local function newRipple()
+    local R = { frames = {}, at = {}, began = {}, tex = {}, over = {}, inset = {}, n = 0 }
+    R.step = function(e) stepRipple(R, e) end
+    R.done = function() endRipple(R) end
+    return R
+end
+
+-- A light on each frame in turn, the whole ripple starting within STEPS_MAX.
+local function ripple(all, kind, look, r, g, b)
+    local n = #all
+    local gap = n > 1 and math.min(Moments.STEP, Moments.STEPS_MAX / (n - 1)) or 0
+    local R = table.remove(spare) or newRipple()
+    R.kind, R.look, R.r, R.g, R.b, R.n = kind, look, r, g, b, n
+    for i, f in ipairs(all) do
+        R.frames[i] = f
+        R.at[i] = gap > 0 and (i - 1) * gap or 0
+        R.began[i] = nil
+    end
+    R.total = R.at[n] + look.dur + Moments.RIPPLE_SPARE
+    -- The first light starts at once (its frame was just found shown); the
+    -- tween's first step, at time 0, starts any others due now.
+    if not begin(R, 1, 0) then R.began[1] = false end
+    Motion.Tween(R, 0, 1, R.total, R.step, R.done)
+end
+
+-- A tile's own light (Moments.Ready) takes its texture from a ripple.
+local function claim(f, kind)
+    local h = f.moments and f.moments[kind]
+    if h then owner[h.light] = nil end
+end
+
+-- Makes a frame's edge light now, so a pull only moves lights already there.
+function Moments.Prepare(f)
+    if type(f) == "table" and not f.test then holder(f, "edge") end
 end
 
 -- Combat starting (on = true) or ending: the accent, or a warm gold on the
@@ -114,10 +238,7 @@ function Moments.Fight(on)
         local c = Style.INK.MONEY
         r, g, b = c[1], c[2], c[3]
     end
-    -- Copy, since the next call reuses the list while timers are still running.
-    local copy = {}
-    for i, f in ipairs(all) do copy[i] = f end
-    ripple(copy, "edge", on and Moments.PULL or Moments.CALM, { r, g, b })
+    ripple(all, "edge", on and Moments.PULL or Moments.CALM, r, g, b)
 end
 
 -- The login reveal (Fade.Reveal). Each shown frame and tile arrives as the
@@ -211,6 +332,7 @@ end
 function Moments.Ready(b)
     if not Motion.On() or not b or not b:IsVisible() then return end
     local c = Style.INK.GOOD
+    claim(b, "body")
     sweep(b, "body", Moments.READY, { c[1], c[2], c[3] })
 end
 
@@ -229,7 +351,7 @@ function Moments.AllReady(tiles)
     end
     if #all == 0 then return end
     local r, g, b = Style.Accent()
-    ripple(all, "body", Moments.ALL_READY, { r, g, b })
+    ripple(all, "body", Moments.ALL_READY, r, g, b)
 end
 
 -- Did every shown tile answer ready? A secret or missing answer counts as no.

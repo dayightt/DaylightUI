@@ -287,3 +287,26 @@ T.test("NPC tooltip: its switch on the Tooltips page waits for Questie", functio
     questie()
     T.eq(it.disabled(), false, "on with Questie")
 end)
+
+-- Every quest line on every hovered mob looks its quest up by name: the log's
+-- titles are read once after each change, not once a line.
+T.test("Mob tooltip: quest lines look their quest up without walking the log each time", function()
+    local q = QW.quest(700, "Kobold Camp Cleanup", { level = 12, objs = { { text = "Kobold Vermin slain", have = 4, need = 10 } } })
+    local ns = load({ world = { quests = { q } } })
+    local walks = 0
+    local getInfo = C_QuestLog.GetInfo
+    C_QuestLog.GetInfo = function(i)
+        if i == 1 then walks = walks + 1 end
+        return getInfo(i)
+    end
+    for _ = 1, 5 do
+        local id, level = ns.GiverTips.QuestByName("Kobold Camp Cleanup")
+        T.eq(id, 700); T.eq(level, 12)
+    end
+    T.eq(walks, 1, "five lines, one walk of the log")
+    T.isnil(ns.GiverTips.QuestByName("Not In The Log"))
+    T.eq(walks, 1)
+    stub.FireEvent("QUEST_LOG_UPDATE")
+    T.eq(ns.GiverTips.QuestByName("Kobold Camp Cleanup"), 700)
+    T.eq(walks, 2, "read again after the log changed")
+end)

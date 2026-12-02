@@ -443,6 +443,11 @@ function Layout.Register()
     end)
 end
 
+-- One facts table per slot button, filled again on each layout instead of a new
+-- one per item each time the bags change. An entry's facts are always the ones
+-- its slot was last laid out with.
+local factsOf = setmetatable({}, { __mode = "k" })
+
 -- Groups and their contents: { key, name, entries, breakBefore, breakAfter }.
 -- An entry is { button, facts, total, order, extra }, where extra holds the
 -- other stacks of the same item, hidden while combined.
@@ -474,7 +479,12 @@ function Layout.Groups(cfg, window)
             end
             table.insert(empties[ek], s)
         else
-            local f = Cat.Facts(s.bag, slot, info)
+            local into = factsOf[btn]
+            if not into then
+                into = {}
+                factsOf[btn] = into
+            end
+            local f = Cat.Facts(s.bag, slot, info, into)
             local key = Cat.Assign(f, s.section)
             -- Stack size not loaded yet (first time seen this session). Lay out again once
             -- it loads so it can combine.

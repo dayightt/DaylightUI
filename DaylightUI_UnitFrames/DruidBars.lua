@@ -297,6 +297,11 @@ local function hideSecret(r)
     r.bar:SetAlpha(1)
 end
 
+-- The predictions, refilled each pass (the energy one ten times a second
+-- while it climbs).
+local rageNow, energyNow = {}, {}
+local function tick() Bars.Values() end
+
 -- Values for every shown row.
 function Bars.Values(instant)
     if not rows then return end
@@ -314,7 +319,7 @@ function Bars.Values(instant)
             elseif p.key == "rage" then
                 hideSecret(r)
                 local max = plainMax(1)
-                local rage = Model.PredictRage(rank, max)
+                local rage = Model.PredictRage(rank, max, rageNow)
                 r.bar:SetMinMaxValues(0, max)
                 Style.SetBarValue(r.bar, rage.guaranteed, instant)
                 r.faint:SetMinMaxValues(0, max)
@@ -323,7 +328,7 @@ function Bars.Values(instant)
                 if r.value:IsShown() then plainText(r.value, rage.guaranteed, max) end
             else
                 local max = plainMax(3)
-                local pr = Model.PredictEnergy(state.energy, rank, GetTime(), max)
+                local pr = Model.PredictEnergy(state.energy, rank, GetTime(), max, energyNow)
                 if pr.gain < pr.cap and state.kind == "caster" then growing = true end
                 -- Faint: where the clock takes it, up to Furor's cap.
                 r.faint:SetMinMaxValues(0, max)
@@ -342,7 +347,7 @@ function Bars.Values(instant)
     end
     -- Only while the energy row's prediction still climbs: idle otherwise.
     if growing and not ticker then
-        ticker = C_Timer.NewTicker(Bars.TICK, function() Bars.Values() end)
+        ticker = C_Timer.NewTicker(Bars.TICK, tick)
     elseif not growing and ticker then
         ticker:Cancel()
         ticker = nil

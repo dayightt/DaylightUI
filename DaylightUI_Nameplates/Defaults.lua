@@ -40,6 +40,7 @@ ns.DEFAULTS = {
     backAlpha = 0.8, -- opacity of the empty part of health and power bars (Style.BAR_BACK_ALPHA = default); lower also thins the plate's dark backing (Plate.Clear)
     width = 170,
     height = 16,
+    reverseFill = false, -- health fills from the right instead of the left
     castHeight = 14,
     showName = true, -- names on enemy plates
     nameSize = 13,
@@ -205,6 +206,7 @@ ns.DEFAULTS = {
     -- "white". Enemy players in class color read like friends, so reaction is the
     -- default. Friendly plates keep "class".
     nameColor = "reaction",
+    redEnemyPlayers = false, -- Blizzard's red for attackable players, over Name color
     factionIcon = true, -- opposite faction crest by a player's name, any plate (Plate.ShowFaction)
     pvpIcon = false, -- the same crest by the name of anyone flagged for PvP, NPCs too (Plate.PvPFaction)
     threatFill = "plain", -- "plain" (the three colors below) or "pair" (Gradients' THREAT_ON/WARN/LOST)

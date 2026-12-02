@@ -64,13 +64,18 @@ end
 
 -- The ghost's copy of a box (the tooltip's shell or its tab's): same look,
 -- same colors, at the same moment.
-local function paintShell(gs, src)
+-- owner: the ghost's frame the box dresses. Very simple's thinner border and
+-- its top light come along.
+local function paintShell(gs, src, owner)
     local o, so = gs.opts, src.opts
-    if o.bgAlpha ~= so.bgAlpha then
+    local very = ns.Tooltip.VerySimple()
+    if o.bgAlpha ~= so.bgAlpha or gs.very ~= very then
         o.bgAlpha = so.bgAlpha
+        gs.very = very
         Style.LayoutShell(gs)
     end
     Style.SetShellColors(gs, so.borderColor, nil, so.borderPair)
+    ns.Tooltip.PaintLight(gs, owner, src.lightPair)
 end
 
 local function text(g, i)
@@ -191,7 +196,7 @@ local function copyTab(g, tip, n, l0, t0)
     g.tab:ClearAllPoints()
     g.tab:SetPoint("TOPLEFT", g, "TOPLEFT", l - l0, t - t0)
     g.tab:SetSize(w, hh)
-    paintShell(g.tab.shell, hs)
+    paintShell(g.tab.shell, hs, g.tab)
     g.tab:Show()
     return copyText(g, n, h.Label, l0, t0)
 end
@@ -231,7 +236,7 @@ local function copyLook(g, tip)
     for i = k + 1, #g.icons do g.icons[i]:Hide() end
     local s = ns.Tooltip.Shell(tip)
     g.box:SetShown(s ~= nil and s:IsShown())
-    if s then paintShell(g.shell, s) end
+    if s then paintShell(g.shell, s, g.box) end
     copyBar(g, tip)
     return true
 end

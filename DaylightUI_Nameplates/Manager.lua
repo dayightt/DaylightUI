@@ -219,8 +219,11 @@ function Manager.GiveBackFrame(uf, nameplate)
 end
 
 -- Where a plate is clicked, Platynator's way: one frame of Daylight UI's per
--- game plate, covering it (the game sizes its plates to the Daylight UI ones,
--- Manager.ApplySize), handed to the game as the plate's click area. It stays on
+-- game plate, covering the bar and the name above it (Manager.ClickBox), handed
+-- to the game as the plate's click area. The game's plate itself is taller: it
+-- grows both ways from its center, so the whole of it reached as far below the
+-- bar as the name sits above, over the mob, and further still when the game
+-- sized its plates bigger. The game clamps clicks to its plate. It stays on
 -- that game plate for good, so the game's plate never points at a frame that
 -- moved on to another. Built at login (Manager.PrepareClicks); one needed in a
 -- fight is built bare, never on a game plate. A plate the game shows only as a
@@ -236,14 +239,38 @@ end
 
 local function clickFrame(nameplate)
     local f = clickOf[nameplate]
-    if f then return f end
+    if f then
+        Manager.PlaceClick(f, nameplate)
+        return f
+    end
     f = table.remove(clickSpare) or CreateFrame("Frame")
     clickOf[nameplate] = f
     f:SetParent(nameplate)
-    f:ClearAllPoints()
-    f:SetAllPoints(nameplate)
+    Manager.PlaceClick(f, nameplate)
     f:Show()
     return f
+end
+
+-- The click box around the bar and the name above it, in the game plate's units:
+-- its width, and its top and bottom edges from the plate's center.
+function Manager.ClickBox()
+    local c = ns.cfg
+    local scale = c.scale or 1
+    local pad = c.clickPad or 0
+    local top = (c.offsetY or 0) + c.height / 2 + c.nameSize + ns.Plate.NAME_GAP + 2 + pad
+    local bottom = (c.offsetY or 0) - c.height / 2 - pad
+    return (c.width + 2 * pad) * scale, top * scale, bottom * scale
+end
+
+-- Hung from the game plate alone, never from a Daylight UI plate: those move on
+-- to other game plates, and the game can't always be handed new click points.
+function Manager.PlaceClick(f, nameplate)
+    local w, top, bottom = Manager.ClickBox()
+    if f.box == nameplate and f.w == w and f.top == top and f.bottom == bottom then return end
+    f.box, f.w, f.top, f.bottom = nameplate, w, top, bottom
+    f:ClearAllPoints()
+    f:SetPoint("TOP", nameplate, "CENTER", 0, top)
+    f:SetSize(w, top - bottom)
 end
 
 -- The frame the game spaces a plate by, kept the same way: one per game plate,
@@ -623,9 +650,14 @@ local function lateQuests()
     questsAll = true
     queueQuests()
 end
-function Manager.QuestsChanged(event)
+function Manager.QuestsChanged(event, unit)
     -- Marks and colors off: nothing to update (turning one on refreshes every plate).
     if not questsWanted() then return end
+    -- A party member's log changing: the marks count only your own objectives,
+    -- and a change to yours comes for "player" (and QUEST_LOG_UPDATE) too.
+    if event == "UNIT_QUEST_LOG_CHANGED" and type(unit) == "string" and not isSecret(unit) and unit ~= "player" then
+        return
+    end
     if Manager.QUEST_ALL[event] then questsAll = true end
     if event == "QUEST_ACCEPTED" then C_Timer.After(Manager.QUEST_LATE, lateQuests) end
     queueQuests()
@@ -904,13 +936,8 @@ end
 -- it's as wide as the bar and tall enough to reach the name above the bar in either direction from the
 -- center, plus the click margin. The game refuses this in combat.
 function Manager.PlateSize()
-    local c = ns.cfg
-    local scale = c.scale or 1
-    local pad = c.clickPad or 0
-    local up = (c.offsetY or 0) + c.height / 2 + c.nameSize + ns.Plate.NAME_GAP + 2
-    local down = (c.offsetY or 0) - c.height / 2
-    local half = math.max(math.abs(up), math.abs(down)) + pad
-    return (c.width + 2 * pad) * scale, 2 * half * scale
+    local w, top, bottom = Manager.ClickBox()
+    return w, 2 * math.max(math.abs(top), math.abs(bottom))
 end
 
 -- The aura scale and debuff padding settings (lower case, as CVAR_UPDATE is compared).
@@ -924,6 +951,9 @@ function Manager.ApplySize(force)
     if type(set) ~= "function" then return end
     if force then sizeW, sizeH = nil, nil end
     DUI.AfterCombat(function()
+        for np, f in pairs(clickOf) do
+            if not forbidden(f) then Manager.PlaceClick(f, np) end
+        end
         local w, h = Manager.PlateSize()
         if w == sizeW and h == sizeH then return end
         if DUI.SafeCall(set, w, h) then sizeW, sizeH = w, h end

@@ -443,32 +443,30 @@ function Body.InnerCut(b, side)
     return math.abs(c), c < 0
 end
 
--- A bar's left end cut at an angle: a mask on its fill (and on clips, textures
--- laid over the fill) through the core's Style.Slant on the bar itself. A square
--- left end (the usual) adds nothing.
-local leftCut = setmetatable({}, { __mode = "k" })
-function Body.ClipLeft(bar, cut, under, clips)
+-- The fixed end's cut, also on textures over the fill.
+local fixedCut = setmetatable({}, { __mode = "k" })
+function Body.ClipEnd(bar, cut, under, clips, side)
     if cut > 0 then
-        Style.Clip(bar, bar:GetStatusBarTexture(), "outer", nil, "left")
-        for _, tex in ipairs(clips or {}) do Style.Clip(bar, tex, "outer", nil, "left") end
-        local was = leftCut[bar]
-        if not (was and was.cut == cut and was.under == under) then
-            leftCut[bar] = { cut = cut, under = under }
-            Style.Slant(bar, "left", cut, nil, under and "left" or nil)
+        Style.Clip(bar, bar:GetStatusBarTexture(), "outer", nil, side)
+        for _, tex in ipairs(clips or {}) do Style.Clip(bar, tex, "outer", nil, side) end
+        local was = fixedCut[bar]
+        if not (was and was.cut == cut and was.under == under and was.side == side) then
+            fixedCut[bar] = { cut = cut, under = under, side = side }
+            Style.Slant(bar, side, cut, nil, under and side or nil)
         end
-    elseif leftCut[bar] then
-        leftCut[bar] = nil
+    elseif fixedCut[bar] then
+        fixedCut[bar] = nil
         Style.Slant(bar, nil, 0)
     end
 end
 
--- Fits a bar inside the border, reaching each end's outer corner: the fill's
--- moving edge leans with the right end (one mask, which also cuts that end so a
--- full bar ends on the angle), an angled left end gets a mask of its own
--- (Body.ClipLeft, also on clips), and its background and any static full-width
--- overlays are leaned to match without masks. Returns each end's cut and whether
--- it leans under: right, then left.
-function Body.FitBar(b, bar, overlays, clips)
+function Body.ClipLeft(bar, cut, under, clips)
+    Body.ClipEnd(bar, cut, under, clips, "left")
+end
+
+-- Fit inside the border, with a moving-edge mask and a fixed-end clip.
+-- Returns the right cut and lean, then the left, in either fill direction.
+function Body.FitBar(b, bar, overlays, clips, reverse)
     local g = b.geo
     local T = g.T
     local rCut, rUnder = Body.InnerCut(b, "r")
@@ -479,8 +477,12 @@ function Body.FitBar(b, bar, overlays, clips)
     bar:ClearAllPoints()
     bar:SetPoint("TOPLEFT", b.frame, "TOPLEFT", lIn, -T)
     bar:SetPoint("BOTTOMRIGHT", b.frame, "BOTTOMRIGHT", -rIn, T)
-    Style.AngleFill(bar, rCut > 0 and "right" or nil, rCut, rUnder)
-    Body.ClipLeft(bar, lCut, lUnder, clips)
+    local movingCut, movingUnder = rCut, rUnder
+    if reverse then movingCut, movingUnder = lCut, lUnder end
+    local side = reverse and "left" or "right"
+    Style.AngleFill(bar, movingCut > 0 and side or nil, movingCut, movingUnder)
+    if reverse then Body.ClipEnd(bar, rCut, rUnder, clips, "right")
+    else Body.ClipLeft(bar, lCut, lUnder, clips) end
     -- The corner each angled end pulls in: the lower one, or the upper one when flipped.
     local ul, ll = lUnder and lCut or 0, lUnder and 0 or lCut
     local ur, lr = rUnder and -rCut or 0, rUnder and 0 or -rCut

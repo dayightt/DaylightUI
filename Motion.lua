@@ -22,6 +22,76 @@ end
 Motion.GLOW_STYLES = { circle = "Circling", comet = "Comet", breathe = "Breathing", twinkle = "Twinkle", shine = "Shine" }
 Motion.GLOW_STYLE_ORDER = { "circle", "comet", "breathe", "twinkle", "shine" }
 
+-- Window motions: how Daylight UI's windows open and close. Glide is Daylight UI's
+-- own; other addons add theirs (API.md "Window motions"), picked in General
+-- (`windowMotion`). A motion only shapes the move: the times stay Daylight UI's
+-- (Feel.OPEN, Feel.CLOSE, Motion.NORMAL, Motion.CLOSE), so every window keeps
+-- one rhythm, and Motion effects off still snaps.
+Motion.WINDOW_MOTIONS = { glide = { label = "Glide" } }
+Motion.WINDOW_MOTION_ORDER = { "glide" }
+Motion.MOTION_REACH = 200   -- px, the farthest a motion may move a window from its spot
+
+-- Adds or updates a motion. spec: label, open(m, t), close(m, t), owner.
+function Motion.AddWindowMotion(key, spec)
+    if not Motion.WINDOW_MOTIONS[key] then Motion.WINDOW_MOTION_ORDER[#Motion.WINDOW_MOTION_ORDER + 1] = key end
+    Motion.WINDOW_MOTIONS[key] = { label = spec.label, open = spec.open, close = spec.close, owner = spec.owner }
+end
+
+-- The motion to use now, or nil for Glide (also when motion is off, or the
+-- picked one is gone or broke; the saved pick is kept).
+function Motion.PickedWindowMotion()
+    if not Motion.On() then return nil end
+    local g = DUI.DB and DUI.DB.General and DUI.DB.General()
+    local key = g and g.windowMotion
+    local st = key and key ~= "glide" and Motion.WINDOW_MOTIONS[key]
+    if st and not st.broken then return st end
+    return nil
+end
+
+-- What a motion's function is handed: m:Alpha(a), m:Offset(dx, dy), m.width,
+-- m.height. moves: false for a window that only fades (bags, the options
+-- window): moving those each frame costs frame rate, so Offset does nothing.
+local function motionHandle(frame, moves, nudge)
+    local m = frame.__duiMotionHandle
+    if not m then
+        m = {}
+        function m:Alpha(a)
+            if type(a) ~= "number" then return end
+            frame:SetAlpha(math.max(0, math.min(1, a)))
+        end
+        function m:Offset(dx, dy)
+            if not m.moves or not m.nudge then return end
+            local R = Motion.MOTION_REACH
+            dx = type(dx) == "number" and math.max(-R, math.min(R, dx)) or 0
+            dy = type(dy) == "number" and math.max(-R, math.min(R, dy)) or 0
+            m.nudge(frame, dx, dy)
+        end
+        frame.__duiMotionHandle = m
+    end
+    m.moves, m.nudge = moves, nudge
+    m.width, m.height = frame:GetWidth(), frame:GetHeight()
+    return m
+end
+
+-- One step of a motion: way is "open" or "close", t its eased share (0 to 1).
+-- Returns false once the motion broke (it's said once and Glide is used after).
+function Motion.StepWindowMotion(st, frame, way, t, moves, nudge)
+    local fn = st[way]
+    if type(fn) ~= "function" then
+        -- A motion with only one way: the other is a plain fade.
+        frame:SetAlpha(way == "open" and t or 1 - t)
+        return true
+    end
+    local ok = DUI.SafeCallAs(st.owner or "a window motion", fn, motionHandle(frame, moves, nudge), t)
+    if not ok and not st.broken then
+        st.broken = true
+        if DUI.Print then
+            DUI.Print(string.format(DUI.L["%s: its window motion stopped working, so windows glide again."], st.owner or "?"))
+        end
+    end
+    return ok
+end
+
 -- A dropdown's values and order: first = { key, name } leads, then "none" named
 -- none (when given), then the styles.
 function Motion.GlowChoices(none, first)
@@ -132,6 +202,18 @@ end
 function Motion.Appear(frame, rise)
     frame:SetAlpha(1)
     if not Motion.On() then return end
+    local st = Motion.PickedWindowMotion()
+    local Feel = DUI.Win and DUI.Win.Feel
+    if st and Feel then
+        frame:SetAlpha(0)
+        Feel.Run(frame, "pluginMotion", 0, 1, Motion.NORMAL, "cubic", function(t)
+            if not Motion.StepWindowMotion(st, frame, "open", t, false) then
+                Feel.Cancel(frame, "pluginMotion")
+                frame:SetAlpha(1)
+            end
+        end, function() frame:SetAlpha(1) end)
+        return
+    end
     local fade = group(frame, "appearFade")
     if not fade.__built then
         alphaAnim(fade, 0, 1, Motion.NORMAL)
@@ -165,6 +247,23 @@ function Motion.Vanish(frame)
     local m = frame.__duiMotion
     if m and m.appearFade then m.appearFade:Stop() end
     if m and m.appearLift then m.appearLift:Stop() end
+    local st = Motion.PickedWindowMotion()
+    local Feel = DUI.Win and DUI.Win.Feel
+    if st and Feel then
+        local function gone()
+            if not frame.__duiVanishing then return end
+            frame.__duiVanishing = nil
+            frame:Hide()
+            frame:SetAlpha(1)
+        end
+        Feel.Run(frame, "pluginMotion", 0, 1, Motion.CLOSE, "both", function(t)
+            if not Motion.StepWindowMotion(st, frame, "close", t, false) then
+                Feel.Cancel(frame, "pluginMotion")
+                gone()
+            end
+        end, gone)
+        return
+    end
     local g = group(frame, "vanish")
     if not g.__built then
         alphaAnim(g, 1, 0, Motion.CLOSE)
@@ -189,6 +288,7 @@ local function cancel(frame)
     frame.__duiVanishing = nil
     local g = frame.__duiMotion and frame.__duiMotion.vanish
     if g then g:Stop() end
+    if DUI.Win and DUI.Win.Feel then DUI.Win.Feel.Cancel(frame, "pluginMotion") end
     frame:SetAlpha(1)
     if frame.__duiEsc then frame.__duiEsc:Show() end
     if DUI.Pad then DUI.Pad.Returning(frame) end
@@ -488,9 +588,26 @@ end
 -- Asked for the same goal while already heading there, it carries on, unless
 -- dur is 0: a snap always lands at once (a recycled plate's cast bar). Motion
 -- off or a secret alpha goes straight there.
-function Motion.AlphaTo(region, to, dur, hide)
+-- Each region keeps one key with its step and done made once, reading the goal
+-- off the key: this runs from per-event paths (a cast bar, a mark), and two new
+-- closures a call were steady garbage.
+local function alphaKey(region)
     local key = region.__duiAlphaKey
-    if not key then key = {}; region.__duiAlphaKey = key end
+    if key and key.step then return key end
+    -- A key someone else left without its steps gets them, or the next tween
+    -- would paint nothing and leave the region where it stood.
+    key = key or {}
+    key.step = function(a) region:SetAlpha(a) end
+    key.done = function()
+        key.goal = nil
+        if key.hide and key.to <= 0 then region:Hide() end
+    end
+    region.__duiAlphaKey = key
+    return key
+end
+
+function Motion.AlphaTo(region, to, dur, hide)
+    local key = alphaKey(region)
     local shown = region:IsShown()
     if to > 0 and not shown then
         region:SetAlpha(0)
@@ -504,12 +621,8 @@ function Motion.AlphaTo(region, to, dur, hide)
     if DUI.IsSecret(from) then from = to end
     local snap = type(dur) == "number" and dur <= 0
     if key.goal == to and from ~= to and not snap then return end
-    key.goal = to
-    Motion.Tween(key, from, to, dur or Motion.FAST, function(a) region:SetAlpha(a) end,
-        function()
-            key.goal = nil
-            if hide and to <= 0 then region:Hide() end
-        end)
+    key.goal, key.to, key.hide = to, to, hide
+    Motion.Tween(key, from, to, dur or Motion.FAST, key.step, key.done)
 end
 
 -- Counts a number from what this text last showed up to `to`, writing each
@@ -518,7 +631,15 @@ end
 -- true when it counts.
 function Motion.CountTo(fs, to, fmt, dur)
     local key = fs.__duiCountKey
-    if not key then key = {}; fs.__duiCountKey = key end
+    if not key then
+        key = {}
+        -- Made once per text, reading the goal and format off the key.
+        key.step = function(v)
+            local goal = key.to
+            fs:SetText(key.fmt(v == goal and goal or math.floor(v + 0.5)))
+        end
+        fs.__duiCountKey = key
+    end
     local from = key.shown
     local plain = type(to) == "number" and not DUI.IsSecret(to)
     key.shown = plain and to or nil
@@ -527,9 +648,8 @@ function Motion.CountTo(fs, to, fmt, dur)
         fs:SetText(fmt(to))
         return false
     end
-    Motion.Tween(key, from, to, dur or Motion.NORMAL, function(v)
-        fs:SetText(fmt(v == to and to or math.floor(v + 0.5)))
-    end)
+    key.to, key.fmt = to, fmt
+    Motion.Tween(key, from, to, dur or Motion.NORMAL, key.step)
     return true
 end
 

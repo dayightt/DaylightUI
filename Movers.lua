@@ -1169,17 +1169,20 @@ function Movers.OptionsOf(key)
         elseif bar then o = { "ActionBars.barlayout", "bars." .. bar .. ".visible" } end
     end
     local Options = DUI.Options
-    if o and Options and Options.GetPage(o[1]) then return o[1], o[2] end
+    if o and Options and Options.GetPage(o[1]) then return o[1], o[2], o[3] end
 end
 
 -- Done placing it: unlock mode ends and the options window opens at the
 -- piece's settings.
 function Movers.OpenOptions(key)
-    local page, jump = Movers.OptionsOf(key)
+    local page, jump, also = Movers.OptionsOf(key)
     if not page then return end
     Movers.Lock()
     DUI.OptionsPanel.Show(page)
-    if jump then DUI.OptionsPanel.JumpTo({ jump }) end
+    -- also: the same row by "<scope>:<key>" (a plugin's row on another module's
+    -- page), tried first: there a bare key could be that module's own setting.
+    if also then DUI.OptionsPanel.JumpTo({ also, jump })
+    elseif jump then DUI.OptionsPanel.JumpTo({ jump }) end
 end
 
 Movers.EDITOR_BUTTON = 56 -- width of each nudge button and X/Y box
@@ -1869,6 +1872,7 @@ Movers.AREAS = {
     { id = "bags",       label = "Bags",          match = "^bags%." },
     { id = "tooltip",    label = "Tooltip",       match = "^tooltip" },
     { id = "combattext", label = "Combat Text",   match = "^combattext%." },
+    { id = "procs",      label = "Proc alerts",   match = "^procs%." },
     { id = "game",       label = "Game Frames",   match = "^game%." },
     { id = "other",      label = "Other",         match = "" },
 }

@@ -117,7 +117,7 @@ end
 
 local function place(btn, p)
     local Items = ns.Items
-    local dot = Pixel.Px(btn, Items.DOT_PX)
+    local dot = Pixel.Art(btn, Items.DOT_PX)
     p.itDot:ClearAllPoints()
     p.itDot:SetSize(dot, dot)
     p.itDot:SetPoint("CENTER", btn, "TOPRIGHT", 2, 2)

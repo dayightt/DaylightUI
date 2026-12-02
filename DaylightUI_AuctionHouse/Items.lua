@@ -365,6 +365,29 @@ function Items.Name(itemID)
     return nil
 end
 
+-- The item's icon, which the client knows without loading the item, so a row
+-- never shows an empty square while its name is on the way. Nil when the game
+-- doesn't say. A failing call is reported, not raised: a list paints this for
+-- every row still loading.
+local function plainIcon(ok, icon)
+    if not ok or (issecretvalue and issecretvalue(icon)) then return nil end
+    return icon
+end
+
+function Items.Icon(itemID)
+    if type(itemID) ~= "number" or not C_Item then return nil end
+    local icon
+    if C_Item.GetItemIconByID then
+        icon = plainIcon(DaylightUI.SafeReturn(C_Item.GetItemIconByID, itemID))
+    end
+    if icon == nil and C_Item.GetItemInfoInstant then
+        icon = plainIcon(DaylightUI.SafeReturn(function(id)
+            return (select(5, C_Item.GetItemInfoInstant(id)))
+        end, itemID))
+    end
+    return icon
+end
+
 -- Asks the game to load an item (ITEM_DATA_LOAD_RESULT / GET_ITEM_INFO_RECEIVED follow).
 function Items.Request(itemID)
     if type(itemID) == "number" and C_Item and C_Item.RequestLoadItemDataByID then

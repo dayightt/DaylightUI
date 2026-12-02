@@ -1239,10 +1239,15 @@ local function menuText(r)
     r:SetFontObject(menuFontObject(size))
     r:SetTextColor(cr, cg, cb, ca)
 end
+-- Checked every frame while a menu shows, so its lists are reused (Kit.ListIn).
+local fontRegions, fontChildren = {}, {}
 local function menuFonts(frame, depth)
     if menuFontsBlocked then return end
     if type(frame) ~= "table" or not frame.GetRegions or (frame.IsForbidden and frame:IsForbidden()) then return end
-    for _, r in ipairs({ frame:GetRegions() }) do
+    local listIn = ns.Kit.ListIn
+    local regions, nr = listIn(fontRegions, depth, frame:GetRegions())
+    for i = 1, nr do
+        local r = regions[i]
         if r.GetObjectType and r:GetObjectType() == "FontString" then
             if not pcall(menuText, r) then
                 menuFontsBlocked = true
@@ -1251,7 +1256,8 @@ local function menuFonts(frame, depth)
         end
     end
     if depth > 0 and frame.GetChildren then
-        for _, c in ipairs({ frame:GetChildren() }) do menuFonts(c, depth - 1) end
+        local children, nc = listIn(fontChildren, depth, frame:GetChildren())
+        for i = 1, nc do menuFonts(children[i], depth - 1) end
     end
 end
 local MENU_CHEVRON = DUI.MEDIA .. "ui-chevron.png"
@@ -1445,6 +1451,13 @@ end
 -- role: "radio" the chosen one, "marker" a raid-target row, "title" a heading.
 local function menuInk(fs, role)
     local r, g, b = fs:GetTextColor()
+    -- A row showing a secret (a name in a dungeon) reads its color back as
+    -- secret: its color can't be judged, so only the row's role decides.
+    if isSecret(r) or isSecret(g) or isSecret(b) then
+        if role == "radio" then Style.InkText(fs, "pop")
+        elseif role == "marker" then Style.InkText(fs, "TEXT") end
+        return
+    end
     if menuGray(r, g, b) then return end
     if role == "radio" then Style.InkText(fs, "pop"); return end
     if role == "title" then
@@ -1509,17 +1522,23 @@ local function dressEntry(frame)
         if region.GetObjectType and region:GetObjectType() == "FontString" then menuInk(region, role) end
     end
 end
+local artChildren, artRegions = {}, {}
 local function menuArtBack(menu)
     local holder = menuShell[menu]
     if not menu.GetChildren then return false end
-    for _, child in ipairs({ menu:GetChildren() }) do
+    local listIn = ns.Kit.ListIn
+    local children, nc = listIn(artChildren, 1, menu:GetChildren())
+    for c = 1, nc do
+        local child = children[c]
         if child ~= holder and child.GetRegions and not (child.IsForbidden and child:IsForbidden()) then
             local tick = child.leftTexture2
             if menuShown(tick) and tick.GetTexture and not menuOurFile(tick, MENU_TICK) then
                 local kind = menuSelectKind(tick)
                 if kind == "check" or kind == "radio" then return true end
             end
-            for _, tex in ipairs({ child:GetRegions() }) do
+            local regions, nr = listIn(artRegions, 1, child:GetRegions())
+            for r = 1, nr do
+                local tex = regions[r]
                 if tex.GetObjectType and tex:GetObjectType() == "Texture"
                     and tex ~= child.leftTexture1 and tex ~= child.leftTexture2 and tex.GetTexture then
                     if menuIsHighlight(child, tex) then
@@ -1566,6 +1585,15 @@ local function placeMenuShell(menu, holder)
     holder:SetAllPoints(menu)
     holder:Show()
 end
+local function menuTick(self, elapsed)
+    local menu = self.menu
+    if menu.IsShown and not menu:IsShown() then self:Hide(); return end
+    menuFonts(menu, 5)
+    self.wait = self.wait + (elapsed or 0)
+    if self.wait < 0.1 then return end
+    self.wait = 0
+    if menuArtBack(menu) then requestMenu(menu) end
+end
 local function dressMenu(Kit, menu)
     if type(menu) ~= "table" or not menu.GetRegions or (menu.IsForbidden and menu:IsForbidden()) then return end
     Kit.Strip(menu)
@@ -1583,14 +1611,8 @@ local function dressMenu(Kit, menu)
     -- line or raid icon coming back (ten times a second is quicker than the eye).
     -- The font is checked every frame, or the game's wider text would flash.
     holder.wait = 0
-    holder:SetScript("OnUpdate", function(self, elapsed)
-        if menu.IsShown and not menu:IsShown() then self:Hide(); return end
-        menuFonts(menu, 5)
-        self.wait = self.wait + (elapsed or 0)
-        if self.wait < 0.1 then return end
-        self.wait = 0
-        if menuArtBack(menu) then requestMenu(menu) end
-    end)
+    holder.menu = menu
+    holder:SetScript("OnUpdate", menuTick)
     menuFonts(menu, 5)
     if menu.GetChildren then
         for _, child in ipairs({ menu:GetChildren() }) do

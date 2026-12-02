@@ -195,16 +195,49 @@ local function statusOf(r)
 end
 A.StatusOf = function(r) return statusOf(r) end
 
+-- What the game said about each item, kept: the client can forget an item it
+-- knew for a moment, and a sold one is no longer in the bags to keep it
+-- loaded. An item not in yet is asked for once a visit, its row shows the
+-- icon meanwhile (the client knows it without loading), and the list is drawn
+-- again when that item's data comes (ITEM_DATA_LOAD_RESULT for it, not for
+-- every item the game loads: a full scan loads thousands).
+local known, askedLoad, waiting = {}, {}, {}
+
+local function infoOf(id)
+    local info = known[id]
+    if info then return info end
+    info = ns.Items.Info(id, true)
+    if info then
+        known[id] = info
+        return info
+    end
+    if type(id) ~= "number" then return nil end
+    waiting[id] = true
+    if not askedLoad[id] then
+        askedLoad[id] = true
+        ns.Items.Request(id)
+    end
+    return nil
+end
+
+-- A row's name, icon and quality.
+local function looks(o)
+    local info = infoOf(o.itemID)
+    local name = info and ns.Items.KeyName(o.key, info.name) or ns.Items.KeyName(o.key)
+    return name or string.format(L["Item %d"], o.itemID or 0),
+        info and info.icon or ns.Items.Icon(o.itemID), info and info.quality
+end
+
 local function build()
     rows = {}
+    waiting = {}
     for _, o in ipairs(ns.Post.Mine()) do
-        local info = ns.Items.Info(o.itemID)
+        local name, icon, quality = looks(o)
         local c = A.checked[o.itemID]
         local r = {
             kind = "line", auctionID = o.auctionID, key = o.key, itemID = o.itemID, qty = o.qty, unit = o.unit,
             buyout = o.buyout, sold = o.sold, left = o.left, bid = o.bid, bidder = o.bidder,
-            name = (info and ns.Items.KeyName(o.key, info.name)) or string.format(L["Item %d"], o.itemID or 0),
-            icon = info and info.icon, quality = info and info.quality,
+            name = name, icon = icon, quality = quality,
         }
         if c and c.auctions then
             r.lowest, r.lowQty, r.cheaper = lowestOther(o, c.auctions)
@@ -215,12 +248,11 @@ local function build()
         rows[#rows + 1] = r
     end
     for _, o in ipairs(ns.Post.MyBids()) do
-        local info = ns.Items.Info(o.itemID)
+        local name, icon, quality = looks(o)
         local r = {
             kind = "line", isBid = true, auctionID = o.auctionID, key = o.key, itemID = o.itemID, qty = 1,
             unit = o.buyout, buyout = o.buyout, bid = o.bid, minBid = o.minBid, band = o.band, high = o.high,
-            name = (info and ns.Items.KeyName(o.key, info.name)) or string.format(L["Item %d"], o.itemID or 0),
-            icon = info and info.icon, quality = info and info.quality,
+            name = name, icon = icon, quality = quality,
         }
         r.status, r.text, r.role = statusOf(r)
         rows[#rows + 1] = r
@@ -865,10 +897,14 @@ end
 
 local function reset()
     A.checked, A.readAt, A.picked, A.forcedAt, A.costAsked = {}, nil, nil, nil, nil
-    checking, busy, whyFor = nil, false, nil
+    checking, busy, whyFor, askedLoad = nil, false, nil, {}
 end
 
 ns.On("OwnedChanged", refresh)
+-- A row's item came in: one repaint for a burst of them (refresh waits a frame).
+ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", function(_, itemID)
+    if type(itemID) == "number" and waiting[itemID] and visible() then refresh() end
+end)
 -- A Cancel click that would have been refused can go now (or no longer can).
 ns.On("LineChanged", function() if visible() and not moving then paintFooter() end end)
 ns.On("AHOpened", function()

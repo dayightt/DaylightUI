@@ -194,7 +194,9 @@ T.test("DUI.Interrupt: a global cooldown alone doesn't wake the cast bars", func
     end
     stub.FireEvent("SPELL_UPDATE_COOLDOWN")
     stub.FireEvent("SPELL_UPDATE_COOLDOWN")
-    T.eq(told, 4, "secret times can't be compared: always told")
+    T.eq(told, 3, "secret times can't be compared: the first of a frame told at once")
+    stub.RunTimers()
+    T.eq(told, 4, "the rest of that frame folded into one more")
     _G.C_Spell.GetSpellCooldown = saved
     stub.knownSpells = {}
     _G.GetShapeshiftForm = nil

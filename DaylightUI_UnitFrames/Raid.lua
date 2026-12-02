@@ -322,6 +322,20 @@ function Raid.LayoutNow(d)
     if ns.RaidPets then ns.RaidPets.Layout(d) end
 end
 
+-- The raid crossed 10 or 20 but the size it reached runs the same setup (it
+-- follows Raid 10's): every tile keeps its look, so only the holder's room
+-- and spot change. A whole layout redid all forty tiles for that.
+-- Protected, out of combat only.
+function Raid.Regrow(d)
+    local cfg = Raid.Config(d)
+    Raid.laidSize = Raid.ShownSize()
+    Raid.Pin(cfg)
+    Raid.group:Resize(cfg)
+    DUI.Fire("FrameLaidOut", "unitframes.raid")
+    Raid.PlaceHolder(Raid.laidSize)
+    if ns.RaidPets then ns.RaidPets.Layout(d) end
+end
+
 -- The holder is as big as the raid size in use, so it's held by the corner
 -- (or middle, Group.Anchor) the tiles start from: a raid growing from ten to forty, or
 -- test mode showing another size, starts its first tile in the same spot.
@@ -457,7 +471,9 @@ DUI.RegisterEvent("GROUP_ROSTER_UPDATE", function()
     if key == Raid.laidKey and Raid.ShownSize() == Raid.laidSize then return end
     DUI.AfterCombat(function()
         local now = db()
-        if now then Raid.LayoutNow(now) end
+        if not now then return end
+        local _, _, k = Raid.Config(now)
+        if k == Raid.laidKey and Raid.laidSize and not Raid.group.sweep then Raid.Regrow(now) else Raid.LayoutNow(now) end
     end, "raid:size")
 end)
 

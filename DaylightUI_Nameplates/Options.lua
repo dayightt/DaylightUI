@@ -255,6 +255,8 @@ ns.OPTIONS = { pages = {
               desc = "Reaction: every enemy name in red, players too, so friend and foe tell apart at a glance. Or players in their class color, a class gradient, or plain white." },
             { type = "toggle", key = "shortNames", label = "Shorten long names", since = "2.0",
               desc = "Long names keep only their last word whole, the rest as initials (S. C. Commander), on enemy and friendly plates. A name on the bar that still doesn't fit is cut short so it never covers the health text." },
+            { type = "toggle", key = "redEnemyPlayers", label = "Enemy players in Blizzard red", since = "2.5.6",
+              desc = "Use Blizzard's unsoftened red for players you can attack in PvP, overriding Name color. Friendly and unflagged players keep their chosen name colors." },
             { type = "toggle", key = "factionIcon", label = "Other faction's crest",
               desc = "An Alliance or Horde crest by the names of players of the other faction, on enemy and friendly plates alike." },
             { type = "toggle", key = "pvpIcon", label = "PvP flag crest",
@@ -360,6 +362,8 @@ ns.OPTIONS = { pages = {
               desc = "How big the skull, star and other raid markers by the bar are." },
         }, spotItems("Raid marker", { spot = "markerPos", x = "markerX", y = "markerY" })) },
         { label = "Health bar", tab = "Bar", items = with({
+            { type = "toggle", key = "reverseFill", label = "Reverse health fill", since = "2.5.6",
+              desc = "Fill nameplate health bars from right to left, so health drains toward the right. Heals, shields, DoT shading and the execute range follow the same direction." },
             { type = "dropdown", key = "healthColor", label = "Health bar color",
               values = { class = "Class and reaction", classGradient = "Class gradient", gradient = "By health (green to red)",
                          custom = "One color", customGradient = "Custom gradient" },

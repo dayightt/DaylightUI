@@ -947,8 +947,31 @@ end
 
 -- Shows or hides the tab (its position comes from its mover) and points the
 -- card toward the screen's middle. Out of combat only.
+-- What Leader.Place last laid the tab and card out from. A roster update that
+-- changes none of it only refreshes the buttons: a filling raid sends many,
+-- and each place re-laid both shells.
+local placed = {}
+local function placeState()
+    local side, down = Leader.Side(tab)
+    return Leader.db, Leader.Wanted(Leader.db), side, down, Leader.Slim(), Leader.Leading(), Leader.open == true,
+        tab:IsShown(), tab:GetAlpha() >= 1, card:IsShown()
+end
+local function samePlace()
+    if not (tab and card and placed.ok) or tab.leaving then return false end
+    local db, wanted, side, down, slim, leading, open, shown, full, cardShown = placeState()
+    return placed.db == db and placed.wanted == wanted and placed.side == side and placed.down == down
+        and placed.slim == slim and placed.leading == leading and placed.open == open
+        and placed.shown == shown and placed.full == full and placed.card == cardShown
+end
+local function notePlace()
+    placed.db, placed.wanted, placed.side, placed.down, placed.slim, placed.leading, placed.open,
+        placed.shown, placed.full, placed.card = placeState()
+    placed.ok = true
+end
+
 function Leader.Place()
     if not tab then return end
+    placed.ok = false
     local db = Leader.db
     if not Leader.Wanted(db) then
         if driver then driver:SetScript("OnUpdate", nil) end
@@ -997,6 +1020,7 @@ function Leader.Place()
         rest()
     end
     Leader.Refresh()
+    notePlace()
 end
 
 function Leader.Apply(db)
@@ -1016,13 +1040,15 @@ end
 -- A filling raid sends dozens of roster updates at once, so place once on the
 -- next frame (Units.lua's later() does the same for the tiles).
 local replaceDue = false
+local function replaceNow()
+    replaceDue = false
+    -- In a fight the place waits for its end anyway (Leader.Apply).
+    if not InCombatLockdown() and samePlace() then Leader.Refresh() else replace() end
+end
 local function replaceSoon()
     if replaceDue then return end
     replaceDue = true
-    C_Timer.After(0, function()
-        replaceDue = false
-        replace()
-    end)
+    C_Timer.After(0, replaceNow)
 end
 
 -- Combat finishes a sweep instantly (protected changes are still allowed during

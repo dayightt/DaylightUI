@@ -229,12 +229,32 @@ T.test("chat: the Scale slider sizes the panel and the docked windows with their
     T.near(ChatFrame1:GetScale(), 1, 0.001, "back to normal at once")
 end)
 
-T.test("chat: the side buttons hidden, and kept hidden", function()
+-- Kept out of sight without a script of Daylight UI's on them: an OnShow hook
+-- runs inside the game's own call that shows them and leaves the rest of it
+-- tainted, and a player's game then errored in its chat tab fade ("endAlpha (a
+-- secret number value, while execution tainted by 'DaylightUI_Chat')").
+local function noOwnShowScript(f, what)
+    local list = {}
+    for _, line in ipairs(stub.AddonScriptsInside(f:GetParent(), { "OnShow", "OnHide" })) do
+        local name = f:GetName()
+        if (name and line:find(name, 1, true)) or line:find("DaylightUI_Chat/Chat.lua", 1, true) then
+            list[#list + 1] = line
+        end
+    end
+    T.eq(#list, 0, what .. ": " .. table.concat(list, ", "))
+end
+
+T.test("chat: the side buttons hidden, and kept hidden, with no script of Daylight UI's on them", function()
     login()
-    T.falsy(ChatFrameChannelButton:IsShown())
+    T.falsy(ChatFrameChannelButton:IsVisible())
     ChatFrameChannelButton:Show()
-    T.falsy(ChatFrameChannelButton:IsShown(), "the game showing it again: hidden again")
-    T.falsy(ChatFrame1.buttonFrame:IsShown())
+    T.falsy(ChatFrameChannelButton:IsVisible(), "the game showing it again: still out of sight")
+    T.falsy(ChatFrame1.buttonFrame:IsVisible())
+    ChatFrame1.ScrollBar:Show()
+    T.falsy(ChatFrame1.ScrollBar:IsVisible(), "the game's scroll bar shown again: still out of sight")
+    noOwnShowScript(ChatFrameChannelButton, "channel button")
+    noOwnShowScript(QuickJoinToastButton, "quick join")
+    noOwnShowScript(ChatFrame1.ScrollBar, "scroll bar")
 end)
 
 T.test("chat: class colors and timestamps are the game's own settings", function()
@@ -637,7 +657,7 @@ end)
 
 T.test("chat: the game's scroll bar stays out of sight; its jump arrow takes no clicks until our pill is over it", function()
     login()
-    T.falsy(ChatFrame1.ScrollBar:IsShown(), "no scroll bar")
+    T.falsy(ChatFrame1.ScrollBar:IsVisible(), "no scroll bar")
     T.falsy(ChatFrame1.ScrollToBottomButton:IsMouseEnabled(), "the arrow takes no clicks at rest")
 end)
 
@@ -4639,16 +4659,24 @@ end)
 T.test("chat daylight: line spacing spreads the box's lines, and 0 is the game's own", function()
     local Box, box = daylight()
     local DUI = DaylightUI
-    local gap
-    box.SetSpacing = function(_, v) gap = v end
     Box.Font()
-    T.eq(gap, 0, "untouched: the game's own spacing")
+    T.eq(box:GetSpacing(), 0, "untouched: the game's own spacing")
     DUI:Set("Chat", "lineSpacing", 6)
     stub.RunTimers()
-    T.eq(gap, 6, "the chosen pixels")
+    T.eq(box:GetSpacing(), 6, "the chosen pixels")
     DUI:Set("Chat", "lineSpacing", -3)
     stub.RunTimers()
-    T.eq(gap, 0, "never negative")
+    T.eq(box:GetSpacing(), 0, "never negative")
+    -- Each of the box's text setters lays out every line again: a repaint with
+    -- nothing new for the box calls none of them.
+    local calls = 0
+    for _, m in ipairs({ "SetSpacing", "SetJustifyH", "SetShadowOffset", "SetShadowColor", "SetFont", "SetFontObject" }) do
+        local real = box[m]
+        box[m] = function(...) calls = calls + 1; return real(...) end
+    end
+    Box.Font()
+    Box.Font()
+    T.eq(calls, 0, "the same settings: nothing set again")
     DUI:Set("Chat", "lineSpacing", 0)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -5542,6 +5570,23 @@ T.test("chat daylight: the header's icons and the footer: counts on tabs, lock, 
     T.eq(guild.dot:GetText(), "2", "two new in Guild")
     Box.Pick(2)
     T.eq(guild.unread, 0, "looked at: cleared")
+    -- Picked while the count still pops from a line just in: the pop's alpha
+    -- animation holds its final alpha (1), so if it's left playing the game puts
+    -- the old number back after the fade out ends.
+    local M = DaylightUI.Motion
+    local on = M.On
+    M.On = function() return true end
+    Box.Pick(1)
+    for n = 1, 7 do said(ChatFrame1, "g" .. n, "CHAT_MSG_GUILD", 10 + n) end
+    T.eq(guild.dot:GetText(), "7", "seven new in Guild")
+    Box.Pick(2)
+    for _ = 1, 30 do
+        if M.Driver() then stub.RunOnUpdate(M.Driver(), 1 / 30) end
+    end
+    local pop = guild.dot.__duiPop
+    if pop and pop:IsPlaying() then guild.dot:SetAlpha(1) end -- the game ends it: SetToFinalAlpha
+    T.truthy(guild.dot:GetAlpha() == 0 or guild.dot:GetText() == "", "picked mid-pop: no count left showing")
+    M.On = on
     -- Lock removes the corner grip.
     Box.main.icons.lock:GetScript("OnClick")(Box.main.icons.lock, "LeftButton")
     stub.RunTimers()
@@ -6846,6 +6891,21 @@ T.test("chat: every options page is valid", function()
     T.falsy(stub.ChatContains("Options ("))
 end)
 
+-- In a dungeon the game can hand back a secret anchor count for the typing box.
+-- The box is placed again rather than the count compared.
+T.test("chat daylight: a secret anchor count still puts the typing box in the footer", function()
+    local Box = daylight()
+    local CH = stub.chatModule
+    ChatFrame1EditBox:ClearAllPoints()
+    ChatFrame1EditBox:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+    function ChatFrame1EditBox:GetNumPoints() return stub.Secret(1) end
+    CH.Chat.Hold(false)
+    ChatFrame1EditBox.GetNumPoints = nil
+    local _, rel = ChatFrame1EditBox:GetPoint(1)
+    T.eq(rel, Box.Field(), "the game's box over the footer's field")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("chat daylight: a step of the watcher failing still keeps the game's window out of sight", function()
     local Box, box = daylight()
     local Chat = stub.chatModule.Chat
@@ -7255,5 +7315,84 @@ T.test("chat: short tags shorten the channel in the typing box's label, and the 
     stub.RunTimers()
     gameHeader("[1. General - Searing Gorge]: ")
     T.eq(eb.header:GetText(), "[1. General - Searing Gorge]: ", "short tags off: the game's own label")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- ---------------------------------------------------------------------
+-- Work the box does over and over, kept small (stutter in busy chat)
+-- ---------------------------------------------------------------------
+
+-- A mention's glow follows its line's fade every frame: with the same two
+-- color objects, not two new ones a frame (the game's are big).
+T.test("chat daylight: a fading mention's glow keeps its two colors", function()
+    local _, box = daylight()
+    local Chat = stub.chatModule.Chat
+    said(ChatFrame1, "is " .. UnitName("player") .. " coming?", "CHAT_MSG_GUILD", 1)
+    stub.Advance(5)
+    box:FakeRefresh()
+    local glow
+    for _, r in ipairs({ box.FontStringContainer:GetRegions() }) do
+        if r.__texture == "Interface\\Buttons\\WHITE8X8" then glow = r end
+    end
+    T.truthy(glow and glow:IsShown(), "the glow behind the line")
+    local line = box.visibleLines[1]
+    local first = glow.__gradient[2]
+    for _, a in ipairs({ 0.9, 0.7, 0.5 }) do
+        line:SetAlpha(a)
+        Chat.Step(0)
+        T.truthy(glow.__gradient[2] == first, "the same color object at alpha " .. a)
+    end
+    T.near(glow.__gradient[2].a, stub.chatModule.Box.GLOW * 0.5, 1e-6, "still fading with its line")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Asked on every chat line (does the selected tab show it?): no table per ask.
+T.test("chat daylight: asking whether a tab shows a line makes no table", function()
+    local Box = daylight()
+    local args = { "hi", "Bob", "", "", "", "", 0, 2, "Trade" }
+    local function ask() return Box.Shows(Box.main, "CHAT_MSG_GUILD", unpack(args)) end
+    local before = ask()
+    local kb = require("helpers").garbageMadeBy(ask, 1000)
+    T.truthy(kb < 4, "garbage per 1000 lines: " .. kb .. " KB")
+    T.eq(ask(), before, "the same answer")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Every redraw and scroll of the box lays each shown line's twin again: the
+-- twin of a line seen before is remembered, not worked out again.
+T.test("chat daylight: redrawing the box works out each line's link twin once", function()
+    local _, box = daylight()
+    local CH = stub.chatModule
+    said(ChatFrame1, "|Hplayer:Bob|h[Bob]|h: look |Hitem:1|h[A]|h", "CHAT_MSG_GUILD", 1)
+    said(ChatFrame1, "|Hplayer:Ann|h[Ann]|h: and |Hitem:2|h[B]|h", "CHAT_MSG_GUILD", 2)
+    stub.Advance(5)
+    local twin, made = CH.Links.Twin, 0
+    CH.Links.Twin = function(...) made = made + 1; return twin(...) end
+    local ok, err = pcall(function()
+        box:FakeRefresh()
+        local once = made
+        for _ = 1, 5 do box:FakeRefresh() end
+        T.eq(made, once, "five more redraws: nothing worked out again")
+        local f = CH.Links.Mirror(box)
+        T.truthy(f and f:IsShown(), "the twins are laid")
+    end)
+    CH.Links.Twin = twin
+    if not ok then error(err, 0) end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The log keeps up to Box.MAX + Box.TRIM lines, the box only Box.MAX
+-- (SetMaxLines): a tab click adds only the lines the box keeps.
+T.test("chat daylight: a tab's refill adds only the lines the box keeps", function()
+    local Box, box = daylight()
+    for i = 1, Box.MAX + Box.TRIM - 1 do Box.Push({ "line " .. i, 1, 1, 1, "say" }) end
+    local added, real = 0, box.AddMessage
+    box.AddMessage = function(...) added = added + 1; return real(...) end
+    Box.Refill(Box.main)
+    box.AddMessage = real
+    T.eq(added, Box.MAX, "the newest Box.MAX, no more")
+    local texts = boxTexts(box)
+    T.eq(texts[#texts], "line " .. (Box.MAX + Box.TRIM - 1), "the newest last")
+    T.eq(texts[#texts - Box.MAX + 1], "line " .. Box.TRIM, "the oldest the box keeps")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

@@ -58,15 +58,14 @@ function Clicks.Attach(f)
     end
 end
 
--- mapID: a specific map (the turn-in's), otherwise the quest's.
+-- mapID: a specific map (the turn-in's), otherwise the quest's. The quest's pin
+-- isn't pinged: asked from an addon, the game builds its ping pin tainted and
+-- keeps it, and later map refreshes that reach it are blocked in a fight.
 function Clicks.OpenMap(questID, mapID)
     if InCombatLockdown() then refuse(Clicks.MAP_IN_COMBAT); return end
     if not (C_Map and C_Map.OpenWorldMap) then return end
     mapID = mapID or (type(GetQuestUiMapID) == "function" and GetQuestUiMapID(questID, true))
     DUI.SafeCall(C_Map.OpenWorldMap, (type(mapID) == "number" and mapID > 0) and mapID or nil)
-    if EventRegistry and EventRegistry.TriggerEvent then
-        EventRegistry:TriggerEvent("MapCanvas.PingQuestID", questID)
-    end
 end
 
 -- Whether the mouse is in the icon area of the row (the row is a single button).

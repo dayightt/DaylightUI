@@ -39,15 +39,18 @@ local function each(bar, fn)
     for i, b in ipairs(list) do fn(b, i) end
 end
 
+-- Guarded: these run inside the game's own press (TriggerSecureClick) and bar
+-- restyles, and plugins may hook Redress. An error is reported, never left to
+-- stop the game's press half way.
 local function redressBar(bar)
-    each(bar, function(b) ns.Skin.Redress(b) end)
+    each(bar, function(b) DUI.SafeCall(ns.Skin.Redress, b) end)
 end
 
 local function hook()
     if hooked then return end
     hooked = true
     hooksecurefunc(GamepadActionBarStyleUtil, "ApplyExtraButtonStyles", function(button, state)
-        ns.Skin.Redress(button, state == "PUSHED")
+        DUI.SafeCall(ns.Skin.Redress, button, state == "PUSHED")
     end)
     hooksecurefunc(GamepadActionBarStyleUtil, "ApplyExpandedActionBarStyle", redressBar)
     hooksecurefunc(GamepadActionBarStyleUtil, "ApplyCollapsedActionBarStyle", redressBar)
