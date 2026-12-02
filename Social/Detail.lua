@@ -62,7 +62,7 @@ end
 local function tex(parent, layer, color)
     local t = parent:CreateTexture(nil, layer)
     t:SetTexture(WHITE)
-    t:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
+    DUI.Palette.Paint(t, "SetVertexColor", color, color[4] or 1)
     return t
 end
 
@@ -248,7 +248,7 @@ function Detail:Set(spec)
         t:SetPoint("TOPLEFT", f, "TOPLEFT", Detail.PAD, -iconTop)
     end
     local c = spec.color or Style.INK.VALUE
-    f.title:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(f.title, "SetTextColor", c, 1)
     f.title:ClearAllPoints()
     f.title:SetPoint("TOPLEFT", f, "TOPLEFT", left, -top)
     f.sub:SetShown(sub)
@@ -341,7 +341,7 @@ function Detail:Set(spec)
             if hasLabel then
                 Style.InkText(r.label, "LABEL")   -- tan: the accent is for a word or two a glance needs
                 local rule = Win.Parts.RULE
-                r.rule:SetVertexColor(rule[1], rule[2], rule[3], rule[4])
+                DUI.Palette.Paint(r.rule, "SetVertexColor", rule)
                 local ruleY = y + lh + Detail.RULE_GAP
                 r.rule:ClearAllPoints()
                 r.rule:SetPoint("TOPLEFT", f, "TOPLEFT", Detail.PAD, -ruleY)
@@ -349,7 +349,7 @@ function Detail:Set(spec)
                 valueY = ruleY + Detail.VALUE_GAP
             end
             local vc = s.color or Style.INK.VALUE
-            r.value:SetTextColor(vc[1], vc[2], vc[3])
+            DUI.Palette.Paint(r.value, "SetTextColor", vc, 1)
             r.value:ClearAllPoints()
             r.value:SetPoint("TOPLEFT", f, "TOPLEFT", Detail.PAD, -valueY)
             r.value:SetShown(s.people == nil)
@@ -383,7 +383,7 @@ function Detail:Place(list, y)
         m.badge.Set(p.role, p.open)   -- (a function of the badge, not a method)
         m.name:SetText(p.name or "")
         local c = p.open and Style.INK.OFF or Style.INK.VALUE
-        m.name:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(m.name, "SetTextColor", c, 1)
         m.level:SetText(p.level and tostring(p.level) or "")
         m.line:SetShown(i < n)
         m:Show()

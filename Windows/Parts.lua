@@ -35,7 +35,7 @@ local whys = setmetatable({}, { __mode = "k" })   -- why cards, for their accent
 local function paintWhyEdge(c)
     if c.warn then
         local w = Style.INK.WARN
-        c.edge:SetVertexColor(w[1], w[2], w[3], 1)
+        DUI.Palette.Paint(c.edge, "SetVertexColor", w, 1)
     else
         Style.PaintAccent(c.edge, 1)
     end
@@ -48,6 +48,7 @@ local function repaintPops()
 end
 if DUI.On then DUI.On("StyleChanged", repaintPops) end
 Parts.HI = { 1, 1, 1, 0.06 }       -- hovered row
+DUI.Palette.Role("window.rowHover", Parts.HI)   -- a theme can replace it (Palette.lua)
 Parts.PICKED = { 1, 1, 1, 0.08 }
 
 -- Shift-click links the item, Ctrl-click previews it, via the game's
@@ -188,7 +189,7 @@ Parts.WHITE = "Interface\\Buttons\\WHITE8X8"
 local function tex(parent, layer, color)
     local t = parent:CreateTexture(nil, layer)
     t:SetTexture(Parts.WHITE)
-    if color then t:SetVertexColor(color[1], color[2], color[3], color[4] or 1) end
+    if color then DUI.Palette.Paint(t, "SetVertexColor", color, color[4] or 1) end
     return t
 end
 
@@ -471,7 +472,7 @@ function Stack:Text(text, opts)
     Style.SetTextSize(b.text, opts.size or Parts.TEXT)
     b.text:SetSpacing(opts.spacing or 3)
     local c = opts.color or Parts.SAY
-    b.text:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.text, "SetTextColor", c, 1)
     b.text:SetWidth(self:Width())
     b.text:SetText(text or "")
     local h = b.text:GetStringHeight()
@@ -622,7 +623,7 @@ local function paintChevron(b, state)
     end
     local to = state == "open" and 0 or (math.pi / 2)
     local L = Style.INK.LABEL
-    c:SetVertexColor(L[1], L[2], L[3])
+    DUI.Palette.Paint(c, "SetVertexColor", L, 1)
     local M = DUI.Motion
     local from = c:IsShown() and b.chevronAt or nil
     c:Show()
@@ -645,11 +646,11 @@ function Stack:Row(spec)
     b.spec = spec
     b.text:SetText(spec.text or "")
     local c = spec.color or Style.INK.TEXT
-    b.text:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.text, "SetTextColor", c, 1)
     if spec.atlas and b.icon.SetAtlas then b.icon:SetAtlas(spec.atlas)
     else b.icon:SetTexture(spec.icon or nil) end
     local ic = spec.iconColor or { 1, 1, 1 }
-    b.icon:SetVertexColor(ic[1], ic[2], ic[3])
+    DUI.Palette.Paint(b.icon, "SetVertexColor", ic, 1)
     b.icon:SetShown(spec.icon ~= nil or spec.atlas ~= nil)
     local shown = spec.key ~= nil and spec.key ~= ""
     b.key:SetText(spec.key or "")
@@ -826,7 +827,7 @@ function Stack:Line(spec)
     Parts.Count(b.subValue, stacked and spec.subValue or "", who)
     b.subValue:SetShown(stacked)
     local svc = spec.subValueColor or Style.INK.LABEL
-    b.subValue:SetTextColor(svc[1], svc[2], svc[3])
+    DUI.Palette.Paint(b.subValue, "SetTextColor", svc, 1)
     -- A list can narrow the sub (Craft's skill-up chance); a reused frame starts
     -- from the block's full width again.
     b.sub:ClearAllPoints()
@@ -835,13 +836,13 @@ function Stack:Line(spec)
     else b.sub:SetPoint("BOTTOMRIGHT", b.block, "BOTTOMRIGHT", 0, 0) end
     local c = spec.color or (dim and Parts.LATER) or Style.INK.VALUE
     b.name:SetText(spec.text or "")
-    b.name:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.name, "SetTextColor", c, 1)
     Parts.Count(b.sub, spec.sub, who)   -- a reagent's "2 / 5" rolls, words are written
     local sc = spec.subColor or Style.INK.LABEL
-    b.sub:SetTextColor(sc[1], sc[2], sc[3])
+    DUI.Palette.Paint(b.sub, "SetTextColor", sc, 1)
     Parts.Count(b.value, spec.value, who)   -- a count of the same line rolls (recipes you can make, unread)
     local vc = spec.valueColor or (dim and Parts.FAINT) or Style.INK.VALUE
-    b.value:SetTextColor(vc[1], vc[2], vc[3])
+    DUI.Palette.Paint(b.value, "SetTextColor", vc, 1)
     Parts.Light(b.hi, not dim and b:IsMouseOver() == true, true)
     b.shine:Hide()
     b:SetAlpha(1)
@@ -1026,7 +1027,7 @@ function Parts.SetItemIcon(b, texture, quality)
     b.icon:SetTexture(texture)
     local r, g, bl = Parts.QualityColor(quality)
     if type(quality) == "number" then b.edge:SetVertexColor(r, g, bl, 1)
-    else b.edge:SetVertexColor(Parts.FAINT[1], Parts.FAINT[2], Parts.FAINT[3], 1) end
+    else DUI.Palette.Paint(b.edge, "SetVertexColor", Parts.FAINT, 1) end
     return r, g, bl
 end
 
@@ -1061,7 +1062,7 @@ local function makeTile(parent)
     b.sub:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -3)
     b.sub:SetPoint("RIGHT", b, "RIGHT", -6, 0)
     b.sub:SetWordWrap(false)
-    b.sub:SetTextColor(Parts.DIM[1], Parts.DIM[2], Parts.DIM[3])
+    DUI.Palette.Paint(b.sub, "SetTextColor", Parts.DIM, 1)
     b.mark = b:CreateTexture(nil, "OVERLAY")
     b.mark:SetSize(Parts.ITEM_MARK, Parts.ITEM_MARK)
     b.mark:SetPoint("RIGHT", b, "RIGHT", -8, 0)
@@ -1126,12 +1127,12 @@ function Stack:Items(items)
         local r, g, bl = Parts.SetItemIcon(b, it.texture, it.quality)
         b.name:SetText(it.name or "")
         local nc = it.nameColor   -- defaults to the quality color
-        if nc then b.name:SetTextColor(nc[1], nc[2], nc[3]) else b.name:SetTextColor(r, g, bl) end
+        if nc then DUI.Palette.Paint(b.name, "SetTextColor", nc, 1) else b.name:SetTextColor(r, g, bl) end
         b.sub:SetText(it.sub or "")
         local sc = it.subColor or Parts.DIM
-        b.sub:SetTextColor(sc[1], sc[2], sc[3])
+        DUI.Palette.Paint(b.sub, "SetTextColor", sc, 1)
         local t = it.tint
-        if t then b.icon:SetVertexColor(t[1], t[2], t[3]) else b.icon:SetVertexColor(1, 1, 1) end
+        if t then DUI.Palette.Paint(b.icon, "SetVertexColor", t, 1) else b.icon:SetVertexColor(1, 1, 1) end
         b.count:SetText((it.count or 0) > 1 and tostring(it.count) or "")
         b.quest:SetShown(it.quest == true)
         Parts.PaintPick(b, it.picked == true)

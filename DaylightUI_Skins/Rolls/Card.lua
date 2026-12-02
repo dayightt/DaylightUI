@@ -667,7 +667,7 @@ end
 local function paintHead(card, drop)
     local color = qualityColor(drop)
     ns.Kit.Paint(ns.Kit.ShellOf(card.icon), color)
-    if not owned("name") then card.name:SetTextColor(color[1], color[2], color[3]) end
+    if not owned("name") then DUI.Palette.Paint(card.name, "SetTextColor", color, 1) end
     if not owned("line") then
         local lo, hi = DUI.Gradients.PairFrom(color)
         DUI.Gradients.PaintPair(card.line, lo, hi)
@@ -901,11 +901,12 @@ function RollCard.Tick(card, now)
     end
     local r = card.timer
     local low = drop.duration > 0 and left / drop.duration <= ns.LootRoll.WARN_AT
+    -- Every tick, so a new accent or theme reaches a roll already up (only while rolls show).
+    Style.InkText(card.time, low and "WARN" or "pop")
     if low ~= r.low or r.painted == nil then
         local was = r.painted
         r.low, r.painted = low, true
         if not owned("bar") then ns.LootRoll.PaintTimer(r) end
-        Style.InkText(card.time, low and "WARN" or "pop")
         ns.LootRoll.Breathe(r, true)
         -- Time running low is news to a plugin painting the timer itself.
         local R = DUI.APIReport

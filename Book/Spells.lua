@@ -42,11 +42,14 @@ Spells.EVENTS = { "SPELLS_CHANGED", "LEARNED_SPELL_IN_SKILL_LINE", "UNIT_PET", "
 
 -- Warm text tones for name, rank and unavailable spells.
 Spells.NAME = { 0.93, 0.89, 0.82 }
+DUI.Palette.Role("book.spell.name", Spells.NAME)   -- a theme can replace it (Palette.lua)
 Spells.SOFT = { 0.74, 0.70, 0.63 }
+DUI.Palette.Role("book.spell.soft", Spells.SOFT)   -- a theme can replace it (Palette.lua)
 Spells.QUIET = { 0.55, 0.51, 0.45 }
+DUI.Palette.Role("book.spell.quiet", Spells.QUIET)   -- a theme can replace it (Palette.lua)
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local function color(fs, c, a) fs:SetTextColor(c[1], c[2], c[3], a or 1) end
+local function color(fs, c, a) DUI.Palette.Paint(fs, "SetTextColor", c, a or 1) end
 
 -- ---------------------------------------------------------------------
 -- New spell glow
@@ -238,7 +241,7 @@ function Spells.PaintAutocast(b)
     b.run.Set(on, on and { Style.Accent() } or nil)
     local c = Style.INK.OFF
     for _, t in ipairs(b.corners) do
-        t:SetVertexColor(c[1], c[2], c[3], 0.9)
+        DUI.Palette.Paint(t, "SetVertexColor", c, 0.9)
         t:SetShown(can and true or false)
     end
 end

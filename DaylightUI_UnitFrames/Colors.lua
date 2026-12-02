@@ -25,6 +25,7 @@ local UF = ns.UF
 local isSecret = DUI.IsSecret
 
 UF.DARK_FILL = { 0.14, 0.14, 0.14 }
+DUI.Palette.Role("unit.darkFill", UF.DARK_FILL)   -- Dark health mode: a theme can replace it (Palette.lua)
 UF.HEALTH_FORMATS, UF.HEALTH_FORMAT_ORDER = Health.FORMATS, Health.FORMAT_ORDER
 UF.POWER_FORMATS = Health.POWER_FORMATS
 UF.POWER_FORMAT_ORDER = Health.POWER_FORMAT_ORDER
@@ -139,7 +140,7 @@ function UF.SetBackColor(bar, r, g, b)
     local mode = own and own.mode or (c and c.backMode)
     local color = own and own.color or (c and c.backColor)
     if mode == "custom" and type(color) == "table" then
-        back:SetVertexColor(color[1], color[2], color[3], a)
+        DUI.Palette.Paint(back, "SetVertexColor", color, a)
     else
         local k = own and own.bright or (c and c.backBrightness) or Style.BAR_BACK_DIM
         back:SetVertexColor(r * k, g * k, b * k, a)
@@ -475,7 +476,7 @@ function UF.PaintName(f, r, g, b)
         mode = "class"
     end
     if mode == "white" then
-        f.nameText:SetTextColor(UF.NAME_COLOR[1], UF.NAME_COLOR[2], UF.NAME_COLOR[3])
+        DUI.Palette.Paint(f.nameText, "SetTextColor", UF.NAME_COLOR, 1)
     elseif hidden then
         f.nameText:SetTextColor(hr, hg, hb)
     elseif f.nameKey then
@@ -507,7 +508,7 @@ function UF.PaintPercent(f, r, g, b)
         f.percentText:SetTextColor(textColor(mode, f.percentCustom, r, g, b))
     else
         local c = f.bigNumber and UF.BIG_NUMBER_COLOR or UF.WHITE
-        f.percentText:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(f.percentText, "SetTextColor", c, 1)
     end
 end
 

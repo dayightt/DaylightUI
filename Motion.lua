@@ -1334,6 +1334,7 @@ Motion.BLADE_BURST = { 1, 0.5, 0.4 } -- the glow as it breaks
 Motion.KICK_SHARDS = 6      -- shatter's pieces
 Motion.KICK_SPARKS = 14 -- embers and sparks
 Motion.KICK_DARK = { 0.12, 0.11, 0.1 } -- fizzle's burnt-out fill
+DUI.Palette.Role("motion.kickDark", Motion.KICK_DARK)   -- a theme can replace it (Palette.lua)
 local WHITE8 = "Interface\\Buttons\\WHITE8x8"
 
 -- k.pieces[i] is a frame with .edge (the border) and .fill. k.halves is the

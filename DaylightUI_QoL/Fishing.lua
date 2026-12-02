@@ -373,7 +373,7 @@ local function light(layer, sub, file, blend)
     return t
 end
 
-local function paint(t, c) t:SetVertexColor(c[1], c[2], c[3]) end
+local function paint(t, c) DUI.Palette.Paint(t, "SetVertexColor", c, 1) end
 
 local step
 

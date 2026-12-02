@@ -30,6 +30,7 @@ Minion.COLORS = {
     water = { 0.36, 0.62, 0.88 },
     air = { 0.8, 0.85, 0.92 },
 }
+DUI.Palette.Roles("plates.minion", Minion.COLORS)   -- a theme can replace them (Palette.lua)
 -- Each totem's first rank. Plates are matched by this name in the client's
 -- language, since every rank's name starts with it.
 Minion.TOTEMS = {

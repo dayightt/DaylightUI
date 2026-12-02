@@ -1057,7 +1057,7 @@ local function lowSample(f, left)
     local t, fs = f.textLook, f.numbers
     if not (t and type(fs) == "table" and fs.SetTextColor) then return end
     local c = (t.low and left <= t.lowAt) and t.lowColor or t.cdColor
-    fs:SetTextColor(c[1], c[2], c[3], 1)
+    DUI.Palette.Paint(fs, "SetTextColor", c, 1)
 end
 
 -- Steps the sample timers every Ed.TICK while Live preview is on.

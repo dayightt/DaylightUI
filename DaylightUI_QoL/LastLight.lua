@@ -138,22 +138,22 @@ local function build()
     f:Hide()
     f.vignette = f:CreateTexture(nil, "BACKGROUND", nil, 0)
     f.vignette:SetTexture(LastLight.VIGNETTE)
-    f.vignette:SetVertexColor(S[1], S[2], S[3])
+    DUI.Palette.Paint(f.vignette, "SetVertexColor", S, 1)
     -- The round art's square ends inside the screen while dead: plain shade fills the rest.
     f.sides = {}
     for _, side in ipairs({ "top", "bottom", "left", "right" }) do
         local x = f:CreateTexture(nil, "BACKGROUND", nil, 0)
-        x:SetColorTexture(S[1], S[2], S[3], 1)
+        DUI.Palette.Paint(x, "SetColorTexture", S, 1)
         x:Hide()
         f.sides[side] = x
     end
     f.pool = glow(f, "BACKGROUND", 1)
-    f.pool:SetVertexColor(LastLight.POOL[1], LastLight.POOL[2], LastLight.POOL[3])
+    DUI.Palette.Paint(f.pool, "SetVertexColor", LastLight.POOL, 1)
     f.pool:SetAlpha(0)
     f.motes = {}
     for i = 1, LastLight.MOTES do
         local x = glow(f, "ARTWORK", 0)
-        x:SetVertexColor(LastLight.MOTE[1], LastLight.MOTE[2], LastLight.MOTE[3])
+        DUI.Palette.Paint(x, "SetVertexColor", LastLight.MOTE, 1)
         x:Hide()
         f.motes[i] = { tex = x }
     end

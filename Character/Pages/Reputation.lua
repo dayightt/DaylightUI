@@ -92,7 +92,7 @@ function Reputation.ShowPane(page)
     DUI.Motion.Swap(P.title, f.name)   -- another pick's name lifts through the last one's
     DUI.Motion.Swap(P.sub, Reputation.StandingName(f.reaction))
     local c = ns.List.Light("REP_" .. f.reaction) or plainColor(f.reaction)
-    P.sub:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(P.sub, "SetTextColor", c, 1)
     local b = Reputation.Bar(f)
     P.bar:SetMinMaxValues(0, b.max)
     -- The same faction gaining: the fill glides; another one picked: at once.

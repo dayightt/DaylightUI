@@ -292,7 +292,7 @@ function Meter.PaintText(row, token, cfg)
     end
     if name then row.name:SetTextColor(Meter.NameColor(token, cfg)) end
     local v = Style.INK.VALUE
-    if amount then row.amount:SetTextColor(v[1], v[2], v[3]) end
+    if amount then DUI.Palette.Paint(row.amount, "SetTextColor", v, 1) end
 end
 
 -- Plugins (DaylightUI.API's Paint, kind "meterrow"): a claimed piece of the

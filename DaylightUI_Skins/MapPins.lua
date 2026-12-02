@@ -31,6 +31,7 @@ Pins.COLORS = {
     horde = { 0.88, 0.42, 0.35 },
     both = { 0.91, 0.76, 0.48 },
 }
+DUI.Palette.Roles("map.pin", Pins.COLORS)   -- a theme can replace them (Palette.lua)
 
 -- Boats and zeppelins: { kind, continent, world x, world y, destination area,
 -- fallback name }. Each dock is a stop on one of Forever's transport paths
@@ -301,7 +302,7 @@ function Pins.Draw()
             b.pin = p
             b.icon:SetTexture(DUI.MEDIA .. "mappin-" .. p.kind .. ".png")
             local c = Pins.Color(p)
-            b.icon:SetVertexColor(c[1], c[2], c[3])
+            DUI.Palette.Paint(b.icon, "SetVertexColor", c, 1)
             b.at = 1
             b:SetSize(Pins.Size(), Pins.Size())
             b.icon:SetSize(Pins.Size(), Pins.Size())

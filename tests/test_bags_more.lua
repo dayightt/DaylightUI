@@ -2235,6 +2235,12 @@ T.test("bags: warm text; free slots amber then red as the bags fill", function()
     f.set.Free = real
     local c = ns.Items.BIND_COLOR
     T.near(c[1], INK.GOOD[1], 0.01, "BoE in good green"); T.near(c[2], INK.GOOD[2], 0.01)
+    -- A theme's good color reaches the BoE mark too.
+    DaylightUI:Set("general", "palette", { ["ink.good"] = { 0.1, 0.2, 0.9 } })
+    stub.RunTimers(); stub.RunTimers()
+    T.near(ns.Items.BIND_COLOR[3], 0.9, 0.01, "the theme's good color")
+    DaylightUI:Set("general", "palette", {})
+    stub.RunTimers(); stub.RunTimers()
 end)
 
 T.test("bags: categories view open, something else sold: a stack folded into another stays hidden", function()

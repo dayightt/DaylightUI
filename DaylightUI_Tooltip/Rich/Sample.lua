@@ -77,7 +77,7 @@ local function buildSimple(parent)
     add(Style.SIZE.body, L["Vendor"] .. ": " .. DUI.Widgets.Money(item.money))
     function f.Layout()
         local c = qualityColor()
-        f.title:SetTextColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(f.title, "SetTextColor", c, 1)
         local y = Sample.PAD
         for _, line in ipairs(f.lines) do
             line.fs:ClearAllPoints()

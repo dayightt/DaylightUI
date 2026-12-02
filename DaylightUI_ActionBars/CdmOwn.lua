@@ -777,7 +777,7 @@ function Own.Placeholder(id, parent, kind, bright)
                 heavyMinPx = ns.Cooldowns and ns.Cooldowns.BAR_HEAVY_MIN })
             f.Text = f.Bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             f.Text:SetPoint("LEFT", f.Bar, "LEFT", 4, 0)
-            f.Text:SetTextColor(DUI.Style.INK.OFF[1], DUI.Style.INK.OFF[2], DUI.Style.INK.OFF[3])
+            DUI.Palette.Paint(f.Text, "SetTextColor", DUI.Style.INK.OFF, 1)
         end
         if kind == "bar" then
             f.Icon:SetAlpha(0)

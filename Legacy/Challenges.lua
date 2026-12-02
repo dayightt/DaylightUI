@@ -50,7 +50,7 @@ local function sound(name) if DUI.Sound then DUI.Sound.Play(name) end end
 local function tex(parent, layer, c, sub)
     local t = parent:CreateTexture(nil, layer, nil, sub)
     t:SetTexture(WHITE)
-    if c then t:SetVertexColor(c[1], c[2], c[3], c[4] or 1) end
+    if c then DUI.Palette.Paint(t, "SetVertexColor", c, c[4] or 1) end
     return t
 end
 
@@ -218,7 +218,7 @@ local function laySteps(b, steps, w, y)
             nil, tostring(st.text) .. "/" .. tostring(st.need))
         Style.InkText(p.text, st.done and "TEXT" or "LABEL")
         local c = st.done and Style.INK.GOOD or Style.INK.OFF
-        p.dot:SetVertexColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(p.dot, "SetVertexColor", c, 1)
         p.dot:SetShown(not counted)
         p.text:ClearAllPoints()
         if counted then p.text:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -2) else p.text:SetPoint("LEFT", p, "LEFT", 14, 0) end
@@ -281,7 +281,7 @@ local function fillRow(b, c, open, steps, dh, w)
     local l = done and 1 or 0.6
     b.icon:SetVertexColor(l, l, l, 1)
     local e = done and { Style.Accent() } or Style.INK.OFF
-    b.edge:SetVertexColor(e[1], e[2], e[3], done and 0.9 or 0.5)
+    DUI.Palette.Paint(b.edge, "SetVertexColor", e, done and 0.9 or 0.5)
     b.name:SetText(c.name)
     Style.InkText(b.name, done and "VALUE" or "TEXT")
     b.desc:SetText(c.desc)

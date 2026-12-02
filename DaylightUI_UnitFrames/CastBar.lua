@@ -197,7 +197,7 @@ function CB.Create(unit, attachTo, into, opts)
         h.bg = h:CreateTexture(nil, "BACKGROUND")
         h.bg:SetAllPoints(h)
         local b = Style.BACKGROUND
-        h.bg:SetColorTexture(b[1], b[2], b[3], 1)
+        DUI.Palette.Paint(h.bg, "SetColorTexture", b, 1)
     else
         Style.Shell(h)
         Style.Slant(h, nil, 0)
@@ -828,8 +828,8 @@ function CB.Layout(h, cfg, parentCfg)
     Style.SetTextSize(h.text, sizeOf(spell, "spell"))
     Style.SetTextSize(h.time, sizeOf(time, "time"))
     local sc, tc = textOpt(spell, "color", "spell"), textOpt(time, "color", "time")
-    h.text:SetTextColor(sc[1], sc[2], sc[3])
-    h.time:SetTextColor(tc[1], tc[2], tc[3])
+    DUI.Palette.Paint(h.text, "SetTextColor", sc, 1)
+    DUI.Palette.Paint(h.time, "SetTextColor", tc, 1)
     -- The text stays clear of angled ends: the frame's when inside it, the
     -- bar's own otherwise.
     local endCut, slant = cut, cut > 0 and side or nil
@@ -1421,7 +1421,7 @@ function CB.Interrupted(h)
         else
             local c = colorsOf(h).cfg.interrupted or CB.cfg.interrupted
             local tex = h.bar:GetStatusBarTexture()
-            tex:SetVertexColor(c[1], c[2], c[3], 1)
+            DUI.Palette.Paint(tex, "SetVertexColor", c, 1)
             Style.NoteFillRGB(tex, c[1], c[2], c[3])
         end
     end
@@ -1624,7 +1624,7 @@ function CB.PlaceTicks(h, n)
                 t = h.tickFrame:CreateTexture(nil, "OVERLAY")
                 lines[i] = t
             end
-            t:SetColorTexture(ink[1], ink[2], ink[3], 0.7)
+            DUI.Palette.Paint(t, "SetColorTexture", ink, 0.7)
             t:ClearAllPoints()
             t:SetPoint("TOP", h.bar, "TOPLEFT", w * i / n, 0)
             t:SetPoint("BOTTOM", h.bar, "BOTTOMLEFT", w * i / n, 0)

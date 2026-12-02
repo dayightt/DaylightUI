@@ -283,7 +283,7 @@ function Moments.Breath(f)
     if w <= 0 then return false end
     local c = Style.INK.LABEL
     t:SetSize(w * 0.9, H * 1.4)
-    t:SetVertexColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(t, "SetVertexColor", c, 1)
     t:ClearAllPoints()
     t:SetPoint("CENTER", h, "CENTER", 0, 0)
     t:SetAlpha(0)

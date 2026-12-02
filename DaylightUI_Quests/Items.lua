@@ -19,6 +19,7 @@ Items.GAP = 10              -- between a button and the list
 Items.RANGE_TICK = 0.2
 Items.OUT_OF_RANGE = { 1, 0.35, 0.35 }
 Items.WAITING = { 0.4, 0.4, 0.4 }  -- a cooldown that can't run yet, the game's own dim
+DUI.Palette.Role("quests.waiting", Items.WAITING)   -- a theme can replace it (Palette.lua)
 -- Walking into the quest's area runs a light round the button (the game pulses
 -- its button six times there): AREA_LAPS rounds of AREA_LAP seconds.
 Items.AREA_LAP = 1
@@ -327,7 +328,7 @@ function Items.Refresh()
             if btn.tint ~= tint then
                 btn.tint = tint
                 local c = (tint == "wait" and Items.WAITING) or (tint == "out" and Items.OUT_OF_RANGE) or nil
-                if c then btn.icon:SetVertexColor(c[1], c[2], c[3]) else btn.icon:SetVertexColor(1, 1, 1) end
+                if c then DUI.Palette.Paint(btn.icon, "SetVertexColor", c, 1) else btn.icon:SetVertexColor(1, 1, 1) end
             end
         end
     end

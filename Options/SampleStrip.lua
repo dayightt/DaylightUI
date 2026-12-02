@@ -129,7 +129,7 @@ function Strip.Dashes(frame, layer)
     end
     function d.Paint(c, alpha)
         d.color, d.alpha = c, alpha
-        for i = 1, d.count do d.pieces[i]:SetVertexColor(c[1], c[2], c[3], alpha or 1) end
+        for i = 1, d.count do DUI.Palette.Paint(d.pieces[i], "SetVertexColor", c, alpha or 1) end
     end
     function d.SetShown(on)
         d.shown = on
@@ -155,7 +155,7 @@ function Strip.Grip(parent, layer)
         end
     end
     function g.Paint(c, alpha)
-        for _, t in ipairs(g.dots) do t:SetVertexColor(c[1], c[2], c[3], alpha or 1) end
+        for _, t in ipairs(g.dots) do DUI.Palette.Paint(t, "SetVertexColor", c, alpha or 1) end
     end
     g.Paint(Style.INK.LABEL)
     return g

@@ -105,7 +105,7 @@ local function gradient(tex, lo, hi, a)
         tex:SetVertexColor(1, 1, 1, 1)
         tex:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], a), CreateColor(hi[1], hi[2], hi[3], a))
     else
-        tex:SetVertexColor(lo[1], lo[2], lo[3], a)
+        DUI.Palette.Paint(tex, "SetVertexColor", lo, a)
     end
 end
 
@@ -292,11 +292,11 @@ function Ring.Paint()
     f.gcd:SetSize(size * Ring.GCD, size * Ring.GCD)
     f.gcd:SetSwipeColor(swipe[1], swipe[2], swipe[3], a)
     f.ping:SetSize(size * Ring.GCD, size * Ring.GCD)
-    f.ping:SetVertexColor(swipe[1], swipe[2], swipe[3], 1)
+    DUI.Palette.Paint(f.ping, "SetVertexColor", swipe, 1)
     f.cast:SetSize(size * Ring.CAST, size * Ring.CAST)
     f.cast:SetSwipeColor(lo[1], lo[2], lo[3], a * Ring.A_CAST)
     local sc = lift(hi, 0.6)
-    f.spark:SetVertexColor(sc[1], sc[2], sc[3], 1)
+    DUI.Palette.Paint(f.spark, "SetVertexColor", sc, 1)
     f.spark:SetSize(size * Ring.SPARK, size * Ring.SPARK)
     f.bloom:SetShown(d.cursorRingGlow ~= false)
     f.bloom:SetSize(size * Ring.BLOOM, size * Ring.BLOOM)
@@ -304,7 +304,7 @@ function Ring.Paint()
     local comet = d.cursorRingMotion ~= "breathe" and d.cursorRingMotion ~= "still"
     for _, dot in ipairs(f.dots) do dot:SetShown(comet) end
     local tc = lift(hi, 0.2)
-    for i = 1, Ring.TRAIL do f.trail[i].tex:SetVertexColor(tc[1], tc[2], tc[3], 1) end
+    for i = 1, Ring.TRAIL do DUI.Palette.Paint(f.trail[i].tex, "SetVertexColor", tc, 1) end
     paint(0)
 end
 

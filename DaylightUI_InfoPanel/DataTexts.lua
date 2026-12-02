@@ -25,6 +25,7 @@ DT.BAD = DUI.Tips.BAD             -- nearly out (gear about to break, bags full)
 DT.GOOD = DUI.Tips.GOOD
 DT.HINT = DUI.Tips.HINT           -- tooltip "Click: ..." lines
 DT.SEP = { 0.72, 0.70, 0.66, 0.28 }   -- divider between two texts
+DUI.Palette.Role("info.separator", DT.SEP)   -- a theme can replace it (Palette.lua)
 DT.TIP_LINES = 20             -- longest list in a tooltip (friends, guild, characters)
 DT.TIP_GAP = 4                -- gap between strip and tooltip
 DT.ICON_UP = 2                -- icon size above the text size
@@ -1802,7 +1803,7 @@ function DT.New(S, opts)
         local t = seps[i]
         if t then return t end
         t = area:CreateTexture(nil, "ARTWORK")
-        t:SetColorTexture(DT.SEP[1], DT.SEP[2], DT.SEP[3], DT.SEP[4])
+        DUI.Palette.Paint(t, "SetColorTexture", DT.SEP)
         seps[i] = t
         return t
     end

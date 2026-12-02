@@ -43,7 +43,7 @@ local function pop(n) return hex({ Style.Pop() }) .. tostring(n) .. "|r" end
 local function tex(parent, layer, c, sub)
     local t = parent:CreateTexture(nil, layer, nil, sub)
     t:SetTexture(WHITE)
-    if c then t:SetVertexColor(c[1], c[2], c[3], c[4] or 1) end
+    if c then DUI.Palette.Paint(t, "SetVertexColor", c, c[4] or 1) end
     return t
 end
 
@@ -61,7 +61,7 @@ local function makeMedal(page)
     m.track:SetTexture(Progress.RING)
     m.track:SetAllPoints(m)
     local I = Style.INK.OFF
-    m.track:SetVertexColor(I[1], I[2], I[3], 0.35)
+    DUI.Palette.Paint(m.track, "SetVertexColor", I, 0.35)
     local cd = CreateFrame("Cooldown", nil, m)
     cd:SetAllPoints(m)
     cd:SetSwipeTexture(Progress.RING)
@@ -278,7 +278,7 @@ local function paintMark(m, level, got)
     m.text:SetText(tostring(level))
     Style.InkText(m.text, got and "VALUE" or "OFF")
     if got then local r, g, b = Style.Accent(); m.edge:SetVertexColor(r, g, b, 1)
-    else local c = Style.INK.OFF; m.edge:SetVertexColor(c[1], c[2], c[3], 0.5) end
+    else local c = Style.INK.OFF; DUI.Palette.Paint(m.edge, "SetVertexColor", c, 0.5) end
 end
 
 -- Ring fraction: from the last reward reached to the next.

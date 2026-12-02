@@ -54,6 +54,7 @@ BL.DISPEL_COLORS = {
     None = { 0.6, 0.16, 0.18 }, Magic = { 0.25, 0.55, 0.95 }, Curse = { 0.62, 0.3, 0.9 }, Disease = { 0.7, 0.5, 0.18 },
     Poison = { 0.3, 0.7, 0.25 }, Bleed = { 0.78, 0.14, 0.14 }, Enrage = { 0.6, 0.16, 0.18 },
 }
+DUI.Palette.Roles("buffs.dispel", BL.DISPEL_COLORS)   -- a theme can replace them (Palette.lua)
 
 -- A dispel type's color: the one picked on the unit frames' Colors page
 -- (colors.dispelMagic...) when that module is on, else the buffs' own.

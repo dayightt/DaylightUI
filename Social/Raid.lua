@@ -123,7 +123,7 @@ end
 local function tex(parent, layer, c)
     local t = parent:CreateTexture(nil, layer)
     t:SetTexture(WHITE)
-    if c then t:SetVertexColor(c[1], c[2], c[3], c[4] or 1) end
+    if c then DUI.Palette.Paint(t, "SetVertexColor", c, c[4] or 1) end
     return t
 end
 
@@ -628,7 +628,7 @@ function Raid.Build(page)
     end
     page.convert = W().Button(page.noRaid, CONVERT_TO_RAID or L["Convert to raid"], 28)
     page.convert.FitWidth(140)
-    page.convert.text:SetTextColor(Win.Parts.YES[1], Win.Parts.YES[2], Win.Parts.YES[3], 1)
+    DUI.Palette.Paint(page.convert.text, "SetTextColor", Win.Parts.YES, 1)
     page.convert:SetPoint("TOP", says or title, "BOTTOM", 0, -16)
     page.convert:SetScript("OnClick", function() Data().Convert() end)
     page.noRaidPieces = { title }

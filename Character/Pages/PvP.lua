@@ -185,7 +185,7 @@ local function block(page, i, parent)
     b.bar:SetPoint("RIGHT", b, "RIGHT", 0, 0)
     b.sub = Style.Text(b, ns.List.SMALL, "LEFT")
     b.sub:SetPoint("TOPLEFT", b.bar, "BOTTOMLEFT", 0, -6)
-    b.sub:SetTextColor(ns.List.DIM[1], ns.List.DIM[2], ns.List.DIM[3])
+    DUI.Palette.Paint(b.sub, "SetTextColor", ns.List.DIM, 1)
     page.blocks[i] = b
     return b
 end
@@ -196,7 +196,7 @@ local function card(page)
     c.fill = c:CreateTexture(nil, "BACKGROUND")
     c.fill:SetTexture("Interface\\Buttons\\WHITE8X8")
     c.fill:SetAllPoints()
-    c.fill:SetVertexColor(PvP.CARD[1], PvP.CARD[2], PvP.CARD[3], PvP.CARD[4])
+    DUI.Palette.Paint(c.fill, "SetVertexColor", PvP.CARD)
     return c
 end
 

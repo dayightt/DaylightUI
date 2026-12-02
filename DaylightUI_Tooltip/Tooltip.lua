@@ -952,6 +952,7 @@ end
 -- already present (the game's own item level, or the same data twice in one
 -- tooltip) aren't added again.
 Tip.LEVEL_COLOR = { 0.95, 0.82, 0.45 } -- soft gold, like the game's own item level line
+DUI.Palette.Role("tooltip.level", Tip.LEVEL_COLOR)   -- a theme can replace it (Palette.lua)
 Tip.ID_VALUE = DUI.Style.INK.LABEL -- number in warm tan
 Tip.ITEM_ID = L["Item ID"]
 Tip.SPELL_KINDS = { "Spell", "UnitAura" } -- data kinds whose id is a spell id
@@ -1068,6 +1069,11 @@ Tip.SCHOOL_COLORS = {
     Holy   = { 1.00, 0.90, 0.52 },
 }
 local MELEE, CASTER, DEFENSE = { 0.94, 0.48, 0.42 }, { 0.80, 0.62, 1.00 }, { 0.70, 0.80, 0.92 }
+-- By name, so a theme can replace them (Palette.lua).
+for k, c in pairs(Tip.SCHOOL_COLORS) do DUI.Palette.Role("tooltip.school." .. k:lower(), c) end
+DUI.Palette.Role("tooltip.melee", MELEE)
+DUI.Palette.Role("tooltip.caster", CASTER)
+DUI.Palette.Role("tooltip.defense", DEFENSE)
 Tip.STAT_COLORS = {
     Strength = MELEE, ["Attack Power"] = MELEE, ["Ranged Attack Power"] = MELEE,
     Agility = { 0.96, 0.80, 0.42 }, ["Attack Speed"] = { 0.96, 0.80, 0.42 },
@@ -1083,6 +1089,7 @@ Tip.STAT_COLORS = {
     Armor = { 0.82, 0.77, 0.68 },
     ["All Resistances"] = { 0.92, 0.86, 0.74 },
 }
+DUI.Palette.Roles("tooltip.stat", Tip.STAT_COLORS)   -- a theme can replace them (Palette.lua)
 
 -- A stat's color by name ("Fire Resistance", "Spell Hit"), or nil.
 function Tip.StatColor(name)
@@ -1314,7 +1321,7 @@ function Tip.ShortenStats(tip)
                 line:SetText(out)
                 if good then
                     local c = Style.INK.GOOD
-                    line:SetTextColor(c[1], c[2], c[3])
+                    DUI.Palette.Paint(line, "SetTextColor", c, 1)
                 end
             end
         end
@@ -1616,7 +1623,7 @@ function Tip.PaintSpell(tip, data)
                     if yellow == nil and descType ~= nil and lineType(dataLines, i) == descType then yellow = true end
                     if yellow == nil then yellow = isSpell and i == lastData end
                 end
-                if yellow then fs:SetTextColor(INK.TEXT[1], INK.TEXT[2], INK.TEXT[3]) end
+                if yellow then DUI.Palette.Paint(fs, "SetTextColor", INK.TEXT, 1) end
             elseif type(text) == "string" and text ~= "" and not text:find("|[cC]") then
                 local r, g, b = fs:GetTextColor()
                 if isSecret(r) then r = nil end
@@ -1624,7 +1631,7 @@ function Tip.PaintSpell(tip, data)
                     -- the description: yellow becomes Daylight UI's text color (like a
                     -- creature's lines), with its numbers colored
                     fs:SetText(numbersOf(text))
-                    fs:SetTextColor(INK.TEXT[1], INK.TEXT[2], INK.TEXT[3])
+                    DUI.Palette.Paint(fs, "SetTextColor", INK.TEXT, 1)
                 elseif isWhite(r, g, b) then
                     local power = text:find("%d") and Tips.PowerIn(text)
                     if power then
@@ -1633,7 +1640,7 @@ function Tip.PaintSpell(tip, data)
                         -- a short line (cast time, range) is a label, a sentence (an aura's) is text
                         fs:SetText(numbersOf(text))
                         local c = #text <= Tip.SHORT_LINE and Tips.LABEL or Tips.TEXT
-                        fs:SetTextColor(c[1], c[2], c[3])
+                        DUI.Palette.Paint(fs, "SetTextColor", c, 1)
                     end
                 end
             end

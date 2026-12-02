@@ -105,7 +105,7 @@ local function newBlock(kind, parent)
         local W = DUI.Win.Parts
         f.hi = f:CreateTexture(nil, "BACKGROUND")
         f.hi:SetTexture(W.WHITE)
-        f.hi:SetVertexColor(W.HI[1], W.HI[2], W.HI[3], W.HI[4])
+        DUI.Palette.Paint(f.hi, "SetVertexColor", W.HI)
         Rows.PlaceWash(f)
         f.hi:Hide()
         for _, name in ipairs({ "ring", "ready", "failed" }) do
@@ -442,7 +442,7 @@ local function paintFilter(f, b, look)
         f.filterWords = words
         f.sep = Style.Text(f, 10, "CENTER", ns.MEDIA.font)
         f.sep:SetText("/")
-        f.sep:SetTextColor(Style.INK.OFF[1], Style.INK.OFF[2], Style.INK.OFF[3])
+        DUI.Palette.Paint(f.sep, "SetTextColor", Style.INK.OFF, 1)
     end
     local size, wordH = look.s.zone, look.s.zone + 4
     Style.SetTextSize(f.sep, size)
@@ -688,7 +688,7 @@ function Rows.LightChevron(f, on, now)
     local fr, fg, fb = c[1], c[2], c[3]
     DUI.Motion.Tween(c, 0, 1, DUI.Motion.FAST, function(k)
         c[1], c[2], c[3] = fr + (r - fr) * k, fg + (g - fg) * k, fb + (b - fb) * k
-        f.chevron:SetVertexColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(f.chevron, "SetVertexColor", c, 1)
     end)
 end
 
@@ -755,7 +755,7 @@ end
 
 function E.TitleColor(f, l, from, to)
     if from[1] == to[1] and from[2] == to[2] and from[3] == to[3] then
-        l.label:SetTextColor(to[1], to[2], to[3])
+        DUI.Palette.Paint(l.label, "SetTextColor", to, 1)
         return
     end
     lerpColor(l.label, from, to, Motion.SLOW, "quests:title:" .. tostring(f.key))

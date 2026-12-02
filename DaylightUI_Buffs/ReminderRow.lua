@@ -274,7 +274,7 @@ local function paintTile(t)
     -- A shape: the action bars' art, the icon masked once.
     if shaped then
         t.shapeOuter:SetTexture(shapeFile(shaped))
-        t.shapeOuter:SetVertexColor(bc[1], bc[2], bc[3], 1)
+        DUI.Palette.Paint(t.shapeOuter, "SetVertexColor", bc, 1)
         t.shapeOuter:ClearAllPoints()
         t.shapeOuter:SetAllPoints(t)
         t.shapeOuter:SetShown(T > 0)
@@ -309,7 +309,7 @@ local function paintTile(t)
     Style.SetTextFont(t.name, fontFile(opt("nameFont")))
     Style.SetTextSize(t.name, num("nameSize", 12, 6, 30))
     local nc = color("nameColor", INK.TEXT)
-    t.name:SetTextColor(nc[1], nc[2], nc[3])
+    DUI.Palette.Paint(t.name, "SetTextColor", nc, 1)
     t.name:SetShown(namesOn())
     -- The count in the corner.
     t.count:ClearAllPoints()
@@ -338,7 +338,7 @@ local function makeTile(parent, cursor)
     t.dim = t.art:CreateTexture(nil, "ARTWORK", nil, 2)
     t.dim:SetAllPoints(t.icon)
     local c = Style.BORDER
-    t.dim:SetColorTexture(c[1], c[2], c[3], 0.55)
+    DUI.Palette.Paint(t.dim, "SetColorTexture", c, 0.55)
     -- An item's cooldown.
     t.cd = CreateFrame("Cooldown", nil, t.art)
     t.cd:SetAllPoints(t.icon)
@@ -437,7 +437,7 @@ local function fill(t, e)
     end
     t.name:SetText(e.short or "")
     local nc = color("nameColor", INK.TEXT)
-    t.name:SetTextColor(nc[1], nc[2], nc[3])
+    DUI.Palette.Paint(t.name, "SetTextColor", nc, 1)
     -- The corner: a giver's count (whatever the setting), else the bag count
     -- of what the click uses, a rank, or a badge such as 2/3.
     if e.kind == "give" and e.total then
@@ -448,7 +448,7 @@ local function fill(t, e)
         t.count:SetText(e.badge or tostring(e.count))
         local c = INK.VALUE
         if e.count == 0 then c = INK.BAD elseif e.substitute then c = INK.MONEY end
-        t.count:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(t.count, "SetTextColor", c, 1)
         t.count:Show()
     else
         t.count:Hide()
@@ -458,7 +458,7 @@ local function fill(t, e)
     if left then
         t.time:SetText(left)
         local w = INK.WARN
-        t.time:SetTextColor(w[1], w[2], w[3])
+        DUI.Palette.Paint(t.time, "SetTextColor", w, 1)
         t.time:Show(); t.dim:Show()
     else
         t.time:Hide(); t.dim:Hide()

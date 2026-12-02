@@ -1068,7 +1068,7 @@ local function paintForm(r)
     Parts.SetItemIcon(right.icon, r.icon, r.quality)
     right.title:SetText(r.name)
     local qc = { Parts.QualityColor(r.quality) }
-    right.title:SetTextColor(qc[1], qc[2], qc[3])
+    DUI.Palette.Paint(right.title, "SetTextColor", qc, 1)
     local d = r.d
     local meta = format(L["%d in your bags"], r.have)
     if d.usual then meta = meta .. SEP .. format(L["usual %s"], money(d.usual)) end

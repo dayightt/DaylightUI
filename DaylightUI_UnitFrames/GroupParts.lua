@@ -166,7 +166,7 @@ function GP.InitDispel(btn, b, withoutType)
     edge:SetTexture("Interface\\Buttons\\WHITE8x8")
     edge:SetAllPoints(btn)
     local w = ns.Auras.DEBUFF_BORDER
-    edge:SetVertexColor(w[1], w[2], w[3], 1)
+    DUI.Palette.Paint(edge, "SetVertexColor", w, 1)
     local icon = btn:CreateTexture(nil, "ARTWORK")
     icon:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
     icon:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
@@ -531,10 +531,10 @@ function GP.LayoutCutEdges(f, side, cut, under, T, custom, H)
             local pair = inTop and { 1, 3 } or { 2, 4 }
             for _, i in ipairs(pair) do DUI.SafeCall(t.SetVertexOffset, t, i, sign * cut, 0) end
             if custom then
-                t:SetVertexColor(custom[1], custom[2], custom[3], a)
+                DUI.Palette.Paint(t, "SetVertexColor", custom, a)
             elseif lo then
                 local e = end_ == "left" and lo or hi
-                t:SetVertexColor(e[1], e[2], e[3], a)
+                DUI.Palette.Paint(t, "SetVertexColor", e, a)
             else
                 local r, g, bl = Style.Accent()
                 t:SetVertexColor(r, g, bl, a)

@@ -126,15 +126,15 @@ function W.Font(parent, font, size, color, justify, layer)
     fs:SetFont(W.TrackFont(fs, font, size, parent), size, "")
     fs:SetShadowOffset(1, -1)
     fs:SetShadowColor(0, 0, 0, 0.7)
-    color = color or C.text
-    fs:SetTextColor(color[1], color[2], color[3], color[4] or 1)
+    -- Through the palette, so a theme's color reaches text made before it.
+    DUI.Palette.Paint(fs, "SetTextColor", color or C.text)
     fs:SetJustifyH(justify or "LEFT")
     fs:SetWordWrap(false)
     return fs
 end
 
 function W.Tint(tex, c, alpha)
-    tex:SetVertexColor(c[1], c[2], c[3], alpha or c[4] or 1)
+    DUI.Palette.Paint(tex, "SetVertexColor", c, alpha)
 end
 
 function W.TintAccent(tex, alpha)
@@ -151,14 +151,14 @@ function W.TintDaylight(tex, alpha)
         Style.Gradient(tex, "HORIZONTAL", a[1], a[2], a[3], alpha, b[1], b[2], b[3], alpha)
     else
         local m = Style.GRADIENT_MID
-        tex:SetVertexColor(m[1], m[2], m[3], alpha)
+        DUI.Palette.Paint(tex, "SetVertexColor", m, alpha)
     end
 end
 
 -- Text can't take a gradient, so it gets the middle color.
 function W.TextDaylight(fs)
     local m = Style.GRADIENT_MID
-    fs:SetTextColor(m[1], m[2], m[3], 1)
+    DUI.Palette.Paint(fs, "SetTextColor", m, 1)
 end
 
 -- Dark text on a light accent (rogue yellow, priest white), light otherwise.
@@ -175,7 +175,7 @@ function W.TextAccent(fs)
 end
 
 function W.TextColor(fs, c)
-    fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
+    DUI.Palette.Paint(fs, "SetTextColor", c)
 end
 
 -- Rounded rectangle or outline that keeps its corners at any size
@@ -323,7 +323,7 @@ function W.Trace(frame, inset, thick, layer, quiet)
         g:SetTexture(MEDIA .. "glow.png")
         g:SetBlendMode("ADD")
         g:SetSize(G.size, G.size)
-        g:SetVertexColor(G.color[1], G.color[2], G.color[3], 1)
+        DUI.Palette.Paint(g, "SetVertexColor", G.color, 1)
         g:Hide()
         tr.gleams[i] = g
     end
@@ -500,7 +500,7 @@ function W.ButtonLook(b, s, text, quiet)
                 local r, g, bl = s.text:GetTextColor()
                 local off = Style.INK.OFF
                 if math.abs(r - off[1]) + math.abs(g - off[2]) + math.abs(bl - off[3]) < 0.01 then
-                    s.text:SetTextColor(c[1], c[2], c[3], c[4])
+                    DUI.Palette.Paint(s.text, "SetTextColor", c)
                 end
             end
             s.text:SetAlpha(s.off and 0.7 or 1)
@@ -813,7 +813,7 @@ local function glowPiece(b, side, p0, p1, a0, a1, c0, c1)
     if tex.SetGradient and CreateColor then
         glowGradient(tex, horiz and "HORIZONTAL" or "VERTICAL", c0[1], c0[2], c0[3], a0, c1[1], c1[2], c1[3], a1)
     else
-        tex:SetVertexColor(c1[1], c1[2], c1[3], math.max(a0, a1))
+        DUI.Palette.Paint(tex, "SetVertexColor", c1, math.max(a0, a1))
     end
 end
 
@@ -1812,10 +1812,13 @@ function W.IconButton(parent, icon, tip, onClick, size, desc)
         b.over = p
         if b.off then
             local c = Style.INK.OFF
-            b.icon:SetVertexColor(c[1], c[2], c[3], 1)
+            DUI.Palette.Paint(b.icon, "SetVertexColor", c, 1)
             return
         end
-        local lo, r, g, bl = Style.INK.LABEL, Style.Accent()
+        local lo = Style.INK.LABEL
+        -- At rest, through the palette, so a theme's label color reaches it.
+        if p <= 0 then DUI.Palette.Paint(b.icon, "SetVertexColor", lo, 1) return end
+        local r, g, bl = Style.Accent()
         b.icon:SetVertexColor(lo[1] + (r - lo[1]) * p, lo[2] + (g - lo[2]) * p, lo[3] + (bl - lo[3]) * p, 1)
     end
     function b.Paint(over)
@@ -2675,7 +2678,7 @@ function W.PaintBarTexture(bar)
         if bg then
             bar.trackGrain:SetTexture(bg)
             local c = W.BAR_TRACK
-            bar.trackGrain:SetVertexColor(c[1], c[2], c[3], W.BAR_TRACK_TEXTURED)
+            DUI.Palette.Paint(bar.trackGrain, "SetVertexColor", c, W.BAR_TRACK_TEXTURED)
         end
         bar.trackGrain:SetShown(bg ~= nil)
     end
@@ -2770,7 +2773,7 @@ function W.DayBars(parent, h, opts)
     end
     local function paint(c, v)
         local pair = v >= 0 and W.DAY_UP or W.DAY_DOWN
-        if v == 0 then c.fill:SetVertexColor(W.DAY_EMPTY[1], W.DAY_EMPTY[2], W.DAY_EMPTY[3], W.DAY_EMPTY[4]); return end
+        if v == 0 then DUI.Palette.Paint(c.fill, "SetVertexColor", W.DAY_EMPTY); return end
         local lo, hi = DUI.Gradients.PairFrom(pair)
         local a, b = DUI.Gradients.PaintRGBOf(lo, hi)
         c.fill:SetVertexColor(1, 1, 1, 1)
@@ -2779,7 +2782,7 @@ function W.DayBars(parent, h, opts)
             if v > 0 then Style.Gradient(c.fill, "VERTICAL", a[1], a[2], a[3], 1, b[1], b[2], b[3], 1)
             else Style.Gradient(c.fill, "VERTICAL", b[1], b[2], b[3], 1, a[1], a[2], a[3], 1) end
         else
-            c.fill:SetVertexColor(b[1], b[2], b[3], 1)
+            DUI.Palette.Paint(c.fill, "SetVertexColor", b, 1)
         end
     end
     -- One column sized to its share of the room (px, signed from the middle line).
@@ -3051,7 +3054,7 @@ function W.MoveButtons(parent)
     box.bg:SetAllPoints(box)
     W.Tint(box.bg, C.control)
     box.split = box:CreateTexture(nil, "BORDER")
-    box.split:SetColorTexture(C.line[1], C.line[2], C.line[3], 0.12)
+    DUI.Palette.Paint(box.split, "SetColorTexture", C.line, 0.12)
     box.split:SetSize(1, W.LIST_TOOL - 8)
     box.split:SetPoint("CENTER", box, "CENTER", 0, 0)
     box.up = toolButton(box, "ui-chevron.png", 13, math.pi, W.TintDaylight)
@@ -4550,7 +4553,7 @@ function W.Row(card, page, group, item)
     row.hl:SetColorTexture(1, 1, 1, 0.03)
     row.hl:Hide()
     row.line = row:CreateTexture(nil, "BORDER")
-    row.line:SetColorTexture(C.line[1], C.line[2], C.line[3], C.line[4])
+    DUI.Palette.Paint(row.line, "SetColorTexture", C.line)
     row.line:SetHeight(1)
     row.line:SetPoint("TOPLEFT", row, "TOPLEFT", W.PAD, 0)
     row.line:SetPoint("TOPRIGHT", row, "TOPRIGHT", -W.PAD, 0)
@@ -4665,7 +4668,7 @@ function W.Card(parent, page, group)
     card.lit:SetHeight(1)
     card.lit:SetPoint("TOPLEFT", card, "TOPLEFT", 8, 0)
     card.lit:SetPoint("TOPRIGHT", card, "TOPRIGHT", -8, 0)
-    card.lit:SetColorTexture(C.cardLit[1], C.cardLit[2], C.cardLit[3], 1)
+    DUI.Palette.Paint(card.lit, "SetColorTexture", C.cardLit, 1)
     card.title = W.Font(card, W.TITLE, SIZE.head, C.dim) -- card heading: INK.LABEL
     card.title:SetPoint("TOPLEFT", card, "TOPLEFT", W.PAD, -12)
     card.title:SetPoint("TOPRIGHT", card, "TOPRIGHT", -W.PAD, -12)
@@ -5046,7 +5049,7 @@ function W.Tag(parent, font)
     function t.Set(text, color, edge)
         t.text:SetText(Style.Upper(text or ""))
         local c = color or Style.INK.LABEL
-        t.text:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(t.text, "SetTextColor", c, 1)
         local s = Style.GetShell(t)
         if s then Style.SetShellColors(s, edge or Style.BAND_LIT) end
         t.FitWidth()
@@ -5195,7 +5198,7 @@ function W.Tile(parent, font)
         t.captionRuler:SetText(Style.Upper(caption or ""))
         t.value:SetText(value or "")
         local c = color or Style.INK.VALUE
-        t.value:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(t.value, "SetTextColor", c, 1)
         t.caption:SetText(Style.Upper(caption or ""))
         Style.InkText(t.caption, "LABEL")
     end
@@ -6022,7 +6025,7 @@ function W.IconRing(spec)
     ring.center:ClearAllPoints()
     ring.center:SetPoint("CENTER", UIParent, "BOTTOMLEFT", (x or 0) / s, (y or 0) / s)
     local dot = Style.INK.LABEL
-    ring.dot:SetVertexColor(dot[1], dot[2], dot[3], 1)
+    DUI.Palette.Paint(ring.dot, "SetVertexColor", dot, 1)
     local items = spec.items or {}
     ring.cells = {}
     for i, it in ipairs(items) do
@@ -6049,4 +6052,19 @@ function W.IconRing(spec)
     for i = #items + 1, #ring.pool do ring.pool[i]:Hide() end
     ring:Show()
     return ring
+end
+
+-- These colors by name, so a theme can replace them (Palette.lua).
+do
+    local P = DUI.Palette
+    P.Roles("options", W.COLORS)
+    for _, k in ipairs({ "band", "bandMain", "bandOff", "fillTop", "fillBottom", "lit" }) do
+        P.Role("button." .. k, W.BUTTON[k])
+    end
+    P.Role("button.gleam", W.BUTTON.gleam.color)
+    P.Role("widget.onLight", W.ON_LIGHT)
+    P.Role("widget.barTrack", W.BAR_TRACK)
+    P.Role("widget.dayEmpty", W.DAY_EMPTY)
+    P.Role("widget.tagFill", W.TAG_FILL)
+    for _, k in ipairs({ "track", "thumb", "thumbHover" }) do P.Role("scroll." .. k, W.SCROLL[k]) end
 end

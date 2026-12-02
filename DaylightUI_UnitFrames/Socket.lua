@@ -377,7 +377,7 @@ function Socket.Layout(f, geo)
     local box = { T, W - T, T, H - T }
     local bc = shell.opts.borderColor or (Style.RestColors(shell))
     socket.gap:SetTexture(solid)
-    socket.gap:SetVertexColor(bc[1], bc[2], bc[3], 1)
+    DUI.Palette.Paint(socket.gap, "SetVertexColor", bc, 1)
     placeCrop(socket.gap, f, cx, cy, half, box, D)
     socket.gapBand:SetTexture(solid)
     placeCrop(socket.gapBand, f, cx, cy, half - one, box, D)

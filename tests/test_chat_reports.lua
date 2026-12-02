@@ -354,7 +354,7 @@ T.test("chat reports: in locked chat, Up says again on a later try why it recall
     _G.C_ChatInfo = setmetatable({ InChatMessagingLockdown = function() return locked end }, { __index = oldInfo })
     local function notices()
         local n = 0
-        for _, l in ipairs(ChatFrame1.lines) do if l[1] == R.NOTICE then n = n + 1 end end
+        for _, l in ipairs(ChatFrame1.lines) do if l[1] == R.Notice() then n = n + 1 end end
         return n
     end
     local function up() eb:GetScript("OnKeyDown")(eb, "UP") end

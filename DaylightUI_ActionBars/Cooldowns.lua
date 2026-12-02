@@ -163,12 +163,12 @@ function CD.StyleText(item, given)
     local cc = own and own.countColor or Skin.COUNT_COLOR
     if type(charges) == "table" then
         styleText(charges.Current, own and own.countSize or Skin.COUNT)
-        if kind(charges.Current) == "FontString" then charges.Current:SetTextColor(cc[1], cc[2], cc[3]) end
+        if kind(charges.Current) == "FontString" then DUI.Palette.Paint(charges.Current, "SetTextColor", cc, 1) end
     end
     local stacks = item.Applications
     if type(stacks) == "table" then
         styleText(stacks.Applications, own and own.countSize or Skin.COUNT)
-        if kind(stacks.Applications) == "FontString" then stacks.Applications:SetTextColor(cc[1], cc[2], cc[3]) end
+        if kind(stacks.Applications) == "FontString" then DUI.Palette.Paint(stacks.Applications, "SetTextColor", cc, 1) end
     end
     local bar = item.Bar
     if kind(bar) == "StatusBar" then
@@ -355,7 +355,7 @@ local function paintLow(item, l)
         local ok, d = pcall(C_Spell.GetSpellCooldownDuration, sid)
         if ok then dur = d end
     end
-    if type(dur) == "nil" then l.fs:SetTextColor(w[1], w[2], w[3], 1); return end
+    if type(dur) == "nil" then DUI.Palette.Paint(l.fs, "SetTextColor", w, 1); return end
     local ok, col = pcall(dur.EvaluateRemainingDuration, dur, l.curve)
     if ok and type(col) == "table" and col.GetRGBA then
         l.fs:SetTextColor(col:GetRGBA())
@@ -389,7 +389,7 @@ local function lowTick()
     if lowTicker then lowTicker:Cancel(); lowTicker = nil end
     for _, l in pairs(lows) do
         local w = l.color
-        l.fs:SetTextColor(w[1], w[2], w[3], 1)
+        DUI.Palette.Paint(l.fs, "SetTextColor", w, 1)
     end
 end
 
@@ -416,7 +416,7 @@ local function watchLow(item, fs, t)
     local w = t.cdColor or Skin.LookFor("cdm").cooldownTextColor
     if not curve then
         if lows[item] then
-            lows[item].fs:SetTextColor(w[1], w[2], w[3], 1)
+            DUI.Palette.Paint(lows[item].fs, "SetTextColor", w, 1)
             lows[item] = nil
         end
         return
@@ -586,7 +586,7 @@ local function makePaint(p)
         local back = p.back
         if back then
             local c = Style.BACKGROUND
-            back:SetVertexColor(c[1], c[2], c[3], Style.BAR_BACK_ALPHA)
+            DUI.Palette.Paint(back, "SetVertexColor", c, Style.BAR_BACK_ALPHA)
         end
     end
 end
@@ -666,7 +666,7 @@ end
 function CD.PaintBack(tex, mode, v)
     if not tex then return end
     if mode == "solid" then
-        tex:SetVertexColor(v[1], v[2], v[3], v[4] or Style.BAR_BACK_ALPHA)
+        DUI.Palette.Paint(tex, "SetVertexColor", v, v[4] or Style.BAR_BACK_ALPHA)
     elseif mode == "gradient" and DUI.Gradients then
         DUI.Gradients.PaintPair(tex, v.lo, v.hi, Style.BAR_BACK_ALPHA)
     end

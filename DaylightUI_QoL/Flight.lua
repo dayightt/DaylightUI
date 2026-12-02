@@ -437,7 +437,7 @@ local function placeStops(stops, p, names)
     local lr, lg, lb = Style.SplashAt(0.85)
     local dim = Style.INK.LABEL
     local function light(t, passed)
-        if passed then t:SetVertexColor(lr, lg, lb, 1) else t:SetVertexColor(dim[1], dim[2], dim[3], 0.9) end
+        if passed then t:SetVertexColor(lr, lg, lb, 1) else DUI.Palette.Paint(t, "SetVertexColor", dim, 0.9) end
     end
     light(f.start, true)
     for i, at in ipairs(stops) do light(f.stops[i], p >= at) end

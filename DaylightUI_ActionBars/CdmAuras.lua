@@ -756,7 +756,7 @@ function A.SetAmount(h, on, text)
             local t = text or h.text
             h.amount.text:SetFont(Style.FONT, t and t.cdSize or Skin.COUNT, Style.Outline())
             local c = t and t.cdColor or Style.INK.VALUE
-            h.amount.text:SetTextColor(c[1], c[2], c[3])
+            DUI.Palette.Paint(h.amount.text, "SetTextColor", c, 1)
         end
     end
     if (h.amountOn or false) == on then
@@ -878,7 +878,7 @@ function placeFace(h)
     local t = h.text
     f.count:SetFont(Style.FONT, t and t.countSize or Skin.COUNT, Style.Outline())
     local cc = t and t.countColor or Skin.COUNT_COLOR
-    f.count:SetTextColor(cc[1], cc[2], cc[3])
+    DUI.Palette.Paint(f.count, "SetTextColor", cc, 1)
     if t then ns.Cooldowns.PlaceCount(f.count, f.icon, t.countSpot) end
     if t then ns.Cooldowns.StyleNumbers(f.cd, t) end
     f.cd:SetDrawSwipe(not h.noSwipe)

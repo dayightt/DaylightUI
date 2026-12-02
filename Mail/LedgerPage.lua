@@ -166,7 +166,7 @@ end
 local function paintNet(page, net)
     local fs = page.net
     local c = net < 0 and Style.INK.DAMAGE or Style.INK.GOOD
-    fs:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(fs, "SetTextColor", c, 1)
     local from = page.netShown or 0
     page.netShown = net
     DUI.Motion.Tween(fs, from, net, DUI.Motion.SLOW, function(v)
@@ -181,7 +181,7 @@ local function paintRows(rows, kinds, r, most, out)
         local v = r.kinds[kind] or 0
         row.value:SetText(v == 0 and "-" or ((v < 0 and "-" or "") .. money(v)))
         local c = v < 0 and Style.INK.DAMAGE or v > 0 and Style.INK.MONEY or Style.INK.LABEL
-        row.value:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(row.value, "SetTextColor", c, 1)
         Style.SetBarValue(row.bar, most > 0 and math.abs(v) / most or 0)
         local tint = out and Style.INK.DAMAGE or Style.INK.MONEY
         W().BarFrom(row.bar, tint[1], tint[2], tint[3])

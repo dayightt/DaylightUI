@@ -49,7 +49,7 @@ function Items.Frame(btn)
     local back = shell:CreateTexture(nil, "BACKGROUND", nil, -7)
     back:SetAllPoints(btn)
     local c = Items.BLACK
-    back:SetColorTexture(c[1], c[2], c[3], 1)
+    DUI.Palette.Paint(back, "SetColorTexture", c, 1)
     Items.FitRing(btn, shell)
     return shell, back
 end
@@ -79,6 +79,9 @@ Items.COMMON = { 0.6, 0.6, 0.6 }
 Items.POOR = { 0.36, 0.36, 0.36 }
 Items.POOR_ALPHA = 0.5
 Items.HEARTH = { 0.45, 0.75, 1 }
+for _, k in ipairs({ "EMPTY", "WELL", "COMMON", "POOR", "HEARTH" }) do
+    DUI.Palette.Role("bags." .. k:lower(), Items[k])   -- a theme can replace them (Palette.lua)
+end
 -- Profession bag colors by the bag type bit the game reports. Their empty slots
 -- and plain (common or poor) items use this color.
 Items.BAG_COLORS = {
@@ -93,6 +96,7 @@ Items.BAG_COLORS = {
     { bit = 512,  color = { 0.35, 0.85, 0.85 } },  -- gems, cyan
     { bit = 1024, color = { 0.48, 0.32, 0.2 } },   -- mining, dark brown
 }
+for _, b in ipairs(Items.BAG_COLORS) do DUI.Palette.Role("bags.kind" .. b.bit, b.color) end
 
 -- Which profession bag type a bag is: its index in BAG_COLORS (0 = ordinary bag).
 function Items.BagKind(bag)
@@ -113,7 +117,8 @@ end
 -- Item overlays. Bind type is only shown while unbound.
 Items.BIND_TEXT = { [2] = "BoE", [3] = "BoU" }   -- bind type: 2 on equip, 3 on use
 Items.BIND_SIZE = Style.SIZE.tiny
-Items.BIND_COLOR = { Style.INK.GOOD[1], Style.INK.GOOD[2], Style.INK.GOOD[3], 0.8 }   -- BoE can still be sold or traded
+Items.BIND_COLOR = Style.INK.GOOD   -- BoE can still be sold or traded (the table itself: a theme recolors it)
+Items.BIND_ALPHA = 0.8
 Items.SET_SIZE = 5           -- equipment set mark, px
 Items.LOCK_SIZE = 11         -- lock mark, px
 Items.DOT_GLOW = 2.2        -- glow size, times the dot
@@ -539,7 +544,7 @@ function Items.Dress(btn)
     p.shell, p.back = Items.Frame(btn)
     p.well = p.shell:CreateTexture(nil, "BACKGROUND", nil, -6)
     local w = Items.WELL
-    p.well:SetColorTexture(w[1], w[2], w[3], 1)
+    DUI.Palette.Paint(p.well, "SetColorTexture", w, 1)
     p.well:Hide()
     hideGameArt(btn)
     hideGlows(btn)
@@ -592,7 +597,7 @@ function Items.Dress(btn)
     p.lockShade:SetTexture(DUI.MEDIA .. Items.LOCK_ART)
     p.lockShade:SetVertexColor(0, 0, 0, 1)
     local c = Items.LOCK_COLOR
-    p.lock:SetVertexColor(c[1], c[2], c[3], 1)
+    DUI.Palette.Paint(p.lock, "SetVertexColor", c, 1)
     p.lockShade:Hide()
     -- A quest item no quest needs any more (QuestNeed.lua): a small check bottom left.
     p.done = btn:CreateTexture(nil, "OVERLAY", nil, 4)
@@ -766,7 +771,7 @@ function Items.Place(btn)
     p.bind:ClearAllPoints()
     p.bind:SetPoint("TOPLEFT", btn, "TOPLEFT", T + 1, -T - 1)
     local c = Items.BIND_COLOR
-    p.bind:SetTextColor(c[1], c[2], c[3], c[4] or 1)
+    DUI.Palette.Paint(p.bind, "SetTextColor", c, Items.BIND_ALPHA)
     font(p.level, Items.LEVEL_SIZE)
     p.level:ClearAllPoints()
     p.level:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", T + 1, T + 2)
@@ -960,8 +965,8 @@ function Items.PaintCheap(btn, on)
         p.cheapGlow:SetSize(glow, glow)
         p.cheapGlow:SetPoint("CENTER", p.cheapDot, "CENTER", 0, 0)
         local c = Style.INK.WARN
-        p.cheapDot:SetVertexColor(c[1], c[2], c[3], 1)
-        p.cheapGlow:SetVertexColor(c[1], c[2], c[3], Items.DOT_GLOW_ALPHA)
+        DUI.Palette.Paint(p.cheapDot, "SetVertexColor", c, 1)
+        DUI.Palette.Paint(p.cheapGlow, "SetVertexColor", c, Items.DOT_GLOW_ALPHA)
     end
     if on == (p.cheapOn == true) then return end
     p.cheapOn = on
@@ -1280,7 +1285,7 @@ function Items.Tint(btn, bad)
     local icon = btn.icon or btn.Icon
     if not icon then return end
     local c = bad and Items.UNUSABLE
-    if c then icon:SetVertexColor(c[1], c[2], c[3]) else icon:SetVertexColor(1, 1, 1) end
+    if c then DUI.Palette.Paint(icon, "SetVertexColor", c, 1) else icon:SetVertexColor(1, 1, 1) end
 end
 
 local function bindTypeOf(item) return (select(14, C_Item.GetItemInfo(item))) end

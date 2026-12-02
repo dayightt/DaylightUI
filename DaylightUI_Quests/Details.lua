@@ -134,7 +134,7 @@ function Details.Show(q)
         Style.SetTextSize(fs, l.size)
         fs:SetWidth(width)
         fs:SetText(l.text)
-        fs:SetTextColor(l.color[1], l.color[2], l.color[3])
+        DUI.Palette.Paint(fs, "SetTextColor", l.color, 1)
         y = y + l.gap
         fs:ClearAllPoints()
         fs:SetPoint("TOPLEFT", card, "TOPLEFT", Details.PAD, -y)

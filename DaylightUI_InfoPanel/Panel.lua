@@ -20,6 +20,7 @@ Panel.METER_ONLY_HEIGHT = 150
 Panel.ARROW = 12             -- the fold tab's chevron
 Panel.TAB = { 14, 34 }       -- the fold tab's width and height
 Panel.ARROW_COLOR = { 0.55, 0.55, 0.58 }
+DUI.Palette.Role("info.arrow", Panel.ARROW_COLOR)   -- a theme can replace it (Palette.lua)
 -- The detached meter's size limits, as its width and height options'.
 Panel.METER_MIN = { 120, 80 }
 Panel.METER_MAX = { 320, 500 }
@@ -163,7 +164,7 @@ function Panel.Build(mod)
     arrow.icon:SetTexture(DUI.MEDIA .. "ui-chevron.png")
     arrow.icon:SetSize(Panel.ARROW, Panel.ARROW)
     arrow.icon:SetPoint("CENTER", arrow, "CENTER", -1, 0)
-    arrow.icon:SetVertexColor(Panel.ARROW_COLOR[1], Panel.ARROW_COLOR[2], Panel.ARROW_COLOR[3])
+    DUI.Palette.Paint(arrow.icon, "SetVertexColor", Panel.ARROW_COLOR, 1)
     arrow:SetScript("OnClick", function()
         DUI:Set("InfoPanel", "meter.enabled", not mod.db.meter.enabled)
         -- A setting change waits for the fight to end, but the meter is wanted
@@ -173,7 +174,7 @@ function Panel.Build(mod)
     end)
     arrow:SetScript("OnEnter", function(self) self.icon:SetVertexColor(Style.Accent()) end)
     arrow:SetScript("OnLeave", function(self)
-        self.icon:SetVertexColor(Panel.ARROW_COLOR[1], Panel.ARROW_COLOR[2], Panel.ARROW_COLOR[3])
+        DUI.Palette.Paint(self.icon, "SetVertexColor", Panel.ARROW_COLOR, 1)
     end)
     Panel.arrow = arrow
     -- Hidden until the mouse is over the panel or the tab. Only watched while

@@ -286,7 +286,7 @@ function List.PaintChance(b, recipe)
     Style.InkText(fs, "pop")
     if gain then
         local c = ns.Profit.Color(p.profit)
-        pf:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(pf, "SetTextColor", c, 1)
     end
     eased(fs, List.chances, recipe.id, text)
     eased(pf, List.profits, recipe.id, gain)

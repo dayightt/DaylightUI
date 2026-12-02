@@ -116,7 +116,7 @@ local function lines(f, most)
                 f.lineFrame:SetAllPoints(f.Bar)
                 f.lineFrame:SetFrameLevel(f.Bar:GetFrameLevel() + 3)
                 t = f.lineFrame:CreateTexture(nil, "OVERLAY")
-                t:SetColorTexture(B.LINE[1], B.LINE[2], B.LINE[3], B.LINE[4])
+                DUI.Palette.Paint(t, "SetColorTexture", B.LINE)
                 f.lines[i] = t
             end
             t:ClearAllPoints()
@@ -619,7 +619,7 @@ function B.LayoutButton(h, btn, parts)
     parts.time:SetAlpha((not block or Look(block, "time") ~= false) and 1 or 0)
     parts.count:SetFont(Style.FontFile(ns.MEDIA.font), Skin.COUNT, Style.Outline())
     local cc = Skin.COUNT_COLOR
-    parts.count:SetTextColor(cc[1], cc[2], cc[3])
+    DUI.Palette.Paint(parts.count, "SetTextColor", cc, 1)
     -- The fill: bar texture, then the block's or spell's color.
     local tex = parts.bar:GetStatusBarTexture()
     if tex then tex:SetTexture(Style.BarFile("fill", ns.MEDIA.bars.cdm)) end

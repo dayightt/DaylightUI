@@ -20,7 +20,10 @@ ns.Recall = Recall
 
 Recall.MAX = 50
 Recall.NOTICE_GAP = 30
-Recall.NOTICE = DaylightUI.Win.Parts.Hex(DaylightUI.Style.INK.LABEL) .. DaylightUI.L["Arrow-key recall is paused here. Alt+Up and Alt+Down still work."] .. "|r"
+-- In the label color, read when shown: a theme can change it.
+function Recall.Notice()
+    return DaylightUI.Win.Parts.Hex(DaylightUI.Style.INK.LABEL) .. DaylightUI.L["Arrow-key recall is paused here. Alt+Up and Alt+Down still work."] .. "|r"
+end
 
 local lines = {} -- sent lines, oldest first
 local pos = 0 -- 0 = the draft, n = nth newest line
@@ -82,7 +85,7 @@ function Recall.OnKey(eb, key)
         if not noticedAt or t - noticedAt >= Recall.NOTICE_GAP then
             noticedAt = t
             local cf = eb.chatFrame or _G.DEFAULT_CHAT_FRAME
-            if type(cf) == "table" and cf.AddMessage then cf:AddMessage(Recall.NOTICE) end
+            if type(cf) == "table" and cf.AddMessage then cf:AddMessage(Recall.Notice()) end
         end
         return
     end

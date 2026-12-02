@@ -53,7 +53,7 @@ function Header.New(area, actions)
     h.back = p:CreateTexture(nil, "BACKGROUND")
     h.back:SetAllPoints(p)
     local c = Style.BACKGROUND
-    h.back:SetColorTexture(c[1], c[2], c[3], Header.BACK)
+    DUI.Palette.Paint(h.back, "SetColorTexture", c, Header.BACK)
     h.back:Hide()
     h.icon = p:CreateTexture(nil, "ARTWORK")
     h.icon:SetSize(Header.ICON, Header.ICON)

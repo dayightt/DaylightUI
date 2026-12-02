@@ -220,8 +220,8 @@ function Cards.Show(parent, width, height, pictureHeight, opts)
             local a, z = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
             W.TintDaylight(edges.top)
             W.TintDaylight(edges.bottom)
-            edges.left:SetVertexColor(a[1], a[2], a[3], 1)
-            edges.right:SetVertexColor(z[1], z[2], z[3], 1)
+            DUI.Palette.Paint(edges.left, "SetVertexColor", a, 1)
+            DUI.Palette.Paint(edges.right, "SetVertexColor", z, 1)
         else
             W.Tint(edges.top, C.cardLit)
             for _, k in ipairs({ "bottom", "left", "right" }) do W.Tint(edges[k], C.cardEdge) end
@@ -442,7 +442,7 @@ function Cards.Draw.theme(card, key, w, h)
     power:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -B[3] - 2)
     power:SetTexture("Interface\\Buttons\\WHITE8X8")
     local p = Style.POWER.MANA
-    power:SetVertexColor(p[1], p[2], p[3], 1)
+    DUI.Palette.Paint(power, "SetVertexColor", p, 1)
     local win = CreateFrame("Frame", nil, a)
     win:SetSize(math.max(16, math.floor(w * Cards.THEME_WINDOW)), math.max(16, h - 20))
     win:SetPoint("TOPRIGHT", a, "TOPRIGHT", -10, -10)
@@ -453,7 +453,7 @@ function Cards.Draw.theme(card, key, w, h)
         if bar.fill.SetGradient and CreateColor then
             bar.fill:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
         else
-            bar.fill:SetVertexColor(lo[1], lo[2], lo[3], 1)
+            DUI.Palette.Paint(bar.fill, "SetVertexColor", lo, 1)
         end
     end
     paint()
@@ -523,7 +523,7 @@ function Cards.Draw.health(card, key, w, h)
     a:SetPoint("TOPLEFT", card.inner, "TOPLEFT", 10, -12)
     a.back = a:CreateTexture(nil, "BACKGROUND")
     a.back:SetAllPoints(a)
-    a.back:SetColorTexture(Style.BACKGROUND[1], Style.BACKGROUND[2], Style.BACKGROUND[3], 1)
+    DUI.Palette.Paint(a.back, "SetColorTexture", Style.BACKGROUND, 1)
     a.fill = a:CreateTexture(nil, "ARTWORK")
     a.fill:SetTexture(Style.BarFile())
     card.bar = a
@@ -542,7 +542,7 @@ function Cards.Draw.health(card, key, w, h)
     elseif key == "dark" then
         lo = { 0.16, 0.16, 0.18 }
         a.missing = a:CreateTexture(nil, "ARTWORK")
-        a.missing:SetColorTexture(RED[1], RED[2], RED[3], 1)
+        DUI.Palette.Paint(a.missing, "SetColorTexture", RED, 1)
         a.missing:SetPoint("TOPLEFT", a.fill, "TOPRIGHT", 0, 0)
         a.missing:SetPoint("BOTTOMRIGHT", a, "BOTTOMRIGHT", 0, 0)
     else
@@ -552,7 +552,7 @@ function Cards.Draw.health(card, key, w, h)
         a.fill:SetVertexColor(1, 1, 1, 1)
         a.fill:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
     else
-        a.fill:SetVertexColor(lo[1], lo[2], lo[3], 1)
+        DUI.Palette.Paint(a.fill, "SetVertexColor", lo, 1)
     end
     return a
 end
@@ -583,7 +583,7 @@ local function paintBand(band, mode, base)
         band:SetVertexColor(1, 1, 1, 1)
         band:SetGradient("VERTICAL", lo, hi)
     else
-        band:SetVertexColor(RING_COLOR[1], RING_COLOR[2], RING_COLOR[3], 1)
+        DUI.Palette.Paint(band, "SetVertexColor", RING_COLOR, 1)
     end
 end
 
@@ -604,7 +604,7 @@ local function drawPortrait(card, ringOf, w, h)
     local fill = bar:CreateTexture(nil, "ARTWORK")
     fill:SetTexture(Style.BarFile())
     local c = classColor()
-    fill:SetVertexColor(c[1], c[2], c[3], 1)
+    DUI.Palette.Paint(fill, "SetVertexColor", c, 1)
     Style.Clip(bar, fill, "inner")
     local T = DUI.Pixel.Px(bar, Style.BorderPx(bar))
     fill:SetPoint("TOPLEFT", bar, "TOPLEFT", T, -T)
@@ -641,7 +641,7 @@ local function drawPortrait(card, ringOf, w, h)
         -- The cut-back: the part of the ring's disc over the bar's inside.
         local gap = r:CreateTexture(nil, "BACKGROUND", nil, -1)
         gap:SetTexture(DUI.MEDIA .. "crest-disc.png")
-        gap:SetVertexColor(Style.BORDER[1], Style.BORDER[2], Style.BORDER[3], 1)
+        DUI.Palette.Paint(gap, "SetVertexColor", Style.BORDER, 1)
         local x0, x1 = off + T, 2 * R
         local y = math.min(R, H / 2 - T)
         if x1 > x0 then
@@ -704,7 +704,7 @@ local function styleBar(parent, fillH, thin)
     local fill = bar:CreateTexture(nil, "ARTWORK")
     fill:SetTexture(Style.BarFile())
     local c = classColor()
-    fill:SetVertexColor(c[1], c[2], c[3], 1)
+    DUI.Palette.Paint(fill, "SetVertexColor", c, 1)
     Style.Clip(bar, fill, "inner")
     fill:SetPoint("TOPLEFT", bar, "TOPLEFT", T, -T)
     fill:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -T, T)
@@ -754,7 +754,7 @@ function Cards.Draw.frameStyle(card, key, w, h)
         local hp = body:CreateTexture(nil, "ARTWORK", nil, 2)
         hp:SetTexture(Style.BarFile())
         local c = classColor()
-        hp:SetVertexColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(hp, "SetVertexColor", c, 1)
         hp:SetPoint("BOTTOMLEFT", body, "BOTTOMLEFT", T, T + P + 1)
         hp:SetSize(math.floor(bw * 0.72 + 0.5), strip)
         local mp = body:CreateTexture(nil, "ARTWORK", nil, 2)
@@ -849,13 +849,13 @@ function Cards.Draw.swatch(card, key, w, h)
             s:SetGradient("HORIZONTAL", CreateColor(a[1], a[2], a[3], 1), CreateColor(b[1], b[2], b[3], 1))
         elseif key == "class" or key == "classGradient" then
             local c = classColor()
-            s:SetVertexColor(c[1], c[2], c[3], 1)
+            DUI.Palette.Paint(s, "SetVertexColor", c, 1)
         elseif key == "custom" then
             local c = DUI:Get("general", "accentColor")
-            if type(c) == "table" and type(c[1]) == "number" then s:SetVertexColor(c[1], c[2], c[3], 1) else W.Tint(s, C.dim) end
+            if type(c) == "table" and type(c[1]) == "number" then DUI.Palette.Paint(s, "SetVertexColor", c, 1) else W.Tint(s, C.dim) end
         else
             local a = Style.ACCENT
-            s:SetVertexColor(a[1], a[2], a[3], 1)
+            DUI.Palette.Paint(s, "SetVertexColor", a, 1)
         end
     end
     paint()
@@ -870,7 +870,7 @@ function Cards.Draw.font(card, key, w, h)
     local file = def and def.file or STANDARD_TEXT_FONT or W.BODY
     local fs = card.inner:CreateFontString(nil, "OVERLAY")
     fs:SetFont(file, 16, "")
-    fs:SetTextColor(C.text[1], C.text[2], C.text[3], 1)
+    DUI.Palette.Paint(fs, "SetTextColor", C.text, 1)
     fs:SetShadowOffset(1, -1)
     fs:SetShadowColor(0, 0, 0, 0.7)
     fs:SetPoint("TOPLEFT", card.inner, "TOPLEFT", 10, -10)
@@ -902,18 +902,18 @@ function Cards.Draw.kick(card, key, w, h)
     local b = Style.BORDER
     a.edge = a:CreateTexture(nil, "BACKGROUND")
     a.edge:SetAllPoints(a)
-    a.edge:SetColorTexture(b[1], b[2], b[3], 1)
+    DUI.Palette.Paint(a.edge, "SetColorTexture", b, 1)
     a.back = a:CreateTexture(nil, "BORDER")
     a.back:SetPoint("TOPLEFT", a, "TOPLEFT", 1, -1)
     a.back:SetPoint("BOTTOMRIGHT", a, "BOTTOMRIGHT", -1, 1)
-    a.back:SetColorTexture(Style.BACKGROUND[1], Style.BACKGROUND[2], Style.BACKGROUND[3], 1)
+    DUI.Palette.Paint(a.back, "SetColorTexture", Style.BACKGROUND, 1)
     a.fill = a:CreateTexture(nil, "ARTWORK")
     a.fill:SetPoint("TOPLEFT", a, "TOPLEFT", 1, -1)
     a.fill:SetPoint("BOTTOMLEFT", a, "BOTTOMLEFT", 1, 1)
     a.fill:SetWidth(math.max(1, (w - 2) * 0.65))
     a.fill:SetTexture(Style.BarFile())
     local cast = Style.CAST.normal
-    a.fill:SetVertexColor(cast[1], cast[2], cast[3], 1)
+    DUI.Palette.Paint(a.fill, "SetVertexColor", cast, 1)
     local k = DUI.Motion.NewBlade(card.inner)
     local shape = { right = function(_, inset) return w - inset end, T = 1, edge = b, fill = KICKED }
     card:HookScript("OnEnter", function()
@@ -939,13 +939,13 @@ local function glowSample(card, key, w, h, shape)
         s:SetSize(math.min(w, 120), math.max(1, math.min(10, h)))
         s.back = s:CreateTexture(nil, "BACKGROUND")
         s.back:SetAllPoints(s)
-        s.back:SetColorTexture(Style.BACKGROUND[1], Style.BACKGROUND[2], Style.BACKGROUND[3], 1)
+        DUI.Palette.Paint(s.back, "SetColorTexture", Style.BACKGROUND, 1)
         s.fill = s:CreateTexture(nil, "ARTWORK")
         s.fill:SetPoint("TOPLEFT", s, "TOPLEFT")
         s.fill:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT")
         s.fill:SetWidth(math.max(1, s:GetWidth() * 0.62))
         s.fill:SetTexture(Style.BarFile())
-        s.fill:SetVertexColor(RED[1], RED[2], RED[3], 1)
+        DUI.Palette.Paint(s.fill, "SetVertexColor", RED, 1)
     end
     s:SetPoint("TOP", card.inner, "TOP", 0, -10 - math.max(0, (h - s:GetHeight()) / 2))
     local host = {}
@@ -1011,12 +1011,12 @@ function Cards.Draw.plates(card, key, w, h)
     a:SetPoint("TOPLEFT", card.inner, "TOPLEFT", 10, -10)
     local bw, bh = math.max(1, w * size[1]), math.min(h, size[2])
     local back = a:CreateTexture(nil, "BACKGROUND")
-    back:SetColorTexture(Style.BACKGROUND[1], Style.BACKGROUND[2], Style.BACKGROUND[3], 1)
+    DUI.Palette.Paint(back, "SetColorTexture", Style.BACKGROUND, 1)
     back:SetSize(bw, bh)
     back:SetPoint("CENTER", a, "CENTER", 0, 0)
     local fill = a:CreateTexture(nil, "ARTWORK")
     fill:SetTexture(Style.BarFile())
-    fill:SetVertexColor(RED[1], RED[2], RED[3], 1)
+    DUI.Palette.Paint(fill, "SetVertexColor", RED, 1)
     fill:SetPoint("TOPLEFT", back, "TOPLEFT", 0, 0)
     fill:SetSize(math.max(1, bw * 0.7), bh)
     card.redraw = function() fill:SetTexture(Style.BarFile()) end
@@ -1092,7 +1092,7 @@ local function vertical(t, top, low)
     if t.SetGradient and CreateColor then
         t:SetGradient("VERTICAL", CreateColor(low[1], low[2], low[3], 1), CreateColor(top[1], top[2], top[3], 1))
     else
-        t:SetVertexColor(top[1], top[2], top[3], 1)
+        DUI.Palette.Paint(t, "SetVertexColor", top, 1)
     end
 end
 
@@ -1172,7 +1172,7 @@ local function paintPair(t, lo, hi, orientation)
     if t.SetGradient and CreateColor then
         t:SetGradient(orientation or "HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
     else
-        t:SetVertexColor(hi[1], hi[2], hi[3], 1)
+        DUI.Palette.Paint(t, "SetVertexColor", hi, 1)
     end
 end
 
@@ -1323,7 +1323,7 @@ function Pic.plate(parent, opts, width)
         local edge = tex(b, "BACKGROUND")
         edge:SetPoint("TOPLEFT", b, "TOPLEFT", -1, 1)
         edge:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 1, -1)
-        edge:SetVertexColor(Style.BORDER[1], Style.BORDER[2], Style.BORDER[3], 1)
+        DUI.Palette.Paint(edge, "SetVertexColor", Style.BORDER, 1)
         local t = tex(b, "ARTWORK")
         t:SetAllPoints(b)
         vertical(t, DEBUFFS[i][1], DEBUFFS[i][2])
@@ -1368,7 +1368,7 @@ function Pic.plate(parent, opts, width)
     local body = tex(p.mob, "ARTWORK")
     body:SetPoint("TOPLEFT", p.mob, "TOPLEFT", 0, -20)
     body:SetPoint("BOTTOMRIGHT", p.mob, "BOTTOMRIGHT", 0, 0)
-    for _, t in ipairs({ head, body }) do t:SetVertexColor(FIGURE[1], FIGURE[2], FIGURE[3], 1) end
+    for _, t in ipairs({ head, body }) do DUI.Palette.Paint(t, "SetVertexColor", FIGURE, 1) end
     f.plate = p
     return f
 end
@@ -1381,15 +1381,15 @@ local function slot(parent, filled)
     local edge = tex(s, "BACKGROUND")
     edge:SetPoint("TOPLEFT", s, "TOPLEFT", -1, 1)
     edge:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", 1, -1)
-    edge:SetVertexColor(Style.BORDER[1], Style.BORDER[2], Style.BORDER[3], 1)
+    DUI.Palette.Paint(edge, "SetVertexColor", Style.BORDER, 1)
     local t = tex(s, "ARTWORK")
     t:SetAllPoints(s)
-    if filled then vertical(t, SLOT_FULL, SLOT_FULL_LOW) else t:SetVertexColor(SLOT[1], SLOT[2], SLOT[3], 1) end
+    if filled then vertical(t, SLOT_FULL, SLOT_FULL_LOW) else DUI.Palette.Paint(t, "SetVertexColor", SLOT, 1) end
     local lit = tex(s, "ARTWORK", 1)
     lit:SetPoint("TOPLEFT", s, "TOPLEFT", 0, 0)
     lit:SetPoint("TOPRIGHT", s, "TOPRIGHT", 0, 0)
     lit:SetHeight(1)
-    lit:SetVertexColor(Style.BAND_LIT[1], Style.BAND_LIT[2], Style.BAND_LIT[3], 1)
+    DUI.Palette.Paint(lit, "SetVertexColor", Style.BAND_LIT, 1)
     return s
 end
 function Pic.bags(parent, key, width)
@@ -1398,7 +1398,7 @@ function Pic.bags(parent, key, width)
     framed(f)
     f.bg = tex(f, "BACKGROUND", 1)
     f.bg:SetAllPoints(f)
-    f.bg:SetVertexColor(PANEL[1], PANEL[2], PANEL[3], 1)
+    DUI.Palette.Paint(f.bg, "SetVertexColor", PANEL, 1)
     local x0, y = 10, 9
     local per = math.floor((Pic.BAG_W - 20 + Pic.SLOT_GAP) / (Pic.SLOT_PX + Pic.SLOT_GAP))
     local function grid(n, full)
@@ -1447,7 +1447,7 @@ function Pic.quest(parent, key, width)
     box:SetWidth(w * 0.42)
     box.bg = tex(box, "BACKGROUND")
     box.bg:SetAllPoints(box)
-    box.bg:SetVertexColor(PANEL[1], PANEL[2], PANEL[3], 0.8)
+    DUI.Palette.Paint(box.bg, "SetVertexColor", PANEL, 0.8)
     local y = 6
     local gold = Style.INK.MONEY
     for _, part in ipairs({ { L["Wanted: Hogger"], 1 }, { L["The Fargodeep Mine"], 2 } }) do
@@ -1459,7 +1459,7 @@ function Pic.quest(parent, key, width)
             local l = tex(box, "ARTWORK")
             l:SetSize((w * 0.42 - 16) * 0.8, 3)
             l:SetPoint("TOPLEFT", box, "TOPLEFT", 8, -y)
-            l:SetVertexColor(Style.INK.TEXT[1], Style.INK.TEXT[2], Style.INK.TEXT[3], 0.5)
+            DUI.Palette.Paint(l, "SetVertexColor", Style.INK.TEXT, 0.5)
             y = y + 3 + 6
         end
     end
@@ -1471,7 +1471,7 @@ function Pic.quest(parent, key, width)
             d:SetTexture(DUI.MEDIA .. "crest-disc.png")
             d:SetSize(6, 6)
             d:SetPoint("TOPLEFT", f, "TOPLEFT", p[1] / 100 * w, -p[2] / 100 * h)
-            d:SetVertexColor(gold[1], gold[2], gold[3], 1)
+            DUI.Palette.Paint(d, "SetVertexColor", gold, 1)
             f.trail[i] = d
         end
         local m = tex(f, "OVERLAY")
@@ -1491,7 +1491,7 @@ function Pic.addon(parent, name, width)
     framed(f)
     f.bg = tex(f, "BACKGROUND", 1)
     f.bg:SetAllPoints(f)
-    f.bg:SetVertexColor(PANEL[1], PANEL[2], PANEL[3], 1)
+    DUI.Palette.Paint(f.bg, "SetVertexColor", PANEL, 1)
     f.text = W.Font(f, W.TITLE, 28, C.value, "CENTER")
     f.text:SetPoint("CENTER", f, "CENTER", 0, 0)
     f.text:SetText(name or "")

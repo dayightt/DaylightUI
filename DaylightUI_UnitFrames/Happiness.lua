@@ -60,7 +60,7 @@ local function shadeStripe(h, lo, hi)
     if h.stripe.SetGradient and CreateColor then
         h.stripe:SetGradient("VERTICAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
     else
-        h.stripe:SetVertexColor(hi[1], hi[2], hi[3], 1)
+        DUI.Palette.Paint(h.stripe, "SetVertexColor", hi, 1)
     end
 end
 

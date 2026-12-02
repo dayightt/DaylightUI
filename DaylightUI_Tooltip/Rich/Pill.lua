@@ -156,7 +156,7 @@ end
 local function fillLevel(f, unit)
     local text, ink = ns.RichWorld.Level(unit)
     f.level:SetText(ns.RichWorld.LevelText(unit, text) or "")
-    if ink then f.level:SetTextColor(ink[1], ink[2], ink[3]) end
+    if ink then DUI.Palette.Paint(f.level, "SetTextColor", ink, 1) end
     Pill.PlaceName(f, text ~= nil)
 end
 

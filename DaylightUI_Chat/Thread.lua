@@ -253,7 +253,7 @@ function Thread.Head(t)
             t.portrait:SetTexture(DUI.MEDIA .. "ui-chat.png")
             t.portrait:SetTexCoord(0, 1, 0, 1)
             local lab = Style.INK.LABEL
-            t.portrait:SetVertexColor(lab[1], lab[2], lab[3], 1)
+            DUI.Palette.Paint(t.portrait, "SetVertexColor", lab, 1)
         end
     else
         t.sub:SetText("")
@@ -337,7 +337,7 @@ function Thread.New(parent, opts)
     t.rim:SetTexture(DUI.MEDIA .. "portrait-rim.png")
     t.rim:SetPoint("TOPLEFT", t.portrait, "TOPLEFT", -3, 3)
     t.rim:SetPoint("BOTTOMRIGHT", t.portrait, "BOTTOMRIGHT", 3, -3)
-    t.rim:SetVertexColor(Style.BAND[1], Style.BAND[2], Style.BAND[3], 1)
+    DUI.Palette.Paint(t.rim, "SetVertexColor", Style.BAND, 1)
     t.name = Style.Text(parent, Style.SIZE.head, "LEFT")
     t.name:SetPoint("TOPLEFT", t.portrait, "TOPRIGHT", 10, -2)
     t.name:SetWordWrap(false)

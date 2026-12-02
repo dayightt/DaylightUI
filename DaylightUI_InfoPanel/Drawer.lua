@@ -703,7 +703,7 @@ local function paintGlyph()
     g.lit = lit
     local c = ns.Panel.ARROW_COLOR
     for _, d in ipairs(g.dots) do
-        if lit then d:SetVertexColor(Style.AccentAt(d.t)) else d:SetVertexColor(c[1], c[2], c[3]) end
+        if lit then d:SetVertexColor(Style.AccentAt(d.t)) else DUI.Palette.Paint(d, "SetVertexColor", c, 1) end
     end
 end
 

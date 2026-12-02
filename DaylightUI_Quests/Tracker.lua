@@ -898,9 +898,9 @@ function Tracker.ZoneDragStart(f)
     ns.Rows.Hover(f, true)
     local c = Tracker.DragCard()
     local bg = Style.BACKGROUND
-    c.bg:SetColorTexture(bg[1], bg[2], bg[3], 1)   -- solid, so the rows it passes over don't show through
+    DUI.Palette.Paint(c.bg, "SetColorTexture", bg, 1)   -- solid, so the rows it passes over don't show through
     local hi = DUI.Win.Parts.HI
-    c.hi:SetVertexColor(hi[1], hi[2], hi[3], hi[4])
+    DUI.Palette.Paint(c.hi, "SetVertexColor", hi)
     c.edge:SetWidth(DUI.Pixel.Px(c, Tracker.DRAG_EDGE))
     Style.PaintAccent(c.edge, 1, "VERTICAL")
     c:SetFrameLevel((rowsClip:GetFrameLevel() or 0) + Tracker.DRAG_LEVEL - 1)

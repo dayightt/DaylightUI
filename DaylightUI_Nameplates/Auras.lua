@@ -26,6 +26,7 @@ Auras.ASPECT = 0.88
 Auras.BORDER_PX = 2
 Auras.TIME_COLOR = DUI.Style.INK.VALUE
 Auras.NO_DISPEL = { 0.6, 0.16, 0.18 }
+DUI.Palette.Role("plates.noDispel", Auras.NO_DISPEL)   -- a theme can replace it (Palette.lua)
 Auras.DISPEL_COLORS = {
     None = Auras.NO_DISPEL, Magic = { 0.25, 0.55, 0.95 }, Curse = { 0.62, 0.3, 0.9 },
     Disease = { 0.7, 0.5, 0.18 }, Poison = { 0.3, 0.7, 0.25 }, Bleed = { 0.78, 0.14, 0.14 },
@@ -134,7 +135,7 @@ local function initSquare(btn, what)
     b.edge:SetTexture("Interface\\Buttons\\WHITE8x8")
     b.edge:SetAllPoints(btn)
     local w = Auras.NO_DISPEL
-    b.edge:SetVertexColor(w[1], w[2], w[3], 1)
+    DUI.Palette.Paint(b.edge, "SetVertexColor", w, 1)
     dispelEdge(btn, b.edge, what == "buffs" or what == "helps" or what == "defensives")
     -- Purgeable buffs also get a soft halo.
     if what == "buffs" then b.halo = Style.AuraHalo(btn, Auras.DispelColor, false, true) end
@@ -159,7 +160,7 @@ local function initSquare(btn, what)
     end
     b.time = text(btn, "CENTER")
     local c = Auras.TIME_COLOR
-    b.time:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.time, "SetTextColor", c, 1)
     Style.SetAuraTime(btn, b.time)
     b.count = text(btn, "RIGHT")
     btn:SetApplicationCount(b.count)
@@ -431,7 +432,7 @@ local function newSample(row, what)
     end
     b.time = text(btn, "CENTER")
     local c = Auras.TIME_COLOR
-    b.time:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.time, "SetTextColor", c, 1)
     b.count = text(btn, "RIGHT")
     buttons[btn] = b
     return btn

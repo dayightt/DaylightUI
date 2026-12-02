@@ -100,6 +100,7 @@ Auras.GAP = 3               -- gap between the name tab and the debuffs above it
 Auras.ASPECT = 0.88         -- icon height as a share of its width
 Auras.BORDER_PX = 2         -- icons are small, so a lighter border than frames
 Auras.DEBUFF_BORDER = { 0.6, 0.16, 0.18 }
+DUI.Palette.Role("unit.debuffBorder", Auras.DEBUFF_BORDER)   -- a theme can replace it (Palette.lua)
 -- A debuff's edge takes its dispel type's color. The client picks it, so
 -- nothing is read. No type keeps the wine color.
 Auras.DISPEL_COLORS = {
@@ -316,11 +317,11 @@ local function dressBorder(btn, parts, again)
         if look.debuff == "dispel" then
             -- Wine until the client colors it.
             local w = Auras.DEBUFF_BORDER
-            edge:SetVertexColor(w[1], w[2], w[3], 1)
+            DUI.Palette.Paint(edge, "SetVertexColor", w, 1)
             Auras.RegisterDispelEdge(btn, edge, nil, nil, nil, look.noType == "plain")
         else
             local c = debuffEdgeColor(look)
-            edge:SetVertexColor(c[1], c[2], c[3], 1)
+            DUI.Palette.Paint(edge, "SetVertexColor", c, 1)
         end
     end
     local buff = BUFF_KINDS[parts.kind]
@@ -406,7 +407,7 @@ function Auras.InitButton(btn, kind, container, cure)
     local time = Style.Text(btn, timeSize, "CENTER")
     time:SetPoint("CENTER", btn, "TOP", 0, 0)
     local c = Auras.TIME_COLOR
-    time:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(time, "SetTextColor", c, 1)
     local f = formatterOf(container)
     Style.SetAuraTime(btn, time, nil, f)
     if not f and container and noTimers[container] then time:Hide() end
@@ -1127,7 +1128,7 @@ local function sampleButton(parent, kind)
     btn.time = Style.Text(btn, btn.timeSize, "CENTER")
     btn.time:SetPoint("CENTER", btn, "TOP", 0, 0)
     local c = Auras.TIME_COLOR
-    btn.time:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(btn.time, "SetTextColor", c, 1)
     btn.count = Style.Text(btn, btn.countSize, "RIGHT")
     btn.count:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
     if HALO_KINDS[kind] or kind == "debuff" then
@@ -1180,7 +1181,7 @@ local function fitSample(btn, s, sample, c)
             btn.edge:SetVertexColor(Style.Soften(col[1], col[2], col[3]))
         else
             local col = debuffEdgeColor(look)
-            btn.edge:SetVertexColor(col[1], col[2], col[3])
+            DUI.Palette.Paint(btn.edge, "SetVertexColor", col, 1)
         end
     else
         -- A buff's shell: laid out again only when the width changes.

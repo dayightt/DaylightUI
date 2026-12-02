@@ -10,7 +10,7 @@ DUI.ADDON_NAME = ADDON_NAME
 
 -- What the core files define. If one is missing at login (an update caught
 -- halfway) a single line is printed. tests/test_guards.lua keeps this in sync.
-DUI.CORE_PARTS = { "DB", "Pixel", "Style", "Tips", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "Media", "Health", "Weapons", "Threat", "Interrupt", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
+DUI.CORE_PARTS = { "DB", "Pixel", "Style", "Palette", "Tips", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "Media", "Health", "Weapons", "Threat", "Interrupt", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
     "GameMovers", "PTRButton", "QuestieAside", "PrettyAside", "OpenMap", "CombatText", "Fade", "FadeUpgrade", "EditMode", "Options", "OptionsTheme", "Widgets", "SampleStrip",
     "OptionsNav", "OptionsResults", "OptionsPanel", "Installer", "InstallerDraft", "InstallerPages", "InstallerCards", "InstallerScreen",
     "InstallerUI", "InstallerChrome", "InstallerSteps", "InstallerPlugins", "InstallerLooks", "InstallerDuel", "Welcome", "Clashes", "Profiles", "Alts", "Plugins", "APIReport", "Donators", "Notes", "TestBox", "Win", "Tour" }
@@ -879,6 +879,9 @@ end
 
 function DUI.RepaintStyle()
     DUI.AfterCombat(function()
+        -- A theme's colors go into the shared color tables first, so everything
+        -- below paints with them.
+        if DUI.Palette then DUI.Palette.Apply() end
         DUI.Fire("RepaintCore")
         for _, mod in DUI.Modules() do
             if mod.enabled and mod.OnStyleChanged then moduleCall(mod, mod.OnStyleChanged, mod) end
@@ -1024,6 +1027,7 @@ end, function() return L["/dui test - preview every frame with sample units (/du
 DUI.RegisterEvent("ADDON_LOADED", function(_, name)
     if name == ADDON_NAME then
         DUI.DB.Init()
+        if DUI.Palette then DUI.Palette.Apply() end
         -- The language picked on Home, before any module file reads its text.
         DUI.UseLanguage(DUI.DB.Root().language)
         -- Before any module builds its text.
@@ -1046,6 +1050,8 @@ DUI.RegisterEvent("PLAYER_LOGIN", function()
     -- addon that loads after Daylight UI only exists from now on, and aura numbers
     -- and the game's text take the font once, at login.
     DUI.DB.OnLogin()
+    -- The talent set's profile may have its own palette.
+    if DUI.Palette then DUI.Palette.Apply() end
     DUI.Style.PickFont()
     -- Migrate old fade settings before any module merges its defaults.
     if DUI.FadeUpgrade then DUI.SafeCall(DUI.FadeUpgrade.Run, DUI.DB.Active()) end

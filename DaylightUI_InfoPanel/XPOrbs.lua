@@ -395,14 +395,14 @@ local function burst(g, src, opts)
             rx = x + math.cos(a) * rxr, ry = y + math.sin(a) * r * XPOrbs.SQUASH,
             dx = math.cos(a), dy = math.sin(a), ghosts = {} }
         o.halo = texture(GLOW, on)
-        o.halo:SetVertexColor(color[1], color[2], color[3])
+        DUI.Palette.Paint(o.halo, "SetVertexColor", color, 1)
         local c = lift(color, XPOrbs.LIFT)
         o.core = texture(GLOW, on)
-        o.core:SetVertexColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(o.core, "SetVertexColor", c, 1)
         if trails then
             for k = 1, #XPOrbs.TRAIL do
                 local gtex = texture(GLOW, on)
-                gtex:SetVertexColor(color[1], color[2], color[3])
+                DUI.Palette.Paint(gtex, "SetVertexColor", color, 1)
                 gtex:Hide()
                 o.ghosts[k] = gtex
             end
@@ -425,7 +425,7 @@ local function burst(g, src, opts)
     for rank, o in ipairs(order) do o.leave = M.NORMAL + M.FAST * K + (rank - 1) * M.NORMAL * K / n end
     b.ring = texture(RINGTEX, on)
     local hi = { XPOrbs.ColorAt(1) }
-    b.ring:SetVertexColor(hi[1], hi[2], hi[3])
+    DUI.Palette.Paint(b.ring, "SetVertexColor", hi, 1)
     XPOrbs.bursts[#XPOrbs.bursts + 1] = b
     if not b.preview and screenBursts() == 1 then XPOrbs.landed = 0 end
     startDriver()

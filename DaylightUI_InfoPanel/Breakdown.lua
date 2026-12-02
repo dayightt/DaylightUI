@@ -302,6 +302,7 @@ Breakdown.SPELL_COLORS = {
     { 0.92, 0.48, 0.66 },   -- rose
     { 0.62, 0.82, 0.40 },   -- green
 }
+DUI.Palette.Roles("info.spell", Breakdown.SPELL_COLORS)   -- a theme can replace them (Palette.lua)
 
 local function nameSpot(name, n)
     if type(name) ~= "string" or isSecret(name) then return nil end

@@ -191,9 +191,9 @@ local function makeRange(parent)
     b.tick = b:CreateTexture(nil, "OVERLAY")
     b.tick:SetTexture("Interface\\Buttons\\WHITE8X8")
     local white = Style.INK.VALUE
-    b.tick:SetVertexColor(white[1], white[2], white[3], 1)
+    DUI.Palette.Paint(b.tick, "SetVertexColor", white, 1)
     local white = Style.INK.VALUE
-    b.tick:SetVertexColor(white[1], white[2], white[3], 1)
+    DUI.Palette.Paint(b.tick, "SetVertexColor", white, 1)
     b.tick:SetSize(Recipe.TICK[1], Recipe.TICK[2])
     b.marks = {}
     for i = 1, 3 do b.marks[i] = Style.Text(b, Style.SIZE.tiny, "CENTER") end
@@ -254,7 +254,7 @@ local function layRange(b, w)
         fs:SetPoint("TOP", b, "TOPLEFT", math.max(half, math.min(w - half, mx)), y - Recipe.RANGE_BAR - 4)
         fs:SetText(tostring(m[1]))
         local c = D.Color(m[2])
-        fs:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(fs, "SetTextColor", c, 1)
         fs:SetShown(not crowd)
     end
     if range.gray <= range.yellow then b.marks[2]:Hide() end
@@ -276,7 +276,7 @@ function Recipe.Range(s, r)
     Style.InkText(b.you, "LABEL")
     local chance = D.ChanceText(D.Chance(r, skill))
     b.odds:SetText(chance and string.format(L["%s chance of a skill point"], pop .. chance .. "|r") or "")
-    b.odds:SetTextColor(INK.TEXT[1], INK.TEXT[2], INK.TEXT[3])
+    DUI.Palette.Paint(b.odds, "SetTextColor", INK.TEXT, 1)
     b.Stretch = function(w) layRange(b, w) end
     layRange(b, s:Width())
     return b
@@ -433,7 +433,7 @@ local function profitRow(b, i, y, label, value, color, tip)
     row.label:SetText(label)
     Style.InkText(row.label, "TEXT")
     row.value:SetText(value)
-    row.value:SetTextColor(color[1], color[2], color[3])
+    DUI.Palette.Paint(row.value, "SetTextColor", color, 1)
     row:SetScript("OnEnter", tip)
     row:Show()
     local key = b.recipeID .. ":" .. i

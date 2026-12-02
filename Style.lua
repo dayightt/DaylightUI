@@ -517,8 +517,8 @@ function Style.InkText(fs, role, a)
         local r, g, b = Style.Accent()
         fs:SetTextColor(r, g, b, a or 1)
     else
-        local c = Style.INK[role] or Style.INK.TEXT
-        fs:SetTextColor(c[1], c[2], c[3], a or 1)
+        -- Through the palette, so a theme's colors reach text painted before it.
+        DUI.Palette.Paint(fs, "SetTextColor", Style.INK[role] or Style.INK.TEXT, a or 1)
     end
 end
 Style.REACTION = {
@@ -3680,8 +3680,7 @@ end
 
 function Style.Separator(parent)
     local t = parent:CreateTexture(nil, "ARTWORK", nil, 7)
-    local b = Style.BORDER
-    t:SetColorTexture(b[1], b[2], b[3], 0.9)
+    DUI.Palette.Paint(t, "SetColorTexture", Style.BORDER, 0.9)
     return t
 end
 

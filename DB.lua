@@ -57,6 +57,9 @@ DB.GENERAL_DEFAULTS = {
     windowAlpha = 0.85, -- every window's background, Daylight UI's and skinned game ones (Shell opts.window)
     windowTint = "daylight", -- their color: "daylight" (the look's own), "class" (a dark class tint), "custom"
     windowTintColor = { 0.078, 0.078, 0.090 }, -- the color when windowTint is "custom"
+    -- A theme's replacements for built-in colors, by role id (Palette.lua). Only
+    -- themes set it; empty is Daylight UI's own colors.
+    palette = {},
     borderPx = 8,
     heavyBorder = true,
     gradientBorder = false, -- window borders sweep along a gradient accent (Daylight's or the class's)

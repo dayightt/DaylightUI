@@ -199,7 +199,7 @@ local function placeShadow(b)
         c:SetSize(Ek + S, Ek + S)
         local an = ART.SHADOW_ANCHOR[key]
         c:SetPoint(an[1], s, key, an[2] * (Ek + cut), an[3] * Ek)
-        c:SetVertexColor(sc[1], sc[2], sc[3], a)
+        DUI.Palette.Paint(c, "SetVertexColor", sc, a)
         c:SetShown(not (joined and (key == "TOPLEFT" or key == "TOPRIGHT")))
     end
     local l, r = g.l, g.r
@@ -227,8 +227,8 @@ local function paintLayer(L, r, g, b, a, sweep)
         local lo, hi = sweep.lo, sweep.hi
         L.mid:SetVertexColor(1, 1, 1, 1)
         L.mid:SetGradient("HORIZONTAL", sweep[1], sweep[2])
-        for _, key in ipairs(LEFT_KEYS) do L[key]:SetVertexColor(lo[1], lo[2], lo[3], a) end
-        for _, key in ipairs(RIGHT_KEYS) do L[key]:SetVertexColor(hi[1], hi[2], hi[3], a) end
+        for _, key in ipairs(LEFT_KEYS) do DUI.Palette.Paint(L[key], "SetVertexColor", lo, a) end
+        for _, key in ipairs(RIGHT_KEYS) do DUI.Palette.Paint(L[key], "SetVertexColor", hi, a) end
         return
     end
     L.mid:SetVertexColor(r, g, b, a)
@@ -267,7 +267,7 @@ function Body.Paint(b)
     paintLayer(L.band, nc[1], nc[2], nc[3], a, sweepBand)
     paintLayer(L.line, bc[1], bc[2], bc[3], a, sweepBorder)
     local lc = Style.BAND_LIT
-    b.lit:SetVertexColor(lc[1], lc[2], lc[3], a)
+    DUI.Palette.Paint(b.lit, "SetVertexColor", lc, a)
     local bgc, k, under = Style.BACKGROUND, Style.BACKGROUND_ALPHA, Style.BORDER
     b.bg:SetVertexColor(bgc[1] * k + under[1] * (1 - k), bgc[2] * k + under[2] * (1 - k),
         bgc[3] * k + under[3] * (1 - k), 1)
@@ -275,9 +275,9 @@ function Body.Paint(b)
         local f = b.fillet[key]
         if sweepBorder then
             local c = key:find("LEFT") and sweepBorder.lo or sweepBorder.hi
-            f:SetVertexColor(c[1], c[2], c[3], a)
+            DUI.Palette.Paint(f, "SetVertexColor", c, a)
         else
-            f:SetVertexColor(bc[1], bc[2], bc[3], a)
+            DUI.Palette.Paint(f, "SetVertexColor", bc, a)
         end
     end
 end

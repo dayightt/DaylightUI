@@ -186,7 +186,7 @@ function XP.Build(frame)
     XP.tickList = {}
     for i = 1, XP.SEGMENTS - 1 do
         local t = XP.tickFrame:CreateTexture(nil, "OVERLAY")
-        t:SetColorTexture(Style.BACKGROUND[1], Style.BACKGROUND[2], Style.BACKGROUND[3], XP.TICK_ALPHA)
+        DUI.Palette.Paint(t, "SetColorTexture", Style.BACKGROUND, XP.TICK_ALPHA)
         XP.tickList[i] = t
     end
     XP.tickFrame:SetScript("OnSizeChanged", function() XP.LayoutTicks() end)
@@ -556,7 +556,7 @@ function XP.Count(d, str)
         XP.shown = { label = d.label, max = d.max, level = level, value = was.value, to = v }
         if not XP.tint then
             XP.tint = { XP.text:GetTextColor() }
-            XP.text:SetTextColor(XP.GAIN[1], XP.GAIN[2], XP.GAIN[3])
+            DUI.Palette.Paint(XP.text, "SetTextColor", XP.GAIN, 1)
         end
         DUI.Motion.Tween("xpCount", was.value, v, DUI.Motion.SLOW, function(x)
             x = math.floor(x + 0.5)

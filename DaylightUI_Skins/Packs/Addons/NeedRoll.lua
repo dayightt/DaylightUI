@@ -171,12 +171,12 @@ local function pill(Kit, f)
     NR.pills[f] = s
     local function words()
         local c = f.tone and Style.INK.WARN or DUI.Widgets.BUTTON.text
-        f.text:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(f.text, "SetTextColor", c, 1)
         Kit.Refont(f.text)
         -- Its symbol (back, plus, close) is drawn in strokes in the text color.
         for _, r in ipairs({ f:GetRegions() }) do
             if kind(r) == "Texture" and r ~= f.fill and r ~= f.edge and r:GetDrawLayer() == "ARTWORK" then
-                r:SetVertexColor(c[1], c[2], c[3], 1)
+                DUI.Palette.Paint(r, "SetVertexColor", c, 1)
             end
         end
     end
@@ -437,7 +437,7 @@ local function headingRule(f)
     local function paint()
         local c = NR.RULE
         local solid, clear = CreateColor(c[1], c[2], c[3], c[4]), CreateColor(c[1], c[2], c[3], 0)
-        f.solid:SetColorTexture(c[1], c[2], c[3], c[4])
+        DUI.Palette.Paint(f.solid, "SetColorTexture", c)
         f.fadeIn:SetGradient("HORIZONTAL", clear, solid)
         f.fadeOut:SetGradient("HORIZONTAL", solid, clear)
     end
@@ -454,10 +454,10 @@ function NR.Arrow(f)
     local function paint()
         for _, r in ipairs({ f:GetRegions() }) do
             if kind(r) == "Texture" and isTable(f.bars) then
-                r:SetColorTexture(c[1], c[2], c[3], 1)
+                DUI.Palette.Paint(r, "SetColorTexture", c, 1)
             elseif kind(r) == "Texture" then
                 r:SetDesaturated(true)
-                r:SetVertexColor(c[1], c[2], c[3], 1)
+                DUI.Palette.Paint(r, "SetVertexColor", c, 1)
             end
         end
     end

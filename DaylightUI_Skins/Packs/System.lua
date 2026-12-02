@@ -798,7 +798,7 @@ local function toastLine(fs)
         if plain ~= text then fs:SetText(plain) end
     end
     local c = DUI.Style.INK.LABEL
-    fs:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(fs, "SetTextColor", c, 1)
 end
 
 Engine.Window({ key = "bntoast", pack = "system", addon = "Blizzard_BNet", frame = "BNToastFrame",
@@ -1504,12 +1504,12 @@ local function dressEntry(frame)
                 if tex.SetSize then tex:SetSize(10, 10) end
                 if tex.SetRotation then tex:SetRotation(MENU_CHEVRON_RIGHT) end
                 local c = Style.INK.LABEL
-                tex:SetVertexColor(c[1], c[2], c[3], 1)
+                DUI.Palette.Paint(tex, "SetVertexColor", c, 1)
             elseif menuIsDivider(frame, tex) then
                 paintMenuLine(tex)
                 if tex.SetHeight then tex:SetHeight(1) end
                 local c = Style.NEUTRAL
-                tex:SetVertexColor(c[1], c[2], c[3], 0.85)
+                DUI.Palette.Paint(tex, "SetVertexColor", c, 0.85)
             elseif menuMarkerArt(tex, frame) then hasMarker = true
             end
         end

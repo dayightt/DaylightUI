@@ -1271,7 +1271,7 @@ T.test("chat: history comes back after a reload, under a divider, once", functio
     T.eq(History.Restore(DaylightUI:GetModule("Chat").db), 2)
     T.eq(ChatFrame1.lines[1][1], "old one")
     T.eq(ChatFrame1.lines[2][1], "old two"); T.eq(ChatFrame1.lines[2][3], 1)
-    T.eq(ChatFrame1.lines[3][1], History.DIVIDER, "a divider after the old lines")
+    T.eq(ChatFrame1.lines[3][1], History.Divider(), "a divider after the old lines")
     T.eq(DUI.DB.Character().chatHistory, nil, "used up")
     T.eq(History.Restore(DaylightUI:GetModule("Chat").db), 0, "not twice")
 end)
@@ -1315,10 +1315,26 @@ T.test("chat: the divider and Battle.net name lines aren't saved again", functio
     local DUI = login()
     local History = stub.chatModule.History
     ChatFrame1.lines = {}
-    ChatFrame1:AddMessage(History.DIVIDER, 1, 1, 1)
+    ChatFrame1:AddMessage(History.Divider(), 1, 1, 1)
     ChatFrame1:AddMessage(History.SessionDivider(time() - 600), 1, 1, 1)
     ChatFrame1:AddMessage("|Kq12|k says hi", 1, 1, 1)
     ChatFrame1:AddMessage("|cff" .. "808080-- before reload --|r", 1, 1, 1)   -- an old gray one, saved before
+    ChatFrame1:AddMessage("kept", 1, 1, 1)
+    stub.FireEvent("PLAYER_LOGOUT")
+    local lines = DUI.DB.Character().chatHistory.frames.ChatFrame1
+    T.eq(#lines, 1); T.eq(lines[1][1], "kept")
+end)
+
+T.test("chat: a theme's label color: new dividers wear it and still aren't saved", function()
+    local DUI = login()
+    local History = stub.chatModule.History
+    DUI:Set("general", "palette", { ["ink.label"] = { 0.2, 0.4, 0.6 } })
+    stub.RunTimers(); stub.RunTimers()
+    local hex = DUI.Win.Parts.Hex(DUI.Style.INK.LABEL)
+    T.truthy(string.find(History.Divider(), hex, 1, true), "the reload divider")
+    T.truthy(string.find(History.SessionDivider(time() - 600), hex, 1, true), "the session divider")
+    ChatFrame1.lines = {}
+    ChatFrame1:AddMessage(History.Divider(), 1, 1, 1)
     ChatFrame1:AddMessage("kept", 1, 1, 1)
     stub.FireEvent("PLAYER_LOGOUT")
     local lines = DUI.DB.Character().chatHistory.frames.ChatFrame1
@@ -1849,7 +1865,7 @@ T.test("chat: in chat lockdown recall pauses, says so once, and leaves the box a
     eb:SetText("draft"); key(eb, "UP"); key(eb, "UP")
     T.eq(eb:GetText(), "draft", "nothing recalled")
     T.eq(#ChatFrame1.lines, 1, "one notice, not two")
-    T.eq(ChatFrame1.lines[1][1], stub.chatModule.Recall.NOTICE)
+    T.eq(ChatFrame1.lines[1][1], stub.chatModule.Recall.Notice())
     locked = false
     key(eb, "UP")
     T.eq(eb:GetText(), "hello", "back once it lifts")

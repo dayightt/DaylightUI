@@ -422,7 +422,7 @@ local function layBrackets(shown, up)
             b:SetPoint("TOPRIGHT", high, "TOPLEFT", -4, 0)
             b:SetPoint("BOTTOMRIGHT", low, "BOTTOMLEFT", -4, 0)
             local c = ns.LootRoll.QualityColor(a.quality) or Style.INK.LABEL
-            b:SetVertexColor(c[1], c[2], c[3], 0.8)
+            DUI.Palette.Paint(b, "SetVertexColor", c, 0.8)
             b:Show()
         end
         i = last + 1
