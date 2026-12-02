@@ -91,11 +91,22 @@ local function clear(tex)
     if kind(tex) == "Texture" then tex:SetTexture(nil) end
 end
 
+-- Moved onto a hidden frame of Daylight UI's rather than hooked: a script on the
+-- game's piece runs inside the game's own call that shows it, and the rest of
+-- that call (the chat's fades) then ran tainted and errored on secret alphas.
+local attic
 local function keepHidden(f)
-    if type(f) ~= "table" or hidden[f] or not f.HookScript then return end
+    if type(f) ~= "table" or hidden[f] or not f.SetParent then return end
+    if f.IsProtected and f:IsProtected() and InCombatLockdown() then
+        DUI.AfterCombat(function() keepHidden(f) end, f)
+        return
+    end
+    if not attic then
+        attic = CreateFrame("Frame")
+        attic:Hide()
+    end
     hidden[f] = true
-    f:Hide()
-    f:HookScript("OnShow", function(self) self:Hide() end)
+    f:SetParent(attic)
 end
 
 -- Sets the Daylight font on a FontString or chat frame, keeping the game's size, and only

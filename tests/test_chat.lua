@@ -229,12 +229,32 @@ T.test("chat: the Scale slider sizes the panel and the docked windows with their
     T.near(ChatFrame1:GetScale(), 1, 0.001, "back to normal at once")
 end)
 
-T.test("chat: the side buttons hidden, and kept hidden", function()
+-- Kept out of sight without a script of Daylight UI's on them: an OnShow hook
+-- runs inside the game's own call that shows them and leaves the rest of it
+-- tainted, and a player's game then errored in its chat tab fade ("endAlpha (a
+-- secret number value, while execution tainted by 'DaylightUI_Chat')").
+local function noOwnShowScript(f, what)
+    local list = {}
+    for _, line in ipairs(stub.AddonScriptsInside(f:GetParent(), { "OnShow", "OnHide" })) do
+        local name = f:GetName()
+        if (name and line:find(name, 1, true)) or line:find("DaylightUI_Chat/Chat.lua", 1, true) then
+            list[#list + 1] = line
+        end
+    end
+    T.eq(#list, 0, what .. ": " .. table.concat(list, ", "))
+end
+
+T.test("chat: the side buttons hidden, and kept hidden, with no script of Daylight UI's on them", function()
     login()
-    T.falsy(ChatFrameChannelButton:IsShown())
+    T.falsy(ChatFrameChannelButton:IsVisible())
     ChatFrameChannelButton:Show()
-    T.falsy(ChatFrameChannelButton:IsShown(), "the game showing it again: hidden again")
-    T.falsy(ChatFrame1.buttonFrame:IsShown())
+    T.falsy(ChatFrameChannelButton:IsVisible(), "the game showing it again: still out of sight")
+    T.falsy(ChatFrame1.buttonFrame:IsVisible())
+    ChatFrame1.ScrollBar:Show()
+    T.falsy(ChatFrame1.ScrollBar:IsVisible(), "the game's scroll bar shown again: still out of sight")
+    noOwnShowScript(ChatFrameChannelButton, "channel button")
+    noOwnShowScript(QuickJoinToastButton, "quick join")
+    noOwnShowScript(ChatFrame1.ScrollBar, "scroll bar")
 end)
 
 T.test("chat: class colors and timestamps are the game's own settings", function()
@@ -637,7 +657,7 @@ end)
 
 T.test("chat: the game's scroll bar stays out of sight; its jump arrow takes no clicks until our pill is over it", function()
     login()
-    T.falsy(ChatFrame1.ScrollBar:IsShown(), "no scroll bar")
+    T.falsy(ChatFrame1.ScrollBar:IsVisible(), "no scroll bar")
     T.falsy(ChatFrame1.ScrollToBottomButton:IsMouseEnabled(), "the arrow takes no clicks at rest")
 end)
 
