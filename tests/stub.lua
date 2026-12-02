@@ -1316,6 +1316,12 @@ function Widget:SetTextColor(r, g, b, a, x)
         return
     end
     self.__textColor = { r, g, b, a }
+    -- A font string has one alpha too: SetTextColor's 4th value and SetAlpha
+    -- write the same number, the later call winning (seen in game: macro names
+    -- set to alpha 0, then given their color at alpha 1, showed). Under stub.AlphaRule.
+    if stub.AlphaRule and rawget(self, "__type") == "FontString" and type(a) ~= "nil" then
+        self.__vertexAlpha = a
+    end
 end
 -- A check button keeps its checked state (SetChecked fires no script).
 function Widget:SetChecked(on) self.__checked = on == true end

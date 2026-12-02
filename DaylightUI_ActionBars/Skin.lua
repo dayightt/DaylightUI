@@ -972,6 +972,16 @@ function Skin.MarkSpell(spellID)
 end
 DUI.On("BookSpellHover", function(spellID) Skin.MarkSpell(spellID) end)
 
+-- A palette change paints every tracked text color again at full alpha, and a
+-- text's color alpha is its alpha: a keybind or macro name switched off (or on an
+-- empty slot) would show. Their alphas go back right after.
+DUI.On("PaletteChanged", function()
+    for btn, parts in pairs(skinned) do
+        if parts.key and type(parts.eK) == "number" then parts.key:SetAlpha(parts.eK) end
+        if parts.macroA and type(btn.Name) == "table" then btn.Name:SetAlpha(parts.macroA) end
+    end
+end)
+
 -- Plugins (DaylightUI.API's Paint, kind "actionbutton"). Only the buttons of
 -- bars 1-8 are reported; the game's stance and pet buttons it dresses are not.
 -- A piece a plugin claimed ("icon", "border", "hotkey", "count", "macro") is
@@ -1302,7 +1312,10 @@ applyLook = function(btn)
     end
     styleText(btn.Name, L.macroSize)
     if type(btn.Name) == "table" and btn.Name.SetAlpha then
-        btn.Name:SetAlpha(L.macroNames ~= false and 1 or 0)
+        -- A font string's text color alpha and its own alpha are one value, so the
+        -- color is painted with the same alpha, or painting it would show the name again.
+        local macroA = L.macroNames ~= false and 1 or 0
+        parts.macroA = macroA
         -- Only moved when nudged; otherwise the template's own spot stays.
         if L.macroX ~= 0 or L.macroY ~= 0 or parts.nameMoved then
             parts.nameMoved = true
@@ -1310,7 +1323,8 @@ applyLook = function(btn)
             btn.Name:SetPoint("BOTTOM", btn, "BOTTOM", L.macroX, Skin.MACRO_Y + L.macroY)
         end
         local mc = L.macroColor
-        if not Skin.Owned(btn, "macro") then DUI.Palette.Paint(btn.Name, "SetTextColor", mc, 1) end
+        if not Skin.Owned(btn, "macro") then DUI.Palette.Paint(btn.Name, "SetTextColor", mc, macroA) end
+        btn.Name:SetAlpha(macroA)
     end
     styleCost(btn, parts, L)
     local hl, pushed, checked, flash = paintWashes(btn, L, icon)
