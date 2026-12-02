@@ -1358,7 +1358,9 @@ local function glowMake(b, opts)
     b.glowAge = 0
     -- The clock, a frame of its own so it stops with what it's on.
     local d = CreateFrame("Frame", nil, on)
-    d:SetScript("OnUpdate", function(_, dt)
+    d:SetScript("OnUpdate", function(self, dt)
+        -- The client can run a clock's update once more in the frame it was hidden.
+        if not self:IsShown() then return end
         b.glowAge = b.glowAge + dt
         b.glowAt = (b.glowAt + dt / (W.GLOW_LAP[b.glowStyle] or W.GLOW.lap)) % 1
         glowPlace(b)

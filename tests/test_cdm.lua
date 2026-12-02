@@ -1707,6 +1707,26 @@ T.test("cdm glow: each shape is a Style a spell can pick, on icons and bars", fu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- In game, a clock hidden during a frame can still run its update once that
+-- frame: picking Ring hid Brackets' clock, and the late update drew them back.
+T.test("cdm glow: a shape switched to Ring stays gone after its clock's late update", function()
+    local DUI, AB, set, ess, bars, pick = shapeWorld()
+    local Fx = AB.CdmEffects
+    for _, key in ipairs(DUI.Widgets.SIGNAL_ORDER) do
+        pick(key)
+        local g = Fx.GlowFrame(ess[1])
+        local d = g.glowDriver
+        d.__scripts.OnUpdate(d, 0.05)
+        T.truthy(#sigPieces(g) > 0, key .. " drawn")
+        pick("ring")
+        T.eq(shapeOf(Fx, ess[1]), nil, "no shape lit")
+        d.__scripts.OnUpdate(d, 0.05)
+        T.eq(#sigPieces(g), 0, key .. " gone after the late update")
+        T.truthy(g.parts.mid.clip:IsShown(), "the ring shows")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("cdm glow: every shape sits outside the item and inside the game glow's reach", function()
     local DUI, AB, set, ess, bars, pick = shapeWorld()
     local Fx = AB.CdmEffects
