@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Tooltip", "Spell tooltips show the spell's range again when it also has a cooldown" },
+    } },
     { version = "2.6", date = "2026-12-02", summary = "Daylight UI's own guild window, a warm Last light scene when you die, and lots of fixes.", new = {
         { "Guild", "The guild window is now Daylight UI's own: search and filter the roster, a member's card beside the list, guild chat, news and info in one place. The swap icon in its header gives the game's window back" },
         { "Quality of Life", "Last light: dying dims the screen to a warm pool of light around you, and coming back to life opens it again (Quality of Life > Resting, on for new profiles)" },

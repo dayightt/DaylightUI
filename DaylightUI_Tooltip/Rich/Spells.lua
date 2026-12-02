@@ -527,11 +527,8 @@ function Spells.Card(p, tip, r, lines, school, id, light, cd)
     local tiles = {}
     if r.cast then tiles[#tiles + 1] = { r.cast, L["Cast"] } end
     if r.cost then tiles[#tiles + 1] = { r.cost, L["Cost"], { Style.PowerColor(r.power) } } end
-    if r.cooldown then
-        tiles[#tiles + 1] = { r.cooldown, L["Cooldown"] }
-    elseif r.range then
-        tiles[#tiles + 1] = { r.range, L["Range"] }
-    end
+    if r.range then tiles[#tiles + 1] = { r.range, L["Range"] } end
+    if r.cooldown then tiles[#tiles + 1] = { r.cooldown, L["Cooldown"] } end
     -- Its pieces, in the player's order (Rich/Layout.lua).
     local numbers = school and school.color or nil
     local pieces = {
