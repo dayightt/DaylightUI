@@ -247,6 +247,34 @@ T.test("swing: shown in combat or while a swing runs; filled over the swing, emp
     T.truthy(h:IsShown(), "shown in combat")
 end)
 
+-- The game's own swing bars are managed frames (BottomManagedFrameTemplate).
+-- When UIParent comes back, the game's ManagedFrameSystem.lua sets every shown
+-- managed frame's alpha to 1 (UI.TopLevelParentShown, AnimInManagedFrames),
+-- after the frames' own OnShow: a player's screenshots showed the game's
+-- "Main Hand 0.0" bar in the middle of the screen after Toggle User Interface.
+T.test("swing: the game's own swing bar stays invisible after the whole UI is hidden and shown again", function()
+    local _, ns = login(function()
+        UIParent:SetScript("OnShow", function()
+            for _, n in ipairs({ "SwingTimerMainHandFrame", "SwingTimerOffHandFrame", "SwingTimerRangedFrame" }) do
+                local f = _G[n]
+                if f:IsShown() then f:SetAlpha(1) end
+            end
+        end)
+    end)
+    T.truthy(ns.swing, "Daylight UI's swing timer is on")
+    local game = SwingTimerMainHandFrame
+    game:Show()                                       -- the game shows its bar (visibility Always)
+    T.eq(game:GetAlpha(), 0, "shown by the game, but invisible")
+    -- Toggle User Interface: the frames' own OnShow first, then UIParent's.
+    UIParent:Hide()
+    local onShow = UIParent:GetScript("OnShow")
+    UIParent:SetScript("OnShow", nil)
+    UIParent:Show()
+    onShow(UIParent)
+    UIParent:SetScript("OnShow", onShow)
+    T.eq(game:GetAlpha(), 0, "still invisible once the UI is back")
+end)
+
 T.test("swing: hiding the whole UI while the bars slide away doesn't leave them up when it comes back", function()
     local _, ns = login()
     local h = ns.swing
