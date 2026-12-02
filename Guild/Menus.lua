@@ -80,7 +80,9 @@ end
 -- A member's right-click: the game's COMMUNITIES_GUILD_MEMBER menu (camelot), in
 -- its order. The roster gives no unit, so there's no Target. Notes, rank and
 -- removal are on the member card, as in the game.
-function Menus.Member(r, owner)
+-- extra (optional): { delete = fn }: a chat line's "Delete message", for one you
+-- may delete (the game's FRIEND menu puts it under Other).
+function Menus.Member(r, owner, extra)
     if not r then return end
     local S = social()
     local rights = ns.Data.Rights()
@@ -103,6 +105,7 @@ function Menus.Member(r, owner)
     end
     if rights.leader and not r.isSelf then add("promote", GUILD_PROMOTE or L["Promote to guild master"]) end
     title("other", UNIT_FRAME_DROPDOWN_SUBSECTION_TITLE_OTHER or L["Other"])
+    if extra and extra.delete then add("delete", COMMUNITY_MESSAGE_DROP_DOWN_DELETE or L["Delete message"]) end
     if r.isSelf then add("leave", GUILD_LEAVE or L["Leave guild"]) end
     if S and S.CanReport and S.CanReport(r.guid) then add("report", REPORT_CLUB_MEMBER or L["Report"]) end
     if not r.isSelf then add("copy", COPY_CHARACTER_NAME or L["Copy character name"]) end
@@ -121,7 +124,8 @@ function Menus.Member(r, owner)
         elseif k == "promote" then Menus.Promote(r.name)
         elseif k == "leave" then Menus.Leave()
         elseif k == "report" then S.Report("ClubMember", r.name, r.guid)
-        elseif k == "copy" then S.CopyName(r.name) end
+        elseif k == "copy" then S.CopyName(r.name)
+        elseif k == "delete" then extra.delete() end
     end, nil, { atCursor = true, titles = titles, whisper = Menus.Reachable(r) and { whisper = { name = r.name } } or nil })
 end
 

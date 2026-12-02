@@ -1188,3 +1188,274 @@ T.test("card: Remove keeps its refusal color through the two-click ask", functio
     T.near(r, bad[1], 0.01); T.near(g, bad[2], 0.01); T.near(b, bad[3], 0.01)
     clean()
 end)
+
+-- Chat
+
+local DAY = 86400
+local NOW = 1700000000   -- the fake clock's wall time, near enough: messages a day before it
+
+local function chatSpec(extra)
+    local spec = extra or {}
+    spec.chat = spec.chat or {
+        [1] = {
+            { who = "Aldric", text = "raid at eight", at = NOW - DAY - 600 },
+            { who = "Ysella", text = "I can heal", at = NOW - 300 },
+            { who = "Corvin", text = "count me in", at = NOW - 120 },
+        },
+        [2] = { { who = "Aldric", text = "officers only", at = NOW - 200 } },
+    }
+    return spec
+end
+
+local function chatTab(ns)
+    open(ns)
+    tab(ns, "chat")
+    return ns.Chat.page
+end
+
+-- A line as plain words: colors, links and textures taken out.
+local function words(s)
+    s = tostring(s or "")
+    s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", "")
+    return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function lines(page)
+    local out = {}
+    for _, l in ipairs(page.log.lines) do
+        local w = words(l[1])
+        if w ~= "" then out[#out + 1] = w end
+    end
+    return out
+end
+
+local function lastLine(page) return page.log.lines[#page.log.lines] end
+
+local function chipIds(page)
+    local out = {}
+    for _, b in ipairs(page.chips.list) do if b:IsShown() then out[#out + 1] = words(b.text:GetText()) end end
+    return table.concat(out, ",")
+end
+
+local function enter(box) stub.Key(function() box:GetScript("OnEnterPressed")(box) end) end
+
+T.test("chat: channels Guild and Officer in the game's order, Discord when linked, Officer only when the server lists it", function()
+    local ns = load(chatSpec())
+    local page = chatTab(ns)
+    T.eq(chipIds(page), "Guild,Officer")
+    T.eq(ns.Chat.stream, 1, "Guild first")
+    ns = load(chatSpec({ guildStreams = { { id = 3, name = "Discord", type = 3 }, { id = 2, name = "Officer", type = 2 }, { id = 1, name = "Guild", type = 1 } } }))
+    page = chatTab(ns)
+    T.eq(chipIds(page), "Guild,Officer,Discord")
+    ns = load(chatSpec({ guildStreams = { { id = 1, name = "Guild", type = 1 } } }))
+    page = chatTab(ns)
+    T.eq(chipIds(page), "Guild")
+    clean()
+end)
+
+T.test("chat: each line has its time, the name in its class color as a link, the words in the channel's color", function()
+    local ns = load(chatSpec())
+    local page = chatTab(ns)
+    local l = lastLine(page)
+    T.truthy(l[1]:find("|HplayerCommunity:Corvin:", 1, true), "the name is a link")
+    T.truthy(words(l[1]):find("Corvin", 1, true))
+    T.truthy(words(l[1]):find("count me in", 1, true))
+    T.truthy(words(l[1]):find(date("%H:%M", NOW - 120), 1, true), "the time, by the chat's own setting")
+    local c = ChatTypeInfo.GUILD
+    T.near(l[2], c.r, 0.01); T.near(l[3], c.g, 0.01); T.near(l[4], c.b, 0.01)
+    -- The officer channel in its own color.
+    stub.Key(function() page.chips.byId[2]:Click() end)
+    tick(5)
+    l = lastLine(page)
+    c = ChatTypeInfo.OFFICER
+    T.near(l[2], c.r, 0.01); T.near(l[3], c.g, 0.01)
+    clean()
+end)
+
+T.test("chat: a day line between days, and the New line before the first unread message", function()
+    local spec = chatSpec({ guildStreams = { { id = 1, name = "Guild", type = 1, marker = (NOW - 400) * 1000000 }, { id = 2, name = "Officer", type = 2 } } })
+    local ns = load(spec)
+    local page = chatTab(ns)
+    local all = table.concat(lines(page), " | ")
+    local today = COMMUNITIES_CHAT_FRAME_TODAY_NOTIFICATION or "Today"
+    local new = COMMUNITIES_CHAT_FRAME_UNREAD_MESSAGES_NOTIFICATION or "New"
+    T.truthy(all:find("raid at eight | " .. today, 1, true), "a day line after yesterday's message: " .. all)
+    T.truthy(all:find(new .. " | ", 1, true) and all:find(new, 1, true) < all:find("I can heal", 1, true), "New before the first unread: " .. all)
+    T.truthy(all:find(new, 1, true) > all:find(today, 1, true))
+    clean()
+end)
+
+T.test("chat: opening a channel focuses it and marks it read; leaving the tab lets go", function()
+    local ns = load(chatSpec())
+    chatTab(ns)
+    T.eq(GW.Calls("FocusStream")[1][2], 1)
+    T.eq(GW.Calls("AutoAdvance")[1][2], 1)
+    local adv = GW.Calls("AdvanceStreamViewMarker")
+    T.eq(adv[#adv][2], 1)
+    tab(ns, "roster")
+    T.eq(#GW.Calls("UnfocusStream"), 1)
+    T.eq(#GW.Calls("ClearAutoAdvance"), 1)
+    clean()
+end)
+
+T.test("chat: older lines come 100 at a time when scrolled near the top, never past the most kept", function()
+    local list = {}
+    for i = 1, 250 do list[i] = { who = "Aldric", text = "line " .. i, at = NOW - 10000 + i } end
+    local ns = load(chatSpec({ chat = { [1] = list }, held = 100 }))
+    local page = chatTab(ns)
+    local before = page.log:GetNumMessages()
+    T.truthy(before >= 100 and before < 110, "the 100 the client holds: " .. before)
+    page.log:ScrollToTop()
+    tick(5)
+    T.eq(GW.Calls("RequestMore")[1][2], 100)
+    T.truthy(page.log:GetNumMessages() >= 200, "100 more back-filled: " .. page.log:GetNumMessages())
+    T.truthy(lines(page)[1]:find("line 51", 1, true), "the oldest of them on top: " .. lines(page)[1])
+    -- At the most kept, no more are asked for.
+    local most = ns.Chat.MOST
+    ns.Chat.MOST = page.log:GetNumMessages()
+    local asked = #GW.Calls("RequestMore")
+    page.log:ScrollToBottom()
+    page.log:ScrollToTop()
+    tick(5)
+    T.eq(#GW.Calls("RequestMore"), asked)
+    ns.Chat.MOST = most
+    clean()
+end)
+
+T.test("chat: Enter sends from the key press, empties the box and lets go of the keyboard; empty sends nothing", function()
+    local ns = load(chatSpec())
+    local page = chatTab(ns)
+    local box = page.box
+    T.eq(box.maxLetters, 255)
+    box:SetFocus()
+    box:SetText("hi all")
+    enter(box)
+    local sent = GW.Calls("SendMessage")
+    T.eq(#sent, 1)
+    T.eq(sent[1][1], GW.CLUB); T.eq(sent[1][2], 1); T.eq(sent[1][3], "hi all")
+    T.eq(box:GetText(), "")
+    T.falsy(box:HasFocus())
+    tick(5)
+    T.truthy(words(lastLine(page)[1]):find("hi all", 1, true), "your line comes back from the server")
+    enter(box)
+    T.eq(#GW.Calls("SendMessage"), 1, "nothing typed: nothing sent")
+    -- The Send button does the same from its click.
+    box:SetText("again")
+    stub.Key(function() page.send:Click() end)
+    T.eq(#GW.Calls("SendMessage"), 2)
+    clean()
+end)
+
+T.test("chat: without the right to speak in guild chat, the game's permission line and nothing sent", function()
+    local ns = load(chatSpec({ rights = { officer = true, viewOfficer = true } }))
+    local page = chatTab(ns)
+    page.box:SetText("hello?")
+    enter(page.box)
+    T.eq(#GW.Calls("SendMessage"), 0)
+    T.truthy(words(lastLine(page)[1]):find(ERR_GUILD_PERMISSIONS or "You don't have permission", 1, true))
+    -- The officer channel has no such check in the game: the server decides.
+    stub.Key(function() page.chips.byId[2]:Click() end)
+    tick(5)
+    page.box:SetText("officer words")
+    enter(page.box)
+    T.eq(#GW.Calls("SendMessage"), 1)
+    clean()
+end)
+
+T.test("chat: a name click whispers, a right-click opens the member's menu; other links go through SetItemRef", function()
+    local ns = load(chatSpec())
+    local page = chatTab(ns)
+    local S = DaylightUI.Social.Data
+    local whispered
+    local realW = S.Whisper
+    S.Whisper = function(name) whispered = name end
+    local refs = {}
+    local realRef = _G.SetItemRef
+    _G.SetItemRef = function(link) refs[#refs + 1] = link end
+    local link = lastLine(page)[1]:match("|H(playerCommunity:[^|]+)|h")
+    local onLink = page.log:GetScript("OnHyperlinkClick")
+    onLink(page.log, link, "[Corvin]", "LeftButton")
+    T.eq(whispered, "Corvin")
+    local seen = menuOf(function() onLink(page.log, link, "[Corvin]", "RightButton") end)
+    T.truthy(seen and seen.values.whisper, "the member menu")
+    onLink(page.log, "item:19019", "[Thunderfury]", "LeftButton")
+    T.eq(refs[1], "item:19019")
+    T.eq(#refs, 1, "never SetItemRef for a name: from Daylight UI's code it taints the game's menu")
+    S.Whisper, _G.SetItemRef = realW, realRef
+    clean()
+end)
+
+T.test("chat: Delete message only with the right; it shows the line as removed", function()
+    local ns = load(chatSpec({ privileges = { own = true, other = false } }))
+    local page = chatTab(ns)
+    local onLink = page.log:GetScript("OnHyperlinkClick")
+    local function linkOf(name)
+        for i = #page.log.lines, 1, -1 do
+            local l = page.log.lines[i][1]:match("|H(playerCommunity:" .. name .. ":[^|]+)|h")
+            if l then return l end
+        end
+    end
+    local seen = menuOf(function() onLink(page.log, linkOf("Corvin"), "", "RightButton") end)
+    T.isnil(seen.values.delete, "someone else's line, no right to delete it")
+    page.box:SetText("oops")
+    enter(page.box)
+    tick(5)
+    seen = menuOf(function() onLink(page.log, linkOf("Sunwalker"), "", "RightButton") end)
+    T.truthy(seen.values.delete, "your own line")
+    stub.Key(function() seen.pick("delete") end)
+    T.eq(#GW.Calls("DestroyMessage"), 1)
+    tick(5)
+    T.truthy(words(lastLine(page)[1]):find(COMMUNITIES_CHAT_MESSAGE_DESTROYED_BY and "" or "removed", 1, true))
+    T.falsy(words(lastLine(page)[1]):find("oops", 1, true), "its words are gone")
+    clean()
+end)
+
+T.test("chat: a new message lands on the shown channel; another channel's gets a dot on its chip", function()
+    local ns = load(chatSpec())
+    local page = chatTab(ns)
+    GW.Say(1, "Brannoc", "on my way")
+    tick(2)
+    T.truthy(words(lastLine(page)[1]):find("on my way", 1, true))
+    GW.Say(2, "Aldric", "for officers")
+    GW.Unread(GW.CLUB, 2)
+    tick(2)
+    T.falsy(words(lastLine(page)[1]):find("for officers", 1, true), "not on the guild channel")
+    T.truthy(page.chips.byId[2].dot:IsShown(), "the officer chip says it has something new")
+    stub.Key(function() page.chips.byId[2]:Click() end)
+    tick(5)
+    T.falsy(page.chips.byId[2].dot:IsShown(), "read")
+    clean()
+end)
+
+T.test("chat: under chat lockdown lines still draw, nothing is compared, and sending says why it waits", function()
+    local ns = load(chatSpec())
+    local page = chatTab(ns)
+    stub.SetRestriction("Chat", true)
+    GW.Say(1, "Brannoc", "in the raid")
+    tick(2)
+    local l = lastLine(page)[1]
+    T.truthy(issecretvalue(l) or tostring(l):find("in the raid", 1, true), "drawn as given")
+    page.box:SetText("hello")
+    enter(page.box)
+    T.eq(#GW.Calls("SendMessage"), 0)
+    T.eq(page.box:GetText(), "hello", "the words stay for later")
+    clean()
+end)
+
+T.test("chat: the Chat tab is off with the game's reason when the account is muted or chat is switched off", function()
+    local ns = load(chatSpec({ muted = true }))
+    local f = open(ns)
+    local chatTabButton
+    for _, b in ipairs(f.tabs) do if b.id == "chat" then chatTabButton = b end end
+    T.truthy(chatTabButton.off)
+    T.eq(ns.Chat.Off(), ERR_PARENTAL_CONTROLS_CHAT_MUTED or "Chat is muted for this account.")
+    ns = load(chatSpec({ chatDisabled = true }))
+    f = open(ns)
+    for _, b in ipairs(f.tabs) do if b.id == "chat" then chatTabButton = b end end
+    T.truthy(chatTabButton.off)
+    ns = load(chatSpec())
+    f = open(ns)
+    for _, b in ipairs(f.tabs) do if b.id == "chat" then chatTabButton = b end end
+    T.falsy(chatTabButton.off)
+    clean()
+end)

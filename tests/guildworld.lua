@@ -335,6 +335,12 @@ local function install()
         IsCommunityFinderEnabled = function() return S().finder == true end,
         GetClubFinderDisableReason = function() return S().finderReason end,
     })
+    -- The game's chat colors for guild and officer chat (ChatTypeInfo), and its
+    -- timestamp setting (ChatFrameUtil.GetTimestampFormat: nil when off).
+    set(_G, "ChatTypeInfo", setmetatable({ GUILD = { r = 0.25, g = 1, b = 0.25 }, OFFICER = { r = 0.25, g = 0.75, b = 0.25 },
+        CHANNEL = { r = 1, g = 0.75, b = 0.75 } }, { __index = rawget(_G, "ChatTypeInfo") }))
+    set(_G, "ChatFrameUtil", setmetatable({ GetTimestampFormat = function() return S().timestamps ~= false and "%H:%M " or nil end },
+        { __index = rawget(_G, "ChatFrameUtil") }))
     set(_G, "IsInGuild", function() return S().inGuild end)
     set(_G, "GetGuildInfo", function(unit)
         if unit ~= "player" or not S().inGuild then return nil end
@@ -456,12 +462,15 @@ local function install()
         -- nil once read; a time while something new waits (Util.lua:200-227).
         GetStreamViewMarker = function(id, streamId)
             if not loaded("GetStreamViewMarker") then return nil end
-            for _, st in ipairs(streamsOf(id)) do if st.id == streamId and st.unread then return 1700000000 end end
+            for _, st in ipairs(streamsOf(id)) do
+                if st.id == streamId and st.marker then return st.marker end   -- the last read message's time
+                if st.id == streamId and st.unread then return 1700000000 end
+            end
             return nil
         end,
         AdvanceStreamViewMarker = function(id, streamId)
             record("AdvanceStreamViewMarker", id, streamId)
-            for _, st in ipairs(streamsOf(id)) do if st.id == streamId then st.unread = nil end end
+            for _, st in ipairs(streamsOf(id)) do if st.id == streamId then st.unread, st.marker = nil, nil end end
         end,
         GetStreamInfo = function(id, streamId)
             for _, st in ipairs(streamsOf(id)) do
@@ -532,7 +541,11 @@ local function install()
             return { canDestroyOwnMessage = p.own ~= false, canDestroyOtherMessage = p.other == true }
         end,
         IsAccountMuted = function() return S().muted == true end,
-        SetAvatarTexture = function(tex, avatarId, clubType) record("SetAvatarTexture", avatarId, clubType) end,
+        -- HasRestrictions, and blocked from addon code even out of a fight with
+        -- no restriction on (seen in game, once per community card on open).
+        SetAvatarTexture = function(tex, avatarId, clubType)
+            stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: C_Club.SetAvatarTexture()"
+        end,
         ShouldAllowClubType = function(t)
             if not loaded("ShouldAllowClubType") then return nil end
             return S().communitiesOn ~= false and t ~= Enum.ClubType.Guild
@@ -583,7 +596,7 @@ function GW.world(spec)
             rights = spec.rights or { invite = true, promote = true, demote = true, remove = true, editNote = true,
                 viewOfficer = true, editOfficer = true, motd = true, info = true, officer = true, speak = true },
             clubs = spec.clubs or {}, invitations = spec.invitations or {}, finder = spec.finder, finderReason = spec.finderReason,
-            communitiesOn = spec.communitiesOn, canChat = spec.canChat, drop = spec.drop, authRanks = spec.authRanks, chat = {}, privileges = spec.privileges, muted = spec.muted, chatDisabled = spec.chatDisabled, capacity = spec.capacity, cvars = spec.cvars or {},
+            communitiesOn = spec.communitiesOn, canChat = spec.canChat, drop = spec.drop, authRanks = spec.authRanks, chat = {}, timestamps = spec.timestamps, privileges = spec.privileges, muted = spec.muted, chatDisabled = spec.chatDisabled, capacity = spec.capacity, cvars = spec.cvars or {},
             guildStreams = spec.guildStreams or { { id = 1, name = "Guild", type = 1 }, { id = 2, name = "Officer", type = 2 } } }
         local epoch = 1700000000000000
         for streamId, list in pairs(spec.chat or {}) do

@@ -156,6 +156,7 @@ end
 -- ---------------------------------------------------------------------
 
 local INVITE_ATLAS = "communities-icon-invitemail"
+Clubs.COMMUNITY_ICON = "Interface\\Icons\\INV_Misc_GroupNeedMore"
 local QUIET_ATLAS = { join = "communities-icon-addgroupplus", find = "communities-icon-searchmagnifyingglass",
     finder = "communities-icon-searchmagnifyingglass" }
 
@@ -209,12 +210,11 @@ local function avatar(card)
             icon:SetDesaturated(true)
             DUI.Palette.Paint(icon, "SetVertexColor", Style.INK.LABEL, 1)
         else
-            icon:SetTexture(nil)
-            -- The club's own picture. HasRestrictions: drawn while the addon
-            -- restrictions are off; the last one stays meanwhile.
-            if card.avatar and not DUI.Restricted() and type(C_Club.SetAvatarTexture) == "function" then
-                DUI.SafeCall(C_Club.SetAvatarTexture, icon, card.avatar, card.clubType)
-            end
+            -- The club's own picture can't be drawn: C_Club.SetAvatarTexture is
+            -- blocked from addon code, even out of a fight (seen in game). A group
+            -- icon stands in for it.
+            icon:SetTexture(Clubs.COMMUNITY_ICON)
+            Style.CropIcon(icon)
         end
     end
 end

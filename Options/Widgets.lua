@@ -5221,7 +5221,7 @@ end
 
 -- Chips: a page's cards by name, "All" first, the visible one lit
 
-W.CHIP_HEIGHT, W.CHIP_GAP, W.CHIP_PAD = 24, 6, 11
+W.CHIP_HEIGHT, W.CHIP_GAP, W.CHIP_PAD, W.CHIP_DOT = 24, 6, 11, 7
 
 -- The standard chip (page cards here, spellbook sections): a small rounded
 -- pill whose outline eases to the accent on hover and fills with it when
@@ -5292,6 +5292,26 @@ function W.Chip(parent, text)
         local tw = b.text:GetStringWidth()
         if type(tw) ~= "number" or tw <= 0 then tw = 7 * #(b.text:GetText() or "") end
         b:SetWidth(math.floor(tw + 2 * W.CHIP_PAD + 0.5))
+    end
+    -- Something new behind this chip (a chat channel with unread lines): the
+    -- accent dot of a list line's icon, at the chip's top right.
+    function b.SetDot(on)
+        if not b.dot and not on then return end
+        if not b.dot then
+            b.dot = b:CreateTexture(nil, "OVERLAY")
+            b.dot:SetTexture(DUI.MEDIA .. "shape-circle.png")
+            b.dot:SetSize(W.CHIP_DOT, W.CHIP_DOT)
+            b.dot:SetPoint("CENTER", b, "TOPRIGHT", -4, -4)
+        end
+        Style.PaintAccent(b.dot, 1)
+        if DUI.Motion and b:IsVisible() and (b.dot:IsShown() ~= (on == true)) then
+            if on then b.dot:SetAlpha(0); b.dot:Show() end
+            DUI.Motion.Tween(b.dot, on and 0 or 1, on and 1 or 0, DUI.Motion.FAST, function(a) b.dot:SetAlpha(a) end,
+                function() if not on then b.dot:Hide() end end)
+        else
+            b.dot:SetAlpha(1)
+            b.dot:SetShown(on == true)
+        end
     end
     b:SetScript("OnEnter", function() ease(1) end)
     b:SetScript("OnLeave", function() ease(0) end)

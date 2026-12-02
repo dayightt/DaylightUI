@@ -1829,6 +1829,16 @@ function stub.MessageFrame(f)
         while #self.lines > self.maxLines do table.remove(self.lines, 1) end
         if self.scrollOffset ~= 0 then self:ScrollUp() end
     end
+    -- The mixin's BackFillMessage: an older line goes in at the top, the view
+    -- stays where it is. That a full frame takes no more is a guess (its
+    -- CircularBuffer's PushBack wasn't read).
+    function f:BackFillMessage(msg, r, g, b, ...)
+        if #self.lines >= self.maxLines then return end
+        local n = select("#", ...)
+        local extra = n > 0 and { ... } or nil
+        if extra then extra.n = n end
+        table.insert(self.lines, 1, { msg, r, g, b, timestamp = GetTime(), extra = extra })
+    end
     -- The predicate gets each entry unpacked like the mixin's UnpackageEntry:
     -- message, r, g, b, then whatever else AddMessage was given.
     function f:RemoveMessagesByPredicate(pred)
@@ -4922,7 +4932,7 @@ stub.CRAFT_FILES = { "Defaults.lua", "SkillUps.lua", "Data.lua", "Profit.lua", "
 stub.LFG_FILES = { "Defaults.lua", "Data.lua", "Rows.lua", "Browse.lua", "Listing.lua", "Who.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.MAIL_FILES = { "Defaults.lua", "Ledger.lua", "Inbox.lua", "Send.lua", "LedgerPage.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.SOCIAL_FILES = { "Defaults.lua", "Data.lua", "Detail.lua", "Friends.lua", "Allies.lua", "Requests.lua", "Raid.lua", "Window.lua", "Options.lua", "Module.lua" }
-stub.GUILD_FILES = { "Defaults.lua", "Data.lua", "Window.lua", "Clubs.lua", "Menus.lua", "Card.lua", "Roster.lua", "Options.lua", "Module.lua" }
+stub.GUILD_FILES = { "Defaults.lua", "Data.lua", "Window.lua", "Clubs.lua", "Menus.lua", "Card.lua", "Roster.lua", "Chat.lua", "Options.lua", "Module.lua" }
 stub.LEGACY_FILES = { "Defaults.lua", "Data.lua", "Progress.lua", "Challenges.lua", "Trees.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.PROCS_FILES = { "Defaults.lua", "Data.lua", "Alerts.lua", "Flares.lua", "Engine.lua", "Game.lua", "Sample.lua", "Options.lua", "Module.lua" }
 stub.MODULE_DIR = "DaylightUI_UnitFrames/"

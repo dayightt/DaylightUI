@@ -104,6 +104,9 @@ function Window.ShowTab(id, clicked)
     if not f then return end
     -- The member card belongs to the roster: another tab closes it, as the game's does.
     if id ~= "roster" and ns.Roster and ns.Roster.Clear then ns.Roster.Clear() end
+    -- The page going away lets go of what it holds (chat lets go of its channel).
+    local was = Window.page and pageOf(Window.page)
+    if was and Window.page ~= id and was.Leave then was.Leave() end
     Window.page = id
     if ns.module and ns.module.db then ns.module.db.tab = id end
     Win.PickTab(f, id)
@@ -112,10 +115,31 @@ function Window.ShowTab(id, clicked)
     if clicked and P.Clicked then P.Clicked() end
 end
 
+-- The Chat tab is off, with the game's reason on hover, when the account can't chat.
+function Window.ChatTab()
+    local f = Window.frame
+    if not (f and f.tabs and ns.Chat) then return end
+    for _, b in ipairs(f.tabs) do
+        if b.id == "chat" then
+            local why = ns.Chat.Off()
+            b.SetOff(why ~= nil)
+            b.offWhy = why
+            if not b.offTip then
+                b.offTip = true
+                b:HookScript("OnEnter", function(self)
+                    if self.offWhy then DUI.Widgets.Tooltip(self, self.offWhy) end
+                end)
+                b:HookScript("OnLeave", function() DUI.Widgets.HideTooltip() end)
+            end
+        end
+    end
+end
+
 -- Repaint once, next frame (the client sends roster events in bursts).
 function Window.Refresh()
     if not (Window.frame and Win.IsOpen(Window.frame)) then return end
     Window.Header()
+    Window.ChatTab()
     if ns.Clubs and ns.Clubs.Fill then ns.Clubs.Fill() end
     local P = pageOf(Window.frame.current)
     if P.Render then P.Render(true) end
@@ -138,6 +162,8 @@ function Window.Open()
     local f = Window.frame
     if not f then return end
     Window.page = Window.page or ns.Setting("tab") or "roster"
+    Window.ChatTab()
+    if Window.page == "chat" and ns.Chat and ns.Chat.Off() then Window.page = "roster" end
     ns.Data.Watch(true)
     ns.Data.Request()
     Window.Header()
@@ -164,6 +190,8 @@ end
 function Window.Close()
     local f = Window.frame
     if not f then return end
+    local P = Window.page and pageOf(Window.page)
+    if P and P.Leave then P.Leave() end
     shut(f)
     local g = Window.Game()
     if g and g:IsShown() then HideUIPanel(g) end
