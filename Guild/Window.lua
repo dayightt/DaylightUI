@@ -28,6 +28,7 @@ Window.RAIL = 156
 Window.MIN_H = 460
 Window.ICON = "Interface\\Icons\\INV_Shirt_GuildTabard_01"
 Window.PAGES = { "roster", "chat", "news", "info" }
+Window.GEAR_ICON = "ui-options.png"
 
 function ns.Setting(key) return ns.module and ns.module.db and ns.module.db[key] end
 
@@ -161,9 +162,73 @@ local function motdHeight(m)
     return math.floor(h + 2 * Window.MOTD_PAD_Y + 0.5)
 end
 
--- The pages sit under the header, and under the MOTD line while it shows.
+-- The pages sit under the header, and under the rename and MOTD lines while
+-- they show.
 local function placeHost(f, room)
-    f.host:SetPoint("TOPLEFT", f, "TOPLEFT", Window.RAIL, -Win.HEADER - 1 - room)
+    f.host:SetPoint("TOPLEFT", f, "TOPLEFT", Window.RAIL, -Win.HEADER - 1 - room - Window.AlertRoom())
+end
+
+-- The forced rename: the server asked for a new guild name. The game's window has
+-- the page for it (GuildNameChangeFrame, shown to the leader, and to officers
+-- when Discord is on: CommunitiesFrame.lua:911-916), so this line is a hand-over
+-- to it. The game's text in the warning color.
+Window.renameRequired = nil
+function Window.RenameShown()
+    if not ns.Data.Club() then return false end
+    local need = Window.renameRequired
+    if need == nil then need = type(GetGuildRenameRequired) == "function" and GetGuildRenameRequired() == true end
+    if not need then return false end
+    local rights = ns.Data.Rights()
+    local discord = type(C_Discord) == "table" and type(C_Discord.IsEnabled) == "function" and C_Discord.IsEnabled() == true
+    return rights.leader or (discord and rights.officer) or false
+end
+
+function Window.AlertRoom()
+    local a = Window.frame and Window.frame.alert
+    if not (a and a:IsShown()) then return 0 end
+    return Window.MOTD_GAP + a:GetHeight()
+end
+
+local function makeAlert(f)
+    local a = CreateFrame("Button", nil, f)
+    a:SetPoint("TOPLEFT", f, "TOPLEFT", Window.RAIL + Win.Parts.EDGE, -Win.HEADER - 1 - Window.MOTD_GAP)
+    a:SetPoint("TOPRIGHT", f, "TOPRIGHT", -Win.Parts.EDGE, -Win.HEADER - 1 - Window.MOTD_GAP)
+    a:SetHeight(Style.SIZE.body + 3 + 2 * Window.MOTD_PAD_Y)
+    a.back = a:CreateTexture(nil, "BACKGROUND")
+    a.back:SetAllPoints(a)
+    a.back:SetColorTexture(1, 1, 1, 0.03)
+    a.edge = a:CreateTexture(nil, "BORDER")
+    a.edge:SetPoint("TOPLEFT", a, "TOPLEFT", 0, 0)
+    a.edge:SetPoint("BOTTOMLEFT", a, "BOTTOMLEFT", 0, 0)
+    a.edge:SetWidth(Window.MOTD_EDGE)
+    a.edge:SetTexture(Win.Parts.WHITE)
+    a.text = Style.Text(a, Style.SIZE.body, "LEFT")
+    a.text:SetPoint("LEFT", a, "LEFT", Window.MOTD_PAD_X, 0)
+    a.text:SetPoint("RIGHT", a, "RIGHT", -Window.MOTD_PAD_X, 0)
+    a.text:SetWordWrap(false)
+    a.text:SetText(GUILD_NAME_ALERT or L["Your guild needs a new name."])
+    a:Hide()
+    Window.Handing(a, ns.Clubs.LendOn(ns.Data.ClubId()),
+        function(b) DUI.Widgets.Tooltip(b, L["Opens the game's own guild window, to rename the guild there."]) end,
+        function() DUI.Widgets.HideTooltip() end)
+    return a
+end
+
+function Window.Alert()
+    local f = Window.frame
+    if not f then return end
+    local a = f.alert
+    local on = Window.RenameShown()
+    if on then
+        local warn = Style.INK.WARN
+        DUI.Palette.Paint(a.edge, "SetVertexColor", warn, 1)
+        DUI.Palette.Paint(a.text, "SetTextColor", warn, 1)
+        Window.Handing(a, ns.Clubs.LendOn(ns.Data.ClubId()), a.handEnter, a.handLeave)
+    end
+    a:SetShown(on)
+    -- The MOTD line sits under it.
+    f.motd:SetPoint("TOPLEFT", f, "TOPLEFT", Window.RAIL + Win.Parts.EDGE, -Win.HEADER - 1 - Window.MOTD_GAP - Window.AlertRoom())
+    f.motd:SetPoint("TOPRIGHT", f, "TOPRIGHT", -Win.Parts.EDGE, -Win.HEADER - 1 - Window.MOTD_GAP - Window.AlertRoom())
 end
 
 local function makeMotd(f)
@@ -217,6 +282,7 @@ function Window.Motd(animate)
     local page = Window.page or f.current
     if page == "info" and text and text ~= "" then Window.MotdSeen() end
     local show = ns.Data.Club() ~= nil and type(text) == "string" and text ~= "" and page ~= "info"
+    Window.Alert()
     if not show then
         m:Hide()
         placeHost(f, 0)
@@ -487,6 +553,7 @@ function Window.Build(mod)
     -- The pages sit right of the left column.
     f.host:SetPoint("TOPLEFT", f, "TOPLEFT", Window.RAIL, -Win.HEADER - 1)
     f.motd = makeMotd(f)
+    f.alert = makeAlert(f)
     f.emblem = f:CreateTexture(nil, "ARTWORK", nil, 1)
     f.emblem:SetAllPoints(f.portrait)
     Window.spot = Win.Spot(f, function() return ns.module and ns.module.db end, place)
@@ -503,6 +570,8 @@ function Window.Build(mod)
             function(b) DUI.Widgets.Tooltip(b, DUI.L["Use the game's own window"]) end,
             function() DUI.Widgets.HideTooltip() end)
     end
+    -- The gear: the guild's menu, as its card's right-click, plus Chat settings.
+    f.gear = Win.HeaderIcon(f, Window.GEAR_ICON, OPTIONS or L["Options"], function(b) ns.Menus.Club(b or f.gear, true) end)
     Win.Tabs(f, { { id = "roster", text = L["Roster"] }, { id = "chat", text = CHAT or L["Chat"] },
         { id = "news", text = L["News"] }, { id = "info", text = INFO or L["Info"] } },
         function(id) Window.ShowTab(id, true) end)
@@ -516,6 +585,14 @@ function Window.Build(mod)
     local refresh = Win.Soon(function() return Window.frame end, Window.Refresh)
     DUI.On("GuildRoster", refresh)
     DUI.On("GuildMotd", function() if Win.IsOpen(f) then Window.Motd() end end)
+    DUI.RegisterEvent("GUILD_RENAME_REQUIRED", function(_, need)
+        Window.renameRequired = need == true
+        if Win.IsOpen(f) then Window.Motd() end
+    end)
+    DUI.RegisterEvent("REQUIRED_GUILD_RENAME_RESULT", function()
+        Window.renameRequired = nil   -- ask the game again
+        if Win.IsOpen(f) then Window.Motd() end
+    end)
     -- New guild lines, or lines read elsewhere: the Chat tab's count.
     local count = Win.Soon(function() return Window.frame end, Window.ChatTab)
     DUI.RegisterEvent("CLUB_MESSAGE_ADDED", count)

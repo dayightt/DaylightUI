@@ -744,7 +744,8 @@ function Roster.Footer()
     end
     local control
     if rights.leader or rights.officer then
-        list[#list + 1] = { text = GUILD_CONTROL_BUTTON_TEXT or L["Guild Control"],
+        -- Off in a fight: the game's window can't be shown then.
+        list[#list + 1] = { text = GUILD_CONTROL_BUTTON_TEXT or L["Guild Control"], off = InCombatLockdown(),
             tip = function()
                 DUI.Tips.Text(L["Opens the game's own guild window, where Guild Control is."])
                 if InCombatLockdown() then DUI.Tips.Text(L["Not in a fight."], Style.INK.BAD) end
@@ -827,6 +828,10 @@ function Roster.Build(page)
     page.empty:SetPoint("CENTER", page.table.view, "CENTER", 0, 0)
     page.empty:Hide()
     if ns.Card and ns.Card.Build then ns.Card.Build(page) end
+    -- Guild Control goes off and on with the fight.
+    local foot = function() if page:IsVisible() then Roster.Footer() end end
+    DUI.RegisterEvent("PLAYER_REGEN_DISABLED", foot)
+    DUI.RegisterEvent("PLAYER_REGEN_ENABLED", foot)
     -- The roster as it is now becomes "last looked" when the window closes.
     DUI.On("GuildClosed", Roster.Remember)
     return page

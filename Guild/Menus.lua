@@ -129,11 +129,25 @@ function Menus.Member(r, owner, extra)
     end, nil, { atCursor = true, titles = titles, whisper = Menus.Reachable(r) and { whisper = { name = r.name } } or nil })
 end
 
-function Menus.Club(owner)
+-- The game's Social settings, where its chat options are (the game's Chat tab
+-- opens them on Shift-click, CommunitiesTabs.lua:11-20). The call underneath is
+-- restricted: from a click, out of a fight.
+function Menus.ChatSettings()
+    if InCombatLockdown() then return end
+    local S = type(Settings) == "table" and Settings or nil
+    if S and S.SOCIAL_CATEGORY_ID and type(S.OpenToCategory) == "function" then
+        DUI.SafeCall(S.OpenToCategory, S.SOCIAL_CATEGORY_ID)
+    end
+end
+
+-- The guild card's right-click; gear = true for the header's gear, which adds
+-- Chat settings and opens under it rather than at the mouse.
+function Menus.Club(owner, gear)
     local club = ns.Data.Club()
     if not club then return end
     local rights = ns.Data.Rights()
     local keys, values = { "title" }, { title = club.name or GUILD or L["Guild"] }
+    local hints
     local function add(key, text) keys[#keys + 1] = key; values[key] = text end
     add("clear", COMMUNITIES_LIST_DROP_DOWN_CLEAR_UNREAD_NOTIFICATIONS or L["Clear unread"])
     if rights.invite then add("invite", COMMUNITIES_LIST_DROP_DOWN_INVITE or L["Invite"]) end
@@ -145,6 +159,14 @@ function Menus.Club(owner)
         add("recruit", GUILD_RECRUITMENT or L["Guild Recruitment"])
     end
     add("notify", COMMUNITIES_LIST_DROP_DOWN_COMMUNITIES_NOTIFICATION_SETTINGS or L["Notification settings"])
+    if gear and type(Settings) == "table" and Settings.SOCIAL_CATEGORY_ID then
+        if InCombatLockdown() then
+            add("chat", L["Chat settings: not in a fight"])
+            hints = { chat = true }
+        else
+            add("chat", COMMUNITIES_ADD_TO_CHAT_DROP_DOWN_CHAT_SETTINGS or L["Chat settings"])
+        end
+    end
     local me = club.id and call(C_Club, "GetMemberInfoForSelf", club.id)
     if type(me) == "table" and me.isSelf == true and not rights.leader then add("leave", GUILD_LEAVE or L["Leave guild"]) end
     local lend = ns.Clubs.LendOn(club.id)
@@ -152,11 +174,12 @@ function Menus.Club(owner)
     DUI.Widgets.OpenMenu(owner, keys, values, nil, function(key)
         if key == "clear" then Menus.ClearUnread(club.id)
         elseif key == "invite" then Menus.Invite()
+        elseif key == "chat" then Menus.ChatSettings()
         elseif key == "leave" then Menus.Leave() end
         -- The game's windows open only through the hand-over button (out of
         -- combat): a plain click on those rows can't open them.
     end, nil, {
-        atCursor = true, titles = { title = true },
+        atCursor = not gear, titles = { title = true }, hints = hints,
         over = function(row, key)
             if key and Menus.HAND[key] then
                 ns.Window.Handing(row, lend, function(r) lit(r, true) end, function(r) lit(r, false) end)

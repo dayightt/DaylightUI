@@ -174,6 +174,12 @@ function GW.Presence(name, presence)
     stub.FireEvent("CLUB_MEMBER_PRESENCE_UPDATED", GW.CLUB, m.id, GW.PRESENCE[presence])
 end
 
+-- The server asks for a new guild name (or says it's done).
+function GW.RenameRequired(on)
+    S().renameRequired = on == true
+    stub.FireEvent("GUILD_RENAME_REQUIRED", on == true)
+end
+
 -- The server's answer to a roster request.
 function GW.Roster() stub.FireEvent("GUILD_ROSTER_UPDATE", false) end
 
@@ -370,6 +376,18 @@ local function install()
     set(_G, "CanEditMOTD", rights("motd"))
     set(_G, "CanEditGuildInfo", rights("info"))
     set(_G, "CanReplaceGuildMaster", rights("impeach"))
+    -- The forced rename (CommunitiesFrame.lua:168, GUILD_RENAME_REQUIRED at :298).
+    set(_G, "GetGuildRenameRequired", function() return S().inGuild and S().renameRequired == true end)
+    -- The game's Social settings: Settings.OpenToCategory calls
+    -- C_SettingsUtil.OpenSettingsPanel (Blizzard_Settings.lua:144), flagged
+    -- HasRestrictions. From a click it opens; in a fight it's refused like GetMOTD
+    -- (a guess: in-game check).
+    set(_G, "C_SettingsUtil", { OpenSettingsPanel = function(id)
+        if InCombatLockdown() then stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: C_SettingsUtil.OpenSettingsPanel() (fight)"; return end
+        if not stub.HardwareOnly("C_SettingsUtil.OpenSettingsPanel()") then return end
+        record("OpenSettings", id)
+    end })
+    set(_G, "Settings", { SOCIAL_CATEGORY_ID = 7, OpenToCategory = function(id, el) C_SettingsUtil.OpenSettingsPanel(id, el) end })
     -- The guild log (GuildInfo.lua's CommunitiesGuildLogFrame_Update): the server
     -- sends it a moment after QueryGuildEventLog; index 1 is the oldest. Each
     -- entry: type, player1, player2, rank, then years, months, days, hours ago.
@@ -694,7 +712,7 @@ function GW.world(spec)
             guildName = spec.guildName or "Lanterns of the Vale", ready = spec.ready, loaded = spec.loaded,
             rights = spec.rights or { invite = true, promote = true, demote = true, remove = true, editNote = true,
                 viewOfficer = true, editOfficer = true, motd = true, info = true, officer = true, speak = true },
-            clubs = spec.clubs or {}, invitations = spec.invitations or {}, finder = spec.finder, finderReason = spec.finderReason,
+            clubs = spec.clubs or {}, invitations = spec.invitations or {}, finder = spec.finder, finderReason = spec.finderReason, renameRequired = spec.renameRequired,
             communitiesOn = spec.communitiesOn, canChat = spec.canChat, drop = spec.drop, authRanks = spec.authRanks, chat = {}, motd = spec.motd or "", info = spec.info or "", log = spec.log or {}, news = spec.news or {},
             newsFilters = spec.newsFilters or {}, guildAchievements = spec.guildAchievements, encounterNews = spec.encounterNews, timestamps = spec.timestamps, privileges = spec.privileges, muted = spec.muted, chatDisabled = spec.chatDisabled, capacity = spec.capacity, cvars = spec.cvars or {},
             guildStreams = spec.guildStreams or { { id = 1, name = "Guild", type = 1 }, { id = 2, name = "Officer", type = 2 } } }

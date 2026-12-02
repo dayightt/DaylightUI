@@ -2029,3 +2029,65 @@ T.test("roster: your own row carries the you tag", function()
     T.falsy(rowOf(ns, "Aldric").you:IsShown())
     clean()
 end)
+
+-- The gear, and what stays the game's
+
+T.test("window: the gear: Clear unread, Notification settings, Chat settings, Guild Recruitment, Leave guild", function()
+    local ns = load(clubsSpec({ communities = true, finder = true }))
+    local f = open(ns)
+    T.truthy(f.gear and f.gear:IsShown(), "a gear left of the swap icon")
+    local m = menuOf(function() f.gear:Click() end)
+    T.eq(table.concat(m.keys, ","), "title,clear,invite,recruit,notify,chat,leave")
+    T.truthy(m.opts and m.opts.over, "Notification settings and Recruitment hand over")
+    stub.Key(function() m.pick("chat") end)
+    T.eq(GW.Calls("OpenSettings")[1][1], Settings.SOCIAL_CATEGORY_ID, "the game's Social settings")
+    -- In a fight the game's settings can't be opened from Daylight UI's code:
+    -- the row says so instead.
+    stub.EnterCombat()
+    m = menuOf(function() f.gear:Click() end)
+    T.truthy(m.opts.hints and m.opts.hints.chat, "Chat settings is a quiet line in a fight")
+    stub.LeaveCombat()
+    T.eq(#GW.Calls("AddonLoad"), 0)
+    clean()
+end)
+
+T.test("roster: Guild Control is off in a fight, with a line saying why", function()
+    local ns = load(showOffline())
+    open(ns)
+    local gc = ns.Roster.page.footer.buttons[2]
+    T.falsy(gc.spec.off)
+    stub.EnterCombat()
+    tick(5)
+    gc = ns.Roster.page.footer.buttons[2]
+    T.truthy(gc.spec.off, "off in a fight")
+    stub.LeaveCombat()
+    tick(5)
+    gc = ns.Roster.page.footer.buttons[2]
+    T.falsy(gc.spec.off, "back after it")
+    for _, c in ipairs(GW.Calls("ToggleGuildFrame")) do T.eq(c[1], "game", "only the player's key opens the game's window") end
+    T.eq(#GW.Calls("AddonLoad"), 0)
+    clean()
+end)
+
+T.test("window: the forced-rename warning line lends the game's window, for those who may rename", function()
+    local mem = GW.Members()
+    mem[1].rank, mem[2].rank = 1, 2
+    local ns = load(showOffline({ renameRequired = true, members = mem }))
+    local f = open(ns)
+    T.truthy(f.alert:IsShown(), "the warning line")
+    T.eq(f.alert.text:GetText(), GUILD_NAME_ALERT or "Your guild needs a new name.")
+    handOver(f.alert)
+    tick(10)
+    T.eq(GW.Calls("GameOnShow")[1][1], "game", "the game's own window, on its rename page")
+    -- Renamed: the line goes.
+    ns = load(showOffline({ renameRequired = true, members = mem }))
+    f = open(ns)
+    GW.RenameRequired(false)
+    tick(5)
+    T.falsy(f.alert:IsShown())
+    -- A plain member can't rename: no line (the game shows them no page either).
+    ns = load(showOffline({ renameRequired = true, rights = {} }))
+    f = open(ns)
+    T.falsy(f.alert:IsShown())
+    clean()
+end)
