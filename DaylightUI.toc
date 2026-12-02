@@ -207,6 +207,8 @@ Social\Raid.lua
 Social\Window.lua
 Social\Options.lua
 Social\Module.lua
+Guild\Defaults.lua
+Guild\Data.lua
 Legacy\Defaults.lua
 Legacy\Data.lua
 Legacy\Progress.lua
