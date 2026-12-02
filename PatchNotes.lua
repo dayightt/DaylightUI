@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", new = {
+        { "Plugins", "Each window skin a plugin adds has its own switch under Game window skins > Other addons, and plugins can put marks on quest titles in the tracker" },
+    } },
     { version = "2.5.6", date = "2026-12-01", summary = "Plugins can now restyle Daylight UI, Shift shows one item's vendor price, two new nameplate options, and lots of fixes.", new = {
         { "Tooltip", "Hold Shift over a stack to see what one of them sells for at a vendor" },
         { "Nameplates", "Enemy players' names can show in the game's pure red, and health bars can fill from the right (thanks tr1age)" },

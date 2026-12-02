@@ -55,12 +55,12 @@ wrong" below).
 
 ```lua
 local API = DaylightUI.API
-print(API.major, API.minor)   -- 1, 18
+print(API.major, API.minor)   -- 1, 22
 ```
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -618,13 +618,29 @@ local me = API.For("MyAddon")
 
 | Call | What it does |
 |---|---|
-| `me.RegisterMover(frame, key, label, default)` | Your frame gets a handle in `/dui unlock`, with grid snap and magnets, and its spot is saved in the player's profile. `default = { "CENTER", UIParent, "CENTER", 0, 0 }`. `true` once registered, `false` when refused (a key used twice, a missing frame). |
+| `me.RegisterMover(frame, key, label, default, opts)` | Your frame gets a handle in `/dui unlock`, with grid snap and magnets, and its spot is saved in the player's profile. `default = { "CENTER", UIParent, "CENTER", 0, 0 }`. `true` once registered, `false` when refused (a key used twice, a missing frame). Since 1.22, `opts = { page, setting, scope }` gives the handle a settings button, as Daylight UI's own have (below). |
 | `me.RegisterFade({ key, frames = function() return { f } end, scope, path })` | Your frames follow Daylight UI's fade (out of a fight, mouseover, and so on). `scope`/`path` = where your fade choices sit in your settings, a table `{ mode = "never"|"ooc"|"combat"|"always", alpha, mouseover, delay }`; left out, the usual defaults. `true` once registered, `false` when refused. |
 | `me.RegisterTestPart(key, label, available)` | A part that `/dui test` shows. Check it with `DaylightUI.TestPartShown("plugin.MyAddon." .. key)`. |
 | `me.RegisterCommand(word, fn, help)` | `/dui <word>` runs `fn(rest)`. `false` when the word is taken. |
 | `me.RegisterSkin(addon, fn)` | Dresses another addon's window when that addon loads (below). |
 | `me.AddOptionsGroup(pageId, group, after)` | Your settings on one of Daylight UI's pages (below). |
 | `me.On(event, fn)` | `API.On` with your name filled in. |
+
+### A settings button on your mover (1.22)
+
+```lua
+me.RegisterMover(MyFrame, "frame", "My Frame", { "CENTER", UIParent, "CENTER", 0, 120 },
+    { page = "MyAddon.main", setting = "size" })
+```
+
+The handle's settings button then leaves unlock mode and opens the options window on `page`, scrolled
+to the `setting` row and flashing it, as the handles of Daylight UI's own frames do. `page` is a page
+id: one of your module's pages (`"<Module>.<id>"`), or a Daylight UI page you added a group to with
+`me.AddOptionsGroup` (`"UnitFrames.raid"`). `setting` is the row's `key` (leave it out to just open
+the page). A row of yours on a Daylight UI page is found in your own settings, never mixed up with a
+Daylight UI row of the same key; give `scope` when that row saves in a module of yours with another
+name than your plugin. While the page isn't there (its module off), the handle has no settings
+button. A bad `opts` refuses the mover with one line in chat.
 
 ### Cooldown groups that follow your mover
 
@@ -657,6 +673,11 @@ end)
 `fn` runs once `SomeAddon` has loaded; return `false` to be asked again as more addons load. Returns
 `false` when the player has Daylight UI's Skins module turned off. An error in `fn` names your addon
 once in chat and stops that skin.
+
+Since 1.22 each skin also gets a switch of its own for the player, under Extras > Game window skins >
+Other addons, beside the skins Daylight UI ships, named after the addon it dresses. It's on unless the
+player turns it off (that takes a `/reload`), and while it's off your `fn` never runs. It shows only
+while that addon is installed.
 
 What `Kit` offers for the game's own templates:
 
@@ -728,7 +749,7 @@ me.AddOptionsGroup("UnitFrames.raid", {
 The group shows on the page with "From My Addon" after its name. Rows with a `key` save in your
 module's settings (`API.GetSetting("MyAddon", "showHots")`), in the player's profile. Row types:
 `toggle`, `slider` (`min`, `max`, `step`), `dropdown` (`values = { key = "Shown word" }`), `color`
-(`{ r, g, b }`), `button` (`func`), `text`. `disabled` and `hidden` take a function of `get`. A row
+(`{ r, g, b }`), `button` (`func`), `text`, and since 1.22 `custom` (below). `disabled` and `hidden` take a function of `get`. A row
 that isn't right is left out with one line in chat; it can't break the page.
 
 Every row:
@@ -745,6 +766,22 @@ Every row:
 | `values` | Dropdowns: `{ key = "Shown word" }`. |
 | `func` | Buttons: runs on a click. |
 | `reload = true` | The change takes a `/reload`: the page says so. |
+| `build`, `update`, `height` | `custom` rows (1.22), below. |
+
+**Custom rows (1.22).** For anything the other types can't show (a list of spells, an editor, a
+preview of your own), a `custom` row hands you the row to draw in, the card's full width:
+
+```lua
+{ type = "custom", label = "Tracked spells",                  -- the label is only for errors
+  build = function(row) MyAddon:BuildList(row) end,           -- once, when the page is first built
+  update = function(row) MyAddon:FillList(row) end,           -- each time the page refreshes
+  height = function(row) return 24 * #MyAddon.spells + 8 end } -- its height; one row's when left out
+```
+
+Draw with `API.Text`, `API.Button`, `API.Switch`, `API.Input` and the rest so it looks like the page
+around it. A card holding a custom row spans every column. Your functions run under your addon's
+name: an error is said once and leaves the row empty, and the rest of the page keeps working. Search
+finds the page and its other rows, never what you draw yourself.
 
 A font picker, each font shown in itself (the one Daylight UI's own pages use): `API.FontRow(key,
 label, desc)` returns the row. Its value is a font's key, `"general"` = the player's font (use that
@@ -773,6 +810,13 @@ options = { pages = {
 
 Each page is in your plugin's section of the options window; its id on the page list is
 `"<Module>.<id>"` (`"MyAddon.main"`), which `AddOptionsGroup` takes too.
+
+**A live sample above your page (1.22),** like the one over Daylight UI's frame pages: give the page
+`sample = function(parent) ... end`, returning `{ frame, Refresh }`. `frame` is a frame you made on
+`parent`; `Refresh(width, room)` draws it `width` wide, at most `room` high, and returns the height it
+used (0 hides the strip). It's made once, the first time the page shows, and `Refresh` runs each time
+the page lays out, so a change to a setting shows in it at once. `hint` (a short line under it) is
+optional. An error in either is said once and the page shows no sample.
 
 Page ids: `"appearance"` (General), and `"<Module>.<page>"` for a module's pages, such as
 `"UnitFrames.party"`, `"UnitFrames.raid"`. `after` = the label of a group on that page to follow.
@@ -1301,6 +1345,43 @@ just above Stop tracking and Abandon. `quest` has `questID`, `title`, `level`, `
 `label` function returning nothing does too. The menu is asked fresh each time it opens.
 `me.RemoveQuestMenu(key)` takes the row away. An error in your functions leaves your row out and
 the rest of the menu keeps working.
+
+## Quest title slots (1.22)
+
+```lua
+local marks = {}
+me.AddQuestSlot("voiced", {
+    width = 16,                                                          -- 0 to 64 pixels
+    show = function(quest) return MyAddon:HasVoice(quest.questID) end,   -- optional
+    draw = function(slot, quest)
+        local b = marks[slot]
+        if not b then
+            b = API.IconButton(slot, "ui-play.png", "Play", function() MyAddon:Play(b.questID) end, 16)
+            b:SetPoint("CENTER")
+            marks[slot] = b
+        end
+        b.questID = quest.questID
+    end,
+})
+```
+
+Room of your own at the right end of each quest's title in the quest tracker, the way other addons
+put icons on the game's tracker. The title wraps sooner by `width` (plus a 2 pixel gap) so nothing
+covers it, and `draw(slot, quest)` gets a plain frame there, `width` wide and as tall as the title's
+first line, after every layout of the tracker. `quest` has `questID`, `title`, `level`, `zone` and
+`state`, like the quest menu rows'. `show` returning `false` leaves that quest's title its full width
+and your slot hidden. Several plugins' slots sit side by side, the first added furthest right, left of
+Daylight UI's own marks (Spoken's Play button, the party count).
+
+- Slots are reused as quests come and go: make your pieces once per slot, and set everything from
+  `quest` on each call. A slot hides with its row.
+- Keep `show` and `draw` cheap: they run for every quest on every layout. An error is said once,
+  and that slot stays hidden while the tracker carries on.
+- The tracker's rows move in a fight, so put nothing secure (a cast button) on a slot.
+- `me.RefreshQuestSlots()` lays the tracker out again when your own state changes (a voice pack
+  loaded), so every `draw` runs. `me.RemoveQuestSlot(key)` takes it away and gives the titles their
+  room back. Calling `AddQuestSlot` again with the same key replaces it.
+- With the quest tracker off (or another tracker in its place) nothing runs.
 
 ## Glow styles (1.9)
 

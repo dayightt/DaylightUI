@@ -1300,9 +1300,9 @@ local function callAs(name, fn, ...)
 end
 
 -- A plugin's options row, reading and writing its key in scope.
-local function pluginRow(src, scope)
+local function pluginRow(src, scope, owner)
     local item = {}
-    for k, v in pairs(src) do item[k] = v end
+    for k, v in pairs(DUI.Options.GuardCustom(src, owner or scope)) do item[k] = v end
     item.anySize = true -- the Raid 20/40 "follows Raid 10" lock doesn't apply to these
     local function getter(key) return DUI:Get(scope, key) end
     -- Only wrapped when they're functions; anything else is left for
@@ -1312,6 +1312,9 @@ local function pluginRow(src, scope)
     if src.type ~= "button" and src.type ~= "text" and src.type ~= "custom" and not src.get and type(src.key) == "string" then
         local key, default = src.key, src.default
         item.key = nil
+        -- Found by "<scope>:<key>" for a jump (a plugin mover's settings button):
+        -- on another module's page a bare key could name that module's setting.
+        item.alsoKeys = { scope .. ":" .. key }
         item.get = function()
             local v = DUI:Get(scope, key)
             if v == nil then
@@ -1355,7 +1358,7 @@ local function placeGroup(pageId, entry)
         if type(src) ~= "table" then
             bad = L["not a table"]
         else
-            item = pluginRow(src, scope)
+            item = pluginRow(src, scope, entry.name)
             bad = DUI.Options.Validate({ item }, {}, {}, "")[1]
             if bad then bad = string.match(bad, "^%[1%]: (.*)$") or bad end
         end
@@ -1432,12 +1435,28 @@ end
 -- RegisterMover and RegisterFade return true once registered, false when
 -- rejected (bad arguments) or on error (reported under the plugin's name).
 -- Movers.Register and Fade.Register return nothing else.
-function View.RegisterMover(v, frame, key, label, default)
+-- opts (1.22): page = an options page id ("MyAddon.main", or a Daylight UI page
+-- the plugin added a group to), setting = a row's key there, scope = the
+-- settings scope that row saves in (the plugin's name by default). The handle's
+-- settings button then opens that page at that row, as Daylight UI's own do.
+function View.RegisterMover(v, frame, key, label, default, opts)
     if type(frame) ~= "table" or not str(key) then return false end
     -- The default is a SetPoint list; anything else would only fail later, when
     -- the mover places the frame.
     if type(default) == "table" and not str(default[1]) then return false end
-    return DUI.SafeCallAs(v.name, DUI.Movers.Register, frame, prefixed(v, key), label, default)
+    if opts ~= nil and (type(opts) ~= "table" or not str(opts.page)
+            or (opts.setting ~= nil and not str(opts.setting)) or (opts.scope ~= nil and not str(opts.scope))) then
+        chat(L["%s: a mover's settings need a page id, and a setting's key if any."], v.name)
+        return false
+    end
+    local full = prefixed(v, key)
+    local ok = DUI.SafeCallAs(v.name, DUI.Movers.Register, frame, full, label, default)
+    if ok and opts then
+        local setting = opts.setting
+        DUI.Movers.OPTIONS[full] = { opts.page, setting,
+            setting and ((opts.scope or v.name) .. ":" .. setting) or nil }
+    end
+    return ok
 end
 
 function View.RegisterFade(v, def)
@@ -2109,6 +2128,79 @@ function Report.QuestMenuClick(k, q)
     return false
 end
 
+-- Quest title slots (1.22): me.AddQuestSlot(key, { width, draw, show? }) keeps
+-- width pixels (0 to 64) free at the right end of each quest's title in the
+-- tracker and hands draw(slot, quest) a plain frame of that size there after
+-- every layout. show(quest) returning false leaves that quest's title its full
+-- width and the slot hidden. The tracker's own rows are not protected, so the
+-- slot moves with them in a fight; anything secure on it would be blocked.
+Report.QUEST_SLOT_MAX = 64
+local questSlots = {}
+local function questSlotsChanged() DUI.Fire("QuestSlotsChanged") end
+
+function View.AddQuestSlot(v, key, spec)
+    local w = type(spec) == "table" and spec.width
+    if not str(key) or type(w) ~= "number" or w < 0 or w > Report.QUEST_SLOT_MAX or type(spec.draw) ~= "function"
+            or (spec.show ~= nil and type(spec.show) ~= "function") then
+        chat(L["%s: a quest slot needs a key, a width from 0 to 64 and a draw function."], v.name)
+        return false
+    end
+    local full = v.name .. ":" .. key
+    local e = { key = full, width = math.floor(w + 0.5), draw = spec.draw, show = spec.show, owner = v.name }
+    local found = false
+    for i, x in ipairs(questSlots) do
+        if x.key == full then questSlots[i] = e; found = true end
+    end
+    if not found then
+        questSlots[#questSlots + 1] = e
+        Report.Count(v.name, "questslots")
+    end
+    questSlotsChanged()
+    return true
+end
+
+function View.RemoveQuestSlot(v, key)
+    local full = v.name .. ":" .. tostring(key)
+    for i, x in ipairs(questSlots) do
+        if x.key == full then
+            table.remove(questSlots, i)
+            Report.Count(v.name, "questslots", nil, -1)
+            questSlotsChanged()
+            return true
+        end
+    end
+    return false
+end
+
+-- Lays the tracker out again, so every slot's draw runs with the plugin's new state.
+function View.RefreshQuestSlots(v)
+    questSlotsChanged()
+    return true
+end
+
+-- The slots quest q shows, in the order plugins added them: a list of
+-- { key, w } (plain data, so the tracker can tell a layout changed), or nil.
+function Report.QuestSlots(q)
+    local list
+    for _, e in ipairs(questSlots) do
+        local ok, shown = true, true
+        if e.show then ok, shown = callAs(e.owner, e.show, questFacts(q)) end
+        if ok and shown ~= false then
+            list = list or {}
+            list[#list + 1] = { key = e.key, w = e.width }
+        end
+    end
+    return list
+end
+
+-- Runs a slot's draw for quest q; false when the slot is gone or draw errored.
+function Report.QuestSlotDraw(key, slot, q)
+    for _, e in ipairs(questSlots) do
+        if e.key == key then return (callAs(e.owner, e.draw, slot, questFacts(q))) end
+    end
+    return false
+end
+
 -- Tooltip lines (1.7): me.AddTooltipLines(kind, fn(lines, data)), kind
 -- "unit" (data.unit), "item" (data.link, data.itemID) or "spell"
 -- (data.spellID); 1.12 adds "world" (data.name) and "compare" (an equipped
@@ -2339,8 +2431,8 @@ end
 -- Skins another addon's window in Daylight UI's look when that addon loads: fn(Kit)
 -- runs once it's there (return false to be called again as more addons
 -- load). This is the Skins engine's third-party kind: an error in fn names
--- the addon once in chat and stops it, and the player can't turn it off
--- separately. False when the Skins module isn't present. A plugin the game
+-- the addon once in chat and stops it. The player gets a switch for it beside
+-- the built-in addon skins. False when the Skins module isn't present. A plugin the game
 -- loads before DaylightUI_Skins (name sorts first) has its skin held until
 -- Skins loads.
 local SKINS_ADDON = "DaylightUI_Skins"
@@ -2377,7 +2469,12 @@ function View.RegisterSkin(v, addon, fn)
     local key = prefixed(v, addon)
     if skinKeys[key] then return true end
     local Skins = skinsReady()
-    local def = { key = key, addon = addon, label = addon, apply = fn }
+    -- Its own switch on Extras > Window skins, under Other addons, like the
+    -- skins Daylight UI ships. Saved per profile; no dots in the key (a path).
+    local switch = ("plugin_" .. v.name .. "_" .. addon):gsub("[^%w_]", "_")
+    local def = { key = key, addon = addon, label = addon, apply = fn, switch = switch,
+        switchSpec = { addon = addon, label = addon,
+            desc = string.format(L["Its windows in Daylight UI style, dressed by %s."], v.name) } }
     if Skins then
         skinKeys[key] = true
         Skins.Register(def)

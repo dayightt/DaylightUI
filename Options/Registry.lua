@@ -219,15 +219,79 @@ end
 -- sample(parent) builds the live sample (Options/SampleStrip.lua).
 -- mod.section files the pages under another section, ordered by
 -- mod.pageOrder. Skins and the extra windows go under Extras this way.
+-- A plugin's custom row: build, update and height run under its name, so an
+-- error is reported and leaves the row empty instead of breaking the page.
+-- Returns a copy; the plugin's own table is left as it was.
+function Options.GuardCustom(item, name)
+    if type(item) ~= "table" or item.type ~= "custom" then return item end
+    local copy = {}
+    for k, v in pairs(item) do copy[k] = v end
+    local build, update, height = item.build, item.update, item.height
+    if type(build) == "function" then copy.build = function(row) DUI.SafeCallAs(name, build, row) end end
+    if type(update) == "function" then copy.update = function(row) DUI.SafeCallAs(name, update, row) end end
+    if type(height) == "function" then
+        copy.height = function(row)
+            local h
+            DUI.SafeCallAs(name, function() h = height(row) end)
+            return type(h) == "number" and h or nil
+        end
+    end
+    return copy
+end
+
+-- A plugin page's sample (the live preview at the top of the page). The strip
+-- needs frame, Refresh(width, room) -> height and Parts(); a plugin's may give
+-- only the first two. An error, or a sample without a frame, shows no strip.
+function Options.GuardSample(sample, name)
+    if type(sample) ~= "function" then return nil end
+    return function(parent)
+        local got
+        DUI.SafeCallAs(name, function() got = sample(parent) end)
+        if type(got) ~= "table" or type(got.frame) ~= "table" or type(got.Refresh) ~= "function" then
+            return { frame = CreateFrame("Frame", nil, parent), Refresh = function() return 0 end,
+                Parts = function() return {} end }
+        end
+        local s = {}
+        for k, v in pairs(got) do s[k] = v end
+        s.Refresh = function(width, room)
+            local h
+            DUI.SafeCallAs(name, function() h = got.Refresh(width, room) end)
+            return type(h) == "number" and h or 0
+        end
+        s.Parts = function()
+            if type(got.Parts) ~= "function" then return {} end
+            local list
+            DUI.SafeCallAs(name, function() list = got.Parts() end)
+            return type(list) == "table" and list or {}
+        end
+        return s
+    end
+end
+
 function Options.RegisterModule(mod)
     if mod.windowCard then return Options.AddWindowCard(mod) end
     local section = mod.section or mod.name
     if not mod.section then Options.RegisterSection(mod.name, mod.label or mod.name, mod.order or 100) end
+    local plugin = mod.pluginTitle
     for i, p in ipairs(mod.options.pages or {}) do
+        local groups, sample = p.groups, p.sample
+        if plugin then
+            sample = Options.GuardSample(sample, plugin)
+            groups = {}
+            for g, group in ipairs(p.groups or {}) do
+                local copy = {}
+                for k, v in pairs(group) do copy[k] = v end
+                copy.items = {}
+                for j, item in ipairs(type(group.items) == "table" and group.items or {}) do
+                    copy.items[j] = Options.GuardCustom(item, plugin)
+                end
+                groups[g] = copy
+            end
+        end
         Options.RegisterPage({
             id = mod.name .. "." .. tostring(p.id), section = section, label = p.label, desc = p.desc,
-            order = (mod.pageOrder or 0) + i * 10, scope = mod.name, defaults = mod.defaults or {}, groups = p.groups,
-            preview = p.preview, sample = p.sample, hidden = p.hidden, mapKey = p.mapKey, locked = p.locked,
+            order = (mod.pageOrder or 0) + i * 10, scope = mod.name, defaults = mod.defaults or {}, groups = groups,
+            preview = p.preview, sample = sample, hidden = p.hidden, mapKey = p.mapKey, locked = p.locked,
             onShow = p.onShow, hideLocked = p.hideLocked,
         })
     end

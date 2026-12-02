@@ -32,7 +32,7 @@ local L = DUI.L
 local Plugins = {}
 DUI.Plugins = Plugins
 
-DUI.API = { major = 1, minor = 21 }
+DUI.API = { major = 1, minor = 22 }
 
 Plugins.ORDER = 2000 -- plugin sections go after all built-in ones (News is 1000), under their heading
 Plugins.list, Plugins.order = {}, {}
@@ -235,6 +235,7 @@ function Plugins.ChangesLine(name)
     more(c.guides, "Adds its own setup guide.", "Adds its own setup guide.")
     more(c.baggroups, "Adds %d bag group.", "Adds %d bag groups.")
     more(c.questmenu, "Adds %d quest menu row.", "Adds %d quest menu rows.")
+    more(c.questslots, "Adds %d mark to quest titles.", "Adds %d marks to quest titles.")
     more(c.buffcats, "Adds %d buff category.", "Adds %d buff categories.")
     more(c.buffreminders, "Adds %d missing buff.", "Adds %d missing buffs.")
     more(c.aurafilters, "Adds %d aura filter.", "Adds %d aura filters.")
