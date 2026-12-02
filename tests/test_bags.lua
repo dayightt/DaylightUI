@@ -380,6 +380,29 @@ T.test("viewer: portrait header, sub line stops at the tabs, tabs on the title r
     T.truthy(f.sub:GetText():find("Saved", 1, true), "when it was saved")
 end)
 
+T.test("viewer: the key binding opens this character's saved bank and closes it again", function()
+    local ns = login()
+    T.truthy(BINDING_NAME_DAYLIGHTUI_BAGS_BANK, "named in the key bindings")
+    T.eq(BINDING_HEADER_DAYLIGHTUI, "Daylight UI", "in the Daylight UI key bindings")
+    local f = ns.Viewer.window
+    DaylightUI.BagsToggleBank()
+    stub.RunTimers()
+    T.truthy(DaylightUI.Motion.Shown(f), "open")
+    T.eq(ns.Viewer.who, DaylightUI.DB.CharKey())
+    T.eq(ns.Viewer.part, "bank")
+    DaylightUI.BagsToggleBank()
+    stub.RunTimers()
+    T.falsy(DaylightUI.Motion.Shown(f), "closed")
+    -- Bank and alts off: it stays closed and says why.
+    ns.module.db.viewer = { enabled = false }
+    for k in pairs(stub.chat) do stub.chat[k] = nil end
+    DaylightUI.BagsToggleBank()
+    stub.RunTimers()
+    T.falsy(DaylightUI.Motion.Shown(f))
+    T.truthy(stub.ChatContains("Bank and alts is off"), "says why")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Item counts in tooltips: what each character holds, from their saved bags and
 -- bank, and this character's bags as they are now.
 local function tipRows(ns, data)
