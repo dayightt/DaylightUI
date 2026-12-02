@@ -828,6 +828,43 @@ T.test("threat: in a group the ring goes orange close to pulling and the tag sho
     stub.SetGroup(false)
 end)
 
+-- A mob's threat list updates many times a second in a group fight. The same
+-- answer used to paint the ring, band, socket and border all over again.
+T.test("threat: list updates with the same answer leave the frame alone; a change or a new layout draws it", function()
+    local DUI, ns = login()
+    local f, p = ns.frames.target, ns.frames.target.portrait
+    local UF = ns.UF
+    stub.SetGroup(true)
+    onTarget(0, 86.4)
+    UF.UpdateAll(f, true)
+    stub.RunTimers()
+    local applied, real = 0, UF.ApplyThreat
+    UF.ApplyThreat = function(g, ...) if g == f then applied = applied + 1 end; return real(g, ...) end
+    stub.EnterCombat()
+    for _ = 1, 5 do stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "target"); stub.RunTimers() end
+    T.eq(applied, 0, "five updates, same level and percent")
+    onTarget(0, 86.2)
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "target"); stub.RunTimers()
+    T.eq(applied, 0, "the tag still reads 86%")
+    onTarget(0, 88)
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "target"); stub.RunTimers()
+    T.eq(applied, 1, "a new percent")
+    T.eq(f.threatTag.text:GetText(), "88%")
+    onTarget(3, 100)
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "target"); stub.RunTimers()
+    T.eq(applied, 2, "pulled: drawn")
+    settle()
+    T.rgb(p.threatBand.__vertex, UF.THREAT_COLORS.aggro, "red")
+    -- Turning the threat colors off reaches the frame at once.
+    DUI:Set("UnitFrames", "target.showThreat", false)
+    stub.LeaveCombat(); stub.RunTimers()
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "target"); stub.RunTimers()
+    T.falsy(p.threatBand:IsShown(), "threat colors off: no ring")
+    UF.ApplyThreat = real
+    stub.SetGroup(false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("threat: alone with a pet the tag and the orange step show, as in a group", function()
     local _, ns = login()
     local f, p = ns.frames.target, ns.frames.target.portrait

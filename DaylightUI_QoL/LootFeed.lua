@@ -485,7 +485,7 @@ local function fill(row)
     row.count:ClearAllPoints()
     row.count:SetPoint("LEFT", row.name, "RIGHT", 4, 0)
     row:SetWidth(math.floor(left + Feed.ICON + 2 + 8 + nameW + countW + Feed.PAD + far + 0.5))
-    Style.LayoutSlant(row)
+    Style.RelaySlant(row)
 end
 
 local function shine(row)

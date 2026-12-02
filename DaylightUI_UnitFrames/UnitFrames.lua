@@ -1932,6 +1932,7 @@ function UF.Layout(f, cfg, text, keepSize)
         if f.cost then f.cost:Hide() end
     end
     f.showThreat = cfg.showThreat ~= false
+    f.threatKept = nil   -- a new layout or setting: the threat look is drawn again
     UF.LayoutPrediction(f)
 
     f.percentText:ClearAllPoints()
@@ -3156,7 +3157,7 @@ function UF.SizeTab(f, name)
         local inner = outerRight and "LEFT" or "RIGHT"
         f.marker:SetPoint(inner, f.tab, inner, sign * (tabCut + 5) + f.markerNudge.x, f.markerNudge.y)
     end
-    if sl and sl.side then Style.LayoutSlant(f.tab) end
+    if sl and sl.side then Style.RelaySlant(f.tab) end
     if f.onTabSized then f.onTabSized(f) end
 end
 
@@ -3815,6 +3816,7 @@ end
 -- level is "aggro" or nil. flag (used instead) is a secret "is tanking"
 -- boolean, which the client's setters turn into aggro or nothing.
 function UF.ApplyThreat(f, level, flag)
+    f.threatKept = nil
     local p = f.portrait
     -- With no ring drawn (None) the frame's border or tab takes the color.
     local ring = p and p:IsShown() and not p.noRing
@@ -3991,6 +3993,18 @@ function UF.ApplyDragon(f)
     end
 end
 
+-- What the threat pass last drew on a frame. A mob's threat list updates many
+-- times a second in a group fight, and each update used to paint the ring,
+-- band and border again with the same answer. Any other paint of the threat
+-- look (a full update, your own combat state, a sample) forgets it.
+local function sameThreat(f, level, pct)
+    return f.threatKept == true and f.threatKeptLevel == level and f.threatKeptPct == pct
+end
+local function keepThreat(f, level, pct)
+    f.threatKept, f.threatKeptLevel, f.threatKeptPct = true, level, pct
+end
+function UF.ForgetThreat(f) f.threatKept = nil end
+
 function UF.UpdateThreat(f)
     if f.test then return end
     if f.spec.groupThreat then
@@ -3999,7 +4013,10 @@ function UF.UpdateThreat(f)
         -- A party member: red while anything is attacking them.
         local status = UnitThreatSituation(f.unitToken)
         if isSecret(status) then status = nil end
-        UF.ApplyThreat(f, (status == 2 or status == 3) and "aggro" or nil)
+        local level = (status == 2 or status == 3) and "aggro" or nil
+        if sameThreat(f, level, nil) then return end
+        UF.ApplyThreat(f, level)
+        keepThreat(f, level, nil)
         return
     end
     if not f.spec.threat then return end
@@ -4026,8 +4043,14 @@ function UF.UpdateThreat(f)
             level = "warn"
         end
     end
+    -- The tag shows whole percents, so that's what counts as a change.
+    local pct = grouped and scaled or nil
+    local plainPct = type(pct) == "nil" or (type(pct) == "number" and not isSecret(pct))
+    local shown = plainPct and pct and math.floor(pct + 0.5) or nil
+    if plainPct and sameThreat(f, level, shown) then return end
     UF.ApplyThreat(f, level)
-    UF.ShowThreatTag(f, grouped and scaled or nil, level)
+    UF.ShowThreatTag(f, pct, level)
+    if plainPct then keepThreat(f, level, shown) end
 end
 
 function UF.CreateStatus(f)
@@ -5516,6 +5539,7 @@ function UF.UpdateAll(f, instant)
     UF.UpdateRange(f)
     -- A new unit (a target swap): the aggro ring lands at once with no fill.
     f.threatFresh = instant
+    UF.ForgetThreat(f)
     UF.UpdateThreat(f)
     UF.UpdateCombat(f)
     f.threatFresh = nil
