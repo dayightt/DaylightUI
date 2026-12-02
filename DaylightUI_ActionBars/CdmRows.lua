@@ -643,9 +643,11 @@ local function eachSpell(id, fn)
 end
 
 -- A buff row the game hides until a fight. Its items carry nothing while hidden,
--- so the buffs it shows come from the game's list for the row: the ones shown by
--- default, and the hidden ones Daylight UI switched on. Kept until the game's
--- spell data changes.
+-- so the buffs it shows come from the game's list for the row and its layout in
+-- use: the ones shown by default and left there, and the ones the layout puts in
+-- the row, whether Daylight UI switched them on or the player did in the game's
+-- own settings. Without a readable layout, Daylight UI's own record of what it
+-- switched on stands in. Kept until the game's spell data changes.
 local ROW_OF = { BuffIconCooldownViewer = 2, BuffBarCooldownViewer = 3 }
 local HIDE_BY_DEFAULT = 2   -- Enum.CooldownSetSpellFlags.HideByDefault
 local rowSpells = {}
@@ -657,19 +659,39 @@ local function sleepRow(v, name)
     if not spells then
         spells = {}
         rowSpells[row] = spells
+        local function add(sid) spells[sid] = true end
+        local Switch, moves = ns.CdmSwitch, nil
+        if Switch and Switch.Rows then
+            local ok, got = DUI.SafeReturn(Switch.Rows)
+            if ok then moves = got end
+        end
         local on = DUI.DB.Character().cdmSwitched
         local ids = CV.GetCooldownViewerCategorySet(row, false)
         for _, id in ipairs(type(ids) == "table" and ids or {}) do
+            local to = moves and moves[id]
             local info = Data.Info(id)
             local flags = info and tonumber(info.flags) or 0
-            if bit.band(flags, HIDE_BY_DEFAULT) == 0 or (type(on) == "table" and on[id] == row) then
-                eachSpell(id, function(sid) spells[sid] = true end)
+            if to ~= nil then
+                if to == row then eachSpell(id, add) end
+            elseif bit.band(flags, HIDE_BY_DEFAULT) == 0 or (not moves and type(on) == "table" and on[id] == row) then
+                eachSpell(id, add)
             end
+        end
+        -- One the layout moved here from the other buff row.
+        for id, to in pairs(moves or {}) do
+            if to == row then eachSpell(id, add) end
         end
     end
     for sid in pairs(spells) do asleep[sid] = true end
 end
-for _, e in ipairs(Data.INFO_EVENTS) do DUI.RegisterEvent(e, function() wipe(rowSpells) end) end
+-- The layout changes too: the player moving buffs in the game's own settings, and
+-- Daylight UI switching its buffs on once the game's data is in.
+local function forgetRows() wipe(rowSpells) end
+for _, e in ipairs(Data.INFO_EVENTS) do DUI.RegisterEvent(e, forgetRows) end
+DUI.RegisterEvent("COOLDOWN_VIEWER_DATA_LOADED", forgetRows)
+if type(EventRegistry) == "table" and type(EventRegistry.RegisterCallback) == "function" then
+    DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "CooldownViewerSettings.OnDataChanged", forgetRows, rowSpells)
+end
 
 local function sleeps(ids)
     for sid in pairs(ids or {}) do

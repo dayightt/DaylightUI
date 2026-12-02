@@ -112,6 +112,24 @@ local function inUse(t, tag)
     end
 end
 
+-- Where the game's layout in use puts each spell it says something about:
+-- { [cooldown id] = row }, a hidden row (-1, -2) for one hidden by hand. Whoever
+-- put it there counts, Daylight UI or the player in the game's own settings. Nil
+-- when the layout can't be read.
+function Switch.Rows()
+    local CV = C_CooldownViewer
+    if not codec() or type(CV) ~= "table" or type(CV.GetLayoutData) ~= "function" then return nil end
+    local t = Switch.Decode(CV.GetLayoutData())
+    local tag = Switch.Tag()
+    if not t or not tag then return nil end
+    local out = {}
+    local layout = inUse(t, tag)
+    for row, ids in pairs(layout and type(layout[2]) == "table" and layout[2] or {}) do
+        for _, id in ipairs(type(ids) == "table" and ids or {}) do out[id] = row end
+    end
+    return out
+end
+
 -- A new layout for the tag, picked, named the way the game names one it makes
 -- when the default is first changed. Nil when the game's layouts are all used.
 local function make(t, tag, name)

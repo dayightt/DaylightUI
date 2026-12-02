@@ -1096,3 +1096,299 @@ T.test("cdm game: another druid's Mark of the Wild set to show only while up, in
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 end
+
+-- What a player can see of a frame: it and every frame it sits in shown, none
+-- of them see-through. A client aura button only while the client gave it an aura.
+local function onScreen(f)
+    if type(f) ~= "table" then return false end
+    if rawget(f, "__inAura") == f and not f.__auraShown then return false end
+    while f do
+        if not f:IsShown() or f:GetAlpha() <= 0 then return false end
+        f = f:GetParent()
+    end
+    return true
+end
+
+-- The client's button of a holder's container on unit with filter, as the client
+-- shows it for an aura there (the fake container doesn't match auras itself).
+local function clientButton(h, unit, filter)
+    for _, k in ipairs(h and h.containers or {}) do
+        if k.unit == unit and k.filter == filter then return k.c.__groups.a.button end
+    end
+end
+
+-- A player's shaman: Improved Stormstrike placed with Buff missing Hide, so it
+-- shows only while its proc is up, or with Buff missing Show, so it waits grayed.
+-- The game's row lists the passive talent (1223031) and its item never sees the
+-- buff the talent procs (1238931), so it reads "down" all the time: as a bar the
+-- piece was never drawn, as an icon the game's item drew it and never lit. In
+-- town, in a dungeon and in a fight.
+local STORM, IMP_STORM, IMP_STORM_BUFF = 17364, 1223031, 1238931
+for _, shape in ipairs({ "icon", "bar" }) do
+for _, missing in ipairs({ "Hide", "Show" }) do
+T.test("cdm game: Improved Stormstrike with Buff missing " .. missing .. " shows its proc (" .. shape .. ")", function()
+    stub.knownSpells = {}
+    local DUI, AB, D, R, Fx = classWorld("SHAMAN", STORM, { STORM, IMP_STORM })
+    local id = CW.ID(IMP_STORM, BUFFS)
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    if missing == "Hide" then set.pieces[id].hideMissing = true else set.pieces[id].missing = true end
+    pass(AB)
+    local function holder()
+        return shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+    end
+    local function proc(on, where)
+        local h = holder()
+        T.truthy(h, where .. ": Daylight UI's holder draws it (drawn by " .. tostring(R.DrawnBy(id)) .. ")")
+        if not h then return end
+        T.truthy(h.ids[IMP_STORM_BUFF], where .. ": watching the buff the talent procs")
+        if on then CW.Aura("player", IMP_STORM_BUFF, { duration = 15 }) else CW.Unaura("player", IMP_STORM_BUFF) end
+        local btn = clientButton(h, "player", "HELPFUL")
+        stub.AuraVisible(btn, on); stub.RunTimers(); stub.RunTimers()
+        T.eq(onScreen(btn), on, where .. (on and ": the proc is up: shown" or ": the proc ran out: gone"))
+        local game = CW.Item(id)
+        T.falsy(game and onScreen(game), where .. ": the game's item stays out of sight")
+        if not on then
+            -- Show keeps the grayed icon, or the empty bar, in its spot; Hide leaves nothing.
+            local kept = shape == "bar" and h.under or h.underBox
+            local waits = kept ~= nil and onScreen(kept) and (shape == "bar" or (h.underAlpha or 1) > 0)
+            T.eq(waits, missing == "Show", where .. ": waiting in its spot")
+        end
+    end
+    proc(true, "town")
+    proc(false, "town")
+    stub.SetRestriction("Map", true); stub.RunTimers()
+    proc(true, "dungeon")
+    proc(false, "dungeon")
+    stub.EnterCombat(); stub.FireEvent("PLAYER_REGEN_DISABLED"); stub.RunTimers()
+    proc(true, "dungeon fight")
+    proc(false, "dungeon fight")
+    stub.LeaveCombat(); stub.SetRestriction("Map", false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+end
+
+-- A player's mage: Polymorph set to Buff only, Buff missing Hide, so its bar shows
+-- the time left on the sheep. Icon or bar alike, while the sheep is your target,
+-- after you target something else, and in a fight.
+local POLY, POLY_3 = 118, 12825
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: Polymorph set to show only while up shows the sheep's time (" .. shape .. ")", function()
+    stub.knownSpells = {}
+    local DUI, AB, D, R, Fx = classWorld("MAGE", POLY, { POLY, 12824, POLY_3 })
+    local id = CW.ID(POLY, BUFFS)
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    local p = set.pieces[id]
+    p.track, p.hideMissing = "buff", true
+    T.truthy(D.SetChainValue(set, id, "collapse", false))
+    pass(AB)
+    local h = shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+    T.truthy(h, "Daylight UI's holder draws it (drawn by " .. tostring(R.DrawnBy(id)) .. ")")
+    stub.EnterCombat(); stub.FireEvent("PLAYER_REGEN_DISABLED"); stub.RunTimers()
+    CW.Aura("target", POLY_3, { harmful = true, duration = 40 })
+    local btn = clientButton(h, "target", "HARMFUL|PLAYER")
+    T.truthy(btn, "watching your debuffs on the target")
+    stub.AuraVisible(btn, true); stub.RunTimers(); stub.RunTimers()
+    T.truthy(onScreen(btn), "the sheep is your target: its time shows")
+    T.truthy(onScreen(pieceFrame(id)), "in its spot")
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+-- A player's priest: Prayer of Mending placed as an icon showed no cooldown while
+-- the action bar showed it at 9 s. Daylight UI draws this spell itself (its buff
+-- holds a count), and its icon kept timing whatever rank the game's row named when
+-- the icon was made. Here the row names rank 2 at first; rank 3 is trained, the
+-- row moves to it, and rank 3 is what the bars cast. As set out of the box and
+-- with What it shows on Cooldown, as an icon and as a bar.
+local POM, POM_2, POM_3 = 401859, 1240826, 1240827
+for _, shape in ipairs({ "icon", "bar" }) do
+for _, track in ipairs({ "default", "cooldown" }) do
+T.test("cdm game: Prayer of Mending times the rank you cast after training it (" .. shape .. ", " .. track .. ")", function()
+    stub.neverSecretAuras = {}
+    stub.knownSpells = {}
+    local opts = { with = POM, known = { POM, POM_2 }, showAll = true, info = {} }
+    local DUI = stub.Load({ actionbars = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "PRIEST", friend = true },
+                        target = { name = "Boar", reaction = 2 } })
+        for _, s in ipairs(opts.known) do stub.knownSpells[s] = true end
+        CW.Install(opts)
+    end })
+    stub.RunTimers()
+    DUI.DB.General().motion = false
+    local AB = stub.actionbars
+    local D = AB.CdmData
+    local id = CW.ID(POM, ESSENTIAL)
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    if track == "cooldown" then set.pieces[id].track = "cooldown" end
+    pass(AB)
+    T.eq(AB.CdmData.Info(id).spellID, POM_2, "the row names the rank you know")
+    -- Trained: the row now names rank 3, the one the bars cast.
+    stub.knownSpells[POM_3] = true
+    opts.info[id] = { spellID = POM_3 }
+    stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", POM_3)
+    stub.FireEvent("SPELLS_CHANGED")
+    pass(AB)
+    local asked = {}
+    C_Spell.GetSpellCooldownDuration = function(s)
+        asked[s] = true
+        return CW.cooldowns[s] and { s = s } or nil
+    end
+    CW.Cooldown(POM_3, 10)
+    stub.RunTimers()
+    local f = shape == "bar" and (AB.CdmBars.CooldownFrame(id) or AB.CdmBars.AuraFrame(id)) or AB.CdmOwn.Frame(id)
+    T.truthy(f, "Daylight UI draws it (drawn by " .. tostring(AB.CdmRows.DrawnBy(id)) .. ")")
+    if not f then return end
+    T.eq(f.cooldownInfo.spellID, POM_3, "timed by the rank the bars cast")
+    if shape == "icon" then T.truthy(asked[POM_3], "asks for rank 3's cooldown") end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+end
+
+-- A player's paladin: Devotion Aura and Righteous Fury placed as reminders, Buff up
+-- Hide, so each shows only while its buff is missing. With both buffs up they
+-- stayed on screen in town, recast or not. The game's buff row set to show only in
+-- a fight has no icon to ask out of one, and there the aura itself is read; that
+-- held only for buffs Daylight UI switched on itself, not ones the player had put
+-- in the row in the game's own settings. Row always shown, set to In combat with
+-- the buffs put there by hand, and switched on by Daylight UI.
+local FURY = 25780
+for _, shape in ipairs({ "icon", "bar" }) do
+for _, how in ipairs({ "Hide", "Hide+Show missing", "Buff only+Hide+Show missing" }) do
+for _, viewer in ipairs({ "Always", "InCombat, by hand", "InCombat, switched" }) do
+T.test("cdm game: Devotion Aura and Righteous Fury with Buff up Hide go while up (" .. shape .. ", " .. how .. ", game's buffs " .. viewer .. ")", function()
+    local DUI, AB, D, R, Fx = classWorld("PALADIN", DEVOTION, { DEVOTION, FURY })
+    local set = D.Current()
+    local ids = { CW.ID(DEVOTION, BUFFS), CW.ID(FURY, BUFFS) }
+    -- The game's layout in use (its saved string, faked behind the public calls):
+    -- the player put both buffs in the Tracked Buffs row in the game's settings.
+    local kept = { C_EncodingUtil = rawget(_G, "C_EncodingUtil"), C_SpecializationInfo = rawget(_G, "C_SpecializationInfo") }
+    local layouts = { [1] = { {}, { [BUFFS] = { ids[1], ids[2] } } } }
+    local saved = { 5, { [21] = 1 }, { [21] = layouts }, { [1] = "Paladin" } }
+    _G.C_SpecializationInfo = { GetSpecialization = function() return 1 end }
+    _G.C_EncodingUtil = {
+        DecodeBase64 = function(s) return s end, DecompressString = function(s) return s end,
+        DeserializeCBOR = function() return saved end,
+        EncodeBase64 = function(s) return s end, CompressString = function(s) return s end,
+        SerializeCBOR = function() return "" end,
+    }
+    C_CooldownViewer.GetLayoutData = function() return "1|layout" end
+    -- Daylight UI switched them on: the same layout, and its own record of it.
+    if viewer == "InCombat, switched" then DUI.DB.Character().cdmSwitched = { [ids[1]] = BUFFS, [ids[2]] = BUFFS } end
+    local inCombat = viewer ~= "Always"
+    CW.Setting("BuffIconCooldownViewer", "VisibleSetting", Enum.CooldownViewerVisibleSetting[inCombat and "InCombat" or "Always"])
+    for i, id in ipairs(ids) do
+        D.AddPiece(set, id, shape, (i - 1) * 60, 0)
+        local p = set.pieces[id]
+        p.hideActive = true
+        if how ~= "Hide" then p.missing = true end
+        if how == "Buff only+Hide+Show missing" then p.track = "buff" end
+    end
+    pass(AB)
+    local function holder(id)
+        return shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+    end
+    -- What a player sees of a piece: the game's item, or the client's button,
+    -- the grayed icon or the empty bar kept in its spot.
+    local function seen(id)
+        if not onScreen(pieceFrame(id)) then return false end
+        local drawn = R.DrawnBy(id)
+        if drawn == "game" then return onScreen(CW.Item(id)) end
+        if drawn == "stand-in" then return onScreen(AB.CdmOwn.PlaceholderFrame(id, shape)) end
+        local h = holder(id)
+        if not h then return true end
+        for _, k in ipairs(h.containers or {}) do
+            if onScreen(k.c.__groups.a.button) then return true end
+        end
+        if shape == "bar" then return h.under ~= nil and onScreen(h.under) and not h.bare end
+        return h.underBox ~= nil and onScreen(h.underBox) and (h.underAlpha or 1) > 0
+    end
+    local function up(id, sid, on)
+        if on then CW.Aura("player", sid, { duration = sid == FURY and 1800 or 0 }) else CW.Unaura("player", sid) end
+        for _, k in ipairs(holder(id) and holder(id).containers or {}) do
+            if k.unit == "player" then stub.AuraVisible(k.c.__groups.a.button, on) end
+        end
+        stub.RunTimers(); stub.RunTimers()
+    end
+    for _, where in ipairs({ "town", "fight" }) do
+        if where == "fight" then
+            stub.EnterCombat(); stub.FireEvent("PLAYER_REGEN_DISABLED")
+            stub.FireEvent("PLAYER_IN_COMBAT_CHANGED", true); stub.RunTimers()
+        end
+        for i, id in ipairs(ids) do
+            local sid = i == 1 and DEVOTION or FURY
+            up(id, sid, true)
+            T.falsy(seen(id), where .. ": " .. sid .. " up: hidden (drawn by " .. tostring(R.DrawnBy(id)) .. ")")
+            up(id, sid, false)
+            if how ~= "Hide" then T.truthy(seen(id), where .. ": " .. sid .. " missing: shown") end
+            up(id, sid, true)
+            T.falsy(seen(id), where .. ": " .. sid .. " cast again: hidden")
+        end
+    end
+    stub.LeaveCombat(); stub.FireEvent("PLAYER_IN_COMBAT_CHANGED", false); stub.RunTimers()
+    _G.C_EncodingUtil, _G.C_SpecializationInfo = kept.C_EncodingUtil, kept.C_SpecializationInfo
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+end
+end
+
+-- The same paladin puts Devotion Aura in the game's In combat buff row later, in
+-- the game's own settings, without a reload. Its Buff up Hide must hold from then.
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: Devotion Aura put in the game's buff row mid-session still goes while up (" .. shape .. ")", function()
+    local DUI, AB, D, R = classWorld("PALADIN", DEVOTION, { DEVOTION, FURY })
+    local set = D.Current()
+    local ids = { CW.ID(DEVOTION, BUFFS), CW.ID(FURY, BUFFS) }
+    local kept = { C_EncodingUtil = rawget(_G, "C_EncodingUtil"), C_SpecializationInfo = rawget(_G, "C_SpecializationInfo") }
+    local row = { ids[2] }
+    local saved = { 5, { [21] = 1 }, { [21] = { [1] = { {}, { [BUFFS] = row } } } }, { [1] = "Paladin" } }
+    _G.C_SpecializationInfo = { GetSpecialization = function() return 1 end }
+    _G.C_EncodingUtil = {
+        DecodeBase64 = function(s) return s end, DecompressString = function(s) return s end,
+        DeserializeCBOR = function() return saved end,
+        EncodeBase64 = function(s) return s end, CompressString = function(s) return s end,
+        SerializeCBOR = function() return "" end,
+    }
+    C_CooldownViewer.GetLayoutData = function() return "1|layout" end
+    CW.Setting("BuffIconCooldownViewer", "VisibleSetting", Enum.CooldownViewerVisibleSetting.InCombat)
+    for i, id in ipairs(ids) do
+        D.AddPiece(set, id, shape, (i - 1) * 60, 0)
+        set.pieces[id].hideActive = true
+    end
+    pass(AB)
+    local function holder(id)
+        return shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+    end
+    local function shown(id)
+        if not onScreen(pieceFrame(id)) then return false end
+        local drawn = R.DrawnBy(id)
+        if drawn == "game" then return onScreen(CW.Item(id)) end
+        if drawn == "stand-in" then return onScreen(AB.CdmOwn.PlaceholderFrame(id, shape)) end
+        local h = holder(id)
+        if not h then return true end
+        for _, k in ipairs(h.containers or {}) do
+            if onScreen(k.c.__groups.a.button) then return true end
+        end
+        if shape == "bar" then return h.under ~= nil and onScreen(h.under) and not h.bare end
+        return h.underBox ~= nil and onScreen(h.underBox) and (h.underAlpha or 1) > 0
+    end
+    -- In the game's settings: Devotion Aura dragged into the row.
+    row[2] = ids[1]
+    EventRegistry:TriggerEvent("CooldownViewerSettings.OnDataChanged")
+    stub.RunTimers(); stub.RunTimers()
+    CW.Aura("player", DEVOTION, { duration = 0 })
+    for _, k in ipairs(holder(ids[1]) and holder(ids[1]).containers or {}) do
+        if k.unit == "player" then stub.AuraVisible(k.c.__groups.a.button, true) end
+    end
+    stub.RunTimers(); stub.RunTimers()
+    T.falsy(shown(ids[1]), "up: hidden (drawn by " .. tostring(R.DrawnBy(ids[1])) .. ")")
+    _G.C_EncodingUtil, _G.C_SpecializationInfo = kept.C_EncodingUtil, kept.C_SpecializationInfo
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end

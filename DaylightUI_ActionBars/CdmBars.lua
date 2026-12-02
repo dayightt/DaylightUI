@@ -71,11 +71,14 @@ local function shape(f, id, nameParent, body)
     f.cooldownInfo = {}
 end
 
--- The spell's icon and name, once the game knows them (retried until then).
+-- The spell's icon and name, once the game knows them (retried until then). A
+-- rank trained since takes over (CdmOwn.TimedSpell); an element piece follows its
+-- slot instead.
 local function fill(f, id)
-    if f.cooldownInfo.spellID then return end
-    local sid = ns.CdmOwn and ns.CdmOwn.SpellOf(id)
-    if not sid then return end
+    local C = ns.CdmCustom
+    if f.cooldownInfo.spellID and C and C.Element(id) ~= nil then return end
+    local sid = ns.CdmOwn and ns.CdmOwn.TimedSpell(id)
+    if not sid or sid == f.cooldownInfo.spellID then return end
     f.cooldownInfo.spellID = sid
     local tex = spellAPI("GetSpellTexture")
     tex = tex and tex(sid)
@@ -83,7 +86,6 @@ local function fill(f, id)
     local nameOf = spellAPI("GetSpellName")
     local ok, name = false, nil
     if nameOf then ok, name = pcall(nameOf, sid) end
-    local C = ns.CdmCustom
     if C and C.Is(id) then   -- custom entries may have their own name and icon (the Seal)
         local own, look = C.Look(id)
         name, ok = own, true

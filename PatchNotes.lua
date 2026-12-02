@@ -25,6 +25,9 @@ DUI.PatchNotes = {
         { "Game windows", "Big game windows like Transmogrify no longer grow past the edge of the screen when the Daylight UI scale is above 1" },
         { "Tooltip", "Hovering a buff or debuff icon shows a tooltip in the same frame as your other tooltips: rounded corners in Simple and Very simple, the banded frame in Rich" },
         { "Personal display", "Set to Only when something changes, it now comes back when your health, mana, rage or energy changes, and stays while it's still filling" },
+        { "Cooldown Manager", "Icons and bars show the cooldown of the spell rank you actually cast, like Prayer of Mending after training a new rank" },
+        { "Cooldown Manager", "Improved Stormstrike shows its buff again when set to show only while active, also in dungeons" },
+        { "Cooldown Manager", "Buffs set to hide while active, like Devotion Aura and Righteous Fury, hide again out of combat when the game's Tracked Buffs row only shows in combat" },
         { "Little touches", "The game's own swing timer bar no longer shows up in the middle of the screen after you hide the whole UI and show it again" },
     } },
     { version = "2.5.6", date = "2026-12-01", summary = "Plugins can now restyle Daylight UI, Shift shows one item's vendor price, two new nameplate options, and lots of fixes.", new = {
