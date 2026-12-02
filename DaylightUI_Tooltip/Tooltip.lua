@@ -2585,23 +2585,70 @@ end
 
 -- The aura buttons' tooltip (buffs, debuffs, target auras) belongs to the client
 -- and no addon can reach it. The client accepts a backdrop for it through
--- AuraContainerInbound, so it gets one as close to Daylight UI's as a plain backdrop
--- gets: Daylight UI's background and border colors and border thickness.
+-- AuraContainerInbound, so the tooltip frame of the style in use is baked into
+-- the backdrop's edge file (tools/make_tip_edges.py): Simple and Very simple
+-- get their rounded corners, Rich its square frame with the band. The colors,
+-- thickness and opacity are the other tooltips' own.
 Tip.WHITE = "Interface\\Buttons\\WHITE8X8"
+Tip.EDGE_ART = DUI.MEDIA .. "tipedge-"
+-- The shell stops the curve growing at 3.4 times the border (Style.LayoutShell).
+Tip.EDGE_MAX_ROUND = 3.4
+Tip.HEAVY_MAX = 16 -- the thickest heavy edge file made (General's slider tops out there)
+
+-- What the aura tooltip's frame is for a style (nil = the one in use): its edge
+-- file, its edge size and border thickness in pixels, and whether it's the heavy
+-- frame (the edge tinted by the band color, its lines baked black).
+function Tip.AuraEdge(style)
+    if style == nil then style = cfg and cfg.style end
+    local look = Style.LookOf(LOOK)
+    if style == "rich" then
+        -- The rich card's shell: square, the look's thickness, heavy when the look is.
+        local T = look.borderPx
+        if type(T) ~= "number" then T = DUI.DB.GENERAL_DEFAULTS.borderPx end
+        T = math.max(0, math.floor(T + 0.5))
+        if look.heavyBorder ~= false and T >= Style.HEAVY_MIN_PX then
+            local n = math.min(T, Tip.HEAVY_MAX)
+            return Tip.EDGE_ART .. "heavy-" .. n .. ".png", n, n, true
+        end
+        return Tip.WHITE, T, T, false
+    end
+    local T = Tip.BorderPx()
+    local R = look.cornerPx
+    if type(R) ~= "number" then R = DUI.DB.GENERAL_DEFAULTS.cornerPx end
+    if T > 0 then R = math.min(R, T * Tip.EDGE_MAX_ROUND) end
+    if R <= 0 or T <= 0 then return Tip.WHITE, T, T, false end
+    if R >= T then
+        -- The curve is the whole edge piece, the border a part of it.
+        local t = math.floor(T / R * 20 + 0.5) * 5
+        t = math.max(30, math.min(100, t))
+        return Tip.EDGE_ART .. "ring-" .. t .. ".png", R, T, false
+    end
+    -- Thicker than its curve: a solid border with its outer corner rounded.
+    local r = math.floor(R / T * 4 + 0.5) * 25
+    if r <= 0 then return Tip.WHITE, T, T, false end
+    if r >= 100 then return Tip.EDGE_ART .. "ring-100.png", T, T, false end
+    return Tip.EDGE_ART .. "cap-" .. r .. ".png", T, T, false
+end
 
 function Tip.StyleAuraTooltip()
     local inbound = _G.AuraContainerInbound
     if type(inbound) ~= "table" or type(inbound.SetTooltipBackdrop) ~= "function" or not CreateColor then return end
     local look = Style.LookOf(LOOK)
-    local edge = DUI.Pixel.Px(UIParent, Tip.BorderPx())
-    local bg, border = Style.BackColor(LOOK), (Style.RestColorsOf(look, false))
+    local style = cfg and cfg.style
+    local file, edgePx, borderPx, heavy = Tip.AuraEdge(style)
+    local edge = DUI.Pixel.Px(UIParent, edgePx)
+    -- The background starts inside the border, as a shell's does.
+    local inset = DUI.Pixel.Px(UIParent, borderPx)
+    local bg = Style.BackColor(LOOK)
+    local border, band = Style.RestColorsOf(look, heavy)
+    local tint = heavy and band or border
     DUI.SafeCall(inbound.SetTooltipBackdrop, {
         backdropInfo = {
-            bgFile = Tip.WHITE, edgeFile = Tip.WHITE, edgeSize = edge,
-            insets = { left = 0, right = 0, top = 0, bottom = 0 },
+            bgFile = Tip.WHITE, edgeFile = file, edgeSize = edge,
+            insets = { left = inset, right = inset, top = inset, bottom = inset },
         },
-        centerColor = CreateColor(bg[1], bg[2], bg[3], backAlpha()),
-        borderColor = CreateColor(border[1], border[2], border[3], look.borderAlpha),
+        centerColor = CreateColor(bg[1], bg[2], bg[3], Tip.BackAlpha(style == "rich" and "rich" or nil)),
+        borderColor = CreateColor(tint[1], tint[2], tint[3], look.borderAlpha),
     })
 end
 

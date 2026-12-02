@@ -23,6 +23,7 @@ DUI.PatchNotes = {
         { "Professions", "Crafting many items in a row with the profession window open no longer makes the game stutter" },
         { "Loot rolls", "Need, Greed and Pass on the roll cards answer every click again, also with OneForAll's Move Blizzard windows on" },
         { "Game windows", "Big game windows like Transmogrify no longer grow past the edge of the screen when the Daylight UI scale is above 1" },
+        { "Tooltip", "Hovering a buff or debuff icon shows a tooltip in the same frame as your other tooltips: rounded corners in Simple and Very simple, the banded frame in Rich" },
     } },
     { version = "2.5.6", date = "2026-12-01", summary = "Plugins can now restyle Daylight UI, Shift shows one item's vendor price, two new nameplate options, and lots of fixes.", new = {
         { "Tooltip", "Hold Shift over a stack to see what one of them sells for at a vendor" },
