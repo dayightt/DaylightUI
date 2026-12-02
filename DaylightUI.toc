@@ -210,6 +210,9 @@ Social\Module.lua
 Guild\Defaults.lua
 Guild\Data.lua
 Guild\Window.lua
+Guild\Clubs.lua
+Guild\Menus.lua
+Guild\Roster.lua
 Guild\Options.lua
 Guild\Module.lua
 Legacy\Defaults.lua

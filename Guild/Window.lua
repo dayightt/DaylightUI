@@ -114,6 +114,7 @@ end
 function Window.Refresh()
     if not (Window.frame and Win.IsOpen(Window.frame)) then return end
     Window.Header()
+    if ns.Clubs and ns.Clubs.Fill then ns.Clubs.Fill() end
     local P = pageOf(Window.frame.current)
     if P.Render then P.Render(true) end
 end
@@ -138,6 +139,7 @@ function Window.Open()
     ns.Data.Watch(true)
     ns.Data.Request()
     Window.Header()
+    if ns.Clubs and ns.Clubs.Fill then ns.Clubs.Fill() end
     if Win.IsOpen(f) then return Window.ShowTab(Window.page) end
     place(f)
     Window.ShowTab(Window.page)
@@ -197,16 +199,26 @@ end
 
 function Window.Lent() return Window.follow ~= nil and Window.follow.lent.guild == true end
 
-function Window.Handing(control, pre, enter, leave)
+-- A control can be handed this again (a pooled card or menu row gets a new job on
+-- each fill); pre nil takes the hand-over off it. attrs: the secure button's own
+-- attributes, the game's guild button by default.
+function Window.Handing(control, pre, enter, leave, attrs)
     control.handPre, control.handEnter, control.handLeave = pre, enter, leave
+    control.handAttrs = pre and (attrs or { type1 = "macro", macrotext1 = Window.GAME_CLICK }) or nil
+    if Window.hand and Window.hand.button and Window.hand.button.row == control and not pre then Window.hand.Hide() end
+    if control.handHooked then return end
+    control.handHooked = true
     control:HookScript("OnEnter", function(self)
+        if not self.handAttrs then return end
         if not Window.hand then
-            Window.hand = Win.Caster({ name = "DaylightUIGuildHand", above = function() return Window.frame end,
+            -- One strata above whatever it lies on: the window, or a menu over it.
+            Window.hand = Win.Caster({ name = "DaylightUIGuildHand", above = function() return Window.handOn or Window.frame end,
                 pre = function(row, button) if row.handPre then row.handPre(button) end end,
                 enter = function(row) if row.handEnter then row.handEnter(row) end end,
                 leave = function(row) if row.handLeave then row.handLeave(row) end end })
         end
-        Window.hand.Over(self, { type1 = "macro", macrotext1 = Window.GAME_CLICK })
+        Window.handOn = self
+        Window.hand.Over(self, self.handAttrs)
     end)
 end
 

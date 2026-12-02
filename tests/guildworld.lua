@@ -180,6 +180,28 @@ end
 
 local function locked() return stub.restrictions[Enum.AddOnRestrictionType.Chat] == true end
 
+-- Communities and invitations: { id, name, type ("Character" or "BattleNet"),
+-- favorite (time), joined (time), avatar, streams = { { id, name, type, unread, filter } } }.
+local function clubOf(id)
+    for _, c in ipairs(S().clubs) do if c.id == id then return c end end
+    for _, c in ipairs(S().invitations) do if c.id == id then return c end end
+end
+local function clubInfo(c)
+    return { clubId = c.id, name = c.name, clubType = Enum.ClubType[c.type or "Character"], avatarId = c.avatar or 1,
+        favoriteTimeStamp = c.favorite, joinTime = c.joined or 0, memberCount = c.count or 5, description = "", broadcast = "" }
+end
+local function streamsOf(id)
+    if id == GW.CLUB and S().inGuild then return S().guildStreams end
+    local c = clubOf(id)
+    return c and c.streams or {}
+end
+
+-- Something new is said in a club's channel (STREAM_VIEW_MARKER_UPDATED).
+function GW.Unread(clubId, streamId, on)
+    for _, st in ipairs(streamsOf(clubId)) do if st.id == streamId then st.unread = on ~= false or nil end end
+    stub.FireEvent("STREAM_VIEW_MARKER_UPDATED", clubId, streamId, on ~= false and 1700000000 or nil)
+end
+
 local function install()
     local undo = {}
     local function set(owner, key, value)
@@ -231,6 +253,28 @@ local function install()
         local b = _G[msg]
         if b and b.Click then b:Click() end
     end)
+    -- /community join (SlashCommandsOverrides.lua:319-344): opens the communities
+    -- window if it isn't shown, then the join-or-create dialog. Only the game's own
+    -- code can open that dialog (its wrapper lives in Blizzard_Communities).
+    set(_G, "SLASH_COMMUNITY1", "/community")
+    set(_G, "COMMUNITY_COMMAND_JOIN", "join")
+    set(_G.SlashCmdList, "COMMUNITY", function(msg)
+        local command = string.match(string.lower(msg or ""), "^(%S+)")
+        if command ~= "join" then return end
+        if not (_G.CommunitiesFrame and CommunitiesFrame:IsShown()) then _G.ToggleCommunitiesFrame() end
+        record("AddCommunitiesFlow", (stub.inSecure or 0) > 0 and "game" or "addon")
+    end)
+    set(_G, "C_CVar", setmetatable({
+        GetCVar = function(name) return S().cvars[name] end,
+        GetCVarBool = function(name) return S().cvars[name] == "1" end,
+        SetCVar = function(name, value) S().cvars[name] = value ~= nil and tostring(value) or nil; return true end,
+    }, { __index = rawget(_G, "C_CVar") }))
+    set(_G, "C_SocialRestrictions", { CanReceiveChat = function() return S().canChat ~= false end })
+    set(_G, "C_ClubFinder", {
+        IsEnabled = function() return S().finder == true end,
+        IsCommunityFinderEnabled = function() return S().finder == true end,
+        GetClubFinderDisableReason = function() return S().finderReason end,
+    })
     set(_G, "IsInGuild", function() return S().inGuild end)
     set(_G, "GetGuildInfo", function(unit)
         if unit ~= "player" or not S().inGuild then return nil end
@@ -262,6 +306,9 @@ local function install()
             if not stub.HardwareOnly("C_GuildInfo.SetNote()") then return end
             record("SetNote", guid, note, isPublic)
         end,
+        Invite = function(name) record("GuildInvite", name) end,
+        SetLeader = function(name) record("SetLeader", name) end,
+        Leave = function() record("GuildLeave") end,
     })
     set(_G, "C_ChatInfo", setmetatable({ InChatMessagingLockdown = function() return locked() end },
         { __index = rawget(_G, "C_ChatInfo") }))
@@ -285,8 +332,66 @@ local function install()
         GetClubInfo = function(id)
             if not loaded("GetClubInfo") then return nil end
             if id == GW.CLUB and S().inGuild then
-                return { clubId = GW.CLUB, name = S().guildName, clubType = Enum.ClubType.Guild, memberCount = #S().members }
+                return { clubId = GW.CLUB, name = S().guildName, clubType = Enum.ClubType.Guild, memberCount = #S().members, avatarId = 0 }
             end
+            local c = clubOf(id)
+            if c then return clubInfo(c) end
+        end,
+        -- The guild and every community you're in, unsorted (the window sorts them,
+        -- CommunitiesUtil.SortClubs).
+        GetSubscribedClubs = function()
+            if not loaded("GetSubscribedClubs") then return nil end
+            local out = {}
+            for _, c in ipairs(S().clubs) do out[#out + 1] = clubInfo(c) end
+            if S().inGuild then
+                out[#out + 1] = { clubId = GW.CLUB, name = S().guildName, clubType = Enum.ClubType.Guild, memberCount = #S().members, avatarId = 0 }
+            end
+            return out
+        end,
+        GetInvitationsForSelf = function()
+            if not loaded("GetInvitationsForSelf") then return nil end
+            local out = {}
+            for _, inv in ipairs(S().invitations) do
+                out[#out + 1] = { invitationId = inv.id, club = clubInfo(inv), inviter = { name = inv.inviter or "Someone" }, leaders = {} }
+            end
+            return out
+        end,
+        GetMemberInfoForSelf = function(id)
+            if not loaded("GetMemberInfoForSelf") then return nil end
+            if id == GW.CLUB and S().inGuild then return GW.Member(me()) end
+            if clubOf(id) then return { isSelf = true, name = "Sunwalker", role = Enum.ClubRoleIdentifier.Member } end
+        end,
+        GetStreams = function(id)
+            if not loaded("GetStreams") then return nil end
+            local out = {}
+            for _, st in ipairs(streamsOf(id)) do out[#out + 1] = { streamId = st.id, name = st.name, streamType = st.type } end
+            return out
+        end,
+        GetClubStreamNotificationSettings = function(id)
+            if not loaded("GetClubStreamNotificationSettings") then return nil end
+            local out = {}
+            for _, st in ipairs(streamsOf(id)) do out[#out + 1] = { streamId = st.id, filter = st.filter or 2 } end
+            return out
+        end,
+        -- nil once read; a time while something new waits (Util.lua:200-227).
+        GetStreamViewMarker = function(id, streamId)
+            if not loaded("GetStreamViewMarker") then return nil end
+            for _, st in ipairs(streamsOf(id)) do if st.id == streamId and st.unread then return 1700000000 end end
+            return nil
+        end,
+        AdvanceStreamViewMarker = function(id, streamId)
+            record("AdvanceStreamViewMarker", id, streamId)
+            for _, st in ipairs(streamsOf(id)) do if st.id == streamId then st.unread = nil end end
+        end,
+        SetAvatarTexture = function(tex, avatarId, clubType) record("SetAvatarTexture", avatarId, clubType) end,
+        ShouldAllowClubType = function(t)
+            if not loaded("ShouldAllowClubType") then return nil end
+            return S().communitiesOn ~= false and t ~= Enum.ClubType.Guild
+        end,
+        SetFavorite = function(id, on) record("SetFavorite", id, on) end,
+        GetClubCapacity = function()
+            if not loaded("GetClubCapacity") then return nil end
+            return S().capacity or 1000
         end,
         AreMembersReady = function(id)
             if not loaded("AreMembersReady") then return nil end
@@ -314,14 +419,21 @@ end
 -- spec: members (default GW.Members()), inGuild (default true), guildName,
 -- rights (a set: invite, promote, demote, remove, editNote, viewOfficer,
 -- editOfficer, motd, info, officer, speak, impeach; default an officer's),
--- loaded (the clubs already loaded at login), ready (members ready, default true).
+-- loaded (the clubs already loaded at login), ready (members ready, default true),
+-- clubs and invitations (see clubOf), guildStreams, finder (the club finder on),
+-- finderReason, communitiesOn (false: no character or Battle.net communities),
+-- canChat (false: C_SocialRestrictions says no chat), capacity (the guild's
+-- room, C_Club.GetClubCapacity), cvars (the game's CVars, as strings).
 function GW.world(spec)
     spec = spec or {}
     return function()
         GW.state = { calls = {}, members = spec.members or GW.Members(), inGuild = spec.inGuild ~= false,
             guildName = spec.guildName or "Lanterns of the Vale", ready = spec.ready, loaded = spec.loaded,
             rights = spec.rights or { invite = true, promote = true, demote = true, remove = true, editNote = true,
-                viewOfficer = true, editOfficer = true, motd = true, info = true, officer = true, speak = true } }
+                viewOfficer = true, editOfficer = true, motd = true, info = true, officer = true, speak = true },
+            clubs = spec.clubs or {}, invitations = spec.invitations or {}, finder = spec.finder, finderReason = spec.finderReason,
+            communitiesOn = spec.communitiesOn, canChat = spec.canChat, capacity = spec.capacity, cvars = spec.cvars or {},
+            guildStreams = spec.guildStreams or { { id = 1, name = "Guild", type = 1 }, { id = 2, name = "Officer", type = 2 } } }
         _G.CommunitiesFrame = nil
         install()
         if spec.communities then GW.LoadCommunities() end   -- loaded before Daylight UI

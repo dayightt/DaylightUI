@@ -70,7 +70,7 @@ T.test("the smaller windows share one More windows page, a card each, every row 
     local O, page = DUI.Options, DUI.Options.GetPage("windows")
     local cards = {}
     for _, g in ipairs(page.groups) do cards[#cards + 1] = g.label end
-    T.eq(table.concat(cards, ","), "Spellbook & talents,Inspect,Professions,Group Finder,Mailbox,Social,Legacy")
+    T.eq(table.concat(cards, ","), "Spellbook & talents,Inspect,Professions,Group Finder,Mailbox,Social,Guild,Legacy")
     local function row(card, label)
         for _, g in ipairs(page.groups) do
             if g.label == card then

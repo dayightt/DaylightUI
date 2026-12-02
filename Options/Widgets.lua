@@ -2452,7 +2452,7 @@ end
 -- Column headers over a list (Parts.Table): small tan labels, white on hover,
 -- the sorted column in the accent with a chevron (up ascending, down
 -- descending), with a faint rule underneath. Color changes ease FAST.
--- cols: { { id, text, width (px) or fill = true, justify = "LEFT"|"RIGHT",
+-- cols: { { id, text, width (px) or fill = true (or a weight, 1.5), justify = "LEFT"|"RIGHT",
 -- sort = true, highFirst = true } }. Clicking a sortable column calls
 -- onSort(id, descending): a new column starts ascending (descending with
 -- highFirst: levels, where the best comes first), the same one flips. head:SetSort(id,
@@ -2576,9 +2576,12 @@ function W.ColumnHead(parent, cols, onSort)
 
     function head:Layout(width)
         width = type(width) == "number" and width or (self:GetWidth() or 0)
+        -- fill = true takes one share of the leftover width; a number takes that
+        -- many (1.5 = half again as wide as a plain fill column).
         local fixed, fills, lastFill, widths = 0, 0, nil, {}
+        local function weight(col) return type(col.fill) == "number" and col.fill or 1 end
         for i, col in ipairs(self.cols) do
-            if col.fill then fills = fills + 1; lastFill = i
+            if col.fill then fills = fills + weight(col); lastFill = i
             else
                 widths[i] = self:Need(col.id)
                 fixed = fixed + widths[i]
@@ -2586,11 +2589,14 @@ function W.ColumnHead(parent, cols, onSort)
         end
         local gaps = W.COLUMN_GAP * math.max(0, #self.cols - 1)
         local room = math.max(0, width - fixed - gaps)
-        local share = fills > 0 and math.floor(room / fills) or 0
+        local given = 0
         local at, x = {}, 0
         for i, col in ipairs(self.cols) do
             local w = widths[i] or 0
-            if col.fill then w = (i == lastFill) and (room - share * (fills - 1)) or share end
+            if col.fill then
+                if i == lastFill then w = room - given
+                else w = fills > 0 and math.floor(room * weight(col) / fills) or 0; given = given + w end
+            end
             at[col.id] = { x = x, w = w }
             local cell = self.cells[col.id]
             cell:ClearAllPoints()
@@ -3734,6 +3740,11 @@ local function fillRow(r, n)
     local hint = opts.hints and opts.hints[k]
     r.key, r.title = k, title or hint
     DUI.Pad.WhisperOver(r, opts.whisper and opts.whisper[k] or nil, W.CloseMenu)
+    -- opts.over: the opener lays its own piece over a row (a secure button); a row
+    -- reused by another menu is first told it no longer holds that choice.
+    if r.over then r.over(r, nil) end
+    r.over = opts.over
+    if r.over then r.over(r, k) end
     local picked
     if opts.checked then picked = not title and opts.checked(k) == true else picked = k == open.current end
     r.check:SetShown(picked and true or false)
@@ -3832,6 +3843,9 @@ end
 --     the menu stays. rows: visible rows before it scrolls.
 --   hints = { [key] = true }: info lines, not choices.
 --   onRightClick = function(key): a row's right-click.
+--   over = function(row, key): called as each row is filled, so the opener can lay
+--     its own piece over it (a secure hand-over button); key nil when the row is
+--     filled for another choice or another menu.
 --   confirm = { [key] = true }: ask "Click again" first, for deletes.
 --   more = { [key] = true }: the row opens a submenu.
 --   secure = function(key) -> attributes or nil: on a controller, A on that

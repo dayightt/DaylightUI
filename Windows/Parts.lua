@@ -786,16 +786,73 @@ local function makeLine(parent)
     return b
 end
 
+-- A round icon (a club's avatar, a person): masked to a circle with a thin dark
+-- ring, uncropped, in place of the square frame.
+Parts.DOT = 8   -- an unread mark on a round icon
+local function roundIcon(b, on)
+    if (b.isRound == true) == on then return end
+    b.isRound = on
+    if on and not b.roundMask then
+        b.roundMask = b:CreateMaskTexture()
+        b.roundMask:SetTexture(Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        b.roundMask:SetAllPoints(b.icon)
+        b.ring = b:CreateTexture(nil, "OVERLAY", nil, 1)
+        b.ring:SetTexture(DUI.MEDIA .. "portrait-rim.png")
+        b.ring:SetPoint("TOPLEFT", b.icon, "TOPLEFT", -1, 1)
+        b.ring:SetPoint("BOTTOMRIGHT", b.icon, "BOTTOMRIGHT", 1, -1)
+        b.ring:SetVertexColor(0, 0, 0, 0.6)
+    end
+    if on then
+        b.icon:AddMaskTexture(b.roundMask)
+        b.icon:SetTexCoord(0, 1, 0, 1)
+    elseif b.roundMask then
+        b.icon:RemoveMaskTexture(b.roundMask)
+        Style.CropIcon(b.icon)
+    end
+    if b.ring then b.ring:SetShown(on) end
+    b.edge:SetAlpha(on and 0 or 1)
+end
+
+-- The unread mark: an accent dot at the round icon's top right, ringed in the
+-- list's own dark so it reads apart from the icon.
+local function dotOf(b)
+    if b.dot then return b.dot end
+    local back = b:CreateTexture(nil, "OVERLAY", nil, 2)
+    back:SetTexture(DUI.MEDIA .. "shape-circle.png")
+    back:SetSize(Parts.DOT + 4, Parts.DOT + 4)
+    back:SetVertexColor(0.106, 0.106, 0.122, 1)
+    local d = b:CreateTexture(nil, "OVERLAY", nil, 3)
+    d:SetTexture(DUI.MEDIA .. "shape-circle.png")
+    d:SetSize(Parts.DOT, Parts.DOT)
+    d:SetPoint("TOPRIGHT", b.icon, "TOPRIGHT", 0, 1)
+    back:SetPoint("CENTER", d, "CENTER", 0, 0)
+    d.back = back
+    b.dot = d
+    return d
+end
+
 -- spec: icon (file or id), text, color, sub, subColor, value, valueColor, subValue
 -- and subValueColor (right of the sub, with the value moved up to the name), dim,
 -- picked, key (as for a Row), onClick(b), onRightClick(b), tooltip(b), leave(b),
 -- link() for item modifier clicks (Parts.ItemClick), location() for an item the
 -- player owns (its ItemLocation: Ctrl then tries on its own look), id.
+-- A card of a side column: h (height, default Parts.LINE), gap (px above, default
+-- 2), small (name small, sub tiny), round (a round icon), dot (true or false: the
+-- unread mark), paint(icon, b) (draws the icon itself, in place of spec.icon).
 function Stack:Line(spec)
     local b = take(self, "line", makeLine)
     b.lineSpec = spec
     b.stackKey = spec.id   -- stable key for Stack:Ease
-    b.icon:SetTexture(spec.icon or nil)
+    roundIcon(b, spec.round == true)
+    if spec.paint then spec.paint(b.icon, b) else b.icon:SetTexture(spec.icon or nil) end
+    if spec.dot ~= nil or b.dot then
+        local d = dotOf(b)
+        d:SetShown(spec.dot == true)
+        d.back:SetShown(spec.dot == true)
+        if spec.dot then Style.PaintAccent(d, 1) end
+    end
+    Style.SetTextSize(b.name, spec.small and Style.SIZE.small or Style.SIZE.body)
+    Style.SetTextSize(b.sub, spec.small and Style.SIZE.tiny or Parts.LINE_SUB)
     local dim = spec.dim == true
     local keyed = spec.key ~= nil and spec.key ~= ""
     b.key:SetText(spec.key or "")
@@ -818,7 +875,8 @@ function Stack:Line(spec)
         b.value:SetPoint("RIGHT", b, "RIGHT", -8, 0)
         b.block:SetPoint("RIGHT", b.value, "LEFT", -10, 0)
     end
-    b.block:SetHeight(pair and (Parts.TEXT + Parts.LINE_GAP + Parts.LINE_SUB) or Parts.TEXT)
+    local nameH = spec.small and Style.SIZE.small or Parts.TEXT
+    b.block:SetHeight(pair and (nameH + Parts.LINE_GAP + (spec.small and Style.SIZE.tiny or Parts.LINE_SUB)) or nameH)
     b.name:ClearAllPoints()
     b.name:SetPoint("TOPLEFT", b.block, "TOPLEFT", 0, 0)
     if stacked then b.name:SetPoint("TOPRIGHT", b.value, "TOPLEFT", -10, 0)
@@ -846,7 +904,7 @@ function Stack:Line(spec)
     Parts.Light(b.hi, not dim and b:IsMouseOver() == true, true)
     b.shine:Hide()
     b:SetAlpha(1)
-    put(self, b, Parts.LINE, 2)
+    put(self, b, spec.h or Parts.LINE, spec.gap or 2)
     -- After it is placed: a pick that moved here travels from where the old one was.
     Parts.PickLine(b, spec.picked == true)
     return b
@@ -1344,6 +1402,12 @@ function Table:ViewHeight()
     local h = self.view:GetHeight()
     if type(h) ~= "number" or h <= 0 then
         local ph = self.page:GetHeight()
+        -- A page not laid out yet: its window's height under the header, as
+        -- Stack:Width does for the width.
+        if (type(ph) ~= "number" or ph <= 0) and self.page.win then
+            local wh = self.page.win:GetHeight()
+            ph = type(wh) == "number" and wh > 0 and (wh - (Win.HEADER or 0)) or 0
+        end
         h = (type(ph) == "number" and ph or 0) - (self.opts.top or 12) - (self.opts.bottom or 12) - DUI.Widgets.COLUMN_H - 2
     end
     return math.max(0, h)
