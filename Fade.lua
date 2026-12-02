@@ -824,15 +824,8 @@ end
 -- frames while you sit). Every area whose key starts with one of prefixes
 -- slowly eases to 0 out of combat. The mouse, a fight, unlock, test mode and
 -- the area's options page still show it.
-function Fade.Hush(name, prefixes)
-    hushes[name] = prefixes
-end
-
--- Lifts a hush: the areas come back at normal speed, or at once with snap.
-function Fade.Unhush(name, snap)
-    if hushes[name] == nil then return end
-    hushes[name] = nil
-    if not snap then return end
+-- Every area straight to where it's going (a hush put on or lifted with snap).
+local function snapAll()
     local now = GetTime()
     for _, key in ipairs(order) do
         local e = entries[key]
@@ -843,6 +836,19 @@ function Fade.Unhush(name, snap)
             paint(e)
         end
     end
+end
+
+-- snap: the areas are gone at once (a scene coming back settled after a reload).
+function Fade.Hush(name, prefixes, snap)
+    hushes[name] = prefixes
+    if snap then snapAll() end
+end
+
+-- Lifts a hush: the areas come back at normal speed, or at once with snap.
+function Fade.Unhush(name, snap)
+    if hushes[name] == nil then return end
+    hushes[name] = nil
+    if snap then snapAll() end
 end
 
 function Fade.Hushed() return next(hushes) ~= nil end

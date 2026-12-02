@@ -445,3 +445,32 @@ T.test("a fresh install starts with the done quest item mark on", function()
     DUI.DB.Init()
     T.eq(DUI:Get("Bags", "questDone"), true, "still on on the next load")
 end)
+
+-- Last light came after these profiles were made: a player updating finds it
+-- off (nothing about their screen changes); new installs and new profiles have it on.
+T.test("last light: a profile from before starts with it off, a new one on", function()
+    local Check = require("release_check")
+    local data = require("release_data")
+    local DUI = Check.Load(data.saved)
+    T.eq(DUI:Get("QoL", "lastLight"), false, "a 2.5.6 profile starts with it off")
+    local pd = DaylightUIDB.profileData
+    local name = DUI.DB.activeName
+    T.eq(pd[name].lastLightOff1, true)
+    pd[name].modules.QoL.lastLight = true
+    DUI.DB.Init()
+    T.eq(DUI:Get("QoL", "lastLight"), true, "only once: switched on by the player, it stays on")
+    DUI.Profiles.Create("Fresh")
+    T.eq(pd.Fresh.lastLightOff1, true, "a copied profile is marked")
+    T.eq(pd.Fresh.modules.QoL.lastLight, true, "and keeps the pick it copied")
+    DUI.Profiles.Create("Blank", { general = {}, modules = {}, positions = {} })
+    T.eq(pd.Blank.lastLightOff1, true, "a blank profile is marked")
+    local blank = pd.Blank.modules.QoL and pd.Blank.modules.QoL.lastLight
+    T.truthy(blank == nil or blank == true, "and has the default (on)")
+
+    DUI = stub.Load({ qol = true })
+    local first = DaylightUIDB.profileData[DUI.DB.DEFAULT]
+    T.eq(first.lastLightOff1, true)
+    T.eq(DUI:Get("QoL", "lastLight"), true, "a fresh install has it on")
+    DUI.DB.Init()
+    T.eq(DUI:Get("QoL", "lastLight"), true, "and still on after the next load")
+end)

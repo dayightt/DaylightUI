@@ -793,7 +793,8 @@ local function onEvent(_, event, ...)
     if event == "UNIT_AURA" then
         Campfire.Check()
         Campfire.BagCheck()
-    elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_ENTERING_WORLD" then
+    elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_DEAD" then
+        -- A death out of a fight (a fall) would leave the fire's hush up.
         Campfire.BagStop(true)
         Campfire.Wake(true)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -822,6 +823,7 @@ local function wire()
     events:RegisterEvent("PLAYER_TARGET_CHANGED")
     events:RegisterEvent("PLAYER_REGEN_DISABLED")
     events:RegisterEvent("PLAYER_ENTERING_WORLD")
+    events:RegisterEvent("PLAYER_DEAD")
     events:SetScript("OnEvent", onEvent)
     DUI.RegisterCommand("campfire", Campfire.Preview, L["/dui campfire - preview the campfire glow"])
     DUI.RegisterCommand("sleepingbag", Campfire.PreviewBag, L["/dui sleepingbag - preview the sleeping bag timer"])

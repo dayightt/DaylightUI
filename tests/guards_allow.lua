@@ -198,6 +198,7 @@ return {
         ["DaylightUI_QoL/AfkFacts.lua"] = 2,
         ["DaylightUI_QoL/Camera.lua"] = 2,
         ["DaylightUI_QoL/Campfire.lua"] = 3,
+        ["DaylightUI_QoL/LastLight.lua"] = 1,
         ["DaylightUI_QoL/CursorRing.lua"] = 2,
         ["DaylightUI_QoL/Defaults.lua"] = 2,
         ["DaylightUI_QoL/Delete.lua"] = 2,

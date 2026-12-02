@@ -3715,6 +3715,11 @@ _G.UnitIsGhost = function(u)
     needUnit(u, "UnitIsGhost", "local result = UnitIsGhost(unit)")
     local x = U(u); if x then return x.ghost == true end return false
 end
+-- A hunter's Feign Death: alive, lying down (stub.units.player.feign).
+_G.UnitIsFeignDeath = function(u)
+    needUnit(u, "UnitIsFeignDeath", "local result = UnitIsFeignDeath(unit)")
+    local x = U(u); if x then return x.feign == true end return false
+end
 _G.UnitIsConnected = function(u)
     needUnit(u, "UnitIsConnected", "local isConnected = UnitIsConnected(unit)")
     local x = U(u); if x and x.offline ~= nil then return not x.offline end return true
@@ -5042,7 +5047,7 @@ function stub.Load(opts)
     end
     if opts.qol then
         local Q = {}
-        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "Fishing.lua", "CursorRing.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
+        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "LastLight.lua", "Fishing.lua", "CursorRing.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_QoL")
         stub.qol = Q
     end

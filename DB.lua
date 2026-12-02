@@ -750,6 +750,14 @@ function DB.ProcsOff(p)
     if p.modules.Procs.enabled == nil then p.modules.Procs.enabled = false end
 end
 
+-- Last light came after these profiles were made: it starts off, so nothing on
+-- an updating player's screen changes. One already switched on stays on.
+function DB.LastLightOff(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.QoL) ~= "table" then p.modules.QoL = {} end
+    if p.modules.QoL.lastLight == nil then p.modules.QoL.lastLight = false end
+end
+
 -- Nameplates used to sit 14 px above the game's spot, which left names floating
 -- well over heads. New profiles start lower; one from before keeps the height
 -- it had, so nobody's plates move under them.
@@ -845,6 +853,10 @@ local function migrate(sv)
         if type(p) == "table" and not p.procsOff1 then
             p.procsOff1 = true
             DB.ProcsOff(p)
+        end
+        if type(p) == "table" and not p.lastLightOff1 then
+            p.lastLightOff1 = true
+            DB.LastLightOff(p)
         end
         if type(p) == "table" and not p.plateLow1 then
             p.plateLow1 = true
@@ -953,7 +965,7 @@ local function point()
     if type(pd[DB.activeName]) ~= "table" then DB.activeName = DB.Fallback() end
     if type(pd[DB.activeName]) ~= "table" then
         -- The account's first profile. Whatever the setup guide saves comes from this.
-        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, plateLow1 = true, questDone1 = true, unsaved = true,
+        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, unsaved = true,
                               general = {},
                               modules = DB.StandardStart() }
         pd[DB.activeName].general.localFont = DB.NonLatinClient() or nil
