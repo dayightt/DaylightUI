@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Tooltip", "Hold Shift over a stack to see what one of them sells for at a vendor" },
         { "Plugins", "Other addons can now restyle Daylight UI's windows, buff icons, chat, info panel, data texts, XP bar and combat text, and add border styles, window animations, accent colors and sound sets you pick in General: daylightui.com/plugins" },
     }, fixed = {
+        { "Raid frames", "Buff and HoT icons on raid tiles no longer come in two sizes during a battleground" },
         { "Cooldown Manager", "Improved Stormstrike placed in the Cooldown Manager shows its buff and the time left on it" },
         { "Proc alerts", "The hunter melee proc from Deadly Aspects (Quick Strikes) now lights up" },
         { "Tooltip", "Recipe tooltips no longer flicker while you hover them: they only redraw when the reagent counts in your bags change" },

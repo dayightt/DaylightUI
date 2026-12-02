@@ -630,9 +630,25 @@ Auras.NewContainer = newContainer
 -- A container's own icon width and gap. Its groups' layouts and its buttons
 -- follow (a stand-in only stores the numbers). Returns { w, h }. Called on
 -- every layout, but only a change does anything.
+local pendingSize = setmetatable({}, { __mode = "k" })
 function Auras.SetOwnSize(c, width, gap)
     local own = ownSize[c]
-    if own and own.width == width and own.gap == gap then return own.s end
+    if own and own.width == width and own.gap == gap then
+        pendingSize[c] = nil
+        return own.s
+    end
+    -- The icons already made can't be resized while auras are locked (a fight,
+    -- a PvP match, a boss), but new ones read the layout at once: a change then
+    -- waits, or one container showed icons of two sizes for a whole match.
+    if own and not plain[c] and DUI.Restricted() then
+        pendingSize[c] = { width = width, gap = gap }
+        DUI.AfterRestrictions(function()
+            local p = pendingSize[c]
+            pendingSize[c] = nil
+            if p then Auras.SetOwnSize(c, p.width, p.gap) end
+        end, "auras:ownsize:" .. tostring(c))
+        return own.s
+    end
     local s = dims(width)
     ownSize[c] = { s = s, gap = gap, width = width }
     local kind = c.dluiKind
