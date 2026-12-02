@@ -118,7 +118,7 @@ Donators.LIST = {
     "Daniel",
     "Dragon Slayer",
     "Auld Gadgie",
-    "Zak McFlimby",
+    "Zak",
     "Serzhyk",
 }
 
