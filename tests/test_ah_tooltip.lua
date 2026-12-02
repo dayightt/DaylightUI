@@ -107,6 +107,22 @@ T.test("ah tooltip: Shift prices the whole stack, and the hint says so", functio
     T.eq(rows[2].right, DaylightUI.Widgets.Money(2000))
 end)
 
+T.test("ah tooltip: Shift over a combined bag stack prices what the tile shows", function()
+    -- The bags show 20 + 20 + 11 of an item as one tile of 51; the tooltip's
+    -- slot is only the first 20.
+    local M = load()
+    M.Store.Record("US-PvE", tostring(HERB), 100, 60, NOW - 120)
+    _G.C_Container = { GetContainerItemInfo = function() return { stackCount = 20 } end }
+    local tile = { dluiCount = 51 }
+    local getOwner = GameTooltip.GetOwner
+    GameTooltip.GetOwner = function() return tile end
+    stub.shift = true
+    local rows = fill(link(HERB), true)
+    stub.shift = nil
+    GameTooltip.GetOwner = getOwner
+    T.eq(rows[2].right, DaylightUI.Widgets.Money(5100), "51 of them, as the tile says")
+end)
+
 T.test("ah tooltip: the lines go in once when the post-call runs twice", function()
     local M = load()
     M.Store.Record("US-PvE", tostring(HERB), 100, 60, NOW)

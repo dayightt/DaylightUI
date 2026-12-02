@@ -610,6 +610,14 @@ function Items.StackCount(tip)
     if counter and type(args) == "table" then
         n = counter(args)
     end
+    -- The bags can show several stacks of one item as a single tile (20 + 20
+    -- + 11 as 51), while the tooltip's slot is only one of them: the tile's
+    -- own count is what the player is looking at.
+    if name == "GetBagItem" and type(tip.GetOwner) == "function" then
+        local owner = tip:GetOwner()
+        local shown = type(owner) == "table" and number(owner.dluiCount)
+        if shown and (type(n) ~= "number" or shown > n) then n = shown end
+    end
     if type(n) ~= "number" or n < 1 then return 1 end
     return math.floor(n)
 end
