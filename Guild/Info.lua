@@ -3,8 +3,8 @@
 -- guild log, as the game's Info page and its "View log" have them (GuildInfo.lua).
 --
 -- C_GuildInfo.GetMOTD and GetInfoText are restricted calls, so they're read only
--- inside a click: the Info tab's, or the "Show" link when the window opened on
--- this page by the guild key. Saving them (SetMOTD, SetInfoText) is refused to
+-- inside a click and out of a fight: the Info tab's, or the "Show" link when the
+-- window opened on this page by the guild key. Saving them (SetMOTD, SetInfoText) is refused to
 -- addon code like SetNote, so Edit hands over to the game's own window.
 
 local _, DUI = ...
@@ -32,8 +32,10 @@ local state = {}
 -- Texts written by players draw as plain letters: a stray | can't start a code.
 local function plainText(s) return (s:gsub("|", "||")) end
 
--- From a click or key handler only: the two restricted reads.
+-- From a click or key handler only: the two restricted reads. In a fight the
+-- game blocks them even from a click, so the last read stays until the next one.
 function Info.Read()
+    if DUI.Restricted() then return end
     ns.Data.ReadMotd()
     local G = type(C_GuildInfo) == "table" and C_GuildInfo or nil
     local text = G and type(G.GetInfoText) == "function" and type(IsInGuild) == "function" and IsInGuild() and G.GetInfoText()

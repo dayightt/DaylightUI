@@ -241,8 +241,10 @@ function Data.SetMotd(text)
     state.motd = text
     DUI.Fire("GuildMotd", text)
 end
--- From a click or key handler only.
+-- From a click or key handler only, and never in a fight or under the client's
+-- restrictions: the game blocks it there even from a click (seen in game).
 function Data.ReadMotd()
+    if DUI.Restricted() then return end
     local G = guildInfo()
     if G and type(G.GetMOTD) == "function" and yes(IsInGuild) then Data.SetMotd(G.GetMOTD()) end
 end

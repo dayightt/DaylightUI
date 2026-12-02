@@ -10,7 +10,7 @@ DUI:RegisterModule("Guild", {
     order = 132,
     section = "QoL", pageOrder = 136, windowCard = true,   -- a card on Extras > Windows
     ns = ns,
-    parts = { "Data", "Window", "Clubs", "Menus", "Card", "Roster", "Chat", "Info" },
+    parts = { "Data", "Window", "Clubs", "Menus", "Card", "Roster", "Chat", "Info", "News" },
     defaults = ns.DEFAULTS,
     options = ns.OPTIONS,
     OnEnable = function(mod)

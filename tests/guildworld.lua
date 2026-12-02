@@ -250,6 +250,13 @@ end
 
 function GW.Chat(streamId) return chatOf(streamId) end
 
+-- The game's news types (GuildUtil.lua) and which filter id hides each
+-- (GuildNews.xml's checkboxes: 1 guild achievements, 2 achievements, 3 boss
+-- kills, 4 epic loot, 5 epic purchases, 6 epic crafts, 9 legendary loot).
+GW.NEWS = { GUILD_ACHIEVEMENT = 0, PLAYER_ACHIEVEMENT = 1, DUNGEON_ENCOUNTER = 2, ITEM_LOOTED = 3, ITEM_CRAFTED = 4,
+    ITEM_PURCHASED = 5, GUILD_LEVEL = 6, GUILD_CREATE = 7, LEGENDARY_LOOTED = 8 }
+GW.NEWS_FILTER = { [0] = 1, [1] = 2, [2] = 3, [3] = 4, [5] = 5, [4] = 6, [8] = 9 }
+
 -- An officer changes the message of the day (GUILD_MOTD, secret in chat lockdown).
 function GW.Motd(text)
     S().motd = text
@@ -380,6 +387,39 @@ local function install()
         return e[1], e[2], e[3], e[4], e[5] or 0, e[6] or 0, e[7] or 0, e[8] or 0
     end)
     set(_G, "GetMaxPlayerLevel", function() return 60 end)
+    -- Guild news (GuildNews.lua, GuildUtil.lua): QueryGuildNews asks the server,
+    -- GuildNewsSort(0) sorts by the filters and stickies and answers with
+    -- GUILD_NEWS_UPDATE. spec.news: rows in the game's order, day heads included
+    -- ({ isHeader = true, weekday, day, month } zero-based, as the game sends them).
+    local function newsUpdate() C_Timer.After(0, function() stub.FireEvent("GUILD_NEWS_UPDATE") end) end
+    set(_G, "QueryGuildNews", function() record("QueryGuildNews") end)
+    set(_G, "GuildNewsSort", function(how) record("GuildNewsSort", how); S().newsSent = true; newsUpdate() end)
+    local function shownNews()
+        local out = {}
+        for _, n in ipairs(S().news) do
+            if n.isHeader or S().newsFilters[GW.NEWS_FILTER[n.newsType] or 0] ~= false then out[#out + 1] = n end
+        end
+        return out
+    end
+    set(_G, "GetNumGuildNews", function() return S().inGuild and S().newsSent and #shownNews() or 0 end)
+    set(_G, "GetGuildNewsFilters", function()
+        local f = S().newsFilters
+        local out = {}
+        for i = 1, 9 do out[i] = f[i] ~= false end
+        return unpack(out, 1, 9)
+    end)
+    set(_G, "SetGuildNewsFilter", function(id, on)
+        record("SetGuildNewsFilter", id, on)
+        S().newsFilters[id] = on == 1
+        newsUpdate()
+    end)
+    set(_G, "GuildNewsSetSticky", function(i, on) record("GuildNewsSetSticky", i, on) end)
+    set(_G, "ReplaceGuildMaster", function() record("ReplaceGuildMaster") end)
+    set(_G, "CanShowAchievementUI", function() return true end)
+    set(_G, "GetAchievementInfo", function(id) return id, "Achievement " .. id, 10, true, nil, nil, nil, "Do the thing." end)
+    set(_G, "GetAchievementNumCriteria", function() return 0 end)
+    set(_G, "C_AchievementInfo", { AreGuildAchievementsEnabled = function() return S().guildAchievements == true end })
+    GW.ShownNews = shownNews
     set(_G, "GuildControlGetNumRanks", function() return S().inGuild and #GW.RANKS or 0 end)
     set(_G, "GuildControlGetRankName", function(i) return GW.RANKS[i] or "" end)
     set(_G, "strcmputf8i", function(a, b)
@@ -393,15 +433,27 @@ local function install()
         CanEditOfficerNote = rights("editOfficer"),
         CanSpeakInGuildChat = rights("speak"),
         IsGuildOfficer = rights("officer"),
+        GetGuildNewsInfo = function(i)
+            local item = S().newsSent and shownNews()[i]
+            if not item then return nil end
+            local out = { isSticky = item.isSticky == true, isHeader = item.isHeader == true, newsType = item.newsType or 0,
+                whoText = item.who, whatText = item.what, newsDataID = item.id or 0, data = item.data or {},
+                weekday = item.weekday or 0, day = item.day or 0, month = item.month or 0, year = item.year or 0, guildMembersPresent = 0 }
+            return out
+        end,
+        IsEncounterGuildNewsEnabled = function() return S().encounterNews == true end,
         -- HasRestrictions on the reads too. The probe read GetInfoText from a typed
         -- command; that it refuses outside a click or key, as SetAvatarTexture did
-        -- from a ticker, is a guess (in-game check).
+        -- from a ticker, is a guess (in-game check). In a fight it's refused even
+        -- from a click (seen in game: the Info tab clicked mid-fight).
         GetMOTD = function()
+            if InCombatLockdown() then stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: C_GuildInfo.GetMOTD() (fight)"; return "" end
             if not stub.HardwareOnly("C_GuildInfo.GetMOTD()") then return "" end
             record("GetMOTD")
             return S().inGuild and S().motd or ""
         end,
         GetInfoText = function()
+            if InCombatLockdown() then stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: C_GuildInfo.GetInfoText() (fight)"; return "" end
             if not stub.HardwareOnly("C_GuildInfo.GetInfoText()") then return "" end
             record("GetInfoText")
             return S().inGuild and S().info or ""
@@ -633,6 +685,8 @@ end
 -- drop (how many promote/demote steps the server ignores), authRanks ({ [rankOrder] = true }:
 -- ranks that need an authenticator), motd, info (the guild's texts), log (the guild
 -- log, oldest first: { type, player1, player2, rank, years, months, days, hours }).
+-- news (the guild news, see GuildNewsSort), newsFilters ({ [id] = false }: off),
+-- guildAchievements, encounterNews (the filters the game hides when off).
 function GW.world(spec)
     spec = spec or {}
     return function()
@@ -641,7 +695,8 @@ function GW.world(spec)
             rights = spec.rights or { invite = true, promote = true, demote = true, remove = true, editNote = true,
                 viewOfficer = true, editOfficer = true, motd = true, info = true, officer = true, speak = true },
             clubs = spec.clubs or {}, invitations = spec.invitations or {}, finder = spec.finder, finderReason = spec.finderReason,
-            communitiesOn = spec.communitiesOn, canChat = spec.canChat, drop = spec.drop, authRanks = spec.authRanks, chat = {}, motd = spec.motd or "", info = spec.info or "", log = spec.log or {}, timestamps = spec.timestamps, privileges = spec.privileges, muted = spec.muted, chatDisabled = spec.chatDisabled, capacity = spec.capacity, cvars = spec.cvars or {},
+            communitiesOn = spec.communitiesOn, canChat = spec.canChat, drop = spec.drop, authRanks = spec.authRanks, chat = {}, motd = spec.motd or "", info = spec.info or "", log = spec.log or {}, news = spec.news or {},
+            newsFilters = spec.newsFilters or {}, guildAchievements = spec.guildAchievements, encounterNews = spec.encounterNews, timestamps = spec.timestamps, privileges = spec.privileges, muted = spec.muted, chatDisabled = spec.chatDisabled, capacity = spec.capacity, cvars = spec.cvars or {},
             guildStreams = spec.guildStreams or { { id = 1, name = "Guild", type = 1 }, { id = 2, name = "Officer", type = 2 } } }
         local epoch = 1700000000000000
         for streamId, list in pairs(spec.chat or {}) do

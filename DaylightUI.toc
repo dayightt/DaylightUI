@@ -216,6 +216,7 @@ Guild\Card.lua
 Guild\Roster.lua
 Guild\Chat.lua
 Guild\Info.lua
+Guild\News.lua
 Guild\Options.lua
 Guild\Module.lua
 Legacy\Defaults.lua

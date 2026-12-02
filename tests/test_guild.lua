@@ -1554,6 +1554,20 @@ T.test("info: the texts are read only inside a click; opened on Info by the key,
     clean()
 end)
 
+T.test("info: clicked in a fight, nothing is read and the last texts stay", function()
+    local ns = load(infoSpec())
+    infoTab(ns)
+    tab(ns, "roster")
+    local reads = #GW.Calls("GetMOTD")
+    stub.EnterCombat()
+    tab(ns, "info")
+    T.eq(#GW.Calls("GetMOTD"), reads, "no read in a fight")
+    T.truthy(infoWords(ns):find("Loot by council", 1, true), "the last read stays")
+    stub.LeaveCombat()
+    tick(5)
+    clean()
+end)
+
 T.test("info: a GUILD_MOTD event changes the line at once; under chat lockdown the last one stays", function()
     local ns = load(infoSpec())
     infoTab(ns)
@@ -1601,5 +1615,127 @@ T.test("info: four tiles: online, members, your rank, members at the top level",
     local top = 0
     for _, r in ipairs(ns.Data.Members()) do if r.level == 60 then top = top + 1 end end
     T.eq(words(tiles[4].value:GetText()), tostring(top))
+    clean()
+end)
+
+-- News
+
+local LINK = "|cffa335ee|Hitem:19019::::::::60:::::|h[Thunderfury]|h|r"
+
+local function newsSpec(extra)
+    local spec = extra or {}
+    spec.motd = spec.motd or "Raid Thursday at eight."
+    spec.news = spec.news or {
+        { isHeader = true, weekday = 2, day = 13, month = 10 },
+        { newsType = GW.NEWS.ITEM_LOOTED, who = "Aldric", what = LINK, id = 19019, isSticky = true },
+        { newsType = GW.NEWS.PLAYER_ACHIEVEMENT, who = "Ysella", what = "Level 60", id = 6 },
+        { isHeader = true, weekday = 1, day = 12, month = 10 },
+        { newsType = GW.NEWS.ITEM_CRAFTED, who = "Brannoc", what = "|cffa335ee|Hitem:12345::::::::60:::::|h[Arcanite Reaper]|h|r", id = 12345 },
+        { newsType = GW.NEWS.GUILD_CREATE, who = "Aldric" },
+    }
+    return spec
+end
+
+local function newsTab(ns)
+    open(ns)
+    tab(ns, "news")
+    tick(5)
+    return ns.News.page
+end
+
+local function newsRows(ns)
+    local out = {}
+    for _, d in ipairs(ns.News.page.table.rows) do out[#out + 1] = d.kind .. ":" .. words(d.text) end
+    return out
+end
+
+local function newsRow(ns, kind, find)
+    for i, d in ipairs(ns.News.page.table.rows) do
+        if d.kind == kind and (not find or words(d.text):find(find, 1, true)) then return d, i end
+    end
+end
+
+T.test("news: asked for when the tab opens; the MOTD row, then the news under day heads", function()
+    local ns = load(newsSpec())
+    newsTab(ns)
+    T.eq(#GW.Calls("QueryGuildNews"), 1)
+    T.eq(GW.Calls("GuildNewsSort")[1][1], 0, "the game's normal sort")
+    local rows = newsRows(ns)
+    T.eq(rows[1], "motd:" .. words(string.format(GUILD_NEWS_MOTD or "Message of the day: %s", "Raid Thursday at eight.")))
+    T.eq(#rows, 7, table.concat(rows, " / "))
+    T.eq(rows[2]:sub(1, 4), "day:")
+    T.truthy(rows[3]:find("Aldric", 1, true) and rows[3]:find("Thunderfury", 1, true), rows[3])
+    T.truthy(rows[4]:find("Ysella", 1, true) and rows[4]:find("Level 60", 1, true), rows[4])
+    T.eq(rows[5]:sub(1, 4), "day:")
+    T.falsy(ns.News.page.impeach:IsShown(), "no impeach row without the right")
+    clean()
+end)
+
+T.test("news: an item row's hover is the item's tooltip, with Shift compare", function()
+    local ns = load(newsSpec())
+    newsTab(ns)
+    local d = newsRow(ns, "news", "Thunderfury")
+    local link = ns.News.Tip(UIParent, d)
+    T.eq(link, LINK, "the item link, which the shared hover compares on Shift")
+    clean()
+end)
+
+T.test("news: right-click: View achievement or Link item; sticky only with the right to edit the MOTD", function()
+    local ns = load(newsSpec())
+    newsTab(ns)
+    local seen = menuOf(function() ns.News.Menu(UIParent, (newsRow(ns, "news", "Thunderfury"))) end)
+    T.truthy(seen.values.link, "an item: Link item")
+    T.truthy(seen.values.unsticky, "a sticky row: Remove sticky")
+    local inserted
+    local real = DaylightUI.InsertLink
+    DaylightUI.InsertLink = function(l) inserted = l; return true end
+    seen.pick("link")
+    DaylightUI.InsertLink = real
+    T.eq(inserted, LINK)
+    seen.pick("unsticky")
+    T.eq(GW.Calls("GuildNewsSetSticky")[1][2], 0)
+    seen = menuOf(function() ns.News.Menu(UIParent, (newsRow(ns, "news", "Level 60"))) end)
+    T.truthy(seen.values.achievement, "an achievement: View achievement")
+    T.truthy(seen.values.sticky)
+    ns = load(newsSpec({ rights = { invite = true } }))
+    newsTab(ns)
+    seen = menuOf(function() ns.News.Menu(UIParent, (newsRow(ns, "news", "Level 60"))) end)
+    T.isnil(seen.values.sticky)
+    clean()
+end)
+
+T.test("news: the filter chips are the game's filters by id; the ones the game hides stay hidden", function()
+    local ns = load(newsSpec({ newsFilters = { [2] = false } }))
+    local page = newsTab(ns)
+    local ids = {}
+    for _, b in ipairs(page.filters) do if b:IsShown() then ids[#ids + 1] = b.id end end
+    T.eq(table.concat(ids, ","), "2,4,5,6,9", "guild achievements and boss kills are off on this server")
+    local chip
+    for _, b in ipairs(page.filters) do if b.id == 2 then chip = b end end
+    T.falsy(chip.on, "off as the game has it")
+    T.falsy(table.concat(newsRows(ns), " "):find("Level 60", 1, true), "its news hidden")
+    stub.Key(function() chip:Click() end)
+    tick(5)
+    T.eq(GW.Calls("SetGuildNewsFilter")[1][1], 2)
+    T.eq(GW.Calls("SetGuildNewsFilter")[1][2], 1)
+    T.truthy(chip.on)
+    T.truthy(table.concat(newsRows(ns), " "):find("Level 60", 1, true))
+    clean()
+end)
+
+T.test("news: the impeach row shows with the right and asks first", function()
+    local ns = load(newsSpec({ rights = { impeach = true } }))
+    local page = newsTab(ns)
+    T.truthy(page.impeach:IsShown())
+    local asked
+    local W = DaylightUI.Widgets
+    local real = W.Ask
+    W.Ask = function(spec) asked = spec end
+    stub.Key(function() page.impeach:Click() end)
+    W.Ask = real
+    T.truthy(asked, "a question first")
+    T.eq(#GW.Calls("ReplaceGuildMaster"), 0)
+    stub.Key(function() asked.onYes() end)
+    T.eq(#GW.Calls("ReplaceGuildMaster"), 1)
     clean()
 end)
