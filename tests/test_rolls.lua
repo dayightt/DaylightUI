@@ -1351,6 +1351,60 @@ T.test("rolls stack: with room for two, three to five drops never leave a card o
     end
 end)
 
+-- OneForAll makes the game's roll popups draggable at its own login, which runs
+-- after Daylight UI has quieted them: by their item picture (6.6 on), or the
+-- whole popup (6.5). Unseen, right where the cards hang, a popup that takes the
+-- mouse takes the clicks meant for Need and Greed and drags the game's roll
+-- column instead; holding the button down long enough moved it out of the way.
+T.test("rolls quiet: a popup another addon gave the mouse back takes none once a roll shows", function()
+    local S, RW = rollsLogin()
+    for i = 1, 4 do
+        local f = _G["GroupLootFrame" .. i]
+        f.IconFrame:EnableMouse(true)
+        if i > 2 then f:EnableMouse(true) end
+    end
+    local ids = {}
+    for i = 1, 5 do
+        ids[i] = RW.Drop({ name = "Item " .. i, link = "|cffa335ee|Hitem:" .. (960 + i) .. "|h[Item " .. i .. "]|h|r", players = SEVEN })
+    end
+    local function check(when)
+        for i = 1, 4 do
+            local f = _G["GroupLootFrame" .. i]
+            if f:IsShown() then
+                T.eq(f:GetAlpha(), 0, when .. ": popup " .. i .. " unseen")
+                T.eq(f.IconFrame:IsMouseEnabled(), false, when .. ": popup " .. i .. "'s item picture takes no click")
+                T.eq(takesMouse(f), false, when .. ": nothing on popup " .. i .. " takes the mouse")
+            end
+        end
+    end
+    check("four popups up")
+    -- The fifth roll's popup opens from the game's waiting list once a spot frees.
+    RollOnLoot(ids[1], 2)
+    T.truthy(_G.GroupLootFrame1:IsShown() and _G.GroupLootFrame1.rollID == ids[5], "the waiting roll got the freed popup")
+    check("the waiting roll's popup")
+    -- Your clicks go to the cards, and the game takes them.
+    local card = cardFor(S, ids[2])
+    card.buttons.greed:Click()
+    T.eq(S.RollData.drops[ids[2]].mine, "greed")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- If the cards fail, the game's popups come back with the mouse on exactly what
+-- had it, the other addon's handle too.
+T.test("rolls quiet: giving the popups back turns on only what had the mouse", function()
+    local S, RW = rollsLogin()
+    local f = _G.GroupLootFrame1
+    f.IconFrame:EnableMouse(true)
+    f.Timer:EnableMouse(false)
+    RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    T.eq(f.IconFrame:IsMouseEnabled(), false)
+    S.RollStack.GiveBack()
+    T.eq(f:GetAlpha(), 1)
+    T.eq(f.IconFrame:IsMouseEnabled(), true, "the item picture as it was")
+    T.eq(f.LootButtonContainer.GreedButton:IsMouseEnabled(), true, "the game's buttons work")
+    T.eq(f.Timer:IsMouseEnabled(), false, "nothing that never had the mouse gets it")
+end)
+
 T.test("rolls card: a folded part is never sized 0 and hides its pieces", function()
     -- The game reads a size of 0 as no size: what hangs below it loses its place
     -- and the clipping stops, so a fold is a sliver, then hidden.
