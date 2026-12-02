@@ -4116,6 +4116,105 @@ T.test("window scale: the game's windows follow the Daylight UI scale, a Ctrl + 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player at UI scale 0.71 (a 1920 x 1080 screen in UI units) with a Daylight
+-- UI scale of 1.25 opened the transmog window: the game sizes it to fit the
+-- screen (its panel attribute checkFit), then the Daylight UI scale went on top
+-- and pushed it off both sides and the bottom. Every game window must stay
+-- whole on screen at any Daylight UI scale, and a window that fits keeps its
+-- size exactly.
+T.test("window scale: a big game window never grows past the screen", function()
+    stub.Load({ skins = true, before = function()
+        stub.SetScreen(1920, 1080, 0.7111)
+        DaylightUIDB = { installerSeen = 1e9, uiScale = 0.7111, general = { scale = 1.25 } }
+        stub.PanelManager({
+            TransmogFrame = { area = "center", pushable = 0, checkFit = 1, checkFitExtraWidth = 200,
+                checkFitExtraHeight = 140, allowOtherPanels = 1 },
+            DemoCollections = { area = "left", pushable = 0 },
+            DemoSmallPanel = { area = "left", pushable = 0 },
+        })
+        -- The game's own fit for checkFit panels (UIParentPanelManager.lua:
+        -- ShowUIPanel and UpdateUIPanelPositions(frame) both run
+        -- UIPanelUpdateScaleForFit, FrameUtil.UpdateScaleForFitSpecific).
+        local function attr(frame, key)
+            local t = UIPanelWindows[frame:GetName()]
+            return t and t[key]
+        end
+        local function fit(frame)
+            if attr(frame, "checkFit") ~= 1 then return end
+            frame:SetScale(1)
+            local w = (attr(frame, "width") or frame:GetWidth()) + (attr(frame, "checkFitExtraWidth") or 20)
+                + (attr(frame, "extraWidth") or 0)
+            local h = (attr(frame, "height") or frame:GetHeight()) + (attr(frame, "checkFitExtraHeight") or 20)
+                + (attr(frame, "extraHeight") or 0)
+            local hr, vr = UIParent:GetWidth() / w, UIParent:GetHeight() / h
+            if hr < 1 or vr < 1 then frame:SetScale(math.min(hr, vr)) end
+        end
+        _G.UpdateUIPanelPositions = function(frame) if frame then fit(frame) end end
+        local show = _G.ShowUIPanel
+        _G.ShowUIPanel = function(frame)
+            fit(frame)
+            show(frame)
+            UpdateUIPanelPositions(frame)
+        end
+    end })
+    T.near(UIParent:GetHeight(), 1080, 0.5, "the player's screen in UI units")
+    local W, H = UIParent:GetWidth(), UIParent:GetHeight()
+    local tm = CreateFrame("Frame", "TransmogFrame", UIParent)
+    tm:SetSize(1618, 883)
+    tm:Hide()
+    local col = CreateFrame("Frame", "DemoCollections", UIParent)
+    col:SetSize(703, 606)
+    col:Hide()
+    local small = CreateFrame("Frame", "DemoSmallPanel", UIParent)
+    small:SetSize(338, 424)
+    small:Hide()
+    stub.FireEvent("ADDON_LOADED", "Blizzard_Transmog")
+    stub.RunTimers()
+
+    ShowUIPanel(tm)
+    local s = tm:GetScale()
+    T.truthy((1618 + 200) * s <= W + 0.01 and (883 + 140) * s <= H + 0.01,
+        ("the transmog window fits the screen with the game's margin (scale %.3f)"):format(s))
+    T.truthy(s >= 1 - 1e-6, "and is never smaller than the game's own size for it")
+    T.near(small:GetScale(), 1.25, 1e-6, "a window that fits keeps the Daylight UI scale")
+    tm:Hide()
+
+    -- At a Daylight UI scale of 2 a window the game never shrinks (no checkFit)
+    -- outgrows the screen too.
+    DaylightUI:Set("general", "scale", 2)
+    stub.RunTimers()
+    ShowUIPanel(col)
+    s = col:GetScale()
+    T.truthy((703 + 20) * s <= W + 0.01 and (606 + 20) * s <= H + 0.01,
+        ("the collections window fits the screen (scale %.3f)"):format(s))
+    ShowUIPanel(small)
+    T.near(small:GetScale(), 2, 1e-6, "the small one still takes the full Daylight UI scale")
+
+    -- A Ctrl + wheel size of its own is capped the same way, never rewritten.
+    DaylightUI:Set("general", "scale", 1)
+    DaylightUI:Get("Skins", "windowScales").TransmogFrame = 1.5
+    stub.RunTimers()
+    ShowUIPanel(tm)
+    s = tm:GetScale()
+    T.truthy((1618 + 200) * s <= W + 0.01 and (883 + 140) * s <= H + 0.01,
+        ("its own size is capped to the screen too (scale %.3f)"):format(s))
+    T.near(DaylightUI:Get("Skins", "windowScales").TransmogFrame, 1.5, 1e-6, "the saved size is kept as it was")
+
+    -- The screen shrinks (a bigger UI scale): an open window shrinks with it.
+    DaylightUI:Get("Skins", "windowScales").TransmogFrame = nil
+    DaylightUI:Set("general", "scale", 1.25)
+    stub.RunTimers()
+    DaylightUI.Pixel.SetUIScale(1)
+    stub.RunTimers()
+    W, H = UIParent:GetWidth(), UIParent:GetHeight()
+    s = tm:GetScale()
+    T.truthy((1618 + 200) * s <= W + 0.01 and (883 + 140) * s <= H + 0.01,
+        ("after a UI scale change it still fits (scale %.3f, screen %.0f x %.0f)"):format(s, W, H))
+    UIPanelWindows.TransmogFrame, UIPanelWindows.DemoCollections, UIPanelWindows.DemoSmallPanel = nil, nil, nil
+    _G.UpdateUIPanelPositions = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The loot window is in the game's UIPanelWindows too, but its unlock handle sizes
 -- it. Skins start before that handle is made at login, so the window scale must
 -- not take it over and set it back to 1 each time it opens.
