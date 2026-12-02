@@ -348,7 +348,45 @@ local function install()
         SetCVar = function(name, value) S().cvars[name] = value ~= nil and tostring(value) or nil; return true end,
     }, { __index = rawget(_G, "C_CVar") }))
     set(_G, "C_SocialRestrictions", { CanReceiveChat = function() return S().canChat ~= false end,
-        IsChatDisabled = function() return S().chatDisabled == true end })
+        IsChatDisabled = function() return S().chatDisabled == true end,
+        IsAgeVerificationRestricted = function() return S().ageRestricted == true end,
+        IsAgeVerificationRestrictedMinor = function() return false end })
+    -- Voice chat, as the game's headset button uses it (VoiceChatHeadsetButton.lua,
+    -- ChannelFrame.lua:526-535). A channel's voice exists once joined:
+    -- S().voiceChannels[streamId] = { id, active }.
+    local function voiceOf(sid) return S().voiceChannels[sid] end
+    set(_G, "C_VoiceChat", {
+        IsEnabled = function() return S().voice == true end,
+        CanPlayerUseVoiceChat = function() return S().voiceUsable ~= false end,
+        IsParentalDisabled = function() return false end,
+        GetJoinClubVoiceChannelError = function() return S().voiceError end,
+        IsChannelJoinPending = function() return false end,
+        GetChannelForCommunityStream = function(id, sid)
+            local c = voiceOf(sid)
+            return c and { channelID = c.id, isActive = c.active == true } or nil
+        end,
+        GetActiveChannelID = function()
+            for _, c in pairs(S().voiceChannels) do if c.active then return c.id end end
+        end,
+        SetActiveVoiceProvider = function(p) record("VoiceProvider", p) end,
+        RequestJoinAndActivateCommunityStreamChannel = function(id, sid)
+            record("VoiceJoin", id, sid)
+            for _, c in pairs(S().voiceChannels) do c.active = nil end
+            S().voiceChannels[sid] = { id = 900 + sid, active = true }
+            stub.FireEvent("VOICE_CHAT_CHANNEL_JOINED", 0, 900 + sid, 3, id, sid)
+            stub.FireEvent("VOICE_CHAT_CHANNEL_ACTIVATED", 900 + sid)
+        end,
+        ActivateChannel = function(cid)
+            record("VoiceActivate", cid)
+            for _, c in pairs(S().voiceChannels) do c.active = c.id == cid or nil end
+            stub.FireEvent("VOICE_CHAT_CHANNEL_ACTIVATED", cid)
+        end,
+        DeactivateChannel = function(cid)
+            record("VoiceDeactivate", cid)
+            for _, c in pairs(S().voiceChannels) do if c.id == cid then c.active = nil end end
+            stub.FireEvent("VOICE_CHAT_CHANNEL_DEACTIVATED", cid)
+        end,
+    })
     set(_G, "C_ClubFinder", {
         IsEnabled = function() return S().finder == true end,
         IsCommunityFinderEnabled = function() return S().finder == true end,
@@ -712,7 +750,7 @@ function GW.world(spec)
             guildName = spec.guildName or "Lanterns of the Vale", ready = spec.ready, loaded = spec.loaded,
             rights = spec.rights or { invite = true, promote = true, demote = true, remove = true, editNote = true,
                 viewOfficer = true, editOfficer = true, motd = true, info = true, officer = true, speak = true },
-            clubs = spec.clubs or {}, invitations = spec.invitations or {}, finder = spec.finder, finderReason = spec.finderReason, renameRequired = spec.renameRequired,
+            clubs = spec.clubs or {}, invitations = spec.invitations or {}, finder = spec.finder, finderReason = spec.finderReason, renameRequired = spec.renameRequired, voice = spec.voice, voiceError = spec.voiceError, voiceUsable = spec.voiceUsable, voiceChannels = {},
             communitiesOn = spec.communitiesOn, canChat = spec.canChat, drop = spec.drop, authRanks = spec.authRanks, chat = {}, motd = spec.motd or "", info = spec.info or "", log = spec.log or {}, news = spec.news or {},
             newsFilters = spec.newsFilters or {}, guildAchievements = spec.guildAchievements, encounterNews = spec.encounterNews, timestamps = spec.timestamps, privileges = spec.privileges, muted = spec.muted, chatDisabled = spec.chatDisabled, capacity = spec.capacity, cvars = spec.cvars or {},
             guildStreams = spec.guildStreams or { { id = 1, name = "Guild", type = 1 }, { id = 2, name = "Officer", type = 2 } } }

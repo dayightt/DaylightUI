@@ -2091,3 +2091,40 @@ T.test("window: the forced-rename warning line lends the game's window, for thos
     T.falsy(f.alert:IsShown())
     clean()
 end)
+
+-- Only what Forever has: voice is on (the probe), so the headset
+
+T.test("window: the headset joins the picked channel's voice, then leaves it; only with voice on", function()
+    local ns = load(chatSpec({ voice = true }))
+    local f = open(ns)
+    local v = f.voice
+    T.truthy(v and v:IsShown(), "the headset in the header")
+    T.falsy(v.on, "not in voice yet")
+    stub.Key(function() v:Click() end)
+    tick(5)
+    local join = GW.Calls("VoiceJoin")[1]
+    T.eq(join and join[2], 1, "the Guild channel's voice")
+    T.truthy(v.on, "lit while in voice")
+    stub.Key(function() v:Click() end)
+    tick(5)
+    T.eq(#GW.Calls("VoiceDeactivate"), 1, "again: leaves")
+    T.falsy(v.on)
+    -- The Chat page's picked channel is the one it joins.
+    tab(ns, "chat")
+    stub.Key(function() ns.Chat.Pick(2) end)
+    tick(5)
+    stub.Key(function() v:Click() end)
+    tick(5)
+    T.eq(GW.Calls("VoiceJoin")[2][2], 2, "Officer")
+    clean()
+    -- Voice off on the server: no headset. Not allowed: off, saying why.
+    ns = load(chatSpec())
+    f = open(ns)
+    T.falsy(f.voice:IsShown())
+    ns = load(chatSpec({ voice = true, voiceError = 1 }))
+    f = open(ns)
+    T.truthy(f.voice.off)
+    stub.Key(function() f.voice:Click() end)
+    T.eq(#GW.Calls("VoiceJoin"), 0)
+    clean()
+end)

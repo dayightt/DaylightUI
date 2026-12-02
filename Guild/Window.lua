@@ -29,6 +29,12 @@ Window.MIN_H = 460
 Window.ICON = "Interface\\Icons\\INV_Shirt_GuildTabard_01"
 Window.PAGES = { "roster", "chat", "news", "info" }
 Window.GEAR_ICON = "ui-options.png"
+Window.VOICE_ICON = "ui-voice.png"
+
+local function call(t, name, ...)
+    local fn = type(t) == "table" and t[name]
+    if type(fn) == "function" then return fn(...) end
+end
 
 function ns.Setting(key) return ns.module and ns.module.db and ns.module.db[key] end
 
@@ -326,12 +332,97 @@ function Window.Motd(animate)
     end
 end
 
+-- Voice: the game's headset (VoiceChatHeadsetButton.lua), for the channel picked
+-- on the Chat page (the guild's first channel until one is picked). Shown only
+-- with voice on the server; off, saying why, when the game wouldn't let you join.
+
+-- The channel it joins, and its voice channel once joined (nil before, and in
+-- chat lockdown, when the client hands it back secret).
+function Window.VoiceStream()
+    local sid = ns.Chat and ns.Chat.stream
+    if sid == nil and ns.Chat then
+        local list = ns.Chat.Streams()
+        sid = list[1] and list[1].id
+    end
+    return sid
+end
+
+local function voiceOf(club, sid)
+    if not (club and sid) or ns.Data.Locked() then return nil end
+    local c = call(C_VoiceChat, "GetChannelForCommunityStream", club, sid)
+    if type(c) ~= "table" or DUI.IsSecret(c.channelID) then return nil end
+    return c
+end
+
+function Window.VoiceOff()
+    local V = C_VoiceChat
+    if type(C_SocialRestrictions) == "table" and call(C_SocialRestrictions, "IsAgeVerificationRestricted") == true then
+        return call(C_SocialRestrictions, "IsAgeVerificationRestrictedMinor") == true and AGE_RESTRICTED_VOICE_CHAT_MINOR_TOOLTIP
+            or AGE_RESTRICTED_VOICE_CHAT_UNVERIFIED_TOOLTIP or L["Voice chat isn't available on this account."]
+    end
+    local club = ns.Data.ClubId()
+    if club and call(V, "GetJoinClubVoiceChannelError", club) ~= nil then return VOICECHAT_DISABLED or L["Voice chat is turned off."] end
+    if call(V, "CanPlayerUseVoiceChat") == false then
+        return call(V, "IsParentalDisabled") == true and COMMUNITY_FEATURE_UNAVAILABLE_MUTED or VOICECHAT_DISABLED or L["Voice chat is turned off."]
+    end
+end
+
+function Window.VoiceActive()
+    local c = voiceOf(ns.Data.ClubId(), Window.VoiceStream())
+    return c ~= nil and c.isActive == true and call(C_VoiceChat, "GetActiveChannelID") == c.channelID
+end
+
+function Window.Voice()
+    local f = Window.frame
+    local v = f and f.voice
+    if not v then return end
+    local show = call(C_VoiceChat, "IsEnabled") == true and ns.Data.Club() ~= nil
+    v:SetShown(show)
+    if not show then return end
+    v.SetOff(Window.VoiceOff() ~= nil)
+    v.on = Window.VoiceActive()
+    v.SetLit(v.on)
+end
+
+-- The click (from the player): in the channel's voice, switch it on or off; else
+-- join it, as the game's ChannelFrame does (Legacy voice for communities).
+function Window.VoiceClick()
+    if Window.VoiceOff() or ns.Data.Locked() then return end
+    local club, sid = ns.Data.ClubId(), Window.VoiceStream()
+    if not (club and sid) then return end
+    local c = voiceOf(club, sid)
+    if c then
+        if call(C_VoiceChat, "GetActiveChannelID") == c.channelID then
+            C_VoiceChat.DeactivateChannel(c.channelID)
+        else
+            C_VoiceChat.ActivateChannel(c.channelID)
+        end
+    else
+        local legacy = type(Enum) == "table" and type(Enum.VoiceProviderID) == "table" and Enum.VoiceProviderID.Legacy
+        if legacy then call(C_VoiceChat, "SetActiveVoiceProvider", legacy) end
+        C_VoiceChat.RequestJoinAndActivateCommunityStreamChannel(club, sid)
+    end
+    Window.Voice()
+end
+
+local function voiceTip()
+    local why = Window.VoiceOff()
+    if why then return why end
+    local word = Window.VoiceActive() and (VOICE_CHAT_LEAVE or L["Leave voice chat"]) or (VOICE_CHAT_JOIN or L["Join voice chat"])
+    local sid = Window.VoiceStream()
+    for _, st in ipairs(ns.Chat and ns.Chat.Streams() or {}) do
+        if st.id == sid and st.name ~= "" then return word, st.name end
+    end
+    return word
+end
+
 -- Repaint once, next frame (the client sends roster events in bursts).
 function Window.Refresh()
     if not (Window.frame and Win.IsOpen(Window.frame)) then return end
     Window.Header()
     Window.Motd()
     Window.ChatTab()
+    Window.Voice()
     if ns.Clubs and ns.Clubs.Fill then ns.Clubs.Fill() end
     local P = pageOf(Window.frame.current)
     if P.Render then P.Render(true) end
@@ -359,6 +450,7 @@ function Window.Open()
     ns.Data.Watch(true)
     ns.Data.Request()
     Window.Header()
+    Window.Voice()
     if ns.Clubs and ns.Clubs.Fill then ns.Clubs.Fill() end
     if Win.IsOpen(f) then return Window.ShowTab(Window.page) end
     -- Closing the window closed the member card (the game's does the same).
@@ -572,6 +664,8 @@ function Window.Build(mod)
     end
     -- The gear: the guild's menu, as its card's right-click, plus Chat settings.
     f.gear = Win.HeaderIcon(f, Window.GEAR_ICON, OPTIONS or L["Options"], function(b) ns.Menus.Club(b or f.gear, true) end)
+    f.voice = Win.HeaderIcon(f, Window.VOICE_ICON, voiceTip, function() Window.VoiceClick() end)
+    f.voice:Hide()
     Win.Tabs(f, { { id = "roster", text = L["Roster"] }, { id = "chat", text = CHAT or L["Chat"] },
         { id = "news", text = L["News"] }, { id = "info", text = INFO or L["Info"] } },
         function(id) Window.ShowTab(id, true) end)
@@ -589,6 +683,9 @@ function Window.Build(mod)
         Window.renameRequired = need == true
         if Win.IsOpen(f) then Window.Motd() end
     end)
+    local voice = function() if Win.IsOpen(f) then Window.Voice() end end
+    for _, e in ipairs({ "VOICE_CHAT_CHANNEL_JOINED", "VOICE_CHAT_CHANNEL_REMOVED", "VOICE_CHAT_CHANNEL_ACTIVATED",
+        "VOICE_CHAT_CHANNEL_DEACTIVATED", "VOICE_CHAT_LOGOUT" }) do DUI.RegisterEvent(e, voice) end
     DUI.RegisterEvent("REQUIRED_GUILD_RENAME_RESULT", function()
         Window.renameRequired = nil   -- ask the game again
         if Win.IsOpen(f) then Window.Motd() end

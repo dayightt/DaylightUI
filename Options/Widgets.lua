@@ -1794,7 +1794,8 @@ end
 -- tooltip. icon is a Media file, tip is text or a function returning text,
 -- size is the hit box (W.ICON_BUTTON, icon drawn at 14). b.SetIcon(file)
 -- swaps the icon, e.g. the lock's open and closed states. b.SetOff(on) dims it
--- and ignores clicks; its tooltip still shows, to say why.
+-- and ignores clicks; its tooltip still shows, to say why. b.SetLit(on) keeps
+-- it in the accent while something it switches is on (the guild headset in voice).
 -- desc is an optional line under the name (text or a function); a tip function
 -- may also return it as a second value.
 W.ICON_BUTTON, W.ICON_BUTTON_ICON = 20, 14
@@ -1816,6 +1817,7 @@ function W.IconButton(parent, icon, tip, onClick, size, desc)
             return
         end
         local lo = Style.INK.LABEL
+        if b.lit then p = 1 end
         -- At rest, through the palette, so a theme's label color reaches it.
         if p <= 0 then DUI.Palette.Paint(b.icon, "SetVertexColor", lo, 1) return end
         local r, g, bl = Style.Accent()
@@ -1863,6 +1865,19 @@ function W.IconButton(parent, icon, tip, onClick, size, desc)
         if b.off == on then return end
         b.off = on
         paint(b.over)
+    end
+    function b.SetLit(on)
+        on = on == true
+        if b.lit == on then return end
+        local M = DUI.Motion
+        b.lit = nil
+        local from = b.over
+        if on then
+            if M then M.Tween(b.icon, from, 1, M.FAST, function(p) paint(p) end, function() b.lit = true; paint(1) end)
+            else b.lit = true; paint(1) end
+        else
+            if M then M.Tween(b.icon, 1, b:IsMouseOver() and 1 or 0, M.FAST, paint) else paint(0) end
+        end
     end
     paint(0)
     return b

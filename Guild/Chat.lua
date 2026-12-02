@@ -337,6 +337,7 @@ function Chat.Pick(sid)
     if Chat.focused and Chat.focused ~= sid then call(C_Club, "UnfocusStream", id, Chat.focused) end
     Chat.stream = sid
     Chat.asked = nil
+    if ns.Window.Voice then ns.Window.Voice() end   -- the headset follows the picked channel
     for k, b in pairs(Chat.page.chips.byId) do b.SetOn(k == sid) end
     if Chat.focused ~= sid then
         call(C_Club, "FocusStream", id, sid)
