@@ -2064,6 +2064,14 @@ function W.Input(parent, opts)
     end)
     e:SetScript("OnEditFocusLost", e.Ease)
     e:SetScript("OnHide", e.Rest)
+    -- Off for now (the guild's search under chat lockdown): no typing, the text
+    -- and hint dimmed, the words kept for when it's back on.
+    function e.SetOff(off)
+        e.off = off and true or nil
+        if e.off then e:ClearFocus() end
+        e:EnableMouse(not e.off)
+        e:SetAlpha(e.off and 0.5 or 1)
+    end
     function e.Lock(text)
         e.locked = text
         if text then
@@ -2736,6 +2744,112 @@ function W.BarAccent(bar, alpha)
     if Style.AccentPair() then Style.PaintAccent(bar.fill, alpha) return end
     local r, g, b = Style.Accent()
     W.BarFrom(bar, r, g, b, alpha)
+end
+
+-- One thin bar cut into parts by count (the guild's class makeup): each part in
+-- its own gradient pair, 1 px apart, the whole bar's ends rounded. Widths ease
+-- FAST when the counts change. Hovering a part lights it (the others dim) and
+-- calls opts.tip(owner, part) to fill the tooltip.
+--   local s = W.SegmentBar(parent, h, { tip = function(owner, part) ... end })
+--   s.Set({ { key = "WARRIOR", n = 4, lo = { r, g, b }, hi = { r, g, b } }, ... })   -- drawn in this order
+W.SEGMENT_GAP = 1
+W.SEGMENT_DIM = 0.45
+
+function W.SegmentBar(parent, h, opts)
+    opts = opts or {}
+    local s = CreateFrame("Frame", nil, parent)
+    s:SetHeight(h or W.BAR_H)
+    s.parts, s.list = {}, {}
+    s.lit = nil
+
+    local function lay()
+        local w = s:GetWidth()
+        if type(w) ~= "number" or w <= 0 then return end
+        local shown = 0
+        for _, p in ipairs(s.parts) do if p.share > 0.0001 then shown = shown + 1 end end
+        local room = w - W.SEGMENT_GAP * math.max(0, shown - 1)
+        local x = 0
+        for _, p in ipairs(s.parts) do
+            local pw = room * p.share
+            p:ClearAllPoints()
+            if pw < 0.5 then
+                p:Hide()
+            else
+                p:SetPoint("TOPLEFT", s, "TOPLEFT", x, 0)
+                p:SetSize(pw, s:GetHeight())
+                p:Show()
+                x = x + pw + W.SEGMENT_GAP
+            end
+        end
+    end
+
+    local function light(p)
+        s.lit = p
+        for _, q in ipairs(s.parts) do
+            q.tex:SetAlpha((p == nil or q == p) and 1 or W.SEGMENT_DIM)
+        end
+    end
+
+    local function part(i)
+        local p = s.parts[i]
+        if p then return p end
+        p = CreateFrame("Frame", nil, s)
+        p:EnableMouse(true)
+        p.tex = p:CreateTexture(nil, "ARTWORK")
+        p.tex:SetTexture("Interface\\Buttons\\WHITE8X8")
+        p.tex:SetAllPoints(p)
+        -- Both caps sit at the whole bar's ends; a part away from an end is
+        -- under the caps' clamped white edge, so it stays square.
+        for _, side in ipairs({ "l", "r" }) do
+            local m = s:CreateMaskTexture()
+            m:SetTexture(MEDIA .. "mask-cap-" .. side .. ".png", "CLAMP", "CLAMP")
+            m:SetPoint(side == "l" and "LEFT" or "RIGHT", s, side == "l" and "LEFT" or "RIGHT", 0, 0)
+            local ch = s:GetHeight()
+            m:SetSize(ch, ch)
+            p.tex:AddMaskTexture(m)
+        end
+        p.share, p.from, p.to = 0, 0, 0
+        p:SetScript("OnEnter", function(self)
+            light(self)
+            if opts.tip and self.data and GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+                opts.tip(self, self.data)
+            end
+        end)
+        p:SetScript("OnLeave", function(self)
+            light(nil)
+            if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        end)
+        s.parts[i] = p
+        return p
+    end
+
+    -- list: the parts in drawing order; n = its count, lo/hi = its pair.
+    function s.Set(list)
+        s.list = list or {}
+        local total = 0
+        for _, d in ipairs(s.list) do total = total + (d.n or 0) end
+        local n = math.max(#s.list, #s.parts)
+        for i = 1, n do
+            local p = part(i)
+            local d = s.list[i]
+            p.data = d
+            p.from = p.share
+            p.to = (d and total > 0) and (d.n or 0) / total or 0
+            if d then DUI.Gradients.PaintPair(p.tex, d.lo, d.hi) end
+        end
+        light(nil)
+        local M = DUI.Motion
+        local function step(t)
+            for _, p in ipairs(s.parts) do p.share = p.from + (p.to - p.from) * t end
+            lay()
+        end
+        if M then M.Tween(s, 0, 1, M.FAST, step) else step(1) end
+    end
+
+    function s.Parts() return s.list end
+    s:SetScript("OnSizeChanged", lay)
+    return s
 end
 
 -- A row of day columns (the mailbox ledger). Each day is a rounded column

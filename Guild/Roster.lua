@@ -24,7 +24,16 @@ Roster.SEC = 22
 Roster.CLASS = 18
 Roster.DOT = 7
 Roster.CROWN = 12
-Roster.TOP = 8
+Roster.TOP = 12     -- the search box's top
+Roster.TOOL_GAP = 8
+Roster.SINCE_GAP = 10
+Roster.SINCE_PAD = 8
+Roster.MAKEUP_GAP = 8
+Roster.HEAD_GAP = 8
+Roster.TAG_GAP = 5
+Roster.QUICK = 22   -- a row's Whisper and Invite buttons
+Roster.NEAR = 5     -- "Near my level": this many levels either side
+Roster.GONE = 720   -- "Away 30 days+": hours offline
 Roster.SIDE = 8
 Roster.FOOT = 52   -- room for the footer under the list
 
@@ -44,7 +53,76 @@ Roster.COLS = {
     { id = "note", text = LABEL_NOTE or L["Note"], fill = 1.2, sort = true },
 }
 
-Roster.state = { fold = {} }
+Roster.state = { fold = {}, filter = "all" }
+
+-- The chips: All, Online, My zone, Near my level, and for officers Away 30 days+.
+Roster.FILTERS = { "all", "online", "zone", "level", "gone" }
+Roster.FILTER_WORD = {
+    all = ALL or L["All"], online = L["Online"], zone = L["My zone"], level = L["Near my level"], gone = L["Away 30 days+"],
+}
+
+-- Sort, filter and folds are kept in the module's settings, so they're the same
+-- after a reload. Offline's fold is the game's CVar, kept by the game.
+local function db() return ns.module and ns.module.db end
+function Roster.Load()
+    local d, st = db(), Roster.state
+    if not d then return end
+    st.sort, st.desc = d.sort, d.sortRev == true
+    st.filter = d.filter or "all"
+    st.fold = {}
+    if type(d.fold) == "table" then for k, v in pairs(d.fold) do st.fold[k] = v end end
+end
+function Roster.Save()
+    local d, st = db(), Roster.state
+    if not d then return end
+    d.sort, d.sortRev = st.sort, st.desc or nil
+    d.filter = st.filter ~= "all" and st.filter or nil
+    local fold
+    for k, v in pairs(st.fold) do if v then fold = fold or {}; fold[k] = true end end
+    d.fold = fold
+end
+
+-- Away 30 days+ is for those who look after the roster: officers and the leader.
+function Roster.Officer()
+    local rights = ns.Data.Rights()
+    return rights.officer or rights.leader
+end
+
+function Roster.Filter()
+    local f = Roster.state.filter or "all"
+    if f == "gone" and not Roster.Officer() then return "all" end
+    return f
+end
+
+-- The search, lower case, or nil. Off under chat lockdown.
+function Roster.Query()
+    local box = Roster.page and Roster.page.search
+    if not box or ns.Data.Locked() then return nil end
+    local q = strtrim and strtrim(box:GetText() or "") or (box:GetText() or "")
+    if q == "" then return nil end
+    return string.lower(q)
+end
+
+local function has(v, q) return type(v) == "string" and string.find(string.lower(v), q, 1, true) ~= nil end
+
+-- Search reads the name, rank, zone, class and note.
+function Roster.Matches(r, q)
+    return has(r.name, q) or has(r.rank, q) or has(r.zone, q) or has(r.className, q) or has(r.note, q)
+end
+
+function Roster.Me()
+    for _, r in ipairs(ns.Data.Members()) do if r.isSelf then return r end end
+end
+
+function Roster.Keep(r, filter, me)
+    if filter == "online" then return r.online end
+    if filter == "zone" then return r.online and me ~= nil and r.zone ~= nil and r.zone == me.zone end
+    if filter == "level" then
+        return me ~= nil and type(r.level) == "number" and type(me.level) == "number" and math.abs(r.level - me.level) <= Roster.NEAR
+    end
+    if filter == "gone" then return not r.online and type(r.lastOnline) == "number" and r.lastOnline >= Roster.GONE end
+    return true
+end
 
 -- Offline's fold is the game's own "Show offline" (CVar communitiesShowOffline).
 local function showOffline()
@@ -59,6 +137,7 @@ function Roster.Fold(id)
         DUI.SafeCall(C_CVar.SetCVar, "communitiesShowOffline", showOffline() and "0" or "1")
     else
         Roster.state.fold[id] = not Roster.state.fold[id] or nil
+        Roster.Save()
     end
     Roster.Render(true)
 end
@@ -101,15 +180,23 @@ function Roster.List()
     local rows = ns.Data.Members()
     local st = Roster.state
     if st.sort then rows = ns.Data.Sort(rows, st.sort, st.desc == true) end
+    -- Under chat lockdown the search and chips wait: the list is the whole roster.
+    local locked = ns.Data.Locked()
+    local q = Roster.Query()
+    local filter = locked and "all" or Roster.Filter()
+    local me = Roster.Me()
     local on, off = {}, {}
     for _, r in ipairs(rows) do
-        if r.online then on[#on + 1] = r else off[#off + 1] = r end
+        if Roster.Keep(r, filter, me) and (not q or Roster.Matches(r, q)) then
+            if r.online then on[#on + 1] = r else off[#off + 1] = r end
+        end
     end
     local out = {}
     local function section(id, label, list)
         if #list == 0 then return end
         out[#out + 1] = { kind = "sec", id = id, text = label, n = #list }
-        if Roster.Folded(id) then return end
+        -- A search shows what it found, folded or not.
+        if Roster.Folded(id) and not q then return end
         for _, r in ipairs(list) do out[#out + 1] = { kind = "member", r = r, dim = false } end
     end
     section("on", L["Online"], on)
@@ -121,6 +208,7 @@ end
 -- direction (Level: highest first), the same one flips.
 function Roster.Sort(id, desc)
     Roster.state.sort, Roster.state.desc = id, desc == true
+    Roster.Save()
     Roster.Render(true)
 end
 
@@ -215,6 +303,11 @@ local function makeMember(b)
     b.rank:SetWordWrap(false)
     b.note = Style.Text(b, Style.SIZE.small, "LEFT")
     b.note:SetWordWrap(false)
+    -- After the name: "YOU" on your own row, "+N levels" since you last looked.
+    b.you = Style.Text(b, Style.SIZE.tiny, "LEFT")
+    b.you:SetText(Style.Upper and Style.Upper(L["You"]) or string.upper(L["You"]))
+    b.up = Style.Text(b, Style.SIZE.tiny, "LEFT")
+    Roster.MakeQuick(b)
 end
 
 local function place(fs, b, col, h)
@@ -244,14 +337,34 @@ local function fillMember(b, d, cols)
     b.name:SetText(r.name or "")
     if off then paint(b.name, ink.OFF) else b.name:SetTextColor(Style.ClassTextColor(r.class)) end
     local crown = r.role == 1 or r.role == 2
-    local room = cols.name.w - Roster.DOT - 6 - (crown and Roster.CROWN + 4 or 0)
+    local up = Roster.LevelsUp(r)
+    b.you:SetShown(r.isSelf == true)
+    Style.InkText(b.you, "pop")
+    b.up:SetShown(up ~= nil)
+    if up then
+        b.up:SetText(up == 1 and L["+1 level"] or string.format(L["+%d levels"], up))
+        paint(b.up, ink.GOOD)
+    end
+    local function wide(fs) return fs:IsShown() and ((fs:GetStringWidth() or 0) + Roster.TAG_GAP) or 0 end
+    local room = cols.name.w - Roster.DOT - 6 - (crown and Roster.CROWN + 4 or 0) - wide(b.you) - wide(b.up)
     b.name:SetWidth(math.max(1, math.min(room, (b.name:GetUnboundedStringWidth() or room) + 1)))
     b.crown:SetShown(crown)
+    local last = b.name
     if crown then
         b.crown:SetTexture("Interface\\GroupFrame\\UI-Group-LeaderIcon")
         b.crown:ClearAllPoints()
         b.crown:SetPoint("LEFT", b.name, "RIGHT", 4, 0)
+        last = b.crown
     end
+    for _, tag in ipairs({ b.you, b.up }) do
+        if tag:IsShown() then
+            tag:ClearAllPoints()
+            tag:SetPoint("LEFT", last, "RIGHT", Roster.TAG_GAP, 0)
+            last = tag
+        end
+    end
+    -- Rows are reused: the quick buttons go when the row now shows someone else.
+    if b.quick:IsShown() and not Roster.Reachable(r) then Roster.Quick(b, false, true) end
     place(b.level, b, cols.level)
     b.level:SetText(r.level and tostring(r.level) or "")
     if off then paint(b.level, ink.OFF) else Style.InkText(b.level, "pop") end
@@ -264,6 +377,64 @@ local function fillMember(b, d, cols)
     place(b.note, b, cols.note)
     b.note:SetText(r.note or "")
     paint(b.note, ink.LABEL)
+end
+
+-- Whisper and Invite at the hovered row's right end, for someone in the game
+-- itself: not you, not offline, not on the phone app or chatting from outside.
+function Roster.Reachable(r) return ns.Menus.Reachable(r) and not r.remote end
+
+local function social() return DUI.Social and DUI.Social.Data end
+
+function Roster.MakeQuick(b)
+    local q = CreateFrame("Frame", nil, b)
+    q:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0)
+    q:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+    q:SetWidth(2 * Roster.QUICK + 2 + 26)
+    q:SetFrameLevel(b:GetFrameLevel() + 2)
+    -- A fade from the row into the window's color, so the note under the buttons
+    -- doesn't show through them.
+    q.back = q:CreateTexture(nil, "BACKGROUND")
+    q.back:SetAllPoints(q)
+    q.back:SetTexture(Parts.WHITE)
+    local c = Style.BACKGROUND
+    Style.Gradient(q.back, "HORIZONTAL", c[1], c[2], c[3], 0, c[1], c[2], c[3], 1)
+    local function leave()
+        if not b:IsMouseOver() then Roster.Quick(b, false) end
+    end
+    b.inviteBtn = W().IconButton(q, "ui-plus.png", function() return L["Invite to group"] end, function()
+        local d = b.data
+        if d and d.r then ns.Menus.InviteMember(d.r) end
+    end, Roster.QUICK)
+    b.inviteBtn:SetPoint("RIGHT", q, "RIGHT", -4, 0)
+    b.whisperBtn = W().IconButton(q, "ui-chat.png", function() return WHISPER or L["Whisper"] end, function()
+        local d, S = b.data, social()
+        if S and d and d.r and d.r.name then S.Whisper(d.r.name) end
+    end, Roster.QUICK)
+    b.whisperBtn:SetPoint("RIGHT", b.inviteBtn, "LEFT", -2, 0)
+    for _, btn in ipairs({ b.inviteBtn, b.whisperBtn }) do btn:HookScript("OnLeave", leave) end
+    q:Hide()
+    b.quick = q
+    b:HookScript("OnEnter", function(self)
+        local d = self.data
+        if d and d.kind == "member" and Roster.Reachable(d.r) then Roster.Quick(self, true) end
+    end)
+    b:HookScript("OnLeave", leave)
+end
+
+-- Shown or hidden, easing FAST.
+function Roster.Quick(b, on, now)
+    local q = b.quick
+    if not q or (q:IsShown() and q.goal == on) or (not q:IsShown() and not on) then return end
+    q.goal = on
+    local M = DUI.Motion
+    if on then q:SetAlpha(0); q:Show() end
+    if now or not M then
+        q:SetAlpha(1)
+        q:SetShown(on)
+        return
+    end
+    M.Tween(q, on and 0 or 1, on and 1 or 0, M.FAST, function(a) q:SetAlpha(a) end,
+        function() if not q.goal then q:Hide() end end)
 end
 
 local function makeSec(b)
@@ -288,6 +459,258 @@ local function fillSec(b, d)
     paint(b.count, Style.INK.VALUE)
     b.fold:SetText(Roster.Folded(d.id) and "+" or "-")
     paint(b.fold, Style.INK.LABEL)
+end
+
+-- ---------------------------------------------------------------------
+-- Since you last looked
+-- ---------------------------------------------------------------------
+
+-- The roster as it was when the window last closed, per character:
+-- { guild = name, at = time, m = { [name] = { rank order, level } } }. Written only
+-- outside chat lockdown, from plain names.
+local function seenTable()
+    local C = DUI.DB.Character and DUI.DB.Character()
+    return C
+end
+
+function Roster.Seen()
+    local C, club = seenTable(), ns.Data.Club()
+    local s = C and C.guildSeen
+    if type(s) ~= "table" or type(s.m) ~= "table" or not club or s.guild ~= club.name then return nil end
+    return s
+end
+
+function Roster.Remember()
+    local C, club = seenTable(), ns.Data.Club()
+    if not (C and club and ns.Data.Ready()) or ns.Data.Locked() then return end
+    local list = ns.Data.Members()
+    if #list == 0 then return end
+    local m = {}
+    for _, r in ipairs(list) do
+        if type(r.name) == "string" then m[r.name] = { r.rankOrder, r.level } end
+    end
+    C.guildSeen = { guild = club.name, at = time and time() or 0, m = m }
+end
+
+-- How many levels a member gained since then, or nil.
+function Roster.LevelsUp(r)
+    local s = Roster.Seen()
+    local was = s and r.name and s.m[r.name]
+    if not (was and type(was[2]) == "number" and type(r.level) == "number") then return nil end
+    local n = r.level - was[2]
+    return n > 0 and n or nil
+end
+
+-- Who joined, left, was promoted (a lower rank order) or leveled up.
+function Roster.Changes()
+    local s = Roster.Seen()
+    if not s or ns.Data.Locked() then return nil end
+    local out = { joined = {}, left = {}, promoted = {}, up = {} }
+    local now = {}
+    for _, r in ipairs(ns.Data.Members()) do
+        if type(r.name) == "string" then
+            now[r.name] = true
+            local was = s.m[r.name]
+            if not was then out.joined[#out.joined + 1] = r.name
+            else
+                if type(was[1]) == "number" and type(r.rankOrder) == "number" and r.rankOrder < was[1] then
+                    out.promoted[#out.promoted + 1] = r.name
+                end
+                if Roster.LevelsUp(r) then out.up[#out.up + 1] = r.name end
+            end
+        end
+    end
+    for name in pairs(s.m) do if not now[name] then out.left[#out.left + 1] = name end end
+    table.sort(out.left)
+    if #out.joined + #out.left + #out.promoted + #out.up == 0 then return nil end
+    return out
+end
+
+Roster.SINCE = {
+    { "joined", "%s joined", "GOOD" }, { "up", "%s leveled up" }, { "promoted", "%s promoted" }, { "left", "%s left", "BAD" },
+}
+
+local function makeSince(page)
+    local f = CreateFrame("Frame", nil, page)
+    f.back = f:CreateTexture(nil, "BACKGROUND")
+    f.back:SetAllPoints(f)
+    f.back:SetTexture(Parts.WHITE)
+    f.text = Style.Text(f, Style.SIZE.small, "LEFT")
+    f.text:SetPoint("LEFT", f, "LEFT", 10, 0)
+    f.text:SetPoint("RIGHT", f, "RIGHT", -10, 0)
+    f:EnableMouse(true)
+    f:SetScript("OnEnter", function(self)
+        local c = self.changes
+        if not (c and GameTooltip) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        local T = DUI.Tips
+        T.Clear()
+        T.Title(L["Since you last looked"])
+        for _, kind in ipairs(Roster.SINCE) do
+            local names = c[kind[1]]
+            if #names > 0 then T.Line(string.format(L[kind[2]], #names), table.concat(names, ", ")) end
+        end
+        T.Flush(GameTooltip)
+        GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", function(self) if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+    f:Hide()
+    return f
+end
+
+function Roster.PaintSince()
+    local f = Roster.page and Roster.page.since
+    if not f then return end
+    local c = Roster.Changes()
+    f.changes = c
+    f:SetShown(c ~= nil)
+    if not c then return end
+    -- The accent as a soft wash, stronger at the left.
+    local lo, hi = Style.AccentPair()
+    if not lo then local r, g, b = Style.Accent(); lo, hi = { r, g, b }, { r, g, b } end
+    Style.Gradient(f.back, "HORIZONTAL", lo[1], lo[2], lo[3], 0.14, hi[1], hi[2], hi[3], 0.05)
+    local parts = { L["Since you last looked"] }
+    for _, kind in ipairs(Roster.SINCE) do
+        local n = #c[kind[1]]
+        if n > 0 then
+            local color = kind[3] and Style.INK[kind[3]] or { Style.Pop() }
+            parts[#parts + 1] = string.format(L[kind[2]], Parts.Hex(color) .. n .. "|r")
+        end
+    end
+    f.text:SetText(table.concat(parts, "   "))
+    Style.InkText(f.text, "LABEL")
+    f:SetHeight(math.floor((f.text:GetStringHeight() or 12) + 2 * Roster.SINCE_PAD + 0.5))
+end
+
+-- ---------------------------------------------------------------------
+-- The class makeup of who's online
+-- ---------------------------------------------------------------------
+
+-- One part per class online (the phone app doesn't count, as the header's count),
+-- most first, then in the game's class order. Off under chat lockdown.
+function Roster.Makeup()
+    if ns.Data.Locked() then return {} end
+    local counts, names = {}, {}
+    for _, r in ipairs(ns.Data.Members()) do
+        if r.online and r.presence ~= "mobile" and type(r.class) == "string" then
+            counts[r.class] = (counts[r.class] or 0) + 1
+            names[r.class] = r.className or r.class
+        end
+    end
+    local order = {}
+    for i, token in ipairs(CLASS_SORT_ORDER or {}) do order[token] = i end
+    local list = {}
+    for token, n in pairs(counts) do
+        local lo, hi = DUI.Gradients.RGB(token)
+        list[#list + 1] = { key = token, n = n, lo = lo, hi = hi, label = names[token] }
+    end
+    table.sort(list, function(a, b)
+        if a.n ~= b.n then return a.n > b.n end
+        local x, y = order[a.key] or 99, order[b.key] or 99
+        if x ~= y then return x < y end
+        return a.key < b.key
+    end)
+    return list
+end
+
+function Roster.MakeupTip(owner, part)
+    local T = DUI.Tips
+    T.Clear()
+    T.Title(L["Online by class"])
+    local bar = Roster.page and Roster.page.makeup
+    for _, d in ipairs(bar and bar.Parts() or {}) do
+        local cr, cg, cb = Style.ClassTextColor(d.key)
+        local lit = d == part
+        T.Line(Parts.Hex({ cr, cg, cb }) .. (d.label or d.key) .. "|r", tostring(d.n), lit and { Style.Pop() } or Style.INK.LABEL)
+    end
+    T.Flush(GameTooltip)
+    GameTooltip:Show()
+end
+
+-- ---------------------------------------------------------------------
+-- The tools over the list: search, invite, chips, since, makeup
+-- ---------------------------------------------------------------------
+
+local function makeTools(page)
+    page.search = W().Input(page, { search = true, hint = L["Search the guild..."], maxLetters = 64,
+        onChange = function() Roster.Render(false) end })
+    page.add = W().IconButton(page, "ui-plus.png", function()
+        return L["Invite to guild"], Roster.InviteOff()
+    end, function() if not Roster.InviteOff() then ns.Menus.Invite() end end, W().INPUT_H)
+    page.chips = { list = {}, byId = {} }
+    for _, id in ipairs(Roster.FILTERS) do
+        local b = W().Chip(page, Roster.FILTER_WORD[id])
+        b.id = id
+        b.FitWidth()
+        b:SetScript("OnClick", function(self)
+            if ns.Data.Locked() then return end
+            Roster.state.filter = self.id
+            Roster.Save()
+            Roster.Render(false)
+        end)
+        page.chips.list[#page.chips.list + 1] = b
+        page.chips.byId[id] = b
+    end
+    page.since = makeSince(page)
+    page.makeup = W().SegmentBar(page, W().BAR_H, { tip = Roster.MakeupTip })
+end
+
+-- Lays the tools out and returns where the column head starts.
+function Roster.Tools(side)
+    local page = Roster.page
+    local E, right = Parts.EDGE, -Parts.EDGE - (side or 0)
+    local locked = ns.Data.Locked()
+    local rights = ns.Data.Rights()
+    local inviter = rights.invite or rights.officer or rights.leader
+    page.add:SetShown(inviter and true or false)
+    page.add.SetOff(Roster.InviteOff() ~= nil)
+    page.add:ClearAllPoints()
+    page.add:SetPoint("TOPRIGHT", page, "TOPRIGHT", right, -Roster.TOP)
+    page.search:ClearAllPoints()
+    page.search:SetPoint("TOPLEFT", page, "TOPLEFT", E, -Roster.TOP)
+    page.search:SetPoint("TOPRIGHT", inviter and page.add or page, inviter and "TOPLEFT" or "TOPRIGHT", inviter and -6 or right, inviter and 0 or -Roster.TOP)
+    if page.search.off ~= (locked or nil) then page.search.SetOff(locked) end
+    local y = Roster.TOP + W().INPUT_H + Roster.TOOL_GAP
+    local x = E
+    local filter = Roster.Filter()
+    for _, b in ipairs(page.chips.list) do
+        local shown = b.id ~= "gone" or Roster.Officer()
+        b:SetShown(shown and true or false)
+        if shown then
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", page, "TOPLEFT", x, -y)
+            x = x + b:GetWidth() + W().CHIP_GAP
+            if (b.on == true) ~= (b.id == filter) then b.SetOn(b.id == filter) end
+            b:SetAlpha(locked and 0.5 or 1)
+        end
+    end
+    y = y + W().CHIP_HEIGHT + 4
+    Roster.PaintSince()
+    local since = page.since
+    if since:IsShown() then
+        y = y + Roster.SINCE_GAP
+        since:ClearAllPoints()
+        since:SetPoint("TOPLEFT", page, "TOPLEFT", E, -y)
+        since:SetPoint("TOPRIGHT", page, "TOPRIGHT", right, -y)
+        y = y + since:GetHeight()
+    end
+    local parts = Roster.Makeup()
+    page.makeup:SetShown(#parts > 0)
+    if #parts > 0 then
+        y = y + Roster.MAKEUP_GAP
+        page.makeup:ClearAllPoints()
+        page.makeup:SetPoint("TOPLEFT", page, "TOPLEFT", E, -y)
+        page.makeup:SetPoint("TOPRIGHT", page, "TOPRIGHT", right, -y)
+        local sig = {}
+        for _, d in ipairs(parts) do sig[#sig + 1] = d.key .. d.n end
+        sig = table.concat(sig, ",")
+        if page.makeup.sig ~= sig then
+            page.makeup.sig = sig
+            page.makeup.Set(parts)
+        end
+        y = y + W().BAR_H
+    end
+    return y + Roster.HEAD_GAP
 end
 
 -- ---------------------------------------------------------------------
@@ -341,6 +764,7 @@ function Roster.Footer()
     -- Without a footer the list runs to the bottom; with a member's card open, the
     -- list and the footer end where the card starts.
     local side = ns.Window.side.roster and ns.Window.SIDE or 0
+    page.table.opts.top = Roster.Tools(side)
     page.table:Place(side, #list > 0 and Roster.FOOT or 12)
     local foot = page.footer.frame
     foot:ClearAllPoints()
@@ -365,7 +789,9 @@ function Roster.Render(keep)
     if ns.Card and ns.Card.Refresh then ns.Card.Refresh() end
     page.empty:SetShown(#rows == 0)
     if #rows == 0 then
-        page.empty:SetText(ns.Data.Locked() and L["The roster updates again once chat is no longer locked down."] or L["No members yet."])
+        local filtered = Roster.Query() or Roster.Filter() ~= "all"
+        page.empty:SetText(ns.Data.Locked() and L["The roster updates again once chat is no longer locked down."]
+            or filtered and L["No members match."] or L["No members yet."])
     end
 end
 
@@ -373,6 +799,8 @@ function Roster.Fill() Roster.Render(false) end
 
 function Roster.Build(page)
     Roster.page = page
+    Roster.Load()
+    makeTools(page)
     page.footer = Parts.Footer(page)
     page.table = Parts.Table(page, {
         head = Roster.COLS, top = Roster.TOP, bottom = Roster.FOOT,
@@ -383,9 +811,10 @@ function Roster.Build(page)
         onClick = function(b, d, _, button)
             if d.kind == "sec" then return Roster.Fold(d.id) end
             if button == "RightButton" then return ns.Menus.Member(d.r, b) end
-            -- Shift-click puts the name in the chat box, as a chat name does.
+            -- Shift-click puts the name in the chat box, as a chat name does
+            -- (Daylight UI's chat box when its Chat module is on).
             if IsModifiedClick and IsModifiedClick("CHATLINK") and d.r.name then
-                if ChatFrameUtil and ChatFrameUtil.InsertLink then ChatFrameUtil.InsertLink(d.r.name) end
+                DUI.InsertLink(d.r.name)
                 return
             end
             Roster.Pick(d.r)
@@ -398,6 +827,8 @@ function Roster.Build(page)
     page.empty:SetPoint("CENTER", page.table.view, "CENTER", 0, 0)
     page.empty:Hide()
     if ns.Card and ns.Card.Build then ns.Card.Build(page) end
+    -- The roster as it is now becomes "last looked" when the window closes.
+    DUI.On("GuildClosed", Roster.Remember)
     return page
 end
 

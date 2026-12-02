@@ -2122,6 +2122,13 @@ _G.InCombatLockdown = function() return stub.combat end
 _G.IsShiftKeyDown = function() return stub.shift == true end
 _G.IsControlKeyDown = function() return stub.ctrl == true end
 _G.IsAltKeyDown = function() return stub.alt == true end
+-- The game's default modified clicks (Bindings.xml): CHATLINK is Shift, DRESSUP is
+-- Ctrl, as a player who never changed them has.
+_G.IsModifiedClick = _G.IsModifiedClick or function(action)
+    if action == "CHATLINK" then return stub.shift == true end
+    if action == "DRESSUP" then return stub.ctrl == true end
+    return false
+end
 -- What the cursor holds: stub.cursor = { "spell", id } or nil.
 _G.GetCursorInfo = function() local c = stub.cursor; if c then return c[1], c[2] end end
 _G.ClearCursor = function() stub.cursor = nil end

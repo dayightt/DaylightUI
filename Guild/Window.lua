@@ -110,7 +110,9 @@ function Window.ShowTab(id, clicked)
     Window.page = id
     if ns.module and ns.module.db then ns.module.db.tab = id end
     Win.PickTab(f, id)
+    Window.Motd()
     Win.ShowPage(f, id)
+    Window.ChatTab()
     local P = pageOf(id)
     if clicked and P.Clicked then P.Clicked() end
 end
@@ -124,6 +126,15 @@ function Window.ChatTab()
             local why = ns.Chat.Off()
             b.SetOff(why ~= nil)
             b.offWhy = why
+            -- The unread count beside the word, in the accent. The chat page
+            -- reads them as they come, so it has none while it shows.
+            local n = (why or f.current == "chat") and 0 or ns.Chat.Unread()
+            local word = CHAT or L["Chat"]
+            local text = n > 0 and (word .. " " .. pop(n >= ns.Chat.PAGE and (ns.Chat.PAGE - 1) .. "+" or n)) or word
+            if b.text:GetText() ~= text then
+                b.text:SetText(text)
+                Win.FitTabs(f)
+            end
             if not b.offTip then
                 b.offTip = true
                 b:HookScript("OnEnter", function(self)
@@ -135,10 +146,125 @@ function Window.ChatTab()
     end
 end
 
+-- The message of the day over every page but Info (which has it whole): one line
+-- in the accent's frame, a click opening it whole, a mark while it's new to you,
+-- Edit for those who may (handed over to the game's window, as Info's is).
+Window.MOTD_GAP = 10
+Window.MOTD_PAD_Y, Window.MOTD_PAD_X = 7, 10
+Window.MOTD_EDGE = 2
+
+local function motdRead() local C = DUI.DB.Character and DUI.DB.Character(); return C end
+
+local function motdHeight(m)
+    local h = m.open and (m.text:GetStringHeight() or 0) or Style.SIZE.body + 3
+    if type(h) ~= "number" or h < Style.SIZE.body then h = Style.SIZE.body + 3 end
+    return math.floor(h + 2 * Window.MOTD_PAD_Y + 0.5)
+end
+
+-- The pages sit under the header, and under the MOTD line while it shows.
+local function placeHost(f, room)
+    f.host:SetPoint("TOPLEFT", f, "TOPLEFT", Window.RAIL, -Win.HEADER - 1 - room)
+end
+
+local function makeMotd(f)
+    local m = CreateFrame("Button", nil, f)
+    m:SetPoint("TOPLEFT", f, "TOPLEFT", Window.RAIL + Win.Parts.EDGE, -Win.HEADER - 1 - Window.MOTD_GAP)
+    m:SetPoint("TOPRIGHT", f, "TOPRIGHT", -Win.Parts.EDGE, -Win.HEADER - 1 - Window.MOTD_GAP)
+    m.back = m:CreateTexture(nil, "BACKGROUND")
+    m.back:SetAllPoints(m)
+    m.back:SetColorTexture(1, 1, 1, 0.03)
+    m.edge = m:CreateTexture(nil, "BORDER")
+    m.edge:SetPoint("TOPLEFT", m, "TOPLEFT", 0, 0)
+    m.edge:SetPoint("BOTTOMLEFT", m, "BOTTOMLEFT", 0, 0)
+    m.edge:SetWidth(Window.MOTD_EDGE)
+    m.edge:SetTexture(Win.Parts.WHITE)
+    m.key = Style.Text(m, Style.SIZE.tiny, "LEFT")
+    m.key:SetPoint("TOPLEFT", m, "TOPLEFT", Window.MOTD_PAD_X, -Window.MOTD_PAD_Y - 2)
+    m.key:SetText(Style.Upper and Style.Upper(L["Today"]) or string.upper(L["Today"]))
+    m.new = m:CreateTexture(nil, "ARTWORK")
+    m.new:SetTexture(DUI.MEDIA .. "shape-circle.png")
+    m.new:SetSize(DUI.Widgets.CHIP_DOT, DUI.Widgets.CHIP_DOT)
+    m.new:SetPoint("LEFT", m.key, "RIGHT", 5, 0)
+    m.edit = DUI.Widgets.Link(m, Style.SIZE.small)
+    m.edit.SetLabel(EDIT or L["Edit"])
+    m.edit:SetPoint("TOPRIGHT", m, "TOPRIGHT", -Window.MOTD_PAD_X, -Window.MOTD_PAD_Y)
+    m.text = Style.Text(m, Style.SIZE.body, "LEFT")
+    m.text:SetPoint("TOPLEFT", m.key, "TOPRIGHT", 18, 2)
+    m.text:SetPoint("RIGHT", m.edit, "LEFT", -10, 0)
+    m.text:SetWordWrap(false)
+    m:SetScript("OnClick", function()
+        -- A click may read the game's copy, out of a fight.
+        ns.Data.ReadMotd()
+        m.open = not m.open
+        Window.MotdSeen()
+        Window.Motd(true)
+    end)
+    m:Hide()
+    return m
+end
+
+-- The MOTD was read: its mark goes.
+function Window.MotdSeen()
+    local C, text = motdRead(), ns.Data.Motd()
+    if C and type(text) == "string" and text ~= "" then C.guildMotdRead = text end
+end
+
+function Window.Motd(animate)
+    local f = Window.frame
+    if not f then return end
+    local m = f.motd
+    local text = ns.Data.Motd()
+    local page = Window.page or f.current
+    if page == "info" and text and text ~= "" then Window.MotdSeen() end
+    local show = ns.Data.Club() ~= nil and type(text) == "string" and text ~= "" and page ~= "info"
+    if not show then
+        m:Hide()
+        placeHost(f, 0)
+        return
+    end
+    m.text:SetText((text:gsub("|", "||")))
+    m.text:SetWordWrap(m.open == true)
+    Style.InkText(m.text, "TEXT")
+    Style.InkText(m.key, "pop")
+    Style.PaintAccent(m.edge, 1)
+    Style.PaintAccent(m.new, 1)
+    local C = motdRead()
+    local new = not (C and C.guildMotdRead == text)
+    if new and not m.new:IsShown() and DUI.Motion and m:IsVisible() then
+        m.new:Show()
+        DUI.Motion.Pop(m.new)
+    else
+        m.new:SetShown(new)
+    end
+    local rights = ns.Data.Rights()
+    m.edit:SetShown(rights.motd == true)
+    if rights.motd then
+        ns.Window.Handing(m.edit, ns.Clubs.LendOn(ns.Data.ClubId()),
+            function(row) DUI.Widgets.Tooltip(row, L["Opens the game's own guild window, to edit it there."]) end,
+            function() DUI.Widgets.HideTooltip() end)
+    else
+        ns.Window.Handing(m.edit, nil)
+    end
+    m:Show()
+    local goal = motdHeight(m)
+    local M = DUI.Motion
+    local from = m:GetHeight()
+    if animate and M and type(from) == "number" and from > 0 and from ~= goal then
+        M.Tween(m, from, goal, M.FAST, function(h)
+            m:SetHeight(h)
+            placeHost(f, Window.MOTD_GAP + h)
+        end)
+    else
+        m:SetHeight(goal)
+        placeHost(f, Window.MOTD_GAP + goal)
+    end
+end
+
 -- Repaint once, next frame (the client sends roster events in bursts).
 function Window.Refresh()
     if not (Window.frame and Win.IsOpen(Window.frame)) then return end
     Window.Header()
+    Window.Motd()
     Window.ChatTab()
     if ns.Clubs and ns.Clubs.Fill then ns.Clubs.Fill() end
     local P = pageOf(Window.frame.current)
@@ -360,6 +486,7 @@ function Window.Build(mod)
     f.onClose = Window.Close
     -- The pages sit right of the left column.
     f.host:SetPoint("TOPLEFT", f, "TOPLEFT", Window.RAIL, -Win.HEADER - 1)
+    f.motd = makeMotd(f)
     f.emblem = f:CreateTexture(nil, "ARTWORK", nil, 1)
     f.emblem:SetAllPoints(f.portrait)
     Window.spot = Win.Spot(f, function() return ns.module and ns.module.db end, place)
@@ -388,6 +515,11 @@ function Window.Build(mod)
     DUI.Movers.onResetAll[#DUI.Movers.onResetAll + 1] = Window.ResetSpot   -- /dui reset
     local refresh = Win.Soon(function() return Window.frame end, Window.Refresh)
     DUI.On("GuildRoster", refresh)
+    DUI.On("GuildMotd", function() if Win.IsOpen(f) then Window.Motd() end end)
+    -- New guild lines, or lines read elsewhere: the Chat tab's count.
+    local count = Win.Soon(function() return Window.frame end, Window.ChatTab)
+    DUI.RegisterEvent("CLUB_MESSAGE_ADDED", count)
+    DUI.RegisterEvent("STREAM_VIEW_MARKER_UPDATED", count)
     Window.follow = Win.Follow({ key = "guild", frames = { guild = Window.Game }, changed = Window.Changed,
         leave = function() return not Window.Ours() end,
         width = function() return (Window.sizer and Window.sizer.Size(Window.page or "roster") or width()) * Win.Scale(ns.Setting("scale")) end })

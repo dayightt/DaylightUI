@@ -65,6 +65,25 @@ function Chat.Streams()
     return out
 end
 
+-- Unread lines in the guild's channels: the ones the client holds that are newer
+-- than each channel's view marker. None counted under chat lockdown.
+function Chat.Unread()
+    local id = club()
+    if not id or ns.Data.Locked() then return 0 end
+    local n = 0
+    for _, s in ipairs(Chat.Streams()) do
+        local marker = call(C_Club, "GetStreamViewMarker", id, s.id)
+        local ranges = type(marker) == "number" and not secret(marker) and call(C_Club, "GetMessageRanges", id, s.id)
+        local last = type(ranges) == "table" and ranges[#ranges]
+        local list = last and call(C_Club, "GetMessagesBefore", id, s.id, last.newestMessageId, Chat.PAGE) or {}
+        for _, m in ipairs(list) do
+            local e = type(m.messageId) == "table" and m.messageId.epoch
+            if type(e) == "number" and not secret(e) and e > marker then n = n + 1 end
+        end
+    end
+    return n
+end
+
 local function streamOf(id)
     for _, s in ipairs(Chat.list or {}) do if s.id == id then return s end end
 end

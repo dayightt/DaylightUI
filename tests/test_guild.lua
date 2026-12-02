@@ -5,7 +5,9 @@ local GW = require("guildworld")
 
 local function load(spec)
     spec = spec or {}
-    stub.Load({ before = GW.world(spec) })
+    -- spec.saved: the saved variables of an earlier session (a /reload).
+    local world = GW.world(spec)
+    stub.Load({ before = function() world(); if spec.saved then _G.DaylightUIDB = spec.saved end end })
     local ns = stub.guild
     ns.Data.Start()   -- the module's OnEnable, before the clubs load
     if spec.loaded ~= false then GW.ClubsLoad() end
@@ -1737,5 +1739,293 @@ T.test("news: the impeach row shows with the right and asks first", function()
     T.eq(#GW.Calls("ReplaceGuildMaster"), 0)
     stub.Key(function() asked.onYes() end)
     T.eq(#GW.Calls("ReplaceGuildMaster"), 1)
+    clean()
+end)
+
+
+-- The new ideas (the roster's tools, the MOTD strip, since you last looked...)
+
+local function chip(ns, id) return ns.Roster.page.chips.byId[id] end
+local function click(b) stub.Key(function() b:Click() end); tick(5) end
+local function hover(b) b:GetScript("OnEnter")(b); tick(5) end
+local function unhover(b) b:GetScript("OnLeave")(b); tick(5) end
+local function search(ns, text) ns.Roster.page.search:SetText(text); tick(5) end
+local function members(ns)
+    local out = {}
+    for _, d in ipairs(ns.Roster.page.table.rows) do if d.kind == "member" then out[#out + 1] = d.r.name end end
+    table.sort(out)
+    return table.concat(out, ", ")
+end
+
+T.test("roster: search filters by name, rank, zone, class and note; off under lockdown", function()
+    local ns = load(showOffline())
+    open(ns)
+    search(ns, "iron")
+    T.eq(members(ns), "Aldric, Ysella", "zone")
+    search(ns, "officer")
+    T.eq(members(ns), "Sunwalker, Ysella", "rank")
+    search(ns, "warlock")
+    T.eq(members(ns), "Fenwick", "class")
+    search(ns, "heals")
+    T.eq(members(ns), "Ysella", "note")
+    search(ns, "BRAN")
+    T.eq(members(ns), "Brannoc", "name, any case")
+    search(ns, "nobody here")
+    T.eq(members(ns), "")
+    T.truthy(ns.Roster.page.empty:IsShown(), "says nothing matches")
+    -- A folded Offline still shows its matches while searching.
+    ns = load()
+    open(ns)
+    search(ns, "garrett")
+    T.eq(members(ns), "Garrett")
+    -- Lockdown: the box is off and the list is the whole roster, unfiltered.
+    search(ns, "iron")
+    stub.SetRestriction("Chat", true)
+    GW.Roster()
+    tick(5)
+    T.truthy(ns.Data.Locked())
+    T.truthy(ns.Roster.page.search.off, "the search box is off")
+    T.truthy(#ns.Roster.page.table.rows > 3, "nothing filtered")
+    stub.SetRestriction("Chat", false)
+    clean()
+end)
+
+T.test("roster: the chips filter: Online, My zone, Near my level (5 levels)", function()
+    local ns = load(showOffline())
+    open(ns)
+    T.truthy(chip(ns, "all").on, "All at first")
+    click(chip(ns, "online"))
+    T.truthy(chip(ns, "online").on)
+    T.falsy(chip(ns, "all").on)
+    T.falsy(roster(ns):find("%[off"), "no offline section")
+    T.eq(members(ns), "Aldric, Brannoc, Corvin, Dorrik, Lirien, Sunwalker, Thessaly, Ysella")
+    click(chip(ns, "zone"))
+    T.eq(members(ns), "Sunwalker", "only who's in Stranglethorn Vale with you")
+    click(chip(ns, "level"))
+    -- You're 58: 53 to 63, online or not.
+    T.eq(members(ns), "Aldric, Corvin, Fenwick, Halvar, Lirien, Sunwalker, Thessaly, Ysella")
+    click(chip(ns, "all"))
+    T.eq(#ns.Roster.page.table.rows, 14)
+    clean()
+end)
+
+T.test("roster: hovering an online row shows Whisper and Invite; not on your own row, not for mobile or offline", function()
+    local ns = load(showOffline())
+    open(ns)
+    local whispered
+    local S = DaylightUI.Social.Data
+    local real = S.Whisper
+    S.Whisper = function(name) whispered = name end
+    local b = rowOf(ns, "Brannoc")
+    T.falsy(b.quick:IsShown(), "hidden at rest")
+    hover(b)
+    T.truthy(b.quick:IsShown())
+    stub.Key(function() b.whisperBtn:Click() end)
+    T.eq(whispered, "Brannoc")
+    unhover(b)
+    T.falsy(b.quick:IsShown())
+    for _, name in ipairs({ "Sunwalker", "Lirien", "Fenwick" }) do
+        local r = rowOf(ns, name)
+        hover(r)
+        T.falsy(r.quick:IsShown(), name)
+        unhover(r)
+    end
+    S.Whisper = real
+    clean()
+end)
+
+T.test("roster: the MOTD line shows on each tab but Info; a changed MOTD is marked new until opened", function()
+    local ns = load(newsSpec({ motd = "Raid Thursday at eight." }))
+    GW.Motd("Raid Thursday at eight.")
+    local f = open(ns)
+    local strip = f.motd
+    T.truthy(strip:IsShown())
+    T.eq(strip.text:GetText(), "Raid Thursday at eight.")
+    T.truthy(strip.new:IsShown(), "never read: new")
+    for _, id in ipairs({ "chat", "news" }) do
+        tab(ns, id)
+        T.truthy(strip:IsShown(), id)
+    end
+    tab(ns, "info")
+    T.falsy(strip:IsShown(), "Info has its own")
+    tab(ns, "roster")
+    stub.Key(function() strip:Click() end)
+    tick(10)
+    T.falsy(strip.new:IsShown(), "opened: read")
+    T.truthy(strip.open, "opened whole")
+    T.eq(DaylightUI.DB.Character().guildMotdRead, "Raid Thursday at eight.")
+    GW.Motd("Bring fire resistance.")
+    tick(5)
+    T.truthy(strip.new:IsShown(), "a new message: new again")
+    -- The Edit link hands over to the game's window, for those who may.
+    T.truthy(strip.edit:IsShown())
+    ns = load(newsSpec({ motd = "x", rights = { invite = true } }))
+    GW.Motd("x")
+    f = open(ns)
+    T.falsy(f.motd.edit:IsShown())
+    clean()
+end)
+
+T.test("roster: since you last looked: who joined, left, was promoted or leveled", function()
+    local ns = load(showOffline())
+    open(ns)
+    T.falsy(ns.Roster.page.since:IsShown(), "nothing to compare the first time")
+    GW.Close()
+    tick(5)
+    T.truthy(DaylightUI.DB.Character().guildSeen, "the roster as it was, kept on close")
+    local list = GW.state.members
+    for i = #list, 1, -1 do
+        local m = list[i]
+        if m.name == "Brannoc" then m.level = 54 end
+        if m.name == "Dorrik" then m.rank = 3 end
+        if m.name == "Garrett" then table.remove(list, i) end
+    end
+    list[#list + 1] = { id = 13, name = "Mirelle", class = "PRIEST", level = 20, zone = "Elwynn Forest", rank = 5 }
+    GW.Roster()
+    tick(5)
+    open(ns)
+    local since = ns.Roster.page.since
+    T.truthy(since:IsShown())
+    local t = plain(since.text:GetText())
+    T.truthy(t:find("1 joined", 1, true), t)
+    T.truthy(t:find("1 leveled up", 1, true), t)
+    T.truthy(t:find("1 promoted", 1, true), t)
+    T.truthy(t:find("1 left", 1, true), t)
+    T.eq(plain(rowOf(ns, "Brannoc").up:GetText()), "+2 levels")
+    T.truthy(rowOf(ns, "Brannoc").up:IsShown())
+    T.falsy(rowOf(ns, "Aldric").up:IsShown())
+    -- Closed again: the new roster is what was seen.
+    GW.Close()
+    tick(5)
+    open(ns)
+    T.falsy(ns.Roster.page.since:IsShown())
+    -- Never written under lockdown.
+    local before = DaylightUI.DB.Character().guildSeen
+    stub.SetRestriction("Chat", true)
+    GW.Roster()
+    tick(5)
+    GW.Close()
+    tick(5)
+    T.eq(DaylightUI.DB.Character().guildSeen, before)
+    stub.SetRestriction("Chat", false)
+    clean()
+end)
+
+T.test("roster: the class makeup bar has one part per class online; hover lists the counts", function()
+    local ns = load(showOffline())
+    open(ns)
+    local bar = ns.Roster.page.makeup
+    T.truthy(bar:IsShown())
+    local parts = bar.Parts()
+    -- Online, not the phone app: Aldric, Ysella, Corvin, Sunwalker, Brannoc, Thessaly, Dorrik.
+    T.eq(parts[1].key, "WARRIOR")
+    T.eq(parts[1].n, 2)
+    T.eq(#parts, 6)
+    local total = 0
+    for _, p in ipairs(parts) do total = total + p.n end
+    T.eq(total, 7)
+    local tipped
+    local Tips = DaylightUI.Tips
+    local real = Tips.Line
+    Tips.Line = function(label, value, ...) tipped = (tipped or "") .. plain(label) .. " " .. value .. ";"; return real(label, value, ...) end
+    _G.GameTooltip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    hover(bar.parts[1])
+    Tips.Line = real
+    T.truthy(tipped and tipped:find("Warrior 2;", 1, true), tostring(tipped))
+    unhover(bar.parts[1])
+    _G.GameTooltip = nil
+    stub.SetRestriction("Chat", true)
+    GW.Roster()
+    tick(5)
+    T.falsy(bar:IsShown(), "hidden under lockdown")
+    stub.SetRestriction("Chat", false)
+    clean()
+end)
+
+T.test("roster: sort, filter and folds survive a reload", function()
+    local ns = load(showOffline())
+    open(ns)
+    head(ns, "level"):Click()
+    click(chip(ns, "online"))
+    ns.Roster.Fold("on")
+    tick(2)
+    ns = load(showOffline({ saved = DaylightUIDB }))
+    open(ns)
+    T.eq(ns.Roster.state.sort, "level")
+    T.truthy(chip(ns, "online").on)
+    T.truthy(ns.Roster.Folded("on"))
+    clean()
+end)
+
+T.test("news: Shift-click links the item, Ctrl tries it on", function()
+    local ns = load(newsSpec())
+    newsTab(ns)
+    local _, i = newsRow(ns, "news", "Thunderfury")
+    local b = ns.News.page.table.shown[i]
+    local handed = {}
+    local real = _G.HandleModifiedItemClick
+    _G.HandleModifiedItemClick = function(link)
+        handed[#handed + 1] = link
+        return IsModifiedClick("CHATLINK") or IsModifiedClick("DRESSUP")
+    end
+    stub.shift = true
+    b:GetScript("OnClick")(b, "LeftButton")
+    stub.shift = nil
+    stub.ctrl = true
+    b:GetScript("OnClick")(b, "LeftButton")
+    stub.ctrl = nil
+    _G.HandleModifiedItemClick = real
+    T.eq(#handed, 2)
+    T.eq(handed[1], LINK)
+    clean()
+end)
+
+T.test("roster: the Chat tab counts unread guild lines", function()
+    local spec = chatSpec({ guildStreams = { { id = 1, name = "Guild", type = 1, marker = (NOW - 400) * 1000000 }, { id = 2, name = "Officer", type = 2 } } })
+    local ns = load(spec)
+    local f = open(ns)
+    local chatB
+    for _, b in ipairs(f.tabs) do if b.id == "chat" then chatB = b end end
+    T.truthy(plain(chatB.text:GetText()):find("2", 1, true), plain(chatB.text:GetText()))
+    tab(ns, "chat")
+    tab(ns, "roster")
+    T.falsy(plain(chatB.text:GetText()):find("%d"), "read: no count")
+    clean()
+end)
+
+T.test("roster: Away 30 days+ shows only to officers and lists who's been away that long; nothing is removed", function()
+    local ns = load(showOffline())
+    open(ns)
+    T.truthy(chip(ns, "gone"):IsShown())
+    click(chip(ns, "gone"))
+    T.eq(members(ns), "Garrett")
+    T.eq(#GW.Calls("Uninvite"), 0)
+    ns = load(showOffline({ rights = { invite = true } }))
+    open(ns)
+    T.falsy(chip(ns, "gone"):IsShown())
+    clean()
+end)
+
+T.test("roster: Shift-click a name puts it in the open chat box", function()
+    local ns = load(showOffline())
+    open(ns)
+    local inserted
+    local real = DaylightUI.InsertLink
+    DaylightUI.InsertLink = function(l) inserted = l; return true end
+    local b = rowOf(ns, "Brannoc")
+    stub.shift = true
+    b:GetScript("OnClick")(b, "LeftButton")
+    stub.shift = nil
+    DaylightUI.InsertLink = real
+    T.eq(inserted, "Brannoc")
+    T.isnil(ns.Roster.state.picked, "no card")
+    clean()
+end)
+
+T.test("roster: your own row carries the you tag", function()
+    local ns = load(showOffline())
+    open(ns)
+    T.truthy(rowOf(ns, "Sunwalker").you:IsShown())
+    T.falsy(rowOf(ns, "Aldric").you:IsShown())
     clean()
 end)
