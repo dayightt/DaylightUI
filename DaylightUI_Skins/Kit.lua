@@ -62,6 +62,21 @@ end
 
 local function isTable(x) return type(x) == "table" end
 local function kind(x) return isTable(x) and type(x.GetObjectType) == "function" and x:GetObjectType() or nil end
+
+-- The walks that run every time a window shows or a list row refills read a
+-- frame's children or regions into reused lists, one per level of the walk,
+-- instead of a new table for every frame they visit. Each walk keeps its own
+-- pool, so two walks never write into each other's lists. Returns the list and
+-- how many it holds.
+local function listIn(pool, level, ...)
+    local t = pool[level]
+    if not t then t = {}; pool[level] = t end
+    local n = select("#", ...)
+    for i = 1, n do t[i] = select(i, ...) end
+    for i = n + 1, #t do t[i] = nil end
+    return t, n
+end
+Kit.ListIn = listIn
 Kit.Kind = kind
 
 -- ---------------------------------------------------------------------
@@ -441,6 +456,7 @@ function Kit.OnRefill(frame, fn)
     if isTable(frame) then refits[frame] = fn end
 end
 
+local relightRegions, relightChildren, relightNesting = {}, {}, 0
 -- Relights every previously lit font string in a frame and its children (up to
 -- depth), e.g. a row the game just refilled. Also runs its Kit.OnRefill work.
 function Kit.RelightIn(frame, depth)
@@ -448,13 +464,20 @@ function Kit.RelightIn(frame, depth)
     if frame.IsForbidden and frame:IsForbidden() then return end
     local refit = refits[frame]
     if refit then DUI.SafeCall(refit) end
-    for _, r in ipairs({ frame:GetRegions() }) do
+    -- Each call still running gets its own list, however it was reached.
+    relightNesting = relightNesting + 1
+    local level = relightNesting
+    local regions, nr = listIn(relightRegions, level, frame:GetRegions())
+    for i = 1, nr do
+        local r = regions[i]
         local c = lit[r]
         if c then Kit.Light(r, c) end
     end
     if (depth or 0) > 0 and frame.GetChildren then
-        for _, child in ipairs({ frame:GetChildren() }) do Kit.RelightIn(child, depth - 1) end
+        local children, nc = listIn(relightChildren, level, frame:GetChildren())
+        for i = 1, nc do Kit.RelightIn(children[i], depth - 1) end
     end
+    relightNesting = level - 1
 end
 
 -- Maps the game's own text colors to Style.INK on every window Kit.Auto visits:
@@ -492,10 +515,16 @@ function Kit.Unlight(fs, color)
     end
     if type(color) == "table" then fs:SetTextColor(color[1], color[2], color[3]) end
 end
+local inkLists, inkNesting = {}, 0
 function Kit.InkGameText(frame)
     if not isTable(frame) or not frame.GetRegions then return end
     if frame.GetNumRegions and frame:GetNumRegions() == 0 then return end
-    for _, fs in ipairs({ frame:GetRegions() }) do
+    -- Counted, so a call made from inside this loop gets a list of its own.
+    inkNesting = inkNesting + 1
+    local level = inkNesting
+    local regions, n = listIn(inkLists, level, frame:GetRegions())
+    for i = 1, n do
+        local fs = regions[i]
         if kind(fs) == "FontString" and not lit[fs] and not colourOnly[fs] then
             local r, g, b = fs:GetTextColor()
             if type(r) == "number" and not (isSecret(r) or isSecret(g) or isSecret(b)) then
@@ -511,19 +540,27 @@ function Kit.InkGameText(frame)
             end
         end
     end
+    inkNesting = level - 1
 end
 
 -- Makes every font string in a frame (and its children, up to depth) light.
 -- shownOnly skips hidden frames, for repeat passes.
+local lightRegions, lightChildren, lightNesting = {}, {}, 0
 function Kit.LightAll(frame, color, depth, shownOnly)
     if not isTable(frame) or not frame.GetRegions then return end
     if shownOnly and frame.IsShown and not frame:IsShown() then return end
-    for _, r in ipairs({ frame:GetRegions() }) do
+    lightNesting = lightNesting + 1
+    local level = lightNesting
+    local regions, nr = listIn(lightRegions, level, frame:GetRegions())
+    for i = 1, nr do
+        local r = regions[i]
         if kind(r) == "FontString" then Kit.Light(r, color) end
     end
     if (depth or 0) > 0 and frame.GetChildren then
-        for _, c in ipairs({ frame:GetChildren() }) do Kit.LightAll(c, color, depth - 1, shownOnly) end
+        local children, nc = listIn(lightChildren, level, frame:GetChildren())
+        for i = 1, nc do Kit.LightAll(children[i], color, depth - 1, shownOnly) end
     end
+    lightNesting = level - 1
 end
 
 -- ---------------------------------------------------------------------
@@ -559,9 +596,19 @@ end
 -- group finder window by its page.
 Kit.Title = leftTitle
 
+-- Plugins paint the dressed windows ("gamewindow" kind, API.md). Their parts
+-- are only Daylight UI's own pieces (the shell, the accent line) plus the title
+-- and X it restyled; what's known about each lives here, never on the game's frame.
+local R = DUI.APIReport
+local dressed = setmetatable({}, { __mode = "k" })   -- window -> { shell, title, close, name }
+local function apiOwned(frame, part) return R ~= nil and R.OwnedOn(frame, part) end
+
 -- The thin accent line along the window's top. Repainted when the accent changes.
 local topLines = setmetatable({}, { __mode = "k" })   -- window -> its line
-local function paintTopLine(line) Style.PaintAccent(line, 0.7) end
+local function paintTopLine(line, frame)
+    if frame and apiOwned(frame, "topLine") then return end
+    Style.PaintAccent(line, 0.7)
+end
 local function topLine(frame)
     local line = frame:CreateTexture(nil, "ARTWORK")
     line:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -569,9 +616,27 @@ local function topLine(frame)
     line:SetPoint("TOPLEFT", frame, "TOPLEFT", 6, -2)
     line:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -6, -2)
     topLines[frame] = line
-    paintTopLine(line)
+    paintTopLine(line, frame)
 end
 function Kit.TopLineOf(frame) return topLines[frame] end
+
+if R then
+    R.Parts("gamewindow", function(frame)
+        local d = dressed[frame] or {}
+        return { shell = d.shell, topLine = topLines[frame], title = d.title, close = d.close }
+    end)
+    R.Info("gamewindow", function(frame)
+        local d = dressed[frame]
+        return d and { name = d.name } or nil
+    end)
+    -- Daylight UI's own look back on a window: its accent line and title.
+    R.Repainter("gamewindow", function(frame)
+        local line = topLines[frame]
+        if line then paintTopLine(line, frame) end
+        local d = dressed[frame]
+        if d and d.title and not apiOwned(frame, "title") then Kit.Light(d.title, Style.INK.VALUE) end
+    end)
+end
 
 -- The controller's focus glow (FrameGlowMixin). Its header piece outlines the
 -- game's dialog header, which our windows don't have. The game applies Focus
@@ -658,23 +723,27 @@ end
 --                 added on top would leave it stuck at 0
 function Kit.Window(frame, opts)
     if not isTable(frame) or not once("window", frame) then return end
+    if frame.IsForbidden and frame:IsForbidden() then return end
     opts = opts or {}
     Kit.Strip(frame, regionsAt(frame, opts.keep))
     -- The shell is a frame inside the window, so it never gets a script of its
     -- own: the game shows the window from its own code (the world map opened
     -- mid-fight), and a script on a piece inside it ran first and left the rest
     -- of that code tainted, so the game blocked what it did next.
-    Kit.Shell(frame, "window", { noBackground = opts.noBackground, quiet = true })
+    local shell = Kit.Shell(frame, "window", { noBackground = opts.noBackground, quiet = true })
     local title = titleOf(frame)
     Kit.Font(title, Style.SIZE.title)
-    Kit.Light(title, Style.INK.VALUE)
+    if not apiOwned(frame, "title") then Kit.Light(title, Style.INK.VALUE) end
     if not opts.noBackground then
         leftTitle(frame, title)
         topLine(frame)
     end
     -- Windows that change their title text get it relit on open.
     if kind(title) == "FontString" and frame.HookScript then
-        frame:HookScript("OnShow", function() Kit.Relight(title) end)
+        frame:HookScript("OnShow", function()
+            if not apiOwned(frame, "title") then Kit.Relight(title) end
+            if R then R.PaintedFrame(frame) end
+        end)
     end
     local name = frame.GetName and frame:GetName()
     -- Look up the X by name only if it's not a text button: the guild log's
@@ -682,6 +751,8 @@ function Kit.Window(frame, opts)
     local named = type(name) == "string" and _G[name .. "CloseButton"]
     if isTable(named) and kind(named.Left) == "Texture" then named = nil end
     Kit.Close(frame.CloseButton or named)
+    dressed[frame] = { shell = shell, title = kind(title) == "FontString" and title or nil,
+        close = frame.CloseButton or named or nil, name = type(name) == "string" and name or nil }
     if isTable(frame.TitleContainer) then Kit.Close(frame.TitleContainer.CloseButton) end
     Kit.Close(frame.ClosePanelButton)
     Kit.FocusGlow(frame)
@@ -698,6 +769,7 @@ function Kit.Window(frame, opts)
             frame:HookScript("OnHide", function(self) DUI.Motion.Ghost(self, Kit.GhostDress) end)
         end
     end
+    if R then R.Made("gamewindow", frame) end
 end
 
 -- Dresses a ghost copy: background on the ghost, border and shadow on a frame
@@ -2327,6 +2399,10 @@ function Kit.Auto(root, opts)
     local skip = opts.skip or {}
     local co
     local count = 0
+    -- This walk's own lists: walks pause and resume across frames, so they
+    -- can't share them. List rows get a second set, since a list that fills
+    -- later visits its rows from outside the walk, maybe while it's paused.
+    local lists, rowLists = {}, {}
     -- canYield is false inside list rows: the list calls in from the game's own
     -- code, and a walk can't pause across that.
     local function visit(f, depth, key, isRoot, isRow, canYield)
@@ -2365,10 +2441,11 @@ function Kit.Auto(root, opts)
         end
         if depth >= (opts.depth or Kit.AUTO_DEPTH) or not f.GetChildren then return end
         if f.GetNumChildren and f:GetNumChildren() == 0 then return end
-        local children = { f:GetChildren() }
-        if #children == 0 then return end
-        local keys = keysOf(f, #children)
-        for _, c in ipairs(children) do
+        local children, n = listIn(canYield and lists or rowLists, depth, f:GetChildren())
+        if n == 0 then return end
+        local keys = keysOf(f, n)
+        for i = 1, n do
+            local c = children[i]
             if not (f.ScrollTarget == c) then visit(c, depth + 1, keys[c], false, false, canYield) end
         end
     end
@@ -2394,7 +2471,8 @@ function Kit.Walking(root) return walking[root] ~= nil end
 
 -- A fingerprint of what's shown in a window (frames, children, text, as deep as
 -- Kit.Auto goes). Same number means nothing new to dress. Counts only: reads no
--- text and builds no tables for leaf frames.
+-- text and builds no tables.
+local shapeLists = {}
 local function shapeOf(f, depth, h)
     if f.IsForbidden and f:IsForbidden() then return h end
     if depth > 0 and f.IsShown and not f:IsShown() then return h end
@@ -2402,7 +2480,8 @@ local function shapeOf(f, depth, h)
     local nc = f.GetNumChildren and f:GetNumChildren() or 0
     h = (h * 31 + nr * 7 + nc + 1) % 2147483647
     if nc == 0 or depth >= Kit.AUTO_DEPTH then return h end
-    for _, c in ipairs({ f:GetChildren() }) do h = shapeOf(c, depth + 1, h) end
+    local children, n = listIn(shapeLists, depth, f:GetChildren())
+    for i = 1, n do h = shapeOf(children[i], depth + 1, h) end
     return h
 end
 function Kit.Shape(root)
@@ -2433,5 +2512,8 @@ DUI.On("StyleChanged", function()
     for tab, t in pairs(tabs) do
         if t.picked then paintTab(tab, true) end
     end
-    for _, line in pairs(topLines) do paintTopLine(line) end
+    for frame, line in pairs(topLines) do paintTopLine(line, frame) end
+    if R and R.Painting("gamewindow") then
+        for frame in pairs(dressed) do R.Painted("gamewindow", frame) end
+    end
 end)

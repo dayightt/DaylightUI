@@ -599,11 +599,13 @@ T.test("info panel: the XP bar shows the XP waiting in finished quests, rested a
     -- A quest done: it grows; turned in, it shrinks.
     log[3].done = true
     stub.FireEvent("QUEST_LOG_UPDATE")
+    stub.RunTimers()   -- counted once a frame
     T.eq(XP.bankedXP, 1300)
     T.eq(XP.banked:GetValue(), 1200, "capped at the level's end")
     T.eq(XP.rested:GetValue(), 1200)
     table.remove(log, 2)
     stub.FireEvent("QUEST_LOG_UPDATE")
+    stub.RunTimers()
     T.eq(XP.bankedXP, 1050)
     -- The switch off: gone, rested back on the fill.
     DUI:Set("InfoPanel", "xp.banked", false)
@@ -1213,6 +1215,37 @@ T.test("info panel: the meter can wait for a group, for combat, or both", functi
     T.falsy(P.meterArea:IsShown())
     DUI.SetTestMode(true)
     T.truthy(P.meterArea:IsShown(), "test mode always shows it")
+end)
+
+-- A player's report: inviting or being invited mid-fight, "the game blocked
+-- DaylightUIInfoPanel:SetHeight()" and a dozen more, and the meter then never
+-- slid out. In a group the minimap holds the game's protected pieces, so the
+-- panel around it is protected too: its layout waits for the fight's end.
+T.test("info panel: a group joined mid-fight brings the meter after the fight, nothing blocked", function()
+    local DUI = login()
+    local P = stub.infopanel.Panel
+    DUI:Set("InfoPanel", "meter.inGroup", true)
+    settle()
+    T.falsy(P.meterArea:IsShown(), "solo: away")
+    stub.EnterCombat()
+    stub.secure = true
+    Minimap.__protected = true
+    stub.errors = {}
+    stub.inGroup = true
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    -- The fold tab in the same fight waits too.
+    P.arrow:GetScript("OnClick")(P.arrow)
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    P.arrow:GetScript("OnClick")(P.arrow)
+    stub.LeaveCombat()
+    settle()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(P.meterArea:IsShown(), "in the group, after the fight: there")
+    Minimap.__protected = nil
+    stub.secure = false
 end)
 
 T.test("info panel: the fold tab opens and folds the meter in a fight too", function()
@@ -4401,4 +4434,136 @@ T.test("info panel: the XP and reputation bars start still, even after a Yes to 
     T.eq(DUI:Get("UnitFrames", "player.barFx.health.style"), "flow", "the frames do move")
     T.eq(DUI:Get("InfoPanel", "xp.barFx.style"), "none")
     T.eq(DUI:Get("InfoPanel", "rep.barFx.style"), "none")
+end)
+
+-- The game's map position is a new table on every read; the coordinates ticker
+-- asks five times a second. Standing still it now reads only the plain world
+-- position, and the map position again once it moved or once a second.
+local function coordsWorld(w)
+    _G.C_Map = {
+        GetBestMapForUnit = function() return 1429 end,
+        GetPlayerMapPosition = function()
+            w.reads = w.reads + 1
+            return { GetXY = function() return w.x, w.y end }
+        end,
+    }
+    _G.UnitPosition = w.world and function() return w.wx, w.wy, 0, 0 end or nil
+end
+
+T.test("info panel: standing still, the coordinates don't read the map position five times a second", function()
+    login()
+    local w = { reads = 0, x = 0.4523, y = 0.618, wx = -9000.5, wy = 210.25, world = true }
+    coordsWorld(w)
+    local Map = stub.infopanel.Minimap
+    Map.UpdateCoords()
+    T.eq(Map.coords.text:GetText(), "45.2, 61.8")
+    w.reads = 0
+    for _ = 1, 4 do Map.UpdateCoords() end
+    T.eq(w.reads, 0, "standing still: no map position read")
+    stub.Advance(Map.SPOT_CHECK + 0.1)
+    Map.UpdateCoords()
+    T.eq(w.reads, 1, "read again once a second")
+    -- Walking: the world position moves and the map is read at once.
+    w.reads = 0
+    w.wx, w.x = -9010.5, 0.4611
+    Map.UpdateCoords()
+    T.eq(w.reads, 1)
+    T.eq(Map.coords.text:GetText(), "46.1, 61.8", "the new spot shows on the next tick")
+    _G.C_Map, _G.UnitPosition = nil, nil
+end)
+
+T.test("info panel: a world position that stays put while the map moves is no longer trusted", function()
+    login()
+    local w = { reads = 0, x = 0.4523, y = 0.618, wx = 0, wy = 0, world = true }
+    coordsWorld(w)
+    local Map = stub.infopanel.Minimap
+    Map.UpdateCoords()
+    w.x = 0.5
+    stub.Advance(Map.SPOT_CHECK + 0.1)
+    Map.UpdateCoords()
+    T.eq(Map.coords.text:GetText(), "50.0, 61.8", "the once-a-second read catches it")
+    w.x = 0.6
+    Map.UpdateCoords()
+    T.eq(Map.coords.text:GetText(), "60.0, 61.8", "from then on every tick reads the map, as without it")
+    -- No world position at all (an instance, or a client without one): every tick reads.
+    _G.UnitPosition = nil
+    w.reads = 0
+    Map.UpdateCoords(); Map.UpdateCoords()
+    T.eq(w.reads, 2)
+    _G.C_Map = nil
+end)
+
+T.test("info panel: the drawer doesn't lay out again when the map's children change and nothing was taken", function()
+    login()
+    local D = stub.infopanel.Drawer
+    stub.RunTimers()
+    D.Watch()
+    local layouts = 0
+    local layout = D.Layout
+    D.Layout = function(...) layouts = layouts + 1; return layout(...) end
+    -- A map pin, the kind that comes and goes all the time: not a button for the drawer.
+    CreateFrame("Frame", nil, Minimap)
+    D.Watch()
+    T.eq(layouts, 0, "nothing new in the drawer: no layout")
+    local btn = CreateFrame("Button", "LibDBIcon10_Speed", Minimap)
+    btn.icon = btn:CreateTexture(nil, "ARTWORK")
+    D.Watch()
+    T.eq(btn:GetParent(), D.CellOf(btn), "a new addon button is still taken")
+    T.truthy(layouts >= 1, "and laid out")
+    D.Layout = layout
+    DaylightUI:Set("InfoPanel", "map.drawer", false)
+end)
+
+T.test("info panel: a burst of quest log updates counts the banked XP once", function()
+    local log = questLog()
+    login()
+    local XP = stub.infopanel.XP
+    local reads = 0
+    local getInfo = C_QuestLog.GetInfo
+    C_QuestLog.GetInfo = function(i) reads = reads + 1; return getInfo(i) end
+    for _ = 1, 10 do stub.FireEvent("QUEST_LOG_UPDATE") end
+    T.eq(reads, 0, "nothing read while the burst comes in")
+    stub.RunTimers()
+    T.truthy(reads > 0 and reads <= 7, "one walk of the log (shown + quests entries), not ten: " .. reads)
+    log[3].done = true
+    stub.FireEvent("QUEST_LOG_UPDATE")
+    stub.RunTimers()
+    T.eq(XP.bankedXP, 1300, "still follows the log")
+    _G.C_QuestLog, _G.GetQuestLogRewardXP = nil, nil
+end)
+
+T.test("info panel: the minimap's wait to show after a loading screen keeps one look queued, never a new function", function()
+    login()
+    stub.RunTimers()
+    local Map = stub.infopanel.Minimap
+    local queue, looks = {}, {}
+    C_Timer.After = function(d, fn)
+        queue[#queue + 1] = { at = GetTime() + (d or 0), fn = fn }
+        if d == Map.REDRAW_LOOK then looks[#looks + 1] = fn end
+    end
+    local function frames(n)
+        for _ = 1, n do
+            stub.Advance(1 / 60)
+            local due = queue
+            queue = {}
+            for _, t in ipairs(due) do
+                if t.at <= GetTime() then t.fn() else queue[#queue + 1] = t end
+            end
+        end
+    end
+    local P = stub.infopanel.Panel
+    P.holder:SetAlpha(0)
+    Minimap.__picture, Minimap.__zoomCalls = "empty", 0
+    stub.FireEvent("LOADING_SCREEN_DISABLED")
+    frames(30)
+    stub.FireEvent("LOADING_SCREEN_DISABLED")   -- a second loading screen while it waits
+    frames(30)
+    T.truthy(#looks > 5, "it kept looking: " .. #looks)
+    for i = 2, #looks do T.eq(looks[i], looks[1], "the same function each look") end
+    P.holder:SetAlpha(1)
+    frames(60)
+    T.eq(Minimap.__picture, "filled")
+    T.eq(Minimap.__zoomCalls, 4, "drawn once (and once again), not once per loading screen")
+    stub.ResetTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

@@ -7,9 +7,15 @@ local lookRows = DaylightUI.Options.LookRows("frameStyle", nil)
 -- One switch per addon that has a skin (Packs/Addons), shown only while that
 -- addon is installed. The card is hidden when none are.
 local addonItems = {}
-for _, spec in ipairs(ns.Engine.ADDON_SWITCHES) do
+local function addonRow(spec)
     addonItems[#addonItems + 1] = { type = "toggle", key = "addonSkins." .. spec.key, label = spec.label, reload = true,
         desc = spec.desc, hidden = function() return not ns.Engine.Installed(spec) end }
+end
+for _, spec in ipairs(ns.Engine.ADDON_SWITCHES) do addonRow(spec) end
+-- Plugins register their skins later, at their own load.
+ns.Engine.OnSwitchAdded = function(spec)
+    addonRow(spec)
+    DaylightUI.Fire("OptionsChanged")
 end
 
 -- Daylight UI's loot roll window (Rolls/). Every row but the switch rests while

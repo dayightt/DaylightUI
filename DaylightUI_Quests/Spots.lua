@@ -207,10 +207,13 @@ end
 -- Does a quest in the log still need this creature? Returns the kind of the first
 -- unfinished objective naming it (kill, or loot when it drops a needed item) and
 -- that quest's id; nil if none.
-function Spots.NeedsNpc(npcID)
-    if type(npcID) ~= "number" or not Spots.Ready() then return nil end
+-- Every nameplate of a quest mob asks, so the whole log is walked once after
+-- each change into [npcID] = { kind, questID } (the first objective naming it,
+-- in log order), and every ask until the next change is one lookup.
+local needs   -- nil = walk the log again on the next ask
+local function walkNeeds()
+    local out = {}
     local QL = C_QuestLog
-    if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then return nil end
     local n = QL.GetNumQuestLogEntries() or 0
     for i = 1, n do
         local info = QL.GetInfo(i)
@@ -218,11 +221,26 @@ function Spots.NeedsNpc(npcID)
         if type(id) == "number" and not (QL.IsComplete and QL.IsComplete(id)) then
             for _, list in pairs(Spots.ObjectiveNpcs(id)) do
                 for _, who in ipairs(list) do
-                    if who == npcID then return list.kind, id end
+                    if out[who] == nil then out[who] = { list.kind, id } end
                 end
             end
         end
     end
+    return out
+end
+function Spots.ForgetNeeds() needs = nil end
+for _, e in ipairs({ "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED", "QUEST_ACCEPTED", "QUEST_REMOVED",
+                     "QUEST_TURNED_IN", "PLAYER_ENTERING_WORLD" }) do
+    DaylightUI.RegisterEvent(e, Spots.ForgetNeeds)
+end
+
+function Spots.NeedsNpc(npcID)
+    if type(npcID) ~= "number" or not Spots.Ready() then return nil end
+    local QL = C_QuestLog
+    if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then return nil end
+    needs = needs or walkNeeds()
+    local hit = needs[npcID]
+    if hit then return hit[1], hit[2] end
     return nil
 end
 

@@ -99,19 +99,35 @@ end
 
 -- UNIT_COMBAT gives a hit's school and the combat text gives its amount, in
 -- either order within the same frame. These hold whichever half came first.
+-- Their entries are reused, so a hit makes no table.
 local waitingLines, waitingSchools = {}, {}
+local spareWaits = {}
+
+local function done(w)
+    w.line, w.mask = nil, nil
+    spareWaits[#spareWaits + 1] = w
+end
 
 local function fresh(list)
     local now = GetTime()
-    while list[1] and list[1].at ~= now do table.remove(list, 1) end
+    while list[1] and list[1].at ~= now do done(table.remove(list, 1)) end
+end
+
+local function wait(list, at, line, mask)
+    fresh(list)   -- drop halves whose match never came, or they pile up
+    local w = table.remove(spareWaits) or {}
+    w.at, w.line, w.mask = at, line, mask
+    list[#list + 1] = w
 end
 
 local function paintSchool(line, mask)
     local c = CT.SchoolColor(mask)
     if c then
-        line.fs:SetTextColor(c[1], c[2], c[3])
-        line.tick:SetVertexColor(c[1], c[2], c[3], 0.85)
-        line.flare:SetVertexColor(c[1], c[2], c[3])
+        if not CT.ApiOwned("text") then line.fs:SetTextColor(c[1], c[2], c[3]) end
+        if not CT.ApiOwned("tick") then line.tick:SetVertexColor(c[1], c[2], c[3], 0.85) end
+        if not CT.ApiOwned("flare") then line.flare:SetVertexColor(c[1], c[2], c[3]) end
+        if line.ruled and not CT.ApiOwned("rule") then CT.PaintRule(line, c[1], c[2], c[3]) end
+        CT.ApiPainted(line.frame, line.apiKind, line.crit, line.apiStream, mask)
     end
 end
 
@@ -141,6 +157,10 @@ function CT.Show(stage, mt, data, a3, a4)
         end
     end
     local line = stage:Add(k.stream, r, g, bl, crit, fmt, a, b, c)
+    if line then
+        line.apiKind, line.apiStream = kind, k.stream
+        CT.ApiPainted(line.frame, kind, crit, k.stream)
+    end
     return line, kind
 end
 
@@ -219,11 +239,21 @@ local function paintWarnLook()
     local face = DUI.GameFonts.CombatTextWanted() or Style.FONT
     for _, fs in ipairs({ warn.health, warn.mana }) do
         fs:SetFont(face, s.size * (tonumber(DUI.DB.General().fontScale) or 1), CT.Get("outline") or "")
-        fs:SetTextColor(c[1], c[2], c[3])
+        if not CT.ApiOwned("text") then fs:SetTextColor(c[1], c[2], c[3]) end
         fs:SetShadowOffset(1, -1)
         fs:SetShadowColor(0, 0, 0, 0.75)
+        CT.ApiPainted(fs, "low", false, "notes", nil, fs == warn.health and "health" or "mana")
     end
 end
+
+-- A claim on the warnings' text starts or ends: their own look back. Lines are
+-- too short-lived to need it: the next one is drawn with the look of the moment.
+DUI.On("Login", function()
+    if not DUI.APIReport then return end
+    DUI.APIReport.Repainter("combattext", function(key)
+        if key == warn.health or key == warn.mana then paintWarnLook() end
+    end)
+end)
 
 function CT.Live()
     return CT.Get("enabled") ~= false
@@ -259,16 +289,24 @@ local function onEvent(_, event, a1, a2, a3, a4, a5)
         if line and kind == "spell" and CT.Get("schoolColors") ~= false then
             fresh(waitingSchools)
             local s = table.remove(waitingSchools, 1)
-            if s then paintSchool(line, s.mask)
-            else waitingLines[#waitingLines + 1] = { at = GetTime(), line = line } end
+            if s then
+                paintSchool(line, s.mask)
+                done(s)
+            else
+                wait(waitingLines, GetTime(), line, nil)
+            end
         end
     elseif event == "UNIT_COMBAT" then
         -- unit, action, flag, amount, school. Action and school stay plain.
         if a2 ~= "WOUND" or not plain(a5) or a5 == 1 then return end
         fresh(waitingLines)
         local l = table.remove(waitingLines, 1)
-        if l then paintSchool(l.line, a5)
-        else waitingSchools[#waitingSchools + 1] = { at = GetTime(), mask = a5 } end
+        if l then
+            paintSchool(l.line, a5)
+            done(l)
+        else
+            wait(waitingSchools, GetTime(), nil, a5)
+        end
     elseif event == "PLAYER_REGEN_DISABLED" then
         CT.Show(stage, "ENTERING_COMBAT")
     elseif event == "PLAYER_REGEN_ENABLED" then
@@ -331,6 +369,8 @@ DUI.On("Login", function()
     paintWarnLook()   -- set the font first, the client refuses text on a FontString without one
     warn.health:SetText(_G.HEALTH_LOW or L["Low health"])
     warn.mana:SetText(_G.MANA_LOW or L["Low mana"])
+    CT.ApiMade(warn.health, { text = warn.health })
+    CT.ApiMade(warn.mana, { text = warn.mana })
 
     events = CreateFrame("Frame")
     events:SetScript("OnEvent", onEvent)

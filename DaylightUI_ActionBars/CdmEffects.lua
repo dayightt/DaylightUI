@@ -145,6 +145,7 @@ local reversed = setmetatable({}, weak)    -- item -> true while its swipe is ke
 local swipeHooked = setmetatable({}, weak) -- cooldown frame -> true
 local cdState = setmetatable({}, weak)     -- item -> true on cooldown, false ready (last known)
 local cdFresh = setmetatable({}, weak)     -- item -> true when cdState was read this time (not secret)
+local readyKept = setmetatable({}, weak)   -- item -> the spell its last cooldown read said plainly was ready
 local greyHooked = setmetatable({}, weak)  -- icon texture -> true
 local greyed = setmetatable({}, weak)      -- item -> true while the gray is Daylight UI's
 local greyAs = setmetatable({}, weak)      -- icon texture -> the gray last set on it
@@ -291,13 +292,13 @@ local function paintRing(g, c)
     local lo, hi
     if type(c) == "table" then lo, hi = c.lo, c.hi else lo, hi = DUI.Style.AccentPair() end
     if lo and CreateColor then
-        local L, H = CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1)
+        local Style = DUI.Style
         for _, key in ipairs(PIECES) do P[key].tex:SetVertexColor(1, 1, 1, 1) end
         if g.wide then
-            P.left.tex:SetGradient("HORIZONTAL", L, L)
-            P.right.tex:SetGradient("HORIZONTAL", H, H)
+            Style.Gradient(P.left.tex, "HORIZONTAL", lo[1], lo[2], lo[3], 1, lo[1], lo[2], lo[3], 1)
+            Style.Gradient(P.right.tex, "HORIZONTAL", hi[1], hi[2], hi[3], 1, hi[1], hi[2], hi[3], 1)
         end
-        P.mid.tex:SetGradient("HORIZONTAL", L, H)
+        Style.Gradient(P.mid.tex, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
     else
         for _, key in ipairs(PIECES) do P[key].tex:SetVertexColor(DUI.Style.Accent()) end
     end
@@ -648,8 +649,8 @@ function Fx.Sweep(item)
         t:ClearAllPoints()
         t:SetPoint("CENTER", p.band, "CENTER", (i == 1 and -cx or cx), (i == 1 and -cy or cy))
         if CreateColor then
-            local clear, full = CreateColor(r, g, b, 0), CreateColor(r, g, b, 1)
-            t:SetGradient("HORIZONTAL", i == 1 and clear or full, i == 1 and full or clear)
+            local a1 = i == 1 and 0 or 1
+            DUI.Style.Gradient(t, "HORIZONTAL", r, g, b, a1, r, g, b, 1 - a1)
         end
     end
     p.band:SetHeight(h * 2)
@@ -1010,14 +1011,15 @@ end
 -- as having one), so its slot is asked whether it still returns a duration, which
 -- is never secret. In a fight the item's totem data is a secret table: no telling.
 local totemCheck = false
+local function totemLook()
+    totemCheck = false
+    Fx.Soon(false)
+end
 local function watchTotems()
     -- No event marks a totem running out, so look again while one stands.
     if totemCheck then return end
     totemCheck = true
-    C_Timer.After(Fx.TOTEM_CHECK, function()
-        totemCheck = false
-        Fx.Soon(false)
-    end)
+    C_Timer.After(Fx.TOTEM_CHECK, totemLook)
 end
 
 local function totemUp(item)
@@ -1179,13 +1181,21 @@ local function readUsable(item)
     short[item] = (not can and noPower == true) or nil
 end
 
-local function updateState(item)
+-- usableOnly = asked by a usable change (power, the target's health), which fires
+-- many times a second in a fight and with every regen tick out of one. A spell last
+-- read plainly as ready can only go on cooldown with a cooldown event, so its
+-- cooldown and charges aren't read again for it. Anything else is read in full.
+local function updateState(item, usableOnly)
     readAlert(item)
     readUsable(item)
+    local kept = readyKept[item]
+    if usableOnly and kept ~= nil and kept == Fx.SpellOf(item) then return end
     local on
     if buffOnly[item] then cdState[item] = nil else on = Fx.OnCooldown(item) end
     cdFresh[item] = on ~= nil
     if on ~= nil then cdState[item] = on end
+    -- An element piece's slot can change with no cooldown event; it's always read.
+    readyKept[item] = (on == false and not item.totem) and Fx.SpellOf(item) or nil
     -- A wand shot puts every spell on a fake cooldown (Ping.Shot).
     if on == true and (GetTime() >= ns.Ping.lockUntil or castSinceShot(item)) then realCool[item] = true end
 end
@@ -1406,12 +1416,14 @@ Fx.StanceShown = function(item)
     return t ~= nil and t.__on == true
 end
 
+-- read: true reads everything again, "usable" only what a usable change can move
+-- (updateState), false nothing.
 local function refresh(item, read)
     if not opts[item] then return end
     applyStance(item)
     if read then
         local was = cdState[item]
-        updateState(item)
+        updateState(item, read == "usable")
         if cdFresh[item] then moment(item, was, cdState[item]) end
         usableMoment(item)
     end
@@ -1491,6 +1503,8 @@ function Fx.Apply(item, button, kind, isOwn, onlyBuff)
         done:HookScript("OnCooldownDone", function()
             if not opts[item] or buffOnly[item] then return end
             local was = cdState[item]
+            -- Set here without a full read, so the next usable change reads it all.
+            readyKept[item] = nil
             -- On the game's icons the frame also counts a buff's time.
             local still = Fx.OnCooldown(item, true) == true
             -- Blind under a wand shot, there's no later read to restore it.
@@ -1566,6 +1580,7 @@ function Fx.Clear(item)
     end
     if mouseOff[item] then mouseOff[item] = nil; Fx.GameMouse(item) end
     cdState[item], away[item], usable[item], castable[item], down[item] = nil, nil, nil, nil, nil
+    readyKept[item] = nil
     short[item] = nil
     buffOnly[item] = nil
     wasUsable[item], realCool[item], armed[item], castAt[item] = nil, nil, nil, nil
@@ -1578,6 +1593,18 @@ end
 function Fx.UpdateAll()
     for item in pairs(opts) do Fx.Refresh(item) end
 end
+
+-- Only whether spells are castable moved (updateState).
+function Fx.UpdateUsable()
+    for item in pairs(opts) do refresh(item, "usable") end
+end
+
+-- Entering a fight or a restriction can turn the cooldown reads secret, which turns
+-- the ready glow off (Fx.OnCooldown answers nil), so the next usable change reads
+-- every spell in full again, as it did before.
+local function forgetReady() for item in pairs(readyKept) do readyKept[item] = nil end end
+DUI.RegisterEvent("PLAYER_REGEN_DISABLED", forgetReady)
+DUI.RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", forgetReady)
 
 -- Your own cast (plain in every fight) when the client hides the cooldown, so its
 -- start can't be seen; the cooldown frame's end then means ready. A game icon with
@@ -1607,27 +1634,34 @@ end)
 -- cooldown and charge events, so the held items (and Daylight UI's own icons) are
 -- redone once, not per event. For a proc, the game shows its alert in its own handler for the same
 -- event, so this reads it a frame later anyway.
-local wantFx, wantOwn, queued = false, false, false
+local wantFx, wantUsable, wantOwn, queued = false, false, false, false
 local function flush()
     queued = false
-    local fx, own = wantFx, wantOwn
-    wantFx, wantOwn = false, false
-    if fx then DUI.SafeCall(Fx.UpdateAll) end
+    local fx, onlyUsable, own = wantFx, wantUsable, wantOwn
+    wantFx, wantUsable, wantOwn = false, false, false
+    if fx then DUI.SafeCall(Fx.UpdateAll) elseif onlyUsable then DUI.SafeCall(Fx.UpdateUsable) end
     if own and ns.CdmOwn then DUI.SafeCall(ns.CdmOwn.UpdateAll) end
 end
-function Fx.Soon(own)
-    wantFx = true
-    if own then wantOwn = true end
+local function queue()
     if queued then return end
     queued = true
     C_Timer.After(0, flush)
 end
+function Fx.Soon(own)
+    wantFx = true
+    if own then wantOwn = true end
+    queue()
+end
 local function procSoon() Fx.Soon(false) end
 local function cooldownSoon() Fx.Soon(true) end
+local function usableSoon()
+    wantUsable = true
+    queue()
+end
 DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", procSoon)
 DUI.RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", procSoon)
 -- A spell turning castable or not (a block for Revenge, rage, the target's health).
-DUI.RegisterEvent("SPELL_UPDATE_USABLE", procSoon)
+DUI.RegisterEvent("SPELL_UPDATE_USABLE", usableSoon)
 DUI.RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED", procSoon)
 
 DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", cooldownSoon)

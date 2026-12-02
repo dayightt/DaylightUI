@@ -161,9 +161,21 @@ ticker:Hide()
 Cast.Ticker = ticker
 local since = 0
 
+-- The text shows tenths and the ticker runs twice per tenth, so a tenth that
+-- didn't change isn't written again (c.timeKey). A secret answer is written
+-- as it is.
 local function writeTime(c)
     local d = c.duration
-    if d and c.time:IsShown() then c.time:SetFormattedText("%.1f", d:GetRemainingDuration()) end
+    if not (d and c.time:IsShown()) then return end
+    local left = d:GetRemainingDuration()
+    if not isSecret(left) and type(left) == "number" then
+        local key = math.floor(left * 10 + 0.5)
+        if key == c.timeKey then return end
+        c.timeKey = key
+    else
+        c.timeKey = nil
+    end
+    c.time:SetFormattedText("%.1f", left)
 end
 
 ticker:SetScript("OnUpdate", function(self, dt)
@@ -183,6 +195,7 @@ end)
 
 local function startTime(c)
     casting[c] = true
+    c.timeKey = nil
     writeTime(c)
     if not ticker:IsShown() then
         since = 0
@@ -419,6 +432,7 @@ function Cast.ShowSample(p, s)
     c.text:SetText(s.text)
     c.icon:SetTexture(s.icon)
     c.time:SetText(s.time)
+    c.timeKey = nil
     c.time:Show()
     if ns.cfg.castTarget ~= false and s.target then
         c.target:SetText(s.target)

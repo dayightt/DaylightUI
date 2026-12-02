@@ -298,3 +298,20 @@ T.test("procs aura: Embers off: a game-shown flare hands the client no embers", 
         T.truthy(has(slot.button.__shownAnims, part.live), "the flicker still is")
     end
 end)
+
+-- A player's report: a hunter's melee proc from Deadly Aspects (Quick Strikes,
+-- "Frappes rapides") never lit, while the ranged Quick Shots did. Forever's
+-- proc is 1299448 (Aspect of the Beast's), not only the Aspect of the Falcon one.
+T.test("procs aura: Quick Strikes watches Forever's Deadly Aspects buff too", function()
+    local ns = load("HUNTER")
+    local d = ns.Data.byKey and ns.Data.byKey.quickstrikes
+    if not d then
+        for _, p in ipairs(ns.Data.PROCS or ns.Data.LIST or {}) do if p.key == "quickstrikes" then d = p end end
+    end
+    T.truthy(d, "the proc is listed")
+    local has = {}
+    for _, id in ipairs(d.buffIds) do has[id] = true end
+    T.truthy(has[1299448], "Forever's Quick Strikes")
+    T.truthy(has[469144], "the other one kept")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

@@ -46,6 +46,10 @@ local weak = { __mode = "k" }
 local open = setmetatable({}, weak)    -- item -> { at, family, kind }
 local spent = setmetatable({}, weak)   -- item -> true: its time ran out while the game still says yes
 local parts = setmetatable({}, weak)   -- item -> what's drawn on it
+-- family -> when its window opened or was last renewed. A stance swap makes the
+-- game say "not usable" for a moment, which closes the count; lit again inside
+-- the same window, it carries on from here rather than starting over.
+local openedAt = {}
 
 local driver = CreateFrame("Frame")
 CW.driver = driver
@@ -185,7 +189,12 @@ local function start(item, family, kind, now)
         w = { family = family }
         open[item] = w
     end
-    w.at, w.bar = now, isBar(item, kind)
+    local at = openedAt[family]
+    if not at or now - at >= CW.LENGTH then
+        at = now
+        openedAt[family] = at
+    end
+    w.at, w.bar = at, isBar(item, kind)
     spent[item] = nil
     lay(item, w)
     draw(item, w, now)
@@ -231,6 +240,13 @@ end
 local function renewed(unit, action, flag)
     if secret(action) then return end
     local now = GetTime()
+    for key, at in pairs(openedAt) do
+        if now - at >= CW.LENGTH then
+            openedAt[key] = nil
+        elseif matches(FAMILIES[key], unit, action, flag) then
+            openedAt[key] = now
+        end
+    end
     for item, w in pairs(open) do
         if matches(FAMILIES[w.family], unit, action, flag) then
             w.at = now
@@ -246,13 +262,30 @@ local function renewed(unit, action, flag)
     end
 end
 
+local function idle() return next(open) == nil and next(spent) == nil and next(openedAt) == nil end
+
 local events = CreateFrame("Frame")
 events:RegisterUnitEvent("UNIT_COMBAT", "player")
-events:SetScript("OnEvent", function(_, _, unit, action, flag)
-    if next(open) == nil and next(spent) == nil then return end
+-- Casting the strike uses its window up: the next one is new.
+events:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+events:RegisterEvent("PLAYER_TARGET_CHANGED")
+events:SetScript("OnEvent", function(_, event, unit, action, flag)
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        local key = CW.FamilyOf(flag)
+        if key then openedAt[key] = nil end
+        return
+    end
+    if event == "PLAYER_TARGET_CHANGED" then
+        -- A window opened by the old target's dodge isn't the new target's.
+        for key, fam in pairs(FAMILIES) do
+            if fam.unit == "target" then openedAt[key] = nil end
+        end
+        return
+    end
+    if idle() then return end
     renewed(unit, action, flag)
 end)
 DUI.On("TargetDodgedYou", function()
-    if next(open) == nil and next(spent) == nil then return end
+    if idle() then return end
     renewed("target", "DODGE")
 end)

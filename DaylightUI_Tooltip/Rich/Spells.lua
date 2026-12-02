@@ -550,6 +550,26 @@ function Spells.Card(p, tip, r, lines, school, id, light, cd)
     Panel.Finish(p)
 end
 
+-- The bag counts of a recipe's reagents, as one string to compare.
+local countParts = {}
+function Spells.Counts(items)
+    wipe(countParts)
+    local get = C_Item and C_Item.GetItemCount
+    for i, itemID in ipairs(items or {}) do
+        local n = itemID and type(get) == "function" and plain(get(itemID)) or nil
+        countParts[i] = type(n) == "number" and n or -1
+    end
+    return table.concat(countParts, ",")
+end
+
+-- A built recipe's card still right: its reagents' counts unchanged (a spell
+-- that isn't a recipe always is).
+function Spells.SameCounts(sp)
+    if not (sp and sp.recipe) then return true end
+    if not sp.items then return not sp.recipe end
+    return Spells.Counts(sp.items) == sp.counts
+end
+
 -- Builds a spell's card, with when it's ready while its action button cools
 -- down. Returns what the tooltip's update needs to know ({ ends }).
 function Spells.Build(p, tip, data, n, lines)
@@ -562,6 +582,36 @@ function Spells.Build(p, tip, data, n, lines)
     local sp = {}
     local cd = tip == GameTooltip and Spells.Cooldown(tip) or nil
     if cd then sp.ends = cd.ends end
+    -- A recipe counts its reagents in the bags: kept on a refill only while
+    -- those counts stay the same (Spells.SameCounts).
+    sp.recipe = (r.reagents or r.tools) and true or nil
+    if r.reagents then
+        sp.items = {}
+        for _, m in ipairs(Spells.Reagents(id, r.reagents)) do sp.items[#sp.items + 1] = m.itemID or false end
+        sp.counts = Spells.Counts(sp.items)
+    end
     Spells.Card(p, tip, r, lines, school, id, light, cd)
     return sp
+end
+
+-- What the spell's card shows that isn't in its lines, handed to add one by
+-- one (Rich.Build compares them on a refill): who shows it, the spell and its
+-- icon, and the action button's cooldown and charges. The game refills an
+-- action button's tooltip every 0.2 s, and the card stays as it is while
+-- these and the lines don't change; "Ready in" keeps counting (Spells.Tick).
+function Spells.Extras(tip, data, add)
+    local owner = tip.GetOwner and tip:GetOwner()
+    add(owner)
+    local id = spellId(data)
+    add(id)
+    add(iconOf(tip, id))
+    add(tip == GameTooltip)
+    local cd = tip == GameTooltip and Spells.Cooldown(tip) or nil
+    add(cd ~= nil)
+    if cd then
+        add(cd.ends)
+        add(cd.charges)
+        add(cd.most)
+        add(type(cd.duration))
+    end
 end

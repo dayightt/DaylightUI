@@ -151,6 +151,48 @@ function Sound.Mode(name)
     return "soft"
 end
 
+-- Sound sets other addons add (API.md "Sound sets"): a choice in each kind's
+-- menu beside Soft, saved as "<plugin>:<key>". A set stands in for Daylight UI's
+-- soft sounds (the game's stay muted, Sound.Mode reads it as "soft"); a sound it
+-- has no file for plays the soft one. { label, owner, sounds = { open = file... } }
+Sound.SETS = {}
+Sound.SET_ORDER = {}
+function Sound.AddSet(key, spec)
+    if not Sound.SETS[key] then Sound.SET_ORDER[#Sound.SET_ORDER + 1] = key end
+    Sound.SETS[key] = { label = spec.label, owner = spec.owner, sounds = spec.sounds or {} }
+end
+
+-- The picked set's file for one of Daylight UI's sounds, or nil.
+local function setFile(name)
+    local kind = Sound.KINDS[name]
+    local g = kind and DUI.DB and DUI.DB.General and DUI.DB.General()
+    local pick = g and type(g.soundKinds) == "table" and g.soundKinds[kind]
+    local set = pick and Sound.SETS[pick]
+    return set and set.sounds[name]
+end
+
+-- A sound shared media holds (a path or a kit number), or nil. Fetch errors on
+-- a name it doesn't have, which is an answer here, not a fault.
+local function sharedSound(name)
+    local lsm = DUI.Media and DUI.Media.Lib()
+    if not lsm then return nil end
+    local ok, path = pcall(lsm.Fetch, lsm, "sound", name, true)
+    return ok and path or nil
+end
+
+-- A set's file: a path, a file id, or "lsm:<name>" from shared media. True when it played.
+local function playOwn(file)
+    if type(file) == "string" and string.sub(file, 1, 4) == "lsm:" then
+        file = sharedSound(string.sub(file, 5))
+        -- Shared media also lists the game's kits by number; a set plays files only.
+        if type(file) ~= "string" then return false end
+    end
+    if type(file) ~= "string" and type(file) ~= "number" then return false end
+    if type(PlaySoundFile) ~= "function" then return false end
+    DUI.SafeCall(PlaySoundFile, file, "SFX")
+    return true
+end
+
 -- The same sound plays at most once per GAP, whoever played it first.
 local function fresh(name)
     local now = GetTime()
@@ -180,6 +222,8 @@ function Sound.Play(name, gameKit)
         return
     end
     if type(PlaySoundFile) ~= "function" or not fresh(name) then return end
+    local own = setFile(name)
+    if own and playOwn(own) then return end
     DUI.SafeCall(PlaySoundFile, file, "SFX")
 end
 
@@ -330,11 +374,7 @@ function Sound.Alert(key)
     if kind == "dui" then
         file = Sound.FILES[what]
     elseif kind == "lsm" then
-        local lsm = DUI.Media and DUI.Media.Lib()
-        if lsm then
-            local ok, path = pcall(lsm.Fetch, lsm, "sound", what, true)
-            file = ok and path or nil
-        end
+        file = sharedSound(what)
     end
     -- Shared media holds both file paths and kit numbers (1 is its silent entry).
     if type(file) == "number" then

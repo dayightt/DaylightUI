@@ -5226,3 +5226,177 @@ T.test("bank: Buy tab is the game's own purchase button (its pop-up buys, never 
     T.noerror(function() f.buyTab:GetScript("OnClick")(f.buyTab) end)
     T.eq(bank.calls.gamePopup, 0, "the game's pop-up for the character bank")
 end)
+
+-- ---------------------------------------------------------------------
+-- Speed: what a change in the bags costs (loot, skill points, the bank)
+-- ---------------------------------------------------------------------
+
+local function entryOf(groups, btn)
+    for _, g in ipairs(groups) do
+        for _, e in ipairs(g.entries or {}) do
+            if e.button == btn then return e end
+        end
+    end
+end
+
+T.test("bags speed: a categories layout after loot reads each slot from the game once", function()
+    local ns = login({ view = "categories" })
+    local f = open(ns)
+    local get = C_Container.GetContainerItemInfo
+    local reads = 0
+    C_Container.GetContainerItemInfo = function(...) reads = reads + 1; return get(...) end
+    ns.Window.Relayout(f, true, true)   -- the same slots, only their items moved (loot)
+    C_Container.GetContainerItemInfo = get
+    T.truthy(reads > 0, "the layout read the slots")
+    T.truthy(reads <= #f.set.Slots(), "at most one read per slot, got " .. reads .. " for " .. #f.set.Slots())
+    -- Outside a layout every read asks the game again.
+    reads = 0
+    C_Container.GetContainerItemInfo = function(...) reads = reads + 1; return get(...) end
+    ns.Items.InfoAt(0, 1); ns.Items.InfoAt(0, 1)
+    C_Container.GetContainerItemInfo = get
+    T.eq(reads, 2, "nothing kept once the layout is done")
+end)
+
+T.test("bags speed: each layout fills a slot's facts again instead of making new ones", function()
+    local ns = login({ view = "categories" })
+    local f = open(ns)
+    local btn = ns.Bags.buttons[0][1]
+    local first = entryOf(ns.Layout.Groups(f.Cfg(), f), btn)
+    local second = entryOf(ns.Layout.Groups(f.Cfg(), f), btn)
+    T.truthy(first and second, "the slot is in a group")
+    T.eq(second.facts, first.facts, "the same facts table")
+    T.eq(second.facts.count, 5)
+    T.eq(second.facts.link, "|Hitem:1|h")
+    -- A changed slot reads as its new item.
+    world.items[0][1] = { iconFileID = 104, stackCount = 1, quality = 2, hyperlink = "|Hitem:4|h", isBound = false }
+    local third = entryOf(ns.Layout.Groups(f.Cfg(), f), btn)
+    T.eq(third.facts.link, "|Hitem:4|h")
+    T.eq(third.facts.count, 1)
+    T.eq(third.facts.bindType, 2, "its own item's bind type")
+end)
+
+T.test("bags speed: an item's own facts are read once per link, not on every layout", function()
+    local ns = login({ view = "categories" })
+    local f = open(ns)
+    local info = C_Item.GetItemInfo
+    local asked = 0
+    -- A loaded item answers with its stack size, as in game (the fake world's default doesn't).
+    C_Item.GetItemInfo = function(link)
+        asked = asked + 1
+        return "name", link, 1, 1, 1, "", "", 20, "", 1, 1, 0, 0, 0
+    end
+    ns.Layout.Groups(f.Cfg(), f)
+    local first = asked
+    asked = 0
+    ns.Layout.Groups(f.Cfg(), f)
+    local second = asked
+    C_Item.GetItemInfo = info
+    -- Only items still loading are asked again.
+    T.truthy(first > second, "fewer the second time: " .. first .. " then " .. second)
+end)
+
+T.test("bags speed: a skill point reads again only the items that were red; an unlearned skill reads all", function()
+    local ns = login()
+    local RED, WHITE = { r = 1, g = 0.125, b = 0.125 }, { r = 1, g = 1, b = 1 }
+    local level, asked = { ["0:4"] = RED }, 0
+    C_Item.GetItemInfoInstant = function() return 1, "Armor", "Cloth", "", 1, 4, 1 end
+    C_Item.IsEquippableItem = function() return true end
+    C_Item.GetItemSpell = function() return nil end
+    _G.C_TooltipInfo = { GetBagItem = function(bag, slot)
+        asked = asked + 1
+        return { lines = { { leftText = "Item", leftColor = WHITE },
+                           { leftText = "Requires Level 20", leftColor = level[bag .. ":" .. slot] or WHITE } } }
+    end }
+    _G.DURABILITY_TEMPLATE = "Durability %d / %d"
+    local skills = 5
+    local oldSkills = _G.C_SkillInfo
+    _G.C_SkillInfo = { GetNumSkillLines = function() return skills end }
+    open(ns)
+    local bad = ns.Bags.buttons[0][4]
+    T.truthy(bad.dluiUnusable, "red to begin with")
+    stub.FireEvent("SKILL_LINES_CHANGED")   -- the first look: everything, as before
+    stub.RunTimers()
+    local gear = asked
+    asked = 0
+    stub.FireEvent("SKILL_LINES_CHANGED")
+    stub.RunTimers()
+    T.eq(asked, 1, "a skill point: only the red item's tooltip is read again")
+    T.truthy(bad.dluiUnusable, "still red")
+    level["0:4"] = nil
+    stub.FireEvent("SKILL_LINES_CHANGED")
+    stub.RunTimers()
+    T.falsy(bad.dluiUnusable, "the skill it needed came: usable")
+    asked = 0
+    skills = 4   -- a profession unlearned
+    stub.FireEvent("SKILL_LINES_CHANGED")
+    stub.RunTimers()
+    T.truthy(asked >= 3, "a skill gone: every item is read again, got " .. asked)
+    T.truthy(gear >= 3, "the first look read every item: " .. gear)
+    _G.C_SkillInfo, _G.C_TooltipInfo = oldSkills, nil
+end)
+
+T.test("bags speed: saving again keeps the saved records of what didn't change", function()
+    local ns = bankLogin()
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    local inv = DaylightUI.DB.Character().inventory
+    local tab, rec = inv.bank[1], inv.bank[1].items[1]
+    ns.Saved.SaveBank()
+    T.eq(inv.bank[1], tab, "nothing changed: the same saved tab")
+    world.items[6][2] = { iconFileID = 602, stackCount = 1, quality = 1, hyperlink = "|Hitem:62|h", itemID = 62 }
+    ns.Saved.SaveBank()
+    T.truthy(inv.bank[1] ~= tab, "a tab that changed is saved anew")
+    T.eq(inv.bank[1].items[1], rec, "the slot that stayed keeps its record")
+    T.eq(inv.bank[1].items[2][1], "|Hitem:62|h", "the new item saved")
+    T.eq(inv.bank[1].items[1][1], "|Hitem:61|h")
+    -- The bags too.
+    ns.Saved.SaveBags()
+    local bags = inv.bags[1]
+    T.truthy(bags, "the bags saved")
+    ns.Saved.SaveBags()
+    T.eq(inv.bags[1], bags, "the same saved bag")
+    world.items[0][1].stackCount = 6
+    ns.Saved.SaveBags()
+    T.eq(inv.bags[1].items[1][2], 6, "a count that moved is saved")
+    world.items[0][1].stackCount = 5
+end)
+
+T.test("bags speed: loot and gold wait on one fixed function, no new closure each time", function()
+    local ns = bankLogin()
+    local after = C_Timer.After
+    local fns = {}
+    C_Timer.After = function(delay, fn) fns[#fns + 1] = fn; return after(delay, fn) end
+    ns.Saved.SaveBagsSoon()
+    ns.Saved.SaveBagsSoon()
+    C_Timer.After = after
+    T.eq(#fns, 2)
+    T.truthy(rawequal(fns[1], fns[2]), "the same function for both waits")
+    stub.RunTimers()
+    T.truthy(DaylightUI.DB.Character().inventory.bags, "still saved once the waits end")
+end)
+
+T.test("bank speed: opening lays it out once, not again a frame later", function()
+    local ns = bankLogin()
+    DaylightUI:Set("Bags", "bank.view", "categories")
+    stub.RunTimers()
+    local lays = 0
+    local relayout = ns.Window.Relayout
+    local function counting(f, ...)
+        if f == ns.bank then lays = lays + 1 end
+        return relayout(f, ...)
+    end
+    ns.Window.Relayout = counting
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    ns.Window.Relayout = relayout
+    T.eq(lays, 1, "one layout for the opening")
+    T.eq(ns.bank.set.Slots()[1].button.dluiTexture, 601, "filled")
+    -- A tab that arrives late still lays it out again.
+    world.sizes[7] = 6
+    lays = 0
+    ns.Window.Relayout = counting
+    ns.Bank.Reread()
+    stub.RunTimers()
+    ns.Window.Relayout = relayout
+    T.truthy(lays >= 1, "a new size: laid out again")
+end)

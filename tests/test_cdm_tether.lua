@@ -737,6 +737,7 @@ test("cdm tether: the tether frame spans the pieces that show, holding them as t
     settledPass(AB)
     T.deq({ tether:GetSize() }, { 116, 36 }, "the middle one hidden")
     set.pieces[13].size = 48
+    AB.CdmData.Changed()   -- written straight into the set, so say so, as every setter does
     settledPass(AB)
     T.deq({ tether:GetSize() }, { 128, 48 }, "the last one bigger")
     local resized = countCalls(tether, "SetSize")

@@ -12,6 +12,13 @@ local Style, Pixel = DUI.Style, DUI.Pixel
 local XP = {}
 ns.XP = XP
 
+-- Plugins paint the XP bar and the reputation bar ("xpbar" kind, API.md).
+local R = DUI.APIReport
+local function apiOwned(frame, part) return R ~= nil and frame ~= nil and R.OwnedOn(frame, part) end
+local function apiPainted(frame, info)
+    if R and frame and R.Painting("xpbar") then R.Painted("xpbar", frame, info) end
+end
+
 XP.COLOR = { 0.26, 0.45, 0.95 }
 XP.RESTED_DEFAULT = { 0.58, 0.32, 0.88, 1 }   -- rested: purple, seen at a glance
 XP.RESTED = XP.RESTED_DEFAULT           -- both follow xp.restedColor / xp.bankedColor
@@ -235,10 +242,14 @@ function XP.Build(frame)
             if e == "UPDATE_FACTION" or e == "PLAYER_ENTERING_WORLD" then XP.RepGain(e == "UPDATE_FACTION") end
         end)
     end
-    for _, e in ipairs({ "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "PLAYER_ENTERING_WORLD" }) do
+    -- The log update comes many times a second while questing and fighting:
+    -- counted once a frame.
+    DUI.RegisterEvent("QUEST_LOG_UPDATE", DUI.Soon(function() XP.CountBanked() end))
+    for _, e in ipairs({ "QUEST_TURNED_IN", "PLAYER_ENTERING_WORLD" }) do
         DUI.RegisterEvent(e, XP.CountBanked)
     end
     ns.XPSource.Build()
+    if R then R.Made("xpbar", frame) end
 end
 
 -- The segment lines, evenly across the bar, each a pixel wide.
@@ -420,10 +431,15 @@ end
 
 -- bar, rested: another pair to paint the same way (the XP orbs' preview, which
 -- has no rested bar); the panel's own by default.
+local paintXP
 function XP.Paint(d, bar, rested)
     bar = bar or XP.bar
     if not bar then return end
-    if bar == XP.bar then rested = XP.rested end
+    if bar ~= XP.bar then return paintXP(d, bar, rested) end
+    if not apiOwned(XP.frame, "fill") then paintXP(d, bar, XP.rested) end
+    XP.painted = d   -- told to plugins once the whole bar is drawn (end of XP.Update)
+end
+paintXP = function(d, bar, rested)
     -- Only the panel's bar can stand upright.
     local vertical = bar == XP.bar and XP.vertical
     local function restedColor(...) if rested then Style.SetBarColor(rested, ...) end end
@@ -625,6 +641,11 @@ function XP.Update()
     local str = XP.Format(d, d.value)
     XP.Count(d, str)
     XP.text:SetShown(str ~= nil)
+    local p = XP.painted
+    if p then
+        XP.painted = nil
+        apiPainted(XP.frame, { which = p.rep and "rep" or "xp", rep = p.rep, color = { p.color[1], p.color[2], p.color[3] } })
+    end
 end
 
 -- Hides a game bar now and whenever the game shows it. Uses HookScript on
@@ -757,6 +778,7 @@ function Rep.Build(mod)
     DUI.On("TestModeChanged", refresh)
     DUI.On("TestPartChanged", function(key) if key == "rep" then refresh() end end)
     DUI.RegisterEvent("UPDATE_FACTION", refresh)
+    if R then R.Made("xpbar", f) end
 end
 
 function Rep.StandingName(reaction)
@@ -796,9 +818,12 @@ end
 function Rep.Paint(d)
     local bar, G = Rep.bar, DUI.Gradients
     local key = "REP_" .. tostring(d.rep)
-    if Rep.cfg.gradient and G and G.Has(key) then XP.PaintKey(bar, key, Rep.vertical)
+    if apiOwned(Rep.frame, "fill") then
+        -- A plugin paints it.
+    elseif Rep.cfg.gradient and G and G.Has(key) then XP.PaintKey(bar, key, Rep.vertical)
     elseif Rep.cfg.gradient and G then XP.PaintFrom(bar, d.color, Rep.vertical)
     else Style.SetBarColor(bar, d.color[1], d.color[2], d.color[3]) end
+    apiPainted(Rep.frame, { which = "repbar", rep = d.rep, color = { d.color[1], d.color[2], d.color[3] } })
 end
 
 -- Shows the frame when there's something to show. The fade engine owns the
@@ -849,4 +874,20 @@ function Rep.Apply(db)
     Style.SetTextSize(Rep.text, cfg.textSize or 9)
     DUI.Movers.Suspend(Rep.KEY, not Rep.on)
     Rep.Update()
+end
+
+if R then
+    R.Parts("xpbar", function(f)
+        if f == XP.frame then
+            return { bar = XP.bar, fill = XP.bar and XP.bar:GetStatusBarTexture(), rested = XP.rested,
+                     banked = XP.banked, text = XP.text, restedSpan = XP.restedSpan, shimmer = XP.shimmer,
+                     ticks = XP.tickList, repBar = XP.repBar, repShine = XP.repShine,
+                     shell = Style.GetShell(f) }
+        end
+        return { bar = Rep.bar, fill = Rep.bar and Rep.bar:GetStatusBarTexture(), text = Rep.text,
+                 shine = Rep.shine, shell = Style.GetShell(f) }
+    end)
+    R.Repainter("xpbar", function(f)
+        if f == XP.frame then DUI.SafeCall(XP.Update) elseif Rep.Update then DUI.SafeCall(Rep.Update) end
+    end)
 end

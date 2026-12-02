@@ -5,8 +5,10 @@
 -- anchored to the window, since a protected child would make the window
 -- protected too.
 --
---   - One secure cast button per spell row, laid out on PLAYER_REGEN_DISABLED
---     (the last moment that's allowed). The mouse wheel scrolls them in a
+--   - One secure cast button per spell row, laid out ahead out of combat
+--     whenever the list changes while the book is shut, and checked again on
+--     PLAYER_REGEN_DISABLED (the last moment that's allowed), which then only
+--     writes what changed. The mouse wheel scrolls them in a
 --     secure snippet and reports the offset back (Fight.Scrolled) so the
 --     visible rows follow.
 --   - The spellbook and talent keys get override bindings to secure toggles
@@ -268,7 +270,25 @@ local function layHeader(f)
     end
 end
 
--- Set up cast buttons from Spells.Rows at the spells page's size.
+-- True when two attribute sets hold the same keys and values.
+local function sameCast(a, b)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    for k, v in pairs(a) do if b[k] ~= v then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
+-- Writes a secure attribute only when it differs, and says whether it did.
+local function put(b, key, value)
+    if b:GetAttribute(key) == value then return false end
+    b:SetAttribute(key, value)
+    return true
+end
+
+-- Set up cast buttons from Spells.Rows at the spells page's size. Only what
+-- changed since the last time is written, so a fight starting on an unchanged
+-- list costs almost nothing on its first frame.
 local function layList(f)
     local h, S = Fight.h, ns.Spells
     local page = f.pages.spells
@@ -282,30 +302,68 @@ local function layList(f)
     list:SetPoint("TOPLEFT", h.anchor, "TOP", -w / 2 + side, -(Win.HEADER + 1) - S.TOP)
     list:SetSize(w - 2 * side, view)
     local rows = S.Rows(page)
-    local cast = ns.Cast
+    local changed = false
     for i, r in ipairs(rows) do
+        local made = Fight.casts[i] == nil
         local b = castButton(i)
-        Win.SetCast(b, cast.Attributes(r.row.cell))
+        if made then changed = true end
+        if not sameCast(b.castAttrs, r.attrs) then
+            Win.SetCast(b, r.attrs)
+            changed = true
+        end
         b.row = r.row
-        b:SetWidth(r.w)
-        b:SetAttribute("x", r.x)
-        b:SetAttribute("y", r.y)
-        b:SetAttribute("h", r.h)
+        if b:GetWidth() ~= r.w then b:SetWidth(r.w); changed = true end
+        if put(b, "x", r.x) then changed = true end
+        if put(b, "y", r.y) then changed = true end
+        if put(b, "h", r.h) then changed = true end
     end
     for i = #rows + 1, #Fight.casts do
         local b = Fight.casts[i]
         b.row = nil
-        Win.SetCast(b, nil)
-        b:Hide()
+        if b.castAttrs ~= nil then Win.SetCast(b, nil) end
+        if b:IsShown() then b:Hide() end
     end
     local max = math.max(0, (s.height or 0) - view)
-    list:SetAttribute("n", #rows)
-    list:SetAttribute("view", view)
-    list:SetAttribute("max", max)
-    list:SetAttribute("step", Win.Parts.WHEEL)
-    list:SetAttribute("at", math.max(0, math.min(max, s:Scrolled())))
-    SecureHandlerExecute(list, [[ self:RunAttribute("lay") ]])
+    local at = math.max(0, math.min(max, s:Scrolled()))
+    if put(list, "n", #rows) then changed = true end
+    if put(list, "view", view) then changed = true end
+    if put(list, "max", max) then changed = true end
+    put(list, "step", Win.Parts.WHEEL)
+    if put(list, "at", at) then changed = true end
+    -- Nothing moved since the last layout: the buttons already sit where it put them.
+    if changed then SecureHandlerExecute(list, [[ self:RunAttribute("lay") ]]) end
     return true
+end
+
+-- Spell changes while the book is shut (a form, a pet, a new rank, a setting)
+-- would leave the whole list to be read and every cast button rewritten on the
+-- first frame of the next fight. So a moment later, out of combat, the list is
+-- laid out ahead, and the pull only checks that nothing changed.
+Fight.PRELAY = 1
+
+local function prelay()
+    Fight.prelaying = nil
+    if Fight.armed or not Fight.On() then return end
+    if InCombatLockdown() then return DUI.AfterCombat(Fight.PrelaySoon, "book:prelay") end
+    local f = ns.Window and ns.Window.frame
+    local S = ns.Spells
+    if not (f and S and S.dirty) then return end
+    S.Prepare(f)
+    layList(f)
+end
+
+function Fight.PrelaySoon()
+    if Fight.prelaying or not Fight.On() then return end
+    Fight.prelaying = true
+    C_Timer.After(Fight.PRELAY, prelay)
+end
+
+-- Every key bound to one of the game's book bindings, pointed at a toggle.
+local function bindKeys(h, toggle, ...)
+    for i = 1, select("#", ...) do
+        local key = select(i, ...)
+        if type(key) == "string" and key ~= "" then SetOverrideBindingClick(h, true, key, toggle) end
+    end
 end
 
 -- Runs on PLAYER_REGEN_DISABLED, while protected changes are still allowed.
@@ -328,12 +386,7 @@ function Fight.Arm()
     h:SetAttribute("open", open)
     h:SetAttribute("page", f.current or "spells")
     SecureHandlerExecute(h, [[ self:RunAttribute("refresh") ]])
-    for _, k in ipairs(Fight.KEYS) do
-        local keys = { GetBindingKey(k[1]) }
-        for _, key in ipairs(keys) do
-            if type(key) == "string" and key ~= "" then SetOverrideBindingClick(h, true, key, Fight.TOGGLES[k[2]]) end
-        end
-    end
+    for _, k in ipairs(Fight.KEYS) do bindKeys(h, Fight.TOGGLES[k[2]], GetBindingKey(k[1])) end
     Fight.armed = true
     if ns.Spells then ns.Spells.Freeze(true) end
     return true
@@ -351,7 +404,10 @@ function Fight.Disarm()
     for _, t in ipairs(h.tabs) do t:Hide() end
     h.list:Hide()
     Fight.point = nil
-    if ns.Spells then ns.Spells.Freeze(false) end
+    if ns.Spells then
+        ns.Spells.Freeze(false)
+        if ns.Spells.dirty then Fight.PrelaySoon() end   -- changed in the fight, book shut
+    end
     return true
 end
 

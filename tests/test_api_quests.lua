@@ -118,3 +118,76 @@ T.test("api quests: the journal's quest menu has the plugin's row too", function
     T.eq(clicked, 1)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- 1.22: a slot of the plugin's own at the right end of each quest's title, with
+-- the title's room kept free for it.
+local function titleWidth(row) return row.lines.title.label:GetWidth() end
+local function slotOf(row, key) return row.lines.title.slots and row.lines.title.slots[key] end
+
+T.test("api quests: a title slot takes its room from the title and is handed to draw", function()
+    local API, ns = load({ quests = { STEW, DEFIAS } })
+    local full = titleWidth(API.GetQuestRow(1))
+    local drawn = {}
+    T.truthy(API.For("Voices").AddQuestSlot("play", { width = 16, draw = function(slot, quest)
+        drawn[quest.questID] = slot
+    end }))
+    stub.RunTimers()
+    local row = API.GetQuestRow(1)
+    T.eq(titleWidth(row), full - 16 - ns.Layout.SLOT_GAP, "the title wraps sooner by the slot and its gap")
+    local slot = slotOf(row, "Voices:play")
+    T.truthy(slot and slot:IsShown(), "the slot shows")
+    T.eq(drawn[1], slot, "draw got the quest's own slot")
+    T.truthy(drawn[2] and drawn[2] ~= slot, "every quest gets one")
+    T.eq(slot:GetWidth(), 16)
+    local point, rel, relPoint, x = slot:GetPoint(1)
+    T.eq(point, "TOPRIGHT"); T.eq(rel, row); T.eq(relPoint, "TOPRIGHT")
+    T.truthy(x < 0, "in from the row's right end")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("api quests: title slots of two plugins sit side by side; show false keeps the room", function()
+    local API, ns = load({ quests = { STEW, DEFIAS } })
+    local full = titleWidth(API.GetQuestRow(2))
+    API.For("A").AddQuestSlot("x", { width = 12, draw = function() end })
+    API.For("B").AddQuestSlot("y", { width = 20, draw = function() end,
+        show = function(quest) return quest.questID == 1 end })
+    stub.RunTimers()
+    local one, two = API.GetQuestRow(1), API.GetQuestRow(2)
+    local a, b = slotOf(one, "A:x"), slotOf(one, "B:y")
+    local _, _, _, ax = a:GetPoint(1)
+    local _, _, _, bx = b:GetPoint(1)
+    T.eq(bx, ax - 12 - ns.Layout.SLOT_GAP, "the second sits left of the first, no overlap")
+    T.eq(titleWidth(two), full - 12 - ns.Layout.SLOT_GAP, "quest 2 keeps room for A only")
+    T.truthy(not slotOf(two, "B:y") or not slotOf(two, "B:y"):IsShown(), "B's slot isn't on quest 2")
+end)
+
+T.test("api quests: a broken slot is reported and hidden; a bad spec refused; removing gives the room back", function()
+    local API, ns = load({ quests = { STEW } })
+    local full = titleWidth(API.GetQuestRow(1))
+    local me = API.For("Oops")
+    T.eq(me.AddQuestSlot("bad", { width = 80, draw = function() end }), false, "too wide")
+    T.eq(me.AddQuestSlot("bad", { width = 10 }), false, "no draw")
+    T.truthy(me.AddQuestSlot("boom", { width = 10, draw = function() error("boom") end }))
+    stub.RunTimers()
+    local row = API.GetQuestRow(1)
+    T.truthy(#stub.errors >= 1, "the error is reported")
+    T.truthy(not slotOf(row, "Oops:boom"):IsShown(), "its slot is hidden")
+    T.truthy(row.lines.title.label:GetText() ~= nil, "the tracker still drew its title")
+    stub.errors = {}
+    T.truthy(me.RemoveQuestSlot("boom"))
+    stub.RunTimers()
+    T.eq(titleWidth(API.GetQuestRow(1)), full, "the title has its whole width back")
+end)
+
+T.test("api quests: RefreshQuestSlots draws every slot again", function()
+    local API = load({ quests = { STEW } })
+    local n = 0
+    local me = API.For("Count")
+    me.AddQuestSlot("c", { width = 8, draw = function() n = n + 1 end })
+    stub.RunTimers()
+    local was = n
+    T.truthy(was >= 1)
+    me.RefreshQuestSlots()
+    stub.RunTimers()
+    T.truthy(n > was, "drawn again without a quest event")
+end)

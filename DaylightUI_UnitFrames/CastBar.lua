@@ -103,6 +103,12 @@ end
 local clipIn, textOpt
 local function color(c) return CreateColor(c[1], c[2], c[3], 1) end
 local WHITE = CreateColor(1, 1, 1, 1)
+-- A fill's color for one paint (only its numbers are read), kept to make none per cast.
+local scratch = { r = 1, g = 1, b = 1 }
+local function scratchColor(r, g, b)
+    scratch.r, scratch.g, scratch.b = r, g, b
+    return scratch
+end
 -- The colors and text settings, from db.casts (CB.Configure).
 CB.cfg = { cast = Style.CAST.normal, channel = Style.CAST.normal, locked = Style.CAST.locked,
            interrupted = { 0.52, 0.17, 0.15 }, flash = true,
@@ -346,6 +352,19 @@ function CB.Clip(h, f, lift)
     return clip
 end
 
+-- Whether the shape CB.Hang would draw is the one the bar already wears. The
+-- shell's layout is the costly part of a hang (every piece re-placed and
+-- repainted), and a stop on a bar already put away, or a slide step that ends
+-- where it started, asks for the same shape again.
+local function sameShape(c, W, ends, cut, total, fillSide, fillCut)
+    return c.laid and c.laidW == W and c.laidEnds == ends and c.laidCut == cut and c.laidTotal == total
+        and c.laidSide == fillSide and c.laidFill == fillCut
+end
+local function noteShape(c, W, ends, cut, total, fillSide, fillCut)
+    c.laid, c.laidW, c.laidEnds, c.laidCut, c.laidTotal = true, W, ends, cut, total
+    c.laidSide, c.laidFill = fillSide, fillCut
+end
+
 -- How far below the frame the bar sits: tucked up by its height times what's
 -- left of the slide. Its angled end continues the frame's edge wherever it is.
 function CB.Hang(h)
@@ -360,29 +379,61 @@ function CB.Hang(h)
     c.inL = inL
     h:ClearAllPoints()
     h:SetPoint("TOPLEFT", f, "BOTTOMLEFT", inL, lift + drop)
-    h:SetWidth(f:GetWidth() - inL - inR)
+    local W = f:GetWidth() - inL - inR
+    h:SetWidth(W)
     local total = c.fH + H - lift - drop
-    -- One reused shape table, since this runs every frame of a slide.
-    local ref = c.ref or {}
-    c.ref = ref
+    -- A hidden bar that was laid out once keeps its old shape until it shows
+    -- (its OnShow hangs it again): nothing of it can be seen, and every stop
+    -- event of a bar already put away would re-lay its whole shell. Its fill's
+    -- spot and the text room are still worked out, on a table of their own so
+    -- the shape the shell was laid out with stays whole.
+    local stale = c.laid and not h:IsShown()
     if own then
         -- Its own shape: its own ends at its own angle, a box of its own.
         local cut = own.ends and Pixel.Snap(h, H * own.k) or 0
-        Style.Slant(h, own.ends, cut, nil, own.under)
         local side = ns.UF.HasEnd(own.ends, c.side) and c.side or nil
-        Style.AngleFill(h.bar, side, cut * (H - 2 * T) / H, ns.UF.EdgeUnder(own.under, side))
+        local fillCut = cut * (H - 2 * T) / H
+        local moved = false
+        if stale then
+            c.laidW = nil
+        elseif not sameShape(c, W, own.ends, cut, H, side, fillCut) then
+            Style.Slant(h, own.ends, cut, nil, own.under)
+            Style.AngleFill(h.bar, side, fillCut, ns.UF.EdgeUnder(own.under, side))
+            noteShape(c, W, own.ends, cut, H, side, fillCut)
+            moved = true
+        end
         h.trim, h.trimText = nil, nil
         CB.PlaceFill(h)
-        if h.moved then h.moved() end
+        -- A drop that changed moves the swing bars hung under it.
+        if (moved or c.laidDrop ~= drop) and not stale and h.moved then h.moved() end
+        if not stale then c.laidDrop = drop end
         return
+    end
+    -- One reused shape table, since this runs every frame of a slide. The one
+    -- Style.Slant keeps is only touched when the shell is laid out with it.
+    local ref
+    if stale then
+        ref = c.scratch or {}
+        c.scratch = ref
+    else
+        ref = c.ref or {}
+        c.ref = ref
     end
     -- It continues each of the frame's angled ends (a flipped one as a chevron).
     local ends, cut = ns.UF.HangEnds(f, total, ref, c.fH)
     if not c.slant then ends, cut = nil, 0 end
-    Style.Slant(h, ends, cut, ref)
     -- The fill's moving edge carries the angle of the end it runs toward.
     local side = ns.UF.HasEnd(ends, c.side) and c.side or nil
-    Style.AngleFill(h.bar, side, cut * (H - 2 * T) / total)
+    local fillCut = cut * (H - 2 * T) / total
+    local moved = false
+    if stale then
+        c.laidW = nil
+    elseif not sameShape(c, W, ends, cut, total, side, fillCut) then
+        Style.Slant(h, ends, cut, ref)
+        Style.AngleFill(h.bar, side, fillCut)
+        noteShape(c, W, ends, cut, total, side, fillCut)
+        moved = true
+    end
     -- The edge this far down is well inside the bar, so the fill stops there:
     -- a full bar is a finished cast. The texts keep to where it settles.
     local top = c.fH - lift - drop + T
@@ -395,7 +446,8 @@ function CB.Hang(h)
     settled.left = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "left", top + drop, T))
     settled.right = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top + drop, T))
     CB.PlaceFill(h)
-    if h.moved then h.moved() end
+    if (moved or c.laidDrop ~= drop) and not stale and h.moved then h.moved() end
+    if not stale then c.laidDrop = drop end
 end
 
 -- The fill inside its border, past the spell icon (fillLead) and short of a
@@ -867,8 +919,18 @@ local function paintLockedBack(h, pal, ni)
     local k = Style.BAR_BACK_DIM
     local lr, lg, lb = pal.locked.r, pal.locked.g, pal.locked.b
     if CB.cfg.fill == "pair" and DUI.Gradients then lr, lg, lb = DUI.Gradients.Mid("CAST_LOCKED") end
-    h.backOff = CreateColor(r, g, b, a or 1)
-    back:SetVertexColorFromBoolean(ni, CreateColor(lr * k, lg * k, lb * k, Style.BAR_BACK_ALPHA), h.backOff)
+    -- Two color objects per bar, refilled each paint: this runs on every cast
+    -- while the flag is secret.
+    local off, on = h.backOffColor, h.backOnColor
+    if not off then
+        off, on = CreateColor(r, g, b, a or 1), CreateColor(lr * k, lg * k, lb * k, Style.BAR_BACK_ALPHA)
+        h.backOffColor, h.backOnColor = off, on
+    else
+        off.r, off.g, off.b, off.a = r, g, b, a or 1
+        on.r, on.g, on.b, on.a = lr * k, lg * k, lb * k, Style.BAR_BACK_ALPHA
+    end
+    h.backOff = off
+    back:SetVertexColorFromBoolean(ni, on, off)
 end
 
 local function paintLocked(h, pal)
@@ -1110,7 +1172,7 @@ function paintColor(h)
         if not isSecret(isPlayer) and isPlayer then
             local _, token = UnitClass(h.unit)
             if not isSecret(token) and token then
-                base = CreateColor(Style.ClassColor(token))
+                base = scratchColor(Style.ClassColor(token))
             end
         end
     end
@@ -1134,7 +1196,7 @@ function paintColor(h)
         return
     end
     CB.PaintHiddenClass(h, hidden, "class")
-    if sweep then base = WHITE elseif grad then base = CreateColor(Style.FlatSweep()) end
+    if sweep then base = WHITE elseif grad then base = scratchColor(Style.FlatSweep()) end
     tex = h.bar:GetStatusBarTexture()
     tex:SetVertexColor(base.r, base.g, base.b, 1)
     Style.NoteFillRGB(tex, base.r, base.g, base.b)

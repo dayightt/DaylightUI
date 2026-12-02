@@ -156,7 +156,7 @@ local function castOf(p) return p.cast end
 local function castBox(p) return { w = p.cast:GetWidth(), h = p.cast:GetHeight(), padX = 0, padY = 0 } end
 Sample.PARTS = {
     { label = "Health bar", at = at("hp"),
-      keys = { "width", "height", "slant", "slantUnder", "slantLeft", "slantUnderLeft", "slantAngle", "scale", "media.health", "healthColor", "healthCustom",
+      keys = { "width", "height", "reverseFill", "slant", "slantUnder", "slantLeft", "slantUnderLeft", "slantAngle", "scale", "media.health", "healthColor", "healthCustom",
                "bossBar", "bossColor", "rareBar", "rareColor", "questBar", "questColor", "casterBar", "casterColor",
                "predictHeals", "predictAbsorbs", "dotTint", "execute", "executePct", "executeStyle",
                "threat", "threatBar", "threatBorder", "threatGlow", "threatPulse", "threatFill",
@@ -186,7 +186,7 @@ Sample.PARTS = {
       move = { spot = MOBTARGET("Pos"), x = MOBTARGET("X"), y = MOBTARGET("Y") },
       size = { s = { "mobTargetSize" } } },
     { label = "Name", at = at("name"),
-      keys = { "nameSize", "nameColor", "factionIcon", "media.nameFont", "lastNames.nameplates", "namePos", "nameX", "nameY",
+      keys = { "nameSize", "nameColor", "redEnemyPlayers", "factionIcon", "media.nameFont", "lastNames.nameplates", "namePos", "nameX", "nameY",
                "friendly.nameSize", "friendly.nameColor", "friendly.namePlayer", "friendly.nameNpc", "friendly.nameOther", "friendly.partyName", "friendly.partyCustom", "friendly.partyMark", "friendly.namePos", "friendly.nameX", "friendly.nameY" },
       move = NAME_MOVE,
       size = { s = { "nameSize", "friendly.nameSize" } } },
@@ -406,7 +406,9 @@ end
 -- The name's color, and its text (per-letter colors for a class gradient).
 local function nameColor(p, c, u)
     local name = Plate.ShortName(u.name, c)
-    if u.party and c.partyName == true then
+    if c.redEnemyPlayers == true and not p.friendly and u.class then
+        p.name:SetTextColor(unpack(Style.REACTION.hostilePlayer))
+    elseif u.party and c.partyName == true then
         local t = c.partyCustom
         p.name:SetTextColor(t[1], t[2], t[3])
     elseif c.nameColor == "white" then

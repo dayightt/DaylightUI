@@ -58,6 +58,21 @@ T.test("nameplate sample: every page has one, fitted to the room, only to look a
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplate sample: reverse health follows live settings", function()
+    local DUI, ns = load()
+    DUI:Set("Nameplates", "reverseFill", true)
+    stub.RunTimers()
+    local s = sample(ns, "bars")
+    T.eq(s.p.health:GetReverseFill(), true)
+    T.eq(s.p.heals:GetReverseFill(), true)
+    T.eq(s.p.absorbs:GetReverseFill(), true)
+    T.eq(s.p.dotVeil.bar:GetReverseFill(), false)
+    DUI:Set("Nameplates", "reverseFill", false); stub.RunTimers()
+    s.Refresh(600, 200)
+    T.eq(s.p.health:GetReverseFill(), false, "the same sample returns to normal")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplate sample: every piece showing leads to settings on its page", function()
     local DUI, ns = load()
     for _, id in ipairs(PAGES) do
@@ -70,6 +85,19 @@ T.test("nameplate sample: every piece showing leads to settings on its page", fu
             for _, k in ipairs(p.keys) do T.truthy(keys[k], id .. " " .. p.label .. ": " .. k) end
         end
     end
+end)
+
+T.test("nameplate sample: Blizzard red overrides an enemy player's gradient", function()
+    local DUI, ns = load()
+    ns.Sample.ENEMY.class = "ROGUE"
+    DUI:Set("Nameplates", "nameColor", "classGradient")
+    DUI:Set("Nameplates", "redEnemyPlayers", true)
+    stub.RunTimers()
+    local s = sample(ns, "bars")
+    T.rgb(s.p.name.__textColor, { 1, 0, 0 })
+    T.eq(stub.Text(s.p.name), ns.Sample.ENEMY.name, "no gradient in the red name")
+    ns.Sample.ENEMY.class = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("nameplate sample: the enemy is your target, carrying every piece", function()

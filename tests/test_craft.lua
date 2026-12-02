@@ -2069,3 +2069,82 @@ T.test("craft: long chip words (Spanish) wrap to more rows inside the list, and 
     T.truthy(top and -top >= lowest, "the recipes start under the last row of chips")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Speed: what a bag change and item info cost while the window is open.
+
+-- How many recipes the list reads from the game while `work` runs.
+local function recipeReads(work)
+    local TS = C_TradeSkillUI
+    local real, n = TS.GetRecipeInfo, 0
+    TS.GetRecipeInfo = function(...) n = n + 1; return real(...) end
+    work()
+    TS.GetRecipeInfo = real
+    return n
+end
+
+T.test("craft speed: bags moving only count again; no recipe is read again", function()
+    local ns = load()
+    open(ns)
+    local reads = recipeReads(function()
+        PW.SetBag(2589, 6)
+        frame(3)
+    end)
+    T.eq(reads, 0, "the counts are read in place")
+    T.eq(ns.List.lines[104].value:GetText(), "3", "and the count still follows")
+end)
+
+T.test("craft speed: a bag change that moves no count redraws nothing", function()
+    local ns = load()
+    open(ns)
+    local renders, render = 0, ns.List.Render
+    ns.List.Render = function(...) renders = renders + 1; return render(...) end
+    PW.SetBag(9999, 1)   -- something no recipe uses
+    frame(3)
+    ns.List.Render = render
+    T.eq(renders, 0)
+end)
+
+T.test("craft speed: item info for an item the list doesn't wait for reads nothing; a loading name is read", function()
+    local hidden = true
+    local ns = load()
+    local real = C_Item.GetItemNameByID
+    C_Item.GetItemNameByID = function(id, ...)
+        if hidden and id == 2589 then return nil end
+        return real(id, ...)
+    end
+    open(ns)
+    T.truthy(not (ns.List.lines[104].sub:GetText() or ""):find("Linen Cloth", 1, true), "Linen Cloth hasn't loaded")
+    hidden = false
+    stub.FireEvent("GET_ITEM_INFO_RECEIVED", 2589, true)
+    frame(3)
+    T.truthy((ns.List.lines[104].sub:GetText() or ""):find("Linen Cloth", 1, true), "it loads: read again")
+    ns.Data.unloaded = false   -- everything shown has loaded now
+    local reads = recipeReads(function()
+        for i = 1, 5 do stub.FireEvent("GET_ITEM_INFO_RECEIVED", 50000 + i, true) end
+        frame(3)
+    end)
+    C_Item.GetItemNameByID = real
+    T.eq(reads, 0, "someone else's item: nothing read")
+end)
+
+T.test("craft speed: the tracked panel ignores item info unless a name is loading, and uses the cached schematic", function()
+    local ns = load({ tracked = { 101 } })
+    DaylightUI.questsOwnTracker = true
+    ns.Track.Fill()
+    frame(10)
+    local TS = C_TradeSkillUI
+    local fills, fill = 0, ns.Track.Fill
+    ns.Track.Fill = function(...) fills = fills + 1; return fill(...) end
+    local schematics, real = 0, TS.GetRecipeSchematic
+    TS.GetRecipeSchematic = function(...) schematics = schematics + 1; return real(...) end
+    for i = 1, 5 do stub.FireEvent("GET_ITEM_INFO_RECEIVED", 50000 + i, true) end
+    frame(3)
+    T.eq(fills, 0, "nothing tracked waits for item info")
+    PW.SetBag(2321, 1)
+    frame(3)
+    ns.Track.Fill, TS.GetRecipeSchematic = fill, real
+    T.eq(fills, 1, "the bags change: one draw")
+    T.eq(schematics, 0, "a schematic never changes: read once")
+    T.eq(ns.Track.holder.mats[2].count:GetText(), "1 / 2", "the count follows")
+    DaylightUI.questsOwnTracker = nil
+end)

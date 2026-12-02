@@ -14,6 +14,15 @@ local Style = DUI.Style
 local Win = DUI.Win
 local Feel = Win.Feel
 
+-- Plugins paint these windows ("window" kind, API.md): their pieces by name.
+local R = DUI.APIReport
+local function owned(f, part) return R ~= nil and R.OwnedOn(f, part) end
+
+-- Every window that has a header, so a style change reaches the ones no
+-- module repaints (the Ask box, the icon picker, the bug report...).
+local headed = setmetatable({}, { __mode = "k" })
+local infoOf = setmetatable({}, { __mode = "k" })   -- what a painter is told about each window
+
 Win.HEADER = 56
 Win.EDGE = 16
 Win.PORTRAIT = 40
@@ -101,7 +110,7 @@ local function paintGlow(t)
     local lo, hi = Style.AccentPair()
     if lo and CreateColor then
         t:SetVertexColor(1, 1, 1, 1)
-        t:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
+        Style.Gradient(t, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
     else
         t:SetVertexColor(Style.Accent())
     end
@@ -217,7 +226,12 @@ function Win.Header(f, spec)
     end)
     f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", Win.CLOSE_X, Win.CloseY(spec.compact))
     Win.Lines(f, not spec.compact and Win.HEADER or nil)
+    headed[f] = true
     Win.Repaint(f)
+    if R then
+        infoOf[f] = { name = spec.apiName or spec.name or f:GetName() }
+        R.Made("window", f)
+    end
 end
 
 -- Header tabs, between the title and the close button.
@@ -426,14 +440,39 @@ function Win.TabDragStop(f)
     end
 end
 
--- Repaints colors the core restyle doesn't cover. Call on style changes.
+-- Repaints colors the core restyle doesn't cover. Every window with a header
+-- is repainted on each style change (below); a module calls it too when its own
+-- settings change.
 function Win.Repaint(f)
-    if f.topLine then Style.PaintAccent(f.topLine, 0.7) end
+    if f.topLine and not owned(f, "topLine") then Style.PaintAccent(f.topLine, 0.7) end
+    if f.rule and not owned(f, "rule") then f.rule:SetVertexColor(1, 1, 1, 0.06) end
+    if f.portraitRim and not owned(f, "portraitRim") then
+        f.portraitRim:SetVertexColor(Style.BAND[1], Style.BAND[2], Style.BAND[3], 1)
+    end
     if f.tabs then
-        for _, b in ipairs(f.tabs) do b.Paint(false) end
+        if not owned(f, "tabs") then
+            for _, b in ipairs(f.tabs) do b.Paint(false) end
+        end
         Win.FitTabs(f)
     end
-    if f.grip then f.grip.Paint() end
+    if f.grip and not owned(f, "grip") then f.grip.Paint() end
+    if R then R.PaintedFrame(f) end
+end
+
+DUI.On("StyleChanged", function()
+    for f in pairs(headed) do DUI.SafeCall(Win.Repaint, f) end
+end)
+
+if R then
+    R.Parts("window", function(f)
+        return {
+            shell = Style.GetShell(f), topLine = f.topLine, rule = f.rule, title = f.title, sub = f.sub,
+            close = f.close, portrait = f.portrait, portraitRim = f.portraitRim, tabs = f.tabs,
+            bankTabs = f.bankTabs, headerRight = f.headerRight, grip = f.grip,
+        }
+    end)
+    R.Info("window", function(f) return infoOf[f] end)
+    R.Repainter("window", function(f) Win.Repaint(f) end)
 end
 
 function Win.New(spec)
@@ -776,8 +815,11 @@ function Win.SetTitle(f, title, color, sub)
     -- New words lift through (another NPC, someone else inspected); a secret one
     -- is written at once (Motion.Swap never compares it).
     DUI.Motion.Swap(f.title, title)
-    if color then f.title:SetTextColor(color[1], color[2], color[3]) else Style.InkText(f.title, "VALUE") end
+    if not owned(f, "title") then
+        if color then f.title:SetTextColor(color[1], color[2], color[3]) else Style.InkText(f.title, "VALUE") end
+    end
     if f.sub then DUI.Motion.Swap(f.sub, sub) end
+    if R then R.PaintedFrame(f) end
 end
 
 -- Show a unit's portrait. If the unit doesn't exist (a quest from a board or

@@ -821,3 +821,34 @@ T.test("buffs reminder raid: 40 in a raid: 20 watch frames, nothing per frame", 
     T.eq(n, 20, "39 others, two a frame")
     for _, f in ipairs(BL.Reminder.watchers) do T.isnil(f:GetScript("OnUpdate"), "events only") end
 end)
+
+-- Every aura change looks again, mostly with the same next Show Below crossing:
+-- the timer for it was cancelled and made anew each time.
+T.test("buffs reminder: the next look's timer is set again only when the crossing moved", function()
+    local BL = login({ player = { name = "Me", class = "WARRIOR" } })
+    local R = BL.Reminder
+    T.truthy(R.Enabled(), "the row is on")
+    local at = GetTime() + 600
+    local collect = R.Collect
+    R.Collect = function()
+        R.nextLook, R.giving, R.unread = at, false, {}
+        return {}
+    end
+    -- The fake game has no NewTimer; the game's hands back a timer to cancel.
+    local made, newTimer = 0, C_Timer.NewTimer
+    C_Timer.NewTimer = function(...)
+        made = made + 1
+        if newTimer then return newTimer(...) end
+        return { Cancel = function() end }
+    end
+    R.Refresh(); R.Refresh(); R.Refresh()
+    T.eq(made, 1, "three looks, one crossing: one timer")
+    at = at + 30
+    R.Refresh()
+    T.eq(made, 2, "the crossing moved: set again")
+    at = nil
+    R.Refresh()
+    T.eq(made, 2, "none left: nothing new")
+    C_Timer.NewTimer = newTimer
+    R.Collect = collect
+end)

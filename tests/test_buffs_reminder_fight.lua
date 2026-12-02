@@ -293,3 +293,50 @@ T.test("buffs reminder fight: the glow breathes three laps, then rests (nothing 
     settle()
     T.falsy(t.glowDriver:IsShown(), "at rest after its laps")
 end)
+
+-- A player's report: a warrior alone, Battle Shout missing. With When = Only in
+-- a fight it never showed; with Always it stayed, faded, until the mob died even
+-- after the shout went out. Battle Shout reads secret in a fight (it isn't one of
+-- the auras the client never hides), so it's read once as the pull starts, before
+-- the lockdown, and your own cast of it in the fight takes its icon away.
+local function soloWarrior(when)
+    local BL = login({ player = { name = "Me", class = "WARRIOR" } }, { known = { 6673 } })
+    DaylightUI:Set("Buffs", "settings.reminder.raid.where.open_world", true)
+    DaylightUI:Set("Buffs", "settings.reminder.raid.when", when)
+    BL.Reminder.Refresh(); settle()
+    return BL
+end
+
+T.test("buffs reminder fight: Only in a fight shows a Battle Shout missing just before the pull", function()
+    local BL = soloWarrior("fight")
+    T.falsy(tileOf(BL, "shout"), "out of a fight: hidden")
+    stub.secure = true
+    stub.EnterCombat()
+    stub.RunTimers(); settle()
+    T.truthy(tileOf(BL, "shout"), "the pull: shown")
+    -- Its button is bound in the same look (the game locks only after this
+    -- event); the fake game already says InCombatLockdown here, so that part
+    -- isn't checked.
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.LeaveCombat(); stub.secure = false
+    stub.RunTimers(); settle()
+    T.falsy(tileOf(BL, "shout"), "after the fight: hidden again")
+end)
+
+T.test("buffs reminder fight: shouting in the fight takes the held Battle Shout icon away", function()
+    local BL = soloWarrior("always")
+    T.truthy(tileOf(BL, "shout"), "missing before the pull")
+    stub.secure = true
+    stub.EnterCombat()
+    stub.RunTimers(); settle()
+    T.truthy(tileOf(BL, "shout"), "held in the fight")
+    stub.SetAuras("player", "HELPFUL", { { name = "Battle Shout", spellId = 6673 } })
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 6673)
+    stub.FireEvent("UNIT_AURA", "player")
+    stub.RunTimers(); settle()
+    T.falsy(tileOf(BL, "shout"), "shouted: gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.LeaveCombat(); stub.secure = false
+    stub.RunTimers(); settle()
+    T.falsy(tileOf(BL, "shout"), "still up after the fight: still gone")
+end)

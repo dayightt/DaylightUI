@@ -26,10 +26,11 @@ DaylightUI:RegisterModule("Quests", {
         DaylightUI.QuestKindForUnit = function(guid)
             if type(guid) ~= "string" or isSecret(guid) then return nil end
             local kind = ns.Bridge and ns.Bridge.PlateKind(guid)
-            local npc = ns.GiverTips and ns.GiverTips.NpcID(guid)
-            local need
-            if npc then need = ns.Spots.NeedsNpc(npc) end
-            kind = kind or need
+            -- Questie's answer wins, so QuestieDB is only asked without one.
+            if not kind then
+                local npc = ns.GiverTips and ns.GiverTips.NpcID(guid)
+                if npc then kind = ns.Spots.NeedsNpc(npc) end
+            end
             if not kind then return nil end
             local r, g, b = DaylightUI.Style.Accent()
             return kind, r, g, b

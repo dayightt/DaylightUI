@@ -470,11 +470,22 @@ end
 -- often isn't yet when the card is built) and says so with
 -- UNIT_PORTRAIT_UPDATE or PORTRAITS_UPDATED, as the game's unit frames redraw
 -- on both. A shown card's face is drawn again then.
-function Panel.RedrawPortrait(p)
+-- only: the unit an event named; another unit's face leaves the card's alone.
+-- When the two can't be compared (a secret answer), it redraws as before.
+local function sameUnit(a, b)
+    if a == b then return true end
+    local ok, same = pcall(UnitIsUnit, a, b)
+    if not ok then return true end
+    if isSecret(same) then return true end
+    return same == true
+end
+
+function Panel.RedrawPortrait(p, only)
     if not (p and p:IsShown() and p.tip and p.tip:IsShown()) then return end
     local head = p.items[1]
     local unit = head and head.kind == "header" and head.spec and head.spec.portrait
     if not (unit and head.icon) or isSecret(unit) or UnitExists(unit) ~= true then return end
+    if type(only) == "string" and not isSecret(only) and not sameUnit(only, unit) then return end
     DUI.SafeCall(SetPortraitTexture, head.icon.art, unit, true)
 end
 

@@ -247,6 +247,44 @@ T.test("swing: shown in combat or while a swing runs; filled over the swing, emp
     T.truthy(h:IsShown(), "shown in combat")
 end)
 
+T.test("swing: hiding the whole UI while the bars slide away doesn't leave them up when it comes back", function()
+    local _, ns = login()
+    local h = ns.swing
+    local main = rows(h).main
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    stub.Advance(2.1)
+    stub.RunOnUpdate(main, 2.1)
+    stub.Advance(ns.Swing.GRACE)
+    stub.RunOnUpdate(main, ns.Swing.GRACE)
+    T.eq(h.slide.goal, 0, "sliding back under")
+    stub.RunOnUpdate(h.slide.driver, ns.Swing.SLIDE / 2)
+    UIParent:Hide()                                   -- Toggle User Interface
+    UIParent:Show()                                   -- and back
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.falsy(h:IsShown(), "no fight, no swing: hidden")
+    -- A fight that ends while the UI is hidden.
+    stub.units.player.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.truthy(h:IsShown(), "up in the fight")
+    UIParent:Hide()
+    stub.units.player.combat = false
+    stub.FireEvent("PLAYER_REGEN_ENABLED")
+    UIParent:Show()
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.falsy(h:IsShown(), "the fight ended while hidden: hidden")
+    -- And one still on when the UI comes back keeps its bars.
+    stub.units.player.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.RunOnUpdate(h.slide.driver, 1)
+    UIParent:Hide()
+    UIParent:Show()
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.truthy(h:IsShown(), "still fighting: still up")
+    T.eq(h.slide.p, 1, "and out")
+end)
+
 T.test("swing: an off hand and a ranged weapon each get a bar, stacked", function()
     local _, ns = login(function() stub.swing.speeds = { 2.6, 1.8, 3.0 } end)
     local h = ns.swing

@@ -1973,10 +1973,12 @@ local function click(Tr, key, button)
     f:GetScript("OnClick")(f, button or "LeftButton")
 end
 
-T.test("quests clicks: a click opens the map to the quest and pings it", function()
+-- Not pinged: a ping asked from addon code leaves the game's ping pin tainted, and
+-- later map refreshes in a fight were blocked (SetPassThroughButtons).
+T.test("quests clicks: a click opens the map to the quest, never pinging its pin", function()
     local Tr = tracker({ quests = { STEW } })
     click(Tr, "quest:1")
-    T.deq(QW.Calls("map"), { 52 }); T.deq(QW.Calls("ping"), { 1 })
+    T.deq(QW.Calls("map"), { 52 }); T.deq(QW.Calls("ping"), {})
 end)
 
 T.test("quests clicks: not in combat; the game's error line says so", function()
@@ -4051,4 +4053,58 @@ T.test("quests items: walking into the quest's area runs a light round its butto
     stub.FireEvent("QUEST_WATCH_LIST_CHANGED", 3, true)
     stub.RunTimersOnce()   -- the layout, not yet the light's end
     T.truthy(ns.Items.buttons[3].areaRun.on, "lit on set-up")
+end)
+
+-- Speed: every render repaints the blocks it keeps. A repaint that changes
+-- nothing on a quest leaves its hover wash alone instead of measuring its last
+-- line again, and hands back one shared events table.
+T.test("quests rows: a repaint with nothing new doesn't measure the last line again", function()
+    -- Text measured as the client does: 7 px a letter, 14 px a line.
+    stub.measure = function(fs, unbounded)
+        local text = (fs.__text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        local w, set = #text * 7, fs:GetWidth() or 0
+        if unbounded then return w, 14 end
+        local lines = set > 0 and math.max(1, math.ceil(w / set)) or 1
+        return (set > 0 and math.min(w, set) or w), lines * 14
+    end
+    local Tr, ns = tracker({ quests = { STEW, QW.quest(2, "B", { objs = { { text = "1/5 Y", have = 1, need = 5 } } }) } })
+    local f = Tr.frames["quest:1"]
+    local b = f.block
+    local label = f.lines[b.lines[#b.lines].key].label
+    local measures = 0
+    local measure = label.GetStringHeight
+    label.GetStringHeight = function(...) measures = measures + 1; return measure(...) end
+    local first = ns.Rows.Paint(f, b, ns.Rows.look, {})
+    measures = 0
+    local p1, rel1, rp1, x1, y1 = f.hi:GetPoint(2)
+    for _ = 1, 3 do T.eq(ns.Rows.Paint(f, b, ns.Rows.look, {}), first, "one events table, reused") end
+    T.eq(measures, 0, "the same last line: not measured again")
+    local p2, rel2, rp2, x2, y2 = f.hi:GetPoint(2)
+    T.eq(p2, p1); T.eq(rel2, rel1); T.eq(rp2, rp1); T.eq(x2, x1); T.eq(y2, y1, "the wash where it was")
+    -- Another gap (a compact list): measured and placed again.
+    local gap = b.gap or 0
+    b.gap = gap + 4
+    ns.Rows.PlaceWash(f, b)
+    T.truthy(measures > 0, "a change measures again")
+    b.gap = gap
+    ns.Rows.PlaceWash(f, b)
+    label.GetStringHeight = nil
+    stub.measure = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests tracker: hovering keeps each row's dim tween key and step instead of making new ones", function()
+    local Tr = tracker({ quests = { STEW, QW.quest(2, "B", { objs = { { text = "1/5 Y", have = 1, need = 5 } } }) } })
+    local M = DaylightUI.Motion
+    local tween, steps = M.Tween, {}
+    M.Tween = function(key, from, to, dur, step, ...)
+        if key == "quests:dim:quest:2" then steps[#steps + 1] = step end
+        return tween(key, from, to, dur, step, ...)
+    end
+    local f = Tr.frames["quest:1"]
+    for _ = 1, 3 do Tr.HoverDim(f); Tr.HoverDim(nil) end
+    M.Tween = tween
+    T.eq(#steps, 6, "every hover tweens the other row")
+    for i = 2, #steps do T.eq(steps[i], steps[1], "the same step each time") end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

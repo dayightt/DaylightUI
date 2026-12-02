@@ -1707,6 +1707,26 @@ T.test("cdm glow: each shape is a Style a spell can pick, on icons and bars", fu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- In game, a clock hidden during a frame can still run its update once that
+-- frame: picking Ring hid Brackets' clock, and the late update drew them back.
+T.test("cdm glow: a shape switched to Ring stays gone after its clock's late update", function()
+    local DUI, AB, set, ess, bars, pick = shapeWorld()
+    local Fx = AB.CdmEffects
+    for _, key in ipairs(DUI.Widgets.SIGNAL_ORDER) do
+        pick(key)
+        local g = Fx.GlowFrame(ess[1])
+        local d = g.glowDriver
+        d.__scripts.OnUpdate(d, 0.05)
+        T.truthy(#sigPieces(g) > 0, key .. " drawn")
+        pick("ring")
+        T.eq(shapeOf(Fx, ess[1]), nil, "no shape lit")
+        d.__scripts.OnUpdate(d, 0.05)
+        T.eq(#sigPieces(g), 0, key .. " gone after the late update")
+        T.truthy(g.parts.mid.clip:IsShown(), "the ring shows")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("cdm glow: every shape sits outside the item and inside the game glow's reach", function()
     local DUI, AB, set, ess, bars, pick = shapeWorld()
     local Fx = AB.CdmEffects
@@ -2545,6 +2565,59 @@ T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Swapping stances with Overpower lit put its count back to 5: on the swap the
+-- game says "not usable" for a moment, which closed the count, and the yes
+-- after it started a new one.
+T.test("cdm window: a stance swap keeps Overpower's time left", function()
+    local DUI, AB, set, ess = fxWorld()
+    local cds = withCooldowns(ess)
+    cds[111], cds[7384] = { duration = 0 }, { duration = 0 }
+    stub.units.player = stub.units.player or { name = "Tester" }
+    stub.units.player.class = "WARRIOR"
+    local stance, says = 3, {}
+    local spells = { 2457, 71, 2458 }
+    _G.GetNumShapeshiftForms = function() return #spells end
+    _G.GetShapeshiftFormInfo = function(i) return 132349 + i, stance == i, true, spells[i] end
+    C_Spell.IsSpellUsable = function(sid) return says[sid] == true, false end
+    ess[1].cooldownInfo.overrideSpellID = 7384
+    local CW = AB.CdmWindow
+    pass(AB)
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    local function frame(dt) stub.Advance(dt); stub.RunOnUpdate(CW.driver, dt) end
+    -- Dodged in Berserker Stance, then 2 s later into Battle Stance: the game
+    -- says no on the swap, then yes.
+    myDodge(); stub.RunTimers()
+    frame(2)
+    stance = 1
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    says[7384] = true
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.near(CW.Left(ess[1]), 3, 0.001, "into Battle Stance: still 3 s left")
+    -- And back out, the game saying no for a moment again.
+    frame(1)
+    says[7384] = false
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    stance = 3
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    T.near(CW.Left(ess[1]), 2, 0.001, "back to Berserker Stance: 2 s left")
+    -- A new dodge still gives the full time back.
+    myDodge(); stub.RunTimers()
+    T.eq(CW.Left(ess[1]), 5, "a new dodge: 5 s")
+    -- Cast it, then lit again after its cooldown: a new window, full time.
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 7384); stub.RunTimers()
+    cds[7384] = { duration = 5, startTime = GetTime(), isActive = true }
+    cdEvent()
+    stance = 1
+    says[7384] = true
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    T.isnil(CW.Left(ess[1]), "on its cooldown: no count")
+    frame(1)
+    cds[7384] = { duration = 0 }
+    cdEvent()
+    T.eq(CW.Left(ess[1]), 5, "after a cast: a new 5 s")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Arcane Shot with every Visibility on Show vanished with no target (not
 -- usable, out of range), on and off cooldown.
 T.test("cdm effects: every Visibility on Show keeps a spell shown when it isn't usable", function()
@@ -2805,7 +2878,10 @@ T.test("cdm sounds: usable sounds as the condition comes true, not as rage comes
     usableEvent()
     T.eq(#got, 1, "a secret answer changes nothing")
     C_Spell.IsSpellUsable = function(sid) return can[sid] == true, noPower[sid] == true end
+    -- A cooldown starts with its own event, as in the game; a usable change
+    -- alone never reads the cooldown of a spell last read as ready.
     cds[111] = { duration = 8, isOnGCD = false }
+    cdEvent()
     can[111] = true
     usableEvent()
     T.eq(#got, 1, "on cooldown: not usable yet")
@@ -4359,3 +4435,40 @@ T.test("cdm custom: Frenzy is offered and watched on your pet by the pet's buff"
     T.eq(h.up, false, "gone when it fades")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- A player's report: Improved Stormstrike placed as an icon showed no time,
+-- and its card says the game makes no icon for the buff. The game's row lists
+-- the passive talent (1223031); the buff is another spell, 1238931, that nobody
+-- casts, so nothing ever learned it. The talent's holder watches that buff too,
+-- as an icon and as a bar.
+do
+    local CWS = require("cdmworld")
+    local function shamanWorld()
+        stub.neverSecretAuras = {}
+        stub.knownSpells = {}
+        local DUI = stub.Load({ actionbars = true, before = function()
+            stub.SetUnits({ player = { name = "Me", class = "SHAMAN", friend = true },
+                            target = { name = "Boar", reaction = 2 } })
+            for _, id in ipairs({ 17364, 1223031 }) do stub.knownSpells[id] = true end
+            CWS.Install({ with = 17364, known = { 17364, 1223031 }, showAll = true })
+        end })
+        stub.RunTimers()
+        DUI.DB.General().motion = false
+        return stub.actionbars
+    end
+    for _, shape in ipairs({ "icon", "bar" }) do
+        T.test("cdm: Improved Stormstrike's " .. shape .. " watches its proc's buff, not just the talent", function()
+            local AB = shamanWorld()
+            local D = AB.CdmData
+            local id = CWS.ID(1223031, 2)
+            local set = D.Current()
+            D.AddPiece(set, id, shape, 0, 0)
+            set.pieces[id].track = "both"
+            D.Changed(); AB.CdmRows.Refresh(); stub.RunTimers()
+            local h = shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+            T.truthy(h, "a holder")
+            T.truthy(h and h.ids and h.ids[1238931], "the buff the talent procs")
+            T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+        end)
+    end
+end

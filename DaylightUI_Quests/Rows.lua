@@ -37,8 +37,37 @@ function Rows.PlaceWash(f, b)
     local bottom
     if last then
         local l = f.lines[last.key]
-        local sh = l and l.label and l.label.GetStringHeight and l.label:GetStringHeight()
-        if type(sh) == "number" and not DUI.IsSecret(sh) and sh > 0 then bottom = last.y + sh else bottom = last.y + (last.h or 0) end
+        local label = l and l.label
+        -- Painted on every render: the same last line, text, width and font as the
+        -- last measured one leave the wash where it is, without measuring again.
+        local text, w, font, size, flags
+        if label and label.GetText then
+            text, w = label:GetText(), label:GetWidth()
+            font, size, flags = label:GetFont()
+            if DUI.IsSecret(text) or DUI.IsSecret(w) then text = nil end
+        end
+        local was = f.washAt
+        if text and was and was.label == label and was.text == text and was.w == w and was.font == font
+            and was.size == size and was.flags == flags and was.gap == gap and was.y == last.y then
+            return
+        end
+        local sh = label and label.GetStringHeight and label:GetStringHeight()
+        if type(sh) == "number" and not DUI.IsSecret(sh) and sh > 0 then
+            bottom = last.y + sh
+            if text then
+                was = was or {}
+                f.washAt = was
+                was.label, was.text, was.w, was.font, was.size, was.flags = label, text, w, font, size, flags
+                was.gap, was.y = gap, last.y
+            else
+                f.washAt = nil
+            end
+        else
+            bottom = last.y + (last.h or 0)
+            f.washAt = nil
+        end
+    else
+        f.washAt = nil
     end
     f.hi:ClearAllPoints()
     -- Above, half the gap to the quest before it.
@@ -116,7 +145,11 @@ function Rows.Get(kind, parent)
 end
 
 local function parts(l)
-    if l.kind == "title" then return { l.label, l.tag, l.party, l.voice } end
+    if l.kind == "title" then
+        local list = { l.label, l.tag, l.party, l.voice }
+        for _, slot in pairs(l.slots or {}) do list[#list + 1] = slot end
+        return list
+    end
     return { l.label, l.count, l.tick, l.bar }
 end
 
@@ -238,6 +271,38 @@ local function paintVoice(f, l, ln, b, look, animate)
     end
 end
 
+-- Other addons' slots (DaylightUI.API's AddQuestSlot): a plain frame each, at the
+-- right end of the title line before the Play button and party mark, as tall as
+-- the title's first line. Made once per line and key, handed to the addon's draw
+-- after every layout; a slot this quest doesn't show is hidden.
+local function paintSlots(f, l, ln, b, look)
+    local R = DUI.APIReport
+    local want = {}
+    local right = (ln.party and Layout.PARTY_W or 0) + (ln.voice and Layout.VOICE_W or 0)
+    local h = math.floor(look.s.title + Layout.LEADING + 0.5)
+    for _, s in ipairs(ln.slots or {}) do
+        l.slots = l.slots or {}
+        local slot = l.slots[s.key]
+        if not slot then
+            slot = CreateFrame("Frame", nil, f)
+            l.slots[s.key] = slot
+        end
+        want[s.key] = true
+        right = right + Layout.SLOT_GAP
+        slot:ClearAllPoints()
+        slot:SetPoint("TOPRIGHT", f, "TOPRIGHT", -right, -ln.y)
+        slot:SetSize(s.w, h)
+        slot:SetAlpha(f.dim or 1)
+        slot:Show()
+        right = right + s.w
+        local ok = b.quest ~= nil and type(R) == "table" and R.QuestSlotDraw and R.QuestSlotDraw(s.key, slot, b.quest)
+        if not ok then slot:Hide() end
+    end
+    for key, slot in pairs(l.slots or {}) do
+        if not want[key] then slot:Hide() end
+    end
+end
+
 local function paintTimer(l, secs, look)
     l.label:SetText(Rows.TimerText(secs))
     l.label:SetTextColor(Look.Color(look, (secs or 0) < 60 and "timerUrgent" or "timer"))
@@ -283,11 +348,12 @@ local function paintLine(f, l, ln, b, look, fx)
     if ln.kind == "title" then
         Style.SetTextSize(l.label, s.title)
         l.label:SetText(ln.text)
-        local room = Layout.TitleRoom(W, ln.tag, ln.party, ln.voice)
+        local room = Layout.TitleRoom(W, ln.tag, ln.party, ln.voice, ln.slots)
         place(l.label, f, Layout.TITLE_X, ln.y, room)
         paintTag(f, l, ln, look, room)
         paintParty(f, l, ln, look, fx and l.last ~= nil)
         paintVoice(f, l, ln, b, look, fx and l.last ~= nil)
+        paintSlots(f, l, ln, b, look)
         local r, g, bl
         if b.quest then r, g, bl = Look.TitleColor(look, b.quest) else r, g, bl = Look.Color(look, "header") end
         if fx and l.last and Rows.Effects.TitleColor then
@@ -514,9 +580,11 @@ local function paintBlock(f, b, look, opts, events)
     end
 end
 
+-- What a paint reports (events.ready), one table reused: callers read it at once.
+local NO_OPTS, events = {}, {}
 function Rows.Paint(f, b, look, opts)
-    opts = opts or {}
-    local events = {}
+    opts = opts or NO_OPTS
+    events.ready = nil
     f.key, f.block = b.key, b
     f:SetHeight(math.max(1, b.h))
     if b.kind == "header" then paintHeader(f, b, look)

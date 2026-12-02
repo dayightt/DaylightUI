@@ -647,12 +647,16 @@ function PR.LayoutCombo(h, cfg)
     cc.size = tonumber(cfg.comboSize) or cc.size
     cc.height = tonumber(cfg.comboHeight) or 0
     cc.x, cc.y = tonumber(cfg.comboX) or 0, tonumber(cfg.comboY) or 0
+    -- Its pips lean like the display's own ends (flipped or not), not the
+    -- target's row. Their inner end is the right one unless only the left is
+    -- angled (the row then starts from the left, h.cutSide).
     local right, left = PR.Ends(cfg)
-    cc.slant = right or left
-    -- Its pips lean like the display's own end (flipped or not), not the target's row.
     local flipRight, flipLeft = PR.Flips(cfg)
-    cc.slantOuter, cc.slantUnderOuter = false, false
-    cc.slantUnder = (right and flipRight) or (not right and left and flipLeft) or false
+    local leftInner = left and not right
+    cc.slant = right or left
+    cc.slantUnder = (leftInner and flipLeft) or (right and flipRight) or false
+    cc.slantOuter = (not leftInner and left) or false
+    cc.slantUnderOuter = (cc.slantOuter and flipLeft) or false
     ns.Combo.Layout(h.combo, cc)
     -- Docked bars stack past the row, wherever it was nudged up or down.
     h.comboReach = cc.enabled and math.max(0, PR.DOCK_GAP + ns.Combo.Height(cc) - cc.y) or 0

@@ -186,8 +186,10 @@ Data.PROCS = {
       buffIds = { 415407, 415817 }, combatOnly = false, sound = "none" },
     { key = "quickshots", class = "HUNTER", spell = 6150, mode = "aura", design = "bolt", anim = "breathe", dur = 12,
       buffIds = { 6150 }, sound = "none" },
+    -- Deadly Aspects' melee proc is 1299448 on Forever (Aspect of the Beast's);
+    -- 469144 is Aspect of the Falcon's.
     { key = "quickstrikes", class = "HUNTER", spell = 469144, mode = "aura", design = "shards", anim = "breathe", dur = 12,
-      buffIds = { 469144 }, sound = "none" },
+      buffIds = { 469144, 1299448 }, sound = "none" },
     -- Weapons and enchants, any class
     { key = "edward", class = "GEAR", item = 2243, spell = 18803, mode = "aura", design = "pillars", anim = "flash", dur = 4,
       buffIds = { 18803 }, off = true, sound = "none" },
@@ -242,13 +244,19 @@ function Data.Have(p)
 end
 
 -- The procs Proc Alerts may watch for this character: its class's, then the gear ones.
+-- Asked on every check (five a second in a fight), so the list is kept for the
+-- class. Read only: every caller shares it.
+local mineClass, mineCount, mineList
 function Data.Mine()
-    local class, out = Data.Class(), {}
+    local class = Data.Class()
+    if mineList and class == mineClass and #Data.PROCS == mineCount then return mineList end
+    local out = {}
     for _, p in ipairs(Data.PROCS) do
         if p.class == class then out[#out + 1] = p end
     end
     for _, p in ipairs(Data.PROCS) do
         if p.class == "GEAR" then out[#out + 1] = p end
     end
+    mineClass, mineCount, mineList = class, #Data.PROCS, out
     return out
 end

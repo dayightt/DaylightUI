@@ -86,9 +86,15 @@ function A.SpellIDs(id)
     -- The aura's own ids from the game's data, when the cast's id isn't the aura's
     -- (Bloodrage, Prayer of Mending).
     local more
+    local procs = ns.CdmOwn and ns.CdmOwn.PROC_BUFFS
     for s in pairs(ids) do
         local fact = C and C.Fact(s)
         for _, a in ipairs(fact and fact.auras or {}) do
+            more = more or {}
+            more[a] = true
+        end
+        -- A talent whose proc is another spell (Improved Stormstrike).
+        for _, a in ipairs(procs and procs[s] or {}) do
             more = more or {}
             more[a] = true
         end
@@ -1557,24 +1563,29 @@ function A.Rebuild()
 end
 
 -- The pet came, went or died: pet pieces show it at once.
-function A.PetChanged(newPet)
-    local moved = false
-    each(function(h)
-        if h.petWatch then
-            local was = h.up
-            A.IsUp(h)
-            paintFace(h)
-            if h.up ~= was then moved = true end
-        end
-        -- Same unit token, maybe a new pet: the container reads it again when told.
-        for _, k in ipairs(newPet and h.containers or {}) do
+local petMoved, petNew = false, false
+local function petLook(h)
+    if h.petWatch then
+        local was = h.up
+        A.IsUp(h)
+        paintFace(h)
+        if h.up ~= was then petMoved = true end
+    end
+    -- Same unit token, maybe a new pet: the container reads it again when told.
+    if petNew and h.containers then
+        for _, k in ipairs(h.containers) do
             if k.unit == "pet" then
                 DUI.SafeCall(k.c.SetUnit, k.c, "pet")
                 DUI.SafeCall(k.c.UpdateAllAuras, k.c)
             end
         end
-    end)
-    if moved and ns.CdmRows then ns.CdmRows.Refresh() end
+    end
+end
+function A.PetChanged(newPet)
+    petMoved, petNew = false, newPet == true
+    each(petLook)
+    petNew = false
+    if petMoved and ns.CdmRows then ns.CdmRows.Refresh() end
 end
 
 -- A weapon enchant went on, came off, lost a charge or the weapon changed.
@@ -1602,9 +1613,18 @@ pets:RegisterUnitEvent("UNIT_FLAGS", "pet")
 pets:RegisterUnitEvent("UNIT_HEALTH", "pet")
 -- Buffs on your pet (Bestial Wrath): holders that watch it look again.
 pets:RegisterUnitEvent("UNIT_AURA", "pet")
+-- The pet's health comes several times a second in a fight: once a frame is
+-- enough. A new pet among them is kept for that look.
+local petCame = false
+local petSoon = DUI.Soon(function()
+    local came = petCame
+    petCame = false
+    DUI.SafeCall(A.PetChanged, came)
+end)
 pets:SetScript("OnEvent", function(_, event)
     if event == "UNIT_AURA" then A.AuraChangedSoon() return end
-    DUI.SafeCall(A.PetChanged, event == "UNIT_PET")
+    if event == "UNIT_PET" then petCame = true end
+    petSoon()
 end)
 
 DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function() A.Retarget(); A.AuraChanged() end)
