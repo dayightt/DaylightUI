@@ -1095,3 +1095,37 @@ T.test("sell: only the waiting line's own item load repaints", function()
     T.truthy(lineOf(page, "Pattern: Red Linen Robe"))
     quiet()
 end)
+
+local function listed(page, name)
+    for _, b in ipairs(page.left.stack.used) do
+        if b.lineSpec and b:IsShown() and plain(b.lineSpec.text) == name then return true end
+    end
+    return false
+end
+
+-- Right after login the bags hold items the game hasn't loaded yet, and a full
+-- scan keeps it busy: the game's "can this be posted?" may say no for a moment.
+-- That no must not stick until the Auction House is opened again.
+T.test("sell: an item the game first refused shows once it can be posted", function()
+    local A = load()
+    local real = C_AuctionHouse.IsSellItemValid
+    local refuse = { [WOOL] = true }
+    C_AuctionHouse.IsSellItemValid = function(loc, shout)
+        local bag, slot = loc:GetBagAndSlot()
+        local row = C_Container.GetContainerItemInfo(bag, slot)
+        if row and (refuse[row.itemID] or AHW.state.uncached[row.itemID]) then return false end
+        return real(loc, shout)
+    end
+    -- Not loaded yet when Sell first fills: the load it asks for brings it in.
+    AHW.state.uncached[POTION] = true
+    local page = open(A)
+    T.truthy(listed(page, "Minor Healing Potion"), "the item shows once the game has loaded it")
+    T.falsy(listed(page, "Wool Cloth"), "refused at first")
+    -- Loaded but refused for a moment: the next fill asks again.
+    refuse[WOOL] = nil
+    A.Fire("PricesChanged")
+    frame(2)
+    T.truthy(listed(page, "Wool Cloth"), "asked again on the next fill, not kept until the AH reopens")
+    C_AuctionHouse.IsSellItemValid = real
+    quiet()
+end)

@@ -87,7 +87,7 @@ local ownedRead = false
 local quietUntil = 0
 local waking = false
 local waiting = {}   -- itemID -> true: a row's item isn't loaded yet, its name comes with its ITEM_DATA_LOAD_RESULT
-local kinds, takes = {}, {}  -- ns.Post.Kind and ns.Post.Sellable, until the bags change
+local kinds, takes = {}, {}  -- ns.Post.Kind and ns.Post.Sellable's yes, until the bags change
 -- What the game said about each bag item, kept: the client can forget an item
 -- it knew for a moment (seen after a full scan), and every click repaints the
 -- list, so a forgotten name would turn lines into "Item 1234" under "Other"
@@ -316,10 +316,21 @@ local function makeRow(key)
     return r
 end
 
--- Does the game take a stack of it? Asked once until the bags change.
+-- Does the game take a stack of it? A yes is kept until the bags change. A no is
+-- asked again on the next fill: right after login, or while a full scan keeps the
+-- game busy, it can refuse an item it will take a moment later, and a kept no hid
+-- that item until the Auction House was opened again. An item not loaded yet is
+-- watched, so its load fills the list again.
 local function sellable(key)
-    if takes[key] == nil then takes[key] = ns.Post.Sellable(key) end
-    return takes[key]
+    if takes[key] then return true end
+    local yes = ns.Post.Sellable(key)
+    if yes then
+        takes[key] = true
+        return true
+    end
+    local id = ns.Items.ID(key)
+    if id and not infoOf(id) then waiting[id] = true end
+    return false
 end
 
 -- Every bag item the Auction House takes, with its price.
