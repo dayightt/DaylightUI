@@ -1633,7 +1633,7 @@ function Plate.UpdateClassText(p)
     local u, c = p.unit, Plate.Cfg(p)
     local hidden, id = Plate.HiddenClass(u)
     -- A name or guild line a plugin holds keeps its own color, no copies over it.
-    local nameMine, subMine = not Plate.Owned("name"), not Plate.Owned("guild")
+    local nameMine, subMine = not Plate.Owned("name") and not Plate.RedEnemyName(p), not Plate.Owned("guild")
     local copies = hidden and nameMine and c.nameColor == "classGradient" and not p.groupName
         and Plate.NameShown(p, c)
     local classy = Plate.GuildInClass(c)
@@ -2056,12 +2056,20 @@ function Plate.InGroup(p)
     return plain(UnitInParty, u) == true or type(plain(UnitInRaid, u)) == "number"
 end
 
+-- An attackable player is a PvP enemy, including when their PvP flag is secret.
+function Plate.RedEnemyName(p)
+    return cfg().redEnemyPlayers == true and not p.friendly and plain(UnitIsPlayer, p.unit) == true
+end
+
 -- Players' names in their class color, NPCs' in their reaction color (green
 -- friendly, yellow neutral, red hostile), slightly lighter. "reaction" applies to
 -- players too, so an enemy player reads red. Or all white. Group members get
--- their own color when that's on.
+-- their own color when that's on. Red enemy players overrides these choices
+-- with Blizzard's unsoftened hostile player color.
 local function paintNameColor(p, c, u)
-    if p.groupName then
+    if Plate.RedEnemyName(p) then
+        p.name:SetTextColor(unpack(Style.REACTION.hostilePlayer))
+    elseif p.groupName then
         local t = c.partyCustom
         p.name:SetTextColor(t[1], t[2], t[3])
     elseif c.nameColor == "white" then
@@ -2144,7 +2152,7 @@ function Plate.UpdateName(p)
     if p.retryName and (isSecret(text) or (type(text) == "string" and text ~= "")) then
         p.retryName = nil
     end
-    if Plate.Cfg(p).nameColor == "classGradient" and DUI.Gradients and not p.groupName
+    if Plate.Cfg(p).nameColor == "classGradient" and DUI.Gradients and not p.groupName and not Plate.RedEnemyName(p)
         and not Plate.Owned("name") then
         text = DUI.Gradients.Text(DUI.Gradients.KeyFor(p.unit), text)
     end

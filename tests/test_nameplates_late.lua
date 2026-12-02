@@ -2199,6 +2199,42 @@ T.test("nameplates: Group mark marks your group's friendly plates beside the nam
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplates: Blizzard red overrides enemy player names and leaves friends alone", function()
+    local ns = login()
+    local DUI, P = DaylightUI, ns.Plate
+    DUI:Set("Nameplates", "redEnemyPlayers", true)
+    stub.units.nameplate3 = { name = "Enemy", isPlayer = true, class = "ROGUE", hostile = true,
+        reaction = 2, pvp = true, health = 50, maxHealth = 100 }
+    local foe, friend = added("nameplate3"), added("nameplate2")
+    for _, mode in ipairs({ "white", "class", "classGradient", "reaction" }) do
+        DUI:Set("Nameplates", "nameColor", mode); stub.RunTimers()
+        T.rgb(foe.name.__textColor, { 1, 0, 0 }, mode .. ": exact Blizzard red")
+        T.eq(stub.Text(foe.name), "Enemy", "no gradient escapes")
+        T.eq(foe.name:GetAlpha(), 1, "no class copies cover red")
+    end
+    DUI:Set("Nameplates", "friendly.nameColor", "white"); stub.RunTimers()
+    T.rgb(friend.name.__textColor, DUI.Style.INK.VALUE, "friendly white preserved")
+    -- Enemy identity remains readable when the class and PvP flag are hidden.
+    local oldClass, oldPvp = UnitClass, UnitIsPVP
+    _G.UnitClass = function() return stub.Secret("Rogue"), stub.Secret("ROGUE"), stub.Secret(4) end
+    _G.UnitIsPVP = function() return stub.Secret(true) end
+    P.UpdateNameColor(foe)
+    T.rgb(foe.name.__textColor, { 1, 0, 0 }, "hidden class still red")
+    T.eq(foe.name:GetAlpha(), 1)
+    _G.UnitClass, _G.UnitIsPVP = oldClass, oldPvp
+    stub.units.nameplate3.hostile, stub.units.nameplate3.pvp = false, false
+    stub.units.nameplate3.reaction = 4
+    stub.FireEvent("UNIT_FACTION", "nameplate3"); stub.RunTimers()
+    T.truthy(foe.friendly, "unflagged opponent is friendly")
+    T.rgb(foe.name.__textColor, DUI.Style.INK.VALUE, "unflagged opponent keeps friendly white")
+    DUI:Set("Nameplates", "redEnemyPlayers", false)
+    DUI:Set("Nameplates", "nameColor", "white")
+    stub.units.nameplate3.hostile, stub.units.nameplate3.reaction = true, 2
+    stub.FireEvent("UNIT_FACTION", "nameplate3"); stub.RunTimers()
+    T.rgb(foe.name.__textColor, DUI.Style.INK.VALUE, "override off restores chosen color")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: Reaction names paint enemy players red, not their class color", function()
     login()
     local DUI = DaylightUI
@@ -2957,6 +2993,7 @@ T.test("nameplates: the body wears General's border color and shadow color", fun
     T.rgb({ b.shadow.TOPLEFT:GetVertexColor() }, blue, "the picked shadow")
     T.near(b.shadow.TOP.__gradient[2].b, blue[3], 1e-6, "its edges too")
 end)
+
 
 -- The target outline's long edges carry the accent's two colors. A target
 -- switch repaints them: with the same two color objects each time, not two

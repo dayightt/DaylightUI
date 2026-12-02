@@ -523,6 +523,7 @@ function Style.InkText(fs, role, a)
 end
 Style.REACTION = {
     hostile = { 0.85, 0.22, 0.20 },
+    hostilePlayer = { 1, 0, 0 }, -- Blizzard's hostile player name, without softening
     neutral = { 0.95, 0.78, 0.25 },
     friendly = { 0.30, 0.78, 0.32 },
 }
