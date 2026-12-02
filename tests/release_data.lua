@@ -1830,7 +1830,7 @@ return {
     },
     ["damageFont"] = "Interface\\AddOns\\DaylightUI\\Media\\fonts\\ExpresswayFree.ttf",
     ["lastVersion"] = "test",
-    ["notesSeen"] = "2.5.5",
+    ["notesSeen"] = "2.5.6",
     ["oneStandard"] = true,
     ["profileData"] = {
       ["DPS/Tank"] = {
@@ -4319,6 +4319,8 @@ return {
     ["Nameplates.rareColor.1"] = 0.62,
     ["Nameplates.rareColor.2"] = 0.74,
     ["Nameplates.rareColor.3"] = 0.95,
+    ["Nameplates.redEnemyPlayers"] = false,
+    ["Nameplates.reverseFill"] = false,
     ["Nameplates.role"] = true,
     ["Nameplates.roleColor"] = "tan",
     ["Nameplates.roleCustom.1"] = 1,
@@ -10050,6 +10052,7 @@ return {
     ["general.shadowCustom.2"] = 0.7,
     ["general.shadowCustom.3"] = 0.66,
     ["general.shadowPx"] = 4,
+    ["general.shellStyle"] = "daylight",
     ["general.smoothBars"] = true,
     ["general.softness"] = 0.15,
     ["general.soundKinds.clicks"] = "soft",
@@ -10064,10 +10067,11 @@ return {
     ["general.windowBack"] = "general",
     ["general.windowBar"] = "general",
     ["general.windowFont"] = "general",
+    ["general.windowMotion"] = "glide",
     ["general.windowTint"] = "daylight",
     ["general.windowTintColor.1"] = 0.078,
     ["general.windowTintColor.2"] = 0.078,
     ["general.windowTintColor.3"] = 0.09,
   },
-  ["version"] = "2.5.5",
+  ["version"] = "2.5.6",
 }
