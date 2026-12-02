@@ -58,6 +58,21 @@ T.test("nameplate sample: every page has one, fitted to the room, only to look a
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplate sample: reverse health follows live settings", function()
+    local DUI, ns = load()
+    DUI:Set("Nameplates", "reverseFill", true)
+    stub.RunTimers()
+    local s = sample(ns, "bars")
+    T.eq(s.p.health:GetReverseFill(), true)
+    T.eq(s.p.heals:GetReverseFill(), true)
+    T.eq(s.p.absorbs:GetReverseFill(), true)
+    T.eq(s.p.dotVeil.bar:GetReverseFill(), false)
+    DUI:Set("Nameplates", "reverseFill", false); stub.RunTimers()
+    s.Refresh(600, 200)
+    T.eq(s.p.health:GetReverseFill(), false, "the same sample returns to normal")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplate sample: every piece showing leads to settings on its page", function()
     local DUI, ns = load()
     for _, id in ipairs(PAGES) do

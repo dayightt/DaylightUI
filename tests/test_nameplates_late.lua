@@ -2889,6 +2889,48 @@ T.test("nameplates: a cast bar's bar texture over the Daylight gradient follows 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplates: reverse health keeps prediction, DoTs and execute at the correct end", function()
+    local ns = login()
+    local DUI = DaylightUI
+    DUI:Set("Nameplates", "execute", "on")
+    DUI:Set("Nameplates", "executePct", 0.2)
+    DUI:Set("Nameplates", "executeSpark", true)
+    DUI:Set("Nameplates", "executeTexture", "fade")
+    local p = added("nameplate1")
+    local lowColor, highColor
+    local rest = DUI:Get("Nameplates", "executeRestStrength")
+    for _, reverse in ipairs({ true, false, true, false }) do
+        DUI:Set("Nameplates", "reverseFill", reverse)
+        DUI:Set("Nameplates", "slantLeft", true)
+        stub.RunTimers()
+        T.eq(p.health:GetReverseFill(), reverse)
+        for _, key in ipairs({ "heals", "absorbs" }) do
+            T.eq(p[key]:GetReverseFill(), reverse, key)
+            local point, rel, at = p[key]:GetPoint(1)
+            T.eq(point, reverse and "TOPRIGHT" or "TOPLEFT", key .. " starts at health edge")
+            T.eq(at, reverse and "TOPLEFT" or "TOPRIGHT")
+            T.eq(rel, key == "heals" and p.health:GetStatusBarTexture() or p.heals:GetStatusBarTexture())
+        end
+        T.eq(p.dotVeil.bar:GetReverseFill(), not reverse, "DoTs grow back into health")
+        local side = DUI.Style.GetFillAngle(p.health)
+        T.eq(side, reverse and "left" or "right", "moving cut follows fill")
+        local _, rel, at, x = p.exec.line:GetPoint(1)
+        T.eq(rel, p.health)
+        T.eq(at, reverse and "TOPRIGHT" or "TOPLEFT", "execute threshold origin")
+        T.near(x, (reverse and -1 or 1) * DUI.Pixel.Snap(p.health, p.health:GetWidth() * 0.2), 1e-6)
+        T.truthy(p.health:GetStatusBarTexture():GetNumMaskTextures() <= 3, "mask budget across switches")
+        local gradient = p.exec.band.__gradient
+        T.near(gradient[2].a, reverse and rest or 0, 1e-6, "fade starts at the low-health end")
+        T.near(gradient[3].a, reverse and 0 or rest, 1e-6, "fade follows the fill direction")
+        if lowColor then
+            T.eq(gradient[2], lowColor, "repaints keep the cached low color")
+            T.eq(gradient[3], highColor, "repaints keep the cached high color")
+        end
+        lowColor, highColor = gradient[2], gradient[3]
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: the right end flipped leans the other way, the fill and the bars under it too", function()
     login()
     local DUI = DaylightUI

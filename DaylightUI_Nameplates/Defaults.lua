@@ -40,6 +40,7 @@ ns.DEFAULTS = {
     backAlpha = 0.8, -- opacity of the empty part of health and power bars (Style.BAR_BACK_ALPHA = default); lower also thins the plate's dark backing (Plate.Clear)
     width = 170,
     height = 16,
+    reverseFill = false, -- health fills from the right instead of the left
     castHeight = 14,
     showName = true, -- names on enemy plates
     nameSize = 13,
