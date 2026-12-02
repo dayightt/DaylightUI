@@ -1,3 +1,27 @@
+# DaylightUI 2.5.6
+
+Plugins can now restyle Daylight UI, Shift shows one item's vendor price, two new nameplate options, and lots of fixes.
+
+## New
+- Tooltip: Hold Shift over a stack to see what one of them sells for at a vendor
+- Nameplates: Enemy players' names can show in the game's pure red, and health bars can fill from the right (thanks tr1age)
+- Plugins: Plugins can now restyle Daylight UI and add themes, borders, animations, accents and sounds: daylightui.com/plugins
+
+## Fixed
+- Cooldown Manager: Switching a lit glow to Ring no longer leaves the old glow shape drawn next to it (thanks Pinno)
+- Cooldown Manager: Improved Stormstrike placed in the Cooldown Manager shows its buff and the time left on it
+- Raid frames: Buff and HoT icons on raid tiles no longer come in two sizes during a battleground
+- Proc alerts: The hunter melee proc from Deadly Aspects (Quick Strikes) now lights up
+- Tooltip: Recipe tooltips no longer flicker while you hover them
+- Chat: With the classic chat style, BugSack no longer fills with chat tab fade errors blamed on Daylight UI
+- Action bars: With a controller, an addon that restyles the action bars can no longer stop your button presses
+- Buffs: Missing raid buffs set to fights only now show at the pull, and one you cast mid-fight goes away at once
+- Info panel: Invites in a fight no longer bring up "game blocked" warnings, and the damage meter comes out right afterwards
+- Quests: Opening the world map in a fight, or clicking a map pin shared in chat, no longer brings up a "game blocked" warning
+- Nameplates: Clicking empty space above or below an enemy's nameplate no longer targets it
+- Bags: The padlock on locked items is easier to see, and bag slot marks are no longer tiny on 1440p and 4K screens
+- Little touches: The swing timer stays hidden after you hide and show the whole UI, and pop-ups like the question box and icon picker take a new accent color at once
+
 # DaylightUI 2.5.5
 
 Much less stuttering all over, a new Very simple tooltip style, wider frames, and lots of fixes.
@@ -51,7 +75,7 @@ Friendly plates just for your group, Auctionator prices for profession profit, P
 - Tooltip: Pawn reads item stats again with short stats and rich tooltips on
 - Tooltip: Rich tooltips no longer stutter when comparing rings or trinkets, and a dead mob's face no longer stays blank
 - Cooldown Manager: The proc glow is the game's own ring again, as before 2.5.3
-- Cooldown Manager: Overpower lights only when your own attack is dodged, not other players'
+- Cooldown Manager: Overpower lights only when your own attack is dodged, not other players', and its time left no longer starts over when you swap stances
 - Cooldown Manager: The "Only when something changes" fade, Arcane Blast's stack timer, and Move forward going the wrong way
 - Unit frames: Target portraits no longer show the wrong face in fights, and battleground raid frames show incoming heals on everyone again
 - Social: Adding a friend or changing your status from a right-click menu no longer fails with "Interface action failed"

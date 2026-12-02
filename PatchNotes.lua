@@ -11,25 +11,25 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", new = {
+    { version = "Unreleased" },
+    { version = "2.5.6", date = "2026-12-01", summary = "Plugins can now restyle Daylight UI, Shift shows one item's vendor price, two new nameplate options, and lots of fixes.", new = {
         { "Tooltip", "Hold Shift over a stack to see what one of them sells for at a vendor" },
-        { "Nameplates", "Enemy players' names can show in the game's pure red, and health bars can fill from the right: both in Nameplates options (thanks tr1age)" },
-        { "Plugins", "Other addons can now restyle Daylight UI's windows, buff icons, chat, info panel, data texts, XP bar and combat text, and add border styles, window animations, accent colors, sound sets and whole themes you pick in General > Appearance: daylightui.com/plugins" },
+        { "Nameplates", "Enemy players' names can show in the game's pure red, and health bars can fill from the right (thanks tr1age)" },
+        { "Plugins", "Plugins can now restyle Daylight UI and add themes, borders, animations, accents and sounds: daylightui.com/plugins" },
     }, fixed = {
         { "Cooldown Manager", "Switching a lit glow to Ring no longer leaves the old glow shape drawn next to it (thanks Pinno)" },
-        { "Raid frames", "Buff and HoT icons on raid tiles no longer come in two sizes during a battleground" },
         { "Cooldown Manager", "Improved Stormstrike placed in the Cooldown Manager shows its buff and the time left on it" },
+        { "Raid frames", "Buff and HoT icons on raid tiles no longer come in two sizes during a battleground" },
         { "Proc alerts", "The hunter melee proc from Deadly Aspects (Quick Strikes) now lights up" },
-        { "Tooltip", "Recipe tooltips no longer flicker while you hover them: they only redraw when the reagent counts in your bags change" },
-        { "Chat", "With the classic chat style, the game no longer floods BugSack with chat tab fade errors blamed on Daylight UI" },
-        { "Action bars", "With a controller, an error in an add-on that restyles the action bars no longer stops your button presses from going through" },
-        { "Buffs", "Missing raid buffs set to show only in a fight now show at the pull (like Battle Shout), and a raid buff you cast in a fight goes away at once instead of staying until the fight ends" },
-        { "Info panel", "Inviting someone or being invited in a fight no longer brings up \"game blocked\" warnings, and the damage meter comes out right after the fight" },
-        { "Unit frames", "The swing timer no longer stays on screen after you hide the whole UI and show it again" },
-        { "Quests", "Opening the world map in a fight, or clicking a map pin someone shared in chat, no longer brings up a \"game blocked\" warning" },
-        { "Windows", "The question box, icon picker, bug report, quest choice and meter breakdown windows take a new accent color at once" },
-        { "Nameplates", "Clicking empty space above or below an enemy's nameplate no longer targets it: only the bar and its name do" },
-        { "Bags", "The padlock on locked items is gray with a black outline in the slot's corner, easy to see on any icon, and small marks on bag slots are no longer tiny on 1440p and 4K screens" },
+        { "Tooltip", "Recipe tooltips no longer flicker while you hover them" },
+        { "Chat", "With the classic chat style, BugSack no longer fills with chat tab fade errors blamed on Daylight UI" },
+        { "Action bars", "With a controller, an addon that restyles the action bars can no longer stop your button presses" },
+        { "Buffs", "Missing raid buffs set to fights only now show at the pull, and one you cast mid-fight goes away at once" },
+        { "Info panel", "Invites in a fight no longer bring up \"game blocked\" warnings, and the damage meter comes out right afterwards" },
+        { "Quests", "Opening the world map in a fight, or clicking a map pin shared in chat, no longer brings up a \"game blocked\" warning" },
+        { "Nameplates", "Clicking empty space above or below an enemy's nameplate no longer targets it" },
+        { "Bags", "The padlock on locked items is easier to see, and bag slot marks are no longer tiny on 1440p and 4K screens" },
+        { "Little touches", "The swing timer stays hidden after you hide and show the whole UI, and pop-ups like the question box and icon picker take a new accent color at once" },
     } },
     { version = "2.5.5", date = "2026-12-01", summary = "Much less stuttering all over, a new Very simple tooltip style, wider frames, and lots of fixes.", new = {
         { "Options", "Unit frames, cast bars, Cooldown Manager bars and the quest tracker can be up to 600 wide (was 400)" },
