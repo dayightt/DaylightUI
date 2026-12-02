@@ -60,7 +60,7 @@ print(API.major, API.minor)   -- 1, 18
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -212,6 +212,8 @@ All of the above is for plugins that want to blend in. A plugin with a look of i
 welcome: its own textures, fonts, colors and shapes, on its own windows or over Daylight UI's
 frames. From the smallest change to the biggest:
 
+- **A whole look at once (1.21):** `me.AddTheme` ([Themes](#themes-121)): your accent, fonts,
+  textures, borders, shell style, window motion and sounds, as one card players apply.
 - **One piece of one kind of frame:** `me.Paint` with `owns` ([Paint](#paint-your-look-on-daylight-uis-frames)).
   Daylight UI stops coloring and texturing what you claim, and your function runs after each of its
   paints.
@@ -1223,6 +1225,44 @@ with Soft. `sounds`: any of `open`, `close`, `click`, `toggle`, `dismiss`, `snap
 `refund`, `apply`, `done`, `gone`, each a file path, a file id, or `"lsm:<name>"` from
 LibSharedMedia. One you leave out (or a shared one that isn't there) plays Daylight UI's.
 `API.SoundSets()` lists them.
+
+## Themes (1.21)
+
+```lua
+me.AddTheme("neon", {
+    label = "Neon",
+    desc = "Thin glowing borders and a synth accent.",       -- the card's tooltip
+    preview = "Interface\\AddOns\\MyPlugin\\neon-card.tga", -- optional: a picture for the card
+    settings = {
+        accent = "MyPlugin:synth", shellStyle = "MyPlugin:glow", windowMotion = "MyPlugin:swoop",
+        font = "barlow", barTexture = "glass", borderPx = 1, cornerPx = 10, shadowPx = 8, heavyBorder = false,
+        soundKinds = { windows = "MyPlugin:synth", clicks = "MyPlugin:synth" },
+    },
+})
+```
+
+Your theme is a card in General > Appearance's Themes row, after Daylight's own (the row shows once
+a plugin adds a theme). The card draws your look in small: a bar in the theme's accent, a power line
+and a window, each with its border sizes and shell style. Give `preview` to show a picture instead.
+A click asks the player first, then sets those settings, once; every one stays theirs to change
+after, and the card is lit while all of them still match. Daylight's own card puts the same
+settings back to their defaults.
+
+`settings` are General's look settings, under their own names: `accent`, `accentColor`,
+`accentGradient`, `font`, `gameText`, `textOutline`, `textShadow`, `barTexture`, `barBack`,
+`windowBar`, `windowBack`, `shellStyle`, `windowMotion`, `buttonGlow`, `soundKinds` (by kind:
+`windows`, `clicks`, `toggles`, `snaps`, `confirms`), and the border and shadow ones: `heavyBorder`,
+`gradientBorder`, `borderPx`, `cornerPx`, `borderAlpha`, `shadowPx`, `shadowAlpha`, `windowAlpha`,
+`windowTint`, `windowTintColor`, `borderColor`, `borderCustom`, `shadowColor`, `shadowCustom`.
+Anything else (a frame's spot, a module switch, a gameplay setting) is left out with one chat line,
+and so is a value of the wrong kind or a font Daylight UI doesn't know. Name your own shell style,
+motion, accent and sound set by their full key (`"MyPlugin:glow"`); with your plugin off they draw
+Daylight's own.
+
+| Call | What it does |
+|---|---|
+| `API.Themes()` | Every theme, Daylight first: `{ key, label, owner }`. |
+| `API.ApplyTheme(key)` | Applies one at once (`"daylight"` for Daylight's own); Daylight UI repaints once, after any fight. Ask the player first, as the Themes row does. `false` for an unknown key. |
 
 ## Chat (1.7)
 

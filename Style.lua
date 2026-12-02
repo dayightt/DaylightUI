@@ -1809,6 +1809,13 @@ end
 -- Run at the end of every layout: hide what the style takes over, then its layout.
 local function applyShellStyle(s, g, T, R, S, w, h)
     local key, st = Style.PickedShellStyle()
+    -- opts.shellStyle: this shell shows that style whatever is picked (a theme's sample card).
+    local own = s.opts.shellStyle
+    if own then
+        st = own ~= "daylight" and Style.SHELL_STYLES[own] or nil
+        if st and st.broken then st = nil end
+        key = own
+    end
     if st and s.lean and not st.lean then st = nil end
     if not st then
         if s.styleLayer then s.styleLayer:Hide() end

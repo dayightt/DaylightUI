@@ -1433,10 +1433,73 @@ Options.RegisterPage({
 })
 
 local generalColors = { Options.BorderColorRows("", "general") }
+-- Themes other addons add (API.lua's me.AddTheme): Daylight's own card, then
+-- one card each, drawn in its look. A click asks first, then applies it. The
+-- row is hidden until an addon adds one.
+Options.THEME_CARD_H = 100   -- a card: its picture (62), the gap and the name row
+Options.THEME_COLS = 3
+
+local function themeKeys()
+    local keys = { "daylight" }
+    for _, t in ipairs(DUI.APIReport and DUI.APIReport.Themes() or {}) do keys[#keys + 1] = t.key end
+    return keys
+end
+
+local function themeEntry(key)
+    for _, t in ipairs(DUI.APIReport and DUI.APIReport.Themes() or {}) do if t.key == key then return t end end
+end
+
+local function askTheme(key)
+    local W, L = DUI.Widgets, DUI.L
+    local t = themeEntry(key)
+    local text = t and string.format(L["Use the %s look? It changes your accent, fonts, bar textures, borders, shadows and sounds. You can change any of them after."], t.label)
+        or L["Put Daylight UI's own look back? Your accent, fonts, bar textures, borders, shadows and sounds go back to how they came."]
+    W.Ask({ key = "theme", text = text, yes = L["Apply"], onYes = function() DUI.API.ApplyTheme(key) end })
+end
+
+local THEMES = {
+    type = "custom", label = "", noSearch = true, since = "2.6",
+    hidden = function() return #themeKeys() <= 1 end,
+    build = function(row) row.themeSig = nil end,
+    update = function(row)
+        local keys = themeKeys()
+        local width = row:GetWidth()
+        if type(width) ~= "number" or width <= 0 then width = (DUI.OptionsPanel and DUI.OptionsPanel.CONTENT_WIDTH) or 600 end
+        width = width - 2 * DUI.Widgets.PAD
+        local sig = math.floor(width) .. ":" .. table.concat(keys, ",")
+        if row.themeSig ~= sig then
+            row.themeSig = sig
+            if row.picker then row.picker:Hide() end
+            local Cards = DUI.InstallerCards
+            row.picker = Cards.Picker(row, {
+                keys = keys, cols = Options.THEME_COLS, height = Options.THEME_CARD_H, width = width,
+                label = function(k) local t = themeEntry(k); return t and t.label or "Daylight" end,
+                maker = function(k)
+                    local t = themeEntry(k)
+                    return t and string.format(DUI.L["by %s"], t.owner) or DUI.L["built in"]
+                end,
+                draw = function(c, k, w, h) Cards.Draw.theme(c, k, w, h) end,
+                get = function()
+                    for _, k in ipairs(keys) do if DUI.APIReport.ThemeInUse(k) then return k end end
+                end,
+                set = function(k) askTheme(k) end,
+            })
+            row.picker:SetPoint("TOPLEFT", row, "TOPLEFT", DUI.Widgets.PAD, -6)
+            for k, c in pairs(row.picker.cards) do
+                local t = themeEntry(k)
+                if t and t.desc then c.tooltip = { t.label, t.desc } end
+            end
+        end
+        row.picker.Refresh()
+    end,
+    height = function(row) return (row.picker and row.picker.height or Options.THEME_CARD_H) + 12 end,
+}
+
 Options.RegisterPage({
     id = "appearance", section = "core", label = "Appearance", scope = "general", defaults = DUI.DB.GENERAL_DEFAULTS,
     desc = "The look shared by everything Daylight UI draws.",
     groups = {
+        { label = "Themes", wide = true, items = { THEMES } },
         { label = "Font", items = {
             { type = "dropdown", key = "font", label = "Font", choices = fontChoices, fallback = "expressway",
               preview = "font", fetch = function(key)

@@ -1870,6 +1870,135 @@ function API.SoundSets()
     return out
 end
 
+-- Themes (1.21): me.AddTheme(key, { label, desc, preview, settings }) adds a
+-- card to General > Appearance's Themes row. A theme is a one-time apply of
+-- look settings (THEME_KEYS, General only): the player clicks its card, says
+-- yes, and those settings are set; every one stays theirs to change after.
+-- Daylight's own card puts the same keys back to their defaults.
+local THEME_KEYS = { accent = true, accentColor = true, accentGradient = true, font = true, gameText = true,
+    textOutline = true, textShadow = true, barTexture = true, barBack = true, windowBar = true, windowBack = true,
+    shellStyle = true, windowMotion = true, buttonGlow = true, soundKinds = true }
+for _, k in ipairs(DUI.DB.LOOK_KEYS) do THEME_KEYS[k] = true end
+Report.THEME_KEYS = THEME_KEYS
+
+local function copyValue(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, x in pairs(v) do out[k] = copyValue(x) end
+    return out
+end
+
+local function sameValue(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for k, x in pairs(a) do if not sameValue(x, b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
+-- A theme's value for key, checked like the options check theirs: the same
+-- kind as the default, a known font. Returns the value, or nil and why.
+local function themeValue(key, v)
+    local default = DUI.DB.GENERAL_DEFAULTS[key]
+    if type(v) ~= type(default) then return nil, L["not the right kind of value"] end
+    if key == "font" and not (DUI.Style.FONTS[v] or (DUI.Media and DUI.Media.SharedName(v))) then
+        return nil, L["no such font"]
+    end
+    if key == "soundKinds" then
+        local out = {}
+        for kind, mode in pairs(v) do
+            if default[kind] ~= nil and type(mode) == "string" then out[kind] = mode end
+        end
+        return out
+    end
+    return copyValue(v)
+end
+
+local themes, themeOrder = {}, {}
+function Report.Themes()
+    local out = {}
+    for _, k in ipairs(themeOrder) do out[#out + 1] = themes[k] end
+    return out
+end
+
+function View.AddTheme(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label) or type(spec.settings) ~= "table" then
+        chat(L["%s: a theme needs a key, a label and its settings."], v.name)
+        return false
+    end
+    local settings = {}
+    for k, value in pairs(spec.settings) do
+        if not THEME_KEYS[k] then
+            chat(L["%s: a theme can only set look settings, not %s."], v.name, tostring(k))
+        else
+            local ok, why = themeValue(k, value)
+            if ok == nil then chat(L["%s: the theme's %s was left out: %s."], v.name, k, why)
+            else settings[k] = ok end
+        end
+    end
+    local full = v.name .. ":" .. key
+    if not themes[full] then
+        themeOrder[#themeOrder + 1] = full
+        Report.Count(v.name, "themes")
+    end
+    themes[full] = { key = full, label = spec.label, desc = str(spec.desc), owner = v.name,
+                     preview = str(spec.preview), settings = settings }
+    DUI.Fire("ThemesChanged")
+    return true
+end
+
+-- Every look key back to its default: what Daylight's own card applies.
+local function daylightSettings()
+    local out = {}
+    for k in pairs(THEME_KEYS) do out[k] = DUI.DB.GENERAL_DEFAULTS[k] end
+    return out
+end
+
+-- The settings a theme sets ("daylight" for Daylight's own), or nil.
+function Report.ThemeSettings(key)
+    if key == "daylight" then return daylightSettings() end
+    return themes[key] and themes[key].settings
+end
+
+-- Whether everything the theme sets is what the player has now.
+function Report.ThemeInUse(key)
+    local settings = Report.ThemeSettings(key)
+    if not settings then return false end
+    for k, value in pairs(settings) do
+        if k == "soundKinds" then
+            for kind, mode in pairs(value) do
+                if DUI:Get("general", "soundKinds." .. kind) ~= mode then return false end
+            end
+        elseif not sameValue(DUI:Get("general", k), value) then
+            return false
+        end
+    end
+    return true
+end
+
+-- Applies a theme (1.21): sets its look settings, at once. Daylight UI repaints
+-- once, after any fight. The Themes row asks the player first; a plugin
+-- calling this from its own button should too. false for an unknown theme.
+function API.ApplyTheme(key)
+    local settings = Report.ThemeSettings(key)
+    if not settings then return false end
+    for k, value in pairs(settings) do
+        if k == "soundKinds" then
+            for kind, mode in pairs(value) do DUI:Set("general", "soundKinds." .. kind, mode) end
+        else
+            DUI:Set("general", k, copyValue(value))
+        end
+    end
+    DUI.Fire("ThemeApplied", key)
+    return true
+end
+
+-- The themes a player can pick (1.21), Daylight first: a list of { key, label, owner }.
+function API.Themes()
+    local out = { { key = "daylight", label = "Daylight" } }
+    for _, t in ipairs(Report.Themes()) do out[#out + 1] = { key = t.key, label = t.label, owner = t.owner } end
+    return out
+end
+
 -- Setup guide pages (1.7): me.AddSetupStep({ id, title, desc, groups,
 -- onFinish, quick }), after Daylight UI's own pages. groups are the guide's
 -- own (rows = { { scope, key } }, cards...) over options of the plugin's
