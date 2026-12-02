@@ -395,9 +395,11 @@ T.test("viewer: the key binding opens this character's saved bank and closes it 
     T.falsy(DaylightUI.Motion.Shown(f), "closed")
     -- Bank and alts off: it stays closed and says why.
     ns.module.db.viewer = { enabled = false }
+    for k in pairs(stub.chat) do stub.chat[k] = nil end
     DaylightUI.BagsToggleBank()
     stub.RunTimers()
     T.falsy(DaylightUI.Motion.Shown(f))
+    T.truthy(stub.ChatContains("Bank and alts is off"), "says why")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
