@@ -1244,9 +1244,15 @@ me.AddTheme("neon", {
 Your theme is a card in General > Appearance's Themes row, after Daylight's own (the row shows once
 a plugin adds a theme). The card draws your look in small: a bar in the theme's accent, a power line
 and a window, each with its border sizes and shell style. Give `preview` to show a picture instead.
-A click asks the player first, then sets those settings, once; every one stays theirs to change
-after, and the card is lit while all of them still match. Daylight's own card puts the same
-settings back to their defaults.
+
+What happens when a player clicks your card: Daylight UI first asks them "Use the Neon look?". If
+they say yes, it copies your theme's settings into their own settings, one time. After that those
+are ordinary settings again: the player can change any of them in the options, and your theme never
+changes them back.
+
+A card gets the picked outline and tick while the player's settings still match it. Once they
+change one of those settings, no card shows as picked. The Daylight card works the same way, but
+puts those settings back to how Daylight UI ships them.
 
 `settings` are General's look settings, under their own names: `accent`, `accentColor`,
 `accentGradient`, `font`, `gameText`, `textOutline`, `textShadow`, `barTexture`, `barBack`,
