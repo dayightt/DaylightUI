@@ -17,6 +17,7 @@ DUI.PatchNotes = {
         { "Bags", "A key binding that opens and closes your saved bank from anywhere (Key Bindings > Daylight UI; thanks Jensry)" },
     }, fixed = {
         { "Frames", "Summon and resurrect icons, and the loot roll timer, change to a new accent color right away" },
+        { "Combat", "Less stuttering in fights and on target switches: action buttons, threat glows and angled frames redraw only what changed" },
         { "Tooltip", "Hovering a creature or a world object no longer sometimes shows its fight pill without a name (thanks Ángel)" },
         { "Translations", "Spanish is now complete, Chinese gets more lines, and Forever's own dungeons and boat stops on the map show in your language (thanks Ángel and Levis)" },
     } },

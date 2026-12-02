@@ -327,6 +327,19 @@ local function text(fs, v)
     fs:SetText(v)
 end
 
+-- True while Buttons.Paint runs only some painters (an event's batch).
+local partialPaint = false
+
+-- The number a slot shows (charges, items left), as the game's buttons ask:
+-- only for a slot with an icon, since an emptied one can still report the
+-- count of what used to be there.
+local function countOf(slot)
+    local AB = C_ActionBar
+    if type(GetActionTexture(slot)) ~= "nil" and type(AB) == "table" and AB.GetActionDisplayCount then
+        return AB.GetActionDisplayCount(slot)
+    end
+end
+
 Buttons.PAINTERS = {
     { name = "icon", fn = function(btn, slot)
         local icon = btn.icon
@@ -338,14 +351,13 @@ Buttons.PAINTERS = {
         -- backing, keybind and highlight follow it here.
         if ns.Skin and ns.Skin.UpdateEmpty then ns.Skin.UpdateEmpty(btn) end
     end },
-    -- Only slots with an icon are asked, like the game's buttons do. An emptied
-    -- slot can still report the count of what used to be there.
     { name = "count", fn = function(btn, slot)
-        local AB = C_ActionBar
-        local c
-        if type(GetActionTexture(slot)) ~= "nil" and type(AB) == "table" and AB.GetActionDisplayCount then
-            c = AB.GetActionDisplayCount(slot)
-        end
+        local c = countOf(slot)
+        -- Kept to skip the next bag change that leaves it the same. A secret
+        -- count (in a fight) is never compared.
+        local st = Buttons.State(btn)
+        st.countSlot, st.count = slot, c
+        if DUI.IsSecret(c) then st.countSlot = nil end
         text(btn.Count, c)
     end },
     { name = "name", fn = function(btn, slot) text(btn.Name, GetActionText(slot)) end },
@@ -359,8 +371,12 @@ Buttons.PAINTERS = {
         Buttons.SetFlashing(btn, (IsAttackAction(slot) == true and IsCurrentAction(slot) == true)
             or IsAutoRepeatAction(slot) == true)
     end },
+    -- The usable events come with every power tick and cast, and each asks every
+    -- shown button. Most answers haven't changed, so only a changed one is
+    -- tinted again; a whole repaint (a new action on the slot) always is.
     { name = "usable", fn = function(btn, slot)
         local usable, noMana = IsUsableAction(slot)
+        if partialPaint and ns.Skin.SameUsable(btn, slot, usable, noMana) then return end
         Buttons.Tint(btn, slot, usable, noMana)
     end },
     { name = "equipped", fn = function(btn, slot)
@@ -453,12 +469,15 @@ function Buttons.Paint(btn, names)
     if not slot then return end
     local Skin = ns.Skin
     local h, a = Skin.Hold(btn)
+    local wasPartial = partialPaint
+    partialPaint = type(names) ~= "nil"
     local from = 1
     while true do
         at = from
         if DUI.SafeCall(paintFrom, btn, slot, names, from) then break end
         from = at + 1
     end
+    partialPaint = wasPartial
     Skin.Release(btn, h, a, shows(names))
 end
 
@@ -538,6 +557,33 @@ function Buttons.QueueAll() queuedAll = true; later() end
 -- the one a painter's own request lands in meanwhile.
 local wanted, spare, wantedPending = {}, {}, false
 local paintBatch = 0
+
+-- Painters that can tell cheaply that a button already shows the game's answer.
+-- A batch of only these (every power tick, every target change) skips the
+-- buttons where nothing changed, before the full paint's protected call.
+local UNCHANGED = {
+    usable = function(btn, slot)
+        local usable, noMana = IsUsableAction(slot)
+        return ns.Skin.SameUsable(btn, slot, usable, noMana)
+    end,
+    range = function(btn, slot) return not Buttons.RangeChanged(btn, IsActionInRange(slot) == false) end,
+    count = function(btn, slot)
+        local st = Buttons.State(btn)
+        if st.countSlot ~= slot then return false end
+        local c = countOf(slot)
+        return not DUI.IsSecret(c) and c == st.count
+    end,
+}
+local function unchanged(btn, names)
+    local slot = Buttons.SlotOf(btn)
+    if not slot then return false end
+    for n in pairs(names) do
+        local check = UNCHANGED[n]
+        if not (check and check(btn, slot)) then return false end
+    end
+    return true
+end
+
 local function flushWanted()
     wantedPending = false
     local names = wanted
@@ -548,7 +594,11 @@ local function flushWanted()
     local Ping = ns.Ping
     if Ping then Ping.BeginPaint(paintBatch) end
     for _, btn in ipairs(list) do
-        if btn:IsVisible() then Buttons.Paint(btn, names) else btn.paintStale = true end
+        if not btn:IsVisible() then
+            btn.paintStale = true
+        elseif not unchanged(btn, names) then
+            Buttons.Paint(btn, names)
+        end
     end
     if Ping then Ping.EndPaint() end
 end

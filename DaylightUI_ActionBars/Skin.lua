@@ -822,11 +822,19 @@ function Skin.UpdateState(btn, a, usable, noMana)
     end
     if noMana == nil and a and C_ActionBar then usable, noMana = call(C_ActionBar.IsUsableAction, a) end
     local has = hasAction(btn, a)
+    parts.usableSlot, parts.usableAns, parts.noManaAns = a, usable, noMana
     parts.noPower = noMana == true
     parts.unusable = ownButtons[btn] == true and usable == false and noMana ~= true and has
     if parts.cost then Skin.PaintCostColor(btn, parts) end
     Skin.UpdateRange(btn, has)
     Skin.PaintBorder(btn, parts)
+end
+
+-- Whether btn already shows this usable answer for this slot: the last one
+-- Skin.UpdateState painted was the same.
+function Skin.SameUsable(btn, slot, usable, noMana)
+    local parts = skinned[btn]
+    return parts ~= nil and parts.usableSlot == slot and parts.usableAns == usable and parts.noManaAns == noMana
 end
 
 -- The spell on one of Daylight UI's buttons that's queued or being cast (Heroic Strike waiting
