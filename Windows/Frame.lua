@@ -194,7 +194,7 @@ function Win.Header(f, spec)
         rim:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 3, -3)
         -- The rim art is white. Tint it the shell's band color so it reads
         -- as part of the window.
-        rim:SetVertexColor(Style.BAND[1], Style.BAND[2], Style.BAND[3], 1)
+        DUI.Palette.Paint(rim, "SetVertexColor", Style.BAND, 1)
         f.portrait, f.portraitRim = p, rim
         f.portraitGlow = Win.MakeGlow(f, p)
         left = E + Win.PORTRAIT + 12
@@ -217,7 +217,7 @@ function Win.Header(f, spec)
         f.sub:SetPoint("TOPLEFT", f.titleLine, "BOTTOMLEFT", 0, -4)
         f.sub:SetPoint("RIGHT", f, "RIGHT", -40, 0)
         f.sub:SetWordWrap(false)
-        f.sub:SetTextColor(Win.DIM[1], Win.DIM[2], Win.DIM[3])
+        DUI.Palette.Paint(f.sub, "SetTextColor", Win.DIM, 1)
     end
     f.close = DUI.Widgets.Close(f, function()
         if spec.onClose then spec.onClose(f)
@@ -447,7 +447,7 @@ function Win.Repaint(f)
     if f.topLine and not owned(f, "topLine") then Style.PaintAccent(f.topLine, 0.7) end
     if f.rule and not owned(f, "rule") then f.rule:SetVertexColor(1, 1, 1, 0.06) end
     if f.portraitRim and not owned(f, "portraitRim") then
-        f.portraitRim:SetVertexColor(Style.BAND[1], Style.BAND[2], Style.BAND[3], 1)
+        DUI.Palette.Paint(f.portraitRim, "SetVertexColor", Style.BAND, 1)
     end
     if f.tabs then
         if not owned(f, "tabs") then
@@ -585,8 +585,7 @@ function Win.Grip(f, opts)
         DUI.Motion.Tween(grip.lit, glow, on and 1 or 0, DUI.Motion.FAST, function(a) glow = a; Style.PaintAccent(grip.lit, a) end)
     end
     function grip.Paint()
-        local c = Style.INK.LABEL
-        grip.icon:SetVertexColor(c[1], c[2], c[3], 0.6)
+        DUI.Palette.Paint(grip.icon, "SetVertexColor", Style.INK.LABEL, 0.6)
         Style.PaintAccent(grip.lit, glow)
     end
     grip.Paint()
@@ -816,7 +815,7 @@ function Win.SetTitle(f, title, color, sub)
     -- is written at once (Motion.Swap never compares it).
     DUI.Motion.Swap(f.title, title)
     if not owned(f, "title") then
-        if color then f.title:SetTextColor(color[1], color[2], color[3]) else Style.InkText(f.title, "VALUE") end
+        if color then DUI.Palette.Paint(f.title, "SetTextColor", color, 1) else Style.InkText(f.title, "VALUE") end
     end
     if f.sub then DUI.Motion.Swap(f.sub, sub) end
     if R then R.PaintedFrame(f) end

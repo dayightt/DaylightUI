@@ -74,6 +74,15 @@ function MF.DockWay()
     return dock
 end
 
+local function uiScale(f) return f:GetEffectiveScale() / UIParent:GetEffectiveScale() end
+
+-- The fold tab's height under the panel in screen units (a default spot's
+-- offsets are), so the room kept for it grows and shrinks with the UI's size.
+local function tabRoom()
+    local P = ns.Panel
+    return (P.tabBelow or 0) * uiScale(P.holder)
+end
+
 local function dockHome(id, dock)
     local P = ns.Panel
     local prev, positions = P.holder, DUI.DB.Positions()
@@ -84,12 +93,10 @@ local function dockHome(id, dock)
     end
     local x = P.across == "right" and "LEFT" or "RIGHT"
     -- The first one under the panel starts below its fold tab.
-    local tab = prev == P.holder and (P.tabBelow or 0) or 0
+    local tab = prev == P.holder and tabRoom() or 0
     if dock == "below" then return { "TOP" .. x, prev, "BOTTOM" .. x, 0, -MF.GAP - tab } end
     return { "BOTTOM" .. x, prev, "TOP" .. x, 0, MF.GAP }
 end
-
-local function uiScale(f) return f:GetEffectiveScale() / UIParent:GetEffectiveScale() end
 
 -- The panel's edge the column hangs from (UIParent units), with the meter
 -- folded and with it out. The panel is pinned by the map's top corner under
@@ -136,7 +143,7 @@ local function attach(db)
         if h and not h.dead and Windows_KINDS[e.kind] and e.cfg.enabled == true then
             local f, r = h.frame, uiScale(h.frame)
             -- Its gap to what it hangs from (under the panel: below the fold tab too).
-            local room = MF.GAP + ((chain == 0 and way == "below") and (P.tabBelow or 0) or 0)
+            local room = MF.GAP + ((chain == 0 and way == "below") and tabRoom() or 0)
             if not docked(e, positions) then
                 local l, rt, t, b = f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom()
                 if type(l) == "number" and type(rt) == "number" and type(t) == "number" and type(b) == "number" then

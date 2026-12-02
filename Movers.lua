@@ -1994,8 +1994,8 @@ local function showShade(on)
         shade.re = shade:CreateTexture(nil, "BORDER")
     end
     local c, b = DUI.Style.BACKGROUND, DUI.Style.BAND
-    for _, side in ipairs({ shade.l, shade.r }) do side:SetColorTexture(c[1], c[2], c[3], Movers.SHADE_ALPHA) end
-    for _, edge in ipairs({ shade.le, shade.re }) do edge:SetColorTexture(b[1], b[2], b[3], 0.9) end
+    for _, side in ipairs({ shade.l, shade.r }) do DUI.Palette.Paint(side, "SetColorTexture", c, Movers.SHADE_ALPHA) end
+    for _, edge in ipairs({ shade.le, shade.re }) do DUI.Palette.Paint(edge, "SetColorTexture", b, 0.9) end
     layoutShade()
     shade:Show()
 end

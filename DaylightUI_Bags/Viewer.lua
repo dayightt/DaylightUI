@@ -160,6 +160,9 @@ function Viewer.ToggleBank()
     elseif Viewer.On() then Viewer.Open(own(), "bank")
     else DUI.Print(L["Bank and alts is off. Turn it on in Bags > Bank and alts."]) end
 end
+-- The key binding runs the same toggle as a right-click on the bag's title bar.
+DUI.BagsToggleBank = function() Viewer.ToggleBank() end
+_G.BINDING_NAME_DAYLIGHTUI_BAGS_BANK = L["Toggle Saved Bank"]
 
 -- The portrait menu's Bank: the live bank at a banker, else the saved one here.
 function Viewer.OpenBank()

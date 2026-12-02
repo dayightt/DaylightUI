@@ -69,7 +69,7 @@ local function sound(name) if DUI.Sound then DUI.Sound.Play(name) end end
 local function tex(parent, layer, c)
     local t = parent:CreateTexture(nil, layer)
     t:SetTexture(Journal.WHITE)
-    if c then t:SetVertexColor(c[1], c[2], c[3], c[4] or 1) end
+    if c then DUI.Palette.Paint(t, "SetVertexColor", c, c[4] or 1) end
     return t
 end
 
@@ -211,8 +211,8 @@ local function makeZone(parent)
     b.line:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
     local function paint(over)
         local c = over and Style.INK.VALUE or Journal.ZONE_TEXT
-        b.text:SetTextColor(c[1], c[2], c[3])
-        b.chevron:SetVertexColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(b.text, "SetTextColor", c, 1)
+        DUI.Palette.Paint(b.chevron, "SetVertexColor", c, 1)
     end
     b.Paint = paint
     b:SetScript("OnEnter", function() paint(true) end)
@@ -303,7 +303,7 @@ local function makeQuest(parent)
     b.level = Style.Text(b, Style.SIZE.small, "RIGHT")
     b.level:SetWidth(20)
     b.level:SetPoint("LEFT", b, "LEFT", 10, 0)
-    b.level:SetTextColor(Journal.LEVEL_TEXT[1], Journal.LEVEL_TEXT[2], Journal.LEVEL_TEXT[3])
+    DUI.Palette.Paint(b.level, "SetTextColor", Journal.LEVEL_TEXT, 1)
     b.prog = Style.Text(b, Style.SIZE.small, "RIGHT")
     b.prog:SetPoint("RIGHT", b, "RIGHT", -6, 0)
     b.title = Style.Text(b, Style.SIZE.body, "LEFT")
@@ -425,7 +425,7 @@ function Journal.FillList(lift)
             end
             z.text:SetText(db.journalZoneCaps ~= false and DUI.Style.Upper(g.name) or g.name)
             z.count:SetText(folded and tostring(#list) or "")
-            z.count:SetTextColor(Journal.VALUE[1], Journal.VALUE[2], Journal.VALUE[3])
+            DUI.Palette.Paint(z.count, "SetTextColor", Journal.VALUE, 1)
             -- The chevron turns (FAST) when its own zone folds or opens; a reused one snaps.
             local turn = folded and math.pi / 2 or 0
             z.chevKey = z.chevKey or {}
@@ -454,7 +454,7 @@ function Journal.FillList(lift)
     local over = data.count > data.max
     DUI.Win.Parts.Count(f.list.count, data.count .. "/" .. data.max)
     local c = over and Style.INK.BAD or Journal.VALUE
-    f.list.count:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(f.list.count, "SetTextColor", c, 1)
     if lift then Win().Feel.Stagger(s.pieces, 0) end
 end
 
@@ -494,7 +494,7 @@ local function paintObj(b, o, lk)
     b.text:SetText(o.text or "")
     local done = o.done == true
     local c = done and Style.INK.GOOD or Journal.TEXT
-    b.text:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.text, "SetTextColor", c, 1)
     local frac
     if o.kind == "count" and (o.need or 0) > 0 then
         DUI.Win.Parts.Count(b.count, o.have .. "/" .. o.need, o.text)
@@ -506,7 +506,7 @@ local function paintObj(b, o, lk)
         b.count:SetText("")
     end
     local cc = done and Style.INK.GOOD or { Style.Pop() }   -- a count in progress uses the accent
-    b.count:SetTextColor(cc[1], cc[2], cc[3])
+    DUI.Palette.Paint(b.count, "SetTextColor", cc, 1)
     local bar = frac ~= nil
     b.bar:SetShown(bar)
     if bar then
@@ -1351,7 +1351,7 @@ end
 -- The panel's background at `journalOpacity`.
 function Journal.PaintBack()
     local bg = Style.BACKGROUND
-    f.bg:SetVertexColor(bg[1], bg[2], bg[3], db.journalOpacity)
+    DUI.Palette.Paint(f.bg, "SetVertexColor", bg, db.journalOpacity)
 end
 
 -- The holder shows while the journal is on and the game's panel is on screen,

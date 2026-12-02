@@ -245,7 +245,7 @@ local function ghost(tile, text)
         Shop.ghostText = g
     end
     g:SetText(text)
-    g:SetTextColor(Shop.DOWN[1], Shop.DOWN[2], Shop.DOWN[3])
+    DUI.Palette.Paint(g, "SetTextColor", Shop.DOWN, 1)
     g:ClearAllPoints()
     g:SetPoint("RIGHT", tile, "RIGHT", -8, 0)
     local M = DUI.Motion
@@ -454,7 +454,7 @@ local function askBox()
     box.more:SetPoint("LEFT", num, "RIGHT", 4, 0)
     box.buy = askButton(box, "")
     box.buy:SetPoint("LEFT", box.more, "RIGHT", 10, 0)
-    box.buy.text:SetTextColor(Parts.YES[1], Parts.YES[2], Parts.YES[3], 1)
+    DUI.Palette.Paint(box.buy.text, "SetTextColor", Parts.YES, 1)
     box.close = askButton(box, "×")
     box.close:SetWidth(24)
     box.close:SetPoint("LEFT", box.buy, "RIGHT", 4, 0)

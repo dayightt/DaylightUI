@@ -97,7 +97,7 @@ local function makeRow(parent, kind, words)
     b.hi = b:CreateTexture(nil, "BACKGROUND")
     b.hi:SetTexture(Win.Parts.WHITE)
     local hi = Win.Parts.HI
-    b.hi:SetVertexColor(hi[1], hi[2], hi[3], hi[4])
+    DUI.Palette.Paint(b.hi, "SetVertexColor", hi)
     b.hi:SetPoint("TOPLEFT", b, "TOPLEFT", -6, 0)
     b.hi:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 6, 0)
     b.hi:Hide()
@@ -148,7 +148,7 @@ local function paint(b)
         Style.InkText(b.text, "VALUE")
     else
         local c = Filter.ColorOf(b.kind)
-        b.text:SetTextColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(b.text, "SetTextColor", c, 1)
     end
     local M = DUI.Motion
     local goal = (on or b.kind == "all") and 1 or 0.55

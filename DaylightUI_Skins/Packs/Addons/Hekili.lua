@@ -88,7 +88,7 @@ local function keyText(fs, A, L)
     if type(fs) ~= "table" then return end
     A.Text(fs, L.keybindSize)
     local c = L.keybindColor or Style.INK.LABEL
-    fs:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(fs, "SetTextColor", c, 1)
     fs:SetAlpha(L.keybind == false and 0 or 1)
 end
 
@@ -194,9 +194,9 @@ function HekiliSkin.Lane(d, ds, on)
     Style.Slant(lane, (T.sx or 1) < 0 and "left" or "right", HekiliSkin.LANE_SLANT)
     lane:SetShown(not T.cleared)
     local c = Style.INK.LABEL
-    if type(T.base) == "table" then T.base:SetColorTexture(c[1], c[2], c[3], 1) end
+    if type(T.base) == "table" then DUI.Palette.Paint(T.base, "SetColorTexture", c, 1) end
     if type(T.ticks) == "table" then
-        for _, t in ipairs(T.ticks) do t:SetColorTexture(c[1], c[2], c[3], 1) end
+        for _, t in ipairs(T.ticks) do DUI.Palette.Paint(t, "SetColorTexture", c, 1) end
     end
 end
 

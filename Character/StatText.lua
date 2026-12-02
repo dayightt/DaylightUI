@@ -137,7 +137,7 @@ function StatText.Restyle(tip, look)
                     else text = StatText.Numbers(text, look.value) end
                 end
                 fs:SetText(text)
-                fs:SetTextColor(c[1], c[2], c[3])
+                DUI.Palette.Paint(fs, "SetTextColor", c, 1)
             end
         end
     end

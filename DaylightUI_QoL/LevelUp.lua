@@ -170,6 +170,7 @@ function LevelUp.Play(level, hp, power, talents, _, str, agi, sta, int)
     if ns.ZoneTitle then ns.ZoneTitle.Stop() end   -- the zone title steps aside
     if ns.RepBanner then ns.RepBanner.Stop() end   -- a reputation banner too, and plays after
     if ns.Flight then ns.Flight.StopWelcome() end  -- and a flight's welcome
+    if ns.LastLight then ns.LastLight.StopTitle() end -- and a death title (its light stays)
     build()
     paint()
     run = run + 1

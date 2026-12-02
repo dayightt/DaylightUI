@@ -262,9 +262,9 @@ local function paintText(row)
     if ink and (not out or row.stopWarn) then
         Style.InkText(row.label, ink)
     else
-        row.label:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(row.label, "SetTextColor", c, 1)
     end
-    row.time:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(row.time, "SetTextColor", c, 1)
 end
 
 local function setLabel(row) paintText(row) end
@@ -465,7 +465,7 @@ local function createRow(holder, def)
         row.windLine = overlay:CreateTexture(nil, "ARTWORK", nil, -1)
         row.windLine:SetWidth(ST.LINE_W)
         local c = Style.INK.TEXT
-        row.windLine:SetColorTexture(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(row.windLine, "SetColorTexture", c, 1)
         row.windLine:SetAlpha(0)
         row.windLine:Hide()
         -- The range readout's poll is a child, so it only runs while the bar shows.

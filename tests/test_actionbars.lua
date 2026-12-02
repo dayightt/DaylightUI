@@ -2577,6 +2577,68 @@ T.test("action bars: a usable event reads each of our buttons once, and the skin
     T.eq(_G.DaylightUIBar1Button2.icon:GetAlpha(), stub.actionbars.Skin.OUT_OF_RANGE, "still followed")
 end)
 
+-- The usable events come with every power tick and cast in a fight. Each used
+-- to tint every shown button again (state, cost color, range, border) even
+-- when no answer had changed; a target change did the same.
+T.test("action bars: a usable or target batch tints again only the buttons whose answer changed", function()
+    login()
+    stub.RunTimers(); settle()   -- the paints login queued
+    local Skin = stub.actionbars.Skin
+    -- Daylight UI's own buttons only: the game's stance and pet buttons it dresses
+    -- are redone each time, since the game rewrites their tints itself.
+    local own = {}
+    for _, b in ipairs(stub.actionbars.Buttons.All()) do own[b] = true end
+    local tinted, real = {}, Skin.UpdateState
+    Skin.UpdateState = function(btn, ...)
+        if own[btn] then tinted[#tinted + 1] = btn end
+        return real(btn, ...)
+    end
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers(); settle()
+    T.eq(#tinted, 0, "nothing changed: no button tinted again")
+    stub.FireEvent("PLAYER_TARGET_CHANGED"); stub.RunTimers(); settle()
+    T.eq(#tinted, 0, "a new target with the same answers: none either")
+    stub.noMana[2] = true
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers(); settle()
+    T.eq(#tinted, 1, "only the button that ran short of power")
+    T.eq(tinted[1], _G.DaylightUIBar1Button2)
+    T.eq(_G.DaylightUIBar1Button2.icon:GetAlpha(), Skin.OUT_OF_RANGE, "and it fades")
+    -- A whole repaint (the slot's action changed) still tints it.
+    tinted = {}
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 2); stub.RunTimers()
+    T.truthy(#tinted >= 1, "a slot change tints its button")
+    stub.noMana[2] = nil
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers(); settle()
+    T.eq(_G.DaylightUIBar1Button2.icon:GetAlpha(), 1, "back once it has the power")
+    Skin.UpdateState = real
+end)
+
+-- Every loot and vendor sale sends a bag update, which asks every shown button
+-- for its count. Only a count that changed is written again.
+T.test("action bars: a bag update repaints only the buttons whose count changed", function()
+    login()
+    stub.slots[5] = { texture = "potion", item = 118, count = 4 }
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 5); stub.RunTimers(); settle()
+    local b = _G.DaylightUIBar1Button5
+    T.eq(b.Count:GetText(), "4")
+    local B = stub.actionbars.Buttons
+    local painted, real = {}, B.Paint
+    B.Paint = function(btn, ...) painted[#painted + 1] = btn; return real(btn, ...) end
+    stub.FireEvent("BAG_UPDATE_DELAYED"); stub.RunTimers(); settle()
+    T.eq(#painted, 0, "no count or usable answer changed")
+    stub.slots[5].count = 3
+    stub.FireEvent("BAG_UPDATE_DELAYED"); stub.RunTimers(); settle()
+    T.eq(#painted, 1, "only the potion")
+    T.eq(b.Count:GetText(), "3")
+    -- In a fight the count is secret: never compared, always written.
+    stub.EnterCombat()
+    painted = {}
+    stub.FireEvent("BAG_UPDATE_DELAYED"); stub.RunTimers(); settle()
+    T.truthy(#painted >= 1, "a secret count is written")
+    stub.LeaveCombat()
+    B.Paint = real
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- ACTION_USABLE_CHANGED carries each slot's new answer, and the game's buttons
 -- paint from it (ActionBarButtonUsableWatcherFrameMixin in ActionButton.lua).
 -- Shield Slam stayed dimmed as short of rage after IsUsableAction already said

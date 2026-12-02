@@ -13,9 +13,6 @@ local Style, Motion = DUI.Style, DUI.Motion
 local RollStack = {}
 ns.RollStack = RollStack
 
--- The game's roll buttons on its popup (GroupLootFrame.xml).
-RollStack.BUTTONS = { "NeedButton", "GreedButton", "PassButton", "TransmogButton", "DisenchantButton" }
-
 -- With the controller UI on the game rolls in its own gamepad window instead.
 local function gamepad()
     return type(InputUtil) == "table" and type(InputUtil.IsGamepadUIEnabled) == "function"
@@ -44,48 +41,56 @@ function RollStack.Settings()
     return out
 end
 
-local quiet = setmetatable({}, { __mode = "k" })
+-- The parts of the game's popups whose mouse Daylight UI took, so GiveBack
+-- turns on exactly those again.
+local muted = setmetatable({}, { __mode = "k" })
 
-local function noMouse(f)
-    if type(f) == "table" and f.EnableMouse then f:EnableMouse(false) end
+local function takesMouse(f)
+    if f:IsMouseEnabled() then return true end
+    if f.IsMouseClickEnabled and f:IsMouseClickEnabled() then return true end
+    return f.IsMouseMotionEnabled ~= nil and f:IsMouseMotionEnabled() == true
 end
 
--- One game popup out of sight and out of the way: alpha 0 and no mouse on it and
--- its buttons, so clicks where no card of ours sits reach the world. Methods
--- only: no fields written on the game's frame, no Show or Hide.
+-- Takes the mouse from a frame and from every part of it that has it.
+local function noMouse(f)
+    if type(f) ~= "table" or not f.EnableMouse or not f.IsMouseEnabled then return end
+    if f.IsForbidden and f:IsForbidden() then return end
+    if takesMouse(f) then
+        f:EnableMouse(false)
+        muted[f] = true
+    end
+    if f.GetChildren then
+        for _, child in ipairs({ f:GetChildren() }) do noMouse(child) end
+    end
+end
+
+-- One game popup out of sight and out of the way: alpha 0 and no mouse on it or
+-- any part of it, so clicks where no Daylight UI card sits reach the world. Done
+-- every time the game lays its popups out, not only the first: another addon
+-- can hand them the mouse back after Daylight UI quieted them at login
+-- (OneForAll makes their item pictures, in one version the whole popup, a
+-- handle for dragging them). An unseen popup that takes the mouse sits right
+-- where the cards hang, and the clicks meant for Need and Greed went to it.
+-- Methods only: no fields written on the game's frame, no Show or Hide.
 function RollStack.Quiet(f)
     if RollStack.broken or type(f) ~= "table" or not f.GetObjectType then return end
     if f.IsForbidden and f:IsForbidden() then return end
     Kit.Hide(f)
-    if quiet[f] then return end
-    quiet[f] = true
     noMouse(f)
-    noMouse(f.IconFrame)
-    local box = f.LootButtonContainer
-    if type(box) == "table" then
-        for _, key in ipairs(RollStack.BUTTONS) do noMouse(box[key]) end
-    end
 end
 
 -- Daylight UI's cards failed to draw (the error is reported): the game's own
 -- popups come back into sight and take the mouse, so no roll is ever missed.
 function RollStack.GiveBack()
     RollStack.broken = true
-    local function back(f)
-        if type(f) ~= "table" or not f.GetObjectType or (f.IsForbidden and f:IsForbidden()) then return end
-        f:SetAlpha(1)
-        if not quiet[f] then return end
-        quiet[f] = nil
-        f:EnableMouse(true)
-        if type(f.IconFrame) == "table" then f.IconFrame:EnableMouse(true) end
-        local box = f.LootButtonContainer
-        if type(box) == "table" then
-            for _, key in ipairs(RollStack.BUTTONS) do
-                if type(box[key]) == "table" then box[key]:EnableMouse(true) end
-            end
-        end
+    for i = 1, 4 do
+        local f = _G["GroupLootFrame" .. i]
+        if type(f) == "table" and f.GetObjectType and not (f.IsForbidden and f:IsForbidden()) then f:SetAlpha(1) end
     end
-    for i = 1, 4 do back(_G["GroupLootFrame" .. i]) end
+    for f in pairs(muted) do
+        muted[f] = nil
+        if not (f.IsForbidden and f:IsForbidden()) then f:EnableMouse(true) end
+    end
     if RollStack.frame then
         RollStack.frame:SetScript("OnUpdate", nil)
         RollStack.frame:Hide()
@@ -422,7 +427,7 @@ local function layBrackets(shown, up)
             b:SetPoint("TOPRIGHT", high, "TOPLEFT", -4, 0)
             b:SetPoint("BOTTOMRIGHT", low, "BOTTOMLEFT", -4, 0)
             local c = ns.LootRoll.QualityColor(a.quality) or Style.INK.LABEL
-            b:SetVertexColor(c[1], c[2], c[3], 0.8)
+            DUI.Palette.Paint(b, "SetVertexColor", c, 0.8)
             b:Show()
         end
         i = last + 1

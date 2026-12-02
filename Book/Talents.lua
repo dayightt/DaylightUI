@@ -44,11 +44,16 @@ Talents.WAVE_H = 70      -- wave band height
 
 -- Ring colors. Partly learned rings use the accent.
 Talents.LOCKED = { 0.14, 0.13, 0.11 }
+DUI.Palette.Role("book.talent.locked", Talents.LOCKED)   -- a theme can replace it (Palette.lua)
 Talents.AVAIL = { 0.29, 0.28, 0.25 }
+DUI.Palette.Role("book.talent.available", Talents.AVAIL)   -- a theme can replace it (Palette.lua)
 Talents.AVAIL_LIGHT = 0.62  -- icon brightness for an available talent with no points
 Talents.FULL = { 0.95, 0.76, 0.31 }
+DUI.Palette.Role("book.talent.full", Talents.FULL)   -- a theme can replace it (Palette.lua)
 Talents.STAGED = { 0.39, 0.82, 0.48 }
+DUI.Palette.Role("book.talent.staged", Talents.STAGED)   -- a theme can replace it (Palette.lua)
 Talents.WAKE = { 1, 0.93, 0.8 }
+DUI.Palette.Role("book.talent.wake", Talents.WAKE)   -- a theme can replace it (Palette.lua)
 
 -- Per-tree text color: the label tint mixed 35% toward the class gradient
 -- (tree 1 one end, tree 2 the middle, tree 3 the other end), so the trees
@@ -91,7 +96,7 @@ local function tex(parent, layer, sub)
     return t
 end
 
-local function rgb(t, c, a) t:SetVertexColor(c[1], c[2], c[3], a or 1) end
+local function rgb(t, c, a) DUI.Palette.Paint(t, "SetVertexColor", c, a or 1) end
 -- With the game's sounds picked, the class tree plays the game's talent sounds
 -- (ClassTalentButtonSpendMixin). Trees with rules of their own (Legacy) keep theirs.
 Talents.KITS = { spend = "UI_CLASS_TALENT_NODE_SPEND", refund = "UI_CLASS_TALENT_NODE_REFUND" }
@@ -324,7 +329,7 @@ function Talents.PaintTile(b)
     -- A rank spent or taken back rolls; a tile showing another talent writes at once.
     DUI.Motion.Roll(b.rank, string.format("%d/%d", node.rank, node.max), nil, node.id)
     local c = Talents.Staged(node) and Talents.STAGED or state == "max" and Talents.FULL or state == "part" and { Style.Pop() } or state == "avail" and Style.INK.LABEL or Style.INK.OFF
-    b.rank:SetTextColor(c[1], c[2], c[3], 1)
+    DUI.Palette.Paint(b.rank, "SetTextColor", c, 1)
     b:SetAlpha(b.dim and Talents.DIM or 1)
 end
 

@@ -35,6 +35,7 @@ LevelUp.lua
 ZoneTitle.lua
 RepBanner.lua
 Campfire.lua
+LastLight.lua
 Fishing.lua
 CursorRing.lua
 Options.lua

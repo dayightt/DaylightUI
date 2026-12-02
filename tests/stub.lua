@@ -3715,6 +3715,11 @@ _G.UnitIsGhost = function(u)
     needUnit(u, "UnitIsGhost", "local result = UnitIsGhost(unit)")
     local x = U(u); if x then return x.ghost == true end return false
 end
+-- A hunter's Feign Death: alive, lying down (stub.units.player.feign).
+_G.UnitIsFeignDeath = function(u)
+    needUnit(u, "UnitIsFeignDeath", "local result = UnitIsFeignDeath(unit)")
+    local x = U(u); if x then return x.feign == true end return false
+end
 _G.UnitIsConnected = function(u)
     needUnit(u, "UnitIsConnected", "local isConnected = UnitIsConnected(unit)")
     local x = U(u); if x and x.offline ~= nil then return not x.offline end return true
@@ -4899,7 +4904,7 @@ function stub.WrapSecrets()
     end
 end
 
-stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "Tips.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Theme.lua",
+stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "Palette.lua", "Tips.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Theme.lua",
                     "Options/Widgets.lua", "Options/SampleStrip.lua", "Options/Nav.lua", "Options/Results.lua", "Options/Panel.lua", "GameMenu.lua", "Installer.lua", "InstallerDraft.lua", "InstallerPages.lua", "InstallerCards.lua", "InstallerScreen.lua", "InstallerUI.lua", "InstallerChrome.lua", "InstallerSteps.lua", "InstallerPlugins.lua", "InstallerLooks.lua", "InstallerDuel.lua", "Welcome.lua", "Clashes.lua", "Profiles.lua", "Alts.lua", "Plugins.lua", "API.lua", "Donators.lua", "PatchNotes.lua", "PatchNotesUI.lua", "TestBox.lua", "Windows/Feel.lua", "Windows/Frame.lua", "Windows/Room.lua", "Windows/Follow.lua", "Windows/Swap.lua", "Windows/Parts.lua", "Windows/Keys.lua", "Windows/Cast.lua", "Tour.lua" }
 stub.BUFFS_FILES = { "Core.lua", "Categories.lua", "Data.lua", "Classify.lua", "Auras.lua", "Spells.lua", "Layout.lua",
                      "Scan.lua", "Preview.lua", "Widgets.lua", "Bar.lua", "Feel.lua", "DebuffBar.lua", "Private.lua", "PreviewBar.lua", "ReminderData.lua", "ReminderRow.lua", "Reminder.lua", "ReminderSelf.lua", "ReminderItems.lua", "ReminderPicker.lua", "EdgeEditor.lua", "Commands.lua",
@@ -4917,6 +4922,7 @@ stub.CRAFT_FILES = { "Defaults.lua", "SkillUps.lua", "Data.lua", "Profit.lua", "
 stub.LFG_FILES = { "Defaults.lua", "Data.lua", "Rows.lua", "Browse.lua", "Listing.lua", "Who.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.MAIL_FILES = { "Defaults.lua", "Ledger.lua", "Inbox.lua", "Send.lua", "LedgerPage.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.SOCIAL_FILES = { "Defaults.lua", "Data.lua", "Detail.lua", "Friends.lua", "Allies.lua", "Requests.lua", "Raid.lua", "Window.lua", "Options.lua", "Module.lua" }
+stub.GUILD_FILES = { "Defaults.lua", "Data.lua", "Window.lua", "Clubs.lua", "Menus.lua", "Card.lua", "Roster.lua", "Options.lua", "Module.lua" }
 stub.LEGACY_FILES = { "Defaults.lua", "Data.lua", "Progress.lua", "Challenges.lua", "Trees.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.PROCS_FILES = { "Defaults.lua", "Data.lua", "Alerts.lua", "Flares.lua", "Engine.lua", "Game.lua", "Sample.lua", "Options.lua", "Module.lua" }
 stub.MODULE_DIR = "DaylightUI_UnitFrames/"
@@ -4986,6 +4992,8 @@ function stub.Load(opts)
     stub.mail = DUI.Mail
     loadFiles("Social/", stub.SOCIAL_FILES, "DaylightUI", DUI)   -- the social window, part of the core
     stub.social = DUI.Social
+    loadFiles("Guild/", stub.GUILD_FILES, "DaylightUI", DUI)   -- the guild window, part of the core
+    stub.guild = DUI.Guild
     loadFiles("Legacy/", stub.LEGACY_FILES, "DaylightUI", DUI)   -- the Legacy window, part of the core
     stub.legacy = DUI.Legacy
     stub.FireEvent("ADDON_LOADED", "DaylightUI")
@@ -5042,7 +5050,7 @@ function stub.Load(opts)
     end
     if opts.qol then
         local Q = {}
-        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "Fishing.lua", "CursorRing.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
+        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "LastLight.lua", "Fishing.lua", "CursorRing.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_QoL")
         stub.qol = Q
     end

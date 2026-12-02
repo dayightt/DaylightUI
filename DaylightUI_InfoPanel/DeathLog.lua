@@ -73,7 +73,7 @@ function DeathLog.Read(recapID)
         local overkill = type(e.overkill) == "number" and e.overkill > 0 and e.overkill or nil
         out[#out + 1] = {
             ago = type(e.timestamp) == "number" and (last - e.timestamp) or 0,
-            spell = spell, icon = icon,
+            spell = spell, icon = icon, id = type(e.spellId) == "number" and e.spellId or nil,
             source = type(e.sourceName) == "string" and not e.hideCaster and e.sourceName or nil,
             amount = type(e.amount) == "number" and e.amount or 0,
             heal = event:find("_HEAL", 1, true) ~= nil,

@@ -191,7 +191,7 @@ function View.Draw(v, cfg, data, secret, pull, top, mob, mobUnit, geo, snap)
         else v.yours:SetFormattedText("%d%%", math.floor((mine.scaled or 0) + 0.5)) end
         local level = mobUnit and DUI.Threat.Level("player", mobUnit) or (not secret and View.LevelOf(mine.scaled))
         local ink = level and Style.INK[LEVEL_INK[level]] or Style.INK.VALUE
-        v.yours:SetTextColor(ink[1], ink[2], ink[3])
+        DUI.Palette.Paint(v.yours, "SetTextColor", ink, 1)
     else
         v.yours:SetText("")
     end
@@ -212,7 +212,7 @@ function View.Draw(v, cfg, data, secret, pull, top, mob, mobUnit, geo, snap)
                 row.isTank = tank
                 row.icon:SetTexture(ns.Meter.ICON("tank"))
                 local c = Style.INK.LABEL
-                row.icon:SetVertexColor(c[1], c[2], c[3])
+                DUI.Palette.Paint(row.icon, "SetVertexColor", c, 1)
                 row.icon:SetShown(tank)
             end
             if e.me == true then Style.InkText(row.amount, "pop") else Style.InkText(row.amount, "VALUE") end
@@ -240,13 +240,13 @@ function View.Draw(v, cfg, data, secret, pull, top, mob, mobUnit, geo, snap)
     local c = cfg.pullColor or ns.DEFAULTS.threat.pullColor
     if v.lineColor ~= c then
         v.lineColor = c
-        v.line:SetColorTexture(c[1], c[2], c[3], 1)
-        v.notch:SetColorTexture(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(v.line, "SetColorTexture", c, 1)
+        DUI.Palette.Paint(v.notch, "SetColorTexture", c, 1)
         v.glow:SetColorTexture(1, 1, 1, 1)
         if CreateColor and v.glow.SetGradient then
             v.glow:SetGradient("HORIZONTAL", CreateColor(c[1], c[2], c[3], 0), CreateColor(c[1], c[2], c[3], View.GLOW_ALPHA))
         else
-            v.glow:SetVertexColor(c[1], c[2], c[3], View.GLOW_ALPHA)
+            DUI.Palette.Paint(v.glow, "SetVertexColor", c, View.GLOW_ALPHA)
         end
     end
     local x = geo.barLeft + geo.barWidth * math.min(1, pull / top)

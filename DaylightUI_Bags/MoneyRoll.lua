@@ -48,7 +48,7 @@ function MoneyRoll.Step(f)
     f.rollTarget = now
     if now > from and not f.rollColor then
         f.rollColor = { f.money:GetTextColor() }
-        f.money:SetTextColor(MoneyRoll.GAIN[1], MoneyRoll.GAIN[2], MoneyRoll.GAIN[3])
+        DUI.Palette.Paint(f.money, "SetTextColor", MoneyRoll.GAIN, 1)
     end
     DUI.Motion.Tween(key(f), from, now, DUI.Motion.SLOW,
         function(v) print_(f, math.floor(v + 0.5)) end,

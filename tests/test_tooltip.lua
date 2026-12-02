@@ -1143,6 +1143,8 @@ T.test("tooltip: the aura buttons' tooltip (the client's own) gets our backdrop 
         _G.AuraContainerInbound = { SetTooltipBackdrop = function(info) got = info end }
     end)
     T.truthy(got, "styled at load")
+    DaylightUI:Set("Tooltip", "style", "simple")
+    stub.RunTimers()
     T.eq(got.centerColor.r, DaylightUI.Style.BACKGROUND[1], "our background")
     T.eq(got.borderColor.r, DaylightUI.Style.BORDER[1], "our border")
     T.truthy(got.backdropInfo.edgeSize > 0)
@@ -1154,7 +1156,77 @@ T.test("tooltip: the aura buttons' tooltip (the client's own) gets our backdrop 
     DaylightUI:Set("Tooltip", "frameStyle.global", true)
     DaylightUI:Set("general", "borderPx", 10)
     stub.RunTimers()
-    T.eq(got.backdropInfo.edgeSize, DaylightUI.Pixel.Px(UIParent, 3), "the tooltips' 3 pixels")
+    T.eq(got.backdropInfo.insets.left, DaylightUI.Pixel.Px(UIParent, 3), "the tooltips' 3 pixels")
+    _G.AuraContainerInbound = nil
+end)
+
+-- A player saw the aura tooltip (buff bar, unit frame and personal display icons)
+-- as a box with square corners in every tooltip style, beside the round-cornered
+-- Simple tooltips and the Rich card's banded frame.
+T.test("tooltip: the aura tooltip wears the frame of the style in use: round corners, Rich's band", function()
+    local got
+    login(function()
+        _G.CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+        _G.AuraContainerInbound = { SetTooltipBackdrop = function(info) got = info end }
+    end)
+    local Style, px = DaylightUI.Style, function(n) return DaylightUI.Pixel.Px(UIParent, n) end
+    local function file() return (got.backdropInfo.edgeFile or ""):match("(tipedge%-[%w%-]+)%.png$") end
+    local function near(a, b) return math.abs(a - b) < 1e-6 end
+    -- Simple: 3 px border, General's 6 px corner: the curve is the edge piece,
+    -- the border half of it, and the background starts inside the border.
+    DaylightUI:Set("Tooltip", "style", "simple")
+    stub.RunTimers()
+    T.eq(file(), "tipedge-ring-50", "Simple: a rounded edge file, not a plain square")
+    T.truthy(near(got.backdropInfo.edgeSize, px(6)), "the edge piece is the corner's curve")
+    T.truthy(near(got.backdropInfo.insets.top, px(3)), "background inside the 3 px border")
+    T.eq(got.borderColor.r, Style.BORDER[1])
+    -- Very simple: 1 px, its curve held to 3.4 px as the shell holds it.
+    DaylightUI:Set("Tooltip", "style", "verysimple")
+    stub.RunTimers()
+    T.eq(file(), "tipedge-ring-30", "Very simple: round too")
+    T.truthy(near(got.backdropInfo.edgeSize, px(3.4)))
+    T.truthy(near(got.backdropInfo.insets.left, px(1)))
+    -- Rich: the card's square heavy frame, as thick as the look's border, the
+    -- edge tinted by the band (its lines are baked black).
+    DaylightUI:Set("Tooltip", "style", "rich")
+    stub.RunTimers()
+    local look = Style.LookOf("Tooltip")
+    T.eq(file(), "tipedge-heavy-" .. look.borderPx, "Rich: the card's banded frame")
+    T.truthy(near(got.backdropInfo.edgeSize, px(look.borderPx)))
+    local _, band = Style.RestColorsOf(look, true)
+    T.eq(got.borderColor.r, band[1], "tinted by the band")
+    T.eq(got.centerColor.a, stub.tooltip.Tooltip.BackAlpha("rich"), "the card's opacity")
+    -- A square corner setting stays square.
+    DaylightUI:Set("Tooltip", "style", "simple")
+    DaylightUI:Set("general", "cornerPx", 0)
+    stub.RunTimers()
+    T.isnil(file(), "no curve: the plain square")
+    -- A border thicker than its curve: solid, only the outer corner rounded.
+    DaylightUI:Set("general", "cornerPx", 6)
+    DaylightUI:Set("Tooltip", "frameStyle.global", false)
+    DaylightUI:Set("Tooltip", "frameStyle.borderPx", 12)
+    stub.RunTimers()
+    T.eq(file(), "tipedge-cap-50")
+    T.truthy(near(got.backdropInfo.edgeSize, px(12)))
+    -- Every file it can ask for is there.
+    local Tip = stub.tooltip.Tooltip
+    local seen = {}
+    for _, style in ipairs({ "simple", "verysimple", "rich" }) do
+        for T_ = 1, 16 do
+            for R = 0, 20 do
+                DaylightUI:Set("Tooltip", "frameStyle.borderPx", T_)
+                DaylightUI:Set("Tooltip", "frameStyle.cornerPx", R)
+                local f = Tip.AuraEdge(style)
+                local name = f:match("(tipedge%-[%w%-]+)%.png$")
+                if name and not seen[name] then
+                    seen[name] = true
+                    local fh = io.open("Media/" .. name .. ".png", "rb")
+                    T.truthy(fh, name .. " exists")
+                    if fh then fh:close() end
+                end
+            end
+        end
+    end
     _G.AuraContainerInbound = nil
 end)
 

@@ -2710,3 +2710,42 @@ T.test("npc shop speed: every tile shares one set of callbacks, and a click stil
     local buys = NW.Calls("BuyMerchantItem")
     T.eq(buys[#buys][1], again[2].spec.shopItem.index, "the clicked tile's own item")
 end)
+
+-- An inn's "Make this inn your home" (and a talent reset, a pet's untrain) ends
+-- in the game's own confirm box: the server closes the gossip and sends
+-- CONFIRM_BINDER, and the box hides itself the moment the NPC interaction is no
+-- longer valid (GameDialogDefs.lua, its OnUpdate). Whatever order the two come
+-- in, Daylight UI's window must never end the talk itself under that box.
+T.test("npc: a bind at the inn leaves the talk to the game's confirm box", function()
+    for _, order in ipairs({ "closed-then-confirm", "confirm-then-closed", "closed-not-continuing" }) do
+        local N = load()
+        NW.Gossip(GOSSIP)
+        frame(); settle()
+        N.rows[2]:Click()                -- Make this inn your home.
+        T.deq(NW.Calls("SelectOptionByIndex"), { { 0 } }, order)
+        local before = #NW.Calls("CloseGossip")
+        if order == "closed-then-confirm" then
+            NW.CloseGossip(true); stub.FireEvent("CONFIRM_BINDER", "Goldshire")
+        elseif order == "confirm-then-closed" then
+            stub.FireEvent("CONFIRM_BINDER", "Goldshire"); NW.CloseGossip(true)
+        else
+            NW.CloseGossip(false); stub.FireEvent("CONFIRM_BINDER", "Goldshire")
+        end
+        frame(60)
+        T.eq(#NW.Calls("CloseGossip") - before, 0, order .. ": the server closed the gossip, nothing closes it again")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+end)
+
+-- A gossip option that asks first (GOSSIP_CONFIRM) keeps the gossip open under
+-- the game's box: the window stays, and nothing ends the talk.
+T.test("npc: an option that asks first keeps the talk open under the game's box", function()
+    local N = load()
+    NW.Gossip(GOSSIP)
+    frame(); settle()
+    N.rows[2]:Click()
+    stub.FireEvent("GOSSIP_CONFIRM", 1, "Are you sure?", 0)
+    frame(60)
+    T.eq(#NW.Calls("CloseGossip"), 0)
+    T.eq(DaylightUI.Win.IsOpen(N.frame), true, "the talk is still open")
+end)

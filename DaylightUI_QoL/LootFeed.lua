@@ -437,7 +437,7 @@ end
 local function fill(row)
     local e = row.entry
     local c = qualityColor(e)
-    row.edge:SetVertexColor(c[1], c[2], c[3], 1)
+    DUI.Palette.Paint(row.edge, "SetVertexColor", c, 1)
     if e.money then
         row.icon:SetTexture(Feed.CoinIcon(e.money))
         row.name:SetText("+ " .. DUI.MoneyString(e.money))
@@ -455,7 +455,7 @@ local function fill(row)
         if db("lootFeedNameColor") == "white" then
             Style.InkText(row.name, "VALUE")
         else
-            row.name:SetTextColor(c[1], c[2], c[3], 1)
+            DUI.Palette.Paint(row.name, "SetTextColor", c, 1)
         end
         row.count:SetText(e.count > 1 and ("x" .. e.count) or "")
         Style.InkText(row.count, "pop")
@@ -485,7 +485,7 @@ local function fill(row)
     row.count:ClearAllPoints()
     row.count:SetPoint("LEFT", row.name, "RIGHT", 4, 0)
     row:SetWidth(math.floor(left + Feed.ICON + 2 + 8 + nameW + countW + Feed.PAD + far + 0.5))
-    Style.LayoutSlant(row)
+    Style.RelaySlant(row)
 end
 
 local function shine(row)
@@ -514,7 +514,7 @@ local function epic(row)
     local e = row.entry
     if not (Motion.On() and e and not e.money and not e.skill and (e.quality or 0) >= Feed.EPIC) then return end
     local c = qualityColor(e)
-    row.burst:SetVertexColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(row.burst, "SetVertexColor", c, 1)
     row.burst:Show()
     Motion.Tween(row.burst, 0, 1, Motion.SLOW, function(p)
         local w = Feed.BURST_FROM + (Feed.BURST_TO - Feed.BURST_FROM) * p

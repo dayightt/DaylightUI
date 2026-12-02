@@ -305,6 +305,58 @@ T.test("info panel: Below, a meter window dropped under the panel joins the colu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A docked window's spot is set in its own units, so at a UI size other than
+-- 100% its gap and the fold tab's room grow and shrink with it. The quest list
+-- must go by where the window really is: worked out in plain screen units it
+-- crept up onto the window (and over it at a larger size).
+T.test("info panel: Below, at another UI size the quest tracker still keeps its gap under a docked window", function()
+    local DUI = login()
+    local ns = stub.infopanel
+    local P, MF, Tr = ns.Panel, ns.MeterFrame, ns.Tracker
+    DUI.questsOwnTracker = true
+    DUI.QuestItemsShown = function() return false end
+    local TOP, RIGHT = 1000, 1900
+    function P.holder:GetTop() return TOP end
+    function P.holder:GetBottom() return TOP - self:GetHeight() end
+    function P.holder:GetRight() return RIGHT end
+    function P.holder:GetLeft() return RIGHT - self:GetWidth() end
+    function P.panel:GetRight() return RIGHT end
+    function P.panel:GetBottom() return TOP - P.holder:GetHeight() end
+    local function y() return select(5, Tr.anchor:GetPoint(1)) end
+    local function glide() local d = DUI.Motion.Driver(); if d then stub.RunOnUpdate(d, 1) end end
+    DUI:Set("InfoPanel", "map.meterSide", "below")
+    settle()
+    local one = ns.Windows.Add("damage")
+    local two = ns.Windows.Add("healing")
+    stub.RunTimers()
+    for _, size in ipairs({ 1.5, 0.8 }) do
+        DUI:Set("general", "scale", size)
+        stub.RunTimers()
+        settle()
+        ns.RefreshMeters(ns.module)
+        Tr.Apply(DUI:Get("InfoPanel", "tracker"))
+        stub.RunTimers()
+        glide()
+        local ui = UIParent:GetEffectiveScale()
+        local s = P.holder:GetEffectiveScale() / ui
+        T.near(s, size, 0.001, size .. ": the panel takes the size")
+        -- Where each window really is, in screen units: its offset is in its own.
+        local f1, f2 = MF.hosts[one].frame, MF.hosts[two].frame
+        local r1, r2 = f1:GetEffectiveScale() / ui, f2:GetEffectiveScale() / ui
+        local p1, p2 = { f1:GetPoint(1) }, { f2:GetPoint(1) }
+        T.eq(p1[2], P.holder); T.eq(p2[2], f1, "the second hangs from the first")
+        local top1 = P.panel:GetBottom() * s + p1[5] * r1
+        local bottom1 = top1 - f1:GetHeight() * r1
+        local bottom2 = bottom1 + p2[5] * r2 - f2:GetHeight() * r2
+        T.truthy(top1 <= P.panel:GetBottom() * s - P.tabBelow * s + 0.01, size .. ": the first window clears the fold tab")
+        T.near(y(), bottom2 - P.GAP, 0.01, size .. ": the tracker a gap under the last window")
+        T.near(MF.DockedHeight(true) + P.tabBelow * s, P.panel:GetBottom() * s - bottom2, 0.01,
+            size .. ": the docked windows' reach is where they really end")
+    end
+    DUI.QuestItemsShown = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("info panel: Below, the quest tracker glides down with the meter and the docked windows, never in a fight", function()
     local DUI = login()
     local ns = stub.infopanel

@@ -1111,6 +1111,57 @@ T.test("quests tracker: Reset puts it under the panel, not where the game's trac
     T.eq(y, 700 - P.GAP)
 end)
 
+-- A player's report: with the meter under the minimap and a meter window
+-- docked under it, the quest list's box sat flush on the window, with no gap.
+-- The box reaches above the list's top (room for the header's buttons), so the
+-- list hangs that much lower: the box keeps the panel's gap under the fold tab
+-- and under each docked window.
+T.test("quests tracker: with its box on, the box keeps clear of the fold tab and a docked meter window", function()
+    load({ quests = { STEW } }, { login = false, infopanel = true, before = QW.panelWorld })
+    stub.FireEvent("PLAYER_LOGIN")
+    stub.RunTimers()
+    local DUI, ns = DaylightUI, stub.infopanel
+    local P, IT, MF, Q = ns.Panel, ns.Tracker, ns.MeterFrame, stub.quests.Tracker
+    local TOP, RIGHT = 1000, 1900
+    function P.holder:GetTop() return TOP end
+    function P.holder:GetBottom() return TOP - self:GetHeight() end
+    function P.holder:GetRight() return RIGHT end
+    function P.holder:GetLeft() return RIGHT - self:GetWidth() end
+    function P.panel:GetRight() return RIGHT end
+    function P.panel:GetBottom() return TOP - P.holder:GetHeight() end
+    local function settle()
+        for _ = 1, 4 do
+            stub.RunTimers()
+            local d = DUI.Motion.Driver(); if d then stub.RunOnUpdate(d, 1) end
+        end
+    end
+    DUI:Set("InfoPanel", "map.meterSide", "below")
+    DUI:Set("Quests", "box", true)
+    settle()
+    IT.Apply(DUI:Get("InfoPanel", "tracker"))
+    settle()
+    T.eq(select(2, DaylightUIQuestTracker:GetPoint(1)), DaylightUITrackerAnchor, "the list hangs from the anchor")
+    -- The box's top edge (scale 1): the anchor, then the box's own offset over the list.
+    local function boxTop() return select(5, IT.anchor:GetPoint(1)) + select(5, Q.box:GetPoint(1)) end
+    T.truthy(select(5, Q.box:GetPoint(1)) > 0, "the box reaches above the list's top")
+    local tabBottom = P.panel:GetBottom() - P.tabBelow
+    T.truthy(P.tabBelow > 0, "the fold tab hangs under the panel")
+    T.near(boxTop(), tabBottom - P.GAP, 0.01, "the box's top a gap under the fold tab")
+    -- A meter window docked under the panel: the box goes a gap under it.
+    local id = ns.Windows.Add("damage")
+    settle()
+    local f = MF.hosts[id].frame
+    local p = { f:GetPoint(1) }
+    T.eq(p[2], P.holder, "the window docks under the panel")
+    local winBottom = P.panel:GetBottom() + p[5] - f:GetHeight()
+    T.near(boxTop(), winBottom - P.GAP, 0.01, "the box's top a gap under the window")
+    -- Without the box the list's own top keeps that gap.
+    DUI:Set("Quests", "box", false)
+    settle()
+    T.near(select(5, IT.anchor:GetPoint(1)), winBottom - P.GAP, 0.01, "no box: the list a gap under the window")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("quests tracker: a spot carried over from under the panel follows the data texts' strip", function()
     load({ quests = {} }, { login = false, infopanel = true, before = QW.panelWorld })
     local P, IT = stub.infopanel.Panel, stub.infopanel.Tracker

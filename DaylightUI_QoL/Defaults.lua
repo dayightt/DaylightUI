@@ -187,5 +187,6 @@ ns.DEFAULTS = {
     campfireAll = true,     -- the campfire fades every Daylight UI area (buffs, info panel, quests, chat...), not just bars and unit frames
     campfireRest = 10,      -- minutes after the flare before a new Welcoming Campfire fades the UI again (0 = every minute)
     campfireChat = true,    -- the campfire floats the chat: panel and tabs away, the lines stay (Chat.FloatWanted)
+    lastLight = true,       -- dying dims the screen to a warm pool of light, coming back opens it (LastLight.lua)
     sleepingBag = false,    -- resting in a sleeping bag shows the time until Well-Rested is full (Campfire.lua)
 }

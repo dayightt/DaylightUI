@@ -23,6 +23,7 @@ Cast.TEXT = 0.7 -- spell and time text, as a fraction of the bar's height
 Cast.ICON_GAP = 2 -- gap between the spell icon and the bar
 Cast.TIME_EVERY = 0.05 -- seconds between time text updates (it shows tenths)
 Cast.INTERRUPTED = { 0.85, 0.22, 0.2 }
+DUI.Palette.Role("plates.interrupted", Cast.INTERRUPTED)   -- a theme can replace it (Palette.lua)
 Cast.FLASH = 0.85 -- peak brightness of the interrupt's white flash on the fill
 Cast.INTERRUPTED_FOR = 0.5 -- seconds the "Interrupted" bar stays
 
@@ -501,7 +502,7 @@ function Cast.Interrupted(p)
         local fill = c.bar:GetStatusBarTexture()
         Style.SetBarGradient(c.bar, false)
         if fill.SetGradient then fill:SetGradient("HORIZONTAL", WHITE, WHITE) end
-        fill:SetVertexColor(col[1], col[2], col[3], 1)
+        DUI.Palette.Paint(fill, "SetVertexColor", col, 1)
         Style.NoteFillRGB(fill, col[1], col[2], col[3])
     end
     c.text:SetText(INTERRUPTED or "Interrupted")

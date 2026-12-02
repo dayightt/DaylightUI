@@ -32,6 +32,9 @@ Slots.AMBER = { 1, 0.69, 0.25 }
 Slots.RED = { 1, 0.35, 0.35 }
 Slots.RING = { 1, 1, 1, 0.35 }               -- hover
 Slots.GLOW = { 1, 1, 1, 0.22 }               -- held item fits this slot
+for _, k in ipairs({ "EMPTY_EDGE", "EMPTY_TINT", "AMBER", "RED", "RING", "GLOW" }) do
+    DUI.Palette.Role("slot." .. k:lower(), Slots[k])   -- a theme can replace them (Palette.lua)
+end
 Slots.SWAP_GLOW = { size = 0.7, thick = 0.08 }   -- the lights round a slot an equipment set will change
 Slots.HOLD_DIM = 0.55                         -- other slots while holding an item
 Slots.SOFT = 0.25                             -- how much to soften quality colors on names
@@ -59,7 +62,7 @@ local function square(parent, layer, sub, inset, rgba)
     t:SetTexture(Slots.WHITE)
     t:SetPoint("TOPLEFT", -inset, inset)
     t:SetPoint("BOTTOMRIGHT", inset, -inset)
-    t:SetVertexColor(rgba[1], rgba[2], rgba[3], rgba[4] or 1)
+    DUI.Palette.Paint(t, "SetVertexColor", rgba, rgba[4] or 1)
     return t
 end
 
@@ -93,7 +96,7 @@ local function band(icon, sub, from, to, rgba)
     strip("BOTTOMLEFT", -to, -from, "BOTTOMRIGHT", to, -to)        -- bottom, full width
     strip("TOPLEFT", -to, from, "BOTTOMLEFT", -from, -from)        -- left, between them
     strip("TOPRIGHT", from, from, "BOTTOMRIGHT", to, -from)        -- right, between them
-    o:SetVertexColor(rgba[1], rgba[2], rgba[3], rgba[4])
+    DUI.Palette.Paint(o, "SetVertexColor", rgba)
     return o
 end
 
@@ -124,7 +127,7 @@ function Slots.Edge(icon, px)
     local o = setmetatable({ frame = f, icon = icon, px = px }, Edge)
     o:Fit()
     o.shell = Style.Shell(f, { borderPx = px, noBevel = true, noBackground = true })
-    o:SetVertexColor(Slots.EMPTY_EDGE[1], Slots.EMPTY_EDGE[2], Slots.EMPTY_EDGE[3])
+    DUI.Palette.Paint(o, "SetVertexColor", Slots.EMPTY_EDGE, 1)
     return o
 end
 
@@ -330,11 +333,11 @@ function Slots.Paint(h, e, opts)
     if e.empty then
         local t = Slots.EMPTY_TINT
         h.tex:SetTexture(e.emptyIcon)
-        h.tex:SetVertexColor(t[1], t[2], t[3])
+        DUI.Palette.Paint(h.tex, "SetVertexColor", t, 1)
         h.tex:SetAlpha(t[4])
-        h.edge:SetVertexColor(Slots.EMPTY_EDGE[1], Slots.EMPTY_EDGE[2], Slots.EMPTY_EDGE[3], 1)
+        DUI.Palette.Paint(h.edge, "SetVertexColor", Slots.EMPTY_EDGE, 1)
         h.name:SetText(e.label)
-        h.name:SetTextColor(Slots.OFF[1], Slots.OFF[2], Slots.OFF[3])
+        DUI.Palette.Paint(h.name, "SetTextColor", Slots.OFF, 1)
         h.shade:Hide()
     else
         h.shade:Show()
@@ -353,12 +356,12 @@ function Slots.Paint(h, e, opts)
     h.line:SetText(text)
     h.lineFull = text
     local c = (kind == "red" and Slots.RED) or (kind == "amber" and Slots.AMBER) or (e.empty and Slots.OFF) or Slots.DIM
-    h.line:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(h.line, "SetTextColor", c, 1)
     if swapped then arrive(h) end
     h.dot:SetShown(e.wear ~= nil)
     if e.wear then
         local d = e.wear == "broken" and Slots.RED or Slots.AMBER
-        h.dot:SetVertexColor(d[1], d[2], d[3], 1)
+        DUI.Palette.Paint(h.dot, "SetVertexColor", d, 1)
     end
     -- Icons-only mode shows the item level in the corner, or the ammo count.
     local corner = ""

@@ -139,7 +139,7 @@ local function line(window, i)
     if not l then
         l = window.items:CreateTexture(nil, "ARTWORK")
         local c = Layout.LINE
-        l:SetColorTexture(c[1], c[2], c[3], c[4])
+        DUI.Palette.Paint(l, "SetColorTexture", c)
         window.lines[i] = l
     end
     return l
@@ -225,7 +225,7 @@ function Layout.PaintRule(rule, r, g, b)
     if r then
         rule:SetColorTexture(r, g, b, Layout.RULE_ALPHA)
     else
-        rule:SetColorTexture(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(rule, "SetColorTexture", c, 1)
     end
 end
 
@@ -318,7 +318,7 @@ function Layout.PaintHeading(h, folded)
             h.text:SetTextColor(Style.Accent())
         else
             local d = Layout.HEAD_DIM
-            h.text:SetTextColor(d[1], d[2], d[3])
+            DUI.Palette.Paint(h.text, "SetTextColor", d, 1)
         end
     end
     if gr then
@@ -347,7 +347,7 @@ function Layout.PaintHeading(h, folded)
         h.chev:SetVertexColor(Style.Accent())
     else
         local d = Layout.HEAD_DIM
-        h.chev:SetVertexColor(d[1], d[2], d[3])
+        DUI.Palette.Paint(h.chev, "SetVertexColor", d, 1)
     end
     local to = folded and Layout.FOLDED_TURN or 0
     if h.turnKey == h.key and h.turn ~= to and h:IsVisible() then

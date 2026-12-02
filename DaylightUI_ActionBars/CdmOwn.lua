@@ -290,6 +290,36 @@ function Own.SpellOf(id)
     return info and plainNumber(info.spellID)
 end
 
+-- The spell Daylight UI's icon or bar times for a piece: the highest rank you know
+-- of the spell, which is the rank your bars cast, else the spell the game's row
+-- names. The row can name another rank (the one known when the piece was made),
+-- and a rank you don't cast never runs a cooldown. Asked again on every pass, so a
+-- rank trained since takes over. The family of each game row is kept until the
+-- spells or the game's rows change, since every pass asks.
+local familyOf = {}   -- game cooldown id -> CdmCustom family key, or false
+local function forgetFamilies() for k in pairs(familyOf) do familyOf[k] = nil end end
+DUI.RegisterEvent("SPELLS_CHANGED", forgetFamilies)
+for _, e in ipairs(ns.CdmData.INFO_EVENTS) do DUI.RegisterEvent(e, forgetFamilies) end
+function Own.TimedSpell(id)
+    local C = ns.CdmCustom
+    local sid = Own.SpellOf(id)
+    if not C or C.Is(id) or not sid then return sid end
+    local key = familyOf[id]
+    if key == nil then
+        key = C.KeyOfSpell(sid)
+        if not key then
+            local info = infoOf(id)
+            local linked = info and info.linkedSpellIDs
+            for _, s in ipairs(type(linked) == "table" and linked or {}) do
+                key = plainNumber(s) and C.KeyOfSpell(s)
+                if key then break end
+            end
+        end
+        familyOf[id] = key or false
+    end
+    return key and C.Learned(key) or sid
+end
+
 -- A cooldown with a buff or debuff the game's icon doesn't show. Either the game
 -- says it has an aura but flags it HideAura (Mortal Strike), or it says none, links
 -- none, and Daylight UI's spell list (CdmSpells) knows one (Charge's stun). It can
@@ -720,9 +750,13 @@ function Own.Acquire(id, parent)
         f:SetParent(parent)
     end
     -- The game may not have the spell's info yet at login, so keep asking until it
-    -- does. With no spell (a trinket slot, a potion) use the item's icon.
-    if not f.cooldownInfo.spellID then
-        f.cooldownInfo.spellID = Own.SpellOf(id)
+    -- does. With no spell (a trinket slot, a potion) use the item's icon. A rank
+    -- trained since takes over (an element piece follows its slot instead).
+    local C = ns.CdmCustom
+    local sid = Own.TimedSpell(id)
+    local element = C ~= nil and C.Element(id) ~= nil
+    if not f.cooldownInfo.spellID or (sid and sid ~= f.cooldownInfo.spellID and not element) then
+        f.cooldownInfo.spellID = sid
         local _, tex = Own.Look(id)
         if type(tex) ~= "nil" then f.Icon:SetTexture(tex) end
     end
@@ -777,7 +811,7 @@ function Own.Placeholder(id, parent, kind, bright)
                 heavyMinPx = ns.Cooldowns and ns.Cooldowns.BAR_HEAVY_MIN })
             f.Text = f.Bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             f.Text:SetPoint("LEFT", f.Bar, "LEFT", 4, 0)
-            f.Text:SetTextColor(DUI.Style.INK.OFF[1], DUI.Style.INK.OFF[2], DUI.Style.INK.OFF[3])
+            DUI.Palette.Paint(f.Text, "SetTextColor", DUI.Style.INK.OFF, 1)
         end
         if kind == "bar" then
             f.Icon:SetAlpha(0)

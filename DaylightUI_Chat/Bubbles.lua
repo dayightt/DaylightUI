@@ -168,7 +168,7 @@ local function paint(f)
         r, g, b = Style.AccentAt(Bubbles.TAIL_AT)
     end
     local bg = Style.BACKGROUND
-    f.tail.tex:SetVertexColor(bg[1], bg[2], bg[3], f.look.bgAlpha)
+    DUI.Palette.Paint(f.tail.tex, "SetVertexColor", bg, f.look.bgAlpha)
     -- With the line taken away, the tail's edges are the bubble's own hairline.
     if not f.band:IsShown() then
         local c = f.look.borderColor

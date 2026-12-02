@@ -173,9 +173,9 @@ local function paintSmall(pvpColor)
     if db("zoneTitleSubColor") == "name" then c = f.nameRGB end
     if db("zoneTitleSubColor") == "accent" then c = { Style.Accent() } end
     c = c or Style.INK.LABEL
-    f.sub:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(f.sub, "SetTextColor", c, 1)
     local p = colorOf("zoneTitlePvPColor", f.pvpColor) or WARM
-    f.pvp:SetTextColor(p[1], p[2], p[3])
+    DUI.Palette.Paint(f.pvp, "SetTextColor", p, 1)
 end
 
 -- Paints the name in the accent (letter by letter along a gradient accent) or
@@ -188,7 +188,7 @@ local function paint(zone, pvpColor)
     local c = colorOf("zoneTitleColor", pvpColor)
     if c then
         f.name:SetText(zone)
-        f.name:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(f.name, "SetTextColor", c, 1)
         na, nm, nb = c, c, c
     else
         Style.PaintAccentText(f.name, zone)
@@ -203,8 +203,8 @@ local function paint(zone, pvpColor)
     end
     f.left:SetGradient("HORIZONTAL", CreateColor(a[1], a[2], a[3], 0), CreateColor(m[1], m[2], m[3], 1))
     f.right:SetGradient("HORIZONTAL", CreateColor(m[1], m[2], m[3], 1), CreateColor(b[1], b[2], b[3], 0))
-    f.haze:SetVertexColor(m[1], m[2], m[3])
-    f.gem:SetVertexColor(m[1], m[2], m[3])
+    DUI.Palette.Paint(f.haze, "SetVertexColor", m, 1)
+    DUI.Palette.Paint(f.gem, "SetVertexColor", m, 1)
     -- The light is the middle's color lifted most of the way to white.
     f.shineColor = { m[1] + (1 - m[1]) * 0.6, m[2] + (1 - m[2]) * 0.6, m[3] + (1 - m[3]) * 0.6 }
 end
@@ -294,6 +294,7 @@ end
 local function busy()
     if ns.LevelUp and ns.LevelUp.Showing() then return true end
     if ns.RepBanner and ns.RepBanner.Showing() then return true end
+    if ns.LastLight and ns.LastLight.Showing() then return true end
     if ns.Flight and ns.Flight.Welcoming() then return true end
     local m = _G.EventToastManagerFrame
     return type(m) == "table" and type(m.IsCurrentlyToasting) == "function" and m:IsShown()

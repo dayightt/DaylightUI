@@ -288,7 +288,7 @@ local function paintTab()
         tab.crown:SetVertexColor(Style.Accent())
     else
         local c = Style.INK.LABEL
-        tab.crown:SetVertexColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(tab.crown, "SetVertexColor", c, 1)
     end
 end
 
@@ -505,14 +505,14 @@ local function beacon(b, icon)
     local beam = b:CreateTexture(nil, "ARTWORK", nil, -2)
     beam:SetTexture(Leader.BEAM)
     beam:SetBlendMode("ADD")
-    beam:SetVertexColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(beam, "SetVertexColor", c, 1)
     beam:SetAlpha(Leader.BEAM_ALPHA)
     beam:SetSize(Leader.BEAM_W, room)
     beam:SetPoint("BOTTOM", b, "BOTTOM", 0, T)
     local pool = b:CreateTexture(nil, "ARTWORK", nil, -1)
     pool:SetTexture(Leader.POOL)
     pool:SetBlendMode("ADD")
-    pool:SetVertexColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(pool, "SetVertexColor", c, 1)
     pool:SetAlpha(Leader.POOL_ALPHA)
     pool:SetSize(room + 2 * T, Leader.POOL_H)
     pool:SetPoint("BOTTOM", b, "BOTTOM", 0, T)

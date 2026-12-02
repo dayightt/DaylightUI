@@ -96,6 +96,11 @@ CT.SCHOOLS = {
     [32] = { 0.72, 0.56, 0.95 },-- shadow
     [64] = { 0.95, 0.6, 0.9 },  -- arcane
 }
+-- By name, so a theme can replace them (Palette.lua).
+do
+    local names = { [2] = "holy", [4] = "fire", [8] = "nature", [16] = "frost", [32] = "shadow", [64] = "arcane" }
+    for bit, name in pairs(names) do DUI.Palette.Role("school." .. name, CT.SCHOOLS[bit]) end
+end
 
 function CT.SchoolColor(mask)
     for _, bit_ in ipairs(CT.SCHOOL_ORDER) do

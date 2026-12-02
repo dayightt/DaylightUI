@@ -46,6 +46,7 @@ Widgets.TIME_COLOR = Style.INK.VALUE
 Widgets.COUNT_SIZE = 10
 Widgets.SOON = 60 -- under a minute the time turns warm
 Widgets.SOON_COLOR = { 1, 0.82, 0.3 }
+DUI.Palette.Role("buffs.soon", Widgets.SOON_COLOR)   -- a theme can replace it (Palette.lua)
 -- Where the time sits (settings.timePos): centered on the top edge, in the
 -- middle, or on the bottom edge.
 Widgets.TIME_SPOTS = { top = "TOP", middle = "CENTER", bottom = "BOTTOM" }
@@ -213,7 +214,7 @@ function Widgets.Dress(btn)
     btn.Duration = btn:CreateFontString(nil, "OVERLAY")
     btn.Duration:SetJustifyH("CENTER")
     local c = Widgets.TIME_COLOR
-    btn.Duration:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(btn.Duration, "SetTextColor", c, 1)
     btn.Count = btn:CreateFontString(nil, "OVERLAY")
     btn.Count:SetJustifyH("RIGHT")
     Widgets.Font(btn.Duration, 9)
@@ -300,7 +301,7 @@ function Widgets.PaintButtonEdge(btn, id)
             t = low and near or (1 - near)
         end
         local col = at(t)
-        c:SetVertexColor(col[1], col[2], col[3], 1)
+        DUI.Palette.Paint(c, "SetVertexColor", col, 1)
     end
 end
 
@@ -331,7 +332,7 @@ function IconButtonMixin:SetTimeLeft(seconds, timed)
     seconds = seconds or 0
     self.Duration:SetText(BL.FormatTime(seconds))
     local c = (seconds < Widgets.SOON) and Widgets.SOON_COLOR or Widgets.TIME_COLOR
-    self.Duration:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(self.Duration, "SetTextColor", c, 1)
 end
 
 function IconButtonMixin:SetCount(n)

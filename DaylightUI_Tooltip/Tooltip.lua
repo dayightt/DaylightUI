@@ -952,6 +952,7 @@ end
 -- already present (the game's own item level, or the same data twice in one
 -- tooltip) aren't added again.
 Tip.LEVEL_COLOR = { 0.95, 0.82, 0.45 } -- soft gold, like the game's own item level line
+DUI.Palette.Role("tooltip.level", Tip.LEVEL_COLOR)   -- a theme can replace it (Palette.lua)
 Tip.ID_VALUE = DUI.Style.INK.LABEL -- number in warm tan
 Tip.ITEM_ID = L["Item ID"]
 Tip.SPELL_KINDS = { "Spell", "UnitAura" } -- data kinds whose id is a spell id
@@ -1068,6 +1069,11 @@ Tip.SCHOOL_COLORS = {
     Holy   = { 1.00, 0.90, 0.52 },
 }
 local MELEE, CASTER, DEFENSE = { 0.94, 0.48, 0.42 }, { 0.80, 0.62, 1.00 }, { 0.70, 0.80, 0.92 }
+-- By name, so a theme can replace them (Palette.lua).
+for k, c in pairs(Tip.SCHOOL_COLORS) do DUI.Palette.Role("tooltip.school." .. k:lower(), c) end
+DUI.Palette.Role("tooltip.melee", MELEE)
+DUI.Palette.Role("tooltip.caster", CASTER)
+DUI.Palette.Role("tooltip.defense", DEFENSE)
 Tip.STAT_COLORS = {
     Strength = MELEE, ["Attack Power"] = MELEE, ["Ranged Attack Power"] = MELEE,
     Agility = { 0.96, 0.80, 0.42 }, ["Attack Speed"] = { 0.96, 0.80, 0.42 },
@@ -1083,6 +1089,7 @@ Tip.STAT_COLORS = {
     Armor = { 0.82, 0.77, 0.68 },
     ["All Resistances"] = { 0.92, 0.86, 0.74 },
 }
+DUI.Palette.Roles("tooltip.stat", Tip.STAT_COLORS)   -- a theme can replace them (Palette.lua)
 
 -- A stat's color by name ("Fire Resistance", "Spell Hit"), or nil.
 function Tip.StatColor(name)
@@ -1314,7 +1321,7 @@ function Tip.ShortenStats(tip)
                 line:SetText(out)
                 if good then
                     local c = Style.INK.GOOD
-                    line:SetTextColor(c[1], c[2], c[3])
+                    DUI.Palette.Paint(line, "SetTextColor", c, 1)
                 end
             end
         end
@@ -1616,7 +1623,7 @@ function Tip.PaintSpell(tip, data)
                     if yellow == nil and descType ~= nil and lineType(dataLines, i) == descType then yellow = true end
                     if yellow == nil then yellow = isSpell and i == lastData end
                 end
-                if yellow then fs:SetTextColor(INK.TEXT[1], INK.TEXT[2], INK.TEXT[3]) end
+                if yellow then DUI.Palette.Paint(fs, "SetTextColor", INK.TEXT, 1) end
             elseif type(text) == "string" and text ~= "" and not text:find("|[cC]") then
                 local r, g, b = fs:GetTextColor()
                 if isSecret(r) then r = nil end
@@ -1624,7 +1631,7 @@ function Tip.PaintSpell(tip, data)
                     -- the description: yellow becomes Daylight UI's text color (like a
                     -- creature's lines), with its numbers colored
                     fs:SetText(numbersOf(text))
-                    fs:SetTextColor(INK.TEXT[1], INK.TEXT[2], INK.TEXT[3])
+                    DUI.Palette.Paint(fs, "SetTextColor", INK.TEXT, 1)
                 elseif isWhite(r, g, b) then
                     local power = text:find("%d") and Tips.PowerIn(text)
                     if power then
@@ -1633,7 +1640,7 @@ function Tip.PaintSpell(tip, data)
                         -- a short line (cast time, range) is a label, a sentence (an aura's) is text
                         fs:SetText(numbersOf(text))
                         local c = #text <= Tip.SHORT_LINE and Tips.LABEL or Tips.TEXT
-                        fs:SetTextColor(c[1], c[2], c[3])
+                        DUI.Palette.Paint(fs, "SetTextColor", c, 1)
                     end
                 end
             end
@@ -2578,23 +2585,70 @@ end
 
 -- The aura buttons' tooltip (buffs, debuffs, target auras) belongs to the client
 -- and no addon can reach it. The client accepts a backdrop for it through
--- AuraContainerInbound, so it gets one as close to Daylight UI's as a plain backdrop
--- gets: Daylight UI's background and border colors and border thickness.
+-- AuraContainerInbound, so the tooltip frame of the style in use is baked into
+-- the backdrop's edge file (tools/make_tip_edges.py): Simple and Very simple
+-- get their rounded corners, Rich its square frame with the band. The colors,
+-- thickness and opacity are the other tooltips' own.
 Tip.WHITE = "Interface\\Buttons\\WHITE8X8"
+Tip.EDGE_ART = DUI.MEDIA .. "tipedge-"
+-- The shell stops the curve growing at 3.4 times the border (Style.LayoutShell).
+Tip.EDGE_MAX_ROUND = 3.4
+Tip.HEAVY_MAX = 16 -- the thickest heavy edge file made (General's slider tops out there)
+
+-- What the aura tooltip's frame is for a style (nil = the one in use): its edge
+-- file, its edge size and border thickness in pixels, and whether it's the heavy
+-- frame (the edge tinted by the band color, its lines baked black).
+function Tip.AuraEdge(style)
+    if style == nil then style = cfg and cfg.style end
+    local look = Style.LookOf(LOOK)
+    if style == "rich" then
+        -- The rich card's shell: square, the look's thickness, heavy when the look is.
+        local T = look.borderPx
+        if type(T) ~= "number" then T = DUI.DB.GENERAL_DEFAULTS.borderPx end
+        T = math.max(0, math.floor(T + 0.5))
+        if look.heavyBorder ~= false and T >= Style.HEAVY_MIN_PX then
+            local n = math.min(T, Tip.HEAVY_MAX)
+            return Tip.EDGE_ART .. "heavy-" .. n .. ".png", n, n, true
+        end
+        return Tip.WHITE, T, T, false
+    end
+    local T = Tip.BorderPx()
+    local R = look.cornerPx
+    if type(R) ~= "number" then R = DUI.DB.GENERAL_DEFAULTS.cornerPx end
+    if T > 0 then R = math.min(R, T * Tip.EDGE_MAX_ROUND) end
+    if R <= 0 or T <= 0 then return Tip.WHITE, T, T, false end
+    if R >= T then
+        -- The curve is the whole edge piece, the border a part of it.
+        local t = math.floor(T / R * 20 + 0.5) * 5
+        t = math.max(30, math.min(100, t))
+        return Tip.EDGE_ART .. "ring-" .. t .. ".png", R, T, false
+    end
+    -- Thicker than its curve: a solid border with its outer corner rounded.
+    local r = math.floor(R / T * 4 + 0.5) * 25
+    if r <= 0 then return Tip.WHITE, T, T, false end
+    if r >= 100 then return Tip.EDGE_ART .. "ring-100.png", T, T, false end
+    return Tip.EDGE_ART .. "cap-" .. r .. ".png", T, T, false
+end
 
 function Tip.StyleAuraTooltip()
     local inbound = _G.AuraContainerInbound
     if type(inbound) ~= "table" or type(inbound.SetTooltipBackdrop) ~= "function" or not CreateColor then return end
     local look = Style.LookOf(LOOK)
-    local edge = DUI.Pixel.Px(UIParent, Tip.BorderPx())
-    local bg, border = Style.BackColor(LOOK), (Style.RestColorsOf(look, false))
+    local style = cfg and cfg.style
+    local file, edgePx, borderPx, heavy = Tip.AuraEdge(style)
+    local edge = DUI.Pixel.Px(UIParent, edgePx)
+    -- The background starts inside the border, as a shell's does.
+    local inset = DUI.Pixel.Px(UIParent, borderPx)
+    local bg = Style.BackColor(LOOK)
+    local border, band = Style.RestColorsOf(look, heavy)
+    local tint = heavy and band or border
     DUI.SafeCall(inbound.SetTooltipBackdrop, {
         backdropInfo = {
-            bgFile = Tip.WHITE, edgeFile = Tip.WHITE, edgeSize = edge,
-            insets = { left = 0, right = 0, top = 0, bottom = 0 },
+            bgFile = Tip.WHITE, edgeFile = file, edgeSize = edge,
+            insets = { left = inset, right = inset, top = inset, bottom = inset },
         },
-        centerColor = CreateColor(bg[1], bg[2], bg[3], backAlpha()),
-        borderColor = CreateColor(border[1], border[2], border[3], look.borderAlpha),
+        centerColor = CreateColor(bg[1], bg[2], bg[3], Tip.BackAlpha(style == "rich" and "rich" or nil)),
+        borderColor = CreateColor(tint[1], tint[2], tint[3], look.borderAlpha),
     })
 end
 

@@ -410,12 +410,12 @@ local function nameColor(p, c, u)
         p.name:SetTextColor(unpack(Style.REACTION.hostilePlayer))
     elseif u.party and c.partyName == true then
         local t = c.partyCustom
-        p.name:SetTextColor(t[1], t[2], t[3])
+        DUI.Palette.Paint(p.name, "SetTextColor", t, 1)
     elseif c.nameColor == "white" then
         Style.InkText(p.name, "VALUE")
     elseif c.nameColor == "custom" then
         local t = Plate.CustomNameColor(c, u.class ~= nil, u.otherFaction == true)
-        p.name:SetTextColor(t[1], t[2], t[3])
+        DUI.Palette.Paint(p.name, "SetTextColor", t, 1)
     elseif c.nameColor == "classGradient" then
         p.name:SetTextColor(1, 1, 1) -- the letters carry their own colors
         name = DUI.Gradients.Text(u.key, name)

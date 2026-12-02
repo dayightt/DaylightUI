@@ -40,6 +40,7 @@ List.HI = DUI.Win.Parts.HI         -- hovered row, same as other lists
 List.PICK_ALPHA = 0.2               -- the picked row's wash, in the accent (a stripe is dark, a hover is white)
 List.MARK_W = 3                     -- and the bar down its left edge
 List.INSET = { 0, 0, 0, 0.22 }
+DUI.Palette.Role("character.inset", List.INSET)   -- a theme can replace it (Palette.lua)
 List.WHITE = "Interface\\Buttons\\WHITE8X8"
 
 -- Vertical space for a list or detail pane.
@@ -98,7 +99,7 @@ local function rowFrame(L, i)
     r.stripe:Hide()
     r.hi = r:CreateTexture(nil, "BACKGROUND")
     r.hi:SetAllPoints()
-    r.hi:SetColorTexture(List.HI[1], List.HI[2], List.HI[3], List.HI[4])
+    DUI.Palette.Paint(r.hi, "SetColorTexture", List.HI)
     r.hi:Hide()
     r.pick = r:CreateTexture(nil, "BACKGROUND")   -- the picked row: the accent's wash, as in the other windows' lists
     r.pick:SetTexture(List.WHITE)   -- a texture to tint: without one the wash would not show
@@ -132,7 +133,7 @@ local function rowFrame(L, i)
     -- item.barText: shown on the bar while the row is hovered.
     r.barText = Style.Text(r.bar, List.SMALL, "CENTER")
     r.barText:SetPoint("CENTER", r.bar, "CENTER", 0, 0)
-    r.barText:SetTextColor(List.DIM[1], List.DIM[2], List.DIM[3])
+    DUI.Palette.Paint(r.barText, "SetTextColor", List.DIM, 1)
     r.barText:Hide()
     r:SetScript("OnClick", function(self) List.Click(L, self.item) end)
     -- Only visible rows exist, so the D-pad reaching the last one scrolls the
@@ -367,12 +368,12 @@ function List.Draw(L)
                 r.text:SetPoint("RIGHT", r.right, "LEFT", -8, 0)
                 r.text:SetText(item.text or "")
                 local c = item.color
-                if c then r.text:SetTextColor(c[1], c[2], c[3]) else Style.InkText(r.text, "TEXT") end
+                if c then DUI.Palette.Paint(r.text, "SetTextColor", c, 1) else Style.InkText(r.text, "TEXT") end
                 ns.Colors.Stripe(r.stripe, mark)
             end
             DUI.Win.Parts.Count(r.right, item.right, item.key)   -- a rank or amount of the same row rolls
             local c = item.rightColor or { Style.Pop() }   -- right-hand numbers use the accent
-            r.right:SetTextColor(c[1], c[2], c[3])
+            DUI.Palette.Paint(r.right, "SetTextColor", c, 1)
             local b = item.bar
             r.bar:SetShown(b ~= nil)
             if b then
@@ -389,8 +390,8 @@ function List.Draw(L)
             if sel then
                 local t = item.tint   -- a row may have a color of its own (a statistics category), else the accent
                 if t then
-                    r.pick:SetVertexColor(t[1], t[2], t[3], List.PICK_ALPHA)
-                    r.mark:SetVertexColor(t[1], t[2], t[3], 1)
+                    DUI.Palette.Paint(r.pick, "SetVertexColor", t, List.PICK_ALPHA)
+                    DUI.Palette.Paint(r.mark, "SetVertexColor", t, 1)
                 else
                     Style.PaintAccent(r.pick, List.PICK_ALPHA)
                     local ar, ag, ab = Style.Accent()
@@ -466,7 +467,7 @@ function List.Pane(page)
     local P = CreateFrame("Frame", nil, page)
     P.bg = P:CreateTexture(nil, "BACKGROUND")
     P.bg:SetAllPoints()
-    P.bg:SetColorTexture(List.INSET[1], List.INSET[2], List.INSET[3], List.INSET[4])
+    DUI.Palette.Paint(P.bg, "SetColorTexture", List.INSET)
     local pad = List.PANE_PAD
     P.title = Style.Text(P, List.TITLE, "LEFT")
     P.title:SetPoint("TOPLEFT", P, "TOPLEFT", pad, -pad)
@@ -478,7 +479,7 @@ function List.Pane(page)
     P.bar:SetPoint("RIGHT", P, "RIGHT", -pad, 0)
     P.barText = Style.Text(P, List.SMALL, "LEFT")
     P.barText:SetPoint("TOPLEFT", P.bar, "BOTTOMLEFT", 0, -6)
-    P.barText:SetTextColor(List.DIM[1], List.DIM[2], List.DIM[3])
+    DUI.Palette.Paint(P.barText, "SetTextColor", List.DIM, 1)
     P.body = Style.Text(P, List.TEXT, "LEFT")
     P.body:SetPoint("TOPLEFT", P.barText, "BOTTOMLEFT", 0, -14)
     P.body:SetPoint("RIGHT", P, "RIGHT", -pad, 0)

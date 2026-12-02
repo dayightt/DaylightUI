@@ -252,9 +252,9 @@ function GT.PaintQuestLines(tip, data)
         if fs and kind == kinds.QuestTitle then
             local id, level = GT.QuestByName(text)
             local c = id and DUI.Npc.Data.QuestColor(id, level) or INK.VALUE
-            fs:SetTextColor(c[1], c[2], c[3])
+            DUI.Palette.Paint(fs, "SetTextColor", c, 1)
         elseif fs and kind == kinds.QuestPlayer then
-            fs:SetTextColor(INK.LABEL[1], INK.LABEL[2], INK.LABEL[3])
+            DUI.Palette.Paint(fs, "SetTextColor", INK.LABEL, 1)
         elseif fs then
             local count = text:match("%d+%s*/%s*%d+")
             if count then
@@ -263,7 +263,7 @@ function GT.PaintQuestLines(tip, data)
                 text = text:sub(1, a - 1) .. hex(pop) .. count .. "|r" .. text:sub(b + 1)
                 fs:SetText(text)
             end
-            fs:SetTextColor(INK.TEXT[1], INK.TEXT[2], INK.TEXT[3])
+            DUI.Palette.Paint(fs, "SetTextColor", INK.TEXT, 1)
         end
     end
 end

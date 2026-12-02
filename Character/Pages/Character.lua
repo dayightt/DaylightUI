@@ -140,7 +140,7 @@ local function groupHead(content, group)
     head.text:SetPoint("LEFT", head, "LEFT", 0, 0)
     head.state = Style.Text(head, CharacterPage.GROUP_SIZE, "RIGHT")   -- "+" while folded
     head.state:SetPoint("RIGHT", head, "RIGHT", 0, 0)
-    head.state:SetTextColor(CharacterPage.DIM[1], CharacterPage.DIM[2], CharacterPage.DIM[3])
+    DUI.Palette.Paint(head.state, "SetTextColor", CharacterPage.DIM, 1)
     -- White, so the line's color (ns.Colors.Line) is all its own.
     head.line = head:CreateTexture(nil, "ARTWORK")
     head.line:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -211,7 +211,7 @@ local function statRow(content, pool, i)
     r.label = Style.Text(r, CharacterPage.STAT_SIZE, "LEFT")
     r.label:SetPoint("TOPLEFT", r, "TOPLEFT", inset, 0)
     r.label:SetWordWrap(true)   -- a long name wraps under itself rather than running under its value
-    r.label:SetTextColor(CharacterPage.LABEL[1], CharacterPage.LABEL[2], CharacterPage.LABEL[3])
+    DUI.Palette.Paint(r.label, "SetTextColor", CharacterPage.LABEL, 1)
     r.value = Style.Text(r, CharacterPage.STAT_SIZE, "RIGHT")
     r.value:SetPoint("TOPRIGHT", r, "TOPRIGHT", -inset, 0)
     r.value:SetWordWrap(false)
@@ -232,7 +232,7 @@ function CharacterPage.BuildStats(page, groups)
     pane.list = groups or ns.Stats.GROUPS
     pane.bg = pane:CreateTexture(nil, "BACKGROUND")
     pane.bg:SetAllPoints()
-    pane.bg:SetColorTexture(CharacterPage.INSET[1], CharacterPage.INSET[2], CharacterPage.INSET[3], CharacterPage.INSET[4])
+    DUI.Palette.Paint(pane.bg, "SetColorTexture", CharacterPage.INSET)
     local P = CharacterPage.STATS_PAD
     pane.scroll = CreateFrame("ScrollFrame", nil, pane)
     pane.scroll:SetPoint("TOPLEFT", pane, "TOPLEFT", P, -P)
@@ -348,7 +348,7 @@ function CharacterPage.RefreshStats(page)
                 local c = (row.stale and CharacterPage.STALE) or (row.buff == "up" and CharacterPage.UP)
                     or (row.buff == "down" and CharacterPage.DOWN) or nil
                 c = c or { Style.Pop() }   -- a plain value pops in the accent (read now)
-                r.value:SetTextColor(c[1], c[2], c[3])
+                DUI.Palette.Paint(r.value, "SetTextColor", c, 1)
                 y = y + h
             end
         end
@@ -405,7 +405,7 @@ function CharacterPage.BuildFooter(page)
     CharacterPage.FootLine(foot)
     foot.level = Style.Text(foot, CharacterPage.FOOT_SIZE, "LEFT")
     foot.level:SetPoint("LEFT", foot, "LEFT", 0, 0)
-    foot.level:SetTextColor(D[1], D[2], D[3])
+    DUI.Palette.Paint(foot.level, "SetTextColor", D, 1)
     -- An upgrade: the item level counts up and a soft light runs over it.
     foot.shine = foot:CreateTexture(nil, "OVERLAY")
     foot.shine:SetTexture(DUI.MEDIA .. "glow.png")
@@ -413,10 +413,10 @@ function CharacterPage.BuildFooter(page)
     foot.shine:Hide()
     foot.dura = Style.Text(foot, CharacterPage.FOOT_SIZE, "LEFT")
     foot.dura:SetPoint("LEFT", foot.level, "RIGHT", 24, 0)
-    foot.dura:SetTextColor(D[1], D[2], D[3])
+    DUI.Palette.Paint(foot.dura, "SetTextColor", D, 1)
     foot.ammo = Style.Text(foot, CharacterPage.FOOT_SIZE, "LEFT")   -- how much ammo you carry, beside the durability
     foot.ammo:SetPoint("LEFT", foot.dura, "RIGHT", 24, 0)
-    foot.ammo:SetTextColor(D[1], D[2], D[3])
+    DUI.Palette.Paint(foot.ammo, "SetTextColor", D, 1)
     local sets = DUI.Widgets.Button(foot, L["Equipment sets"], 24)
     sets.FitWidth(124)   -- at least 124, wider when a language's words need it
     sets:SetPoint("RIGHT", foot, "RIGHT", 0, 0)

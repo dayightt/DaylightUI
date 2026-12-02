@@ -152,12 +152,23 @@ function A.SummonFacts(id)
     return own ~= nil and ns.CdmCustom.SummonFacts and ns.CdmCustom.SummonFacts(own) or nil
 end
 
+-- A game row for a passive talent whose buff is another spell (Improved
+-- Stormstrike, CdmOwn.PROC_BUFFS). The row links only the talent's own id, so its
+-- item looks for an aura that never comes and stays dark while the buff is up.
+local function procRow(id)
+    local procs = ns.CdmOwn and ns.CdmOwn.PROC_BUFFS
+    local info = procs and type(id) == "number" and infoOf(id)
+    local base = info and plain(info.spellID)
+    return base ~= nil and procs[base] ~= nil
+end
+
 -- The game's own item can't show this aura: it looks on you and your target only,
--- by the ids its data links (a trap's first rank, never your pet, never a summon),
--- and only for auras you cast, so a group buff or a one-copy debuff from someone
--- else stays dark. CdmRows hands such a spell to Daylight UI's holder whenever its
--- aura is wanted.
+-- by the ids its data links (a trap's first rank, never your pet, never a summon,
+-- never a talent's proc), and only for auras you cast, so a group buff or a
+-- one-copy debuff from someone else stays dark. CdmRows hands such a spell to
+-- Daylight UI's holder whenever its aura is wanted.
 function A.GameBlind(id)
+    if procRow(id) then return true end
     local own, C = ownKey(id), ns.CdmCustom
     return own ~= nil and (C.Trap(own) or C.OnPet(own) or C.SummonFacts(own) ~= nil
         or C.Shared(own) or C.Unique(own) or A.Short(id))
@@ -214,8 +225,10 @@ function A.AnyCaster(id)
 end
 
 -- The game's item never sees this aura at all: a trap's debuff, a buff on your pet,
--- a summoned helper. (A buff others can cast too it does see, only never theirs.)
+-- a summoned helper, a talent's proc. (A buff others can cast too it does see, only
+-- never theirs.)
 function A.Unseen(id)
+    if procRow(id) then return true end
     local own, C = ownKey(id), ns.CdmCustom
     return own ~= nil and (C.Trap(own) or C.OnPet(own) or C.SummonFacts(own) ~= nil) or false
 end
@@ -756,7 +769,7 @@ function A.SetAmount(h, on, text)
             local t = text or h.text
             h.amount.text:SetFont(Style.FONT, t and t.cdSize or Skin.COUNT, Style.Outline())
             local c = t and t.cdColor or Style.INK.VALUE
-            h.amount.text:SetTextColor(c[1], c[2], c[3])
+            DUI.Palette.Paint(h.amount.text, "SetTextColor", c, 1)
         end
     end
     if (h.amountOn or false) == on then
@@ -878,7 +891,7 @@ function placeFace(h)
     local t = h.text
     f.count:SetFont(Style.FONT, t and t.countSize or Skin.COUNT, Style.Outline())
     local cc = t and t.countColor or Skin.COUNT_COLOR
-    f.count:SetTextColor(cc[1], cc[2], cc[3])
+    DUI.Palette.Paint(f.count, "SetTextColor", cc, 1)
     if t then ns.Cooldowns.PlaceCount(f.count, f.icon, t.countSpot) end
     if t then ns.Cooldowns.StyleNumbers(f.cd, t) end
     f.cd:SetDrawSwipe(not h.noSwipe)

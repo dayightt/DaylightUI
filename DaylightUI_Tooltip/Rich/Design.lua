@@ -397,7 +397,7 @@ function Design.New(parent)
                 r:SetPoint("TOPLEFT", p, "TOPLEFT", px - Design.OUT_X, -(y0 - Design.OUT_Y))
                 r:SetSize(inner + 2 * Design.OUT_X, (y1 - y0) + 2 * Design.OUT_Y)
                 r:SetFrameLevel(p.body:GetFrameLevel() + 2)
-                r.blank:SetVertexColor(Style.BACKGROUND[1], Style.BACKGROUND[2], Style.BACKGROUND[3], 1)
+                DUI.Palette.Paint(r.blank, "SetVertexColor", Style.BACKGROUND, 1)
                 r.blank:Hide()
                 r:Show()
                 nowTops[key] = y0

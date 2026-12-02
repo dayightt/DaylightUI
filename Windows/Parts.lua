@@ -35,7 +35,7 @@ local whys = setmetatable({}, { __mode = "k" })   -- why cards, for their accent
 local function paintWhyEdge(c)
     if c.warn then
         local w = Style.INK.WARN
-        c.edge:SetVertexColor(w[1], w[2], w[3], 1)
+        DUI.Palette.Paint(c.edge, "SetVertexColor", w, 1)
     else
         Style.PaintAccent(c.edge, 1)
     end
@@ -48,6 +48,7 @@ local function repaintPops()
 end
 if DUI.On then DUI.On("StyleChanged", repaintPops) end
 Parts.HI = { 1, 1, 1, 0.06 }       -- hovered row
+DUI.Palette.Role("window.rowHover", Parts.HI)   -- a theme can replace it (Palette.lua)
 Parts.PICKED = { 1, 1, 1, 0.08 }
 
 -- Shift-click links the item, Ctrl-click previews it, via the game's
@@ -188,7 +189,7 @@ Parts.WHITE = "Interface\\Buttons\\WHITE8X8"
 local function tex(parent, layer, color)
     local t = parent:CreateTexture(nil, layer)
     t:SetTexture(Parts.WHITE)
-    if color then t:SetVertexColor(color[1], color[2], color[3], color[4] or 1) end
+    if color then DUI.Palette.Paint(t, "SetVertexColor", color, color[4] or 1) end
     return t
 end
 
@@ -471,7 +472,7 @@ function Stack:Text(text, opts)
     Style.SetTextSize(b.text, opts.size or Parts.TEXT)
     b.text:SetSpacing(opts.spacing or 3)
     local c = opts.color or Parts.SAY
-    b.text:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.text, "SetTextColor", c, 1)
     b.text:SetWidth(self:Width())
     b.text:SetText(text or "")
     local h = b.text:GetStringHeight()
@@ -622,7 +623,7 @@ local function paintChevron(b, state)
     end
     local to = state == "open" and 0 or (math.pi / 2)
     local L = Style.INK.LABEL
-    c:SetVertexColor(L[1], L[2], L[3])
+    DUI.Palette.Paint(c, "SetVertexColor", L, 1)
     local M = DUI.Motion
     local from = c:IsShown() and b.chevronAt or nil
     c:Show()
@@ -645,11 +646,11 @@ function Stack:Row(spec)
     b.spec = spec
     b.text:SetText(spec.text or "")
     local c = spec.color or Style.INK.TEXT
-    b.text:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.text, "SetTextColor", c, 1)
     if spec.atlas and b.icon.SetAtlas then b.icon:SetAtlas(spec.atlas)
     else b.icon:SetTexture(spec.icon or nil) end
     local ic = spec.iconColor or { 1, 1, 1 }
-    b.icon:SetVertexColor(ic[1], ic[2], ic[3])
+    DUI.Palette.Paint(b.icon, "SetVertexColor", ic, 1)
     b.icon:SetShown(spec.icon ~= nil or spec.atlas ~= nil)
     local shown = spec.key ~= nil and spec.key ~= ""
     b.key:SetText(spec.key or "")
@@ -785,16 +786,73 @@ local function makeLine(parent)
     return b
 end
 
+-- A round icon (a club's avatar, a person): masked to a circle with a thin dark
+-- ring, uncropped, in place of the square frame.
+Parts.DOT = 8   -- an unread mark on a round icon
+local function roundIcon(b, on)
+    if (b.isRound == true) == on then return end
+    b.isRound = on
+    if on and not b.roundMask then
+        b.roundMask = b:CreateMaskTexture()
+        b.roundMask:SetTexture(Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        b.roundMask:SetAllPoints(b.icon)
+        b.ring = b:CreateTexture(nil, "OVERLAY", nil, 1)
+        b.ring:SetTexture(DUI.MEDIA .. "portrait-rim.png")
+        b.ring:SetPoint("TOPLEFT", b.icon, "TOPLEFT", -1, 1)
+        b.ring:SetPoint("BOTTOMRIGHT", b.icon, "BOTTOMRIGHT", 1, -1)
+        b.ring:SetVertexColor(0, 0, 0, 0.6)
+    end
+    if on then
+        b.icon:AddMaskTexture(b.roundMask)
+        b.icon:SetTexCoord(0, 1, 0, 1)
+    elseif b.roundMask then
+        b.icon:RemoveMaskTexture(b.roundMask)
+        Style.CropIcon(b.icon)
+    end
+    if b.ring then b.ring:SetShown(on) end
+    b.edge:SetAlpha(on and 0 or 1)
+end
+
+-- The unread mark: an accent dot at the round icon's top right, ringed in the
+-- list's own dark so it reads apart from the icon.
+local function dotOf(b)
+    if b.dot then return b.dot end
+    local back = b:CreateTexture(nil, "OVERLAY", nil, 2)
+    back:SetTexture(DUI.MEDIA .. "shape-circle.png")
+    back:SetSize(Parts.DOT + 4, Parts.DOT + 4)
+    back:SetVertexColor(0.106, 0.106, 0.122, 1)
+    local d = b:CreateTexture(nil, "OVERLAY", nil, 3)
+    d:SetTexture(DUI.MEDIA .. "shape-circle.png")
+    d:SetSize(Parts.DOT, Parts.DOT)
+    d:SetPoint("TOPRIGHT", b.icon, "TOPRIGHT", 0, 1)
+    back:SetPoint("CENTER", d, "CENTER", 0, 0)
+    d.back = back
+    b.dot = d
+    return d
+end
+
 -- spec: icon (file or id), text, color, sub, subColor, value, valueColor, subValue
 -- and subValueColor (right of the sub, with the value moved up to the name), dim,
 -- picked, key (as for a Row), onClick(b), onRightClick(b), tooltip(b), leave(b),
 -- link() for item modifier clicks (Parts.ItemClick), location() for an item the
 -- player owns (its ItemLocation: Ctrl then tries on its own look), id.
+-- A card of a side column: h (height, default Parts.LINE), gap (px above, default
+-- 2), small (name small, sub tiny), round (a round icon), dot (true or false: the
+-- unread mark), paint(icon, b) (draws the icon itself, in place of spec.icon).
 function Stack:Line(spec)
     local b = take(self, "line", makeLine)
     b.lineSpec = spec
     b.stackKey = spec.id   -- stable key for Stack:Ease
-    b.icon:SetTexture(spec.icon or nil)
+    roundIcon(b, spec.round == true)
+    if spec.paint then spec.paint(b.icon, b) else b.icon:SetTexture(spec.icon or nil) end
+    if spec.dot ~= nil or b.dot then
+        local d = dotOf(b)
+        d:SetShown(spec.dot == true)
+        d.back:SetShown(spec.dot == true)
+        if spec.dot then Style.PaintAccent(d, 1) end
+    end
+    Style.SetTextSize(b.name, spec.small and Style.SIZE.small or Style.SIZE.body)
+    Style.SetTextSize(b.sub, spec.small and Style.SIZE.tiny or Parts.LINE_SUB)
     local dim = spec.dim == true
     local keyed = spec.key ~= nil and spec.key ~= ""
     b.key:SetText(spec.key or "")
@@ -817,7 +875,8 @@ function Stack:Line(spec)
         b.value:SetPoint("RIGHT", b, "RIGHT", -8, 0)
         b.block:SetPoint("RIGHT", b.value, "LEFT", -10, 0)
     end
-    b.block:SetHeight(pair and (Parts.TEXT + Parts.LINE_GAP + Parts.LINE_SUB) or Parts.TEXT)
+    local nameH = spec.small and Style.SIZE.small or Parts.TEXT
+    b.block:SetHeight(pair and (nameH + Parts.LINE_GAP + (spec.small and Style.SIZE.tiny or Parts.LINE_SUB)) or nameH)
     b.name:ClearAllPoints()
     b.name:SetPoint("TOPLEFT", b.block, "TOPLEFT", 0, 0)
     if stacked then b.name:SetPoint("TOPRIGHT", b.value, "TOPLEFT", -10, 0)
@@ -826,7 +885,7 @@ function Stack:Line(spec)
     Parts.Count(b.subValue, stacked and spec.subValue or "", who)
     b.subValue:SetShown(stacked)
     local svc = spec.subValueColor or Style.INK.LABEL
-    b.subValue:SetTextColor(svc[1], svc[2], svc[3])
+    DUI.Palette.Paint(b.subValue, "SetTextColor", svc, 1)
     -- A list can narrow the sub (Craft's skill-up chance); a reused frame starts
     -- from the block's full width again.
     b.sub:ClearAllPoints()
@@ -835,17 +894,17 @@ function Stack:Line(spec)
     else b.sub:SetPoint("BOTTOMRIGHT", b.block, "BOTTOMRIGHT", 0, 0) end
     local c = spec.color or (dim and Parts.LATER) or Style.INK.VALUE
     b.name:SetText(spec.text or "")
-    b.name:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.name, "SetTextColor", c, 1)
     Parts.Count(b.sub, spec.sub, who)   -- a reagent's "2 / 5" rolls, words are written
     local sc = spec.subColor or Style.INK.LABEL
-    b.sub:SetTextColor(sc[1], sc[2], sc[3])
+    DUI.Palette.Paint(b.sub, "SetTextColor", sc, 1)
     Parts.Count(b.value, spec.value, who)   -- a count of the same line rolls (recipes you can make, unread)
     local vc = spec.valueColor or (dim and Parts.FAINT) or Style.INK.VALUE
-    b.value:SetTextColor(vc[1], vc[2], vc[3])
+    DUI.Palette.Paint(b.value, "SetTextColor", vc, 1)
     Parts.Light(b.hi, not dim and b:IsMouseOver() == true, true)
     b.shine:Hide()
     b:SetAlpha(1)
-    put(self, b, Parts.LINE, 2)
+    put(self, b, spec.h or Parts.LINE, spec.gap or 2)
     -- After it is placed: a pick that moved here travels from where the old one was.
     Parts.PickLine(b, spec.picked == true)
     return b
@@ -1026,7 +1085,7 @@ function Parts.SetItemIcon(b, texture, quality)
     b.icon:SetTexture(texture)
     local r, g, bl = Parts.QualityColor(quality)
     if type(quality) == "number" then b.edge:SetVertexColor(r, g, bl, 1)
-    else b.edge:SetVertexColor(Parts.FAINT[1], Parts.FAINT[2], Parts.FAINT[3], 1) end
+    else DUI.Palette.Paint(b.edge, "SetVertexColor", Parts.FAINT, 1) end
     return r, g, bl
 end
 
@@ -1061,7 +1120,7 @@ local function makeTile(parent)
     b.sub:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -3)
     b.sub:SetPoint("RIGHT", b, "RIGHT", -6, 0)
     b.sub:SetWordWrap(false)
-    b.sub:SetTextColor(Parts.DIM[1], Parts.DIM[2], Parts.DIM[3])
+    DUI.Palette.Paint(b.sub, "SetTextColor", Parts.DIM, 1)
     b.mark = b:CreateTexture(nil, "OVERLAY")
     b.mark:SetSize(Parts.ITEM_MARK, Parts.ITEM_MARK)
     b.mark:SetPoint("RIGHT", b, "RIGHT", -8, 0)
@@ -1126,12 +1185,12 @@ function Stack:Items(items)
         local r, g, bl = Parts.SetItemIcon(b, it.texture, it.quality)
         b.name:SetText(it.name or "")
         local nc = it.nameColor   -- defaults to the quality color
-        if nc then b.name:SetTextColor(nc[1], nc[2], nc[3]) else b.name:SetTextColor(r, g, bl) end
+        if nc then DUI.Palette.Paint(b.name, "SetTextColor", nc, 1) else b.name:SetTextColor(r, g, bl) end
         b.sub:SetText(it.sub or "")
         local sc = it.subColor or Parts.DIM
-        b.sub:SetTextColor(sc[1], sc[2], sc[3])
+        DUI.Palette.Paint(b.sub, "SetTextColor", sc, 1)
         local t = it.tint
-        if t then b.icon:SetVertexColor(t[1], t[2], t[3]) else b.icon:SetVertexColor(1, 1, 1) end
+        if t then DUI.Palette.Paint(b.icon, "SetVertexColor", t, 1) else b.icon:SetVertexColor(1, 1, 1) end
         b.count:SetText((it.count or 0) > 1 and tostring(it.count) or "")
         b.quest:SetShown(it.quest == true)
         Parts.PaintPick(b, it.picked == true)
@@ -1307,13 +1366,10 @@ function Parts.Table(page, opts)
     t.head = DUI.Widgets.ColumnHead(page, opts.head, function(id, desc)
         if opts.onSort then opts.onSort(id, desc) end
     end)
-    t.head:SetPoint("TOPLEFT", page, "TOPLEFT", Parts.EDGE, -(opts.top or 12))
-    t.head:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Parts.EDGE, -(opts.top or 12))
     local view = CreateFrame("Frame", nil, page)
-    view:SetPoint("TOPLEFT", t.head, "BOTTOMLEFT", 0, -2)
-    view:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -Parts.EDGE, opts.bottom or 12)
     view:SetClipsChildren(true)
     t.view = view
+    t:Place(opts.right, opts.bottom)
     t.tip = Parts.ItemTip(function(b)
         if b.data and opts.onEnter then opts.onEnter(b, b.data) end
     end)
@@ -1328,11 +1384,24 @@ function Parts.Table(page, opts)
     return t
 end
 
+-- right: room kept free on the page's right (a card beside the list); bottom: room
+-- under the list (a footer). Either can change later.
+function Table:Place(right, bottom)
+    self.right, self.bottom = right or 0, bottom or 12
+    local page, top = self.page, -(self.opts.top or 12)
+    self.head:ClearAllPoints()
+    self.head:SetPoint("TOPLEFT", page, "TOPLEFT", Parts.EDGE, top)
+    self.head:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Parts.EDGE - self.right, top)
+    self.view:ClearAllPoints()
+    self.view:SetPoint("TOPLEFT", self.head, "BOTTOMLEFT", 0, -2)
+    self.view:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -Parts.EDGE - self.right, self.bottom)
+end
+
 function Table:Width()
     local w = self.view:GetWidth()
     if type(w) ~= "number" or w <= 0 then
         local pw = self.page:GetWidth()
-        w = (type(pw) == "number" and pw or 0) - 2 * Parts.EDGE
+        w = (type(pw) == "number" and pw or 0) - 2 * Parts.EDGE - (self.right or 0)
     end
     w = w + Win.GoalGrowth(self.page)
     if w <= 0 then w = 368 end
@@ -1343,6 +1412,12 @@ function Table:ViewHeight()
     local h = self.view:GetHeight()
     if type(h) ~= "number" or h <= 0 then
         local ph = self.page:GetHeight()
+        -- A page not laid out yet: its window's height under the header, as
+        -- Stack:Width does for the width.
+        if (type(ph) ~= "number" or ph <= 0) and self.page.win then
+            local wh = self.page.win:GetHeight()
+            ph = type(wh) == "number" and wh > 0 and (wh - (Win.HEADER or 0)) or 0
+        end
         h = (type(ph) == "number" and ph or 0) - (self.opts.top or 12) - (self.opts.bottom or 12) - DUI.Widgets.COLUMN_H - 2
     end
     return math.max(0, h)
@@ -1660,6 +1735,7 @@ function Parts.Tone(b, tone)
     b.main = tone == "main"
     if b.SetGlow then b.SetGlow(b.main) end
     local c = (tone == "main" and Parts.YES) or (tone == "no" and Parts.NO) or DUI.Widgets.BUTTON.text
+    b.toneInk = tone and c or nil   -- W.Confirm paints its words back in it
     DUI.Widgets.ButtonInk(b, c)
 end
 

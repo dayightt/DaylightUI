@@ -20,6 +20,7 @@ local Style = DUI.Style
 local WHITE = "Interface\\Buttons\\WHITE8x8"
 Dots.TINT = { 0, 0, 0, 0.45 } -- the veil, a soft darker shade
 Dots.SKULL_COLOR = { 0.92, 0.36, 0.3 } -- warm red, so it never looks like the raid marker's white skull
+DUI.Palette.Role("dots.skull", Dots.SKULL_COLOR)   -- a theme can replace it (Palette.lua)
 Dots.SKULL_BAR = 10000
 -- The dark line where the damage stops. Kept soft so it reads as the end of
 -- the shade rather than a mark on the bar; a hard near-black line looked like
@@ -146,8 +147,7 @@ function Dots.NewSkull(parent, size)
     b:SetValue(0)
     local icon = b:CreateTexture(nil, "OVERLAY")
     icon:SetTexture(DUI.MEDIA .. "kill-skull.png")
-    local c = Dots.SKULL_COLOR
-    icon:SetVertexColor(c[1], c[2], c[3], 1)
+    DUI.Palette.Paint(icon, "SetVertexColor", Dots.SKULL_COLOR, 1)
     icon:SetPoint("RIGHT", b:GetStatusBarTexture(), "RIGHT", 0, 0)
     skull.bar, skull.icon = b, icon
     Dots.SizeSkull(skull, size)

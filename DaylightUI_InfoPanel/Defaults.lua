@@ -61,6 +61,8 @@ ns.DEFAULTS = {
               slant = 0.45, -- how far the bars' angled ends lean, as a share of their height
               -- header is "always" or "hover" (only on mouseover).
               header = "always", headerTotal = false,
+              -- clickThrough: off | combat | always (clicks and the wheel go to the world).
+              clickThrough = "off",
               numbers = "short",   -- short (12.3K) | full (12,345), used everywhere amounts show
               -- false: every damage meter fades with the panel; true: they all
               -- use the fade below, the one inside the panel too.

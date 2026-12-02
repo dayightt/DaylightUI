@@ -149,13 +149,13 @@ local function liteColor(s)
                 e:SetGradient("HORIZONTAL", from, to)
             else
                 local end_ = i == 3 and g1 or g2
-                e:SetVertexColor(end_[1], end_[2], end_[3], a)
+                DUI.Palette.Paint(e, "SetVertexColor", end_, a)
             end
         end
         return
     end
     for _, e in ipairs(s.edges) do
-        e:SetColorTexture(c[1], c[2], c[3], a)
+        DUI.Palette.Paint(e, "SetColorTexture", c, a)
         e:SetVertexColor(1, 1, 1, 1) -- clear any leftover gradient
     end
 end
@@ -182,7 +182,7 @@ local function liteLayout(s)
         s.bg:Hide()
     else
         local b = Style.BACKGROUND
-        s.bg:SetColorTexture(b[1], b[2], b[3], o.bgAlpha or Style.BACKGROUND_ALPHA)
+        DUI.Palette.Paint(s.bg, "SetColorTexture", b, o.bgAlpha or Style.BACKGROUND_ALPHA)
         s.bg:ClearAllPoints()
         s.bg:SetPoint("TOPLEFT", s.host, "TOPLEFT", T, -T)
         s.bg:SetPoint("BOTTOMRIGHT", s.host, "BOTTOMRIGHT", -T, T)
@@ -372,7 +372,7 @@ function Kit.Font(fs, size, color)
         fonted[fs], fontedSize[fs] = file, size
         Style.DressText(fs, size, k == "EditBox" and EDIT or SLOT)
     end
-    if color then fs:SetTextColor(color[1], color[2], color[3]) end
+    if color then DUI.Palette.Paint(fs, "SetTextColor", color, 1) end
 end
 
 -- Puts the Daylight font back on text another addon re-fonts on refresh (RestedXP, the
@@ -435,7 +435,7 @@ function Kit.Light(fs, color)
     local c = color or Kit.TEXT
     local owner = fs.GetParent and fs:GetParent()
     if kind(owner) == "DropdownButton" then colourOnly[fs] = true end
-    fs:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(fs, "SetTextColor", c, 1)
     if colourOnly[fs] then return end
     if lit[fs] == nil then Style.DressShadow(fs) end
     lit[fs] = c
@@ -513,7 +513,7 @@ function Kit.Unlight(fs, color)
         fs:SetShadowOffset(font:GetShadowOffset())
         fs:SetShadowColor(font:GetShadowColor())
     end
-    if type(color) == "table" then fs:SetTextColor(color[1], color[2], color[3]) end
+    if type(color) == "table" then DUI.Palette.Paint(fs, "SetTextColor", color, 1) end
 end
 local inkLists, inkNesting = {}, 0
 function Kit.InkGameText(frame)
@@ -532,7 +532,7 @@ function Kit.InkGameText(frame)
                 if not (was and near(r, was[1]) and near(g, was[2]) and near(b, was[3])) then
                     local ink = inkOf(r, g, b)
                     if ink then
-                        fs:SetTextColor(ink[1], ink[2], ink[3])
+                        DUI.Palette.Paint(fs, "SetTextColor", ink, 1)
                         if ink == Kit.TEXT then Style.DressShadow(fs) end
                         inked[fs] = ink
                     end
@@ -659,7 +659,7 @@ local function fitFocusGlow(glow)
     if not c then return end
     local textures = isTable(glow.glowTextures) and glow.glowTextures or { glow.GlowTexture }
     for _, t in ipairs(textures) do
-        if isTable(t) and t.SetVertexColor then t:SetVertexColor(c[1], c[2], c[3]) end
+        if isTable(t) and t.SetVertexColor then DUI.Palette.Paint(t, "SetVertexColor", c, 1) end
     end
 end
 
@@ -861,7 +861,7 @@ local function chevron(parent, rotation, size)
     c:SetTexture(DUI.MEDIA .. "ui-chevron.png")
     c:SetSize(size or 10, size or 10)
     local d = Kit.TEXT
-    c:SetVertexColor(d[1], d[2], d[3], 1)
+    DUI.Palette.Paint(c, "SetVertexColor", d, 1)
     if rotation and rotation ~= 0 then c:SetRotation(rotation) end
     return c
 end
@@ -1070,7 +1070,7 @@ function Kit.Button(btn, host)
         local function words()
             if not fs then return end
             Style.DressText(fs, Style.SIZE.body)
-            fs:SetTextColor(ink[1], ink[2], ink[3])
+            DUI.Palette.Paint(fs, "SetTextColor", ink, 1)
             if faced then keepStateFonts(btn, fs) end
         end
         words()
@@ -1095,7 +1095,7 @@ function Kit.Button(btn, host)
     local function words()
         if not fs then return end
         Style.DressText(fs, Style.SIZE.body)
-        fs:SetTextColor(ink[1], ink[2], ink[3])
+        DUI.Palette.Paint(fs, "SetTextColor", ink, 1)
         if faced then keepStateFonts(btn, fs) end
     end
     if faced then stateFaces[btn] = words end
@@ -1226,7 +1226,7 @@ function Kit.EditBox(eb, host)
     end
     Kit.Font(eb, nil)
     local faint = Style.INK.OFF
-    if kind(eb.searchIcon) == "Texture" then eb.searchIcon:SetVertexColor(faint[1], faint[2], faint[3]) end
+    if kind(eb.searchIcon) == "Texture" then DUI.Palette.Paint(eb.searchIcon, "SetVertexColor", faint, 1) end
     if kind(eb.Instructions) == "FontString" then Kit.Font(eb.Instructions, nil, faint) end
     -- Search box clear button.
     if isTable(eb.clearButton) then Kit.Close(eb.clearButton) end
@@ -1262,10 +1262,10 @@ function Kit.BareButton(btn, dir)
     local c = chevron(btn, Kit.ROTATION[dir or "down"])
     c:SetPoint("CENTER", btn, "CENTER", 0, 0)
     local d = Kit.DIM
-    c:SetVertexColor(d[1], d[2], d[3], 1)
+    DUI.Palette.Paint(c, "SetVertexColor", d, 1)
     Kit.HoverWash(btn)
-    btn:HookScript("OnEnter", function() c:SetVertexColor(Kit.TEXT[1], Kit.TEXT[2], Kit.TEXT[3], 1) end)
-    btn:HookScript("OnLeave", function() c:SetVertexColor(d[1], d[2], d[3], 1) end)
+    btn:HookScript("OnEnter", function() DUI.Palette.Paint(c, "SetVertexColor", Kit.TEXT, 1) end)
+    btn:HookScript("OnLeave", function() DUI.Palette.Paint(c, "SetVertexColor", d, 1) end)
     return c
 end
 
@@ -1382,7 +1382,7 @@ function Kit.IconButton(btn, pad, file)
     hideButtonArt(btn, true)
     if kind(icon) ~= "Texture" then return end
     if icon.SetDesaturated then icon:SetDesaturated(true) end
-    icon:SetVertexColor(Kit.TEXT[1], Kit.TEXT[2], Kit.TEXT[3])
+    DUI.Palette.Paint(icon, "SetVertexColor", Kit.TEXT, 1)
     look(btn, Kit.Outline(icon, pad or 4, "control"))
 end
 
@@ -1476,7 +1476,7 @@ local function paintRow(row)
     local selColor = sel and rowSelectedColor()
     if r.fill then
         if sel then
-            r.fill:SetColorTexture(selColor[1], selColor[2], selColor[3], Kit.ROW_SELECTED_FILL)
+            DUI.Palette.Paint(r.fill, "SetColorTexture", selColor, Kit.ROW_SELECTED_FILL)
             r.fill:Show()
         else
             r.fill:Hide()
@@ -1678,7 +1678,7 @@ local function paintTab(tab, selected, animate)
     t.picked = selected or nil
     if selected then
         local c = Kit.SELECTED
-        t.line:SetColorTexture(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(t.line, "SetColorTexture", c, 1)
         t.line:Show()
     else
         t.line:Hide()
@@ -1787,7 +1787,7 @@ function Kit.TabOf(tab) return tabs[tab] end
 -- Scroll bars like W.Scroll: a faint track line and a pill thumb that brightens
 -- on hover. Arrows are hidden but still clickable. Handles old (named) and new
 -- (Track/Thumb) bars.
-local function tint(tex, c) tex:SetVertexColor(c[1], c[2], c[3], c[4] or 1) end
+local function tint(tex, c) DUI.Palette.Paint(tex, "SetVertexColor", c, c[4] or 1) end
 
 -- Turns an old bar's thumb texture into the W.Scroll pill. Call again for addons that
 -- reset their thumb art on refresh (RestedXP).
@@ -1898,6 +1898,11 @@ end
 -- IconBorder is hidden and a quality outline follows it. Empty slots get a dim outline so
 -- they still read as slots.
 Kit.EMPTY_ITEM_BORDER = { 0.28, 0.28, 0.3 }
+-- These colors by name, so a theme can replace them (Palette.lua).
+DUI.Palette.Role("kit.controlBorder", Kit.CONTROL_BORDER)
+DUI.Palette.Role("kit.disabledBorder", Kit.DISABLED_BORDER)
+DUI.Palette.Role("kit.rowHover", Kit.ROW_HOVER)
+DUI.Palette.Role("kit.emptySlot", Kit.EMPTY_ITEM_BORDER)
 local slots = setmetatable({}, { __mode = "k" }) -- item button -> its shell
 
 -- Recolors an item's outline from the game's border. Call it after the game

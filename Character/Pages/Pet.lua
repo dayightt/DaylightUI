@@ -176,7 +176,7 @@ function PetPage.BuildFooter(page)
     foot.dietText = Style.Text(foot, PetPage.FOOT_SIZE, "LEFT")
     foot.dietText:SetWordWrap(false)
     foot.xpText = Style.Text(foot, PetPage.FOOT_SIZE, "LEFT")
-    foot.xpText:SetTextColor(CP.DIM[1], CP.DIM[2], CP.DIM[3])
+    DUI.Palette.Paint(foot.xpText, "SetTextColor", CP.DIM, 1)
     return foot
 end
 
@@ -233,7 +233,7 @@ function PetPage.PaintFooter(page, d)
         text:ClearAllPoints()
         text:SetText(words or "")
         if not words then return end
-        text:SetTextColor(color[1], color[2], color[3])
+        DUI.Palette.Paint(text, "SetTextColor", color, 1)
         if after then text:SetPoint("LEFT", after, "RIGHT", PetPage.FOOT_GAP, 0)
         else text:SetPoint("LEFT", foot, "LEFT", 0, 0) end
     end

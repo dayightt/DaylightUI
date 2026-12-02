@@ -91,6 +91,7 @@ Plate.MARKER = 16
 Plate.MARKER_SHEET = DUI.MEDIA .. "markers.png"
 Plate.MARKER_ROWS, Plate.MARKER_COLS = 2, 4
 Plate.QUEST_COLOR = { 1, 0.82, 0.1 }
+DUI.Palette.Role("plates.quest", Plate.QUEST_COLOR)   -- a theme can replace it (Palette.lua)
 -- Heal and absorb prediction use the unit frames' colors (UF.PREDICTION).
 Plate.PREDICTION = {
     heals = { color = { 0.55, 0.95, 0.6 }, alpha = 0.5 },
@@ -138,6 +139,7 @@ Plate.NAME_LIGHTEN = 0.45 -- NPC names: reaction color, lightened to stand out f
 -- Each state has a color setting, plus a pair for threatFill "pair":
 Plate.THREAT = { aggro = { 0.92, 0.2, 0.18 }, warn = { 1.0, 0.55, 0.12 }, lost = { 0.98, 0.84, 0.26 },
                  offtank = { 0.19, 0.76, 0.81 } }
+DUI.Palette.Roles("plates.threat", Plate.THREAT)   -- a theme can replace them (Palette.lua)
 Plate.THREAT_KEY = { aggro = "threatAggro", warn = "threatWarn", lost = "threatLost", offtank = "threatOffTank" }
 Plate.THREAT_PAIR = { aggro = "THREAT_ON", warn = "THREAT_WARN", lost = "THREAT_LOST", offtank = "THREAT_OFFTANK" }
 Plate.THREAT_BAND_DIM = 0.45 -- border band strength, as a fraction of the threat color
@@ -552,11 +554,10 @@ function Plate.Create(parent, sample)
     p.sub = Style.Text(words, 9, "CENTER", Plate.MEDIA.fonts.name)
     p.sub:SetWordWrap(false)
     local sc = Plate.SUB_COLOR
-    p.sub:SetTextColor(sc[1], sc[2], sc[3])
+    DUI.Palette.Paint(p.sub, "SetTextColor", sc, 1)
     p.quest = Style.Text(over, 14, "LEFT", Plate.MEDIA.font)
     p.quest:SetText("!")
-    local q = Plate.QUEST_COLOR
-    p.quest:SetTextColor(q[1], q[2], q[3])
+    DUI.Palette.Paint(p.quest, "SetTextColor", Plate.QUEST_COLOR)
     p.quest:Hide()
     -- Quest mark using the quest tracker's objective symbols (questIcon): the symbol on a frame just
     -- over the text, which holds the mark's place with the symbol's dark edge drawn
@@ -569,7 +570,7 @@ function Plate.Create(parent, sample)
     p.questArt.icon:SetAllPoints()
     p.questArt:Hide()
     p.questCount = Style.Text(over, 10, "RIGHT", Plate.MEDIA.font)
-    p.questCount:SetTextColor(q[1], q[2], q[3])
+    DUI.Palette.Paint(p.questCount, "SetTextColor", Plate.QUEST_COLOR)
     p.questCount:Hide()
     p.marker = p:CreateTexture(nil, "OVERLAY")
     p.marker:SetTexture(Plate.MARKER_SHEET)
@@ -657,7 +658,7 @@ function Plate.AddGleam(ring)
         local blob = ring:CreateTexture(nil, "OVERLAY", nil, 3)
         blob:SetTexture(Plate.GLOW)
         blob:SetBlendMode("ADD")
-        blob:SetVertexColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(blob, "SetVertexColor", c, 1)
         blob:Hide()
         ring.gleams[key] = { tail = tail, blob = blob }
     end
@@ -1242,7 +1243,7 @@ function Plate.PaintExecute(tex, alpha, c, fade)
         Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], lowAlpha, hi[1], hi[2], hi[3], highAlpha)
         return
     end
-    tex:SetVertexColor(lo[1], lo[2], lo[3], alpha)
+    DUI.Palette.Paint(tex, "SetVertexColor", lo, alpha)
 end
 
 -- Your finisher's spell id for "auto": your class's, if it always counts or you
@@ -1477,7 +1478,7 @@ function Plate.LayoutExecute(p, show)
         e.glow = e.glow or Plate.Ring(e.hot, p.hp, Plate.GLOW, "ADD", "BACKGROUND")
         local ends = p.ends or {}
         Plate.LayoutRing(e.glow, p.hp, Plate.GLOW_REACH, ends.rT, ends.rB, nil, ends.lT, ends.lB)
-        for _, t in pairs(e.glow.pieces) do t:SetVertexColor(hi[1], hi[2], hi[3], Plate.EXECUTE_GLOW) end
+        for _, t in pairs(e.glow.pieces) do DUI.Palette.Paint(t, "SetVertexColor", hi, Plate.EXECUTE_GLOW) end
         e.glow:Show()
         lights[#lights + 1] = e.glow
     elseif e.glow then
@@ -1488,7 +1489,7 @@ function Plate.LayoutExecute(p, show)
         sp:ClearAllPoints()
         sp:SetSize(math.max(6, h * S.width), math.max(8, h * S.height))
         sp:SetPoint("CENTER", bar, origin, offset - lean / 2, 0)
-        sp:SetVertexColor(hi[1], hi[2], hi[3], 1)
+        DUI.Palette.Paint(sp, "SetVertexColor", hi, 1)
         sp:Show()
         lights[#lights + 1] = sp
     else
@@ -1807,7 +1808,7 @@ end
 function Plate.ApplyThreatGlow(p, t)
     local on = t ~= nil and cfg().threatGlow == true
     if on then
-        for _, tex in pairs(p.threatGlow.pieces) do tex:SetVertexColor(t[1], t[2], t[3], Plate.GLOW_ALPHA) end
+        for _, tex in pairs(p.threatGlow.pieces) do DUI.Palette.Paint(tex, "SetVertexColor", t, Plate.GLOW_ALPHA) end
     end
     p.threatGlow:SetShown(on)
 end
@@ -1842,7 +1843,7 @@ function Plate.PaintMobTarget(fs, unit)
     if mode == "accent" then return Style.InkText(fs, "pop") end
     if mode == "custom" and type(c.mobTargetCustom) == "table" then
         local t = c.mobTargetCustom
-        return fs:SetTextColor(t[1], t[2], t[3])
+        return DUI.Palette.Paint(fs, "SetTextColor", t, 1)
     end
     if mode == "class" and plain(UnitIsPlayer, unit) == true then
         return fs:SetTextColor(Style.ClassTextColor(plain(UnitClassBase, unit)))
@@ -1904,10 +1905,10 @@ function Plate.PaintThreatPct(fs, mode, state)
     if mode == "accent" then return Style.InkText(fs, "pop") end
     if mode == "custom" then
         local t = cfg().threatPctCustom
-        if type(t) == "table" then return fs:SetTextColor(t[1], t[2], t[3]) end
+        if type(t) == "table" then return DUI.Palette.Paint(fs, "SetTextColor", t, 1) end
     end
     local t = state and Plate.ThreatBreath(state) and Plate.ThreatColorOf(state)
-    if t then fs:SetTextColor(t[1], t[2], t[3]) else Style.InkText(fs, "VALUE") end
+    if t then DUI.Palette.Paint(fs, "SetTextColor", t, 1) else Style.InkText(fs, "VALUE") end
 end
 
 -- Threat pulse (threatPulse, Plate.THREAT_PULSE): on while the plate's threat state
@@ -1929,7 +1930,7 @@ function Plate.ApplyThreatPulse(p, t)
             p.threatPulse:Stop()
             p.threatGlowPulse:Stop()
         end
-        p.threatLight:SetVertexColor(t[1], t[2], t[3], P.strength)
+        DUI.Palette.Paint(p.threatLight, "SetVertexColor", t, P.strength)
         p.threatLight:Show()
         if not p.threatPulse:IsPlaying() then p.threatPulse:Play() end
     else
@@ -2090,12 +2091,12 @@ local function paintNameColor(p, c, u)
         p.name:SetTextColor(unpack(Style.REACTION.hostilePlayer))
     elseif p.groupName then
         local t = c.partyCustom
-        p.name:SetTextColor(t[1], t[2], t[3])
+        DUI.Palette.Paint(p.name, "SetTextColor", t, 1)
     elseif c.nameColor == "white" then
         Style.InkText(p.name, "VALUE")
     elseif c.nameColor == "custom" then
         local t = Plate.CustomNameColor(c, plain(UnitIsPlayer, u) == true, Plate.OtherFaction(u) ~= nil)
-        p.name:SetTextColor(t[1], t[2], t[3])
+        DUI.Palette.Paint(p.name, "SetTextColor", t, 1)
     elseif c.nameColor == "classGradient" and DUI.Gradients then
         p.name:SetTextColor(1, 1, 1) -- the letters carry their own colors
     elseif c.nameColor ~= "reaction" and plain(UnitIsPlayer, u) == true then
@@ -2190,6 +2191,7 @@ Plate.DRAGON = { file = DUI.MEDIA .. "plate-dragon.png", tex = 128, px = 32,
                  w = 3.15625, h = 2.4375, endX = 2.2636, topY = 1.1636 }
 -- The unit frames' elite colors (UF.ELITE_RING_COLORS); bosses are gold too.
 Plate.DRAGON_COLORS = { gold = { 1.0, 0.8, 0.33 }, silver = { 0.84, 0.87, 0.92 } }
+DUI.Palette.Roles("plates.dragon", Plate.DRAGON_COLORS)   -- a theme can replace them (Palette.lua)
 Plate.DRAGON_KIND = { elite = "gold", rareelite = "silver", worldboss = "gold", rare = "silver" }
 
 function Plate.LayoutDragon(p, h, allowed)
@@ -2207,7 +2209,7 @@ function Plate.PaintDragon(p, classification)
     local kind = p.dragonAllowed and Plate.DRAGON_KIND[classification or ""]
     if not kind then p.dragon:Hide() return end
     local c = Plate.DRAGON_COLORS[kind]
-    if not Plate.Owned("dragon") then p.dragon:SetVertexColor(c[1], c[2], c[3], 1) end
+    if not Plate.Owned("dragon") then DUI.Palette.Paint(p.dragon, "SetVertexColor", c, 1) end
     p.dragon:Show()
 end
 
@@ -2244,7 +2246,7 @@ function Plate.PaintFriendLevel(p, unit, sample)
     elseif mode == "accent" then
         Style.InkText(p.level, "pop")
     elseif mode == "custom" and type(t) == "table" then
-        p.level:SetTextColor(t[1], t[2], t[3])
+        DUI.Palette.Paint(p.level, "SetTextColor", t, 1)
     else
         local token, reaction
         if sample then
@@ -2289,7 +2291,7 @@ function Plate.PaintLevel(p, lvl, classification, unit, sample)
         elseif mode == "accent" then
             Style.InkText(p.level, "pop")
         elseif type(t) == "table" then
-            p.level:SetTextColor(t[1], t[2], t[3])
+            DUI.Palette.Paint(p.level, "SetTextColor", t, 1)
         elseif r then
             p.level:SetTextColor(Style.Soften(r, g, b))
         end
@@ -2444,7 +2446,7 @@ function Plate.ShowGroupMark(p, on)
     p.groupMarkOn = mode ~= "none"
     if p.groupMarkOn then
         local t = c.partyCustom
-        for _, m in pairs(marks) do m:SetVertexColor(t[1], t[2], t[3], 1) end
+        for _, m in pairs(marks) do DUI.Palette.Paint(m, "SetVertexColor", t, 1) end
         if not Plate.PlaceGroupMark(p) then p.groupMarkOn, mode = false, "none" end
     end
     local M = DUI.Motion
@@ -3050,7 +3052,7 @@ function Plate.PaintSub(p, mode, custom)
     if mode == "white" then
         Style.InkText(p.sub, "VALUE")
     elseif mode == "custom" and type(custom) == "table" then
-        p.sub:SetTextColor(custom[1], custom[2], custom[3])
+        DUI.Palette.Paint(p.sub, "SetTextColor", custom, 1)
     else
         return false
     end
@@ -3086,7 +3088,7 @@ function Plate.UpdateSub(p, noClassText)
     elseif c.role then
         if not Plate.PaintSub(p, c.roleColor, c.roleCustom) then
             local sc = Plate.SUB_COLOR
-            p.sub:SetTextColor(sc[1], sc[2], sc[3])
+            DUI.Palette.Paint(p.sub, "SetTextColor", sc, 1)
         end
         local role = Plate.RoleOf(u)
         if role then
@@ -3340,7 +3342,7 @@ function Plate.UpdateTarget(p)
                     Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
                 else
                     if long and sweep == "daylight" then a = WHITE end
-                    tex:SetVertexColor(a[1], a[2], a[3], 1)
+                    DUI.Palette.Paint(tex, "SetVertexColor", a, 1)
                 end
             else
                 tex:SetVertexColor(r, g, b, 1)

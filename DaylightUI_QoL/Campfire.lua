@@ -248,11 +248,11 @@ local function build()
     f:EnableMouse(false)
     f:Hide()
     f.dome = tex(f, "BACKGROUND", 0)
-    f.dome:SetVertexColor(Campfire.FIRE[1], Campfire.FIRE[2], Campfire.FIRE[3])
+    DUI.Palette.Paint(f.dome, "SetVertexColor", Campfire.FIRE, 1)
     f.core = tex(f, "BACKGROUND", 1)
-    f.core:SetVertexColor(Campfire.GOLD[1], Campfire.GOLD[2], Campfire.GOLD[3])
+    DUI.Palette.Paint(f.core, "SetVertexColor", Campfire.GOLD, 1)
     f.flare = tex(f, "BACKGROUND", 2)
-    f.flare:SetVertexColor(Campfire.BLOOM_COLOR[1], Campfire.BLOOM_COLOR[2], Campfire.BLOOM_COLOR[3])
+    DUI.Palette.Paint(f.flare, "SetVertexColor", Campfire.BLOOM_COLOR, 1)
     f.flare:SetAlpha(0)
     f.embers = {}
     for i = 1, Campfire.EMBERS do
@@ -793,7 +793,8 @@ local function onEvent(_, event, ...)
     if event == "UNIT_AURA" then
         Campfire.Check()
         Campfire.BagCheck()
-    elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_ENTERING_WORLD" then
+    elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_DEAD" then
+        -- A death out of a fight (a fall) would leave the fire's hush up.
         Campfire.BagStop(true)
         Campfire.Wake(true)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -822,6 +823,7 @@ local function wire()
     events:RegisterEvent("PLAYER_TARGET_CHANGED")
     events:RegisterEvent("PLAYER_REGEN_DISABLED")
     events:RegisterEvent("PLAYER_ENTERING_WORLD")
+    events:RegisterEvent("PLAYER_DEAD")
     events:SetScript("OnEvent", onEvent)
     DUI.RegisterCommand("campfire", Campfire.Preview, L["/dui campfire - preview the campfire glow"])
     DUI.RegisterCommand("sleepingbag", Campfire.PreviewBag, L["/dui sleepingbag - preview the sleeping bag timer"])

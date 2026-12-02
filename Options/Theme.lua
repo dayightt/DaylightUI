@@ -73,7 +73,11 @@ end
 
 Theme.SECTIONS = {}
 local function section(id, color, icon, short, blurb)
-    Theme.SECTIONS[id] = { color = hex(color), icon = icon, short = short, blurb = blurb }
+    -- The color table is kept when the language changes: a theme may have recolored it.
+    local old = Theme.SECTIONS[id]
+    local c = old and old.color or hex(color)
+    Theme.SECTIONS[id] = { color = c, icon = icon, short = short, blurb = blurb }
+    DUI.Palette.Role("options.section." .. id, c)
 end
 -- Built once the picked language is on (Locales.lua).
 DUI.WithLanguage(function()

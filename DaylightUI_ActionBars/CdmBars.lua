@@ -71,11 +71,14 @@ local function shape(f, id, nameParent, body)
     f.cooldownInfo = {}
 end
 
--- The spell's icon and name, once the game knows them (retried until then).
+-- The spell's icon and name, once the game knows them (retried until then). A
+-- rank trained since takes over (CdmOwn.TimedSpell); an element piece follows its
+-- slot instead.
 local function fill(f, id)
-    if f.cooldownInfo.spellID then return end
-    local sid = ns.CdmOwn and ns.CdmOwn.SpellOf(id)
-    if not sid then return end
+    local C = ns.CdmCustom
+    if f.cooldownInfo.spellID and C and C.Element(id) ~= nil then return end
+    local sid = ns.CdmOwn and ns.CdmOwn.TimedSpell(id)
+    if not sid or sid == f.cooldownInfo.spellID then return end
     f.cooldownInfo.spellID = sid
     local tex = spellAPI("GetSpellTexture")
     tex = tex and tex(sid)
@@ -83,7 +86,6 @@ local function fill(f, id)
     local nameOf = spellAPI("GetSpellName")
     local ok, name = false, nil
     if nameOf then ok, name = pcall(nameOf, sid) end
-    local C = ns.CdmCustom
     if C and C.Is(id) then   -- custom entries may have their own name and icon (the Seal)
         local own, look = C.Look(id)
         name, ok = own, true
@@ -116,7 +118,7 @@ local function lines(f, most)
                 f.lineFrame:SetAllPoints(f.Bar)
                 f.lineFrame:SetFrameLevel(f.Bar:GetFrameLevel() + 3)
                 t = f.lineFrame:CreateTexture(nil, "OVERLAY")
-                t:SetColorTexture(B.LINE[1], B.LINE[2], B.LINE[3], B.LINE[4])
+                DUI.Palette.Paint(t, "SetColorTexture", B.LINE)
                 f.lines[i] = t
             end
             t:ClearAllPoints()
@@ -619,7 +621,7 @@ function B.LayoutButton(h, btn, parts)
     parts.time:SetAlpha((not block or Look(block, "time") ~= false) and 1 or 0)
     parts.count:SetFont(Style.FontFile(ns.MEDIA.font), Skin.COUNT, Style.Outline())
     local cc = Skin.COUNT_COLOR
-    parts.count:SetTextColor(cc[1], cc[2], cc[3])
+    DUI.Palette.Paint(parts.count, "SetTextColor", cc, 1)
     -- The fill: bar texture, then the block's or spell's color.
     local tex = parts.bar:GetStatusBarTexture()
     if tex then tex:SetTexture(Style.BarFile("fill", ns.MEDIA.bars.cdm)) end

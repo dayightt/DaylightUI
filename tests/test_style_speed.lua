@@ -159,6 +159,49 @@ T.test("style speed: asking for the same slant again lays nothing out", function
     T.eq(Style.TakeLayoutCount(), 0, "then nothing again")
 end)
 
+-- A unit frame's name tab is fitted to each new target's name, and a loot row
+-- to each item: the width changes every time, the masks hang off the corners.
+T.test("style speed: a slant re-laid after a resize skips the work unless what it reads changed", function()
+    local DUI = stub.Load()
+    local Style = DUI.Style
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetSize(200, 20)
+    Style.Shell(f)
+    Style.Slant(f, "right", 8)
+    local laid, real = 0, Style.LayoutSlant
+    Style.LayoutSlant = function(...) laid = laid + 1; return real(...) end
+    for w = 150, 240, 30 do
+        f:SetWidth(w)
+        Style.RelaySlant(f)
+    end
+    T.eq(laid, 0, "four new widths, all wide")
+    -- Narrow enough that the far end's corner pieces need its masks again.
+    f:SetWidth(30)
+    Style.RelaySlant(f)
+    T.eq(laid, 1, "narrow: laid out")
+    Style.RelaySlant(f)
+    T.eq(laid, 1, "the same again: nothing")
+    f:SetHeight(26)
+    Style.RelaySlant(f)
+    T.eq(laid, 2, "a new height")
+    local piece = f:CreateTexture()
+    Style.Clip(f, piece, "inner")
+    Style.RelaySlant(f)
+    T.eq(laid, 3, "a new clip")
+    T.truthy(#(piece.__masks or {}) > 0, "and the new clip is cut")
+    Style.Slant(f, "both", 8)
+    laid = 0
+    Style.RelaySlant(f)
+    T.eq(laid, 0, "a new side, laid out by the slant itself, isn't redone")
+    -- A setting changed in a fight: its repaint waits, but a re-lay meanwhile
+    -- still lays out, as before.
+    DUI.Fire("SettingChanged", "general", "shellStyle")
+    laid = 0
+    Style.RelaySlant(f)
+    T.eq(laid, 1, "a look change since: laid out")
+    Style.LayoutSlant = real
+end)
+
 T.test("style speed: a slant continuing another frame follows a ref changed in place", function()
     local DUI = stub.Load()
     local Style = DUI.Style

@@ -1,13 +1,15 @@
 -- Right-click to fish: with a fishing pole equipped, a quick right-click on the
 -- world casts Fishing. Holding the button still turns the camera, and clicks on
--- anything interactive (NPC, chest, the bobber) go to the game as usual.
+-- anything interactive (NPC, chest, the bobber) go to the game as usual. A
+-- fishing pool only shows a name and does nothing when clicked, so it casts.
 --
 -- Only a hardware press can cast, so on GLOBAL_MOUSE_DOWN an override binding
 -- points BUTTON2 at a secure spell button for that press's release. It lasts at
 -- most Fish.TAP seconds; a longer hold is a camera turn and the binding is gone
 -- before release. Nothing is bound between presses or in combat.
 --
--- While the line is in, clicks never cast, so a missed bobber doesn't reel in.
+-- While the line is in, a click off the bobber casts again, so a line that
+-- missed the school can be thrown once more. A click on the bobber reels in.
 --
 -- Bait: with none on the pole and some in the bags, the click applies the best
 -- one and the next click casts. Bait is found by the number after "Fishing" in
@@ -28,6 +30,16 @@ Fish.SKILL_LINE = 356       -- Fishing
 Fish.SLOT = INVSLOT_MAINHAND or 16
 Fish.BAIT_HOLD = 600        -- seconds a bait just put on counts, if the game doesn't show it on the pole
 Fish.NOT_BAIT = { [2] = true, [4] = true, [9] = true, [12] = true }   -- weapons, armor, recipes, quest items
+-- The fishing pools of the classic world (object entry -> English name). The
+-- game shows their name on mouseover, but clicking one does nothing.
+Fish.POOLS = {
+    [180248] = "School of Tastyfish", [180582] = "Oily Blackmouth School", [180655] = "Floating Debris",
+    [180656] = "Sagefish School", [180657] = "Firefin Snapper School", [180658] = "School of Deviate Fish",
+    [180661] = "Oil Spill", [180662] = "Floating Wreckage", [180684] = "Greater Sagefish School",
+    [180712] = "Stonescale Eel Swarm", [180753] = "Patch of Elemental Water",
+}
+local poolNames = {}
+for _, name in pairs(Fish.POOLS) do poolNames[name] = true end
 
 local mod, button
 local armed = false
@@ -139,27 +151,55 @@ local function overWorld()
     return foci[1] == nil or foci[1] == WorldFrame
 end
 
+-- A fishing pool under the mouse: known by the entry in its GUID, or by its
+-- (English) name when the game's answer has no GUID.
+function Fish.IsPool(data)
+    if type(data) ~= "table" or secret(data) then return false end
+    local guid = data.guid
+    if type(guid) == "string" and not secret(guid) then
+        local entry = tonumber(guid:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+        if entry then return Fish.POOLS[entry] ~= nil end
+    end
+    local lines = data.lines
+    local first = type(lines) == "table" and not secret(lines) and lines[1]
+    local name = type(first) == "table" and first.leftText
+    return type(name) == "string" and not secret(name) and poolNames[name] == true
+end
+
 -- The mouse points at something the click means: a unit, or a thing the game
 -- shows a tooltip for. A tooltip fading away has been left behind (the bobber
 -- just looted), so the next click casts at once. The world's own answer comes
--- first, as the Tooltip module can mute the bobber's tooltip.
+-- first, as the Tooltip module can mute the bobber's tooltip. A fishing pool
+-- shows a name but does nothing when clicked, so pointing at one casts.
 local function pointingAtThing()
     if UnitExists("mouseover") then return true end
     local info = C_TooltipInfo and C_TooltipInfo.GetWorldCursor
-    -- The client may return no value at all here, which type() refuses.
-    if type(info) == "function" and type((info())) ~= "nil" then return true end
+    if type(info) == "function" then
+        local data = info()
+        -- The client may return no value at all here, which type() refuses.
+        if type(data) ~= "nil" then return not Fish.IsPool(data) end
+    end
     if not (GameTooltip and GameTooltip:IsShown()) then return false end
     local a = GameTooltip:GetAlpha()
     return type(a) ~= "number" or secret(a) or a > 0.9
 end
 
--- Something this press means already, or a cast that can't start.
-local function busy()
+-- The Fishing line is in: your own channel stays plain.
+local function lineIn(spell)
+    local name, _, _, _, _, _, _, id = UnitChannelInfo("player")
+    if type(name) == "nil" then return false end
+    return not secret(id) and id == spell
+end
+
+-- Something this press means already, or a cast that can't start. The line
+-- already in is no reason: casting again cuts it and throws a new one.
+local function busy(spell)
     if call("IsModifierKeyDown") or call("IsMouseButtonDown", "LeftButton") then return true end
     if call("SpellIsTargeting") or call("GetCursorInfo") then return true end
     if LootFrame and LootFrame:IsShown() then return true end
     local casting, channeling = UnitCastingInfo("player"), UnitChannelInfo("player")   -- no cast returns nothing at all
-    if type(casting) ~= "nil" or type(channeling) ~= "nil" then return true end
+    if type(casting) ~= "nil" then return true end
+    if type(channeling) ~= "nil" and not lineIn(spell) then return true end
     if call("IsMounted") or call("UnitOnTaxi", "player") or call("UnitInVehicle", "player") then return true end
     if call("IsSwimming") or call("UnitIsDeadOrGhost", "player") then return true end
     local speed = call("GetUnitSpeed", "player")
@@ -206,9 +246,9 @@ end
 local function onMouseDown(_, which)
     if which ~= "RightButton" or armed or not wanted() then return end
     if InCombatLockdown() or DUI.Restricted() then return end
-    if not overWorld() or pointingAtThing() or busy() or not Fish.HasPole() then return end
+    if not overWorld() or pointingAtThing() or not Fish.HasPole() then return end
     local spell = Fish.Spell()
-    if not spell then return end
+    if not spell or busy(spell) then return end
     button = button or make()
     if not button then return end
     aim(button, spell)
@@ -373,7 +413,7 @@ local function light(layer, sub, file, blend)
     return t
 end
 
-local function paint(t, c) t:SetVertexColor(c[1], c[2], c[3]) end
+local function paint(t, c) DUI.Palette.Paint(t, "SetVertexColor", c, 1) end
 
 local step
 
@@ -995,8 +1035,11 @@ function Fish.Enable(m)
     watch()
     DUI.RegisterEvent("GLOBAL_MOUSE_DOWN", onMouseDown)
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() disarm(true) end)   -- the last moment it's allowed
-    local function failed(_, unit)
-        if unit == "player" then baitedUntil = 0 end
+    -- A recast cuts the line that was in: that stop is no failed bait.
+    local function failed(_, unit, _, id)
+        if unit ~= "player" then return end
+        if type(id) == "number" and not secret(id) and id == Fish.Spell() then return end
+        baitedUntil = 0
     end
     DUI.RegisterEvent("UNIT_SPELLCAST_INTERRUPTED", failed)
     DUI.RegisterEvent("UNIT_SPELLCAST_FAILED", failed)

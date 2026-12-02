@@ -593,7 +593,7 @@ end
 local function warm(t, file, c, k, a)
     setFile(t, file)
     local w = toward(c, Flares.WARM, k)
-    t:SetVertexColor(w[1], w[2], w[3], a)
+    DUI.Palette.Paint(t, "SetVertexColor", w, a)
 end
 
 function Flares.Paint(f)

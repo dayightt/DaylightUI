@@ -648,13 +648,13 @@ function Listing.Build(page)
     page.saved = CreateFrame("Frame", nil, page)
     page.saved.fill = page.saved:CreateTexture(nil, "BACKGROUND")
     page.saved.fill:SetTexture("Interface\\Buttons\\WHITE8X8")
-    page.saved.fill:SetVertexColor(Listing.PANEL[1], Listing.PANEL[2], Listing.PANEL[3], Listing.PANEL[4])
+    DUI.Palette.Paint(page.saved.fill, "SetVertexColor", Listing.PANEL)
     page.saved.fill:SetAllPoints(page.saved)
     page.rules = {}
     for i = 1, 3 do
         local t = page:CreateTexture(nil, "BORDER")
         t:SetTexture("Interface\\Buttons\\WHITE8X8")
-        t:SetVertexColor(Listing.RULE[1], Listing.RULE[2], Listing.RULE[3], Listing.RULE[4])
+        DUI.Palette.Paint(t, "SetVertexColor", Listing.RULE)
         t:SetHeight(1)
         t:Hide()
         page.rules[i] = t

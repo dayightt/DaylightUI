@@ -249,7 +249,11 @@ function PR.Create()
             if h.combo then ns.Combo.Update(h.combo, true) end
         elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
             PR.UpdateHealth()
+            -- "Only when something changes": your health changing brings it
+            -- back, as it does the player frame.
+            DUI.Fade.Wake(PR.FADE)
         elseif event == "UNIT_POWER_FREQUENT" then
+            PR.PowerWake()
             PR.WakePower()
             -- Mana fills back in a form while the form's own power holds still.
             ns.UF.FeedAltMana(h.body.altMana)
@@ -536,6 +540,7 @@ function PR.UpdatePower(instant)
     PR.polled = nil
     PR.FeedPower(instant)
     PR.WakePower()
+    PR.PowerWake()
 end
 
 -- Sets the value on the bar. Returns true when it moved (a secret one counts as moved).
@@ -561,6 +566,32 @@ function PR.PollPower()
     local now = GetTime()
     if PR.FeedPower() then PR.powerMoved = now end
     if now - (PR.powerMoved or 0) > PR.POWER_REST then h.poll:Hide() end
+end
+
+-- "Only when something changes": power going up or down (mana coming back,
+-- mana spent on a cast, energy filling, rage draining) brings the display back
+-- and keeps it up until the power holds still. Only a real change counts, so
+-- at full (or empty rage) it fades its delay later even if events keep coming.
+-- In a fight the value is secret and can't be compared, but the display is
+-- shown in a fight anyway. Druid mana on its strip counts too.
+PR.seenPower = {}
+-- Keeps the last plain value in slot; true when it moved from an earlier one.
+local function moved(slot, v)
+    local seen = PR.seenPower
+    if type(v) == "nil" or isSecret(v) then seen[slot] = nil; return false end
+    local was = seen[slot]
+    seen[slot] = v
+    return was ~= nil and was ~= v
+end
+
+function PR.PowerWake()
+    local h = PR.frame
+    if not h or h.test or not h:IsShown() or not h.powerBar:IsShown() then return end
+    local alt, mana = h.body.altMana, nil
+    if alt and alt:IsShown() then mana = UnitPower("player", 0) end
+    local a = moved("power", UnitPower("player"))
+    local b = moved("mana", mana)
+    if a or b then DUI.Fade.Wake(PR.FADE) end
 end
 
 function PR.WakePower()

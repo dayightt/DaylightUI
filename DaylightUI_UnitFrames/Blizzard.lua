@@ -280,6 +280,8 @@ function Blizzard.WatchGroup()
     for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "UNIT_PET" }) do DUI.RegisterEvent(e, soon) end
 end
 
+local veiled, uiWatched = {}, false   -- frames hidden by alpha (Blizzard.HideCastBar)
+
 function Blizzard.HideCastBar(frame)
     frame = resolve(frame)
     if not frame or handled[frame] then return end
@@ -296,6 +298,17 @@ function Blizzard.HideCastBar(frame)
     -- never hidden again from here.
     frame:SetAlpha(0)
     frame:HookScript("OnShow", function(self) self:SetAlpha(0) end)
+    veiled[#veiled + 1] = frame
+    if not uiWatched then
+        uiWatched = true
+        -- Most of these are the game's managed frames (its swing bars, cast
+        -- bars), and when the whole UI comes back from Toggle User Interface
+        -- the game sets every shown one's alpha back to 1 after their own
+        -- OnShow. UIParent's hook runs after the game's own handler.
+        UIParent:HookScript("OnShow", function()
+            for _, f in ipairs(veiled) do f:SetAlpha(0) end
+        end)
+    end
 end
 
 -- Battleground flag carriers. On this client the game shows them with the old

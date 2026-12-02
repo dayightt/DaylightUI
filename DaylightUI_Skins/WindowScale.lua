@@ -1,8 +1,9 @@
 -- Ctrl + mouse wheel over a game window scales it, like BlizzMove. Covers every
 -- window in UIPanelWindows, picked up as addons load. Saved per profile by name
 -- (windowScales); /dui reset clears them. The Daylight UI scale (General) goes
--- on top, so the game's windows match Daylight UI's own. Out of combat only,
--- since some of these windows hold secure buttons.
+-- on top, so the game's windows match Daylight UI's own, but never past what
+-- fits the screen (Scale.Fit). Out of combat only, since some of these windows
+-- hold secure buttons.
 --
 -- Apart from MapMove, this is the only place that writes to the game's windows:
 -- EnableMouseWheel, a HookScript and SetScale. Nothing of theirs is called or
@@ -57,9 +58,37 @@ local function masterFor(name)
     return DUI.Movers.Scale()
 end
 
--- The saved scale times the Daylight UI scale. A window never scaled, at a
--- Daylight UI scale of 1, is left alone, and so is one its unlock handle
--- sizes until it gets a Ctrl + wheel size of its own.
+-- One of the window's panel settings, read the way the game's panel manager
+-- reads them: from the frame once it holds them, else from UIPanelWindows.
+local function panelAttr(f, name, key)
+    if f:GetAttribute("UIPanelLayout-defined") then return f:GetAttribute("UIPanelLayout-" .. key) end
+    local t = type(_G.UIPanelWindows) == "table" and _G.UIPanelWindows[name]
+    return type(t) == "table" and t[key] or nil
+end
+
+-- The game's margin around a window it fits to the screen (UIParentPanelManager).
+Scale.FIT_EXTRA = 20
+
+-- The largest scale at which the window, with the game's margin, still fits
+-- the screen. The game itself shrinks its big windows this way (the panel
+-- setting checkFit: transmog, talents, professions, settings), and Daylight UI
+-- holds every window it scales to the same rule, so a bigger Daylight UI scale
+-- never pushes one off the screen.
+function Scale.Fit(name, f)
+    local num = function(v) return type(v) == "number" and not DUI.IsSecret(v) and v or 0 end
+    local w = num(panelAttr(f, name, "width") or f:GetWidth())
+    local h = num(panelAttr(f, name, "height") or f:GetHeight())
+    local ew = num(panelAttr(f, name, "checkFitExtraWidth") or Scale.FIT_EXTRA) + num(panelAttr(f, name, "extraWidth"))
+    local eh = num(panelAttr(f, name, "checkFitExtraHeight") or Scale.FIT_EXTRA) + num(panelAttr(f, name, "extraHeight"))
+    local W, H = UIParent:GetWidth(), UIParent:GetHeight()
+    if w <= 0 or h <= 0 or num(W) <= 0 or num(H) <= 0 then return nil end
+    return math.min(W / (w + ew), H / (h + eh))
+end
+
+-- The saved scale times the Daylight UI scale, never more than fits the
+-- screen. A window never scaled, at a Daylight UI scale of 1, is left alone,
+-- and so is one its unlock handle sizes until it gets a Ctrl + wheel size of
+-- its own.
 function Scale.Apply(name)
     local f, own = hooked[name], Scale.Of(name)
     if not f or InCombatLockdown() then return end
@@ -68,6 +97,8 @@ function Scale.Apply(name)
     if not (own or applied[name]) and math.abs(master - 1) < 0.001 then return end
     applied[name] = true
     local s = (own or 1) * master
+    local fit = Scale.Fit(name, f)
+    if fit and s > fit then s = fit end
     if math.abs((f:GetScale() or 1) - s) > 0.001 then
         f:SetScale(s)
         -- A dragged window keeps its top-left corner on its spot.
@@ -137,8 +168,7 @@ function Scale.Reset()
     if not t then return end
     for name in pairs(t) do
         t[name] = nil
-        local f = hooked[name]
-        if f and not InCombatLockdown() then f:SetScale(masterFor(name)) end
+        Scale.Apply(name)
     end
     -- The loot window uses the master scale, so reapply that instead of 1.
     DUI.Movers.ApplyAll()

@@ -17,8 +17,10 @@ Look.ICONS = {
     tick = "Interface\\RaidFrame\\ReadyCheck-Ready",
 }
 Look.RING = { 0.85, 0.85, 0.88 }
+DUI.Palette.Role("quests.ring", Look.RING)   -- a theme can replace it (Palette.lua)
 Look.CHEVRON = DUI.MEDIA .. "ui-chevron.png"
 Look.CHEVRON_COLOR = { 0.6, 0.6, 0.63 }
+DUI.Palette.Role("quests.chevron", Look.CHEVRON_COLOR)   -- a theme can replace it (Palette.lua)
 Look.WHITE = "Interface\\Buttons\\WHITE8X8"
 
 function Look.Get(db)

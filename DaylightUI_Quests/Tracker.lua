@@ -158,6 +158,15 @@ function DUI.QuestTrackerFit()
     return { box = box, pad = pad }
 end
 
+-- How far the box reaches above the list's top-right corner, in UIParent
+-- units (0 without the box). The info panel hangs the list that much lower,
+-- so the box keeps its gap under the panel, the fold tab or a meter window.
+function DUI.QuestTrackerTop()
+    if not (Tracker.built and db and db.box == true) then return 0 end
+    local s = holder and holder:GetEffectiveScale()
+    return Tracker.BOX_PAD[2] * ((type(s) == "number" and s > 0) and s / UIParent:GetEffectiveScale() or 1)
+end
+
 function Tracker.Options()
     return { width = Tracker.Width(), sizes = db.sizes, zoneNames = db.zoneNames, compact = db.compact,
              hideDone = db.hideDone, filter = Tracker.ZoneOnly() and "zone" or db.filter, filterRow = db.filterRow, folds = Tracker.Folds(), caps = db.capsTitles,
@@ -898,9 +907,9 @@ function Tracker.ZoneDragStart(f)
     ns.Rows.Hover(f, true)
     local c = Tracker.DragCard()
     local bg = Style.BACKGROUND
-    c.bg:SetColorTexture(bg[1], bg[2], bg[3], 1)   -- solid, so the rows it passes over don't show through
+    DUI.Palette.Paint(c.bg, "SetColorTexture", bg, 1)   -- solid, so the rows it passes over don't show through
     local hi = DUI.Win.Parts.HI
-    c.hi:SetVertexColor(hi[1], hi[2], hi[3], hi[4])
+    DUI.Palette.Paint(c.hi, "SetVertexColor", hi)
     c.edge:SetWidth(DUI.Pixel.Px(c, Tracker.DRAG_EDGE))
     Style.PaintAccent(c.edge, 1, "VERTICAL")
     c:SetFrameLevel((rowsClip:GetFrameLevel() or 0) + Tracker.DRAG_LEVEL - 1)

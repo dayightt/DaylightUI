@@ -34,7 +34,7 @@ local function calmEntry(card)
     if Kit.Kind(icon) == "Texture" and icon.GetAtlas and ADD_ICON[icon:GetAtlas()] then
         if icon.SetDesaturated then icon:SetDesaturated(true) end
         local c = DUI.Style.INK.TEXT
-        icon:SetVertexColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(icon, "SetVertexColor", c, 1)
     end
     if Kit.Kind(card.Name) == "FontString" then
         Kit.Font(card.Name, DUI.Style.SIZE.body)
@@ -131,7 +131,7 @@ local function rimClubIcon(overlay, portrait)
     rim:SetPoint("TOPLEFT", portrait, "TOPLEFT", -3, 3)
     rim:SetPoint("BOTTOMRIGHT", portrait, "BOTTOMRIGHT", 3, -3)
     local band = DUI.Style.BAND
-    rim:SetVertexColor(band[1], band[2], band[3], 1)
+    DUI.Palette.Paint(rim, "SetVertexColor", band, 1)
 end
 
 -- The flare the other windows play around their portrait as they open (spells,
@@ -278,7 +278,7 @@ local function paintChevron(btn, c)
     if type(c) ~= "table" or not c.SetVertexColor then return end
     local on = type(btn.IsEnabled) ~= "function" or btn:IsEnabled()
     local ink = on and DUI.Style.INK.LABEL or DUI.Style.INK.OFF
-    c:SetVertexColor(ink[1], ink[2], ink[3], on and 1 or 0.45)
+    DUI.Palette.Paint(c, "SetVertexColor", ink, on and 1 or 0.45)
 end
 
 local function watchChevron(btn, c)
@@ -482,7 +482,13 @@ local function onFrame(frame, names, fn)
     end
 end
 
-Engine.Window({ key = "communities", pack = "social", addon = "Blizzard_Communities", frame = "CommunitiesFrame", watch = true,
+-- Replaced by Daylight UI's guild window while that one covers it.
+local function guildCovered()
+    local G = DaylightUI.Guild and DaylightUI.Guild.Window
+    return type(G) == "table" and type(G.Covers) == "function" and G.Covers() == true
+end
+
+Engine.Window({ key = "communities", pack = "social", addon = "Blizzard_Communities", frame = "CommunitiesFrame", watch = true, skip = guildCovered,
     auto = { lines = true, skip = { ".MaximizeMinimizeFrame", ".GuildMemberDetailFrame" } },
     after = function(Kit, f)
         -- These tabs sit against the window's right edge, so each wears the
@@ -653,7 +659,7 @@ local function acceptLook(Kit, h)
     Kit.Paint(Kit.Shell(look, "row", { noBackground = true }), good)
     local wash = look:CreateTexture(nil, "BACKGROUND")
     wash:SetAllPoints(look)
-    wash:SetColorTexture(good[1], good[2], good[3], Trade.ACCEPT_WASH)
+    DUI.Palette.Paint(wash, "SetColorTexture", good, Trade.ACCEPT_WASH)
     accepted[h] = look
     h:HookScript("OnShow", function()
         look:SetAlpha(0)

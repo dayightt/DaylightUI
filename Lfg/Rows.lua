@@ -34,7 +34,7 @@ local function sound(name) if DUI.Sound then DUI.Sound.Play(name) end end
 local function tex(parent, layer, c, sub)
     local t = parent:CreateTexture(nil, layer, nil, sub)
     t:SetTexture(WHITE)
-    if c then t:SetVertexColor(c[1], c[2], c[3], c[4] or 1) end
+    if c then DUI.Palette.Paint(t, "SetVertexColor", c, c[4] or 1) end
     return t
 end
 
@@ -210,16 +210,16 @@ function Rows.Row(stack, spec)
     b.shine:SetHeight(h)
     local c = spec.color or Style.INK.VALUE
     b.name:SetText(spec.text or "")
-    b.name:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.name, "SetTextColor", c, 1)
     b.sub:SetText(spec.sub or "")
     local sc = spec.subColor or Style.INK.LABEL
-    b.sub:SetTextColor(sc[1], sc[2], sc[3])
+    DUI.Palette.Paint(b.sub, "SetTextColor", sc, 1)
     b.sub:SetShown((spec.sub or "") ~= "")
     b.note:SetText(spec.note or "")
     b.note:SetShown(spec.note ~= nil)
     b.value:SetText(spec.value or "")
     local vc = spec.valueColor or Style.INK.VALUE
-    b.value:SetTextColor(vc[1], vc[2], vc[3])
+    DUI.Palette.Paint(b.value, "SetTextColor", vc, 1)
     b.age:SetText(spec.age or "")
     local hasAge = (spec.age or "") ~= ""
     -- A value over an age sits on the badges' line at the top, clear of the age.
@@ -240,7 +240,7 @@ function Rows.Row(stack, spec)
     local left = 8
     b.sep:SetShown(spec.sep == true)
     if spec.dot then
-        b.dot:SetVertexColor(spec.dot[1], spec.dot[2], spec.dot[3], 1)
+        DUI.Palette.Paint(b.dot, "SetVertexColor", spec.dot, 1)
         left = 10 + Rows.DOT + 7
     end
     b.dot:SetShown(spec.dot ~= nil)

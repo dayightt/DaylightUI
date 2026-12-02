@@ -286,7 +286,7 @@ end
 local function paintRing(g, c)
     local P = g.parts
     if type(c) == "table" and not c.lo then
-        for _, key in ipairs(PIECES) do P[key].tex:SetVertexColor(c[1], c[2], c[3], 1) end
+        for _, key in ipairs(PIECES) do DUI.Palette.Paint(P[key].tex, "SetVertexColor", c, 1) end
         return
     end
     local lo, hi
@@ -1275,12 +1275,12 @@ local function applyDim(item, icon)
         dimNow[icon] = now
         Motion.Tween(icon, 0, 1, Motion.FAST, function(t)
             for i = 1, 3 do now[i] = from[i] + (to[i] - from[i]) * t end
-            icon:SetVertexColor(now[1], now[2], now[3])
+            DUI.Palette.Paint(icon, "SetVertexColor", now, 1)
         end)
     elseif not want and type(item.RefreshIconColor) == "function" then
         pcall(item.RefreshIconColor, item)
     else
-        icon:SetVertexColor(to[1], to[2], to[3])
+        DUI.Palette.Paint(icon, "SetVertexColor", to, 1)
     end
 end
 
@@ -1403,7 +1403,7 @@ local function applyStance(item)
     t:SetAllPoints(type(icon) == "table" and icon or item)
     if on then
         local c = Fx.ActiveColor(opts[item])
-        t:SetVertexColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(t, "SetVertexColor", c, 1)
     end
     local to = on and STANCE_ALPHA or 0
     if t.__on == on then return end

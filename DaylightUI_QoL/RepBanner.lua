@@ -125,10 +125,10 @@ end
 
 local function paint(reaction)
     local c = RepBanner.Color(reaction)
-    f.standing:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(f.standing, "SetTextColor", c, 1)
     f.left:SetGradient("HORIZONTAL", CreateColor(c[1], c[2], c[3], 0), CreateColor(c[1], c[2], c[3], 1))
     f.right:SetGradient("HORIZONTAL", CreateColor(c[1], c[2], c[3], 1), CreateColor(c[1], c[2], c[3], 0))
-    f.haze:SetVertexColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(f.haze, "SetVertexColor", c, 1)
     local G, key = DUI.Gradients, "REP_" .. tostring(reaction)
     if G and G.Has(key) then
         local lo, hi = G.Colors(key)
@@ -214,6 +214,7 @@ end
 local function busy()
     if ns.LevelUp and ns.LevelUp.Showing() then return true end
     if ns.ZoneTitle and ns.ZoneTitle.Showing() then return true end
+    if ns.LastLight and ns.LastLight.Showing() then return true end
     if ns.Flight and ns.Flight.Welcoming() then return true end
     local m = _G.EventToastManagerFrame
     return type(m) == "table" and type(m.IsCurrentlyToasting) == "function" and m:IsShown()

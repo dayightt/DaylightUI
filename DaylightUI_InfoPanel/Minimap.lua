@@ -193,7 +193,7 @@ function Map.PaintRing(round, turning)
     local f = Map.Ring()
     f:SetFrameLevel(Minimap:GetFrameLevel() + 2)
     if not ns.Panel.ApiOwned("ring") then
-        f.tex:SetVertexColor(Style.BAND_LIT[1], Style.BAND_LIT[2], Style.BAND_LIT[3], 1)
+        DUI.Palette.Paint(f.tex, "SetVertexColor", Style.BAND_LIT, 1)
         Style.InkText(f.north, "pop")
     end
     if round and turning then
@@ -470,6 +470,7 @@ Map.ZONE_COLORS = {
     contested = INK.WARN,
     hostile = INK.BAD, arena = INK.BAD, combat = INK.BAD,
 }
+DUI.Palette.Roles("info.zone", Map.ZONE_COLORS)   -- a theme can replace them (Palette.lua)
 function Map.ZoneColor()
     local get = C_PvP and C_PvP.GetZonePVPInfo
     local kind = type(get) == "function" and get()
@@ -538,7 +539,7 @@ function Map.UpdateLocation()
                 from[3] + (c[3] - from[3]) * k)
         end)
     else
-        f.text:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(f.text, "SetTextColor", c, 1)
     end
 end
 
@@ -564,7 +565,7 @@ function Map.PaintTexts()
     for key, f in pairs({ clock = Map.clock, fps = Map.fps, coords = Map.coords }) do
         if not ns.Panel.ApiOwned(key) then
             local c = Map.TextColor(cfg[key])
-            f.text:SetTextColor(c[1], c[2], c[3])
+            DUI.Palette.Paint(f.text, "SetTextColor", c, 1)
         end
     end
 end
@@ -751,7 +752,7 @@ function Map.PaintButton(d)
         d.glyph:SetVertexColor(Style.Accent())
     else
         local c = ns.Panel.ARROW_COLOR
-        d.glyph:SetVertexColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(d.glyph, "SetVertexColor", c, 1)
     end
     if d.shell then
         if alert then Style.LightShell(d.shell) else Style.SetShellColors(d.shell, nil) end

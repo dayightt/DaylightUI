@@ -425,7 +425,7 @@ function Menus.SkinBag(btn)
     -- 40% on every update, so it's reset to 0 after each.
     local hl = btn:CreateTexture(nil, "HIGHLIGHT")
     local c = ns.Skin.HIGHLIGHT
-    hl:SetColorTexture(c[1], c[2], c[3], c[4])
+    DUI.Palette.Paint(hl, "SetColorTexture", c)
     hl:SetAllPoints(btn)
     parts.highlight = hl
     for _, k in ipairs({ "Count", "FreeSlots" }) do

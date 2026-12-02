@@ -57,6 +57,9 @@ DB.GENERAL_DEFAULTS = {
     windowAlpha = 0.85, -- every window's background, Daylight UI's and skinned game ones (Shell opts.window)
     windowTint = "daylight", -- their color: "daylight" (the look's own), "class" (a dark class tint), "custom"
     windowTintColor = { 0.078, 0.078, 0.090 }, -- the color when windowTint is "custom"
+    -- A theme's replacements for built-in colors, by role id (Palette.lua). Only
+    -- themes set it; empty is Daylight UI's own colors.
+    palette = {},
     borderPx = 8,
     heavyBorder = true,
     gradientBorder = false, -- window borders sweep along a gradient accent (Daylight's or the class's)
@@ -492,7 +495,7 @@ DB.LOOK_KEYS = { "heavyBorder", "gradientBorder", "borderPx", "cornerPx", "borde
 -- (Options.ApplyGlobalStyle). Add new ones here. Meter windows the player
 -- makes are handled by the meters themselves.
 DB.WINDOW_SCOPES = { "Bags", "Character", "NPC", "Book", "Inspect", "Professions", "GroupFinder",
-                     "Mailbox", "Social", "Legacy", "Skins", "AuctionHouse" }
+                     "Mailbox", "Social", "Guild", "Legacy", "Skins", "AuctionHouse" }
 DB.LOOKS = { { "Chat", "frameStyle" }, { "InfoPanel", "frameStyle" }, { "InfoPanel", "map.frameStyle" },
              { "InfoPanel", "databar.frameStyle" }, { "InfoPanel", "meter.frameStyle" }, { "InfoPanel", "threat.frameStyle" },
              { "Quests", "frameStyle" }, { "Tooltip", "frameStyle" }, { "Buffs", "settings.frameStyle" },
@@ -750,6 +753,14 @@ function DB.ProcsOff(p)
     if p.modules.Procs.enabled == nil then p.modules.Procs.enabled = false end
 end
 
+-- Last light came after these profiles were made: it starts off, so nothing on
+-- an updating player's screen changes. One already switched on stays on.
+function DB.LastLightOff(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.QoL) ~= "table" then p.modules.QoL = {} end
+    if p.modules.QoL.lastLight == nil then p.modules.QoL.lastLight = false end
+end
+
 -- Nameplates used to sit 14 px above the game's spot, which left names floating
 -- well over heads. New profiles start lower; one from before keeps the height
 -- it had, so nobody's plates move under them.
@@ -845,6 +856,10 @@ local function migrate(sv)
         if type(p) == "table" and not p.procsOff1 then
             p.procsOff1 = true
             DB.ProcsOff(p)
+        end
+        if type(p) == "table" and not p.lastLightOff1 then
+            p.lastLightOff1 = true
+            DB.LastLightOff(p)
         end
         if type(p) == "table" and not p.plateLow1 then
             p.plateLow1 = true
@@ -953,7 +968,7 @@ local function point()
     if type(pd[DB.activeName]) ~= "table" then DB.activeName = DB.Fallback() end
     if type(pd[DB.activeName]) ~= "table" then
         -- The account's first profile. Whatever the setup guide saves comes from this.
-        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, plateLow1 = true, questDone1 = true, unsaved = true,
+        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, unsaved = true,
                               general = {},
                               modules = DB.StandardStart() }
         pd[DB.activeName].general.localFont = DB.NonLatinClient() or nil

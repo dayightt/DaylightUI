@@ -68,7 +68,7 @@ local function build(f)
     local edge = f:CreateTexture(nil, "BACKGROUND")
     edge:SetAllPoints(f)
     local k = Style.BACKGROUND
-    edge:SetColorTexture(k[1], k[2], k[3], 0.9)
+    DUI.Palette.Paint(edge, "SetColorTexture", k, 0.9)
     local fill = f:CreateTexture(nil, "ARTWORK")
     fill:SetTexture("Interface\\Buttons\\WHITE8X8")
     local icon = f:CreateTexture(nil, "ARTWORK", nil, 1)
@@ -98,7 +98,7 @@ local function dress(f, p, st)
         p.edge:SetColorTexture(st.r, st.g, st.b, 1)
     else
         local k = Style.BACKGROUND
-        p.edge:SetColorTexture(k[1], k[2], k[3], 0.9)
+        DUI.Palette.Paint(p.edge, "SetColorTexture", k, 0.9)
     end
     p.cd:SetAllPoints(p.fill)
     p.cd:SetDrawSwipe(st.swipe)

@@ -739,9 +739,24 @@ UF.PREDICTION = {
     absorbs = { color = { 0.85, 0.92, 1.0 }, alpha = 0.55 },     -- the overshield's stripes, the same way
     -- The game's shield stripes are blue art that a color can't tint, so heal
     -- absorbs wear Daylight UI's white stripes, which take any.
-    healAbsorbs = { color = { Style.INK.BAD[1], Style.INK.BAD[2], Style.INK.BAD[3] }, alpha = 0.55,
-                    stripes = DUI.MEDIA .. "exec-stripes.png" },
+    -- The bad color itself, so a theme's follows.
+    healAbsorbs = { color = Style.INK.BAD, alpha = 0.55, stripes = DUI.MEDIA .. "exec-stripes.png" },
 }
+-- The frames' own colors by name, so a theme can replace them (Palette.lua).
+do
+    local P = DUI.Palette
+    for _, k in ipairs({ "heals", "ownHeals", "absorbs" }) do P.Role("unit." .. k, UF.PREDICTION[k].color) end
+    P.Role("unit.ring", UF.RING_COLOR)
+    P.Role("unit.eyeFire", UF.EYE_FIRE)
+    P.Role("unit.eyeCore", UF.EYE_CORE)
+    P.Roles("unit.crest", UF.CREST_COLORS)
+    P.Roles("unit.eliteRing", UF.ELITE_RING_COLORS)
+    P.Roles("unit.threat", UF.THREAT_COLORS)
+    P.Roles("unit.pvp", UF.PVP_COLORS)
+    P.Role("unit.pvp.neutral", UF.PVP_NEUTRAL)
+    P.Role("unit.leader", UF.STATUS.leader.color)
+    P.Role("unit.rest", UF.STATUS.rest.color)
+end
 -- An overshield: a shield bigger than the missing health. The part that doesn't
 -- fit runs back over the health from the frame's end, striped like any shield,
 -- with a bright line where it starts.
@@ -897,7 +912,7 @@ function UF.Build(f, spec)
         f.leaderIcon = overlay:CreateTexture(nil, "OVERLAY", nil, 2)
         f.leaderIcon:SetTexture(DUI.MEDIA .. UF.STATUS.leader.file)
         local c = UF.STATUS.leader.color
-        f.leaderIcon:SetVertexColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(f.leaderIcon, "SetVertexColor", c, 1)
         f.leaderIcon:Hide()
     end
     -- A ready check answer (UF.UpdateReady), for party and raid buttons.
@@ -1148,7 +1163,7 @@ local function paintTag(f, level)
     local fs, mode = f.threatTag.text, f.threatTagColor
     if mode == "accent" then return Style.InkText(fs, "pop") end
     local c = mode ~= "white" and level and UF.THREAT_COLORS[level]
-    if c then fs:SetTextColor(c[1], c[2], c[3]) else Style.InkText(fs, "VALUE") end
+    if c then DUI.Palette.Paint(fs, "SetTextColor", c, 1) else Style.InkText(fs, "VALUE") end
 end
 
 -- Your threat on the unit as a percent of the pull: a plain number, a secret
@@ -1917,6 +1932,7 @@ function UF.Layout(f, cfg, text, keepSize)
         if f.cost then f.cost:Hide() end
     end
     f.showThreat = cfg.showThreat ~= false
+    f.threatKept = nil   -- a new layout or setting: the threat look is drawn again
     UF.LayoutPrediction(f)
 
     f.percentText:ClearAllPoints()
@@ -2108,7 +2124,7 @@ function UF.CreateCrest(f)
     c.ring = layer("crest-ring.png", "ARTWORK", 1, 1.0)
     c.emblem = layer("emblem.png", "OVERLAY", 0, UF.CREST_EMBLEM)
     local b = Style.BORDER
-    c.disc:SetVertexColor(b[1], b[2], b[3], 1)
+    DUI.Palette.Paint(c.disc, "SetVertexColor", b, 1)
     c:SetScript("OnSizeChanged", function(self, w)
         for _, t in ipairs({ self.glow, self.disc, self.ring, self.emblem }) do
             t:SetSize(w * t.scale, w * t.scale)
@@ -2228,7 +2244,7 @@ function UF.CreatePortrait(f)
     p.rim:SetPoint("CENTER", p, "CENTER", 0, 0)
     p.ring = p.top:CreateTexture(nil, "OVERLAY")
     p.ring:SetTexture(UF.RING_FILE)
-    p.ring:SetVertexColor(UF.RING_COLOR[1], UF.RING_COLOR[2], UF.RING_COLOR[3], 1)
+    DUI.Palette.Paint(p.ring, "SetVertexColor", UF.RING_COLOR, 1)
     p.ring:SetPoint("CENTER", p, "CENTER", 0, 0)
     -- The dragon behind the ring and the bezel (UF.ApplyCrest, UF.ApplyDragon).
     p.elite = p.top:CreateTexture(nil, "ARTWORK", nil, -2)
@@ -2238,12 +2254,12 @@ function UF.CreatePortrait(f)
     p.eye = p.top:CreateTexture(nil, "OVERLAY", nil, 4)
     p.eye:SetTexture(DUI.MEDIA .. "glow.png")
     p.eye:SetBlendMode("BLEND")
-    p.eye:SetVertexColor(UF.EYE_FIRE[1], UF.EYE_FIRE[2], UF.EYE_FIRE[3], 1)
+    DUI.Palette.Paint(p.eye, "SetVertexColor", UF.EYE_FIRE, 1)
     p.eye:Hide()
     p.eyeCore = p.top:CreateTexture(nil, "OVERLAY", nil, 5)
     p.eyeCore:SetTexture(DUI.MEDIA .. "glow.png")
     p.eyeCore:SetBlendMode("ADD")
-    p.eyeCore:SetVertexColor(UF.EYE_CORE[1], UF.EYE_CORE[2], UF.EYE_CORE[3], 1)
+    DUI.Palette.Paint(p.eyeCore, "SetVertexColor", UF.EYE_CORE, 1)
     p.eyeCore:Hide()
     -- Threat: the plain band in red, over the ring.
     p.threatBand = p.top:CreateTexture(nil, "OVERLAY", nil, 2)
@@ -2267,7 +2283,7 @@ function UF.CreatePortrait(f)
     p.pulseEye = glow:CreateTexture(nil, "OVERLAY", nil, 4)
     p.pulseEye:SetTexture(DUI.MEDIA .. "glow.png")
     p.pulseEye:SetBlendMode("ADD")
-    p.pulseEye:SetVertexColor(UF.EYE_FIRE[1], UF.EYE_FIRE[2], UF.EYE_FIRE[3], 1)
+    DUI.Palette.Paint(p.pulseEye, "SetVertexColor", UF.EYE_FIRE, 1)
     local anim = glow:CreateAnimationGroup()
     local a = anim:CreateAnimation("Alpha")
     a:SetFromAlpha(0)
@@ -2753,7 +2769,7 @@ function UF.PaintRing(f)
     else
         local c = UF.RING_COLOR
         p.ring:SetTexture(file)
-        p.ring:SetVertexColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(p.ring, "SetVertexColor", c, 1)
     end
     local red = mode == "light" and file or lit
     if p.fillFile ~= red then
@@ -2872,7 +2888,7 @@ function UF.UpdateBackdrop(f)
         end
     else
         local n = Style.NEUTRAL
-        b.wash:SetVertexColor(n[1], n[2], n[3], a)
+        DUI.Palette.Paint(b.wash, "SetVertexColor", n, a)
     end
     local k = Style.BACKGROUND
     b.fade:SetVertexColor(1, 1, 1, 1)
@@ -3141,7 +3157,7 @@ function UF.SizeTab(f, name)
         local inner = outerRight and "LEFT" or "RIGHT"
         f.marker:SetPoint(inner, f.tab, inner, sign * (tabCut + 5) + f.markerNudge.x, f.markerNudge.y)
     end
-    if sl and sl.side then Style.LayoutSlant(f.tab) end
+    if sl and sl.side then Style.RelaySlant(f.tab) end
     if f.onTabSized then f.onTabSized(f) end
 end
 
@@ -3742,7 +3758,7 @@ function UF.Pulse(p, on)
         p.halo:Hide()
     else
         local red = UF.THREAT_COLORS.aggro
-        p.halo:SetVertexColor(red[1], red[2], red[3], 1)
+        DUI.Palette.Paint(p.halo, "SetVertexColor", red, 1)
         p.haloFade:SetToAlpha(p.haloPeak or UF.HALO_ALPHA)
         p.halo:Show()
     end
@@ -3772,7 +3788,7 @@ function UF.RingFill(f, on, snap)
     if p.fillGoal == goal and (p.fillAt == goal or not snap) then
         if p.fillAt == 1 then
             local red = UF.THREAT_COLORS.aggro   -- the color may have changed
-            p.threatBand:SetVertexColor(red[1], red[2], red[3], 1)
+            DUI.Palette.Paint(p.threatBand, "SetVertexColor", red, 1)
             UF.Pulse(p, true)
         end
         return
@@ -3789,7 +3805,7 @@ function UF.RingFill(f, on, snap)
         drawFill(p, nil)
         if goal == 1 then
             local red = UF.THREAT_COLORS.aggro
-            p.threatBand:SetVertexColor(red[1], red[2], red[3], 1)
+            DUI.Palette.Paint(p.threatBand, "SetVertexColor", red, 1)
             p.threatBand:SetAlpha(1)
             p.threatBand:Show()
             UF.Pulse(p, true)
@@ -3800,6 +3816,7 @@ end
 -- level is "aggro" or nil. flag (used instead) is a secret "is tanking"
 -- boolean, which the client's setters turn into aggro or nothing.
 function UF.ApplyThreat(f, level, flag)
+    f.threatKept = nil
     local p = f.portrait
     -- With no ring drawn (None) the frame's border or tab takes the color.
     local ring = p and p:IsShown() and not p.noRing
@@ -3817,12 +3834,12 @@ function UF.ApplyThreat(f, level, flag)
         if fill then
             -- The fill controls the band's visibility (UF.RingFill).
         elseif type(flag) ~= "nil" and ring then
-            p.threatBand:SetVertexColor(red[1], red[2], red[3], 1)
+            DUI.Palette.Paint(p.threatBand, "SetVertexColor", red, 1)
             p.threatBand:Show()
             p.threatBand:SetAlphaFromBoolean(flag, 1, 0)
             UF.Pulse(p, flag)
         elseif c and ring then
-            p.threatBand:SetVertexColor(c[1], c[2], c[3], 1)
+            DUI.Palette.Paint(p.threatBand, "SetVertexColor", c, 1)
             p.threatBand:SetAlpha(1)
             p.threatBand:Show()
             UF.Pulse(p, level == "aggro")
@@ -3902,13 +3919,13 @@ end
 local function paintEliteBase(f, p, rc)
     if UF.Owned(f, "dragon") then return end
     if rc ~= "own" then
-        p.elite:SetVertexColor(rc[1], rc[2], rc[3], 1)
+        DUI.Palette.Paint(p.elite, "SetVertexColor", rc, 1)
         return
     end
     local pick = UF.DRAGON_COLORS[f.dragonColor] and f.dragonColor or "class"
     local metal = UF.ELITE_RING_COLORS[pick]
     if metal then
-        p.elite:SetVertexColor(metal[1], metal[2], metal[3], 1)
+        DUI.Palette.Paint(p.elite, "SetVertexColor", metal, 1)
         return
     end
     if pick == "accent" then
@@ -3932,7 +3949,7 @@ local function paintEliteBase(f, p, rc)
         return
     end
     local g = UF.RING_COLOR
-    p.elite:SetVertexColor(g[1], g[2], g[3], 1)
+    DUI.Palette.Paint(p.elite, "SetVertexColor", g, 1)
 end
 
 -- One of the dragon's eyes: lit by aggro (a plain one, or the client's from a
@@ -3976,6 +3993,18 @@ function UF.ApplyDragon(f)
     end
 end
 
+-- What the threat pass last drew on a frame. A mob's threat list updates many
+-- times a second in a group fight, and each update used to paint the ring,
+-- band and border again with the same answer. Any other paint of the threat
+-- look (a full update, your own combat state, a sample) forgets it.
+local function sameThreat(f, level, pct)
+    return f.threatKept == true and f.threatKeptLevel == level and f.threatKeptPct == pct
+end
+local function keepThreat(f, level, pct)
+    f.threatKept, f.threatKeptLevel, f.threatKeptPct = true, level, pct
+end
+function UF.ForgetThreat(f) f.threatKept = nil end
+
 function UF.UpdateThreat(f)
     if f.test then return end
     if f.spec.groupThreat then
@@ -3984,7 +4013,10 @@ function UF.UpdateThreat(f)
         -- A party member: red while anything is attacking them.
         local status = UnitThreatSituation(f.unitToken)
         if isSecret(status) then status = nil end
-        UF.ApplyThreat(f, (status == 2 or status == 3) and "aggro" or nil)
+        local level = (status == 2 or status == 3) and "aggro" or nil
+        if sameThreat(f, level, nil) then return end
+        UF.ApplyThreat(f, level)
+        keepThreat(f, level, nil)
         return
     end
     if not f.spec.threat then return end
@@ -4011,8 +4043,14 @@ function UF.UpdateThreat(f)
             level = "warn"
         end
     end
+    -- The tag shows whole percents, so that's what counts as a change.
+    local pct = grouped and scaled or nil
+    local plainPct = type(pct) == "nil" or (type(pct) == "number" and not isSecret(pct))
+    local shown = plainPct and pct and math.floor(pct + 0.5) or nil
+    if plainPct and sameThreat(f, level, shown) then return end
     UF.ApplyThreat(f, level)
-    UF.ShowThreatTag(f, grouped and scaled or nil, level)
+    UF.ShowThreatTag(f, pct, level)
+    if plainPct then keepThreat(f, level, shown) end
 end
 
 function UF.CreateStatus(f)
@@ -4023,14 +4061,14 @@ function UF.CreateStatus(f)
     for key, s in pairs(UF.STATUS) do
         local t = st:CreateTexture(nil, "ARTWORK")
         t:SetTexture(DUI.MEDIA .. s.file)
-        if s.color then t:SetVertexColor(s.color[1], s.color[2], s.color[3], 1) end
+        if s.color then DUI.Palette.Paint(t, "SetVertexColor", s.color, 1) end
         t:Hide()
         st.icons[key] = t
     end
     local m = UF.LEVEL_RING
-    st.icons.level:SetVertexColor(m[1], m[2], m[3], 1)
+    DUI.Palette.Paint(st.icons.level, "SetVertexColor", m, 1)
     local n = UF.PVP_NEUTRAL
-    st.icons.pvp:SetVertexColor(n[1], n[2], n[3], 1)
+    DUI.Palette.Paint(st.icons.pvp, "SetVertexColor", n, 1)
     -- Your PvP flag's countdown under the crossed swords, like the game's own
     -- player frame shows once the flag is on its way off (UF.UpdatePvPTimer).
     if f.spec.unit == "player" then
@@ -4067,7 +4105,7 @@ end
 function UF.PaintLevelBadge(f, c)
     local st = f.status
     st.levelBadgeColor = c
-    st.icons.level:SetVertexColor(c[1], c[2], c[3], f.levelCircle == false and 0 or 1)
+    DUI.Palette.Paint(st.icons.level, "SetVertexColor", c, f.levelCircle == false and 0 or 1)
 end
 
 -- With a portrait: crown on top, Zzz on the outer shoulder, PvP at the outer
@@ -4313,7 +4351,7 @@ function UF.UpdateStatus(f, sample, animate)
     showIcon(st.icons.pvp, f.showPvP and pvp, animate)
     if f.showPvP and pvp then
         local c = (faction and UF.PVP_COLORS[faction]) or UF.PVP_NEUTRAL
-        st.icons.pvp:SetVertexColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(st.icons.pvp, "SetVertexColor", c, 1)
     end
     if st.pvpTimer then
         -- The game shows no countdown with a free-for-all flag or a sample.
@@ -4355,7 +4393,7 @@ function UF.UpdateStatus(f, sample, animate)
             end
         end
     end
-    st.levelText:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(st.levelText, "SetTextColor", c, 1)
 end
 
 -- The corner crown (frames without a status set, like raid tiles). animate:
@@ -4420,7 +4458,7 @@ function UF.UpdateReady(f, sample, animate)
     f.readyStatus = status
     icon:SetTexture(DUI.MEDIA .. look.file)
     local c = Style.INK[look.ink]
-    icon:SetVertexColor(c[1], c[2], c[3], 1)
+    DUI.Palette.Paint(icon, "SetVertexColor", c, 1)
     icon:Show()
     if (sample and not animate) or not DUI.Motion.On() then
         f.readyAlpha = 1
@@ -4460,11 +4498,16 @@ function UF.UpdateSummon(f, sample)
         end
         return
     end
+    -- Painted every time, so a new accent reaches an icon already up.
+    if ink == "pop" then
+        local r, g, b = Style.Pop()
+        icon:SetVertexColor(r, g, b, 1)
+    else
+        DUI.Palette.Paint(icon, "SetVertexColor", Style.INK[ink], 1)
+    end
     if f.summonStatus == status and icon:IsShown() then return end
     local fresh = not icon:IsShown() or not f.summonStatus
     f.summonStatus = status
-    local c = ink == "pop" and { Style.Pop() } or Style.INK[ink]
-    icon:SetVertexColor(c[1], c[2], c[3], 1)
     icon:Show()
     if sample or not DUI.Motion.On() then
         f.summonAlpha = 1
@@ -4530,11 +4573,16 @@ function UF.UpdateRez(f, sample)
         end
         return
     end
+    -- Painted every time, so a new accent reaches an icon already up.
+    if ink == "pop" then
+        local r, g, b = Style.Pop()
+        icon:SetVertexColor(r, g, b, 1)
+    else
+        DUI.Palette.Paint(icon, "SetVertexColor", Style.INK[ink], 1)
+    end
     if f.rezStatus == status and icon:IsShown() then return end
     local fresh = not icon:IsShown() or not f.rezStatus
     f.rezStatus = status
-    local c = ink == "pop" and { Style.Pop() } or Style.INK[ink]
-    icon:SetVertexColor(c[1], c[2], c[3], 1)
     icon:Show()
     if sample or not DUI.Motion.On() then
         f.rezAlpha = 1
@@ -4970,10 +5018,10 @@ function UF.ApplyCrest(f, c)
         f.crestShown = (kind and f.showClassification) and true or false
         if f.crestShown then
             local col = UF.CREST_COLORS[kind]
-            f.crest.ring:SetVertexColor(col[1], col[2], col[3], 1)
-            f.crest.emblem:SetVertexColor(col[1], col[2], col[3], 1)
-            f.crest.glow:SetVertexColor(col[1], col[2], col[3], 0.8)
-            f.tabEdge:SetVertexColor(col[1], col[2], col[3], 1)
+            DUI.Palette.Paint(f.crest.ring, "SetVertexColor", col, 1)
+            DUI.Palette.Paint(f.crest.emblem, "SetVertexColor", col, 1)
+            DUI.Palette.Paint(f.crest.glow, "SetVertexColor", col, 0.8)
+            DUI.Palette.Paint(f.tabEdge, "SetVertexColor", col, 1)
         end
         -- With a portrait a dragon wraps the ring. The badge is only for frames
         -- without one, and goes with the tab.
@@ -5491,6 +5539,7 @@ function UF.UpdateAll(f, instant)
     UF.UpdateRange(f)
     -- A new unit (a target swap): the aggro ring lands at once with no fill.
     f.threatFresh = instant
+    UF.ForgetThreat(f)
     UF.UpdateThreat(f)
     UF.UpdateCombat(f)
     f.threatFresh = nil

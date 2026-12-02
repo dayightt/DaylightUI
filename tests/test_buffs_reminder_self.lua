@@ -75,6 +75,34 @@ T.test("buffs reminder self: ownMemory: anyone's blessing holds it back, only yo
     T.eq(entry(BL.Reminder.Collect(), "blessing").spell, 19740, "the click casts Might, last seen")
 end)
 
+-- A paladin's report: Devotion Aura and Righteous Fury icons stayed up while
+-- both were on. The reminder hides both the moment they're up (any rank of
+-- an aura, Righteous Fury with 28 minutes left), and shows them again only
+-- when they drop.
+T.test("buffs reminder self: a paladin's aura and Righteous Fury leave the row once up", function()
+    local BL = login(party("PALADIN"), { known = { 465, 10290, 643, 25780 } })
+    on("picks.rfury", true)
+    T.truthy(entry(BL.Reminder.Collect(), "paladinaura"), "no aura: shown")
+    T.truthy(entry(BL.Reminder.Collect(), "rfury"), "no Righteous Fury: shown")
+    local now = GetTime()
+    stub.SetAuras("player", "HELPFUL", {
+        { name = "Devotion Aura", spellId = 643, sourceUnit = "player", isFromPlayerOrPlayerPet = true },
+        { name = "Righteous Fury", spellId = 25780, sourceUnit = "player", isFromPlayerOrPlayerPet = true,
+          duration = 1800, expirationTime = now + 1680 },
+    })
+    local list = BL.Reminder.Collect()
+    T.isnil(entry(list, "paladinaura"), "Devotion Aura up: gone")
+    T.isnil(entry(list, "rfury"), "Righteous Fury up: gone")
+    -- And the drawn row follows an aura change.
+    BL.Reminder.Refresh()
+    for _, t in ipairs(BL.ReminderRow.active) do
+        local k = t.entry and t.entry.key
+        T.truthy(t.leaving or (k ~= "paladinaura" and k ~= "rfury"), "no icon left for " .. tostring(k))
+    end
+    stub.SetAuras("player", "HELPFUL", {})
+    T.truthy(entry(BL.Reminder.Collect(), "paladinaura"), "dropped: back")
+end)
+
 T.test("buffs reminder self: absence only (no running low)", function()
     local BL = login(party("PRIEST"), { known = { 588 } })
     local now = GetTime()

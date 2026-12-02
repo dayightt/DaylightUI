@@ -1,0 +1,368 @@
+-- The guild window: Roster, Chat, News and Info, with the guild's and the player's
+-- communities in a column on the left. The game still runs its own: the guild key
+-- and the micro button open CommunitiesFrame (Blizzard_Communities), which is parked
+-- under the kit's hidden frame (Win.Follow). This window shows in its place and
+-- closes with it.
+--
+-- Daylight UI's code never opens the game's window itself (ToggleGuildFrame) and
+-- never loads Blizzard_Communities or Blizzard_GuildControlUI: loaded or opened
+-- from addon code, Guild Control runs tainted and the client then refuses its
+-- Discord calls. Only the player's key or button opens it.
+--
+-- Parked under a hidden frame, the game's window never runs its OnShow, so it
+-- never asks for the roster: this window does (Data.Request) when it opens.
+
+local _, DUI = ...
+DUI.Guild = DUI.Guild or {}
+local ns = DUI.Guild
+local L = DUI.L
+local Win = DUI.Win
+local Style = DUI.Style
+
+local Window = {}
+ns.Window = Window
+
+Window.NAME = "DaylightUIGuild"
+Window.W, Window.H = 640, 600   -- the page; the left column adds Window.RAIL
+Window.RAIL = 156
+Window.MIN_H = 460
+Window.ICON = "Interface\\Icons\\INV_Shirt_GuildTabard_01"
+Window.PAGES = { "roster", "chat", "news", "info" }
+
+function ns.Setting(key) return ns.module and ns.module.db and ns.module.db[key] end
+
+function Window.Game()
+    local g = _G.CommunitiesFrame
+    return type(g) == "table" and g or nil
+end
+
+local function pageOf(id)
+    local P = id == "roster" and ns.Roster or id == "chat" and ns.Chat or id == "news" and ns.News or id == "info" and ns.Info
+    return P or {}
+end
+
+-- Header: the guild's name, its tabard, and "N online · N members · your rank".
+
+-- The guild's tabard drawn into the portrait: its background color under its
+-- emblem in the emblem's color. No tabard (none designed yet): a tabard icon.
+function Window.Tabard(tex, emblem)
+    local G = type(C_GuildInfo) == "table" and C_GuildInfo or nil
+    local t = G and type(G.GetGuildTabardInfo) == "function" and G.GetGuildTabardInfo("player") or nil
+    local bg = type(t) == "table" and t.backgroundColor
+    if bg and type(bg.GetRGB) == "function" and t.emblemFileID then
+        tex:SetColorTexture(bg:GetRGB())
+        emblem:SetTexture(t.emblemFileID)
+        if type(t.emblemColor) == "table" and t.emblemColor.GetRGB then emblem:SetVertexColor(t.emblemColor:GetRGB()) end
+        emblem:Show()
+        return
+    end
+    tex:SetTexture(Window.ICON)
+    Style.CropIcon(tex)
+    emblem:Hide()
+end
+
+local function pop(n) return Win.Parts.Hex({ Style.Pop() }) .. n .. "|r" end
+
+-- The sub line's counts: online counts members online, away or busy, but not on
+-- the phone app, as the game's member count does (CommunitiesMemberList UpdateMemberCount).
+function Window.Counts()
+    local online, all = 0, 0
+    for _, r in ipairs(ns.Data.Members()) do
+        all = all + 1
+        if r.online and r.presence ~= "mobile" then online = online + 1 end
+    end
+    return online, all
+end
+
+function Window.Header()
+    local f = Window.frame
+    if not f then return end
+    local club = ns.Data.Club()
+    if not club then
+        Win.SetTitle(f, GUILD or L["Guild"], nil, L["You're not in a guild."])
+        return
+    end
+    local rank = type(GetGuildInfo) == "function" and select(2, GetGuildInfo("player")) or nil
+    if DUI.IsSecret(rank) then rank = nil end
+    local parts = {}
+    if ns.Data.Locked() then
+        parts[1] = L["The roster updates again once chat is no longer locked down."]
+    elseif ns.Data.Ready() then
+        local online, all = Window.Counts()
+        parts[#parts + 1] = string.format(L["%s online"], pop(online))
+        parts[#parts + 1] = string.format(L["%s members"], pop(all))
+    end
+    if rank then parts[#parts + 1] = rank end
+    Win.SetTitle(f, club.name or GUILD or L["Guild"], nil, table.concat(parts, " · "))
+    Window.Tabard(f.portrait, f.emblem)
+end
+
+-- Pages
+
+function Window.ShowTab(id, clicked)
+    local f = Window.frame
+    if not f then return end
+    -- The member card belongs to the roster: another tab closes it, as the game's does.
+    if id ~= "roster" and ns.Roster and ns.Roster.Clear then ns.Roster.Clear() end
+    Window.page = id
+    if ns.module and ns.module.db then ns.module.db.tab = id end
+    Win.PickTab(f, id)
+    Win.ShowPage(f, id)
+    local P = pageOf(id)
+    if clicked and P.Clicked then P.Clicked() end
+end
+
+-- Repaint once, next frame (the client sends roster events in bursts).
+function Window.Refresh()
+    if not (Window.frame and Win.IsOpen(Window.frame)) then return end
+    Window.Header()
+    if ns.Clubs and ns.Clubs.Fill then ns.Clubs.Fill() end
+    local P = pageOf(Window.frame.current)
+    if P.Render then P.Render(true) end
+end
+
+-- Open, close, follow the game's frame
+
+local function spot() return Window.spot and Window.spot.Get() end
+
+local function place(f)
+    local s = spot()
+    if s then return Win.PlaceTop(f, s[1], s[2]) end
+    f:ClearAllPoints()
+    local g = Window.Game()
+    if g then f:SetPoint("TOPLEFT", g, "TOPLEFT", 0, 0)
+    else f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116) end
+end
+
+function Window.Open()
+    local f = Window.frame
+    if not f then return end
+    Window.page = Window.page or ns.Setting("tab") or "roster"
+    ns.Data.Watch(true)
+    ns.Data.Request()
+    Window.Header()
+    if ns.Clubs and ns.Clubs.Fill then ns.Clubs.Fill() end
+    if Win.IsOpen(f) then return Window.ShowTab(Window.page) end
+    -- Closing the window closed the member card (the game's does the same).
+    if ns.Roster and ns.Roster.Clear then ns.Roster.Clear() end
+    place(f)
+    Window.ShowTab(Window.page)
+    Win.Open(f)
+    if Window.follow then Win.Followers.WriteWidth(Window.follow) end
+end
+
+-- Closing under the mouse: the hovered piece never gets OnLeave.
+local function shut(f)
+    ns.Data.Watch(false)
+    if DUI.Widgets.CloseMenu then DUI.Widgets.CloseMenu() end
+    Win.Shut(f)
+    DUI.Fire("GuildClosed")
+end
+
+-- Close this one now; the game's closes its own way (HideUIPanel). The game's frame
+-- isn't protected (seen in game), so this works in a fight too.
+function Window.Close()
+    local f = Window.frame
+    if not f then return end
+    shut(f)
+    local g = Window.Game()
+    if g and g:IsShown() then HideUIPanel(g) end
+end
+
+-- Which window opens, Daylight UI's or the game's own (Win.Swap): the header's swap
+-- icon, a link on the game's window and the options switch all set "enabled".
+function Window.Ours() return Window.swap ~= nil and Window.swap.Ours() end
+
+-- The game's window is never handed back while it shows: put back under UIParent,
+-- it would run its OnShow from Daylight UI's code, tainted. It closes first, then
+-- goes back hidden; a hand-over click then opens it through the game's own button.
+function Window.GiveAway()
+    local f, g = Window.frame, Window.Game()
+    if f and Win.IsOpen(f) then shut(f) end
+    if not (Window.follow and g) or InCombatLockdown() then return end
+    if g:IsShown() then HideUIPanel(g) end
+    Win.Followers.Release(Window.follow, "guild")
+end
+
+-- Hand-over: a control that opens the game's own window (the swap icon, a
+-- community, a page that stays the game's) gets a secure button laid over it on
+-- hover, which clicks the game's guild button. Just before, pre(button) runs
+-- (out of combat): it lets go of the parked window, hidden, so the game's own
+-- code shows it. In a fight the control's own click runs instead.
+Window.GAME_CLICK = "/click GuildMicroButton"
+
+-- Lend the game's window for this click: ours closes, the game's goes back hidden
+-- and is parked again once the player closes it.
+function Window.Lend()
+    local f, g = Window.frame, Window.Game()
+    if f and Win.IsOpen(f) then shut(f) end
+    if not (Window.follow and g) or InCombatLockdown() then return false end
+    if g:IsShown() then HideUIPanel(g) end
+    return Win.Followers.Hand(Window.follow, "guild")
+end
+
+function Window.Lent() return Window.follow ~= nil and Window.follow.lent.guild == true end
+
+-- A control can be handed this again (a pooled card or menu row gets a new job on
+-- each fill); pre nil takes the hand-over off it. attrs: the secure button's own
+-- attributes, the game's guild button by default.
+function Window.Handing(control, pre, enter, leave, attrs)
+    control.handPre, control.handEnter, control.handLeave = pre, enter, leave
+    control.handAttrs = pre and (attrs or { type1 = "macro", macrotext1 = Window.GAME_CLICK }) or nil
+    if Window.hand and Window.hand.button and Window.hand.button.row == control and not pre then Window.hand.Hide() end
+    if control.handHooked then return end
+    control.handHooked = true
+    control:HookScript("OnEnter", function(self)
+        if not self.handAttrs then return end
+        if not Window.hand then
+            -- One strata above whatever it lies on: the window, or a menu over it.
+            Window.hand = Win.Caster({ name = "DaylightUIGuildHand", above = function() return Window.handOn or Window.frame end,
+                pre = function(row, button) if row.handPre then row.handPre(button) end end,
+                enter = function(row) if row.handEnter then row.handEnter(row) end end,
+                leave = function(row) if row.handLeave then row.handLeave(row) end end })
+        end
+        Window.handOn = self
+        Window.hand.Over(self, self.handAttrs)
+    end)
+end
+
+-- Switched back: an open game window closes, is parked, and opens again out of
+-- sight, so this one shows in its place. It parks under a hidden frame, so it
+-- can't be parked while shown.
+function Window.TakeBack()
+    local g = Window.Game()
+    if not (Window.follow and g and g:IsShown()) or Win.Followers.Parked(Window.follow, "guild") then return end
+    HideUIPanel(g)
+    Win.Followers.Tick()
+    if not Win.Followers.Parked(Window.follow, "guild") then return end
+    ShowUIPanel(g)
+end
+
+-- The game's window sits under this one (or will when it opens), so the Skins
+-- leave it alone. Shown on its own, picked by the player, it isn't.
+function Window.Covers()
+    if not (Window.follow and Window.Ours()) then return false end
+    local g = Window.Game()
+    return not (g and g:IsShown() and not Win.Followers.Parked(Window.follow, "guild"))
+end
+
+local function apply(ours)
+    if ours and not Window.frame then Window.Build(ns.module) end
+    if ours then Window.TakeBack() else Window.GiveAway() end
+end
+
+-- Made before the window is built: it's only built while it's the pick.
+function Window.SwapInit()
+    Window.swap = Win.Swap({ scope = "Guild", game = Window.Game, addon = "Blizzard_Communities", apply = apply,
+        lent = Window.Lent, take = Window.TakeBack })
+end
+
+-- Follower callback: the game's frame shown or hidden.
+function Window.Changed(_, shown)
+    local f = Window.frame
+    if not shown then
+        if Win.IsOpen(f) then shut(f) end
+        return
+    end
+    Window.Open()
+end
+
+function Window.SaveSpot(x, y)
+    if Window.spot then Window.spot.Save(x, y) end
+end
+
+function Window.Resized(_, _, live)
+    local f = Window.frame
+    if not (f and Win.IsOpen(f)) then return end
+    local page = f.pages[f.current]
+    if live then
+        if page and page.stack then page.stack:Stretch() end
+        return
+    end
+    local P = pageOf(f.current)
+    if P.Render then P.Render(true) end
+end
+
+function Window.ResetSpot()
+    if not (ns.module and ns.module.db) then return end
+    if Window.sizer then Window.sizer.Reset() end
+    if Window.spot then Window.spot.Reset() end
+end
+
+function Window.Apply()
+    local f = Window.frame
+    if not f then return end
+    f:SetScale(Win.Scale(ns.Setting("scale")))
+    if spot() and Win.IsOpen(f) then place(f) end
+    Win.Repaint(f)
+    if Win.IsOpen(f) then Window.Refresh() end
+    if Window.follow then Win.Followers.WriteWidth(Window.follow) end
+end
+
+-- A page grows by the member card's room while a member is picked.
+Window.side = {}
+Window.SIDE = 250
+local function width(id) return Window.RAIL + Window.W + (Window.side[id] and Window.SIDE or 0) end
+Window.Width = width
+
+-- The member card opened or closed: the window makes room on its right (or gives
+-- it back), easing like a change of page.
+function Window.SetSide(id, on)
+    on = on == true
+    if (Window.side[id] == true) == on then return end
+    Window.side[id] = on or nil
+    local f = Window.frame
+    if not f then return end
+    local def = f.defs and f.defs[id]
+    if def then def.w = width(id) end
+    if on and DUI.Pad and DUI.Pad.Scrolls then DUI.Pad.Scrolls(f) end
+    if f.current ~= id then return end
+    local w, h = Window.sizer.Size(id)
+    f.goalW, f.goalH = w, h
+    if Win.IsOpen(f) then Win.Feel.Size(f, w, h) else f:SetSize(w, h) end
+    if Win.Room then Win.Room.Changed(f) end
+    if Window.follow then Win.Followers.WriteWidth(Window.follow) end
+end
+
+function Window.Build(mod)
+    ns.module = mod
+    if Window.frame then return Window.frame end
+    local f = Win.New({ name = Window.NAME, escape = false, back = "Guild", w = width(), h = Window.H, portrait = true })
+    Window.frame = f
+    f.onClose = Window.Close
+    -- The pages sit right of the left column.
+    f.host:SetPoint("TOPLEFT", f, "TOPLEFT", Window.RAIL, -Win.HEADER - 1)
+    f.emblem = f:CreateTexture(nil, "ARTWORK", nil, 1)
+    f.emblem:SetAllPoints(f.portrait)
+    Window.spot = Win.Spot(f, function() return ns.module and ns.module.db end, place)
+    Window.Tabard(f.portrait, f.emblem)
+    if ns.Clubs and ns.Clubs.Build then ns.Clubs.Build(f) end
+    for _, id in ipairs(Window.PAGES) do
+        local P = pageOf(id)
+        Win.AddPage(f, id, { Build = P.Build or function() end, Fill = P.Fill, pieces = P.Pieces, w = width(id), h = Window.H })
+        Win.Build(f, id)
+    end
+    if Window.swap then
+        Window.swap.Icon(f)   -- left of the X: the game's own window instead
+        Window.Handing(f.swap, function() Window.swap.Use(false) end,
+            function(b) DUI.Widgets.Tooltip(b, DUI.L["Use the game's own window"]) end,
+            function() DUI.Widgets.HideTooltip() end)
+    end
+    Win.Tabs(f, { { id = "roster", text = L["Roster"] }, { id = "chat", text = CHAT or L["Chat"] },
+        { id = "news", text = L["News"] }, { id = "info", text = INFO or L["Info"] } },
+        function(id) Window.ShowTab(id, true) end)
+    Win.Drag(f, { save = Window.SaveSpot, reset = Window.ResetSpot })
+    Win.WheelScale(f, function() return ns.Setting("scale") end, function(v) DUI:Set("Guild", "scale", v) end)
+    Window.sizer = Win.Resizable(f, { db = function() return ns.module and ns.module.db end,
+        base = function(id) return width(id), Window.H end, minH = Window.MIN_H,
+        extra = function(id) return Window.side[id] and Window.SIDE or 0 end,
+        save = Window.SaveSpot, resized = Window.Resized, follow = function() return Window.follow end })
+    DUI.Movers.onResetAll[#DUI.Movers.onResetAll + 1] = Window.ResetSpot   -- /dui reset
+    local refresh = Win.Soon(function() return Window.frame end, Window.Refresh)
+    DUI.On("GuildRoster", refresh)
+    Window.follow = Win.Follow({ key = "guild", frames = { guild = Window.Game }, changed = Window.Changed,
+        leave = function() return not Window.Ours() end,
+        width = function() return (Window.sizer and Window.sizer.Size(Window.page or "roster") or width()) * Win.Scale(ns.Setting("scale")) end })
+    Window.Apply()
+    return f
+end

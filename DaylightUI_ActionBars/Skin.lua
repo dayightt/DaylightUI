@@ -153,7 +153,7 @@ function Skin.Shape(st, host, s, icon, overlays, cds, L)
     st.shapeBg:SetPoint("TOPLEFT", host, "TOPLEFT", T, -T)
     st.shapeBg:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -T, T)
     local bg = Style.BACKGROUND
-    st.shapeBg:SetVertexColor(bg[1], bg[2], bg[3], Style.BACKGROUND_ALPHA or 1)
+    DUI.Palette.Paint(st.shapeBg, "SetVertexColor", bg, Style.BACKGROUND_ALPHA or 1)
     st.shapeHole:SetTexture(shapeFile(name, "hole"), "CLAMPTOWHITE", "CLAMPTOWHITE")
     st.shapeHole:ClearAllPoints()
     st.shapeHole:SetPoint("TOPLEFT", host, "TOPLEFT", T, -T)
@@ -182,8 +182,8 @@ function Skin.PaintShape(st, border, band)
     if not st.shape then return end
     local rb, rn = Style.RestColorsOf(nil, true)   -- General's Border color at rest
     local b, n = border or rb, band or rn
-    st.shapeOuter:SetVertexColor(b[1], b[2], b[3], 1)
-    st.shapeBand:SetVertexColor(n[1], n[2], n[3], 1)
+    DUI.Palette.Paint(st.shapeOuter, "SetVertexColor", b, 1)
+    DUI.Palette.Paint(st.shapeBand, "SetVertexColor", n, 1)
 end
 Skin.CROP_BASE = DaylightUI.Style.ICON_CROP
 Skin.CROP = Skin.CROP_BASE    -- the Cooldown Manager's, zoom added (Skin.Configure)
@@ -201,6 +201,10 @@ Skin.NORMAL = { 0, 0, 0 }    -- the border at rest: the shell's own
 Skin.OUT_OF_RANGE = 0.4      -- icon opacity while out of range or short of power
 Skin.NO_POWER_COLOR = { 0.45, 0.55, 1 }   -- short of power, when out of range is shown by color
 Skin.UNUSABLE = { 0.4, 0.4, 0.4 }   -- an action that can't be used now (Daylight UI's own buttons), grayed like the game does
+-- These by name, so a theme can replace them (Palette.lua). The rest come from settings.
+DUI.Palette.Role("bars.border", Skin.NORMAL)
+DUI.Palette.Role("bars.noPower", Skin.NO_POWER_COLOR)
+DUI.Palette.Role("bars.unusable", Skin.UNUSABLE)
 -- The rest of the look comes from the settings (Skin.Configure).
 Skin.showKeybind, Skin.showMacro = true, true
 Skin.PRESSED = { 0, 0, 0, 0.3 }
@@ -818,11 +822,19 @@ function Skin.UpdateState(btn, a, usable, noMana)
     end
     if noMana == nil and a and C_ActionBar then usable, noMana = call(C_ActionBar.IsUsableAction, a) end
     local has = hasAction(btn, a)
+    parts.usableSlot, parts.usableAns, parts.noManaAns = a, usable, noMana
     parts.noPower = noMana == true
     parts.unusable = ownButtons[btn] == true and usable == false and noMana ~= true and has
     if parts.cost then Skin.PaintCostColor(btn, parts) end
     Skin.UpdateRange(btn, has)
     Skin.PaintBorder(btn, parts)
+end
+
+-- Whether btn already shows this usable answer for this slot: the last one
+-- Skin.UpdateState painted was the same.
+function Skin.SameUsable(btn, slot, usable, noMana)
+    local parts = skinned[btn]
+    return parts ~= nil and parts.usableSlot == slot and parts.usableAns == usable and parts.noManaAns == noMana
 end
 
 -- The spell on one of Daylight UI's buttons that's queued or being cast (Heroic Strike waiting
@@ -1107,7 +1119,7 @@ function Skin.PaintHighlight(btn)
     if not (parts and hl) then return hl end
     local L, icon = parts.L, iconOf(btn)
     local c = L.highlight
-    hl:SetColorTexture(c[1], c[2], c[3], L.highlightAlpha)
+    DUI.Palette.Paint(hl, "SetColorTexture", c, L.highlightAlpha)
     hl:ClearAllPoints()
     if icon then hl:SetAllPoints(icon) end
     return hl
@@ -1119,14 +1131,14 @@ local function paintWashes(btn, L, icon)
     local pc = L.pressed
     local pushed = btn:GetPushedTexture()
     if pushed then
-        pushed:SetColorTexture(pc[1], pc[2], pc[3], L.pressedAlpha)
+        DUI.Palette.Paint(pushed, "SetColorTexture", pc, L.pressedAlpha)
         if icon then pushed:SetAllPoints(icon) end
     end
     local checked = btn.GetCheckedTexture and btn:GetCheckedTexture() or nil
     if checked then
         local r, g, b = Style.Accent()
         local c = L.checked == "custom" and L.checkedColor or { r, g, b }
-        checked:SetColorTexture(c[1], c[2], c[3], L.checkedAlpha)
+        DUI.Palette.Paint(checked, "SetColorTexture", c, L.checkedAlpha)
         if icon then checked:SetAllPoints(icon) end
     end
     -- The template pins the auto attack flash by its top-left corner at its art's own
@@ -1139,7 +1151,7 @@ local function paintWashes(btn, L, icon)
         flash:ClearAllPoints()
         flash:SetAllPoints(icon)
         local c = Style.INK.DAMAGE
-        flash:SetColorTexture(c[1], c[2], c[3], Skin.FLASH_ALPHA)
+        DUI.Palette.Paint(flash, "SetColorTexture", c, Skin.FLASH_ALPHA)
         flash:SetBlendMode("BLEND")
     end
     return hl, pushed, checked, flash
@@ -1272,7 +1284,7 @@ applyLook = function(btn)
     -- "S5" as "S6" with the usual soft one, most of all with the outline off.
     Style.DressText(key, L.keybindSize, { slot = ns.MEDIA.font, shadow = 1 })
     local c = L.keybindColor
-    if not Skin.Owned(btn, "hotkey") then key:SetTextColor(c[1], c[2], c[3]) end
+    if not Skin.Owned(btn, "hotkey") then DUI.Palette.Paint(key, "SetTextColor", c, 1) end
     -- Keybind tucked into the icon's top-right corner, count in the bottom-right.
     local at = Skin.KEYBIND_POS[L.keybindPos] or Skin.KEYBIND_POS.topright
     key:ClearAllPoints()
@@ -1286,7 +1298,7 @@ applyLook = function(btn)
         btn.Count:ClearAllPoints()
         btn.Count:SetPoint(at[1], btn, at[1], at[2] + L.countX, at[3] + L.countY)
         local cc = L.countColor
-        if not Skin.Owned(btn, "count") then btn.Count:SetTextColor(cc[1], cc[2], cc[3]) end
+        if not Skin.Owned(btn, "count") then DUI.Palette.Paint(btn.Count, "SetTextColor", cc, 1) end
     end
     styleText(btn.Name, L.macroSize)
     if type(btn.Name) == "table" and btn.Name.SetAlpha then
@@ -1298,12 +1310,12 @@ applyLook = function(btn)
             btn.Name:SetPoint("BOTTOM", btn, "BOTTOM", L.macroX, Skin.MACRO_Y + L.macroY)
         end
         local mc = L.macroColor
-        if not Skin.Owned(btn, "macro") then btn.Name:SetTextColor(mc[1], mc[2], mc[3]) end
+        if not Skin.Owned(btn, "macro") then DUI.Palette.Paint(btn.Name, "SetTextColor", mc, 1) end
     end
     styleCost(btn, parts, L)
     local hl, pushed, checked, flash = paintWashes(btn, L, icon)
     local pc = L.pressed
-    parts.press:SetColorTexture(pc[1], pc[2], pc[3], L.pressedAlpha)
+    DUI.Palette.Paint(parts.press, "SetColorTexture", pc, L.pressedAlpha)
     parts.press:ClearAllPoints()
     if icon then parts.press:SetAllPoints(icon) end
     local overlays = { parts.shade, parts.press, hl, pushed, checked, type(flash) == "table" and flash or nil }

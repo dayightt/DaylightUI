@@ -248,13 +248,17 @@ local function eased(fs, kept, id, text)
     if text and was and was ~= text and DUI.Motion then DUI.Motion.Fade(fs, 0, 1, DUI.Motion.FAST) end
 end
 
-function List.PaintChance(b, recipe)
-    local fs, pf = corner(b)
+-- The chance and profit words for a row's corner (nil when it shows none).
+local function cornerTexts(recipe)
     local data = List.data
     local chance = ns.Setting("skillUps") == true and recipe.difficulty ~= ns.Data.TRIVIAL and ns.Data.Chance(recipe, ns.Data.Skill(data and data.prof)) or nil
-    local text = ns.Data.ChanceText(chance)
     local p = ns.Profit.Of(recipe)
-    local gain = p and p.profit and ns.Profit.Short(p.profit)
+    return ns.Data.ChanceText(chance), p and p.profit and ns.Profit.Short(p.profit), p
+end
+
+function List.PaintChance(b, recipe)
+    local fs, pf = corner(b)
+    local text, gain, p = cornerTexts(recipe)
     fs:SetText(text or "")
     fs:SetShown(text ~= nil)
     pf:SetText(gain or "")
@@ -286,7 +290,7 @@ function List.PaintChance(b, recipe)
     Style.InkText(fs, "pop")
     if gain then
         local c = ns.Profit.Color(p.profit)
-        pf:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(pf, "SetTextColor", c, 1)
     end
     eased(fs, List.chances, recipe.id, text)
     eased(pf, List.profits, recipe.id, gain)
@@ -296,21 +300,112 @@ end
 -- yellow) it eases to the new one at SLOW speed.
 List.colors = {}
 
-function List.Line(s, recipe, picked)
-    local accent = { Style.Accent() }
-    local c = ns.Data.NameColor(recipe, ns.Setting("rarityNames") == true)
-    local b = s:Line({ recipe = recipe, icon = recipe.icon, text = recipe.name, color = c,
-        sub = recipe.sub, value = recipe.count > 0 and tostring(recipe.count) or "", valueColor = accent,
-        picked = picked, onClick = onClick, onRightClick = List.Menu, tooltip = tooltip, id = "recipe:" .. tostring(recipe.id) })
-    List.PaintChance(b, recipe)
-    local was = List.colors[recipe.id]
-    List.colors[recipe.id] = c
-    if was and (was[1] ~= c[1] or was[2] ~= c[2] or was[3] ~= c[3]) and DUI.Motion then
+local function sameColor(a, b) return a[1] == b[1] and a[2] == b[2] and a[3] == b[3] end
+
+-- The name took color c: from the one it had before, it eases over.
+local function easeName(b, id, c)
+    local was = List.colors[id]
+    List.colors[id] = c
+    if was and not sameColor(was, c) and DUI.Motion then
         DUI.Motion.Tween(b.name, 0, 1, DUI.Motion.SLOW, function(t)
             b.name:SetTextColor(was[1] + (c[1] - was[1]) * t, was[2] + (c[2] - was[2]) * t, was[3] + (c[3] - was[3]) * t)
         end)
     end
+end
+
+local function countText(recipe) return recipe.count > 0 and tostring(recipe.count) or "" end
+
+function List.Line(s, recipe, picked)
+    local accent = { Style.Accent() }
+    local c = ns.Data.NameColor(recipe, ns.Setting("rarityNames") == true)
+    local b = s:Line({ recipe = recipe, icon = recipe.icon, text = recipe.name, color = c,
+        sub = recipe.sub, value = countText(recipe), valueColor = accent,
+        picked = picked, onClick = onClick, onRightClick = List.Menu, tooltip = tooltip, id = "recipe:" .. tostring(recipe.id) })
+    List.PaintChance(b, recipe)
+    easeName(b, recipe.id, c)
     return b
+end
+
+-- What the list shows: each heading that has rows after the search and chips, whether
+-- it's folded, and its rows in order.
+local function plan(data)
+    local out, sortProfit = {}, profitOn()
+    for _, section in ipairs(data.sections) do
+        local shown = {}
+        for _, r in ipairs(section.recipes) do if keep(r) then shown[#shown + 1] = r end end
+        if sortProfit then byProfit(shown) end
+        if #shown > 0 then
+            out[#out + 1] = { section = section, folded = not List.filter and List.IsFolded(section), shown = shown }
+        end
+    end
+    return out
+end
+
+-- Whether a plan holds the same headings and rows, in the same order, as the list
+-- drawn last (List.drawn: each heading's name and folded state, then its row ids).
+local function sameRows(parts)
+    local was, i = List.drawn, 0
+    if not was then return false end
+    for _, part in ipairs(parts) do
+        if was[i + 1] ~= part.section.name or was[i + 2] ~= part.folded then return false end
+        i = i + 2
+        if not part.folded then
+            for _, r in ipairs(part.shown) do
+                i = i + 1
+                if was[i] ~= r.id then return false end
+            end
+        end
+    end
+    return i == #was
+end
+
+local function sameProf(a, b) return a ~= nil and b ~= nil and a.id == b.id end
+
+-- A read that kept every row where it was (a craft used materials, a skill point):
+-- each row takes the recipe just read and changes only what moved, as a full draw
+-- would show it (counts roll, a new color eases in), without laying every row out
+-- again. A craft reads the list once or twice, and a long list laid out from scratch
+-- each time dropped frames. False when the rows changed or a row's words or icon
+-- did: then the list is drawn again.
+function List.Patch(pane)
+    local data = List.data
+    if not (pane and data and pane:IsVisible() and sameProf(pane.shownProf, data.prof)) then return false end
+    if not sameRows(plan(data)) then return false end
+    local lines = List.lines or {}
+    for _, id in ipairs(List.order or {}) do
+        local r, b = data.byID[id], lines[id]
+        local spec = b and b.lineSpec
+        if not (r and spec and spec.text == r.name and spec.icon == r.icon and spec.sub == r.sub) then return false end
+    end
+    pane.shownProf = data.prof
+    local rarity = ns.Setting("rarityNames") == true
+    local picked = ns.Window and ns.Window.Picked()
+    local Parts, recolored = Win.Parts, false
+    for _, id in ipairs(List.order or {}) do
+        local r, b = data.byID[id], lines[id]
+        local spec = b.lineSpec
+        spec.recipe = r
+        local value = countText(r)
+        local counted = spec.value ~= value
+        if counted then
+            spec.value = value
+            Parts.Count(b.value, value, spec.id)
+        end
+        local c = ns.Data.NameColor(r, rarity)
+        if not sameColor(spec.color, c) then
+            spec.color = c
+            DUI.Palette.Paint(b.name, "SetTextColor", c, 1)
+            easeName(b, id, c)
+            recolored = true
+        end
+        local chance, gain = cornerTexts(r)
+        if counted or chance ~= List.chances[id] or gain ~= List.profits[id] then List.PaintChance(b, r) end
+        if (spec.picked == true) ~= (id == picked) then Parts.PickLine(b, id == picked) end
+    end
+    -- Plugins paint over the names: a name painted again here is theirs to paint again.
+    local win = ns.Window and ns.Window.frame
+    if recolored and win and Win.IsOpen(win) then List.ReportRows() end
+    return true
 end
 
 -- keep: a refill (bags, skill-up, collapse) keeps the scroll position.
@@ -324,35 +419,35 @@ function List.Render(pane, keepScroll)
         pane.profit:SetShown(priced)
         List.LayoutChips(pane)
     end
-    local sortProfit = profitOn()
     local s = pane.stack
     local at = keepScroll and s:Scrolled() or 0
     -- Same profession refilled while open (search, chip, collapse, skill-up): rows that
-    -- stay glide to their new spot, new ones fade in.
-    local spots = pane:IsVisible() and pane.shownProf == data.prof and s:Spots() or nil
+    -- stay glide to their new spot, new ones fade in. Each read makes a new profession
+    -- table, so it's the same profession by its id.
+    local spots = pane:IsVisible() and sameProf(pane.shownProf, data.prof) and s:Spots() or nil
     pane.shownProf = data.prof
     s:Begin()
     List.lines = {}
     List.order = {}
-    local any = false
+    local drawn = {}
+    local parts = plan(data)
+    local any = #parts > 0
     local picked = ns.Window and ns.Window.Picked()
-    for _, section in ipairs(data.sections) do
-        local shown = {}
-        for _, r in ipairs(section.recipes) do if keep(r) then shown[#shown + 1] = r end end
-        if sortProfit then byProfit(shown) end
-        if #shown > 0 then
-            any = true
-            local folded = not List.filter and List.IsFolded(section)
-            head(s, section, folded)
-            if not folded then
-                for _, r in ipairs(shown) do
-                    local b = List.Line(s, r, r.id == picked)
-                    List.lines[r.id] = b
-                    List.order[#List.order + 1] = r.id
-                end
+    for _, part in ipairs(parts) do
+        local section, folded = part.section, part.folded
+        head(s, section, folded)
+        drawn[#drawn + 1] = section.name
+        drawn[#drawn + 1] = folded
+        if not folded then
+            for _, r in ipairs(part.shown) do
+                local b = List.Line(s, r, r.id == picked)
+                List.lines[r.id] = b
+                List.order[#List.order + 1] = r.id
+                drawn[#drawn + 1] = r.id
             end
         end
     end
+    List.drawn = drawn
     pane.pieces = s:End()
     pane.note:SetShown(not any)
     local filtered = List.filter or List.chipOn.skill or List.chipOn.mats or List.slot
@@ -592,7 +687,7 @@ function List.Soon(wait, counts)
         elseif not ns.Data.Recount(List.data) then
             return
         end
-        List.Render(pane, true)
+        if not List.Patch(pane) then List.Render(pane, true) end
         if ns.Window then ns.Window.Refreshed() end
     end)
 end

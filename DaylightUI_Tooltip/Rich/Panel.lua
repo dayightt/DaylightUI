@@ -165,7 +165,7 @@ end
 
 local function paint(fs, c)
     c = c or Style.INK.TEXT
-    fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
+    DUI.Palette.Paint(fs, "SetTextColor", c, c[4] or 1)
 end
 
 -- ---------------------------------------------------------------------
@@ -316,8 +316,8 @@ local makers = {
         f.ring = f:CreateTexture(nil, "BACKGROUND", nil, 1)
         f.edge = f:CreateTexture(nil, "BACKGROUND", nil, 2)
         local band, b = Style.BAND, Style.BORDER
-        f.ring:SetColorTexture(band[1], band[2], band[3], 1)
-        f.edge:SetColorTexture(b[1], b[2], b[3], 1)
+        DUI.Palette.Paint(f.ring, "SetColorTexture", band, 1)
+        DUI.Palette.Paint(f.edge, "SetColorTexture", b, 1)
         f.edge:SetAllPoints(f)
         f.art = f:CreateTexture(nil, "ARTWORK")
         return f
@@ -339,7 +339,7 @@ function Panel.MakeBar(parent)
     bar.back:SetColorTexture(0, 0, 0, 0.6)
     bar.edge = bar:CreateTexture(nil, "BACKGROUND", nil, -8)
     local b = Style.BORDER
-    bar.edge:SetColorTexture(b[1], b[2], b[3], 1)
+    DUI.Palette.Paint(bar.edge, "SetColorTexture", b, 1)
     -- Over a fill colored from the health curve (a secret color, so no dark
     -- end can be worked out from it): black fading out, left to right.
     bar.shade = bar:CreateTexture(nil, "ARTWORK", nil, 3)
@@ -550,8 +550,8 @@ function Panel.Header(p, spec)
         ic.edge:SetShown(e ~= nil)
         ic.glow:SetShown(e ~= nil)
         if e then
-            ic.edge:SetVertexColor(e[1], e[2], e[3], 1)
-            ic.glow:SetVertexColor(e[1], e[2], e[3], 0.45)
+            DUI.Palette.Paint(ic.edge, "SetVertexColor", e, 1)
+            DUI.Palette.Paint(ic.glow, "SetVertexColor", e, 0.45)
         end
         item.icon = ic
     end
