@@ -4415,3 +4415,40 @@ T.test("cdm custom: Frenzy is offered and watched on your pet by the pet's buff"
     T.eq(h.up, false, "gone when it fades")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- A player's report: Improved Stormstrike placed as an icon showed no time,
+-- and its card says the game makes no icon for the buff. The game's row lists
+-- the passive talent (1223031); the buff is another spell, 1238931, that nobody
+-- casts, so nothing ever learned it. The talent's holder watches that buff too,
+-- as an icon and as a bar.
+do
+    local CWS = require("cdmworld")
+    local function shamanWorld()
+        stub.neverSecretAuras = {}
+        stub.knownSpells = {}
+        local DUI = stub.Load({ actionbars = true, before = function()
+            stub.SetUnits({ player = { name = "Me", class = "SHAMAN", friend = true },
+                            target = { name = "Boar", reaction = 2 } })
+            for _, id in ipairs({ 17364, 1223031 }) do stub.knownSpells[id] = true end
+            CWS.Install({ with = 17364, known = { 17364, 1223031 }, showAll = true })
+        end })
+        stub.RunTimers()
+        DUI.DB.General().motion = false
+        return stub.actionbars
+    end
+    for _, shape in ipairs({ "icon", "bar" }) do
+        T.test("cdm: Improved Stormstrike's " .. shape .. " watches its proc's buff, not just the talent", function()
+            local AB = shamanWorld()
+            local D = AB.CdmData
+            local id = CWS.ID(1223031, 2)
+            local set = D.Current()
+            D.AddPiece(set, id, shape, 0, 0)
+            set.pieces[id].track = "both"
+            D.Changed(); AB.CdmRows.Refresh(); stub.RunTimers()
+            local h = shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+            T.truthy(h, "a holder")
+            T.truthy(h and h.ids and h.ids[1238931], "the buff the talent procs")
+            T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+        end)
+    end
+end
