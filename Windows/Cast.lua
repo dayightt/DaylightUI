@@ -7,9 +7,13 @@
 --
 --   local c = Win.Caster({ name = "DaylightUIBookCast", above = function() return frame end,
 --                          enter = fn(row), leave = fn(row), drag = fn(row), drop = fn(row),
---                          post = fn(row, button) })
+--                          pre = fn(row, button), post = fn(row, button) })
 --   c.Over(row, { type1 = "spell", spell = id })   -- from the row's OnEnter
 --   c.Hide()                                         -- when the window closes
+--
+-- pre runs just before the secure action, out of combat (the button only shows
+-- then): a window that hands over to a game window lets go of it there, so the
+-- game's own code, run by the click, can show it untainted.
 --
 -- It hides on PLAYER_REGEN_DISABLED, while that is still allowed. An invisible
 -- secure button left up through a fight would cast on any click there. In
@@ -126,6 +130,9 @@ function Win.Caster(spec)
                 if self.row or self.dragging or InCombatLockdown() or self:IsMouseOver() then return end
                 self:Hide()
             end)
+        end)
+        b:SetScript("PreClick", function(self, button)
+            if self.row and spec.pre then spec.pre(self.row, button) end
         end)
         -- Modified clicks (links etc.) are handled after the secure click.
         b:SetScript("PostClick", function(self, button)

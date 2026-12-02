@@ -199,6 +199,24 @@ end
 
 local Win = function() return DaylightUI.Win end
 
+-- The fake game doesn't lay frames out: give a control a spot on screen, so the
+-- hand-over button can lie over it.
+local function onScreen(b)
+    b.GetLeft, b.GetBottom = function() return 600 end, function() return 700 end
+    b.GetWidth, b.GetHeight = function() return 20 end, function() return 20 end
+    return b
+end
+
+-- Hover a hand-over control and click the secure button laid over it.
+local function handOver(b)
+    onScreen(b)
+    b:GetScript("OnEnter")(b)
+    local hand = _G.DaylightUIGuildHand
+    T.truthy(hand and hand:IsShown(), "the hand-over button sits on it")
+    stub.SecureClick(hand, "LeftButton")
+    return hand
+end
+
 T.test("window: the guild key opens ours in the game's place", function()
     local ns = load()
     local f = open(ns)
@@ -313,8 +331,14 @@ T.test("window: the swap icon hands over to the game's window and it stays picke
     local f = open(ns)
     T.truthy(Win().IsOpen(f))
     T.isnil(stub.skins.Kit.ShellOf(CommunitiesFrame), "the skins leave it alone while covered")
-    f.swap:Click()
+    -- Hovering the icon lays the secure hand-over button on it; its click lets go
+    -- of the game's window, then clicks the game's guild button.
+    local hand = handOver(f.swap)
+    T.eq(hand:GetAttribute("macrotext1"), "/click GuildMicroButton")
     tick(10)
+    local shows = GW.Calls("GameOnShow")
+    T.eq(#shows, 1)
+    T.eq(shows[1][1], "game", "the game's OnShow ran as the game's own code, untainted")
     T.eq(DaylightUI:Get("Guild", "enabled"), false, "the pick is saved")
     T.falsy(Win().IsOpen(f), "ours steps aside")
     T.eq(CommunitiesFrame:GetParent(), UIParent, "the game's window is back")
@@ -329,6 +353,28 @@ T.test("window: the swap icon hands over to the game's window and it stays picke
     tick(20)
     T.falsy(Win().IsOpen(f), "the key opens the game's window next time")
     T.truthy(CommunitiesFrame:IsVisible())
+    clean()
+end)
+
+T.test("window: in a fight the swap icon waits, and never shows the game's window from Daylight UI's code", function()
+    local ns = load({ communities = true })
+    local f = open(ns)
+    stub.secure = true
+    stub.EnterCombat()
+    T.falsy(_G.DaylightUIGuildHand and _G.DaylightUIGuildHand:IsShown())
+    f.swap:Click()
+    tick(5)
+    T.truthy(Win().IsOpen(f), "nothing changes in the fight")
+    stub.LeaveCombat()
+    stub.secure = false
+    tick(10)
+    T.eq(DaylightUI:Get("Guild", "enabled"), false)
+    T.falsy(Win().IsOpen(f))
+    T.falsy(CommunitiesFrame:IsShown(), "closed, not shown from Daylight UI's code")
+    for _, c in ipairs(GW.Calls("GameOnShow")) do T.eq(c[1], "game") end
+    GW.Toggle()
+    tick(10)
+    T.truthy(CommunitiesFrame:IsVisible(), "the key opens the game's window")
     clean()
 end)
 

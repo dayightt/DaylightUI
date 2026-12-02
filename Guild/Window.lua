@@ -167,10 +167,47 @@ end
 -- icon, a link on the game's window and the options switch all set "enabled".
 function Window.Ours() return Window.swap ~= nil and Window.swap.Ours() end
 
+-- The game's window is never handed back while it shows: put back under UIParent,
+-- it would run its OnShow from Daylight UI's code, tainted. It closes first, then
+-- goes back hidden; a hand-over click then opens it through the game's own button.
 function Window.GiveAway()
     local f, g = Window.frame, Window.Game()
     if f and Win.IsOpen(f) then shut(f) end
-    if Window.follow and g then Win.Followers.Release(Window.follow, "guild") end
+    if not (Window.follow and g) or InCombatLockdown() then return end
+    if g:IsShown() then HideUIPanel(g) end
+    Win.Followers.Release(Window.follow, "guild")
+end
+
+-- Hand-over: a control that opens the game's own window (the swap icon, a
+-- community, a page that stays the game's) gets a secure button laid over it on
+-- hover, which clicks the game's guild button. Just before, pre(button) runs
+-- (out of combat): it lets go of the parked window, hidden, so the game's own
+-- code shows it. In a fight the control's own click runs instead.
+Window.GAME_CLICK = "/click GuildMicroButton"
+
+-- Lend the game's window for this click: ours closes, the game's goes back hidden
+-- and is parked again once the player closes it.
+function Window.Lend()
+    local f, g = Window.frame, Window.Game()
+    if f and Win.IsOpen(f) then shut(f) end
+    if not (Window.follow and g) or InCombatLockdown() then return false end
+    if g:IsShown() then HideUIPanel(g) end
+    return Win.Followers.Hand(Window.follow, "guild")
+end
+
+function Window.Lent() return Window.follow ~= nil and Window.follow.lent.guild == true end
+
+function Window.Handing(control, pre, enter, leave)
+    control.handPre, control.handEnter, control.handLeave = pre, enter, leave
+    control:HookScript("OnEnter", function(self)
+        if not Window.hand then
+            Window.hand = Win.Caster({ name = "DaylightUIGuildHand", above = function() return Window.frame end,
+                pre = function(row, button) if row.handPre then row.handPre(button) end end,
+                enter = function(row) if row.handEnter then row.handEnter(row) end end,
+                leave = function(row) if row.handLeave then row.handLeave(row) end end })
+        end
+        Window.hand.Over(self, { type1 = "macro", macrotext1 = Window.GAME_CLICK })
+    end)
 end
 
 -- Switched back: an open game window closes, is parked, and opens again out of
@@ -200,7 +237,8 @@ end
 
 -- Made before the window is built: it's only built while it's the pick.
 function Window.SwapInit()
-    Window.swap = Win.Swap({ scope = "Guild", game = Window.Game, addon = "Blizzard_Communities", apply = apply })
+    Window.swap = Win.Swap({ scope = "Guild", game = Window.Game, addon = "Blizzard_Communities", apply = apply,
+        lent = Window.Lent, take = Window.TakeBack })
 end
 
 -- Follower callback: the game's frame shown or hidden.
@@ -288,7 +326,12 @@ function Window.Build(mod)
         Win.AddPage(f, id, { Build = P.Build or function() end, Fill = P.Fill, pieces = P.Pieces, w = width(id), h = Window.H })
         Win.Build(f, id)
     end
-    if Window.swap then Window.swap.Icon(f) end   -- left of the X: the game's own window instead
+    if Window.swap then
+        Window.swap.Icon(f)   -- left of the X: the game's own window instead
+        Window.Handing(f.swap, function() Window.swap.Use(false) end,
+            function(b) DUI.Widgets.Tooltip(b, DUI.L["Use the game's own window"]) end,
+            function() DUI.Widgets.HideTooltip() end)
+    end
     Win.Tabs(f, { { id = "roster", text = L["Roster"] }, { id = "chat", text = CHAT or L["Chat"] },
         { id = "news", text = L["News"] }, { id = "info", text = INFO or L["Info"] } },
         function(id) Window.ShowTab(id, true) end)

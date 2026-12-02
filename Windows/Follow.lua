@@ -166,6 +166,19 @@ function Follow.Lend(def, kind)
     return true
 end
 
+-- Hand a parked, hidden window back for a while, so a secure click can open it
+-- as itself: the game's own code then runs its OnShow, untainted. Showing it
+-- from addon code instead runs that OnShow under the addon's taint, which broke
+-- Guild Control for the rest of the session (seen in game). Parked again once it
+-- hides. Out of combat only.
+function Follow.Hand(def, kind)
+    local f = frameOf(def, kind)
+    if not (f and def.parked[kind]) or InCombatLockdown() or f:IsShown() then return false end
+    def.lent[kind] = true
+    giveBack(def, kind, f)
+    return true
+end
+
 -- Park a window while it is still shown: a lent profession overview that turns
 -- into a recipe list, or one the player switches back from the game's look. Aside
 -- only: a hidden parent would fire its OnHide and close the trade skill. Out of

@@ -117,7 +117,8 @@ local function frame()
     f:Hide()
     f:SetSize(814, 426)
     f:SetScript("OnShow", function()
-        record("GameOnShow")
+        -- Who ran it: the game's own code, or Daylight UI's (tainted).
+        record("GameOnShow", (stub.inSecure or 0) > 0 and "game" or "addon")
         if S().inGuild then C_GuildInfo.GuildRoster() end
     end)
     f:SetScript("OnHide", function() record("GameOnHide") end)
@@ -220,6 +221,16 @@ local function install()
         end)
     end
     set(_G, "UIParentLoadAddOn", function(name) if (stub.inSecure or 0) == 0 then record("AddonLoad", name) end end)
+    -- The micro button (MicroButtons.lua: its OnClick calls ToggleGuildFrame) and the
+    -- game's /click (SlashCommands.lua: clicks the named button inside the macro).
+    local micro = rawget(_G, "GuildMicroButton") or CreateFrame("Button", "GuildMicroButton", UIParent)
+    micro:SetScript("OnClick", function() _G.ToggleGuildFrame() end)
+    set(_G, "SLASH_CLICK1", "/click")
+    _G.SlashCmdList = _G.SlashCmdList or {}
+    set(_G.SlashCmdList, "CLICK", function(msg)
+        local b = _G[msg]
+        if b and b.Click then b:Click() end
+    end)
     set(_G, "IsInGuild", function() return S().inGuild end)
     set(_G, "GetGuildInfo", function(unit)
         if unit ~= "player" or not S().inGuild then return nil end
