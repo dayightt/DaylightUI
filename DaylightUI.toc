@@ -212,6 +212,7 @@ Guild\Data.lua
 Guild\Window.lua
 Guild\Clubs.lua
 Guild\Menus.lua
+Guild\Card.lua
 Guild\Roster.lua
 Guild\Options.lua
 Guild\Module.lua

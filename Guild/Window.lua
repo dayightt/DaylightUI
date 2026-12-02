@@ -102,6 +102,8 @@ end
 function Window.ShowTab(id, clicked)
     local f = Window.frame
     if not f then return end
+    -- The member card belongs to the roster: another tab closes it, as the game's does.
+    if id ~= "roster" and ns.Roster and ns.Roster.Clear then ns.Roster.Clear() end
     Window.page = id
     if ns.module and ns.module.db then ns.module.db.tab = id end
     Win.PickTab(f, id)
@@ -141,6 +143,8 @@ function Window.Open()
     Window.Header()
     if ns.Clubs and ns.Clubs.Fill then ns.Clubs.Fill() end
     if Win.IsOpen(f) then return Window.ShowTab(Window.page) end
+    -- Closing the window closed the member card (the game's does the same).
+    if ns.Roster and ns.Roster.Clear then ns.Roster.Clear() end
     place(f)
     Window.ShowTab(Window.page)
     Win.Open(f)

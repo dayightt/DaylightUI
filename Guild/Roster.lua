@@ -166,6 +166,15 @@ function Roster.Pick(r)
     Roster.Render(true)
 end
 
+-- The card closed without a glide: another tab, or the window opening again.
+function Roster.Clear()
+    if Roster.state.picked == nil then return end
+    Roster.state.picked = nil
+    ns.Window.SetSide("roster", false)
+    if ns.Card and ns.Card.Show then ns.Card.Show(nil) end
+    Roster.Footer()   -- the list takes back the card's room
+end
+
 function Roster.Picked()
     local id = Roster.state.picked
     if id == nil then return nil end
@@ -329,11 +338,14 @@ function Roster.Footer()
         end
     end
     Roster.hasFooter = #list > 0
-    -- Without a footer the list runs to the bottom.
-    local v = page.table.view
-    v:ClearAllPoints()
-    v:SetPoint("TOPLEFT", page.table.head, "BOTTOMLEFT", 0, -2)
-    v:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -Parts.EDGE, #list > 0 and Roster.FOOT or 12)
+    -- Without a footer the list runs to the bottom; with a member's card open, the
+    -- list and the footer end where the card starts.
+    local side = ns.Window.side.roster and ns.Window.SIDE or 0
+    page.table:Place(side, #list > 0 and Roster.FOOT or 12)
+    local foot = page.footer.frame
+    foot:ClearAllPoints()
+    foot:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", Parts.EDGE, 12)
+    foot:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -Parts.EDGE - side, 12)
 end
 
 -- ---------------------------------------------------------------------
@@ -350,6 +362,7 @@ function Roster.Render(keep)
     end
     page.table:SetRows(rows, keep)
     for i, d in ipairs(rows) do if d.picked then page.table:Pick(i) end end
+    if ns.Card and ns.Card.Refresh then ns.Card.Refresh() end
     page.empty:SetShown(#rows == 0)
     if #rows == 0 then
         page.empty:SetText(ns.Data.Locked() and L["The roster updates again once chat is no longer locked down."] or L["No members yet."])
@@ -384,6 +397,7 @@ function Roster.Build(page)
     Style.InkText(page.empty, "LABEL")
     page.empty:SetPoint("CENTER", page.table.view, "CENTER", 0, 0)
     page.empty:Hide()
+    if ns.Card and ns.Card.Build then ns.Card.Build(page) end
     return page
 end
 

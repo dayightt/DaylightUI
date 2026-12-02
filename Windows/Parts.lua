@@ -1366,13 +1366,10 @@ function Parts.Table(page, opts)
     t.head = DUI.Widgets.ColumnHead(page, opts.head, function(id, desc)
         if opts.onSort then opts.onSort(id, desc) end
     end)
-    t.head:SetPoint("TOPLEFT", page, "TOPLEFT", Parts.EDGE, -(opts.top or 12))
-    t.head:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Parts.EDGE, -(opts.top or 12))
     local view = CreateFrame("Frame", nil, page)
-    view:SetPoint("TOPLEFT", t.head, "BOTTOMLEFT", 0, -2)
-    view:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -Parts.EDGE, opts.bottom or 12)
     view:SetClipsChildren(true)
     t.view = view
+    t:Place(opts.right, opts.bottom)
     t.tip = Parts.ItemTip(function(b)
         if b.data and opts.onEnter then opts.onEnter(b, b.data) end
     end)
@@ -1387,11 +1384,24 @@ function Parts.Table(page, opts)
     return t
 end
 
+-- right: room kept free on the page's right (a card beside the list); bottom: room
+-- under the list (a footer). Either can change later.
+function Table:Place(right, bottom)
+    self.right, self.bottom = right or 0, bottom or 12
+    local page, top = self.page, -(self.opts.top or 12)
+    self.head:ClearAllPoints()
+    self.head:SetPoint("TOPLEFT", page, "TOPLEFT", Parts.EDGE, top)
+    self.head:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Parts.EDGE - self.right, top)
+    self.view:ClearAllPoints()
+    self.view:SetPoint("TOPLEFT", self.head, "BOTTOMLEFT", 0, -2)
+    self.view:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -Parts.EDGE - self.right, self.bottom)
+end
+
 function Table:Width()
     local w = self.view:GetWidth()
     if type(w) ~= "number" or w <= 0 then
         local pw = self.page:GetWidth()
-        w = (type(pw) == "number" and pw or 0) - 2 * Parts.EDGE
+        w = (type(pw) == "number" and pw or 0) - 2 * Parts.EDGE - (self.right or 0)
     end
     w = w + Win.GoalGrowth(self.page)
     if w <= 0 then w = 368 end
@@ -1725,6 +1735,7 @@ function Parts.Tone(b, tone)
     b.main = tone == "main"
     if b.SetGlow then b.SetGlow(b.main) end
     local c = (tone == "main" and Parts.YES) or (tone == "no" and Parts.NO) or DUI.Widgets.BUTTON.text
+    b.toneInk = tone and c or nil   -- W.Confirm paints its words back in it
     DUI.Widgets.ButtonInk(b, c)
 end
 

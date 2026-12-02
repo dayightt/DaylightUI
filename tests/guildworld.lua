@@ -106,6 +106,15 @@ local function me()
     for _, m in ipairs(S().members) do if m.isSelf then return m end end
 end
 
+-- One rank up (by -1) or down (+1), answered by the server a moment later.
+local function step(kind, name, by)
+    record(kind, name)
+    local m = find(name)
+    if (S().drop or 0) > 0 then S().drop = S().drop - 1
+    elseif m then m.rank = math.max(1, math.min(#GW.RANKS, (m.rank or 4) + by)) end
+    C_Timer.After(0, function() stub.FireEvent("GUILD_ROSTER_UPDATE", false) end)
+end
+
 -- ---------------------------------------------------------------------
 -- CommunitiesFrame and how the game opens it
 -- ---------------------------------------------------------------------
@@ -202,6 +211,56 @@ function GW.Unread(clubId, streamId, on)
     stub.FireEvent("STREAM_VIEW_MARKER_UPDATED", clubId, streamId, on ~= false and 1700000000 or nil)
 end
 
+
+-- ---------------------------------------------------------------------
+-- Guild chat: a channel's messages, what the client holds of them, and
+-- the server sending more (Blizzard_Communities CommunitiesChatFrame.lua)
+-- ---------------------------------------------------------------------
+
+-- spec.chat = { [streamId] = { { who = name, text, at (epoch seconds), destroyed,
+-- edited } } }, oldest first. The client holds spec.held (default 100) of the
+-- newest; RequestMoreMessagesBefore downloads more a frame later.
+local function chatOf(streamId)
+    local c = S().chat[streamId]
+    if not c then c = { list = {}, held = 0 }; S().chat[streamId] = c end
+    return c
+end
+local function msgId(m) return { epoch = m.epoch, position = m.position } end
+local function author(name)
+    local m = find(name)
+    if m then local info = GW.Member(m); info.clubType = Enum.ClubType.Guild; return info end
+    return { name = name, memberId = 0, clubType = Enum.ClubType.Guild }
+end
+local function messageInfo(m)
+    return { messageId = msgId(m), content = m.text, author = author(m.who), destroyed = m.destroyed == true,
+        destroyer = m.destroyedBy and author(m.destroyedBy) or nil, edited = m.edited == true }
+end
+-- The messages the client holds, oldest first.
+local function held(streamId)
+    local c = chatOf(streamId)
+    local out = {}
+    for i = math.max(1, #c.list - c.held + 1), #c.list do out[#out + 1] = c.list[i] end
+    return out
+end
+local function indexOf(streamId, id)
+    for i, m in ipairs(chatOf(streamId).list) do
+        if type(id) == "table" and m.epoch == id.epoch and m.position == id.position then return i end
+    end
+end
+
+function GW.Chat(streamId) return chatOf(streamId) end
+
+-- Someone says something (CLUB_MESSAGE_ADDED).
+function GW.Say(streamId, who, text)
+    local c = chatOf(streamId)
+    local last = c.list[#c.list]
+    local m = { who = who, text = text, epoch = (last and last.epoch or 1700000000000000) + 60000000, position = 1 }
+    c.list[#c.list + 1] = m
+    c.held = c.held + 1
+    stub.FireEvent("CLUB_MESSAGE_ADDED", GW.CLUB, streamId, msgId(m))
+    return m
+end
+
 local function install()
     local undo = {}
     local function set(owner, key, value)
@@ -269,7 +328,8 @@ local function install()
         GetCVarBool = function(name) return S().cvars[name] == "1" end,
         SetCVar = function(name, value) S().cvars[name] = value ~= nil and tostring(value) or nil; return true end,
     }, { __index = rawget(_G, "C_CVar") }))
-    set(_G, "C_SocialRestrictions", { CanReceiveChat = function() return S().canChat ~= false end })
+    set(_G, "C_SocialRestrictions", { CanReceiveChat = function() return S().canChat ~= false end,
+        IsChatDisabled = function() return S().chatDisabled == true end })
     set(_G, "C_ClubFinder", {
         IsEnabled = function() return S().finder == true end,
         IsCommunityFinderEnabled = function() return S().finder == true end,
@@ -291,6 +351,8 @@ local function install()
     set(_G, "CanEditMOTD", rights("motd"))
     set(_G, "CanEditGuildInfo", rights("info"))
     set(_G, "CanReplaceGuildMaster", rights("impeach"))
+    set(_G, "GuildControlGetNumRanks", function() return S().inGuild and #GW.RANKS or 0 end)
+    set(_G, "GuildControlGetRankName", function(i) return GW.RANKS[i] or "" end)
     set(_G, "strcmputf8i", function(a, b)
         a, b = string.lower(a), string.lower(b)
         return a < b and -1 or a > b and 1 or 0
@@ -306,6 +368,24 @@ local function install()
             if not stub.HardwareOnly("C_GuildInfo.SetNote()") then return end
             record("SetNote", guid, note, isPublic)
         end,
+        -- Promote, Demote and Uninvite go by name and carry no restriction flag in
+        -- the game's docs. The server moves the member one rank (or drops them) and
+        -- answers with a roster update a moment later; spec.drop = how many of
+        -- these the server ignores (a guess at what a refused step looks like).
+        Promote = function(name) step("Promote", name, -1) end,
+        Demote = function(name) step("Demote", name, 1) end,
+        Uninvite = function(name)
+            record("Uninvite", name)
+            for i, m in ipairs(S().members) do
+                if m.name == name then table.remove(S().members, i); break end
+            end
+            C_Timer.After(0, function()
+                stub.FireEvent("CLUB_MEMBER_REMOVED", GW.CLUB)
+                stub.FireEvent("GUILD_ROSTER_UPDATE", false)
+            end)
+        end,
+        -- spec.authRanks = { [rankOrder] = true }: ranks that need an authenticator.
+        IsGuildRankAssignmentAllowed = function(guid, rankOrder) return not (S().authRanks or {})[rankOrder] end,
         Invite = function(name) record("GuildInvite", name) end,
         SetLeader = function(name) record("SetLeader", name) end,
         Leave = function() record("GuildLeave") end,
@@ -383,6 +463,75 @@ local function install()
             record("AdvanceStreamViewMarker", id, streamId)
             for _, st in ipairs(streamsOf(id)) do if st.id == streamId then st.unread = nil end end
         end,
+        GetStreamInfo = function(id, streamId)
+            for _, st in ipairs(streamsOf(id)) do
+                if st.id == streamId then return { streamId = st.id, name = st.name, streamType = st.type, leadersAndModeratorsOnly = st.type == 2 } end
+            end
+        end,
+        IsSubscribedToStream = function(id, streamId)
+            for _, st in ipairs(streamsOf(id)) do if st.id == streamId then return true end end
+            return false
+        end,
+        FocusStream = function(id, streamId) record("FocusStream", id, streamId); return true end,
+        UnfocusStream = function(id, streamId) record("UnfocusStream", id, streamId) end,
+        SetAutoAdvanceStreamViewMarker = function(id, streamId) record("AutoAdvance", id, streamId) end,
+        ClearAutoAdvanceStreamViewMarker = function() record("ClearAutoAdvance") end,
+        GetMessageRanges = function(id, streamId)
+            local h = held(streamId)
+            if #h == 0 then return {} end
+            return { { oldestMessageId = msgId(h[1]), newestMessageId = msgId(h[#h]) } }
+        end,
+        GetMessagesBefore = function(id, streamId, newest, count)
+            local h, out = held(streamId), {}
+            local stop
+            for i, m in ipairs(h) do if m.epoch == newest.epoch and m.position == newest.position then stop = i end end
+            if not stop then return out end
+            for i = math.max(1, stop - count + 1), stop do out[#out + 1] = messageInfo(h[i]) end
+            return out
+        end,
+        GetMessageInfo = function(id, streamId, messageId)
+            local i = indexOf(streamId, messageId)
+            return i and messageInfo(chatOf(streamId).list[i]) or nil
+        end,
+        IsBeginningOfStream = function(id, streamId, messageId)
+            local first = chatOf(streamId).list[1]
+            return first == nil or (messageId ~= nil and first.epoch == messageId.epoch and first.position == messageId.position)
+        end,
+        -- true when the client already holds them; else they come a moment later.
+        RequestMoreMessagesBefore = function(id, streamId, messageId, count)
+            record("RequestMore", streamId, count)
+            local c = chatOf(streamId)
+            local want = math.min(#c.list, c.held + (count or 100))
+            if messageId == nil and c.held > 0 then return true end
+            C_Timer.After(0, function()
+                c.held = want
+                stub.FireEvent("CLUB_MESSAGE_HISTORY_RECEIVED", GW.CLUB, streamId)
+            end)
+            return false
+        end,
+        -- HasRestrictions: refused in chat lockdown (a guess at its rule, from how
+        -- whispers behave there); sent from a key press.
+        SendMessage = function(id, streamId, text)
+            if locked() then stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: C_Club.SendMessage() (chat lockdown)"; return end
+            if not stub.HardwareOnly("C_Club.SendMessage()") then return end
+            record("SendMessage", id, streamId, text)
+            C_Timer.After(0, function() GW.Say(streamId, me().name, text) end)
+        end,
+        DestroyMessage = function(id, streamId, messageId)
+            if not stub.HardwareOnly("C_Club.DestroyMessage()") then return end
+            record("DestroyMessage", streamId, messageId.epoch)
+            local i = indexOf(streamId, messageId)
+            if i then
+                local m = chatOf(streamId).list[i]
+                m.destroyed, m.destroyedBy = true, me().name
+                stub.FireEvent("CLUB_MESSAGE_UPDATED", id, streamId, msgId(m))
+            end
+        end,
+        GetClubPrivileges = function(id)
+            local p = S().privileges or {}
+            return { canDestroyOwnMessage = p.own ~= false, canDestroyOtherMessage = p.other == true }
+        end,
+        IsAccountMuted = function() return S().muted == true end,
         SetAvatarTexture = function(tex, avatarId, clubType) record("SetAvatarTexture", avatarId, clubType) end,
         ShouldAllowClubType = function(t)
             if not loaded("ShouldAllowClubType") then return nil end
@@ -423,7 +572,9 @@ end
 -- clubs and invitations (see clubOf), guildStreams, finder (the club finder on),
 -- finderReason, communitiesOn (false: no character or Battle.net communities),
 -- canChat (false: C_SocialRestrictions says no chat), capacity (the guild's
--- room, C_Club.GetClubCapacity), cvars (the game's CVars, as strings).
+-- room, C_Club.GetClubCapacity), cvars (the game's CVars, as strings),
+-- drop (how many promote/demote steps the server ignores), authRanks ({ [rankOrder] = true }:
+-- ranks that need an authenticator).
 function GW.world(spec)
     spec = spec or {}
     return function()
@@ -432,8 +583,18 @@ function GW.world(spec)
             rights = spec.rights or { invite = true, promote = true, demote = true, remove = true, editNote = true,
                 viewOfficer = true, editOfficer = true, motd = true, info = true, officer = true, speak = true },
             clubs = spec.clubs or {}, invitations = spec.invitations or {}, finder = spec.finder, finderReason = spec.finderReason,
-            communitiesOn = spec.communitiesOn, canChat = spec.canChat, capacity = spec.capacity, cvars = spec.cvars or {},
+            communitiesOn = spec.communitiesOn, canChat = spec.canChat, drop = spec.drop, authRanks = spec.authRanks, chat = {}, privileges = spec.privileges, muted = spec.muted, chatDisabled = spec.chatDisabled, capacity = spec.capacity, cvars = spec.cvars or {},
             guildStreams = spec.guildStreams or { { id = 1, name = "Guild", type = 1 }, { id = 2, name = "Officer", type = 2 } } }
+        local epoch = 1700000000000000
+        for streamId, list in pairs(spec.chat or {}) do
+            local c = { list = {}, held = 0 }
+            for i, m in ipairs(list) do
+                epoch = m.at and m.at * 1000000 or epoch + 60000000
+                c.list[i] = { who = m.who, text = m.text, epoch = epoch, position = 1, destroyed = m.destroyed, edited = m.edited }
+            end
+            c.held = math.min(#c.list, spec.held or 100)
+            GW.state.chat[streamId] = c
+        end
         _G.CommunitiesFrame = nil
         install()
         if spec.communities then GW.LoadCommunities() end   -- loaded before Daylight UI

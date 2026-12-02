@@ -3137,7 +3137,7 @@ function W.Confirm(b, label, func, asking, quick)
         else
             local words = ask.label
             DUI.Motion.Swap(b.text, type(words) == "function" and words() or words)
-            W.TextColor(b.text, b.active and C.value or BTN.text)
+            W.TextColor(b.text, b.active and C.value or b.toneInk or BTN.text)   -- a toned button (Parts.Tone) keeps its color
         end
         if b.fit then b.FitWidth(b.fit) end
     end
