@@ -553,7 +553,7 @@ ns.OPTIONS = { pages = {
               desc = "As a tank: you're about to lose the mob. As damage or healer: you're close to pulling it." },
             { type = "color", key = "threatLost", since = "1.5.2", label = "Threat: not attacking you", disabled = noThreatColors, hidden = isPair,
               desc = "The mob is in the fight, but attacking someone else." },
-            { type = "color", key = "threatOffTank", since = "2.6", label = "Threat: another tank has it", disabled = noThreatColors, hidden = isPair,
+            { type = "color", key = "threatOffTank", since = "2.5.3", label = "Threat: another tank has it", disabled = noThreatColors, hidden = isPair,
               desc = "As a tank: another tank in your group is holding the mob, so it's fine to leave it." },
             threatPair("THREAT_ON", "Threat: attacking you gradient"),
             threatPair("THREAT_WARN", "Threat: about to switch gradient"),

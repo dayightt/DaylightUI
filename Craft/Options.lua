@@ -25,7 +25,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "profit", since = "2.2", label = "Profit",
               desc = "The recipe you pick shows what its materials cost, what it sells for and the profit, from the prices the Auction House has shown you. The Profit chip over the list shows every recipe's, best first.",
               disabled = function() return DaylightUI.craftMogul == true or not ns.Profit.Source() end },
-            { type = "dropdown", key = "profitPrices", since = "2.6", label = "Profit prices from",
+            { type = "dropdown", key = "profitPrices", since = "2.5.4", label = "Profit prices from",
               values = { daylight = "Daylight UI Auction House", auctionator = "Auctionator" }, order = { "daylight", "auctionator" },
               hidden = function() return not ns.Profit.HasAuctionator() end,
               disabled = function() return DaylightUI.craftMogul == true or ns.Setting("profit") == false end,

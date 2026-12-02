@@ -1522,7 +1522,7 @@ local function askTheme(key)
 end
 
 local THEMES = {
-    type = "custom", label = "", noSearch = true, since = "2.6",
+    type = "custom", label = "", noSearch = true, since = "2.5.6",
     hidden = function() return #themeKeys() <= 1 end,
     build = function(row) row.themeSig = nil end,
     update = function(row)
@@ -1670,7 +1670,7 @@ Options.RegisterPage({
               desc = "Dims every bar color." },
         }) },
         { label = "Borders and shadows", items = {
-            { type = "dropdown", key = "shellStyle", label = "Shell style", since = "2.6",
+            { type = "dropdown", key = "shellStyle", label = "Shell style", since = "2.5.6",
               choices = function() return Options.PluginChoices(DUI.Style.SHELL_STYLES, DUI.Style.SHELL_STYLE_ORDER) end,
               fallback = "daylight",
               hidden = function() return #DUI.Style.SHELL_STYLE_ORDER <= 1 end,
@@ -1722,7 +1722,7 @@ Options.RegisterPage({
         { label = "Motion", items = {
             { type = "toggle", key = "motion", label = "Motion effects",
               desc = "Windows glide in and out, tooltips fade in, a spell's icon pops when it's ready, gold and XP count up. When off, everything snaps into place." },
-            { type = "dropdown", key = "windowMotion", label = "Window motion", since = "2.6",
+            { type = "dropdown", key = "windowMotion", label = "Window motion", since = "2.5.6",
               choices = function() return Options.PluginChoices(DUI.Motion.WINDOW_MOTIONS, DUI.Motion.WINDOW_MOTION_ORDER) end,
               fallback = "glide",
               hidden = function() return #DUI.Motion.WINDOW_MOTION_ORDER <= 1 end,

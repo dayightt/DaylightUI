@@ -363,7 +363,7 @@ function MO.Page()
               desc = "The window hides out of combat. With more than one of these on, it shows only when all of them hold." }),
         win({ type = "toggle", key = "win.inInstance", label = "Show only in an instance", kinds = LISTS, disabled = off,
               desc = "The window hides outside dungeons, raids, battlegrounds and arenas." }),
-        win({ type = "dropdown", key = "win.clickThrough", label = "Click-through", kinds = METER, disabled = off, since = "2.5.7",
+        win({ type = "dropdown", key = "win.clickThrough", label = "Click-through", kinds = METER, disabled = off, since = "2.6",
               values = { off = "Off", combat = "In combat", always = "Always" }, order = { "off", "combat", "always" },
               desc = "Clicks and the mouse wheel go through the window to the world, so it never gets in the way. In combat: only during a fight. The window takes the mouse again in unlock mode." }),
         win({ type = "dropdown", key = "win.auto", label = "Slide out automatically", kinds = THREAT, disabled = off,

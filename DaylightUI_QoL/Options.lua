@@ -211,7 +211,7 @@ ns.OPTIONS = { pages = {
             { type = "button", label = "Preview the campfire glow", text = "Preview",
               desc = "Plays it now; move to end it. Also /dui campfire.",
               func = function() if ns.Campfire then ns.Campfire.Preview() end end },
-            { type = "toggle", key = "lastLight", since = "2.5.7", label = "Last light",
+            { type = "toggle", key = "lastLight", since = "2.6", label = "Last light",
               desc = "When you die the screen dims to a warm pool of light around you and your bars and frames fade away. Coming back to life opens it again. In a group or an instance the light only dims a little and nothing fades. Follows Motion effects (General > Appearance)." },
             { type = "button", label = "Preview Last light", text = "Preview",
               desc = "Plays the fall and the return now. Also /dui lastlight.",
