@@ -165,6 +165,7 @@ T.test("the key set holds the options' and the guide's own text", function()
     T.truthy(keys["Daylight UI's own card, laid out in rows."], "a tooltip looks sample line")
     T.truthy(keys["Cast, cost and range"], "a tooltip layout piece label")
     T.truthy(keys["Blackmaw Hold"], "a map pin fallback dungeon name")
+    T.truthy(keys["Powderfuse Port"], "a map pin fallback travel destination name")
 end)
 
 T.test("search finds a setting by its shown text and by its English", function()

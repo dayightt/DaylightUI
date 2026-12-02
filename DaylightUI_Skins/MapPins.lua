@@ -182,7 +182,7 @@ function Pins.For(mapID)
         for _, e in ipairs(Pins.TRAVEL) do
             local x, y = Pins.Spot(e[2], e[3], e[4], mapID)
             if x then
-                local to = areaName(e[5]) or e[6]
+                local to = areaName(e[5]) or L[e[6]]
                 local title = e[1] == "boat" and string.format(L["Boat to %s"], to) or string.format(L["Zeppelin to %s"], to)
                 add(list, "travel", e[1], x, y, title, nil)
             end

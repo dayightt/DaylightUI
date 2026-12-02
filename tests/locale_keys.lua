@@ -184,12 +184,6 @@ function K.Walk(DUI, keys)
     for _, list in pairs(richLayout and richLayout.PIECES or {}) do
         for _, piece in ipairs(list) do add(piece.label, "tooltip layout") end
     end
-    -- Forever dungeons without a client map id show their fallback name through L.
-    local skins = DUI:GetModule("Skins")
-    local pins = skins and skins.ns and skins.ns.MapPins
-    for _, e in ipairs(pins and pins.ENTRANCES or {}) do
-        if not e[2] then add(e[7], "map pins") end
-    end
     local richSample = tip and tip.ns and tip.ns.RichSample
     for _, look in ipairs(richSample and richSample.LOOKS or {}) do
         add(look.name, "tooltip sample"); add(look.line, "tooltip sample")
@@ -198,6 +192,17 @@ function K.Walk(DUI, keys)
         add(richSample.ITEM.name, "tooltip sample")
         for _, s in ipairs(richSample.ITEM.stats or {}) do add(s[2], "tooltip sample") end
         if richSample.ITEM.equip then add(richSample.ITEM.equip[2], "tooltip sample") end
+    end
+    -- Dungeons the client's map table doesn't know yet and transport stops
+    -- whose area has no client name show their own name, so those names need
+    -- translating too.
+    local skins = DUI:GetModule("Skins")
+    local pins = skins and skins.ns and skins.ns.MapPins
+    for _, e in ipairs(pins and pins.ENTRANCES or {}) do
+        if not e[2] then add(e[7], "map pins") end
+    end
+    for _, e in ipairs(pins and pins.TRAVEL or {}) do
+        add(e[6], "map pins")
     end
     local P = DUI.InstallerPages
     for _, m in ipairs(P.MODULES) do add(m.label, "guide modules"); add(m.pitch, "guide modules") end
