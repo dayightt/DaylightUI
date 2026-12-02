@@ -1047,3 +1047,147 @@ T.test("Keys lists every registered key in registration order, as a copy the cal
     T.deq(DUI.Movers.Keys(), expected, "the caller's edits never reach the registry")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Controller mode: the game's controller bars across the bottom middle.
+local function padOn(on, room)
+    DaylightUI.DB.General().padFeatures = room ~= false
+    local m = { shownFrames = {}, FrameShown = function() end, FrameHidden = function() end }
+    _G.GamepadMode = on and { FrameControlsManager = m } or nil
+    _G.InputUtil = on and { IsGamepadUIEnabled = function() return true end } or nil
+    local w = UIParent:GetWidth()
+    local bars = _G.GamepadMainActionBarFrame or CreateFrame("Frame", "GamepadMainActionBarFrame", UIParent)
+    function bars:GetLeft() return w / 2 - 328 end
+    function bars:GetRight() return w / 2 + 328 end
+    function bars:GetBottom() return 0 end
+    function bars:GetTop() return 202 end
+    bars:SetShown(on)
+end
+
+local function sized(DUI, key, default, w, h)
+    local f = demo(DUI, default, key)
+    f:SetSize(w, h)
+    DUI.Movers.Apply(key)
+    return f
+end
+
+local function y(f) return select(5, f:GetPoint(1)) end
+
+T.test("controller mode: pieces never moved start above the game's controller bars, and come back without them", function()
+    local DUI = stub.Load({ before = function()
+        DaylightUIDB = { positions = { placed = { 0, -UIParent:GetHeight() / 2 + 60 } } }
+    end })
+    local low = sized(DUI, "low", { "BOTTOM", nil, "BOTTOM", 0, 100 }, 200, 40)
+    local onTop = sized(DUI, "onTop", { "BOTTOM", nil, "BOTTOM", 0, 230 }, 100, 30)
+    local aside = sized(DUI, "aside", { "BOTTOMRIGHT", nil, "BOTTOMRIGHT", -10, 10 }, 100, 40)
+    local wide = sized(DUI, "wide", { "BOTTOM", nil, "BOTTOM", 0, 0 }, UIParent:GetWidth(), 20)
+    local placed = sized(DUI, "placed", nil, 100, 30)
+    local bar = CreateFrame("Frame", "DemoBar", UIParent)
+    bar:SetSize(400, 40)
+    DUI.Movers.Register(bar, "actionbars.bar1", "Bar", { "BOTTOM", nil, "BOTTOM", 0, 40 }, { padHidden = true })
+    local totems = sized(DUI, "actionbars.totembar2", { "BOTTOM", nil, "BOTTOM", 300, 100 }, 100, 30)
+    local before = select(5, placed:GetPoint(1))
+
+    padOn(true)
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    -- The lowest piece on the bars clears their top (202) by the gap: up 110.
+    T.eq(y(low), 210, "clears the bars")
+    T.eq(y(onTop), 340, "what it lands on goes up with it, by the same amount")
+    T.eq(y(aside), 10, "a piece beside the bars stays")
+    T.eq(y(wide), 0, "a piece along the whole edge stays")
+    T.eq(select(5, placed:GetPoint(1)), before, "a piece placed by hand stays")
+    T.eq(y(bar), 40, "a piece that hides in controller mode stays")
+    T.eq(y(totems), 210, "another piece of the action bars' is lifted like the rest")
+    local _, _, ay = DUI.Movers.DefaultSpot("low")
+    T.eq(ay - (-UIParent:GetHeight() / 2), 210, "its default spot says where it starts")
+
+    padOn(false)
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    T.eq(y(low), 100, "back without the controller")
+    T.eq(y(onTop), 230)
+    _G.GamepadMainActionBarFrame:Hide()
+end)
+
+T.test("controller mode: a piece reset by hand goes back above the bars", function()
+    local DUI = stub.Load()
+    local low = sized(DUI, "low", { "BOTTOM", nil, "BOTTOM", 0, 100 }, 200, 40)
+    padOn(true)
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    T.eq(y(low), 210)
+    DUI.Movers.MoveTo("low", 0, 0)
+    T.eq(y(low), 0, "placed by hand")
+    DUI.Movers.Reset("low")
+    stub.RunTimers()
+    T.eq(y(low), 210)
+    padOn(false)
+    _G.GamepadMainActionBarFrame:Hide()
+end)
+
+T.test("controller mode: the unit frames' fixed spots are lifted with the rest", function()
+    local DUI = stub.Load()
+    local f = sized(DUI, "unitframes.player", nil, 200, 50)
+    local was = select(5, f:GetPoint(1))
+    padOn(true)
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    T.truthy(select(5, f:GetPoint(1)) > was, "the player frame starts higher")
+    padOn(false)
+    _G.GamepadMainActionBarFrame:Hide()
+end)
+
+T.test("controller mode: the pet frame and the player cast bar go up with the player frame", function()
+    local DUI = stub.Load()
+    local player = sized(DUI, "unitframes.player", nil, 200, 50)
+    local pet = sized(DUI, "unitframes.pet", nil, 120, 30)
+    local cast = sized(DUI, "unitframes.playerCastbar", { "BOTTOM", nil, "BOTTOM", 0, 180 }, 240, 20)
+    local gap = y(player) - y(pet)
+    local castWas = y(cast)
+    padOn(true)
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    T.truthy(y(pet) > -352.22, "the pet starts higher")
+    T.eq(y(player) - y(pet), gap, "and stays as far from the player frame as without the controller")
+    T.truthy(y(cast) > castWas, "the player cast bar starts higher")
+    T.truthy(y(cast) >= 202, "clear of the bars (their top is 202 up)")
+    padOn(false)
+    _G.GamepadMainActionBarFrame:Hide()
+end)
+
+T.test("controller mode: in another profile (no Gamepad profile), nothing moves", function()
+    local DUI = stub.Load()
+    local low = sized(DUI, "low", { "BOTTOM", nil, "BOTTOM", 0, 100 }, 200, 40)
+    padOn(true, false)
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    T.eq(y(low), 100, "the other profiles stay as they are")
+    DUI.DB.General().padFeatures = true
+    DUI.Fire("SettingChanged", "general", "padFeatures")
+    stub.RunTimers()
+    T.eq(y(low), 210, "switched on: above the bars")
+    padOn(false)
+    _G.GamepadMainActionBarFrame:Hide()
+end)
+
+T.test("controller mode: a piece whose default is a center offset or an anchored spot is lifted the same way", function()
+    local DUI = stub.Load()
+    local h = UIParent:GetHeight()
+    DUI.Movers.DEFAULTS.byPair = { 0, -h / 2 + 120 }
+    DUI.Movers.DEFAULTS.byAt = { at = "CENTER", ax = 0, ay = -h / 2 + 120 }
+    local pair = sized(DUI, "byPair", { "BOTTOM", nil, "BOTTOM", 0, 100 }, 200, 40)
+    local at = sized(DUI, "byAt", { "BOTTOM", nil, "BOTTOM", 0, 100 }, 200, 40)
+    local y0p, y0a = y(pair), y(at)
+    padOn(true)
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    local up = y(pair) - y0p
+    T.truthy(up > 0, "the {x, y} default goes up")
+    T.eq(y(at) - y0a, up, "the anchored default goes up by the same amount")
+    padOn(false)
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    T.eq(y(pair), y0p); T.eq(y(at), y0a)
+    DUI.Movers.DEFAULTS.byPair, DUI.Movers.DEFAULTS.byAt = nil, nil
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)
