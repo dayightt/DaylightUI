@@ -28,6 +28,8 @@ DUI.PatchNotes = {
         { "Cooldown Manager", "Icons and bars show the cooldown of the spell rank you actually cast, like Prayer of Mending after training a new rank" },
         { "Cooldown Manager", "Improved Stormstrike shows its buff again when set to show only while active, also in dungeons" },
         { "Cooldown Manager", "Buffs set to hide while active, like Devotion Aura and Righteous Fury, hide again out of combat when the game's Tracked Buffs row only shows in combat" },
+        { "Quality of Life", "Right-click to fish casts while you point at a school of fish or floating wreckage, and casts again while your line is in the water if you click away from the bobber" },
+        { "Info panel", "The quest list keeps a small gap under the minimap's fold tab and under stacked damage meter windows, also with its background on or a bigger UI size (thanks Levis)" },
         { "Little touches", "The game's own swing timer bar no longer shows up in the middle of the screen after you hide the whole UI and show it again" },
     } },
     { version = "2.5.6", date = "2026-12-01", summary = "Plugins can now restyle Daylight UI, Shift shows one item's vendor price, two new nameplate options, and lots of fixes.", new = {

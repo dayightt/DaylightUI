@@ -158,6 +158,15 @@ function DUI.QuestTrackerFit()
     return { box = box, pad = pad }
 end
 
+-- How far the box reaches above the list's top-right corner, in UIParent
+-- units (0 without the box). The info panel hangs the list that much lower,
+-- so the box keeps its gap under the panel, the fold tab or a meter window.
+function DUI.QuestTrackerTop()
+    if not (Tracker.built and db and db.box == true) then return 0 end
+    local s = holder and holder:GetEffectiveScale()
+    return Tracker.BOX_PAD[2] * ((type(s) == "number" and s > 0) and s / UIParent:GetEffectiveScale() or 1)
+end
+
 function Tracker.Options()
     return { width = Tracker.Width(), sizes = db.sizes, zoneNames = db.zoneNames, compact = db.compact,
              hideDone = db.hideDone, filter = Tracker.ZoneOnly() and "zone" or db.filter, filterRow = db.filterRow, folds = Tracker.Folds(), caps = db.capsTitles,

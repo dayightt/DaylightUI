@@ -314,7 +314,12 @@ function Tracker.PlaceAnchor(follow)
     local x, y = cx - Tracker.EDGE, cy
     local first = anchor.x == nil
     if Tracker.Replaced() then
-        if not moved() then x = ownX(cx) end
+        -- Its box reaches above the list's top: hung that much lower, the box
+        -- keeps the gap under what it hangs from.
+        if not moved() then
+            x = ownX(cx)
+            y = cy - (DUI.QuestTrackerTop and DUI.QuestTrackerTop() or 0)
+        end
         -- No glide as a fight starts with item buttons showing: its steps would
         -- run in the fight, where the list can't move.
         glideAnchor(x, y, follow ~= true and not first and DUI.Movers.unlocked ~= true
