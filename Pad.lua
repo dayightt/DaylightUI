@@ -990,6 +990,8 @@ end
 local function focusGained(self)
     if Pad.prompt then Pad.EndBind() end
     Pad.focused = self
+    -- A piece may show something while the D-pad is in it (frame.padOnFocus(on)).
+    if self.padOnFocus then DUI.SafeCall(self.padOnFocus, true) end
     Pad.Scrolls(self)
     if not watching then
         watching = true
@@ -1048,6 +1050,7 @@ local lost, lostAt -- the last Daylight UI window to lose the focus, and when
 local function focusLost(self)
     if Pad.focused ~= self then return end
     Pad.focused = nil
+    if self.padOnFocus then DUI.SafeCall(self.padOnFocus, false) end
     lost, lostAt = self, GetTime()
     if Pad.prompt then Pad.EndBind() end
     if not InCombatLockdown() then unbind() end
