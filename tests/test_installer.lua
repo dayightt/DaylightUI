@@ -1178,14 +1178,12 @@ end)
 T.test("installer finish: when it can't finish it says why, Try again works, and Back returns", function()
     local DUI = login()
     stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
-    local pad = true
-    local was = DUI.EditMode.GamepadMode
-    DUI.EditMode.GamepadMode = function() return pad end
     choose(DUI, "mine"); go(DUI)
+    EditModeManagerFrame:Show()                        -- Edit Mode open: the game won't take a layout
     DUI.Installer.ToFinish()
     local page = DUI.Installer.pages.finish
     T.falsy(DUI.Installer.flow.finished)
-    T.truthy(string.find(page.line:GetText(), "Controller mode", 1, true))
+    T.truthy(string.find(page.line:GetText() or "", "Edit Mode is open", 1, true), "says why")
     T.eq(page.go.text:GetText(), "Try again"); T.truthy(page.back:IsShown())
     T.eq(#saved.layouts, 0)
     T.isnil(DUI.Installer.State())
@@ -1194,10 +1192,99 @@ T.test("installer finish: when it can't finish it says why, Try again works, and
     press(page.back)
     T.truthy(string.find(DUI.Installer.flow.page, "^q:"), "back on the last question")
     DUI.Installer.ToFinish()
-    pad = false
+    EditModeManagerFrame:Hide()
     press(page.go)
     T.truthy(DUI.Installer.flow.finished); T.falsy(page.back:IsShown())
     T.eq(page.go.text:GetText(), "Reload and play")
+end)
+
+T.test("installer finish: in controller mode it sets up the controller profile and keeps the game's layout", function()
+    local DUI = login()
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    local was = DUI.EditMode.GamepadMode
+    DUI.EditMode.GamepadMode = function() return true end
+    T.truthy(DUI.Installer.Needed(), "a new character is asked on the controller too")
+    choose(DUI, "Healer"); go(DUI)
+    local page = DUI.Installer.pages.finish
+    T.truthy(DUI.Installer.flow.finished, "finishes")
+    T.eq(#saved.layouts, 0, "no Edit Mode layout written")
+    T.eq(DUI.Profiles.Chosen("pad"), "Healer", "the controller's profile")
+    T.eq(DUI.Profiles.Chosen("character"), "DPS/Tank", "mouse and keyboard's left alone")
+    T.eq(DUI.Installer.PadState(), "installed")
+    T.isnil(DUI.Installer.State(), "mouse and keyboard not set up yet")
+    T.falsy(DUI.Installer.Needed(), "not asked again on the controller")
+    T.eq(page.go.text:GetText(), "Reload and play")
+    DUI.EditMode.GamepadMode = was
+    T.truthy(DUI.Installer.Needed(), "asked again with mouse and keyboard")
+end)
+
+T.test("installer: switching from the controller to mouse and keyboard brings the guide back for that side", function()
+    local DUI = login()
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    local was = DUI.EditMode.GamepadMode
+    local pad = true
+    DUI.EditMode.GamepadMode = function() return pad end
+    choose(DUI, "DPS/Tank"); go(DUI)
+    T.truthy(DUI.Installer.flow.finished)
+    DUI.InstallerUI.QuietHide()
+    DUI.Installer.flow = nil
+    pad = false
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    T.truthy(DUI.InstallerUI.IsShown(), "the guide is back")
+    DUI.EditMode.GamepadMode = was
+end)
+
+T.test("installer: a character set up with mouse and keyboard isn't asked again on the controller", function()
+    local DUI = login()
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    choose(DUI, "DPS/Tank"); go(DUI)
+    T.eq(DUI.Installer.State(), "installed")
+    local was = DUI.EditMode.GamepadMode
+    DUI.EditMode.GamepadMode = function() return true end
+    T.falsy(DUI.Installer.Needed())
+    DUI.EditMode.GamepadMode = was
+end)
+
+T.test("installer: /dui install in controller mode sets the controller profile, no layout", function()
+    local DUI = login()
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    local was = DUI.EditMode.GamepadMode
+    DUI.EditMode.GamepadMode = function() return true end
+    DUI.Installer.Install("Healer")
+    T.eq(#saved.layouts, 0)
+    T.eq(DUI.Profiles.Chosen("pad"), "Healer")
+    T.eq(DUI.Installer.PadState(), "installed")
+    T.isnil(DUI.Installer.State())
+    DUI.EditMode.GamepadMode = was
+end)
+
+T.test("installer: the Gamepad profile from controller mode is the character's profile on both sides", function()
+    local DUI = login()
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    local was = DUI.EditMode.GamepadMode
+    DUI.EditMode.GamepadMode = function() return true end
+    DUI.Installer.Install("Gamepad")
+    T.eq(DUI.Profiles.Chosen("pad"), "Gamepad")
+    T.eq(DUI.Profiles.Chosen("character"), "Gamepad", "mouse and keyboard too")
+    T.eq(DUI.Installer.State(), "installed", "the guide doesn't come back for mouse and keyboard")
+    T.eq(#saved.layouts, 0, "the game's controller layout stays")
+    DUI.EditMode.GamepadMode = was
+end)
+
+T.test("installer: the Gamepad profile leaves a character already set up with mouse and keyboard its profiles", function()
+    local DUI = login()
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    choose(DUI, "DPS/Tank"); go(DUI)
+    T.eq(DUI.Installer.State(), "installed")
+    local mine = DUI.Profiles.Chosen("character")
+    T.truthy(mine)
+    local was = DUI.EditMode.GamepadMode
+    DUI.EditMode.GamepadMode = function() return true end
+    DUI.Installer.Install("Gamepad")
+    T.eq(DUI.Profiles.Chosen("pad"), "Gamepad", "the controller side")
+    T.eq(DUI.Profiles.Chosen("character"), mine, "mouse and keyboard keep their profile")
+    T.eq(DUI.Installer.PadState(), "installed")
     DUI.EditMode.GamepadMode = was
 end)
 
@@ -1790,6 +1877,31 @@ T.test("installer opening: four equal cards, nothing happens until one is picked
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("installer opening: with the controller, Down from any card reaches the button and Up goes back to the pick", function()
+    local DUI = login()
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    local page = DUI.Installer.pages.welcome
+    local jumps = {}
+    local D = { UP = { x = 0, y = 1, dirKey = "up" }, DOWN = { x = 0, y = -1, dirKey = "down" } }
+    local was = { DUI.Pad.On, _G.SMART_NAV_INPUT_DIRECTION, _G.SmartNavigation_AddJumpNavigationOverride,
+        _G.SmartNavigation_ClearJumpNavigationOverridesInDirection }
+    _G.SMART_NAV_INPUT_DIRECTION = D
+    _G.SmartNavigation_AddJumpNavigationOverride = function(b, dir, target) jumps[b] = jumps[b] or {}; jumps[b][dir.dirKey] = target end
+    _G.SmartNavigation_ClearJumpNavigationOverridesInDirection = function(b, dir) if jumps[b] then jumps[b][dir.dirKey] = nil end end
+    DUI.Pad.On = function() return false end
+    choose(DUI, "Healer")
+    T.eq(next(jumps), nil, "mouse and keyboard: nothing set")
+    DUI.Pad.On = function() return true end
+    choose(DUI, "mine")
+    for _, c in ipairs(page.cards) do T.eq(jumps[c] and jumps[c].down, page.go, c.key) end
+    T.eq(jumps[page.go].up, page.cards[4], "Up from the button: the picked card")
+    choose(DUI, "Healer")
+    T.eq(jumps[page.go].up.key, "Healer")
+    DUI.Pad.On, _G.SMART_NAV_INPUT_DIRECTION, _G.SmartNavigation_AddJumpNavigationOverride,
+        _G.SmartNavigation_ClearJumpNavigationOverridesInDirection = was[1], was[2], was[3], was[4]
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("installer opening: a set-up character gets a fifth card, lit, and Keep it changes nothing", function()
     local DUI = login()
     DUI.Installer.Install()
@@ -2089,4 +2201,22 @@ T.test("installer finish: the tags name the layout and only what was changed", f
     local page = I.pages.finish
     T.eq(page.tags[2].value:GetText(), "Russo One")
     T.eq(page.title.text:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""), "Your UI is ready, Tester")
+end)
+
+T.test("installer: the Gamepad card shows only in controller mode, on the opening and on Make it mine's role page", function()
+    local function has(list, key) for _, v in ipairs(list) do if v == key then return true end end return false end
+    local DUI = login()
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    T.isnil(card(DUI, "Gamepad"), "mouse and keyboard: no Gamepad card")
+    T.falsy(has(DUI.Installer.RoleChoices(), "Gamepad"), "nor on the role page")
+    T.truthy(has(DUI.Installer.RoleChoices(), "DPS/Tank"))
+    local was = _G.C_InputInterfaceStyle
+    DUI = login({ before = function()
+        _G.C_InputInterfaceStyle = { GetCurrentStyle = function() return Enum.InputDeviceInterfaceType.Gamepad end }
+    end })
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    T.truthy(DUI.EditMode.GamepadMode(), "controller mode")
+    T.truthy(card(DUI, "Gamepad"), "controller: the Gamepad card")
+    T.truthy(has(DUI.Installer.RoleChoices(), "Gamepad"), "and on the role page")
+    _G.C_InputInterfaceStyle = was
 end)

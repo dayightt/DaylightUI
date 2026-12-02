@@ -483,6 +483,11 @@ local GREEN_DIM, STRIP_DIM, QUEST = { 0.2, 0.3, 0.23 }, { 0.17, 0.17, 0.18 }, { 
 -- Where frames sit in each layout, as boxes on a small screen: x, y (from the
 -- top left), width, height as fractions of the screen, and a color.
 Cards.LAYOUTS = {
+    Gamepad = {
+        { 0.22, 0.44, 0.18, 0.10, GREEN }, { 0.60, 0.44, 0.18, 0.10, RED },
+        { 0.04, 0.18, 0.10, 0.07, GREEN }, { 0.04, 0.30, 0.10, 0.07, GREEN },
+        { 0.38, 0.73, 0.09, 0.09, STRIP }, { 0.53, 0.73, 0.09, 0.09, STRIP },
+    },
     ["DPS/Tank"] = {
         { 0.22, 0.58, 0.18, 0.10, GREEN }, { 0.60, 0.58, 0.18, 0.10, RED },
         { 0.04, 0.18, 0.10, 0.07, GREEN }, { 0.04, 0.30, 0.10, 0.07, GREEN }, { 0.04, 0.42, 0.10, 0.07, GREEN },

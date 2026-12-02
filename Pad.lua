@@ -91,6 +91,21 @@ end
 
 function Pad.On() return manager() ~= nil end
 
+-- Daylight UI's additions for the game's controller mode: only with that mode on
+-- and in a profile made for it (the Gamepad profile, or a copy of it: General
+-- padFeatures). Every other profile keeps the controller mode as the game
+-- gives it.
+function Pad.Features()
+    return Pad.On() and Pad.Profile()
+end
+
+-- Whether the profile in use is made for the controller, whichever mode the
+-- game is in now. A profile can't change without a reload, so a piece that
+-- sets itself up for the controller once can return early when this is off.
+function Pad.Profile()
+    return DUI.DB.General().padFeatures == true
+end
+
 -- The window's own buttons, LB, RB
 
 local keys -- the frame Daylight UI's keys are bound on (created once, out of combat)
