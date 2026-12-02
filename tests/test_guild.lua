@@ -1459,3 +1459,147 @@ T.test("chat: the Chat tab is off with the game's reason when the account is mut
     T.falsy(chatTabButton.off)
     clean()
 end)
+
+-- Info
+
+local function infoSpec(extra)
+    local spec = extra or {}
+    spec.motd = spec.motd or "Raid Thursday at eight, bring fire resist."
+    spec.info = spec.info or "Discord: discord.gg/lanterns\nLoot by council."
+    spec.log = spec.log or {
+        { "invite", "Aldric", "Corvin", nil, 0, 0, 3, 0 },
+        { "join", "Corvin", nil, nil, 0, 0, 3, 0 },
+        { "promote", "Aldric", "Corvin", "Officer", 0, 0, 1, 2 },
+        { "demote", "Aldric", "Brannoc", "Member", 0, 0, 0, 5 },
+        { "remove", "Aldric", "Vhalian", nil, 0, 0, 0, 2 },
+        { "quit", "Taravast", nil, nil, 0, 0, 0, 1 },
+    }
+    return spec
+end
+
+-- Every text the Info page shows, in order, as plain words.
+local function infoWords(ns)
+    local out = {}
+    local s = ns.Info.page.stack
+    for _, b in ipairs(s.pieces) do
+        for _, k in ipairs({ "text", "value", "caption" }) do
+            local fs = b[k]
+            if type(fs) == "table" and fs.GetText and fs:IsShown() then
+                local w = words(stub.Plain(fs:GetText()))
+                if w ~= "" then out[#out + 1] = w end
+            end
+        end
+        if b.tiles then
+            for _, t in ipairs(b.tiles) do out[#out + 1] = words(t.value:GetText()) .. " " .. words(t.caption:GetText()) end
+        end
+    end
+    return table.concat(out, " | ")
+end
+
+local function infoTab(ns)
+    open(ns)
+    tab(ns, "info")
+    return ns.Info.page
+end
+
+local function sectionAction(ns, label)
+    for _, b in ipairs(ns.Info.page.stack.pieces) do
+        if b.isSection and words(b.text:GetText()):lower() == label:lower() and b.action:IsShown() then return b.action end
+    end
+end
+
+T.test("info: MOTD and guild information show; Edit only with the right", function()
+    local ns = load(infoSpec())
+    infoTab(ns)
+    local all = infoWords(ns)
+    T.truthy(all:find("Raid Thursday at eight", 1, true), all)
+    T.truthy(all:find("Loot by council", 1, true), all)
+    T.truthy(sectionAction(ns, GUILD_MOTD_LABEL2 or "Message of the day"), "Edit for the MOTD")
+    T.truthy(sectionAction(ns, GUILD_INFORMATION or "Guild information"), "Edit for the information")
+    ns = load(infoSpec({ rights = { invite = true } }))
+    infoTab(ns)
+    T.falsy(sectionAction(ns, GUILD_MOTD_LABEL2 or "Message of the day"))
+    T.falsy(sectionAction(ns, GUILD_INFORMATION or "Guild information"))
+    clean()
+end)
+
+T.test("info: Edit hands over to the game's window; Daylight UI never writes the MOTD or the information", function()
+    local ns = load(infoSpec({ communities = true }))
+    infoTab(ns)
+    handOver(sectionAction(ns, GUILD_MOTD_LABEL2 or "Message of the day"))
+    tick(10)
+    T.eq(GW.Calls("GameOnShow")[1][1], "game", "the game's window, by the game's own code")
+    T.eq(#GW.Calls("SetMOTD"), 0)
+    T.eq(#GW.Calls("SetInfoText"), 0)
+    clean()
+end)
+
+T.test("info: the texts are read only inside a click; opened on Info by the key, nothing is blocked", function()
+    local ns = load(infoSpec())
+    infoTab(ns)
+    stub.Key(function() ns.Window.Close() end)
+    tick(20)
+    -- A new session's window, opened by the key straight on the Info tab.
+    ns = load(infoSpec())
+    ns.module.db.tab = "info"
+    open(ns)
+    T.eq(#GW.Calls("GetInfoText"), 0, "never from the window opening (a ticker)")
+    local all = infoWords(ns)
+    T.falsy(all:find("Loot by council", 1, true))
+    local show = ns.Info.page.show
+    T.truthy(show and show:IsShown(), "a link to show it")
+    stub.Key(function() show:Click() end)
+    tick(5)
+    T.truthy(infoWords(ns):find("Loot by council", 1, true))
+    clean()
+end)
+
+T.test("info: a GUILD_MOTD event changes the line at once; under chat lockdown the last one stays", function()
+    local ns = load(infoSpec())
+    infoTab(ns)
+    GW.Motd("Dungeon night moved to Friday.")
+    tick(2)
+    local all = infoWords(ns)
+    T.truthy(all:find("Dungeon night moved to Friday.", 1, true), all)
+    T.falsy(all:find("Raid Thursday", 1, true))
+    T.eq(ns.Data.Motd(), "Dungeon night moved to Friday.")
+    stub.SetRestriction("Chat", true)
+    GW.Motd("Secret words")
+    tick(2)
+    T.truthy(infoWords(ns):find("Dungeon night moved to Friday.", 1, true), "kept the plain one")
+    stub.SetRestriction("Chat", false)
+    clean()
+end)
+
+T.test("info: the log lists invites, joins, promotions, demotions, removals and quits, newest first", function()
+    local ns = load(infoSpec())
+    infoTab(ns)
+    T.eq(#GW.Calls("QueryGuildEventLog"), 1, "asked for when the tab opens")
+    tick(3)
+    local all = infoWords(ns)
+    local order = { "Taravast", "Vhalian", "Brannoc", "Officer", "Corvin" }
+    local at = 0
+    for _, w in ipairs(order) do
+        local i = all:find(w, at + 1, true)
+        T.truthy(i, w .. " in: " .. all)
+        at = i
+    end
+    T.truthy(all:find(string.format(GUILDEVENT_TYPE_QUIT or "%s has quit the guild.", "Taravast"), 1, true), all)
+    clean()
+end)
+
+T.test("info: four tiles: online, members, your rank, members at the top level", function()
+    local ns = load(infoSpec())
+    infoTab(ns)
+    local tiles
+    for _, b in ipairs(ns.Info.page.stack.pieces) do if b.tiles then tiles = b.tiles end end
+    T.eq(#tiles, 4)
+    local online, all = ns.Window.Counts()
+    T.eq(words(tiles[1].value:GetText()), tostring(online))
+    T.eq(words(tiles[2].value:GetText()), tostring(all))
+    T.eq(words(tiles[3].value:GetText()), "Officer")
+    local top = 0
+    for _, r in ipairs(ns.Data.Members()) do if r.level == 60 then top = top + 1 end end
+    T.eq(words(tiles[4].value:GetText()), tostring(top))
+    clean()
+end)

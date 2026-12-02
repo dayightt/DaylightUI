@@ -232,6 +232,21 @@ function Data.Request()
     if G and type(G.GuildRoster) == "function" and yes(IsInGuild) then G.GuildRoster() end
 end
 
+-- The message of the day as last seen plain. C_GuildInfo.GetMOTD is a restricted
+-- call, read only inside a click (Data.ReadMotd); the game's GUILD_MOTD event
+-- brings each new one, secret in chat lockdown, when the last plain one stays.
+function Data.Motd() return state.motd end
+function Data.SetMotd(text)
+    if type(text) ~= "string" or secret(text) or text == state.motd then return end
+    state.motd = text
+    DUI.Fire("GuildMotd", text)
+end
+-- From a click or key handler only.
+function Data.ReadMotd()
+    local G = guildInfo()
+    if G and type(G.GetMOTD) == "function" and yes(IsInGuild) then Data.SetMotd(G.GetMOTD()) end
+end
+
 -- While the window shows, the server's "you may ask again" is taken up, as the
 -- game's window does on GUILD_ROSTER_UPDATE.
 function Data.Watch(on) state.watching = on and true or nil end
@@ -267,4 +282,5 @@ function Data.Start()
         changed()
     end)
     for _, e in ipairs(EVENTS) do DUI.RegisterEvent(e, function() changed() end) end
+    DUI.RegisterEvent("GUILD_MOTD", function(_, text) Data.SetMotd(text) end)
 end

@@ -250,6 +250,12 @@ end
 
 function GW.Chat(streamId) return chatOf(streamId) end
 
+-- An officer changes the message of the day (GUILD_MOTD, secret in chat lockdown).
+function GW.Motd(text)
+    S().motd = text
+    stub.FireEvent("GUILD_MOTD", text)
+end
+
 -- Someone says something (CLUB_MESSAGE_ADDED).
 function GW.Say(streamId, who, text)
     local c = chatOf(streamId)
@@ -357,6 +363,23 @@ local function install()
     set(_G, "CanEditMOTD", rights("motd"))
     set(_G, "CanEditGuildInfo", rights("info"))
     set(_G, "CanReplaceGuildMaster", rights("impeach"))
+    -- The guild log (GuildInfo.lua's CommunitiesGuildLogFrame_Update): the server
+    -- sends it a moment after QueryGuildEventLog; index 1 is the oldest. Each
+    -- entry: type, player1, player2, rank, then years, months, days, hours ago.
+    set(_G, "QueryGuildEventLog", function()
+        record("QueryGuildEventLog")
+        C_Timer.After(0, function()
+            S().logSent = true
+            stub.FireEvent("GUILD_EVENT_LOG_UPDATE")
+        end)
+    end)
+    set(_G, "GetNumGuildEvents", function() return S().inGuild and S().logSent and #S().log or 0 end)
+    set(_G, "GetGuildEventInfo", function(i)
+        local e = S().logSent and S().log[i]
+        if not e then return nil, nil, nil, nil, 0, 0, 0, 0 end
+        return e[1], e[2], e[3], e[4], e[5] or 0, e[6] or 0, e[7] or 0, e[8] or 0
+    end)
+    set(_G, "GetMaxPlayerLevel", function() return 60 end)
     set(_G, "GuildControlGetNumRanks", function() return S().inGuild and #GW.RANKS or 0 end)
     set(_G, "GuildControlGetRankName", function(i) return GW.RANKS[i] or "" end)
     set(_G, "strcmputf8i", function(a, b)
@@ -370,6 +393,27 @@ local function install()
         CanEditOfficerNote = rights("editOfficer"),
         CanSpeakInGuildChat = rights("speak"),
         IsGuildOfficer = rights("officer"),
+        -- HasRestrictions on the reads too. The probe read GetInfoText from a typed
+        -- command; that it refuses outside a click or key, as SetAvatarTexture did
+        -- from a ticker, is a guess (in-game check).
+        GetMOTD = function()
+            if not stub.HardwareOnly("C_GuildInfo.GetMOTD()") then return "" end
+            record("GetMOTD")
+            return S().inGuild and S().motd or ""
+        end,
+        GetInfoText = function()
+            if not stub.HardwareOnly("C_GuildInfo.GetInfoText()") then return "" end
+            record("GetInfoText")
+            return S().inGuild and S().info or ""
+        end,
+        SetMOTD = function(text)
+            if not stub.HardwareOnly("C_GuildInfo.SetMOTD()") then return end
+            record("SetMOTD", text)
+        end,
+        SetInfoText = function(text)
+            if not stub.HardwareOnly("C_GuildInfo.SetInfoText()") then return end
+            record("SetInfoText", text)
+        end,
         SetNote = function(guid, note, isPublic)
             if not stub.HardwareOnly("C_GuildInfo.SetNote()") then return end
             record("SetNote", guid, note, isPublic)
@@ -587,7 +631,8 @@ end
 -- canChat (false: C_SocialRestrictions says no chat), capacity (the guild's
 -- room, C_Club.GetClubCapacity), cvars (the game's CVars, as strings),
 -- drop (how many promote/demote steps the server ignores), authRanks ({ [rankOrder] = true }:
--- ranks that need an authenticator).
+-- ranks that need an authenticator), motd, info (the guild's texts), log (the guild
+-- log, oldest first: { type, player1, player2, rank, years, months, days, hours }).
 function GW.world(spec)
     spec = spec or {}
     return function()
@@ -596,7 +641,7 @@ function GW.world(spec)
             rights = spec.rights or { invite = true, promote = true, demote = true, remove = true, editNote = true,
                 viewOfficer = true, editOfficer = true, motd = true, info = true, officer = true, speak = true },
             clubs = spec.clubs or {}, invitations = spec.invitations or {}, finder = spec.finder, finderReason = spec.finderReason,
-            communitiesOn = spec.communitiesOn, canChat = spec.canChat, drop = spec.drop, authRanks = spec.authRanks, chat = {}, timestamps = spec.timestamps, privileges = spec.privileges, muted = spec.muted, chatDisabled = spec.chatDisabled, capacity = spec.capacity, cvars = spec.cvars or {},
+            communitiesOn = spec.communitiesOn, canChat = spec.canChat, drop = spec.drop, authRanks = spec.authRanks, chat = {}, motd = spec.motd or "", info = spec.info or "", log = spec.log or {}, timestamps = spec.timestamps, privileges = spec.privileges, muted = spec.muted, chatDisabled = spec.chatDisabled, capacity = spec.capacity, cvars = spec.cvars or {},
             guildStreams = spec.guildStreams or { { id = 1, name = "Guild", type = 1 }, { id = 2, name = "Officer", type = 2 } } }
         local epoch = 1700000000000000
         for streamId, list in pairs(spec.chat or {}) do
