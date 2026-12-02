@@ -1,6 +1,6 @@
 -- The guild window's News page, as the game's (GuildNews.lua, GuildUtil.lua): the
 -- impeach row when the guild master has been away too long, the message of the
--- day, then the guild's news under day heads, with the game's filters as chips.
+-- day, then the guild's news under day heads, with the game's filters in a menu.
 -- An item row's hover is the item's tooltip (Shift compares), Shift-click links
 -- it and Ctrl tries it on; a right-click offers View achievement or Link item,
 -- and Make or Remove sticky for those who may edit the MOTD.
@@ -254,26 +254,30 @@ end
 -- Filters and the impeach row
 -- ---------------------------------------------------------------------
 
-local function filterState()
+-- The game reads each filter for truth only, and an off one comes back nil.
+local function filterOn(id)
     local on = { call(_G, "GetGuildNewsFilters") }
-    return on
+    return on[id] and true or false
 end
 
-local function layFilters()
-    local page = News.page
-    local on = filterState()
-    local x = 0
-    for _, b in ipairs(page.filters) do
-        local f = b.filter
-        local show = not f.shown or f.shown()
-        b:SetShown(show)
-        if show then
-            b:ClearAllPoints()
-            b:SetPoint("LEFT", page.chipRow, "LEFT", x, 0)
-            x = x + b:GetWidth() + W().CHIP_GAP
-            b.SetOn(on[f.id] ~= false)
+local function shownFilters()
+    local keys, values = {}, {}
+    for _, f in ipairs(News.FILTERS) do
+        if not f.shown or f.shown() then
+            keys[#keys + 1] = f.id
+            values[f.id] = _G["GUILD_NEWS_FILTER" .. f.id] or FILTER_WORDS[f.id]
         end
     end
+    return keys, values
+end
+
+-- The game's filter window, as a menu of switches: ticking one asks the server,
+-- and its news update repaints the ticks and the list.
+function News.Filters(owner)
+    local keys, values = shownFilters()
+    W().OpenMenu(owner, keys, values, nil, function(id)
+        call(_G, "SetGuildNewsFilter", id, filterOn(id) and 0 or 1)
+    end, nil, { keepOpen = true, checked = filterOn })
 end
 
 function News.Impeach()
@@ -289,7 +293,6 @@ end
 function News.Render(keep)
     local page = News.page
     if not page then return end
-    layFilters()
     local impeach = call(_G, "CanReplaceGuildMaster") == true
     page.impeach:SetShown(impeach)
     page.table.opts.top = News.TOP + W().CHIP_HEIGHT + News.GAP + (impeach and (page.impeach:GetHeight() + News.GAP) or 0)
@@ -317,25 +320,16 @@ end
 
 function News.Build(page)
     News.page = page
-    page.chipRow = CreateFrame("Frame", nil, page)
-    page.chipRow:SetPoint("TOPLEFT", page, "TOPLEFT", Parts.EDGE, -News.TOP)
-    page.chipRow:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Parts.EDGE, -News.TOP)
-    page.chipRow:SetHeight(W().CHIP_HEIGHT)
-    page.filters = {}
-    for _, f in ipairs(News.FILTERS) do
-        local b = W().Chip(page.chipRow, _G["GUILD_NEWS_FILTER" .. f.id] or FILTER_WORDS[f.id])
-        b.id, b.filter = f.id, f
-        b.FitWidth()
-        b:SetScript("OnClick", function(self)
-            local on = not self.on
-            self.SetOn(on)
-            call(_G, "SetGuildNewsFilter", self.id, on and 1 or 0)
-        end)
-        page.filters[#page.filters + 1] = b
-    end
+    page.filterRow = CreateFrame("Frame", nil, page)
+    page.filterRow:SetPoint("TOPLEFT", page, "TOPLEFT", Parts.EDGE, -News.TOP)
+    page.filterRow:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Parts.EDGE, -News.TOP)
+    page.filterRow:SetHeight(W().CHIP_HEIGHT)
+    page.filterButton = W().MenuButton(page.filterRow, FILTER or L["Filter"], W().CHIP_HEIGHT)
+    page.filterButton:SetPoint("RIGHT", page.filterRow, "RIGHT", 0, 0)
+    page.filterButton:SetScript("OnClick", function(self) News.Filters(self) end)
 
     page.impeach = W().Link(page, Style.SIZE.body)
-    page.impeach:SetPoint("TOPLEFT", page.chipRow, "BOTTOMLEFT", 0, -News.GAP)
+    page.impeach:SetPoint("TOPLEFT", page.filterRow, "BOTTOMLEFT", 0, -News.GAP)
     page.impeach.SetLabel(GUILD_IMPEACH_BUTTON_TEXT or L["The guild master has been away a long time. Replace them?"])
     page.impeach:SetScript("OnClick", News.Impeach)
     page.impeach:Hide()
@@ -363,4 +357,4 @@ function News.Build(page)
     return page
 end
 
-function News.Pieces(page) return { page.chipRow, page.table and page.table.view } end
+function News.Pieces(page) return { page.filterRow, page.table and page.table.view } end

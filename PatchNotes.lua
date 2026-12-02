@@ -12,6 +12,7 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
+        { "Guild", "The guild window is now Daylight UI's own: search and filter the roster, a member's card beside the list, guild chat, news and info in one place. The swap icon in its header gives the game's window back" },
         { "Plugins", "Each window skin a plugin adds has its own switch under Game window skins > Other addons, and plugins can put marks on quest titles in the tracker" },
         { "Quality of Life", "Last light: dying dims the screen to a warm pool of light around you, and coming back to life opens it again (Quality of Life > Resting, on for new profiles)" },
         { "Bags", "A key binding that opens and closes your saved bank from anywhere (Key Bindings > Daylight UI; thanks Jensry)" },

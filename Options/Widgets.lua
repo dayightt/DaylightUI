@@ -5711,6 +5711,13 @@ local function askBuild()
         local s = f.spec
         return s ~= nil and s.input ~= nil and s.input.links == true
     end)
+    -- input.complete(text, cursor): suggestions under the box (W.Complete), such
+    -- as names for an invite. Made after the Enter and Escape scripts above.
+    f.complete = W.Complete(f.input, function(text, cursor)
+        local s = f.spec
+        local fn = s and s.input and s.input.complete
+        if type(fn) == "function" then return fn(text, cursor) end
+    end)
     f.coins = W.Coins(f.host, { onEnter = function() askAnswer(true) end, onEscape = function() askAnswer(false) end })
     f.coins:Hide()
     f.foot = Win.Parts.Footer(f.host)
@@ -5753,6 +5760,7 @@ askShow = function(spec)
         DUI.SafeCall(spec.preview.show, f.preview)
     end
     local input = spec.input
+    f.complete:Close()
     f.input:SetShown(input ~= nil)
     f.input:ClearAllPoints()
     f.input:SetPoint("TOPLEFT", spec.preview and f.preview or f.text, "BOTTOMLEFT", 0, -W.ASK_GAP)
@@ -5852,10 +5860,11 @@ end)
 -- A one-line text prompt (a name, a rename, a search) in the question box.
 -- onAccept gets the trimmed text, never empty unless opts.empty, inside the
 -- click (friend invites and broadcasts refuse to run from a timer).
--- opts: empty, onKey(box, key), links (see W.Ask's input).
+-- opts: empty, onKey(box, key), links, complete (see W.Ask's input).
 function W.Prompt(text, initial, onAccept, opts)
     W.Ask({ key = "prompt", text = text, yes = ACCEPT or L["Accept"], no = CANCEL or L["Cancel"],
-        input = { initial = initial, empty = opts and opts.empty, onKey = opts and opts.onKey, links = opts and opts.links },
+        input = { initial = initial, empty = opts and opts.empty, onKey = opts and opts.onKey, links = opts and opts.links,
+            complete = opts and opts.complete },
         onYes = onAccept })
 end
 

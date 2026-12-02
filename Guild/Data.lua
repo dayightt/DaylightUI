@@ -230,6 +230,17 @@ end
 function Data.Request()
     local G = guildInfo()
     if G and type(G.GuildRoster) == "function" and yes(IsInGuild) then G.GuildRoster() end
+    -- The game's member list focuses the club's members when it shows one, so
+    -- the client keeps their presence current.
+    local C, id = club(), Data.ClubId()
+    if C and id ~= nil and state.ready and type(C.FocusMembers) == "function" then C.FocusMembers(id) end
+end
+
+-- Whether the client has the guild's members yet (the game shows a spinner until then).
+function Data.MembersReady()
+    local C, id = club(), Data.ClubId()
+    if not (state.ready and C and id ~= nil and type(C.AreMembersReady) == "function") then return state.ready end
+    return C.AreMembersReady(id) ~= false
 end
 
 -- The message of the day as last seen plain. C_GuildInfo.GetMOTD is a restricted

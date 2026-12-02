@@ -166,6 +166,35 @@ local function className(author)
     return type(info) == "table" and info.classFile or nil
 end
 
+-- What a Discord line carried, ahead of its words, in the order the game adds
+-- them (ChatFrameUtil.FormatDiscordMessage); a failed send says only that.
+-- Under chat lockdown the flags may be secret: then the words show as sent.
+local DISCORD_TAGS = {
+    { "hasAttachment", "DISCORD_MESSAGE_ATTACHMENT", "[Attachment]" },
+    { "hasPoll", "DISCORD_MESSAGE_POLL", "[Poll]" },
+    { "hasEmbed", "DISCORD_MESSAGE_EMBED", "[Embed]" },
+    { "hasSticker", "DISCORD_MESSAGE_STICKER", "[Sticker]" },
+    { "hasEmoji", "DISCORD_MESSAGE_EMOJI", "[Emoji]" },
+}
+local function flag(info, key)
+    local v = info[key]
+    return not secret(v) and v == true
+end
+function Chat.Discord(info, content)
+    if type(info) ~= "table" or not flag(info, "fromDiscord") then return content end
+    local tag = hex(Style.INK.WARN)
+    for _, t in ipairs(DISCORD_TAGS) do
+        if flag(info, t[1]) then content = tag .. (_G[t[2]] or L[t[3]]) .. "|r " .. content end
+    end
+    if flag(info, "hasForwardedMessage") and info.forwardedMessage ~= nil then
+        content = tag .. (DISCORD_MESSAGE_FORWARD or L["[Forwarded]"]) .. "|r " .. info.forwardedMessage
+    end
+    if flag(info, "hasError") then
+        content = hex(Style.INK.BAD) .. (DISCORD_MESSAGE_FAILED_TO_SEND or L["Failed to send to Discord."]) .. "|r"
+    end
+    return content
+end
+
 -- One message as the game's chat window writes it: the time (by the chat's own
 -- timestamp setting), the name as a link in its class color, then the words.
 function Chat.Format(stream, m)
@@ -191,6 +220,7 @@ function Chat.Format(stream, m)
     else
         content = m.content or ""
     end
+    if not m.destroyed then content = Chat.Discord(a.discordInfo, content) end
     local out = string.format(COMMUNITIES_CHAT_MESSAGE_FORMAT or "%s: %s", link, content)
     local U = type(ChatFrameUtil) == "table" and ChatFrameUtil or nil
     local fmt = U and type(U.GetTimestampFormat) == "function" and U.GetTimestampFormat()
@@ -445,6 +475,32 @@ local function canDelete(r)
     return p.canDestroyOtherMessage == true
 end
 
+-- Link kinds that have a tooltip of their own, as in the chat box.
+Chat.TIP_LINKS = { item = true, spell = true, enchant = true, quest = true, talent = true,
+    achievement = true, currency = true, instancelock = true }
+
+-- Drawn through Parts.ItemTip, so an item redraws with its compare on Shift.
+local linkTip = Parts.ItemTip(function(frame)
+    local link = frame.tipLink
+    GameTooltip:SetOwner(frame, "ANCHOR_CURSOR")
+    GameTooltip:SetHyperlink(link)
+    GameTooltip:Show()
+    if link:match("^item:") then return link end
+end)
+
+function Chat.LinkEnter(frame, link)
+    if type(link) ~= "string" or secret(link) or type(GameTooltip) ~= "table" then return end
+    local kind = link:match("^(%a+):")
+    if not Chat.TIP_LINKS[kind] then return end
+    frame.tipLink = link
+    linkTip(frame)
+end
+
+-- As the game's chat frames do on leaving a link.
+function Chat.LinkLeave()
+    if type(GameTooltip) == "table" then GameTooltip:Hide() end
+end
+
 function Chat.OnLink(frame, link, text, button)
     if type(link) ~= "string" or secret(link) then return end
     local name, c, s, epoch, position = link:match("^playerCommunity:([^:]*):([^:]*):([^:]*):([^:]*):([^:]*)")
@@ -558,6 +614,8 @@ function Chat.Build(page)
     log:EnableMouseWheel(true)
     log:SetScript("OnMouseWheel", function(self, delta) self:ScrollByAmount(delta * 3) end)
     log:SetScript("OnHyperlinkClick", Chat.OnLink)
+    log:SetScript("OnHyperlinkEnter", Chat.LinkEnter)
+    log:SetScript("OnHyperlinkLeave", Chat.LinkLeave)
     log:SetOnScrollChangedCallback(function() DUI.SafeCall(Chat.More) end)
     page.bar = W().Scroll(log, { parent = page, wheel = false,
         read = function()

@@ -24,6 +24,7 @@ Roster.SEC = 22
 Roster.CLASS = 18
 Roster.DOT = 7
 Roster.CROWN = 12
+Roster.FACTION = 14
 Roster.TOP = 12     -- the search box's top
 Roster.TOOL_GAP = 8
 Roster.SINCE_GAP = 10
@@ -219,6 +220,14 @@ end
 -- The game's hover card (CommunitiesMemberList OnEnter) in Daylight UI's tooltip,
 -- always rather than only when a text is cut, with last online and the officer
 -- note for those who may see it.
+-- The member's faction when it isn't yours, as the game marks them (its member
+-- list's faction button); nil for your own.
+function Roster.OtherFaction(r)
+    local group = r and r.faction and PLAYER_FACTION_GROUP and PLAYER_FACTION_GROUP[r.faction]
+    if not group or group == UnitFactionGroup("player") then return nil end
+    return group
+end
+
 function Roster.Tip(owner, r)
     if not (GameTooltip and r) then return end
     local T = DUI.Tips
@@ -235,6 +244,12 @@ function Roster.Tip(owner, r)
     elseif r.online and r.zone then T.Text(r.zone)
     elseif not r.online then T.Line(L["Last online"], Roster.Ago(r)) end
     if r.note then T.Line(L["Note"], r.note) end
+    if Roster.OtherFaction(r) then
+        local label = FACTION_LABELS and FACTION_LABELS[r.faction] or ""
+        T.Gap()
+        T.Text(string.format(COMMUNITIES_CROSS_FACTION_BUTTON_TOOLTIP_TITLE or L["%s Player"], label))
+        T.Text(string.format(CROSS_FACTION_INVITE_TOOLTIP or L["This player is %s."], label))
+    end
     if r.officerNote and ns.Data.Rights().viewOfficer then T.Line(L["Officer note"], r.officerNote) end
     T.Gap()
     T.Hint(L["Click: details"])
@@ -296,6 +311,8 @@ local function makeMember(b)
     b.name:SetWordWrap(false)
     b.crown = b:CreateTexture(nil, "ARTWORK")
     b.crown:SetSize(Roster.CROWN, Roster.CROWN)
+    b.faction = b:CreateTexture(nil, "ARTWORK")
+    b.faction:SetSize(Roster.FACTION, Roster.FACTION)
     b.level = Style.Text(b, Style.SIZE.body, "RIGHT")
     b.zone = Style.Text(b, Style.SIZE.body, "LEFT")
     b.zone:SetWordWrap(false)
@@ -337,6 +354,7 @@ local function fillMember(b, d, cols)
     b.name:SetText(r.name or "")
     if off then paint(b.name, ink.OFF) else b.name:SetTextColor(Style.ClassTextColor(r.class)) end
     local crown = r.role == 1 or r.role == 2
+    local other = Roster.OtherFaction(r)
     local up = Roster.LevelsUp(r)
     b.you:SetShown(r.isSelf == true)
     Style.InkText(b.you, "pop")
@@ -346,7 +364,8 @@ local function fillMember(b, d, cols)
         paint(b.up, ink.GOOD)
     end
     local function wide(fs) return fs:IsShown() and ((fs:GetStringWidth() or 0) + Roster.TAG_GAP) or 0 end
-    local room = cols.name.w - Roster.DOT - 6 - (crown and Roster.CROWN + 4 or 0) - wide(b.you) - wide(b.up)
+    local room = cols.name.w - Roster.DOT - 6 - (crown and Roster.CROWN + 4 or 0) - (other and Roster.FACTION + 4 or 0)
+        - wide(b.you) - wide(b.up)
     b.name:SetWidth(math.max(1, math.min(room, (b.name:GetUnboundedStringWidth() or room) + 1)))
     b.crown:SetShown(crown)
     local last = b.name
@@ -355,6 +374,13 @@ local function fillMember(b, d, cols)
         b.crown:ClearAllPoints()
         b.crown:SetPoint("LEFT", b.name, "RIGHT", 4, 0)
         last = b.crown
+    end
+    b.faction:SetShown(other ~= nil)
+    if other then
+        b.faction:SetAtlas(other == "Horde" and "communities-icon-faction-horde" or "communities-icon-faction-alliance")
+        b.faction:ClearAllPoints()
+        b.faction:SetPoint("LEFT", last, "RIGHT", 4, 0)
+        last = b.faction
     end
     for _, tag in ipairs({ b.you, b.up }) do
         if tag:IsShown() then
@@ -792,7 +818,8 @@ function Roster.Render(keep)
     if #rows == 0 then
         local filtered = Roster.Query() or Roster.Filter() ~= "all"
         page.empty:SetText(ns.Data.Locked() and L["The roster updates again once chat is no longer locked down."]
-            or filtered and L["No members match."] or L["No members yet."])
+            or filtered and L["No members match."]
+            or not ns.Data.MembersReady() and L["Loading members..."] or L["No members yet."])
     end
 end
 

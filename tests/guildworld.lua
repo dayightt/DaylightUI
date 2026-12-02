@@ -415,6 +415,16 @@ local function install()
     set(_G, "CanEditGuildInfo", rights("info"))
     set(_G, "CanReplaceGuildMaster", rights("impeach"))
     -- The forced rename (CommunitiesFrame.lua:168, GUILD_RENAME_REQUIRED at :298).
+    -- Factions as the game numbers a member's (Constants.lua), and you play Alliance.
+    set(_G, "PLAYER_FACTION_GROUP", { [0] = "Horde", [1] = "Alliance" })
+    set(_G, "FACTION_LABELS", { [0] = "Horde", [1] = "Alliance" })
+    set(_G, "COMMUNITIES_CROSS_FACTION_BUTTON_TOOLTIP_TITLE", "%s Player")
+    set(_G, "CROSS_FACTION_INVITE_TOOLTIP", "This player is %s. You can invite them to group, but not to battlegrounds.")
+    local unitFaction = _G.UnitFactionGroup
+    set(_G, "UnitFactionGroup", function(u)
+        if u == "player" then return "Alliance" end
+        return unitFaction(u)
+    end)
     set(_G, "GetGuildRenameRequired", function() return S().inGuild and S().renameRequired == true end)
     -- The game's Social settings: Settings.OpenToCategory calls
     -- C_SettingsUtil.OpenSettingsPanel (Blizzard_Settings.lua:144), flagged
@@ -461,7 +471,9 @@ local function install()
     set(_G, "GetGuildNewsFilters", function()
         local f = S().newsFilters
         local out = {}
-        for i = 1, 9 do out[i] = f[i] ~= false end
+        -- An off filter comes back as nil: the game's own filter window only
+        -- tests each one for truth (GuildNews.lua, FiltersFrame_OnShow).
+        for i = 1, 9 do if f[i] ~= false then out[i] = true end end
         return unpack(out, 1, 9)
     end)
     set(_G, "SetGuildNewsFilter", function(id, on)
@@ -707,6 +719,8 @@ local function install()
             if not loaded("GetClubCapacity") then return nil end
             return S().capacity or 1000
         end,
+        -- The game's member list asks for this on showing a club (OnClubSelected).
+        FocusMembers = function(id) record("FocusMembers", id) end,
         AreMembersReady = function(id)
             if not loaded("AreMembersReady") then return nil end
             return id == GW.CLUB and S().ready ~= false
@@ -714,7 +728,7 @@ local function install()
         GetClubMembers = function(id)
             if not loaded("GetClubMembers") then return nil end
             local out = {}
-            if id == GW.CLUB and S().inGuild then
+            if id == GW.CLUB and S().inGuild and S().ready ~= false then
                 for _, m in ipairs(members()) do out[#out + 1] = m.id end
             end
             return out

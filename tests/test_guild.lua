@@ -827,6 +827,68 @@ T.test("roster: hover shows rank, level race class, zone, note", function()
     clean()
 end)
 
+T.test("roster: until the client has the members it says it's loading, and asks for them as the game does", function()
+    local ns = load({ ready = false })
+    open(ns)
+    tick(5)
+    local page = ns.Roster.page
+    T.truthy(page.empty:IsShown())
+    T.eq(page.empty:GetText(), DaylightUI.L["Loading members..."])
+    T.truthy(#GW.Calls("FocusMembers") >= 1, "the member list is focused, as the game's does on show")
+    GW.state.ready = true
+    stub.FireEvent("CLUB_MEMBERS_UPDATED", GW.CLUB)
+    tick(5)
+    T.falsy(page.empty:IsShown())
+    T.truthy(roster(ns):find("Sunwalker", 1, true))
+    clean()
+end)
+
+T.test("roster: the invite box offers online names outside the guild, as the game's does", function()
+    local ns = load()
+    open(ns)
+    _G.Enum.AutoCompleteEntryFlag = { InGuild = 4, Bnet = 8, Online = 16 }
+    local asked
+    _G.C_AutoComplete = { GetAutoCompleteResults = function(text, n, cursor, full, include, exclude)
+        asked = { text, include, exclude }
+        return { { name = "Kaelen" }, { name = "Kaelith" } }
+    end }
+    ns.Menus.Invite()
+    local box = _G.DaylightUIAsk.input
+    box:SetText("Kae")
+    box:GetScript("OnTextChanged")(box, true)
+    T.eq(asked[1], "Kae")
+    T.eq(asked[2], 16, "online only")
+    T.eq(asked[3], 4 + 8, "not already in a guild, not Battle.net")
+    local list = ns.Menus.InviteNames("Kae")
+    T.eq(list[1].insert, "Kaelen")
+    T.eq(list[2].label, "Kaelith")
+    _G.C_AutoComplete, _G.Enum.AutoCompleteEntryFlag = nil, nil
+    DaylightUI.Widgets.CloseAsk()
+    clean()
+end)
+
+T.test("roster: a member of the other faction gets the game's faction mark and its tooltip lines", function()
+    local members = GW.Members()
+    members[4].faction = 0
+    local ns = load(showOffline({ members = members }))
+    open(ns)
+    _G.GameTooltip = _G.GameTooltip or CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    local b, d = rowOf(ns, "Brannoc")
+    T.truthy(b.faction:IsShown(), "Horde in an Alliance player's list")
+    T.falsy(rowOf(ns, "Ysella").faction:IsShown(), "your own faction: no mark")
+    local Tips, text, saved = DaylightUI.Tips, {}, {}
+    for _, k in ipairs({ "Title", "Sub", "Text", "Line" }) do
+        saved[k] = Tips[k]
+        Tips[k] = function(a, ...) text[#text + 1] = plain(a); return saved[k](a, ...) end
+    end
+    ns.Roster.Tip(b, d.r)
+    for k, fn in pairs(saved) do Tips[k] = fn end
+    local all = table.concat(text, " | ")
+    T.truthy(all:find("Horde Player", 1, true), all)
+    T.truthy(all:find("This player is Horde", 1, true), all)
+    clean()
+end)
+
 T.test("roster: a click opens the card, the same row again closes it", function()
     local ns = load(showOffline())
     local f = open(ns)
@@ -1215,12 +1277,51 @@ local function chatTab(ns)
     return ns.Chat.page
 end
 
+T.test("chat: hovering an item link in a line shows its tooltip; a name link or a secret one doesn't", function()
+    local ns = load(chatSpec())
+    local page = chatTab(ns)
+    _G.GameTooltip = _G.GameTooltip or CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    local linked
+    GameTooltip.SetHyperlink = function(_, l) linked = l end
+    local enter, leave = page.log:GetScript("OnHyperlinkEnter"), page.log:GetScript("OnHyperlinkLeave")
+    T.truthy(enter and leave, "the log answers link hovers")
+    enter(page.log, "item:19019::::::::60", "[Thunderfury]")
+    T.eq(linked, "item:19019::::::::60")
+    T.truthy(GameTooltip:IsShown())
+    leave(page.log)
+    T.falsy(GameTooltip:IsShown())
+    linked = nil
+    enter(page.log, "playerCommunity:Aldric:1:1:1:1", "Aldric")
+    T.eq(linked, nil, "a name has its own clicks, no tooltip")
+    enter(page.log, stub.Secret("item:1"), "x")
+    T.eq(linked, nil, "a secret link is never read")
+    GameTooltip.SetHyperlink = nil
+    clean()
+end)
+
 -- A line as plain words: colors, links and textures taken out.
 local function words(s)
     s = tostring(s or "")
     s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", "")
     return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
+
+T.test("chat: a line from Discord says what it carried, as the game writes it", function()
+    local ns = load(chatSpec())
+    chatTab(ns)
+    local function line(info, content)
+        return words(ns.Chat.Format(1, { messageId = { epoch = NOW * 1000000, position = 1 }, content = content or "hi",
+            author = { name = "Aldric", discordInfo = info } }))
+    end
+    local L = DaylightUI.L
+    T.truthy(line({ fromDiscord = true, hasAttachment = true }):find(L["[Attachment]"] .. " hi", 1, true))
+    T.truthy(line({ fromDiscord = true, hasForwardedMessage = true, forwardedMessage = "fwd" }):find(L["[Forwarded]"] .. " fwd", 1, true))
+    T.truthy(line({ fromDiscord = true, hasError = true }):find(L["Failed to send to Discord."], 1, true))
+    T.falsy(line({ fromDiscord = true, hasError = true }):find("hi", 1, true))
+    T.truthy(line({ fromDiscord = false, hasAttachment = true }):find("Aldric: hi", 1, true), "not from Discord: as typed")
+    T.truthy(line({ fromDiscord = stub.Secret(true), hasAttachment = stub.Secret(true) }):find("hi", 1, true), "secret flags are never tested")
+    clean()
+end)
 
 local function lines(page)
     local out = {}
@@ -1706,22 +1807,29 @@ T.test("news: right-click: View achievement or Link item; sticky only with the r
     clean()
 end)
 
-T.test("news: the filter chips are the game's filters by id; the ones the game hides stay hidden", function()
+T.test("news: the filters are the game's by id in one menu of switches; the ones the game hides stay hidden", function()
     local ns = load(newsSpec({ newsFilters = { [2] = false } }))
     local page = newsTab(ns)
-    local ids = {}
-    for _, b in ipairs(page.filters) do if b:IsShown() then ids[#ids + 1] = b.id end end
-    T.eq(table.concat(ids, ","), "2,4,5,6,9", "guild achievements and boss kills are off on this server")
-    local chip
-    for _, b in ipairs(page.filters) do if b.id == 2 then chip = b end end
-    T.falsy(chip.on, "off as the game has it")
+    T.truthy(page.filterButton:IsShown())
+    local point, rel, relPoint = page.filterButton:GetPoint(1)
+    T.eq(point .. " " .. relPoint, "RIGHT RIGHT", "held at the page's right edge, never past it")
+    T.eq(rel, page.filterRow)
+    local seen = menuOf(function() page.filterButton:Click() end)
+    T.eq(table.concat(seen.keys, ","), "2,4,5,6,9", "guild achievements and boss kills are off on this server")
+    T.truthy(seen.opts.keepOpen, "stays open while ticking")
+    T.falsy(seen.opts.checked(2), "off as the game has it")
+    T.truthy(seen.opts.checked(4))
     T.falsy(table.concat(newsRows(ns), " "):find("Level 60", 1, true), "its news hidden")
-    stub.Key(function() chip:Click() end)
+    stub.Key(function() seen.pick(2) end)
     tick(5)
     T.eq(GW.Calls("SetGuildNewsFilter")[1][1], 2)
     T.eq(GW.Calls("SetGuildNewsFilter")[1][2], 1)
-    T.truthy(chip.on)
+    T.truthy(seen.opts.checked(2))
     T.truthy(table.concat(newsRows(ns), " "):find("Level 60", 1, true))
+    stub.Key(function() seen.pick(4) end)
+    tick(5)
+    T.eq(GW.Calls("SetGuildNewsFilter")[2][2], 0)
+    T.falsy(seen.opts.checked(4), "off stays off after the game's update")
     clean()
 end)
 
