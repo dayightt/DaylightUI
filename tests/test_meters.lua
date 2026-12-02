@@ -2418,3 +2418,150 @@ T.test("bar ends: the meter's and threat meter's Bar slant angle lean both ends,
     T.truthy(S.GetSlant(TM.rows[1].bar).cut > tBefore, "the threat meter's own setting")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- ---------------------------------------------------------------------
+-- What the game's own meter does: a spell's tooltip, a right-click,
+-- windows the mouse passes through, the avoidable mode's note
+-- ---------------------------------------------------------------------
+
+-- A tooltip that remembers the spell it was asked for.
+local function spellTip()
+    local tip = { asked = {}, owner = nil }
+    function tip:SetOwner(owner) self.owner = owner end
+    function tip:IsOwned(owner) return self.owner == owner end
+    function tip:SetSpellByID(id) self.asked[#self.asked + 1] = id end
+    function tip:Show() end
+    function tip:Hide() self.owner = nil end
+    function tip:ClearLines() end
+    function tip:NumLines() return 0 end
+    return tip
+end
+
+T.test("breakdown window: the mouse on a spell shows the game's tooltip for it", function()
+    login()
+    local tip, was = spellTip(), _G.GameTooltip
+    _G.GameTooltip = tip
+    raidSpells()
+    stub.infopanel.Meter.Draw()
+    clickRow(1)
+    local row = bwRows("spells")[1]
+    row:GetScript("OnEnter")(row)
+    T.eq(tip.asked[1], 1, "Fireball's own tooltip")
+    T.eq(tip.owner, row)
+    row:GetScript("OnLeave")(row)
+    _G.GameTooltip = was
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("breakdown window: in a fight a spell's id is secret, so no tooltip is asked for and nothing errors", function()
+    login()
+    local tip, was = spellTip(), _G.GameTooltip
+    _G.GameTooltip = tip
+    raidSpells()
+    stub.infopanel.Meter.Draw()
+    clickRow(1)
+    stub.EnterCombat()
+    stub.infopanel.BreakdownWindow.Refill(true)
+    local row = bwRows("spells")[1]
+    row:GetScript("OnEnter")(row)
+    for _, id in ipairs(tip.asked) do T.falsy(issecretvalue(id), "never a secret id") end
+    stub.LeaveCombat()
+    _G.GameTooltip = was
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("meter: a right-click on a row opens the breakdown too, as the game's meter does", function()
+    login()
+    raidSpells()
+    local M = stub.infopanel.Meter
+    M.Draw()
+    local row = M.rows[2]
+    row:GetScript("OnMouseUp")(row, "RightButton")
+    tweens()
+    local f = BW().frame
+    T.truthy(f and f:IsShown(), "open")
+    T.eq(stub.Text(f.title), "Kaladin", "on the row clicked")
+end)
+
+local function mouseOn(m)
+    local out = { area = m.Area():IsMouseEnabled(), wheel = m.Area():IsMouseWheelEnabled() }
+    for _, r in ipairs(m.rows) do if r:IsMouseEnabled() then out.rows = true end end
+    for _, b in pairs(m.header.buttons) do if b:IsMouseEnabled() then out.buttons = true end end
+    return out
+end
+
+T.test("click-through: off by default, every part of a meter takes the mouse", function()
+    local DUI = login()
+    T.eq(DUI:Get("InfoPanel", "meter.clickThrough"), "off")
+    local on = mouseOn(stub.infopanel.Meter)
+    T.truthy(on.area); T.truthy(on.wheel); T.truthy(on.rows); T.truthy(on.buttons)
+end)
+
+T.test("click-through: Always lets every click and the wheel through, rows made later too, and Off takes them back", function()
+    local DUI = login()
+    local M = stub.infopanel.Meter
+    DUI:Set("InfoPanel", "meter.clickThrough", "always")
+    stub.RunTimers()
+    -- Taller rows' room grows: rows made after the setting follow it too.
+    DUI:Set("InfoPanel", "meter.rowHeight", 10)
+    stub.RunTimers()
+    local on = mouseOn(M)
+    T.falsy(on.area); T.falsy(on.wheel); T.falsy(on.rows); T.falsy(on.buttons)
+    DUI:Set("InfoPanel", "meter.clickThrough", "off")
+    stub.RunTimers()
+    on = mouseOn(M)
+    T.truthy(on.area); T.truthy(on.wheel); T.truthy(on.rows); T.truthy(on.buttons)
+end)
+
+T.test("click-through: In combat lets the mouse through only during a fight", function()
+    local DUI = login()
+    local M = stub.infopanel.Meter
+    DUI:Set("InfoPanel", "meter.clickThrough", "combat")
+    stub.RunTimers()
+    T.truthy(mouseOn(M).area, "out of a fight it takes clicks")
+    stub.EnterCombat()
+    T.falsy(mouseOn(M).area, "in a fight it lets them through")
+    T.falsy(mouseOn(M).rows)
+    stub.LeaveCombat()
+    T.truthy(mouseOn(M).area, "and takes them again after")
+    T.truthy(mouseOn(M).rows)
+end)
+
+T.test("click-through: unlock mode always takes the mouse, so the window can be found and set up", function()
+    local DUI = login()
+    local M = stub.infopanel.Meter
+    DUI:Set("InfoPanel", "meter.clickThrough", "always")
+    stub.RunTimers()
+    DUI.Movers.Unlock()
+    T.truthy(mouseOn(M).area)
+    DUI.Movers.Lock()
+    T.falsy(mouseOn(M).area)
+end)
+
+T.test("click-through: a window of the player's own has its own setting", function()
+    local DUI = login()
+    local id = W().Add("healing")
+    stub.RunTimers()
+    DUI:Set("InfoPanel", "meters.windows." .. id .. ".clickThrough", "always")
+    stub.RunTimers()
+    T.falsy(mouseOn(host(id).view).area, "the new window lets the mouse through")
+    T.truthy(mouseOn(stub.infopanel.Meter).area, "the panel's meter doesn't")
+end)
+
+T.test("avoidable damage: with nobody in it, the game's own note says why", function()
+    local DUI = login()
+    local was = _G.DAMAGE_METER_AVOIDABLE_DAMAGE_NOT_ACTIVE
+    _G.DAMAGE_METER_AVOIDABLE_DAMAGE_NOT_ACTIVE = "Avoidable damage is tracked in dungeons and raids."
+    stub.meter.fights = { { sessionID = 1, name = "Sadeas", durationSeconds = 94 } }
+    stub.meter.sources = {}
+    DUI:Set("InfoPanel", "meter.mode", "avoidable")
+    stub.RunTimers()
+    local M = stub.infopanel.Meter
+    M.Draw()
+    T.eq(M.empty:GetText(), "Avoidable damage is tracked in dungeons and raids.")
+    DUI:Set("InfoPanel", "meter.mode", "taken")
+    stub.RunTimers()
+    M.Draw()
+    T.eq(M.empty:GetText(), "No damage taken yet.", "other modes keep their own")
+    _G.DAMAGE_METER_AVOIDABLE_DAMAGE_NOT_ACTIVE = was
+end)

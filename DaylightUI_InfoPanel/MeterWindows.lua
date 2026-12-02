@@ -25,7 +25,7 @@ Windows.TEMPLATE = {
               barColor = "class", gradient = true, barCustom = { 0.72, 0.70, 0.66 }, barGradient = DUI.Style.DefaultStops(), nameColor = { 1, 1, 1 }, nameColorBy = "custom",
               classText = false, trackAlpha = 1, frameStyle = DUI.Style.LookDefaults(),
               rank = false, icons = "class", showTotal = true, showRate = true, showShare = true, showMe = true,
-              rowGap = 1, header = "always", headerTotal = false, angled = true,
+              rowGap = 1, header = "always", headerTotal = false, angled = true, clickThrough = "off",
               angledLeft = false, flipLeft = false, flipRight = false, slant = 0.45 },
     -- auto: group (in a fight when someone else can hold the mob) | tank
     -- (only as the tank); unit: target | focus | smart (your target, else
