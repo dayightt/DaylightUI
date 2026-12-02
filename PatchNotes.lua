@@ -15,6 +15,9 @@ DUI.PatchNotes = {
         { "Tooltip", "Hold Shift over a stack to see what one of them sells for at a vendor" },
         { "Plugins", "Other addons can now restyle Daylight UI's windows, buff icons, chat, info panel, data texts, XP bar and combat text, and add border styles, window animations, accent colors and sound sets you pick in General: daylightui.com/plugins" },
     }, fixed = {
+        { "Info panel", "Inviting someone or being invited in a fight no longer brings up \"game blocked\" warnings, and the damage meter comes out right after the fight" },
+        { "Unit frames", "The swing timer no longer stays on screen after you hide the whole UI and show it again" },
+        { "Quests", "Opening the world map in a fight, or clicking a map pin someone shared in chat, no longer brings up a \"game blocked\" warning" },
         { "Windows", "The question box, icon picker, bug report, quest choice and meter breakdown windows take a new accent color at once" },
         { "Nameplates", "Clicking empty space above or below an enemy's nameplate no longer targets it: only the bar and its name do" },
         { "Bags", "The padlock on locked items is gray with a black outline in the slot's corner, easy to see on any icon, and small marks on bag slots are no longer tiny on 1440p and 4K screens" },
