@@ -203,10 +203,7 @@ function Pill.FillWorld(tip)
     f.name:SetPoint("TOPRIGHT", f, "TOPRIGHT", -Pill.PAD_X, -Pill.PAD_TOP)
     if type(first) == "table" and first.GetText then
         f.name:SetText(first:GetText())
-        -- Only its color: a rebuild mutes the tooltip's lines first, so the
-        -- alpha it reads here can be 0 (or secret) and the name vanished.
-        local r, g, b = first:GetTextColor()
-        f.name:SetTextColor(r, g, b, 1)
+        f.name:SetTextColor(first:GetTextColor())
     else
         f.name:SetText("")
     end
@@ -278,14 +275,18 @@ function Pill.Step(tip, unit)
     if not (f and f:IsShown()) then return end
     Pill.Place(tip)
     if f.leaving then return end
+    local now = GetTime()
     if not unit then
-        if Pill.NameEmpty(f) then Pill.FillWorld(tip) end
+        -- Still no name: the lines are looked at again on the bar's tick.
+        if now >= (f.next or 0) then
+            f.next = now + ns.Rich.BAR_EVERY
+            if Pill.NameEmpty(f) then Pill.FillWorld(tip) end
+        end
         return
     end
     -- Gone first: painted from a token that no longer answers, the bar would
     -- empty to black as the pill fades out.
     if plain(UnitExists(unit)) == false then return Pill.Leave() end
-    local now = GetTime()
     if now >= (f.next or 0) then
         f.next = now + ns.Rich.BAR_EVERY
         if Pill.NameEmpty(f) then Pill.Fill(unit, tip) end
