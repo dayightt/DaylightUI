@@ -14,8 +14,11 @@ DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Plugins", "Each window skin a plugin adds has its own switch under Game window skins > Other addons, and plugins can put marks on quest titles in the tracker" },
         { "Quality of Life", "Last light: dying dims the screen to a warm pool of light around you, and coming back to life opens it again (Quality of Life > Resting, on for new profiles)" },
+        { "Bags", "A key binding that opens and closes your saved bank from anywhere (Key Bindings > Daylight UI; thanks Jensry)" },
     }, fixed = {
         { "Frames", "Summon and resurrect icons, and the loot roll timer, change to a new accent color right away" },
+        { "Tooltip", "Hovering a creature or a world object no longer sometimes shows its fight pill without a name (thanks Ángel)" },
+        { "Translations", "Spanish is now complete, Chinese gets more lines, and Forever's own dungeons and boat stops on the map show in your language (thanks Ángel and Levis)" },
     } },
     { version = "2.5.6", date = "2026-12-01", summary = "Plugins can now restyle Daylight UI, Shift shows one item's vendor price, two new nameplate options, and lots of fixes.", new = {
         { "Tooltip", "Hold Shift over a stack to see what one of them sells for at a vendor" },
