@@ -23,15 +23,12 @@ Who.PANEL_Y = 10         -- the filters' panel
 Who.SEARCH_Y = 22        -- the search box
 Who.LABEL_Y = 56         -- the small words over each drop-down
 Who.DROP_Y = 70          -- the drop-downs' row
-Who.BUTTON_Y = 106       -- Search and Reset when they drop under the drop-downs (a narrow window)
-Who.PANEL_H = 136
-Who.FOUND_Y = 158        -- "50 found"
-Who.TOP = 186
-Who.LIFT = 36            -- what the panel loses when Search and Reset sit beside the drop-downs
-Who.DROP_MIN = 120       -- narrower than this and the buttons drop under the row
+Who.PANEL_H = 100
+Who.FOUND_Y = 122        -- "50 found"
+Who.TOP = 150
 Who.SORTS = { "level", "name", "class" }   -- the game's WHO_SORT_* keys
 Who.WAIT = 6        -- s without an answer before the search counts as lost
-Who.COOL = 3        -- s we wait between two /who, until the game says how long it wants
+Who.COOL = 3        -- s to wait between two /who, until the game says how long it wants
 Who.MARGIN = 0.3    -- s added to what the game says
 Who.SEEK, Who.SEEK_W = 0.8, 140
 
@@ -147,7 +144,7 @@ function Who.WaitPattern()
     return "^" .. pattern .. "$"
 end
 
--- Take its N and how long ago we asked as the real wait, show the game's own sentence, and
+-- Take its N and how long ago the search went out as the real wait, show the game's own sentence, and
 -- keep the controls off until it is up.
 function Who.Refused(message)
     if not (Who.searching and Who.sentAt) or type(message) ~= "string" then return false end
@@ -400,8 +397,8 @@ function Who.Width(page)
     return page.stack:Width() + 2 * Win.Parts.EDGE
 end
 
--- The search box over four drop-downs, each with its word over it (Search and Reset beside them,
--- or under them when the window is narrow), then the count. width is the
+-- The search box with Search and Reset at its right end, over four drop-downs each with its word
+-- over it, then the count. width is the
 -- page's width when it is just changing (a window being dragged), else the one it is going to.
 local function layoutBar(page, width)
     local W_ = W()
@@ -412,22 +409,19 @@ local function layoutBar(page, width)
     page.panel:ClearAllPoints()
     page.panel:SetPoint("TOPLEFT", page, "TOPLEFT", Who.EDGE, -Who.PANEL_Y)
     page.panel:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Who.EDGE - room, -Who.PANEL_Y)
-    -- The box takes the panel's width. Search (the one that asks) and Reset sit at the right of the
-    -- drop-downs when each drop-down keeps Who.DROP_MIN, else under them, at the panel's bottom right.
+    -- Search (the one that asks) and Reset sit at the right end of the search box's row, which
+    -- takes the rest; the drop-downs share the panel's width.
     local gap = W_.CHIP_GAP
-    local btns = page.go:GetWidth() + page.reset:GetWidth() + 2 * gap
-    local beside = math.floor((total - btns - 3 * gap) / 4) >= Who.DROP_MIN
-    Who.beside = beside
-    local lift = beside and Who.LIFT or 0
-    page.panel:SetHeight(Who.PANEL_H - lift)
-    page.search:ClearAllPoints()
-    page.search:SetPoint("TOPLEFT", page, "TOPLEFT", x0, -Who.SEARCH_Y)
-    page.search:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Who.EDGE - R.PANEL_IN - room, -Who.SEARCH_Y)
+    page.panel:SetHeight(Who.PANEL_H)
     page.go:ClearAllPoints()
-    page.go:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Who.EDGE - R.PANEL_IN - room, -(beside and Who.DROP_Y or Who.BUTTON_Y))
+    page.go:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Who.EDGE - R.PANEL_IN - room, -Who.SEARCH_Y)
     page.reset:ClearAllPoints()
     page.reset:SetPoint("RIGHT", page.go, "LEFT", -gap, 0)
-    local w = math.floor((total - (beside and (btns + gap) or 0) - 3 * gap) / 4)
+    page.search:ClearAllPoints()
+    page.search:SetPoint("TOPLEFT", page, "TOPLEFT", x0, -Who.SEARCH_Y)
+    page.search:SetPoint("TOPRIGHT", page, "TOPRIGHT",
+        -(Who.EDGE + R.PANEL_IN + room + page.go:GetWidth() + page.reset:GetWidth() + 2 * gap), -Who.SEARCH_Y)
+    local w = math.floor((total - 3 * gap) / 4)
     for i, key in ipairs({ "race", "class", "zone", "sortBy" }) do
         local x = x0 + (i - 1) * (w + gap)
         local b, label = page[key], page[key .. "Label"]
@@ -438,11 +432,11 @@ local function layoutBar(page, width)
         label:SetPoint("TOPLEFT", page, "TOPLEFT", x + 2, -Who.LABEL_Y)
     end
     page.found:ClearAllPoints()
-    page.found:SetPoint("TOPLEFT", page, "TOPLEFT", Who.EDGE + 2, -(Who.FOUND_Y - lift))
+    page.found:SetPoint("TOPLEFT", page, "TOPLEFT", Who.EDGE + 2, -Who.FOUND_Y)
     page.rule:ClearAllPoints()
-    page.rule:SetPoint("TOPLEFT", page, "TOPLEFT", Who.EDGE, -(Who.FOUND_Y - lift + 22))
-    page.rule:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Who.EDGE - room, -(Who.FOUND_Y - lift + 22))
-    page.stack.scroll:SetPoint("TOPLEFT", page, "TOPLEFT", Win.Parts.EDGE, -(Who.TOP - lift))
+    page.rule:SetPoint("TOPLEFT", page, "TOPLEFT", Who.EDGE, -(Who.FOUND_Y + 22))
+    page.rule:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Who.EDGE - room, -(Who.FOUND_Y + 22))
+    page.stack.scroll:SetPoint("TOPLEFT", page, "TOPLEFT", Win.Parts.EDGE, -Who.TOP)
 end
 
 -- The card open or closed: the bar keeps to the list's side, and the list's right edge
@@ -480,9 +474,10 @@ function Who.SayFilters(page)
     for _, f in ipairs(Who.FILTERS) do page[f[1]].SetActive(next(Who[f[2]]) ~= nil) end
 end
 
--- Search is off while the game makes us wait between two searches (so none is refused)
+-- Search is off while the game makes the player wait between two searches (so none is refused)
 -- and lit when what is set is not what was last asked; Reset when there is nothing set.
 function Who.PaintBar(page)
+    ns.Rows.PaintPanel(page.panel)
     page.go.SetOff(Who.Cooling() or Who.searching == true)
     page.go.SetActive(Who.Signature(page.search:GetText()) ~= Who.asked)
     page.reset.SetOff(not Who.Filtered())
@@ -537,7 +532,7 @@ function Who.Render(page)
     local note
     if Who.searching then note = L["Searching..."]
     elseif Who.waitMsg then note = Who.waitMsg
-    elseif Who.failed then note = L["Nothing came back. Press Enter to search again."]
+    elseif Who.failed then note = L["Nothing came back. Press Enter or Search to try again."]
     elseif count == 0 then
         -- With what was asked under it, so a filter the game did not understand shows.
         note = Who.asked and (L["No one matches."] .. ((Who.askedText or "") ~= "" and (string.char(10) .. Who.askedText) or "")) or L["Search for a name, zone, class, guild or level."]

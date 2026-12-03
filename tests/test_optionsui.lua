@@ -227,6 +227,52 @@ T.test("a changed setting shows the reset arrow and no dot; resetting hides it",
     T.falsy(row.reset:IsShown(), "reset: no arrow")
 end)
 
+-- A row with its own set saves outside DUI:Set, so no SettingChanged redraws
+-- the window: whatever resets the row has to redraw it, and the rows that dim
+-- on it.
+T.test("a row with its own set is redrawn by the reset arrow, the pad's Y and Reset page", function()
+    local DUI = stub.Load({ module = true })
+    local P = DUI.OptionsPanel
+    local value = "b"
+    DUI.Options.RegisterSection("Test", "Test", 500)
+    DUI.Options.RegisterPage({ id = "test.own", section = "Test", label = "Own", scope = "Test",
+        groups = { { label = "G", items = {
+            { type = "dropdown", label = "Own", values = { a = "First", b = "Second" }, order = { "a", "b" },
+              get = function() return value end, set = function(v) value = v end,
+              default = function() return "a" end },
+            { type = "toggle", label = "Hangs on it", get = function() return true end, set = function() end,
+              disabled = function() return value == "b" end },
+        } } } })
+    P.Show("test.own")
+    local rows = P.PageFrame().cards[1].rows
+    local row, hangs = rows[1], rows[2]
+    local y
+    for _, e in ipairs(P.Frame().padKeys) do if e.key == "Y" then y = e end end
+    local reset = P.ResetButton()
+    local ways = {
+        { "the arrow", function() row.reset:GetScript("OnClick")(row.reset) end },
+        { "the pad's Y", function() y.run(row) end },
+        { "Reset page", function()
+            reset:Click()
+            stub.Advance(1)   -- past W.CONFIRM_GAP: a real second click
+            reset:Click()
+        end },
+    }
+    for _, way in ipairs(ways) do
+        value = "b"
+        P.Refresh()
+        T.eq(row.control.text:GetText(), "Second", way[1])
+        T.truthy(row.reset:IsShown(), way[1] .. ": off its default")
+        T.truthy(hangs.disabled, way[1] .. ": the row that hangs on it is off")
+        way[2]()
+        T.eq(value, "a", way[1] .. ": reset")
+        T.eq(row.control.text:GetText(), "First", way[1] .. ": the box shows it")
+        T.falsy(hangs.disabled, way[1] .. ": and the row that hangs on it wakes")
+        stub.RunOnUpdate(DUI.Motion.Driver(), 1)   -- the arrow fades out
+        T.falsy(row.reset:IsShown(), way[1] .. ": the arrow leaves")
+    end
+end)
+
 T.test("rows are 28 px and grow for a label that wraps", function()
     local DUI = stub.Load({ module = true })
     DUI.OptionsPanel.Show("UnitFrames.player")
@@ -1139,8 +1185,7 @@ T.test("the very first open after a reload fades in, like every later one", func
     local DUI = stub.Load({ module = true })
     local P = DUI.OptionsPanel
     P.Show()
-    local g = P.Frame().__duiMotion and P.Frame().__duiMotion.appearFade
-    T.truthy(g and g:IsPlaying(), "the fade in plays on the first open")
+    T.truthy(DUI.Motion.Fading(P.Frame()), "the fade in plays on the first open")
 end)
 
 -- Closing fades the window out first (Motion.Vanish); the fade's end (its
@@ -1150,11 +1195,7 @@ T.test("the window fades out on close; Escape goes through the motion kit; a tog
     local P = DUI.OptionsPanel
     P.Show()
     local f = P.Frame()
-    local function fadeDone()
-        local g = f.__duiMotion and f.__duiMotion.vanish
-        local fn = g and g:GetScript("OnFinished")
-        if fn then fn(g) end
-    end
+    local function fadeDone() DUI.Motion.SettleFade(f) end
     for _, n in ipairs(UISpecialFrames) do T.truthy(n ~= "DaylightUIOptions", "Escape is the stand-in's, not the window's") end
     P.Toggle()
     T.truthy(f:IsShown(), "still on screen while it fades")

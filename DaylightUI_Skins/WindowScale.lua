@@ -157,6 +157,12 @@ function Scale.Start(c)
         DUI.Movers.onResetAll[#DUI.Movers.onResetAll + 1] = Scale.Reset
         -- A new Daylight UI scale reaches the game's windows too.
         DUI.On("StyleChanged", Scale.ApplyAll)
+        -- On a UI scale event the game puts every open panel back to its own
+        -- size. Put each window's size back once the game is done, even when the
+        -- event changed nothing else and so brings no repaint.
+        DUI.RegisterEvent("UI_SCALE_CHANGED", function()
+            C_Timer.After(0, function() DUI.AfterCombat(Scale.ApplyAll, "skins:windowScale") end)
+        end)
     end
     Scale.Scan()
     Scale.ApplyAll()

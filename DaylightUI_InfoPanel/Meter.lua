@@ -448,6 +448,14 @@ end
 -- have .fight / .dead like a meter.
 function Meter.Register(view) all[#all + 1] = view end
 
+-- Every meter's header (the controller shows their buttons while it's in the
+-- panel, Panel.SetupPad).
+function Meter.Headers()
+    local out = {}
+    for _, v in ipairs(all) do if v.header then out[#out + 1] = v.header end end
+    return out
+end
+
 Meter.ENDED_AFTER = 0.5     -- seconds after a fight before plugins are told it ended
 
 -- One set of events and one ticker for every meter.

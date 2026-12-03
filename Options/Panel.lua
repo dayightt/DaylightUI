@@ -180,6 +180,7 @@ local function buildHeader()
     W.Confirm(resetPage, L["Reset page"], function()
         local page = Options.GetPage(current)
         if page then Options.ResetPage(page) end
+        W.Redraw(nil, page)   -- rows with their own set fire no SettingChanged
     end)
     resetPage:HookScript("OnEnter", function()
         W.Tooltip(resetPage, L["Reset page"], L["Puts every setting on this page back to its default."])
@@ -859,7 +860,10 @@ function Panel.PadKeys()
     frame.padKeys = {
         { key = "X", label = L["Light end"], run = function(at) at.padX() end,
           when = function(at) return at ~= nil and at.padX ~= nil and not at.disabled end },
-        { key = "Y", label = RESET or L["Reset"], run = function(at) Options.ResetItem(at.page, at.item) end,
+        { key = "Y", label = RESET or L["Reset"], run = function(at)
+              Options.ResetItem(at.page, at.item)
+              W.Redraw(at, at.page, at.item)   -- as the reset arrow does
+          end,
           when = function(at)
               return at ~= nil and at.padRow == true and not at.disabled and at.reset ~= nil and at.reset:IsShown()
           end },

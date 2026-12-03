@@ -729,10 +729,27 @@ function Items.GlowSize(btn, dot)
     return math.min(dot * Items.DOT_GLOW, math.max(dot, (gap - 1) * 2))
 end
 
+-- Bumped when the look is repainted (fonts, theme colors), so every slot is
+-- placed again then.
+local placeGen = 0
+DUI.On("RepaintCore", function() placeGen = placeGen + 1 end)
+
 -- Icon inside the border, and everything positioned off it; text in the addon font.
+-- Every relayout calls this for every slot, so a slot whose size, pixel scale,
+-- spacing, frame level and look are all as they were is left alone: placing
+-- 100 slots again after each loot was most of a relayout's work.
 function Items.Place(btn)
     local p = dressed[btn]
     if not p then return end
+    local w, h, unit = btn:GetWidth(), btn:GetHeight(), Pixel.Unit(btn)
+    local win = windowOf(btn)
+    local gap = win and win.Setting and win.Setting("spacing")
+    local level = btn:GetFrameLevel()
+    if p.placedGen == placeGen and p.placedW == w and p.placedH == h and p.placedUnit == unit
+        and p.placedGap == gap and p.placedLevel == level then
+        return
+    end
+    p.placedGen, p.placedW, p.placedH, p.placedUnit, p.placedGap, p.placedLevel = placeGen, w, h, unit, gap, level
     Items.ScaleArt(btn, p)
     Items.FitRing(btn, p.shell)
     local T = Items.Inset(btn)

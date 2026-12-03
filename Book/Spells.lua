@@ -222,15 +222,20 @@ function Spells.PaintCell(b, cell)
         if not entry then color(b.name, Spells.QUIET) end
     end
     b.hover:SetVertexColor(unpack(DUI.Win.Parts.HI))   -- shared list row hover color
-    b.new = Spells.IsNew(cell) or nil
+    Spells.PaintNew(b)
+    Spells.PaintCooldown(b)
+    Spells.PaintAutocast(b)
+    Spells.PaintBars(b)
+end
+
+-- A spell not yet hovered glows in the accent.
+function Spells.PaintNew(b)
+    b.new = b.cell ~= nil and Spells.IsNew(b.cell) or nil
     if b.new then
         local r, g, bl = Style.Accent()
         b.glow:SetVertexColor(r, g, bl, 0.14)
     end
     b.glow:SetShown(b.new and true or false)
-    Spells.PaintCooldown(b)
-    Spells.PaintAutocast(b)
-    Spells.PaintBars(b)
 end
 
 -- On: the light runs round the icon in the accent. Could be on: dim corners.
@@ -1011,8 +1016,40 @@ function Spells.Fill(page, keep, ease)
     local t = page.search:GetText() or ""
     if t ~= "" then Spells.filter = string.lower(t) end
     Spells.Render(page, ease)
+    Spells.renderUnit = DUI.Pixel.Px(page, 1)
     page.stack:ScrollTo(at)
     Spells.TryJumpPet()
+end
+
+-- Opening the page. Reading the whole book and laying out every row took
+-- 7 to 11 ms with a full book, so when nothing changed while it was shut (a
+-- spell, a setting, the look, the width, the search, click-cast mode) only
+-- what moves by itself is painted again: cooldowns, the new-spell glow and
+-- which spells sit on no bar. It starts back at the top, as a full fill does.
+function Spells.Show(page)
+    page = page or Spells.page
+    if not page then return end
+    local t = page.search:GetText() or ""
+    local filter = t ~= "" and string.lower(t) or nil
+    local same = Spells.data and not Spells.dirty and not Spells.frozen
+        and Spells.renderW == page.stack:Width() and Spells.renderUnit == DUI.Pixel.Px(page, 1)
+        and Spells.filter == filter
+        and Spells.binding == ((bindUsable() and DUI.ClickBind.On()) or nil)
+        and page.bind:IsShown() == bindUsable()
+        and page.clique:IsShown() == (Spells.Clique() ~= nil)
+    if not same then return Spells.Fill(page) end
+    for _, row in ipairs(page.stack.used) do
+        for _, c in ipairs(row.cells or {}) do
+            if c:IsShown() and c.cell then
+                Spells.PaintNew(c)
+                Spells.PaintCooldown(c)
+                Spells.PaintBars(c)
+            end
+        end
+    end
+    page.stack:ScrollTo(0)
+    Spells.TryJumpPet()
+    C_Timer.After(0, Spells.Sheen)
 end
 
 function Spells.Search(text)

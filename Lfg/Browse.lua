@@ -22,8 +22,7 @@ ns.Browse = Browse
 
 Browse.EDGE = 16
 Browse.PANEL_Y = 10      -- the filters' panel
-Browse.LABEL_Y = 22      -- the small word over the category buttons
-Browse.CHIPS_Y = 36      -- the category buttons' first row
+Browse.CHIPS_Y = 22      -- the category buttons' first row
 Browse.PANEL_PAD = 12    -- under the panel's last row
 Browse.TOP_GAP = 10      -- from the panel to the list
 Browse.ACT_MIN = 120     -- the activity keeps at least this width when the buttons sit beside it
@@ -38,8 +37,6 @@ Browse.EVENTS = { "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_FAILED", 
     "LFG_LIST_AVAILABILITY_UPDATE", "GROUP_ROSTER_UPDATE", "LFG_LIST_ACTIVE_ENTRY_UPDATE" }
 
 -- The words over the buttons and the drop-down: the game's own where it has them.
-function Browse.CatWord() return _G.CATEGORY or L["Category"] end
-function Browse.ActWord() return _G.LFG_LIST_ACTIVITY or L["Activity"] end
 
 local function W() return DUI.Widgets end
 local function Data() return ns.Data end
@@ -153,8 +150,8 @@ function Browse.Soon()
     end)
 end
 
--- The bar: the category buttons with their word over them (a click picks one and searches it),
--- under them the Activity drop-down with its word, and under that the Roles buttons on the left
+-- The bar: the category buttons (a click picks one and searches it), under them the Activity
+-- drop-down, and under that the Roles buttons on the left
 -- and, on the right, Show all (while narrowed to the listing's activities), Reset and Refresh.
 
 -- Page width (the target width while the window is resizing).
@@ -175,8 +172,6 @@ local function layoutBar(page, width)
     page.panel:SetPoint("TOPLEFT", page, "TOPLEFT", Browse.EDGE, -Browse.PANEL_Y)
     page.panel:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Browse.EDGE - room, -Browse.PANEL_Y)
     -- The category buttons wrap onto more rows as the window narrows.
-    page.catLabel:ClearAllPoints()
-    page.catLabel:SetPoint("TOPLEFT", page, "TOPLEFT", x + 2, -Browse.LABEL_Y)
     local cx, cy = 0, Browse.CHIPS_Y
     for _, b in ipairs(page.chips) do
         if b:IsShown() then
@@ -189,12 +184,9 @@ local function layoutBar(page, width)
             cx = cx + w + gap
         end
     end
-    -- Under them, the activity (its word over it), then the roles and the buttons.
-    local actLabelY = cy + h + 12
-    local actY = actLabelY + 14
-    local toolsY = actY + h + 10
-    page.actLabel:ClearAllPoints()
-    page.actLabel:SetPoint("TOPLEFT", page, "TOPLEFT", x + 2, -actLabelY)
+    -- Under them, the activity, then the roles and the buttons.
+    local actY = cy + h + gap
+    local toolsY = actY + h + gap
     page.act:ClearAllPoints()
     page.act:SetPoint("TOPLEFT", page, "TOPLEFT", x, -actY)
     -- The roles and the three buttons share one row while they fit; when the window is too
@@ -240,6 +232,7 @@ end
 
 function Browse.PaintChips(page)
     page = page or Browse.page
+    ns.Rows.PaintPanel(page.panel)   -- the side bar in today's accent
     local cats = Data().Categories()
     for i, c in ipairs(cats) do
         local b = page.chips[i]
@@ -267,7 +260,6 @@ function Browse.PaintChips(page)
     page.act:SetWidth(aw)
     page.act.SetActive(actName ~= nil)
     page.act:SetShown(Browse.cat ~= nil)
-    page.actLabel:SetShown(Browse.cat ~= nil)
     DUI.Motion.AlphaTo(page.all, (narrow and Browse.cat) and 1 or 0, DUI.Motion.FAST, true)
     page.all.SetOff(Browse.searching == true)
     page.reset.SetOff(Browse.searching == true)
@@ -560,9 +552,7 @@ function Browse.Build(page)
         Style.InkText(fs, "LABEL")
         return fs
     end
-    page.catLabel = word(Browse.CatWord())
     page.chips = {}   -- one button per category, made as they are first shown
-    page.actLabel = word(Browse.ActWord())
     page.rolesLabel = word(_G.ROLES or L["Roles"])
     page.act = dropdown(function(self) Browse.ActivityMenu(self) end)
     page.refresh = W().Button(page, REFRESH or L["Refresh"], W().CHIP_HEIGHT)

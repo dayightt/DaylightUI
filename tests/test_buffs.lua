@@ -1594,3 +1594,88 @@ T.test("buffs: an aura only refreshed reads nothing now; one gained or lost read
     T.truthy(reads > was, "a payload that can't be read counts as a change")
     BL.Auras.Collect = collect
 end)
+
+-- Controller mode (the game's L+R+Y browses its own buff frame). The game's
+-- frames stay shown but invisible, show while the controller is in them, and
+-- never take the mouse while they can't be seen.
+T.test("buffs: in controller mode the game's frames wait invisible, without the mouse, until the controller is in them", function()
+    local focus
+    local m = { shownFrames = {}, isUIFocused = false }
+    function m:FrameShown() end
+    function m:FrameHidden() end
+    login({ before = function()
+        DaylightUIDB = { general = { padFeatures = true } }
+        _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+        _G.GamepadMode = { FrameControlsManager = m }
+        _G.EventRegistry = { RegisterCallback = function(_, event, fn)
+            if event == "Gamepad.RefreshFrameFocus" then focus = fn end
+        end }
+        for _, frame in ipairs({ BuffFrame, DebuffFrame }) do
+            frame.auraFrames = { CreateFrame("Button", nil, frame), CreateFrame("Button", nil, frame) }
+        end
+        BuffFrame.ConsolidatedBuffs = CreateFrame("Button", nil, BuffFrame)
+    end })
+    local BL = stub.buffs
+    local function mouse(frame)
+        for _, b in ipairs(frame.auraFrames) do if b:IsMouseEnabled() then return true end end
+        return false
+    end
+    T.truthy(BuffFrame:IsShown(), "shown, so the game offers L+R+Y")
+    T.eq(BuffFrame:GetAlpha(), 0, "but invisible")
+    T.falsy(mouse(BuffFrame), "its buttons don't take the mouse")
+    T.falsy(BuffFrame.ConsolidatedBuffs:IsMouseEnabled())
+    T.falsy(mouse(DebuffFrame))
+    T.truthy(focus, "listens to the game's focus manager")
+
+    m.isUIFocused, m.focusedFrame = true, BuffFrame
+    focus()
+    T.eq(BuffFrame:GetAlpha(), 1, "shown while the controller is in it")
+    T.truthy(mouse(BuffFrame), "and takes the mouse then")
+    T.falsy(mouse(DebuffFrame), "the other one stays out of the way")
+    T.eq(BL.Bar.frame:GetAlpha(), 0, "the bar steps aside meanwhile")
+
+    m.isUIFocused, m.focusedFrame = false, nil
+    focus()
+    T.eq(BuffFrame:GetAlpha(), 0, "invisible again")
+    T.falsy(mouse(BuffFrame), "without the mouse")
+    T.eq(BL.Bar.frame:GetAlpha(), 1, "the bar is back")
+
+    _G.InputUtil, _G.GamepadMode, _G.EventRegistry = nil, nil, nil
+end)
+
+T.test("buffs: in controller mode in another profile the game's frames stay hidden, as before", function()
+    local focus
+    local m = { shownFrames = {}, isUIFocused = false }
+    function m:FrameShown() end
+    function m:FrameHidden() end
+    login({ before = function()
+        _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+        _G.GamepadMode = { FrameControlsManager = m }
+        _G.EventRegistry = { RegisterCallback = function(_, event, fn)
+            if event == "Gamepad.RefreshFrameFocus" then focus = fn end
+        end }
+        BuffFrame.auraFrames = { CreateFrame("Button", nil, BuffFrame) }
+    end })
+    local BL = stub.buffs
+    T.falsy(BuffFrame:IsShown(), "hidden: Daylight UI's bar alone")
+    T.truthy(BuffFrame.auraFrames[1]:IsMouseEnabled(), "its buttons untouched")
+    -- The game's L+R+Y focuses its hidden frame, as without Daylight UI's controller additions.
+    m.isUIFocused, m.focusedFrame = true, BuffFrame
+    if focus then focus() end
+    T.falsy(BuffFrame:IsShown(), "still hidden")
+    T.eq(BuffFrame:GetAlpha(), 0)
+    T.eq(BL.Bar.frame:GetAlpha(), 1, "Daylight UI's bar stays")
+    _G.InputUtil, _G.GamepadMode, _G.EventRegistry = nil, nil, nil
+end)
+
+T.test("buffs: with mouse and keyboard the game's frames are hidden as before, their buttons untouched", function()
+    _G.InputUtil, _G.GamepadMode, _G.EventRegistry = nil, nil, nil
+    login({ before = function()
+        BuffFrame.auraFrames = { CreateFrame("Button", nil, BuffFrame) }
+    end })
+    T.falsy(BuffFrame:IsShown())
+    DaylightUI:Set("Buffs", "settings.hideBlizzardFrames", false)
+    stub.RunTimers()
+    T.truthy(BuffFrame:IsShown())
+    T.truthy(BuffFrame.auraFrames[1]:IsMouseEnabled(), "shown again with its mouse")
+end)
