@@ -20,6 +20,7 @@ DUI.PatchNotes = {
         { "Group finder", "Open spots in groups bigger than five (like Upper Blackrock Spire) no longer all show as tank spots" },
         { "Action bars", "Macro names stay hidden when Show macro names is off, and switched-off keybinds stay hidden after a color change" },
         { "Unit frames", "Small incoming heals and shields on angled health bars keep a clean slanted edge instead of a jagged step" },
+        { "Quests", "The quest log no longer keeps redrawing in dungeons, so clicking a quest, Track or Back works again" },
         { "Professions", "A profession's tab opens it again after you train its next rank, without a /reload" },
     } },
     { version = "2.6", date = "2026-12-02", summary = "Daylight UI's own guild window, a warm Last light scene when you die, and lots of fixes.", new = {
