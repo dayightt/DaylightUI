@@ -377,7 +377,39 @@ function Group:MakeHeader(name, parent)
         local b = _G[n]
         if b then g:Take(b) end
     end
+    h:HookScript("OnShow", function() g:DressAhead() end)
     return h
+end
+
+-- Whether any of this group's headers is on screen: you're in the group it shows.
+function Group:InUse()
+    if self.header and self.header:IsShown() then return true end
+    for _, h in ipairs(self.headers) do
+        if h:IsShown() then return true end
+    end
+    return false
+end
+
+-- Dressing a button is the slowest thing a group does, so waiting for its first
+-- member stalled a frame on every join that reached a new slot. Once the group
+-- is on screen, the rest are dressed ahead, one a frame and never in a fight,
+-- so a join only hands a ready tile its member. Alone they stay bare (Take).
+function Group:DressAhead()
+    if self.dressing or not self.bare[1] then return end
+    self.dressing = true
+    local g = self
+    C_Timer.After(0, function()
+        g.dressing = false
+        if InCombatLockdown() then
+            DUI.AfterCombat(function() g:DressAhead() end, "dressAhead:" .. tostring(g.key))
+            return
+        end
+        if g.sweep or not g:InUse() then return end
+        local b = g.bare[1]
+        if not b then return end
+        g:Dress(b)
+        g:DressAhead()
+    end)
 end
 
 function Group:Create()
@@ -596,6 +628,7 @@ function Group:MakeAhead()
     else
         self:MakeOn(self.header, self.opts.maxCount)
     end
+    self:DressAhead()
 end
 
 local function drive(h, cond)
