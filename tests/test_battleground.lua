@@ -663,6 +663,20 @@ T.test("start: the game's countdown hides behind a bar, then big numbers, then a
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("start: a zone change after the countdown starts keeps it veiled", function()
+    login()
+    enterAV()
+    local t = gameTimer()
+    startIn(110)
+    -- The game frees its countdown only on a loading screen, so a zone
+    -- change arriving after START_TIMER leaves its bar running.
+    stub.FireEvent("ZONE_CHANGED_NEW_AREA")
+    runCount(1)
+    T.eq(t:GetAlpha(), 0, "the game's countdown stays veiled")
+    T.truthy(holder().start and holder().start:IsShown(), "Daylight UI's bar keeps counting")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- ---------------------------------------------------------------------
 -- Options
 -- ---------------------------------------------------------------------

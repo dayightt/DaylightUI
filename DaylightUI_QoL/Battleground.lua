@@ -1089,9 +1089,11 @@ local function ask()
     })
 end
 
-local function arrive()
-    -- The game frees its start countdown on every loading screen; so does this.
-    if start then
+local function arrive(event)
+    -- The game frees its start countdown on a loading screen and nowhere else.
+    -- A zone change can come after START_TIMER while the game's bar keeps
+    -- running, so dropping the countdown then would show the game's bar again.
+    if start and event == "PLAYER_ENTERING_WORLD" then
         start = nil
         stopCount()
         unveil()
