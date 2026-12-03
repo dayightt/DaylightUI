@@ -62,15 +62,15 @@ end
 
 -- Pixel art keeps whole screen pixels: one art pixel is drawn as the whole
 -- number of them that best fills the bar's height, so it stays crisp. It is
--- never leaned (that would shear its pixels): it sits back by half the angled
--- end's cut, its head on the middle of the slanted edge, and the mask trims
--- what pokes past.
-local function pixelPin(t, bar, fill, side, h, cut, thin, sheet)
+-- never leaned (that would shear its pixels): it sits right on the end and
+-- the angled end's mask trims it along the slant. Its art runs to the sheet's
+-- edge, so set back from the end it stopped in a flat line short of the slant.
+local function pixelPin(t, bar, fill, side, h, thin, sheet)
     local px = DUI.Pixel.Px(bar, 1)
     local rows = thin and sheet.thin or sheet.tall
     local m = math.max(1, math.floor(h / px / rows + 0.5))
     t:ClearAllPoints()
-    t:SetPoint(side, fill, side, (side == "LEFT" and 1 or -1) * DUI.Pixel.Snap(bar, cut / 2), 0)
+    t:SetPoint(side, fill, side, 0, 0)
     t:SetSize(sheet.wide * m * px, rows * m * px)
     for i = 1, 4 do t:SetVertexOffset(i, 0, 0) end
 end
@@ -111,7 +111,7 @@ local function layout(s, p, w, h)
     end
     local px = DUI.Pixel.Px(bar, 1)
     if p.pixel then
-        pixelPin(p.sheet, bar, fill, side, h, cut, thin, p.pixel)
+        pixelPin(p.sheet, bar, fill, side, h, thin, p.pixel)
     else
         pin(p.sheet, fill, side, h * (thin and BarFx.THIN_SPAN or BarFx.SHEET_SPAN))
     end
