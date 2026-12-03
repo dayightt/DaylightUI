@@ -312,8 +312,14 @@ local function install()
         if S().cvars[k] ~= nil then return S().cvars[k] == "1" end
         return cvar and cvar(k) or false
     end
-    -- The game's voice chat: its words, Discord on, and the voiceProvider setting its page keeps
-    -- (read in game: 1 after picking Discord, 0 after None, Legacy or Other).
+    -- The game's voice chat: its words, Discord on, the voice channel you are in (none, Discord's
+    -- or Legacy's) and the voiceProvider setting its page writes (read in game: 1 after List me
+    -- with Discord, 0 with Legacy).
+    Enum.VoiceProviderID = Enum.VoiceProviderID or { Legacy = 0, Discord = 1 }
+    _G.C_VoiceChat = { GetActiveChannelID = function() return S().channel and 7 or nil end,
+        GetActiveVoiceProviderID = function()
+            return S().channel == "discord" and Enum.VoiceProviderID.Discord or Enum.VoiceProviderID.Legacy
+        end }
     Enum.LFGEntryVoiceMode = Enum.LFGEntryVoiceMode or { None = 0, Legacy = 1, Discord = 2, Custom = 3 }
     _G.VOICE_CHAT = "Voice Chat"
     _G.VOICE_CHAT_MODE_NONE, _G.VOICE_CHAT_MODE_DISCORD = "None", "Discord"
@@ -473,15 +479,15 @@ end
 -- spec: results (default LW.Sample()), level (14), roles, enabled (the module's
 -- switch, default true here since the tests are about Daylight UI's window), lag (a
 -- search right after you list leaves your listing out), secured (false: an account
--- without an authenticator), discord (false: the game has Discord voice off), provider (the
--- voiceProvider setting the game starts with).
+-- without an authenticator), discord (false: the game has Discord voice off), channel (the voice
+-- channel you are in: "discord" or "legacy", none by default).
 function LW.world(spec)
     spec = spec or {}
     return function()
         LW.DUNGEONS = {}
         LW.state = { calls = {}, results = spec.results or LW.Sample(), level = (spec.level == nil) and 14 or (spec.level or nil),
-            roles = spec.roles or { tank = false, healer = false, dps = true }, cvars = { voiceProvider = spec.provider and tostring(spec.provider) or nil }, lag = spec.lag == true,
-            secured = spec.secured ~= false, discord = spec.discord, provider = spec.provider }
+            roles = spec.roles or { tank = false, healer = false, dps = true }, cvars = {}, lag = spec.lag == true,
+            secured = spec.secured ~= false, discord = spec.discord, channel = spec.channel }
         _G.LFGParentFrame, _G.LFGListingFrame, _G.LFGBrowseFrame, _G.LFGWhoListFrame, _G.LFGListingComment = nil, nil, nil, nil, nil
         install()
         DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { GroupFinder = { enabled = spec.enabled ~= false } } } } }

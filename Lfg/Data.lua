@@ -383,26 +383,32 @@ function Data.VoiceModes()
     return out
 end
 
--- Where the choice starts: Discord while the game's voiceProvider setting is Discord's (1), else
--- None. The game keeps nothing but that setting (0 for None, Legacy and Other), and its channel
--- API does not report a Legacy channel, so None is all that is left to start from.
+-- Where the choice starts, as the game's page does (LFGListingMixin:OnShow): the voice channel
+-- you are in, Discord's or Legacy's by its provider, else None.
 function Data.StartVoice()
     local e = type(Enum) == "table" and Enum.LFGEntryVoiceMode
     if type(e) ~= "table" then return nil end
-    local provider = type(GetCVar) == "function" and tonumber(GetCVar("voiceProvider")) or 0
-    for _, mode in ipairs(Data.VoiceModes()) do
-        if mode == e.Discord and provider == 1 then return mode end
+    if type(C_VoiceChat) ~= "table" or not C_VoiceChat.GetActiveChannelID or not C_VoiceChat.GetActiveChannelID() then
+        return e.None
     end
-    return e.None
+    local discord = type(Enum.VoiceProviderID) == "table" and Enum.VoiceProviderID.Discord
+    if C_VoiceChat.GetActiveVoiceProviderID and C_VoiceChat.GetActiveVoiceProviderID() == discord then return e.Discord end
+    return e.Legacy
 end
 
--- Writes the choice to voiceProvider the way the game's page does (1 for Discord, 0 for the
--- others), only when it changes and never mid-fight.
+-- Writes the pick to voiceProvider as the game does when List me / Update goes out: only for
+-- Discord or Legacy (None and Other leave it), only when it differs, never mid-fight.
 function Data.SaveVoice(mode)
     local e = type(Enum) == "table" and Enum.LFGEntryVoiceMode
     if type(e) ~= "table" or type(SetCVar) ~= "function" or InCombatLockdown() then return end
+    if mode ~= e.Discord and mode ~= e.Legacy then return end
     local want = mode == e.Discord and "1" or "0"
     if GetCVar("voiceProvider") ~= want then DUI.SafeCall(SetCVar, "voiceProvider", want) end
+end
+
+function Data.NoVoice()
+    local e = type(Enum) == "table" and Enum.LFGEntryVoiceMode
+    return e and e.None
 end
 
 -- The game's label ("Learning", "Relaxed", "Competitive", "Carry Offered"), or nil.

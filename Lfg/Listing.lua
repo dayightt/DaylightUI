@@ -62,7 +62,7 @@ function Listing.Load()
     Listing.npf = e.newPlayerFriendly == true
     local style = Data().Plain(e.generalPlaystyle)
     if Data().PlaystyleWord(style) then Listing.style = style end
-    Listing.voice = Data().Plain(e.voiceMode) or Data().StartVoice()
+    Listing.voice = Data().Plain(e.voiceMode) or Data().NoVoice()
     return true
 end
 
@@ -85,7 +85,7 @@ function Listing.Changed()
     for _, id in ipairs(ids) do if not was[id] then return true end end
     if (e.newPlayerFriendly == true) ~= (Listing.npf == true) then return true end
     if Data().Plain(e.generalPlaystyle) ~= Listing.style then return true end
-    if Listing.voice ~= nil and (Data().Plain(e.voiceMode) or 0) ~= Listing.voice then return true end
+    if Listing.voice ~= nil and (Data().Plain(e.voiceMode) or Enum.LFGEntryVoiceMode.None) ~= Listing.voice then return true end
     local note = Data().Plain(e.comment)
     if type(note) == "string" and note ~= Listing.NoteText() then return true end
     return false
@@ -139,6 +139,7 @@ function Listing.Post()
     if e and #ids == 0 then return Listing.Unlist() end
     local spec = { activityIDs = ids, newPlayerFriendly = Listing.npf == true, generalPlaystyle = Listing.style,
         voiceMode = Listing.voice }
+    Data().SaveVoice(Listing.voice)
     Listing.posting = e and "update" or "create"
     Data().Ask(e and "UpdateListing" or "CreateListing", spec)
     Data().SetRoles(Listing.Roles())
@@ -154,7 +155,7 @@ end
 -- the game's box).
 function Listing.Clear()
     Listing.sel = {}
-    Listing.voice = Data().StartVoice()
+    Listing.voice = Data().NoVoice()
     Data().Ask("ClearCreationTextFields")
     Listing.Render()
 end
@@ -269,12 +270,11 @@ function Listing.SavedStyle()
     if Data().PlaystyleWord(id) then Listing.style = id end
 end
 
--- Voice chat: the pick is kept for the session (a listing loads its own) and, as on the game's
--- page, written to voiceProvider.
+-- Voice chat: the pick is kept for the session (a listing loads its own) and goes with List me /
+-- Update, which also writes voiceProvider.
 function Listing.PickVoice(mode)
     if not Data().CanEdit() then return end
     Listing.voice = mode
-    Data().SaveVoice(mode)
     Listing.Paint()
 end
 
