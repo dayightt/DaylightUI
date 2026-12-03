@@ -1139,8 +1139,7 @@ T.test("the very first open after a reload fades in, like every later one", func
     local DUI = stub.Load({ module = true })
     local P = DUI.OptionsPanel
     P.Show()
-    local g = P.Frame().__duiMotion and P.Frame().__duiMotion.appearFade
-    T.truthy(g and g:IsPlaying(), "the fade in plays on the first open")
+    T.truthy(DUI.Motion.Fading(P.Frame()), "the fade in plays on the first open")
 end)
 
 -- Closing fades the window out first (Motion.Vanish); the fade's end (its
@@ -1150,11 +1149,7 @@ T.test("the window fades out on close; Escape goes through the motion kit; a tog
     local P = DUI.OptionsPanel
     P.Show()
     local f = P.Frame()
-    local function fadeDone()
-        local g = f.__duiMotion and f.__duiMotion.vanish
-        local fn = g and g:GetScript("OnFinished")
-        if fn then fn(g) end
-    end
+    local function fadeDone() DUI.Motion.SettleFade(f) end
     for _, n in ipairs(UISpecialFrames) do T.truthy(n ~= "DaylightUIOptions", "Escape is the stand-in's, not the window's") end
     P.Toggle()
     T.truthy(f:IsShown(), "still on screen while it fades")

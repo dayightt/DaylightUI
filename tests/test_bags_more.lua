@@ -1558,8 +1558,8 @@ T.test("bags: opening only fades; neither the grid nor a slot is re-anchored", f
     for _, s in ipairs(ns.Bags.Slots()) do watch(s.button) end
     open(ns)
     T.truthy(f:IsShown())
-    T.truthy(f.__duiMotion and f.__duiMotion.appearFade and f.__duiMotion.appearFade:IsPlaying(), "fades in")
-    T.falsy(f.__duiMotion.appearLift, "no lift")
+    T.truthy(DaylightUI.Motion.Fading(f), "fades in")
+    T.falsy(f.__duiMotion and f.__duiMotion.appearLift, "no lift")
     T.truthy(f.items:IsShown(), "the grid shows at once")
     T.eq(moved, 0, "nothing re-anchored")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))

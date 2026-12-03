@@ -78,13 +78,8 @@ local function lineText(l)
     return value
 end
 -- The player closing the guide fades it out first (Motion.Vanish); the
--- fade's end (its OnFinished) stands in for the time passing.
-local function fadeDone()
-    local m = DaylightUIInstaller.__duiMotion
-    local g = m and m.vanish
-    local fn = g and g:GetScript("OnFinished")
-    if fn then fn(g) end
-end
+-- fade's end stands in for the time passing.
+local function fadeDone() DaylightUI.Motion.SettleFade(DaylightUIInstaller) end
 local function closeGuide() press(DaylightUIInstaller.close); fadeDone() end
 local function escapeGuide() DaylightUIInstaller:GetScript("OnKeyDown")(DaylightUIInstaller, "ESCAPE"); fadeDone() end
 
@@ -443,7 +438,7 @@ T.test("installer window: the player closing it fades it and its veil out; it hi
     T.truthy(DaylightUIInstaller:IsShown(), "still on screen while it fades")
     T.truthy(UI.IsShown(), "and still counts as open: its steps wait for the fade")
     T.eq(closed, 0, "the close comes when the fade ends")
-    T.truthy(DaylightUIInstaller.__duiMotion.vanish:IsPlaying())
+    T.truthy(DaylightUI.Motion.Fading(DaylightUIInstaller))
     T.truthy(UI.Veil().fadeOut:IsPlaying(), "the veil fades with it")
     fadeDone()
     T.falsy(DaylightUIInstaller:IsShown())

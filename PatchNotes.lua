@@ -29,6 +29,7 @@ DUI.PatchNotes = {
         { "Auction House", "Selling part of a stack no longer moves that item down the Sell list, so Post goes on to the next item" },
         { "Quests", "The quest log no longer keeps redrawing in dungeons, so clicking a quest, Track or Back works again" },
         { "Professions", "A profession's tab opens it again after you train its next rank, without a /reload" },
+        { "Bags", "Opening your bags no longer makes the game stutter for a moment, most of all with full bags" },
     } },
     { version = "2.6", date = "2026-12-02", summary = "Daylight UI's own guild window, a warm Last light scene when you die, and lots of fixes.", new = {
         { "Guild", "The guild window is now Daylight UI's own: search and filter the roster, a member's card beside the list, guild chat, news and info in one place. The swap icon in its header gives the game's window back" },
