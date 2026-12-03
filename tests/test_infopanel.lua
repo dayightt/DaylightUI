@@ -4683,8 +4683,8 @@ T.test("info panel: with the controller in a meter on its own, only the meter wa
     local shown, was = {}, DUI.Fade.Show
     DUI.Fade.Show = function(key, why, on) if why == "pad" then shown[key] = on end; return was(key, why, on) end
     P.PadFocus(P.meterFrame, true)
-    T.truthy(shown["InfoPanel.meter"], "the meter's own fade is held")
-    T.isnil(shown["InfoPanel.panel"], "the panel's isn't")
+    T.truthy(shown["InfoPanel.panel"], "no fade of its own: the fade it goes with, the panel's, is held")
+    T.isnil(shown["InfoPanel.meter"])
     T.isnil(shown["InfoPanel.data"])
     T.isnil(shown["InfoPanel.xp"])
     T.isnil(P.padFocus, "the panel's fold tab stays as it is")
@@ -4708,6 +4708,47 @@ T.test("info panel: with the controller in a meter on its own, only the meter wa
     P.PadFocus(P.holder, false)
     DUI.Fade.Show = was
     DUI:Set("InfoPanel", "meter.detached", false)
+    _G.GamepadMode, _G.InputUtil = nil, nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("info panel: a meter on its own, faded out with the panel, shows while the D-pad is in it", function()
+    local DUI = login()
+    local F = DUI.Fade
+    local function settle()
+        F.Step()
+        for _ = 1, 120 do stub.RunOnUpdate(F.driver, 1 / 60) end
+    end
+    local P = stub.infopanel.Panel
+    local function set(k, v) DUI:Set("InfoPanel", k, v) end
+    controller(true)
+    set("meter.detached", true)
+    set("fade.delay", 0)
+    set("fade.mode", "always")
+    set("fade.alpha", 0)
+    stub.Advance(3); settle()
+    T.eq(P.meterFrame:GetAlpha(), 0, "no fade of its own: it faded with the panel")
+    P.PadFocus(P.meterFrame, true)
+    settle()
+    T.eq(P.meterFrame:GetAlpha(), 1, "the D-pad in it brings it back")
+    P.PadFocus(P.meterFrame, false)
+    stub.Advance(3); settle()
+    T.eq(P.meterFrame:GetAlpha(), 0, "and it fades again once the D-pad leaves")
+    -- With a fade of its own, only that one wakes.
+    set("meter.ownFade", true)
+    set("meter.fade.delay", 0)
+    set("meter.fade.mode", "always")
+    set("meter.fade.alpha", 0)
+    stub.Advance(3); settle()
+    T.eq(P.meterFrame:GetAlpha(), 0)
+    P.PadFocus(P.meterFrame, true)
+    settle()
+    T.eq(P.meterFrame:GetAlpha(), 1, "its own fade wakes")
+    T.eq(P.holder:GetAlpha(), 0, "the panel stays faded")
+    P.PadFocus(P.meterFrame, false)
+    for _, k in ipairs({ "fade.mode", "meter.fade.mode" }) do set(k, "never") end
+    set("meter.ownFade", false)
+    set("meter.detached", false)
     _G.GamepadMode, _G.InputUtil = nil, nil
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

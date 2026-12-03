@@ -224,14 +224,17 @@ end
 -- pieces the game's Select steps through (Pad.HudAdd). While the D-pad is in
 -- one, its meter headers keep their buttons out and the fold tab fades in, as
 -- they do under the mouse (the tab through its hover watcher, Panel.padFocus;
--- only for the panel: a meter on its own wakes just its own headers and fade);
+-- only for the panel: a meter on its own wakes just its own headers, and the
+-- fade it goes with: its own, or the panel's when it has none);
 -- A clicks what the D-pad is on (a meter row opens its breakdown). A panel its
 -- fade mode has faded out can still be reached: the D-pad in it keeps it
 -- shown (Fade.Show), and it fades again its delay after the D-pad leaves.
 -- Set up only in the Gamepad profile (Pad.Profile; changing profile needs a
 -- reload): every other profile gets none of this.
 Panel.PAD_FADES = { "InfoPanel.panel", "InfoPanel.data", "InfoPanel.meter", "InfoPanel.xp" }
-Panel.PAD_METER_FADES = { "InfoPanel.meter" }
+-- Without a fade of its own, a meter on its own fades with the panel, so it
+-- wakes the panel's.
+local PAD_METER_OWN, PAD_METER_PANEL = { "InfoPanel.meter" }, { "InfoPanel.panel" }
 
 local function inside(f, root)
     while f do
@@ -249,7 +252,9 @@ function Panel.PadFocus(root, on)
     for _, h in ipairs(ns.Meter and ns.Meter.Headers and ns.Meter.Headers() or {}) do
         if inside(h, root) then ns.MeterHeader.Hover(h, on) end
     end
-    for _, key in ipairs(panel and Panel.PAD_FADES or Panel.PAD_METER_FADES) do
+    local keys = panel and Panel.PAD_FADES
+        or (DUI:Get("InfoPanel", "meter.ownFade") == true and PAD_METER_OWN or PAD_METER_PANEL)
+    for _, key in ipairs(keys) do
         -- The panel's meter fade only while the meter is in the panel.
         if not (panel and key == "InfoPanel.meter" and inside(Panel.meterArea, Panel.meterFrame)) then
             DUI.Fade.Show(key, "pad", on)
