@@ -676,7 +676,10 @@ local function runCount(secs)
     for _ = 1, n do
         stub.Advance(secs / n)
         local c = countFrame()
-        if c and c:GetScript("OnUpdate") then stub.RunOnUpdate(c, secs / n) end
+        -- The game runs OnUpdate only on a visible frame.
+        if c and c:IsVisible() and c:GetScript("OnUpdate") then stub.RunOnUpdate(c, secs / n) end
+        local k = _G.DaylightUIBgClock
+        if k and k:IsVisible() and k:GetScript("OnUpdate") then stub.RunOnUpdate(k, secs / n) end
         local h = holder()
         if h and h:IsShown() and h:GetScript("OnUpdate") then stub.RunOnUpdate(h, secs / n) end
         local d = DaylightUI.Motion.Driver()
@@ -691,7 +694,9 @@ T.test("start: the game's countdown hides behind a bar, then big numbers, then a
     startIn(30)
     T.eq(t:GetAlpha(), 0, "the game's own countdown is veiled, its sounds kept")
     T.truthy(holder().start and holder().start:IsShown(), "a bar while more than 10 s are left")
-    runCount(20.2)
+    runCount(5)
+    T.eq(tostring(stub.Text(holder().start.time)), "0:25", "the bar counts down")
+    runCount(15.2)
     T.truthy(countFrame():IsShown(), "big numbers from 10")
     T.eq(tostring(stub.Text(countFrame().num)), "10")
     runCount(9.3)

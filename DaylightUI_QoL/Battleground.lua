@@ -1024,8 +1024,15 @@ local function burst()
     end, done)
 end
 
+-- The countdown ticks on a frame of its own: the big numbers' frame stays
+-- hidden while the bar counts, and the game runs no OnUpdate on a hidden frame.
+local clockFrame
+
 local function stopCount()
-    if count then count:SetScript("OnUpdate", nil) end
+    if clockFrame then
+        clockFrame:SetScript("OnUpdate", nil)
+        clockFrame:Hide()
+    end
 end
 
 local function countTick()
@@ -1089,7 +1096,10 @@ function Bg.OnStartTimer(kind, seconds, total)
     if holder then startBar():SetMinMaxValues(0, start.total) end
     Bg.Update()
     countTick()
-    count:SetScript("OnUpdate", countTick)
+    if not start then return end
+    clockFrame = clockFrame or CreateFrame("Frame", "DaylightUIBgClock", UIParent)
+    clockFrame:SetScript("OnUpdate", countTick)
+    clockFrame:Show()
 end
 
 -- A 15 second countdown now, for the options page and /dui bgstart.
