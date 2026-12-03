@@ -674,6 +674,19 @@ ns.UPGRADE_STEPS[28] = function(uf, _, general, run)
     end
 end
 
+-- The Icons tab gives every frame's raid marker and crown a place. Design mode could already
+-- drag the target's raid marker and the crown of the player, target and other single frames, which
+-- saved markerPos / leaderPos on frames that ignored them. They stay where they were drawn: pinned
+-- to "home", so they do not suddenly move.
+ns.UPGRADE_STEPS[29] = function(uf)
+    local function pin(id, key)
+        local t = uf[id]
+        if type(t) == "table" and t[key] ~= nil and t[key] ~= "home" then t[key] = "home" end
+    end
+    for _, id in ipairs({ "player", "target", "targettarget", "pet", "focus" }) do pin(id, "leaderPos") end
+    pin("target", "markerPos")
+end
+
 -- p: a profile's data { modules = {...}, positions = {...}, general = {...} }.
 -- Each step also gets this run: from = the last step done before it (0 for a
 -- new profile), picked = settings an earlier step set from the player's own

@@ -593,6 +593,7 @@ T.test("the level badge moves to a spot of its own, circle and digits together",
     -- The classic ring keeps the badge on the portrait, so leaving and coming
     -- back shows in what it hangs off.
     DUI:Set("UnitFrames", "player.portraitLook", "classic")
+    DUI:Set("UnitFrames", "player.levelShape", "round")   -- the drawn badge
     stub.RunTimers()
     local f = ns.frames.player
     local st = f.status
@@ -604,7 +605,7 @@ T.test("the level badge moves to a spot of its own, circle and digits together",
     ns.UF.UpdateAll(f, true)
     _, rel = st.icons.level:GetPoint(1)
     T.eq(rel, f, "on the frame's spot")
-    T.truthy(st.icons.level:IsShown(), "the circle comes along")
+    T.truthy(st.levelBadge:IsShown(), "the badge comes along")
     T.truthy(st.icons.level:GetWidth() > 0)
     _, rel = st.levelText:GetPoint(1)
     T.eq(rel, st.icons.level, "the digits stay in it")
@@ -612,6 +613,84 @@ T.test("the level badge moves to a spot of its own, circle and digits together",
     stub.RunTimers()
     _, rel = st.icons.level:GetPoint(1)
     T.eq(rel, f.portrait, "back on the portrait")
+end)
+
+T.test("the crown, the PvP flag and the Zzz move to a spot of their own, or nudge from home", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 8 }
+    end)
+    local f = ns.frames.player
+    local icons = f.status.icons
+    ns.UF.UpdateAll(f, true)
+    for key, name in pairs({ leader = "leader", pvp = "pvp", rest = "rest" }) do
+        local _, rel, _, x, y = icons[key]:GetPoint(1)
+        T.eq(rel, f.portrait, name .. " at the portrait to start")
+        DUI:Set("UnitFrames", "player." .. (key == "rest" and "rest" or key) .. "X", 7)
+        stub.RunTimers()
+        ns.UF.UpdateAll(f, true)
+        local _, _, _, nx = icons[key]:GetPoint(1)
+        T.eq(nx, x + 7, name .. " nudged from home")
+        DUI:Set("UnitFrames", "player." .. key .. "X", 0)
+        DUI:Set("UnitFrames", "player." .. key .. "Pos", "outbottomleft")
+        stub.RunTimers()
+        ns.UF.UpdateAll(f, true)
+        _, rel = icons[key]:GetPoint(1)
+        T.eq(rel, f, name .. " on the frame's spot")
+        DUI:Set("UnitFrames", "player." .. key .. "Pos", "home")
+        stub.RunTimers()
+        ns.UF.UpdateAll(f, true)
+        _, rel = icons[key]:GetPoint(1)
+        T.eq(rel, f.portrait, name .. " back home")
+    end
+end)
+
+T.test("the crown, PvP flag and Zzz take a size in pixels, and the page's sample shows them", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 8 }
+    end)
+    local f = ns.frames.player
+    local icons = f.status.icons
+    ns.UF.UpdateAll(f, true)
+    for _, key in ipairs({ "leader", "pvp", "rest" }) do
+        T.truthy(ns.UF.IconSize("player", key) >= 1, key .. " reports its drawn size")
+        DUI:Set("UnitFrames", "player." .. (key == "leader" and "leaderPx" or key .. "Px"), 23)
+        stub.RunTimers()
+        ns.UF.UpdateAll(f, true)
+        T.eq(icons[key]:GetWidth(), 23, key .. " 23 px wide")
+        DUI:Set("UnitFrames", "player." .. (key == "leader" and "leaderPx" or key .. "Px"), 0)
+    end
+    T.truthy(ns.Sample.You().leader and ns.Sample.You().rest, "the sample leads and rests, so the icons show")
+end)
+
+T.test("the target's raid marker moves to a spot of its own", function()
+    local DUI, ns = login(function() stub.units.target = { name = "Grell", isPlayer = false, reaction = 2, raidTarget = 8 } end)
+    local f = ns.frames.target
+    ns.UF.UpdateAll(f, true)
+    T.eq(select(2, f.marker:GetPoint(1)), f.tab, "in the name tab to start")
+    DUI:Set("UnitFrames", "target.markerPos", "outbottomleft")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(f.markerSpot, "a spot of its own")
+    DUI:Set("UnitFrames", "target.markerPos", "home")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.falsy(f.markerSpot, "back with the name")
+end)
+
+T.test("the threat tag takes a spot of its own, or stays where the frame puts it", function()
+    local DUI, ns = login(function() stub.units.target = { name = "Grell", isPlayer = false, reaction = 2 } end)
+    local f = ns.frames.target
+    ns.UF.UpdateAll(f, true)
+    local _, rel = f.threatTag:GetPoint(1)
+    DUI:Set("UnitFrames", "target.threatTagPos", "outbottomleft")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    local p, rel2 = f.threatTag:GetPoint(1)
+    T.eq(rel2, f, "on the frame's spot")
+    DUI:Set("UnitFrames", "target.threatTagPos", "home")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(f.threatTag:GetPoint(1), "back where the frame puts it")
 end)
 
 T.test("other units' levels are colored by difficulty; skull-level units show a skull", function()
@@ -635,7 +714,7 @@ T.test("other units' levels are colored by difficulty; skull-level units show a 
     ns.UF.UpdateStatus(f)
     T.truthy(f.status.skull:IsShown(), "skull level")
     T.falsy(f.status.levelText:IsShown())
-    T.truthy(f.status.icons.level:IsShown(), "in the badge")
+    T.truthy(f.status.levelBadge:IsShown() or f.levelTagged, "in the badge, or in the socket's tag")
     stub.units.target.level = stub.Secret(30)
     ns.UF.UpdateStatus(f)
     T.eq(f.status.levelText.__text.secretFormat, "%d", "a secret level still shows")
@@ -713,12 +792,18 @@ T.test("Level circle off: the number alone, outlined and a little bigger; the sk
     ns.UF.UpdateAll(f, true)
     local size = st.levelText.__font[2]
     local skull = st.skull:GetWidth()
-    T.eq(st.icons.level:GetAlpha(), 1, "the circle by default")
+    DUI:Set("UnitFrames", "target.portraitLook", "classic")
+    DUI:Set("UnitFrames", "target.levelShape", "round")   -- a drawn badge
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(st.levelBadge:IsShown(), "a drawn shape with the circle: the badge")
+    T.eq(st.icons.level:GetAlpha(), 0, "the old art is never drawn under it")
     DUI:Set("UnitFrames", "target.levelCircle", false)
     stub.RunTimers()
     ns.UF.UpdateAll(f, true)
     T.truthy(st.levelText:IsShown())
-    T.eq(st.icons.level:GetAlpha(), 0, "no circle")
+    T.falsy(st.levelBadge:IsShown(), "no circle")
+    T.eq(st.icons.level:GetAlpha(), 0, "and no art")
     T.truthy(tostring(st.levelText.__font[3]):find("OUTLINE"), "a dark edge round the digits")
     T.truthy(st.levelText.__font[2] > size, "a little bigger")
     stub.units.target.level = -1
@@ -731,30 +816,144 @@ T.test("Level circle off: the number alone, outlined and a little bigger; the sk
         stub.RunTimers()
         ns.UF.UpdateAll(f, true)
         T.eq(st.icons.level:GetAlpha(), 0, look)
+        T.falsy(st.levelBadge:IsShown(), look)
     end
     DUI:Set("UnitFrames", "target.levelCircle", true)
     stub.RunTimers()
     stub.units.target.level = 27
     ns.UF.UpdateAll(f, true)
-    T.eq(st.icons.level:GetAlpha(), 1, "back on")
+    T.eq(st.icons.level:GetAlpha(), 1, "back on: the socket's tag")
+    T.falsy(st.levelBadge:IsShown(), "and not the badge")
+    DUI:Set("UnitFrames", "target.portraitLook", "classic")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(st.levelBadge:IsShown(), "a classic portrait: the badge")
+    T.eq(st.icons.level:GetAlpha(), 0)
     T.eq(st.levelText.__font[3], DUI.Style.Outline(), "the usual outline setting again")
     stub.AlphaRule = nil
 end)
 
-T.test("the level badge matches the ring and keeps its size without a portrait", function()
+-- What the level always looked like stays the default: the status art in the ring's dark metal
+-- (an elite's gold), its digits nudged as ever, and no drawn badge.
+T.test("the level's default is the classic badge: the art, its colors and the digits' old nudge", function()
+    stub.AlphaRule = true
     local DUI, ns = login()
-    -- The round badge: a portrait set into its frame wears a tag instead.
+    local f = ns.frames.target
+    local st = f.status
+    T.eq(DUI:Get("UnitFrames", "target.levelShape"), "classic")
     DUI:Set("UnitFrames", "target.portraitLook", "classic")
     stub.RunTimers()
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27 }
+    ns.UF.UpdateAll(f, true)
+    T.falsy(st.levelBadge:IsShown(), "no drawn badge")
+    T.eq(st.icons.level:GetAlpha(), 1, "the art")
+    T.rgb(st.icons.level.__vertex, ns.UF.LEVEL_RING, "dark metal")
+    local _, _, _, nx, ny = st.levelText:GetPoint(1)
+    T.eq(nx, ns.UF.LEVEL_NUDGE[1], "the digits' old nudge on the ring")
+    T.eq(ny, ns.UF.LEVEL_NUDGE[2])
+    stub.units.target.classification = "elite"
+    ns.UF.UpdateAll(f, true)
+    T.rgb(st.icons.level.__vertex, ns.UF.ELITE_RING_COLORS.gold, "an elite's gold on the art")
+    T.eq(st.icons.level:GetAlpha(), 1)
+    local before = st.icons.level:GetWidth()
+    DUI:Set("UnitFrames", "target.portraitScale", 1.5)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(st.icons.level:GetWidth() > before + 0.5, "it follows the portrait's size")
+    DUI:Set("UnitFrames", "target.portraitScale", 1)
+    DUI:Set("UnitFrames", "target.portrait", "none")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    _, _, _, nx, ny = st.levelText:GetPoint(1)
+    T.eq(ny, ns.UF.LEVEL_NUDGE_BARE[2], "without a portrait: the old bare nudge")
+    stub.AlphaRule = nil
+end)
+
+-- The sliders read what is drawn: the socket's tag, the number alone and a frame with no portrait
+-- each have their own size, so the first step never jumps the digits.
+T.test("the level sliders show the size actually drawn on the tag, the number alone and without a portrait", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 25 }
+    end)
+    DUI:Set("UnitFrames", "player.showLevel", true)
+    local f = ns.frames.player
+    local st = f.status
+    local function drawn() return st.levelText.__font[2] end
+    local function check(what)
+        stub.RunTimers()
+        ns.UF.UpdateAll(f, true)
+        local w, h, t = ns.UF.LevelAuto("player")
+        T.eq(t, drawn(), what .. ": the digits")
+        T.near(w, st.icons.level:GetWidth(), 1.01, what .. ": the width")
+        T.near(h, st.icons.level:GetHeight(), 0.01, what .. ": the height")
+    end
+    DUI:Set("UnitFrames", "player.portraitLook", "socket")
+    check("the socket's tag")
+    DUI:Set("UnitFrames", "player.levelCircle", false)
+    check("the number alone")
+    DUI:Set("UnitFrames", "player.levelCircle", true)
+    DUI:Set("UnitFrames", "player.portraitLook", "classic")
+    DUI:Set("UnitFrames", "player.portrait", "none")
+    check("no portrait")
+end)
+
+T.test("the level's class color is the text color of its class, plain white when the class is unknown", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 25 }
+    end)
+    DUI:Set("UnitFrames", "target.levelColor", "class")
+    stub.units.target = { name = "Mira", isPlayer = true, class = "PRIEST", reaction = 5, level = 30 }
     local f = ns.frames.target
-    local badge = f.status.icons.level
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.rgb(f.status.levelText.__textColor, { DUI.Style.ClassTextColor("PRIEST") }, "the class's text color")
+    stub.units.target = { name = "Thing", isPlayer = false, reaction = 2, level = 30 }
+    ns.UF.UpdateAll(f, true)
+    T.rgb(f.status.levelText.__textColor, ns.UF.LEVEL_SELF_COLOR, "no class: plain white, never the bar's gray")
+end)
+
+T.test("the level-up swell reaches the socket's tag, the classic art and a drawn badge", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 25 }
+    end)
+    DUI:Set("UnitFrames", "player.showLevel", true)
+    local f = ns.frames.player
+    local bumped = {}
+    local was = DUI.Motion.Bump
+    DUI.Motion.Bump = function(obj) bumped[obj] = true end
+    local ok, err = pcall(function()
+        for _, case in ipairs({ { "socket", "classic" }, { "classic", "classic" }, { "classic", "round" } }) do
+            DUI:Set("UnitFrames", "player.portraitLook", case[1])
+            DUI:Set("UnitFrames", "player.levelShape", case[2])
+            stub.RunTimers()
+            stub.units.player.level = 25
+            ns.UF.UpdateAll(f, true)
+            bumped = {}
+            stub.units.player.level = 26
+            ns.UF.UpdateStatus(f, nil, true)
+            T.truthy(bumped[f.status.icons.level], case[1] .. "/" .. case[2] .. ": the art swells")
+            if case[2] ~= "classic" then T.truthy(bumped[f.status.levelBadge.ring], "and the drawn ring") end
+        end
+    end)
+    DUI.Motion.Bump = was
+    if not ok then error(err, 0) end
+end)
+
+T.test("the level badge matches the ring and keeps its size without a portrait", function()
+    local DUI, ns = login()
+    -- The drawn round badge: a portrait set into its frame wears a tag instead.
+    DUI:Set("UnitFrames", "target.portraitLook", "classic")
+    DUI:Set("UnitFrames", "target.levelShape", "round")
+    stub.RunTimers()
+    local f = ns.frames.target
+    local badge, ring = f.status.icons.level, f.status.levelBadge.ring
     stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 10 }
     ns.UF.UpdateAll(f, true)
-    T.rgb(badge.__vertex, ns.UF.LEVEL_RING, "dark metal")
+    T.rgb(ring.__vertex, ns.UF.LEVEL_RING, "dark metal")
     local w = badge:GetWidth()
     stub.units.target.classification = "elite"
     ns.UF.UpdateAll(f, true)
-    T.rgb(badge.__vertex, ns.UF.ELITE_RING_COLORS.gold, "an elite's gold")
+    T.rgb(ring.__vertex, ns.UF.ELITE_RING_COLORS.gold, "an elite's gold")
     DUI:Set("UnitFrames", "target.portrait", "none")
     T.near(badge:GetWidth(), w, nil, "same size without a portrait")
 end)
@@ -1609,6 +1808,101 @@ T.test("no portrait and no name tab: icons beside the frame, combat and elite on
     T.truthy(t.crest:IsShown(), "with the tab back, the badge is back")
     T.isnil(ts.opts.borderColor, "and the border is plain")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("the level's own look: size, nudge on the portrait, number only, color, ring and font", function()
+    -- A texture has one alpha in game: the old art stays hidden through its color's alpha.
+    stub.AlphaRule = true
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 25 }
+    end)
+    DUI:Set("UnitFrames", "player.showLevel", true)
+    -- The badge is the classic portrait's; the socket's tag takes no shape or ring.
+    DUI:Set("UnitFrames", "player.portraitLook", "classic")
+    stub.RunTimers()
+    local f = ns.frames.player
+    local st = f.status
+    ns.UF.UpdateAll(f, true)
+    local w, h = st.icons.level:GetSize()
+    local _, _, _, x0, y0 = st.icons.level:GetPoint(1)
+    local R = f.portrait:GetWidth() / 2
+    local fit = ns.UF.LevelTextSize(f, R)
+    local aw, ah, at = ns.UF.LevelAuto("player")
+    T.truthy(aw > 0 and at >= 8, "the sliders show what it comes to on its own")
+    local page = DUI.Options.GetPage("UnitFrames.player")
+    local item
+    for _, g in ipairs(page.groups) do for _, it in ipairs(g.items) do if it.key == "player.levelWidthPx" then item = it end end end
+    T.truthy(item, "the width slider")
+    T.eq(DUI.Options.Get(page, item), aw, "it reads that, not 0")
+    T.eq(DUI.Options.Default(page, item), aw, "and that is its default")
+    DUI.Options.Set(page, item, aw)
+    T.eq(DUI:Get("UnitFrames", "player.levelWidthPx"), 0, "picking the same number keeps it following the portrait")
+    DUI.Options.Set(page, item, aw + 5)
+    T.eq(DUI:Get("UnitFrames", "player.levelWidthPx"), aw + 5, "another number is kept")
+    DUI.Options.Set(page, item, 0)
+    DUI:Set("UnitFrames", "player.levelWidthPx", 40)
+    DUI:Set("UnitFrames", "player.levelHeightPx", 30)
+    stub.RunTimers()
+    local w2, h2 = st.icons.level:GetSize()
+    T.truthy(math.abs(w2 - 40) < 0.01 and math.abs(h2 - 30) < 0.01, "width and height in pixels, on their own")
+    T.eq(ns.UF.LevelTextSize(f, R), fit, "the digits keep their size when the badge's size changes")
+    DUI:Set("UnitFrames", "player.levelWidthPx", 0)
+    DUI:Set("UnitFrames", "player.levelHeightPx", 0)
+    -- Stale offsets (from Design mode) don't move it while it sits on the portrait.
+    DUI:Set("UnitFrames", "player.levelX", 7)
+    DUI:Set("UnitFrames", "player.levelY", -4)
+    stub.RunTimers()
+    local _, _, _, x1, y1 = st.icons.level:GetPoint(1)
+    T.eq(x1, x0, "home on the portrait: defaults")
+    T.eq(y1, y0)
+    DUI:Set("UnitFrames", "player.levelTextPx", 21)
+    stub.RunTimers()
+    T.eq(ns.UF.LevelTextSize(f, R), 21, "digits at the pixels asked")
+    DUI:Set("UnitFrames", "player.levelTextPx", 0)
+    DUI:Set("UnitFrames", "player.levelShape", "square")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(st.levelBadge:IsShown() and st.icons.level:GetAlpha() == 0, "the badge is drawn, not the old art")
+    T.eq(st.levelBadge.ring.__texture, ns.UF.RingFiles("thin", false, "square"), "a square wears the square ring, thin")
+    DUI:Set("UnitFrames", "player.levelRingWidth", "thick")
+    DUI:Set("UnitFrames", "player.levelShape", "angled")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.eq(st.levelBadge.ring.__texture, ns.UF.RingFiles("thick", false, "angled-l"), "angled and thick: that art")
+    DUI:Set("UnitFrames", "player.levelShape", "round")
+    DUI:Set("UnitFrames", "player.levelRingWidth", "thin")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.eq(st.levelBadge.ring.__texture, ns.UF.RingFiles("thin", false, nil), "round, thin: the portrait's round band")
+    local pw = st.icons.level:GetWidth()
+    DUI:Set("UnitFrames", "player.portraitScale", 1.5)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(st.icons.level:GetWidth() > pw + 0.5, "the level follows the portrait's size, as it always did")
+    DUI:Set("UnitFrames", "player.portraitScale", 1)
+    DUI:Set("UnitFrames", "player.levelCircle", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.falsy(st.levelBadge:IsShown(), "no ring in number only")
+    T.truthy(st.levelText:IsShown(), "the digits stay")
+    DUI:Set("UnitFrames", "player.levelColor", "custom")
+    DUI:Set("UnitFrames", "player.levelCustom", { 0.2, 0.4, 0.6 })
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.rgb(st.levelText.__textColor, { 0.2, 0.4, 0.6 }, "a picked color")
+    DUI:Set("UnitFrames", "player.levelColor", "white")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.rgb(st.levelText.__textColor, ns.UF.LEVEL_SELF_COLOR, "plain white")
+    DUI:Set("UnitFrames", "player.levelCircle", true)
+    DUI:Set("UnitFrames", "player.levelRing", "custom")
+    DUI:Set("UnitFrames", "player.levelRingCustom", { 0.9, 0.1, 0.1 })
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.rgb(st.levelBadge.ring.__vertex, { 0.9, 0.1, 0.1 }, "a picked ring color")
+    T.truthy(ns.UF.MEDIA.player.fonts.level, "a font slot of its own")
+    T.eq(DUI.Media.SLOTS[ns.UF.MEDIA.player.fonts.level].parent, ns.UF.MEDIA.player.fonts.name, "following the name's font")
+    stub.AlphaRule = nil
 end)
 
 T.test("shell join: pieces in the shell's own border layers, painted with it", function()
