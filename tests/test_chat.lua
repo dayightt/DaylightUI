@@ -2842,6 +2842,27 @@ T.test("chat daylight: a loot line finds its tab by its event, whatever type num
     T.isnil(Kinds.Heard(ChatFrame1), "used once")
 end)
 
+-- The game adds a battleground line with its type number only, no event
+-- (ChatFrameOverrides' BG_SYSTEM_ branch); in a match its text can be secret.
+T.test("chat daylight: battleground lines reach the General tab, plain and locked", function()
+    local Box, box = daylight(function()
+        _G.ChatTypeInfo.BG_SYSTEM_ALLIANCE = { id = 20, r = 0, g = 0.68, b = 0.94 }
+        _G.ChatTypeInfo.BG_SYSTEM_HORDE = { id = 21, r = 1, g = 0, b = 0 }
+        _G.ChatTypeInfo.BG_SYSTEM_NEUTRAL = { id = 22, r = 1, g = 0.47, b = 0.04 }
+    end)
+    local Kinds = stub.chatModule.Kinds
+    local function bg(event, text, id)
+        Kinds.Filter(ChatFrame1, event, text)
+        ChatFrame1:AddMessage(text, 1, 1, 1, id)
+    end
+    bg("CHAT_MSG_BG_SYSTEM_ALLIANCE", "The Alliance has taken the Stables!", 20)
+    bg("CHAT_MSG_BG_SYSTEM_NEUTRAL", "The battle for Arathi Basin has begun!", 22)
+    bg("CHAT_MSG_BG_SYSTEM_HORDE", stub.Secret("The Horde has taken the Farm!"), 21)
+    Box.Pick(1)
+    T.eq(box:GetNumMessages(), 3, "all three in General")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The game's default chat settings send experience from kills only to the
 -- combat log window, which the box never reads: the box takes those lines from
 -- the event itself, once, and only while no window it reads carries them.
