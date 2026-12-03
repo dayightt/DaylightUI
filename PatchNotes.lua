@@ -15,7 +15,11 @@ DUI.PatchNotes = {
         { "Unlock mode", "Alt-click a frame's handle to reach the one under it, and each Quality of Life banner and timer has its own box in the unlock list" },
         { "Quality of Life", "Battleground timers: a new start countdown, and in Alterac Valley and Arathi Basin each side's towers, graveyards or bases, how long until a base being taken falls (even after a /reload), which side wins Arathi Basin first, and Shift-click a base to tell your team" },
     }, fixed = {
+        { "Cooldown Manager", "Stack counts on buff and debuff icons are no longer hidden under the dark duration swipe" },
+        { "Skins", "Opening the Communities or guild window no longer can show a Lua error" },
+        { "Unit frames", "Someone joining your party or raid no longer makes the game hitch for a moment" },
         { "Guild", "The guild roster shows your guild in battlegrounds and boss fights even if you hadn't opened it before, instead of an empty list" },
+        { "Guild", "Class icons in the guild roster use the class icon set you picked in the unit frame settings" },
         { "Tooltip", "Spell tooltips show the spell's range again when it also has a cooldown" },
         { "Group finder", "Open spots in groups bigger than five (like Upper Blackrock Spire) no longer all show as tank spots" },
         { "Action bars", "Macro names stay hidden when Show macro names is off, and switched-off keybinds stay hidden after a color change" },
