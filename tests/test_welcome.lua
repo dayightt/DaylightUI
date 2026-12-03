@@ -9,9 +9,7 @@ local function press(b) b:GetScript("OnClick")(b, "LeftButton") end
 -- The X: the window fades out, then tells the welcome.
 local function closeWindow()
     press(DaylightUIInstaller.close)
-    local g = DaylightUIInstaller.__duiMotion and DaylightUIInstaller.__duiMotion.vanish
-    local fn = g and g:GetScript("OnFinished")
-    if fn then fn(g) end
+    DaylightUI.Motion.SettleFade(DaylightUIInstaller)
 end
 
 -- A player updating from 1.9.6: the unit frames' upgrade kept the classic ring.

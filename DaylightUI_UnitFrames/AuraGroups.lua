@@ -173,10 +173,7 @@ end
 function AuraGroups.SetUnit(set, unit)
     if not set or type(unit) ~= "string" then return end
     set.unit = unit
-    for _, c in AuraGroups.Containers(set) do
-        DUI.SafeCall(c.SetUnit, c, unit)
-        DUI.SafeCall(c.UpdateAllAuras, c)
-    end
+    for _, c in AuraGroups.Containers(set) do ns.Auras.Point(c, unit) end
     ns.Indicators.SetUnit(set, unit)
 end
 

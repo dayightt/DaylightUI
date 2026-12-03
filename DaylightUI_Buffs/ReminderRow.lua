@@ -134,6 +134,7 @@ function Row.Build()
         self:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / s, y / s + Row.CURSOR_Y)
     end)
     Row.cursor = cur
+    Row.SetupPad()
     return holder
 end
 
@@ -840,6 +841,7 @@ function Row.ClearButtons()
             b:Hide()
         end
     end
+    Row.PadBind()
 end
 
 -- One button over each icon you can click: a spell at a unit for a raid buff,
@@ -880,6 +882,63 @@ function Row.PlaceButtons()
             b:Hide()
         end
     end
+    Row.PadBind()
+end
+
+-- ---------------------------------------------------------------------
+-- Controller (in the Gamepad profile, Pad.Features)
+-- ---------------------------------------------------------------------
+
+-- The row isn't a window, so the game's Select (left menu button, "focus the
+-- interface") finds nothing to focus while it shows by itself (leaving an inn).
+-- It's one of Daylight UI's pieces Select steps through (Pad.HudAdd), while it
+-- has icons you can click: the D-pad steps through the icons, A clicks the
+-- cast button over the one picked (the same as a left click), B goes back.
+-- Set up only in the Gamepad profile (Pad.Profile; changing profile needs a
+-- reload): every other profile gets none of this, not even the HudChanged
+-- call each time the row places its buttons.
+
+-- The cast button over an icon, if it's shown.
+function Row.ButtonOf(tile)
+    for _, b in ipairs(Row.buttons) do
+        if b.tile == tile and b:IsShown() and b.entry then return b end
+    end
+end
+
+local function padTiles()
+    local list = {}
+    for _, t in ipairs(Row.active) do
+        if t:IsShown() and not t.leaving and Row.ButtonOf(t) then list[#list + 1] = t end
+    end
+    return list
+end
+
+-- The icons changed: Pad lets go of a row with none left, and a focused row's
+-- stops are found again.
+function Row.PadBind()
+    if not Row.padSet or InCombatLockdown() then return end
+    DUI.Pad.HudChanged()
+    if DUI.Pad.focused == Row.holder then DUI.Pad.Rescan(Row.holder) end
+end
+
+function Row.SetupPad()
+    if Row.padSet or not (DUI.Pad and DUI.Pad.Profile()) then return end
+    Row.padSet = true
+    local holder = Row.Build()
+    holder.padFirst = function() return padTiles()[1] end
+    holder.padKeys = {
+        { key = "A", label = function(t)
+              local e = t and t.entry
+              if not e then return nil end
+              return e.item and (USE or L["Use"]) or (CONTEXT_ACTION_LABEL_CAST or L["Cast"])
+          end,
+          secure = function(t)
+              local b = t and Row.ButtonOf(t)
+              return b and { type = "click", clickbutton = b } or nil
+          end },
+    }
+    DUI.Pad.Follow(holder, function() DUI.Pad.Leaving(holder) end, true)
+    DUI.Pad.HudAdd(holder, function() return #padTiles() > 0 end, DUI.Pad.HUD_ORDER.reminders)
 end
 
 -- The holder moved (unlock mode): the buttons follow out of combat.

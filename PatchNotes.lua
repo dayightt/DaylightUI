@@ -11,19 +11,27 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", new = {
-        { "Unlock mode", "Alt-click a frame's handle to reach the one under it, and each Quality of Life banner and timer has its own box in the unlock list" },
-        { "Quality of Life", "Battleground timers: a new start countdown, and in Alterac Valley and Arathi Basin each side's towers, graveyards or bases, how long until a base being taken falls (even after a /reload), which side wins Arathi Basin first, and Shift-click a base to tell your team" },
+    { version = "Unreleased" },
+    { version = "2.6.1", date = "2026-12-03", summary = "Battleground timers, a Gamepad setup for controller players, and far fewer little hitches when opening windows.", new = {
+        { "Quality of Life", "Battleground timers: a start countdown, plus towers, bases and capture timers in Alterac Valley and Arathi Basin" },
+        { "Controller", "A Gamepad profile in the setup guide, and the controller now reaches the quest tracker, buffs, info panel, meter and more (thanks Lethe)" },
+        { "Unlock mode", "Alt-click a handle to reach the one under it, and each Quality of Life banner and timer has its own handle" },
     }, fixed = {
-        { "Guild", "The guild roster shows your guild in battlegrounds and boss fights even if you hadn't opened it before, instead of an empty list" },
-        { "Tooltip", "Spell tooltips show the spell's range again when it also has a cooldown" },
-        { "Group finder", "Open spots in groups bigger than five (like Upper Blackrock Spire) no longer all show as tank spots" },
-        { "Action bars", "Macro names stay hidden when Show macro names is off, and switched-off keybinds stay hidden after a color change" },
-        { "Unit frames", "Small incoming heals and shields on angled health bars keep a clean slanted edge instead of a jagged step" },
-        { "Appearance", "Each card under Themes shows that theme's own border and window colors, not the look you have on now" },
-        { "Auction House", "Selling part of a stack no longer moves that item down the Sell list, so Post goes on to the next item" },
+        { "General", "Fewer little hitches when opening your bags, spellbook or character window, looting, someone joining your group, or a friend logging in" },
         { "Quests", "The quest log no longer keeps redrawing in dungeons, so clicking a quest, Track or Back works again" },
+        { "Proc Alerts", "In raids, Overpower no longer lights up when the boss dodges other players' attacks" },
+        { "Cooldown Manager", "Stack counts on buff and debuff icons are no longer hidden under the dark duration swipe" },
+        { "Guild", "The guild roster no longer shows empty in battlegrounds, and uses the class icon set you picked" },
+        { "Skins", "Opening the Communities or guild window no longer can show a Lua error" },
+        { "Tooltip", "Spell tooltips show the spell's range again when it also has a cooldown" },
+        { "Group finder", "Open spots in groups bigger than five no longer all show as tank spots" },
+        { "Action bars", "Macro names and keybinds stay hidden when you switched them off" },
+        { "Auction House", "Selling part of a stack no longer moves that item down the Sell list" },
         { "Professions", "A profession's tab opens it again after you train its next rank, without a /reload" },
+        { "Controller", "With a controller, A on Yes in a question that reloads the game now reloads it" },
+        { "Options", "Resetting a setting with its arrow shows the reset value at once (thanks Bruno)" },
+        { "Translations", "The guild window, themes, Last light and Forever's dungeon names in Spanish (thanks Ángel)" },
+        { "General", "Little touches: cleaner slanted edges on small heals, and each theme card drawn in its own colors" },
     } },
     { version = "2.6", date = "2026-12-02", summary = "Daylight UI's own guild window, a warm Last light scene when you die, and lots of fixes.", new = {
         { "Guild", "The guild window is now Daylight UI's own: search and filter the roster, a member's card beside the list, guild chat, news and info in one place. The swap icon in its header gives the game's window back" },

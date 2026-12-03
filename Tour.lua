@@ -209,7 +209,26 @@ local function avoidOf(step, box)
     return box
 end
 
-local function paint()
+-- Controller, in the Gamepad profile (Pad.Features): the question and the
+-- tour take the D-pad like a window (A answers or steps, B is Not now or
+-- Skip). Followed from the first time they show with it on: the profile
+-- can't change without a reload, and with the controller off Pad does
+-- nothing. A stop may open the options, which take the D-pad as they open,
+-- so each step gives it back to the card. Other profiles: unchanged.
+local function padFollow(frame, close)
+    local pad = DUI.Pad
+    if frame.padFollowed or not (pad and pad.Features()) then return end
+    frame.padFollowed = true
+    pad.Follow(frame, close)
+end
+
+local function padHold()
+    local f, pad = Tour.frame, DUI.Pad
+    if not (f and f.padFollowed and pad and pad.Features()) then return end
+    if pad.FocusManual(f) then pad.Rescan(f) end
+end
+
+local function paintStep()
     local step = S.list[S.i]
     local n = #S.list
     words(step, n)
@@ -231,6 +250,11 @@ local function paint()
     local rect = { l = box.l - pad, b = box.b - pad, r = box.r + pad, t = box.t + pad }
     local x, top = Tour.CardSpot(avoidOf(step, rect), Tour.W, h, sw, sh)
     moveTo(rect, x, top)
+end
+
+local function paint()
+    paintStep()
+    padHold()
 end
 
 -- An error in a step's own code ends the tour so the screen is never left covered.
@@ -436,6 +460,7 @@ local function finish(how)
     local opts = S.opts
     S = nil
     Tour.fading = nil
+    if DUI.Pad then DUI.Pad.Leaving(f) end   -- before the fade hides it, see Pad.Leaving
     f:EnableMouse(false)
     Win.KeysOn(f, false)
     Tour.spot.pulse:Stop()
@@ -468,6 +493,8 @@ function Tour.Run(list, opts)
     Tour.card.skip.SetLabel(L["Skip tour"])
     f:EnableMouse(not opts.through)
     f:SetAlpha(0)
+    padFollow(f, function() Tour.Skip() end)
+    f.padFirst = function() return Tour.card.next end
     f:Show()
     W.TintAccent(Tour.spot.edge)
     W.BarAccent(Tour.card.bar)
@@ -571,7 +598,10 @@ end
 function Tour.AskShown() return Tour.ask ~= nil and Motion.Shown(Tour.ask) end
 
 function Tour.HideAsk()
-    if Tour.AskShown() then Motion.AlphaTo(Tour.ask, 0, Motion.FAST, true) end
+    if Tour.AskShown() then
+        if DUI.Pad then DUI.Pad.Leaving(Tour.ask) end   -- before the fade hides it
+        Motion.AlphaTo(Tour.ask, 0, Motion.FAST, true)
+    end
 end
 
 -- Asks if the setup guide just finished on this character (DB flag tourOffer,
@@ -583,6 +613,8 @@ function Tour.Offer()
     if S or guideUp() or Tour.AskShown() then return end
     if InCombatLockdown() then return DUI.AfterCombat(Tour.Offer, "tour") end
     local a = Tour.ask or buildAsk()
+    a.padFirst = function() return a.yes end
+    padFollow(a, function() Tour.Answer(false) end)
     a:SetAlpha(0)
     a:Show()
     Motion.AlphaTo(a, 1, Motion.NORMAL)
@@ -605,7 +637,7 @@ end)
 DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
     Tour.Stop()
     if Tour.AskShown() then
-        -- ask again after the fight
+        -- ask again after the fight (Pad hands every window back as it starts)
         Tour.ask:Hide()
         DUI.AfterCombat(Tour.Offer, "tour")
     end

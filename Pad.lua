@@ -80,6 +80,7 @@ Pad.NEXT_TAB = "DaylightUIPadNextTab"
 local told = setmetatable({}, { __mode = "k" }) -- frames the game knows are open
 Pad.aimed = setmetatable({}, { __mode = "k" }) -- padFirst already ran for this opening
 local followed = setmetatable({}, { __mode = "k" }) -- every frame the game is kept informed about
+local manualFollow = setmetatable({}, { __mode = "k" }) -- HUD frames stay visible while not focused
 local fight = false -- handed back, fight not over yet
 local forgetting = setmetatable({}, { __mode = "k" }) -- parked game windows waiting for one of Daylight UI's to be listed
 
@@ -90,6 +91,21 @@ local function manager()
 end
 
 function Pad.On() return manager() ~= nil end
+
+-- Daylight UI's additions for the game's controller mode: only with that mode on
+-- and in a profile made for it (the Gamepad profile, or a copy of it: General
+-- padFeatures). Every other profile keeps the controller mode as the game
+-- gives it.
+function Pad.Features()
+    return Pad.On() and Pad.Profile()
+end
+
+-- Whether the profile in use is made for the controller, whichever mode the
+-- game is in now. A profile can't change without a reload, so a piece that
+-- sets itself up for the controller once can return early when this is off.
+function Pad.Profile()
+    return DUI.DB.General().padFeatures == true
+end
 
 -- The window's own buttons, LB, RB
 
@@ -974,6 +990,8 @@ end
 local function focusGained(self)
     if Pad.prompt then Pad.EndBind() end
     Pad.focused = self
+    -- A piece may show something while the D-pad is in it (frame.padOnFocus(on)).
+    if self.padOnFocus then DUI.SafeCall(self.padOnFocus, true) end
     Pad.Scrolls(self)
     if not watching then
         watching = true
@@ -1032,6 +1050,7 @@ local lost, lostAt -- the last Daylight UI window to lose the focus, and when
 local function focusLost(self)
     if Pad.focused ~= self then return end
     Pad.focused = nil
+    if self.padOnFocus then DUI.SafeCall(self.padOnFocus, false) end
     lost, lostAt = self, GetTime()
     if Pad.prompt then Pad.EndBind() end
     if not InCombatLockdown() then unbind() end
@@ -1091,17 +1110,187 @@ function Pad.Returning(frame)
     if followed[frame] and frame:IsShown() then sync(frame) end
 end
 
-function Pad.Follow(frame, close)
+function Pad.Follow(frame, close, manual)
     followed[frame] = true
+    manualFollow[frame] = manual and true or nil
     if close then
         frame.SmartNavigationCloseHandler = function() close(); return true end
     end
     frame.FocusGamepad, frame.UnfocusGamepad = focusGained, focusLost
+    -- A HUD element can stay visible without taking focus until its shortcut
+    -- is used. It must still use the same focus and release machinery as a window.
+    if manual then return end
     -- One frame later, because a game window Daylight UI replaces opens in the same moment
     -- and the D-pad goes to whichever was announced last.
     frame:HookScript("OnShow", function(self) C_Timer.After(0, function() sync(self) end) end)
     frame:HookScript("OnHide", function(self) sync(self) end)
     if frame:IsShown() then sync(frame) end
+end
+
+function Pad.FocusManual(frame)
+    local m = manager()
+    if not followed[frame] or not frame:IsShown() or fight or InCombatLockdown() or not m then return false end
+    -- The game may have dropped the frame without telling us (its menu or HUD
+    -- mode hides every listed frame): start over rather than trust `told`.
+    if told[frame] and type(m.shownFrames) == "table" then
+        local listed = false
+        for _, f in ipairs(m.shownFrames) do if f == frame then listed = true; break end end
+        if not listed then told[frame] = nil; Pad.aimed[frame] = nil end
+    end
+    if told[frame] then
+        if m.isUIFocused and m.GetActiveFrame and m:GetActiveFrame() == frame then return true end
+        -- Listed but not focused. Only the game's wrapped calls may move focus
+        -- (its FocusFrame isn't wrapped: called from here the game refuses its
+        -- own SetPreferredGamepadInteractTarget), so take it off and announce it
+        -- again, but only while another shown window keeps the list from
+        -- emptying (see `drop`). Otherwise the game already focuses it itself.
+        local other = false
+        if type(m.shownFrames) == "table" then
+            for _, f in ipairs(m.shownFrames) do
+                if f ~= frame and type(f) == "table" and f.IsShown and f:IsShown() then other = true; break end
+            end
+        end
+        if not other then return true end
+        told[frame] = nil
+        Pad.aimed[frame] = nil
+        m:FrameHidden(frame)
+    end
+    sync(frame, true)
+    return told[frame] == true
+end
+
+-- Daylight UI's pieces on the screen that aren't windows (the missing-buffs row,
+-- the info panel, the tracked recipes), in the Gamepad profile (Pad.Features).
+-- The game's Select ("focus the interface") finds nothing to focus while no
+-- window is open; then it gives the first piece that has something to click
+-- the D-pad, and on a piece Select goes to the next one, after the last back
+-- to the game. Each piece is Pad.Follow(frame, close, true) first.
+-- Pad.HudAdd(frame, available, order) adds one (available() says it has
+-- something now; lower orders come first: Pad.HUD_ORDER); Pad.HudChanged()
+-- after a piece's content changes. The leader tools
+-- keep Select while their tab shows (Leader.lua), and their card then joins
+-- the round: on the card Select goes on to the first piece, and after the
+-- last piece back to the game, where Select opens the card again. Not in a
+-- fight (bindings can't change then). Every other profile: Select stays the
+-- game's.
+Pad.HUD_NEXT = "DaylightUIPadHudNext"
+Pad.HUD_ORDER = { reminders = 10, infopanel = 50, meter = 51, recipes = 60 }
+local hud = {}         -- { frame, available } in Select's order
+local hudBind, hudBound = nil, false
+
+local function hudOn()
+    return Pad.Features() and not InCombatLockdown() and not fight
+end
+
+local function hudAvailable(e)
+    if not e.frame:IsShown() then return false end
+    local ok, has = DUI.SafeReturn(e.available)
+    return ok and has == true
+end
+
+local function hudIndexOf(frame)
+    for i, e in ipairs(hud) do if e.frame == frame then return i end end
+end
+
+-- The next piece after `from` (an index, or 0) that has something to click.
+local function hudAfter(from)
+    for i = from + 1, #hud do
+        if hudAvailable(hud[i]) then return hud[i].frame end
+    end
+end
+
+-- The leader tools' card (DaylightUI_UnitFrames' Leader.lua), when it's up.
+local function leaderCard()
+    local card = _G.DaylightUILeaderCard
+    return card and card:IsShown() and card or nil
+end
+
+function Pad.HudNext()
+    if not hudOn() then return end
+    local m = manager()
+    if not m then return end
+    local card = leaderCard()
+    if card and Pad.focused == card then
+        -- From the leader card on to the first piece: the card closes as B closes it.
+        local close = card.SmartNavigationCloseHandler
+        if close then close() end
+        local first = hudAfter(0)
+        if first then Pad.FocusManual(first) end
+        Pad.HudChanged()
+        return
+    end
+    local at = Pad.focused and hudIndexOf(Pad.focused) or 0
+    local cur = at > 0 and hud[at].frame or nil
+    local nextFrame = hudAfter(at)
+    if cur then Pad.Leaving(cur) end
+    if nextFrame then Pad.FocusManual(nextFrame) end
+    Pad.HudChanged()
+end
+
+-- Select on the leader card, added once the card is there: Next while a
+-- piece has something, else nothing (the game's own Select, as before).
+local leaderKey
+local function hudLeader()
+    local card = _G.DaylightUILeaderCard
+    if not card or leaderKey == card then return end
+    leaderKey = card
+    card.padKeys = card.padKeys or {}
+    table.insert(card.padKeys, { key = "MENU_LEFT", follow = true, label = function() return NEXT or DUI.L["Next"] end,
+        when = function() return hudOn() and hudAfter(0) ~= nil end,
+        run = function() Pad.HudNext() end })
+end
+
+function Pad.HudChanged()
+    if not hudBind or InCombatLockdown() then return end
+    hudLeader()
+    local card = leaderCard()
+    if card and Pad.focused == card then Pad.Refresh(card) end
+    local m = manager()
+    -- A listed piece with nothing left to click lets go (the game would focus it empty later).
+    if m then
+        for _, e in ipairs(hud) do
+            if told[e.frame] and not hudAvailable(e) then Pad.Leaving(e.frame) end
+        end
+    end
+    local leader = _G.DaylightUILeaderTab
+    local want = m ~= nil and hudOn() and type(m.shownFrames) == "table" and #m.shownFrames == 0
+        and not (leader and leader:IsShown()) and hudAfter(0) ~= nil
+    if want == hudBound then return end
+    hudBound = want
+    if want then
+        SetOverrideBindingClick(hudBind, true, keyOf("MENU_LEFT"), Pad.HUD_NEXT)
+    else
+        ClearOverrideBindings(hudBind)
+    end
+end
+
+-- Whether Select is bound to the first piece now (tests).
+function Pad.HudBound() return hudBound end
+
+function Pad.HudAdd(frame, available, order)
+    if not hudBind then
+        hudBind = CreateFrame("Frame")
+        local b = CreateFrame("Button", Pad.HUD_NEXT, UIParent)
+        b:Hide()
+        b:SetScript("OnClick", function() Pad.HudNext() end)
+        if EventRegistry and EventRegistry.RegisterCallback then
+            DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "Gamepad.RefreshFrameFocus", Pad.HudChanged, hud)
+        end
+        DUI.RegisterEvent("PLAYER_REGEN_ENABLED", Pad.HudChanged)
+        DUI.RegisterEvent("INPUT_DEVICE_INTERFACE_TRANSITION", function() C_Timer.After(0, Pad.HudChanged) end)
+    end
+    hud[#hud + 1] = { frame = frame, available = available, order = order or 100, n = #hud + 1 }
+    table.sort(hud, function(a, b)
+        if a.order ~= b.order then return a.order < b.order end
+        return a.n < b.n
+    end)
+    -- On a piece, Select goes on to the next (a key of its own, shown in its hints).
+    frame.padKeys = frame.padKeys or {}
+    table.insert(frame.padKeys, { key = "MENU_LEFT", label = function()
+        local i = hudIndexOf(frame)
+        return (i and hudAfter(i)) and (NEXT or DUI.L["Next"]) or (BACK or DUI.L["Back"])
+    end, run = function() Pad.HudNext() end })
+    Pad.HudChanged()
 end
 
 -- Waits for the fight to end (`takeBack`), each frame's latest request
@@ -1350,7 +1539,9 @@ local function takeBack()
     -- padSecond frames last, with focus unless another Daylight UI window is open.
     local second = {}
     for frame in pairs(followed) do
-        if frame.padSecond then second[#second + 1] = frame else sync(frame) end
+        if not manualFollow[frame] then
+            if frame.padSecond then second[#second + 1] = frame else sync(frame) end
+        end
     end
     for _, frame in ipairs(second) do
         local other = false

@@ -103,6 +103,24 @@ function Pixel.GameScale()
     if type(v) == "number" and v == v then return clampScale(v) end
 end
 
+-- The pixel size and UI scale the last whole repaint drew with. The client
+-- sends UI_SCALE_CHANGED and DISPLAY_SIZE_CHANGED at times when neither changed
+-- (or the scale only for a moment, before the saved one goes back), and a whole
+-- repaint costs a hitch of about a quarter of a second.
+local painted = {}
+DUI.On("RepaintCore", function()
+    Pixel.Refresh()
+    painted.perfect, painted.scale = Pixel.perfect, UIParent:GetScale()
+end)
+
+local function repaintIfMoved()
+    local scale = UIParent:GetScale()
+    if Pixel.perfect ~= painted.perfect or type(scale) ~= "number" or type(painted.scale) ~= "number"
+        or math.abs(scale - painted.scale) >= 0.0001 then
+        DUI.NotifyStyleChanged()
+    end
+end
+
 -- Puts the saved scale on UIParent. It is set even when it looks the same,
 -- since the client may have just put its own on; the areas are told only when
 -- it really changed. tell: run the areas' UI_SCALE_CHANGED handlers, which the
@@ -119,7 +137,7 @@ local function applyScale(tell)
         DUI.RunEvent("UI_SCALE_CHANGED")
         telling = false
     end
-    DUI.NotifyStyleChanged()
+    repaintIfMoved()
 end
 
 -- UIParent can't be resized in a fight, a reload in one included.
@@ -139,8 +157,6 @@ local function rereadScreen()
     Pixel.Refresh()
     if Pixel.perfect ~= before then DUI.NotifyStyleChanged() end
 end
-
-DUI.On("RepaintCore", Pixel.Refresh)
 
 -- Set as early as the saved value exists, then again at login.
 local loggedIn = false
@@ -173,9 +189,9 @@ DUI.RegisterEvent("UI_SCALE_CHANGED", function()
     if loggedIn and not telling then
         if InCombatLockdown() then applySoon(true) else applyScale(false) end
     end
-    DUI.NotifyStyleChanged()
+    repaintIfMoved()
 end)
 DUI.RegisterEvent("DISPLAY_SIZE_CHANGED", function()
     Pixel.Refresh()
-    DUI.NotifyStyleChanged()
+    repaintIfMoved()
 end)
