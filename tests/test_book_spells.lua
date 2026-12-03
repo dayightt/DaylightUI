@@ -439,9 +439,9 @@ T.test("book spells: Click-cast on, a click on a spell binds that click; again r
     local b = placed(cellOf(page, "Rend"))
     b:GetScript("OnEnter")(b)
     T.falsy(ns.Cast.button and ns.Cast.button:IsShown(), "no cast button while binding")
-    _G.IsShiftKeyDown = function() return true end
+    stub.shift = true
     b:GetScript("OnClick")(b, "RightButton")
-    _G.IsShiftKeyDown = nil
+    stub.shift = nil
     local list = DaylightUI.DB.Character().clickCast[DaylightUI.DB.SpecGroup()]
     T.eq(#list, 1)
     T.eq(list[1].spell, 772)
@@ -449,9 +449,9 @@ T.test("book spells: Click-cast on, a click on a spell binds that click; again r
     T.eq(list[1].button, "RightButton")
     local bb = cellOf(page, "Rend")
     T.truthy(bb.rank:GetText() ~= nil and bb.rank:GetText():find("Right") ~= nil, "the click shows on the row")
-    _G.IsShiftKeyDown = function() return true end
+    stub.shift = true
     bb:GetScript("OnClick")(bb, "RightButton")
-    _G.IsShiftKeyDown = nil
+    stub.shift = nil
     T.eq(#list, 0)
     -- A passive binds nothing.
     local p = cellOf(page, "Hardiness")
@@ -514,4 +514,390 @@ T.test("book spells: Clique loaded but broken, the link stays hidden and nothing
     local page = openBook(ns)
     T.falsy(page.clique:IsShown())
     T.noerror(function() ns.Spells.OpenClique() end)
+end)
+
+-- ---------------------------------------------------------------------
+-- The game's own spell-row behaviors (SpellBookItemMixin)
+-- ---------------------------------------------------------------------
+
+-- The game's modified clicks (Settings > Modified clicks): each action's keys,
+-- true only while exactly those are held, as the client answers IsModifiedClick.
+local function modClicks(map)
+    for k, v in pairs(map) do stub.modifiedClicks[k] = v end
+    local old = _G.IsModifiedClick
+    _G.IsModifiedClick = function(k)
+        local m = stub.modifiedClicks[k]
+        if not m or m == "NONE" then return false end
+        local held = { ALT = stub.alt == true, CTRL = stub.ctrl == true, SHIFT = stub.shift == true }
+        local want = {}
+        for tok in m:gmatch("%a+") do want[tok] = true end
+        for key, down in pairs(held) do if down ~= (want[key] == true) then return false end end
+        return true
+    end
+    return function() _G.IsModifiedClick = old end
+end
+
+-- A tooltip that keeps its lines and counts the game's spell fills.
+local function fakeTip()
+    local tip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    _G.GameTooltip = tip
+    tip.__fills, tip.__lines = 0, {}
+    function tip:SetOwner(o) self.__owner, self.__lines = o, {} end
+    function tip:GetOwner() return self.__owner end
+    function tip:IsOwned(o) return self.__owner == o end
+    function tip:SetSpellBookItem(slot) self.__fills = self.__fills + 1; self.__slot = slot end
+    function tip:AddLine(t, r, g, b) self.__lines[#self.__lines + 1] = { text = t, r = r, g = g, b = b } end
+    function tip:AddDoubleLine(l, rt) self.__lines[#self.__lines + 1] = { text = l, right = rt } end
+    return tip
+end
+
+local function tipHas(text)
+    for _, l in ipairs(GameTooltip.__lines or {}) do
+        if tostring(l.text):find(text, 1, true) then return true end
+    end
+    return false
+end
+
+T.test("book spells: the self-cast click (Alt by default) casts on you; the link's Shift casts nothing", function()
+    local ns = load()
+    local restore = modClicks({ SELFCAST = "ALT", CHATLINK = "SHIFT", PICKUPACTION = "SHIFT" })
+    local cast = {}
+    stub.CastSpell = function(spell, unit) cast[#cast + 1] = { spell = spell, unit = unit } end
+    local page = openBook(ns)
+    local b = placed(cellOf(page, "Rend"))
+    b:GetScript("OnEnter")(b)
+    stub.SecureClick(ns.Cast.button, "LeftButton")
+    T.eq(#cast, 1)
+    T.eq(cast[1].spell, 772)
+    T.isnil(cast[1].unit, "a plain click casts on the target")
+    stub.alt = true
+    stub.SecureClick(ns.Cast.button, "LeftButton")
+    stub.alt = nil
+    T.eq(#cast, 2, "Alt-click casts")
+    T.eq(cast[2] and cast[2].spell, 772)
+    T.eq(cast[2] and cast[2].unit, "player", "on you")
+    stub.shift = true
+    stub.SecureClick(ns.Cast.button, "LeftButton")
+    stub.shift = nil
+    T.eq(#cast, 2, "Shift links, never casts")
+    -- Self-cast moved onto the link's key: the link wins, as in the game's book.
+    stub.modifiedClicks.SELFCAST = "SHIFT"
+    b:GetScript("OnEnter")(b)
+    stub.shift = true
+    stub.SecureClick(ns.Cast.button, "LeftButton")
+    stub.shift = nil
+    T.eq(#cast, 2)
+    stub.CastSpell = nil
+    restore()
+end)
+
+T.test("book spells: a pet spell's self-cast click casts it on you too", function()
+    local book = BW.MageBook()
+    book.pet = { { name = "Firebolt", sub = "Rank 1", spellID = 3110, icon = 5 } }
+    local ns = load({ book = book })
+    stub.modifiedClicks.SELFCAST, stub.modifiedClicks.CHATLINK = "ALT", "SHIFT"
+    local d = ns.SpellData.Read(false)
+    local a = ns.Cast.Attributes(d.sections[#d.sections].spells[1])
+    T.eq(a["alt-type1"], "macro")
+    T.eq(a["alt-macrotext1"], "/cast [@player] Firebolt")
+end)
+
+T.test("book spells: the pick-up modified click picks the spell up, like dragging", function()
+    local ns = load()
+    local restore = modClicks({ CHATLINK = "SHIFT", PICKUPACTION = "CTRL" })
+    local page = openBook(ns)
+    local b = cellOf(page, "Rend")
+    stub.ctrl = true
+    b:GetScript("OnClick")(b, "LeftButton")
+    stub.ctrl = nil
+    T.eq(#BW.Calls("PickupSpellBookItem"), 1)
+    T.eq(BW.Calls("PickupSpellBookItem")[1] and BW.Calls("PickupSpellBookItem")[1][1], b.cell.slot)
+    T.eq(#BW.Calls("InsertLink"), 0, "no link")
+    restore()
+end)
+
+T.test("book spells: a hovered spell's tooltip is drawn again when cooldowns change, only while hovered", function()
+    local ns = load()
+    fakeTip()
+    local page = openBook(ns)
+    local b = placed(cellOf(page, "Rend"))
+    b:GetScript("OnEnter")(b)
+    T.eq(GameTooltip.__fills, 1)
+    stub.FireEvent("SPELL_UPDATE_COOLDOWN")
+    T.eq(GameTooltip.__fills, 2, "redrawn with the new cooldown")
+    b:GetScript("OnLeave")(b)
+    stub.FireEvent("SPELL_UPDATE_COOLDOWN")
+    T.eq(GameTooltip.__fills, 2, "left alone once the mouse left")
+end)
+
+T.test("book spells: a form change redraws the icons (Attack follows the druid's form)", function()
+    local ns = load()
+    local page = openBook(ns)
+    BW.book.lines[1].items[1].icon = 99
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    frame(2)
+    T.eq(cellOf(page, "Attack").icon:GetTexture(), 99)
+end)
+
+T.test("book spells: search finds a spell by its description too", function()
+    local book = BW.WarriorBook()
+    book.lines[2].items[2].desc = "Wounds the target, causing them to bleed over 9 sec."
+    local ns = load({ book = book })
+    local page = openBook(ns)
+    page.search:SetText("bleed")
+    T.deq(names(page), { "Rend Rank 1" })
+end)
+
+T.test("book spells: an unlearned spell says when it comes; a passive with no rank says Passive", function()
+    local book = BW.WarriorBook()
+    table.insert(book.lines[2].items, { name = "Overpower", spellID = 7384, icon = 23, future = true, level = 99 })
+    table.insert(book.lines[2].items, { name = "Thunder Clap", spellID = 6343, icon = 24, future = true, level = 1 })
+    table.insert(book.lines[2].items, { name = "Parry", spellID = 3127, icon = 25, passive = true })
+    local ns = load({ book = book })
+    stub.units.player = stub.units.player or { name = "Me" }
+    stub.units.player.level = 10
+    local page = openBook(ns)
+    T.truthy(tostring(cellOf(page, "Overpower").rank:GetText()):find("99", 1, true), "available at level 99")
+    T.eq(cellOf(page, "Thunder Clap").rank:GetText(), SPELLBOOK_TRAINABLE or "Trainable", "level reached: trainable")
+    T.eq(cellOf(page, "Parry").rank:GetText(), SPELL_PASSIVE or "Passive")
+    T.eq(cellOf(page, "Rend").rank:GetText(), "Rank 1", "a learned spell keeps its rank")
+end)
+
+T.test("book spells: the tooltip says when a spell isn't on any action bar", function()
+    local ns = load()
+    fakeTip()
+    local page = openBook(ns)
+    local want = TALENT_BUTTON_TOOLTIP_NOT_ON_ACTION_BAR or "This ability is not on your action bars."
+    local b = placed(cellOf(page, "Rend"))
+    b:GetScript("OnEnter")(b)
+    T.truthy(tipHas(want), "missing from every bar")
+    stub.slots[5] = { spellID = 772 }
+    b:GetScript("OnEnter")(b)
+    T.falsy(tipHas(want), "on a bar: no line")
+    stub.slots[5] = nil
+    local p = placed(cellOf(page, "Hardiness"))
+    p:GetScript("OnEnter")(p)
+    T.falsy(tipHas(want), "a passive needs no bar")
+end)
+
+T.test("book spells: Shift-P opens the book on your pet's spells, as the game's key does", function()
+    local book = BW.MageBook()
+    book.pet = { { name = "Firebolt", sub = "Rank 1", spellID = 3110, icon = 5 } }
+    local ns = load({ book = book })
+    BW.LoadBook()
+    BW.Key("SHIFT-P")
+    frame(30)
+    T.truthy(DaylightUI.Win.IsOpen(ns.Window.frame))
+    T.truthy(ns.Spells.jumped and ns.Spells.jumped.pet, "jumped to the pet section")
+    -- P closes; P again opens where the game's book is: still on the pet spells.
+    BW.Key("P")
+    frame(30)
+    T.falsy(DaylightUI.Win.IsOpen(ns.Window.frame))
+    ns.Spells.jumped = nil
+    BW.Key("P")
+    frame(30)
+    T.truthy(ns.Spells.jumped and ns.Spells.jumped.pet, "the game's book reopens on its pet category too")
+end)
+
+T.test("book spells: open with P, then Shift-P turns to the pet spells without closing", function()
+    local book = BW.MageBook()
+    book.pet = { { name = "Firebolt", sub = "Rank 1", spellID = 3110, icon = 5 } }
+    local ns = load({ book = book })
+    BW.Open(BW.SPELLBOOK)
+    frame(30)
+    T.isnil(ns.Spells.jumped, "P alone stays at the top")
+    BW.Key("SHIFT-P")
+    frame(30)
+    T.truthy(DaylightUI.Win.IsOpen(ns.Window.frame))
+    T.truthy(ns.Spells.jumped and ns.Spells.jumped.pet)
+end)
+
+-- ---------------------------------------------------------------------
+-- The picked mock-ups: autocast light, Hide passives, the sheen and bar marks
+-- ---------------------------------------------------------------------
+
+local function petBook(on)
+    local book = BW.MageBook()
+    book.pet = { { name = "Firebolt", sub = "Rank 1", spellID = 3110, icon = 5, autocast = true, autoOn = on },
+                 { name = "Phase Shift", sub = "Rank 1", spellID = 4511, icon = 6 } }
+    return book
+end
+
+local function cornersShown(b)
+    for _, c in ipairs(b.corners) do if not c:IsShown() then return false end end
+    return true
+end
+
+T.test("book spells: a pet spell set to autocast has a light running round its icon; could-be has dim corners", function()
+    local ns = load({ book = petBook(true) })
+    local page = openBook(ns)
+    local b = cellOf(page, "Firebolt")
+    T.truthy(b.run.light:IsShown(), "on: the light")
+    T.truthy(b.run.group:IsPlaying(), "going round (the client moves it)")
+    T.eq(b.run.group:GetLooping(), "REPEAT")
+    T.falsy(cornersShown(b))
+    -- Right-click turns it off: the game says so with PET_BAR_UPDATE.
+    BW.book.pet[1].autoOn = false
+    stub.FireEvent("PET_BAR_UPDATE")
+    frame(2)
+    b = cellOf(page, "Firebolt")
+    T.falsy(b.run.light:IsShown(), "off: no light")
+    T.truthy(cornersShown(b), "but the corners say it can autocast")
+    local p = cellOf(page, "Phase Shift")
+    T.falsy(p.run.light:IsShown())
+    T.falsy(cornersShown(p), "a spell that can't autocast: nothing")
+    T.falsy(cellOf(page, "Fireball").run.light:IsShown(), "a player spell: nothing")
+end)
+
+T.test("book spells: with motion off the autocast light sits still on the icon", function()
+    local ns = load({ book = petBook(true) })
+    DaylightUI:Set("general", "motion", false)
+    local page = openBook(ns)
+    local b = cellOf(page, "Firebolt")
+    T.truthy(b.run.light:IsShown())
+    T.falsy(b.run.group:IsPlaying())
+end)
+
+T.test("book spells: Hide passives leaves passive spells out; a search still finds them", function()
+    local ns = load()
+    local page = openBook(ns)
+    T.truthy(page.passives:IsShown(), "the switch shows when there are passives")
+    T.truthy(cellOf(page, "Hardiness"), "off by default, as in the game")
+    page.passives.sw:Click()
+    frame(2)
+    T.eq(ns.Setting("hidePassives"), true)
+    T.isnil(cellOf(page, "Hardiness"), "a passive is gone")
+    T.truthy(cellOf(page, "Rend"), "spells you cast stay")
+    page.search:SetText("hardi")
+    T.truthy(cellOf(page, "Hardiness"), "the search ignores it, as the game's does")
+    page.search:SetText("")
+    page.passives.sw:Click()
+    frame(2)
+    T.truthy(cellOf(page, "Hardiness"), "back")
+end)
+
+-- Where each shown spell sits in the list right now: x from the left, y from the top.
+local function spots(page)
+    local out = {}
+    for _, b in ipairs(cells(page)) do
+        local _, _, _, x, y = b:GetPoint(1)
+        out[b.cell.name .. (b.cell.rank or "")] = { x = x, y = b:GetParent().stackY - y }
+    end
+    return out
+end
+
+local function same(a, b) return math.abs(a.x - b.x) < 0.01 and math.abs(a.y - b.y) < 0.01 end
+
+T.test("book spells: Hide passives glides the other spells to their new places", function()
+    local ns = load()
+    local page = openBook(ns)
+    local before = spots(page)
+    page.passives.sw:Click()
+    frame(1)
+    local mid = spots(page)
+    frame(30)
+    local after = spots(page)
+    local moved, between = 0, 0
+    for k, p in pairs(after) do
+        if before[k] and not same(before[k], p) then
+            moved = moved + 1
+            if not same(mid[k], p) and not same(mid[k], before[k]) then between = between + 1 end
+        end
+    end
+    T.truthy(moved > 0, "hiding passives moves some spells")
+    T.eq(between, moved, "every moved spell is on its way, not jumped")
+    -- Shown again: the passives fade in, the rest glide back.
+    page.passives.sw:Click()
+    frame(1)
+    local h = cellOf(page, "Hardiness")
+    local fade = h and h.__duiMotion and h.__duiMotion.fade
+    T.truthy(fade and fade:IsPlaying(), "a passive coming back fades in")
+    frame(30)
+    for k, p in pairs(spots(page)) do T.truthy(same(p, before[k]), k .. " back where it was") end
+end)
+
+T.test("book spells: a search mid-glide puts every spell straight in its place", function()
+    local ns = load()
+    local page = openBook(ns)
+    page.passives.sw:Click()
+    frame(1)
+    page.search:SetText("r")
+    local now = spots(page)
+    frame(30)
+    for k, p in pairs(spots(page)) do T.truthy(same(p, now[k]), k .. " didn't keep gliding") end
+    page.search:SetText("")
+end)
+
+T.test("book spells: with motion off Hide passives moves the spells at once", function()
+    local ns = load()
+    DaylightUI:Set("general", "motion", false)
+    local page = openBook(ns)
+    page.passives.sw:Click()
+    frame(1)
+    local now = spots(page)
+    frame(30)
+    for k, p in pairs(spots(page)) do T.truthy(same(p, now[k]), k .. " snapped") end
+end)
+
+T.test("book spells: no passives, no Hide passives switch", function()
+    local ns = load({ book = BW.MageBook() })
+    local page = openBook(ns)
+    T.falsy(page.passives:IsShown())
+end)
+
+T.test("book spells: a spell on no bar shimmers; on a bar it stops", function()
+    local ns = load()
+    local page = openBook(ns)
+    local b = cellOf(page, "Rend")
+    T.truthy(b.offBars, "on no bar")
+    T.truthy(b.sheen:IsShown(), "its sheen sweeps")
+    T.falsy(cellOf(page, "Hardiness").offBars, "a passive needs no bar")
+    stub.slots[5] = { spellID = 772 }
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 5)
+    frame(2)
+    T.falsy(cellOf(page, "Rend").offBars, "placed: no more sheen")
+    stub.slots[5] = nil
+end)
+
+T.test("book spells: hovering a spell tells the bars once, and the cast button laid over it causes no flicker", function()
+    local ns = load()
+    local heard = {}
+    DaylightUI.On("BookSpellHover", function(id) heard[#heard + 1] = id or "none" end)
+    local page = openBook(ns)
+    local b = placed(cellOf(page, "Rend"))
+    b:GetScript("OnEnter")(b)
+    -- The cast button takes the mouse: the row leaves and is entered again at once.
+    b:GetScript("OnLeave")(b)
+    ns.Spells.Enter(b)
+    frame(2)
+    T.deq(heard, { 772 }, "one word, no off-and-on")
+    b:GetScript("OnLeave")(b)
+    frame(2)
+    T.deq(heard, { 772, "none" })
+    local p = placed(cellOf(page, "Hardiness"))
+    p:GetScript("OnEnter")(p)
+    frame(2)
+    T.eq(#heard, 2, "a passive lights nothing")
+end)
+
+-- A drag source left hidden at the end of its own drag blanks every frame on
+-- WorldFrame (nameplates vanish) until a reload: nothing the drop sets off may
+-- hide the row or tile the drag came from. The fake game errors on a hide inside
+-- OnDragStop; these check what runs after the drop too.
+T.test("book spells: dropping a dragged spell on a bar hides nothing it came from (nameplates stay)", function()
+    local ns = load()
+    local page = openBook(ns)
+    local b = placed(cellOf(page, "Rend"))
+    b:GetScript("OnEnter")(b)
+    local cast = ns.Cast.button
+    T.noerror(function() cast:GetScript("OnDragStart")(cast) end)
+    T.noerror(function() cast:GetScript("OnDragStop")(cast) end)
+    -- The drop lands on a bar: the slot changes, the cursor clears.
+    stub.slots[5] = { spellID = 772 }
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 5)
+    stub.FireEvent("CURSOR_CHANGED")
+    frame(1)
+    T.truthy(b:IsShown(), "the row stays")
+    T.truthy(cast:IsShown(), "the cast button stays past the drop")
+    stub.slots[5] = nil
 end)

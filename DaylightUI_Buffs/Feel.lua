@@ -22,9 +22,9 @@ local function expiringCurve()
     if curve ~= nil and curveMotion == motion then return curve or nil end
     curveMotion, curve = motion, false
     if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return nil end
-    local ok, c = pcall(C_CurveUtil.CreateColorCurve)
+    local ok, c = DUI.SafeReturn(C_CurveUtil.CreateColorCurve)
     if not ok or not c then return nil end
-    if Enum.LuaCurveType and c.SetType then pcall(c.SetType, c, Enum.LuaCurveType.Linear) end
+    if Enum.LuaCurveType and c.SetType then DUI.SafeCall(c.SetType, c, Enum.LuaCurveType.Linear) end
     -- x = seconds left. From 0 to EXPIRING: orange with a point every half
     -- pulse, dim on the odd ones. Just above that, the timer's normal color.
     local o, t = Style.GRADIENT[2], BL.Widgets.TIME_COLOR
@@ -133,7 +133,7 @@ local function membersOf(bar)
     if not bar:IsDebuff() then return bar:AllMembers() end
     local entries = bar:DebuffEntries()
     if not entries then return nil end
-    return { debuffs = BL.Layout.SortLikeClient(entries) }
+    return { debuffs = BL.Layout.SortLikeClient(entries, bar:Longest()) }
 end
 
 function Feel.Snap(bar)
@@ -227,6 +227,13 @@ function Feel.OnAura(unit, info)
     if quiet() then
         -- runs on every UNIT_AURA in a fight, so no new table each time
         if next(Feel.snaps) then wipe(Feel.snaps) end
+        return
+    end
+    -- The client rebuilds every icon for an update that comes with no payload,
+    -- the same as for a full one, so both keep the slides still.
+    if info == nil then
+        Feel.Hush()
+        snapNext()
         return
     end
     if type(info) ~= "table" then return end

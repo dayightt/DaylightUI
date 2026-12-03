@@ -190,6 +190,22 @@ T.test("controls_mogul: column_head_sorts_and_flips", function()
     near3(color(head.cells.item.text), accent, "motion off: at once")
 end)
 
+T.test("controls_mogul: column_head_highest_first_column", function()
+    local DUI = stub.Load()
+    local calls = {}
+    local head = DUI.Widgets.ColumnHead(UIParent, {
+        { id = "item", text = "Item", fill = true, sort = true },
+        { id = "level", text = "Level", width = 40, justify = "RIGHT", sort = true, highFirst = true },
+    }, function(id, desc) calls[#calls + 1] = { id, desc } end)
+    head:Layout(300)
+    head.cells.level:Click()
+    T.eq(calls[1][2], true, "a highFirst column starts highest first")
+    head.cells.level:Click()
+    T.eq(calls[2][2], false, "and flips like any other")
+    head.cells.item:Click()
+    T.eq(calls[3][2], false, "other columns still start ascending")
+end)
+
 T.test("controls_mogul: column_head_hover_eases_to_value", function()
     local DUI = stub.Load()
     local W, Style = DUI.Widgets, DUI.Style
@@ -328,6 +344,24 @@ local function lines(n, tag)
     return list
 end
 local function yOf(t, i) return -select(5, t.shown[i]:GetPoint(1)) end
+
+T.test("controls_mogul: growing_while_a_glide_runs", function()
+    local DUI = stub.Load()
+    local t = table400(DUI, 0, { rows = lines(6) })
+    T.eq(t:Growing(), false, "still: not growing")
+    t:Open(3, 2)
+    T.eq(t:Growing(), true, "opening")
+    tweens(DUI, DUI.Motion.NORMAL * 2)
+    T.eq(t:Growing(), false, "open: done")
+    t:Close(3, 2)
+    tweens(DUI, DUI.Motion.NORMAL / 2)
+    T.eq(t:Growing(), true, "closing")
+    t:SetRows(lines(6, "N"))
+    T.eq(t:Growing(), false, "new rows end the glide")
+    DUI:Set("general", "motion", false)
+    t:Open(3, 2)
+    T.eq(t:Growing(), false, "motion off: open at once")
+end)
 
 T.test("controls_mogul: open_interrupted_lays_out_from_the_old_rows", function()
     local DUI = stub.Load()
@@ -683,13 +717,11 @@ T.test("controls_mogul: stack_ease_glides_and_fades", function()
     end
     fill(false)
     local before = s:Spots()
-    local fades, real = {}, DUI.Motion.Fade
-    DUI.Motion.Fade = function(r, from, to, dur) fades[#fades + 1] = { r = r, from = from, dur = dur }; return real(r, from, to, dur) end
     local pieces = fill(true)
     s:Ease(before)
     local plate, weapons = pieces[3], pieces[4]
-    T.eq(fades[1].r, plate, "the new row fades in")
-    T.eq(fades[1].dur, DUI.Motion.NORMAL)
+    T.eq(plate:GetAlpha(), 0, "the new row waits its turn")
+    T.truthy(DUI.Win.Feel.Moving(plate), "and lifts in (Feel.Piece)")
     local y0 = before.weapons
     local y = -select(5, weapons:GetPoint(1))
     T.eq(y, y0, "the row below starts where it was")
@@ -698,7 +730,6 @@ T.test("controls_mogul: stack_ease_glides_and_fades", function()
     T.truthy(y > y0 and y < weapons.stackY, "gliding down: " .. y)
     tweens(DUI, 1)
     T.eq(-select(5, weapons:GetPoint(1)), weapons.stackY)
-    DUI.Motion.Fade = real
     -- motion off: everything at its spot
     DUI:Set("general", "motion", false)
     before = s:Spots()
@@ -960,4 +991,75 @@ T.test("controls_mogul: a modified click on an item row or line goes to the game
     line:GetScript("OnClick")(line, "LeftButton")
     T.eq(lines, 1, "a plain click on a line")
     _G.HandleModifiedItemClick = nil
+end)
+
+-- On a controller the game runs a row's OnSmartNavSelect when the D-pad lands
+-- on it. Only rows in view have a frame, so landing at the edge must scroll.
+T.test("controls_mogul: the D-pad scrolls a table at its edge and stays on the same row", function()
+    local DUI = stub.Load()
+    local t = table400(DUI, 100)
+    local line = DUI.Win.Parts.LINE
+    local aimed
+    local was = _G.SmartNavigation
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
+    _G.SmartNavigation = { RefreshButtonGroups = function() end, GetCurrentButton = function() end,
+        SetTargetButtonForFrame = function(_, _, b) aimed = b end }
+    DUI.Pad.focused = t.page
+    -- the last row wholly in view
+    local last = math.floor(400 / line)
+    local b = t.shown[last]
+    T.truthy(b and b.OnSmartNavSelect, "the row answers the D-pad")
+    b.OnSmartNavSelect(b)
+    stub.RunTimers()
+    T.truthy(t.at > 0, "moved down")
+    T.truthy(t.tops[last + 1] + line <= t.at + 400, "the next row is in view")
+    T.eq(aimed, t.shown[last], "still on the row it landed on")
+    local first
+    for i = 1, 100 do if t.shown[i] then first = i; break end end
+    t.shown[first].OnSmartNavSelect(t.shown[first])
+    stub.RunTimers()
+    T.truthy(t.tops[math.max(1, first - 1)] >= t.at, "it and the row above are in view")
+    T.eq(aimed, t.shown[first], "still on the same row")
+    t:Scroll(0)
+    t.shown[3].OnSmartNavSelect(t.shown[3])
+    T.eq(t.at, 0, "a row in the middle moves nothing")
+    DUI.Pad.focused = nil
+    _G.SmartNavigation, _G.InputUtil, _G.GamepadMode = was, nil, nil
+end)
+
+-- The game's item lists (the Auction House rows) show the try-on cursor while
+-- the dressing-room key is held over an item, and put the normal one back when
+-- it's let go or the mouse leaves (AuctionHouseUtil.LineOnUpdate).
+T.test("controls_mogul: item_rows_show_the_try_on_cursor", function()
+    local DUI = stub.Load()
+    local Parts = DUI.Win.Parts
+    local page = CreateFrame("Frame", nil, UIParent)
+    page:SetSize(432, 500)
+    local t = Parts.Table(page, {
+        head = COLS, rowHeight = { line = Parts.LINE },
+        fill = { line = function() end },
+        link = function(d) return d.link end,
+    })
+    t.view:SetSize(400, 400)
+    t:SetRows({ { kind = "line", link = "|Hitem:2589|h[Linen Cloth]|h" } })
+    local cursor, held = "normal", true
+    local olds = { _G.ShowInspectCursor, _G.ResetCursor, _G.IsModifiedClick }
+    _G.ShowInspectCursor = function() cursor = "inspect" end
+    _G.ResetCursor = function() cursor = "normal" end
+    _G.IsModifiedClick = function(action) return action == "DRESSUP" and held end
+    local row = t.shown[1]
+    stub.MouseEnter(row)
+    T.eq(cursor, "inspect", "Ctrl held as the mouse comes over the row")
+    held = false
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LCTRL", 0)
+    T.eq(cursor, "normal", "let go of Ctrl")
+    held = true
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LCTRL", 1)
+    T.eq(cursor, "inspect", "pressed again while still over it")
+    stub.MouseLeave(row)
+    T.eq(cursor, "normal", "the mouse leaves")
+    stub.FireEvent("MODIFIER_STATE_CHANGED", "LCTRL", 1)
+    T.eq(cursor, "normal", "Ctrl off the row changes nothing")
+    _G.ShowInspectCursor, _G.ResetCursor, _G.IsModifiedClick = olds[1], olds[2], olds[3]
 end)

@@ -80,16 +80,7 @@ local function ready(questID)
 end
 
 -- Player position: map, x, y (0-1). nil inside an instance or under restrictions.
-local function here()
-    local map = call("C_Map", "GetBestMapForUnit", "player")
-    if not num(map) then return nil end
-    local pos = call("C_Map", "GetPlayerMapPosition", map, "player")
-    if type(pos) ~= "table" then return nil end
-    local x, y = pos.x, pos.y
-    if type(pos.GetXY) == "function" then x, y = pos:GetXY() end
-    if not (num(x) and num(y)) then return nil end
-    return map, x, y
-end
+local function here() return ns.Data.PlayerSpot() end
 
 -- Map size in yards. nil = unknown, then no arrow (a wrong direction is worse).
 local function size(map)
@@ -107,15 +98,15 @@ local function offset(map, px, py, tx, ty)
 end
 
 -- Quests to point for: the picked one, else every quest in the tracker.
+-- One list reused on every pick (once a second while the arrow is awake).
+local questList, spotLists = {}, {}
 local function quests()
+    local out = questList
+    wipe(out)
     local q = pickedQuest()
-    if q then return { q } end
-    local out = {}
+    if q then out[1] = q; return out end
     -- What the tracker shows (Tracker.Shown, every log quest in log mode).
-    if ns.Tracker and ns.Tracker.built then
-        for _, id in ipairs(ns.Tracker.ShownIDs()) do out[#out + 1] = id end
-        return out
-    end
+    if ns.Tracker and ns.Tracker.built then return ns.Tracker.ShownIDs(out) end
     local n = call("C_QuestLog", "GetNumQuestWatches")
     for i = 1, num(n) and n or 0 do
         local id = call("C_QuestLog", "GetQuestIDForQuestWatchIndex", i)
@@ -127,7 +118,8 @@ end
 -- Every spot still needed: objectives, or the quest giver of a ready quest. A list
 -- of Spots' cached lists (thousands of spots), never copied, read only.
 local function spots()
-    local lists = {}
+    local lists = spotLists
+    wipe(lists)
     for _, q in ipairs(quests()) do
         lists[#lists + 1] = ready(q) and ns.Spots.TurnIn(q) or ns.Spots.Objectives(q)
     end
@@ -192,17 +184,24 @@ end
 -- the zone changes. Once reached it rests (so it doesn't point back while fighting
 -- around a camp) until the spot isn't needed or the player walks away. It also
 -- rests together with the marker's pin.
+-- A new target table only when the spot changed: reached may still hold the old
+-- one, so a target is never written in place.
+local function setTarget(map, x, y)
+    if target and target.map == map and target.x == x and target.y == y then return end
+    target = { map = map, x = x, y = y }
+end
+
 local function pickQuest()
     local map, px, py = here()
     if not map then target = nil; return end
     local gx, gy = guided(map)
-    local lists = (ns.Spots and ns.Spots.Ready()) and spots() or {}
+    local lists = (ns.Spots and ns.Spots.Ready()) and spots() or wipe(spotLists)
     if ns.Route and ns.Route.Arrived() then target = nil; return end
     if reached then
         if resting(map, px, py, lists, gx, gy) then target = nil; return end
         reached = nil
     end
-    if gx then target = { map = map, x = gx, y = gy }; return end
+    if gx then setTarget(map, gx, gy); return end
     if not (ns.Spots and ns.Spots.Ready()) then target = nil; return end
     -- The current target stays while it's needed, so skip measuring the rest.
     if stillNeeded(map, lists) then return end
@@ -220,7 +219,7 @@ local function pickQuest()
         end
     end
     if not best then target = nil; return end
-    target = { map = best.map, x = best.x, y = best.y }
+    setTarget(best.map, best.x, best.y)
 end
 
 -- Nodes reached a while ago count again (they've likely grown back).
@@ -338,11 +337,15 @@ local function turnTo(want, dt)
     return cur.turn
 end
 
+-- The last yards written, so a frame at the same distance builds no string.
+local distN, distS
 local function distText(d)
     local n = math.floor(d + 0.5)
+    if n == distN then return distS end
     local s = n < 1000 and tostring(n) or AbbreviateNumbers(n)
     local fmt = _G.IN_GAME_NAVIGATION_RANGE
-    return type(fmt) == "string" and string.format(fmt, s) or s
+    distN, distS = n, type(fmt) == "string" and string.format(fmt, s) or s
+    return distS
 end
 
 local function showText(text)

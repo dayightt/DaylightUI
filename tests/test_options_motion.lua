@@ -165,3 +165,183 @@ T.test("options motion: the window icon flare switch dims with Motion effects of
     row = rowFor(DUI.OptionsPanel.PageFrame(), "portraitFlare")
     T.truthy(row.disabled, "dim with Motion effects off")
 end)
+
+-- Sections grow open and lift (4B): rows a switch reveals lift in one after
+-- another while the card grows, and the cards below glide to their new spot.
+local function growPage(opts)
+    opts = opts or {}
+    local DUI = stub.Load({ module = true })
+    local state = { on = opts.on == true }
+    local function kid(label) return { type = "toggle", label = label, get = function() return false end,
+        set = function() end, hidden = function() return not state.on end } end
+    DUI.Options.RegisterPage({ id = "Grow.page", section = "core", label = "Grow", scope = "general", defaults = {},
+        groups = {
+            { label = "Health bars", items = {
+                { type = "toggle", label = "Smooth bars", get = function() return state.on end, set = function(v) state.on = v end },
+                kid("Glide on nameplates too"), kid("Snap on a target swap"), kid("Glide speed") } },
+            { label = "Bar texture", wide = true, items = { { type = "toggle", label = "Texture", get = function() return true end, set = function() end } } },
+        } })
+    DUI.OptionsPanel.Show("Grow.page")
+    local pf = DUI.OptionsPanel.PageFrame()
+    local card, below = pf.cards[1], pf.cards[2]
+    local Feel = DUI.Win.Feel
+    local function run(t)
+        for _ = 1, math.floor(t / 0.01 + 0.5) do
+            local d = Feel.Driver()
+            if d then stub.RunOnUpdate(d, 0.01) end
+            local m = DUI.Motion.Driver()
+            if m then stub.RunOnUpdate(m, 0.01) end
+        end
+    end
+    local function flip(on)
+        state.on = on
+        DUI.OptionsPanel.Refresh()
+    end
+    return DUI, pf, card, below, run, flip, state
+end
+
+T.test("options motion: a switch revealing rows grows the card and lifts them in", function()
+    local DUI, pf, card, below, run, flip = growPage()
+    local Feel = DUI.Win.Feel
+    local h0, y0 = card:GetHeight(), below.offsetY
+    flip(true)
+    local kids = { card.rows[2], card.rows[3], card.rows[4] }
+    for i, r in ipairs(kids) do
+        T.truthy(r:IsShown(), "row " .. i .. " shown")
+        T.eq(r:GetAlpha(), 0, "row " .. i .. " waits its turn")
+    end
+    T.truthy(below.offsetY > y0, "the card below has its new spot")
+    T.truthy(Feel.Moving(below), "and glides there")
+    T.near(card:GetHeight(), h0, 0.5, "the card starts at its old height")
+    run(Feel.HEAD + 0.01)
+    T.truthy(kids[1]:GetAlpha() > 0, "the first row starts after HEAD")
+    T.eq(kids[2]:GetAlpha(), 0, "the next STEP later")
+    run(DUI.Motion.NORMAL / 2)
+    local mid = card:GetHeight()
+    T.truthy(mid > h0 and mid < card.goalH, "the card grows")
+    run(0.4)
+    T.near(card:GetHeight(), card.goalH, 0.01, "to its new size")
+    for i, r in ipairs(kids) do T.eq(r:GetAlpha(), 1, "row " .. i .. " in") end
+    T.falsy(Feel.Moving(below), "settled")
+    T.falsy(card:DoesClipChildren(), "clips only while it moves")
+end)
+
+T.test("options motion: folding: rows fade first, then the space closes", function()
+    local DUI, pf, card, below, run, flip = growPage({ on = true })
+    local h0 = card:GetHeight()
+    flip(false)
+    local kid = card.rows[2]
+    T.truthy(kid:IsShown(), "still shown, fading")
+    run(0.02)
+    T.near(card:GetHeight(), h0, 0.01, "the height waits")
+    run(0.04)
+    T.truthy(kid:IsShown() and kid:GetAlpha() < 1, "fading at 0.06")
+    T.truthy(card:GetHeight() < h0, "and the space has started closing")
+    run(0.08)
+    T.falsy(kid:IsShown(), "gone at 0.12")
+    run(0.4)
+    T.near(card:GetHeight(), card.goalH, 0.01)
+end)
+
+T.test("options motion: search, tabs and the first layout land at once", function()
+    local DUI, pf, card, below, run, flip, state = growPage()
+    local Feel = DUI.Win.Feel
+    -- The page shown again after a change while away: no growing.
+    DUI.OptionsPanel.Show("appearance")
+    state.on = true
+    DUI.OptionsPanel.Show("Grow.page")
+    T.eq(card.rows[2]:GetAlpha(), 1, "shown again: in place at once")
+    T.near(card:GetHeight(), card.goalH, 0.01)
+    T.falsy(Feel.Moving(below))
+    -- A search lands at once too.
+    pf.Layout("smooth")
+    T.falsy(Feel.Moving(below))
+end)
+
+T.test("options motion: a second flip mid-way turns round from where it is", function()
+    local DUI, pf, card, below, run, flip = growPage()
+    local h0 = card:GetHeight()
+    flip(true)
+    run(0.1)
+    local mid = card:GetHeight()
+    T.truthy(mid > h0)
+    flip(false)
+    run(0.01)
+    T.truthy(math.abs(card:GetHeight() - mid) < 3, "no jump: from where it was")
+    run(0.5)
+    T.near(card:GetHeight(), h0, 0.01, "back to the folded size")
+    T.falsy(card.rows[2]:IsShown())
+end)
+
+T.test("options motion: a leaving row takes no clicks and no D-pad stop", function()
+    local DUI, pf, card, below, run, flip = growPage({ on = true })
+    flip(false)
+    local kid = card.rows[2]
+    T.truthy(kid:IsShown())
+    T.truthy(kid.leaving, "marked leaving")
+    T.truthy(kid.block and kid.block:IsShown() and kid.block:IsMouseEnabled(), "a cover takes its clicks")
+    for _, r in ipairs(DUI.OptionsPanel.PadRows()) do T.truthy(r ~= kid, "no D-pad stop on a leaving row") end
+    run(0.5)
+    flip(true)
+    T.falsy(kid.leaving)
+    T.falsy(kid.block:IsShown(), "back: clicks again")
+end)
+
+T.test("options motion: motion off lands at once", function()
+    local DUI, pf, card, below, run, flip = growPage()
+    DUI.DB.General().motion = false
+    flip(true)
+    T.eq(card.rows[2]:GetAlpha(), 1)
+    T.near(card:GetHeight(), card.goalH or -1, 0.01)
+    T.falsy(DUI.Win.Feel.Moving(below))
+    flip(false)
+    T.falsy(card.rows[2]:IsShown())
+end)
+
+T.test("options motion: the page refreshed again mid-lift leaves the lift alone", function()
+    local DUI, pf, card, below, run, flip = growPage()
+    flip(true)
+    run(0.02)
+    DUI.OptionsPanel.Refresh()   -- another setting's change, a moment later
+    local kid = card.rows[2]
+    T.eq(kid:GetAlpha(), 0, "still waiting its turn, not popped in")
+    T.near(kid.drawnY, kid.offsetY + DUI.Win.Feel.LIFT, 0.01, "still low, about to lift")
+    run(0.5)
+    T.eq(kid:GetAlpha(), 1)
+    T.near(kid.drawnY, kid.offsetY, 0.01)
+end)
+
+T.test("options motion: the page refreshed again mid-fold lets the rows finish fading", function()
+    local DUI, pf, card, below, run, flip = growPage({ on = true })
+    flip(false)
+    run(0.04)
+    local kid = card.rows[2]
+    local a = kid:GetAlpha()
+    T.truthy(a < 1 and a > 0, "fading")
+    DUI.OptionsPanel.Refresh()
+    T.truthy(kid:IsShown(), "still there, not cut off")
+    T.near(kid:GetAlpha(), a, 0.001, "from where it was")
+    run(0.5)
+    T.falsy(kid:IsShown())
+    T.eq(kid:GetAlpha(), 1, "its own alpha back for next time")
+end)
+
+-- A NEW badge's pulse chains one tween into the next. With motion turned off
+-- mid-pulse a tween ends inside its own call, so the chain recursed until the
+-- client stopped it ("C stack overflow" from Nav.lua).
+T.test("options motion: a NEW badge's pulse stops cleanly when motion goes off", function()
+    local DUI = stub.Load({ module = true })
+    local owner = CreateFrame("Frame", nil, UIParent)
+    owner:SetSize(10, 10)
+    owner:Show()
+    local tex = owner:CreateTexture()
+    local pulse = DUI.OptionsNav.Pulse(owner, tex)
+    pulse:Play()
+    settle(0.1)
+    T.truthy(tex:GetAlpha() < 1, "pulsing")
+    DUI:Set("general", "motion", false)
+    settle(10)
+    T.eq(tex:GetAlpha(), 1, "rests at full")
+    T.truthy(pulse:IsPlaying(), "still marked as playing, for when motion comes back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

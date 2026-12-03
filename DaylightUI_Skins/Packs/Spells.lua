@@ -131,9 +131,9 @@ local function sizeStable(f)
         DaylightUI.AfterCombat(function() sizeStable(f) end, "skins:stable:size")
         return
     end
+    -- Its panel layout keeps the game's own size: an attribute written here
+    -- would carry this addon's taint into the game's next ShowUIPanel.
     f:SetSize(STABLE_W, STABLE_H)
-    DaylightUI.Win.PanelAttr(f, "width", STABLE_W)
-    DaylightUI.Win.PanelAttr(f, "height", STABLE_H)
 end
 
 local function placeSlots(f)
@@ -233,7 +233,7 @@ local function watchStable(f)
     local R = _G.EventRegistry
     if type(R) == "table" and R.RegisterCallback then
         for _, e in ipairs({ "StableFrameMixin.PetSelected", "StableFrameMixin.OnSelectedPetChanged" }) do
-            pcall(R.RegisterCallback, R, e, refreshStable, "DaylightUI.stable")
+            DaylightUI.SafeCall(R.RegisterCallback, R, e, refreshStable, "DaylightUI.stable")
         end
     end
     for _, e in ipairs({ "PET_STABLE_UPDATE", "PLAYER_MONEY" }) do

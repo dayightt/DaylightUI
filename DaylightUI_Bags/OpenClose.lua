@@ -14,8 +14,10 @@ local DUI = DaylightUI
 local OC = {}
 ns.OpenClose = OC
 
+-- ToggleBackpack_Combined is the controller radial's Bags: it closes the game's
+-- combined bag with a bare Hide, which nothing else reports.
 OC.FUNCTIONS = { "OpenAllBags", "CloseAllBags", "ToggleAllBags", "OpenBackpack", "CloseBackpack",
-                 "ToggleBackpack", "OpenBag", "CloseBag", "ToggleBag" }
+                 "ToggleBackpack", "OpenBag", "CloseBag", "ToggleBag", "ToggleBackpack_Combined" }
 
 OC.hidden = CreateFrame("Frame")
 OC.hidden:Hide()
@@ -86,6 +88,62 @@ function OC.MoveTips()
     end
 end
 
+-- In a fight with the controller UI on, the game's own bag stands in for this
+-- one. The game only lets an addon hand the D-pad to a window out of combat
+-- (FrameShown), so this bag opened in a fight could be seen but not used; the
+-- game's bag lists itself from its own OnShow. So as a fight starts the game's
+-- closed bag windows go back under their own parent, and the wheel, the bag keys
+-- and the game's own code open them as in the game's UI. A window still open then
+-- stays parked until it closes: brought into view from here, its OnShow would run
+-- as Daylight UI's (the game's bag listeners then run tainted). After the fight
+-- each one is parked again once it's closed, by the player through the game's own
+-- code: hiding an open one from here would run its OnHide the same way.
+OC.home = {}       -- game window -> the parent it had before it was parked
+OC.lent = nil      -- the game's bag windows are out of the parking frame
+OC.fight = false
+
+local function isParked(f) return f:GetParent() == OC.hidden end
+
+-- Out of the parking frame: every closed one, in a fight on a controller.
+function OC.LendClosed()
+    if not OC.lent then return end
+    for _, f in ipairs(OC.GameWindows()) do
+        if isParked(f) and not f:IsShown() then f:SetParent(OC.home[f] or UIParent) end
+    end
+end
+
+function OC.Lend()
+    if not (OC.taken and DUI.Pad and DUI.Pad.On()) then return end
+    OC.lent = true
+    OC.LendClosed()
+end
+
+-- Back in the parking frame, each once it's closed. The fight over and all of
+-- them parked, this bag is the bag again.
+function OC.Repark()
+    if not OC.lent or OC.fight or InCombatLockdown() then return end
+    local open = false
+    for _, f in ipairs(OC.GameWindows()) do
+        if not isParked(f) then
+            if f:IsShown() then open = true else f:SetParent(OC.hidden) end
+        end
+    end
+    if not open then OC.lent = nil end
+end
+
+-- Whether this bag should show: the game has a bag open behind it, or it's held
+-- (bank, trade). While one of the game's windows is lent and open, that one is
+-- the bag on screen.
+function OC.Wanted()
+    if OC.held then return true end
+    if not OC.AnyOpen() then return false end
+    if not OC.lent then return true end
+    for _, f in ipairs(OC.GameWindows()) do
+        if not isParked(f) and f:IsShown() then return false end
+    end
+    return true
+end
+
 -- Match the game's open state at most once per frame (toggling all bags calls
 -- several of these functions in a row).
 local pending = false
@@ -94,14 +152,15 @@ function OC.Follow()
     -- its own close, while the NPC window is still listed. A frame later the bag
     -- would be the last window listed and emptying the list gets refused.
     local w = ns.window
-    if w and w:IsShown() and not OC.held and DUI.Pad and not OC.AnyOpen() then DUI.Pad.Leaving(w) end
+    if w and w:IsShown() and DUI.Pad and not OC.Wanted() then DUI.Pad.Leaving(w) end
     if pending then return end
     pending = true
     C_Timer.After(0, function()
         pending = false
+        if OC.fight then OC.LendClosed() else OC.Repark() end
         local f = ns.window
         if not f then return end
-        if OC.AnyOpen() or OC.held then
+        if OC.Wanted() then
             f:Show()
             if DUI.Pad then DUI.Pad.Returning(f) end   -- closed and reopened in one frame
         elseif DUI.Motion then DUI.Motion.Vanish(f)
@@ -118,7 +177,8 @@ end
 -- game's CloseBag does is RemoveNewItem, done here per window.
 function OC.CloseGame()
     for _, f in ipairs(OC.GameWindows()) do
-        if f:IsShown() then
+        -- A lent one on screen is left to the player (see OC.Lend).
+        if f:IsShown() and isParked(f) then
             if f ~= _G.ContainerFrameCombinedBags and type(UpdateNewItemList) == "function" then
                 pcall(UpdateNewItemList, f)
             end
@@ -144,6 +204,19 @@ function OC.Hold()
     OC.held = true
     OC.Follow()
     return true
+end
+
+-- Open this bag, held like the bank's (OC.Hold) when the game has none open, with
+-- an item's name in its search. The search empties again when the bag closes.
+function OC.ShowItem(name)
+    if type(name) ~= "string" or not ns.window then return end
+    local function search()
+        local f = ns.window
+        if f:IsShown() and f.search then f.search:SetText(name) end
+    end
+    if ns.window:IsShown() then return search() end
+    OC.Hold()
+    C_Timer.After(0, search)   -- OC.Follow shows it on the next frame
 end
 
 -- What a game open/close/toggle call means for a bag held open by OC.Hold: an
@@ -176,7 +249,23 @@ local taken = false
 function OC.Take()
     if taken then return end
     taken = true
-    for _, f in ipairs(OC.GameWindows()) do f:SetParent(OC.hidden) end
+    OC.taken = true
+    for _, f in ipairs(OC.GameWindows()) do
+        OC.home[f] = f:GetParent()
+        f:SetParent(OC.hidden)
+        -- A lent window closed by the game's own code with no function to follow
+        -- (B on the controller): check again once its hide is over.
+        f:HookScript("OnHide", function() if OC.lent then OC.Follow() end end)
+    end
+    -- Told before the lockdown starts, the last moment a frame can be moved freely.
+    DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+        OC.fight = true
+        OC.Lend()
+    end)
+    DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+        OC.fight = false
+        DUI.AfterCombat(OC.Follow, "bagsRepark")
+    end)
     for _, name in ipairs(OC.FUNCTIONS) do
         if type(_G[name]) == "function" then hooksecurefunc(name, after(name)) end
     end
@@ -191,7 +280,7 @@ function OC.Take()
     -- The controller's Character action opens the bags with it, and the game closes
     -- them in CharacterFrame's OnHide, which never runs while that frame is parked.
     DUI.On("CharacterWindowClosed", function()
-        if DUI.Pad.On() and OC.AnyOpen() then OC.CloseAll() end
+        if DUI.Pad.On() and OC.Wanted() then OC.CloseAll() end
     end)
     -- The game opens the bags at the mailbox and auction house, but at a trade only
     -- on a controller. Show this bag there too, the way the bank does (OC.Hold),
@@ -208,7 +297,7 @@ function OC.Take()
     if f then
         f:HookScript("OnHide", function()
             OC.held = nil
-            if OC.AnyOpen() then OC.CloseGame() end
+            if OC.Wanted() then OC.CloseGame() end
         end)
     end
 end

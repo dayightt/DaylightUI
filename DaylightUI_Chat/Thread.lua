@@ -253,7 +253,7 @@ function Thread.Head(t)
             t.portrait:SetTexture(DUI.MEDIA .. "ui-chat.png")
             t.portrait:SetTexCoord(0, 1, 0, 1)
             local lab = Style.INK.LABEL
-            t.portrait:SetVertexColor(lab[1], lab[2], lab[3], 1)
+            DUI.Palette.Paint(t.portrait, "SetVertexColor", lab, 1)
         end
     else
         t.sub:SetText("")
@@ -308,7 +308,11 @@ Thread.LINKS = {
 
 local function send(t, text)
     local c = t.c and ns.Talk.Get(t.c)
-    if c and ns.Talk.Send(c, text) then return true end
+    if c and ns.Talk.Send(c, text) then
+        -- Up in any typing box brings it back, as a line sent from the chat box does.
+        ns.Recall.Keep(text)
+        return true
+    end
     return false
 end
 
@@ -333,7 +337,7 @@ function Thread.New(parent, opts)
     t.rim:SetTexture(DUI.MEDIA .. "portrait-rim.png")
     t.rim:SetPoint("TOPLEFT", t.portrait, "TOPLEFT", -3, 3)
     t.rim:SetPoint("BOTTOMRIGHT", t.portrait, "BOTTOMRIGHT", 3, -3)
-    t.rim:SetVertexColor(Style.BAND[1], Style.BAND[2], Style.BAND[3], 1)
+    DUI.Palette.Paint(t.rim, "SetVertexColor", Style.BAND, 1)
     t.name = Style.Text(parent, Style.SIZE.head, "LEFT")
     t.name:SetPoint("TOPLEFT", t.portrait, "TOPRIGHT", 10, -2)
     t.name:SetWordWrap(false)
@@ -371,14 +375,20 @@ function Thread.New(parent, opts)
     -- Input box at the bottom, with Send, styled like the chat's own footer.
     t.send = W().Button(parent, L["Send"], DUI.Widgets.INPUT_H)
     t.send:SetWidth(64)
+    -- Once a line is sent the box lets go of the keyboard, as the game's own chat
+    -- box does, so the next key press is a spell again (a healer mid-fight).
     t.send:SetScript("OnClick", function()
         if send(t, t.input:GetText()) then t.input:SetText("") end
+        t.input:ClearFocus()
     end)
     t.input = W().Input(parent, { hint = L["Reply..."], maxLetters = 255 })
     t.input:SetScript("OnEnterPressed", function(box)
         if send(t, box:GetText()) then box:SetText("") end
+        box:ClearFocus()
     end)
     t.input:SetScript("OnEscapePressed", function(box) box:ClearFocus() end)
+    ns.Recall.Own(t.input) -- Up/Down: the lines you sent, as in the chat box
+    DUI.LinkBox(t.input) -- a Shift-clicked item, quest or spell goes into the reply
     local bottom = t.input
     -- The lines in between.
     t.list = CreateFrame("ScrollFrame", nil, parent)

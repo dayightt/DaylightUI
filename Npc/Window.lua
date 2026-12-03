@@ -32,6 +32,10 @@ Npc.TITLE_SIZE = DUI.Style.SIZE.title
 Npc.COIN = DUI.MEDIA .. "coin-gold.png"   -- marks the reward that sells for the most
 Npc.SAID_GAP = 12    -- extra px between the NPC's text and the quests or choices below
 Npc.BUSY = { 0.95 * 0.85, 0.72 * 0.85, 0.32 * 0.85 }   -- quest in progress: INK.WARN, softened
+-- The game's quest window sounds, heard when the player picks the game's sounds:
+-- the window opening and closing, and its Decline, Goodbye and Cancel buttons.
+Npc.TALK_SOUNDS = { open = "IG_QUEST_LIST_OPEN", close = "IG_QUEST_LIST_CLOSE" }
+Npc.CANCEL_KIT = "IG_QUEST_CANCEL"
 
 Npc.FRAMES = {
     gossip = function() return _G.GossipFrame end,
@@ -42,11 +46,11 @@ Npc.FRAMES = {
 -- Which game window each page belongs to, and which page shows it.
 Npc.KIND = { gossip = "gossip", greeting = "quest", detail = "quest", progress = "quest", reward = "quest", merchant = "merchant", trainer = "trainer" }
 Npc.PAGE = { merchant = "shop", trainer = "train" }
--- Game windows parked under the kit's veil instead of the hidden frame, because they're
--- checked with IsVisible on open. The trainer closes itself otherwise. Other addons
--- hook the vendor's OnShow and read IsVisible, and its own OnShow/OnHide handle bags
+-- Game windows that must stay shown while parked, so they wait on the kit's aside
+-- holder. The trainer has to be visible or the game closes it. Other addons hook
+-- the vendor's OnShow and read IsVisible, and its own OnShow/OnHide handle bags
 -- and the filter (Shop.lua).
-Npc.VEIL = { trainer = true, merchant = true }
+Npc.ASIDE = { trainer = true, merchant = true }
 Npc.TRAINER_REFRESH = { TRAINER_UPDATE = true, TRAINER_SERVICE_INFO_NAME_UPDATE = true, PLAYER_MONEY = true }
 Npc.EVENTS = { QUEST_GREETING = "greeting", QUEST_DETAIL = "detail", QUEST_PROGRESS = "progress", QUEST_COMPLETE = "reward" }
 
@@ -108,6 +112,20 @@ local function firstPress()
     return true
 end
 
+-- Where the reward page's Complete button is, in UIParent units, while it
+-- shows: the XP orbs of a turn-in bloom where the player clicked.
+function ns.XPSpot()
+    if S.mode ~= "reward" then return nil end
+    local f = cur()
+    local page = f and f.pages and f.pages.talk
+    local b = page and page.foot and page.foot.buttons and page.foot.buttons[1]
+    if not (b and b:IsVisible()) then return nil end
+    local x, y = b:GetCenter()
+    if type(x) ~= "number" or type(y) ~= "number" then return nil end
+    local k = (b:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+    return x * k, y * k
+end
+
 function Npc.Goodbye()
     if S.sample then return Npc.Close() end
     if S.mode == "merchant" then
@@ -123,41 +141,16 @@ function Npc.Goodbye()
 end
 
 local function pickQuest(q)
-    if S.sample then
-        S.fromList = true
-        return Npc.Show(q.kind == "active" and "reward" or "detail", Npc.SampleQuest(q.kind == "active"))
-    end
+    if S.sample then return Npc.Show(q.kind == "active" and "reward" or "detail", Npc.SampleQuest(q.kind == "active")) end
     -- A row from the previous page: the NPC moved on before the window did.
     if S.mode ~= "gossip" and not q.index then return end
     if not firstPress() then return end
-    S.fromList = #(Npc.rows or {}) > 1
     hold()
     if S.mode == "gossip" then
         if q.kind == "active" then C_GossipInfo.SelectActiveQuest(q.questID) else C_GossipInfo.SelectAvailableQuest(q.questID) end
     else
         if q.kind == "active" then SelectActiveQuest(q.index) else SelectAvailableQuest(q.index) end
     end
-end
-
--- Back to the giver's list from a quest page. The game has no call for it, so this
--- talks to the NPC again, as a right-click on them would. Only offered when the quest
--- came from a list of more than one, and not under the client's restrictions, where
--- InteractUnit is held back.
-function Npc.CanGoBack()
-    if not S.fromList then return false end
-    if S.sample then return true end
-    local P = C_PlayerInteractionManager
-    return type(P) == "table" and type(P.InteractUnit) == "function" and not DUI.Restricted()
-end
-
-function Npc.Back()
-    if not Npc.CanGoBack() then return end
-    if S.sample then return Npc.Sample() end
-    if not firstPress() then return end
-    local unit = UnitExists("npc") and "npc" or UnitExists("questnpc") and "questnpc"
-    if not unit then return end
-    hold()   -- the list comes back in the same window
-    C_PlayerInteractionManager.InteractUnit(unit, true)
 end
 
 local function pickOption(o)
@@ -183,10 +176,12 @@ function Npc.Accept()
     if S.sample then return Npc.Close() end
     if d.pvp then
         -- The game's own question (CONFIRM_ACCEPT_PVP_QUEST): yes accepts, no declines.
-        DUI.Widgets.Ask({ key = "pvpQuest", text = CONFIRM_ACCEPT_PVP_QUEST or L["Accepting this quest will flag you for PvP. Accept anyway?"],
+        DUI.Widgets.Ask({ key = Npc.PVP_ASK, text = CONFIRM_ACCEPT_PVP_QUEST or L["Accepting this quest will flag you for PvP. Accept anyway?"],
             yes = ACCEPT or L["Accept"], no = CANCEL or L["Cancel"],
-            onYes = function() AcceptQuest() end,
-            onNo = function() if type(DeclineQuest) == "function" then DeclineQuest() end end })
+            onYes = function() if S.mode == "detail" then AcceptQuest() end end,
+            -- Closing the window takes the question away (Npc.Close): the talk is
+            -- already over then, so there is nothing to decline.
+            onNo = function() if S.mode == "detail" and type(DeclineQuest) == "function" then DeclineQuest() end end })
         return
     end
     if not firstPress() then return end
@@ -269,6 +264,8 @@ function Npc.Complete()
     if S.sample then return Npc.Close() end
     if not firstPress() then return end
     local only = choiceCount() == 1 and (d.choices and d.choices[1] and d.choices[1].index or 1)
+    -- The XP orbs note where Complete is now: the window closes before the XP comes.
+    DUI.Fire("QuestTurnIn")
     GetQuestReward(S.choice or only or 0)
 end
 
@@ -280,19 +277,30 @@ local function tooltipFor(it)
         GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
         if S.sample then
             GameTooltip:SetText(it.name or "")
+        elseif it.spell then
+            GameTooltip:SetSpellByID(it.spellID)
+        elseif it.extra == "honor" then
+            local C = Constants and Constants.CurrencyConsts
+            if C and C.HONOR_CURRENCY_ID and GameTooltip.SetCurrencyByID then GameTooltip:SetCurrencyByID(C.HONOR_CURRENCY_ID)
+            else GameTooltip:SetText(it.name or "") end
+        elseif it.extra then
+            GameTooltip:SetText(it.tip or it.name or "", 1, 1, 1)
         elseif it.currency then
             if GameTooltip.SetQuestCurrency then GameTooltip:SetQuestCurrency(it.kind, it.index) end
         elseif GameTooltip.SetQuestItem then
             GameTooltip:SetQuestItem(it.kind, it.index, false)
-            if type(GameTooltip_ShowCompareItem) == "function" then GameTooltip_ShowCompareItem(GameTooltip) end
         end
         GameTooltip:Show()
-        b.UpdateTooltip = tooltipFor(it)   -- the game's tooltip timer calls this, so Shift compares mid-hover
     end
 end
 
--- Shift-click link: a currency has its own, the quest item index means nothing for it.
+-- Shift-click link: a currency or a spell has its own, the quest item index means
+-- nothing for them.
 local function linkOf(it)
+    if it.spell then
+        return C_Spell and type(C_Spell.GetSpellLink) == "function" and C_Spell.GetSpellLink(it.spellID) or nil
+    end
+    if it.extra then return nil end
     if it.currency then
         if it.currencyID and C_CurrencyInfo and type(C_CurrencyInfo.GetCurrencyLink) == "function" then
             return C_CurrencyInfo.GetCurrencyLink(it.currencyID, it.count)
@@ -316,6 +324,8 @@ local function tilesFor(list, choosing, best)
             tint = bad and ns.Shop.BAD_ICON or nil, picked = choosing and S.choice == (it.index or i),
             mark = best and ns.Data.SaleOf(it) == best and Npc.COIN or nil,
             tooltip = tooltipFor(it), link = not S.sample and function() return linkOf(it) end or nil,
+            -- The game compares every quest item with your gear, Shift or not.
+            compare = not (it.currency or it.spell or it.extra) and "always" or nil,
             onClick = choosing and function() Npc.Pick(i) end or nil }
     end
     return out
@@ -323,12 +333,21 @@ end
 
 -- Quest marker beside a quest line: custom art for quests the player has (white, tinted:
 -- gold ? when ready, amber ring in progress), the game's ! for offered ones.
+-- An offered quest the game marks differently (repeatable, legendary) wears the
+-- game's mark; a trivial one is dimmed, as the game's gossip does, in the same
+-- dim as its name.
 local function questIcon(q)
     if q.kind == "active" then
         if q.complete then return DUI.MEDIA .. "quest-ready.png", nil, ns.Data.YELLOW end
         return DUI.MEDIA .. "quest-progress.png", nil, Npc.BUSY
     end
-    return nil, "QuestNormal"
+    local dim = q.trivial and ns.Data.TRIVIAL or nil
+    local asset, isAtlas = ns.Data.OfferIcon(q)
+    if asset then
+        if isAtlas then return nil, asset, dim end
+        return asset, nil, dim
+    end
+    return nil, "QuestNormal", dim
 end
 
 local function keyFor(n)
@@ -336,19 +355,24 @@ local function keyFor(n)
     return n <= 9 and tostring(n) or ""   -- past 9, blank space only so rows line up
 end
 
+-- A quest's name with its level after it, in the quest's difficulty color.
+local function withLevel(title, level, color)
+    title = title or ""
+    if type(level) ~= "number" or level <= 0 then return title end
+    return title .. "  " .. Parts.Hex(color or DUI.Style.INK.LABEL) .. level .. "|r"
+end
+
 local function questRows(s, quests, n, air)
     for _, q in ipairs(quests) do
         n = n + 1
         local icon, atlas, iconColor = questIcon(q)
         local color = q.kind == "active" and not q.complete and Npc.BUSY or ns.Data.QuestColor(q.questID, q.level, q.trivial)
-        local text = q.title or ""
-        if q.level and q.level > 0 then
-            local lc = ns.Data.QuestColor(q.questID, q.level, q.trivial) or DUI.Style.INK.LABEL
-            text = text .. "  " .. Parts.Hex(lc) .. q.level .. "|r"
-        end
+        local text = withLevel(q.title, q.level, ns.Data.QuestColor(q.questID, q.level, q.trivial))
         if air > 0 then s:Gap(air) end
+        -- The game's greeting plays IG_QUEST_LIST_SELECT on a pick; its gossip list plays none.
         Npc.rows[n] = s:Row({ text = text, color = color, icon = icon, atlas = atlas, iconColor = iconColor, key = keyFor(n),
-            onClick = function() pickQuest(q) end })
+            tag = ns.Data.TagFor(q.questID), onClick = function() pickQuest(q) end,
+            sound = S.mode == "greeting" and "IG_QUEST_LIST_SELECT" or false })
     end
     return n
 end
@@ -385,21 +409,35 @@ function Npc.Fill(page)
             end
         end
     else
-        s:Text(d.title, { size = Npc.TITLE_SIZE, color = d.color })
+        s:Text(withLevel(d.title, d.level, d.color), { size = Npc.TITLE_SIZE, color = d.color })
+        local tag = ns.Data.TagFor(d.questID)
+        if tag then s:Tag(tag.text, tag.color, 4) end
         said = s:Text(d.text, say)
         if S.mode == "detail" and d.objective ~= "" then
             s:Section(L["Objectives"])
             s:Text(d.objective)
         end
-        if S.mode == "progress" then
-            if #d.required > 0 then
-                s:Section(L["Required"])
-                s:Items(tilesFor(d.required, false))
+        if S.mode == "detail" then
+            -- QuestInfo_ShowSpecialObjectives and QuestInfo_ShowGroupSize.
+            if d.criteria then
+                s:Text(LEARN_SPELL_OBJECTIVE or L["Learn this spell:"], { size = DUI.Style.SIZE.small, color = DUI.Style.INK.LABEL })
+                s:Items(tilesFor({ d.criteria }, false))
             end
-            if (d.cost or 0) > 0 then s:Money(d.cost) end
+            if (d.group or 0) > 0 then
+                s:Text(string.format(QUEST_SUGGESTED_GROUP_NUM or L["Suggested players: %d"], d.group),
+                    { size = DUI.Style.SIZE.small, color = DUI.Style.INK.WARN })
+            end
+        end
+        if S.mode == "progress" then
+            local cost = d.cost or 0
+            if #d.required > 0 or cost > 0 then s:Section(L["Required"]) end
+            if #d.required > 0 then s:Items(tilesFor(d.required, false)) end
+            -- Red when you can't pay it, as the game's turn-in page.
+            if cost > 0 then s:Money(cost, nil, { short = type(GetMoney) == "function" and GetMoney() < cost }) end
         else
             local choosing = S.mode == "reward"
-            if #d.choices > 0 or #d.rewards > 0 or d.money > 0 or d.xp > 0 then
+            local spells, extras = d.spells or {}, d.extras or {}
+            if #d.choices > 0 or #d.rewards > 0 or d.money > 0 or d.xp > 0 or #spells > 0 or #extras > 0 or d.rewardTitle then
                 s:Section(choosing and #d.choices > 1 and L["Choose your reward"] or L["Rewards"])
             end
             S.stuckShown = choosing and Npc.RewardsStuck()
@@ -413,9 +451,20 @@ function Npc.Fill(page)
                 Npc.tiles = s:Items(tilesFor(d.choices, choosing, best))
                 if not choosing then Npc.tiles = nil end
             end
-            if #d.rewards > 0 then
-                if #d.choices > 0 then s:Text(L["You'll also get:"], { size = DUI.Style.SIZE.small, color = Parts.DIM }) end
-                s:Items(tilesFor(d.rewards, false))
+            -- Spells the quest teaches or casts on you, each kind under the game's own words.
+            for _, group in ipairs(spells) do
+                if group.header then s:Text(group.header, { size = DUI.Style.SIZE.small, color = Parts.DIM }) end
+                s:Items(tilesFor(group.list, false))
+            end
+            if d.rewardTitle then
+                s:Text((REWARD_TITLE or L["Title:"]) .. " " .. Parts.Hex(DUI.Style.INK.VALUE) .. d.rewardTitle .. "|r")
+            end
+            local fixed = {}
+            for _, it in ipairs(d.rewards) do fixed[#fixed + 1] = it end
+            for _, it in ipairs(extras) do fixed[#fixed + 1] = it end
+            if #fixed > 0 then
+                if #d.choices > 0 or #spells > 0 or d.rewardTitle then s:Text(L["You'll also get:"], { size = DUI.Style.SIZE.small, color = Parts.DIM }) end
+                s:Items(tilesFor(fixed, false))
             end
             s:Money(d.money, d.xp)
         end
@@ -435,13 +484,6 @@ local function acceptKeyName()
 end
 local function escName() if ns.Setting("keys") ~= false and not DUI.Pad.On() then return L["Esc"] end end
 
--- Back sits just before the last button (Decline, Goodbye, Later) when there's a list
--- to go back to.
-local function withBack(list)
-    if Npc.CanGoBack() then table.insert(list, #list, { text = BACK or L["Back"], onClick = Npc.Back }) end
-    return list
-end
-
 -- Footer buttons for this page, left to right, main one first (Parts.Footer).
 function Npc.Buttons()
     local m, d = S.mode, S.data
@@ -450,11 +492,12 @@ function Npc.Buttons()
         return { { text = L["Goodbye"], key = esc, onClick = Npc.Goodbye } }
     elseif m == "detail" then
         if d.auto then return { { text = OKAY or L["Okay"], primary = true, key = ok, onClick = Npc.Accept } } end
-        return withBack({ { text = L["Accept"], primary = true, key = ok, onClick = Npc.Accept },
-                 { text = L["Decline"], tone = "no", key = esc, onClick = Npc.Goodbye } })
+        return { { text = L["Accept"], primary = true, key = ok, onClick = Npc.Accept },
+                 { text = L["Decline"], tone = "no", key = esc, onClick = Npc.Goodbye, sound = Npc.CANCEL_KIT } }
     elseif m == "progress" then
-        return withBack({ { text = CONTINUE or L["Continue"], primary = true, off = not d.completable, key = ok, onClick = Npc.Continue },
-                 { text = L["Goodbye"], key = esc, onClick = Npc.Goodbye } })
+        return { { text = CONTINUE or L["Continue"], primary = true, off = not d.completable, key = ok, onClick = Npc.Continue,
+                   sound = "IG_QUEST_LIST_OPEN" },
+                 { text = L["Goodbye"], key = esc, onClick = Npc.Goodbye, sound = Npc.CANCEL_KIT } }
     elseif m == "reward" then
         if Npc.RewardsStuck() then
             return { { text = CLOSE or L["Close"], primary = true, key = ok, onClick = Npc.Goodbye } }
@@ -464,8 +507,8 @@ function Npc.Buttons()
         local text = pending and (RETRIEVING_ITEM_INFO or L["Loading..."]) or off and L["Choose a reward"] or L["Complete"]
         S.pendingShown = pending
         if S.confirm and (d.cost or 0) > 0 and DUI.MoneyString then text = string.format(L["Pay %s"], DUI.MoneyString(d.cost)) end
-        return withBack({ { text = text, primary = true, off = off, key = ok, onClick = Npc.Complete },
-                 { text = L["Later"], key = esc, onClick = Npc.Goodbye } })
+        return { { text = text, primary = true, off = off, key = ok, onClick = Npc.Complete },
+                 { text = L["Later"], key = esc, onClick = Npc.Goodbye, sound = Npc.CANCEL_KIT } }
     end
     return {}
 end
@@ -554,13 +597,19 @@ end
 -- The game's quest window shows this when no NPC gives the quest.
 local BOOK = "Interface\\QuestFrame\\UI-QuestLog-BookIcon"
 
-local function header(f)
-    local name = DUI.UnitName("npc")
-    local r, g, b = DUI.Style.ReactionColor(type(UnitReaction) == "function" and UnitReaction("npc", "player") or nil)
+-- The game's quest window is about "questnpc" (who gives the quest: a party member
+-- sharing one, an object), its gossip about "npc".
+function Npc.UnitFor(mode) return Npc.KIND[mode] == "quest" and "questnpc" or "npc" end
+
+local function header(f, unit)
+    unit = unit or "npc"
+    S.unit = unit
+    local name = DUI.UnitName(unit)
+    local r, g, b = DUI.Style.ReactionColor(type(UnitReaction) == "function" and UnitReaction(unit, "player") or nil)
     local zone = (type(GetSubZoneText) == "function" and GetSubZoneText()) or ""
     if zone == "" and type(GetZoneText) == "function" then zone = GetZoneText() or "" end
     Win.SetTitle(f, name or "", { r, g, b }, zone)
-    Win.SetPortrait(f, "npc", BOOK)
+    Win.SetPortrait(f, unit, BOOK)
 end
 
 -- Dragged position (header, Win.Drag), saved per profile in the module's `spot`
@@ -581,7 +630,7 @@ local function place(f, kind)
     if f.placedOn == g then return end
     f.placedOn = g
     f:ClearAllPoints()
-    if type(g) == "table" then f:SetPoint("TOPLEFT", g, "TOPLEFT", 0, 0) else f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116) end
+    if not (type(g) == "table" and Win.Followers.PlaceOn(f, g)) then f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116) end
 end
 
 -- Show a page. Opens the window if closed (header first, then page), otherwise the
@@ -597,7 +646,6 @@ function Npc.Show(mode, data, sample)
     Npc.open = f
     local opening = not Win.IsOpen(f)
     if sample ~= nil then S.sample = sample elseif opening then S.sample = false end
-    if Npc.KIND[mode] ~= "quest" or mode == "greeting" then S.fromList = nil end   -- Back only from a quest page
     S.mode, S.data, S.choice, S.confirm = mode, data, nil, false
     S.holdUntil, S.sentUntil = 0, 0
     S.itemWaits = {}
@@ -608,7 +656,10 @@ function Npc.Show(mode, data, sample)
     Npc.Watch()
     if mode == "reward" and data.choices and #data.choices == 1 then S.choice = data.choices[1].index or 1 end
     if f == Npc.scene then ns.Scene.Place() else place(f, Npc.KIND[mode]) end
-    if opening and not S.sample then header(f) end
+    if opening and not S.sample then header(f, Npc.UnitFor(mode)) end
+    -- Under the game's sounds the talk pages sound like its quest window; the vendor
+    -- and trainer are heard through their own game windows.
+    f.duiGameSounds = not Npc.PAGE[mode] and Npc.TALK_SOUNDS or nil
     local shop = mode == "merchant"
     if shop and (opening or Npc.lastMode ~= "merchant") then
         ns.Shop.Opened()
@@ -621,6 +672,7 @@ function Npc.Show(mode, data, sample)
     if f.money then
         f.money:SetShown(shop or mode == "trainer")
         f.wallet:SetShown(shop)
+        for _, b in ipairs(f.walletHits or {}) do b:SetShown(shop and b.link ~= nil) end
     end
     Npc.lastMode = mode
     Win.ShowPage(f, Npc.PAGE[mode] or "talk")
@@ -639,10 +691,23 @@ function Npc.Show(mode, data, sample)
     DUI.Pad.Refresh(f)
 end
 
+Npc.PVP_ASK = "pvpQuest"
+
 function Npc.Close()
     local f = Npc.frame
     if not f then return end
-    S.mode, S.data, S.fromList = nil, nil, nil
+    -- The game's quest window plays its auto-accept sound as an auto quest closes.
+    local auto = S.mode == "detail" and S.data and S.data.auto and not S.sample
+    local autoID = auto and S.data.questID or nil
+    S.mode, S.data = nil, nil
+    if auto and type(PlayAutoAcceptQuestSound) == "function" then DUI.SafeCall(PlayAutoAcceptQuestSound) end
+    -- So does its tracker pop-up go (QuestFrame_OnHide), which the parked game window
+    -- never does behind this one.
+    if type(autoID) == "number" and type(RemoveAutoQuestPopUp) == "function" then DUI.SafeCall(RemoveAutoQuestPopUp, autoID) end
+    -- Its PvP question goes with it (QuestFrame_OnHide hides QuestFrame.dialog).
+    local W = DUI.Widgets
+    local asking = W.Asking and W.Asking()
+    if asking and asking.key == Npc.PVP_ASK then W.Answer(false) end
     for _, w in ipairs({ f, Npc.scene }) do
         Win.KeysOn(w, false)
         Win.Close(w)
@@ -658,7 +723,7 @@ function Npc.SampleQuest(ready)
     local boots = { kind = "choice", index = 1, name = L["Walking Boots"], texture = SAMPLE_ICON, quality = 2, sell = 120 }
     local band = { kind = "choice", index = 2, name = L["Herbalist's Band"], texture = SAMPLE_ICON, quality = 2, sell = 340 }
     local blade = { kind = "choice", index = 3, name = L["Mine Clearer's Blade"], texture = SAMPLE_ICON, quality = 1, sell = 90 }
-    return { mode = ready and "reward" or "detail", title = L["Kobold Candles"], color = ns.Data.YELLOW,
+    return { mode = ready and "reward" or "detail", title = L["Kobold Candles"], level = 6, color = ns.Data.YELLOW,
         text = ready and L["Eight candles, and hardly a dent in them! Here, pick something for your trouble."]
             or L["The kobolds in the mine carry candles on their heads to see in the dark. Bring me eight of them and I'll make it worth your while."],
         objective = L["Bring 8 Large Candles to William Pestle in Goldshire."],
@@ -708,6 +773,14 @@ function Npc.Want(mode, event)
 end
 
 function Npc.OnEvent(_, event, ...)
+    if event == "UNIT_PORTRAIT_UPDATE" or event == "PORTRAITS_UPDATED" then
+        -- A portrait that wasn't loaded when the window opened.
+        local f = cur()
+        if S.mode and not S.sample and S.unit and Win.IsOpen(f) and (event == "PORTRAITS_UPDATED" or (...) == S.unit) then
+            Win.SetPortrait(f, S.unit, BOOK)
+        end
+        return
+    end
     if event == "GOSSIP_SHOW" then
         S.closed.gossip = false
         Npc.Want("gossip", event)
@@ -733,6 +806,7 @@ function Npc.OnEvent(_, event, ...)
         if T and C_Trainer and C_Trainer.GetTrainerType and C_Trainer.GetTrainerType() == T.Pet then
             local function lend()
                 if not Win.Followers.Lend(Npc.follow, "trainer") then return false end
+                Npc.TrainerFit(_G.ClassTrainerFrame)
                 ns.trainerLent = true
                 DUI.Fire("TrainerLent")
                 return true
@@ -754,21 +828,33 @@ function Npc.OnEvent(_, event, ...)
         end
     elseif S.mode == "merchant" then
         -- Money, bags, durability or stock changed: refresh shelf and footer, once per frame.
+        -- Item info only while something on the shelf still loads, and trainer or quest
+        -- reward events never touch the shelf.
+        if Npc.SHOP_QUIET[event] or (event == "GET_ITEM_INFO_RECEIVED" and not ns.Shop.pending) then return end
         if event == "PLAYER_MONEY" then ns.Shop.RollMoney() end
-        if event == "BAG_UPDATE_DELAYED" then ns.Shop.BagsChanged() end
+        if event == "BAG_UPDATE_DELAYED" or event == "BAG_SLOT_FLAGS_UPDATED" then ns.Shop.BagsChanged() end
         if not Npc.shopSoon then
             Npc.shopSoon = true
             C_Timer.After(0, function() Npc.shopSoon = false; ns.Shop.Refresh() end)
         end
-    elseif event == "QUEST_ITEM_UPDATE" or event == "QUEST_LOG_UPDATE" or event == "GET_ITEM_INFO_RECEIVED" then
+    elseif event == "QUEST_ITEM_UPDATE" or event == "QUEST_LOG_UPDATE" or event == "GET_ITEM_INFO_RECEIVED"
+        or event == "LEARNED_SPELL_IN_SKILL_LINE" then
         -- Late item names or prices, or a quest that became ready: re-read in place, once per
         -- frame with scroll kept (like Shop.Refresh). The pick is a game index, so it holds.
         -- GET_ITEM_INFO_RECEIVED fires on every hover, so it only counts while a price is pending.
-        local again = event == "QUEST_ITEM_UPDATE" or (event == "QUEST_LOG_UPDATE" and S.mode == "gossip")
-            or (event == "GET_ITEM_INFO_RECEIVED" and S.data and S.data.salePending)
+        -- As the game's: the quest log refreshes a greeting, and a gossip only while it
+        -- lists quests; a spell learned refreshes the spell rewards it may drop.
+        local d = S.data
+        local again = event == "QUEST_ITEM_UPDATE"
+            or (event == "QUEST_LOG_UPDATE" and (S.mode == "greeting" or (S.mode == "gossip" and d and #(d.quests or {}) > 0)))
+            or (event == "GET_ITEM_INFO_RECEIVED" and d and d.salePending)
+            or (event == "LEARNED_SPELL_IN_SKILL_LINE" and d and #(d.spells or {}) > 0)
         if again then Npc.RefillSoon() end
     end
 end
+
+-- Events that reach a merchant's page but change nothing on it.
+Npc.SHOP_QUIET = { QUEST_ITEM_UPDATE = true, TRAINER_UPDATE = true, TRAINER_SERVICE_INFO_NAME_UPDATE = true }
 
 function Npc.RefillSoon()
     if S.mode and Win.IsOpen(cur()) and not Npc.talkSoon then
@@ -780,23 +866,27 @@ end
 -- A reward whose item isn't cached has no name yet, and QUEST_ITEM_UPDATE doesn't
 -- always follow. Ask the game to load each one, as its own quest window does, and
 -- refill when it arrives. Each item is asked for once per page.
+-- A reward page with none of the choices the quest log has names no items at all,
+-- so the log's choice items are asked for instead: the page can be waiting on them.
 function Npc.LoadItems(d)
-    if S.sample or not (d and d.choices) or not (Item and Item.CreateFromItemID) then return end
+    if S.sample or not d or not (Item and Item.CreateFromItemID) then return end
     local waits = S.itemWaits
     if not waits then return end
-    for _, list in ipairs({ d.choices, d.rewards or {} }) do
-        for _, it in ipairs(list) do
-            local id = it.loading and it.itemID
-            if type(id) == "number" and not waits[id] then
-                waits[id] = true
-                local ok, item = pcall(Item.CreateFromItemID, Item, id)
-                if ok and type(item) == "table" then
-                    item:ContinueOnItemLoad(function()
-                        if S.itemWaits == waits then Npc.RefillSoon() end
-                    end)
-                end
-            end
+    local function ask(id)
+        if type(id) ~= "number" or waits[id] then return end
+        waits[id] = true
+        local ok, item = pcall(Item.CreateFromItemID, Item, id)
+        if ok and type(item) == "table" then
+            item:ContinueOnItemLoad(function()
+                if S.itemWaits == waits then Npc.RefillSoon() end
+            end)
         end
+    end
+    for _, list in ipairs({ d.choices or {}, d.rewards or {}, d.required or {} }) do
+        for _, it in ipairs(list) do ask(it.loading and it.itemID) end
+    end
+    if S.mode == "reward" and #(d.choices or {}) == 0 then
+        for _, id in ipairs(ns.Data.LogChoiceItems(d.questID)) do ask(id) end
     end
 end
 
@@ -879,7 +969,7 @@ function Npc.Changed(kind, shown, away)
         if S.mode and Npc.KIND[S.mode] == kind then Npc.Close() end
         return
     end
-    -- The veiled vendor and trainer still run their own OnHide, which already told the server.
+    -- The vendor and trainer held aside still run their own OnHide, which already told the server.
     if kind == "merchant" then S.closed.merchant = true end
     if kind == "trainer" then S.closed.trainer = true; ns.Train.Closed() end
     if not S.closed[kind] then
@@ -911,8 +1001,9 @@ end
 Npc.LISTEN = { "GOSSIP_SHOW", "GOSSIP_CLOSED", "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE",
     "QUEST_FINISHED", "QUEST_ITEM_UPDATE", "QUEST_LOG_UPDATE", "MERCHANT_SHOW", "MERCHANT_CLOSED", "MERCHANT_UPDATE",
     "MERCHANT_FILTER_ITEM_UPDATE", "PLAYER_MONEY", "BAG_UPDATE_DELAYED", "UPDATE_INVENTORY_DURABILITY", "GET_ITEM_INFO_RECEIVED",
-    "CURRENCY_DISPLAY_UPDATE",
-    "TRAINER_SHOW", "TRAINER_CLOSED", "TRAINER_UPDATE", "TRAINER_SERVICE_INFO_NAME_UPDATE" }
+    "CURRENCY_DISPLAY_UPDATE", "GUILDBANK_UPDATE_MONEY", "BAG_SLOT_FLAGS_UPDATED",
+    "TRAINER_SHOW", "TRAINER_CLOSED", "TRAINER_UPDATE", "TRAINER_SERVICE_INFO_NAME_UPDATE",
+    "LEARNED_SPELL_IN_SKILL_LINE", "PORTRAITS_UPDATED" }
 
 -- Created size of a page: talk uses Npc.W, trainer and shop their own widths.
 function Npc.Base(id)
@@ -1013,9 +1104,18 @@ function Npc.PadKeys()
     }
 end
 
+-- LB and RB step through the shop's Shop and Buy back tabs, as the game's vendor
+-- (its TabIndicators). Other pages have none.
+function Npc.PadTabs()
+    local page = S.mode == "merchant" and Npc.frame and Npc.frame.pages.shop
+    if not page then return {}, nil end
+    return { page.tabShop, page.tabBack }, ns.Shop.state.tab == "back" and 2 or 1
+end
+
 local function padSetup(f)
     f.padSelect = Npc.PadSelect
     f.padKeys = Npc.PadKeys()
+    f.padTabs = Npc.PadTabs
 end
 
 -- Daylight UI's window or the game's own ones (Win.Swap): one pick, the "enabled"
@@ -1030,6 +1130,26 @@ function Npc.TrainerAsItself()
     DUI.Fire("TrainerLent")
 end
 
+-- The game fills its trainer window as it shows, while it still waits shrunk
+-- under the aside holder. Text there measures far wider than it draws, so the
+-- filter button stretched across the screen and names beside a TP cost were cut
+-- to nothing. Once lent back at its real size, the window's own functions size
+-- them again.
+function Npc.TrainerFit(f)
+    if type(f) ~= "table" then return end
+    local drop = f.FilterDropdown
+    if type(drop) == "table" and type(drop.UpdateText) == "function" then DUI.SafeCall(drop.UpdateText, drop) end
+    local box = f.ScrollBox
+    -- ForEachFrame asks the list's view without checking, and an unfilled list has none.
+    if type(box) ~= "table" or type(box.ForEachFrame) ~= "function"
+        or (type(box.GetView) == "function" and not box:GetView()) then return end
+    DUI.SafeCall(box.ForEachFrame, box, function(row)
+        if type(row) == "table" and type(row.UpdateNameWidth) == "function" then
+            DUI.SafeCall(row.UpdateNameWidth, row)
+        end
+    end)
+end
+
 local function beastTraining()
     local T = Enum and Enum.TrainerType
     return T ~= nil and C_Trainer ~= nil and C_Trainer.GetTrainerType ~= nil and C_Trainer.GetTrainerType() == T.Pet
@@ -1040,17 +1160,22 @@ end
 function Npc.GiveAway()
     if not Npc.follow then return end
     Npc.Close()
-    for kind in pairs(Npc.frames) do Win.Followers.Release(Npc.follow, kind) end
+    for kind in pairs(Npc.frames) do
+        local open = Win.Followers.Parked(Npc.follow, kind)
+        if Win.Followers.Release(Npc.follow, kind) and open and kind == "trainer" then
+            Npc.TrainerFit(_G.ClassTrainerFrame)
+        end
+    end
 end
 
--- Switched back: an open vendor or trainer goes under the veil again and this window
+-- Switched back: an open vendor or trainer is held aside again and this window
 -- opens on it. An open gossip or quest window can't be parked without hiding it,
 -- which would end the talk, so it stays the game's until it closes.
 function Npc.TakeBack()
     if not Npc.follow then return end
     for kind, get in pairs(Npc.frames) do
         local g = get()
-        if Npc.VEIL[kind] and type(g) == "table" and g:IsShown() and not Win.Followers.Parked(Npc.follow, kind)
+        if Npc.ASIDE[kind] and type(g) == "table" and g:IsShown() and not Win.Followers.Parked(Npc.follow, kind)
             and not (kind == "trainer" and beastTraining()) then
             if Win.Followers.Reclaim(Npc.follow, kind) then Npc.Want(S.last[kind] or kind, "swap") end
         end
@@ -1104,7 +1229,7 @@ end
 function Npc.Build(mod)
     ns.module = mod
     if Npc.frame then return Npc.frame end
-    local f = Win.New({ name = Npc.NAME, back = "NPC", w = Npc.W, h = Npc.H, portrait = true })
+    local f = Win.New({ name = Npc.NAME, escape = false, back = "NPC", w = Npc.W, h = Npc.H, portrait = true })
     Npc.frame = f
     f.onClose = Npc.Goodbye
     Npc.spot = Win.Spot(f, function() return ns.module and ns.module.db end,
@@ -1135,12 +1260,14 @@ function Npc.Build(mod)
     padSetup(f)
     padSetup(Npc.scene)
     -- Game windows this one replaces. Vendor and trainer only with their settings on (read
-    -- at login), and the vendor never while DaylightMogul's is in use (DUI.vendorMogul,
-    -- Module.lua).
+    -- at login), the vendor never while DaylightMogul's is in use (DUI.vendorMogul,
+    -- Module.lua), and gossip and quests never while another talk addon such as
+    -- Immersion has taken them (DUI.npcTalkAddon): it hides the game's windows itself.
     Npc.frames = {}
     for kind, get in pairs(Npc.FRAMES) do
         if (kind ~= "merchant" or (ns.Setting("vendor") ~= false and not DUI.vendorMogul))
-            and (kind ~= "trainer" or ns.Setting("trainer") ~= false) then
+            and (kind ~= "trainer" or ns.Setting("trainer") ~= false)
+            and not ((kind == "gossip" or kind == "quest") and DUI.npcTalkAddon) then
             Npc.frames[kind] = get
         end
     end
@@ -1168,9 +1295,13 @@ function Npc.Build(mod)
     Win.Keys(f, Npc.OnKey)
     local ev = CreateFrame("Frame")
     for _, e in ipairs(Npc.LISTEN) do pcall(ev.RegisterEvent, ev, e) end
+    -- Gear put on or taken off: what you can use and the repair cost (the game's shop
+    -- listens too).
+    ev:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player")
+    ev:RegisterUnitEvent("UNIT_PORTRAIT_UPDATE", "npc", "questnpc")
     ev:SetScript("OnEvent", Npc.OnEvent)
     Npc.events = ev
-    Npc.follow = Win.Follow({ key = "npc", frames = Npc.frames, veil = Npc.VEIL, changed = Npc.Changed, onPark = Npc.Parked,
+    Npc.follow = Win.Follow({ key = "npc", frames = Npc.frames, aside = Npc.ASIDE, changed = Npc.Changed, onPark = Npc.Parked,
         leave = function() return not DUI.npcOwnWindow end,
         width =function() return (Npc.PageSize(f.current or "talk")) * Win.Scale(ns.Setting("scale")) end })
     Npc.Apply()
@@ -1179,4 +1310,4 @@ end
 
 DUI.RegisterCommand("npc", function()
     if Npc.frame then Npc.Sample() else DUI.Print(L["The NPC window is switched off (/dui > Talk)."]) end
-end, L["/dui npc - try the NPC window with a sample talk"])
+end, function() return L["/dui npc - try the NPC window with a sample talk"] end)

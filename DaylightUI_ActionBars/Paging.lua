@@ -27,7 +27,25 @@ end
 -- left the caster bar up in Cat Form; the FormBars addon pages by form for the same
 -- reason), so a druid's bars page by the form itself ([form:N], N = its place on the
 -- stance bar). Travel and Aquatic have no bar of their own (page 1).
-Paging.FORM_BONUS = { [768] = 1, [5487] = 3, [9634] = 3, [24858] = 4 }
+-- A rogue's Stealth is a form on the stance bar too, with bonus bar 1, and the
+-- bonus bar goes stale the same way: the bar stayed on its normal page in
+-- Stealth until the next time the rogue left it. So Stealth pages by the form
+-- as well (ranks 1-4, and the client's own Stealth form spell 1256867). Vanish
+-- isn't a form (its stealth is an aura of its own), as in the game's own bar.
+Paging.FORM_BONUS = { [768] = 1, [5487] = 3, [9634] = 3, [24858] = 4,
+                      [1784] = 1, [1785] = 1, [1786] = 1, [1787] = 1, [1256867] = 1 }
+Paging.FORM_CLASSES = { DRUID = true, ROGUE = true }
+
+-- A prowling cat can get a bar of its own (bonus bar 2, page 8), which paging by
+-- form alone can't see. It's a switch, off by default: most cat players keep their
+-- spells on the Cat Form page and would find an empty bar the moment they prowl.
+Paging.PROWL_PAGE = 8
+
+function Paging.ProwlBar()
+    if Paging.Class() ~= "DRUID" then return false end
+    local cfg = ns.Shape and ns.Shape.Config("main")
+    return type(cfg) == "table" and cfg.prowlBar == true
+end
 
 -- A priest's Shadowform is a real form, but as in Classic it has no bonus bar and
 -- no place on the stance bar (GetNumShapeshiftForms says 0). The macro conditions
@@ -46,13 +64,13 @@ local function knowsShadowform()
     return ok and not isSecret(yes) and yes == true
 end
 
--- For a druid: bonus bar -> "form:N" (or "form:N/M"), from the current stance bar.
--- A priest's is fixed, or empty without Shadowform (no form pages). nil for any
--- other class, or a druid who knows none of the forms (then the bonus bar is used,
--- as before).
+-- For a druid or a rogue: bonus bar -> "form:N" (or "form:N/M"), from the current
+-- stance bar. A priest's is fixed, or empty without Shadowform (no form pages). nil
+-- for any other class, or one who knows none of the forms yet (then the bonus bar
+-- is used, as before).
 function Paging.FormConds()
     if Paging.Class() == "PRIEST" then return knowsShadowform() and Paging.PRIEST_FORMS or {} end
-    if Paging.Class() ~= "DRUID" then return nil end
+    if not Paging.FORM_CLASSES[Paging.Class() or ""] then return nil end
     if type(GetNumShapeshiftForms) ~= "function" or type(GetShapeshiftFormInfo) ~= "function" then return nil end
     local out, any = {}, false
     for i = 1, GetNumShapeshiftForms() or 0 do
@@ -65,6 +83,38 @@ function Paging.FormConds()
         end
     end
     return any and out or nil
+end
+
+-- The form you're in, how many there are and the bonus bar, as one value; nil when
+-- any of it can't be read. A paladin's auras and a hunter's aspects are stance bar
+-- forms too, and UPDATE_SHAPESHIFT_FORM comes far more often than any of this
+-- changes, so the bars repaint only when this value moves (Paging.FormMoved).
+function Paging.FormState()
+    local n = type(GetNumShapeshiftForms) == "function" and GetNumShapeshiftForms() or 0
+    if isSecret(n) or type(n) ~= "number" then return nil end
+    local on = 0
+    if type(GetShapeshiftFormInfo) == "function" then
+        for i = 1, n do
+            local _, active = GetShapeshiftFormInfo(i)
+            if isSecret(active) then return nil end
+            if active then on = i break end
+        end
+    end
+    local AB = type(C_ActionBar) == "table" and C_ActionBar or {}
+    local offsetOf = AB.GetBonusBarOffset or GetBonusBarOffset
+    local offset = type(offsetOf) == "function" and offsetOf() or 0
+    if isSecret(offset) then return nil end
+    return n .. ":" .. on .. ":" .. tostring(offset)
+end
+
+-- Whether the form state changed since this caller ("buttons", "skin") last asked.
+-- Unreadable counts as changed, so nothing is ever left unpainted.
+local formSeen = {}
+function Paging.FormMoved(who)
+    local now = Paging.FormState()
+    if now ~= nil and formSeen[who] == now then return false end
+    formSeen[who] = now
+    return true
 end
 
 -- A rule's "bonusbar:N" (1-4, the forms) as this character's condition: a druid's
@@ -99,6 +149,9 @@ Paging.CLAUSES = {
     function()
         local forms = Paging.FormConds()
         local rule = "[bonusbar:1] 7; [bonusbar:2] 8; [bonusbar:3] 9; [bonusbar:4] 10; [bonusbar:5] 11"
+        if Paging.ProwlBar() then
+            rule = "[bonusbar:1,stealth] " .. Paging.PROWL_PAGE .. "; " .. rule
+        end
         if forms then
             -- Cat (7) before Bear (9), since Cat's place on the stance bar may come after.
             rule = bonusRule(rule, forms)
@@ -317,14 +370,16 @@ end
 -- In the order they're checked: a held modifier beats a form, Prowl comes before Cat
 -- Form. On Forever every class's form N is bonus bar N (bar 1's rule).
 -- class = only that class has it. held = bar 1 has it too (Paging.HeldRule): the
--- modifiers, and your target being friendly or one you can attack.
+-- modifiers, and your target being friendly or one you can attack. ownPage = the
+-- page bar 1 shows in it when that isn't 6 + its bonus bar.
 Paging.STATES = {
     { id = "shift", held = true, cond = "[mod:shift]", name = "Shift", when = "while you hold Shift" },
     { id = "ctrl", held = true, cond = "[mod:ctrl]", name = "Ctrl", when = "while you hold Ctrl" },
     { id = "alt", held = true, cond = "[mod:alt]", name = "Alt", when = "while you hold Alt" },
     { id = "help", held = true, cond = "[help]", name = "Friendly target", when = "while your target is friendly" },
     { id = "harm", held = true, cond = "[harm]", name = "Enemy target", when = "while your target is one you can attack" },
-    { id = "prowl", class = "DRUID", cond = "[bonusbar:1,stealth]", name = "Prowl", when = "while you prowl" },
+    { id = "prowl", class = "DRUID", cond = "[bonusbar:1,stealth]", name = "Prowl", when = "while you prowl",
+      ownPage = Paging.PROWL_PAGE },
     { id = "cat", class = "DRUID", cond = "[bonusbar:1]", name = "Cat Form", when = "in Cat Form" },
     { id = "bear", class = "DRUID", cond = "[bonusbar:3]", name = "Bear Form", when = "in Bear Form" },
     { id = "stealth", class = "ROGUE", cond = "[bonusbar:1]", name = "Stealth", when = "in Stealth" },

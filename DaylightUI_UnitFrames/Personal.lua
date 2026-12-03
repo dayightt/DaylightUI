@@ -38,6 +38,7 @@ PR.RACE = { Human = 1, Dwarf = 0.8, NightElf = 1.15, Gnome = 0.55, Orc = 1.05, S
             Troll = 1.15, BloodElf = 1, Draenei = 1.15 }
 PR.FORM = { [1] = 0.7, [3] = 0.85, [4] = 0.6, [5] = 1.05, [8] = 1.05, [16] = 0.75, [31] = 1.2 }
 PR.MOUNTED = 1.55
+PR.MOUNT_RECHECK = 0.5 -- seconds before a second look at the mounted state
 
 PR.DOCK_GAP = 4      -- gap between the pieces stacked under the bars
 PR.TEXT_MIN = 8      -- a number sized to fit its bar never goes smaller than this
@@ -68,6 +69,8 @@ local function makeBody(parent, media)
         end))
     end
     s.separator = Style.Separator(s)
+    -- Druid mana in a form, the player frame's strip.
+    s.altMana = ns.UF.CreateAltMana(s, s.power, media.bars.power, true, false)
     for _, tex in ipairs({ s.health:GetStatusBarTexture(), Style.BarBack(s.health), s.power:GetStatusBarTexture(),
                            Style.BarBack(s.power), s.separator }) do
         Style.Clip(s, tex, "inner")
@@ -92,19 +95,25 @@ function PR.Ends(cfg)
     return cfg.slant ~= false, cfg.slantLeft == true
 end
 
+-- Which of its ends are flipped (bottom corner out): right, left. Bars docked
+-- under it keep the usual lean, so under a flipped end they point back in.
+function PR.Flips(cfg)
+    cfg = cfg or db()
+    if not cfg then return false, false end
+    return cfg.slantUnder == true, cfg.slantUnderLeft == true
+end
+
 -- How far its angled end leans: its own angle, else the shared Slant angle.
 function PR.Angle()
     local cfg = db()
-    local a = cfg and tonumber(cfg.angle)
-    if a and a > 0 then return a end
-    return ns.UF.SLANT
+    return ns.UF.AngleOf(cfg and cfg.ownAngle, cfg and cfg.lean)
 end
 
 -- Lays body s out w wide: health h tall (0 for none), then power p tall (0 for
 -- none), with its right and left ends angled or not. The fills run left to
 -- right, so their moving edge takes the right end's angle. Returns its height
 -- and the cut.
-local function layBody(s, w, h, p, right, left)
+local function layBody(s, w, h, p, right, left, flipRight, flipLeft)
     local T = Pixel.Px(s, Style.BorderPx(s))
     local hh, ph = h > 0 and Pixel.Snap(s, h) or 0, p > 0 and Pixel.Snap(s, p) or 0
     local both = hh > 0 and ph > 0
@@ -112,8 +121,10 @@ local function layBody(s, w, h, p, right, left)
     local H = hh + line + ph + 2 * T
     s:SetSize(2 * Pixel.Snap(s, w / 2), H)
     local cut = (right or left) and Pixel.Snap(s, H * PR.Angle()) or 0
-    Style.Slant(s, right and left and "both" or right and "right" or left and "left" or nil, cut)
+    local ends, under = Style.EndsOf(left, flipLeft, right, flipRight)
+    Style.Slant(s, ends, cut, nil, under)
     local side = right and cut > 0 and "right" or nil
+    local edgeUnder = ns.UF.EdgeUnder(under, side)
     local health, power = s.health, s.power
     health:SetShown(hh > 0)
     s.healthCut = cut * hh / H
@@ -122,7 +133,7 @@ local function layBody(s, w, h, p, right, left)
         health:SetPoint("TOPLEFT", s, "TOPLEFT", T, -T)
         health:SetPoint("TOPRIGHT", s, "TOPRIGHT", -T, -T)
         health:SetHeight(hh)
-        Style.AngleFill(health, side, s.healthCut)
+        Style.AngleFill(health, side, s.healthCut, edgeUnder)
     end
     power:SetShown(ph > 0)
     s.separator:SetShown(both)
@@ -131,7 +142,7 @@ local function layBody(s, w, h, p, right, left)
         power:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", T, T)
         power:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -T, T)
         power:SetHeight(ph)
-        Style.AngleFill(power, side, cut * ph / H)
+        Style.AngleFill(power, side, cut * ph / H, edgeUnder)
     end
     if both then
         s.separator:ClearAllPoints()
@@ -182,11 +193,34 @@ function PR.LayoutNumbers(h, cfg, cut, H, showHealth)
         cfg.powerTextSize, Pixel.Px(s, 1))
 end
 
--- Whether your cast bar ("castbar") or swing bars ("swing") stand under the
--- display. The real bars move here, nothing is drawn twice.
+-- Whether your cast bar ("castbar") or swing bars ("swing") follow the display
+-- (see PR.Dock).
 function PR.Docks(kind)
     local cfg = db()
     return cfg ~= nil and cfg.enabled == true and cfg[kind] == true
+end
+
+-- Whether that bar stands on its own, the only place the display may carry it
+-- from. Hung under the player frame, above it or between the frames, a bar
+-- stays with the frame whatever the switch says.
+function PR.OnOwn(kind)
+    if kind == "castbar" then
+        local cb = ns.playerCastbar
+        return cb ~= nil and cb.enabled ~= false and cb.onOwn == true
+    end
+    local sw = ns.swing
+    if not (sw and sw.enabled) then return false end
+    if sw.together then return true end
+    for _, row in ipairs(sw.rows or {}) do
+        if row.alone then return true end
+    end
+    return false
+end
+
+-- Docked and on its own: the bar follows the display.
+function PR.Follows(kind)
+    if not kind then return PR.Follows("castbar") or PR.Follows("swing") end
+    return PR.Docks(kind) and PR.OnOwn(kind)
 end
 
 -- Puts the bars and numbers on h. The real display and the options page's
@@ -215,12 +249,20 @@ function PR.Create()
             if h.combo then ns.Combo.Update(h.combo, true) end
         elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" then
             PR.UpdateHealth()
+            -- "Only when something changes": your health changing brings it
+            -- back, as it does the player frame.
+            DUI.Fade.Wake(PR.FADE)
         elseif event == "UNIT_POWER_FREQUENT" then
+            PR.PowerWake()
             PR.WakePower()
+            -- Mana fills back in a form while the form's own power holds still.
+            ns.UF.FeedAltMana(h.body.altMana)
         elseif event == "UNIT_MAXPOWER" or event == "UNIT_DISPLAYPOWER" then
             PR.UpdatePower()
         elseif event == "UNIT_HEAL_PREDICTION" or event == "UNIT_ABSORB_AMOUNT_CHANGED" then
             ns.UF.UpdatePrediction(h.body)
+        elseif event == "UNIT_HEAL_ABSORB_AMOUNT_CHANGED" then
+            if h.body.healAbsorbsOn then ns.UF.UpdatePrediction(h.body) end
         else
             PR.UpdateShown()
         end
@@ -245,7 +287,26 @@ function PR.Create()
     PR.follow = follow
 
     local list = { h }
-    DUI.Movers.Register(h, PR.KEY, "Personal Display", { "TOP", nil, "CENTER", 0, -110 })
+    -- Switched off, it has no unlock handle either.
+    DUI.Movers.Register(h, PR.KEY, "Personal Display", { "TOP", nil, "CENTER", 0, -110 },
+        { active = function() local cfg = db(); return cfg ~= nil and cfg.enabled == true end })
+    -- Unlocking holds the display at the docked bars' resting spot; locking
+    -- lets it follow the camera again, the bars with it.
+    DUI.On("UnlockChanged", function()
+        if PR.Follows() then
+            PR.still = 0
+            PR.Wake()
+            PR.Dock()
+        end
+    end)
+    -- A docked bar dropped on its own mover: that spot is its new base.
+    DUI.On("MoverApplied", function(key)
+        local cb, sw = ns.playerCastbar, ns.swing
+        if (cb and key == cb.moverKey and PR.Docks("castbar"))
+            or (key and string.find(key, "^unitframes%.swing") and PR.Docks("swing")) then
+            PR.Dock()
+        end
+    end)
     -- The engine's own alpha, never read back from the frame. Fully faded, the
     -- power poll rests. Coming back, it starts again right away.
     DUI.Fade.Register{ key = PR.FADE, scope = "UnitFrames", path = "personal.fade",
@@ -263,7 +324,8 @@ end
 -- health ones only while it has a health bar.
 local EVENTS = { "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_TARGET_CHANGED" }
 local UNIT_EVENTS = { "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }
-local HEALTH_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED" }
+local HEALTH_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED",
+                        "UNIT_HEAL_ABSORB_AMOUNT_CHANGED" }
 function PR.Listen(on, health)
     local h = PR.frame
     health = on and health
@@ -358,6 +420,12 @@ function PR.Step(dt)
         PR.still, PR.lastZoom = 0, zoom
     end
     local tx, ty = PR.Spot(zoom, cfg)
+    -- Unlocked with bars following it, it rests where they were placed, so
+    -- each shows on its own spot (PR.Dock).
+    local rx, ry = tonumber(cfg.followX), tonumber(cfg.followY)
+    if DUI.Movers.unlocked and rx and ry and PR.Follows() then
+        tx, ty = rx, ry
+    end
     if not PR.x or not Motion.On() then
         PR.x, PR.y = tx, ty
     else
@@ -370,6 +438,7 @@ function PR.Step(dt)
         PR.follow:Hide()
     end
     place(PR.x, PR.y)
+    if PR.Docks("castbar") or PR.Docks("swing") then PR.Dock() end
 end
 
 -- Something moved the camera or changed your size, so follow until it settles.
@@ -391,6 +460,33 @@ function PR.HookCamera()
     for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_MOUNT_DISPLAY_CHANGED", "UPDATE_SHAPESHIFT_FORM",
                              "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED", "CVAR_UPDATE" }) do
         DUI.RegisterEvent(event, PR.Wake)
+    end
+    -- Attacking from a mount knocks you off it with no mount event, so the mount
+    -- aura going and the fight starting are watched too.
+    DUI.RegisterUnitEvent("UNIT_AURA", PR.MountCheck, "player")
+    DUI.RegisterEvent("PLAYER_REGEN_DISABLED", PR.MountCheck)
+end
+
+-- Wakes the follow when the mounted state really changed. The game can still
+-- say mounted for a moment after the mount aura goes, so while it does, one
+-- more look follows shortly after.
+function PR.MountCheck()
+    local mounted = IsMounted()
+    if isSecret(mounted) then return end
+    mounted = mounted and true or false
+    if mounted ~= PR.wasMounted then
+        PR.wasMounted = mounted
+        PR.Wake()
+    end
+    if mounted and not PR.checkSoon then
+        PR.checkSoon = true
+        C_Timer.After(PR.MOUNT_RECHECK, function()
+            PR.checkSoon = nil
+            local now = IsMounted()
+            if isSecret(now) or now then return end
+            PR.wasMounted = false
+            PR.Wake()
+        end)
     end
 end
 
@@ -417,10 +513,10 @@ end
 -- own layout.
 function PR.ReadColors(h, cfg)
     local f, own = h.paint, ns.frames and ns.frames.player or {}
-    if cfg.colorHealth == "player" then f.healthMode, f.healthCustom = own.healthMode, own.healthCustom
-    else f.healthMode, f.healthCustom = cfg.colorHealth, cfg.colorHealthCustom end
-    if cfg.colorPower == "player" then f.powerMode, f.powerCustom = own.powerMode, own.powerCustom
-    else f.powerMode, f.powerCustom = cfg.colorPower, cfg.colorPowerCustom end
+    if cfg.colorHealth == "player" then f.healthMode, f.healthCustom, f.healthStops = own.healthMode, own.healthCustom, own.healthStops
+    else f.healthMode, f.healthCustom, f.healthStops = cfg.colorHealth, cfg.colorHealthCustom, cfg.colorHealthGradient end
+    if cfg.colorPower == "player" then f.powerMode, f.powerCustom, f.powerStops = own.powerMode, own.powerCustom, own.powerStops
+    else f.powerMode, f.powerCustom, f.powerStops = cfg.colorPower, cfg.colorPowerCustom, cfg.colorPowerGradient end
 end
 
 -- pct: a sample's health. A sample is never dead, and a health-following
@@ -440,9 +536,11 @@ function PR.UpdatePower(instant)
     bar:SetMinMaxValues(0, UnitPowerMax("player"))
     local _, token = UnitPowerType("player")
     ns.UF.PaintPower(bar, token, "player", h.paint)
+    ns.UF.UpdateAltMana(h.body.altMana, h.body.druidMana, token, instant)
     PR.polled = nil
     PR.FeedPower(instant)
     PR.WakePower()
+    PR.PowerWake()
 end
 
 -- Sets the value on the bar. Returns true when it moved (a secret one counts as moved).
@@ -468,6 +566,32 @@ function PR.PollPower()
     local now = GetTime()
     if PR.FeedPower() then PR.powerMoved = now end
     if now - (PR.powerMoved or 0) > PR.POWER_REST then h.poll:Hide() end
+end
+
+-- "Only when something changes": power going up or down (mana coming back,
+-- mana spent on a cast, energy filling, rage draining) brings the display back
+-- and keeps it up until the power holds still. Only a real change counts, so
+-- at full (or empty rage) it fades its delay later even if events keep coming.
+-- In a fight the value is secret and can't be compared, but the display is
+-- shown in a fight anyway. Druid mana on its strip counts too.
+PR.seenPower = {}
+-- Keeps the last plain value in slot; true when it moved from an earlier one.
+local function moved(slot, v)
+    local seen = PR.seenPower
+    if type(v) == "nil" or isSecret(v) then seen[slot] = nil; return false end
+    local was = seen[slot]
+    seen[slot] = v
+    return was ~= nil and was ~= v
+end
+
+function PR.PowerWake()
+    local h = PR.frame
+    if not h or h.test or not h:IsShown() or not h.powerBar:IsShown() then return end
+    local alt, mana = h.body.altMana, nil
+    if alt and alt:IsShown() then mana = UnitPower("player", 0) end
+    local a = moved("power", UnitPower("player"))
+    local b = moved("mana", mana)
+    if a or b then DUI.Fade.Wake(PR.FADE) end
 end
 
 function PR.WakePower()
@@ -524,18 +648,22 @@ function PR.Shape(h, cfg, made)
     local p = cfg.showPower ~= false and (tonumber(cfg.powerHeight) or 5) or 0
     -- Never both off, since a display with no bars would be an empty shell.
     local showHealth = cfg.showHealth ~= false or p <= 0
-    local H, cut = layBody(h.body, w, showHealth and (tonumber(cfg.height) or 10) or 0, p, right, left)
+    local flipRight, flipLeft = PR.Flips(cfg)
+    local H, cut = layBody(h.body, w, showHealth and (tonumber(cfg.height) or 10) or 0, p, right, left, flipRight, flipLeft)
     h.body:ClearAllPoints()
     h.body:SetPoint("TOP", h, "TOP", 0, 0)
     h:SetSize(h.body:GetWidth(), H)
     h.cut, h.foot, h.cutSide = cut, 0, (left and not right) and "left" or "right"
     PR.LayoutNumbers(h, cfg, cut, H, showHealth)
+    -- Druid mana rides on the power bar, so it goes when the bar does.
+    h.body.druidMana = p > 0 and cfg.druidMana ~= false
+    if p > 0 then ns.UF.LayoutAltMana(h.body.altMana, h.body.power, p) else h.body.altMana:Hide() end
     -- Incoming heals and shields, using the player frame's bars and colors.
     local body = h.body
     body.predictHeals = showHealth and cfg.predictHeals ~= false
     body.predictAbsorbs = showHealth and cfg.predictAbsorbs ~= false
     if made and showHealth and not body.heals then ns.UF.CreatePrediction(body) end
-    if body.heals then ns.UF.LayoutPrediction(body, side) end
+    if body.heals then ns.UF.LayoutPrediction(body) end
     return side, p, H, cut, showHealth
 end
 
@@ -550,8 +678,16 @@ function PR.LayoutCombo(h, cfg)
     cc.size = tonumber(cfg.comboSize) or cc.size
     cc.height = tonumber(cfg.comboHeight) or 0
     cc.x, cc.y = tonumber(cfg.comboX) or 0, tonumber(cfg.comboY) or 0
+    -- Its pips lean like the display's own ends (flipped or not), not the
+    -- target's row. Their inner end is the right one unless only the left is
+    -- angled (the row then starts from the left, h.cutSide).
     local right, left = PR.Ends(cfg)
+    local flipRight, flipLeft = PR.Flips(cfg)
+    local leftInner = left and not right
     cc.slant = right or left
+    cc.slantUnder = (leftInner and flipLeft) or (right and flipRight) or false
+    cc.slantOuter = (not leftInner and left) or false
+    cc.slantUnderOuter = (cc.slantOuter and flipLeft) or false
     ns.Combo.Layout(h.combo, cc)
     -- Docked bars stack past the row, wherever it was nudged up or down.
     h.comboReach = cc.enabled and math.max(0, PR.DOCK_GAP + ns.Combo.Height(cc) - cc.y) or 0
@@ -601,23 +737,103 @@ function PR.Layout(cfg)
     elseif h:IsShown() then PR.UpdateAll() end
 end
 
--- Stacks what's docked under the bars and the combo row, swing bars first so
--- they never move when a cast starts and stay readable at a glance. Their own
--- layouts size them first (Units.lua), and the swing bars ask again when their
--- number changes (ST.Place).
-function PR.Dock()
-    local h = PR.frame
-    if not h then return end
-    local y = h:GetHeight() + (h.comboReach or 0)
-    for _, piece in ipairs({ { "swing", ns.swing }, { "castbar", ns.playerCastbar } }) do
-        local kind, f = piece[1], piece[2]
-        if f and PR.Docks(kind) then
-            f:ClearAllPoints()
-            f:SetPoint("TOP", h, "TOP", 0, -(y + PR.DOCK_GAP))
-            y = y + PR.DOCK_GAP + f:GetHeight()
+-- Docked bars on their own follow the display. Each keeps its own look and the
+-- spot it was given on its own mover, and moves by however far the display has
+-- moved since then. personal.followX and followY hold where the display stood
+-- when that spot was given: in unlock mode the display holds still there, so
+-- every such bar shows and drags on its own spot, and once locked they ride
+-- along with the camera again.
+--
+-- A bar hung under the player frame, above it or between the frames belongs to
+-- the frame and never follows, whatever the switches say.
+
+-- How far the display has moved from its resting spot, in UIParent units.
+function PR.Delta()
+    local cfg = db()
+    if not (cfg and PR.following and PR.x and not DUI.Movers.unlocked) then return 0, 0 end
+    local rx, ry = tonumber(cfg.followX), tonumber(cfg.followY)
+    if not (rx and ry) then return 0, 0 end
+    return PR.x - rx, PR.y - ry
+end
+
+-- What a bar on its own is moved by: "cast" (the cast bar) or "swing" (the
+-- swing bars, as a group or one alone).
+function PR.ShiftOf(part)
+    local on
+    if part == "cast" then on = PR.Follows("castbar")
+    elseif part == "swing" then on = PR.Follows("swing") end
+    if not on then return 0, 0 end
+    return PR.Delta()
+end
+
+-- dx, dy (UIParent units) in f's own units, for its SetPoint offsets.
+function PR.ShiftFor(part, f)
+    local dx, dy = PR.ShiftOf(part)
+    if dx == 0 and dy == 0 then return 0, 0 end
+    local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return dx / r, dy / r
+end
+
+-- Moves a frame placed by someone else (its mover, the layout) by part's
+-- shift. Its own points are read as the base whenever they're not the ones set
+-- here last, so a new layout or a drop on its mover becomes the new base.
+local function carry(f, part)
+    if not f then return end
+    local dx, dy = PR.ShiftFor(part, f)
+    local was = f.carried
+    local n = f:GetNumPoints()
+    local same = was ~= nil and #was == n
+    local now = {}
+    for i = 1, n do
+        local p, rel, rp, x, y = f:GetPoint(i)
+        if isSecret(x) or isSecret(y) then return end
+        now[i] = { p, rel, rp, x or 0, y or 0 }
+        local w = same and was[i]
+        if not (w and w[1] == p and w[2] == rel and w[3] == rp
+                and math.abs(w[4] - now[i][4]) < 0.01 and math.abs(w[5] - now[i][5]) < 0.01) then
+            same = false
         end
     end
-    if PR.auras then PR.auras.buffDrop = y - h:GetHeight() end
+    local base = same and f.carryBase or now
+    if n == 0 then return end
+    f.carryBase = base
+    if not same and dx == 0 and dy == 0 then
+        f.carried = now
+        return
+    end
+    f:ClearAllPoints()
+    local set = {}
+    for i, b in ipairs(base) do
+        set[i] = { b[1], b[2], b[3], b[4] + dx, b[5] + dy }
+        f:SetPoint(b[1], b[2], b[3], b[4] + dx, b[5] + dy)
+    end
+    f.carried = set
+end
+PR.Carry = carry
+
+-- Puts every docked bar where it belongs now. Runs after their layouts, on a
+-- drop, and on each frame the display follows the camera.
+function PR.Dock()
+    local h, cfg = PR.frame, db()
+    if not (h and cfg) then return end
+    -- The first bar to follow takes the display's spot now as its rest, so
+    -- nothing jumps when it's switched on.
+    if PR.Follows() and PR.following and PR.x and not DUI.Movers.unlocked
+        and not (tonumber(cfg.followX) and tonumber(cfg.followY)) then
+        cfg.followX, cfg.followY = PR.x, PR.y
+        DUI.DB.Keep()
+    end
+    -- Only bars on their own are carried. One that isn't (any more) was just
+    -- placed by its own layout, by the player frame.
+    local cb, sw = ns.playerCastbar, ns.swing
+    if cb and cb.onOwn then carry(cb, "cast") end
+    if sw then
+        if sw.together then carry(sw, "swing") end
+        for _, row in ipairs(sw.rows or {}) do
+            if row.alone and row.pod then carry(row.pod, "swing") end
+        end
+    end
+    if PR.auras then PR.auras.buffDrop = h.comboReach or 0 end
 end
 
 -- Your buffs and debuffs on the display. Their containers are created the
@@ -638,7 +854,7 @@ end
 
 -- Test mode and the options page: sample values on the live display
 
-PR.SAMPLE = { health = 72, healthValue = 3600, power = 58, powerValue = 1856, combo = 3, heals = 10, absorbs = 8 }
+PR.SAMPLE = { health = 72, healthValue = 3600, power = 58, powerValue = 1856, mana = 64, combo = 3, heals = 10, absorbs = 18, overshield = 26, healAbsorbs = 6 }
 
 function PR.ShowSample()
     local h, cfg = PR.frame, db()
@@ -658,14 +874,18 @@ function PR.FillSample(h, cfg)
     Style.SetBarValue(h.healthBar, s.health, true)
     local body = h.body
     if body.heals then
-        ns.UF.SetPrediction(body, 100, body.predictHeals and s.heals or 0, body.predictAbsorbs and s.absorbs or 0)
-        body.overshield:SetAlpha(0)
+        ns.UF.SamplePrediction(body, s)
     end
     local bar = h.powerBar
     local _, token = UnitPowerType("player")
     ns.UF.PaintPower(bar, token, "player", h.paint)
     bar:SetMinMaxValues(0, 100)
     Style.SetBarValue(bar, s.power, true)
+    -- A druid in a form sees the sample mana strip too.
+    if bar:IsShown() and ns.UF.UpdateAltMana(body.altMana, body.druidMana, token, true) then
+        body.altMana:SetMinMaxValues(0, 100)
+        Style.SetBarValue(body.altMana, s.mana, true)
+    end
     ns.UF.WriteSampleHealth(h.healthText, cfg.healthText, s.health, s.healthValue, cfg.percentSign, cfg.hideFullHealth)
     ns.UF.WriteSamplePower(h.powerText, cfg.powerFormat, s.power, s.powerValue, cfg.powerPercentSign, nil, token)
     if h.combo then ns.Combo.ShowSample(h.combo, s.combo) end
@@ -684,4 +904,11 @@ end
 DUI.RegisterTestPart("personal", "Personal display", 45, function()
     local cfg = db()
     return cfg ~= nil and cfg.enabled == true
+end)
+
+-- The layout editor shows the display while a group it edits follows it. One switched off stays hidden.
+DUI.On("RevealFrame", function(key, on)
+    if key ~= PR.KEY then return end
+    local cfg = db()
+    DUI.Fade.Show(PR.FADE, "cdm", on and cfg ~= nil and cfg.enabled == true)
 end)

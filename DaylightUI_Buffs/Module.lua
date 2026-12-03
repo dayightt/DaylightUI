@@ -15,13 +15,12 @@ DUI:RegisterModule(BL.MODULE, {
     -- module with one line in chat instead of erroring.
     ns = BL,
     parts = { "Categories", "Data", "Classify", "Auras", "Spells", "Layout", "Scan", "Preview", "Widgets",
-               "Bar", "Feel", "DebuffBar", "Private", "Reminder", "EdgeEditor" },
+               "Bar", "Feel", "DebuffBar", "Private", "ReminderData", "ReminderRow", "Reminder", "ReminderSelf", "ReminderItems", "ReminderPicker", "EdgeEditor" },
     label = "Buffs & Debuffs",
     order = 130,
     defaults = BL.DEFAULTS,
     options = BL.OPTIONS,
     OnEnable = function(mod)
-        DUI.WarnIfLoaded("BuffLedger", "BuffLedger", "buff bars")
         BL.UseModule(mod)
         BL.BuildBars()
         DUI.SafeCall(BL.Private.Build)

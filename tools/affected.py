@@ -27,11 +27,11 @@ MODULE_FLAGS = {
     "DaylightUI_UnitFrames": "module", "DaylightUI_ActionBars": "actionbars", "DaylightUI_Buffs": "buffs",
     "DaylightUI_Skins": "skins", "DaylightUI_Bags": "bags", "DaylightUI_Nameplates": "nameplates",
     "DaylightUI_Tooltip": "tooltip", "DaylightUI_QoL": "qol", "DaylightUI_Chat": "chat",
-    "DaylightUI_InfoPanel": "infopanel", "DaylightUI_Quests": "quests",
+    "DaylightUI_InfoPanel": "infopanel", "DaylightUI_Quests": "quests", "DaylightUI_AuctionHouse": "auctionhouse", "DaylightUI_Procs": "procs",
 }
 # Core windows: a folder -> the word its tests and world file are named by.
 CORE_WINDOWS = {"Book": "book", "Character": "char", "Npc": "npc", "Inspect": "inspect", "Craft": "craft",
-                "Lfg": "lfg", "Mail": "mail", "Social": "social", "Legacy": "legacy"}
+                "Lfg": "lfg", "Mail": "mail", "Social": "social", "Guild": "guild", "Legacy": "legacy"}
 # Core files every area draws on. A change there can break any of them, so they
 # get the whole --par once before their push, never on every step.
 WIDE = {"Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "Motion.lua", "Tips.lua", "GameFonts.lua", "Fade.lua",
@@ -49,7 +49,7 @@ ALWAYS_LUA = ["test_hygiene", "test_guards"]
 # only runs for a change to the text itself.
 LOCALE_WORDS = re.compile(r"\bL\[")
 SLOW = {"test_group", "test_group_sweep", "test_hostile_bg", "test_hostile_fight", "test_hostile_party",
-        "test_hostile_testmode"}
+        "test_hostile_testmode", "test_ribbon_sweep"}
 # A test loading this many modules is about the whole UI, not any one area, so
 # it's left to the whole suite (test_options, test_installer, test_lag...).
 BROAD = 3

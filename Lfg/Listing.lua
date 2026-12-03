@@ -102,6 +102,7 @@ function Listing.Refusal()
         return LFG_LIST_TOO_MANY_ACTIVITIES_SELECTED or string.format(L["Pick %d activities at most."], Data().MAX_ACTIVITIES)
     end
     local cat = Data().Category(Listing.cat)
+    if cat and cat.auto and #ids > 0 and Listing.NoteLocked() then return Listing.LockedWords() end
     if cat and cat.auto and #ids > 0 and Listing.NoteText() == "" then
         return string.format(L["Write a note to list for %s."], cat.name)
     end
@@ -161,6 +162,7 @@ function Listing.EntryChanged(created)
     -- two it only plays after its own button (PENDING_LISTING_UPDATE).
     if was == "update" and Data().Entry() then DUI.Sound.Kit("PVP_ENTER_QUEUE", "confirms")
     elseif was == "remove" and not Data().Entry() then DUI.Sound.Kit("LFG_DENIED", "confirms") end
+    if created == true then Data().listedAt = GetTime() end
     if Data().Entry() then
         Listing.Load()
         if created == true and ns.Window then return ns.Window.Listed() end
@@ -187,7 +189,10 @@ end
 -- flips back (the game's own buttons do the same). In a group: one role, lit once the
 -- game confirms (PLAYER_ROLES_ASSIGNED).
 function Listing.ToggleRole(role)
-    if Data().Grouped() then return Data().SetGroupRole(role) end
+    if Data().Grouped() then
+        Listing.keep = nil
+        return Data().SetGroupRole(role)
+    end
     local roles = Listing.Roles()
     local key = Data().ROLE_KEY[role]
     roles[key] = not roles[key]
@@ -196,11 +201,66 @@ function Listing.ToggleRole(role)
     Listing.Paint()
 end
 
--- Playstyle (kept for the session, like the game's page).
+-- When a group forms the client gives everyone Damage (seen in game, and DBM's role
+-- check says the same), so a player listed as a tank who invited someone became Damage.
+-- If that happens while listed, the group role goes back to a role they listed with.
+-- Only right after the group forms: a role they pick later is theirs.
+Listing.KEEP_FOR = 10    -- seconds the client has to hand out its role
+Listing.KEEP_ORDER = { "TANK", "HEALER", "DAMAGER" }
+
+function Listing.WatchRole()
+    Listing.solo = { grouped = Data().Grouped() }
+    local function seen()
+        local grouped = Data().Grouped()
+        if not grouped then
+            local listed = type(C_LFGList) == "table" and C_LFGList.HasActiveEntryInfo and C_LFGList.HasActiveEntryInfo() == true
+            Listing.solo = { grouped = false, listed = listed, roles = Data().Roles() }
+            Listing.keep = nil
+        elseif not Listing.solo.grouped then
+            Listing.solo.grouped = true
+            if Listing.solo.listed then
+                Listing.keep = { roles = Listing.solo.roles, untilT = GetTime() + Listing.KEEP_FOR }
+            end
+        end
+        Listing.KeepRole()
+    end
+    for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "LFG_LIST_ACTIVE_ENTRY_UPDATE", "LFG_LIST_ROLE_UPDATE" }) do
+        DUI.RegisterEvent(e, seen)
+    end
+    seen()
+end
+
+function Listing.KeepRole()
+    local keep = Listing.keep
+    if not keep then return end
+    if GetTime() > keep.untilT or not Data().Grouped() then Listing.keep = nil return end
+    local now = Data().GroupRole()
+    local key = now and Data().ROLE_KEY[now]
+    if key and keep.roles[key] then return end
+    for _, role in ipairs(Listing.KEEP_ORDER) do
+        if keep.roles[Data().ROLE_KEY[role]] then
+            DUI.AfterCombat(function()
+                if Listing.keep == keep then Data().SetGroupRole(role) end
+            end, "lfg:role")
+            return
+        end
+    end
+end
+
+-- Playstyle. The last one picked is saved, so the next listing starts on it (the game's
+-- page forgets it at every reload).
 function Listing.PickStyle(id)
     if not Data().CanEdit() then return end
     Listing.style = id
+    DUI:Set("GroupFinder", "playstyle", id)
     Listing.Paint()
+end
+
+-- Not listed and nothing picked this session: start on the saved pick.
+function Listing.SavedStyle()
+    if Listing.style then return end
+    local id = ns.Setting and ns.Setting("playstyle")
+    if Data().PlaystyleWord(id) then Listing.style = id end
 end
 
 -- The note: the game's box, borrowed
@@ -240,6 +300,7 @@ function Listing.LendNote(page)
         sf.EditBox:HookScript("OnEditFocusLost", function() Listing.Glow(false) end)
     end
     Listing.lent = true
+    Listing.PaintNoteLock()
     Listing.NoteChanged()
     return true
 end
@@ -283,6 +344,34 @@ function Listing.NoteChanged()
     local n = #Listing.NoteText()
     page.noteCount:SetText(string.format(L["%d / %d"], n, Listing.MAX_NOTE))
     Listing.PaintFooter()
+end
+
+-- The client takes a note only from an account with an authenticator. The game's page
+-- grays its box out and says so (LFGListingActivityView_OnShow), but that runs only when
+-- its own page shows, so the box lent here stayed open: a player could type a note that
+-- nobody else ever saw.
+function Listing.NoteLocked()
+    return Data().Ask("IsPlayerAuthenticatedForLFG", Listing.cat) == false
+end
+
+function Listing.LockedWords()
+    return LFG_AUTHENTICATOR_DESCRIPTION_BOX or L["Add an authenticator to your account to write a note."]
+end
+
+function Listing.PaintNoteLock()
+    local sf = _G.LFGListingComment
+    local box = type(sf) == "table" and sf.EditBox
+    if not (Listing.lent and type(box) == "table") then return end
+    local locked = Listing.NoteLocked()
+    if locked and box:HasFocus() then box:ClearFocus() end
+    box:SetEnabled(not locked)
+    local hint = box.Instructions
+    if type(hint) == "table" then
+        local c = Data().Category(Listing.cat)
+        local words = locked and Listing.LockedWords()
+            or (c and c.auto and DESCRIPTION_OF_YOUR_GROUP_MANDATORY) or DESCRIPTION_OF_YOUR_GROUP
+        if words then hint:SetText(words) end
+    end
 end
 
 -- Size the game's edit box to the drawn box. It doesn't follow its anchors, so this
@@ -489,8 +578,10 @@ function Listing.PaintFooter()
     if not page then return end
     local listed = Data().Entry() ~= nil
     local why = Listing.Refusal()
-    page.why:SetText(why or "")
-    page.why:SetShown(why ~= nil and Data().CanEdit())
+    -- No authenticator: the note can't be written, but a listing without one still posts.
+    local say = why or (Listing.NoteLocked() and Listing.LockedWords()) or nil
+    page.why:SetText(say or "")
+    page.why:SetShown(say ~= nil and Data().CanEdit())
     local can = Data().CanEdit()
     local list = { { text = listed and (LFG_LIST_UPDATE or L["Update"]) or L["List me"], primary = true,
         off = why ~= nil or not Listing.Changed(), onClick = Listing.Post } }
@@ -536,7 +627,7 @@ function Listing.Render(page)
             for _, a in ipairs(g.acts) do
                 Listing.rows[a.id] = ns.Rows.Row(s, { kind = "act", height = ns.Rows.ACTIVITY, text = a.name, sep = true,
                     color = Data().LevelColor(a.info), value = Data().Levels(a.info), valueColor = Style.INK.LABEL,
-                    picked = Listing.sel[a.id] == true, dim = not Data().CanEdit(),
+                    picked = Listing.sel[a.id] == true, multi = true, dim = not Data().CanEdit(),
                     onClick = function() Listing.Toggle(a.id) end })
             end
         end
@@ -544,6 +635,7 @@ function Listing.Render(page)
     page.pieces = s:End()
     page.note:SetText(note or "")
     page.note:SetShown(note ~= nil)
+    Listing.PaintNoteLock()
     Listing.PaintFooter()
     Listing.NoteChanged()
 end
@@ -556,13 +648,13 @@ function Listing.Build(page)
     page.saved = CreateFrame("Frame", nil, page)
     page.saved.fill = page.saved:CreateTexture(nil, "BACKGROUND")
     page.saved.fill:SetTexture("Interface\\Buttons\\WHITE8X8")
-    page.saved.fill:SetVertexColor(Listing.PANEL[1], Listing.PANEL[2], Listing.PANEL[3], Listing.PANEL[4])
+    DUI.Palette.Paint(page.saved.fill, "SetVertexColor", Listing.PANEL)
     page.saved.fill:SetAllPoints(page.saved)
     page.rules = {}
     for i = 1, 3 do
         local t = page:CreateTexture(nil, "BORDER")
         t:SetTexture("Interface\\Buttons\\WHITE8X8")
-        t:SetVertexColor(Listing.RULE[1], Listing.RULE[2], Listing.RULE[3], Listing.RULE[4])
+        DUI.Palette.Paint(t, "SetVertexColor", Listing.RULE)
         t:SetHeight(1)
         t:Hide()
         page.rules[i] = t
@@ -627,7 +719,7 @@ function Listing.Build(page)
         -- A game setting, so it's written out of a fight only.
         local on = Listing.npf
         DUI.AfterCombat(function()
-            if type(SetCVar) == "function" then pcall(SetCVar, "lfgNewPlayerFriendly", on and "1" or "0") end
+            if type(SetCVar) == "function" then DUI.SafeCall(SetCVar, "lfgNewPlayerFriendly", on and "1" or "0") end
         end, "lfg:npf")
         page.npf.SetOn(Listing.npf)
         Listing.PaintFooter()
@@ -662,8 +754,11 @@ end
 
 function Listing.Fill(page)
     page = page or Listing.page
-    if not Listing.Load() and Listing.npf == nil then
-        Listing.npf = type(GetCVarBool) == "function" and GetCVarBool("lfgNewPlayerFriendly") == true or false
+    if not Listing.Load() then
+        if Listing.npf == nil then
+            Listing.npf = type(GetCVarBool) == "function" and GetCVarBool("lfgNewPlayerFriendly") == true or false
+        end
+        Listing.SavedStyle()
     end
     Listing.roles = nil
     Listing.Render(page)

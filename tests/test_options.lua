@@ -58,7 +58,7 @@ T.test("our windows and the skins are pages under Extras, not sections of their 
         sections[#sections + 1] = s.id
         if s.id == "QoL" then for _, p in ipairs(s.pages) do ids[#ids + 1] = p.id end end
     end
-    T.eq(table.concat(ids, ","), "QoL.qol,QoL.loot,QoL.scenes,Character.window,NPC.window,windows,Skins.skins")
+    T.eq(table.concat(ids, ","), "QoL.qol,QoL.loot,QoL.flight,QoL.zone,QoL.scenes,Character.window,NPC.window,windows,Skins.skins,Skins.rolls")
     for _, id in ipairs(sections) do
         T.truthy(id ~= "Skins" and id ~= "Character" and id ~= "NPC" and id ~= "Book" and id ~= "Inspect", id)
     end
@@ -70,7 +70,7 @@ T.test("the smaller windows share one More windows page, a card each, every row 
     local O, page = DUI.Options, DUI.Options.GetPage("windows")
     local cards = {}
     for _, g in ipairs(page.groups) do cards[#cards + 1] = g.label end
-    T.eq(table.concat(cards, ","), "Spellbook & talents,Inspect,Professions,Group Finder,Mailbox,Social,Legacy")
+    T.eq(table.concat(cards, ","), "Spellbook & talents,Inspect,Professions,Group Finder,Mailbox,Social,Guild,Legacy")
     local function row(card, label)
         for _, g in ipairs(page.groups) do
             if g.label == card then
@@ -125,6 +125,52 @@ T.test("a hidden page isn't listed or opened, and comes back when it applies aga
     DUI:Set("Demo", "on", false)
     T.truthy(DUI.Options.GetPage("Demo.more"))
     T.falsy(stub.ChatContains("Options ("))
+end)
+
+T.test("bar ends: one menu per end reads and writes its two switches", function()
+    local DUI = stub.Load()
+    local D = { bar = { slant = true, slantUnder = false, slantLeft = false, slantUnderLeft = false },
+                big = { slant = true, slantUnder = false, slantLeft = false, slantUnderLeft = false } }
+    local rows = function()
+        return DUI.Options.EndRows({ name = "Demo bar",
+            left = { on = "bar.slantLeft", flip = "bar.slantUnderLeft" },
+            right = { on = "bar.slant", flip = "bar.slantUnder" } })
+    end
+    DUI:RegisterModule("Demo", { label = "Demo", defaults = D, options = { pages = {
+        { id = "main", label = "Main", groups = { { label = "Card", items = rows() } } },
+        -- A page that edits another table with the same keys (raid sizes do this).
+        { id = "big", label = "Big", mapKey = function(key) return (key:gsub("^bar%.", "big.")) end,
+          groups = { { label = "Card", items = rows() } } },
+    } } })
+    T.falsy(stub.ChatContains("Options ("), "the rows are valid")
+    local O = DUI.Options
+    local page = O.GetPage("Demo.main")
+    local left, right = page.groups[1].items[1], page.groups[1].items[2]
+    T.eq(left.label, "Demo bar left end"); T.eq(right.label, "Demo bar right end")
+    -- Today's look: left straight, right the usual /.
+    T.eq(O.Get(page, left), "straight"); T.eq(O.Get(page, right), "slash")
+    T.truthy(O.IsDefault(page, right))
+    -- /--\ : the left end picked /, the right end flipped to \.
+    O.Set(page, left, "slash")
+    O.Set(page, right, "backslash")
+    T.eq(DUI:Get("Demo", "bar.slantLeft"), true); T.eq(DUI:Get("Demo", "bar.slantUnderLeft"), true)
+    T.eq(DUI:Get("Demo", "bar.slant"), true); T.eq(DUI:Get("Demo", "bar.slantUnder"), true)
+    T.eq(O.Get(page, left), "slash"); T.eq(O.Get(page, right), "backslash")
+    T.falsy(O.IsDefault(page, right))
+    -- Straight clears the flip as well.
+    O.Set(page, left, "straight")
+    T.eq(DUI:Get("Demo", "bar.slantLeft"), false); T.eq(DUI:Get("Demo", "bar.slantUnderLeft"), false)
+    -- Reset puts both switches back.
+    O.ResetItem(page, right)
+    T.eq(DUI:Get("Demo", "bar.slant"), true); T.eq(DUI:Get("Demo", "bar.slantUnder"), false)
+    -- The other table's page writes its own keys only.
+    local big = O.GetPage("Demo.big")
+    O.Set(big, big.groups[1].items[2], "backslash")
+    T.eq(DUI:Get("Demo", "big.slantUnder"), true)
+    T.eq(DUI:Get("Demo", "bar.slantUnder"), false)
+    -- A broken end row is reported.
+    local errs = DUI.Options.Validate({ { type = "dropdown", key = "on", label = "X", ends = { side = "up", on = "on", flip = "on" } } }, DEFAULTS)
+    T.eq(#errs, 1)
 end)
 
 T.test("a reload item asks (the core's own reload prompt) only when its value actually changes", function()
@@ -197,7 +243,17 @@ T.test("every unit frames page is valid", function()
         T.eq(#DUI.Options.ValidatePage(page), 0, id)
         if page.section == "UnitFrames" then n = n + 1 end
     end
-    T.eq(n, 19, "no Healer Frames page, no Target Auras page; Click-casting is one; Raid 10, 20 and 40; the Personal Display; PvP Frames; Focus Target; Party Targets; Aura Lists")
+    T.eq(n, 20, "no Healer Frames page, no Target Auras page; Click-casting is one; Raid 10, 20 and 40; the Personal Display; PvP Frames; Focus Target; Party Targets; Aura Lists; Druid Form Bars")
+    T.falsy(stub.ChatContains("Options ("))
+end)
+
+T.test("every module's pages are valid, with nothing reported in chat", function()
+    local DUI = stub.Load({ module = true, actionbars = true, buffs = true, skins = true, bags = true, nameplates = true,
+        tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, quests = true })
+    for id, page in DUI.Options.Pages() do
+        local errors = DUI.Options.ValidatePage(page)
+        T.eq(#errors, 0, id .. ": " .. tostring(errors[1]))
+    end
     T.falsy(stub.ChatContains("Options ("))
 end)
 
@@ -282,6 +338,26 @@ end)
 -- The window
 -- ---------------------------------------------------------------------
 
+T.test("a row with its own get and a reset counts as changed only while set, and resets to unset", function()
+    local DUI = stub.Load({ module = true })
+    local O = DUI.Options
+    local page = O.GetPage("UnitFrames.player")
+    local stored
+    local item = { type = "color", key = "test.ownColor", label = "Own color",
+                   get = function() return stored or { 1, 1, 1 } end,
+                   set = function(v) stored = v end,
+                   reset = true, isSet = function() return stored ~= nil end }
+    T.truthy(O.IsDefault(page, item), "unset")
+    O.Set(page, item, { 0, 1, 0 })
+    T.falsy(O.IsDefault(page, item), "set")
+    O.ResetItem(page, item)
+    T.eq(stored, nil, "the reset clears it")
+    T.truthy(O.IsDefault(page, item))
+    local plain = { type = "color", key = "test.plain", label = "Plain", get = function() return { 0, 1, 0 } end,
+                    set = function() end }
+    T.truthy(O.IsDefault(page, plain), "a row with its own get and no reset still has no arrow")
+end)
+
 local function open(id)
     local DUI = stub.Load({ module = true })
     DUI.OptionsPanel.Show(id)
@@ -317,6 +393,21 @@ T.test("a switch flips its setting, and so does clicking its row", function()
     T.falsy(row.reset:IsShown())
 end)
 
+T.test("a switch with its own setter moves at the click", function()
+    local DUI = stub.Load({ actionbars = true })
+    DUI.OptionsPanel.Show("cdm.layout")
+    local pf = DUI.OptionsPanel.PageFrame()
+    local on = rowFor(pf, "cdm.on")
+    T.truthy(on.control.on, "Use my layout starts on")
+    on.control:Click()
+    T.falsy(on.control.on, "the switch shows the click")
+    T.eq(DUI.DB.Character().cdm.on, false)
+    on.control:Click()
+    T.truthy(on.control.on)
+    T.isnil(rowFor(pf, "cdm.hideUnplaced"), "no switch to show the game's leftover icons")
+    T.eq(#stub.errors, 0)
+end)
+
 T.test("sliders snap, show units and take typed values", function()
     local DUI, pf = open("appearance")
     local row = rowFor(pf, "softness")
@@ -333,6 +424,67 @@ T.test("sliders snap, show units and take typed values", function()
     local W = DUI.Widgets
     T.eq(W.FormatValue({ unit = "px" }, 4), "4 px")
     T.eq(W.FormatValue({ unit = "x" }, 1.25), "1.25x")
+    T.eq(W.FormatValue({ unit = "s" }, 2.5), "2.5 s")
+    T.eq(W.FormatValue({ unit = "s" }, 20), "20 s")
+    T.eq(W.FormatValue({ unit = "c" }, 5), "5 c")
+    T.eq(W.FormatValue({ unit = "x" }, 1), "1.00x")
+    T.eq(W.FormatValue({ unit = "x" }, 0.71), "0.71x", "a saved 0.71 reads as it did")
+    T.eq(W.FormatValue({ unit = "x" }, 0.7111), "0.7111x", "decimals show when the value has them")
+    -- snapTo: near a value that matters, it lands on it exactly.
+    local item = { min = 0.4, max = 1.15, step = 0.01, unit = "x", snapTo = function() return 768 / 1080 end }
+    T.near(W.SnapValue(item, 0.71), 0.7111, 1e-4, "the pixel-perfect scale, from 0.71")
+    T.near(W.SnapValue(item, 0.7), 0.7, 1e-9, "a step away stays")
+    T.near(W.SnapValue(item, 0.8), 0.8, 1e-9, "far from it stays")
+    -- Typed into a free slider: kept as typed, only clamped.
+    item.free = true
+    T.near(W.TypedValue(item, 0.71), 0.71, 1e-9, "typed 0.71 stays 0.71")
+    T.near(W.TypedValue(item, 0.7123456), 0.7123, 1e-9, "four decimals")
+    T.near(W.TypedValue(item, 5), 1.15, 1e-9, "clamped")
+    -- "71" is 71%, as when the slider showed whole percents; only on a free "x" slider.
+    T.near(W.ParseValue(item, "71"), 0.71, 1e-9, "71 reads as a percent")
+    T.near(W.ParseValue(item, "71%"), 0.71, 1e-9, "71% too")
+    T.near(W.ParseValue(item, "0.71x"), 0.71, 1e-9, "0.71x as is")
+    T.near(W.ParseValue(item, "1.1"), 1.1, 1e-9, "inside the range as is")
+    T.near(W.ParseValue({ min = 0.5, max = 2, unit = "x" }, "3"), 3, 1e-9, "other x sliders: unchanged")
+    item.free = nil
+    T.near(W.TypedValue(item, 0.713), 768 / 1080, 1e-4, "not free: the grid, and its snap")
+    T.near(W.SnapValue({ min = 0.4, max = 1.15, step = 0.01 }, 0.71), 0.71, 1e-9, "no snapTo: the grid")
+end)
+
+-- Rescaling the whole interface under a held slider moved the slider away
+-- from the cursor, so one drag ran the scale off in big jumps.
+T.test("the UI scale slider changes the scale once, after the mouse is let go", function()
+    local DUI, pf = open("appearance")
+    local row
+    for _, card in ipairs(pf.cards) do
+        for _, r in ipairs(card.rows) do
+            if r.item and r.item.label == "UI scale" then row = r end
+        end
+    end
+    T.truthy(row, "the UI scale row")
+    local s = row.control.slider
+    local before = UIParent:GetScale()
+    -- A click on the track moves the value before the press is seen.
+    s:GetScript("OnValueChanged")(s, 0.9, true)
+    T.eq(UIParent:GetScale(), before, "a click on the track waits for the release")
+    s:GetScript("OnMouseDown")(s, "LeftButton")
+    s:GetScript("OnValueChanged")(s, 0.8, true)
+    s:GetScript("OnValueChanged")(s, 0.7, true)
+    T.eq(UIParent:GetScale(), before, "nothing changes while it's held")
+    T.eq(row.control.box:GetText(), "0.70x", "the number follows the knob")
+    s:GetScript("OnMouseUp")(s, "LeftButton")
+    T.eq(UIParent:GetScale(), before, "not inside the release itself")
+    stub.RunTimers()
+    T.near(UIParent:GetScale(), 0.7, 1e-4, "the next moment, once")
+    T.near(DUI.Pixel.UIScale(), 0.7, 1e-4, "saved")
+    -- Dragged away and back: nothing changes.
+    s:GetScript("OnMouseDown")(s, "LeftButton")
+    s:GetScript("OnValueChanged")(s, 0.9, true)
+    s:GetScript("OnValueChanged")(s, 0.7, true)
+    s:GetScript("OnMouseUp")(s, "LeftButton")
+    stub.RunTimers()
+    T.near(UIParent:GetScale(), 0.7, 1e-4, "back where it started")
+    T.eq(#stub.errors, 0)
 end)
 
 T.test("W.Slider: the same slider on any frame, through get and set", function()
@@ -405,12 +557,13 @@ T.test("W.Confirm asked again on the same button wires it once, with the new wor
     for _ in pairs(rawget(b, "__hookParts") or {}) do now = now + 1 end
     T.eq(now, hooks, "one OnHide hook, however often it's asked")
     T.eq(b.text:GetText(), "Second", "the new words")
+    -- The words are written through Motion.Swap (they lift through when they change).
     local texts = 0
-    local set = b.text.SetText
-    b.text.SetText = function(fs, ...) texts = texts + 1; return set(fs, ...) end
+    local swap = DUI.Motion.Swap
+    DUI.Motion.Swap = function(fs, ...) if fs == b.text then texts = texts + 1 end; return swap(fs, ...) end
     b.Paint()
     T.eq(texts, 1, "one paint, not a chain of them")
-    b.text.SetText = set
+    DUI.Motion.Swap = swap
     b:Click()
     T.eq(b.text:GetText(), "Click again")
     stub.Advance(1)   -- past W.CONFIRM_GAP: a real second click, not a double-click
@@ -703,7 +856,7 @@ end)
 -- Every row a player can change or press has hover text saying what it does.
 -- Text and custom rows explain themselves.
 T.test("every setting and button has a description", function()
-    local DUI = stub.Load({ module = true, actionbars = true, buffs = true, bags = true, nameplates = true, tooltip = true,
+    local DUI = stub.Load({ module = true, actionbars = true, buffs = true, bags = true, nameplates = true, tooltip = true, procs = true,
                             qol = true, chat = true, infopanel = true, skins = true, quests = true })
     local O = DUI.Options
     local missing, seen = {}, {}
@@ -890,4 +1043,99 @@ T.test("role badges use Media/roles.png, as a badge and inline in text", functio
     local text = W.RoleText("DAMAGER", 12)
     T.eq(text, "|T" .. DUI.MEDIA .. "roles.png:12:12:0:0:128:128:0:64:64:128|t", "inline, the bottom left quarter")
     T.eq(W.RoleText("NONE"), "", "no art for anything else")
+end)
+
+T.test("bar ends: on every page a bar's two end menus sit together in one card, left then right", function()
+    local DUI = stub.Load({ module = true })
+    local O = DUI.Options
+    local found = 0
+    for id in O.Pages() do
+        local page = O.GetPage(id)
+        for _, g in ipairs(page and page.groups or {}) do
+            local items = g.items or {}
+            for i, it in ipairs(items) do
+                if it.ends and it.ends.side == "left" then
+                    found = found + 1
+                    local nxt = items[i + 1]
+                    local name = it.label:gsub(" left end$", "")
+                    T.truthy(nxt and nxt.ends and nxt.ends.side == "right", id .. ": " .. it.label .. " has its right end right after it")
+                    T.eq(nxt and nxt.label, name .. " right end", id .. ": the same bar")
+                elseif it.ends and it.ends.side == "right" then
+                    local prev = items[i - 1]
+                    T.truthy(prev and prev.ends and prev.ends.side == "left", id .. ": " .. it.label .. " follows its left end")
+                end
+            end
+        end
+    end
+    T.truthy(found > 10, "end menus found: " .. found)
+end)
+
+T.test("slant angle: every bar with angled ends has its own slider, up to 45 degrees", function()
+    local pages = {
+        { "UnitFrames.colors", "look.slant", 1, "%", {} },
+        { "Nameplates.plates", "slantAngle", 1, "%", { nameplates = true } },
+        { "Skins.skins", "barSlant", 1, "%", { skins = true } },
+        { "QoL.loot", "lootFeedAngle", 1, "%", { qol = true } },
+        { "InfoPanel.databar", "databar.cut", 40, "px", { infopanel = true } },
+    }
+    for _, p in ipairs(pages) do
+        local load = p[5]
+        load.module = true
+        stub.Load(load)
+        DaylightUI.OptionsPanel.Show(p[1])
+        local pf = DaylightUI.OptionsPanel.PageFrame()
+        local row = rowFor(pf, p[2])
+        T.truthy(row, p[2] .. " has a slider on " .. p[1])
+        if row then
+            T.eq(row.item.type, "slider", p[2])
+            T.eq(row.item.max, p[3], p[2] .. " reaches " .. p[3])
+            T.eq(row.item.unit, p[4], p[2])
+        end
+    end
+end)
+
+-- Changed words lift through (Motion.Swap) on the shared controls.
+local function lifting(fs)
+    local g = fs.__duiMotion and fs.__duiMotion.swapIn
+    return g ~= nil and g:IsPlaying() and fs.__duiGhost ~= nil and fs.__duiGhost:IsShown()
+end
+
+T.test("Confirm: Click again lifts in and back out", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    local b = W.Button(UIParent, "", 24)
+    local acted = 0
+    W.Confirm(b, "Delete", function() acted = acted + 1 end)
+    b:Click()
+    T.eq(b.text:GetText(), "Click again")
+    T.truthy(lifting(b.text), "Click again lifts in")
+    stub.Advance(1)
+    b:Click()
+    T.eq(acted, 1, "the second click acts while the words move")
+    T.eq(b.text:GetText(), "Delete")
+    T.truthy(lifting(b.text), "and the label lifts back")
+    b.Paint()
+    T.eq(b.text.__duiGhost:GetText(), "Click again", "a repaint with the same words starts nothing new")
+end)
+
+T.test("MenuButton: a new label lifts through instead of the old fade", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    local b = W.MenuButton(UIParent, "All")
+    b.SetLabel("This zone")
+    T.eq(b.text:GetText(), "This zone")
+    T.truthy(lifting(b.text))
+    local m = b.text.__duiMotion
+    T.falsy(m and m.fade and m.fade:IsPlaying(), "no plain fade on top")
+end)
+
+T.test("questions: a queued question taking over the box lifts its words through", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    W.Ask({ key = "a", text = "First" })
+    W.Ask({ key = "b", text = "Second" })
+    local f = _G.DaylightUIAsk
+    W.Answer(false)
+    T.eq(f.text:GetText(), "Second")
+    T.truthy(lifting(f.text), "the next question lifts in")
 end)

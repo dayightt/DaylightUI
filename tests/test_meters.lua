@@ -200,10 +200,13 @@ T.test("windows: a new window from a preset gets its own settings and a framed w
     T.truthy(h.frame:GetWidth() > 250, "the window wraps the meter")
     T.eq(rows("w1")[1]:GetHeight(), 15)
     T.eq(PW.bars(stub.infopanel.Panel.meterArea)[1]:GetHeight(), 18, "the panel's meter's bars unchanged")
-    DUI:Set("InfoPanel", "panelAlphaOwn", true)
-    DUI:Set("InfoPanel", "panelAlpha", 0.4)
+    DUI:Set("general", "windowAlpha", 0.4)
     stub.RunTimers()
-    T.eq(DUI.Style.GetShell(h.body).opts.bgAlpha, 0.4, "its window takes the panel's background")
+    T.near(DUI.Style.GetShell(h.body).bg.__color[4], 0.4, nil, "its window wears the global style")
+    DUI:Set("InfoPanel", "meters.windows.w1.frameStyle.global", false)
+    DUI:Set("InfoPanel", "meters.windows.w1.frameStyle.windowAlpha", 0.2)
+    stub.RunTimers()
+    T.near(DUI.Style.GetShell(h.body).bg.__color[4], 0.2, nil, "or its own")
 end)
 
 T.test("windows: the eleventh window is refused", function()
@@ -848,6 +851,47 @@ T.test("meter header: the buttons open the fights, the modes, the report, reset,
     T.eq(DUI.OptionsPanel.Current(), "InfoPanel.meter")
 end)
 
+-- A header menu sits outside the window: going onto it mustn't count as
+-- leaving, or the header (and the menu with it) goes before a pick.
+T.test("meter header: stays while one of its menus is open, and goes once it closes", function()
+    local DUI = login()
+    local h = header()
+    DUI:Set("InfoPanel", "meter.header", "hover"); stub.RunTimers()
+    hover(true)
+    h.buttons.mode:GetScript("OnClick")(h.buttons.mode)
+    hover(false)
+    T.truthy(h:IsShown(), "a hover header stays while its menu is open")
+    T.eq(DUI.Widgets.menuOwner, h.buttons.mode, "and the menu with it")
+    local rows = PW.menuRows()
+    rows[3]:GetScript("OnClick")(rows[3])
+    T.isnil(DUI.Widgets.menuOwner)
+    hover(false)
+    T.falsy(h:IsShown(), "gone once the menu closed with the mouse away")
+
+    DUI:Set("InfoPanel", "meter.header", "always"); stub.RunTimers()
+    hover(true)
+    h.buttons.new:GetScript("OnClick")(h.buttons.new)
+    hover(false)
+    T.truthy(h.tools:IsShown(), "the buttons stay out while a button's menu is open")
+    T.eq(DUI.Widgets.menuOwner, h.buttons.new)
+    DUI.Widgets.CloseMenu()
+    hover(false)
+    T.falsy(h.tools:IsShown())
+
+    local M, B = stub.infopanel.Meter, stub.infopanel.Breakdown
+    stub.meter.sources = { { name = "Sigzil", classFilename = "MAGE", totalAmount = 1000, sourceGUID = "Player-2" } }
+    stub.meter.spells = { { spellID = 1, totalAmount = 1000 } }
+    M.Draw()
+    M.rows[1].IsMouseOver = function() return true end
+    hover(true)
+    T.truthy(B.Frame():IsShown(), "the row under the mouse breaks down")
+    h.buttons.mode:GetScript("OnClick")(h.buttons.mode)
+    hover(true)
+    T.falsy(B.Frame():IsShown(), "no breakdown behind a menu opened down over the rows")
+    T.isnil(M.hovered)
+    DUI.Widgets.CloseMenu()
+end)
+
 T.test("meter header: the group's total shows when switched on, secret in a fight too", function()
     local DUI = login()
     local M, h = stub.infopanel.Meter, header()
@@ -863,6 +907,53 @@ T.test("meter header: the group's total shows when switched on, secret in a figh
     T.noerror(function() M.Draw() end)
     T.eq(stub.Text(h.total), "2.6K")
     stub.LeaveCombat()
+end)
+
+-- In a fight the game hands the total over secret, and a text showing one
+-- measures secret: the fight's name must still find its room.
+T.test("meter header: a secret total leaves room for the fight's name without measuring it", function()
+    local DUI = login()
+    local M, h = stub.infopanel.Meter, header()
+    stub.meter.sources = { { name = "Kaladin", classFilename = "WARRIOR", totalAmount = 2640 } }
+    DUI:Set("InfoPanel", "meter.headerTotal", true); stub.RunTimers()
+    M.Draw()
+    local plainRoom = h.fightRoom
+    stub.EnterCombat()
+    stub.meter.total = stub.Secret(2640)
+    T.noerror(function() M.Draw() end)
+    T.noerror(function() M.Draw() end)   -- the clock measured beside the secret total
+    T.noerror(function() hover(true) end)
+    T.noerror(function() hover(false) end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(type(h.fightRoom) == "number" and h.fightRoom >= plainRoom, "the total's room kept")
+    stub.meter.total = nil
+    stub.LeaveCombat()
+end)
+
+-- Asked on every draw of a fight (four a second): the sample's width is kept
+-- per font instead of set and measured again each time.
+T.test("meter header: the secret total's stand-in width is measured once per font", function()
+    login()
+    local Header, h = stub.infopanel.MeterHeader, header()
+    local made = {}
+    local create = UIParent.CreateFontString
+    UIParent.CreateFontString = function(self, ...)
+        local fs = create(self, ...)
+        made[#made + 1] = fs
+        return fs
+    end
+    local w = Header.SecretTotalWidth(h)
+    UIParent.CreateFontString = nil
+    T.truthy(type(w) == "number", "a width")
+    local measure = made[#made]
+    T.truthy(measure, "its own text, made on the first ask")
+    local sets = 0
+    if measure then
+        local set = measure.SetText
+        measure.SetText = function(...) sets = sets + 1; return set(...) end
+    end
+    for _ = 1, 5 do T.eq(Header.SecretTotalWidth(h), w) end
+    T.eq(sets, 0, "the same font: not measured again")
 end)
 
 -- ---------------------------------------------------------------------
@@ -1006,18 +1097,17 @@ end)
 T.test("threat look: its own background opacity clears the window's background", function()
     local DUI = login()
     DUI:Set("InfoPanel", "threat.at", "free")
-    DUI:Set("InfoPanel", "threat.alphaOwn", true)
-    DUI:Set("InfoPanel", "threat.alpha", 0)
+    DUI:Set("InfoPanel", "threat.frameStyle.global", false)
+    DUI:Set("InfoPanel", "threat.frameStyle.windowAlpha", 0)
     stub.RunTimers()
     local TM = stub.infopanel.ThreatMeter
     TM.Layout()
-    T.eq(DUI.Style.GetShell(TM.win).opts.bgAlpha, 0, "0% leaves only the bars")
-    DUI:Set("InfoPanel", "threat.alphaOwn", false)
-    DUI:Set("InfoPanel", "panelAlphaOwn", true)
-    DUI:Set("InfoPanel", "panelAlpha", 0.4)
+    T.near(DUI.Style.GetShell(TM.win).bg.__color[4], 0, nil, "0% leaves only the bars")
+    DUI:Set("InfoPanel", "threat.frameStyle.global", true)
+    DUI:Set("general", "windowAlpha", 0.4)
     stub.RunTimers()
     TM.Layout()
-    T.eq(DUI.Style.GetShell(TM.win).opts.bgAlpha, 0.4, "switch off: the info panel's")
+    T.near(DUI.Style.GetShell(TM.win).bg.__color[4], 0.4, nil, "switch on: the global style's")
 end)
 
 T.test("threat look: slim rows, a tank mark, your row outlined in the accent and its percent popping", function()
@@ -1138,6 +1228,52 @@ T.test("threat mode: a meter window picks Threat like any other mode", function(
     DUI:Set("InfoPanel", W().Path(id) .. ".mode", "damage")
     h.view.Draw()
     T.eq(h.view.Mode().key, "damage")
+    stub.LeaveCombat()
+    stub.SetGroup(false)
+end)
+
+-- In an instance the client keeps an enemy's name secret, so the mob a threat
+-- list is for comes as a secret: it goes onto the header as it is. A truth test
+-- on it errors in the client (plain Lua here can't trap that), and the draw
+-- stopped there every tick.
+T.test("threat mode: in an instance the mob's secret name still heads the list", function()
+    local DUI = login()
+    local id = W().Add("threat")
+    stub.RunTimers(); tweens()
+    local h = host(id)
+    threatParty()
+    stub.SetRestriction("Map", true)
+    stub.EnterCombat()
+    T.noerror(function() h.view.Draw() end)
+    T.eq(stub.Text(h.view.header.fight), "Sadeas", "the header names the mob")
+    T.eq(stub.Text(rows(id)[1].name), "Kaladin", "the rows drawn")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.LeaveCombat()
+    stub.SetRestriction("Map", false)
+    stub.SetGroup(false)
+end)
+
+-- Every meter draws from one shared ticker. A meter whose draw failed took the
+-- rest of that tick with it (and the client may drop a ticker whose callback
+-- errors), so the windows after it stopped redrawing until a reload.
+T.test("meters: one meter failing to draw never stops the others or the redraws", function()
+    local DUI = login()
+    local id = W().Add("threat")
+    stub.RunTimers(); tweens()
+    local h = host(id)
+    threatParty()
+    stub.EnterCombat()
+    local main = stub.infopanel.Meter
+    local realMain, realWin = main.Draw, h.view.Draw
+    local drawn = 0
+    main.Draw = function() error("a draw that fails") end
+    h.view.Draw = function() drawn = drawn + 1 end
+    stub.errors = {}
+    T.noerror(function() stub.RunTickers() end, "the ticker carries on")
+    T.truthy(drawn >= 1, "the window after it still drew")
+    T.truthy(#stub.errors > 0 and stub.errors[1]:find("a draw that fails", 1, true), "the failure reported")
+    main.Draw, h.view.Draw = realMain, realWin
+    stub.errors = {}
     stub.LeaveCombat()
     stub.SetGroup(false)
 end)
@@ -1321,6 +1457,93 @@ T.test("meter tip: Shift-click reports that player's spells", function()
     T.truthy(lines[1]:find("Sigzil", 1, true), "the header names the player")
     T.truthy(lines[2]:find("Fireball", 1, true), "then their spells")
     T.truthy(lines[2]:find("75%", 1, true))
+end)
+
+-- Whirlwind's two hands come back as two spells with one name.
+local function twoHands()
+    local names = { [6603] = "Attack", [1680] = "Whirlwind", [1681] = "Whirlwind", [5308] = "Execute", [23881] = "Bloodthirst" }
+    C_Spell.GetSpellName = function(id) return names[id] end
+    stub.meter.sources = { { name = "Kaladin", classFilename = "WARRIOR", totalAmount = 3000, sourceGUID = "Player-3" } }
+    stub.meter.spells = {
+        { spellID = 6603, totalAmount = 1800, amountPerSecond = 60 },
+        { spellID = 5308, totalAmount = 497, amountPerSecond = 16 },
+        { spellID = 23881, totalAmount = 390, amountPerSecond = 13 },
+        { spellID = 1680, totalAmount = 311, amountPerSecond = 10, overkillAmount = 5 },
+        { spellID = 1681, totalAmount = 209, amountPerSecond = 7, overkillAmount = 2 },
+    }
+end
+
+T.test("meter tip: a spell listed twice under one name (both hands of Whirlwind) is one row with both amounts", function()
+    login()
+    local M, B, R = stub.infopanel.Meter, stub.infopanel.Breakdown, stub.infopanel.Report
+    twoHands()
+    local spells = B.Spells(stub.meter.sources[1], M)
+    T.eq(#spells, 4, "Whirlwind once")
+    T.eq(spells[2].name, "Whirlwind", "520 puts it above Execute")
+    T.eq(spells[2].amount, 520)
+    T.eq(spells[2].rate, 17)
+    T.eq(spells[2].overkill, 7)
+    T.eq(spells[2].id, 1680, "the bigger hand's spell for the icon and tooltip")
+    T.eq(spells[3].name, "Execute")
+    M.Draw()
+    hoverRow(1)
+    local names = {}
+    for _, r in ipairs(tipRows()) do names[#names + 1] = stub.Text(r.name) end
+    T.eq(table.concat(names, ","), "Attack,Whirlwind,Execute,Bloodthirst", "the hover shows it once")
+    local lines = R.Lines(M, 10, M.rows[1].src)
+    local count = 0
+    for _, l in ipairs(lines) do if l:find("Whirlwind", 1, true) then count = count + 1 end end
+    T.eq(count, 1, "a report says it once")
+    -- In a fight the amounts are secret: they can't be added, so the rows stay apart.
+    for _, s in ipairs(stub.meter.spells) do s.totalAmount = stub.Secret(s.totalAmount) end
+    local live = B.Spells(stub.meter.sources[1], M)
+    T.eq(#live, 5, "secret amounts are never added up")
+    -- A secret spell (no plain name) never merges with another, even both unnamed.
+    stub.meter.spells = { { spellID = stub.Secret(1680), totalAmount = 10 }, { spellID = stub.Secret(1681), totalAmount = 5 } }
+    T.eq(#B.Spells(stub.meter.sources[1], M), 2)
+end)
+
+T.test("meter tip: each spell's bar has its own color, kept fight to fight and never the same as another row", function()
+    login()
+    local M, B = stub.infopanel.Meter, stub.infopanel.Breakdown
+    twoHands()
+    M.Draw()
+    hoverRow(1)
+    local function colors()
+        local out = {}
+        for _, r in ipairs(tipRows()) do
+            local _, hi = DaylightUI.Style.FillColors(r.bar:GetStatusBarTexture())
+            T.truthy(hi, "painted")
+            out[stub.Text(r.name)] = string.format("%.3f,%.3f,%.3f", hi[1], hi[2], hi[3])
+        end
+        return out
+    end
+    T.eq(#tipRows(), 4, "four spell rows")
+    local first = colors()
+    local seen = {}
+    for name, c in pairs(first) do
+        T.isnil(seen[c], name .. " shares its color with " .. tostring(seen[c]))
+        seen[c] = name
+    end
+    -- Another fight, the same spells in another order: each keeps its color.
+    stub.meter.spells[1].totalAmount, stub.meter.spells[3].totalAmount = 100, 2500
+    stub.infopanel.Breakdown.Refresh()
+    local second = colors()
+    for name, c in pairs(first) do T.eq(second[name], c, name .. " keeps its color") end
+    -- Your own spells in a fight: secret amounts, the two hands apart, still no two rows alike.
+    stub.meter.sources[1].isLocalPlayer = true
+    stub.EnterCombat()
+    M.Draw()
+    T.noerror(function() hoverRow(1); stub.infopanel.Breakdown.Refresh() end)
+    local shown, seen2 = tipRows(), {}
+    T.eq(#shown, 5)
+    for _, r in ipairs(shown) do
+        local _, hi = DaylightUI.Style.FillColors(r.bar:GetStatusBarTexture())
+        local c = string.format("%.3f,%.3f,%.3f", hi[1], hi[2], hi[3])
+        T.isnil(seen2[c], "two rows share a color in a fight")
+        seen2[c] = true
+    end
+    stub.LeaveCombat()
 end)
 
 -- ---------------------------------------------------------------------
@@ -2141,4 +2364,204 @@ T.test("meter rows: the class icon follows the unit frames' icon set, sheet cell
     DUI.ClassIcon = was
     T.eq(icon.__texture, "Pack\\WARRIOR.tga", "the picked set's file")
     T.eq(select(1, icon:GetTexCoord()), 0.125, "and its cell")
+end)
+
+T.test("bar ends: meter and threat rows take both ends, each leaning either way on its own", function()
+    local DUI = login()
+    local S = DUI.Style
+    local M = stub.infopanel.Meter
+    stub.meter.sources = { { name = "A", classFilename = "MAGE", totalAmount = 10 } }
+    DUI:Set("InfoPanel", "meter.angledLeft", true)
+    DUI:Set("InfoPanel", "meter.flipLeft", true)
+    DUI:Set("InfoPanel", "meter.flipRight", true)
+    stub.RunTimers()
+    M.Draw()
+    local bar = M.rows[1].bar
+    local sl = S.GetSlant(bar)
+    T.eq(sl.side, "left"); T.eq(sl.under, "left", "the left end flipped: /")
+    local edge, _, under = S.GetFillAngle(bar)
+    T.eq(edge, "right"); T.eq(under, true, "the right end flipped: \\")
+    for _, tex in ipairs({ bar:GetStatusBarTexture(), S.BarBack(bar) }) do
+        T.truthy(#(tex.__masks or {}) <= 3)
+    end
+    DUI:Set("InfoPanel", "threat.angledLeft", true)
+    stub.RunTimers()
+    local TM = stub.infopanel.ThreatMeter
+    T.eq(S.GetSlant(TM.rows[1].bar).side, "left", "the threat meter's too")
+    DUI:Set("InfoPanel", "meter.angledLeft", false)
+    stub.RunTimers()
+    M.Draw()
+    T.isnil(S.GetSlant(M.rows[1].bar).side, "straight again on the left")
+end)
+
+T.test("bar ends: the meter's and threat meter's Bar slant angle lean both ends, each window its own", function()
+    local DUI = login()
+    local S = DUI.Style
+    local M = stub.infopanel.Meter
+    stub.meter.sources = { { name = "A", classFilename = "MAGE", totalAmount = 10 } }
+    DUI:Set("InfoPanel", "meter.angledLeft", true)
+    stub.RunTimers()
+    M.Draw()
+    local bar = M.rows[1].bar
+    local before = S.GetSlant(bar).cut
+    T.truthy(before > 0, "angled at 45% of its height by default")
+    DUI:Set("InfoPanel", "meter.slant", 0.9)
+    stub.RunTimers()
+    M.Draw()
+    T.near(S.GetSlant(M.rows[1].bar).cut, math.floor(before / 0.45 * 0.9 + 0.5), 1.01, "twice the angle: twice the cut")
+    local TM = stub.infopanel.ThreatMeter
+    DUI:Set("InfoPanel", "threat.angledLeft", true)
+    stub.RunTimers()
+    local tBefore = S.GetSlant(TM.rows[1].bar).cut
+    DUI:Set("InfoPanel", "threat.slant", 0.9)
+    stub.RunTimers()
+    T.truthy(S.GetSlant(TM.rows[1].bar).cut > tBefore, "the threat meter's own setting")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- ---------------------------------------------------------------------
+-- What the game's own meter does: a spell's tooltip, a right-click,
+-- windows the mouse passes through, the avoidable mode's note
+-- ---------------------------------------------------------------------
+
+-- A tooltip that remembers the spell it was asked for.
+local function spellTip()
+    local tip = { asked = {}, owner = nil }
+    function tip:SetOwner(owner) self.owner = owner end
+    function tip:IsOwned(owner) return self.owner == owner end
+    function tip:SetSpellByID(id) self.asked[#self.asked + 1] = id end
+    function tip:Show() end
+    function tip:Hide() self.owner = nil end
+    function tip:ClearLines() end
+    function tip:NumLines() return 0 end
+    return tip
+end
+
+T.test("breakdown window: the mouse on a spell shows the game's tooltip for it", function()
+    login()
+    local tip, was = spellTip(), _G.GameTooltip
+    _G.GameTooltip = tip
+    raidSpells()
+    stub.infopanel.Meter.Draw()
+    clickRow(1)
+    local row = bwRows("spells")[1]
+    row:GetScript("OnEnter")(row)
+    T.eq(tip.asked[1], 1, "Fireball's own tooltip")
+    T.eq(tip.owner, row)
+    row:GetScript("OnLeave")(row)
+    _G.GameTooltip = was
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("breakdown window: in a fight a spell's id is secret, so no tooltip is asked for and nothing errors", function()
+    login()
+    local tip, was = spellTip(), _G.GameTooltip
+    _G.GameTooltip = tip
+    raidSpells()
+    stub.infopanel.Meter.Draw()
+    clickRow(1)
+    stub.EnterCombat()
+    stub.infopanel.BreakdownWindow.Refill(true)
+    local row = bwRows("spells")[1]
+    row:GetScript("OnEnter")(row)
+    for _, id in ipairs(tip.asked) do T.falsy(issecretvalue(id), "never a secret id") end
+    stub.LeaveCombat()
+    _G.GameTooltip = was
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("meter: a right-click on a row opens the breakdown too, as the game's meter does", function()
+    login()
+    raidSpells()
+    local M = stub.infopanel.Meter
+    M.Draw()
+    local row = M.rows[2]
+    row:GetScript("OnMouseUp")(row, "RightButton")
+    tweens()
+    local f = BW().frame
+    T.truthy(f and f:IsShown(), "open")
+    T.eq(stub.Text(f.title), "Kaladin", "on the row clicked")
+end)
+
+local function mouseOn(m)
+    local out = { area = m.Area():IsMouseEnabled(), wheel = m.Area():IsMouseWheelEnabled() }
+    for _, r in ipairs(m.rows) do if r:IsMouseEnabled() then out.rows = true end end
+    for _, b in pairs(m.header.buttons) do if b:IsMouseEnabled() then out.buttons = true end end
+    return out
+end
+
+T.test("click-through: off by default, every part of a meter takes the mouse", function()
+    local DUI = login()
+    T.eq(DUI:Get("InfoPanel", "meter.clickThrough"), "off")
+    local on = mouseOn(stub.infopanel.Meter)
+    T.truthy(on.area); T.truthy(on.wheel); T.truthy(on.rows); T.truthy(on.buttons)
+end)
+
+T.test("click-through: Always lets every click and the wheel through, rows made later too, and Off takes them back", function()
+    local DUI = login()
+    local M = stub.infopanel.Meter
+    DUI:Set("InfoPanel", "meter.clickThrough", "always")
+    stub.RunTimers()
+    -- Taller rows' room grows: rows made after the setting follow it too.
+    DUI:Set("InfoPanel", "meter.rowHeight", 10)
+    stub.RunTimers()
+    local on = mouseOn(M)
+    T.falsy(on.area); T.falsy(on.wheel); T.falsy(on.rows); T.falsy(on.buttons)
+    DUI:Set("InfoPanel", "meter.clickThrough", "off")
+    stub.RunTimers()
+    on = mouseOn(M)
+    T.truthy(on.area); T.truthy(on.wheel); T.truthy(on.rows); T.truthy(on.buttons)
+end)
+
+T.test("click-through: In combat lets the mouse through only during a fight", function()
+    local DUI = login()
+    local M = stub.infopanel.Meter
+    DUI:Set("InfoPanel", "meter.clickThrough", "combat")
+    stub.RunTimers()
+    T.truthy(mouseOn(M).area, "out of a fight it takes clicks")
+    stub.EnterCombat()
+    T.falsy(mouseOn(M).area, "in a fight it lets them through")
+    T.falsy(mouseOn(M).rows)
+    stub.LeaveCombat()
+    T.truthy(mouseOn(M).area, "and takes them again after")
+    T.truthy(mouseOn(M).rows)
+end)
+
+T.test("click-through: unlock mode always takes the mouse, so the window can be found and set up", function()
+    local DUI = login()
+    local M = stub.infopanel.Meter
+    DUI:Set("InfoPanel", "meter.clickThrough", "always")
+    stub.RunTimers()
+    DUI.Movers.Unlock()
+    T.truthy(mouseOn(M).area)
+    DUI.Movers.Lock()
+    T.falsy(mouseOn(M).area)
+end)
+
+T.test("click-through: a window of the player's own has its own setting", function()
+    local DUI = login()
+    local id = W().Add("healing")
+    stub.RunTimers()
+    DUI:Set("InfoPanel", "meters.windows." .. id .. ".clickThrough", "always")
+    stub.RunTimers()
+    T.falsy(mouseOn(host(id).view).area, "the new window lets the mouse through")
+    T.truthy(mouseOn(stub.infopanel.Meter).area, "the panel's meter doesn't")
+end)
+
+T.test("avoidable damage: with nobody in it, the game's own note says why", function()
+    local DUI = login()
+    local was = _G.DAMAGE_METER_AVOIDABLE_DAMAGE_NOT_ACTIVE
+    _G.DAMAGE_METER_AVOIDABLE_DAMAGE_NOT_ACTIVE = "Avoidable damage is tracked in dungeons and raids."
+    stub.meter.fights = { { sessionID = 1, name = "Sadeas", durationSeconds = 94 } }
+    stub.meter.sources = {}
+    DUI:Set("InfoPanel", "meter.mode", "avoidable")
+    stub.RunTimers()
+    local M = stub.infopanel.Meter
+    M.Draw()
+    T.eq(M.empty:GetText(), "Avoidable damage is tracked in dungeons and raids.")
+    DUI:Set("InfoPanel", "meter.mode", "taken")
+    stub.RunTimers()
+    M.Draw()
+    T.eq(M.empty:GetText(), "No damage taken yet.", "other modes keep their own")
+    _G.DAMAGE_METER_AVOIDABLE_DAMAGE_NOT_ACTIVE = was
 end)

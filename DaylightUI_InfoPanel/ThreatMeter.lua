@@ -29,7 +29,7 @@ TM.GLYPH = { 6, 2, 2 }      -- the tab's little meter mark: bar width, height, g
 TM.PAD = 3                  -- inside the window's border
 TM.PAGE = "InfoPanel.meter"   -- the Meters page; its sample shows while the threat meter is picked there
 -- Header: the accent (a pop, repainted on a style change); "No target": a warm label.
-TM.ROOM = 1.3               -- the bars' top over the highest mark: the pull line clear of the bars' end and the numbers there
+TM.ROOM = 1.3               -- with a pull line, the bars' top over the highest mark: the line clear of the bars' end and the numbers there
 TM.MIN_ROWS = 2             -- the window is never shorter than this many rows
 TM.ARROW_CLEAR = 4          -- the window this close above the panel's fold tab counts as over it
 TM.BELOW_GAP = 4
@@ -269,9 +269,12 @@ function TM.Collect(maxRows, mob, sample)
     elseif tankValue and not (me and me.tank) then
         pull = tankValue * DUI.Threat.PULL
     end
-    if pull and pull > top then top = pull end
-    -- Room past the highest mark: the pull line never sits flush at the bars' end, where it hid.
-    top = top * TM.ROOM
+    -- With a pull line, leave room past the highest mark so the line never sits
+    -- flush at the bars' end under the numbers. Without one, the top row fills.
+    if pull then
+        if pull > top then top = pull end
+        top = top * TM.ROOM
+    end
     if top <= 0 then top = 1 end
     return list, false, pull, top
 end
@@ -346,7 +349,7 @@ end
 -- window, the side facing the screen's middle.
 function TM.Side(h)
     local P = ns.Panel
-    if h ~= nil and h == P.panel then return P.side == "right" and "right" or "left" end
+    if h ~= nil and h == P.panel then return P.across == "right" and "right" or "left" end
     if h ~= nil and h == P.meterFrame then
         local x = DUI.Movers.Position("infopanel.meter")
         if type(x) == "number" and x < 0 then return "right" end
@@ -375,8 +378,10 @@ function TM.Layout()
     local s = Style.GetShell(win)
     -- Under the meter it's part of the panel: no box of its own, a hairline
     -- over it instead.
-    local framed = cfg.border ~= false and not below
-    s.opts.bgAlpha = below and 0 or ns.Panel.MeterBack(ns.module and ns.module.db or {}, cfg)
+    local look = ns.Panel.MeterLook("threat")
+    local framed = Style.LookOf(look).borderAlpha ~= 0 and not below
+    s.opts.look = look
+    s.opts.bgAlpha = below and 0 or nil
     s.opts.panel = true
     s.opts.noBorder = not framed
     s.opts.shadowAlpha = not framed and 0 or nil
@@ -387,7 +392,7 @@ function TM.Layout()
     local rowH, gap = cfg.rowHeight, ns.Meter.SPACING
     local headH = TM.HeadHeight()
     local n = TM.RowCount()
-    local W = below and ns.module.db.meter.width or cfg.width
+    local W = below and (ns.Panel.meterWidth or ns.module.db.meter.width) or cfg.width
     local H = 2 * inset + headH + n * (rowH + gap) - gap
     win:SetSize(W, H)
     Style.LayoutShell(s)
@@ -568,7 +573,7 @@ function TM.ApplySlide()
     -- Pushed out past a short window it floated in the open.
     local P = ns.Panel
     if h == P.panel and P.arrow then
-        local tabTop = (P.panel:GetHeight() - ns.Panel.TAB[2]) / 2
+        local tabTop = P.ArrowTop()
         local covered = (TM.height or g.H) + TM.ARROW_CLEAR > tabTop
         P.PlaceArrow(covered and out or 0)
     end
@@ -687,8 +692,11 @@ function TM.Build(mod)
         local h = TM.host
         local reach = TM.TAB[1] + 10
         local left = TM.side ~= "right"
+        -- The whole panel counts only while the tab hangs off it: off a separate
+        -- meter window it sits elsewhere, and the panel's gold text woke it.
+        local onPanel = h ~= nil and h == ns.Panel.panel
         local now = (h and h:IsMouseOver(0, 0, left and -reach or 0, left and 0 or reach))
-            or ns.Panel.holder:IsMouseOver() or TM.MouseNear() or false
+            or (onPanel and ns.Panel.holder:IsMouseOver()) or TM.MouseNear() or false
         now = now == true
         if now ~= near or snap then
             near = now
@@ -732,13 +740,17 @@ function TM.Build(mod)
         for _, row in ipairs(rows) do row.painted, row.mine = nil, nil end
     end)
     -- Five times a second: follows the options page opening, and redraws
-    -- while it's out.
-    C_Timer.NewTicker(TM.TICK, function()
-        if not cfg then return end
+    -- while it's out. The meter and the windows draw apart, so a failure in
+    -- one is reported and leaves the other, and the ticker, running.
+    local function follow()
         local goal = TM.Wanted() and 1 or 0
         if goal ~= slider.goal then TM.Update(true) end
         if clip:IsShown() and (slider.p > 0) then TM.Draw() end
-        ns.MeterFrame.ThreatTick()
+    end
+    C_Timer.NewTicker(TM.TICK, function()
+        if not cfg then return end
+        DUI.SafeCall(follow)
+        DUI.SafeCall(ns.MeterFrame.ThreatTick)
     end)
 end
 

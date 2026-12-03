@@ -22,6 +22,7 @@ ns.Window = Social
 
 Social.NAME = "DaylightUISocial"
 Social.W, Social.H = 520, 600   -- four header tabs, with room beside them for status and friends online
+Social.STATUS_DROP = 4          -- the status row's drop below the sub line's spot (makeStatus)
 Social.RAID_W = 700          -- eight groups side by side need a wider window
 Social.MIN_H = 460
 Social.ICON = "Interface\\Icons\\Achievement_GuildPerk_EverybodysFriend"
@@ -33,8 +34,10 @@ Social.page = "friends"   -- page to open on: the last one shown this session
 
 -- Status labels and their dot colors (header and friend rows).
 Social.STATUS = { "on", "away", "busy" }
-Social.STATUS_WORD = { on = L["Available"], away = L["Away"], busy = L["Busy"], off = L["Offline"],
-    hidden = L["Appearing offline"] }
+DUI.WithLanguage(function()
+    Social.STATUS_WORD = { on = L["Available"], away = L["Away"], busy = L["Busy"], off = L["Offline"],
+        hidden = L["Appearing offline"] }
+end)
 function Social.StatusColor(status)
     local I = Style.INK
     return status == "on" and I.GOOD or status == "away" and I.WARN or status == "busy" and I.BAD or I.OFF
@@ -60,18 +63,32 @@ function Social.Header()
     Win.SetTitle(f, SOCIAL_LABEL or L["Social"], nil, "")
     local status = ns.Data.Me()
     local c = Social.StatusColor(status)
-    f.statusDot:SetVertexColor(c[1], c[2], c[3], 1)
+    DUI.Palette.Paint(f.statusDot, "SetVertexColor", c, 1)
     f.status.SetLabel(Social.STATUS_WORD[status])
     local on = ns.Data.Online()
     local _, _, tag = ns.Data.Me()
-    f.online:SetText("·  " .. string.format(L["%s online"], Win.Parts.Hex({ Style.Pop() }) .. on .. "|r"))
+    -- Off Battle.net the game's bar drops your status and BattleTag and says so.
+    local connected = ns.Data.Connected()
+    f.status:SetShown(connected)
+    f.statusDot:SetShown(connected)
+    if connected then
+        DUI.Motion.Roll(f.online, "·  " .. string.format(L["%s online"], Win.Parts.Hex({ Style.Pop() }) .. on .. "|r"))
+    else
+        f.online:SetText(Win.Parts.Hex(Style.INK.WARN) .. (BATTLENET_UNAVAILABLE or L["Battle.net is unavailable."]) .. "|r")
+        tag = nil
+    end
     Social.LayTag(f, tag)
+    if not connected then
+        f.online:ClearAllPoints()
+        f.online:SetPoint("LEFT", f.statusDot, "LEFT", 0, 0)
+        f.online:SetPoint("RIGHT", f, "RIGHT", -Win.EDGE, 0)
+    end
     -- Requests: count on its tab, in the accent.
     local n = #ns.Data.Invites()
     local tab = Social.Tab("requests")
     if tab then
         local word = L["Requests"]
-        tab.text:SetText(n > 0 and (word .. " " .. Win.Parts.Hex({ Style.Pop() }) .. n .. "|r") or word)
+        DUI.Motion.Roll(tab.text, n > 0 and (word .. " " .. Win.Parts.Hex({ Style.Pop() }) .. n .. "|r") or word)
         tab.FitWidth()
         Social.FitTitle()
     end
@@ -92,27 +109,29 @@ end
 
 -- Your own BattleTag right after your status, on every tab (so: status · BattleTag · friends online), as a
 -- link that shows it selected in a box, ready for Ctrl+C (an addon can't call CopyToClipboard: the game
--- blocks it). It sits on the status row, so it lines up with the status, and nothing here measures the
--- window: the tag's text stops short of the tabs, so one that doesn't fit is cut with "...", and the first
--- paint after a /reload is right. Without a BattleTag (not connected) the friends online follow the status.
+-- blocks it). It sits on the status row under the tabs, each text hung by its top from the one before, so
+-- the row stays one line: a text tied by its middle to a tab took the tab's height instead. The row runs
+-- under the tabs' row, so only the friends online are cut with "...", at the window's edge. Nothing here
+-- measures the window, so the first paint after a /reload is right. Without a BattleTag (not connected)
+-- the friends online follow the status.
 function Social.LayTag(f, tag)
     f.tag:SetShown(tag ~= nil)
     f.tagDot:SetShown(tag ~= nil)
-    local after = f.status
+    local after = f.status.text
     if tag then
         f.tag.SetLabel(tag)
         f.tagDot:ClearAllPoints()
-        f.tagDot:SetPoint("LEFT", f.status, "RIGHT", 6, 0)
-        f.tag:ClearAllPoints()
-        f.tag:SetPoint("LEFT", f.tagDot, "RIGHT", 6, 0)
+        f.tagDot:SetPoint("TOPLEFT", f.status.text, "TOPRIGHT", 6, 0)
         f.tag.text:ClearAllPoints()
-        f.tag.text:SetPoint("LEFT", f.tag, "LEFT", 0, 0)
-        if f.tabs and f.tabs[1] then f.tag.text:SetPoint("RIGHT", f.tabs[1], "LEFT", -8, 0) end
-        after = f.tag
+        f.tag.text:SetPoint("TOPLEFT", f.tagDot, "TOPRIGHT", 6, 0)
+        -- The link's mouse area is its words.
+        f.tag:ClearAllPoints()
+        f.tag:SetPoint("LEFT", f.tag.text, "LEFT", 0, 0)
+        after = f.tag.text
     end
     f.online:ClearAllPoints()
-    f.online:SetPoint("LEFT", after, "RIGHT", 6, 0)
-    if f.tabs and f.tabs[1] then f.online:SetPoint("RIGHT", f.tabs[1], "LEFT", -8, 0) end
+    f.online:SetPoint("TOPLEFT", after, "TOPRIGHT", 6, 0)
+    f.online:SetPoint("RIGHT", f, "RIGHT", -Win.EDGE, 0)
 end
 
 function Social.CopyTag()
@@ -141,7 +160,11 @@ local function makeStatus(f)
     f.statusDot = f:CreateTexture(nil, "ARTWORK")
     f.statusDot:SetTexture(DUI.MEDIA .. "shape-circle.png")
     f.statusDot:SetSize(7, 7)
-    f.statusDot:SetPoint("TOPLEFT", f.sub, "TOPLEFT", 0, -3)
+    -- The row runs under the header tabs, whose underline sits at their bottom edge
+    -- (about 3 px into a normal sub line): its text hangs that much lower so a picked
+    -- tab's line never crosses the BattleTag. The text is centered on the dot, so the
+    -- dot's middle goes half a line below where the text's top should be.
+    f.statusDot:SetPoint("LEFT", f.sub, "TOPLEFT", 0, -3 - Social.STATUS_DROP - Style.SIZE.small / 2)
     f.status = DUI.Widgets.Link(f, Style.SIZE.small)
     f.status:SetPoint("LEFT", f.statusDot, "RIGHT", 5, 0)
     f.status:SetScript("OnClick", function(self) Social.StatusMenu(self) end)
@@ -150,7 +173,7 @@ local function makeStatus(f)
     end)
     f.status:HookScript("OnLeave", function() DUI.Widgets.HideTooltip() end)
     f.online = Style.Text(f, Style.SIZE.small, "LEFT")
-    f.online:SetPoint("LEFT", f.status, "RIGHT", 6, 0)
+    f.online:SetPoint("TOPLEFT", f.status.text, "TOPRIGHT", 6, 0)
     f.online:SetWordWrap(false)
     Style.InkText(f.online, "LABEL")
     f.tagDot = Style.Text(f, Style.SIZE.small, "LEFT")
@@ -319,7 +342,19 @@ function Social.Changed(_, shown)
         if Win.IsOpen(f) then shut(f) end
         return
     end
-    Social.Open(Social.AskedTab())
+    local page = Social.AskedTab()
+    local side = Social.AskedSide()
+    Social.Open(side == Social.SIDE_IGNORE and "friends" or page)
+    if side == Social.SIDE_IGNORE then ns.Friends.ShowIgnored() end
+end
+
+-- The side window the game was asked for with its tab (ToggleIgnorePanel asks for the
+-- Ignore list beside Friends), consumed like the tab. SocialUISideWindowType's order.
+Social.SIDE_IGNORE = 3
+function Social.AskedSide()
+    local g = Social.Game()
+    if not (g and type(g.ConsumeDeferredSideWindow) == "function") then return nil end
+    return g:ConsumeDeferredSideWindow()
 end
 
 function Social.SaveSpot(x, y)
@@ -394,7 +429,7 @@ end
 function Social.Build(mod)
     ns.module = mod
     if Social.frame then return Social.frame end
-    local f = Win.New({ name = Social.NAME, back = "Social", w = Social.W, h = Social.H, portrait = true })
+    local f = Win.New({ name = Social.NAME, escape = false, back = "Social", w = Social.W, h = Social.H, portrait = true })
     Social.frame = f
     f.onClose = Social.Close
     Social.spot = Win.Spot(f, function() return ns.module and ns.module.db end, place)
@@ -409,8 +444,7 @@ function Social.Build(mod)
     Win.Tabs(f, { { id = "friends", text = FRIENDS or L["Friends"] }, { id = "allies", text = L["Recent allies"] },
         { id = "requests", text = L["Requests"] }, { id = "raid", text = RAID or L["Raid"] } },
         function(id) Social.ShowTab(id, true) end)
-    f.online:SetPoint("RIGHT", f.tabs[1], "LEFT", -8, 0)   -- stops short of the tabs (long translations get cut instead of overlapping)
-    Social.LayTag(f, (select(3, ns.Data.Me())))   -- the tabs exist now: your tag stops short of them too
+    Social.LayTag(f, (select(3, ns.Data.Me())))
     -- Controller: the game's friends list has no buttons of its own, so this one
     -- follows its Communities window. Y is a row's menu and X the footer's main
     -- button (every window's); A on a raid member targets them.

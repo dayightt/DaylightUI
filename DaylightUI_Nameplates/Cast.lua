@@ -23,6 +23,7 @@ Cast.TEXT = 0.7 -- spell and time text, as a fraction of the bar's height
 Cast.ICON_GAP = 2 -- gap between the spell icon and the bar
 Cast.TIME_EVERY = 0.05 -- seconds between time text updates (it shows tenths)
 Cast.INTERRUPTED = { 0.85, 0.22, 0.2 }
+DUI.Palette.Role("plates.interrupted", Cast.INTERRUPTED)   -- a theme can replace it (Palette.lua)
 Cast.FLASH = 0.85 -- peak brightness of the interrupt's white flash on the fill
 Cast.INTERRUPTED_FOR = 0.5 -- seconds the "Interrupted" bar stays
 
@@ -75,11 +76,12 @@ function Cast.Create(p)
     c.target = Style.Text(over, 9, "RIGHT", ns.Plate.MEDIA.fonts.cast)
     c.target:Hide()
     -- The interrupt hit: a flat light on the fill, clipped to the fill's shape (its
-    -- angled moving edge and the bar's end).
+    -- angled moving edge and an angled left end), kept in step as they change.
     c.light = c.bar:CreateTexture(nil, "ARTWORK", nil, 3)
     c.light:SetTexture("Interface\\Buttons\\WHITE8x8")
     c.light:SetBlendMode("ADD")
-    c.light:SetAllPoints(c.bar:GetStatusBarTexture())
+    Style.FollowFill(c.bar, c.light)
+    Style.SameMasks(c.light, c.bar:GetStatusBarTexture())
     -- Toggled through alpha only. A texture's vertex color alpha and SetAlpha are the
     -- same number, so a clear color followed by SetAlpha(1) left every cast bar white.
     c.light:SetAlpha(0)
@@ -160,9 +162,21 @@ ticker:Hide()
 Cast.Ticker = ticker
 local since = 0
 
+-- The text shows tenths and the ticker runs twice per tenth, so a tenth that
+-- didn't change isn't written again (c.timeKey). A secret answer is written
+-- as it is.
 local function writeTime(c)
     local d = c.duration
-    if d and c.time:IsShown() then c.time:SetFormattedText("%.1f", d:GetRemainingDuration()) end
+    if not (d and c.time:IsShown()) then return end
+    local left = d:GetRemainingDuration()
+    if not isSecret(left) and type(left) == "number" then
+        local key = math.floor(left * 10 + 0.5)
+        if key == c.timeKey then return end
+        c.timeKey = key
+    else
+        c.timeKey = nil
+    end
+    c.time:SetFormattedText("%.1f", left)
 end
 
 ticker:SetScript("OnUpdate", function(self, dt)
@@ -182,6 +196,7 @@ end)
 
 local function startTime(c)
     casting[c] = true
+    c.timeKey = nil
     writeTime(c)
     if not ticker:IsShown() then
         since = 0
@@ -199,8 +214,8 @@ function Cast.Forget(p)
     if type(p) == "table" and p.cast then casting[p.cast] = nil end
 end
 
--- cut: the health bar's angled end, continued down through this bar.
-function Cast.Layout(p, cut)
+-- The health bar's angled ends (p.ends) carry on down through this bar.
+function Cast.Layout(p)
     local c, cfg, hp = p.cast, ns.cfg, p.hp
     p.castStale = nil
     -- Match the health bar's width (Width times the target/others multiplier, if
@@ -216,14 +231,11 @@ function Cast.Layout(p, cut)
     c:SetPoint("TOPLEFT", hp, "TOPLEFT", tonumber(cfg.castX) or 0, -(hh + gap) + (tonumber(cfg.castY) or 0))
     c:SetSize(w, h)
     c:SetFrameLevel(hp:GetFrameLevel() + 4)
-    local total = hh + gap + h
-    local line = (cut or 0) > 0 and cut * total / hh or 0
-    -- Where the line is at this bar's top and bottom, measured in from its right edge
-    -- (and for a see-through border's shell, where it starts and over what).
+    -- Where each end's line is at this bar's top and bottom, measured in from its
+    -- edge (and for a see-through border's shell, where it starts and over what).
     local ref = c.body.opts.ref or {}
     c.body.opts.ref = ref
-    ref.frame, ref.height = hp, total
-    ns.Body.Layout(c.body, line > 0 and line * (hh + gap) / total or 0, line)
+    ns.Body.Layout(c.body, ns.Plate.Hang(p, hh + gap, hh + gap + h, ref))
     local T = c.body.T
     c.iconBox:ClearAllPoints()
     if cfg.castIconPos == "outright" then
@@ -256,22 +268,18 @@ function Cast.Layout(p, cut)
     -- The spell name gives way to the target's name. Its width can be secret (the
     -- name is), which is fine to anchor to; nothing reads it back.
     c.text:SetPoint("RIGHT", cfg.castTarget ~= false and c.target or c.time, "LEFT", -3, 0)
-    -- The light uses the fill's angled moving edge too (same mask).
-    local fm = Style.GetFillMask(c.bar)
-    if fm and c.lightMask ~= fm then
-        if DUI.SafeCall(c.light.AddMaskTexture, c.light, fm) then c.lightMask = fm end
-    end
 end
 
 local WHITE = CreateColor(1, 1, 1, 1)
 
--- The fill is the same for every cast: one color, the Daylight gradient, or the
--- Gradients page's Cast / Channel pair.
+-- The fill is the same for every cast: one color, the Daylight gradient, the
+-- Gradients page's Cast / Channel pair, or colors picked for it.
 local function paintFill(c, channel)
     -- A plugin's fill: white under its texture, no gradient; the empty part in
     -- the cast color unless the plugin holds that too.
     if owned("fill") then
         Style.SetBarGradient(c.bar, false)
+        Style.ClearBarStops(c.bar)
         c.bar:GetStatusBarTexture():SetVertexColor(1, 1, 1, 1)
         if not owned("back") then
             local col = castColor()
@@ -280,6 +288,11 @@ local function paintFill(c, channel)
         return
     end
     local mode = ns.cfg.castFill
+    if mode == "customGradient" and DUI.Gradients then
+        Style.SetBarGradient(c.bar, false)
+        DUI.Gradients.PaintStops(c.bar, ns.cfg.castGradient)
+        return
+    end
     local G = mode == "pair" and DUI.Gradients
     local sweep = Style.SetBarGradient(c.bar, mode == "daylight" and not G)
     if G then
@@ -299,7 +312,7 @@ end
 -- now if the bar shows, else on its next show; otherwise every rogue target switch
 -- re-laid out two hidden cast bars.
 function Cast.Relayout(p)
-    if p.cast:IsShown() then Cast.Layout(p, p.hpCut) else p.castStale = true end
+    if p.cast:IsShown() then Cast.Layout(p) else p.castStale = true end
 end
 
 -- Reads the unit's cast (or channel) and shows it, or hides the bar.
@@ -307,14 +320,17 @@ function Cast.Update(p)
     local c, u = p.cast, p.unit
     if not u or p.friendly then return Cast.Stop(p) end
     -- displayName, as the game's own bar uses: the first value can be an untranslated name.
+    -- Whether there is a cast is the first value, as the game's bar asks: a mob's channel
+    -- can come without a display name, and then the spell's own name stands in.
     -- The flag and spell id are only kept for plugins (Cast.Painted), passed on whole.
-    local _, name, texture, _, _, _, _, ni, spellID = UnitCastingInfo(u)
+    local spell, name, texture, _, _, _, _, ni, spellID = UnitCastingInfo(u)
     local channel = false
-    if type(name) == "nil" then
-        _, name, texture, _, _, _, ni, spellID = UnitChannelInfo(u)
-        channel = type(name) ~= "nil"
+    if type(spell) == "nil" then
+        spell, name, texture, _, _, _, ni, spellID = UnitChannelInfo(u)
+        channel = type(spell) ~= "nil"
     end
-    if type(name) == "nil" then return Cast.Stop(p) end
+    if type(spell) == "nil" then return Cast.Stop(p) end
+    if type(name) == "nil" then name = spell end
     local duration
     if channel then
         duration = UnitChannelDuration and UnitChannelDuration(u)
@@ -322,7 +338,7 @@ function Cast.Update(p)
         duration = UnitCastingDuration and UnitCastingDuration(u)
     end
     if not duration then return Cast.Stop(p) end
-    if p.castStale then Cast.Layout(p, p.hpCut) end
+    if p.castStale then Cast.Layout(p) end
     c.token = (c.token or 0) + 1
     c.duration, c.channel = duration, channel
     c.spellID, c.notInterruptible, c.interrupted = spellID, ni, nil
@@ -401,7 +417,7 @@ function Cast.ShowSample(p, s)
         Cast.Stop(p, true)
         return
     end
-    if p.castStale then Cast.Layout(p, p.hpCut) end
+    if p.castStale then Cast.Layout(p) end
     Cast.Unkick(p)
     c.duration = nil
     c.bar:SetMinMaxValues(0, 1)
@@ -417,6 +433,7 @@ function Cast.ShowSample(p, s)
     c.text:SetText(s.text)
     c.icon:SetTexture(s.icon)
     c.time:SetText(s.time)
+    c.timeKey = nil
     c.time:Show()
     if ns.cfg.castTarget ~= false and s.target then
         c.target:SetText(s.target)
@@ -485,7 +502,8 @@ function Cast.Interrupted(p)
         local fill = c.bar:GetStatusBarTexture()
         Style.SetBarGradient(c.bar, false)
         if fill.SetGradient then fill:SetGradient("HORIZONTAL", WHITE, WHITE) end
-        fill:SetVertexColor(col[1], col[2], col[3], 1)
+        DUI.Palette.Paint(fill, "SetVertexColor", col, 1)
+        Style.NoteFillRGB(fill, col[1], col[2], col[3])
     end
     c.text:SetText(INTERRUPTED or "Interrupted")
     c.time:Hide()

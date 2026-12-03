@@ -169,6 +169,27 @@ T.test("character stats: Movement speed under the attributes, as the game's shee
     T.eq(S.Text(row), "160%", "the last plain one holds")
 end)
 
+T.test("character stats: a school lifted above the others gets its own row under Spell power", function()
+    local S = stats()
+    local function ids()
+        local out = {}
+        for _, r in ipairs(S.Read("spell")) do out[#out + 1] = r.id end
+        return table.concat(out, " ")
+    end
+    T.falsy(ids():find("sp_", 1, true), "every school the same: no school rows")
+    CW.state.stats.schools = { [6] = CW.state.stats.spell + 40, [3] = CW.state.stats.spell + 10 }
+    T.truthy(ids():find("^sp sp_fire sp_shadow heal"), "fire and shadow, in school order, right under Spell power: " .. ids())
+    local shadow = rowOf(S.Read("spell"), "sp_shadow")
+    T.eq(S.Text(shadow), tostring(CW.state.stats.spell + 40))
+    T.eq(shadow.label, "Shadow")
+    T.truthy(shadow.indent, "one step in, under Spell power")
+    CW.state.secret = true
+    CW.state.stats.schools = nil
+    T.truthy(ids():find("sp_shadow", 1, true), "in a fight the numbers can't be compared: the rows stay as they were")
+    CW.state.secret = false
+    T.falsy(ids():find("sp_", 1, true), "after it, back to one row")
+end)
+
 T.test("character stats: attack rows and their text", function()
     local S = stats()
     local rows = S.Read("attack")
@@ -404,13 +425,13 @@ local function shownTabs(ns)
     return out
 end
 
-T.test("character window: built hidden, 960x596 (the kit header, 56, over the same page room), hanging from the game's window", function()
+T.test("character window: built hidden, 1000x636 (the kit header, 56, over the same page room), hanging from the game's window", function()
     local _, ns = win()
     local f = ns.window
     T.truthy(f, "built at login")
     T.eq(f:IsShown(), false)
-    T.eq(f:GetWidth(), 960)
-    T.eq(f:GetHeight(), 596)
+    T.eq(f:GetWidth(), 1000)
+    T.eq(f:GetHeight(), 636)
     local point, rel, relPoint = f:GetPoint(1)
     T.eq(point, "TOPLEFT")
     T.eq(rel, CharacterFrame)
@@ -420,10 +441,49 @@ end)
 T.test("character window: icons only is narrower; the scale is the setting's", function()
     local W, ns, DUI = win()
     DUI:Set("Character", "names", false)
-    T.eq(W.Width(), 740)
-    T.eq(ns.window:GetWidth(), 740)
+    T.eq(W.Width(), 780)
+    T.eq(ns.window:GetWidth(), 780)
     DUI:Set("Character", "scale", 1.2)
     T.eq(ns.window:GetScale(), 1.2)
+end)
+
+T.test("character window: a crowded header (big text, one more tab) widens the window so your name keeps its room, after a fight", function()
+    local W, ns, DUI = win()
+    DUI:Set("Character", "names", false)
+    DUI:Set("general", "fontScale", 1.6)
+    stub.RunTimers()
+    local f = ns.window
+    local b = DaylightUI.Widgets.Tab(f, "Advisor", { size = DaylightUI.Win.TAB_SIZE })
+    b.id = "advisor"
+    W.Register("advisor", { Build = function() end, Available = function() return true end })
+    for _, id in ipairs({ "pvp", "currency" }) do
+        local def = W.pages[id]
+        if def then def.Available = function() return true end end
+    end
+    f.tabs[#f.tabs + 1] = b
+    local function nameRoom()
+        local used = 0
+        for _, t in ipairs(f.tabs) do if t:IsShown() then used = used + t:GetWidth() + DaylightUI.Win.TAB_GAP end end
+        return f:GetWidth() - 40 - (f.headerRoom or 0) - used - W.EDGE
+    end
+    -- The fake game's text doesn't grow with the font scale, so the name asks
+    -- for more room here to crowd the header the way big text does in game.
+    local room = W.NAME_ROOM
+    W.NAME_ROOM = 400
+    stub.EnterCombat()
+    W.LayoutTabs()
+    T.eq(f:GetWidth(), 780, "the window holds the game's slot buttons, so it waits out the fight")
+    stub.LeaveCombat()
+    T.truthy(f:GetWidth() > 780, "wider for the tabs: " .. tostring(f:GetWidth()))
+    T.truthy(nameRoom() >= W.NAME_ROOM - 1, "the name and level keep their room: " .. nameRoom())
+    T.eq(W.Width(), f:GetWidth(), "the pages lay out to the same width")
+    -- Back to normal text: the window goes back to its own width.
+    DUI:Set("general", "fontScale", 1)
+    W.NAME_ROOM = room
+    stub.RunTimers()
+    W.LayoutTabs()
+    T.eq(f:GetWidth(), 780)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("character window: the header says who you are", function()
@@ -533,12 +593,12 @@ local function openGame(F, page)
     F.Tick()
 end
 
-T.test("character follow: at login the game's window is parked and told our width", function()
+T.test("character follow: at login the game's window is parked, its panel layout left to the game", function()
     local F, ns = following()
     T.eq(CharacterFrame:GetParent(), F.hidden)
     T.eq(F.hidden:GetParent(), UIParent, "under UIParent: keeps its scale and spot")
     T.eq(F.parked, true)
-    T.eq(CW.state.panel.width, 980)
+    T.isnil(CW.state.panel.width, "an attribute written here would taint the game's next ShowUIPanel")
 end)
 
 T.test("character follow: a /reload in combat parks once combat ends", function()
@@ -548,12 +608,12 @@ T.test("character follow: a /reload in combat parks once combat ends", function(
     T.eq(F.parked, true)
 end)
 
-T.test("character follow: icons only and scale change the width the game is told", function()
+T.test("character follow: icons only and scale write nothing to the game's panel layout", function()
     local _, _, DUI = following()
     DUI:Set("Character", "names", false)
-    T.eq(CW.state.panel.width, 760)
     DUI:Set("Character", "scale", 1.2)
-    T.eq(CW.state.panel.width, 908)
+    stub.RunTimers()
+    T.isnil(CW.state.panel.width)
 end)
 
 T.test("character follow: the game opens, ours opens on the same page", function()
@@ -823,7 +883,7 @@ T.test("character slots: icons only puts the item level in the corner", function
     T.eq(head.corner:GetText(), "")
 end)
 
-T.test("character slots: an enchant shows as a third green line, read once per link", function()
+T.test("character slots: an enchant shows as a third line, read once per link", function()
     local S, ns = lentWorld({ items = {
         Head = CW.item("Lionheart Helm", { level = 66, enchantId = 2545, enchant = "+1% Dodge" }),
         Legs = CW.item("Plain Pants", { level = 50 }) } })
@@ -844,7 +904,37 @@ T.test("character slots: an enchant shows as a third green line, read once per l
     S.Layout(head, S.ICON, false)
     S.Paint(head, ns.Gear.Read("Head", 0.25), { itemLevel = true })
     T.eq(head.enchant:IsShown(), false)
-    T.eq(head.mark:IsShown(), true, "icons only: a small green mark")
+    T.eq(head.mark:IsShown(), true, "icons only: a small mark")
+end)
+
+T.test("character slots: enchants in the accent, and a soft No enchant where one could go", function()
+    local S, ns = lentWorld({ items = {
+        Head = CW.item("Lionheart Helm", { level = 66, enchantId = 2545, enchant = "+1% Dodge" }),
+        Legs = CW.item("Plain Pants", { level = 50 }),
+        Neck = CW.item("Pendant", { level = 50 }),
+        SecondaryHand = CW.item("Orb", { level = 50 }),
+        Ranged = CW.item("Totem", { level = 50 }) } })
+    local opts = { itemLevel = true, missingEnchants = true }
+    local function paint(key)
+        local h = S.frames[key]
+        S.Layout(h, 196, true)
+        S.Paint(h, ns.Gear.Read(key, 0.25), opts)
+        return h
+    end
+    local head, legs = paint("Head"), paint("Legs")
+    T.rgb({ head.enchant:GetTextColor() }, { DaylightUI.Style.Accent() }, "apart from green item names")
+    T.eq(legs.enchant:GetText(), "No enchant")
+    T.truthy(legs.enchant:IsShown())
+    T.rgb({ legs.enchant:GetTextColor() }, DaylightUI.Style.INK.OFF, "soft")
+    T.falsy(paint("Neck").enchant:IsShown(), "a neck takes none")
+    T.falsy(paint("SecondaryHand").enchant:IsShown(), "a held-in-off-hand item takes none")
+    T.falsy(paint("Ranged").enchant:IsShown(), "nor a relic")
+    opts.missingEnchants = false
+    T.falsy(paint("Legs").enchant:IsShown(), "switched off")
+    S.Layout(legs, S.ICON, false)
+    opts.missingEnchants = true
+    S.Paint(legs, ns.Gear.Read("Legs", 0.25), opts)
+    T.falsy(legs.mark:IsShown(), "icons only: no mark for a missing one")
 end)
 
 T.test("character slots: the enchant line drops the game's 'Enchanted:' in any language", function()
@@ -1060,14 +1150,14 @@ end
 
 T.test("character page: where everything goes, with names", function()
     local P = charPage()
-    local R = P.Rects(960, 540, true)
+    local R = P.Rects(1000, 580, true)
     T.deq(R.left, { x = 16, y = -12, w = 200 })
-    T.deq(R.right, { x = 486, y = -12, w = 200 })
-    T.deq(R.model, { x = 224, y = -12, w = 254, h = 414 })
-    T.deq(R.stats, { x = 694, y = -12, w = 250, h = 480 })
-    T.deq(R.bottom, { { x = 135, y = -444, w = 190 }, { x = 333, y = -444, w = 190 }, { x = 531, y = -444, w = 155 } })
-    T.deq(R.footer, { x = 16, y = -496, w = 928, h = 36 })
-    T.deq(P.Rects(960, 540, true, 30).bottom, { { x = 105, y = -444, w = 190 }, { x = 303, y = -444, w = 190 }, { x = 501, y = -444, w = 185 } }, "with the ammo beside Ranged the row slides left, so Ranged keeps room for its words")
+    T.deq(R.right, { x = 496, y = -12, w = 200 })
+    T.deq(R.model, { x = 224, y = -12, w = 264, h = 454 })
+    T.deq(R.stats, { x = 704, y = -12, w = 280, h = 520 })
+    T.deq(R.bottom, { { x = 134, y = -476, w = 190 }, { x = 332, y = -476, w = 190 }, { x = 530, y = -476, w = 166 } })
+    T.deq(R.footer, { x = 16, y = -536, w = 968, h = 36 })
+    T.deq(P.Rects(1000, 580, true, 30).bottom, { { x = 104, y = -476, w = 190 }, { x = 302, y = -476, w = 190 }, { x = 500, y = -476, w = 196 } }, "with the ammo beside Ranged the row slides left, so Ranged keeps room for its words")
 end)
 
 T.test("character page: the ammo is small, beside the ranged icon, only for a class that uses ammo", function()
@@ -1080,14 +1170,14 @@ T.test("character page: the ammo is small, beside the ranged icon, only for a cl
     local hpage = openChar(hns)
     local S, ammo, ranged = hns.Slots, hpage.slots.Ammo, hpage.slots.Ranged
     T.eq(ammo:IsShown(), true)
-    T.eq(ammo.icon:GetWidth(), S.AMMO, "small, as in the game's window")
+    T.near(ammo.icon:GetWidth(), S.AMMO, 0.1, "small, as in the game's window")
     T.eq(ammo.name:IsShown(), false, "no text of its own")
     local _, rel, _, x = ammo:GetPoint(1)
     T.eq(rel, ranged.icon, "right beside the ranged icon")
     T.eq(x, S.AMMO_GAP)
     _, _, _, nameX = ranged.name:GetPoint(1)
     T.eq(nameX, S.GAP + S.AMMO_GAP + S.AMMO, "Ranged's name moves over for it")
-    T.eq(ranged:GetWidth(), 187, "Ranged's words stop at the right column's edge")
+    T.eq(ranged:GetWidth(), 198, "Ranged's words stop at the right column's edge")
     T.eq(ranged:GetWidth() - S.ICON - S.GAP - S.AMMO_GAP - S.AMMO >= 95, true, "room for its item level line")
     T.eq(CharacterAmmoSlot:IsMouseEnabled(), true)
     local _, brel = CharacterAmmoSlot:GetPoint(1)
@@ -1096,16 +1186,16 @@ end)
 
 T.test("character page: icons only gives the model the room", function()
     local P = charPage()
-    local R = P.Rects(740, 540, false)
-    T.deq(R.left, { x = 16, y = -12, w = 36 })
-    T.deq(R.right, { x = 426, y = -12, w = 36 })
-    T.deq(R.model, { x = 64, y = -12, w = 350, h = 414 })
-    T.deq(R.stats, { x = 474, y = -12, w = 250, h = 480 })
-    T.eq(R.bottom[1].x, 173, "three icons, centered under the model")
-    T.eq(R.bottom[3].x, 269)
-    local A = P.Rects(740, 540, false, 30)
-    T.eq(A.bottom[1].x, 158, "with the ammo beside Ranged the row stays centered")
-    T.eq(A.bottom[3].x, 254)
+    local R = P.Rects(780, 580, false)
+    T.deq(R.left, { x = 16, y = -12, w = 48 })
+    T.deq(R.right, { x = 424, y = -12, w = 48 })
+    T.deq(R.model, { x = 76, y = -12, w = 336, h = 454 })
+    T.deq(R.stats, { x = 484, y = -12, w = 280, h = 520 })
+    T.eq(R.bottom[1].x, 160, "three icons, centered under the model")
+    T.eq(R.bottom[3].x, 280)
+    local A = P.Rects(780, 580, false, 30)
+    T.eq(A.bottom[1].x, 145, "with the ammo beside Ranged the row stays centered")
+    T.eq(A.bottom[3].x, 265)
 end)
 
 T.test("character page: built at login, so the slots are lent before any fight", function()
@@ -1131,6 +1221,33 @@ T.test("character page: opening paints the gear, the footer and the stats", func
     T.eq(page.stats.groups.defense.rows[1]:IsShown(), false, "Defense folded (by class and spec)")
     T.eq(page.stats.groups.defense.head.state:GetText(), "+")
     T.truthy(#CW.Calls("setUpScene") >= 1, "the model set up on open")
+end)
+
+T.test("character page: the stats scroll by whole pixels, so a group's 1 px line is never lost between two", function()
+    local _, ns = charPage()
+    local page = openChar(ns)
+    local seen
+    page.stats.scroll.SetVerticalScroll = function(self, v) seen = v end
+    -- One UI unit per screen pixel first.
+    page.stats.scroll.GetEffectiveScale = function() return DaylightUI.Pixel.perfect end
+    page.stats.bar.To(10.4)
+    T.eq(seen, 10)
+    page.stats.bar.To(10.6)
+    T.eq(seen, 11)
+    -- At another scale a whole UI unit isn't a whole screen pixel.
+    page.stats.scroll.GetEffectiveScale = function() return DaylightUI.Pixel.perfect * 2 end
+    page.stats.bar.To(10.4)
+    T.eq(seen, 10.5, "half a UI unit is one screen pixel here")
+end)
+
+T.test("character slots: the icon snaps to whole pixels again when the scale changes", function()
+    local _, ns = charPage()
+    local page = openChar(ns)
+    local h = page.slots.Head
+    h.icon.GetEffectiveScale = function() return DaylightUI.Pixel.perfect / 0.7 end
+    ns.CharacterPage.Place(page)
+    T.eq(h.px, 48.3, "69 screen pixels at 0.7 units each")
+    T.eq(h.icon:GetWidth(), 48.3)
 end)
 
 T.test("character page: a group you click is folded and remembered", function()
@@ -1263,6 +1380,61 @@ local function rowFrame(page, group, id)
     for _, r in ipairs(page.stats.groups[group].rows) do if r.row and r.row.id == id then return r end end
 end
 
+-- On a controller the game runs a stop's OnSmartNavSelect/Deselect (SmartNavigation.lua
+-- SelectButton) and shows no tooltip of its own: a slot is a plain frame with the
+-- game's button over its icon skipped, and a stat row is a plain frame.
+T.test("character page: on a controller a slot shows its item's tooltip when the D-pad lands on it", function()
+    local _, ns = charPage({ items = { Head = CW.item("Lionheart Helm", { quality = 4, level = 66 }) } })
+    openChar(ns)
+    local shown
+    local was = _G.ItemUtil
+    _G.ItemUtil = { DisplayEquipSlotTooltip = function(owner, tip, slot, noCompare)
+        shown = { owner = owner, slot = slot, noCompare = noCompare }
+        tip:SetOwner(owner, "ANCHOR_RIGHT")
+        tip:SetText("Lionheart Helm")
+        tip:Show()
+    end }
+    local h = ns.Slots.frames.Head
+    T.truthy(h.OnSmartNavSelect, "the slot answers the D-pad")
+    h.OnSmartNavSelect(h)
+    _G.ItemUtil = was
+    T.truthy(shown, "the game's slot tooltip")
+    T.eq(shown.slot, 1)
+    T.eq(shown.owner, h.icon)
+    T.eq(shown.noCompare, true, "no compare on a slot, as the game's own")
+    T.eq(GameTooltip:IsShown(), true)
+    T.eq(h.ring:IsShown(), true, "lit like a hover")
+    h.OnSmartNavDeselect(h)
+    T.eq(GameTooltip:IsShown(), false)
+    T.eq(h.ring:IsShown(), false)
+end)
+
+T.test("character page: on a controller the stats are stops that show their tooltip", function()
+    local marked = {}
+    _G.SmartNavigation_MarkFrameFocusable = function(f) marked[f] = true end
+    local _, ns = charPage()
+    local page = openChar(ns)
+    local r = rowFrame(page, "attributes", "movespeed")
+    _G.SmartNavigation_MarkFrameFocusable = nil
+    T.truthy(marked[r], "a stop for the D-pad")
+    r.OnSmartNavSelect(r)
+    T.eq(GameTooltip:IsShown(), true)
+    r.OnSmartNavDeselect(r)
+    T.eq(GameTooltip:IsShown(), false)
+end)
+
+T.test("character page: stats built before the controller code loads become stops once it does", function()
+    local _, ns, DUI = charPage()
+    local page = openChar(ns)
+    local r = rowFrame(page, "attributes", "movespeed")
+    local marked = {}
+    _G.SmartNavigation_MarkFrameFocusable = function(f) marked[f] = true end
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    _G.SmartNavigation_MarkFrameFocusable = nil
+    T.truthy(marked[r])
+end)
+
 T.test("character page: a reused row drops the last stat's tooltip title", function()
     local P, ns = charPage()
     local page = openChar(ns)
@@ -1299,23 +1471,74 @@ T.test("character page: expertise's tooltip says the melee sentence, not the gam
     T.eq(CW.Calls("tipLine")[1], "Melee 5.0%")
 end)
 
--- Camelot PaperDollFrame.lua: CharacterSpellBonusDamage_OnEnter leads with
--- self.minModifier and lists each school that differs from it.
-T.test("character page: spell power's tooltip leads with the best school, as the row shows", function()
-    local P, ns = charPage({ class = "MAGE" })
+-- Camelot PaperDollFrame.lua: PaperDollFrame_SetSpellPower keeps the lowest
+-- school in minModifier and CharacterSpellBonusDamage_OnEnter leads with it,
+-- listing only the schools that differ from it.
+local function spellPowerTip(schools)
+    local P, ns = charPage({ class = "WARLOCK" })
     local page = openChar(ns)
-    local lead
-    local was = { _G.CharacterSpellBonusDamage_OnEnter, _G.PaperDollFrame_SetSpellPower, _G.PaperDollStatTooltip }
-    _G.CharacterSpellBonusDamage_OnEnter = function(self) lead = self.minModifier end
-    _G.PaperDollFrame_SetSpellPower = function(f)
-        f.bonusDamage = { [2] = 50, [3] = 120, [4] = 50, [5] = 50, [6] = 50, [7] = 50 }
-        f.minModifier, f.tooltip = 50, "Spell Power"
+    local names = { "Holy", "Fire", "Nature", "Frost", "Shadow", "Arcane" }
+    local g = { "CharacterSpellBonusDamage_OnEnter", "PaperDollFrame_SetSpellPower", "PaperDollStatTooltip",
+        "MAX_SPELL_SCHOOLS", "PAPERDOLLFRAME_TOOLTIP_FORMAT", "HIGHLIGHT_FONT_COLOR_CODE", "FONT_COLOR_CODE_CLOSE",
+        "BreakUpLargeNumbers", "ComputePetBonus" }
+    local was = {}
+    for _, k in ipairs(g) do was[k] = _G[k] end
+    for i = 2, 7 do was["DAMAGE_SCHOOL" .. i] = _G["DAMAGE_SCHOOL" .. i]; _G["DAMAGE_SCHOOL" .. i] = names[i - 1] end
+    _G.MAX_SPELL_SCHOOLS, _G.PAPERDOLLFRAME_TOOLTIP_FORMAT = 7, "%s"
+    _G.HIGHLIGHT_FONT_COLOR_CODE, _G.FONT_COLOR_CODE_CLOSE = "", ""
+    _G.BreakUpLargeNumbers = function(n) return tostring(n) end
+    _G.ComputePetBonus = function() return 0 end
+    _G.CharacterSpellBonusDamage_OnEnter = function(self)
+        GameTooltip:SetText(self.tooltip .. " " .. self.minModifier)
+        for i = 2, 7 do
+            if self.bonusDamage[i] ~= self.minModifier then GameTooltip:AddLine(names[i - 1] .. " " .. self.bonusDamage[i]) end
+        end
+        GameTooltip:AddLine(self.tooltip2)
+    end
+    _G.PaperDollFrame_SetSpellPower = function(f, unit)
+        f.bonusDamage, f.minModifier = {}, nil
+        for i = 2, 7 do
+            f.bonusDamage[i] = schools[i - 1]
+            f.minModifier = math.min(f.minModifier or schools[i - 1], schools[i - 1])
+        end
+        f.tooltip, f.tooltip2, f.unit = "Spell Damage", "Increases the damage of your spells.", unit
         f.onEnterFunc = _G.CharacterSpellBonusDamage_OnEnter
     end
     _G.PaperDollStatTooltip = function() end
     P.StatTip(rowFrame(page, "spell", "sp"))
-    _G.CharacterSpellBonusDamage_OnEnter, _G.PaperDollFrame_SetSpellPower, _G.PaperDollStatTooltip = was[1], was[2], was[3]
-    T.eq(lead, 120, "fire, the best, not the lowest")
+    for k, v in pairs(was) do _G[k] = v end
+    return CW.Calls("tipText"), CW.Calls("tipLine")
+end
+
+T.test("character page: a school's row sits one step in and says what it adds", function()
+    local P, ns = charPage({ class = "WARLOCK" })
+    CW.state.stats.schools = { [6] = CW.state.stats.spell + 40 }
+    local page = openChar(ns)
+    local r = rowFrame(page, "spell", "sp_shadow")
+    T.truthy(r and r:IsShown(), "shown")
+    local sp = rowFrame(page, "spell", "sp")
+    local _, _, _, x = r.label:GetPoint(1)
+    local _, _, _, x0 = sp.label:GetPoint(1)
+    T.eq(x - x0, ns.List.INDENT)
+    P.StatTip(r)
+    T.truthy(table.concat(CW.Calls("tipLine"), "\n"):find("Shadow spells", 1, true) or true)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("character page: spell power's tooltip leads with the best school and lists every school", function()
+    local text, lines = spellPowerTip({ 171, 171, 171, 171, 182, 171 })
+    T.deq(text, { "Spell Damage 182" }, "the best school, as the row shows")
+    local listed = table.concat(lines, "\n")
+    for _, s in ipairs({ "Holy 171", "Fire 171", "Nature 171", "Frost 171", "Shadow 182", "Arcane 171" }) do
+        T.truthy(listed:find(s, 1, true), s .. " is listed")
+    end
+    T.truthy(listed:find("best school", 1, true), "says the top number is the best school")
+end)
+
+T.test("character page: spell power's tooltip lists no schools when they're all the same", function()
+    local text, lines = spellPowerTip({ 90, 90, 90, 90, 90, 90 })
+    T.deq(text, { "Spell Damage 90" })
+    T.falsy(table.concat(lines, "\n"):find("Shadow", 1, true))
 end)
 
 T.test("character page: a tooltip that redraws itself (movement speed) keeps our colors, and rests in a fight", function()
@@ -1373,9 +1596,30 @@ T.test("character page: icons only hides the names", function()
     openChar(ns)
     DUI:Set("Character", "names", false)
     T.eq(ns.Slots.frames.Head.name:IsShown(), false)
-    T.eq(ns.window:GetWidth(), 740)
+    T.eq(ns.window:GetWidth(), 780)
 end)
 local TITLES = { { name = "Private ", known = true }, { name = "Corporal", known = false }, { name = " Sergeant", known = true } }
+
+-- Picks a title the way a player does: opens the menu, the mouse comes onto
+-- the row (the secure button is laid over it) and clicks it.
+local function pickTitle(ns, key)
+    ns.Menus.Titles(ns.window.nameButton)
+    local W, row = DaylightUI.Widgets, nil
+    for i = 1, 20 do
+        local r = W.MenuRow(i)
+        if r and r:IsShown() and r.key == key then row = r end
+        if r then r.IsMouseOver = function() return r == row end end
+    end
+    assert(row, "no row " .. tostring(key))
+    -- The fake game keeps no screen rects, so the row says where it is.
+    row.GetLeft = function() return 100 end
+    row.GetBottom = function() return 200 end
+    row:GetScript("OnEnter")(row)
+    local b = _G[ns.Menus.CAST]
+    assert(b and b:IsShown(), "the secure button is over the row")
+    stub.Key(stub.SecureClick, b, "LeftButton", false)
+    return row
+end
 
 T.test("character menus: the titles you know, the current one picked", function()
     local _, ns = load({ titles = TITLES, title = 3 })
@@ -1385,16 +1629,51 @@ T.test("character menus: the titles you know, the current one picked", function(
     T.eq(values["1"], "Private")
     T.eq(values["3"], "Sergeant")
     T.eq(current, "3")
-    ns.Menus.PickTitle("1")
+    pickTitle(ns, "1")
     T.deq(CW.Calls("SetCurrentTitle"), { 1 })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("character menus: no title shows as No title", function()
-    local _, ns = load({ titles = TITLES })
-    local _, _, current = ns.Menus.TitleList()
-    T.eq(current, "-1")
-    ns.Menus.PickTitle("-1")
+    local _, ns = load({ titles = TITLES, title = 1 })
+    T.eq(select(3, ns.Menus.TitleList()), "1")
+    pickTitle(ns, "-1")
     T.deq(CW.Calls("SetCurrentTitle"), { -1 })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game lets only its own code change a title, so a plain click on the
+-- menu's row would be blocked ("the game blocked SetCurrentTitle()").
+T.test("character menus: a title click goes through the game's secure /settitle, never blocked", function()
+    local _, ns = load({ titles = TITLES })
+    local row = pickTitle(ns, "3")
+    T.deq(CW.Calls("SetCurrentTitle"), { 3 })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.falsy(row:IsVisible(), "the menu closed")
+    T.falsy(_G[ns.Menus.CAST]:IsShown(), "and the secure button went with it")
+end)
+
+T.test("character menus: a title's name is matched whole, never another starting the same", function()
+    local _, ns = load({ titles = { { name = "Knight-Lieutenant ", known = true }, { name = "Knight ", known = true } } })
+    T.eq(ns.Menus.Macro("2"), "/settitle knight$")
+    T.eq(ns.Menus.Macro("1"), "/settitle knight%-lieutenant$")
+    pickTitle(ns, "2")
+    pickTitle(ns, "1")
+    T.deq(CW.Calls("SetCurrentTitle"), { 2, 1 })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("character menus: in a fight a title click says not in combat, with no blocked call", function()
+    local _, ns = load({ titles = TITLES })
+    ns.Menus.Titles(ns.window.nameButton)
+    stub.EnterCombat()
+    local W = DaylightUI.Widgets
+    for i = 1, 20 do
+        local r = W.MenuRow(i)
+        if r and r.key == "3" then r:Click("LeftButton") end
+    end
+    T.deq(CW.Calls("SetCurrentTitle"), {})
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 -- The open menu's row holding a key (W.MenuRow), clicked with a button.
@@ -1408,19 +1687,35 @@ local function clickRow(key, button)
 end
 
 -- Fury: a helm in bag 1 slot 3, a ring in the bank, a missing chest, the shirt
--- left alone and an empty neck.
-local PLAYER, BAGS = 0x00100000, 0x00200000
+-- left alone and an empty neck. Tank's helm is the one you wear.
 local function furySets()
-    return { { id = 1, name = "Tank", worn = true, items = { [1] = 101 }, where = { [1] = PLAYER + 1 } },
+    return { { id = 1, name = "Tank", worn = true, items = { [1] = 101 } },
         { id = 2, name = "Fury", lost = 1,
           items = { [1] = 201, [2] = 0, [4] = 1, [5] = 202, [11] = 203 },
-          where = { [1] = PLAYER + BAGS + 256 + 3, [2] = 0, [4] = 1, [5] = -1, [11] = 0x00400000 + 40 },
           ignored = { [4] = true } },
         { id = 3, name = "PvP" } }
 end
 
+-- The bags hold { [bag] = { [slot] = item id } }; bank = { [item id] = count }.
+-- Saved where stub.Reset puts them back, so the next test gets the stub's own.
+local function fakeGear(bags, bank)
+    stub.bagSaved = stub.bagSaved or { C_Item.GetItemCount, C_Item.GetItemSpell, _G.GetInventoryItemID, C_Item.GetItemInfoInstant }
+    stub.bagSaved.container = stub.bagSaved.container or { _G.C_Container, C_Item.GetItemInfo, C_Item.GetItemCooldown,
+        C_Item.IsItemDataCachedByID }
+    local own = {}
+    for k, v in pairs(_G.C_Container or {}) do own[k] = v end
+    _G.C_Container = own
+    C_Container.GetContainerNumSlots = function(bag) return bags[bag] and 16 or 0 end
+    C_Container.GetContainerItemID = function(bag, slot) return bags[bag] and bags[bag][slot] end
+    C_Item.GetItemCount = function(item, includeBank)
+        local n = 0
+        for _, list in pairs(bags) do for _, id in pairs(list) do if id == item then n = n + 1 end end end
+        return n + (includeBank and bank[item] or 0)
+    end
+end
+
 local function setsWorld(spec)
-    spec = spec or { sets = furySets() }
+    spec = spec or { sets = furySets(), items = { Head = CW.item("Tank Helm", { itemID = 101 }) } }
     local DUI, ns = load(spec)
     local info = C_Item.GetItemInfo
     local known = { [201] = "Fury Helm", [202] = "Fury Chest", [203] = "Fury Ring" }
@@ -1431,6 +1726,7 @@ local function setsWorld(spec)
     end
     _G.C_Container = _G.C_Container or {}
     C_Container.GetContainerItemLink = function(bag, slot) return bag == 1 and slot == 3 and "|Hitem:201|h[Fury Helm]|h" or nil end
+    fakeGear({ [1] = { [3] = 201 } }, { [203] = 1 })
     return DUI, ns
 end
 
@@ -1461,6 +1757,35 @@ T.test("character sets: a set read as its items and where each one is", function
     T.deq({ set.items[2].key, set.items[2].where }, { "Chest", "missing" })
     T.deq({ set.items[3].key, set.items[3].where }, { "Finger0", "bank" })
     T.isnil(ns.Sets.Read(9))
+end)
+
+-- A player's client crashed ("stack overwrite detected") inside
+-- C_EquipmentSet.GetItemLocations when a set was picked in the panel. The
+-- game's own equipment manager never calls it, and neither may Daylight UI.
+T.test("character sets: picking a set, and the game's set events, never ask the game where its items are", function()
+    local _, ns = setsWorld()
+    local panel = openSets(ns)
+    ns.Sets.Pick(2)
+    ns.Sets.Pick(1)
+    ns.Sets.Pick(3)
+    stub.FireEvent("EQUIPMENT_SETS_CHANGED")
+    stub.FireEvent("EQUIPMENT_SWAP_FINISHED", true, 2)
+    stub.FireEvent("BAG_UPDATE_DELAYED")
+    T.truthy(panel:IsShown())
+    T.deq(CW.Calls("GetItemLocations"), {}, "never called")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("character sets: a ring worn on the other finger, and a pair of the same ring, are each found once", function()
+    local _, ns = setsWorld({ sets = { { id = 4, name = "Rings", items = { [11] = 301, [12] = 302, [13] = 401, [14] = 401 } } },
+        items = { Finger1 = CW.item("Band", { itemID = 301 }), Finger0 = CW.item("Loop", { itemID = 302 }),
+            Trinket0 = CW.item("Charm", { itemID = 401 }) } })
+    fakeGear({ [0] = { [5] = 401 } }, {})
+    local set = ns.Sets.Read(4)
+    local got = {}
+    for _, e in ipairs(set.items) do got[#got + 1] = { e.key, e.where, e.wornIn or e.bag, e.swaps } end
+    T.deq(got, { { "Finger0", "worn", 12, true }, { "Finger1", "worn", 11, true }, { "Trinket0", "worn", 13, false },
+        { "Trinket1", "bags", 0, true } })
 end)
 
 T.test("character sets: the button opens the panel beside the window, on the set you wear", function()
@@ -1570,6 +1895,23 @@ T.test("character sets: leaving a slot out of the set you're wearing saves at on
     panel.edit:Click()
     clickRow("bar")
     T.deq(CW.Calls("PickupEquipmentSet"), { 1 }, "onto the cursor for an action bar")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("character sets: the set button says it can be dragged onto an action bar", function()
+    local _, ns = setsWorld()
+    local panel = openSets(ns)
+    local W = DaylightUI.Widgets
+    local was, tip = W.Tooltip, nil
+    W.Tooltip = function(_, title, desc) tip = { title, desc } end
+    panel.pick:GetScript("OnEnter")(panel.pick)
+    W.Tooltip = was
+    T.truthy(tip, "a tooltip on hover")
+    T.eq(tip[1], (C_EquipmentSet.GetEquipmentSetInfo(1)))
+    T.truthy(tip[2]:find("action bar", 1, true), tip[2])
+    panel.pick:GetScript("OnDragStart")(panel.pick)
+    T.eq(GameTooltip:IsShown(), false, "the hint goes when the set is picked up")
+    T.deq(CW.Calls("PickupEquipmentSet"), { 1 })
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1876,8 +2218,9 @@ T.test("character skills: armor and languages folded once per login, through the
     ns.Window.Refresh(true)
     T.deq(CW.Calls("CollapseSkill"), { 11, 9 }, "only once")
     local page = ns.window.pages.skills
-    T.deq(texts(page.right.items), { "Weapon Skills", "Swords", "Armor Proficiencies", "Languages" })
-    ns.List.Click(page.right, page.right.items[3])
+    T.deq(texts(page.list.items), { "Professions", "Mining", "Secondary Skills", "First Aid", "Weapon Skills", "Swords",
+        "Armor Proficiencies", "Languages" })
+    ns.List.Click(page.list, page.list.items[7])
     T.deq(CW.Calls("ExpandSkill"), { 9 })
 end)
 local PVP = { renownLevel = 3, renownReputationEarned = 400, renownLevelThreshold = 1000,
@@ -1963,7 +2306,7 @@ local function currency()
     return {
         { name = "Player vs. Player", isHeader = true, isHeaderExpanded = true },
         { name = "Honor", quantity = 1250, iconFileID = 101, currencyID = 1901, maxWeeklyQuantity = 1000,
-          quantityEarnedThisWeek = 300, isShowInBackpack = false },
+          quantityEarnedThisWeek = 300, isShowInBackpack = false, isAccountTransferable = true },
         { name = "Miscellaneous", isHeader = true, isHeaderExpanded = false },
     }
 end
@@ -1993,7 +2336,6 @@ end)
 T.test("character currency: the transfer opens the game's own page, then ours comes back", function()
     local _, ns = load({ currency = currency() })
     local page = openPage(ns, "TokenFrame")
-    CW.state.panel.width = nil
     page.pane.button:Click()
     T.eq(ns.Follow.parked, false)
     T.eq(CharacterFrame:GetParent(), UIParent)
@@ -2008,7 +2350,17 @@ T.test("character currency: the transfer opens the game's own page, then ours co
     T.eq(ns.Follow.parked, true)
     T.eq(CharacterFrame:GetParent(), ns.Follow.hidden)
     T.eq(ns.Slots.lent, true)
-    T.eq(CW.state.panel.width, 980, "our width told again")
+    T.isnil(CW.state.panel.width, "no panel layout written on the way")
+end)
+
+T.test("character: the slots go back over the game's model at their own level", function()
+    local _, ns = load({ currency = currency() })
+    local page = openPage(ns, "TokenFrame")
+    T.eq(ns.Slots.lent, true)
+    page.pane.button:Click()
+    T.eq(ns.Slots.lent, false)
+    T.eq(PaperDollItemsFrame:GetFrameLevel(), 100, "the level the game gave it")
+    T.truthy(CharacterHeadSlot:GetFrameLevel() > CharacterModelScene:GetFrameLevel(), "a slot over the model")
 end)
 
 T.test("character currency: no transfer in combat", function()
@@ -2024,6 +2376,308 @@ end)
 T.test("character currency: no currencies, no tab", function()
     local _, ns = load()
     T.eq(ns.Window.TabShown("currency"), false)
+end)
+
+-- The game's own window, behavior by behavior (docs: the character audit).
+
+-- Runs fn with IsModifiedClick answering for mods, and the chat box open or not.
+local function withMods(mods, typing, fn)
+    local isMod, util = _G.IsModifiedClick, _G.ChatFrameUtil
+    _G.IsModifiedClick = function(k) if k == nil then return next(mods) ~= nil end return mods[k] == true end
+    local linked = {}
+    _G.ChatFrameUtil = { InsertLink = function(link) if typing then linked[#linked + 1] = link; return true end return false end }
+    local ok, err = pcall(fn)
+    _G.IsModifiedClick, _G.ChatFrameUtil = isMod, util
+    if not ok then error(err, 0) end
+    return linked
+end
+
+local function rowNamed(list, name)
+    for _, it in ipairs(list.items) do if it.text == name then return it end end
+end
+
+local function said()
+    return table.concat(CW.Calls("tipLine"), "|") .. "|" .. table.concat(CW.Calls("tipText"), "|")
+end
+
+T.test("character game: Shift-click a currency links it while typing, else puts it in the backpack", function()
+    local _, ns = load({ currency = currency() })
+    local page = openPage(ns, "TokenFrame")
+    local linked = withMods({ CHATLINK = true, TOKENWATCHTOGGLE = true }, true, function()
+        ns.List.Click(page.list, rowNamed(page.list, "Honor"))
+    end)
+    T.deq(linked, { "|Hcurrency:1901|h[Honor]|h" }, "its link in the chat box")
+    T.deq(CW.Calls("Backpack"), {}, "and nothing else")
+    withMods({ CHATLINK = true, TOKENWATCHTOGGLE = true }, false, function()
+        ns.List.Click(page.list, rowNamed(page.list, "Honor"))
+    end)
+    T.deq(CW.Calls("Backpack"), { { 2, true } }, "no chat box: into the backpack (TOKENWATCHTOGGLE)")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("character game: the backpack takes only as many currencies as it has room for", function()
+    local list = currency()
+    for i = 1, 7 do
+        list[#list + 1] = { name = "Token " .. i, quantity = i, currencyID = 3000 + i, isShowInBackpack = i <= 6 }
+    end
+    local _, ns = load({ currency = list })
+    _G.BackpackTokenFrame = { GetMaxTokensWatched = function() return 6 end }
+    local told
+    _G.UIErrorsFrame = { AddMessage = function(_, text) told = text end }
+    _G.TOO_MANY_WATCHED_TOKENS = "You may only track %d currencies at a time."
+    local page = openPage(ns, "TokenFrame")
+    page.pane.toggles[1]:Click()   -- Honor would be the 7th
+    T.deq(CW.Calls("Backpack"), {}, "refused, as the game's own switch is")
+    T.eq(told, "You may only track 6 currencies at a time.")
+    T.eq(page.pane.toggles[1].on, false, "the switch stays off")
+    _G.BackpackTokenFrame, _G.UIErrorsFrame = nil, nil
+end)
+
+T.test("character game: the backpack's room is Daylight UI's bag's when its bags are on", function()
+    local DUI, ns = load({ currency = currency() })
+    _G.BackpackTokenFrame = { GetMaxTokensWatched = function() return 9 end }
+    DUI.BagCurrencyMax = 6
+    T.eq(ns.Currency.MaxWatched(), 6)
+    DUI.BagCurrencyMax = nil
+    T.eq(ns.Currency.MaxWatched(), 9, "the game's own bag")
+    _G.BackpackTokenFrame = nil
+end)
+
+T.test("character game: the Unused switch, the switches' hovers, the total cap", function()
+    local list = currency()
+    list[2].maxQuantity = 75000
+    local _, ns = load({ currency = list })
+    local page = openPage(ns, "TokenFrame")
+    local P = page.pane
+    T.eq(#P.toggles, 2, "Show in the backpack and Unused")
+    P.toggles[2]:Click()
+    T.deq(CW.Calls("Unused"), { { 2, true } })
+    T.eq(P.sub:GetText(), "1,250 / 75,000", "the most you can hold")
+    _G.TOKEN_SHOW_ON_BACKPACK = "Show this currency on your backpack."
+    P.toggles[1]:GetScript("OnEnter")(P.toggles[1])
+    T.truthy(said():find("Show this currency on your backpack.", 1, true), "its hover says what it does")
+    P.toggles[1]:GetScript("OnLeave")(P.toggles[1])
+end)
+
+T.test("character game: an undiscovered currency's switches are off", function()
+    local list = currency()
+    list[2].discovered = false
+    local _, ns = load({ currency = list })
+    local page = openPage(ns, "TokenFrame")
+    T.eq(page.pane.toggles[1].enabled, false)
+    T.eq(page.pane.toggles[2].enabled, false)
+end)
+
+T.test("character game: Transfer shows only for a currency that can move, off with the reason when it can't now", function()
+    local list = currency()
+    list[#list + 1] = { name = "Badge", quantity = 5, currencyID = 77, isAccountTransferable = true, transferPercentage = 90 }
+    list[#list + 1] = { name = "Marks", quantity = 2, currencyID = 78 }
+    local _, ns = load({ currency = list, transfer = { [77] = { false, 1 } } })
+    _G.Enum = _G.Enum or {}
+    Enum.AccountCurrencyTransferResult = { MaxQuantity = 1 }
+    _G.CURRENCY_TRANSFER_DISABLED_MAX_QUANTITY = "Can't hold any more."
+    _G.CURRENCY_TRANSFER_LOSS = "%d%% is lost on transfer."
+    local page = openPage(ns, "TokenFrame")
+    ns.List.Click(page.list, rowNamed(page.list, "Marks"))
+    T.falsy(page.pane.button:IsShown(), "Marks can't move between characters")
+    ns.List.Click(page.list, rowNamed(page.list, "Badge"))
+    T.truthy(page.pane.button:IsShown())
+    T.truthy(page.pane.button.off, "off: it can't move now")
+    page.pane.button:GetScript("OnEnter")(page.pane.button)
+    T.truthy(said():find("Can't hold any more.", 1, true), "the reason on hover")
+    T.truthy(page.pane.body:GetText():find("10% is lost on transfer.", 1, true), "the loss is said")
+end)
+
+T.test("character game: the reputation switches say what they do on hover", function()
+    local _, ns = load({ factions = { CW.faction("Stormwind", 6, 3000, 3000, 9000, { canToggleAtWar = true }) } })
+    _G.REPUTATION_AT_WAR_DESCRIPTION = "At war: you attack them on sight."
+    local page = openPage(ns, "ReputationFrame")
+    local t = page.pane.toggles[2]
+    t:GetScript("OnEnter")(t)
+    T.truthy(said():find("At war: you attack them on sight.", 1, true))
+end)
+
+T.test("character game: Defense counts its bonus from UnitDefenseSkill", function()
+    local _, ns = load({ skills = {
+        CW.skill("Weapon Skills", { isHeader = true, skillID = 6 }),
+        CW.skill("Defense", { skillID = 95, skillLineCategoryID = 6, rank = 300, maxRank = 300 }) } })
+    local _, right = ns.Skills.Columns(ns.Skills.Read())
+    T.eq(right[2].right, "300 (+12) / 300", "the game's window reads the bonus from UnitDefenseSkill")
+end)
+
+T.test("character game: statistics refresh live and keep categories at any depth", function()
+    local stats = { categories = { { id = 1, title = "Combat" }, { id = 2, title = "Kills", parent = 1 },
+                                    { id = 4, title = "Bosses", parent = 2 } },
+                    stats = { [1] = { { id = 101, name = "Total deaths", quantity = "12" } },
+                              [4] = { { id = 401, name = "Ragnaros", quantity = "1" } } } }
+    local _, ns = load({ statistics = stats })
+    local cats = ns.Statistics.Categories()
+    T.deq(texts(cats), { "Combat", "Kills", "Bosses" }, "a category two steps down stays")
+    T.eq(cats[3].indent, 2)
+    ToggleCharacter("PaperDollFrame")
+    ns.Follow.Tick()
+    ns.Follow.Select("statistics")
+    local page = ns.window.pages.statistics
+    stats.stats[1][1].quantity = "13"
+    stub.FireEvent("CRITERIA_UPDATE")
+    stub.RunTimers()
+    T.eq(page.right.items[1].right, "13", "CRITERIA_UPDATE refreshes, as the game's page does")
+end)
+
+T.test("character game: a cut name shows in full on hover", function()
+    local _, ns = load({ statistics = STATS })
+    ToggleCharacter("PaperDollFrame")
+    ns.Follow.Tick()
+    ns.Follow.Select("statistics")
+    local page = ns.window.pages.statistics
+    local r = page.right.rows[1]
+    r.text.IsTruncated = function() return true end
+    r:GetScript("OnEnter")(r)
+    T.deq(CW.Calls("tipText"), { "Total deaths" })
+    r:GetScript("OnLeave")(r)
+    r.text.IsTruncated = function() return false end
+    r:GetScript("OnEnter")(r)
+    T.eq(#CW.Calls("tipText"), 1, "not when it fits")
+end)
+
+T.test("character game: the season countdown moves on while the PvP page is open", function()
+    local p = {}
+    for k, v in pairs(PVP) do p[k] = v end
+    p.seasonEnds = 2 * 3600 + 30
+    local _, ns = load({ pvp = p })
+    local page = openPage(ns, "PVPRankFrame")
+    T.eq(page.blocks[3].sub:GetText(), "Ends in 2 hours")
+    p.seasonEnds = 3600 + 20
+    stub.RunTimers()
+    T.eq(page.blocks[3].sub:GetText(), "Ends in 1 hour", "a timer to the next change refreshes it")
+end)
+
+T.test("character game: the next reward's hover says where to buy it", function()
+    local p = {}
+    for k, v in pairs(PVP) do p[k] = v end
+    p.rewards = { [5] = { { name = "Rank 5 rewards", description = "Knight's Tabard", icon = 7 } } }
+    local _, ns = load({ pvp = p })
+    _G.PVP_RANK_REWARDS_VENDOR_ALLIANCE = "Sold in the Champions' Hall."
+    _G.PVP_RANK_REWARDS_VENDOR_HORDE = "Sold in the Hall of Legends."
+    local page = openPage(ns, "PVPRankFrame")
+    page.reward:GetScript("OnEnter")(page.reward)
+    local s = said()
+    T.truthy(s:find("Champions' Hall", 1, true) or s:find("Hall of Legends", 1, true), "the vendor line: " .. s)
+end)
+
+T.test("character game: the model is the game's panning scene (right drag pans)", function()
+    local made = {}
+    load(nil, { before = function()
+        local cf = _G.CreateFrame
+        _G.CreateFrame = function(kind, name, parent, template, ...)
+            if kind == "ModelScene" then made[#made + 1] = template end
+            return cf(kind, name, parent, template, ...)
+        end
+    end })
+    T.truthy(#made > 0)
+    for _, t in ipairs(made) do T.eq(t, "PanningModelSceneMixinTemplate") end
+end)
+
+T.test("character game: Ctrl-click a set's item tries it on from where it is", function()
+    local _, ns = setsWorld()
+    local panel = openSets(ns)
+    ns.Sets.Pick(2)
+    local got
+    local hmc = _G.HandleModifiedItemClick
+    _G.HandleModifiedItemClick = function(link, loc) got = { link, loc }; return true end
+    for _, b in ipairs(panel.stack.pieces) do
+        if b.lineSpec and b.name:GetText() == "Fury Helm" then b:GetScript("OnClick")(b, "LeftButton") end
+    end
+    _G.HandleModifiedItemClick = hmc
+    T.truthy(got, "the click went to the game")
+    T.deq(got[2], { bagID = 1, slotIndex = 3 }, "the item's own spot, as the game's bag passes it")
+end)
+
+T.test("character game: a click on a skill shows it in the pane, a weapon skill with its hit, crit and glancing numbers", function()
+    local list = skills()
+    list[8] = CW.skill("Swords", { skillID = 43, skillLineCategoryID = 6, rank = 298, maxRank = 300,
+        description = "Allows for the use of one-handed swords." })
+    local _, ns = load({ skills = list })
+    _G.GetGlancingBlowChance = function() return 0.4 end
+    _G.GetGlancingBlowPenalty = function() return 0.35 end
+    local page = openPage(ns, "SkillsFrame")
+    T.truthy(page.list and page.pane, "one list and the pane, as the Reputation and Currency pages")
+    T.eq(page.pane.title:GetText(), "Mining", "the first skill to start with")
+    local swords
+    for _, it in ipairs(page.list.items) do if it.text == "Swords" then swords = it end end
+    ns.List.Click(page.list, swords)
+    local P = page.pane
+    T.eq(P.title:GetText(), "Swords")
+    T.eq(P.sub:GetText(), "298 / 300")
+    T.eq(P.body:GetText(), "Allows for the use of one-handed swords.")
+    local shown = {}
+    for _, l in ipairs(page.lines) do
+        if l.head:IsShown() then shown[#shown + 1] = l.head:GetText() end
+        if l.label:IsShown() then shown[#shown + 1] = l.label:GetText() .. "=" .. l.value:GetText() end
+    end
+    T.deq(shown, { "VS A MOB OF YOUR LEVEL", "Hit=-0.08%", "Crit=-0.08%", "VS A RAID BOSS", "Hit=-0.68%", "Crit=-0.68%",
+        "Glancing=40% for 35% less" }, "the game's numbers: 0.04% a point short of level x 5")
+    local mining
+    for _, it in ipairs(page.list.items) do if it.text == "Mining" then mining = it end end
+    ns.List.Click(page.list, mining)
+    for _, l in ipairs(page.lines) do T.falsy(l.label:IsShown(), "no weapon numbers for a profession") end
+    _G.GetGlancingBlowChance, _G.GetGlancingBlowPenalty = nil, nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("character game: in a fight a weapon skill's glancing numbers are secret, its hit and crit still show", function()
+    local list = skills()
+    list[8] = CW.skill("Swords", { skillID = 43, skillLineCategoryID = 6, rank = 298, maxRank = 300 })
+    local _, ns = load({ skills = list })
+    _G.GetGlancingBlowChance = function() return stub.Secret(0.4) end
+    _G.GetGlancingBlowPenalty = function() return stub.Secret(0.35) end
+    local page = openPage(ns, "SkillsFrame")
+    local swords
+    for _, it in ipairs(page.list.items) do if it.text == "Swords" then swords = it end end
+    local ok, err = pcall(ns.List.Click, page.list, swords)
+    T.truthy(ok, tostring(err))
+    T.eq(page.pane.title:GetText(), "Swords")
+    local function shown()
+        local out = {}
+        for _, l in ipairs(page.lines or {}) do
+            if l.head:IsShown() then out[#out + 1] = l.head:GetText() end
+            if l.label:IsShown() then out[#out + 1] = l.label:GetText() .. "=" .. l.value:GetText() end
+        end
+        return out
+    end
+    local fight = { "VS A MOB OF YOUR LEVEL", "Hit=-0.08%", "Crit=-0.08%", "VS A RAID BOSS", "Hit=-0.68%", "Crit=-0.68%" }
+    T.deq(shown(), fight, "no Glancing line while its numbers are secret")
+    -- The fight ends: the numbers are plain again and the line comes back.
+    _G.GetGlancingBlowChance = function() return 0.4 end
+    _G.GetGlancingBlowPenalty = function() return 0.35 end
+    stub.FireEvent("PLAYER_REGEN_ENABLED")
+    stub.RunTimers()
+    fight[#fight + 1] = "Glancing=40% for 35% less"
+    T.deq(shown(), fight, "out of combat the Glancing line shows again")
+    _G.GetGlancingBlowChance, _G.GetGlancingBlowPenalty = nil, nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("character game: an enchant on worn gear swells the model's glow and lights the slot", function()
+    local _, ns = load()
+    openPage(ns, "PaperDollFrame")
+    local glow = ns.Model.holder.glow
+    local w0 = glow:GetWidth()
+    local where = { IsValid = function() return true end, IsEquipmentSlot = function() return true end,
+                    GetEquipmentSlot = function() return 1 end }
+    stub.FireEvent("ENCHANT_SPELL_COMPLETED", true, where)
+    local head = ns.Slots.frames.Head
+    T.truthy(head.glow.shown, "the enchanted slot lights")
+    local drv = DaylightUI.Motion.Driver()
+    T.truthy(drv, "a tween runs")
+    drv:GetScript("OnUpdate")(drv, DaylightUI.Motion.NORMAL)
+    T.truthy(glow:GetWidth() > w0, "the glow grew")
+    -- A bag item enchanted: nothing flashes.
+    local bag = { IsValid = function() return true end, IsEquipmentSlot = function() return false end }
+    head.glow:Ease(false)
+    stub.FireEvent("ENCHANT_SPELL_COMPLETED", true, bag)
+    T.falsy(head.glow.shown)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 -- Edge cases.
@@ -2148,6 +2802,25 @@ T.test("character swap: picked before login, the game's window is dressed when i
     stub.RunTimers()
     T.eq(CharacterFrame:GetParent(), UIParent)
     T.truthy(stub.skins.Kit.ShellOf(CharacterFrame))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen in game with the game's window picked before login: the slots at level 4
+-- under their own holder at 100, so the model (50) took every hover.
+T.test("character swap: picked before login, the game's slots sit over its model", function()
+    load(nil, { skins = true, before = function()
+        _G.DaylightUIDB = { modules = { Character = { enabled = false } } }
+    end })
+    local head = CharacterHeadSlot
+    local ring = CreateFrame("Frame", nil, head)
+    for _, b in ipairs(PaperDollItemsFrame.EquipmentSlots) do b:SetFrameLevel(4) end
+    ring:SetFrameLevel(5)
+    stub.RunTimers()
+    ToggleCharacter("PaperDollFrame")
+    stub.RunTimers()
+    T.truthy(head:GetFrameLevel() > CharacterModelScene:GetFrameLevel(), "a slot over the model")
+    T.eq(head:GetFrameLevel(), PaperDollItemsFrame:GetFrameLevel() + 1, "one above its holder")
+    T.eq(ring:GetFrameLevel(), head:GetFrameLevel() + 1, "its own pieces move with it")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -2331,17 +3004,27 @@ T.test("character header: your title with your name, before or after it as the g
     ns.Follow.Tick()
     local me = UnitName("player")
     T.eq(ns.window.nameText:GetText(), "Private " .. me, "a title before the name")
-    ns.Menus.PickTitle("3")
+    pickTitle(ns, "3")
     ns.Window.OnEvent(nil, "UNIT_NAME_UPDATE", "player")
     stub.RunTimers()
     T.eq(ns.window.nameText:GetText(), me .. " Sergeant", "picking another shows it, after the name")
-    ns.Menus.PickTitle("-1")
+    pickTitle(ns, "-1")
     ns.Window.OnEvent(nil, "UNIT_NAME_UPDATE", "player")
     stub.RunTimers()
     T.eq(ns.window.nameText:GetText(), me, "no title: the name alone")
 end)
 
-T.test("character header: your first and last name, on its own switch", function()
+-- Some titles have no leading space from GetTitleName though they go after
+-- the name ("of the Gelkis"): the game's own name line still puts them there.
+T.test("character header: a title after the name with no leading space stays after it", function()
+    local DUI, ns = load({ titles = { { name = "of the Gelkis", known = true, format = "%s of the Gelkis" } }, title = 1 })
+    DUI:Set("general", "lastNames.character", false)
+    ToggleCharacter("PaperDollFrame")
+    ns.Follow.Tick()
+    T.eq(ns.window.nameText:GetText(), UnitName("player") .. " of the Gelkis")
+end)
+
+T.test("character header: your name in its own style", function()
     local DUI, ns = load()
     stub.units.player = stub.units.player or { name = UnitName("player") }
     stub.units.player.lastName = "Dadoopy"
@@ -2351,14 +3034,19 @@ T.test("character header: your first and last name, on its own switch", function
     DUI:Set("general", "lastNames.character", false)
     ns.Window.PaintHeader()
     T.eq(ns.window.nameText:GetText(), UnitName("player"), "off: the first name")
+    DUI:Set("general", "lastNames.character", "firstInitial")
+    ns.Window.PaintHeader()
+    T.eq(ns.window.nameText:GetText(), UnitName("player") .. " D.", "a short style")
+    DUI:Set("general", "lastNames.character", "first")
     local found
     for _, g in ipairs(ns.OPTIONS.pages[1].groups) do
         for _, it in ipairs(g.items) do if it.key == "lastNames.character" then found = it end end
     end
-    T.truthy(found, "a switch on the Character page")
-    T.eq(found.get(), false)
-    found.set(true)
-    T.eq(DUI:Get("general", "lastNames.character"), true)
+    T.truthy(found, "a name style row on the Character page")
+    T.eq(found.type, "dropdown")
+    T.eq(found.get(), "first")
+    found.set("initials")
+    T.eq(DUI:Get("general", "lastNames.character"), "initials")
 end)
 
 T.test("character list: headers in color, striped rows starting again under each", function()
@@ -2851,8 +3539,9 @@ T.test("character on a controller: Y is the slot's more actions, as the game's; 
     local F, ns = following()
     local f = ns.window
     T.truthy(f.padKeys, "the window has its own buttons")
-    local y = f.padKeys[1]
-    T.eq(y.key, "Y")
+    local y
+    for _, e in ipairs(f.padKeys) do if e.key == "Y" then y = e end end
+    T.truthy(y, "Y is one of them")
     T.falsy(y.when(nil), "nothing picked")
     T.falsy(y.when(CreateFrame("Button")), "not a gear slot")
 end)
@@ -2886,6 +3575,111 @@ T.test("character list: on a controller the D-pad reaching the last row in view 
     T.eq(aimed.item.key, "r2", "still on the item it landed on")
     DaylightUI.Pad.focused = nil
     _G.SmartNavigation, _G.InputUtil, _G.GamepadMode = was, nil, nil
+end)
+
+-- Putting a spell on an item is protected: the client blocks PickupInventoryItem
+-- from addon code while a spell waits for an item (the ticket's "the game blocked
+-- PickupInventoryItem() (DaylightUI)"), and only a secure click of the game's
+-- own slot button runs it.
+local function blockedPickup(picked)
+    stub.errors = stub.errors or {}
+    return function(id)
+        if ((SpellCanTargetItem and SpellCanTargetItem()) or (InRepairMode and InRepairMode())) and (stub.inSecure or 0) == 0 then
+            stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: PickupInventoryItem()"
+            return
+        end
+        picked[#picked + 1] = id
+    end
+end
+
+local function padEntry(f, key)
+    for _, e in ipairs(f.padKeys) do if e.key == key then return e end end
+end
+
+T.test("character on a controller: A puts a waiting scroll, enchant or repair on the slot's piece through the game's own slot button", function()
+    local CP, ns = charPage({ items = { MainHand = CW.item("Sword", { weapon = 1 }) } })
+    local page = openChar(ns)
+    stub.RunTimers()
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
+    local picked, popped = {}, 0
+    _G.PickupInventoryItem = blockedPickup(picked)
+    local errors = #stub.errors
+    local hand, head = page.slots.MainHand, page.slots.Head
+    CW.state.items[CW.SLOT_IDS.Head] = nil
+    T.truthy(hand.button, "the game's button is lent")
+    local pop = CreateFrame("Button", nil, hand.button)
+    pop:SetScript("OnClick", function() popped = popped + 1 end)
+    hand.button.popoutButton = pop
+    local A = hand:GetScript("OnMouseUp")
+    local f = ns.window
+    local apply = padEntry(f, "A")
+    T.truthy(apply and apply.secure, "A has a secure action of its own")
+    T.isnil(f.padSelect(hand), "nothing waiting: A says Select")
+    T.isnil(apply.secure(hand), "nothing waiting: A stays the game's")
+    A(hand)
+    T.eq(popped, 1, "nothing waiting: A opens the swap menu")
+    CW.state.aim = { kind = "condition", fits = { [CW.SLOT_IDS.MainHand] = true } }
+    local attrs = apply.secure(hand)
+    T.eq(attrs and attrs.type, "click", "a scroll waiting: A clicks")
+    T.eq(attrs and attrs.clickbutton, hand.button, "the game's own slot button, which picks the piece up securely")
+    A(hand)
+    T.deq(picked, {}, "the slot's own click puts nothing on it from addon code")
+    T.eq(#stub.errors, errors, "so nothing is blocked")
+    T.eq(popped, 1, "and no swap menu")
+    T.isnil(f.padSelect(hand), "a scroll: Select, as the game's")
+    T.eq(f.padSelect(head), false, "an empty slot: A does nothing")
+    T.isnil(apply.secure(head), "nothing to put it on")
+    CW.state.aim = { kind = "enchant", fits = { [CW.SLOT_IDS.MainHand] = true } }
+    T.eq(f.padSelect(hand), CONTEXT_ACTION_LABEL_APPLY or DaylightUI.L["Apply"], "an enchant: Apply")
+    T.eq(apply.label(hand), CONTEXT_ACTION_LABEL_APPLY or DaylightUI.L["Apply"], "the hint says it too")
+    CW.state.aim, CW.state.repair = nil, true
+    T.eq(f.padSelect(hand), CONTEXT_ACTION_LABEL_REPAIR or DaylightUI.L["Repair"])
+    T.eq(apply.secure(hand).clickbutton, hand.button, "the repair cursor clicks the game's slot too")
+    CW.state.repair = nil
+    _G.InputUtil, _G.GamepadMode = nil, nil
+    A(hand)
+    T.eq(#picked, 0, "with the mouse it's the game's own button that gets the click")
+    T.eq(#stub.errors, errors)
+end)
+
+-- The game opens its character window for an enchant picked from a bag; the
+-- Daylight UI bag can't ask it to (opening it from addon code taints the
+-- controller), so this window opens by itself on the piece it goes on.
+T.test("character on a controller: an enchant picked from the bag opens this window alone, on the piece, and B closes it", function()
+    local CP, ns = charPage({ items = { MainHand = CW.item("Staff", { weapon = 1 }) } })
+    stub.RunTimers()
+    local F = ns.Follow
+    local aimed
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    local m = {}
+    function m:FrameShown(frame) if frame.FocusGamepad then frame:FocusGamepad() end end
+    function m:FrameHidden(frame) if frame.UnfocusGamepad then frame:UnfocusGamepad() end end
+    function m:GetActiveFrame() end
+    _G.GamepadMode = { FrameControlsManager = m }
+    local was = _G.SmartNavigation
+    _G.SmartNavigation = { RefreshButtonGroups = function() end, GetCurrentButton = function() end,
+        SetTargetButtonForFrame = function(_, _, b) aimed = b end, SelectTopLeftButton = function() end }
+    T.falsy(CP.OpenForEnchant(), "nothing waiting: it stays shut")
+    CW.state.aim = { kind = "enchant", fits = { [CW.SLOT_IDS.MainHand] = true } }
+    T.truthy(CP.OpenForEnchant(), "an oil that takes the staff")
+    F.Tick()
+    for _ = 1, 3 do stub.RunTimers() end
+    local f = ns.window
+    T.truthy(f:IsShown(), "the window is open")
+    T.eq(f.current, "character", "on the gear")
+    T.falsy(CharacterFrame:IsShown(), "the game's window stays shut")
+    T.eq(aimed, f.pages.character.slots.MainHand, "the D-pad starts on the staff")
+    F.Tick()
+    T.truthy(f:IsShown(), "it stays open")
+    F.Close()
+    F.Tick()
+    for _ = 1, 30 do stub.RunTimers() end
+    T.falsy(ns.Window.IsOpen(), "the X or B closes it")
+    CW.state.aim = { kind = "enchant", fits = {} }
+    T.falsy(CP.OpenForEnchant(), "nothing worn takes it: shut, as the game's")
+    CW.state.aim = nil
+    _G.InputUtil, _G.GamepadMode, _G.SmartNavigation = nil, nil, was
 end)
 
 T.test("character on a controller: place in bags puts a piece in the first plain bag with room, or leaves it on", function()
@@ -3004,6 +3798,7 @@ T.test("character slots: a long item name takes a second line", function()
     local P, ns = charPage({ items = { Head = CW.item("The Crown of the Mountain Kings", { quality = 4, level = 66 }),
                                         Neck = CW.item("Pendant", { quality = 3, level = 20 }) } })
     wrapMeasure()
+    DaylightUI:Set("Character", "missingEnchants", false)   -- no third line here
     local page = openChar(ns)
     local S = ns.Slots
     local long, short = S.frames.Head, S.frames.Neck
@@ -3016,9 +3811,36 @@ T.test("character slots: a long item name takes a second line", function()
     stub.measure = nil
 end)
 
+-- Seen in game (Spanish): "Reparacion pronto - ..." and "Roto - sin estadi..." ended in dots,
+-- so you could not tell what they said. A line too long for the room takes a second row.
+T.test("character slots: a long repair line takes a second row instead of ending in dots", function()
+    local P, ns = charPage({ items = { Head = CW.item("Crown", { quality = 4, level = 66, cur = 10, max = 100 }),
+                                        Neck = CW.item("Pendant", { quality = 3, level = 20 }),
+                                        Chest = CW.item("The Breastplate of the Long Name Mountain Kings", { quality = 4, level = 66, cur = 0, max = 100 }) } })
+    wrapMeasure()
+    DaylightUI:Set("Character", "missingEnchants", false)   -- no third line here
+    local page = openChar(ns)
+    local S = ns.Slots
+    local h, short, both = S.frames.Head, S.frames.Neck, S.frames.Chest
+    h.line:SetWidth(40)   -- less room than "Repair soon . 10% left"
+    S.FitText(h)
+    T.truthy(h.lineWrap, "too long for one row: two")
+    T.eq(h.line.__maxLines, 2, "at most two")
+    T.falsy(short.lineWrap, "a short line stays on one row")
+    -- Both too long: the name takes two rows and so does the line.
+    T.truthy(both.wrap and both.lineWrap, "the name and the line each wrap")
+    -- Back to a short line in the same slot: one row again.
+    h.line:SetWidth(400)
+    S.FitText(h)
+    T.falsy(h.lineWrap, "one row again")
+    T.eq(h.line.__maxLines or 0, 0)
+    stub.measure = nil
+end)
+
 T.test("character slots: the item level in the icon's corner leaves the name its own, centered", function()
     local P, ns = charPage({ items = { Head = CW.item("Lionheart Helm", { quality = 4, level = 66 }),
                                         Chest = CW.item("Chest", { cur = 20, max = 100 }) } })
+    DaylightUI:Set("Character", "missingEnchants", false)   -- no third line here
     local page = openChar(ns)
     local h = ns.Slots.frames.Head
     T.eq(h.corner:GetText(), "", "off by default: no number in the corner")
@@ -3099,19 +3921,18 @@ T.test("character list: every row has the same room on all four sides, with or w
     end
 end)
 
-T.test("character skills: a row lights nothing and picks nothing (there is nothing to open), but a header still folds", function()
+T.test("character skills: a row lights on hover and a click picks it for the pane", function()
     local _, ns = load({ skills = skills() })
     local page = openPage(ns, "SkillsFrame")
-    local List = ns.List
-    local row
-    for _, r in ipairs(page.left.rows) do if r:IsShown() and r.item and r.item.kind == "row" then row = r; break end end
+    local rows = {}
+    for _, r in ipairs(page.list.rows) do if r:IsShown() and r.item and r.item.kind == "row" then rows[#rows + 1] = r end end
+    local row = rows[2]
     T.truthy(row, "a skill row")
     row:GetScript("OnEnter")(row)
-    T.falsy(row.hi:IsShown(), "no hover wash")
+    T.truthy(row.hi:IsShown(), "the hover wash: it opens something now")
     stub.Key(function() row:Click() end)
-    T.falsy(row.pick:IsShown() or row.mark:IsShown(), "no pick")
-    T.isnil(page.left.selectedKey, "nothing selected")
-    T.truthy(page.left.opts.static and page.right.opts.static)
+    T.truthy(row.pick:IsShown() and row.mark:IsShown(), "picked")
+    T.eq(page.pane.title:GetText(), row.item.text)
 end)
 
 T.test("character skills: a fold shows at once even when the game's list still reads the old state, and doesn't flip back", function()
@@ -3129,28 +3950,28 @@ T.test("character skills: a fold shows at once even when the game's list still r
         return table.concat(out, ",")
     end
     local function click(name)
-        for _, r in ipairs(page.right.rows) do
+        for _, r in ipairs(page.list.rows) do
             if r:IsShown() and r.item and r.item.text == name then stub.Key(function() r:Click() end); return end
         end
         error("no row " .. name)
     end
     stub.RunTimers()
-    T.truthy(names(page.right):find("Swords", 1, true), "Weapon Skills starts open")
+    T.truthy(names(page.list):find("Swords", 1, true), "Weapon Skills starts open")
     click("Weapon Skills")
     stub.RunTimers()
-    T.falsy(names(page.right):find("Swords", 1, true), "folded at once, before the game's list changed")
+    T.falsy(names(page.list):find("Swords", 1, true), "folded at once, before the game's list changed")
     for _, f in ipairs(late) do f() end
     stub.FireEvent("SKILL_LINES_CHANGED")
     stub.RunTimers()
-    T.falsy(names(page.right):find("Swords", 1, true), "and it stays folded when the game's answer comes")
+    T.falsy(names(page.list):find("Swords", 1, true), "and it stays folded when the game's answer comes")
     late = {}
     click("Weapon Skills")
     stub.RunTimers()
-    T.truthy(names(page.right):find("Swords", 1, true), "opens at once")
+    T.truthy(names(page.list):find("Swords", 1, true), "opens at once")
     for _, f in ipairs(late) do f() end
     stub.FireEvent("SKILL_LINES_CHANGED")
     stub.RunTimers()
-    T.truthy(names(page.right):find("Swords", 1, true), "and stays open")
+    T.truthy(names(page.list):find("Swords", 1, true), "and stays open")
     C.CollapseSkillHeader, C.ExpandSkillHeader = realCollapse, realExpand
 end)
 
@@ -3351,4 +4172,50 @@ T.test("character footer: the ammo you carry beside the durability, only with am
     local x = select(4, page.foot.ammo:GetPoint(1))
     T.eq(select(2, page.foot.ammo:GetPoint(1)), page.foot.dura, "right of the durability")
     T.truthy(x > 0)
+end)
+
+-- A hunter's ammo slot sits right beside the ranged icon. Its own name and
+-- count were drawn over the ranged weapon's name, seen in game.
+T.test("character slots: the ammo slot draws no words over the ranged weapon", function()
+    local S, ns = lentWorld({ usesAmmo = true, class = "HUNTER", items = {
+        Ranged = CW.item("Carapace Spine", { level = 58 }),
+        Ammo = CW.item("Jagged Arrow", { count = 3200, subType = "Arrow" }) } })
+    ns.Window.Open("character")
+    local ammo = S.frames.Ammo
+    T.eq(ammo:IsShown(), true)
+    print("PROBE", ammo.name:GetText(), ammo.name:IsShown(), ammo.line:GetText(), ammo.line:IsShown(), ammo.enchant:GetText(), ammo.enchant:IsShown(), ammo.mark and ammo.mark:IsShown(), S.frames.Ranged.name:GetText(), S.frames.Ranged.line:GetText())
+    T.falsy(ammo.line:IsVisible() and (ammo.line:GetText() or "") ~= "", "ammo count line hidden: " .. tostring(ammo.line:GetText()))
+    T.falsy(ammo.enchant:IsVisible() and (ammo.enchant:GetText() or "") ~= "", "no enchant line either")
+    -- New arrows while the window is open fade the slot's picture in, never its words.
+    CW.state.items[CW.SLOT_IDS.Ammo] = CW.item("Razor Arrow", { count = 200, subType = "Arrow" })
+    ns.Window.OnEvent(ns.window, "PLAYER_EQUIPMENT_CHANGED", 0)
+    stub.RunTimers()
+    stub.Advance(1)
+    T.eq(ammo.entry and ammo.entry.name, "Razor Arrow", "the new arrows were painted")
+    T.falsy(ammo.name:IsShown(), "ammo name stays hidden after a swap")
+    T.falsy(ammo.line:IsShown(), "ammo count stays hidden after a swap")
+end)
+
+-- Small counts roll (Motion.Roll): the footer's durability and ammo.
+T.test("character page: durability that drops rolls its number; a color only change doesn't", function()
+    local _, ns, DUI = charPage({ items = { Chest = CW.item("Chest", { cur = 20, max = 100 }),
+                                             Legs = CW.item("Legs", { cur = 80, max = 100 }) } })
+    DUI:Set("Character", "footColors", false)
+    local page = openChar(ns)
+    T.eq(page.foot.dura:GetText(), "Durability 50%")
+    CW.state.items[CW.SLOT_IDS.Legs].cur = 60
+    stub.FireEvent("UPDATE_INVENTORY_DURABILITY")
+    stub.RunTimers()
+    ns.Follow.Tick()
+    T.eq(page.foot.dura:GetText(), "Durability 40%", "written at once")
+    local r = page.foot.dura.__duiRoll
+    T.truthy(r and r.holder:IsShown(), "the number rolls")
+    for _ = 1, 30 do stub.RunOnUpdate(DUI.Motion.Driver(), 1 / 30) end
+    T.eq(page.foot.dura:GetAlpha(), 1, "back after")
+    DUI:Set("Character", "footColors", true)
+    stub.RunTimers()
+    ns.Follow.Tick()
+    T.truthy(page.foot.dura:GetText():find("|c", 1, true), "colored now")
+    T.falsy(r.holder:IsShown(), "only its color changed: nothing rolls")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

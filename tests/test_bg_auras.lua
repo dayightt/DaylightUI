@@ -137,3 +137,21 @@ T.test("an unchanged icon size re-lays nothing", function()
     ns.Auras.SetOwnSize(c, 24, 3)
     T.eq(c.__groups.buffs.layout.elementWidth, 24)
 end)
+
+-- A player's report from a battleground: HoT icons of different sizes on the
+-- raid tiles. A size change in a PvP match reached the layout (new icons) at
+-- once, while the icons already made are locked until it ends. The change now
+-- waits for the match's end, so every icon keeps one size meanwhile.
+T.test("an icon size change under restrictions waits, so old and new icons match", function()
+    local _, ns = login()
+    local c = ns.auras.buffs
+    ns.Auras.SetOwnSize(c, 22, 3)
+    stub.SetRestriction("PvPMatch", true)
+    local s = ns.Auras.SetOwnSize(c, 30, 3)
+    T.eq(s[1], 22, "the size in use stays")
+    T.eq(c.__groups.buffs.layout.elementWidth, 22, "new icons get the same size as the old ones")
+    stub.SetRestriction("PvPMatch", false)
+    stub.RunTimers()
+    T.eq(c.__groups.buffs.layout.elementWidth, 30, "after the match: the new size")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

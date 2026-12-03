@@ -92,7 +92,7 @@ local function tileOf(node)
     t.flash:SetPoint("BOTTOMRIGHT", node, "BOTTOMRIGHT", r, -r)
     t.flash:SetBlendMode("ADD")
     local w = TL.WAKE
-    t.flash:SetVertexColor(w[1], w[2], w[3], 0.55)
+    DUI.Palette.Paint(t.flash, "SetVertexColor", w, 0.55)
     t.flash:Hide()
     local A = arrows()
     t.head = node:CreateTexture(nil, "OVERLAY", nil, 5)
@@ -130,7 +130,7 @@ function AT.PaintTile(node)
     elseif state == "goal" then ring = TL.AVAIL
     else ring = TL.LOCKED end
     if t.over and (state == "goal" or state == "locked") then ring = TL.AVAIL end
-    t.ring:SetVertexColor(ring[1], ring[2], ring[3], 1)
+    DUI.Palette.Paint(t.ring, "SetVertexColor", ring, 1)
     local icon = t.icon
     if icon then
         local light = t.over and 1 or (state == "locked" and 0.36) or (state == "goal" and TL.AVAIL_LIGHT) or 1
@@ -156,7 +156,7 @@ local function words(id, state)
         Style.DressText(title, goal and Style.SIZE.body or Style.SIZE.small, { slot = Style.WINDOW_SLOT })
         local c = state == "locked" and INK.OFF or state == "next" and INK.VALUE or INK.TEXT
         if goal then c = state == "done" and INK.GOOD or INK.LABEL end
-        title:SetTextColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(title, "SetTextColor", c, 1)
     end
     if kind(kindLine) == "FontString" and kindLine:IsShown() then
         Style.DressText(kindLine, Style.SIZE.tiny, { slot = Style.WINDOW_SLOT })
@@ -207,7 +207,7 @@ function AT.Dress(node)
         if kind(r) == "Line" and r:IsShown() then
             local level = lineLevel(r)
             local c = lineColor(level)
-            r:SetColorTexture(c[1], c[2], c[3], 1)
+            DUI.Palette.Paint(r, "SetColorTexture", c, 1)
             r:SetThickness(width)
             local n = r:GetName()
             if type(n) == "string" and n:find("^Attune_Line3_") and level > into then into = level end
@@ -215,7 +215,7 @@ function AT.Dress(node)
     end
     if into >= 0 and box then
         local c = lineColor(into)
-        t.head:SetVertexColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(t.head, "SetVertexColor", c, 1)
         t.head:Show()
     else
         t.head:Hide()

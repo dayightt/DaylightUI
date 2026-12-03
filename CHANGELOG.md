@@ -1,3 +1,830 @@
+# DaylightUI 2.6
+
+Daylight UI's own guild window, a warm Last light scene when you die, and lots of fixes.
+
+## New
+- Guild: The guild window is now Daylight UI's own: search and filter the roster, a member's card beside the list, guild chat, news and info in one place. The swap icon in its header gives the game's window back
+- Quality of Life: Last light: dying dims the screen to a warm pool of light around you, and coming back to life opens it again (Quality of Life > Resting, on for new profiles)
+- Plugins: Each window skin a plugin adds has its own switch under Game window skins > Other addons, and plugins can put marks on quest titles in the tracker
+- Bags: A key binding that opens and closes your saved bank from anywhere (Key Bindings > Daylight UI; thanks Jensry)
+- Damage meter: Meter windows can let your clicks pass through to the world, always or only in combat
+
+## Fixed
+- Combat: Less stuttering in fights and on target switches: action buttons, threat glows and angled frames redraw only what changed
+- Professions: Crafting many items in a row with the profession window open no longer makes the game stutter
+- Loot rolls: Need, Greed and Pass on the roll cards answer every click again, also with OneForAll's Move Blizzard windows on
+- Cooldown Manager: Shows the rank you actually cast (like Prayer of Mending), Improved Stormstrike's buff again, and hides Devotion Aura and Righteous Fury out of combat again
+- Damage meter: Right-clicking a meter row opens its breakdown again, and spells in the breakdown show their tooltip
+- Personal display: Set to Only when something changes, it comes back again when your health or power changes
+- Tooltip: Hovering a creature or a world object no longer sometimes shows its fight pill without a name (thanks Ángel)
+- Tooltip: Buff and debuff tooltips now wear the same frame as your other tooltips
+- Auction House: The Sell tab lists all your sellable items right after login, and Shift prices the whole stack you see in your bags
+- Quality of Life: Right-click fishing works over schools of fish and floating wreckage, and recasts if you click away from the bobber
+- Translations: Spanish is now complete, Chinese gets more lines, and Forever's own dungeons and boat stops on the map show in your language (thanks Ángel and Levis)
+- Little touches: Big game windows like Transmogrify stay on screen at a large UI size, the quest list keeps its gap under the minimap (thanks Levis), OpenMap's dungeon panel shows over the quest list, summon and loot roll icons take a new accent color at once, and the game's swing timer stays hidden after you show the UI again
+
+# DaylightUI 2.5.6
+
+Plugins can now restyle Daylight UI, Shift shows one item's vendor price, two new nameplate options, and lots of fixes.
+
+## New
+- Tooltip: Hold Shift over a stack to see what one of them sells for at a vendor
+- Nameplates: Enemy players' names can show in the game's pure red, and health bars can fill from the right (thanks tr1age)
+- Plugins: Plugins can now restyle Daylight UI and add themes, borders, animations, accents and sounds: daylightui.com/plugins
+
+## Fixed
+- Cooldown Manager: Switching a lit glow to Ring no longer leaves the old glow shape drawn next to it (thanks Pinno)
+- Cooldown Manager: Improved Stormstrike placed in the Cooldown Manager shows its buff and the time left on it
+- Raid frames: Buff and HoT icons on raid tiles no longer come in two sizes during a battleground
+- Proc alerts: The hunter melee proc from Deadly Aspects (Quick Strikes) now lights up
+- Tooltip: Recipe tooltips no longer flicker while you hover them
+- Chat: With the classic chat style, BugSack no longer fills with chat tab fade errors blamed on Daylight UI
+- Action bars: With a controller, an addon that restyles the action bars can no longer stop your button presses
+- Buffs: Missing raid buffs set to fights only now show at the pull, and one you cast mid-fight goes away at once
+- Info panel: Invites in a fight no longer bring up "game blocked" warnings, and the damage meter comes out right afterwards
+- Quests: Opening the world map in a fight, or clicking a map pin shared in chat, no longer brings up a "game blocked" warning
+- Nameplates: Clicking empty space above or below an enemy's nameplate no longer targets it
+- Bags: The padlock on locked items is easier to see, and bag slot marks are no longer tiny on 1440p and 4K screens
+- Little touches: The swing timer stays hidden after you hide and show the whole UI, and pop-ups like the question box and icon picker take a new accent color at once
+
+# DaylightUI 2.5.5
+
+Much less stuttering all over, a new Very simple tooltip style, wider frames, and lots of fixes.
+
+## New
+- Options: Unit frames, cast bars, Cooldown Manager bars and the quest tracker can be up to 600 wide (was 400)
+- Quests: If another addon brings the game's quest tracker back or hides Daylight UI's, it's put right, or a chat line names the addon
+- Tooltip: A "Very simple" tooltip style: a thin plain border with the class, enemy or item color as a line along the top
+
+## Fixed
+- Tooltip: Buff and debuff tooltips have the same thin border as other tooltips instead of a thick one
+- Chat: A chat tab's unread number no longer stays stuck after you click the tab just as a new line comes in
+- Combat: Less stuttering in fights: combat text, damage over time tracking and bar effects do far less work
+- Unit frames: Unit frames do much less work when you cast, pull, or your group changes
+- Spellbook: Less hitching as a fight starts: the spellbook gets its fight buttons ready beforehand
+- Action bars: Action bars, the Cooldown Manager, buffs and proc alerts stop rechecking cooldowns that didn't change
+- Tooltip: Tooltips, nameplates and chat no longer redraw what hasn't changed, so hovering stays smooth
+- Minimap: The minimap, data texts and quest tracker stop rereading the same things, so questing is smoother
+- Everywhere: Button hover glows, fades and angled frames reuse their work instead of redoing it every frame
+- Bags: Bags, professions, the vendor and loot rolls refresh only what changed, so looting stutters less
+- Combat text: A spell crit's underline takes its school's color, like the number above it
+- Group finder: Players listed alone no longer show a damage icon by their name when they listed as something else
+- Auction House: Tooltip prices no longer go back to an older price when a full scan ends after you checked an item on Buy or Sell
+- Auction House: My auctions names a sold item no longer in your bags and shows its icon, instead of "Item 1234" and an empty square
+- Auction House: The Auction House no longer stutters when many items load at once, as in a busy city
+- Mailbox: The Send form clears and says the letter was sent after Okay on the game's "send to a stranger?" question
+- Nameplates: On Russian clients, Earth Shock no longer shades the target's health bar as if it left damage over time
+- Unlock mode: Proc alerts have their own box in the unlock list, so their big handle can be tucked away to reach the frames under it
+- Menus: Right-click menus no longer cause an error in dungeons when they list someone's name
+- Chat: The chat window no longer causes an error in dungeons while keeping its typing box in place
+- Personal display: Combo points take the angle of both of the display's ends, not just the right one
+
+# DaylightUI 2.5.4
+
+Friendly plates just for your group, Auctionator prices for profession profit, Pawn works again, and lots of fixes.
+
+## New
+- Nameplates: Show friendly player plates only for your party or raid (Friendly page)
+- Professions: Profit can use Auctionator's scan prices (Professions options)
+- Bags: Quest items no quest needs anymore fade with a check; search "done" finds them (new profiles, or switch it on under Item icons)
+- Unit frames: Switches to drop the circle behind the elite crest and the level, and the elite outline
+- Cooldown Manager: Turn off the game's proc glow per spell, and rename layouts in the editor or on import
+- Group finder: List yourself remembers the playstyle you picked last
+- Chat: With short tags on, the typing box shows the channel short too: [G]
+
+## Changed
+- Target frame: A sharper horned helm on the elite and rare crest
+- Bags: The Hearthstone's tooltip no longer lists every character carrying one
+
+## Fixed
+- Tooltip: Pawn reads item stats again with short stats and rich tooltips on
+- Tooltip: Rich tooltips no longer stutter when comparing rings or trinkets, and a dead mob's face no longer stays blank
+- Cooldown Manager: The proc glow is the game's own ring again, as before 2.5.3
+- Cooldown Manager: Overpower lights only when your own attack is dodged, not other players', and its time left no longer starts over when you swap stances
+- Cooldown Manager: The "Only when something changes" fade, Arcane Blast's stack timer, and Move forward going the wrong way
+- Unit frames: Target portraits no longer show the wrong face in fights, and battleground raid frames show incoming heals on everyone again
+- Social: Adding a friend or changing your status from a right-click menu no longer fails with "Interface action failed"
+- Quests: The quest list sits below the meter windows under the minimap again
+- Chat: In battlegrounds, dungeons and raids, whisper boxes keep what you typed and say how to whisper anyway
+- Bags: Soul Shards and stacks no longer stay split after the mailbox or a trade, and late item pictures show up
+- Group finder: Every group shows its roles, including Upper Blackrock Spire and raid groups
+- Little touches: Passive auras like thorns no longer show as a big defensive icon on plates, a faint line no longer pokes past angled plate ends, XP and reputation details stay on screen, dimmed loot roll buttons say why, and the Soul Shards tooltip says when no soul bag is found
+
+# DaylightUI 2.5.3
+
+Tanks see mobs another tank holds in teal, druids keep their mana in forms, new Cooldown Manager glows, and a Mac crash fixed.
+
+## New
+- Nameplates: Tanks: a mob another tank is holding turns teal instead of yellow, so you can tell it from a loose add
+- Personal display: Druids see their mana as a thin strip on the personal display in cat or bear form
+- Cooldown Manager: Brighter glows, and six new glow shapes to pick from: Brackets, Ticks, Ripple, Band, Chase and Dashes
+- Spoken: Spoken's windows and dialogs wear the Daylight UI look (thanks Benjamin)
+
+## Fixed
+- Character: Picking or making an equipment set in Daylight UI's character window no longer crashes the game on Mac
+- Action bars: Paladins, hunters and other classes with auras or aspects: the action bars no longer redraw over and over, costing frame rate
+- Action bars: Rogues: your bar always swaps to your Stealth buttons when you enter Stealth
+- Action bars: A button can have a second key again: open Bind keys (/kb), pick Key 2 and press a key over it
+- Bags: Running the mouse over new loot in your bags no longer makes your frame rate dip
+- Cooldown Manager: A buff someone else put on you, like Battle Shout, set to hide no longer reappears when a fight starts
+- Quests: The quest arrow and marker no longer keep leading to a quest you've stopped tracking
+- Flight timer: The flight timer no longer says you're almost there when you still have minutes to fly
+- Whisper: Shift-clicking an item, quest or spell while typing a whisper puts its link in your reply
+- Game menu: The Escape menu keeps Daylight UI's look when first opened in a fight
+- Damage meter: A meter window under the minimap joins it and slides with it, and the chat no longer jumps as it does
+- Little touches: Easier-to-read keybinds on bright icons, amber zone names in unclaimed land, no stray line by the elite dragon, no old speech bubble lines, and micro menu buttons that stop glowing (thanks bmfurtado)
+- Translations: More of Daylight UI is in Simplified Chinese (thanks Levis)
+
+# DaylightUI 2.5.2
+
+Color a warrior's rage by stance, switch back to the game's quest tracker, and a Social window that does everything the game's own does.
+
+## New
+- Unit frames: Warriors can color their rage bar by stance (Unit Frames > Colors)
+- Quests: Turn off the quest tracker to use the game's own (Quest Tracker > Behavior)
+- Cooldown Manager: Glows can follow your accent, or use one color or a gradient you pick
+- Cooldown Manager: Overpower, Revenge, Riposte and other reactive strikes show how long they stay lit
+
+## Fixed
+- Social: The Social window has everything the game's does again: friends of friends, offline whispers, saved raids, reporting
+- Whisper: Whisper buttons open the game's own chat box again, with your sent lines on Up and Down
+- Chat: Scrolling, tabs and colors work like the game's chat, and Battle.net names in chat are clickable again
+- Action bars: Swapping talent sets keeps newly trained ranks on your bars, and Activate stays clickable
+- Bags: Combined stacks now work for items that need a full stack, like 20 leather
+- Druid bars: Druid form bars are off by default again, sit under the portrait, and no longer stutter
+- Tooltip: Fresh corpses show their face and level, no flicker in fights, and party frames keep Daylight UI's tooltip
+- Auction House: Recipes show their own price, Post grays out while prices load, and the Sell list stays still
+- Unit frames: Your player frame counts down the PvP flag's timer, like the game's own
+- Loot rolls: Need and Greed can be clicked again with OneForAll's loot roll list open
+- Translations: The newest settings in Simplified Chinese (thanks Levis)
+- Little touches: Accent on thin borders' top edge, cleaner glow corners and pet training window, light bar styles on health-colored bars, French DoT timers, controller Y on map zone headings, the quest list moves with the meter in fights, the setup guide's banner and close button, no more cut-off name in the character window, profession filters that wrap
+
+# DaylightUI 2.5.1
+
+Pick how names are written, mark your target on the minimap, see heal absorbs, and an Auction House and profession window that work like the game's own.
+
+## New
+- Names: Pick how players' names are written on each frame: First Last, only the first or last name, F. Last, First L. or F. L. (each frame's Name style)
+- Minimap: Your target, and your focus if you like, can be marked on the minimap (Info Panel > Minimap)
+- Unit frames: Heal absorbs show as red stripes over the end of the health, and your own incoming heals can have a color of their own (thanks Pinno)
+- Druid bars: Druid form bars: see the rage and energy Bear and Cat Form will give you before you shift (Furor included), and your mana while in a form (Unit Frames > Druid Form Bars)
+
+## Changed
+- Meters: Hovering a player in the meter gives each of their spells its own bar color, the same one every fight
+- Windows: Smoother everywhere: highlights and tab underlines slide to what you pick, counts roll to their new number, and new settings open gently
+
+## Fixed
+- Auction House: Works like the game's own window: every seller and bid on hover, drop items in to sell, gear posted for copper, and Post says why when you can't pay
+- Professions: Works like the game's own window: Create waits for the anvil or fire, search by material or item level, and tracked recipes open on a click
+- Controller: Use your bags in a fight, the vendor D-pad reaches every item, and linking things in chat or a chat set to never hide no longer misbehaves
+- Chat: Each chat tab has its own Battle.net whispers switch again, and Battle.net whispers from the whisper card always go out
+- Character window: The Pet page shows your pet's mood, loyalty and what it eats (thanks Ángel), and GearQuest Forever's upgrade list shows again
+- Tooltip: No more frame drops hovering bag items, a mob you just killed shows its face and level, and other addons' long lines fit inside
+- Tooltip: With Questie on, a creature you need for one of Forever's own quests shows that quest again
+- Nameplates: A boss's own shield shows as a big defensive, and in big crowds every nameplate takes Daylight UI's look, not just the first 40
+- World map: Entrances to Forever's newer dungeons, like Blackmaw Hold and the Drowned City, show on the map (thanks tr0tsky0), and opening it in a fight no longer errors
+- Arenas: No more error on every hit against an enemy player in an arena (thanks Matt)
+- Bags: Item cooldowns count down again instead of sitting at 1h, and new loot shows its picture right away
+- Personal display: A cast bar or swing timers on the player frame stay with it when docking is on, and a docked cast bar keeps its fill up close
+- Quests: A quest's reward choices no longer show up empty when the turn-in page opens before their items load
+- Meters: A spell that hits with both weapons, like Whirlwind, shows once in a player's spell list instead of twice
+- Little touches: Shadow Trance's timer restarts when Nightfall procs again, square action buttons keep their border, the target's outline light has no square corners, and the quest tracker leaves room for the meter's button
+- Translations: The newest settings in Simplified Chinese (thanks Levis)
+
+# DaylightUI 2.4.5
+
+Border and shadow colors everywhere, a play area for ultrawide screens, every totem set at once, raid pets, and a batch of fixes.
+
+## New
+- General: Pick border and shadow colors for every Daylight UI window, panel and frame, all at once or each on its own (General > Appearance > Borders and shadows)
+- General: Ultrawide screens: pick a play area in General > Size and every Daylight UI frame and window stays inside it
+- Action bars: Shamans can show every totem set at once, each with its own call button
+- Unit frames: Portraits can have a thin ring or none, square ones can be wide or tall, and the target now faces you
+- Buffs: Missing raid buff reminders can show only in a fight, or only out of one
+
+## Changed
+- Bar animations: Flip direction now mirrors the whole animation to the other end of the bar, instead of playing it backwards
+
+## Fixed
+- Unit frames: Raid frames can show hunter and warlock pets, like the game's own, so healers can heal them (off until you turn it on)
+- Unit frames: Cast bars, the swing timer and the Ribbon power line no longer look full too early or poke past the frame's slanted edge
+- Swing timer: Stays up while you're auto-attacking, even when a swing is late because your target stepped out of reach
+- World map: Forever's own dungeons, like the Hall of Thanes, show their level range when you hover the entrance
+- Options: Clicking the nameplate preview, or changing a setting with a controller, no longer drops you on the wrong page
+- Bags: An item that arrives before the game has its picture, like one from the mailbox, no longer shows as an empty square
+- Trainers: A recipe's tooltip at a profession trainer shows the item it makes, not the WoW logo
+- Character window: A title that goes after your name, like 'of the Gelkis', shows after it again
+- Character window: Clicking a weapon skill on the Skills page in a fight no longer shows an error (thanks Matt)
+- Auction House: The sell page no longer shows an error right after you post, sell or move a stack
+- Loot rolls: A loot roll card no longer stays stuck on screen after your group breaks up
+- Damage meter: A meter's header that shows on hover stays open while you use one of its menus (thanks Axel)
+- Little touches: Softer bar ends instead of a hard white line, no thin lines across multi-color bars, the DoT shade's line stays inside the health, speech bubble tails point at the speaker, and the tracker's headings aren't cut off at the top
+- Speech bubbles: A party or raid leader's lines, raid and instance chat, and emotes now get the Daylight speech bubbles too
+- Translations: More of the tooltip settings in Simplified Chinese (thanks Levis)
+
+# DaylightUI 2.4.4
+
+Show only your own buffs, set each frame's slant on its own, watch your debuffs tick down on nameplates, and a big batch of fixes.
+
+## New
+- Nameplates: Your debuffs on enemy plates can darken like a clock as they run out
+- Nameplates: Both ends of the health bar can lean either way, or stay straight
+- Unit frames: The player frame and Personal Display can show only the buffs you cast
+- Unit frames: Each frame can have its own slant angle, and its cast bar its own end shapes
+- World map: Dungeon and raid entrances show their level range when you hover them (thanks Ángel)
+
+## Changed
+- Bar animations: Slosh colors only the water: above the waves you see the bar's own background
+- Cooldown Manager: Keybinds find spells inside your macros and show the macro's key
+
+## Fixed
+- Bags: No longer stuck dim after a vendor or quest giver, and the controller wheel's Bags button closes them again
+- Quests: The tracker moves down at a pull instead of covering a damage meter that slides out
+- Controller: Starting a fight with the world map open no longer blocks the game's own actions later
+- Tooltip: Comparing an item in your bags no longer drops your frame rate
+- Tooltip: Party and raid frames get Daylight UI's tooltip in dungeons too
+- Auras: Icon times now match the Cooldown Manager bars' times
+- Unit frames: Elites, rares and bosses show their badge even with no portrait or name tab
+- Proc Alerts: Missile Barrage lights up even when Clearcasting procs at the same time
+- Buffs: A missing-buff icon casts the buff every time it drops, not only once
+- Cooldown Manager: A Beast Mastery hunter's Frenzy shows when your pet gets it
+- Bars: Glowing styles and textures like Glass and Silk stay inside a bar's angled ends
+- Social: Friend and recent ally tooltips show everything, nothing cut off (thanks Ángel)
+- Action bars: The shaman totem bar fits its buttons and looks like your action bars (thanks Pinno)
+- Little touches: Chat profession links open every time, no empty box in creature-then-object tooltips (thanks Matt), gold and tab underlines no longer touch, and no stray line by an elite's dragon
+- Translations: The newest settings in Simplified Chinese (thanks Levis)
+
+# DaylightUI 2.4.3
+
+Bar animations that run either way, angled ends you can set on every bar, and a mailbox and spellbook that do everything the game's own do.
+
+## New
+- Bar animations: Flip direction: any bar animation can run the other way along the bar
+- Slant angle: Set how far angled ends lean on nameplates, the loot feed, meters, the data bar, the breath bar and boss timers. Unit frames' now goes up to 100%
+- Spellbook: Hide passive spells: a switch at the bottom of the spellbook lists only the spells you cast
+- Proc Alerts: The Overpower alert lights up after a dodge in Defensive or Berserker Stance too, so you know when to swap
+- Cast bars: Target, focus and party cast bars outside their frame can have their own border, corners and shadow
+
+## Changed
+- Bags: The bags' own "Compare with what you wear" switch is gone: the one under Tooltip decides for every item
+- Unit frames: A cast bar or swing timer docked to the personal display keeps its own look and spot, and moves with the display as you zoom
+
+## Fixed
+- Mailbox: The mailbox does what the game's does again: letter previews, Shift-click links, COD, keeping a copy, reporting spam, and the Send page's keys and name suggestions
+- Spellbook: The spellbook and talents do what the game's do: Alt-click self-cast, Shift-P for pet spells, autocast marks, search by what a spell does, drag talents onto your bars
+- Quests: Quests started from an item show at the top of the tracker again, and quest item buttons link, light up and stay like the game's
+- Social: Whispering a friend added by character name reaches them again, and the social tabs no longer run into your BattleTag
+- Unit frames: The personal display comes back when you mouse over it, like every other part of the UI, and no longer shows a handle in unlock mode while it's turned off
+- Proc Alerts: Proc alerts and the Molten, Cinders and Slosh bar animations no longer show as green boxes for some players
+- Action bars: Long item cooldowns (like the Salt Shaker) show the same time on your bars as in your bags
+- Cooldown Manager: A recast glow turns off once its debuff is gone
+- Auction House: The Sell tab lists other sellers' auctions by the price you see
+- Professions: Clicking the tab you're already on no longer closes the profession window
+- Group finder: On an account without an authenticator, the note box on List yourself is grayed out and says why, like the game's: before, you could type a note nobody else ever saw
+- Cast bars: A target or focus cast bar above or below its frame leans at the ends like the frame, carrying on the frame's slant instead of sticking out past it
+- Little touches: Spells glide into place when you hide passives or fold a section, the minimap's quest areas fade with the map, the quest tracker's hover highlight sits evenly round the text (thanks Naerian), quests asking for gold show what you have, and the window swap link reads right
+
+# DaylightUI 2.4.2
+
+XP orbs that stream into your XP bar, missing buffs shown as icons above you, and a character window that does everything the game's own window does.
+
+## New
+- Info Panel: XP orbs: gaining experience sends a ring of orbs flying into your XP bar
+- Buffs: Missing buffs show as icons above you: raid buffs, class buffs, poisons, food, scrolls and more. Click one to cast it. Set them up under Buffs > Missing buffs
+
+## Changed
+- Unit frames: The druid resource bars are gone. In bear and cat form, a mana strip on your power bar shows your mana instead
+- Leader tools: When you aren't the leader, the card shows only the markers. World markers glow so they're easy to tell apart
+
+## Fixed
+- Bags: Hovering Disenchant after Shift-clicking it no longer throws an error
+- Info Panel: The data bar's text color setting works again
+- Bar animations: Embers uses your chosen colors instead of always orange
+- Group finder: Typing /who opens the Who tab
+- Chat: Clicking a Battle.net friend's name in a whisper works again
+- Character: The Skills, Currency, Statistics and PvP tabs now do everything the game's own window does (skill details, currency links and caps, live stats, season countdown)
+- Character: Right-drag your character to move it in view, gear you've enchanted glows, and Ctrl-click a set item to try it on
+
+# DaylightUI 2.4.1
+
+Proc alerts redone as living flame, spell costs on your action buttons, icon borders per frame, and lower nameplates on new profiles.
+
+## New
+- Nameplates: Levels on friendly nameplates are no longer gray when they're far below you: they show in the player's class color or the NPC's reaction color, or white, your accent or a color you pick
+- Proc Alerts: Proc alerts move like real flame now: each flare whips out in a spray of sparks, flickers, sheds embers and burns away. Every animation was redone, Strike is a new one, and each alert can turn its embers off
+- Action bars: Spell costs on your buttons: each spell's mana, rage or energy cost, turning red when you're short. Turn it on in the setup guide or under Action Bars > Text
+- Unit frames: Icon borders: set the border round each frame's buff and debuff icons on its own, its thickness, dispel type colors or one color, plain, accent, class or your own color on buffs, and the dispel glow (each frame's Auras tab)
+- Quests: The quest tracker can show its All / This zone filter as words under the title (Quests > Filter under the title, thanks Ángel)
+
+## Changed
+- Nameplates: New profiles put nameplates lower, right over heads instead of floating high above them. Your own profiles keep their height (Nameplates > Plates up / down, which now goes lower too)
+
+## Fixed
+- Mailbox: Auction house letters in the inbox show the item and whether it sold, expired or was won, and the days left no longer get cut off (thanks Jensry)
+- Group finder: Groups of up to ten (like Upper Blackrock Spire) show every member's name and class again when you hover or click them; bigger raids show how many of each class are in
+- Damage numbers: Picking Game default for damage numbers puts back how they fly, even when another addon had changed it
+- Quests: With a controller, Show on map in the quest log can be reached with the D-pad
+- Proc Alerts: Missile Barrage no longer lights up for Clearcasting when the Clearcasting alert is turned off
+- Bags: Clean up toward the end turns on with one click, stays on when you move your bags, and really packs your items into the last slots
+- Gold: Gold, bags and item counts leave out your characters on another ruleset, like an RP PvP character on a PvE one (log in on each character once so it's sorted)
+- Unit frames: With a portrait on, the health and power bars no longer run under it, so a nearly empty bar looks nearly empty and centered health text sits in the middle
+- Action bars: A spell cast through a macro lights up its button when it procs
+- Proc Alerts: Fingers of Frost lights up again whenever it procs, in a fight too
+- Unit frames: With a controller, joining a group or zoning no longer throws a 'secret boolean' error from the party and raid frames
+- Bags: No more error at login with Pawn and an addon like Caerdon Wardrobe on, and the upgrade search works with them
+- Unit frames: Add piece on a frame's texts can add other addons' texts too (thanks illepic)
+- Translations: Every missing Spanish text translated (thanks Ángel), and the newest settings in Simplified Chinese (thanks Levis)
+
+# DaylightUI 2.4.0
+
+Seven new bar animations, choose which part of a unit frame draws on top, bar ends that lean either way, and new speech bubbles.
+
+## New
+- Bar animations: Seven new bar animations: Daybreak, Pixel Sparks, Pixel Blaze, Pixel Arc, Slosh, Molten and Cinders
+- Info Panel: The experience and reputation bars can wear a bar animation too
+- Unit frames: Layers: choose which part of a unit frame draws on top, or Bring forward and Send back in unlock mode (thanks Blukraken)
+- Angled bars: Each end of an angled bar can be straight or lean either way, on every angled bar
+- Speech bubbles: A sleek new look with a cut corner and a colored line
+- Other addons: When another addon does a job Daylight UI does (Platynator, Baganator, Prat...), one box at login lets you pick which to keep
+- Proc Alerts: An animation speed slider for each alert
+- Test mode: An Auras tick hides the sample buffs and debuffs
+
+## Fixed
+- Proc Alerts: Infusion of Light, Redoubt, Vengeance, Nature's Grace and Unsealed Wrath light up, and Missile Barrage stays when Clearcasting procs
+- Proc Alerts: Every alert animation looks different and keeps moving, instead of Impact and Flash going still
+- Cooldown Manager: Buffs set to show only when missing stay hidden when another player's copy is on you
+- Cooldown Manager: Placed proc buffs show again, and the game's own icons no longer block clicks
+- Cooldown Manager: Bars in the /cdm layout editor look exactly like they do on screen, and a group's own gradient colors now show on its bars
+- Loot rolls: Loot roll cards no longer pile on top of each other when three or more items drop
+- Bags: Class reagents sort into Reagents, and no blue squares or gaps stay behind after selling
+- Chat: Whispers from the group finder or friends list type right away, and controller hints show once
+- Quests: Dragging a zone is smooth, the list lines up with the minimap's frame, and long objectives wrap in tooltips
+- Tooltips: Rich tooltips no longer hide TSM's vendor prices
+- Unit frames: Bar animations show your chosen bar texture, and the personal display comes back after an attack dismounts you
+- Party frames: Picking party members with the D-pad no longer shows an empty box
+- Nameplates: Big defensives no longer shows ordinary buffs like Blessing of Kings on enemy players
+- Little touches: No bright squares on the dimmed map, the map's quest count no longer hides under the search box, the friends window status row stays in place, no guild window error in dungeons, recent allies in class colors, cleaner portrait edges, and leader chat tags in Chinese and other non-Latin languages (thanks Levis)
+- Translations: The newest settings in Simplified Chinese (thanks Levis)
+
+# DaylightUI 2.3.0
+
+Proc Alerts light up around you when a proc is ready, quest zones in your own order, and the bags, bank, vendor and quest window do everything the game's own do.
+
+## New
+- Proc Alerts: A painted flare around your character when a proc like Clearcasting or Overpower is ready. If you already use Daylight UI, a welcome page shows you one to turn on
+- Quests: Drag zones in the quest tracker into your own order, or sort them A to Z
+- Tooltips: Design mode on the Tooltips page: arrange, group or hide a card's pieces, plus more card choices
+- Auction House: Alt-click a bag item to put it on the Sell tab
+- Mailbox: Space collects all your mail when the dialogue keys are on
+- Plugins: Other addons can follow your proc alerts and light flares of their own: daylightui.com/plugins
+
+## Changed
+- Action bars: Show empty buttons covers the action bars only: the game always hid the pet bar's empty slots
+
+## Fixed
+- Bags and bank: Everything the game's own bag and bank do: pick up gold, bag filters, currencies, account bank, controller buttons
+- Vendor: Dropping an item from your bags on the vendor sells it instead of buying something
+- Vendor and trainer: Everything the game's own windows do: compares without Shift, repair one item, guild repair, next spell picked
+- Quests: The talk window shows every reward and detail the game's quest window does, compared with your gear
+- Quests: Questie icons no longer flicker on hover, and its Hide untracked option stays off
+- Windows: Escape closes Daylight UI's small windows and dropdowns in a fight too, like the game's own
+- Chat: Whisper buttons in the friends and group finder windows work without chat errors; Battle.net whispers follow a tab's Whispers switch
+- Professions: Shift compares a recipe's item with your gear again, and the rogue poison perk works
+- Nameplates: Big defensives show on enemy players in PvP, and friendly name nudges work on plates without a health bar
+- Cooldown Manager: No more another character's spells when two of yours share a first name
+- Unit frames: The power number stays hidden under a cast bar, and a moved cast bar stays on top of a faded frame
+- Setup guide: A full list of Edit Mode layouts no longer stops the setup guide at every login
+- Minimap: The clock opens the alarm and stopwatch again, and quest areas fade away with the minimap
+- Guild: Clicking a name in the guild roster opens their details again
+- Auction House: No more stutter when hovering items, while search results come in, or during a full scan
+- Group finder: Your new listing shows on Find a group right away, without pressing Refresh
+- General: Little touches: Nighthaven flight timer, steady item compares, full camera distance, clean portrait rings, link X on the card (thanks Ángel)
+- Translations: The newest settings in Simplified Chinese (thanks Levis)
+
+# DaylightUI 2.2.7
+
+Overpower lights up after a dodge in any stance, cast bars for mob channels, and item tooltips show every line again.
+
+## New
+- Cooldown Manager: Overpower now lights up and plays its sound after your target dodges in any stance, so you know when to switch to Battle Stance for it
+
+## Fixed
+- Cast bars: A mob's channeled spell now shows a cast bar on the target frame and its nameplate, so you can see it in time to kick it
+- Threat meter: A Threat window set to show only in combat comes back every fight, instead of only the first one after a reload
+- Auction House: A full scan finishes again instead of loading items over and over without end
+- Options: No more red options error in chat at login about the zone title duration or the Auction House undercut; both sliders now show seconds and copper
+- Character: If you use the game's own character window, hovering and clicking your gear slots works again right after logging in
+- Tooltips: Item tooltips show everything again: a level or profession requirement, the last stat, a bag's slots, what food restores and a weapon's Chance on hit effect are back, and long item names wrap instead of ending in "..."
+- Tooltips: A mob's or player's level on the tooltip shows how hard they are for you again (gray, green, yellow, orange, red), not hostile red
+- General: No more "Daylight UI updated its layout, reload?" box after taking a zeppelin, a boat or entering a dungeon
+- Cooldown Manager: The Form or stance switches now show on buffs too, so a buff left hidden in Stealth or out of it (like Evasion or Sprint) can be shown again
+- Unit Frames: The gold dragon around an elite's portrait no longer sits a pixel wider on one side at some portrait sizes
+- Quests: The zones in the quest tracker and quest log no longer swap places when you open a quest on the map
+
+# DaylightUI 2.2.6
+
+See who each enemy is attacking on its nameplate, sort quests by level, and a Feed Pet button for hunters.
+
+## New
+- Nameplates: Nameplates can show who each enemy is attacking, with its own color, size and font (Nameplates > Health & Names)
+- Quests: The quest tracker can sort quests by level across zones and keep your zone on top
+- Bags: Hunters get a Feed Pet button in the bag
+- Unit frames: The swing timer and your cast bar can fade like your frames
+- Unit frames: The power bar can be as tall as the health bar
+- Unlock mode: Move the level-up and reputation banners, the welcome message and the AFK screen
+- Tooltips: Short item stats now shorten food, drink, potions and bandages too
+- Cooldown Manager: A Cooldown Manager button in the Escape menu, and glow colors can go back to your accent
+
+## Changed
+- Unit frames: Removed the target frame's "Show with a target" fade choice, since the frame only appears when you have a target anyway
+
+## Fixed
+- Unit frames: Cast bars on a fading frame no longer flash fully visible or slip behind it
+- Unit frames: A portrait moved away from its frame takes clicks again
+- Chat: A name's menu in the chat no longer has Guild Invite blocked now and then
+- Performance: Less stutter when a crowd of nameplates appears, and far less work in the chat
+- Action bars: Fading everything on a flight path fades the Request Stop button too
+- Tooltips: A recipe's tooltip shows the recipe's own sell price again
+- Auction House: A full scan prices everything, instead of skipping thousands of items
+- Translations: The newest settings in Simplified Chinese (thanks Levis) and Spanish (thanks Ángel)
+- Little touches: Even portrait rings, and /dui platefix says when nameplates are off in the game's options
+
+# DaylightUI 2.2.5
+
+A frameless round minimap, a language picker, new zone title and micro menu looks, and spell colors for your cast bar.
+
+## New
+- Info panel: A frameless round minimap, and a damage meter that can slide out below or above it
+- Nameplates: The execute range can glow and spark once an enemy is low, with new fills
+- Cast bars: Give each of your spells its own cast bar color (Cast Bars > Spell colors)
+- Zone title: The zone title has its own options page: what shows, colors, font, size and flourishes
+- Micro menu: New micro menu looks: a color per icon, size, spacing and a line under open windows
+- Quests: The quest tracker can fold to your priority quest during a fight
+- Professions: Drag the profession tabs into your own order, saved per character
+- General: Pick the language of Daylight UI's own text, apart from the game's (options Home page)
+- AddOns list: Daylight UI and its plugins get their own headings in the game's AddOns list
+
+## Fixed
+- Auction House: Greens with a random bonus like "of the Monkey" show their auction price again
+- Loot rolls: When two of the same item drop, rolling on one no longer closes the other
+- Cooldown Manager: No gap for buffs hidden in the game's settings, bar times back on the right, and a preview that shows every change
+- Unit frames: Buffs and debuffs over a frame sit side by side, instead of debuffs floating high above
+- Unit frames: Cast bars no longer fill behind their spell icon, and Aimed Shot's mana cost stays shaded all cast
+- Unit frames: DoTs over 1,000 damage show their whole damage left, and Viper Sting no longer counts as damage
+- Nameplates: A friend at full health no longer leaves an empty target outline or focus mark
+- Character: In the game's own character window, your gear slots sit over your model again
+- Bags: Quest items you can also wear, like the Monogrammed Sash, start their quest instead of going on
+- Profiles: Shared profiles bring along where your bags, bank and Bank and alts windows sit
+- Little touches: Quicker price typing in the Auction House, no second cast bar in the profession window, no marble in the trade window, and the No enchant line starts off (its own switch in Inspect)
+
+# DaylightUI 2.2.4
+
+Cooldown Manager groups that follow your frames, friendly plates that wait for a fight, and centered party and raid frames.
+
+## New
+- Cooldown Manager: A group can attach to another frame, like your cast bar or raid frames, and follow it
+- Nameplates: Friendly health bars can wait for a fight or for someone to get hurt, with just names otherwise
+- Nameplates: Your group's totem badges can change size and shape, or show the totem's icon or element
+- Party and raid: Frames can grow from the middle, so a group that isn't full stays centered
+- Unit frames: Portraits for the target of target, focus target and pet frames, off until you pick one
+- Unit frames: The mana regen sweep can keep ticking with each regen tick until your mana is full
+- Character: Enchants stand out, and gear that could take one but has none can say so (Character and Inspect options)
+- Controller: The controller's action bars can fade like your other bars, and you can split a stack in your bags
+- Fishing: An option to hide the bobber's tooltip so nothing covers the bobber
+- Plugins: Other addons can tell when your Cooldown Manager spells are ready, usable or have their buff up
+
+## Fixed
+- Unit frames: Buffs, debuffs and cast bars dim and fade with their frame, like out-of-range targets
+- Profiles: No more question at every login to switch to the profile you already use
+- Professions: Clicking someone's profession in chat opens their recipes every time
+- Controller: Placing a character macro on your action bars with a controller works again
+- Tooltip: Other addons' lines no longer pile up over item tooltips on loot and roll windows
+- Tooltip: A hunter pet's attack speed shows in seconds, not gold, and Volley is tagged Arcane
+- Errors: No more errors opening your bags on a French client, or from the DoT shade in dungeons
+- Languages: More Simplified Chinese thanks to Levis
+- Little touches: Arrows no longer cover your ranged weapon's name, the bank stays put in unlock mode, the threat tab stays by its window, and moved portraits stay on top
+
+# DaylightUI 2.2.3
+
+ItemTree advice in your bags, profiles that fit your screen, sharper DoT shades and calmer tooltips.
+
+## New
+- Bags: With ItemTree installed, your bags show its keep, sell and use advice
+- Loot rolls: Your roll card folds after you pick while others roll. Click or hover it to see who rolled what
+- Profiles: Import a profile into the one you use, taking only the parts you like, such as someone's frames
+
+## Changed
+- Profiles: A profile made on another screen, ultrawide, 16:10 or a higher resolution, now fits yours
+- Tooltip: Elites and rares stand out with a gold or silver glow and a + or R after their level, and party names under a mob's quests wear class colors
+- Little touches: Sell prices labeled Vendor, no health caption on player tooltips, and the Auction House gold sits by its header
+
+## Fixed
+- Professions: No more long dark bar across the screen after switching to the game's profession window
+- Inspect: Gear slots no longer run into each other and item names aren't cut off
+- Auction House: Hovering the item you're selling shows its tooltip
+- DoT shade: No longer runs short: it counts your spell and attack power and every tick
+- DoT shade: Shows on dungeon nameplates, skips bleed-immune mobs, and keeps Rip and Rupture when an attack misses
+- Mailbox: Nothing cut off in longer languages, and lists follow when you resize the window
+- Tooltip: Questie's drop chances show again on mobs for quests the game already lists
+- Tooltips: Pressing Shift while you already hover an item shows the comparison, on loot rolls, vendors, mail, the Auction House, professions and more
+- Quests: Dungeon quest rewards and experience show in the quest log right away, without a /reload
+- Languages: Better Simplified Chinese thanks to Levis, and every missing Spanish text translated thanks to Ángel
+
+# DaylightUI 2.2.2
+
+Channel ticks on your cast bar, an equipment set data text and Disenchant that stays on in your bags. Plus fixes for vanishing nameplates.
+
+## New
+- Cast bars: Your cast bar can mark each tick of a channel like Drain Life or Mind Flay, so you don't cut one short
+- Combo points: Combo points can stand on their own anywhere on your screen
+- Buffs: Buffs and debuffs can be ordered longest first
+- Data texts: An equipment set data text: see which set you wear and switch sets from it
+- Bags: Disenchant can stay on in your bags, so a pile of greens is one click each
+- Loot rolls: The game's roll popups can now skip Daylight UI style and look the way the game draws them
+
+## Fixed
+- Nameplates: Nameplates and speech bubbles no longer vanish after dragging a spell or a chat tab, and /dui platefix brings them back if they ever do
+- Nameplates: With names off, guild names and NPC jobs go too, instead of floating over the bar
+- Auction House: Buying an item picks its cheapest auction, not sometimes the most expensive one
+- Auction House: Gear with a random bonus like "of the Defender" no longer shows the auction price of the same item with a different bonus
+- DoT damage: The damage left on your DoTs no longer shrinks to almost nothing as you level, and now works on Spanish, Portuguese, German, Russian, Chinese and Korean clients
+- Tooltips: Rich tooltips no longer flicker, and sit right with price addons, upgrade arrows and every UI scale
+- NPC window: With Immersion on, talking to an NPC opens only Immersion. Vendors and trainers still open in the NPC window
+- Bags: Items from the mail or a trade no longer turn invisible, and you can choose again which bags Clean Up skips
+- Loot rolls: A loot roll no longer stays stuck on screen after you leave the group
+- Cooldown Manager: Cooldown bars no longer empty and refill with every wand shot
+- Controller: Oils, armor kits and enchants work with a controller, and opening a clam hands the controller back to your bag
+- Little touches: A soft red Attack button glow, a tidy Beast Training window, no colored patch where a faded XP bar was, and deleted characters gone from every list
+
+# DaylightUI 2.2.1
+
+Poisons, oils and weapon imbues in the Cooldown Manager, a UI that fades away on flight paths, and a big batch of fixes.
+
+## New
+- Cooldown Manager: Poisons, sharpening stones, oils and shaman weapon imbues can go in your Cooldown Manager, glowing when they wear off
+- Fade: The whole UI can fade away while you fly on a flight path. General > Fade
+- Leader tools: A slim, smaller leader tools card, switched with the arrow in its corner
+- Quests: Short quest tags: dungeon, elite and raid tags as one letter, leaving long titles more room
+- NPC window: Dungeon, elite, raid and PvP quests wear their tag in an NPC's quest list too
+- Auction House: Works with a controller: scroll lists, change prices, and buy or post from the pad
+- Unit frames: The name tab above your frames can be dark, your class color, your accent or any color
+- Info panel: The data texts under the minimap can have their own fade and opacity
+
+## Fixed
+- Loot rolls: Loot roll cards no longer get stuck with a huge timer after a reload, and long names fit in every language
+- Tooltips: Rich tooltips show other addons' prices as coins again, wrap their long lines and hide their stray boxes
+- Nameplates: Missing health opacity stays where you set it, and an NPC that turns hostile gets its nameplate
+- Nameplates: Nameplates go back to the right size after a fight, and /dui platefix can no longer leave them off
+- Raid frames: Raid frames show where test mode put them, and line up cleanly when a raid grows to 40
+- Unit frames: Druids see their mana in bear and cat form, instead of a full rage or energy bar
+- Quests: A quest's tag no longer sits squashed against its title in a narrow tracker
+- Auction House: Waylaid Crate tooltips price materials you don't carry too, after one full scan
+- Professions: The SkillUp link opens the game's profession window on screen again, not out of sight
+- Skins: Opening the Auction House or the macro window no longer shows a Lua error now and then
+- Info panel: The data texts no longer jiggle side to side as your framerate or coordinates change
+- Little touches: Raid marker icons show in the marker menu again, portrait level tags stay slanted over a cast bar, and the setup guide's tag shows in full
+
+# DaylightUI 2.2
+
+A smarter bag search, profiles you can share in parts, and tidier Rich tooltips. Plus hidden names and solo threat colors on nameplates.
+
+## New
+- Profiles: Shared profiles can leave parts out, and imports list only the parts that really changed
+- Bags: The bag search knows the game's item types and slots, like herb, cloth or trinket
+- Bags: New items can show in their own group as well as Recent, and the keyring gets its own group
+- Bags: Items you mark as junk get the gold coin, and Clean Up puts them with your gray junk
+- Nameplates: Names can be hidden on enemy or friendly plates, and threat colors can work solo
+- Tooltips: A creature's health bar can sit at the bottom, quest bars can be turned off, and durability turns amber then red as it wears
+- Unit frames: The level can sit under the portrait, and the power number fades while a cast bar covers it
+- Character: Each spell school your gear boosts, like Shadow or Fire, gets its own spell power row
+- Info panel: Data text numbers can be white, your class color or any color you pick
+- Tooltips: Recipe tooltips list each reagent with its icon and count, and show what the recipe costs to make
+- Flight timer: Point at a stop on the route to see its name
+- General: Two easy-to-read fonts for small text: Inter and Atkinson Hyperlegible, thanks to Ángel
+
+## Changed
+- Auction House: Sell puts your price at the cheapest one up instead of a copper under, so prices stop creeping down
+- Professions: Recipe profit counts everything one craft makes, at today's Auction House price when it was seen today
+- Tooltips: Rich tooltips give other addons' lines their own headings, show the full card in fights, and put a player's level beside their name
+- General: The UI scale slider takes exact numbers and snaps to the sharpest size for your screen
+- Loot: The loot rolls switch works like every other switch again: on is Daylight UI's roll window, off the game's popups
+- Languages: Better Simplified Chinese thanks to Levis, and Spanish fixes thanks to Ángel
+
+## Fixed
+- Bags: Bag group strings from newer Baganator versions import, with their categories, and their groups fill up instead of sitting empty
+- Chat: After you send a whisper from its conversation window, your keys go back to your spells
+- Cooldown Manager: Weakened Soul shows its time left, and buffs already up no longer slide in again after a fight
+- Nameplates: The execute band on enemy health bars ends right at the health you picked, not a few percent higher
+- Nameplates: Small nameplates always keep some health showing instead of turning all border, and no longer rebuild when another addon adds textures or fonts
+- Nameplates: A nameplate no longer stays empty when its name or health wasn't readable yet
+- Speech bubbles: Speech bubbles no longer lose their words when their size can't be read
+- Quests: Wanted Posters and other things that give quests list them in their tooltip again, with Questie on
+- Social: A Battle.net friend playing on two accounts at once shows both characters
+- Auction House: Arrows and other ammo can be bought and priced again
+- Character: With a controller, weapon scrolls, enchants and repairs go onto the gear slot you pick
+- Spellbook: The Daylight UI button on the game's spellbook shows in full and can be clicked again
+- Loot: The loot window keeps the size you gave it instead of growing back each time it opens
+- Tooltips: Tooltips have their thin border back when the window border is set thicker
+- Little touches: Icon buttons name themselves sooner, borders stay even at the corners, and the auto attack flash fits every button
+
+# DaylightUI 2.1.3
+
+A much fuller Auction House: bids, smarter selling and a quicker feel. Plus Cooldown Manager layouts you can share, and a land-early button on the flight timer.
+
+## New
+- Auction House: Sell remembers how many you last posted, can undercut by a percent and warns before you post far too cheap. Pin or hide items, search My auctions, and set a max price on Buy
+- Auction House: Waylaid Crate tooltips show what each bundle costs and the cheapest way to fill the crate
+- Cooldown Manager: Share your whole Cooldown Manager layout with friends: Export and Import in the layout editor
+- Flight timer: A button on the flight timer lands you at the next stop
+- Tooltips: A weapon's damage per second stands out in big letters on Rich tooltips
+
+## Changed
+- Auction House: Faster and smoother: prices show as the first page comes in, buttons wait a moment instead of refusing your click, and My auctions updates when something sells
+- Professions: Each recipe in the profession list shows its profit
+- Chat: "You gain 45 experience" lines from kills stay in the Loot tab instead of filling General
+
+## Fixed
+- Auction House: Bid on gear again, follow your bids on a Bids list, and give gear a starting bid when selling, like the game's own window
+- Auction House: Searching works like the game's window again: a filter for each quality, recipes by the skill they need, and your favorites
+- Auction House: Buying stops if the price jumps after you click, and canceling an auction that costs gold asks first
+- Auction House: Typing in the search box no longer makes the game stutter
+- Tooltips: TSM prices with a percent in front of them show coins again instead of "s" and "c"
+- Loot: A loot roll card shows everyone in the group right away, not only once someone has picked
+- Controller: Logging in with the controller UI on no longer swaps your Edit Mode layout and asks you to reload
+- Little touches: The chat bubble size slider no longer sticks while you drag it, and a gear slot's repair line in the character window no longer gets cut off
+
+# DaylightUI 2.1.2
+
+Your profiles and Cooldown Manager layouts are back. Blizzard quietly changed how the game reports realms, to stop layer hopping, and that unhooked characters from their profiles. Nothing was lost.
+
+## New
+- Professions: The profession window shows what a recipe's materials cost, what it sells for and your profit, from the prices you've seen at the Auction House and at vendors. The Profit button over the list puts the best earners first
+- Profiles: Importing a shared profile lets you pick which parts to take, like only someone's nameplates or unit frames. Everything you switch off stays as yours. On an ultrawide or other screen shape than the one it was made on, its frames are brought in to the same places instead of spreading to your screen's edges
+- Bars: Health, power, cast and swing bars, combo points, nameplates, the experience bar, meters, tooltips, quest bars and Cooldown Manager bars can each wear a gradient of two to five colors you pick, like the custom gradient accent. Pick Custom gradient in a bar's color menu
+- Loot: Prefer the game's own roll popups? A new switch brings them back in Daylight UI style, with how many players picked Need, Greed and Pass on each button
+- Look: Every window and panel has a Use Daylight UI global style switch. Turn it off to give that one its own border, corners, shadow and background
+- Setup guide: A new setup guide: pick a ready-made setup and play, or let it walk you through your own, one choice at a time. /dui install to see it
+
+## Changed
+- Cooldown Manager: The talent set button at the top of the layout editor opens a list of your layouts, so you can pick which one each talent set uses right there
+
+## Fixed
+- Profiles: Profiles and Cooldown Manager layouts looked reset after Blizzard quietly changed how realms are reported. Every character is back on its own profile at next login, with nothing lost
+- Fading: Faded unit frames, party and raid frames, out-of-range players and bars fade as one smooth picture again, with no bar showing through its frame
+- Loot: Scrolling the loot log no longer leaves the silver and copper coins of money lines hanging behind until it stops
+- Cooldown Manager: With the game's Tracked Buffs row set to show only in combat, a buff's Hide, glow and sound options went missing from its card and did nothing out of combat. They are back and work in and out of a fight
+- Cooldown Manager: Sap, Touch of Weakness and other buffs and debuffs learned at a higher rank now show their time. Before, Sap never showed and Touch of Weakness always looked missing
+- Controller: Clicking, selling or using an item in the bags no longer makes the game block the controller with a "DaylightUI_Bags has been blocked" message until a reload
+- Info panel: Changing the minimap's size or the data texts no longer asks for a reload each time when the game's quest tracker sits under the info panel
+- Professions: Enchanting a piece of gear no longer gets stuck on "Making 2 of ...". Gear takes one enchant per click, so the amount box and Enchant all only show for things that stack
+- Auction House: Searching a name with a category picked stays in that category, and buying stackable goods starts at 1, like the game's own window
+- Tooltip: Quest items no longer say Quest and Quest Item twice over in their tooltip
+
+# DaylightUI 2.1.1
+
+Game windows that follow the Daylight UI scale, and a big batch of fixes for bags, tooltips, the Cooldown Manager and more.
+
+## New
+- Unit frames: Health text can sit at either end of the health bar or right in the middle, like the power text
+
+## Changed
+- Skins: The game's windows, like the trade window, now shrink or grow with the Daylight UI scale
+- Nameplates: The class icon by a friendly player's name grows and shrinks with the name
+
+## Fixed
+- Nameplates: With friendly nameplates off, mailboxes and herbs no longer show a name, and the PvP crest no longer shows on players of your own faction
+- Action bars: Druids: your main bar keeps your Cat Form buttons while you prowl again. Want a separate Prowl bar? Turn it on in Action Bar 1's options
+- Loot: The loot log set to show only when something changes no longer pops up in every fight. It comes back when you loot something
+- Bags: Items in the bags' Shelf view no longer vanish, or hide from the search, after you sell a stack and buy it back or loot more of it
+- Action bars: Shamans no longer get a flood of errors from the totem bar's summon and recall buttons in fights
+- Bags: Clean Up with items kept in their slot no longer packs everything else at the bottom, and the "Clean up toward the end" switch works the right way round
+- Bags: Item tooltips show how many you have in your bank, even with only one character
+- Tooltip: The small tooltip in fights shows the enemy's name again, and creature tooltips in dungeons show your quest progress
+- Tooltip: Armor and weapons your class can't use show their type (Leather, Mail, Plate...) in red, so you see it at a glance
+- Cooldown Manager: The paladin Aura and Blessing pieces count whichever aura or Blessing you have up, and Touch of Weakness shows as missing once it's used up
+- Cooldown Manager: A Forbearance bar or icon added by its ID shows again while you have it
+- Cooldown Manager: Buffs no longer slide in again when your spells change
+- Buffs: Your buffs and debuffs no longer bounce in again after the game refreshes them
+- Auction House: After switching to the game's own Auction House window, everything in it can be clicked again
+- Auction House: Item tooltips no longer show the auction price twice. The usual price line is off now, and can be turned back on in the options
+- Chat: Pets eating and other combat log lines no longer show up in the chat box
+- Controller: Using items from the bags works with a controller, and at a mailbox, vendor or trade window the item goes there instead
+- Options: Switches like Use my layout show their new spot as soon as you click them
+- Languages: More Simplified Chinese thanks to Levis, and the texts added in 2.0 in Spanish thanks to Ángel
+
+# DaylightUI 2.1
+
+Better tooltips, an Auction House scan that no longer gets stuck, battleground flags out from under the minimap, and lots of small fixes.
+
+## New
+- Tooltip: Rich tooltip cards can leave out the creature's face and the player's class icon
+
+## Fixed
+- Tooltip: Spells on cooldown still show what they do, and recipes show both the recipe's binding and the item's
+- Tooltip: Long tags and titles wrap instead of running off the edge, and weapon compares say which hand each of yours is in
+- Auction House: A full scan no longer gets stuck on "Asking the Auction House". It stops and says so, and you can scan again
+- Auction House: Shift-clicking an item in your bags or a profession searches for it on Buy
+- Auction House: On Sell, what you get no longer covers its own label when it's worth a gold or more
+- Info panel: Battleground capture bars, like Arathi Basin's flags, no longer hide under the minimap and can be moved in unlock mode
+- Buffs: Buffs and debuffs next to the minimap can be dragged in unlock mode
+- Chat: A tab with Tradeskills on shows only your own crafting, not everyone's nearby
+- Quests: Zone names in the quest tracker no longer pile on top of each other right after logging in
+- Professions: The Herbalism and Fishing tabs open Gardening and Bait and Tackle again
+- Action bars: A hidden micro menu no longer pops up on a vehicle's action bar
+- Unit frames: The combat glow on square portraits is as soft as on round ones, and a rare error after two quick interrupts is gone
+- Character: Hovering Spell Damage lists every school again, Shadow included
+- Social: Appearing offline shows as "Appearing offline" at the top of the social window instead of "Available"
+
+# DaylightUI 2.0.1
+
+Chat stops filling up with everyone's crafting, plus a few quick fixes.
+
+## Changed
+- Chat: Chat no longer fills up with everyone's crafting in cities, tabs you renamed or changed included. Switch Tradeskills on for a tab to see it
+
+## Fixed
+- Auction House: The Lvl column on Buy shows the level you need to use an item, not its item level
+- Loot: Winning a roll no longer shows a second "You received" box on top of the loot roll
+- Cooldown Manager: Buff bars no longer throw errors, and a shield someone else gives you fills its bar right
+- Chat: Chat lines you switched off in the game's chat settings no longer show up anyway
+
+# DaylightUI 2.0
+
+Portraits set right into their frames, rich tooltip cards, a brand new Auction House, group loot rolls, and a big batch of fixes.
+
+## New
+- Unit frames: A slick new portrait look: portraits sit right inside their frame, with one border flowing around both. You're asked once which look you want, and each frame's Portrait tab switches it any time
+- Tooltip: Rich tooltips: items, spells, players, creatures, herbs and ore each get their own card, and a small pill in fights (Tooltips, Style)
+- Tooltip: Tooltips can have their own border, background, and title and small text sizes and fonts, or follow the rest of Daylight UI (Tooltips, Look)
+- Auction House: A brand new Auction House in Daylight UI style: Buy, Sell and My auctions, cheapest deals first, your sell price filled in, and outbid auctions on top. Buy a whole stack in two clicks, with a check before you pay way over the usual price
+- Auction House: Every item tooltip shows its auction price: the last one seen, the usual one, and how long ago. Hold Shift to price the whole stack
+- Loot: Loot rolls in Daylight UI style that show who picked Need, Greed or Pass, everyone's roll and who won. Several drops stack small, and two of the same item are marked
+- Welcome: A welcome to 2.0 that shows what's new and lets you pick the new looks. /dui welcome opens it again
+- Nameplates: Friendly players can show their class icon by their name, the power bar can show mana, rage or energy, and long names can shorten to initials
+- Unit frames: Cast, power and swing bars can angle each end their own way, with their own slant
+- Unlock mode: Lock a frame in place so it can't be moved by accident, and reach a frame hidden under another from its editor
+- Professions: Click a material you can make yourself, like Bolt of Silk Cloth, to jump to its recipe
+
+## Changed
+- Character: The character window, its item icons and stat rows are bigger and easier to read
+- Unit frames: The focus cast bar hangs under its frame and slides out
+- Tooltip: Tooltips fade out softly, and NPC quest lists mark dungeon and elite quests with a short D or E
+- Chat: Hovering an item link in chat shows just that item. Hold Shift to compare it with your gear, or turn the compare back on in Chat options
+- Cooldown Manager: Unlock mode's bar has a Cooldown Manager button that opens the cooldown layout editor
+- NPC window: Quest pages show the quest's level next to its name
+
+## Fixed
+- Cooldown Manager: Rebuilt underneath for fewer missing spells and buffs shown wrong
+- Action bars: Bars that switch page while you hold Shift can be rearranged by dragging with your spellbook open, and a prowling druid's main bar switches to its Prowl page again
+- Bags: Quest items that are also food, like Kravel's Crate, go under Quest items, and your bag no longer stays dimmed after you hover the bag row
+- Chat: Speech bubbles keep the game's size at a small UI scale and show again after a dungeon, item links no longer cut lines short with Prat, and kill experience shows in the chat tabs
+- Minimap: The minimap no longer stays blank after the screen is dimmed and comes back
+- Damage meter: No more Lua errors from the meter's top line in a fight when the group's total is shown
+- Threat meter: The threat meter keeps updating in dungeons instead of stopping until a reload, and the tank's bar at 100% fills all the way
+- Info panel: With the game's controller mode on, clicking the gold, bags, gear or friends text no longer leaves "action blocked" errors
+- NPC window: No more "action blocked" error from the Back button on quest pages: the game doesn't allow it, so the button is gone
+- Legacy: Clicking a Legacy challenge's popup or tracked challenge no longer shows a Lua error, and opens on that challenge
+- Group finder: Listings no longer show more open spots than the dungeon holds, and inviting someone as a tank or healer no longer turns you into Damage
+- Professions: Recipes with a cooldown, like Mooncloth, show when you can make them again, and the Abilities row always fits the open profession's spells
+- Quests: Ready quests kept at the bottom of the tracker no longer jump back into their zones during a fight
+- Nameplates: Quest marks show on mobs you still need inside dungeons too
+- Party and raid frames: No more Lua errors after someone leaves the party or raid, and the group leader card no longer hides behind party frames
+- Tooltip: Tooltip borders are as thick as every other frame's instead of thinner
+- Fonts: A font from a shared media addon now reaches every text after you log in
+- World map: With OpenMap, the map fades in on its first open after a reload instead of jumping in
+- Translations: The missing Spanish texts are translated
+
+# DaylightUI 1.9.6
+
+Full quest details on hover, a flight timer that floats over the world, totem pieces for shamans, and a big batch of fixes.
+
+## New
+- Quests: Hover a quest in the tracker to see its full details, story and rewards (Quest tooltip detail)
+- NPC window: A Back button on quests picked from an NPC's list
+- Chat: Winning several of an item at the auction house shows what each one cost
+- Cooldown Manager: Shamans can add one piece per totem element, showing the totem that's down and its time
+- Action bars: Pick the micro menu's icon color, and show every bag slot on the bag bar
+- Buffs: Buffs and debuffs beside the minimap can be moved up or down (Buffs, Bar)
+
+## Changed
+- Flight timer: The flight timer floats over the world with your route, knows every flight's time from your first trip, and welcomes you where you land
+- Info panel: The experience bar has its own options page, border and shadow
+- Group finder: The role filters say what they show, and row tooltips stay on screen
+- Chat: New profiles start with short chat tags in your own language
+
+## Fixed
+- General: The thin text outline is thin again: 1.9.5 drew every outline much heavier
+- General: Opening a game window during a fight no longer causes an "action blocked" error
+- Nameplates: Nameplates and speech bubbles come back after loading screens, flights and cinematics, and totems show their picture right away
+- Cooldown Manager: Totem pieces, Slice and Dice, and gaps in bar stacks and 2x2 grids work right again
+- Action bars: Grouped spells like Summon Demon open their list again, and a hidden micro menu stays hidden on flights
+- Spellbook: The talents key works with the world map open, and no more floods of spellbook errors in fights
+- Character: Picking a title works again, reputation numbers show when you hover a faction, and controller tooltips show
+- Chat: Chat Style stays on what you picked, and replying to a whisper in a battleground no longer errors
+- Unit frames: Name tabs set to Fit the name fit again, and round corners no longer cover the bars' ends
+- World map: Quest rings show in fights, quest area outlines fade with the map, and the D-pad works with the map open
+- General: Smaller fixes: the mailbox's Send button, barber shop menus, bank piles, the cursor ring's cooldown, the experience bar's width, class colors in the info panel, controller focus glow colors
+
 # DaylightUI 1.9.5
 
 A scrollable loot log, crisper outlined text, and a batch of fixes.

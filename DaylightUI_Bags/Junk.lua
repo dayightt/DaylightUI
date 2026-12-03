@@ -23,16 +23,22 @@ end
 Junk.PriceOf = priceOf
 
 -- Every junk slot that sells for something: { bag, slot, value }.
+-- A bag the game's Sell Junk is told to leave alone (its bag menu's "Ignore"
+-- Sell Junk, saved by the game). The game's sale skips it, so Daylight UI's
+-- own sales do too, and so does the NPC window's Sell junk count (the core's
+-- DUI.JunkSkipsBag).
+function Junk.BagSkipped(bag) return DUI.JunkSkipsBag(bag) end
+
 function Junk.Items()
     local out = {}
     for _, s in ipairs(ns.Bags.Slots()) do
-        if s.section ~= "keyring" then
+        if s.section ~= "keyring" and not Junk.BagSkipped(s.bag) then
             local slot = s.button:GetID()
             local info = ns.Items.InfoAt(s.bag, slot)
             if info and not info.hasNoValue then
                 local f = ns.Categories.Facts(s.bag, slot, info)
                 f.recent = false        -- freshly looted junk is still junk
-                if not f.locked and ns.Categories.Assign(f, s.section) == "junk" then
+                if not f.locked and ns.Categories.Assign(f, s.section) == "junk" and not ns.ItemTree.Keeps(info, s.bag) then
                     local price = priceOf(info)
                     if price > 0 then
                         out[#out + 1] = { bag = s.bag, slot = slot, value = price * (info.stackCount or 1),
@@ -50,11 +56,11 @@ end
 function Junk.Grays()
     local out, kept = {}, false
     for _, s in ipairs(ns.Bags.Slots()) do
-        if s.section ~= "keyring" then
+        if s.section ~= "keyring" and not Junk.BagSkipped(s.bag) then
             local slot = s.button:GetID()
             local info = ns.Items.InfoAt(s.bag, slot)
             if info and info.quality == 0 and not info.hasNoValue then
-                if ns.Categories.Guarded(s.bag, slot, info) then kept = true
+                if ns.Categories.Guarded(s.bag, slot, info) or ns.ItemTree.Keeps(info, s.bag) then kept = true
                 else
                     out[#out + 1] = { bag = s.bag, slot = slot, link = info.hyperlink,
                                       value = priceOf(info) * (info.stackCount or 1) }
@@ -74,7 +80,8 @@ function Junk.Cheapest()
         local btn = s.button
         if s.section ~= "keyring" and btn:IsShown() then
             local info = ns.Items.InfoAt(s.bag, btn:GetID())
-            if info and info.quality == 0 and not info.hasNoValue and not ns.Categories.Guarded(s.bag, btn:GetID(), info) then
+            if info and info.quality == 0 and not info.hasNoValue and not ns.Categories.Guarded(s.bag, btn:GetID(), info)
+                and not ns.ItemTree.Keeps(info, s.bag) then
                 local value = priceOf(info) * (btn.dluiCount or info.stackCount or 1)
                 if value > 0 and (not best or value < best.value) then
                     best = { button = btn, value = value }
@@ -226,7 +233,7 @@ function Junk.Sell(list, say, done)
         -- Is the same item still there (not moved or locked since)?
         local ok, info = pcall(C_Container.GetContainerItemInfo, item.bag, item.slot)
         if ok and info and not info.isLocked and info.hyperlink == item.link then
-            pcall(C_Container.UseContainerItem, item.bag, item.slot)
+            DUI.SafeCall(C_Container.UseContainerItem, item.bag, item.slot)
             sold[#sold + 1] = item
             total = total + item.value
         end
@@ -250,6 +257,14 @@ function Junk.OnVendor()
     if ns.Setting("sellJunk") ~= true then return end
     if InCombatLockdown and InCombatLockdown() then return end
     Junk.Sell(Junk.Items())
+end
+
+-- Walking away from a vendor: the spots the open bag kept for sold items close
+-- up. Right-click sales, and sales Daylight UI didn't start (the game's own
+-- vendor button, another vendor addon), hold them only while the vendor is open.
+function Junk.Fold()
+    local f = ns.window
+    if f and f:IsShown() and f.stale and not f.sorting and ns.Window then ns.Window.EaseRelayout(f) end
 end
 
 -- For the NPC window's Sell junk button. True when a locked gray item means
@@ -281,6 +296,7 @@ Junk.TIP_ICON = "|A:bags-junkcoin:14:14|a "
 function Junk.TipText(itemID)
     if type(itemID) ~= "number" or isSecret(itemID) then return nil end
     if not ns.Categories.IsMarkedJunk(itemID) then return nil end
+    if ns.ItemTree.Keeps({ itemID = itemID }) then return Junk.TIP_ICON .. L["Junk, but ItemTree says to keep it, so it isn't sold"] end
     return Junk.TIP_ICON .. (ns.Setting("sellJunk") == true and L["Junk, sold at the next vendor"] or L["Junk"])
 end
 
@@ -312,13 +328,11 @@ function Junk.Register()
     if type(MerchantFrame_UpdateMerchantInfo) == "function" then
         hooksecurefunc("MerchantFrame_UpdateMerchantInfo", Junk.GameButton)
     end
-    local TDP, types = TooltipDataProcessor, Enum and Enum.TooltipDataType
-    if not tipHooked and type(TDP) == "table" and type(TDP.AddTooltipPostCall) == "function" and types and types.Item then
-        tipHooked = true
-        TDP.AddTooltipPostCall(types.Item, function(tip, data) DUI.SafeCall(Junk.OnTip, tip, data) end)
+    if not tipHooked then
+        tipHooked = DUI.Tips.OnFill("Item", function(tip, data) DUI.SafeCall(Junk.OnTip, tip, data) end)
     end
     DUI.RegisterEvent("MERCHANT_SHOW", function() Junk.OnVendor(); refreshButton() end)
-    DUI.RegisterEvent("MERCHANT_CLOSED", function() Junk.vendorOpen = false; refreshButton() end)
+    DUI.RegisterEvent("MERCHANT_CLOSED", function() Junk.vendorOpen = false; refreshButton(); Junk.Fold() end)
     -- Joining or leaving a raid switches which shard limit counts.
     DUI.RegisterEvent("GROUP_ROSTER_UPDATE", function()
         if ns.window and ns.Window and Junk.IsWarlock() then ns.Window.UpdateShards(ns.window) end

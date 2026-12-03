@@ -207,7 +207,7 @@ T.test("hygiene: the tests load every shipped file, in the .toc's order", functi
     local quests = QW.world({ quests = {} })
     stub.ForgetCompiled()
     local ok, err = pcall(stub.Load, { module = true, actionbars = true, buffs = true, skins = true, bags = true,
-        nameplates = true, tooltip = true, qol = true, chat = true, infopanel = true, quests = true,
+        nameplates = true, tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, quests = true,
         before = function() ABW.world(); quests() end })
     _G.loadfile = realLoadfile
     stub.ForgetCompiled()
@@ -263,7 +263,7 @@ local LOCALE_SINKS = {
     ":SetFormattedText%(%s*(\"[^\"]*\")",
     ":AddLine%(%s*%(?(\"[^\"]*\")",
     ":AddDoubleLine%(%s*%(?(\"[^\"]*\")",
-    "Tips%.%a+%(%s*%(?(\"[^\"]*\")",
+    "Tips%.[^O]%a*%(%s*%(?(\"[^\"]*\")", -- not Tips.OnFill("Item"): a data type
     "DUI%.Print%(%s*%(?(\"[^\"]*\")",
     "DaylightUI%.Print%(%s*%(?(\"[^\"]*\")",
     "W%.Button%([^,]+,%s*(\"[^\"]*\")",
@@ -409,6 +409,7 @@ local GRAY_OK = {
     ["Style.lua|NEUTRAL"] = "bar fill for no class/reaction; text falls back to INK.VALUE",
     ["Style.lua|locked"] = "uninterruptible cast bar fill",
     ["Character/Slots.lua|EMPTY_TINT"] = "an empty slot's icon tint, not text",
+    ["DaylightUI_Quests/Items.lua|WAITING"] = "a quest item's icon tint while its cooldown can't run, the game's own 0.4, not text",
     ["DaylightUI_ActionBars/CdmEffects.lua|no"] = "an icon that can't be cast: the game's own tint for it, not text",
     ["DaylightUI_UnitFrames/Defaults.lua|dead"] = "health bar fill",
     ["DaylightUI_UnitFrames/Defaults.lua|offline"] = "health bar fill",
@@ -540,7 +541,14 @@ local DAYLIGHT_OK = {
     ["Options/Registry.lua"] = "the options window's Home page (its shared profiles card, in the window's own gradient)",
     ["PatchNotesUI.lua"] = "shown in the options window's look",
     ["Donators.lua"] = "an options page, all in the Daylight gradient on purpose",
+    ["DaylightUI_Procs/Alerts.lua"] = "the starting pair of a proc's Two colors of my own, a saved default the player then changes",
     ["InstallerCards.lua"] = "the setup guide, in the options window's look",
+    ["InstallerUI.lua"] = "the setup guide's window, its border lit for a showpiece like the 2.0 welcome",
+    ["Welcome.lua"] = "the 2.0 welcome, in the setup guide's window and the options window's look",
+    ["InstallerSteps.lua"] = "the setup guide's opening and Finish page, in the options window's look",
+    ["InstallerDuel.lua"] = "the setup guide's question page, its columns along the Daylight sweep",
+    ["InstallerScreen.lua"] = "the setup guide's small picture of the screen, its blueprint in the Daylight gradient",
+    ["InstallerChrome.lua"] = "the setup guide's showpiece pieces, in the options window's look",
     ["DaylightUI_Buffs/Options.lua"] = "the options window",
     ["DaylightUI_UnitFrames/Options.lua"] = "the options window",
     ["DaylightUI_UnitFrames/Colors.lua"] = "your bar's Daylight gradient setting (its missing part in the purple)",

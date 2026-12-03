@@ -3,4 +3,8 @@
     <Binding name="DAYLIGHTUI_BAGS_JUNK" category="BINDING_HEADER_DAYLIGHTUI">
         if DaylightUI and DaylightUI.BagsMarkJunk then DaylightUI.BagsMarkJunk() end
     </Binding>
+    <!-- Opens or closes this character's saved bank in the viewer (Viewer.ToggleBank). Named in Viewer.lua. -->
+    <Binding name="DAYLIGHTUI_BAGS_BANK" category="BINDING_HEADER_DAYLIGHTUI">
+        if DaylightUI and DaylightUI.BagsToggleBank then DaylightUI.BagsToggleBank() end
+    </Binding>
 </Bindings>

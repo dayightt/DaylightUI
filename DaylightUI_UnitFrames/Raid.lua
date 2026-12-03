@@ -43,6 +43,8 @@ function Raid.SampleFor(i)
     if i == 4 then s.target = true end   -- your target, shown with its outline
     if i == 4 then s.heals = 20 end
     if i == 9 then s.absorbs = 15 end
+    if i == 5 then s.absorbs, s.overshield = 5, 10 end   -- at 95%: a shield past full
+    if i == 12 then s.healAbsorbs = 15 end
     -- A tank and a healer here and there, not always at the top of a group.
     local roles = { [1] = "TANK", [2] = "HEALER", [9] = "TANK", [7] = "HEALER", [15] = "HEALER",
                     [18] = "TANK", [24] = "HEALER", [33] = "HEALER" }
@@ -121,9 +123,15 @@ function Raid.Editing()
     return Raid.editing or 40
 end
 
--- The size shown now: the page's pick in test mode, otherwise the raid's.
+-- The size previews show: the one the layout editor revealed, else the page's
+-- pick. The reveal is the editor's request, so it wins over test mode while it lasts.
+function Raid.PreviewSize()
+    return Raid.revealedSize or Raid.Editing()
+end
+
+-- The size shown now: the preview's while previewing, otherwise the raid's.
 function Raid.ShownSize()
-    if Raid.group:Previewing() then return Raid.Editing() end
+    if Raid.group:Previewing() then return Raid.PreviewSize() end
     return Raid.SizeFor(Raid.Members())
 end
 
@@ -208,8 +216,18 @@ function Raid.CopyTen(size)
     DUI:Set("UnitFrames", key, t)
 end
 
--- Test mode's raid: the size the pages edit, or forty before any page opens.
-function Raid.PreviewCount() return Raid.Editing() end
+-- The most tiles a raid of size can show: the size itself, or fewer when only
+-- some groups are shown. The holder (and its handle) is this big, so a raid
+-- of ten never takes the room of forty.
+function Raid.Room(cfg, size)
+    return math.min(size, ns.Group.GroupsShown(cfg, Raid.GROUPS) * Raid.PER_GROUP)
+end
+
+-- The preview's raid: the size revealed or the pages edit, or forty before any page opens.
+function Raid.PreviewCount(cfg)
+    if type(cfg) ~= "table" then return Raid.PreviewSize() end
+    return Raid.Room(cfg, Raid.PreviewSize())
+end
 
 -- The 10-player settings hold the raid's switches, shared by every size.
 local function base()
@@ -231,7 +249,7 @@ Raid.group = ns.Group.New({
         return d[key], d[key .. "Text"], d
     end,
     isOn = function() local b = base(); return b ~= nil and b.enabled == true end,
-    count = function(cfg) return ns.Group.GroupsShown(cfg, Raid.GROUPS) * Raid.PER_GROUP end,
+    count = function(cfg) return Raid.Room(cfg, Raid.ShownSize()) end,
     previewCount = Raid.PreviewCount,
     visibility = function()
         local G = ns.Group
@@ -255,8 +273,13 @@ end
 
 function Raid.ShowSample(b, i, cfg)
     local box, n = ns.AuraGroups.Box(b, cfg), not b.fullSample and i or nil
-    ns.AuraGroups.ShowSample(b.sampleSet, b, cfg.auras, box, n)
-    ns.Indicators.ShowSample(b.sampleSet, b, cfg.indicators, box, n)
+    if b.noAuras then
+        ns.AuraGroups.HideSample(b.sampleSet)
+        ns.Indicators.HideSample(b.sampleSet)
+    else
+        ns.AuraGroups.ShowSample(b.sampleSet, b, cfg.auras, box, n, cfg.iconBorder)
+        ns.Indicators.ShowSample(b.sampleSet, b, cfg.indicators, box, n)
+    end
 end
 
 function Raid.HideSample(b)
@@ -291,9 +314,53 @@ end
 -- Lays the raid out for the size shown now. Protected, use DUI.AfterCombat.
 function Raid.LayoutNow(d)
     local cfg, text, key = Raid.Config(d)
-    Raid.laidKey = key
+    Raid.laidKey, Raid.laidSize = key, Raid.ShownSize()
+    Raid.Pin(cfg)
     Raid.Layout(cfg, text, d.range)
-    Raid.PlaceHolder(Raid.ShownSize())
+    Raid.PlaceHolder(Raid.laidSize)
+    -- The pets beside it take the same size's setup (RaidPets.lua).
+    if ns.RaidPets then ns.RaidPets.Layout(d) end
+end
+
+-- The raid crossed 10 or 20 but the size it reached runs the same setup (it
+-- follows Raid 10's): every tile keeps its look, so only the holder's room
+-- and spot change. A whole layout redid all forty tiles for that.
+-- Protected, out of combat only.
+function Raid.Regrow(d)
+    local cfg = Raid.Config(d)
+    Raid.laidSize = Raid.ShownSize()
+    Raid.Pin(cfg)
+    Raid.group:Resize(cfg)
+    DUI.Fire("FrameLaidOut", "unitframes.raid")
+    Raid.PlaceHolder(Raid.laidSize)
+    if ns.RaidPets then ns.RaidPets.Layout(d) end
+end
+
+-- The holder is as big as the raid size in use, so it's held by the corner
+-- (or middle, Group.Anchor) the tiles start from: a raid growing from ten to forty, or
+-- test mode showing another size, starts its first tile in the same spot.
+-- Called before the holder takes its new size, so the corner is re-saved
+-- where it is now. Spots used to be saved by the holder's center while the
+-- holder always had room for every group, so such a spot is turned into a
+-- corner from that old size, which keeps the tiles where they were.
+-- Protected, out of combat only.
+function Raid.Pin(cfg)
+    local Movers, KEY = DUI.Movers, "unitframes.raid"
+    local e = Movers.Get(KEY)
+    if not e or e.suspended then return end
+    local at = (ns.Group.Anchor(cfg, Raid.holder))
+    local saved = DUI.DB.Positions()[KEY]
+    local picked = type(DUI.DB.General().frameAnchors) == "table" and DUI.DB.General().frameAnchors[KEY]
+    if Movers.Valid(saved) and saved.at == nil and not picked then
+        local holder = Raid.holder
+        local w = 2 * DUI.Pixel.Snap(holder, cfg.width / 2)
+        local ht = 2 * DUI.Pixel.Snap(holder, cfg.height / 2)
+        local up, down = Raid.group:Pads(cfg)
+        local fw, fh = ns.Group.Footprint(cfg, ns.Group.GroupsShown(cfg, Raid.GROUPS) * Raid.PER_GROUP,
+            ns.Group.Direction(cfg) == "rows", w, ht, Raid.group:Nest(cfg))
+        holder:SetSize(fw, fh + up + down)
+    end
+    Movers.SetPin(KEY, at)
 end
 
 -- An optional spot per raid size (raid20.ownSpot / raid40.ownSpot, off by
@@ -353,6 +420,7 @@ function Raid.PlaceHolder(size)
     for _, n in ipairs(ns.RAID_SIZES) do
         if Movers.Get(Raid.SpotKey(n)) then Movers.Recheck(Raid.SpotKey(n)) end
     end
+    DUI.Fire("FrameLaidOut", "unitframes.raid")
 end
 
 -- A spot that was never moved starts where Raid 10's frames are now.
@@ -361,24 +429,51 @@ function Raid.SpotDefault()
     if type(x) ~= "number" or type(y) ~= "number" then return { "TOPLEFT", nil, "TOPLEFT", 20, -220 } end
     return { "CENTER", nil, "CENTER", x, y }
 end
-function Raid.ShowPreview(on) Raid.group:ShowPreview(on) end
+function Raid.ShowPreview(on)
+    Raid.group:ShowPreview(on)
+    if ns.RaidPets then ns.RaidPets.ShowPreview(on) end
+end
 
 local function preview(on)
     local d = db()
     if d then DUI.AfterCombat(function() Raid.LayoutNow(d) end, "raid:preview") end
     Raid.ShowPreview(on and d ~= nil and d.raid.enabled)
 end
-DUI.On("TestModeChanged", preview)
+local function previewForTestMode(testModeOn)
+    preview(testModeOn or Raid.group.revealed == true)
+end
+DUI.On("TestModeChanged", previewForTestMode)
 
--- The raid grew or shrank past 10 or 20. Switch to its size's setup after combat.
+-- In a raid, or in a party with "Use raid frames in a party" on.
+local function realRaidShows()
+    return IsInRaid() or (IsInGroup() and Raid.InParty(base()))
+end
+
+-- The layout editor reveals the raid while a group it edits follows it, at the
+-- size whose spot the key names. Real raid frames already show, so they aren't
+-- swapped for samples.
+local REVEALED_SIZES = { ["unitframes.raid"] = 10, [Raid.SpotKey(20)] = 20, [Raid.SpotKey(40)] = 40 }
+DUI.On("RevealFrame", function(key, on)
+    local size = REVEALED_SIZES[key]
+    if not size then return end
+    local revealed = on and not realRaidShows()
+    Raid.group.revealed = revealed or nil
+    Raid.revealedSize = revealed and size or nil
+    preview(revealed or DUI.testMode)
+end)
+
+-- The raid grew or shrank past 10 or 20. Switch to its size's setup, room and
+-- spot after combat.
 DUI.RegisterEvent("GROUP_ROSTER_UPDATE", function()
     local d = db()
     if not (d and Raid.group.header) then return end
     local _, _, key = Raid.Config(d)
-    if key == Raid.laidKey then return end
+    if key == Raid.laidKey and Raid.ShownSize() == Raid.laidSize then return end
     DUI.AfterCombat(function()
         local now = db()
-        if now then Raid.LayoutNow(now) end
+        if not now then return end
+        local _, _, k = Raid.Config(now)
+        if k == Raid.laidKey and Raid.laidSize and not Raid.group.sweep then Raid.Regrow(now) else Raid.LayoutNow(now) end
     end, "raid:size")
 end)
 
@@ -386,4 +481,4 @@ DUI.RegisterTestPart("raid", "Raid", 70, function()
     local d = db()
     return d ~= nil and d.raid.enabled == true
 end)
-DUI.On("TestPartChanged", function(key) if key == "raid" then preview(DUI.testMode) end end)
+DUI.On("TestPartChanged", function(key) if key == "raid" or key == "auras" then previewForTestMode(DUI.testMode) end end)

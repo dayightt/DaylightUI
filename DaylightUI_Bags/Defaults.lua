@@ -8,15 +8,13 @@ ns.DEFAULTS = {
     iconSize = 35,          -- px
     spacing = 2,            -- px between slots
     scale = 1,
-    windowAlphaOwn = false,   -- off: use the general window opacity
-    windowAlpha = 0.85,
+    frameStyle = DaylightUI.Style.LookDefaults(), -- borders, shadows and background, or General's (Style.LookOf)
     reagentMerged = false,  -- profession bag slots mixed in, instead of their own section
     emptySlots = "all",     -- "all": every empty slot; "grouped": one free tile per section
     greyPoor = true,        -- poor items grayed
     redUnusable = true,     -- tint items you can't use red
     showSlots = false,      -- bag slot strip above the window
     showHeader = true,      -- portrait, title and free count above the search (off: a bank button by the X)
-    compareItems = true,    -- an item's tooltip shows what you wear beside it (the game's compare setting)
     -- Item overlays, each in a fixed corner: bind type top left, equipment set
     -- top right, junk coin in its own spot.
     showBind = true,        -- "BoE" / "BoU" until bound
@@ -25,6 +23,10 @@ ns.DEFAULTS = {
     showLevel = false,      -- item level on gear, bottom left
     showJunk = false,       -- the game's gold coin on gray items
     markCheapJunk = false,  -- a dot on the gray stack worth least (Junk.MarkCheapest)
+    questDone = true,       -- fade and check quest items no quest still needs (QuestNeed.lua)
+    -- With the ItemTree addon installed (ItemTree.lua)
+    itemTreeMarks = true,   -- its keep / sell / use-now verdict as a dot, top right
+    itemTreeKeep = true,    -- never sell what it says to keep
     -- Categories view (Categories.lua)
     sellJunk = true,        -- sell the Junk group when a vendor opens
     autoRepair = true,      -- repair all when a repair vendor opens
@@ -33,7 +35,9 @@ ns.DEFAULTS = {
     listSort = "shelf",     -- the list's column to sort by inside each group ("shelf" = the Shelf's order)
     listDesc = false,
     recentMinutes = 15,     -- minutes a new item stays in Recent
+    recentInGroup = false,  -- a new item also shows in its own group while in Recent
     autoStack = true,       -- merge partial stacks when the bag opens (Stack.lua)
+    sortToEnd = false,      -- Clean Up packs items into the last slots (Keep.ToEnd)
     combineStacks = true,   -- show stacks of one item as one (split again while trading, mailing, at the AH)
     stackShards = true,     -- show Soul Shards as one pile with a count (Layout.PILES)
     shardsKeep = 0,         -- warlocks: offer to delete Soul Shards past this many (0 = never)

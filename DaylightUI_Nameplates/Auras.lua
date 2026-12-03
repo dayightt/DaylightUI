@@ -26,6 +26,7 @@ Auras.ASPECT = 0.88
 Auras.BORDER_PX = 2
 Auras.TIME_COLOR = DUI.Style.INK.VALUE
 Auras.NO_DISPEL = { 0.6, 0.16, 0.18 }
+DUI.Palette.Role("plates.noDispel", Auras.NO_DISPEL)   -- a theme can replace it (Palette.lua)
 Auras.DISPEL_COLORS = {
     None = Auras.NO_DISPEL, Magic = { 0.25, 0.55, 0.95 }, Curse = { 0.62, 0.3, 0.9 },
     Disease = { 0.7, 0.5, 0.18 }, Poison = { 0.3, 0.7, 0.25 }, Bleed = { 0.78, 0.14, 0.14 },
@@ -41,9 +42,11 @@ function Auras.DispelColor(key)
     return Auras.DISPEL_COLORS[key]
 end
 -- Big defensives, every rank. The client's BIG_DEFENSIVE filter tags none of
--- these on this client (seen in game), so the row names them. It may match
--- buffs by spell on any player or player's pet, enemies included, which is
--- where they matter: duels, battlegrounds, world PvP.
+-- these on this client (seen in game), so the slot names them. The client only
+-- matches a buff by spell id on someone you can help, or a spell it marks never
+-- secret. No filter string narrows an enemy's buffs to defensives here:
+-- HELPFUL|INCLUDE_NAME_PLATE_ONLY is every buff they have (the game's own plates
+-- narrow that list in Lua by spell), so the slot showed a blessing instead.
 Auras.BIG_DEFENSIVES = {}
 for _, id in ipairs({
     642, 1020,              -- Divine Shield
@@ -61,6 +64,19 @@ for _, id in ipairs({
     33206,                  -- Pain Suppression
     3169,                   -- Limited Invulnerability Potion
 }) do Auras.BIG_DEFENSIVES[id] = true end
+
+-- On a hostile NPC the client never tests a buff's spell id (only on someone you
+-- can help), so the named list could match nothing there: a boss's Divine Shield
+-- never showed. A mob's slot takes its buffs nobody can dispel instead, judged
+-- by the client in C (plain in a fight), the one running out soonest first.
+-- Many mobs carry a permanent passive nobody can dispel (an Anvilrage
+-- Guardsman's thorns), so only buffs up to a minute count: the client's
+-- duration limit also drops permanent ones. In a fight the mob's aura data is
+-- secret and the client may refuse to read its duration (not yet seen on a mob).
+-- Enemy players keep the list (their blessings are many and not all dispellable).
+Auras.MOB_DEFENSIVES = "HELPFUL|!DISPELLABLE"
+Auras.MOB_DEFENSIVE_SECONDS = 60
+Auras.MOB_CANDIDATES = { maxDuration = Auras.MOB_DEFENSIVE_SECONDS }
 
 Auras.KINDS = {
     debuffs = { key = "mine", filter = "HARMFUL|PLAYER|!CROWD_CONTROL" },
@@ -119,7 +135,7 @@ local function initSquare(btn, what)
     b.edge:SetTexture("Interface\\Buttons\\WHITE8x8")
     b.edge:SetAllPoints(btn)
     local w = Auras.NO_DISPEL
-    b.edge:SetVertexColor(w[1], w[2], w[3], 1)
+    DUI.Palette.Paint(b.edge, "SetVertexColor", w, 1)
     dispelEdge(btn, b.edge, what == "buffs" or what == "helps" or what == "defensives")
     -- Purgeable buffs also get a soft halo.
     if what == "buffs" then b.halo = Style.AuraHalo(btn, Auras.DispelColor, false, true) end
@@ -128,10 +144,13 @@ local function initSquare(btn, what)
     b.shade = btn:CreateTexture(nil, "ARTWORK", nil, 2)
     b.shade:SetTexture(DUI.MEDIA .. "inner-shadow.png")
     b.shade:SetVertexColor(0, 0, 0, 1)
-    -- The time is a number: no clock sweep, no countdown numbers.
+    -- The time is a number, so no countdown numbers; the clock sweep is a setting
+    -- for debuffs (swipeOf, set in fitNow).
+    b.what = what
     local ok, cd = pcall(CreateFrame, "Cooldown", nil, btn, "CooldownFrameTemplate")
     if ok and cd then
         pcall(cd.SetDrawSwipe, cd, false)
+        b.swipe = false
         pcall(cd.SetDrawEdge, cd, false)
         pcall(cd.SetDrawBling, cd, false)
         pcall(cd.SetHideCountdownNumbers, cd, true)
@@ -141,12 +160,34 @@ local function initSquare(btn, what)
     end
     b.time = text(btn, "CENTER")
     local c = Auras.TIME_COLOR
-    b.time:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.time, "SetTextColor", c, 1)
     Style.SetAuraTime(btn, b.time)
     b.count = text(btn, "RIGHT")
     btn:SetApplicationCount(b.count)
     buttons[btn] = b
     return b
+end
+
+-- Whether what's icons show the clock sweep.
+local function swipeOf(what)
+    return what == "debuffs" and ns.cfg.debuffSwipe == true
+end
+
+-- The sweep shades the icon clockwise as the time runs out, the same look as the
+-- unit frames' aura sweep. The client drives it from the aura's duration.
+Auras.SWIPE_ALPHA = 0.6
+Auras.SAMPLE_SWIPE_SPAN = 3600
+local function styleSwipe(cd, on)
+    cd:SetDrawSwipe(on)
+    if not on then return end
+    cd:SetSwipeTexture("Interface\\Buttons\\WHITE8X8")
+    cd:SetSwipeColor(0, 0, 0, Auras.SWIPE_ALPHA)
+    cd:SetReverse(true)
+end
+
+-- Whether a button still has to be fitted to its size, border or sweep.
+local function stale(b, size, T)
+    return b.size ~= size or b.T ~= T or (b.cd ~= nil and b.swipe ~= swipeOf(b.what))
 end
 
 local function sizeOf(what)
@@ -178,6 +219,11 @@ local function fitNow(btn, size, p)
     if b.cd then
         b.cd:ClearAllPoints()
         b.cd:SetAllPoints(b.icon)
+        local on = swipeOf(b.what)
+        if b.swipe ~= on then
+            styleSwipe(b.cd, on)
+            b.swipe = on
+        end
     end
     font(b.time, timeSize(size))
     b.time:ClearAllPoints()
@@ -202,7 +248,7 @@ local function refit(p)
         local T = Pixel.Px(p, Auras.BORDER_PX)
         for _, btn in ipairs(c.buttons or {}) do
             local b = buttons[btn]
-            if b and (b.size ~= size or b.T ~= T) then fit(btn, size, p) end
+            if b and stale(b, size, T) then fit(btn, size, p) end
         end
     end
 end
@@ -213,7 +259,7 @@ local function needsFit(p)
         local T = Pixel.Px(p, Auras.BORDER_PX)
         for _, btn in ipairs(c.buttons or {}) do
             local b = buttons[btn]
-            if b and (b.size ~= size or b.T ~= T) then return true end
+            if b and stale(b, size, T) then return true end
         end
     end
     return false
@@ -375,9 +421,18 @@ local function newSample(row, what)
     b.shade = btn:CreateTexture(nil, "ARTWORK", nil, 2)
     b.shade:SetTexture(DUI.MEDIA .. "inner-shadow.png")
     b.shade:SetVertexColor(0, 0, 0, 1)
+    -- A debuff's clock, frozen part way through (ShowSample).
+    if what == "debuffs" then
+        b.clock = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
+        b.clock:SetDrawEdge(false)
+        b.clock:SetDrawBling(false)
+        b.clock:SetHideCountdownNumbers(true)
+        b.clock:EnableMouse(false)
+        b.clock:SetAllPoints(b.icon)
+    end
     b.time = text(btn, "CENTER")
     local c = Auras.TIME_COLOR
-    b.time:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.time, "SetTextColor", c, 1)
     b.count = text(btn, "RIGHT")
     buttons[btn] = b
     return btn
@@ -396,7 +451,7 @@ local function sampleRow(p, what)
     return row
 end
 
--- Shows list (icons: { icon, time, dispel, count }) in the what row, laid out the
+-- Shows list (icons: { icon, time, left, dispel, count }; left = the share of time left, for the sweep) in the what row, laid out the
 -- way the client lays out its own (flow and spacing). An empty list hides it.
 -- Returns the row.
 function Auras.ShowSample(p, what, list)
@@ -435,6 +490,18 @@ function Auras.ShowSample(p, what, list)
         b.icon:SetTexture(aura.icon)
         b.time:SetText(aura.time or "")
         b.count:SetText(aura.count and tostring(aura.count) or "")
+        if b.clock then
+            -- A long span started that far back, so the preview's sweep barely moves.
+            local on = swipeOf(what)
+            styleSwipe(b.clock, on)
+            if on then
+                local span, left = Auras.SAMPLE_SWIPE_SPAN, aura.left or 0.6
+                b.clock:SetCooldown(GetTime() - (1 - left) * span, span)
+                b.clock:Show()
+            else
+                b.clock:Hide()
+            end
+        end
         btn:Show()
     end
     for i = n + 1, #row.icons do row.icons[i]:Hide() end
@@ -444,7 +511,29 @@ end
 
 -- Points the containers at the plate's unit (nil = none). Enemy plates get all of
 -- them; friendly plates only the one for your own buffs (when enabled).
+-- Whether the big defensive slot reads this plate's unit as a hostile NPC.
+function Auras.MobSlot(p, unit)
+    if not unit or p.friendly then return false end
+    return ns.Plate.Plain(UnitIsPlayer, unit) ~= true
+end
+
+-- The slot's group follows the unit a pooled plate shows now: a mob's buffs
+-- nobody can dispel, or the named list. Only a change is handed to the client.
+local function defensivesFor(p, unit)
+    local c = p.auras and p.auras.defensives
+    if not c then return end
+    local mob = Auras.MobSlot(p, unit)
+    if c.mob == mob then return end
+    local k = Auras.KINDS.defensives
+    local filter = mob and Auras.MOB_DEFENSIVES or k.filter
+    if DUI.SafeCall(c.SetAuraGroupFilterString, c, k.key, filter)
+        and DUI.SafeCall(c.SetAuraGroupCandidateFilters, c, k.key, mob and Auras.MOB_CANDIDATES or k.candidateFilters) then
+        c.mob = mob
+    end
+end
+
 function Auras.SetUnit(p, unit)
+    defensivesFor(p, unit)
     local fc = ns.cfg.friendly
     local mine = type(fc) == "table" and fc.myBuffs == true
     for what, c in pairs(p.auras or {}) do

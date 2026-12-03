@@ -480,3 +480,42 @@ T.test("book spend: the window opens on the set in use again", function()
     T.isnil(ns.Talents.group)
     T.eq(ns.Talents.data.configID, BW.CONFIG)
 end)
+
+-- The game's own Activate button is never disabled. Moving cuts the switch's cast
+-- short with no event, so Activate must be ready again at once, not after a wait.
+T.test("book spend: Activate stays clickable after a switch that got cut short", function()
+    local ns = load({ tree = { left = 3 }, dual = true })
+    local page = openTalents(ns)
+    page.sets[2]:Click()
+    frame(2)
+    BW.state.interrupt = true
+    page.actions.buttons[1]:Click()
+    T.truthy(ns.Spend.activating, "the switch is casting")
+    T.falsy(page.actions.buttons[1].off, "Activate is not grayed out while the cast runs")
+    BW.state.interrupt = nil
+    page.actions.buttons[1]:Click()
+    T.eq(#BW.Calls("SetActiveSpecGroup"), 2, "the second click goes to the game")
+    stub.Advance(BW.SWITCH_DELAY)
+    frame(2)
+    T.isnil(ns.Talents.group, "the switch went through")
+end)
+
+-- The game's switch refusing the call must reach the error log, and Activate must
+-- stay ready to try again, never a click that silently does nothing.
+T.test("book spend: a switch the game refuses is reported, and Activate stays ready", function()
+    local ns = load({ tree = { left = 3 }, dual = "new" })
+    local page = openTalents(ns)
+    page.sets[2]:Click()
+    frame(2)
+    local real = C_SpecializationInfo.SetActiveSpecGroup
+    C_SpecializationInfo.SetActiveSpecGroup = function() error("SetActiveSpecGroup refused") end
+    local before = #stub.errors
+    page.actions.buttons[1]:Click()
+    C_SpecializationInfo.SetActiveSpecGroup = real
+    T.eq(#stub.errors, before + 1, "the refusal is in the error log")
+    T.truthy(tostring(stub.errors[#stub.errors]):find("refused"), tostring(stub.errors[#stub.errors]))
+    T.isnil(ns.Spend.activating, "no switch waiting")
+    T.falsy(page.actions.buttons[1].off, "Activate still works")
+    page.actions.buttons[1]:Click()
+    T.deq(BW.Calls("SetActiveSpecGroup")[1], { 2 }, "the next click goes through")
+end)

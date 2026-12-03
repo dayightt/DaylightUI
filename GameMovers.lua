@@ -24,13 +24,19 @@ DUI.GameMovers = GM
 -- game creates them once, so a fight never sees them unscaled).
 -- toasts: frames that only anchor to it. It keeps its size and each toast is
 -- sized as it shows.
+GM.ROLL_W = 300 -- a roll card's width, so the Loot Rolls handle covers one
+
 GM.FRAMES = {
-    { name = "GroupLootContainer", label = "Loot Rolls", minW = 280, minH = 100,
+    { name = "GroupLootContainer", label = "Loot Rolls", minW = GM.ROLL_W, minH = 100, slot = true,
       pieces = { "GroupLootFrame1", "GroupLootFrame2", "GroupLootFrame3", "GroupLootFrame4",
-                 "BonusRollLootWonFrame", "BonusRollMoneyWonFrame" } },
+                 "BonusRollLootWonFrame", "BonusRollMoneyWonFrame", "DaylightUIRollStack" } },
     -- Every toast stacks up from it, including the "You won" loot ones.
     { name = "AlertFrame", label = "Alerts & Loot Won", minW = 280, minH = 80, toasts = true },
     { name = "UIWidgetTopCenterContainerFrame", label = "Top Center Status", minW = 200, minH = 40 },
+    -- Capture bars (a battleground's flags, world PvP towers). The game hangs
+    -- them under its minimap's spot, which the info panel covers, so the panel
+    -- gives them a home of their own (GM.SetHome) even before anyone moves them.
+    { name = "UIWidgetBelowMinimapContainerFrame", label = "Capture Bars", minW = 200, minH = 40, homed = true },
     { name = "UIErrorsFrame", label = "Error Messages", minW = 300, minH = 40 },
     { name = "TicketStatusFrame", label = "Ticket Status", minW = 200, minH = 40 },
     -- Battle.net friend toasts (logins, broadcasts, invites) stack from a corner
@@ -40,6 +46,86 @@ GM.FRAMES = {
 }
 
 function GM.Key(name) return "game." .. name end
+
+-- name -> fn() giving the anchor an unmoved frame takes instead of the
+-- game's spot ({ point, relativeTo, relativePoint, x, y }), or nil to leave
+-- it to the game.
+GM.homes = {}
+
+local function homeOf(name)
+    local fn = GM.homes[name]
+    if not fn then return nil end
+    local at
+    DUI.SafeCall(function() at = fn() end)
+    if type(at) == "table" and type(at[2]) == "table" and at[2].GetCenter then return at end
+end
+
+-- Where the handle of a frame at its home stands, as CENTER offsets in
+-- UIParent units: the same anchor applied to a handle-sized box.
+local function homeSpot(spec)
+    local at = homeOf(spec.name)
+    local f = _G[spec.name]
+    if not (at and type(f) == "table") then return nil end
+    local rel = at[2]
+    local rcx, rcy = rel:GetCenter()
+    if not rcx then return nil end
+    local ui = UIParent:GetEffectiveScale()
+    local rr = rel:GetEffectiveScale() / ui
+    local r = f:GetEffectiveScale() / ui
+    local s = DUI.Movers.Scale(GM.Key(spec.name))
+    local px, py = DUI.Movers.PointOf(at[3], rcx * rr, rcy * rr, rel:GetWidth() * rr, rel:GetHeight() * rr)
+    local sign = DUI.Movers.ANCHOR_SIGN[at[1]] or DUI.Movers.ANCHOR_SIGN.CENTER
+    return px + (at[4] or 0) * r - sign[1] * spec.minW * s / 2 - UIParent:GetWidth() / 2,
+           py + (at[5] or 0) * r - sign[2] * spec.minH * s / 2 - UIParent:GetHeight() / 2
+end
+
+-- Where a frame's handle was moved to, as CENTER offsets in UIParent units, or
+-- nil while it stands where the game puts it.
+function GM.Spot(name)
+    local saved = DUI.DB.Positions()[GM.Key(name)]
+    if DUI.Movers.Valid(saved) then return saved[1], saved[2] end
+end
+
+-- Loot rolls stack from one slot, the first popup's place, whatever the
+-- game's container grows to (a slot per popup, around its center once moved).
+-- The handle stands over that slot and Daylight UI's roll cards hang from it.
+local near      -- defined below with standsAt
+local rollLive  -- the handle's spot while it's being moved
+local rollSeen  -- where the game's column last had the container's bottom
+
+-- The first roll slot's center as CENTER offsets in UIParent units, and its
+-- width and height.
+function GM.RollSlot()
+    local c, name = _G.GroupLootContainer, "GroupLootContainer"
+    local s = DUI.Movers.Scale(GM.Key(name))
+    local r = type(c) == "table" and c:GetEffectiveScale() / UIParent:GetEffectiveScale() or s
+    local w = GM.ROLL_W * s
+    local h = (type(c) == "table" and type(c.reservedSize) == "number" and c.reservedSize or 100) * r
+    if rollLive then return rollLive[1], rollLive[2], w, h end
+    local sx, sy = GM.Spot(name)
+    if sx then return sx, sy, w, h end
+    if type(c) == "table" and c:GetNumPoints() > 0 then
+        local left, bottom, width = c:GetLeft(), c:GetBottom(), c:GetWidth()
+        if type(left) == "number" and type(bottom) == "number" and type(width) == "number" then
+            local x, y = (left + width / 2) * r - UIParent:GetWidth() / 2, bottom * r - UIParent:GetHeight() / 2
+            if not (rollSeen and near(rollSeen[1], x) and near(rollSeen[2], y)) then
+                rollSeen = { x, y }
+                -- A handle up while the game first lays its column out moves to it.
+                local hd = DUI.Movers.Handle(GM.Key(name))
+                if hd and hd:IsShown() and not hd.moving and not hd.glide then
+                    DUI.Movers.PlaceHandle(DUI.Movers.Get(GM.Key(name)), hd)
+                end
+            end
+        end
+    end
+    if rollSeen then return rollSeen[1], rollSeen[2] + h / 2, w, h end
+    return 0, -200 + h / 2, w, h
+end
+
+local function rollDrag(x, y)
+    rollLive = { x, y }
+    DUI.Fire("RollSlotMoved")
+end
 
 -- name -> { parent, points }: where the game had a frame before it was moved,
 -- so a reset can put it back (the game only re-places it when it shows).
@@ -63,7 +149,7 @@ end
 -- placed again after every loading screen and every toast, and most of the
 -- time the game hasn't touched them, so nothing needs writing. A secret
 -- answer counts as "not there" and the frame is written as before.
-local function near(a, b)
+near = function(a, b)
     return type(a) == "number" and not DUI.IsSecret(a) and math.abs(a - b) < 0.01
 end
 local function standsAt(f, x, y, w, h)
@@ -82,14 +168,15 @@ local function place(spec)
     local name = spec.name
     local f = _G[name]
     if type(f) ~= "table" then return end
-    local saved = DUI.DB.Positions()[GM.Key(name)]
-    if not DUI.Movers.Valid(saved) then saved = nil end
-    if not (saved or origin[name]) then return end
+    local sx, sy = GM.Spot(name)
+    local saved = sx and { sx, sy } or nil
+    local home = not saved and spec.homed and homeOf(name) or nil
+    if not (saved or home or origin[name]) then return end
     if f.IsProtected and f:IsProtected() and InCombatLockdown() then
         DUI.AfterCombat(function() place(spec) end, "gamemovers:" .. name)
         return
     end
-    if not saved then
+    if not (saved or home) then
         restore(f, origin[name])
         origin[name] = nil
         return
@@ -102,6 +189,19 @@ local function place(spec)
     -- Pull it out of the game's managed column (the game takes it back when it
     -- shows) so the column's layout skips it.
     if f.isManagedFrame and f:GetParent() ~= UIParent then f:SetParent(UIParent) end
+    if home then
+        if f:GetNumPoints() == 1 then
+            local p, rel, rp, px, py = f:GetPoint(1)
+            if not (DUI.IsSecret(p) or DUI.IsSecret(rel) or DUI.IsSecret(rp))
+                and p == home[1] and rel == home[2] and rp == home[3]
+                and near(px, home[4] or 0) and near(py, home[5] or 0) then
+                return
+            end
+        end
+        f:ClearAllPoints()
+        f:SetPoint(home[1], home[2], home[3], home[4] or 0, home[5] or 0)
+        return
+    end
     local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
     local w, h
     if spec.fit then
@@ -141,6 +241,7 @@ local function sized(spec, s)
         for _, name in ipairs(spec.pieces) do scaleTo(_G[name], s) end
     end
     DUI.SafeCall(place, spec)
+    if spec.slot then DUI.Fire("RollSlotMoved") end
 end
 
 -- Toasts come from a pool, created as needed and parented to UIParent, so
@@ -173,6 +274,16 @@ end
 
 local soon = DUI.Soon(placeAll)
 
+-- Something of Daylight UI's covers where the game puts a frame: fn() names
+-- the anchor it takes until the player moves it (nil hands it back to the
+-- game). Call GM.PlaceSoon when that anchor changes.
+function GM.SetHome(name, fn)
+    GM.homes[name] = fn
+    soon()
+end
+
+function GM.PlaceSoon() soon() end
+
 -- The game's Edit Mode pieces (loot window, crowd control alert). Addon code
 -- never moves them because that would taint them. The handle records the
 -- spot, and when unlock mode ends it's written into this profile's Edit Mode
@@ -188,8 +299,8 @@ GM.EDIT_FRAMES = {
           local cvar = _G.GetCVarBool
           return not (cvar and cvar("lootUnderMouse"))
       end,
-      savedText = L["DaylightUI saved the loot window's position. Reload to put it in place?"],
-      ownText = L["The loot window's spot is kept by the game's Edit Mode, and you're on an Edit Mode layout of your own: move it there (Esc > Edit Mode)."] },
+      savedText = function() return L["DaylightUI saved the loot window's position. Reload to put it in place?"] end,
+      ownText = function() return L["The loot window's spot is kept by the game's Edit Mode, and you're on an Edit Mode layout of your own: move it there (Esc > Edit Mode)."] end },
     -- The Skins look is a child of it (Packs/LossOfControl.lua), so it follows
     -- wherever the game puts it.
     { name = "LossOfControlFrame", system = "LossOfControl", label = "CC Alert", minW = 256, minH = 58,
@@ -198,8 +309,8 @@ GM.EDIT_FRAMES = {
           local v = set and type(f.GetSettingValue) == "function" and f:GetSettingValue(set.Size)
           return type(v) == "number" and v > 0 and v / 100 or 1
       end,
-      savedText = L["DaylightUI saved the crowd control alert's position. Reload to put it in place?"],
-      ownText = L["The crowd control alert's spot is kept by the game's Edit Mode, and you're on an Edit Mode layout of your own: move it there (Esc > Edit Mode)."] },
+      savedText = function() return L["DaylightUI saved the crowd control alert's position. Reload to put it in place?"] end,
+      ownText = function() return L["The crowd control alert's spot is kept by the game's Edit Mode, and you're on an Edit Mode layout of your own: move it there (Esc > Edit Mode)."] end },
     -- The breath bar's container, which holds the breath, fatigue, feign death and
     -- release bars: the game's Timer Bars piece. The Skins look is a child of each
     -- bar (Packs/Breath.lua), so it follows. Its bars hang down from the top, so
@@ -216,8 +327,8 @@ GM.EDIT_FRAMES = {
           local v = set and type(f.GetSettingValue) == "function" and f:GetSettingValue(set.Size)
           return type(v) == "number" and v > 0 and v / 100 or 1
       end,
-      savedText = L["DaylightUI saved the breath bar's position. Reload to put it in place?"],
-      ownText = L["The breath bar's spot is kept by the game's Edit Mode, and you're on an Edit Mode layout of your own: move it there (Esc > Edit Mode)."] },
+      savedText = function() return L["DaylightUI saved the breath bar's position. Reload to put it in place?"] end,
+      ownText = function() return L["The breath bar's spot is kept by the game's Edit Mode, and you're on an Edit Mode layout of your own: move it there (Esc > Edit Mode)."] end },
 }
 
 local editMoved = {} -- name -> spec: handle moved or reset since unlocking
@@ -289,11 +400,11 @@ local function saveEdit()
     local moved, text, count = editMoved, nil, 0
     editMoved = {}
     if not EM.IsActive() then
-        for _, spec in pairs(moved) do DUI.Print(spec.ownText) end
+        for _, spec in pairs(moved) do DUI.Print(spec.ownText()) end
         return
     end
     if not EM.UpToDate() then
-        for _, spec in pairs(moved) do text, count = spec.savedText, count + 1 end
+        for _, spec in pairs(moved) do text, count = spec.savedText(), count + 1 end
         EM.Save(count == 1 and text or L["DaylightUI saved these positions. Reload to put them in place?"])
     end
 end
@@ -345,8 +456,18 @@ function GM.Setup()
             DUI.Movers.Register(f, key, spec.label, nil, { proxy = true,
                 minW = spec.minW, minH = spec.minH,
                 scale = function(s) sized(spec, s) end,
-                home = spec.fit and function() return fitHome(spec) end or nil,
-                onMoved = function() DUI.SafeCall(place, spec) end })
+                home = spec.fit and function() return fitHome(spec) end
+                    or spec.slot and function() return GM.RollSlot() end
+                    or spec.homed and function() return homeSpot(spec) end or nil,
+                size = spec.slot and function() return select(3, GM.RollSlot()) end or nil,
+                onDrag = spec.slot and rollDrag or nil,
+                onMoved = function()
+                    DUI.SafeCall(place, spec)
+                    if spec.slot then
+                        rollLive = nil
+                        DUI.Fire("RollSlotMoved")
+                    end
+                end })
             if f.HookScript then f:HookScript("OnShow", soon) end
             DUI.SafeCall(place, spec)
         end
