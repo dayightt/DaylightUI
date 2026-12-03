@@ -104,11 +104,17 @@ end
 
 function Box.Picked() return pickedOf(main) or 1 end
 
--- Does the pane's selected tab show this event's lines?
+-- Does the pane's selected tab show this event's lines? The event's
+-- arguments go into one kept table: this runs on every chat line.
+local showsArgs, showsN = {}, 0
 function Box.Shows(P, event, ...)
     local i = pickedOf(P)
     if not i then return false end
-    local _, k = ns.Kinds.Of(nil, event, { ... })
+    local n = select("#", ...)
+    for j = 1, n do showsArgs[j] = (select(j, ...)) end
+    for j = n + 1, showsN do showsArgs[j] = nil end
+    showsN = n
+    local _, k = ns.Kinds.Of(nil, event, showsArgs)
     return ns.Kinds.Shows(Box.Tabs()[i], k)
 end
 
@@ -169,6 +175,11 @@ local function named(text, event, args)
     return name .. " " .. text
 end
 
+local function unbracket(link, name, close)
+    if string.find(name, "|h", 1, true) then return nil end
+    return link .. name .. close
+end
+
 -- The box's copy of the line, with short tags and levels when enabled and chat
 -- isn't locked down.
 local function shape(text, event)
@@ -176,8 +187,11 @@ local function shape(text, event)
     if secret(event) or type(event) ~= "string" then event = nil end
     text = ns.Tags.Shape(text, event) or text
     if not ns.Tags.enabled then return text end
-    -- Drop the brackets around names: [Name] -> Name (the link still works).
-    return (string.gsub(text, "(|H[Bb]?[Nn]?player:[^|]*|h)%[(.-)%](|h)", "%1%2%3"))
+    -- Drop the brackets around names: [Name] -> Name (the link still works). A name
+    -- whose "]" isn't right before its link's end is left alone, so the match can't
+    -- run on to an item link later in the line.
+    local out = string.gsub(ns.Tags.HideNames(text), "(|H[Bb]?[Nn]?player:[^|]*|h)%[(.-)%](|h)", unbracket)
+    return ns.Tags.ShowNames(out)
 end
 
 -- Does this tab show this line? By kind, or as an answer to a query made from it.
@@ -310,7 +324,7 @@ local function paintGlow(g, a, again)
     g.a = a
     if a <= 0 then g:Hide(); return end
     local ar, ag, ab = ns.Extras.MentionColor()
-    g:SetGradient("HORIZONTAL", CreateColor(ar, ag, ab, Box.GLOW * a), CreateColor(ar, ag, ab, 0))
+    Style.Gradient(g, "HORIZONTAL", ar, ag, ab, Box.GLOW * a, ar, ag, ab, 0)
     g:Show()
 end
 
@@ -357,6 +371,35 @@ function Box.GlowStep()
     end
 end
 
+-- Someone else's crafting ("X creates Y"). The client sends every nearby
+-- player's, which would bury a city's chat, so the box keeps only yours, as the
+-- game's own chat shows it. Read from the GUID when there is one, else from the
+-- game's third-person string; a line that can't be read counts as yours.
+local othersCraft
+function Box.OthersCraft(text, guid)
+    if type(guid) == "string" and not secret(guid) and guid ~= "" then
+        local me = UnitGUID and UnitGUID("player")
+        if type(me) == "string" and not secret(me) then return guid ~= me end
+    end
+    if type(text) ~= "string" or secret(text) then return false end
+    if othersCraft == nil then
+        local fmt = _G.TRADESKILL_LOG_THIRDPERSON
+        othersCraft = false
+        if type(fmt) == "string" and fmt ~= "" then
+            local p = string.gsub(fmt, "[%^%$%(%)%.%[%]%*%+%-%?%%]", "%%%0")
+            othersCraft = "^" .. string.gsub(p, "%%%%%d?%$?s", ".+") .. "$"
+        end
+    end
+    return othersCraft and string.find(text, othersCraft) ~= nil or false
+end
+
+-- A kept line, with its chat type id so a changed chat color can repaint it
+-- (Box.Recolor).
+local function push(e, tid)
+    e.tid = tid
+    Box.Push(e)
+end
+
 -- Read-only hook on each window's AddMessage. Lines are kept in Classic too, so
 -- switching to Daylight shows what came before.
 function Box.Feed(cf, text, r, g, b, id, _, _, event, args)
@@ -364,7 +407,9 @@ function Box.Feed(cf, text, r, g, b, id, _, _, event, args)
     if not secret(text) and (type(text) ~= "string" or text == "") then return end
     if not fresh(cf, text, args) then return end
     if type(event) == "nil" then event = ns.Kinds.Heard(cf) end
+    local tid = type(id) == "number" and not secret(id) and id or nil
     local _, kind = ns.Kinds.Of(id, event, args, text)
+    if kind == "tradeskill" and Box.OthersCraft(text, type(args) == "table" and args[12]) then return end
     text = named(text, event, args)
     -- Whispers that a conversation keeps go to their own window, not the chat.
     -- Locked (secret) whispers and away, busy and offline notices still show here.
@@ -372,13 +417,13 @@ function Box.Feed(cf, text, r, g, b, id, _, _, event, args)
         and ns.Talk.Keeps(event, args) then return end
     local line = lineOf(args)
     if secret(text) then
-        Box.Push({ text, r, g, b, kind, line = line })
+        push({ text, r, g, b, kind, line = line }, tid)
         return
     end
     -- Classic: kept as-is for a switch back. Spam, alerts and group links are
     -- Daylight box features.
     if not Box.On() then
-        Box.Push({ shape(text, event), r, g, b, kind, line = line })
+        push({ shape(text, event), r, g, b, kind, line = line }, tid)
         return
     end
     -- Plain line: drop spam, light alert words, add role icons to group lines.
@@ -403,8 +448,29 @@ function Box.Feed(cf, text, r, g, b, id, _, _, event, args)
             channel = type(args) == "table" and not secret(args[9]) and args[9] or nil, line = line })
         if shown == false then return end
     end
-    Box.Push({ shown, r, g, b, kind, alert = hit or nil, here = askedFrom(kind), line = line })
+    push({ shown, r, g, b, kind, alert = hit or nil, here = askedFrom(kind), line = line }, tid)
     if hit then ns.Feel.Shine() end
+end
+
+-- A chat color changed: the game repaints the lines already shown of that type
+-- (ChatFrameMixin:UpdateColorByID), Whisper taking Reply along. The box does the
+-- same to its kept lines and redraws, keeping where you were reading.
+function Box.Recolor(chatType, r, g, b)
+    if type(chatType) ~= "string" or type(r) ~= "number" then return end
+    local up = string.upper(chatType)
+    local info = (ChatTypeInfo and ChatTypeInfo[up]) or (_G.ChatAdditionalColors and _G.ChatAdditionalColors[up])
+    if type(info) ~= "table" or type(info.id) ~= "number" then return end
+    local ids = { [info.id] = true }
+    local reply = up == "WHISPER" and ChatTypeInfo and ChatTypeInfo.REPLY
+    if type(reply) == "table" and type(reply.id) == "number" then ids[reply.id] = true end
+    local hit = false
+    for _, e in ipairs(log) do
+        if e.tid and ids[e.tid] then e[2], e[3], e[4] = r, g, b; hit = true end
+    end
+    if not (hit and Box.On()) then return end
+    for _, P in ipairs({ main, side }) do
+        if P.frame then Box.Refill(P, true) end
+    end
 end
 
 -- The game hides a message it finds inappropriate behind a "Show Message" link.
@@ -443,6 +509,48 @@ function Box.Watch(cf)
     hooked[cf] = true
     -- Report this file's own errors instead of throwing them into the game's AddMessage.
     hooksecurefunc(cf, "AddMessage", function(...) DUI.SafeCall(Box.Feed, ...) end)
+end
+
+-- The game's default chat settings send experience from kills, honor and
+-- reputation only to the combat log window, which the box never reads, so those
+-- lines never arrived. When none of the windows it reads carries the line's group,
+-- the box takes it from the event, worded and colored as the game's window would
+-- show it. Only these gains and your own crafting: the rest of the log's stream
+-- (pets eating, misc combat lines) belongs in the combat log, not the chat.
+Box.GAIN_EVENTS = { "CHAT_MSG_COMBAT_XP_GAIN", "CHAT_MSG_COMBAT_HONOR_GAIN", "CHAT_MSG_COMBAT_FACTION_CHANGE",
+    "CHAT_MSG_TRADESKILLS" }
+local fromEvent = {}   -- stands in for a window when the box hears a line itself
+
+local function carried(group)
+    for cf in pairs(hooked) do
+        if type(cf.ContainsMessageGroup) == "function" and cf:ContainsMessageGroup(group) then return true end
+    end
+    return false
+end
+
+-- Some chat window has the group, the combat log included. One no window has
+-- was switched off in the game's chat settings, so the box leaves it off too.
+local function wanted(group)
+    for i = 1, tonumber(_G.NUM_CHAT_WINDOWS) or 10 do
+        local cf = _G["ChatFrame" .. i]
+        if type(cf) == "table" and type(cf.ContainsMessageGroup) == "function" and cf:ContainsMessageGroup(group) then
+            return true
+        end
+    end
+    return false
+end
+
+function Box.HearGain(event, text, guid)
+    if not Box.On() or type(event) ~= "string" or secret(text) or type(text) ~= "string" then return end
+    local group = event:sub(10)
+    if carried(group) or not wanted(group) then return end
+    if group == "TRADESKILLS" and Box.OthersCraft(text, guid) then return end
+    local info = type(ChatTypeInfo) == "table" and ChatTypeInfo[group]
+    if type(info) ~= "table" then return end
+    Box.Feed(fromEvent, text, info.r, info.g, info.b, info.id, nil, nil, event)
+end
+for _, e in ipairs(Box.GAIN_EVENTS) do
+    DUI.RegisterEvent(e, function(event, text, ...) Box.HearGain(event, text, (select(11, ...))) end)
 end
 
 -- ---------------------------------------------------------------------
@@ -509,10 +617,17 @@ local function dot(b, on)
         b.dotWords = nil
     end
     local M = DUI.Motion
+    if not on then
+        -- A pop still playing from the last line would set its full alpha back
+        -- when it ends, after the fade out: stop it.
+        local pop = b.dot.__duiPop
+        if pop and pop:IsPlaying() then pop:Stop() end
+    end
     if (b.dotOn == true) ~= (on == true) then
         b.dotOn = on or nil
         relay = true
-        M.Tween(b.dot, b.dot:GetAlpha(), on and 1 or 0, M.FAST, function(a) b.dot:SetAlpha(a) end)
+        M.Tween(b.dot, b.dot:GetAlpha(), on and 1 or 0, M.FAST, function(a) b.dot:SetAlpha(a) end,
+            not on and function() if not b.dotOn then b.dot:SetText("") end end or nil)
     end
     if on and M.On() then M.Pop(b.dot) end
     if relay then Box.LayoutTabs(b.pane) end
@@ -699,7 +814,20 @@ function Box.Refill(P, stay)
     if not frame or not tab or tab.combat then return end
     local at = stay and frame:GetScrollOffset() or 0
     frame:Clear()
-    for _, e in ipairs(log) do
+    -- The box holds Box.MAX lines (SetMaxLines) and the log can hold more: lines
+    -- older than the newest Box.MAX this tab shows would only be dropped again.
+    local from, kept = 1, 0
+    for j = #log, 1, -1 do
+        if belongs(tab, log[j]) then
+            kept = kept + 1
+            if kept == Box.MAX then
+                from = j
+                break
+            end
+        end
+    end
+    for j = from, #log do
+        local e = log[j]
         if belongs(tab, e) then show(P, e) end
     end
     if at > 0 then frame:SetScrollOffset(at) else frame:ScrollToBottom() end
@@ -743,12 +871,14 @@ local function tabButton(P, i)
     -- Its own underline stays hidden; one shared line glides between tabs.
     b = DUI.Widgets.Tab(P.rail, "", { size = ns.Chat.TabText(), paintLine = function(t) t:SetAlpha(0) end })
     b.pane = P
-    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
     b:SetScript("OnClick", function(_, button)
         -- The mouse was released after a drag, not a click (same frame).
         if Box.dropped == b and Box.droppedAt == GetTime() then return end
         if button == "RightButton" then
             ns.Tabs.OpenMenu(b, i)
+        elseif button == "MiddleButton" then
+            ns.Tabs.CloseMenu(b, i)
         else
             Box.Pick(i, true)
             ns.Tabs.TalkHere(i)
@@ -762,8 +892,22 @@ local function tabButton(P, i)
     b:SetScript("OnDragStop", function()
         if Box.PanStop() then Box.dropped, Box.droppedAt = b, GetTime() else Box.DragStop() end
     end)
-    b:HookScript("OnEnter", function() b.hover = true end)
-    b:HookScript("OnLeave", function() b.hover = nil end)
+    -- The game's tab says its name and that right-click has its options.
+    b:HookScript("OnEnter", function()
+        b.hover = true
+        local tab = Box.Tabs()[i]
+        if Box.Dragging() or not tab then return end
+        GameTooltip:SetOwner(b, "ANCHOR_TOP")
+        DUI.Tips.Clear()
+        DUI.Tips.Title(tab.name or "")
+        DUI.Tips.Hint(_G.CHAT_TAB_RIGHT_CLICK or DUI.L["Right-click for options"])
+        DUI.Tips.Flush()
+        GameTooltip:Show()
+    end)
+    b:HookScript("OnLeave", function()
+        b.hover = nil
+        if GameTooltip:GetOwner() == b then GameTooltip:Hide() end
+    end)
     -- Unread count, small, in the accent after the label.
     b.dot = Style.Text(b, Style.SIZE.tiny, "LEFT")
     b.dot:SetPoint("BOTTOMLEFT", b.text, "TOPRIGHT", 2, -6)
@@ -784,6 +928,8 @@ end
 -- ---------------------------------------------------------------------
 
 local drag
+
+function Box.Dragging() return drag ~= nil end
 
 function Box.TabButton(i) return paneOf(Box.Tabs()[i]).buttons[i] end
 
@@ -883,9 +1029,14 @@ function Box.DragStop()
         seen[k] = o.seen or o.x or 0
         o.seen = nil
     end
-    -- Dropped over the other panel: move the tab there.
+    -- Dropped over the other panel: move the tab there. A frame later, since the
+    -- move hides this button, and a frame hidden inside its own OnDragStop stops
+    -- the client drawing nameplates until a reload.
     local other = P == main and side or main
-    if Box.SideOn() and other.holder:IsMouseOver() and ns.Tabs.SetSide(d.i, other == side) then return end
+    if Box.SideOn() and other.holder:IsMouseOver() and ns.Tabs.CanSetSide(d.i, other == side) then
+        C_Timer.After(0, function() ns.Tabs.SetSide(d.i, other == side) end)
+        return
+    end
     -- Each button glides from where its new tab was drawn.
     local to = d.list[d.j]
     local n = #Box.Tabs()
@@ -974,13 +1125,28 @@ function Box.Font()
         local frame = P.frame
         if frame then
             local size = P == side and ns.Chat.SideTextSize() or ns.Chat.TextSize()
-            Style.SetFace(frame, Style.FontFile(ns.MEDIA.font), size, cfg.outline and "OUTLINE" or "", 0.9)
-            frame:SetShadowOffset(1, -1)
-            frame:SetShadowColor(0, 0, 0, 0.9)
+            local file, flags = Style.FontFile(ns.MEDIA.font), cfg.outline and "OUTLINE" or ""
             local gap = cfg.lineSpacing
-            frame:SetSpacing(type(gap) == "number" and gap > 0 and gap or 0)
+            gap = type(gap) == "number" and gap > 0 and gap or 0
             local align = P == side and cfg.sideAlign or cfg.align
-            frame:SetJustifyH(align == "right" and "RIGHT" or "LEFT")
+            local justify = align == "right" and "RIGHT" or "LEFT"
+            -- Each of these makes the box lay out all its lines again (up to
+            -- Box.MAX), and every repaint of the look lands here: the same
+            -- inputs on the same font object are left as they are.
+            local obj = frame.GetFontObject and frame:GetFontObject() or nil
+            local laid = P.faceLaid
+            if not (laid and laid.file == file and laid.size == size and laid.flags == flags and laid.gap == gap
+                and laid.justify == justify and laid.obj == obj) then
+                Style.SetFace(frame, file, size, flags, 0.9)
+                frame:SetShadowOffset(1, -1)
+                frame:SetShadowColor(0, 0, 0, 0.9)
+                frame:SetSpacing(gap)
+                frame:SetJustifyH(justify)
+                laid = laid or {}
+                P.faceLaid = laid
+                laid.file, laid.size, laid.flags, laid.gap, laid.justify = file, size, flags, gap, justify
+                laid.obj = frame.GetFontObject and frame:GetFontObject() or nil
+            end
         end
     end
 end
@@ -990,7 +1156,24 @@ local function onWheel(f, delta)
         if delta > 0 then f:ScrollToTop() else f:ScrollToBottom() end
     elseif IsShiftKeyDown() then
         if delta > 0 then f:PageUp() else f:PageDown() end
-    elseif delta > 0 then f:ScrollUp() else f:ScrollDown() end
+    else
+        -- Three lines a notch, as the game's chat (ScrollUtil).
+        f:ScrollByAmount(delta > 0 and 3 or -3)
+    end
+end
+
+-- The game's "Mouse wheel scrolls chat" (chatMouseScroll): off, its chat never
+-- takes the wheel, so the camera zooms over it. Unknown counts as on.
+function Box.WheelOn()
+    if type(GetCVarBool) ~= "function" then return true end
+    return GetCVarBool("chatMouseScroll") ~= false
+end
+
+function Box.SyncWheel()
+    local on = Box.WheelOn()
+    for _, P in ipairs({ main, side }) do
+        if P.frame then P.frame:EnableMouseWheel(on) end
+    end
 end
 
 -- The game's scroll keys move its selected window, which is parked out of sight.
@@ -1026,6 +1209,17 @@ function Box.BindKeys()
     end
 end
 
+-- Links only the game's own click may open: names (their menu, a whisper) and
+-- channel tags (they open the chat box), and a linked profession or recipe (from
+-- Daylight UI's click the game opens nothing). A secret link counts too.
+Box.GAME_ONLY = { player = true, BNplayer = true, playerCommunity = true, channel = true, trade = true, enchant = true }
+function Box.GameOnly(link)
+    if type(link) ~= "string" then return false end
+    if secret(link) then return true end
+    local kind = string.match(link, "^([^:]+)")
+    return Box.GAME_ONLY[kind] == true
+end
+
 -- One panel's message list, tab row and header.
 local function buildPane(P, holder, panel, name)
     local frame = CreateFrame("ScrollingMessageFrame", name, holder)
@@ -1037,16 +1231,22 @@ local function buildPane(P, holder, panel, name)
     frame:SetIndentedWordWrap(true)
     frame:SetTextCopyable(true) -- drag over lines to select, Ctrl+C copies
     frame:SetHyperlinksEnabled(true)
-    frame:SetScript("OnHyperlinkClick", function(_, link, text, button)
+    frame:SetScript("OnHyperlinkClick", function(f, link, text, button)
         if ns.Extras.OnLink(link) or ns.Links.LinkQuestie(link, text, button)
             or ns.Links.ClubTicket(link, text, button) then return end
-        if type(link) == "string" and not secret(link) and string.find(link, "^player")
-            and IsModifiedClick and IsModifiedClick("CHATLINK") then Box.Asked() end
+        -- A name or channel that reached the box missed its twin. The game's
+        -- click on one, run from here, carries Daylight UI's taint into its
+        -- menu and chat box (the menu's Guild Invite and Copy Character Name
+        -- were blocked), so the twins are laid again for the next click instead.
+        if Box.GameOnly(link) then
+            DUI.SafeCall(ns.Links.Sync, f)
+            return
+        end
         SetItemRef(link, text, button, DEFAULT_CHAT_FRAME)
     end)
     frame:SetScript("OnHyperlinkEnter", function(f, link) ns.LinkTips.OnEnter(f, link) end)
     frame:SetScript("OnHyperlinkLeave", function(f) ns.LinkTips.OnLeave(f) end)
-    frame:EnableMouseWheel(true)
+    frame:EnableMouseWheel(Box.WheelOn())
     frame:SetScript("OnMouseWheel", onWheel)
     frame:SetOnScrollChangedCallback(function(f)
         DUI.SafeCall(ns.Links.Sync, f)
@@ -1068,6 +1268,10 @@ local function build(holder)
     main.holder, main.panel = holder, ns.Chat.Panel()
     buildPane(main, holder, main.panel, "DaylightUIChatBox")
     DUI.RegisterEvent("UPDATE_BINDINGS", Box.BindKeys)
+    DUI.RegisterEvent("CVAR_UPDATE", function(_, name)
+        if name == "chatMouseScroll" then Box.SyncWheel() end
+    end)
+    DUI.RegisterEvent("UPDATE_CHAT_COLOR", function(_, chatType, r, g, b) Box.Recolor(chatType, r, g, b) end)
     Box.BuildFooter()
     Box.BuildSide()
 end
@@ -1250,7 +1454,7 @@ function Box.Dress(on)
             topLine:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -2)
             topLine:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -6, -2)
             topLine:SetShown(on and cfg.topLine ~= false)
-            if topLine:IsShown() then Style.PaintAccent(topLine, 0.9) end
+            if topLine:IsShown() and not ns.Chat.ApiOwned("boxTopLine") then Style.PaintAccent(topLine, 0.9) end
         end
     end
     local grip = ns.Chat.grip
@@ -1524,7 +1728,9 @@ end
 function Box.Repaint()
     for _, P in ipairs(panes) do
         for _, b in ipairs(P.buttons) do b.Paint(false); if b.picked then b.Pick(true) end end
-        if P.topLine and P.topLine:IsShown() then Style.PaintAccent(P.topLine, 0.9) end
+        if P.topLine and P.topLine:IsShown() and not ns.Chat.ApiOwned("boxTopLine") then
+            Style.PaintAccent(P.topLine, 0.9)
+        end
     end
     if side.rule then side.rule:SetColorTexture(1, 1, 1, 0.06) end
     Box.Font()

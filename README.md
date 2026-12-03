@@ -31,7 +31,7 @@ Daylight UI replaces the unit frames, action bars, nameplates, buffs, chat, bags
 | `DaylightUI_Skins` | The game's other windows and the world map |
 | `DaylightUI_QoL` | Small quality-of-life helpers |
 
-Making a plugin? [`API.md`](API.md) covers how to match the look and build on Daylight UI's frames.
+Making a plugin? [`API.md`](API.md) covers how to match the look or bring your own, and build on Daylight UI's frames.
 
 ---
 
@@ -61,12 +61,12 @@ Not everything belongs in Daylight UI itself. A lot of ideas work better as a pl
 
 **Make a plugin when:**
 - it's for one class, role or playstyle (a healer layout, a class resource, a PvP tracker);
-- it's a matter of taste: a different look, extra text on the frames, your own colors or fonts;
+- it's a matter of taste: a different look (even a whole new one), extra text on the frames, your own colors or fonts;
 - it ties Daylight UI to another addon, or skins one;
 - it's a big feature, one that was turned down here, or one you want to ship on your own schedule;
 - it's a profile pack or a preset for your guild or stream.
 
-Plugins need no permission, aren't held up by review, and keep working across updates as long as they stick to the calls in `API.md`. They can't include copies of Daylight UI's code or art, and they must stay free: donations are welcome, but nothing can be locked behind a payment, subscription or early access. See [`LICENSE`](LICENSE).
+Plugins need no permission, aren't held up by review, and keep working across updates as long as they stick to the calls in `API.md` (they may also use Daylight UI's own code where no call fits, but that part can break with any update). They can't include copies of Daylight UI's code or art, and they must stay free: donations are welcome, but nothing can be locked behind a payment, subscription or early access. See [`LICENSE`](LICENSE).
 
 ## What every change has to meet
 

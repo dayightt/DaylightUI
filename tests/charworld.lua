@@ -120,6 +120,11 @@ local function buildFrames(spec)
     local items = CreateFrame("Frame", "PaperDollItemsFrame", _G.PaperDollFrame)
     items:SetPoint("TOPLEFT", _G.PaperDollFrame, "TOPLEFT", 0, 0)
     items:SetSize(300, 400)
+    -- The game's XML puts the slots at level 100, over the model at 50.
+    items:SetFrameLevel(100)
+    local scene = CreateFrame("Frame", "CharacterModelScene", _G.PaperDollFrame)
+    scene:SetFrameLevel(50)
+    scene:SetAllPoints(_G.PaperDollFrame)
     items.flyoutSettings = { parent = _G.PaperDollFrame }
     items.EquipmentSlots, items.WeaponSlots = {}, {}
     for i, key in ipairs(CW.EQUIP) do
@@ -224,13 +229,17 @@ local function installInventory()
     -- S().aim = { kind = "enchant"|"condition", fits = { [slot id] = true } }.
     local function aimed(kind) return S().aim ~= nil and S().aim.kind == kind end
     local function fits(loc) return S().aim ~= nil and S().aim.fits[loc.equipmentSlotIndex] == true end
-    _G.ItemLocation = { CreateFromEquipmentSlot = function(_, id) return { equipmentSlotIndex = id } end }
+    _G.ItemLocation = { CreateFromEquipmentSlot = function(_, id) return { equipmentSlotIndex = id } end,
+        CreateFromBagAndSlot = function(_, bag, slot) return { bagID = bag, slotIndex = slot } end }
     _G.C_Spell = _G.C_Spell or {}
     C_Spell.TargetSpellIsEnchanting = function() return aimed("enchant") end
     C_Spell.TargetSpellChecksItemCondition = function() return aimed("condition") end
     C_Item.DoesItemExist = function(loc) return it(loc.equipmentSlotIndex) ~= nil end
     C_Item.DoesItemMatchTargetEnchantingSpell = function(loc) return aimed("enchant") and fits(loc) end
     C_Item.DoesItemMatchSpellItemCondition = function(loc) return aimed("condition") and fits(loc) end
+    -- True while any spell waits for an item, fitting or not; S().repair = the repair cursor.
+    _G.SpellCanTargetItem = function() return S().aim ~= nil end
+    _G.InRepairMode = function() return S().repair == true end
 end
 
 local function installStats()
@@ -258,7 +267,11 @@ local function installStats()
     _G.GetArmorPenetration = function() return secret(st().armorPen) end
     _G.GetSpellPenetration = function() return secret(st().spellPen) end
     _G.MANA, _G.RAGE, _G.ENERGY = "Mana", "Rage", "Energy"   -- the game's power words
-    _G.GetSpellBonusDamage = function() return secret(st().spell) end
+    -- A school's own power (CW stats.schools[school]) or the shared one.
+    _G.GetSpellBonusDamage = function(school)
+        local own = type(st().schools) == "table" and st().schools[school]
+        return secret(own or st().spell)
+    end
     _G.GetSpellBonusHealing = function() return secret(st().heal) end
     _G.GetSpellCritChance = function() return secret(st().scrit) end
     _G.GetManaRegen = function() return many(st().regen[1], st().regen[2]) end
@@ -319,6 +332,17 @@ local function installModelAndMenus()
     _G.IsTitleKnown = function(i) return titles[i] ~= nil and titles[i].known == true end
     _G.GetTitleName = function(i) return titles[i] and titles[i].name end
     _G.GetCurrentTitle = function() return S().title or 0 end
+    -- The game's own name line (CharacterFrame's title): the title's side
+    -- comes from its "%s" in the game's data, which a title may carry as
+    -- `format`; GetTitleName alone doesn't always say it with a space.
+    _G.UnitPVPName = function(unit)
+        local name = UnitName(unit)
+        local t = unit == "player" and titles[S().title or 0]
+        if not t then return name end
+        if t.format then return (string.gsub(t.format, "%%s", name)) end
+        if string.sub(t.name, 1, 1) == " " then return name .. t.name end
+        return t.name .. name
+    end
     -- Only the game's own code may change your title: from addon code the
     -- client refuses it (ADDON_ACTION_BLOCKED "SetCurrentTitle()", seen in game).
     _G.SetCurrentTitle = function(i)
@@ -358,14 +382,13 @@ local function installModelAndMenus()
             end
         end,
         GetNumEquipmentSets = function() return #sets end,
-        -- A set's items = { [slot id] = item id } (0 empty, 1 ignored) and
-        -- where = { [slot id] = location } (-1 missing, 0 empty, 1 ignored).
+        -- A set's items = { [slot id] = item id } (0 empty, 1 ignored).
         GetItemIDs = function(id)
             for _, s in ipairs(sets) do if s.id == id then return s.items or {} end end
         end,
-        GetItemLocations = function(id)
-            for _, s in ipairs(sets) do if s.id == id then return s.where or {} end end
-        end,
+        -- On some sets this crashed the client ("stack overwrite detected"), so
+        -- a call is only recorded: Daylight UI must never make it.
+        GetItemLocations = function(id) record("GetItemLocations", id); return {} end,
         GetIgnoredSlots = function(id)
             for _, s in ipairs(sets) do if s.id == id then return s.ignored or {} end end
         end,
@@ -540,8 +563,36 @@ local function installCurrency(spec)
             return d
         end,
         ExpandCurrencyList = function(i, on) record("ExpandCurrency", { i, on }) end,
-        SetCurrencyBackpack = function(i, on) record("Backpack", { i, on }) end,
+        SetCurrencyBackpack = function(i, on)
+            record("Backpack", { i, on })
+            if list[i] then list[i].isShowInBackpack = on end
+        end,
+        SetCurrencyUnused = function(i, on) record("Unused", { i, on }) end,
         GetCurrencyDescription = function(id) return "What currency " .. tostring(id) .. " is for." end,
+        GetCurrencyListLink = function(i) return list[i] and ("|Hcurrency:" .. tostring(list[i].currencyID) .. "|h[" .. list[i].name .. "]|h") end,
+        -- The backpack's list: the currencies marked for it, in list order.
+        GetBackpackCurrencyInfo = function(n)
+            local k = 0
+            for _, c in ipairs(list) do
+                if c.isShowInBackpack and not c.isHeader then
+                    k = k + 1
+                    if k == n then return { name = c.name, quantity = c.quantity, currencyTypesID = c.currencyID } end
+                end
+            end
+        end,
+        -- Transfers: spec.transfer = { ready = bool, [currency id] = { ok, reason } }.
+        RequestCurrencyDataForAccountCharacters = function() record("RequestAccountData", true) end,
+        IsAccountCharacterCurrencyDataReady = function() return not (spec.transfer and spec.transfer.ready == false) end,
+        IsCurrencyTransferInProgress = function() return false end,
+        IsAccountTransferableCurrency = function(id)
+            for _, c in ipairs(list) do if c.currencyID == id then return c.isAccountTransferable == true end end
+            return false
+        end,
+        CanTransferCurrency = function(id)
+            local t = spec.transfer and spec.transfer[id]
+            if t then return t[1], t[2] end
+            return true, nil
+        end,
     }
 end
 
@@ -579,6 +630,8 @@ local function installPet()
     }
     _G.PET_HAPPINESS1, _G.PET_HAPPINESS2, _G.PET_HAPPINESS3 = "Unhappy", "Content", "Happy"
     _G.PET_DAMAGE_PERCENTAGE = "Pet is doing %d%% damage"
+    _G.PET_DIET_TEMPLATE, _G.PET_FOOD_DELIMIT = "Diet: %s", ", "
+    _G.GAINING_LOYALTY, _G.LOSING_LOYALTY = "Gaining loyalty", "Losing loyalty"
     _G.CAMERA_TRANSITION_TYPE_IMMEDIATE, _G.CAMERA_MODIFICATION_TYPE_DISCARD = 1, 1
 end
 

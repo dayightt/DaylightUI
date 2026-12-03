@@ -3,13 +3,15 @@ local stub = require("stub")
 -- The flight timer (QoL/Flight.lua): a banner while on a flight path, with the
 -- time left from your own earlier flights or the game's path lengths.
 
-local onTaxi, taken, mapNodes, hops
+local onTaxi, taken, mapNodes, hops, earlyAsked, mapHere
 
 -- A flight master in Stormwind (slot 1, node 2) with Ironforge (slot 2, node 6)
 -- and Menethil Harbor (slot 3, node 7, by way of Ironforge) reachable.
 -- ids = false means a client without C_TaxiMap (names only).
 local function world(ids)
-    onTaxi, taken = false, {}
+    onTaxi, taken, earlyAsked, mapHere = false, {}, 0, 1453
+    _G.C_Map = _G.C_Map or {}
+    _G.C_Map.GetBestMapForUnit = function(unit) if unit == "player" then return mapHere end end
     mapNodes = {
         { slotIndex = 1, nodeID = 2, name = "Stormwind, Elwynn", state = 0 },
         { slotIndex = 2, nodeID = 6, name = "Ironforge, Dun Morogh", state = 1 },
@@ -24,7 +26,7 @@ local function world(ids)
     end
     _G.UnitOnTaxi = function(unit) return unit == "player" and onTaxi end
     _G.TakeTaxiNode = function(slot) taken[#taken + 1] = slot end
-    _G.TaxiRequestEarlyLanding = function() end
+    _G.TaxiRequestEarlyLanding = function() earlyAsked = earlyAsked + 1 end
     _G.NumTaxiNodes = function() return #mapNodes end
     _G.TaxiNodeName = function(i) return mapNodes[i] and mapNodes[i].name end
     _G.TaxiNodeGetType = function(i) return mapNodes[i] and (mapNodes[i].state == 0 and "CURRENT" or "REACHABLE") end
@@ -131,11 +133,59 @@ T.test("flight: a first flight counts down from the game's path length", functio
     stub.Advance(70)
     F.Tick()
     T.eq(box.time:GetText(), "0:30")
+    stub.Advance(20)
     land(F)
-    T.eq(F.Routes()["2>7"], 70, "your own time is learned all the same")
+    T.eq(F.Routes()["2>7"], 90, "your own time is learned all the same")
     leave()
     fly(F, 3)
-    T.eq(box.time:GetText(), "1:10", "and beats the path's guess next time")
+    T.eq(box.time:GetText(), "1:30", "and beats the path's guess next time")
+end)
+
+T.test("flight: pointing at a stop's dot names it", function()
+    local F = login()
+    stub.qol.FlightPaths = { ["2>6"] = 60, ["7>6"] = 40 }
+    fly(F, 3)
+    settle()
+    local tip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    _G.GameTooltip = tip
+    function tip:SetOwner(o) self.__owner = o end
+    function tip:IsOwned(o) return self.__owner == o end
+    local hit = bar().f.stops[1].hit
+    T.truthy(hit and hit:IsShown(), "the dot takes the mouse")
+    local Tips, title = DaylightUI.Tips
+    local was = Tips.Title
+    Tips.Title = function(text, ...) title = text return was(text, ...) end
+    hit:GetScript("OnEnter")(hit)
+    Tips.Title = was
+    T.truthy(GameTooltip:IsShown() and GameTooltip:IsOwned(hit), "a tooltip at once, over the dot")
+    T.eq(title, "Ironforge", "with the stop's name")
+    hit:GetScript("OnLeave")(hit)
+    T.falsy(GameTooltip:IsShown(), "gone with the mouse")
+end)
+
+T.test("flight: the land-early button heads for the next stop", function()
+    local F = login()
+    stub.qol.FlightPaths = { ["2>6"] = 60, ["7>6"] = 40 }
+    fly(F, 3)
+    settle()
+    local box = bar().f
+    T.truthy(box.leave:IsShown(), "shown with a stop ahead")
+    T.eq(F.LeaveTip(), "Get off at Ironforge", "its tooltip names the next stop")
+    stub.Advance(20)
+    F.Tick()
+    box.leave:GetScript("OnClick")(box.leave, "LeftButton")
+    T.eq(earlyAsked, 1, "asks the game to land early")
+    T.eq(box.name:GetText(), "Ironforge", "now flying to the stop")
+    T.eq(box.time:GetText(), "0:40", "the time left to it")
+    settle()
+    T.falsy(box.leave:IsShown(), "gone once asked")
+    land(F)
+    T.isnil(F.Routes()["2>7"], "not learned")
+    T.falsy(welcomed(), "no welcome to the old destination")
+    leave()
+    fly(F, 2)
+    settle()
+    T.falsy(box.leave:IsShown(), "a direct flight has no stop to land at")
 end)
 
 T.test("flight: the shipped path table covers Stormwind to Ironforge", function()
@@ -146,6 +196,7 @@ end)
 
 T.test("flight: a learned route shows the time left and fills as you fly", function()
     local F = login()
+    noPaths()
     F.Routes()["2>6"] = 100
     fly(F)
     local box = bar().f
@@ -168,6 +219,62 @@ T.test("flight: a learned route shows the time left and fills as you fly", funct
     T.eq(F.Routes()["2>6"], 105, "the newest flight's time replaces the old one")
 end)
 
+-- A Horde flight master in Undercity (node 11) with Tarren Mill (node 13) and
+-- Kargath (node 21, a direct path of its own) reachable.
+local function undercity()
+    mapNodes = {
+        { slotIndex = 1, nodeID = 11, name = "Undercity, Tirisfal", state = 0 },
+        { slotIndex = 2, nodeID = 13, name = "Tarren Mill, Hillsbrad", state = 1 },
+        { slotIndex = 3, nodeID = 21, name = "Kargath, Badlands", state = 1 },
+    }
+    hops = { [2] = { { 1, 2 } }, [3] = { { 1, 3 } } }
+end
+
+T.test("flight: a learned time far under the path's doesn't end the flight early", function()
+    local F = login()
+    undercity()
+    local path = stub.qol.FlightPaths["11>21"]
+    T.truthy(path and path > 400, "the shipped table has Undercity to Kargath")
+    -- An earlier flight saved about the time to Tarren Mill as the whole route.
+    F.Routes()["11>21"] = 141
+    fly(F, 3)
+    local box = bar().f
+    T.eq(box.name:GetText(), "Kargath")
+    T.eq(box.time:GetText(), F.FormatTime(path), "counts down from the path, not the bad time")
+    stub.Advance(131)   -- over the water by Tarren Mill
+    F.Tick()
+    T.eq(box.time:GetText(), F.FormatTime(path - 131), "minutes left, not 0:10")
+    T.truthy(box.bar:GetValue() < 0.3, "the line isn't nearly full")
+end)
+
+T.test("flight: a flight cut far short of the path isn't learned", function()
+    local F = login()
+    undercity()
+    fly(F, 3)
+    stub.Advance(141)   -- off at Tarren Mill without the land-early call being seen
+    land(F)
+    T.isnil(F.Routes()["11>21"], "not saved as the route's time")
+    leave()
+    local path = stub.qol.FlightPaths["11>21"]
+    fly(F, 3)
+    stub.Advance(path - 3)
+    land(F)
+    T.eq(F.Routes()["11>21"], path - 3, "a whole flight still is")
+end)
+
+T.test("flight: running past the learned time hands over to the path's", function()
+    local F = login()
+    undercity()
+    local path = stub.qol.FlightPaths["11>21"]
+    F.Routes()["11>21"] = path - 60   -- close enough to trust
+    fly(F, 3)
+    local box = bar().f
+    T.eq(box.time:GetText(), F.FormatTime(path - 60), "your own time first")
+    stub.Advance(path - 40)
+    F.Tick()
+    T.eq(box.time:GetText(), F.FormatTime(40), "still flying: the path's time left, not Almost there")
+end)
+
 T.test("flight: without the client's flight point list, names are the key", function()
     local F = login(false)
     noPaths()
@@ -179,6 +286,7 @@ end)
 
 T.test("flight: a map opened before the client has its points still learns the route", function()
     local F = login()
+    noPaths()
     local later = mapNodes
     mapNodes = {}
     stub.FireEvent("TAXIMAP_OPENED", 1)
@@ -237,6 +345,98 @@ T.test("flight: no take-off within the wait drops the pick", function()
     onTaxi = true
     F.Tick()
     T.falsy(shown(), "a later taxi ride without a pick shows nothing")
+end)
+
+-- The druids' flight out of Nighthaven starts from the flight master's words,
+-- not his map: no TakeTaxiNode, no TAXIMAP_OPENED. Taking it closes the talk
+-- and takes control away; the taxi flag can come a moment after either.
+local function inMoonglade(faction)
+    mapHere = 1450
+    stub.units.player = stub.units.player or { name = "Tester", isPlayer = true }
+    stub.units.player.faction = faction
+end
+
+T.test("flight: the druid flight from Nighthaven to Thunder Bluff shows the timer", function()
+    local F = login()
+    inMoonglade("Horde")
+    stub.FireEvent("GOSSIP_CLOSED", false)
+    stub.FireEvent("PLAYER_CONTROL_LOST")
+    F.Tick()
+    T.falsy(shown(), "nothing until the taxi flag is on")
+    onTaxi = true
+    F.Tick()
+    settle()
+    T.truthy(shown(), "the banner is up for a flight started by talking")
+    local box = bar().f
+    T.eq(box.name:GetText(), "Thunder Bluff", "the destination is known without the map")
+    T.eq(box.from:GetText(), "Nighthaven", "and where it left from")
+    T.eq(box.time:GetText(), "9:04", "counts down from the game's own path length")
+    stub.Advance(530)
+    land(F)
+    T.truthy(welcomed(), "welcomed on landing")
+    T.eq(welcome().name:GetText(), "Thunder Bluff")
+    T.eq(F.Routes()["63>22"], 530, "the flight is learned like any other route")
+    leave()
+end)
+
+T.test("flight: the Alliance druid flight from Nighthaven heads for Rut'theran Village", function()
+    local F = login()
+    inMoonglade("Alliance")
+    -- Only the control event this time, with the taxi flag already on.
+    onTaxi = true
+    stub.FireEvent("PLAYER_CONTROL_LOST")
+    F.Tick()
+    settle()
+    T.truthy(shown(), "the banner is up")
+    T.eq(bar().f.name:GetText(), "Rut'theran Village")
+    T.eq(bar().f.time:GetText(), "2:32")
+end)
+
+T.test("flight: the druid flight is caught from the talk closing alone", function()
+    local F = login()
+    inMoonglade("Horde")
+    stub.FireEvent("GOSSIP_CLOSED", false)
+    stub.Advance(1)
+    F.Tick()
+    onTaxi = true
+    F.Tick()
+    T.truthy(shown(), "no control event needed")
+    T.eq(bar().f.name:GetText(), "Thunder Bluff")
+end)
+
+T.test("flight: a stun in Moonglade shows nothing and stops watching", function()
+    local F = login()
+    inMoonglade("Horde")
+    stub.FireEvent("PLAYER_CONTROL_LOST")
+    F.Tick()
+    stub.Advance(F.START_WAIT + 1)
+    F.Tick()
+    onTaxi = true
+    F.Tick()
+    T.falsy(shown(), "a taxi much later isn't taken for the druid flight")
+end)
+
+T.test("flight: the flight master's map in Moonglade still names the picked point", function()
+    local F = login()
+    inMoonglade("Horde")
+    stub.FireEvent("TAXIMAP_OPENED", 1)
+    TakeTaxiNode(2)
+    stub.FireEvent("PLAYER_CONTROL_LOST")
+    onTaxi = true
+    F.Tick()
+    T.truthy(shown())
+    T.eq(bar().f.name:GetText(), "Ironforge", "the map's pick wins over the druid flight")
+end)
+
+T.test("flight: elsewhere a taxi without a pick still shows nothing", function()
+    local F = login()
+    inMoonglade("Horde")
+    mapHere = 1453
+    stub.FireEvent("GOSSIP_CLOSED", false)
+    stub.FireEvent("PLAYER_CONTROL_LOST")
+    onTaxi = true
+    F.Tick()
+    T.falsy(shown())
 end)
 
 T.test("flight: switched off, nothing shows and nothing is learned", function()
@@ -331,6 +531,7 @@ end)
 
 T.test("flight: the line moves on every frame in the air, the text on the tick", function()
     local F = login()
+    noPaths()
     F.Routes()["2>6"] = 100
     fly(F)
     local box = bar().f
@@ -379,7 +580,8 @@ T.test("flight: width, sizes and the box follow their settings", function()
     DaylightUI:Set("QoL", "flightAccentLine", false)
     T.falsy(f.box.topLine:IsShown(), "no accent line")
     DaylightUI:Set("QoL", "flightBack", false)
-    DaylightUI:Set("QoL", "flightBorder", false)
+    DaylightUI:Set("QoL", "flightFrame.global", false)
+    DaylightUI:Set("QoL", "flightFrame.borderAlpha", 0)
     T.truthy(f.name:IsShown(), "the text without a box")
     DaylightUI.SetTestMode(false)
 end)

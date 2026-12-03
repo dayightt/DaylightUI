@@ -1,7 +1,7 @@
 -- Profession window. The game still runs the trade skill: casting a profession spell
 -- opens it (TRADE_SKILL_SHOW), Forever's ProfessionsFrame shows, and its OnHide closes
--- the trade skill (C_TradeSkillUI.CloseTradeSkill). That frame is parked under the
--- kit's veil (Win.Follow) so all of it keeps running, and this window shows in its
+-- the trade skill (C_TradeSkillUI.CloseTradeSkill). That frame is held aside by the
+-- kit (Win.Follow) so all of it keeps running, and this window shows in its
 -- place and closes with it.
 --
 -- The game's all-professions overview (BookPage, inside the same frame on Forever) is
@@ -14,9 +14,10 @@
 -- Works in combat too: nothing in it is protected, so the game's frame stays parked
 -- through a fight and a profession opened then still uses this window.
 --
--- Tabs switch professions with C_TradeSkillUI.OpenTradeSkill, like the game's
--- OpenProfessionUIToSkillLine. Only from a click: it works from a slash command but is
--- blocked from an update.
+-- Tabs switch professions by casting the profession's spell from a secure button
+-- laid over the tab (Craft.TabCaster), as the game's own tabs do. In a fight they
+-- fall back to C_TradeSkillUI.OpenTradeSkill, which needs a click: it works from a
+-- slash command but is blocked from an update.
 
 local _, DUI = ...
 DUI.Craft = DUI.Craft or {}
@@ -86,6 +87,7 @@ local function eased(f, piece, on)
 end
 
 local function header(f, prof)
+    f.headerProf = prof and { id = prof.id, name = prof.name, skill = prof.skill, bonus = prof.bonus, max = prof.max }
     if not prof then eased(f, f.drop, false) end
     f.skill.wanted = prof ~= nil
     f.skill:SetShown(prof ~= nil)
@@ -224,7 +226,17 @@ end
 
 function Craft.MakeTabs(f)
     local tabs = ns.Data.Tabs()
-    if Craft.tabs and sameTabs(tabs, Craft.tabs) then return end
+    if Craft.tabs and sameTabs(tabs, Craft.tabs) then
+        -- A rank trained since (Journeyman Blacksmithing) is a new spell for the
+        -- same profession: each tab takes its profession's spell as it is now.
+        local spellOf = {}
+        for _, t in ipairs(tabs) do spellOf[t.skillLine] = t.spellID end
+        for _, b in ipairs(f.tabs or {}) do
+            if spellOf[b.id] then b.spellID = spellOf[b.id] end
+        end
+        Craft.tabs = tabs
+        return
+    end
     Craft.tabs = tabs
     for _, b in ipairs(f.tabs or {}) do b:Hide() end
     if #tabs < 2 then
@@ -235,7 +247,59 @@ function Craft.MakeTabs(f)
     end
     local list = {}
     for _, t in ipairs(tabs) do list[#list + 1] = { id = t.skillLine, text = t.name } end
-    Win.Tabs(f, list, Craft.Switch)
+    Win.Tabs(f, list, Craft.Switch, { onReorder = function(ids)
+        ns.Data.SetOrder(ids)
+        Craft.tabs = ns.Data.Tabs()
+    end })
+    for i, b in ipairs(f.tabs) do
+        b.spellID = tabs[i].spellID
+        b:HookScript("OnEnter", function(self) Craft.TabCaster(f, self, self.spellID) end)
+    end
+end
+
+-- Out of combat a tab casts its profession's spell through a secure button laid
+-- over it, as the game's own tab does. Herbalism's Gardening and Fishing's Bait and
+-- Tackle open only that way: OpenTradeSkill with their skill line opens nothing.
+-- In a fight the caster is gone and the tab's own click calls OpenTradeSkill.
+Craft.TAB_CASTER = "DaylightUICraftTab"
+function Craft.TabCaster(f, b, spellID)
+    if not Craft.tabCaster then
+        Craft.tabCaster = Win.Caster({ name = Craft.TAB_CASTER,
+            above = function() return f end,
+            enter = function(row) row.Paint(true) end,
+            leave = function(row) row.Paint(false) end,
+            -- A tab dragged from here: its release must not cast, so the caster
+            -- holds no spell until the mouse is let go, then it's laid again over
+            -- whichever tab the mouse is on.
+            drag = function(row)
+                local btn = Craft.tabCaster.button
+                if btn and not InCombatLockdown() then btn:SetAttribute("type1", nil) end
+                Win.TabDragStart(f, row)
+            end,
+            drop = function()
+                Win.TabDragStop(f)
+                C_Timer.After(0, function()
+                    for _, t in ipairs(f.tabs or {}) do
+                        if t:IsMouseOver() then return Craft.TabCaster(f, t, t.spellID) end
+                    end
+                end)
+            end,
+            post = function(row, button)
+                if button ~= "LeftButton" or Win.TabDropped(f) then return end
+                -- After a click the caster holds no spell until the tab's OnEnter
+                -- lays it again: the profession it opened is the open one now, and
+                -- the open one's tab casts nothing.
+                local btn = Craft.tabCaster.button
+                if btn and not InCombatLockdown() then btn:SetAttribute("type1", nil) end
+                if f.tab == row.id then return end
+                Win.PickTab(f, row.id)
+                if DUI.Sound then DUI.Sound.Play("click") end
+            end })
+        f:HookScript("OnHide", function() Craft.tabCaster.Hide() end)
+    end
+    local open = ns.Data.Profession()
+    local attrs = (type(spellID) == "number" and not (open and open.id == b.id)) and { type1 = "spell", spell = spellID } or nil
+    Craft.tabCaster.Over(b, attrs)
 end
 
 -- A tab opens that profession in the game; its window stays up and this one with it.
@@ -292,16 +356,37 @@ function Craft.Picked()
     return nil
 end
 
-local function showRecipe(page, keep)
+-- refresh: the list was read again, so the recipe side writes only what moved
+-- when it shows the same recipe (Recipe.Refresh).
+local function showRecipe(page, keep, refresh)
     local data = ns.List.data
     local id = Craft.Picked()
-    ns.Recipe.Fill(page.recipe, id and data and data.byID[id] or nil, keep)
+    local r = id and data and data.byID[id] or nil
+    if refresh then return ns.Recipe.Refresh(page.recipe, r) end
+    ns.Recipe.Fill(page.recipe, r, keep)
+end
+
+-- A recipe the game asked to open (OPEN_RECIPE_RESPONSE, from the tracker's click),
+-- taken once the list that holds it is in, as the game's frame waits for its list.
+-- Returns its id when the list has it.
+local function wanted()
+    local id, data = Craft.wanted, ns.List.data
+    if not (id and data and data.prof and data.byID[id]) or ns.Data.Changing() then return nil end
+    Craft.wanted = nil
+    return id
 end
 
 local function fill(page)
     page.list:SetWidth(Craft.ListWidth((Craft.Size())))   -- grip size (Win.Resizable)
     ns.List.Fill(page.list)
     local prof = ns.List.data.prof
+    local want = wanted()
+    if want then
+        Craft.picked[prof.id] = want
+        ns.List.PaintPick(want)
+        local line = ns.List.lines and ns.List.lines[want]
+        if line and line:IsShown() then page.list.stack:Reveal(line) end
+    end
     if prof and not Craft.Picked() then
         Craft.picked[prof.id] = ns.List.First()
         ns.List.PaintPick(Craft.picked[prof.id])
@@ -329,29 +414,41 @@ function Craft.Pick(id)
     Craft.TellState()
 end
 
--- List re-read (bags, a craft, a skill-up): the right side and header follow, scrolls kept.
-function Craft.Refreshed()
+-- Whether the header already shows this profession's name and skill.
+local function headerShows(f, prof)
+    local was = f.headerProf
+    if not (was and prof) then return was == prof end
+    return was.id == prof.id and was.name == prof.name and was.skill == prof.skill
+        and was.bonus == prof.bonus and was.max == prof.max
+end
+
+-- List re-read (bags, a craft, a skill-up): the right side and header follow, scrolls
+-- kept. Each craft of a run reads the list, so only what changed is drawn again;
+-- full (a new look or scale) draws both again.
+function Craft.Refreshed(full)
     local f = Craft.frame
     local page = f and f.pages.recipes
     if not (page and Win.IsOpen(f)) then return end
     local prof = ns.List.data.prof
     if prof and prof.id ~= Craft.shown then return Craft.Refill() end
-    header(f, prof)
-    showRecipe(page, true)
+    local want = wanted()
+    if want then Craft.Select(want) end
+    if full or not headerShows(f, prof) then header(f, prof) end
+    showRecipe(page, true, not full)
     Craft.TellState()
 end
 
 -- Open, close, follow the game's frame
 
 -- Dragged position (header, Win.Drag, saved per profile in the module's `spot`), else
--- the game's own spot: anchored to the top-left of its veiled window, the left panel spot.
+-- the game's own spot, read from its parked window's anchor: the left panel spot.
 local function spot()
     local s = ns.module and ns.module.db and ns.module.db.spot
     if type(s) == "table" and type(s[1]) == "number" and type(s[2]) == "number" then return s end
     return nil
 end
 
--- While this window is open the game's veiled window sits with its top right just
+-- While this window is open the game's parked window sits with its top right just
 -- above it. Other addons pin buttons inside its top-right corner (ItemTree's View,
 -- TradeSkillMaster's switch) and only check whether it's shown, so otherwise they'd
 -- float alone at the game's spot. This way they sit on this window's top edge.
@@ -380,11 +477,8 @@ function Craft.Pin(_, g)
     if rel == f and y == lift then return end
     if not pinnedTo(g) then Craft.home = nil end   -- the game placed it, so its spot changed
     if Craft.home == nil then
-        local l, t = g:GetLeft(), g:GetTop()
-        if type(l) == "number" and type(t) == "number" then
-            local k = g:GetEffectiveScale() / UIParent:GetEffectiveScale()
-            Craft.home = { l * k, t * k }
-        end
+        local x, y = Win.Followers.Home(g)
+        if x then Craft.home = { x, y } end
     end
     g:ClearAllPoints()
     g:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, lift)
@@ -403,6 +497,22 @@ function Craft.Unpin()
     g:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", r, t)
 end
 
+-- The pin's offset is in the parked holder's units, a thousand times too large once
+-- the game's window is back on the screen, so a window handed back still showing
+-- goes to the spot the game had given it. A hidden one is placed by the game when
+-- it next opens.
+function Craft.Parked(_, g, parked)
+    if parked or not (g and pinnedTo(g)) or InCombatLockdown() then return end
+    local h = Craft.home
+    local s = g:GetScale()
+    g:ClearAllPoints()
+    if h and type(s) == "number" and s > 0 then
+        g:SetPoint("TOPLEFT", UIParent, "TOPLEFT", h[1] / s, h[2] / s)
+    else
+        g:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
+    end
+end
+
 -- Its own spot, else the game's left panel spot, read before the game's window is
 -- pinned to this one. Never anchored to it, which would loop.
 local function place(f)
@@ -412,17 +522,13 @@ local function place(f)
         Win.PlaceTop(f, s[1], s[2])
     else
         if g and not pinnedTo(g) then
-            local l, t = g:GetLeft(), g:GetTop()
-            if type(l) == "number" and type(t) == "number" then
-                local k = g:GetEffectiveScale() / UIParent:GetEffectiveScale()
-                Craft.home = { l * k, t * k }
-            end
+            local x, y = Win.Followers.Home(g)
+            if x then Craft.home = { x, y } end
         end
         f:ClearAllPoints()
         local h = Craft.home
         if h then
-            local k = UIParent:GetEffectiveScale() / f:GetEffectiveScale()
-            f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", h[1] * k, h[2] * k)
+            f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", h[1] / f:GetScale(), h[2] / f:GetScale())
         else
             f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
         end
@@ -544,8 +650,8 @@ function Craft.GiveAway()
     Win.Followers.Unpark(Craft.follow, "craft")
 end
 
--- Switched back: an open game window showing the player's own recipes goes under the
--- veil again, and the follower's next look opens this one in its place.
+-- Switched back: an open game window showing the player's own recipes is held
+-- aside again, and the follower's next look opens this one in its place.
 function Craft.TakeBack()
     local g = Craft.Game()
     if not (Craft.follow and g and g:IsShown()) or Win.Followers.Parked(Craft.follow, "craft") then return end
@@ -576,15 +682,17 @@ function Craft.Changed(_, shown)
     end
     local g = Craft.Game()
     if not g then return end
+    -- A list still coming in can't say whose it is: a link may read as nothing, or
+    -- as the profession that was open before. Craft.Settled looks again once it's in,
+    -- the same wait the game's own frame does.
+    if ns.Data.Changing() and type(g.BookPage) == "table" and not g.BookPage:IsShown() then
+        Craft.waiting = "first"
+        return
+    end
     local page = Craft.PageFor(g)
     if page == "overview" then return Craft.Open(true) end
     if page == "view" then return ns.View.Open() end
-    if not page then
-        -- Someone's list hasn't arrived, so there's no way to tell whose it is yet. Craft.Settled
-        -- checks again.
-        if ns.Data.Changing() then Craft.waiting = true; return end
-        return lend()
-    end
+    if not page then return lend() end
     Craft.Open()
 end
 
@@ -600,6 +708,12 @@ function Craft.TradeSkillShown()
         return
     end
     if not Win.Followers.Shown(Craft.follow, "craft") then return end
+    -- Someone's link clicked over an open window reads as the old profession until
+    -- its list is in, so the pick waits for it (Craft.Settled).
+    if g and ns.Data.Changing() then
+        Craft.waiting = Craft.waiting or "shown"
+        return
+    end
     local page = g and Craft.PageFor(g)
     if page == "view" then
         if Win.IsOpen(Craft.frame) then shut(Craft.frame) end
@@ -620,8 +734,10 @@ function Craft.Settled()
         if Craft.Ours(g) and not kept() then Win.Followers.Reclaim(Craft.follow, "craft") end
         return
     end
-    if not Craft.waiting then return end
+    local waiting = Craft.waiting
+    if not waiting or ns.Data.Changing() then return end
     Craft.waiting = nil
+    if waiting == "shown" then return Craft.TradeSkillShown() end
     Craft.Changed("craft", true)
 end
 
@@ -784,7 +900,7 @@ function Craft.Apply()
     Win.Repaint(f)
     if Win.IsOpen(f) then
         ns.List.Render(f.pages.recipes.list, true)   -- repaint counts and headings in the new accent
-        Craft.Refreshed()
+        Craft.Refreshed(true)
     end
     ns.View.Apply()
 end
@@ -801,8 +917,7 @@ function Craft.PadKeys(f)
         run = function(at)
             local r = recipeOf(at)
             DUI.Widgets.OpenMenu(at, { "share" }, { share = SOCIAL_SHARE_TEXT or L["Share"] }, nil, function()
-                local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
-                if type(insert) == "function" then insert(r.link) end
+                DUI.InsertLink(r.link)
             end, 160)
         end })
     table.insert(f.padKeys, { key = "MENU_RIGHT", label = FILTER or L["Filter"],
@@ -816,7 +931,7 @@ end
 function Craft.Build(mod)
     ns.module = mod
     if Craft.frame then return Craft.frame end
-    local f = Win.New({ name = Craft.NAME, back = "Professions", w = Craft.W, h = Craft.H, portrait = true })
+    local f = Win.New({ name = Craft.NAME, escape = false, back = "Professions", w = Craft.W, h = Craft.H, portrait = true })
     Craft.frame = f
     f.onClose = Craft.Close
     Craft.PadKeys(f)
@@ -873,6 +988,17 @@ function Craft.Build(mod)
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", Craft.Unpin)
     DUI.RegisterEvent("TRADE_SKILL_SHOW", function() C_Timer.After(0, Craft.TradeSkillShown) end)
     DUI.RegisterEvent("TRADE_SKILL_LIST_UPDATE", function() C_Timer.After(0, Craft.Settled) end)
+    DUI.RegisterEvent("OPEN_RECIPE_RESPONSE", function(_, recipeID)
+        if DUI.IsSecret(recipeID) or type(recipeID) ~= "number" then return end
+        Craft.wanted = recipeID
+        -- Already open on its profession: pick it now. Otherwise the list it comes
+        -- with takes it (fill, Craft.Refreshed).
+        C_Timer.After(0, function()
+            if not Win.IsOpen(f) or ns.Data.Changing() then return end
+            local want = wanted()
+            if want then Craft.Select(want) end
+        end)
+    end)
     -- A skill point can arrive without a list update, so re-read the skill for the header.
     DUI.RegisterEvent("SKILL_LINES_CHANGED", function()
         if not Win.IsOpen(f) then return end
@@ -884,8 +1010,9 @@ function Craft.Build(mod)
     end)
     -- No width: the game sizes its profession window itself for each page and
     -- reads that, so resizing it here would only fight the game.
-    Craft.follow = Win.Follow({ key = "craft", frames = { craft = Craft.Game }, veil = { craft = true },
-        changed = Craft.Changed, pin = Craft.Pin, leave = function() return not DUI.craftOwnWindow end })
+    Craft.follow = Win.Follow({ key = "craft", frames = { craft = Craft.Game }, aside = { craft = true },
+        changed = Craft.Changed, pin = Craft.Pin, onPark = Craft.Parked,
+        leave = function() return not DUI.craftOwnWindow end })
     Craft.Apply()
     return f
 end

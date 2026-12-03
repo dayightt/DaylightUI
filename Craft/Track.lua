@@ -55,8 +55,9 @@ function Track.Set(id, on)
 end
 
 -- Name and materials of a tracked recipe, read whether or not its profession is open.
+-- A schematic never changes, so the profession window's cached one is used.
 function Track.Read(id)
-    local s = call("GetRecipeSchematic", id, false)
+    local s = ns.Data.Schematic(id) or call("GetRecipeSchematic", id, false)
     local name = type(s) == "table" and type(s.name) == "string" and s.name or nil
     if not name then
         local info = call("GetRecipeInfo", id)
@@ -76,20 +77,49 @@ local function headTip(b)
     Tips.Clear()
     Tips.Title(b.recipe and b.recipe.name or "")
     Tips.Hint(L["Click: open the recipe"])
-    Tips.Hint(L["Right-click: stop tracking"])
+    Tips.Hint(L["Shift-click: link it, or stop tracking"])
+    Tips.Hint(L["Right-click: more"])
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
 end
 
-local function matTip(b)
+local matTip = DUI.Win.Parts.ItemTip(function(b)
     if not (GameTooltip and b.itemID) then return end
     GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
     if type(GameTooltip.SetItemByID) == "function" then GameTooltip:SetItemByID(b.itemID) end
     GameTooltip:Show()
-end
+end)
 
 local function hideTip(b)
     if GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+end
+
+-- A click, the game's tracker's way (OnBlockHeaderClick): Shift links the recipe
+-- while a chat box is open, Shift without one stops tracking it, else it opens.
+function Track.Click(r)
+    local mod = type(IsModifiedClick) == "function" and IsModifiedClick
+    local U = type(ChatFrameUtil) == "table" and ChatFrameUtil or nil
+    if mod and mod("CHATLINK") and U and type(U.GetActiveWindow) == "function" and U.GetActiveWindow() then
+        local link = call("GetRecipeLink", r.id)
+        if type(link) == "string" and type(U.InsertLink) == "function" then U.InsertLink(link) end
+        return
+    end
+    if mod and mod("RECIPEWATCHTOGGLE") then return Track.Set(r.id, false) end
+    call("OpenRecipe", r.id)
+end
+
+-- Right-click: View Recipe (while the spell is known) and Untrack.
+function Track.Menu(owner, r)
+    local keys, values = {}, {}
+    local SB = C_SpellBook
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
+    if SB and type(SB.IsSpellInSpellBook) == "function" and SB.IsSpellInSpellBook(r.id, bank, false) == true then
+        keys[1], values.view = "view", PROFESSIONS_TRACKING_VIEW_RECIPE or L["View Recipe"]
+    end
+    keys[#keys + 1], values.untrack = "untrack", PROFESSIONS_UNTRACK_RECIPE or L["Untrack"]
+    DUI.Widgets.OpenMenu(owner, keys, values, nil, function(k)
+        if k == "view" then call("OpenRecipe", r.id) else Track.Set(r.id, false) end
+    end, nil, { atCursor = true })
 end
 
 local function makeHead()
@@ -111,12 +141,8 @@ local function makeHead()
         local r = self.recipe
         if not r then return end
         if DUI.Sound then DUI.Sound.Play("click") end
-        if button == "RightButton" then
-            DUI.Widgets.OpenMenu(self, { "untrack" }, { untrack = PROFESSIONS_UNTRACK_RECIPE or L["Untrack"] }, nil,
-                function() Track.Set(r.id, false) end, nil, { atCursor = true })
-        else
-            call("OpenRecipe", r.id)
-        end
+        if button == "RightButton" then return Track.Menu(self, r) end
+        Track.Click(r)
     end)
     return b
 end
@@ -159,11 +185,18 @@ end
 
 -- Draws the list. Each count eases in when it changes (a bag filling up), and the
 -- whole panel fades in as the first recipe is tracked and out after the last.
-Track.counts = {}
+-- Track.counts holds what each recipe's material showed last time, keyed by
+-- countKey; Track.next is filled on each draw and the two swap.
+Track.counts, Track.next = {}, {}
+
+-- Item ids stay far under this, so one number keys a recipe and a material.
+local KEY_SPAN = 1e7
+local function countKey(id, itemID) return id * KEY_SPAN + itemID end
 
 function Track.Fill()
     local ids = Track.IDs()
     local want = Track.Needed() and #ids > 0
+    Track.missing = nil
     if not want then
         if holder and holder:IsShown() and not holder.leaving then
             holder.leaving = true
@@ -178,9 +211,10 @@ function Track.Fill()
     local INK = Style.INK
     local y, nh, nm = Track.PAD, 0, 0
     local w = Track.W - 2 * Track.PAD
-    local seen = {}
+    local seen = wipe(Track.next)
     for i, id in ipairs(ids) do
         local r = Track.Read(id)
+        if r.name == "" then Track.missing = true end
         if i > 1 then y = y + Track.GAP end
         nh = nh + 1
         local head = take(holder.heads, makeHead, nh)
@@ -198,20 +232,25 @@ function Track.Fill()
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", holder, "TOPLEFT", Track.PAD + 8, -y)
             b:SetSize(w - 8, Track.LINE)
-            local text = string.format(L["%d / %d"], m.have, m.need)
-            b.count:SetText(text)
+            -- The count's text is only made again when it changed.
+            if b.have ~= m.have or b.need ~= m.need then
+                b.have, b.need = m.have, m.need
+                b.count:SetText(string.format(L["%d / %d"], m.have, m.need))
+            end
             Style.InkText(b.count, m.have >= m.need and "GOOD" or "pop")
+            if not m.name then Track.missing = true end
             b.name:SetText(m.name or (RETRIEVING_ITEM_INFO or L["Loading..."]))
             Style.InkText(b.name, m.have >= m.need and "LABEL" or "TEXT")
-            local key = id .. ":" .. m.itemID
-            seen[key] = text
-            if Track.counts[key] and Track.counts[key] ~= text and DUI.Motion then
+            local key = countKey(id, m.itemID)
+            seen[key] = m.have
+            local was = Track.counts[key]
+            if was and was ~= m.have and DUI.Motion then
                 DUI.Motion.Fade(b.count, 0.3, 1, DUI.Motion.FAST)
             end
             y = y + Track.LINE
         end
     end
-    Track.counts = seen
+    Track.next, Track.counts = Track.counts, seen
     for i = nh + 1, #holder.heads do holder.heads[i]:Hide() end
     for i = nm + 1, #holder.mats do holder.mats[i]:Hide() end
     holder:SetHeight(y + Track.PAD)
@@ -229,11 +268,18 @@ end
 -- frame covers them.
 Track.Soon = DUI.Soon(function() Track.Fill() end)
 
+-- Item info for any item anywhere fires GET_ITEM_INFO_RECEIVED, so it only matters
+-- while a tracked name is still loading.
+function Track.OnEvent(event)
+    if event == "GET_ITEM_INFO_RECEIVED" and not Track.missing then return end
+    Track.Soon()
+end
+
 -- Started at login whatever the profession window: tracking is the game's, and a
 -- tracked recipe needs showing out in the world too.
 function Track.Init()
     if Track.started then return end
     Track.started = true
-    for _, e in ipairs(Track.EVENTS) do DUI.RegisterEvent(e, function() Track.Soon() end) end
+    for _, e in ipairs(Track.EVENTS) do DUI.RegisterEvent(e, Track.OnEvent) end
     Track.Fill()
 end

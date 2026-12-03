@@ -228,11 +228,34 @@ function Bars.RegisterFades(db)
                 return list
             end }
     end
+    -- The game's crossbar with its controller UI on. Only its alpha is set, which
+    -- the client allows on its protected bars in a fight too.
+    local pad = {}
+    DUI.Fade.Register{ key = "ActionBars.padBars", scope = "ActionBars", path = "padBarsFade", page = "ActionBars.bars",
+        frames = function()
+            local main = _G.GamepadMainActionBarFrame
+            if not (type(main) == "table" and DUI.Pad.On()) then return NONE end
+            pad[1] = main
+            return pad
+        end,
+        wake = function() return GetCursorInfo() ~= nil end }
     -- The Cooldown Manager layout.
     if ns.CdmRows then
-        DUI.Fade.Register{ key = "ActionBars.cdm", scope = "ActionBars", path = "cdmFade",
+        DUI.Fade.Register{ key = ns.CdmRows.FADE, scope = "ActionBars", path = "cdmFade",
             page = "ActionBars.cdm.layout", frames = ns.CdmRows.FadeFrames, paint = ns.CdmRows.PaintFade }
     end
+    -- The game's Request Stop / leave vehicle button. It has no fade of its own
+    -- (it's there when you need it), but "Fade everything on a flight path"
+    -- takes it along: the flight timer has its own stop button, and hovering
+    -- this one still brings it back.
+    local leave = {}
+    DUI.Fade.Register{ key = "ActionBars.leave", scope = "ActionBars",
+        frames = function()
+            local b = ns.Park and ns.Park.leave
+            if type(b) ~= "table" then return NONE end
+            leave[1] = b
+            return leave
+        end }
     local totems = {}
     -- The totem timers (the game's TotemFrame, placed by Totems.lua).
     DUI.Fade.Register{ key = "ActionBars.totemTimers", scope = "ActionBars", path = "totemTimersFade",
@@ -448,13 +471,24 @@ end
 
 -- A setting changed (called after combat). Shape settings re-lay the bars, anything
 -- else is just the look.
-function Bars.SettingChanged(mod, path)
-    -- A bar's Show picked by hand: HideEmptyOld must leave it alone.
-    local picked = type(path) == "string" and string.match(path, "^bars%.([^%.]+)%.visible$")
-    if picked and type(mod.db.checkEmptyBars) == "table" then mod.db.checkEmptyBars[picked] = nil end
-    if type(path) == "string" and string.match(path, "^bars%.") then Bars.Relayout() end
-    if type(path) ~= "string" or string.find(path, "^cdmBarFx") then DUI.BarFx.Refresh() end
-    if mod.db.skinMenus and (type(path) ~= "string" or string.find(path, "^micro")) then ns.Menus.PaintMicro() end
+function Bars.SettingChanged(mod, path) Bars.SettingsChanged(mod, { path or false }) end
+
+-- Several settings changed together (DUI.Batch): one layout and one refresh
+-- for all of them.
+function Bars.SettingsChanged(mod, paths)
+    local relayout, fx, micro = false, false, false
+    for _, path in ipairs(paths) do
+        if type(path) ~= "string" then path = nil end
+        -- A bar's Show picked by hand: HideEmptyOld must leave it alone.
+        local picked = path and string.match(path, "^bars%.([^%.]+)%.visible$")
+        if picked and type(mod.db.checkEmptyBars) == "table" then mod.db.checkEmptyBars[picked] = nil end
+        if path and string.match(path, "^bars%.") then relayout = true end
+        if not path or string.find(path, "^cdmBarFx") then fx = true end
+        if not path or string.find(path, "^micro") then micro = true end
+    end
+    if relayout then Bars.Relayout() end
+    if fx then DUI.BarFx.Refresh() end
+    if mod.db.skinMenus and micro then ns.Menus.PaintMicro() end
     Bars.Refresh(mod)
 end
 
@@ -482,11 +516,10 @@ function Bars.Enable(mod)
     ns.UpgradeBars(DUI.DB.Active())      -- the login profile may differ from the one at load
     ns.module, ns.db = mod, mod.db
     ns.Migrate(mod.db)
-    for _, c in ipairs(DUI.InstallerPages.ClashesFor("ActionBars")) do
-        if c.what == "action bars" then DUI.WarnIfLoaded(c.addon, c.label, c.what) end
-    end
     ns.Skin.Wire()
     if mod.db.cooldowns then DUI.SafeCall(ns.Cooldowns.Apply) end
+    -- Also with it off, so what it added to the game's layout comes back out.
+    ns.CdmSwitch.Start()
     -- An Edit Mode part with nothing to write. The core only maintains its Edit Mode
     -- layout (new-character setup, per-profile layouts) while some part is
     -- registered, and with the info panel off there would be none.
@@ -659,7 +692,7 @@ function Bars.TellManaRise()
     local register = _G.ManaRise_RegisterBarAddon
     if type(register) ~= "function" then return end
     Bars.toldManaRise = true
-    pcall(register, { name = "Daylight UI", buttons = function() return ns.Buttons.All() end })
+    DUI.SafeCall(register, { name = "Daylight UI", buttons = function() return ns.Buttons.All() end })
 end
 DUI.RegisterEvent("ADDON_LOADED", function(_, name)
     if name == "ManaRise" and Bars.built then Bars.TellManaRise() end

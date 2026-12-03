@@ -26,10 +26,18 @@ ns.Search = Search
 Search.CLASS = { consumable = 0, container = 1, weapon = 2, armor = 4, reagent = 5, projectile = 6, tradegoods = 7,
                  recipe = 9, quiver = 11, quest = 12, key = 13, misc = 15 }
 Search.FOOD = { [5] = true }                           -- Food & Drink
+-- Miscellaneous items with the subclass Reagent: the class reagents a spell
+-- uses up (Fish Oil, runes, powders, candles). Only the Ankh is class 5.
+Search.MISC_REAGENT = 1
 Search.POTION = { [1] = true, [2] = true, [3] = true }  -- potions, elixirs, flasks
 Search.QUALITY = { poor = 0, common = 1, uncommon = 2, rare = 3, epic = 4, legendary = 5 }
 
 local C = Search.CLASS
+Search.BIND_QUEST = Enum and Enum.ItemBind and Enum.ItemBind.Quest or 4
+
+function Search.ClassReagent(f)
+    return f.classID == C.reagent or (f.classID == C.misc and f.subClassID == Search.MISC_REAGENT)
+end
 
 -- Keywords: facts -> true when the item matches.
 Search.KEYWORDS = {
@@ -39,12 +47,14 @@ Search.KEYWORDS = {
     consumable = function(f) return f.classID == C.consumable end,
     food = function(f) return f.classID == C.consumable and Search.FOOD[f.subClassID] == true end,
     potion = function(f) return f.classID == C.consumable and Search.POTION[f.subClassID] == true end,
-    reagent = function(f) return f.classID == C.reagent or f.classID == C.tradegoods or f.craftingReagent == true end,
+    reagent = function(f) return Search.ClassReagent(f) or f.classID == C.tradegoods or f.craftingReagent == true end,
     tradegoods = function(f) return f.classID == C.tradegoods end,
     recipe = function(f) return f.classID == C.recipe end,
     key = function(f) return f.classID == C.key end,
     container = function(f) return f.classID == C.container end,
-    quest = function(f) return f.classID == C.quest or f.questItem == true end,
+    -- A quest item can be any class (Kravel's Crate is a consumable). Its "Quest
+    -- Item" binding never changes, while the slot's quest info can read false.
+    quest = function(f) return f.classID == C.quest or f.questItem == true or f.bindType == Search.BIND_QUEST end,
     junk = function(f) return f.quality == 0 end,
     -- BoE / BoU while not yet bound (bind type from GetItemInfo).
     boe = function(f) return f.bindType == 2 and f.bound ~= true end,
@@ -52,11 +62,87 @@ Search.KEYWORDS = {
     soulbound = function(f) return f.bound == true end,
     set = function(f) return f.inSet == true end,
     locked = function(f) return f.locked == true end,
+    -- A quest item no quest still needs (QuestNeed.lua).
+    done = function(f) return f.questDone == true end,
+    -- Clams, lockboxes, bags of loot: anything the game opens with a right-click.
+    open = function(f) return f.openable == true end,
 }
 local K = Search.KEYWORDS
 K.drink, K.armour, K.bag, K.trade, K.bound, K.sets = K.food, K.armor, K.container, K.tradegoods, K.soulbound, K.set
 for name, q in pairs(Search.QUALITY) do
     K[name] = function(f) return f.quality == q end
+end
+do
+    local open = string.lower(L["open"])
+    if open ~= "open" and not K[open] then K[open] = K.open end
+    local done = string.lower(L["done"])
+    if done ~= "done" and not K[done] then K[done] = K.done end
+end
+
+-- The game's own names for item types and equip slots work as keywords too,
+-- in the player's language, the way Baganator's search has them: every item
+-- class, these subclasses of trade goods, armor, weapons, recipes and
+-- consumables, and each equip slot. A name loses its & and brackets, so
+-- "Metal & Stone" is "metal stone". Daylight UI's own keywords win a clash.
+Search.SUBCLASSES = {
+    [7] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 18 },
+    [4] = { 1, 2, 3, 4, 6, 7, 8, 9, 10, 11 },
+    [2] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 },
+    [9] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
+    [0] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
+}
+Search.CLASS_COUNT = 20
+Search.SLOTS = { "INVTYPE_HEAD", "INVTYPE_NECK", "INVTYPE_SHOULDER", "INVTYPE_BODY", "INVTYPE_CHEST", "INVTYPE_ROBE",
+    "INVTYPE_WAIST", "INVTYPE_LEGS", "INVTYPE_FEET", "INVTYPE_WRIST", "INVTYPE_HAND", "INVTYPE_FINGER",
+    "INVTYPE_TRINKET", "INVTYPE_WEAPON", "INVTYPE_RANGED", "INVTYPE_CLOAK", "INVTYPE_2HWEAPON", "INVTYPE_BAG",
+    "INVTYPE_TABARD", "INVTYPE_WEAPONMAINHAND", "INVTYPE_WEAPONOFFHAND", "INVTYPE_HOLDABLE", "INVTYPE_SHIELD",
+    "INVTYPE_AMMO", "INVTYPE_THROWN", "INVTYPE_RANGEDRIGHT", "INVTYPE_QUIVER", "INVTYPE_RELIC",
+    "INVTYPE_PROFESSION_TOOL", "INVTYPE_PROFESSION_GEAR" }
+
+-- A game name as a keyword: lower case, no & | ! ~ or brackets, single spaces.
+function Search.CleanWord(name)
+    local s = string.lower(name)
+    s = string.gsub(s, "[()&|~!;]", " ")
+    s = string.gsub(s, "%s+", " ")
+    return (string.gsub(s, "^ ?(.-) ?$", "%1"))
+end
+
+local gameWords
+local function addGameWord(name, test)
+    if type(name) ~= "string" or name == "" then return end
+    local word = Search.CleanWord(name)
+    if word == "" or K[word] then return end
+    local old = gameWords[word]
+    gameWords[word] = old and function(f) return old(f) or test(f) end or test
+end
+
+-- The test for one of the game's type or slot names, or nil. Read from the
+-- client the first time a search asks.
+function Search.GameWord(word)
+    if not gameWords then
+        gameWords = {}
+        local I = C_Item
+        if type(I) == "table" and type(I.GetItemClassInfo) == "function" then
+            for classID = 0, Search.CLASS_COUNT - 1 do
+                addGameWord(I.GetItemClassInfo(classID), function(f) return f.classID == classID end)
+            end
+        end
+        if type(I) == "table" and type(I.GetItemSubClassInfo) == "function" then
+            for classID, subs in pairs(Search.SUBCLASSES) do
+                for _, sub in ipairs(subs) do
+                    addGameWord(I.GetItemSubClassInfo(classID, sub), function(f)
+                        -- Cloth armor leaves out cloaks, which are all cloth.
+                        if classID == C.armor and sub == 1 and f.equipLoc == "INVTYPE_CLOAK" then return false end
+                        return f.classID == classID and f.subClassID == sub
+                    end)
+                end
+            end
+        end
+        for _, slot in ipairs(Search.SLOTS) do
+            addGameWord(_G[slot], function(f) return f.equipLoc == slot end)
+        end
+    end
+    return gameWords[word]
 end
 
 -- The search box's tooltip (Search.Tip, below the word list it reads from).
@@ -121,10 +207,12 @@ function Search.Tip(tip)
     Tips.Title(SEARCH or L["Search"])
     Tips.Sub(L["Type a name or a keyword. You can combine several."])
     row(TYPE or L["Type"], list(W.gear, W.weapon, W.armor, W.consumable, W.food, W.drink, W.potion, W.reagent,
-        W.tradegoods, W.recipe, W.key, W.container, W.quest, W.junk))
+        W.tradegoods, W.recipe, W.key, W.container, W.quest, W.junk, L["open"]))
+    row(L["Kind or slot"], L["the game's own name for it, like herb, cloth, trinket or shield"])
     row(L["Binding"], string.format(L["boe (binds on equip), bou (binds on use), %s"], W.soulbound))
     row(L["Equipment set"], string.format(L["%s, or the set's name"], W.set))
     row(LOCKED or L["Locked"], W.locked)
+    row(L["Quest items no quest needs"], L["done"])
     row(QUALITY or L["Quality"], list(W.poor, W.common, W.uncommon, W.rare, W.epic, W.legendary))
     row(L["Compare"], list("q>" .. W.rare, "q>=" .. W.uncommon, "q<" .. W.epic))
     row(L["Item level"], "ilvl>20, ilvl<=10, ilvl20-30")
@@ -159,7 +247,7 @@ local function term(text)
     end
     local keywordOnly = string.sub(text, 1, 1) == "#"
     if keywordOnly then text = string.sub(text, 2) end
-    local keyword = K[text]
+    local keyword = K[text] or Search.GameWord(text)
     if keywordOnly then return keyword or NEVER end
     return function(f)
         if keyword and keyword(f) then return true end
@@ -231,8 +319,8 @@ Search.SYNDICATOR = {
     boe = "boe", bou = "bou", soulbound = "soulbound", bound = "soulbound", set = "set", ["equipment set"] = "set",
     poor = "poor", common = "common", uncommon = "uncommon", rare = "rare", epic = "epic", legendary = "legendary",
     boa = false, warbound = false, artifact = false, heirloom = false, toy = false, pet = false, ["battle pet"] = false,
-    mount = false, socket = false, cosmetic = false, reputation = false, manuscript = false, use = false, open = false,
-    ["tradeable loot"] = false, gem = false, ["item enhancement"] = false, miscellaneous = false, profession = false,
+    mount = false, socket = false, cosmetic = false, reputation = false, manuscript = false, use = false, open = "open",
+    ["tradeable loot"] = false,
     classic = false, vanilla = false, bc = false, tbc = false, ["burning crusade"] = false, wrath = false, wotlk = false,
     cata = false, cataclysm = false, mop = false, pandaria = false, wod = false, draenor = false, legion = false,
     bfa = false, shadowlands = false, dragonflight = false, ["war within"] = false, ["the war within"] = false,
@@ -257,10 +345,60 @@ local function fromSyndicatorTerm(text)
     local word = keywordOnly and trim(string.sub(text, 2)) or text
     local mapped = Search.SYNDICATOR[word]
     if mapped then return no .. (keywordOnly and "#" or "") .. mapped end
-    -- Only keywords from the table above: a word that is a keyword here but not
+    if mapped == false then return nil end
+    -- The game's own type and slot names are keywords in both searches.
+    local clean = Search.CleanWord(word)
+    if not K[clean] and Search.GameWord(clean) then return no .. (keywordOnly and "#" or "") .. clean end
+    -- Only keywords from the tables above: a word that is a keyword here but not
     -- one of Baganator's (locked) would mean something else.
-    if mapped == false or keywordOnly or K[word] then return nil end
+    if keywordOnly or K[word] then return nil end
     return no .. word
+end
+
+-- Splits text on sep where it isn't inside brackets.
+local function splitOutside(text, sep)
+    local out, depth, start = {}, 0, 1
+    for i = 1, #text do
+        local ch = string.sub(text, i, i)
+        if ch == "(" then depth = depth + 1
+        elseif ch == ")" then depth = depth - 1
+        elseif ch == sep and depth == 0 then
+            out[#out + 1] = trim(string.sub(text, start, i - 1))
+            start = i + 1
+        end
+    end
+    out[#out + 1] = trim(string.sub(text, start))
+    return out
+end
+
+-- Most a bracketed search may grow into once its brackets are multiplied out.
+Search.SYNDICATOR_SPREAD = 16
+
+-- An & part with brackets in it ("!gear & (#leather | #cloth)") as plain & parts
+-- joined by |, by multiplying the brackets out. nil when they nest or it grows
+-- past Search.SYNDICATOR_SPREAD.
+local function spread(part)
+    local parts = { {} }
+    for _, piece in ipairs(splitOutside(part, "&")) do
+        local inner = string.match(piece, "^%((.*)%)$")
+        if inner and string.find(inner, "[()]") then return nil end
+        if not inner and string.find(piece, "[()]") then return nil end
+        local options = inner and splitOutside(inner, "|") or { piece }
+        local grown = {}
+        for _, done in ipairs(parts) do
+            for _, option in ipairs(options) do
+                local row = {}
+                for i = 1, #done do row[i] = done[i] end
+                for _, term in ipairs(split(option, "&")) do row[#row + 1] = term end
+                grown[#grown + 1] = row
+            end
+        end
+        if #grown > Search.SYNDICATOR_SPREAD then return nil end
+        parts = grown
+    end
+    local out = {}
+    for i, pieces in ipairs(parts) do out[i] = table.concat(pieces, "&") end
+    return out
 end
 
 -- The whole search, plus the parts left out. nil search = nothing left of it.
@@ -270,15 +408,29 @@ function Search.FromSyndicator(text)
     local whole = string.lower(trim(text))
     local dropped = {}
     if whole == "" then return nil, dropped end
-    -- Brackets around the whole search change nothing; anywhere else they would.
+    -- Brackets around the whole search change nothing.
     local inner = string.match(whole, "^%((.*)%)$")
     if inner and not string.find(inner, "[()]") then whole = trim(inner) end
-    if string.find(whole, "[();]") then
+    if string.find(whole, ";") then
         dropped[1] = whole
         return nil, dropped
     end
-    local any = {}
-    for _, part in ipairs(split(whole, "|")) do
+    -- Brackets elsewhere are multiplied out into plain parts.
+    local parts = {}
+    for _, part in ipairs(splitOutside(whole, "|")) do
+        if not string.find(part, "[()]") then
+            parts[#parts + 1] = part
+        else
+            local spreadOut = spread(part)
+            if spreadOut then
+                for _, p in ipairs(spreadOut) do parts[#parts + 1] = p end
+            else
+                dropped[#dropped + 1] = part
+            end
+        end
+    end
+    local any, seen = {}, {}
+    for _, part in ipairs(parts) do
         local all, pieces, whole = {}, {}, true
         for _, piece in ipairs(split(part, "&")) do
             if piece ~= "" then
@@ -287,35 +439,82 @@ function Search.FromSyndicator(text)
                 if ours then all[#all + 1] = ours else whole = false end
             end
         end
+        local ours = table.concat(all, " & ")
         if not whole then dropped[#dropped + 1] = table.concat(pieces, " & ")
-        elseif #all > 0 then any[#any + 1] = table.concat(all, " & ") end
+        elseif #all > 0 and not seen[ours] then
+            -- Two of Baganator's words can come to the same one here.
+            seen[ours] = true
+            any[#any + 1] = ours
+        end
     end
     if #any == 0 then return nil, dropped end
     return table.concat(any, " | "), dropped
 end
 
--- Facts about the item in a slot, for matching. Cat.Facts adds to the same
--- table for groups, so item info is read once for both. quest is the slot's
--- quest info if the caller already has it.
-function Search.Facts(bag, slot, info, quest)
-    local f = { quality = info.quality, name = info.itemName, bound = info.isBound == true, link = info.hyperlink }
-    f.locked = ns.Categories ~= nil and ns.Categories.IsLocked(info.itemID)
+-- What the game says about an item itself (not its slot): read once per link
+-- and kept, since a categories layout asks for every slot each time the bags
+-- change. Only answers from a loaded item are kept; one still loading is read
+-- again next time. Dropped whole past ITEM_FACTS_MAX links.
+Search.ITEM_FACTS_MAX = 4000
+local itemFacts, itemFactsN = {}, 0
+local scratchFacts = {}
+
+-- Kept by item id, then link: the link alone would do in game, but both cost no string.
+local function itemFactsOf(info)
+    local id1, key = info.itemID or false, info.hyperlink or info.itemID
+    local byLink = itemFacts[id1]
+    local c = key ~= nil and byLink and byLink[key]
+    if c then return c end
+    c = scratchFacts
+    wipe(c)
     local id = info.itemID or info.hyperlink
     if id and C_Item and C_Item.GetItemInfoInstant then
-        local ok, _, _, _, _, _, classID, subClassID = pcall(C_Item.GetItemInfoInstant, id)
-        if ok then f.classID, f.subClassID = classID, subClassID end
+        local ok, _, _, _, equipLoc, _, classID, subClassID = pcall(C_Item.GetItemInfoInstant, id)
+        if ok then c.instant, c.classID, c.subClassID, c.equipLoc = true, classID, subClassID, equipLoc end
     end
-    if not f.name and info.hyperlink then f.name = string.match(info.hyperlink, "%[(.-)%]") end
+    local loaded = false
     if C_Item and C_Item.GetItemInfo and (info.hyperlink or info.itemID) then
         local ok, name, _, _, _, _, _, _, maxStack, _, _, _, _, _, bindType, _, _, reagent = pcall(C_Item.GetItemInfo, info.hyperlink or info.itemID)
         if ok then
-            f.name = f.name or name
-            f.craftingReagent = reagent == true
-            if type(maxStack) == "number" then f.maxStack = maxStack end
-            if type(bindType) == "number" then f.bindType = bindType end
+            c.info, c.name, c.reagent = true, name, reagent == true
+            if type(maxStack) == "number" then c.maxStack = maxStack end
+            if type(bindType) == "number" then c.bindType = bindType end
+            loaded = name ~= nil and c.maxStack ~= nil
         end
     end
-    if f.classID == C.weapon or f.classID == C.armor then f.itemLevel = DaylightUI.ItemLevel(info.hyperlink or info.itemID) end
+    if c.classID == C.weapon or c.classID == C.armor then c.itemLevel = DaylightUI.ItemLevel(info.hyperlink or info.itemID) end
+    if loaded and key ~= nil then
+        if itemFactsN >= Search.ITEM_FACTS_MAX then wipe(itemFacts); itemFactsN = 0 end
+        local keep = {}
+        for k, v in pairs(c) do keep[k] = v end
+        byLink = byLink or {}
+        itemFacts[id1] = byLink
+        byLink[key] = keep
+        itemFactsN = itemFactsN + 1
+        return keep
+    end
+    return c
+end
+
+-- Facts about the item in a slot, for matching. Cat.Facts adds to the same
+-- table for groups, so item info is read once for both. quest is the slot's
+-- quest info if the caller already has it. into: a table to fill again instead
+-- of a new one (a layout keeps one per slot).
+function Search.Facts(bag, slot, info, quest, into)
+    local f = into or {}
+    if into then wipe(into) end
+    f.quality, f.name, f.bound, f.link = info.quality, info.itemName, info.isBound == true, info.hyperlink
+    f.openable, f.itemID, f.bag = info.hasLoot == true, info.itemID, bag
+    f.locked = ns.Categories ~= nil and ns.Categories.IsLocked(info.itemID)
+    local c = itemFactsOf(info)
+    if c.instant then f.classID, f.subClassID, f.equipLoc = c.classID, c.subClassID, c.equipLoc end
+    if not f.name and info.hyperlink then f.name = string.match(info.hyperlink, "%[(.-)%]") end
+    if c.info then
+        f.name = f.name or c.name
+        f.craftingReagent = c.reagent
+        f.maxStack, f.bindType = c.maxStack, c.bindType
+    end
+    f.itemLevel = c.itemLevel
     if C_Container.GetContainerItemEquipmentSetInfo then
         local ok, yes, names = pcall(C_Container.GetContainerItemEquipmentSetInfo, bag, slot)
         f.inSet = ok and yes == true
@@ -326,6 +525,8 @@ function Search.Facts(bag, slot, info, quest)
         quest = qok and q or nil
     end
     if type(quest) == "table" then f.questItem = quest.isQuestItem == true or quest.questID ~= nil end
+    -- Another character's saved bags are never judged by this character's quests.
+    f.questDone = not ns.Saved.Is(bag) and ns.QuestNeed.Done(info.itemID, f.name, quest, f.bindType)
     return f
 end
 

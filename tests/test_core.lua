@@ -155,6 +155,52 @@ T.test("first and last names: only with the setting on, never joining a secret",
     T.eq(DUI.UnitName("party1"), "Bone", "no last name: just the first")
 end)
 
+T.test("name styles: every style on every element, and the fallbacks", function()
+    local DUI = stub.Load()
+    stub.units.party1 = { name = "Bone", lastName = "Money", isPlayer = true }
+    local want = { full = "Bone Money", first = "Bone", last = "Money", initialLast = "B. Money",
+        firstInitial = "Bone M.", initials = "B. M." }
+    for _, style in ipairs(DUI.NAME_STYLE_ORDER) do
+        T.truthy(DUI.NAME_STYLES[style], style .. " has a label")
+        DUI:Set("general", "lastNames.party", style)
+        T.eq(DUI.UnitName("party1"), want[style], style)
+        T.eq(DUI.UnitName("party1", "nameplates"), "Bone Money", "other elements keep theirs: " .. style)
+    end
+    -- Letters past ASCII keep their whole first letter.
+    stub.units.party1 = { name = "Élodie", lastName = "Ånstrøm", isPlayer = true }
+    DUI:Set("general", "lastNames.party", "initials")
+    T.eq(DUI.UnitName("party1"), "É. Å.")
+    -- No last name (most NPCs): every style shows the one name whole.
+    stub.units.party1 = { name = "Defias Pillager" }
+    for _, style in ipairs(DUI.NAME_STYLE_ORDER) do
+        DUI:Set("general", "lastNames.party", style)
+        T.eq(DUI.UnitName("party1"), "Defias Pillager", "no last name: " .. style)
+    end
+    -- A hidden name can't be cut: it shows as the game gives it.
+    stub.units.party1 = { name = stub.Secret("Bone"), lastName = stub.Secret("Money"), isPlayer = true }
+    DUI:Set("general", "lastNames.party", "initialLast")
+    T.truthy(issecretvalue(DUI.UnitName("party1")), "a secret name passes through")
+    -- Old saved switches still read right.
+    stub.units.party1 = { name = "Bone", lastName = "Money", isPlayer = true }
+    DUI.DB.General().lastNames.party = true
+    T.eq(DUI.UnitName("party1"), "Bone Money", "an old saved on")
+    DUI.DB.General().lastNames.party = false
+    T.eq(DUI.UnitName("party1"), "Bone", "an old saved off")
+end)
+
+T.test("name styles: old on/off switches in a profile become styles", function()
+    local DUI = stub.Load()
+    local p = { general = { lastNames = { party = false, threat = true, raid = "initials" } } }
+    DUI.DB.NameStyles(p)
+    T.eq(p.general.lastNames.party, "first")
+    T.eq(p.general.lastNames.threat, "full")
+    T.eq(p.general.lastNames.raid, "initials", "a style is kept")
+    for k, v in pairs(DUI.DB.GENERAL_DEFAULTS.lastNames) do
+        T.eq(type(v), "string", "default is a style: " .. k)
+        T.truthy(DUI.NAME_STYLES[v], "a known style: " .. k)
+    end
+end)
+
 -- A fake Total RP 3 with its real public calls (totalRP3 3.5.4, Core/Player.lua):
 -- AddOn_TotalRP3.Player.CreateFromCharacterID, TRP3_NameUtil.GetQualifiedName,
 -- TRP3_API.register.isUnitIDKnown, TRP3_API.profile.isDefaultProfile ("*" at the
@@ -385,10 +431,11 @@ T.test("money: gold gets thousands separators", function()
     T.eq(DUI.MoneyString(12345670000), "1,234,567" .. coin(DUI, "gold"))
 end)
 
-T.test("time left: nothing under a second, like the aura buttons' own text", function()
+T.test("time left: rounded up like the aura buttons' own text, nothing at 0", function()
     local DUI = stub.Load()
-    T.eq(DUI.FormatTime(0.5), "")
-    T.eq(DUI.FormatTime(1), "1s"); T.eq(DUI.FormatTime(59.9), "59s"); T.eq(DUI.FormatTime(180), "3m")
+    T.eq(DUI.FormatTime(0), "", "an aura with no end")
+    T.eq(DUI.FormatTime(0.5), "1s", "the last second, as a bar's clock reads it")
+    T.eq(DUI.FormatTime(5.4), "6s"); T.eq(DUI.FormatTime(59.9), "1m", "never 60s"); T.eq(DUI.FormatTime(180), "3m")
     T.eq(DUI.FormatTime(nil), ""); T.eq(DUI.FormatTime(-3), "")
 end)
 
@@ -418,4 +465,20 @@ T.test("money: colourblind mode read from the game's setting", function()
     local s = DUI.MoneyString(250)
     _G.C_CVar, _G.GetMoneyString = saved, nil
     T.eq(s, "text:250")
+end)
+
+T.test("GamePattern reads the game's cast times and stat signs in every language", function()
+    local DUI = stub.Load()
+    -- The game's real formats: a cast time with "%.2g", a stat's sign with "%c".
+    T.eq(("2.5 sec cast"):match("^" .. DUI.GamePattern("%.2g sec cast") .. "$"), "2.5")
+    T.eq(("Wirken in 1,5 Sek."):match("^" .. DUI.GamePattern("Wirken in %.2g Sek.") .. "$"), "1,5")
+    T.eq(("8 sec cooldown"):match("^" .. DUI.GamePattern("%g sec cooldown") .. "$"), "8")
+    local sign, n = ("+24 Strength"):match("^" .. DUI.GamePattern("%c%s Strength") .. "$")
+    T.eq(sign, "+")
+    T.eq(n, "24")
+    sign, n = ("\237\158\152 -3"):match("^" .. DUI.GamePattern("\237\158\152 %c%s") .. "$")
+    T.eq(sign, "-", "a name-first language")
+    T.eq(n, "3")
+    sign, n = ("+5 Feuerwiderstand"):match("^" .. DUI.GamePattern("%1$c%2$d Feuerwiderstand") .. "$")
+    T.eq(sign .. n, "+5", "positions dropped")
 end)

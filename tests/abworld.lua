@@ -13,7 +13,7 @@ function M.world()
     Enum.EditModeActionBarSetting = { Orientation = 0, NumRows = 1, NumIcons = 2, IconSize = 3, IconPadding = 4, VisibleSetting = 5, HideBarArt = 6, HideBarScrolling = 7 }
     Enum.ActionBarVisibleSetting = { Always = 0 }
     Enum.ActionBarOrientation = { Horizontal = 0 }
-    Enum.EditModeLayoutType = { Preset = 0, Account = 1 }
+    Enum.EditModeLayoutType = { Preset = 0, Account = 1, Character = 2, Override = 3 }
     Enum.EditModePresetLayouts = { Modern = 0, Classic = 1 }
     _G.CopyTable = function(t)
         local c = {}
@@ -23,7 +23,7 @@ function M.world()
     _G.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
     _G.GetTime = function() return stub.now or 0 end
     -- Like the client, nothing at all (not nil) when the cursor is empty.
-    _G.GetCursorInfo = function() if stub.cursor then return stub.cursor end end
+    _G.GetCursorInfo = function() local c = stub.cursor; if c then return c[1], c[2] end end
     C_Timer.NewTicker = function(_, fn) return { Cancel = function() end, fn = fn } end
     -- Slots 2 and 3 have actions; the rest are empty.
     stub.noMana = {}
@@ -47,7 +47,10 @@ function M.world()
     local function preset(i)
         local systems = {}
         for idx = 1, 4 do systems[idx] = { system = 0, systemIndex = idx, settings = {}, anchorInfo = {} } end
-        return { layoutIndex = i, layoutType = 0, layoutName = "p" .. i, systems = systems }
+        -- Every preset says which input it's for. The game's list is always
+        -- Modern and Classic (keyboard and mouse, 0) then Gamepad (1), so the
+        -- first one never tells whether the controller UI is on.
+        return { layoutIndex = i, layoutType = 0, layoutName = "p" .. i, interfaceStyle = 0, systems = systems }
     end
     -- As in the game (EditModePresetLayoutsManager.lua): the presets are built
     -- once at load, and GetCopyOfPresetLayouts deep-copies them on every call.
@@ -72,6 +75,13 @@ function M.world()
         end,
         SetActiveLayout = function(i) saved.activeLayout = i end,
         OnLayoutAdded = function(i, activate) saved.added = i; if activate then saved.activeLayout = i end end,
+        -- Edit Mode's own DeleteLayout removes the entry, saves the list, then
+        -- tells the game which one went; the character stays on the layout it was
+        -- on, which now counts one lower when it came after.
+        OnLayoutDeleted = function(i)
+            saved.deleted = i
+            if saved.activeLayout > i then saved.activeLayout = saved.activeLayout - 1 end
+        end,
     }
     -- The small bars, and the totem timers under the game's player frame.
     for _, spec in ipairs({ { "StanceBar", "StanceButton", 10 }, { "PetActionBar", "PetActionButton", 10 } }) do
@@ -136,6 +146,16 @@ function M.world()
     -- The totem pick list (a plain frame on the bar, MultiCastActionBarFrame.xml).
     local flyout = CreateFrame("Frame", "MultiCastFlyoutFrame", mc)
     flyout:Hide()
+    -- MultiCastFlyoutFrame_ToggleFlyout (MultiCastActionBarFrame.lua): the same
+    -- parent closes the list; any other refills its buttons, then calls Show(),
+    -- which runs no OnShow on a list already open. A test fills the buttons
+    -- through flyout.fill(type, parent).
+    function _G.MultiCastFlyoutFrame_ToggleFlyout(self, kind, parent)
+        if self:IsShown() and self.parent == parent then self:Hide(); return end
+        if self.fill then self.fill(kind, parent) end
+        self.parent = parent
+        self:Show()
+    end
     -- Three totem sets of 4 (NUM_MULTI_CAST_PAGES), each over the same 4 slots.
     for i = 1, 12 do
         local b = CreateFrame("Button", "MultiCastActionButton" .. i, mc)
@@ -277,6 +297,7 @@ function M.newWorld(opts)
     M.lastSaved = saved
     stub.secure = true
     stub.bindings = opts.bindings or {}
+    stub.savedBindings = nil
     -- The player's class (only a shaman has the totem bar).
     if opts.class then stub.units.player = { name = "Tester", class = opts.class } end
     _G.DaylightUIDB = { modules = { ActionBars = opts.ab or {} }, positions = opts.positions or {} }

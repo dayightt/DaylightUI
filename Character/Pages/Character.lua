@@ -14,16 +14,16 @@ ns.CharacterPage = CharacterPage
 
 CharacterPage.EDGE = 16
 CharacterPage.TOP = 12          -- under the header
-CharacterPage.ROW = 54          -- slot to slot
+CharacterPage.ROW = 58          -- slot to slot
 CharacterPage.COL = 200         -- a slot column with names (snug to the model: the names sit close in)
 CharacterPage.GAP = 8
 CharacterPage.WEAPON_W = 190    -- a weapon slot with names (the row sits centered)
 CharacterPage.ICON_GAP = 12     -- icons only: icon column to model
-CharacterPage.STATS_W = 250         -- wide enough for most stat names beside their values in the longer languages
+CharacterPage.STATS_W = 280         -- wide enough for most stat names beside their values in the longer languages
 CharacterPage.STATS_PAD = 10
 CharacterPage.FOOTER = 36
 CharacterPage.FOOT_LIFT = 8     -- the footer up off the window's bottom edge, like the other windows' footers
-CharacterPage.STAT_ROW = 20        -- a stat's least height; a name that wraps makes its row taller
+CharacterPage.STAT_ROW = 24        -- a stat's least height; a name that wraps makes its row taller
 CharacterPage.STAT_PAD = 3      -- above and under a name that wraps
 CharacterPage.STAT_GAP = 10     -- between a stat's name and its value
 CharacterPage.STAT_SECRET_W = 56  -- the room kept for a value that can't be measured
@@ -140,7 +140,7 @@ local function groupHead(content, group)
     head.text:SetPoint("LEFT", head, "LEFT", 0, 0)
     head.state = Style.Text(head, CharacterPage.GROUP_SIZE, "RIGHT")   -- "+" while folded
     head.state:SetPoint("RIGHT", head, "RIGHT", 0, 0)
-    head.state:SetTextColor(CharacterPage.DIM[1], CharacterPage.DIM[2], CharacterPage.DIM[3])
+    DUI.Palette.Paint(head.state, "SetTextColor", CharacterPage.DIM, 1)
     -- White, so the line's color (ns.Colors.Line) is all its own.
     head.line = head:CreateTexture(nil, "ARTWORK")
     head.line:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -211,7 +211,7 @@ local function statRow(content, pool, i)
     r.label = Style.Text(r, CharacterPage.STAT_SIZE, "LEFT")
     r.label:SetPoint("TOPLEFT", r, "TOPLEFT", inset, 0)
     r.label:SetWordWrap(true)   -- a long name wraps under itself rather than running under its value
-    r.label:SetTextColor(CharacterPage.LABEL[1], CharacterPage.LABEL[2], CharacterPage.LABEL[3])
+    DUI.Palette.Paint(r.label, "SetTextColor", CharacterPage.LABEL, 1)
     r.value = Style.Text(r, CharacterPage.STAT_SIZE, "RIGHT")
     r.value:SetPoint("TOPRIGHT", r, "TOPRIGHT", -inset, 0)
     r.value:SetWordWrap(false)
@@ -232,7 +232,7 @@ function CharacterPage.BuildStats(page, groups)
     pane.list = groups or ns.Stats.GROUPS
     pane.bg = pane:CreateTexture(nil, "BACKGROUND")
     pane.bg:SetAllPoints()
-    pane.bg:SetColorTexture(CharacterPage.INSET[1], CharacterPage.INSET[2], CharacterPage.INSET[3], CharacterPage.INSET[4])
+    DUI.Palette.Paint(pane.bg, "SetColorTexture", CharacterPage.INSET)
     local P = CharacterPage.STATS_PAD
     pane.scroll = CreateFrame("ScrollFrame", nil, pane)
     pane.scroll:SetPoint("TOPLEFT", pane, "TOPLEFT", P, -P)
@@ -240,7 +240,7 @@ function CharacterPage.BuildStats(page, groups)
     pane.content = CreateFrame("Frame", nil, pane.scroll)
     pane.content:SetSize(CharacterPage.STATS_W - 2 * P, 1)
     pane.scroll:SetScrollChild(pane.content)
-    pane.bar = DUI.Widgets.Scroll(pane.scroll, { x = (P - DUI.Widgets.SCROLL.width) / 2, step = CharacterPage.WHEEL })
+    pane.bar = DUI.Widgets.Scroll(pane.scroll, { x = (P - DUI.Widgets.SCROLL.width) / 2, step = CharacterPage.WHEEL, whole = true })
     pane.groups = {}
     for _, g in ipairs(pane.list) do pane.groups[g] = { head = groupHead(pane.content, g), rows = {} } end
     return pane
@@ -270,14 +270,15 @@ function CharacterPage.FitStat(r, w)
     -- A value that cannot be measured (secret, in a fight) keeps the width it last had, or a usual one.
     local vw = measure(r.value, "GetStringWidth")
     if vw then r.valueW = vw else vw = r.valueW or CharacterPage.STAT_SECRET_W end
-    local room = math.max(20, w - 2 * inset - vw - CharacterPage.STAT_GAP)
+    local indent = r.row and r.row.indent and ns.List.INDENT or 0
+    local room = math.max(20, w - 2 * inset - indent - vw - CharacterPage.STAT_GAP)
     r.label:SetWidth(room)
     local lh, vh = tall(r.label, size), tall(r.value, size)
     local h = math.max(CharacterPage.STAT_ROW, math.ceil(lh) + 2 * CharacterPage.STAT_PAD)
     local wrapped = lh > vh * 1.5   -- the name takes more lines than the value does
     r.label:ClearAllPoints()
     r.value:ClearAllPoints()
-    r.label:SetPoint("TOPLEFT", r, "TOPLEFT", inset, -(wrapped and CharacterPage.STAT_PAD or math.floor((h - lh) / 2)))
+    r.label:SetPoint("TOPLEFT", r, "TOPLEFT", inset + indent, -(wrapped and CharacterPage.STAT_PAD or math.floor((h - lh) / 2)))
     r.value:SetPoint("TOPRIGHT", r, "TOPRIGHT", -inset, -(wrapped and CharacterPage.STAT_PAD or math.floor((h - vh) / 2)))
     r:SetHeight(h)
     return h
@@ -347,7 +348,7 @@ function CharacterPage.RefreshStats(page)
                 local c = (row.stale and CharacterPage.STALE) or (row.buff == "up" and CharacterPage.UP)
                     or (row.buff == "down" and CharacterPage.DOWN) or nil
                 c = c or { Style.Pop() }   -- a plain value pops in the accent (read now)
-                r.value:SetTextColor(c[1], c[2], c[3])
+                DUI.Palette.Paint(r.value, "SetTextColor", c, 1)
                 y = y + h
             end
         end
@@ -404,7 +405,7 @@ function CharacterPage.BuildFooter(page)
     CharacterPage.FootLine(foot)
     foot.level = Style.Text(foot, CharacterPage.FOOT_SIZE, "LEFT")
     foot.level:SetPoint("LEFT", foot, "LEFT", 0, 0)
-    foot.level:SetTextColor(D[1], D[2], D[3])
+    DUI.Palette.Paint(foot.level, "SetTextColor", D, 1)
     -- An upgrade: the item level counts up and a soft light runs over it.
     foot.shine = foot:CreateTexture(nil, "OVERLAY")
     foot.shine:SetTexture(DUI.MEDIA .. "glow.png")
@@ -412,10 +413,10 @@ function CharacterPage.BuildFooter(page)
     foot.shine:Hide()
     foot.dura = Style.Text(foot, CharacterPage.FOOT_SIZE, "LEFT")
     foot.dura:SetPoint("LEFT", foot.level, "RIGHT", 24, 0)
-    foot.dura:SetTextColor(D[1], D[2], D[3])
+    DUI.Palette.Paint(foot.dura, "SetTextColor", D, 1)
     foot.ammo = Style.Text(foot, CharacterPage.FOOT_SIZE, "LEFT")   -- how much ammo you carry, beside the durability
     foot.ammo:SetPoint("LEFT", foot.dura, "RIGHT", 24, 0)
-    foot.ammo:SetTextColor(D[1], D[2], D[3])
+    DUI.Palette.Paint(foot.ammo, "SetTextColor", D, 1)
     local sets = DUI.Widgets.Button(foot, L["Equipment sets"], 24)
     sets.FitWidth(124)   -- at least 124, wider when a language's words need it
     sets:SetPoint("RIGHT", foot, "RIGHT", 0, 0)
@@ -448,11 +449,73 @@ local function slotItem(h)
     return item, id
 end
 
--- A on a Daylight UI slot works the game's own way (OpenEquipmentFlyoutForFocusedButton).
+-- A spell waiting for an item target (an enchant, a weapon scroll, a sharpening
+-- stone) or the repair cursor.
+function CharacterPage.Aiming()
+    if type(SpellCanTargetItem) == "function" and SpellCanTargetItem() then return "spell" end
+    if type(InRepairMode) == "function" and InRepairMode() then return "repair" end
+end
+
+-- A on a Daylight UI slot opens the swap menu, as the game's A does
+-- (OpenEquipmentFlyoutForFocusedButton). With a spell or the repair cursor
+-- waiting, A is CharacterPage.PadApply instead, so nothing happens here. The
+-- mouse never gets here: it clicks the game's own button lent on top of the slot.
 local function swapMenu(h)
-    if not DUI.Pad.On() then return end
+    if not DUI.Pad.On() or CharacterPage.Aiming() then return end
     local pop = h.button and h.button.popoutButton
     if pop and pop:IsShown() then pop:Click() end
+end
+
+-- A with an enchant, a scroll or the repair cursor waiting clicks the game's own
+-- slot button through a secure binding, as the game's footer does. Putting a
+-- spell on an item is protected: PickupInventoryItem called from addon code is
+-- blocked, even inside the player's press.
+function CharacterPage.PadApply(f, b)
+    if f.current ~= "character" or type(b) ~= "table" or not b.key or ns.Slots.frames[b.key] ~= b then return nil end
+    if not CharacterPage.Aiming() or slotItem(b) == nil then return nil end
+    local button = b.button
+    if type(button) ~= "table" then return nil end
+    return { type = "click", clickbutton = button }
+end
+
+-- What A says on a slot, as the game's footer: Apply for an enchant, Repair,
+-- Select for another spell, nothing on an empty slot while one waits.
+function CharacterPage.PadSelect(f, b)
+    if f.current ~= "character" or type(b) ~= "table" or not b.key or ns.Slots.frames[b.key] ~= b then return nil end
+    local aim = CharacterPage.Aiming()
+    if not aim then return nil end
+    if slotItem(b) == nil then return false end
+    if aim == "repair" then return CONTEXT_ACTION_LABEL_REPAIR or L["Repair"] end
+    if ns.Slots.Aimed() == C_Item.DoesItemMatchTargetEnchantingSpell then return CONTEXT_ACTION_LABEL_APPLY or L["Apply"] end
+    return nil
+end
+
+-- The first slot whose piece the waiting spell can go on: down the left column,
+-- then the right, then the weapons.
+function CharacterPage.AimedSlot()
+    local test = ns.Slots.Aimed()
+    if not test then return nil end
+    local G = ns.Gear
+    for _, list in ipairs({ G.LEFT, G.RIGHT, G.BOTTOM }) do
+        for _, key in ipairs(list) do
+            local h, id = ns.Slots.frames[key], G.SlotId(key)
+            if h and h:IsShown() and id and ns.Slots.Fits(test, id) then return h end
+        end
+    end
+end
+
+-- An enchant picked from the Daylight UI bag on a controller. The game's own bag
+-- opens its character window for one (GameEvent.HandleEnchantSpellSelected,
+-- when the pick came from a bag and some worn piece takes it), with the D-pad on
+-- the gear. The Daylight UI bag uses items by bag and slot, which the game
+-- doesn't count as a bag pick, so this window opens itself, on the piece.
+function CharacterPage.OpenForEnchant()
+    if not DUI.Pad.On() or InCombatLockdown() or not ns.Follow then return false end
+    local h = CharacterPage.AimedSlot()
+    if not h then return false end
+    if not ns.Follow.OpenAlone("character") then return false end
+    DUI.Pad.Settle(h)
+    return true
 end
 
 -- Through Daylight UI's own prompt: the game's bind screen taints the
@@ -496,22 +559,42 @@ function CharacterPage.More(h)
         if k == "unequip" then
             CharacterPage.Unequip(id)
         elseif k == "compare" then
+            local on = not CharacterPage.AutoCompare()
+            -- The Tooltip module's own switch holds the compare back without Shift.
+            if CharacterPage.TipsCompare() then DUI:Set("Tooltip", "compareItems", on) end
             -- A game setting, so it's written out of a fight only.
-            local on = not C_CVar.GetCVarBool("alwaysCompareItems")
-            DUI.AfterCombat(function() pcall(C_CVar.SetCVar, "alwaysCompareItems", on and "1" or "0") end, "character:compare")
+            if on or not CharacterPage.TipsCompare() then
+                DUI.AfterCombat(function() DUI.SafeCall(C_CVar.SetCVar, "alwaysCompareItems", on and "1" or "0") end, "character:compare")
+            end
         elseif k == "bind" then
             CharacterPage.Bind(item, id)
         else
             local link = GetInventoryItemLink("player", id)
             if link then DUI.Pad.Share(link, h) end
         end
-    end, nil, { checked = function(k) return k == "compare" and C_CVar.GetCVarBool("alwaysCompareItems") end })
+    end, nil, { checked = function(k) return k == "compare" and CharacterPage.AutoCompare() end })
+end
+
+-- Whether the Tooltip module decides the automatic compare (PrettyTooltip off).
+function CharacterPage.TipsCompare()
+    return DUI:GetModule("Tooltip") ~= nil and not DUI.PrettyAside.Draws()
+end
+
+-- Whether an item's tooltip shows what you wear without Shift.
+function CharacterPage.AutoCompare()
+    if CharacterPage.TipsCompare() and DUI:Get("Tooltip", "compareItems") ~= true then return false end
+    return C_CVar.GetCVarBool("alwaysCompareItems") == true
 end
 
 function CharacterPage.PadSetup(f)
-    f.padKeys = { { key = "Y", label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
-        when = function(b) return f.current == "character" and slotItem(b) ~= nil end,
-        run = function(b) CharacterPage.More(b) end } }
+    f.padKeys = {
+        { key = "A", label = function(b) return CharacterPage.PadSelect(f, b) or ACTION_LABEL_SELECT or L["Select"] end,
+          secure = function(b) return CharacterPage.PadApply(f, b) end },
+        { key = "Y", label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
+          when = function(b) return f.current == "character" and slotItem(b) ~= nil end,
+          run = function(b) CharacterPage.More(b) end },
+    }
+    f.padSelect = function(b) return CharacterPage.PadSelect(f, b) end
 end
 
 function CharacterPage.Build(page)
@@ -555,7 +638,7 @@ function CharacterPage.PaintFooter(page, sum, repairAt)
     if counts and was and sum.level > was then CharacterPage.Upgrade(foot) end
     local dura = sum.durability and string.format("%d%%", math.floor(sum.durability * 100 + 0.5))
     if dura and on then dura = C.Wrap(dura, C.Durability(sum.durability, repairAt)) end
-    page.foot.dura:SetText(dura and string.format(L["Durability %s"], dura) or "")
+    DUI.Motion.Roll(page.foot.dura, dura and string.format(L["Durability %s"], dura) or "")
     -- Ammo: the whole count (never cut), in the accent, and red when you're out.
     local ammo = sum.ammo and tostring(sum.ammo)
     if ammo and on then
@@ -564,7 +647,7 @@ function CharacterPage.PaintFooter(page, sum, repairAt)
     end
     local text = ammo and string.format(L["Ammo %s"], ammo) or ""
     if ammo and sum.ammoName then text = text .. " (" .. sum.ammoName .. ")" end   -- which ammo, if the game knows it yet
-    page.foot.ammo:SetText(text)
+    DUI.Motion.Roll(page.foot.ammo, text)   -- the count rolls as arrows are shot
 end
 
 -- The average went up: the number nudges and a light runs across it.
@@ -581,7 +664,8 @@ function CharacterPage.Refresh(page)
     local cfg = ns.module and ns.module.db or {}
     if ns.Gear.UsesAmmo() ~= page.usesAmmo then CharacterPage.Place(page) end
     local all = ns.Gear.All(cfg.repairAt)
-    local opts = { itemLevel = cfg.itemLevel ~= false, levelInIcon = cfg.levelInIcon == true }
+    local opts = { itemLevel = cfg.itemLevel ~= false, levelInIcon = cfg.levelInIcon == true,
+                   missingEnchants = cfg.missingEnchants == true }
     for key, h in pairs(page.slots) do
         if all[key] then ns.Slots.Paint(h, all[key], opts) end
     end
@@ -592,9 +676,20 @@ function CharacterPage.Refresh(page)
     DUI.AfterCombat(ns.Slots.Pin, "characterPin")
 end
 
-function CharacterPage.OnEvent(_, event, slot)
+function CharacterPage.OnEvent(_, event, slot, where)
     if event == "PLAYER_EQUIPMENT_CHANGED" then ns.Model.Dress(slot)
-    elseif event == "UNIT_MODEL_CHANGED" then ns.Model.SetUp() end
+    elseif event == "UNIT_MODEL_CHANGED" then ns.Model.SetUp()
+    elseif event == "ENCHANT_SPELL_COMPLETED" then CharacterPage.Enchanted(slot, where) end
+end
+
+-- ENCHANT_SPELL_COMPLETED: successful, and the enchanted item's ItemLocation. Gear
+-- you wear flashes, as the game's GearEnchantAnimation does for the same test.
+function CharacterPage.Enchanted(ok, where)
+    if ok ~= true or type(where) ~= "table" then return end
+    if not (type(where.IsValid) == "function" and where:IsValid() and type(where.IsEquipmentSlot) == "function"
+        and where:IsEquipmentSlot()) then return end
+    ns.Model.Swell()
+    ns.Slots.Flash(where:GetEquipmentSlot())
 end
 
 ns.Window.Register("character", CharacterPage)

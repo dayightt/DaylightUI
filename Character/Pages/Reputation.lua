@@ -89,10 +89,10 @@ function Reputation.ShowPane(page)
     local P, f = page.pane, picked(page)
     P:SetShown(f ~= nil)
     if not f then return end
-    P.title:SetText(f.name)
-    P.sub:SetText(Reputation.StandingName(f.reaction))
+    DUI.Motion.Swap(P.title, f.name)   -- another pick's name lifts through the last one's
+    DUI.Motion.Swap(P.sub, Reputation.StandingName(f.reaction))
     local c = ns.List.Light("REP_" .. f.reaction) or plainColor(f.reaction)
-    P.sub:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(P.sub, "SetTextColor", c, 1)
     local b = Reputation.Bar(f)
     P.bar:SetMinMaxValues(0, b.max)
     -- The same faction gaining: the fill glides; another one picked: at once.
@@ -124,15 +124,15 @@ function Reputation.Build(page)
         local f = P.faction
         if f then C_Reputation.SetFactionActive(f.index, not C_Reputation.IsFactionActive(f.index)) end
         ns.Window.Refresh()
-    end)
+    end, function() return _G.REPUTATION_MOVE_TO_INACTIVE end)
     ns.List.AddToggle(P, L["At war"], function()
         if P.faction then C_Reputation.ToggleFactionAtWar(P.faction.index) end
         ns.Window.Refresh()
-    end)
+    end, function() return _G.REPUTATION_AT_WAR_DESCRIPTION end)
     ns.List.AddToggle(P, L["Show on the experience bar"], function(t)
         if P.faction then C_Reputation.SetWatchedFactionByIndex(t.on and 0 or P.faction.index) end
         ns.Window.Refresh()
-    end)
+    end, function() return _G.REPUTATION_SHOW_AS_XP end)
     -- Built bottom up; read top down: watch, at war, inactive.
     P.toggles = { P.toggles[3], P.toggles[2], P.toggles[1] }
 end

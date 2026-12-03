@@ -1,8 +1,8 @@
 local stub = require("stub")
 
-local function demo(DUI, default)
-    local f = CreateFrame("Frame", "DemoFrame", UIParent)
-    DUI.Movers.Register(f, "demo", "Demo", default or { "BOTTOM", nil, "BOTTOM", -200, 240 })
+local function demo(DUI, default, key)
+    local f = CreateFrame("Frame", key and ("DemoFrame_" .. key) or "DemoFrame", UIParent)
+    DUI.Movers.Register(f, key or "demo", "Demo", default or { "BOTTOM", nil, "BOTTOM", -200, 240 })
     return f
 end
 
@@ -948,4 +948,102 @@ T.test("Options leaves unlock mode for the frame's settings", function()
     DUI.Movers.OpenOptions("demo")
     panel.Show, DUI.Options.GetPage = show, get
     T.eq(opened, "General.layout")
+end)
+
+T.test("a locked piece can't be nudged, typed or reset, and its handle goes under the others", function()
+    local DUI = stub.Load()
+    local f = demo(DUI)
+    f:SetSize(100, 40)
+    local g = CreateFrame("Frame", "UnderFrame", UIParent)
+    g:SetSize(100, 40)
+    DUI.Movers.Register(g, "under", "Under", { "BOTTOM", nil, "BOTTOM", -200, 240 })
+    DUI.Movers.Unlock()
+    f.__center = { UIParent:GetWidth() / 2 + 64, UIParent:GetHeight() / 2 }
+    DUI.Movers.Save("demo")
+    T.truthy(DUI.DB.Positions().demo, "a spot saved")
+    local x0, y0 = DUI.Movers.Position("demo")
+    DUI.Movers.SetLocked("demo", true)
+    T.truthy(DUI.Movers.Locked("demo"))
+    DUI.Movers.Nudge("demo", 10, 0)
+    DUI.Movers.SetExact("demo", 300, 300)
+    local x, y = DUI.Movers.Position("demo")
+    T.eq(x, x0); T.eq(y, y0, "stays put")
+    local h = DUI.Movers.Handle("demo")
+    h:GetScript("OnMouseUp")(h, "RightButton")
+    T.truthy(DUI.DB.Positions().demo, "right-click does not reset it")
+    T.truthy(h.lock:IsShown(), "the lock mark shows")
+    -- The fake game doesn't work out edges from anchors: give both handles a box.
+    local function box(hh, l, b)
+        function hh.GetLeft() return l end
+        function hh.GetRight() return l + 100 end
+        function hh.GetBottom() return b end
+        function hh.GetTop() return b + 40 end
+    end
+    box(h, 100, 100)
+    box(DUI.Movers.Handle("under"), 150, 120)
+    T.eq(DUI.Movers.Overlapping("demo")[1], "under", "the handle beneath it is listed")
+    DUI.Movers.OpenEditor("demo")
+    T.truthy(DUI.Movers.Editor().under:IsShown(), "the editor offers it")
+    DUI.Movers.SetLocked("demo", false)
+    T.falsy(h.lock:IsShown() and h.lock:GetAlpha() > 0.99, "the mark goes")
+    h:GetScript("OnMouseUp")(h, "RightButton")
+    T.isnil(DUI.DB.Positions().demo, "unlocked: right-click resets it again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Pieces stacked in one spot (the QoL banners near the top middle) must each
+-- be reachable: Alt-click goes down the pile, and around again.
+T.test("Alt-click on stacked handles brings up each one under the mouse in turn", function()
+    local DUI = stub.Load()
+    DUI:Set("general", "motion", false)
+    local keys = { "pa", "pb", "pc" }
+    for _, k in ipairs(keys) do
+        local f = CreateFrame("Frame", nil, UIParent)
+        f:SetSize(100, 40)
+        DUI.Movers.Register(f, k, k, { "TOP", nil, "TOP", 0, -100 })
+    end
+    local far = CreateFrame("Frame", nil, UIParent)
+    far:SetSize(100, 40)
+    DUI.Movers.Register(far, "far", "far", { "BOTTOM", nil, "BOTTOM", 0, 100 })
+    DUI.Movers.Unlock()
+    local H = {}
+    for _, k in ipairs(keys) do H[k] = DUI.Movers.Handle(k); H[k].__over = true end
+    H.pa:Raise()
+    local function top()
+        local best, lv
+        for _, k in ipairs(keys) do
+            if not lv or H[k]:GetFrameLevel() > lv then best, lv = k, H[k]:GetFrameLevel() end
+        end
+        return best
+    end
+    T.eq(top(), "pa")
+    stub.alt = true
+    local seen = {}
+    for i = 1, 3 do
+        local was = top()
+        H[was]:GetScript("OnMouseUp")(H[was], "LeftButton")
+        local now = top()
+        T.truthy(now ~= was, "click " .. i .. ": another handle came up")
+        T.eq(DUI.Movers.Editor().key, now, "its editor opens")
+        seen[now] = true
+    end
+    stub.alt = false
+    T.truthy(seen.pa and seen.pb and seen.pc, "every handle in the pile was reached")
+    T.eq(top(), "pa", "around again")
+    for _, k in ipairs(keys) do H[k].__over = false end
+    T.isnil(DUI.Movers.CycleUnder("far"), "a handle with nothing under it stays")
+    T.isnil(DUI.DB.Positions().pa, "nothing moved")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("Keys lists every registered key in registration order, as a copy the caller can't change", function()
+    local DUI = stub.Load()
+    local expected = DUI.Movers.Keys()
+    demo(DUI, nil, "a"); demo(DUI, nil, "b")
+    expected[#expected + 1] = "a"; expected[#expected + 1] = "b"
+    local keys = DUI.Movers.Keys()
+    T.deq(keys, expected)
+    keys[1], keys[#keys + 1] = "overwritten", "intruder"
+    T.deq(DUI.Movers.Keys(), expected, "the caller's edits never reach the registry")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

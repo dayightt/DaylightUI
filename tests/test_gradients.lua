@@ -345,3 +345,207 @@ T.test("gradients off: the Gradients page's switch, the rows that stop mattering
         end
     end
 end)
+
+-- A bar's own custom gradient (Gradients.PaintStops, Style.PaintBarStops).
+local function stopPieces(bar)
+    local out = {}
+    local fill = bar:GetStatusBarTexture()
+    for _, r in ipairs({ bar:GetRegions() }) do
+        if r ~= fill and r.__gradient and r:GetTexture() == fill:GetTexture() then
+            out[#out + 1] = r
+        end
+    end
+    return out
+end
+
+local function ends(t)
+    local g = t.__gradient
+    local a, b = g[2], g[3]
+    return string.format("%.2f,%.2f,%.2f>%.2f,%.2f,%.2f", a.r, a.g, a.b, b.r, b.g, b.b)
+end
+
+T.test("three or more colors lay a piece per quarter of the fill, two use the fill's own gradient", function()
+    local DUI = stub.Load()
+    DUI:Set("general", "softness", 0)
+    DUI:Set("general", "brightness", 1)
+    local bar = DUI.Style.Bar(UIParent)
+    bar:SetSize(200, 20)
+    local cfg = { count = 3, c1 = { 1, 0, 0 }, c2 = { 0, 1, 0 }, c3 = { 0, 0, 1 },
+                  c4 = { 1, 1, 1 }, c5 = { 1, 1, 1 } }
+    DUI.Gradients.PaintStops(bar, cfg)
+    local pieces = stopPieces(bar)
+    T.eq(#pieces, 4)
+    T.eq(ends(pieces[1]), "1.00,0.00,0.00>0.50,0.50,0.00")
+    T.eq(ends(pieces[2]), "0.50,0.50,0.00>0.00,1.00,0.00", "the middle color lands exactly on the half")
+    T.eq(ends(pieces[4]), "0.00,0.50,0.50>0.00,0.00,1.00")
+    for _, t in ipairs(pieces) do T.truthy(t:IsShown()) end
+    local fill = bar:GetStatusBarTexture()
+    T.deq(bar.__barColor, { 1, 1, 1, 1 }, "the fill is white under them, so they color it")
+    local _, sub = fill:GetDrawLayer()
+    local _, psub = pieces[1]:GetDrawLayer()
+    T.eq(psub, sub + 1, "just over the fill")
+    T.eq(#DUI.Style.FillStops(fill), 3, "Flow is handed every color")
+
+    DUI.Gradients.PaintStops(bar, cfg, nil, true)
+    T.eq(ends(pieces[1]), "0.00,0.00,1.00>0.00,0.50,0.50", "mirrored, it runs the other way")
+
+    cfg.count = 2
+    DUI.Gradients.PaintStops(bar, cfg)
+    for _, t in ipairs(pieces) do T.falsy(t:IsShown(), "two colors need no pieces") end
+    T.truthy(fill.__gradient, "the fill's own gradient")
+
+    cfg.count = 5
+    DUI.Gradients.PaintStops(bar, cfg)
+    T.truthy(pieces[1]:IsShown())
+    DUI.Gradients.Paint(bar, "MAGE")
+    for _, t in ipairs(pieces) do T.falsy(t:IsShown(), "another paint takes them off") end
+    DUI.Gradients.PaintStops(bar, cfg)
+    DUI.Style.SetBarColor(bar, 1, 0, 0)
+    for _, t in ipairs(pieces) do T.falsy(t:IsShown(), "a plain color too") end
+
+    DUI:Set("general", "gradients.off", true)
+    DUI.Gradients.PaintStops(bar, cfg)
+    for _, t in ipairs(pieces) do T.falsy(t:IsShown(), "gradients off paints it flat") end
+    T.deq(bar.__barColor, { 0, 0, 1, 1 }, "at its middle (the third of five)")
+end)
+
+-- The client ignores masks on a MOD texture: on an angled bar the last piece
+-- ran past the angled end, tinting the world there (a cast bar near its end,
+-- from a player's screenshot). The pieces are drawn in a normal blend, in the
+-- fill's own texture, and carry every mask the fill has.
+T.test("the pieces stay inside an angled bar's ends", function()
+    local DUI = stub.Load()
+    local Style = DUI.Style
+    local holder = CreateFrame("Frame", nil, UIParent)
+    holder:SetSize(200, 20)
+    Style.Shell(holder)
+    Style.Slant(holder, "right", 8)
+    local bar = Style.Bar(holder)
+    bar:SetAllPoints(holder)
+    Style.Clip(holder, bar:GetStatusBarTexture(), "inner")
+    Style.AngleFill(bar, "right", 8)
+    DUI.Gradients.PaintStops(bar, { count = 3, c1 = { 1, 0, 0 }, c2 = { 0, 1, 0 }, c3 = { 0, 0, 1 } })
+    local fill = bar:GetStatusBarTexture()
+    local pieces = {}
+    for _, r in ipairs({ bar:GetRegions() }) do
+        if r ~= fill and r.__gradient and r:IsShown() then pieces[#pieces + 1] = r end
+    end
+    T.eq(#pieces, 4)
+    T.truthy(fill:GetNumMaskTextures() > 0, "the fill is cut to the bar's ends")
+    for _, t in ipairs(pieces) do
+        T.eq(t:GetBlendMode(), "BLEND", "a MOD texture would ignore the masks")
+        T.eq(t:GetTexture(), fill:GetTexture(), "the fill's own texture, so its shading stays")
+        for i = 1, fill:GetNumMaskTextures() do
+            local m, has = fill:GetMaskTexture(i), false
+            for j = 1, t:GetNumMaskTextures() do if t:GetMaskTexture(j) == m then has = true end end
+            T.truthy(has, "the piece wears the fill's mask " .. i)
+        end
+    end
+end)
+
+-- The pieces draw in a normal blend, so they fade with their bar by themselves:
+-- their colors stay put whatever the bar's alpha (eased toward white, they
+-- washed the bar out as it faded).
+T.test("the pieces keep their colors while their bar fades", function()
+    local DUI = stub.Load()
+    DUI:Set("general", "softness", 0)
+    DUI:Set("general", "brightness", 1)
+    local holder = CreateFrame("Frame", nil, UIParent)
+    local bar = DUI.Style.Bar(holder)
+    bar:SetSize(200, 20)
+    DUI.Gradients.PaintStops(bar, { count = 3, c1 = { 1, 0, 0 }, c2 = { 0, 1, 0 }, c3 = { 0, 0, 1 } })
+    local pieces = stopPieces(bar)
+    holder:SetAlpha(0.5)
+    DUI.Style.FollowMods()
+    T.eq(ends(pieces[1]), "1.00,0.00,0.00>0.50,0.50,0.00", "half faded")
+    holder:SetAlphaFromBoolean(stub.Secret(true), 0, 0)
+    DUI.Style.AlphaCap(holder, 0)
+    DUI.Style.FollowMods()
+    T.eq(ends(pieces[1]), "1.00,0.00,0.00>0.50,0.50,0.00", "behind a secret alpha")
+end)
+
+T.test("a picked bar texture's shading over a gradient goes while its bar is mostly faded", function()
+    local DUI = stub.Load()
+    local holder = CreateFrame("Frame", nil, UIParent)
+    local bar = DUI.Widgets.Bar(holder)
+    local t = bar:CreateTexture()
+    DUI.Style.ShowModShading(t, bar, true)
+    T.truthy(t:IsShown())
+    holder:SetAlpha(0.2)
+    DUI.Style.FollowMods()
+    T.falsy(t:IsShown(), "faded")
+    holder:SetAlpha(1)
+    DUI.Style.FollowMods()
+    T.truthy(t:IsShown(), "back")
+    DUI.Style.ShowModShading(t, bar, false)
+    DUI.Style.FollowMods()
+    T.falsy(t:IsShown(), "its painter's off stays off")
+end)
+
+-- Each piece wears the fill's own texture. Shown whole, every piece had the
+-- texture's darker ends, so a dark line ran across the bar at each join (on a
+-- cast bar it looked like a channel's ticks, seen in game). Each piece shows
+-- only its own stretch of the texture, so the joins meet seamlessly.
+T.test("each piece shows only its own stretch of the texture, so no line shows at a join", function()
+    for _, vertical in ipairs({ false, true }) do
+        local DUI = stub.Load()
+        if vertical then DUI:Set("general", "gradients.orientation", "VERTICAL") end
+        local bar = DUI.Style.Bar(UIParent)
+        bar:SetSize(193, 22)
+        DUI.Gradients.PaintStops(bar, { count = 4, c1 = { 1, 0, 0 }, c2 = { 0, 1, 0 },
+                                        c3 = { 0, 0, 1 }, c4 = { 1, 1, 1 } })
+        local pieces = stopPieces(bar)
+        T.eq(#pieces, 4)
+        local want = vertical
+            and { "0,1,0.75,1", "0,1,0.5,0.75", "0,1,0.25,0.5", "0,1,0,0.25" }
+            or { "0,0.25,0,1", "0.25,0.5,0,1", "0.5,0.75,0,1", "0.75,1,0,1" }
+        for i, t in ipairs(pieces) do
+            T.eq(table.concat({ t:GetTexCoord() }, ","), want[i],
+                (vertical and "up" or "across") .. ", piece " .. i .. "'s part of the texture")
+        end
+        -- A new bar texture (a repaint) keeps each piece on its own stretch.
+        DUI.Style.LayBarStops(bar)
+        T.eq(table.concat({ pieces[2]:GetTexCoord() }, ","), want[2], "after the pieces are laid again")
+    end
+end)
+
+T.test("a vertical gradient stacks the pieces up the fill", function()
+    local DUI = stub.Load()
+    DUI:Set("general", "gradients.orientation", "VERTICAL")
+    local bar = DUI.Style.Bar(UIParent)
+    DUI.Gradients.PaintStops(bar, { count = 3, c1 = { 1, 0, 0 }, c2 = { 0, 1, 0 }, c3 = { 0, 0, 1 } })
+    local pieces = stopPieces(bar)
+    T.eq(pieces[1].__gradient[1], "VERTICAL")
+    local _, rel, rp = pieces[1]:GetPoint(3)
+    T.eq(rel, bar:GetStatusBarTexture())
+    T.eq(rp, "BOTTOM", "the first starts at the bottom")
+end)
+
+T.test("Flow covering the bar hides the pieces, and they come back when it stops", function()
+    local DUI = stub.Load()
+    local bar = DUI.Style.Bar(UIParent)
+    bar:SetSize(200, 20)
+    local cfg = { count = 4, c1 = { 1, 0, 0 }, c2 = { 0, 1, 0 }, c3 = { 0, 0, 1 }, c4 = { 1, 1, 0 } }
+    local fx = { style = "flow" }
+    DUI.Gradients.PaintStops(bar, cfg)
+    DUI.BarFx.Track(bar, "health", nil, "player", nil, DUI.BarFx.Reader(function() return fx end))
+    local pieces = stopPieces(bar)
+    T.truthy(DUI.BarFx.FlowShown(bar))
+    for _, t in ipairs(pieces) do T.falsy(t:IsShown(), "under Flow") end
+    fx.style = "none"
+    DUI.BarFx.Apply(bar)
+    for _, t in ipairs(pieces) do T.truthy(t:IsShown(), "back when Flow stops") end
+end)
+
+T.test("the accent's custom gradient fills a bar with every color too", function()
+    local DUI = stub.Load()
+    DUI:Set("general", "accent", "customGradient")
+    DUI:Set("general", "accentGradient.count", 3)
+    local bar = DUI.Style.Bar(UIParent)
+    DUI.Style.PaintAccentBar(bar)
+    T.eq(#stopPieces(bar), 4)
+    T.truthy(stopPieces(bar)[2]:IsShown())
+    DUI:Set("general", "accent", "class")
+    DUI.Style.PaintAccentBar(bar)
+    T.falsy(stopPieces(bar)[2]:IsShown())
+end)

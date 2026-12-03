@@ -6,7 +6,11 @@
 --     on the first open (ADDON_LOADED "Blizzard_GroupFinder_VanillaStyle").
 --   * The note box LFGListingComment.EditBox is the game's secure one. Addon code
 --     may not SetText it (SetSecurityDisableSetText); the player types in it, and
---     CreateListing reads it.
+--     CreateListing reads it. The game's page grays it out and says why
+--     (LFG_AUTHENTICATOR_DESCRIPTION_BOX) for an account without an authenticator
+--     (IsPlayerAuthenticatedForLFG false, LFGListingActivityView_OnShow); the player
+--     can't type in a grayed box. That the client then drops a note from such an
+--     account is a guess (world{ secured = false }).
 --   * The game's listing page hears LFG_LIST_ACTIVE_ENTRY_UPDATE(created). A new
 --     listing switches the game to its browse tab and searches the listing's
 --     activities (LFGParentFrame_SearchActiveEntry).
@@ -55,6 +59,7 @@ LW.ACTIVITIES = {
     [798] = { fullName = "Ragefire Chasm", shortName = "", categoryID = 2, groupFinderActivityGroupID = 285, minLevelSuggestion = 13, maxLevelSuggestion = 18, maxNumPlayers = 5, displayType = 1, orderIndex = 0 },
     [799] = { fullName = "Wailing Caverns", shortName = "", categoryID = 2, groupFinderActivityGroupID = 285, minLevelSuggestion = 12, maxLevelSuggestion = 25, maxNumPlayers = 5, displayType = 1, orderIndex = 1 },
     [800] = { fullName = "Scarlet Monastery", shortName = "", categoryID = 2, groupFinderActivityGroupID = 285, minLevelSuggestion = 26, maxLevelSuggestion = 45, maxNumPlayers = 5, displayType = 1, orderIndex = 2 },
+    [801] = { fullName = "Upper Blackrock Spire", shortName = "", categoryID = 2, groupFinderActivityGroupID = 285, minLevelSuggestion = 55, maxLevelSuggestion = 60, maxNumPlayers = 10, displayType = 1, orderIndex = 3 },
     [900] = { fullName = "Molten Core", shortName = "", categoryID = 114, groupFinderActivityGroupID = 290, minLevelSuggestion = 60, maxLevelSuggestion = 60, maxNumPlayers = 40, displayType = 2, orderIndex = 0 },
     [950] = { fullName = "The Barrens", shortName = "", categoryID = 116, groupFinderActivityGroupID = 300, minLevelSuggestion = 10, maxLevelSuggestion = 25, maxNumPlayers = 5, displayType = 1, orderIndex = 0 },
     [990] = { fullName = "Custom", shortName = "", categoryID = 120, groupFinderActivityGroupID = 0, minLevelSuggestion = 0, maxLevelSuggestion = 0, maxNumPlayers = 0, displayType = 6, orderIndex = 0 },
@@ -90,6 +95,8 @@ local function counts(r)
     c.TANK_REMAINING = math.max(0, 1 - c.TANK)
     c.HEALER_REMAINING = math.max(0, 1 - c.HEALER)
     c.DAMAGER_REMAINING = math.max(0, 3 - c.DAMAGER)
+    -- A listing may say what it still wants itself (a ten-player group asking for one more tank).
+    for role, n in pairs(r.remaining or {}) do c[role .. "_REMAINING"] = n end
     local lead = r.members[1].lfgRoles or {}
     c.LEADER_ROLE_TANK, c.LEADER_ROLE_HEALER, c.LEADER_ROLE_DAMAGER = lead.tank == true, lead.healer == true, lead.dps == true
     return c
@@ -113,6 +120,8 @@ local function frame()
         if (stub.inSecure or 0) == 0 then error("SetText: this edit box's text can't be set by addon code", 2) end
         return set(self, t)
     end
+    comment.EditBox.Instructions = comment.EditBox:CreateFontString(nil, "ARTWORK")
+    comment.EditBox.Instructions:SetText(DESCRIPTION_OF_YOUR_GROUP)
     listing.ActivityView.Comment = comment
     p.ListingFrame, p.BrowseFrame, p.WhoFrame = listing, browse, who
     -- The game's listing page (LFGListingMixin:OnEvent): a new listing searches
@@ -162,8 +171,25 @@ end
 
 function LW.Close() asGame(function() HideUIPanel(frame()) end) end
 
+-- /who typed in chat: the answer comes a frame later, and the game's ShowWhoPanel
+-- (FriendsFrame.lua) puts its window on the Who tab and shows it.
+function LW.ChatWho()
+    C_Timer.After(0, function()
+        stub.FireEvent("WHO_LIST_UPDATE")
+        asGame(function()
+            local p = frame()
+            p.selectedTab = 3
+            if p:IsShown() then LW.SetTab(3) else ShowUIPanel(p); LW.SetTab(3) end
+        end)
+    end)
+end
+
 -- The player types a note into the game's box (a hardware event, in the game's code).
-function LW.Type(text) asGame(function() frame().ListingFrame.ActivityView.Comment.EditBox:SetText(text) end) end
+function LW.Type(text)
+    local box = frame().ListingFrame.ActivityView.Comment.EditBox
+    if not box:IsEnabled() then return end   -- a grayed box takes no typing
+    asGame(function() box:SetText(text) end)
+end
 function LW.Note() return frame().ListingFrame.ActivityView.Comment.EditBox:GetText() end
 
 -- In a group of n (you lead it, or not).
@@ -171,6 +197,13 @@ function LW.Group(n, lead)
     S().group = n
     S().lead = lead ~= false
     stub.FireEvent("GROUP_ROSTER_UPDATE")
+end
+
+-- The client hands you a group role by itself. Seen in game: Damage for everyone when a
+-- group forms (DBM's role check says the same of this client).
+function LW.ClientRole(role)
+    S().role = role
+    stub.FireEvent("PLAYER_ROLES_ASSIGNED")
 end
 
 -- A listing out there changes (a member joins, it's delisted).
@@ -200,17 +233,17 @@ local function entryInfo()
     local e = S().entry
     if not e then return nil end
     return { activityIDs = { unpack(e.activityIDs) }, comment = e.comment, newPlayerFriendly = e.newPlayerFriendly,
-        generalPlaystyle = e.generalPlaystyle, voiceMode = e.voiceMode or 0, duration = 1800 }
+        generalPlaystyle = e.generalPlaystyle, duration = 1800 }
 end
 
 local function setEntry(t, created)
     local style = (t.generalPlaystyle and t.generalPlaystyle ~= 0) and t.generalPlaystyle or (S().entry and S().entry.generalPlaystyle)
-    S().entry = { activityIDs = { unpack(t.activityIDs) }, comment = LW.Note(), newPlayerFriendly = t.newPlayerFriendly == true, generalPlaystyle = style,
-        voiceMode = t.voiceMode or 0 }
+    S().entry = { activityIDs = { unpack(t.activityIDs) }, comment = S().secured and LW.Note() or "", newPlayerFriendly = t.newPlayerFriendly == true, generalPlaystyle = style }
     local me = { id = 99, activityIDs = S().entry.activityIDs, age = 0, comment = S().entry.comment, hasSelf = true, generalPlaystyle = style,
         members = { { name = "Sunwalker", classFilename = "SHAMAN", level = 14, assignedRole = "DAMAGER", lfgRoles = S().roles } } }
     for i, r in ipairs(S().results) do if r.id == 99 then table.remove(S().results, i); break end end
-    table.insert(S().results, me)
+    -- lag: the server's search hasn't caught up with a listing made a moment ago.
+    if not S().lag then table.insert(S().results, me) end
     C_Timer.After(0, function()
         stub.FireEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE", created)
         -- The game's own listing page on a new listing (LFGParentFrame_SearchActiveEntry
@@ -226,9 +259,19 @@ local function setEntry(t, created)
     return true
 end
 
+-- The game's older dungeon list, by id: { name, type, subtype, minimum, maximum, recommended,
+-- recommended minimum, recommended maximum }, as GetLFGDungeonInfo returns them. An id with
+-- no instance returns nothing, like the game's.
+LW.DUNGEONS = {}
+
 local function install()
+    _G.GetLFGDungeonInfo = function(id)
+        local d = LW.DUNGEONS[id]
+        if d then return unpack(d, 1, 8) end
+    end
     _G.ShowUIPanel = function(f) record("ShowUIPanel", f:GetName()); f:Show() end
     _G.HideUIPanel = function(f) record("HideUIPanel", f:GetName()); f:Hide() end
+    _G.GetRealZoneText = function() return "Barrens" end
     -- The player's level and group are the test's only while it sets them
     -- (LW.Group); otherwise they're the world's (the hostile sweep's battleground).
     local level, inGroup, members, leader = keep(_G, "UnitLevel"), keep(_G, "IsInGroup"), keep(_G, "GetNumGroupMembers"), keep(_G, "UnitIsGroupLeader")
@@ -252,11 +295,12 @@ local function install()
         return leader and leader(u, ...) or false
     end
     _G.UnitIsGroupAssistant = _G.UnitIsGroupAssistant or function() return false end
-    -- Your role in a group. The game's listing page menu calls UnitSetRole
-    -- (HasRestrictions in the docs, so a click runs it), and the game answers with the event.
+    -- Your role in a group. The game's listing page menu calls UnitSetRole and the game
+    -- answers with the event. No click needed: DBM sets it from a timer after a group
+    -- forms, out of combat only (HasRestrictions in the docs).
     _G.UnitGroupRolesAssigned = function(u) return u == "player" and S().role or "NONE" end
     _G.UnitSetRole = function(u, role)
-        if not stub.HardwareOnly("UnitSetRole") then return false end
+        if InCombatLockdown() then return false end
         record("UnitSetRole", u, role)
         S().role = role
         stub.FireEvent("PLAYER_ROLES_ASSIGNED")
@@ -276,6 +320,9 @@ local function install()
     _G.GROUP_FINDER_PLAYSTYLE_REQUIRED = "Select Playstyle (required)"
     _G.GROUP_FINDER_GENERAL_PLAYSTYLE1, _G.GROUP_FINDER_GENERAL_PLAYSTYLE2 = "Learning", "Relaxed"
     _G.GROUP_FINDER_GENERAL_PLAYSTYLE3, _G.GROUP_FINDER_GENERAL_PLAYSTYLE4 = "Competitive", "Carry Offered"
+    _G.DESCRIPTION_OF_YOUR_GROUP = "Write a description of your group."
+    _G.DESCRIPTION_OF_YOUR_GROUP_MANDATORY = "Write a description of your group (required)."
+    _G.LFG_AUTHENTICATOR_DESCRIPTION_BOX = "Attach an Authenticator to your account to write a description."
     _G.CreateAtlasMarkup = function(atlas, w, h) return "|A:" .. atlas .. ":" .. (h or 0) .. ":" .. (w or 0) .. "|a" end
     _G.ChatFrameUtil = { SendTell = function(name) record("SendTell", name) end }
     _G.C_PartyInfo = _G.C_PartyInfo or {}
@@ -305,7 +352,7 @@ local function install()
         GetActivityGroupInfo = function(gid) local g = LW.GROUPS[gid]; if g then return g[1], g[2] end end,
         GetAvailableActivities = function(cat) return filtered(cat) end,
         GetActivityInfoTable = function(id) local a = LW.ACTIVITIES[id]; if not a then return nil end; local t = {}; for k, v in pairs(a) do t[k] = v end; return t end,
-        IsPlayerAuthenticatedForLFG = function() return true end,
+        IsPlayerAuthenticatedForLFG = function() return S().secured end,
         -- What your spec does (the dungeon finder grays the rest). The listing
         -- page never asks it, so a warrior in Arms can still list as a tank.
         GetAvailableRoles = function() return false, false, true end,
@@ -388,7 +435,6 @@ local function install()
         SetWhoToUi = function(on) record("SetWhoToUi", on); S().whoToUi = on end,
         SortWho = function(mode, up) record("SortWho", mode, up) end,
     }, { __index = who or nil })
-    Enum.LFGEntryVoiceMode = Enum.LFGEntryVoiceMode or { None = 0, Legacy = 1, Discord = 2, Custom = 3 }
     Enum.SocialWhoOrigin = Enum.SocialWhoOrigin or { Unknown = 0, Social = 1, Chat = 2, Item = 3 }
     -- The game's world map (zones for Who's zone filter) and its classes.
     Enum.UIMapType = Enum.UIMapType or { Cosmic = 0, World = 1, Continent = 2, Zone = 3 }
@@ -416,12 +462,16 @@ local function install()
 end
 
 -- spec: results (default LW.Sample()), level (14), roles, enabled (the module's
--- switch, default true here since the tests are about Daylight UI's window).
+-- switch, default true here since the tests are about Daylight UI's window), lag (a
+-- search right after you list leaves your listing out), secured (false: an account
+-- without an authenticator).
 function LW.world(spec)
     spec = spec or {}
     return function()
+        LW.DUNGEONS = {}
         LW.state = { calls = {}, results = spec.results or LW.Sample(), level = (spec.level == nil) and 14 or (spec.level or nil),
-            roles = spec.roles or { tank = false, healer = false, dps = true }, cvars = {} }
+            roles = spec.roles or { tank = false, healer = false, dps = true }, cvars = {}, lag = spec.lag == true,
+            secured = spec.secured ~= false }
         _G.LFGParentFrame, _G.LFGListingFrame, _G.LFGBrowseFrame, _G.LFGWhoListFrame, _G.LFGListingComment = nil, nil, nil, nil, nil
         install()
         DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { GroupFinder = { enabled = spec.enabled ~= false } } } } }

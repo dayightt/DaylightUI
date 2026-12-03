@@ -15,15 +15,15 @@ ns.SPECS = {
       portrait = true, range = true, threat = true, threatTag = true, dots = true, arrive = true, styled = true,
       level = 30,   -- so the target of target beside it draws fully under its ring (its parts reach its own +15)
       default = { "BOTTOM", nil, "BOTTOM", 200, 240 } },
-    { unit = "targettarget", label = "Target of Target", compact = true, power = true, slant = "left", poll = 0.1, range = true,
+    { unit = "targettarget", label = "Target of Target", compact = true, power = true, slant = "left", poll = 0.1, range = true, portrait = true,
       default = { "LEFT", "DaylightUIFrame_target", "RIGHT", 48, 0 } },
-    { unit = "pet", label = "Pet", compact = true, power = true, slant = "right", tab = true,
+    { unit = "pet", label = "Pet", compact = true, power = true, slant = "right", tab = true, portrait = true,
       default = { "TOPLEFT", "DaylightUIFrame_player", "BOTTOMLEFT", 30, -36 } },
     { unit = "focus", label = "Focus", power = true, slant = "right", tab = true, marker = true, portrait = true,
       range = true, threat = true, styled = true,
       default = { "LEFT", nil, "LEFT", 300, 0 } },
     -- Who your focus is targeting (the game's own focus frame has this too).
-    { unit = "focustarget", label = "Focus Target", compact = true, power = true, slant = "right", poll = 0.1, range = true,
+    { unit = "focustarget", label = "Focus Target", compact = true, power = true, slant = "right", poll = 0.1, range = true, portrait = true,
       default = { "LEFT", "DaylightUIFrame_focus", "RIGHT", 48, 0 } },
 }
 
@@ -40,7 +40,7 @@ end
 ns.COPY_FRAMES = { "player", "target", "focus", "targettarget", "focustarget", "pet", "party", "partyTarget", "raid", "raid20", "raid40", "arena" }
 ns.COPY_KEEP = { enabled = true, showInParty = true, fade = true, follow = true, own = true,
                  direction = true, perLine = true, groupSpacing = true, sortBy = true, groups = true,
-                 hideSelf = true, showSolo = true, growUp = true, growLeft = true, ownSpot = true, strata = true }
+                 hideSelf = true, showSolo = true, growUp = true, growLeft = true, growCenter = true, ownSpot = true, strata = true }
 
 local function deepCopy(v)
     if type(v) ~= "table" then return v end
@@ -240,7 +240,7 @@ end
 -- asks the same, so rows sit where they do in game.
 function ns.TargetAuraRoom(db)
     local cc, tc = db.combo, db.targetCastbar
-    local onTarget = ns.combo and cc.enabled and cc.anchor ~= "player"
+    local onTarget = ns.combo and cc.enabled and cc.anchor == "target"
     local above = cc.side == "above"
     local pips = (onTarget and not above) and (ns.Combo.Height(cc) + 4 - (cc.y or 0)) or 0
     local lift = (onTarget and above) and ns.Combo.Lift(cc) or 0
@@ -248,6 +248,19 @@ function ns.TargetAuraRoom(db)
     if tc.enabled and at == "above" then return lift + room, pips, pips end
     if tc.enabled and (at == "below" or at == "slide") then return lift, pips + room, pips end
     return lift, pips, pips
+end
+
+-- Parts that fade with frame f without being its pieces (f.fadeKids): aura
+-- rows, since the game's containers don't pass alpha on, and cast bars.
+function ns.FadeWith(f, ...)
+    f.fadeKids = f.fadeKids or {}
+    for i = 1, select("#", ...) do
+        local part = select(i, ...)
+        if part and part.fadeOf ~= f then
+            part.fadeOf = f
+            f.fadeKids[#f.fadeKids + 1] = part
+        end
+    end
 end
 
 -- The player frame's own buffs and debuffs (settings playerAuras, off by
@@ -260,7 +273,10 @@ function ns.PlacePlayerAuras(db)
     if not (a and f) then return end
     if not ns.playerAuras and (a.debuffs or a.buffs) then
         ns.playerAuras = Auras.Create(f, "right", "player", a)
-        if ns.playerAuras then ns.RefitOnTab(f, function() return ns.playerAuras end) end
+        if ns.playerAuras then
+            ns.RefitOnTab(f, function() return ns.playerAuras end)
+            ns.FadeWith(f, ns.playerAuras.debuffs, ns.playerAuras.buffs)
+        end
     end
     local set = ns.playerAuras
     if not set then return end
@@ -275,7 +291,7 @@ function ns.FocusAuraRoom(db)
     local fc = db.focusCastbar
     local at, room = CB.At("focus", fc), fc.height + CB.AT_GAP
     if fc.enabled and at == "above" then return room, 0 end
-    if fc.enabled and at == "below" then return 0, room end
+    if fc.enabled and (at == "below" or at == "slide") then return 0, room end
     return 0, 0
 end
 
@@ -285,7 +301,10 @@ function ns.PlaceFocusAuras(db)
     if not (a and f) then return end
     if not ns.focusAuras and (a.debuffs or a.buffs) then
         ns.focusAuras = Auras.Create(f, "right", "focus", a)
-        if ns.focusAuras then ns.RefitOnTab(f, function() return ns.focusAuras end) end
+        if ns.focusAuras then
+            ns.RefitOnTab(f, function() return ns.focusAuras end)
+            ns.FadeWith(f, ns.focusAuras.debuffs, ns.focusAuras.buffs)
+        end
     end
     local set = ns.focusAuras
     if not set then return end
@@ -302,7 +321,10 @@ function ns.PlacePetAuras(db)
     if not (a and f) then return end
     if not ns.petAuras and (a.debuffs or a.buffs) then
         ns.petAuras = Auras.Create(f, "right", "pet", a)
-        if ns.petAuras then ns.RefitOnTab(f, function() return ns.petAuras end) end
+        if ns.petAuras then
+            ns.RefitOnTab(f, function() return ns.petAuras end)
+            ns.FadeWith(f, ns.petAuras.debuffs, ns.petAuras.buffs)
+        end
     end
     local set = ns.petAuras
     if not set then return end
@@ -317,11 +339,13 @@ end
 -- also covers the raid's 40 tiles. A dragged slider goes through here every
 -- frame. A refresh queued during combat keeps the widest scope requested.
 local ONE, FRAMES, NO_RAID, ALL = 1, 2, 3, 4
-local REACH = { playerCastbar = FRAMES, targetCastbar = FRAMES, focusCastbar = FRAMES, swing = FRAMES,
+local REACH = { playerCastbar = FRAMES, targetCastbar = FRAMES, focusCastbar = FRAMES, swing = FRAMES, druid = FRAMES,
                 targetAuras = FRAMES, playerAuras = FRAMES, focusAuras = FRAMES, petAuras = FRAMES, combo = FRAMES, personal = ONE,
                 arena = FRAMES, arenaText = FRAMES,
                 party = NO_RAID, partyText = NO_RAID, partyCastbar = NO_RAID, partyPet = NO_RAID, partyPetText = NO_RAID,
-                partyTarget = NO_RAID, partyTargetText = NO_RAID }
+                partyTarget = NO_RAID, partyTargetText = NO_RAID,
+                -- The leader drawer and pull timer redo themselves at the end of every refresh.
+                leader = ONE, pull = ONE }
 local UNIT_OF = {}
 for _, spec in ipairs(ns.SPECS) do
     UNIT_OF[spec.unit], UNIT_OF[spec.unit .. "Text"] = spec.unit, spec.unit
@@ -345,7 +369,8 @@ function ns.ApplyStrata(db)
         local s = ns.StrataOf(db[spec.unit])
         for _, piece in ipairs(f and f.pieces or {}) do piece:SetFrameStrata(s) end
     end
-    local holders = { { ns.Party.holder, db.party }, { ns.Raid.holder, db.raid }, { ns.Arena.holder, db.arena } }
+    local holders = { { ns.Party.holder, db.party }, { ns.Raid.holder, db.raid }, { ns.RaidPets.holder, db.raid },
+                      { ns.Arena.holder, db.arena } }
     for _, h in ipairs(holders) do
         if h[1] then h[1]:SetFrameStrata(ns.StrataOf(h[2])) end
     end
@@ -356,12 +381,15 @@ end
 -- A bar animation change (or a profile or style change) puts every animated
 -- bar in step, cast and swing bars and samples too (the core's BarFx).
 local pendingFx = false
-function ns.Refresh(mod, path)
+-- hold: only note what needs redrawing; the next call without it redraws
+-- everything noted so far at once.
+function ns.Refresh(mod, path, hold)
     local top = type(path) == "string" and string.match(path, "^[^%.]+")
     if not top or string.find(path, "barFx", 1, true) then pendingFx = true end
     local unit = top and UNIT_OF[top]
     if unit then pendingUnits[unit] = true end
     pendingReach = math.max(pendingReach, unit and ONE or (top and REACH[top]) or ALL)
+    if hold then return end
     DUI.AfterCombat(function()
         local reach, units = pendingReach, pendingUnits
         pendingReach, pendingUnits = 0, {}
@@ -412,20 +440,24 @@ function ns.Refresh(mod, path)
         CB.Layout(ns.targetCastbar, { enabled = tc.enabled and tAt == "power", spell = tc.spell, time = tc.time,
                                       insideTextSize = tc.insideTextSize, insideTextX = tc.insideTextX, insideTextY = tc.insideTextY }, db.target)
         CB.Layout(ns.targetCastbarFree, { enabled = tc.enabled and tAt ~= "power", at = tAt, x = tc.x, y = tc.y, drop = (tSlides or tAt == "below") and tPips or 0,
-                                          width = tc.width, fitFrame = tc.fitFrame, height = tc.height, showIcon = tc.showIcon, slant = tSlides or tc.slant, slantLeft = tc.slantLeft, slantUnder = not tSlides and tc.slantUnder,
-                                          spell = tc.spell, time = tc.time, reverseFill = tc.reverseFill, strata = tc.strata })
+                                          width = tc.width, fitFrame = tc.fitFrame, height = tc.height, showIcon = tc.showIcon, slant = tSlides or tc.slant, slantLeft = tc.slantLeft, slantUnder = not tSlides and tc.slantUnder, slantUnderLeft = not tSlides and tc.slantUnderLeft, ownAngle = tc.ownAngle, lean = tc.lean,
+                                          spell = tc.spell, time = tc.time, reverseFill = tc.reverseFill, strata = tc.strata, shell = tc.shell })
         DUI.Movers.Suspend("unitframes.targetCastbar", tAt ~= "free")
         local fc = db.focusCastbar
         local fAt = CB.At("focus", fc)
         CB.Layout(ns.focusCastbar, { enabled = fc.enabled and fAt == "power", spell = fc.spell, time = fc.time }, db.focus)
+        local fSlides = fAt == "slide"
         CB.Layout(ns.focusCastbarFree, { enabled = fc.enabled and fAt ~= "power", at = fAt, x = fc.x, y = fc.y,
-                                         width = fc.width, fitFrame = fc.fitFrame, height = fc.height, showIcon = fc.showIcon, slant = fc.slant, slantLeft = fc.slantLeft, slantUnder = fc.slantUnder,
-                                         spell = fc.spell, time = fc.time, reverseFill = fc.reverseFill, strata = fc.strata })
+                                         width = fc.width, fitFrame = fc.fitFrame, height = fc.height, showIcon = fc.showIcon, slant = fSlides or fc.slant, slantLeft = fc.slantLeft, slantUnder = not fSlides and fc.slantUnder, slantUnderLeft = not fSlides and fc.slantUnderLeft, ownAngle = fc.ownAngle, lean = fc.lean,
+                                         spell = fc.spell, time = fc.time, reverseFill = fc.reverseFill, strata = fc.strata, shell = fc.shell })
         DUI.Movers.Suspend("unitframes.focusCastbar", fAt ~= "free")
-        -- The display first, since your cast bar and swing bars may stand under it.
+        -- The display first, since your cast bar and swing bars on their own may follow it.
         ns.Personal.Layout(db.personal)
         ns.PowerBar.RegenApply()
+        -- The druid form bars before the cast bar, which hangs past them.
+        ns.DruidBars.Layout(db.druid)
         CB.Layout(ns.playerCastbar, db.playerCastbar)
+        CB.PipsUp(ns.playerCastbar, ns.DruidBars.Room() > 0)
         ns.Swing.Layout(ns.swing, db.swing, ns.playerCastbar)
         ns.Personal.Dock()
         ns.Personal.PlaceAuras()
@@ -442,9 +474,10 @@ function ns.Refresh(mod, path)
         ns.PlacePetAuras(db)
         ns.Combo.Layout(ns.combo, db.combo)
         ns.Happiness.Layout(ns.happiness, db.pet)
-        ns.DruidBars.Layout(db.player.druidBars)
         Blizzard.Apply(db)
         DUI.Movers.ApplyAll()
+        -- Last, over what each part's own layout set: the player's draw order.
+        ns.Layers.Apply()
         if ns.Test then ns.Test.Reapply() end
         if pendingFx then
             pendingFx = false
@@ -528,7 +561,10 @@ end
 -- stays the same, empty or not).
 local function occupant(unit)
     local f = ns.frames[unit]
-    if f then DUI.APIReport.Occupant("unit", f, unit) end
+    if not f then return end
+    -- A hit or heal still playing on the bar was the last occupant's.
+    if f.health then DUI.BarFx.ClearReaction(f.health) end
+    DUI.APIReport.Occupant("unit", f, unit)
 end
 
 local function registerEvents()
@@ -545,7 +581,22 @@ local function registerEvents()
         for _, f in pairs(ns.frames) do one(f) end
         for _, b in ipairs(ns.Party.group.buttons) do one(b) end
         for _, b in ipairs(ns.Raid.buttons) do one(b) end
+        for _, b in ipairs(ns.RaidPets.buttons) do one(b) end
         for _, b in ipairs(ns.Arena.buttons) do one(b) end
+    end)
+    -- The client redrew its portrait images, and a face drawn before can now
+    -- show someone else (your own, the focus's), or be the blank one handed
+    -- out before a new unit's art was ready. The game's own frames draw every
+    -- portrait again on this event, so every shown frame and tile does too.
+    DUI.RegisterEvent("PORTRAITS_UPDATED", function()
+        local function one(f)
+            if not f:IsShown() then return end
+            if f.test or (type(f.unitToken) == "string" and UnitExists(f.unitToken)) then UF.UpdatePortrait(f) end
+        end
+        for _, f in pairs(ns.frames) do one(f) end
+        for _, b in ns.Group.Buttons() do one(b) end
+        for _, b in ipairs(ns.Arena.buttons) do one(b) end
+        for _, b in ipairs(ns.PartyTargets.buttons) do one(b) end
     end)
     DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
         UF.UpdateAll(ns.frames.target, true)
@@ -666,6 +717,8 @@ local function registerEvents()
         end
         later(status)
     end)
+    -- Your PvP flag's countdown started, stopped or was reset.
+    DUI.RegisterEvent("PVP_TIMER_UPDATE", function() UF.UpdatePvPTimer(ns.frames.player) end)
     -- Role icons: someone picked a role, or the roster changed who's there.
     local function roles()
         for _, f in pairs(ns.frames) do
@@ -722,7 +775,11 @@ local function registerEvents()
     -- everything (Group.lua's OnAttributeChanged, which keeps rosterWho).
     -- Someone new on the same token gets everything, including the target
     -- outline and their pet's button (the pet token stays, but its owner's
-    -- class and pet are new).
+    -- class and pet are new). Its unit events are registered again too, as for
+    -- a new token: in a battleground, where someone leaving moves everyone after
+    -- them up a raid slot, tiles kept missing the incoming heals of the player
+    -- who moved onto their token, and a sort change (which hands every tile a
+    -- new token, so registers it again) brought them back.
     local function roster()
         for _, f in pairs(ns.frames) do
             if not f.test then
@@ -740,10 +797,14 @@ local function registerEvents()
                 UF.UpdateRole(b)
             elseif UnitExists(b.unitToken) then
                 b.rosterWho = who
+                UF.RegisterUnitEvents(b)
                 ns.GroupParts.PointAuras(b)
                 UF.UpdateAll(b, true)   -- status, crown and role included
                 ns.GroupParts.UpdateTargetMark(b)
-                if b.pet then ns.PartyPets.Refresh(b.pet) end
+                if b.pet then
+                    UF.RegisterUnitEvents(b.pet)
+                    ns.PartyPets.Refresh(b.pet)
+                end
                 if b.ptarget then ns.PartyTargets.Refresh(b.ptarget) end
             else
                 b.rosterWho = nil
@@ -770,10 +831,13 @@ local function registerEvents()
         members = now
         later(roster)
     end)
-    DUI.RegisterEvent("RAID_TARGET_UPDATE", function()
+    -- Marking several mobs in a row (a marking macro) sends a burst of these,
+    -- each one asking every frame and tile: one pass on the next frame.
+    local function markers()
         for _, f in pairs(ns.frames) do UF.UpdateMarker(f, true) end
         for _, b in ns.Group.Buttons() do UF.UpdateMarker(b, true) end
-    end)
+    end
+    DUI.RegisterEvent("RAID_TARGET_UPDATE", function() later(markers) end)
 end
 
 -- Units whose fade can wait for full health (the Fade card's "fullHealth").
@@ -782,6 +846,10 @@ ns.FADE_FULL_HEALTH = { player = true, pet = true }
 -- Frames that can't float (Fade.Register's float = false). They already come
 -- and go with their unit.
 ns.FLOAT = { target = false, targettarget = false, focus = false, focustarget = false, partyTarget = false }
+
+-- Frames that only exist while you have a target, so the fade's Show with a
+-- target would just mean always shown.
+ns.WITH_TARGET = { target = true, targettarget = true }
 
 -- Health is secret, so whether it's full is left to the game at paint time
 -- (UF.FullHealthAlpha). A change counts as activity instead: the frame comes
@@ -896,6 +964,7 @@ function ns.Build(mod)
             local f = UF.Create(spec)
             ns.frames[spec.unit] = f
             UF.Wire(f)
+            ns.Moments.Prepare(f)
             DUI.APIReport.Made("unit", f, spec.unit, false)
             if spec.poll then UF.EnablePolling(f, spec.poll) end
             f.moverKey = "unitframes." .. spec.unit
@@ -907,11 +976,11 @@ function ns.Build(mod)
                 list[2] = ns.PowerBar.Create(f)
                 DUI.Movers.Register(list[2], ns.PowerBar.KeyFor(spec.unit), POWER_MOVERS[spec.unit][1], POWER_MOVERS[spec.unit][2])
             end
-            if spec.unit == "player" and f.power then
-                -- A druid's other powers (also fade with the frame).
-                local druid = ns.DruidBars.Create(f)
-                list[#list + 1] = druid
-                DUI.Movers.Register(druid, ns.DruidBars.KEY, "Druid Resource Bars", ns.DruidBars.HOME)
+            if spec.unit == "player" then
+                -- The druid form bars (fade with the frame; their own handle once moved).
+                list[#list + 1] = ns.DruidBars.Create(f)
+                DUI.Movers.Register(ns.DruidBars.Holder(), ns.DruidBars.KEY, "Druid Form Bars", ns.DruidBars.HOME)
+                DUI.Movers.Suspend(ns.DruidBars.KEY, true)
             end
             if f.threatTag then
                 -- Its standalone threat % tag, when used (fades with the frame).
@@ -923,6 +992,10 @@ function ns.Build(mod)
                 list[#list + 1] = UF.CreatePortraitHolder(f)
                 local m = PORTRAIT_MOVERS[spec.unit]
                 DUI.Movers.Register(f.portraitHolder, UF.PORTRAIT_FREE[spec.unit], m[1], m[2])
+                -- The click over it follows the holder wherever it's put.
+                DUI.On("MoverApplied", function(key)
+                    if key == UF.PORTRAIT_FREE[spec.unit] then UF.PlacePortraitClick(f) end
+                end)
             end
             -- The pieces fade by the frame's own rules (its full health or mana wait).
             for i = 2, #list do list[i].fadeOf = f end
@@ -939,7 +1012,9 @@ function ns.Build(mod)
         ns.focusCastbar = CB.Create("focus", focus, focus.power)
         ns.focusCastbarFree = CB.Create("focus")
         ns.focusCastbarFree.near = focus
+        ns.focusCastbarFree.under, ns.focusCastbarFree.hangAt = focus, "slide"
         ns.focusCastbarFree.moverKey = "unitframes.focusCastbar"
+        ns.FadeWith(focus, ns.focusCastbar, ns.focusCastbarFree)
         DUI.Movers.Register(ns.focusCastbarFree, "unitframes.focusCastbar", "Focus Cast Bar",
             { "TOP", "DaylightUIFrame_focus", "BOTTOM", 0, -40 })
         -- Or a bar of its own, when it's detached.
@@ -957,7 +1032,22 @@ function ns.Build(mod)
         ns.playerCastbar.under = ns.frames.player
         ns.playerCastbar.near = ns.frames.player
         ns.playerCastbar.moverKey = "unitframes.playerCastbar"
+        -- Under the frame it hangs past the druid form bars while they show.
+        ns.playerCastbar.roomOf = ns.DruidBars.Room
+        ns.playerCastbar.pips = DUI.Motion.Slider(function() CB.PlacePips(ns.playerCastbar) end,
+            { parent = ns.playerCastbar, dur = DUI.Motion.FAST, p = 0 })
+        ns.DruidBars.onRoom = function(room)
+            local h = ns.playerCastbar
+            -- A different number of rows needs the cast bar laid out again (after a fight).
+            if (h.room or 0) ~= room then DUI.AfterCombat(function() ns.Refresh(mod) end, "UnitFrames.druidRoom") end
+            CB.PipsUp(h, room > 0)
+        end
         DUI.Movers.Register(ns.playerCastbar, "unitframes.playerCastbar", "Player Cast Bar", { "BOTTOM", nil, "BOTTOM", 0, 180 })
+        -- Its own fade. The key stays out of the unit frames' hushes, so a craft
+        -- at a campfire still shows its cast.
+        local castList = { ns.playerCastbar }
+        DUI.Fade.Register{ key = "PlayerCastbar", scope = "UnitFrames", path = "playerCastbar.fade", page = "UnitFrames.player",
+            frames = function() return castList end, paint = CB.PaintFade, float = false }
         -- The swing timers hang under the cast bar unless detached.
         ns.swing = ns.Swing.Create()
         if ns.swing then
@@ -969,8 +1059,9 @@ function ns.Build(mod)
                 DUI.Movers.Register(ns.swing.pods[o[1]], ns.Swing.MOVERS[o[1]], o[2], { "BOTTOM", nil, "BOTTOM", 0, o[3] })
                 DUI.Movers.Suspend(ns.Swing.MOVERS[o[1]], true)
             end
-            -- No fade setting of its own, so it only leaves with the unit
-            -- frames when they are hushed (sitting at a campfire).
+            -- Its own fade, and it leaves with the unit frames when they are
+            -- hushed (sitting at a campfire). No "Only when something changes":
+            -- its visibility setting already shows it only while you swing.
             local swing = ns.swing
             local parts = { swing, swing.pods.main, swing.pods.off, swing.pods.ranged }
             DUI.Fade.Register{ key = "UnitFrames.swing", scope = "UnitFrames", path = "swing.fade", page = "UnitFrames.swing",
@@ -989,6 +1080,11 @@ function ns.Build(mod)
                 { scale = false, active = function() return ns.Raid.OwnSpot(n) end })
         end
         ns.Raid.CreatePreview()
+        -- The raid's pets: beside the raid, or on a handle of their own (RaidPets.lua).
+        local pets = ns.RaidPets.Create()
+        DUI.Movers.Register(pets, ns.RaidPets.KEY, "Raid Pets", ns.RaidPets.Default, { scale = false })
+        DUI.Movers.Suspend(ns.RaidPets.KEY, true)
+        ns.RaidPets.group:CreatePreview()
         -- The party: a header of buttons in a plain holder that carries the
         -- mover. Its first frame starts where the first party frame always did
         -- (LEFT 70, 160, by its center).
@@ -998,19 +1094,40 @@ function ns.Build(mod)
         ns.Party.CreatePreview()
         -- Party and raid: every tile in the group fades together, and hovering
         -- one wakes them all since you're about to click one.
+        -- The raid's pet tiles fade with the raid.
+        local raidTiles = {}
+        local function withPets(list)
+            for i = #raidTiles, 1, -1 do raidTiles[i] = nil end
+            for _, b in ipairs(list) do raidTiles[#raidTiles + 1] = b end
+            for _, b in ipairs(ns.RaidPets.buttons) do raidTiles[#raidTiles + 1] = b end
+            return raidTiles
+        end
         for _, g in ipairs(ns.Group.all) do
             if g.key == "party" or g.key == "raid" then
+                local frames = function() return g.buttons end
+                if g.key == "raid" then frames = function() return withPets(g.buttons) end end
                 DUI.Fade.Register{ key = "UnitFrames." .. g.key, scope = "UnitFrames", path = g.key .. ".fade",
-                    page = "UnitFrames." .. g.key, frames = function() return g.buttons end, paint = UF.PaintFade, whole = true }
+                    page = "UnitFrames." .. g.key, frames = frames, paint = UF.PaintFade, whole = true }
             end
         end
         ns.PartyTargets.RegisterFade()
         ns.auras = Auras.Create(ns.frames.target, "left", nil, mod.db.targetAuras)
+        ns.FadeWith(ns.frames.target, ns.auras and ns.auras.debuffs, ns.auras and ns.auras.buffs,
+                    ns.targetCastbar, ns.targetCastbarFree)
         ns.combo = ns.Combo.Create(ns.frames.target)
+        if ns.combo then
+            -- Its row on its own, when used (fades with the target frame).
+            local holder = ns.Combo.CreateHolder(ns.combo)
+            local pieces = ns.frames.target.pieces
+            pieces[#pieces + 1] = holder
+            holder.fadeOf = ns.frames.target
+            DUI.Movers.Register(holder, ns.Combo.KEY, "Combo Points", ns.Combo.HOME)
+        end
         ns.happiness = ns.Happiness.Create(ns.frames.pet)
         ns.RefitOnTab(ns.frames.target, function() return ns.auras end)
         registerEvents()
         ns.ClickCast.Start()
+        ns.Layers.Hook()
         ns.Refresh(mod)
     end, "unitframes:build")
 end

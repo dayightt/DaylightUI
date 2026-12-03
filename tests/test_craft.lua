@@ -70,7 +70,10 @@ T.test("craft: ours opens in the game's place for the open profession", function
     T.eq(DaylightUI.craftOwnWindow, true)
     local f = open(ns)
     T.truthy(DaylightUI.Win.IsOpen(f), "ours open")
-    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.veil, "the game's frame is under the veil")
+    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.aside, "the game's frame is held aside")
+    T.isnil(stub.ClipAncestor(ProfessionsFrame), "never under a clipping frame")
+    T.eq(ProfessionsFrame:IsVisible(), true)
+    T.deq(ns.Window.home, { 16, -116 }, "the game's left panel spot, read from its anchor")
     T.truthy(ProfessionsFrame:IsShown(), "the game's frame still counts as shown")
     T.eq(f.title:GetText(), "Tailoring")
     T.eq(f.sub:GetText(), "Skill 148 / 225")
@@ -81,7 +84,7 @@ end)
 
 -- From a player's report: ItemTree's "View in ItemTree" button (on UIParent,
 -- pinned inside ProfessionsFrame's top right and shown while that IsShown) floated
--- alone where the veiled game window sat.
+-- alone where the parked game window sat.
 T.test("craft: the game's parked window sits just above ours, so another addon's button pinned to it stands on ours", function()
     local ns = load()
     local f = open(ns)
@@ -158,6 +161,90 @@ T.test("craft: a tab for each profession with a crafting window, the open one pi
     T.eq(f.tabs[1].text:GetText(), "Tailoring")
     T.eq(f.tabs[2].text:GetText(), "Cooking")
     T.eq(f.tab, 197, "the open profession's tab picked")
+end)
+
+-- A player had Cooking in front of their two main professions. A tab dragged to a
+-- new spot stays there for this character, the others glide aside while it moves,
+-- and letting go never counts as a click on the tab.
+T.test("craft: a tab dragged to the front stays there for this character; the others glide aside", function()
+    local ns = load()
+    local f = open(ns)
+    local Win = DaylightUI.Win
+    local right = f.headerRight or f.close
+    right.GetLeft = function() return 600 end   -- the fake game lays nothing out
+    local s = f:GetEffectiveScale()
+    local tail, cook = f.tabs[1], f.tabs[2]
+    local function at(b) local _, _, _, x = b:GetPoint(1); return x end
+    local gap = Win.TAB_GAP
+    local cookMid = -gap - cook:GetWidth() / 2
+    stub.cursorPos = { (600 + cookMid) * s, 0 }
+    T.truthy(cook:GetScript("OnDragStart"), "a tab can be dragged")
+    cook:GetScript("OnDragStart")(cook, "LeftButton")
+    stub.cursorPos = { (600 - 1000) * s, 0 }
+    Win.TabDragMove(f)
+    local tailFrom = -gap - cook:GetWidth() - gap
+    T.near(at(tail), tailFrom, 0.5, "Tailoring starts where it was drawn, no jump")
+    frame(2)
+    T.truthy(at(tail) > tailFrom + 0.5 and at(tail) < -gap - 0.5, "and glides aside: " .. at(tail))
+    frame(20)
+    T.near(at(tail), -gap, 0.5, "Tailoring now rightmost")
+    cook:GetScript("OnDragStop")(cook)
+    cook:Click()
+    T.eq(#PW.Calls("OpenTradeSkill"), 0, "letting go isn't a click")
+    frame(20)
+    T.eq(f.tabs[1].text:GetText(), "Cooking")
+    T.eq(f.tabs[2].text:GetText(), "Tailoring")
+    T.deq(DaylightUI.DB.Character().craftOrder, { 185, 197 }, "saved for this character")
+    T.eq(ns.Data.Tabs()[1].name, "Cooking", "every list of tabs reads the order")
+    ns.Window.tabs = nil
+    ns.Window.MakeTabs(f)
+    T.eq(f.tabs[1].text:GetText(), "Cooking", "rebuilt tabs keep it")
+    stub.Advance(1)
+    f.tabs[1]:Click()
+    T.eq((PW.Calls("OpenTradeSkill")[1] or {})[1], 185, "a click after it still switches")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Out of combat the mouse sits on a secure caster laid over the tab, so the drag
+-- starts there. Its release must not cast the profession.
+T.test("craft: a tab dragged from its secure caster moves too, and the release casts nothing", function()
+    local ns = load()
+    local f = open(ns)
+    local Win = DaylightUI.Win
+    local right = f.headerRight or f.close
+    right.GetLeft = function() return 600 end
+    local s = f:GetEffectiveScale()
+    local cook = f.tabs[2]
+    cook.GetLeft, cook.GetBottom = function() return 560 end, function() return 500 end
+    cook:GetScript("OnEnter")(cook)
+    local b = _G.DaylightUICraftTab
+    T.truthy(b and b:IsShown() and b:GetAttribute("type1") == "spell", "the caster is over Cooking")
+    stub.cursorPos = { (600 - Win.TAB_GAP - 5) * s, 0 }
+    b:GetScript("OnDragStart")(b, "LeftButton")
+    T.falsy(b:GetAttribute("type1"), "the caster casts nothing while a tab is dragged")
+    stub.cursorPos = { (600 - 1000) * s, 0 }
+    Win.TabDragMove(f)
+    b:GetScript("OnLeave")(b)
+    b:GetScript("OnDragStop")(b)
+    frame(20)
+    T.eq(f.tabs[1].text:GetText(), "Cooking", "moved")
+    T.deq(DaylightUI.DB.Character().craftOrder, { 185, 197 })
+    T.eq(#PW.Calls("CastSpell"), 0, "nothing cast")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("craft: a new profession keeps its place among the saved order", function()
+    local profs = PW.Sample()
+    profs[#profs + 1] = { name = "First Aid", skillLine = 129, icon = 135966, spellID = 3273, rank = 1, max = 75, recipes = {} }
+    local ns = load({ profs = profs })
+    DaylightUI.DB.Character().craftOrder = { 185, 197 }
+    local names = {}
+    for _, t in ipairs(ns.Data.Tabs()) do names[#names + 1] = t.name end
+    T.eq(table.concat(names, ", "), "Cooking, Tailoring, First Aid")
+    DaylightUI.DB.Character().craftOrder = { 129, 197 }
+    names = {}
+    for _, t in ipairs(ns.Data.Tabs()) do names[#names + 1] = t.name end
+    T.eq(table.concat(names, ", "), "First Aid, Cooking, Tailoring", "Cooking (not saved) keeps its spot")
 end)
 
 T.test("craft: learned recipes under their categories, in the game's order", function()
@@ -240,6 +327,27 @@ T.test("craft: a click picks another recipe; short materials in the bad color", 
     T.rgb({ tile.sub:GetTextColor() }, DaylightUI.Style.INK.BAD)
 end)
 
+T.test("craft: a material you can make jumps to its recipe; one you can't stays put", function()
+    local ns = load()
+    open(ns)
+    ns.List.lines[101]:Click()
+    frame(10)
+    local right = page(ns).recipe.stack
+    local bolt, thread
+    for _, t in ipairs(shown(right, "spec")) do
+        if t.name:GetText() == "Bolt of Silk Cloth" then bolt = t end
+        if t.name:GetText() == "Fine Thread" then thread = t end
+    end
+    T.truthy(bolt and thread, "both materials shown")
+    thread:Click()
+    frame(10)
+    T.eq(ns.Window.Picked(), 101, "a bought material: nothing to jump to")
+    bolt:Click()
+    frame(10)
+    T.eq(ns.Window.Picked(), 102, "Bolt of Silk Cloth: its recipe")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("craft: what a recipe requires, met or not", function()
     local ns = load()
     open(ns, 185)
@@ -293,6 +401,73 @@ T.test("craft: a tab opens that profession in the game, ours follows", function(
     T.eq(names(ns), "Charred Wolf Meat")
     T.eq(f.tab, 185)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Herbalism's crafting (Gardening) opens only from its spell, and so does Fishing's.
+-- A tab casts its profession's spell through a secure button laid over it out of
+-- combat, as the game's own tab casts it.
+T.test("craft: a tab casts its profession's spell, so Herbalism's Gardening opens too", function()
+    local profs = PW.Sample()
+    profs[2].craftingUI, profs[2].castOnly = nil, true
+    profs[2].recipes = { { id = 301, name = "Incense Candle", cat = 20, difficulty = 1, mats = { { 2672, 1 } }, out = 2679, quality = 1 } }
+    local ns = load({ profs = profs })
+    local f = open(ns)
+    local herb = f.tabs[2]
+    T.eq(herb.text:GetText(), "Herbalism")
+    herb.GetLeft = function() return 400 end
+    herb.GetBottom = function() return 500 end
+    herb:GetScript("OnEnter")(herb)
+    local b = _G.DaylightUICraftTab
+    T.truthy(b and b:IsShown(), "a secure button over the tab")
+    T.eq(b:GetParent(), UIParent, "never the window's child")
+    T.eq(b:GetAttribute("type1"), "spell")
+    T.eq(b:GetAttribute("spell"), 2366)
+    stub.Key(stub.SecureClick, b, "LeftButton", false)
+    frame(20)
+    T.eq(PW.Calls("CastSpell")[1][1], 2366)
+    T.eq(#PW.Calls("OpenTradeSkill"), 0, "no second open from the tab's own click")
+    T.eq(f.title:GetText(), "Herbalism")
+    T.eq(names(ns), "Incense Candle")
+    T.eq(f.tab, 182)
+    -- The open profession's tab casts nothing, like the game's.
+    herb:GetScript("OnEnter")(herb)
+    T.falsy(b:IsShown(), "nothing over the open one")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A tab whose click opened its profession casts nothing on the next click, even
+-- with the mouse still on it.
+T.test("craft: a second click on the tab just picked keeps the window open", function()
+    local ns = load()
+    local f = open(ns)
+    local cook = f.tabs[2]
+    cook.GetLeft, cook.GetBottom = function() return 560 end, function() return 500 end
+    cook:GetScript("OnEnter")(cook)
+    local b = _G.DaylightUICraftTab
+    T.eq(b:GetAttribute("spell"), 2550, "the caster is over Cooking")
+    stub.Key(stub.SecureClick, b, "LeftButton", false)
+    frame(20)
+    T.eq(f.title:GetText(), "Cooking")
+    stub.Key(stub.SecureClick, b, "LeftButton", false)
+    frame(20)
+    T.eq(#PW.Calls("CastSpell"), 1, "cast once")
+    T.truthy(DaylightUI.Win.IsOpen(f), "still open")
+    T.eq(f.title:GetText(), "Cooking")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("craft: in a fight a tab still opens a profession by its skill line", function()
+    local ns = load()
+    local f = open(ns)
+    stub.EnterCombat()
+    local cook = f.tabs[2]
+    cook:GetScript("OnEnter")(cook)
+    T.falsy(_G.DaylightUICraftTab and _G.DaylightUICraftTab:IsShown(), "nothing secure in a fight")
+    cook:Click()
+    T.eq(PW.Calls("OpenTradeSkill")[1][1], 185)
+    frame(20)
+    T.eq(f.title:GetText(), "Cooking")
+    stub.LeaveCombat()
 end)
 
 T.test("craft: a tab switch lifts in only the recipes, the search and chips stay still (no flash)", function()
@@ -431,7 +606,7 @@ T.test("craft: the game's overview (the micro menu) opens ours with no professio
     frame(20)
     local f = ns.Window.frame
     T.truthy(DaylightUI.Win.IsOpen(f), "ours, never the game's overview")
-    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.veil)
+    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.aside)
     T.eq(f.title:GetText(), "Professions")
     T.falsy(f.skill:IsShown())
     T.eq(page(ns).list.note:GetText(), "Pick a profession above.")
@@ -494,6 +669,30 @@ T.test("craft: the spell icons stop at the row's end", function()
     local right = last * (ns.Spells.ICON + ns.Spells.GAP) - ns.Spells.GAP
     local room = ns.List.W - 2 * DaylightUI.Win.Parts.EDGE   -- the row's width, since the fake game doesn't lay out two-sided anchors
     T.truthy(right <= room, "icons end at " .. right .. ", room " .. room)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- More profession spells than the row holds (a player with two professions and
+-- every secondary one): the open profession's own come first, so Cooking's can
+-- still be dragged from the Cooking window, and the icons shrink to fit them all.
+T.test("craft: with more spells than fit, the open profession's come first and all of them show", function()
+    local profs = PW.Sample()
+    local cooking
+    for i = 1, 4 do
+        profs[#profs + 1] = { name = "Prof" .. i, skillLine = 900 + i, icon = 136249, spellID = 9000 + i, rank = 10, max = 75, recipes = {} }
+        cooking = profs[#profs]
+    end
+    local ns = load({ profs = profs })
+    open(ns, cooking.skillLine)
+    local row = ns.Spells.row
+    local shown = {}
+    for _, b in ipairs(row.icons) do if b:IsShown() then shown[#shown + 1] = b end end
+    T.eq(shown[1].spell.spellID, cooking.spellID, "the open profession's spell first")
+    T.eq(#shown, #ns.Spells.Read(), "every spell has an icon")
+    local last = shown[#shown]
+    local _, _, _, x = last:GetPoint(1)
+    local room = ns.List.W - 2 * DaylightUI.Win.Parts.EDGE
+    T.truthy(x + last:GetWidth() <= room, "inside the row")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -622,7 +821,7 @@ T.test("craft: ours in a fight: opens, switches tabs, our X closes the game's", 
     PW.Load()
     frame(3)
     stub.EnterCombat()
-    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.veil, "the game's stays parked")
+    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.aside, "the game's stays parked")
     local f = open(ns)
     T.truthy(DaylightUI.Win.IsOpen(f), "ours opened in the fight")
     f.tabs[2]:Click()
@@ -660,7 +859,7 @@ T.test("craft: someone's linked recipes open the small window; your own professi
     T.truthy(view and DaylightUI.Win.IsOpen(view), "the small window opens")
     T.truthy(view:GetWidth() < ns.Window.W / 2 + 1, "smaller than your own")
     T.falsy(DaylightUI.Win.IsOpen(ns.Window.frame), "yours stays shut")
-    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.veil, "the game's window stays parked")
+    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.aside, "the game's window stays parked")
     T.eq(view.title:GetText(), "Tailoring")
     T.truthy(string.find(view.sub:GetText(), "Barry Maannalaow", 1, true), "whose it is")
     T.truthy(string.find(view.sub:GetText(), "81", 1, true), "their skill, not yours")
@@ -685,11 +884,11 @@ T.test("craft: a link whose list comes in after the frame shows still opens the 
     frame(3)
     PW.LinkOpens(true)
     frame(5)
-    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.veil, "waiting, not given to the game")
+    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.aside, "waiting, not given to the game")
     PW.LinkArrives(197, "Brat Mage")
     frame(10)
     T.truthy(ns.View.frame and DaylightUI.Win.IsOpen(ns.View.frame), "the small window opens")
-    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.veil, "the game's stays parked")
+    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.aside, "the game's stays parked")
     T.eq(ns.View.frame.title:GetText(), "Tailoring")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -703,7 +902,7 @@ T.test("craft: a link that looked like nothing at first is taken back from the g
     PW.LinkArrives(197, "Brat Mage")
     frame(10)
     T.truthy(ns.View.frame and DaylightUI.Win.IsOpen(ns.View.frame), "the small window opens")
-    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.veil, "taken back")
+    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.aside, "taken back")
     T.truthy(ProfessionsFrame:IsShown(), "still open underneath")
     T.eq(#PW.Calls("CloseTradeSkill"), 0)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -739,6 +938,69 @@ T.test("craft: a link clicked with your own window open swaps to the small windo
     T.eq(ns.View.frame.title:GetText(), "Tailoring")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Links clicked with a window already up: the list still comes in after
+-- TRADE_SKILL_SHOW, and while it does the game may still answer with what was open
+-- before (stale) or with nothing.
+for _, stale in ipairs({ false, true }) do
+    local how = stale and " (old profession still read)" or ""
+    T.test("craft: a slow link clicked with your own window open opens the small window" .. how, function()
+        local ns = load()
+        PW.Load()
+        frame(3)
+        PW.Open(185)
+        frame(10)
+        T.truthy(DaylightUI.Win.IsOpen(ns.Window.frame))
+        PW.LinkOpens(true, stale)
+        frame(5)
+        PW.LinkArrives(197, "Brat Mage")
+        frame(20)
+        T.truthy(ns.View.frame and DaylightUI.Win.IsOpen(ns.View.frame), "theirs opens")
+        T.falsy(DaylightUI.Win.IsOpen(ns.Window.frame), "yours goes")
+        T.eq(ns.View.frame.title:GetText(), "Tailoring")
+        T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.aside, "the game's stays parked")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+
+    T.test("craft: a second slow link replaces the first in the small window" .. how, function()
+        local ns = load()
+        PW.Load()
+        frame(3)
+        PW.LinkOpens(true)
+        frame(5)
+        PW.LinkArrives(197, "Brat Mage")
+        frame(20)
+        T.truthy(ns.View.frame and DaylightUI.Win.IsOpen(ns.View.frame))
+        PW.LinkOpens(true, stale)
+        frame(5)
+        PW.LinkArrives(185, "Barry")
+        frame(20)
+        T.truthy(DaylightUI.Win.IsOpen(ns.View.frame), "still the small window")
+        T.eq(ns.View.frame.title:GetText(), "Cooking")
+        T.truthy(string.find(ns.View.frame.sub:GetText() or "", "Barry", 1, true), "the new owner")
+        T.falsy(DaylightUI.Win.IsOpen(ns.Window.frame), "never yours")
+        T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.aside, "the game's stays parked")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+
+    T.test("craft: a link clicked with nothing open, read stale at first, opens the small window" .. how, function()
+        local ns = load()
+        PW.Load()
+        frame(3)
+        PW.Open(185)
+        frame(10)
+        PW.Close()
+        frame(20)
+        PW.LinkOpens(false, stale)
+        frame(5)
+        PW.LinkArrives(197, "Brat Mage")
+        frame(20)
+        T.truthy(ns.View.frame and DaylightUI.Win.IsOpen(ns.View.frame), "theirs opens")
+        T.falsy(DaylightUI.Win.IsOpen(ns.Window.frame), "not yours")
+        T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.aside, "the game's stays parked")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
 
 T.test("craft: a guild member's recipes are the small window; the whole guild's list stays the game's", function()
     local ns = load()
@@ -811,6 +1073,69 @@ T.test("craft: the footer: Create, the amount, Create all [n]", function()
     T.eq(ns.Make.amount, 1, "a new recipe starts at one")
     T.truthy(foot.buttons[1].off, "nothing to make it with")
     T.truthy(foot.buttons[2].off)
+end)
+
+-- The game's crafting page (ValidateControls) lets Create through when
+-- HasNoReagentCost says so, whatever is in the bags, and offers no Create all then.
+T.test("craft: a recipe that costs no materials can be made with none in the bags", function()
+    local profs = PW.Sample()
+    for _, r in ipairs(profs[1].recipes) do if r.id == 104 then r.free = true end end
+    local ns = load({ profs = profs })
+    open(ns)
+    ns.List.lines[104]:Click()
+    frame(5)
+    local foot = footer(ns)
+    T.falsy(foot.buttons[1].off, "Create is on with no linen in the bags")
+    T.falsy(foot.buttons[2] and foot.buttons[2]:IsShown(), "no Create all, as the game's page")
+    T.falsy(ns.Make.box:IsShown(), "no amount either")
+    local right = page(ns).recipe.stack
+    T.truthy(shown(right, "lineSpec")[1].value:GetText() ~= "Missing materials", "not called missing")
+    page(ns).list.mats:Click()
+    T.truthy(names(ns):find("Bolt of Linen Cloth", 1, true), "Have materials keeps it")
+    page(ns).list.mats:Click()
+    ns.List.lines[104]:Click()
+    frame(5)
+    foot.buttons[1]:Click()
+    local calls = PW.Calls("CraftRecipe")
+    T.eq(#calls, 1, "Create crafts it")
+    T.eq(calls[1][1], 104)
+    T.eq(calls[1][2], 1)
+end)
+
+-- What the client hands an edit box's OnTextChanged when the player types.
+local function typeInto(box, text)
+    box.__text = text
+    box:GetScript("OnTextChanged")(box, true)
+end
+
+T.test("craft: typing the amount past what you can make shows the most", function()
+    local ns = load()
+    open(ns)
+    local num = ns.Make.box.num
+    typeInto(num, "5555")
+    T.eq(ns.Make.amount, 2)
+    T.eq(num:GetText(), "2", "the box never holds a number it won't make")
+    typeInto(num, "")
+    T.eq(num:GetText(), "", "an emptied box stays empty while typing")
+end)
+
+-- The client deletes the selection on a full box but drops the key that
+-- replaced it: Ctrl+A over "5555" (four letters, the box's limit) then "56" left
+-- only "6". The box keeps a letter to spare, and the limit is kept in Lua.
+T.test("craft: a full amount box takes a key typed over its selection", function()
+    local W = DaylightUI.Widgets
+    local box = W.Input(UIParent, { numeric = true, maxLetters = 4 })
+    box:SetText("5555")
+    typeInto(box, "5")
+    T.eq(box:GetText(), "5", "typed over the whole selection")
+    typeInto(box, "56")
+    T.eq(box:GetText(), "56")
+    box:SetText("5555")
+    typeInto(box, "55556")
+    T.eq(box:GetText(), "5555", "a key on a full box is still refused")
+    box:SetText("")
+    typeInto(box, "12345")
+    T.eq(box:GetText(), "1234", "a long paste is cut to fit")
 end)
 
 T.test("craft: on a controller, as the game's crafting footer: X makes the amount, X held makes all, Y shares, the menu buttons filter and search", function()
@@ -947,28 +1272,69 @@ T.test("craft: a picked item is enchanted with no click, and remembered", functi
     local ns = enchanter({ bracers })
     ns.Make.SetTarget("Item-1")
     ns.Recipe.Fill(page(ns).recipe, ns.Make.recipe, true)
+    footer(ns).buttons[1]:Click()
+    local c = PW.Calls("CraftEnchant")[1]
+    T.eq(c[2], 1)
+    T.eq(c[3], bracers)
+    T.truthy(ns.Make.row:IsShown())
+    PW.Cast()
+    frame(3)
+    T.falsy(ns.Make.Busy(), "done")
+    T.eq(DaylightUI.DB.Character().craftTargets[1], "Item-1")
+end)
+
+-- A player's report: Enchant all [29] on a pair of bracers made one, then sat on
+-- "Making 2 of 29" and gave up. The game's own window has no Enchant All or amount for
+-- gear, only for an item that stacks.
+T.test("craft: gear takes one enchant a press, so a run never sits waiting for a second", function()
+    local ns = enchanter({ { guid = "Item-1", name = "Worn Bracers" } })
+    ns.Make.SetTarget("Item-1")
+    ns.Recipe.Fill(page(ns).recipe, ns.Make.recipe, true)
+    T.truthy(ns.Make.recipe.count > 2, "materials for several")
+    T.falsy(ns.Make.box:IsShown(), "no amount for gear")
+    T.falsy(footer(ns).buttons[2] and footer(ns).buttons[2]:IsShown(), "no Enchant all for gear")
+    ns.Make.CreateAll()
+    T.eq(#PW.Calls("CraftEnchant"), 0, "nor from a controller's held button")
+    ns.Make.SetAmount(5)
+    footer(ns).buttons[1]:Click()
+    T.eq(PW.Calls("CraftEnchant")[1][2], 1, "one cast asked for")
+    PW.Cast()
+    frame(3)
+    T.falsy(ns.Make.Busy(), "made: nothing left to wait for")
+    T.falsy(ns.Make.row:IsShown(), "the footer is back at once")
+    -- The next press is the next enchant, still with no click on the item.
+    footer(ns).buttons[1]:Click()
+    T.eq(#PW.Calls("CraftEnchant"), 2)
+    T.eq(#PW.Calls("ReplaceTradeskillEnchant"), 1, "over the one just laid: answered for you")
+    PW.Cast()
+    frame(3)
+    T.falsy(ns.Make.Busy())
+end)
+
+T.test("craft: an item that stacks takes an amount and Enchant all", function()
+    local scroll = { guid = "Item-2", name = "Blank Scroll", stacks = 20 }
+    local ns = enchanter({ scroll })
+    ns.Make.SetTarget("Item-2")
+    ns.Recipe.Fill(page(ns).recipe, ns.Make.recipe, true)
     T.truthy(ns.Make.box:IsShown(), "the amount")
     T.truthy(footer(ns).buttons[2]:IsShown(), "Enchant all")
     ns.Make.SetAmount(2)
     footer(ns).buttons[1]:Click()
     local c = PW.Calls("CraftEnchant")[1]
     T.eq(c[2], 2)
-    T.eq(c[3], bracers)
-    T.truthy(ns.Make.row:IsShown())
+    T.eq(c[3], scroll)
     PW.Cast()
     T.truthy(ns.Make.Busy(), "one to go")
     PW.Cast()
     frame(3)
     T.falsy(ns.Make.Busy(), "both done")
-    T.eq(DaylightUI.DB.Character().craftTargets[1], "Item-1")
 end)
 
-T.test("craft: the game's replace question stays for someone else's enchant, then spamming answers it", function()
+T.test("craft: the game's replace question stays for someone else's enchant, then yours is answered", function()
     local bracers = { guid = "Item-1", name = "Worn Bracers", enchant = "Enchant Bracer - Stamina" }
     local ns = enchanter({ bracers })
     ns.Make.SetTarget("Item-1")
     ns.Recipe.Fill(page(ns).recipe, ns.Make.recipe, true)
-    ns.Make.SetAmount(2)
     footer(ns).buttons[1]:Click()
     T.eq(#PW.Calls("ReplaceTradeskillEnchant"), 0, "the first answer is the player's")
     frame(3)
@@ -976,7 +1342,9 @@ T.test("craft: the game's replace question stays for someone else's enchant, the
     -- Yes: the game's button.
     C_Item.ReplaceTradeskillEnchant()
     PW.Cast()
-    T.truthy(ns.Make.Busy(), "the run came back")
+    frame(3)
+    T.falsy(ns.Make.Busy(), "made")
+    footer(ns).buttons[1]:Click()
     T.eq(#PW.Calls("ReplaceTradeskillEnchant"), 2, "the same enchant again: answered for you")
     T.eq(PW.Calls("StaticPopup_Hide")[1][1], "REPLACE_TRADESKILL_ENCHANT")
     PW.Cast()
@@ -1000,7 +1368,7 @@ T.test("craft: a picked item can be cleared, back to the game's click", function
 end)
 
 T.test("craft: a run the game stops short gives the footer back", function()
-    local ns = enchanter({ { guid = "Item-1", name = "Worn Bracers" } })
+    local ns = enchanter({ { guid = "Item-1", name = "Blank Scroll", stacks = 20 } })
     ns.Make.SetTarget("Item-1")
     ns.Recipe.Fill(page(ns).recipe, ns.Make.recipe, true)
     ns.Make.SetAmount(2)
@@ -1138,21 +1506,133 @@ local function shiftClick(f, shift)
     _G.IsModifiedClick = was
 end
 
+-- The game's modified clicks (IsModifiedClick with its Forever defaults from
+-- Bindings_Camelot.xml, HandleModifiedItemClick from ItemButtonTemplate.lua),
+-- with the keys held in `held` (SHIFT, CTRL).
+local function gameClicks(held)
+    local was = { _G.IsModifiedClick, _G.HandleModifiedItemClick }
+    local keys = { CHATLINK = "SHIFT", DRESSUP = "CTRL", COMPAREITEMS = "SHIFT", RECIPEWATCHTOGGLE = "SHIFT" }
+    local g = { dressed = {} }
+    _G.IsModifiedClick = function(k)
+        if k == nil then return held.SHIFT == true or held.CTRL == true end
+        return held[keys[k] or ""] == true
+    end
+    _G.HandleModifiedItemClick = function(link)
+        if not link then return false end
+        if IsModifiedClick("CHATLINK") and ChatFrameUtil and ChatFrameUtil.InsertLink(link) then return true end
+        if IsModifiedClick("DRESSUP") then g.dressed[#g.dressed + 1] = link; return true end
+        return false
+    end
+    function g.Done() _G.IsModifiedClick, _G.HandleModifiedItemClick = was[1], was[2] end
+    return g
+end
+
 T.test("craft: Shift-click on a recipe, an enchant too, puts the recipe's link in the open chat box", function()
     local profs = PW.Sample()
     profs[1].recipes[2].enchant = true
     local ns = load({ profs = profs })
     open(ns)
     local chat = fakeChat(true)
-    local was = _G.IsModifiedClick
-    _G.IsModifiedClick = function(k) return k == "CHATLINK" end
+    local g = gameClicks({ SHIFT = true })
     for _, b in ipairs(shown(page(ns).list.stack, "lineSpec")) do
         local r = b.lineSpec.recipe
         if r and r.id == 102 then b.lineSpec.onClick(b) end
     end
-    _G.IsModifiedClick = was
+    g.Done()
     chat.Done()
     T.truthy(chat.inserted[1] and chat.inserted[1]:find("Henchant:102", 1, true), "the enchant's link")
+end)
+
+-- The game's list (Blizzard_ProfessionsRecipeList.lua): a modified click goes to
+-- HandleModifiedItemClick with the recipe's link; when nothing took it, Shift
+-- (RECIPEWATCHTOGGLE) tracks or untracks the recipe. A modified click never picks.
+T.test("craft: Shift-click with no chat box tracks the recipe, Ctrl-click tries it on, neither picks", function()
+    local ns = load()
+    open(ns)
+    T.eq(ns.Window.Picked(), 102)
+    local chat = fakeChat(false)
+    local g = gameClicks({ SHIFT = true })
+    ns.List.lines[101]:Click()
+    g.Done()
+    T.eq(ns.Window.Picked(), 102, "Shift-click didn't pick it")
+    local calls = PW.Calls("SetRecipeTracked")
+    T.eq(calls[1] and calls[1][1], 101, "tracked, the game's way")
+    T.eq(calls[1] and calls[1][2], true)
+    g = gameClicks({ CTRL = true })
+    ns.List.lines[101]:Click()
+    g.Done()
+    chat.Done()
+    T.eq(ns.Window.Picked(), 102, "Ctrl-click didn't pick it")
+    T.truthy(g.dressed[1] and g.dressed[1]:find("Henchant:101", 1, true), "the recipe's link went to the game")
+    T.eq(#PW.Calls("SetRecipeTracked"), 1, "Ctrl doesn't track")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game's result icon (Blizzard_ProfessionsRecipeSchematicForm.lua) redraws its
+-- tooltip every frame, so Shift compares the made item with what you wear, and its
+-- click hands the made item's link to HandleModifiedItemClick (Shift links it,
+-- Ctrl tries it on). A recipe result tooltip's data isn't an item's own in this
+-- fake (a guess at why a player saw no compare): the compare must use the made item.
+T.test("craft: Shift compares the made item on a recipe row and the recipe's result, pressed mid-hover too", function()
+    local ns = load()
+    open(ns)
+    local shift, data, compared = false, nil, {}
+    local shop = { shown = false }
+    function shop:IsShown() return self.shown end
+    function shop:Hide() self.shown = false end
+    local was = { _G.GameTooltip, _G.GameTooltip_ShowCompareItem, _G.C_TooltipComparison, _G.TooltipUtil, _G.IsModifiedClick }
+    local owner
+    _G.GameTooltip = { shoppingTooltips = { shop },
+        SetOwner = function(_, o) owner = o end, GetOwner = function() return owner end,
+        IsOwned = function(_, o) return owner == o end, Show = function() end, Hide = function() owner = nil end,
+        SetRecipeResultItem = function() data = { type = "recipe" } end,
+        SetHyperlink = function(_, l) data = { type = "item", hyperlink = l } end,
+        SetItemByID = function(_, id) data = { type = "item", hyperlink = "|Hitem:" .. id .. "|h" } end,
+        GetPrimaryTooltipData = function() return data end }
+    _G.C_TooltipComparison = { CompareItem = function(item)
+        compared[#compared + 1] = item.hyperlink
+        shop.shown = true
+    end }
+    -- The game's: only an item's own tooltip data has something to compare.
+    _G.GameTooltip_ShowCompareItem = function(t)
+        local d = t:GetPrimaryTooltipData()
+        if d and d.type == "item" and d.hyperlink then C_TooltipComparison.CompareItem({ hyperlink = d.hyperlink }, t) end
+    end
+    _G.TooltipUtil = nil
+    _G.IsModifiedClick = function(k) return shift and (k == "COMPAREITEMS" or k == nil) end
+    local function hover(b, what)
+        compared = {}
+        shift = false
+        b:GetScript("OnEnter")(b)
+        T.eq(#compared, 0, what .. ": no compare without Shift")
+        T.eq(type(b.UpdateTooltip), "function", what .. ": the game's tooltip timer has something to call")
+        shift = true
+        b:UpdateTooltip()
+        T.truthy(compared[1] and compared[1]:find("Hitem:9101", 1, true), what .. ": Shift pressed mid-hover compares the hood")
+        shift = false
+        b:UpdateTooltip()
+        T.falsy(shop.shown, what .. ": letting go of Shift takes it away")
+        b:GetScript("OnLeave")(b)
+    end
+    hover(ns.List.lines[101], "a recipe row")
+    ns.List.lines[101]:Click()
+    frame(10)
+    local top = shown(page(ns).recipe.stack, "lineSpec")[1]
+    T.eq(top.lineSpec.recipe.id, 101)
+    hover(top, "the recipe's result")
+    _G.GameTooltip, _G.GameTooltip_ShowCompareItem, _G.C_TooltipComparison, _G.TooltipUtil, _G.IsModifiedClick =
+        was[1], was[2], was[3], was[4], was[5]
+    local g = gameClicks({ CTRL = true })
+    top:Click()
+    g.Done()
+    T.truthy(g.dressed[1] and g.dressed[1]:find("Hitem:9101", 1, true), "Ctrl-click on the result tries the hood on")
+    local chat = fakeChat(true)
+    g = gameClicks({ SHIFT = true })
+    top:Click()
+    g.Done()
+    chat.Done()
+    T.truthy(chat.inserted[1] and chat.inserted[1]:find("Hitem:9101", 1, true), "Shift-click links the made item")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("craft: Shift-click on the profession's name puts its link in the open chat box", function()
@@ -1387,6 +1867,27 @@ T.test("craft: a favorite goes to the top under Favorites, through the game's ow
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game's favorite list comes back as a new read of the list: the same
+-- profession, so the rows it pushes down glide there rather than jump.
+T.test("craft: a favorite pushes the rows under it down with a glide", function()
+    local ns = load()
+    open(ns)
+    local row = ns.List.lines[102]
+    local function y(b)
+        local _, _, _, _, oy = b:GetPoint(1)
+        return oy
+    end
+    local from = y(row)
+    menu(function() rightClick(ns.List.lines[103]) end).pick("favorite")
+    stub.RunTimers()
+    row = ns.List.lines[102]
+    T.truthy(-row.stackY < from, "Bolt of Silk Cloth has a lower spot")
+    T.near(y(row), from, 0.5, "it starts from where it was")
+    frame(20)
+    T.near(y(row), -row.stackY, 0.5, "and glides there")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("craft: the recipe side's Favorite and Track links say what a click does and do it", function()
     local ns = load()
     DaylightUI.questsOwnTracker = true
@@ -1450,6 +1951,11 @@ T.test("craft: with SkillUp Forever on, its link hands the game's window back un
     frame(10)
     T.falsy(DaylightUI.Win.IsOpen(f), "ours steps aside")
     T.eq(ProfessionsFrame:GetParent(), UIParent, "the game's window is back")
+    -- While parked it was pinned above ours with an offset in the tiny holder's
+    -- units; handed back with that pin it sat thousands of units off screen.
+    local _, rel, _, x, y = ProfessionsFrame:GetPoint(1)
+    T.eq(rel, UIParent, "no longer hung on the hidden Daylight UI window")
+    T.truthy(math.abs(x) < 3000 and math.abs(y) < 3000, "on screen: " .. tostring(x) .. ", " .. tostring(y))
     PW.Open(185)
     frame(20)
     T.falsy(DaylightUI.Win.IsOpen(f), "another profession stays in the game's window")
@@ -1488,6 +1994,28 @@ T.test("craft: the header's swap button hands over to the game's window and it s
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- From a player's screenshot: the game's Create All button stretched across the
+-- screen. It fits itself to its label and never shrinks, and while held aside
+-- (scale 0.001) its label measured hundreds of times too wide.
+T.test("craft: the game's buttons sized while held aside come back their real size", function()
+    local ns = load()
+    PW.Load()
+    frame(3)
+    local f = open(ns)
+    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.aside)
+    stub.FireEvent("TRADE_SKILL_LIST_UPDATE")   -- the game refits it while it's aside
+    frame(3)
+    f.swap:Click()
+    frame(10)
+    T.eq(ProfessionsFrame:GetParent(), UIParent, "the game's window is back")
+    local all = ProfessionsFrame.CraftingPage.CreateAllButton
+    local fits = #"Create All [3]" * 7 + 30   -- its label plus the game's padding
+    T.eq(all:GetWidth(), fits, "Create All fits its label, not the one measured aside")
+    stub.FireEvent("TRADE_SKILL_LIST_UPDATE")
+    T.eq(all:GetWidth(), fits, "and the game's next refit keeps it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("craft: the game's window's button switches back to Daylight UI's, no reload", function()
     local ns = load({ enabled = false })
     PW.Open(197)
@@ -1502,7 +2030,7 @@ T.test("craft: the game's window's button switches back to Daylight UI's, no rel
     local f = ns.Window.frame
     T.truthy(f and DaylightUI.Win.IsOpen(f), "ours takes over the open profession")
     T.eq(f.title:GetText(), "Tailoring")
-    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.veil, "the game's frame goes under the veil")
+    T.eq(ProfessionsFrame:GetParent(), DaylightUI.Win.Followers.aside, "the game's frame is held aside")
     T.falsy(b:IsShown(), "the button is gone with the game's look")
     T.truthy(ns.Window.Covers())
     T.truthy(ns.Key.Spell(), "the Professions key opens ours again")
@@ -1532,4 +2060,216 @@ T.test("craft: without SkillUp Forever, no SkillUp link", function()
     frame(3)
     open(ns)
     T.falsy(ns.Spells.row.skillup:IsShown())
+end)
+
+T.test("craft: long chip words (Spanish) wrap to more rows inside the list, and the list starts under them", function()
+    stub.Load({ before = PW.world(), locale = function(L)
+        L["Skill-ups"], L["Have materials"] = "Aumentos de habilidad", "Componentes disponibles"
+        L["Profit"], L["Slot"] = "Beneficio", "Ranura"
+    end })
+    local ns = stub.craft
+    open(ns)
+    local list = page(ns).list
+    list.profit:Show()   -- as with Auction House prices known
+    ns.List.LayoutChips(list)
+    local W = DaylightUI.Widgets
+    local width, lowest = list:GetWidth(), 0
+    for _, key in ipairs({ "skill", "mats", "profit", "slot" }) do
+        local b = list[key]
+        T.truthy(b:IsShown(), key .. " shows")
+        local _, _, _, x, y = b:GetPoint(1)
+        T.truthy(x + b:GetWidth() <= width - ns.List.EDGE, key .. " stays inside the list")
+        lowest = math.max(lowest, -y + W.CHIP_HEIGHT)
+    end
+    T.truthy(lowest > ns.List.CHIPS_Y + W.CHIP_HEIGHT, "they took more than one row")
+    local sf, top = list.stack.scroll, nil
+    for i = 1, sf:GetNumPoints() do
+        local point, _, _, _, y = sf:GetPoint(i)
+        if point == "TOPLEFT" then top = y end
+    end
+    T.truthy(top and -top >= lowest, "the recipes start under the last row of chips")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Speed: what a bag change and item info cost while the window is open.
+
+-- How many recipes the list reads from the game while `work` runs.
+local function recipeReads(work)
+    local TS = C_TradeSkillUI
+    local real, n = TS.GetRecipeInfo, 0
+    TS.GetRecipeInfo = function(...) n = n + 1; return real(...) end
+    work()
+    TS.GetRecipeInfo = real
+    return n
+end
+
+T.test("craft speed: bags moving only count again; no recipe is read again", function()
+    local ns = load()
+    open(ns)
+    local reads = recipeReads(function()
+        PW.SetBag(2589, 6)
+        frame(3)
+    end)
+    T.eq(reads, 0, "the counts are read in place")
+    T.eq(ns.List.lines[104].value:GetText(), "3", "and the count still follows")
+end)
+
+T.test("craft speed: a bag change that moves no count redraws nothing", function()
+    local ns = load()
+    open(ns)
+    local renders, render = 0, ns.List.Render
+    ns.List.Render = function(...) renders = renders + 1; return render(...) end
+    PW.SetBag(9999, 1)   -- something no recipe uses
+    frame(3)
+    ns.List.Render = render
+    T.eq(renders, 0)
+end)
+
+T.test("craft speed: item info for an item the list doesn't wait for reads nothing; a loading name is read", function()
+    local hidden = true
+    local ns = load()
+    local real = C_Item.GetItemNameByID
+    C_Item.GetItemNameByID = function(id, ...)
+        if hidden and id == 2589 then return nil end
+        return real(id, ...)
+    end
+    open(ns)
+    T.truthy(not (ns.List.lines[104].sub:GetText() or ""):find("Linen Cloth", 1, true), "Linen Cloth hasn't loaded")
+    hidden = false
+    stub.FireEvent("GET_ITEM_INFO_RECEIVED", 2589, true)
+    frame(3)
+    T.truthy((ns.List.lines[104].sub:GetText() or ""):find("Linen Cloth", 1, true), "it loads: read again")
+    ns.Data.unloaded = false   -- everything shown has loaded now
+    local reads = recipeReads(function()
+        for i = 1, 5 do stub.FireEvent("GET_ITEM_INFO_RECEIVED", 50000 + i, true) end
+        frame(3)
+    end)
+    C_Item.GetItemNameByID = real
+    T.eq(reads, 0, "someone else's item: nothing read")
+end)
+
+T.test("craft speed: the tracked panel ignores item info unless a name is loading, and uses the cached schematic", function()
+    local ns = load({ tracked = { 101 } })
+    DaylightUI.questsOwnTracker = true
+    ns.Track.Fill()
+    frame(10)
+    local TS = C_TradeSkillUI
+    local fills, fill = 0, ns.Track.Fill
+    ns.Track.Fill = function(...) fills = fills + 1; return fill(...) end
+    local schematics, real = 0, TS.GetRecipeSchematic
+    TS.GetRecipeSchematic = function(...) schematics = schematics + 1; return real(...) end
+    for i = 1, 5 do stub.FireEvent("GET_ITEM_INFO_RECEIVED", 50000 + i, true) end
+    frame(3)
+    T.eq(fills, 0, "nothing tracked waits for item info")
+    PW.SetBag(2321, 1)
+    frame(3)
+    ns.Track.Fill, TS.GetRecipeSchematic = fill, real
+    T.eq(fills, 1, "the bags change: one draw")
+    T.eq(schematics, 0, "a schematic never changes: read once")
+    T.eq(ns.Track.holder.mats[2].count:GetText(), "1 / 2", "the count follows")
+    DaylightUI.questsOwnTracker = nil
+end)
+
+-- A long Create all with a long list open: every craft uses materials (the bags'
+-- event) and, as the game's own list reads its counts again then, the list event
+-- too. A row's count rolls in place; nothing else is laid out again, so rows don't
+-- flicker or restart their moves and nothing drops frames.
+local function longList(n)
+    local profs = PW.Sample()
+    local list = profs[1].recipes
+    for i = 1, n do
+        list[#list + 1] = { id = 1000 + i, name = "Pattern " .. i, cat = i % 2 == 0 and 10 or 11, difficulty = i % 4,
+            mats = { { 4306, 1 + i % 3 } }, out = 4305, quality = 1 }
+    end
+    return profs
+end
+
+-- How often each stack lays itself out from scratch, and how many rows it makes.
+local function layouts(ns)
+    local out = { list = 0, rows = 0, recipe = 0 }
+    local p = page(ns)
+    local ls, rs = p.list.stack, p.recipe.stack
+    local lb, ll, rb = ls.Begin, ls.Line, rs.Begin
+    ls.Begin = function(...) out.list = out.list + 1; return lb(...) end
+    ls.Line = function(...) out.rows = out.rows + 1; return ll(...) end
+    rs.Begin = function(...) out.recipe = out.recipe + 1; return rb(...) end
+    out.stop = function() ls.Begin, ls.Line, rs.Begin = nil, nil, nil end
+    return out
+end
+
+local function createAll20(listEvent)
+    local ns = load({ profs = longList(150), bags = { [4306] = 80, [4305] = 5, [2321] = 3, [2589] = 1 } })
+    open(ns)
+    ns.Window.Pick(102)
+    frame(10)
+    T.eq(footer(ns).buttons[2].text:GetText(), "Create all [20]")
+    local work = layouts(ns)
+    footer(ns).buttons[2]:Click()
+    for _ = 1, 20 do
+        PW.Cast()
+        if listEvent then stub.FireEvent("TRADE_SKILL_LIST_UPDATE") end
+        frame(2)
+    end
+    frame(10)
+    work.stop()
+    return ns, work
+end
+
+T.test("craft speed: a 20-craft Create all with a long list lays nothing out again", function()
+    for _, listEvent in ipairs({ false, true }) do
+        local ns, work = createAll20(listEvent)
+        local how = listEvent and " (with the list event)" or " (bags only)"
+        -- List layouts / rows made / recipe side layouts, over the 20 crafts.
+        T.eq(work.list .. " / " .. work.rows .. " / " .. work.recipe, "0 / 0 / 0",
+            "neither side is laid out again per craft" .. how)
+        local lines = ns.List.lines
+        T.eq(lines[102].value:GetText(), "", "the silk is used up: no count" .. how)
+        T.eq(lines[1001].value:GetText(), "", "another recipe of silk follows too" .. how)
+        T.eq(lines[101].value:GetText(), "1", "Azure Silk Hood: one from the bolts made" .. how)
+        T.truthy(lines[102].lineSpec.recipe == ns.List.data.byID[102], "the row holds the recipe now read" .. how)
+        local head = page(ns).recipe.stack.pieces[1]
+        T.eq(head.value:GetText(), "Missing materials", "the recipe side follows" .. how)
+        T.falsy(ns.Make.row:IsShown(), "done: the footer is back" .. how)
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+end)
+
+T.test("craft speed: with Have materials on, a recipe run out of materials still leaves the list", function()
+    local ns = load()
+    open(ns)
+    ns.List.pane.mats:Click()
+    frame(3)
+    T.truthy(ns.List.lines[102] and ns.List.lines[102]:IsShown(), "Bolt of Silk Cloth: two can be made")
+    footer(ns).buttons[2]:Click()
+    PW.Cast()
+    frame(3)
+    T.eq(ns.List.lines[102].value:GetText(), "1", "one left: the count follows in place")
+    PW.Cast()
+    frame(10)
+    T.isnil(ns.List.lines[102], "none left: gone from the list")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Training a new rank gives the profession a new spell (Apprentice to
+-- Journeyman Blacksmithing). The tabs kept the old one, so the tab cast a spell
+-- no longer known and its profession never opened until a reload.
+T.test("craft: a profession's tab casts its new spell after training a rank", function()
+    local ns = load()
+    local f = open(ns)
+    local cook
+    for _, t in ipairs(f.tabs) do if t.text:GetText() == "Cooking" then cook = t end end
+    T.truthy(cook, "a Cooking tab")
+    PW.Close()
+    frame(5)
+    for _, p in ipairs(PW.state.profs) do if p.name == "Cooking" then p.spellID = 3102 end end
+    f = open(ns)
+    for _, t in ipairs(f.tabs) do if t.text:GetText() == "Cooking" then cook = t end end
+    cook.GetLeft = function() return 400 end
+    cook.GetBottom = function() return 500 end
+    cook:GetScript("OnEnter")(cook)
+    T.eq(_G.DaylightUICraftTab:GetAttribute("spell"), 3102, "the rank just trained")
+    stub.Key(stub.SecureClick, _G.DaylightUICraftTab, "LeftButton", false)
+    frame(20)
+    T.eq(f.title:GetText(), "Cooking", "it opens")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

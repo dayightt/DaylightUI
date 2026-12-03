@@ -16,8 +16,9 @@ local History = {}
 ns.History = History
 
 History.MAX_AGE = 120 -- saved longer ago than this (seconds) means a logout, not a reload
-History.LABEL = DUI.Win.Parts.Hex(DUI.Style.INK.LABEL) -- divider labels
-History.DIVIDER = History.LABEL .. "-- " .. L["before reload"] .. " --|r"
+-- Divider labels wear the label color, read when made: a theme can change it.
+function History.Label() return DUI.Win.Parts.Hex(DUI.Style.INK.LABEL) end
+function History.Divider() return History.Label() .. "-- " .. L["before reload"] .. " --|r" end
 
 -- Divider lines, never saved themselves. The "-- ... --" frame is the same in
 -- every language. Older saved history may still hold the old gray (808080).
@@ -28,7 +29,7 @@ History.DIVIDER_COLORS = { c2b59e = true, ["808080"] = true }
 function History.SessionDivider(savedAt)
     local sameDay = date("%Y%m%d", savedAt) == date("%Y%m%d")
     local when = sameDay and ns.Chat.Clock(savedAt) or (date("%d %b ", savedAt) .. ns.Chat.Clock(savedAt))
-    return History.LABEL .. "-- " .. string.format(L["last session, %s"], when) .. " --|r"
+    return History.Label() .. "-- " .. string.format(L["last session, %s"], when) .. " --|r"
 end
 
 -- Chat windows 1 to NUM_CHAT_WINDOWS, minus the combat log.
@@ -59,7 +60,11 @@ end
 
 local function keep(text)
     local color = string.match(text, History.DIVIDER_PATTERN)
-    if color and History.DIVIDER_COLORS[string.lower(color)] then return false end
+    if color then
+        color = string.lower(color)
+        -- Also the label color a theme gave it.
+        if History.DIVIDER_COLORS[color] or string.lower(History.Label()) == "|cff" .. color then return false end
+    end
     return not string.find(text, "|K", 1, true)
 end
 
@@ -98,7 +103,7 @@ function History.Restore(cfg)
     if type(saved.savedAt) ~= "number" then return 0 end
     local reload = time() - saved.savedAt <= History.MAX_AGE
     if not reload and cfg.historyLogout == false then return 0 end
-    local divider = reload and History.DIVIDER or History.SessionDivider(saved.savedAt)
+    local divider = reload and History.Divider() or History.SessionDivider(saved.savedAt)
     local count = 0
     -- Saved under one chat style, restored in the other: the Daylight box's lines go
     -- to the main window, the main window's to the box (every tab, "*").

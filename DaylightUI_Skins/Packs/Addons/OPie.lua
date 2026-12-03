@@ -178,21 +178,21 @@ function OPieSkin.Restyle(f)
     -- Hover wash on the slice you'd pick (the checked tint on an active one is
     -- in OPieSkin.Accent).
     local h = L.highlight
-    d.wash:SetColorTexture(h[1], h[2], h[3], 1)
+    DUI.Palette.Paint(d.wash, "SetColorTexture", h, 1)
 
     A.Text(d.key, L.keybindSize)
     local kc = L.keybindColor or Style.INK.LABEL
-    d.key:SetTextColor(kc[1], kc[2], kc[3])
+    DUI.Palette.Paint(d.key, "SetTextColor", kc, 1)
     placeText(d.key, d.icon, A.KEYBIND_POS[L.keybindPos] or A.KEYBIND_POS.topright, L.keybindX, L.keybindY)
     d.key:SetAlpha(L.keybind == false and 0 or 1)
     A.Text(d.count, L.countSize)
     local cc = L.countColor or Style.INK.VALUE
-    d.count:SetTextColor(cc[1], cc[2], cc[3])
+    DUI.Palette.Paint(d.count, "SetTextColor", cc, 1)
     placeText(d.count, d.icon, A.COUNT_POS[L.countPos] or A.COUNT_POS.bottomright, L.countX, L.countY)
     -- OPie's short label uses the macro name's style.
     A.Text(d.label, L.macroSize)
     local mc = L.macroColor or Style.INK.TEXT
-    d.label:SetTextColor(mc[1], mc[2], mc[3])
+    DUI.Palette.Paint(d.label, "SetTextColor", mc, 1)
     d.label:ClearAllPoints()
     d.label:SetPoint("BOTTOMLEFT", d.icon, "BOTTOMLEFT", 1 + (L.macroX or 0), 2 + (L.macroY or 0))
     d.label:SetPoint("BOTTOMRIGHT", d.icon, "BOTTOMRIGHT", -1 + (L.macroX or 0), 2 + (L.macroY or 0))
@@ -210,7 +210,7 @@ end
 function OPieSkin.Accent(f)
     local d = f.dui
     local ck = d.L.checked == "custom" and d.L.checkedColor or { Style.Accent() }
-    d.check:SetColorTexture(ck[1], ck[2], ck[3], 1)
+    DUI.Palette.Paint(d.check, "SetColorTexture", ck, 1)
     paintBorder(d)
 end
 
@@ -307,7 +307,7 @@ function Button:SetEquipState(inBags, worn)
     m:SetShown(on and true or false)
     if on then
         local c = worn and Style.INK.GOOD or Style.INK.WARN
-        m:SetVertexColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(m, "SetVertexColor", c, 1)
     end
 end
 

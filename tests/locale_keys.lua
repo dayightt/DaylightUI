@@ -172,6 +172,38 @@ function K.Walk(DUI, keys)
     local np = DUI:GetModule("Nameplates")
     local npSample = np and np.ns and np.ns.Sample
     for _, part in ipairs(npSample and npSample.PARTS or {}) do add(part.label, "page sample") end
+    -- The tooltip design preview (Rich/Design.lua) and looks sample (Rich/Sample.lua).
+    local tip = DUI:GetModule("Tooltip")
+    local richDesign = tip and tip.ns and tip.ns.RichDesign
+    for _, v in ipairs(richDesign and richDesign.VIEWS or {}) do add(v.label, "tooltip design") end
+    for _, h in ipairs(richDesign and richDesign.HINTS or {}) do add(h[1], "tooltip design"); add(h[2], "tooltip design") end
+    if richDesign and richDesign.KEYS_HINT then
+        add(richDesign.KEYS_HINT[1], "tooltip design"); add(richDesign.KEYS_HINT[2], "tooltip design")
+    end
+    local richLayout = tip and tip.ns and tip.ns.RichLayout
+    for _, list in pairs(richLayout and richLayout.PIECES or {}) do
+        for _, piece in ipairs(list) do add(piece.label, "tooltip layout") end
+    end
+    local richSample = tip and tip.ns and tip.ns.RichSample
+    for _, look in ipairs(richSample and richSample.LOOKS or {}) do
+        add(look.name, "tooltip sample"); add(look.line, "tooltip sample")
+    end
+    if richSample and richSample.ITEM then
+        add(richSample.ITEM.name, "tooltip sample")
+        for _, s in ipairs(richSample.ITEM.stats or {}) do add(s[2], "tooltip sample") end
+        if richSample.ITEM.equip then add(richSample.ITEM.equip[2], "tooltip sample") end
+    end
+    -- Dungeons the client's map table doesn't know yet and transport stops
+    -- whose area has no client name show their own name, so those names need
+    -- translating too.
+    local skins = DUI:GetModule("Skins")
+    local pins = skins and skins.ns and skins.ns.MapPins
+    for _, e in ipairs(pins and pins.ENTRANCES or {}) do
+        if not e[2] then add(e[7], "map pins") end
+    end
+    for _, e in ipairs(pins and pins.TRAVEL or {}) do
+        add(e[6], "map pins")
+    end
     local P = DUI.InstallerPages
     for _, m in ipairs(P.MODULES) do add(m.label, "guide modules"); add(m.pitch, "guide modules") end
     for _, c in ipairs(P.CLASHES) do add(c.what, "guide clashes") end
@@ -187,6 +219,32 @@ function K.Walk(DUI, keys)
             end
         end
     end
+    for _, part in ipairs(P.PARTS or {}) do
+        local at = "guide " .. part.id
+        add(part.title, at)
+        for _, q in ipairs(part.questions) do
+            add(q.ask, at); add(q.what, at); add(q.short, at)
+            for _, v in pairs(q.labels or {}) do add(v, at) end
+            for _, v in pairs(q.subs or {}) do add(v, at) end
+            for _, p in ipairs(q.presets or {}) do add(p.label, at); add(p.sub, at) end
+            if q.bundle then
+                add(q.bundle.yes[1], at); add(q.bundle.yes[2], at); add(q.bundle.no[1], at); add(q.bundle.no[2], at)
+            end
+        end
+    end
+    for _, line in pairs(DUI.InstallerSteps.ROLE_LINES or {}) do add(line, "guide layout") end
+    local W = DUI.Welcome
+    for _, item in ipairs(W and W.NEWS or {}) do    
+        add(item.title, "welcome news"); add(item.text, "welcome news")
+    end
+    local Looks = DUI.InstallerLooks
+    for id, spec in pairs(Looks and Looks.KINDS or {}) do
+        local at = "guide looks " .. id
+        add(spec.title, at); add(spec.desc, at); add(spec.rail, at)
+    end
+    for _, look in ipairs(Looks and Looks.CROWD_LOOKS or {}) do
+        add(look.name, "guide looks crowd"); add(look.line, "guide looks crowd")
+    end  
     return keys
 end
 
@@ -225,7 +283,9 @@ function K.LoadLanguage(path, locale, clientLocale)
     local L = setmetatable({}, { __index = function(_, k) return k end })
     local chunk, err = loadfile(path)
     if not chunk then return nil, err end
-    local ok, e = pcall(chunk, "DaylightUI", { LOCALE = clientLocale or locale, L = L })
+    local client = clientLocale or locale
+    local DUI = { AddLanguage = function(which, fill) if which == client then fill(L) end end }
+    local ok, e = pcall(chunk, "DaylightUI", DUI)
     if not ok then return nil, e end
     local out = {}
     for k, v in pairs(L) do out[k] = v end

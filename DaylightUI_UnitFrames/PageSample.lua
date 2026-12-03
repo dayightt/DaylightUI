@@ -75,10 +75,16 @@ PageSample.PARTS = {
     -- grows down toward the grip and the health bar keeps its size. Its width
     -- is the frame's. A style's power line is under the frame, so it grows on its own
     -- (linkIf).
-    { label = "Power bar", at = at("power"), keys = { "%s.showPower", "%s.powerHeight", "%s.powerAt", "%s.powerWidth", "%s.powerSlant", "%s.ribbonGap", "%s.regenSweep", "%s.backPower", "%s.backPowerAlpha" },
+    { label = "Power bar", at = at("power"), keys = { "%s.showPower", "%s.powerHeight", "%s.powerAt", "%s.powerWidth", "%s.powerSlant", "%s.ribbonGap", "%s.regenSweep", "%s.regenTicks", "%s.backPower", "%s.backPowerAlpha" },
       size = { w = "%s.width", h = "%s.powerHeight", link = { h = "%s.height" } },
       linkIf = function(f) return not f.powerLine end },
-    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitRing", "%s.portraitDragon", "%s.portraitDragonColor", "%s.portraitScale" } },
+    -- A classic portrait on the frame is nudged off its place; set into the
+    -- frame (2.0) it stays at the frame's end, and on its own it moves in
+    -- unlock mode instead.
+    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitBox", "%s.portraitLook", "%s.portraitRing", "%s.portraitRingWidth",
+                                                       "%s.portraitDragon", "%s.portraitDragonColor", "%s.portraitScale", "%s.portraitX", "%s.portraitY" },
+      move = { home = true, x = "%s.portraitX", y = "%s.portraitY" },
+      moveIf = function(f) return f.portraitNudge == true end },
     { label = "Card picture", at = at("backdrop"), keys = { "%s.portrait", "%s.stripHeight" } },
     -- On the bar the name moves to a spot. In its tab, the tab slides along the
     -- frame's top (tabMove, UF.TabDots). On a name row it doesn't move.
@@ -90,16 +96,16 @@ PageSample.PARTS = {
       cardMove = { home = true, x = "%s.nameX", y = "%s.nameY" },
       moveIf = function(f) return f.nameOnBar == true or not (f.tab and f.tab:IsShown()) end,
       tabIf = function(f) return f.nameOnBar ~= true and f.tab ~= nil and f.tab:IsShown() and not f.nameRow end },
-    { label = "Health text", at = healthText, keys = { "%s.showPercent", "%s.healthText", "%sText.percent", "%s.healthTextX", "%s.healthTextY" },
+    { label = "Health text", at = healthText, keys = { "%s.showPercent", "%s.healthText", "%sText.percent", "%s.healthTextPos", "%s.healthTextX", "%s.healthTextY" },
       move = { home = true, x = "%s.healthTextX", y = "%s.healthTextY" } },
-    { label = "Large health number", at = bigNumber, keys = { "%s.bigNumber", "%sText.big", "%s.healthTextX", "%s.healthTextY" },
+    { label = "Large health number", at = bigNumber, keys = { "%s.bigNumber", "%sText.big", "%s.healthTextPos", "%s.healthTextX", "%s.healthTextY" },
       move = { home = true, x = "%s.healthTextX", y = "%s.healthTextY" } },
     { label = "Power text", at = at("powerText"), keys = { "%s.showPowerText", "%s.powerFormat", "%s.powerPercentSign", "%s.hideFullPower", "%sText.power", "%s.powerTextX", "%s.powerTextY" },
       move = { home = true, x = "%s.powerTextX", y = "%s.powerTextY" } },
     { label = "Raid marker", at = at("marker"), keys = { "%s.showMarker", "%s.markerSize", "%s.markerPos" },
       move = { spot = "%s.markerPos", x = "%s.markerX", y = "%s.markerY" }, size = { s = "%s.markerSize" } },
-    { label = "Elite crest", at = at("crest"), keys = { "%s.showClassification" } },
-    { label = "Level", at = status("level"), keys = { "%s.showLevel", "%s.levelPos" },
+    { label = "Elite crest", at = at("crest"), keys = { "%s.showClassification", "%s.crestCircle", "%s.eliteOutline" } },
+    { label = "Level", at = status("level"), keys = { "%s.showLevel", "%s.levelPos", "%s.levelCircle" },
       move = { spot = "%s.levelPos", x = "%s.levelX", y = "%s.levelY" } },
     -- With the name or portrait. A party button's moves to a spot (UF.IconSpot).
     { label = "Leader crown", at = status("leader"), keys = { "%s.showLeader", "%s.leaderSize", "%s.leaderPos" },
@@ -389,7 +395,7 @@ local function addable(s, id, auras)
         return keys, values
     end
     function s.Add(choice)
-        local sub, what = string.match(tostring(choice), "^(%a+):(%a+)$")
+        local sub, what = string.match(tostring(choice), "^(%a+):(.+)$")
         if sub == "text" then
             local key = ns.Texts.Add(ns.Raid.PageFrame(id), what)
             if key then return "Extra text " .. indexOf(ns.TEXT_SLOTS, key) end
@@ -509,6 +515,8 @@ local function refreshSingle(s, width, maxH)
         up = math.max(up, tabUp(f) + top)
         down = math.max(down, bottom)
     end
+    -- The player's draw order, over what the layout set.
+    ns.Layers.ApplyTo(f, s.id)
     -- Its cast bar, when it sits on the frame (withCast): what it reaches past it.
     if s.castDraw then
         local cUp, cDown, cOut = s.castDraw(f, d)
@@ -540,6 +548,7 @@ local function newSingle(id, parent)
     zoomable(s)
     local f = CreateFrame("Button", nil, s.frame)
     UF.Build(f, specOf(id))
+    f.layerPreview = true  -- Layers finds its parts on the preview, not the live frame
     f:EnableMouse(false)   -- display only, the strip's hotspots take the clicks
     s.f = f
     -- The real pet frame's indicator is a different widget. This one is only
@@ -586,7 +595,8 @@ local function refreshParty(s, width, maxH)
     g:LayoutSamples(s.members, s.holder, cfg, text, w, h)
     g:FillSamples(s.members, #s.members, cfg)
     for _, b in ipairs(s.members) do b:SetAlpha(cfg.enabled == false and PageSample.OFF_ALPHA or 1) end
-    local fw, fh = ns.Group.Footprint(cfg, #s.members, g:PreviewRows(cfg), w, h)
+    local fw, fh = ns.Group.Footprint(cfg, #s.members, g:PreviewRows(cfg), w, h,
+        ns.Group.NestCut(cfg, g.opts.spec, s.holder))
     s.holder:SetSize(fw, fh)
     local out, up, down = reach(first)
     local gUp, gDown, gLeft, gRight = PageSample.GroupReach(cfg, first)
@@ -707,9 +717,32 @@ local function refreshRaid(s, width, maxH)
     g:LayoutSamples(s.members, s.holder, line, text, w, h)
     g:FillSamples(s.members, #s.members, cfg)
     for _, b in ipairs(s.members) do b:SetAlpha(d.raid.enabled == false and PageSample.OFF_ALPHA or 1) end
-    local fw, fh = ns.Group.Footprint(line, #s.members, true, w, h)
+    local fw, fh = ns.Group.Footprint(line, #s.members, true, w, h, ns.Group.NestCut(line, g.opts.spec, s.holder))
     s.holder:SetSize(fw, fh)
     local up, down, left, right = PageSample.GroupReach(cfg, first)
+    -- A pet beside the tile while that size shows pets (RaidPets.lua).
+    local RP, pet = ns.RaidPets, s.pet
+    local pcfg, ptext = RP.ConfigFrom(cfg), text
+    if pet and pcfg and RP.Shows(cfg) then
+        local pg = RP.group
+        local pw = 2 * Pixel.Snap(pet, pcfg.width / 2)
+        local ph = 2 * Pixel.Snap(pet, pcfg.height / 2)
+        pg:LayoutSamples({ pet }, s.holder, pcfg, ptext, pw, ph)
+        pg:FillSamples({ pet }, 1, pcfg)
+        pet:SetAlpha(d.raid.enabled == false and PageSample.OFF_ALPHA or 1)
+        local gap = tonumber(cfg.groupSpacing) or 4
+        pet:ClearAllPoints()
+        if RP.At(cfg) == "left" then
+            pet:SetPoint("TOPRIGHT", first, "TOPLEFT", -gap, 0)
+            left = math.max(left, gap + pw)
+        else
+            pet:SetPoint("TOPLEFT", first, "TOPRIGHT", gap, 0)
+            right = math.max(right, gap + pw)
+        end
+        down = math.max(down, ph - h)
+    elseif pet then
+        RP.group:FillSamples({ pet }, 0, pcfg)
+    end
     return fit(s.frame, s.holder, fw, fh, left, false, up, down, width, maxH, right, s.Zoom())
 end
 
@@ -724,6 +757,10 @@ local function newRaid(parent, size)
         b:EnableMouse(false)   -- display only, the strip's hotspots take the clicks
         s.members[i] = b
     end
+    s.pet = ns.RaidPets.group:NewSampleButton(s.holder, 1)
+    s.pet.fullSample = true
+    s.pet:EnableMouse(false)
+    s.pet:Hide()
     function s.Refresh(width, maxH) return refreshRaid(s, width, maxH) end
     addable(s, "raid", true)
     -- A size that follows 10 can't be changed here, so there's nothing to drag or add.
@@ -816,14 +853,14 @@ end
 PageSample.CAST_KINDS = { "player", "target", "focus", "party" }
 PageSample.CAST_LABELS = { player = "Your cast bar", target = "Target cast bar", focus = "Focus cast bar", party = "Party cast bars" }
 -- The bar's own settings a click on it can open, by field.
-PageSample.CAST_FIELDS = { "at", "x", "y", "width", "height", "showIcon", "slant", "slantLeft", "slantUnder", "reverseFill",
+PageSample.CAST_FIELDS = { "at", "x", "y", "width", "height", "showIcon", "slant", "slantLeft", "slantUnder", "slantUnderLeft", "ownAngle", "lean", "reverseFill",
                            "strata", "spell.size", "time.size", "spell.show", "time.show", "media.bar", "media.font" }
 
 -- The layout CB.Layout wants for a bar standing on its own at its own size.
 local function castLayout(kind, c)
     local party = kind == "party"
     return { enabled = true, at = "free", x = 0, y = 0, width = c.width, height = c.height,
-             showIcon = party and true or c.showIcon, slant = c.slant, slantLeft = c.slantLeft, slantUnder = c.slantUnder,
+             showIcon = party and true or c.showIcon, slant = c.slant, slantLeft = c.slantLeft, slantUnder = c.slantUnder, slantUnderLeft = c.slantUnderLeft, ownAngle = c.ownAngle, lean = c.lean,
              reverseFill = c.reverseFill, fitFrame = false, spell = c.spell, time = c.time, shell = c.shell }
 end
 
@@ -891,7 +928,7 @@ end
 local function castSpot(kind, c)
     local at = ns.CastBar.At(kind, c)
     if kind == "party" then return "party", at end
-    if at == "free" or at == "personal" or at == "middle" then return "alone", at end
+    if at == "free" or at == "middle" then return "alone", at end
     if at == "power" then return "inside", at end
     return "near", at
 end
@@ -945,7 +982,7 @@ local function castOnFrame(s, f, d, kind)
         local lay = at == "power" and "below" or at
         layoutBar(bars.near, { enabled = true, at = lay, x = x, y = y, drop = 0, width = c.width,
                                fitFrame = hung or c.fitFrame, height = c.height, showIcon = c.showIcon,
-                               slant = slides or c.slant, slantLeft = c.slantLeft, slantUnder = not slides and c.slantUnder,
+                               slant = slides or c.slant, slantLeft = c.slantLeft, slantUnder = not slides and c.slantUnder, slantUnderLeft = not slides and c.slantUnderLeft, ownAngle = c.ownAngle, lean = c.lean,
                                spell = c.spell, time = c.time, reverseFill = c.reverseFill, strata = c.strata,
                                shell = c.shell })
         shown = bars.near

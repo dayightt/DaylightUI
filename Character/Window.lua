@@ -17,7 +17,7 @@ ns.Window = Window
 Window.NAME = "DaylightUICharacter"
 -- Header metrics, from Win.Header.
 Window.HEADER = DUI.Win.HEADER
-Window.W, Window.W_ICONS, Window.H = 960, 740, 540 + Window.HEADER
+Window.W, Window.W_ICONS, Window.H = 1000, 780, 580 + Window.HEADER
 Window.EDGE = DUI.Win.EDGE
 Window.TAB_MIN = 30
 Window.WHITE = "Interface\\Buttons\\WHITE8X8"
@@ -25,22 +25,25 @@ Window.WHITE = "Interface\\Buttons\\WHITE8X8"
 -- Pages in tab order, with the game's frame for each (its
 -- CharacterFrame.activeSubframe value). Pet has none: the game shows the pet as
 -- a side tab inside its Character page, so the game's window stays where it was.
-Window.PAGES = {
-    { id = "character", label = L["Character"], frame = "PaperDollFrame" },
-    { id = "pet", label = L["Pet"] },
-    { id = "reputation", label = L["Reputation"], frame = "ReputationFrame" },
-    { id = "skills", label = L["Skills"], frame = "SkillsFrame" },
-    { id = "pvp", label = L["PvP"], frame = "PVPRankFrame" },
-    { id = "currency", label = L["Currency"], frame = "TokenFrame" },
-    { id = "statistics", label = L["Statistics"], frame = "StatisticsFrame" },
-}
+DUI.WithLanguage(function()
+    Window.PAGES = {
+        { id = "character", label = L["Character"], frame = "PaperDollFrame" },
+        { id = "pet", label = L["Pet"] },
+        { id = "reputation", label = L["Reputation"], frame = "ReputationFrame" },
+        { id = "skills", label = L["Skills"], frame = "SkillsFrame" },
+        { id = "pvp", label = L["PvP"], frame = "PVPRankFrame" },
+        { id = "currency", label = L["Currency"], frame = "TokenFrame" },
+        { id = "statistics", label = L["Statistics"], frame = "StatisticsFrame" },
+    }
+end)
 
 Window.EVENTS = { "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "UPDATE_INVENTORY_DURABILITY", "UNIT_STATS",
     "UNIT_ATTACK_POWER", "UNIT_RANGED_ATTACK_POWER", "UNIT_ATTACK_SPEED", "UNIT_DAMAGE", "UNIT_RANGEDDAMAGE",
     "UNIT_RESISTANCES", "COMBAT_RATING_UPDATE", "PLAYER_LEVEL_UP", "KNOWN_TITLES_UPDATE", "UNIT_NAME_UPDATE", "EQUIPMENT_SETS_CHANGED",
     "CURSOR_CHANGED", "CURRENT_SPELL_CAST_CHANGED", "UNIT_MODEL_CHANGED", "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_ENABLED",
     "PLAYER_REGEN_DISABLED", "PLAYER_MOUNT_DISPLAY_CHANGED",   -- mounting changes movement speed
-    "UNIT_MAXHEALTH", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER", "UNIT_SPELL_HASTE", "SPELL_POWER_CHANGED" }
+    "UNIT_MAXHEALTH", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER", "UNIT_SPELL_HASTE", "SPELL_POWER_CHANGED",
+    "ENCHANT_SPELL_COMPLETED" }   -- the enchant flash
 
 -- id -> page definition.
 Window.pages = {}
@@ -49,7 +52,9 @@ function ns.Setting(key) return ns.module and ns.module.db and ns.module.db[key]
 
 function Window.Register(id, def) Window.pages[id] = def end
 function Window.HasPage(id) return Window.pages[id] ~= nil end
-function Window.Width() return ns.Setting("names") == false and Window.W_ICONS or Window.W end
+function Window.Width()
+    return (ns.Setting("names") == false and Window.W_ICONS or Window.W) + (Window.extra or 0)
+end
 
 function Window.PageInfo(id)
     for _, p in ipairs(Window.PAGES) do if p.id == id then return p end end
@@ -65,7 +70,7 @@ end
 
 local function sound(key)
     local id = SOUNDKIT and SOUNDKIT[key]
-    if id and type(PlaySound) == "function" then pcall(PlaySound, id) end
+    if id and type(PlaySound) == "function" then DUI.SafeCall(PlaySound, id) end
 end
 
 -- The dragged position, saved per profile in the module's `spot` (Window.spot,
@@ -126,6 +131,8 @@ end
 function Window.LayoutTabs()
     local f = ns.window
     local right = f.headerRight or f.close
+    local gap = DUI.Win.TAB_GAP
+    local used = 0
     for i = #f.tabs, 1, -1 do
         local b = f.tabs[i]
         local on = Window.TabShown(b.id)
@@ -133,15 +140,36 @@ function Window.LayoutTabs()
         if on then
             b.FitWidth(4, Window.TAB_MIN)
             b:ClearAllPoints()
-            b:SetPoint("RIGHT", right, "LEFT", -DUI.Win.TAB_GAP, 0)
+            b:SetPoint("RIGHT", right, "LEFT", -gap, 0)
             right = b
+            used = used + (b:GetWidth() or 0) + gap
         end
     end
     -- Keep the name and level line clear of the tabs.
     if right ~= (f.headerRight or f.close) then
-        f.title:SetPoint("RIGHT", right, "LEFT", -DUI.Win.TAB_GAP, 0)
-        f.sub:SetPoint("RIGHT", right, "LEFT", -DUI.Win.TAB_GAP, 0)
+        f.title:SetPoint("RIGHT", right, "LEFT", -gap, 0)
+        f.sub:SetPoint("RIGHT", right, "LEFT", -gap, 0)
     end
+    Window.FitHeader(used)
+end
+
+-- The name and level keep at least NAME_ROOM beside the tabs. More tabs than
+-- the window was drawn for (a pet, a longer translation, a page another addon
+-- adds) widen the window instead of squeezing your name down to one letter.
+-- The window holds the game's slot buttons, so its size only changes out of combat.
+Window.NAME_ROOM = 170
+Window.extra = 0
+function Window.FitHeader(used)
+    local f = ns.window
+    local need = Window.EDGE + Window.NAME_ROOM + used + 40 + (f.headerRoom or 0)
+    local base = ns.Setting("names") == false and Window.W_ICONS or Window.W
+    Window.wantExtra = math.max(0, math.ceil(need - base))
+    if Window.wantExtra == Window.extra then return end
+    DUI.AfterCombat(function()
+        if Window.wantExtra == Window.extra then return end
+        Window.extra = Window.wantExtra
+        Window.Apply()
+    end, "characterWidth")
 end
 
 -- Highlights the selected tab with its underline, in the color picked in options.
@@ -223,6 +251,8 @@ function Window.Open(id)
     local f = ns.window
     if not f then return end
     local opening = not Window.IsOpen()
+    -- An addon that made its pop-up after the slots were lent (a late load).
+    if opening and ns.Slots then ns.Slots.GuestsToUs() end
     Window.LayoutTabs()
     Window.ShowPage(id, opening)
     if opening then
@@ -328,6 +358,7 @@ function Window.OnEvent(_, event, ...)
     -- Fires on every cast, so only re-light the slots. No full refresh.
     if event == "CURRENT_SPELL_CAST_CHANGED" then
         if f.current == "character" and ns.Slots then ns.Slots.Holding() end
+        DUI.Pad.Refresh(f)   -- A's hint follows a spell starting or stopping its wait for an item
         return
     end
     if not Window.Wants(f.current, event) then return end

@@ -23,7 +23,8 @@ Sound.FILES = { open = DIR .. "open.ogg", close = DIR .. "close.ogg", toggle = D
                 quest = DIR .. "quest3.ogg", apply = DIR .. "apply.ogg", done = DIR .. "done.ogg",
                 campfire = DIR .. "campfire.ogg", flare = DIR .. "flare.ogg", -- QoL Campfire.lua: the crackle loop and the flare
                 splash = DIR .. "splash.ogg", -- QoL Fishing.lua: a fish bites
-                spend = DIR .. "spend.ogg", refund = DIR .. "refund.ogg", gone = DIR .. "gone.ogg" }
+                spend = DIR .. "spend.ogg", refund = DIR .. "refund.ogg", gone = DIR .. "gone.ogg",
+                dismiss = DIR .. "toggle.ogg" } -- a dropdown closed without a pick
 Sound.GAP = 0.1 -- min seconds between the same sound (a window and its game kit are heard once)
 
 -- Each sound's kind. One choice per kind (general.soundKinds.<kind>): "soft"
@@ -34,11 +35,12 @@ Sound.GAP = 0.1 -- min seconds between the same sound (a window and its game kit
 -- apply: something big went through (talents, a talent set). done: something
 -- small (a spell learned, a letter sent). gone: a W.Confirm went through.
 -- spend, refund: a talent point spent or taken back.
-Sound.KINDS = { open = "windows", close = "windows", click = "clicks", toggle = "toggles", snap = "snaps",
+Sound.KINDS = { open = "windows", close = "windows", click = "clicks", toggle = "toggles", dismiss = "toggles", snap = "snaps",
                 spend = "clicks", refund = "clicks", apply = "confirms", done = "confirms", gone = "confirms" }
 -- The game's kit for each of Daylight UI's under "game" (none for snap or confirms, which stay Daylight UI's or none).
 Sound.GAME_KIT = { open = "IG_CHARACTER_INFO_OPEN", close = "IG_CHARACTER_INFO_CLOSE",
                    click = "IG_MAINMENU_OPTION", toggle = "IG_MAINMENU_OPTION_CHECKBOX_ON",
+                   dismiss = "IG_MAINMENU_OPTION_CHECKBOX_OFF",
                    spend = "IG_MAINMENU_OPTION", refund = "IG_MAINMENU_OPTION" }
 
 -- Game sound files Daylight UI mutes, each with every kit that plays it. A muted file
@@ -102,6 +104,11 @@ Sound.GAME = {
     { file = 567464, ours = "close", kits = {   -- game menu close
         "IG_MAINMENU_CLOSE", 89, 683,
     } },
+    -- The Auction House's own frame stays open behind Daylight UI's window and
+    -- plays these. Files from the community listfile (auctionwindowopen.ogg,
+    -- auctionwindowclose.ogg); not yet checked against every kit that plays them.
+    { file = 567482, ours = "open", kits = { "AUCTION_WINDOW_OPEN" } },
+    { file = 567499, ours = "close", kits = { "AUCTION_WINDOW_CLOSE" } },
     { file = 567481, ours = "click", kits = {   -- game menu option
         "BEHAVIORAL_NOTIFICATION_TY", "IG_CHAT_EMOTE_BUTTON", "IG_MAINMENU_CONTINUE", "IG_MAINMENU_LOGOUT",
         "IG_MAINMENU_OPTION", "IG_MAINMENU_QUIT", "UI_72_BUILDINGS_CONTRIBUTE_POWER_MENU_CLICK",
@@ -144,6 +151,48 @@ function Sound.Mode(name)
     return "soft"
 end
 
+-- Sound sets other addons add (API.md "Sound sets"): a choice in each kind's
+-- menu beside Soft, saved as "<plugin>:<key>". A set stands in for Daylight UI's
+-- soft sounds (the game's stay muted, Sound.Mode reads it as "soft"); a sound it
+-- has no file for plays the soft one. { label, owner, sounds = { open = file... } }
+Sound.SETS = {}
+Sound.SET_ORDER = {}
+function Sound.AddSet(key, spec)
+    if not Sound.SETS[key] then Sound.SET_ORDER[#Sound.SET_ORDER + 1] = key end
+    Sound.SETS[key] = { label = spec.label, owner = spec.owner, sounds = spec.sounds or {} }
+end
+
+-- The picked set's file for one of Daylight UI's sounds, or nil.
+local function setFile(name)
+    local kind = Sound.KINDS[name]
+    local g = kind and DUI.DB and DUI.DB.General and DUI.DB.General()
+    local pick = g and type(g.soundKinds) == "table" and g.soundKinds[kind]
+    local set = pick and Sound.SETS[pick]
+    return set and set.sounds[name]
+end
+
+-- A sound shared media holds (a path or a kit number), or nil. Fetch errors on
+-- a name it doesn't have, which is an answer here, not a fault.
+local function sharedSound(name)
+    local lsm = DUI.Media and DUI.Media.Lib()
+    if not lsm then return nil end
+    local ok, path = pcall(lsm.Fetch, lsm, "sound", name, true)
+    return ok and path or nil
+end
+
+-- A set's file: a path, a file id, or "lsm:<name>" from shared media. True when it played.
+local function playOwn(file)
+    if type(file) == "string" and string.sub(file, 1, 4) == "lsm:" then
+        file = sharedSound(string.sub(file, 5))
+        -- Shared media also lists the game's kits by number; a set plays files only.
+        if type(file) ~= "string" then return false end
+    end
+    if type(file) ~= "string" and type(file) ~= "number" then return false end
+    if type(PlaySoundFile) ~= "function" then return false end
+    DUI.SafeCall(PlaySoundFile, file, "SFX")
+    return true
+end
+
 -- The same sound plays at most once per GAP, whoever played it first.
 local function fresh(name)
     local now = GetTime()
@@ -154,24 +203,28 @@ end
 
 -- gameKit: the SOUNDKIT name the game's own window plays here, for a window
 -- that takes the place of one of the game's (the bags). With soft sounds off
--- the game's window never opens, so this one plays its sound instead.
+-- the game's window never opens, so this one plays its sound instead. false:
+-- the game's window makes no sound of its own here (the bank), so none plays.
 function Sound.Play(name, gameKit)
     local file = Sound.FILES[name]
     if not file then return end
     local mode = Sound.Mode(name)
     if mode == "none" then return end
     if mode == "game" then
+        if gameKit == false then return end
         -- Daylight UI's windows and buttons play the game's matching kit, but only while the
         -- master switch is on, unless the window stands in for one of the game's.
         local kit = (gameKit or Sound.On()) and type(SOUNDKIT) == "table"
             and SOUNDKIT[gameKit or Sound.GAME_KIT[name]]
         if type(kit) == "number" and type(PlaySound) == "function" and fresh(name) then
-            pcall(PlaySound, kit)
+            DUI.SafeCall(PlaySound, kit)
         end
         return
     end
     if type(PlaySoundFile) ~= "function" or not fresh(name) then return end
-    pcall(PlaySoundFile, file, "SFX")
+    local own = setFile(name)
+    if own and playOwn(own) then return end
+    DUI.SafeCall(PlaySoundFile, file, "SFX")
 end
 
 -- The game's own sound for a moment its window had that Daylight UI's took over (a
@@ -186,7 +239,7 @@ function Sound.Kit(name, kind)
         local g = DUI.DB and DUI.DB.General and DUI.DB.General()
         if g and type(g.soundKinds) == "table" and g.soundKinds[kind] == "none" then return end
     end
-    if fresh("kit:" .. name) then pcall(PlaySound, kit) end
+    if fresh("kit:" .. name) then DUI.SafeCall(PlaySound, kit) end
 end
 
 -- Plays one of Daylight UI's sounds on repeat. Each copy fades in and out so a copy every
@@ -198,7 +251,7 @@ function Sound.Loop(name, every)
     local loop = { handles = {} }
     local function again()
         if loop.stopped or Sound.Mode(name) ~= "soft" then return end -- stopped, or sounds turned off
-        local ok, _, handle = pcall(PlaySoundFile, file, "SFX")
+        local ok, _, handle = DUI.SafeReturn(PlaySoundFile, file, "SFX")
         if ok and handle then
             local h = loop.handles
             h[#h + 1] = handle
@@ -267,7 +320,9 @@ function Sound.AlertChoices()
     end
     local Media = DUI.Media
     if Media then
-        local names, keys = Media.List("sound")
+        -- The library always lists its own silent "None", which is the same as
+        -- the None at the top. Alone it made an empty-looking Shared media heading.
+        local names, keys = Media.List("sound", { None = true })
         if #keys > 0 then
             head("shared", "Shared media")
             for _, key in ipairs(keys) do add(key, names[key]) end
@@ -319,11 +374,7 @@ function Sound.Alert(key)
     if kind == "dui" then
         file = Sound.FILES[what]
     elseif kind == "lsm" then
-        local lsm = DUI.Media and DUI.Media.Lib()
-        if lsm then
-            local ok, path = pcall(lsm.Fetch, lsm, "sound", what, true)
-            file = ok and path or nil
-        end
+        file = sharedSound(what)
     end
     -- Shared media holds both file paths and kit numbers (1 is its silent entry).
     if type(file) == "number" then
@@ -344,7 +395,7 @@ function Sound.AlertSample(key, wait)
     local ask = sampleAsk
     C_Timer.After(wait or Sound.PICK_WAIT, function()
         if ask ~= sampleAsk then return end
-        if samplePlaying and type(StopSound) == "function" then pcall(StopSound, samplePlaying) end
+        if samplePlaying and type(StopSound) == "function" then DUI.SafeCall(StopSound, samplePlaying) end
         samplePlaying = Sound.Alert(key)
     end)
 end
@@ -359,7 +410,7 @@ function Sound.StopLoop(loop, fade)
     if type(loop) ~= "table" or loop.stopped then return end
     loop.stopped = true
     if type(StopSound) ~= "function" then return end
-    for _, h in ipairs(loop.handles) do pcall(StopSound, h, math.floor((fade or 0) * 1000)) end
+    for _, h in ipairs(loop.handles) do DUI.SafeCall(StopSound, h, math.floor((fade or 0) * 1000)) end
 end
 
 -- Mutes every replaced kit's files unless its kind is set to the game's own,
@@ -381,12 +432,12 @@ function Sound.ApplyMutes()
     for id, muted in pairs(want) do
         if muted then
             if not mutedNow[id] and type(MuteSoundFile) == "function" then
-                pcall(MuteSoundFile, id)
+                DUI.SafeCall(MuteSoundFile, id)
                 mutedNow[id] = true
             end
             saved[id] = true
         elseif mutedNow[id] or saved[id] or old then
-            if type(UnmuteSoundFile) == "function" then pcall(UnmuteSoundFile, id) end
+            if type(UnmuteSoundFile) == "function" then DUI.SafeCall(UnmuteSoundFile, id) end
             mutedNow[id] = nil
             saved[id] = nil
         end
@@ -394,7 +445,7 @@ function Sound.ApplyMutes()
     -- Lift Daylight UI's mutes on kits no longer replaced (an update dropped them).
     for id in pairs(saved) do
         if want[id] == nil then
-            if type(UnmuteSoundFile) == "function" then pcall(UnmuteSoundFile, id) end
+            if type(UnmuteSoundFile) == "function" then DUI.SafeCall(UnmuteSoundFile, id) end
             mutedNow[id] = nil
             saved[id] = nil
         end

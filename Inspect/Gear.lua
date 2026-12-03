@@ -14,13 +14,10 @@ local Style = DUI.Style
 local Page = {}
 ns.GearPage = Page
 
-Page.EDGE, Page.TOP, Page.ROW, Page.COL, Page.GAP = 16, 12, 46, 176, 8
+-- ROW and COL follow the slot icon size (Slots.ICON): a row is the icon plus room for a
+-- wrapped name, and a column leaves the words about 140 wide beside the icon.
+Page.EDGE, Page.TOP, Page.ROW, Page.COL, Page.GAP = 16, 12, 58, 200, 8
 Page.FOOT_Y = 14   -- item level line, up from the page's bottom
-
--- Slots that take a permanent enchant (enchanting, plus head, leg and shoulder
--- enchants); empty ones show "No enchant".
-ns.ENCHANTABLE = { Head = true, Shoulder = true, Back = true, Chest = true, Wrist = true, Hands = true,
-    Legs = true, Feet = true, MainHand = true, SecondaryHand = true, Ranged = true }
 
 local function C() return DUI.Char end
 
@@ -32,18 +29,14 @@ local function each(fn)
 end
 
 -- The game's item tooltip for the slot, with the Shift compare like the game.
-function Page.Tip(h)
+Page.Tip = DUI.Win.Parts.ItemTip(function(h)
     local unit = ns.Window.unit
     local e = h.entry
     if not (unit and e and e.id and not e.empty and GameTooltip) then return end
     GameTooltip:SetOwner(h, "ANCHOR_RIGHT")
     GameTooltip:SetInventoryItem(unit, e.id)
-    if type(IsModifiedClick) == "function" and IsModifiedClick("COMPAREITEMS")
-        and type(GameTooltip_ShowCompareItem) == "function" then
-        GameTooltip_ShowCompareItem(GameTooltip)
-    end
     GameTooltip:Show()
-end
+end)
 
 local function leave(h)
     h.ring:Hide()
@@ -57,7 +50,6 @@ function Page.Build(page)
         local side = list == C().Gear.RIGHT and "right" or "left"
         local h = Slots.Make(page, key, side, nil, page.slots)
         h:EnableMouse(true)
-        h.UpdateTooltip = Page.Tip   -- the game's tooltip re-asks on Shift
         h:SetScript("OnEnter", function(self)
             self.ring:SetShown(self.entry ~= nil and not self.entry.empty)
             Page.Tip(self)
@@ -125,7 +117,7 @@ end
 
 local function paint(h, key, e)
     local Slots = C().Slots
-    local missing = not e.empty and not e.enchant and ns.ENCHANTABLE[key] == true
+    local missing = ns.Setting("missingEnchants") == true and C().Gear.MissingEnchant(e)
     if missing then
         local copy = {}
         for k, v in pairs(e) do copy[k] = v end
@@ -133,11 +125,8 @@ local function paint(h, key, e)
         e = copy
     end
     Slots.Paint(h, e, { itemLevel = true })
-    if missing then
-        Style.InkText(h.enchant, "WARN")
-    else
-        h.enchant:SetTextColor(Slots.ENCHANT[1], Slots.ENCHANT[2], Slots.ENCHANT[3])
-    end
+    -- Someone else's missing enchant is worth a look before a group, so amber.
+    if missing then Style.InkText(h.enchant, "WARN") end
 end
 
 function Page.Fill(page)

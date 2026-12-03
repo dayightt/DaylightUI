@@ -6,7 +6,8 @@
 -- account), else the game's own path lengths (FlightPaths.lua) added up over
 -- the stops the flight master's map says the flight makes. A route neither
 -- covers is timed on the way and learned on landing.
--- The destination comes from a post-hook on the global TakeTaxiNode.
+-- The destination comes from a post-hook on the global TakeTaxiNode, or for a
+-- flight started by talking to the flight master, from Flight.TALKED.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -18,6 +19,7 @@ local Flight = {
     NAME = 22,          -- the destination's size: display text, like the level-up's
     LINE = 3,           -- the route line's thickness
     DOT = 7,            -- a stop on the line
+    STOP_HIT = 16,      -- the room around a stop's dot that names it on hover
     SPARK = 26,         -- the light at the front of the fill
     HEIGHT = 74,        -- from the top of "Flying to" to under the time
     PAD_X = 18,         -- room inside the box at the sides
@@ -33,8 +35,10 @@ local Flight = {
     TICK = 0.1,         -- seconds between updates while flying
     START_WAIT = 10,    -- seconds after picking a flight point to wait for take-off
     MIN_LEARN = 5,      -- a shorter "flight" is a hiccup, not a route: not learned
+    TRUST = 0.25,       -- a learned time this far (a share) from the game's path length is wrong
     RESUME_MAX = 3600,  -- a saved flight older than this is stale (after a /reload)
     SOON = 10,          -- seconds left under which the time turns amber
+    LEAVE_INSET = 5,    -- the land-early button's room from the box's top right corner
     GLOW = DUI.MEDIA .. "char-glow.png",
     CIRCLE = DUI.MEDIA .. "shape-circle.png",
     MOVER = "qol.flight",
@@ -43,7 +47,19 @@ local Flight = {
     GRADIENT = "TIMER_FLIGHT",
     TEST_PART = "flight",
     -- The test-mode sample.
-    SAMPLE = { name = L["Stormwind"], from = L["Ironforge"], total = 102, elapsed = 41, stops = { 0.55 } },
+    SAMPLE = { name = L["Stormwind"], from = L["Ironforge"], total = 102, elapsed = 41, stops = { 0.55 },
+               names = { L["Thelsamar"] } },
+    -- Flights a flight master starts from his words instead of his map, so the
+    -- game never calls TakeTaxiNode: the druids' flights out of Nighthaven.
+    -- By the map you leave from, then your faction: the two flight points'
+    -- node ids (as in FlightPaths.lua) and their names.
+    TALKED = {
+        [1450] = {   -- Moonglade
+            Horde = { from = 63, to = 22, fromName = L["Nighthaven, Moonglade"], name = L["Thunder Bluff, Mulgore"] },
+            Alliance = { from = 62, to = 27, fromName = L["Nighthaven, Moonglade"],
+                         name = L["Rut'theran Village, Teldrassil"] },
+        },
+    },
 }
 ns.Flight = Flight
 ns.features[#ns.features + 1] = Flight
@@ -129,7 +145,7 @@ function Flight.Hops(slot)
         local a = nodes[TaxiGetNodeSlot(slot, i, true)]
         local b = nodes[TaxiGetNodeSlot(slot, i, false)]
         if not (a and a.id and b and b.id) then return nil end
-        hops[i] = { a.id, b.id }
+        hops[i] = { a.id, b.id, b.name }
     end
     return hops
 end
@@ -150,6 +166,24 @@ function Flight.Guess(from, to, hops)
     if total <= 0 then return nil end
     for i = 1, #at do at[i] = at[i] / total end
     return total, at
+end
+
+-- Each stop's name along the way, in order (the last hop's end is the
+-- destination, not a stop).
+local function stopNames(hops)
+    if not hops then return nil end
+    local names = {}
+    for i = 1, #hops - 1 do names[i] = hops[i][3] or false end
+    return names
+end
+
+-- The first stop still ahead at p (0..1): its place and its number, or nil
+-- when none is left.
+local function nextStop(p, stops)
+    if not stops then return nil end
+    for i, at in ipairs(stops) do
+        if at > p + 0.005 then return at, i end
+    end
 end
 
 -- ---------------------------------------------------------------------
@@ -195,16 +229,12 @@ local function paint()
     Style.PaintAccentText(f.label, Style.Upper(L["Flying to"]))
 end
 
--- Its border: the Daylight UI one, the accent or the player's own color.
+-- Where the box's border, shadow and background come from (Style.LookOf).
+local LOOK = { "QoL", "flightFrame" }
+
+-- Its border at rest: the shell paints its look's Border color itself.
 local function paintBorder(s)
-    local mode, c = db("flightBorderColor"), db("flightBorderCustom")
-    if mode == "accent" then
-        Style.LightShell(s)
-    elseif mode == "custom" and type(c) == "table" then
-        Style.SetShellColors(s, { c[1], c[2], c[3] })
-    else
-        Style.SetShellColors(s, nil)
-    end
+    Style.SetShellColors(s, nil)
 end
 
 -- Lays the banner out from its settings: what shows, the sizes, the width,
@@ -257,10 +287,9 @@ local function layout()
 
     holder:SetSize(w, y)
     f:SetSize(w, y)
-    local back, border = on("flightBack"), on("flightBorder")
-    f.box.shell = Style.Shell(f.box, { noBackground = not back, noBorder = not border, noBevel = not back,
-        shadowAlpha = (not back and not border) and 0 or nil,
-        bgAlpha = Style.BackAlpha(db("flightAlphaOwn"), db("flightAlpha")) })
+    local back, border = on("flightBack"), Style.LookOf(LOOK).borderAlpha ~= 0
+    f.box.shell = Style.Shell(f.box, { look = LOOK, noBackground = not back, noBevel = not back,
+        shadowAlpha = (not back and not border) and 0 or nil })
     paintBorder(f.box.shell)
     f.box.topLine:SetShown(on("flightAccentLine"))
 end
@@ -318,6 +347,16 @@ local function build()
     Style.InkText(f.from, "LABEL")
     f.time = Style.Text(over, Style.SIZE.head, "RIGHT", Flight.FONT)
     f.time.tone = nil
+
+    -- Land at the next stop: the game's own early landing, the one its
+    -- leave-vehicle button asks for in flight, with the game's own words.
+    f.leave = DUI.Widgets.IconButton(f.box, "ui-leave.png", Flight.LeaveTip,
+        function() Flight.LandEarly() end)
+    f.leave:SetFrameLevel(f:GetFrameLevel() + 10)
+    f.leave:SetPoint("TOPRIGHT", f.box, "TOPRIGHT", -Flight.LEAVE_INSET, -Flight.LEAVE_INSET)
+    f.leave.vis = 0
+    f.leave:SetAlpha(0)
+    f.leave:Hide()
     layout()
     paint()
     DUI.Movers.Register(holder, Flight.MOVER, "Flight timer", { "TOP", nil, "TOP", 0, -88 },
@@ -337,27 +376,68 @@ local function tone(fs, role)
     Style.InkText(fs, role)
 end
 
--- A dot for each stop between, lit once you're past it.
-local function placeStops(stops, p)
+-- Pointing at a stop's dot names it above the dot, and the dot swells a little.
+-- The hover area is a bit bigger than the dot, which is only a few pixels.
+local function stopHover(d)
+    local hit = CreateFrame("Frame", nil, holder.f.over)
+    hit:SetSize(Flight.STOP_HIT, Flight.STOP_HIT)
+    hit:SetPoint("CENTER", d, "CENTER", 0, 0)
+    hit:EnableMouse(true)
+    -- Only the hover: a click still reaches the world, to turn the camera.
+    if hit.SetMouseClickEnabled then hit:SetMouseClickEnabled(false) end
+    d.size = Flight.DOT - 1
+    local function grow(big)
+        Motion.Tween(d, d.size, big and Flight.DOT + 2 or Flight.DOT - 1, Motion.FAST, function(v)
+            d.size = v
+            d:SetSize(v, v)
+        end)
+    end
+    hit:SetScript("OnEnter", function(self)
+        if type(d.stopName) ~= "string" or d.stopName == "" then return end
+        grow(true)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        DUI.Tips.Clear()
+        DUI.Tips.Title(d.stopName)
+        DUI.Tips.Flush()
+        GameTooltip:Show()
+    end)
+    hit:SetScript("OnLeave", function(self)
+        grow(false)
+        if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    d.hit = hit
+end
+
+-- A dot for each stop between, lit once you're past it, named on hover.
+local function placeStops(stops, p, names)
     local f = holder.f
     stops = stops or {}
     for i = 1, math.max(#stops, #f.stops) do
         local at = stops[i]
         local d = f.stops[i]
         if at then
-            if not d then d = dot(f.over, Flight.DOT - 1); f.stops[i] = d end
+            if not d then
+                d = dot(f.over, Flight.DOT - 1)
+                f.stops[i] = d
+                stopHover(d)
+            end
             d:ClearAllPoints()
             -- The fixed width, not GetWidth: the line may not be laid out yet on its first show.
             d:SetPoint("CENTER", f.bar, "LEFT", at * width(), 0)
             d:Show()
+            local name = names and names[i]
+            d.stopName = type(name) == "string" and Flight.ShortName(name) or nil
+            d.hit:SetShown(d.stopName ~= nil)
         elseif d then
             d:Hide()
+            d.hit:Hide()
         end
     end
     local lr, lg, lb = Style.SplashAt(0.85)
     local dim = Style.INK.LABEL
     local function light(t, passed)
-        if passed then t:SetVertexColor(lr, lg, lb, 1) else t:SetVertexColor(dim[1], dim[2], dim[3], 0.9) end
+        if passed then t:SetVertexColor(lr, lg, lb, 1) else DUI.Palette.Paint(t, "SetVertexColor", dim, 0.9) end
     end
     light(f.start, true)
     for i, at in ipairs(stops) do light(f.stops[i], p >= at) end
@@ -375,15 +455,29 @@ local function setFront(p)
     f.head:SetPoint("CENTER", f.bar, "LEFT", x, 0)
 end
 
+-- The land-early button eases in while there's a stop ahead to land at, and
+-- out once asked (or past the last stop).
+local function showLeave(want)
+    local b = holder.f.leave
+    if b.want == want then return end
+    b.want = want
+    if want then b:Show() end
+    Motion.Tween("qol:flightLeave", b.vis, want and 1 or 0, Motion.FAST, function(v)
+        b.vis = v
+        b:SetAlpha(v)
+    end, function() if not want then b:Hide() end end)
+end
+
 -- What the banner shows: where to, from where, how far along, the time.
-local function show(name, from, elapsed, total, stops)
+-- landAt: asked to land early, at that stop's place along the line.
+local function show(name, from, elapsed, total, stops, landAt, canLeave, names)
     local f = holder.f
     setText(f.name, Flight.ShortName(name))
     setText(f.from, Flight.ShortName(from))
     local p
     if total and total > 0 then
         p = math.min(1, elapsed / total)
-        local left = total - elapsed
+        local left = (landAt or 1) * total - elapsed
         setText(f.time, left > 0 and Flight.FormatTime(left) or L["Almost there"])
         tone(f.time, (left > 0 and left < Flight.SOON) and "WARN" or "pop")
         f.spark:SetShown(holder.lineOn == true)
@@ -398,7 +492,9 @@ local function show(name, from, elapsed, total, stops)
     end
     f.bar:SetMinMaxValues(0, 1)
     setFront(p)
-    placeStops((holder.lineOn and on("flightStops")) and stops or nil, p)
+    placeStops((holder.lineOn and on("flightStops")) and stops or nil, p, names)
+    -- A direct flight has no stop to land at; without the map's stops it may.
+    showLeave(canLeave == true and (stops == nil or nextStop(p, stops) ~= nil))
 end
 
 -- The glide: alpha and a short drop from above, from wherever it is.
@@ -434,10 +530,11 @@ function Flight.Update()
     end
     build()
     if flight then
-        show(flight.name, flight.from, GetTime() - flight.start, flight.total, flight.stops)
+        show(flight.name, flight.from, GetTime() - flight.start, flight.total, flight.stops,
+            flight.landAt, not flight.early, flight.names)
     elseif sampleWanted() then
         local s = Flight.SAMPLE
-        show(s.name, s.from, s.elapsed, s.total, s.stops)
+        show(s.name, s.from, s.elapsed, s.total, s.stops, nil, true, s.names)
     else
         glide(false)
         Flight.WelcomeSample(false)
@@ -614,13 +711,21 @@ end
 
 local function stopDriver() if driver then driver:Hide() end end
 
+-- Whether a flown time fits the game's own path length for the route. A
+-- whole flight lands within a few seconds of it, so one far off was cut
+-- short (or ran on) some way the timer didn't see.
+local function fits(t, guess)
+    if not guess then return true end
+    return math.abs(t - guess) <= guess * Flight.TRUST
+end
+
 local function land()
     local f = flight
     flight = nil
     saved(false)
     stopDriver()
     local took = GetTime() - f.start
-    if f.key and not f.early and took >= Flight.MIN_LEARN then
+    if f.key and not f.early and took >= Flight.MIN_LEARN and fits(took, f.guess) then
         Flight.Routes()[f.key] = math.floor(took + 0.5)
     end
     Flight.Update()
@@ -628,21 +733,26 @@ local function land()
 end
 
 -- Your own last flight of the route first; then the game's paths; then the
--- way back's flight, close enough to count down from.
+-- way back's flight, close enough to count down from. A learned time far
+-- from the path length (saved before it was checked on landing) gives way
+-- to the path length.
 local function knownTime(key, back, guess)
     local routes = Flight.Routes()
-    return (key and routes[key]) or guess or (back and routes[back]) or nil
+    local own = key and routes[key]
+    if type(own) == "number" and fits(own, guess) then return own end
+    return guess or (back and routes[back]) or nil
 end
 
 local function remember()
     saved({ key = flight.key, back = flight.back, name = flight.name, from = flight.from,
             guess = flight.guess, stops = flight.stops, early = flight.early or nil,
-            wall = time() - (GetTime() - flight.start) })
+            names = flight.names, landAt = flight.landAt, wall = time() - (GetTime() - flight.start) })
 end
 
 local function takeOff(p, start)
     flight = { key = p.key, back = p.back, name = p.name, from = p.from, guess = p.guess,
-               stops = p.stops, start = start or GetTime(), early = p.early }
+               stops = p.stops, names = p.names, landAt = p.landAt,
+               start = start or GetTime(), early = p.early }
     flight.total = knownTime(p.key, p.back, p.guess)
     pending = nil
     remember()
@@ -652,8 +762,16 @@ end
 function Flight.Tick()
     if flight then
         if not onTaxi() then land() return end
+        -- Still in the air past the time counted down from: the game's path
+        -- length takes over while it's longer, rather than "Almost there".
+        local took = GetTime() - flight.start
+        if not flight.early and flight.total and flight.guess and took > flight.total
+            and flight.guess > took then
+            flight.total = flight.guess
+        end
         if holder and holder:IsShown() then
-            show(flight.name, flight.from, GetTime() - flight.start, flight.total, flight.stops)
+            show(flight.name, flight.from, GetTime() - flight.start, flight.total, flight.stops,
+                flight.landAt, not flight.early, flight.names)
         end
     elseif pending then
         if onTaxi() then takeOff(pending)
@@ -724,10 +842,37 @@ function Flight.OnTake(slot)
         to = { name = TaxiNodeName(slot) }
     end
     if not (to and type(to.name) == "string" and to.name ~= "") then return end
-    local guess, stops = Flight.Guess(here, to, Flight.Hops(slot))
+    local hops = Flight.Hops(slot)
+    local guess, stops = Flight.Guess(here, to, hops)
     pending = { key = Flight.Key(here, to), back = Flight.Key(to, here), name = to.name,
-                from = here and here.name or nil, guess = guess, stops = stops, at = GetTime() }
+                from = here and here.name or nil, guess = guess, stops = stops,
+                names = stopNames(hops), at = GetTime() }
     startDriver()
+end
+
+-- The flight a flight master's words would start where you stand, or nil.
+function Flight.TalkedRoute()
+    local maps = C_Map
+    if type(maps) ~= "table" or type(maps.GetBestMapForUnit) ~= "function" then return nil end
+    local byFaction = Flight.TALKED[maps.GetBestMapForUnit("player")]
+    if not byFaction or type(UnitFactionGroup) ~= "function" then return nil end
+    return byFaction[UnitFactionGroup("player")]
+end
+
+-- The talk closing or control going away where a talked flight starts: watch
+-- for the taxi as after a pick on the map. The taxi flag can come a moment
+-- after either, and a stun or a closed talk with no flight is dropped after
+-- START_WAIT like an unused pick. A pick on the map is never overwritten.
+function Flight.OnTalked()
+    if not enabled() or flight or pending then return end
+    local r = Flight.TalkedRoute()
+    if not r then return end
+    local from, to = { id = r.from, name = r.fromName }, { id = r.to, name = r.name }
+    pending = { key = Flight.Key(from, to), back = Flight.Key(to, from), name = to.name,
+                from = from.name, guess = Flight.Guess(from, to), at = GetTime() }
+    startDriver()
+    -- Already in the air when the event came: take off now, not a tick later.
+    if onTaxi() then takeOff(pending) end
 end
 
 -- After a /reload (or a login) mid-flight: carry on from the saved take-off.
@@ -742,9 +887,52 @@ function Flight.Resume(login)
         return
     end
     takeOff({ key = s.key, back = s.back, name = s.name, from = s.from, guess = s.guess,
-              stops = type(s.stops) == "table" and s.stops or nil, early = s.early or login or nil },
+              stops = type(s.stops) == "table" and s.stops or nil,
+              names = type(s.names) == "table" and s.names or nil,
+              landAt = type(s.landAt) == "number" and s.landAt or nil,
+              early = s.early or login or nil },
             GetTime() - ago)
     startDriver()
+end
+
+-- Asked to land early (the banner's button or the game's own): that flight's
+-- time isn't the route's. The banner now heads for the next stop when the
+-- map said where it is: its name and the time left to it.
+function Flight.OnEarly()
+    if not flight or flight.early then return end
+    flight.early = true
+    if flight.total and flight.total > 0 then
+        local at, i = nextStop((GetTime() - flight.start) / flight.total, flight.stops)
+        if at then
+            flight.landAt = at
+            local name = flight.names and flight.names[i]
+            if type(name) == "string" and name ~= "" then flight.name = name end
+        end
+    end
+    remember()
+    Flight.Update()
+end
+
+-- The name of the stop an early landing would set you down at, or nil when
+-- the map didn't say (no stops known, no time to place them, none left).
+function Flight.NextStopName()
+    if not (flight and flight.total and flight.total > 0) then return nil end
+    local _, i = nextStop((GetTime() - flight.start) / flight.total, flight.stops)
+    local name = i and flight.names and flight.names[i]
+    if type(name) == "string" and name ~= "" then return Flight.ShortName(name) end
+end
+
+-- The land-early button's tooltip: where you'd get off, when that's known.
+function Flight.LeaveTip()
+    local name = Flight.NextStopName()
+    if name then return L["Get off at %s"]:format(name), false end
+    return TAXI_CANCEL or L["Exit flight"], TAXI_CANCEL_DESCRIPTION or L["You will land at the next flight point."]
+end
+
+-- The banner's button.
+function Flight.LandEarly()
+    if not (flight and onTaxi()) or flight.early then return end
+    if type(TaxiRequestEarlyLanding) == "function" then TaxiRequestEarlyLanding() end
 end
 
 -- ---------------------------------------------------------------------
@@ -760,9 +948,11 @@ function Flight.Enable(m)
         end
         -- Asking to land early: that flight's time isn't the route's.
         if type(TaxiRequestEarlyLanding) == "function" then
-            hooksecurefunc("TaxiRequestEarlyLanding", function() if flight then flight.early = true remember() end end)
+            hooksecurefunc("TaxiRequestEarlyLanding", function() Flight.OnEarly() end)
         end
         DUI.RegisterEvent("TAXIMAP_OPENED", function() if enabled() then Flight.ReadMap() end end)
+        DUI.RegisterEvent("GOSSIP_CLOSED", Flight.OnTalked)
+        DUI.RegisterEvent("PLAYER_CONTROL_LOST", Flight.OnTalked)
         DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, isLogin)
             -- Enable resumed it already, not knowing yet whether this is a login.
             if isLogin == true and flight and not flight.early then

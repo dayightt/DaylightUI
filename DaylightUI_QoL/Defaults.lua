@@ -74,7 +74,7 @@ function GlowGone.Enable()
             own()[name] = nil
             local v = ns.GiveBackCVar(name) or gameDefault(name)
             if v ~= nil and type(GetCVar) == "function" and GetCVar(name) ~= nil and tostring(GetCVar(name)) ~= v then
-                pcall(SetCVar, name, v)
+                DaylightUI.SafeCall(SetCVar, name, v)
             end
         end
         for _, name in ipairs(ns.GLOW_CVARS_FORGET) do
@@ -132,13 +132,12 @@ ns.DEFAULTS = {
     lootFeedFont = DaylightUI.Media.GENERAL, -- its own font, or General's (Media slot qol.loot.font)
     lootFeedNameColor = "quality", -- quality | white
     lootFeedBack = true,    -- the ribbon's background
-    lootFeedAlphaOwn = false, -- off: as solid as every window (General windowAlpha)
-    lootFeedAlpha = 0.85,
-    lootFeedBorder = true,
-    lootFeedSlant = true,   -- the ribbons' angled ends; off = straight
-    lootFeedSlantSide = "both", -- which ends are angled: both | left | right
-    lootFeedBorderColor = "normal", -- normal | quality | accent | custom
-    lootFeedBorderCustom = { DaylightUI.Style.ACCENT[1], DaylightUI.Style.ACCENT[2], DaylightUI.Style.ACCENT[3] },
+    lootFeedFrame = DaylightUI.Style.LookDefaults(), -- border, shadow and opacity, or General's
+    -- Each end of the ribbons on its own: angled or straight, and flipped
+    -- against the lean it has (parallel ends, leaning with the side the feed
+    -- lines up on). A core step split the old lootFeedSlant / lootFeedSlantSide.
+    lootFeedLeft = true, lootFeedRight = true, lootFeedFlipLeft = false, lootFeedFlipRight = false,
+    lootFeedAngle = 0.4, -- how far the angled ends lean: the cut's width as a share of the height
     lootFeedShine = true,   -- the light that runs across a new line
     flightTimer = true,     -- the destination and time left while on a flight path
     flightWelcome = true,   -- "Welcome to <place>" on landing
@@ -154,11 +153,7 @@ ns.DEFAULTS = {
     flightTimeSize = 15,    -- the time left (Style.SIZE.head)
     flightWelcomeSize = 30, -- the welcome's place name
     flightBack = true,
-    flightAlphaOwn = false, -- off: as solid as every window (General windowAlpha)
-    flightAlpha = 0.85,
-    flightBorder = true,
-    flightBorderColor = "normal", -- normal | accent | custom
-    flightBorderCustom = { DaylightUI.Style.ACCENT[1], DaylightUI.Style.ACCENT[2], DaylightUI.Style.ACCENT[3] },
+    flightFrame = DaylightUI.Style.LookDefaults(), -- border, shadow and opacity, or General's
     flightAccentLine = true, -- the accent line along the box's top
     fishClick = false,      -- a quick right-click on the world casts Fishing with a pole in hand (Fishing.lua)
     fishScene = true,       -- water along the bottom while the line is in, a splash on the catch (Fishing.lua)
@@ -168,10 +163,45 @@ ns.DEFAULTS = {
     sewingScene = true,     -- a spool, a tide of cloth and a growing seam while you tailor (Fishing.lua)
     levelUp = true,         -- the level-up animation, in place of the game's banner (LevelUp.lua)
     zoneTitle = true,       -- the zone title animation, in place of the game's zone text (ZoneTitle.lua)
+    zoneTitleSub = true,    -- the subzone under the name
+    zoneTitlePvP = true,    -- the PvP line (Contested Territory...)
+    zoneTitleSubAlone = true, -- a subzone change on its own shows its name, small
+    zoneTitleCaps = false,  -- the name in capitals
+    zoneTitleHold = 2.5,    -- seconds the whole title stays
+    zoneTitleColor = "accent", -- accent | zone (its PvP color) | white | custom
+    zoneTitleColorCustom = { DaylightUI.Style.ACCENT[1], DaylightUI.Style.ACCENT[2], DaylightUI.Style.ACCENT[3] },
+    zoneTitleLineColor = "name", -- name (follows it) | accent | zone | white | custom
+    zoneTitleLineColorCustom = { DaylightUI.Style.ACCENT[1], DaylightUI.Style.ACCENT[2], DaylightUI.Style.ACCENT[3] },
+    zoneTitleSubColor = "label", -- label (tan) | name | accent | white | custom
+    zoneTitleSubColorCustom = { DaylightUI.Style.INK.LABEL[1], DaylightUI.Style.INK.LABEL[2], DaylightUI.Style.INK.LABEL[3] },
+    zoneTitlePvPColor = "zone",  -- zone (its PvP color) | label | white | custom
+    zoneTitlePvPColorCustom = { DaylightUI.Style.INK.TEXT[1], DaylightUI.Style.INK.TEXT[2], DaylightUI.Style.INK.TEXT[3] },
+    zoneTitleFont = DaylightUI.Media.GENERAL, -- its own font, or General's (Media slot qol.zone.font)
+    zoneTitleNameSize = 26,
+    zoneTitleSubSize = 15,
+    zoneTitleShine = true,  -- a light runs across the name as it lands
+    zoneTitleHaze = false,  -- a soft haze behind the name
+    zoneTitleGem = false,   -- a small diamond in the middle of the line
     repBanner = true,       -- a reputation standing gone up shows at the top of the screen (RepBanner.lua)
     campfire = true,        -- sitting by a campfire warms the screen and hushes bars and unit frames (Campfire.lua)
     campfireAll = true,     -- the campfire fades every Daylight UI area (buffs, info panel, quests, chat...), not just bars and unit frames
     campfireRest = 10,      -- minutes after the flare before a new Welcoming Campfire fades the UI again (0 = every minute)
     campfireChat = true,    -- the campfire floats the chat: panel and tabs away, the lines stay (Chat.FloatWanted)
+    lastLight = true,       -- dying dims the screen to a warm pool of light, coming back opens it (LastLight.lua)
     sleepingBag = false,    -- resting in a sleeping bag shows the time until Well-Rested is full (Campfire.lua)
+    bgTimers = true,        -- battleground start countdown; Alterac Valley and Arathi Basin: each side's holdings and bases being taken (Battleground.lua)
+    bgStart = true,         -- the start countdown in place of the game's
+    bgBurst = true,         -- the last number bursts as it goes
+    bgCountSize = 64,       -- the countdown's big numbers
+    bgSides = true,         -- the Alliance and Horde halves
+    bgWin = true,           -- Arathi Basin: who wins first
+    bgChips = true,         -- a chip for each base being taken
+    bgChipSeconds = false,  -- the seconds left on each chip (the drain line alone by default)
+    bgScale = 1,            -- the halves and chips, times their unlock handle's size
+    bgTextSize = 12,        -- the halves and the win line (Style.SIZE.small)
+    bgChipTextSize = 10,    -- the chips' names and seconds (Style.SIZE.tiny)
+    bgSideWidth = 240,      -- both halves together
+    bgSideHeight = 24,
+    bgChipWidth = 46,
+    bgChipHeight = 32,
 }

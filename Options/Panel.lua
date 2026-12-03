@@ -386,6 +386,10 @@ local function build()
     frame:SetMovable(true)
     frame:SetClampedToScreen(true)
     frame:RegisterForDrag("LeftButton")
+    -- When the row the D-pad was on goes away (a setting that redraws its page),
+    -- it stays on this page instead of the window's top left, the page list,
+    -- whose first entry would show Home.
+    frame.padFallback = function() return Panel.FirstStop() end
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
     frame:SetScript("OnHide", function()
@@ -394,7 +398,7 @@ local function build()
     end)
     Style.Shell(frame, { bgAlpha = 0.97 })
     frame.bg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
-    frame.bg:SetColorTexture(C.window[1], C.window[2], C.window[3], 0.97)
+    DUI.Palette.Paint(frame.bg, "SetColorTexture", C.window, 0.97)
     topLine = frame:CreateTexture(nil, "ARTWORK")
     topLine:SetTexture(Style.GRADIENT_FILE)
     topLine:SetHeight(2)
@@ -522,9 +526,10 @@ end
 local function fillHeader(page)
     placeDonators(page.id == "home")
     local section = sectionOf(page)
-    header.title:SetText(T(page.label))
+    -- Another page's name lifts through the last one's.
+    DUI.Motion.Swap(header.title, T(page.label))
     local sectionLabel = section and section.label or ""
-    header.section:SetText(sectionLabel ~= page.label and T(sectionLabel) or "")
+    DUI.Motion.Swap(header.section, sectionLabel ~= page.label and T(sectionLabel) or "")
     W.TextColor(header.section, Theme.Section(page.section).color)
     header.desc:SetText(T(page.desc or ""))
 end
@@ -736,7 +741,7 @@ function Panel.FirstStop()
     -- Cards are laid out top left first, so take the first row in view.
     for _, card in ipairs(pf.cards or {}) do
         for _, row in ipairs(card.rows or {}) do
-            if row.padRow and row:IsVisible() then return row end
+            if row.padRow and not row.leaving and row:IsVisible() then return row end
         end
     end
     -- Custom pages (Home, Profiles list) use their top-left button.
@@ -750,7 +755,7 @@ function Panel.FirstStop()
         end
     end
     local function walk(f)
-        if f.padRow then return consider(f) end
+        if f.padRow then return not f.leaving and consider(f) or nil end
         if f:IsObjectType("Button") and f:IsEnabled() and f:IsMouseEnabled() then return consider(f) end
         for _, child in ipairs({ f:GetChildren() }) do walk(child) end
     end
@@ -769,7 +774,7 @@ function Panel.PadRows()
     if not pf or not pf:IsVisible() then return out end
     for _, card in ipairs(pf.cards or {}) do
         for _, row in ipairs(card.rows or {}) do
-            if row.padRow and row:IsVisible() then out[#out + 1] = row end
+            if row.padRow and not row.leaving and row:IsVisible() then out[#out + 1] = row end
         end
     end
     return out
@@ -1045,10 +1050,41 @@ end
 -- the rows. Clears a search that would hide them. A setting that's currently
 -- hidden (it depends on another) scrolls to its card instead.
 -- Returns the highlighted rows.
+-- The page of the same module holding one of these settings, when the one
+-- showing has none of them: a sample shared by every page of a module (the
+-- nameplates') points at settings on its other pages.
+local function pageHolding(keys)
+    local here = Options.GetPage(current)
+    if not (here and here.scope) then return nil end
+    local want = {}
+    for _, key in ipairs(keys) do want[key] = true end
+    for id, page in Options.Pages() do
+        if id ~= current and page.scope == here.scope and not (page.hidden and page.hidden()) then
+            for _, group in ipairs(page.groups or {}) do
+                for _, item in ipairs(group.items or {}) do
+                    if item.key and want[item.key] then return id end
+                end
+            end
+        end
+    end
+end
+
 function Panel.JumpTo(keys)
     local pf = pageFrames[current]
     if not pf then return {} end
     if query ~= "" then clearSearch() end
+    local found = false
+    for _, key in ipairs(keys) do
+        if pf.Find(key) then found = true break end
+    end
+    if not found then
+        local other = pageHolding(keys)
+        if other then
+            Panel.Show(other)
+            pf = pageFrames[current]
+            if not pf then return {} end
+        end
+    end
     local holder, many = nil, false
     for _, key in ipairs(keys) do
         local card = pf.Find(key)
@@ -1223,13 +1259,13 @@ end)
 -- Entry points: /dui, the addon compartment and the game's AddOns settings.
 -- ---------------------------------------------------------------------
 
-DUI.RegisterCommand("", Panel.Toggle, L["/dui - open options"])
+DUI.RegisterCommand("", Panel.Toggle, function() return L["/dui - open options"] end)
 
 function DaylightUI_OpenOptions() Panel.Toggle() end
 
 DUI.On("Login", function()
     if not (Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory) then return end
-    pcall(function()
+    DUI.SafeCall(function()
         local f = CreateFrame("Frame")
         local b = W.Button(f, L["Open DaylightUI options"], 28)
         b:SetWidth(220)

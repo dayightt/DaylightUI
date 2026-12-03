@@ -112,6 +112,9 @@ end
 -- What the categories were read for: level, level filter, listed activities. Any change
 -- re-reads them, and so does LFG_LIST_AVAILABILITY_UPDATE (Data.Forget).
 local cats, catsFor
+local byName   -- activity name -> the game's info table, for every available activity
+local byMap    -- instance map id -> the same table
+local legacy   -- instance name -> { low, high } from the older dungeon list; read once, it does not change while you play
 local function catsStamp()
     local e = Data.Entry()
     return Data.Level() .. "|" .. tostring(filterOff()) .. "|" .. table.concat(e and e.activityIDs or {}, ",")
@@ -119,7 +122,87 @@ end
 
 function Data.Forget()
     Data.activities = {}
+    byName, byMap = nil, nil   -- the older dungeon list (legacy) is kept
     cats, catsFor = nil, nil
+end
+
+-- The activity with this name (full or short, as the game words it in this language),
+-- whatever the player's level: how an outside list, like a map's dungeon entrances,
+-- finds the suggested levels. Read once, again after Data.Forget.
+local function readNames()
+    if not byName then
+        byName, byMap = {}, {}
+        for _, cat in ipairs(ask("GetAvailableCategories") or {}) do
+            for _, id in ipairs(ask("GetAvailableActivities", cat) or {}) do
+                local a = Data.Activity(id)
+                if a then
+                    for _, n in ipairs({ plain(a.fullName), plain(a.shortName) }) do
+                        if type(n) == "string" and n ~= "" and not byName[n] then byName[n] = a end
+                    end
+                    local m = plain(a.mapID)
+                    if type(m) == "number" and m > 0 and not byMap[m] then byMap[m] = a end
+                end
+            end
+        end
+    end
+end
+
+function Data.ActivityByName(name)
+    if type(name) ~= "string" or name == "" then return nil end
+    readNames()
+    return byName[name]
+end
+
+-- The activity for this instance map id, the same way.
+function Data.ActivityByMap(mapID)
+    if type(mapID) ~= "number" then return nil end
+    readNames()
+    return byMap[mapID]
+end
+
+-- The group finder has no raids on Forever, but the game's older dungeon list still
+-- knows every instance by id: GetLFGDungeonInfo returns name, type, subtype, then the
+-- levels (minimum, maximum, recommended, recommended range). Read once, by name. An id with no
+-- instance returns nothing, so 3000 is only a ceiling that keeps the scan finite, not a count.
+local function legacyLevels()
+    if legacy then return legacy end
+    legacy = {}
+    if type(GetLFGDungeonInfo) ~= "function" then return legacy end
+    for id = 1, 3000 do
+        local name, _, _, minLevel, maxLevel, _, minRec, maxRec = GetLFGDungeonInfo(id)
+        name, minLevel, maxLevel, minRec, maxRec = plain(name), plain(minLevel), plain(maxLevel), plain(minRec), plain(maxRec)
+        if type(name) == "string" and name ~= "" and not legacy[name] then
+            local lo, hi = minRec, maxRec
+            if not (type(lo) == "number" and type(hi) == "number" and lo > 0 and hi > 0) then lo, hi = minLevel, maxLevel end
+            if type(lo) == "number" and type(hi) == "number" and lo > 0 and hi > 0 then legacy[name] = { lo, hi } end
+        end
+    end
+    return legacy
+end
+
+-- The suggested levels of the instance with this name: { low, high }, from the group
+-- finder when it has the activity, else from the game's older dungeon list (raids). raid: the
+-- name may be inside the zone's, which a dungeon the group finder doesn't list must not match.
+function Data.LevelsByName(name, raid, mapID)
+    local a = Data.ActivityByMap(mapID)
+    if not a and (type(name) ~= "string" or name == "") then return nil end
+    a = a or Data.ActivityByName(name)
+    if a then
+        local lo, hi = a.minLevelSuggestion or 0, a.maxLevelSuggestion or 0
+        if lo == 0 and hi == 0 then return nil end
+        if lo == 0 then lo = hi elseif hi == 0 then hi = lo end
+        return { lo, hi }
+    end
+    local list = legacyLevels()
+    if list[name] then return list[name] end
+    if not raid then return nil end
+    -- The list says "Onyxia" where the zone is "Onyxia's Lair" (Guarida de Onyxia): the
+    -- longest listed name inside the zone's name.
+    local best, bestLen = nil, 3
+    for key, range in pairs(list) do
+        if #key > bestLen and name:find(key, 1, true) then best, bestLen = range, #key end
+    end
+    return best
 end
 
 -- Categories with something to do at the player's level: { id, name, auto }. Cached and
@@ -251,7 +334,7 @@ end
 function Data.SetRoles(roles)
     local R = type(C_LFGListRoles) == "table" and C_LFGListRoles or nil
     if not (R and R.SetRoles) then return false end
-    local ok, took = pcall(R.SetRoles, { tank = roles.tank == true, healer = roles.healer == true, dps = roles.dps == true })
+    local ok, took = DUI.SafeReturn(R.SetRoles, { tank = roles.tank == true, healer = roles.healer == true, dps = roles.dps == true })
     return ok and took == true
 end
 
@@ -291,25 +374,6 @@ function Data.PlaystyleWord(id)
     return DUI.L[({ "Learning", "Relaxed", "Competitive", "Carry Offered" })[id]]
 end
 
--- Voice chat (Enum.LFGEntryVoiceMode): what a listing says its group talks on. The words are the
--- game's own (VOICE_CHAT_MODE_*). nil when the client has no voice mode at all.
-Data.VOICE_WORD = {
-    [0] = function() return _G.VOICE_CHAT_MODE_NONE or DUI.L["None"] end,
-    [1] = function() return _G.VOICE_CHAT_MODE_LEGACY or DUI.L["Voice chat (Legacy)"] end,
-    [2] = function() return _G.VOICE_CHAT_MODE_DISCORD or DUI.L["Voice chat (Discord)"] end,
-    [3] = function() return _G.VOICE_CHAT_MODE_CUSTOM or DUI.L["Other"] end,
-}
-
-function Data.VoiceModes()
-    local e = type(Enum) == "table" and Enum.LFGEntryVoiceMode
-    if type(e) ~= "table" then return {} end
-    local out = {}
-    for _, v in ipairs({ e.None, e.Legacy, e.Discord, e.Custom }) do
-        if type(v) == "number" and Data.VOICE_WORD[v] then out[#out + 1] = v end
-    end
-    return out
-end
-
 -- Playstyle color by meaning: easygoing green, serious soft red, carry gold. Unknown
 -- ones get none.
 local STYLE_INK = { "GOOD", "GOOD", "DAMAGE", "MONEY" }
@@ -319,6 +383,20 @@ function Data.PlaystyleInk(id)
 end
 
 -- Search results
+
+-- A listing's size (the largest among its activities,
+-- LFGBrowseUtil_GetBestDisplayTypeForActivityIDs) and the names of its activities.
+local function named(out)
+    local size, names = 0, {}
+    for _, aid in ipairs(out.acts) do
+        local a = Data.Activity(aid)
+        if a and (a.maxNumPlayers or 0) > size then size = a.maxNumPlayers end
+        names[#names + 1] = Data.ActivityName(aid)
+    end
+    out.size = size
+    out.text = #names == 1 and names[1] or table.concat(names, ", ")
+    return out
+end
 
 -- One listing as the window shows it, or nil (gone, or its basics are secret).
 -- { id, acts (ids), text (activity), leader { name, class, level },
@@ -353,35 +431,97 @@ function Data.Result(id)
     out.leader = { name = lead.name or plain(r.leaderName), class = lead.class, level = lead.level, zone = lead.zone }
     local c = ask("GetSearchResultMemberCounts", id)
     out.counts = type(c) == "table" and c or {}
-    -- Largest group size among its activities (LFGBrowseUtil_GetBestDisplayTypeForActivityIDs).
-    local size, names = 0, {}
-    for _, aid in ipairs(acts) do
-        local a = Data.Activity(aid)
-        if a and (a.maxNumPlayers or 0) > size then size = a.maxNumPlayers end
-        names[#names + 1] = Data.ActivityName(aid)
-    end
-    out.size = size
-    out.text = #names == 1 and names[1] or table.concat(names, ", ")
-    return out
+    return named(out)
 end
 
--- How many of each role a group has and still wants: { have = {}, open = {} }. For
--- five-player dungeons these are the game's REMAINING counts; bigger groups just count.
+-- The player's own listing as a result, read from the listing itself. A search made
+-- right after listing can come back without it (the server hasn't caught up), and the
+-- player should never have to Refresh to see that they're listed. nil when not listed.
+function Data.Mine()
+    local e = Data.Entry()
+    if not e then return nil end
+    local acts = {}
+    for _, aid in ipairs(e.activityIDs) do
+        local v = plain(aid)
+        if type(v) == "number" then acts[#acts + 1] = v end
+    end
+    if #acts == 0 then return nil end
+    local style = plain(e.generalPlaystyle)
+    local out = { id = "mine", acts = acts, mine = true, note = plain(e.comment), newcomers = plain(e.newPlayerFriendly) == true,
+        style = Data.PlaystyleWord(style), styleInk = Data.PlaystyleInk(style), members = {}, counts = {} }
+    if type(out.note) ~= "string" or out.note == "" then out.note = nil end
+    if type(Data.listedAt) == "number" then out.age = math.max(0, GetTime() - Data.listedAt) end
+    -- The home group, the way the game lists it; alone, just the player.
+    local units = { "player" }
+    if Data.Grouped() then
+        local n = Data.GroupSize()
+        local raid = IsInRaid and IsInRaid() == true
+        for i = 1, raid and n or n - 1 do units[#units + 1] = (raid and "raid" or "party") .. i end
+    end
+    local seen = {}
+    for _, unit in ipairs(units) do
+        if unit == "player" or (plain(UnitExists(unit)) == true and plain(UnitIsUnit(unit, "player")) ~= true) then
+            local name = plain(DUI.UnitName(unit))
+            local _, class = UnitClass(unit)
+            local role = plain(UnitGroupRolesAssigned(unit))
+            local m = { name = name, class = plain(class), level = plain(UnitLevel(unit)), role = role,
+                leader = plain(UnitIsGroupLeader(unit)) == true }
+            if unit == "player" then
+                local zone = plain(GetRealZoneText())
+                m.zone = (type(zone) == "string" and zone ~= "") and zone or nil
+            end
+            out.members[#out.members + 1] = m
+            if type(role) == "string" then seen[role] = (seen[role] or 0) + 1 end
+        end
+    end
+    for _, role in ipairs(Data.ROLES) do out.counts[role] = seen[role] or 0 end
+    out.solo = #out.members <= 1
+    if out.solo then out.roles = Data.Roles() end
+    local lead = out.members[1]
+    for _, m in ipairs(out.members) do if m.leader then lead = m; break end end
+    out.leader = { name = lead.name, class = lead.class, level = lead.level, zone = lead.zone }
+    return named(out)
+end
+
+-- How many of each role a group has and still wants, plus how many more places are open
+-- to anyone: have, open, free. The wanted roles are the game's REMAINING counts.
 function Data.Places(r)
     local have, open = {}, {}
+    local wanted = 0
     for _, role in ipairs(Data.ROLES) do
         have[role] = plain(r.counts[role]) or 0
         open[role] = plain(r.counts[role .. "_REMAINING"]) or 0
+        wanted = wanted + open[role]
     end
-    return have, open
+    -- The game's remaining counts can be off for an activity (four tanks, five
+    -- healers and two damage still wanted by a five-player group of four). Its own
+    -- list draws only the activity's size, so the places never add up to more than
+    -- the room left. A five-player group's come from the usual shape. A bigger group's
+    -- have no shape to go by: its places stay open to anyone, as the game's list draws
+    -- them (an empty slot with no role), never trimmed in role order (all tanks).
+    local room = math.max(0, (r.size or 0) - #(r.members or {}))
+    if (r.size or 0) > 0 and wanted > room then
+        for _, role in ipairs(Data.ROLES) do
+            open[role] = r.size == 5 and math.max(0, Data.FIVE_SHAPE[role] - have[role]) or 0
+        end
+        local left = room
+        for _, role in ipairs(Data.ROLES) do
+            open[role] = math.min(open[role], left)
+            left = left - open[role]
+        end
+        wanted = room - left
+    end
+    local free = (r.size or 0) > 0 and math.max(0, room - wanted) or 0
+    return have, open, free
 end
+Data.FIVE_SHAPE = { TANK = 1, HEALER = 1, DAMAGER = 3 }
 
 -- Does the listing have an open slot for one of the player's roles (HasRemainingSlotsForLocalPlayerRole).
 local function slotFor(r, mine)
-    local _, open = Data.Places(r)
-    local t = open.TANK > 0 and mine.tank
-    local h = open.HEALER > 0 and mine.healer
-    local d = open.DAMAGER > 0 and mine.dps
+    local _, open, free = Data.Places(r)
+    local t = (open.TANK > 0 or free > 0) and mine.tank
+    local h = (open.HEALER > 0 or free > 0) and mine.healer
+    local d = (open.DAMAGER > 0 or free > 0) and mine.dps
     return (t or h or d) == true, t == true, h == true
 end
 

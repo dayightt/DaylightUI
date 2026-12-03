@@ -1,4 +1,5 @@
 local stub = require("stub")
+local LW = require("lfgworld")
 
 -- The game's NPC windows, as far as the skins touch them.
 local function window(name)
@@ -31,7 +32,11 @@ local function list(parent)
     local box = CreateFrame("Frame", nil, parent)
     box.rows = {}
     box.callbacks = {}
-    function box:ForEachFrame(fn) for _, r in ipairs(self.rows) do fn(r) end end
+    -- The game's ForEachFrame asks its view with no check (ScrollBox.lua:595),
+    -- so a list whose view isn't set up yet errors.
+    box.view = { ForEachFrame = function(_, fn) for _, r in ipairs(box.rows) do fn(r) end end }
+    function box:GetView() return self.view end
+    function box:ForEachFrame(fn) return self:GetView():ForEachFrame(fn) end
     function box:RegisterCallback(event, fn, owner)
         self.callbacks[event] = self.callbacks[event] or {}
         self.callbacks[event][owner] = fn
@@ -221,14 +226,14 @@ T.test("skins: a button keeps the Daylight font under the mouse, after it and wh
     local label = b:GetFontString()
     local file, size = label:GetFont()
     T.eq(file, Style.FONT, "dressed in the Daylight font")
-    local function same(why)
+    local function same(why, ink)
         local f, s = label:GetFont()
         T.eq(f, file, why); T.eq(s, size, why .. ", same size")
-        T.rgb(label.__textColor, W.BUTTON.text, why .. ", the button's ink")
+        T.rgb(label.__textColor, ink or W.BUTTON.text, why .. ", the button's ink")
     end
     stub.MouseEnter(b); same("under the mouse")
     stub.MouseLeave(b); same("after the mouse leaves")
-    b:Disable(); same("disabled")
+    b:Disable(); same("disabled", Style.INK.OFF)
     b:Enable(); same("enabled again")
     -- The player picks another font: the hover font follows it.
     DaylightUI:Set("general", "font", "fira")
@@ -516,6 +521,21 @@ T.test("skins: trade slots, money frames and the Trade/Cancel buttons", function
     T.eq(TradeFrameTradeButton:GetWidth(), TradeFrameCancelButton:GetWidth())
 end)
 
+-- The game's own trade layout (tests/tradeworld.lua): each side's item, enchant
+-- and money boxes are InsetFrameTemplates with marble art, named but not keyed,
+-- so the window walk never finds them as insets.
+T.test("skins: trade's marble boxes become the dark inset every skinned window has", function()
+    local TW, f = require("tradeworld"), nil
+    local S = login(function() f = TW.Install() end)
+    TW.Fill(f, { mine = { { name = "Linen Cloth" } } })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    for _, name in ipairs({ "TradePlayerItemsInset", "TradePlayerEnchantInset", "TradePlayerInputMoneyInset",
+                            "TradeRecipientItemsInset", "TradeRecipientEnchantInset", "TradeRecipientMoneyInset" }) do
+        T.eq(_G[name].Bg:GetAlpha(), 0, name .. ": the marble gone")
+        T.truthy(S.Kit.ShadeOf(_G[name]), name .. ": the dark inset instead")
+    end
+end)
+
 T.test("skins: trade shows the other side's accept in the good color, easing in", function()
     login()
     local h = TradeHighlightRecipient
@@ -678,6 +698,26 @@ T.test("skins: a window's pages are watched for being shown, a list's rows aren'
     T.eq(shown, 1, "a page turned is")
 end)
 
+-- The client locks some tables against addon code: reading a field errors
+-- "cannot be accessed while tainted", and canaccesstable says false. The guild
+-- window holds one, and the walk lists every field of a window it visits.
+T.test("skins: a window holding a table the client locks is walked without an error", function()
+    local f
+    login(function() f = window("TestLockedFrame") end)
+    local locked = setmetatable({}, {
+        __index = function() error("attempted to index a table that cannot be accessed while tainted", 2) end,
+    })
+    local had = _G.canaccesstable
+    _G.canaccesstable = function(t) return t ~= locked end
+    f.selectedClubInfo = locked
+    f.Inset.privileges = locked
+    local Kit = stub.skins.Kit
+    Kit.Window(f)
+    Kit.Auto(f)
+    _G.canaccesstable = had
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("skins: the template skins every standard part of a window, however deep", function()
     local f, p
     login(function() f, p = standardWindow("TestWindowFrame") end)
@@ -812,6 +852,80 @@ T.test("skins: no Daylight UI code runs inside a confirm box while the game open
     pop:Hide()
     T.falsy(Kit.quietPoller:IsShown(), "nothing runs once the box is gone")
     T.falsy(s2.down, "back to rest when the box closes")
+end)
+
+-- The game's macro window, as Blizzard_MacroUI.xml builds it.
+local function macroWindow()
+    local f = window("MacroFrame")
+    f.SelectedMacroButton = CreateFrame("CheckButton", "MacroFrameSelectedMacroButton", f)
+    f.SelectedMacroButton.Icon = f.SelectedMacroButton:CreateTexture()
+    f.MacroSelector = CreateFrame("Frame", nil, f)
+    local box = list(f.MacroSelector)
+    box.ScrollTarget = CreateFrame("Frame", nil, box)
+    f.MacroSelector.ScrollBox = box
+    for i = 1, 3 do
+        local b = CreateFrame("Button", nil, box.ScrollTarget)
+        b:SetSize(36, 36)
+        -- SelectorButtonTemplate: its icon is its normal texture.
+        b.Icon = b:CreateTexture()
+        function b:GetNormalTexture() return self.Icon end
+        b.Name = b:CreateFontString()
+        box.rows[i] = b
+    end
+    rows(unpack(box.rows))
+    local bar = CreateFrame("EventFrame", nil, f.MacroSelector)
+    bar.Track = CreateFrame("Frame", nil, bar)
+    bar.Track.Thumb = CreateFrame("Button", nil, bar.Track)
+    bar.Back, bar.Forward = CreateFrame("Button", nil, bar), CreateFrame("Button", nil, bar)
+    f.MacroSelector.ScrollBar = bar
+    local sf = CreateFrame("ScrollFrame", "MacroFrameScrollFrame", f)
+    CreateFrame("EditBox", "MacroFrameText", sf)
+    for _, name in ipairs({ "MacroEditButton", "MacroCancelButton", "MacroSaveButton",
+                            "MacroDeleteButton", "MacroNewButton", "MacroExitButton" }) do
+        local b = button(name, f)
+        b:GetFontString():SetText(name)
+    end
+    for i = 1, 2 do
+        -- PanelTopTabButtonTemplate
+        local tab = CreateFrame("Button", "MacroFrameTab" .. i, f)
+        tab:SetID(i)
+        tab.Left, tab.Middle, tab.Right = tab:CreateTexture(), tab:CreateTexture(), tab:CreateTexture()
+        tab.LeftActive, tab.MiddleActive, tab.RightActive = tab:CreateTexture(), tab:CreateTexture(), tab:CreateTexture()
+        tab.Text = tab:CreateFontString()
+        tab.Text:SetText(i == 1 and "General Macros" or "Character Macros")
+    end
+    return f
+end
+
+-- With the controller UI on, the macro window's footer (X binds a macro to the
+-- controller bars) refreshes at the end of each tab switch, right after the game
+-- enables and disables the New, Edit and Delete buttons, the macro slots and the
+-- tabs. Daylight UI code on any of those ran first and tainted the footer, and
+-- the game then refused SetPreferredGamepadInteractTarget, blamed on the skins.
+T.test("skins: no Daylight UI code runs inside the macro window while the game switches its tab", function()
+    local f
+    login(function() f = macroWindow() end)
+    stub.loadedAddOns.Blizzard_MacroUI = true
+    stub.FireEvent("ADDON_LOADED", "Blizzard_MacroUI")
+    stub.RunTimers()
+    f:Show()
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    local Kit = stub.skins.Kit
+    T.truthy(Kit.ShellOf(f), "our window")
+    T.truthy(Kit.ButtonOf(MacroNewButton), "our buttons")
+    T.truthy(Kit.TabOf(MacroFrameTab2), "our tabs")
+    local inside = stub.AddonScriptsInside(f, { "OnShow", "OnHide", "OnSizeChanged", "OnEnable", "OnDisable" })
+    T.eq(#inside, 0, "Daylight UI code inside the macro window: " .. table.concat(inside, ", "))
+
+    -- The quiet pieces still follow the game: a grayed-out button, the picked tab.
+    MacroDeleteButton:Disable()
+    Kit.quietPoller:GetScript("OnUpdate")(Kit.quietPoller, 0.016)
+    T.truthy(Kit.ButtonOf(MacroDeleteButton).off, "a disabled button shows as off")
+    f.selectedTab = 2
+    MacroFrameTab2:Disable()
+    Kit.quietPoller:GetScript("OnUpdate")(Kit.quietPoller, 0.016)
+    T.truthy(Kit.TabOf(MacroFrameTab2).picked or Kit.TabOf(MacroFrameTab2).on, "the character tab shows as picked")
 end)
 
 T.test("skins: the stack split box: our window, arrows and buttons, the amount in the accent", function()
@@ -1162,6 +1276,46 @@ T.test("skins: a list's rows are gone over once a frame however often it updates
     T.eq(calls, 1, "once, the frame after")
 end)
 
+T.test("skins: a list with no view yet is left until its rows come, with no error", function()
+    login()
+    local Kit = stub.skins.Kit
+    local box = list(UIParent)
+    box.rows[1] = CreateFrame("Frame", nil, box)
+    local view = box.view
+    box.view = nil
+    local calls = 0
+    Kit.EachRow(box, function() calls = calls + 1 end)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(calls, 0)
+    box.view = view
+    box:Update()
+    stub.RunTimers()
+    T.eq(calls, 1, "its rows done once the list fills")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The players' stack: a window's walk (Kit.Auto) reaches a list whose view
+-- isn't set yet, as the macro window's lists are right after /m.
+T.test("skins: a window walk past a list with no view yet makes no error", function()
+    login()
+    local Kit = stub.skins.Kit
+    local f = CreateFrame("Frame", nil, UIParent)
+    local box = list(f)
+    box.ScrollTarget = CreateFrame("Frame", nil, box)
+    box.rows[1] = button(nil, box.ScrollTarget)
+    local view = box.view
+    box.view = nil
+    Kit.Auto(f)
+    for _ = 1, 10 do stub.RunOnUpdate(Kit.walker, 1 / 60) end
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    box.view = view
+    box:Update()
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(Kit.ShellOf(box.rows[1]), "its rows styled once the list fills")
+end)
+
 T.test("skins: /dui skins profile toggles", function()
     login()
     DaylightUI.RunCommand("skins profile")
@@ -1484,37 +1638,19 @@ T.test("skins: the game's quest window keeps its dark text after the map lit the
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- A roll popup as the game's template makes it (GroupLootFrame.xml, forever).
+-- A roll popup as the game's template makes it (tests/rollworld.lua).
 local function rollPopup()
-    local roll = CreateFrame("Frame", "GroupLootFrame1", UIParent)
-    roll:SetSize(277, 67)
-    roll.Background = roll:CreateTexture(); roll.Background:SetTexture("gold frame")
+    require("rollworld").GameFrames()
+    local roll = _G.GroupLootFrame1
     roll.rollID = 7
-    roll.IconFrame = CreateFrame("Button", nil, roll)
-    roll.IconFrame:SetSize(34, 34)
-    roll.IconFrame.Icon = roll.IconFrame:CreateTexture()
-    roll.IconFrame.Border = roll.IconFrame:CreateTexture()
-    roll.Name = roll:CreateFontString()
-    roll.Timer = CreateFrame("StatusBar", nil, roll)
-    roll.Timer:SetMinMaxValues(0, 60000)
-    local box = CreateFrame("Frame", nil, roll)
-    roll.LootButtonContainer = box
-    for _, key in ipairs({ "NeedButton", "GreedButton", "PassButton", "TransmogButton" }) do
-        local b = CreateFrame("Button", nil, box)
-        b:SetSize(32, 32)
-        local art, glow = b:CreateTexture(), b:CreateTexture()
-        art:SetTexture("dice"); glow:SetTexture("dice glow")
-        function b:GetNormalTexture() return art end
-        function b:GetHighlightTexture() return glow end
-        box[key] = b
-    end
-    roll:Hide()
     return roll
 end
 
 T.test("skins: a loot roll popup gets our look: quality line and icon outline, the buttons in a row, our timer", function()
     local roll
     local S = login(function()
+        -- This skin dresses the game's popups only with Daylight UI's roll window off.
+        DaylightUIDB.modules.Skins = { rolls = { enabled = false } }
         roll = rollPopup()
         _G.GetLootRollItemInfo = function(id) if id == 7 then return "icon", "Sword", 1, 3, true end end
         _G.GetItemQualityColor = function(q) return 0, 0.44, 0.87 end
@@ -2185,6 +2321,79 @@ T.test("skins: the game menu's header title goes in the title row", function()
     T.eq(title.__font[1], DaylightUI.Style.FONT, "our font")
 end)
 
+-- The game menu takes its buttons from a pool (MainMenuFrameTemplates.lua),
+-- made the first time the menu needs them: on its OnShow, and again on its
+-- OnEvent (STORE_STATUS_CHANGED, TRIAL_STATUS_UPDATE) while it's open. The
+-- skin's pass waited out any fight, so a menu first opened in combat showed the
+-- game's plain red buttons, as did a button the pool made while it was open.
+local function pooledMenu()
+    local f = window("GameMenuFrame")
+    f.TitleContainer = nil
+    f.Header = CreateFrame("Frame", nil, f)
+    f.Header.Text = f.Header:CreateFontString()
+    local pool, want = {}, 3
+    function f:InitButtons()
+        for i = 1, want do
+            if not pool[i] then
+                pool[i] = button(nil, self)
+                pool[i]:SetSize(200, 36)
+            end
+            pool[i]:GetFontString():SetText("Button " .. i)
+            pool[i]:Show()
+        end
+    end
+    f:SetScript("OnShow", function(self) self:InitButtons() end)
+    f:SetScript("OnEvent", function(self) self:InitButtons() end)
+    f:Hide()
+    return pool, function(n) want = n end
+end
+
+T.test("skins: the game menu's buttons are dressed when it's first opened in a fight", function()
+    local pool
+    login(function() pool = pooledMenu() end)
+    local Kit = stub.skins.Kit
+    T.truthy(Kit.ShellOf(GameMenuFrame), "the menu itself is dressed at login")
+    stub.EnterCombat()
+    GameMenuFrame:Show()
+    stub.RunTimers()
+    T.eq(#pool, 3)
+    for i, b in ipairs(pool) do T.truthy(Kit.ButtonOf(b), "button " .. i .. " in the Daylight look, in the fight") end
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("skins: a game menu button the pool makes while the menu is open gets dressed", function()
+    local pool, setWant
+    login(function() pool, setWant = pooledMenu() end)
+    local Kit = stub.skins.Kit
+    GameMenuFrame:Show()
+    stub.RunTimers()
+    T.truthy(Kit.ButtonOf(pool[3]), "the first ones dressed")
+    setWant(4)
+    GameMenuFrame:GetScript("OnEvent")(GameMenuFrame, "STORE_STATUS_CHANGED")
+    stub.RunTimers()
+    T.truthy(Kit.ButtonOf(pool[4]), "the new one too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Any other window opened in a fight waits for it to end, then is dressed if
+-- it's still open, rather than staying plain until it's opened again.
+T.test("skins: a window opened in a fight is dressed once the fight ends", function()
+    login()
+    local Kit, f = stub.skins.Kit, TradeFrame
+    f:Hide()
+    stub.EnterCombat()
+    local b = button(nil, f)
+    b:SetSize(120, 22)
+    f:Show()
+    stub.RunTimers()
+    T.falsy(Kit.ButtonOf(b), "left alone in the fight")
+    stub.LeaveCombat()
+    stub.RunTimers()
+    T.truthy(Kit.ButtonOf(b), "dressed after it, still open")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The controller's focus glow on the game menu (FrameGlowMixin): its piece
 -- around the dialog header framed nothing once the header was gone, and the
 -- game set the glow's opacity and color only when the setting changed, so after
@@ -2586,7 +2795,7 @@ T.test("skins: unexplored areas show dimmed on the map, from the game's pieces l
     stub.RunTimers()
     T.eq(R.frame:IsShown(), true)
     T.eq(R.frame:GetParent(), f.ScrollContainer.Child, "over the map's canvas")
-    T.eq(R.frame:GetFrameLevel(), 2002, "at the game's exploration level")
+    T.eq(R.frame:GetFrameLevel(), 2001, "just under the game's exploration level")
     -- Every Durotar tile but the explored piece's one.
     local want = 0
     for _, piece in ipairs(stub.skins.MapRevealData[1411]) do
@@ -2615,6 +2824,69 @@ T.test("skins: unexplored areas show dimmed on the map, from the game's pieces l
     DaylightUI:Set("Skins", "mapReveal", false)
     stub.RunTimers()
     T.eq(R.frame:IsShown(), false)
+end)
+
+-- The game draws the explored pieces on its exploration pin (MapExplorationPinMixin,
+-- one frame at PIN_FRAME_LEVEL_MAP_EXPLORATION's startLevel, tiles on ARTWORK).
+-- Two frames at one level draw in no set order, tile by tile, so an explored
+-- piece's bright tiles and Daylight UI's dimmed ones overlapping it came out in a
+-- different mix on each open: sharp bright squares in the dimmed areas (seen in
+-- game in Duskwood, gone after a /reload). The dimmed tiles must sit under the
+-- game's, on every map and every open, and still over the map's own art.
+T.test("skins: unexplored areas always draw under the game's explored pieces, on every map and open", function()
+    local f, defs
+    local mapSet = {}
+    login(function()
+        _G.EventRegistry = { RegisterCallback = function(_, event, fn, owner)
+            if event == "MapCanvas.MapSet" then mapSet[#mapSet + 1] = function(...) fn(owner, ...) end end
+        end }
+        f = window("WorldMapFrame")
+        f.ScrollContainer = CreateFrame("ScrollFrame", nil, f)
+        f.ScrollContainer.Child = CreateFrame("Frame", nil, f.ScrollContainer)
+        f.mapID = 1431   -- Duskwood
+        defs = { PIN_FRAME_LEVEL_DEFAULT = { startLevel = 2000, range = 1 },
+                 PIN_FRAME_LEVEL_WOW_LABS_AREA = { startLevel = 2001, range = 1 },
+                 PIN_FRAME_LEVEL_MAP_EXPLORATION = { startLevel = 2002, range = 1 } }
+        f.pinFrameLevelsManager = { definitions = defs }
+        _G.C_MapExplorationInfo = { GetExploredMapTextures = function(id)
+            -- The Twilight Grove explored; its neighbors' art overlaps it.
+            if id == 1431 then return { { textureWidth = 384, textureHeight = 512, offsetX = 298, offsetY = 79,
+                fileDataIDs = { 8061711, 8061712, 8061713, 8061714 } } } end
+            return {}
+        end }
+        _G.C_Map = _G.C_Map or {}
+        C_Map.GetMapArtLayers = function() return { { tileWidth = 256, tileHeight = 256 } } end
+    end)
+    local R = stub.skins.MapReveal
+    -- The game's own pieces: its detail layer (the map's art) and its exploration
+    -- pin, as MapCanvasMixin and MapExplorationPinMixin:ApplyFrameLevel place them.
+    local canvas = f.ScrollContainer.Child
+    local detail = CreateFrame("Frame", nil, canvas)
+    local pin = CreateFrame("Frame", nil, canvas)
+    local function gamePin() pin:SetFrameLevel(defs.PIN_FRAME_LEVEL_MAP_EXPLORATION.startLevel) end
+    gamePin()
+    f:Show()
+    DaylightUI:Set("Skins", "mapReveal", true)
+    stub.RunTimers()
+    local function check(why)
+        T.truthy(R.frame:GetFrameLevel() < pin:GetFrameLevel(), why .. ": under the explored pieces ("
+            .. R.frame:GetFrameLevel() .. " vs the game's " .. pin:GetFrameLevel() .. ")")
+        T.truthy(R.frame:GetFrameLevel() > detail:GetFrameLevel(), why .. ": over the map's own art")
+    end
+    check("opened")
+    for _, id in ipairs({ 1429, 1431, 1436, 1431 }) do   -- Elwynn, Duskwood, Westfall, Duskwood
+        f.mapID = id
+        for _, fn in ipairs(mapSet) do fn(id) end
+        check("map " .. id)
+    end
+    -- Another addon's pin level put under the exploration level moves it up; the
+    -- game's pin follows on its next refresh, and so does the overlay on the next open.
+    defs.PIN_FRAME_LEVEL_MAP_EXPLORATION.startLevel = 2003
+    f:Hide()
+    gamePin()
+    f:Show()
+    check("reopened after the pin levels moved")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 -- The client draws the game's quest area pin (a Blob) at its own alpha, so it
@@ -2718,6 +2990,7 @@ T.test("skins: world map pins show entrances, your flight masters and boats, mer
             T.near(x, 530, 0.01); T.near(y, -119, 0.01)
             local r, g = b.icon:GetVertexColor()
             T.eq(r, 1, "the raid icon wears its own colors")
+            T.eq(b.pin.lines[1][3], "raid", "the line keeps its kind, for the level range")
         end
         if b.pin.kind == "flight" then
             local r = b.icon:GetVertexColor()
@@ -2779,11 +3052,87 @@ T.test("skins: world map pins show entrances, your flight masters and boats, mer
     T.eq(got[1].pin.kind, "dungeon")
     T.eq(got[1].pin.lines[1][1], "Excavation Site: Wetlands")
     T.near(got[1].pin.x, 0.534, 0.0001)
+    -- A dungeon the client's Map table doesn't list yet has no instance id: the
+    -- game isn't asked for its name (it would name the zone you're in).
+    C_Map.GetMapInfo = function(id)
+        if id == 1449 then return { mapType = 3, name = "Un'Goro Crater" } end
+        return info(id)
+    end
+    local realZone = _G.GetRealZoneText
+    _G.GetRealZoneText = function(id) if type(id) ~= "number" then return "Wetlands" end return realZone(id) end
+    f.mapID = 1449
+    P.MapSet()
+    got = {}
+    for _, b in ipairs(shown()) do
+        if b.pin.family == "instance" then got[#got + 1] = b end
+    end
+    _G.GetRealZoneText = realZone
+    T.eq(#got, 1, "Shaper's Terrace's entrance")
+    T.eq(got[1].pin.lines[1][1], "Shaper's Terrace", "its own name")
+    T.near(got[1].pin.y, 0.061, 0.0001)
     -- With every switch off the pins are hidden and nothing is polled.
     DaylightUI:Set("Skins", "mapDungeons", false)
     DaylightUI:Set("Skins", "mapTravel", false)
     stub.RunTimers()
     T.eq(P.frame:IsShown(), false)
+end)
+
+-- A dungeon's or raid's levels after its line on the entrance's tooltip
+-- (MapLevels.InstanceText): the group finder's suggested levels for the activity
+-- of that name, colored for your level.
+T.test("skins: an entrance's tooltip line gets the group finder's level range", function()
+    local unitLevel = _G.UnitLevel
+    login(function() LW.world({ level = 15 })() end)
+    local Levels = stub.skins.MapLevels
+    local function plain(t) return (t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+    -- Raids aren't in the group finder on Forever: the game's older dungeon list has them
+    -- (name, type, subtype, min, max, recommended, recommended range). It is read once.
+    LW.DUNGEONS = {
+        [47] = { "Blackwing Lair", 2, 2, 60, 60, 60, 60, 60 },
+        [3] = { "Ragefire Chasm", 1, 1, 8, 20, 13, 13, 18 },
+        [45] = { "Onyxia", 2, 2, 60, 60, 60, 60, 60 },
+        [46] = { "Wailing", 1, 1, 15, 25, 20, 15, 25 },
+    }
+    local scans = 0
+    local ask = _G.GetLFGDungeonInfo
+    _G.GetLFGDungeonInfo = function(...) scans = scans + 1; return ask(...) end
+    T.eq(plain(Levels.InstanceText("Ragefire Chasm", 15)), " (13-18)", "read from the group finder")
+    T.eq(plain(Levels.InstanceText("Molten Core", 60)), " (60)", "a raid for one level")
+    T.eq(Levels.InstanceText("Ruins of Lordaeron", 15), "", "no matching activity: left as it was")
+    T.eq(Levels.InstanceText(nil, 15), "")
+    T.truthy(Levels.InstanceText("Ragefire Chasm", 15):find("|c%x%x%x%x%x%x%x%x"), "colored")
+    -- The game's own color for a level (not in the stub): red below the range, yellow inside it.
+    local get = _G.GetQuestDifficultyColor
+    _G.GetQuestDifficultyColor = function() return QuestDifficultyColors.impossible end
+    T.truthy(Levels.InstanceText("Ragefire Chasm", 5) ~= Levels.InstanceText("Ragefire Chasm", 15), "by how hard it is for you")
+    _G.GetQuestDifficultyColor = get
+    -- Whatever the game suggests, not a list of ours.
+    LW.ACTIVITIES[798].minLevelSuggestion, LW.ACTIVITIES[798].maxLevelSuggestion = 14, 20
+    stub.lfg.Data.Forget()
+    T.eq(plain(Levels.InstanceText("Ragefire Chasm", 15)), " (14-20)", "follows the group finder")
+    LW.ACTIVITIES[798].minLevelSuggestion, LW.ACTIVITIES[798].maxLevelSuggestion = 13, 18
+    stub.lfg.Data.Forget()
+    -- The older dungeon list does not change while you play: a group finder update
+    -- (Data.Forget) does not scan its 3000 ids again.
+    T.truthy(scans > 0, "the list was read")
+    local before = scans
+    stub.lfg.Data.Forget()
+    Levels.InstanceText("Ruins of Lordaeron", 15); Levels.InstanceText("Blackwing Lair", 60, true)
+    T.eq(scans, before, "kept across a group finder update")
+    T.eq(plain(Levels.InstanceText("Blackwing Lair", 60)), " (60)", "a raid from the game's dungeon list")
+    T.eq(plain(Levels.InstanceText("Ragefire Chasm", 15)), " (13-18)", "the group finder first")
+    T.eq(plain(Levels.InstanceText("Onyxia's Lair", 60, true)), " (60)", "a raid: the list's short name is inside the zone's")
+    T.eq(Levels.InstanceText("Onyxia's Lair", 60), "", "a dungeon never takes a name that is only inside another")
+    T.eq(Levels.InstanceText("The Wailing Caverns", 20), "", "so a dungeon the group finder lacks isn't matched by a part of its name")
+    _G.GetLFGDungeonInfo = ask
+    LW.DUNGEONS = {}
+    stub.lfg.Data.Forget()
+    -- No switch of its own: the zone levels one leaves it alone.
+    DaylightUI:Set("Skins", "mapLevels", false)
+    T.eq(plain(Levels.InstanceText("Ragefire Chasm", 15)), " (13-18)", "the zone levels switch leaves it alone")
+    DaylightUI:Set("Skins", "mapLevels", true)
+    _G.UnitLevel = unitLevel   -- the group finder's fake game is gone
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 -- The zone under the mouse on a continent map gets its level range after its
@@ -3033,6 +3382,55 @@ T.test("skins: the guild window: its side tabs, guild cards and roster rows ours
     card:GetScript("OnMouseUp")(card, "LeftButton")
     stub.RunTimers()
     T.eq(Kit.RowOf(card).fill:GetAlpha(), 0, "and clear again")
+end)
+
+-- Clicking a guild member opens their card (GuildRoster.lua DisplayMember). On
+-- the way the game resizes the card, shows or hides the rank menu and enables or
+-- disables Remove, then reads the member's details, which can be secret: only
+-- the game's own untainted code may compare them. Daylight UI code on any piece
+-- inside the card ran first and tainted the rest, so the card never opened and
+-- promote, demote and remove were out of reach.
+T.test("skins: no Daylight UI code runs inside the guild member card while the game fills it", function()
+    local f, memberCard
+    login(function()
+        f = guildWindow()
+        memberCard = f.GuildMemberDetailFrame
+        -- GuildRoster.xml: CommunitiesGuildMemberDetailFrameTemplate's pieces.
+        memberCard.CloseButton = CreateFrame("Button", nil, memberCard)
+        local xArt = memberCard.CloseButton:CreateTexture()
+        function memberCard.CloseButton:GetNormalTexture() return xArt end
+        memberCard.RemoveButton = button(nil, memberCard)
+        memberCard.RemoveButton:GetFontString():SetText("Remove")
+        memberCard.GroupInviteButton = button(nil, memberCard)
+        memberCard.GroupInviteButton:GetFontString():SetText("Group Invite")
+        local dd = CreateFrame("Button", nil, memberCard)
+        dd:SetSize(120, 24)
+        dd.Text = dd:CreateFontString()
+        dd.Arrow, dd.Background = dd:CreateTexture(), dd:CreateTexture()
+        memberCard.RankDropdown = dd
+        memberCard.OfficerNoteBackground = CreateFrame("Frame", nil, memberCard)
+        memberCard.Name = memberCard:CreateFontString()
+        memberCard:Hide()
+        stub.loadedAddOns.Blizzard_Communities = true
+    end)
+    f:Show()
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    local Kit = stub.skins.Kit
+    T.truthy(Kit.ShellOf(memberCard), "the card still a panel of ours")
+    T.truthy(Kit.ButtonOf(memberCard.RemoveButton), "Remove still our button")
+    T.truthy(Kit.ButtonOf(memberCard.GroupInviteButton), "Group Invite still our button")
+    local inside = stub.AddonScriptsInside(memberCard, { "OnShow", "OnHide", "OnSizeChanged", "OnEnable", "OnDisable" })
+    T.eq(#inside, 0, "Daylight UI code inside the member card: " .. table.concat(inside, ", "))
+    local own = memberCard:GetScript("OnSizeChanged")
+    T.falsy(own and stub.IsAddonHandler(own), "nor on the card's own resize")
+
+    -- The quiet buttons still follow the game while the card is up.
+    memberCard:Show()
+    memberCard.RemoveButton:Disable()
+    Kit.quietPoller:GetScript("OnUpdate")(Kit.quietPoller, 0.016)
+    T.truthy(Kit.ButtonOf(memberCard.RemoveButton).off, "Remove grays out when the game disables it")
+    memberCard:Hide()
 end)
 
 -- The collections journal's lists (Blizzard_MountCollection.xml,
@@ -3314,6 +3712,47 @@ T.test("skins: a menu row whose glow has a secret height is checked without comp
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A row showing a secret (a name in a dungeon) reads its text color back as
+-- secret too. A player got "attempt to perform arithmetic on local 'a' (a
+-- secret number value)" from the menu's color check.
+T.test("skins: a menu row with a secret text color is left as it is", function()
+    local callbacks = {}
+    login(function()
+        _G.EventRegistry = {
+            RegisterCallback = function(_, event, fn, owner) callbacks[event] = function(...) fn(owner, ...) end end,
+        }
+    end)
+    local Kit = stub.skins.Kit
+    local menu = CreateFrame("Frame", nil, UIParent)
+    menu.bg = menu:CreateTexture()
+    local row = CreateFrame("Button", nil, menu)
+    local fs = row:CreateFontString()
+    fs:SetTextColor(0.5, 0.5, 0.5)
+    fs:SetText(stub.Secret("Someone"))
+    -- In game a secret number answers type() with "number" and only errors
+    -- when used, so make the fake one answer the same way here.
+    local realType, realCheck = type, issecretvalue
+    local function fake(v) return realType(v) == "table" and rawget(v, "__secret") == true end
+    _G.issecretvalue = fake
+    _G.type = function(v)
+        local inner = v
+        while fake(inner) do inner = rawget(inner, "__value") end
+        if fake(v) and realType(inner) == "number" then return "number" end
+        return realType(v)
+    end
+    local ok, err = pcall(function()
+        callbacks["MenuProxy.OnShow"](menu)
+        stub.RunTimers()
+        local holder
+        for _, c in ipairs({ menu:GetParent():GetChildren() }) do if Kit.ShellOf(c) then holder = c end end
+        local tick = holder and holder.__scripts and holder.__scripts.OnUpdate
+        if tick then tick(holder, 0.2) end
+    end)
+    _G.type, _G.issecretvalue = realType, realCheck
+    T.truthy(ok, tostring(err))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("skins: a unit menu's rows, tick, arrow and raid icons take our look", function()
     local callbacks = {}
     login(function()
@@ -3476,6 +3915,42 @@ T.test("skins: a unit menu's rows, tick, arrow and raid icons take our look", fu
     T.eq(reused.icon:GetTexture(), DaylightUI.MEDIA .. "marker-3.png", "a reused raid icon still gets our marker")
     T.eq(reused.icon:GetBlendMode(), "BLEND", "our marker draws plainly, not as a glow")
     T.eq(none.icon:GetTexture(), "", "the None row's empty spot is not painted as a hover box")
+    -- A target's menu holds the target's name, a secret, and every size on it
+    -- then reads back secret (seen in game). The row's icon sits on one point
+    -- (SetPoint "RIGHT", 16 x 16); the hover is pinned to the row on two. The
+    -- sheet's file id in game is 137009.
+    _G.RAID_TARGET_7 = "Cruz"
+    local function secretRow(text, coords)
+        local row = CreateFrame("Button", nil, menu)
+        row.text = row:CreateFontString()
+        row.text:SetText(text)
+        row.text:SetTextColor(1, 1, 1)
+        row.highlight = row:CreateTexture()
+        row.highlight:SetTexture(136810)
+        row.highlight:SetBlendMode("ADD")
+        row.highlight:SetPoint("TOPLEFT", row)
+        row.highlight:SetPoint("BOTTOMRIGHT", row)
+        row.icon = row:CreateTexture()
+        row.icon:SetPoint("RIGHT")
+        row.icon:SetSize(16, 16)
+        if coords then
+            row.icon:SetTexture(137009)
+            row.icon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
+        else
+            row.icon:SetTexture("")
+        end
+        for _, w in ipairs({ row, row.highlight, row.icon, row.text }) do stub.HeldSecret(w) end
+        return row
+    end
+    local cross = secretRow("Cruz", { 0.5, 0.75, 0.25, 0.5 })
+    local blank = secretRow("Ninguno")
+    callbacks["MenuProxy.OnShow"](menu)
+    stub.RunTimers()
+    T.eq(cross.icon:GetTexture(), DaylightUI.MEDIA .. "marker-7.png", "a marker shows on a menu whose sizes are secret")
+    T.eq(cross.icon:GetBlendMode(), "BLEND", "and draws plainly, not as a hover glow")
+    T.eq(blank.icon:GetTexture(), "", "the None row's empty spot stays empty on that menu")
+    T.eq(blank.icon:GetBlendMode(), "BLEND", "and is not lit as a hover box")
+    T.eq(cross.highlight:GetTexture(), "Interface\\Buttons\\WHITE8x8", "the row's real hover is still our wash")
     local holder
     for _, c in ipairs({ menu:GetParent():GetChildren() }) do
         if c.ignoreInLayout and c.GetScript and c:GetScript("OnUpdate") then holder = c end
@@ -3605,6 +4080,187 @@ T.test("window scale: Ctrl + wheel sizes a game window, kept and put back, never
     T.isnil(DaylightUI:Get("Skins", "windowScales").DemoGamePanel)
     _G.IsControlKeyDown = nil
     _G.UIPanelWindows.DemoGamePanel = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- When the UI scale changes (the client puts its own on just after login), the
+-- game sets every open panel back to scale 1 through its panel delegate, which
+-- calls no UpdateUIPanelPositions. The Escape menu opened then grew to the
+-- game's size until it was opened again.
+T.test("window scale: an open game window keeps its size when the UI scale changes", function()
+    stub.Load({ skins = true, before = function()
+        stub.PanelManager({ DemoMenuPanel = { area = "center", pushable = 0 } })
+    end })
+    local f = CreateFrame("Frame", "DemoMenuPanel", UIParent)
+    f:SetSize(300, 400)
+    f:Hide()
+    stub.FireEvent("ADDON_LOADED", "Blizzard_Demo")
+    stub.RunTimers()
+    DaylightUI:Get("Skins", "windowScales").DemoMenuPanel = 0.8
+    DaylightUI:Set("general", "scale", 0.9)
+    stub.RunTimers()
+    ShowUIPanel(f)
+    T.near(f:GetScale(), 0.72, 1e-6, "its own size times the Daylight UI scale")
+    stub.FireEvent("UI_SCALE_CHANGED")
+    stub.RunTimers()
+    T.near(f:GetScale(), 0.72, 1e-6, "still its size after the game's refit")
+    UIPanelWindows.DemoMenuPanel = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("window scale: the game's windows follow the Daylight UI scale, a Ctrl + wheel size on top", function()
+    stub.Load({ skins = true })
+    local f = CreateFrame("Frame", "DemoGamePanel", UIParent)
+    _G.UIPanelWindows = _G.UIPanelWindows or {}
+    _G.UIPanelWindows.DemoGamePanel = { area = "left" }
+    stub.FireEvent("ADDON_LOADED", "Blizzard_Demo")
+    stub.RunTimers()
+    T.near(f:GetScale(), 1, 1e-6, "at a Daylight UI scale of 1, the game's own size")
+    DaylightUI:Set("general", "scale", 0.8)
+    stub.RunTimers()
+    T.near(f:GetScale(), 0.8, 1e-6, "smaller with the rest of the UI")
+    _G.IsControlKeyDown = function() return true end
+    f:GetScript("OnMouseWheel")(f, 1)
+    T.near(DaylightUI:Get("Skins", "windowScales").DemoGamePanel, 1.05, 1e-6, "the wheel saves its own size")
+    T.near(f:GetScale(), 0.84, 1e-6, "its own size times the Daylight UI scale")
+    f:SetScale(1)                     -- the game laid its panels out again
+    f:Hide(); f:Show()
+    T.near(f:GetScale(), 0.84, 1e-6)
+    DaylightUI.Movers.ResetAll()
+    T.near(f:GetScale(), 0.8, 1e-6, "/dui reset: the Daylight UI scale alone")
+    DaylightUI:Set("general", "scale", 1)
+    stub.RunTimers()
+    T.near(f:GetScale(), 1, 1e-6, "back to 1 with it")
+    _G.IsControlKeyDown = nil
+    _G.UIPanelWindows.DemoGamePanel = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player at UI scale 0.71 (a 1920 x 1080 screen in UI units) with a Daylight
+-- UI scale of 1.25 opened the transmog window: the game sizes it to fit the
+-- screen (its panel attribute checkFit), then the Daylight UI scale went on top
+-- and pushed it off both sides and the bottom. Every game window must stay
+-- whole on screen at any Daylight UI scale, and a window that fits keeps its
+-- size exactly.
+T.test("window scale: a big game window never grows past the screen", function()
+    stub.Load({ skins = true, before = function()
+        stub.SetScreen(1920, 1080, 0.7111)
+        DaylightUIDB = { installerSeen = 1e9, uiScale = 0.7111, general = { scale = 1.25 } }
+        stub.PanelManager({
+            TransmogFrame = { area = "center", pushable = 0, checkFit = 1, checkFitExtraWidth = 200,
+                checkFitExtraHeight = 140, allowOtherPanels = 1 },
+            DemoCollections = { area = "left", pushable = 0 },
+            DemoSmallPanel = { area = "left", pushable = 0 },
+        })
+        -- The game's own fit for checkFit panels (UIParentPanelManager.lua:
+        -- ShowUIPanel and UpdateUIPanelPositions(frame) both run
+        -- UIPanelUpdateScaleForFit, FrameUtil.UpdateScaleForFitSpecific).
+        local function attr(frame, key)
+            local t = UIPanelWindows[frame:GetName()]
+            return t and t[key]
+        end
+        local function fit(frame)
+            if attr(frame, "checkFit") ~= 1 then return end
+            frame:SetScale(1)
+            local w = (attr(frame, "width") or frame:GetWidth()) + (attr(frame, "checkFitExtraWidth") or 20)
+                + (attr(frame, "extraWidth") or 0)
+            local h = (attr(frame, "height") or frame:GetHeight()) + (attr(frame, "checkFitExtraHeight") or 20)
+                + (attr(frame, "extraHeight") or 0)
+            local hr, vr = UIParent:GetWidth() / w, UIParent:GetHeight() / h
+            if hr < 1 or vr < 1 then frame:SetScale(math.min(hr, vr)) end
+        end
+        _G.UpdateUIPanelPositions = function(frame) if frame then fit(frame) end end
+        local show = _G.ShowUIPanel
+        _G.ShowUIPanel = function(frame)
+            fit(frame)
+            show(frame)
+            UpdateUIPanelPositions(frame)
+        end
+    end })
+    T.near(UIParent:GetHeight(), 1080, 0.5, "the player's screen in UI units")
+    local W, H = UIParent:GetWidth(), UIParent:GetHeight()
+    local tm = CreateFrame("Frame", "TransmogFrame", UIParent)
+    tm:SetSize(1618, 883)
+    tm:Hide()
+    local col = CreateFrame("Frame", "DemoCollections", UIParent)
+    col:SetSize(703, 606)
+    col:Hide()
+    local small = CreateFrame("Frame", "DemoSmallPanel", UIParent)
+    small:SetSize(338, 424)
+    small:Hide()
+    stub.FireEvent("ADDON_LOADED", "Blizzard_Transmog")
+    stub.RunTimers()
+
+    ShowUIPanel(tm)
+    local s = tm:GetScale()
+    T.truthy((1618 + 200) * s <= W + 0.01 and (883 + 140) * s <= H + 0.01,
+        ("the transmog window fits the screen with the game's margin (scale %.3f)"):format(s))
+    T.truthy(s >= 1 - 1e-6, "and is never smaller than the game's own size for it")
+    T.near(small:GetScale(), 1.25, 1e-6, "a window that fits keeps the Daylight UI scale")
+    tm:Hide()
+
+    -- At a Daylight UI scale of 2 a window the game never shrinks (no checkFit)
+    -- outgrows the screen too.
+    DaylightUI:Set("general", "scale", 2)
+    stub.RunTimers()
+    ShowUIPanel(col)
+    s = col:GetScale()
+    T.truthy((703 + 20) * s <= W + 0.01 and (606 + 20) * s <= H + 0.01,
+        ("the collections window fits the screen (scale %.3f)"):format(s))
+    ShowUIPanel(small)
+    T.near(small:GetScale(), 2, 1e-6, "the small one still takes the full Daylight UI scale")
+
+    -- A Ctrl + wheel size of its own is capped the same way, never rewritten.
+    DaylightUI:Set("general", "scale", 1)
+    DaylightUI:Get("Skins", "windowScales").TransmogFrame = 1.5
+    stub.RunTimers()
+    ShowUIPanel(tm)
+    s = tm:GetScale()
+    T.truthy((1618 + 200) * s <= W + 0.01 and (883 + 140) * s <= H + 0.01,
+        ("its own size is capped to the screen too (scale %.3f)"):format(s))
+    T.near(DaylightUI:Get("Skins", "windowScales").TransmogFrame, 1.5, 1e-6, "the saved size is kept as it was")
+
+    -- The screen shrinks (a bigger UI scale): an open window shrinks with it.
+    DaylightUI:Get("Skins", "windowScales").TransmogFrame = nil
+    DaylightUI:Set("general", "scale", 1.25)
+    stub.RunTimers()
+    DaylightUI.Pixel.SetUIScale(1)
+    stub.RunTimers()
+    W, H = UIParent:GetWidth(), UIParent:GetHeight()
+    s = tm:GetScale()
+    T.truthy((1618 + 200) * s <= W + 0.01 and (883 + 140) * s <= H + 0.01,
+        ("after a UI scale change it still fits (scale %.3f, screen %.0f x %.0f)"):format(s, W, H))
+    UIPanelWindows.TransmogFrame, UIPanelWindows.DemoCollections, UIPanelWindows.DemoSmallPanel = nil, nil, nil
+    _G.UpdateUIPanelPositions = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The loot window is in the game's UIPanelWindows too, but its unlock handle sizes
+-- it. Skins start before that handle is made at login, so the window scale must
+-- not take it over and set it back to 1 each time it opens.
+T.test("window scale: the loot window keeps its handle's size every time it opens", function()
+    stub.Load({ skins = true, before = function()
+        Enum.EditModeSystem = { LootFrame = 10 }
+        DaylightUIDB = { installerSeen = 1e9, general = { scale = 0.9 } }
+        _G.UIPanelWindows = _G.UIPanelWindows or {}
+        _G.UIPanelWindows.LootFrame = { area = "left", pushable = 0 }
+        local f = CreateFrame("Frame", "LootFrame", UIParent)
+        f:SetSize(260, 300)
+        f:SetPoint("LEFT", UIParent, "LEFT", 16, 116)
+        f:Hide()
+    end })
+    stub.RunTimers()
+    local Movers = DaylightUI.Movers
+    T.truthy(Movers.Get("game.LootFrame"), "the loot window has its handle")
+    Movers.SetPieceScale("game.LootFrame", 0.5)
+    T.near(LootFrame:GetScale(), 0.45, 1e-6, "the handle's size on the Daylight UI scale")
+    LootFrame:Show()
+    T.near(LootFrame:GetScale(), 0.45, 1e-6, "kept as it opens")
+    LootFrame:Hide()
+    Movers.SetPieceScale("game.LootFrame", 0.8)
+    LootFrame:Show()
+    T.near(LootFrame:GetScale(), 0.72, 1e-6, "a new size shows the next time it opens")
+    _G.UIPanelWindows.LootFrame = nil
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -4541,13 +5197,13 @@ T.test("skins: the trainer window drags only while Beast Training lends it back"
     local Move, f = stub.skins.WindowMove, ClassTrainerFrame
     T.truthy(Move.bars.ClassTrainerFrame)
     DaylightUI.DB.Active().modules.Skins.windowSpots.ClassTrainerFrame = { 300, 700 }
-    local veil = DaylightUI.Win.Followers.veil
-    f:SetParent(veil)
+    local aside = DaylightUI.Win.Followers.aside
+    f:SetParent(aside)
     f:ClearAllPoints()
-    f:SetPoint("TOPLEFT", veil, "TOPLEFT", 0, 0)
+    f:SetPoint("TOPLEFT", aside, "TOPLEFT", 0, 0)
     f:Show()
     UpdateUIPanelPositions(f)
-    T.eq(select(2, f:GetPoint(1)), veil, "parked: left where the veil keeps it")
+    T.eq(select(2, f:GetPoint(1)), aside, "parked: left where it was put")
     local bar = Move.bars.ClassTrainerFrame
     bar:GetScript("OnDragStart")(bar, "LeftButton")
     T.falsy(f.__moving, "and can't be dragged out")
@@ -4755,4 +5411,91 @@ T.test("skins: the hunter's stable (PetStableFrame) wears our window look, its p
     f.__center = { 500, 400 }
     barDrag:GetScript("OnDragStop")(barDrag)
     T.truthy(stub.skins.WindowMove.Spot("PetStableFrame"), "its spot saved")
+end)
+
+-- A game button whose frame has secret anchoring (the guild roster's member
+-- details showing a name under the client's restrictions) answers its size
+-- with secret numbers. Closing the window mid-dungeon hides it, and the trace
+-- resets: a player got "attempt to perform arithmetic on local 'w' (a secret
+-- number value)" from tr.Draw. A tween already running hit it on its next tick too.
+T.test("skins: a traced game button with a secret size hides and tweens without doing math on it", function()
+    login()
+    local Kit = stub.skins.Kit
+    local holder = CreateFrame("Frame", nil, UIParent)
+    local b = button(nil, holder)
+    b:SetSize(96, 22)
+    Kit.Button(b)
+    local tr = Kit.TraceOf(b)
+    T.truthy(tr, "the hover trace")
+    b:GetScript("OnEnter")(b)
+    stub.RunOnUpdate(DaylightUI.Motion.Driver(), 0.02)
+    T.truthy(tr.p > 0 and tr.p < 1, "half traced")
+    stub.HeldSecret(b)
+    -- In game a secret number answers type() with "number"; the fake one is a table.
+    local realType, realCheck = type, issecretvalue
+    local function fake(v) return realType(v) == "table" and rawget(v, "__secret") == true end
+    _G.issecretvalue = fake
+    _G.type = function(v)
+        if fake(v) and realType(rawget(v, "__value")) == "number" then return "number" end
+        return realType(v)
+    end
+    local ok1, err1 = pcall(stub.RunOnUpdate, DaylightUI.Motion.Driver(), 0.02)
+    local ok2, err2 = pcall(holder.Hide, holder)
+    _G.type, _G.issecretvalue = realType, realCheck
+    T.truthy(ok1, tostring(err1))
+    T.truthy(ok2, tostring(err2))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(tr.p, 0, "back at rest")
+    T.falsy(tr.top:IsShown() or tr.left:IsShown(), "no half-drawn trace left for the next show")
+    -- Plain again: the trace draws as before.
+    stub.HeldSecret(b, false)
+    holder:Show()
+    b:GetScript("OnEnter")(b)
+    for _ = 1, 40 do stub.RunOnUpdate(DaylightUI.Motion.Driver(), 0.02) end
+    T.eq(tr.p, 1)
+    T.truthy(tr.right:IsShown(), "traced all round")
+end)
+
+T.test("bar ends: the breath bar's ends each on their own, its fill leans with the right end", function()
+    local t
+    local S = login(function()
+        local c = CreateFrame("Frame", "MirrorTimerContainer", UIParent)
+        t = CreateFrame("Frame", nil, c)
+        t.StatusBar = CreateFrame("StatusBar", nil, t)
+        t.Text = t:CreateFontString()
+        t.Setup = function() end
+        c.mirrorTimers = { t }
+    end)
+    local Style = DaylightUI.Style
+    local h = S.Breath.holders[t]
+    DaylightUI:Set("Skins", "breathSlantLeft", true)
+    DaylightUI:Set("Skins", "breathUnder", true)
+    local sl = Style.GetSlant(h)
+    T.eq(sl.side, "both"); T.eq(sl.under, "right", "both ends angled, the right one flipped")
+    local _, _, under = Style.GetFillAngle(h.bar)
+    T.eq(under, true, "the fill leans like the right end")
+    DaylightUI:Set("Skins", "breathSlant", false)
+    T.eq(Style.GetSlant(h).side, "left", "the left end alone")
+    T.falsy(Style.GetFillAngle(h.bar), "the fill square toward a straight end")
+end)
+
+T.test("skins: the Slant angle leans the breath bar's end, live, at any angle up to 45 degrees", function()
+    local t
+    local S = login(function()
+        local c = CreateFrame("Frame", "MirrorTimerContainer", UIParent)
+        t = CreateFrame("Frame", nil, c)
+        t.StatusBar = CreateFrame("StatusBar", nil, t)
+        t.Text = t:CreateFontString()
+        t.Setup = function() end
+        c.mirrorTimers = { t }
+    end)
+    local Style, Pixel = DaylightUI.Style, DaylightUI.Pixel
+    local h = S.Breath.holders[t]
+    local H = h:GetHeight()
+    T.near(Style.GetSlant(h).cut, Pixel.Snap(h, H * 0.6), 1e-6, "60% by default, as ever")
+    DaylightUI:Set("Skins", "barSlant", 1)
+    T.near(Style.GetSlant(h).cut, Pixel.Snap(h, H), 1e-6, "100%: as wide as the bar is tall")
+    DaylightUI:Set("Skins", "barSlant", 0.1)
+    T.near(Style.GetSlant(h).cut, Pixel.Snap(h, H * 0.1), 1e-6, "10%: nearly square")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

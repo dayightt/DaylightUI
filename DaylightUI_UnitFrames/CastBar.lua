@@ -39,14 +39,14 @@ CB.AT_GAP = 6         -- gap between a frame and a cast bar above or below it
 -- under its frame ("below", sliding out), the target's and focus's cover the
 -- power bar ("power"). Any of them can sit above or below its frame at its own
 -- size ("above", "below") or stand on its own mover ("free"). The target's can
--- also hang under its frame ("slide"), mirroring the player's. The player's
+-- also hang under its frame ("slide"), mirroring the player's, and so can the focus's. The player's
 -- can sit between its frame and the target's ("middle"): both ends angled,
 -- wider at the bottom, each end parallel to the frame beside it, with the
 -- swing timers fanning out underneath (Swing.lua).
 CB.AT = {
     player = { "below", "above", "middle", "free" },
     target = { "power", "above", "below", "slide", "free" },
-    focus = { "power", "above", "below", "free" },
+    focus = { "power", "above", "below", "slide", "free" },
     -- Each party member's (PartyCasts.lua): "free" sits beside its frame.
     party = { "power", "slide", "free" },
 }
@@ -59,8 +59,6 @@ CB.AT_LABELS = { power = "Inside the frame", above = "Above the frame", below = 
 -- own size instead. The same goes for a frame without a power bar to sit on
 -- (UF.ShowsPower) or whose power bar stands on its own (powerAt "free").
 function CB.At(unit, cfg)
-    -- Standing under the personal display (its page's switch, placed by Personal.Dock).
-    if unit == "player" and ns.Personal.Docks("castbar") then return "personal" end
     local list = CB.AT[unit] or CB.AT.target
     local at = type(cfg) == "table" and cfg.at
     local found = list[1]
@@ -105,6 +103,12 @@ end
 local clipIn, textOpt
 local function color(c) return CreateColor(c[1], c[2], c[3], 1) end
 local WHITE = CreateColor(1, 1, 1, 1)
+-- A fill's color for one paint (only its numbers are read), kept to make none per cast.
+local scratch = { r = 1, g = 1, b = 1 }
+local function scratchColor(r, g, b)
+    scratch.r, scratch.g, scratch.b = r, g, b
+    return scratch
+end
 -- The colors and text settings, from db.casts (CB.Configure).
 CB.cfg = { cast = Style.CAST.normal, channel = Style.CAST.normal, locked = Style.CAST.locked,
            interrupted = { 0.52, 0.17, 0.15 }, flash = true,
@@ -193,7 +197,7 @@ function CB.Create(unit, attachTo, into, opts)
         h.bg = h:CreateTexture(nil, "BACKGROUND")
         h.bg:SetAllPoints(h)
         local b = Style.BACKGROUND
-        h.bg:SetColorTexture(b[1], b[2], b[3], 1)
+        DUI.Palette.Paint(h.bg, "SetColorTexture", b, 1)
     else
         Style.Shell(h)
         Style.Slant(h, nil, 0)
@@ -220,7 +224,7 @@ function CB.Create(unit, attachTo, into, opts)
     local overlay = CreateFrame("Frame", nil, h)
     overlay:SetAllPoints(h)
     overlay:SetFrameLevel(h.bar:GetFrameLevel() + 3)
-    -- The spell icon sits over the bar, so the fill can run under it.
+    -- The spell icon sits over the bar's level; the fill starts past it (CB.Layout).
     if not attachTo then
         h.icon = overlay:CreateTexture(nil, "ARTWORK")
         Style.CropIcon(h.icon)
@@ -239,6 +243,35 @@ function CB.Create(unit, attachTo, into, opts)
             self.slide:Jump(1)
         end
     end)
+    -- Inside a frame the bar covers the power bar, so the power text would run
+    -- into the spell name: it fades out while the bar shows. Only the show and
+    -- hide matter here, so a secret cast never gets read. underCast tells the
+    -- power text's writers to leave its alpha alone until the bar goes.
+    if into then
+        h:HookScript("OnShow", function(self)
+            local t = attachTo.powerText
+            if type(t) ~= "table" then return end
+            if self.coveredText and self.coveredText ~= t then self.coveredText.underCast = nil end
+            self.coveredText = t
+            if t.underCast then return end
+            t.underCast = true
+            DUI.Motion.Fade(t, 1, 0, DUI.Motion.FAST)
+        end)
+        h:HookScript("OnHide", function(self)
+            local t = self.coveredText
+            self.coveredText = nil
+            if not t then return end
+            t.underCast = nil
+            -- Hidden at full power: its alpha is the game's answer (secret in a
+            -- fight), so it is written straight back rather than faded to.
+            local u = attachTo.unitToken
+            if attachTo.hideFullPower and type(u) == "string" then
+                ns.UF.PowerTextAlpha(t, u, true)
+            else
+                DUI.Motion.Fade(t, 0, 1, DUI.Motion.FAST)
+            end
+        end)
+    end
     h:Hide()
     -- An enemy's bar: the kick (an interrupt) and who did it, on the frame the
     -- bar sits in (the screen for a free bar), so they outlast the bar's hold.
@@ -319,6 +352,19 @@ function CB.Clip(h, f, lift)
     return clip
 end
 
+-- Whether the shape CB.Hang would draw is the one the bar already wears. The
+-- shell's layout is the costly part of a hang (every piece re-placed and
+-- repainted), and a stop on a bar already put away, or a slide step that ends
+-- where it started, asks for the same shape again.
+local function sameShape(c, W, ends, cut, total, fillSide, fillCut)
+    return c.laid and c.laidW == W and c.laidEnds == ends and c.laidCut == cut and c.laidTotal == total
+        and c.laidSide == fillSide and c.laidFill == fillCut
+end
+local function noteShape(c, W, ends, cut, total, fillSide, fillCut)
+    c.laid, c.laidW, c.laidEnds, c.laidCut, c.laidTotal = true, W, ends, cut, total
+    c.laidSide, c.laidFill = fillSide, fillCut
+end
+
 -- How far below the frame the bar sits: tucked up by its height times what's
 -- left of the slide. Its angled end continues the frame's edge wherever it is.
 function CB.Hang(h)
@@ -326,19 +372,94 @@ function CB.Hang(h)
     if not c then return end
     local f, lift, H, T = c.f, c.lift, c.height, c.T
     local drop = H * (1 - h.slide.p)
+    local own = c.own
+    -- Its own shape starts under the frame's edge where its top meets it.
+    local inL, inR = 0, 0
+    if own then inL, inR = CB.EdgeInset(f, c.fH - lift) end
+    c.inL = inL
     h:ClearAllPoints()
-    h:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, lift + drop)
+    h:SetPoint("TOPLEFT", f, "BOTTOMLEFT", inL, lift + drop)
+    local W = f:GetWidth() - inL - inR
+    h:SetWidth(W)
     local total = c.fH + H - lift - drop
-    local cut = c.slant and (f.cut or 0) * total / c.fH or 0
-    -- One reused shape table, since this runs every frame of a slide.
-    local ref = c.ref or {}
-    c.ref, ref.frame, ref.height = ref, f, total
-    local side = cut > 0 and c.side or nil
-    -- Under a bar angled at both ends (the free power bar) it continues both.
-    Style.Slant(h, side and (c.ends or side), cut, ref)
-    -- The fill's moving edge carries the same angle.
-    Style.AngleFill(h.bar, side, cut * (H - 2 * T) / total)
-    if h.moved then h.moved() end
+    -- A hidden bar that was laid out once keeps its old shape until it shows
+    -- (its OnShow hangs it again): nothing of it can be seen, and every stop
+    -- event of a bar already put away would re-lay its whole shell. Its fill's
+    -- spot and the text room are still worked out, on a table of their own so
+    -- the shape the shell was laid out with stays whole.
+    local stale = c.laid and not h:IsShown()
+    if own then
+        -- Its own shape: its own ends at its own angle, a box of its own.
+        local cut = own.ends and Pixel.Snap(h, H * own.k) or 0
+        local side = ns.UF.HasEnd(own.ends, c.side) and c.side or nil
+        local fillCut = cut * (H - 2 * T) / H
+        local moved = false
+        if stale then
+            c.laidW = nil
+        elseif not sameShape(c, W, own.ends, cut, H, side, fillCut) then
+            Style.Slant(h, own.ends, cut, nil, own.under)
+            Style.AngleFill(h.bar, side, fillCut, ns.UF.EdgeUnder(own.under, side))
+            noteShape(c, W, own.ends, cut, H, side, fillCut)
+            moved = true
+        end
+        h.trim, h.trimText = nil, nil
+        CB.PlaceFill(h)
+        -- A drop that changed moves the swing bars hung under it.
+        if (moved or c.laidDrop ~= drop) and not stale and h.moved then h.moved() end
+        if not stale then c.laidDrop = drop end
+        return
+    end
+    -- One reused shape table, since this runs every frame of a slide. The one
+    -- Style.Slant keeps is only touched when the shell is laid out with it.
+    local ref
+    if stale then
+        ref = c.scratch or {}
+        c.scratch = ref
+    else
+        ref = c.ref or {}
+        c.ref = ref
+    end
+    -- It continues each of the frame's angled ends (a flipped one as a chevron).
+    local ends, cut = ns.UF.HangEnds(f, total, ref, c.fH)
+    if not c.slant then ends, cut = nil, 0 end
+    -- The fill's moving edge carries the angle of the end it runs toward.
+    local side = ns.UF.HasEnd(ends, c.side) and c.side or nil
+    local fillCut = cut * (H - 2 * T) / total
+    local moved = false
+    if stale then
+        c.laidW = nil
+    elseif not sameShape(c, W, ends, cut, total, side, fillCut) then
+        Style.Slant(h, ends, cut, ref)
+        Style.AngleFill(h.bar, side, fillCut)
+        noteShape(c, W, ends, cut, total, side, fillCut)
+        moved = true
+    end
+    -- The edge this far down is well inside the bar, so the fill stops there:
+    -- a full bar is a finished cast. The texts keep to where it settles.
+    local top = c.fH - lift - drop + T
+    local trim = h.trim or {}
+    h.trim = trim
+    trim.left = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "left", top, T))
+    trim.right = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top, T))
+    local settled = h.trimText or {}
+    h.trimText = settled
+    settled.left = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "left", top + drop, T))
+    settled.right = math.max(0, ns.UF.HangFillInset(ref, ends, cut, "right", top + drop, T))
+    CB.PlaceFill(h)
+    if (moved or c.laidDrop ~= drop) and not stale and h.moved then h.moved() end
+    if not stale then c.laidDrop = drop end
+end
+
+-- The fill inside its border, past the spell icon (fillLead) and short of a
+-- hung bar's angled ends (h.trim, from CB.Hang).
+function CB.PlaceFill(h)
+    local T = h.fillT
+    if not T then return end
+    local trim = h.trim
+    local l, r = trim and trim.left or 0, trim and trim.right or 0
+    h.bar:ClearAllPoints()
+    h.bar:SetPoint("TOPLEFT", h, "TOPLEFT", T + (h.fillLead or 0) + l, -T)
+    h.bar:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", -T - r, T)
 end
 
 -- What sits under the frame right now (the target's combo pips, a druid's only
@@ -347,6 +468,7 @@ end
 local function pipRoom(h)
     return (h.room or 0) * (h.pips and h.pips.p or 0)
 end
+CB.Room = pipRoom
 
 -- Puts the bar (and its clip) where the pips' fraction says, right now.
 function CB.PlacePips(h)
@@ -378,6 +500,41 @@ function CB.Depth(h)
     return c.fH - c.lift + c.height * h.slide.p
 end
 
+-- A cast bar's own angle (cut per height) when its switch is on, else nil:
+-- under or matching its frame it then wears the frame's ends and angle.
+function CB.OwnSlope(cfg)
+    local v = tonumber(cfg and cfg.lean)
+    if cfg and cfg.ownAngle == true and v and v > 0 then return v end
+    return nil
+end
+
+-- Under its frame with its own angle on, a cast bar is its own shape: its end
+-- menus and its angle. { k, ends, under } for Style.Slant, or nil to follow
+-- the frame. The swing bars hung under it take the same.
+function CB.OwnShape(cfg)
+    local k = CB.OwnSlope(cfg)
+    if not k then return nil end
+    local right, left = cfg.slant == true, cfg.slantLeft == true
+    return { k = k, ends = right and left and "both" or right and "right" or left and "left" or nil,
+             under = ns.UF.UnderOf(right, left, cfg.slantUnder, cfg.slantUnderLeft) }
+end
+
+-- How far in frame f's angled ends are at depth (down from its top), left and
+-- right. A cast bar of its own shape under the frame starts there, so it sits
+-- under the frame's edge instead of sticking out past it. A flipped end leans
+-- the other way: its widest point is the frame's bottom corner.
+function CB.EdgeInset(f, depth)
+    local fH = f:GetHeight()
+    if not (type(fH) == "number" and fH > 0) then return 0, 0 end
+    local k = (f.endCut or f.cut or 0) / fH
+    local function at(side)
+        if not ns.UF.HasEnd(f.ends, side) then return 0 end
+        local d = ns.UF.FlipAt(f, side) and (fH - depth) or depth
+        return math.max(0, k * d)
+    end
+    return at("left"), at("right")
+end
+
 -- Between the player frame and the target's ("middle"): from the player frame's
 -- right end to the target frame's left end, tops level with them. Both ends are
 -- angled at the frames' own angle but lean under (wider at the bottom), so each
@@ -390,7 +547,9 @@ function CB.Middle(h, cfg, T, tall)
     local tf = ns.frames.target
     local db = ns.module and ns.module.db
     local height = tall
-    local cut = cfg.slant ~= false and Pixel.Snap(h, tall * ns.UF.SLANT) or 0
+    -- Both ends lean at the player frame's angle (its own, or the shared one).
+    local slope = type(pf) == "table" and pf.slope or ns.UF.SLANT
+    local cut = cfg.slant ~= false and Pixel.Snap(h, tall * slope) or 0
     -- Measured where the edges are parallel: the frame's end is its top corner
     -- and this bar's is its bottom one, so the box comes in by this bar's cut.
     local dx = CB.AT_GAP - cut
@@ -427,19 +586,35 @@ function CB.Layout(h, cfg, parentCfg)
         local pf = frames.player
         local pb = pf.freePower
         local db = ns.module and ns.module.db
-        -- Not from a power bar with flipped angles: its line can't be continued.
-        local onPower = cfg.from == "power" and type(pb) == "table" and pb:IsShown() and not pb.flip
+        local onPower = cfg.from == "power" and type(pb) == "table" and pb:IsShown()
             and type(db) == "table" and db.player.powerAt == "free"
         h.under = onPower and pb or pf
     end
     local at = CB.At(h.kind, cfg)
     local hang = type(h.under) == "table" and at == (h.hangAt or "below")
     h.cfgAttach = hang
+    -- A frame fading as one picture draws over a cast bar that overlaps it,
+    -- even one on a higher layer, so while this bar hangs under a frame that
+    -- frame fades piece by piece. Your own bar standing on its own may sit
+    -- anywhere by the player frame and its pieces, so they all do.
+    local holds
+    if cfg.enabled ~= false and not h.preview then
+        if hang then holds = { h.under }
+        elseif h.kind == "player" and frames and frames.player then holds = frames.player.pieces end
+    end
+    local key = "castbar:" .. tostring(h.kind)
+    local now = {}
+    for _, f in ipairs(holds or {}) do now[f] = true end
+    for f in pairs(h.notWholeOf or {}) do
+        if not now[f] then DUI.Fade.NotWhole(f, key, false) end
+    end
+    for f in pairs(now) do DUI.Fade.NotWhole(f, key, true) end
+    h.notWholeOf = next(now) and now or nil
     -- Hung under the player frame it takes that frame's size, otherwise its own.
     if h.inFrame then
         h:SetScale(1)
     elseif not h.attached then
-        local key = (hang and h.under.moverKey) or (at == "personal" and ns.Personal.KEY)
+        local key = (hang and h.under.moverKey)
             or (at == "middle" and frames and frames.player and frames.player.moverKey) or h.moverKey
         h:SetScale(key and DUI.Movers.Scale(key) or DUI.Movers.Scale())
     end
@@ -454,11 +629,15 @@ function CB.Layout(h, cfg, parentCfg)
     local tall = 2 * Pixel.Snap(h, (tonumber(cfg.height) or 0) / 2) + (cfg.borderOutside and 2 * T or 0)
     local cut = 0
     h.lead = 0
-    h.room, h.belowAt = cfg.drop, nil
+    -- The room under the frame: the target's combo pips, or the player's
+    -- druid form bars (h.roomOf).
+    h.room, h.belowAt = cfg.drop or (h.roomOf and h.roomOf()), nil
     -- Between the frames: a trapezoid with both ends leaning under (CB.Middle).
     local middle = at == "middle" and not h.into and not hang and type(frames) == "table" and type(frames.player) == "table"
     h.middle = middle or nil
     local free = not h.into and not hang and not middle
+    -- On its own mover: the only spot the personal display may carry (Personal.Dock).
+    h.onOwn = free and at == "free" or nil
     -- Hung under a frame or standing between the frames it draws with that
     -- frame, so it can tuck under it. A party bar lives in its frame and a bar
     -- inside a frame is part of it. Otherwise it takes its own strata.
@@ -467,7 +646,7 @@ function CB.Layout(h, cfg, parentCfg)
         local s
         if hang then s = h.under:GetFrameStrata()
         elseif middle then s = pf:GetFrameStrata()
-        elseif at == "personal" and ns.Personal.frame then s = ns.Personal.frame:GetFrameStrata()
+        elseif cfg.strata == "FRAME" and ns.frames and ns.frames[h.unit] then s = ns.frames[h.unit]:GetFrameStrata()
         elseif type(cfg.strata) == "string" then s = ns.StrataOf(cfg) end
         if s then h:SetFrameStrata(s) end
     end
@@ -502,10 +681,23 @@ function CB.Layout(h, cfg, parentCfg)
         -- Drawn just above the frame (and below its portrait), so its straight
         -- border covers the rounded tip of the frame's angle where they meet.
         h:SetFrameLevel(f:GetFrameLevel() + 4)
-        h.column = { f = f, base = base, lift = lift, fH = fH, height = height, T = T, side = side, slant = cfg.slant ~= false,
-                     ends = f.ends }
+        -- It wears the frame's ends at the frame's angle, or its own shape.
+        local own = CB.OwnShape(cfg)
+        h.column = { f = f, base = base, lift = lift, fH = fH, height = height, T = T, side = side, slant = cfg.slant ~= false, own = own }
         local total = fH + height - lift
-        cut = cfg.slant == false and 0 or (f.cut or 0) * total / fH
+        if own then
+            -- How far in each end is at its bottom, for its texts.
+            local c = own.ends and Pixel.Snap(h, height * own.k) or 0
+            cut = ns.UF.HasEnd(own.ends, side) and c or 0
+            h.hangPad = ns.UF.HasEnd(own.ends, side == "right" and "left" or "right") and c or 0
+        else
+            -- How far in the end it runs toward is at its bottom, for its text: under
+            -- a flipped end (a chevron) the line starts at the frame's bottom.
+            local over = ns.UF.FlipAt(f, side) and (total - fH) or total
+            cut = (cfg.slant == false or not ns.UF.HasEnd(f.ends, side)) and 0 or (f.endCut or f.cut or 0) * over / fH
+            -- Its other end can be angled on its own too.
+            h.hangPad = cfg.slant ~= false and (f.endCut or 0) * total / fH or 0
+        end
         CB.Hang(h)
     elseif middle then
         h.column = nil
@@ -523,40 +715,76 @@ function CB.Layout(h, cfg, parentCfg)
         local height = tall
         local width = cfg.width
         local f = h.near
-        -- Under the personal display: as wide as it and cut the same way.
-        -- Otherwise each end has its own switch; the left one leans like
-        -- the target frame's end, so a bar under it can match.
+        -- Each end has its own switch; the left one leans like the target
+        -- frame's end, so a bar under it can match.
         local right, left = cfg.slant == true, cfg.slantLeft == true
-        -- Flipped, each angled end leans under: wider at the bottom than the top.
-        local flip = cfg.slantUnder == true
-        if at == "personal" then
-            width = ns.Personal.frame:GetWidth()
-            right, left = ns.Personal.Ends()
-            flip = false
-        elseif f and (at == "above" or at == "below") and cfg.fitFrame == true then
-            width = f:GetWidth() * f:GetEffectiveScale() / h:GetEffectiveScale()
+        -- A flipped end leans under: its bottom corner sticks out. Each end flips on its own.
+        local flipRight, flipLeft = cfg.slantUnder, cfg.slantUnderLeft
+        local slope = ns.UF.AngleOf(cfg.ownAngle, cfg.lean)
+        local shift = 0
+        if f and (at == "above" or at == "below") and cfg.fitFrame == true then
+            local ratio = f:GetEffectiveScale() / h:GetEffectiveScale()
+            width = f:GetWidth() * ratio
+            -- A shape of its own spans the frame's edge on the side it sits
+            -- by (its bottom corners below it, its top ones above), so it
+            -- never sticks out past the frame's angled ends.
+            local l, r
+            if CB.OwnSlope(cfg) then
+                l, r = CB.EdgeInset(f, at == "below" and f:GetHeight() or 0)
+            else
+                -- Wearing the frame's ends, it carries on the frame's slant
+                -- across the gap, so each end starts where that line is at the
+                -- bar's corner on the frame's box: its top for a plain end,
+                -- its bottom for a flipped one. Started at the frame's own
+                -- corner instead, the bar stuck out past the frame's edge.
+                local y = (tonumber(cfg.y) or 0) - pipRoom(h)
+                local top, bottom
+                if at == "below" then
+                    top = f:GetHeight() + (CB.AT_GAP + (f.foot or 0) - y) / ratio
+                    bottom = top + tall / ratio
+                else
+                    bottom = -(CB.AT_GAP + y) / ratio
+                    top = bottom - tall / ratio
+                end
+                local lT, rT = CB.EdgeInset(f, top)
+                local lB, rB = CB.EdgeInset(f, bottom)
+                l = ns.UF.FlipAt(f, "left") and lB or lT
+                r = ns.UF.FlipAt(f, "right") and rB or rT
+            end
+            width = width - (l + r) * ratio
+            shift = (l - r) / 2 * ratio
+            -- As wide as its frame it wears the frame's ends too, at the
+            -- frame's slope, so the two read as one shape, unless it has its
+            -- own angle: then its own ends and angle.
+            local fH = f:GetHeight()
+            if not CB.OwnSlope(cfg) then
+                right, left = ns.UF.HasEnd(f.ends, "right"), ns.UF.HasEnd(f.ends, "left")
+                flipRight, flipLeft = ns.UF.FlipAt(f, "right") == "right", ns.UF.FlipAt(f, "left") == "left"
+                if type(fH) == "number" and fH > 0 then slope = (f.endCut or f.cut or 0) / fH end
+            end
         end
         h:SetSize(2 * Pixel.Snap(h, width / 2), height)
-        cut = (right or left) and Pixel.Snap(h, tall * (at == "personal" and ns.Personal.Angle() or ns.UF.SLANT)) or 0
+        cut = (right or left) and Pixel.Snap(h, tall * slope) or 0
         side = right and left and "both" or right and "right" or left and "left" or nil
-        Style.Slant(h, side, cut, nil, flip and side or nil)
+        local under = ns.UF.UnderOf(right, left, flipRight, flipLeft)
+        Style.Slant(h, side, cut, nil, under)
         -- The fill's moving edge takes the angle of the end it runs toward.
         local edge
         if cfg.reverseFill == true then edge = left and "left" or nil else edge = right and "right" or nil end
-        Style.AngleFill(h.bar, edge, cut * (height - 2 * T) / height, flip or nil)
+        Style.AngleFill(h.bar, edge, cut * (height - 2 * T) / height, ns.UF.EdgeUnder(under, edge))
         if h.near and at == "above" then
-            CB.PlaceAt(h, h.near, at, cfg.x, cfg.y)
+            CB.PlaceAt(h, h.near, at, (tonumber(cfg.x) or 0) + shift, cfg.y)
         elseif h.near and at == "below" then
-            h.belowAt = { x = cfg.x, y = tonumber(cfg.y) or 0 }
+            h.belowAt = { x = (tonumber(cfg.x) or 0) + shift, y = tonumber(cfg.y) or 0 }
             CB.PlacePips(h)
         end
     end
     if h.under and not h.inFrame then DUI.Movers.Suspend(h.moverKey, at ~= "free") end
-    -- The fill runs the whole bar (under a portrait ring, if any). The icon and
-    -- text start past the ring.
-    h.bar:ClearAllPoints()
-    h.bar:SetPoint("TOPLEFT", h, "TOPLEFT", T, -T)
-    h.bar:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", -T, T)
+    -- The fill runs the whole bar (under a portrait ring, if any), or starts
+    -- past the spell icon. The icon and text start past the ring.
+    h.fillT, h.fillLead = T, 0
+    if not hang then h.trim, h.trimText = nil, nil end
+    CB.PlaceFill(h)
     local contentLead = h.lead
     if h.icon and cfg.showIcon and not hang and not middle then
         local s = tall - 2 * T
@@ -567,6 +795,10 @@ function CB.Layout(h, cfg, parentCfg)
         h.icon:SetSize(s, s)
         h.icon:Show()
         contentLead = lead + s
+        -- The fill starts past the icon: run under it, a cast's first stretch
+        -- filled out of sight and the bar looked like nothing had started.
+        h.fillLead = contentLead
+        CB.PlaceFill(h)
     elseif h.icon then
         h.icon:Hide()
     end
@@ -596,22 +828,32 @@ function CB.Layout(h, cfg, parentCfg)
     Style.SetTextSize(h.text, sizeOf(spell, "spell"))
     Style.SetTextSize(h.time, sizeOf(time, "time"))
     local sc, tc = textOpt(spell, "color", "spell"), textOpt(time, "color", "time")
-    h.text:SetTextColor(sc[1], sc[2], sc[3])
-    h.time:SetTextColor(tc[1], tc[2], tc[3])
+    DUI.Palette.Paint(h.text, "SetTextColor", sc, 1)
+    DUI.Palette.Paint(h.time, "SetTextColor", tc, 1)
     -- The text stays clear of angled ends: the frame's when inside it, the
     -- bar's own otherwise.
     local endCut, slant = cut, cut > 0 and side or nil
-    if slant and hang and h.under.ends then slant = h.under.ends end
+    if hang and cfg.slant ~= false and h.under.ends then
+        slant, endCut = h.under.ends, math.max(endCut, h.hangPad or 0)
+    end
     if h.into then
         endCut = h.attached.cut or 0
         slant = h.attached.spec and h.attached.spec.slant
     end
-    local clearLeft = (slant == "left" or slant == "both") and not (h.icon and h.icon:IsShown())
-    local leftPad = CB.PAD + contentLead + (clearLeft and endCut or 0)
-    local rightPad = CB.PAD + ((slant == "right" or slant == "both") and endCut or 0)
+    local iconUp = h.icon and h.icon:IsShown()
+    local clearLeft = (slant == "left" or slant == "both") and not iconUp
+    -- With the icon up the bar already starts past it, so the text doesn't
+    -- step over it a second time.
+    local iconLead = iconUp and contentLead or 0
+    -- Hung under a frame the fill already stops short of each angled end
+    -- (CB.Hang), so the text only needs the rest of the angle.
+    local tt = h.trimText
+    local leftPad = CB.PAD + (iconUp and 0 or contentLead) + (clearLeft and math.max(0, endCut - (tt and tt.left or 0)) or 0)
+    local rightPad = CB.PAD + ((slant == "right" or slant == "both") and math.max(0, endCut - (tt and tt.right or 0)) or 0)
     if h.into then
-        -- The frame's portrait ring sits over the outer end.
-        local ring = h.attached.ringInset or 0
+        -- The frame's portrait ring sits over the outer end; the power bar
+        -- already starts at it (powerRing), so only what's left.
+        local ring = math.max(0, (h.attached.ringInset or 0) - (h.attached.powerRing or 0))
         if slant == "left" then rightPad = rightPad + ring elseif slant == "right" then leftPad = leftPad + ring end
     elseif hang and side == "left" then
         -- The target's ring hangs over the bar's right end, so the time stays clear.
@@ -623,12 +865,15 @@ function CB.Layout(h, cfg, parentCfg)
     local sPos, tPos = textOpt(spell, "pos", "spell"), textOpt(time, "pos", "time")
     local sx, sy = (tonumber(spell.x) or 0) + dx, (tonumber(spell.y) or 0) + lift
     local tx, ty = (tonumber(time.x) or 0) + dx, (tonumber(time.y) or 0) + lift
+    -- Centered text sits at the middle of the whole bar, icon included, with
+    -- the same room on both sides: centered past the icon it read as off.
+    local room = math.max(iconLead + leftPad, rightPad)
     h.time:ClearAllPoints()
     h.time:SetJustifyH(tPos == "left" and "LEFT" or tPos == "center" and "CENTER" or "RIGHT")
     if tPos == "left" then
         h.time:SetPoint("LEFT", h.bar, "LEFT", leftPad + tx, ty)
     elseif tPos == "center" then
-        h.time:SetPoint("CENTER", h.bar, "CENTER", (leftPad - rightPad) / 2 + tx, ty)
+        h.time:SetPoint("CENTER", h.bar, "CENTER", -iconLead / 2 + tx, ty)
     else
         h.time:SetPoint("RIGHT", h.bar, "RIGHT", -rightPad + tx, ty)
     end
@@ -641,6 +886,9 @@ function CB.Layout(h, cfg, parentCfg)
     elseif timeUp and sPos == "right" and tPos == "left" then
         h.text:SetPoint("LEFT", h.time, "RIGHT", 4, sy - ty)
         h.text:SetPoint("RIGHT", h.bar, "RIGHT", -rightPad + sx, sy)
+    elseif sPos == "center" then
+        h.text:SetPoint("LEFT", h.bar, "LEFT", room - iconLead + sx, sy)
+        h.text:SetPoint("RIGHT", h.bar, "RIGHT", -room + sx, sy)
     else
         h.text:SetPoint("LEFT", h.bar, "LEFT", leftPad + sx, sy)
         h.text:SetPoint("RIGHT", h.bar, "RIGHT", -rightPad + sx, sy)
@@ -651,10 +899,15 @@ function CB.Layout(h, cfg, parentCfg)
 end
 
 -- A texture over the fill, cut like it: to the bar's own shell, or inside the
--- frame to the frame's angle (like the bar it covers).
+-- frame to the frame's angle (like the bar it covers). Style.Clip only notes
+-- the clip for the next layout, and the bar was laid out long before, so it
+-- lays out again now or the texture runs square past the bar's angled end.
 function clipIn(h, tex)
     if h.into then Style.ClipLike(tex, h.into:GetStatusBarTexture())
-    else Style.Clip(h, tex, "inner") end
+    else
+        Style.Clip(h, tex, "inner")
+        Style.LayoutSlant(h)
+    end
 end
 
 -- A secret "can't interrupt" flag (boss fights, keystones, battlegrounds). The
@@ -671,8 +924,18 @@ local function paintLockedBack(h, pal, ni)
     local k = Style.BAR_BACK_DIM
     local lr, lg, lb = pal.locked.r, pal.locked.g, pal.locked.b
     if CB.cfg.fill == "pair" and DUI.Gradients then lr, lg, lb = DUI.Gradients.Mid("CAST_LOCKED") end
-    h.backOff = CreateColor(r, g, b, a or 1)
-    back:SetVertexColorFromBoolean(ni, CreateColor(lr * k, lg * k, lb * k, Style.BAR_BACK_ALPHA), h.backOff)
+    -- Two color objects per bar, refilled each paint: this runs on every cast
+    -- while the flag is secret.
+    local off, on = h.backOffColor, h.backOnColor
+    if not off then
+        off, on = CreateColor(r, g, b, a or 1), CreateColor(lr * k, lg * k, lb * k, Style.BAR_BACK_ALPHA)
+        h.backOffColor, h.backOnColor = off, on
+    else
+        off.r, off.g, off.b, off.a = r, g, b, a or 1
+        on.r, on.g, on.b, on.a = lr * k, lg * k, lb * k, Style.BAR_BACK_ALPHA
+    end
+    h.backOff = off
+    back:SetVertexColorFromBoolean(ni, on, off)
 end
 
 local function paintLocked(h, pal)
@@ -722,6 +985,143 @@ function CB.Painted(h)
         notInterruptible = h.notInterruptible, interrupted = h.holding == true })
 end
 
+-- The color picked for the spell on your own bar (casts.spellColors, a list of
+-- { name, color, icon }), or nil. It goes by name so every rank matches, and
+-- the latest pick wins. Only your own bar asks: another unit's spell id can
+-- be secret, yours never is.
+function CB.SpellColor(h)
+    if h.kind ~= "player" then return nil end
+    local list = CB.cfg.spellColors
+    if type(list) ~= "table" or #list == 0 then return nil end
+    local name = h.sampleSpell
+    if not h.test then
+        local id = h.spellID
+        if isSecret(id) or type(id) ~= "number" then return nil end
+        name = C_Spell.GetSpellName(id)
+    end
+    if isSecret(name) or type(name) ~= "string" then return nil end
+    name = name:lower()
+    for i = #list, 1, -1 do
+        local e = list[i]
+        if type(e) == "table" and type(e.name) == "string" and type(e.color) == "table"
+            and e.name:lower() == name then
+            return e.color
+        end
+    end
+    return nil
+end
+
+-- Editing the list (the Cast Bars page). A new spell starts in the next of
+-- these colors, so adding one shows a change at once; a click on its swatch
+-- picks another.
+CB.SPELL_COLOR_START = {
+    { 0.36, 0.78, 0.38 }, { 0.62, 0.38, 0.86 }, { 0.32, 0.62, 0.92 },
+    { 0.94, 0.58, 0.24 }, { 0.86, 0.30, 0.30 }, { 0.30, 0.78, 0.74 },
+}
+
+local function spellColorList()
+    local list = {}
+    for i, e in ipairs(type(CB.cfg.spellColors) == "table" and CB.cfg.spellColors or {}) do
+        if type(e) == "table" then
+            list[i] = { name = e.name, icon = e.icon,
+                        color = type(e.color) == "table" and { e.color[1], e.color[2], e.color[3] } or nil }
+        end
+    end
+    return list
+end
+
+local function saveSpellColors(list)
+    DUI:Set("UnitFrames", "casts.spellColors", list)
+end
+
+-- The spell's game name and icon, from a name or an id typed in.
+local function spellOf(text)
+    local id = tonumber(text)
+    if id then
+        local name = C_Spell.GetSpellName(id)
+        if type(name) ~= "string" or name == "" then return nil end
+        return name, C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
+    end
+    local info = C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(text)
+    if type(info) == "table" and type(info.name) == "string" then return info.name, info.iconID end
+    -- Your spellbook, any case.
+    local low = text:lower()
+    for _, e in ipairs(CB.BookSpells()) do
+        if e.name:lower() == low then return e.name, e.icon end
+    end
+    return nil
+end
+
+-- Your spellbook's spells, highest rank, by name: { name, icon }.
+function CB.BookSpells()
+    local SD = DUI.Book and DUI.Book.SpellData
+    local data = SD and SD.Read(false)
+    local out, seen = {}, {}
+    for _, section in ipairs(data and data.sections or {}) do
+        for _, e in ipairs(section.spells or {}) do
+            if type(e.name) == "string" and not e.passive and not e.future and not seen[e.name] then
+                seen[e.name] = true
+                out[#out + 1] = { name = e.name, icon = e.icon }
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return out
+end
+
+-- Adds a spell by name or id. Returns its name, or nil and why not.
+function CB.AddSpellColor(text)
+    text = strtrim(text or "")
+    if text == "" then return nil end
+    local name, icon = spellOf(text)
+    if not name then
+        return nil, tonumber(text) and DUI.L["No spell has that ID."]
+            or DUI.L["No spell by that name in your spellbook. Type its spell ID instead."]
+    end
+    local list = spellColorList()
+    for i, e in ipairs(list) do
+        if type(e.name) == "string" and e.name:lower() == name:lower() then
+            -- Already there: it moves to the end, so the preview shows it.
+            table.remove(list, i)
+            list[#list + 1] = e
+            saveSpellColors(list)
+            return name
+        end
+    end
+    local start = CB.SPELL_COLOR_START[(#list % #CB.SPELL_COLOR_START) + 1]
+    list[#list + 1] = { name = name, icon = icon, color = { start[1], start[2], start[3] } }
+    saveSpellColors(list)
+    return name
+end
+
+function CB.RemoveSpellColor(i)
+    local list = spellColorList()
+    if not list[i] then return end
+    table.remove(list, i)
+    saveSpellColors(list)
+end
+
+function CB.SetSpellColor(i, rgb)
+    local list = spellColorList()
+    if not (list[i] and type(rgb) == "table") then return end
+    list[i].color = { rgb[1], rgb[2], rgb[3] }
+    saveSpellColors(list)
+end
+
+-- Names from your spellbook that start with what was typed (W.Complete).
+function CB.SuggestSpells(text)
+    text = strtrim(text or "")
+    if #text < 2 or text:match("^%d+$") then return nil end
+    local low, out = text:lower(), {}
+    for _, e in ipairs(CB.BookSpells()) do
+        if e.name:lower():find(low, 1, true) == 1 then
+            out[#out + 1] = { insert = e.name, from = 1, to = #text, label = e.name }
+            if #out >= 8 then break end
+        end
+    end
+    return #out > 0 and out or nil
+end
+
 function paintColor(h)
     -- Reset the empty part to the plain color the last secret flag picked from.
     local off, back = h.backOff, backOf(h)
@@ -731,6 +1131,7 @@ function paintColor(h)
     -- A plugin's fill: white under its texture, no gradient, no class layers.
     if owned("fill") then
         Style.SetBarGradient(h.bar, false)
+        Style.ClearBarStops(h.bar)
         tex:SetVertexColor(1, 1, 1, 1)
         CB.PaintHiddenClass(h)
         return
@@ -748,12 +1149,22 @@ function paintColor(h)
             return
         end
         tex:SetVertexColor(pal.locked.r, pal.locked.g, pal.locked.b, 1)
+        Style.NoteFillRGB(tex, pal.locked.r, pal.locked.g, pal.locked.b)
         local back = backOf(h)
         if back then
             local k = Style.BAR_BACK_DIM
             back:SetVertexColor(pal.locked.r * k, pal.locked.g * k, pal.locked.b * k, Style.BAR_BACK_ALPHA)
         end
         CB.PaintHiddenClass(h)
+        return
+    end
+    -- A spell given its own color: a gradient from that color, whatever the fill.
+    local own = CB.SpellColor(h)
+    if own then
+        Style.SetBarGradient(h.bar, false)
+        Style.ClearBarStops(h.bar)
+        CB.PaintHiddenClass(h)
+        DUI.Gradients.PaintFrom(h.bar, own)
         return
     end
     -- A caster whose class the game hides (battlegrounds): the class layers
@@ -766,9 +1177,16 @@ function paintColor(h)
         if not isSecret(isPlayer) and isPlayer then
             local _, token = UnitClass(h.unit)
             if not isSecret(token) and token then
-                base = CreateColor(Style.ClassColor(token))
+                base = scratchColor(Style.ClassColor(token))
             end
         end
+    end
+    -- Your own gradient: the same colors for casts and channels.
+    if CB.cfg.fill == "customGradient" and DUI.Gradients then
+        Style.SetBarGradient(h.bar, false)
+        DUI.Gradients.PaintStops(h.bar, pal.cfg.customGradient or CB.cfg.customGradient)
+        CB.PaintHiddenClass(h)
+        return
     end
     -- The fill (Fill style): the Daylight gradient, or the Gradients page's pair
     -- (cast / channel, or the caster's class), else the plain color.
@@ -783,9 +1201,10 @@ function paintColor(h)
         return
     end
     CB.PaintHiddenClass(h, hidden, "class")
-    if sweep then base = WHITE elseif grad then base = CreateColor(Style.FlatSweep()) end
+    if sweep then base = WHITE elseif grad then base = scratchColor(Style.FlatSweep()) end
     tex = h.bar:GetStatusBarTexture()
     tex:SetVertexColor(base.r, base.g, base.b, 1)
+    Style.NoteFillRGB(tex, base.r, base.g, base.b)
     -- The empty part in the same color, dimmed like every bar.
     local back = backOf(h)
     if back and not grad then
@@ -825,9 +1244,30 @@ function CB.Stop(h, glide)
     end
 end
 
+-- The fade engine's paint for your cast bar, which has a fade setting of its
+-- own. A bar fading out at the end of a cast is left to finish.
+function CB.PaintFade(h, a)
+    h.fadeNow = a
+    local key = h.__duiAlphaKey
+    if key and key.goal == 0 then return end
+    h:SetAlpha(a)
+end
+
+-- Puts a bar that was just shown back at its fade: its own (yours), or its
+-- frame's (the target's and focus's), so a cast never snaps a faded bar to full.
+function CB.Refade(h)
+    local o = h.fadeOf
+    if o then
+        ns.UF.PaintFade(o, o.fadeNow)
+    elseif type(h.fadeNow) == "number" then
+        h:SetAlpha(h.fadeNow)
+    end
+end
+
 -- Show the bar at once, cancelling a fade out in progress.
 local function showBar(h)
     DUI.Motion.AlphaTo(h, 1, 0)
+    CB.Refade(h)
     CB.SetUp(h, true)
 end
 
@@ -885,9 +1325,14 @@ local function rightAt(h, W, y, inset)
         dy, dx, FW, FH = ft - ht, hl - fl, frame:GetWidth(), frame:GetHeight()
         inset = Pixel.Px(frame, DUI.DB.General().borderPx)
     end
-    local cut = sl and (sl.side == "right" or sl.side == "both") and not sl.ref and not sl.under and sl.cut or 0
+    local angled = sl and (sl.side == "right" or sl.side == "both") and not sl.ref
+    local cut = angled and sl.cut or 0
     if type(cut) ~= "number" or type(FH) ~= "number" or FH <= 0 then cut = 0 end
-    return math.min(W, FW - dx - inset - cut * (dy + y) / (FH or 1))
+    -- How far in the end is at that height: most at the bottom, or at the top
+    -- on a flipped end (its bottom corner sticks out).
+    local t = (dy + y) / (FH or 1)
+    if angled and (sl.under == "right" or sl.under == "both") then t = 1 - t end
+    return math.min(W, FW - dx - inset - cut * t)
 end
 
 -- The bar's shape for the kick's pieces (Motion.LayPiece): its right end
@@ -980,7 +1425,9 @@ function CB.Interrupted(h)
             DUI.Gradients.Paint(h.bar, "CAST_INTERRUPTED")
         else
             local c = colorsOf(h).cfg.interrupted or CB.cfg.interrupted
-            h.bar:GetStatusBarTexture():SetVertexColor(c[1], c[2], c[3], 1)
+            local tex = h.bar:GetStatusBarTexture()
+            DUI.Palette.Paint(tex, "SetVertexColor", c, 1)
+            Style.NoteFillRGB(tex, c[1], c[2], c[3])
         end
     end
     h.text:SetText(INTERRUPTED or DUI.L["Interrupted"])
@@ -994,8 +1441,18 @@ end
 -- Test mode: a frozen bar partway through a sample cast { text, value, icon }.
 function CB.ShowSample(h, cast)
     if not h then return end
+    -- With channel ticks on, your bar's sample is a channel, to show them.
+    if h.kind == "player" and CB.cfg.channelTicks == true and cast.channel then cast = cast.channel end
+    -- With spell colors set, your bar's sample is the last spell picked, in its color.
+    local list = h.kind == "player" and CB.cfg.spellColors
+    local last = type(list) == "table" and list[#list]
+    if type(last) == "table" and type(last.name) == "string" then
+        cast = { text = last.name, value = cast.value, icon = last.icon or cast.icon }
+    end
+    h.sampleSpell = cast.text
     h.test = true
     h.duration = nil
+    CB.PlaceTicks(h, cast.ticks or 0)
     h.bar:SetMinMaxValues(0, 1)
     h.bar:SetValue(cast.value)
     h.text:SetText(showsName(h) and cast.text or "")
@@ -1115,6 +1572,75 @@ function CB.BatchMade(h, spell)
     end
 end
 
+-- How many times each channel hits, every rank, so the bar can mark where the
+-- next tick lands and the player stops a channel without losing one. Penance's
+-- count is not yet seen in game.
+CB.CHANNEL_TICKS = {}
+for n, ids in pairs({
+    [3] = { 15407, 17311, 17312, 17313, 17314, 18807,       -- Mind Flay
+            5143,                                            -- Arcane Missiles, rank 1
+            402174, 1240720, 1240721, 1316995 },             -- Penance
+    [4] = { 5144,                                            -- Arcane Missiles, rank 2
+            12051,                                           -- Evocation
+            5740, 6219, 11677, 11678 },                      -- Rain of Fire
+    [5] = { 5145, 8416, 8417, 10211, 10212, 25345,           -- Arcane Missiles
+            689, 699, 709, 7651, 11699, 11700,               -- Drain Life
+            5138, 6226, 11703, 11704,                        -- Drain Mana
+            1120, 8288, 8289, 11675,                         -- Drain Soul
+            740, 8918, 9862, 9863 },                         -- Tranquility
+    [6] = { 1510, 14294, 14295 },                            -- Volley
+    [8] = { 10, 6141, 8427, 10185, 10186, 10187 },           -- Blizzard
+    [10] = { 755, 3698, 3699, 3700, 11693, 11694, 11695,     -- Health Funnel
+             16914, 17401, 17402 },                          -- Hurricane
+    [15] = { 1949, 11683, 11684 },                           -- Hellfire
+}) do
+    for _, id in ipairs(ids) do CB.CHANNEL_TICKS[id] = n end
+end
+
+-- Only your own bar: your casts stay plain under every restriction, while
+-- other units' spell ids can be secret.
+local function ticksOf(h, spell, channel)
+    if not channel or h.kind ~= "player" or CB.cfg.channelTicks ~= true then return 0 end
+    if isSecret(spell) or type(spell) ~= "number" then return 0 end
+    return CB.CHANNEL_TICKS[spell] or 0
+end
+
+-- n ticks = n - 1 lines between them; the last tick is the bar's end.
+function CB.PlaceTicks(h, n)
+    local lines = h.tickLines
+    if n <= 1 and not lines then return end
+    if not lines then
+        h.tickFrame = CreateFrame("Frame", nil, h)
+        h.tickFrame:SetAllPoints(h.bar)
+        h.tickFrame:SetFrameLevel(h.bar:GetFrameLevel() + 1)
+        -- A new width (a layout mid-channel) moves the lines with it.
+        h.tickFrame:SetScript("OnSizeChanged", function() CB.PlaceTicks(h, h.tickCount or 0) end)
+        lines = {}
+        h.tickLines = lines
+    end
+    h.tickCount = n
+    local w = h.bar:GetWidth() or 0
+    local px = DUI.Pixel.Px(h.bar, 2)
+    local ink = Style.INK.VALUE
+    for i = 1, math.max(n - 1, #lines) do
+        local t = lines[i]
+        if i < n and w > 0 then
+            if not t then
+                t = h.tickFrame:CreateTexture(nil, "OVERLAY")
+                lines[i] = t
+            end
+            DUI.Palette.Paint(t, "SetColorTexture", ink, 0.7)
+            t:ClearAllPoints()
+            t:SetPoint("TOP", h.bar, "TOPLEFT", w * i / n, 0)
+            t:SetPoint("BOTTOM", h.bar, "BOTTOMLEFT", w * i / n, 0)
+            t:SetWidth(px)
+            t:Show()
+        elseif t then
+            t:Hide()
+        end
+    end
+end
+
 function CB.Refresh(h, glide)
     if not glide then                    -- not a cast event: a new unit or a setting
         CB.Unkick(h)
@@ -1127,25 +1653,28 @@ function CB.Refresh(h, glide)
     if type(u) ~= "string" then CB.Stop(h); return end
     local channel = false
     -- displayName, like the game's own bar. The first value can be a raw untranslated name.
-    local _, name, texture, from, to, craft, _, notInterruptible, spell = UnitCastingInfo(u)
+    -- Whether there is a cast is the first value, as the game's bar asks: a mob's channel
+    -- can come without a display name, and then the spell's own name stands in.
+    local real, name, texture, from, to, craft, _, notInterruptible, spell = UnitCastingInfo(u)
     -- A craft reports it can't be interrupted, but the locked gray is meant as
     -- a warning about casts you can't kick, so draw a craft like any other cast.
     local batch
     if not isSecret(craft) and craft == true then
         notInterruptible = false
         batch = CB.Batch(h, spell, from, to)
-    elseif type(name) ~= "nil" then
+    elseif type(real) ~= "nil" then
         h.batch = nil
     end
-    if type(name) == "nil" then
-        _, name, texture, _, _, _, notInterruptible, spell = UnitChannelInfo(u)
+    if type(real) == "nil" then
+        real, name, texture, _, _, _, notInterruptible, spell = UnitChannelInfo(u)
         channel = true
-        if type(name) ~= "nil" then h.batch = nil end
+        if type(real) ~= "nil" then h.batch = nil end
     end
-    if type(name) == "nil" then
+    if type(real) == "nil" then
         if not CB.BatchWait(h) then CB.Stop(h, glide) end
         return
     end
+    if type(name) == "nil" then name = real end
     local duration, count = batch, nil
     if batch then
         local b = h.batch
@@ -1160,6 +1689,7 @@ function CB.Refresh(h, glide)
     h.notInterruptible = notInterruptible
     h.channel = channel
     h.spellID = spell
+    CB.PlaceTicks(h, ticksOf(h, spell, channel))
     CB.UpdateKickMark(h)
     -- With the name off, a batch still shows its progress.
     if showsName(h) then h.text:SetText(name) else h.text:SetText(count or "") end

@@ -71,10 +71,13 @@ local function tip(owner, title, line, hint)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         local Tips = DUI.Tips
         Tips.Clear()
-        Tips.Title(type(title) == "function" and title() or title)
-        local l = type(line) == "function" and line() or line
+        -- A piece given as a function may have nothing to say right now (nil), so
+        -- "f() or f" would hand the function itself on.
+        local function read(v) if type(v) == "function" then return v() end return v end
+        Tips.Title(read(title))
+        local l = read(line)
         if l then Tips.Text(l) end
-        local h = type(hint) == "function" and hint() or hint
+        local h = read(hint)
         if h then Tips.Hint(h) end
         Tips.Flush(GameTooltip)
         GameTooltip:Show()
@@ -164,8 +167,9 @@ function Window.Place(f)
     if type(pos) == "table" and type(pos[1]) == "number" and type(s) == "number" and s > 0 then
         f:SetPoint(type(pos.at) == "string" and pos.at or "TOPLEFT", UIParent, "BOTTOMLEFT", pos[1] * u / s, pos[2] * u / s)
     else
+        -- Counted from the play area's edges (General > Size), like every default spot.
         local d = f.defaultPoint
-        f:SetPoint(d[1], UIParent, d[2], d[3], d[4])
+        f:SetPoint(d[1], UIParent, d[2], DUI.Movers.AreaX(d[2], d[3]), d[4])
     end
 end
 
@@ -191,9 +195,11 @@ local function onHandleMoved(f, key)
     local positions = DUI.DB.Positions()
     local p = positions[key]
     if p then
-        local h = DUI.Movers.Handle(key)
-        local w, hgt = 0, 0
-        if h then w, hgt = h:GetWidth(), h:GetHeight() end
+        -- The window's own size, as drawn: the handle can be taller (its least
+        -- size), and since it sits on the window's middle, taking its top would
+        -- lift the window a few pixels on every move.
+        local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        local w, hgt = (f:GetWidth() or 0) * r, (f:GetHeight() or 0) * r
         local at = anchorOf(f)
         local x, y = DUI.Movers.PointOf(at, UIParent:GetWidth() / 2 + p[1], UIParent:GetHeight() / 2 + p[2], w, hgt)
         f.Set("position", { x, y, at = at })
@@ -324,6 +330,11 @@ function Window.Create(spec)
     f.money = text(f, Window.TEXT_SIZE, "RIGHT")
     f.money:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -E, E)
     if spec.kind == "bag" then
+        -- A click on the gold picks some up for a trade or a letter, as the
+        -- game's backpack money does.
+        f.moneyButton = CreateFrame("Button", nil, f)
+        f.moneyButton:SetAllPoints(f.money)
+        f.moneyButton:SetScript("OnClick", function() Window.PickUpMoney(f) end)
         -- Shown only at a vendor with something to sell (Window.UpdateSell).
         f.sellJunk = Window.TextButton(f, L["Sell junk"])
         -- On the bar's row, away from the money and currencies below.
@@ -373,6 +384,7 @@ function Window.Create(spec)
         self.opening = true
         if self.stale then Window.Relayout(self) end
         Window.FillDirty(self)
+        ns.Items.CheckIcons()   -- slots filled while closed whose picture came late
         self.opening = nil
         ns.Items.ShineNew(self)
         if spec.onShow then spec.onShow(self) end
@@ -465,17 +477,26 @@ end
 
 -- What a right click does to this item here, in the game's own words.
 function Window.PadUseLabel(f, b)
-    local info = padItem(b)
+    local info, bag, slot = padItem(b)
     if not info then return nil end
     if f.kind == "bank" then return L["To your bags"] end
     if ns.Bank and ns.Bank.open then return L["To the bank"] end
     local merchant = _G.MerchantFrame
-    if merchant and merchant:IsShown() and not info.hasNoValue then return CONTEXT_ACTION_LABEL_SELL or L["Sell"] end
+    if merchant and merchant:IsShown() then
+        -- The buyback tab: the game's right click does nothing there.
+        if merchant.selectedTab == 2 then return nil end
+        if not info.hasNoValue then return CONTEXT_ACTION_LABEL_SELL or L["Sell"] end
+    end
     if info.hasLoot then return CONTEXT_ACTION_LABEL_OPEN or L["Open"] end
     if info.isReadable then return CONTEXT_ACTION_LABEL_READ or L["Read"] end
     local link = info.hyperlink
     if link and C_Item.IsEquippableItem and C_Item.IsEquippableItem(link) then return CONTEXT_ACTION_LABEL_EQUIP or L["Equip"] end
     if C_Item.GetItemSpell and C_Item.GetItemSpell(info.itemID) then return CONTEXT_ACTION_LABEL_USE or L["Use"] end
+    -- An item that starts a quest has no use spell, but using it starts the
+    -- quest. The game's footer offers Use for anything IsUsableItem allows.
+    local quest = C_Container.GetContainerItemQuestInfo and C_Container.GetContainerItemQuestInfo(bag, slot)
+    if type(quest) == "table" and quest.questID and not quest.isActive then return CONTEXT_ACTION_LABEL_USE or L["Use"] end
+    if C_Item.IsUsableItem and C_Item.IsUsableItem(info.itemID) then return CONTEXT_ACTION_LABEL_USE or L["Use"] end
     return nil
 end
 
@@ -490,11 +511,58 @@ function Window.PadDestroy(b)
     if guid then C_Item.DeleteItem(guid) end
 end
 
+-- How many to split off, picked from a second menu, as the mouse's split box
+-- needs typing.
+function Window.PadSplit(b)
+    local info, bag, slot = padItem(b)
+    if not info or info.isLocked then return end
+    local keys, values = {}, {}
+    local half = math.floor((info.stackCount or 0) / 2)
+    for _, n in ipairs(ns.Stack.SplitAmounts(info.stackCount)) do
+        keys[#keys + 1] = n
+        values[n] = n == half and string.format(L["%d (half)"], n) or tostring(n)
+    end
+    if #keys == 0 then return end
+    DUI.Widgets.OpenMenu(b, keys, values, nil, function(n)
+        if not ns.Stack.SplitInto(bag, slot, n) then DUI.ShowError(ERR_INV_FULL or L["Your bags are full."]) end
+    end)
+end
+
+-- Whether the pet will eat the item in this slot now, as the game's bag asks
+-- before offering Feed Pet (ContainerFrame.lua Gamepad_IsFeedToPetValid).
+Window.FEED_PET = 6991
+function Window.PetEats(info)
+    if not (ns.FeedPet and ns.FeedPet.Known()) or not UnitExists("pet") then return false end
+    local can = C_PetInfo and C_PetInfo.CanPetEatItem
+    if type(can) ~= "function" or not can(info.itemID) then return false end
+    local usable = C_Spell and C_Spell.IsSpellUsable
+    if type(usable) == "function" then
+        local yes = usable(Window.FEED_PET)
+        if issecretvalue and issecretvalue(yes) then return false end
+        return yes == true
+    end
+    return true
+end
+
 function Window.PadMore(b)
-    local info = padItem(b)
+    local info, bag, slot = padItem(b)
     if not info then return end
     local keys, values = {}, {}
-    if C_Item.GetItemSpell and C_Item.GetItemSpell(info.itemID) then
+    -- Feeding casts Feed Pet on the food, which only a secure button can do: A
+    -- on the row clicks one (W.OpenMenu's secure rows). The game's bag drops
+    -- the food on the pet instead, but that runs as its own untainted code.
+    local feed = Window.PetEats(info)
+    if feed then
+        keys[#keys + 1] = "feed"
+        values.feed = CONTEXT_ACTION_LABEL_FEED_TO_PET or L["Feed Pet"]
+    end
+    if (info.stackCount or 0) > 1 and not info.isLocked then
+        keys[#keys + 1] = "split"
+        values.split = L["Split stack"]
+    end
+    -- The game offers this for anything IsUsableItem allows, a quest starter too.
+    if (C_Item.GetItemSpell and C_Item.GetItemSpell(info.itemID))
+        or (C_Item.IsUsableItem and C_Item.IsUsableItem(info.itemID)) then
         keys[#keys + 1] = "bind"
         values.bind = CONTEXT_ACTION_LABEL_BIND_TO_GAMEPAD_ACTION_BAR or L["Put on a controller bar"]
     end
@@ -513,8 +581,14 @@ function Window.PadMore(b)
             Window.PadDestroy(b)
         elseif k == "share" then
             DUI.Pad.Share(info.hyperlink, b)
+        elseif k == "split" then
+            -- A frame later: the first menu is still closing.
+            C_Timer.After(0, function() Window.PadSplit(b) end)
         end
-    end, nil, { confirm = { destroy = true } })
+    end, nil, { confirm = { destroy = true }, secure = feed and function(k)
+        if k ~= "feed" then return nil end
+        return { type = "spell", spell = Window.FEED_PET, ["target-bag"] = bag, ["target-slot"] = slot }
+    end or nil })
 end
 
 -- The groups' headings, as stops LB and RB move the D-pad to.
@@ -542,15 +616,106 @@ local function padGroups(f)
     return out, here
 end
 
+-- Windows where a right click on an item hands it over (deposit, attach, post,
+-- trade, upgrade) instead of using it. From the game's own right click
+-- (ContainerFrameItemButtonMixin:OnModifiedClick, ContainerFrame.lua), plus the
+-- windows that take an item through it.
+Window.HAND_OVER = { "BankFrame", "GuildBankFrame", "MailFrame", "TradeFrame", "AuctionHouseFrame", "AuctionFrame",
+                     "ItemUpgradeFrame", "ObliterumForgeFrame", "ChallengesKeystoneFrame", "AzeriteRespecFrame",
+                     "RuneforgeFrame", "ScrappingMachineFrame", "ItemInteractionFrame" }
+
+-- Whether a right click on this item, here and now, hands it over instead of
+-- using it: then only the item button's own click does the right thing. One
+-- check for the controller's X and the mouse's right click (Items.UseOver).
+function Window.HandsOver(info)
+    if ns.Bank and ns.Bank.open then return true end
+    local merchant = _G.MerchantFrame
+    if merchant and merchant:IsShown() then
+        -- The buyback tab: the game's click does nothing. Otherwise an item
+        -- with a value is sold; one without is used, as anywhere else.
+        if merchant.selectedTab == 2 then return true end
+        if not (info and info.hasNoValue) then return true end
+    end
+    for _, frameName in ipairs(Window.HAND_OVER) do
+        local frame = _G[frameName]
+        if type(frame) == "table" and frame.IsShown and frame:IsShown() then return true end
+    end
+    return false
+end
+
+-- What X does in the game's own words when the item is used where it is.
+local USED_IN_PLACE = {
+    [CONTEXT_ACTION_LABEL_USE or L["Use"]] = true, [CONTEXT_ACTION_LABEL_EQUIP or L["Equip"]] = true,
+    [CONTEXT_ACTION_LABEL_OPEN or L["Open"]] = true, [CONTEXT_ACTION_LABEL_READ or L["Read"]] = true,
+}
+
+-- X uses, equips, opens or reads an item by bag and slot, the way a macro's
+-- /use does, not by clicking this bag's item button. The button is this
+-- addon's, so the game's click code runs tainted, and so does every event the
+-- use fires inside it (CURRENT_SPELL_CAST_CHANGED, ITEM_LOCK_CHANGED): the
+-- game's bag frames then call CloseAllBags tainted, and the controller refuses
+-- SetPreferredGamepadInteractTarget until a reload. Where a right click hands the
+-- item over (Window.HandsOver), X keeps the item button's own click: the secure
+-- use would use or equip the item there instead. So does a locked slot
+-- (Guard.lua): its click is switched off at a vendor and under Disenchant, and a
+-- use by bag and slot would go around that.
+function Window.PadUseSecure(window, slotButton)
+    local label = Window.PadUseLabel(window, slotButton)
+    if not label then return nil end
+    local info, bag, slot = padItem(slotButton)
+    if info and USED_IN_PLACE[label] and not slotButton.dluiGuarded and not Window.HandsOver(info) then
+        -- A /use macro rather than the "item" action, which would equip a quest
+        -- item you can wear instead of starting its quest (Items.UseOver).
+        return { type = "macro", macrotext = "/use " .. bag .. " " .. slot }
+    end
+    return { type = "click", clickbutton = slotButton }
+end
+
+-- An enchant, oil or armor kit picked with X goes on to the character window,
+-- as from the game's own bag: its click marks the pick as from a bag
+-- (ItemButtonUtil.MarkItemSelectionFromBag) and the game then opens its
+-- character window on ENCHANT_SPELL_SELECTED. X here uses the item by bag and
+-- slot, which the game doesn't count as a bag pick. The event fires inside the
+-- use, before X's follow-up, but either may come first, so each waits up to
+-- Window.ENCHANT_WAIT seconds for the other.
+Window.ENCHANT_WAIT = 0.5
+local enchantAt, usedAt
+
+local function openForEnchant()
+    enchantAt, usedAt = nil, nil
+    C_Timer.After(0, function()
+        local CP = DUI.Char and DUI.Char.CharacterPage
+        if CP and CP.OpenForEnchant then DUI.SafeCall(CP.OpenForEnchant) end
+    end)
+end
+
+local function near(t) return t ~= nil and GetTime() - t <= Window.ENCHANT_WAIT end
+
+function Window.PadUsed()
+    if near(enchantAt) then return openForEnchant() end
+    usedAt = GetTime()
+end
+
+function Window.EnchantPicked()
+    if near(usedAt) then return openForEnchant() end
+    enchantAt = GetTime()
+end
+
 function Window.PadSetup(f)
+    if not Window.enchantWatched then
+        Window.enchantWatched = true
+        DUI.RegisterEvent("ENCHANT_SPELL_SELECTED", Window.EnchantPicked)
+    end
     f.padKeys = {
         { key = "X", label = function(b) return Window.PadUseLabel(f, b) end, button = "RightButton",
-          secure = function(b)
-              if not Window.PadUseLabel(f, b) then return nil end
-              return { type = "click", clickbutton = b }
-          end },
+          secure = function(slotButton) return Window.PadUseSecure(f, slotButton) end,
+          after = Window.PadUsed },
         { key = "Y", label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
           when = function(b) return padItem(b) ~= nil end, run = Window.PadMore },
+        -- An item held: B puts it back before it closes anything, as the game's bag.
+        { key = "B", follow = true, label = FRAME_ACTION_BACK or BACK or L["Back"],
+          when = function() return type(CursorHasItem) == "function" and CursorHasItem() == true end,
+          run = function() ClearCursor() end },
     }
     f.padTabs = function() return padGroups(f) end
     f.padTabsLabel = L["Groups"]
@@ -845,17 +1010,36 @@ function Window.PortraitMenu(f, spec)
     return b
 end
 
+-- How much gold to pick up, asked over the money in Daylight UI's own box (the
+-- game asks in its PICKUP_MONEY pop-up, never opened from addon code), then on
+-- the cursor as the game's MoneyInputFrame_PickupPlayerMoney does it.
+function Window.PickUpMoney(f)
+    if type(PickupPlayerMoney) ~= "function" then return end
+    DUI.Widgets.Ask({ key = "pickUpMoney", text = L["Pick up how much?"],
+        yes = L["Pick up"], no = CANCEL or L["Cancel"], money = { initial = 0 }, owner = f.money,
+        width = DUI.Widgets.COINS.gold + 2 * DUI.Widgets.COINS.small + 2 * DUI.Widgets.COINS.gap
+            + DUI.Widgets.COINS.glyph + 2 * DUI.Win.EDGE,
+        onYes = function(copper)
+            if copper > (GetMoney() or 0) then
+                DUI.ShowError(ERR_NOT_ENOUGH_MONEY or L["You don't have enough money."])
+                return
+            end
+            PickupPlayerMoney(copper)
+        end })
+end
+
 function Window.Sort()
     if InCombatLockdown and InCombatLockdown() then return end
-    if type(PlaySound) == "function" and SOUNDKIT and SOUNDKIT.UI_BAG_SORTING_01 then pcall(PlaySound, SOUNDKIT.UI_BAG_SORTING_01) end
+    if type(PlaySound) == "function" and SOUNDKIT and SOUNDKIT.UI_BAG_SORTING_01 then DUI.SafeCall(PlaySound, SOUNDKIT.UI_BAG_SORTING_01) end
     local f = ns.window
-    if ns.Keep.Any() then
+    ns.Keep.TellGame()
+    if ns.Keep.Any() or ns.Keep.ToEnd() or ns.Keep.AnyMarkedJunk(f) then
         -- Its own rounds: held until they're done, or SORT_MAX at most.
         local hold = Window.BeginSort(f, false, true)
         return ns.Keep.Sort(function() if hold then Window.EndSort(f, nil, hold) end end)
     end
     Window.BeginSort(f, false)
-    pcall(C_Container.SortBags)
+    DUI.SafeCall(C_Container.SortBags)
 end
 
 -- A cleanup moves items through many bag updates, a few at a time. Filling and
@@ -1013,9 +1197,9 @@ function Window.UpdateFooter(f)
             local hex = DUI.Win.Parts.Hex(c and c.color or { DUI.Style.Pop() })
             s = s .. " / " .. hex .. e.free .. "|r"
         end
-        f.free:SetText(s)
+        DUI.Motion.Roll(f.free, s)   -- free slots roll as loot comes in and goes
     else
-        f.free:SetText(string.format("%d / %d", free, total))
+        DUI.Motion.Roll(f.free, string.format("%d / %d", free, total))
     end
     local role = "pop"   -- free slots use the accent, read at paint time
     if bag and type(free) == "number" then
@@ -1129,7 +1313,15 @@ end
 -- slots whose combined count changed or whose fill is stale get refilled;
 -- otherwise every slot does.
 local countBefore = {}
+local relayout
 function Window.Relayout(f, synced, moved)
+    -- Each slot is read from the game once for the whole layout (Items.HoldInfo).
+    ns.Items.HoldInfo(true)
+    relayout(f, synced, moved)
+    ns.Items.HoldInfo(false)
+end
+
+relayout = function(f, synced, moved)
     if not f or not ns.module then return end
     if f.sorting then
         -- A cleanup is moving things: its end lays everything out (Window.EndSort).
@@ -1160,6 +1352,8 @@ function Window.Relayout(f, synced, moved)
         end
         wipe(countBefore)
     end
+    -- Room for something shown in place of the slots (the bank's note).
+    if f.spec.itemsMin then h = math.max(h, f.spec.itemsMin(f) or 0) end
     local E = Window.EDGE
     f.items:SetSize(w, math.max(h, 1))
     -- Header, tool row, filters (when shown), slots and footer, a gap between
@@ -1211,7 +1405,9 @@ function Window.FillDirty(f)
     if f.sorting then return end   -- filled when the cleanup ends
     local all, dirty = f.dirtyAll, f.dirty
     if all or next(dirty) then
-        local owner = GameTooltip and GameTooltip:GetOwner()
+        -- Only a shown tooltip follows its slot: a hidden one's owner can be a
+        -- slot the mouse already left, and its refill would bring it back.
+        local owner = GameTooltip and GameTooltip:IsShown() and GameTooltip:GetOwner() or nil
         for _, s in ipairs(f.set.Slots()) do
             if all or dirty[s.bag] then ns.Items.Fill(s.button, owner) end
         end
@@ -1320,6 +1516,32 @@ end
 
 function ns.Relayout() for _, f in ipairs(ns.windows) do Window.Relayout(f) end end
 function ns.FillAll() for _, f in ipairs(ns.windows) do Window.FillAll(f) end end
+
+-- The game's new-item flags changed. Hovering a slot clears its flag (the
+-- game's bag button calls C_NewItems.RemoveNewItem on every enter and every
+-- tooltip refresh), so this comes with hovering fresh loot. Refilling every
+-- slot then cost a hitch per hover: only slots whose flag differs from their
+-- last fill are filled again, and never through the tooltip, which still shows
+-- the same item.
+function Window.NewFlagsChanged()
+    local Items = ns.Items
+    for _, f in ipairs(ns.windows) do
+        if not f.spec.still then
+            local live = f:IsShown() and not f.sorting
+            local changed = false
+            for _, s in ipairs(f.set.Slots()) do
+                local btn = s.button
+                if Items.IsNew(s.bag, btn:GetID()) ~= (btn.dluiNewFlag == true) then
+                    changed = true
+                    if live then Items.Fill(btn) else Window.MarkDirty(f, s.bag) end
+                end
+            end
+            -- A closed grouped view sorts new items into Recent on its next open.
+            if changed and not f:IsShown() and ns.Layout.Grouped(f.Setting("view")) then f.stale = true end
+        end
+    end
+end
+
 function ns.BagsChanged(bags) for _, f in ipairs(ns.windows) do Window.Changed(f, bags) end end
 
 -- Re-checks usability and updates only the red tint (no fill). Out of combat
@@ -1367,10 +1589,11 @@ local function registerEvents()
     -- Refill every slot once on the next frame (one fill, not one per event).
     local fillAll = soon(ns.FillAll)
     DUI.RegisterEvent("EQUIPMENT_SETS_CHANGED", fillAll)
-    -- Level up: usability is re-checked during that one fill.
-    DUI.RegisterEvent("PLAYER_LEVEL_UP", function() ns.Items.ForgetUsable(); fillAll() end)
+    -- Level up: usability is re-checked during that one fill (a level only makes
+    -- red items usable, so only those are read again).
+    DUI.RegisterEvent("PLAYER_LEVEL_UP", function() ns.Items.ForgetUsable("red"); fillAll() end)
     DUI.RegisterEvent("INVENTORY_SEARCH_UPDATE", fillAll)
-    DUI.RegisterEvent("BAG_NEW_ITEMS_UPDATED", fillAll)
+    DUI.RegisterEvent("BAG_NEW_ITEMS_UPDATED", soon(Window.NewFlagsChanged))
     -- A slot's quest mark (GetContainerItemQuestInfo: a quest item, or a quest it
     -- starts and whether that's in the log) only changes when a quest is accepted or
     -- leaves the log, not when an objective ticks (UNIT_QUEST_LOG_CHANGED). The
@@ -1379,10 +1602,15 @@ local function registerEvents()
     DUI.RegisterEvent("QUEST_REMOVED", fillAll)
     -- Usability changed (skill up, recipe learned): re-check the red tint without a
     -- fill, since weapon skills go up often in combat.
+    -- A skill point only turns red items usable, so only those are read again
+    -- (each is a tooltip read, and crafting raises a skill on every make);
+    -- an unlearned profession reads everything again.
     local recheck = soon(ns.RecheckUnusable)
-    for _, event in ipairs({ "SKILL_LINES_CHANGED", "NEW_RECIPE_LEARNED" }) do
-        DUI.RegisterEvent(event, function() ns.Items.ForgetUsable(); recheck() end)
-    end
+    DUI.RegisterEvent("SKILL_LINES_CHANGED", function()
+        ns.Items.ForgetUsable(not ns.Items.SkillsLost() and "red" or nil)
+        recheck()
+    end)
+    DUI.RegisterEvent("NEW_RECIPE_LEARNED", function() ns.Items.ForgetUsable("recipes"); recheck() end)
     DUI.RegisterEvent("ITEM_LOCK_CHANGED", function(_, bag, slot)
         if type(slot) ~= "number" then return end
         for _, f in ipairs(ns.windows) do
@@ -1392,6 +1620,20 @@ local function registerEvents()
         end
     end)
     DUI.RegisterEvent("BAG_UPDATE_COOLDOWN", soon(fillCooldowns))
+    DUI.RegisterEvent("ITEM_DATA_LOAD_RESULT", function(_, itemID) ns.Items.Loaded(itemID) end)
+    -- An item's data asked for by something else (its tooltip on a hover) answers here.
+    DUI.RegisterEvent("GET_ITEM_INFO_RECEIVED", function(_, itemID) ns.Items.Loaded(itemID) end)
+    -- The junk coin follows the vendor's window, read a frame later so the
+    -- window has opened or closed by then.
+    local junkAgain = soon(function()
+        for _, f in ipairs(ns.windows) do
+            if not f.spec.still then
+                for _, s in ipairs(f.set.Slots()) do ns.Items.FillJunk(s.button) end
+            end
+        end
+    end)
+    DUI.RegisterEvent("MERCHANT_SHOW", junkAgain)
+    DUI.RegisterEvent("MERCHANT_CLOSED", junkAgain)
     -- A fight needs the bag right at once: a cleanup still held lands now, and
     -- anything still gliding or fading lands where it was going.
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
@@ -1439,7 +1681,10 @@ local function bagWindow()
             end,
         },
         tools = {
-            { key = "sort", icon = Window.SORT_ICON, title = BAG_CLEANUP_BAGS or L["Clean Up Bags"], onClick = function() Window.Sort() end },
+            { key = "sort", icon = Window.SORT_ICON, title = BAG_CLEANUP_BAGS or L["Clean Up Bags"], onClick = function() Window.Sort() end,
+              desc = function() return ns.Keep.SkippedText() end,
+              hint = L["Right-click: choose bags Clean Up and Sell junk skip"],
+              onRightClick = function(w) ns.Keep.CleanupMenu(w.sort) end },
             { key = "slotsButton", icon = Window.SLOTS_ICON, title = L["Bag slots"], desc = L["Show your bag slots: drag a bag out, or drop one in."],
               onClick = function(w)
                   Window.SortTouched(w)
@@ -1454,11 +1699,20 @@ local function bagWindow()
             -- Last, next to the search. Each only shown to characters who know its
             -- spell (Disenchant.lua puts a secure button over it on hover).
             { key = "disenchantButton", icon = ns.Disenchant.ICON, title = ns.Disenchant.Title,
-              desc = L["Click, then click an item to disenchant it. Not during a fight."], onClick = function() end },
+              desc = function()
+                  if ns.Disenchant.on then return L["On: every item you click is disenchanted. Click to stop."] end
+                  return L["Click, then click an item to disenchant it. Not during a fight."]
+              end,
+              hint = function()
+                  if not ns.Disenchant.on then return L["Shift-click: keep it on for every item you click"] end
+              end,
+              onClick = function() ns.Disenchant.Clicked() end },
             { key = "comprehendButton", icon = ns.Comprehend.ICON, title = ns.Comprehend.Title,
               desc = L["Click, then click a scroll to comprehend it. Not during a fight."], onClick = function() end },
             { key = "pickLockButton", icon = ns.PickLock.ICON, title = ns.PickLock.Title,
               desc = L["Click, then click a lockbox to pick its lock. Not during a fight."], onClick = function() end },
+            { key = "feedPetButton", icon = ns.FeedPet.ICON, title = ns.FeedPet.Title,
+              desc = L["Click, then click a food to feed your pet. Not during a fight."], onClick = function() end },
         },
     })
     ns.window = f
@@ -1471,8 +1725,12 @@ function ns.Build(mod)
     ns.module = mod
     DUI.SafeCall(ns.UpgradeBank, DUI.DB.Active())
     if not mod.db.enabled then return end
-    -- Warn about other bag addons (the setup guide's list: Baganator, Bagnon).
-    for _, c in ipairs(DUI.InstallerPages.ClashesFor("Bags")) do DUI.WarnIfLoaded(c.addon, c.label, c.what) end
+    -- How many currencies the footer has room for: the character window's
+    -- "Show in the backpack" switch stops there, as the game's does for its bag.
+    DUI.BagCurrencyMax = ns.Currency.MAX
+    -- Another window shows an item in the bag (the profession window's See in bag,
+    -- the game's reagent menu on a controller): the bag opens with its name searched.
+    DUI.BagsShowItem = function(name) ns.OpenClose.ShowItem(name) end
     DUI.AfterCombat(function()
         local f = bagWindow()
         if ns.Slots then ns.Slots.Create(f) end
@@ -1480,14 +1738,17 @@ function ns.Build(mod)
         ns.Disenchant.Register(f)
         ns.Comprehend.Register(f)
         ns.PickLock.Register(f)
+        ns.FeedPet.Register(f)
         ns.Prep.Start(f)
         ns.Junk.Register()
+        ns.QuestNeed.Register()
+        ns.ItemTree.Register()
         ns.Move.Register()
         ns.Guard.Register()
         ns.Repair.Register()
         ns.Layout.Register()
         -- This addon's search decides what dims; the game's own search stays empty.
-        pcall(C_Container.SetItemSearch, "")
+        DUI.SafeCall(C_Container.SetItemSearch, "")
         ns.OpenClose.Take()
         if ns.Bank then ns.Bank.Build() end
         ns.Viewer.Build()

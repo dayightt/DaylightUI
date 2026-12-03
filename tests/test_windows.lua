@@ -107,8 +107,8 @@ T.test("windows: a parked window handed back for a fight gets the game's own wid
     local game = CreateFrame("Frame", "TestPanelWindow", UIParent)
     game:SetWidth(338)
     game:Hide()
-    local def = Win.Follow({ key = "fight", frames = { w = function() return game end }, veil = { w = true }, width = function() return 300 end })
-    T.eq(game:GetParent(), Win.Followers.veil)
+    local def = Win.Follow({ key = "fight", frames = { w = function() return game end }, aside = { w = true }, width = function() return 300 end })
+    T.eq(game:GetParent(), Win.Followers.aside)
     T.eq(game:GetWidth(), 320, "ours, plus the gap")
     T.eq(Win.Followers.Unpark(def, "w"), true)
     T.eq(game:GetParent(), UIParent)
@@ -118,7 +118,7 @@ T.test("windows: a parked window handed back for a fight gets the game's own wid
     T.eq(game:GetParent(), UIParent, "not in the fight")
     stub.LeaveCombat()
     Win.Followers.Tick()
-    T.eq(game:GetParent(), Win.Followers.veil, "parked again after it")
+    T.eq(game:GetParent(), Win.Followers.aside, "parked again after it")
     T.eq(game:GetWidth(), 320)
     ShowUIPanel(game)
     T.eq(Win.Followers.Unpark(def, "w"), false, "a shown one stays")
@@ -167,6 +167,106 @@ T.test("windows: a covered game window opened by a key in a fight still lets the
     noPanelManager()
 end)
 
+
+T.test("windows: no game window is ever parked under a clipping frame", function()
+    local DUI = stub.Load()
+    local F = DUI.Win.Followers
+    T.isnil(F.veil, "the clipping veil is gone")
+    for _, home in ipairs({ F.hidden, F.aside }) do
+        T.eq(home:DoesClipChildren(), false)
+        T.isnil(stub.ClipAncestor(home))
+    end
+end)
+
+T.test("windows: the aside holder keeps a game window shown and visible without clipping it", function()
+    local DUI = stub.Load()
+    local F = DUI.Win.Followers
+    T.eq(F.aside:GetParent(), UIParent)
+    T.eq(F.aside:IsShown(), true)
+    T.eq(F.aside:GetAlpha(), 0)
+    T.eq(F.aside:GetScale(), F.ASIDE_SCALE)
+    T.eq(F.ASIDE_SCALE, 0.001)
+    T.eq(F.aside:DoesClipChildren(), false)
+    T.eq(F.hidden:DoesClipChildren(), false)
+    local game = CreateFrame("Frame", "TestAsideWindow", UIParent)
+    game:Hide()
+    local def = DUI.Win.Follow({ key = "aside", frames = { w = function() return game end }, aside = { w = true } })
+    T.eq(game:GetParent(), F.aside)
+    stub.PlacePanel(game)
+    game:Show()
+    F.Tick()
+    T.eq(F.Shown(def, "w"), true)
+    T.eq(game:IsVisible(), true, "the game still counts it visible")
+    T.isnil(stub.ClipAncestor(game), "never under a clipping frame")
+    T.eq(game:GetScale(), 1, "its own scale is never touched")
+    T.eq(F.Away(def, "w"), false, "the holder's scale is not another addon's takeover")
+end)
+
+T.test("windows: Home reads the game's spot from its anchor, whatever its parent's scale", function()
+    local DUI = stub.Load()
+    local F = DUI.Win.Followers
+    UIParent:SetSize(1000, 800)
+    local g = CreateFrame("Frame", nil, F.aside)
+    g:SetSize(400, 300)
+    g:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
+    local x, y = F.Home(g)
+    T.eq(x, 16); T.eq(y, -116)
+    g:ClearAllPoints(); g:SetPoint("TOP", UIParent, "TOP", 0, -116)
+    x, y = F.Home(g)
+    T.eq(x, 300, "centered: 500 less half its width"); T.eq(y, -116)
+    g:SetScale(0.5)
+    g:ClearAllPoints(); g:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 32, -232)
+    x, y = F.Home(g)
+    T.eq(x, 16, "offsets are in the frame's own scale"); T.eq(y, -116)
+    local other = CreateFrame("Frame", nil, UIParent)
+    g:ClearAllPoints(); g:SetPoint("TOPRIGHT", other, "TOPRIGHT", 0, 0)
+    T.isnil(F.Home(g), "pinned to another frame: no spot to read")
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetScale(2)
+    T.eq(F.PlaceOn(f, g), false)
+    g:SetScale(1); g:ClearAllPoints(); g:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
+    T.eq(F.PlaceOn(f, g), true)
+    local p, rel, rp, fx, fy = f:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, UIParent); T.eq(rp, "TOPLEFT"); T.eq(fx, 8); T.eq(fy, -58)
+end)
+
+T.test("windows: an aside window lent to the game and taken back", function()
+    local DUI = stub.Load()
+    local F = DUI.Win.Followers
+    local game = CreateFrame("Frame", "TestAsideLend", UIParent)
+    game:Hide()
+    local hides = 0
+    game:SetScript("OnHide", function() hides = hides + 1 end)
+    local def = DUI.Win.Follow({ key = "asidelend", frames = { w = function() return game end }, aside = { w = true } })
+    game:Show(); F.Tick()
+    T.eq(F.Lend(def, "w"), true)
+    T.eq(game:GetParent(), UIParent)
+    T.eq(game:GetEffectiveScale(), UIParent:GetEffectiveScale(), "full size again")
+    T.eq(F.Reclaim(def, "w"), true)
+    T.eq(game:GetParent(), F.aside)
+    T.eq(hides, 0, "taking it back never hid it")
+end)
+
+-- Beast Training opened with its borders hundreds of pixels thick after a
+-- style change (a minimized game restored) while it waited under the holder.
+T.test("windows: borders laid out under the aside holder keep their real pixel size when lent", function()
+    local DUI = stub.Load()
+    local F, Style, Pixel = DUI.Win.Followers, DUI.Style, DUI.Pixel
+    local game = CreateFrame("Frame", "TestAsidePixels", UIParent)
+    game:SetSize(300, 200)
+    local px = Pixel.Px(game, 1)
+    local s = Style.Shell(game, { window = true })
+    local radius = s.radius
+    T.truthy(type(radius) == "number" and radius > 0 and radius < 40)
+    game:Hide()
+    local def = DUI.Win.Follow({ key = "asidepx", frames = { w = function() return game end }, aside = { w = true } })
+    T.eq(game:GetParent(), F.aside)
+    T.near(Pixel.Px(game, 1), px, 1e-6, "a pixel is measured at the scale it will show at")
+    Style.RepaintAll()
+    game:Show(); F.Tick()
+    T.eq(F.Lend(def, "w"), true)
+    T.near(s.radius, radius, 1e-6, "the corner kept its size")
+end)
 T.test("windows: header tabs: the picked one lit, a click picks and tells, the title stops short of them", function()
     local DUI = stub.Load()
     local Win = DUI.Win
@@ -421,6 +521,13 @@ T.test("windows: the main action's glow circles while shown and rests when off",
         end
     end
     T.eq(main.glowFade, 0)
+    -- Clicked while hovered and turned off at once (the book's Activate): the
+    -- hover's fade back must not redraw the lights after the glow went away.
+    main.SetOff(true)
+    for _ = 1, 5 do stub.RunOnUpdate(DUI.Motion.Driver(), 0.1) end
+    for _, d in ipairs(main.glowDots) do T.falsy(d:IsShown(), "no light left frozen on an off button") end
+    for _, s in ipairs(main.glowStrips) do T.falsy(s:IsShown(), "no tail left frozen on an off button") end
+    main.SetOff(false)
     main.GlowHover(false)
     -- Off (nothing to accept yet): it rests, and comes back with the button.
     foot:Set({ { text = "Accept", primary = true, off = true }, { text = "Decline", tone = "no" } })
@@ -435,6 +542,155 @@ T.test("windows: the main action's glow circles while shown and rests when off",
     DUI:Set("general", "motion", false)
     main.RefreshGlow()
     T.eq(main.glowDriver:IsShown(), false, "motion off snaps everything still")
+end)
+
+T.test("windows: a glow's edge strips never overlap in the corners", function()
+    -- The strips are added light: two of them on one corner drew a brighter
+    -- square there (the missing buffs' Breathing glow, seen in game).
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    local host = CreateFrame("Frame", nil, UIParent)
+    host:SetSize(40, 40)
+    W.GlowAround(host, true, { style = "breathe", frame = host, scale = { size = 0.7, thick = 0.08 } })
+    local d = host.glowDriver
+    T.truthy(d, "the glow is made")
+    local md = DUI.Motion.Driver()
+    if md then for _ = 1, 5 do stub.RunOnUpdate(md, 0.1) end end
+    d.__scripts.OnUpdate(d, 0.7)
+    local boxes = {}
+    for _, s in ipairs(host.glowStrips) do
+        if s:IsShown() then
+            local _, _, _, x, y = s:GetPoint(1)
+            local w, h = s:GetSize()
+            boxes[#boxes + 1] = { x, y, w, h }
+        end
+    end
+    T.eq(#boxes, 4, "all four edges lit")
+    for i = 1, #boxes do
+        for j = i + 1, #boxes do
+            local a, c = boxes[i], boxes[j]
+            local ox = math.min(a[1] + a[3], c[1] + c[3]) - math.max(a[1], c[1])
+            local oy = math.min(a[2], c[2]) - math.max(a[2] - a[4], c[2] - c[4])
+            T.truthy(ox <= 0.01 or oy <= 0.01, "strips " .. i .. " and " .. j .. " overlap")
+        end
+    end
+end)
+
+-- A texture's box in its frame's terms (x right, y up, the frame's top left at
+-- 0, 0), from its one anchor and its size.
+local function sigBox(t, fw, fh)
+    local point, _, rel, x, y = t:GetPoint(1)
+    local w, h = t:GetSize()
+    local rx, ry = 0, 0
+    if rel == "CENTER" then rx, ry = fw / 2, -fh / 2 end
+    x, y = x + rx, y + ry
+    local l, top
+    if point == "TOPLEFT" then l, top = x, y
+    elseif point == "TOPRIGHT" then l, top = x - w, y
+    elseif point == "BOTTOMLEFT" then l, top = x, y + h
+    elseif point == "BOTTOMRIGHT" then l, top = x - w, y + h
+    else l, top = x - w / 2, y + h / 2 end
+    return l, top, l + w, top - h
+end
+
+-- Every strip and halo piece a signal shows (its soft dots left out: a light's
+-- box is mostly empty).
+local function sigPieces(host)
+    local out = {}
+    for _, pool in ipairs({ host.glowStrips, host.glowHaloEdges, host.glowHaloCorners }) do
+        for _, t in ipairs(pool) do if t:IsShown() then out[#out + 1] = t end end
+    end
+    return out
+end
+
+local function sigRun(host, seconds)
+    local d = host.glowDriver
+    local left = seconds
+    while left > 0 and d:IsShown() do
+        local dt = math.min(0.05, left)
+        d.__scripts.OnUpdate(d, dt)
+        left = left - dt
+    end
+end
+
+T.test("glow signals: each shape draws outside the frame by its share and follows a resize", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    T.truthy(type(W.SIGNALS) == "table", "the signals are shared")
+    for _, key in ipairs({ "bracket", "tap", "ripple", "band", "chase", "dash" }) do
+        T.truthy(type(W.SIGNALS[key]) == "function", key .. " is a signal")
+        local frame = CreateFrame("Frame", nil, UIParent)
+        frame:SetSize(40, 40)
+        local host = {}
+        W.GlowAround(host, true, { style = key, frame = frame, parent = frame, layer = "OVERLAY", sub = 7 })
+        -- 4.3 s in: every arrival over, the ticks tapped in.
+        sigRun(host, 4.3)
+        local function check(size)
+            local pieces = sigPieces(host)
+            T.truthy(#pieces > 0, key .. " draws")
+            local reach = W.SIGNAL_REACH * size + 0.01
+            local far = 0
+            for _, t in ipairs(pieces) do
+                local l, top, r, bot = sigBox(t, size, size)
+                T.truthy(l >= -reach and r <= size + reach and top <= reach and bot >= -size - reach,
+                    key .. " stays inside the game glow's reach")
+                -- Outside the frame: no overlap with its inside.
+                local ox = math.min(r, size) - math.max(l, 0)
+                local oy = math.min(top, 0) - math.max(bot, -size)
+                T.truthy(ox <= 0.01 or oy <= 0.01, key .. " draws nothing over the frame")
+                far = math.max(far, r)
+            end
+            return far
+        end
+        local was = check(40)
+        frame:SetSize(60, 60)
+        local s = host.glowSizer and host.glowSizer.__scripts and host.glowSizer.__scripts.OnSizeChanged
+        if s then s(host.glowSizer) end
+        if host.glowDriver:IsShown() then host.glowDriver.__scripts.OnUpdate(host.glowDriver, 0) end
+        T.truthy(check(60) > was + 10, key .. " follows the frame's new size")
+    end
+end)
+
+T.test("glow signals: a still shape stops its driver and keeps its pieces", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    local frame = CreateFrame("Frame", nil, UIParent)
+    frame:SetSize(36, 36)
+    local host = {}
+    W.GlowAround(host, true, { style = "band", frame = frame, parent = frame })
+    T.eq(host.glowDriver:IsShown(), false, "the band stands still from the start")
+    T.truthy(#sigPieces(host) >= 4, "and keeps its pieces")
+    local ripple = {}
+    W.GlowAround(ripple, true, { style = "ripple", frame = frame, parent = frame })
+    T.eq(ripple.glowDriver:IsShown(), true, "the ripples move")
+    sigRun(ripple, 1)
+    T.eq(ripple.glowDriver:IsShown(), false, "the lit edge left after them stands still")
+    T.truthy(#sigPieces(ripple) >= 4)
+    -- Lit again with nothing changed: no new arrival.
+    W.GlowAround(ripple, true, { style = "ripple", frame = frame, parent = frame })
+    T.eq(ripple.glowDriver:IsShown(), false, "a refresh doesn't restart it")
+    -- Motion off: every signal draws at rest and stands still.
+    DUI:Set("general", "motion", false)
+    for _, key in ipairs({ "bracket", "tap", "chase", "dash" }) do
+        local h = {}
+        W.GlowAround(h, true, { style = key, frame = frame, parent = frame })
+        T.eq(h.glowDriver:IsShown(), false, key .. " stands still with motion off")
+        T.truthy(#sigPieces(h) > 0, key .. " still shows")
+    end
+    DUI:Set("general", "motion", true)
+    -- Switched off: gone.
+    W.GlowAround(host, false)
+    T.eq(#sigPieces(host), 0, "off hides it")
+end)
+
+T.test("glow signals: none of them is in the style menus", function()
+    local DUI = stub.Load()
+    local values = DUI.Motion.GlowChoices("Off")
+    for key in pairs(DUI.Widgets.SIGNALS) do
+        T.isnil(values[key], key .. " isn't a glow style")
+        T.isnil(DUI.Widgets.GLOW_STYLES[key])
+    end
+    T.eq(#DUI.API.GlowStyles(), 5, "the plugin API lists the five lights")
 end)
 
 T.test("windows: keys are ours only out of combat, and every other key goes on", function()
@@ -740,10 +996,23 @@ T.test("windows: a caster stays shown while its spell is dragged away", function
     -- A refill or the wheel mid-drag leaves it too.
     c.Hide()
     T.truthy(b:IsShown())
-    -- On release it hides, and the row gets no duplicate calls.
+    -- Hiding the drag's own button inside OnDragStop stopped the client drawing
+    -- nameplates and anything else on WorldFrame (seen in game, every second
+    -- drop onto the world). It goes a moment after the drop instead.
     b:GetScript("OnDragStop")(b)
+    T.truthy(b:IsShown(), "not hidden during the drop itself")
+    stub.RunTimers()
     T.falsy(b:IsShown(), "released: the button goes")
-    T.eq(#left, 1)
+    T.eq(#left, 1, "and the row gets no duplicate calls")
+    -- A new hover before then keeps it.
+    b = c.Over(row, { type1 = "spell", spell = 1 })
+    b:GetScript("OnDragStart")(b)
+    b:GetScript("OnLeave")(b)
+    b:GetScript("OnDragStop")(b)
+    T.truthy(c.Over(row, { type1 = "spell", spell = 1 }))
+    stub.RunTimers()
+    T.truthy(b:IsShown(), "hovered again: it stays")
+    c.Hide()
     -- Released back on the row, it stays, ready to click.
     b = c.Over(row, { type1 = "spell", spell = 1 })
     b:GetScript("OnDragStart")(b)
@@ -756,6 +1025,21 @@ T.test("windows: a caster stays shown while its spell is dragged away", function
     c.Hide(true)
     T.falsy(b:IsShown(), "a fight: the button goes")
     T.truthy(c.Over(row, { type1 = "spell", spell = 1 }), "and the next hover has it back")
+end)
+
+-- The client's rule behind vanishing nameplates, as the fake game knows it.
+T.test("windows: the fake game refuses a frame hiding itself in its own drag stop", function()
+    stub.Load()
+    local b = CreateFrame("Button", nil, UIParent)
+    b:SetScript("OnDragStop", function(self) self:Hide() end)
+    T.errors(function() b:GetScript("OnDragStop")(b) end, "inside its own OnDragStop")
+    local holder = CreateFrame("Frame", nil, UIParent)
+    local c = CreateFrame("Button", nil, holder)
+    c:SetScript("OnDragStop", function() holder:Hide() end)
+    T.noerror(function() c:GetScript("OnDragStop")(c) end, "its parent may go")
+    local fn = c:GetScript("OnDragStop")
+    c:SetScript("OnDragStop", fn)
+    T.eq(c:GetScript("OnDragStop"), fn, "read back and set again, it is the same script")
 end)
 
 -- A window dragged or resized aside used to leave the windows it had pushed
@@ -838,4 +1122,618 @@ T.test("windows: Win.Shut closes the window and the tooltip of a row under the m
     tip:SetOwner(other); tip:Show()
     Win.Shut(f)
     T.truthy(tip:IsShown(), "someone else's stays")
+end)
+
+-- What the game's Escape does once no dialog or menu of the game's took it:
+-- CloseAllWindows hides every shown UISpecialFrames frame (CloseSpecialWindows,
+-- UIParentPanelManager.lua), and says whether it found one: the game menu
+-- opens only when nothing closed. Losing control (PLAYER_CONTROL_LOST) runs
+-- the same CloseAllWindows.
+local function gameEscape()
+    local hid = false
+    for _, n in ipairs(UISpecialFrames) do
+        local fr = _G[n]
+        if fr and fr:IsShown() then fr:Hide(); hid = true end
+    end
+    return hid
+end
+
+T.test("windows: the game's Escape and losing control close a window of the kit in a fight too, once", function()
+    local DUI = stub.Load()
+    local Win = DUI.Win
+    local f = Win.New({ name = "DaylightUITestEscape" })
+    local closed = 0
+    f.onClose = function() closed = closed + 1; Win.Close(f) end
+    -- Like the standalone windows: their keys take Escape out of a fight.
+    Win.Keys(f, function(key) if key == "ESCAPE" then f.close:Click(); return true end end)
+    Win.AddPage(f, "a", { Build = function() end })
+    Win.ShowPage(f, "a")
+    T.eq(gameEscape(), false, "nothing of it before it opens")
+    Win.Open(f); Win.KeysOn(f, true); settle(Win)
+    stub.EnterCombat()
+    -- In a fight the window's keys are off, so the key goes to the game.
+    T.eq(gameEscape(), true, "the game's Escape finds it, so the game menu stays shut")
+    T.eq(closed, 1, "closed through its own close")
+    T.eq(Win.IsOpen(f), false)
+    settle(Win)
+    T.eq(f:IsShown(), false)
+    T.eq(gameEscape(), false, "nothing of it left")
+    stub.LeaveCombat()
+    -- Opened again, it can be closed again.
+    Win.Open(f); settle(Win)
+    T.eq(gameEscape(), true, "Escape works the second time too")
+    T.eq(closed, 2)
+    settle(Win)
+    -- Closed by its X: Escape mid-fade or after finds nothing, closes nothing twice.
+    Win.Open(f); settle(Win)
+    f.close:Click()
+    T.eq(closed, 3)
+    T.eq(gameEscape(), false, "fading out after its X: Escape is the game menu's again")
+    settle(Win)
+    T.eq(gameEscape(), false)
+    T.eq(closed, 3, "nothing closed twice")
+end)
+
+T.test("windows: a window that follows a game window leaves Escape to that game window", function()
+    local DUI = stub.Load()
+    local Win = DUI.Win
+    local f = Win.New({ name = "DaylightUITestFollows", escape = false })
+    Win.AddPage(f, "a", { Build = function() end })
+    Win.ShowPage(f, "a"); Win.Open(f); settle(Win)
+    T.eq(gameEscape(), false, "the game's own window closes, and this one with it")
+    T.eq(Win.IsOpen(f), true)
+end)
+
+-- The menu above a window of the kit: the window and a button on it.
+local function menuOverWindow(DUI)
+    local Win, W = DUI.Win, DUI.Widgets
+    local f = Win.New({ name = "DaylightUITestMenuHost" })
+    Win.AddPage(f, "a", { Build = function(page) f.pick = W.Button(page, "Pick", 24) end })
+    Win.ShowPage(f, "a"); Win.Open(f); settle(Win)
+    local picked = {}
+    W.OpenMenu(f.pick, { "a", "b" }, { a = "A", b = "B" }, nil, function(k) picked[#picked + 1] = k end)
+    return f, picked
+end
+
+-- The frame holding the open menu's keys (Win.Keys), found from its first row.
+local function menuKeys(W)
+    local c = W.MenuRow(1)
+    while c and not c.keys do c = c:GetParent() end
+    return c and c.keys
+end
+
+T.test("windows: Escape closes an open menu first, and the window under it stays", function()
+    local DUI = stub.Load()
+    local W, Win = DUI.Widgets, DUI.Win
+    local f, picked = menuOverWindow(DUI)
+    T.truthy(W.menuOwner, "the menu is open")
+    local k = menuKeys(W)
+    T.truthy(k, "the open menu listens for Escape")
+    if not k then return end
+    T.eq(k:IsKeyboardEnabled(), true, "its keys are on while it's open")
+    k:GetScript("OnKeyDown")(k, "ESCAPE")
+    T.eq(k.__propagate, false, "Escape is the menu's, the game never sees it")
+    T.falsy(W.menuOwner, "the menu closes")
+    T.eq(Win.IsOpen(f), true, "the window under it stays")
+    T.deq(picked, {}, "nothing picked")
+    -- Any other key goes on to the game (moving, casting).
+    W.OpenMenu(f.pick, { "a" }, { a = "A" }, nil, function() end)
+    k = menuKeys(W)
+    k:GetScript("OnKeyDown")(k, "W")
+    T.eq(k.__propagate, true)
+    T.truthy(W.menuOwner, "still open")
+    -- In a fight the keys are the game's: its Escape still closes the menu.
+    stub.EnterCombat()
+    T.eq(gameEscape(), true)
+    T.falsy(W.menuOwner, "closed by the game's Escape in a fight")
+    T.eq(Win.IsOpen(f), false, "in a fight the window goes with it: only the game's own list could go one at a time")
+    stub.LeaveCombat()
+    settle(Win)
+    Win.Open(f); settle(Win)
+    W.OpenMenu(f.pick, { "a" }, { a = "A" }, nil, function() end)
+    W.CloseMenu()
+    T.eq(gameEscape(), true, "the window is still there for the next Escape")
+    T.eq(gameEscape(), false, "and the closed menu left nothing behind")
+end)
+
+-- In game, a pick made after the menu hid its pressed row lost the click, and the game
+-- refused what needed one (adding a friend from a right-click menu).
+T.test("windows: a menu's pick runs while the pressed row still shows; a submenu it opens stays", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    local f = menuOverWindow(DUI)
+    local seen
+    local function openIt()
+        W.OpenMenu(f.pick, { "a", "more" }, { a = "A", more = "More" }, nil, function(k)
+            if k == "more" then
+                W.OpenMenu(f.pick, { "b" }, { b = "B" }, nil, function(x) seen = x end)
+            else
+                seen = W.MenuRow(1):IsVisible()
+            end
+        end, nil, { more = { more = true } })
+    end
+    openIt()
+    W.MenuRow(1):Click()
+    T.eq(seen, true, "the pressed row still shows during the pick")
+    T.falsy(W.menuOwner, "the menu closes after the pick")
+    openIt()
+    W.MenuRow(2):Click()
+    T.truthy(W.menuOwner, "the submenu the pick opened stays open")
+    T.eq(W.MenuRow(1) and W.MenuRow(1).key, "b")
+    W.MenuRow(1):Click()
+    T.eq(seen, "b")
+    T.falsy(W.menuOwner)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("windows: a menu closes when what opened it goes away, like the game's", function()
+    local DUI = stub.Load()
+    local W, Win = DUI.Widgets, DUI.Win
+    local f = menuOverWindow(DUI)
+    local menuFrame = W.MenuRow(1)
+    while menuFrame:GetParent() and menuFrame:GetParent() ~= UIParent do menuFrame = menuFrame:GetParent() end
+    stub.RunOnUpdate(menuFrame, 0.016)
+    T.truthy(W.menuOwner, "open while its owner shows")
+    Win.Close(f); settle(Win)
+    T.eq(f:IsShown(), false)
+    stub.RunOnUpdate(menuFrame, 0.016)
+    T.falsy(W.menuOwner, "its window closed, the menu with it")
+    T.eq(menuFrame:IsShown(), false, "and the screen-wide catcher no longer takes clicks")
+    -- Opened at the cursor from a row: the row going away closes it too.
+    Win.Open(f); settle(Win)
+    W.OpenMenu(f.pick, { "a" }, { a = "A" }, nil, function() end, nil, { atCursor = true })
+    stub.RunOnUpdate(menuFrame, 0.016)
+    T.truthy(W.menuOwner)
+    f.pick:Hide()
+    stub.RunOnUpdate(menuFrame, 0.016)
+    T.falsy(W.menuOwner, "a cursor menu goes with the row that opened it")
+end)
+
+-- The game's tooltip calls its owner's UpdateTooltip every 0.2 s while it's
+-- up. An item hover of ours draws the whole tooltip again only when that
+-- shows something new: Shift pressed or let go (the compare), or the item's
+-- data arriving (TOOLTIP_DATA_UPDATE). Drawing it on every tick made hovering
+-- the Auction House's list stutter, five heavy redraws a second.
+T.test("windows: an item hover redraws its tooltip only when Shift or the item's data changes", function()
+    local DUI = stub.Load()
+    local Parts = DUI.Win.Parts
+    local tip = CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    _G.GameTooltip = tip
+    function tip:SetOwner(o) self.__owner = o end
+    function tip:GetOwner() return self.__owner end
+    function tip:IsOwned(o) return self.__owner == o end
+    local shift = false
+    local wasTU, wasMod = _G.TooltipUtil, _G.IsModifiedClick
+    _G.TooltipUtil = nil
+    _G.IsModifiedClick = function(k) return shift and (k == "COMPAREITEMS" or k == nil) end
+    local draws = 0
+    local b = CreateFrame("Button", nil, UIParent)
+    local show = Parts.ItemTip(function(self)
+        draws = draws + 1
+        tip:SetOwner(self, "ANCHOR_RIGHT")
+        tip:Show()
+    end)
+    show(b)
+    T.eq(draws, 1, "drawn on enter")
+    for _ = 1, 25 do b:UpdateTooltip() end   -- five seconds of the game's ticks
+    T.eq(draws, 1, "resting on a row draws nothing again")
+    shift = true
+    b:UpdateTooltip()
+    T.eq(draws, 2, "Shift pressed mid-hover redraws for the compare")
+    b:UpdateTooltip()
+    T.eq(draws, 2, "held Shift doesn't keep redrawing")
+    shift = false
+    b:UpdateTooltip()
+    T.eq(draws, 3, "letting go of Shift redraws")
+    stub.FireEvent("TOOLTIP_DATA_UPDATE", 7)
+    b:UpdateTooltip()
+    T.eq(draws, 4, "the item's data arriving fills the tooltip in")
+    b:UpdateTooltip()
+    T.eq(draws, 4)
+    local live = CreateFrame("Button", nil, UIParent)
+    local liveDraws = 0
+    Parts.ItemTip(function(self) liveDraws = liveDraws + 1; tip:SetOwner(self); tip:Show() end, nil, true)(live)
+    live:UpdateTooltip(); live:UpdateTooltip()
+    T.eq(liveDraws, 3, "a live tooltip (a cooldown counting down) redraws on every tick")
+    _G.TooltipUtil, _G.IsModifiedClick = wasTU, wasMod
+end)
+
+-- The picked wash stretches to a newly picked row (Parts.PickWash).
+-- The fake game lays nothing out, so rows say where their one TOPLEFT anchor puts them.
+local function laidOut(f)
+    f.GetTop = function(self)
+        local p, _, _, _, y = self:GetPoint(1)
+        return p == "TOPLEFT" and y or 0
+    end
+    f.GetBottom = function(self) return self:GetTop() - (self:GetHeight() or 0) end
+    f.GetLeft = function(self)
+        local p, _, _, x = self:GetPoint(1)
+        return p == "TOPLEFT" and x or 0
+    end
+    f.GetRight = function(self) return self:GetLeft() + (self:GetWidth() or 0) end
+end
+
+local function pickList(n, opts)
+    opts = opts or {}
+    local DUI = stub.Load()
+    local Parts = DUI.Win.Parts
+    local page = CreateFrame("Frame", nil, UIParent)
+    page:SetSize(400, 500)
+    local s = Parts.Stack(page)
+    laidOut(s.child)
+    local state = { picked = opts.first or "r1", clicks = 0, lead = 0 }
+    local lines
+    local function fill()
+        s:Begin()
+        lines = {}
+        for _ = 1, state.lead do s:Line({ text = "Above", id = "above" .. #lines }) end
+        for i = 1, n do
+            local id = "r" .. i
+            local b = s:Line({ text = "Row " .. i, id = id, picked = id == state.picked,
+                onClick = function() state.clicks = state.clicks + 1; state.Pick(id) end })
+            laidOut(b)
+            lines[i] = b
+        end
+        s:End()
+    end
+    -- What a list does on a click: paint every line, the picked one on (Craft's List.PaintPick).
+    function state.Pick(id)
+        state.picked = id
+        for i, b in ipairs(lines) do Parts.PickLine(b, "r" .. i == id) end
+    end
+    fill()
+    fill()   -- again, now every row reports its spot
+    local function run(t)
+        for _ = 1, math.floor(t / 0.02 + 0.5) do stub.RunOnUpdate(DUI.Motion.Driver(), 0.02) end
+    end
+    return DUI, s, function() return lines end, state, fill, run, page
+end
+
+T.test("windows: pick: a click on another row stretches the wash there", function()
+    local DUI, _, rows, state, _, run = pickList(6)
+    local lines = rows()
+    T.truthy(lines[1].pick:IsShown(), "row 1 picked")
+    lines[5]:Click()
+    T.eq(state.clicks, 1, "the click runs its handler while the wash moves")
+    T.falsy(lines[1].pick:IsShown(), "row 1's wash went")
+    T.truthy(lines[5].pick:IsShown(), "row 5's shows")
+    local p, rel, _, _, y = lines[5].pick:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, lines[5])
+    T.eq(y, 4 * (DUI.Win.Parts.LINE + 2), "it starts on row 1's spot, above its row")
+    T.truthy(DUI.Motion.Stretching(lines[5].pick) ~= nil, "and is moving")
+    lines[3]:Click()
+    T.eq(state.clicks, 2, "a click mid-move still runs")
+    run(0.3)
+    T.eq(lines[3].pick:GetPoint(1), "ALL", "settled on its row")
+end)
+
+T.test("windows: pick: refill with the same pick doesn't travel", function()
+    local DUI, _, rows, state, fill = pickList(6, { first = "r2" })
+    state.lead = 2   -- two lines come in above: the picked row moves down two spots
+    fill()
+    local b = rows()[2]
+    T.truthy(b.pick:IsShown())
+    T.eq(b.pick:GetPoint(1), "ALL", "the same pick rides its row")
+    T.isnil(DUI.Motion.Stretching(b.pick))
+end)
+
+T.test("windows: pick: three fast clicks end on the last row", function()
+    local DUI, _, rows, state, _, run = pickList(6)
+    local lines = rows()
+    lines[2]:Click()
+    run(0.04)
+    lines[4]:Click()
+    local _, _, _, _, y = lines[4].pick:GetPoint(1)
+    local step = DUI.Win.Parts.LINE + 2
+    T.truthy(y > 2 * step and y < 3 * step, "carries on from where the moving wash was (still above row 2), not row 1: " .. y)
+    run(0.04)
+    lines[6]:Click()
+    T.eq(state.picked, "r6")
+    run(0.3)
+    for i, b in ipairs(lines) do
+        T.eq(b.pick:IsShown(), i == 6, "only the last row's wash shows: row " .. i)
+    end
+    T.eq(lines[6].pick:GetPoint(1), "ALL", "on all points")
+end)
+
+T.test("windows: pick: a hidden list snaps", function()
+    local DUI, _, rows, state, _, _, page = pickList(6)
+    page:Hide()
+    state.Pick("r5")
+    local b = rows()[5]
+    T.truthy(b.pick:IsShown())
+    T.eq(b.pick:GetPoint(1), "ALL", "no travel nobody sees")
+    T.isnil(DUI.Motion.Stretching(b.pick))
+end)
+
+T.test("windows: pick: motion off lands at once, the same end as with it on", function()
+    local DUI, _, rows = pickList(6)
+    DUI.DB.General().motion = false
+    rows()[4]:Click()
+    T.eq(rows()[4].pick:GetPoint(1), "ALL")
+    T.falsy(rows()[1].pick:IsShown())
+end)
+
+-- Header tabs: the underline stretches from the old tab to the new one, the
+-- same move as a picked row. Each tab's line rests on b.lineRest; the fake game
+-- lays nothing out, so each rest spot says where it is (tab i at x = 100 * i).
+local function tabWindow(n)
+    local DUI = stub.Load()
+    local Win = DUI.Win
+    local f = Win.New({ name = "DaylightUIGlideTabs", w = 600, h = 300 })
+    local list = {}
+    for i = 1, n do list[i] = { id = "t" .. i, text = "Tab " .. i } end
+    Win.Tabs(f, list, function() end)
+    f.GetTop = function() return 0 end
+    f.GetLeft = function() return 0 end
+    for i, b in ipairs(f.tabs) do
+        local rest = b.lineRest
+        rest.GetTop = function() return -22 end
+        rest.GetBottom = function() return -24 end
+        rest.GetLeft = function() return 100 * i end
+        rest.GetRight = function() return 100 * i + 60 end
+    end
+    f:Show()
+    Win.PickTab(f, "t1")
+    local function run(t)
+        for _ = 1, math.floor(t / 0.02 + 0.5) do stub.RunOnUpdate(DUI.Motion.Driver(), 0.02) end
+    end
+    return DUI, f, run
+end
+
+local function near(a, b) return math.abs(a - b) < 0.01 end
+
+T.test("windows: tabs: a click on another tab stretches the line there from the old tab", function()
+    local DUI, f, run = tabWindow(4)
+    local one, three = f.tabs[1], f.tabs[3]
+    T.eq(one.line:GetPoint(1), "ALL", "the first pick sits still")
+    three:Click()
+    T.truthy(three.line:IsShown()); T.falsy(one.line:IsShown())
+    local p, rel, _, x = three.line:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, three.lineRest)
+    T.eq(x, -200, "it starts under tab 1, 200 px to the left")
+    T.truthy(DUI.Motion.Stretching(three.line) ~= nil, "and is moving")
+    run(0.3)
+    T.eq(three.line:GetPoint(1), "ALL", "settled under tab 3")
+    -- Back to the left: the new tab comes before the old one in the loop, so the
+    -- old line is still showing when the new one reads where it was.
+    f.tabs[2]:Click()
+    local _, _, _, x2 = f.tabs[2].line:GetPoint(1)
+    T.eq(x2, 100, "starts under tab 3, to the right")
+end)
+
+T.test("windows: tabs: a picked tab dragged to another spot glides from where it is now", function()
+    local _, f = tabWindow(4)
+    f.tabs[1].lineRest.GetLeft = function() return 500 end
+    f.tabs[1].lineRest.GetRight = function() return 560 end
+    f.tabs[3]:Click()
+    local _, _, _, x = f.tabs[3].line:GetPoint(1)
+    T.eq(x, 200, "from tab 1's new spot, right of tab 3")
+end)
+
+T.test("windows: tabs: a click mid-glide carries on from where the line is", function()
+    local _, f, run = tabWindow(4)
+    f.tabs[4]:Click()
+    run(0.04)
+    f.tabs[2]:Click()
+    local _, _, _, x = f.tabs[2].line:GetPoint(1)
+    T.truthy(x > -100 and x < 200, "between tab 1 and tab 4, not tab 4's own spot: " .. x)
+    run(0.3)
+    for i, b in ipairs(f.tabs) do T.eq(b.line:IsShown(), i == 2, "only tab 2's line: " .. i) end
+end)
+
+T.test("windows: tabs: the label eases into the accent and the old one back to tan", function()
+    local DUI, f, run = tabWindow(3)
+    local Style = DUI.Style
+    local ar, ag, ab = Style.Accent()
+    local tan = Style.INK.LABEL
+    f.tabs[2]:Click()
+    local r = f.tabs[2].text:GetTextColor()
+    T.falsy(near(r, ar), "not the accent on the first frame")
+    run(0.3)
+    local r2, g2, b2 = f.tabs[2].text:GetTextColor()
+    T.truthy(near(r2, ar) and near(g2, ag) and near(b2, ab), "the accent once it lands")
+    local r1 = f.tabs[1].text:GetTextColor()
+    T.truthy(near(r1, tan[1]), "the old tab back to tan")
+end)
+
+T.test("windows: tabs: a hidden window, the first pick and motion off land at once", function()
+    local DUI, f = tabWindow(3)
+    f:Hide()
+    DUI.Win.PickTab(f, "t3")
+    T.eq(f.tabs[3].line:GetPoint(1), "ALL", "no glide nobody sees")
+    f:Show()
+    DUI.DB.General().motion = false
+    f.tabs[1]:Click()
+    T.eq(f.tabs[1].line:GetPoint(1), "ALL")
+    local r = f.tabs[1].text:GetTextColor()
+    T.truthy(near(r, (DUI.Style.Accent())), "motion off: the accent at once")
+end)
+
+T.test("windows: tabs: a pick writes nothing on the frame the tabs sit on (the game's windows)", function()
+    local DUI = stub.Load()
+    local host = CreateFrame("Frame", nil, UIParent)
+    local looks = {}
+    for i = 1, 2 do
+        local tab = CreateFrame("Button", nil, host)
+        local label = tab:CreateFontString(nil, "ARTWORK")
+        looks[i] = DUI.Widgets.TabLook(tab, {}, label, { under = 4, quiet = true })
+    end
+    looks[1].Pick(true)
+    looks[1].Pick(false, true)
+    looks[2].Pick(true, true)
+    T.isnil(rawget(host, "__duiPick"), "the remembered pick lives in Daylight UI's own table")
+end)
+
+T.test("windows: pick: the picked line has its 2 px accent edge, gone when unpicked", function()
+    local DUI, _, rows = pickList(3)
+    local lines = rows()
+    local edge = lines[1].pickEdge
+    T.truthy(edge:IsShown(), "on the picked line")
+    T.eq(edge:GetWidth(), 2)
+    local p, rel = edge:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, lines[1].pick, "on the wash, so it rides the stretch")
+    lines[2]:Click()
+    T.falsy(edge:IsShown(), "gone when unpicked")
+    T.truthy(lines[2].pickEdge:IsShown())
+end)
+
+T.test("windows: pick: the vendor's buy glow never travels; a reward tile does, sideways", function()
+    local DUI = stub.Load()
+    local Parts = DUI.Win.Parts
+    local page = CreateFrame("Frame", nil, UIParent)
+    page:SetSize(400, 500)
+    local s = Parts.Stack(page)
+    laidOut(s.child)
+    s:Begin()
+    local tiles = s:Items({ { name = "A" }, { name = "B" } })
+    s:End()
+    for _, t in ipairs(tiles) do laidOut(t) end
+    Parts.PaintPick(tiles[1], true)
+    Parts.PaintPick(tiles[1], false)
+    Parts.PaintPick(tiles[2], true, true, true)
+    T.eq(tiles[2].pick:GetPoint(1), "ALL", "the buy glow shows in place")
+    T.isnil(DUI.Motion.Stretching(tiles[2].pick))
+    Parts.PaintPick(tiles[2], false, nil, true)
+    -- A quest reward picked: tile 1 then tile 2, beside it.
+    Parts.PaintPick(tiles[1], true)
+    Parts.PaintPick(tiles[1], false)
+    Parts.PaintPick(tiles[2], true)
+    local _, _, _, x = tiles[2].pick:GetPoint(1)
+    T.truthy(x < 0, "starts over the tile on its left")
+end)
+
+T.test("windows: pick: a table's pick travels, and from where its row scrolled to", function()
+    local DUI = stub.Load()
+    local Parts = DUI.Win.Parts
+    local page = CreateFrame("Frame", nil, UIParent)
+    page:SetSize(432, 500)
+    local t = Parts.Table(page, { head = { { id = "a", text = "A" } } })
+    t.view:SetSize(400, 400)
+    t.view.GetTop = function() return 0 end   -- the rows' spots are counted from the view's top left
+    t.view.GetLeft = function() return 0 end
+    local list = {}
+    for i = 1, 60 do list[i] = { kind = "line", text = "R" .. i } end
+    t:SetRows(list)
+    for _, b in pairs(t.shown) do laidOut(b) end
+    t:Draw()
+    t:Pick(1)
+    t:Pick(3)
+    local _, _, _, _, y = t.shown[3].pick:GetPoint(1)
+    T.eq(y, 2 * Parts.LINE, "row 3's wash starts on row 1")
+    DUI.Motion.StretchLand(t.shown[3].pick)
+    -- Row 3 scrolls out of view; a pick of the new top row comes down from above.
+    t:Scroll(20 * Parts.LINE)
+    for _, b in pairs(t.shown) do laidOut(b) end
+    t:Pick(22)
+    local b = t.shown[22]
+    local _, _, _, _, y2 = b.pick:GetPoint(1)
+    T.eq(y2, 19 * Parts.LINE, "from where row 3 is now, above the view")
+end)
+
+-- Changed words lift through (Motion.Swap) on the kit's own texts.
+local function lifting(fs)
+    local g = fs.__duiMotion and fs.__duiMotion.swapIn
+    return g ~= nil and g:IsPlaying() and fs.__duiGhost ~= nil and fs.__duiGhost:IsShown()
+end
+
+T.test("windows: SetTitle: a new title and sub line lift through", function()
+    local DUI = stub.Load()
+    local Win = DUI.Win
+    local f = Win.New({ name = "DaylightUITestSwap", w = 300, h = 200, portrait = true })
+    Win.Open(f); settle(Win)
+    Win.SetTitle(f, "Innkeeper Farley", nil, "Goldshire")
+    Win.SetTitle(f, "Brother Danil", nil, "Northshire Abbey")
+    T.eq(f.title:GetText(), "Brother Danil")
+    T.truthy(lifting(f.title), "the title lifts through")
+    T.eq(f.title.__duiGhost:GetText(), "Innkeeper Farley")
+    T.truthy(lifting(f.sub), "and the sub line")
+end)
+
+T.test("windows: SetTitle: a secret name in a fight writes at once", function()
+    local DUI = stub.Load()
+    local Win = DUI.Win
+    local f = Win.New({ name = "DaylightUITestSwapSecret", w = 300, h = 200, portrait = true })
+    Win.Open(f); settle(Win)
+    Win.SetTitle(f, "Someone", nil, "Level 60")
+    stub.EnterCombat()
+    local before = #stub.errors
+    Win.SetTitle(f, stub.Secret("Their name"), nil, "Level 60")
+    T.eq(#stub.errors, before, "no error")
+    T.falsy(lifting(f.title), "no ghost, no lift")
+    Win.SetTitle(f, "Another", nil, "Level 59")
+    T.falsy(lifting(f.title), "the text that showed a secret writes at once afterwards too")
+    T.truthy(lifting(f.sub), "the plain sub line still lifts")
+    stub.LeaveCombat()
+end)
+
+T.test("windows: a footer button whose words changed lifts them through; a click still runs", function()
+    local DUI = stub.Load()
+    local Parts = DUI.Win.Parts
+    local page = CreateFrame("Frame", nil, UIParent)
+    page:SetSize(400, 300)
+    local foot = Parts.Footer(page)
+    local clicks = 0
+    foot:Set({ { text = "Train", primary = true, onClick = function() clicks = clicks + 1 end }, { text = "Goodbye" } })
+    foot:Set({ { text = "Click again to train", primary = true, onClick = function() clicks = clicks + 1 end }, { text = "Goodbye" } })
+    local b1, b2 = foot.buttons[1], foot.buttons[2]
+    T.truthy(lifting(b1.text), "the changed label lifts")
+    T.falsy(lifting(b2.text), "the same label stays still")
+    b1:Click()
+    T.eq(clicks, 1, "the button answers while its words move")
+end)
+
+T.test("windows: a line's count rolls when the same line counts again; words and other lines are written", function()
+    local DUI = stub.Load()
+    local Parts = DUI.Win.Parts
+    local page = CreateFrame("Frame", nil, UIParent)
+    page:SetSize(400, 500)
+    local s = Parts.Stack(page)
+    local function fill(value, id, sub)
+        s:Begin()
+        local b = s:Line({ text = "Linen Bandage", id = id or "bandage", value = value, sub = sub })
+        s:End()
+        return b
+    end
+    fill("3", nil, "2 / 5")
+    local b = fill("2", nil, "1 / 5")
+    T.eq(b.value:GetText(), "2")
+    T.truthy(b.value.__duiRoll and b.value.__duiRoll.holder:IsShown(), "a recipe you can make one fewer of rolls")
+    T.truthy(b.sub.__duiRoll and b.sub.__duiRoll.holder:IsShown(), "a reagent count in the sub line too")
+    for _ = 1, 30 do stub.RunOnUpdate(DUI.Motion.Driver(), 1 / 30) end
+    b = fill("Learned")
+    T.eq(b.value:GetText(), "Learned")
+    T.falsy(b.value.__duiRoll.holder:IsShown(), "words are written at once")
+    fill("4", "other")
+    b = fill("5", "another")
+    T.falsy(b.value.__duiRoll.holder:IsShown(), "the line now shows another thing: written at once")
+end)
+
+T.test("windows: Stack:Ease: new rows lift in one after another", function()
+    local DUI = stub.Load()
+    local Parts, Feel = DUI.Win.Parts, DUI.Win.Feel
+    local page = CreateFrame("Frame", nil, UIParent)
+    page:SetSize(400, 500)
+    local s = Parts.Stack(page)
+    local function fill(open)
+        s:Begin()
+        s:Row({ text = "Fishing", id = "head", chevron = open and "open" or "closed" })
+        if open then for i = 1, 3 do s:Row({ text = "Step " .. i, id = "step" .. i }) end end
+        s:Row({ text = "Cooking", id = "after" })
+        return s:End()
+    end
+    fill(false)
+    local spots = s:Spots()
+    local pieces = fill(true)
+    s:Ease(spots)
+    local a, b, c, after = pieces[2], pieces[3], pieces[4], pieces[5]
+    T.eq(a:GetAlpha(), 0, "new rows wait their turn")
+    T.truthy(Feel.Moving(a) and Feel.Moving(c), "each lifts in")
+    local function run(t) for _ = 1, math.floor(t / 0.01 + 0.5) do stub.RunOnUpdate(Feel.Driver(), 0.01); if DUI.Motion.Driver() then stub.RunOnUpdate(DUI.Motion.Driver(), 0.01) end end end
+    run(Feel.HEAD + 0.005)
+    T.truthy(a:GetAlpha() > 0, "the first after HEAD")
+    T.eq(b:GetAlpha(), 0, "the next a STEP later")
+    run(0.3)
+    T.eq(a:GetAlpha(), 1); T.eq(c:GetAlpha(), 1)
+    T.eq(after:GetAlpha(), 1, "a row that was there only glides")
 end)

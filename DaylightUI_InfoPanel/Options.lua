@@ -18,6 +18,14 @@ local function xpFadeCard()
     card.tab = "Fade"
     return card
 end
+-- The data texts' own fade, the same way: off, they fade with the panel.
+local function dataFadeCard()
+    local card = DaylightUI.Fade.Card("data.fade.", nil, function(get) return get("data.enabled") ~= true end, "Data texts", { own =
+        { type = "toggle", key = "data.ownFade", label = "Data texts have their own fade", since = "2.2.1",
+          desc = "When off, the data texts fade with the panel. When on, they follow the settings here, so they can rest dimmer than the minimap or fade away on their own." } })
+    card.label = "Data texts fade"
+    return card
+end
 local function noClock(get) return get("map.enabled") ~= true or get("map.clock.enabled") ~= true end
 local function noFps(get) return get("map.enabled") ~= true or get("map.fps.enabled") ~= true end
 local function noLocation(get) return get("map.enabled") ~= true or get("map.location.enabled") ~= true end
@@ -43,6 +51,21 @@ end
 
 -- Data bar: the same texts, plus "None" for an empty slot.
 local function noBar(get) return get("databar.enabled") ~= true end
+
+-- The numbers' color, for the strip under the map and for the data bar.
+local NUMBER_COLORS = { accent = "Accent color", white = "White", class = "Class color", custom = "One color" }
+local ORB_COLORS = { bar = "Same as the experience bar", accent = "Accent color", daylight = "Daylight gradient",
+    gradient = "Class gradient", class = "Class color", custom = "One color" }
+local function numberColor(prefix, off, what)
+    return { type = "dropdown", key = prefix .. "numberColor", label = what .. " color", since = "2.2",
+             values = NUMBER_COLORS, order = { "accent", "white", "class", "custom" }, disabled = off,
+             desc = "The color of the numbers. Accent color follows your accent along the strip. Pick White or One color if a dark accent is hard to read." }
+end
+local function numberCustom(prefix, off, what)
+    return { type = "color", key = prefix .. "numberCustom", label = "Custom " .. what:lower() .. " color", since = "2.2",
+             desc = "The numbers' color when " .. what .. " color is One color.",
+             disabled = function(get) return off(get) or get(prefix .. "numberColor") ~= "custom" end }
+end
 local function barChoices()
     local names, order = { none = "None" }, { "none" }
     for _, key in ipairs(byName()) do
@@ -55,7 +78,7 @@ local function barSlot(key, label, desc)
     return { type = "dropdown", key = "databar." .. key, label = label, choices = barChoices,
              desc = desc, disabled = noBar }
 end
-local barBack = DaylightUI.Options.BackAlphaRows("databar.alpha", "Data bar", noBar)
+local barLook = DaylightUI.Options.LookRows("databar.frameStyle", noBar)
 local function barSlots()
     local items = { barSlot("center", "Data bar middle slot",
         "What the angled tab in the middle of the bar shows. Pick None to leave the tab out.") }
@@ -77,6 +100,7 @@ local XP_MIN, XP_MAX = ns.Panel.XP_MIN, ns.Panel.XP_MAX
 local function shellGroup(id, label, gate, attached)
     local k = function(s) return id .. ".shell." .. s end
     local dis = function(get) return get(gate) ~= true or get(k("own")) ~= true end
+    local colors = { DaylightUI.Options.BorderColorRows(k(""), "bar", dis) }
     return { label = label,
         desc = attached and "Attached to the info panel, the bar follows the panel's border. Turn on its own look to give it a border, corners and shadow of its own."
             or "This bar's own outline, corners and shadow. When off, it follows General > Appearance.",
@@ -87,26 +111,24 @@ local function shellGroup(id, label, gate, attached)
               desc = "0 leaves just the bar, with no outline round it.", disabled = dis },
             { type = "slider", key = k("cornerPx"), label = "Corner rounding", min = 0, max = 24, step = 1, unit = "px",
               desc = "How round the bar's corners are. 0 keeps them sharp.", disabled = dis },
+            { type = "slider", key = k("borderAlpha"), label = "Border opacity", min = 0, max = 1, step = 0.05, unit = "%",
+              since = DaylightUI.Options.BORDER_COLORS_SINCE, disabled = dis,
+              desc = "How solid the bar's border is: at 0 it's fully see-through." },
+            colors[1], colors[2],
             { type = "slider", key = k("shadowPx"), label = "Shadow size", min = 0, max = 12, step = 1, unit = "px",
               desc = "How far the bar's shadow spreads. 0 leaves no shadow.", disabled = dis },
+            colors[3], colors[4],
         } }
 end
 
--- Panel background opacity, shared by the meter and threat meter windows.
-local backRows = DaylightUI.Options.BackAlphaRows("panelAlpha", "Info panel")
-backRows[2].desc = "How see-through the experience bar's box and the meters' own windows are (a meter window can have its own, on its page)."
-local mapBack = DaylightUI.Options.BackAlphaRows("map.alpha", "Minimap box", off("map.enabled"))
-mapBack[2].desc = "How see-through the box around the minimap (and the damage meter in it) is: 0 is fully see-through."
+local panelLook = DaylightUI.Options.LookRows("frameStyle")
+local mapLook = DaylightUI.Options.LookRows("map.frameStyle", off("map.enabled"))
 ns.OPTIONS = { pages = {
     { id = "panel", label = "General",
       desc = "The top-right panel: experience bar on top, damage meter and minimap below. Move it in unlock mode. The experience bar has its own page.",
       groups = {
-        { label = "Background", desc = "The experience bar's box, and the meters' and threat meter's own windows. The minimap's box has its own on the Minimap page. At 0 opacity the boxes disappear; the bars still show.", items = {
-            backRows[1], backRows[2],
-            { type = "toggle", key = "panelBorder", label = "Info panel border",
-              desc = "A border and shadow around the experience bar's box and the threat meter's window." },
-        } },
-        DaylightUI.Fade.Card("fade.", { { type = "text", label = "The damage meter and minimap fade together (and the separate meter windows, if used). So does the experience bar, unless you give it its own fade on the Experience bar page. The damage meters can have their own on the Meters page." } }, nil, "Info panel"),
+        { label = "Borders and background", desc = "The experience bar's box. The minimap's box and each meter window have their own. At 0 opacity the box disappears; the bars still show.", items = panelLook },
+        DaylightUI.Fade.Card("fade.", { { type = "text", label = "The damage meter and minimap fade together (and the separate meter windows, if used). So do the experience bar and the data texts, unless you give them their own fade on their pages. The damage meters can have their own on the Meters page." } }, nil, "Info panel"),
       } },
     { id = "xp", label = "Experience bar",
       desc = "What the experience and reputation bars show, how they look and where they sit.",
@@ -119,7 +141,7 @@ ns.OPTIONS = { pages = {
               hidden = function(get) return get("xp.enabled") == true end },
             { type = "toggle", key = "xpGain", label = "XP gain effects",
               disabled = function(get) return get("xp.enabled") ~= true or motionOff() end,
-              desc = "The piece of the bar you just earned flashes and \"+XP\" rises; a sweep on a level up. Needs Motion effects (General > Appearance)." },
+              desc = "When you gain XP, a ring of orbs bursts out and flies into the bar, filling it as they land. Then the new piece shines and \"+XP\" rises; a sweep on a level up. Needs Motion effects (General > Appearance)." },
             { type = "toggle", key = "xp.showText", label = "Show XP and rested XP as text",
               desc = "The numbers on the bar, e.g. 1,200 / 5,000 (+800), where +800 is your rested XP.",
               disabled = off("xp.enabled") },
@@ -150,29 +172,45 @@ ns.OPTIONS = { pages = {
               desc = "Where the numbers open when you hover the bar. Automatic opens them toward the middle of the screen.",
               disabled = off("xp.enabled") },
         } },
-        { tab = "Look", label = "Experience bar look", items = {
+        { tab = "General", label = "XP orbs", desc = "When you gain XP, a ring of orbs bursts out and flies into the experience bar. They come with XP gain effects above.", items = {
+            { type = "slider", key = "orbs.size", label = "Orb size", min = 0.5, max = 2.5, step = 0.1, unit = "%",
+              desc = "How big the XP orbs are.",
+              disabled = function(get) return get("xpGain") ~= true or motionOff() end },
+            { type = "slider", key = "orbs.flight", label = "Orb flight time", min = 0.4, max = 1.6, step = 0.1, unit = "s",
+              desc = "How long each orb takes to fly into the bar. Longer flights also linger a little longer where they bloom.",
+              disabled = function(get) return get("xpGain") ~= true or motionOff() end },
+            { type = "dropdown", key = "orbs.color", label = "Orb color", values = ORB_COLORS,
+              order = { "bar", "accent", "daylight", "gradient", "class", "custom" },
+              desc = "Same as the experience bar takes its colors, whatever you picked for it. Rested orbs keep the Rested XP color.",
+              disabled = function(get) return get("xpGain") ~= true or motionOff() end },
+            { type = "color", key = "orbs.custom", label = "Custom orb color",
+              desc = "The XP orbs' color while Orb color is set to One color.",
+              hidden = function(get) return get("orbs.color") ~= "custom" end },
+        } },
+        { tab = "Look", label = "Experience bar look", items = DaylightUI.Options.Join({
             { type = "toggle", key = "xp.gradient", label = "Experience bar gradient",
               desc = "The bar shades from dark to bright instead of one flat color. Reputation gets one per standing, editable on the Gradients page.",
               disabled = off("xp.enabled") },
             { type = "dropdown", key = "xp.color", label = "Experience bar color",
               values = { accent = "Accent color", class = "Class gradient", blue = "Blue", custom = "Custom gradient" }, order = { "accent", "class", "blue", "custom" },
-              desc = "Accent color follows the accent on General > Appearance. Class gradient uses your class's two colors (set on the Gradients page). Custom gradient uses the two colors you pick. Reputation keeps its standing's colors.",
+              desc = "Accent color follows the accent on General > Appearance. Class gradient uses your class's two colors (set on the Gradients page). Custom gradient runs through two to five colors you pick. Reputation keeps its standing's colors.",
               onPick = function() DaylightUI:Set("InfoPanel", "xp.classColor", nil) end,
               disabled = off("xp.enabled") },
-            { type = "gradient", label = "Custom experience bar color",
-              get = function() return { lo = DaylightUI:Get("InfoPanel", "xp.customLo"), hi = DaylightUI:Get("InfoPanel", "xp.customHi") } end,
-              set = function(v)
-                  DaylightUI:Set("InfoPanel", "xp.customLo", v.lo)
-                  DaylightUI:Set("InfoPanel", "xp.customHi", v.hi)
-              end,
-              default = function() return { lo = ns.DEFAULTS.xp.customLo, hi = ns.DEFAULTS.xp.customHi } end,
-              desc = "The two ends of the bar's gradient when Experience bar color is Custom gradient. With Experience bar gradient off, the bar takes the bright end.",
-              hidden = function(get) return get("xp.color") ~= "custom" end,
-              disabled = off("xp.enabled") },
+        }, DaylightUI.Options.StopsRows("xp.customGradient", { what = "experience bar", bar = "the experience bar",
+            since = "2.2", disabled = off("xp.enabled"),
+            shown = function(get) return get("xp.color") == "custom" end }), {
             DaylightUI.Options.BarRow("media.xp", "Experience bar", "the experience and reputation bars", noBars),
             DaylightUI.Options.BackRow("media.xp", "Experience bar", "the experience and reputation bars", noBars),
-        } },
+        }) },
         shellGroup("xp", "Experience bar border and shadow", "xp.enabled", true),
+        DaylightUI.Options.BarFxCard({ module = "InfoPanel", tab = "Look",
+            desc = "The experience and reputation bars move: their colors roll along them. An upright bar stays still.",
+            choices = {
+                { id = "xp", label = "Experience bar", base = "xp.barFx.", kind = "xp",
+                  gate = function(get) return get("xp.enabled") ~= true end },
+                { id = "rep", label = "Reputation bar", base = "rep.barFx.", kind = "rep",
+                  gate = function(get) return get("rep.enabled") ~= true end },
+            } }),
         { tab = "Size", label = "Experience bar size", items = {
             { type = "toggle", key = "xp.detached", label = "Separate experience bar",
               desc = "Takes the bar off the panel and puts it under your action bars. Move it in unlock mode; drag its corner to resize.",
@@ -251,7 +289,7 @@ ns.OPTIONS = { pages = {
               get = function() return type(GetCVarBool) == "function" and GetCVarBool("rotateMinimap") == true end,
               -- A game setting, so it's written out of a fight only.
               set = function(v) DaylightUI.AfterCombat(function()
-                  if type(SetCVar) == "function" then pcall(SetCVar, "rotateMinimap", v and "1" or "0") end
+                  if type(SetCVar) == "function" then DaylightUI.SafeCall(SetCVar, "rotateMinimap", v and "1" or "0") end
                   -- The game reapplies this from its Edit Mode layout at login,
                   -- so write it there too or it resets after a reload.
                   local sys, set = Enum.EditModeSystem, Enum.EditModeMinimapSetting
@@ -272,19 +310,25 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "map.buttons", label = "Calendar and tracking buttons",
               desc = "Shows the calendar and tracking buttons on the map's right edge while the mouse is over the map.",
               disabled = off("map.enabled") },
+            { type = "toggle", key = "map.target", label = "Show your target on the map", since = "2.5",
+              desc = "Marks whoever you have targeted on the minimap, so you can find them when they're out of sight.",
+              disabled = off("map.enabled") },
+            { type = "toggle", key = "map.focus", label = "Show your focus on the map", since = "2.5",
+              desc = "Marks your focus target on the minimap, so you can find them when they're out of sight.",
+              disabled = off("map.enabled") },
             { type = "toggle", key = "map.drawer", label = "Addon button drawer",
               desc = "Addons' minimap buttons and the game's addon menu are gathered into one drawer. The button in the map's bottom-right corner opens it.",
               reload = true, disabled = off("map.enabled") },
         } },
-        { label = "Minimap box", desc = "The box around the minimap, with the damage meter and data texts in it. The experience bar and the meters' own windows keep the background set on Info Panel > General.", items = {
-            { type = "dropdown", key = "map.meterSide", label = "Damage meter side",
-              values = { auto = "Automatic", left = "Left", right = "Right" }, order = { "auto", "left", "right" },
-              desc = "Which side of the minimap the damage meter slides out of, with the threat meter beside it. Automatic picks the side toward the middle of the screen, so it follows when you move the panel." },
-            mapBack[1], mapBack[2],
-            { type = "toggle", key = "map.border", label = "Minimap box border",
-              desc = "A border and shadow around the minimap's box.",
-              disabled = off("map.enabled") },
+        { label = "Minimap box", desc = "The box around the minimap, with the damage meter and data texts in it.", items = {
+            { type = "toggle", key = "map.noBox", label = "Frameless round map", since = "2.2.5",
+              desc = "A round minimap stands on its own ring. The damage meter slides out from behind it in a box of its own, and the data texts sit in a small box under it. Needs Minimap shape set to Round, or Rotate as you turn.",
+              disabled = function(get)
+                  return get("map.enabled") ~= true
+                      or (get("map.shape") ~= "round" and not (type(GetCVarBool) == "function" and GetCVarBool("rotateMinimap") == true))
+              end },
         } },
+        { label = "Borders and background", desc = "The box around the minimap, with the damage meter and data texts in it.", items = mapLook },
         { label = "Clock", desc = "A small time at the bottom of the map. Hover it for both local and server time.", items = {
             { type = "toggle", key = "map.clock.enabled", label = "Show the clock",
               desc = "The time at the bottom of the minimap.",
@@ -357,6 +401,8 @@ ns.OPTIONS = { pages = {
               disabled = noData },
             { type = "slider", key = "data.textSize", label = "Data text size", min = 8, max = 14, step = 1, disabled = noData,
               desc = "How big the data texts are." },
+            numberColor("data.", noData, "Data text"),
+            numberCustom("data.", noData, "Data text"),
             DaylightUI.Options.FontRow("media.font", "Data text font", "The data texts, the data bar, and the clock, framerate, zone name and coordinates on the minimap"),
             { type = "dropdown", key = "data.goldChars", label = "Gold characters",
               values = { all = "Every character", faction = "This faction" }, order = { "all", "faction" },
@@ -367,6 +413,7 @@ ns.OPTIONS = { pages = {
         { label = "Slots", desc = "What each slot shows, left to right. The clock, framerate and coordinates are on the minimap too.", items = {
             slotItem(1), slotItem(2), slotItem(3), slotItem(4), slotItem(5),
         } },
+        dataFadeCard(),
       } },
     { id = "databar", label = "Data bar",
       desc = "A slim angled bar at the bottom of the screen: the clock in the middle, your data texts on both sides.",
@@ -380,18 +427,22 @@ ns.OPTIONS = { pages = {
               disabled = noBar, desc = "How tall the data bar is." },
             { type = "slider", key = "databar.textSize", label = "Data bar text size", min = 9, max = 16, step = 1,
               disabled = noBar, desc = "How big the texts are. The one in the middle is a little bigger." },
+            numberColor("databar.", noBar, "Data bar text"),
+            numberCustom("databar.", noBar, "Data bar text"),
             { type = "toggle", key = "databar.icons", label = "Data bar icons", disabled = noBar,
-              desc = "A small icon before each text, in your accent color." },
+              desc = "A small icon before each text, in the numbers' color." },
             { type = "toggle", key = "databar.labels", label = "Data bar labels", disabled = noBar,
               desc = "Short labels like Gear, Bags and Guild before each number. They drop off when the bar is too narrow." },
             { type = "toggle", key = "databar.line", label = "Data bar accent line", disabled = noBar,
               desc = "The line along the top of the bar, in your accent color." },
-            { type = "toggle", key = "databar.angled", label = "Data bar angled ends", disabled = noBar,
-              desc = "Cuts both ends of the bar at an angle. When off, they're straight." },
-            barBack[1], barBack[2],
-            { type = "slider", key = "databar.borderAlpha", label = "Data bar border opacity", min = 0, max = 1, step = 0.05, unit = "%",
-              disabled = noBar, desc = "How solid the border around the bar is: 0 is no border." },
+            DaylightUI.Options.EndRows({ name = "Data bar", disabled = noBar, note = "The tab in the middle leans the same way.",
+                left = { on = "databar.angled", flip = "databar.flipLeft" }, right = { on = "databar.angledRight", flip = "databar.flipRight" } })[1],
+            DaylightUI.Options.EndRows({ name = "Data bar", disabled = noBar, note = "The tab in the middle leans the same way.",
+                left = { on = "databar.angled", flip = "databar.flipLeft" }, right = { on = "databar.angledRight", flip = "databar.flipRight" } })[2],
+            { type = "slider", key = "databar.cut", label = "Data bar slant angle", min = 2, max = 40, step = 1, unit = "px", disabled = noBar,
+              desc = "How far the bar's angled ends and its middle tab reach in. Never more than the bar is tall (45 degrees). 12 is the usual look." },
         } },
+        { label = "Borders and background", desc = "The data bar has no border on the global style: on a strip this thin the accent line is enough.", items = barLook },
         DaylightUI.Fade.Card("databar.fade.", nil, noBar, "Data bar"),
         { label = "Slots", desc = "What the bar shows. Pick None to leave a slot empty, and the others close up.", items = barSlots() },
       } },

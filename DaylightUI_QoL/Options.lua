@@ -2,10 +2,15 @@
 
 local _, ns = ...
 
--- Its top end becomes the client's own limit when the page first opens (Camera.lua).
-ns.CAMERA_SLIDER = { type = "slider", key = "cameraZoom", label = "Max camera distance",
-    min = 0.5, max = 2, step = 0.05, unit = "%",
-    desc = "How far the camera can zoom out. 100% is the game's normal limit; the far right end is as far as this client allows. At 100% the game's own setting is left alone." }
+-- Its top end is the client's own limit, read whenever the slider is drawn or
+-- refreshed (Camera.lua), so a slider drawn by a search or in a fight catches up.
+ns.CAMERA_SLIDER = setmetatable({ type = "slider", key = "cameraZoom", label = "Max camera distance",
+    min = 0.5, step = 0.05, unit = "%",
+    desc = "How far the camera can zoom out. 100% is the game's normal limit; the far right end is as far as this client allows. At 100% the game's own setting is left alone." },
+    { __index = function(_, k) if k == "max" then return ns.Camera.SliderTop() end end })
+
+-- Battleground timer rows do nothing while the whole feature is off.
+local function bgOff(get) return get("bgTimers") ~= true end
 
 -- The loot feed page's pieces.
 local LOOT_MOVER = "qol.loot"
@@ -20,21 +25,93 @@ local function logOn(get) return get("lootFeedStyle") == "log" end
 -- Only a log stays on screen, so only a log fades like the rest of the UI.
 local function logFadeOff(get) return lootOff(get) or not logOn(get) end
 local logFade = DaylightUI.Fade.Card("lootFeedFade.", nil, logFadeOff, "Loot feed")
-for _, item in ipairs(logFade.items) do item.hidden = logFadeOff end
-local BORDER_COLOR = { normal = "Daylight UI", quality = "Quality color", accent = "Accent color", custom = "One color" }
-local backRows = DaylightUI.Options.BackAlphaRows("lootFeedAlpha", "Loot feed",
-    function(get) return get("lootFeed") ~= true or get("lootFeedBack") == false end)
-for _, row in ipairs(backRows) do   -- the slider, by its key (not its place in the list)
-    if row.key == "lootFeedAlpha" then row.desc = "How solid the ribbon behind each loot feed line is: 0 is fully see-through." end
+for _, item in ipairs(logFade.items) do
+    item.hidden = logFadeOff
+    -- The log doesn't come back in a fight, only for new loot.
+    if item.key == "lootFeedFade.mode" then
+        item.desc = "Fade out of combat: fades a while after a fight and comes back in one. Fade in combat: fades a while into a fight and comes back after. Fade until mouseover: stays faded until your mouse is over it. Only when something changes: gone until you loot something or a skill goes up, then back for a moment."
+    end
 end
+-- The feed alone can wear each item's quality color as its border.
+local lootLook = DaylightUI.Options.LookRows("lootFeedFrame", function(get) return get("lootFeed") ~= true end)
+for _, item in ipairs(lootLook) do
+    if item.key == "lootFeedFrame.borderColor" then
+        item.values.quality = "Quality color"
+        table.insert(item.order, 2, "quality")
+        item.desc = "The color of every loot feed line's border: Daylight UI's own dark outline, the item's quality color, "
+            .. "your accent color, your class color, or a color you pick. A heavy border's band takes a darker shade of it."
+    end
+end
+
+-- The zone title page's pieces.
+local ZONE_MOVER = "qol.zone"
+local function zoneOff(get) return get("zoneTitle") ~= true end
+local ZONE_COLOR = { accent = "Accent color", zone = "The zone's PvP color", white = "White", custom = "One color" }
+local LINE_COLOR = { name = "Same as the name", accent = "Accent color", zone = "The zone's PvP color", white = "White", custom = "One color" }
+local SUB_COLOR = { label = "Daylight UI tan", name = "Same as the name", accent = "Accent color", white = "White", custom = "One color" }
+local PVP_COLOR = { zone = "The zone's PvP color", label = "Daylight UI tan", white = "White", custom = "One color" }
+-- A color dropdown and its "One color" picker under it.
+local function zoneColor(key, label, values, order, desc, customLabel, customDesc)
+    return { type = "dropdown", key = key, since = "2.2.5", label = label, values = values, order = order,
+             disabled = zoneOff, desc = desc },
+           { type = "color", key = key .. "Custom", since = "2.2.5", label = customLabel, desc = customDesc,
+             disabled = function(get) return zoneOff(get) or get(key) ~= "custom" end }
+end
+local zoneColors = {}
+for _, row in ipairs({
+    { "zoneTitleColor", "Zone name color", ZONE_COLOR, { "accent", "zone", "white", "custom" },
+      "The zone's name: your accent color (General > Appearance), the zone's PvP color (green friendly, red hostile, amber contested), white, or a color you pick.",
+      "Custom zone name color", "The name's color when Zone name color is One color." },
+    { "zoneTitleLineColor", "Zone title line color", LINE_COLOR, { "name", "accent", "zone", "white", "custom" },
+      "The thin line under the name, and the light, glow and diamond with it. Same as the name follows the name's color.",
+      "Custom zone title line color", "The line's color when Zone title line color is One color." },
+    { "zoneTitleSubColor", "Subzone color", SUB_COLOR, { "label", "name", "accent", "white", "custom" },
+      "The subzone under the name, like Goldshire, and a subzone shown on its own.",
+      "Custom subzone color", "The subzone's color when Subzone color is One color." },
+    { "zoneTitlePvPColor", "PvP status color", PVP_COLOR, { "zone", "label", "white", "custom" },
+      "Contested, Sanctuary, Horde or Alliance territory: in the zone's own PvP color, tan, white, or a color you pick.",
+      "Custom PvP status color", "The PvP status's color when PvP status color is One color." },
+}) do
+    local a, b = zoneColor(row[1], row[2], row[3], row[4], row[5], row[6], row[7])
+    zoneColors[#zoneColors + 1] = a
+    zoneColors[#zoneColors + 1] = b
+end
+local zoneFont = DaylightUI.Options.FontRow("zoneTitleFont", "Zone title font", "Every text in the zone title", zoneOff)
+zoneFont.since = "2.2.5"
 
 -- The flight timer page's pieces.
 local FLIGHT_MOVER, WELCOME_MOVER = "qol.flight", "qol.welcome"
 local function flightOff(get) return get("flightTimer") ~= true end
 local function welcomeOff(get) return flightOff(get) or get("flightWelcome") == false end
-local flightBackRows = DaylightUI.Options.BackAlphaRows("flightAlpha", "Flight timer",
-    function(get) return flightOff(get) or get("flightBack") == false end)
-local FLIGHT_BORDER = { normal = "Daylight UI", accent = "Accent color", custom = "One color" }
+local flightLook = DaylightUI.Options.LookRows("flightFrame", flightOff)
+
+-- A loot feed end's menu (straight, / or \). Its lean is kept against the
+-- lean it has in the pair, which follows Flip the loot feed, so a mirrored
+-- feed keeps its look; the menu shows the shape it has now.
+local function lootEnd(end_)
+    local on = end_ == "left" and "lootFeedLeft" or "lootFeedRight"
+    local flip = end_ == "left" and "lootFeedFlipLeft" or "lootFeedFlipRight"
+    local function get(k) return DaylightUI:Get("QoL", k) end
+    local function glyph(isOn, isFlip, mirrored)
+        return DaylightUI.Style.EndGlyph(end_, isOn ~= false, ns.LootFeed.FlipsAt(end_, mirrored == true, isFlip))
+    end
+    return { type = "dropdown", key = on, alsoKeys = { flip }, label = "Loot feed " .. end_ .. " end",
+        values = DaylightUI.Options.END_VALUES, order = DaylightUI.Options.END_ORDER,
+        desc = "Straight, or angled either way. On the right end / puts the top corner out and \\ the bottom one; on the left end it's the other way round. Each end is set on its own.",
+        disabled = function(g) return g("lootFeed") ~= true end,
+        get = function() return glyph(get(on), get(flip), get("lootFeedFlip")) end,
+        set = function(v)
+            local isOn, under = DaylightUI.Style.EndFromGlyph(end_, v)
+            -- Kept against the usual lean: flipped when it differs from it.
+            local usual = ns.LootFeed.FlipsAt(end_, get("lootFeedFlip") == true, false)
+            DaylightUI:Set("QoL", flip, isOn and (under ~= usual) or false)
+            DaylightUI:Set("QoL", on, isOn)
+        end,
+        default = function()
+            local d = ns.DEFAULTS
+            return glyph(d[on], d[flip], d.lootFeedFlip)
+        end }
+end
 
 ns.OPTIONS = { pages = {
     { id = "qol", label = "Quality of Life",
@@ -107,7 +184,7 @@ ns.OPTIONS = { pages = {
               desc = "Plays it now. Also /dui levelup.",
               func = function() if ns.LevelUp then ns.LevelUp.Preview() end end },
             { type = "toggle", key = "zoneTitle", label = "Zone title animation",
-              desc = "A new zone's name rises in at the top of the screen with a thin line under it, then the subzone and PvP status; a subzone shows just its name, small. It replaces the game's zone text. Follows Motion effects (General > Appearance)." },
+              desc = "A new zone's name rises in at the top of the screen with a thin line under it, then the subzone and PvP status; a subzone shows just its name, small. It replaces the game's zone text. Its text, colors and size are on the Zone title page. Follows Motion effects (General > Appearance)." },
             { type = "button", label = "Preview the zone title", text = "Preview",
               desc = "Plays it now. Also /dui zone.",
               func = function() if ns.ZoneTitle then ns.ZoneTitle.Preview() end end },
@@ -137,11 +214,70 @@ ns.OPTIONS = { pages = {
             { type = "button", label = "Preview the campfire glow", text = "Preview",
               desc = "Plays it now; move to end it. Also /dui campfire.",
               func = function() if ns.Campfire then ns.Campfire.Preview() end end },
+            { type = "toggle", key = "lastLight", since = "2.6", label = "Last light",
+              desc = "When you die the screen dims to a warm pool of light around you and your bars and frames fade away. Coming back to life opens it again. In a group or an instance the light only dims a little and nothing fades. Follows Motion effects (General > Appearance)." },
+            { type = "button", label = "Preview Last light", text = "Preview",
+              desc = "Plays the fall and the return now. Also /dui lastlight.",
+              func = function() if ns.LastLight then ns.LastLight.Preview() end end },
             { type = "toggle", key = "sleepingBag", since = "1.7.2", label = "Sleeping bag timer",
               desc = "While you rest in a sleeping bag, a timer near the bottom of the screen counts down until Well-Rested is full (one stack a minute, three in all), so you can see it with your UI faded at the campfire." },
             { type = "button", label = "Preview the sleeping bag timer", text = "Preview",
               desc = "Shows it now; move to end it. Also /dui sleepingbag.",
               func = function() if ns.Campfire then ns.Campfire.PreviewBag() end end },
+        } },
+        { label = "Battlegrounds", items = {
+            { type = "toggle", key = "bgTimers", since = "2.7", label = "Battleground timers",
+              search = "battleground alterac arathi av ab capture base tower graveyard timer win",
+              desc = "A start countdown in Daylight UI's look in every battleground. In Alterac Valley and Arathi Basin, each side's towers and graveyards (or bases held) under the score, and a chip for each base being taken that drains until it falls. In Arathi Basin it also tells you which side wins first and when. Shift-click a chip to tell your team in chat." },
+            { type = "button", label = "Preview battleground timers", text = "Preview",
+              desc = "Shows a sample of Arathi Basin in test mode. Also /dui bg.",
+              func = function() DaylightUI.SetTestMode(true) end },
+            { type = "button", label = "Preview the battleground start countdown", text = "Preview",
+              desc = "Counts down 15 seconds now, bursting as the 1 goes. Also /dui bgstart.",
+              func = function() if ns.Battleground then ns.Battleground.PreviewStart() end end,
+              disabled = bgOff },
+            { type = "toggle", key = "bgStart", since = "2.7", label = "Battleground start countdown",
+              desc = "Before a battleground starts, a bar counts down, then big numbers from 10 to 1. It replaces the game's countdown and keeps its sounds. Turn it off to see the game's own.",
+              disabled = bgOff },
+            { type = "toggle", key = "bgBurst", since = "2.7", label = "Start countdown burst",
+              desc = "The last number swells and a ring of light races out as the battle begins. When off, the number just fades. Follows Motion effects (General > Appearance).",
+              disabled = function(get) return bgOff(get) or get("bgStart") == false end },
+            { type = "slider", key = "bgCountSize", since = "2.7", label = "Start countdown text size", min = 32, max = 128, step = 2, unit = "px",
+              desc = "How large the big numbers are.",
+              disabled = function(get) return bgOff(get) or get("bgStart") == false end },
+            { type = "toggle", key = "bgSides", since = "2.7", label = "Alliance and Horde summary",
+              desc = "Two halves meeting on a slant, each in its side's color. In Alterac Valley: towers still standing and graveyards held. In Arathi Basin: bases held.",
+              disabled = bgOff },
+            { type = "toggle", key = "bgWin", since = "2.7", label = "Arathi Basin winner",
+              desc = "A line over the summary saying which side reaches the score first at the bases held now, and when.",
+              disabled = bgOff },
+            { type = "toggle", key = "bgChips", since = "2.7", label = "Capture chips",
+              desc = "A chip for each base being taken, with its map icon and short name, and a line in the taker's color that drains until the base falls.",
+              disabled = bgOff },
+            { type = "toggle", key = "bgChipSeconds", since = "2.7", label = "Seconds on capture chips",
+              desc = "Each chip shows the time left before its base falls, beside its icon. When off, only the line drains.",
+              disabled = function(get) return bgOff(get) or get("bgChips") == false end },
+            { type = "slider", key = "bgScale", since = "2.7", label = "Battleground timers scale", min = 0.5, max = 2, step = 0.05, unit = "%",
+              desc = "The summary, winner line and chips together. Works with the size of their handle in unlock mode (/dui unlock).",
+              disabled = bgOff },
+            { type = "slider", key = "bgTextSize", since = "2.7", label = "Battleground summary text size", min = 8, max = 20, step = 1, unit = "px",
+              desc = "The text on the Alliance and Horde halves and the Arathi Basin winner line.",
+              disabled = bgOff },
+            { type = "slider", key = "bgSideWidth", since = "2.7", label = "Battleground summary width", min = 160, max = 400, step = 4, unit = "px",
+              desc = "Both halves of the Alliance and Horde summary together.",
+              disabled = function(get) return bgOff(get) or get("bgSides") == false end },
+            { type = "slider", key = "bgSideHeight", since = "2.7", label = "Battleground summary height", min = 16, max = 40, step = 1, unit = "px",
+              desc = "How tall the Alliance and Horde halves are.",
+              disabled = function(get) return bgOff(get) or get("bgSides") == false end },
+            { type = "slider", key = "bgChipWidth", since = "2.7", label = "Capture chip width", min = 24, max = 80, step = 1, unit = "px",
+              desc = "Wider chips make the draining line easier to read.",
+              disabled = function(get) return bgOff(get) or get("bgChips") == false end },
+            { type = "slider", key = "bgChipHeight", since = "2.7", label = "Capture chip height", min = 20, max = 60, step = 1, unit = "px",
+              desc = "How tall each chip is; its icon grows with it.",
+              disabled = function(get) return bgOff(get) or get("bgChips") == false end },
+            { type = "slider", key = "bgChipTextSize", since = "2.7", label = "Capture chip text size", min = 8, max = 16, step = 1, unit = "px",
+              desc = "The chips' short names and seconds.",
+              disabled = function(get) return bgOff(get) or get("bgChips") == false end },
         } },
         { label = "Error messages", items = {
             { type = "toggle", key = "quietErrors", label = "Quiet error messages",
@@ -221,26 +357,15 @@ ns.OPTIONS = { pages = {
         { label = "Background and border", items = {
             { type = "toggle", key = "lootFeedBack", label = "Loot feed background", disabled = lootOff,
               desc = "The dark ribbon behind each line. When off, only the icon and text show." },
-            backRows[1], backRows[2],
-            { type = "toggle", key = "lootFeedBorder", label = "Loot feed border", disabled = lootOff,
-              desc = "A border and shadow around each line." },
-            { type = "toggle", key = "lootFeedSlant", label = "Loot feed angled ends", disabled = lootOff,
-              desc = "Cuts the ends of each line at an angle. When off, the ends are straight." },
-            { type = "dropdown", key = "lootFeedSlantSide", label = "Loot feed angled side",
-              values = { both = "Both ends", left = "Left end", right = "Right end" }, order = { "both", "left", "right" },
-              desc = "Which ends of each line are cut at an angle. The other end stays straight.",
-              disabled = function(get) return get("lootFeed") ~= true or get("lootFeedSlant") == false end },
-            { type = "dropdown", key = "lootFeedBorderColor", label = "Loot feed border color", values = BORDER_COLOR,
-              order = { "normal", "quality", "accent", "custom" },
-              desc = "The Daylight UI border, the item's quality color, your accent color (General > Appearance), or a color you pick.",
-              disabled = function(get) return get("lootFeed") ~= true or get("lootFeedBorder") == false end },
-            { type = "color", key = "lootFeedBorderCustom", label = "Custom loot feed border color",
-              desc = "The border color of every loot feed line when Loot feed border color is One color.",
-              disabled = function(get) return get("lootFeed") ~= true or get("lootFeedBorder") == false end,
-              hidden = function(get) return get("lootFeedBorderColor") ~= "custom" end },
+            lootEnd("left"),
+            lootEnd("right"),
+            { type = "slider", key = "lootFeedAngle", label = "Loot feed slant angle", min = 0.05, max = 1, step = 0.01, unit = "%",
+              disabled = function(get) return lootOff(get) or (get("lootFeedLeft") == false and get("lootFeedRight") == false) end,
+              desc = "How far the ribbons' angled ends lean, as a share of their height. 40% is the usual look." },
             { type = "toggle", key = "lootFeedShine", label = "Light across new loot feed lines", disabled = lootOff,
               desc = "A soft light in the line's color runs across it as it comes in or adds up." },
         } },
+        { label = "Borders and background", items = lootLook },
       } },
     { id = "flight", label = "Flight timer",
       desc = "Where you're going and the time left while on a flight path, and a welcome when you land.",
@@ -295,19 +420,54 @@ ns.OPTIONS = { pages = {
         { label = "Background and border", items = {
             { type = "toggle", key = "flightBack", label = "Flight timer background", disabled = flightOff,
               desc = "The dark box behind the flight timer. When off, the text and line float on their own." },
-            flightBackRows[1], flightBackRows[2],
-            { type = "toggle", key = "flightBorder", label = "Flight timer border", disabled = flightOff,
-              desc = "A border and shadow around the flight timer's box." },
-            { type = "dropdown", key = "flightBorderColor", label = "Flight timer border color", values = FLIGHT_BORDER,
-              order = { "normal", "accent", "custom" },
-              desc = "The Daylight UI border, your accent color (General > Appearance), or a color you pick.",
-              disabled = function(get) return flightOff(get) or get("flightBorder") == false end },
-            { type = "color", key = "flightBorderCustom", label = "Custom flight timer border color",
-              desc = "The flight timer's border color when Flight timer border color is One color.",
-              disabled = function(get) return flightOff(get) or get("flightBorder") == false end,
-              hidden = function(get) return get("flightBorderColor") ~= "custom" end },
             { type = "toggle", key = "flightAccentLine", label = "Flight timer accent line", disabled = flightOff,
               desc = "A thin line in your accent color along the top of the box." },
+        } },
+        { label = "Borders and background", items = flightLook },
+      } },
+    { id = "zone", label = "Zone title",
+      desc = "The zone's name at the top of the screen when you arrive somewhere new.",
+      groups = {
+        { label = "Zone title", items = {
+            { type = "toggle", key = "zoneTitle", label = "Zone title animation",
+              desc = "A new zone's name rises in at the top of the screen with a thin line under it, then the subzone and PvP status. It replaces the game's zone text. Move it with /dui unlock." },
+            { type = "button", label = "Preview the zone title", text = "Preview", disabled = zoneOff,
+              desc = "Plays it now. Also /dui zone.",
+              func = function() if ns.ZoneTitle then ns.ZoneTitle.Preview() end end },
+        } },
+        { label = "What shows", items = {
+            { type = "toggle", key = "zoneTitleSub", since = "2.2.5", label = "Show the subzone", disabled = zoneOff,
+              desc = "The part of the zone you're in, like Goldshire, under the zone's name." },
+            { type = "toggle", key = "zoneTitlePvP", since = "2.2.5", label = "Show the PvP status", disabled = zoneOff,
+              desc = "Contested, Sanctuary, Horde or Alliance territory under the name, in its own color." },
+            { type = "toggle", key = "zoneTitleSubAlone", since = "2.2.5", label = "Show subzone changes",
+              desc = "Walking into a new part of the same zone shows its name, small. When off, only a new zone shows the title.",
+              disabled = function(get) return zoneOff(get) or get("zoneTitleSub") == false end },
+            { type = "toggle", key = "zoneTitleCaps", since = "2.2.5", label = "Zone name in capitals", disabled = zoneOff,
+              desc = "Writes the zone's name in capital letters." },
+            { type = "slider", key = "zoneTitleHold", since = "2.2.5", label = "Zone title duration", min = 1, max = 8, step = 0.5, unit = "s",
+              disabled = zoneOff, desc = "How long the whole title stays before it drifts away." },
+        } },
+        { label = "Colors", items = zoneColors },
+        { label = "Size and text", items = {
+            { type = "slider", since = "2.2.5", label = "Zone title scale", min = 0.5, max = 2, step = 0.05, unit = "x", disabled = zoneOff,
+              desc = "The whole zone title. Also the mouse wheel over its handle in /dui unlock.",
+              get = function() return DaylightUI.Movers.PieceScale(ZONE_MOVER) end,
+              set = function(v) DaylightUI.Movers.SetPieceScale(ZONE_MOVER, v) end,
+              default = function() return 1 end },
+            zoneFont,
+            { type = "slider", key = "zoneTitleNameSize", since = "2.2.5", label = "Zone name text size", min = 16, max = 48, step = 1,
+              disabled = zoneOff, desc = "How big the zone's name is." },
+            { type = "slider", key = "zoneTitleSubSize", since = "2.2.5", label = "Subzone text size", min = 10, max = 24, step = 1,
+              disabled = zoneOff, desc = "How big the subzone is. The PvP status is a little smaller." },
+        } },
+        { label = "Flourishes", items = {
+            { type = "toggle", key = "zoneTitleShine", since = "2.2.5", label = "Light across the zone name", disabled = zoneOff,
+              desc = "A soft light runs across the name as it settles in. Follows Motion effects (General > Appearance)." },
+            { type = "toggle", key = "zoneTitleHaze", since = "2.2.5", label = "Glow behind the zone name", disabled = zoneOff,
+              desc = "A soft haze in the name's color glows behind it." },
+            { type = "toggle", key = "zoneTitleGem", since = "2.2.5", label = "Diamond on the line", disabled = zoneOff,
+              desc = "A small diamond grows in where the line under the name starts from." },
         } },
       } },
     { id = "scenes", label = "Scenes",

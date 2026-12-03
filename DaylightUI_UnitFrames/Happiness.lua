@@ -60,7 +60,7 @@ local function shadeStripe(h, lo, hi)
     if h.stripe.SetGradient and CreateColor then
         h.stripe:SetGradient("VERTICAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
     else
-        h.stripe:SetVertexColor(hi[1], hi[2], hi[3], 1)
+        DUI.Palette.Paint(h.stripe, "SetVertexColor", hi, 1)
     end
 end
 
@@ -117,9 +117,9 @@ local function barTextures(f)
         add(Style.BarBack(f.power))
         add(f.separator)
     end
-    if f.heals then
-        add(f.heals:GetStatusBarTexture())
-        if f.heals.wedge then add(f.heals.wedge:GetStatusBarTexture()) end
+    for _, s in ipairs({ f.heals, f.healsOther }) do
+        add(s:GetStatusBarTexture())
+        if s.wedge then add(s.wedge:GetStatusBarTexture()) end
     end
     if f.absorbs then
         add(f.absorbs:GetStatusBarTexture())

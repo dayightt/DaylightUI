@@ -43,6 +43,11 @@ Leader.MARK = 22             -- a marker square
 Leader.MARK_GAP = 4
 Leader.CLEAR_GAP = 8         -- the clear square sits a little further off
 Leader.BORDER = 2
+-- Slim: no section titles and rows closer together, about half the height.
+-- The chevron in the card's top right switches it (`leader.slim`).
+Leader.SLIM_GAP = 6
+Leader.SLIM_BUTTON = 20      -- the chevron's hit box (W.IconButton)
+Leader.SLIM_INSET = 3        -- its 14 px icon lines up with the card's padding
 Leader.PULLS = { 5, 10, 15 } -- the pull timer's seconds
 -- The rows ripple in like the map drawer's icons: the first this long after
 -- the card, each next one this much later, rising this far.
@@ -56,6 +61,27 @@ Leader.WORLD_ORDER = { 8, 4, 1, 7, 2, 3, 6, 5 }
 Leader.WORLD_ICON = { 6, 4, 3, 7, 1, 2, 5, 8 }
 Leader.ICON = DUI.MEDIA .. "marker-%d.png"
 Leader.CLEAR_ICON = DUI.MEDIA .. "marker-clear.png"
+-- World markers wear a small beacon, like the light they leave on the ground: a
+-- glow pool at the button's foot and a faint column rising from it, in the
+-- marker's color (by target icon number). It tells the two rows apart without
+-- titles, so the slim card reads too.
+Leader.BEACON = {
+    { 1, 0.86, 0.3 },    -- star
+    { 1, 0.6, 0.25 },    -- circle
+    { 0.8, 0.5, 0.95 },  -- diamond
+    { 0.4, 0.85, 0.35 }, -- triangle
+    { 0.8, 0.85, 0.95 }, -- moon
+    { 0.3, 0.65, 1 },    -- square
+    { 1, 0.35, 0.3 },    -- cross
+    { 0.95, 0.93, 0.9 }, -- skull
+}
+Leader.POOL = DUI.MEDIA .. "glow.png"
+Leader.BEAM = DUI.MEDIA .. "waypoint-beam.png"
+Leader.POOL_H = 9            -- the glow pool's height
+Leader.POOL_ALPHA = 0.85     -- at rest; hover lights it fully
+Leader.BEAM_W = 14
+Leader.BEAM_ALPHA = 0.5
+Leader.LIFT = 3              -- the icon shrinks this much and stands on the pool
 -- Our own flat icons for Ready (the tick, in the accent) and Role (the three
 -- role badges the group frames use), so no language can break them.
 Leader.READY_ICON = DUI.MEDIA .. "ui-check.png"
@@ -69,10 +95,13 @@ function Leader.RoleIcons()
     return out
 end
 
-local tab, card, clip, inner, driver
+local tab, card, clip, inner, driver, slimButton, morpher
 local sections = {}          -- the card's rows, top first
 local shown = {}             -- the rows currently on the card (layoutCard)
 local anim = { t = 0 }
+-- How slim the card is drawn right now: 0 full, 1 slim, in between while it
+-- changes shape.
+local slimP = 0
 
 local isSecret = DUI.IsSecret
 
@@ -185,8 +214,8 @@ end
 local function setRise(sec, e)
     sec:SetAlpha(e)
     local rise = Leader.RISE * (1 - e)
-    if sec.rise == rise then return end
-    sec.rise = rise
+    if sec.rise == rise and sec.placedY == sec.y then return end
+    sec.rise, sec.placedY = rise, sec.y
     sec:ClearAllPoints()
     sec:SetPoint("TOPLEFT", inner, "TOPLEFT", Leader.PAD, -sec.y - rise)
 end
@@ -259,7 +288,7 @@ local function paintTab()
         tab.crown:SetVertexColor(Style.Accent())
     else
         local c = Style.INK.LABEL
-        tab.crown:SetVertexColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(tab.crown, "SetVertexColor", c, 1)
     end
 end
 
@@ -301,9 +330,11 @@ function Leader.IsOpen() return Leader.open == true end
 
 -- What's on it
 
+-- A section's title sits just above its buttons, so the slim card can fade it
+-- out and close the gap without moving the buttons inside their section.
 local function title(sec, text)
     sec.title = Style.Text(sec, Style.SIZE.small, "LEFT")
-    sec.title:SetPoint("TOPLEFT", sec, "TOPLEFT", 0, 0)
+    sec.title:SetPoint("BOTTOMLEFT", sec, "TOPLEFT", 0, Leader.TITLE_GAP)
     sec.title:SetText(DUI.Style.Upper(text))
     Style.InkText(sec.title, "pop")
     return Style.SIZE.small + Leader.TITLE_GAP
@@ -312,7 +343,8 @@ end
 local function newSection(text)
     local sec = CreateFrame("Frame", nil, inner)
     sec:SetWidth(Leader.WIDTH - 2 * Leader.PAD)
-    sec.top = text and title(sec, text) or 0
+    sec.top = 0
+    sec.head = text and title(sec, text) or 0
     sections[#sections + 1] = sec
     return sec
 end
@@ -369,35 +401,59 @@ function Leader.iconStrip(b, icons)
     return strip:GetWidth()
 end
 
+-- Where each button goes in `room` width: { x, y, w } per button, and the
+-- section's height.
+local function rowSpots(list, room)
+    local widths = {}
+    for i, it in ipairs(list) do widths[i] = math.min(room, it.width) end
+    local lines = Leader.Wrap(widths, room, Leader.GAP)
+    local spots = {}
+    for row, line in ipairs(lines) do
+        local used = (#line - 1) * Leader.GAP
+        for _, i in ipairs(line) do used = used + widths[i] end
+        local extra = (room - used) / #line
+        local x, y = 0, (row - 1) * (Leader.BUTTON_H + Leader.GAP)
+        for _, i in ipairs(line) do
+            spots[i] = { x, y, widths[i] + extra }
+            x = x + widths[i] + extra + Leader.GAP
+        end
+    end
+    return spots, #lines * Leader.BUTTON_H + (#lines - 1) * Leader.GAP
+end
+
+-- Lays a row out at p between its full spots and its slim ones (the slim
+-- card's first row leaves room for the chevron).
+local function placeRow(sec, p)
+    local full, slim = sec.spots, sec.slimSpots or sec.spots
+    for i, it in ipairs(sec.list) do
+        local a, b = full[i], slim[i]
+        local btn = it.button
+        btn:SetWidth(a[3] + (b[3] - a[3]) * p)
+        btn:ClearAllPoints()
+        btn:SetPoint("TOPLEFT", sec, "TOPLEFT", a[1] + (b[1] - a[1]) * p, -(a[2] + (b[2] - a[2]) * p))
+    end
+    local h = sec.fullH + ((sec.slimH or sec.fullH) - sec.fullH) * p
+    sec:SetHeight(h)
+end
+
 local function buttonRow(sec, list)
     local room = sec:GetWidth()
-    local widths = {}
-    for i, it in ipairs(list) do
+    for _, it in ipairs(list) do
         local b = W.Button(sec, it.icons and "" or it.text, Leader.BUTTON_H)
         it.button = b
         local tw = b.text:GetStringWidth()
         if type(tw) ~= "number" then tw = 0 end
         if it.icons then tw = Leader.iconStrip(b, it.icons) end
         -- Never wider than the card, so a very long text is cut, not spilled.
-        widths[i] = math.min(room, math.ceil(tw) + Leader.BUTTON_PAD)
+        it.width = math.ceil(tw) + Leader.BUTTON_PAD
         b.text:SetWordWrap(false)
         b.text:ClearAllPoints()
         b.text:SetPoint("LEFT", b, "LEFT", 4, 0)
         b.text:SetPoint("RIGHT", b, "RIGHT", -4, 0)
     end
-    local lines = Leader.Wrap(widths, room, Leader.GAP)
-    for row, line in ipairs(lines) do
-        local used = (#line - 1) * Leader.GAP
-        for _, i in ipairs(line) do used = used + widths[i] end
-        local extra = (room - used) / #line
-        local x, y = 0, sec.top + (row - 1) * (Leader.BUTTON_H + Leader.GAP)
-        for _, i in ipairs(line) do
-            local b = list[i].button
-            b:SetWidth(widths[i] + extra)
-            b:SetPoint("TOPLEFT", sec, "TOPLEFT", x, -y)
-            x = x + widths[i] + extra + Leader.GAP
-        end
-    end
+    sec.list = list
+    sec.spots, sec.fullH = rowSpots(list, room)
+    placeRow(sec, 0)
     for _, it in ipairs(list) do
         local b = it.button
         b:SetScript("OnClick", it.click)
@@ -413,7 +469,6 @@ local function buttonRow(sec, list)
             b:HookScript("OnLeave", function() GameTooltip:Hide() end)
         end
     end
-    sec:SetHeight(sec.top + #lines * Leader.BUTTON_H + (#lines - 1) * Leader.GAP)
 end
 
 local function markTip(self)
@@ -440,6 +495,34 @@ local function markButton(sec, name, icon, x)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     b:HookScript("OnMouseDown", function(self) Motion.Bump(self.icon, 0.88) end)
     return b
+end
+
+-- The beacon under a world marker's icon (Leader.BEACON).
+local function beacon(b, icon)
+    local c = Leader.BEACON[icon]
+    local T = DUI.Pixel.Px(b, Leader.BORDER)
+    local room = Leader.MARK - 2 * T
+    local beam = b:CreateTexture(nil, "ARTWORK", nil, -2)
+    beam:SetTexture(Leader.BEAM)
+    beam:SetBlendMode("ADD")
+    DUI.Palette.Paint(beam, "SetVertexColor", c, 1)
+    beam:SetAlpha(Leader.BEAM_ALPHA)
+    beam:SetSize(Leader.BEAM_W, room)
+    beam:SetPoint("BOTTOM", b, "BOTTOM", 0, T)
+    local pool = b:CreateTexture(nil, "ARTWORK", nil, -1)
+    pool:SetTexture(Leader.POOL)
+    pool:SetBlendMode("ADD")
+    DUI.Palette.Paint(pool, "SetVertexColor", c, 1)
+    pool:SetAlpha(Leader.POOL_ALPHA)
+    pool:SetSize(room + 2 * T, Leader.POOL_H)
+    pool:SetPoint("BOTTOM", b, "BOTTOM", 0, T)
+    -- The icon stands on the pool.
+    b.icon:ClearAllPoints()
+    b.icon:SetSize(room - Leader.LIFT, room - Leader.LIFT)
+    b.icon:SetPoint("TOP", b, "TOP", 0, -T)
+    b:HookScript("OnEnter", function() Motion.Fade(pool, Leader.POOL_ALPHA, 1, Motion.FAST) end)
+    b:HookScript("OnLeave", function() Motion.Fade(pool, 1, Leader.POOL_ALPHA, Motion.FAST) end)
+    b.beacon = { pool = pool, beam = beam }
 end
 
 local function markerName(i)
@@ -524,6 +607,8 @@ local function build()
     tab:Hide()
 
     card = CreateFrame("Frame", "DaylightUILeaderCard", tab)
+    -- Above the party frames it sits beside (their strata can be raised).
+    card:SetFrameStrata("HIGH")
     card:SetFrameLevel(tab:GetFrameLevel() + 2)
     Style.Shell(card, { window = true })
     card:Hide()
@@ -546,6 +631,24 @@ local function build()
           tip = L["Asks everyone to pick tank, healer or damage."] },
     }
     buttonRow(ready, Leader.readyButtons)
+    -- Slim, the chevron sits at the end of this row, so the row leaves it room.
+    ready.slimSpots, ready.slimH = rowSpots(Leader.readyButtons,
+        ready:GetWidth() - (Leader.SLIM_BUTTON - Leader.SLIM_INSET) - Leader.GAP)
+    -- Ready check, role check and the pull are the leader's: someone else's
+    -- card leaves them off (layoutCard).
+    ready.lead = true
+    Leader.readySection = ready
+    slimButton = W.IconButton(inner, "ui-chevron.png", function()
+        return Leader.Slim() and L["Full leader tools"] or L["Slim leader tools"]
+    end, function()
+        if InCombatLockdown() then return end
+        DUI:Set("UnitFrames", "leader.slim", not Leader.Slim())
+    end, Leader.SLIM_BUTTON, function()
+        if InCombatLockdown() then return L["Changes after the fight."] end
+        return Leader.Slim() and L["Brings back the titles."] or L["Drops the titles for a smaller card."]
+    end)
+    slimButton:SetFrameLevel(inner:GetFrameLevel() + 5)
+    Leader.slimButton = slimButton
 
     local pull = newSection(L["Pull timer"])
     Leader.pullButtons = {}
@@ -558,6 +661,7 @@ local function build()
     end
     Leader.pullButtons[#Leader.pullButtons + 1] = { text = CANCEL or L["Cancel"], click = function() Leader.Countdown(0) end }
     buttonRow(pull, Leader.pullButtons)
+    pull.lead = true
 
     local target = newSection(L["Target markers"])
     markerRow(target, "DaylightUILeaderTarget", Leader.TARGET_ORDER, function(n) return n end,
@@ -583,6 +687,7 @@ local function build()
             b:SetAttribute("marker", n)
             b:SetAttribute("action1", "set")
             b:SetAttribute("action2", "clear")
+            beacon(b, Leader.WORLD_ICON[n])
             b.tipTitle = markerName(Leader.WORLD_ICON[n])
             b.tipHints = { L["Click: place it on the ground"], L["Right-click: take it away"] }
         end,
@@ -593,6 +698,7 @@ local function build()
             c.tipHints = { L["Click: take every world marker away"] }
         end)
 
+    Leader.markerSections = { target, world }
     Leader.tab, Leader.card, Leader.driver = tab, card, driver
     -- Its handle shows while the tools are on and the group frames are up.
     DUI.Movers.Register(tab, Leader.MOVER, "Leader Tools", Leader.HOME, {
@@ -603,19 +709,93 @@ local function build()
     })
 end
 
--- Lays the rows down the card and sizes it. Out of combat only.
+function Leader.Slim()
+    local db = Leader.db
+    return db ~= nil and db.leader ~= nil and db.leader.slim == true
+end
+
+-- Whether the game's group calls are yours: leader, a raid's assist, or practice.
+function Leader.Leading()
+    return Leader.Rank() ~= nil or Leader.Practicing()
+end
+
+-- Lays the rows down the card at slimP and sizes it. Out of combat only.
 local function layoutCard()
+    local p = slimP
+    local gap = Leader.SECTION_GAP + (Leader.SLIM_GAP - Leader.SECTION_GAP) * p
     local y = Leader.PAD
+    local leading = Leader.Leading()
+    -- Without the ready row the chevron keeps the first title's spot, slim too.
+    local chevronRow = leading and 1 or 0
     wipe(shown)
     for _, sec in ipairs(sections) do
-        sec.y = y
-        sec.rise = nil
-        y = y + sec:GetHeight() + Leader.SECTION_GAP
-        shown[#shown + 1] = sec
+        local on = leading or not sec.lead
+        sec:SetShown(on)
+        if on then
+            y = y + sec.head * ((#shown == 0 and chevronRow == 0) and 1 or (1 - p))
+            if sec.list then placeRow(sec, p) end
+            if sec.title then sec.title:SetAlpha(1 - p) end
+            sec.y = y
+            y = y + sec:GetHeight() + gap
+            shown[#shown + 1] = sec
+        end
     end
-    local h = y - Leader.SECTION_GAP + Leader.PAD
+    local h = y - gap + Leader.PAD
     inner:SetHeight(h)
     card:SetHeight(h)
+    -- The chevron: beside the first title when full, at the end of the first
+    -- row when slim. It points up to fold the card, down to open it out.
+    local fullTop = Leader.PAD + Style.SIZE.small / 2 - Leader.SLIM_BUTTON / 2
+    local slimTop = Leader.PAD + Leader.BUTTON_H / 2 - Leader.SLIM_BUTTON / 2
+    slimButton:ClearAllPoints()
+    local q = p * chevronRow
+    slimButton:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -Leader.PAD + Leader.SLIM_INSET,
+        -(fullTop + (slimTop - fullTop) * q))
+    slimButton.icon:SetRotation(math.pi * (1 - p))
+    if Leader.open and not (driver and driver:GetScript("OnUpdate")) then
+        for _, sec in ipairs(shown) do setRise(sec, 1) end
+    end
+end
+
+-- Eases the card between its full and slim shapes. Only out of combat: the
+-- card holds secure buttons, so a fight starting finishes it at once.
+local function morph(to)
+    if not morpher then
+        morpher = CreateFrame("Frame", nil, card)
+        Leader.morpher = morpher
+    end
+    local from, t = slimP, 0
+    local dur = Motion.NORMAL * math.abs(to - from)
+    if not Motion.On() or dur <= 0 then
+        morpher:SetScript("OnUpdate", nil)
+        slimP = to
+        return layoutCard()
+    end
+    morpher:SetScript("OnUpdate", function(self, dt)
+        t = t + dt
+        if InCombatLockdown() then return self:SetScript("OnUpdate", nil) end
+        local done = t >= dur
+        slimP = done and to or from + (to - from) * ease(t / dur)
+        if done then self:SetScript("OnUpdate", nil) end
+        layoutCard()
+        if done then Style.LayoutShell(Style.GetShell(card)) end
+    end)
+end
+
+-- The shape the setting asks for: eased while the card is open, else at once.
+local function shape()
+    local to = Leader.Slim() and 1 or 0
+    if to ~= slimP and card:IsShown() and Leader.open then return morph(to) end
+    if morpher then morpher:SetScript("OnUpdate", nil) end
+    slimP = to
+end
+
+local function finishMorph()
+    if not (morpher and morpher:GetScript("OnUpdate")) then return end
+    morpher:SetScript("OnUpdate", nil)
+    slimP = Leader.Slim() and 1 or 0
+    layoutCard()
+    Style.LayoutShell(Style.GetShell(card))
 end
 
 -- The game's countdown, remembered so the pull timer recognizes one you started. In
@@ -753,20 +933,45 @@ end, L["/dui leader - open or close the leader tools; /dui leader test (or test 
 function Leader.Refresh()
     if not card then return end
     -- A party member who opened it manually only gets the markers.
-    local blocked = DUI.Restricted() or not (Leader.Rank() ~= nil or Leader.Practicing())
+    local blocked = DUI.Restricted() or not Leader.Leading()
     for _, it in ipairs(Leader.readyButtons) do it.button.SetOff(blocked) end
     for _, it in ipairs(Leader.pullButtons) do it.button.SetOff(blocked) end
     -- UnitInBattleground returns the player's slot number, or nil.
     local noPoll = plainFlag(HasLFGRestrictions) or plainSome(UnitInBattleground, "player")
     -- Practice has no group to ask.
     Leader.readyButtons[2].button.SetOff(blocked or noPoll or Leader.Practicing())
+    -- The card can't change shape in a fight, so its chevron dims like the calls.
+    slimButton:SetAlpha(InCombatLockdown() and 0.45 or 1)
     paintTab()
 end
 
 -- Shows or hides the tab (its position comes from its mover) and points the
 -- card toward the screen's middle. Out of combat only.
+-- What Leader.Place last laid the tab and card out from. A roster update that
+-- changes none of it only refreshes the buttons: a filling raid sends many,
+-- and each place re-laid both shells.
+local placed = {}
+local function placeState()
+    local side, down = Leader.Side(tab)
+    return Leader.db, Leader.Wanted(Leader.db), side, down, Leader.Slim(), Leader.Leading(), Leader.open == true,
+        tab:IsShown(), tab:GetAlpha() >= 1, card:IsShown()
+end
+local function samePlace()
+    if not (tab and card and placed.ok) or tab.leaving then return false end
+    local db, wanted, side, down, slim, leading, open, shown, full, cardShown = placeState()
+    return placed.db == db and placed.wanted == wanted and placed.side == side and placed.down == down
+        and placed.slim == slim and placed.leading == leading and placed.open == open
+        and placed.shown == shown and placed.full == full and placed.card == cardShown
+end
+local function notePlace()
+    placed.db, placed.wanted, placed.side, placed.down, placed.slim, placed.leading, placed.open,
+        placed.shown, placed.full, placed.card = placeState()
+    placed.ok = true
+end
+
 function Leader.Place()
     if not tab then return end
+    placed.ok = false
     local db = Leader.db
     if not Leader.Wanted(db) then
         if driver then driver:SetScript("OnUpdate", nil) end
@@ -799,6 +1004,7 @@ function Leader.Place()
         inner:SetPoint("TOPRIGHT", clip, "TOPRIGHT", 0, 0)
     end
     Style.LayoutShell(Style.GetShell(tab))
+    shape()
     layoutCard()
     Style.LayoutShell(Style.GetShell(card))
     if not tab:IsShown() or tab:GetAlpha() < 1 then
@@ -814,6 +1020,7 @@ function Leader.Place()
         rest()
     end
     Leader.Refresh()
+    notePlace()
 end
 
 function Leader.Apply(db)
@@ -833,19 +1040,22 @@ end
 -- A filling raid sends dozens of roster updates at once, so place once on the
 -- next frame (Units.lua's later() does the same for the tiles).
 local replaceDue = false
+local function replaceNow()
+    replaceDue = false
+    -- In a fight the place waits for its end anyway (Leader.Apply).
+    if not InCombatLockdown() and samePlace() then Leader.Refresh() else replace() end
+end
 local function replaceSoon()
     if replaceDue then return end
     replaceDue = true
-    C_Timer.After(0, function()
-        replaceDue = false
-        replace()
-    end)
+    C_Timer.After(0, replaceNow)
 end
 
 -- Combat finishes a sweep instantly (protected changes are still allowed during
 -- this event), then the game's calls dim.
 DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
     if driver and driver:GetScript("OnUpdate") then finish() end
+    if card then finishMorph() end
     if tab then tab:SetAttribute("fight", true) end
     Leader.Refresh()
 end)

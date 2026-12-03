@@ -33,6 +33,11 @@ local function world()
     _G.issecure = function() return false end
     _G.UnitCanAttack = function(_, u) local x = stub.units[u]; return x ~= nil and x.hostile == true end
     _G.UnitReaction = function(u) local x = stub.units[u]; return x and x.reaction end
+    -- Players and what they control (pets, totems): `controlled` marks the rest.
+    _G.UnitPlayerControlled = function(u)
+        local x = stub.units[u]
+        return x ~= nil and (x.isPlayer == true or x.controlled == true)
+    end
     _G.IsInInstance = function() return false end
     _G.UnitGroupRolesAssigned = function() return stub.role or "DAMAGER" end
     Enum.TooltipDataLineType = { QuestObjective = 8, QuestTitle = 17, QuestPlayer = 18 }
@@ -76,6 +81,28 @@ local function fillRed(p)
     return p.health.__barColor and p.health.__barColor[1]
 end
 
+T.test("nameplates: a plate that came up while a fight held another UI scale follows the saved one after", function()
+    local NP = login()
+    local p = added("nameplate1")
+    DaylightUI.Pixel.SetUIScale(.8)
+    stub.RunTimers()
+    T.eq(p:GetEffectiveScale(), .8)
+    stub.EnterCombat()
+    stub.SetScreen(stub.physW, stub.physH, .64)
+    stub.FireEvent("UI_SCALE_CHANGED")
+    stub.RunTimers()
+    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+    T.eq(added("nameplate1"), p)
+    T.eq(p.laid.base, .64, "laid out at the passing scale")
+    local gen = NP.Plate.gen
+    stub.LeaveCombat()
+    stub.RunTimers()
+    T.eq(UIParent:GetEffectiveScale(), .8)
+    T.eq(p.laid.base, .8, "laid out again at the saved scale")
+    T.eq(p:GetEffectiveScale(), .8)
+    T.eq(NP.Plate.gen, gen, "only that plate, not a full refresh")
+end)
+
 T.test("nameplates: the game's plate is put away and ours shows the unit", function()
     local NP = login()
     local p = added("nameplate1")
@@ -115,12 +142,6 @@ T.test("nameplates: the game's plate is put away and ours shows the unit", funct
     T.eq(np.__hit, click, "the same click frame, which never left that game plate")
 end)
 
-T.test("nameplates: another nameplate addon loaded is warned about once in chat", function()
-    login(function() stub.loadedAddOns.TidyPlates_ThreatPlates = true end)
-    T.truthy(stub.ChatContains("Threat Plates is also loaded"))
-    T.falsy(stub.ChatContains("Plater is also loaded"))
-end)
-
 T.test("nameplates: the game's plates (what takes the clicks) cover ours, centered on them", function()
     local size
     login(function()
@@ -140,6 +161,28 @@ T.test("nameplates: the game's plates (what takes the clicks) cover ours, center
     local point, rel, relPoint, x, y = p:GetPoint(1)
     T.eq(point, "CENTER"); T.eq(rel, plates[1]); T.eq(relPoint, "CENTER")
     T.eq(x, 0); T.eq(y, stub.nameplates.cfg.offsetY, "centered, raised by the Height offset")
+    -- The game's plate grows both ways from its center, so it's taller than the bar
+    -- and name. Only those take the clicks: the box from the name's top to the bar's
+    -- bottom, never the empty half the other side (over the mob itself).
+    local function clickBox()
+        local pad, s = c.clickPad, c.scale
+        local top = c.offsetY + c.height / 2 + c.nameSize + stub.nameplates.Plate.NAME_GAP + 2 + pad
+        local bottom = c.offsetY - c.height / 2 - pad
+        return (c.width + 2 * pad) * s, top * s, (top - bottom) * s
+    end
+    local click = stub.nameplates.Manager.clickOf[plates[1]]
+    T.eq(plates[1].__hit, click)
+    local function checkClick(why)
+        local cw, ctop, ch = clickBox()
+        T.eq(click:GetNumPoints(), 1, why .. ": one anchor, not the whole game plate")
+        local cp, crel, crp, cx, cy = click:GetPoint(1)
+        T.eq(cp, "TOP"); T.eq(crel, plates[1]); T.eq(crp, "CENTER"); T.eq(cx, 0)
+        T.eq(cy, ctop, why .. ": its top at the name's top")
+        T.eq(click:GetWidth(), cw, why .. ": as wide as the bar and margin")
+        T.eq(click:GetHeight(), ch, why .. ": down to the bar's bottom and margin")
+        T.truthy(ch < size[2], why .. ": smaller than the game's plate")
+    end
+    checkClick("default")
     DaylightUI:Set("Nameplates", "height", 20)
     stub.RunTimers()
     T.eq(size[2], select(2, expected()), "again when the bar changes")
@@ -147,6 +190,10 @@ T.test("nameplates: the game's plates (what takes the clicks) cover ours, center
     stub.RunTimers()
     local _, _, _, _, y2 = p:GetPoint(1)
     T.eq(y2, 10, "the height setting nudges it")
+    checkClick("raised plate")
+    DaylightUI:Set("Nameplates", "scale", 1.5)
+    stub.RunTimers()
+    checkClick("scaled plate")
 end)
 
 T.test("nameplates: the level at the bar's left end, in its difficulty color; ?? and + as the game shows them", function()
@@ -195,6 +242,36 @@ T.test("nameplates: the level's own color and size (levelColor, levelCustom, lev
     DaylightUI:Set("Nameplates", "levelSize", 17)
     stub.RunTimers()
     T.eq(select(2, p.level:GetFont()), 17, "its own size")
+end)
+
+T.test("nameplates: a friendly level is never gray by difficulty: class and reaction by default, or the picked color", function()
+    login(function()
+        _G.UnitLevel = function(u) if u == "player" then return 60 end return 10 end
+        _G.UnitClassification = function() return "normal" end
+        stub.units.nameplate3 = { name = "Stormwind Guard", reaction = 5, health = 100, maxHealth = 100 }
+    end)
+    local set = function(k, v) DaylightUI:Set("Nameplates", k, v); stub.RunTimers() end
+    set("friendly.enabled", true)
+    set("friendly.level", true)
+    local Style = DaylightUI.Style
+    local mage, guard, mob = added("nameplate2"), added("nameplate3"), added("nameplate1")
+    local function same(fs, what, r, g, b)
+        local c = fs.__textColor
+        T.truthy(math.abs(c[1] - r) < 1e-6 and math.abs(c[2] - g) < 1e-6 and math.abs(c[3] - b) < 1e-6, what)
+    end
+    T.eq(mage.level.__text, "10")
+    same(mage.level, "a level 10 mage seen at 60: her class color, not gray", Style.ClassTextColor("MAGE"))
+    local rr, rg, rb = Style.ReactionColor(5)
+    same(guard.level, "a friendly NPC: its reaction color, as its name", Style.Lighten(rr, rg, rb, stub.nameplates.Plate.NAME_LIGHTEN))
+    local gray = mob.level.__textColor
+    T.truthy(math.abs(gray[1] - gray[2]) < 0.05, "the enemy at level 10 keeps the game's gray")
+    set("friendly.levelColor", "white")
+    same(mage.level, "white", Style.INK.VALUE[1], Style.INK.VALUE[2], Style.INK.VALUE[3])
+    set("friendly.levelColor", "custom")
+    set("friendly.levelCustom", { 0.2, 0.4, 0.9 })
+    same(mage.level, "one picked color", 0.2, 0.4, 0.9)
+    set("levelColor", "white")
+    same(mage.level, "the enemy setting leaves friends be", 0.2, 0.4, 0.9)
 end)
 
 T.test("nameplates: friendly plates are just the name by default, no casts or auras", function()
@@ -522,8 +599,11 @@ T.test("nameplates: cast times are written at once, then every 0.05 s by one sha
         local real = c.time.SetFormattedText
         c.time.SetFormattedText = function(self, ...) writes = writes + 1; return real(self, ...) end
     end
-    stub.units.nameplate1.cast = { name = "Fireball", texture = 1, notInterruptible = false, duration = stub.Duration(2) }
-    stub.units.nameplate3.cast = { name = "Howl", texture = 1, notInterruptible = false, duration = stub.Duration(2) }
+    -- Time left on each cast, moved by hand between ticks.
+    local left = 2
+    local function counting() return { GetRemainingDuration = function() return left end } end
+    stub.units.nameplate1.cast = { name = "Fireball", texture = 1, notInterruptible = false, duration = counting() }
+    stub.units.nameplate3.cast = { name = "Howl", texture = 1, notInterruptible = false, duration = counting() }
     stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
     stub.FireEvent("UNIT_SPELLCAST_START", "nameplate3")
     T.eq(writes, 2, "each new cast writes its time at once")
@@ -531,8 +611,19 @@ T.test("nameplates: cast times are written at once, then every 0.05 s by one sha
     local tick = ticker:GetScript("OnUpdate")
     tick(ticker, 0.016); tick(ticker, 0.016)
     T.eq(writes, 2, "not again within 0.05 s")
+    left = 1.9
     tick(ticker, 0.03)
     T.eq(writes, 4, "then every casting plate, once")
+    T.eq(stub.Text(p.cast.time), "1.9")
+    -- The text shows tenths and the ticker runs twice a tenth: a tenth that
+    -- didn't change isn't written again.
+    left = 1.88
+    tick(ticker, 0.06)
+    T.eq(writes, 4, "still 1.9: nothing written")
+    left = 1.84
+    tick(ticker, 0.06)
+    T.eq(writes, 6, "1.8: written")
+    T.eq(stub.Text(p.cast.time), "1.8")
     stub.units.nameplate1.cast, stub.units.nameplate3.cast = nil, nil
     stub.FireEvent("UNIT_SPELLCAST_STOP", "nameplate1")
     stub.FireEvent("UNIT_SPELLCAST_STOP", "nameplate3")
@@ -632,7 +723,7 @@ T.test("nameplates: the outline light runs round your target's outline when pick
     local ring = p.outline
     T.truthy(ring.glowDriver and ring.glowDriver:IsShown(), "the lights run on the target")
     T.eq(ring.glowFrame, p.hp, "round the health bar")
-    T.near(ring.glowCut, p.cut, 1e-6, "following its angled end")
+    T.near(ring.glowCut, p.ends.rB, 1e-6, "following its angled end")
     -- Walk a light round: it stays on the outline, leaning in along the angled end.
     local dot = ring.glowDots[1]
     local W = DaylightUI.Widgets
@@ -802,6 +893,108 @@ T.test("nameplates: threat for damage and healers: yellow on someone else, orang
     stub.inGroup = false
 end)
 
+T.test("nameplates: enemy players and their pets keep their colors in a battleground, never threat's", function()
+    login(function()
+        stub.role = "DAMAGER"
+        stub.units.nameplate4 = { name = "Tommy Ashbringer", isPlayer = true, hostile = true, class = "PALADIN",
+                                  reaction = 2, health = 70, maxHealth = 100 }
+        stub.units.nameplate5 = { name = "Wolf", controlled = true, hostile = true, reaction = 2, health = 70, maxHealth = 100 }
+    end)
+    DaylightUI:Set("Nameplates", "threatPct", true)
+    stub.RunTimers()
+    stub.inGroup = true   -- a battleground puts you in a raid
+    local enemy, pet = added("nameplate4"), added("nameplate5")
+    local classColor, petColor = fillRed(enemy), fillRed(pet)
+    -- The game still answers threat for them mid-fight: on you, and on someone else.
+    for _, status in ipairs({ 3, 0, 1 }) do
+        threatOn("nameplate4", status, 100)
+        threatOn("nameplate5", status, 100)
+        T.near(fillRed(enemy), classColor, 1e-6, "status " .. status .. ": the enemy player keeps the class color")
+        T.isnil(enemy.threatState, "no threat state on a player")
+        T.falsy(enemy.threatPct:IsShown(), "no threat % on a player")
+        T.near(fillRed(pet), petColor, 1e-6, "status " .. status .. ": their pet keeps its color")
+        T.isnil(pet.threatState)
+    end
+    DaylightUI:Set("Nameplates", "threatSolo", true)
+    stub.inGroup = false
+    stub.RunTimers()
+    threatOn("nameplate4", 3, 100)
+    T.near(fillRed(enemy), classColor, 1e-6, "solo world PvP: attacking you, still the class color")
+    -- A mob in the same fight still shows threat.
+    stub.inGroup = true
+    local mob = added("nameplate1")
+    threatOn("nameplate1", 0, 40)
+    T.eq(mob.threatState, "lost", "a mob keeps its threat color")
+    stub.inGroup = false
+    stub.role = nil
+end)
+
+T.test("nameplates: threat colors when solo: a mob on you turns red, the rest stay normal, no pulse", function()
+    login(function() stub.role = "DAMAGER" end)
+    local p = added("nameplate1")
+    local S = DaylightUI.Style
+    local normal = fillRed(p)
+    stub.inGroup = false
+    threatOn("nameplate1", 3, 100)
+    T.near(fillRed(p), normal, 1e-6, "switch off: solo stays normal")
+    DaylightUI:Set("Nameplates", "threatSolo", true)
+    stub.RunTimers()
+    threatOn("nameplate1", 3, 100)
+    T.near(fillRed(p), S.Soften(0.92, 0.2, 0.18), 1e-6, "attacking you: red")
+    T.isnil(stub.nameplates.Plate.ThreatBreath("aggro"), "solo never breathes")
+    threatOn("nameplate1", 0, 40)
+    T.near(fillRed(p), normal, 1e-6, "not on you: normal, never yellow")
+    stub.units.nameplate1.threatList = nil
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    T.near(fillRed(p), normal, 1e-6, "not fighting: normal")
+    stub.role = nil
+end)
+
+T.test("nameplates: names can be hidden on enemy and friendly plates separately", function()
+    login()
+    local set = function(k, v) DaylightUI:Set("Nameplates", k, v); stub.RunTimers() end
+    set("friendly.enabled", true)
+    local e, f = added("nameplate1"), added("nameplate2")
+    T.truthy(e.name:IsShown(), "enemy name shown by default")
+    T.truthy(f.name:IsShown(), "friendly name shown by default")
+    set("showName", false)
+    T.falsy(e.name:IsShown(), "enemy name hidden")
+    T.truthy(f.name:IsShown(), "friendly name untouched")
+    set("friendly.showName", false)
+    T.falsy(f.name:IsShown(), "friendly name hidden")
+    set("friendly.enabled", false)
+    T.truthy(f.name:IsShown(), "a name-only plate keeps its name")
+end)
+
+T.test("nameplates: with names off, the guild or job line under them goes too", function()
+    login(function()
+        _G.GetGuildInfo = function(u) if u == "nameplate4" or u == "nameplate2" then return "Something Else" end end
+        stub.units.nameplate4 = { name = "Tommy Ashbringer", isPlayer = true, hostile = true, class = "PALADIN",
+                                  reaction = 2, health = 70, maxHealth = 100 }
+        stub.units.nameplate5 = { name = "Rand Rhobart", hostile = true, reaction = 2, health = 70, maxHealth = 100 }
+        stub.tooltips = { nameplate5 = { lines = { { leftText = "Rand Rhobart" }, { leftText = "Skinner" }, { leftText = "Level 13" } } } }
+    end)
+    local set = function(k, v) DaylightUI:Set("Nameplates", k, v); stub.RunTimers() end
+    set("friendly.enabled", true)
+    local enemy, mob, friend = added("nameplate4"), added("nameplate5"), added("nameplate2")
+    T.truthy(enemy.sub:IsShown(), "an enemy player's guild under the name")
+    T.truthy(mob.sub:IsShown(), "a mob's job under the name")
+    set("showName", false)
+    T.falsy(enemy.name:IsShown(), "the enemy player's name hidden")
+    T.falsy(enemy.sub:IsShown(), "and the guild line with it, as on a mob")
+    T.falsy(mob.sub:IsShown(), "a mob's job line goes too")
+    T.truthy(friend.sub:IsShown(), "friendly plates keep theirs")
+    set("friendly.showName", false)
+    T.falsy(friend.sub:IsShown(), "a friendly plate's guild goes with its name")
+    set("friendly.enabled", false)
+    T.truthy(friend.name:IsShown(), "a name-only plate keeps its name")
+    T.truthy(friend.sub:IsShown(), "and its guild line")
+    set("showName", true)
+    T.truthy(enemy.sub:IsShown(), "back on: the guild line returns")
+    stub.tooltips = nil
+    _G.GetGuildInfo = nil
+end)
+
 T.test("nameplates: alone with a pet, threat colors the bar as in a group", function()
     login(function() stub.role = "DAMAGER" end)
     local p = added("nameplate1")
@@ -835,6 +1028,105 @@ T.test("nameplates: a tank sees what they hold in red, loose adds in yellow", fu
     threatOn("nameplate1", 0, 60)
     T.near(fillRed(p), S.Soften(0.98, 0.84, 0.26), 1e-6, "on someone else: yellow")
     stub.inGroup = false
+    stub.role = nil
+end)
+
+-- Roles per unit for the other-tank tests: you're the tank, the others say their own.
+local function rolesPerUnit(me)
+    _G.UnitGroupRolesAssigned = function(u)
+        if u == "player" then return me or "TANK" end
+        local x = stub.units[u]
+        return (x and x.role) or "NONE"
+    end
+end
+
+T.test("nameplates: a tank sees a mob another tank holds in its own color, not as a loose add", function()
+    login(function() stub.role = "TANK" end)
+    rolesPerUnit("TANK")
+    stub.units.party1 = { name = "Brick", isPlayer = true, class = "WARRIOR", role = "TANK" }
+    stub.units.party2 = { name = "Zap", isPlayer = true, class = "MAGE", role = "DAMAGER" }
+    stub.SetGroup(true, false, 3)
+    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
+    local p = added("nameplate1")
+    local S = DaylightUI.Style
+    local list = function(who, status)
+        stub.units.nameplate1.threatList = { player = { status = 0, scaled = 40, raw = 0, value = 0 },
+                                             [who] = { status = status, scaled = 100, raw = 100, value = 0 } }
+        stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    end
+    list("party1", 3)
+    T.near(fillRed(p), S.Soften(0.19, 0.76, 0.81), 1e-6, "the other tank has it: teal")
+    T.eq(p.threatState, "offtank")
+    T.falsy(p.threatLight:IsShown(), "held by a tank: calm, no pulse")
+    list("party2", 3)
+    T.near(fillRed(p), S.Soften(0.98, 0.84, 0.26), 1e-6, "the mage has it: still yellow")
+    list("party1", 3)
+    stub.units.nameplate1.threatList.player = { status = 3, scaled = 100, raw = 100, value = 0 }
+    stub.units.nameplate1.threatList.party1.status = 0
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    T.near(fillRed(p), S.Soften(0.92, 0.2, 0.18), 1e-6, "taunted back: red")
+    -- The other tank drops their role with nothing else changing: the plate follows.
+    list("party1", 3)
+    stub.units.party1.role = "DAMAGER"
+    stub.FireEvent("PLAYER_ROLES_ASSIGNED"); stub.RunTimers()
+    T.near(fillRed(p), S.Soften(0.98, 0.84, 0.26), 1e-6, "no longer a tank: yellow")
+    stub.SetGroup(false, false, 0)
+    stub.role = nil
+end)
+
+T.test("nameplates: in a raid the main tank counts as a tank, and you never count as your own other tank", function()
+    login(function() stub.role = "TANK" end)
+    rolesPerUnit("TANK")
+    stub.units.raid1 = stub.units.player
+    stub.units.raid2 = { name = "Brick", isPlayer = true, class = "WARRIOR", duty = "MAINTANK" }
+    stub.units.raid3 = { name = "Zap", isPlayer = true, class = "MAGE", role = "DAMAGER" }
+    stub.SetGroup(true, true, 3)
+    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
+    local p = added("nameplate1")
+    local S = DaylightUI.Style
+    stub.units.nameplate1.threatList = { player = { status = 0, scaled = 40, raw = 0, value = 0 },
+                                         raid1 = { status = 0, scaled = 40, raw = 0, value = 0 },
+                                         raid2 = { status = 3, scaled = 100, raw = 100, value = 0 } }
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    T.near(fillRed(p), S.Soften(0.19, 0.76, 0.81), 1e-6, "the main tank has it: teal")
+    stub.units.nameplate1.threatList.raid2.status = 0
+    stub.units.nameplate1.threatList.raid3 = { status = 3, scaled = 100, raw = 100, value = 0 }
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    T.near(fillRed(p), S.Soften(0.98, 0.84, 0.26), 1e-6, "a mage has it: yellow")
+    stub.SetGroup(false, false, 0)
+    stub.role = nil
+end)
+
+T.test("nameplates: damage and healers see no other-tank color", function()
+    login(function() stub.role = "DAMAGER" end)
+    rolesPerUnit("DAMAGER")
+    stub.units.party1 = { name = "Brick", isPlayer = true, class = "WARRIOR", role = "TANK" }
+    stub.SetGroup(true, false, 2)
+    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
+    local p = added("nameplate1")
+    stub.units.nameplate1.threatList = { player = { status = 0, scaled = 40, raw = 0, value = 0 },
+                                         party1 = { status = 3, scaled = 100, raw = 100, value = 0 } }
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    T.near(fillRed(p), DaylightUI.Style.Soften(0.98, 0.84, 0.26), 1e-6, "on the tank: yellow, as always")
+    stub.SetGroup(false, false, 0)
+    stub.role = nil
+end)
+
+T.test("nameplates: the other tank's color is a setting, and a pair with the gradient style", function()
+    local NP = login(function() stub.role = "TANK" end)
+    rolesPerUnit("TANK")
+    stub.units.party1 = { name = "Brick", isPlayer = true, class = "WARRIOR", role = "TANK" }
+    stub.SetGroup(true, false, 2)
+    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
+    local p = added("nameplate1")
+    DaylightUI:Set("Nameplates", "threatOffTank", { 0.5, 0, 1 })
+    stub.units.nameplate1.threatList = { player = { status = 0, scaled = 40, raw = 0, value = 0 },
+                                         party1 = { status = 3, scaled = 100, raw = 100, value = 0 } }
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    T.near(fillRed(p), DaylightUI.Style.Soften(0.5, 0, 1), 1e-6, "your color")
+    T.eq(NP.Plate.THREAT_PAIR.offtank, "THREAT_OFFTANK")
+    T.truthy(DaylightUI.Gradients.Colors("THREAT_OFFTANK"), "its gradient is on the Gradients page")
+    stub.SetGroup(false, false, 0)
     stub.role = nil
 end)
 
@@ -1118,6 +1410,27 @@ T.test("nameplates: a quest target gets the gold mark until it's done", function
     stub.tooltips = nil
 end)
 
+-- The game's own tooltip lists quest lines inside dungeons too (seen in game),
+-- so the mark shows there; a line that reads secret is skipped.
+T.test("nameplates: a quest mob in a dungeon still gets the mark", function()
+    login(function()
+        _G.IsInInstance = function() return true, "party" end
+        stub.tooltips = { nameplate1 = { lines = {
+            { type = 17, leftText = "Twilight Mementos" },
+            { type = 8, leftText = "Twilight Bangle: 0/8" },
+        } } }
+    end)
+    local p = added("nameplate1")
+    T.truthy(p.quest:IsShown(), "marked inside the dungeon")
+    T.eq(p.questCount:GetText(), "0/8")
+    stub.tooltips.nameplate1.lines[2].leftText = stub.Secret("Twilight Bangle: 0/8")
+    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
+    T.falsy(p.quest:IsShown(), "a secret line counts for nothing")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.IsInInstance = function() return false end
+    stub.tooltips = nil
+end)
+
 -- In a group the game puts each member's name over their objectives. This
 -- client's players have last names: the line can carry the whole name while
 -- UnitName gives only the first.
@@ -1335,17 +1648,24 @@ T.test("nameplates: your debuffs, crowd control and purgeable buffs have their c
     T.eq(p.auras.cc.__groups.cc.filter, "HARMFUL|CROWD_CONTROL")
     T.eq(p.auras.cc.__groups.cc.max, 1, "one round icon")
     -- The client tags none of the classic defensives as BIG_DEFENSIVE (seen in
-    -- game: Divine Shield, Ice Block, Evasion... all false), so the row names them.
+    -- game: Divine Shield, Ice Block, Evasion... all false), so the slot names them.
+    -- The client matches that list only on someone you can help (or a spell it
+    -- marks never secret); an enemy player's plate keeps the same list
+    -- (test_nameplates_tickets). A mob's slot takes its buffs nobody can dispel
+    -- instead, since the list could never match there.
     local big = p.auras.defensives.__groups.big
-    T.eq(big.filter, "HELPFUL", "every buff, narrowed by the list")
+    T.eq(big.filter, "HELPFUL|!DISPELLABLE", "a mob: its buffs nobody can dispel")
+    local kind = stub.nameplates.Auras.KINDS.defensives
+    T.eq(kind.filter, "HELPFUL", "anyone else: every buff, narrowed by the list")
     local shows = require("aura_rules")
-    local group = { filter = big.filter, opts = big.opts }
-    local enemyPlayer = { canAssist = false, groupMember = false, playerControlled = true }
-    local mob = { canAssist = false, groupMember = false, playerControlled = false }
-    T.truthy(shows(group, enemyPlayer, { spellId = 1020 }), "Divine Shield rank 2 on a duel opponent")
-    T.truthy(shows(group, enemyPlayer, { spellId = 11958 }), "Ice Block")
-    T.falsy(shows(group, enemyPlayer, { spellId = 1459 }), "Arcane Intellect is not a big defensive")
-    T.falsy(shows(group, mob, { spellId = 642 }), "a mob: the client won't match buffs by id there")
+    local group = { filter = kind.filter, opts = { candidateFilters = kind.candidateFilters } }
+    local ally = { canAssist = true, groupMember = true }
+    local enemy = { canAssist = false, groupMember = false }
+    T.truthy(shows(group, ally, { spellId = 1020 }), "Divine Shield rank 2 on someone you can help")
+    T.truthy(shows(group, ally, { spellId = 11958 }), "Ice Block")
+    T.falsy(shows(group, ally, { spellId = 1459 }), "Arcane Intellect is not a big defensive")
+    T.falsy(shows(group, enemy, { spellId = 642 }), "an enemy: the client won't match buffs by id there")
+    T.truthy(shows(group, enemy, { spellId = 642, neverSecret = true }), "unless the spell is never secret")
     T.eq(big.max, 1, "one big defensive icon")
     T.eq(p.auras.defensives.__unit, "nameplate1")
     DaylightUI:Set("Nameplates", "defensives", false)
@@ -1602,6 +1922,23 @@ T.test("nameplates: the power bar: off as shipped; on, under a caster's health b
     T.falsy(p.power:IsShown(), "gone with its unit")
     T.falsy(p:IsEventRegistered("UNIT_POWER_UPDATE"))
     stub.units.nameplate1.cast = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("nameplates: a small power bar keeps a pixel of fill inside a thick border", function()
+    login(function() stub.SetScreen(1366, 768, 1) end)
+    DaylightUI:Set("general", "borderPx", 8)
+    DaylightUI:Set("Nameplates", "power", true)
+    DaylightUI:Set("Nameplates", "scale", 0.5)
+    DaylightUI:Set("Nameplates", "target.scale", 0.5)
+    stub.RunTimers()
+    local p = added("nameplate1")
+    T.truthy(p.power:IsShown())
+    local unit = DaylightUI.Pixel.Unit(p.power)
+    local heightPx = p.power:GetHeight() / unit
+    local borderPx = p.power.body.T / unit
+    T.truthy(heightPx - 2 * borderPx >= 1 - 1e-6,
+        ("fill %.2f px (bar %.2f px, border %.2f px)"):format(heightPx - 2 * borderPx, heightPx, borderPx))
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1982,6 +2319,45 @@ T.test("nameplates: quest mobs in their own color (off by default), with or with
     T.eq(p.kind, nil, "done")
     T.rgb(p.health.__barColor, { S.ReactionColor(u.reaction) }, "reaction color again")
     stub.tooltips = nil
+end)
+
+local function gradientVisitor()
+    login(function()
+        stub.units.nameplate3 = { name = "Town visitor", isPlayer = true, class = "PRIEST", classHidden = true,
+            hostile = true, reaction = 2, health = 70, maxHealth = 100 }
+    end)
+    DaylightUI:Set("Nameplates", "nameColor", "classGradient")
+    local p = added("nameplate3")
+    T.truthy(p.classText and p.classText.sel:IsVisible(), "the gradient artwork is active on its owner")
+    return p, p.classText.sel
+end
+
+T.test("nameplates: a recycled enemy hides the previous name-art helper on assignment", function()
+    local p, helper = gradientVisitor()
+    local visitor = stub.units.nameplate3
+    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate3")
+    stub.units.nameplate3 = stub.units.nameplate1
+    stub.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate3")
+    T.eq(stub.nameplates.Manager.byUnit.nameplate3, p)
+    T.eq(p.name:GetAlpha(), 1)
+    T.falsy(helper:IsShown(), "hide the inactive helper before the first frame")
+    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate3")
+    stub.units.nameplate3 = visitor
+    T.eq(added("nameplate3"), p)
+    T.eq(p.classText.sel, helper)
+    T.truthy(helper:IsVisible(), "the same helper returns for the next eligible occupant")
+end)
+
+T.test("nameplates: disabling gradient names hides their helper on the current plate", function()
+    local p, helper = gradientVisitor()
+    DaylightUI:Set("Nameplates", "nameColor", "reaction")
+    stub.RunTimers()
+    T.eq(p.name:GetAlpha(), 1)
+    T.falsy(helper:IsVisible(), "the inactive artwork left the visible tree")
+    DaylightUI:Set("Nameplates", "nameColor", "classGradient")
+    stub.RunTimers()
+    T.eq(p.classText.sel, helper)
+    T.truthy(helper:IsVisible(), "reselecting gradient names restores their artwork")
 end)
 
 T.test("nameplates: a hidden class (battlegrounds) still shows its own colors", function()
@@ -2506,2198 +2882,4 @@ T.test("options: nameplates are split into tabs and every setting has one home",
         end
     end
     T.truthy(seen.targetOutline and seen["friendly.myBuffs"] and seen.kickStyle, "nothing dropped")
-end)
-
-T.test("nameplates: the raid marker is our own icon", function()
-    local NP = login()
-    T.truthy(string.find(NP.Plate.MARKER_SHEET, "Media\\markers.png", 1, true))
-end)
-
-T.test("nameplates: the stacking box keeps its size when you target (the game re-stacks every plate when it changes)", function()
-    login()
-    DaylightUI:Set("Nameplates", "stackFriendly", true) -- the second plate is a friendly player's
-    local a = added("nameplate1")
-    local b = added("nameplate2")
-    local function box(p) return { p.stack:GetWidth(), p.stack:GetHeight(), p.stack:GetScale(), p.stack:GetNumPoints() } end
-    local before = box(b)
-    T.eq(before[4], 1, "one anchor and its own size: not pinned to the bar's corners")
-    stub.units.target = stub.units.nameplate1
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    T.deq(box(b), before, "another plate shrinking: its stacking box doesn't")
-    T.near(a.stack:GetEffectiveScale(), b.stack:GetEffectiveScale(), 1e-6, "the target's box: its plain size, not the zoom")
-    stub.units.target = nil
-end)
-
--- Alt-tab can change the UI scale for a moment. A plate laid out in that moment
--- kept a stacking box of the wrong size after the scale came back, and the game
--- stacked every enemy plate by it.
-T.test("nameplates: the stacking box follows the UI scale back after a moment's change", function()
-    login()
-    local base = UIParent:GetScale()
-    UIParent:SetScale(base * 0.25)
-    local a = added("nameplate1")
-    UIParent:SetScale(base)
-    local b = added("nameplate2")
-    T.near(a.stack:GetEffectiveScale(), b.stack:GetEffectiveScale(), 1e-6, "same box as a plate laid out after")
-    T.falsy(a.stack:IsIgnoringParentScale(), "it takes the game plate's scale, as EllesmereUI's does")
-end)
-
-T.test("nameplates: by default only your target grows; the other plates aren't touched on a target switch", function()
-    login()
-    local P = stub.nameplates.Plate
-    local a, b = added("nameplate1"), added("nameplate2")
-    local ui = UIParent:GetEffectiveScale()
-    local laid = {}
-    local layout = P.Layout
-    P.Layout = function(p, ...) laid[p] = (laid[p] or 0) + 1; return layout(p, ...) end
-    stub.units.target = stub.units.nameplate1
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    T.near(a:GetScale(), ui * 1.15, 1e-6, "the target grows")
-    T.eq(b:GetScale(), ui, "the rest stay their size")
-    T.isnil(laid[b], "and aren't laid out again (each layout costs the game a redraw)")
-    stub.units.target = nil
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    T.isnil(laid[b], "nor when you clear it")
-    P.Layout = layout
-end)
-
--- What one plate asks the client to draw: every texture shown under it, and
--- how many of those go through a mask (the slow kind of drawing).
-local function Style_back(p) return DaylightUI.Style.BarBack(p.health) end
-
--- What a plate draws, leaving out its aura buttons (the client's own, only
--- there while an aura shows).
-local function drawCost(root)
-    local shown, masked, masks = 0, 0, 0
-    local skip = {}
-    for _, c in pairs(root.auras or {}) do skip[c] = true end
-    local function walk(f)
-        for _, w in ipairs(stub.Children(f)) do
-            if w.__type == "Texture" and w:IsVisible() then
-                shown = shown + 1
-                if w.__masks and #w.__masks > 0 then
-                    masked = masked + 1
-                    masks = masks + #w.__masks
-                end
-            end
-            if not skip[w] then walk(w) end
-        end
-    end
-    walk(root)
-    return shown, masked, masks
-end
-
-T.test("nameplates: a plate stays light: the border has no masks, the fill one", function()
-    login()
-    local p = added("nameplate1")
-    stub.RunTimers()
-    -- Before the lean rebuild this was 41 shown, 24 masked (59 / 37 casting),
-    -- with 69 mask textures built per plate.
-    local s, m = drawCost(p)
-    -- The fill's angled moving edge, and the heal and shield bars' edges (empty
-    -- unless something is incoming).
-    T.truthy(m <= 3, "an enemy plate draws only its fills masked, got " .. m .. " of " .. s)
-    T.truthy(s <= 30, "and at most 30 textures, got " .. s)
-    stub.units.nameplate1.cast = { name = "Fireball", texture = 1, notInterruptible = false, duration = stub.Duration(2) }
-    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
-    s, m = drawCost(p)
-    T.truthy(m <= 5, "casting: and the cast fill and its light, got " .. m .. " of " .. s)
-    T.truthy(s <= 46, "casting: at most 46 textures, got " .. s)
-    stub.units.nameplate1.cast = nil
-    stub.FireEvent("UNIT_SPELLCAST_STOP", "nameplate1")
-    -- Built, shown or not, masks go only where a fill moves.
-    local built = 0
-    local function walk(f)
-        for _, w in ipairs(stub.Children(f)) do
-            if w.__type == "MaskTexture" then built = built + 1 end
-            walk(w)
-        end
-    end
-    walk(p)
-    -- The health, heal, shield and cast fills, the target outline's two rounded
-    -- corners (on your target only), the crowd-control icon's round cut (the
-    -- client's aura button), and your DoTs' veil's angled back end (only while
-    -- your DoTs are on it). It was 69 before the lean rebuild.
-    T.truthy(built <= 8, "at most 8 mask textures on a plate, got " .. built)
-    -- The border's angled end is one leaned texture per ring, no mask.
-    local L = p.body.layers.outline
-    T.eq(#(L.mid.__masks or {}), 0, "the outline's angled end: no mask")
-    T.truthy(L.mid.__vertexOffsets and L.mid.__vertexOffsets[4][1] < 0, "leaned along the cut")
-    T.eq(#(Style_back(p).__masks or {}), 0, "the bar's back: leaned, no mask")
-end)
-
-T.test("nameplates: a see-through border (Border opacity) wears the shell itself; full opacity the lean rings", function()
-    login()
-    local p = added("nameplate1")
-    stub.units.nameplate1.cast = { name = "Fireball", texture = 1, notInterruptible = false, duration = stub.Duration(2) }
-    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
-    local S = DaylightUI.Style
-    T.isnil(S.GetShell(p.hp), "full opacity (the default): no shell built at all")
-    DaylightUI:Set("general", "borderAlpha", 0.5)
-    stub.RunTimers()
-    -- Stacked rings would show through each other, so it's the usual shell.
-    T.truthy(p.body.shellMode, "see-through: the shell")
-    local sh = S.GetShell(p.hp)
-    T.truthy(sh and sh:IsShown(), "built and shown")
-    T.falsy(p.body.holder:IsShown(), "the rings hidden")
-    T.eq(S.GetSlant(p.hp).side, "right", "cut at its angled end")
-    local csl = S.GetSlant(p.cast)
-    T.truthy(csl and csl.ref and csl.ref.frame == p.hp, "the cast bar's shell carries the bar's angle on")
-    -- Threat on the border reaches the shell.
-    p.body.borderColor = nil
-    stub.nameplates.Body.SetColors(p.body, { 1, 0, 0 }, { 0.5, 0, 0 })
-    T.rgb(sh.opts.borderColor, { 1, 0, 0 }, "threat colors on the shell")
-    stub.nameplates.Body.SetColors(p.body, nil, nil)
-    DaylightUI:Set("general", "borderAlpha", 1)
-    stub.RunTimers()
-    T.falsy(p.body.shellMode)
-    T.falsy(sh:IsShown(), "back to full: the shell hidden")
-    T.truthy(p.body.holder:IsShown(), "the rings back")
-    stub.units.nameplate1.cast = nil
-end)
-
-T.devtest("nameplates: /dui platecost (dev) takes the border away, hides plates, and puts them back", function()
-    login()
-    local p = added("nameplate1")
-    local dev = {}
-    assert(loadfile("DaylightUI_Dev/PlateCost.lua"))("DaylightUI_Dev", dev)
-    local shell = p.body.holder
-    DaylightUI.RunCommand("platecost noborder")
-    T.falsy(shell:IsShown(), "no border")
-    T.truthy(p.health:IsVisible(), "the bar stays")
-    DaylightUI.RunCommand("platecost hidden")
-    T.eq(p:GetAlpha(), 0, "not drawn")
-    DaylightUI.RunCommand("platecost full")
-    T.truthy(shell:IsShown(), "border back")
-    T.eq(p:GetAlpha(), 1)
-end)
-
--- How much work the moments that drop frames cost: a plate appearing, a
--- target switch, quest and threat events, in a crowd of ten.
-local function crowd()
-    login()
-    for i = 3, 10 do
-        stub.units["nameplate" .. i] = { name = "Whelp " .. i, hostile = true, reaction = 2, health = 50, maxHealth = 100, pct = 50 }
-    end
-    local scans = 0
-    local get = C_TooltipInfo.GetUnit
-    C_TooltipInfo.GetUnit = function(u) scans = scans + 1; return get(u) end
-    local B = stub.nameplates.Body
-    local function work(fn)
-        B.TakeLayoutCount(); scans = 0
-        fn()
-        return B.TakeLayoutCount(), scans
-    end
-    return work
-end
-
-T.test("nameplates: a plate appearing, a target switch and quest events do little work", function()
-    -- This made the game stutter when turning the camera in a crowd or switching
-    -- targets (/dui perf showed the core over 5 ms on 58 frames in 10 s).
-    local work = crowd()
-    for i = 3, 9 do added("nameplate" .. i) end
-    stub.RunTimers()
-    local layouts, scans = work(function() stub.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate10") end)
-    -- Before the fix: 9 layouts and 3 reads (laid out twice, tooltip read three times).
-    T.eq(layouts, 2, "a new plate: its bar and its cast bar, once each")
-    T.eq(scans, 0, "the tooltip waits for the frame after (the camera turning puts up many at once)")
-    local p10 = stub.nameplates.Manager.byUnit.nameplate10
-    T.truthy(p10.name.__text, "the name is there at once")
-    layouts, scans = work(function()
-        for i = 11, 13 do
-            stub.units["nameplate" .. i] = { name = "Whelp " .. i, hostile = true, reaction = 2, health = 50, maxHealth = 100, pct = 50 }
-            added("nameplate" .. i)
-        end
-        stub.RunTimers()
-    end)
-    T.eq(scans, 4, "then one read per new plate, in one pass (job line and quest mark share it)")
-    for i = 11, 13 do stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate" .. i) end
-    layouts, scans = work(function()
-        stub.units.target = stub.units.nameplate5
-        stub.FireEvent("PLAYER_TARGET_CHANGED")
-    end)
-    T.eq(layouts, 0, "targeting only zooms the plate: no new layout")
-    T.eq(scans, 0, "and no tooltip read")
-    layouts, scans = work(function()
-        stub.units.target = stub.units.nameplate6
-        stub.FireEvent("PLAYER_TARGET_CHANGED")
-    end)
-    T.eq(layouts, 0, "a target switch: before, 8 layouts and 2 reads")
-    T.eq(scans, 0)
-    layouts, scans = work(function() stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate9") end)
-    T.eq(layouts + scans, 0, "a plate going does nothing to the rest")
-    layouts, scans = work(function()
-        for _ = 1, 5 do stub.FireEvent("QUEST_LOG_UPDATE") end
-        stub.RunTimers()
-    end)
-    T.eq(scans, 8, "five quest-log events: one pass over the 8 plates, not five (40 before)")
-    -- Progress on a quest you have re-reads only plates that were quest units.
-    -- A mob that isn't one can't become one without a quest coming or going.
-    layouts, scans = work(function()
-        for _ = 1, 5 do stub.FireEvent("QUEST_LOG_UPDATE") end
-        stub.RunTimers()
-    end)
-    T.eq(scans, 0, "objective progress: no plate was a quest unit, none read (8 before)")
-    stub.tooltips = { nameplate4 = { lines = {
-        { type = 17, leftText = "Whelp Hunt" },
-        { type = 8, leftText = "Whelp slain: 1/5" },
-    } } }
-    layouts, scans = work(function() stub.FireEvent("QUEST_ACCEPTED", 7); stub.RunTimers() end)
-    T.eq(scans, 8, "a quest taken: every plate is read again")
-    T.truthy(stub.nameplates.Manager.byUnit.nameplate4.quest:IsShown(), "and the new quest's mob is marked")
-    layouts, scans = work(function() stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers() end)
-    T.eq(scans, 1, "progress: only the quest unit is read")
-    local QL0 = _G.C_QuestLog
-    _G.C_QuestLog = { GetNumQuestLogEntries = function() return 3, 3 end }
-    layouts, scans = work(function() stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers() end)
-    T.eq(scans, 8, "the log's count changed (a quest came or went): every plate")
-    layouts, scans = work(function() stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers() end)
-    T.eq(scans, 1, "the same count: the quest unit only")
-    _G.C_QuestLog = QL0
-    stub.tooltips = nil
-    layouts, scans = work(function() stub.FireEvent("QUEST_REMOVED", 7); stub.RunTimers() end)
-    T.eq(scans, 8, "a quest gone: every plate again")
-    T.falsy(stub.nameplates.Manager.byUnit.nameplate4.quest:IsShown())
-    -- Players are never quest targets, and an empty quest log needs no reads.
-    stub.units.nameplate3.isPlayer = true
-    layouts, scans = work(function() stub.FireEvent("QUEST_ACCEPTED", 8); stub.RunTimers() end)
-    T.eq(scans, 7, "a player's plate: no tooltip read")
-    stub.units.nameplate3.isPlayer = nil
-    local QL = _G.C_QuestLog
-    _G.C_QuestLog = { GetNumQuestLogEntries = function() return 0, 0 end }
-    layouts, scans = work(function() stub.FireEvent("QUEST_ACCEPTED", 9); stub.RunTimers() end)
-    _G.C_QuestLog = QL
-    T.eq(scans, 0, "no quests in the log: no tooltip read")
-    -- Nothing changed: the marks and the raid markers aren't moved again.
-    local moves = 0
-    for _, q in pairs(stub.nameplates.Manager.byUnit) do
-        local orig = q.marker.ClearAllPoints
-        q.marker.ClearAllPoints = function(...) moves = moves + 1; return orig(...) end
-    end
-    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
-    T.eq(moves, 0, "an unchanged quest log moves nothing")
-    -- Marks off: quest events read nothing at all.
-    DaylightUI:Set("Nameplates", "quest", false); stub.RunTimers()
-    layouts, scans = work(function()
-        stub.FireEvent("QUEST_LOG_UPDATE")
-        stub.RunTimers()
-    end)
-    T.eq(scans, 0, "marks off: no tooltip read")
-    stub.units.target = nil
-end)
-
--- A quest log the plates can read finished flags from, using C_QuestLog's
--- GetInfo / GetQuestObjectives fields.
-local function questLog(obj)
-    return {
-        GetNumQuestLogEntries = function() return 2, 1 end,
-        GetInfo = function(i)
-            if i == 1 then return { isHeader = true, title = "Elwynn Forest" } end
-            if i == 2 then return { questID = 7, title = "Whelp Hunt" } end
-        end,
-        GetQuestObjectives = function(id)
-            if id == 7 then return { obj } end
-        end,
-    }
-end
-local WHELP_TIP = { nameplate4 = { lines = {
-    { type = 17, leftText = "Whelp Hunt" },
-    { type = 8, leftText = "Whelp Fang: 9/10" },
-} } }
-
-T.test("nameplates: an objective that opens again (some sold) marks its mob again", function()
-    local work = crowd()
-    for i = 3, 9 do added("nameplate" .. i) end
-    local QL0 = _G.C_QuestLog
-    local obj = { text = "Whelp Fang: 9/10", finished = false, numFulfilled = 9, numRequired = 10 }
-    _G.C_QuestLog = questLog(obj)
-    stub.tooltips = WHELP_TIP
-    stub.FireEvent("QUEST_ACCEPTED", 7); stub.RunTimers()
-    local p4 = stub.nameplates.Manager.byUnit.nameplate4
-    T.truthy(p4.quest:IsShown(), "the quest's mob is marked")
-    -- All ten: the tooltip's line goes, the mark with it.
-    obj.finished, obj.numFulfilled = true, 10
-    stub.tooltips = nil
-    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
-    T.falsy(p4.quest:IsShown(), "done: no mark")
-    -- Some sold: the objective is open again while the plate stays up.
-    obj.finished, obj.numFulfilled = false, 9
-    stub.tooltips = WHELP_TIP
-    local _, scans = work(function() stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers() end)
-    T.truthy(p4.quest:IsShown(), "open again: marked again")
-    T.eq(scans, 8, "what's done changed: every plate read once (the 8 the perf test reads)")
-    -- A tick of progress that finishes nothing: only the marked plate.
-    obj.text = "Whelp Fang: 9/10"
-    _, scans = work(function() stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers() end)
-    T.eq(scans, 1, "nothing finished or opened: the marked plate only")
-    _G.C_QuestLog = QL0
-    stub.tooltips = nil
-end)
-
--- The tooltip's quest lines can lag the accept, so there's one more pass a moment later.
-T.test("nameplates: a quest taken reads every plate again a moment later", function()
-    crowd()
-    for i = 3, 9 do added("nameplate" .. i) end
-    local QL0 = _G.C_QuestLog
-    _G.C_QuestLog = questLog({ finished = false })
-    local late, After = {}, C_Timer.After
-    C_Timer.After = function(d, fn)
-        if d >= 0.5 then late[#late + 1] = fn else After(d, fn) end
-    end
-    stub.tooltips = nil
-    stub.FireEvent("QUEST_ACCEPTED", 7); stub.RunTimers()
-    local p4 = stub.nameplates.Manager.byUnit.nameplate4
-    T.falsy(p4.quest:IsShown(), "the tooltip hadn't its quest lines yet")
-    stub.tooltips = WHELP_TIP
-    T.eq(#late, 1, "one more pass waits")
-    for _, fn in ipairs(late) do fn() end
-    stub.RunTimers()
-    C_Timer.After = After
-    T.truthy(p4.quest:IsShown(), "a moment later: marked")
-    _G.C_QuestLog = QL0
-    stub.tooltips = nil
-end)
-
-T.test("nameplates: a threat event that doesn't change the threat color repaints nothing", function()
-    crowd()
-    local p = added("nameplate3")
-    local P = stub.nameplates.Plate
-    local painted = 0
-    local real = P.UpdateColor
-    P.UpdateColor = function(...) painted = painted + 1; return real(...) end
-    for _ = 1, 5 do P.OnEvent(p, "UNIT_THREAT_LIST_UPDATE", "nameplate3") end
-    T.eq(painted, 0, "same color: left alone")
-    P.OnEvent(p, "UNIT_FACTION", "nameplate3")
-    T.eq(painted, 1, "other color events still repaint")
-    P.UpdateColor = real
-end)
-
-T.test("nameplates: a fight's events do little work (health, flags, combat)", function()
-    crowd()
-    for i = 3, 10 do added("nameplate" .. i) end
-    local ns = stub.nameplates
-    local P, M = ns.Plate, ns.Manager
-    local p = M.byUnit.nameplate3
-    -- Health: the heal and absorb amounts have their own events.
-    local reads, realHeals = 0, _G.UnitGetIncomingHeals
-    _G.UnitGetIncomingHeals = function(...) reads = reads + 1; return realHeals(...) end
-    for _ = 1, 10 do P.OnEvent(p, "UNIT_HEALTH", "nameplate3") end
-    T.eq(reads, 0, "a hit doesn't re-read incoming heals")
-    P.OnEvent(p, "UNIT_MAXHEALTH", "nameplate3")
-    T.eq(reads, 1, "a new max does")
-    _G.UnitGetIncomingHeals = realHeals
-    -- The bar's range: set by a new max, not by every hit.
-    local ranges, realRange = 0, p.health.SetMinMaxValues
-    p.health.SetMinMaxValues = function(...) ranges = ranges + 1; return realRange(...) end
-    for _ = 1, 10 do P.OnEvent(p, "UNIT_HEALTH", "nameplate3") end
-    T.eq(ranges, 0, "a hit leaves the range alone")
-    stub.units.nameplate3.maxHealth = 200
-    P.OnEvent(p, "UNIT_MAXHEALTH", "nameplate3")
-    T.eq(ranges, 1, "a new max sets it")
-    T.eq(select(2, p.health:GetMinMaxValues()), 200)
-    p.health.SetMinMaxValues = realRange
-    -- Flags (tagging, entering combat) and threat: the bar, not the name.
-    local names, realName = 0, P.UpdateName
-    P.UpdateName = function(...) names = names + 1; return realName(...) end
-    for _ = 1, 5 do P.OnEvent(p, "UNIT_FLAGS", "nameplate3") end
-    T.eq(names, 0, "flags leave the name alone")
-    -- Combat starting and a roster burst cost one pass over the bars, the frame after.
-    local bars, realBar = 0, P.UpdateBarColor
-    P.UpdateBarColor = function(...) bars = bars + 1; return realBar(...) end
-    stub.FireEvent("PLAYER_REGEN_DISABLED")
-    for _ = 1, 10 do stub.FireEvent("GROUP_ROSTER_UPDATE") end
-    T.eq(bars, 0, "nothing in the same frame")
-    stub.RunTimers()
-    local plates = 0
-    for _ in pairs(M.byUnit) do plates = plates + 1 end
-    T.eq(bars, plates, "one pass over the plates, not 11")
-    T.eq(names, 0, "and no names")
-    -- A roster burst that changes neither "in a group" nor "the tank": nothing.
-    bars = 0
-    for _ = 1, 10 do stub.FireEvent("GROUP_ROSTER_UPDATE") end
-    stub.RunTimers()
-    T.eq(bars, 0, "same group state: no repaint")
-    -- Flags that change neither tapped nor the reaction: no repaint.
-    for _ = 1, 5 do P.OnEvent(p, "UNIT_FLAGS", "nameplate3") end
-    T.eq(bars, 0, "unchanged flags: bar left alone")
-    stub.units.nameplate3.tapped = true
-    P.OnEvent(p, "UNIT_FLAGS", "nameplate3")
-    T.eq(bars, 1, "tapped by someone else: repainted")
-    stub.units.nameplate3.tapped = nil
-    P.UpdateName, P.UpdateBarColor = realName, realBar
-    -- The class layers stay hidden without being touched again.
-    local shows = 0
-    for _, tex in pairs(p.classLayers) do
-        local orig = tex.SetShown
-        tex.SetShown = function(...) shows = shows + 1; return orig(...) end
-    end
-    P.UpdateColor(p)
-    T.eq(shows, 0, "class layers already hidden: untouched")
-end)
-
-T.test("nameplates: the mouse lights only the plate it's on, asking only that plate", function()
-    crowd()
-    for i = 3, 10 do added("nameplate" .. i) end
-    local M = stub.nameplates.Manager
-    -- The game answers "mouseover" with that unit's plate.
-    local get = C_NamePlate.GetNamePlateForUnit
-    C_NamePlate.GetNamePlateForUnit = function(unit, ...)
-        if unit == "mouseover" then
-            for u, data in pairs(stub.units) do
-                if data == stub.units.mouseover and u:find("^nameplate") then return get(u, ...) end
-            end
-            return nil
-        end
-        return get(unit, ...)
-    end
-    local asks, real = 0, _G.UnitIsUnit
-    _G.UnitIsUnit = function(a, b) if b == "mouseover" then asks = asks + 1 end; return real(a, b) end
-    local a, b = M.byUnit.nameplate4, M.byUnit.nameplate7
-    stub.units.mouseover = stub.units.nameplate4; stub.FireEvent("UPDATE_MOUSEOVER_UNIT")
-    T.truthy(a.hover:IsShown(), "the plate under the mouse lights")
-    stub.units.mouseover = stub.units.nameplate7; stub.FireEvent("UPDATE_MOUSEOVER_UNIT")
-    T.falsy(a.hover:IsShown(), "the one it left goes out")
-    T.truthy(b.hover:IsShown())
-    T.truthy(asks <= 2, "only the plate under the mouse is asked (" .. asks .. ", 20 before)")
-    stub.units.mouseover = nil
-    stub.RunOnUpdate(M.hoverWatcher, 0.01)
-    T.falsy(b.hover:IsShown(), "the mouse off every unit: out")
-    -- Its strength is the player's choice: brighter, or none at all.
-    DaylightUI:Set("Nameplates", "hoverLight", 0.4)
-    stub.units.mouseover = stub.units.nameplate4; stub.FireEvent("UPDATE_MOUSEOVER_UNIT")
-    T.truthy(a.hover:IsShown())
-    T.near(a.hover:GetAlpha(), 0.4, 0.001)
-    stub.units.mouseover = nil
-    stub.RunOnUpdate(M.hoverWatcher, 0.01)
-    DaylightUI:Set("Nameplates", "hoverLight", 0)
-    stub.units.mouseover = stub.units.nameplate4; stub.FireEvent("UPDATE_MOUSEOVER_UNIT")
-    T.falsy(a.hover:IsShown(), "at 0 a plate never lights")
-    stub.units.mouseover = nil
-    stub.RunOnUpdate(M.hoverWatcher, 0.01)
-    _G.UnitIsUnit, C_NamePlate.GetNamePlateForUnit = real, get
-end)
-
-T.test("nameplates: the mouse going straight from a totem to another plate puts the badge's light out", function()
-    login()
-    stub.units.nameplate3 = { name = "Searing Totem", minion = true, hostile = true, reaction = 2, health = 5, maxHealth = 5 }
-    local totem, mob = added("nameplate3"), added("nameplate1")
-    local get = C_NamePlate.GetNamePlateForUnit
-    C_NamePlate.GetNamePlateForUnit = function(unit, ...)
-        if unit == "mouseover" then
-            for u, data in pairs(stub.units) do
-                if data == stub.units.mouseover and u:find("^nameplate") then return get(u, ...) end
-            end
-            return nil
-        end
-        return get(unit, ...)
-    end
-    stub.units.mouseover = stub.units.nameplate3; stub.FireEvent("UPDATE_MOUSEOVER_UNIT")
-    T.truthy(totem.badge.hover:IsShown(), "the badge lights under the mouse")
-    stub.units.mouseover = stub.units.nameplate1; stub.FireEvent("UPDATE_MOUSEOVER_UNIT")
-    T.falsy(totem.badge.hover:IsShown(), "and goes out when the mouse moves on")
-    T.truthy(mob.hover:IsShown())
-    C_NamePlate.GetNamePlateForUnit = get
-end)
-
-T.test("nameplates: a rogue's target switch moves the combo row without rebuilding it", function()
-    local ns = login(function() stub.units.player.class = "ROGUE" end)
-    for i = 3, 6 do
-        stub.units["nameplate" .. i] = { name = "Whelp " .. i, hostile = true, reaction = 2, health = 50, maxHealth = 100, pct = 50 }
-        added("nameplate" .. i)
-    end
-    stub.units.target = stub.units.nameplate3
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    local S = DaylightUI.Style
-    local shells, slants = 0, 0
-    local realShell, realSlant = S.Shell, S.Slant
-    S.Shell = function(...) shells = shells + 1; return realShell(...) end
-    S.Slant = function(...) slants = slants + 1; return realSlant(...) end
-    for i = 4, 6 do
-        stub.units.target = stub.units["nameplate" .. i]
-        stub.FireEvent("PLAYER_TARGET_CHANGED")
-    end
-    S.Shell, S.Slant = realShell, realSlant
-    local row = ns.Combo.row
-    T.eq(row:GetParent(), ns.Manager.byUnit.nameplate6, "on the new target")
-    T.eq(shells, 0, "same-size plates: the pips keep their shells (15 before)")
-    T.eq(slants, 0, "no pip slants, no hidden cast bars laid out (21 before)")
-    -- A setting change still lays the pips out again.
-    DaylightUI:Set("Nameplates", "comboHeight", 7); stub.RunTimers()
-    T.eq(row.pips[1]:GetHeight(), 7)
-    stub.units.target = nil
-end)
-
-T.test("nameplates: a plate coming or going doesn't check every other plate", function()
-    crowd()
-    for i = 3, 9 do added("nameplate" .. i) end
-    local M = stub.nameplates.Manager
-    local checks, real = 0, M.Usable
-    M.Usable = function(...) checks = checks + 1; return real(...) end
-    added("nameplate10")
-    T.truthy(checks <= 2, "a new plate checks itself, not the other nine (" .. checks .. ")")
-    local names, realName = 0, stub.nameplates.Plate.UpdateName
-    stub.nameplates.Plate.UpdateName = function(...) names = names + 1; return realName(...) end
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate10")
-    added("nameplate10")
-    stub.nameplates.Plate.UpdateName = realName
-    T.eq(names, 1, "set up: its name written once")
-    checks = 0
-    checks = 0
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate4")
-    T.truthy(checks <= 2, "a plate going: the same (" .. checks .. ")")
-    M.Usable = real
-    -- Your target coming into view still sizes everything.
-    stub.units.target = stub.units.nameplate6
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate6")
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    added("nameplate6")
-    T.truthy(M.byUnit.nameplate6.isTarget)
-    T.eq(M.byUnit.nameplate6.sizeGroup, "target")
-    stub.units.target = nil
-end)
-
-T.test("nameplates: a rogue's energy ticks don't walk every plate", function()
-    local ns = login(function() stub.units.player.class = "ROGUE" end)
-    for i = 3, 10 do
-        stub.units["nameplate" .. i] = { name = "Whelp " .. i, hostile = true, reaction = 2, health = 50, maxHealth = 100, pct = 50 }
-        added("nameplate" .. i)
-    end
-    stub.units.target = stub.units.nameplate5
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    local row = ns.Combo.row
-    T.eq(row:GetParent(), ns.Manager.byUnit.nameplate5)
-    local checks, real = 0, ns.Manager.StillUsable
-    ns.Manager.StillUsable = function(...) checks = checks + 1; return real(...) end
-    stub.comboPoints = 2
-    for _ = 1, 20 do stub.FireEvent("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS") end
-    ns.Manager.StillUsable = real
-    T.eq(checks, 0, "20 ticks on the same target: no plate walked")
-    T.eq(row.pips[2].bar:GetValue(), 2, "the count still follows")
-    -- Energy ticks (the same event, another power) leave the row alone.
-    local placed, realPlace = 0, ns.Combo.Place
-    ns.Combo.Place = function(...) placed = placed + 1; return realPlace(...) end
-    for _ = 1, 20 do stub.FireEvent("UNIT_POWER_FREQUENT", "player", "ENERGY") end
-    T.eq(placed, 0, "energy ticks: no combo update")
-    T.falsy(ns.Combo.row:IsEventRegistered("UNIT_POWER_UPDATE"), "one power event, not two")
-    stub.FireEvent("UNIT_POWER_FREQUENT", "player", stub.Secret("COMBO_POINTS"))
-    T.eq(placed, 1, "a secret power type still updates")
-    ns.Combo.Place = realPlace
-    stub.units.target = nil
-end)
-
-T.devtest("nameplates: /dui platecost (dev) noauras and off switch the aura containers and the plates off, and full puts them back", function()
-    login()
-    local p = added("nameplate1")
-    local dev = {}
-    assert(loadfile("DaylightUI_Dev/PlateCost.lua"))("DaylightUI_Dev", dev)
-    local d = p.auras.debuffs
-    T.truthy(d:IsShown(), "debuffs on to start")
-    DaylightUI.RunCommand("platecost noauras")
-    T.falsy(d:IsShown(), "aura containers off")
-    T.truthy(p:IsShown(), "the plate stays")
-    DaylightUI.RunCommand("platecost off")
-    T.falsy(p:IsShown(), "the plate hidden for real")
-    DaylightUI.RunCommand("platecost full")
-    T.truthy(p:IsShown())
-    T.truthy(d:IsShown(), "aura containers back")
-end)
-
-
--- Locked aura buttons under restrictions
-local function lockSites()
-    local out = {}
-    for site, n in pairs(stub.lockSites) do out[#out + 1] = string.format("%4d  %s", n, site) end
-    table.sort(out)
-    return "\n" .. table.concat(out, "\n")
-end
-
-T.test("nameplates: a plate put up in a battleground touches no locked aura button; a new size waits for the match's end", function()
-    local NP = login()
-    stub.units.nameplate3 = { name = "Kobold", hostile = true, reaction = 2, health = 10, maxHealth = 10 }
-    stub.SetRestriction("PvPMatch", true)
-    local p = added("nameplate3")    -- a fresh plate from the spares, laid out from scratch
-    T.truthy(p, "put up")
-    T.eq(stub.lockErrors, 0, lockSites())
-    local btn = p.auras.debuffs.__groups.mine.button
-    local w = btn:GetWidth()
-    DaylightUI:Set("Nameplates", "debuffSize", 30)
-    stub.RunTimers()
-    T.eq(stub.lockErrors, 0, lockSites())
-    T.eq(btn:GetWidth(), w, "waits for the match to end")
-    stub.SetRestriction("PvPMatch", false)
-    stub.RunTimers()
-    T.eq(btn:GetWidth(), 30, "then takes the new size")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: a unit leaving after the game took its frame back is fine", function()
-    login()
-    added("nameplate1")
-    local uf = plates[1].UnitFrame
-    plates[1].UnitFrame = nil      -- the game releases its frame to its pool first
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-    T.truthy(stub.nameplates.Manager.IsHeld(uf), "held until the game hands it out again")
-    T.isnil(stub.nameplates.Manager.byUnit.nameplate1)
-end)
-
-T.test("nameplates: an error while putting ours on leaves nothing half done", function()
-    local NP = login()
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")    -- up since login
-    local spares = NP.Manager.Spares()
-    local real = NP.Plate.Anchor
-    NP.Plate.Anchor = function() error("boom") end
-    stub.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate1")
-    NP.Plate.Anchor = real
-    stub.RunTimers()
-    T.isnil(NP.Manager.byUnit.nameplate1, "not counted as ours")
-    T.eq(NP.Manager.Spares(), spares, "our plate back with the spares")
-    T.eq(plates[1].UnitFrame:GetAlpha(), 1, "the game's plate still in view")
-    T.truthy(#stub.errors >= 1, "the error is reported")
-end)
-
--- The game's plate keeps pointing at the last stacking frame it was handed. So
--- each game plate has one of its own that never leaves it, like its click frame.
-T.test("nameplates: a game plate keeps its own stacking frame after our plate leaves", function()
-    login()
-    local p = added("nameplate1")
-    local np = plates[1]
-    local box = np.__stack
-    T.eq(p.stack, box, "our plate sizes this game plate's frame")
-    T.eq(box:GetParent(), np, "right on the game's plate")
-    local _, rel = box:GetPoint(1)
-    T.eq(rel, np, "pinned to it, never through our frames")
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
-    T.eq(np.__stack, box, "still its own")
-    T.eq(box:GetParent(), np, "still on it")
-    T.isnil(p.stack, "our plate carries none away")
-    T.eq(np.__hit:GetParent(), np, "its click frame stays on that game plate, never one that moves on")
-end)
-
-T.test("nameplates: our plate moving on leaves the first game plate's stacking frame behind", function()
-    login()
-    local p = added("nameplate1")
-    local first = plates[1].__stack
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate2")
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1") -- last back with the spares, so first out again
-    local q = added("nameplate2")
-    T.eq(q, p, "the same plate of ours, on another game plate")
-    T.truthy(plates[2].__stack ~= first, "the second game plate has a frame of its own")
-    T.eq(plates[2].__stack:GetParent(), plates[2])
-    T.eq(plates[1].__stack, first, "the first still points at its own")
-    T.eq(first:GetParent(), plates[1], "which never left it")
-    -- Emptied as ours left, EllesmereUI's way: the next unit on that game plate is
-    -- spaced by nothing of Daylight UI's until a plate of ours sizes it again.
-    T.falsy(first:IsShown(), "hidden")
-    T.eq(first:GetNumPoints(), 0, "and pinned nowhere")
-end)
-
-T.test("nameplates: a plate of ours that can't be used any more leaves the game plate's stacking frame on it", function()
-    local NP = login()
-    added("nameplate1")
-    local box = plates[1].__stack
-    local real = NP.Manager.Usable
-    NP.Manager.Usable = function() return false end
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
-    NP.Manager.Usable = real
-    T.eq(box:GetParent(), plates[1])
-    T.eq(plates[1].__stack, box)
-end)
-
-T.test("nameplates: our plate sizes the stacking frame of the game plate it lands on", function()
-    login()
-    DaylightUI:Set("Nameplates", "stackFriendly", true) -- its next plate is a friendly player's
-    local p = added("nameplate1")
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
-    local NP = stub.nameplates
-    local np = plates[2]
-    NP.Plate.Attach(p, np)         -- as Manager.Added puts a spare on the next game plate
-    NP.Plate.Install(p, "nameplate2")
-    T.eq(p.stack:GetParent(), np)
-    local _, rel = p.stack:GetPoint(1)
-    T.eq(rel, np, "pinned to the new one, not the old")
-    T.truthy(p.stack:IsShown())
-    T.truthy(p.stack:GetWidth() > 1 and p.stack:GetHeight() > 1, "sized for this plate")
-end)
-
-T.test("nameplates: the stacking frames are built at login, one for each plate the game can show", function()
-    local made = 0
-    local NP = login()
-    local real = _G.CreateFrame
-    _G.CreateFrame = function(...) made = made + 1 return real(...) end
-    added("nameplate1")
-    _G.CreateFrame = real
-    T.eq(made, 0, "none built as a plate comes up")
-    T.truthy(NP.Manager.stackOf[plates[1]], "this game plate's own")
-end)
-
-T.test("nameplates: the pool covers every plate the game can show, built at login", function()
-    local NP = login()
-    T.eq(NP.Manager.PREPARE, 40)
-    for i = 3, 40 do
-        stub.units["nameplate" .. i] = { name = "Mob" .. i, hostile = true, reaction = 2, health = 10, maxHealth = 10 }
-    end
-    local made, real = 0, NP.Plate.Create
-    NP.Plate.Create = function(...) made = made + 1; return real(...) end
-    stub.EnterCombat()
-    for i = 1, 40 do stub.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate" .. i) end
-    NP.Plate.Create = real
-    T.eq(made, 0, "no plate built mid-fight")
-end)
-
-T.test("nameplates: a walk over the plates asks each plate once, not its pieces", function()
-    local NP = login()
-    local p = added("nameplate1")
-    local asks = 0
-    for _, f in ipairs({ p, p.hp, p.cast }) do
-        local real = f.GetEffectiveScale
-        f.GetEffectiveScale = function(...) asks = asks + 1; return real(...) end
-    end
-    NP.Manager.Each(function() end)
-    T.eq(asks, 1)
-end)
-
-T.test("nameplates: a settings refresh writes the name once", function()
-    local NP = login()
-    local p = added("nameplate2")
-    local names, real = 0, NP.Plate.UpdateName
-    NP.Plate.UpdateName = function(...) names = names + 1; return real(...) end
-    local texts, realC = 0, NP.Plate.UpdateClassText
-    NP.Plate.UpdateClassText = function(...) texts = texts + 1; return realC(...) end
-    NP.Plate.UpdateAll(p)
-    NP.Plate.UpdateName, NP.Plate.UpdateClassText = real, realC
-    T.eq(names, 1)
-    T.eq(texts, 1)
-end)
-
-T.test("nameplates: an interrupt slices the cast bar (a line across, then it splits in two); a new cast or the plate going ends it", function()
-    login()
-    local DUI = DaylightUI
-    stub.units.player.guid = "Player-1-00000001"
-    local p = added("nameplate1")
-    local k = p.blade
-    T.truthy(k and not k:IsShown(), "built with the plate, hidden")
-    T.eq(k:GetParent(), p, "on the plate, so it outlives the bar's hold")
-    local u = stub.units.nameplate1
-    u.cast = { name = "Fireball", notInterruptible = false, duration = stub.Duration(2) }
-    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
-    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "nameplate1", "Cast-1", 133, "Player-1-00000001", nil)
-    T.truthy(k:IsShown(), "your kick")
-    local r, g, b = DUI.Style.Accent()
-    T.rgb(k.line.__vertex, { r, g, b }, "cut in the accent")
-    T.truthy(p.cast.light:GetAlpha() > 0.8, "the bar flashes")
-    T.falsy(k.halves[1]:IsShown(), "the bar holds while the line runs across")
-    local d = DUI.Motion.Driver()
-    for _ = 1, 12 do stub.RunOnUpdate(d, 1 / 60) end
-    T.truthy(k.halves[1]:IsShown() and k.halves[2]:IsShown(), "then it splits in two")
-    T.eq(p.cast:GetAlpha(), 0, "the halves stand in for the bar")
-    T.rgb(k.halves[1].fill.__vertex, stub.nameplates.Cast.INTERRUPTED, "in the interrupted red")
-    u.cast = nil
-    stub.RunTimers()
-    for _ = 1, 120 do
-        if not (d and d:GetScript("OnUpdate")) then break end
-        stub.RunOnUpdate(d, 1 / 60)
-    end
-    T.falsy(k:IsShown(), "then gone")
-    T.eq(p.cast:GetAlpha(), 1, "the bar's own alpha back for the next cast")
-    -- Someone else's, or a secret one under restrictions: warm white.
-    local W = DUI.Motion.BLADE_EDGE
-    u.cast = { name = "Fireball", notInterruptible = false, duration = stub.Duration(2) }
-    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
-    stub.SetRestriction("Encounter", true)
-    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "nameplate1", "Cast-1", 133, "Player-1-00000001", nil)
-    stub.SetRestriction("Encounter", false)
-    T.truthy(k:IsShown())
-    T.rgb(k.line.__vertex, W, "a secret kicker: warm white")
-    for _ = 1, 12 do stub.RunOnUpdate(d, 1 / 60) end
-    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
-    T.falsy(k:IsShown(), "a new cast ends it")
-    T.eq(p.cast:GetAlpha(), 1, "and shows its bar")
-    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "nameplate1", "Cast-1", 133, "Player-1-00000002", nil)
-    T.rgb(k.line.__vertex, W, "someone else's: warm white")
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
-    T.falsy(k:IsShown(), "the plate going ends it")
-    local masks = #(k.line.__masks or {}) + #(k.tip.__masks or {}) + #(k.burst.__masks or {})
-    for _, h in ipairs(k.halves) do masks = masks + #(h.edge.__masks or {}) + #(h.fill.__masks or {}) end
-    T.eq(masks, 0, "no masks")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: every interrupt animation plays, stands in for the bar, and gives it back (no masks)", function()
-    login()
-    local DUI = DaylightUI
-    stub.units.player.guid = "Player-1-00000001"
-    local p = added("nameplate1")
-    local k, u = p.blade, stub.units.nameplate1
-    local d
-    for _, style in ipairs(DUI.Motion.KICKS) do
-        DUI:Set("Nameplates", "kickStyle", style)
-        u.cast = { name = "Fireball", notInterruptible = false, duration = stub.Duration(2) }
-        stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
-        stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "nameplate1", "Cast-1", 133, "Player-1-00000001", nil)
-        T.truthy(k:IsShown(), style .. " plays")
-        T.eq(k.style, style, style .. " is the one picked")
-        d = d or DUI.Motion.Driver()
-        for _ = 1, 20 do stub.RunOnUpdate(d, 1 / 60) end
-        local shown = 0
-        for _, h in ipairs(k.pieces) do if h:IsShown() then shown = shown + 1 end end
-        T.truthy(shown > 0, style .. ": its pieces stand in for the bar")
-        T.eq(p.cast:GetAlpha(), 0, style .. ": the bar hidden under them")
-        u.cast = nil
-        stub.RunTimers()
-        for _ = 1, 120 do
-            if not d:GetScript("OnUpdate") then break end
-            stub.RunOnUpdate(d, 1 / 60)
-        end
-        T.falsy(k:IsShown(), style .. ": then gone")
-        T.eq(p.cast:GetAlpha(), 1, style .. ": the bar's alpha back")
-    end
-    local masks = 0
-    for _, h in ipairs(k.pieces) do masks = masks + #(h.edge.__masks or {}) + #(h.fill.__masks or {}) end
-    for _, e in ipairs(k.sparks) do masks = masks + #(e.__masks or {}) end
-    T.eq(masks, 0, "no masks")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: 'Kicked by' names who interrupted in their class color, secret or not; the plate going hides it", function()
-    login()
-    local DUI = DaylightUI
-    stub.units.player.guid = "Player-1-00000001"
-    stub.units.party1 = { name = "Valeera", isPlayer = true, class = "ROGUE", guid = "Player-1-00000002" }
-    local p = added("nameplate1")
-    local t, u = p.kickTag, stub.units.nameplate1
-    T.truthy(t and not t:IsShown(), "built with the plate, hidden")
-    u.cast = { name = "Fireball", notInterruptible = false, duration = stub.Duration(2) }
-    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
-    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "nameplate1", "Cast-1", 133, "Player-1-00000002", nil)
-    T.truthy(t:IsShown(), "shown")
-    T.eq(stub.Text(t.name), "Valeera")
-    T.eq(stub.Text(t.label), "Kicked by")
-    T.rgb(t.name.__textColor, { DUI.Style.ClassTextColor("ROGUE") }, "in the rogue's class color")
-    local _, rel = t:GetPoint(1)
-    T.eq(rel, p.cast, "beside the cast bar")
-    -- Under restrictions the client hands the GUID over as a secret. The name
-    -- still shows (SetText takes it) and the color falls back to white.
-    u.cast = { name = "Fireball", notInterruptible = false, duration = stub.Duration(2) }
-    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
-    stub.SetRestriction("Encounter", true)
-    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "nameplate1", "Cast-1", 133, "Player-1-00000002", nil)
-    stub.SetRestriction("Encounter", false)
-    T.eq(stub.Text(t.name), "Valeera", "a secret kicker's name still shows")
-    stub.RunTimers()
-    local d = DUI.Motion.Driver()
-    for _ = 1, 60 do
-        if not d:GetScript("OnUpdate") then break end
-        stub.RunOnUpdate(d, 1 / 60)
-    end
-    T.falsy(t:IsShown(), "then it fades out")
-    -- Switched off: nothing.
-    DUI:Set("Nameplates", "kickedBy", false)
-    u.cast = { name = "Fireball", notInterruptible = false, duration = stub.Duration(2) }
-    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
-    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "nameplate1", "Cast-1", 133, "Player-1-00000002", nil)
-    T.falsy(t:IsShown(), "off: no tag")
-    DUI:Set("Nameplates", "kickedBy", true)
-    u.cast = { name = "Fireball", notInterruptible = false, duration = stub.Duration(2) }
-    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate1")
-    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "nameplate1", "Cast-1", 133, "Player-1-00000002", nil)
-    T.truthy(t:IsShown())
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
-    T.falsy(t:IsShown(), "the plate going hides it")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: the target outline runs along a gradient accent: Daylight's image, or the class pair", function()
-    login()
-    stub.units.player = stub.units.player or { name = "Me", isPlayer = true }
-    stub.units.player.class = "MAGE"
-    local p = added("nameplate1")
-    stub.units.target = stub.units.nameplate1
-    DaylightUI:Set("Nameplates", "targetAccent", true)
-    DaylightUI:Set("general", "accent", "classGradient")
-    stub.RunTimers()
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    local S = DaylightUI.Style
-    local lo, hi = S.AccentPair()
-    local top = p.outline.pieces.TOP
-    T.eq(top.__texture, stub.nameplates.Plate.LINE, "a plain line")
-    T.truthy(top.__gradient, "the class pair across the long edge")
-    T.near(top.__gradient[2].r, lo[1], 1e-6); T.near(top.__gradient[3].r, hi[1], 1e-6)
-    T.near(p.outline.pieces.RIGHT.__vertex[1], hi[1], 1e-6, "the right end its light color")
-    DaylightUI:Set("general", "accent", "gradient")
-    stub.RunTimers()
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    T.eq(top.__texture, S.GRADIENT_FILE, "the Daylight sweep's image")
-    stub.units.target = nil
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: an enemy totem is a round badge in its element's color, and the game's minion plates are switched on", function()
-    local cvars = {}
-    login(function()
-        _G.SetCVar = function(k, v) cvars[k] = v end
-        stub.spells = { [3599] = { name = "Searing Totem" }, [8143] = { name = "Tremor Totem" } }
-    end)
-    T.eq(cvars.nameplateShowEnemyMinions, "1", "the game shows enemy pets and totems")
-    stub.units.nameplate3 = { name = "Searing Totem III", minion = true, hostile = true, reaction = 2, health = 5, maxHealth = 5 }
-    local NP = stub.nameplates
-    local p = added("nameplate3")
-    T.truthy(p.badge:IsShown(), "a badge")
-    T.falsy(p.hp:IsShown(), "no bar")
-    T.falsy(p.name:IsShown(), "no name")
-    T.eq(p.badge.icon.__portraitUnit, "nameplate3", "its portrait, drawn by the game")
-    T.rgb(p.badge.ring.__vertex, NP.Minion.COLORS.fire, "the fire color (any rank)")
-    -- The ring fills only RING_OUTER of its image: drawn at the badge's size, the
-    -- portrait stuck out past it.
-    local s = p.badge:GetWidth()
-    T.near(p.badge.ring:GetWidth() * NP.Minion.RING_OUTER, s, 0.01, "the ring's outer edge is the badge's edge")
-    T.truthy(p.badge.icon:GetWidth() < s, "the portrait sits inside the ring")
-    local enemy = added("nameplate1")
-    T.falsy(enemy.badge:IsShown(), "a mob keeps its bar")
-    T.truthy(enemy.hp:IsShown())
-    -- Targeted: the accent glow eases in.
-    stub.units.target = stub.units.nameplate3
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    local d = DaylightUI.Motion.Driver()
-    for _ = 1, 30 do if d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 1 / 60) end end
-    T.truthy(p.badge.glow:GetAlpha() > 0.5, "glows as your target")
-    stub.units.target = nil
-    -- Switched off: the bar again, and the game's switch off too.
-    DaylightUI:Set("Nameplates", "minions", false)
-    stub.RunTimers()
-    T.falsy(p.badge:IsShown())
-    T.truthy(p.hp:IsShown(), "a bar again")
-    T.eq(cvars.nameplateShowEnemyMinions, "0")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: a friendly totem is a badge instead of its name, a friendly pet keeps its name", function()
-    login(function()
-        stub.spells = { [5394] = { name = "Healing Stream Totem" } }
-    end)
-    stub.units.nameplate3 = { name = "Healing Stream Totem III", minion = true, reaction = 5, health = 5, maxHealth = 5 }
-    stub.units.nameplate4 = { name = "Wolf", minion = true, reaction = 5, health = 50, maxHealth = 50 }
-    local NP = stub.nameplates
-    local p = added("nameplate3")
-    T.truthy(p.friendly, "friendly")
-    T.truthy(p.badge:IsShown(), "a badge")
-    T.falsy(p.name:IsShown(), "no long name")
-    T.rgb(p.badge.ring.__vertex, NP.Minion.COLORS.water, "ringed in its element's color")
-    local pet = added("nameplate4")
-    T.falsy(pet.badge:IsShown(), "a pet isn't a totem")
-    T.truthy(pet.name:IsShown(), "it keeps its name")
-    DaylightUI:Set("Nameplates", "friendly.totems", false)
-    stub.RunTimers()
-    T.falsy(p.badge:IsShown(), "switched off")
-    T.truthy(p.name:IsShown(), "the name again")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: a totem put down for the first time gets its picture once the game has it", function()
-    login(function() stub.spells = { [5394] = { name = "Healing Stream Totem" } } end)
-    stub.units.nameplate3 = { name = "Healing Stream Totem", minion = true, reaction = 5, health = 5, maxHealth = 5 }
-    -- A model the client hasn't loaded yet draws no portrait; it sends
-    -- UNIT_PORTRAIT_UPDATE (or UNIT_MODEL_CHANGED) once it has.
-    local real = _G.SetPortraitTexture
-    _G.SetPortraitTexture = function() end
-    local p = added("nameplate3")
-    T.truthy(p.badge:IsShown(), "a badge")
-    T.eq(p.badge.icon.__portraitUnit, nil, "no picture yet")
-    _G.SetPortraitTexture = real
-    stub.FireEvent("UNIT_PORTRAIT_UPDATE", "nameplate3")
-    T.eq(p.badge.icon.__portraitUnit, "nameplate3", "the picture once the game has it")
-    p.badge.icon.__portraitUnit = nil
-    stub.FireEvent("UNIT_MODEL_CHANGED", "nameplate3")
-    T.eq(p.badge.icon.__portraitUnit, "nameplate3", "and when its model changes")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: friendly plates off in instances hands the player's own switches back on the way out", function()
-    local cvars = { nameplateShowFriendlyPlayers = "1", nameplateShowFriendlyNpcs = "0" }
-    login(function()
-        _G.SetCVar = function(k, v) cvars[k] = v end
-        _G.GetCVar = function(k) return cvars[k] end
-    end)
-    local root = DaylightUI.DB.Root()
-    T.eq(cvars.nameplateShowFriendlyPlayers, "1", "off by default: left alone")
-    DaylightUI:Set("Nameplates", "friendly.hideInInstance", true)
-    stub.RunTimers()
-    T.eq(cvars.nameplateShowFriendlyPlayers, "1", "the open world: left alone")
-    T.eq(root.friendlyPlatesWas, nil)
-    stub.instance = "party"; _G.IsInInstance = function() return stub.instance ~= nil end
-    stub.FireEvent("PLAYER_ENTERING_WORLD")
-    stub.RunTimers()
-    T.eq(cvars.nameplateShowFriendlyPlayers, "0", "a dungeon: friendly players off")
-    T.eq(cvars.nameplateShowFriendlyNpcs, "0")
-    T.eq(root.friendlyPlatesWas.nameplateShowFriendlyPlayers, "1", "kept to hand back (saved: logging out inside)")
-    -- Turned on again by the player inside, the kept value stays the first one.
-    stub.FireEvent("ZONE_CHANGED_NEW_AREA")
-    stub.RunTimers()
-    T.eq(root.friendlyPlatesWas.nameplateShowFriendlyPlayers, "1")
-    stub.instance = nil
-    stub.FireEvent("PLAYER_ENTERING_WORLD")
-    stub.RunTimers()
-    T.eq(cvars.nameplateShowFriendlyPlayers, "1", "out: the player's own back")
-    T.eq(cvars.nameplateShowFriendlyNpcs, "0", "their NPC plates were off: still off")
-    T.eq(root.friendlyPlatesWas, nil)
-    -- Switched off while inside: back at once.
-    stub.instance = "raid"
-    stub.FireEvent("PLAYER_ENTERING_WORLD")
-    stub.RunTimers()
-    T.eq(cvars.nameplateShowFriendlyPlayers, "0")
-    DaylightUI:Set("Nameplates", "friendly.hideInInstance", false)
-    stub.RunTimers()
-    T.eq(cvars.nameplateShowFriendlyPlayers, "1", "the setting off: back")
-    stub.instance = nil
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: a reused plate for the next totem shows its badge again (and the slim bar its portrait)", function()
-    login(function() stub.spells = { [3599] = { name = "Searing Totem" } } end)
-    stub.units.nameplate3 = { name = "Searing Totem", minion = true, hostile = true, reaction = 2, health = 5, maxHealth = 5 }
-    local p = added("nameplate3")
-    T.truthy(p.badge:IsShown())
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate3")
-    local again = added("nameplate3")
-    T.eq(again, p, "the same plate, reused")
-    T.truthy(again.badge:IsShown(), "the badge again, not an empty plate")
-    DaylightUI:Set("Nameplates", "minionStyle", "bar")
-    stub.RunTimers()
-    T.truthy(p.badge.mini:IsShown())
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate3")
-    added("nameplate3")
-    T.truthy(p.badge.mini:IsShown(), "the slim bar's portrait again")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: in a battleground a minion's name is hidden: still a badge, in the enemy color", function()
-    login(function() stub.spells = { [3599] = { name = "Searing Totem" } } end)
-    stub.units.nameplate3 = { name = stub.Secret("Searing Totem"), minion = true, hostile = true, reaction = 2, health = 5, maxHealth = 5 }
-    local p = added("nameplate3")
-    T.truthy(p.badge:IsShown(), "a badge all the same")
-    local r = p.badge.ring.__vertex[1]
-    T.truthy(r > p.badge.ring.__vertex[3], "the enemy red, not an element")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: the slim bar look: a short bar in the totem's color, its portrait beside it, the name above", function()
-    login(function() stub.spells = { [5394] = { name = "Healing Stream Totem" } } end)
-    DaylightUI:Set("Nameplates", "minionStyle", "bar")
-    stub.RunTimers()
-    stub.units.nameplate3 = { name = "Healing Stream Totem", minion = true, hostile = true, reaction = 2, health = 5, maxHealth = 5 }
-    local NP = stub.nameplates
-    local p = added("nameplate3")
-    local enemy = added("nameplate1")
-    T.falsy(p.badge:IsShown(), "no badge")
-    T.truthy(p.hp:IsShown(), "a bar")
-    T.truthy(p.name:IsShown(), "and its name")
-    T.falsy(p.level:IsShown(), "no level")
-    T.truthy(p.hp:GetWidth() < enemy.hp:GetWidth(), "shorter than a mob's")
-    T.truthy(p.badge.mini:IsShown(), "its portrait beside it")
-    T.eq(p.badge.mini.__portraitUnit, "nameplate3")
-    local grad = p.health:GetStatusBarTexture().__gradient
-    T.truthy(grad, "a gradient fill")
-    local hi = grad[3]
-    T.truthy(hi.b > hi.r, "in the water color")
-    -- Back to the badge: the bar goes, the portrait beside it too.
-    DaylightUI:Set("Nameplates", "minionStyle", "badge")
-    stub.RunTimers()
-    T.truthy(p.badge:IsShown())
-    T.falsy(p.badge.mini:IsShown())
-    T.falsy(p.hp:IsShown())
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: Fade other plates dims every plate but your target and a casting one", function()
-    login()
-    stub.units.nameplate3 = { name = "Wolf", hostile = true, reaction = 2 }
-    local a, b, c = added("nameplate1"), added("nameplate2"), added("nameplate3")
-    stub.units.target = stub.units.nameplate1
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    T.eq(c:GetAlpha(), 1, "off by default: nothing fades")
-    DaylightUI:Set("Nameplates", "dimOthers", true)
-    DaylightUI:Set("Nameplates", "dimAlpha", 0.4)
-    stub.RunTimers()
-    -- Eased down, not a jump.
-    local d = DaylightUI.Motion.Driver()
-    stub.RunOnUpdate(d, 0.05)
-    local mid = c:GetAlpha()
-    T.truthy(mid < 1 and mid > 0.4, "on its way down")
-    for _ = 1, 30 do if d:GetScript("OnUpdate") then stub.RunOnUpdate(d, 1 / 60) end end
-    T.eq(a:GetAlpha(), 1, "your target stays full")
-    T.near(b:GetAlpha(), 0.4, 1e-6, "a friendly plate fades")
-    T.near(c:GetAlpha(), 0.4, 1e-6, "another enemy fades")
-    -- A cast brings it back to full; its end fades it again.
-    DaylightUI.DB.General().motion = false
-    stub.units.nameplate3.cast = { name = "Howl", texture = 1, notInterruptible = false, duration = stub.Duration(2) }
-    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate3")
-    T.eq(c:GetAlpha(), 1, "casting: full")
-    stub.units.nameplate3.cast = nil
-    stub.FireEvent("UNIT_SPELLCAST_STOP", "nameplate3")
-    T.near(c:GetAlpha(), 0.4, 1e-6, "cast over: faded again")
-    -- A plate put up while you have a target starts faded.
-    stub.units.nameplate4 = { name = "Boar", hostile = true, reaction = 2 }
-    T.near(added("nameplate4"):GetAlpha(), 0.4, 1e-6, "a new plate starts faded")
-    -- No target: every plate full.
-    stub.units.target = nil
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    T.eq(b:GetAlpha(), 1); T.eq(c:GetAlpha(), 1)
-    -- A plate going away is handed on full.
-    stub.units.target = stub.units.nameplate1
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate3")
-    T.eq(c:GetAlpha(), 1, "reset for its next unit")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: Fade out of range enemies by your class's attacks", function()
-    login()
-    DaylightUI.DB.General().motion = false
-    stub.units.player.class = "MAGE"
-    stub.knownSpells[133] = true -- Fireball
-    stub.FireEvent("SPELLS_CHANGED")
-    stub.units.nameplate3 = { name = "Wolf", hostile = true, reaction = 2, spellRange = false }
-    local a, b, c = added("nameplate1"), added("nameplate2"), added("nameplate3")
-    stub.RunTickers()
-    T.eq(c:GetAlpha(), 1, "off by default: nothing fades")
-    DaylightUI:Set("Nameplates", "rangeFade", true)
-    DaylightUI:Set("Nameplates", "rangeAlpha", 0.3)
-    stub.RunTimers()
-    stub.RunTickers()
-    T.near(c:GetAlpha(), 0.3, 1e-6, "Fireball can't reach it: faded")
-    T.eq(b:GetAlpha(), 1, "a friendly plate never fades")
-    -- Walks into range.
-    stub.units.nameplate3.spellRange = true
-    stub.RunTickers()
-    T.eq(c:GetAlpha(), 1, "in reach: full")
-    stub.units.nameplate3.spellRange = false
-    stub.RunTickers()
-    -- Your target and a casting plate stay full.
-    stub.units.target = stub.units.nameplate3
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    T.eq(c:GetAlpha(), 1, "your target stays full")
-    stub.units.target = nil
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    T.near(c:GetAlpha(), 0.3, 1e-6)
-    stub.units.nameplate3.cast = { name = "Howl", texture = 1, notInterruptible = false, duration = stub.Duration(2) }
-    stub.FireEvent("UNIT_SPELLCAST_START", "nameplate3")
-    T.eq(c:GetAlpha(), 1, "casting: full")
-    stub.units.nameplate3.cast = nil
-    stub.FireEvent("UNIT_SPELLCAST_STOP", "nameplate3")
-    T.near(c:GetAlpha(), 0.3, 1e-6, "cast over: faded again")
-    -- Nothing known that can tell: no fade.
-    stub.knownSpells[133] = nil
-    stub.RunTickers()
-    T.eq(c:GetAlpha(), 1, "no attack known: full")
-    -- A hunter: Auto Shot says no up close, Wing Clip reaches. Raptor Strike
-    -- goes off on the next swing and says yes at any distance, so it can't tell.
-    stub.knownSpells[75], stub.knownSpells[2973], stub.knownSpells[2974] = true, true, true
-    stub.units.player.class = "HUNTER"
-    stub.FireEvent("SPELLS_CHANGED")
-    stub.units.nameplate3.spellRange = { [75] = false, [2974] = true }
-    stub.RunTickers()
-    T.eq(c:GetAlpha(), 1, "melee reach counts")
-    stub.units.nameplate3.spellRange = { [75] = false, [2974] = false }
-    stub.RunTickers()
-    T.near(c:GetAlpha(), 0.3, 1e-6, "neither reaches: faded, whatever Raptor Strike says")
-    stub.knownSpells[75], stub.knownSpells[2973], stub.knownSpells[2974] = nil, nil, nil
-    -- A warrior with Heroic Strike and Rend, far away: Rend says no.
-    stub.knownSpells[78], stub.knownSpells[772] = true, true
-    stub.units.player.class = "WARRIOR"
-    stub.FireEvent("SPELLS_CHANGED")
-    stub.units.nameplate3.spellRange = { [772] = false }
-    stub.RunTickers()
-    T.near(c:GetAlpha(), 0.3, 1e-6, "warrior out of reach: faded, whatever Heroic Strike says")
-    stub.units.nameplate3.spellRange = { [772] = true }
-    stub.RunTickers()
-    T.eq(c:GetAlpha(), 1, "Rend reaches: full")
-    stub.knownSpells[78], stub.knownSpells[772] = nil, nil
-    -- Off again: every plate back to full, and a removed plate leaves full.
-    DaylightUI:Set("Nameplates", "rangeFade", false)
-    stub.RunTimers()
-    T.eq(c:GetAlpha(), 1, "off: full")
-    DaylightUI:Set("Nameplates", "rangeFade", true)
-    stub.RunTimers()
-    stub.RunTickers()
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate3")
-    T.eq(c:GetAlpha(), 1, "reset for its next unit")
-    T.eq(a:GetAlpha(), 1)
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
--- As in the client, the curve is evaluated inside the game and the answer
--- comes back secret. Runs fn(alpha) with that in place.
-local function withExecuteCurves(fn)
-    local saved = { curves = _G.C_CurveUtil, pct = _G.UnitHealthPercent }
-    _G.C_CurveUtil = { CreateCurve = function()
-        local c = { pts = {} }
-        function c:AddPoint(x, y) self.pts[#self.pts + 1] = { x, y } end
-        function c:Eval(x)
-            for i = 2, #self.pts do
-                local a, b = self.pts[i - 1], self.pts[i]
-                if x <= b[1] then return a[2] + (b[2] - a[2]) * (x - a[1]) / (b[1] - a[1]) end
-            end
-            return self.pts[#self.pts][2]
-        end
-        return c
-    end }
-    _G.UnitHealthPercent = function(u, predicted, curve)
-        if type(curve) ~= "table" or not curve.Eval then return saved.pct(u, predicted, curve) end
-        local x = stub.units[u]
-        return stub.Secret(curve:Eval(stub.Plain(x.health) / stub.Plain(x.maxHealth)))
-    end
-    local function alpha(t)
-        local a = t:GetAlpha()
-        if type(a) == "table" then return stub.Plain(a) end
-        return a
-    end
-    local ok, err = pcall(fn, alpha)
-    _G.C_CurveUtil, _G.UnitHealthPercent = saved.curves, saved.pct
-    if not ok then error(err, 0) end
-end
-
-T.test("nameplates: the execute range lights up once an enemy is in it (health secret)", function()
-    withExecuteCurves(function(alpha)
-        login()
-        local p = added("nameplate1")
-        T.eq(DaylightUI:Get("Nameplates", "execute"), "off", "off by default")
-        T.falsy(p.exec:IsShown(), "off: nothing")
-        DaylightUI:Set("Nameplates", "execute", "auto")
-        stub.RunTimers()
-        T.falsy(p.exec:IsShown(), "Your class: a priest has no execute, nothing")
-        DaylightUI:Set("Nameplates", "execute", "on")
-        stub.RunTimers()
-        T.truthy(p.exec:IsShown(), "Always: shown")
-        T.near(p.exec.band:GetWidth(), p.health:GetWidth() * 0.2, 1, "the band reaches 20% of the bar")
-        T.eq(alpha(p.exec.lit), 0, "at 60%: not lit")
-        stub.units.nameplate1.health = stub.Secret(15)
-        stub.FireEvent("UNIT_HEALTH", "nameplate1")
-        T.eq(alpha(p.exec.lit), 1, "at 15%: lit")
-        DaylightUI:Set("Nameplates", "executePct", 0.1)
-        stub.RunTimers()
-        T.eq(alpha(p.exec.lit), 0, "the range set to 10%: 15% is out of it")
-        T.falsy(added("nameplate2").exec:IsShown(), "never on a friendly plate")
-        DaylightUI:Set("Nameplates", "execute", "off")
-        stub.RunTimers()
-        T.falsy(p.exec:IsShown(), "Off: gone")
-        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-    end)
-end)
-
-T.test("nameplates: the execute range's styles, color, texture and line", function()
-    withExecuteCurves(function(alpha)
-        local ns = login(function() stub.units.player.class = "WARRIOR" end)
-        local p = added("nameplate1")
-        local e = p.exec
-        local function set(k, v) DaylightUI:Set("Nameplates", k, v); stub.RunTimers() end
-        set("execute", "auto")
-        T.truthy(e.band:IsShown() and e.line:IsShown(), "Band (default): the faint band and the line")
-        T.eq(e.hotTex, e.lit, "the band is what lights")
-        T.falsy(e.pulse:IsPlaying(), "still")
-
-        set("executeStyle", "line")
-        T.falsy(e.band:IsShown(), "Line only: no band")
-        T.falsy(e.lit:IsShown(), "...nothing lights")
-        T.truthy(e.line:IsShown(), "...the line stays")
-
-        set("executeStyle", "bar")
-        T.truthy(e.fill and e.fill:IsShown(), "Whole bar: a light over the fill")
-        T.falsy(e.lit:IsShown(), "...not the band")
-        T.eq(alpha(e.fill), 0, "at 60%: not lit")
-        stub.units.nameplate1.health = stub.Secret(15)
-        stub.FireEvent("UNIT_HEALTH", "nameplate1")
-        T.eq(alpha(e.fill), 1, "at 15%: the whole bar lights")
-
-        set("executeStyle", "pulse")
-        T.falsy(e.fill:IsShown(), "back to a band: the fill's light goes")
-        T.eq(alpha(e.lit), 1, "the band lights at once")
-        T.truthy(e.pulse:IsPlaying(), "Band, breathing: it pulses")
-        set("executeStyle", "band")
-        T.falsy(e.pulse:IsPlaying(), "Band: still again")
-
-        set("executeAccent", false)
-        set("executeColor", { 0.1, 0.8, 0.2 })
-        local r, g = e.line:GetVertexColor()
-        T.near(r, 0.1, 0.01, "accent off: the player's own color")
-        T.near(g, 0.8, 0.01)
-
-        set("executeStrength", 0.9)
-        T.near(select(4, e.lit:GetVertexColor()), 0.9, 0.01, "brightness: how strongly it lights")
-        set("executeTexture", "bar")
-        T.eq(e.lit:GetTexture(), DaylightUI.Style.BarFile("fill"), "Bar texture: the shared bar texture")
-        set("executeTexture", "fade")
-        T.eq(e.lit:GetTexture(), ns.Plate.LINE, "Fade in: a plain fill, faded")
-
-        set("executeLineSize", 0)
-        T.falsy(e.line:IsShown(), "line 0: no line")
-        set("executeRest", false)
-        T.falsy(e.band:IsShown(), "no faint band")
-        T.truthy(e.lit:IsShown(), "...the lit band still there")
-        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-    end)
-end)
-
-T.test("nameplates: the execute range is off by default, a warrior too; Your class shows it", function()
-    login(function() stub.units.player.class = "WARRIOR" end)
-    local p = added("nameplate1")
-    T.falsy(p.exec:IsShown(), "off by default")
-    DaylightUI:Set("Nameplates", "execute", "auto")
-    stub.RunTimers()
-    T.truthy(p.exec:IsShown(), "Your class: a warrior has Execute")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
--- ---------------------------------------------------------------------
--- The quest mark in the addon's objective symbols (the Quests module names
--- the kind through DaylightUI.QuestKindForUnit)
--- ---------------------------------------------------------------------
-
-local WOLF = { lines = { { type = 17, leftText = "Wolves at the Door" }, { type = 8, leftText = "Gray Wolf slain: 3/8" } } }
-
-local function questUnit(kindFn, guid, plain)
-    login(function()
-        stub.tooltips = { nameplate1 = { lines = { WOLF.lines[1], { type = 8, leftText = WOLF.lines[2].leftText } } } }
-        stub.units.nameplate1 = stub.units.nameplate1 or {}
-        stub.units.nameplate1.guid = guid or "Creature-0-1-2-3-7-0"
-    end)
-    DaylightUI.QuestKindForUnit = kindFn
-    -- The symbols are off by default because the plain ! reads better on a plate.
-    if not plain then DaylightUI:Set("Nameplates", "questIcon", true) end
-    stub.RunTimers()
-    local p = added("nameplate1")
-    return p
-end
-
-T.test("plate icon: a reused plate shows no quest symbol of its last mob, not even for a frame", function()
-    local p = questUnit(function() return "kill", 1, 1, 1 end)
-    T.truthy(p.questArt:IsShown())
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
-    DaylightUI.QuestKindForUnit, stub.tooltips = nil, nil
-    stub.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate1")
-    T.eq(stub.nameplates.Manager.byUnit.nameplate1, p, "the same plate")
-    T.falsy(p.questArt:IsShown(), "no symbol from before")
-    T.falsy(p.quest:IsShown())
-end)
-
-T.test("plate icon: by default the plain !", function()
-    local p = questUnit(function() return "kill", 1, 1, 1 end, nil, true)
-    T.truthy(p.quest:IsShown())
-    T.eq(p.quest:GetText(), "!")
-    T.falsy(p.questArt:IsShown())
-    DaylightUI.QuestKindForUnit, stub.tooltips = nil, nil
-end)
-
-T.test("plate icon: a needed mob shows the sword", function()
-    local asked
-    local p = questUnit(function(guid) asked = guid; return "kill", 0.9, 0.2, 0.1 end)
-    T.eq(asked, "Creature-0-1-2-3-7-0")
-    T.truthy(p.quest:IsShown())
-    T.truthy(p.questArt:IsShown(), "our symbol")
-    T.eq(p.questArt.icon.__texture, DaylightUI.MEDIA .. "objective-kill.png")
-    T.eq(p.questArt.icon.__vertex[1], 0.9, "in the quest's color")
-    T.truthy(p.quest:GetText():find("objective-kill-edge", 1, true), "its dark edge holds the mark's place")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-    DaylightUI.QuestKindForUnit, stub.tooltips = nil, nil
-end)
-
-T.test("plate icon: a secret GUID draws nothing", function()
-    local called = false
-    local p = questUnit(function() called = true; return "kill", 1, 1, 1 end, stub.Secret("Creature-0-1-2-3-7-0"))
-    T.falsy(called, "a secret GUID never asked")
-    T.falsy(p.questArt:IsShown())
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-    DaylightUI.QuestKindForUnit, stub.tooltips = nil, nil
-end)
-
-T.test("plate icon: Quests off draws nothing", function()
-    local p = questUnit(nil)
-    T.truthy(p.quest:IsShown(), "the game's quest line still marks it")
-    T.eq(p.quest:GetText(), "!")
-    T.falsy(p.questArt:IsShown())
-    stub.tooltips = nil
-end)
-
-T.test("plate icon: done objective clears", function()
-    local p = questUnit(function() return "loot", 1, 1, 1 end)
-    T.truthy(p.questArt:IsShown())
-    stub.tooltips.nameplate1.lines[2].leftText = "Gray Wolf slain: 8/8"
-    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
-    T.falsy(p.quest:IsShown()); T.falsy(p.questArt:IsShown())
-    DaylightUI.QuestKindForUnit, stub.tooltips = nil, nil
-end)
-
-T.test("nameplates: an elite's dragon wraps the bar's end, sized by the bar's height; rares silver; + stays", function()
-    local NP = login(function()
-        _G.UnitLevel = function() return 20 end
-        -- An earlier test leaves its own classification answer behind.
-        _G.UnitClassification = function(u) local x = stub.units[u]; return x and x.classification or "normal" end
-    end)
-    stub.units.nameplate1.classification = "elite"
-    local p = added("nameplate1")
-    local D = NP.Plate.DRAGON
-    T.truthy(p.dragon:IsShown(), "an enemy elite")
-    T.eq(p.dragon.__texture, D.file)
-    T.rgb(p.dragon.__vertex, NP.Plate.DRAGON_COLORS.gold, "gold")
-    local h = p.hp:GetHeight()
-    T.near(p.dragon:GetWidth(), D.w * h, 0.01, "as wide as its share of the bar's height")
-    T.near(p.dragon:GetHeight(), D.h * h, 0.01, "never stretched: both sides from the height")
-    local point, rel, relPoint, x, y = p.dragon:GetPoint(1)
-    T.eq(point, "TOPLEFT"); T.eq(rel, p.hp); T.eq(relPoint, "TOPRIGHT")
-    T.near(x, -D.endX * h, 0.01); T.near(y, D.topY * h, 0.01, "pinned to the bar's top-right corner")
-    T.eq(p.level.__text, "20+", "the level keeps its +")
-    -- A taller bar: a bigger dragon, the same shape.
-    DaylightUI:Set("Nameplates", "height", 24)
-    stub.RunTimers()
-    T.near(p.dragon:GetHeight(), D.h * p.hp:GetHeight(), 0.01)
-    T.near(p.dragon:GetWidth() / p.dragon:GetHeight(), D.w / D.h, 0.001, "same proportions")
-    -- A rare: silver; a plain mob: none.
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
-    stub.units.nameplate1.classification = "rare"
-    p = added("nameplate1")
-    T.rgb(p.dragon.__vertex, NP.Plate.DRAGON_COLORS.silver, "silver")
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
-    stub.units.nameplate1.classification = "normal"
-    p = added("nameplate1")
-    T.falsy(p.dragon:IsShown(), "a plain mob: no dragon")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: the elite dragon has an off switch, and no friendly or name-only plate gets one", function()
-    local NP = login(function()
-        _G.UnitLevel = function() return 20 end
-        -- An earlier test leaves its own classification answer behind.
-        _G.UnitClassification = function(u) local x = stub.units[u]; return x and x.classification or "normal" end
-    end)
-    stub.units.nameplate1.classification = "elite"
-    local p = added("nameplate1")
-    T.truthy(p.dragon:IsShown())
-    DaylightUI:Set("Nameplates", "eliteDragon", false)
-    stub.RunTimers()
-    T.falsy(p.dragon:IsShown(), "switched off")
-    T.eq(p.level.__text, "20+", "the + stays")
-    DaylightUI:Set("Nameplates", "eliteDragon", true)
-    stub.RunTimers()
-    T.truthy(p.dragon:IsShown(), "back on")
-    stub.units.nameplate2.classification = "elite"
-    local f = added("nameplate2")
-    T.falsy(f.dragon:IsShown(), "a friendly plate: none")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
--- Friend or foe isn't fixed for a plate's whole life. The game's own plate
--- re-asks on UNIT_FACTION (OnUnitFactionChanged), and you can't attack
--- anything while dead, so everything that comes into view on the run back
--- answers "can't attack".
-local function deadWorld(login_)
-    local dead = true
-    login_()
-    local attack = _G.UnitCanAttack
-    _G.UnitIsDeadOrGhost = function() return dead end
-    _G.UnitIsFriend = function(_, u) local x = stub.units[u]; return x ~= nil and x.hostile ~= true end
-    _G.UnitCanAttack = function(a, u) if dead then return false end return attack(a, u) end
-    return function(now) dead = now end, function()
-        _G.UnitIsDeadOrGhost, _G.UnitIsFriend, _G.UnitCanAttack = nil, nil, attack
-    end
-end
-
-T.test("nameplates: a mob seen while you're dead keeps its bar, alive or ghost", function()
-    local _, undo = deadWorld(login)
-    local p = added("nameplate1")
-    T.truthy(p.hp:IsShown(), "still an enemy: the bar stays")
-    T.falsy(p.friendly, "not friendly")
-    local f = added("nameplate2")
-    T.falsy(f.hp:IsShown(), "a friend is still just a name")
-    undo()
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: a plate put up as friendly becomes an enemy when the game says so", function()
-    local NP = login()
-    stub.units.nameplate3 = { name = "Turned Guard", reaction = 4, health = 50, maxHealth = 100 }
-    local p = added("nameplate3")
-    T.falsy(p.hp:IsShown(), "name only at first")
-    stub.units.nameplate3.hostile = true
-    stub.units.nameplate3.reaction = 2
-    NP.Plate.OnEvent(p, "UNIT_FACTION", "nameplate3")
-    stub.RunTimers()
-    T.truthy(p.hp:IsShown(), "a bar now")
-    T.falsy(p.friendly)
-    stub.units.nameplate3.hostile = false
-    NP.Plate.OnEvent(p, "UNIT_FLAGS", "nameplate3")
-    stub.RunTimers()
-    T.falsy(p.hp:IsShown(), "and back to a name when it calms down")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
--- A mob you killed and can loot keeps its game plate (the engine leaves it
--- for the loot sparkle and interact icon). The game shows only its widgets
--- there, so the addon's plate goes too, whether the plate stays on the
--- corpse or the engine hands it over again. Plates used to stay on corpses.
-T.test("nameplates: a lootable corpse shows no plate of ours, only the game's loot icon", function()
-    local NP = login()
-    local p = added("nameplate1")
-    T.truthy(p:IsShown(), "alive: ours")
-    local mob = stub.units.nameplate1
-    mob.dead, mob.hostile, mob.health, mob.widgetsOnly = true, false, 0, true
-    NP.Plate.OnEvent(p, "UNIT_HEALTH", "nameplate1")
-    NP.Plate.OnEvent(p, "UNIT_FLAGS", "nameplate1")
-    stub.RunTimers()
-    T.falsy(p:IsShown(), "dead and lootable: ours gone at once")
-    -- handed over again as a corpse
-    local again = added("nameplate1")
-    T.truthy(again == nil or not again:IsShown(), "re-added as a corpse: still nothing of ours")
-    -- a corpse the engine doesn't mark widgets-only is still a corpse
-    stub.units.nameplate4 = { name = "Dead Boar", reaction = 2, health = 0, maxHealth = 100, dead = true }
-    local d = added("nameplate4")
-    T.truthy(d == nil or not d:IsShown(), "a dead mob: no plate of ours")
-    -- a dead player keeps theirs (the game shows it)
-    stub.units.nameplate5 = { name = "Fallen Friend", isPlayer = true, class = "MAGE", reaction = 5, health = 0, maxHealth = 100, dead = true }
-    local f = added("nameplate5")
-    T.truthy(f and f:IsShown(), "a dead player: still shown")
-    -- nothing lost from the pool
-    local up = 0
-    for _ in pairs(NP.Manager.byUnit) do up = up + 1 end
-    T.eq(NP.Manager.Spares() + up, NP.Manager.PREPARE, "nothing leaked")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
--- The game also gives a plate to the unit you face (the soft interact or soft
--- friend target: the interact key, a controller), even with
--- that kind of plate switched off in its options (Blizzard_NamePlates only reads
--- the show switches through the engine). Players with friendly plates off saw
--- vendors and unflagged players of the other faction blink up as friendly
--- Daylight UI plates while turning the camera.
-T.test("nameplates: a friendly unit you only face gets no plate while friendly plates are off", function()
-    local cvars = { nameplateShowFriendlyPlayers = "0", nameplateShowFriendlyNpcs = "0" }
-    local NP = login(function()
-        _G.SetCVar = function(k, v) cvars[k] = v end
-        _G.GetCVar = function(k) return cvars[k] end
-    end)
-    local vendor = { name = "Felicia Doa", reaction = 5, health = 100, maxHealth = 100 }
-    stub.units.nameplate3 = vendor
-    stub.units.softinteract = vendor
-    local p = added("nameplate3")
-    T.truthy(p == nil or not p:IsShown(), "the interact target with friendly NPC plates off: nothing of ours")
-    -- an unflagged player of the other faction, picked as the soft friend
-    local other = { name = "Mknor Naw", isPlayer = true, class = "SHAMAN", reaction = 4, health = 100, maxHealth = 100 }
-    stub.units.nameplate4 = other
-    stub.units.softinteract, stub.units.softfriend = nil, other
-    stub.FireEvent("PLAYER_SOFT_INTERACT_CHANGED")
-    local o = added("nameplate4")
-    T.truthy(o == nil or not o:IsShown(), "a soft friend with friendly player plates off: nothing of ours")
-    T.falsy(p:IsShown(), "turned away before the game takes the plate back: no blink")
-    -- friendly NPC plates switched on: the vendor's plate is a real one now
-    cvars.nameplateShowFriendlyNpcs = "1"
-    stub.units.softinteract = vendor
-    stub.FireEvent("CVAR_UPDATE", "nameplateShowFriendlyNpcs", "1")
-    stub.RunTimers()
-    T.truthy(p:IsShown(), "friendly NPC plates on: shown")
-    -- an enemy you face keeps its plate (the enemy switch is the player's own)
-    stub.units.nameplate5 = { name = "Boar", reaction = 2, hostile = true, health = 100, maxHealth = 100 }
-    stub.units.softinteract = stub.units.nameplate5
-    T.truthy(added("nameplate5"):IsShown(), "an enemy: shown")
-    stub.units.softinteract, stub.units.softfriend = nil, nil
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: coming back to life re-asks every plate, also a moment later", function()
-    login()
-    stub.units.nameplate3 = { name = "Turned Guard", reaction = 4, health = 50, maxHealth = 100 }
-    local p = added("nameplate3")
-    T.falsy(p.hp:IsShown(), "name only at first")
-    stub.units.nameplate3.hostile = true
-    stub.FireEvent("PLAYER_UNGHOST")
-    stub.RunTimers()
-    T.truthy(p.hp:IsShown(), "bar back on the event")
-    stub.units.nameplate3.hostile = false
-    stub.FireEvent("PLAYER_ENTERING_WORLD")
-    stub.RunTimers()
-    T.falsy(p.hp:IsShown(), "a loading screen re-asks too")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
--- A layer or phase change swaps every unit around you with no loading screen.
--- What the game sends then isn't in its Lua source (the engine does it), so
--- a plate must survive a swap whatever arrives. No plate may stay on a unit
--- that's gone, or on a game plate that moved on to another unit. Every plate
--- is either on a unit or with the spares.
-local function noneLost(NP)
-    local up = 0
-    for _ in pairs(NP.Manager.byUnit) do up = up + 1 end
-    T.eq(NP.Manager.Spares() + up, NP.Manager.PREPARE, "nothing leaked")
-end
-
-T.test("nameplates: a game plate handed to a new unit with no removal takes the old plate of ours off it", function()
-    local NP = login()
-    local old = added("nameplate1")
-    local np = old.nameplate
-    stub.units.nameplate3, stub.units.nameplate1 = stub.units.nameplate1, nil
-    local get = C_NamePlate.GetNamePlateForUnit
-    C_NamePlate.GetNamePlateForUnit = function(u) if u == "nameplate3" then return np end return get(u) end
-    local new = added("nameplate3")
-    C_NamePlate.GetNamePlateForUnit = get
-    T.falsy(NP.Manager.byUnit.nameplate1, "the gone unit is forgotten")
-    T.eq(new.nameplate, np, "ours is on the game's plate")
-    noneLost(NP)
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: a swap the game never announced heals itself", function()
-    local NP = login()
-    added("nameplate1")
-    added("nameplate2")
-    -- nameplate1 gone without a word, nameplate4 here without a word
-    stub.units.nameplate1 = nil
-    stub.units.nameplate4 = { name = "New Wolf", hostile = true, reaction = 2, health = 50, maxHealth = 100 }
-    NP.Manager.Sync()
-    stub.RunTimers()
-    T.falsy(NP.Manager.byUnit.nameplate1, "gone")
-    T.truthy(NP.Manager.byUnit.nameplate2, "the plate that stayed is left alone")
-    T.truthy(NP.Manager.byUnit.nameplate4, "the new one is up")
-    noneLost(NP)
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: a plate left standing isn't rebuilt by the check", function()
-    local NP = login()
-    local p = added("nameplate1")
-    local installs, real = 0, NP.Plate.Install
-    NP.Plate.Install = function(...) installs = installs + 1; return real(...) end
-    NP.Manager.Sync()
-    NP.Plate.Install = real
-    T.eq(installs, 0, "nothing to do")
-    T.eq(NP.Manager.byUnit.nameplate1, p)
-end)
-
--- /dui platecheck: what a player sends in when a plate is missing.
-local function checkText(NP) return table.concat(NP.Manager.CheckLines(), "\n") end
-
-T.test("nameplates: /dui platecheck says when all is well", function()
-    local NP = login()
-    added("nameplate1")
-    local text = checkText(NP)
-    T.truthy(text:find("Game plates 2, ours 2", 1, true), text)
-    T.truthy(text:find("nameplate1: enemy", 1, true), text)
-    T.truthy(text:find("Nothing looks wrong", 1, true), text)
-end)
-
--- The game's copy of a few plate settings, left tainted by an addon's write until
--- /reload, is the lead for every plate vanishing: the check names it and who.
-T.test("nameplates: /dui platecheck says whether the game's plate settings copy is tainted", function()
-    local NP = login()
-    local reg = _G.CVarCallbackRegistry
-    _G.CVarCallbackRegistry = { cvarValueCache = { SoftTargetIconInteract = "1" } }
-    T.truthy(checkText(NP):find("Plate settings: clean", 1, true), checkText(NP))
-    stub.Mark(_G.CVarCallbackRegistry.cvarValueCache, "SoftTargetIconInteract", "Lueur")
-    local text = checkText(NP)
-    T.truthy(text:find("Plate settings tainted: SoftTargetIconInteract by Lueur", 1, true), text)
-    _G.CVarCallbackRegistry = reg
-end)
-
-T.test("nameplates: /dui platecheck names a plate of ours that is on but not showing", function()
-    local NP = login()
-    local p = added("nameplate1")
-    p:Hide()
-    local text = checkText(NP)
-    T.truthy(text:find("ours shown=false", 1, true), text)
-    T.truthy(text:find("LOOKS WRONG", 1, true), text)
-end)
-
-T.test("nameplates: /dui platecheck names a game plate we refused", function()
-    local NP = login()
-    local real = NP.Plate.Attach
-    NP.Plate.Attach = function() error("nope") end
-    stub.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate1")
-    NP.Plate.Attach = real
-    local text = checkText(NP)
-    T.truthy(text:find("Game plates 2, ours 1", 1, true), text)
-    T.truthy(text:find("no plate of ours, refused=true", 1, true), text)
-    T.truthy(text:find("LOOKS WRONG", 1, true), text)
-end)
-
-T.test("nameplates: /dui platecheck reads a see-through game plate and never a secret", function()
-    local NP = login()
-    local p = added("nameplate1")
-    p.nameplate:SetAlpha(0)
-    local text = checkText(NP)
-    T.truthy(text:find("game plate shown=true visible=true alpha=0.00", 1, true), text)
-    T.truthy(text:find("LOOKS WRONG", 1, true), text)
-    _G.UnitCanAttack = function() return stub.Secret(true) end
-    T.truthy(pcall(NP.Manager.CheckLines), "a secret answer doesn't stop it")
-end)
-
--- Where the game has put a plate can't be read, and that is the one thing a
--- vanished plate doesn't tell. A marker drawn on the screen itself, pinned to
--- the plate, shows it in a screenshot.
-T.test("nameplates: /dui platecheck marks on screen where the game has each plate", function()
-    login()
-    added("nameplate1")
-    local R = DaylightUI.PlateReport
-    local n = R.Mark()
-    T.eq(n, 2, "one for each game plate")
-    local m = R.marks[1]
-    local _, rel = m.dot:GetPoint(1)
-    T.eq(rel, plates[1], "pinned to the game's plate")
-    T.eq(R.markLayer:GetParent(), UIParent, "but drawn on the screen, not on the plate")
-    T.truthy(m.dot:IsShown(), "the dot is on")
-    local _, refused = R.Mark()
-    T.eq(refused, 0, "and nothing of it is something the game refuses on a plate")
-    T.eq(m.text.__text, "1", "numbered like the check's lines")
-    T.truthy(R.markLayer:IsShown())
-    T.truthy(R.marksOn)
-    stub.RunTimers()
-    T.falsy(R.marksOn, "gone again after a while")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
--- A plate listed by the check with no dot on screen says nothing by itself:
--- the check has to say that the game refused the marker, and why.
-T.test("nameplates: /dui platecheck says why when the game refuses a marker", function()
-    login()
-    added("nameplate1")
-    local R = DaylightUI.PlateReport
-    R.Mark()
-    R.marks[2].dot.SetPoint = function() error("no pin to a plate") end
-    local n, refused, why = R.Mark()
-    T.eq(n, 1, "the other plate keeps its dot")
-    T.truthy(R.marks[1].dot:IsShown())
-    T.falsy(R.marks[2].dot:IsShown(), "a refused dot isn't left on screen")
-    T.eq(refused, 1)
-    T.truthy(tostring(why):find("no pin to a plate", 1, true), tostring(why))
-    local said = R.MarkSaid(n, refused, why)
-    T.truthy(said:find("1 marker on screen", 1, true), said)
-    T.truthy(said:find("refused", 1, true), said)
-    T.truthy(said:find("no pin to a plate", 1, true), said)
-
-    R.marks[1].dot.SetPoint = function() error("no pin to a plate") end
-    n, refused, why = R.Mark()
-    T.eq(n, 0)
-    T.eq(refused, 2)
-    said = R.MarkSaid(n, refused, why)
-    T.falsy(said:find("no game nameplates", 1, true), "the plates are there: " .. said)
-    T.truthy(said:find("no pin to a plate", 1, true), said)
-    T.truthy(R.ReleaseSaid(n, refused, why):find("no pin to a plate", 1, true), "platefix says it too")
-    T.eq(R.MarkSaid(0, 0), "platecheck: no game nameplates to mark right now.")
-end)
-
-T.test("nameplates: /dui platecheck says what the game answers about the camera, and who is friendly", function()
-    local NP = login()
-    added("nameplate1")
-    _G.C_NamePlateManager = { IsNamePlateUnitBehindCamera = function(u) return u == "nameplate1" end }
-    local text = checkText(NP)
-    _G.C_NamePlateManager = nil
-    T.truthy(text:find("nameplate1: enemy", 1, true), text)
-    T.truthy(text:find("behindCamera=true", 1, true), text)
-    T.truthy(text:find("nameplate2: friendly, player=true", 1, true), text)
-    T.truthy(text:find("behindCamera=false", 1, true), text)
-    T.truthy(text:find("box=ours", 1, true), "whether the game plate has its stacking frame")
-end)
-
-T.test("nameplates: /dui plateprobe hands each plate it can reach its own stacking frame", function()
-    local NP = login()
-    local p = added("nameplate1")
-    local np = p.nameplate
-    T.eq(np.__stack, p.stack)
-    local done, failed = NP.Manager.Probe()
-    T.eq(np.__stack, np)
-    T.truthy(done >= 1)
-    T.eq(failed, 0)
-end)
-
-T.test("nameplates: Group names paints your party and raid on friendly plates in their own color, and follows the roster", function()
-    login()
-    local DUI = DaylightUI
-    local set = function(k, v) DUI:Set("Nameplates", k, v) end
-    local p = added("nameplate2")
-    local class = { DUI.Style.ClassTextColor("MAGE") }
-    T.rgb(p.name.__textColor, class, "off by default: class color")
-    stub.units.nameplate2.party = true
-    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
-    T.rgb(p.name.__textColor, class, "in the group, switch off: still class color")
-    set("friendly.partyName", true); stub.RunTimers()
-    T.rgb(p.name.__textColor, DUI:Get("Nameplates", "friendly.partyCustom"), "in the group: the group color")
-    set("friendly.partyCustom", { 0.2, 0.9, 0.3 }); stub.RunTimers()
-    T.rgb(p.name.__textColor, { 0.2, 0.9, 0.3 }, "the picked color")
-    set("friendly.nameColor", "classGradient"); stub.RunTimers()
-    T.eq(stub.Text(p.name), "Jaina", "no per-letter gradient over the group color")
-    set("friendly.nameColor", "class"); stub.RunTimers()
-    -- Left the group: back to class color on the roster event.
-    stub.units.nameplate2.party = nil
-    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
-    T.rgb(p.name.__textColor, class, "left the group: class color again")
-    -- A raid member counts too.
-    stub.units.nameplate2.raid = true
-    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
-    T.rgb(p.name.__textColor, { 0.2, 0.9, 0.3 }, "raid member: the group color")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: Group mark marks your group's friendly plates beside the name, which keeps its class color", function()
-    login()
-    local DUI = DaylightUI
-    local set = function(k, v) DUI:Set("Nameplates", k, v) end
-    local p = added("nameplate2")
-    local m = p.groupMarks
-    local class = { DUI.Style.ClassTextColor("MAGE") }
-    stub.units.nameplate2.party = true
-    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
-    T.falsy(m.before:IsShown() or m.after:IsShown(), "off by default")
-    set("friendly.partyMark", "before"); stub.RunTimers()
-    T.truthy(m.before:IsShown(), "a mark before the name")
-    T.falsy(m.after:IsShown())
-    T.rgb(p.name.__textColor, class, "the name keeps its class color")
-    T.rgb({ m.before:GetVertexColor() }, DUI:Get("Nameplates", "friendly.partyCustom"), "in the group color")
-    local _, rel = m.before:GetPoint(1)
-    T.eq(rel, p.nameEdge, "by the name's letters")
-    T.eq(stub.Text(p.nameEdge), stub.Text(p.name), "the unseen copy holds the name")
-    T.eq(p.nameEdge:GetAlpha(), 0, "and is never seen")
-    set("friendly.partyMark", "around"); stub.RunTimers()
-    T.truthy(m.before:IsShown() and m.after:IsShown(), "one each side")
-    -- A name that can't be measured (a secret one) keeps its marks: nothing reads its width.
-    local Plate = stub.nameplates.Plate
-    stub.units.nameplate2.name = stub.Secret("Jaina")
-    Plate.UpdateNameColor(p); stub.RunTimers()
-    T.truthy(m.before:IsShown() and m.after:IsShown(), "a secret name still gets its marks")
-    stub.units.nameplate2.name = "Jaina"
-    Plate.UpdateNameColor(p); stub.RunTimers()
-    stub.units.nameplate2.party = nil
-    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
-    T.falsy(m.before:IsShown() or m.after:IsShown(), "left the group: no mark")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: Reaction names paint enemy players red, not their class color", function()
-    login()
-    local DUI = DaylightUI
-    T.eq(stub.nameplates.DEFAULTS.nameColor, "reaction", "the default for enemy plates")
-    T.eq(stub.nameplates.DEFAULTS.friendly.nameColor, "class", "friendly plates keep class colors")
-    DUI:Set("Nameplates", "nameColor", "reaction")
-    stub.units.nameplate3 = { name = "Stabitha", isPlayer = true, class = "ROGUE", hostile = true, reaction = 2,
-        health = 50, maxHealth = 100 }
-    local p = added("nameplate3")
-    local S = DUI.Style
-    local r, g, b = S.ReactionColor(2)
-    T.rgb(p.name.__textColor, { S.Lighten(r, g, b, stub.nameplates.Plate.NAME_LIGHTEN) }, "an enemy player in hostile red")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: a player of the other faction gets the faction crest by the name", function()
-    login()
-    local DUI = DaylightUI
-    local set = function(k, v) DUI:Set("Nameplates", k, v) end
-    stub.units.player.faction = "Horde"
-    stub.units.nameplate3 = { name = "Stabitha", isPlayer = true, class = "ROGUE", hostile = true, reaction = 2,
-        faction = "Alliance", health = 50, maxHealth = 100 }
-    stub.units.nameplate2.faction = "Horde"
-    local foe, friend = added("nameplate3"), added("nameplate2")
-    T.truthy(foe.factionIcon:IsShown(), "on by default, on the other faction's player")
-    T.eq(foe.factionIcon.__atlas, "UI-HUD-UnitFrame-Player-PVP-AllianceIcon", "their faction's crest")
-    local _, rel = foe.factionIcon:GetPoint(1)
-    T.eq(rel, foe.nameEdge, "by the name's letters")
-    T.falsy(friend.factionIcon:IsShown(), "none on your own faction")
-    -- Not flagged for PvP, the other faction reads friendly, but the crest still says who they are.
-    stub.units.nameplate2.faction = "Alliance"
-    stub.FireEvent("UNIT_FACTION", "nameplate2"); stub.RunTimers()
-    T.truthy(friend.factionIcon:IsShown(), "a friendly plate of the other faction too")
-    set("factionIcon", false); stub.RunTimers()
-    T.falsy(foe.factionIcon:IsShown() or friend.factionIcon:IsShown(), "switched off")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: the PvP flag crest shows by anyone flagged, NPCs too, when switched on", function()
-    login()
-    local DUI = DaylightUI
-    stub.units.player.faction = "Horde"
-    stub.units.nameplate3 = { name = "Stormwind Guard", reaction = 2, hostile = true, faction = "Alliance", pvp = true,
-        health = 50, maxHealth = 100 }
-    stub.units.nameplate4 = { name = "Kobold", reaction = 2, hostile = true, health = 50, maxHealth = 100 }
-    local guard, mob = added("nameplate3"), added("nameplate4")
-    T.falsy(guard.factionIcon:IsShown(), "off by default")
-    DUI:Set("Nameplates", "pvpIcon", true); stub.RunTimers()
-    T.truthy(guard.factionIcon:IsShown(), "a flagged NPC gets its faction's crest")
-    T.eq(guard.factionIcon.__atlas, "UI-HUD-UnitFrame-Player-PVP-AllianceIcon")
-    T.falsy(mob.factionIcon:IsShown(), "an unflagged mob none")
-    stub.units.nameplate3.pvp = false
-    stub.FireEvent("UNIT_FACTION", "nameplate3"); stub.RunTimers()
-    T.falsy(guard.factionIcon:IsShown(), "unflagged: gone")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: custom friendly names: players, NPCs and the other faction each in their picked color", function()
-    login()
-    local DUI = DaylightUI
-    local set = function(k, v) DUI:Set("Nameplates", k, v) end
-    stub.units.player.faction = "Horde"
-    stub.units.nameplate2.faction = "Horde"
-    stub.units.nameplate3 = { name = "Rock", reaction = 5, health = 100, maxHealth = 100 }
-    stub.units.nameplate4 = { name = "Navani", isPlayer = true, class = "PRIEST", reaction = 4, faction = "Alliance",
-        health = 100, maxHealth = 100 }
-    local friend, npc, other = added("nameplate2"), added("nameplate3"), added("nameplate4")
-    set("friendly.nameColor", "custom")
-    set("friendly.namePlayer", { 0.1, 0.2, 0.9 })
-    set("friendly.nameNpc", { 0.1, 0.9, 0.2 })
-    set("friendly.nameOther", { 0.9, 0.6, 0.1 }); stub.RunTimers()
-    T.rgb(friend.name.__textColor, { 0.1, 0.2, 0.9 }, "a friendly player")
-    T.rgb(npc.name.__textColor, { 0.1, 0.9, 0.2 }, "a friendly NPC")
-    T.rgb(other.name.__textColor, { 0.9, 0.6, 0.1 }, "a player of the other faction")
-    -- Your group's own color still wins.
-    set("friendly.partyName", true)
-    stub.units.nameplate2.party = true
-    stub.FireEvent("GROUP_ROSTER_UPDATE"); stub.RunTimers()
-    T.rgb(friend.name.__textColor, DUI:Get("Nameplates", "friendly.partyCustom"), "the group color first")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
--- /dui platefix tries one step per run while plates are invisible. The step
--- that brings them back names the cause.
-local function fixWorld(cvars)
-    _G.SetCVar = function(k, v) cvars[k] = v end
-    _G.GetCVar = function(k) return cvars[k] end
-    _G.C_CVar = _G.C_CVar or {}
-    C_CVar.GetCVarDefault = function(k) return "default:" .. k end
-end
-
-T.test("nameplates: /dui platefix waits for the fight to end", function()
-    local NP = login()
-    stub.combat = true
-    T.truthy(NP.Manager.Fix():find("leave combat", 1, true))
-    T.isnil(NP.Manager.fixStep, "no step used up")
-    stub.combat = false
-end)
-
-T.test("nameplates: /dui platefix step 1 sets the plate size and click area again", function()
-    local size
-    local NP = login(function()
-        C_NamePlate.SetNamePlateSize = function(w, h) size = { w, h } end
-    end)
-    size = nil
-    local text = NP.Manager.Fix()
-    T.truthy(size, "the size set again")
-    T.truthy(text:find("platefix 1/8", 1, true), text)
-end)
-
-T.test("nameplates: /dui platefix step 2 hands every plate back, and takes none until step 3 is done", function()
-    local cvars = { nameplateShowEnemies = "1", nameplateShowFriendlyPlayers = "1" }
-    local NP = login(function() fixWorld(cvars) end)
-    local p = added("nameplate1")
-    local uf = plates[1].UnitFrame
-    NP.Manager.Fix()
-    NP.Manager.Fix()
-    T.isnil(NP.Manager.byUnit.nameplate1, "ours off")
-    T.falsy(p:IsShown())
-    T.eq(uf:GetAlpha(), 1, "the game's own frame seen again")
-    T.isnil(added("nameplate2"), "a new plate stays the game's for now")
-    NP.Manager.Sync()
-    T.isnil(NP.Manager.byUnit.nameplate1, "the 2 s check leaves them too")
-    -- 3: off and on again, then ours back.
-    local text = NP.Manager.Fix()
-    T.truthy(text:find("platefix 3/8", 1, true), text)
-    T.eq(cvars.nameplateShowEnemies, "0", "off a moment")
-    stub.RunTimers()
-    T.eq(cvars.nameplateShowEnemies, "1", "back on")
-    T.isnil(cvars.nameplateShowFriendlyNpcs, "a switch it didn't have is left alone")
-    T.isnil(NP.Manager.fixPaused, "ours take plates again")
-    T.truthy(NP.Manager.byUnit.nameplate1, "ours back on")
-end)
-
-T.test("nameplates: /dui platefix step 4 puts our plate settings to the game's defaults, then starts over", function()
-    local cvars = {}
-    local NP = login(function() fixWorld(cvars) end)
-    for _ = 1, 3 do NP.Manager.Fix() end
-    stub.RunTimers()
-    NP.Manager.Fix()
-    T.eq(cvars.nameplateMaxDistance, "default:nameplateMaxDistance")
-    T.eq(cvars.nameplateMinScale, "default:nameplateMinScale")
-    T.eq(cvars.nameplateShowEnemyMinions, "default:nameplateShowEnemyMinions")
-    for _ = 5, NP.Manager.FIX_STEPS do
-        NP.Manager.Fix()
-        stub.RunTimers()
-        stub.RunTimers()
-    end
-    T.truthy(NP.Manager.Fix():find("every step", 1, true), "the end")
-    T.truthy(NP.Manager.Fix():find("platefix 1/8", 1, true), "and round again")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: missing health opacity lets the world show through the empty part, the plate's dark inside with it", function()
-    login()
-    local p = added("nameplate1")
-    local S = DaylightUI.Style
-    local back = S.BarBack(p.health)
-    T.near(back:GetAlpha(), 1, 0.001, "as ever by default")
-    T.falsy(p.body.shellMode, "the lean rings by default: no shell, no masks")
-    DaylightUI:Set("Nameplates", "backAlpha", 0)
-    stub.RunTimers()
-    T.near(back:GetAlpha(), 0, 0.001, "the empty part see-through")
-    T.truthy(p.body.shellMode, "the shell: stacked rings would fill the inside")
-    local sh = S.GetShell(p.hp)
-    T.eq(sh.opts.bgAlpha, 0, "the plate's inside see-through")
-    T.falsy(p.body.holder:IsShown(), "the rings hidden")
-    DaylightUI:Set("Nameplates", "backAlpha", 0.8)
-    stub.RunTimers()
-    T.near(back:GetAlpha(), 1, 0.001, "back to the usual")
-    T.falsy(p.body.shellMode)
-    T.truthy(p.body.holder:IsShown(), "the rings back")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("nameplates: target arrows (off by default) point at your target from both sides or over it, and its name can be bigger", function()
-    login()
-    local p = added("nameplate1")
-    local a = p.arrows
-    stub.units.target = stub.units.nameplate1
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    stub.RunTimers()
-    T.falsy(a.left:IsShown() or a.right:IsShown() or a.top:IsShown(), "no arrows by default")
-    DaylightUI:Set("Nameplates", "targetArrows", "sides")
-    stub.RunTimers()
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    stub.RunTimers()
-    T.truthy(a.left:IsShown() and a.right:IsShown(), "both sides")
-    T.falsy(a.top:IsShown())
-    T.near(a.left.__rotation, math.pi / 2, 0.001, "the left one turned to point in")
-    local _, rel = a.left:GetPoint(1)
-    T.eq(rel, p.hp, "beside the bar")
-    T.rgb({ a.left:GetVertexColor() }, { DaylightUI.Style.Accent() }, "in the accent")
-    DaylightUI:Set("Nameplates", "targetArrowPaint", "custom")
-    DaylightUI:Set("Nameplates", "targetArrows", "top")
-    stub.RunTimers()
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    stub.RunTimers()
-    T.truthy(a.top:IsShown(), "over it")
-    T.falsy(a.left:IsShown(), "the side ones gone")
-    T.rgb({ a.top:GetVertexColor() }, { 0.85, 0.22, 0.20 }, "its own color")
-    -- The target's name.
-    local before = select(2, p.name:GetFont())
-    DaylightUI:Set("Nameplates", "target.nameSize", 22)
-    stub.RunTimers()
-    T.eq(select(2, p.name:GetFont()), 22, "your target's name bigger (was " .. tostring(before) .. ")")
-    stub.units.target = nil
-    stub.FireEvent("PLAYER_TARGET_CHANGED")
-    stub.RunTimers()
-    T.falsy(a.top:IsShown(), "untargeted: gone")
-    T.eq(select(2, p.name:GetFont()), before, "the name back to the rest's size")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
--- Matched to EllesmereUI call for call: what Daylight UI hands the game's plates,
--- and how often, during play.
-
-T.test("nameplates: a plate leaving empties its game plate's stacking frame", function()
-    login()
-    added("nameplate1")
-    local np = plates[1]
-    local box = np.__stack
-    T.truthy(box:IsShown(), "sized and shown while ours is on it")
-    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
-    T.falsy(box:IsShown(), "hidden once ours left")
-    T.eq(box:GetNumPoints(), 0, "unpinned")
-    T.eq(box:GetParent(), np, "still the game plate's own")
-    added("nameplate1")
-    T.truthy(box:IsShown(), "back for the next unit")
-    local _, rel = box:GetPoint(1)
-    T.eq(rel, np, "pinned to its game plate again")
-end)
-
-T.test("nameplates: the game's plate scales are written once at login, never on a repaint", function()
-    local writes, cvars = 0, {}
-    local getWas, setWas = _G.GetCVar, _G.SetCVar
-    login(function()
-        _G.GetCVar = function(k) return cvars[k] end
-        _G.SetCVar = function(k, v)
-            cvars[k] = v
-            if k == "nameplateMinScale" then writes = writes + 1 end
-        end
-    end)
-    T.eq(writes, 1, "once at login")
-    DaylightUI:Set("Nameplates", "width", DaylightUI:Get("Nameplates", "width") + 4)
-    stub.nameplates.Manager.Refresh()
-    stub.RunTimers()
-    T.eq(writes, 1, "a setting or style change leaves them alone")
-    _G.GetCVar, _G.SetCVar = getWas, setWas
-end)
-
-T.test("nameplates: the plate size is written only when it changes or the game reset it", function()
-    local sizes = 0
-    local NP = login(function()
-        driver()
-        C_NamePlate.SetNamePlateSize = function() sizes = sizes + 1 end
-    end)
-    local before = sizes
-    NP.Manager.Refresh()
-    stub.FireEvent("PLAYER_ENTERING_WORLD")
-    stub.RunTimers()
-    T.eq(sizes, before, "a repaint or a loading screen with the same size writes nothing")
-    DaylightUI:Set("Nameplates", "clickPad", DaylightUI:Get("Nameplates", "clickPad") + 2)
-    stub.RunTimers()
-    T.eq(sizes, before + 1, "a new size is written once")
-end)
-
-T.test("nameplates: the game's own options update gets the plate size set back", function()
-    local size
-    local NP = login(function()
-        driver()
-        C_NamePlate.SetNamePlateSize = function(w, h) size = { w, h } end
-    end)
-    local w, h = NP.Manager.PlateSize()
-    driverEvent("VARIABLES_LOADED") -- the game sets its own size in it
-    stub.RunTimers()
-    T.near(size[1], w, 1e-6, "ours again, as EllesmereUI does after UpdateNamePlateOptions")
-    T.near(size[2], h, 1e-6)
-end)
-
-T.test("nameplates: the stacking setting changing doesn't hand every plate its frame again", function()
-    local bits = {}
-    login(function() stackWorld(bits) end)
-    added("nameplate1")
-    local hands, np = 0, plates[1]
-    local real = np.SetStackingBoundsFrame
-    np.SetStackingBoundsFrame = function(self, f) hands = hands + 1; return real(self, f) end
-    bits[1] = false
-    stub.FireEvent("CVAR_UPDATE", "nameplateStackingTypes")
-    DaylightUI:Set("Nameplates", "stacking", "overlap")
-    stub.RunTimers()
-    T.eq(hands, 0, "handed once, when the plate came up")
-end)
-
-T.test("nameplates: plates on the game's plates flatten their layers, as EllesmereUI's do", function()
-    local flat, real = {}, _G.CreateFrame
-    login(function()
-        _G.CreateFrame = function(...)
-            local f = real(...)
-            f.SetFlattensRenderLayers = function(self, on) flat[self] = on end
-            return f
-        end
-    end)
-    _G.CreateFrame = real
-    local p = added("nameplate1")
-    T.eq(flat[p], true)
-    T.eq(flat[p.hp], nil, "only the plate itself")
-    DaylightUI.RunCommand("flatoff")
-    T.eq(flat[p], false, "the player command switches the visible plate off")
-    local nextPlate = added("nameplate2")
-    T.eq(flat[nextPlate], false, "a plate taken from the spare pool stays off")
-    stub.EnterCombat()
-    DaylightUI.RunCommand("flatoff")
-    T.eq(flat[p], false, "combat leaves the toggle alone")
-    stub.LeaveCombat()
-    DaylightUI.RunCommand("flatoff")
-    T.eq(flat[p], true)
-    T.eq(flat[nextPlate], true)
-end)
-
-
-T.test("nameplates: a repaint with nothing changed for plates leaves them alone", function()
-    local NP = login()
-    added("nameplate1")
-    stub.RunTimers()
-    local layouts, real = 0, NP.Plate.Layout
-    NP.Plate.Layout = function(...) layouts = layouts + 1; return real(...) end
-    DaylightUI.RepaintStyle()
-    stub.RunTimers()
-    T.eq(layouts, 0, "the same look: nothing laid out again")
-    DaylightUI:Set("general", "borderPx", (DaylightUI:Get("general", "borderPx") or 2) + 1)
-    stub.RunTimers()
-    NP.Plate.Layout = real
-    T.truthy(layouts > 0, "a General change still reaches every plate")
 end)

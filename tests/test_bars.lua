@@ -192,7 +192,7 @@ T.test("switch: the new defaults are there", function()
     T.eq(d.bars.stance.icons, 10); T.eq(d.bars.pet.icons, 10)
     T.eq(d.bars.possess.visible, "always")
     T.eq(d.bars.bar5.visible, "hidden"); T.eq(d.bars.bar8.visible, "hidden")
-    T.deq(d.bars.totem, { size = 60, pad = 2, rows = 1, vertical = false, visible = "always",
+    T.deq(d.bars.totem, { size = 60, pad = 2, rows = 1, vertical = false, visible = "always", sets = false,
                           fade = { mode = "never", alpha = 0, mouseover = true, target = true, targetEnemy = false, delay = 4.5, opacity = 1 } })
     T.eq(d.bars.possess.fade.mode, "never")
     T.eq(d.bars.left.fade.mode, "always"); T.eq(d.bars.left.fade.delay, 3)
@@ -327,7 +327,9 @@ T.test("buttons: a reload mid-swing leaves none of ours blinking or in the game'
         T.falsy(b.flashing == 1, b:GetName() .. " not blinking")
         T.isnil(ActionBarButtonUpdateFrame.frames[b], b:GetName() .. " off the game's update loop")
         T.isnil(ActionBarActionEventsFrame.frames[b], b:GetName() .. " off the game's per-action events")
-        T.falsy(b.Flash:IsShown(), b:GetName() .. " flash hidden")
+        -- Bar 1's first button really is Attack mid-swing: its own wash may be up,
+        -- breathing from nothing, but no button shows the game's blink.
+        T.falsy(b.Flash:IsShown() and b.Flash:GetAlpha() > 0, b:GetName() .. " flash hidden")
     end
 end)
 
@@ -496,6 +498,15 @@ T.test("bars: a button height under 100 makes wide buttons, the icon cropped to 
     T.near(holder("bar5"):GetWidth(), 2 * 31.5 + 2, nil, "vertical: two columns as wide as a button")
     T.near(holder("bar5"):GetHeight(), 6 * 47.25 + 5 * 2)
     noBlocked()
+end)
+
+T.test("bars: the auto attack flash fits a button that isn't square", function()
+    login({ ab = { bars = { bar5 = { rows = 2, icons = 12, height = 80, visible = "always" } } } })
+    local b = btn("bar5", 2)
+    T.eq(b.Flash:GetNumPoints(), 1)
+    local point, to = b.Flash:GetPoint(1)
+    T.eq(point, "ALL", "laid over the icon, not left at its art's own size")
+    T.eq(to, b.icon)
 end)
 
 T.test("bars: a setting applies at once, no reload; fewer buttons hide the rest", function()
@@ -971,6 +982,10 @@ T.test("paging: the page list names each bar's page and your forms' pages on bar
         T.truthy(spare[#spare], names[i] .. " is a spare page")
         if #spare > 1 then T.truthy(spare[#spare] > spare[#spare - 1], "spare pages in number order") end
     end
+    DaylightUI:Set("ActionBars", "bars.main.prowlBar", true)
+    values = row.choices()
+    T.eq(values[8], "Action Bar 1 in Prowl", "named once the Prowl bar is switched on")
+    DaylightUI:Set("ActionBars", "bars.main.prowlBar", false)
 end)
 
 T.test("paging: the rule is built again at each loading screen, after combat", function()
@@ -1117,6 +1132,118 @@ T.test("paging: a druid's bars 2-8 page by the form too; forms learned build it 
     noBlocked()
 end)
 
+-- Cat players keep their spells on the Cat Form page, so Prowl stays there unless
+-- the Prowl bar switch is on.
+T.test("paging: a prowling druid's bar 1 stays on Cat Form unless the Prowl bar is on", function()
+    login({ class = "DRUID", formSpells = DRUID_FORMS })
+    local h = holder("main")
+    stub.SetConditions({ ["form:3"] = true, stealth = true })
+    T.eq(h:GetAttribute("actionpage"), 7, "Prowl keeps the Cat Form buttons by default")
+    stub.SetConditions({})
+    DaylightUI:Set("ActionBars", "bars.main.prowlBar", true)
+    stub.SetConditions({ ["form:3"] = true })
+    T.eq(h:GetAttribute("actionpage"), 7, "Cat Form")
+    stub.SetConditions({ ["form:3"] = true, stealth = true })
+    T.eq(h:GetAttribute("actionpage"), 8, "Prowl")
+    T.eq(keyPage(1), 8, "and the keys cast it")
+    DaylightUI:Set("ActionBars", "bars.main.paging.shift", 13)
+    stub.SetConditions({ ["form:3"] = true, stealth = true, ["mod:shift"] = true })
+    T.eq(h:GetAttribute("actionpage"), 13, "a held key's page beats it")
+    DaylightUI:Set("ActionBars", "bars.main.paging.shift", 0)
+    stub.SetConditions({ ["form:1"] = true, stealth = true })
+    T.eq(h:GetAttribute("actionpage"), 9, "only a cat prowls")
+    stub.SetConditions({})
+    T.eq(h:GetAttribute("actionpage"), 1)
+    noBlocked()
+end)
+
+T.test("paging: a rogue's Stealth stays on page 7", function()
+    login({ class = "ROGUE" })
+    stub.SetConditions({ ["bonusbar:1"] = true, stealth = true })
+    T.eq(holder("main"):GetAttribute("actionpage"), 7)
+    stub.SetConditions({})
+end)
+
+-- A rogue's bar sometimes stayed on its normal buttons in Stealth (in a dungeon,
+-- between packs). Stealth is a form with bonus bar 1, and the client's bonus bar
+-- goes stale as it does on a druid's powershift, so the rogue's bar pages by the
+-- form itself. Worst case: a /reload in a fight, a loading screen in it, then
+-- in and out of Stealth with the bonus bar saying the opposite.
+T.test("paging: a rogue's bar 1 pages by Stealth itself, so a stale bonus bar never leaves the normal bar up", function()
+    login({ class = "ROGUE", formSpells = { 1784 }, login = false })
+    stub.combat = true
+    stub.FireEvent("PLAYER_LOGIN")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    local h = holder("main")
+    local rule = h.__stateDriver.page
+    T.truthy(rule:find("[form:1] 7", 1, true), rule)
+    T.falsy(rule:find("bonusbar:1", 1, true), "never the bonus bar once Stealth is known")
+    T.truthy(rule:find("[bonusbar:5] 11", 1, true), "possess stays")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    -- Into Stealth while the bonus bar still says normal.
+    stub.SetConditions({ combat = true, ["form:1"] = true, stealth = true })
+    T.eq(h:GetAttribute("actionpage"), 7, "the Stealth bar")
+    T.eq(btn("main", 1):GetAttribute("action"), 73)
+    T.eq(keyPage(1), 7, "a key casts what the button shows")
+    -- Out of Stealth with the bonus bar stuck on 1.
+    stub.SetConditions({ combat = true, ["bonusbar:1"] = true })
+    T.eq(h:GetAttribute("actionpage"), 1, "the normal bar")
+    T.eq(keyPage(1), 1)
+    -- Vanish hides you without the Stealth form: the normal bar, as the game's own.
+    stub.SetConditions({ combat = true, stealth = true })
+    T.eq(h:GetAttribute("actionpage"), 1)
+    stub.SetConditions({ combat = true, ["form:1"] = true, stealth = true })
+    T.eq(h:GetAttribute("actionpage"), 7, "again and again")
+    noBlocked()
+    stub.LeaveCombat()
+    stub.SetConditions({})
+    T.eq(h:GetAttribute("actionpage"), 1)
+    noBlocked()
+end)
+
+T.test("paging: a rogue's bars 2-8 Stealth pick follows the form too", function()
+    login({ class = "ROGUE", formSpells = { 1787 } })
+    DaylightUI:Set("ActionBars", "bars.bar5.paging.stealth", 2)
+    T.eq(holder("bar5").__stateDriver.page, "[form:1] 2; 4")
+    stub.SetConditions({ ["form:1"] = true })
+    T.eq(pageOf(MultiBarLeftButton1), 2)
+    stub.SetConditions({})
+    noBlocked()
+end)
+
+-- A paladin's auras and a hunter's aspects are stance bar forms, and the form event
+-- comes far more often than the form changes (a paladin's and a hunter's frame
+-- rate dropped by a third or more). Each one repainted every button on every bar
+-- and redid the whole skin; only a real change may.
+T.test("paint: a form event with no form change repaints nothing; a real change repaints once", function()
+    login({ class = "PALADIN", formSpells = { 465, 7294 } })
+    stub.form = 1
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    stub.RunTimers()
+    local B, Skin = AB().Buttons, AB().Skin
+    local paints, fulls = 0, 0
+    local paint, forms = B.Paint, Skin.UpdateForms
+    B.Paint = function(...) paints = paints + 1; return paint(...) end
+    Skin.UpdateForms = function(...) fulls = fulls + 1; return forms(...) end
+    -- What runs anyway with no event, so only the events' own work is counted.
+    for _ = 1, 50 do stub.RunTimers() end
+    local basePaints, baseFulls = paints, fulls
+    for _ = 1, 50 do
+        stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+        stub.RunTimers()
+    end
+    local idle, idleFull = paints - basePaints, fulls - baseFulls
+    stub.form = 2
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    stub.RunTimers()
+    local moved, movedFull = paints - basePaints - idle, fulls - baseFulls - idleFull
+    B.Paint, Skin.UpdateForms = paint, forms
+    T.eq(idle, 0, "50 form events in the same aura: no button repainted")
+    T.eq(idleFull, 0, "and no full skin pass")
+    T.truthy(moved >= 12, "a new aura repaints the bars: " .. moved)
+    T.eq(movedFull, 1, "one full skin pass, the stance bar's lit aura with it")
+end)
+
 T.test("paging: Bear and Dire Bear are one form: either page bar 1 to the bear bar", function()
     login({ class = "DRUID", formSpells = { 9634, 768 } })
     T.truthy(AB().Paging.Rule():find("[form:2] 7; [form:1] 9", 1, true))
@@ -1211,6 +1338,42 @@ T.test("leave button: its own unlock-mode handle; a moved one stays where it was
     DUI.Movers.Reset(key)
     T.eq(select(2, b:GetPoint(1)), holder("main"), "a reset puts it beside bar 1 again")
     T.isnil(b.__shows, "never shown by us"); T.isnil(b.__hides, "never hidden by us")
+end)
+
+-- The flight frame has its own stop button, so "Fade everything on a flight
+-- path" takes the game's Request Stop button along; hovering it still brings
+-- it back, as with every hushed area.
+T.test("leave button: fades with everything on a flight path, comes back on hover and after landing", function()
+    local flying = false
+    login()
+    local was = _G.UnitOnTaxi
+    _G.UnitOnTaxi = function(unit) return unit == "player" and flying end
+    local DUI, b = DaylightUI, MainMenuBarVehicleLeaveButton
+    local F = DUI.Fade
+    -- Two checks, each followed by two seconds of frames: the hush eases out slowly.
+    local function settle()
+        for _ = 1, 2 do
+            F.Step()
+            for _ = 1, 120 do stub.RunOnUpdate(F.driver, 1 / 60) end
+        end
+    end
+    DUI:Set("general", "fadeOnFlight", true)
+    settle()
+    T.eq(b:GetAlpha(), 1, "on the ground: shown")
+    flying = true
+    stub.FireEvent("PLAYER_CONTROL_LOST")
+    settle()
+    T.eq(b:GetAlpha(), 0, "on the flight path: faded with the rest")
+    b.__over = true
+    settle()
+    T.eq(b:GetAlpha(), 1, "the mouse on it: back, to ask for a stop")
+    b.__over = nil
+    flying = false
+    stub.FireEvent("PLAYER_CONTROL_GAINED")
+    settle()
+    T.eq(b:GetAlpha(), 1, "landed: shown")
+    T.isnil(b.__shows, "never shown by us"); T.isnil(b.__hides, "never hidden by us")
+    _G.UnitOnTaxi = was
 end)
 
 T.test("leave button: the game showing it (a vehicle, a flight) doesn't leave it at its Edit Mode spot", function()
@@ -1387,12 +1550,14 @@ T.test("paint: an active spell is checked; auto attack blinks", function()
     T.truthy(btn("main", 1):GetChecked()); T.falsy(btn("main", 2):GetChecked())
     local frame = AB().Buttons.frame
     stub.RunOnUpdate(frame, 0.5)
-    local first = btn("main", 1).Flash:IsShown()
+    local first = btn("main", 1).Flash:GetAlpha()
     stub.RunOnUpdate(frame, 0.5)
-    T.truthy(btn("main", 1).Flash:IsShown() ~= first, "it blinks")
+    T.truthy(btn("main", 1).Flash:IsShown(), "shown while it breathes")
+    T.truthy(math.abs(btn("main", 1).Flash:GetAlpha() - first) > 0.1, "it breathes")
     T.falsy(btn("main", 2).Flash:IsShown())
     stub.slots[1].current = false
     stub.FireEvent("ACTIONBAR_UPDATE_STATE"); stub.RunTimers()
+    stub.RunOnUpdate(DaylightUI.Motion.Driver(), 1)
     T.falsy(btn("main", 1):GetChecked()); T.falsy(btn("main", 1).Flash:IsShown(), "stopped")
 end)
 
@@ -1448,7 +1613,7 @@ T.test("paint: something on the cursor shows the empty slots", function()
         local d = DaylightUI.Motion.Driver()
         for _ = 1, frames do if d then stub.RunOnUpdate(d, 1 / 60) end end
     end
-    stub.cursor = "spell"
+    stub.cursor = { "spell", 1 }
     stub.FireEvent("CURSOR_CHANGED")
     run(3)
     local mid = Skin.GetParts(btn("main", 5)).back:GetAlpha()
@@ -1461,9 +1626,13 @@ T.test("paint: something on the cursor shows the empty slots", function()
     T.eq(Skin.GetParts(btn("main", 5)).back:GetAlpha(), 0)
 end)
 
-T.test("paint: cooldowns go through duration objects; loss of control replaces the normal one", function()
+-- With the times hidden (a fight, a restriction): plain times go to SetCooldown
+-- instead (the test after the next one).
+T.test("paint: secret cooldowns go through duration objects; loss of control replaces the normal one", function()
     login({ slots = { [1] = { texture = "a", cooldown = true }, [2] = { texture = "b", charges = true },
                       [3] = { texture = "c", cooldown = true, loc = true, locReplaces = true } } })
+    stub.secretTimes = true
+    stub.FireEvent("ACTIONBAR_UPDATE_COOLDOWN"); stub.FireEvent("LOSS_OF_CONTROL_UPDATE"); stub.RunTimers()
     local b1, b2, b3 = btn("main", 1), btn("main", 2), btn("main", 3)
     T.deq(b1.cooldown.__duration, { slot = 1, kind = "cooldown" })
     T.isnil(b2.cooldown.__duration); T.deq(b2.chargeCooldown.__duration, { slot = 2, kind = "charges" })
@@ -1472,6 +1641,7 @@ T.test("paint: cooldowns go through duration objects; loss of control replaces t
     stub.slots[1].cooldown = false
     stub.FireEvent("SPELL_UPDATE_COOLDOWN"); stub.RunTimers()
     T.isnil(b1.cooldown.__duration, "cleared when it ends")
+    stub.secretTimes = nil
 end)
 
 T.test("paint: painting in combat never touches a secret", function()
@@ -1513,6 +1683,25 @@ T.test("paint: a cooldown paint skips the asks that can't matter", function()
     stub.FireEvent("LOSS_OF_CONTROL_UPDATE"); stub.RunTimers()
     T.truthy(asked.GetActionLossOfControlCooldownInfo, "a stun: asked again")
     T.deq(btn("main", 1).lossOfControlCooldown.__duration, { slot = 1, kind = "loc" })
+end)
+
+-- A long item cooldown (Salt Shaker, three days) read the same on the bars as in the
+-- bags. The game's own action buttons set it from the plain start and length
+-- (ActionButton_ApplyCooldown: SetCooldown), as the bags do, and the countdown then
+-- reads "3d" in both; only times the client hides in a fight go through the
+-- duration object, which SetCooldown would refuse.
+T.test("paint: a plain cooldown is set the game's way, a secret one by its duration object", function()
+    login({ slots = { [1] = { texture = "salt", item = 15846, cooldown = true, cdStart = 1000, cdDuration = 259200 } } })
+    stub.FireEvent("ACTIONBAR_UPDATE_COOLDOWN"); stub.RunTimers()
+    local cd = btn("main", 1).cooldown
+    T.deq(cd.__cooldown and { cd.__cooldown[1], cd.__cooldown[2] }, { 1000, 259200 }, "start and length, as the game's button")
+    T.isnil(cd.__duration, "and not handed over again as a duration object")
+    cd.__cooldown, cd.__duration = nil, nil
+    stub.EnterCombat()
+    stub.FireEvent("ACTIONBAR_UPDATE_COOLDOWN"); stub.RunTimers()
+    T.isnil(cd.__cooldown, "secret times never reach SetCooldown")
+    T.deq(cd.__duration, { slot = 1, kind = "cooldown" }, "the duration object in a fight")
+    noBlocked()
 end)
 
 -- The ready ping. bumps[icon] counts icon pops.
@@ -2013,6 +2202,115 @@ T.test("keys: Quick Keybind mode: our buttons bind instead of casting, then cast
     b:Click("LeftButton")
     T.eq(#stub.quickClicks, n, "out of the mode, a click is a click")
     T.eq(b.commandName, "ACTIONBUTTON2", "the command Quick Keybind binds")
+end)
+
+-- Fresh bindings each test: SetBinding changes the table in place.
+local function twoKeys()
+    return { ACTIONBUTTON1 = { "1" }, MULTIACTIONBAR1BUTTON2 = { "SHIFT-2" }, ACTIONBUTTON4 = { "4", "F" } }
+end
+local function press(key)
+    local f = AB().Keys.capture
+    T.truthy(f and f:IsKeyboardEnabled(), "the key is caught over the button")
+    f:GetScript("OnKeyDown")(f, key)
+end
+local function hover(b)
+    b:GetScript("OnEnter")(b)
+end
+
+T.test("keys: a button with two keys shows both, the second one dimmer", function()
+    login({ bindings = twoKeys() })
+    local text = keyText(btn("main", 4))
+    T.truthy(string.find(text, "^4"), "the first key first: " .. text)
+    T.truthy(string.find(text, "F", 2, true), "then the second: " .. text)
+    T.truthy(string.find(text, "|c", 1, true), "the second in a dimmer color")
+    T.eq(keyText(btn("main", 1)), "1", "one key: just that key")
+end)
+
+T.test("keys: two keys too wide for the button show the first and a plus", function()
+    local b = twoKeys()
+    b.ACTIONBUTTON1 = { "CTRL-SHIFT-F12", "ALT-SHIFT-MOUSEWHEELUP" }
+    login({ bindings = b })
+    DaylightUI:Set("ActionBars", "look.shortKeys", false)
+    stub.FireEvent("UPDATE_BINDINGS")
+    local text = keyText(btn("main", 1))
+    T.truthy(string.find(text, "^CTRL%-SHIFT%-F12"), text)
+    T.truthy(string.find(text, "+", 1, true), "a plus for the second: " .. text)
+    T.falsy(string.find(text, "MOUSEWHEEL", 1, true), text)
+end)
+
+T.test("keys: Quick Keybind's Key 2 binds a second key and keeps the first", function()
+    login({ bindings = twoKeys() })
+    local K = AB().Keys
+    QuickKeybindFrame:Show()
+    stub.RunTimers()
+    T.truthy(K.strip and K.strip:IsShown(), "the Key 1 / Key 2 chips show with the mode")
+    T.eq(K.slot, 1, "Key 1 at first, the game's own")
+    local b = btn("main", 1)
+    hover(b)
+    T.falsy(K.capture and K.capture:IsKeyboardEnabled(), "on Key 1 the game takes the key")
+    K.chips[2]:Click("LeftButton")
+    T.eq(K.slot, 2)
+    hover(b)
+    press("Q")
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "Q" }, "second key added, first kept")
+    T.truthy(string.find(keyText(b), "Q", 1, true), "the button shows it")
+    press("E")
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "E" }, "a new second key replaces the old")
+    stub.shift = true
+    press("LSHIFT")
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "E" }, "Shift alone binds nothing")
+    press("R")
+    stub.shift = false
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "SHIFT-R" }, "with Shift held")
+    -- A key another button had moves here, as in the game's own Quick Keybind.
+    stub.shift = true
+    press("2")
+    stub.shift = false
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "SHIFT-2" })
+    T.isnil(stub.bindings.MULTIACTIONBAR1BUTTON2, "taken from bar 2's button")
+    T.truthy(string.find(K.status:GetText() or "", "MULTIACTIONBAR1BUTTON2", 1, true), "and the strip says from where")
+    -- Mouse buttons too, but not the left and right ones.
+    b:Click("MiddleButton")
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "BUTTON3" })
+    b:Click("LeftButton")
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1", "BUTTON3" }, "a left click binds nothing")
+    press("ESCAPE")
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1" }, "Escape clears the second key only")
+    -- A button with no first key: the key becomes its only one.
+    hover(btn("main", 2))
+    press("Z")
+    T.deq(stub.bindings.ACTIONBUTTON2, { "Z" })
+    btn("main", 2):GetScript("OnLeave")(btn("main", 2))
+    T.falsy(K.capture:IsKeyboardEnabled(), "off the buttons, keys are the game's again")
+    K.chips[1]:Click("LeftButton")
+    b:Click("Button4")
+    T.eq(stub.quickClicks[#stub.quickClicks][2], "Button4", "Key 1: the game's binding again")
+    QuickKeybindFrame:Hide()
+    stub.RunTimers()
+    T.falsy(K.strip:IsShown(), "the chips go with the mode")
+    QuickKeybindFrame:Show()
+    stub.RunTimers()
+    T.eq(K.slot, 1, "a new visit starts on Key 1")
+    QuickKeybindFrame:Hide()
+    stub.RunTimers()
+    noBlocked()
+end)
+
+T.test("keys: Key 2 never binds in a fight", function()
+    login({ bindings = twoKeys() })
+    local K = AB().Keys
+    QuickKeybindFrame:Show()
+    stub.RunTimers()
+    K.chips[2]:Click("LeftButton")
+    hover(btn("main", 1))
+    stub.EnterCombat()
+    local f = K.capture
+    if f:IsKeyboardEnabled() then f:GetScript("OnKeyDown")(f, "Q") end
+    T.deq(stub.bindings.ACTIONBUTTON1, { "1" })
+    noBlocked()
+    stub.LeaveCombat()
+    QuickKeybindFrame:Hide()
+    stub.RunTimers()
 end)
 
 T.test("keys: Quick Keybind lifts our bars above the game's frames, then puts them back", function()
@@ -2727,4 +3025,140 @@ T.test("keys: a rebound controller button shows its new key", function()
     stub.bindings["GAMEPADACTIONBUTTON1"] = nil
     stub.slots[200] = nil
     _G.C_GamepadUI, _G.GamepadMode, _G.InputUtil = nil, nil, nil
+end)
+
+-- A macro's key goes on every spell or item it casts, not only the one its icon
+-- shows: a mod or target condition, a cast sequence, a second line. The fake game
+-- has no macro text calls, so this test lends the game's (GetMacroIndexByName,
+-- GetMacroInfo: name, icon, body, as Blizzard_MacroUI reads it).
+T.test("keys: a macro's key shows on every spell and item it casts", function()
+    local names = { [10] = "Shield Block", [11] = "Rend", [12] = "Heroic Strike" }
+    local bodies = {
+        [5] = "#showtooltip\n/cast [mod:shift] Shield Wall; [@focus,exists] !Taunt; Shield Block(Rank 2)\n"
+            .. "/use 13\n/castsequence [combat,nomod] reset=6/target Rend, Sunder Armor\n/use Major Healing Potion",
+        [6] = "/cast Hamstring",
+    }
+    local macroNames = { Mod = 5, Ham = 6 }
+    local oldIndex, oldInfo = _G.GetMacroIndexByName, _G.GetMacroInfo
+    _G.GetMacroIndexByName = function(n) return macroNames[n] or 0 end
+    _G.GetMacroInfo = function(i) if bodies[i] then return "m" .. i, "icon", bodies[i] end end
+    login({ bindings = { ACTIONBUTTON1 = { "1" }, ACTIONBUTTON4 = { "4" }, ACTIONBUTTON6 = { "6" } },
+        slots = { [1] = { texture = "m", macro = 5, text = "Mod" }, [4] = { texture = "r", spellID = 11 },
+                  [6] = { texture = "h", macro = 6, text = "Ham" } } })
+    C_Spell.GetSpellName = function(id) return names[id] end
+    stub.macroSpells[5] = 10
+    local Keys = AB().Keys
+    Keys.OnEvent("UPDATE_BINDINGS")
+    T.eq(Keys.CastKey("Shield Block"), "1", "the spell its icon shows")
+    T.eq(Keys.CastKey("Shield Wall"), "1", "behind a modifier")
+    T.eq(Keys.CastKey("Taunt"), "1", "behind a target condition, ! dropped")
+    T.eq(Keys.CastKey("Sunder Armor"), "1", "in a cast sequence")
+    T.eq(Keys.CastKey("sunder armor"), "1", "any case, as /cast reads it")
+    T.eq(Keys.CastKey("Major Healing Potion"), "1", "an item it uses")
+    T.eq(Keys.CastKey("Rend"), "4", "a button casting it plainly wins over a macro's other line")
+    T.eq(Keys.CastKey("Hamstring"), "6", "a macro whose icon shows nothing yet")
+    T.eq(Keys.CastKey("13"), nil, "a slot number is no name")
+    bodies[6] = "/cast Pummel"
+    stub.FireEvent("UPDATE_MACROS")
+    T.eq(Keys.CastKey("Pummel"), "6", "an edited macro follows")
+    T.eq(Keys.CastKey("Hamstring"), nil)
+    _G.GetMacroIndexByName, _G.GetMacroInfo = oldIndex, oldInfo
+end)
+
+T.test("drag: with a spellbook open a plain drag picks a spell up off locked bars", function()
+    login()
+    -- The fake game lends PickupAction only to the game's own code.
+    local oldSettings, oldPickup = _G.Settings, _G.PickupAction
+    _G.Settings = { GetValue = function(k) return k == "lockActionBars" end }
+    _G.PickupAction = function(slot) stub.pickedAction = slot end
+    local b = btn("main", 3)
+    local function drag() stub.pickedAction = nil; b:GetScript("OnDragStart")(b); return stub.pickedAction end
+    T.eq(drag(), nil, "locked with no book open: the pick-up key is needed")
+    local book = CreateFrame("Frame", "PlayerSpellsFrame")
+    book:Show()
+    T.eq(drag(), 3, "the spell on the page shown, not the Shift page")
+    stub.combat = true
+    T.eq(drag(), nil, "never in a fight")
+    stub.combat = false
+    book:Hide()
+    T.eq(drag(), nil, "book closed")
+    _G.PlayerSpellsFrame = nil
+    _G.Settings, _G.PickupAction = oldSettings, oldPickup
+end)
+
+T.test("bars: a spell hovered in the spellbook lights the buttons holding it, and only their borders", function()
+    login()
+    local Skin = AB().Skin
+    stub.slots[3] = { texture = "t3", spellID = 772 }
+    stub.slots[62] = { texture = "t62", spellID = 772 }
+    stub.slots[5] = { texture = "t5", spellID = 6673 }
+    AB().Buttons.SlotsChanged()
+    local a, b, other = btn("main", 3), btn("bar2", 2), btn("main", 5)
+    local shown = { a:IsShown(), b:IsShown(), other:IsShown() }
+    DaylightUI.Fire("BookSpellHover", 772)
+    T.eq(Skin.GetParts(a).borderState, "mark", "bar 1's button holding it")
+    T.eq(Skin.GetParts(b).borderState, "mark", "bar 2's too")
+    T.truthy(Skin.GetParts(other).borderState ~= "mark", "another spell stays dark")
+    DaylightUI.Fire("BookSpellHover", nil)
+    T.truthy(Skin.GetParts(a).borderState ~= "mark", "the light goes when the mouse leaves")
+    T.truthy(Skin.GetParts(b).borderState ~= "mark")
+    T.deq({ a:IsShown(), b:IsShown(), other:IsShown() }, shown, "no button shown or hidden")
+    -- In a fight it's colors only too, so nothing is blocked.
+    stub.EnterCombat()
+    T.noerror(function() DaylightUI.Fire("BookSpellHover", 772); DaylightUI.Fire("BookSpellHover", nil) end)
+    stub.LeaveCombat()
+    noBlocked()
+end)
+
+-- Macro names switched off stay off on every bar: after a reload, a page or
+-- form change, a slot change and a bar look of its own.
+T.test("macro names: switched off, no bar shows them", function()
+    login({ slots = { [1] = { texture = "m", macro = 5, text = "Mod" },
+                      [62] = { texture = "h", macro = 6, text = "Ham" } } })
+    stub.AlphaRule = true    -- a text color's alpha is the text's alpha, as in game
+    DaylightUI:Set("ActionBars", "look.macroNames", false)
+    stub.RunTimers()
+    local function shown(b) return b.Name:IsShown() and b.Name:GetAlpha() > 0 and (b.Name:GetText() or "") ~= "" end
+    for _, key in ipairs({ "main", "bar2" }) do
+        for i = 1, 12 do T.falsy(shown(btn(key, i)), key .. " " .. i .. " after the switch") end
+    end
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 1)
+    stub.FireEvent("UPDATE_BINDINGS")
+    stub.FireEvent("ACTIONBAR_PAGE_CHANGED")
+    stub.RunTimers()
+    for _, key in ipairs({ "main", "bar2" }) do
+        for i = 1, 12 do T.falsy(shown(btn(key, i)), key .. " " .. i .. " after events") end
+    end
+    stub.AlphaRule = nil
+end)
+
+T.test("macro names: saved off, a reload doesn't bring them back", function()
+    local slots = { [1] = { texture = "m", macro = 5, text = "Mod" },
+                    [62] = { texture = "h", macro = 6, text = "Ham" } }
+    login({ slots = slots })
+    DaylightUI:Set("ActionBars", "look.macroNames", false)
+    stub.AlphaRule = true
+    relog(DaylightUIDB, slots)
+    stub.RunTimers()
+    local function shown(b) return b.Name:IsShown() and b.Name:GetAlpha() > 0 and (b.Name:GetText() or "") ~= "" end
+    T.falsy(shown(btn("main", 1)), "bar 1's macro")
+    T.falsy(shown(btn("bar2", 2)), "bar 2's macro")
+    stub.AlphaRule = nil
+end)
+
+T.test("macro names and keybinds: switched off, a palette change keeps them off", function()
+    login({ bindings = BINDINGS, slots = { [1] = { texture = "m", macro = 5, text = "Mod" } } })
+    stub.AlphaRule = true
+    DaylightUI:Set("ActionBars", "look.macroNames", false)
+    DaylightUI:Set("ActionBars", "look.keybind", false)
+    stub.RunTimers()
+    local b = btn("main", 1)
+    local key = AB().Skin.GetParts(b).key
+    T.eq(b.Name:GetAlpha(), 0, "macro name hidden")
+    T.eq(key:GetAlpha(), 0, "keybind hidden")
+    DaylightUI.Fire("PaletteChanged")
+    stub.RunTimers()
+    T.eq(b.Name:GetAlpha(), 0, "macro name still hidden after a palette change")
+    T.eq(key:GetAlpha(), 0, "keybind still hidden after a palette change")
+    stub.AlphaRule = nil
 end)

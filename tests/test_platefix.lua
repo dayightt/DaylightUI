@@ -54,8 +54,8 @@ T.test("platefix: yes after a step opens a report naming that step", function()
     local text = shownText()
     T.truthy(text, "the copy box is up")
     T.truthy(text:find("step 2 brought them back", 1, true), text)
-    T.truthy(text:find("  1. the plate size", 1, true), "what step 1 did")
-    T.truthy(text:find("  2. ", 1, true), "what step 2 did")
+    T.truthy(text:find("=> same, the plate size and click area", 1, true), "what step 1 did: " .. text)
+    T.truthy(text:find("  2: ", 1, true), "what step 2 did")
     T.truthy(text:find("Before step 1:", 1, true), "the plates as they were")
     T.truthy(text:find("Game plates 1, ours 1", 1, true), text)
     T.truthy(text:find("ShowEnemies=1", 1, true), "the game's plate settings")
@@ -90,7 +90,33 @@ T.test("platefix: after every step with no yes, the report says none did", funct
     T.truthy(said:find("every step", 1, true), said)
     local text = shownText()
     T.truthy(text and text:find("no step brought them back", 1, true), tostring(text))
-    T.truthy(text:find("  7. ", 1, true), "every step listed")
+    T.truthy(text:find("  7: ", 1, true), "every step listed")
+end)
+
+T.test("platefix: a fight in the gap can't leave the game's plates switched off", function()
+    local _, cvars = login()
+    local set = _G.SetCVar
+    _G.SetCVar = function(k, v) if not InCombatLockdown() then set(k, v) end end -- refused in combat, as in game
+    cvars.nameplateShowFriendlyPlayers = "0"
+    local after = 0
+    DaylightUI.PlateReport.CycleShowSwitches(0.5, function() after = after + 1 end)
+    T.eq(cvars.nameplateShowEnemies, "0", "off for the gap")
+    stub.EnterCombat()
+    stub.RunTimers()
+    T.eq(after, 1, "the step carries on")
+    T.eq(cvars.nameplateShowEnemies, "0", "refused in the fight")
+    stub.LeaveCombat()
+    stub.RunTimers()
+    T.eq(cvars.nameplateShowEnemies, "1", "back on after the fight")
+    T.eq(cvars.nameplateShowFriendlyPlayers, "0", "a switch that was off stays off")
+end)
+
+T.test("platefix: logging out in the gap puts the switches back first", function()
+    local _, cvars = login()
+    DaylightUI.PlateReport.CycleShowSwitches(0.5, function() end)
+    T.eq(cvars.nameplateShowEnemies, "0")
+    stub.FireEvent("PLAYER_LOGOUT")
+    T.eq(cvars.nameplateShowEnemies, "1")
 end)
 
 T.test("platefix: yes with no step run asks for a run first, and opens nothing", function()
@@ -125,6 +151,52 @@ T.test("platefix: the report fits one Discord report, log and all", function()
     T.truthy(text:find("  8: ", 1, true), "the last step's counts survive")
     T.truthy(text:find("fight over", 1, true), "the event closest to the failure survives")
     T.truthy(text:find("[Further report lines omitted]", 1, true), "the reader knows when detail was dropped")
+    T.truthy(text:find("Daylight UI now:", 1, true), "a busy log never pushes out the held-open count")
+    T.truthy(text:find("World UI:", 1, true), "a busy log never pushes out the world switch line")
+end)
+
+-- Lines as long as a real 2.1.3 report from a player, whose setup lines took
+-- the whole box and left the log of what happened before with no line at all.
+T.test("platefix: a report as long as a real one still keeps the moments before step 1", function()
+    login()
+    local R = DaylightUI.PlateReport
+    local snap = { "1", "1", "1", game = 3, ours = 3 }
+    local run = { did = {}, trace = {}, log = {}, before = {
+        "Daylight UI 2.1.3. Game plates 1, ours 1, spare 39, hidden by platefps=false",
+        "Settings: scale=1 offsetY=14 dimOthers=false minions=true friendly bars=false",
+        "Game: MinAlpha=0.600000 MaxAlpha=1.000000 OccludedAlphaMult=0.400000 GlobalScale=nil MinScale=1 MaxScale=1 "
+            .. "SelectedScale=1 MaxDistance=60 Stacking enemy=true friendly=false",
+        "Plate settings: clean",
+        "nameplate1: friendly, player=false, minion=false, target=false, behindCamera=false",
+        "  game plate shown=true visible=true alpha=0.60 effective=0.60 strata=WORLD scale=0.64 rectValid=true box=can't measure",
+        "  above it WorldFrame shown=true visible=true alpha=1.00 effective=1.00 strata=WORLD scale=1.00 rectValid=true "
+            .. "box=0,0 1835x768",
+        "  game frame onPlate=false held=true clicks=ours box=ours",
+        "  ours shown=true visible=true alpha=1.00 effective=0.60 strata=MEDIUM scale=0.64 rectValid=true box=can't measure",
+        "  on this plate=true friendly=true nameOnly=true minion=false bar=false name=true group=nil",
+        "Nothing looks wrong.",
+    } }
+    for n = 1, 8 do
+        run.trace[n] = { before = snap, after = snap }
+        run.did[n] = "the game's plates rebuilt, Daylight UI's back on over the game's own, which stay visible "
+            .. "(wait two seconds, and say which of the two you see)"
+    end
+    for i = 30, 1, -1 do run.log[#run.log + 1] = string.format("  -0:%02d plates +2 -1, moment %d", i, i) end
+    local world = { "Other addons: " .. string.rep("SomeAddOn, ", 60) .. "LastAddOn" }
+    for i = 1, 10 do
+        world[#world + 1] = (i == 9 and "Daylight UI now: " or "Setup line: ") .. string.rep("word=1 ", 18)
+    end
+    local text = R.BuildFixReport("Daylight UI 2.1.3 platefix: no step brought them back", run, world)
+    T.truthy(#text <= R.REPORT_MAX, #text)
+    T.truthy(text:find("moment 1\n", 1, true), "the moment closest to step 1 survives: " .. text)
+    local kept = 0
+    for _ in text:gmatch("plates %+2 %-1, moment") do kept = kept + 1 end
+    T.truthy(kept >= 8, "the last minute or so of the log survives, kept " .. kept)
+    T.truthy(text:find("  8: ", 1, true), "every step's counts survive")
+    T.truthy(text:find("Nothing looks wrong.", 1, true), "the plate's verdict survives")
+    T.truthy(text:find("Daylight UI now:", 1, true), "the setup lines survive")
+    T.truthy(text:find("Other addons: SomeAddOn", 1, true), "the start of the addon list survives")
+    T.truthy(text:find("Other addons:", 1, true), "a busy log never pushes out the addon list")
 end)
 
 -- Players can't say what they did before the plates went (their reasons have
@@ -157,7 +229,6 @@ T.test("platefix: the report carries a log of what happened before step 1", func
     local f = CreateFrame("Frame", nil, UIParent)
     f.SetFlattensRenderLayers = function() end
     f.SetIsFrameBuffer = function() end
-    DaylightUI.Fade.BUFFERS = true
     DaylightUI.Fade.Whole(f, "test", true)
     stub.RunTimers()
     stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate1")
@@ -172,7 +243,7 @@ T.test("platefix: the report carries a log of what happened before step 1", func
         "restriction 1=2", "AFK screen", "UI faded out", "UI back", "buffers drawn 1", "plates +1 -1" }) do
         T.truthy(text:find(want, 1, true), want .. " in: " .. text)
     end
-    local log = text:match("(What happened before step 1.-)\n\n")
+    local log = (text .. "\n\n"):match("(What happened before step 1.-)\n\n")
     T.truthy(log, text)
     local _, fights = log:gsub("fight\n", "")
     T.eq(fights, 1, "the fight after step 1 isn't in it")
@@ -182,16 +253,37 @@ T.test("platefix: the report carries a log of what happened before step 1", func
     T.truthy(R.LogSize() <= R.LOG_SIZE, "kept to a size")
 end)
 
+T.test("platefix: the last loading screen, zone change and lost control stay in the report past the log", function()
+    local NP = login()
+    local R = DaylightUI.PlateReport
+    _G.GetRealZoneText = function() return "Tirisfal Glades" end
+    stub.FireEvent("LOADING_SCREEN_DISABLED")
+    stub.Advance(300)
+    stub.FireEvent("PLAYER_CONTROL_LOST")
+    stub.Advance(95)
+    stub.FireEvent("PLAYER_CONTROL_GAINED")
+    _G.GetRealZoneText = function() return "Undercity" end
+    stub.FireEvent("ZONE_CHANGED_NEW_AREA")
+    -- A busy minute pushes all of it out of the log.
+    for i = 1, R.LOG_SIZE + 5 do R.Note("thing" .. i) end
+    stub.Advance(60)
+    local line = R.Travel()
+    T.truthy(line:find("loading screens 1 (last -7:35 into Tirisfal Glades)", 1, true), line)
+    T.truthy(line:find("zone change -1:00 into Undercity", 1, true), line)
+    T.truthy(line:find("control last back -1:00 after 95 s", 1, true), line)
+    NP.Manager.Fix()
+    local text = NP.Manager.FixReport(1)
+    T.truthy(text:find("Travel: loading screens 1", 1, true), "in the report: " .. text)
+end)
+
 T.test("platefix: the log keeps only the latest moments, and the same thing again counts up", function()
     login()
     local R = DaylightUI.PlateReport
-    for i = 1, R.LOG_SIZE + 10 do
-        stub.FireEvent("CVAR_UPDATE", "setting" .. i, "1")
-    end
+    for i = 1, R.LOG_SIZE + 10 do R.Note("thing" .. i) end
     T.eq(R.LogSize(), R.LOG_SIZE)
     local text = table.concat(R.LogLines(), "\n")
-    T.falsy(text:find("setting1=1\n", 1, true), "the oldest went")
-    T.truthy(text:find("setting" .. (R.LOG_SIZE + 10) .. "=1", 1, true), text)
+    T.falsy(text:find("thing1\n", 1, true), "the oldest went")
+    T.truthy(text:find("thing" .. (R.LOG_SIZE + 10), 1, true), text)
     stub.FireEvent("PLAYER_REGEN_DISABLED")
     stub.FireEvent("PLAYER_REGEN_ENABLED")
     stub.FireEvent("PLAYER_REGEN_DISABLED")
@@ -200,6 +292,66 @@ T.test("platefix: the log keeps only the latest moments, and the same thing agai
     stub.FireEvent("CVAR_UPDATE", "same", "1")
     text = table.concat(R.LogLines(), "\n")
     T.truthy(text:find("same=1 (x2)", 1, true), text)
+end)
+
+T.test("platefix: an addon easing the sound takes one line, not the whole log", function()
+    login()
+    local R = DaylightUI.PlateReport
+    R.Note("fight")
+    local base = R.LogSize()
+    for step = 1, 9 do
+        local k = step / 10
+        stub.FireEvent("CVAR_UPDATE", "Sound_MusicVolume", tostring(0.3 + k / 10))
+        stub.FireEvent("CVAR_UPDATE", "Sound_AmbienceVolume", tostring(0.5 + k / 10))
+        stub.FireEvent("CVAR_UPDATE", "Sound_SFXVolume", tostring(0.9 + k / 10))
+        stub.Advance(0.1)
+    end
+    T.eq(R.LogSize(), base + 1, "one line for the sound")
+    local text = table.concat(R.LogLines(), "\n")
+    T.truthy(text:find("settings Sound_MusicVolume=0.39 Sound_AmbienceVolume=0.59 Sound_SFXVolume=0.99 (27 changes)",
+        1, true), text)
+    -- A setting changed long after starts its own line, and one setting alone reads as before.
+    stub.Advance(R.FOLD_GAP.settings + 1)
+    stub.FireEvent("CVAR_UPDATE", "nameplateShowEnemies", "0")
+    stub.FireEvent("CVAR_UPDATE", "nameplateShowEnemies", "1")
+    T.eq(R.LogSize(), base + 2)
+    text = table.concat(R.LogLines(), "\n")
+    T.truthy(text:find("setting nameplateShowEnemies=1 (x2)", 1, true), text)
+    -- More settings than fit name the first ones and count the rest.
+    stub.Advance(R.FOLD_GAP.settings + 1)
+    for i = 1, R.FOLD_NAMES + 3 do stub.FireEvent("CVAR_UPDATE", "s" .. i, "1") end
+    text = table.concat(R.LogLines(), "\n")
+    T.truthy(text:find("s6=1 +3 more (9 changes)", 1, true), text)
+end)
+
+T.test("platefix: a visit to an NPC is one line with its windows and quests", function()
+    login()
+    local R = DaylightUI.PlateReport
+    _G.Enum = _G.Enum or {}
+    _G.Enum.PlayerInteractionType = { Gossip = 3, QuestGiver = 4, Trainer = 7 }
+    _G.C_QuestLog = _G.C_QuestLog or {}
+    _G.C_QuestLog.GetTitleForQuestID = function(id) return id == 452 and "Pyrewood Ambush" or nil end
+    R.Note("fight")
+    local base = R.LogSize()
+    stub.FireEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 3)
+    stub.Advance(2)
+    stub.FireEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 3)
+    stub.FireEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 4)
+    stub.Advance(30)
+    stub.FireEvent("QUEST_ACCEPTED", 452)
+    stub.FireEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", 4)
+    T.eq(R.LogSize(), base + 1)
+    local text = table.concat(R.LogLines(), "\n")
+    T.truthy(text:find("NPC Gossip, closed, QuestGiver, took quest Pyrewood Ambush, closed", 1, true), text)
+    -- A quest handed in with no NPC window, after a fight, has its own line by its number.
+    R.Note("fight")
+    stub.FireEvent("QUEST_TURNED_IN", 999, 0, 0)
+    text = table.concat(R.LogLines(), "\n")
+    T.truthy(text:find("handed in quest 999", 1, true), text)
+    T.falsy(text:find("NPC handed in", 1, true), "not called an NPC visit: " .. text)
+    -- A secret kind never reaches a comparison.
+    stub.FireEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", stub.Secret(7))
+    T.truthy(table.concat(R.LogLines(), "\n"):find("NPC ", 1, true))
 end)
 
 T.test("platefix: the log is in the report with the Nameplates module off too", function()
@@ -237,7 +389,7 @@ T.test("platefix: step 5 puts the plates back without the stacking frame", funct
     local np = C_NamePlate.GetNamePlateForUnit("nameplate1")
     local before = np.stackSet
     local said = runTo(NP, 1)
-    T.truthy(said:find("5/8", 1, true), said)
+    T.truthy(said:find("5/" .. NP.Manager.FIX_STEPS, 1, true), said)
     local p = NP.Manager.byUnit.nameplate1
     T.truthy(p, "the plate is back on")
     T.truthy(np.stackSet > before, "the game's plate was pointed somewhere new")
@@ -370,7 +522,6 @@ T.test("platefix: the report names Daylight UI's modules and its own global piec
     local f = CreateFrame("Frame", nil, UIParent)
     f.SetFlattensRenderLayers = function() end
     f.SetIsFrameBuffer = function() end
-    DaylightUI.Fade.BUFFERS = true
     DaylightUI.Fade.Whole(f, "test", true)
     stub.RunTimers()
     text = table.concat(NP.Manager.ReportWorld(), "\n")
@@ -498,7 +649,7 @@ T.test("platefix: the log names who switched the plates and bubbles off", functi
     withStack("", function() SetInWorldUIVisibility(false) end)
     NP.Manager.Fix()
     local text = NP.Manager.FixReport(1)
-    local log = text:match("(What happened before step 1.-)\n\n")
+    local log = (text .. "\n\n"):match("(What happened before step 1.-)\n\n")
     T.truthy(log, text)
     for _, want in ipairs({ "whole UI and plates off by SomeAfkAddon", "UI hidden", "UI shown",
         "plates and bubbles off by a key or the client" }) do
@@ -520,17 +671,17 @@ T.test("platefix: the report counts speech bubbles", function()
     T.truthy(line:find("never set this session", 1, true), line)
 end)
 
-T.test("platefix: the last step brings the switch for plates and bubbles back", function()
+T.test("platefix: step 8 brings the switch for plates and bubbles back", function()
     local NP = login()
     SetInWorldUIVisibility(false)
     T.falsy(stub.inWorldUI, "the UI is up, plates and bubbles aren't")
     local said
-    for _ = 1, NP.Manager.FIX_STEPS do
+    for _ = 1, 8 do
         said = NP.Manager.Fix()
         stub.RunTimers()
         stub.RunTimers()
     end
-    T.truthy(said:find("8/8", 1, true) and said:find("off and back on", 1, true), said)
+    T.truthy(said:find("8/" .. NP.Manager.FIX_STEPS, 1, true) and said:find("off and back on", 1, true), said)
     T.truthy(stub.inWorldUI, "plates and bubbles back")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -538,11 +689,11 @@ end)
 -- Caught live once: the plates and a fresh bubble were there and "visible" to
 -- Lua, the switch was never touched, and nothing drew. Setting it on when it's
 -- already on may do nothing, so the step switches it off and then back on.
-T.test("platefix: the last step switches plates and bubbles off, then back on", function()
+T.test("platefix: step 8 switches plates and bubbles off, then back on", function()
     local NP = login()
     local calls, was = {}, _G.SetInWorldUIVisibility
     _G.SetInWorldUIVisibility = function(v) calls[#calls + 1] = v; was(v) end
-    for _ = 1, NP.Manager.FIX_STEPS - 1 do NP.Manager.Fix(); stub.RunTimers(); stub.RunTimers() end
+    for _ = 1, 7 do NP.Manager.Fix(); stub.RunTimers(); stub.RunTimers() end
     local said = NP.Manager.Fix()
     T.eq(calls[1], false, "off first")
     T.eq(#calls, 1, "on only after a moment")
@@ -553,6 +704,76 @@ T.test("platefix: the last step switches plates and bubbles off, then back on", 
     T.truthy(said:find("off and back on", 1, true), said)
     T.truthy(DaylightUI.PlateReport.WorldUI():find("last set on by /dui platefix", 1, true))
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Caught live on two PCs: a square made on WorldFrame didn't draw while one on
+-- UIParent did, and every Lua read of WorldFrame matched a healthy session.
+-- Steps 9 on each change one thing on WorldFrame for a moment and put it back.
+local function worldFrame()
+    _G.WorldFrame = CreateFrame("Frame", "WorldFrame")
+    WorldFrame:SetFrameLevel(1)
+    WorldFrame:SetClipsChildren(true)
+    return WorldFrame
+end
+
+T.test("platefix: steps 9 on change the plates' layer for a moment, then put it back as it was", function()
+    local NP = login()
+    local wf = worldFrame()
+    for _ = 1, 8 do NP.Manager.Fix(); stub.RunTimers(); stub.RunTimers() end
+    T.eq(NP.Manager.FIX_STEPS, 8 + #DaylightUI.PlateReport.WORLD_STEPS)
+    local seen = {}
+    for n = 9, NP.Manager.FIX_STEPS do
+        local said = NP.Manager.Fix()
+        T.truthy(said:find(n .. "/" .. NP.Manager.FIX_STEPS, 1, true), said)
+        T.truthy(said:find("drawn on", 1, true), said)
+        seen[n] = { alpha = wf:GetAlpha(), level = wf:GetFrameLevel(), clips = wf:DoesClipChildren(), shown = wf:IsShown() }
+        T.truthy(DaylightUI.PlateReport.FixBusy(), "the next step waits until it's put back")
+        stub.RunTimers()
+        stub.RunTimers()
+        T.eq(wf:GetAlpha(), 1, "alpha back after step " .. n)
+        T.eq(wf:GetFrameLevel(), 1, "level back after step " .. n)
+        T.eq(wf:DoesClipChildren(), true, "clipping back after step " .. n)
+        T.truthy(wf:IsShown(), "shown after step " .. n)
+    end
+    T.truthy(seen[9].alpha < 1, "9 fades it a hair")
+    T.eq(seen[10].level, 2, "10 moves it up a level")
+    T.eq(seen[11].clips, false, "11 switches the edge cut")
+    T.falsy(seen[12].shown, "12 hides it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.WorldFrame = nil
+end)
+
+T.test("platefix: a fight starting mid-step puts the plates' layer back once it's over", function()
+    local NP = login()
+    local wf = worldFrame()
+    for _ = 1, 11 do NP.Manager.Fix(); stub.RunTimers(); stub.RunTimers() end
+    NP.Manager.Fix() -- step 12 hides it
+    T.falsy(wf:IsShown())
+    stub.EnterCombat()
+    stub.RunTimers()
+    T.falsy(wf:IsShown(), "left alone in the fight")
+    T.falsy(DaylightUI.PlateReport.FixBusy(), "the run isn't stuck waiting on the fight")
+    stub.LeaveCombat()
+    stub.RunTimers()
+    T.truthy(wf:IsShown(), "shown again after the fight")
+    _G.WorldFrame = nil
+end)
+
+T.test("platefix: with the Nameplates module off, the plates' layer steps run too", function()
+    stub.Load({ before = function()
+        _G.C_NamePlate = { GetNamePlateForUnit = function() end }
+        stub.units = { player = { name = "Me", class = "PRIEST", isPlayer = true } }
+    end })
+    _G.SetCVar = function() end
+    _G.GetCVar = function() end
+    local wf = worldFrame()
+    local R = DaylightUI.PlateReport
+    T.eq(#R.FIX, 3 + #R.WORLD_STEPS)
+    local said
+    for _ = 1, 4 do said = R.Fix(); stub.RunTimers(); stub.RunTimers() end
+    T.truthy(said:find("4/" .. #R.FIX, 1, true) and said:find("drawn on", 1, true), said)
+    T.eq(wf:GetAlpha(), 1)
+    _G.WorldFrame = nil
 end)
 
 T.test("platefix: with the Nameplates module off, the last step turns the switch back on too", function()
@@ -637,6 +858,21 @@ T.test("platefix: the last step turns the whole UI's switch on too", function()
     T.truthy(DaylightUI.PlateReport.WorldUI():find("last set on by /dui platefix", 1, true))
 end)
 
+-- The game re-adds its plates a moment after the switch comes back on. A
+-- step that ends at once reads zero plates "after" while they're returning.
+T.test("platefix: the last step finishes only after the plates had time to come back", function()
+    login()
+    local R = DaylightUI.PlateReport
+    local queue, was = {}, C_Timer.After
+    C_Timer.After = function(_, fn) queue[#queue + 1] = fn end
+    R.InWorldBack()
+    table.remove(queue, 1)() -- the switch back on
+    T.truthy(R.FixBusy(), "still waiting for the game's plates")
+    C_Timer.After = was
+    for _, fn in ipairs(queue) do fn() end
+    T.falsy(R.FixBusy(), "done once they had their moment")
+end)
+
 -- Steps 3 and 5 to 8 finish a moment after they're typed. Running the next one
 -- (or answering yes) before then mixes two steps, so "step N brought them
 -- back" would name the wrong one.
@@ -668,19 +904,19 @@ T.test("platefix: the report traces each step's switches and plates near the top
     local text = shownText()
     T.truthy(text, "the copy box is up")
     local trace = text:find("Each step, before => after", 1, true)
-    T.truthy(trace and trace < text:find("  1. the plate size", 1, true), text)
-    T.truthy(text:find("  3: E1 FP1 FN0 G1 O0 => E1 FP1 FN0 G1 O1", 1, true), text)
+    T.truthy(trace and trace < text:find(", the plate size", 1, true), text)
+    T.truthy(text:find("  3: E1 FP1 FN0 G1 O0 => E1 FP1 FN0 G1 O1, the game", 1, true), text)
     T.truthy(text:find("  At yes: E0 FP1 FN0 G1 O1", 1, true), text)
 end)
 
 T.test("platefix: switch changes stay in the report after the log has filled", function()
     local NP = login()
     withStack("", function() SetInWorldUIVisibility(false) end)
-    for i = 1, 30 do stub.FireEvent("CVAR_UPDATE", "someSetting" .. i, "1") end
+    for i = 1, 30 do DaylightUI.PlateReport.Note("someThing" .. i) end
     withStack("", function() SetInWorldUIVisibility(true) end)
     NP.Manager.Fix()
     local text = NP.Manager.FixReport(1)
-    local log = text:match("(What happened before step 1.-)\n\n")
+    local log = (text .. "\n\n"):match("(What happened before step 1.-)\n\n")
     T.truthy(log, text)
     T.falsy(log:find("plates and bubbles off", 1, true), "gone from the log")
     T.truthy(text:find("switch changes: off by a key or the client -0:00, on by a key or the client -0:00", 1, true),
@@ -719,4 +955,35 @@ T.test("platefix: step 1 says so when the game refuses the plate size", function
     T.truthy(#stub.errors >= 1, "the refusal reached the error log")
     local text = NP.Manager.FixReport(1)
     T.truthy(text:find("size refused", 1, true), "the report carries the game's words")
+end)
+
+-- A player with every kind of plate switched off in the game's settings (the
+-- game's "Show enemy nameplates" key flips one of them) has no plates to bring
+-- back. platefix says so instead of running its steps, and the check says so
+-- instead of "Nothing looks wrong".
+T.test("platefix: with every plate kind switched off it says so and runs no step", function()
+    local NP, cvars = login()
+    cvars.nameplateShowEnemies, cvars.nameplateShowFriendlyPlayers, cvars.nameplateShowFriendlyNpcs = "0", "0", "0"
+    local said = NP.Manager.Fix()
+    T.truthy(said:find("switched off", 1, true), said)
+    T.eq(NP.Manager.fixStep, nil, "no step ran")
+    local lines = NP.Manager.CheckLines()
+    T.truthy(lines[#lines]:find("switched off", 1, true), lines[#lines])
+    cvars.nameplateShowFriendlyNpcs = "1"
+    said = NP.Manager.Fix()
+    T.truthy(said:find("platefix 1/", 1, true), "one kind on: the steps run, " .. said)
+end)
+
+T.test("platefix: with the Nameplates module off, every plate kind switched off is said too", function()
+    stub.Load({ before = function()
+        _G.C_NamePlate = { GetNamePlateForUnit = function() end }
+        stub.units = { player = { name = "Me", class = "PRIEST", isPlayer = true } }
+    end })
+    _G.SetCVar = function() end
+    _G.GetCVar = function() return "0" end
+    local R = DaylightUI.PlateReport
+    local said = R.Fix()
+    T.truthy(said:find("switched off", 1, true), said)
+    local lines = R.CheckLines()
+    T.truthy(lines[#lines]:find("switched off", 1, true), lines[#lines])
 end)

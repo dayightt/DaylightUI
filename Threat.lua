@@ -42,11 +42,20 @@ function Threat.ValuesSecret(unit, mob)
     return false
 end
 
+-- Whether mob keeps a threat list. Players and what they control (pets, totems)
+-- don't, though the game still answers threat for them in a fight, so an enemy
+-- player in a battleground would read as a mob attacking you or someone else.
+function Threat.HasList(mob)
+    if type(UnitPlayerControlled) ~= "function" or type(mob) ~= "string" then return true end
+    local v = UnitPlayerControlled(mob)
+    return isSecret(v) or v ~= true
+end
+
 -- Your (or unit's) standing on mob from the plain answers: "aggro" (it's on
 -- you), "warn" (close to pulling), "safe" (on its list, well below), or nil
 -- (not on its list, or the game won't say). Returns the status second.
 function Threat.Level(unit, mob)
-    if type(UnitThreatSituation) ~= "function" then return nil end
+    if type(UnitThreatSituation) ~= "function" or not Threat.HasList(mob) then return nil end
     local ok, status = pcall(UnitThreatSituation, unit, mob)
     status = ok and number(status) or nil
     if not status then return nil end
@@ -90,7 +99,55 @@ function Threat.IsTank()
     if tankCache == nil then tankCache = readTank() end
     return tankCache
 end
-function Threat.Forget() tankCache = nil end
+
+-- The group's other tanks, as unit tokens: a tank role, or the raid's main tank
+-- (raids on Forever often mark tanks that way instead). Never you. Read once
+-- per roster or role change, not on every threat event.
+local function isTank(unit, index)
+    if plain(UnitGroupRolesAssigned, unit) == "TANK" then return true end
+    if index and type(GetRaidRosterInfo) == "function" then
+        local ok, _, _, _, _, _, _, _, _, _, duty = pcall(GetRaidRosterInfo, index)
+        if ok and not isSecret(duty) and duty == "MAINTANK" then return true end
+    end
+    return false
+end
+
+local function readOtherTanks()
+    local out = {}
+    if plain(IsInRaid) == true then
+        for i = 1, math.min(plain(GetNumGroupMembers) or 0, 40) do
+            local unit = "raid" .. i
+            if plain(UnitIsUnit, unit, "player") ~= true and isTank(unit, i) then out[#out + 1] = unit end
+        end
+    elseif plain(IsInGroup) == true then
+        for i = 1, 4 do
+            local unit = "party" .. i
+            if isTank(unit) then out[#out + 1] = unit end
+        end
+    end
+    return out
+end
+
+local otherTanks
+function Threat.OtherTanks()
+    if not otherTanks then otherTanks = readOtherTanks() end
+    return otherTanks
+end
+
+-- Whether another tank holds mob (tanking it, securely or not). The state stays
+-- plain for units in your group, so only a plain answer counts.
+function Threat.OtherTankHolds(mob)
+    if type(UnitThreatSituation) ~= "function" then return false end
+    local list = Threat.OtherTanks()
+    for i = 1, #list do
+        local ok, status = pcall(UnitThreatSituation, list[i], mob)
+        status = ok and number(status) or nil
+        if status and status >= 2 then return true end
+    end
+    return false
+end
+
+function Threat.Forget() tankCache, otherTanks = nil, nil end
 for _, e in ipairs({ "PLAYER_ROLES_ASSIGNED", "GROUP_ROSTER_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED",
                      "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_ENTERING_WORLD" }) do
     DUI.RegisterEvent(e, Threat.Forget)

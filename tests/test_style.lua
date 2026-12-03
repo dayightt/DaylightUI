@@ -143,42 +143,80 @@ T.test("window background color: windows and panels follow it, other shells keep
     T.near(win.bg.__color[1], S.BACKGROUND[1])
 end)
 
-T.test("a window can have its own opacity, and General's Apply brings every one back", function()
+T.test("a window can have its own look, starting from General's, and General's Apply brings every one back", function()
     local DUI = stub.Load()
     local Book = DUI.Style.Shell(CreateFrame("Frame", nil, UIParent), { window = "Book" })
     local Other = DUI.Style.Shell(CreateFrame("Frame", nil, UIParent), { window = "Inspect" })
     DUI:Set("general", "windowAlpha", 0.6)
+    DUI:Set("general", "borderPx", 4)
     stub.RunTimers()
     T.near(Book.bg.__color[4], 0.6)
 
-    DUI:Set("Book", "windowAlpha", 0.3)
-    T.near(Book.bg.__color[4], 0.6)
-    DUI:Set("Book", "windowAlphaOwn", true)
-    T.near(Book.bg.__color[4], 0.3)
-    DUI:Set("Book", "windowAlpha", 0.2)
+    DUI:Set("Book", "frameStyle.windowAlpha", 0.3)
+    T.near(Book.bg.__color[4], 0.6, nil, "its own values wait for the switch")
+    DUI:Set("Book", "frameStyle.windowAlpha", 0.85)
+    DUI:Set("Book", "frameStyle.global", false)
+    T.near(DUI:Get("Book", "frameStyle.windowAlpha"), 0.6, nil, "it starts from what General shows")
+    T.eq(DUI:Get("Book", "frameStyle.borderPx"), 4)
+    T.near(Book.bg.__color[4], 0.6, nil, "so nothing jumps")
+
+    DUI:Set("Book", "frameStyle.windowAlpha", 0.2)
     T.near(Book.bg.__color[4], 0.2)
     T.near(Other.bg.__color[4], 0.6)
+    DUI:Set("Book", "frameStyle.borderAlpha", 0.5)
+    T.near(Book.border.LEFT.__vertex[4], 0.5, nil, "its border too, at once")
+    T.near(Other.border.LEFT.__vertex[4], 1)
 
     DUI:Set("general", "windowAlpha", 0.7)
     stub.RunTimers()
     T.near(Book.bg.__color[4], 0.2)
     T.near(Other.bg.__color[4], 0.7)
 
-    DUI.Options.ApplyWindowAlpha()
+    DUI.Options.ApplyGlobalStyle()
     T.near(Book.bg.__color[4], 0.7)
-    T.eq(DUI:Get("Book", "windowAlphaOwn"), false)
+    T.near(Book.border.LEFT.__vertex[4], 1)
+    T.eq(DUI:Get("Book", "frameStyle.global"), true)
 end)
 
-T.test("every separate background opacity is one Apply reaches", function()
-    local DUI = stub.Load({ buffs = true, skins = true, bags = true, qol = true, chat = true, infopanel = true, quests = true, tooltip = true })
-    T.truthy(#DUI.DB.ALL_BACKS >= 18, "panels and windows both listed")
-    for _, b in ipairs(DUI.DB.ALL_BACKS) do
+T.test("a value already set on a section stays when its global style goes off", function()
+    local DUI = stub.Load()
+    DUI:Set("general", "borderPx", 4)
+    DUI:Set("Book", "frameStyle.shadowPx", 9)
+    DUI:Set("Book", "frameStyle.global", false)
+    T.eq(DUI:Get("Book", "frameStyle.shadowPx"), 9)
+    T.eq(DUI:Get("Book", "frameStyle.borderPx"), 4)
+end)
+
+T.test("every section's look is one General's Apply reaches, and starts on the global style", function()
+    local DUI = stub.Load({ buffs = true, skins = true, bags = true, qol = true, chat = true, infopanel = true, quests = true, tooltip = true, procs = true, auctionhouse = true })
+    T.truthy(#DUI.DB.LOOKS >= 24, "panels and windows both listed")
+    for _, b in ipairs(DUI.DB.LOOKS) do
         local mod = DUI:GetModule(b[1])
         T.truthy(mod, b[1] .. " is a module")
-        -- Tooltips start on their own opacity, as solid as they always were.
-        T.eq(DUI.DB.GetPath(mod.defaults, b[2] .. "Own"), b[1] == "Tooltip", b[1] .. " " .. b[2])
-        T.eq(type(DUI.DB.GetPath(mod.defaults, b[2])), "number", b[1] .. " " .. b[2])
+        local d = DUI.DB.GetPath(mod.defaults, b[2])
+        T.eq(type(d), "table", b[1] .. " " .. b[2])
+        T.eq(d.global, true, b[1] .. " " .. b[2])
+        for _, k in ipairs(DUI.Style.LOOK_KEYS) do T.truthy(d[k] ~= nil, b[1] .. " " .. b[2] .. "." .. k) end
     end
+end)
+
+T.test("on the global style a section keeps what's its own by design and takes the rest from General", function()
+    local DUI = stub.Load({ tooltip = true, infopanel = true })
+    local S = DUI.Style
+    DUI:Set("general", "borderPx", 5)
+    DUI:Set("general", "windowAlpha", 0.5)
+    local tip = S.LookOf("Tooltip")
+    T.near(tip.windowAlpha, 0.92, nil, "tooltips stay a little more solid")
+    T.eq(tip.borderPx, 5)
+    local bar = S.LookOf({ "InfoPanel", "databar.frameStyle" })
+    T.eq(bar.borderAlpha, 0, "the data bar has no border")
+    T.near(bar.windowAlpha, 0.5)
+    T.eq(S.LookOf("Bags"), DUI.DB.General(), "a section with nothing of its own is General itself")
+
+    DUI:Set("general", "borderPx", 6)
+    DUI:Set("Tooltip", "frameStyle.global", false)
+    T.near(DUI:Get("Tooltip", "frameStyle.windowAlpha"), 0.92, nil, "its design isn't overwritten by General's on the way off")
+    T.eq(DUI:Get("Tooltip", "frameStyle.borderPx"), 6)
 end)
 
 T.test("text is outlined with a soft drop shadow", function()
@@ -605,8 +643,9 @@ T.test("a big rounding on a thick border keeps the inner curve off thin bars", f
     DUI.Style.LayoutShell(s)
     local u = 768 / 1080
     local T8 = DUI.Pixel.Px(s, 8)
-    T.near(s.border.TOPLEFT:GetWidth(), 24 * u, 1e-6, "the outline keeps its rounding")
-    T.near(s.fillet.TOPLEFT:GetWidth(), (42 - 2 * T8) / 4, 1e-6, "the inner curve is a quarter of the inside")
+    local F = (42 - 2 * T8) / 4
+    T.near(s.fillet.TOPLEFT:GetWidth(), F, 1e-6, "the inner curve is a quarter of the inside")
+    T.near(s.border.TOPLEFT:GetWidth(), T8 + F, 1e-6, "the outline curves round the same center, so it stays as thick at the corner")
     -- The ring's hole is centered on the inner curve's center.
     local _, _, _, x, y = s.holes[s.border.TOPLEFT]:GetPoint(1)
     T.near(x, T8 + (42 - 2 * T8) / 4); T.near(y, -(T8 + (42 - 2 * T8) / 4))
@@ -614,6 +653,20 @@ T.test("a big rounding on a thick border keeps the inner curve off thin bars", f
     s:SetSize(300, 300)
     DUI.Style.LayoutShell(s)
     T.near(s.fillet.TOPLEFT:GetWidth(), 24 * u - T8, 1e-6)
+    T.near(s.border.TOPLEFT:GetWidth(), 24 * u, 1e-6, "and its full outline rounding")
+end)
+
+T.test("a combo pip's thin border stays even round its corners", function()
+    local DUI = stub.Load()
+    local f = CreateFrame("Frame", nil, UIParent)
+    local s = DUI.Style.Shell(f, { borderPx = 2, noBevel = true })
+    s:SetSize(20, 8)   -- a pip of the personal display's combo row
+    DUI.Style.LayoutShell(s)
+    local T2 = DUI.Pixel.Px(s, 2)
+    local F = (8 - 2 * T2) / 4
+    T.near(s.border.TOPLEFT:GetWidth(), T2 + F, 1e-6, "outer curve on the inner curve's center")
+    local _, _, _, x = s.holes[s.border.TOPLEFT]:GetPoint(1)
+    T.near(x, T2 + F)
 end)
 
 T.test("a zero corner curve hides the corner pieces instead of sizing them 0", function()
@@ -737,6 +790,19 @@ T.test("an angled end carries the band and its inner line on their own lines", f
     T.truthy(band < 0 and line < band and inner < line, "outline, band, line, contents, from the edge in")
 end)
 
+T.test("a piece clipped before the first slant still leaves the shell's ends angled", function()
+    local DUI = stub.Load()
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetSize(200, 40)
+    local s = DUI.Style.Shell(f)
+    local piece = f:CreateTexture()
+    piece:SetAllPoints()
+    DUI.Style.Clip(f, piece, "inner")
+    DUI.Style.Slant(f, "both", 10)
+    T.truthy(#(s.bg.__masks or {}) > 0, "the shell's background is cut")
+    T.truthy(#(piece.__masks or {}) > 0, "and the piece too")
+end)
+
 T.test("an angled end masks only what can reach it; a narrow frame keeps every mask", function()
     local DUI = stub.Load()
     local f = CreateFrame("Frame", nil, UIParent)
@@ -808,6 +874,72 @@ T.test("an angled end's layers are strips that stop short of the contents", func
     T.eq(#masks(s.slantFill.right), 0, "no angle, no masks")
 end)
 
+T.test("bar ends: each end's shape from its own two switches, and its glyph", function()
+    local DUI = stub.Load()
+    local S = DUI.Style
+    -- Each of the four shapes, both ends angled.
+    local side, under = S.EndsOf(true, false, true, false)
+    T.eq(side, "both"); T.eq(under, nil, "\\--/ : both ends top out")
+    side, under = S.EndsOf(true, true, true, false)
+    T.eq(under, "left", "/--/ : the left end flipped alone")
+    side, under = S.EndsOf(true, false, true, true)
+    T.eq(under, "right", "\\--\\ : the right end flipped alone")
+    side, under = S.EndsOf(true, true, true, true)
+    T.eq(under, "both", "/--\\")
+    -- A straight end never counts as flipped.
+    side, under = S.EndsOf(false, true, true, false)
+    T.eq(side, "right"); T.eq(under, nil)
+    side, under = S.EndsOf(false, false, false, true)
+    T.eq(side, nil); T.eq(under, nil)
+    -- Glyphs are what the player sees: / on the right is the usual angle.
+    T.eq(S.EndGlyph("right", true, false), "slash")
+    T.eq(S.EndGlyph("right", true, true), "backslash")
+    T.eq(S.EndGlyph("left", true, false), "backslash")
+    T.eq(S.EndGlyph("left", true, true), "slash")
+    T.eq(S.EndGlyph("left", false, true), "straight")
+    for _, e in ipairs({ "left", "right" }) do
+        for _, g in ipairs({ "straight", "slash", "backslash" }) do
+            local on, flip = S.EndFromGlyph(e, g)
+            T.eq(S.EndGlyph(e, on, flip), g, e .. " " .. g .. " round trip")
+        end
+    end
+end)
+
+T.test("bar ends: a hung bar's dropped end starts its line at the frame's bottom corner", function()
+    local DUI = stub.Load()
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetSize(200, 40)
+    DUI.Style.Shell(f)
+    DUI.Style.Slant(f, "both", 8, nil, "right")
+    local h = CreateFrame("Frame", nil, UIParent)
+    h:SetSize(200, 20)
+    h:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, 0)
+    local s = DUI.Style.Shell(h)
+    -- The line over the frame and the bar together is 60 tall, cut 12 (same slope as 8 over 40).
+    DUI.Style.Slant(h, "both", 12, { frame = f, height = 60, drop = { right = 40 } })
+    local function mask(tex, file)
+        for _, m in ipairs(tex.__masks or {}) do
+            -- A joined bar wears the crisp version of each image.
+            local t = m.__texture or ""
+            if t == DaylightUI.MEDIA .. file or t == DaylightUI.MEDIA .. file:gsub("%.png$", "-sharp.png") then return m end
+        end
+    end
+    -- The right end, under a flipped one: its line runs from 40 down (the frame's
+    -- bottom corner) over the 20 left, so its cut is 4 and it leans top out.
+    local right = mask(s.bg, "mask-slant-r.png")
+    T.truthy(right, "the right end is cut the usual way round: a chevron")
+    local p, rel, rp, x, y = right:GetPoint(1)
+    T.eq(rel, f); T.eq(p, "TOPRIGHT"); T.eq(rp, "TOPRIGHT")
+    T.eq(y, -40, "starts at the frame's bottom")
+    T.eq(right:GetWidth(), 16, "4x a cut of 4")
+    T.eq(right:GetHeight(), 20)
+    -- The left end continues the frame's line from its top, as before.
+    local left = mask(s.bg, "mask-slant-l.png")
+    p, rel, rp, x, y = left:GetPoint(1)
+    T.eq(rel, f); T.eq(y, 0)
+    T.eq(left:GetWidth(), 48); T.eq(left:GetHeight(), 60)
+end)
+
 T.test("a cut of 0 is a straight end, not an angled one with nothing to cut", function()
     local DUI = stub.Load()
     local f = CreateFrame("Frame", nil, UIParent)
@@ -819,6 +951,29 @@ T.test("a cut of 0 is a straight end, not an angled one with nothing to cut", fu
     T.isnil(DUI.Style.GetSlant(f).side)
     T.truthy(s.border.RIGHT:IsShown(), "its edge back")
     T.eq(#(s.bg.__masks or {}), 0, "no mask left on the background")
+end)
+
+T.test("a texture clipped twice on one frame wears each end's mask once, so both ends fit", function()
+    -- A party frame's inner cast bar: its background follows the power fill
+    -- (Style.ClipLike) and is clipped to the frame again. Angling the second
+    -- end wore the first end's mask twice plus the second's: four masks.
+    local DUI = stub.Load()
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetSize(200, 40)
+    DUI.Style.Shell(f)
+    local bar = CreateFrame("StatusBar", nil, f)
+    local fill = bar:CreateTexture()
+    local bg = bar:CreateTexture()
+    DUI.Style.Clip(f, fill, "inner")
+    DUI.Style.ClipLike(bg, fill)
+    DUI.Style.Clip(f, bg, "inner")
+    DUI.Style.Slant(f, "right", 10)
+    T.eq(bg:GetNumMaskTextures(), 1, "one end, one mask")
+    DUI.Style.Slant(f, "both", 10)
+    T.eq(bg:GetNumMaskTextures(), 2, "each end's mask once")
+    T.truthy(bg:GetMaskTexture(1) ~= bg:GetMaskTexture(2), "two different masks")
+    DUI.Style.Slant(f, "left", 10)
+    T.eq(bg:GetNumMaskTextures(), 1, "back to one end")
 end)
 
 T.test("an end leaning under: its bottom corner sticks out, so both cuts run parallel", function()
@@ -914,10 +1069,18 @@ T.test("aura times read 13m and 7s, not 13 m: the client formats them with our r
     local DUI = stub.Load()
     local f = DUI.Style.DurationFormatter()
     T.truthy(f, "a formatter")
-    T.eq(f.steps[1].format, "", "nothing under a second (a no-end aura reports 0)")
+    T.eq(f.steps[1].format, "", "nothing at 0 (a no-end aura reports 0)")
     T.eq(f.steps[2].format, "%ds")
     T.eq(f.steps[3].format, "%dm"); T.eq(f.steps[3].components[1].div, 60)
     T.eq(f.steps[4].format, "%dh")
+    -- An aura's icon and its bar read the same number: both count down rounding
+    -- up (a Rend at 5.4 s read "6" on its bar and "5s" on the plate).
+    local clock = DUI.Style.ClockFormatter()
+    T.eq(f.steps[2].rounding, clock.steps[2].rounding, "rounded the way the bars are")
+    T.eq(f.steps[2].threshold, 0.001, "the last second reads 1s, as the bar's 1")
+    T.eq(f.steps[3].threshold, 59.0001, "59.5 rounds up to a minute: 1m, never 60s")
+    T.eq(f.steps[4].threshold, 3599.0001)
+    T.eq(f.steps[5].threshold, 86399.0001)
     local btn = CreateFrame("Button", nil, UIParent)
     function btn:SetDurationText(fs, opts) self.fs, self.opts = fs, opts end
     local fs = btn:CreateFontString()
@@ -1081,6 +1244,32 @@ T.test("style: the text outline and shadow are settings", function()
     stub.RunTimers()
     T.eq(fs.__font[3], "THICKOUTLINE")
     T.eq(fs.__shadowColor and fs.__shadowColor[4] or 0, 0, "no shadow")
+end)
+
+T.test("style: SetTextSize leaves a text alone when its size is the same, and still follows a change", function()
+    local DUI = stub.Load()
+    local S = DUI.Style
+    local fs = S.Text(UIParent, 12)
+    -- A nameplate lays out its texts again on every add; the font only changes when its look does.
+    local writes = 0
+    local setFont, setObj = fs.SetFont, fs.SetFontObject
+    fs.SetFont = function(...) writes = writes + 1; return setFont(...) end
+    fs.SetFontObject = function(...) writes = writes + 1; return setObj(...) end
+    S.SetTextSize(fs, 12)
+    S.SetTextSize(fs, 12)
+    T.eq(writes, 0, "same size: no font written")
+    S.SetTextSize(fs, 15)
+    T.truthy(writes > 0, "a new size is written")
+    T.eq(fs.__font[2], 15)
+    DUI:Set("general", "fontScale", 2)
+    stub.RunTimers()
+    T.eq(fs.__font[2], 30, "Text size still follows")
+    writes = 0
+    S.SetTextSize(fs, 15)
+    T.eq(writes, 0, "after a repaint, same size: nothing")
+    DUI:Set("general", "textOutline", "THICKOUTLINE")
+    S.SetTextSize(fs, 15)
+    T.eq(fs.__font[3], "THICKOUTLINE", "a changed outline is put on even before the repaint runs")
 end)
 
 T.test("style: DressText puts our font on someone else's text and keeps it up with the settings", function()

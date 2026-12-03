@@ -22,8 +22,8 @@ Sets.MENU_W = 240
 Sets.SEP = "  ·  "
 Sets.NO_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 Sets.ICON_SLOTS = { 5, 1, 16 }   -- a new set takes its icon from the chest, else the head or weapon
--- What the game says about a slot of a set in place of where its item is.
-Sets.MISSING, Sets.EMPTY, Sets.IGNORED = -1, 0, 1
+-- What the game's GetItemIDs says for a slot of a set in place of an item.
+Sets.EMPTY, Sets.IGNORED = 0, 1
 
 local function api() return type(C_EquipmentSet) == "table" and C_EquipmentSet or nil end
 
@@ -59,26 +59,85 @@ local function slotKeys()
     return slots
 end
 
--- Where a set's item is right now, and its link when it's on you or in a bag.
-local function locate(loc)
-    if loc == Sets.MISSING then return "missing" end
-    if type(loc) ~= "number" or type(EquipmentManager_GetLocationData) ~= "function" then return nil end
-    local ok, d = pcall(EquipmentManager_GetLocationData, loc)
-    if not ok or type(d) ~= "table" then return nil end
-    if d.isBags then
-        local link
-        if C_Container and type(C_Container.GetContainerItemLink) == "function" and d.bag and d.slot then
-            link = C_Container.GetContainerItemLink(d.bag, d.slot)
-        end
-        return d.isBank and "bank" or "bags", link
+-- The item's own spot for the game's modified clicks (Ctrl tries on its own look),
+-- as the game's bag and gear buttons pass it. nil for the bank or a missing item.
+function Sets.Location(e)
+    local IL = _G.ItemLocation
+    if type(IL) ~= "table" then return nil end
+    if e.where == "worn" and e.wornIn and type(IL.CreateFromEquipmentSlot) == "function" then
+        return IL:CreateFromEquipmentSlot(e.wornIn)
     end
-    if d.isBank then return "bank" end
-    if d.isPlayer then return "worn", d.slot and GetInventoryItemLink("player", d.slot) or nil, d.slot end
+    if e.where == "bags" and e.bag and e.bagSlot and type(IL.CreateFromBagAndSlot) == "function" then
+        return IL:CreateFromBagAndSlot(e.bag, e.bagSlot)
+    end
 end
 
-local function itemOf(key, slot, itemID, loc)
+-- Where your gear is right now, gathered once per read: every worn slot's item
+-- and every bag slot holding each item id. A set's items are found in it by id.
+-- C_EquipmentSet.GetItemLocations is never called: on some sets it crashed the
+-- client outright ("stack overwrite detected"), and the game's own equipment
+-- manager never calls it either.
+local function gearNow(ids)
+    local now = { wants = ids, worn = {}, bags = {}, taken = {} }
+    for _, key in ipairs(slotKeys()) do
+        local slot = ns.Gear.SlotId(key)
+        local id = slot and type(GetInventoryItemID) == "function" and GetInventoryItemID("player", slot)
+        if type(id) == "number" and id > Sets.IGNORED then now.worn[slot] = id end
+    end
+    local Ct = C_Container
+    if type(Ct) == "table" and type(Ct.GetContainerNumSlots) == "function" and type(Ct.GetContainerItemID) == "function" then
+        for bag = 0, NUM_BAG_SLOTS or 4 do
+            for bagSlot = 1, Ct.GetContainerNumSlots(bag) or 0 do
+                local id = Ct.GetContainerItemID(bag, bagSlot)
+                if type(id) == "number" then
+                    local list = now.bags[id] or {}
+                    now.bags[id] = list
+                    list[#list + 1] = { bag, bagSlot }
+                end
+            end
+        end
+    end
+    return now
+end
+
+-- In the bank: the game's own count with the bank, less the one without it.
+local function inBank(itemID)
+    local count = C_Item and C_Item.GetItemCount
+    if type(count) ~= "function" then return false end
+    return (count(itemID, true) or 0) > (count(itemID) or 0)
+end
+
+-- Where a set's item is right now, and its link when it's on you or in a bag.
+-- Its own slot first, then another worn slot (a ring on the other finger) that
+-- isn't already wearing its own set item, then a bag; each worn slot and bag
+-- slot counts for one item only, so a pair of the same ring finds both.
+local function locate(now, slot, itemID)
+    if now.worn[slot] == itemID and not now.taken[slot] then
+        now.taken[slot] = true
+        return "worn", GetInventoryItemLink("player", slot), slot
+    end
+    for _, key in ipairs(slotKeys()) do
+        local other = ns.Gear.SlotId(key)
+        if other and now.worn[other] == itemID and now.wants[other] ~= itemID and not now.taken[other] then
+            now.taken[other] = true
+            return "worn", GetInventoryItemLink("player", other), other
+        end
+    end
+    for _, at in ipairs(now.bags[itemID] or {}) do
+        local k = at[1] .. ":" .. at[2]
+        if not now.taken[k] then
+            now.taken[k] = true
+            local link = type(C_Container.GetContainerItemLink) == "function" and C_Container.GetContainerItemLink(at[1], at[2]) or nil
+            return "bags", link, nil, at[1], at[2]
+        end
+    end
+    if inBank(itemID) then return "bank" end
+    return "missing"
+end
+
+local function itemOf(key, slot, itemID, now)
     local e = { key = key, slot = slot, itemID = itemID, label = ns.Gear.LABEL[key] or key }
-    e.where, e.link, e.wornIn = locate(loc)
+    e.where, e.link, e.wornIn, e.bag, e.bagSlot = locate(now, slot, itemID)
     -- Putting the set on changes this slot: its item is in a bag, the bank
     -- or another slot (a ring on the other finger).
     e.swaps = e.where == "bags" or e.where == "bank" or (e.where == "worn" and e.wornIn ~= nil and e.wornIn ~= slot)
@@ -104,17 +163,17 @@ function Sets.Read(id)
     if not name then return nil end
     local set = { id = id, name = name, icon = icon, worn = worn == true, lost = lost or 0, items = {}, slots = {} }
     local ids = type(C.GetItemIDs) == "function" and C.GetItemIDs(id) or {}
-    local where = type(C.GetItemLocations) == "function" and C.GetItemLocations(id) or {}
     local ignored = type(C.GetIgnoredSlots) == "function" and C.GetIgnoredSlots(id) or {}
+    local now = gearNow(ids)
     for _, key in ipairs(slotKeys()) do
         local slot = ns.Gear.SlotId(key)
         local itemID = slot and ids[slot]
         local e
         -- An item id of 0 is an empty slot and 1 one the set ignores.
-        if slot and (ignored[slot] or itemID == Sets.IGNORED or where[slot] == Sets.IGNORED) then
+        if slot and (ignored[slot] or itemID == Sets.IGNORED) then
             e = { key = key, slot = slot, label = ns.Gear.LABEL[key] or key, kind = "left" }
         elseif type(itemID) == "number" and itemID > Sets.IGNORED then
-            e = itemOf(key, slot, itemID, where[slot])
+            e = itemOf(key, slot, itemID, now)
             e.kind = "item"
             set.items[#set.items + 1] = e
         elseif itemID == Sets.EMPTY then
@@ -318,11 +377,13 @@ end
 -- The panel
 -- ---------------------------------------------------------------------
 
-Sets.WHERE = {
-    bags = { L["Bags"], Style.INK.LABEL },
-    bank = { L["Bank"], Style.INK.WARN },
-    missing = { L["Missing"], Style.INK.BAD },
-}
+DUI.WithLanguage(function()
+    Sets.WHERE = {
+        bags = { L["Bags"], Style.INK.LABEL },
+        bank = { L["Bank"], Style.INK.WARN },
+        missing = { L["Missing"], Style.INK.BAD },
+    }
+end)
 
 local function itemTip(b)
     local e = b.lineSpec and b.lineSpec.item
@@ -423,7 +484,8 @@ function Sets.Refresh(lift)
                 s:Line({ id = e.key, item = e, icon = e.icon, text = e.name or e.label, sub = e.label,
                     color = e.quality and { Parts.QualityColor(e.quality) } or nil,
                     value = where and where[1] or nil, valueColor = where and where[2] or nil,
-                    tooltip = itemTip, link = function() return e.link end, onClick = toggle })
+                    tooltip = itemTip, link = function() return e.link end, location = function() return Sets.Location(e) end,
+                    onClick = toggle })
             elseif e.kind == "left" then
                 -- Put back but not saved yet: the save fills it with what you wear.
                 s:Line({ id = e.key, text = e.label, color = Style.INK.LABEL, value = L["Yours on save"],
@@ -476,7 +538,14 @@ function Sets.Build()
     f.stack = Win.Parts.Stack(f, { top = top + Sets.ROW_H + 10, bottom = 58 })
     f.foot = Win.Parts.Footer(f, { equal = true })
     f.pick:RegisterForDrag("LeftButton")
-    f.pick:SetScript("OnDragStart", function() Sets.PickUp(Sets.picked) end)
+    f.pick:SetScript("OnDragStart", function() W.HideTooltip(); Sets.PickUp(Sets.picked) end)
+    -- Nothing else says the set can be dragged out as an action bar button.
+    f.pick:HookScript("OnEnter", function(self)
+        local name = Sets.picked and api().GetEquipmentSetInfo(Sets.picked)
+        if name then W.Tooltip(self, name, L["Click to pick another set. Drag onto an action bar for a button that puts this set on."]) end
+    end)
+    f.pick:HookScript("OnLeave", function() W.HideTooltip() end)
+    f.pick:HookScript("OnClick", function() W.HideTooltip() end)
     local soon = DUI.Soon(function() Sets.Refresh() end)
     f:SetScript("OnEvent", function(_, event)
         -- The game has the saved set now, so its own list of left-out slots counts again.

@@ -90,6 +90,14 @@ function Card.Fallback(key, set, id)
         local lo, hi = G.RGB(G.KeyFor("player"))
         return { lo = lo, hi = hi }
     end
+    -- A glow's own gradient starts from the accent's two ends, else the class pair.
+    if string.find(key, "[gG]lowGradient$") then
+        local lo, hi = DUI.Style.AccentPair()
+        if lo then return { lo = { lo[1], lo[2], lo[3] }, hi = { hi[1], hi[2], hi[3] } } end
+        local G = DUI.Gradients
+        lo, hi = G.RGB(G.KeyFor("player"))
+        return { lo = lo, hi = hi }
+    end
     if key == "activeColor" and ns.CdmEffects then return ns.CdmEffects.ActiveColor(nil) end
     -- Icon text: unset follows the action bars' look (CD.TextLook).
     local Skin = ns.Skin
@@ -133,7 +141,47 @@ local function spell(key, item)
         local set, id = picked()
         if id and Data.SetSpellValue(set, id, key, v) then changed() end
     end
+    -- A glow color shows the row's reset arrow while set. Reset puts it back on the accent.
+    local spec = Data.SPELL_FIELDS[key]
+    if spec and spec.accent then
+        item.reset = true
+        item.isSet = function()
+            local _, _, p = picked()
+            return p ~= nil and ns.CdmEffects.Get(p, key) ~= nil
+        end
+    end
     return item
+end
+
+local GLOW_MODES = { values = { accent = "Accent", solid = "Solid", gradient = "Gradient" },
+    order = { "accent", "solid", "gradient" } }
+
+-- A glow's color rows ("readyGlow"...): the pick, then a swatch for Solid or the
+-- two colors for Gradient. Each row table carries glowRows, spliced in below ROWS.
+local function glowColorRows(glow, label, when)
+    local colorKey = glow .. "Color"
+    local function mode()
+        local _, _, p = picked()
+        return ns.CdmEffects.GlowMode(p, glow)
+    end
+    local pick = spell(glow .. "Mode", { type = "dropdown", label = label,
+        values = GLOW_MODES.values, order = GLOW_MODES.order,
+        desc = "Accent follows your accent color (General), a gradient one included. Solid is one color of your own, Gradient runs between two." })
+    pick.get = mode
+    pick.set = function(v)
+        local set, id = picked()
+        if not id or not Data.SetSpellValue(set, id, glow .. "Mode", v) then return end
+        -- Accent leaves no old color behind to read as Solid again.
+        if v == "accent" then Data.SetSpellValue(set, id, colorKey, nil) end
+        changed()
+    end
+    return { glowRows = {
+        { show = when, item = pick },
+        { show = function(...) return when(...) and mode() == "solid" end,
+          item = spell(colorKey, { type = "color", label = "Color" }) },
+        { show = function(...) return when(...) and mode() == "gradient" end,
+          item = spell(glow .. "Gradient", { type = "gradient", label = "Colors" }) },
+    } }
 end
 
 -- A look key, either the piece's own (over its chain's) or the whole chain's.
@@ -282,6 +330,25 @@ end
 local function shownMissing(set, id, p)
     return hasBuff(set, id, p) and (isCooldown(set, id, p) or downShows(set, id, p))
 end
+-- Whether anything can tell if this buff is up (CdmRows.Tracked). A buff the game
+-- has no icon for is drawn while it's up and nothing more, so the rows that need to
+-- know (Hide, the glows, the sounds) are left out for it rather than offered dead.
+local function tellsState(_, id)
+    return not (ns.CdmRows and ns.CdmRows.Tracked(id) == false)
+end
+-- Why the card has no up or missing options for this buff. The usual reason is a
+-- buff row the player hid in Edit Mode, which takes every buff's icon with it.
+local ROW_NAMES = { BuffIconCooldownViewer = "Tracked Buffs", BuffBarCooldownViewer = "Tracked Bars" }
+local function whyUntold()
+    local hidden = ns.CdmRows and ns.CdmRows.HiddenBuffRows() or {}
+    if #hidden > 0 then
+        local names = {}
+        for i, name in ipairs(hidden) do names[i] = L[ROW_NAMES[name] or name] end
+        return string.format(L["The game's %s row is set to Hidden in Edit Mode, so Daylight UI can't tell when this buff is up or missing. Set it to Always in Edit Mode for those options: Daylight UI still keeps the game's own icons out of sight."],
+            table.concat(names, L[" and "]))
+    end
+    return L["The game's Cooldown Manager makes no icon for this buff, so Daylight UI can't tell when it's up or missing, and the options for those are left out."]
+end
 local VISIBILITY = { values = { show = "Show", hide = "Hide" }, order = { "show", "hide" } }
 local BUFF_UP = { type = "dropdown", key = "cdm.card.buffUp", label = "Visibility",
     values = VISIBILITY.values, order = VISIBILITY.order,
@@ -389,6 +456,11 @@ local function showsBuff(set, id, p)
     if not hasBuff(set, id, p) then return false end
     return not (ns.CdmOwn ~= nil and ns.CdmOwn.Track(id, p) == "cooldown")
 end
+-- Something you cast puts it up. A weapon enchant piece has no spell, so there's
+-- no cast to time a recast by.
+local function cast(_, id)
+    return ns.CdmOwn ~= nil and ns.CdmOwn.SpellOf(id) ~= nil
+end
 -- Whether the picked piece's chain has a piece of this shape.
 local function chainHas(shape)
     return function(set, id)
@@ -414,6 +486,9 @@ end
 
 local COLOR_MODES = { values = { block = "Group's", solid = "Solid", gradient = "Gradient" },
     order = { "block", "solid", "gradient" } }
+-- A bar's fill can also run through colors picked for it.
+local FILL_MODES = { values = { block = "Group's", solid = "Solid", gradient = "Gradient", customGradient = "Custom gradient" },
+    order = { "block", "solid", "gradient", "customGradient" } }
 
 -- "Unhook it": free the piece where it is now.
 local function unhook()
@@ -424,7 +499,7 @@ local function unhook()
     changed()
 end
 
--- Move back / forward: swap places with the spell before or after it.
+-- Move forward / back: swap places with the spell before (toward the front) or after it.
 local function before() local set, id = picked(); return id and (Data.Neighbors(set, id)) or nil end
 local function after() local set, id = picked(); return id and select(2, Data.Neighbors(set, id)) or nil end
 local function swapWith(other)
@@ -441,6 +516,26 @@ local function hookTitle()
     return string.format(SIDE_NAME[p.side] or "%s", Ed().SpellName(p.parent) or L["Unknown spell"])
 end
 
+-- Attaching keeps the group where it is.
+local function attachTo()
+    local Tether = ns.CdmTether
+    local item = chain("tether", { type = "dropdown", label = "Attach to",
+        desc = "Which frame this group follows. It keeps its spot beside that frame as the frame moves, but still shows and fades by its own rules.",
+        shownAs = function(v) return Tether.Name(v) end })
+    local readSavedTether = item.get
+    item.get = function()
+        local value = readSavedTether()
+        if Data.IsFrameKey(value) then return value end
+        return Tether.NONE
+    end
+    item.choices = function() return Tether.Choices(item.get()) end
+    item.set = function(value)
+        local set, id = picked()
+        if id and Tether.Attach(set, id, value) then changed() end
+    end
+    return item
+end
+
 local function chainTitle()
     local set, id = picked()
     if not id then return "" end
@@ -450,7 +545,8 @@ local function chainTitle()
 end
 
 -- Each tab's rows, top to bottom: { head = text or fn, show }, { item, show }, or
--- { box = "position", show } (built by the card itself).
+-- { box = "position", show } (built by the card itself), { box = "note", show, text = fn }
+-- (a few lines of quiet text).
 Card.ROWS = {
     look = {
         { head = L["Icon"], show = isIcon },
@@ -459,12 +555,24 @@ Card.ROWS = {
         { show = isShieldIcon, item = spell("shieldAmount", { type = "toggle", label = "Show shield amount",
             desc = "How much the shield can still soak, on the icon in place of its time. Its size and color are the cooldown numbers'." }) },
         { head = L["Glow"], show = function() return true end },
+        -- The game lights only a few spells on Forever (Riposte after a parry,
+        -- Shadow Trance), but those it does light glow here unless turned off.
+        { show = function() return true end, item = spell("glow", { type = "toggle", label = "Glow on proc",
+            desc = "Glows when the game lights the spell up, like Riposte after a parry." }) },
         { show = function() return true end, item = spell("glowStyle", { type = "dropdown", label = "Style",
-            choices = function() return DUI.Motion.GlowChoices(nil, { "ring", "Ring" }) end,
+            choices = function()
+                -- Ring, the shapes, then the lights.
+                local values, order = DUI.Motion.GlowChoices(nil, { "ring", "Ring" })
+                for i, key in ipairs(DUI.Widgets.SIGNAL_ORDER) do
+                    values[key] = DUI.Widgets.SIGNAL_NAMES[key]
+                    table.insert(order, i + 1, key)
+                end
+                return values, order
+            end,
             -- Each style plays on the spell in the editor as the mouse rests on it.
             hover = function(k) Card.PreviewGlow(k) end,
             onPick = function(k) Card.PreviewGlow(k) end,
-            desc = "How this spell glows when its other settings ask for it (ready, usable, buff up or missing, time to recast): the game's spell alert ring, or a soft light moving round its edge." }) },
+            desc = "How this spell glows when its other settings ask for it (ready, usable, buff up or missing, time to recast): a ring, a shape round its edge, or a soft light moving round it." }) },
         { head = L["Swipe"], show = isIcon },
         { show = both(isIcon, isCooldown), item = spell("noSwipe", { type = "toggle", label = "Hide on cooldown",
             desc = "No dark sweep over the icon while the spell is on cooldown." }) },
@@ -506,7 +614,7 @@ Card.ROWS = {
             values = { tr = "Top right", tl = "Top left", br = "Bottom right", center = "Middle", bottom = "Bottom" },
             order = { "tr", "tl", "br", "center", "bottom" } }) },
         { head = L["Bar"], show = isBar },
-        { show = isBar, item = look("width", { type = "slider", label = "Width", min = 60, max = 400, step = 1, unit = "px" }) },
+        { show = isBar, item = look("width", { type = "slider", label = "Width", min = 60, max = 600, step = 1, unit = "px" }) },
         { show = isBar, item = look("height", { type = "slider", label = "Height", min = 10, max = 40, step = 1, unit = "px" }) },
         { show = isBar, item = look("icon", { type = "toggle", label = "Show icon" }) },
         { show = isShield, item = spell("fillBy", { type = "dropdown", label = "Fills by",
@@ -518,7 +626,7 @@ Card.ROWS = {
         { show = both(isBar, isCooldown), item = spell("chargeLines", { type = "toggle", label = "Charge lines",
             desc = "A spell with charges: the bar is cut into one piece per charge." }) },
         { show = isBar, item = spell("barMode", { type = "dropdown", label = "Fill",
-            values = COLOR_MODES.values, order = COLOR_MODES.order }) },
+            values = FILL_MODES.values, order = FILL_MODES.order }) },
         { show = function(...) return isBar(...) and opt("barMode") == "solid" end,
           item = spell("barColor", { type = "color", label = "Fill color" }) },
         { show = function(...) return isBar(...) and opt("barMode") == "gradient" end,
@@ -570,13 +678,13 @@ Card.ROWS = {
         { show = both(chainHas("icon"), several), item = look("size", { type = "slider", label = "Icon size",
             min = 16, max = 64, step = 1, unit = "px" }, true) },
         { show = both(chainHas("bar"), several), item = look("width", { type = "slider", label = "Bar width",
-            min = 60, max = 400, step = 1, unit = "px" }, true) },
+            min = 60, max = 600, step = 1, unit = "px" }, true) },
         { show = both(chainHas("bar"), several), item = look("height", { type = "slider", label = "Bar height",
             min = 10, max = 40, step = 1, unit = "px" }, true) },
         { show = chainHas("bar"), item = look("color", { type = "dropdown", label = "Bar color",
-            values = { class = "Class", gradient = "Daylight", spell = "Per spell" },
-            order = { "class", "gradient", "spell" },
-            desc = "Class uses your class's pair from the Gradients page. Daylight is the Daylight UI gradient." }, true) },
+            values = { class = "Class", gradient = "Daylight", spell = "Per spell", customGradient = "Custom gradient" },
+            order = { "class", "gradient", "spell", "customGradient" },
+            desc = "Class uses your class's pair from the Gradients page. Daylight is the Daylight UI gradient. Custom gradient runs through colors you pick." }, true) },
         { show = chainHas("bar"), item = look("back", { type = "dropdown", label = "Background",
             values = { dark = "Dark", solid = "Solid", gradient = "Gradient" },
             order = { "dark", "solid", "gradient" },
@@ -603,8 +711,7 @@ Card.ROWS = {
             desc = "Hide shows the spell only while it's on cooldown. It keeps its gap: the other spells don't move." }) },
         { show = isCooldown, item = spell("readyGlow", { type = "toggle", label = "Glow",
             desc = "Glows while the spell is off cooldown." }) },
-        { show = function(...) return isCooldown(...) and opt("readyGlow") == true end,
-          item = spell("readyGlowColor", { type = "color", label = "Glow color" }) },
+        glowColorRows("readyGlow", "Glow color", function(...) return isCooldown(...) and opt("readyGlow") == true end),
         { show = isCooldown, item = soundRow("readySound", "Sound",
             "Plays once as the spell comes off cooldown, never on the global cooldown.") },
         { head = L["On cooldown"], show = isCooldown },
@@ -620,8 +727,6 @@ Card.ROWS = {
         { show = both(isIcon, isCooldown), item = spell("desat", { type = "dropdown", label = "Gray out",
             values = { game = "Default", grey = "Gray", color = "Stay colored" }, order = { "game", "grey", "color" } }) },
         -- Usable applies to cooldowns only; Buff only has nothing to be usable.
-        -- WoW Forever fires no proc alerts, so there's no proc glow row (its code
-        -- stays idle in CdmEffects). Turned on for Slice and Dice, nothing glowed.
         { head = L["Usable"], show = isCooldown },
         { show = isCooldown, item = spell("onUnusable", { type = "dropdown", label = "Not usable",
             values = { show = "Show", fade = "Fade", hide = "Hide" }, order = { "show", "fade", "hide" },
@@ -631,24 +736,26 @@ Card.ROWS = {
             desc = "While it's off cooldown but you lack the energy, rage or mana for it: Kick shows only once you can afford it. Show tints it blue. Hide keeps its gap: the other spells don't move." }) },
         { show = isCooldown, item = spell("usableGlow", { type = "toggle", label = "Glow when usable",
             desc = "Glows while you can cast it and it's off cooldown: Revenge after a block, dodge or parry, Overpower after a dodge, Execute on a low target." }) },
-        { show = function(...) return isCooldown(...) and opt("usableGlow") == true end,
-          item = spell("usableGlowColor", { type = "color", label = "Usable glow color" }) },
+        glowColorRows("usableGlow", "Usable glow color", function(...) return isCooldown(...) and opt("usableGlow") == true end),
         { show = isCooldown, item = soundRow("usableSound", "Sound when usable",
             "Plays once as you become able to cast it: Revenge after a block, Overpower after a dodge, Execute on a low target. Rage or mana coming back doesn't count.") },
-        { head = L["Form or stance"], show = function(...) return isCooldown(...) and ns.CdmEffects.FormsOf() ~= nil end },
+        -- Every spell, buffs too: these hide whatever the spell shows, so a
+        -- switch saved while it was a cooldown must stay where it can be undone.
+        { head = L["Form or stance"], show = function() return ns.CdmEffects.FormsOf() ~= nil end },
         { head = L["Buff up"], show = hasBuff },
-        { show = hasBuff, item = BUFF_UP },
-        { show = function(...) return showsBuff(...) and opt("hideActive") ~= true end,
+        { box = "note", show = function(...) return hasBuff(...) and not tellsState(...) end, text = whyUntold },
+        { show = function(...) return hasBuff(...) and tellsState(...) end, item = BUFF_UP },
+        { show = function(...) return showsBuff(...) and tellsState(...) and opt("hideActive") ~= true end,
           item = spell("upGlow", { type = "toggle", label = "Glow",
             desc = "Glows while the buff is up: Clearcasting, Nightfall." }) },
-        { show = function(...) return showsBuff(...) and opt("hideActive") ~= true and opt("upGlow") == true end,
-          item = spell("upGlowColor", { type = "color", label = "Glow color" }) },
-        { show = function(...) return showsBuff(...) and opt("hideActive") ~= true end,
+        glowColorRows("upGlow", "Glow color", function(...)
+            return showsBuff(...) and tellsState(...) and opt("hideActive") ~= true and opt("upGlow") == true end),
+        { show = function(...) return showsBuff(...) and cast(...) and not (tellsState(...) and opt("hideActive") == true) end,
           item = spell("clipGlow", { type = "toggle", label = "Glow to recast",
             desc = "Glows when it's time to cast it again: your next cast would land just as it runs out. Cast any sooner and a damage over time spell loses the ticks it had left." }) },
-        { show = function(...) return showsBuff(...) and opt("hideActive") ~= true and opt("clipGlow") == true end,
-          item = spell("clipGlowColor", { type = "color", label = "Recast color" }) },
-        { show = showsBuff, item = soundRow("buffSound", "Sound",
+        glowColorRows("clipGlow", "Recast color", function(...) return showsBuff(...) and cast(...)
+            and not (tellsState(...) and opt("hideActive") == true) and opt("clipGlow") == true end),
+        { show = function(...) return showsBuff(...) and tellsState(...) end, item = soundRow("buffSound", "Sound",
             "Plays once as the buff lands, like Clearcasting or Nightfall.") },
         { show = function(...) return isIcon(...) and hasBuff(...) and opt("noDurationSwipe") ~= true end,
           item = spell("activeGlow", { type = "toggle", label = "Highlight",
@@ -658,18 +765,20 @@ Card.ROWS = {
           item = spell("activeColor", { type = "color", alpha = true, label = "Highlight color" }) },
         { head = L["Buff missing"], show = hasBuff },
         { show = buffOnly, item = BUFF_DOWN },
-        { show = showsBuff, item = soundRow("buffEndSound", "Sound",
+        { show = function(...) return showsBuff(...) and tellsState(...) end, item = soundRow("buffEndSound", "Sound",
             "Plays once as the buff runs out or is used up, like a Seal, so you can hear it's time to cast it again.") },
-        { show = shownMissing, item = spell("missingGlow", { type = "toggle", label = "Glow",
+        { show = function(...) return shownMissing(...) and tellsState(...) end,
+          item = spell("missingGlow", { type = "toggle", label = "Glow",
             desc = "Glows while the buff is down, to remind you to cast it." }) },
-        { show = function(...) return shownMissing(...) and opt("missingGlow") == true end,
-          item = spell("missingGlowColor", { type = "color", label = "Glow color" }) },
+        glowColorRows("missingGlow", "Glow color", function(...)
+            return shownMissing(...) and tellsState(...) and opt("missingGlow") == true end),
         { show = function(...) return isBar(...) and buffOnly(...) and opt("missing") == true end,
           item = spell("inactiveFlash", { type = "toggle", label = "Flash",
             desc = "The empty bar pulses while the buff is down." }) },
     },
     chain = {
         { head = chainTitle, show = always },
+        { show = always, stacked = true, item = attachTo() },
         { box = "position", show = always },
         { show = always, item = chain("spacing", { type = "slider", label = "Spacing", min = 0, max = 16, step = 1, unit = "px" }) },
         { show = always, item = chain("grow", { type = "dropdown", label = "Grow from",
@@ -680,11 +789,11 @@ Card.ROWS = {
         -- Side by side as halves, always both in a group of several, with the one
         -- that has nowhere to go grayed. Hiding one made the other jump around.
         { show = several, half = 1,
-          item = { type = "button", key = "cdm.card.back", label = "Swap with the one before", text = "Move back",
+          item = { type = "button", key = "cdm.card.forward", label = "Swap with the one before", text = "Move forward",
             desc = "Trades places with the spell before it in the group. Each keeps its own look and options.",
             func = swapWith(before), disabled = function() return before() == nil end } },
         { show = several, half = 2,
-          item = { type = "button", key = "cdm.card.forward", label = "Swap with the one after", text = "Move forward",
+          item = { type = "button", key = "cdm.card.back", label = "Swap with the one after", text = "Move back",
             desc = "Trades places with the spell after it in the group. Each keeps its own look and options.",
             func = swapWith(after), disabled = function() return after() == nil end } },
         { head = L["When to show"], show = always },
@@ -711,6 +820,67 @@ Card.ROWS = {
     },
 }
 
+-- Put each glow's color rows in where glowColorRows left its marker.
+for _, rows in pairs(Card.ROWS) do
+    for i = #rows, 1, -1 do
+        local group = rows[i].glowRows
+        if group then
+            table.remove(rows, i)
+            for k = #group, 1, -1 do table.insert(rows, i, group[k]) end
+        end
+    end
+end
+
+-- A custom gradient's rows (how many colors, then each one), all kept in one
+-- saved table that read() and write(t) get and set: right under the row whose
+-- key is after.
+local ORDINAL = { "First", "Second", "Third", "Fourth", "Fifth" }
+local function addStops(rows, after, prefix, read, write, shown)
+    local function cur()
+        local v = read()
+        return type(v) == "table" and v or DUI.Style.DefaultStops()
+    end
+    local function put(k, v)
+        local t = {}
+        for kk, vv in pairs(cur()) do t[kk] = vv end
+        t[k] = v
+        write(t)
+    end
+    local new = { { show = shown, item = { type = "slider", key = prefix .. ".count", label = "Gradient colors",
+        min = 2, max = DUI.Style.CUSTOM_STOPS_MAX, step = 1, since = "2.2",
+        desc = "How many colors the custom gradient runs through, left to right.",
+        get = function() return cur().count end, set = function(v) put("count", v) end } } }
+    for i = 1, DUI.Style.CUSTOM_STOPS_MAX do
+        new[#new + 1] = { show = function(...) return shown(...) and (i <= 2 or (cur().count or 2) >= i) end,
+            item = { type = "color", key = prefix .. ".c" .. i, label = ORDINAL[i] .. " color", since = "2.2",
+                desc = i == 1 and "Where the custom gradient starts." or "The next color along the custom gradient.",
+                get = function() return cur()["c" .. i] end, set = function(v) put("c" .. i, v) end } }
+    end
+    for i, r in ipairs(rows) do
+        if r.item and r.item.key == after then
+            for k, row in ipairs(new) do table.insert(rows, i + k, row) end
+            return
+        end
+    end
+end
+
+do
+    local function spellStops() local _, _, p = picked(); return p and ns.CdmEffects.Get(p, "barStops") end
+    addStops(Card.ROWS.look, "cdm.card.barMode", "cdm.card.barStops", spellStops, function(t)
+        local set, id = picked()
+        if id and Data.SetSpellValue(set, id, "barStops", t) then changed() end
+    end, function(...) return isBar(...) and opt("barMode") == "customGradient" end)
+    addStops(Card.ROWS.look, "cdm.card.chain.color", "cdm.card.chain.barStops", function()
+        local set, id = picked()
+        if not id then return nil end
+        local c = set.chains[Data.Root(set, id)]
+        return type(c) == "table" and type(c.look) == "table" and c.look.barStops or nil
+    end, function(t)
+        local set, id = picked()
+        if id and Data.SetLook(set, id, "barStops", t, true) then changed() end
+    end, both(chainHas("bar"), chainLooks("color", "customGradient")))
+end
+
 -- Show in (CdmEffects.FORMS): one switch per form, stance or stealth of the class,
 -- under its heading, on by default. Off leaves the spell out in that form.
 do
@@ -722,7 +892,7 @@ do
             local key = "hideIn" .. f.key
             at = at + 1
             table.insert(rows, at, {
-                show = function(...) return isCooldown(...) and Fx.FormsOf() == Fx.FORMS[class] end,
+                show = function() return Fx.FormsOf() == Fx.FORMS[class] end,
                 item = { type = "toggle", key = "cdm.card." .. key, label = f.name,
                     desc = "Off: the spell hides while you're in it, and the group's Slide over closes its gap.",
                     get = function() return opt(key) ~= true end,
@@ -749,8 +919,13 @@ end
 Card.NUDGE_H = 22
 Card.REMOVE_H = 26
 
--- The chain's position: unlock mode's nudges (Left, Up, Down, Right) and X / Y boxes
--- (the chain's middle relative to screen center, same as unlock mode).
+local function showMeasuredFrom(field)
+    local selected = Ed().Selected()
+    if selected == nil then return end
+    W().Tooltip(field, L["Position"], ns.CdmTether.MeasuredFrom(Ed().Set(), selected))
+end
+
+-- Unlock mode's nudges and X / Y boxes: the chain's middle from its lead's point, else screen center.
 local function buildPosition(f, inner)
     local w = W()
     local box = CreateFrame("Frame", nil, f)
@@ -785,6 +960,8 @@ local function buildPosition(f, inner)
         e:SetPoint("BOTTOMRIGHT", box, "BOTTOMLEFT", (i - 1) * (half + 8) + half, 0)
         e:SetScript("OnEscapePressed", function(self) self:ClearFocus(); box.Refresh() end)
         e:SetScript("OnEnterPressed", typed)
+        e:HookScript("OnEnter", showMeasuredFrom)
+        e:HookScript("OnLeave", function() w.HideTooltip() end)
         return e
     end
     box.x = field("X", 1)
@@ -819,6 +996,28 @@ local function sectionHead(f, width)
         DUI.Style.InkText(h.text, "pop")
     end
     return h
+end
+
+-- A note: wrapped small text in the label color, as tall as its lines.
+local NOTE_PAD = 4
+local function noteRow(f, width)
+    local n = CreateFrame("Frame", nil, f)
+    n:SetWidth(width)
+    n.text = DUI.Style.Text(n, DUI.Style.SIZE.small, "LEFT")
+    n.text:SetPoint("TOPLEFT", n, "TOPLEFT", 0, -NOTE_PAD)
+    n.text:SetWidth(width)
+    n.text:SetWordWrap(true)
+    -- Returns the height the text needs.
+    function n.Set(text)
+        n.text:SetText(text or "")
+        DUI.Style.InkText(n.text, "LABEL")
+        local h = n.text:GetStringHeight()
+        h = (type(h) == "number" and h > 0 and h or DUI.Style.SIZE.small) + NOTE_PAD * 2
+        n:SetHeight(h)
+        return h
+    end
+    function n.Refresh() DUI.Style.InkText(n.text, "LABEL") end
+    return n
 end
 
 -- A button item drawn as a plain button of the given width. Its label and desc go
@@ -931,6 +1130,9 @@ local function build()
             if r.head then
                 r.frame = sectionHead(f, col)
                 r.height = Card.HEAD_H
+            elseif r.box == "note" then
+                r.frame = noteRow(f, col)
+                r.height = r.frame.Set("")
             elseif r.box == "position" then
                 r.frame = buildPosition(f, col)
                 r.height = r.frame:GetHeight() + 6
@@ -938,6 +1140,9 @@ local function build()
             elseif r.item.type == "button" then
                 r.frame = buttonRow(f, r.item, r.half and (col - 6) / 2 or col)
                 r.height = r.frame:GetHeight() + 4
+            elseif r.stacked then
+                r.frame = w.CompactRow(f, PAGE, r.item, col)
+                r.height = r.frame.height
             else
                 r.frame = w.CompactRow(f, PAGE, r.item, col, { inline = true, control = Card.CONTROL, height = Card.ROW_H })
                 r.height = r.frame.height
@@ -956,6 +1161,7 @@ local function sections(set, id, p)
             cur = { head = r.show(set, id, p) == true and r or nil, rows = {} }
             out[#out + 1] = cur
         elseif r.show(set, id, p) == true then
+            if r.box == "note" then r.height = r.frame.Set(r.text(set, id, p)) end
             if not cur then
                 cur = { rows = {} }
                 out[#out + 1] = cur

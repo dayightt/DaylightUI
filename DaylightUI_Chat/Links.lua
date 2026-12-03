@@ -119,13 +119,11 @@ function Links.LinkQuestie(link, text, button)
     if secret(link) or secret(text) then return false end
     local id = string.match(link, "^questie:(%d+)")
     if not id or not (IsModifiedClick and IsModifiedClick("CHATLINK")) then return false end
-    local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
-    if type(insert) ~= "function" then return false end
     local native = type(GetQuestLink) == "function" and GetQuestLink(tonumber(id))
     if type(native) ~= "string" or native == "" then
         native = "[" .. questName(text) .. " (" .. id .. ")]"
     end
-    return insert(native) == true
+    return DUI.InsertLink(native)
 end
 
 -- True for a community invite click, which must never go to SetItemRef from here.
@@ -138,9 +136,7 @@ function Links.ClubTicket(link, text, button)
     if type(link) ~= "string" or secret(link) then return false end
     if not string.find(link, "^clubTicket:") then return false end
     if button == "LeftButton" and IsModifiedClick and IsModifiedClick("CHATLINK") then
-        local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
-        if type(insert) == "function" and type(text) == "string"
-            and not secret(text) and insert(text) then return true end
+        if type(text) == "string" and not secret(text) and DUI.InsertLink(text) then return true end
     end
     DUI.Print(L["Community invites only open from the game's own chat: set Chat style to Classic, then click it."])
     return true
@@ -188,12 +184,35 @@ end
 
 -- The line with the box's own links turned into their plain words, and whether
 -- a link the game must click is left in it.
+local twinAny = false
+local function twinLink(kind, _, shown)
+    if own(kind) then return shown end
+    twinAny = true
+end
 function Links.Twin(text)
-    local any = false
-    local out = string.gsub(text, "|H([^:|]+)([^|]*)|h(.-)|h", function(kind, _, shown)
-        if own(kind) then return shown end
-        any = true
-    end)
+    twinAny = false
+    -- A Battle.net real name inside a link's data has a "|" of its own (Tags.HideNames).
+    local out = string.gsub(ns.Tags.HideNames(text), "|H([^:|]+)([^|]*)|h(.-)|h", twinLink)
+    return ns.Tags.ShowNames(out), twinAny
+end
+
+-- Links.Twin by the line's text: every redraw and scroll of the box asks again
+-- for each shown line, mostly the same ones. Forgotten when it grows past
+-- Links.TWIN_KEEP.
+Links.TWIN_KEEP = 256
+local twinOut, twinHas, twinCount = {}, {}, 0
+function Links.TwinOf(text)
+    local out = twinOut[text]
+    if out ~= nil then return out, twinHas[text] end
+    local any
+    out, any = Links.Twin(text)
+    if twinCount >= Links.TWIN_KEEP then
+        wipe(twinOut)
+        wipe(twinHas)
+        twinCount = 0
+    end
+    twinCount = twinCount + 1
+    twinOut[text], twinHas[text] = out, any
     return out, any
 end
 
@@ -240,9 +259,15 @@ function Links.Sync(box)
     local used = 0
     for i, line in ipairs(box.visibleLines) do
         local text = line:IsShown() and line:GetText()
-        local copy, any
-        if type(text) == "string" and not secret(text) and string.find(text, "|H", 1, true) then
-            copy, any = Links.Twin(text)
+        local copy, any, hidden
+        if secret(text) then
+            -- A line that reads secret (every Battle.net whisper) can't be searched
+            -- or edited, but a font string still shows it whole: its name stays a
+            -- link the game's own click opens. Without a twin the click reached
+            -- only the box, which never opens a name.
+            copy, any, hidden = text, true, true
+        elseif type(text) == "string" and string.find(text, "|H", 1, true) then
+            copy, any = Links.TwinOf(text)
         end
         if any then
             f = f or makeMirror(box)
@@ -263,12 +288,14 @@ function Links.Sync(box)
                 t.font, t.size, t.flags = font, size, flags
                 t.src = nil
             end
-            if t.src ~= copy then
+            -- A secret line can't be compared, so it's set again on every redraw and
+            -- never kept for the next comparison.
+            if hidden or t.src ~= copy then
                 t:SetJustifyH(line:GetJustifyH() or "LEFT")
                 if line.GetIndentedWordWrap then t:SetIndentedWordWrap(line:GetIndentedWordWrap() and true or false) end
                 if line.GetSpacing then t:SetSpacing(line:GetSpacing() or 0) end
                 t:SetText(copy)
-                t.src = copy
+                t.src = not hidden and copy or nil
             end
             t:Show()
             used = used + 1

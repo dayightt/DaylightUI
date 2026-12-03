@@ -60,7 +60,7 @@ end
 
 -- One bag button in the item slot look. o: pick(), put() (item dropped on it),
 -- tip(self) fills GameTooltip, lit() returns the bag to light, slots() returns
--- the window's slots.
+-- the window's slots, menu(self) (optional) opens on a right-click.
 function Slots.NewButton(strip, o)
     local b = CreateFrame("Button", nil, strip)
     b.shell = ns.Items.Frame(b)
@@ -69,9 +69,13 @@ function Slots.NewButton(strip, o)
     local hl = b:CreateTexture(nil, "HIGHLIGHT")
     hl:SetColorTexture(1, 1, 1, 0.12)
     hl:SetAllPoints(b.icon)
-    b:RegisterForClicks("LeftButtonUp")
+    if o.menu then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") else b:RegisterForClicks("LeftButtonUp") end
     b:RegisterForDrag("LeftButton")
-    b:SetScript("OnClick", function()
+    b:SetScript("OnClick", function(self, button)
+        if button == "RightButton" and o.menu then
+            if not (CursorHasItem and CursorHasItem()) then o.menu(self) end
+            return
+        end
         if CursorHasItem and CursorHasItem() then o.put() else o.pick() end
     end)
     b:SetScript("OnDragStart", o.pick)
@@ -81,10 +85,19 @@ function Slots.NewButton(strip, o)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         o.tip(self)
         GameTooltip:Show()
+        self.lighting = true
         Slots.Light(o.slots(), o.lit())
     end)
-    b:SetScript("OnLeave", function()
+    b:SetScript("OnLeave", function(self)
         GameTooltip:Hide()
+        self.lighting = nil
+        Slots.Light(o.slots(), nil)
+    end)
+    -- No leave comes when the window closes under the mouse, and the other bags
+    -- stayed dimmed through every later open.
+    b:SetScript("OnHide", function(self)
+        if not self.lighting then return end
+        self.lighting = nil
         Slots.Light(o.slots(), nil)
     end)
     return b
@@ -120,6 +133,31 @@ local function paint(b)
     local inv = invSlot(b.bag)
     local tex = inv and GetInventoryItemTexture and GetInventoryItemTexture("player", inv)
     Slots.Paint(b, tex, tex and GetInventoryItemQuality and GetInventoryItemQuality("player", inv))
+    -- Gray while the bag is on the cursor, as the game's bag slot shows it.
+    local locked = tex ~= nil and type(IsInventoryItemLocked) == "function" and IsInventoryItemLocked(inv) == true
+    b.icon:SetDesaturated(locked)
+end
+
+-- A bag on the cursor lights the slots it can go in, as the game's bag slots do.
+function Slots.LightFits()
+    local strip = Slots.strip
+    if not strip or not strip:IsVisible() then return end
+    local fits = C_PaperDollInfo and C_PaperDollInfo.CursorCanGoInSlot
+    for _, b in ipairs(strip.slots) do
+        if not b.keyring then
+            local inv = invSlot(b.bag)
+            if inv and type(fits) == "function" and fits(inv) == true then b:LockHighlight() else b:UnlockHighlight() end
+        end
+    end
+end
+
+-- An equipped item's lock (no slot): a bag picked up or put back.
+local function lockChanged(_, inv, slot)
+    local strip = Slots.strip
+    if slot ~= nil or not strip or not strip:IsVisible() then return end
+    for _, b in ipairs(strip.slots) do
+        if not b.keyring and invSlot(b.bag) == inv then paint(b) end
+    end
 end
 
 local function slotButton(strip, bag, profession)
@@ -134,14 +172,31 @@ local function slotButton(strip, bag, profession)
     end
     local b = Slots.NewButton(strip, { pick = pick, put = put, slots = function() return ns.Bags.Slots() end,
         lit = function() return bag end,
+        menu = function(self) ns.Keep.BagMenu(self, bag) end,
         tip = function()
             local inv = invSlot(bag)
             if not (inv and GameTooltip:SetInventoryItem("player", inv)) then
                 GameTooltip:SetText((profession and EQUIP_CONTAINER_REAGENT or EQUIP_CONTAINER) or L["Bag"], 1, 1, 1)
             end
+            Slots.CleanupTip(bag)
         end })
     b.bag, b.apart = bag, profession
     return b
+end
+
+-- Under a bag's tooltip: what it holds, as the game's bag slot says; whether
+-- Clean Up or Sell junk skips it, or Clean Up skips the backpack (which has no
+-- button here); and where to change that.
+function Slots.CleanupTip(bag)
+    local Tips, Keep = DUI.Tips, ns.Keep
+    Tips.Clear()
+    local holds = Keep.HoldsText(bag)
+    if holds then Tips.Text(string.format(BAG_FILTER_ASSIGNED_TO or L["Holds %s"], holds)) end
+    if bag and Keep.Skipped(bag) then Tips.Text(L["Clean Up skips this bag."], Style.INK.WARN) end
+    if bag ~= 0 and Keep.Skipped(0) then Tips.Text(L["Clean Up skips your backpack."], Style.INK.WARN) end
+    if bag and ns.Junk.BagSkipped(bag) then Tips.Text(L["Sell junk skips this bag."], Style.INK.WARN) end
+    Tips.Hint(L["Right-click: what this bag holds and what skips it"])
+    Tips.Flush(GameTooltip)
 end
 
 -- Keyring key. Click shows or hides the keyring section (showKeyring setting);
@@ -197,6 +252,8 @@ function Slots.Create(window)
     for _, e in ipairs({ "BAG_UPDATE_DELAYED", "BAG_CONTAINER_UPDATE", "PLAYER_EQUIPMENT_CHANGED" }) do
         DUI.RegisterEvent(e, Slots.Refresh)
     end
+    DUI.RegisterEvent("ITEM_LOCK_CHANGED", lockChanged)
+    DUI.RegisterEvent("CURSOR_CHANGED", Slots.LightFits)
     Slots.strip = strip
     Slots.Layout()
     Slots.Apply()
@@ -215,12 +272,15 @@ function Slots.Refresh()
     for _, b in ipairs(strip.slots) do
         -- The key has no bag behind it: painting it would show an empty bag slot.
         if not b.keyring then paint(b) end
-        -- A bag swapped under a resting mouse: its tooltip shows the new bag.
-        if GameTooltip:IsShown() and GameTooltip:GetOwner() == b then
+        -- A bag swapped under a resting mouse: its tooltip shows the new bag. Only
+        -- while the mouse is really there: a tooltip can outlast the leave, and
+        -- entering then lit that bag with no leave to undo it.
+        if b:IsMouseOver() and GameTooltip:IsShown() and GameTooltip:GetOwner() == b then
             local enter = b:GetScript("OnEnter")
             if enter then enter(b) end
         end
     end
+    Slots.LightFits()
 end
 
 function Slots.Apply()

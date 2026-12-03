@@ -85,7 +85,7 @@ local function endLean(sl, end_, H, up, down)
     local cut = sl.cut or 0
     if cut <= 0 or type(H) ~= "number" or H <= 0 then return 0, 0 end
     local slope = cut / H
-    if sl.under == end_ then return -cut - slope * up, slope * down end
+    if sl.under == end_ or sl.under == "both" then return -cut - slope * up, slope * down end
     return slope * up, -cut - slope * down
 end
 
@@ -166,7 +166,7 @@ function GP.InitDispel(btn, b, withoutType)
     edge:SetTexture("Interface\\Buttons\\WHITE8x8")
     edge:SetAllPoints(btn)
     local w = ns.Auras.DEBUFF_BORDER
-    edge:SetVertexColor(w[1], w[2], w[3], 1)
+    DUI.Palette.Paint(edge, "SetVertexColor", w, 1)
     local icon = btn:CreateTexture(nil, "ARTWORK")
     icon:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
     icon:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
@@ -468,8 +468,13 @@ function GP.LayoutTargetMark(b, cfg)
     local H = b:GetHeight()
     local angled = side and cut > 0 and type(H) == "number" and H > 0
     local slope = angled and cut / H or 0
-    local outL = (side == "left" or side == "both") and slope * up or 0
-    local outR = (side == "right" or side == "both") and slope * up or 0
+    -- A flipped end's outermost point is at the bottom, so there it's the reach
+    -- below the tile that pushes it out.
+    local function out(end_)
+        if side ~= end_ and side ~= "both" then return 0 end
+        return slope * ((under == end_ or under == "both") and down or up)
+    end
+    local outL, outR = out("left"), out("right")
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", b, "TOPLEFT", -T - outL, T + up)
     f:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", T + outR, -T - down)
@@ -521,15 +526,15 @@ function GP.LayoutCutEdges(f, side, cut, under, T, custom, H)
             -- 1 upper left, 2 lower left, 3 upper right, 4 lower right. The
             -- corner sticking out is the top one, or the bottom one at an end
             -- leaning under.
-            local inTop = under == end_
+            local inTop = under == end_ or under == "both"
             for i = 1, 4 do DUI.SafeCall(t.SetVertexOffset, t, i, 0, 0) end
             local pair = inTop and { 1, 3 } or { 2, 4 }
             for _, i in ipairs(pair) do DUI.SafeCall(t.SetVertexOffset, t, i, sign * cut, 0) end
             if custom then
-                t:SetVertexColor(custom[1], custom[2], custom[3], a)
+                DUI.Palette.Paint(t, "SetVertexColor", custom, a)
             elseif lo then
                 local e = end_ == "left" and lo or hi
-                t:SetVertexColor(e[1], e[2], e[3], a)
+                DUI.Palette.Paint(t, "SetVertexColor", e, a)
             else
                 local r, g, bl = Style.Accent()
                 t:SetVertexColor(r, g, bl, a)
@@ -544,12 +549,22 @@ end
 function GP.UpdateTargetMark(b)
     local f = b.targetMark
     if not f or not b.markOn then return end
+    -- Its fade's key and step, made once: every target change asks every tile.
+    local key = b.markKey
+    if not key then
+        key = "tmark:" .. tostring(b)
+        b.markKey = key
+        b.markStep = function(a)
+            b.markA = a
+            f:SetAlpha(a)
+        end
+    end
     local unit = b.unitToken
     local ok, is = false, nil
     if type(unit) == "string" then ok, is = true, UnitIsUnit(unit, "target") end
     if ok and isSecret(is) then
         b.markWas, b.markA = nil, nil
-        DUI.Motion.Tween("tmark:" .. tostring(b), 0, 0, 0)   -- stops a plain fade
+        DUI.Motion.Tween(key, 0, 0, 0)   -- stops a plain fade
         f:Show()
         f:SetAlphaFromBoolean(is, 1, 0)
         return
@@ -559,10 +574,7 @@ function GP.UpdateTargetMark(b)
     b.markWas = want
     f:Show()
     -- Start from wherever a running fade left it (a quick target hop).
-    DUI.Motion.Tween("tmark:" .. tostring(b), b.markA or 0, want and 1 or 0, DUI.Motion.FAST, function(a)
-        b.markA = a
-        f:SetAlpha(a)
-    end)
+    DUI.Motion.Tween(key, b.markA or 0, want and 1 or 0, DUI.Motion.FAST, b.markStep)
 end
 
 -- Every group tile, on a target change.

@@ -10,10 +10,10 @@ DUI.ADDON_NAME = ADDON_NAME
 
 -- What the core files define. If one is missing at login (an update caught
 -- halfway) a single line is printed. tests/test_guards.lua keeps this in sync.
-DUI.CORE_PARTS = { "DB", "Pixel", "Style", "Tips", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "Media", "Health", "Threat", "Interrupt", "Spots", "Dots", "PrivateAuras", "Taint", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
+DUI.CORE_PARTS = { "DB", "Pixel", "Style", "Palette", "Tips", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "Media", "Health", "Weapons", "Threat", "Interrupt", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
     "GameMovers", "PTRButton", "QuestieAside", "PrettyAside", "OpenMap", "CombatText", "Fade", "FadeUpgrade", "EditMode", "Options", "OptionsTheme", "Widgets", "SampleStrip",
-    "OptionsNav", "OptionsResults", "OptionsPanel", "Installer", "InstallerDraft", "InstallerPages", "InstallerCards",
-    "InstallerUI", "InstallerSteps", "InstallerPlugins", "Profiles", "Alts", "Plugins", "APIReport", "Donators", "Notes", "TestBox", "Win", "Tour" }
+    "OptionsNav", "OptionsResults", "OptionsPanel", "Installer", "InstallerDraft", "InstallerPages", "InstallerCards", "InstallerScreen",
+    "InstallerUI", "InstallerChrome", "InstallerSteps", "InstallerPlugins", "InstallerLooks", "InstallerDuel", "Welcome", "Clashes", "Profiles", "Alts", "Plugins", "APIReport", "Donators", "Notes", "TestBox", "Win", "Tour" }
 DUI.VERSION = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "dev"
 DUI.MEDIA = "Interface\\AddOns\\DaylightUI\\Media\\"
 
@@ -37,12 +37,13 @@ function DUI.GradientText(text)
 end
 
 -- Aura-style time left in whole units, the largest that fits ("55s", "3m").
--- Shared by the buff bar and totem timers. Nothing under a second, like the
--- aura buttons' own text (Style.DURATION_STEPS), since "0s" reads as ended.
+-- Shared by the buff bar and totem timers. Rounded up to the second like the
+-- aura buttons' own text (Style.DURATION_STEPS); nothing at 0, since "0s" reads as ended.
 function DUI.FormatTime(seconds)
     seconds = tonumber(seconds)
-    if not seconds or seconds < 1 then return "" end
-    if seconds < 60 then return string.format("%ds", math.floor(seconds)) end
+    if not seconds or seconds <= 0 then return "" end
+    seconds = math.ceil(seconds)
+    if seconds < 60 then return string.format("%ds", seconds) end
     if seconds < 3600 then return string.format("%dm", math.floor(seconds / 60)) end
     if seconds < 86400 then return string.format("%dh", math.floor(seconds / 3600)) end
     return string.format("%dd", math.floor(seconds / 86400))
@@ -115,28 +116,16 @@ function DUI.Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage(PRINT_LABEL .. " " .. tostring(msg))
 end
 
--- Another addon replaces the same part of the UI. Say so once so the player
--- knows to turn one of them off. what: "frames", "action bars"...
-local warnedAbout = {}
-
-function DUI.WarnIfLoaded(addon, label, what)
-    if warnedAbout[addon] then return end
-    if C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded(addon) then
-        warnedAbout[addon] = true
-        DUI.Print(string.format(L["%s is also loaded. Both replace the same %s; disable one of them."], label, L[what]))
-    end
-end
-
--- A unit's name for our frames. With the Last names setting on, a player shows
--- first and last name ("Bone Money"; on this client the second name value is
+-- A unit's name for Daylight UI's frames, in the name style picked for that
+-- frame ("Bone Money", "B. Money"...; on this client the second name value is
 -- a surname, not a realm). A secret name (in combat, in some places) can't be
--- concatenated, so it's returned as the first name alone, as the game gives it.
--- Each element has its own switch (general.lastNames.<element>). element is
+-- cut or joined, so it's returned as the first name alone, as the game gives it.
+-- Each element has its own style (general.lastNames.<element>). element is
 -- passed for nameplates and tooltips, otherwise derived from the unit token
 -- (party1 -> "party", raid7 -> "raid", boss2 -> "boss").
 -- Total RP 3 (totalRP3 3.5.4, Core/Player.lua): a player with a roleplay
 -- profile (not the default one, whose id ends in "*") shows the name from it,
--- first or first and last by the same switch. Only through its public calls,
+-- written in the same style. Only through its public calls,
 -- each in a pcall, and a secret name never reaches it. Its Player objects
 -- hold no state, so one per character is cached.
 local rpPlayers = {}
@@ -144,7 +133,7 @@ local function plainString(v)
     if issecretvalue and issecretvalue(v) then return nil end
     return type(v) == "string" and v ~= "" and v or nil
 end
-local function roleplayName(unit, full)
+local function roleplayName(unit)
     local TRP = AddOn_TotalRP3
     if type(TRP) ~= "table" or type(TRP.Player) ~= "table" or type(TRP3_NameUtil) ~= "table" or type(TRP3_API) ~= "table" then return nil end
     if DUI.DB.General().rpNames == false then return nil end
@@ -153,7 +142,7 @@ local function roleplayName(unit, full)
     local okI, id = pcall(TRP3_NameUtil.GetQualifiedName, unit)
     id = okI and plainString(id) or nil
     if not id then return nil end
-    local ok, name = pcall(function()
+    local ok, name, last = pcall(function()
         local reg, prof = TRP3_API.register, TRP3_API.profile
         local player = rpPlayers[id]
         if not player then
@@ -163,10 +152,10 @@ local function roleplayName(unit, full)
             rpPlayers[id] = player
         end
         if prof and prof.isDefaultProfile(player:GetProfileID()) then return nil end
-        if full then return player:GetRoleplayingName() end
-        return player:GetFirstName() or player:GetRoleplayingName()
+        return player:GetFirstName() or player:GetRoleplayingName(), player:GetLastName()
     end)
-    return ok and plainString(name) or nil
+    if not ok then return nil end
+    return plainString(name), plainString(last)
 end
 
 -- New data from Total RP 3 (someone's profile arrived, you switched yours).
@@ -181,20 +170,71 @@ function DUI.RoleplayNamesChanged()
     end)
 end
 
+-- How a player's name is written, per element (general.lastNames.<element>).
+-- Labels show the shape; the option menus list them in this order.
+DUI.NAME_STYLES = { full = "First Last", first = "First", last = "Last",
+    initialLast = "F. Last", firstInitial = "First L.", initials = "F. L." }
+DUI.NAME_STYLE_ORDER = { "full", "first", "last", "initialLast", "firstInitial", "initials" }
+
+-- The options row that picks an element's style, the same on every page that
+-- shows names. where finishes the sentence ("on this frame"); extra fields
+-- (hidden, disabled, kinds...) are copied onto the row.
+function DUI.NameStyleOption(element, where, extra)
+    local path = "lastNames." .. element
+    local row = { type = "dropdown", key = path, label = "Name style",
+        values = DUI.NAME_STYLES, order = DUI.NAME_STYLE_ORDER,
+        desc = "How players' names are written " .. where .. ": in full, only the first or last name, "
+            .. "or shortened to initials. Where the game hides names (in combat, in places) only the first name shows.",
+        get = function() return DUI.NameStyle(element) end,
+        set = function(v) DUI:Set("general", path, v) end,
+        default = function() return DUI.DB.GENERAL_DEFAULTS.lastNames[element] end }
+    for k, v in pairs(extra or {}) do row[k] = v end
+    -- key = false: a page whose keys all live in its own module (the meters)
+    -- reads and writes through get and set alone.
+    if row.key == false then row.key = nil end
+    return row
+end
+
+-- The style an element uses. Profiles saved before the styles held a plain
+-- on/off switch (on = first and last), which still reads right.
+function DUI.NameStyle(element)
+    local on = DUI.DB.General().lastNames
+    local v = type(on) == "table" and on[element] or nil
+    if v == true then return "full" end
+    if type(v) == "string" and DUI.NAME_STYLES[v] then return v end
+    return "first"
+end
+
+-- A name's first letter with a dot. Takes the whole UTF-8 letter, so names
+-- like "Élodie" keep their accent.
+local function initial(word)
+    local letter = word:match("^[%z\1-\127\194-\244][\128-\191]*")
+    return letter and (letter .. ".") or word
+end
+
+-- first and last written in a style. No last name (most creatures) or a
+-- secret one (it can't be cut or joined): the first name as given.
+function DUI.StyleName(first, last, style)
+    if style == "first" or type(first) ~= "string" or type(last) ~= "string" then return first end
+    if issecretvalue and (issecretvalue(first) or issecretvalue(last)) then return first end
+    if first == "" or last == "" then return first end
+    if style == "last" then return last end
+    if style == "initialLast" then return initial(first) .. " " .. last end
+    if style == "firstInitial" then return first .. " " .. initial(last) end
+    if style == "initials" then return initial(first) .. " " .. initial(last) end
+    return first .. " " .. last
+end
+
 function DUI.UnitName(unit, element)
     if type(UnitFullName) ~= "function" then return UnitName(unit) end
     local first, last = UnitFullName(unit)
     element = element or (type(unit) == "string" and unit:match("^(%a+)%d*$")) or unit
-    local on = DUI.DB.General().lastNames
-    local full = type(on) == "table" and on[element] == true
+    local style = DUI.NameStyle(element)
     if plainString(first) then
-        local rp = roleplayName(unit, full)
-        if rp then return rp end
+        local rpFirst, rpLast = roleplayName(unit)
+        if rpFirst then return DUI.StyleName(rpFirst, rpLast, style) end
     end
-    if not full or type(last) ~= "string" then return first end
-    if issecretvalue and (issecretvalue(first) or issecretvalue(last)) then return first end
-    if type(first) ~= "string" or last == "" then return first end
-    return first .. " " .. last
+    return DUI.StyleName(first, last, style)
 end
 
 -- How hard a unit is for you, as { r, g, b }, the way the game's own target
@@ -245,6 +285,24 @@ function DUI.ItemLevel(link)
     end
     if type(level) == "number" and level > 0 then return level end
     return nil
+end
+
+-- A game format string ("You receive loot: %sx%d.") as a Lua pattern with
+-- its holes as captures; positional holes ("%1$s") too. Nil for anything but
+-- a string.
+function DUI.GamePattern(fmt)
+    if type(fmt) ~= "string" then return nil end
+    -- Drop the positions first: escaping the "$" below would leave a bare "%1",
+    -- which Lua reads as a back-reference.
+    local p = fmt:gsub("%%%d+%$", "%%")
+    p = p:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1")
+    -- A decimal (the reputation bonus lines' "%.1f", its dot escaped above).
+    -- "%.2g" is how the game writes cast times and cooldowns ("2.5 sec cast").
+    p = p:gsub("%%%d?%$?%%%.%d+[fg]", "([%%d%%.,]+)"):gsub("%%%d?%$?[fg]", "([%%d%%.,]+)")
+    p = p:gsub("%%%d?%$?s", "(.+)"):gsub("%%%d?%$?d", "(%%d+)")
+    -- "%c" is the plus or minus in front of an item's stat ("%c%s Strength").
+    p = p:gsub("%%%d?%$?c", "([%%+%%-])")
+    return p
 end
 
 -- Runs fn; an error goes to the client's error handler instead of stopping
@@ -317,6 +375,29 @@ end
 
 function DUI.SafeCall(fn, ...)
     return report(xpcall(fn, withStack, ...))
+end
+
+-- Keeps an error for /dui bug without handing it to the error handler: for a
+-- failure that already has its own one-line message (another addon's window
+-- changed and its skin was left off), where an error box would only blame
+-- the wrong addon.
+function DUI.NoteError(err)
+    if isSecretValue(err) then return end
+    local text = tostring(err)
+    local key = string.match(text, "^[^\n]*")
+    local n = (seen[key] or 0) + 1
+    seen[key] = n
+    remember(key, n, string.sub(text, #key + 2))
+end
+
+-- SafeCall for a call whose answer is needed: true and what fn returned, or
+-- false once the error is reported.
+local function reportReturn(ok, ...)
+    if ok then return true, ... end
+    return report(false, (...))
+end
+function DUI.SafeReturn(fn, ...)
+    return reportReturn(xpcall(fn, withStack, ...))
 end
 
 -- SafeCall with the report prefixed by label (a plugin's name).
@@ -406,6 +487,14 @@ end
 -- through here, so there's one place to change if the client's rules move.
 function DUI.IsSecret(v)
     return issecretvalue ~= nil and issecretvalue(v) == true
+end
+
+-- Whether t is a table addon code may read. The client locks some of its own
+-- tables against tainted code (settablesecurity): any read of one errors, and
+-- only canaccesstable tells them apart. canaccesstable refuses a secret.
+function DUI.Readable(t)
+    if type(t) ~= "table" or DUI.IsSecret(t) then return false end
+    return type(canaccesstable) ~= "function" or canaccesstable(t) == true
 end
 
 -- Wraps fn so that however many times the result is called in one frame, fn
@@ -524,9 +613,9 @@ function DUI.PlayGameMessageSound(id)
     local ok, _, kit, voice = pcall(GetGameMessageInfo, id)
     if not ok then return end
     if type(voice) == "number" and C_Sound and type(C_Sound.PlayVocalErrorSound) == "function" then
-        pcall(C_Sound.PlayVocalErrorSound, voice)
+        DUI.SafeCall(C_Sound.PlayVocalErrorSound, voice)
     elseif type(kit) == "number" and type(PlaySound) == "function" then
-        pcall(PlaySound, kit)
+        DUI.SafeCall(PlaySound, kit)
     end
 end
 
@@ -645,6 +734,8 @@ local commands, commandOrder = {}, {}
 -- (previews, diagnostics, dev tools). All of them run either way.
 DUI.LISTED_COMMANDS = { [""] = true, unlock = true, test = true, leader = true }
 
+-- help: its line in /dui's list, or a function returning it (looked up when
+-- listed, so a core file's line is in the picked language).
 function DUI.RegisterCommand(name, fn, help)
     commands[name] = { fn = fn, help = help }
     commandOrder[#commandOrder + 1] = name
@@ -659,6 +750,7 @@ local function printHelp(all)
     DUI.Print(L["Commands:"])
     for _, name in ipairs(commandOrder) do
         local help = commands[name].help
+        if type(help) == "function" then help = help() end
         if help and (all or DUI.LISTED_COMMANDS[name]) then DUI.Print("  " .. help) end
     end
     if not all then DUI.Print("  " .. L["/dui all - every command"]) end
@@ -795,6 +887,9 @@ end
 
 function DUI.RepaintStyle()
     DUI.AfterCombat(function()
+        -- A theme's colors go into the shared color tables first, so everything
+        -- below paints with them.
+        if DUI.Palette then DUI.Palette.Apply() end
         DUI.Fire("RepaintCore")
         for _, mod in DUI.Modules() do
             if mod.enabled and mod.OnStyleChanged then moduleCall(mod, mod.OnStyleChanged, mod) end
@@ -838,6 +933,36 @@ function DUI.FlushHeldStyle()
     DUI.NotifyStyleChanged()
 end
 
+-- Several settings written together (DUI.Batch): each module hears about them
+-- once at the end instead of redrawing for every one. batched[scope] lists
+-- its changed paths in order, each once.
+local batched
+local function tellBatch(scope, mod, paths)
+    if mod.OnSettingsChanged then
+        DUI.AfterCombat(function() moduleCall(mod, mod.OnSettingsChanged, mod, paths) end, "settings:" .. scope)
+        return
+    end
+    local db = scopeTable(scope)
+    for _, path in ipairs(paths) do tellModule(scope, mod, path, db and DUI.DB.GetPath(db, path)) end
+end
+
+-- Runs fn, then tells each module about every setting fn wrote, once per
+-- module: one with OnSettingsChanged(mod, paths) gets the list in one call,
+-- the others OnSettingChanged once per path. SettingChanged still fires for
+-- each write as it happens. A batch inside a batch joins the outer one.
+function DUI.Batch(fn)
+    if batched then return DUI.SafeCall(fn) end
+    batched = { order = {} }
+    local ok = DUI.SafeCall(fn)
+    local list = batched
+    batched = nil
+    for _, scope in ipairs(list.order) do
+        local mod = modules[scope]
+        if mod and mod.OnSettingChanged then tellBatch(scope, mod, list[scope].paths) end
+    end
+    return ok
+end
+
 function DUI:Set(scope, path, value)
     local t = scopeTable(scope)
     if not t then return false end
@@ -845,6 +970,17 @@ function DUI:Set(scope, path, value)
     DUI.DB.Keep()
     if scope == "general" then
         if not DUI.NoRepaint(path) then DUI.NotifyStyleChanged() end
+    elseif batched then
+        local b = batched[scope]
+        if not b then
+            b = { paths = {}, seen = {} }
+            batched[scope] = b
+            batched.order[#batched.order + 1] = scope
+        end
+        if not b.seen[path] then
+            b.seen[path] = true
+            b.paths[#b.paths + 1] = path
+        end
     else
         local mod = modules[scope]
         if mod.OnSettingChanged then
@@ -892,13 +1028,16 @@ DUI.RegisterCommand("test", function(rest)
     end
     DUI.testRaid = raid
     DUI.SetTestMode(not DUI.testMode)
-end, L["/dui test - preview every frame with sample units (/dui test raid: with a raid of forty)"])
+end, function() return L["/dui test - preview every frame with sample units (/dui test raid: with a raid of forty)"] end)
 
 -- Lifecycle
 
 DUI.RegisterEvent("ADDON_LOADED", function(_, name)
     if name == ADDON_NAME then
         DUI.DB.Init()
+        if DUI.Palette then DUI.Palette.Apply() end
+        -- The language picked on Home, before any module file reads its text.
+        DUI.UseLanguage(DUI.DB.Root().language)
         -- Before any module builds its text.
         DUI.Style.PickFont()
     end
@@ -909,13 +1048,19 @@ DUI.RegisterEvent("PLAYER_LOGIN", function()
     if type(TRP3_API) ~= "table" or type(TRP3_API.RegisterCallback) ~= "function" or type(TRP3_Addon) ~= "table" then return end
     local events = TRP3_Addon.Events or {}
     for _, e in ipairs({ "REGISTER_DATA_UPDATED", "REGISTER_PROFILES_LOADED", "REGISTER_PROFILE_DELETED" }) do
-        if events[e] then pcall(TRP3_API.RegisterCallback, TRP3_Addon, events[e], DUI.RoleplayNamesChanged) end
+        if events[e] then DUI.SafeCall(TRP3_API.RegisterCallback, TRP3_Addon, events[e], DUI.RoleplayNamesChanged) end
     end
 end)
 
 DUI.RegisterEvent("PLAYER_LOGIN", function()
     -- The talent set is known now, so pick its profile before anything is built.
-    if DUI.DB.OnLogin() then DUI.Style.PickFont() end
+    -- The font is picked again even when the profile stays: a shared font from an
+    -- addon that loads after Daylight UI only exists from now on, and aura numbers
+    -- and the game's text take the font once, at login.
+    DUI.DB.OnLogin()
+    -- The talent set's profile may have its own palette.
+    if DUI.Palette then DUI.Palette.Apply() end
+    DUI.Style.PickFont()
     -- Migrate old fade settings before any module merges its defaults.
     if DUI.FadeUpgrade then DUI.SafeCall(DUI.FadeUpgrade.Run, DUI.DB.Active()) end
     local missing = DUI.MissingParts(DUI, DUI.CORE_PARTS)

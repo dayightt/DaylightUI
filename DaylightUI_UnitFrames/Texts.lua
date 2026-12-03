@@ -250,7 +250,7 @@ local function compose(fs, f, u, s)
         local Hex = DUI.Win.Parts.Hex
         for i = 1, np do fmtParts[i] = Hex(colors[i]) .. fmtParts[i] .. "|r" end
         whole = table.concat(fmtParts, fs.sep, 1, np)
-        fs:SetTextColor(INK.VALUE[1], INK.VALUE[2], INK.VALUE[3])
+        DUI.Palette.Paint(fs, "SetTextColor", INK.VALUE, 1)
     end
     fs:SetFormattedText(whole, unpack(args, 1, na))
 end
@@ -260,10 +260,10 @@ end
 local function writeOne(fs, f, u)
     local kind = fs.kind
     if kind == "health" and not f.state then
-        fs:SetTextColor(INK.VALUE[1], INK.VALUE[2], INK.VALUE[3])
+        DUI.Palette.Paint(fs, "SetTextColor", INK.VALUE, 1)
         DUI.Health.Write(fs, fs.healthFormat or "value", u, true)
     elseif kind == "power" then
-        fs:SetTextColor(INK.VALUE[1], INK.VALUE[2], INK.VALUE[3])
+        DUI.Palette.Paint(fs, "SetTextColor", INK.VALUE, 1)
         ns.UF.WritePower(fs, fs.powerFormat or "value", u)
     else
         compose(fs, f, u)

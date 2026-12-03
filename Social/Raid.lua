@@ -40,6 +40,11 @@ Raid.MAX = 40
 Raid.ABOVE = 20        -- frame levels the target layer sits above the window
 Raid.LEADER = "Interface\\GroupFrame\\UI-Group-LeaderIcon"
 Raid.ASSIST = "Interface\\GroupFrame\\UI-Group-AssistantIcon"
+Raid.DUTY = { MAINTANK = "Interface\\GroupFrame\\UI-Group-MainTankIcon", MAINASSIST = "Interface\\GroupFrame\\UI-Group-MainAssistIcon" }
+-- After a ready check the marks stay, then fade, as the game's raid list does
+-- (DEFAULT_READY_CHECK_STAY_TIME, then its 1.5 s fade).
+Raid.READY_STAY = 10
+Raid.READY_FADE = 1.5
 Raid.READY = { ready = "Interface\\RaidFrame\\ReadyCheck-Ready", notready = "Interface\\RaidFrame\\ReadyCheck-NotReady",
     waiting = "Interface\\RaidFrame\\ReadyCheck-Waiting" }
 
@@ -65,7 +70,8 @@ function Raid.Tip(owner, m)
     local r, g, b = Style.ClassTextColor(m.token)
     T.Title(m.name, r, g, b)
     T.Sub(((m.level and string.format(L["Level %s"], m.level) .. " ") or "") .. (m.class or "") .. " · " .. string.format(L["Group %d"], m.group))
-    if m.rank == 2 then T.Text(L["Raid leader"], Style.INK.LABEL) elseif m.rank == 1 then T.Text(L["Assistant"], Style.INK.LABEL) end
+    if m.rank == 2 then T.Text(RAID_LEADER or L["Raid leader"], Style.INK.LABEL) elseif m.rank == 1 then T.Text(RAID_ASSISTANT or L["Assistant"], Style.INK.LABEL) end
+    if m.duty then T.Text(m.duty == "MAINTANK" and (MAIN_TANK or L["Main tank"]) or (MAIN_ASSIST or L["Main assist"]), Style.INK.LABEL) end
     if m.zone then T.Line(L["Zone"], m.zone) end
     if not m.online then T.Text(L["Offline"], Style.INK.OFF)
     elseif m.dead then T.Text(L["Dead"], Style.INK.BAD) end
@@ -81,7 +87,7 @@ function Raid.Tip(owner, m)
     GameTooltip:Show()
 end
 
-local function call(fn, ...) if type(fn) == "function" then pcall(fn, ...) end end
+local function call(fn, ...) if type(fn) == "function" then DUI.SafeCall(fn, ...) end end
 
 function Raid.Menu(owner, m)
     local keys, values = {}, {}
@@ -93,6 +99,10 @@ function Raid.Menu(owner, m)
         add("assist", m.rank == 1 and L["Remove assistant"] or L["Make assistant"])
         add("remove", L["Remove from the raid"])
     end
+    -- The game's raid menu also reports a member and copies a name.
+    local guid = not me and type(UnitGUID) == "function" and UnitGUID(m.unit) or nil
+    if guid and not DUI.IsSecret(guid) and Data().CanReport(guid) then add("report", REPORT_GROUP_MEMBER or REPORT_PLAYER or L["Report player"]) end
+    if not me then add("copy", COPY_CHARACTER_NAME or L["Copy character name"]) end
     if #keys == 0 then return end
     -- The client only has these in C_PartyInfo (PartyInfoDocumentation); the game's own
     -- menu passes the roster's full name, exact match.
@@ -102,8 +112,10 @@ function Raid.Menu(owner, m)
         elseif k == "leader" then call(P.PromoteToLeader, m.name, true)
         elseif k == "assist" then
             if m.rank == 1 then call(P.DemoteAssistant, m.name, true) else call(P.PromoteToAssistant, m.name, true) end
-        elseif k == "remove" then call(P.UninviteUnit, m.name, nil, true) end
-    end, nil, { atCursor = true })
+        elseif k == "remove" then call(P.UninviteUnit, m.name, nil, true)
+        elseif k == "report" then Data().Report("GroupMember", m.name, guid)
+        elseif k == "copy" then Data().CopyName(m.name) end
+    end, nil, { atCursor = true, whisper = { whisper = { name = m.name } } })
 end
 
 -- Visible rows
@@ -111,7 +123,7 @@ end
 local function tex(parent, layer, c)
     local t = parent:CreateTexture(nil, layer)
     t:SetTexture(WHITE)
-    if c then t:SetVertexColor(c[1], c[2], c[3], c[4] or 1) end
+    if c then DUI.Palette.Paint(t, "SetVertexColor", c, c[4] or 1) end
     return t
 end
 
@@ -135,6 +147,11 @@ local function makeSlot(card)
     b.ready:SetPoint("RIGHT", b, "RIGHT", -6, 0)
     b.role = W().Role(b, 14)
     b.role:SetPoint("RIGHT", b.ready, "LEFT", -4, 0)
+    -- Main tank or main assist, beside the role.
+    b.duty = b:CreateTexture(nil, "ARTWORK")
+    b.duty:SetSize(12, 12)
+    b.duty:SetPoint("RIGHT", b.role, "LEFT", -3, 0)
+    b.duty:Hide()
     b.level = Style.Text(b, Style.SIZE.small, "RIGHT")
     b.level:SetPoint("RIGHT", b.role, "LEFT", -5, 0)
     Style.InkText(b.level, "LABEL")
@@ -193,7 +210,7 @@ local function paintSlot(s, m)
         s.name:SetText(L["Empty"])
         Style.InkText(s.name, "OFF")
         s.name:SetAlpha(0.6)
-        s.mark:Hide(); s.ready:Hide(); s.role:Hide()
+        s.mark:Hide(); s.ready:Hide(); s.role:Hide(); s.duty:Hide()
         s.level:SetText("")
         s:EnableMouse(false)
         return
@@ -208,9 +225,17 @@ local function paintSlot(s, m)
     if m.rank >= 1 then s.mark:SetTexture(m.rank == 2 and Raid.LEADER or Raid.ASSIST) end
     s.level:SetText((m.level and m.level < maxLevel()) and tostring(m.level) or "")
     s.role.Set(m.role)
-    local art = m.ready and Raid.READY[m.ready]
+    local duty = m.duty and Raid.DUTY[m.duty]
+    s.duty:SetShown(duty ~= nil)
+    if duty then s.duty:SetTexture(duty) end
+    s.level:ClearAllPoints()
+    s.level:SetPoint("RIGHT", duty and s.duty or s.role, "LEFT", -5, 0)
+    -- A finished check keeps its marks a while (Raid.ReadyDone).
+    local ready = m.ready or (Raid.lingering and Raid.lingering[m.unit])
+    local art = ready and Raid.READY[ready]
     s.ready:SetShown(art ~= nil)
     if art then s.ready:SetTexture(art) end
+    s.ready:SetAlpha(m.ready and 1 or (Raid.readyAlpha or 1))
     s:SetAlpha(Raid.dragging == m.index and 0.35 or 1)
 end
 
@@ -414,7 +439,7 @@ local function paintTop(page)
     local t, h, d = Data().Counts()
     local n = #Raid.roster
     local pop = Win.Parts.Hex({ Style.Pop() })
-    page.count:SetText(string.format(L["%s / %d"], pop .. n .. "|r", Raid.MAX))
+    DUI.Motion.Roll(page.count, string.format(L["%s / %d"], pop .. n .. "|r", Raid.MAX))   -- someone joins or leaves: it rolls
     page.roles:SetText(W().RoleText("TANK", 14) .. " " .. pop .. t .. "|r    " .. W().RoleText("HEALER", 14) .. " " .. pop .. h
         .. "|r    " .. W().RoleText("DAMAGER", 14) .. " " .. pop .. d .. "|r")
     local leads = Data().Leads()
@@ -459,17 +484,92 @@ function Raid.Render()
     st:Begin()
     local saved = Data().Saved()
     if #saved > 0 then
-        st:Section(L["Saved raids"])
+        st:Section(L["Saved instances"])
         for _, r in ipairs(saved) do
-            local sub = (r.bosses and r.killed) and string.format(L["%d / %d bosses"], r.killed, r.bosses) or ""
-            st:Line({ text = r.name, sub = sub, value = r.reset and string.format(L["resets in %s"], Data().Span(r.reset)) or "",
-                valueColor = Style.INK.LABEL })
+            local bits = {}
+            if r.difficulty then bits[#bits + 1] = r.difficulty end
+            if r.bosses and r.killed and not r.worldBoss then bits[#bits + 1] = string.format(L["%d / %d bosses"], r.killed, r.bosses) end
+            if r.extended then bits[#bits + 1] = EXTENDED or L["Extended"] end
+            local value = r.expired and (RAID_INSTANCE_EXPIRES_EXPIRED or L["Expired"])
+                or (r.reset and string.format(L["resets in %s"], Data().Span(r.reset))) or ""
+            st:Line({ text = r.name, color = r.expired and Style.INK.OFF or nil, sub = Raid.Join(bits),
+                value = value, valueColor = r.expired and Style.INK.OFF or Style.INK.LABEL, id = (r.worldBoss and "boss:" or "lock:") .. r.index,
+                tooltip = function(b) Raid.SavedTip(b, r) end,
+                link = function() return Data().SavedLink(r) end,
+                onRightClick = function(b) Raid.SavedMenu(b, r) end })
         end
     end
     page.pieces = st:End()
     Raid.Sync()
 end
 
+-- A ready check ended: the game forgets each answer at once, but its list keeps the marks
+-- for a while and then fades them. Taken from what's painted, before the next paint.
+function Raid.ReadyDone()
+    local page = Raid.page
+    if not page then return end
+    local keep, any = {}, false
+    for _, card in ipairs(page.cards) do
+        for _, s in ipairs(card.slots) do
+            if s.member and s.member.ready then keep[s.member.unit] = s.member.ready; any = true end
+        end
+    end
+    if not any then return end
+    Raid.lingering, Raid.readyAlpha = keep, 1
+    local token = {}
+    Raid.readyToken = token
+    C_Timer.After(Raid.READY_STAY, function()
+        if Raid.readyToken ~= token then return end
+        local function set(a)
+            Raid.readyAlpha = a
+            for _, card in ipairs(page.cards) do
+                for _, s in ipairs(card.slots) do
+                    if s.member and not s.member.ready and s.ready:IsShown() then s.ready:SetAlpha(a) end
+                end
+            end
+        end
+        local function gone()
+            if Raid.readyToken ~= token then return end
+            Raid.lingering, Raid.readyAlpha = nil, nil
+            ns.Window.Refresh("raid")
+        end
+        DUI.Motion.Tween(page, 1, 0, Raid.READY_FADE, set, gone)
+    end)
+end
+
+-- A new check starts clean.
+function Raid.ReadyStart()
+    Raid.readyToken, Raid.lingering, Raid.readyAlpha = nil, nil, nil
+end
+
+-- Pieces of a line joined with a dot, through the translation so a language can turn it.
+function Raid.Join(bits)
+    local out = bits[1] or ""
+    for i = 2, #bits do out = string.format(L["%s · %s"], out, bits[i]) end
+    return out
+end
+
+-- A saved lock's hover is the game's own (the bosses killed), a world boss its name.
+function Raid.SavedTip(b, r)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+    if r.worldBoss or type(GameTooltip.SetInstanceLockEncountersComplete) ~= "function" then
+        GameTooltip:SetText(r.name)
+    else
+        GameTooltip:SetInstanceLockEncountersComplete(r.index)
+    end
+    GameTooltip:Show()
+end
+
+-- Right-click a lock: the game's Extend button, where the client has it.
+function Raid.SavedMenu(b, r)
+    if r.worldBoss or not r.canExtend or not Data().ExtendSupported() then return end
+    local word = r.extended and (UNEXTEND_RAID_LOCK or L["Remove lock extension"])
+        or r.locked and (EXTEND_RAID_LOCK or L["Extend raid lock"]) or (REACTIVATE_RAID_LOCK or L["Reactivate raid lock"])
+    W().OpenMenu(b, { "extend" }, { extend = word }, nil, function() Data().Extend(r); ns.Window.Refresh("raid") end, nil, { atCursor = true })
+end
+
+-- Asked whenever the page shows (the game's Raid Info asks on show), and on a tab click.
 function Raid.Clicked() Data().AskSaved() end
 
 function Raid.Build(page)
@@ -486,6 +586,18 @@ function Raid.Build(page)
     page.assist = W().Switch(page.inRaid)
     page.assist:SetPoint("TOPRIGHT", page.inRaid, "TOPRIGHT", -Raid.EDGE, -Raid.TOP)
     page.assist:SetScript("OnClick", function(self) Data().SetEveryoneAssists(not self.on) end)
+    -- The game's hover for it: what it does, and in red why it's off when you don't lead.
+    page.assist:HookScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        DUI.Tips.Clear()
+        DUI.Tips.Title(L["Everyone is assistant"])
+        DUI.Tips.Text(ALL_ASSIST_DESCRIPTION or L["Every member of the raid can invite, mark targets and start ready checks."])
+        if not Data().Leads() then DUI.Tips.Text(ALL_ASSIST_NOT_LEADER_ERROR or L["Only the raid leader can change this."], Style.INK.BAD) end
+        DUI.Tips.Flush(GameTooltip)
+        GameTooltip:Show()
+    end)
+    page.assist:HookScript("OnLeave", function(self) if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
     page.assistLabel = Style.Text(page.inRaid, Style.SIZE.small, "RIGHT")
     page.assistLabel:SetPoint("RIGHT", page.assist, "LEFT", -8, 0)
     page.assistLabel:SetText(L["Everyone is assistant"])
@@ -516,7 +628,7 @@ function Raid.Build(page)
     end
     page.convert = W().Button(page.noRaid, CONVERT_TO_RAID or L["Convert to raid"], 28)
     page.convert.FitWidth(140)
-    page.convert.text:SetTextColor(Win.Parts.YES[1], Win.Parts.YES[2], Win.Parts.YES[3], 1)
+    DUI.Palette.Paint(page.convert.text, "SetTextColor", Win.Parts.YES, 1)
     page.convert:SetPoint("TOP", says or title, "BOTTOM", 0, -16)
     page.convert:SetScript("OnClick", function() Data().Convert() end)
     page.noRaidPieces = { title }
@@ -537,13 +649,19 @@ function Raid.Build(page)
         Style.InkText(page.about, "TEXT")   -- a sentence, like the line it replaces
         page.noRaidPieces[#page.noRaidPieces + 1] = page.about
     end
-    page:HookScript("OnShow", function() Raid.at = nil end)
+    page:HookScript("OnShow", function() Raid.at = nil; Data().AskSaved() end)
     page:HookScript("OnHide", function() Raid.Closed() end)
     page:HookScript("OnUpdate", function() Raid.Watch() end)
-    for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "RAID_ROSTER_UPDATE", "PARTY_LEADER_CHANGED", "PLAYER_ROLES_ASSIGNED",
-        "UNIT_CONNECTION", "READY_CHECK", "READY_CHECK_CONFIRM", "READY_CHECK_FINISHED", "UPDATE_INSTANCE_INFO" }) do
+    for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "RAID_ROSTER_UPDATE", "PARTY_LEADER_CHANGED", "PARTY_LFG_RESTRICTED",
+        "PLAYER_ROLES_ASSIGNED", "UNIT_CONNECTION", "READY_CHECK_CONFIRM", "UPDATE_INSTANCE_INFO" }) do
         DUI.RegisterEvent(e, function() ns.Window.Refresh("raid") end)
     end
+    DUI.RegisterEvent("READY_CHECK", function() Raid.ReadyStart(); ns.Window.Refresh("raid") end)
+    DUI.RegisterEvent("READY_CHECK_FINISHED", function() Raid.ReadyDone(); ns.Window.Refresh("raid") end)
+    -- A member's level shows on their row; nameplates and the rest level too, so only raid units count.
+    DUI.RegisterEvent("UNIT_LEVEL", function(_, unit)
+        if type(unit) == "string" and not DUI.IsSecret(unit) and unit:find("^raid%d") then ns.Window.Refresh("raid") end
+    end)
 end
 
 function Raid.Fill() Raid.Render() end

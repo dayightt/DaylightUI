@@ -106,7 +106,7 @@ local function paintSlot(Kit, slot)
         local r, g, b = name:GetTextColor()
         if type(r) == "number" and not isSecret(r) then border = { r, g, b } end
     end
-    if ink and type(name) == "table" and name.SetTextColor then name:SetTextColor(ink[1], ink[2], ink[3]) end
+    if ink and type(name) == "table" and name.SetTextColor then DUI.Palette.Paint(name, "SetTextColor", ink, 1) end
     Kit.Paint(Kit.ShellOf(slot), border or Kit.EMPTY_ITEM_BORDER)
 end
 

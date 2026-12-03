@@ -70,7 +70,12 @@ T.test("legacy: the Legacy button opens ours in the game's place, on Progress, w
     local ns = load()
     local f = open(ns)
     T.truthy(DaylightUI.Win.IsOpen(f), "ours open")
-    T.eq(LegacySystemFrame:GetParent(), DaylightUI.Win.Followers.hidden, "parked as it loaded")
+    T.eq(LegacySystemFrame:GetParent(), DaylightUI.Win.Followers.aside, "parked as it loaded")
+    T.isnil(stub.ClipAncestor(LegacySystemFrame), "never under a clipping frame")
+    T.eq(LegacySystemFrame:IsVisible(), true)
+    frame(40)
+    local p, rel, _, x, y = f:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, UIParent); T.eq(x, 16 / f:GetScale()); T.eq(y, -116 / f:GetScale())
     T.eq(f.tab, "progress")
     T.eq(#f.tabs, 3)
     T.eq(f.title:GetText(), "Legacy")
@@ -346,6 +351,21 @@ T.test("legacy challenges: a tracked challenge's click opens ours on it", functi
     clean()
 end)
 
+-- A challenge alert's click with the window closed: the game opens its parked window
+-- and selects the challenge in its own category list, which it builds only when its
+-- page really shows. Under a hidden parent it never did, and the game errored.
+T.test("legacy challenges: an alert's click with the window closed opens ours on it, no game error", function()
+    local ns = load()
+    LW.Load()
+    frame(20)
+    LW.Show(1201)
+    frame(20)
+    T.eq(#LW.Calls("SelectChallenge"), 1, "the game's own page found the challenge")
+    T.eq(ns.Window.frame.tab, "challenges")
+    T.eq(ns.Challenges.opened, 1201)
+    clean()
+end)
+
 -- ---------------------------------------------------------------------
 -- Legacy trees
 -- ---------------------------------------------------------------------
@@ -590,7 +610,7 @@ T.test("legacy: the game's window's link switches back to Daylight UI's, no relo
     T.truthy(f and DaylightUI.Win.IsOpen(f), "ours opens in its place")
     T.eq(f.tab, "challenges", "on the page the game's was on")
     T.falsy(LegacySystemFrame:IsShown(), "the game's closes")
-    T.eq(LegacySystemFrame:GetParent(), DaylightUI.Win.Followers.hidden, "and is parked again")
+    T.eq(LegacySystemFrame:GetParent(), DaylightUI.Win.Followers.aside, "and is parked again")
     T.truthy(ns.Window.Covers())
     f.close:Click()
     frame(20)
@@ -598,7 +618,7 @@ T.test("legacy: the game's window's link switches back to Daylight UI's, no relo
     LW.Toggle()
     frame(20)
     T.truthy(DaylightUI.Win.IsOpen(f), "the Legacy button opens ours again")
-    T.eq(LegacySystemFrame:GetParent(), DaylightUI.Win.Followers.hidden)
+    T.eq(LegacySystemFrame:GetParent(), DaylightUI.Win.Followers.aside)
     clean()
 end)
 
@@ -611,5 +631,45 @@ T.test("legacy: the game's window is dressed only while it's the pick", function
     f.swap:Click()
     frame(10)
     T.truthy(Kit.ShellOf(LegacySystemFrame), "picked: the Daylight UI look")
+    clean()
+end)
+
+T.test("legacy trees: the points left roll when they change", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "trees")
+    local page = ns.Trees.page
+    T.eq(page.left:GetText(), "3")
+    local p = ns.Data.Points()
+    local real = ns.Data.Points
+    ns.Data.Points = function() local q = {}; for k, v in pairs(p) do q[k] = v end; q.left = 2; return q end
+    ns.Trees.Fill(page)
+    T.eq(page.left:GetText(), "2")
+    T.truthy(page.left.__duiRoll and page.left.__duiRoll.holder:IsShown(), "rolls down to 2")
+    ns.Data.Points = real
+end)
+
+T.test("legacy challenges: opening a challenge lifts its steps in and glides the rows below", function()
+    local ns = load()
+    open(ns, "challenges")
+    local C = ns.Challenges
+    C.Pick(11)
+    frame(10)
+    local rows = shownOf(C.page.list, "ch")
+    table.sort(rows, function(a, b) return (a.stackY or 0) < (b.stackY or 0) end)
+    local row, below
+    for i, b in ipairs(rows) do
+        if not row and rows[i + 1] and #(b.ch.steps or { 1 }) > 0 then row, below = b, rows[i + 1] end
+    end
+    T.truthy(row and below, "a row with one under it")
+    local Feel = DaylightUI.Win.Feel
+    C.Open(row.ch.id)
+    T.truthy(row.more:IsShown())
+    T.eq(row.steps[1]:GetAlpha(), 0, "its steps wait their turn")
+    T.truthy(Feel.Moving(row.steps[1]), "and lift in")
+    local _, _, _, _, y = below:GetPoint(1)
+    T.truthy(y > -(below.stackY or 0) + 0.5, "the row below starts where it was and glides down")
+    frame(30)
+    T.eq(row.steps[1]:GetAlpha(), 1)
     clean()
 end)

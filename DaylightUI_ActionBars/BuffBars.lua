@@ -25,14 +25,15 @@ end
 -- Lays out one bar at width x height: square icon on the left, bar filling the rest
 -- after a 1px gap (or all of it with the icon off).
 local sizing = false
-local function layoutBar(item, p, w, h)
+local function layoutBar(item, p, w, h, wantIcon)
     local icon, bar = p.host, p.bar
     item:SetSize(w, h)
     -- The bar sits one border width inside its space, since its border frame
     -- (CD.PlaceSlot) fills the space exactly.
     local T = p.slot and Pixel.Px(bar, DUI.Style.BorderPx(p.slot)) or 0
     bar:ClearAllPoints()
-    if BB.WantIcon(item, p) then
+    if wantIcon == nil then wantIcon = BB.WantIcon(item, p) end
+    if wantIcon then
         if not icon:IsShown() then icon:Show() end
         local is, fs = num(icon:GetEffectiveScale()), num(item:GetEffectiveScale())
         local side = (is and fs and is > 0) and h * fs / is or h
@@ -65,6 +66,14 @@ function BB.LayoutBar(item, w, h)
     sizing = true
     DUI.SafeCall(layoutBar, item, p, w, h)
     sizing = false
+end
+
+-- A bar outside the layout (the editor's sample) laid out the same way, the icon by
+-- the block's Show icon.
+function BB.LayoutSample(item, w, h, block)
+    local p = CD.Parts(item)
+    if not (p and p.bar and w and h) then return end
+    layoutBar(item, p, w, h, ns.CdmData.Look(block, "icon") ~= false and p.host ~= item)
 end
 
 -- Bars skinned at least once. While in a block they are reshaped whenever the game
@@ -158,9 +167,14 @@ end
 -- Sets the bar height and the time's size and color. The container slot changes at
 -- once, the client's button only after restrictions.
 local function fitClock(h, height, size, color)
-    local key = table.concat({ tostring(height), tostring(size), color[1], color[2], color[3], clockGen }, "|")
-    if key == h.fitAs then return end
-    h.fitAs, h.h, h.size, h.color = key, height, size, color
+    local was = h.clockFit
+    if was and was[1] == height and was[2] == size and was[3] == color[1] and was[4] == color[2]
+        and was[5] == color[3] and was[6] == clockGen then
+        return
+    end
+    if not was then was = {}; h.clockFit = was end
+    was[1], was[2], was[3], was[4], was[5], was[6] = height, size, color[1], color[2], color[3], clockGen
+    h.h, h.size, h.color = height, size, color
     for _, k in ipairs(h.containers or {}) do
         pcall(k.c.SetAuraGroupLayout, k.c, "a", clockLayout(h))
         pcall(k.c.SetFlowLayoutMaximumLineSize, k.c, h.w)
@@ -188,7 +202,9 @@ local function look(item)
 end
 
 local used = {}
-local function syncOne(item)
+local syncOne
+local function syncSafe(item) DUI.SafeCall(syncOne, item) end
+function syncOne(item)
     local bar = item.Bar
     local text = type(bar) == "table" and bar.Duration
     if type(text) ~= "table" or not text.SetShown then return end
@@ -227,7 +243,7 @@ function BB.SyncClocks()
     local v = _G[BB.VIEWER]
     if type(v) ~= "table" then return end
     wipe(used)
-    CD.EachItem(v, function(item) DUI.SafeCall(syncOne, item) end)
+    CD.EachItem(v, syncSafe)
     for id, h in pairs(clocks) do
         if not used[id] and h.item then
             h.item = nil
