@@ -2,7 +2,7 @@
 local _, DUI = ...
 DUI.AddLanguage("ruRU", function(L)
 
-L["A round badge, a square, or a square with its outer side angled like the frame's end."] = "Круглый значок, квадрат или квадрат со скошенной внешней стороной, как конец рамки."
+L["Classic is the badge the level has always had. The others are drawn like the portrait's ring: round, square, or a square with its outer side angled like the frame's end."] = "«Классический» — значок, который у уровня был всегда. Остальные рисуются как кольцо портрета: круглый, квадратный или квадрат со скошенной внешней стороной, как конец рамки."
 L["Custom level color"] = "Свой цвет уровня"
 L["Custom level ring color"] = "Свой цвет кольца уровня"
 L["How big the level's number is."] = "Размер числа уровня."

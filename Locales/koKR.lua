@@ -2,7 +2,7 @@
 local _, DUI = ...
 DUI.AddLanguage("koKR", function(L)
 
-L["A round badge, a square, or a square with its outer side angled like the frame's end."] = "둥근 배지, 네모, 또는 바깥쪽이 프레임 끝처럼 비스듬한 네모."
+L["Classic is the badge the level has always had. The others are drawn like the portrait's ring: round, square, or a square with its outer side angled like the frame's end."] = "클래식은 레벨이 늘 써 온 배지입니다. 나머지는 초상화 고리처럼 그려집니다: 둥근 모양, 네모, 또는 바깥쪽이 프레임 끝처럼 비스듬한 네모."
 L["Custom level color"] = "레벨 사용자 색상"
 L["Custom level ring color"] = "레벨 고리 사용자 색상"
 L["How big the level's number is."] = "레벨 숫자의 크기입니다."

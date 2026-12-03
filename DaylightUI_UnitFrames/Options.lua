@@ -2331,6 +2331,8 @@ local function framePage(id, label, desc, opts)
             return get(k("portraitLook")) == "socket" and get(k("levelPos")) == "ring"
         end
         local numberOnly = function(get) return noBadge(get) or tagged(get) end
+        -- The ring and its thickness belong to the drawn shapes; the classic badge has its own art.
+        local drawnOnly = function(get) return numberOnly(get) or get(k("levelShape")) == "classic" end
         -- A size in pixels. Until you pick one it follows the portrait (saved as 0);
         -- the slider shows what that comes to.
         local function levelPx(field, n, label, lo, hi, desc, dis)
@@ -2361,14 +2363,14 @@ local function framePage(id, label, desc, opts)
               desc = "Nudges the level sideways from its position. Not while it sits on or under the portrait.", disabled = spotOff },
             { type = "slider", key = k("levelY"), label = "Level up / down", min = -100, max = 100, step = 1, unit = "px",
               desc = "Nudges the level up or down from its position. Not while it sits on or under the portrait.", disabled = spotOff },
-            { type = "dropdown", key = k("levelShape"), label = "Level shape", values = ns.UF.PORTRAIT_SHAPES, order = ns.UF.PORTRAIT_SHAPE_ORDER,
-              desc = "A round badge, a square, or a square with its outer side angled like the frame's end.", disabled = numberOnly },
+            { type = "dropdown", key = k("levelShape"), label = "Level shape", values = ns.UF.LEVEL_SHAPES, order = ns.UF.LEVEL_SHAPE_ORDER,
+              desc = "Classic is the badge the level has always had. The others are drawn like the portrait's ring: round, square, or a square with its outer side angled like the frame's end.", disabled = numberOnly },
             { type = "dropdown", key = k("levelRing"), label = "Level ring color", values = LEVEL_RINGS, order = LEVEL_RING_ORDER,
-              desc = "The badge's ring, like the portrait's: light, dark, the unit's class gradient, your accent, the Daylight gradient, or a color you pick.", disabled = numberOnly },
+              desc = "The badge's ring, like the portrait's: light, dark, the unit's class gradient, your accent, the Daylight gradient, or a color you pick.", disabled = drawnOnly },
             { type = "color", key = k("levelRingCustom"), label = "Custom level ring color", hidden = notCustom(k("levelRing")),
-              desc = "The badge's ring color when Level ring color is One color.", disabled = numberOnly },
+              desc = "The badge's ring color when Level ring color is One color.", disabled = drawnOnly },
             { type = "dropdown", key = k("levelRingWidth"), label = "Level ring thickness", values = ns.UF.RING_WIDTH_NAMES, order = ns.UF.RING_WIDTH_ORDER,
-              desc = "How thick the badge's ring is.", disabled = numberOnly },
+              desc = "How thick the badge's ring is.", disabled = drawnOnly },
             levelPx("levelWidthPx", 1, "Level width", 6, 80, "How wide the level badge is.", numberOnly),
             levelPx("levelHeightPx", 2, "Level height", 6, 80, "How tall the level badge is.", numberOnly),
             levelPx("levelTextPx", 3, "Level text size", 6, 40, "How big the level's number is.", levelOff),

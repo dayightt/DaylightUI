@@ -2,7 +2,7 @@
 local _, DUI = ...
 DUI.AddLanguage("frFR", function(L)
 
-L["A round badge, a square, or a square with its outer side angled like the frame's end."] = "Un badge rond, un carré, ou un carré dont le côté extérieur est incliné comme l'extrémité du cadre."
+L["Classic is the badge the level has always had. The others are drawn like the portrait's ring: round, square, or a square with its outer side angled like the frame's end."] = "Classique est le badge que le niveau a toujours eu. Les autres sont dessinés comme l'anneau du portrait : rond, carré, ou un carré dont le côté extérieur est incliné comme l'extrémité du cadre."
 L["Custom level color"] = "Couleur personnalisée du niveau"
 L["Custom level ring color"] = "Couleur personnalisée de l'anneau du niveau"
 L["How big the level's number is."] = "La taille du nombre du niveau."

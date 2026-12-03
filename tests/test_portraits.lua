@@ -593,6 +593,7 @@ T.test("the level badge moves to a spot of its own, circle and digits together",
     -- The classic ring keeps the badge on the portrait, so leaving and coming
     -- back shows in what it hangs off.
     DUI:Set("UnitFrames", "player.portraitLook", "classic")
+    DUI:Set("UnitFrames", "player.levelShape", "round")   -- the drawn badge
     stub.RunTimers()
     local f = ns.frames.player
     local st = f.status
@@ -714,9 +715,10 @@ T.test("Level circle off: the number alone, outlined and a little bigger; the sk
     local size = st.levelText.__font[2]
     local skull = st.skull:GetWidth()
     DUI:Set("UnitFrames", "target.portraitLook", "classic")
+    DUI:Set("UnitFrames", "target.levelShape", "round")   -- a drawn badge
     stub.RunTimers()
     ns.UF.UpdateAll(f, true)
-    T.truthy(st.levelBadge:IsShown(), "the circle by default: the badge")
+    T.truthy(st.levelBadge:IsShown(), "a drawn shape with the circle: the badge")
     T.eq(st.icons.level:GetAlpha(), 0, "the old art is never drawn under it")
     DUI:Set("UnitFrames", "target.levelCircle", false)
     stub.RunTimers()
@@ -753,10 +755,117 @@ T.test("Level circle off: the number alone, outlined and a little bigger; the sk
     stub.AlphaRule = nil
 end)
 
+-- What the level always looked like stays the default: the status art in the ring's dark metal
+-- (an elite's gold), its digits nudged as ever, and no drawn badge.
+T.test("the level's default is the classic badge: the art, its colors and the digits' old nudge", function()
+    stub.AlphaRule = true
+    local DUI, ns = login()
+    local f = ns.frames.target
+    local st = f.status
+    T.eq(DUI:Get("UnitFrames", "target.levelShape"), "classic")
+    DUI:Set("UnitFrames", "target.portraitLook", "classic")
+    stub.RunTimers()
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27 }
+    ns.UF.UpdateAll(f, true)
+    T.falsy(st.levelBadge:IsShown(), "no drawn badge")
+    T.eq(st.icons.level:GetAlpha(), 1, "the art")
+    T.rgb(st.icons.level.__vertex, ns.UF.LEVEL_RING, "dark metal")
+    local _, _, _, nx, ny = st.levelText:GetPoint(1)
+    T.eq(nx, ns.UF.LEVEL_NUDGE[1], "the digits' old nudge on the ring")
+    T.eq(ny, ns.UF.LEVEL_NUDGE[2])
+    stub.units.target.classification = "elite"
+    ns.UF.UpdateAll(f, true)
+    T.rgb(st.icons.level.__vertex, ns.UF.ELITE_RING_COLORS.gold, "an elite's gold on the art")
+    T.eq(st.icons.level:GetAlpha(), 1)
+    local before = st.icons.level:GetWidth()
+    DUI:Set("UnitFrames", "target.portraitScale", 1.5)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(st.icons.level:GetWidth() > before + 0.5, "it follows the portrait's size")
+    DUI:Set("UnitFrames", "target.portraitScale", 1)
+    DUI:Set("UnitFrames", "target.portrait", "none")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    _, _, _, nx, ny = st.levelText:GetPoint(1)
+    T.eq(ny, ns.UF.LEVEL_NUDGE_BARE[2], "without a portrait: the old bare nudge")
+    stub.AlphaRule = nil
+end)
+
+-- The sliders read what is drawn: the socket's tag, the number alone and a frame with no portrait
+-- each have their own size, so the first step never jumps the digits.
+T.test("the level sliders show the size actually drawn on the tag, the number alone and without a portrait", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 25 }
+    end)
+    DUI:Set("UnitFrames", "player.showLevel", true)
+    local f = ns.frames.player
+    local st = f.status
+    local function drawn() return st.levelText.__font[2] end
+    local function check(what)
+        stub.RunTimers()
+        ns.UF.UpdateAll(f, true)
+        local w, h, t = ns.UF.LevelAuto("player")
+        T.eq(t, drawn(), what .. ": the digits")
+        T.near(w, st.icons.level:GetWidth(), 1.01, what .. ": the width")
+        T.near(h, st.icons.level:GetHeight(), 0.01, what .. ": the height")
+    end
+    DUI:Set("UnitFrames", "player.portraitLook", "socket")
+    check("the socket's tag")
+    DUI:Set("UnitFrames", "player.levelCircle", false)
+    check("the number alone")
+    DUI:Set("UnitFrames", "player.levelCircle", true)
+    DUI:Set("UnitFrames", "player.portraitLook", "classic")
+    DUI:Set("UnitFrames", "player.portrait", "none")
+    check("no portrait")
+end)
+
+T.test("the level's class color is the text color of its class, plain white when the class is unknown", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 25 }
+    end)
+    DUI:Set("UnitFrames", "target.levelColor", "class")
+    stub.units.target = { name = "Mira", isPlayer = true, class = "PRIEST", reaction = 5, level = 30 }
+    local f = ns.frames.target
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.rgb(f.status.levelText.__textColor, { DUI.Style.ClassTextColor("PRIEST") }, "the class's text color")
+    stub.units.target = { name = "Thing", isPlayer = false, reaction = 2, level = 30 }
+    ns.UF.UpdateAll(f, true)
+    T.rgb(f.status.levelText.__textColor, ns.UF.LEVEL_SELF_COLOR, "no class: plain white, never the bar's gray")
+end)
+
+T.test("the level-up swell reaches the socket's tag, the classic art and a drawn badge", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 25 }
+    end)
+    DUI:Set("UnitFrames", "player.showLevel", true)
+    local f = ns.frames.player
+    local bumped = {}
+    local was = DUI.Motion.Bump
+    DUI.Motion.Bump = function(obj) bumped[obj] = true end
+    local ok, err = pcall(function()
+        for _, case in ipairs({ { "socket", "classic" }, { "classic", "classic" }, { "classic", "round" } }) do
+            DUI:Set("UnitFrames", "player.portraitLook", case[1])
+            DUI:Set("UnitFrames", "player.levelShape", case[2])
+            stub.RunTimers()
+            stub.units.player.level = 25
+            ns.UF.UpdateAll(f, true)
+            bumped = {}
+            stub.units.player.level = 26
+            ns.UF.UpdateStatus(f, nil, true)
+            T.truthy(bumped[f.status.icons.level], case[1] .. "/" .. case[2] .. ": the art swells")
+            if case[2] ~= "classic" then T.truthy(bumped[f.status.levelBadge.ring], "and the drawn ring") end
+        end
+    end)
+    DUI.Motion.Bump = was
+    if not ok then error(err, 0) end
+end)
+
 T.test("the level badge matches the ring and keeps its size without a portrait", function()
     local DUI, ns = login()
-    -- The round badge: a portrait set into its frame wears a tag instead.
+    -- The drawn round badge: a portrait set into its frame wears a tag instead.
     DUI:Set("UnitFrames", "target.portraitLook", "classic")
+    DUI:Set("UnitFrames", "target.levelShape", "round")
     stub.RunTimers()
     local f = ns.frames.target
     local badge, ring = f.status.icons.level, f.status.levelBadge.ring
@@ -1687,12 +1796,11 @@ T.test("the level's own look: size, nudge on the portrait, number only, color, r
     stub.RunTimers()
     ns.UF.UpdateAll(f, true)
     T.eq(st.levelBadge.ring.__texture, ns.UF.RingFiles("thin", false, nil), "round, thin: the portrait's round band")
-    -- The portrait growing leaves the level as it was.
     local pw = st.icons.level:GetWidth()
     DUI:Set("UnitFrames", "player.portraitScale", 1.5)
     stub.RunTimers()
     ns.UF.UpdateAll(f, true)
-    T.truthy(math.abs(st.icons.level:GetWidth() - pw) < 0.5, "the level keeps its size when the portrait grows")
+    T.truthy(st.icons.level:GetWidth() > pw + 0.5, "the level follows the portrait's size, as it always did")
     DUI:Set("UnitFrames", "player.portraitScale", 1)
     DUI:Set("UnitFrames", "player.levelCircle", false)
     stub.RunTimers()
