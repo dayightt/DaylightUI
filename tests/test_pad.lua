@@ -1021,6 +1021,98 @@ T.test("pad: a secure entry puts the stop's own action on its key, armed again a
     clearAll()
 end)
 
+T.test("pad: Select steps through Daylight UI's pieces on the screen, in the Gamepad profile only", function()
+    local DUI = stub.Load()
+    local m = fresh(strict(true)) or GamepadMode.FrameControlsManager
+    local Pad = DUI.Pad
+    local key = Pad.KeyOf("MENU_LEFT")
+    local function piece(name)
+        local f = CreateFrame("Frame", name, UIParent)
+        local b = CreateFrame("Button", nil, f); b:SetSize(10, 10)
+        f.has = true
+        Pad.Follow(f, function() Pad.Leaving(f) end, true)
+        Pad.HudAdd(f, function() return f.has end)
+        f:Show()
+        return f
+    end
+    DUI.DB.General().padFeatures = true
+    local one, two = piece("PadHudOne"), piece("PadHudTwo")
+    Pad.HudChanged()
+    T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.HUD_NEXT, "Select: the first piece")
+    stub.PressKey(key)
+    T.eq(m:GetActiveFrame(), one)
+    T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.KEY_BUTTON .. "MENU_LEFT", "on a piece, Select is its key: Next")
+    stub.PressKey(key)
+    T.eq(m:GetActiveFrame(), two, "the next piece")
+    T.falsy(has(m, one), "the first one isn't listed any more")
+    stub.PressKey(key)
+    T.isnil(m:GetActiveFrame(), "after the last, back to the game")
+    T.eq(#m.shown, 0)
+    stub.RunTimers()
+    one.has = false
+    Pad.HudChanged()
+    stub.PressKey(key)
+    T.eq(m:GetActiveFrame(), two, "a piece with nothing to click is skipped")
+    two.has = false
+    Pad.HudChanged()
+    T.eq(#m.shown, 0, "and lets go once it has nothing left")
+    two.has, one.has = true, true
+    DUI.DB.General().padFeatures = false
+    Pad.HudChanged()
+    T.isnil(stub.overrides[key], "another profile: Select stays the game's")
+    stub.EnterCombat()
+    DUI.DB.General().padFeatures = true
+    Pad.HudChanged()
+    T.isnil(stub.overrides[key], "never set in a fight")
+    stub.LeaveCombat()
+    DUI.DB.General().padFeatures = false
+    Pad.HudChanged()
+    clearAll()
+end)
+
+T.test("pad: in a group, Select goes from the leader card through the pieces and back to the game", function()
+    local DUI = stub.Load()
+    local m = fresh(strict(true)) or GamepadMode.FrameControlsManager
+    local Pad = DUI.Pad
+    local key = Pad.KeyOf("MENU_LEFT")
+    DUI.DB.General().padFeatures = true
+    local tab = CreateFrame("Button", "DaylightUILeaderTab", UIParent)
+    local card = CreateFrame("Frame", "DaylightUILeaderCard", tab)
+    CreateFrame("Button", nil, card):SetSize(10, 10)
+    card:Hide()
+    tab:Show()
+    Pad.Follow(card, function() Pad.Leaving(card); card:Hide() end)
+    local piece = CreateFrame("Frame", "PadHudLeaderPiece", UIParent)
+    CreateFrame("Button", nil, piece):SetSize(10, 10)
+    piece.has = true
+    Pad.Follow(piece, function() Pad.Leaving(piece) end, true)
+    Pad.HudAdd(piece, function() return piece.has end)
+    piece:Show()
+    Pad.HudChanged()
+    T.falsy(Pad.HudBound(), "the leader tab keeps Select while it shows")
+    card:Show()        -- what the tab's click does
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), card)
+    Pad.HudChanged()
+    T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.KEY_BUTTON .. "MENU_LEFT", "on the card, Select is Next")
+    stub.PressKey(key)
+    stub.RunTimers()
+    T.falsy(card:IsShown(), "the card closes")
+    T.eq(m:GetActiveFrame(), piece, "the first piece has the D-pad")
+    stub.PressKey(key)
+    T.isnil(m:GetActiveFrame(), "after the last piece, back to the game")
+    piece.has = false
+    card:Show()
+    stub.RunTimers()
+    Pad.HudChanged()
+    T.isnil(stub.overrides[key], "nothing to step to: Select on the card stays the game's")
+    card:Hide()
+    stub.RunTimers()
+    DUI.DB.General().padFeatures = false
+    Pad.HudChanged()
+    clearAll()
+end)
+
 -- The controller bars' storage: 3 pages of 28 slots, the top bar's face buttons
 -- holding none (ActionBindingUtil.lua).
 local function padBars(first, page)
