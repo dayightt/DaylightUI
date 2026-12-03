@@ -734,8 +734,10 @@ local function isSecret(v) return issecretvalue ~= nil and issecretvalue(v) end
 -- (f.heals) and everyone else's after (f.healsOther). A heal absorb runs back
 -- from the fill's edge over the health, as the game's frames draw it.
 UF.PREDICTION = {
-    heals = { color = { 0.55, 0.95, 0.6 }, alpha = 0.5 },
-    ownHeals = { color = { 0.5, 1, 0 }, alpha = 0.5 },           -- the healer role's green
+    -- Mostly solid: at half strength the green mixed with the bar's dark back
+    -- into a muddy gray-green beside the bright fill.
+    heals = { color = { 0.55, 0.95, 0.6 }, alpha = 0.82 },
+    ownHeals = { color = { 0.5, 1, 0 }, alpha = 0.82 },          -- the healer role's green
     absorbs = { color = { 0.85, 0.92, 1.0 }, alpha = 0.55 },     -- the overshield's stripes, the same way
     -- The game's shield stripes are blue art that a color can't tint, so heal
     -- absorbs wear Daylight UI's white stripes, which take any.
