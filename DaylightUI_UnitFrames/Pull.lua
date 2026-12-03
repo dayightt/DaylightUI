@@ -33,12 +33,6 @@ local endAt, shownN
 
 local isSecret = DUI.IsSecret
 
-local function ease(p)
-    if p <= 0 then return 0 end
-    if p >= 1 then return 1 end
-    return 1 - (1 - p) ^ 3
-end
-
 -- The game's countdown
 
 -- The game's timer frame running a player countdown (TimerTracker's
@@ -125,20 +119,8 @@ local function tick()
     -- The game sometimes creates its timer frame (or reuses one) a moment
     -- after the event, so keep it veiled.
     veil()
-    if not Motion.On() then
-        host:SetScale(1)
-        host:SetAlpha(1)
-        return
-    end
-    local into = n - left            -- 0 as the second starts, 1 as it ends
-    local scale, alpha = 1, 1
-    if into < Pull.IN then
-        local e = ease(into / Pull.IN)
-        scale, alpha = Pull.POP - (Pull.POP - 1) * e, e
-    elseif into > 1 - Pull.OUT then
-        local e = ease((into - (1 - Pull.OUT)) / Pull.OUT)
-        scale, alpha = 1 - (1 - Pull.SHRINK) * e, 1 - e
-    end
+    -- 0 as the second starts, 1 as it ends.
+    local scale, alpha = Motion.Beat(n - left, Pull.POP, Pull.SHRINK, Pull.IN, Pull.OUT)
     host:SetScale(scale)
     host:SetAlpha(alpha)
 end

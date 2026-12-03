@@ -109,6 +109,16 @@ function Tips.Progress(have, need)
     return mix(Tips.WARN, Tips.GOOD, (f - 0.5) / 0.5 * 0.6)
 end
 
+-- Durability (percent) as a color: green when whole, amber by WEAR_WARN, red
+-- at WEAR_BAD and under, blended in between so a glance reads how worn it is.
+Tips.WEAR_WARN, Tips.WEAR_BAD = 50, 20
+function Tips.Wear(pct)
+    if pct >= 100 then return Tips.GOOD end
+    if pct <= Tips.WEAR_BAD then return Tips.BAD end
+    if pct >= Tips.WEAR_WARN then return mix(Tips.WARN, Tips.GOOD, (pct - Tips.WEAR_WARN) / (100 - Tips.WEAR_WARN)) end
+    return mix(Tips.BAD, Tips.WARN, (pct - Tips.WEAR_BAD) / (Tips.WEAR_WARN - Tips.WEAR_BAD))
+end
+
 -- Adds the rows to tip (GameTooltip by default) and empties the list.
 -- opts.sweep = "daylight" uses the Daylight sweep whatever the accent (for the
 -- options window, which always uses it).
@@ -180,7 +190,7 @@ Tips.WORDS = {
 Tips.POWERS = { MANA = "MANA", RAGE = "RAGE", ENERGY = "ENERGY", FOCUS = "FOCUS" } -- the game's word globals -> power token
 
 local function words()
-    return Tips.WORDS[DUI.LOCALE] or Tips.WORDS.enUS
+    return Tips.WORDS[DUI.CLIENT_LOCALE] or Tips.WORDS.enUS
 end
 local function has(s, list)
     for _, w in ipairs(list) do if s:find(w, 1, true) then return true end end
@@ -194,12 +204,12 @@ local function powerIn(s)
 end
 Tips.PowerIn = function(s) return type(s) == "string" and powerIn(string.lower(s)) or nil end
 
--- The color for a number of this kind (nil kind means the accent).
-function Tips.NumberColor(kind)
+-- The color for a number of this kind (nil kind means `other`, else the accent).
+function Tips.NumberColor(kind, other)
     if kind == "heal" then return INK.GOOD end
     if kind == "damage" then return INK.DAMAGE end
     if type(kind) == "string" and kind ~= "" then return { Style.PowerColor(kind) } end
-    return { Style.Pop() }
+    return other or { Style.Pop() }
 end
 
 -- The spans of the game's escape codes that carry digits of their own: the
@@ -226,11 +236,52 @@ function Tips.CodeSpans(text)
     end
 end
 
+-- Tooltips refill several times a second and repaint the same sentences, so
+-- each sentence's colored copy is kept with what its colors came from: the
+-- other color, the accent and the softening the power colors use. A copy made
+-- from anything else is made again. Capped, since sentences come and go.
+Tips.NUMBERS_KEEP = 512
+local numbersKept, numbersCount = {}, 0
+
+local function rgbOf(c)
+    if type(c) ~= "table" then return false, false, false end
+    return c[1], c[2], c[3]
+end
+
+local numbersBuild
 -- Returns text with its numbers colored. Only standalone numbers, and only on
 -- a line without its own color codes (a |r would end that color early). Plain
--- strings only, never a secret.
-function Tips.Numbers(text)
+-- strings only, never a secret. other: the color for a number that is none of
+-- those (a spell card gives its school's), else the accent.
+function Tips.Numbers(text, other)
     if type(text) ~= "string" or DUI.IsSecret(text) or text:find("|[cC]") then return text end
+    local or_, og, ob = rgbOf(other)
+    local pr, pg, pb = Style.Pop()
+    local gen = DUI.DB.General()
+    local soft, bright = gen and gen.softness, gen and gen.brightness
+    -- The client's language and its words never change in a session; they're
+    -- checked so a copy can't outlive them anyway.
+    local loc, dmg, mana = DUI.CLIENT_LOCALE, _G.DAMAGE, _G.MANA
+    local kept = numbersKept[text]
+    if kept and kept.or_ == or_ and kept.og == og and kept.ob == ob and kept.pr == pr and kept.pg == pg
+        and kept.pb == pb and kept.soft == soft and kept.bright == bright
+        and kept.loc == loc and kept.dmg == dmg and kept.mana == mana then
+        return kept.out
+    end
+    local out = numbersBuild(text, other)
+    if not kept then
+        if numbersCount >= Tips.NUMBERS_KEEP then numbersKept, numbersCount = {}, 0 end
+        kept = {}
+        numbersKept[text] = kept
+        numbersCount = numbersCount + 1
+    end
+    kept.or_, kept.og, kept.ob, kept.pr, kept.pg, kept.pb = or_, og, ob, pr, pg, pb
+    kept.soft, kept.bright, kept.out = soft, bright, out
+    kept.loc, kept.dmg, kept.mana = loc, dmg, mana
+    return out
+end
+
+numbersBuild = function(text, other)
     local W = words()
     local low = string.lower(text)
     local nums = {}
@@ -275,9 +326,53 @@ function Tips.Numbers(text)
     for _, x in ipairs(nums) do
         out[#out + 1] = text:sub(at, x.s - 1)
         if x.glued then out[#out + 1] = " " end
-        out[#out + 1] = DUI.Win.Parts.Hex(Tips.NumberColor(x.kind)) .. x.n .. "|r"
+        out[#out + 1] = DUI.Win.Parts.Hex(Tips.NumberColor(x.kind, other)) .. x.n .. "|r"
         at = x.e
     end
     out[#out + 1] = text:sub(at)
     return table.concat(out)
+end
+
+-- The game's own tooltips, by name. Never another addon's scanner (Tips.Scanner).
+Tips.GAME_TOOLTIPS = { "GameTooltip", "ItemRefTooltip", "ShoppingTooltip1", "ShoppingTooltip2",
+                       "ItemRefShoppingTooltip1", "ItemRefShoppingTooltip2", "EmbeddedItemTooltip", "BuffFrameTooltip" }
+local GAME_TIP = {}
+for _, n in ipairs(Tips.GAME_TOOLTIPS) do GAME_TIP[n] = true end
+
+-- Another addon's hidden tooltip, filled only to read an item's or spell's
+-- lines (Pawn, stat weight and price addons): owned with ANCHOR_NONE and never
+-- placed, so nobody can see it. Its lines must stay exactly as the game wrote
+-- them, or that addon reads shortened stats as no stats at all. The game's own
+-- tooltips are never scanners, even between an ANCHOR_NONE owner and their point.
+function Tips.Scanner(tip)
+    if type(tip) ~= "table" or not (tip.GetAnchorType and tip.GetNumPoints) then return false end
+    local name = tip.GetName and tip:GetName()
+    if type(name) == "string" and GAME_TIP[name] then return false end
+    local anchor = tip:GetAnchorType()
+    if DUI.IsSecret(anchor) or anchor ~= "ANCHOR_NONE" then return false end
+    local points = tip:GetNumPoints()
+    return not DUI.IsSecret(points) and points == 0
+end
+
+-- The one way Daylight UI hooks a tooltip as the game fills it: fn(tip, data)
+-- runs after the game's lines for that data type ("Item", "Unit", "Spell"...,
+-- or "All"), or before them with before = true, and never on another addon's
+-- hidden scanner. Returns true once hooked; false when the client has no such
+-- type, so a caller can try again later.
+function Tips.OnFill(kind, fn, before)
+    local TDP = TooltipDataProcessor
+    if type(TDP) ~= "table" then return false end
+    local add = before and TDP.AddTooltipPreCall or TDP.AddTooltipPostCall
+    local key
+    if kind == "All" then
+        key = TDP.AllTypes
+    else
+        local types = Enum and Enum.TooltipDataType
+        key = type(types) == "table" and types[kind] or nil
+    end
+    if type(add) ~= "function" or key == nil then return false end
+    add(key, function(tip, data)
+        if not Tips.Scanner(tip) then fn(tip, data) end
+    end)
+    return true
 end

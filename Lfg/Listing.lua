@@ -2,7 +2,7 @@
 -- word over it: playstyle (required for a new listing) and Sort by side by side while they
 -- fit, the category buttons, and the role buttons (the class's possible roles). Under it, the
 -- selected category's activities to tick (16 max, levels in the game's trivial/difficult
--- colors); at the bottom, the note and the New player friendly switch. The current listing
+-- colors). The note, with the New player friendly switch on its word's row, is the panel's last row. The current listing
 -- shows in the header and footer rather than a separate box. Footer: List me (Update while
 -- listed) and Clear (Unlist while listed). Rules from LFGListingMixin: only the leader lists a
 -- group, a category that selects every activity needs a note, and a group as big as an
@@ -24,9 +24,8 @@ ns.Listing = Listing
 
 Listing.EDGE = 16
 Listing.NOTE_H = 44      -- two lines; the game's box scrolls longer notes
-Listing.NPF_Y, Listing.NPF_H = 62, 22   -- the new-player switch's row, up from the window's bottom (over the footer)
-Listing.NOTE_Y = Listing.NPF_Y + Listing.NPF_H + 12   -- the note box's bottom
-Listing.LIST_AIR = 18    -- between the list and the note's word
+Listing.NPF_H = 22       -- the new-player switch's row, over the note box, at the right
+Listing.LIST_BOTTOM = 74 -- room under the list, for the footer
 Listing.CELL_GAP = 24    -- between two filters on one row of the panel
 Listing.ROW_GAP = 10
 Listing.IN = 12          -- inside the settings panel, from its edges
@@ -105,6 +104,7 @@ function Listing.Refusal()
         return LFG_LIST_TOO_MANY_ACTIVITIES_SELECTED or string.format(L["Pick %d activities at most."], Data().MAX_ACTIVITIES)
     end
     local cat = Data().Category(Listing.cat)
+    if cat and cat.auto and #ids > 0 and Listing.NoteLocked() then return Listing.LockedWords() end
     if cat and cat.auto and #ids > 0 and Listing.NoteText() == "" then
         return string.format(L["Write a note to list for %s."], cat.name)
     end
@@ -164,6 +164,7 @@ function Listing.EntryChanged(created)
     -- two it only plays after its own button (PENDING_LISTING_UPDATE).
     if was == "update" and Data().Entry() then DUI.Sound.Kit("PVP_ENTER_QUEUE", "confirms")
     elseif was == "remove" and not Data().Entry() then DUI.Sound.Kit("LFG_DENIED", "confirms") end
+    if created == true then Data().listedAt = GetTime() end
     if Data().Entry() then
         Listing.Load()
         if created == true and ns.Window then return ns.Window.Listed() end
@@ -190,7 +191,10 @@ end
 -- flips back (the game's own buttons do the same). In a group: one role, lit once the
 -- game confirms (PLAYER_ROLES_ASSIGNED).
 function Listing.ToggleRole(role)
-    if Data().Grouped() then return Data().SetGroupRole(role) end
+    if Data().Grouped() then
+        Listing.keep = nil
+        return Data().SetGroupRole(role)
+    end
     local roles = Listing.Roles()
     local key = Data().ROLE_KEY[role]
     roles[key] = not roles[key]
@@ -199,11 +203,66 @@ function Listing.ToggleRole(role)
     Listing.Paint()
 end
 
--- Playstyle (kept for the session, like the game's page).
+-- When a group forms the client gives everyone Damage (seen in game, and DBM's role
+-- check says the same), so a player listed as a tank who invited someone became Damage.
+-- If that happens while listed, the group role goes back to a role they listed with.
+-- Only right after the group forms: a role they pick later is theirs.
+Listing.KEEP_FOR = 10    -- seconds the client has to hand out its role
+Listing.KEEP_ORDER = { "TANK", "HEALER", "DAMAGER" }
+
+function Listing.WatchRole()
+    Listing.solo = { grouped = Data().Grouped() }
+    local function seen()
+        local grouped = Data().Grouped()
+        if not grouped then
+            local listed = type(C_LFGList) == "table" and C_LFGList.HasActiveEntryInfo and C_LFGList.HasActiveEntryInfo() == true
+            Listing.solo = { grouped = false, listed = listed, roles = Data().Roles() }
+            Listing.keep = nil
+        elseif not Listing.solo.grouped then
+            Listing.solo.grouped = true
+            if Listing.solo.listed then
+                Listing.keep = { roles = Listing.solo.roles, untilT = GetTime() + Listing.KEEP_FOR }
+            end
+        end
+        Listing.KeepRole()
+    end
+    for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "PLAYER_ROLES_ASSIGNED", "LFG_LIST_ACTIVE_ENTRY_UPDATE", "LFG_LIST_ROLE_UPDATE" }) do
+        DUI.RegisterEvent(e, seen)
+    end
+    seen()
+end
+
+function Listing.KeepRole()
+    local keep = Listing.keep
+    if not keep then return end
+    if GetTime() > keep.untilT or not Data().Grouped() then Listing.keep = nil return end
+    local now = Data().GroupRole()
+    local key = now and Data().ROLE_KEY[now]
+    if key and keep.roles[key] then return end
+    for _, role in ipairs(Listing.KEEP_ORDER) do
+        if keep.roles[Data().ROLE_KEY[role]] then
+            DUI.AfterCombat(function()
+                if Listing.keep == keep then Data().SetGroupRole(role) end
+            end, "lfg:role")
+            return
+        end
+    end
+end
+
+-- Playstyle. The last one picked is saved, so the next listing starts on it (the game's
+-- page forgets it at every reload).
 function Listing.PickStyle(id)
     if not Data().CanEdit() then return end
     Listing.style = id
+    DUI:Set("GroupFinder", "playstyle", id)
     Listing.Paint()
+end
+
+-- Not listed and nothing picked this session: start on the saved pick.
+function Listing.SavedStyle()
+    if Listing.style then return end
+    local id = ns.Setting and ns.Setting("playstyle")
+    if Data().PlaystyleWord(id) then Listing.style = id end
 end
 
 -- The note: the game's box, borrowed
@@ -254,6 +313,7 @@ function Listing.LendNote(page)
         sf.EditBox:HookScript("OnEditFocusLost", function() Listing.Glow(false) end)
     end
     Listing.lent = true
+    Listing.PaintNoteLock()
     Listing.NoteChanged()
     return true
 end
@@ -299,6 +359,34 @@ function Listing.NoteChanged()
     local n = #Listing.NoteText()
     page.noteCount:SetText(string.format(L["%d / %d"], n, Listing.MAX_NOTE))
     Listing.PaintFooter()
+end
+
+-- The client takes a note only from an account with an authenticator. The game's page
+-- grays its box out and says so (LFGListingActivityView_OnShow), but that runs only when
+-- its own page shows, so the box lent here stayed open: a player could type a note that
+-- nobody else ever saw.
+function Listing.NoteLocked()
+    return Data().Ask("IsPlayerAuthenticatedForLFG", Listing.cat) == false
+end
+
+function Listing.LockedWords()
+    return LFG_AUTHENTICATOR_DESCRIPTION_BOX or L["Add an authenticator to your account to write a note."]
+end
+
+function Listing.PaintNoteLock()
+    local sf = _G.LFGListingComment
+    local box = type(sf) == "table" and sf.EditBox
+    if not (Listing.lent and type(box) == "table") then return end
+    local locked = Listing.NoteLocked()
+    if locked and box:HasFocus() then box:ClearFocus() end
+    box:SetEnabled(not locked)
+    local hint = box.Instructions
+    if type(hint) == "table" then
+        local c = Data().Category(Listing.cat)
+        local words = locked and Listing.LockedWords()
+            or (c and c.auto and DESCRIPTION_OF_YOUR_GROUP_MANDATORY) or DESCRIPTION_OF_YOUR_GROUP
+        if words then hint:SetText(words) end
+    end
 end
 
 -- Size the game's edit box to the drawn box. It doesn't follow its anchors, so this
@@ -477,9 +565,35 @@ local function top(page, width)
     end
     above(page, "rolesHead", ROLES or L["Roles"], fx, y)
     y = y + Listing.DROP_LABEL
-    y = y + layoutRow(page.roleChips, y, fx, 0, Listing.IN, wide) + Listing.IN
+    y = y + layoutRow(page.roleChips, y, fx, 0, Listing.IN, wide) + Listing.ROW_GAP
+    -- The note: its word on the left and the new-player switch on the right, the box under
+    -- them, then the reason List me is off when there is one.
+    local npfH = page.npf:GetHeight()
+    if type(npfH) ~= "number" or npfH <= 0 then npfH = Listing.NPF_H end
+    local mid = -(y + npfH / 2)
+    page.noteHead:ClearAllPoints()
+    page.noteHead:SetPoint("LEFT", page, "TOPLEFT", fx + 2, mid)
+    local npfW, textW = page.npf:GetWidth(), page.npfText:GetStringWidth()
+    if type(npfW) ~= "number" or npfW <= 0 then npfW = 34 end
+    if type(textW) ~= "number" or textW <= 0 then textW = 120 end
+    page.npf:ClearAllPoints()
+    page.npf:SetPoint("LEFT", page, "TOPLEFT", math.max(fx, wide - fx - textW - 10 - npfW), mid)
     page.npf.SetOn(Listing.npf == true)
     page.npf:SetEnabled(canEdit)
+    y = y + npfH + 4
+    page.noteBox:ClearAllPoints()
+    page.noteBox:SetPoint("TOPLEFT", page, "TOPLEFT", fx, -y)
+    page.noteBox:SetPoint("TOPRIGHT", page, "TOPRIGHT", -fx, -y)
+    y = y + Listing.NOTE_H
+    if page.why:IsShown() then
+        local wh = page.why:GetStringHeight()
+        if type(wh) ~= "number" or wh <= 0 then wh = 14 end
+        page.why:ClearAllPoints()
+        page.why:SetPoint("TOPLEFT", page, "TOPLEFT", fx + 2, -(y + 6))
+        page.why:SetWidth(inner - 4)
+        y = y + 6 + wh
+    end
+    y = y + Listing.IN
     -- The panel behind the settings; after an update, a shine sweeps it.
     page.saved:ClearAllPoints()
     page.saved:SetPoint("TOPLEFT", page, "TOPLEFT", Listing.EDGE, -y0)
@@ -527,8 +641,19 @@ function Listing.PaintFooter()
     if not page then return end
     local listed = Data().Entry() ~= nil
     local why = Listing.Refusal()
-    page.why:SetText(why or "")
-    page.why:SetShown(why ~= nil and Data().CanEdit())
+    -- No authenticator: the note can't be written, but a listing without one still posts.
+    local say = why or (Listing.NoteLocked() and Listing.LockedWords()) or nil
+    local shows = say ~= nil and Data().CanEdit()
+    local moved = (page.why:IsShown() == true) ~= shows or (shows and page.why:GetText() ~= say)
+    page.why:SetText(say or "")
+    page.why:SetShown(shows)
+    -- The reason has a row of its own under the note: the panel and the list move with it.
+    if moved and page:IsVisible() and not page.laying then
+        page.laying = true
+        local y = top(page)
+        page.stack.scroll:SetPoint("TOPLEFT", page, "TOPLEFT", Win.Parts.EDGE, -y)
+        page.laying = nil
+    end
     local can = Data().CanEdit()
     local list = { { text = listed and (LFG_LIST_UPDATE or L["Update"]) or L["List me"], primary = true,
         off = why ~= nil or not Listing.Changed(), onClick = Listing.Post } }
@@ -574,7 +699,7 @@ function Listing.Render(page)
             for _, a in ipairs(g.acts) do
                 Listing.rows[a.id] = ns.Rows.Row(s, { kind = "act", height = ns.Rows.ACTIVITY, text = a.name, sep = true,
                     color = Data().LevelColor(a.info), value = Data().Levels(a.info), valueColor = Style.INK.LABEL,
-                    picked = Listing.sel[a.id] == true, dim = not Data().CanEdit(),
+                    picked = Listing.sel[a.id] == true, multi = true, dim = not Data().CanEdit(),
                     onClick = function() Listing.Toggle(a.id) end })
             end
         end
@@ -582,6 +707,7 @@ function Listing.Render(page)
     page.pieces = s:End()
     page.note:SetText(note or "")
     page.note:SetShown(note ~= nil)
+    Listing.PaintNoteLock()
     Listing.PaintFooter()
     Listing.NoteChanged()
 end
@@ -594,7 +720,7 @@ function Listing.Build(page)
     page.saved = CreateFrame("Frame", nil, page)
     page.saved.fill = page.saved:CreateTexture(nil, "BACKGROUND")
     page.saved.fill:SetTexture("Interface\\Buttons\\WHITE8X8")
-    page.saved.fill:SetVertexColor(Listing.PANEL[1], Listing.PANEL[2], Listing.PANEL[3], Listing.PANEL[4])
+    DUI.Palette.Paint(page.saved.fill, "SetVertexColor", Listing.PANEL)
     page.saved.fill:SetAllPoints(page.saved)
     page.saved.edge = page.saved:CreateTexture(nil, "BORDER")
     page.saved.edge:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -630,12 +756,9 @@ function Listing.Build(page)
     -- Note box: same look as W.Input, with the game's box inside.
     page.noteBox = CreateFrame("Frame", nil, page)
     page.noteBox:SetHeight(Listing.NOTE_H)
-    -- The window's last block, above the footer: its word over it, the box under, as wide as the panel.
-    page.noteBox:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", Listing.EDGE, Listing.NOTE_Y)
-    page.noteBox:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -Listing.EDGE, Listing.NOTE_Y)
+    -- The panel's last row (placed by top()): its word and the switch on one line, the box under.
     page.noteHead:SetText(LABEL_NOTE or L["Note"])
     Style.InkText(page.noteHead, "LABEL")
-    page.noteHead:SetPoint("BOTTOMLEFT", page.noteBox, "TOPLEFT", 2, 3)
     page.noteBg = W().Round(page.noteBox, "BACKGROUND")
     page.noteBg:SetAllPoints(page.noteBox)
     W().Tint(page.noteBg, C.control)
@@ -656,13 +779,12 @@ function Listing.Build(page)
     -- The new-player switch, under the note: the switch with its short word beside it, and the
     -- game's own sentence as the tooltip of either.
     page.npf = W().Switch(page)
-    page.npf:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", Listing.EDGE, Listing.NPF_Y)
     page.npf:SetScript("OnClick", function()
         Listing.npf = not Listing.npf
         -- A game setting, so it's written out of a fight only.
         local on = Listing.npf
         DUI.AfterCombat(function()
-            if type(SetCVar) == "function" then pcall(SetCVar, "lfgNewPlayerFriendly", on and "1" or "0") end
+            if type(SetCVar) == "function" then DUI.SafeCall(SetCVar, "lfgNewPlayerFriendly", on and "1" or "0") end
         end, "lfg:npf")
         page.npf.SetOn(Listing.npf)
         Listing.PaintFooter()
@@ -695,17 +817,15 @@ function Listing.Build(page)
     word("catLabel", _G.CATEGORY or L["Category"])
     word("sortByLabel", _G.WHO_SORT_LABEL or L["Sort by"])
     page.styleChips, page.catChips, page.sortChips = {}, {}, {}
-    page.stack = Win.Parts.Stack(page, { top = 200, bottom = Listing.NOTE_Y + Listing.NOTE_H + Listing.DROP_LABEL + Listing.LIST_AIR })
+    page.stack = Win.Parts.Stack(page, { top = 200, bottom = Listing.LIST_BOTTOM })
     page.note = Style.Text(page, Style.SIZE.body, "CENTER")
-    page.note:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 40, Listing.NOTE_Y + Listing.NOTE_H + Listing.DROP_LABEL + 40)
-    page.note:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -40, Listing.NOTE_Y + Listing.NOTE_H + Listing.DROP_LABEL + 40)
+    page.note:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 40, Listing.LIST_BOTTOM + 40)
+    page.note:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -40, Listing.LIST_BOTTOM + 40)
     Style.InkText(page.note, "LABEL")
     page.note:Hide()
     page.why = Style.Text(page, Style.SIZE.small, "LEFT")
-    -- On the switch's row, at the right: the reason List me is off.
-    page.why:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -Listing.EDGE, Listing.NPF_Y + 4)
-    page.why:SetJustifyH("RIGHT")
-    page.why:SetWidth(280)
+    -- Under the note box (placed by top()): the reason List me is off.
+    page.why:SetJustifyH("LEFT")
     Style.InkText(page.why, "WARN")
     page.foot = Win.Parts.Footer(page)
     page:HookScript("OnHide", Listing.ReturnNote)
@@ -732,8 +852,11 @@ end
 
 function Listing.Fill(page)
     page = page or Listing.page
-    if not Listing.Load() and Listing.npf == nil then
-        Listing.npf = type(GetCVarBool) == "function" and GetCVarBool("lfgNewPlayerFriendly") == true or false
+    if not Listing.Load() then
+        if Listing.npf == nil then
+            Listing.npf = type(GetCVarBool) == "function" and GetCVarBool("lfgNewPlayerFriendly") == true or false
+        end
+        Listing.SavedStyle()
     end
     Listing.roles = nil
     Listing.Render(page)

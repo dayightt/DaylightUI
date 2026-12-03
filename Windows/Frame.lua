@@ -14,6 +14,15 @@ local Style = DUI.Style
 local Win = DUI.Win
 local Feel = Win.Feel
 
+-- Plugins paint these windows ("window" kind, API.md): their pieces by name.
+local R = DUI.APIReport
+local function owned(f, part) return R ~= nil and R.OwnedOn(f, part) end
+
+-- Every window that has a header, so a style change reaches the ones no
+-- module repaints (the Ask box, the icon picker, the bug report...).
+local headed = setmetatable({}, { __mode = "k" })
+local infoOf = setmetatable({}, { __mode = "k" })   -- what a painter is told about each window
+
 Win.HEADER = 56
 Win.EDGE = 16
 Win.PORTRAIT = 40
@@ -25,6 +34,9 @@ Win.MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 Win.COMPACT = 36   -- compact header height, title row only (bags)
 Win.CLOSE_X = -9
 Win.TITLE_Y = -12
+-- Room between the header tabs' row (a picked tab's underline is its bottom edge)
+-- and anything placed right under it.
+Win.UNDER_TABS_GAP = 3
 
 -- Compact headers center the close button on the title. Full headers put it
 -- a bit lower, between the title and sub line.
@@ -98,7 +110,7 @@ local function paintGlow(t)
     local lo, hi = Style.AccentPair()
     if lo and CreateColor then
         t:SetVertexColor(1, 1, 1, 1)
-        t:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
+        Style.Gradient(t, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
     else
         t:SetVertexColor(Style.Accent())
     end
@@ -182,7 +194,7 @@ function Win.Header(f, spec)
         rim:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 3, -3)
         -- The rim art is white. Tint it the shell's band color so it reads
         -- as part of the window.
-        rim:SetVertexColor(Style.BAND[1], Style.BAND[2], Style.BAND[3], 1)
+        DUI.Palette.Paint(rim, "SetVertexColor", Style.BAND, 1)
         f.portrait, f.portraitRim = p, rim
         f.portraitGlow = Win.MakeGlow(f, p)
         left = E + Win.PORTRAIT + 12
@@ -193,11 +205,19 @@ function Win.Header(f, spec)
     f.title:SetWordWrap(false)
     Style.InkText(f.title, "VALUE")
     if not spec.compact then
+        -- The title is squeezed by the tabs, and with no room left (wide tabs, a
+        -- bigger font, a long translation) it has no width and so no height, and a
+        -- sub line hung under it would ride up into the tabs. So the sub line hangs
+        -- under an unseen line of the title's size that nothing squeezes.
+        f.titleLine = Style.Text(f, Win.TITLE_SIZE, "LEFT")
+        f.titleLine:SetPoint("TOPLEFT", f, "TOPLEFT", left, Win.TITLE_Y)
+        f.titleLine:SetText("A")   -- any letter: only its line height counts
+        f.titleLine:Hide()
         f.sub = Style.Text(f, Win.SUB_SIZE, "LEFT")
-        f.sub:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -4)
+        f.sub:SetPoint("TOPLEFT", f.titleLine, "BOTTOMLEFT", 0, -4)
         f.sub:SetPoint("RIGHT", f, "RIGHT", -40, 0)
         f.sub:SetWordWrap(false)
-        f.sub:SetTextColor(Win.DIM[1], Win.DIM[2], Win.DIM[3])
+        DUI.Palette.Paint(f.sub, "SetTextColor", Win.DIM, 1)
     end
     f.close = DUI.Widgets.Close(f, function()
         if spec.onClose then spec.onClose(f)
@@ -206,7 +226,12 @@ function Win.Header(f, spec)
     end)
     f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", Win.CLOSE_X, Win.CloseY(spec.compact))
     Win.Lines(f, not spec.compact and Win.HEADER or nil)
+    headed[f] = true
     Win.Repaint(f)
+    if R then
+        infoOf[f] = { name = spec.apiName or spec.name or f:GetName() }
+        R.Made("window", f)
+    end
 end
 
 -- Header tabs, between the title and the close button.
@@ -218,6 +243,11 @@ function Win.PickTab(f, id)
     if not f.tabs then return end
     local was = f.tab
     f.tab = id
+    -- The picked tab may have moved since its pick (dragged to another spot, refit
+    -- to a wider font): note where it is now, so the line travels from there.
+    for _, b in ipairs(f.tabs) do
+        if b.id == was and was ~= id then b.Pick(true) end
+    end
     for _, b in ipairs(f.tabs) do b.Pick(b.id == id, was ~= nil) end
 end
 
@@ -236,8 +266,11 @@ function Win.HeaderIcon(f, icon, tip, onClick)
     return b
 end
 
-function Win.Tabs(f, tabs, onPick)
+-- opts.onReorder(ids): the tabs can be dragged into another order, and this is
+-- told the new order of ids after a drop.
+function Win.Tabs(f, tabs, onPick, opts)
     f.tabs, f.onTab = {}, onPick
+    f.onReorder = opts and opts.onReorder or nil
     local right = f.headerRight or f.close
     for i = #tabs, 1, -1 do
         local t = tabs[i]
@@ -245,12 +278,21 @@ function Win.Tabs(f, tabs, onPick)
         b.id = t.id
         b:SetPoint("RIGHT", right, "LEFT", -Win.TAB_GAP, 0)
         b:SetScript("OnClick", function()
-            if f.tab == b.id then return end
+            if f.tab == b.id or b.off or Win.TabDropped(f) then return end
             Win.PickTab(f, b.id)
             if f.onTab then f.onTab(b.id) end
         end)
+        if f.onReorder then
+            b:RegisterForDrag("LeftButton")
+            b:SetScript("OnDragStart", function() Win.TabDragStart(f, b) end)
+            b:SetScript("OnDragStop", function() Win.TabDragStop(f) end)
+        end
         table.insert(f.tabs, 1, b)
         right = b
+    end
+    if f.onReorder and not f.tabDragHooked then
+        f.tabDragHooked = true
+        f:HookScript("OnHide", function() Win.TabDragStop(f) end)
     end
     Win.FitTabs(f)
     if not f.fitTabsOnShow then
@@ -274,14 +316,163 @@ function Win.FitTabs(f)
     if f.sub then f.sub:SetPoint("RIGHT", f, "RIGHT", -room, 0) end
 end
 
--- Repaints colors the core restyle doesn't cover. Call on style changes.
+-- Dragging a tab along the header: it follows the mouse, the others glide
+-- aside (FAST), and the drop tells onReorder. Spots are each tab's right edge
+-- as an offset from whatever the last tab hangs on (the X or a header icon).
+local function tabAnchor(f) return f.headerRight or f.close end
+
+local function placeTab(f, b, off)
+    b:ClearAllPoints()
+    b:SetPoint("RIGHT", tabAnchor(f), "LEFT", off, 0)
+end
+
+local function tabSlots(order)
+    local out, off = {}, -Win.TAB_GAP
+    for i = #order, 1, -1 do
+        out[i] = off
+        off = off - order[i]:GetWidth() - Win.TAB_GAP
+    end
+    return out, off + Win.TAB_GAP
+end
+
+-- The mouse along the header, in the same offsets as the spots.
+local function cursorOff(f)
+    local x = GetCursorPosition()
+    local left = tabAnchor(f):GetLeft()
+    if type(x) ~= "number" or type(left) ~= "number" then return nil end
+    return x / f:GetEffectiveScale() - left
+end
+
+local function slideTab(f, d, b, to)
+    b.tabSlide = b.tabSlide or {}
+    local M = DUI.Motion
+    M.Tween(b.tabSlide, d.seen[b], to, M.FAST, function(v) d.seen[b] = v; placeTab(f, b, v) end)
+end
+
+-- Clicks right after a drop are its own release, not a click.
+Win.TAB_DROP_GRACE = 0.05
+function Win.TabDropped(f)
+    return f.tabDropAt ~= nil and GetTime() - f.tabDropAt <= Win.TAB_DROP_GRACE
+end
+
+function Win.TabDragStart(f, b)
+    if not (f.onReorder and f.tabs) or #f.tabs < 2 or f.tabDrag then return end
+    local x = cursorOff(f)
+    if not x then return end
+    local slots, leftmost = tabSlots(f.tabs)
+    local d = { b = b, order = {}, seen = {}, level = b:GetFrameLevel() }
+    for i, o in ipairs(f.tabs) do
+        d.order[i], d.seen[o] = o, slots[i]
+        if o == b then d.at = i end
+        placeTab(f, o, slots[i])
+    end
+    if not d.at then return end
+    d.grab = x - slots[d.at]
+    d.min, d.max = leftmost + b:GetWidth(), -Win.TAB_GAP
+    f.tabDrag = d
+    b:SetFrameLevel(d.level + 5)
+    f.tabDragger = f.tabDragger or CreateFrame("Frame", nil, f)
+    f.tabDragger:SetScript("OnUpdate", function() Win.TabDragMove(f) end)
+end
+
+function Win.TabDragMove(f)
+    local d = f.tabDrag
+    if not d then return end
+    -- The release can land on another frame (a secure caster over the tab), so
+    -- the button itself says when it's over.
+    if type(IsMouseButtonDown) == "function" and not IsMouseButtonDown("LeftButton") then
+        return Win.TabDragStop(f)
+    end
+    local x = cursorOff(f)
+    if not x then return end
+    local b, w = d.b, d.b:GetWidth()
+    local right = math.max(d.min, math.min(d.max, x - d.grab))
+    d.seen[b] = right
+    placeTab(f, b, right)
+    local rest = {}
+    for _, o in ipairs(d.order) do if o ~= b then rest[#rest + 1] = o end end
+    local best, bestDist
+    for j = 1, #rest + 1 do
+        local trial = {}
+        for k, o in ipairs(rest) do trial[k] = o end
+        table.insert(trial, j, b)
+        local dist = math.abs(tabSlots(trial)[j] - right)
+        if not bestDist or dist < bestDist then best, bestDist = j, dist end
+    end
+    if best == d.at then return end
+    table.insert(rest, best, b)
+    d.order, d.at = rest, best
+    local slots = tabSlots(rest)
+    for i, o in ipairs(rest) do
+        if o ~= b then slideTab(f, d, o, slots[i]) end
+    end
+end
+
+function Win.TabDragStop(f)
+    local d = f.tabDrag
+    if not d then return end
+    f.tabDrag = nil
+    if f.tabDragger then f.tabDragger:SetScript("OnUpdate", nil) end
+    f.tabDropAt = GetTime()
+    local moved = false
+    for i, o in ipairs(d.order) do if f.tabs[i] ~= o then moved = true end end
+    f.tabs = d.order
+    local slots = tabSlots(f.tabs)
+    local b = d.b
+    b.tabSlide = b.tabSlide or {}
+    local M = DUI.Motion
+    M.Tween(b.tabSlide, d.seen[b], slots[d.at], M.FAST, function(v) placeTab(f, b, v) end, function()
+        -- Chained again, so a later label width change still lays them out.
+        local right = tabAnchor(f)
+        for i = #f.tabs, 1, -1 do
+            local o = f.tabs[i]
+            if o.tabSlide and o ~= b then M.Tween(o.tabSlide, 0, 0) end   -- a slide still going would re-place it
+            o:ClearAllPoints()
+            o:SetPoint("RIGHT", right, "LEFT", -Win.TAB_GAP, 0)
+            right = o
+        end
+        b:SetFrameLevel(d.level)
+    end)
+    if moved and f.onReorder then
+        local ids = {}
+        for i, o in ipairs(f.tabs) do ids[i] = o.id end
+        DUI.SafeCall(f.onReorder, ids)
+    end
+end
+
+-- Repaints colors the core restyle doesn't cover. Every window with a header
+-- is repainted on each style change (below); a module calls it too when its own
+-- settings change.
 function Win.Repaint(f)
-    if f.topLine then Style.PaintAccent(f.topLine, 0.7) end
+    if f.topLine and not owned(f, "topLine") then Style.PaintAccent(f.topLine, 0.7) end
+    if f.rule and not owned(f, "rule") then f.rule:SetVertexColor(1, 1, 1, 0.06) end
+    if f.portraitRim and not owned(f, "portraitRim") then
+        DUI.Palette.Paint(f.portraitRim, "SetVertexColor", Style.BAND, 1)
+    end
     if f.tabs then
-        for _, b in ipairs(f.tabs) do b.Paint(false) end
+        if not owned(f, "tabs") then
+            for _, b in ipairs(f.tabs) do b.Paint(false) end
+        end
         Win.FitTabs(f)
     end
-    if f.grip then f.grip.Paint() end
+    if f.grip and not owned(f, "grip") then f.grip.Paint() end
+    if R then R.PaintedFrame(f) end
+end
+
+DUI.On("StyleChanged", function()
+    for f in pairs(headed) do DUI.SafeCall(Win.Repaint, f) end
+end)
+
+if R then
+    R.Parts("window", function(f)
+        return {
+            shell = Style.GetShell(f), topLine = f.topLine, rule = f.rule, title = f.title, sub = f.sub,
+            close = f.close, portrait = f.portrait, portraitRim = f.portraitRim, tabs = f.tabs,
+            bankTabs = f.bankTabs, headerRight = f.headerRight, grip = f.grip,
+        }
+    end)
+    R.Info("window", function(f) return infoOf[f] end)
+    R.Repainter("window", function(f) Win.Repaint(f) end)
 end
 
 function Win.New(spec)
@@ -295,12 +486,22 @@ function Win.New(spec)
     Style.Shell(f, { window = spec.back or true })   -- spec.back: module whose opacity setting applies (Style.WindowBack)
     Win.Header(f, spec)
     DUI.Pad.Follow(f, function() f.close:Click() end)
+    -- The game's Escape and losing control close the window, in a fight too,
+    -- through its own close. A window that follows a game window passes
+    -- escape = false: the game closes its own window, and this one with it.
+    if spec.escape ~= false then
+        local esc = DUI.Motion.EscapeFor(function() if Win.IsOpen(f) then f.close:Click() end end)
+        f.escapeStandIn = esc
+        f:HookScript("OnShow", function() if Win.IsOpen(f) then DUI.Motion.EscapeShown(esc, true) end end)
+        f:HookScript("OnHide", function() DUI.Motion.EscapeShown(esc, false) end)
+    end
     f.host = CreateFrame("Frame", nil, f)
     f.host:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -Win.HEADER - 1)
     f.host:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
     f.pages, f.defs = {}, {}
     f.room = true   -- other windows slide aside for it (Win.Room)
-    f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
+    -- Inside the play area (General > Size), like every default spot.
+    f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", DUI.Movers.AreaX("TOPLEFT", 16), -116)
     return f
 end
 
@@ -384,8 +585,7 @@ function Win.Grip(f, opts)
         DUI.Motion.Tween(grip.lit, glow, on and 1 or 0, DUI.Motion.FAST, function(a) glow = a; Style.PaintAccent(grip.lit, a) end)
     end
     function grip.Paint()
-        local c = Style.INK.LABEL
-        grip.icon:SetVertexColor(c[1], c[2], c[3], 0.6)
+        DUI.Palette.Paint(grip.icon, "SetVertexColor", Style.INK.LABEL, 0.6)
         Style.PaintAccent(grip.lit, glow)
     end
     grip.Paint()
@@ -611,9 +811,14 @@ end
 function Win.SetTitle(f, title, color, sub)
     -- A player's name can be secret in combat, so no truth test here.
     if type(title) == "nil" then title = "" end
-    f.title:SetText(title)
-    if color then f.title:SetTextColor(color[1], color[2], color[3]) else Style.InkText(f.title, "VALUE") end
-    if f.sub then f.sub:SetText(sub or "") end
+    -- New words lift through (another NPC, someone else inspected); a secret one
+    -- is written at once (Motion.Swap never compares it).
+    DUI.Motion.Swap(f.title, title)
+    if not owned(f, "title") then
+        if color then DUI.Palette.Paint(f.title, "SetTextColor", color, 1) else Style.InkText(f.title, "VALUE") end
+    end
+    if f.sub then DUI.Motion.Swap(f.sub, sub) end
+    if R then R.PaintedFrame(f) end
 end
 
 -- Show a unit's portrait. If the unit doesn't exist (a quest from a board or
@@ -624,7 +829,7 @@ function Win.SetPortrait(f, unit, fallback)
     local ok
     if unit and type(UnitExists) == "function" and not UnitExists(unit) then unit = nil end
     if unit then
-        ok = type(SetPortraitTexture) == "function" and pcall(SetPortraitTexture, f.portrait, unit)
+        ok = type(SetPortraitTexture) == "function" and DUI.SafeCall(SetPortraitTexture, f.portrait, unit)
     elseif fallback then
         f.portrait:SetTexture(fallback)
         ok = true
@@ -700,9 +905,12 @@ function Win.GoalGrowth(page)
     return f.goalW - now
 end
 
+-- f.duiGameSounds = { open, close }: the game's own kits for a window that stands
+-- in for one of the game's, played when the player picks the game's sounds (as
+-- Motion.Window does). false: the game's window makes no sound there.
 function Win.Open(f)
     if Feel.IsOpen(f) then return end
-    if DUI.Sound then DUI.Sound.Play("open") end
+    if DUI.Sound then DUI.Sound.Play("open", f.duiGameSounds and f.duiGameSounds.open) end
     Feel.Open(f)
     Win.Glow(f)
     local page = f.current and f.pages[f.current]
@@ -711,7 +919,7 @@ end
 
 function Win.Close(f, done)
     if not Feel.IsOpen(f) then if done then done() end return end
-    if DUI.Sound then DUI.Sound.Play("close") end
+    if DUI.Sound then DUI.Sound.Play("close", f.duiGameSounds and f.duiGameSounds.close) end
     Feel.Close(f, done)
 end
 

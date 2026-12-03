@@ -32,7 +32,7 @@ local L = DUI.L
 local Plugins = {}
 DUI.Plugins = Plugins
 
-DUI.API = { major = 1, minor = 11 }
+DUI.API = { major = 1, minor = 22 }
 
 Plugins.ORDER = 2000 -- plugin sections go after all built-in ones (News is 1000), under their heading
 Plugins.list, Plugins.order = {}, {}
@@ -81,6 +81,12 @@ end
 -- Daylight UI the tag is left off: its section already sits under Plugins.
 Plugins.TAG = "(DaylightUI Plugin)"
 
+-- Every plugin's .toc also says "## Category: DaylightUI Plugins" and names its own
+-- folder as its Group. The AddOns list only reads Category from the addon at the top
+-- of a group, and the game may file an addon that depends on DaylightUI under
+-- DaylightUI's row by itself, where the heading is lost.
+Plugins.CATEGORY = "DaylightUI Plugins"
+
 -- The title without the tag, and whether the tag was there.
 function Plugins.SplitTitle(title)
     local bare = string.match(title, "^(.-)%s*%(%s*[Dd]aylight%s?[Uu][Ii]%s+[Pp]lugin%s*%)$")
@@ -115,6 +121,8 @@ function Plugins.Register(name, spec, extra)
         title = Plugins.SplitTitle(str(spec.title) or tocTitle or name),
         -- Only judged when the .toc can be read: that's the name players see.
         untagged = tocTitle ~= nil and not tagged,
+        unfiled = tocTitle ~= nil and (meta(addon, "Category") ~= Plugins.CATEGORY
+            or (meta(addon, "Group") or addon) ~= addon),
         author = str(spec.author) or meta(addon, "Author"),
         version = spec.version ~= nil and tostring(spec.version) or meta(addon, "Version"),
         website = str(spec.website) or meta(addon, "X-Website"),
@@ -227,7 +235,9 @@ function Plugins.ChangesLine(name)
     more(c.guides, "Adds its own setup guide.", "Adds its own setup guide.")
     more(c.baggroups, "Adds %d bag group.", "Adds %d bag groups.")
     more(c.questmenu, "Adds %d quest menu row.", "Adds %d quest menu rows.")
+    more(c.questslots, "Adds %d mark to quest titles.", "Adds %d marks to quest titles.")
     more(c.buffcats, "Adds %d buff category.", "Adds %d buff categories.")
+    more(c.buffreminders, "Adds %d missing buff.", "Adds %d missing buffs.")
     more(c.aurafilters, "Adds %d aura filter.", "Adds %d aura filters.")
     more(c.framestyles, "Adds %d frame style.", "Adds %d frame styles.")
     more(c.glowstyles, "Adds %d glow style.", "Adds %d glow styles.")
@@ -294,6 +304,12 @@ local function pluginGroup(p)
     if p.untagged then
         items[#items + 1] = { type = "text", label = function()
             return string.format(L["Its name in the AddOns list should read \"%s %s\": every plugin's does."], p.title, Plugins.TAG)
+        end }
+    end
+    if p.unfiled then
+        items[#items + 1] = { type = "text", label = function()
+            return string.format(L["Its .toc should say \"## Category: %s\" and \"## Group: %s\", so it sits under the plugins' heading in the AddOns list."],
+                Plugins.CATEGORY, p.addon)
         end }
     end
     items[#items + 1] = changesRow(p.name)

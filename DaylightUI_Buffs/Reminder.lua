@@ -1,452 +1,991 @@
--- The buff reminder: on a ready check, and when you enter a dungeon or raid
--- in a group, a calm one-line banner lists the group buffs you don't have
--- yet (Fortitude, Mark of the Wild, Arcane Intellect, a blessing...), only
--- the ones someone in your group can give (their class is there). It
--- fades after a few seconds (settings.reminder.seconds), when the buffs
--- land, or when a fight starts. Buffs are matched by spell id (and by the
--- client's own name for those ids, so another rank or locale still counts).
--- Auras are secret in combat and under the client's restrictions (boss
--- fights, keystones, PvP matches): then nothing is read and nothing shows.
+-- Missing buffs: what the row of icons above you shows (ReminderRow.lua draws
+-- it). Three sections, as EllesmereUI's buff reminders have them on WoW
+-- Forever: raid buffs (the ones you give, with how many lack them, and the
+-- ones others give that you lack), your own buffs (ReminderSelf.lua) and
+-- consumables (ReminderItems.lua). Each section says where it shows: the open
+-- world, dungeons, raids, and for raid buffs in a fight. Nothing shows while
+-- resting, dead, in a vehicle, flying on a mount or on a flight path.
+--
+-- Buffs are found by the client's own name for their ids, so any rank,
+-- another caster's copy and any language count. Auras are secret in a fight
+-- and under the client's restrictions (boss fights, keystones, PvP matches):
+-- a buff is read then only when the client says every rank of it is plain,
+-- and a buff that can't be read never shows as missing.
 
 local _, BL = ...
 local DUI = DaylightUI
 local L = DUI.L
-local Style, Motion = DUI.Style, DUI.Motion
 
 local Reminder = {}
 BL.Reminder = Reminder
 
-Reminder.MOVER = "buffs.reminder"
-Reminder.DEFAULT = { "TOP", nil, "TOP", 0, -200 } -- between the error text and raid warnings
-Reminder.HEIGHT = 30
-Reminder.ICON = 18
-Reminder.PAD = 10        -- inside the banner's ends
-Reminder.GAP = 12        -- between two buffs
-Reminder.CLOSE = 16 -- room for the close button at the right end
-Reminder.SETTLE = 3 -- seconds to wait after a loading screen before checking
-Reminder.HOLDER_W = 320 -- unlock handle width
-Reminder.NAME_COLOR = Style.INK.TEXT
-
--- Each family: who gives it (class), its short name and icon, and every rank's
--- spell id (single and group-wide versions). mana: only for mana users. seen:
--- only asked for when someone in the group already has it (Divine Spirit is a
--- talent, Shadow Protection is for some fights). blessing: one per paladin in
--- the group (Reminder.BLESSING_ORDER).
-local I = "Interface\\Icons\\"
--- "Light" alone is also a color elsewhere, so the blessing has a key of its
--- own: a language can name the blessing without changing the color too.
-local lightWord = L["Light (Blessing of Light)"]
-if lightWord == "Light (Blessing of Light)" then lightWord = "Light" end
-Reminder.BUFFS = {
-    { key = "fortitude", class = "PRIEST", short = L["Fortitude"], icon = I .. "Spell_Holy_WordFortitude",
-      ids = { 1243, 1244, 1245, 2791, 10937, 10938, 25389, 21562, 21564, 25392 } },
-    { key = "wild", class = "DRUID", short = L["Mark of the Wild"], icon = I .. "Spell_Nature_Regeneration",
-      ids = { 1126, 5232, 6756, 5234, 8907, 9884, 9885, 26990, 21849, 21850, 26991 } },
-    { key = "intellect", class = "MAGE", short = L["Intellect"], icon = I .. "Spell_Holy_MagicalSentry", mana = true,
-      ids = { 1459, 1460, 1461, 10156, 10157, 27126, 23028, 27127 } },
-    { key = "spirit", class = "PRIEST", short = L["Spirit"], icon = I .. "Spell_Holy_DivineSpirit", mana = true, seen = true,
-      ids = { 14752, 14818, 14819, 27841, 25312, 27681, 32999 } },
-    { key = "shadow", class = "PRIEST", short = L["Shadow Protection"], icon = I .. "Spell_Shadow_AntiShadow", seen = true,
-      ids = { 976, 10957, 10958, 25433, 27683, 39374 } },
-    { key = "might", class = "PALADIN", short = L["Might"], icon = I .. "Spell_Holy_FistOfJustice", blessing = true,
-      ids = { 19740, 19834, 19835, 19836, 19837, 19838, 25291, 27140, 25782, 25916, 27141 } },
-    { key = "wisdom", class = "PALADIN", short = L["Wisdom"], icon = I .. "Spell_Holy_SealOfWisdom", blessing = true,
-      ids = { 19742, 19850, 19852, 19853, 19854, 25290, 27142, 25894, 25918, 27143 } },
-    { key = "kings", class = "PALADIN", short = L["Kings"], icon = I .. "Spell_Magic_MageArmor", blessing = true,
-      ids = { 20217, 25898 } },
-    { key = "salvation", class = "PALADIN", short = L["Salvation"], icon = I .. "Spell_Holy_SealOfSalvation", blessing = true,
-      ids = { 1038, 25895 } },
-    { key = "light", class = "PALADIN", short = lightWord, icon = I .. "Spell_Holy_PrayerOfHealing02", blessing = true,
-      ids = { 19977, 19978, 19979, 27144, 25890, 27145 } },
-    { key = "sanctuary", class = "PALADIN", short = L["Sanctuary"], icon = I .. "Spell_Nature_LightningShield", blessing = true,
-      ids = { 20911, 20912, 20913, 20914, 27168, 25899, 27169 } },
-}
-
--- Which blessings to ask for first, by your class; a tank skips Salvation
--- (it lowers threat). Classes not listed use mana and want Wisdom first.
-Reminder.BLESSING_ORDER = {
-    WARRIOR = { "might", "kings", "salvation", "light" },
-    ROGUE = { "might", "kings", "salvation", "light" },
-    HUNTER = { "might", "kings", "wisdom", "salvation" },
-    default = { "wisdom", "kings", "salvation", "might" },
-}
-Reminder.NO_MANA = { WARRIOR = true, ROGUE = true }
-
-Reminder.SAMPLE = { "fortitude", "intellect", "kings" }
-
-local byKey, byId = {}, {}
-local blessingCount = 0
-for _, b in ipairs(Reminder.BUFFS) do
-    byKey[b.key] = b
-    for _, id in ipairs(b.ids) do byId[id] = b end
-    if b.blessing then blessingCount = blessingCount + 1 end
-end
-Reminder.byKey = byKey
+local Data = BL.ReminderData
+Reminder.FAMILIES = Data.FAMILIES
+Reminder.byKey = Data.byKey
+Reminder.SETTLE = 3      -- seconds after a loading screen before looking
+Reminder.hidden = {}     -- [key] = true: middle-clicked away until the next loading screen
 
 local function cfg()
     local db = BL.DB
     local s = db and db.settings
     return type(s) == "table" and type(s.reminder) == "table" and s.reminder or nil
 end
+Reminder.Config = cfg
+
+-- A section's settings ("raid", "self", "items"), never nil.
+local EMPTY = {}
+local function section(name)
+    local c = cfg()
+    local s = c and c[name]
+    return type(s) == "table" and s or EMPTY
+end
+Reminder.Section = section
 
 function Reminder.Enabled()
     local c = cfg()
     return c ~= nil and c.enabled == true
 end
 
+local function plain(v) return BL.Plain(v) end
+
+-- A read the client may refuse on purpose (a secret or restricted answer):
+-- the file's one bare pcall. Nothing here that acts goes through it.
+local function read(fn, ...) return pcall(fn, ...) end
+
+local function call(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b = read(fn, ...)
+    if not ok then return nil end
+    return plain(a), plain(b)
+end
+
 -- ---------------------------------------------------------------------
--- What you have, who's here
+-- When it's a fight, when the row hides, where you are
 -- ---------------------------------------------------------------------
 
--- Auras can't be read (or would come back secret), so skip the check.
+-- A fight: the combat flag the fade sets first (PLAYER_REGEN_DISABLED comes
+-- before the lockdown), the lockdown, or a boss encounter (its auras turn
+-- secret before any lockdown).
+function Reminder.Fighting()
+    return Reminder.pulling == true or (DUI.Fade and DUI.Fade.fighting) == true or InCombatLockdown()
+        or Reminder.encounter == true
+end
+
+-- Auras can't be read freely right now: the client's restrictions.
 function Reminder.AurasSecret()
     if DUI.Restricted() then return true end
     if C_Secrets and C_Secrets.ShouldAurasBeSecret then
-        local ok, secret = pcall(C_Secrets.ShouldAurasBeSecret)
-        if not ok or BL.Plain(secret) ~= false then return true end -- yes, or no plain answer
+        local ok, secret = read(C_Secrets.ShouldAurasBeSecret)
+        if not ok or plain(secret) ~= false then return true end
     end
     return false
 end
 
--- The client's name for each id (any locale), asked once per id that has one.
-local names = {}
-local function familyOfName(name)
-    if type(name) ~= "string" then return nil end
-    if C_Spell and C_Spell.GetSpellName then
-        for _, b in ipairs(Reminder.BUFFS) do
-            for _, id in ipairs(b.ids) do
-                if names[id] == nil then
-                    local ok, n = pcall(C_Spell.GetSpellName, id)
-                    n = ok and BL.Plain(n) or nil
-                    if type(n) == "string" then names[id] = n end
-                end
-                if names[id] == name then return b end
-            end
-        end
+-- Why nothing shows now, or nil: resting, dead, on a flight path, in a
+-- vehicle, or flying on a mount. A flight form isn't a mount, as in
+-- EllesmereUI's gate.
+function Reminder.Away()
+    if call(IsResting) == true then return "resting" end
+    if call(UnitIsDeadOrGhost, "player") == true then return "dead" end
+    if call(UnitOnTaxi, "player") == true then return "taxi" end
+    if call(UnitInVehicle, "player") == true then return "vehicle" end
+    if call(IsMounted) == true and call(IsFlying) == true then return "flying" end
+    return nil
+end
+
+-- Where-to-show places, from the instance's type and difficulty (EllesmereUI's
+-- buckets on WoW Forever). nil: a place none of the sections lists (a
+-- battleground, an arena, a scenario), where everything shows.
+local DUNGEON = { [1] = true, [2] = true, [8] = true, [23] = true, [24] = true, [205] = true }
+local RAID = { [9] = true, [148] = true, [14] = true, [3] = true, [4] = true, [17] = true, [7] = true,
+               [33] = true, [15] = true, [5] = true, [6] = true, [16] = true, [233] = true }
+Reminder.DUNGEON_DIFFICULTY, Reminder.RAID_DIFFICULTY = DUNGEON, RAID
+
+-- The instance's type and difficulty, once per look (never C_Map: the client
+-- itself crashes inside GetBestMapForUnit in places).
+local function instance()
+    if type(GetInstanceInfo) ~= "function" then return "none", 0 end
+    local ok, _, kind, diff = read(GetInstanceInfo)
+    if not ok then return "none", 0 end
+    kind, diff = plain(kind), plain(diff)
+    return type(kind) == "string" and kind or "none", type(diff) == "number" and diff or 0
+end
+
+local function bucketOf(kind, diff)
+    local G = C_Garrison
+    if G and type(G.IsOnGarrisonMap) == "function" and call(G.IsOnGarrisonMap) == true then return "open_world" end
+    if kind == "party" then return DUNGEON[diff] and "dungeon" or nil end
+    if kind == "raid" then return RAID[diff] and "raid" or nil end
+    if kind == "scenario" or kind == "arena" or kind == "pvp" then return nil end
+    return "open_world"
+end
+
+function Reminder.Bucket()
+    return bucketOf(instance())
+end
+
+-- A section's gate: when ("out" = out of a fight only, "fight" = only in one,
+-- else always), then shown unless this place is set to false. A place none
+-- lists always shows.
+function Reminder.Shows(where, fighting, state, when)
+    if type(where) ~= "table" then where = EMPTY end
+    if when == "out" and fighting then return false end
+    if when == "fight" and not fighting then return false end
+    local bucket
+    if state then bucket = state.bucket else bucket = Reminder.Bucket() end
+    if not bucket then return true end
+    return where[bucket] ~= false
+end
+
+-- ---------------------------------------------------------------------
+-- Reading buffs
+-- ---------------------------------------------------------------------
+
+local function known(id)
+    return C_SpellBook and call(C_SpellBook.IsSpellKnown, id) == true
+end
+
+-- The highest rank you know in a list (lowest first), or nil.
+local function highest(ids)
+    if not ids then return nil end
+    for i = #ids, 1, -1 do
+        if known(ids[i]) then return ids[i] end
     end
     return nil
 end
 
--- { [familyKey] = true } for every family on you; nil when unreadable.
-function Reminder.PlayerFamilies()
-    local have = {}
-    for index = 1, BL.Auras.MAX do
-        local ok, data = pcall(C_UnitAuras.GetAuraDataByIndex, "player", index, "HELPFUL")
-        if not ok then return nil end
-        if type(data) == "nil" then break end
-        data = BL.PlainTable(data)
-        if not data then return nil end
-        local id = BL.Plain(data.spellId)
-        local b = type(id) == "number" and byId[id] or familyOfName(BL.Plain(data.name))
-        if b then have[b.key] = true end
+-- The lowest rank you know in a list (lowest first), or nil.
+local function lowest(ids)
+    if not ids then return nil end
+    for i = 1, #ids do
+        if known(ids[i]) then return ids[i] end
     end
-    return have
+    return nil
 end
 
--- The group's unit tokens, you first.
-local function groupUnits()
-    local units = { "player" }
-    if IsInRaid() then
-        for i = 1, 40 do
-            local u = "raid" .. i
-            if UnitExists(u) and not UnitIsUnit(u, "player") then units[#units + 1] = u end
-        end
-    else
-        for i = 1, 4 do
-            local u = "party" .. i
-            if UnitExists(u) then units[#units + 1] = u end
-        end
-    end
-    return units
+local function spellName(id)
+    return id and C_Spell and call(C_Spell.GetSpellName, id) or nil
 end
 
--- { [CLASS] = how many are connected }, plus the units.
-local function roster()
-    local classes = {}
-    local units = groupUnits()
-    for _, u in ipairs(units) do
-        local online = UnitIsConnected(u)
-        if BL.Plain(online) ~= false then
-            local _, token = UnitClass(u)
-            token = BL.Plain(token)
-            if type(token) == "string" then classes[token] = (classes[token] or 0) + 1 end
-        end
-    end
-    return classes, units
+local function spellIcon(id, fallback)
+    local tex = id and C_Spell and call(C_Spell.GetSpellTexture, id)
+    return tex or fallback
 end
 
-local function known(b)
-    if not (C_SpellBook and C_SpellBook.IsSpellKnown) then return false end
-    for _, id in ipairs(b.ids) do
-        local ok, yes = pcall(C_SpellBook.IsSpellKnown, id)
-        if ok and BL.Plain(yes) == true then return true end
+local function itemCount(id)
+    return C_Item and call(C_Item.GetItemCount, id) or 0
+end
+
+local function itemIcon(id)
+    if C_Item and C_Item.GetItemIconByID then
+        local tex = call(C_Item.GetItemIconByID, id)
+        if tex then return tex end
+    end
+    if C_Item and C_Item.GetItemInfoInstant then
+        local ok, _, _, _, _, icon = read(C_Item.GetItemInfoInstant, id)
+        if ok and plain(icon) then return plain(icon) end
+    end
+    return 134400
+end
+
+local function itemName(id)
+    if C_Item and C_Item.GetItemNameByID then
+        local n = call(C_Item.GetItemNameByID, id)
+        if type(n) == "string" then return n end
+    end
+    return nil
+end
+
+-- Every rank plain right now (asked only under a restriction or in a fight).
+local function ranksReadable(list)
+    local ask = C_Secrets and C_Secrets.ShouldSpellAuraBeSecret
+    if type(ask) ~= "function" then return true end
+    for _, id in ipairs(list or {}) do
+        local ok, secret = read(ask, id)
+        if not ok or DUI.IsSecret(secret) or secret ~= false then return false end
+    end
+    return true
+end
+
+-- Your own aura of a spell id: the aura, false when none, nil when the client
+-- won't say.
+local function playerAura(id)
+    local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+    if type(get) ~= "function" then return nil end
+    local ok, aura = read(get, id)
+    if not ok or DUI.IsSecret(aura) then return nil end
+    if aura == nil then return false end
+    return BL.PlainTable(aura) or nil
+end
+
+-- A buff on you by its name: the aura, false, or nil when the client won't say.
+local function auraByName(unit, name)
+    local get = C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
+    if type(get) ~= "function" or type(name) ~= "string" then return nil end
+    local ok, aura = read(get, unit, name, "HELPFUL")
+    if not ok or DUI.IsSecret(aura) then return nil end
+    if aura == nil then return false end
+    return BL.PlainTable(aura) or nil
+end
+
+-- When a buff up on you runs out, or nil for never (or can't tell).
+local function endsAt(aura)
+    if type(aura) ~= "table" then return nil end
+    local ends = plain(aura.expirationTime)
+    if type(ends) ~= "number" or ends <= 0 then return nil end
+    return ends
+end
+
+-- A buff up with `minutes` of Show Below: missing again once less than that
+-- is left (its end comes back), else the next look is armed at the crossing.
+local function below(state, aura, minutes)
+    minutes = tonumber(minutes) or 0
+    if minutes <= 0 then return nil end
+    local ends = endsAt(aura)
+    if not ends then return nil end
+    local low = minutes * 60
+    if ends - state.now <= low then return ends end
+    local at = ends - low
+    if not state.nextLook or at < state.nextLook then state.nextLook = at end
+    return nil
+end
+
+local function charStore()
+    local DB = DUI.DB
+    local ch = DB and DB.Character and DB.Character()
+    if type(ch) ~= "table" then return nil end
+    ch.buffReminder = type(ch.buffReminder) == "table" and ch.buffReminder or {}
+    local s = ch.buffReminder
+    s.last = type(s.last) == "table" and s.last or {}
+    return s
+end
+Reminder.CharStore = charStore
+
+local function myClass()
+    local _, class = UnitClass("player")
+    class = plain(class)
+    return type(class) == "string" and class or nil
+end
+
+-- The helpers the sections share (ReminderSelf.lua, ReminderItems.lua).
+Reminder.H = {
+    read = read, call = call, plain = plain, known = known, highest = highest, lowest = lowest,
+    spellName = spellName, spellIcon = spellIcon, itemCount = itemCount, itemIcon = itemIcon, itemName = itemName,
+    ranksReadable = ranksReadable, playerAura = playerAura, auraByName = auraByName, endsAt = endsAt,
+    below = below, charStore = charStore, myClass = myClass, section = section,
+}
+Reminder.Highest = highest
+
+-- ---------------------------------------------------------------------
+-- Raid buffs: read the way EllesmereUI's Raid Buffs read on WoW Forever
+-- ---------------------------------------------------------------------
+
+-- A family's names: its first single and group ranks name every rank, the
+-- group version and other casters' copies. Kept once every name has loaded.
+local famNames = setmetatable({}, { __mode = "k" })
+local function familyNames(fam)
+    local list = famNames[fam]
+    if list and list.done then return list end
+    list = {}
+    local n = 0
+    for _, id in ipairs(fam.names) do
+        local name = C_Spell and call(C_Spell.GetSpellName, id)
+        if type(name) == "string" and name ~= "" then n = n + 1; list[n] = name end
+    end
+    list.done = (n == #fam.names) or nil
+    famNames[fam] = list
+    return list
+end
+
+-- The aura of a family on a unit, false while none is up, nil while the
+-- client won't say (or a name hasn't loaded: the buff could be up under it).
+function Reminder.FamilyAura(unit, fam)
+    local get = C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
+    if type(get) ~= "function" then return nil end
+    local names = familyNames(fam)
+    for _, n in ipairs(names) do
+        local ok, aura = read(get, unit, n, "HELPFUL")
+        if not ok or DUI.IsSecret(aura) then return nil end
+        if aura then return aura end
+    end
+    if not names.done then return nil end
+    return false
+end
+
+-- Arcane Intellect also counts as up under a stronger buff of its stat (an
+-- Elixir of Greater Intellect) that beats the best rank you know.
+local function strongerUp(unit, fam)
+    if not fam.stronger then return false end
+    local best = 0
+    local mine = highest(fam.single)
+    if mine then best = Data.AMOUNTS[mine] or 0 end
+    for id, amount in pairs(fam.stronger) do
+        if amount > best then
+            local name = spellName(id)
+            if name and auraByName(unit, name) then return true end
+        end
     end
     return false
 end
 
--- Someone else in the group has it (so a priest here can give it).
-local function worn(b, units)
-    local get = C_UnitAuras.GetUnitAuraBySpellID
-    if type(get) ~= "function" then return false end
-    for i = 2, #units do
-        for _, id in ipairs(b.ids) do
-            local ok, aura = pcall(get, units[i], id)
-            if ok and BL.PlainTable(aura) then return true end
-        end
-    end
+local function unitHas(unit, fam)
+    local aura = Reminder.FamilyAura(unit, fam)
+    if aura == nil then return nil end
+    if aura then return true end
+    if strongerUp(unit, fam) then return true end
     return false
 end
+Reminder.UnitHas = unitHas
 
--- The families you're missing (tables from Reminder.BUFFS), in order. An empty
--- list outside a group, nil when it can't tell (auras secret).
-function Reminder.Missing()
-    if not IsInGroup() then return {} end
-    if Reminder.AurasSecret() then return nil end
-    local have = Reminder.PlayerFamilies()
-    if not have then return nil end
-    local classes, units = roster()
-    local _, mine = UnitClass("player")
-    mine = BL.Plain(mine)
-    local mana = not Reminder.NO_MANA[mine]
+local function famReadable(state, fam)
+    if not state.secret then return true end
+    local r = state.readable[fam]
+    if r == nil then
+        r = ranksReadable(fam.single) and ranksReadable(fam.group)
+        state.readable[fam] = r
+    end
+    return r
+end
+Reminder.FamReadable = famReadable
+
+-- Connected, alive, a player.
+local function unitOk(u)
+    return call(UnitExists, u) == true and call(UnitIsConnected, u) ~= false
+        and call(UnitIsDeadOrGhost, u) ~= true and call(UnitIsPlayer, u) == true
+end
+
+-- In range when the client says so plainly, else in sight (UnitInRange is
+-- secret on this client); a secret answer counts as near.
+local function inRange(u)
+    if u == "player" or call(UnitIsUnit, u, "player") == true then return true end
+    if type(UnitInRange) == "function" then
+        local ok, near, checked = read(UnitInRange, u)
+        if ok and not DUI.IsSecret(near) and not DUI.IsSecret(checked) and checked then return near == true end
+    end
+    if type(UnitIsVisible) ~= "function" then return true end
+    local ok, vis = read(UnitIsVisible, u)
+    if not ok or DUI.IsSecret(vis) then return true end
+    return vis == true
+end
+
+-- Whether a unit wants the buff: mana buffs for mana users, Battle Shout for
+-- melee (a healing hybrid doesn't swing).
+local HEAL_HYBRID = { PALADIN = true, DRUID = true, SHAMAN = true }
+local function benefits(u, fam)
+    if not fam.benefit then return true end
+    local _, class = UnitClass(u)
+    class = plain(class)
+    if type(class) ~= "string" then return false end
+    if fam.benefit == "mana" then return Data.MANA_USERS[class] == true end
+    if not Data.MELEE[class] then return false end
+    local role = UnitGroupRolesAssigned and plain(UnitGroupRolesAssigned(u))
+    return not (role == "HEALER" and HEAL_HYBRID[class])
+end
+
+-- The group's tokens: you and party1-4, or raid1-40.
+local function tokens()
     local out = {}
-    for _, b in ipairs(Reminder.BUFFS) do
-        if not b.blessing and not have[b.key] and (classes[b.class] or 0) > 0 and (mana or not b.mana) then
-            local wanted = true
-            if b.seen then wanted = (mine == b.class and known(b)) or worn(b, units) end
-            if wanted then out[#out + 1] = b end
+    if IsInRaid() then
+        for i = 1, 40 do out[#out + 1] = "raid" .. i end
+    else
+        out[1] = "player"
+        for i = 1, 4 do out[#out + 1] = "party" .. i end
+    end
+    return out
+end
+
+local function isMe(u) return u == "player" or call(UnitIsUnit, u, "player") == true end
+
+-- The classes of the others here, in range: { [CLASS] = how many }.
+local function groupClasses()
+    local set = {}
+    for _, u in ipairs(tokens()) do
+        if not isMe(u) and unitOk(u) and inRange(u) then
+            local _, class = UnitClass(u)
+            class = plain(class)
+            if type(class) == "string" then set[class] = (set[class] or 0) + 1 end
         end
     end
-    -- Blessings: one per paladin, the ones that suit you first.
-    local paladins = classes.PALADIN or 0
-    if paladins > 0 then
-        local had = 0
-        for _, b in ipairs(Reminder.BUFFS) do
-            if b.blessing and have[b.key] then had = had + 1 end
-        end
-        local need = math.min(paladins, blessingCount) - had
-        local tank = UnitGroupRolesAssigned and BL.Plain(UnitGroupRolesAssigned("player")) == "TANK"
-        for _, key in ipairs(Reminder.BLESSING_ORDER[mine] or Reminder.BLESSING_ORDER.default) do
-            if need <= 0 then break end
-            if not have[key] and not (tank and key == "salvation") then
-                out[#out + 1] = byKey[key]
-                need = need - 1
+    return set
+end
+
+-- In-range members who want it and have it, against all of them, the first
+-- one lacking it and every one lacking it. A member who can't be read counts
+-- on neither side.
+local function coverage(fam)
+    local have, total, first, lacking = 0, 0, nil, {}
+    for _, u in ipairs(tokens()) do
+        if unitOk(u) and inRange(u) and benefits(u, fam) then
+            local has = unitHas(u, fam)
+            if has ~= nil then
+                total = total + 1
+                if has then
+                    have = have + 1
+                else
+                    first = first or u
+                    lacking[#lacking + 1] = u
+                end
             end
         end
+    end
+    return have, total, first, lacking
+end
+
+-- You can give it: your class and a rank known.
+local function iCast(fam, mine)
+    return not fam.blessing and fam.class == mine and (highest(fam.single) or highest(fam.group)) ~= nil
+end
+Reminder.ICast = iCast
+
+-- The click's cast: the group version on you while you know it and could
+-- cast it now (its reagent in the bags; mana aside), else the highest rank on
+-- the one lacking it (you, for a shout).
+local function pickCast(fam, first)
+    local g = highest(fam.group)
+    if g and C_Spell and type(C_Spell.IsSpellUsable) == "function" then
+        local ok, can, noMana = read(C_Spell.IsSpellUsable, g)
+        if ok and not DUI.IsSecret(can) and not DUI.IsSecret(noMana) and (can or noMana) then return g, "player" end
+    end
+    return highest(fam.single), (not fam.self and first) or "player"
+end
+
+-- Someone other than you wears it.
+local function worn(fam)
+    for _, u in ipairs(tokens()) do
+        if not isMe(u) and unitOk(u) and unitHas(u, fam) == true then return true end
+    end
+    return false
+end
+
+-- A buff switched on: the five with a switch each, Shadow Protection and the
+-- blessings behind their own.
+local function familyOn(r, fam)
+    if fam.blessing then return r.blessings ~= false end
+    if fam.key == "shadow" then return r.shadow ~= false end
+    local on = type(r.on) == "table" and r.on or EMPTY
+    return on[fam.key] ~= false
+end
+Reminder.FamilyOn = familyOn
+
+local function getEntry(fam)
+    return { key = fam.key, kind = "get", section = "raid", family = fam, short = fam.short,
+             icon = spellIcon(fam.names[1], fam.icon), tipSpell = fam.names[1] }
+end
+
+-- Raid buffs only ask whether a buff is there (no running low): a 2 minute
+-- shout would otherwise always read as running out.
+local function raidEntries(state, out, mine, grouped)
+    local r = section("raid")
+    local others, getOn = r.others ~= false, r.mine == true
+    local classes = grouped and groupClasses() or {}
+    state.giving = false
+    local gave = 0
+    for _, fam in ipairs(Data.FAMILIES) do
+        if not fam.blessing and familyOn(r, fam) then
+            local mineToGive = iCast(fam, mine)
+            if mineToGive then state.giving = true end
+            if mineToGive then
+                if famReadable(state, fam) and (not fam.seen or worn(fam)) then
+                    local missing, have, total, first, lacking
+                    if grouped and others then
+                        have, total, first, lacking = coverage(fam)
+                        missing = total > 0 and have < total
+                    else
+                        missing = unitHas("player", fam) == false
+                    end
+                    if missing then
+                        local spell, unit = pickCast(fam, first)
+                        if spell then
+                            gave = gave + 1
+                            out[#out + 1] = { key = fam.key, kind = "give", section = "raid", family = fam,
+                                              have = grouped and others and have or nil,
+                                              total = grouped and others and total or nil,
+                                              unit = unit, spell = spell, lacking = lacking, extra = gave > 1 or nil,
+                                              short = fam.short, icon = spellIcon(fam.names[1], fam.icon), tipSpell = spell }
+                        end
+                    end
+                end
+            elseif getOn and grouped and not fam.talent and (classes[fam.class] or 0) > 0
+                    and benefits("player", fam) and famReadable(state, fam) and (not fam.seen or worn(fam)) then
+                if unitHas("player", fam) == false then out[#out + 1] = getEntry(fam) end
+            end
+        end
+    end
+    -- Blessings: one per paladin here, the ones that suit you first.
+    local paladins = classes.PALADIN or 0
+    if not getOn or r.blessings == false or paladins == 0 then return end
+    local on, had, count = {}, 0, 0
+    for _, fam in ipairs(Data.FAMILIES) do
+        if fam.blessing then
+            count = count + 1
+            local has = nil
+            if famReadable(state, fam) then has = unitHas("player", fam) end
+            on[fam.key] = has
+            if has ~= false then had = had + 1 end
+        end
+    end
+    local need = math.min(paladins, count) - had
+    local tank = UnitGroupRolesAssigned and plain(UnitGroupRolesAssigned("player")) == "TANK"
+    for _, key in ipairs(Data.BLESSING_ORDER[mine] or Data.BLESSING_ORDER.default) do
+        if need <= 0 then break end
+        if on[key] == false and not (tank and key == "salvation") then
+            out[#out + 1] = getEntry(Data.byKey[key])
+            need = need - 1
+        end
+    end
+end
+
+-- Plugins' own missing buffs (API 1.17): an icon while none of the spells is
+-- on you and the plugin's when() says yes; a click casts the highest one you
+-- know (none known: shown, not clickable).
+local function pluginEntries(state, out)
+    local R = DUI.APIReport
+    local list = R and R.BuffReminders and R.BuffReminders()
+    for _, p in ipairs(list or {}) do
+        local wanted = true
+        if p.when then
+            local ok, yes = DUI.SafeReturn(p.when)
+            wanted = ok and yes == true
+        end
+        if wanted and (not state.secret or ranksReadable(p.spells)) then
+            local up, unknown = false, false
+            for _, id in ipairs(p.spells) do
+                local a = playerAura(id)
+                if a then up = true break end
+                if a == nil then unknown = true end
+            end
+            if not up and not unknown then
+                local spell = highest(p.spells)
+                local name = spell and spellName(spell)
+                out[#out + 1] = {
+                    key = p.key, kind = "plugin", section = "self", spell = spell, short = p.label,
+                    icon = p.icon or spellIcon(p.spells[1]), tipSpell = spell or p.spells[1],
+                    macro = name and ("/cast [nocombat] " .. name) or nil,
+                }
+            end
+        end
+    end
+end
+
+-- ---------------------------------------------------------------------
+-- Collect
+-- ---------------------------------------------------------------------
+
+-- One look's shared answers.
+local function newState(fighting)
+    local kind, diff = instance()
+    return { secret = Reminder.AurasSecret(), readable = {}, now = GetTime(), fighting = fighting,
+             kind = kind, bucket = bucketOf(kind, diff), pvp = kind == "pvp" or kind == "arena" }
+end
+Reminder.NewState = newState
+
+-- Everything missing now, in the row's order (raid buffs, your own buffs,
+-- consumables). Entries: { key, section = "raid"|"self"|"items", kind =
+-- "give"|"get"|"self"|"weapon"|"item"|"plugin"|"track", family, have, total,
+-- unit, spell, item, macro, expireAt, icon, short, count }. Also sets
+-- Reminder.nextLook (the next Show Below crossing), Reminder.giving (you give
+-- a raid buff, so the group is watched) and, in a fight, Reminder.unread (the
+-- raid buffs the client won't let be read: their icons hold as they were).
+--
+-- In a fight only raid buffs are read, as EllesmereUI does, and only the one
+-- you give whose button was bound before the pull: a secure button can't be
+-- given a new spell in a fight.
+function Reminder.Collect()
+    local out = {}
+    Reminder.nextLook, Reminder.giving, Reminder.unread = nil, false, {}
+    local c = cfg()
+    if not c or c.enabled ~= true then return out end
+    local away = Reminder.Away()
+    local fighting = Reminder.Fighting()
+    if away then
+        -- Resting in the sleeping bag: its timer is the one icon left.
+        local I = BL.ReminderItems
+        if away == "resting" and not fighting and I and I.SleepTimer then
+            local state = newState(false)
+            if Reminder.Shows(section("items").where, false, state) then I.SleepTimer(state, out) end
+            Reminder.nextLook = state.nextLook
+        end
+        return out
+    end
+    local state = newState(fighting)
+    if fighting then state.secret = true end
+    local mine = myClass()
+    local grouped = IsInGroup() == true
+    local raid = section("raid")
+    -- Shown only in a fight: read now anyway (in a fight most can't be), so the
+    -- pull shows what was missing just before it.
+    Reminder.waiting = nil
+    if raid.when == "fight" and not fighting and Reminder.Shows(raid.where, true, state, raid.when) then
+        local later = {}
+        raidEntries(state, later, mine, grouped)
+        Reminder.waiting = later
+    end
+    if Reminder.Shows(raid.where, fighting, state, raid.when) then
+        raidEntries(state, out, mine, grouped)
+        Reminder.giving = grouped and state.giving == true
+        for _, fam in ipairs(Data.FAMILIES) do
+            if state.readable[fam] == false then Reminder.unread[fam.key] = true end
+        end
+    end
+    if fighting then
+        local R = BL.ReminderRow
+        local bound = R and R.BoundKey and R.BoundKey()
+        for i = #out, 1, -1 do
+            local e = out[i]
+            if e.kind == "give" then
+                if (bound and e.key ~= bound) or (not bound and e.extra) then table.remove(out, i)
+                else e.extra = nil end
+            end
+        end
+        local S = BL.ReminderSelf
+        if S and S.Fight and Reminder.Shows(section("self").where, false, state) then S.Fight(state, out, mine) end
+    else
+        if Reminder.Shows(section("self").where, false, state) then
+            local S = BL.ReminderSelf
+            if S then S.Collect(state, out, mine) end
+            pluginEntries(state, out)
+        end
+        if Reminder.Shows(section("items").where, false, state) then
+            local I = BL.ReminderItems
+            if I then I.Collect(state, out, mine) end
+        end
+    end
+    Reminder.nextLook = state.nextLook
+    -- Middle-clicked away until the next loading screen.
+    for i = #out, 1, -1 do
+        if Reminder.hidden[out[i].key] then table.remove(out, i) end
     end
     return out
 end
 
 -- ---------------------------------------------------------------------
--- The banner
+-- Sounds: one per section, as a reminder newly appears
 -- ---------------------------------------------------------------------
 
-local watching = false -- UNIT_AURA is only watched while the banner shows (Check to Hide)
+local heard -- the keys of the last look; nil until the first look after login
+local heardSpare = {}   -- the other of the two tables heard takes turns with
 
-function Reminder.Build()
-    if Reminder.frame then return Reminder.frame end
-    local holder = CreateFrame("Frame", "DaylightUIBuffReminderHolder", UIParent)
-    holder:SetSize(Reminder.HOLDER_W, Reminder.HEIGHT)
-    holder:SetFrameStrata("MEDIUM")
-    Reminder.holder = holder
-    DUI.Movers.Register(holder, Reminder.MOVER, "Missing Buffs", Reminder.DEFAULT)
+function Reminder.ResetSounds() heard = nil end
 
-    local f = CreateFrame("Frame", "DaylightUIBuffReminder", holder)
-    f:SetPoint("CENTER", holder, "CENTER", 0, 0)
-    f:SetSize(Reminder.HOLDER_W, Reminder.HEIGHT)
-    f:EnableMouse(false) -- never blocks a click
-    f:Hide()
-    Style.Shell(f, {})
-    f.label = Style.Text(f, Style.SIZE.small, "LEFT")
-    f.label:SetPoint("LEFT", f, "LEFT", Reminder.PAD, 0)
-    f.label:SetText(L["Missing"])
-    f.entries = {}
-    -- A small close button at the right end. Only it takes clicks, so the
-    -- banner stays out of the way but can still be dismissed.
-    local close = DUI.Widgets.Close(f, function() Reminder.Hide() end, Reminder.CLOSE, 9)
-    close:SetPoint("RIGHT", f, "RIGHT", -6, 0)
-    f.close = close
-    Reminder.frame = f
-    return f
-end
-
-local function entry(f, i)
-    local e = f.entries[i]
-    if e then return e end
-    e = {}
-    e.edge = f:CreateTexture(nil, "ARTWORK", nil, 1)
-    e.edge:SetSize(Reminder.ICON + 2, Reminder.ICON + 2)
-    local c = Style.BORDER
-    e.edge:SetColorTexture(c[1], c[2], c[3], 1)
-    e.icon = f:CreateTexture(nil, "ARTWORK", nil, 2)
-    e.icon:SetSize(Reminder.ICON, Reminder.ICON)
-    e.icon:SetPoint("CENTER", e.edge, "CENTER", 0, 0)
-    Style.CropIcon(e.icon)
-    e.name = Style.Text(f, Style.SIZE.body, "LEFT")
-    e.name:SetPoint("LEFT", e.edge, "RIGHT", 5, 0)
-    f.entries[i] = e
-    return e
-end
-
-local function iconOf(b)
-    if C_Spell and C_Spell.GetSpellTexture then
-        local ok, tex = pcall(C_Spell.GetSpellTexture, b.ids[1])
-        tex = ok and BL.Plain(tex) or nil
-        if tex then return tex end
+local function sounds(list)
+    local now = heardSpare
+    wipe(now)
+    for _, e in ipairs(list) do
+        if e.kind ~= "track" then
+            now[e.key] = true
+            if heard and not heard[e.key] then
+                local key = section(e.section or "self").sound
+                if type(key) == "string" and key ~= "none" and DUI.Sound and DUI.Sound.Alert then
+                    DUI.Sound.Alert(key)
+                end
+            end
+        end
     end
-    return b.icon
+    heardSpare = heard or {}
+    heard = now
 end
 
--- Lays the banner out for a list of families; its width follows the text.
-function Reminder.Fill(list)
-    local f = Reminder.Build()
-    Style.PaintAccentText(f.label, L["Missing"])
-    local x = Reminder.PAD + f.label:GetStringWidth() + Reminder.GAP
-    local n = Reminder.NAME_COLOR
-    for i, fam in ipairs(list) do
-        local e = entry(f, i)
-        e.icon:SetTexture(iconOf(fam))
-        e.name:SetText(fam.short)
-        e.name:SetTextColor(n[1], n[2], n[3])
-        e.edge:ClearAllPoints()
-        e.edge:SetPoint("LEFT", f, "LEFT", x, 0)
-        e.edge:Show(); e.icon:Show(); e.name:Show()
-        x = x + Reminder.ICON + 2 + 5 + e.name:GetStringWidth() + Reminder.GAP
-    end
-    for i = #list + 1, #f.entries do
-        local e = f.entries[i]
-        e.edge:Hide(); e.icon:Hide(); e.name:Hide()
-    end
-    f:SetWidth(math.floor(x - Reminder.GAP + Reminder.PAD + Reminder.CLOSE + 0.5))
-    f.shown = list
+-- ---------------------------------------------------------------------
+-- Refreshing
+-- ---------------------------------------------------------------------
+
+local Row -- BL.ReminderRow, read when first needed (it loads first)
+local function row() Row = Row or BL.ReminderRow return Row end
+
+-- Every aura change looks again, mostly with the same next crossing, so the timer
+-- is only set again when that moved.
+local lookTimer, lookAt
+local function lookNow()
+    lookTimer, lookAt = nil, nil
+    Reminder.RefreshSoon()
+end
+local function armLook()
+    local at = Reminder.nextLook
+    if lookTimer and at == lookAt then return end
+    if lookTimer then lookTimer:Cancel(); lookTimer, lookAt = nil, nil end
+    if not at then return end
+    local wait = math.max(0.1, at - GetTime())
+    lookTimer, lookAt = C_Timer.NewTimer(wait, lookNow), at
 end
 
--- token: a newer show or hide cancels the older timer.
-local token = 0
-
-function Reminder.Hide(instant)
-    local f = Reminder.frame
-    token = token + 1
-    Reminder.sample = nil
-    watching = false
-    if not f or not f:IsShown() then return end
-    if instant or f.leaving then
-        Motion.Tween("buffs.reminder", 0, 0, 0)
-        f.leaving = nil
-        f:Hide()
+local haveScratch = {}
+function Reminder.Refresh()
+    local R = row()
+    if not R or Reminder.sample then return end
+    if not Reminder.Enabled() then
+        R.Set({})
+        Reminder.Watch()
         return
     end
-    f.leaving = true
-    Motion.Tween("buffs.reminder", 1, 0, Motion.SLOW, function(a) f:SetAlpha(a) end, function()
-        if f.leaving then f.leaving = nil; f:Hide(); f:SetAlpha(1) end
-    end)
+    local waiting = Reminder.waiting
+    local list = Reminder.Collect()
+    -- In a fight a raid buff the client won't let be read keeps its icon.
+    if not Reminder.Fighting() then wipe(Reminder.castInFight) end
+    if Reminder.Fighting() then
+        local have = haveScratch
+        wipe(have)
+        for _, e in ipairs(list) do have[e.key] = true end
+        -- Only in a fight: what was missing just before the pull.
+        for _, e in ipairs(waiting or EMPTY) do
+            if not e.extra and Reminder.unread[e.key] and not have[e.key] then
+                list[#list + 1] = e
+                have[e.key] = true
+            end
+        end
+        Reminder.waiting = waiting
+        for _, t in ipairs(R.active) do
+            local e = t.entry
+            if e and not t.leaving and (e.kind == "give" or e.kind == "get") and not e.extra
+                and Reminder.unread[e.key] and not have[e.key] then
+                list[#list + 1] = e
+            end
+        end
+    end
+    -- Given in this fight by your own cast (Reminder.castInFight): not held.
+    if next(Reminder.castInFight) then
+        for i = #list, 1, -1 do
+            local e = list[i]
+            if (e.kind == "give" or e.kind == "get") and Reminder.castInFight[e.key] then table.remove(list, i) end
+        end
+    end
+    sounds(list)
+    R.Set(list)
+    armLook()
+    Reminder.Watch()
 end
 
--- seconds: how long before it fades (nil = until hidden, for the test mode sample).
-function Reminder.Show(list, seconds)
-    local f = Reminder.Build()
-    local was = f:IsShown() and not f.leaving
-    Motion.Tween("buffs.reminder", 1, 1, 0) -- cancels a fade out
-    f.leaving = nil
-    Reminder.Fill(list)
-    f:SetAlpha(1)
-    f:Show()
-    if not was then Motion.Appear(f, 6) end
-    token = token + 1
-    local mine = token
-    if seconds then
-        C_Timer.After(seconds, function() if token == mine then Reminder.Hide() end end)
+-- Once next frame, however many came in: a raid's roster and a pre-pull
+-- rebuff come in bursts, and each look reads every member.
+Reminder.RefreshSoon = DUI.Soon(function() DUI.SafeCall(Reminder.Refresh) end)
+
+-- The sample: test mode (until it ends) or the options' preview.
+function Reminder.ShowSample(on)
+    local R = row()
+    if not R then return end
+    if on == false then
+        Reminder.sample = nil
+        R.Set({})
+        Reminder.RefreshSoon()
+        return
+    end
+    Reminder.sample = true
+    R.Set(Data.SAMPLE, true)
+end
+
+-- ---------------------------------------------------------------------
+-- Events: only while the row is switched on
+-- ---------------------------------------------------------------------
+
+local events = CreateFrame("Frame")
+Reminder.events = events
+-- The group's auras, two units a frame, only while you give a raid buff in a group.
+local watchers = {}
+Reminder.watchers = watchers
+
+local ALWAYS = { "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+    "ENCOUNTER_START", "ENCOUNTER_END", "PLAYER_UPDATE_RESTING", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST",
+    "PLAYER_MOUNT_DISPLAY_CHANGED", "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED", "SPELLS_CHANGED",
+    "ADDON_RESTRICTION_STATE_CHANGED", "PLAYER_LEVEL_UP", "ZONE_CHANGED_NEW_AREA" }
+local PLAYER_UNIT = { "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE", "UNIT_SPELLCAST_SUCCEEDED" }
+
+local registered = false
+local function registerAll(on)
+    if on == registered then return end
+    registered = on
+    if not on then
+        events:UnregisterAllEvents()
+        events.wants = nil
+        return
+    end
+    for _, e in ipairs(ALWAYS) do events:RegisterEvent(e) end
+    for _, e in ipairs(PLAYER_UNIT) do events:RegisterUnitEvent(e, "player") end
+end
+
+-- An event only while a reminder that needs it can show.
+local function want(event, on, unit)
+    events.wants = events.wants or {}
+    on = on and true or false
+    if (events.wants[event] == true) == on then return end
+    events.wants[event] = on or nil
+    if not on then events:UnregisterEvent(event)
+    elseif unit then events:RegisterUnitEvent(event, unit)
+    else events:RegisterEvent(event) end
+end
+Reminder.Want = want
+
+local function watchGroup(units)
+    local n = 0
+    for i = 1, #units, 2 do
+        n = n + 1
+        local f = watchers[n]
+        if not f then
+            f = CreateFrame("Frame")
+            f:SetScript("OnEvent", function() Reminder.RefreshSoon() end)
+            watchers[n] = f
+        end
+        local a, b = units[i], units[i + 1]
+        if f.a ~= a or f.b ~= b then
+            f:UnregisterAllEvents()
+            if b then f:RegisterUnitEvent("UNIT_AURA", a, b) else f:RegisterUnitEvent("UNIT_AURA", a) end
+            f.a, f.b = a, b
+        end
+    end
+    for i = n + 1, #watchers do
+        local f = watchers[i]
+        if f.a then f:UnregisterAllEvents(); f.a, f.b = nil, nil end
     end
 end
 
-local function seconds()
-    local c = cfg()
-    local s = c and tonumber(c.seconds)
-    return s and s > 0 and s or 10
+-- Registers what the row needs now, and nothing when it's off.
+local watchUnits = {}
+function Reminder.Watch()
+    local on = Reminder.Enabled()
+    registerAll(on)
+    if on then
+        local S, I = BL.ReminderSelf, BL.ReminderItems
+        local bags = (S and S.WantsBags and S.WantsBags()) or (I and I.WantsBags and I.WantsBags())
+        want("BAG_UPDATE_DELAYED", bags)
+        local weapons = S and S.WantsWeapons and S.WantsWeapons()
+        want("WEAPON_ENCHANT_CHANGED", weapons)
+        want("UNIT_INVENTORY_CHANGED", weapons, "player")
+        if S and S.Watch then S.Watch(want) end
+        if I and I.Watch then I.Watch(want) end
+    end
+    local units = watchUnits
+    wipe(units)
+    if on and Reminder.giving and IsInGroup() then
+        if IsInRaid() then
+            for i = 1, 40 do
+                local u = "raid" .. i
+                if UnitExists(u) and not UnitIsUnit(u, "player") then units[#units + 1] = u end
+            end
+        else
+            for i = 1, 4 do
+                local u = "party" .. i
+                if UnitExists(u) then units[#units + 1] = u end
+            end
+        end
+    end
+    watchGroup(units)
 end
 
--- A ready check or a new instance: check and show what's missing.
-function Reminder.Check()
-    if not Reminder.Enabled() or Reminder.sample then return end
-    if InCombatLockdown() then return end
-    local list = Reminder.Missing()
-    if not list or #list == 0 then return end
-    Reminder.Show(list, seconds())
-    watching = true
+-- Counted by the tests: the events the row holds now.
+function Reminder.Registered()
+    local n = 0
+    for _ in pairs(events.__events or {}) do n = n + 1 end
+    for _, f in ipairs(watchers) do if f.a then n = n + 1 end end
+    return n
 end
 
--- While shown, a buff landing removes its name, and the last one fades it out.
-function Reminder.Recheck()
-    local f = Reminder.frame
-    if not f or not f:IsShown() or f.leaving or Reminder.sample then return end
-    local list = Reminder.Missing()
-    if not list then return end -- can't tell right now, leave it to its timer
-    if #list == 0 then Reminder.Hide() return end
-    Reminder.Fill(list)
+-- Raid buffs you gave by your own cast in this fight ([key] = true). Most read
+-- secret in a fight, so a held icon would stay until the fight ends; your own
+-- cast events stay plain, so the cast itself says it's up.
+Reminder.castInFight = {}
+local castFamily
+function Reminder.OnCast(spellID)
+    if not Reminder.Fighting() or DUI.IsSecret(spellID) or type(spellID) ~= "number" then return end
+    if not castFamily then
+        castFamily = {}
+        for _, fam in ipairs(Data.FAMILIES) do
+            for _, id in ipairs(fam.single or EMPTY) do castFamily[id] = fam.key end
+            for _, id in ipairs(fam.group or EMPTY) do castFamily[id] = fam.key end
+        end
+    end
+    local key = castFamily[spellID]
+    if key and not Reminder.castInFight[key] then
+        Reminder.castInFight[key] = true
+        Reminder.RefreshSoon()
+    end
 end
 
--- Once next frame, however many came in. A raid's roster and a pre-pull rebuff
--- come in bursts, and each check reads every aura and member.
-Reminder.RecheckSoon = DUI.Soon(function() DUI.SafeCall(Reminder.Recheck) end)
-
--- The sample: test mode (until it ends) or the options button (a few seconds).
-function Reminder.ShowSample(timed)
-    local list = {}
-    for _, key in ipairs(Reminder.SAMPLE) do list[#list + 1] = byKey[key] end
-    Reminder.Show(list, timed and seconds() or nil)
-    Reminder.sample = true
-    watching = false
+local function startFight()
+    local R = row()
+    if R and not Reminder.sample then R.Fight(true) end
 end
+
+local function endFight()
+    Reminder.encounter = nil
+    local R = row()
+    if R then R.Fight(false) end
+    Reminder.RefreshSoon()
+end
+
+-- Other parts hear of events they asked for (Reminder.Want) through this.
+Reminder.handlers = {}
+
+events:SetScript("OnEvent", function(_, event, ...)
+    if event == "PLAYER_REGEN_DISABLED" then
+        -- Looked at once more right now: this comes just before the lockdown,
+        -- while most raid buffs still read plain and a button can still be
+        -- bound, so a buff shown only in a fight can show (and be clicked).
+        wipe(Reminder.castInFight)
+        Reminder.pulling = true
+        DUI.SafeCall(Reminder.Refresh)
+        Reminder.pulling = nil
+        startFight()
+    elseif event == "ENCOUNTER_START" then
+        Reminder.encounter = true
+        startFight()
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+        Reminder.OnCast(select(3, ...))
+        return
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        endFight()
+    elseif event == "ENCOUNTER_END" then
+        Reminder.encounter = nil
+        if not InCombatLockdown() then endFight() end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        -- A loading screen: middle-clicked tiles come back, and the group and
+        -- auras settle before looking.
+        wipe(Reminder.hidden)
+        Reminder.encounter = nil
+        for _, fn in pairs(Reminder.handlers) do DUI.SafeCall(fn, event, ...) end
+        Reminder.RefreshSoon()
+        C_Timer.After(Reminder.SETTLE, Reminder.RefreshSoon)
+        return
+    end
+    for _, fn in pairs(Reminder.handlers) do DUI.SafeCall(fn, event, ...) end
+    Reminder.RefreshSoon()
+end)
+
+DUI.On("BuffRemindersChanged", function() Reminder.RefreshSoon() end)
+
+BL.OnPlayer("UNIT_AURA", function()
+    if registered then Reminder.RefreshSoon() end
+end)
 
 -- Test mode ---------------------------------------------------------------
 
 local function syncTest()
-    if not Reminder.frame then return end
-    if DUI.testMode and DUI.TestPartShown("buffreminder") then
-        Reminder.ShowSample(false)
+    if not row() or not row().holder then return end
+    if DUI.testMode and DUI.TestPartShown("buffreminder") and Reminder.Enabled() then
+        Reminder.ShowSample(true)
     elseif Reminder.sample then
-        Reminder.Hide(true)
+        Reminder.ShowSample(false)
     end
 end
 DUI.On("TestModeChanged", syncTest)
 DUI.On("TestPartChanged", function(key) if key == "buffreminder" then syncTest() end end)
 DUI.RegisterTestPart("buffreminder", "Buff reminder", 85, function()
-    return Reminder.frame ~= nil and Reminder.Enabled()
+    return row() ~= nil and row().holder ~= nil and Reminder.Enabled()
 end)
 
--- A new font or accent: re-layout the shown text.
-DUI.On("StyleChanged", function()
-    local f = Reminder.frame
-    if f and f:IsShown() and f.shown then Reminder.Fill(f.shown) end
+BL.On("DB_READY", function()
+    local R = row()
+    if R then R.Build() end
+    Reminder.sample = nil
+    Reminder.ResetSounds()
+    Reminder.Watch()
+    Reminder.RefreshSoon()
 end)
-
-BL.On("DB_READY", function() Reminder.Build() end)
 BL.On("SETTINGS_CHANGED", function(key)
-    if key == "reminder.enabled" and not Reminder.Enabled() then Reminder.Hide(true) end
-end)
-
--- Events -----------------------------------------------------------------
-
--- The core's events, plus your own auras through the buffs' player frame
--- (BL.OnPlayer), only watched while the banner shows.
-DUI.RegisterEvent("READY_CHECK", function()
-    if Reminder.frame then Reminder.Check() end
-end)
-DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, _, reloading)
-    -- A loading screen into a dungeon or raid (not a /reload): check once the
-    -- group and auras have settled.
-    if not Reminder.frame or BL.Plain(reloading) == true then return end
-    C_Timer.After(Reminder.SETTLE, function()
-        local inside, kind = false, nil
-        if IsInInstance then inside, kind = IsInInstance() end
-        if BL.Plain(inside) and (kind == "party" or kind == "raid") then DUI.SafeCall(Reminder.Check) end
-    end)
-end)
-DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
-    if Reminder.frame and not Reminder.sample then Reminder.Hide() end
-end)
-DUI.RegisterEvent("GROUP_ROSTER_UPDATE", function()
-    if Reminder.frame then Reminder.RecheckSoon() end
-end)
-BL.OnPlayer("UNIT_AURA", function()
-    if watching and Reminder.frame and Reminder.frame:IsShown() then Reminder.RecheckSoon() end
+    if type(key) ~= "string" or not key:find("^reminder%.") then return end
+    local R = row()
+    if R and R.Relayout then R.Relayout() end
+    Reminder.Watch()
+    if Reminder.sample then
+        if not Reminder.Enabled() then Reminder.ShowSample(false) else R.Set(Data.SAMPLE, true) end
+        return
+    end
+    Reminder.RefreshSoon()
 end)

@@ -12,15 +12,16 @@ DaylightUI:RegisterModule("Chat", {
     defaults = ns.DEFAULTS,
     options = ns.OPTIONS,
     OnEnable = function(mod)
-        DaylightUI.WarnIfLoaded("EllesmereUIChat", "EllesmereUI Chat", DaylightUI.L["chat"])
         ns.Talk.Load()
         ns.Talk.Listen()
         ns.Chat.Build(mod)
         ns.History.Restore(mod.db)
         ns.Bubbles.Build(mod)
     end,
-    OnSettingChanged = function(mod)
-        ns.Chat.Refresh(mod)
+    OnSettingChanged = function(mod, path)
+        -- The bubbles live apart from the chat. Re-fonting every chat window reflows
+        -- its whole history, and on each step of the bubble size slider that made the drag hitch.
+        if not (type(path) == "string" and path:find("^bubble")) then ns.Chat.Refresh(mod) end
         ns.Bubbles.Refresh()
     end,
     OnStyleChanged = function() ns.Bubbles.Refresh() end,

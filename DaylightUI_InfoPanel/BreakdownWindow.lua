@@ -324,6 +324,21 @@ local function fillPage(id)
     w:SetShown(not list or #list == 0)
 end
 
+-- The mouse on a spell: the game's own tooltip for it, as the game's meter
+-- shows. A spell id read in a fight is secret, and the tooltip's setter
+-- isn't known to take one, so only a plain id is shown.
+local function spellTip(b, d)
+    local tip, id = GameTooltip, d and d.id
+    if not tip or type(id) ~= "number" or isSecret(id) or type(tip.SetSpellByID) ~= "function" then return end
+    tip:SetOwner(b, "ANCHOR_RIGHT")
+    tip:SetSpellByID(id)
+    tip:Show()
+end
+local function spellTipOff(b)
+    local tip = GameTooltip
+    if tip and tip:IsOwned(b) then tip:Hide() end
+end
+
 local function buildPage(id, cols, make, fill)
     return function(page)
         local holder = CreateFrame("Frame", nil, page)
@@ -333,6 +348,7 @@ local function buildPage(id, cols, make, fill)
         local t = DUI.Win.Parts.Table(holder, {
             head = cols, rowHeight = { line = BW.ROW }, bottom = BW.BOTTOM,
             make = { line = make }, fill = { line = fill },
+            onEnter = id ~= "targets" and spellTip or nil, onLeave = id ~= "targets" and spellTipOff or nil,
             onSort = function(col, desc)
                 BW.sort[id] = { id = col, desc = desc }
                 fillPage(id)

@@ -123,6 +123,28 @@ T.test("buffs and debuffs: off and unmade until asked, then on the display", fun
     T.eq(rel, PR.frame)
 end)
 
+T.test("the display's buffs can show only the ones you cast", function()
+    local DUI, ns, PR = login()
+    local row
+    for _, g in ipairs(DUI.Options.GetPage("UnitFrames.personal").groups) do
+        for _, it in ipairs(g.items or {}) do
+            if it.key == "personal.auras.buffFilter" then row = it end
+        end
+    end
+    T.truthy(row, "a Buff filter row on the page")
+    T.truthy(row.values.mine); T.isnil(row.values.purge)
+    DUI:Set("UnitFrames", "personal.auras.buffs", true)
+    stub.RunTimers()
+    local b = PR.auras.buffs
+    T.truthy(b.__groups.buffs.max > 0, "every buff by default")
+    DUI:Set("UnitFrames", "personal.auras.buffFilter", "mine")
+    stub.RunTimers()
+    T.eq(b.__groups.mine.filter, "HELPFUL|PLAYER")
+    T.eq(b.__groups.buffs.max, 0)
+    T.truthy(b.__groups.mine.max > 0)
+    T.eq(ns.playerAuras == nil or ns.playerAuras.buffs.__groups.mine == nil, true, "the player frame's rows are untouched")
+end)
+
 T.test("a row under the bars clears the combo row and what's docked", function()
     local DUI, _, PR = login("ROGUE", "ENERGY")
     DUI:Set("UnitFrames", "personal.auras.buffs", true)
@@ -132,33 +154,230 @@ T.test("a row under the bars clears the combo row and what's docked", function()
     T.truthy(bare > 0, "past the combo row")
     DUI:Set("UnitFrames", "personal.castbar", true)
     stub.RunTimers()
-    T.truthy(PR.auras.buffDrop > bare, "and past the cast bar")
+    T.eq(PR.auras.buffDrop, bare, "a docked cast bar stays where it was put, so the row doesn't move")
 end)
 
-T.test("the cast bar and swing bars stand under it, then go back", function()
-    local DUI, ns, PR = login()
-    local h, cast, swing = PR.frame, ns.playerCastbar, ns.swing
-    T.truthy(swing, "the fake game's warrior has swing bars")
+-- Docked bars on their own follow the display: each keeps its own look and
+-- spot and moves by however far the display has moved since (Personal.Dock).
+local function moveCamera(PR, zoom)
+    stub.cameraZoom = zoom
+    PR.Wake()
+    frames(PR, 400)
+end
+
+local function shiftOf(f, x0, y0, PR, px0, py0)
+    local _, _, _, x, y = f:GetPoint(1)
+    local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    T.truthy(math.abs(PR.y - py0) > 5, "the display moved")
+    T.near(x - x0, (PR.x - px0) / r, 0.01, "moved across with the display")
+    T.near(y - y0, (PR.y - py0) / r, 0.01, "moved up or down with the display")
+end
+
+local function detachedSwing(DUI)
     DUI:Set("UnitFrames", "swing.enabled", true)
+    DUI:Set("UnitFrames", "swing.attach", false)
+    stub.RunTimers()
+end
+
+T.test("docked bars keep their own look and spot: switching it on moves nothing", function()
+    local DUI, ns = login()
+    local Style, sw, cb = DUI.Style, ns.swing, ns.playerCastbar
+    detachedSwing(DUI)
+    local w = sw:GetWidth()
+    local p, rel, rp, x, y = sw:GetPoint(1)
+    local sides = {}
+    for i, row in ipairs(sw.rows) do sides[i] = Style.GetSlant(row).side end
+    local cw, cside = cb:GetWidth(), Style.GetSlant(cb).side
+    local at = ns.CastBar.At("player", ns.module.db.playerCastbar)
     DUI:Set("UnitFrames", "personal.swing", true)
     DUI:Set("UnitFrames", "personal.castbar", true)
     stub.RunTimers()
-    T.eq(ns.CastBar.At("player", ns.module.db.playerCastbar), "personal")
-    local p, rel, rp, _, y = cast:GetPoint(1)
-    T.eq(p, "TOP"); T.eq(rel, h); T.eq(rp, "TOP")
-    local _, srel, _, _, sy = swing:GetPoint(1)
-    T.eq(srel, h)
-    T.truthy(sy > y, "swing bars first, so a cast never moves them")
-    T.near(cast:GetWidth(), h:GetWidth(), 1, "as wide as the display")
-    T.near(swing:GetWidth(), h:GetWidth(), 1)
-    T.truthy(DUI.Movers.Get("unitframes.swing").suspended, "no second handle")
-    T.truthy(DUI.Movers.Get("unitframes.playerCastbar").suspended)
-    DUI:Set("UnitFrames", "personal.swing", false)
-    DUI:Set("UnitFrames", "personal.castbar", false)
+    T.truthy(sw.together, "still detached as a group")
+    T.eq(sw:GetWidth(), w, "its own width")
+    local p2, rel2, rp2, x2, y2 = sw:GetPoint(1)
+    T.eq(p2, p); T.eq(rel2, rel); T.eq(rp2, rp)
+    T.near(x2, x, 0.01); T.near(y2, y, 0.01, "no jump when switched on")
+    for i, row in ipairs(sw.rows) do T.eq(Style.GetSlant(row).side, sides[i], "its own ends") end
+    T.eq(ns.CastBar.At("player", ns.module.db.playerCastbar), at, "the cast bar keeps its position setting")
+    T.eq(cb:GetWidth(), cw, "and its width"); T.eq(Style.GetSlant(cb).side, cside, "and its ends")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("docked bars ride along as the camera moves the display, in a fight too", function()
+    local DUI, ns, PR = login()
+    local sw = ns.swing
+    detachedSwing(DUI)
+    DUI:Set("UnitFrames", "personal.swing", true)
     stub.RunTimers()
-    T.eq(ns.CastBar.At("player", ns.module.db.playerCastbar), "below", "back under the player frame")
-    local _, back = cast:GetPoint(1)
-    T.truthy(back ~= h)
+    local _, _, _, x0, y0 = sw:GetPoint(1)
+    local px0, py0 = PR.x, PR.y
+    stub.EnterCombat()
+    moveCamera(PR, 6)
+    shiftOf(sw, x0, y0, PR, px0, py0)
+    stub.LeaveCombat()
+    stub.RunTimers()
+    shiftOf(sw, x0, y0, PR, px0, py0)
+    -- A redraw of its own (any setting) keeps it with the display.
+    DUI:Set("UnitFrames", "swing.height", 18)
+    stub.RunTimers()
+    shiftOf(sw, x0, y0, PR, px0, py0)
+    -- Undocked it goes back to its own spot.
+    DUI:Set("UnitFrames", "personal.swing", false)
+    stub.RunTimers()
+    local _, _, _, x1, y1 = sw:GetPoint(1)
+    T.near(x1, x0, 0.01); T.near(y1, y0, 0.01, "back on its own spot")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("docked bars: unlocked, the display rests where they were placed; locked, it follows again", function()
+    local DUI, ns, PR = login()
+    local sw = ns.swing
+    detachedSwing(DUI)
+    DUI:Set("UnitFrames", "personal.swing", true)
+    stub.RunTimers()
+    local _, _, _, x0, y0 = sw:GetPoint(1)
+    local px0, py0 = PR.x, PR.y
+    moveCamera(PR, 6)
+    T.truthy(DUI.Movers.Unlock())
+    stub.RunTimers()
+    frames(PR, 400)
+    T.near(PR.x, px0, 0.01); T.near(PR.y, py0, 0.01, "the display holds at the bars' resting spot")
+    local _, _, _, x1, y1 = sw:GetPoint(1)
+    T.near(x1, x0, 0.01); T.near(y1, y0, 0.01, "the bars stand on their own spots, where their handles are")
+    DUI.Movers.Lock()
+    stub.RunTimers()
+    frames(PR, 400)
+    shiftOf(sw, x0, y0, PR, px0, py0)
+end)
+
+-- Every point a frame has now, to see later that nothing moved it.
+local function pointsOf(f)
+    local out = {}
+    for i = 1, f:GetNumPoints() do out[i] = { f:GetPoint(i) } end
+    return out
+end
+
+local function samePoints(f, was, what)
+    T.eq(f:GetNumPoints(), #was, what .. ": as many points")
+    for i, p in ipairs(was) do
+        local p2, rel2, rp2, x2, y2 = f:GetPoint(i)
+        T.eq(p2, p[1], what); T.eq(rel2, p[2], what .. ": same frame"); T.eq(rp2, p[3], what)
+        T.near(x2, p[4], 0.01, what .. ": not moved across")
+        T.near(y2, p[5], 0.01, what .. ": not moved up or down")
+    end
+end
+
+-- Docking was only ever meant for bars on their own. Under the frame, above it
+-- or between the frames, a bar belongs to the player frame and never follows
+-- the camera, whatever either switch says (2.4.4 carried them all).
+for _, at in ipairs({ "below", "above", "middle" }) do
+    T.test("a cast bar " .. at .. " the player frame never follows the display, docked or not, swing timers docked too", function()
+        local DUI, ns, PR = login()
+        local cb, sw = ns.playerCastbar, ns.swing
+        DUI:Set("UnitFrames", "swing.enabled", true)
+        DUI:Set("UnitFrames", "playerCastbar.at", at)
+        stub.RunTimers()
+        if at == "below" then
+            T.truthy(cb.column, "hung under the player frame")
+            T.truthy(sw.attached, "the swing bars hang under it")
+        elseif at == "middle" then
+            T.truthy(sw.fan, "the swing bars fan under it")
+        end
+        local cast, swing = pointsOf(cb), pointsOf(sw)
+        local clip = cb.clip and pointsOf(cb.clip)
+        DUI:Set("UnitFrames", "personal.castbar", true)
+        DUI:Set("UnitFrames", "personal.swing", true)
+        stub.RunTimers()
+        T.falsy(PR.Follows(), "nothing follows the display")
+        for _, zoom in ipairs({ 6, 1 }) do
+            local py0 = PR.y
+            moveCamera(PR, zoom)
+            T.truthy(math.abs(PR.y - py0) > 5, "the display moved")
+            samePoints(cb, cast, at .. ", zoom " .. zoom .. ": the cast bar")
+            samePoints(sw, swing, at .. ", zoom " .. zoom .. ": the swing bars")
+            if clip then samePoints(cb.clip, clip, at .. ", zoom " .. zoom .. ": the cast bar's clip") end
+        end
+        -- Unlocked, the display keeps following the camera: no bar of its own to show.
+        moveCamera(PR, 6)
+        local py = PR.y
+        T.truthy(DUI.Movers.Unlock())
+        stub.RunTimers()
+        frames(PR, 400)
+        T.near(PR.y, py, 0.01, "unlock doesn't pull the display to a resting spot")
+        DUI.Movers.Lock()
+        stub.RunTimers()
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
+T.test("a cast bar on its own follows the display; the swing bars left hung under the frame don't", function()
+    local DUI, ns, PR = login()
+    local cb, sw = ns.playerCastbar, ns.swing
+    DUI:Set("UnitFrames", "swing.enabled", true)
+    DUI:Set("UnitFrames", "playerCastbar.at", "free")
+    stub.RunTimers()
+    T.truthy(sw.attached, "the swing bars still hang under the player frame")
+    local _, _, _, cx0, cy0 = cb:GetPoint(1)
+    local swing = pointsOf(sw)
+    DUI:Set("UnitFrames", "personal.castbar", true)
+    DUI:Set("UnitFrames", "personal.swing", true)
+    stub.RunTimers()
+    T.truthy(PR.Follows("castbar")); T.falsy(PR.Follows("swing"))
+    local px0, py0 = PR.x, PR.y
+    moveCamera(PR, 6)
+    shiftOf(cb, cx0, cy0, PR, px0, py0)
+    samePoints(sw, swing, "the hung swing bars")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("the follow switches gray out, with the reason, while the bar isn't on its own", function()
+    local DUI = login()
+    local rows = {}
+    for _, g in ipairs(DUI.Options.GetPage("UnitFrames.personal").groups) do
+        for _, it in ipairs(g.items or {}) do
+            if it.key == "personal.castbar" or it.key == "personal.swing" then rows[it.key] = it end
+        end
+    end
+    local cast, swing = rows["personal.castbar"], rows["personal.swing"]
+    T.truthy(cast and swing, "both rows on the page")
+    local function get(k) return DUI:Get("UnitFrames", k) end
+    T.truthy(cast.disabled(get), "under the frame by default: grayed out")
+    T.truthy(string.find(cast.desc, "On its own", 1, true), "its desc says how to get it back")
+    DUI:Set("UnitFrames", "playerCastbar.at", "free")
+    T.falsy(cast.disabled(get), "on its own: free to switch")
+    T.truthy(swing.disabled(get), "hung swing timers: grayed out")
+    T.truthy(string.find(swing.desc, "Detach as group", 1, true))
+    DUI:Set("UnitFrames", "swing.attach", false)
+    T.falsy(swing.disabled(get), "detached as a group")
+    DUI:Set("UnitFrames", "swing.attach", true)
+    DUI:Set("UnitFrames", "swing.bars.off.detach", true)
+    T.falsy(swing.disabled(get), "one bar detached on its own")
+end)
+
+-- A player's report: with the camera close the docked cast bar's fill was gone,
+-- only a sliver of its border left.
+T.test("docked bars: the hung cast bar keeps its whole fill however far the display moves", function()
+    local DUI, ns, PR = login()
+    local cb = ns.playerCastbar
+    DUI:Set("UnitFrames", "personal.castbar", true)
+    stub.RunTimers()
+    T.truthy(cb.column, "hung under the player frame")
+    local l0, r0 = cb.trim.left, cb.trim.right
+    local w0 = cb:GetWidth()
+    for _, zoom in ipairs({ 1, 6, 28 }) do
+        moveCamera(PR, zoom)
+        T.near(cb.trim.left, l0, 0.01, "zoom " .. zoom .. ": the fill starts where it did")
+        T.near(cb.trim.right, r0, 0.01, "zoom " .. zoom .. ": and stops where it did")
+        T.truthy(w0 - cb.trim.left - cb.trim.right > w0 / 2, "most of the bar still fills")
+    end
+    -- The same player hid the display at 0% opacity to keep only the docked bars.
+    DUI:Set("UnitFrames", "personal.fade.opacity", 0)
+    stub.RunTimers()
+    for _ = 1, 20 do stub.Advance(0.1); DUI.Fade.Step(); DUI.Fade.Animate(0.1) end
+    T.truthy(PR.frame:GetEffectiveAlpha() < 0.01, "the display itself is hidden")
+    T.truthy(cb:GetEffectiveAlpha() > 0.99, "the docked cast bar isn't")
+    T.near(cb.trim.right, r0, 0.01, "and keeps its whole fill")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("test mode wakes the display, with its rows", function()
@@ -270,6 +489,26 @@ T.test("a mount or a bigger race drops it further, a form shrinks it", function(
     stub.formID = nil
 end)
 
+-- Attacking from a mount knocks you off it with no mount event, and the game's
+-- mounted state can lag the aura change by a moment. The display must still
+-- come back up under you.
+T.test("knocked off a mount by an attack, it comes back up under you", function()
+    local _, _, PR = login()
+    stub.mounted = true
+    stub.FireEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+    frames(PR, 200)
+    T.near(topY(PR), expected(PR, 15, PR.MOUNTED), 0.5, "mounted")
+    -- The mount aura goes while the game still says mounted, then the fight starts.
+    stub.FireEvent("UNIT_AURA", "player")
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    frames(PR, 200)
+    stub.mounted = nil
+    frames(PR, 200)
+    stub.RunTimers()
+    frames(PR, 200)
+    T.near(topY(PR), expected(PR, 15, 1), 0.5, "back at the unmounted spot")
+end)
+
 T.test("a secret race keeps the last plain one", function()
     local _, _, PR = login()
     stub.race = "Tauren"
@@ -298,6 +537,20 @@ T.test("where you put it: the mover places it, nothing follows", function()
     T.falsy(PR.follow:IsShown())
     DUI:Set("UnitFrames", "personal.follow", "feet")
     T.truthy(DUI.Movers.Get(PR.KEY).suspended, "at your feet: the mover steps aside")
+end)
+
+T.test("off: no unlock handle, even switched off while unlocked", function()
+    local DUI, _, PR = login(nil, nil, false)
+    T.truthy(DUI.Movers.Unlock())
+    T.falsy(DUI.Movers.InUse(PR.KEY), "off at login: no handle")
+    local h = DUI.Movers.Handle(PR.KEY)
+    T.falsy(h and h:IsShown())
+    DUI:Set("UnitFrames", "personal.enabled", true)
+    DUI:Set("UnitFrames", "personal.follow", "fixed")
+    T.truthy(DUI.Movers.Handle(PR.KEY):IsShown(), "on and placed by hand: its handle shows")
+    DUI:Set("UnitFrames", "personal.enabled", false)
+    T.falsy(DUI.Movers.Handle(PR.KEY):IsShown(), "switched off while unlocked: the handle goes")
+    DUI.Movers.Lock()
 end)
 
 T.test("power is polled while it moves, then rests", function()
@@ -352,6 +605,30 @@ T.test("the personal combo row takes its own size and nudges", function()
     T.near(x1 - x0, 12, 0.01, "nudged sideways")
     T.near(y1 - y0, -6, 0.01, "and down")
     T.truthy(h.comboReach > reach, "what's docked under it moves down past it")
+end)
+
+-- The pips take both of the display's ends, each leaning its own way: with
+-- the left end at / and the right at \ they used to follow the right alone.
+T.test("the personal combo pips follow both of the display's ends", function()
+    local DUI, _, PR = login("ROGUE", "ENERGY")
+    local Style = DUI.Style
+    local c = PR.frame.combo
+    T.eq(Style.GetSlant(c.pips[1]).side, "right", "the right end alone by default")
+    DUI:Set("UnitFrames", "personal.slantLeft", true)
+    DUI:Set("UnitFrames", "personal.slantUnder", true)
+    DUI:Set("UnitFrames", "personal.slantUnderLeft", true)
+    stub.RunTimers()
+    for i, pip in ipairs(c.pips) do
+        T.eq(Style.GetSlant(pip).side, "both", "pip " .. i .. " angled at both ends")
+        T.eq(Style.GetSlant(pip).under, "both", "pip " .. i .. " flipped at both ends")
+    end
+    DUI:Set("UnitFrames", "personal.slantUnder", false)
+    stub.RunTimers()
+    T.eq(Style.GetSlant(c.pips[1]).under, "left", "only the left end flipped")
+    DUI:Set("UnitFrames", "personal.slant", false)
+    stub.RunTimers()
+    T.eq(Style.GetSlant(c.pips[1]).side, "left", "the left end alone")
+    T.eq(Style.GetSlant(c.pips[1]).under, "left", "still flipped")
 end)
 
 T.test("hidden while dead, back when alive", function()
@@ -418,6 +695,65 @@ T.test("faded away: the power poll rests until it shows again", function()
     stub.combat = false
     T.truthy(DUI.Fade.State(PR.FADE) > 0, "a fight shows it")
     T.truthy(h.poll:IsShown(), "and the poll runs again at once")
+end)
+
+T.test("only when something changes: the mouse over it brings it back, like every other area", function()
+    local DUI, _, PR = login()
+    local h = PR.frame
+    DUI:Set("UnitFrames", "personal.fade.mode", "float")
+    for _ = 1, 40 do stub.Advance(0.25); DUI.Fade.Step(); DUI.Fade.Animate(0.25) end
+    T.eq(DUI.Fade.State(PR.FADE), 0, "out of a fight, nothing changing: gone")
+    h.__over = true
+    for _ = 1, 4 do stub.Advance(0.1); DUI.Fade.Step(); DUI.Fade.Animate(0.1) end
+    h.__over = nil
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "hovering where it sits shows it")
+end)
+
+-- A player's report: a paladin's display set to "Only when something changes"
+-- faded on its delay while mana was still coming back, and a cast that spent
+-- mana didn't bring it back.
+T.test("only when something changes: mana spent or coming back shows it until it holds still", function()
+    local DUI, _, PR = login("PALADIN", "MANA")
+    local function stepFade(_, seconds)
+        for _ = 1, seconds * 4 do stub.Advance(0.25); DUI.Fade.Step(); DUI.Fade.Animate(0.25) end
+    end
+    local p = stub.units.player
+    p.power, p.maxPower = 900, 1000
+    DUI:Set("UnitFrames", "personal.fade.mode", "float")
+    DUI:Set("UnitFrames", "personal.fade.delay", 4)
+    stepFade(DUI, 10)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "nothing changing out of a fight: gone")
+    -- Events at full with nothing moving don't count.
+    for _ = 1, 4 do stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA"); stepFade(DUI, 1) end
+    T.eq(DUI.Fade.State(PR.FADE), 0, "power events with no change keep it gone")
+    -- A cast spends mana.
+    p.power = 800
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    stepFade(DUI, 1)
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "a cast spending mana brings it back")
+    -- Mana comes back for longer than the delay.
+    for _ = 1, 16 do
+        p.power = p.power + 5
+        stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+        stepFade(DUI, 0.5)
+    end
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "still up while mana is coming back, past its delay")
+    stepFade(DUI, 10)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "and gone its delay after the mana holds still")
+    -- Secret mana (a fight, the client's restrictions) can't be compared: no error, no wake.
+    p.power = stub.Secret(700)
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    p.power = stub.Secret(650)
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    stepFade(DUI, 1)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(DUI.Fade.State(PR.FADE), 0, "a secret value never wakes it")
+    p.power = 880
+    -- Health changing brings it back too.
+    p.health = 50
+    stub.FireEvent("UNIT_HEALTH", "player")
+    stepFade(DUI, 1)
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "a health change brings it back")
 end)
 
 -- The five second rule sweep (PowerBar.lua). A finished cast that costs mana
@@ -547,6 +883,103 @@ T.test("mana sweep: follows the bar to its free spot and Ribbon's line", functio
     stub.spellCosts = nil
 end)
 
+-- Keep ticking: the ticks come from the gaps between real mana gains.
+local function gain(amount, after)
+    if after then stub.Advance(after) end
+    local p = stub.units.player
+    p.mana = p.mana + amount
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+end
+
+local function tickLogin()
+    local DUI, ns, PR, Sweeps = sweepLogin("spark")
+    local p = stub.units.player
+    p.mana, p.maxMana = 100, 1000
+    return DUI, ns, Sweeps[ns.frames.player.power]
+end
+
+T.test("keep ticking: off by default, no mana events listened to", function()
+    local _, ns = tickLogin()
+    T.falsy(ns.module.db.player.regenTicks)
+    T.falsy(ns.PowerBar.regen.listeningTicks)
+    stub.spellCosts = nil
+end)
+
+T.test("keep ticking: learns the tick from two gains, then runs to each one", function()
+    local DUI, ns, s = tickLogin()
+    DUI:Set("UnitFrames", "player.regenTicks", true)
+    stub.RunTimers()
+    local regen = ns.PowerBar.regen
+    T.truthy(regen.listeningTicks)
+    gain(10)
+    T.falsy(s.holder:IsShown(), "one gain is no beat yet")
+    gain(10, 2)
+    T.eq(regen.tick, 2, "the gap between gains")
+    T.truthy(s.holder:IsShown(), "a light runs to the next tick")
+    local t = s.timer.__timer
+    T.eq(t[1].e - t[1].s, 2)
+    -- A cast: the rule's own sweep takes over, then the ticks come back.
+    cast(10)
+    T.isnil(regen.ticking)
+    T.eq(s.timer.__timer[1].e - s.timer.__timer[1].s, ns.PowerBar.REGEN_WINDOW)
+    stub.Advance(5)
+    stub.RunTimersOnce()
+    T.truthy(regen.ticking, "back to the ticks after the 5 seconds")
+    T.eq(s.timer.__timer[1].e - s.timer.__timer[1].s, 2)
+    stub.spellCosts = nil
+end)
+
+T.test("keep ticking: stops at full mana and when no gain comes", function()
+    local DUI, ns, s = tickLogin()
+    DUI:Set("UnitFrames", "player.regenTicks", true)
+    stub.RunTimers()
+    gain(10); gain(10, 2)
+    local regen = ns.PowerBar.regen
+    T.truthy(regen.ticking, "ticking")
+    stub.units.player.mana = 1000
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    T.isnil(regen.ticking, "full: nothing to tick for")
+    T.falsy(s.holder:IsShown())
+    stub.units.player.mana = 500   -- spent
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    gain(10, 2)
+    T.truthy(regen.ticking, "regen again: the beat is kept")
+    stub.RunTimers()   -- the tick's end, no gain since, mana still plain
+    T.isnil(regen.ticking, "no gain: regen stopped, so the ticks do too")
+    stub.spellCosts = nil
+end)
+
+T.test("keep ticking: steady regen and potions are no tick, so nothing shows", function()
+    local DUI, ns, s = tickLogin()
+    DUI:Set("UnitFrames", "player.regenTicks", true)
+    stub.RunTimers()
+    for _ = 1, 6 do gain(1, 0.1) end
+    T.isnil(ns.PowerBar.regen.tick, "gains a tenth of a second apart")
+    T.falsy(s.holder:IsShown())
+    gain(300, 9)
+    T.isnil(ns.PowerBar.regen.tick, "a long gap isn't one either")
+    stub.spellCosts = nil
+end)
+
+T.test("keep ticking: secret mana keeps the beat, the curve hides it at full", function()
+    local DUI, ns, s = tickLogin()
+    DUI:Set("UnitFrames", "player.regenTicks", true)
+    stub.RunTimers()
+    gain(10); gain(10, 2)
+    local regen = ns.PowerBar.regen
+    stub.units.player.mana = stub.Secret(500)
+    stub.Advance(2.5)
+    stub.RunTimers()
+    T.truthy(regen.ticking, "mana can't be read, so the ticks go on")
+    T.truthy(s.holder:IsShown())
+    stub.units.player.mana = 500
+    DUI:Set("UnitFrames", "player.regenTicks", false)
+    stub.RunTimers()
+    T.isnil(regen.ticking, "switched off")
+    T.falsy(regen.listeningTicks)
+    stub.spellCosts = nil
+end)
+
 T.test("own border: follows General until asked, then its own thickness, corners and shadow", function()
     local DUI, _, PR = login()
     local body = PR.frame.body
@@ -646,12 +1079,14 @@ T.test("numbers: the test sample shows sample values", function()
     T.eq(tostring(stub.Text(PR.frame.powerText)), tostring(PR.SAMPLE.power))
 end)
 
-T.test("angle: its own lean, else the shared one, and docked bars lean with it", function()
+T.test("angle: its own lean, else the shared one; docked bars keep their own", function()
     local DUI, ns, PR = login()
     local h = PR.frame
     T.eq(PR.Angle(), ns.UF.SLANT, "untouched, the Slant angle")
     local before = h.cut
-    DUI:Set("UnitFrames", "personal.angle", 0.5)
+    DUI:Set("UnitFrames", "personal.lean", 0.5)
+    T.eq(PR.Angle(), ns.UF.SLANT, "an angle without its switch is ignored")
+    DUI:Set("UnitFrames", "personal.ownAngle", true)
     T.eq(PR.Angle(), 0.5)
     T.truthy(h.cut > before, "the cut grows")
     DUI:Set("UnitFrames", "personal.castbar", true)
@@ -660,31 +1095,35 @@ T.test("angle: its own lean, else the shared one, and docked bars lean with it",
         if f == ns.playerCastbar then cuts[#cuts + 1] = cut end
         return slant(f, side, cut, ...)
     end
-    DUI:Set("UnitFrames", "personal.angle", 0.6)
-    DUI:Set("UnitFrames", "personal.angle", 0.1)
+    DUI:Set("UnitFrames", "personal.lean", 0.6)
+    DUI:Set("UnitFrames", "personal.lean", 0.1)
     DUI.Style.Slant = slant
-    T.truthy(#cuts >= 2 and cuts[#cuts] < cuts[1], "the docked cast bar leans with it")
+    T.truthy(#cuts >= 2 and cuts[#cuts] == cuts[1], "the docked cast bar keeps its own angle")
     DUI:Set("UnitFrames", "personal.slant", false)
     T.eq(h.cut, 0, "angled ends off: square, whatever the angle")
 end)
 
-T.test("its left end can be angled too, and docked bars are cut the same way", function()
+T.test("its left end can be angled too; docked bars keep their own ends", function()
     local DUI, ns, PR = login()
     local Style, h = DUI.Style, PR.frame
+    stub.RunTimers()
+    local castSide = Style.GetSlant(ns.playerCastbar).side
+    local rowSides = {}
+    for i, row in ipairs(ns.swing.rows) do rowSides[i] = Style.GetSlant(row).side end
     DUI:Set("UnitFrames", "personal.castbar", true)
     DUI:Set("UnitFrames", "personal.swing", true)
     DUI:Set("UnitFrames", "personal.slantLeft", true)
     stub.RunTimers()
     T.eq(Style.GetSlant(h.body).side, "both")
-    T.eq(Style.GetSlant(ns.playerCastbar).side, "both", "the docked cast bar")
-    for _, row in ipairs(ns.swing.rows) do
-        T.eq(Style.GetSlant(row).side, "both", "each docked swing bar")
+    T.eq(Style.GetSlant(ns.playerCastbar).side, castSide, "the docked cast bar")
+    for i, row in ipairs(ns.swing.rows) do
+        T.eq(Style.GetSlant(row).side, rowSides[i], "each docked swing bar")
     end
     DUI:Set("UnitFrames", "personal.slant", false)
     stub.RunTimers()
     T.eq(Style.GetSlant(h.body).side, "left", "the left end alone")
     T.eq(h.cutSide, "left", "the combo row leans that way")
-    T.eq(Style.GetSlant(ns.playerCastbar).side, "left")
+    T.eq(Style.GetSlant(ns.playerCastbar).side, castSide)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -726,6 +1165,30 @@ T.test("incoming heals and shields hang off the health fill, the player frame's 
     T.eq(body.heals.__barColor[2], 0, "the Colors page's heal color")
 end)
 
+T.test("the personal display shows heal absorbs and your own heals once the Colors page turns them on", function()
+    local DUI, ns, PR = login()
+    local body = PR.frame.body
+    local hc = stub.HealCalc()
+    stub.units.player.incoming, stub.units.player.incomingMine = 10, 4
+    stub.units.player.healAbsorbs = 0
+    stub.FireEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "player")
+    T.falsy(body.healAbsorbs:IsShown(), "off by default")
+    DUI:Set("UnitFrames", "colors.healAbsorbs", true)
+    DUI:Set("UnitFrames", "colors.ownHealPaint", "custom")
+    T.truthy(body.healAbsorbs:IsShown())
+    T.truthy(body.healsOther:IsShown())
+    stub.units.player.incoming, stub.units.player.healAbsorbs = 0, 20
+    stub.FireEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "player")
+    T.eq(stub.Plain(body.healAbsorbs.__value), 20, "a new heal absorb shows at once")
+    T.eq(hc.lastHealer, "player")
+    PR.ShowSample()
+    T.eq(stub.Plain(body.healAbsorbs.__value), PR.SAMPLE.healAbsorbs, "and in the sample")
+    T.eq(stub.Plain(body.heals.__value), PR.SAMPLE.heals / 2, "half the sample heal is yours")
+    PR.HideSample()
+    DUI:Set("UnitFrames", "personal.predictHeals", false)
+    T.falsy(body.healAbsorbs:IsShown(), "they go with the display's incoming heals")
+end)
+
 T.test("incoming heals and shields cost nothing while the display is off, and the sample shows them", function()
     local DUI, ns, PR = login(nil, nil, false)
     T.isnil(PR.frame.body.heals, "no bars made")
@@ -735,7 +1198,8 @@ T.test("incoming heals and shields cost nothing while the display is off, and th
     PR.ShowSample()
     T.eq(stub.Plain(body.heals.__value), PR.SAMPLE.heals)
     T.eq(stub.Plain(body.absorbs.__value), PR.SAMPLE.absorbs)
-    T.eq(body.overshield:GetAlpha(), 0)
+    T.eq(body.overshield:GetAlpha(), 1, "the sample's shield runs past full")
+    T.eq(stub.Plain(body.overshield.__value), PR.SAMPLE.overshield)
     stub.units.player.incoming = 30
     stub.FireEvent("UNIT_HEAL_PREDICTION", "player")
     T.eq(stub.Plain(body.heals.__value), PR.SAMPLE.heals, "the sample stands still")
@@ -866,4 +1330,154 @@ T.test("preview: thin bars, so it starts zoomed in, never past its room", functi
     T.near(s.p:GetScale(), ns.PageSample.PERSONAL_ZOOM, 0.01)
     s.Refresh(200, 160)
     T.truthy(s.p:GetWidth() * s.p:GetScale() <= 200, "a narrow room shrinks it")
+end)
+
+-- Revealed for the layout editor, through the fade.
+
+local function reveal(DUI, PR, on) DUI.Fire("RevealFrame", PR.KEY, on) end
+
+local function stepFade(DUI, seconds)
+    for _ = 1, seconds * 4 do stub.Advance(0.25); DUI.Fade.Step(); DUI.Fade.Animate(0.25) end
+end
+
+T.test("revealed while on and faded: eases to its opacity where it stands, with your own health; ended, faded again", function()
+    local DUI, _, PR = login()
+    local h = PR.frame
+    local point = { h:GetPoint(1) }
+    stepFade(DUI, 10)
+    T.eq(h:GetAlpha(), 0, "out of a fight with no target: faded")
+    reveal(DUI, PR, true)
+    DUI.Fade.Animate(0.05)
+    local partway = h:GetAlpha()
+    T.truthy(partway > 0 and partway < 1, "eases in, not at once: " .. partway)
+    stepFade(DUI, 2)
+    local _, _, _, opacity = DUI.Fade.State(PR.FADE)
+    T.eq(h:GetAlpha(), opacity, "at its own opacity")
+    T.deq({ h:GetPoint(1) }, point, "where it stands")
+    T.falsy(h.test, "no sample")
+    T.eq(stub.Plain(h.healthBar.__value), 60, "your own health")
+    reveal(DUI, PR, false)
+    stepFade(DUI, 10)
+    T.eq(h:GetAlpha(), 0, "faded again")
+end)
+
+T.test("revealed while switched off or dead: stays hidden, and switched on later it fades as usual", function()
+    local DUI, _, PR = login(nil, nil, false)
+    local h = PR.frame
+    reveal(DUI, PR, true)
+    stepFade(DUI, 2)
+    T.falsy(h:IsShown(), "switched off: hidden")
+    reveal(DUI, PR, false)
+    DUI:Set("UnitFrames", "personal.enabled", true)
+    stepFade(DUI, 10)
+    T.truthy(h:IsShown(), "switched on: shown")
+    T.eq(h:GetAlpha(), 0, "and faded, nothing left of the reveal")
+    local deadDUI, _, deadPR = login()
+    stub.units.player.dead = true
+    stub.FireEvent("PLAYER_DEAD")
+    reveal(deadDUI, deadPR, true)
+    stepFade(deadDUI, 2)
+    T.falsy(deadPR.frame:IsShown(), "dead: hidden")
+end)
+
+T.test("a reveal, even sent twice, is ended by one end", function()
+    local DUI, _, PR = login()
+    stepFade(DUI, 10)
+    reveal(DUI, PR, true)
+    reveal(DUI, PR, true)
+    reveal(DUI, PR, false)
+    stepFade(DUI, 10)
+    T.eq(PR.frame:GetAlpha(), 0, "faded again")
+end)
+
+T.test("bar ends: the personal display's four shapes; heals lean with it, docked bars keep theirs", function()
+    local DUI, ns = login("ROGUE")
+    local PR = ns.Personal
+    local S = DUI.Style
+    local cases = {
+        { true, true, false, true, "leaning left" },   -- left angled and flipped, right angled
+        { true, false, false, true, "top-out both" },
+        { true, true, true, true, "bottom-out both" },
+        { true, false, true, true, "leaning right" },
+    }
+    stub.RunTimers()
+    local own = S.GetSlant(ns.playerCastbar)
+    local ownSide, ownUnder = own.side, own.under
+    DUI:Set("UnitFrames", "personal.castbar", true)
+    for _, c in ipairs(cases) do
+        DUI:Set("UnitFrames", "personal.slantLeft", c[1])
+        DUI:Set("UnitFrames", "personal.slantUnderLeft", c[2])
+        DUI:Set("UnitFrames", "personal.slantUnder", c[3])
+        DUI:Set("UnitFrames", "personal.slant", c[4])
+        stub.RunTimers()
+        local body = PR.frame.body
+        local sl = S.GetSlant(body)
+        local want = (c[2] and c[3]) and "both" or c[2] and "left" or c[3] and "right" or nil
+        T.eq(sl.side, "both", c[5]); T.eq(sl.under, want, c[5])
+        local _, _, under = S.GetFillAngle(body.health)
+        T.eq(under == true, c[3], c[5] .. ": the fill's edge leans like the right end")
+        if body.heals then
+            local _, _, hu = S.GetFillAngle(body.heals)
+            T.eq(hu == true, c[3], c[5] .. ": heals too")
+        end
+        -- The docked cast bar keeps its own ends, whatever the display's.
+        local cb = S.GetSlant(ns.playerCastbar)
+        T.eq(cb.side, ownSide, c[5]); T.eq(cb.under, ownUnder, c[5] .. ": docked bars keep their own ends")
+    end
+end)
+
+T.test("a druid in a form sees their mana on the personal display, and it keeps up", function()
+    local DUI, ns, PR = login("DRUID", "MANA")
+    local u = stub.units.player
+    u.mana, u.maxMana = 800, 1000
+    stub.combat = true
+    for _ = 1, 4 do stub.Advance(0.1); DUI.Fade.Step(); DUI.Fade.Animate(0.1) end
+    local strip = PR.frame.body.altMana
+    T.truthy(strip, "the personal display has its own strip")
+    T.falsy(strip:IsShown(), "caster form: the bar is mana already")
+    -- Into cat form mid-fight.
+    u.powerToken, u.power, u.maxPower = "ENERGY", 100, 100
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    T.truthy(strip:IsShown())
+    T.eq(stub.Plain(strip.__value), 800); T.eq(stub.Plain(strip.__max), 1000)
+    T.truthy(strip:GetHeight() < PR.frame.powerBar:GetHeight(), "a thin strip along the power bar")
+    local r, g, b = unpack(strip.__barColor)
+    T.truthy(b > r and b > g, "painted mana blue")
+    -- Mana regen in form, while the energy holds still.
+    u.mana = 850
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    T.eq(stub.Plain(strip.__value), 850, "the strip follows the mana")
+    -- The druid form bars' own mana row lives elsewhere: this one stays.
+    if ns.DruidBars then ns.DruidBars.ShowsMana = function() return true end end
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    T.truthy(strip:IsShown(), "the form bars' mana row doesn't hide the personal display's strip")
+    -- Its own switch.
+    DUI:Set("UnitFrames", "personal.druidMana", false)
+    stub.combat = false; stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.combat = true
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    T.falsy(strip:IsShown(), "switched off")
+    DUI:Set("UnitFrames", "personal.druidMana", true)
+    stub.combat = false; stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.combat = true
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    T.truthy(strip:IsShown())
+    -- Back to caster form.
+    u.powerToken, u.power, u.maxPower = "MANA", 850, 1000
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    T.falsy(strip:IsShown())
+end)
+
+T.test("other classes never get the personal display's mana strip", function()
+    local _, _, PR = login("ROGUE", "ENERGY")
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    local strip = PR.frame.body.altMana
+    T.truthy(not strip or not strip:IsShown())
+end)
+
+T.test("the personal display's power bar off takes the mana strip with it", function()
+    local DUI, _, PR = login("DRUID", "ENERGY")
+    stub.units.player.mana, stub.units.player.maxMana = 500, 1000
+    DUI:Set("UnitFrames", "personal.showPower", false)
+    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+    local strip = PR.frame.body.altMana
+    T.truthy(not strip or not strip:IsShown())
 end)

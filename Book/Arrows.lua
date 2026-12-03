@@ -20,8 +20,11 @@ Arrows.WIDTH = 3
 Arrows.HEAD = 10
 Arrows.GAP = 3        -- room between a tile's edge and the line
 Arrows.OFF = { 0.17, 0.165, 0.185 }
+DUI.Palette.Role("book.arrow.off", Arrows.OFF)   -- a theme can replace it (Palette.lua)
 Arrows.LIT = { 0.95, 0.76, 0.31 }       -- source talent is maxed (gold)
+DUI.Palette.Role("book.arrow.lit", Arrows.LIT)   -- a theme can replace it (Palette.lua)
 Arrows.STAGED = { 0.39, 0.82, 0.48 }    -- maxed but not applied yet (green)
+DUI.Palette.Role("book.arrow.staged", Arrows.STAGED)   -- a theme can replace it (Palette.lua)
 Arrows.CHEVRON = DUI.MEDIA .. "ui-chevron.png"   -- points down
 
 Arrows.RUN = 0.45     -- seconds for the light to run an arrow's length
@@ -269,7 +272,7 @@ function Arrows.Glow(a, c, fresh)
     local was = a.glowC
     a.glowC = c
     for i, t in ipairs(a.halo) do
-        t:SetVertexColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(t, "SetVertexColor", c, 1)
         t:SetAlpha(0.22)
         t:SetShown(a.path ~= nil and a.path[i] ~= nil)
     end
@@ -290,8 +293,8 @@ end
 -- unapplied points). fresh: see Arrows.Glow.
 function Arrows.Paint(a, state, fresh)
     local c = state == "lit" and Arrows.LIT or state == "staged" and Arrows.STAGED or Arrows.OFF
-    for _, t in ipairs(a.segs) do t:SetVertexColor(c[1], c[2], c[3], 1) end
-    a.head:SetVertexColor(c[1], c[2], c[3], 1)
+    for _, t in ipairs(a.segs) do DUI.Palette.Paint(t, "SetVertexColor", c, 1) end
+    DUI.Palette.Paint(a.head, "SetVertexColor", c, 1)
     a.state = state
     Arrows.Glow(a, state ~= "off" and c or nil, fresh)
 end
@@ -323,7 +326,7 @@ local function drawLit(a, p, c)
             local len = math.abs(s[3] - s[1]) + math.abs(s[4] - s[2])
             local k = len > 0 and math.min(left / len, 1) or 1
             seg(t, a.parent, s[1], s[2], s[1] + (s[3] - s[1]) * k, s[2] + (s[4] - s[2]) * k)
-            t:SetVertexColor(c[1], c[2], c[3], 1)
+            DUI.Palette.Paint(t, "SetVertexColor", c, 1)
             left = left - len
         else
             t:Hide()

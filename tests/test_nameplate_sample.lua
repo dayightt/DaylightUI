@@ -58,6 +58,21 @@ T.test("nameplate sample: every page has one, fitted to the room, only to look a
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("nameplate sample: reverse health follows live settings", function()
+    local DUI, ns = load()
+    DUI:Set("Nameplates", "reverseFill", true)
+    stub.RunTimers()
+    local s = sample(ns, "bars")
+    T.eq(s.p.health:GetReverseFill(), true)
+    T.eq(s.p.heals:GetReverseFill(), true)
+    T.eq(s.p.absorbs:GetReverseFill(), true)
+    T.eq(s.p.dotVeil.bar:GetReverseFill(), false)
+    DUI:Set("Nameplates", "reverseFill", false); stub.RunTimers()
+    s.Refresh(600, 200)
+    T.eq(s.p.health:GetReverseFill(), false, "the same sample returns to normal")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplate sample: every piece showing leads to settings on its page", function()
     local DUI, ns = load()
     for _, id in ipairs(PAGES) do
@@ -70,6 +85,19 @@ T.test("nameplate sample: every piece showing leads to settings on its page", fu
             for _, k in ipairs(p.keys) do T.truthy(keys[k], id .. " " .. p.label .. ": " .. k) end
         end
     end
+end)
+
+T.test("nameplate sample: Blizzard red overrides an enemy player's gradient", function()
+    local DUI, ns = load()
+    ns.Sample.ENEMY.class = "ROGUE"
+    DUI:Set("Nameplates", "nameColor", "classGradient")
+    DUI:Set("Nameplates", "redEnemyPlayers", true)
+    stub.RunTimers()
+    local s = sample(ns, "bars")
+    T.rgb(s.p.name.__textColor, { 1, 0, 0 })
+    T.eq(stub.Text(s.p.name), ns.Sample.ENEMY.name, "no gradient in the red name")
+    ns.Sample.ENEMY.class = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("nameplate sample: the enemy is your target, carrying every piece", function()
@@ -112,6 +140,18 @@ T.test("nameplate sample: it follows the settings at once", function()
     T.isnil(labels(c.Parts())["Spell icon"], "no spell icon")
 end)
 
+T.test("nameplate sample: the debuff cooldown swipe shows on the preview", function()
+    local DUI, ns = load()
+    local s = sample(ns, "auras")
+    local function clock() return { s.p.sampleAuras.debuffs.icons[1]:GetChildren() } end
+    T.falsy(clock()[1]:IsShown(), "off by default")
+    DUI:Set("Nameplates", "debuffSwipe", true)
+    s.Refresh(600, 200)
+    local cd = clock()[1]
+    T.truthy(cd:IsShown() and cd:GetDrawSwipe(), "on: each icon wears its sweep")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplate sample: the friendly page shows a friendly player", function()
     local DUI, ns = load()
     DUI:Set("Nameplates", "friendly.enabled", true)
@@ -129,6 +169,22 @@ T.test("nameplate sample: the friendly page shows a friendly player", function()
     DUI:Set("Nameplates", "friendly.enabled", false)
     s.Refresh(600, 200)
     T.isnil(labels(s.Parts())["Health bar"], "name only")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("nameplate sample: a name-only plate's fit takes in the guild line under it and the class icon over it", function()
+    local DUI, ns = load()
+    local s = sample(ns, "friendly")
+    local p = s.p
+    local Plate = ns.Plate
+    local c = Plate.Cfg(p)
+    local half = Plate.NameSize(p, c) / 2 - p.hp:GetHeight() / 2
+    T.eq(p.spotReach.down, half + 1 + p.subPx, "the guild line hangs under the centered name")
+    DUI:Set("Nameplates", "friendly.classIcon", "above")
+    s.Refresh(600, 200)
+    T.truthy(p.classIcon:IsShown(), "the icon is up")
+    T.eq(p.spotReach.up, half + Plate.ClassIconSize(p, c) + Plate.CLASS_ICON_LIFT, "the icon over it")
+    T.truthy(labels(s.Parts())["Class icon"], "a part of its own")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -581,4 +637,34 @@ T.test("nameplate sample: the Friendly page's chips show a player's guild or an 
     s.SetView("player", true)
     s.Refresh(600, 200)
     T.eq(s.p.sub.__text, "<Bridge Four>", "back to the player")
+end)
+
+T.test("nameplate sample: the enemy's target drags, resizes and takes its color in Design mode", function()
+    local DUI, ns = load()
+    T.eq(ns.DEFAULTS.mobTarget, false, "off as shipped")
+    T.falsy(sample(ns, "bars").p.mobTarget:IsShown(), "off: not on the sample")
+    DUI:Set("Nameplates", "mobTarget", true)
+    stub.RunTimers()
+    local s = sample(ns, "bars")
+    T.truthy(s.p.mobTarget:IsShown(), "on: the sample shows it")
+    T.eq(stub.Text(s.p.mobTarget), "Me", "your name, as if the mob were on you")
+    local part = partOf(s.Parts(), "Enemy's target")
+    T.truthy(part and part.move, "it moves")
+    T.eq(part.move.spotKey, "mobTargetPos"); T.eq(part.move.xKey, "mobTargetX"); T.eq(part.move.yKey, "mobTargetY")
+    T.eq(#part.move.dots, 17, "any spot, on the bar too")
+    T.eq(part.size.keys.s, "mobTargetSize", "and resizes")
+    -- A drop on another spot saves that spot.
+    local above
+    for _, d in ipairs(part.move.dots) do if d.spot == "outtopright" then above = d end end
+    local spot = part.move.drop(above.x, above.y)
+    T.eq(spot, "outtopright", "dropped on a dot: that spot")
+    -- Its settings are all on the page it lives on, so a click on it leads there.
+    local keys = pageKeys(DUI, "bars")
+    for _, k in ipairs(part.keys) do T.truthy(keys[k], "on Health & Names: " .. k) end
+    DUI:Set("Nameplates", "mobTargetColor", "custom")
+    DUI:Set("Nameplates", "mobTargetCustom", { 0.2, 0.4, 0.9 })
+    stub.RunTimers()
+    s = sample(ns, "bars")
+    T.near(select(3, s.p.mobTarget:GetTextColor()), 0.9, 1e-6, "One color: the picked color")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

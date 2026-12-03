@@ -38,10 +38,184 @@ local function ease(h, on)
     end
 end
 
+-- With the meter set below or above the map, windows still at their first spot
+-- line up in a column off the panel, each after the one before, so they move
+-- with the panel's meter as it slides.
+local function docked(e, positions)
+    return e.cfg.enabled == true and not DUI.Movers.Valid(positions[MF.Key(e.id)])
+end
+
+-- How far the docked windows reach from the panel (UIParent units), out to
+-- the last one that's up (wantedOnly) or the last one switched on.
+local function reach(wantedOnly)
+    local positions, total, upto = DUI.DB.Positions(), 0, 0
+    local ui = UIParent:GetEffectiveScale()
+    for _, e in ipairs(ns.Windows.Own()) do
+        local h = MF.hosts[e.id]
+        if h and not h.dead and docked(e, positions) then
+            local f = h.frame
+            total = total + (f:GetHeight() or 0) * f:GetEffectiveScale() / ui + MF.GAP
+            if not wantedOnly or h.laidWanted then upto = total end
+        end
+    end
+    return upto
+end
+
+-- Which way the docked windows run: the meter's way, except over a panel
+-- near the screen's top, where they'd run off it and hang under it instead.
+function MF.DockWay()
+    local P = ns.Panel
+    local dock = P.Dock()
+    if dock ~= "above" then return dock end
+    local top = P.holder:GetTop()
+    if type(top) ~= "number" then return dock end
+    local ui = UIParent:GetEffectiveScale()
+    if top * P.holder:GetEffectiveScale() / ui + reach(false) > UIParent:GetHeight() then return "below" end
+    return dock
+end
+
+local function uiScale(f) return f:GetEffectiveScale() / UIParent:GetEffectiveScale() end
+
+-- The fold tab's height under the panel in screen units (a default spot's
+-- offsets are), so the room kept for it grows and shrinks with the UI's size.
+local function tabRoom()
+    local P = ns.Panel
+    return (P.tabBelow or 0) * uiScale(P.holder)
+end
+
+local function dockHome(id, dock)
+    local P = ns.Panel
+    local prev, positions = P.holder, DUI.DB.Positions()
+    for _, e in ipairs(ns.Windows.Own()) do
+        if e.id == id then break end
+        local h = MF.hosts[e.id]
+        if h and not h.dead and docked(e, positions) then prev = h.frame end
+    end
+    local x = P.across == "right" and "LEFT" or "RIGHT"
+    -- The first one under the panel starts below its fold tab.
+    local tab = prev == P.holder and tabRoom() or 0
+    if dock == "below" then return { "TOP" .. x, prev, "BOTTOM" .. x, 0, -MF.GAP - tab } end
+    return { "BOTTOM" .. x, prev, "TOP" .. x, 0, MF.GAP }
+end
+
+-- The panel's edge the column hangs from (UIParent units), with the meter
+-- folded and with it out. The panel is pinned by the map's top corner under
+-- the map and by its bottom corner over it, so the moving edge is worked out
+-- from the pinned one: the same whether the meter is sliding now or not.
+local function panelEdges(way)
+    local P = ns.Panel
+    local holder, g = P.holder, P.geo
+    if not (g and g.column) then return nil end
+    local top, bottom = holder:GetTop(), holder:GetBottom()
+    if type(top) ~= "number" or type(bottom) ~= "number" then return nil end
+    local s = uiScale(holder)
+    top, bottom = top * s, bottom * s
+    local function height(p) return (g.top + (g.panelOn and (g.base + p * g.room) or 0)) * s end
+    local pinnedTop = P.side ~= "above"
+    local function edge(p)
+        if way == "below" then return pinnedTop and (top - height(p)) or bottom end
+        return pinnedTop and top or (bottom + height(p))
+    end
+    return edge(0), edge(1)
+end
+
+-- How far off the column's next spot a dropped window still counts as put
+-- there (UIParent units): the movers' own magnet range.
+MF.ATTACH = DUI.Movers.MAGNET
+
+-- A window the player drops into the column's next spot (anywhere from flush
+-- against the panel or the window before it down to where it would dock, its
+-- left or right edge lined up with the panel's) is attached: its own spot is
+-- let go, so it docks there and moves with the meter like the rest. Dropped
+-- anywhere else it keeps its spot. Returns true when one was attached.
+local function attach(db)
+    local way = MF.dockWay
+    if not way or InCombatLockdown() then return false end
+    local P = ns.Panel
+    local e0, e1 = panelEdges(way)
+    local left, right = P.holder:GetLeft(), P.holder:GetRight()
+    if not e0 or type(left) ~= "number" or type(right) ~= "number" then return false end
+    local s = uiScale(P.holder)
+    left, right = left * s, right * s
+    local positions, near, chain, any = DUI.DB.Positions(), MF.ATTACH, 0, false
+    for _, e in ipairs(ns.Windows.Own(db)) do
+        local h = MF.hosts[e.id]
+        if h and not h.dead and Windows_KINDS[e.kind] and e.cfg.enabled == true then
+            local f, r = h.frame, uiScale(h.frame)
+            -- Its gap to what it hangs from (under the panel: below the fold tab too).
+            local room = MF.GAP + ((chain == 0 and way == "below") and tabRoom() or 0)
+            if not docked(e, positions) then
+                local l, rt, t, b = f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom()
+                if type(l) == "number" and type(rt) == "number" and type(t) == "number" and type(b) == "number" then
+                    l, rt, t, b = l * r, rt * r, t * r, b * r
+                    local lined = math.abs(l - left) <= near or math.abs(rt - right) <= near
+                    local function at(edge)
+                        if way == "below" then
+                            local line = edge - chain
+                            return t <= line + near and t >= line - room - near
+                        end
+                        local line = edge + chain
+                        return b >= line - near and b <= line + room + near
+                    end
+                    if lined and (at(e0) or at(e1)) then
+                        positions[MF.Key(e.id)] = nil
+                        any = true
+                    end
+                end
+            end
+            if docked(e, positions) then chain = chain + (f:GetHeight() or 0) * r + room end
+        end
+    end
+    return any
+end
+
+-- Docked in the column under or over the map, a meter or threat window is as
+-- wide as the panel and lined up with it; a summary keeps its own width, which
+-- its columns need. nil: its own width setting.
+local function dockedWidth(e, h, edge)
+    local P = ns.Panel
+    local g = P.geo
+    if not (MF.dockWay and g and g.column and g.W and h.kind ~= "summary") then return nil end
+    if not docked(e, DUI.DB.Positions()) then return nil end
+    return g.W * uiScale(P.holder) / uiScale(h.frame) - 2 * edge
+end
+
+-- Whether a window is as wide as the column now, so its own width setting
+-- doesn't apply (the options hide it then).
+function MF.ColumnWide(id)
+    local h = MF.hosts[id]
+    if not (h and not h.dead and MF.dockWay and h.kind ~= "summary") then return false end
+    for _, e in ipairs(ns.Windows.Own()) do
+        if e.id == id then return docked(e, DUI.DB.Positions()) end
+    end
+    return false
+end
+
+-- How far the docked windows under the panel reach below it.
+function MF.DockedHeight(wantedOnly)
+    if MF.dockWay ~= "below" then return 0 end
+    return reach(wantedOnly)
+end
+
+-- The docked windows' reach, eased as they come and go, so what hangs under
+-- them (the quest tracker) glides instead of jumping.
+local function easeChain()
+    local goal = MF.DockedHeight(true)
+    if goal == MF.chainGoal then return end
+    local from = MF.chainGoal == nil and goal or (MF.chain or goal)
+    MF.chainGoal = goal
+    DUI.Motion.Tween("infopanel:dockChain", from, goal, DUI.Motion.NORMAL, function(v)
+        MF.chain = v
+        ns.Tracker.Follow()
+    end)
+end
+
 -- Default position: bottom-right of the screen, to the left of earlier windows
 -- that are still at their default spots.
 function MF.Home(id)
     local P = ns.Panel
+    local dock = MF.dockWay
+    if dock then return dockHome(id, dock) end
     local x = -P.EDGE
     local db = ns.module and ns.module.db
     local positions = DUI.DB.Positions()
@@ -162,7 +336,7 @@ local function layoutThreat(db, h, e)
     h.cfg = cfg
     local edge = Pixel.Px(h.body, Style.BorderPx(h.body)) + P.PAD
     local n = math.max(MF.THREAT_ROWS[1], math.min(MF.THREAT_ROWS[2], tonumber(cfg.rows) or 6))
-    local W = cfg.width
+    local W = dockedWidth(e, h, edge) or cfg.width
     h.frame:SetSize(W + 2 * edge, threatHeight(h, cfg, n) + 2 * edge)
     h.frame:SetResizeBounds(100 + 2 * edge, threatHeight(h, cfg, MF.THREAT_ROWS[1]) + 2 * edge,
         280 + 2 * edge, threatHeight(h, cfg, MF.THREAT_ROWS[2]) + 2 * edge)
@@ -176,12 +350,13 @@ end
 -- Sizes and shows one window from its settings.
 function MF.Layout(db, h, e)
     local P, cfg = ns.Panel, e.cfg
-    P.Look(h.body, P.MeterBack(db, cfg), cfg.border)
+    P.Look(h.body, P.MeterLook(e.path))
     local edge = Pixel.Px(h.body, Style.BorderPx(h.body)) + P.PAD
+    local width = dockedWidth(e, h, edge) or cfg.width
     if h.kind == "threat" then
         layoutThreat(db, h, e)   -- as tall as its rows
     else
-        h.frame:SetSize(cfg.width + 2 * edge, cfg.height + 2 * edge)
+        h.frame:SetSize(width + 2 * edge, cfg.height + 2 * edge)
         local lo, hi = P.METER_MIN, P.METER_MAX
         if h.kind == "summary" then lo, hi = MF.SUMMARY_MIN, MF.SUMMARY_MAX end
         h.frame:SetResizeBounds(lo[1] + 2 * edge, lo[2] + 2 * edge, hi[1] + 2 * edge, hi[2] + 2 * edge)
@@ -191,7 +366,7 @@ function MF.Layout(db, h, e)
     h.area:ClearAllPoints()
     h.area:SetPoint("TOPLEFT", h.body, "TOPLEFT", edge, -edge)
     h.area:SetPoint("BOTTOMRIGHT", h.body, "BOTTOMRIGHT", -edge, edge)
-    if h.kind ~= "threat" then h.area:SetSize(cfg.width, cfg.height) end   -- (its size before the first layout)
+    if h.kind ~= "threat" then h.area:SetSize(width, cfg.height) end   -- (its size before the first layout)
     local wanted = MF.Wanted(e, h)
     h.laidWanted = wanted
     ease(h, wanted)
@@ -236,6 +411,10 @@ end
 function MF.Sync(mod)
     local db = mod.db
     ns.Windows.Fill(db)
+    -- Decided once a pass, so every window of the column runs the same way.
+    MF.dockWay = MF.DockWay()
+    -- A window dropped into the column joins it (and may change its way).
+    if attach(db) then MF.dockWay = MF.DockWay() end
     local live = {}
     for _, e in ipairs(ns.Windows.Own(db)) do
         if Windows_KINDS[e.kind] then
@@ -258,6 +437,7 @@ function MF.Sync(mod)
     for id, h in pairs(MF.hosts) do
         if not live[id] and not h.dead then retire(h) end
     end
+    easeChain()
 end
 
 -- Whether any window's visibility should change (combat, roster, zone).

@@ -15,17 +15,53 @@
 -- go past that many tests in flight (three runs of 14 each kept the CPU at 100%
 -- with the game open). Waiting takes no CPU, and the system frees the mutex of a
 -- process that dies. Elsewhere only the run's own workers limit it.
+local WINDOWS = package.config:sub(1, 1) == "\\"
+
+-- Three slots per eight logical cores: 6 on a 16-thread PC. One per physical core
+-- swamped the PC with the game open; full runs queue (see --par below), so these
+-- slots are shared by one full run and the small runs of other sessions at most.
+local function slotCount()
+    local cores = tonumber(os.getenv("NUMBER_OF_PROCESSORS") or "") or 4
+    return math.max(2, math.floor(cores * 3 / 8))
+end
+
+local winApi
+local function win()
+    if not winApi then
+        winApi = require("ffi")
+        winApi.cdef[[
+            void *CreateMutexA(void *attrs, int owned, const char *name);
+            uint32_t WaitForSingleObject(void *handle, uint32_t ms);
+            uint32_t WaitForMultipleObjects(uint32_t count, void *const *handles, int all, uint32_t ms);
+            int ReleaseMutex(void *handle);
+            void *GetCurrentProcess(void);
+            int GetProcessTimes(void *process, uint64_t *created, uint64_t *exited, uint64_t *kernel, uint64_t *user);
+        ]]
+    end
+    return winApi
+end
+
+-- CPU seconds this process has used. On Windows os.clock counts wall time, which
+-- grows with whatever else the PC is doing, so ask the system for the real figure.
+local function cpuSeconds()
+    if not WINDOWS then return os.clock() end
+    local ffi = win()
+    local t = ffi.new("uint64_t[4]")
+    ffi.C.GetProcessTimes(ffi.C.GetCurrentProcess(), t, t + 1, t + 2, t + 3)
+    return tonumber(t[2] + t[3]) / 1e7
+end
+
+-- A file over this many CPU seconds fails a --par run. Split a big file, or move
+-- an every-combination sweep into SLOW: one file runs on one core, so the biggest
+-- file sets how long the whole run takes, and slow files crept in unseen before.
+local FILE_BUDGET = 60
+
 if arg and arg[1] == "--worker" then
     local base = arg[2]
     local takeSlot, freeSlot = function() end, function() end
-    if package.config:sub(1, 1) == "\\" then
-        local ffi = require("ffi")
-        ffi.cdef[[
-            void *CreateMutexA(void *attrs, int owned, const char *name);
-            uint32_t WaitForMultipleObjects(uint32_t count, void *const *handles, int all, uint32_t ms);
-            int ReleaseMutex(void *handle);
-        ]]
-        local count = math.max(2, math.floor((tonumber(os.getenv("NUMBER_OF_PROCESSORS") or "") or 4) / 4))
+    if WINDOWS then
+        local ffi = win()
+        local count = slotCount()
         local handles = ffi.new("void *[?]", count)
         for i = 1, count do handles[i - 1] = ffi.C.CreateMutexA(nil, 0, "Local\\DaylightUI_tests_" .. i) end
         local held
@@ -134,18 +170,20 @@ T.docs = exists("docs/cheatsheet.md")
 function T.devtest(name, fn) if T.dev then T.test(name, fn) end end
 
 local TEST_FILES = {
-    "test_core", "test_db", "test_pixel", "test_motion", "test_barfx", "test_feel", "test_pad", "test_windows", "test_controls_mogul", "test_sound", "test_style", "test_damagetext", "test_combattext", "test_tips", "test_gradients", "test_movers", "test_gamemovers", "test_options", "test_optionsui", "test_options_motion", "test_home_narrow", "test_samplestrip", "test_gamemenu",
-    "test_unitframes", "test_castbar", "test_castfade", "test_swing", "test_strata", "test_auras", "test_player_auras", "test_spots", "test_auragroups", "test_aura_lists", "test_indicators", "test_bg_auras", "test_texts", "test_looks", "test_combo", "test_personal", "test_dots", "test_dots_frames", "test_happiness", "test_colors", "test_portraits", "test_arrive", "test_ribbon", "test_testmode", "test_pagesample", "test_testbox", "test_party", "test_party_pets", "test_party_targets", "test_party_casts", "test_arena", "test_raid", "test_leader", "test_clickcast", "test_ping", "test_group", "test_group_sweep", "test_privateauras", "test_blizzard", "test_units", "test_secrets", "test_actionbars", "test_bars", "test_padskin", "test_gamecode", "test_cdm", "test_cdm_import", "test_infopanel", "test_meters", "test_tracker", "test_datatexts",
-    "test_buffs_categories", "test_buffs_data", "test_buffs_classify", "test_buffs_spells", "test_buffs_layout", "test_buffs", "test_buffs_reminder", "test_tooltip", "test_qol", "test_afk", "test_flight", "test_lootfeed", "test_levelup", "test_zonetitle", "test_repbanner", "test_campfire", "test_nameplates", "test_nameplate_sample", "test_nameplate_more", "test_platefix", "test_skins", "test_addonskins", "test_chat", "test_profiles", "test_release_moves", "test_plugins", "test_api", "test_api_frames", "test_api_promise", "test_api_windows", "test_api_paint", "test_api_castbar", "test_api_unitparts", "test_api_plates", "test_api_bars", "test_api_info", "test_api_more", "test_api_hooks", "test_api_texts", "test_api_quests", "test_api_defaults", "test_installer", "test_tour", "test_patchnotes", "test_fade", "test_media", "test_bags", "test_guards", "test_locked", "test_hostile_bg", "test_hostile_fight", "test_hostile_party", "test_hostile_testmode", "test_quests", "test_quest_progress", "test_questnav", "test_questie_bridge", "test_towns", "test_givertips", "test_journal", "test_character", "test_character_pet", "test_inspect", "test_craft", "test_lfg", "test_mailworld", "test_mail_ledger", "test_mail", "test_mail_ledger_mogul", "test_social", "test_legacy", "test_npc", "test_npc_trainer", "test_npc_popups", "test_book", "test_book_talents", "test_book_spend", "test_book_spells", "test_book_training", "test_book_fight", "test_ptrbutton", "test_bugreport",
+    "test_core", "test_db", "test_pixel", "test_motion", "test_barfx", "test_barfx_soft", "test_barfx_pixel", "test_barfx_daybreak", "test_interrupt_speed", "test_style_speed", "test_uf_speed", "test_ab_speed", "test_skins_speed", "test_feel", "test_pad", "test_windows", "test_controls_mogul", "test_sound", "test_style", "test_border_colors", "test_damagetext", "test_combattext", "test_tips", "test_gradients", "test_movers", "test_gamemovers", "test_options", "test_optionsui", "test_options_motion", "test_home_narrow", "test_samplestrip", "test_tooltip_layout", "test_gamemenu",
+    "test_unitframes", "test_castbar", "test_castfade", "test_swing", "test_strata", "test_layers", "test_auras", "test_icon_borders", "test_player_auras", "test_spots", "test_auragroups", "test_aura_lists", "test_indicators", "test_bg_auras", "test_texts", "test_looks", "test_combo", "test_personal", "test_dots", "test_dots_frames", "test_happiness", "test_druidbars", "test_colors", "test_portraits", "test_portrait_looks", "test_arrive", "test_ribbon", "test_ribbon_sweep", "test_testmode", "test_pagesample", "test_testbox", "test_party", "test_party_pets", "test_party_targets", "test_party_casts", "test_arena", "test_raid", "test_raid_pets", "test_group_reveal", "test_leader", "test_clickcast", "test_ping", "test_group", "test_group_sweep", "test_privateauras", "test_blizzard", "test_units", "test_secrets", "test_actionbars", "test_bars", "test_totem_sets", "test_padskin", "test_gamecode", "test_cdm", "test_cdm_more", "test_cdm_import", "test_cdm_tether", "test_cdm_switch", "test_cdm_game", "test_infopanel", "test_xporbs", "test_meters", "test_tracker", "test_datatexts", "test_maptrack",
+    "test_buffs_categories", "test_buffs_data", "test_buffs_classify", "test_buffs_spells", "test_buffs_layout", "test_buffs", "test_buffs_reminder", "test_buffs_reminder_fight", "test_buffs_reminder_self", "test_buffs_reminder_look", "test_buffs_reminder_items", "test_buffs_reminder_picker", "test_tooltip", "test_tooltip_rich", "test_procs_look", "test_procs_options", "test_procs_data", "test_procs", "test_procs_aura", "test_qol", "test_afk", "test_flight", "test_lootfeed", "test_levelup", "test_zonetitle", "test_repbanner", "test_campfire", "test_lastlight", "test_battleground", "test_nameplates", "test_nameplates_late", "test_nameplate_sample", "test_nameplate_more", "test_nameplates_tickets", "test_platefix", "test_worldwatch", "test_skins", "test_maplevels", "test_mapopen","test_rolls", "test_addonskins", "test_hekili", "test_chat", "test_chat_reports", "test_profiles", "test_screenfit", "test_playarea", "test_release_moves", "test_plugins", "test_api", "test_api_frames", "test_api_promise", "test_api_windows", "test_api_paint", "test_api_paint_more", "test_api_styles", "test_api_themes", "test_api_palette", "test_api_parity", "test_api_castbar", "test_api_unitparts", "test_api_plates", "test_api_bars", "test_api_info", "test_api_more", "test_api_hooks", "test_api_texts", "test_api_quests", "test_api_defaults", "test_api_procs", "test_installer", "test_clashes", "test_tour", "test_welcome", "test_patchnotes", "test_fade", "test_media", "test_bags", "test_bags_more", "test_bags_views", "test_bags_shelf", "test_bags_tickets", "test_bags_tipcounts", "test_bag_reports", "test_bags_game", "test_guards", "test_locked", "test_hostile_bg", "test_hostile_fight", "test_hostile_party", "test_hostile_testmode", "test_quests", "test_watchdog", "test_quest_progress", "test_questnav", "test_questie_bridge", "test_towns", "test_givertips", "test_journal", "test_character", "test_character_pet", "test_inspect", "test_craft", "test_craft_profit", "test_craft_game", "test_lfg", "test_mailworld", "test_mail_ledger", "test_mail", "test_mail_game", "test_mail_ledger_mogul", "test_ah", "test_ah_market", "test_ah_store", "test_ah_items", "test_ah_scan", "test_ah_search", "test_ah_browse", "test_ah_buy", "test_ah_post", "test_ah_tooltip", "test_ah_window", "test_ah_swap_overlay", "test_ah_buypage", "test_ah_sellpage", "test_ah_auctions", "test_social", "test_guild", "test_legacy", "test_npc", "test_npc_trainer", "test_npc_popups", "test_book", "test_book_talents", "test_book_spend", "test_book_spells", "test_book_training", "test_book_fight", "test_ptrbutton", "test_bugreport",
+    "test_character_addons", "test_bags_cd", "test_npc_pad",
     "test_stub_reuse", "test_mogul_contract", "test_lag", "test_locale", "test_dev", "test_hygiene",
 }
 if T.docs then TEST_FILES[#TEST_FILES + 1] = "test_docs" end
 
--- Slow files: every-combination sweeps (group frames; every setting and event
--- in a battleground, a fight, a keystone, test mode), over half the suite's
--- time. Skipped by a plain run and by --par; included by --all, or when named.
+-- Slow files: every-combination sweeps (group frames; every option of the frame
+-- styles; every setting and event in a battleground, a fight, a keystone, test
+-- mode), over half the suite's time. Skipped by a plain run and by --par;
+-- included by --all, or when named.
 local SLOW = { test_group = true, test_group_sweep = true, test_hostile_bg = true, test_hostile_fight = true,
-               test_hostile_party = true, test_hostile_testmode = true }
+               test_hostile_party = true, test_hostile_testmode = true, test_ribbon_sweep = true }
 
 local filter, all, par, one, only
 for _, a in ipairs(arg or {}) do
@@ -171,12 +209,15 @@ local function wanted(file)
     return all or not SLOW[file]
 end
 
--- Parallel: one child process per file, each run with --one, one slot per four
--- logical cores, at low priority on Windows. All ~70 at once froze the PC and the
--- game, and one per physical core still swamped it, since low priority doesn't
--- shield memory (up to 2.7 GB a file). Each slot takes the next file when it's
--- free; starting them in list order instead left every other slot idle behind one
--- slow file. Results print in list order.
+-- Parallel: one child process per file, each run with --one, in slotCount() slots,
+-- at low priority on Windows. All ~70 at once froze the PC and the game, and one
+-- per physical core still swamped it, since low priority doesn't shield memory
+-- (up to 3.4 GB a file). Each slot takes the next file when it's free; starting
+-- them in list order instead left every other slot idle behind one slow file.
+-- Results print in list order.
+-- A full run (no file names given) waits in line for any other full run on the
+-- machine to end, so one full run at a time gets the slots instead of several
+-- sharing them and all finishing late.
 if par then
     local jobs, skippedSlow = {}, {}
     for _, file in ipairs(TEST_FILES) do
@@ -186,9 +227,18 @@ if par then
             skippedSlow[#skippedSlow + 1] = file
         end
     end
-    local windows = package.config:sub(1, 1) == "\\"
-    local cores = tonumber(os.getenv("NUMBER_OF_PROCESSORS") or "") or 4
-    local pool = math.max(2, math.floor(cores / 4))
+    local windows = WINDOWS
+    local pool = slotCount()
+    if windows and not filter and not only then
+        local ffi = win()
+        -- Held until this run exits; the system frees it then, even after a crash.
+        local lock = ffi.C.CreateMutexA(nil, 0, "Local\\DaylightUI_tests_full_run")
+        if ffi.C.WaitForSingleObject(lock, 0) == 0x102 then
+            io.write("Another full test run is going; waiting for it to finish...\n")
+            io.flush()
+            ffi.C.WaitForSingleObject(lock, 0xFFFFFFFF)
+        end
+    end
     -- Names unique to this run, since other runs may happen at the same time.
     local base = (os.getenv("TEMP") or os.getenv("TMPDIR") or "/tmp") .. "/dui_par_" .. os.time()
         .. "_" .. string.match(tostring({}), "%x+$")
@@ -223,6 +273,7 @@ if par then
         if fh then fh:close() end
         os.remove(base .. "." .. job.file .. ".out")
         local p, f = string.match(out, "(%d+) passed, (%d+) failed")
+        job.cpu = tonumber(string.match(out, "\ncpu ([%d%.]+)")) or 0
         if not p then
             failed = failed + 1
             failures[#failures + 1] = job.file .. ": no result\n" .. out
@@ -236,7 +287,21 @@ if par then
             end
         end
     end
+    local total, byCpu = 0, {}
+    for i, job in ipairs(jobs) do
+        total, byCpu[i] = total + job.cpu, job
+        if job.cpu > FILE_BUDGET and not SLOW[job.file] then
+            failed = failed + 1
+            failLines[#failLines + 1] = string.format(
+                "FAIL %s took %.0f CPU s, over the %d s a file may take: split it, or move its sweep into SLOW\n",
+                job.file, job.cpu, FILE_BUDGET)
+        end
+    end
+    table.sort(byCpu, function(a, b) return a.cpu > b.cpu end)
+    local top = {}
+    for i = 1, math.min(5, #byCpu) do top[i] = string.format("%s %.0f", byCpu[i].file, byCpu[i].cpu) end
     for _, f in ipairs(failures) do io.write("--- ", f, "\n\n") end
+    io.write(string.format("CPU %.0f s in all; slowest files: %s\n", total, table.concat(top, ", ")))
     for _, line in ipairs(failLines) do io.write(line) end
     if #skippedSlow > 0 then io.write("(the ", #skippedSlow, " slow sweeps skipped: --par --all runs them)\n") end
     io.write(string.format("%d passed, %d failed (%d files, in parallel)\n", passed, failed, #jobs))
@@ -289,6 +354,7 @@ for _, file in ipairs(TEST_FILES) do
 end
 
 io.write(string.format("\n%d passed, %d failed\n", passed, failed))
+if one then io.write(string.format("cpu %.1f\n", cpuSeconds())) end
 if #skipped > 0 then io.write("skipped slow: ", table.concat(skipped, ", "), " (run with --par --all)\n") end
 for _, f in ipairs(failures) do io.write("\n--- ", f, "\n") end
 os.exit(failed == 0 and 0 or 1)

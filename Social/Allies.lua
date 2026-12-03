@@ -21,9 +21,21 @@ Allies.CHIPS_Y = 44
 Allies.TOP = 76
 Allies.ROW = 42
 Allies.FILTERS = { "all", "party", "trade", "whisper" }
-Allies.FILTER_WORD = { all = ALL or L["All"], party = L["Grouped"], trade = L["Traded"], whisper = L["Whispered"] }
+DUI.WithLanguage(function()
+    Allies.FILTER_WORD = { all = ALL or L["All"], party = L["Grouped"], trade = L["Traded"], whisper = L["Whispered"] }
+end)
 Allies.filter = "all"
 Allies.folds = {}
+Allies.PIN_WARN = 5 * 86400   -- the game warns this close to a pin's end (PIN_EXPIRATION_WARNING_DAYS)
+
+-- The pin's line: kept on the list, or how long it has left once it nears its end.
+function Allies.PinWords(a)
+    if not a.pinned then return nil end
+    if a.pinLeft and a.pinLeft <= Allies.PIN_WARN then
+        return string.format(L["Pin ends in %s"], ns.Data.Span(a.pinLeft)), Style.INK.WARN
+    end
+    return L["Pinned: kept on your list"], Style.INK.LABEL
+end
 
 local function W() return DUI.Widgets end
 local function Rows() return DUI.Lfg.Rows end
@@ -36,11 +48,19 @@ function Allies.Tip(owner, a)
     T.Clear()
     local r, g, b = Style.ClassTextColor(a.class)
     T.Title(a.name, r, g, b)
-    T.Sub(((a.level and string.format(L["Level %s"], a.level) .. " ") or "") .. Rows().ClassWord(a.class))
-    T.Text(a.what .. (a.when and (" · " .. Data().Ago(a.when)) or ""))
-    if a.location and a.online then T.Line(L["Zone"], a.location) end
+    -- Level (its number in the class color) and class, as the Friends tooltip has them.
+    local who, race = ns.Friends.Identity(a, r, g, b)
+    T.Sub(who)
+    if race then T.Sub(race) end
+    -- What it was and when, on two lines, so each has the whole width.
+    T.Text(a.what)
+    if a.when then T.Text(Data().Ago(a.when), Style.INK.LABEL) end
+    -- The zone on its own line, not beside a label, so a long one has the whole width.
+    if a.location and a.online then T.Text(a.location) end
     if a.note then T.Line(L["Note"], a.note) end
-    if a.pinned then T.Text(L["Pinned: kept on your list"], Style.INK.LABEL) end
+    local pin, pinInk = Allies.PinWords(a)
+    if pin then T.Text(pin, pinInk) end
+    if a.requested then T.Text(L["Friend request sent"], Style.INK.LABEL) end
     T.Gap()
     T.Hint(L["Click: pick to whisper or invite"])
     T.Hint(L["Right-click: more"])
@@ -57,14 +77,18 @@ function Allies.Menu(owner, a)
     add("note", L["Set note..."])
     if Data().CanFriendAlly(a) then add("friend", L["Add friend"]) end
     add("ignore", IGNORE or L["Ignore"])
+    if Data().CanReport(a.guid) then add("report", REPORT_PLAYER or L["Report player"]) end
+    add("copy", COPY_CHARACTER_NAME or L["Copy character name"])
     W().OpenMenu(owner, keys, values, nil, function(k)
         if k == "whisper" then Data().Whisper(a.name)
         elseif k == "invite" then Data().Invite(a.name)
         elseif k == "pin" then Data().Pin(a, not a.pinned)
         elseif k == "note" then W().Prompt(string.format(L["A note for %s:"], a.short or a.name), a.note or "", function(text) Data().AllyNote(a, text) end)
         elseif k == "friend" then Data().AddFriend(a.name)
-        elseif k == "ignore" then Data().Ignore(a.name) end
-    end, nil, { atCursor = true })
+        elseif k == "ignore" then Data().Ignore(a.name)
+        elseif k == "report" then Data().Report("RecentAlly", a.name, a.guid)
+        elseif k == "copy" then Data().CopyName(a.name) end
+    end, nil, { atCursor = true, whisper = { whisper = { name = a.name } } })
 end
 
 local function picked()
@@ -87,10 +111,10 @@ function Allies.Spec(a)
         buttons[#buttons + 1] = { text = INVITE or L["Invite"], primary = true, onClick = function() local x = picked(); if x then Data().Invite(x.name) end end }
     end
     if a.online then
-        buttons[#buttons + 1] = { text = WHISPER or L["Whisper"], onClick = function() local x = picked(); if x then Data().Whisper(x.name) end end }
+        buttons[#buttons + 1] = { text = WHISPER or L["Whisper"], whisper = { name = a.name }, onClick = function() local x = picked(); if x then Data().Whisper(x.name) end end }
     end
     buttons[#buttons + 1] = { text = a.pinned and L["Unpin"] or L["Pin"], onClick = function() local x = picked(); if x then Data().Pin(x, not x.pinned) end end }
-    if Data().CanFriendAlly(a) then
+    if Data().CanFriendAlly(a) and not a.requested then
         buttons[#buttons + 1] = { text = L["Add friend"], onClick = function() local x = picked(); if x then Data().AddFriend(x.name) end end }
     end
     local rows = {}
@@ -101,12 +125,14 @@ function Allies.Spec(a)
     add(LEVEL or L["Level"], a.level and tostring(a.level))
     add(L["Race"], a.race)
     if a.online then add(L["Zone"], a.location) end
-    local word = a.faction and (a.faction == "Horde" and (FACTION_HORDE or L["Horde"]) or (FACTION_ALLIANCE or L["Alliance"]))
+    local word = ns.Friends.FactionWord(a.faction)
     add(L["Faction"], word)
     -- How you met, whole (it can be long): its own titled block, under the faction.
     add(L["History"], a.what .. (a.when and (" · " .. Data().Ago(a.when)) or ""))
     add(L["Note"], a.note)
-    if a.pinned then add(nil, L["Pinned: kept on your list"], ink.LABEL) end
+    local pin, pinInk = Allies.PinWords(a)
+    add(nil, pin, pinInk)
+    if a.requested then add(nil, L["Friend request sent"], ink.LABEL) end
     local icon
     if a.class and DUI.ClassIcon then icon = { DUI.ClassIcon(a.class) } end
     local color = ink.OFF

@@ -804,7 +804,7 @@ T.test("fade: the faded alpha never goes above opacity; a bad opacity falls back
     area(DUI, "tf", { mode = "always", alpha = 0.7, mouseover = true, delay = 0, opacity = 0.4 }, { a })
     settle(F)
     T.near(a:GetAlpha(), 0.4, 1e-6, "faded 70% over opacity 40%: stays at 40%")
-    DUI.DB.General().tf.alpha = 0.2
+    DUI:Set("general", "tf.alpha", 0.2)
     settle(F)
     T.near(a:GetAlpha(), 0.2, 1e-6)
     local _, _, faded, opacity = F.State("tf")
@@ -914,6 +914,44 @@ T.test("fade: 'Fade only in the open world' shows everything in dungeons, raids,
     stub.Advance(3)
     settle(F)
     T.near(a:GetAlpha(), 0.2, 1e-6, "switched off inside: fades as set")
+end)
+
+T.test("fade: 'Fade everything on a flight path' hushes the whole UI while on a taxi", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local flying = false
+    local was = _G.UnitOnTaxi
+    _G.UnitOnTaxi = function(unit) return unit == "player" and flying end
+    T.eq(DUI.DB.General().fadeOnFlight, false, "off out of the box")
+    local a = frame()
+    area(DUI, "tflight", { mode = "never", opacity = 1 }, { a })
+    settle(F); settle(F)
+    flying = true
+    stub.FireEvent("PLAYER_CONTROL_LOST")
+    stub.Advance(5)
+    settle(F); settle(F)
+    T.eq(a:GetAlpha(), 1, "switch off: a flight changes nothing")
+    DUI:Set("general", "fadeOnFlight", true)
+    stub.Advance(5)
+    settle(F); settle(F)
+    T.eq(a:GetAlpha(), 0, "switch on mid-flight: faded away")
+    flying = false
+    stub.FireEvent("PLAYER_CONTROL_GAINED")
+    stub.Advance(3)
+    settle(F); settle(F)
+    T.eq(a:GetAlpha(), 1, "back on landing")
+    -- The taxi flag can come a moment after control is lost.
+    stub.FireEvent("PLAYER_CONTROL_LOST")
+    flying = true
+    stub.RunTimers()
+    stub.Advance(5)
+    settle(F); settle(F)
+    T.eq(a:GetAlpha(), 0, "a late taxi flag still fades it")
+    DUI:Set("general", "fadeOnFlight", false)
+    stub.Advance(3)
+    settle(F); settle(F)
+    T.eq(a:GetAlpha(), 1, "turned off mid-flight: back")
+    _G.UnitOnTaxi = was
 end)
 
 T.test("fade: the Show everything key shows every area, a second press fades them back at once", function()
@@ -1431,22 +1469,9 @@ local function counted(f)
     return f
 end
 
-T.test("fade: frame buffers stay off by default, even for an area that asks", function()
-    local DUI = stub.Load()
-    local F = DUI.Fade
-    local f = counted(frame(false))
-    area(DUI, "w0", { mode = "ooc", alpha = 0.4, delay = 0, mouseover = true }, { f }, { whole = true })
-    settle(F)
-    T.falsy(f.buffer, "no buffer")
-    T.falsy(f.flat, "no flattened layers either")
-    T.eq(F.WholeCount(), 0)
-    T.eq(f:GetAlpha(), 0.4, "it still fades")
-end)
-
 T.test("fade: a whole area fades as one picture while it can fade, never its layers one by one", function()
     local DUI = stub.Load()
     local F = DUI.Fade
-    F.BUFFERS = true
     local f = counted(frame(false))
     area(DUI, "w1", { mode = "ooc", alpha = 0.4, delay = 0, mouseover = true }, { f }, { whole = true })
     settle(F)
@@ -1469,7 +1494,6 @@ end)
 T.test("fade: buffers come off while the whole UI is faded away, and back after", function()
     local DUI = stub.Load()
     local F = DUI.Fade
-    F.BUFFERS = true
     local f = counted(frame(false))
     area(DUI, "w1", { mode = "ooc", alpha = 0.4, delay = 0, mouseover = true }, { f }, { whole = true })
     settle(F)
@@ -1490,7 +1514,6 @@ end)
 T.test("fade: a frame's buffer only changes out of combat, and waits for the fight's end", function()
     local DUI = stub.Load()
     local F = DUI.Fade
-    F.BUFFERS = true
     local f = counted(frame(false))
     stub.EnterCombat()
     F.Whole(f, "range", true)
@@ -1505,7 +1528,6 @@ end)
 T.test("fade: the UI fading skips a frame that never faded", function()
     local DUI = stub.Load()
     local F = DUI.Fade
-    F.BUFFERS = true
     local f = counted(frame(false))
     F.Whole(f, "range", false)
     F.SetUIAlpha(0.5)
@@ -1517,7 +1539,6 @@ end)
 T.test("fade: replacing and emptying a mutable frame list releases departed buffers", function()
     local DUI = stub.Load()
     local F = DUI.Fade
-    F.BUFFERS = true
     local a, b = counted(frame(false)), counted(frame(false))
     local list = { a }
     area(DUI, "whole", { mode = "always", alpha = 0.4, delay = 0, mouseover = false }, list, { whole = true })
@@ -1541,7 +1562,6 @@ end)
 T.test("fade: whole ownership follows list and setting changes while resting at full opacity", function()
     local DUI = stub.Load()
     local F = DUI.Fade
-    F.BUFFERS = true
     local a, b = counted(frame(false)), counted(frame(false))
     local list = { a }
     local settings = { mode = "ooc", alpha = 0.4, delay = 0, mouseover = false }
@@ -1556,15 +1576,33 @@ T.test("fade: whole ownership follows list and setting changes while resting at 
     stub.LeaveCombat()
     T.eq(a.buffer, false, "membership was reconciled even without an alpha change")
     T.eq(b.buffer, true)
-    settings.mode = "never"
+    DUI:Set("general", "whole.mode", "never")
     F.Step()
     T.eq(b.buffer, false, "Never releases the request even while already at full opacity")
+end)
+
+-- The ticker keeps each area's settings until a setting changes; a write that skips
+-- DUI:Set (a profile filled in place) is still picked up within Fade.REREAD.
+T.test("fade: kept settings follow DUI:Set at once and a raw write within Fade.REREAD", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local a = frame()
+    local s = { mode = "never", alpha = 0, mouseover = true, delay = 0 }
+    area(DUI, "tf", s, { a })
+    settle(F)
+    T.eq(a:GetAlpha(), 1, "Never: shown")
+    DUI:Set("general", "tf.mode", "always")
+    settle(F)
+    T.eq(a:GetAlpha(), 0, "a DUI:Set change is read on the next tick")
+    s.mode = "never"
+    stub.Advance(F.REREAD + 0.1)
+    settle(F)
+    T.eq(a:GetAlpha(), 1, "a raw write is picked up within Fade.REREAD")
 end)
 
 T.test("fade: re-registering an area releases old frames and keeps an independent range request", function()
     local DUI = stub.Load()
     local F = DUI.Fade
-    F.BUFFERS = true
     local a, b = counted(frame(false)), counted(frame(false))
     local settings = { mode = "always", alpha = 0.4, delay = 0, mouseover = false }
     area(DUI, "whole", settings, { a, b }, { whole = true })
@@ -1580,7 +1618,6 @@ end)
 T.test("fade: overlapping areas release only their own whole request", function()
     local DUI = stub.Load()
     local F = DUI.Fade
-    F.BUFFERS = true
     local f = counted(frame(false))
     local settings = { mode = "always", alpha = 0.4, delay = 0, mouseover = false }
     local left, right = { f }, { f }
@@ -1600,7 +1637,6 @@ end)
 T.test("fade: a departed request queued in combat never enables a buffer afterwards", function()
     local DUI = stub.Load()
     local F = DUI.Fade
-    F.BUFFERS = true
     local f = counted(frame(false))
     local list = { f }
     stub.EnterCombat()
@@ -1651,4 +1687,166 @@ T.test("fade: two whole-UI fades each keep theirs, the UI shows the lowest", fun
     T.eq(UIParent:GetAlpha(), 0, "the AFK screen closing leaves the NPC scene's fade")
     F.SetUIAlpha(1, "npc")
     T.eq(UIParent:GetAlpha(), 1, "both done: the UI is back")
+end)
+
+T.test("fade: Show keeps an area at its opacity while any reason asks, easing in, and back once none do", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local a = frame()
+    area(DUI, "shownArea", { mode = "always", alpha = 0, mouseover = false, delay = 0, opacity = 0.8 }, { a })
+    stub.Advance(1)
+    settle(F)
+    T.eq(a:GetAlpha(), 0, "faded")
+    F.Show("shownArea", "one", true)
+    play(F, 0.05)
+    local partway = a:GetAlpha()
+    T.truthy(partway > 0 and partway < 0.8, "eases in, not at once: " .. partway)
+    settle(F)
+    T.eq(a:GetAlpha(), 0.8, "at its own opacity")
+    F.Show("shownArea", "two", true)
+    F.Show("shownArea", "one", false)
+    stub.Advance(1)
+    settle(F)
+    T.eq(a:GetAlpha(), 0.8, "shown while another reason still asks")
+    F.Show("shownArea", "two", false)
+    stub.Advance(1)
+    settle(F)
+    T.eq(a:GetAlpha(), 0, "faded again once none do")
+    F.Show("noSuchArea", "one", true)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Players with several monitors put it on their game screen: the welcome line
+-- has an unlock handle, and untouched it sits exactly where it always did.
+T.test("fade: the welcome line has an unlock handle; untouched it stays where it was, moved it follows", function()
+    local DUI = stub.Load({ intro = true })
+    local F = DUI.Fade
+    local M = DUI.Movers
+    DUI.DB.Character().install = "done"
+    DUI.DB.General().scale = 1.25
+    login(true, F)
+    local holder = _G.DaylightUIWelcomeHolder
+    T.truthy(M.Get("welcome") and holder, "a mover and its holder")
+    T.near(holder:GetScale(), 1, 0.001, "unscaled, as the line always was")
+    local p, rel, rp, x, y = holder:GetPoint(1)
+    T.eq(p, "CENTER"); T.eq(rel, UIParent); T.eq(rp, "CENTER"); T.eq(x, 0)
+    T.near(y, F.WELCOME.y, 0.001, "the old spot")
+    local wl = F.welcome
+    T.eq(wl:GetParent(), holder, "the line inside it")
+    local _, wrel, wrp = wl:GetPoint(1)
+    T.eq(wrel, holder); T.eq(wrp, "CENTER")
+    DUI.DB.Positions()["welcome"] = { 500, 40 }
+    M.Apply("welcome")
+    local _, rel2, rp2, x2, y2 = holder:GetPoint(1)
+    T.eq(rel2, UIParent); T.eq(rp2, "CENTER"); T.near(x2, 500, 0.001, "moved"); T.near(y2, 40, 0.001)
+    M.Unlock()
+    T.truthy(M.Handle("welcome") and M.Handle("welcome"):IsShown(), "unlock shows its handle")
+    M.Lock()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A Threat window set to show only in combat came up in the first fight, faded
+-- out after it, and never came back until a reload: it was hidden (off the
+-- area's list) while still painted faded, and shown again only once the area
+-- was back at full, where newcomers weren't painted.
+T.test("fade: a frame that left faded and rejoins at full gets full again", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local a, w = frame(), frame()
+    local list = { a, w }
+    area(DUI, "tw", { mode = "ooc", alpha = 0, mouseover = false, delay = 0 }, list)
+    stub.Advance(3)
+    settle(F)
+    T.eq(w:GetAlpha(), 0, "out of a fight: faded")
+    -- The window goes away after the fight, still faded.
+    list[2] = nil
+    w:Hide()
+    stub.EnterCombat()
+    settle(F)
+    T.eq(a:GetAlpha(), 1, "the next fight: the area is full")
+    -- The window comes back once the area is already full.
+    w:Show()
+    list[2] = w
+    settle(F)
+    T.eq(w:GetAlpha(), 1, "the window is painted full too")
+end)
+
+-- How many times the areas ask Fade.Whole while work runs.
+local function wholeAsksDuring(F, work)
+    local real, n = F.Whole, 0
+    F.Whole = function(...)
+        n = n + 1
+        return real(...)
+    end
+    local ok, err = pcall(work)
+    F.Whole = real
+    if not ok then error(err, 0) end
+    return n
+end
+
+T.test("fade: a whole area moving or resting asks for its buffers once, not every frame or tick", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local list = {}
+    for i = 1, 5 do list[i] = counted(frame(false)) end
+    area(DUI, "whole", { mode = "ooc", alpha = 0.4, delay = 0, mouseover = true }, list, { whole = true })
+    settle(F)
+    T.eq(list[1]:GetAlpha(), 0.4, "faded")
+    T.eq(list[1].buffer, true)
+    local asks = wholeAsksDuring(F, function()
+        for _ = 1, 5 do F.Step() end
+        list[1].__over = true
+        F.Step()
+        play(F, 1)
+    end)
+    T.eq(list[1]:GetAlpha(), 1, "back under the mouse")
+    T.eq(asks, 0, "the same five frames: nothing asked again over a second of fading and six ticks")
+    -- A frame joining the list in place mid-fade still fades whole at once.
+    list[1].__over = false
+    stub.Advance(1)
+    F.Step()
+    local joined = counted(frame(false))
+    list[6] = joined
+    play(F, 0.05)
+    T.eq(joined.buffer, true, "the newcomer is asked for on the next frame of the fade")
+    play(F, 2)
+    T.eq(joined:GetAlpha(), 0.4)
+end)
+
+T.test("fade: a new target with every area on Never checks nothing", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    area(DUI, "tn", { mode = "never" }, { frame() })
+    settle(F)
+    local real, steps = F.Step, 0
+    F.Step = function(...)
+        steps = steps + 1
+        return real(...)
+    end
+    stub.units.target = { name = "Boar" }
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    T.eq(steps, 0, "nothing can change: no check")
+    DUI:Set("general", "tn.mode", "ooc")
+    DUI:Set("general", "tn.target", true)
+    steps = 0
+    stub.units.target = { name = "Wolf" }
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    T.eq(steps, 1, "an area that shows with a target is checked at once")
+    F.Step = real
+    stub.units.target = nil
+end)
+
+T.test("fade: measuring the cursor on a frame with a secret answer makes no garbage", function()
+    local DUI = stub.Load()
+    local F = DUI.Fade
+    local H = require("helpers")
+    local f = CreateFrame("Frame", nil, UIParent)
+    local yes = stub.Secret(true)
+    function f:IsMouseOver() return yes end
+    function f:GetLeft() return 10 end
+    function f:GetRight() return 50 end
+    function f:GetTop() return 50 end
+    function f:GetBottom() return 10 end
+    local kb = H.garbageMadeBy(function() F.Over(f) end, 500)
+    T.truthy(kb < 1, string.format("500 checks made %.2f KB", kb))
 end)

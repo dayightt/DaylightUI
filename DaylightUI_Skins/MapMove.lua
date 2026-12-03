@@ -289,27 +289,26 @@ local function hook(f)
         MapMove.Apply()
         C_Timer.After(0, MapMove.Apply)
     end)
+    local function soon()
+        MapMove.Apply()
+        C_Timer.After(0, MapMove.Apply)
+    end
+    -- When maximized, the window grows or shrinks as the quest list opens or
+    -- closes (MapMove.LogBeside). The game lays its panels out again right after
+    -- (SetQuestLogPanelShown ends in UpdateUIPanelPositions), so that post-hook
+    -- covers it. Never a script on the quest list itself: it's inside the map, and
+    -- the game shows it while opening the map, before placing the quest pins,
+    -- which a script of ours there left tainted (blocked in a fight).
     for _, name in ipairs({ "ShowUIPanel", "HideUIPanel", "UpdateUIPanelPositions" }) do
-        if type(_G[name]) == "function" then hooksecurefunc(name, MapMove.Apply) end
+        if type(_G[name]) == "function" then hooksecurefunc(name, soon) end
     end
     -- Maximized: back to the game's size and scale 1. Minimized: the skin's again.
     -- These fire before the game sets its own size and the zone buttons' spot,
     -- so apply next frame too.
     local reg = _G.EventRegistry
     if type(reg) == "table" and type(reg.RegisterCallback) == "function" then
-        local function soon()
-            MapMove.Apply()
-            C_Timer.After(0, MapMove.Apply)
-        end
         reg:RegisterCallback("WorldMapMaximized", soon, MapMove)
         reg:RegisterCallback("WorldMapMinimized", soon, MapMove)
-        -- When maximized, the window grows or shrinks as the quest list opens
-        -- or closes (MapMove.LogBeside).
-        local log = f.QuestLog
-        if type(log) == "table" and log.HookScript then
-            log:HookScript("OnShow", soon)
-            log:HookScript("OnHide", soon)
-        end
     end
 end
 

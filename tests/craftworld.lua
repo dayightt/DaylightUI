@@ -11,6 +11,10 @@
 --     "Blizzard_Professions"). Its OnHide calls CloseTradeSkill, and
 --     TRADE_SKILL_CLOSE hides it unless its BookPage shows
 --     (ProfessionsMixin:OnHide, OnTradeSkillClosed).
+--   * Herbalism's Gardening and Fishing's Bait and Tackle (a profession with
+--     castOnly) open only from their spell: players found a tab that called
+--     OpenTradeSkill with their skill line opened nothing, while the spell from
+--     a macro did. How the client refuses is a guess: here it returns false.
 --   * GetAllRecipeIDs lists every recipe, learned or not.
 --
 --   * The slot filter (Camelot Professions.InitSlotsFilter, the game's
@@ -87,6 +91,8 @@ end
 
 PW.CATEGORIES = { [10] = { name = "Materials", uiOrder = 5 }, [11] = { name = "Cloth Armor", uiOrder = 10 },
                   [20] = { name = "Everyday Meals", uiOrder = 10 } }
+-- The made items' levels (GetItemInfo's fourth answer), for the search's level range.
+PW.LEVELS = { [7048] = 45, [4344] = 10, [4305] = 15, [2996] = 5, [5763] = 20, [2679] = 5 }
 PW.ITEMS = { [4305] = "Bolt of Silk Cloth", [2321] = "Fine Thread", [4306] = "Silk Cloth", [2996] = "Bolt of Linen Cloth",
              [2320] = "Coarse Thread", [2589] = "Linen Cloth", [2997] = "Bolt of Woolen Cloth", [2672] = "Stringy Wolf Meat",
              [7048] = "Azure Silk Hood", [4344] = "Brown Linen Shirt", [5763] = "Red Woolen Bag", [2679] = "Charred Wolf Meat" }
@@ -117,6 +123,24 @@ local function frame()
     local f = CreateFrame("Frame", "ProfessionsFrame", UIParent)
     f:Hide()
     f.CraftingPage = CreateFrame("Frame", nil, f)
+    -- The game's Create All button (SharedButtonSmallTemplate, Forever's crafting
+    -- page): sized to its label on every refresh, and it only ever grows
+    -- (UIButtonFitToTextBehaviorMixin:FitToText, fitTextCanWidthDecrease false,
+    -- padding 30).
+    local all = CreateFrame("Button", nil, f.CraftingPage)
+    all.fitTextWidthPadding = 30
+    all:SetWidth(80)
+    function all:SetTextToFit(text)
+        self:SetText(text)
+        self:FitToText()
+    end
+    function all:FitToText()
+        local minWidth = self.fitTextCanWidthDecrease and 0 or self:GetWidth()
+        self:SetWidth(math.max(minWidth, self:GetTextWidth() + (self.fitTextWidthPadding or 0)))
+    end
+    f.CraftingPage.CreateAllButton = all
+    f.CraftingPage:RegisterEvent("TRADE_SKILL_LIST_UPDATE")
+    f.CraftingPage:SetScript("OnEvent", function(self) self.CreateAllButton:SetTextToFit("Create All [3]") end)
     f.BookPage = CreateFrame("Frame", nil, f)
     f.BookPage:Hide()
     f:SetScript("OnHide", function() C_TradeSkillUI.CloseTradeSkill() end)
@@ -146,11 +170,13 @@ end
 
 -- Someone's link: the game's frame shows first, before any of their data has come
 -- in (the game's IsDataSourceChanging may or may not say so, since a list can also
--- just be empty). PW.LinkArrives brings it (TRADE_SKILL_LIST_UPDATE).
-function PW.LinkOpens(changing)
+-- just be empty). PW.LinkArrives brings it (TRADE_SKILL_LIST_UPDATE). stale: until
+-- then the game still answers with the profession that was open before.
+function PW.LinkOpens(changing, stale)
     asGame(function()
         local f = frame()
-        S().open, S().linked, S().changing = nil, false, changing == true
+        S().open = stale and S().open or nil
+        S().linked, S().changing = false, changing == true
         f.BookPage:Hide()
         f.CraftingPage:Show()
         stub.FireEvent("TRADE_SKILL_SHOW")
@@ -183,7 +209,8 @@ function PW.SetBag(itemID, n)
 end
 
 -- A skill point: the rank goes up and the list event comes.
--- Items an enchant can go on: { { guid, name, enchant = what's on it } }.
+-- Items an enchant can go on: { { guid, name, enchant = what's on it, stacks = its
+-- stack size (gear: none) } }.
 function PW.EnchantItems(list) S().enchantItems = list end
 
 -- The game's rule (its REPLACE_TRADESKILL_ENCHANT dialog): an item with an enchant
@@ -218,8 +245,13 @@ function PW.Cast(ok)
     if c.left > 0 then askReplace(c) end
 end
 
--- Sets a recipe's cooldown by hand in seconds left, or clears it with nil.
-function PW.Cooldown(id, seconds) S().cds[id] = seconds end
+-- Sets a recipe's cooldown by hand in seconds left, or clears it with nil. isDay:
+-- it resets at midnight; charges, max: a recipe with charges.
+function PW.Cooldown(id, seconds, isDay, charges, max)
+    S().cds[id] = seconds
+    S().cdInfo = S().cdInfo or {}
+    S().cdInfo[id] = { isDay == true, charges or 0, max or 0 }
+end
 
 function PW.SkillUp(skillLine)
     local p = prof(skillLine or S().open)
@@ -236,7 +268,22 @@ end
 
 local function install()
     Enum.SpellBookSpellBank = Enum.SpellBookSpellBank or { Player = 0, Pet = 1 }
-    _G.ShowUIPanel = function(f) record("ShowUIPanel", f:GetName()); f:Show() end
+    -- A secure click casting a profession's spell opens it, as the game's own tab
+    -- does (ProfessionsLargeRightTabMixin:CastProfessionSpell). Cast while that
+    -- profession is open, it closes it.
+    stub.CastSpell = function(spellID)
+        for _, p in ipairs(S().profs) do
+            if p.spellID == spellID then
+                record("CastSpell", spellID)
+                local open = S().open == p.skillLine
+                C_Timer.After(0, function()
+                    if open then asGame(C_TradeSkillUI.CloseTradeSkill) else PW.Open(p.skillLine) end
+                end)
+            end
+        end
+    end
+    stub.onReset[#stub.onReset + 1] = function() stub.CastSpell = nil end
+    _G.ShowUIPanel = function(f) record("ShowUIPanel", f:GetName()); stub.PlacePanel(f); f:Show() end
     -- The game's rule (UIParentPanelManager.lua) checks CheckProtectedFunctionsAllowed,
     -- so from addon code in combat it does nothing.
     _G.HideUIPanel = function(f)
@@ -275,6 +322,20 @@ local function install()
         if spellInfo then return spellInfo(slot, bank) end
         return nil
     end
+    -- The game's modified item click (ItemButtonTemplate.lua): Shift hands the link
+    -- to ChatFrameUtil.InsertLink, which says whether anything took it.
+    _G.HandleModifiedItemClick = function(link)
+        if not link then return false end
+        if type(IsModifiedClick) == "function" and IsModifiedClick("CHATLINK") then
+            local U = _G.ChatFrameUtil
+            return type(U) == "table" and type(U.InsertLink) == "function" and U.InsertLink(link) == true
+        end
+        return false
+    end
+    C_SpellBook.IsSpellInSpellBook = function(id)
+        local r = recipe(id)
+        return r ~= nil and r.learned ~= false
+    end
     C_SpellBook.PickupSpellBookItem = function(slot, bank) record("PickupSpellBookItem", slot, bank) end
     C_Item.GetItemLocation = function(guid)
         for _, item in ipairs(S().enchantItems or {}) do
@@ -284,6 +345,7 @@ local function install()
     C_Item.GetItemName = function(loc) return loc.name end
     C_Item.GetItemIcon = function(loc) return loc.icon or 134952 end
     C_Item.GetItemQuality = function(loc) return loc.quality or 2 end
+    C_Item.GetItemMaxStackSize = function(loc) return loc.stacks or 1 end
     C_Item.ReplaceTradeskillEnchant = function()
         record("ReplaceTradeskillEnchant")
         if S().crafting then S().crafting.asking = nil end
@@ -308,7 +370,7 @@ local function install()
                 for _, p in ipairs(S().profs) do for _, r in ipairs(p.recipes) do if r.out == id then return r.quality end end end
                 return 1
             end
-            return known, "|cffffffff|Hitem:" .. id .. "|h[" .. known .. "]|h|r"
+            return known, "|cffffffff|Hitem:" .. id .. "|h[" .. known .. "]|h|r", 1, PW.LEVELS[id] or 1
         end
     end
     local casting = keep(_G, "UnitCastingInfo")
@@ -377,6 +439,10 @@ local function install()
             return { recipeID = r.id, name = r.name, icon = 2000 + r.id, categoryID = r.cat, learned = r.learned ~= false,
                 relativeDifficulty = r.difficulty, numSkillUps = r.skillUps or 1, canSkillUp = r.difficulty ~= 3,
                 favorite = r.favorite == true,
+                -- A recipe the game won't let you make (its lock icon and reason), and
+                -- a recipe's own words for Create and Create All.
+                disabled = r.disabled ~= nil, disabledReason = r.disabled,
+                abilityVerb = r.verb, abilityAllVerb = r.allVerb,
                 isEnchantingRecipe = r.enchant == true, isDummyRecipe = false,
                 -- The made item's link. An enchant makes none.
                 hyperlink = not r.enchant and ("|cffffffff|Hitem:" .. (9000 + r.id) .. "|h[" .. r.name .. "]|h|r") or nil }
@@ -400,7 +466,8 @@ local function install()
         GetCraftableCount = function(id) local r = recipe(id); return r and craftable(r) or 0 end,
         GetRecipeCooldown = function(id)
             local left = S().cds[id]
-            return left, false, 0, 0
+            local info = S().cdInfo and S().cdInfo[id] or { false, 0, 0 }
+            return left, info[1], info[2], info[3]
         end,
         GetRecipeRequirements = function(id) local r = recipe(id); return r and r.requires or {} end,
         GetRecipeDescription = function(id) local r = recipe(id); return r and r.description or "" end,
@@ -416,7 +483,8 @@ local function install()
         OpenTradeSkill = function(skillLine)
             if not stub.HardwareOnly("OpenTradeSkill") then return false end
             record("OpenTradeSkill", skillLine)
-            if not prof(skillLine) then return false end
+            local p = prof(skillLine)
+            if not p or p.castOnly then return false end
             C_Timer.After(0, function() PW.Open(skillLine) end)
             return true
         end,
@@ -438,7 +506,12 @@ local function install()
             if refused("CraftEnchant") then return end
             local r = recipe(id)
             if not (r and target) then return end
-            S().crafting = { id = id, name = r.name, mats = r.mats, left = n or 1, target = target }
+            -- The game's own window only ever asks for more than one cast onto an item
+            -- that stacks (ProfessionsCraftingPageMixin:GetCraftableCount counts gear as
+            -- one). Asked for more on gear, the first cast lands and no other starts, with
+            -- no event to say so (a player's "Making 2 of 29").
+            local casts = (target.stacks or 1) > 1 and (n or 1) or 1
+            S().crafting = { id = id, name = r.name, mats = r.mats, left = casts, target = target }
             askReplace(S().crafting)
         end,
         GetEnchantItems = function()
@@ -478,8 +551,25 @@ local function install()
             if not recraft then for i, t in ipairs(S().tracked) do out[i] = t end end
             return out
         end,
-        OpenRecipe = function(id) record("OpenRecipe", id) end,
-        HasNoReagentCost = function(id) local r = recipe(id); return r ~= nil and #r.mats == 0 end,
+        -- The tracker's click (Blizzard_ProfessionsRecipeTracker.lua). The client
+        -- opens the recipe's profession and answers OPEN_RECIPE_RESPONSE; when it
+        -- answers relative to the list isn't in the game's Lua, so here it comes
+        -- while the list is still changing (the game's own frame defers it then).
+        OpenRecipe = function(id)
+            record("OpenRecipe", id)
+            local _, p = recipe(id)
+            if not p then return end
+            C_Timer.After(0, function()
+                S().changing = true
+                stub.FireEvent("OPEN_RECIPE_RESPONSE", id, p.skillLine, p.skillLine)
+                S().changing = false
+                PW.Open(p.skillLine)
+            end)
+        end,
+        -- A recipe with free = true keeps its materials listed but costs none (a rogue's
+        -- poisons with the Reagent Economy Legacy perk): GetCraftableCount still counts
+        -- the bags, as a guess; the game's own window never asks it.
+        HasNoReagentCost = function(id) local r = recipe(id); return r ~= nil and (#r.mats == 0 or r.free == true) end,
     }
 end
 

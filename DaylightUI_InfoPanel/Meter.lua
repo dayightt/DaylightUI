@@ -147,7 +147,7 @@ local function fallbackOptions()
         for _, b in ipairs(Meter.TIERS) do
             if b.breakpoint >= 1 then tiers[#tiers + 1] = b end
         end
-        local ok, c = pcall(CreateAbbreviateConfig, tiers)
+        local ok, c = DUI.SafeReturn(CreateAbbreviateConfig, tiers)
         if ok and c then fallback = { config = c } end
     end
     return fallback or nil
@@ -292,7 +292,7 @@ function Meter.PaintText(row, token, cfg)
     end
     if name then row.name:SetTextColor(Meter.NameColor(token, cfg)) end
     local v = Style.INK.VALUE
-    if amount then row.amount:SetTextColor(v[1], v[2], v[3]) end
+    if amount then DUI.Palette.Paint(row.amount, "SetTextColor", v, 1) end
 end
 
 -- Plugins (DaylightUI.API's Paint, kind "meterrow"): a claimed piece of the
@@ -306,12 +306,16 @@ function Meter.Painting()
     return type(R) == "table" and R.Painting("meterrow")
 end
 
--- Color a bar for a source: custom color, class gradient, or flat class color.
--- c is the color settings to use; defaults to the first meter's.
+-- Color a bar for a source: custom color, custom gradient, class gradient, or
+-- flat class color. c is the color settings to use; defaults to the first meter's.
 function Meter.PaintBar(sb, src, token, c)
     local cfg = c or Meter.Config()
     local G = cfg.gradient == true and DUI.Gradients
-    if cfg.barColor == "custom" then
+    if cfg.barColor == "customGradient" and DUI.Gradients then
+        -- Bar gradient off: the gradient's middle, flat.
+        if G then G.PaintStops(sb, cfg.barGradient)
+        else Style.SetBarColor(sb, DUI.Gradients.StopsMid(cfg.barGradient)) end
+    elseif cfg.barColor == "custom" then
         local c = cfg.barCustom
         if G then G.PaintFrom(sb, c)
         else Style.SetBarColor(sb, Style.Soften(c[1], c[2], c[3])) end
@@ -369,7 +373,7 @@ Meter.PaintKey = paintKey   -- the threat meter's rows too
 -- The game keeps one set of fights for every meter: clearing them also
 -- drops each meter's picked fight.
 function Meter.ResetAll()
-    if C_DamageMeter and C_DamageMeter.ResetAllCombatSessions then pcall(C_DamageMeter.ResetAllCombatSessions) end
+    if C_DamageMeter and C_DamageMeter.ResetAllCombatSessions then DUI.SafeCall(C_DamageMeter.ResetAllCombatSessions) end
     Meter.FightsChanged()
     for _, m in ipairs(all) do
         if not m.dead then m.Cleared() end
@@ -479,9 +483,11 @@ local function share()
     end
     -- In a fight the numbers are read again every tick, not only when the
     -- game says they changed (its word comes less often than the numbers do).
+    -- Each meter draws on its own: one that fails is reported and can't keep
+    -- the others, or the ticker itself, from running.
     C_Timer.NewTicker(Meter.REFRESH, function()
         local fight = InCombatLockdown and InCombatLockdown() or false
-        for _, m in ipairs(all) do m.Tick(fight) end
+        for _, m in ipairs(all) do DUI.SafeCall(m.Tick, fight) end
     end)
 end
 
@@ -513,6 +519,20 @@ function Meter.New(m, opts)
     m.hovered = nil              -- the bar under the mouse
 
     function m.Config() return cfg end
+
+    -- Whether clicks and the wheel go through to the world: its setting
+    -- (off | combat | always), never in unlock mode, where it's set up.
+    function m.ClickThrough()
+        local c = cfg and cfg.clickThrough
+        if c ~= "always" and c ~= "combat" then return false end
+        if DUI.Movers and DUI.Movers.unlocked then return false end
+        if c == "combat" then
+            -- The fight's own events: the lockdown starts only after PLAYER_REGEN_DISABLED.
+            if m.fighting ~= nil then return m.fighting end
+            return (InCombatLockdown and InCombatLockdown()) or false
+        end
+        return true
+    end
     -- Test mode with this meter's sample wanted (its test box can untick it:
     -- then it shows as it would, with the real fights).
     function m.Sample() return DUI.testMode and DUI.TestPartShown(part) or false end
@@ -633,9 +653,10 @@ function Meter.New(m, opts)
     local function newRow(i)
         local row = ns.Rows.New(area, cfg.textSize or Meter.TEXT)
         row.meter = m
-        -- A click: the player's breakdown window; Shift: report their spells.
-        -- The mouse coming in straight onto a row starts the hover too.
-        row:EnableMouse(true)
+        -- A click (either button, as the game's meter): the player's breakdown
+        -- window; Shift: report their spells. The mouse coming in straight
+        -- onto a row starts the hover too.
+        row:EnableMouse(not m.ClickThrough())
         row:SetScript("OnEnter", function() if m.HoverStart then m.HoverStart() end end)
         row:SetScript("OnMouseUp", function(self, button) m.RowClick(self, button) end)
         rows[i] = row
@@ -649,7 +670,7 @@ function Meter.New(m, opts)
         if not (src and row:IsShown()) or mode().threat then return end
         if IsShiftKeyDown and IsShiftKeyDown() then
             ns.Report.Toggle(m, nil, src)
-        elseif button == "LeftButton" and ns.BreakdownWindow then
+        elseif (button == "LeftButton" or button == "RightButton") and ns.BreakdownWindow then
             ns.BreakdownWindow.Open(m, src)
         end
     end
@@ -735,7 +756,9 @@ function Meter.New(m, opts)
         if not e then return end
         if on then
             local none = not md.threat and not m.Sample() and #m.Fights() == 0
-            e:SetText(none and L["No fights yet."] or L[md.empty or "No fights yet."])
+            -- The game tracks avoidable damage only in some places, and says so.
+            local note = md.key == "avoidable" and not none and _G.DAMAGE_METER_AVOIDABLE_DAMAGE_NOT_ACTIVE
+            e:SetText(none and L["No fights yet."] or (type(note) == "string" and note) or L[md.empty or "No fights yet."])
             if not e:IsShown() then DUI.Motion.AlphaTo(e, 1, DUI.Motion.FAST) end
         elseif e:IsShown() then
             e:Hide()   -- the rows coming in take its place at once
@@ -1008,7 +1031,8 @@ function Meter.New(m, opts)
         ns.MeterHeader.Hover(header, true)
         makeRoom(true)
         area:SetScript("OnUpdate", function(self)
-            if not self:IsMouseOver() then
+            local menuOpen = ns.MeterHeader.MenuOpen(header)
+            if not self:IsMouseOver() and not menuOpen then
                 ns.MeterHeader.Hover(header, false)
                 makeRoom(false)
                 m.hovered = nil
@@ -1016,7 +1040,8 @@ function Meter.New(m, opts)
                 self:SetScript("OnUpdate", nil)
                 return
             end
-            local bar = hoveredBar()
+            -- A menu opened down over the rows: no breakdown behind it.
+            local bar = not menuOpen and hoveredBar() or nil
             if bar ~= m.hovered then
                 m.hovered = bar
                 -- A threat row has no spells to break down.
@@ -1103,10 +1128,34 @@ function Meter.New(m, opts)
                 snap = true
             end
         end
+        -- Click-through in a fight only: the mouse goes and comes back with it.
+        local function fightMouse() if not m.dead then m.ApplyMouse() end end
+        DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() m.fighting = true; fightMouse() end)
+        DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() m.fighting = false; fightMouse() end)
+        DUI.On("UnlockChanged", fightMouse)
         DUI.RegisterEvent("PLAYER_TARGET_CHANGED", threatChanged)
         DUI.RegisterEvent("PLAYER_REGEN_ENABLED", threatChanged)
         DUI.On("TestModeChanged", resample)
         DUI.On("TestPartChanged", function(key) if key == part then resample() end end)
+    end
+
+    -- Every part that takes the mouse: the area, its rows and the header's
+    -- buttons. Our own frames, so this is fine in a fight.
+    function m.ApplyMouse()
+        if not area then return end
+        local on = not m.ClickThrough()
+        if area:IsMouseEnabled() == on and area.mouseKnown then return end
+        area.mouseKnown = true
+        area:EnableMouse(on)
+        area:EnableMouseWheel(on)
+        for _, row in ipairs(rows) do row:EnableMouse(on) end
+        if header then
+            for _, b in pairs(header.buttons) do b:EnableMouse(on) end
+        end
+        if not on and m.hovered ~= nil then
+            m.hovered = nil
+            ns.Breakdown.Hide()
+        end
     end
 
     function m.Apply(c)
@@ -1114,10 +1163,12 @@ function Meter.New(m, opts)
         -- Keep the game's meter window off, even while ours is collapsed. Only
         -- written when it isn't off already.
         if c.enabled and SetCVar and not (GetCVar and GetCVar("damageMeterEnabled") == "0") then
-            pcall(SetCVar, "damageMeterEnabled", "0")
+            DUI.SafeCall(SetCVar, "damageMeterEnabled", "0")
         end
         ns.MeterHeader.Apply(header, c)
         layoutRows()
+        area.mouseKnown = nil
+        m.ApplyMouse()
         m.Draw()
     end
 

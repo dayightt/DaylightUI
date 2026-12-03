@@ -175,42 +175,32 @@ T.test("pet happiness: the test-mode sample keeps its name with 'color the bar' 
     DUI.SetTestMode(false)
 end)
 
--- Druid resource bars (DruidBars.lua): the powers you're not using now.
-T.test("druid bars: rage and energy in caster form, mana and energy as a bear; only forms you know", function()
+-- The druid resource bars were removed: the mana strip on the power bar shows
+-- mana in a form. A player who had the bars on gets the strip back on.
+-- Upgrade step 26 (2.4.2) cleared the first druid bars' settings. Its rule still
+-- runs for a profile that skipped it; the form bars came back with their own
+-- settings (druid.*, test_druidbars.lua).
+T.test("druid bars: the 2.4.1 settings are cleared and the mana strip is back on for whoever had them", function()
     local DUI, ns = stub.Load({ module = true, before = function()
-        stub.units.player = { name = "Leafy", isPlayer = true, class = "DRUID", powerType = 0, powerToken = "MANA" }
-        stub.knownSpells[5487] = true      -- Bear Form, no Cat Form yet
+        stub.units.player = { name = "Leafy", isPlayer = true, class = "DRUID", powerType = 1, powerToken = "RAGE" }
     end })
-    local h = _G.DaylightUIDruidBars
-    T.truthy(h, "made with the player frame")
-    T.falsy(h:IsShown(), "off by default")
-    DUI:Set("UnitFrames", "player.druidBars.enabled", true)
-    stub.RunTimers()
-    local B = ns.DruidBars
-    local function shown()
-        local out = {}
-        for _, i in ipairs(B.Wanted()) do out[#out + 1] = B.POWERS[i].token end
-        return table.concat(out, ",")
+    local function profile(bars, strip)
+        return { modules = { UnitFrames = { groupFrames = 25,
+            player = { druidMana = strip, druidBars = { enabled = bars, width = 120 } } } },
+            positions = { ["unitframes.druidBars"] = { 10, 20 } }, general = {} }
     end
-    T.eq(shown(), "RAGE", "caster form: rage (no Cat Form: no energy)")
-    T.truthy(h:IsShown())
-    stub.knownSpells[768] = true
-    stub.FireEvent("SPELLS_CHANGED")
-    T.eq(shown(), "RAGE,ENERGY")
-    stub.units.player.powerType, stub.units.player.powerToken = 1, "RAGE"
-    stub.FireEvent("UNIT_DISPLAYPOWER", "player")
-    T.eq(shown(), "MANA,ENERGY", "a bear: mana and energy")
-    DUI:Set("UnitFrames", "player.druidBars.enabled", false)
-    stub.RunTimers()
-    T.falsy(h:IsShown())
+    local p = profile(true, false)
+    ns.UpgradeGroupFrames(p)
+    local pl = p.modules.UnitFrames.player
+    T.eq(pl.druidMana, nil, "bars on: the strip is back on (its default)")
+    T.eq(pl.druidBars, nil, "the old settings are cleared")
+    T.eq(p.positions["unitframes.druidBars"], nil, "and their spot")
+    local before = DUI.DB.Copy(p)
+    ns.UpgradeGroupFrames(p)
+    T.deq(p, before, "a second run changes nothing")
+    p = profile(false, false)
+    ns.UpgradeGroupFrames(p)
+    T.eq(p.modules.UnitFrames.player.druidMana, false, "bars off: the strip stays as the player left it")
+    T.eq(p.modules.UnitFrames.player.druidBars, nil)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
-T.test("druid bars: never for another class", function()
-    local DUI = stub.Load({ module = true, before = function()
-        stub.units.player = { name = "Hunts", isPlayer = true, class = "HUNTER" }
-    end })
-    DUI:Set("UnitFrames", "player.druidBars.enabled", true)
-    stub.RunTimers()
-    T.falsy(_G.DaylightUIDruidBars:IsShown())
 end)

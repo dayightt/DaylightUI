@@ -124,6 +124,62 @@ T.test("api hooks: an after that unhooks itself mid-call leaves the others runni
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("api hooks: a function deep inside Daylight UI's tables can be hooked", function()
+    local DUI, UF = load()
+    UF.Deep = { Inner = { Fn = function() return 1 end } }
+    local n = 0
+    local h = DUI.API.For("Neon").Hook(UF.Deep.Inner, "Fn", function() n = n + 1 end)
+    T.truthy(h, "three tables down from the module")
+    UF.Deep.Inner.Fn()
+    T.eq(n, 1)
+end)
+
+T.test("api hooks: a game table Daylight UI holds a reference to stays refused", function()
+    local DUI, UF = load()
+    UF.Timers = C_Timer
+    UF.Deep = { Game = C_Timer }
+    local me = DUI.API.For("Neon")
+    T.eq(me.Hook(UF.Timers, "After", function() end), false, "the game's, though Daylight UI keeps it")
+    T.eq(DaylightUI.API.For("Neon").Hook(DUI.Style, "Accent", function() end) ~= false, true, "Daylight UI's own still fine")
+end)
+
+T.test("api hooks: a plugin with its own look wraps every shell and text, through a style repaint", function()
+    local DUI = stub.Load({ module = true, actionbars = true, nameplates = true, login = false })
+    local me = DUI.API.For("Radical")
+    local shells, texts = {}, 0
+    me.Wrap(DUI.Style, "LayoutShell", function(orig, s, ...)
+        local r = orig(s, ...)
+        shells[s] = (shells[s] or 0) + 1
+        for _, t in pairs(s.border or {}) do t:SetAlpha(0) end
+        return r
+    end)
+    me.Wrap(DUI.Style, "Text", function(orig, ...)
+        texts = texts + 1
+        return orig(...)
+    end)
+    stub.FireEvent("PLAYER_LOGIN")
+    stub.RunTimers()
+    local made, missed = 0, 0
+    for s in DUI.Style.Shells() do
+        made = made + 1
+        if not shells[s] then missed = missed + 1 end
+    end
+    T.truthy(made > 20, "frames were made after the wrap: " .. made)
+    T.eq(missed, 0, "every shell went through the plugin")
+    T.truthy(texts > 0, "texts too")
+    local before = {}
+    for s, c in pairs(shells) do before[s] = c end
+    DUI:Set("general", "accent", "custom")
+    DUI.NotifyStyleChanged()
+    stub.RunTimers()
+    local again = 0
+    for s in DUI.Style.Shells() do
+        if s:IsVisible() and (shells[s] or 0) > (before[s] or 0) then again = again + 1 end
+    end
+    T.truthy(again > 0, "the repaint went through it again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("api hooks: Daylight UI's error reporting can't be hooked", function()
     local DUI = load()
     T.eq(DUI.API.For("Neon").Hook(DUI, "SafeCallAs", function() end), false)

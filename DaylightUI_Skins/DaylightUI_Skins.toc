@@ -8,7 +8,8 @@
 ## Notes-esMX: Las ventanas del propio juego al estilo DaylightUI.
 ## Notes-deDE: Die eigenen Fenster des Spiels im DaylightUI-Stil.
 ## Author: Daylight
-## Version: 1.9.5
+## Category: DaylightUI
+## Version: 2.6
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 
@@ -22,6 +23,11 @@ Packs\Collections.lua
 Packs\System.lua
 Packs\Breath.lua
 Packs\LossOfControl.lua
+Rolls\Chat.lua
+Rolls\Data.lua
+Rolls\Card.lua
+Rolls\Sample.lua
+Rolls\Stack.lua
 Packs\Game\Spellbook.lua
 Packs\Game\Character.lua
 Packs\Game\Npc.lua
@@ -39,9 +45,11 @@ Packs\Addons\DBM.lua
 Packs\Addons\BigWigs.lua
 Packs\Addons\Attune.lua
 Packs\Addons\OPie.lua
+Packs\Addons\Hekili.lua
 Packs\Addons\PrettyTooltip.lua
 Packs\Addons\Bagnon.lua
 Packs\Addons\Baganator.lua
+Packs\Addons\Spoken.lua
 MapMove.lua
 MapRevealData.lua
 MapReveal.lua

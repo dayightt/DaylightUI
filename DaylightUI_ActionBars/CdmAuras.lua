@@ -1,9 +1,11 @@
 -- Aura spells the game's Cooldown Manager doesn't display. Each gets a holder in the
 -- layout slot with a client AuraContainer inside: given a unit, filter and spell ids,
 -- the client finds the aura and draws the button only while it's up. Its buttons are
--- never read. Whether the aura is up (A.IsUp) comes from spell id lookups out of
--- combat, and in combat from the game's own aura item, your casts and the last known
--- duration.
+-- never read. Whether the aura is up is the game's own Cooldown Manager item's to
+-- say (CdmRows asks it). A holder answers by itself only for what it really knows:
+-- the pet, a debuff it counts from your own casts, an aura the game never hides, and
+-- a buff or debuff anyone's cast counts for (its own button says, A.WatchShown).
+-- Any other buff with no item of the game's is drawn and nothing more.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -14,8 +16,6 @@ local A = {}
 ns.CdmAuras = A
 
 local holders = {}   -- [id] = holder frame
--- The unit each client button watches, so a button coming up says where the aura is.
-local buttonUnit = setmetatable({}, { __mode = "k" })
 local makeFace, placeFace, paintFace   -- self-debuff face, defined below
 local selfCast                          -- counts a self debuff from your casts, below
 
@@ -23,12 +23,7 @@ local function plain(v)
     return type(v) == "number" and not isSecret(v) and v or nil
 end
 
-local function infoOf(id)
-    local CV = _G.C_CooldownViewer
-    if type(CV) ~= "table" or type(CV.GetCooldownViewerCooldownInfo) ~= "function" then return nil end
-    local ok, info = pcall(CV.GetCooldownViewerCooldownInfo, id)
-    if ok and type(info) == "table" then return info end
-end
+local function infoOf(id) return ns.CdmData.Info(id) end
 
 local function nameOf(sid)
     if not sid or not C_Spell or not C_Spell.GetSpellName then return nil end
@@ -36,7 +31,8 @@ local function nameOf(sid)
     if ok and type(n) == "string" and not isSecret(n) then return n end
 end
 
--- Add the auras your casts of these spells were seen to put up (CdmOwn.AuraOf).
+-- Add the auras your casts of these spells were seen to put up (CdmOwn.AuraOf),
+-- for the spells the game's data has no aura id for (a totem's buff, a trinket's).
 local function withLearned(ids)
     local Own = ns.CdmOwn
     if not (Own and Own.AuraOf) then return ids end
@@ -75,22 +71,35 @@ function A.SpellIDs(id)
     if key then
         for s in pairs(C.Ranks(key)) do ids[s] = true end
     end
-    local CV, cats = _G.C_CooldownViewer, type(_G.Enum) == "table" and _G.Enum.CooldownViewerCategory
-    if name and type(CV) == "table" and type(CV.GetCooldownViewerCategorySet) == "function" and type(cats) == "table" then
-        local seen = {}
+    local cats = name and ns.CdmData.Categories()
+    if cats then
+        local CV, seen = _G.C_CooldownViewer, {}
         for _, cat in pairs(cats) do
-            if type(cat) == "number" then
-                local ok, list = pcall(CV.GetCooldownViewerCategorySet, cat, true)
-                if ok and type(list) == "table" then
-                    for _, cid in ipairs(list) do
-                        local info = not seen[cid] and plain(cid) and infoOf(cid)
-                        seen[cid] = true
-                        if info and nameOf(plain(info.spellID)) == name then add(info) end
-                    end
-                end
+            local list = CV.GetCooldownViewerCategorySet(cat, true)
+            for _, cid in ipairs(type(list) == "table" and list or {}) do
+                local info = not seen[cid] and plain(cid) and infoOf(cid)
+                seen[cid] = true
+                if info and nameOf(plain(info.spellID)) == name then add(info) end
             end
         end
     end
+    -- The aura's own ids from the game's data, when the cast's id isn't the aura's
+    -- (Bloodrage, Prayer of Mending).
+    local more
+    local procs = ns.CdmOwn and ns.CdmOwn.PROC_BUFFS
+    for s in pairs(ids) do
+        local fact = C and C.Fact(s)
+        for _, a in ipairs(fact and fact.auras or {}) do
+            more = more or {}
+            more[a] = true
+        end
+        -- A talent whose proc is another spell (Improved Stormstrike).
+        for _, a in ipairs(procs and procs[s] or {}) do
+            more = more or {}
+            more[a] = true
+        end
+    end
+    for a in pairs(more or {}) do ids[a] = true end
     return withLearned(ids)
 end
 
@@ -104,7 +113,14 @@ local function ownKey(id)
     if C.Is(id) then return id end
     local info = infoOf(id)
     local base = info and plain(info.spellID)
-    return base and C.KeyOfAuraSpell(base) or nil
+    if not base then return nil end
+    local key = C.KeyOfAuraSpell(base)
+    if key then return key end
+    -- A debuff on you that's on no class list has a game row of its own too
+    -- (Weakened Soul). Its item lights up but never finds the time, so the row
+    -- goes to the same piece as the spell added by its ID.
+    if C.SELF_DEBUFF[base] then return "s" .. base end
+    return nil
 end
 
 function A.SelfDebuff(id)
@@ -136,15 +152,92 @@ function A.SummonFacts(id)
     return own ~= nil and ns.CdmCustom.SummonFacts and ns.CdmCustom.SummonFacts(own) or nil
 end
 
+-- A game row for a passive talent whose buff is another spell (Improved
+-- Stormstrike, CdmOwn.PROC_BUFFS). The row links only the talent's own id, so its
+-- item looks for an aura that never comes and stays dark while the buff is up.
+local function procRow(id)
+    local procs = ns.CdmOwn and ns.CdmOwn.PROC_BUFFS
+    local info = procs and type(id) == "number" and infoOf(id)
+    local base = info and plain(info.spellID)
+    return base ~= nil and procs[base] ~= nil
+end
+
 -- The game's own item can't show this aura: it looks on you and your target only,
--- by the ids its data links (a trap's first rank, never your pet, never a summon),
--- and only for auras you cast, so a group buff or a one-copy debuff from someone
--- else stays dark. CdmRows hands such a spell to Daylight UI's holder whenever its
--- aura is wanted.
+-- by the ids its data links (a trap's first rank, never your pet, never a summon,
+-- never a talent's proc), and only for auras you cast, so a group buff or a
+-- one-copy debuff from someone else stays dark. CdmRows hands such a spell to
+-- Daylight UI's holder whenever its aura is wanted.
 function A.GameBlind(id)
+    if procRow(id) then return true end
     local own, C = ownKey(id), ns.CdmCustom
     return own ~= nil and (C.Trap(own) or C.OnPet(own) or C.SummonFacts(own) ~= nil
-        or C.Shared(own) or C.Unique(own))
+        or C.Shared(own) or C.Unique(own) or A.Short(id))
+end
+
+-- The game's item finds an aura only by the spell ids its row lists, and some rows
+-- stop short of the ranks a spell has: Sap's lists none of the debuffs its higher
+-- ranks leave, Touch of Weakness's none of the buff's. With such a rank learned the
+-- item stays dark while the aura is up, so its "down" means nothing. True when the
+-- highest rank you know puts up an aura under its own id that no row of the spell
+-- lists. Kept per piece until the spells or the game's rows change.
+local short = {}
+function A.Short(id)
+    local v = short[id]
+    if v ~= nil then return v end
+    v = false
+    local own, C = ownKey(id), ns.CdmCustom
+    local top = own ~= nil and C.Learned(own) or nil
+    local fact = top and C.Fact(top)
+    local cats = fact and fact.on ~= nil and fact.auras == nil and ns.CdmData.Categories()
+    if cats then
+        local CV, ranks, listed, rows = _G.C_CooldownViewer, C.Ranks(own), {}, 0
+        for _, cat in pairs(cats) do
+            local list = CV.GetCooldownViewerCategorySet(cat, true)
+            for _, cid in ipairs(type(list) == "table" and list or {}) do
+                local info = plain(cid) and infoOf(cid)
+                if info and (cid == id or ranks[plain(info.spellID)]) then
+                    rows = rows + 1
+                    for _, k in ipairs({ "spellID", "overrideSpellID", "overrideTooltipSpellID", "linkedSpellID" }) do
+                        local s = plain(info[k]); if s then listed[s] = true end
+                    end
+                    for _, s in ipairs(type(info.linkedSpellIDs) == "table" and info.linkedSpellIDs or {}) do
+                        if plain(s) then listed[s] = true end
+                    end
+                end
+            end
+        end
+        v = rows > 0 and not listed[top]
+    end
+    short[id] = v
+    return v
+end
+local function forgetShort() for k in pairs(short) do short[k] = nil end end
+DUI.RegisterEvent("SPELLS_CHANGED", forgetShort)
+for _, e in ipairs(ns.CdmData.INFO_EVENTS) do DUI.RegisterEvent(e, forgetShort) end
+
+-- A buff anyone's cast counts for (Battle Shout) or a debuff the target holds one
+-- copy of (Sunder Armor). The game's item lights for your own cast alone, so with
+-- someone else's up it says down. The holder watches every caster's, so its own
+-- button is the word (A.WatchShown).
+function A.AnyCaster(id)
+    local own, C = ownKey(id), ns.CdmCustom
+    return own ~= nil and (C.Shared(own) or C.Unique(own)) or false
+end
+
+-- The game's item never sees this aura at all: a trap's debuff, a buff on your pet,
+-- a summoned helper, a talent's proc. (A buff others can cast too it does see, only
+-- never theirs.)
+function A.Unseen(id)
+    if procRow(id) then return true end
+    local own, C = ownKey(id), ns.CdmCustom
+    return own ~= nil and (C.Trap(own) or C.OnPet(own) or C.SummonFacts(own) ~= nil) or false
+end
+
+-- A buff you cast on a friend (Renew, Prayer of Mending): watched on your friendly
+-- target, else on you, as the game's own icon looks for it.
+function A.Friend(id)
+    local own = ownKey(id)
+    return own ~= nil and ns.CdmCustom.Friend(own) or false
 end
 
 -- A debuff the target carries one copy of: anyone's counts (CdmCustom.UNIQUE).
@@ -153,17 +246,54 @@ function A.Unique(id)
     return own ~= nil and ns.CdmCustom.Unique(own) or false
 end
 
--- Cooldowns the game shows by their aura while it's up (Rend, Thunder Clap).
--- Same test as CooldownViewerItemDataMixin:CanUseAuraForDisplay: hasAura set
--- and the HideAura flag clear.
-function A.Follows(id)
+-- Whether one of a cooldown's linked spells is itself a buff or debuff, by the
+-- game's spell data. A rank that only triggers one under another id (Charge and
+-- its stun) doesn't count: the icon looks for the linked ids alone.
+local function linkedAura(info)
+    local C = ns.CdmCustom
+    local links = info.linkedSpellIDs
+    if not C or type(links) ~= "table" then return false end
+    local own = C.Fact(plain(info.spellID))
+    local listed = {}
+    for _, sid in ipairs(own and own.auras or {}) do listed[sid] = true end
+    for _, sid in ipairs(links) do
+        sid = plain(sid)
+        local fact = sid and C.Fact(sid)
+        if sid and (listed[sid] or (fact and fact.on ~= nil and fact.auras == nil)) then return true end
+    end
+    return false
+end
+
+-- Cooldowns the game shows by their aura while it's up (Rend, Death Wish,
+-- Bloodrage). The game's icon takes any aura of yours whose spell is the row's
+-- own or one of its linked spells (CooldownViewerItemDataMixin's
+-- GetAssociatedAuraSpellPriority), unless the row is flagged HideAura
+-- (CanUseAuraForDisplay). Bloodrage's own spell puts no aura on you, so the game
+-- says hasAura false for it, and its icon still shows the buff: a linked spell.
+-- own = by the row's own spell alone, the rule older layouts were saved under.
+function A.Follows(id, own)
     if ns.CdmCustom and ns.CdmCustom.Is(id) then return false end   -- custom pieces follow their track
     local info = infoOf(id)
-    if not info or isSecret(info.hasAura) or info.hasAura ~= true then return false end
+    if not info then return false end
     local flags = plain(info.flags)
     local F = type(_G.Enum) == "table" and _G.Enum.CooldownSetSpellFlags
     local hide = type(F) == "table" and plain(F.HideAura) or 1
-    return not (flags and math.floor(flags / hide) % 2 == 1)
+    if flags and math.floor(flags / hide) % 2 == 1 then return false end
+    if not isSecret(info.hasAura) and info.hasAura == true then return true end
+    return own ~= true and linkedAura(info)
+end
+
+-- Every one of these spells' auras is never secret (C_Secrets), so a lookup by id
+-- answers in a fight as well.
+local function neverSecret(ids)
+    local get = C_Secrets and C_Secrets.GetSpellAuraSecrecy
+    local never = Enum and Enum.SecrecyLevel and Enum.SecrecyLevel.NeverSecret
+    if type(get) ~= "function" or never == nil or next(ids) == nil then return false end
+    for sid in pairs(ids) do
+        local ok, v = pcall(get, sid)
+        if not ok or v ~= never then return false end
+    end
+    return true
 end
 
 local function layoutFor(h)
@@ -209,7 +339,7 @@ local function placeButton(h, btn)
 end
 
 local function initButton(h, btn)
-    local function try(fn, ...) pcall(fn, ...) end
+    local function try(fn, ...) DUI.SafeCall(fn, ...) end
     -- The layout only positions the button. Without a size it stays 0x0.
     try(btn.SetSize, btn, h.size, h.size)
     h.buttons = h.buttons or {}
@@ -217,44 +347,77 @@ local function initButton(h, btn)
     local parts = {}
     h.parts = h.parts or {}
     h.parts[btn] = parts
-    local okB, box = pcall(CreateFrame, "Frame", nil, btn)
-    if okB and box then
-        parts.box = box
-        try(box.SetFrameLevel, box, math.max(0, btn:GetFrameLevel() - 1))
-        local okS, s = pcall(Style.Shell, box, Skin.ShellOpts())
-        -- Kept out of the normal style repaint because the client locks the
-        -- button. placeButton repaints it once restrictions lift.
-        if okS and s then parts.shell = s; Style.Untrack(s) end
-    end
+    local box = CreateFrame("Frame", nil, btn)
+    parts.box = box
+    try(box.SetFrameLevel, box, math.max(0, btn:GetFrameLevel() - 1))
+    local s = Style.Shell(box, Skin.ShellOpts())
+    -- Kept out of the normal style repaint because the client locks the
+    -- button. placeButton repaints it once restrictions lift.
+    if s then parts.shell = s; Style.Untrack(s) end
     local icon = btn:CreateTexture(nil, "ARTWORK")
     parts.icon = icon
     try(icon.SetTexCoord, icon, Skin.CROP[1], Skin.CROP[2], Skin.CROP[3], Skin.CROP[4])
     try(btn.SetIcon, btn, icon)
-    local ok, cd = pcall(CreateFrame, "Cooldown", nil, btn, "CooldownFrameTemplate")
-    if ok and cd then
+    local cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
+    if cd then
         try(cd.SetAllPoints, cd, icon)
         try(Skin.StyleCooldown, cd)
         try(btn.SetDurationCooldown, btn, cd)
         parts.cd = cd
-        -- The countdown ending is the one signal that the buff expired when
-        -- auras can't be read (combat, dungeons). Hooked here during creation
-        -- because the client refuses show/hide scripts on the button.
-        try(cd.HookScript, cd, "OnCooldownDone", function() DUI.SafeCall(ns.CdmEffects.AuraHeard, h, "time out", btn) end)
     end
     local shade = btn:CreateTexture(nil, "ARTWORK", nil, 3)
     parts.shade = shade
     try(shade.SetAllPoints, shade, icon)
     try(shade.SetTexture, shade, Skin.SHADE_FILE)
     try(shade.SetVertexColor, shade, 0, 0, 0, Skin.SHADE)
-    local ok2, count = pcall(btn.CreateFontString, btn, nil, "OVERLAY")
-    if ok2 and count then
+    -- The swipe is its own frame and draws over every region of the button, so the
+    -- stacks sit on a frame of their own one level above it.
+    local top = CreateFrame("Frame", nil, btn)
+    parts.top = top
+    try(top.SetAllPoints, top, btn)
+    if cd then try(top.SetFrameLevel, top, cd:GetFrameLevel() + 1) end
+    local count = top:CreateFontString(nil, "OVERLAY")
+    if count then
         parts.count = count
+        -- The client writes the stacks in as it takes the text, so it needs a font first.
+        try(count.SetFont, count, Style.FONT, h.text and h.text.countSize or Skin.COUNT, Style.Outline())
         try(count.SetPoint, count, "BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 1)
         try(btn.SetApplicationCount, btn, count)
     end
     if parts.box then placeButton(h, btn) end
     if btn.SetMouseMotionEnabled then try(btn.SetMouseMotionEnabled, btn, false) end
     ns.CdmEffects.MakeSlide(btn, h)
+    if h.anyCaster then A.WatchShown(h, btn) end
+end
+
+-- The client plays a button's shown animations as it comes up for an aura and stops
+-- them once it has none (ApplyVisibility in Blizzard_CustomAuraButton.lua), in a
+-- fight too, while the aura itself and the button's own shown state are secret. An
+-- empty looping group handed to it tells whether any of the holder's buttons is up.
+-- Counts the moments a holder's aura was read plainly and its button came up, so
+-- A.IsUp can tell which came last (several can land in one frame).
+local moment = 0
+local function shownChanged(h, btn, up)
+    h.shownButtons = h.shownButtons or {}
+    local was = next(h.shownButtons) ~= nil
+    h.shownButtons[btn] = up or nil
+    if up then
+        moment = moment + 1
+        h.playedAt = moment
+    end
+    if was ~= (next(h.shownButtons) ~= nil) and h.wantsUp and ns.CdmRows then ns.CdmRows.Refresh() end
+end
+
+function A.WatchShown(h, btn)
+    if type(btn.AddAuraShownAnimation) ~= "function" then return end
+    local ag = btn:CreateAnimationGroup()
+    local still = ag:CreateAnimation("Translation")
+    still:SetOffset(0, 0)
+    still:SetDuration(3600)
+    ag:SetLooping("REPEAT")
+    ag:SetScript("OnPlay", function() shownChanged(h, btn, true) end)
+    ag:SetScript("OnStop", function() shownChanged(h, btn, false) end)
+    DUI.SafeCall(btn.AddAuraShownAnimation, btn, ag)
 end
 
 -- h.layoutFor and h.init let other holders (CdmBars' aura bars) use their own button
@@ -262,14 +425,14 @@ end
 local function build(h, unit, filter, ids, cand)
     local ok, c = pcall(CreateFrame, "AuraContainer", nil, h, "CustomAuraContainerTemplate")
     if not ok or not c then h.err = tostring(c); return end
-    pcall(c.EnableMouse, c, false)
-    pcall(c.SetAllPoints, c, h)
+    DUI.SafeCall(c.EnableMouse, c, false)
+    DUI.SafeCall(c.SetAllPoints, c, h)
     -- One button, from the holder's top left corner.
     local fd = _G.AnchorUtil and _G.AnchorUtil.FlowDirection
-    pcall(c.SetFlowLayoutAnchorPoint, c, "TOPLEFT")
-    if type(fd) == "table" then pcall(c.SetFlowLayoutGrowthDirection, c, fd.Right, fd.Down) end
+    DUI.SafeCall(c.SetFlowLayoutAnchorPoint, c, "TOPLEFT")
+    if type(fd) == "table" then DUI.SafeCall(c.SetFlowLayoutGrowthDirection, c, fd.Right, fd.Down) end
     local layout = (h.layoutFor or layoutFor)(h)
-    pcall(c.SetFlowLayoutMaximumLineSize, c, layout.elementWidth)
+    DUI.SafeCall(c.SetFlowLayoutMaximumLineSize, c, layout.elementWidth)
     local SM, SD = _G.AuraContainerSortMethod, _G.AuraContainerSortDirection
     local init = h.init or initButton
     local opts = {
@@ -278,12 +441,12 @@ local function build(h, unit, filter, ids, cand)
         sortMethod = type(SM) == "table" and SM.ExpirationOnly or nil,
         sortDirection = type(SD) == "table" and SD.Normal or nil,
         layout = layout,
-        initializeFrame = function(btn) buttonUnit[btn] = unit; init(h, btn) end,
+        initializeFrame = function(btn) init(h, btn) end,
     }
     local ok2, err = pcall(c.AddAuraGroup, c, "a", filter, opts)
     if not ok2 then h.err = tostring(err); return end
-    pcall(c.SetUnit, c, unit)
-    pcall(c.SetEnabled, c, true)
+    DUI.SafeCall(c.SetUnit, c, unit)
+    DUI.SafeCall(c.SetEnabled, c, true)
     c:Show()
     h.containers[#h.containers + 1] = { c = c, unit = unit, selfDebuff = cand ~= nil or nil, filter = filter,
                                         maxDuration = cand and cand.maxDuration or nil }
@@ -293,14 +456,8 @@ end
 -- order the game scans. Only self auras skip the target, since selfAura false
 -- doesn't mean "on the target" (Battle Shout reports false).
 local function setup(h, id)
-    h.id, h.containers, h.err, h.clientUp, h.clientBtns = id, {}, nil, nil, nil
-    h.builtAt = GetTime()    -- a buff already up appears with the new container; not a proc
-    -- When auras can't be read, wait for a buff that's already up to show its
-    -- button, then ask again. No button means down.
-    if A.Readable and not A.Readable() then
-        local quiet = (ns.CdmEffects and ns.CdmEffects.AURA_QUIET) or 0.3
-        C_Timer.After(quiet + 0.05, function() if ns.CdmRows then ns.CdmRows.Refresh() end end)
-    end
+    h.id, h.containers, h.err = id, {}, nil
+    h.anyCaster, h.shownButtons, h.carryEnds, h.playedAt, h.plainAt = nil, nil, nil, nil, nil
     local C = ns.CdmCustom
     local custom = C ~= nil and C.Is(id)
     -- Custom pieces only build containers out of combat, since it's unclear whether
@@ -316,10 +473,19 @@ local function setup(h, id)
     end
     local ids = A.SpellIDs(id)
     h.ids = ids
-    A.KeepCombo(ids)
+    -- An aura the game never hides can be read by its id, in a fight too.
+    h.neverSecret = neverSecret(ids) or nil
     if custom and C.IsPet(id) then
         -- Your pet isn't an aura: drawn by the addon, up while it's out and alive.
         h.petWatch = true
+        makeFace(h)
+        A.IsUp(h)
+        paintFace(h)
+        return
+    end
+    if custom and C.Weapon(id) then
+        -- A weapon enchant isn't an aura either: drawn by the addon from the weapon.
+        h.weapon = C.Weapon(id)
         makeFace(h)
         A.IsUp(h)
         paintFace(h)
@@ -369,6 +535,16 @@ local function setup(h, id)
         paintFace(h)
         return
     end
+    if self_ ~= true and A.Friend(id) then
+        -- One container that follows your friendly target (A.Retarget), else
+        -- watches you. Only your own cast counts on someone else.
+        build(h, A.ShieldUnit(), "HELPFUL|PLAYER", ids)
+        local k = h.containers[#h.containers]
+        if k then k.follow = true end
+        return
+    end
+    -- Set before the containers exist: the client makes their buttons right away.
+    h.anyCaster = A.AnyCaster(id) or nil
     build(h, "player", "HELPFUL", ids)
     if h.onPet then build(h, "pet", "HELPFUL", ids) end
     -- A spell added by ID can also be a debuff on you (Weakened Soul after a
@@ -387,8 +563,8 @@ end
 
 -- Shield unit: a friendly target, else the player.
 function A.ShieldUnit()
-    local ok, friend = pcall(UnitIsFriend, "player", "target")
-    if ok and not isSecret(friend) and friend == true then return "target" end
+    local friend = UnitIsFriend("player", "target")
+    if not isSecret(friend) and friend == true then return "target" end
     return "player"
 end
 
@@ -399,9 +575,25 @@ A.Setup = setup
 local others = setmetatable({}, { __mode = "k" })
 function A.Track(h) others[h] = true end
 
+-- A spell the game's own item draws has no holder. Two things still need its aura
+-- ids: finding the game's buff item of the same spell, and the recast glow's clock,
+-- which runs on your own casts whoever draws the spell. A watch is that much of a
+-- holder and no frame: the ids, and where a read may find the aura.
+local watches = {}   -- [id] = watch
+local WATCH_UNITS = { { unit = "player" }, { unit = "target" } }
+function A.Watch(id)
+    local w = watches[id]
+    if not w then
+        w = { id = id, ids = A.SpellIDs(id), units = WATCH_UNITS, watch = true }
+        watches[id] = w
+    end
+    return w
+end
+
 local function each(fn)
     for _, h in pairs(holders) do fn(h) end
     for h in pairs(others) do fn(h) end
+    for _, w in pairs(watches) do fn(w) end
 end
 
 -- The grayed icon inside its border, using the action bars' border width.
@@ -465,7 +657,7 @@ function A.Acquire(id, parent, always, size, text)
     h.underBox:SetShown(always == true)
     h.underOn = always == true
     h.overIcon = false   -- set by A.Over
-    for _, k in ipairs(h.containers) do pcall(k.c.SetEnabled, k.c, true) end
+    for _, k in ipairs(h.containers) do DUI.SafeCall(k.c.SetEnabled, k.c, true) end
     h:Show()
     return h
 end
@@ -530,8 +722,8 @@ function A.Resize(h, size, text)
         end
     end, "cdm:auras:" .. tostring(h))
     for _, k in ipairs(h.containers or {}) do
-        pcall(k.c.SetAuraGroupLayout, k.c, "a", layoutFor(h))
-        pcall(k.c.SetFlowLayoutMaximumLineSize, k.c, size)
+        DUI.SafeCall(k.c.SetAuraGroupLayout, k.c, "a", layoutFor(h))
+        DUI.SafeCall(k.c.SetFlowLayoutMaximumLineSize, k.c, size)
     end
 end
 
@@ -581,9 +773,9 @@ function A.SetAmount(h, on, text)
             -- Above the client's button.
             h.amount:SetFrameLevel(h:GetFrameLevel() + 20)
             local t = text or h.text
-            h.amount.text:SetFont(Style.FONT, t and t.cdSize or Skin.COUNT, Style.Slug(Style.Outline()))
+            h.amount.text:SetFont(Style.FONT, t and t.cdSize or Skin.COUNT, Style.Outline())
             local c = t and t.cdColor or Style.INK.VALUE
-            h.amount.text:SetTextColor(c[1], c[2], c[3])
+            DUI.Palette.Paint(h.amount.text, "SetTextColor", c, 1)
         end
     end
     if (h.amountOn or false) == on then
@@ -611,7 +803,7 @@ function A.SetHideUp(h, on)
     on = on == true or nil
     if h.hideUp ~= on then
         h.hideUp = on
-        for _, k in ipairs(h.containers or {}) do pcall(k.c.SetAlpha, k.c, on and 0 or 1) end
+        for _, k in ipairs(h.containers or {}) do DUI.SafeCall(k.c.SetAlpha, k.c, on and 0 or 1) end
         paintFace(h)
     end
     if ns.Cooldowns then ns.Cooldowns.FollowHide(h) end
@@ -638,20 +830,13 @@ local function readable()
     if DUI.Restricted() then return false end
     local S = C_Secrets
     if S and type(S.ShouldAurasBeSecret) == "function" then
-        local ok, yes = pcall(S.ShouldAurasBeSecret)
-        if not ok or isSecret(yes) or yes == true then return false end
+        local yes = S.ShouldAurasBeSecret()
+        if isSecret(yes) or yes == true then return false end
     end
     return true
 end
 
 A.Readable = readable   -- /dui cdm report
-
--- After this long, a new container with no button means the aura is down
--- (matches CdmEffects' quiet time).
-local function settled(h)
-    local quiet = (ns.CdmEffects and ns.CdmEffects.AURA_QUIET) or 0.3
-    return h.builtAt ~= nil and GetTime() - h.builtAt >= quiet
-end
 
 -- Self-debuff face (h.selfDebuff): looks like the client's button but built from
 -- addon frames, so it's never locked. Driven by h.up, h.endsAt, h.auraLasts and
@@ -710,9 +895,9 @@ function placeFace(h)
     f.icon:SetPoint("TOPLEFT", f.box, "TOPLEFT", T, -T)
     f.icon:SetSize(math.max(1, size - 2 * T), math.max(1, size - 2 * T))
     local t = h.text
-    f.count:SetFont(Style.FONT, t and t.countSize or Skin.COUNT, Style.Slug(Style.Outline()))
+    f.count:SetFont(Style.FONT, t and t.countSize or Skin.COUNT, Style.Outline())
     local cc = t and t.countColor or Skin.COUNT_COLOR
-    f.count:SetTextColor(cc[1], cc[2], cc[3])
+    DUI.Palette.Paint(f.count, "SetTextColor", cc, 1)
     if t then ns.Cooldowns.PlaceCount(f.count, f.icon, t.countSpot) end
     if t then ns.Cooldowns.StyleNumbers(f.cd, t) end
     f.cd:SetDrawSwipe(not h.noSwipe)
@@ -750,6 +935,13 @@ function paintFace(h)
         end
         local n = h.selfStacks
         f.count:SetText(n and n > 1 and tostring(n) or "")
+        local icon = h.weapon and h.weaponIcon
+        if type(icon) ~= "nil" and icon ~= false and f.shownIcon ~= icon then
+            f.shownIcon = icon
+            local tex = f.icon or (f.parts and f.parts.icon)
+            if tex then tex:SetTexture(icon) end
+            if h.under then h.under:SetTexture(icon) end
+        end
     end
     local a = (up and not h.hideUp) and 1 or 0
     if f.alphaTo == a then return end
@@ -758,8 +950,8 @@ function paintFace(h)
     Motion.Tween(f, from, a, Motion.FAST, function(v) f:SetAlpha(v) end)
 end
 
--- Expire the aura by the clock, since in combat nothing else reports it. One timer
--- per holder; if a recast pushed the end back, it keeps waiting.
+-- One timer per holder for the end it knows: a counted debuff's or summon's time,
+-- or the recast glow's. A later end keeps it waiting.
 local function watchEnd(h)
     if h.endTimer or not h.endsAt then return end
     h.endTimer = true
@@ -769,141 +961,49 @@ local function watchEnd(h)
         if GetTime() < goneAt(h) then return watchEnd(h) end
         h.endsAt = nil
         local was = h.up
-        -- The client's button still showing it means someone refreshed it: the
-        -- button goes away by itself when it really ends. Not for a finisher timed
-        -- by its combo points: only your own cast puts it up, so its clock is right.
-        if readable() or h.selfDebuff then A.IsUp(h)
-        elseif was and (h.exactEnd or not h.clientUp) then h.up = false end
-        h.exactEnd = nil
+        if h.face then A.IsUp(h) end
         paintFace(h)
         if h.up ~= was and h.wantsUp and ns.CdmRows then ns.CdmRows.Refresh() end
     end)
 end
 
--- Buff durations per piece, saved per character (cdmAuraLasts[piece id] = seconds).
--- Learned where auras can be read, so a reload inside a dungeon still knows when
--- a cast's buff runs out.
-local function book()
-    local c = DUI.DB and DUI.DB.Character()
-    if type(c) ~= "table" then return {} end
-    if type(c.cdmAuraLasts) ~= "table" then c.cdmAuraLasts = {} end
-    return c.cdmAuraLasts
-end
-
--- Fallback before a duration is learned: parse the spell text.
-local TEXT_LASTS = { "[Ff]or (%d+%.?%d*) sec", "[Ff]or up to (%d+%.?%d*) sec", "[Ll]asts (%d+%.?%d*) sec",
-    "[Oo]ver (%d+%.?%d*) sec" }
-local function textLasts(sid)
-    local ok, desc = pcall(C_Spell.GetSpellDescription, sid)
-    if not ok or type(desc) ~= "string" or isSecret(desc) then return nil end
-    for _, pat in ipairs(TEXT_LASTS) do
-        local n = tonumber(string.match(desc, pat))
-        if n and n > 0 then return n end
-    end
-end
-
--- A finisher's length by the combo points it was cast with, from its text:
--- "Lasts longer per combo point: 1 point : 9 seconds  2 points: 12 seconds..."
--- (Slice and Dice; Rupture's "25 damage over 8 secs" too). Points past the
--- list take the last entry. nil when the text has no such list.
-local POINT = "(%d+) points?%s*:"
-local function pointLasts(sid, points)
-    if type(points) ~= "number" then return nil end
-    local ok, desc = pcall(C_Spell.GetSpellDescription, sid)
-    if not ok or type(desc) ~= "string" or isSecret(desc) then return nil end
-    local byPoints, top, at = {}, 0, 1
-    while true do
-        local s, e, p = string.find(desc, POINT, at)
-        if not s then break end
-        local nextAt = string.find(desc, POINT, e + 1) or (#desc + 1)
-        local secs
-        for n in string.gmatch(string.sub(desc, e + 1, nextAt - 1), "(%d+%.?%d*) sec") do secs = tonumber(n) end
-        p = tonumber(p)
-        if p and secs and secs > 0 then
-            byPoints[p] = secs
-            if p > top then top = p end
-        end
-        at = nextAt
-    end
-    if top == 0 then return nil end
-    return byPoints[math.max(1, math.min(points, top))] or byPoints[top]
-end
-A.PointLasts = pointLasts
-
--- A holder of a spell that lasts by combo points needs the combo count kept
--- (DUI.Dots), whether or not DoTs are shown anywhere.
-function A.KeepCombo(ids)
-    if not (DUI.Dots and DUI.Dots.Want) then return end
-    for sid in pairs(ids or {}) do
-        if pointLasts(sid, 1) then return DUI.Dots.Want("cdm", true) end
-    end
-end
-
 -- Debuffs on you (Weakened Soul, Arcane Blast's stack). Containers refuse to match
 -- a debuff on an assistable unit by spell id unless the spell is never secret
 -- (AuraContainerUtil.CanApplyIdentityCandidateFilters). So match any debuff of
--- yours no longer than the spell's duration (learned, else from its text, else
+-- yours no longer than the spell's duration (from the game's data, else
 -- A.SELF_DEBUFF_CAP seconds). Returns the group filter and candidate filters.
 A.SELF_DEBUFF_CAP = 30
-local function neverSecret(ids)
-    local get = C_Secrets and C_Secrets.GetSpellAuraSecrecy
-    local never = Enum and Enum.SecrecyLevel and Enum.SecrecyLevel.NeverSecret
-    if type(get) ~= "function" or never == nil or next(ids) == nil then return false end
-    for sid in pairs(ids) do
-        local ok, v = pcall(get, sid)
-        if not ok or v ~= never then return false end
-    end
-    return true
-end
 function A.SelfDebuffGroup(id, ids)
     ids = ids or {}
     if neverSecret(ids) then return "HARMFUL", { includeSpellIDs = ids } end
-    local n = id ~= nil and book()[id] or nil
-    if not n then
-        for sid in pairs(ids) do
-            n = textLasts(sid)
-            if n then break end
-        end
+    local n
+    for sid in pairs(ids) do
+        local fact = ns.CdmCustom and ns.CdmCustom.Fact(sid)
+        n = fact and fact.lasts
+        if n then break end
     end
     return "HARMFUL|PLAYER", { maxDuration = n and (math.ceil(n) + 1) or A.SELF_DEBUFF_CAP }
 end
 
--- Buffs consumed by your blocks (Shield Block, Holy Shield). Max charges seen are
--- saved per character (cdmAuraCharges[piece id]). In a dungeon fight nothing else
--- says the buff ended early, but counting blocks does.
-local function charges()
-    local c = DUI.DB and DUI.DB.Character()
-    if type(c) ~= "table" then return {} end
-    if type(c.cdmAuraCharges) ~= "table" then c.cdmAuraCharges = {} end
-    return c.cdmAuraCharges
+-- The length to keep for an aura just read. On Forever each new Arcane Blast stack
+-- writes the debuff again with only the time still left as its duration, while its
+-- end stays put: the timer still runs from the first stack. Kept as the length, the
+-- next fight's first cast timed the stack for those few seconds. So an aura whose
+-- end hasn't moved keeps the length it had, and a counted self debuff never takes
+-- one shorter than its spell's own (a read after a reload has nothing before it).
+local function lengthOf(h, dur, ends)
+    if dur <= 0 then return dur end
+    local had = h.auraLasts
+    if had and dur < had and h.endsAt and ends and math.abs(ends - h.endsAt) < 0.05 then return had end
+    local facts = h.selfDebuff and A.SelfDebuffFacts(h.id)
+    local known = facts and facts.lasts
+    if known and dur < known then return known end
+    return dur
 end
 
--- Fallback before charges are seen: parse the spell text. Forever's Shield Block
--- blocks 2 attacks, Holy Shield has 4 charges. If nothing matches, don't count at
--- all and rely on the clock. Guessing 1 ended Shield Block after its first block.
-local TEXT_CHARGES = { "block (%d+) attacks?", "(%d+) charges?" }
-local function textCharges(sid)
-    local ok, desc = pcall(C_Spell.GetSpellDescription, sid)
-    if not ok or type(desc) ~= "string" or isSecret(desc) then return nil end
-    for _, pat in ipairs(TEXT_CHARGES) do
-        local n = tonumber(string.match(desc, pat))
-        if n and n > 0 then return n end
-    end
-end
-
--- Remember a found aura's duration and end time for casts in combat (A.Cast).
--- Where each piece's aura was last seen, saved per character (cdmAuraOn[piece id]
--- = unit), so a cast in a fight knows it after a reload too.
-local function seenOn()
-    local c = DUI.DB and DUI.DB.Character()
-    if type(c) ~= "table" then return {} end
-    if type(c.cdmAuraOn) ~= "table" then c.cdmAuraOn = {} end
-    return c.cdmAuraOn
-end
-
-local function learn(h, a, unit)
-    h.upUnit = unit
-    if h.id ~= nil then seenOn()[h.id] = unit end
+-- A found aura's stacks, length and end: a counted debuff's face shows them, and
+-- the recast glow needs the end.
+local function learn(h, a)
     local n = plain(a.applications)
     if h.selfDebuff then
         -- Read by id, so its going says it's down (a debuff that never stacks has no count).
@@ -913,20 +1013,9 @@ local function learn(h, a, unit)
             if n > (h.selfMax or 0) then h.selfMax = n end
         end
     end
-    if n and n > 0 and h.id ~= nil and ns.CdmOwn and ns.CdmOwn.Stacks(h.id) then
-        local was = charges()[h.id]
-        if not was or n > was then charges()[h.id] = n end
-    end
-    -- What's left of a buff your hits use up, for counting them in a fight.
-    local hk = h.id ~= nil and ns.CdmOwn and ns.CdmOwn.Hits(h.id)
-    if hk then
-        h.hitsLeft = (n and n > 0 and n) or hk.charges
-        h.lastHit = nil
-    end
     local dur, ends = plain(a.duration), plain(a.expirationTime)
     if not dur then return end
-    h.auraLasts = dur
-    if dur > 0 and h.id ~= nil then book()[h.id] = dur end
+    h.auraLasts = lengthOf(h, dur, ends)
     h.endsAt = dur > 0 and ends or nil
     watchEnd(h)
 end
@@ -935,7 +1024,7 @@ local ON_YOU = { { unit = "player" } }   -- self debuffs have no container (make
 local function found(h)
     local get = C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID
     if type(get) ~= "function" or type(h.ids) ~= "table" then return false end
-    for _, k in ipairs(h.selfDebuff and ON_YOU or h.containers or {}) do
+    for _, k in ipairs(h.selfDebuff and ON_YOU or h.units or h.containers or {}) do
         for sid in pairs(h.ids) do
             local ok, a = pcall(get, k.unit, sid)
             -- On the target, only your own debuff counts (HARMFUL|PLAYER), unless
@@ -946,7 +1035,7 @@ local function found(h)
             -- so counting it would leave an empty spot.
             local otherDebuff = h.mineOnly and fromOther and type(a) == "table" and a.isHarmful == true
             if ok and type(a) == "table" and not otherDebuff and (k.unit == "player" or not fromOther or h.unique) then
-                learn(h, a, k.unit)
+                learn(h, a)
                 return true
             end
         end
@@ -990,18 +1079,88 @@ end
 
 -- Your pet is out and alive. Neither answer is secret, in a fight too.
 function A.PetOut()
-    local ok, yes = pcall(UnitExists, "pet")
-    if not ok or isSecret(yes) or yes ~= true then return false end
-    local okD, dead = pcall(UnitIsDead, "pet")
-    return not (okD and not isSecret(dead) and dead == true)
+    local yes = UnitExists("pet")
+    if isSecret(yes) or yes ~= true then return false end
+    local dead = UnitIsDead("pet")
+    return not (not isSecret(dead) and dead == true)
 end
 
+-- A weapon piece's enchant, read again: up while there is one, its time and charges.
+-- The client gives only the time left, so the full length is the time left when it
+-- was put on (a new enchant, or one that now ends later than before).
+local function readWeapon(h)
+    local list, refused = DUI.Weapons.Read(h.weapon.slot, h.weaponRead)
+    h.weaponRead = list
+    if refused then return h.up end
+    local e = list[1]
+    if not e then
+        h.up, h.endsAt, h.selfStacks, h.weaponID = false, nil, nil, nil
+        return false
+    end
+    local now = GetTime()
+    local ends = e.msLeft > 0 and now + e.msLeft / 1000 or nil
+    if ends and (h.weaponID ~= e.enchantID or not h.auraLasts or not h.endsAt or ends > h.endsAt + 1) then
+        h.auraLasts = e.msLeft / 1000
+    end
+    h.up, h.endsAt, h.weaponID = true, ends, e.enchantID
+    h.selfStacks = e.charges > 0 and e.charges or nil
+    h.weaponIcon = e.icon
+    watchEnd(h)
+    return true
+end
+
+-- A buff anyone can cast, read plainly: what the read found is kept for when auras
+-- turn secret (h.carryEnds = its end, 0 for none). A pass is asked for as it ends,
+-- so a buff running out in a fight shows as missing.
+local function carry(h)
+    if h.up ~= true then
+        h.carryEnds = nil
+        return
+    end
+    local ends = h.endsAt
+    if type(ends) ~= "number" or ends <= GetTime() then
+        h.carryEnds = 0
+        return
+    end
+    if h.carryEnds == ends then return end
+    h.carryEnds = ends
+    local function due()
+        if h.carryEnds ~= ends then return end
+        -- A timer can come back early: wait out the rest.
+        if GetTime() < ends then C_Timer.After(ends - GetTime() + 0.05, due); return end
+        if h.wantsUp and ns.CdmRows then ns.CdmRows.Refresh() end
+    end
+    C_Timer.After(ends - GetTime() + 0.05, due)
+end
+
+-- The copy read before the fight, still on you: until its end, and never past
+-- your death (buffs drop then).
+local function carried(h)
+    local ends = h.carryEnds
+    if ends == nil then return false end
+    local dead = UnitIsDeadOrGhost("player")
+    if not isSecret(dead) and dead == true then
+        h.carryEnds = nil
+        return false
+    end
+    if ends ~= 0 and GetTime() >= ends then
+        h.carryEnds = nil
+        return false
+    end
+    return true
+end
+
+-- Whether the holder's aura is up, for the few holders that can say so themselves:
+-- the pet piece, a weapon enchant, the pieces counted from your own casts, and an
+-- aura the game never hides (read by its id, in a fight too). Every other buff is the game's own item's
+-- to answer (CdmRows); without one nobody knows, and this returns nil.
 function A.IsUp(h)
     if type(h) ~= "table" then return nil end
     if h.petWatch then
         h.up = A.PetOut()
         return h.up
     end
+    if h.weapon then return readWeapon(h) end
     if h.summon then
         -- Each helper leaves when its own time runs out.
         local now, left, newest = GetTime(), {}, nil
@@ -1016,29 +1175,55 @@ function A.IsUp(h)
         h.selfStacks = #left > 0 and #left or nil
         return h.up
     end
-    if found(h) then
-        h.up = true
-        h.castAt = nil
-    elseif h.castAt and not h.face and not readable() and h.up ~= true and GetTime() - h.castAt <= A.CAST_LANDS then
-        -- Cast while auras could still be read, and they went secret before it was
-        -- seen landing: the pull that started this fight.
-        local sid, at = h.castSpell, h.castAt
-        h.castAt = nil
-        A.Cast(h, sid, at)
-    elseif h.selfDebuff then
-        -- Not finding it by id means nothing, since Arcane Blast's stack can't be
-        -- tracked that way in game. It's down once the counted time runs out, or
-        -- when it was found before and is now gone where auras can be read.
-        if not (h.endsAt and goneAt(h) > GetTime()) or (h.selfRead and readable()) then
+    if h.selfDebuff then
+        if found(h) then
+            h.up, h.castAt = true, nil
+        elseif not (h.endsAt and goneAt(h) > GetTime()) or (h.selfRead and readable()) then
+            -- Not finding it by id means nothing, since Arcane Blast's stack can't be
+            -- tracked that way in game. It's down once the counted time runs out, or
+            -- when it was found before and is now gone where auras can be read.
             h.up, h.endsAt, h.selfStacks, h.selfRead = false, nil, nil, nil
         end
-    elseif readable() and #(h.containers or {}) > 0 then
-        h.up = false
-    elseif h.up == nil and #(h.containers or {}) > 0 and settled(h) then
-        -- Unreadable (dungeon, reload in combat) and no button appeared since the
-        -- container was made, so it's down. A.Shown corrects this if it lands.
-        h.up = false
+        return h.up
     end
+    if h.anyCaster and not h.neverSecret then
+        -- Anyone's copy counts. Where auras are plain, read it.
+        if readable() then
+            h.up = found(h)
+            moment = moment + 1
+            h.plainAt = moment
+            carry(h)
+            return h.up
+        end
+        -- In a fight, whether the client's button for it is up. Its shown animation
+        -- is that word, but only once it has played since the last plain read: in
+        -- game it stayed silent through a fight for a buff someone else cast before
+        -- the pull. Until it speaks, the copy read before stays up until its end.
+        local shown = next(h.shownButtons or {}) ~= nil
+        if shown or (h.playedAt or 0) > (h.plainAt or 0) then
+            h.up = shown
+            if not shown then h.carryEnds = nil end
+        else
+            h.up = carried(h)
+        end
+        return h.up
+    end
+    if not h.neverSecret then return nil end
+    h.up = found(h)
+    return h.up
+end
+
+-- Whether the holder can tell by itself if it's up, in a fight too (A.IsUp).
+function A.Knows(h)
+    return type(h) == "table" and (h.face ~= nil or h.neverSecret == true or h.anyCaster == true)
+end
+
+-- The aura read straight off the unit: true or false where auras read plainly,
+-- nil in a fight or under the client's restrictions. For a buff whose game icon
+-- sits in a row the game shows only in combat, while out of one.
+function A.Read(h)
+    if type(h) ~= "table" or not readable() then return nil end
+    h.up = found(h)
     return h.up
 end
 
@@ -1050,7 +1235,7 @@ function A.AuraChanged()
         if h.face and h:IsShown() then
             -- Self-debuff faces always update, including time and stacks.
             local was = h.up
-            if readable() or h.petWatch then
+            if readable() or h.petWatch or h.weapon then
                 A.IsUp(h)
             elseif h.castAt then
                 -- Cast while auras could still be read and not seen landing before
@@ -1061,12 +1246,18 @@ function A.AuraChanged()
             end
             paintFace(h)
             if h.wantsUp and h.up ~= was then moved = true end
-        elseif h.wantsUp and h:IsShown() then
+        elseif h.wantsUp and (h.neverSecret or h.anyCaster) and h:IsShown() then
             local was = h.up
             if A.IsUp(h) ~= was then moved = true end
+        elseif h.reads and readable() then
+            -- No game icon answers for it, so the aura itself is the word.
+            local was = h.up
+            if A.Read(h) ~= was then moved = true end
         end
     end)
     if moved and ns.CdmRows then ns.CdmRows.Refresh() end
+    -- An aura read where it's plain gives the recast glow its real end.
+    if A.ClipCheck then A.ClipCheck() end
 end
 
 -- Coalesce bursts of UNIT_AURA (pre-pull rebuffs, raid fights) into one pass
@@ -1076,56 +1267,14 @@ A.AuraChangedSoon = DUI.Soon(function() DUI.SafeCall(A.AuraChanged) end)
 -- How long after a cast its aura may still land: a spell's flight time.
 A.CAST_LANDS = 3
 
--- Where the client's buttons show the aura right now: you first, nil when none does.
-local function shownOn(h)
-    local first
-    for btn in pairs(h.clientBtns or {}) do
-        local u = buttonUnit[btn]
-        if u == "player" then return u end
-        first = first or u
-    end
-    return first
-end
-
--- A client button came up: the aura is on the unit that button watches. A
--- finisher like Slice and Dice is a harmful cast whose buff lands on you, so the
--- cast alone can't say where it is.
-function A.HeardOn(h, btn)
-    local u = btn and buttonUnit[btn]
-    if u and h.up == true then h.upUnit = shownOn(h) or u end
-end
-
--- In combat your own cast events stay plain while the aura and its button don't,
--- so a cast is the one reliable sign it's up. A harmful spell's aura is on the
--- target, so switching targets clears it (A.TargetChanged).
-function A.Cast(h, sid, at)
-    h.up = true
-    local ok, harmful = pcall(C_Spell.IsSpellHarmful, sid)
-    -- Where it was last seen beats the guess: Slice and Dice is a harmful cast
-    -- whose buff is on you, and the client's button never says where it came up.
-    h.upUnit = shownOn(h) or (h.id ~= nil and seenOn()[h.id])
-        or ok and harmful == true and not h.selfDebuff and "target" or h.onPet and "pet" or "player"
-    -- Duration: read this session, else saved, else from the spell text. Without
-    -- one it would stay up forever, since the client's button says nothing in a
-    -- dungeon fight. A finisher lasts by the combo points it used, which are
-    -- secret in a fight, so Daylight UI's own count says how long this one is.
-    h.auraLasts = h.auraLasts or (h.id ~= nil and book()[h.id]) or textLasts(sid)
-    local exact = DUI.Dots and pointLasts(sid, DUI.Dots.Combo(sid))
-    local lasts = exact or h.auraLasts
-    h.exactEnd = exact ~= nil or nil
-    h.endsAt = lasts and lasts > 0 and (at or GetTime()) + lasts or nil
-    h.blocksLeft = h.id ~= nil and ns.CdmOwn and ns.CdmOwn.Stacks(h.id) and (charges()[h.id] or textCharges(sid)) or nil
-    local hk = h.id ~= nil and ns.CdmOwn and ns.CdmOwn.Hits(h.id)
-    h.hitsLeft, h.lastHit = hk and hk.charges or nil, nil
+-- Glow to recast is the one thing still worked out from your own cast: in a fight
+-- the game never says when an aura ends. The length is the one last read, else the
+-- game's data; a read where auras are plain replaces the end (learn).
+local function castClock(h, sid)
+    local fact = ns.CdmCustom and ns.CdmCustom.Fact(sid)
+    local lasts = h.auraLasts or (fact and fact.lasts)
+    h.endsAt = lasts and lasts > 0 and GetTime() + lasts or nil
     watchEnd(h)
-    if ns.CdmRows then ns.CdmRows.Refresh() end
-end
-
--- Max stacks parsed from the spell text ("stacks up to 4 times"). nil = no cap.
-local function textStacks(sid)
-    local ok, desc = pcall(C_Spell.GetSpellDescription, sid)
-    if not ok or type(desc) ~= "string" or isSecret(desc) then return nil end
-    return tonumber(string.match(desc, "[Ss]tacks up to (%d+) times"))
 end
 
 -- Count casts of a spell whose debuff lands on you (Arcane Blast), since the stack
@@ -1143,13 +1292,14 @@ selfCast = function(h, sid)
     end
     local now = GetTime()
     local facts = A.SelfDebuffFacts(h.id) or {}
-    h.auraLasts = h.auraLasts or (h.id ~= nil and book()[h.id]) or textLasts(sid) or facts.lasts
+    local fact = ns.CdmCustom and ns.CdmCustom.Fact(sid)
+    h.auraLasts = h.auraLasts or facts.lasts or (fact and fact.lasts)
     if h.up == true and h.endsAt and goneAt(h) > now then
-        local cap = facts.stacks or h.selfMax or textStacks(sid)
+        local cap = facts.stacks or h.selfMax or (fact and fact.stacks)
         local n = (h.selfStacks or 1) + 1
         h.selfStacks = cap and math.min(n, cap) or n
     else
-        h.up, h.upUnit, h.selfStacks = true, "player", 1
+        h.up, h.selfStacks = true, 1
         h.endsAt = h.auraLasts and h.auraLasts > 0 and now + h.auraLasts or nil
         watchEnd(h)
     end
@@ -1193,9 +1343,8 @@ local casts = CreateFrame("Frame")
 casts:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 casts:SetScript("OnEvent", function(_, _, _, _, sid)
     if type(sid) ~= "number" or isSecret(sid) then return end
-    local plainNow = readable()
     each(function(h)
-        -- Laying a trap down puts nothing up: only the client's button says the debuff landed.
+        -- Laying a trap down puts nothing up: its debuff comes when a mob walks in.
         if h.selfFrom and h.selfFrom[sid] and h.face and A.ShieldUnit() == "player" then
             -- Another spell puts this debuff on you (Weakened Soul from your own
             -- shield), so count it under the debuff's own id.
@@ -1205,12 +1354,8 @@ casts:SetScript("OnEvent", function(_, _, _, _, sid)
                 summonCast(h)
             elseif h.face then
                 selfCast(h, sid)
-            elseif h.wantsUp and not plainNow then
-                A.Cast(h, sid)
-            elseif h.wantsUp then
-                -- Out of a fight the aura is read as it lands, unless the fight this
-                -- cast starts hides it first (A.IsUp).
-                h.castSpell, h.castAt = sid, GetTime()
+            elseif h.wantsClip then
+                castClock(h, sid)
             end
         end
     end)
@@ -1231,7 +1376,7 @@ end)
 -- cast it again is when that cast would land just as the old one ends. Your own
 -- casts stay plain in a fight, so it's worked out from them and the clock alone:
 -- when you're free (your current cast or channel, then the global cooldown) plus the
--- spell's cast time, against the end A.Cast or a read gave the holder.
+-- spell's cast time, against the end a read or your cast's clock gave the holder.
 A.GCD = 1.5
 local castEnd, castSpell, gcdEnd, gcdLen = 0, nil, 0, A.GCD
 local offGcd = {}      -- [spell id] = true for a spell seen to start no global cooldown
@@ -1281,7 +1426,7 @@ end
 -- Whether it's time to cast sid again for the aura on holder h, and if not yet,
 -- when it will be (given what you're doing now).
 function A.ClipDue(h, sid)
-    if type(h) ~= "table" or h.up ~= true or type(sid) ~= "number" then return false end
+    if type(h) ~= "table" or h.up == false or type(sid) ~= "number" then return false end
     if readable() and not found(h) then return false end
     local now, ends = GetTime(), h.endsAt
     if not ends or ends <= now then return false end
@@ -1325,7 +1470,13 @@ clipCheck = function()
     end
 end
 
-function A.ClipPass() for h in pairs(clipWatch) do clipWatch[h] = nil end end
+A.ClipCheck = function() if next(clipWatch) ~= nil then clipCheck() end end
+
+function A.ClipPass()
+    for h in pairs(clipWatch) do clipWatch[h] = nil end
+    -- A watch only keeps a clock while the pass asks for one.
+    for _, w in pairs(watches) do w.wantsClip = nil end
+end
 
 -- From the pass: the recast glow's answer for this holder now.
 function A.Clip(h, sid)
@@ -1360,81 +1511,18 @@ clipCasts:SetScript("OnEvent", function(_, event, _, _, sid)
     clipCheck()
 end)
 
--- The client's button appeared (CdmEffects' slide OnPlay). In combat this is the
--- only sign that a buff you didn't cast (a proc, someone else's) is up. With no
--- known duration it stays up until auras can be read again. Applies to every
--- holder, since a buff already up appears before the pass says what it wants.
-function A.Shown(h)
-    if h.up == true or readable() then return end
-    h.up = true
-    if ns.CdmRows then ns.CdmRows.Refresh() end
-end
-
--- The client's button went away (CdmEffects), so the buff is down.
-function A.Hidden(h)
-    -- Hiding the holder hides the button too; that isn't the buff ending.
-    if h.up == false or readable() or not h:IsVisible() then return end
-    h.up, h.endsAt = false, nil
-    if ns.CdmRows then ns.CdmRows.Refresh() end
-end
-
--- Blocked hits (UNIT_COMBAT "BLOCK", or "WOUND" flagged BLOCK / BLOCK_REDUCED;
--- action, flag and school stay plain) use up a charge of block buffs, and any
--- hit that lands ("WOUND") one of a buff your hits use up (Own.Hits). When the
--- last is gone the buff is down. Only used where auras can't be read.
-local blocks = CreateFrame("Frame")
-blocks:RegisterUnitEvent("UNIT_COMBAT", "player")
-blocks:SetScript("OnEvent", function(_, _, _, action, flag, _, school)
-    if isSecret(action) or isSecret(flag) or readable() then return end
-    local blocked = action == "BLOCK" or (action == "WOUND" and (flag == "BLOCK" or flag == "BLOCK_REDUCED"))
-    local hit = action == "WOUND"
-    if not (blocked or hit) then return end
-    local physical = not isSecret(school) and school == 1
-    local now = GetTime()
-    each(function(h)
-        if h.up ~= true then return end
-        if blocked and h.blocksLeft then
-            h.blocksLeft = h.blocksLeft - 1
-            if h.blocksLeft <= 0 then
-                h.blocksLeft = nil
-                DUI.SafeCall(ns.CdmEffects.AuraHeard, h, "blocked")
-            end
-        end
-        local hk = hit and h.hitsLeft and ns.CdmOwn and ns.CdmOwn.Hits(h.id)
-        if hk and (physical or not hk.melee) and not (hk.gap and h.lastHit and now - h.lastHit < hk.gap) then
-            h.lastHit = now
-            h.hitsLeft = h.hitsLeft - 1
-            if h.hitsLeft <= 0 then
-                h.hitsLeft = nil
-                DUI.SafeCall(ns.CdmEffects.AuraHeard, h, "used up")
-            end
-        end
-    end)
-end)
-
--- Reported by the game's own aura item via CdmRows: true, or nil when down.
+-- From CdmRows: what the game's own item for this buff says, up or down, and that's
+-- final. nil = there's no such item and the holder can't tell either.
 function A.Told(h, up)
     h.up = up
-    if not up then h.endsAt = nil end
-    return up or nil
-end
-
--- New target in combat: auras on the old one can no longer be tracked.
-function A.TargetChanged()
-    if readable() then return end
-    each(function(h)
-        if h.wantsUp and h.up == true and h.upUnit == "target" then
-            h.up, h.endsAt = false, nil
-            if ns.CdmRows then ns.CdmRows.Refresh() end
-        end
-    end)
+    if up == false then h.endsAt = nil end
 end
 
 function A.ReleaseExcept(used)
     for id, h in pairs(holders) do
         if not used[id] and h:IsShown() then
             h:Hide()
-            for _, k in ipairs(h.containers) do pcall(k.c.SetEnabled, k.c, false) end
+            for _, k in ipairs(h.containers) do DUI.SafeCall(k.c.SetEnabled, k.c, false) end
         end
     end
 end
@@ -1445,65 +1533,98 @@ function A.Retarget()
         for _, k in ipairs(h.containers or {}) do
             -- Same unit token, new unit. The container only re-reads on an aura
             -- change or when told.
-            if k.shield then
+            if k.shield or k.follow then
                 -- Still on you (enemy or no target): leave it alone, or the
                 -- client rebuilds its button and the bar flashes.
                 local unit = A.ShieldUnit()
                 if not (unit == "player" and k.unit == "player") then
                     k.unit = unit
-                    pcall(k.c.SetUnit, k.c, k.unit)
-                    pcall(k.c.UpdateAllAuras, k.c)
-                    if ns.CdmBars then ns.CdmBars.Retarget(h, k.unit) end
-                    if holders[h.id] == h then h.shieldUnit = k.unit; A.UpdateShield(h) end
+                    DUI.SafeCall(k.c.SetUnit, k.c, k.unit)
+                    DUI.SafeCall(k.c.UpdateAllAuras, k.c)
+                    if k.shield then
+                        if ns.CdmBars then ns.CdmBars.Retarget(h, k.unit) end
+                        if holders[h.id] == h then h.shieldUnit = k.unit; A.UpdateShield(h) end
+                    end
                 end
             elseif k.unit == "target" then
-                pcall(k.c.SetUnit, k.c, "target")
-                pcall(k.c.UpdateAllAuras, k.c)
+                DUI.SafeCall(k.c.SetUnit, k.c, "target")
+                DUI.SafeCall(k.c.UpdateAllAuras, k.c)
             end
         end
     end)
 end
 
--- Spells changed, so ranks may have too.
+local function sameIDs(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    for k in pairs(a) do if not b[k] then return false end end
+    for k in pairs(b) do if not a[k] then return false end end
+    return true
+end
+
+-- Spells changed, so ranks may have too. SPELLS_CHANGED comes often, and new
+-- filters make the client hand every button its aura again, which replays the
+-- slide-in, so they're only sent when the ids really changed.
 function A.Rebuild()
     each(function(h)
-        if not InCombatLockdown() and h.containers and h.id then
+        if h.watch then
             h.ids = A.SpellIDs(h.id)
+        elseif not InCombatLockdown() and h.containers and h.id then
+            local ids = A.SpellIDs(h.id)
+            if sameIDs(ids, h.ids) then return end
+            h.ids = ids
             for _, k in ipairs(h.containers) do
                 local filters = { includeSpellIDs = h.ids }
                 if k.selfDebuff then filters = select(2, A.SelfDebuffGroup(h.id, h.ids)) end
-                pcall(k.c.SetAuraGroupCandidateFilters, k.c, "a", filters)
+                DUI.SafeCall(k.c.SetAuraGroupCandidateFilters, k.c, "a", filters)
             end
         end
     end)
 end
 
 -- The pet came, went or died: pet pieces show it at once.
-function A.PetChanged(newPet)
-    local moved = false
-    local out = A.PetOut()
-    each(function(h)
-        if h.petWatch then
-            local was = h.up
-            A.IsUp(h)
-            paintFace(h)
-            if h.up ~= was then moved = true end
-        end
-        -- Same unit token, maybe a new pet: the container reads it again when told.
-        for _, k in ipairs(newPet and h.containers or {}) do
+local petMoved, petNew = false, false
+local function petLook(h)
+    if h.petWatch then
+        local was = h.up
+        A.IsUp(h)
+        paintFace(h)
+        if h.up ~= was then petMoved = true end
+    end
+    -- Same unit token, maybe a new pet: the container reads it again when told.
+    if petNew and h.containers then
+        for _, k in ipairs(h.containers) do
             if k.unit == "pet" then
-                pcall(k.c.SetUnit, k.c, "pet")
-                pcall(k.c.UpdateAllAuras, k.c)
+                DUI.SafeCall(k.c.SetUnit, k.c, "pet")
+                DUI.SafeCall(k.c.UpdateAllAuras, k.c)
             end
         end
-        -- A buff on a pet that's gone or dead is gone with it.
-        if not out and h.wantsUp and h.up == true and h.upUnit == "pet" then
-            h.up, h.endsAt = false, nil
-            moved = true
+    end
+end
+function A.PetChanged(newPet)
+    petMoved, petNew = false, newPet == true
+    each(petLook)
+    petNew = false
+    if petMoved and ns.CdmRows then ns.CdmRows.Refresh() end
+end
+
+-- A weapon enchant went on, came off, lost a charge or the weapon changed.
+function A.WeaponsChanged()
+    local moved = false
+    each(function(h)
+        if h.weapon then
+            local was, count = h.up, h.selfStacks
+            A.IsUp(h)
+            paintFace(h)
+            if h.up ~= was or h.selfStacks ~= count then moved = true end
         end
     end)
     if moved and ns.CdmRows then ns.CdmRows.Refresh() end
 end
+DUI.RegisterEvent("WEAPON_ENCHANT_CHANGED", function() A.WeaponsChanged() end)
+DUI.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function() A.WeaponsChanged() end)
+DUI.RegisterEvent("UNIT_INVENTORY_CHANGED", function(_, unit)
+    if unit == "player" then A.WeaponsChanged() end
+end)
 
 local pets = CreateFrame("Frame")
 pets:RegisterUnitEvent("UNIT_PET", "player")
@@ -1511,12 +1632,21 @@ pets:RegisterUnitEvent("UNIT_FLAGS", "pet")
 pets:RegisterUnitEvent("UNIT_HEALTH", "pet")
 -- Buffs on your pet (Bestial Wrath): holders that watch it look again.
 pets:RegisterUnitEvent("UNIT_AURA", "pet")
+-- The pet's health comes several times a second in a fight: once a frame is
+-- enough. A new pet among them is kept for that look.
+local petCame = false
+local petSoon = DUI.Soon(function()
+    local came = petCame
+    petCame = false
+    DUI.SafeCall(A.PetChanged, came)
+end)
 pets:SetScript("OnEvent", function(_, event)
     if event == "UNIT_AURA" then A.AuraChangedSoon() return end
-    DUI.SafeCall(A.PetChanged, event == "UNIT_PET")
+    if event == "UNIT_PET" then petCame = true end
+    petSoon()
 end)
 
-DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function() A.Retarget(); A.TargetChanged(); A.AuraChanged() end)
+DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function() A.Retarget(); A.AuraChanged() end)
 -- Out of combat, lookups are readable again.
 DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() A.AuraChanged() end)
 DUI.RegisterEvent("SPELLS_CHANGED", function() A.Rebuild() end)

@@ -154,11 +154,25 @@ local function cooldownKey()
     end
     return nil
 end
+-- A secret cooldown can't be compared, so in a fight every event would be passed
+-- on, several a frame in a burst. The first of a frame still goes out at once;
+-- the rest of that frame are folded into one more on the next frame.
+local toldAt -- GetTime() of the last secret answer passed on
+local function tell(key)
+    last = key
+    if key == nil then toldAt = GetTime() end
+    DUI.Fire("InterruptChanged")
+end
+local tellLater = DUI.Soon(function()
+    local key = cooldownKey()
+    if key and key == last then return end
+    tell(key)
+end)
 DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", function()
     local key = cooldownKey()
     if key and key == last then return end
-    last = key
-    DUI.Fire("InterruptChanged")
+    if key == nil and last == nil and toldAt == GetTime() then return tellLater() end
+    tell(key)
 end)
 
 -- ---------------------------------------------------------------------
@@ -183,23 +197,9 @@ function Interrupt.NewMark(bar)
     return m
 end
 
--- The mark at ready, on a bar spanning start to finish (any of the three may be
--- secret: they only go to the client's setters). channel: the bar drains (shows
--- time left) instead of filling. The part of the cast still to come is the side
--- past the cast fill's moving edge.
-function Interrupt.PlaceMark(m, start, finish, ready, channel)
+-- Where the clip and the tick hang off the cast bar and the probe.
+local function layMark(m, rev, probeRev, fill, edge)
     local bar = m.bar
-    local rev = false
-    if bar.GetReverseFill then
-        local ok, r = pcall(bar.GetReverseFill, bar)
-        rev = ok and r == true
-    end
-    local probeRev = rev ~= (channel == true)
-    m.probe:SetReverseFill(probeRev)
-    m.probe:SetMinMaxValues(start, finish)
-    m.probe:SetValue(ready)
-    local edge = m.probe:GetStatusBarTexture()
-    local fill = bar:GetStatusBarTexture()
     local fillEdge = rev and "LEFT" or "RIGHT"
     local clip, tick = m.clip, m.tick
     clip:ClearAllPoints()
@@ -219,6 +219,32 @@ function Interrupt.PlaceMark(m, start, finish, ready, channel)
         tick:SetPoint("RIGHT", edge, "LEFT", 0, 0)
     else
         tick:SetPoint("LEFT", edge, "RIGHT", 0, 0)
+    end
+end
+
+-- The mark at ready, on a bar spanning start to finish (any of the three may be
+-- secret: they only go to the client's setters). channel: the bar drains (shows
+-- time left) instead of filling. The part of the cast still to come is the side
+-- past the cast fill's moving edge.
+function Interrupt.PlaceMark(m, start, finish, ready, channel)
+    local bar = m.bar
+    local rev = false
+    if bar.GetReverseFill then
+        local ok, r = pcall(bar.GetReverseFill, bar)
+        rev = ok and r == true
+    end
+    local probeRev = rev ~= (channel == true)
+    m.probe:SetReverseFill(probeRev)
+    m.probe:SetMinMaxValues(start, finish)
+    m.probe:SetValue(ready)
+    local edge = m.probe:GetStatusBarTexture()
+    local fill = bar:GetStatusBarTexture()
+    local tick = m.tick
+    -- The anchors only depend on the fill direction and the two fill textures,
+    -- and every cooldown event in a fight lands here: lay them out on a change only.
+    if m.laidRev ~= rev or m.laidProbeRev ~= probeRev or m.laidFill ~= fill or m.laidEdge ~= edge then
+        m.laidRev, m.laidProbeRev, m.laidFill, m.laidEdge = rev, probeRev, fill, edge
+        layMark(m, rev, probeRev, fill, edge)
     end
     tick:SetWidth(DUI.Pixel.Px(bar, Interrupt.MARK_PX))
     -- Your interrupt: the accent, read now (it can change any time).

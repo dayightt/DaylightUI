@@ -47,8 +47,13 @@ Tags.CHAT_TAGS = { say = "S", yell = "Y", whisper = "W", bnet = "W", party = "P"
 Tags.TAG_LETTERS = 6
 -- Group chat by the channel type in the line's link.
 Tags.TYPE_KINDS = { GUILD = "guild", OFFICER = "officer", PARTY = "party", RAID = "raid", INSTANCE_CHAT = "instance" }
--- Leaders share their group's link; the event tells them apart.
-Tags.LEADERS = { CHAT_MSG_PARTY_LEADER = "PL", CHAT_MSG_RAID_LEADER = "RL", CHAT_MSG_INSTANCE_CHAT_LEADER = "IL" }
+-- Leaders share their group's link; the event tells them apart. Each entry holds
+-- its event, kind, parent kind, parent word and leader word, all read from game constants.
+Tags.LEADERS = {
+    { event = "CHAT_MSG_PARTY_LEADER", kind = "party_leader", parent = "party", word = "CHAT_MSG_PARTY", leader = "CHAT_MSG_PARTY_LEADER" },
+    { event = "CHAT_MSG_RAID_LEADER", kind = "raid_leader", parent = "raid", word = "CHAT_MSG_RAID", parentAlias = "RAID", leader = "CHAT_MSG_RAID_LEADER" },
+    { event = "CHAT_MSG_INSTANCE_CHAT_LEADER", kind = "instance_leader", parent = "instance", word = "CHAT_MSG_INSTANCE_CHAT", leader = "CHAT_MSG_INSTANCE_CHAT_LEADER" },
+}
 -- Speech by event: the game's format (CHAT_<key>_GET), the short tag, and the
 -- kind whose custom tag overrides it.
 Tags.SPEECH = {
@@ -130,8 +135,57 @@ Tags.CHAT_WORDS = { guild = "CHAT_MSG_GUILD", party = "CHAT_MSG_PARTY", raid = "
                     warning = "CHAT_MSG_RAID_WARNING" }
 Tags.CHAT_ORDER = { "guild", "party", "raid", "say", "whisper", "yell", "instance", "officer", "warning" }
 
-local defaults
-function Tags.ResetDefaults() defaults = nil end
+local defaults, leaderDefaults
+function Tags.ResetDefaults() defaults, leaderDefaults = nil, nil end
+
+local function nonLatin(s)
+    return type(s) == "string" and string.find(s, "[\128-\255]") ~= nil
+end
+
+local function firstText(...)
+    for i = 1, select("#", ...) do
+        local value = select(i, ...)
+        if type(value) == "string" and value ~= "" and not secret(value) then return value end
+    end
+end
+
+local function leaderWord(leader)
+    if leader.parent == "instance" then
+        return firstText(_G.CHAT_MSG_INSTANCE_CHAT_LEADER, _G.INSTANCE_CHAT_LEADER)
+    end
+    return _G[leader.leader]
+end
+
+local function leaderTag(leader, nativeWord)
+    if not nativeWord then return nil end
+    local parentWord
+    for _, name in ipairs({ Tags.CHAT_WORDS[leader.parent], leader.word, leader.parentAlias }) do
+        if nonLatin(_G[name]) then parentWord = _G[name]; break end
+    end
+    if leader.parent == "instance" and not nonLatin(parentWord) then parentWord = firstText(_G.CHAT_MSG_INSTANCE_CHAT, _G.INSTANCE_CHAT) end
+    if not nonLatin(parentWord) or not nonLatin(nativeWord) then return nil end
+    local title = string.match(nativeWord, "^" .. esc(parentWord) .. "([^\128-\191].*)$")
+    return title ~= "" and title or nil
+end
+
+local function nativeLeaderTags()
+    if not leaderDefaults then
+        local out, seen, duplicates = {}, {}, {}
+        for _, leader in ipairs(Tags.LEADERS) do
+            local tag = leaderTag(leader, leaderWord(leader))
+            if tag then
+                if seen[tag] then duplicates[tag] = true end
+                seen[tag] = true
+                out[leader.kind] = tag
+            end
+        end
+        for _, leader in ipairs(Tags.LEADERS) do
+            if duplicates[out[leader.kind]] then out[leader.kind] = nil end
+        end
+        leaderDefaults = out
+    end
+    return leaderDefaults
+end
 
 local function built()
     -- The game's own words (see above), unless the English letters are asked for.
@@ -203,8 +257,15 @@ function Tags.OfName(name)
     return standardByName((string.gsub(string.gsub(base, "%s+%d+$", ""), "%s", "")))
 end
 
+-- The channel's words, as far as the "]|h" that closes them. A chat addon like Prat
+-- draws "[G] |h" with the space inside the link, so the first "]|h" in the line
+-- can belong to an item link further on: then the match holds a "|h" and the line
+-- is left as it is, or the tag would swallow everything up to that link.
+local function crossesLink(inner) return string.find(inner, "|h", 1, true) ~= nil end
+
 -- "[1. General - Zone]"
 local function channel(open, inner, close)
+    if crossesLink(inner) then return nil end
     local num, name = string.match(inner, "^(%d+)%. (.+)$")
     name = name or inner
     local base = string.gsub(string.gsub(string.match(name, "^(.-) %- ") or name, "%s+%d+$", ""), "%s", "")
@@ -213,14 +274,47 @@ local function channel(open, inner, close)
     return open .. "[" .. (tag or num or name) .. "]" .. close
 end
 
+-- The typing box's label, "[1. General - Zone]: ", with the same tag as the lines:
+-- "[G]: ". Nil when it isn't a numbered channel or nothing changes.
+function Tags.Header(text)
+    if not Tags.enabled or type(text) ~= "string" or secret(text) then return nil end
+    local inner, rest = string.match(text, "^%[(%d+%. .-)%](.*)$")
+    if not inner then return nil end
+    local tag = channel("", inner, "")
+    local out = tag and tag .. rest
+    return out ~= text and out or nil
+end
+
 -- "[Guild]", "[Party Leader]"...
-local function group(open, ctype, _, close)
+local function group(open, ctype, inner, close)
+    if crossesLink(inner) then return nil end
     local kind = Tags.TYPE_KINDS[ctype]
     if not kind then return nil end
+    local leader
+    for _, entry in ipairs(Tags.LEADERS) do
+        if entry.event == lineEvent and entry.parent == kind then leader = entry; break end
+    end
     local base = Tags.own[kind] or Tags.Default(kind)
     if not base then return nil end
-    local tag = Tags.LEADERS[lineEvent] and base .. "L" or base
+    local tag = base
+    if leader then
+        local native = Tags.Native() and (not Tags.own[kind] or nonLatin(Tags.own[kind]))
+        local localized = native and nativeLeaderTags()[leader.kind]
+        tag = localized or base .. "L"
+    end
     return open .. "[" .. tag .. "]" .. close
+end
+
+-- A Battle.net friend's real name is a protected |K...|k string, and the game puts
+-- it inside the name link's data too. Link patterns stop at the first "|", so
+-- while a line is matched these names are swapped for plain markers, then put back.
+local K_OPEN, K_CLOSE = "\001", "\002"
+function Tags.HideNames(text)
+    return (string.gsub(text, "|K([^|]*)|k", K_OPEN .. "%1" .. K_CLOSE))
+end
+function Tags.ShowNames(text)
+    if not string.find(text, K_OPEN, 1, true) then return text end
+    return (string.gsub(text, K_OPEN .. "([^" .. K_CLOSE .. "]*)" .. K_CLOSE, "|K%1|k"))
 end
 
 -- "Name says: ", "To Name: "...
@@ -271,7 +365,7 @@ function Tags.Shorten(msg, event)
         local pattern = speechPattern(fmt)
         if pattern then
             lineTag = Tags.own[sp[3]] or Tags.Default(sp[2])
-            out = string.gsub(out, pattern, speech, 1)
+            out = Tags.ShowNames((string.gsub(Tags.HideNames(out), pattern, speech, 1)))
             lineTag = nil
         end
     end
@@ -331,7 +425,9 @@ function Tags.Each(msg)
     if type(fmt) ~= "string" then return msg end
     local pat, at = wonPattern(fmt)
     if not pat then return msg end
-    local count = tonumber(select(at, string.match(msg, pat)))
+    -- Any other line matches nothing, and select() then hands tonumber no value at all.
+    local caps = { string.match(msg, pat) }
+    local count = caps[at] and tonumber(caps[at])
     if not count then return msg end
     usedAt = now
     if count < 2 then return msg end

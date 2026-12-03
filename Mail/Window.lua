@@ -1,10 +1,10 @@
 -- Mailbox window with three tabs: Inbox, Send and Ledger.
 -- The game still runs the mailbox: right-clicking one shows MailFrame (MailFrame_Show,
--- from the player interaction), which is parked under the kit's veil (Win.Follow;
+-- from the player interaction), which the kit holds aside (Win.Follow;
 -- OpenMailFrame under its hidden frame). This window shows in its place and closes with it.
 --
 -- CloseMail: MailFrame tells the client the mailbox closed from its OnHide, which still
--- runs under the veil. This window never says it on the game's behalf, so an addon that
+-- runs while held aside. This window never says it on the game's behalf, so an addon that
 -- hooks MailFrame's OnHide and hides it (TradeSkillMaster's mailing window) keeps the
 -- mailbox open.
 
@@ -20,6 +20,7 @@ ns.Window = Mail
 
 Mail.NAME = "DaylightUIMail"
 Mail.W, Mail.H = 640, 560
+Mail.LEDGER_W = 680          -- the ledger's left column is 340 wide, which leaves the lists the room they had
 Mail.SEND_W = 460            -- the Send page is a narrow form; the window glides to this width
 Mail.MIN_H = 420
 Mail.ICON = "Interface\\Icons\\INV_Letter_15"
@@ -27,6 +28,17 @@ Mail.PAGES = { "inbox", "send", "ledger" }
 
 Mail.page = "inbox"   -- every mailbox visit opens on the inbox, like the game
 Mail.replyTo = nil    -- { name, subject, id = Inbox.Id }: the inbox's Reply, for the Send page
+
+-- The game's own word for something, by its global name (the mailbox says "Send Mail",
+-- "Subject:", "Cash on Delivery"), so the window speaks like the game in every language.
+-- The game's labels end in a colon, which no label here wants (every row list in Daylight UI
+-- has none), so it is cut. fallback is ours, for a client that lacks the global.
+function ns.Game(key, fallback)
+    local s = _G[key]
+    if type(s) ~= "string" or s == "" then return fallback end
+    s = s:gsub("%s*[:：]%s*$", "")
+    return s
+end
 
 function ns.Setting(key) return ns.module and ns.module.db and ns.module.db[key] end
 
@@ -83,6 +95,27 @@ function Mail.ShowTab(id)
     Win.ShowPage(f, id)
 end
 
+-- A trial account can't send mail: the game hides its Send tab and says why
+-- (MailMixin:UpdateTrialState). Here the tab is off and its hover says it.
+function Mail.Trial()
+    local f = Mail.frame
+    if not (f and f.tabs) then return end
+    local trial = type(GameLimitedMode_IsActive) == "function" and call(GameLimitedMode_IsActive) == true
+    for _, b in ipairs(f.tabs) do
+        if b.id == "send" then
+            b.SetOff(trial)
+            if not b.trialTip then
+                b.trialTip = true
+                b:HookScript("OnEnter", function(self)
+                    if self.off then DUI.Widgets.Tooltip(self, ns.Game("TRIAL_RESTRICTED", L["Trial accounts can't send mail."])) end
+                end)
+                b:HookScript("OnLeave", function() DUI.Widgets.HideTooltip() end)
+            end
+        end
+    end
+    if trial and f.current == "send" then Mail.ShowTab("inbox") end
+end
+
 -- Open, close, follow the game's frame
 
 local function spot() return Mail.spot and Mail.spot.Get() end
@@ -92,8 +125,7 @@ local function place(f)
     if s then return Win.PlaceTop(f, s[1], s[2]) end
     f:ClearAllPoints()
     local g = Mail.Game()
-    if g then f:SetPoint("TOPLEFT", g, "TOPLEFT", 0, 0)
-    else f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116) end
+    if not (g and Win.Followers.PlaceOn(f, g)) then f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116) end
 end
 
 function Mail.Open()
@@ -104,6 +136,7 @@ function Mail.Open()
     place(f)
     Mail.ShowTab("inbox")
     Win.Open(f)
+    Win.KeysOn(f, true)
     if Mail.follow then Win.Followers.WriteWidth(Mail.follow) end
 end
 
@@ -116,6 +149,7 @@ local function shut(f)
         owner = owner:GetParent()
     end
     if DUI.Widgets.CloseMenu then DUI.Widgets.CloseMenu() end
+    Win.KeysOn(f, false)
     if Win.IsOpen(f) then Win.Close(f) end
 end
 
@@ -142,7 +176,7 @@ function Mail.GiveAway()
     Win.Followers.Release(def, "letter")
 end
 
--- Picked this one: an open game mailbox goes under the veil again and the
+-- Picked this one: an open game mailbox is held aside again and the
 -- follower's next look opens this window in its place. An open letter closes,
 -- since letters show on the inbox page here.
 function Mail.TakeBack()
@@ -222,41 +256,67 @@ local function page(id, w)
     return { Build = P and P.Build or function() end, Fill = P and P.Fill, pieces = P and P.Pieces, w = w, h = Mail.H }
 end
 
+-- Resizing: while the grip drags (live) the rows only stretch to the new width; when it
+-- lets go the page fills again, so text wraps to what it now has.
+function Mail.Resized(_, _, live)
+    local f = Mail.frame
+    if not (f and Win.IsOpen(f)) then return end
+    if f.current == "inbox" then
+        local I = ns.Inbox
+        if live then
+            if I.list and I.list.stack then I.list.stack:Stretch() end
+            if I.letter and I.letter.stack then I.letter.stack:Stretch() end
+        else
+            I.Render()
+        end
+    elseif f.current == "ledger" then
+        local P = ns.LedgerPage
+        if live then
+            if P.page and P.page.right then P.page.right.stack:Stretch() end
+        else
+            P.Render()
+        end
+    end
+end
+
 function Mail.Build(mod)
     ns.module = mod
     if Mail.frame then return Mail.frame end
-    local f = Win.New({ name = Mail.NAME, back = "Mailbox", w = Mail.W, h = Mail.H, portrait = true })
+    local f = Win.New({ name = Mail.NAME, escape = false, back = "Mailbox", w = Mail.W, h = Mail.H, portrait = true })
     Mail.frame = f
     f.onClose = Mail.Close
     Mail.spot = Win.Spot(f, function() return ns.module and ns.module.db end, place)
     Win.SetIcon(f, Mail.ICON)
     Win.AddPage(f, "inbox", page("inbox", Mail.W))
     Win.AddPage(f, "send", page("send", Mail.SEND_W))
-    Win.AddPage(f, "ledger", page("ledger", Mail.W))
+    Win.AddPage(f, "ledger", page("ledger", Mail.LEDGER_W))
     for _, id in ipairs(Mail.PAGES) do Win.Build(f, id) end
     -- Left of the X, before the tabs line up from it: the game's own mailbox instead,
     -- for addons that build on it.
     if Mail.swap then Mail.swap.Icon(f) end
-    Win.Tabs(f, { { id = "inbox", text = INBOX or L["Inbox"] }, { id = "send", text = L["Send"] },
+    Win.Tabs(f, { { id = "inbox", text = INBOX or L["Inbox"] }, { id = "send", text = ns.Game("SENDMAIL", L["Send"]) },
         { id = "ledger", text = L["Ledger"] } }, function(id) Mail.ShowTab(id) end)
+    Mail.Trial()
+    DUI.RegisterEvent("TRIAL_STATUS_UPDATE", Mail.Trial)
     -- Controller, matching the game's mail buttons (MailFrame.lua footers): X opens all,
     -- replies to the open letter, or sends; Y opens the letter's options.
     local function picked() return f.current == "inbox" and ns.Inbox.Picked() or nil end
     f.padKeys = {
         { key = "X", label = REPLY_MESSAGE or L["Reply"], run = function() ns.Inbox.Reply() end,
           when = function() local l = picked(); return l ~= nil and l.canReply end },
-        { key = "X", label = OPEN_ALL_MAIL_BUTTON or L["Collect all"], run = function() ns.Inbox.Collect() end,
+        { key = "X", label = ns.Game("OPEN_ALL_MAIL_BUTTON", L["Collect all"]), run = function() ns.Inbox.Collect() end,
           when = function() return f.current == "inbox" and picked() == nil end },
         { key = "X", label = SEND_LABEL or L["Send"], run = function() ns.Send.Send() end,
           when = function() return f.current == "send" end },
         { key = "Y", label = CONTEXT_ACTION_LABEL_OPTIONS or L["Options"], run = function(b) ns.Inbox.Options(b or f) end,
           when = function() return picked() ~= nil end },
     }
+    Win.Keys(f, function(key) return ns.Inbox.OnKey(key) end)
     Win.Drag(f, { save = Mail.SaveSpot, reset = Mail.ResetSpot })
     Win.WheelScale(f, function() return ns.Setting("scale") end, function(v) DUI:Set("Mailbox", "scale", v) end)
     Mail.sizer = Win.Resizable(f, { db = function() return ns.module and ns.module.db end,
-        base = function(id) return id == "send" and Mail.SEND_W or Mail.W, Mail.H end, minH = Mail.MIN_H,
-        save = Mail.SaveSpot, follow = function() return Mail.follow end })
+        base = function(id) return id == "send" and Mail.SEND_W or id == "ledger" and Mail.LEDGER_W or Mail.W, Mail.H end,
+        minH = Mail.MIN_H, resized = Mail.Resized, save = Mail.SaveSpot, follow = function() return Mail.follow end })
     DUI.Movers.onResetAll[#DUI.Movers.onResetAll + 1] = Mail.ResetSpot   -- /dui reset
     -- Inbox updates come in bursts: count for the header once, next frame.
     DUI.RegisterEvent("MAIL_INBOX_UPDATE", function()
@@ -267,7 +327,7 @@ function Mail.Build(mod)
             Mail.Header()
         end)
     end)
-    Mail.follow = Win.Follow({ key = "mail", frames = { mail = Mail.Game, letter = Mail.Letter }, veil = { mail = true }, changed = Mail.Changed,
+    Mail.follow = Win.Follow({ key = "mail", frames = { mail = Mail.Game, letter = Mail.Letter }, aside = { mail = true }, changed = Mail.Changed,
         leave = function() return not DUI.mailOwnWindow end,
         width = function() return (Mail.sizer and Mail.sizer.Size(Mail.page) or Mail.W) * Win.Scale(ns.Setting("scale")) end })
     Mail.Apply()

@@ -17,6 +17,7 @@ local UI = {}
 DUI.InstallerUI = UI
 
 UI.WIDTH, UI.HEIGHT = 760, 520
+UI.SHOW_W, UI.SHOW_H = 900, 625 -- a showpiece: the guide's own pages and the 2.0 welcome
 UI.RAIL = 170 -- the step list's width
 -- Matches the window kit's spacing (Windows/, loaded after this file): its
 -- edge (Win.EDGE), title line (Win.TITLE_Y) and footer room (Npc.FOOT).
@@ -26,6 +27,10 @@ UI.HEADER = 76 -- from the top down to the rule: the title (with its step) and w
 UI.FOOTER = 52
 UI.BUTTON_H = 28 -- footer button height (as in Parts.Footer)
 UI.BANNER_H = 150
+-- A showpiece keeps a row this tall above its banner and pages for the X, so
+-- the window's close never sits on the banner, where it looked like it only
+-- closed the banner.
+UI.X_ROW = 28
 UI.BANNER_CROP = { 0.31, 0.74 } -- the vertical band of the banner shown: the sun and the title, close up
 UI.GLOW_ALPHA = 0.22
 UI.VEIL_ALPHA = 0.45
@@ -46,7 +51,12 @@ function UI.ReloadButton() return reload end
 function UI.IsShown() return frame ~= nil and frame:IsShown() end
 
 -- The width a page is laid out to: the window's inside minus the sidebar.
-function UI.ContentWidth(rail) return UI.WIDTH - 2 * UI.PAD - (rail and UI.RAIL or 0) end
+-- The width a page gets in the window at its current size (a welcome opens it larger).
+function UI.ContentWidth(rail)
+    local w = frame and frame:GetWidth() or UI.WIDTH
+    if type(w) ~= "number" or w <= 0 then w = UI.WIDTH end
+    return w - 2 * UI.PAD - (rail and UI.RAIL or 0)
+end
 
 -- An alpha fade on a frame or texture that holds its end value. Call Play on it.
 local function fade(region, from, to, duration, delay)
@@ -108,6 +118,8 @@ local function buildBanner()
     b.sunrise:SetSize(h * 2 / (crop[2] - crop[1]), h)
     b.sunrise:SetPoint("TOP", b, "TOP", 0, -8)
     b.sunrise.sky:Hide() -- b.back is the only sky, so there's no seam at the logo's edges
+    -- The sunrise takes its crop when it's made: one per crop asked for.
+    b.sunrises = { [crop[1] .. ":" .. crop[2]] = b.sunrise }
     -- A wash of Daylight colors across the whole banner, additive (it would hide
     -- anything behind it otherwise), in its own frame above the sunrise so it
     -- covers the middle as well as the sides.
@@ -120,7 +132,74 @@ local function buildBanner()
     b.glow:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -8)
     b.glow:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -12, 8)
     b.glow:SetAlpha(UI.GLOW_ALPHA)
+    b.over = over
     frame.banner = b
+end
+
+-- The banner for the welcome (full) or for a bare page at its own height,
+-- crop and spot: spec = { height, crop = { top, bottom }, shift }, nil for
+-- the welcome's. The sky and the wash span the whole banner.
+-- How far a showpiece's banner and bare pages sit below the window's top.
+function UI.Drop() return handlers and handlers.xRow and UI.X_ROW or 0 end
+
+local function placeBanner(spec)
+    local b = frame.banner
+    local d = UI.Drop()
+    local crop = spec and spec.crop or UI.BANNER_CROP
+    local key = crop[1] .. ":" .. crop[2]
+    local sr = b.sunrises[key]
+    if not sr then
+        sr = DUI.Options.NewSunrise(b.sky, crop)
+        sr.sky:Hide()
+        b.sunrises[key] = sr
+        b.over:SetFrameLevel(math.max(b.over:GetFrameLevel(), sr:GetFrameLevel() + 5))
+    end
+    for _, other in pairs(b.sunrises) do other:SetShown(other == sr) end
+    b.sunrise = sr
+    b:ClearAllPoints()
+    b.back:ClearAllPoints()
+    b.glow:ClearAllPoints()
+    sr:ClearAllPoints()
+    if spec then
+        -- The sky and art fill the banner corner to corner; the window's edge is round it.
+        b:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -12 - d)
+        b:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, -12 - d)
+        b:SetHeight(spec.height)
+        b.back:SetAllPoints(b)
+        b.glow:SetAllPoints(b)
+        sr:SetSize(spec.height * 2 / (crop[2] - crop[1]), spec.height)
+        sr:SetPoint("TOP", b, "TOP", spec.shift or 0, 0)
+    else
+        b:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -d)
+        b:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -d)
+        b:SetHeight(UI.BANNER_H)
+        local h = UI.BANNER_H - 16
+        b.back:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -8)
+        b.back:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -12, 8)
+        b.glow:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -8)
+        b.glow:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -12, 8)
+        sr:SetSize(h * 2 / (crop[2] - crop[1]), h)
+        sr:SetPoint("TOP", b, "TOP", 0, -8)
+    end
+    b.back:SetTexCoord(0, 1, crop[1], crop[2])
+end
+
+-- The highest frame level in the banner's art (its sunrises are made later,
+-- one per crop, so this is read each time, never kept).
+function UI.BannerTop()
+    local top = frame and frame:GetFrameLevel() or 0
+    local b = frame and frame.banner
+    if not b then return top end
+    local parts = { b, b.sky, b.over }
+    for _, sr in pairs(b.sunrises or {}) do
+        parts[#parts + 1] = sr
+        parts[#parts + 1] = sr.front
+        parts[#parts + 1] = sr.clip
+    end
+    for _, part in ipairs(parts) do
+        if type(part) == "table" and part.GetFrameLevel then top = math.max(top, part:GetFrameLevel()) end
+    end
+    return top
 end
 
 local function buildRail()
@@ -130,7 +209,7 @@ local function buildRail()
     r:SetWidth(UI.RAIL)
     r.bg = r:CreateTexture(nil, "BACKGROUND", nil, 2)
     r.bg:SetAllPoints(r)
-    r.bg:SetColorTexture(C.sidebar[1], C.sidebar[2], C.sidebar[3], 1)
+    DUI.Palette.Paint(r.bg, "SetColorTexture", C.sidebar, 1)
     r.edge = r:CreateTexture(nil, "BORDER")
     r.edge:SetColorTexture(1, 1, 1, 0.05)
     r.edge:SetPoint("TOPRIGHT", r, "TOPRIGHT", 0, 0)
@@ -198,7 +277,9 @@ local function buildFooter()
     local later = W.Link(f)
     later:SetPoint("LEFT", f, "BOTTOMLEFT", UI.PAD, row)
     later:SetScript("OnClick", function()
-        if frame.laterPage and DUI.OptionsPanel then DUI.OptionsPanel.Show(frame.laterPage) end
+        if not (frame.laterPage and DUI.OptionsPanel) then return end
+        DUI.OptionsPanel.Show(frame.laterPage)
+        if frame.laterKey then DUI.OptionsPanel.JumpTo({ frame.laterKey }) end
     end)
     frame.later = later
     frame.next = W.Button(f, NEXT or L["Next"], UI.BUTTON_H)
@@ -300,9 +381,18 @@ end
 
 -- Shows the window. h holds callbacks: close() when the player closes it (X or
 -- Escape, not when the guide hides itself), next(), back(), again() after combat.
+-- h: the window's handlers (close, next, back, again), and optionally width and
+-- height (a showpiece opens it larger) and lit (its border in the Daylight
+-- gradient). Each open sets all three again, so the next one is back to normal.
 function UI.Open(h)
     if not frame then build() end
     handlers = h or {}
+    frame:SetSize(handlers.width or UI.WIDTH, (handlers.height or UI.HEIGHT) + UI.Drop())
+    local s = Style.GetShell(frame)
+    if s then
+        local a, b = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
+        if handlers.lit then Style.SetShellColors(s, b, nil, { a, b }) else Style.SetShellColors(s, nil, nil, nil) end
+    end
     combatHidden = false
     wanted = true
     frame:Show()
@@ -389,17 +479,30 @@ local function button(b, on)
 end
 
 -- Puts a page in the window. opts: full (the welcome: banner, no sidebar,
--- header or footer), rail, veil, step and total ("Step 2 of 6"), over (a
+-- header or footer), bare (the page lays out the whole window itself: no
+-- sidebar, header, footer or scroll bar, so its spots are the window's;
+-- banner = { height, crop, shift } puts the sunrise over it), rail, veil,
+-- step and total ("Step 2 of 6"), over (a
 -- plugin's name before the step), title, desc,
--- later (an options page for "Change it later"), back (show Back), next
+-- later (an options page for "Change it later"; laterSay = other words for
+-- it, laterKey = a setting on that page to open on), back (show Back), next
 -- (Next's text, nil hides it), dir (1 forward, -1 back).
 function UI.SetPage(page, opts)
     if not frame then build() end
-    local rail = opts.rail == true and not opts.full
+    local bare = opts.bare == true
+    local rail = opts.rail == true and not opts.full and not bare
+    local banner = opts.full == true or (bare and opts.banner ~= nil)
     frame.rail:SetShown(rail)
-    frame.banner:SetShown(opts.full == true)
-    frame.header:SetShown(not opts.full)
-    frame.footer:SetShown(not opts.full)
+    frame.banner:SetShown(banner)
+    if banner then placeBanner(not opts.full and opts.banner or nil) end
+    -- A scroll frame clips what it holds, and the client draws those children
+    -- together at the scroll frame's own level: a page's piece on the banner's
+    -- edge (the opening's plaque) can't rise over the banner by its own level,
+    -- and the banner hid half of it. So the page area sits above the banner's art.
+    frame.scroll:SetFrameLevel(banner and UI.BannerTop() + 1 or frame:GetFrameLevel() + 1)
+    frame.header:SetShown(not opts.full and not bare)
+    frame.footer:SetShown(not opts.full and not bare)
+    frame.scroll.bar:SetShown(not bare)
     local left = (rail and UI.RAIL or 0) + UI.PAD
     frame.header:ClearAllPoints()
     frame.header:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -UI.TOP)
@@ -409,7 +512,7 @@ function UI.SetPage(page, opts)
     frame.footer:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
     -- A page may pin a part above the rest (the Frames page's samples). It sits
     -- under the header and stays put while the rest of the page scrolls below it.
-    local pin = not opts.full and page.pinned or nil
+    local pin = not opts.full and not bare and page.pinned or nil
     if frame.pinned and frame.pinned ~= pin then frame.pinned:Hide() end
     frame.pinned = pin
     local top = UI.TOP + UI.HEADER + 12 -- under the rule, the kit's spacing (Parts.Stack's top)
@@ -422,8 +525,12 @@ function UI.SetPage(page, opts)
         top = top + pin:GetHeight() + UI.PIN_GAP
     end
     frame.scroll:ClearAllPoints()
-    if opts.full then
-        frame.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", UI.PAD, -UI.BANNER_H)
+    local drop = UI.Drop()
+    if bare then
+        frame.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -drop)
+        frame.scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    elseif opts.full then
+        frame.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", UI.PAD, -UI.BANNER_H - drop)
         frame.scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -UI.PAD, UI.PAD)
     else
         frame.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
@@ -436,9 +543,9 @@ function UI.SetPage(page, opts)
     say(h.step, step)
     say(h.title, T(opts.title or ""))
     say(h.desc, T(opts.desc or ""))
-    frame.laterPage = opts.later
+    frame.laterPage, frame.laterKey = opts.later, opts.laterKey
     local where = opts.later and DUI.InstallerPages.Where(opts.later)
-    frame.later.SetLabel(where and string.format(L["Change it later: /dui > %s"], where) or "")
+    frame.later.SetLabel(where and (opts.laterSay or string.format(L["Change it later: /dui > %s"], where)) or "")
     frame.later:SetShown(where ~= nil)
     button(frame.back, opts.back == true)
     button(frame.next, opts.next ~= nil)
@@ -449,19 +556,21 @@ function UI.SetPage(page, opts)
     frame.scroll.bar.Stop()
     frame.scroll:SetVerticalScroll(0)
     page:Show()
-    UI.Slide(page, opts.dir or 1)
-    if pin then UI.Slide(pin, opts.dir or 1) end
-    if opts.full then UI.Sunrise() end
+    -- still: the page brings its own pieces in (the 2.0 welcome), so no slide
+    -- under them moving the same pieces a second way.
+    if not opts.still then
+        UI.Slide(page, opts.dir or 1)
+        if pin then UI.Slide(pin, opts.dir or 1) end
+    end
+    if banner then UI.Sunrise() end
     UI.SetVeil(opts.veil == true)
 end
 
--- New header text on the visible page (after Finish has run). The text fades
--- in and the page stays put. back = false hides Back.
-function UI.Retitle(title, desc, back)
+-- Next on the page showing: its text, or nil to hide it until a choice is made.
+function UI.SetNext(text)
     if not frame then return end
-    say(frame.header.title, T(title or ""))
-    say(frame.header.desc, T(desc or ""))
-    button(frame.back, back == true)
+    button(frame.next, text ~= nil)
+    if text then frame.next.text:SetText(text) end
 end
 
 -- The sidebar
@@ -579,28 +688,41 @@ end
 -- The Finish page's Reload: a secure button running /reload. Addon code can't
 -- call ReloadUI on this client, but a click on a secure macro button can.
 -- Created out of combat and parented to UIParent (the window must stay free
--- to hide in combat), laid over `over` while shown. Returns false when it
--- can't be shown now, and the guide uses the popup instead.
+-- to hide in combat), laid over `over` (the page's hero button) while shown.
+-- It draws nothing itself: the button under it shows through, and the mouse
+-- over it and presses on it are passed down so that one lights as usual.
+-- Returns false when it can't be shown now, and the guide uses the popup
+-- instead.
 function UI.ShowReload(over)
     if InCombatLockdown() then return false end
     -- A timer from the Finish checklist can fire after the window closed.
     if not (frame and frame:IsShown()) then return false end
     if not reload then
-        local ok, b = pcall(CreateFrame, "Button", "DaylightUIInstallerReload", UIParent, "SecureActionButtonTemplate")
+        local ok, b = DUI.SafeReturn(CreateFrame, "Button", "DaylightUIInstallerReload", UIParent, "SecureActionButtonTemplate")
         if not ok or type(b) ~= "table" then return false end
         reload = b
         reload:SetAttribute("type", "macro")
         reload:SetAttribute("macrotext", "/reload")
         reload:RegisterForClicks("AnyUp", "AnyDown")
         reload:SetFrameStrata("HIGH")
-        reload.bg = W.Round(reload, "BACKGROUND")
-        reload.bg:SetAllPoints(reload)
+        -- Its words, for the game's own button readers; the hero button under it shows them.
         reload.text = W.Font(reload, W.TITLE, SIZE.head, C.text, "CENTER")
         reload.text:SetPoint("CENTER", reload, "CENTER", 0, 0)
-        reload.text:SetText(L["Reload"])
+        reload.text:SetAlpha(0)
+        local function pass(script)
+            return function()
+                local b = reload.over
+                local fn = b and b:GetScript(script)
+                if fn then DUI.SafeCall(fn, b) end
+            end
+        end
+        reload:SetScript("OnEnter", pass("OnEnter"))
+        reload:SetScript("OnLeave", pass("OnLeave"))
+        reload:SetScript("OnMouseDown", pass("OnMouseDown"))
+        reload:SetScript("OnMouseUp", pass("OnMouseUp"))
     end
-    W.TintAccent(reload.bg)
-    W.TextColor(reload.text, W.OnAccent())
+    reload.over = over
+    reload.text:SetText(over and over.text and over.text:GetText() or L["Reload"])
     reload:ClearAllPoints()
     reload:SetAllPoints(over)
     reload:SetFrameLevel((frame and frame:GetFrameLevel() or 10) + 30)

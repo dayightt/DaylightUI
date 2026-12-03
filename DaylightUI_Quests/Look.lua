@@ -17,8 +17,10 @@ Look.ICONS = {
     tick = "Interface\\RaidFrame\\ReadyCheck-Ready",
 }
 Look.RING = { 0.85, 0.85, 0.88 }
+DUI.Palette.Role("quests.ring", Look.RING)   -- a theme can replace it (Palette.lua)
 Look.CHEVRON = DUI.MEDIA .. "ui-chevron.png"
 Look.CHEVRON_COLOR = { 0.6, 0.6, 0.63 }
+DUI.Palette.Role("quests.chevron", Look.CHEVRON_COLOR)   -- a theme can replace it (Palette.lua)
 Look.WHITE = "Interface\\Buttons\\WHITE8X8"
 
 function Look.Get(db)
@@ -123,12 +125,7 @@ Look.TAG_PAD = 5      -- from the word to the box edge, halfway up its cut
 Look.TAG_SLANT = 0.3  -- each slanted end's cut, as a fraction of TAG_H
 Look.TAG_GAP = 5      -- between the end of the title and the tag
 Look.TAG_FILL = 0.16  -- alpha of the box behind the word, in the tag's color
-Look.TAG_WORDS = {
-    elite = function() return ELITE or DUI.L["Elite"] end,
-    dungeon = function() return CALENDAR_TYPE_DUNGEON or DUI.L["Dungeon"] end,
-    raid = function() return RAID or DUI.L["Raid"] end,
-    pvp = function() return CALENDAR_TYPE_PVP or DUI.L["PvP"] end,
-}
+Look.TAG_WORDS = DUI.Npc.Data.TAG_WORDS
 
 function Look.TagCut(tag)
     return DUI.Pixel.Snap(tag, Look.TAG_H * Look.TAG_SLANT)
@@ -154,21 +151,66 @@ local function number(v)
 end
 Look.Number = number
 
--- Paints a tag for kind (nil = hidden), sized to its word. The caller positions
--- it. Returns whether it shows.
-function Look.PaintTag(tag, look, kind)
+-- The word on a tag. With tagLetter on, the tracker shows only its first letter
+-- (M for Mazmorra, E for Élite), so it never crowds a title in a narrow tracker;
+-- a word that short already (JcJ, PvP) stays whole, since a single letter would
+-- tell less. The journal has the room and keeps every word whole.
+Look.TAG_WHOLE = 3   -- letters up to which the whole word is kept
+function Look.TagWord(kind, whole)
     local word = kind and Look.TAG_WORDS[kind]
-    if not word then tag:Hide(); return false end
-    tag.text:SetText(DUI.Style.Upper(word()))
+    if not word then return nil end
+    if whole == nil then whole = DUI:Get("Quests", "tagLetter") ~= true end
+    local text = DUI.Style.Upper(word())
+    local _, letters = text:gsub("[^\128-\191]", "")
+    if not whole and letters > Look.TAG_WHOLE then text = text:match("^[%z\1-\127\194-\244][\128-\191]*") or text end
+    return text
+end
+
+local function boxWidth(tag, text)
+    local tw = number(tag.text:GetStringWidth()) or 7 * #text
+    return math.floor(tw + 2 * Look.TAG_PAD + Look.TagCut(tag) + 0.5)
+end
+
+-- A tag's width, the word measured in the tag's own font (the layout reserves it
+-- on the title's line), cached until a font or scale change (Look.ForgetTagWidths).
+local ruler, widths = nil, {}
+function Look.ForgetTagWidths() widths = {} end
+function Look.TagWidth(kind)
+    local text = Look.TagWord(kind)
+    if not text then return 0 end
+    if widths[text] then return widths[text] end
+    if not ruler then
+        ruler = Look.NewTag(UIParent)
+        Style.SetTextSlot(ruler.text, ns.MEDIA.font)
+    end
+    ruler.text:SetText(text)
+    local w = boxWidth(ruler, text)
+    if number(ruler.text:GetStringWidth()) then widths[text] = w end
+    return w
+end
+
+-- Paints a tag for kind (nil = hidden), sized to its word (whole: all of it, in the
+-- journal, which has the room). The caller positions it. Returns whether it shows.
+function Look.PaintTag(tag, look, kind, whole)
+    local text = Look.TagWord(kind, whole)
+    if not text then tag:Hide(); return false end
+    tag.text:SetText(text)
     local r, g, b = Look.Color(look, kind)
     tag.text:SetTextColor(r, g, b)
     tag.fill:SetVertexColor(r, g, b, Look.TAG_FILL)
-    local tw = number(tag.text:GetStringWidth()) or 7 * #word()
     local cut = Look.TagCut(tag)
-    tag:SetWidth(math.floor(tw + 2 * Look.TAG_PAD + cut + 0.5))
+    tag:SetWidth(boxWidth(tag, text))
     Style.Slant(tag, "both", cut, nil, "left")
     tag:Show()
     return true
+end
+
+-- A tag's word in its own color, for a line of text (the quest tooltip): "DUNGEON"
+-- or nil for a quest with no tag.
+function Look.TagText(look, kind)
+    local text = Look.TagWord(kind, true)
+    if not text then return nil end
+    return DUI.Win.Parts.Hex({ Look.Color(look, kind) }) .. text .. "|r"
 end
 
 -- Party members on this quest: a small people icon and a count at the end of the
@@ -244,9 +286,13 @@ end
 -- "Level 12 · Elwynn Forest": the level in the quest's difficulty color (like the
 -- log), the rest in the line's own color.
 function Look.LevelLine(q)
+    return DUI.L["Level %s · %s"]:format(Look.Level(q), q.zone or "")
+end
+
+-- Just the level number in the quest's difficulty color.
+function Look.Level(q)
     local d = q.diff or { 1, 0.82, 0 }
-    local level = DUI.Win.Parts.Hex({ Style.Soften(d[1], d[2], d[3]) }) .. tostring(q.level or "?") .. "|r"
-    return DUI.L["Level %s · %s"]:format(level, q.zone or "")
+    return DUI.Win.Parts.Hex({ Style.Soften(d[1], d[2], d[3]) }) .. tostring(q.level or "?") .. "|r"
 end
 
 -- r, g, b, and whether the fill is the accent (Look.PaintBar paints it).
@@ -260,16 +306,25 @@ function Look.BarColor(look)
         local r, g, b = Look.Color(look, "bar")
         return r, g, b, false
     end
+    if mode == "customGradient" and DUI.Gradients then
+        local r, g, b = DUI.Gradients.StopsMid(look.c.barGradient)
+        return r, g, b, false
+    end
     local r, g, b = Style.Accent()
     return r, g, b, true
 end
 
 -- Objective bar in its color: the accent gradient for a gradient accent
--- (Style.PaintAccentBar), otherwise the single color.
+-- (Style.PaintAccentBar), a custom gradient, otherwise the single color.
 function Look.PaintBar(bar, look)
     local r, g, b, accent = Look.BarColor(look)
     if accent then
         Style.PaintAccentBar(bar)
+        return
+    end
+    if look.c.barMode == "customGradient" and DUI.Gradients then
+        Style.SetBarGradient(bar, false)
+        DUI.Gradients.PaintStops(bar, look.c.barGradient)
         return
     end
     Style.SetBarGradient(bar, false)

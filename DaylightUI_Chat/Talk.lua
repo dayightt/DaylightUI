@@ -9,8 +9,8 @@
 --   strings that can't be saved.
 -- * A whisper with secret text or sender (chat lockdown) isn't kept. It still
 --   shows in the chat box (Talk.Keeps), as do away, busy and offline notices.
--- * Sending uses C_ChatInfo.SendChatMessage / BNSendWhisper, never during chat
---   lockdown (says so once).
+-- * Sending uses C_ChatInfo.SendChatMessage / DaylightUI.Pad.SendBNet, never during chat
+--   lockdown (says how to whisper with the game's chat box instead).
 -- * Away message: once per person per AWAY_GAP seconds, while flagged Away, in
 --   an instance, or in combat, depending on the setting. Never to someone you
 --   whispered in that time. Daylight style only.
@@ -210,6 +210,16 @@ end
 
 local function nameKey(name) return "w:" .. name end
 
+-- The conversation to start with someone (a Whisper button elsewhere): the one
+-- you already have with them, else a new empty one, saved only once something
+-- is said. bn = their Battle.net account id.
+function Talk.Start(name, bn)
+    if type(name) ~= "string" or secret(name) or name == "" then return nil end
+    if bn == nil then return make(nameKey(name), name) end
+    if type(bn) ~= "number" or secret(bn) then return nil end
+    return make("bn:" .. bn, name, bn)
+end
+
 Talk.EVENTS = { CHAT_MSG_WHISPER = true, CHAT_MSG_WHISPER_INFORM = true,
                 CHAT_MSG_BN_WHISPER = true, CHAT_MSG_BN_WHISPER_INFORM = true }
 
@@ -258,26 +268,16 @@ end
 -- Sending
 -- ---------------------------------------------------------------------
 
-function Talk.Locked()
-    return C_ChatInfo ~= nil and type(C_ChatInfo.InChatMessagingLockdown) == "function"
-        and C_ChatInfo.InChatMessagingLockdown() == true
-end
-
 -- True if it was sent. The game reports it back as sent, which heard() picks up.
+-- In chat lockdown nothing goes out and the words stay in the box; Pad.ChatLocked
+-- says how to whisper through the game's own chat box instead.
 function Talk.Send(c, text)
     if not c or type(text) ~= "string" then return false end
     text = string.match(text, "^%s*(.-)%s*$")
     if text == "" then return false end
-    if Talk.Locked() then
-        if not Talk.toldLocked then
-            Talk.toldLocked = true
-            DUI.Print(L["Chat is locked during this fight: whispers can be sent again after it."])
-        end
-        return false
-    end
+    if DUI.Pad.ChatLocked() then return false end
     if c.bn then
-        if type(BNSendWhisper) ~= "function" then return false end
-        BNSendWhisper(c.bn, text)
+        if not DUI.Pad.SendBNet(c.bn, text) then return false end
     else
         C_ChatInfo.SendChatMessage(text, "WHISPER", nil, c.name)
     end

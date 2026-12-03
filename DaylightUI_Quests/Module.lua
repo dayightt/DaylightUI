@@ -11,9 +11,6 @@ DaylightUI:RegisterModule("Quests", {
     defaults = ns.DEFAULTS,
     options = ns.OPTIONS,
     OnEnable = function(mod)
-        for _, c in ipairs(ns.Blizzard.CLASHES) do
-            DaylightUI.WarnIfLoaded(c.addon, c.label, DaylightUI.L["quest tracker"])
-        end
         if ns.Tracker then ns.Tracker.mod = mod end   -- read even when this tracker isn't built
         if ns.Blizzard.starved and ns.Tracker then ns.Tracker.Build(mod) end
         if ns.Journal then ns.Journal.Enable(mod) end
@@ -29,10 +26,11 @@ DaylightUI:RegisterModule("Quests", {
         DaylightUI.QuestKindForUnit = function(guid)
             if type(guid) ~= "string" or isSecret(guid) then return nil end
             local kind = ns.Bridge and ns.Bridge.PlateKind(guid)
-            local npc = ns.GiverTips and ns.GiverTips.NpcID(guid)
-            local need
-            if npc then need = ns.Spots.NeedsNpc(npc) end
-            kind = kind or need
+            -- Questie's answer wins, so QuestieDB is only asked without one.
+            if not kind then
+                local npc = ns.GiverTips and ns.GiverTips.NpcID(guid)
+                if npc then kind = ns.Spots.NeedsNpc(npc) end
+            end
             if not kind then return nil end
             local r, g, b = DaylightUI.Style.Accent()
             return kind, r, g, b
@@ -63,8 +61,13 @@ DaylightUI:RegisterModule("Quests", {
             DaylightUI.Fire("QuestMapsChanged")
             -- Questie only builds its tracker while loading (its own toggle reloads too),
             -- so switching to it needs a reload. Switching back doesn't.
-            if DaylightUI:Get("Quests", "tracker") == false and ns.Bridge and ns.Bridge.Loaded() then
-                DaylightUI.EditMode.AskReload(DaylightUI.L["Questie's tracker shows after a reload. Reload now?"])
+            if ns.Bridge and ns.Bridge.Loaded() then
+                if DaylightUI:Get("Quests", "tracker") == false then
+                    DaylightUI.EditMode.AskReload(DaylightUI.L["Questie's tracker shows after a reload. Reload now?"])
+                end
+            else
+                -- The game sets its tracker up once, at login: either way needs a reload.
+                DaylightUI.EditMode.AskReload(DaylightUI.L["The quest tracker changes after a reload. Reload now?"])
             end
             return
         end

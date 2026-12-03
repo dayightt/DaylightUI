@@ -183,6 +183,9 @@ local backs = setmetatable({}, { __mode = "k" }) -- game's edit box -> the shell
 local typedTo = setmetatable({}, { __mode = "k" })
 
 function Feel.InputBack(eb, back) backs[eb] = back end
+function Feel.InputBacks() return backs end
+-- Forget the channel each box was last colored for, so the next look at it repaints.
+function Feel.ResetInputColors() for eb in pairs(typedTo) do typedTo[eb] = nil end end
 
 -- Color of the box's target: the game's own (ChatTypeInfo), channels by number.
 function Feel.ChannelColor(eb)
@@ -207,7 +210,8 @@ function Feel.InputColor(eb, typing)
     local key = kind and (kind .. (kind == "CHANNEL" and tostring(eb:GetAttribute("channelTarget")) or ""))
     if key == typedTo[eb] then return end
     typedTo[eb] = key
-    Feel.EaseBorder(Style.GetShell(back), color, M().FAST)
+    if not ns.Chat.ApiOwned("inputs") then Feel.EaseBorder(Style.GetShell(back), color, M().FAST) end
+    ns.Chat.ApiPainted()
 end
 
 -- ---------------------------------------------------------------------

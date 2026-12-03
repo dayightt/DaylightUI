@@ -23,9 +23,12 @@ hidden:Hide()
 local byUnit = {} -- unit -> its Daylight UI plate
 local spare = {} -- plates not on any game plate
 Manager.byUnit = byUnit
--- Plates are built at login, out of combat: one per plate the game can show
--- (nameplate1-40), so none is ever built mid-fight.
+-- Plates are built at login, out of combat, enough for most places, so a crowd
+-- rarely needs one built later (Manager.Take).
 Manager.PREPARE = 40
+-- The client numbers its plates nameplate1 to nameplate150 (its unit tokens), so
+-- a packed city can have more than PREPARE up at once.
+Manager.TOKENS = 150
 
 -- Plates live here while not on a game plate.
 local home = CreateFrame("Frame", nil, UIParent)
@@ -216,8 +219,11 @@ function Manager.GiveBackFrame(uf, nameplate)
 end
 
 -- Where a plate is clicked, Platynator's way: one frame of Daylight UI's per
--- game plate, covering it (the game sizes its plates to the Daylight UI ones,
--- Manager.ApplySize), handed to the game as the plate's click area. It stays on
+-- game plate, covering the bar and the name above it (Manager.ClickBox), handed
+-- to the game as the plate's click area. The game's plate itself is taller: it
+-- grows both ways from its center, so the whole of it reached as far below the
+-- bar as the name sits above, over the mob, and further still when the game
+-- sized its plates bigger. The game clamps clicks to its plate. It stays on
 -- that game plate for good, so the game's plate never points at a frame that
 -- moved on to another. Built at login (Manager.PrepareClicks); one needed in a
 -- fight is built bare, never on a game plate. A plate the game shows only as a
@@ -233,14 +239,38 @@ end
 
 local function clickFrame(nameplate)
     local f = clickOf[nameplate]
-    if f then return f end
+    if f then
+        Manager.PlaceClick(f, nameplate)
+        return f
+    end
     f = table.remove(clickSpare) or CreateFrame("Frame")
     clickOf[nameplate] = f
     f:SetParent(nameplate)
-    f:ClearAllPoints()
-    f:SetAllPoints(nameplate)
+    Manager.PlaceClick(f, nameplate)
     f:Show()
     return f
+end
+
+-- The click box around the bar and the name above it, in the game plate's units:
+-- its width, and its top and bottom edges from the plate's center.
+function Manager.ClickBox()
+    local c = ns.cfg
+    local scale = c.scale or 1
+    local pad = c.clickPad or 0
+    local top = (c.offsetY or 0) + c.height / 2 + c.nameSize + ns.Plate.NAME_GAP + 2 + pad
+    local bottom = (c.offsetY or 0) - c.height / 2 - pad
+    return (c.width + 2 * pad) * scale, top * scale, bottom * scale
+end
+
+-- Hung from the game plate alone, never from a Daylight UI plate: those move on
+-- to other game plates, and the game can't always be handed new click points.
+function Manager.PlaceClick(f, nameplate)
+    local w, top, bottom = Manager.ClickBox()
+    if f.box == nameplate and f.w == w and f.top == top and f.bottom == bottom then return end
+    f.box, f.w, f.top, f.bottom = nameplate, w, top, bottom
+    f:ClearAllPoints()
+    f:SetPoint("TOP", nameplate, "CENTER", 0, top)
+    f:SetSize(w, top - bottom)
 end
 
 -- The frame the game spaces a plate by, kept the same way: one per game plate,
@@ -279,6 +309,8 @@ end
 
 function Manager.Unclickable(unit)
     if plain(UnitNameplateShowsWidgetsOnly, unit) == true then return true end
+    local p = byUnit[unit]
+    if p and p.groupHidden then return true end
     if plain(UnitIsPlayer, unit) ~= true or plain(UnitIsFriend, "player", unit) ~= true then return false end
     return GetCVar(Manager.NAME_ONLY_CVAR) == "1"
 end
@@ -618,9 +650,14 @@ local function lateQuests()
     questsAll = true
     queueQuests()
 end
-function Manager.QuestsChanged(event)
+function Manager.QuestsChanged(event, unit)
     -- Marks and colors off: nothing to update (turning one on refreshes every plate).
     if not questsWanted() then return end
+    -- A party member's log changing: the marks count only your own objectives,
+    -- and a change to yours comes for "player" (and QUEST_LOG_UPDATE) too.
+    if event == "UNIT_QUEST_LOG_CHANGED" and type(unit) == "string" and not isSecret(unit) and unit ~= "player" then
+        return
+    end
     if Manager.QUEST_ALL[event] then questsAll = true end
     if event == "QUEST_ACCEPTED" then C_Timer.After(Manager.QUEST_LATE, lateQuests) end
     queueQuests()
@@ -652,6 +689,28 @@ function Manager.Recheck()
     Manager.Each(ns.Plate.UpdateFriendly)
 end
 
+-- An NPC that turns attackable (or stops being so) may send nothing on its plate's
+-- own events, so a plate set up as friendly would stay name-only or hidden.
+-- unit can be any token for it ("target" too); late checks once more a moment
+-- after, as the answer can lag behind the event.
+function Manager.RecheckUnit(unit, late)
+    if isSecret(unit) or type(unit) ~= "string" then return end
+    local p = byUnit[unit]
+    if not p then
+        for token, q in pairs(byUnit) do
+            if plain(UnitIsUnit, token, unit) == true then p = q break end
+        end
+    end
+    if not (p and Manager.StillUsable(p)) then return end
+    local token = p.unit
+    ns.Plate.UpdateFriendly(p)
+    if late then
+        C_Timer.After(Manager.RECHECK_LATE, function()
+            if byUnit[token] == p and Manager.StillUsable(p) then DUI.SafeCall(ns.Plate.UpdateFriendly, p) end
+        end)
+    end
+end
+
 -- Reconciles the plates with what the game shows now, as a /reload would, after
 -- a death, a resurrection or a loading screen (Manager.Recheck). A plate left on
 -- a unit that's gone, or a unit with no plate, would stay wrong until it left
@@ -664,7 +723,7 @@ function Manager.Sync()
     for unit, p in pairs(byUnit) do
         if plain(UnitExists, unit) == false or get(unit, secure) ~= p.nameplate then Manager.Removed(unit) end
     end
-    for i = 1, Manager.PREPARE do
+    for i = 1, Manager.TOKENS do
         local unit = "nameplate" .. i
         if not byUnit[unit] and plain(UnitExists, unit) == true then
             local np = get(unit, secure)
@@ -681,6 +740,7 @@ function Manager.Refresh()
     Manager.ApplySize()
     Manager.Each(function(p)
         if p.unit then
+            ns.Plate.UpdateGroupHidden(p)
             ns.Plate.Layout(p)
             ns.Auras.SetUnit(p, p.unit)
             ns.Plate.UpdateAll(p)
@@ -709,13 +769,19 @@ local function sigOf(v, out)
     end
 end
 
--- A shared font or bar can arrive after login without a setting changing.
-local function sharedFiles(t, out)
-    if type(t) ~= "table" then return end
-    local Media = DUI.Media
-    for _, v in pairs(t) do
-        if type(v) == "string" and Media.SharedName(v) then
-            out[#out + 1] = tostring(Media.Fetch("statusbar", v)) .. tostring(Media.Fetch("font", v))
+-- A shared font or bar can arrive after login without a setting changing. Only the
+-- files the plates really draw count, so a texture registered under a picked font's
+-- name doesn't rebuild every plate.
+local function sharedFiles(out)
+    local Style, Media = DUI.Style, DUI.Media
+    out[#out + 1] = tostring(Style.SharedBar()) .. tostring(Style.SharedBack())
+    for id, s in pairs(Media.SLOTS) do
+        if s.scope == "Nameplates" then
+            local file
+            if s.kind == "font" then file = Style.FontFile(id)
+            elseif s.kind == "back" then file = Style.SharedBack(id)
+            else file = Style.SharedBar(id) end
+            out[#out + 1] = id .. "=" .. tostring(file)
         end
     end
 end
@@ -724,8 +790,7 @@ function Manager.StyleSig()
     local out = {}
     local g = DUI.DB.General()
     sigOf(g, out)
-    sharedFiles(g, out)
-    sharedFiles(ns.cfg and ns.cfg.media, out)
+    sharedFiles(out)
     out[#out + 1] = tostring(UIParent:GetEffectiveScale())
     out[#out + 1] = tostring(DUI.Pixel.perfect)
     out[#out + 1] = tostring(DUI.Style.FONT)
@@ -735,9 +800,18 @@ end
 -- The core's repaint: every plate again only when something plates draw from changed.
 function Manager.StyleChanged()
     local sig = Manager.StyleSig()
-    if sig == Manager.styleSig then return end
-    Manager.styleSig = sig
-    Manager.Refresh()
+    if sig ~= Manager.styleSig then
+        Manager.styleSig = sig
+        return Manager.Refresh()
+    end
+    -- The client can change the UI scale in a fight, and Daylight UI only puts its own
+    -- back afterwards. A plate that came up in between was laid out at the passing scale,
+    -- while the look as a whole reads the same as before, so lay out just those again.
+    local ui = UIParent:GetEffectiveScale()
+    Manager.Each(function(p)
+        local L = p.unit and p.laid
+        if L and L.base ~= ui * (ns.Plate.Cfg(p).scale or 1) then ns.Plate.Layout(p) end
+    end)
 end
 
 -- The mouseover highlight follows the mouse; checked while it's over a plate.
@@ -862,13 +936,8 @@ end
 -- it's as wide as the bar and tall enough to reach the name above the bar in either direction from the
 -- center, plus the click margin. The game refuses this in combat.
 function Manager.PlateSize()
-    local c = ns.cfg
-    local scale = c.scale or 1
-    local pad = c.clickPad or 0
-    local up = (c.offsetY or 0) + c.height / 2 + c.nameSize + ns.Plate.NAME_GAP + 2
-    local down = (c.offsetY or 0) - c.height / 2
-    local half = math.max(math.abs(up), math.abs(down)) + pad
-    return (c.width + 2 * pad) * scale, 2 * half * scale
+    local w, top, bottom = Manager.ClickBox()
+    return w, 2 * math.max(math.abs(top), math.abs(bottom))
 end
 
 -- The aura scale and debuff padding settings (lower case, as CVAR_UPDATE is compared).
@@ -882,6 +951,9 @@ function Manager.ApplySize(force)
     if type(set) ~= "function" then return end
     if force then sizeW, sizeH = nil, nil end
     DUI.AfterCombat(function()
+        for np, f in pairs(clickOf) do
+            if not forbidden(f) then Manager.PlaceClick(f, np) end
+        end
         local w, h = Manager.PlateSize()
         if w == sizeW and h == sizeH then return end
         if DUI.SafeCall(set, w, h) then sizeW, sizeH = w, h end
@@ -988,8 +1060,10 @@ function Manager.Start()
     end
     DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
         Manager.UpdateTargets()
+        Manager.RecheckUnit("target")
         Manager.QueueFocus()
     end)
+    DUI.RegisterEvent("UNIT_TARGETABLE_CHANGED", function(_, unit) Manager.RecheckUnit(unit, true) end)
     DUI.RegisterEvent("UNIT_TARGET", Manager.FocusTargetChanged)
     for _, e in ipairs({ "GROUP_ROSTER_UPDATE", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }) do
         DUI.RegisterEvent(e, function() Manager.QueueFocus() end)
@@ -1038,12 +1112,13 @@ function Manager.Start()
     end
     -- Threat colors follow combat and your role, on the bars (not the names), once
     -- on the frame after a burst (a raid filling sends dozens of roster events).
-    -- Roster, role and pet events only matter when having company or being the tank
-    -- changed (what Plate.ThreatColor checks); combat always does.
+    -- Roster, role and pet events only matter when having company, being the tank or
+    -- the other tanks changed (what Plate.ThreatColor checks); combat always does.
     local recolorQueued, recolorForce, groupKey = false, false, nil
     local function recolor()
         recolorQueued = false
-        local key = (DUI.Threat.Shared() and 1 or 0) + (DUI.Threat.IsTank() and 2 or 0)
+        -- Who the other tanks are counts too: a mob one of them holds has its own color.
+        local key = (DUI.Threat.Shared() and 1 or 0) + (DUI.Threat.IsTank() and 2 or 0) + 4 * #DUI.Threat.OtherTanks()
         local force = recolorForce
         recolorForce = false
         if not force and key == groupKey then return end
@@ -1059,10 +1134,15 @@ function Manager.Start()
             C_Timer.After(0, recolor)
         end)
     end
+    -- Friendly bars that wait for a fight (friendly.barWhen).
+    ns.Plate.inFight = plain(UnitAffectingCombat, "player") == true
+    DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() ns.Plate.FightChanged(true) end)
+    DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() ns.Plate.FightChanged(false) end)
     -- Someone joined or left: friendly names in the group color update
     -- (Plate.InGroupName), only on plates whose answer changed.
     DUI.RegisterEvent("GROUP_ROSTER_UPDATE", DUI.Soon(function()
         Manager.Each(function(p)
+            ns.Plate.UpdateGroupHidden(p)
             if p.friendly and (ns.Plate.InGroupName(p) ~= (p.groupName == true)
                 or (ns.Plate.Cfg(p).partyMark or "none") ~= "none" and ns.Plate.InGroup(p) ~= (p.groupMarkOn == true)) then
                 ns.Plate.UpdateNameColor(p)
@@ -1070,7 +1150,7 @@ function Manager.Start()
         end)
     end))
     -- Plates already up (a reload with enemies around).
-    for i = 1, 40 do
+    for i = 1, Manager.TOKENS do
         local unit = "nameplate" .. i
         if plain(UnitExists, unit) == true then DUI.SafeCall(Manager.Added, unit) end
     end
@@ -1183,7 +1263,7 @@ function Manager.CheckLines(detail)
     local secure = issecure and issecure() or false
     local wrongs, fine, count, ours = {}, {}, 0, 0
     for _ in pairs(byUnit) do ours = ours + 1 end
-    for i = 1, Manager.PREPARE do
+    for i = 1, Manager.TOKENS do
         local unit = "nameplate" .. i
         local ok, np = pcall(get, unit, secure)
         if ok and type(np) == "table" then
@@ -1211,7 +1291,8 @@ function Manager.CheckLines(detail)
             end
         end
     end
-    out[#out + 1] = #wrongs > 0 and string.format("LOOKS WRONG: %d plate(s).", #wrongs) or "Nothing looks wrong."
+    out[#out + 1] = #wrongs > 0 and string.format("LOOKS WRONG: %d plate(s).", #wrongs)
+        or Report.AllSwitchedOff() and Report.SWITCHED_OFF or "Nothing looks wrong."
     return out
 end
 
@@ -1230,7 +1311,7 @@ function Manager.Probe()
     if not get then return 0, 0 end
     local secure = issecure and issecure() or false
     local done, failed = 0, 0
-    for i = 1, Manager.PREPARE do
+    for i = 1, Manager.TOKENS do
         local ok, np = pcall(get, "nameplate" .. i, secure)
         if ok and type(np) == "table" and not forbidden(np) then
             if pcall(np.SetStackingBoundsFrame, np, np) then done = done + 1 else failed = failed + 1 end
@@ -1247,22 +1328,14 @@ end, L["/dui plateprobe - run after /dui platecheck while nameplates are missing
 
 -- /dui platefix: run while every plate is invisible. In that state the game's
 -- plates exist, are shown at alpha 1, yet nothing on them draws (even a texture
--- made directly on one, with the Daylight UI plates hidden too); /reload fixes it, and it never
--- happens without Daylight UI. Each run undoes one thing Daylight UI does to the game's
--- plates and asks whether they're back: the first step that brings them back
+-- made directly on one, with the Daylight UI plates hidden too); /reload fixes it.
+-- Each run undoes one thing Daylight UI does to the game's plates and asks whether they're back: the first step that brings them back
 -- names the cause and fixes it without a reload. Out of combat only (the game
 -- refuses these settings in combat). Chat output stays in English since players
 -- send it in with bug reports.
-Manager.FIX_STEPS = 8
 Manager.FIX_GAP = 0.5 -- seconds the game's plates stay off in step 3
 Manager.FIX_BACK = 1 -- seconds until the Daylight UI plates go back on after step 3
-Manager.FIX_SHOW_CVARS = { "nameplateShowEnemies", "nameplateShowFriendlyPlayers", "nameplateShowFriendlyNpcs" }
-
-local function cvar(name)
-    if type(GetCVar) ~= "function" then return nil end
-    local ok, v = pcall(GetCVar, name)
-    return ok and type(v) == "string" and v or nil
-end
+Manager.FIX_SHOW_CVARS = Report.FIX_SHOW_CVARS
 
 local function gameDefault(name)
     local fn = C_CVar and C_CVar.GetCVarDefault
@@ -1296,16 +1369,7 @@ end
 -- Daylight UI plates back a moment later.
 local function offAndOn()
     local done = Report.FixHold()
-    local was = {}
-    for _, name in ipairs(Manager.FIX_SHOW_CVARS) do
-        local v = cvar(name)
-        if v then
-            was[name] = v
-            pcall(SetCVar, name, "0")
-        end
-    end
-    C_Timer.After(Manager.FIX_GAP, function()
-        for name, v in pairs(was) do pcall(SetCVar, name, v) end
+    Report.CycleShowSwitches(Manager.FIX_GAP, function()
         C_Timer.After(Manager.FIX_BACK, function()
             Manager.fixPaused = nil
             DUI.SafeCall(Manager.Recheck)
@@ -1383,10 +1447,13 @@ Manager.FIX = {
         backWithout("pool")
         return "the game's plates rebuilt, Daylight UI's back on with newly built plates (wait two seconds)"
     end,
-    -- 8. The game's own switch for nameplates and speech bubbles back on. Last,
-    -- so the earlier steps keep the numbers older reports used.
+    -- 8. The game's own switch for nameplates and speech bubbles back on. New
+    -- steps go after it, so the earlier ones keep the numbers older reports used.
     function() return Report.InWorldBack() end,
 }
+-- 9 on: the layer plates are drawn on, the same steps as with this module off.
+for _, step in ipairs(Report.WORLD_STEPS) do Manager.FIX[#Manager.FIX + 1] = step end
+Manager.FIX_STEPS = #Manager.FIX
 
 -- The report once a step brought them back (or none did): which step, where and
 -- how long into the session, other loaded addons, the game's plate settings, and
@@ -1431,6 +1498,7 @@ function Manager.Fix()
     if Report.FixBusy() then return Report.FIX_WAIT end
     if InCombatLockdown() then return "platefix: leave combat first, then /dui platefix again." end
     local n = (Manager.fixStep or 0) + 1
+    if n == 1 and Report.AllSwitchedOff() then return Report.SWITCHED_OFF_SAID end
     if n > Manager.FIX_STEPS then
         Manager.fixWithout = nil -- nothing helped, so the next plates are whole again
         Manager.FixDone(nil)

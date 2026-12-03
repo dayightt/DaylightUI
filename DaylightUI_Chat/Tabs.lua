@@ -9,9 +9,9 @@
 --
 -- A combat log tab ({ combat = true }) shows the game's combat log window
 -- (ChatFrame2, with its filter bar) in the chat's place. The game docks it in the
--- main window's spot, so selecting the tab selects it in the dock and leaving
--- selects the main window again. On the second panel it's held in that panel's
--- place instead (Tabs.HoldLog).
+-- main window's spot; selecting the tab shows it there without selecting it in
+-- the dock, and leaving hides it again. On the second panel it's held in that
+-- panel's place instead (Tabs.HoldLog).
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -49,17 +49,28 @@ local function save(tabs) DUI:Set("Chat", "tabs", tabs) end
 -- Changes (the tests call these too)
 -- ---------------------------------------------------------------------
 
-function Tabs.SetKind(i, kind, on)
-    local tabs = editable()
-    local tab = tabs[i]
-    if not tab then return end
+-- Kinds a switch takes along: turning Whispers on or off sets Battle.net whispers
+-- the same, so a tab picked for whispers never misses a friend's. Their own
+-- switch still changes them alone (a tab for each).
+Tabs.ALONG = { whisper = { "bnet" } }
+
+local function setKind(tab, kind, on)
     if kind == "all" then
         tab.all = on or nil
+        -- Everything on means every kind, even one it left out before.
+        if on and type(tab.kinds) == "table" then
+            for k, v in pairs(tab.kinds) do if v == false then tab.kinds[k] = nil end end
+        end
+    elseif tab.all and on then
+        -- An everything tab that left this kind out takes it back and stays everything.
+        if type(tab.kinds) == "table" then tab.kinds[kind] = nil end
+        tab.v = ns.Kinds.VERSION
     else
-        -- From "Everything": every kind on except the one toggled.
+        -- From "Everything": every kind on except the one toggled and any it left out.
         if tab.all then
+            local out = type(tab.kinds) == "table" and tab.kinds or {}
             tab.kinds = {}
-            for _, k in ipairs(ns.Kinds.ORDER) do tab.kinds[k] = true end
+            for _, k in ipairs(ns.Kinds.ORDER) do tab.kinds[k] = out[k] ~= false or nil end
         end
         tab.all = nil
         tab.kinds = tab.kinds or {}
@@ -69,6 +80,14 @@ function Tabs.SetKind(i, kind, on)
         else tab.kinds[kind] = nil end
         tab.v = ns.Kinds.VERSION
     end
+end
+
+function Tabs.SetKind(i, kind, on)
+    local tabs = editable()
+    local tab = tabs[i]
+    if not tab then return end
+    setKind(tab, kind, on)
+    for _, more in ipairs(Tabs.ALONG[kind] or {}) do setKind(tab, more, on) end
     save(tabs)
 end
 
@@ -224,11 +243,17 @@ end
 
 -- Moves tab i to the second panel (on) or back to the corner panel. False if it's
 -- already there or it's the corner panel's last tab.
+-- Whether tab i can move to the side panel (on) or back to the main one.
+function Tabs.CanSetSide(i, on)
+    local tab = editable()[i]
+    return tab ~= nil and tab.side ~= (on and true or nil) and not lastMain(i)
+end
+
 function Tabs.SetSide(i, on)
     local tabs = editable()
     local tab = tabs[i]
     on = on and true or nil
-    if not tab or tab.side == on or lastMain(i) then return false end
+    if not Tabs.CanSetSide(i, on) then return false end
     local B = ns.Box
     local left = B.PaneOf(tab)
     tab.side = on
@@ -323,6 +348,16 @@ function Tabs.NewMenu(owner, onSide)
 end
 
 -- Right-click on tab i.
+-- A middle-click closes a tab in the game's chat. A Daylight tab holds its own
+-- channel picks, so it offers Remove with the same second click as the menu.
+function Tabs.CloseMenu(owner, i)
+    local tabs = ns.Box.Tabs()
+    if #tabs <= 1 or not tabs[i] or lastMain(i) then return end
+    DUI.Widgets.OpenMenu(owner, { "remove" }, { remove = L["Remove tab"] }, nil, function(k)
+        if k == "remove" then Tabs.Remove(i) end
+    end, 180, { atCursor = true, confirm = { remove = true } })
+end
+
 function Tabs.OpenMenu(owner, i)
     local tabs = ns.Box.Tabs()
     local tab = tabs[i]
@@ -353,9 +388,21 @@ end
 -- The combat log in the chat's place
 -- ---------------------------------------------------------------------
 
-local function select(cf)
-    if type(FCFDock_SelectWindow) == "function" and GENERAL_CHAT_DOCK and type(cf) == "table" then
-        FCFDock_SelectWindow(GENERAL_CHAT_DOCK, cf)
+-- The combat log is shown in place, never selected in the game's dock. Selecting
+-- it from here made the dock hide ChatFrame1, and its edit box then picked the
+-- game's next chat box under Daylight UI's taint: the REPLY key read that and
+-- errored on a secret whisperer's name in a battleground. The dock may hide the
+-- log again when it lays out its tabs, so the watcher shows it back (Tabs.HoldLog).
+local function docked()
+    if type(FCFDock_GetSelectedWindow) ~= "function" or not GENERAL_CHAT_DOCK then return nil end
+    return FCFDock_GetSelectedWindow(GENERAL_CHAT_DOCK)
+end
+
+local function showLog(cl, on)
+    if on then
+        if not cl:IsShown() then cl:Show() end
+    elseif cl:IsShown() and docked() ~= cl then
+        cl:Hide()
     end
 end
 
@@ -371,13 +418,13 @@ function Tabs.ShowCombatLog(on, host)
     if on ~= Tabs.combatShown then
         Tabs.combatShown = on
         if on then
-            select(cl)
+            showLog(cl, true)
             ns.Box.Unpark(cl)
             local bar = _G.CombatLogQuickButtonFrame_Custom
             if type(bar) == "table" and bar.SetIgnoreParentAlpha then bar:SetIgnoreParentAlpha(true) end
         else
             ns.Box.Park(cl)
-            select(_G.ChatFrame1)
+            showLog(cl, false)
         end
     end
     Tabs.HoldLog()
@@ -398,6 +445,7 @@ end
 function Tabs.HoldLog()
     local cl = _G.ChatFrame2
     if type(cl) ~= "table" then return end
+    if Tabs.combatShown then showLog(cl, true) end
     local area = Tabs.logSide and ns.Box.side.area
     if area then
         logMoved = true

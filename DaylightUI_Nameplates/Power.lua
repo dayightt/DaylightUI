@@ -22,20 +22,32 @@ Power.SHOW_ORDER = { "players", "all", "target" }
 
 local plain = ns.Plate.Plain   -- a call's plain first return, or nil (Plate.lua loads first)
 
--- Never thicker than half the health bar, so a thin bar keeps some visible fill.
-local function borderPx(h)
-    return function(px) return ns.Plate.BORDER(px, h) end
+-- Never thicker than half the bar, so a thin bar keeps some visible fill. A small
+-- plate can be fewer physical pixels tall than layout units, so cap it in pixels too.
+local function borderPx(f, h)
+    return function(px)
+        local heightPx = h / DUI.Pixel.Unit(f)
+        local maxBorder = math.max(0, math.floor((heightPx - 1) / 2))
+        return math.min(ns.Plate.BORDER(px, h), maxBorder)
+    end
 end
 
 function Power.Create(p)
     local f = CreateFrame("Frame", nil, p)
     -- Slim and plain, continuing the health bar's angle along its top (Body.lua's
     -- shell look, no masks), like the cast bar.
-    f.body = ns.Body.New(f, { borderPx = borderPx(Power.HEIGHT), flat = true, joined = true, clear = ns.Plate.Clear })
+    f.body = ns.Body.New(f, { borderPx = borderPx(f, Power.HEIGHT), flat = true, joined = true, clear = ns.Plate.Clear })
     f.bar = Style.Bar(f, nil, ns.Plate.MEDIA.bars.power)
     DUI.BarFx.Track(f.bar, "power", "plate", nil, nil, ns.Plate.FxCfg(p, "power"))
     f.bar:SetMinMaxValues(0, 1)
     f.bar:SetValue(0)
+    -- Power text (powerText), over the fill like the health text.
+    local over = CreateFrame("Frame", nil, f)
+    over:SetAllPoints(f)
+    over:SetFrameLevel(f.bar:GetFrameLevel() + 3)
+    f.text = Style.Text(over, 8, "CENTER", ns.Plate.MEDIA.fonts.health)
+    f.text:SetPoint("CENTER", f, "CENTER", 0, 0)
+    f.text:Hide()
     f:Hide()
     p.power = f
 end
@@ -86,8 +98,8 @@ function Power.Wanted(p)
     return kind == nil or kind == Power.MANA
 end
 
--- Placed under the health bar (cut continues its angled end).
-function Power.Layout(p, cut)
+-- Placed under the health bar, carrying its angled ends on (Plate.Hang).
+function Power.Layout(p)
     local f, hp = p.power, p.hp
     local c = ns.Plate.Cfg(p)
     local o = opts(c)
@@ -98,34 +110,37 @@ function Power.Layout(p, cut)
     f:SetFrameLevel(hp:GetFrameLevel() + 3)
     if f.bodyH ~= h then
         f.bodyH = h
-        f.body.opts.borderPx = borderPx(h)
+        f.body.opts.borderPx = borderPx(f, h)
     end
-    -- Continue the health bar's edge at this bar's top and bottom, like Cast.Layout.
-    local total = hh + o.gap + h
-    local line = (cut or 0) > 0 and cut * total / hh or 0
+    -- Continue the health bar's edges at this bar's top and bottom, like Cast.Layout.
     local ref = f.body.opts.ref or {}
     f.body.opts.ref = ref
-    ref.frame, ref.height = hp, total
-    ns.Body.Layout(f.body, line > 0 and line * (hh + o.gap) / total or 0, line)
+    ns.Body.Layout(f.body, ns.Plate.Hang(p, hh + o.gap, hh + o.gap + h, ref))
     ns.Body.FitBar(f.body, f.bar)
     ns.Plate.BackAlpha(f.bar)
+    local ts = c.powerTextSize or 0
+    Style.SetTextSize(f.text, ts > 0 and ts or math.max(8, math.floor(h * 1.2 + 0.5)))
+    f.text:SetShown(c.powerText == true)
     f.laidGen = ns.Plate.gen
 end
 
--- Color: the power type's gradient pair (Gradients page), or a single color as a
--- gradient. token is the unit's power token (nil = mana).
+-- Color: the power type's gradient pair (Gradients page), a single color as a
+-- gradient, or colors picked for it. token is the unit's power token (nil = mana).
 function Power.Paint(p, token)
     local bar, c = p.power.bar, ns.Plate.Cfg(p)
     -- A plugin's fill (DaylightUI.API's Paint): white under its texture, the
     -- empty part in the power's own color unless the plugin holds that too.
     if ns.Plate.Owned("powerFill") then
         Style.SetBarGradient(bar, false)
+        Style.ClearBarStops(bar)
         bar:GetStatusBarTexture():SetVertexColor(1, 1, 1, 1)
         if not ns.Plate.Owned("powerBack") then ns.Plate.SetBackColor(bar, Style.PowerColor(token)) end
     elseif c.powerColor == "custom" and type(c.powerCustom) == "table" then
         local k = c.powerCustom
         Style.SetBarColor(bar, Style.Soften(k[1], k[2], k[3]))
         DUI.Gradients.PaintFrom(bar, { k[1], k[2], k[3] })
+    elseif c.powerColor == "customGradient" then
+        DUI.Gradients.PaintStops(bar, c.powerGradient or ns.cfg.powerGradient)
     else
         DUI.Gradients.Paint(bar, DUI.Gradients.PowerKey(token))
     end
@@ -140,12 +155,21 @@ function Power.Update(p, instant)
     local _, token = UnitPowerType(u)
     Power.Paint(p, token)
     Style.SetBarValue(bar, UnitPower(u), instant)
+    Power.WriteText(p)
+end
+
+-- The power text, written whole (secret in a fight) by the client.
+function Power.WriteText(p)
+    local fs = p.power.text
+    if not fs:IsShown() then return end
+    fs:SetFormattedText(DUI.Health.PowerFormat(ns.Plate.Cfg(p).powerFormat or "percent", p.unit, true))
 end
 
 -- Plain power change: only the value moves.
 function Power.Value(p)
     if not p.powerOn then return end
     Style.SetBarValue(p.power.bar, UnitPower(p.unit))
+    Power.WriteText(p)
 end
 
 -- Power events only while the bar shows; otherwise 40 plates' regen ticks add up.
@@ -170,7 +194,7 @@ function Power.Refresh(p, instant)
     local was = p.powerOn == true
     p.powerOn = on or nil
     local f = p.power
-    if on and (not was or f.laidGen ~= ns.Plate.gen) then Power.Layout(p, p.hpCut) end
+    if on and (not was or f.laidGen ~= ns.Plate.gen) then Power.Layout(p) end
     if not p.isSample then listen(p, on and p.unit ~= nil) end
     if on ~= was then
         -- Fades in or out quickly; combat info never waits on it (the value is set now).
@@ -197,6 +221,12 @@ function Power.ShowSample(p, u)
     local bar = p.power.bar
     bar:SetMinMaxValues(0, 100)
     Style.SetBarValue(bar, u.power or 0, true)
+    local fs = p.power.text
+    if fs:IsShown() then
+        -- Rage and energy run 0 to 100, so only mana has a value of its own.
+        local value = (u.powerToken == nil or u.powerToken == "MANA") and u.powerValue or nil
+        fs:SetFormattedText(DUI.Health.FormatSample(ns.Plate.Cfg(p).powerFormat or "percent", u.power or 0, value, true))
+    end
     Power.Paint(p, u.powerToken)
     p.power:SetAlpha(1)
 end

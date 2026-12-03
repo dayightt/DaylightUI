@@ -7,7 +7,7 @@ if not T.dev then return end
 -- load after the core like the real addon would. The fake game has no addon list,
 -- profiler or mouse focus, so each test brings its own and puts the old ones back.
 
-local FILES = { "Report.lua", "Perf.lua", "PlateCost.lua", "AuraProbe.lua", "CdmBarProbe.lua", "ClockProbe.lua", "TargetTrace.lua", "Spikes.lua", "Garbage.lua", "Mem.lua", "CdmProbe.lua", "BagProbe.lua", "RingProbe.lua", "QuestXPProbe.lua", "ClickProbe.lua", "BookProbe.lua", "InviteProbe.lua", "GroupProbe.lua", "TipProbe.lua", "InspectProbe.lua", "CraftProbe.lua", "LfgProbe.lua", "MailProbe.lua", "SocialProbe.lua", "LegacyProbe.lua", "NavProbe.lua", "PadLog.lua", "MapProbe.lua", "HookProbe.lua", "BoxProbe.lua", "Waiting.lua", "Locale.lua" }
+local FILES = { "Report.lua", "Perf.lua", "PlateCost.lua", "AuraProbe.lua", "CdmBarProbe.lua", "ClockProbe.lua", "TargetTrace.lua", "Spikes.lua", "Garbage.lua", "Mem.lua", "CdmProbe.lua", "BagProbe.lua", "RingProbe.lua", "QuestXPProbe.lua", "ClickProbe.lua", "BookProbe.lua", "InviteProbe.lua", "GroupProbe.lua", "TipProbe.lua", "InspectProbe.lua", "CraftProbe.lua", "LfgProbe.lua", "MailProbe.lua", "SocialProbe.lua", "LegacyProbe.lua", "NavProbe.lua", "PadLog.lua", "MapProbe.lua", "HookProbe.lua", "BoxProbe.lua", "Waiting.lua", "Locale.lua", "HealCheck.lua" }
 
 local function loadDev()
     local ns = {}
@@ -362,6 +362,35 @@ T.test("dev perf camera: each part alone, then your camera, zoom and UI are back
     stub.cameraZoom = nil
 end)
 
+T.test("dev perf parts: each piece hidden in turn, its gain counted, every alpha back", function()
+    stub.Load()
+    local ns = loadDev()
+    local piece = CreateFrame("Frame", "PerfPartA", UIParent)
+    piece:SetSize(50, 50)
+    piece:SetAlpha(0.7)
+    DaylightUI.Movers.Register(piece, "perfPartA", "Perf piece", { "CENTER", "UIParent", "CENTER", 0, 0 })
+    local run, count = assert(ns.Perf.Parts())
+    T.truthy(count >= 3, "the piece, all pieces, the whole UI")
+    local clock = ns.Perf.partsClock
+    local wentDark = false
+    for _ = 1, 5000 do
+        if not clock.__scripts.OnUpdate then break end
+        -- Frames are quicker while the piece is hidden, so its gain is positive.
+        local dark = piece:GetAlpha() == 0
+        if dark then wentDark = true end
+        stub.RunOnUpdate(clock, dark and 0.008 or 0.010)
+    end
+    T.isnil(clock.__scripts.OnUpdate, "the run finished")
+    T.truthy(wentDark, "the piece really went to alpha 0")
+    T.near(piece:GetAlpha(), 0.7, 1e-9)
+    T.eq(UIParent:GetAlpha(), 1)
+    local mine
+    for _, p in ipairs(run.parts) do if p.label == "Perf piece" then mine = p end end
+    T.truthy(mine, "the piece was measured")
+    T.near(mine.gainMs, 2, 0.3)
+    T.eq(table.concat(DaylightUIDevDB.perfParts, "\n"), table.concat(ns.Perf.PartsLines(run), "\n"))
+end)
+
 T.test("dev perf fade: names the dear pieces and leaves every alpha as it was", function()
     stub.Load()
     local ns = loadDev()
@@ -537,16 +566,16 @@ T.test("dev garbage core: counts each event handler under its event, then puts t
     _G.DaylightUIDevDB = nil
     local safe, style = DUI.SafeCall, DUI.Style.Text
     local keep = {}
-    DUI.RegisterEvent("DEV_GARBAGE_PROBE", function() for i = 1, 50 do keep[i] = { i } end end)
+    DUI.RegisterEvent("BARBER_SHOP_OPEN", function() for i = 1, 50 do keep[i] = { i } end end)
     local n = ns.Garbage.Run("Core", 1)
     T.truthy(n and n > 100, "plenty of core functions watched")
     T.truthy(DUI.SafeCall ~= safe and DUI.Style.Text ~= style, "wrapped for the run")
-    for _ = 1, 20 do stub.FireEvent("DEV_GARBAGE_PROBE") end
+    for _ = 1, 20 do stub.FireEvent("BARBER_SHOP_OPEN") end
     stub.RunOnUpdate(ns.Garbage.clock, 1.1)
     T.eq(DUI.SafeCall, safe, "put back after")
     T.eq(DUI.Style.Text, style)
     local all = table.concat(DaylightUIDevDB.garbage[1].lines, " | ")
-    T.truthy(all:find("event DEV_GARBAGE_PROBE", 1, true), all)
+    T.truthy(all:find("event BARBER_SHOP_OPEN", 1, true), all)
 end)
 
 T.test("dev mem: walks our namespaces and saved settings once each and names the biggest", function()
@@ -1171,4 +1200,45 @@ T.test("dev: padlog writes presses, stops, windows and taint only when they chan
     local _, count = text:gsub("press", "")
     T.eq(count, 2, text)
     back()
+end)
+
+T.test("dev: /dui healcheck counts the heal events each raid tile gets in a battleground and saves a line per tile", function()
+    local DUI, UF = stub.Load({ module = true })
+    _G.DaylightUIDevDB = nil
+    stub.HealCalc()
+    stub.SetRestriction("PvPMatch", true)
+    local tiles = {}
+    for i = 1, 3 do
+        stub.units["raid" .. i] = { name = "Member" .. i, isPlayer = true, class = "PRIEST", health = 50,
+            maxHealth = 100, incoming = 0, guid = "Player-1-" .. i }
+    end
+    stub.SetGroup(true, true, 3)
+    for i = 1, 3 do
+        local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton" .. i, UF.Raid.header)
+        b:SetAttribute("unit", "raid" .. i)
+        UF.Raid.header.initialConfigFunction(UF.Raid.header, b:GetName())
+        b:Show()
+        tiles[i] = b
+    end
+    stub.RunTimers()
+    local ns = loadDev()
+    DUI.RunCommand("healcheck")
+    T.truthy(stub.ChatContains("watching 3 tiles"), table.concat(stub.chat, "\n"))
+    stub.units.raid2.incoming = 30
+    stub.FireEvent("UNIT_HEAL_PREDICTION", "raid2")
+    stub.RunTimers()
+    stub.Advance(ns.HealCheck.WATCH + 1)
+    stub.RunTickers()
+    stub.SetRestriction("PvPMatch", false)
+    local out = DaylightUIDevDB and DaylightUIDevDB.healcheck
+    T.truthy(out, table.concat(stub.chat, "\n"))
+    T.eq(#out, 4, "a header and one line per tile")
+    T.truthy(out[1]:find("restricted true", 1, true), out[1])
+    T.truthy(out[3]:find("tok raid2", 1, true), out[3])
+    T.truthy(out[3]:find("sent 1 reached 1", 1, true), out[3])
+    T.truthy(out[3]:find("reads [1-9]"), "the tile read the heal: " .. out[3])
+    T.truthy(out[2]:find("sent 0 reached 0", 1, true), out[2])
+    T.truthy(stub.ChatContains("0 tiles got no UNIT_HEAL_PREDICTION"), table.concat(stub.chat, "\n"))
+    DUI.RunCommand("healcheck off")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

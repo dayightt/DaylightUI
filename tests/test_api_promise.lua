@@ -22,6 +22,16 @@ local PROMISED = {
     "MainButton",
     -- 1.9
     "GlowStyles", "GlowAround",
+    -- 1.12
+    "TooltipStyle",
+    -- 1.13
+    "GetRollCard",
+    -- 1.14
+    "CooldownState", "OpenCooldownEditor",
+    -- 1.16
+    "ProcAlerts", "ProcState", "TestProcAlert",
+    -- 1.17
+    "XPOrbs",
 }
 local VIEW = { "On", "RegisterMover", "RegisterFade", "RegisterTestPart", "RegisterCommand", "RegisterSkin", "AddOptionsGroup", "AttachCraftPane",
     "Paint", "Hook", "Wrap", "Unhook", "AddText", "AddDefaults", "AddDataText", "UpdateDataText", "AddDataPanel",
@@ -34,12 +44,20 @@ local VIEW = { "On", "RegisterMover", "RegisterFade", "RegisterTestPart", "Regis
     -- 1.10
     "AddInstaller", "ShowInstaller",
     -- 1.11
-    "AddQuestMenu", "RemoveQuestMenu" }
+    "AddQuestMenu", "RemoveQuestMenu",
+    -- 1.14
+    "WatchCooldown",
+    -- 1.16
+    "WatchProc", "AddProcAlert", "ShowProcAlert", "HideProcAlert",
+    -- 1.17
+    "AddBuffReminder", "RemoveBuffReminder", "ShowXPOrbs",
+    -- 1.22
+    "AddQuestSlot", "RemoveQuestSlot", "RefreshQuestSlots" }
 -- Internal only (DUI.APIReport), never on the public table.
 local INTERNAL = { "Made", "Unit", "Back", "Gone", "Occupant", "Styled", "Wants", "Event", "Row", "ListDone", "ListClear",
-    "Painted", "Owned", "Repainter", "Painting", "KindOf", "PaintedFrame", "OwnedOn", "SetInfo", "Info", "DataTexts", "DataPanels", "TooltipLines", "BagGroups", "BuffCategories",
+    "Painted", "Owned", "Repainter", "Painting", "KindOf", "PaintedFrame", "OwnedOn", "SetInfo", "Info", "DataTexts", "DataPanels", "TooltipLines", "BagGroups", "BuffCategories", "BuffReminders",
     "FormatChat", "ChatFormatting", "ChatLinkClicked", "DropOverride", "DropShopFilter", "DropTooltipLines",
-    "DropFormatter", "StartPainter", "Count", "QuestMenu", "QuestMenuClick",
+    "DropFormatter", "StartPainter", "Count", "QuestMenu", "QuestMenuClick", "QuestSlots", "QuestSlotDraw",
     "Changes", "Changers", "Texts", "ApplyDefaults", "FrameStyles" }
 local EVENTS = { "FrameMade", "FrameUnitChanged", "FrameRemoved", "FrameStyled",
                  "StyleChanged", "SettingChanged", "TestModeChanged", "UnlockChanged", "Login" }
@@ -70,7 +88,7 @@ T.test("api promise: a big plugin uses every promised call", function()
     -- Named things.
     local mine = CreateFrame("Frame", nil, UIParent)
     mine:SetSize(50, 20)
-    me.RegisterMover(mine, "box", "Box", { point = "CENTER", x = 0, y = 0 })
+    me.RegisterMover(mine, "box", "Box", { "CENTER", UIParent, "CENTER", 0, 0 })
     me.RegisterFade({ key = "box", frames = { mine } })
     me.RegisterTestPart("box", "Box", function() return true end)
     local ran

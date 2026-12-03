@@ -1,0 +1,207 @@
+-- The guild window's menus. Club(owner): the guild card's right-click, the game's
+-- GUILDS_GUILD menu in its order and with its show rules (UnitPopup menus).
+--
+-- Guild Control, notification settings and recruitment are the game's own
+-- windows: their rows get the hand-over button (Window.Handing), so the game's
+-- code opens its window and the player picks them there.
+
+local _, DUI = ...
+local ns = DUI.Guild
+local L = DUI.L
+
+local Menus = {}
+ns.Menus = Menus
+
+local function call(t, name, ...)
+    local fn = type(t) == "table" and t[name]
+    if type(fn) == "function" then return fn(...) end
+end
+
+-- The rows that open the game's window.
+Menus.HAND = { control = true, notify = true, recruit = true }
+
+-- Every channel of the guild marked read (CommunitiesUtil.ClearAllUnreadNotifications).
+function Menus.ClearUnread(clubId)
+    if not clubId or ns.Data.Locked() then return end
+    for _, s in ipairs(call(C_Club, "GetStreams", clubId) or {}) do
+        local id = type(s) == "table" and s.streamId
+        if type(id) == "number" and not DUI.IsSecret(id) then C_Club.AdvanceStreamViewMarker(clubId, id) end
+    end
+    DUI.Fire("GuildRoster")
+end
+
+-- Names the game's invite box offers: online, not in a guild, not Battle.net
+-- (AUTOCOMPLETE_LIST.GUILD_INVITE). Without the client's flags, none.
+function Menus.InviteNames(text)
+    local out = {}
+    local get = type(C_AutoComplete) == "table" and C_AutoComplete.GetAutoCompleteResults
+    local F = type(Enum) == "table" and Enum.AutoCompleteEntryFlag
+    if type(get) ~= "function" or type(F) ~= "table" or not (F.Online and F.InGuild and F.Bnet) then return out end
+    if type(text) ~= "string" or text == "" then return out end
+    local results = get(text, DUI.Widgets.COMPLETE_MAX, #text, true, F.Online, bit.bor(F.InGuild, F.Bnet))
+    for _, r in ipairs(type(results) == "table" and results or {}) do
+        local n = type(r) == "table" and r.name
+        if type(n) == "string" and not DUI.IsSecret(n) then out[#out + 1] = { insert = n, from = 1, to = #text, label = n } end
+    end
+    return out
+end
+
+-- The game's ADD_GUILDMEMBER box: a name, then C_GuildInfo.Invite.
+function Menus.Invite()
+    DUI.Widgets.Prompt(ADD_GUILDMEMBER_LABEL or L["Add Guild Member:"], "", function(name)
+        name = type(name) == "string" and strtrim(name) or ""
+        if name ~= "" then C_GuildInfo.Invite(name) end
+    end, { complete = Menus.InviteNames })
+end
+
+-- The game's CONFIRM_GUILD_LEAVE, asked with W.Ask.
+function Menus.Leave()
+    local name = (GetGuildInfo("player"))
+    local text = CONFIRM_GUILD_LEAVE and name and string.format(CONFIRM_GUILD_LEAVE, name) or L["Leave the guild?"]
+    DUI.Widgets.Ask({ key = "guildLeave", text = text, yes = ACCEPT or L["Accept"], no = CANCEL or L["Cancel"],
+        onYes = function() C_GuildInfo.Leave() end })
+end
+
+-- The game's CONFIRM_GUILD_PROMOTE: hands the guild over, asked first.
+function Menus.Promote(name)
+    local text = CONFIRM_GUILD_PROMOTE and string.format(CONFIRM_GUILD_PROMOTE, name) or string.format(L["Make %s the guild master?"], name)
+    DUI.Widgets.Ask({ key = "guildPromote", text = text, yes = ACCEPT or L["Accept"], no = CANCEL or L["Cancel"],
+        onYes = function() C_GuildInfo.SetLeader(name) end })
+end
+
+local function social() return DUI.Social and DUI.Social.Data end
+
+-- Invite, Suggest or Request, by what the game would offer for this member
+-- (GetDisplayedInviteType through Social's Data.InviteKind).
+function Menus.InviteKind(r)
+    local S = social()
+    return S and S.InviteKind and S.InviteKind({ guid = r.guid }) or "INVITE"
+end
+local INVITE_WORD = { INVITE = "PARTY_INVITE", SUGGEST_INVITE = "SUGGEST_INVITE", REQUEST_INVITE = "REQUEST_INVITE" }
+
+-- Whisper and invite only reach someone in the game itself (not offline, not on
+-- the phone app), and never yourself (UnitPopup's IsPlayerOffline and isMobile).
+function Menus.Reachable(r) return r ~= nil and r.online and r.presence ~= "mobile" and not r.isSelf end
+
+function Menus.InviteMember(r)
+    local S = social()
+    if not (S and Menus.Reachable(r) and r.name) then return end
+    if Menus.InviteKind(r) == "REQUEST_INVITE" and type(C_PartyInfo) == "table" and type(C_PartyInfo.RequestInviteFromUnit) == "function" then
+        C_PartyInfo.RequestInviteFromUnit(r.name)
+    else
+        S.Invite(r.name)
+    end
+end
+
+-- A member's right-click: the game's COMMUNITIES_GUILD_MEMBER menu (camelot), in
+-- its order. The roster gives no unit, so there's no Target. Notes, rank and
+-- removal are on the member card, as in the game.
+-- extra (optional): { delete = fn }: a chat line's "Delete message", for one you
+-- may delete (the game's FRIEND menu puts it under Other).
+function Menus.Member(r, owner, extra)
+    if not r then return end
+    local S = social()
+    local rights = ns.Data.Rights()
+    local keys, values, titles = {}, {}, {}
+    local function add(key, text) keys[#keys + 1] = key; values[key] = text end
+    local function title(key, text) add(key, text); titles[key] = true end
+    title("title", r.name or "")
+    local isFriend = S and S.IsFriendName and S.IsFriendName(r.name)
+    if not r.isSelf and not isFriend then add("friend", ADD_FRIEND or L["Add friend"]) end
+    title("interact", UNIT_FRAME_DROPDOWN_SUBSECTION_TITLE_INTERACT or L["Interact"])
+    local inGroup = S and S.InGroup and S.InGroup(r.name)
+    if Menus.Reachable(r) and not inGroup then
+        local kind = Menus.InviteKind(r)
+        add("invite", _G[INVITE_WORD[kind]] or L["Invite"])
+    end
+    if Menus.Reachable(r) then add("whisper", WHISPER or L["Whisper"]) end
+    if not r.isSelf then
+        local ignored = type(C_FriendList) == "table" and type(C_FriendList.IsOnIgnoredList) == "function" and C_FriendList.IsOnIgnoredList(r.name) == true
+        add(ignored and "unignore" or "ignore", ignored and (IGNORE_REMOVE or L["Unignore"]) or (IGNORE or L["Ignore"]))
+    end
+    if rights.leader and not r.isSelf then add("promote", GUILD_PROMOTE or L["Promote to guild master"]) end
+    title("other", UNIT_FRAME_DROPDOWN_SUBSECTION_TITLE_OTHER or L["Other"])
+    if extra and extra.delete then add("delete", COMMUNITY_MESSAGE_DROP_DOWN_DELETE or L["Delete message"]) end
+    if r.isSelf then add("leave", GUILD_LEAVE or L["Leave guild"]) end
+    if S and S.CanReport and S.CanReport(r.guid) then add("report", REPORT_CLUB_MEMBER or L["Report"]) end
+    if not r.isSelf then add("copy", COPY_CHARACTER_NAME or L["Copy character name"]) end
+    -- A title with nothing under it goes (Interact for yourself, say).
+    local kept, kv = {}, {}
+    for i, k in ipairs(keys) do
+        local nextKey = keys[i + 1]
+        if not (titles[k] and k ~= "title" and (nextKey == nil or titles[nextKey])) then kept[#kept + 1] = k; kv[k] = values[k] end
+    end
+    DUI.Widgets.OpenMenu(owner, kept, kv, nil, function(k)
+        if k == "friend" then S.AddFriend(r.name)
+        elseif k == "invite" then Menus.InviteMember(r)
+        elseif k == "whisper" then S.Whisper(r.name)
+        elseif k == "ignore" then S.Ignore(r.name)
+        elseif k == "unignore" then S.Unignore(r.name)
+        elseif k == "promote" then Menus.Promote(r.name)
+        elseif k == "leave" then Menus.Leave()
+        elseif k == "report" then S.Report("ClubMember", r.name, r.guid)
+        elseif k == "copy" then S.CopyName(r.name)
+        elseif k == "delete" then extra.delete() end
+    end, nil, { atCursor = true, titles = titles, whisper = Menus.Reachable(r) and { whisper = { name = r.name } } or nil })
+end
+
+-- The game's Social settings, where its chat options are (the game's Chat tab
+-- opens them on Shift-click, CommunitiesTabs.lua:11-20). The call underneath is
+-- restricted: from a click, out of a fight.
+function Menus.ChatSettings()
+    if InCombatLockdown() then return end
+    local S = type(Settings) == "table" and Settings or nil
+    if S and S.SOCIAL_CATEGORY_ID and type(S.OpenToCategory) == "function" then
+        DUI.SafeCall(S.OpenToCategory, S.SOCIAL_CATEGORY_ID)
+    end
+end
+
+-- The guild card's right-click; gear = true for the header's gear, which adds
+-- Chat settings and opens under it rather than at the mouse.
+function Menus.Club(owner, gear)
+    local club = ns.Data.Club()
+    if not club then return end
+    local rights = ns.Data.Rights()
+    local keys, values = { "title" }, { title = club.name or GUILD or L["Guild"] }
+    local hints
+    local function add(key, text) keys[#keys + 1] = key; values[key] = text end
+    add("clear", COMMUNITIES_LIST_DROP_DOWN_CLEAR_UNREAD_NOTIFICATIONS or L["Clear unread"])
+    if rights.invite then add("invite", COMMUNITIES_LIST_DROP_DOWN_INVITE or L["Invite"]) end
+    if rights.leader then add("control", GUILD_CONTROL_BUTTON_TEXT or L["Guild Control"]) end
+    -- Recruitment: the club finder on, no account reason against it, not banned,
+    -- the leader or an officer.
+    if call(C_ClubFinder, "IsEnabled") == true and call(C_ClubFinder, "GetClubFinderDisableReason") == nil
+        and call(C_ClubFinder, "IsPostingBanned", club.id) ~= true and (rights.leader or rights.officer) then
+        add("recruit", GUILD_RECRUITMENT or L["Guild Recruitment"])
+    end
+    add("notify", COMMUNITIES_LIST_DROP_DOWN_COMMUNITIES_NOTIFICATION_SETTINGS or L["Notification settings"])
+    if gear and type(Settings) == "table" and Settings.SOCIAL_CATEGORY_ID then
+        if InCombatLockdown() then
+            add("chat", L["Chat settings: not in a fight"])
+            hints = { chat = true }
+        else
+            add("chat", COMMUNITIES_ADD_TO_CHAT_DROP_DOWN_CHAT_SETTINGS or L["Chat settings"])
+        end
+    end
+    local me = club.id and call(C_Club, "GetMemberInfoForSelf", club.id)
+    if type(me) == "table" and me.isSelf == true and not rights.leader then add("leave", GUILD_LEAVE or L["Leave guild"]) end
+    local lend = ns.Clubs.LendOn(club.id)
+    local function lit(row, on) if row.hl then row.hl:SetShown(on) end end
+    DUI.Widgets.OpenMenu(owner, keys, values, nil, function(key)
+        if key == "clear" then Menus.ClearUnread(club.id)
+        elseif key == "invite" then Menus.Invite()
+        elseif key == "chat" then Menus.ChatSettings()
+        elseif key == "leave" then Menus.Leave() end
+        -- The game's windows open only through the hand-over button (out of
+        -- combat): a plain click on those rows can't open them.
+    end, nil, {
+        atCursor = not gear, titles = { title = true }, hints = hints,
+        over = function(row, key)
+            if key and Menus.HAND[key] then
+                ns.Window.Handing(row, lend, function(r) lit(r, true) end, function(r) lit(r, false) end)
+            else
+                ns.Window.Handing(row, nil)
+            end
+        end,
+    })
+end

@@ -104,7 +104,7 @@ T.test("Flow rolls the bar's own colors on a loop the client runs", function()
             T.truthy(#(r.__masks or {}) >= 1, "masked to the fill")
         end
     end
-    T.eq(strips, 3, "a base, a soft wave and the bar texture over them, between the fill and its overlays")
+    T.eq(strips, 4, "a base in the bar's texture, the sweep, a soft wave and its mirror, between the fill and its overlays")
     cfg.style = "none"
     DUI.Fire("StyleChanged")
     T.isnil(DUI.BarFx.StyleOf(bar), "picking none takes it off")
@@ -317,7 +317,8 @@ T.test("Tide swells on its own, surges on a heal, ebbs on a hit, then lets Lua r
     end
     T.truthy(swell, "its own swell, not Flow's rolling colors")
     for _, r in ipairs(lights(bar)) do
-        T.truthy(r:GetTexture() ~= DUI.BarFx.WAVE and r:GetTexture() ~= DUI.BarFx.SWEEP, "no Flow under it")
+        T.truthy(r:GetTexture() ~= DUI.BarFx.WAVE and r:GetTexture() ~= DUI.BarFx.WAVE_EBB
+            and r:GetTexture() ~= DUI.BarFx.SWEEP, "no Flow under it")
     end
     T.eq(swell:GetNumPoints(), 1, "laid over the whole fill")
     T.eq(surge:GetAlpha(), 0)
@@ -482,4 +483,284 @@ T.test("no style multiplies a layer over the bar", function()
             T.truthy(base, "Flow's base wears the bar's own texture, so its shading stays")
         end
     end
+end)
+
+-- What Flow draws at one spot of the bar, worked out from its shown layers the
+-- way the client blends them: a texel of the bar's texture with shading g
+-- (1 = its brightest), where the rolling wave stands at w (1 = its crest).
+-- barfx-wave.png's alpha at the spot is w, its partner sheet's is 1 - w.
+local function flowAt(bar, g, w)
+    local DUI = DaylightUI
+    local grain = DUI.Style.BarGrainOf(bar)
+    local layers = lights(bar)
+    table.sort(layers, function(a, b)
+        local _, sa = a:GetDrawLayer()
+        local _, sb = b:GetDrawLayer()
+        return sa < sb
+    end)
+    local out = { 0, 0, 0 }
+    for _, r in ipairs(layers) do
+        local file = r:GetTexture()
+        local v = r.__vertex or { 1, 1, 1, 1 }
+        local texel, a = 1, v[4] or 1
+        if file == grain then texel = g
+        elseif file == DUI.BarFx.WAVE then a = a * w
+        elseif file == DUI.BarFx.WAVE_EBB then a = a * (1 - w) end
+        for i = 1, 3 do
+            local c = v[i] * texel
+            if r:GetBlendMode() == "ADD" then out[i] = out[i] + c * a
+            else out[i] = out[i] * (1 - a) + c * a end
+        end
+    end
+    return out
+end
+
+local function near(a, b) return math.abs(a - b) < 0.002 end
+
+-- A player's report: with motion on, Flow made every health and power bar
+-- look the same and their picked texture (Silk) no longer showed; turning the
+-- bar animations off brought it back.
+T.test("Flow keeps the picked bar texture's shading all along the bar, crest and trough, in its own colors", function()
+    for _, pair in ipairs({
+        { "one color (power by type)", { 0.2, 0.4, 0.9 } },
+        { "two colors (a class gradient)", { 0.9, 0.4, 0.6 }, { 1, 0.75, 0.55 } },
+        { "colors that cross over", { 0.12, 0.56, 1 }, { 1, 0.6, 0.12 } },
+    }) do
+        local DUI, bar, _, read = setup({ style = "flow" })
+        DUI:Set("general", "barTexture", "silk")
+        stub.RunTimers()
+        DUI.Style.NoteFill(bar:GetStatusBarTexture(), pair[2], pair[3] or pair[2])
+        DUI.BarFx.Track(bar, "health", nil, "player", nil, read)
+        local lo, hi = DUI.BarFx.Colors({ bar = bar, cfg = read })
+        for _, w in ipairs({ 0, 0.5, 1 }) do
+            local lit, shaded = flowAt(bar, 1, w), flowAt(bar, 0.76, w)
+            local want = { lo[1] + (hi[1] - lo[1]) * w, lo[2] + (hi[2] - lo[2]) * w, lo[3] + (hi[3] - lo[3]) * w }
+            for i = 1, 3 do
+                T.truthy(near(lit[i], want[i]), pair[1] .. ": the colors roll as before at " .. w
+                    .. " (" .. lit[i] .. " vs " .. want[i] .. ")")
+            end
+            T.truthy(lit[1] + lit[2] + lit[3] - (shaded[1] + shaded[2] + shaded[3]) > 0.05,
+                pair[1] .. ": Silk's shading shows at " .. w .. " along the wave")
+        end
+    end
+end)
+
+T.test("a texture picked while Flow runs shows on the bar at once", function()
+    local DUI, bar, _, read = setup({ style = "flow" })
+    DUI.BarFx.Track(bar, "health", nil, "player", nil, read)
+    DUI:Set("general", "barTexture", "glass")
+    stub.RunTimers()
+    local glass = DUI.Style.BarGrainOf(bar)
+    T.truthy(type(glass) == "string" and glass:find("bar%-glass"), "the bar follows the pick")
+    local found
+    for _, r in ipairs(lights(bar)) do if r:GetTexture() == glass then found = true end end
+    T.truthy(found, "and Flow's layers wear it")
+end)
+
+-- A player's report: Embers stayed the same orange whatever color was picked,
+-- "Same color as the bar" too. Its art is drawn orange, so a tint alone can't
+-- change it: it wears the art without color and the picked color tints it.
+T.test("Embers takes the picked colors, like Comet", function()
+    local function sheetColor(colors)
+        local cfg = { style = "embers", colors = colors, colorA = { 0.1, 0.3, 1 }, colorB = { 0.1, 0.3, 1 } }
+        local DUI, bar, _, read = setup(cfg)
+        DUI.BarFx.Track(bar, "health", nil, "player", nil, read)
+        local sheet = sheetOf(bar)
+        local r, g, b = sheet:GetVertexColor()
+        return sheet, r, g, b
+    end
+    local sheet, r, g, b = sheetColor("custom")
+    T.truthy(sheet:IsDesaturated(), "the art without its own orange")
+    T.truthy(b > r, "a blue pick lights blue: " .. r .. "," .. g .. "," .. b)
+    local _, r2, g2, b2 = sheetColor("bar")
+    T.truthy(math.abs(r2 - r) + math.abs(g2 - g) + math.abs(b2 - b) > 0.2, "the bar's own colors light it differently")
+end)
+
+-- Flip runs the animation the other way along the bar: Flow plays its rolling
+-- sheets backwards, through every restart (show, a repaint, a loading screen).
+T.test("Flip direction rolls Flow the other way, and keeps it through every restart", function()
+    local DUI, bar, cfg, read = setup({ style = "flow" })
+    local plays = {}
+    local make = bar.CreateAnimationGroup
+    bar.CreateAnimationGroup = function(self)
+        local g = make(self)
+        local play = g.Play
+        g.Play = function(me, reverse, ...)
+            plays[#plays + 1] = reverse == true
+            return play(me, reverse, ...)
+        end
+        return g
+    end
+    DUI.BarFx.Track(bar, "health", nil, "player", nil, read)
+    T.eq(plays[#plays], false, "forward unless flipped")
+    cfg.flip = true
+    DUI.BarFx.Apply(bar)
+    T.eq(plays[#plays], true, "flipped: played backwards")
+    local n = #plays
+    bar:Hide(); bar:Show()
+    T.truthy(#plays > n, "shown again, it starts over")
+    T.eq(plays[#plays], true, "still backwards after a show")
+    stub.FireEvent("LOADING_SCREEN_DISABLED")
+    stub.RunTimers()
+    T.eq(plays[#plays], true, "still backwards after a loading screen")
+    cfg.flip = false
+    DUI.BarFx.Apply(bar)
+    T.eq(plays[#plays], false, "unflipped: forward again")
+end)
+
+-- Flip mirrors the animation end to end: a flipped bar filling right draws
+-- each style exactly as an unflipped bar filling left does (the same art, on
+-- the same side of the fill, facing the same way), and plays it forwards.
+-- Flow and Tide lie over the whole fill, so they are checked above and below.
+local function drawnAs(bar)
+    local out = {}
+    for _, r in ipairs({ bar:GetRegions() }) do
+        if r:GetObjectType() == "Texture" and r:IsShown() and r ~= bar:GetStatusBarTexture() then
+            local point, rel, relPoint = r:GetPoint(1)
+            local coords = r.GetTexCoord and table.concat({ r:GetTexCoord() }, ",") or ""
+            out[#out + 1] = tostring(r:GetTexture()) .. " " .. tostring(point) .. ">" .. tostring(relPoint)
+                .. (rel == bar:GetStatusBarTexture() and " fill" or "") .. " " .. coords
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+T.test("Flip direction mirrors every animation, as on a bar filling the other way", function()
+    local styles = {}
+    do
+        local DUI = stub.Load({})
+        for _, k in ipairs(DUI.BarFx.ORDER) do
+            if k ~= "flow" and k ~= "tide" and k ~= "auto" and not DUI.BarFx.RETIRED[k] then styles[#styles + 1] = k end
+        end
+    end
+    T.truthy(#styles >= 8, "every style is checked")
+    for _, style in ipairs(styles) do
+        -- Flipped, filling right.
+        local DUI, bar, cfg, read = setup({ style = style, flip = true })
+        local back = false
+        local make = bar.CreateAnimationGroup
+        bar.CreateAnimationGroup = function(self, ...)
+            local g = make(self, ...)
+            local play = g.Play
+            g.Play = function(me, reverse, ...)
+                if reverse == true then back = true end
+                return play(me, reverse, ...)
+            end
+            return g
+        end
+        DUI.BarFx.Track(bar, "health", nil, "player", nil, read)
+        stub.RunTimers()
+        local flipped = drawnAs(bar)
+        T.eq(back, false, style .. ": mirrored art moves the mirrored way, so nothing plays backwards")
+        -- And back again (each setup loads a fresh game, so read this bar first).
+        cfg.flip = false
+        DUI.BarFx.Apply(bar)
+        stub.RunTimers()
+        local unflipped = drawnAs(bar)
+        -- Unflipped, filling left.
+        local DUI2, bar2, _, read2 = setup({ style = style })
+        bar2:SetReverseFill(true)
+        DUI2.Style.AngleFill(bar2, "left", 8)
+        DUI2.BarFx.Track(bar2, "health", nil, "player", nil, read2)
+        stub.RunTimers()
+        T.deq(flipped, drawnAs(bar2), style .. ": flipped looks like a bar filling the other way")
+        local DUI3, bar3, _, read3 = setup({ style = style })
+        DUI3.BarFx.Track(bar3, "health", nil, "player", nil, read3)
+        stub.RunTimers()
+        T.deq(unflipped, drawnAs(bar3), style .. ": unflipped, it is back to normal")
+    end
+end)
+
+T.test("an empty rage bar angled at both ends shows nothing of its end light", function()
+    -- The player's own power bar, angled at both ends and flipped, wearing
+    -- Embers: its fill already takes the clip at each end and its angled edge,
+    -- three masks, with no room left for the bar's rectangle. Seen in game: a
+    -- line stood at the end of an empty rage bar.
+    local DUI, ns = stub.Load({ module = true })
+    for k, v in pairs({ powerAt = "free", powerSlantBoth = true, powerSlantUnder = true, powerSlantUnderLeft = true,
+                        ["barFx.power.style"] = "embers" }) do
+        DUI:Set("UnitFrames", "player." .. k, v)
+    end
+    stub.RunTimers()
+    local f = ns.frames.player
+    local bar = f.power
+    T.eq(bar, f.freePower.set.power, "the bar on its own")
+    stub.units.player = { isPlayer = true, name = "Tester", class = "WARRIOR",
+        powerType = 1, powerToken = "RAGE", power = 0, maxPower = 100 }
+    ns.UF.UpdatePower(f, true)
+    T.eq(DUI.Style.GetSlant(f.freePower).side, "both", "angled at both ends")
+    T.eq(DUI.BarFx.StyleOf(bar), "embers")
+    local found = 0
+    for _, r in ipairs(lights(bar)) do
+        found = found + 1
+        local inside
+        for i = 1, r:GetNumMaskTextures() do
+            local m = r:GetMaskTexture(i)
+            local _, rel = m:GetPoint(1)
+            if rel == bar then inside = true end
+        end
+        T.truthy(inside, "each light is cut to the bar's rectangle, even with both ends angled")
+        T.truthy(r:GetNumMaskTextures() <= 3, "and never takes a fourth mask")
+    end
+    T.truthy(found > 0, "Embers' lights are there")
+end)
+
+-- Counts Lua instructions (every 10th) over five runs of fn.
+local function workOf(fn)
+    if jit then jit.off(); jit.flush() end
+    local ran = 0
+    debug.sethook(function() ran = ran + 1 end, "", 10)
+    for _ = 1, 5 do fn() end
+    debug.sethook()
+    if jit then jit.on() end
+    return ran * 10 / 5
+end
+
+T.test("a hit kicks only the bars of the unit it landed on, and costs nothing for a unit with none", function()
+    local DUI = stub.Load({})
+    local Style = DUI.Style
+    local function hit(unit) stub.FireEvent("UNIT_COMBAT", unit, "WOUND", "", stub.Secret(50), 1) end
+    local base = workOf(function() hit("party1") end)
+    local cfg = { style = "tide", react = true }
+    local read = DUI.BarFx.Reader(function() return cfg end)
+    local bars = {}
+    for i = 1, 40 do
+        local bar = Style.Bar(UIParent)
+        bar:SetSize(80, 20)
+        DUI.Gradients.PaintUnit(bar, "player")
+        DUI.BarFx.Track(bar, "health", "raid", "raid" .. i, nil, read)
+        bars[i] = bar
+    end
+    local kicked = {}
+    local realKick = DUI.BarFx.Kick
+    DUI.BarFx.Kick = function(bar, dir)
+        kicked[#kicked + 1] = bar
+        return realKick(bar, dir)
+    end
+    hit("raid7")
+    T.eq(#kicked, 1, "one bar shows raid7")
+    T.truthy(kicked[1] == bars[7])
+    kicked = {}
+    DUI.BarFx.SetUnit(bars[7], "raid8")
+    hit("raid7")
+    T.eq(#kicked, 0, "the bar moved on to another unit")
+    hit("raid8")
+    T.eq(#kicked, 2, "and now reacts to that one's hits")
+    kicked = {}
+    local work = workOf(function() hit("party1") end)
+    T.truthy(work - base < 150, string.format("a hit on a unit with no bar: %d instructions over the bare event, 40 bars tracked", work - base))
+    cfg.style = "flow"
+    for _, bar in ipairs(bars) do DUI.BarFx.Apply(bar) end
+    hit("raid8")
+    T.eq(#kicked, 0, "Flow doesn't react to hits")
+    cfg.style = "tide"
+    DUI.BarFx.Apply(bars[3])
+    hit("raid3")
+    T.eq(#kicked, 1, "a bar put back in Tide reacts again")
+    DUI.BarFx.Track(bars[3], "power", "raid", "raid3", nil, read)
+    kicked = {}
+    hit("raid3")
+    T.eq(#kicked, 0, "a power bar never reacts")
+    DUI.BarFx.Kick = realKick
 end)

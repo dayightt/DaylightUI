@@ -16,7 +16,7 @@ T = T or {}   -- tests/stub.lua reads the test helpers' table
 local stub = require("stub")
 
 local DUI = stub.Load({ module = true, actionbars = true, buffs = true, skins = true, bags = true,
-    nameplates = true, tooltip = true, qol = true, chat = true, infopanel = true, quests = true })
+    nameplates = true, tooltip = true, procs = true, qol = true, chat = true, infopanel = true, quests = true })
 local defaults = DUI.DB.Fill({})
 
 -- Every word in shipped Lua, to tell a stale key from one read under a built name
@@ -104,6 +104,7 @@ local function checkFile(path)
             -- Old settings get migrated first (DB.Fill), so check what is read after that.
             p = copy(p)
             if DUI.FadeUpgrade then DUI.FadeUpgrade.Run(p) end
+            if DUI.DB and DUI.DB.NameStyles then DUI.DB.NameStyles(p) end
             walk(p.general, defaults.general, at .. " general")
             for mod, saved in pairs(p.modules or {}) do
                 if defaults.modules[mod] == nil then

@@ -5,6 +5,7 @@
 
 local _, ns = ...
 local DUI = DaylightUI
+local L = DUI.L
 local isSecret = DUI.IsSecret
 
 local Custom = {}
@@ -22,6 +23,46 @@ local classSpells  -- [spell id] = true for every rank on any class list (built 
 
 local function plain(v)
     return not isSecret(v) and v or nil
+end
+
+-- What the game's own data says about a spell (CdmSpells.FACTS): its base cooldown,
+-- where its buff or debuff lands, how long it lasts and under which spell ids. nil
+-- for a spell the data doesn't cover.
+function Custom.Fact(sid)
+    local F = ns.CdmSpells and ns.CdmSpells.FACTS
+    return type(sid) == "number" and F and F[sid] or nil
+end
+
+-- A family's facts, over every rank: where its aura lands (nil = none found),
+-- whether every rank only hits or interrupts, and the aura's own spell ids.
+local function familyFacts(f)
+    local on, known, hits, auras = nil, 0, 0, nil
+    for _, sid in ipairs(f) do
+        local fact = Custom.Fact(sid)
+        if fact then
+            known = known + 1
+            on = on or fact.on
+            if fact.noaura then hits = hits + 1 end
+            for _, a in ipairs(fact.auras or {}) do
+                auras = auras or {}
+                auras[#auras + 1] = a
+            end
+        end
+    end
+    return on, known > 0 and hits == known, auras
+end
+
+-- The hand-listed aura ids and the data's, as one list.
+local function allAuras(first, more)
+    local hand = Custom.AURA_IDS[first]
+    if not (hand and more) then return hand or more end
+    local out, seen = {}, {}
+    for _, list in ipairs({ hand, more }) do
+        for _, a in ipairs(list) do
+            if not seen[a] then seen[a] = true; out[#out + 1] = a end
+        end
+    end
+    return out
 end
 
 -- Paladin "seal" piece: watches every rank of every seal and shows whichever is up.
@@ -89,19 +130,30 @@ Custom.PETS = {
     WARLOCK = { 691, 712, 697, 688 },       -- Felhunter, Succubus, Voidwalker, Imp
 }
 
+-- Weapon enchant pieces, for every class: a poison, stone, oil or shaman imbue on
+-- that weapon. Not an aura, so CdmAuras draws it itself from DUI.Weapons, which the
+-- client answers plainly in a fight too.
+Custom.WEAPONS = {
+    mainhand = { slot = 0, inv = 16, name = L["Main-hand enchant"] },
+    offhand = { slot = 1, inv = 17, name = L["Off-hand enchant"] },
+}
+Custom.WEAPON_ORDER = { "mainhand", "offhand" }
+-- Shown while the weapon has no enchant and no weapon is in the slot.
+Custom.WEAPON_ICON = "Interface/Icons/INV_Stone_SharpeningStone_01"
+
 -- Shaman element pieces: one per totem slot, showing whichever totem stands there,
 -- then a cooldown totem's cooldown once it's gone (Custom.SlotNow).
 Custom.TOTEM_ELEMENTS = {
-    fire = { slot = 1, name = "Fire totem", icon = "Interface/Icons/Spell_Fire_Elemental_Totem" },
-    earth = { slot = 2, name = "Earth totem", icon = "Interface/Icons/Spell_Nature_EarthElemental_Totem" },
-    water = { slot = 3, name = "Water totem", icon = "Interface/Icons/Spell_Frost_SummonWaterElemental_2" },
-    air = { slot = 4, name = "Air totem", icon = "Interface/Icons/INV_Elemental_Primal_Air" },
+    fire = { slot = 1, name = L["Fire totem"], icon = "Interface/Icons/Spell_Fire_Elemental_Totem" },
+    earth = { slot = 2, name = L["Earth totem"], icon = "Interface/Icons/Spell_Nature_EarthElemental_Totem" },
+    water = { slot = 3, name = L["Water totem"], icon = "Interface/Icons/Spell_Frost_SummonWaterElemental_2" },
+    air = { slot = 4, name = L["Air totem"], icon = "Interface/Icons/INV_Elemental_Primal_Air" },
 }
 Custom.ELEMENT_ORDER = { "fire", "earth", "water", "air" }
 
--- Addon-made keys: "seal", "aura", "blessing", "pet", the elements, "s<spell id>" (a
+-- Addon-made keys: "seal", "aura", "blessing", "pet", the weapons, the elements, "s<spell id>" (a
 -- list family or a spell added by ID in the editor) and "i<item id>" (an item added by ID).
-Custom.NAMED = { seal = true, aura = true, blessing = true, pet = true,
+Custom.NAMED = { seal = true, aura = true, blessing = true, pet = true, mainhand = true, offhand = true,
                  fire = true, earth = true, water = true, air = true }
 function Custom.Is(id)
     return type(id) == "string" and (Custom.NAMED[id] == true or id:match("^[si]%d+$") ~= nil)
@@ -131,15 +183,24 @@ Custom.AURA_IDS = {
     [13795] = { 13797, 14298, 14299, 14300, 14301 },
     [13813] = { 13812, 14314, 14315 },
     [13809] = { 13810 },
+    [19621] = { 19615 },
 }
 -- Traps, by rank 1 id. Laying one down puts nothing up yet, so a cast never says
 -- the debuff is up; only the client's button does, once a mob walks in.
 Custom.TRAPS = { [1499] = true, [13795] = true, [13813] = true, [13809] = true }
+-- Spells cast at an enemy whose buff lands on you, by rank 1 id: Slice and Dice
+-- needs a target for its combo points, so the game calls it harmful, yet its buff
+-- is only ever on you. Watched on you alone.
+Custom.BUFF_ON_YOU = { [5171] = true }
 -- Spells whose buff lands on your pet (the game's data targets the pet): Bestial
 -- Wrath, Mend Pet, Intimidation, Eyes of the Beast, Health Funnel, and a pet's own
--- Dash and Dive. Watched on your pet as well as on you.
+-- Dash and Dive, and the Frenzy talent's pet buff. Watched on your pet as well as on you.
 Custom.ON_PET = { [19574] = true, [136] = true, [19577] = true, [1002] = true, [755] = true,
-                  [23099] = true, [23145] = true }
+                  [23099] = true, [23145] = true, [19621] = true }
+-- Talents whose buff has a spell id of its own, by class. The generated spell list
+-- holds spells from the spellbook only, so a talent's buff is named here: Frenzy's
+-- attack speed buff lands on the pet after its crits.
+Custom.TALENT_BUFFS = { HUNTER = { { 19621, aura = true, passive = true } } }
 -- Spells that summon a helper for a while instead of putting up an aura, by rank 1
 -- id: Summon Hawk's hawk stays 18 s, two at most (the game's data). Timed from your
 -- own casts, the newest hawk's time shown with how many are out.
@@ -231,7 +292,9 @@ local function auraFamily()
     for _, f in ipairs(Custom.AURAS) do
         for _, s in ipairs(f) do ids[#ids + 1] = s end
     end
-    return { ids = ids, aura = true, self = true, name = DUI.L["Aura"], icon = Custom.AURA_ICON }
+    -- Merged: each aura also has a piece of its own (the game's buff row), which must
+    -- watch that one aura and not every paladin aura.
+    return { ids = ids, aura = true, self = true, merged = true, name = DUI.L["Aura"], icon = Custom.AURA_ICON }
 end
 
 -- Every rank of every totem in the slot, from the class list.
@@ -247,7 +310,7 @@ local function elementFamily(list, key)
     end
     if #ids == 0 then return nil end
     return { ids = ids, cd = true, aura = true, self = true, merged = true, element = e,
-             name = DUI.L[e.name], icon = e.icon }
+             name = e.name, icon = e.icon }
 end
 
 local function build()
@@ -262,11 +325,19 @@ local function build()
         if type(f) ~= "table" or type(f[1]) ~= "number" then return end
         local k = "s" .. f[1]
         if index[k] or (f.passive and not Custom.AURA_IDS[f[1]]) then return end
-        local shared = f.aura == true and (Custom.SHARED[f[1]] or fromGroup[f[1]]) or nil
-        local aura = group or (f.aura == true and Custom.TOTEMS[f[1]] == nil)
+        -- The list's aura flag was read from tooltip text. The game's data wins
+        -- where it says more: an aura the text never mentioned (Stealth), or a
+        -- spell that only hits or interrupts (Kick's "for 5 sec" is no debuff).
+        local on, onlyHits, more = familyFacts(f)
+        local has = on ~= nil or (f.aura == true and not onlyHits)
+        local shared = has and (Custom.SHARED[f[1]] or fromGroup[f[1]]) or nil
+        local aura = group or (has and Custom.TOTEMS[f[1]] == nil)
         index[k] = { ids = withMore(f), cd = f.cd == true and not group, aura = aura, group = group or nil,
-                     shared = shared, unique = f.aura == true and Custom.UNIQUE[f[1]] or nil,
-                     auras = Custom.AURA_IDS[f[1]], self = Custom.SELF_DEBUFF[f[1]] ~= nil or nil,
+                     shared = shared, unique = has and Custom.UNIQUE[f[1]] or nil,
+                     auras = allAuras(f[1], more),
+                     -- A buff you put on a friend (Renew, Prayer of Mending).
+                     friend = (on == "friend" and not group and not shared) or nil,
+                     self = (Custom.SELF_DEBUFF[f[1]] ~= nil or Custom.BUFF_ON_YOU[f[1]]) or nil,
                      harm = Custom.SELF_DEBUFF[f[1]] ~= nil or nil,
                      trap = Custom.TRAPS[f[1]], onPet = Custom.ON_PET[f[1]] }
         order[#order + 1] = k
@@ -295,6 +366,13 @@ local function build()
     end
     if type(class) == "string" then
         for _, f in ipairs(S[class] or {}) do add(f, false) end
+        for _, f in ipairs(Custom.TALENT_BUFFS[class] or {}) do add(f, false) end
+    end
+    -- After the class's own spells: anyone can put a stone or oil on a weapon.
+    for _, key in ipairs(Custom.WEAPON_ORDER) do
+        local w = Custom.WEAPONS[key]
+        index[key] = { ids = {}, aura = true, self = true, weapon = w, name = w.name }
+        order[#order + 1] = key
     end
     for _, f in ipairs(S.GROUP or {}) do add(f, true) end
     -- Every rank of every totem, for a one-lookup Custom.Totem and Custom.SlotOf.
@@ -330,7 +408,7 @@ local function useSpell(item)
     local ok, _, sid = pcall(C_Item.GetItemSpell, item)
     sid = ok and plain(sid) or nil
     if type(sid) ~= "number" and type(C_Item.RequestLoadItemDataByID) == "function" then
-        pcall(C_Item.RequestLoadItemDataByID, item)
+        DUI.SafeCall(C_Item.RequestLoadItemDataByID, item)
     end
     return type(sid) == "number" and sid or nil
 end
@@ -381,9 +459,6 @@ end
 -- on no list) works on your target too.
 local function worn(id, f)
     return f.onYou == true and not Custom.Learned(id)
-end
-local function hasCd(id, f)
-    return f.cd and not worn(id, f)
 end
 
 function Custom.Family(id)
@@ -642,7 +717,7 @@ end
 -- An element piece's is the totem in its slot now (Custom.SlotNow), if any.
 function Custom.SpellOf(id)
     local f = Custom.Family(id)
-    if not f then return nil end
+    if not f or f.weapon then return nil end
     local now = f.element and Custom.SlotNow(id)
     return now or Custom.Learned(id) or f.ids[1]
 end
@@ -656,6 +731,12 @@ function Custom.Ranks(id)
         for _, s in ipairs(f.auras or {}) do out[s] = true end
     end
     return out
+end
+
+-- A weapon enchant piece's Custom.WEAPONS entry, else nil.
+function Custom.Weapon(id)
+    local f = type(id) == "string" and Custom.WEAPONS[id] and Custom.Family(id)
+    return f and f.weapon or nil
 end
 
 -- Another class's buff on you. The tray lists these behind their own switch.
@@ -700,6 +781,13 @@ function Custom.Unique(id)
     return f ~= nil and f.unique == true
 end
 
+-- Its buff lands on a friend you cast it on (Renew, Prayer of Mending), not
+-- only on you.
+function Custom.Friend(id)
+    local f = Custom.Family(id)
+    return f ~= nil and f.friend == true
+end
+
 -- Its buff lands on your pet (Bestial Wrath).
 function Custom.OnPet(id)
     local f = Custom.Family(id)
@@ -710,7 +798,9 @@ end
 -- can't be read in combat. The client draws the active seal's icon over this one.
 function Custom.Look(id)
     local e = Custom.Element(id)
-    if e then return DUI.L[e.name], e.icon end
+    if e then return e.name, e.icon end
+    local w = Custom.Weapon(id)
+    if w then return w.name, Custom.WeaponIcon(w) end
     local item = Custom.ItemOf(id)
     if item and type(C_Item) == "table" then
         local okN, name = false, nil
@@ -733,12 +823,21 @@ function Custom.Look(id)
     return f and f.name or name, f and f.icon or okT and type(tex) ~= "nil" and tex or nil
 end
 
+-- The enchant's icon while one is on, else the weapon's, else a whetstone.
+function Custom.WeaponIcon(w)
+    local list = DUI.Weapons.Read(w.slot)
+    local icon = list[1] and list[1].icon
+    if type(icon) == "nil" then icon = GetInventoryItemTexture("player", w.inv) end
+    if type(icon) == "nil" then icon = Custom.WEAPON_ICON end
+    return icon
+end
+
 -- The card's What it shows can pick its cooldown, its buff or both. Not for
 -- someone else's buff on you, the merged families (seal, aura, blessing, elements) or the pet,
 -- which have no cooldown of yours to show.
 function Custom.CanTrack(id)
     local f = Custom.Family(id)
-    return f ~= nil and not (f.group or f.merged or f.pet) and not worn(id, f)
+    return f ~= nil and not (f.group or f.merged or f.pet or f.weapon) and not worn(id, f)
 end
 
 -- "cooldown", "aura" or "both": the piece's saved choice (Data.SetTrack) if the
@@ -766,7 +865,7 @@ end
 -- group buffs always count.
 function Custom.Entry(id)
     local f = Custom.Family(id)
-    if not f or not (f.group or f.item or f.onYou or Custom.Learned(id)) then return nil end
+    if not f or not (f.group or f.item or f.onYou or f.weapon or Custom.Learned(id)) then return nil end
     local e = entries[id]
     if not e then
         e = { kind = "icon", custom = true }
@@ -785,7 +884,7 @@ function Custom.Tray()
         local e = { id = k, aura = Custom.Track(k) == "aura" }
         if index[k].group then
             group[#group + 1] = e
-        elseif Custom.Learned(k) then
+        elseif index[k].weapon or Custom.Learned(k) then
             out[#out + 1] = e
         end
     end
@@ -798,7 +897,7 @@ function Custom.Unlearned()
     build()
     local out = {}
     for _, k in ipairs(order) do
-        if not index[k].group and not Custom.Learned(k) then
+        if not (index[k].group or index[k].weapon) and not Custom.Learned(k) then
             out[#out + 1] = { id = k, aura = Custom.Track(k) == "aura", unlearned = true }
         end
     end

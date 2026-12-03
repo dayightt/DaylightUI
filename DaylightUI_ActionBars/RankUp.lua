@@ -49,20 +49,134 @@ end
 
 function RU.On() return DUI:Get("ActionBars", "rankUp") ~= false end
 
+local function holds(slot, name, rank)
+    local kind, id = GetActionInfo(slot)
+    return kind == "spell" and type(id) == "number" and nameOf(id) == name and RU.RankOf(id) == rank
+end
+
 -- Puts newID in each slot holding the rank below it. Returns how many changed.
+-- Every step is checked before the cursor is cleared: clearing it throws away
+-- whatever it holds, so anything but the old rank just swapped off goes back
+-- into its slot instead. A swap that didn't land leaves the slot as it was.
 function RU.Apply(newID)
     local n = 0
+    local name, r = nameOf(newID), RU.RankOf(newID)
     for _, slot in ipairs(RU.Slots(newID)) do
-        C_Spell.PickupSpell(newID)
-        PlaceAction(slot)     -- the old rank comes onto the cursor...
-        ClearCursor()         -- ...and goes
-        n = n + 1
+        if GetCursorInfo() then return n end
+        if holds(slot, name, r - 1) then
+            C_Spell.PickupSpell(newID)
+            if GetCursorInfo() ~= "spell" then
+                ClearCursor()
+                return n
+            end
+            PlaceAction(slot)
+            if holds(slot, name, r) then
+                ClearCursor()     -- the old rank, lifted off by the swap
+                n = n + 1
+            elseif GetCursorInfo() then
+                PlaceAction(slot) -- put back what came off
+                ClearCursor()
+            end
+        end
     end
     return n
 end
 
+-- Swapping talent sets swaps every bar and teaches and unteaches spells, so the
+-- learned events around it are not training, and nothing is placed while the
+-- new set's bars arrive.
+local swappedAt
+function RU.Swapping()
+    return swappedAt ~= nil and GetTime() - swappedAt < RU.SWAP_QUIET
+end
+RU.SWAP_QUIET = 3  -- seconds
+
+-- ---------------------------------------------------------------------
+-- The other talent set's bars. Some classes (a warrior on Forever) keep only
+-- their newest rank: training it takes the old one out of the spellbook, and
+-- the game swaps it on the bars in use, but the other set's bars still hold
+-- the old rank, and the game takes it off them on the switch. So each set's
+-- spells are remembered by name, per slot, and after a switch a slot the game
+-- emptied gets back the rank of that spell you know now.
+-- ---------------------------------------------------------------------
+
+local setNow   -- the talent set the bars belong to, from the switch event
+
+local function currentSet()
+    if setNow then return setNow end
+    local DB = DUI.DB
+    return DB and DB.SpecGroup and DB.SpecGroup() or 1
+end
+
+-- Remembered names per set: DB.Character().barSpells[set][slot] = name.
+function RU.Remembered(set)
+    local DB = DUI.DB
+    local c = DB and DB.Character and DB.Character()
+    if type(c) ~= "table" then return nil end
+    if type(c.barSpells) ~= "table" then c.barSpells = {} end
+    local t = c.barSpells[set]
+    if type(t) ~= "table" then t = {}; c.barSpells[set] = t end
+    return t
+end
+
+-- Writes down what the bars hold now. An empty slot is only forgotten when the
+-- player took the spell off (it is on the cursor), never when the game emptied
+-- it, so a slot the game cleared keeps its name until it is put back.
+function RU.Remember(slot)
+    if RU.Swapping() then return end
+    local t = RU.Remembered(currentSet())
+    if not t then return end
+    local first, last = slot or 1, slot or RU.SLOTS
+    for s = first, last do
+        local kind, id = GetActionInfo(s)
+        if kind ~= nil then
+            local name = kind == "spell" and type(id) == "number" and nameOf(id) or nil
+            t[s] = type(name) == "string" and name or nil
+        elseif slot and GetCursorInfo() then
+            t[s] = nil
+        end
+    end
+end
+
+-- The spell of that name you know now (by name the game answers with the one in
+-- your spellbook), or nil.
+function RU.KnownByName(name)
+    local info = call(C_Spell and C_Spell.GetSpellInfo, name)
+    local id = type(info) == "table" and info.spellID
+    if type(id) ~= "number" then return nil end
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+    if call(C_SpellBook and C_SpellBook.IsSpellKnown, id, bank) ~= true then return nil end
+    return id
+end
+
+-- After a switch: each slot this set remembers that is empty now gets the spell
+-- back. Out of combat and with nothing on the cursor, like any placing.
+function RU.Restore()
+    if not RU.On() then return 0 end
+    if RU.Swapping() then return C_Timer.After(RU.SWAP_QUIET, RU.Restore) end
+    if InCombatLockdown() then return DUI.AfterCombat(RU.Restore, "ActionBars.rankRestore") end
+    if GetCursorInfo() then return C_Timer.After(RU.RETRY, RU.Restore) end
+    local t = RU.Remembered(currentSet())
+    local n = 0
+    for slot, name in pairs(t or {}) do
+        if type(slot) == "number" and GetActionInfo(slot) == nil then
+            local id = RU.KnownByName(name)
+            if id then
+                C_Spell.PickupSpell(id)
+                if GetCursorInfo() ~= "spell" then ClearCursor(); break end
+                PlaceAction(slot)
+                if GetCursorInfo() then PlaceAction(slot) end  -- the slot wasn't empty: put it back
+                ClearCursor()
+                n = n + 1
+            end
+        end
+    end
+    RU.Remember()
+    return n
+end
+
 function RU.Flush()
-    if not RU.On() then wipe(queue); return end
+    if not RU.On() or RU.Swapping() then wipe(queue); return end
     if InCombatLockdown() then return DUI.AfterCombat(RU.Flush, "ActionBars.rankUp") end
     if GetCursorInfo() then return C_Timer.After(RU.RETRY, RU.Flush) end
     local list = queue
@@ -72,9 +186,20 @@ function RU.Flush()
 end
 
 function RU.Learned(id)
-    if type(id) ~= "number" or not RU.On() then return end
+    if type(id) ~= "number" or not RU.On() or RU.Swapping() then return end
     queue[#queue + 1] = id
     if #queue == 1 then C_Timer.After(RU.WAIT, RU.Flush) end
 end
 
 DUI.RegisterEvent("LEARNED_SPELL_IN_SKILL_LINE", function(_, id) RU.Learned(id) end)
+DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", function(_, curr)
+    swappedAt = GetTime()
+    if curr == 1 or curr == 2 then setNow = curr end
+    wipe(queue)
+    C_Timer.After(RU.SWAP_QUIET, RU.Restore)
+end)
+-- Slot changes are written down; a whole pass once the bars are in after login.
+DUI.RegisterEvent("ACTIONBAR_SLOT_CHANGED", function(_, slot)
+    if type(slot) == "number" and slot > 0 and slot <= RU.SLOTS then RU.Remember(slot) else RU.Remember() end
+end)
+DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() C_Timer.After(RU.SWAP_QUIET, function() RU.Remember() end) end)
