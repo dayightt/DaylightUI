@@ -489,6 +489,14 @@ function DUI.IsSecret(v)
     return issecretvalue ~= nil and issecretvalue(v) == true
 end
 
+-- Whether t is a table addon code may read. The client locks some of its own
+-- tables against tainted code (settablesecurity): any read of one errors, and
+-- only canaccesstable tells them apart. canaccesstable refuses a secret.
+function DUI.Readable(t)
+    if type(t) ~= "table" or DUI.IsSecret(t) then return false end
+    return type(canaccesstable) ~= "function" or canaccesstable(t) == true
+end
+
 -- Wraps fn so that however many times the result is called in one frame, fn
 -- runs once, on the next frame. For handlers that react to bursts of events.
 function DUI.Soon(fn)
