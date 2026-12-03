@@ -323,9 +323,12 @@ local function idle(row)
 end
 
 -- Whether this hand's attack is still on: Auto Attack for the melee hands,
--- Auto Shot or Shoot for the ranged one.
+-- Auto Shot or Shoot for the ranged one. Out of combat no late swing is worth
+-- waiting for, and the attack's stop event doesn't always come, so the bar
+-- never waits there.
 local function attackOn(row)
     local h = row.holder
+    if UnitAffectingCombat("player") ~= true then return false end
     if row.def.melee then return h.attacking == true end
     return h.shooting == true
 end
@@ -774,6 +777,13 @@ local function onEvent(h, event, ...)
     elseif event == "STOP_AUTOREPEAT_SPELL" then
         h.shooting = false
         attackStopped(h, false)
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        -- The fight is over: ask the client again, and let any bar still
+        -- waiting on a late swing go.
+        readAttack(h)
+        attackStopped(h, true)
+        attackStopped(h, false)
+        ST.UpdateShown(h)
     elseif event == "PLAYER_STARTED_MOVING" then
         h.moving = true
     elseif event == "PLAYER_STOPPED_MOVING" then

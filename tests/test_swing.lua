@@ -1137,10 +1137,48 @@ T.test("swing: auto-attack on, a late swing (out of reach, turned away) keeps th
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Seen in game: out of combat the bar sat full with no swing coming, because
+-- the attack's stop never reached it. Leaving combat lets a waiting bar go, and
+-- out of combat a late swing never waits.
+T.test("swing: leaving combat lets a bar waiting on a late swing go, even with no attack-stop event", function()
+    local _, ns = login(function() stub.swing.speeds = { 2.0, 0, 0 } end, "default")
+    local h = ns.swing
+    local main = rows(h).main
+    stub.units.player.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.FireEvent("PLAYER_ENTER_COMBAT")
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    stub.Advance(2.5)
+    stub.RunOnUpdate(main, 2.5)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.truthy(main.waiting, "late swing in a fight: waiting full")
+    -- The fight ends; PLAYER_LEAVE_COMBAT never comes.
+    stub.units.player.combat = false
+    stub.FireEvent("PLAYER_REGEN_ENABLED")
+    stub.Advance(ns.Swing.GRACE)
+    stub.RunOnUpdate(main, ns.Swing.GRACE)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.falsy(main.waiting, "no longer waiting")
+    T.falsy(h:IsShown(), "out of combat: gone")
+    -- Out of combat with the attack flag still on, a swing that runs out
+    -- leaves instead of waiting.
+    stub.FireEvent("PLAYER_ENTER_COMBAT")
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    stub.Advance(2.5)
+    stub.RunOnUpdate(main, 2.5)
+    stub.Advance(ns.Swing.GRACE)
+    stub.RunOnUpdate(main, ns.Swing.GRACE)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.falsy(main.waiting, "out of combat: never waits")
+    T.falsy(h:IsShown(), "and goes")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("swing: a reload while auto-attacking still holds a late swing", function()
     local _, ns = login(function()
         stub.swing.speeds = { 2.0, 0, 0 }
         stub.swing.current[6603] = true
+        stub.units.player.combat = true
     end, "default")
     local h = ns.swing
     local main = rows(h).main
@@ -1158,6 +1196,7 @@ T.test("swing: Auto Shot on, a late shot keeps the ranged bar up until it stops"
     local _, ns = login(function() stub.swing.speeds = { 2.6, 0, 3.0 } end, "default")
     local h = ns.swing
     local r = rows(h)
+    stub.units.player.combat = true
     stub.FireEvent("START_AUTOREPEAT_SPELL")
     stub.FireEvent("PLAYER_SWING", 3.0, Enum.PlayerSwingType.Ranged)
     stub.Advance(3.0 + ns.Swing.RANGED_GRACE + 1)
