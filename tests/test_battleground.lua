@@ -398,6 +398,47 @@ T.test("a base whose timer ran out without news stays at 0:00 until the map says
     T.isnil(holder():GetScript("OnUpdate"), "nothing left to count")
 end)
 
+-- Seen in game in Alterac Valley: bases sat at 0:00 after they had fallen,
+-- because the map's change came without an AREA_POIS_UPDATED.
+T.test("a base that falls without the map's event still leaves the strip", function()
+    local _, Bg = login()
+    enterAV()
+    stub.SetPoi(AV_MAP, 202, { textureIndex = TEX.tower.hc })
+    stub.SetPoi(AV_MAP, 204, { textureIndex = TEX.grave.hc })
+    T.eq(#shownChips(), 2)
+    run(310)
+    stub.SetPoi(AV_MAP, 202, { textureIndex = 6 }, true)            -- burned, no event
+    stub.SetPoi(AV_MAP, 204, { textureIndex = TEX.grave.h }, true)  -- Horde's now, no event
+    stub.RunTickers()
+    T.eq(#shownChips(), 0, "both chips gone once the map is read again")
+    T.eq(find(Bg, "Stormpike Graveyard").owner, "Horde")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("a base retaken without the map's event stops counting", function()
+    local _, Bg = login()
+    enterAB({ farm = "h" })
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.ac })
+    run(10)
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.h }, true)   -- defended, no event
+    stub.RunTickers()
+    T.isnil(find(Bg, "Farm").taker)
+    T.eq(#shownChips(), 0)
+end)
+
+T.test("nothing re-reads the map while no base is being taken", function()
+    login()
+    enterAB({ farm = "ac" })
+    run(1)
+    local live = 0
+    for _, t in ipairs(stub.tickers) do if not t.cancelled then live = live + 1 end end
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.a })
+    local after = 0
+    for _, t in ipairs(stub.tickers) do if not t.cancelled then after = after + 1 end end
+    T.eq(after, live - 1, "the re-read stops once nothing is being taken")
+    leave()
+end)
+
 T.test("AB: win line names the side that gets there first, with its time", function()
     local _, Bg = login()
     enterAB({ stables = "a", lumber = "a", mine = "a", smith = "h", farm = "h" })
@@ -635,7 +676,10 @@ local function runCount(secs)
     for _ = 1, n do
         stub.Advance(secs / n)
         local c = countFrame()
-        if c and c:GetScript("OnUpdate") then stub.RunOnUpdate(c, secs / n) end
+        -- The game runs OnUpdate only on a visible frame.
+        if c and c:IsVisible() and c:GetScript("OnUpdate") then stub.RunOnUpdate(c, secs / n) end
+        local k = _G.DaylightUIBgClock
+        if k and k:IsVisible() and k:GetScript("OnUpdate") then stub.RunOnUpdate(k, secs / n) end
         local h = holder()
         if h and h:IsShown() and h:GetScript("OnUpdate") then stub.RunOnUpdate(h, secs / n) end
         local d = DaylightUI.Motion.Driver()
@@ -650,7 +694,9 @@ T.test("start: the game's countdown hides behind a bar, then big numbers, then a
     startIn(30)
     T.eq(t:GetAlpha(), 0, "the game's own countdown is veiled, its sounds kept")
     T.truthy(holder().start and holder().start:IsShown(), "a bar while more than 10 s are left")
-    runCount(20.2)
+    runCount(5)
+    T.eq(tostring(stub.Text(holder().start.time)), "0:25", "the bar counts down")
+    runCount(15.2)
     T.truthy(countFrame():IsShown(), "big numbers from 10")
     T.eq(tostring(stub.Text(countFrame().num)), "10")
     runCount(9.3)
@@ -660,6 +706,20 @@ T.test("start: the game's countdown hides behind a bar, then big numbers, then a
     runCount(1)
     T.falsy(countFrame():IsShown())
     T.eq(t:GetAlpha(), 1, "the game's frame is given back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("start: a zone change after the countdown starts keeps it veiled", function()
+    login()
+    enterAV()
+    local t = gameTimer()
+    startIn(110)
+    -- The game frees its countdown only on a loading screen, so a zone
+    -- change arriving after START_TIMER leaves its bar running.
+    stub.FireEvent("ZONE_CHANGED_NEW_AREA")
+    runCount(1)
+    T.eq(t:GetAlpha(), 0, "the game's countdown stays veiled")
+    T.truthy(holder().start and holder().start:IsShown(), "Daylight UI's bar keeps counting")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

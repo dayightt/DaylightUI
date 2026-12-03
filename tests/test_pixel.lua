@@ -209,3 +209,29 @@ T.test("the client putting a scale on is always answered with the saved one", fu
     T.eq(sets[1], 1)
     T.near(UIParent:GetScale(), 0.7)
 end)
+
+-- The client sends UI_SCALE_CHANGED and DISPLAY_SIZE_CHANGED at times when
+-- nothing about the screen changed (or only for a moment, the saved scale is
+-- put straight back). Each repainted the whole UI, a hitch of about a quarter
+-- of a second.
+T.test("a scale or screen event that changes nothing repaints nothing", function()
+    local DUI = returning(0.7)
+    stub.RunTimers()
+    local repaints = 0
+    DUI.On("StyleChanged", function() repaints = repaints + 1 end)
+    stub.FireEvent("UI_SCALE_CHANGED")
+    stub.FireEvent("DISPLAY_SIZE_CHANGED")
+    stub.RunTimers()
+    T.eq(repaints, 0, "same scale, same screen")
+    -- The client puts its own scale on: put back, nothing to repaint.
+    UIParent:SetScale(1)
+    stub.FireEvent("UI_SCALE_CHANGED")
+    stub.RunTimers()
+    T.near(UIParent:GetScale(), 0.7)
+    T.eq(repaints, 0, "the scale was put back")
+    -- A new screen size repaints.
+    stub.physW, stub.physH = 3840, 2160
+    stub.FireEvent("DISPLAY_SIZE_CHANGED")
+    stub.RunTimers()
+    T.eq(repaints, 1, "a new screen size")
+end)

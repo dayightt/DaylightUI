@@ -534,3 +534,63 @@ T.test("breath bar: a reset puts the game's own spot back; on a layout of the pl
     T.isnil(layouts2.saves, "the player's own layout is left alone")
     T.truthy(stub.ChatContains("breath bar"))
 end)
+
+-- Controller mode: the game rolls in its own window, put on the left by the
+-- game, where the party frames stand.
+local function padRolls(on, features)
+    DaylightUI.DB.General().padFeatures = features ~= false
+    _G.GamepadMode = on and { FrameControlsManager = { shownFrames = {}, FrameShown = function() end, FrameHidden = function() end } } or nil
+    _G.InputUtil = on and { IsGamepadUIEnabled = function() return true end } or nil
+end
+
+T.test("loot rolls: in controller mode the game's roll window stands on the Loot Rolls slot, over the unit frames", function()
+    local DUI = stub.Load({ before = function()
+        CreateFrame("Frame", "GroupLootContainer", UIParent)
+        local w = CreateFrame("Frame", "GamepadGroupLootRollFrame", UIParent)
+        w:SetSize(300, 345)
+        w:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 38, -347)
+        w:Hide()
+    end })
+    stub.RunTimers()
+    local w = _G.GamepadGroupLootRollFrame
+    DUI.DB.Positions()["game.GroupLootContainer"] = { 120, -80 }
+    padRolls(true)
+    w:Show()
+    local p, rel, rp, x, y = w:GetPoint(1)
+    local _, sy, _, h = DUI.GameMovers.RollSlot()
+    T.eq(p, "BOTTOM"); T.eq(rel, UIParent); T.eq(rp, "CENTER")
+    T.eq(x, 120, "under the handle")
+    T.eq(y, sy - h / 2, "its bottom on the slot's")
+    T.eq(w:GetFrameStrata(), "DIALOG", "drawn above the unit frames")
+    DUI.DB.Positions()["game.GroupLootContainer"] = { -40, 10 }
+    DUI.Fire("RollSlotMoved")
+    T.eq(select(4, w:GetPoint(1)), -40, "follows the handle when it's moved")
+    padRolls(false)
+end)
+
+T.test("loot rolls: with mouse and keyboard the game's controller roll window is left alone", function()
+    local DUI = stub.Load({ before = function()
+        local w = CreateFrame("Frame", "GamepadGroupLootRollFrame", UIParent)
+        w:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 38, -347)
+        w:Hide()
+    end })
+    stub.RunTimers()
+    local w = _G.GamepadGroupLootRollFrame
+    w:Show()
+    T.eq((w:GetPoint(1)), "TOPLEFT")
+    T.isnil(DUI.Movers.Get("game.GamepadGroupLootRollFrame"), "no handle of its own: the Loot Rolls one moves it")
+end)
+
+T.test("loot rolls: in a profile without Controller features the controller roll window stays where the game puts it", function()
+    stub.Load({ before = function()
+        local w = CreateFrame("Frame", "GamepadGroupLootRollFrame", UIParent)
+        w:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 38, -347)
+        w:Hide()
+    end })
+    stub.RunTimers()
+    padRolls(true, false)
+    local w = _G.GamepadGroupLootRollFrame
+    w:Show()
+    T.eq((w:GetPoint(1)), "TOPLEFT")
+    padRolls(false)
+end)

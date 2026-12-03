@@ -910,6 +910,19 @@ function Auras.Apply(set, cfg)
     Auras.Limit(set)
 end
 
+-- Points a client aura container at unit. The client's SetUnit re-reads every
+-- aura by itself when the unit is new, so a second read there only doubled the
+-- work, on every tile at once when a join reordered them. The same unit (someone
+-- new on the same token) still needs the read.
+function Auras.Point(c, unit)
+    if not c then return end
+    if type(c.GetUnit) == "function" and c:GetUnit() == unit then
+        DUI.SafeCall(c.UpdateAllAuras, c)
+    else
+        DUI.SafeCall(c.SetUnit, c, unit)
+    end
+end
+
 -- The container only re-reads auras on an aura change or when shown, so
 -- switching straight from one target to another would keep the old icons.
 -- Call this whenever the unit behind "target" changes.

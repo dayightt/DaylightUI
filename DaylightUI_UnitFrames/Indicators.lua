@@ -246,10 +246,7 @@ end
 function Ind.SetUnit(set, unit)
     if type(unit) ~= "string" or not (set and set.ind) then return end
     for _, c in pairs(set.ind) do
-        if not c.plain then
-            DUI.SafeCall(c.SetUnit, c, unit)
-            DUI.SafeCall(c.UpdateAllAuras, c)
-        end
+        if not c.plain then ns.Auras.Point(c, unit) end
     end
 end
 

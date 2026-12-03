@@ -17,13 +17,11 @@ L["How this frame's name looks and where it sits: its text, color and size, and 
 L["Item level in the icon"] = "Gegenstandsstufe im Symbol"
 L["Keeps its spot and size so a stray drag can't move it."] = "Behält Platz und Größe, damit ein versehentliches Ziehen den Chat nicht verschiebt."
 L["Lifetime"] = "Gesamt"
-L["Nothing came back. Press Enter to search again."] = "Keine Antwort. Drücke die Eingabetaste, um erneut zu suchen."
 L["Only the party leader can do this."] = "Nur der Gruppenleiter kann das tun."
 L["Lock the chat"] = "Chat sperren"
 L["Opens the chat's text so you can select it and copy it with Ctrl+C."] = "Öffnet den Chattext, damit du ihn markieren und mit Strg+C kopieren kannst."
 L["Opens the game's voice chat and channels window."] = "Öffnet das Fenster für Sprachchat und Kanäle des Spiels."
 L["Say, yell, language and emotes, from the game's own chat menu."] = "Sagen, Schreien, Sprache und Emotes über das Chatmenü des Spiels."
-L["Sort by"] = "Sortieren nach"
 L["Tabs, look, filters and the rest of the chat's settings."] = "Tabs, Aussehen, Filter und die übrigen Chat-Einstellungen."
 L["The item level in the icon's corner instead of a line under the name, so long names have the room."] = "Die Gegenstandsstufe in der Ecke des Symbols statt in einer Zeile unter dem Namen, damit lange Namen mehr Platz haben."
 L["To spend"] = "Verfügbar"
@@ -1984,6 +1982,8 @@ L["The breath bar's spot is kept by the game's Edit Mode, and you're on an Edit 
 L["Your plugins are set up. Reload to put everything in place?"] = "Deine Plugins sind eingerichtet. Jetzt neu laden, um alles zu übernehmen?"
 L["Target outline light"] = "Licht am Zielumriss"
 -- Lfg: draft rewritten with AI help, not yet checked by a native speaker.
+L["Nothing came back. Press Enter or Search to try again."] = "Keine Antwort. Drücke die Eingabetaste oder Suchen, um es erneut zu versuchen."
+L["Sort by"] = "Sortieren nach"
 L["Race"] = "Volk"
 -- DaylightUI_Bags: draft rewritten with AI help, not yet checked by a native speaker.
 L["%s is in an equipment set, so it can't be sold or disenchanted. Take it out of the set first."] = "%s gehört zu einem Ausrüstungsset und lässt sich deshalb nicht verkaufen oder entzaubern. Nimm den Gegenstand zuerst aus dem Set."
