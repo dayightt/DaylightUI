@@ -4492,3 +4492,33 @@ T.test("bags: with the done quest mark off, nothing fades, the tooltip is quiet 
     T.eq(totem.dluiQuestDone, 704, "switched back on, it marks again")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Every relayout used to place each slot's pieces again (a dozen anchors, fonts
+-- and colors per slot): after loot that was most of a closed relayout's work, a
+-- hitch of up to 26 ms with full bags. A slot only needs placing again when its
+-- size, pixel scale, spacing or the look changed.
+T.test("bags: a relayout after loot only places slots whose size or look changed", function()
+    local ns = login({ view = "categories" })
+    quietly(ns)
+    local f = open(ns)
+    f:Hide()
+    quietly(ns)
+    local placed = 0
+    local scaleArt = ns.Items.ScaleArt
+    ns.Items.ScaleArt = function(...) placed = placed + 1; return scaleArt(...) end
+    world.items[1][3] = { iconFileID = 113, stackCount = 1, quality = 1, hyperlink = "|Hitem:13|h" }
+    bagChanged(1)
+    quietly(ns)
+    open(ns)
+    T.eq(placed, 0, "loot moved slots around, but none needed placing again")
+    T.eq(ns.Bags.buttons[1][3].calls.SetItemButtonTexture[1], 113, "the loot is drawn")
+    -- Spacing changes the new-item glow's size: every slot is placed again.
+    DaylightUI:Set("Bags", "spacing", 6)
+    stub.RunTimers()
+    T.truthy(placed > 0, "a spacing change places them")
+    placed = 0
+    DaylightUI.RepaintStyle()
+    stub.RunTimers()
+    T.truthy(placed > 0, "so does a new look (fonts, colors)")
+    ns.Items.ScaleArt = scaleArt
+end)
