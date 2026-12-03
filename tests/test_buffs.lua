@@ -142,6 +142,14 @@ T.test("buffs: a full aura refresh shows the icons again without sliding them in
     T.eq(sliding(btn), false, "the client's full refresh: buffs stay put")
     T.eq(sliding(dbtn), false, "debuffs too")
 
+    -- The client rebuilds everything for an update with no payload too
+    -- (ManagedAuraContainer ProcessUnitAuraUpdate: nil or isFullUpdate).
+    stub.Advance(1)
+    stub.FireEvent("UNIT_AURA", "player")
+    reshow(btn); reshow(dbtn)
+    T.eq(sliding(btn), false, "an update with no payload: buffs stay put")
+    T.eq(sliding(dbtn), false, "debuffs too, with no payload")
+
     stub.Advance(1)
     BL.Bar:ApplyGroups()
     reshow(btn)
@@ -452,6 +460,29 @@ T.test("buffs: attached, a moved bar still follows the panel; detached, it keeps
     stub.RunTimers()
     h = { DaylightUIBuffsHolder:GetPoint(1) }
     T.eq(h[2], DaylightUIBuffsAnchor, "attached again")
+end)
+
+T.test("buffs: an attached bar shows its unlock handle, and dragging it detaches the bar where it is", function()
+    login({ infopanel = true, before = function()
+        DaylightUIDB = { positions = { ["buffs.buff"] = { 100, 200 } } }
+    end })
+    local Movers = DaylightUI.Movers
+    T.truthy(Movers.Get("buffs.buff").suspended, "attached by default")
+    Movers.Unlock()
+    local h = Movers.Handle("buffs.buff")
+    T.truthy(h and h:IsShown(), "the attached bar still has a handle to grab")
+    T.truthy(Movers.Handle("buffs.debuff") and Movers.Handle("buffs.debuff"):IsShown(), "so do the debuffs")
+    DaylightUIBuffsHolder.__center = { UIParent:GetWidth() / 2 + 300, UIParent:GetHeight() / 2 + 250 }
+    h:GetScript("OnMouseDown")(h)
+    h:GetScript("OnDragStart")(h)
+    T.eq(DaylightUI:Get("Buffs", "settings.attach"), false, "grabbing it turns attach off")
+    T.falsy(Movers.Get("buffs.buff").suspended, "the mover places it now")
+    local p = { DaylightUIBuffsHolder:GetPoint(1) }
+    T.eq(p[1], "CENTER")
+    T.truthy(math.abs(p[4] - 300) < 1 and math.abs(p[5] - 250) < 1, "it starts from where it was, not an old saved spot")
+    h:GetScript("OnDragStop")(h)
+    T.truthy(Movers.Get("buffs.debuff").suspended, "the debuffs stay attached")
+    Movers.Lock()
 end)
 
 T.test("buffs: detached for the first time, a bar stays where it was beside the panel", function()
@@ -778,12 +809,11 @@ T.test("buffs: DaylightUI's frame preview shows sample buffs too, and takes them
     T.truthy(BL.Preview.Active())
 end)
 
-T.test("buffs: /bl is ours unless the standalone addon is loaded, which is warned about", function()
+T.test("buffs: /bl is ours unless the standalone addon is loaded", function()
     login()
     T.eq(SlashCmdList.DAYLIGHTUIBUFFS ~= nil, true, "/bl registered")
     login({ before = function() stub.loadedAddOns.BuffLedger = true end })
     T.isnil(SlashCmdList.DAYLIGHTUIBUFFS, "left to BuffLedger")
-    T.truthy(stub.ChatContains("BuffLedger is also loaded"))
 end)
 
 T.test("buffs: options pages validate and the categories editor edits", function()
@@ -862,11 +892,11 @@ T.test("buffs: the time and count can wear their own outline, apart from General
     DaylightUI:Set("Buffs", "settings.textOutline", "thick")
     stub.RunTimers()
     W.Font(btn.Duration, 12)
-    T.eq(flags(btn.Duration), "THICKOUTLINE, SLUG", "its own: thick while General has none")
+    T.eq(flags(btn.Duration), "THICKOUTLINE", "its own: thick while General has none")
     DaylightUI:Set("Buffs", "settings.textOutline", "thin")
     stub.RunTimers()
     W.Font(btn.Count, 10)
-    T.eq(flags(btn.Count), "OUTLINE, SLUG", "the stack count too")
+    T.eq(flags(btn.Count), "OUTLINE", "the stack count too")
     DaylightUI:Set("Buffs", "settings.textOutline", "general")
     DaylightUI:Set("general", "textOutline", "OUTLINE")
     stub.RunTimers()
@@ -1145,6 +1175,9 @@ T.test("buffs: the hover over a faded bar reads the auras and lays the icons out
         stub.SetAuras("player", "HARMFUL", { { name = "Poison", spellId = 99, icon = 3, expirationTime = 2000 } })
     end })
     local DUI = DaylightUI
+    -- The slides keep a look of their own at each change; this is about the hover.
+    DUI:Set("Buffs", "settings.newGlow", false)
+    stub.RunTimers()
     -- Fade off (the default): an aura change reads no debuffs.
     local reads = auraReads()
     stub.FireEvent("UNIT_AURA", "player")
@@ -1264,6 +1297,8 @@ T.test("buffs: with Float on, an aura gained or lost wakes its bar; a refresh or
     T.eq(heard(), "", "a refresh: nothing")
     stub.FireEvent("UNIT_AURA", "player", { isFullUpdate = true })
     T.eq(heard(), "", "a loading screen: nothing")
+    stub.FireEvent("UNIT_AURA", "player")
+    T.eq(heard(), "", "no payload, the client's full update too: nothing")
     stub.FireEvent("UNIT_AURA", "player", stub.Secret({ addedAuras = {} }))
     T.eq(heard(), "Buffs.buffs Buffs.debuffs", "unreadable: both")
     DaylightUI.Fade.Wake = wake
@@ -1483,4 +1518,79 @@ T.test("buffs: the list rows hide while the unit frames are off", function()
     DaylightUI:Set("Buffs", "settings.hideList", "hidden")
     stub.RunTimers()
     T.isnil(group("priest").opts.candidateFilters.excludeSpellIDs)
+end)
+
+-- The order is the container's own sort, so it holds in a fight when the auras
+-- are secret: the setting only changes what the client is told.
+T.test("buffs: the order setting goes to every group of both bars, and the hover follows it", function()
+    local BL = login()
+    local c, d = DaylightUIBuffs, DaylightUIDebuffs
+    local NORMAL, REVERSE = AuraContainerSortDirection.Normal, AuraContainerSortDirection.Reverse
+    local EXP = AuraContainerSortMethod.ExpirationOnly
+    for key, g in pairs(c.__groups) do T.deq(g.sort, { EXP, NORMAL }, "soonest first by default: " .. key) end
+    for key, g in pairs(d.__groups) do T.deq(g.sort, { EXP, NORMAL }, "debuffs soonest first: " .. key) end
+
+    stub.SetAuras("player", "HELPFUL", {
+        { name = "Power Word: Fortitude", spellId = 1243, icon = 1, expirationTime = 2000, auraInstanceID = 1 },
+        { name = "Inner Fire", spellId = 588, icon = 2, expirationTime = 0, auraInstanceID = 2 },
+        { name = "Divine Spirit", spellId = 14752, icon = 3, expirationTime = 2100, auraInstanceID = 3 },
+    })
+    BL.Bar:InvalidateMembers()
+    local function names()
+        local out = {}
+        -- Whichever category they fall in, the three share one.
+        local lists = 0
+        for _, list in pairs(BL.Bar:AllMembers()) do
+            if #list > 0 then lists = lists + 1 end
+            for _, e in ipairs(list) do out[#out + 1] = e.name end
+        end
+        T.eq(lists, 1, "one category")
+        return out
+    end
+    T.deq(names(), { "Power Word: Fortitude", "Divine Spirit", "Inner Fire" })
+
+    -- Changed in a fight, it waits for the fight to end like every module setting.
+    stub.EnterCombat()
+    DaylightUI:Set("Buffs", "settings.sortOrder", "longest")
+    stub.RunTimers()
+    stub.LeaveCombat()
+    stub.RunTimers()
+    for key, g in pairs(c.__groups) do T.deq(g.sort, { EXP, REVERSE }, "longest first: " .. key) end
+    for _, g in pairs(d.__groups) do T.deq(g.sort, { EXP, NORMAL }, "the debuff bar keeps its own order") end
+    T.deq(names(), { "Inner Fire", "Divine Spirit", "Power Word: Fortitude" }, "the hover's copy matches the client's")
+
+    DaylightUI:Set("Buffs", "settings.debuff.sortOrder", "longest")
+    stub.RunTimers()
+    for key, g in pairs(d.__groups) do T.deq(g.sort, { EXP, REVERSE }, "debuffs longest first: " .. key) end
+
+    -- Only a change is sent: a regroup with the same order leaves the groups be.
+    local sent = c.__sortSets
+    BL.Bar:ApplyGroups()
+    T.eq(c.__sortSets, sent)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Out of combat every change to your auras read them all again, a refresh of
+-- one already up (its new duration, a stack) too.
+T.test("buffs: an aura only refreshed reads nothing now; one gained or lost reads them all", function()
+    local BL = login()
+    auras()
+    stub.RunTimers()
+    local reads, collect = 0, BL.Auras.Collect
+    BL.Auras.Collect = function(...) reads = reads + 1; return collect(...) end
+    BL.Bar.freshEntries = {}
+    stub.FireEvent("UNIT_AURA", "player", { updatedAuraInstanceIDs = { 4 } })
+    stub.RunTimers()
+    T.eq(reads, 0, "a refresh: no read")
+    T.isnil(BL.Bar.freshEntries, "the kept list is dropped, so the hover reads it fresh")
+    landed(5, 1243)
+    T.truthy(reads > 0, "a buff gained: read")
+    local was = reads
+    left(5)
+    T.truthy(reads > was, "and lost")
+    was = reads
+    stub.FireEvent("UNIT_AURA", "player", stub.Secret({ updatedAuraInstanceIDs = { 4 } }))
+    stub.RunTimers()
+    T.truthy(reads > was, "a payload that can't be read counts as a change")
+    BL.Auras.Collect = collect
 end)

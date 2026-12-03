@@ -39,7 +39,7 @@ end
 T.test("api windows: a vendor's tiles are made, found, told apart and styled", function()
     stub.Load({ before = NW.world({}) })
     local API = DaylightUI.API
-    T.eq(API.minor, 11)
+    T.eq(API.minor, 22)
     local log = recorder(API, { "FrameMade", "FrameUnitChanged", "FrameRemoved", "FrameStyled" })
     NW.Merchant()
     frame(30)
@@ -172,7 +172,7 @@ T.test("api windows: recipe lines are frames of their own, by recipe id", functi
     T.truthy(API.Attach(row), "a holder on a line")
     T.truthy(#only(log, "FrameStyled", "craftrow") >= 4)
     -- A search: the hidden lines let go.
-    stub.craft.List.Search("bolt")
+    stub.craft.List.Search("linen")
     frame(3)
     T.isnil(API.GetCraftRow(101), "hidden by the search")
     T.truthy(API.GetCraftRow(104))

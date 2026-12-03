@@ -278,3 +278,40 @@ T.test("ledger: an item name not cached at first is found once the client loads 
     T.eq(Ledger.ItemID("Heavy Leather"), 4234)
     T.truthy(painted > 0, "the page paints again")
 end)
+
+T.test("ledger speed: a name the client never finds is looked up a few times, not on every item load", function()
+    local Ledger = load({ money = 100 })
+    T.eq(Ledger.ItemID("Gone Item"), nil)
+    local asked, real = 0, C_Item.GetItemInfoInstant
+    C_Item.GetItemInfoInstant = function(name, ...)
+        if name == "Gone Item" then asked = asked + 1 end
+        return real(name, ...)
+    end
+    for i = 1, 10 do
+        stub.FireEvent("GET_ITEM_INFO_RECEIVED", 60000 + i, true)
+        stub.RunTimers()
+    end
+    C_Item.GetItemInfoInstant = real
+    T.truthy(asked <= Ledger.RETRIES, "asked " .. asked .. " times")
+end)
+
+T.test("ledger speed: once its tries are spent, a missing name is still found when its own item loads", function()
+    local Ledger = load({ money = 100 })
+    T.eq(Ledger.ItemID("Heavy Leather"), nil)
+    for i = 1, Ledger.RETRIES + 2 do
+        stub.FireEvent("GET_ITEM_INFO_RECEIVED", 60000 + i, true)
+        stub.RunTimers()
+    end
+    local realName = C_Item.GetItemNameByID
+    C_Item.GetItemNameByID = function(id, ...)
+        if id == 4234 then return "Heavy Leather" end
+        return realName and realName(id, ...)
+    end
+    local painted = 0
+    DaylightUI.On("MailLedger", function() painted = painted + 1 end)
+    stub.FireEvent("GET_ITEM_INFO_RECEIVED", 4234, true)
+    stub.RunTimers()
+    C_Item.GetItemNameByID = realName
+    T.eq(Ledger.ItemID("Heavy Leather"), 4234)
+    T.truthy(painted > 0, "the page paints again")
+end)

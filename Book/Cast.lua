@@ -11,17 +11,34 @@ ns.Cast = Cast
 
 Cast.NAME = "DaylightUIBookCast"
 
+-- The secure attribute prefix for one of the game's modified clicks (the window
+-- kit's, shared with the quest item buttons).
+function Cast.Prefix(action) return DUI.Win.ClickPrefix(action) end
+
+-- The game's book casts on you on the self-cast click, but its link and pick-up
+-- clicks come first, so a self-cast sharing their keys never casts.
+function Cast.SelfPrefix()
+    local prefix = Cast.Prefix("SELFCAST")
+    if not prefix or prefix == Cast.Prefix("CHATLINK") or prefix == Cast.Prefix("PICKUPACTION") then return nil end
+    return prefix
+end
+
 -- Player spells cast by id, so lower ranks work too. Pet spells go through
--- /cast, and right click toggles autocast.
+-- /cast, and right click toggles autocast. "type1" alone is an unmodified
+-- left click only, so a Shift-click links (Spells.Modified) without casting.
 function Cast.Attributes(cell)
     if cell.future or cell.passive then return nil end
+    local me = Cast.SelfPrefix()
     if cell.pet then
         local a = { type1 = "macro", macrotext1 = "/cast " .. cell.name }
         if cell.autocast then a.type2, a.macrotext2 = "macro", "/petautocasttoggle " .. cell.name end
+        if me then a[me .. "type1"], a[me .. "macrotext1"] = "macro", "/cast [@player] " .. cell.name end
         return a
     end
     if type(cell.spellID) ~= "number" then return nil end
-    return { type1 = "spell", spell = cell.spellID }
+    local a = { type1 = "spell", spell = cell.spellID }
+    if me then a[me .. "type1"], a[me .. "unit1"] = "spell", "player" end
+    return a
 end
 
 -- Called from the row's OnEnter. Does nothing in combat or for rows that

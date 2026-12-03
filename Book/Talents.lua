@@ -44,11 +44,16 @@ Talents.WAVE_H = 70      -- wave band height
 
 -- Ring colors. Partly learned rings use the accent.
 Talents.LOCKED = { 0.14, 0.13, 0.11 }
+DUI.Palette.Role("book.talent.locked", Talents.LOCKED)   -- a theme can replace it (Palette.lua)
 Talents.AVAIL = { 0.29, 0.28, 0.25 }
+DUI.Palette.Role("book.talent.available", Talents.AVAIL)   -- a theme can replace it (Palette.lua)
 Talents.AVAIL_LIGHT = 0.62  -- icon brightness for an available talent with no points
 Talents.FULL = { 0.95, 0.76, 0.31 }
+DUI.Palette.Role("book.talent.full", Talents.FULL)   -- a theme can replace it (Palette.lua)
 Talents.STAGED = { 0.39, 0.82, 0.48 }
+DUI.Palette.Role("book.talent.staged", Talents.STAGED)   -- a theme can replace it (Palette.lua)
 Talents.WAKE = { 1, 0.93, 0.8 }
+DUI.Palette.Role("book.talent.wake", Talents.WAKE)   -- a theme can replace it (Palette.lua)
 
 -- Per-tree text color: the label tint mixed 35% toward the class gradient
 -- (tree 1 one end, tree 2 the middle, tree 3 the other end), so the trees
@@ -91,8 +96,13 @@ local function tex(parent, layer, sub)
     return t
 end
 
-local function rgb(t, c, a) t:SetVertexColor(c[1], c[2], c[3], a or 1) end
-local function sound(name) if DUI.Sound then DUI.Sound.Play(name) end end
+local function rgb(t, c, a) DUI.Palette.Paint(t, "SetVertexColor", c, a or 1) end
+-- With the game's sounds picked, the class tree plays the game's talent sounds
+-- (ClassTalentButtonSpendMixin). Trees with rules of their own (Legacy) keep theirs.
+Talents.KITS = { spend = "UI_CLASS_TALENT_NODE_SPEND", refund = "UI_CLASS_TALENT_NODE_REFUND" }
+local function sound(name, box)
+    if DUI.Sound then DUI.Sound.Play(name, not (box and box.spend) and Talents.KITS[name] or nil) end
+end
 
 -- ---------------------------------------------------------------------
 -- Tiles
@@ -142,15 +152,54 @@ local function makeTile(parent)
         self.over = true
         Talents.PaintTile(self)
         Talents.Tip(self)
+        -- A learned talent lights its spell on the bars, as the game's tree does.
+        local node = self.node
+        if ns.Spells and node and (node.active or 0) > 0 and not (self.box and self.box.spend) then
+            ns.Spells.Mark(node.spellID)
+        end
     end)
     b:SetScript("OnLeave", function(self)
+        if ns.Spells then ns.Spells.Mark(nil) end
         self.over = nil
         if Talents.waiting == self then Talents.waiting = nil end
         Talents.PaintTile(self)
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end)
     b:SetScript("OnClick", function(self, button) Talents.Click(self, button) end)
+    b:RegisterForDrag("LeftButton")
+    b:SetScript("OnDragStart", function(self) Talents.Drag(self) end)
     return b
+end
+
+-- A talent's ability drags onto a bar, as the game's talent buttons allow
+-- (TalentButtonBaseMixin:OnDragStart). A passive has nothing to place, and the
+-- game refuses a pickup from addon code in a fight.
+function Talents.Drag(b)
+    local id = b.node and b.node.spellID
+    if type(id) ~= "number" or DUI.IsSecret(id) or InCombatLockdown() then return end
+    if type(C_Spell.IsSpellPassive) == "function" and C_Spell.IsSpellPassive(id) then return end
+    if type(C_Spell.PickupSpell) == "function" then C_Spell.PickupSpell(id) end
+end
+
+-- The spell that replaces this talent's right now, by name, or nil
+-- (TalentDisplayMixin:AddTooltipInfo).
+function Talents.ReplacedBy(node)
+    local id = node.spellID
+    if type(id) ~= "number" or DUI.IsSecret(id) or type(C_Spell.GetOverrideSpell) ~= "function" then return nil end
+    local over = C_Spell.GetOverrideSpell(id)
+    if type(over) ~= "number" or DUI.IsSecret(over) or over == id then return nil end
+    local name = C_Spell.GetSpellName(over)
+    if type(name) ~= "string" or DUI.IsSecret(name) or name == "" or name == node.name then return nil end
+    return name
+end
+
+-- A learned ability missing from every bar, on the tree in use with nothing
+-- waiting to be applied (ClassTalentButtonBaseMixin:UpdateActionBarStatus).
+function Talents.OffBars(node, box)
+    if (box and (box.readOnly or box.spend)) or not ns.Spells or (node.active or 0) < 1 then return false end
+    local Spend = ns.Spend
+    if Spend.Locked() or Spend.HasChanges() then return false end
+    return ns.Spells.OffBars(node.spellID)
 end
 
 -- "max" | "part" | "avail" | "locked"
@@ -277,9 +326,10 @@ function Talents.PaintTile(b)
     if b.over and state == "locked" then light = 0.52 end
     b.icon:SetVertexColor(light, light, light, 1)
     b.badge:SetShown(state ~= "locked")
-    b.rank:SetText(string.format("%d/%d", node.rank, node.max))
+    -- A rank spent or taken back rolls; a tile showing another talent writes at once.
+    DUI.Motion.Roll(b.rank, string.format("%d/%d", node.rank, node.max), nil, node.id)
     local c = Talents.Staged(node) and Talents.STAGED or state == "max" and Talents.FULL or state == "part" and { Style.Pop() } or state == "avail" and Style.INK.LABEL or Style.INK.OFF
-    b.rank:SetTextColor(c[1], c[2], c[3], 1)
+    DUI.Palette.Paint(b.rank, "SetTextColor", c, 1)
     b:SetAlpha(b.dim and Talents.DIM or 1)
 end
 
@@ -336,6 +386,8 @@ function Talents.Tip(b)
     Tips.Clear()
     Tips.Title(node.name)
     Tips.Text(rankLine(node), Style.INK.LABEL)
+    local by = Talents.ReplacedBy(node)
+    if by then Tips.Text(string.format(TALENT_BUTTON_TOOLTIP_REPLACED_BY_FORMAT or L["Replaced by %s"], by), Style.INK.LABEL) end
     if rankText(TD, Tips, node, node.rank) then
         Talents.waiting = b
         TD.LoadSpell(node)
@@ -352,6 +404,10 @@ function Talents.Tip(b)
         Tips.Gap()
         local token = (box and box.token) or classToken()
         for _, line in ipairs(missing) do Tips.Text(waitLine(line, token)) end
+    end
+    if Talents.OffBars(node, box) then
+        Tips.Gap()
+        ns.Spells.BarLine(Tips, node.spellID)
     end
     -- Read-only trees (inspect) get no click hints.
     if not (box and box.readOnly) then
@@ -382,8 +438,7 @@ function Talents.Click(b, button)
     if not node then return end
     if type(IsModifiedClick) == "function" and IsModifiedClick("CHATLINK") and node.spellID then
         local link = type(C_Spell) == "table" and C_Spell.GetSpellLink and C_Spell.GetSpellLink(node.spellID)
-        local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
-        if link and insert then insert(link) end
+        if link then DUI.InsertLink(link) end
         return
     end
     local box = b.box
@@ -391,14 +446,14 @@ function Talents.Click(b, button)
     local Spend = (box and box.spend) or ns.Spend
     local soon = (box and box.changed) or Talents.Soon
     if button == "RightButton" then
-        if Spend.Refund(node) then sound("refund") ; soon()
+        if Spend.Refund(node) then sound("refund", box) ; soon()
         elseif node.rank > 0 then Talents.Shake(b) end
         return
     end
     local took = Spend.Buy(node, (box and box.data) or Talents.data, b)
     if took == "asked" then return end   -- choice node opened its menu (Legacy trees)
     if took then
-        sound("spend")
+        sound("spend", box)
         soon()
     else
         Talents.Shake(b)
@@ -585,7 +640,7 @@ function Talents.FillTree(box, t, pitch, size, data, px)
     if t.icon then box.icon:SetTexture(t.icon) end
     box.icon:SetShown(t.icon ~= nil)
     box.name:SetText(t.name)
-    box.pts:SetText(tostring(t.spent))
+    DUI.Motion.Roll(box.pts, tostring(t.spent), nil, t.id or t.name)
     Style.InkText(box.pts, t.spent > 0 and "VALUE" or "OFF")
     box.name:SetTextColor(Talents.TreeColor(box.index or 1, box.token or classToken()))
     local ar, ag, ab = Style.Accent()
@@ -784,7 +839,9 @@ function Talents.Buttons(page)
     local bar = page.actions
     local shown = Talents.group or TD.ActiveGroup()
     if shown ~= TD.ActiveGroup() then
-        local busy = Spend.activating == shown or InCombatLockdown()
+        -- Like the game's button, never off while the switch casts: moving cuts
+        -- the cast short with no event, and the next click has to go through.
+        local busy = InCombatLockdown()
         bar:Set({ { text = TALENT_SPEC_ACTIVATE or L["Activate"], primary = true, off = busy,
             onClick = function() if Spend.Activate(shown) then Talents.Buttons(page) end end } })
         bar.why = busy and InCombatLockdown() and (ERR_NOT_IN_COMBAT or L["Not in combat."]) or nil

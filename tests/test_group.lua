@@ -66,6 +66,67 @@ T.test("Group.PerLine, Group.Direction and Group.Footprint read the settings", f
     T.eq(w, 2 * 60 + 6); T.eq(h, 5 * 50 + 4 * 4)
 end)
 
+-- Raid tiles shaped like a slanted box: both ends angled the same way (/ and /).
+local function slantedBox(DUI, extra)
+    local raid = { slant = true, slantUnder = false, slantOuter = true, slantUnderOuter = true,
+                   width = 79, height = 37, spacing = 10, groupSpacing = 0 }
+    for k, v in pairs(extra or {}) do raid[k] = v end
+    for k, v in pairs(raid) do DUI:Set("UnitFrames", "raid." .. k, v) end
+    stub.RunTimers()
+    DUI.SetTestMode(true)
+    stub.RunTimers()
+end
+
+T.test("slanted-box raid tiles side by side: a spacing of 0 lets the angled edges meet", function()
+    local DUI, ns = login()
+    slantedBox(DUI)
+    local g, cfg = ns.Raid.group, DUI:Get("UnitFrames", "raid")
+    local b1, b6 = ns.Raid.preview[1], ns.Raid.preview[6]
+    local cut = b1.cut
+    T.truthy(cut > 0, "the tile is angled")
+    local w = g.holder.tileW
+    -- Columns: a group per column, so the line spacing sits between the angled edges.
+    T.eq(g.header:GetAttribute("columnSpacing"), -cut, "the game's header steps the next group back by the cut")
+    for i, gh in ipairs(g.headers) do
+        local _, _, _, x = gh:GetPoint(1)
+        T.near(x, (i - 1) * (w - cut), 0.01, "group header " .. i .. " sits a cut closer each line")
+    end
+    local _, _, _, x1 = b1:GetPoint(1)
+    local _, _, _, x6 = b6:GetPoint(1)
+    T.near(x6 - x1, w - cut, 0.01, "test mode's second group nests into the first")
+    local fw = ns.Group.Footprint(cfg, 10, false, w, g.holder.tileH, cut)
+    T.near(fw, 2 * w - cut, 0.01, "the holder is as wide as what's drawn")
+    T.near(g.holder:GetWidth(), ns.Group.Footprint(cfg, ns.Raid.PreviewCount(cfg), false, w, g.holder.tileH, cut), 0.01)
+    -- Rows: the frame spacing sits between the angled edges instead.
+    DUI:Set("UnitFrames", "raid.direction", "rows")
+    stub.RunTimers()
+    T.eq(g.header:GetAttribute("xOffset"), 10 - cut, "frames in a row step back by the cut")
+    T.eq(g.header:GetAttribute("columnSpacing"), 0, "rows stack straight edges: no change")
+    local _, _, _, a = ns.Raid.preview[1]:GetPoint(1)
+    local _, _, _, b = ns.Raid.preview[2]:GetPoint(1)
+    T.near(b - a, w + 10 - cut, 0.01)
+end)
+
+T.test("nested tiles split the click at the angled edge, not by who sits on top", function()
+    local DUI, ns = login()
+    slantedBox(DUI)
+    local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton1", ns.Raid.header)
+    b:SetAttribute("unit", "raid2")
+    stub.units.raid2 = { name = "Lift", isPlayer = true, class = "PRIEST", health = 5, maxHealth = 10 }
+    ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+    DUI:Set("UnitFrames", "raid.groupSpacing", 1)
+    stub.RunTimers()
+    local l, r = b.__hitRect[1], b.__hitRect[2]
+    T.near(l, b.cut / 2, 0.01, "half the cut off the left")
+    T.near(r, b.cut / 2, 0.01, "and off the right, so neighbours never overlap")
+    -- Ends that don't lean the same way (/ and \) meet at a corner already.
+    DUI:Set("UnitFrames", "raid.slantUnderOuter", false)
+    stub.RunTimers()
+    T.eq(ns.Raid.header:GetAttribute("columnSpacing"), 1, "a trapezoid keeps the plain spacing")
+    l, r = b.__hitRect[1], b.__hitRect[2]
+    T.eq(l, 0); T.eq(r, 0)
+end)
+
 T.test("an angled tile: the dispel highlight stops at the cut", function()
     local DUI, ns = login()
     DUI:Set("UnitFrames", "raid.slant", true)
@@ -394,7 +455,7 @@ T.test("upgrade 5: healer frames become the party's and the raid's settings, in 
     local w, h = 5 * 80 + 4 * 4, 56
     T.near(pos["unitframes.party"][1], 0, 1e-6)
     T.near(pos["unitframes.party"][2], -UIParent:GetHeight() / 2 + 140 + h / 2, 1e-6, "the old default spot")
-    T.eq(p.general.lastNames.party, false)
+    T.eq(p.general.lastNames.party, "first")
     for _, k in ipairs({ "healerFrames", "healer", "healerText", "healerParty", "healerPartyText" }) do
         T.isnil(uf[k], k .. " gone")
     end
@@ -437,7 +498,7 @@ T.test("upgrade 5: a sparse profile (healer frames on, nothing else saved) doesn
         ns.UpgradeGroupFrames(q)
         T.deq(q, before, "shape " .. i .. ": a second run changes nothing")
     end
-    T.eq(shapes[6].general.lastNames.raid, false, "the raid tiles' names switch carried over")
+    T.eq(shapes[6].general.lastNames.raid, "first", "the raid tiles' names switch carried over")
     T.isnil(shapes[6].general.lastNames.healer)
 end)
 
@@ -609,6 +670,25 @@ T.test("test mode samples are built the first time test mode shows them", functi
     T.eq(ns.Party.preview[1], first, "built once, then reused")
 end)
 
+T.test("a group previews when revealed, or in test mode with its part ticked or a sweep running", function()
+    local DUI, ns = login()
+    local group = ns.Party.group
+    -- { revealed, test mode, part ticked, sweeping, previews }
+    local cases = {
+        { false, false, true, false, false }, { false, false, false, false, false }, { false, false, true, true, false },
+        { false, true, true, false, true }, { false, true, false, false, false }, { false, true, false, true, true },
+        { true, false, true, false, true }, { true, false, false, false, true }, { true, true, false, false, true },
+    }
+    for _, case in ipairs(cases) do
+        group.revealed, DUI.testMode, group.sweep = case[1] or nil, case[2], case[4] and {} or nil
+        DUI.SetTestPartShown("party", case[3])
+        T.eq(group:Previewing(), case[5], string.format("revealed %s, test mode %s, part ticked %s, sweeping %s",
+            tostring(case[1]), tostring(case[2]), tostring(case[3]), tostring(case[4])))
+    end
+    group.revealed, DUI.testMode, group.sweep = nil, false, nil
+    DUI.SetTestPartShown("party", true)
+end)
+
 -- ---------------------------------------------------------------------
 -- The game's group header (SecureGroupHeaders.lua, copied where it matters)
 -- with the client's bug: a button it makes during a fight never gets its
@@ -628,6 +708,18 @@ local function headerUnits(h)
         units[1] = "player"   -- solo shows the player whatever showPlayer says
     end
     return units
+end
+
+-- The game's getRelativePointAnchor: the opposite point and its axes.
+local ANCHORS = {
+    TOP = { "BOTTOM", 0, -1 }, BOTTOM = { "TOP", 0, 1 }, LEFT = { "RIGHT", 1, 0 }, RIGHT = { "LEFT", -1, 0 },
+    TOPLEFT = { "BOTTOMRIGHT", 1, -1 }, TOPRIGHT = { "BOTTOMLEFT", -1, -1 },
+    BOTTOMLEFT = { "TOPRIGHT", 1, 1 }, BOTTOMRIGHT = { "TOPLEFT", -1, 1 },
+}
+local function anchorOf(point)
+    local a = ANCHORS[string.upper(point)]
+    if not a then return "CENTER", 0, 0 end
+    return a[1], a[2], a[3]
 end
 
 local function headerUpdate(h)
@@ -660,18 +752,42 @@ local function headerUpdate(h)
         end
     end
     stub.inSecure = stub.inSecure + 1
-    local num = 0
+    -- Anchoring as the game's configureChildren does it: a shown button only
+    -- gets SetPoint, never ClearAllPoints, so a point it had in an earlier
+    -- layout stays unless the new one has the same name. Hidden ones are cleared.
+    local point = h:GetAttribute("point") or "TOP"
+    local relPoint, xm, ym = anchorOf(point)
+    local xOff, yOff = h:GetAttribute("xOffset") or 0, h:GetAttribute("yOffset") or 0
+    local colPoint, colRel, cxm, cym
+    if columns > 1 then
+        colPoint = h:GetAttribute("columnAnchorPoint")
+        colRel, cxm, cym = anchorOf(colPoint)
+    end
+    local spacing = h:GetAttribute("columnSpacing") or 0
+    local num, inColumn, prev = 0, 0, h
     for i = first, finish do
         num = num + 1
+        inColumn = inColumn + 1
+        if inColumn > perColumn then inColumn = 1 end
         local b = h:GetAttribute("child" .. num)
+        if num == 1 then
+            b:SetPoint(point, prev, point, 0, 0)
+            if colPoint then b:SetPoint(colPoint, prev, colPoint, 0, 0) end
+        elseif inColumn == 1 then
+            b:SetPoint(colPoint, h:GetAttribute("child" .. (num - perColumn)), colRel, cxm * spacing, cym * spacing)
+        else
+            b:SetPoint(point, prev, relPoint, math.abs(xm) * xOff, math.abs(ym) * yOff)
+        end
         b:SetAttribute("unit", units[i])
         b:Show()
+        prev = b
     end
     while true do
         num = num + 1
         local b = h:GetAttribute("child" .. num)
         if not b then break end
         b:Hide()
+        b:ClearAllPoints()
         b:SetAttribute("unit", nil)
     end
     stub.inSecure = stub.inSecure - 1
@@ -716,6 +832,8 @@ T.test("you join a party in a fight: the new member's frame shows, dressed and s
     T.near(b:GetWidth(), DUI:Get("UnitFrames", "party.width"), 1, "with its size")
     T.eq(b.nameText.__text, "Kaladin")
     T.eq(b.auraSet.debuffs.__unit, "party1", "its auras are the member's")
+    T.truthy(b.socketOn, "the socket is laid out in a fight: nothing in it is protected")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("a party turns into a raid in a fight: the raid tiles take over from the party frames", function()
@@ -861,4 +979,50 @@ T.test("Show when alone: out of a group the party frames show you, and step asid
     stub.FireEvent("GROUP_ROSTER_UPDATE")
     stub.RunTimers()
     T.falsy(ns.Party.header:IsShown(), "switched off: hidden alone again")
+end)
+
+-- The game's header never clears a shown button's points before placing it
+-- again, so a button keeps an anchor from the last layout unless the new one
+-- has the same name. A raid that grows into a size with its own layout then
+-- showed tiles pulled two ways (holes, columns of six or seven) until a reload.
+local function strayPoints(h)
+    T.truthy(h:IsVisible(), "the raid shows")
+    T.truthy(h:GetAttribute("child40"):IsShown(), "all forty")
+    local bad = {}
+    for i = 2, 40 do
+        local b = h:GetAttribute("child" .. i)
+        if b and b:IsShown() and b:GetNumPoints() ~= 1 then bad[#bad + 1] = i end
+    end
+    return bad
+end
+
+T.test("a raid that grows into Raid 40's own layout lays every tile out fresh", function()
+    local DUI, ns = stub.Load({ module = true, before = realHeaders })
+    ns.Raid.SetFollow(40, false)
+    DUI:Set("UnitFrames", "raid40.direction", "rows")
+    DUI:Set("UnitFrames", "raid40.perLine", 8)
+    for i = 1, 40 do stub.units["raid" .. i] = { name = "Member" .. i, isPlayer = true, class = "MAGE", health = 5, maxHealth = 10 } end
+    stub.RunTimers()
+    join(true, 5)
+    stub.RunTimers()
+    join(true, 40)
+    stub.RunTimers()
+    local h = ns.Raid.header
+    T.eq(h:GetAttribute("point"), "LEFT", "Raid 40's rows")
+    local bad = strayPoints(h)
+    T.eq(#bad, 0, "tiles still holding an anchor from Raid 10's layout: " .. table.concat(bad, ","))
+end)
+
+T.test("a layout changed with the raid on screen leaves no old anchors behind", function()
+    local DUI, ns = stub.Load({ module = true, before = realHeaders })
+    for i = 1, 40 do stub.units["raid" .. i] = { name = "Member" .. i, isPlayer = true, class = "MAGE", health = 5, maxHealth = 10 } end
+    stub.RunTimers()
+    join(true, 40)
+    stub.RunTimers()
+    DUI:Set("UnitFrames", "raid.direction", "rows")
+    stub.RunTimers()
+    T.eq(#strayPoints(ns.Raid.header), 0)
+    DUI:Set("UnitFrames", "raid.perLine", 8)
+    stub.RunTimers()
+    T.eq(#strayPoints(ns.Raid.header), 0)
 end)

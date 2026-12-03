@@ -9,10 +9,12 @@
 --   gradient       by health: green full, yellow at half, red low. The client
 --                  reads the color off a curve, so secret health still works.
 --   custom         a single custom color
+--   customGradient two to five colors picked for it (Gradients.PaintStops)
 --   dark           a near-black fill with the missing part in the unit's color
 --   daylight, accent  your own frame only: the Daylight gradient, or your
 --                  accent from General (gradient accents included)
--- Power: by power type, its gradient, or one color. Names: white or the unit's color.
+-- Power: by power type, its gradient, one color or a custom gradient. Names:
+-- white or the unit's color.
 -- The text formats and the health gradient come from the core (Health.lua).
 
 local _, ns = ...
@@ -23,11 +25,10 @@ local UF = ns.UF
 local isSecret = DUI.IsSecret
 
 UF.DARK_FILL = { 0.14, 0.14, 0.14 }
+DUI.Palette.Role("unit.darkFill", UF.DARK_FILL)   -- Dark health mode: a theme can replace it (Palette.lua)
 UF.HEALTH_FORMATS, UF.HEALTH_FORMAT_ORDER = Health.FORMATS, Health.FORMAT_ORDER
-UF.POWER_FORMATS = { value = "Power (2.3K)", percent = "Percent (80)", valuemax = "Power / max (2.3K / 2.9K)",
-                     both = "Power and percent (2.3K | 80%)", full = "Power (2,300)",
-                     fullboth = "Full power and percent (2,300 | 80%)", percentboth = "Percent and power (80% | 2.3K)" }
-UF.POWER_FORMAT_ORDER = { "value", "full", "percent", "valuemax", "both", "fullboth", "percentboth" }
+UF.POWER_FORMATS = Health.POWER_FORMATS
+UF.POWER_FORMAT_ORDER = Health.POWER_FORMAT_ORDER
 UF.POWER_TEXT_POS = { inner = "Inner end", center = "Center", outer = "Outer end" }
 UF.POWER_TEXT_POS_ORDER = { "inner", "center", "outer" }
 UF.GradientAt = Health.GradientAt
@@ -107,6 +108,12 @@ local function customHealth(f)
     return UF.colors.healthColor
 end
 
+-- The custom gradient the active mode uses: the frame's own, or the Colors page's.
+function UF.HealthStops(f)
+    if f.healthMode == "customGradient" and type(f.healthStops) == "table" then return f.healthStops end
+    return UF.colors and UF.colors.healthGradient
+end
+
 -- A piece of f claimed by a plugin (DaylightUI.API's Paint: "healthFill",
 -- "powerFill", "name"...) is left to the plugin and never colored here.
 -- Reads from an empty table while no plugin claims anything.
@@ -133,7 +140,7 @@ function UF.SetBackColor(bar, r, g, b)
     local mode = own and own.mode or (c and c.backMode)
     local color = own and own.color or (c and c.backColor)
     if mode == "custom" and type(color) == "table" then
-        back:SetVertexColor(color[1], color[2], color[3], a)
+        DUI.Palette.Paint(back, "SetVertexColor", color, a)
     else
         local k = own and own.bright or (c and c.backBrightness) or Style.BAR_BACK_DIM
         back:SetVertexColor(r * k, g * k, b * k, a)
@@ -197,6 +204,7 @@ function UF.PaintHealth(f, r, g, b, pct)
     -- stays in the unit's color unless the plugin holds that too.
     if UF.Owned(f, "healthFill") then
         Style.SetBarGradient(f.health, false)
+        Style.ClearBarStops(f.health)
         f.health:SetStatusBarColor(1, 1, 1, 1)
         if not UF.Owned(f, "healthBack") then UF.SetBackColor(f.health, r, g, b) end
         return false
@@ -230,6 +238,10 @@ function UF.PaintHealth(f, r, g, b, pct)
         DUI.Gradients.Paint(f.health, gradientKey(f), UF.SetBarColor, UF.MirrorGradient(f))
         return false
     end
+    if mode == "customGradient" and not f.state and DUI.Gradients then
+        DUI.Gradients.PaintStops(f.health, UF.HealthStops(f), UF.SetBarColor, UF.MirrorGradient(f))
+        return false
+    end
     if f.state or mode == "class" then
         UF.SetBarColor(f.health, r, g, b)
         return true
@@ -259,22 +271,146 @@ function UF.PaintHealth(f, r, g, b, pct)
     return false
 end
 
+-- Rage by stance (colors.rageStance): a warrior's own rage takes a color per
+-- stance. The game numbers stances by their place on the stance bar, 1 Battle,
+-- 2 Defensive, 3 Berserker. A druid's Bear Form is form 1 on rage too, so only
+-- a warrior counts, and only your own rage: the game doesn't say another
+-- warrior's stance.
+UF.STANCE_KEYS = { "rageBattle", "rageDefensive", "rageBerserker" }
+
+-- Your class can read secret under the client's restrictions, so the last
+-- plain answer is kept.
+local playerClass
+local function isWarrior()
+    local _, class = UnitClass("player")
+    if type(class) == "string" and not isSecret(class) then playerClass = class end
+    return playerClass == "WARRIOR"
+end
+
+-- Your stance's place on the stance bar, or nil when it can't be read.
+function UF.Stance()
+    if type(GetShapeshiftForm) ~= "function" then return nil end
+    local n = GetShapeshiftForm()
+    if isSecret(n) or type(n) ~= "number" then return nil end
+    return n
+end
+
+-- The { r, g, b } your rage paints in, or nil to paint it like any power.
+function UF.StanceColor(token, unit)
+    local c = UF.colors
+    if not (c and c.rageStance == true) or unit ~= "player" then return nil end
+    if isSecret(token) or token ~= "RAGE" or not isWarrior() then return nil end
+    local n = UF.Stance()
+    local rgb = n and UF.STANCE_KEYS[n] and c[UF.STANCE_KEYS[n]]
+    return type(rgb) == "table" and rgb or nil
+end
+
+-- The stance change: the new color is painted at once, then the old one is
+-- wiped off from left to right under a bright band in the new color, so a
+-- glance catches the switch. A horizontal gradient keeps the old pair while
+-- it wipes; a vertical one fades the old color's middle out.
+local function stanceLayers(bar)
+    if bar.stanceOld then return bar.stanceOld, bar.stanceBand end
+    local old = bar:CreateTexture(nil, "ARTWORK", nil, 1)
+    Style.FollowFill(bar, old)
+    old:Hide()
+    local band = bar:CreateTexture(nil, "OVERLAY", nil, 6)
+    band:SetTexture(DUI.MEDIA .. "glow.png")
+    band:SetBlendMode("ADD")
+    band:Hide()
+    bar.stanceOld, bar.stanceBand = old, band
+    return old, band
+end
+
+UF.STANCE_EDGE = 0.35   -- how soft the wipe's edge is, as a share of the bar
+local function sweepStance(bar, was, now)
+    local fill = bar:GetStatusBarTexture()
+    if not DUI.Motion.On() or not bar:IsVisible() or type(fill) ~= "table" then return end
+    local old, band = stanceLayers(bar)
+    local a, b = was[1], was[2]
+    old:SetTexture(fill:GetTexture())
+    old:SetVertexColor(1, 1, 1, 1)
+    old:Show()
+    local flat = DUI.Gradients.Orientation() ~= "HORIZONTAL"
+    local w = UF.STANCE_EDGE
+    DUI.Motion.Tween(old, 0, 1, DUI.Motion.SLOW, function(p)
+        -- The wipe's edge runs from just before the start to just past the end.
+        local e = p * (1 + 2 * w) - w
+        local l = math.min(1, math.max(0, (0 - e) / w + 0.5))
+        local r = math.min(1, math.max(0, (1 - e) / w + 0.5))
+        if flat then
+            old:SetVertexColor((a[1] + b[1]) / 2, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2, (l + r) / 2)
+        else
+            Style.Gradient(old, "HORIZONTAL", a[1], a[2], a[3], l, b[1], b[2], b[3], r)
+        end
+    end, function() old:Hide() end)
+    -- Across the whole bar: the fill's own size is secret while the bar holds
+    -- a secret value, the bar's never is.
+    local h = bar:GetHeight()
+    band:SetHeight(isSecret(h) and 1 or math.max(1, h or 1))
+    DUI.Motion.Sweep(band, bar, { width = 28, dur = DUI.Motion.SLOW, color = now[2], alpha = 0.9 })
+end
+
+local function paintStance(bar, rgb, mode)
+    Style.ClearBarStops(bar)
+    local a, b
+    if mode == "gradient" or mode == "customGradient" then
+        local lo, hi = DUI.Gradients.PairFrom(rgb)
+        UF.SetBarColor(bar, DUI.Gradients.MidOf(lo, hi))
+        bar:SetStatusBarColor(1, 1, 1, 1)
+        DUI.Gradients.PaintPair(bar:GetStatusBarTexture(), lo, hi)
+        a, b = DUI.Gradients.PaintRGBOf(lo, hi)
+    else
+        local r, g, bl = Style.Soften(rgb[1], rgb[2], rgb[3])
+        UF.SetBarColor(bar, r, g, bl)
+        a = { r, g, bl }
+        b = a
+    end
+    -- Whichever paint first sees the new stance runs the sweep: a rage change
+    -- can arrive before the stance event.
+    local n, was = UF.Stance(), bar.stanceEnds
+    if was and bar.stanceN ~= n then sweepStance(bar, was, { a, b }) end
+    bar.stanceN, bar.stanceEnds = n, { a, b }
+end
+
+-- Repaints your own rage bars when the stance changes (the player frame,
+-- the free power bar is the same bar, and the personal display).
+function UF.StanceChanged()
+    local c = UF.colors
+    if not (c and c.rageStance == true) or not isWarrior() then return end
+    local _, token = UnitPowerType("player")
+    local f = ns.frames and ns.frames.player
+    if type(f) == "table" and f.power and not f.test and f.power:IsShown() then
+        UF.PaintPower(f.power, token, "player", f)
+    end
+    if ns.Personal and ns.Personal.UpdatePower then ns.Personal.UpdatePower() end
+end
+DUI.RegisterEvent("UPDATE_SHAPESHIFT_FORM", function() UF.StanceChanged() end)
+
 -- unit: the bar's unit, so the target's gradient mirrors like its health.
 -- f (optional): its frame, whose own power color wins.
 function UF.PaintPower(bar, token, unit, f)
     if f and bar == f.power and UF.Owned(f, "powerFill") then
+        Style.ClearBarStops(bar)
         bar:SetStatusBarColor(1, 1, 1, 1)
         if not UF.Owned(f, "powerBack") then UF.SetBackColor(bar, Style.PowerColor(token)) end
         return
     end
     local mode, custom = UF.colors and UF.colors.power, UF.colors and UF.colors.powerColor
+    local stops = UF.colors and UF.colors.powerGradient
     if f and f.powerMode and f.powerMode ~= "global" then
         mode = f.powerMode
         if mode == "custom" and type(f.powerCustom) == "table" then custom = f.powerCustom end
+        if mode == "customGradient" and type(f.powerStops) == "table" then stops = f.powerStops end
     end
+    local stance = UF.StanceColor(token, unit)
+    if stance then return paintStance(bar, stance, mode) end
+    bar.stanceN, bar.stanceEnds = nil, nil
+    local mirror = (unit == "target" or unit == "targettarget") and not (UF.colors and UF.colors.mirrorGradient == false)
     if mode == "gradient" and DUI.Gradients then
-        local mirror = (unit == "target" or unit == "targettarget") and not (UF.colors and UF.colors.mirrorGradient == false)
         DUI.Gradients.Paint(bar, DUI.Gradients.PowerKey(token), UF.SetBarColor, mirror)
+    elseif mode == "customGradient" and DUI.Gradients then
+        DUI.Gradients.PaintStops(bar, stops, UF.SetBarColor, mirror)
     elseif mode == "custom" and type(custom) == "table" then
         local c = custom
         UF.SetBarColor(bar, Style.Soften(c[1], c[2], c[3]))
@@ -340,7 +476,7 @@ function UF.PaintName(f, r, g, b)
         mode = "class"
     end
     if mode == "white" then
-        f.nameText:SetTextColor(UF.NAME_COLOR[1], UF.NAME_COLOR[2], UF.NAME_COLOR[3])
+        DUI.Palette.Paint(f.nameText, "SetTextColor", UF.NAME_COLOR, 1)
     elseif hidden then
         f.nameText:SetTextColor(hr, hg, hb)
     elseif f.nameKey then
@@ -372,44 +508,27 @@ function UF.PaintPercent(f, r, g, b)
         f.percentText:SetTextColor(textColor(mode, f.percentCustom, r, g, b))
     else
         local c = f.bigNumber and UF.BIG_NUMBER_COLOR or UF.WHITE
-        f.percentText:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(f.percentText, "SetTextColor", c, 1)
     end
 end
 
 -- hideFull: the text's alpha from the core's full curve (0 at full), which
--- works with secret power.
+-- works with secret power. A cast bar lying over the power bar keeps the text
+-- hidden (fs.underCast, set by CastBar.lua): every power change would bring it
+-- back over the spell name.
 local function powerAtFull(fs, u, hideFull)
+    if fs.underCast then return end
     local curve = hideFull and UnitPowerPercent and Health.FullCurve()
     if curve then
-        local ok, a = pcall(UnitPowerPercent, u, nil, false, curve)
-        if ok then
-            pcall(fs.SetAlpha, fs, a)
-            return
-        end
+        fs:SetAlpha(UnitPowerPercent(u, nil, false, curve))
+        return
     end
     fs:SetAlpha(1)
 end
 
--- UF.WritePower as a format and its values (fmt, a, b), for a text built from
--- several parts (Texts.lua). nil where the client can't give a percent.
--- sign: a % after the Percent format.
-function UF.PowerFormat(format, u, sign)
-    local hasPct = UnitPowerPercent and CurveConstants
-    if format == "percent" and hasPct then
-        return sign and "%.0f%%" or "%.0f", UnitPowerPercent(u, nil, false, CurveConstants.ScaleTo100)
-    elseif format == "full" then
-        return "%s", Health.Whole(UnitPower(u))
-    elseif format == "valuemax" then
-        return "%s / %s", Health.Number(UnitPower(u)), Health.Number(UnitPowerMax(u))
-    elseif format == "both" and hasPct then
-        return "%s | %.0f%%", Health.Number(UnitPower(u)), UnitPowerPercent(u, nil, false, CurveConstants.ScaleTo100)
-    elseif format == "fullboth" and hasPct then
-        return "%s | %.0f%%", Health.Whole(UnitPower(u)), UnitPowerPercent(u, nil, false, CurveConstants.ScaleTo100)
-    elseif format == "percentboth" and hasPct then
-        return "%.0f%% | %s", UnitPowerPercent(u, nil, false, CurveConstants.ScaleTo100), Health.Number(UnitPower(u))
-    end
-    return "%s", Health.Number(UnitPower(u))
-end
+-- UF.WritePower as a format and its values, for a text built from several
+-- parts (Texts.lua).
+UF.PowerFormat = Health.PowerFormat
 
 -- UF.WritePower for test mode samples. pct is the sample's power percent.
 -- value counts only for mana; rage, energy and focus run 0 to 100.
@@ -417,8 +536,11 @@ function UF.WriteSamplePower(fs, format, pct, value, sign, hideFull, token)
     pct = pct or 0
     if token and token ~= "MANA" then value = nil end
     fs:SetFormattedText(Health.FormatSample(format or "value", pct, value, sign))
-    fs:SetAlpha((hideFull and pct >= 100) and 0 or 1)
+    if not fs.underCast then fs:SetAlpha((hideFull and pct >= 100) and 0 or 1) end
 end
+
+-- The power text's own alpha again, once a cast bar stops covering it.
+UF.PowerTextAlpha = powerAtFull
 
 function UF.WritePower(fs, format, u, hideFull, sign)
     powerAtFull(fs, u, hideFull)

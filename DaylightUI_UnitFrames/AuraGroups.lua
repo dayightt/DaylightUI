@@ -174,8 +174,8 @@ function AuraGroups.SetUnit(set, unit)
     if not set or type(unit) ~= "string" then return end
     set.unit = unit
     for _, c in AuraGroups.Containers(set) do
-        pcall(c.SetUnit, c, unit)
-        pcall(c.UpdateAllAuras, c)
+        DUI.SafeCall(c.SetUnit, c, unit)
+        DUI.SafeCall(c.UpdateAllAuras, c)
     end
     ns.Indicators.SetUnit(set, unit)
 end
@@ -235,7 +235,7 @@ local function extraContainer(set, frame, key, def)
         if c then
             c:SetFrameLevel(frame:GetFrameLevel() + 8)
             local unit = type(frame.unitToken) == "string" and frame.unitToken or set.unit
-            if type(unit) == "string" then pcall(c.SetUnit, c, unit) end
+            if type(unit) == "string" then DUI.SafeCall(c.SetUnit, c, unit) end
         end
     end
     slot[def.key] = c
@@ -320,7 +320,8 @@ end
 
 -- One container placed from its group's settings g. on is the filter shown,
 -- or nil for none (counts of 0).
-local function placeOne(c, def, g, on, frame, box)
+-- border: the frame's iconBorder settings.
+local function placeOne(c, def, g, on, frame, box, border)
     local gap = tonumber(g.spacing) or 2
     local s = ns.Auras.SetOwnSize(c, tonumber(g.size) or 14, gap)
     local max = on and math.max(0, math.floor(tonumber(g.max) or 0)) or 0
@@ -344,6 +345,7 @@ local function placeOne(c, def, g, on, frame, box)
     ns.Auras.SetShortTimers(c, g.shortTimers == true)
     ns.Auras.SetSwipe(c, g.swipe == true)
     ns.Auras.SetTips(c, g.tooltips == true)
+    ns.Auras.SetBorder(c, border)
     ns.AuraLists.Use(c, ns.AuraLists.FromGroup(g))
     if real and on then ns.Auras.AddGroup(c, on) end
     if def.kind == "tilebuff" then
@@ -351,7 +353,7 @@ local function placeOne(c, def, g, on, frame, box)
     elseif real then
         for _, kg in ipairs(ns.Auras.KINDS[def.kind].groups) do
             if c.dluiGroups[kg.key] then
-                pcall(c.SetAuraGroupMaxFrameCount, c, kg.key, kg.key == on and max or 0)
+                DUI.SafeCall(c.SetAuraGroupMaxFrameCount, c, kg.key, kg.key == on and max or 0)
             end
         end
     end
@@ -359,20 +361,20 @@ local function placeOne(c, def, g, on, frame, box)
     c:ClearAllPoints()
     c:SetPoint(L.point, frame, L.relPoint, L.x, L.y)
     c:SetSize(math.max(1, L.line), s[2])
-    if real then pcall(c.UpdateAllAuras, c) end
+    if real then DUI.SafeCall(c.UpdateAllAuras, c) end
     placed[c] = { L = L, on = on, max = max, per = per, s = s, gap = gap, timers = g.timers == true,
                   shortTimers = g.shortTimers == true, swipe = g.swipe == true, counts = g.counts ~= false, def = def }
 end
 
 -- The parent is protected (a group button), so out of combat only. Extra group
 -- containers are created here too.
-function AuraGroups.Place(set, frame, all, box)
+function AuraGroups.Place(set, frame, all, box, border)
     if not set then return end
     for _, def in ipairs(AuraGroups.DEFS) do
         local c = set[def.key]
         if c then
             local g = type(all) == "table" and type(all[def.key]) == "table" and all[def.key] or {}
-            placeOne(c, def, g, AuraGroups.ActiveKey(def, all, set.plain), frame, box)
+            placeOne(c, def, g, AuraGroups.ActiveKey(def, all, set.plain), frame, box, border)
         end
     end
     for _, key in ipairs(ns.AURA_SLOTS) do
@@ -382,7 +384,7 @@ function AuraGroups.Place(set, frame, all, box)
         local slot = set.extra and set.extra[key]
         for _, def in ipairs(AuraGroups.DEFS) do
             local c = slot and slot[def.key]
-            if c then placeOne(c, def, g or {}, def == active and which or nil, frame, box) end
+            if c then placeOne(c, def, g or {}, def == active and which or nil, frame, box, border) end
         end
     end
 end
@@ -390,9 +392,9 @@ end
 -- A stand-in set (PlainSet) placed like a real one and filled with sample
 -- icons: each shown group's max (capped by its list), or for sample tile i,
 -- the count SAMPLE_COUNTS gives.
-function AuraGroups.ShowSample(set, frame, all, box, i)
+function AuraGroups.ShowSample(set, frame, all, box, i, border)
     if not set then return end
-    AuraGroups.Place(set, frame, all, box)
+    AuraGroups.Place(set, frame, all, box, border)
     for def, c in AuraGroups.Containers(set) do
         local p = placed[c]
         if p then

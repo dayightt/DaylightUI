@@ -44,8 +44,9 @@ end
 local function mapOf(area)
     if areaToMap == nil then
         areaToMap = false
-        local L = lib()
-        local ok, zones = pcall(L.Support.Get, "ZoneDB")
+        local S = lib().Support
+        local ok, zones = false, nil
+        if type(S) == "table" and type(S.Get) == "function" then ok, zones = pcall(S.Get, "ZoneDB") end
         local src = ok and type(zones) == "table" and type(zones.private) == "table" and zones.private.areaIdToUiMapId
         if type(src) == "table" then
             areaToMap = src
@@ -206,10 +207,13 @@ end
 -- Does a quest in the log still need this creature? Returns the kind of the first
 -- unfinished objective naming it (kill, or loot when it drops a needed item) and
 -- that quest's id; nil if none.
-function Spots.NeedsNpc(npcID)
-    if type(npcID) ~= "number" or not Spots.Ready() then return nil end
+-- Every nameplate of a quest mob asks, so the whole log is walked once after
+-- each change into [npcID] = { kind, questID } (the first objective naming it,
+-- in log order), and every ask until the next change is one lookup.
+local needs   -- nil = walk the log again on the next ask
+local function walkNeeds()
+    local out = {}
     local QL = C_QuestLog
-    if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then return nil end
     local n = QL.GetNumQuestLogEntries() or 0
     for i = 1, n do
         local info = QL.GetInfo(i)
@@ -217,11 +221,26 @@ function Spots.NeedsNpc(npcID)
         if type(id) == "number" and not (QL.IsComplete and QL.IsComplete(id)) then
             for _, list in pairs(Spots.ObjectiveNpcs(id)) do
                 for _, who in ipairs(list) do
-                    if who == npcID then return list.kind, id end
+                    if out[who] == nil then out[who] = { list.kind, id } end
                 end
             end
         end
     end
+    return out
+end
+function Spots.ForgetNeeds() needs = nil end
+for _, e in ipairs({ "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED", "QUEST_ACCEPTED", "QUEST_REMOVED",
+                     "QUEST_TURNED_IN", "PLAYER_ENTERING_WORLD" }) do
+    DaylightUI.RegisterEvent(e, Spots.ForgetNeeds)
+end
+
+function Spots.NeedsNpc(npcID)
+    if type(npcID) ~= "number" or not Spots.Ready() then return nil end
+    local QL = C_QuestLog
+    if not (QL and QL.GetNumQuestLogEntries and QL.GetInfo) then return nil end
+    needs = needs or walkNeeds()
+    local hit = needs[npcID]
+    if hit then return hit[1], hit[2] end
     return nil
 end
 
@@ -267,6 +286,29 @@ end
 function Spots.Enders(questID)
     if not Spots.Ready() or type(questID) ~= "number" then return NONE end
     return finishers(questID).npcs
+end
+
+-- Objects a quest is turned in at: { objectID, ... } (cached). Shared table, read only.
+function Spots.EnderObjects(questID)
+    if not Spots.Ready() or type(questID) ~= "number" then return NONE end
+    return finishers(questID).objects
+end
+
+-- Every object QuestieDB has under this exact name (a poster stands in many
+-- zones under one name), or NONE. Shared table, read only.
+function Spots.ObjectsNamed(name)
+    local db = _G.ObjectDB
+    if not Spots.Ready() or type(name) ~= "string" or type(db) ~= "table" or type(db.IdsByName) ~= "function" then
+        return NONE
+    end
+    local ok, ids = DaylightUI.SafeReturn(db.IdsByName, name)
+    return ok and type(ids) == "table" and ids or NONE
+end
+
+-- Where an object stands, as map spots (cached). Shared table, read only.
+function Spots.Object(id)
+    if not Spots.Ready() or type(id) ~= "number" then return NONE end
+    return entity("object", id)
 end
 
 -- Where to turn it in: the NPCs and objects that end it (cached, they never

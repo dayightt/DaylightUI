@@ -30,12 +30,13 @@ Sample.zoom = 1 -- the strip's Zoom, shared by every nameplate page for the sess
 Sample.inExecute = false -- "Execute range" chip: enemy at that health with the band lit (every page, for the session)
 Sample.threatView = "aggro" -- Threat page chips: which threat state to show (Plate.ThreatState's)
 Sample.THREAT_VIEWS = { -- chips are laid from the right; keep them short or they cover the aura rows
+    { key = "offtank", label = "Tank" },
     { key = "lost", label = "Lost" },
     { key = "warn", label = "Switching" },
     { key = "aggro", label = "On you" },
 }
 -- Threat % shown per state (other pages use the calm "lost" one).
-Sample.THREAT_PCT = { lost = 45, warn = 92, aggro = 100 }
+Sample.THREAT_PCT = { offtank = 30, lost = 45, warn = 92, aggro = 100 }
 
 Sample.friendView = "player" -- Friendly page chips: a player (with guild) or an NPC (with title)
 Sample.FRIEND_VIEWS = {
@@ -71,13 +72,13 @@ local I = "Interface\\Icons\\"
 Sample.ENEMY = {
     name = "Torol Sadeas", key = "HOSTILE", reaction = 2, level = 27, classification = "elite", health = 62, healthValue = 3120,
     heals = 8, absorbs = 6, dots = 24, marker = 8, quest = "4/10", combo = 3,
-    power = 70, powerToken = "MANA", -- a caster, so the power bar shows whatever its setting
+    power = 70, powerValue = 2380, powerToken = "MANA", -- a caster, so the power bar shows whatever its setting
     cast = { text = L["Shadow Bolt"], icon = I .. "Spell_Shadow_ShadowBolt", value = 0.35, time = "1.4", kick = 0.7,
              target = "Kaladin", targetClass = "WARRIOR" },
     debuffs = {
-        { icon = I .. "Spell_Shadow_ShadowWordPain", time = "14s", dispel = "Magic" },
-        { icon = I .. "Spell_Shadow_CurseOfSargeras", time = "22s", dispel = "Curse" },
-        { icon = I .. "Ability_Gouge", time = "9s", count = 3, dispel = "Bleed" },
+        { icon = I .. "Spell_Shadow_ShadowWordPain", time = "14s", left = 0.6, dispel = "Magic" },
+        { icon = I .. "Spell_Shadow_CurseOfSargeras", time = "22s", left = 0.8, dispel = "Curse" },
+        { icon = I .. "Ability_Gouge", time = "9s", left = 0.35, count = 3, dispel = "Bleed" },
     },
     cc = { { icon = I .. "Spell_Nature_Polymorph", time = "6s", dispel = "Magic" } },
     defensives = { { icon = I .. "Spell_Holy_DivineIntervention", time = "11s", dispel = "Magic" } },
@@ -86,7 +87,7 @@ Sample.ENEMY = {
 Sample.FRIEND = {
     name = "Navani", class = "PRIEST", key = "PRIEST", reaction = 5, guild = "Bridge Four", level = 25, health = 90, healthValue = 1840,
     party = true, -- in your group, so Group names applies to her
-    heals = 6, absorbs = 0, power = 55, powerToken = "MANA",
+    heals = 6, absorbs = 0, power = 55, powerValue = 1650, powerToken = "MANA",
     helps = {
         { icon = I .. "Spell_Holy_Renew", time = "12s" },
         { icon = I .. "Spell_Holy_WordFortitude", time = "29m" },
@@ -143,6 +144,7 @@ local DEBUFF, CC, BUFF, MYBUFF = spotKeys("debuff"), spotKeys("cc"), spotKeys("b
 local DEFENSIVE = spotKeys("defensive")
 local SKULL, PERCENT, LEVEL = spotKeys("dotSkull"), spotKeys("percent", true), spotKeys("level", true)
 local THREATPCT = spotKeys("threatPct")
+local MOBTARGET = spotKeys("mobTarget")
 local function nameStill(p) return Plate.NameOnly(p, Plate.Cfg(p)) end
 local NAME_MOVE = { spot = NAME("Pos"), x = NAME("X"), y = NAME("Y"), still = nameStill }
 -- The cast bar's own dot: its center where it sits with no nudge.
@@ -154,11 +156,11 @@ local function castOf(p) return p.cast end
 local function castBox(p) return { w = p.cast:GetWidth(), h = p.cast:GetHeight(), padX = 0, padY = 0 } end
 Sample.PARTS = {
     { label = "Health bar", at = at("hp"),
-      keys = { "width", "height", "slant", "scale", "media.health", "healthColor", "healthCustom",
+      keys = { "width", "height", "reverseFill", "slant", "slantUnder", "slantLeft", "slantUnderLeft", "slantAngle", "scale", "media.health", "healthColor", "healthCustom",
                "bossBar", "bossColor", "rareBar", "rareColor", "questBar", "questColor", "casterBar", "casterColor",
                "predictHeals", "predictAbsorbs", "dotTint", "execute", "executePct", "executeStyle",
                "threat", "threatBar", "threatBorder", "threatGlow", "threatPulse", "threatFill",
-               "threatAggro", "threatWarn", "threatLost",
+               "threatAggro", "threatWarn", "threatLost", "threatOffTank",
                "targetStyle", "targetAccent", "targetLight", "targetOutline", "targetGlow", "dimOthers",
                "targetScale", "target.width", "target.height", "target.scale",
                "friendly.enabled", "friendly.width", "friendly.height", "friendly.healthColor", "friendly.healthCustom" },
@@ -169,7 +171,7 @@ Sample.PARTS = {
                "percentPos", "percentX", "percentY", "friendly.percentPos", "friendly.percentX", "friendly.percentY" },
       move = { spot = PERCENT("Pos"), x = PERCENT("X"), y = PERCENT("Y") } },
     { label = "Level", at = at("level"),
-      keys = { "level", "levelColor", "levelCustom", "levelSize", "media.levelFont", "friendly.level", "levelPos", "levelX", "levelY",
+      keys = { "level", "levelColor", "levelCustom", "levelSize", "media.levelFont", "friendly.level", "friendly.levelColor", "friendly.levelCustom","levelPos", "levelX", "levelY",
                "friendly.levelPos", "friendly.levelX", "friendly.levelY" },
       move = { spot = LEVEL("Pos"), x = LEVEL("X"), y = LEVEL("Y") },
       size = { s = { "levelSize" } } },
@@ -178,8 +180,13 @@ Sample.PARTS = {
                "threatPctPos", "threatPctX", "threatPctY" },
       move = { spot = THREATPCT("Pos"), x = THREATPCT("X"), y = THREATPCT("Y") },
       size = { s = { "threatPctSize" } } },
+    { label = "Enemy's target", at = at("mobTarget"),
+      keys = { "mobTarget", "mobTargetColor", "mobTargetCustom", "mobTargetSize", "media.mobTargetFont",
+               "mobTargetPos", "mobTargetX", "mobTargetY" },
+      move = { spot = MOBTARGET("Pos"), x = MOBTARGET("X"), y = MOBTARGET("Y") },
+      size = { s = { "mobTargetSize" } } },
     { label = "Name", at = at("name"),
-      keys = { "nameSize", "nameColor", "factionIcon", "media.nameFont", "lastNames.nameplates", "namePos", "nameX", "nameY",
+      keys = { "nameSize", "nameColor", "redEnemyPlayers", "factionIcon", "media.nameFont", "lastNames.nameplates", "namePos", "nameX", "nameY",
                "friendly.nameSize", "friendly.nameColor", "friendly.namePlayer", "friendly.nameNpc", "friendly.nameOther", "friendly.partyName", "friendly.partyCustom", "friendly.partyMark", "friendly.namePos", "friendly.nameX", "friendly.nameY" },
       move = NAME_MOVE,
       size = { s = { "nameSize", "friendly.nameSize" } } },
@@ -188,6 +195,8 @@ Sample.PARTS = {
         "friendly.guildColor", "friendly.guildCustom", "friendly.guildSize",
         "friendly.roleColor", "friendly.roleCustom", "friendly.roleSize" },
       move = NAME_MOVE }, -- hangs off the name, so they move together
+    { label = "Class icon", at = at("classIcon"), keys = { "friendly.classIcon", "friendly.classIconScale" },
+      move = NAME_MOVE },
     { label = "Quest mark", at = function(p) return { p.quest, p.questCount } end,
       keys = { "quest", "questCount", "questPos", "questX", "questY" },
       move = { spot = QUEST("Pos"), x = QUEST("X"), y = QUEST("Y") } },
@@ -210,7 +219,7 @@ Sample.PARTS = {
       move = { spot = { "comboPosition" }, only = { above = true, below = true } },
       size = { h = { "comboHeight" } } },
     { label = "Your debuffs", at = rowIcons("debuffs"),
-      keys = { "debuffs", "debuffSize", "maxDebuffs", "debuffSpot", "debuffGrow", "debuffX", "debuffY" },
+      keys = { "debuffs", "debuffSize", "maxDebuffs", "debuffSwipe", "debuffSpot", "debuffGrow", "debuffX", "debuffY" },
       move = { spot = DEBUFF("Spot"), x = DEBUFF("X"), y = DEBUFF("Y"), outside = true }, size = { s = { "debuffSize" } } },
     { label = "Crowd control", at = rowIcons("cc"), keys = { "cc", "ccSize", "ccSpot", "ccX", "ccY" },
       move = { spot = CC("Spot"), x = CC("X"), y = CC("Y"), outside = true }, size = { s = { "ccSize" } } },
@@ -372,6 +381,7 @@ local function paintBar(p, c, u, pct, t)
     -- A plugin's fill (DaylightUI.API's Paint), as on a real plate.
     if Plate.Owned("healthFill") then
         Style.SetBarGradient(bar, false)
+        Style.ClearBarStops(bar)
         bar:GetStatusBarTexture():SetVertexColor(1, 1, 1, 1)
         if not Plate.Owned("healthBack") then Plate.SetBackColor(bar, r, g, b) end
         Plate.PaintClassLayers(p, nil, nil)
@@ -388,21 +398,24 @@ local function paintBar(p, c, u, pct, t)
         Plate.PaintKindBar(bar, c, kc)
     end
     if c.healthColor == "classGradient" and not onBar and not kc then DUI.Gradients.Paint(bar, u.key) end
+    if c.healthColor == "customGradient" and not onBar and not kc then DUI.Gradients.PaintStops(bar, c.healthGradient) end
     if onBar then Plate.PaintThreatBar(p, c) end
     Plate.PaintClassLayers(p, nil, nil)
 end
 
 -- The name's color, and its text (per-letter colors for a class gradient).
 local function nameColor(p, c, u)
-    local name = u.name
-    if u.party and c.partyName == true then
+    local name = Plate.ShortName(u.name, c)
+    if c.redEnemyPlayers == true and not p.friendly and u.class then
+        p.name:SetTextColor(unpack(Style.REACTION.hostilePlayer))
+    elseif u.party and c.partyName == true then
         local t = c.partyCustom
-        p.name:SetTextColor(t[1], t[2], t[3])
+        DUI.Palette.Paint(p.name, "SetTextColor", t, 1)
     elseif c.nameColor == "white" then
         Style.InkText(p.name, "VALUE")
     elseif c.nameColor == "custom" then
         local t = Plate.CustomNameColor(c, u.class ~= nil, u.otherFaction == true)
-        p.name:SetTextColor(t[1], t[2], t[3])
+        DUI.Palette.Paint(p.name, "SetTextColor", t, 1)
     elseif c.nameColor == "classGradient" then
         p.name:SetTextColor(1, 1, 1) -- the letters carry their own colors
         name = DUI.Gradients.Text(u.key, name)
@@ -418,10 +431,11 @@ end
 -- Name in its color (as Plate.UpdateNameColor), plus the guild line. A plugin's
 -- name keeps its color.
 local function paintNames(p, c, u)
-    local name = u.name
+    local name = Plate.ShortName(u.name, c)
     if not Plate.Owned("name") then name = nameColor(p, c, u) end
     p.name:SetText(name)
     Plate.ShowGroupMark(p, u.party == true and (c.partyMark or "none") ~= "none")
+    Plate.ShowClassIcon(p, u.class)
     -- An enemy player represents the other faction (factionIcon).
     local other
     if u.otherFaction and c.factionIcon == true then
@@ -441,7 +455,7 @@ local function paintNames(p, c, u)
         p.sub:SetText(L[u.job])
         if not Plate.PaintSub(p, c.roleColor, c.roleCustom) then Style.InkText(p.sub, "LABEL") end
     end
-    p.sub:SetShown(guild or job)
+    p.sub:SetShown((guild or job) and Plate.NameShown(p, c))
     Plate.PlaceSpots(p)
 end
 
@@ -566,16 +580,18 @@ local function refresh(s, width, maxH)
     DUI.Dots.PaintSample(tint and p.dotVeil or nil, skull and p.dotSkull or nil, 100, u.dots or 0, true)
     if not tint then p.dotVeil:Hide() end
     if not skull then p.dotSkull:Hide() end
-    if exec and p.exec.hotTex then
-        local tex, to = p.exec.hotTex, pct / 100 <= exec and 1 or 0
-        if glide and DUI.Motion.On() then
-            DUI.Motion.Tween(tex, tex:GetAlpha(), to, DUI.Motion.FAST, function(v) tex:SetAlpha(v) end)
-        else
-            tex:SetAlpha(to)
+    if exec and p.exec.lights then
+        local to = pct / 100 <= exec and 1 or 0
+        for _, tex in ipairs(p.exec.lights) do
+            if glide and DUI.Motion.On() then
+                DUI.Motion.Tween(tex, tex:GetAlpha(), to, DUI.Motion.FAST, function(v) tex:SetAlpha(v) end)
+            else
+                tex:SetAlpha(to)
+            end
         end
     end
     if p.percent:IsShown() then DUI.Health.WriteSample(p.percent, pc.healthFormat or "percent", pct, value, pc.percentSign ~= false) end
-    if p.level:IsShown() then Plate.PaintLevel(p, u.level, u.classification) end
+    if p.level:IsShown() then Plate.PaintLevel(p, u.level, u.classification, nil, u) end
     Plate.PaintDragon(p, u.classification)
 
     -- Threat shows on its own page, in the state the chips picked.
@@ -592,6 +608,12 @@ local function refresh(s, width, maxH)
         Plate.PaintThreatPct(p.threatPct, c.threatPctColor or "threat", view)
         p.threatPct:SetAlpha(1)
         p.threatPct:Show()
+    end
+    -- The enemy's target: you, as when it's on you.
+    if p.mobTargetOn then
+        p.mobTarget:SetText(DUI.UnitName("player", "nameplates") or "")
+        Plate.PaintMobTarget(p.mobTarget, "player")
+        p.mobTarget:Show()
     end
     p.hover:Hide()
     paintNames(p, pc, u)

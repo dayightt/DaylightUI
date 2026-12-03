@@ -239,8 +239,11 @@ T.test("social: a friend picked: Invite (their game account) and Whisper (Battle
     T.eq(panel(page), "Invite, Whisper")
     stub.Key(function() page.detail.buttons[1]:Click() end)
     T.eq(SW.Calls("InviteFriend")[1][1], 100 + #"Thessaly Moor")
+    local asked = {}
+    DaylightUI.Widgets.Prompt = function(text) asked[#asked + 1] = text end
     stub.Key(function() page.detail.buttons[2]:Click() end)
-    T.eq(SW.Calls("SendBNetTell")[1][1], "Kit")
+    T.eq(asked[1], "Whisper Kit", "Daylight UI's own box asks for the words")
+    T.eq(#SW.Calls("SendBNetTell"), 0, "the game's chat box is never opened from here")
     -- Sol plays another game: no invite.
     local sol = rows(page.stack, "friend")[6]
     stub.Key(function() sol:Click() end)
@@ -248,6 +251,45 @@ T.test("social: a friend picked: Invite (their game account) and Whisper (Battle
     -- Picking it again closes the panel.
     stub.Key(function() sol:Click() end)
     T.eq(panel(page), "closed")
+    clean()
+end)
+
+-- A friend added by character name (a title friend) is a Battle.net entry with no
+-- BattleTag. The game's own whisper (ChatFrameUtil.SendBNetTell) sends to their
+-- character; a Battle.net whisper to them goes nowhere.
+T.test("social: whispering a friend added by character name whispers the character", function()
+    local friends = SW.Friends()
+    friends[#friends + 1] = { bnetAccountID = 8, accountName = "Gorvin Ashmantle", battleTag = "", friendLevel = 3,
+        titleTarget = "Gorvin Ashmantle-Realm",
+        gameAccountInfo = { gameAccountID = 120, clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID,
+            characterName = "Gorvin Ashmantle", classFilename = "PALADIN", characterLevel = 30, areaName = "Duskwood" } }
+    local ns = load({ friends = friends })
+    open(ns)
+    local page = ns.Friends.page
+    local gorvin
+    for _, r in ipairs(rows(page.stack, "friend")) do
+        if (r.name:GetText() or ""):find("Gorvin", 1, true) then gorvin = r end
+    end
+    T.truthy(gorvin, "the title friend has a row")
+    stub.Key(function() gorvin:Click() end)
+    local sent, bnSent = {}, {}
+    local oldBN, oldChat, oldPrompt = _G.BNSendWhisper, _G.C_ChatInfo, DaylightUI.Widgets.Prompt
+    _G.BNSendWhisper = function(id, text) bnSent[#bnSent + 1] = { id, text } end
+    _G.C_ChatInfo = setmetatable({ SendChatMessage = function(text, kind, _, target) sent[#sent + 1] = { text, kind, target } end },
+        { __index = oldChat })
+    local asked, accept
+    DaylightUI.Widgets.Prompt = function(text, _, onAccept) asked, accept = text, onAccept end
+    local whisper
+    for _, b in ipairs(page.detail.buttons) do if b:IsShown() and b.text:GetText() == "Whisper" then whisper = b end end
+    T.truthy(whisper, "a Whisper button: " .. panel(page))
+    stub.Key(function() whisper:Click() end)
+    T.truthy(accept, "Daylight UI's box asks for the words")
+    accept("hi")
+    _G.BNSendWhisper, _G.C_ChatInfo, DaylightUI.Widgets.Prompt = oldBN, oldChat, oldPrompt
+    T.eq(#bnSent, 0, "no Battle.net whisper")
+    T.eq(sent[1] and sent[1][2], "WHISPER")
+    T.eq(sent[1] and sent[1][3], "Gorvin Ashmantle-Realm", "sent to the character the game names")
+    T.eq(asked, "Whisper Gorvin Ashmantle-Realm", "the box names the character")
     clean()
 end)
 
@@ -491,6 +533,49 @@ T.test("social: a friend's ruleset is on the row and the card, and searchable; t
     T.eq(#rows(page.stack, "friend"), 1)
 end)
 
+-- Two copies of the game on one Battle.net account: GetFriendAccountInfo gives only the
+-- one in focus, so the other character went missing from the card and the tooltip.
+T.test("social: a friend playing on two game accounts shows both characters", function()
+    local function wow(id, name, class, level, zone, race)
+        return { gameAccountID = id, clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID,
+            characterName = name, classFilename = class, characterLevel = level, areaName = zone, raceName = race }
+    end
+    local ns = load({ friends = {
+        { bnetAccountID = 1, accountName = "Bo", gameAccountInfo = wow(101, "Lyra", "PALADIN", 45, "Riverglades", "Undead"),
+          gameAccounts = { wow(102, "Tarn", "HUNTER", 46, "Stranglethorn Vale", "Tauren"),
+                           { gameAccountID = 103, clientProgram = "App", isOnline = true } } },
+        -- In focus in another game, a character in this one: the character leads.
+        { bnetAccountID = 2, accountName = "Cy", gameAccountInfo = { gameAccountID = 201, clientProgram = "Fen", isOnline = true, richPresence = "Diablo IV" },
+          gameAccounts = { wow(202, "Vess", "MAGE", 30, "Tanaris", "Gnome") } },
+    } })
+    open(ns)
+    local list = ns.Data.Friends()
+    local bo, cy = list[1], list[2]
+    T.eq(bo.char, "Lyra")
+    T.eq(#bo.others, 1, "the Battle.net app isn't a character")
+    T.eq(bo.others[1].char, "Tarn")
+    T.eq(bo.others[1].level, 46)
+    T.eq(cy.char, "Vess")
+    T.truthy(cy.inGame)
+    T.eq(cy.gameAccountID, 202, "Invite goes to the character in this game")
+    T.eq(cy.others[1].game, "Diablo IV")
+
+    _G.GameTooltip = _G.GameTooltip or CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    local Tips, people, was = DaylightUI.Tips, {}, DaylightUI.Tips.Person
+    Tips.Person = function(name, where, ...) people[#people + 1] = name .. " / " .. tostring(where); return was(name, where, ...) end
+    ns.Friends.Tip(ns.Window.frame, bo)
+    Tips.Person = was
+    T.deq(people, { "Lyra / nil", "Tarn / nil" })
+
+    local spec = ns.Friends.Spec(bo)
+    local also
+    for _, r in ipairs(spec.rows) do if r.label == "Also playing" then also = r end end
+    T.truthy(also, "the card lists the other character")
+    T.truthy(also.value:find("Tarn", 1, true) and also.value:find("Level 46 Tauren Hunter", 1, true), also.value)
+    T.truthy(also.value:find("Stranglethorn Vale", 1, true), also.value)
+    clean()
+end)
+
 T.test("social: friends show their faction; another game or ruleset is dimmed; chips filter All, Same game, Online", function()
     local function friend(id, name, extra)
         local g = { gameAccountID = 100 + id, clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID,
@@ -561,7 +646,7 @@ T.test("social: the right-click menu: note, favorite, remove asks first", functi
     open(ns)
     local kit = rows(ns.Friends.page.stack, "friend")[4]
     local m = menuOf(function() kit.spec.onMenu(kit) end)
-    T.eq(table.concat(m.keys, ","), "whisper,invite,note,favorite,remove")
+    T.eq(table.concat(m.keys, ","), "whisper,invite,view,note,favorite,remove,report")
     m.pick("favorite")
     T.eq(SW.Calls("BNSetFriendFavoriteFlag")[1][2], true)
     m.pick("remove")
@@ -630,6 +715,20 @@ T.test("social: appear offline from the header, and back to Available", function
     clean()
 end)
 
+T.test("social: appearing offline set elsewhere shows in the header", function()
+    local ns = load()
+    local f = open(ns)
+    SW.state.hidden = true   -- set from the game's own menu or the Battle.net app
+    stub.FireEvent("BN_INFO_CHANGED")
+    frame(3)
+    T.eq(f.status.text:GetText(), "Appearing offline")
+    SW.state.hidden = false
+    stub.FireEvent("BN_INFO_CHANGED")
+    frame(3)
+    T.eq(f.status.text:GetText(), "Available")
+    clean()
+end)
+
 -- The prompt's Accept, pressed by the player: a key or click of theirs around it.
 local function accept(text)
     stub.Key(stub.Reply, text)
@@ -652,6 +751,34 @@ T.test("social: Add friend and a broadcast reach the game inside the prompt's cl
     clean()
 end)
 
+-- In game, Add friend from an ally's right-click menu was refused ("the game blocked
+-- UNKNOWN()"): the menu hid the pressed row before the pick ran, and the click was lost.
+T.test("social: Add friend and a status picked from a menu reach the game inside the row's click", function()
+    local ns = load()
+    local f = open(ns)
+    tab(ns, "allies")
+    local W = DaylightUI.Widgets
+    local H = require("helpers")
+    local row
+    for _, b in ipairs(rows(ns.Allies.page.stack, "ally")) do if b.spec.ally.name == "Odessa Reed" then row = b end end
+    stub.errors = {}
+    row.spec.onMenu(row)
+    local friend = H.menuRowOf(W, "friend")
+    T.truthy(friend, "Add friend is on the menu")
+    SW.Press(friend)
+    T.eq(#stub.errors, 0, "the game refused it: " .. tostring(stub.errors[1]))
+    local sent = SW.Calls("SendTitleFriendInviteByName")[1]
+    T.eq(sent and sent[1], "Odessa Reed")
+    T.isnil(W.menuOwner, "the menu closes after the pick")
+    -- The status menu in the header picks the same way.
+    f.status:Click()
+    SW.Press(H.menuRowOf(W, "away"))
+    T.eq(#stub.errors, 0, "the game refused it: " .. tostring(stub.errors[1]))
+    T.eq(#SW.Calls("SetAFK"), 1)
+    T.isnil(W.menuOwner)
+    clean()
+end)
+
 T.test("social: recent allies under Pinned (and legacy friends) and Recent, the client's order; chips filter", function()
     local ns = load()
     open(ns)
@@ -667,6 +794,41 @@ T.test("social: recent allies under Pinned (and legacy friends) and Recent, the 
     T.eq(names(rows(page.stack, "ally")), "Odessa Reed")
     stub.Key(function() page.chips.all:Click() end)
     frame(2)
+    clean()
+end)
+
+T.test("social: Friends.Identity gives the level and class, and the race with its faction in parentheses", function()
+    local ns = load()
+    local who, race = ns.Friends.Identity({ class = "MAGE", level = 15, race = "Tauren", faction = "Horde" }, 1, 0, 0)
+    T.truthy(who:find("|cffff0000" .. "15|r", 1, true), "only the level number in the class color: " .. who)
+    T.truthy(who:find("Mage", 1, true), who)
+    T.eq(race, "Tauren (" .. (FACTION_HORDE or "Horde") .. ")")
+    local _, onlyFaction = ns.Friends.Identity({ class = "MAGE", faction = "Alliance" }, 1, 0, 0)
+    T.eq(onlyFaction, "(" .. (FACTION_ALLIANCE or "Alliance") .. ")", "no race known")
+    local noLevel, none = ns.Friends.Identity({ class = "MAGE" }, 1, 0, 0)
+    T.eq(noLevel, "Mage"); T.isnil(none, "nothing to say about the race")
+    clean()
+end)
+
+T.test("social: a recent ally's tooltip has the level in the class color and the zone on its own line", function()
+    local ns = load()
+    open(ns)
+    _G.GameTooltip = _G.GameTooltip or CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    local Tips, texts, was = DaylightUI.Tips, {}, DaylightUI.Tips.Text
+    Tips.Text = function(t, ...) texts[#texts + 1] = t; return was(t, ...) end
+    local subs, wasSub = {}, Tips.Sub
+    Tips.Sub = function(t, ...) subs[#subs + 1] = t; return wasSub(t, ...) end
+    local lines, wasLine = {}, Tips.Line
+    Tips.Line = function(l, v, ...) lines[l] = v; return wasLine(l, v, ...) end
+    ns.Allies.Tip(ns.Window.frame, { name = "Elia Hania", class = "MAGE", level = 15, what = "Whispered", online = true,
+        location = "The Deadmines, a very long place name" })
+    Tips.Text, Tips.Sub, Tips.Line = was, wasSub, wasLine
+    T.truthy(subs[1]:find("|cff", 1, true) and subs[1]:find("15", 1, true), "the level in the class color")
+    T.isnil(lines["Zone"], "no label and value to be cut")
+    local found
+    for _, t in ipairs(texts) do if t == "The Deadmines, a very long place name" then found = true end end
+    T.truthy(found, "the zone alone on a line")
+    T.truthy(#texts >= 2 and texts[1] == "Whispered", "what it was, alone on its line")
     clean()
 end)
 
@@ -726,7 +888,7 @@ T.test("social: requests: Accept (after its light and fade) and Decline or Block
     local left
     for _, b in ipairs(page.stack.used) do if b:IsShown() and b.accept then left = b end end
     local m = menuOf(function() left.decline:Click() end)
-    T.eq(table.concat(m.keys, ","), "decline,block")
+    T.eq(table.concat(m.keys, ","), "decline,report,block")
     m.pick("block")
     frame(15)
     T.eq(SW.Calls("SetBlocked")[1][1], 22)
@@ -976,9 +1138,16 @@ T.test("social: a picked friend opens a detail card on the right and the window 
     T.truthy(text:find("Note: Heals on Tuesdays", 1, true), "their note: " .. text)
     T.truthy(text:find("\"Running ZF later\"", 1, true), "what they said: " .. text)
     -- No Add friend on a friend: they are one already.
+    local whisper
     for _, b in ipairs(d.buttons) do
         if b:IsShown() then T.truthy(b.text:GetText() ~= "Add friend", "no Add friend on a friend") end
+        if b:IsShown() and b.text:GetText() == "Whisper" then whisper = b end
     end
+    -- Whisper's mouse click is the game's own Battle.net name link: the game
+    -- opens its chat box itself, like its friends list.
+    local o = whisper and whisper.whisperOver
+    T.truthy(o and o:IsShown(), "the game's link over Whisper")
+    T.truthy(string.find(o.text:GetText() or "", "^|HBNplayer:Mara:"), "Mara's Battle.net link: " .. tostring(o.text:GetText()))
     -- Picked again: the card closes and the window goes back.
     stub.Key(function() mara:Click() end)
     frame(30)
@@ -996,7 +1165,7 @@ T.test("social: a picked friend opens a detail card on the right and the window 
     T.truthy(pip, "Pip is listed")
     stub.Key(function() pip:Click() end)
     frame(30)
-    T.eq(panel(page), "", "nothing to press")
+    T.eq(panel(page), "Whisper", "offline: only Whisper (a Battle.net whisper reaches them)")
     T.eq(d.frame.title:GetText(), "Pip")
     clean()
 end)
@@ -1106,7 +1275,7 @@ T.test("social: an ally's panel: Invite unless grouped or offline, Add friend un
     local row
     for _, b in ipairs(rows(page.stack, "ally")) do if b.spec.ally.name == "Odessa Reed" then row = b end end
     local m = menuOf(function() row.spec.onMenu(row) end)
-    T.eq(table.concat(m.keys, ","), "whisper,pin,note,friend,ignore")
+    T.eq(table.concat(m.keys, ","), "whisper,pin,note,friend,ignore,report,copy")
     stub.inGroup, stub.units = nil, {}
     clean()
 end)
@@ -1189,12 +1358,26 @@ T.test("social: the card's titles are tan with a rule under them", function()
     clean()
 end)
 
+-- A recent ally's class comes from C_CreatureInfo.GetClassInfo, the one the game has.
+T.test("social: a recent ally's class is read from C_CreatureInfo", function()
+    local ns = load({ allies = SW.Allies() })
+    open(ns)
+    tab(ns, "allies")
+    local found
+    for _, b in ipairs(rows(ns.Allies.page.stack, "ally")) do
+        if b.spec.ally.name == "Odessa Reed" then found = b.spec.ally end
+    end
+    T.eq(found and found.class, "SHAMAN")
+    T.falsy(_G.C_ClassInfo, "the game has no C_ClassInfo.GetClassInfo, and the fake game doesn't teach it")
+    clean()
+end)
+
 -- An ally's race, faction and realm come from the character's race id and realm.
 T.test("social: an ally's card has race, faction and server from the game's data", function()
-    _G.C_CreatureInfo = {
-        GetRaceInfo = function(id) return { raceName = id == 3 and "Dwarf" or "Human" } end,
-        GetFactionInfo = function(id) return { groupTag = "Alliance", name = "Alliance" } end,
-    }
+    local creature = _G.C_CreatureInfo
+    local race, faction = creature.GetRaceInfo, creature.GetFactionInfo
+    creature.GetRaceInfo = function(id) return { raceName = id == 3 and "Dwarf" or "Human" } end
+    creature.GetFactionInfo = function(id) return { groupTag = "Alliance", name = "Alliance" } end
     local list = SW.Allies()
     for _, a in ipairs(list) do a.characterData.realmName = "CAMWOW US1 Realm 8 PvP" end
     local ns = load({ allies = list })
@@ -1217,7 +1400,7 @@ T.test("social: an ally's card has race, faction and server from the game's data
     T.falsy(all:find("CAMWOW", 1, true), "no Server block on an ally: " .. all)
     T.falsy(all:find("Server", 1, true), "none: " .. all)
     T.truthy(all:find("Faction: Alliance|History:", 1, true), "History comes under the faction: " .. all)
-    _G.C_CreatureInfo = nil
+    creature.GetRaceInfo, creature.GetFactionInfo = race, faction
     clean()
 end)
 
@@ -1482,13 +1665,13 @@ T.test("social: your BattleTag is in the header on every tab, and a click shows 
     T.truthy(f.tag:IsShown(), "your tag is there")
     T.eq(f.tag.text:GetText(), "Curt#1674")
     local _, rel = f.tagDot:GetPoint(1)
-    T.eq(rel, f.status, "right after the status, on its row")
-    local _, tagAt = f.tag:GetPoint(1)
+    T.eq(rel, f.status.text, "right after the status, on its row")
+    local _, tagAt = f.tag.text:GetPoint(1)
     T.eq(tagAt, f.tagDot, "the tag follows the separator")
+    local _, linkAt = f.tag:GetPoint(1)
+    T.eq(linkAt, f.tag.text, "its mouse area is its words")
     local _, onlineAt = f.online:GetPoint(1)
-    T.eq(onlineAt, f.tag, "and the friends online follow the tag")
-    local _, stop = f.tag.text:GetPoint(2)
-    T.eq(stop, f.tabs[1], "the text stops short of the tabs, whatever the window's measures")
+    T.eq(onlineAt, f.tag.text, "and the friends online follow the tag")
     for _, id in ipairs({ "allies", "requests", "raid" }) do
         stub.Key(function() ns.Window.ShowTab(id, true) end)
         frame(20)
@@ -1514,6 +1697,41 @@ T.test("social: your BattleTag is in the header on every tab, and a click shows 
     clean()
 end)
 
+-- Tabs wider than the header (a bigger font, a long translation) leave the title no
+-- width, and the client then gives it no height either: a status row hung under the
+-- title rode up into the tabs, its dots between them and the BattleTag link under
+-- Recent allies. The fake game doesn't lay frames out, so this checks what each
+-- piece of the row hangs from: never the squeezed title, never a tab, and each text
+-- by its top so a tab's middle can't move it.
+T.test("social: the status row keeps its line under the tabs when the tabs leave the title no room", function()
+    local ns = load()
+    local f = open(ns, "friends")
+    local _, subAt = f.sub:GetPoint(1)
+    T.truthy(subAt ~= f.title, "the sub line doesn't hang from the title the tabs squeeze")
+    T.eq(subAt, f.titleLine, "it hangs from a line of the title's size")
+    T.eq(f.titleLine:GetNumPoints(), 1, "which nothing squeezes")
+    local tabs = {}
+    for _, b in ipairs(f.tabs) do tabs[b] = true end
+    for name, piece in pairs({ statusDot = f.statusDot, status = f.status, statusText = f.status.text,
+        tagDot = f.tagDot, tag = f.tag, tagText = f.tag.text, online = f.online }) do
+        for i = 1, piece:GetNumPoints() do
+            local point, rel = piece:GetPoint(i)
+            T.falsy(tabs[rel], name .. " never hangs from a tab")
+            T.truthy(rel ~= f.title, name .. " never hangs from the title")
+            if i == 1 and piece:GetObjectType() == "FontString" and piece ~= f.status.text then
+                T.truthy(point:find("TOP"), name .. " hangs by its top: " .. point)
+            end
+        end
+    end
+    -- The status text is centered on the dot: the dot's middle sits half a line
+    -- under the spot the text's top needs, below a picked tab's underline.
+    local point, rel, relPoint, _, y = f.statusDot:GetPoint(1)
+    T.eq(point, "LEFT"); T.eq(rel, f.sub); T.eq(relPoint, "TOPLEFT")
+    T.truthy(y <= -3 - DaylightUI.Social.Window.STATUS_DROP - DaylightUI.Style.SIZE.small / 2, "the text's top clears the tabs: " .. y)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    clean()
+end)
+
 T.test("social: without a BattleTag (not connected) the header has none", function()
     local old = _G.BNGetInfo
     local ns = load()
@@ -1522,7 +1740,414 @@ T.test("social: without a BattleTag (not connected) the header has none", functi
     T.eq(f.tag:IsShown(), false)
     T.eq(f.tagDot:IsShown(), false, "no lone separator either")
     local _, onlineAt = f.online:GetPoint(1)
-    T.eq(onlineAt, f.status, "the friends online follow the status")
+    T.eq(onlineAt, f.status.text, "the friends online follow the status")
     _G.BNGetInfo = old
+    clean()
+end)
+
+-- The game's own behaviors that were missing from the social window.
+
+-- The tooltip's text and colors as DUI.Tips draws them: { text, color } per line.
+local function tipLines(fn)
+    _G.GameTooltip = _G.GameTooltip or CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    local Tips, out = DaylightUI.Tips, {}
+    local was = { Text = Tips.Text, Sub = Tips.Sub, Title = Tips.Title, Line = Tips.Line }
+    Tips.Text = function(t, c, ...) out[#out + 1] = { text = t, color = c }; return was.Text(t, c, ...) end
+    Tips.Sub = function(t, ...) out[#out + 1] = { text = t }; return was.Sub(t, ...) end
+    Tips.Title = function(t, ...) out[#out + 1] = { text = t }; return was.Title(t, ...) end
+    Tips.Line = function(l, v, ...) out[#out + 1] = { text = tostring(l) .. ": " .. tostring(v) }; return was.Line(l, v, ...) end
+    fn()
+    for k, f in pairs(was) do Tips[k] = f end
+    return out
+end
+local function has(lines, word)
+    for _, l in ipairs(lines) do if type(l.text) == "string" and l.text:find(word, 1, true) then return l end end
+end
+
+local function friendNamed(ns, account)
+    for _, f in ipairs(ns.Data.Friends()) do if f.account == account then return f end end
+end
+
+T.test("social: a friend's broadcast says when it was sent, as the game's card does", function()
+    local friends = SW.Friends()
+    friends[1].customMessageTime = time() - 3 * 3600
+    local ns = load({ friends = friends })
+    open(ns)
+    local f = friendNamed(ns, "Mara")
+    local lines = tipLines(function() ns.Friends.Tip(ns.Window.frame, f) end)
+    T.truthy(has(lines, "Running ZF later"), "the broadcast")
+    T.truthy(has(lines, "3 hours ago"), "and when")
+    clean()
+end)
+
+T.test("social: an online friend who can't be invited says why, in red, on the hover", function()
+    local friends = SW.Friends()
+    friends[3].gameAccountInfo.factionName = "Horde"
+    local ns = load({ friends = friends })
+    local faction = _G.UnitFactionGroup
+    _G.UnitFactionGroup = function() return "Alliance", "Alliance" end
+    open(ns)
+    local kit = friendNamed(ns, "Kit")
+    T.falsy(ns.Data.CanInviteFriend(kit), "other faction")
+    local lines = tipLines(function() ns.Friends.Tip(ns.Window.frame, kit) end)
+    local why = has(lines, _G.ERR_TRAVEL_PASS_NOT_ALLIED or "Not of your faction")
+    T.truthy(why, "the reason")
+    T.eq(why and why.color, DaylightUI.Style.INK.BAD, "in red, as the game's error line")
+    T.truthy(ns.Data.InviteBlock(friendNamed(ns, "Sol")), "in another game: says so")
+    T.isnil(ns.Data.InviteBlock(friendNamed(ns, "Pip")), "offline: nothing to explain")
+    T.isnil(ns.Data.InviteBlock(friendNamed(ns, "Mara")), "can be invited: nothing")
+    _G.UnitFactionGroup = faction
+    clean()
+end)
+
+T.test("social: in a group you don't lead, a friend gets Suggest invite; a full party stops it", function()
+    local ns = load()
+    open(ns)
+    SW.state.inviteType = "SUGGEST_INVITE_CROSS_FACTION"
+    local kit = friendNamed(ns, "Kit")
+    T.eq(ns.Data.InviteKind(kit), "SUGGEST_INVITE", "the cross-faction kind is its plain kind")
+    T.eq(ns.Friends.InviteWord(kit), _G.SUGGEST_INVITE or "Suggest invite")
+    SW.state.partyFull = true
+    ns.Data.InviteFriend(kit)
+    T.eq(#SW.Calls("InviteFriend"), 0, "a full party: the game's message, no invite")
+    SW.state.partyFull = false
+    ns.Data.InviteFriend(kit)
+    T.eq(#SW.Calls("InviteFriend"), 1)
+    SW.state.inviteType = "REQUEST_INVITE_CROSS_FACTION"
+    T.eq(ns.Data.InviteKind(kit), "REQUEST_INVITE", "a cross-faction request is still a request")
+    clean()
+end)
+
+T.test("social: the friend menu whispers an offline friend too, and reports one in game", function()
+    local ns = load()
+    open(ns)
+    local pip = friendNamed(ns, "Pip")
+    local m = menuOf(function() ns.Friends.Menu(ns.Window.frame, pip) end)
+    T.truthy(m.values.whisper, "offline: Whisper, as the game's offline menu")
+    T.isnil(m.values.report, "no character to report")
+    local kit = friendNamed(ns, "Kit")
+    m = menuOf(function() ns.Friends.Menu(ns.Window.frame, kit) end)
+    T.truthy(m.values.report, "a character: Report")
+    m.pick("report")
+    local r = SW.Calls("Report")[1]
+    T.truthy(r, "the game's report window")
+    T.eq(r[3].guid, kit.guid, "reported by their character")
+    clean()
+end)
+
+T.test("social: Battle.net blocked players are on the Ignore list, and can be unblocked", function()
+    local ns = load({ blocked = { { 71, "Spammer#1234" } } })
+    open(ns)
+    ns.Friends.folds.ignored = nil
+    ns.Friends.Render()
+    local list = rows(ns.Friends.page.stack, "ignored")
+    T.eq(#list, 3, "two ignored, one blocked")
+    local m = menuOf(function() list[3].spec.onMenu(list[3]) end)
+    m.pick("unignore")
+    T.eq(SW.Calls("SetBlocked")[1][1], 71)
+    T.eq(SW.Calls("SetBlocked")[1][2], false)
+    frame(3)
+    T.eq(#rows(ns.Friends.page.stack, "ignored"), 2, "BN_BLOCK_LIST_UPDATED refreshed it")
+    ns.Friends.folds.ignored = true
+    clean()
+end)
+
+T.test("social: the Ignore list key opens Friends with the ignored players unfolded", function()
+    local ns = load()
+    ns.Friends.folds.ignored = true
+    SW.ToggleIgnore()
+    frame(20)
+    T.truthy(DaylightUI.Win.IsOpen(ns.Window.frame))
+    T.eq(ns.Window.frame.current, "friends")
+    T.isnil(ns.Friends.folds.ignored, "unfolded")
+    T.eq(#rows(ns.Friends.page.stack, "ignored"), 2)
+    ns.Friends.folds.ignored = true
+    clean()
+end)
+
+T.test("social: friends turned off or no Battle.net: the list says so, Add friend is off", function()
+    local ns = load()
+    SW.state.friendsOff = true
+    open(ns)
+    local page = ns.Friends.page
+    T.truthy(page.note:IsShown())
+    T.truthy(page.note:GetText():find("unavailable", 1, true), page.note:GetText())
+    T.truthy(page.add.off, "Add friend off")
+    stub.Key(function() page.add:Click() end)
+    T.isnil(stub.Asked(), "an off button asks nothing")
+    SW.state.friendsOff = false
+    SW.state.connected = false
+    ns.Window.Refresh("all")
+    frame(2)
+    T.truthy(page.note:GetText():find("Battle.net", 1, true), page.note:GetText())
+    local f = ns.Window.frame
+    T.falsy(f.status:IsShown(), "no status off Battle.net")
+    T.truthy(f.online:GetText():find("Battle.net", 1, true), "the header says so")
+    clean()
+end)
+
+T.test("social: requests: hover says when and what kind; Decline has Report; Block only for Battle.net requests", function()
+    local ns = load({ invites = { { inviteID = 21, accountName = "Bramblefoot#2231", creationTimestamp = time() - 2 * 86400, friendLevel = 1 },
+        { inviteID = 22, accountName = "Nyx", creationTimestamp = time() - 600, friendLevel = 3 } } })
+    open(ns)
+    tab(ns, "requests")
+    local list = ns.Data.Invites()
+    local lines = tipLines(function() ns.Requests.Tip(ns.Window.frame, list[1]) end)
+    T.truthy(has(lines, "2 days ago"), "when")
+    T.truthy(has(lines, _G.SOCIAL_UI_FRIEND_REQUESTS_CARD_BATTLE_NET_LABEL or "Battle.net friend"), "what kind")
+    local b = ns.Requests.page.pieces[1]
+    local m = menuOf(function() ns.Requests.Menu(b, list[1], b) end)
+    T.eq(table.concat(m.keys, ","), "decline,report,block")
+    m.pick("report")
+    T.eq(SW.Calls("Report")[1][3].bnet, 21, "reported by its Battle.net id")
+    m = menuOf(function() ns.Requests.Menu(b, list[2], b) end)
+    T.eq(table.concat(m.keys, ","), "decline,report", "a World of Warcraft friend's request: no Block")
+    T.truthy(ns.Requests.page.add, "Add friend on the page")
+    clean()
+end)
+
+T.test("social: an ally's pin near its end says how long it has; a sent request shows; Copy name and Report", function()
+    local allies = SW.Allies()
+    allies[1].stateData.pinExpirationDate = time() + 2 * 86400
+    allies[3].stateData.friendRequestSentThisSession = true
+    local ns = load({ allies = allies })
+    open(ns)
+    local halvar, lirien
+    for _, a in ipairs(ns.Data.Allies()) do
+        if a.short == "Halvar Stonefist" then halvar = a elseif a.short == "Lirien Vale" then lirien = a end
+    end
+    local lines = tipLines(function() ns.Allies.Tip(ns.Window.frame, halvar) end)
+    local pin = has(lines, "2 days")
+    T.truthy(pin, "time left")
+    T.eq(pin and pin.color, DaylightUI.Style.INK.WARN)
+    lines = tipLines(function() ns.Allies.Tip(ns.Window.frame, lirien) end)
+    T.truthy(has(lines, "Friend request sent"))
+    local m = menuOf(function() ns.Allies.Menu(ns.Window.frame, lirien) end)
+    T.truthy(m.values.report and m.values.copy, "Report and Copy character name")
+    m.pick("copy")
+    T.eq(stub.Asked(), "copyName", "shown to copy")
+    stub.Answer(true)
+    m.pick("report")
+    T.eq(SW.Calls("Report")[1][2], "Lirien Vale")
+    clean()
+end)
+
+T.test("social: an ally's history line is the game's own, with where it was", function()
+    local allies = SW.Allies()
+    allies[3].interactionData.interactions[1].contextData = { locationName = "Gnomeregan" }
+    allies[3].interactionData.interactions[1].description = "Completed a dungeon"
+    local ns = load({ allies = allies })
+    _G.RecentAlliesUtil = { GenerateContextStringForInteraction = function(i)
+        return i.description .. " (" .. i.contextData.locationName .. ")" end }
+    open(ns)
+    local lirien
+    for _, a in ipairs(ns.Data.Allies()) do if a.short == "Lirien Vale" then lirien = a end end
+    T.eq(lirien.what, "Completed a dungeon (Gnomeregan)")
+    _G.RecentAlliesUtil = nil
+    clean()
+end)
+
+T.test("social: the raid shows main tank and main assist, on the row and the hover", function()
+    local roster = SW.Roster()
+    roster[2][7] = { duty = "MAINTANK" }
+    roster[3][7] = { duty = "MAINASSIST" }
+    local ns = load({ raid = roster })
+    open(ns, SW.TAB.RaidList)
+    local slots = ns.Raid.page.cards[1].slots
+    T.truthy(slots[2].duty and slots[2].duty:IsShown(), "main tank mark")
+    T.eq(slots[2].duty and slots[2].duty:GetTexture(), ns.Raid.DUTY and ns.Raid.DUTY.MAINTANK)
+    T.truthy(slots[3].duty and slots[3].duty:IsShown())
+    T.falsy(slots[4].duty and slots[4].duty:IsShown())
+    local lines = tipLines(function() ns.Raid.Tip(slots[2], slots[2].member) end)
+    T.truthy(has(lines, _G.MAIN_TANK or "Main tank"))
+    clean()
+end)
+
+T.test("social: a finished ready check keeps its marks a while, then fades them", function()
+    local ns = load({ raid = SW.Roster() })
+    open(ns, SW.TAB.RaidList)
+    SW.state.ready = { raid1 = "ready", raid2 = "notready" }
+    stub.FireEvent("READY_CHECK", "Sunwalker Dawn", 30)
+    frame(2)
+    local s2 = ns.Raid.page.cards[1].slots[2]
+    T.truthy(s2.ready:IsShown())
+    -- The fake game's timers ignore their delay: hold the long one back.
+    local held, after = {}, C_Timer.After
+    C_Timer.After = function(d, fn) if d >= 5 then held[#held + 1] = fn else after(d, fn) end end
+    SW.state.ready = nil   -- the game forgets the answers when it ends
+    stub.FireEvent("READY_CHECK_FINISHED")
+    frame(2)
+    C_Timer.After = after
+    T.truthy(s2.ready:IsShown(), "still shown after it ends")
+    T.eq(#held, 1, "a wait before the fade")
+    for _, fn in ipairs(held) do fn() end
+    frame(80)
+    T.falsy(s2.ready:IsShown(), "faded and gone")
+    clean()
+end)
+
+T.test("social: Everyone is assistant has the game's hover, and says why it's off", function()
+    local ns = load({ raid = SW.Roster() })
+    SW.Raid(nil, "assist")
+    open(ns, SW.TAB.RaidList)
+    local enter = ns.Raid.page.assist:GetScript("OnEnter")
+    local lines = tipLines(function() enter(ns.Raid.page.assist) end)
+    T.truthy(#lines >= 2, "what it does")
+    local why = lines[#lines]
+    T.eq(why and why.color, DaylightUI.Style.INK.BAD, "not the leader: why, in red")
+    clean()
+end)
+
+T.test("social: saved instances: expired ones grayed, world bosses, the game's hover, Shift links, extend", function()
+    local ns = load({ raid = SW.Roster(), extend = true, bosses = { { "Azuregos", 86400 } } })
+    SW.state.saved = { { "Molten Core", 3 * 86400, 10, 6 }, { "Zul'Gurub", 0, 10, 4, { expired = true } } }
+    open(ns, SW.TAB.RaidList)
+    T.truthy(#SW.Calls("RequestRaidInfo") >= 1, "asked when the page showed")
+    local saved = ns.Data.Saved()
+    T.eq(#saved, 3, "two locks and a world boss")
+    T.truthy(saved[2] and saved[2].expired)
+    T.truthy(saved[3] and saved[3].worldBoss)
+    local lines = {}
+    for _, p in ipairs(ns.Raid.page.pieces) do if p.lineSpec then lines[#lines + 1] = p end end
+    T.eq(#lines, 3)
+    T.truthy(lines[1] and lines[1].lineSpec.tooltip and lines[1].lineSpec.link and lines[1].lineSpec.onRightClick)
+    T.truthy(lines[1] and lines[1].lineSpec.link and lines[1].lineSpec.link():find("instancelock", 1, true), "Shift-click links the lock")
+    T.isnil(lines[3] and lines[3].lineSpec.link and lines[3].lineSpec.link(), "a world boss has no link")
+    local m = menuOf(function() ns.Raid.SavedMenu(lines[2], saved[2]) end)
+    T.eq(m and m.values.extend, _G.REACTIVATE_RAID_LOCK or "Reactivate raid lock", "an expired lock is brought back")
+    if m then m.pick("extend") end
+    T.eq(SW.Calls("SetSavedInstanceExtend")[1] and SW.Calls("SetSavedInstanceExtend")[1][1], 2)
+    SW.state.extend = false
+    T.isnil(menuOf(function() ns.Raid.SavedMenu(lines[1], saved[1]) end), "no extending on this client: no menu")
+    clean()
+end)
+
+T.test("social: the raid menu copies a name and reports a member; a level-up redraws the row", function()
+    local ns = load({ raid = SW.Roster() })
+    local guid = _G.UnitGUID
+    _G.UnitGUID = function(u) return "Player-1-" .. tostring(u) end
+    open(ns, SW.TAB.RaidList)
+    local slot = ns.Raid.page.cards[1].slots[4]
+    local m = menuOf(function() ns.Raid.Menu(slot, slot.member) end)
+    T.truthy(m.values.copy and m.values.report)
+    m.pick("report")
+    T.eq(SW.Calls("Report")[1] and SW.Calls("Report")[1][2], "Thessaly Moor")
+    SW.state.roster[8][3] = 59
+    stub.FireEvent("UNIT_LEVEL", "raid8")
+    frame(2)
+    T.eq(ns.Raid.page.cards[2].slots[3].level:GetText(), "59")
+    _G.UnitGUID = guid
+    clean()
+end)
+
+-- A friend's friends on the card's back, and the invite picker for a friend on two
+-- game accounts (the picks in the social mock-ups, take A of each).
+
+T.test("social: View friends turns the card over to their friends; + sends a request; back returns", function()
+    local ns = load({ fof = { [3] = { { 501, "Bramble#2231", false }, { 502, "Jonno", true }, { 503, "Quill#4417", false } } } })
+    open(ns)
+    local page = ns.Friends.page
+    local kit = friendNamed(ns, "Kit")
+    local m = menuOf(function() ns.Friends.Menu(ns.Window.frame, kit) end)
+    T.truthy(m.values.view, "View friends in the menu")
+    stub.Key(function() m.pick("view") end)
+    frame(30)
+    local d = page.detail
+    T.truthy(d:IsOpen(), "the card opened for them")
+    T.truthy(d:IsFlipped(), "turned over")
+    T.eq(SW.Calls("BNRequestFOFInfo")[1][1], 3, "asked Battle.net")
+    local fof = ns.Friends.fof
+    local list = rows(fof.stack, "fof")
+    T.eq(#list, 3, "everyone")
+    T.eq(list[1].spec.action and "+" or "none", "none", "a mutual friend first, dimmed, no +")
+    T.truthy(list[2].spec.action, "a potential friend has +")
+    stub.Key(function() list[2].spec.action.onClick(list[2]) end)
+    T.eq(SW.Calls("BNSendFriendInviteByID")[1][1], 501)
+    frame(5)
+    list = rows(fof.stack, "fof")
+    T.isnil(list[2].spec.action, "requested: no + any more")
+    -- The chips: the game's three views.
+    stub.Key(function() fof.chips.mutual:Click() end)
+    frame(5)
+    T.eq(#rows(fof.stack, "fof"), 1, "mutual only")
+    stub.Key(function() fof.chips.potential:Click() end)
+    frame(5)
+    T.eq(#rows(fof.stack, "fof"), 2, "potential only")
+    -- Back to the card.
+    stub.Key(function() fof.back:Click() end)
+    frame(30)
+    T.falsy(d:IsFlipped())
+    T.truthy(d.frame:IsShown())
+    clean()
+end)
+
+T.test("social: a World of Warcraft friend's friends can't be viewed, as the game has it", function()
+    local friends = SW.Friends()
+    friends[3].friendLevel = 3
+    local ns = load({ friends = friends })
+    open(ns)
+    local m = menuOf(function() ns.Friends.Menu(ns.Window.frame, friendNamed(ns, "Kit")) end)
+    T.isnil(m.values.view)
+    clean()
+end)
+
+T.test("social: picking another friend while their friends show turns to the new friend's", function()
+    local ns = load({ fof = { [3] = { { 501, "Bramble#2231", false } }, [1] = { { 601, "Wynn#1093", false } } } })
+    open(ns)
+    local m = menuOf(function() ns.Friends.Menu(ns.Window.frame, friendNamed(ns, "Kit")) end)
+    stub.Key(function() m.pick("view") end)
+    frame(30)
+    local mara
+    for _, b in ipairs(rows(ns.Friends.page.stack, "friend")) do if b.spec.friend.account == "Mara" then mara = b end end
+    stub.Key(function() mara:Click() end)
+    frame(30)
+    T.truthy(ns.Friends.page.detail:IsFlipped(), "still turned over")
+    T.eq(SW.Calls("BNRequestFOFInfo")[2][1], 1, "asked for Mara's")
+    T.eq(rows(ns.Friends.fof.stack, "fof")[1].spec.text, "Wynn#1093")
+    clean()
+end)
+
+T.test("social: a friend on two characters you can invite: Invite opens a menu of them; one you can't is off with why", function()
+    local friends = SW.Friends()
+    friends[3].gameAccounts = {
+        { gameAccountID = 777, clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID, characterName = "Wren Haddock",
+          classFilename = "ROGUE", characterLevel = 33, areaName = "Ironforge", raceName = "Gnome", playerGuid = "Player-1-Wren" },
+        { gameAccountID = 778, clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID, characterName = "Kael Ashmoor",
+          classFilename = "MAGE", characterLevel = 50, areaName = "Tanaris", raceName = "Human", playerGuid = "Player-1-Kael",
+          realmDisplayName = "CAMWOW US1 Realm 3 PvE" },
+    }
+    friends[3].gameAccountInfo.realmDisplayName = "CAMWOW US1 Realm 8 PvP"
+    friends[3].gameAccounts[1].realmDisplayName = "CAMWOW US1 Realm 8 PvP"
+    local ns = load({ friends = friends })
+    DaylightUI.Alts.RulesetOf = function(r) return type(r) == "string" and r:match("(%a+)$") or nil end
+    DaylightUI.Alts.SameRuleset = function(r) return r == nil or r:match("(%a+)$") == "PvP" end
+    open(ns)
+    local kit = friendNamed(ns, "Kit")
+    T.eq((ns.Data.Invitable(kit)), 2, "two to pick from")
+    local spec = ns.Friends.Spec(kit)
+    T.truthy(spec.buttons[1].more, "Invite shows it opens a menu")
+    local m = menuOf(function() spec.buttons[1].onClick(ns.Friends.page.detail.buttons[1]) end)
+    T.truthy(m, "a menu, not an invite")
+    T.eq(#SW.Calls("InviteFriend"), 0)
+    local picks = 0
+    for _, k in ipairs(m.keys) do if not k:find("^why") and k ~= "head" then picks = picks + 1 end end
+    T.eq(picks, 2, "the two you can invite")
+    local why
+    for _, k in ipairs(m.keys) do if k:find("^why") then why = m.values[k] end end
+    T.truthy(why and why:find("Kael Ashmoor", 1, true) and why:find("ruleset", 1, true), tostring(why))
+    m.pick("acc:777")
+    T.eq(SW.Calls("InviteFriend")[1][1], 777, "the one picked")
+    clean()
+end)
+
+T.test("social: a friend with one character you can invite: Invite invites at once, no menu", function()
+    local ns = load()
+    open(ns)
+    local kit = friendNamed(ns, "Kit")
+    local spec = ns.Friends.Spec(kit)
+    T.falsy(spec.buttons[1].more)
+    local m = menuOf(function() spec.buttons[1].onClick(ns.Friends.page.detail.buttons[1]) end)
+    T.isnil(m, "no menu")
+    T.eq(SW.Calls("InviteFriend")[1][1], kit.gameAccountID)
     clean()
 end)

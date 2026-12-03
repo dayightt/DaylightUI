@@ -53,7 +53,7 @@ function Header.New(area, actions)
     h.back = p:CreateTexture(nil, "BACKGROUND")
     h.back:SetAllPoints(p)
     local c = Style.BACKGROUND
-    h.back:SetColorTexture(c[1], c[2], c[3], Header.BACK)
+    DUI.Palette.Paint(h.back, "SetColorTexture", c, Header.BACK)
     h.back:Hide()
     h.icon = p:CreateTexture(nil, "ARTWORK")
     h.icon:SetSize(Header.ICON, Header.ICON)
@@ -143,7 +143,10 @@ function Header.Update(h, m, cfg, session)
     h.icon:SetVertexColor(Style.Accent())
     h.modeLink.SetLabel(md.label)
     local name, length = m.FightTitle()
-    h.fight:SetText(name or "")
+    -- A threat list's title is the mob's name, secret in an instance: it goes
+    -- straight onto the text, never truth-tested (the client refuses that).
+    if type(name) == "nil" then name = "" end
+    h.fight:SetText(name)
     if not m.fight and not m.Sample() and C_DamageMeter and C_DamageMeter.GetSessionDurationSeconds then
         local st = m.SessionType()
         if st ~= nil then
@@ -158,7 +161,6 @@ function Header.Update(h, m, cfg, session)
     else
         h.timer:SetText("")
     end
-    Header.PlaceFight(h)   -- the clock's width changed
     if cfg.headerTotal == true then
         local t   -- (secret in a fight: only ever asked whether it's there)
         if type(session) == "table" then t = session.totalAmount end
@@ -166,7 +168,36 @@ function Header.Update(h, m, cfg, session)
         h.total:SetText(ns.Meter.Short(t))
         Style.InkText(h.total, "pop")
     end
+    Header.PlaceFight(h)   -- the clock's and the total's widths changed
 end
+
+-- In a fight the total is secret, and a text showing a secret answers a
+-- secret width. The room is then measured on a plain number of the widest
+-- likely size, in the total's own font, on a text of its own.
+-- The sample never changes, so its width is kept per font (asked every tick
+-- of a fight).
+local measure
+local measured = {}
+function Header.SecretTotalWidth(h)
+    local font, size, flags = h.total:GetFont()
+    if not font then return nil end
+    local scale = UIParent:GetEffectiveScale()
+    if measured.w and measured.font == font and measured.size == size and measured.flags == flags
+        and measured.sample == Header.TOTAL_SAMPLE and measured.scale == scale then
+        return measured.w
+    end
+    measure = measure or UIParent:CreateFontString(nil, "BACKGROUND")
+    measure:Hide()
+    if measure:SetFont(font, size, flags) == false then return nil end
+    measure:SetText(Header.TOTAL_SAMPLE)
+    local w = measure:GetStringWidth()
+    if type(w) == "number" and not isSecret(w) then
+        measured.font, measured.size, measured.flags, measured.sample, measured.w = font, size, flags, Header.TOTAL_SAMPLE, w
+        measured.scale = scale
+        return w
+    end
+end
+Header.TOTAL_SAMPLE = "888.8K"
 
 -- The fight's name reaches to the clock (or the total) at rest, and to the
 -- buttons while they're out: never cut short by buttons that aren't there.
@@ -177,16 +208,22 @@ function Header.PlaceFight(h, snap)
         room = room + h.tools:GetWidth()
     else
         local w = h.timer:GetStringWidth()
-        if type(w) == "number" and w > 0 then room = room + w + 2 end
+        if type(w) == "number" and not isSecret(w) and w > 0 then room = room + w + 2 end
         if h.total:IsShown() then
             local t = h.total:GetStringWidth()
+            if isSecret(t) then t = Header.SecretTotalWidth(h) end
             if type(t) == "number" and t > 0 then room = room + t + 8 end
         end
     end
     -- The link is as wide as its words, up to the room left (glides there).
-    local function place(r)
-        h.fightRoom = r
-        h.fightLink:SetPoint("RIGHT", h.inner, "RIGHT", -r, 0)
+    -- One placer per header, made once: this runs every tick of a fight.
+    local place = h.placeFight
+    if not place then
+        place = function(r)
+            h.fightRoom = r
+            h.fightLink:SetPoint("RIGHT", h.inner, "RIGHT", -r, 0)
+        end
+        h.placeFight = place
     end
     if snap or h.fightRoom == nil then
         DUI.Motion.Tween(h.fightLink, 0, 0, 0)
@@ -214,6 +251,17 @@ function Header.Blind(h, to, snap)
         return
     end
     DUI.Motion.Tween(h.inner, from, to, DUI.Motion.NORMAL, step, done)
+end
+
+-- One of its buttons has its menu open. The menu sits outside the window, so
+-- the mouse on it still counts as over the meter.
+function Header.MenuOpen(h)
+    local owner = DUI.Widgets.menuOwner
+    if owner == nil then return false end
+    for _, b in pairs(h.buttons) do
+        if b == owner then return true end
+    end
+    return false
 end
 
 -- The mouse came or went: the buttons cross-fade with the clock (and a

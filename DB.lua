@@ -27,10 +27,12 @@ DB.GENERAL_DEFAULTS = {
     windowBar = "general", -- bars in Daylight UI's windows (W.Bar); "general" = barTexture
     windowBack = "general", -- their empty part; "general" = barBack
     accent = "classGradient",
-    lastNames = { -- first and last names, one switch per element
-        player = true, target = true, targettarget = true, focus = true, focustarget = true, pet = true, partyTarget = true,
-        party = true, raid = true, nameplates = true, tooltip = true, character = true, inspect = true,
-        threat = false, -- the threat meter's rows are narrow
+    lastNames = { -- how players' names are written, one style per element (DUI.NAME_STYLES)
+        player = "full", target = "full", targettarget = "full", focus = "full", focustarget = "full", pet = "full",
+        partyTarget = "full", party = "full", raid = "full", nameplates = "full", tooltip = "full", character = "full",
+        inspect = "full",
+        threat = "first", -- the threat meter's rows are narrow
+        rolls = "first", -- loot roll cards: a first name unless two share it
     },
     rpNames = true, -- Total RP 3 roleplay names instead of the game's (DUI.UnitName)
     accentColor = { 0.412, 0.365, 0.667 }, -- the accent when set to a custom color
@@ -46,9 +48,18 @@ DB.GENERAL_DEFAULTS = {
     brightness = 0.95,
     borderAlpha = 1,
     shadowAlpha = 0.35,
+    -- Every border and shadow at rest (Style.RestColorsOf): "shell" and "black"
+    -- are the look's own colors; else "accent", "class" or "custom" (the color below).
+    borderColor = "shell",
+    borderCustom = { 0.72, 0.70, 0.66 },
+    shadowColor = "black",
+    shadowCustom = { 0.72, 0.70, 0.66 },
     windowAlpha = 0.85, -- every window's background, Daylight UI's and skinned game ones (Shell opts.window)
     windowTint = "daylight", -- their color: "daylight" (the look's own), "class" (a dark class tint), "custom"
     windowTintColor = { 0.078, 0.078, 0.090 }, -- the color when windowTint is "custom"
+    -- A theme's replacements for built-in colors, by role id (Palette.lua). Only
+    -- themes set it; empty is Daylight UI's own colors.
+    palette = {},
     borderPx = 8,
     heavyBorder = true,
     gradientBorder = false, -- window borders sweep along a gradient accent (Daylight's or the class's)
@@ -60,6 +71,8 @@ DB.GENERAL_DEFAULTS = {
     smoothBars = true,
     motion = true, -- windows glide in, spells ping, numbers count up. Off snaps everything
     buttonGlow = "circle", -- the main buttons' animated glow: "none" or a W.GLOW_STYLES key
+    windowMotion = "glide", -- how windows open and close: "glide" or a plugin's "<plugin>:<key>" (Motion.WINDOW_MOTIONS)
+    shellStyle = "daylight", -- how every shell is drawn: "daylight" or a plugin's "<plugin>:<key>" (Style.SHELL_STYLES)
     portraitFlare = true, -- the ring of embers round a window's icon as it opens (Win.PlayGlow). Needs motion
     sounds = true, -- soft UI sounds instead of the game's (Sound.lua). Off = the game's everywhere
     soundKinds = { -- per kind: "soft" (Daylight UI's) | "game" (the game's) | "none" (Sound.KINDS)
@@ -67,6 +80,7 @@ DB.GENERAL_DEFAULTS = {
     },
     fadeIn = true, -- the UI fades in on login and /reload
     fadeOpenWorldOnly = false, -- nothing fades in dungeons, raids, battlegrounds and arenas (Fade.Aside)
+    fadeOnFlight = false, -- the whole UI fades while on a flight path (Fade.CheckFlight)
     fadeAllWas = {}, -- each part's Visible pick from before the Fade page's "only when something changes" switch went on
     textOutline = "OUTLINE", -- text outline: "OUTLINE", "THICKOUTLINE" or "" (none)
     textShadow = true, -- a small soft drop shadow under text
@@ -168,17 +182,6 @@ local function copy(v)
 end
 DB.Copy = copy
 
--- This character's first name and realm as "First-Realm", the key every
--- character used before last names were added (DaylightMogul still uses it).
--- Nil while the game doesn't know the name yet (it says "Unknown" early in
--- loading). GetRealmName is stable at every point.
-function DB.ShortKey()
-    local name = UnitName and UnitName("player")
-    if type(name) ~= "string" or name == "" or name == (UNKNOWNOBJECT or "Unknown") then return nil end
-    local realm = GetRealmName and GetRealmName() or ""
-    return name .. "-" .. tostring(realm)
-end
-
 -- This character's last name (UnitFullName's second value on this client),
 -- or nil before it's available (early in loading) or if there is none.
 local function lastName()
@@ -187,6 +190,77 @@ local function lastName()
     if DUI.IsSecret(first) or DUI.IsSecret(last) then return nil end
     if type(first) ~= "string" or type(last) ~= "string" or last == "" then return nil end
     return first, last
+end
+
+-- A realm name without spaces or dashes, the way GetNormalizedRealmName gives it.
+local function squash(realm)
+    return (string.gsub(string.lower(tostring(realm)), "[%s%-']", ""))
+end
+
+-- The realm this character was saved under before. With the same name saved on
+-- more than one realm, the game's normalized realm name picks one, then the
+-- character's class; still unsure gives nil. Found ones are kept for the session.
+local foundRealm = {}
+local function savedRealm(name)
+    if foundRealm[name] then return foundRealm[name] end
+    local sv = _G.DaylightUIDB
+    local chars = type(sv) == "table" and type(sv.characters) == "table" and sv.characters or nil
+    if not chars then return nil end
+    local found = {}
+    for key, c in pairs(chars) do
+        local who, r = string.match(tostring(key), "^(.-)%-(.+)$")
+        if who == name and r then found[#found + 1] = { realm = r, c = c } end
+    end
+    if #found > 1 then
+        local normal = type(GetNormalizedRealmName) == "function" and GetNormalizedRealmName()
+        if type(normal) == "string" and normal ~= "" then
+            local keep = {}
+            for _, f in ipairs(found) do
+                if squash(f.realm) == squash(normal) then keep[#keep + 1] = f end
+            end
+            if #keep > 0 then found = keep end
+        end
+    end
+    -- An entry saved with another class is someone else of the same name.
+    local myClass
+    if type(UnitClass) == "function" then myClass = select(2, UnitClass("player")) end
+    if type(myClass) == "string" and not DUI.IsSecret(myClass) then
+        local same, unknown = {}, {}
+        for _, f in ipairs(found) do
+            local c = type(f.c) == "table" and f.c or {}
+            local inv = type(c.inventory) == "table" and c.inventory or {}
+            local theirs = c.class or inv.class
+            if theirs == myClass then same[#same + 1] = f
+            elseif theirs == nil then unknown[#unknown + 1] = f end
+        end
+        found = #same > 0 and same or unknown
+    end
+    if #found ~= 1 then return nil end
+    foundRealm[name] = found[1].realm
+    return found[1].realm
+end
+
+-- The realm name. On some logins the game hands back an empty realm name for a
+-- whole session (seen in game); keyed on that, the character started over with
+-- nothing saved. Then the realm it was saved under before stands in.
+local function realmOf(first)
+    if type(GetRealmName) ~= "function" then return "" end
+    local realm = GetRealmName()
+    if type(realm) ~= "string" then return "" end
+    if realm ~= "" then return realm end
+    local f, last = lastName()
+    return (f and savedRealm(f .. " " .. last)) or savedRealm(first) or ""
+end
+
+-- This character's first name and realm as "First-Realm", the key every
+-- character used before last names were added (an older DaylightMogul asks by it;
+-- DaylightMogul now keys characters "First Last-Realm" like DB.CharKey).
+-- Nil while the game doesn't know the name yet (it says "Unknown" early in
+-- loading).
+function DB.ShortKey()
+    local name = UnitName and UnitName("player")
+    if type(name) ~= "string" or name == "" or name == (UNKNOWNOBJECT or "Unknown") then return nil end
+    return name .. "-" .. realmOf(name)
 end
 
 -- This character as "First Last-Realm". Two characters can share a first
@@ -210,6 +284,9 @@ end
 -- gold, mail name, mailbox ledger) rather than settings both can start from.
 DB.OWN_KEYS = { inventory = true, money = true, mailName = true, ledger = true, class = true }
 
+-- Which profile a character is on.
+DB.PICK_KEYS = { profile = true, specProfiles = true, padProfile = true }
+
 -- Folds keys this character was saved under before into its one entry.
 -- "First-Last" (UnitFullName's, mistaken for a realm before 0.1.14): all of
 -- it, then dropped. "First-Realm" (the old key), once: every setting it has
@@ -218,10 +295,42 @@ DB.OWN_KEYS = { inventory = true, money = true, mailName = true, ledger = true, 
 -- character's (matching mail name, else same class); those are then removed.
 function DB.AdoptOldKeys()
     local key, short = DB.CharKey(), DB.ShortKey()
-    local first, last = lastName()
-    if not key or not first then return end
-    local chars = DB.Root().characters
+    if not key then return end
     local c = DB.Character()
+    local chars = DB.Root().characters
+    -- An entry saved while the game gave no realm name ("First Last-"): this
+    -- entry's own values win, the rest comes along. Its profile choice stays
+    -- behind: it was made while the character looked reset, and this entry
+    -- having none means it was on the standard profile.
+    local bare = string.match(key, "^(.-%-)")
+    if bare and bare ~= key and type(chars[bare]) == "table" then
+        for k, v in pairs(chars[bare]) do
+            if c[k] == nil and not DB.PICK_KEYS[k] then c[k] = v end
+        end
+        chars[bare] = nil
+    end
+    -- The GUID stays the same whatever the name or realm read as, so it finds the
+    -- character's entry when the key no longer does (a realm renamed or misread).
+    -- A new entry gives way to the one the character was set up under.
+    local guid = UnitGUID and UnitGUID("player")
+    if guid ~= nil and not DUI.IsSecret(guid) and type(guid) == "string" then
+        for k, other in pairs(chars) do
+            if k ~= key and type(other) == "table" and other.guid == guid then
+                local into, from = c, other
+                if c.install == nil and other.install ~= nil then
+                    chars[key] = other
+                    into, from, c = other, c, other
+                end
+                for f, v in pairs(from) do
+                    if into[f] == nil then into[f] = v end
+                end
+                chars[k] = nil
+            end
+        end
+        c.guid = guid
+    end
+    local first, last = lastName()
+    if not first then return end
     local old = first .. "-" .. last
     if old ~= key and old ~= short and type(chars[old]) == "table" then
         for k, v in pairs(chars[old]) do
@@ -250,12 +359,15 @@ function DB.AdoptOldKeys()
 end
 
 -- A character's entry: { install, profile, specProfiles = { [1], [2] }, padProfile, lastSpec }.
--- This character's "First-Realm" key (DaylightMogul's) finds its own entry.
+-- This character's old "First-Realm" key (an older DaylightMogul's) finds its own
+-- entry too. Another key with no entry is nil: asking about a character never
+-- makes an empty entry for it (DaylightMogul asks by its own key).
 function DB.Character(key)
     local root = DB.Root()
     if type(root.characters) ~= "table" then root.characters = {} end
     local chars = root.characters
     if key ~= nil and key == DB.ShortKey() then key = nil end
+    if key ~= nil and chars[key] == nil and key ~= DB.CharKey() then return nil end
     key = key or DB.CharKey()
     -- Name not known yet: a scratch entry that's never saved.
     if not key then
@@ -310,7 +422,14 @@ function DB.Pick(spec)
     local function real(n) return type(n) == "string" and type(sv.profileData[n]) == "table" and n or nil end
     local name
     if DB.PadUI() then name = real(c.padProfile) end
-    if not name and DB.DualSpec() and type(c.specProfiles) == "table" then name = real(c.specProfiles[spec or DB.SpecGroup()]) end
+    -- Profiles chosen per talent set are only made with two sets, and a character
+    -- never loses its second, so they count even while the game still says one
+    -- (early at login): the character's own choice would win, then the talents
+    -- would ask to switch on every login.
+    local perSet = type(c.specProfiles) == "table" and next(c.specProfiles) ~= nil
+    if not name and (DB.DualSpec() or perSet) and type(c.specProfiles) == "table" then
+        name = real(c.specProfiles[spec or DB.SpecGroup()])
+    end
     return name or real(c.profile) or DB.Fallback()
 end
 
@@ -365,16 +484,23 @@ end
 -- meter's own windows now use the panel's.
 DB.BACKS = { { "Chat", "panelAlpha" }, { "InfoPanel", "panelAlpha" }, { "Quests", "boxAlpha" },
              { "Buffs", "settings.backgroundAlpha" }, { "Buffs", "settings.debuff.backgroundAlpha" } }
--- Every background with a "Separate ... background opacity" switch. General's
--- Apply turns them all off (Options.ApplyWindowAlpha). Add new ones here.
-DB.ALL_BACKS = { { "InfoPanel", "databar.alpha" }, { "InfoPanel", "map.alpha" },
-                 { "InfoPanel", "meter.alpha" }, { "QoL", "lootFeedAlpha" },
-                 { "Chat", "sideAlpha" }, { "Tooltip", "bgAlpha" } }
-for _, b in ipairs(DB.BACKS) do DB.ALL_BACKS[#DB.ALL_BACKS + 1] = b end
-for _, scope in ipairs({ "Bags", "Character", "NPC", "Book", "Inspect", "Professions", "GroupFinder",
-                         "Mailbox", "Social", "Legacy", "Skins" }) do
-    DB.ALL_BACKS[#DB.ALL_BACKS + 1] = { scope, "windowAlpha" }
-end
+-- The border, shadow and background settings a window or panel can have of
+-- its own (Style.LookOf), under General's names.
+DB.LOOK_KEYS = { "heavyBorder", "gradientBorder", "borderPx", "cornerPx", "borderAlpha",
+                 "shadowPx", "shadowAlpha", "windowAlpha", "windowTint", "windowTintColor",
+                 "borderColor", "borderCustom", "shadowColor", "shadowCustom" }
+
+-- Every section with a "Use Daylight UI global style" switch ({ scope, path of
+-- its look table }). General's Apply turns them all back on
+-- (Options.ApplyGlobalStyle). Add new ones here. Meter windows the player
+-- makes are handled by the meters themselves.
+DB.WINDOW_SCOPES = { "Bags", "Character", "NPC", "Book", "Inspect", "Professions", "GroupFinder",
+                     "Mailbox", "Social", "Guild", "Legacy", "Skins", "AuctionHouse" }
+DB.LOOKS = { { "Chat", "frameStyle" }, { "InfoPanel", "frameStyle" }, { "InfoPanel", "map.frameStyle" },
+             { "InfoPanel", "databar.frameStyle" }, { "InfoPanel", "meter.frameStyle" }, { "InfoPanel", "threat.frameStyle" },
+             { "Quests", "frameStyle" }, { "Tooltip", "frameStyle" }, { "Buffs", "settings.frameStyle" },
+             { "Buffs", "settings.debuff.frameStyle" }, { "QoL", "lootFeedFrame" }, { "QoL", "flightFrame" } }
+for _, scope in ipairs(DB.WINDOW_SCOPES) do DB.LOOKS[#DB.LOOKS + 1] = { scope, "frameStyle" } end
 function DB.OwnBacks(p)
     if type(p.modules) ~= "table" then return end
     local g = type(p.general) == "table" and tonumber(p.general.windowAlpha) or 0.85
@@ -390,6 +516,151 @@ function DB.OwnBacks(p)
     if type(ip) == "table" then
         for _, k in ipairs({ "meter", "meter2", "threat" }) do
             if type(ip[k]) == "table" then ip[k].bgAlpha = nil end
+        end
+    end
+end
+
+-- Each section's old look settings (a "Separate ... background opacity"
+-- switch, a border switch, its own border thickness or style) move into its
+-- look table, with its global style off, so nothing a player set changes.
+-- The rest of the section's look starts from the profile's own General values,
+-- as it showed them before, except what the section has by design (its
+-- default differs from General's: the data bar's missing border). Saved
+-- values only; the old keys go. Runs on every profile as it's filled, and
+-- does nothing once the old keys are gone.
+local function num(v, d) if type(v) == "number" then return v end return d end
+local function designed(scope, path, k)
+    local d = moduleDefaults[scope] and DB.GetPath(moduleDefaults[scope], path)
+    return type(d) == "table" and d[k] ~= nil and type(d[k]) ~= "table" and d[k] ~= DB.GENERAL_DEFAULTS[k]
+end
+local function ownLook(p, m, scope, path, values)
+    local look = DB.GetPath(m, path)
+    if type(look) ~= "table" then look = {}; DB.SetPath(m, path, look) end
+    if look.global ~= false then
+        look.global = false
+        local g = type(p.general) == "table" and p.general or {}
+        for _, k in ipairs(DB.LOOK_KEYS) do
+            if look[k] == nil and g[k] ~= nil and not designed(scope, path, k) then look[k] = copy(g[k]) end
+        end
+    end
+    for k, v in pairs(values or {}) do look[k] = v end
+end
+local function clear(m, ...)
+    for i = 1, select("#", ...) do DB.SetPath(m, (select(i, ...)), nil) end
+end
+
+-- A box with an opacity switch (own, alpha) and maybe a border switch.
+local function boxLook(p, m, scope, path, own, alpha, border)
+    local vals, mine = {}, false
+    if DB.GetPath(m, own) == true then vals.windowAlpha, mine = num(DB.GetPath(m, alpha), 0.85), true end
+    if border and DB.GetPath(m, border) == false then vals.borderAlpha, mine = 0, true end
+    if mine then ownLook(p, m, scope, path, vals) end
+    clear(m, own, alpha)
+    if border then clear(m, border) end
+end
+
+-- A section's old border color pick of its own (shown only with its own look)
+-- becomes its look's Border color: plain = the choice that meant none.
+local function oldColor(vals, mode, custom, plain)
+    if mode == nil or mode == plain then return false end
+    vals.borderColor = mode
+    if mode == "custom" and type(custom) == "table" then vals.borderCustom = copy(custom) end
+    return true
+end
+
+local function chatLook(p, chat)
+    local vals, mine = {}, chat.sideAlphaOwn == true
+    if chat.panelAlphaOwn == true then vals.windowAlpha, mine = num(chat.panelAlpha, 0.85), true end
+    if chat.border == "flat" then
+        vals.heavyBorder, vals.borderPx, mine = false, num(chat.borderSize, 1), true
+    elseif chat.border == "none" then
+        vals.borderAlpha, mine = 0, true
+    elseif chat.border == "daylight" and chat.style == "classic" then
+        mine = true
+    end
+    if oldColor(vals, chat.borderColor, chat.borderCustom, "shell") then mine = true end
+    if mine then ownLook(p, chat, "Chat", "frameStyle", vals) end
+    clear(chat, "panelAlphaOwn", "panelAlpha", "border", "borderSize", "borderColor", "borderCustom")
+end
+
+local function infoPanelLook(p, ip)
+    -- The minimap box once shared the panel's look (the info panel's map box
+    -- upgrade, done here when it hasn't run yet).
+    if not p.mapBox1 then
+        p.mapBox1 = true
+        local map = type(ip.map) == "table" and ip.map or {}
+        for from, to in pairs({ panelAlphaOwn = "alphaOwn", panelAlpha = "alpha", panelBorder = "border" }) do
+            if ip[from] ~= nil and map[to] == nil then map[to] = ip[from] end
+        end
+        if next(map) ~= nil then ip.map = map end
+    end
+    -- A meter's own window used to take the panel's opacity.
+    local panelOwn = ip.panelAlphaOwn == true and num(ip.panelAlpha, 0.85) or nil
+    local function meter(path)
+        local w = DB.GetPath(ip, path)
+        if type(w) ~= "table" then return end
+        if panelOwn and w.alphaOwn ~= true then w.alphaOwn, w.alpha = true, panelOwn end
+        boxLook(p, ip, "InfoPanel", path .. ".frameStyle", path .. ".alphaOwn", path .. ".alpha", path .. ".border")
+    end
+    meter("meter")
+    meter("threat")
+    if type(ip.meters) == "table" and type(ip.meters.windows) == "table" then
+        for id in pairs(ip.meters.windows) do meter("meters.windows." .. tostring(id)) end
+    end
+    boxLook(p, ip, "InfoPanel", "frameStyle", "panelAlphaOwn", "panelAlpha", "panelBorder")
+    if type(ip.map) == "table" then boxLook(p, ip, "InfoPanel", "map.frameStyle", "map.alphaOwn", "map.alpha", "map.border") end
+    local bar = type(ip.databar) == "table" and ip.databar
+    if bar then
+        local ba = num(bar.borderAlpha, nil)
+        boxLook(p, ip, "InfoPanel", "databar.frameStyle", "databar.alphaOwn", "databar.alpha")
+        if ba and ba ~= 0 then ownLook(p, ip, "InfoPanel", "databar.frameStyle", { borderAlpha = ba }) end
+        bar.borderAlpha = nil
+    end
+end
+
+-- Tooltips had their own look switched on from the start; it was only saved
+-- when switched off (then they followed General) or changed.
+local function tooltipLook(p, tip)
+    local g = type(p.general) == "table" and p.general or {}
+    if tip.bgAlphaOwn == false then
+        ownLook(p, tip, "Tooltip", "frameStyle", { windowAlpha = num(g.windowAlpha, 0.85) })
+    elseif tip.bgAlpha ~= nil or tip.borderPx ~= nil then
+        local px = num(tip.borderPx, 8)
+        ownLook(p, tip, "Tooltip", "frameStyle", { windowAlpha = num(tip.bgAlpha, 0.92),
+            borderPx = math.max(1, px), borderAlpha = px <= 0 and 0 or nil })
+    end
+    clear(tip, "bgAlphaOwn", "bgAlpha", "borderPx", "richAlpha")
+end
+
+function DB.SectionLooks(p)
+    local mods = p.modules
+    if type(mods) ~= "table" then return end
+    local function mod(name) return type(mods[name]) == "table" and mods[name] or nil end
+    for _, scope in ipairs(DB.WINDOW_SCOPES) do
+        local m = mod(scope)
+        if m then boxLook(p, m, scope, "frameStyle", "windowAlphaOwn", "windowAlpha") end
+    end
+    if mod("Chat") then chatLook(p, mods.Chat) end
+    if mod("InfoPanel") then infoPanelLook(p, mods.InfoPanel) end
+    local q = mod("Quests")
+    if q then boxLook(p, q, "Quests", "frameStyle", "boxAlphaOwn", "boxAlpha", "boxBorder") end
+    if mod("Tooltip") then tooltipLook(p, mods.Tooltip) end
+    local buffs = mod("Buffs")
+    if buffs and type(buffs.settings) == "table" then
+        boxLook(p, buffs, "Buffs", "settings.frameStyle", "settings.backgroundAlphaOwn", "settings.backgroundAlpha")
+        if type(buffs.settings.debuff) == "table" then
+            boxLook(p, buffs, "Buffs", "settings.debuff.frameStyle", "settings.debuff.backgroundAlphaOwn", "settings.debuff.backgroundAlpha")
+        end
+    end
+    local qol = mod("QoL")
+    if qol then
+        for _, part in ipairs({ "lootFeed", "flight" }) do
+            local vals = {}
+            if oldColor(vals, qol[part .. "BorderColor"], qol[part .. "BorderCustom"], "normal") then
+                ownLook(p, qol, "QoL", part .. "Frame", vals)
+            end
+            boxLook(p, qol, "QoL", part .. "Frame", part .. "AlphaOwn", part .. "Alpha", part .. "Border")
+            clear(qol, part .. "BorderColor", part .. "BorderCustom")
         end
     end
 end
@@ -466,6 +737,77 @@ function DB.KeepEnglishTags(p)
     if p.modules.Chat.tagLetters == nil then p.modules.Chat.tagLetters = "english" end
 end
 
+-- Rich became the tooltips' default. A profile from before keeps the Simple
+-- look it had, unless it already picked Rich.
+function DB.KeepSimpleTips(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.Tooltip) ~= "table" then p.modules.Tooltip = {} end
+    if p.modules.Tooltip.style == nil then p.modules.Tooltip.style = "simple" end
+end
+
+-- Proc Alerts came after these profiles were made: they start off, and the
+-- welcome offers them with a preview. One already switched on stays on.
+function DB.ProcsOff(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.Procs) ~= "table" then p.modules.Procs = {} end
+    if p.modules.Procs.enabled == nil then p.modules.Procs.enabled = false end
+end
+
+-- Last light came after these profiles were made: it starts off, so nothing on
+-- an updating player's screen changes. One already switched on stays on.
+function DB.LastLightOff(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.QoL) ~= "table" then p.modules.QoL = {} end
+    if p.modules.QoL.lastLight == nil then p.modules.QoL.lastLight = false end
+end
+
+-- Battleground timers came after these profiles were made: they start off,
+-- and the first visit to Alterac Valley or Arathi Basin asks the player once
+-- (QoL's Battleground.lua). One already switched on stays on.
+function DB.BgTimersOff(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.QoL) ~= "table" then p.modules.QoL = {} end
+    if p.modules.QoL.bgTimers == nil then
+        p.modules.QoL.bgTimers = false
+        p.modules.QoL.bgTimersAsk = true
+    end
+end
+
+-- Nameplates used to sit 14 px above the game's spot, which left names floating
+-- well over heads. New profiles start lower; one from before keeps the height
+-- it had, so nobody's plates move under them.
+function DB.KeepPlateHeight(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.Nameplates) ~= "table" then p.modules.Nameplates = {} end
+    if p.modules.Nameplates.offsetY == nil then p.modules.Nameplates.offsetY = 14 end
+end
+
+-- The bags' mark on quest items no quest needs came later: a profile from
+-- before keeps its bags looking as they did, with the mark off.
+function DB.KeepQuestItems(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.Bags) ~= "table" then p.modules.Bags = {} end
+    if p.modules.Bags.questDone == nil then p.modules.Bags.questDone = false end
+end
+
+-- Bar ends became one setting per end. Where one switch covered both ends,
+-- the saved choice is split so each end looks as it did: the data bar's
+-- angled (now its left end) gives its right end the same, and the loot
+-- feed's lootFeedSlant / lootFeedSlantSide become lootFeedLeft / lootFeedRight.
+function DB.SplitBarEnds(p)
+    local mods = type(p.modules) == "table" and p.modules or nil
+    local info = mods and type(mods.InfoPanel) == "table" and mods.InfoPanel or nil
+    local bar = info and type(info.databar) == "table" and info.databar or nil
+    if bar and bar.angled == false and bar.angledRight == nil then bar.angledRight = false end
+    local qol = mods and type(mods.QoL) == "table" and mods.QoL or nil
+    if qol and (qol.lootFeedSlant ~= nil or qol.lootFeedSlantSide ~= nil) then
+        local on, side = qol.lootFeedSlant ~= false, qol.lootFeedSlantSide
+        if not on or side == "right" then qol.lootFeedLeft = false end
+        if not on or side == "left" then qol.lootFeedRight = false end
+        qol.lootFeedSlant, qol.lootFeedSlantSide = nil, nil
+    end
+end
+
 local function migrate(sv)
     if type(sv.profileData) ~= "table" then sv.profileData = {} end
     local pd = sv.profileData
@@ -519,6 +861,34 @@ local function migrate(sv)
             p.tagLetters1 = true
             DB.KeepEnglishTags(p)
         end
+        if type(p) == "table" and not p.tipStyle1 then
+            p.tipStyle1 = true
+            DB.KeepSimpleTips(p)
+        end
+        if type(p) == "table" and not p.procsOff1 then
+            p.procsOff1 = true
+            DB.ProcsOff(p)
+        end
+        if type(p) == "table" and not p.lastLightOff1 then
+            p.lastLightOff1 = true
+            DB.LastLightOff(p)
+        end
+        if type(p) == "table" and not p.plateLow1 then
+            p.plateLow1 = true
+            DB.KeepPlateHeight(p)
+        end
+        if type(p) == "table" and not p.questDone1 then
+            p.questDone1 = true
+            DB.KeepQuestItems(p)
+        end
+        if type(p) == "table" and not p.bgTimersOff1 then
+            p.bgTimersOff1 = true
+            DB.BgTimersOff(p)
+        end
+        if type(p) == "table" and not p.barEnds1 then
+            p.barEnds1 = true
+            DB.SplitBarEnds(p)
+        end
         if type(p) == "table" and not p.localFont1 then
             p.localFont1 = true
             if DB.NonLatinClient() then
@@ -564,6 +934,16 @@ function DB.WindowBackFix(p)
     g.windowTint = nil
 end
 
+-- Name styles were once an on/off switch per element: on became "full"
+-- (first and last), off "first". A profile from before keeps what it showed.
+function DB.NameStyles(p)
+    local t = type(p) == "table" and type(p.general) == "table" and p.general.lastNames
+    if type(t) ~= "table" then return end
+    for k, v in pairs(t) do
+        if v == true then t[k] = "full" elseif v == false then t[k] = "first" end
+    end
+end
+
 -- Makes sure a profile's tables exist with every default filled in.
 local function fill(p)
     -- Old fade settings migrate first, since the defaults would wipe chat's old
@@ -574,6 +954,8 @@ local function fill(p)
     if type(p.modules) ~= "table" then p.modules = {} end
     DB.BuffScales(p)
     DB.WindowBackFix(p)
+    DB.NameStyles(p)
+    DB.SectionLooks(p)
     DB.MergeDefaults(p.general, DB.GENERAL_DEFAULTS)
     for name, defaults in pairs(moduleDefaults) do
         if type(p.modules[name]) ~= "table" then p.modules[name] = {} end
@@ -585,11 +967,13 @@ DB.Fill = fill
 
 -- Where every new standard setup starts on top of the defaults: the info
 -- panel closed (its tab opens the meter), the chat floating (only its
--- lines show) and the bars moving in Flow (BarFx.HOMES). The account's first
--- profile and every ready-made one built clean (Profiles.ReadyData) use it.
+-- lines show), the micro menu in the bottom-right corner and the bars moving
+-- in Flow (BarFx.HOMES). The account's first profile and every ready-made one
+-- built clean (Profiles.ReadyData) use it.
 function DB.StandardStart()
     local t = { InfoPanel = { meter = { enabled = false } },
-                Chat = { hides = "always" } }
+                Chat = { hides = "always" },
+                ActionBars = { microMenu = "shown", microMenuCorner = true } }
     if DUI.BarFx then DUI.BarFx.StartIn(t, DUI.BarFx.ASK_STYLE) end
     return t
 end
@@ -600,7 +984,7 @@ local function point()
     if type(pd[DB.activeName]) ~= "table" then DB.activeName = DB.Fallback() end
     if type(pd[DB.activeName]) ~= "table" then
         -- The account's first profile. Whatever the setup guide saves comes from this.
-        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, unsaved = true,
+        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, unsaved = true,
                               general = {},
                               modules = DB.StandardStart() }
         pd[DB.activeName].general.localFont = DB.NonLatinClient() or nil
@@ -643,7 +1027,12 @@ function DB.OnLogin()
     -- A setup guide cut short by a crash or reload gets its preview undone
     -- (InstallerDraft.lua) before anything is built from the settings.
     if DUI.InstallerDraft and DB.CharKey() then DUI.InstallerDraft.RestoreSaved() end
-    if DB.CharKey() then DB.Character().lastSpec = DB.SpecGroup() end
+    if DB.CharKey() then
+        local c = DB.Character()
+        c.lastSpec = DB.SpecGroup()
+        -- Removed from the lists by hand (DUI.Alts.Forget), and here after all.
+        c.forgotten = nil
+    end
     local name = DB.Pick()
     if name ~= DB.activeName then
         DB.activeName = name
@@ -714,6 +1103,9 @@ function DB.RegisterUpgrade(fn) DB.UPGRADES[#DB.UPGRADES + 1] = fn end
 function DB.RunUpgrades(p)
     for _, fn in ipairs(DB.UPGRADES) do DUI.SafeCall(fn, p) end
 end
+-- The core's own, first, so a copied or imported profile's old name
+-- switches become styles before wrong kinds are dropped.
+DB.RegisterUpgrade(DB.NameStyles)
 
 -- Only what differs from the defaults is saved, in every profile. The unsaved
 -- stand-in isn't saved at all.

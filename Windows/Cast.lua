@@ -6,9 +6,14 @@
 -- steals the mouse, it forwards hover, drag and clicks back through the spec.
 --
 --   local c = Win.Caster({ name = "DaylightUIBookCast", above = function() return frame end,
---                          enter = fn(row), leave = fn(row), drag = fn(row), post = fn(row, button) })
+--                          enter = fn(row), leave = fn(row), drag = fn(row), drop = fn(row),
+--                          pre = fn(row, button), post = fn(row, button) })
 --   c.Over(row, { type1 = "spell", spell = id })   -- from the row's OnEnter
 --   c.Hide()                                         -- when the window closes
+--
+-- pre runs just before the secure action, out of combat (the button only shows
+-- then): a window that hands over to a game window lets go of it there, so the
+-- game's own code, run by the click, can show it untainted.
 --
 -- It hides on PLAYER_REGEN_DISABLED, while that is still allowed. An invisible
 -- secure button left up through a fight would cast on any click there. In
@@ -19,12 +24,13 @@
 -- Otherwise a half-hidden row's button could sit over the search box.
 --
 -- A drag keeps the button shown until it ends. Hiding it mid-drag drops the
--- release, so the spell stays on the cursor and needs a second click.
+-- release, so the spell stays on the cursor and needs a second click. After the
+-- drop it goes CAST_DROP_HIDE seconds later, never inside OnDragStop itself.
 
 local _, DUI = ...
 local Win = DUI.Win
 
-Win.CAST_KEYS = { "type1", "spell", "macrotext1", "type2", "macrotext2" }
+Win.CAST_DROP_HIDE = 1   -- seconds after a drop before the button hides
 Win.CAST_STRATA = { "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP" }
 
 local function above(frame)
@@ -52,6 +58,30 @@ local function rectOf(frame)
     return left * k, bottom * k, (left + w) * k, (bottom + h) * k
 end
 
+-- The secure attribute prefix ("shift-", "alt-ctrl-") for one of the game's
+-- modified clicks as the player set it (Settings > Modified clicks), or nil.
+-- The secure templates put held keys in this order (SecureButton_GetModifierPrefix).
+local KEY_ORDER = { "ALT", "CTRL", "SHIFT" }
+function Win.ClickPrefix(action)
+    local keys = type(GetModifiedClick) == "function" and GetModifiedClick(action)
+    if type(keys) ~= "string" then return nil end
+    local held = {}
+    for key in string.gmatch(keys, "%a+") do held[key] = true end
+    local prefix = ""
+    for _, key in ipairs(KEY_ORDER) do
+        if held[key] then prefix = prefix .. string.lower(key) .. "-" end
+    end
+    return prefix ~= "" and prefix or nil
+end
+
+-- Puts these attributes on a secure cast button and clears any it had before
+-- that this set leaves out (a self-cast key, say), so nothing stale casts.
+function Win.SetCast(b, attrs)
+    for key in pairs(b.castAttrs or {}) do b:SetAttribute(key, nil) end
+    b.castAttrs = attrs
+    for key, value in pairs(attrs or {}) do b:SetAttribute(key, value) end
+end
+
 -- Hide every caster over this scroll frame's rows. Called when the list
 -- scrolls or refills.
 function Win.CastersOff(sf)
@@ -66,7 +96,7 @@ function Win.Caster(spec)
     local c = {}
 
     local function make()
-        local ok, b = pcall(CreateFrame, "Button", spec.name, UIParent, "SecureActionButtonTemplate")
+        local ok, b = DUI.SafeReturn(CreateFrame, "Button", spec.name, UIParent, "SecureActionButtonTemplate")
         if not ok or type(b) ~= "table" then return nil end
         b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         b:SetAttribute("useOnKeyDown", false)   -- nil follows the key-down CVar, which would ignore the Up clicks sent here
@@ -81,12 +111,28 @@ function Win.Caster(spec)
         end)
         b:SetScript("OnDragStart", function(self)
             if not (self.row and spec.drag) then return end
-            self.dragging = true
+            self.dragging, self.dragRow = true, self.row
             spec.drag(self.row)
         end)
         b:SetScript("OnDragStop", function(self)
             self.dragging = nil
-            if not self.row and not InCombatLockdown() then self:Hide() end
+            -- The mouse may have left the row by now, so tell the row the drag began on.
+            local from = self.dragRow
+            self.dragRow = nil
+            if from and spec.drop then spec.drop(from) end
+            if self.row then return end
+            -- Never hide the drag's own button inside OnDragStop. Dropped onto
+            -- the world, that stops the client drawing everything on WorldFrame
+            -- (nameplates, speech bubbles) until WorldFrame is hidden and shown
+            -- again. Seen in game. It still sits over its row, so a click in the
+            -- meantime casts the right spell.
+            C_Timer.After(Win.CAST_DROP_HIDE, function()
+                if self.row or self.dragging or InCombatLockdown() or self:IsMouseOver() then return end
+                self:Hide()
+            end)
+        end)
+        b:SetScript("PreClick", function(self, button)
+            if self.row and spec.pre then spec.pre(self.row, button) end
         end)
         -- Modified clicks (links etc.) are handled after the secure click.
         b:SetScript("PostClick", function(self, button)
@@ -121,7 +167,7 @@ function Win.Caster(spec)
             sf.casters = sf.casters or {}
             sf.casters[c] = true
         end
-        for _, key in ipairs(Win.CAST_KEYS) do b:SetAttribute(key, attrs[key]) end
+        Win.SetCast(b, attrs)
         b.row = row
         b:SetFrameStrata(above(spec.above and spec.above()))
         b:ClearAllPoints()

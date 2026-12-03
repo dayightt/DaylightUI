@@ -123,7 +123,7 @@ local function flush()
 end
 function Broker.Changed(name)
     local key = Broker.PREFIX .. tostring(name)
-    if not DT.TEXTS[key] then return end
+    if not DT.TEXTS[key] or not DT.Slotted(key) then return end
     pending[key] = true
     if waiting then return end
     waiting = true

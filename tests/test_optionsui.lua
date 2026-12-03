@@ -2,7 +2,7 @@
 -- and chips, and search results. test_options.lua covers the registry.
 local stub = require("stub")
 
-local ALL = { module = true, actionbars = true, buffs = true, bags = true, nameplates = true, tooltip = true,
+local ALL = { module = true, actionbars = true, buffs = true, bags = true, nameplates = true, tooltip = true, procs = true,
               qol = true, chat = true, infopanel = true, skins = true, quests = true }
 
 local function rowFor(pf, key)
@@ -446,22 +446,21 @@ T.test("a card with a module's own content or a color pair spans every column", 
 end)
 
 T.test("a color pair hidden right now leaves its card narrow; showing it widens the card", function()
-    local DUI = stub.Load({ infopanel = true })
+    local DUI = stub.Load({ nameplates = true })
     local P = DUI.OptionsPanel
-    P.Show("InfoPanel.xp")
+    P.Show("Nameplates.threat")
     local pf = P.PageFrame()
-    pf.SetTab("Look")
     pf.Layout("")
     local look
     for _, card in ipairs(pf.cards) do
-        if card.group.label == "Experience bar look" then look = card end
+        if card.group.label == "Threat colors" then look = card end
     end
-    T.truthy(look, "Experience bar look card")
-    T.falsy(look.wide, "custom color hidden: a narrow card")
+    T.truthy(look, "Threat colors card")
+    T.falsy(look.wide, "pairs hidden: a narrow card")
     T.truthy(look:GetWidth() < pf:GetWidth(), "it sits in a column")
-    DUI:Set("InfoPanel", "xp.color", "custom")
+    DUI:Set("Nameplates", "threatFill", "pair")
     pf.Layout()
-    T.truthy(look.wide, "custom color shown: a wide card")
+    T.truthy(look.wide, "pairs shown: a wide card")
     T.eq(look:GetWidth(), pf:GetWidth())
 end)
 
@@ -608,6 +607,25 @@ T.test("tabs: a jump, a search result and reopening the page pick the right tab"
     T.truthy(P.Tabs():IsShown())
 end)
 
+-- The nameplates' sample is the same on every page, so a click on its level
+-- or buffs points at settings kept on another of the module's pages.
+T.test("jump: a sample's piece whose settings sit on another page of the module opens that page", function()
+    local DUI = stub.Load()
+    tabPage(DUI)
+    DUI.Options.RegisterPage({ id = "test.other", section = "Test", label = "Other", scope = "Test",
+        defaults = { e = true }, groups = {
+            { label = "Level", items = { { type = "toggle", key = "e", label = "E", desc = "E." } } },
+        } })
+    local P = DUI.OptionsPanel
+    P.Show("test.tabs")
+    local lit = P.JumpTo({ "e" })
+    T.eq(P.Current(), "test.other", "the page with the setting opened")
+    T.eq(#lit, 1, "its row lit")
+    P.Show("test.tabs")
+    P.JumpTo({ "nowhere" })
+    T.eq(P.Current(), "test.tabs", "a key no page has stays put")
+end)
+
 -- Lock after Unlock put the window back through Panel.Show, which opens a
 -- page on its first tab: the scroll spot of tab 3 landed on tab 1.
 T.test("tabs: locking again puts the window back on the tab and scroll spot you left", function()
@@ -732,6 +750,11 @@ T.test("picker card: a Settings for row, only the picked thing's rows show", fun
     picker.item.set("2")
     P.Refresh()
     T.truthy(row2:IsShown())
+    -- the row going away fades first, then hides
+    for _ = 1, 60 do
+        local d = DUI.Win.Feel.Driver()
+        if d then stub.RunOnUpdate(d, 1 / 60) end
+    end
     T.falsy(row1:IsShown())
     -- A jump to square 3's row picks square 3.
     local lit = P.JumpTo({ "s3.on" })
@@ -874,6 +897,15 @@ T.test("two letters or more: every matching setting, live, in a card per page an
     T.rgb(b.heading.text.__textColor, DUI.OptionsTheme.SECTIONS.UnitFrames.color)
     T.truthy(res.Row("player.width"), "the player's width among them")
     T.truthy(res.Row("raid.width"), "and the raid's")
+end)
+
+T.test("searching paging finds the bars' page rows, though their labels say only page", function()
+    local DUI = stub.Load({ module = true, actionbars = true })
+    local keys = {}
+    for _, hit in ipairs(DUI.Options.Search("paging")) do keys[#keys + 1] = hit.item.key or "" end
+    local joined = table.concat(keys, " ")
+    T.truthy(joined:find("bars.main.paging.shift", 1, true), "bar 1's Shift page: " .. joined)
+    T.truthy(joined:find("bars.main.autoPage", 1, true), "bar 1's forms switch")
 end)
 
 T.test("a setting shared by two pages (the Quick actions) gets a row in each card: no empty card", function()

@@ -4,7 +4,7 @@ local _, DUI = ...
 DUI.Craft = DUI.Craft or {}
 local ns = DUI.Craft
 
-local backRows = DUI.Options.BackAlphaRows("windowAlpha", "Profession window", function() return DUI.craftMogul == true end, "1.6.2")
+local lookRows = DUI.Options.LookRows("frameStyle", function() return DUI.craftMogul == true end)
 
 ns.OPTIONS = { pages = {
     { id = "window", label = "Professions",
@@ -22,9 +22,17 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "skillUps", since = "1.7.2", label = "Skill-up chance",
               desc = "Each recipe shows its chance of giving a skill point, and the recipe you pick shows where it turns yellow, green and gray.",
               disabled = function() return DaylightUI.craftMogul == true end },
+            { type = "toggle", key = "profit", since = "2.2", label = "Profit",
+              desc = "The recipe you pick shows what its materials cost, what it sells for and the profit, from the prices the Auction House has shown you. The Profit chip over the list shows every recipe's, best first.",
+              disabled = function() return DaylightUI.craftMogul == true or not ns.Profit.Source() end },
+            { type = "dropdown", key = "profitPrices", since = "2.5.4", label = "Profit prices from",
+              values = { daylight = "Daylight UI Auction House", auctionator = "Auctionator" }, order = { "daylight", "auctionator" },
+              hidden = function() return not ns.Profit.HasAuctionator() end,
+              disabled = function() return DaylightUI.craftMogul == true or ns.Setting("profit") == false end,
+              desc = "Where profit prices come from. Auctionator uses its latest scan: scan in Auctionator before crafting." },
             { type = "slider", key = "scale", label = "Profession window scale", min = 0.7, max = 1.3, step = 0.05, unit = "x",
               desc = "How big the window is.", disabled = function() return DaylightUI.craftMogul == true end },
-            backRows[1], backRows[2],
         } },
+        { label = "Borders and background", items = lookRows },
     } },
 } }

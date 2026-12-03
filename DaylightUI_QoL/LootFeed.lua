@@ -20,7 +20,7 @@ local Feed = {
     ROW_H = 30,
     GAP = 4,
     ICON = 20,
-    SLANT = 0.4,      -- the angled ends' cut, as a share of the height
+    SLANT = 0.4,      -- the angled ends' cut, as a share of the height (the lootFeedAngle default)
     PAD = 8,          -- space between the cut and the contents
     MAX_W = 300,      -- a long name is cut short past this
     MAX = 6,          -- ribbons at once; the oldest makes room (setting lootFeedMax)
@@ -116,19 +116,8 @@ end
 -- Reading the game's messages
 -- ---------------------------------------------------------------------
 
--- A game format string ("You receive loot: %sx%d.") as a Lua pattern with
--- its holes as captures; positional holes ("%1$s") too.
-function Feed.Pattern(fmt)
-    if type(fmt) ~= "string" then return nil end
-    -- Drop the positions first: escaping the "$" below would leave a bare "%1",
-    -- which Lua reads as a back-reference.
-    local p = fmt:gsub("%%%d+%$", "%%")
-    p = p:gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1")
-    -- A decimal (the reputation bonus lines' "%.1f", its dot escaped above).
-    p = p:gsub("%%%d?%$?%%%.%d+f", "([%%d%%.,]+)"):gsub("%%%d?%$?f", "([%%d%%.,]+)")
-    p = p:gsub("%%%d?%$?s", "(.+)"):gsub("%%%d?%$?d", "(%%d+)")
-    return p
-end
+-- A game format string as a Lua pattern with its holes as captures.
+Feed.Pattern = DUI.GamePattern
 
 -- A list of the game's format strings as whole-line patterns, built once.
 local built = {}
@@ -284,66 +273,71 @@ local function qualityColor(e)
     return { DUI.Win.Parts.QualityColor(e.quality) }
 end
 
--- Which ends are angled (lootFeedSlantSide): "both", "left" or "right".
-local function slantSide()
-    local s = db("lootFeedSlantSide")
-    return (s == "left" or s == "right") and s or "both"
+-- Each end on its own: lootFeedLeft / lootFeedRight angle it. Both lean with
+-- the side the feed lines up on (parallel ends), and lootFeedFlipLeft /
+-- lootFeedFlipRight lean that end the other way.
+local function angledAt(end_) return db(end_ == "left" and "lootFeedLeft" or "lootFeedRight") ~= false end
+
+-- Whether an end leans under (its bottom corner out): its usual lean in the
+-- pair, turned round by its flip.
+function Feed.FlipsAt(end_, mirrored, flip)
+    local usual = (mirrored and "right" or "left") == end_
+    return usual ~= (flip == true)
+end
+local function underAt(end_)
+    return Feed.FlipsAt(end_, flipped(), db(end_ == "left" and "lootFeedFlipLeft" or "lootFeedFlipRight"))
 end
 
 -- The cut of the angled ends, 0 for straight ends. With end_ ("left" or
 -- "right") it returns that end's cut only.
 local function cutOf(row, end_)
-    if db("lootFeedSlant") == false then return 0 end
-    local side = slantSide()
-    if end_ and side ~= "both" and side ~= end_ then return 0 end
-    return Pixel.Snap(row, Feed.ROW_H * Feed.SLANT)
+    if end_ then
+        if not angledAt(end_) then return 0 end
+    elseif not (angledAt("left") or angledAt("right")) then
+        return 0
+    end
+    local k = tonumber(db("lootFeedAngle"))
+    return Pixel.Snap(row, Feed.ROW_H * ((k and k > 0) and k or Feed.SLANT))
 end
 
--- The angled ends, parallel, leaning with the side the feed lines up on;
--- one end alone keeps the lean it has in the pair.
 local function slant(row)
-    local side, under = slantSide(), flipped() and "right" or "left"
-    Style.Slant(row, side, cutOf(row), nil, (side == "both" or side == under) and under or nil)
+    local ends, under = Style.EndsOf(angledAt("left"), underAt("left"), angledAt("right"), underAt("right"))
+    Style.Slant(row, ends, ends and cutOf(row) or 0, nil, under)
+end
+
+-- Where the rows' border, shadow and background come from (Style.LookOf).
+local LOOK = { "QoL", "lootFeedFrame" }
+local function noBorder() return Style.LookOf(LOOK).borderAlpha == 0 end
+
+-- The item's quality as the border: a Border color choice only the feed has,
+-- picked with its own look.
+local function byQuality()
+    return Style.LookOwn(LOOK) and Style.LookOf(LOOK).borderColor == "quality"
 end
 
 -- Shell options from the settings. Each row gets its own table because a
 -- recolor writes into it. No border and no background means no shadow either.
 local function shellOpts()
-    local noBack, noBorder = db("lootFeedBack") == false, db("lootFeedBorder") == false
-    return { noBackground = noBack, noBorder = noBorder, noBevel = noBack,
-        shadowAlpha = (noBack and noBorder) and 0 or nil,
-        bgAlpha = Style.BackAlpha(db("lootFeedAlphaOwn"), db("lootFeedAlpha")) }
+    local noBack = db("lootFeedBack") == false
+    return { look = LOOK, noBackground = noBack, noBevel = noBack,
+        shadowAlpha = (noBack and noBorder()) and 0 or nil }
 end
 
--- Its border: the default one, the item's quality, the accent or the player's own.
+-- Its border: the item's quality, else the shell's own Border color.
 local function paintBorder(row)
-    local s, mode = row.shell, db("lootFeedBorderColor")
+    local s = row.shell
     if not s then return end
-    local c = db("lootFeedBorderCustom")
-    if mode == "accent" then
-        Style.LightShell(s)
-    elseif mode == "quality" and row.entry then
-        Style.SetShellColors(s, qualityColor(row.entry))
-    elseif mode == "custom" and type(c) == "table" then
-        Style.SetShellColors(s, { c[1], c[2], c[3] })
-    else
-        Style.SetShellColors(s, nil)
-    end
+    Style.SetShellColors(s, (byQuality() and row.entry) and qualityColor(row.entry) or nil)
 end
 
 -- The resting border color, which the epic flash eases back to.
 local function borderGoal(row)
-    local mode, c = db("lootFeedBorderColor"), db("lootFeedBorderCustom")
-    if mode == "accent" then return { Style.Accent() } end
-    if mode == "quality" and row.entry then return qualityColor(row.entry) end
-    if mode == "custom" and type(c) == "table" then return { c[1], c[2], c[3] } end
-    return Style.BORDER
+    if byQuality() and row.entry then return qualityColor(row.entry) end
+    return (Style.RestColors(row.shell))
 end
 
 -- The item's own tooltip; money and the sample have no link: the name alone.
-local function enter(row)
-    hovered = row
-    backAt = nil
+local itemTip = DUI.Win.Parts.ItemTip(function(row)
     local e = row.entry
     if not (e and GameTooltip) or e.money or e.skill then return end
     GameTooltip:SetOwner(row, flipped() and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
@@ -356,10 +350,17 @@ local function enter(row)
         DUI.Tips.Flush(GameTooltip)
     end
     GameTooltip:Show()
+end)
+
+local function enter(row)
+    hovered = row
+    backAt = nil
+    itemTip(row)
 end
 
 local function leaveMouse(row)
     if hovered == row then hovered = nil end
+    row.UpdateTooltip = nil
     if GameTooltip and GameTooltip:GetOwner() == row then GameTooltip:Hide() end
     local soon = GetTime() + Feed.GRACE
     for _, r in ipairs(rows) do
@@ -436,7 +437,7 @@ end
 local function fill(row)
     local e = row.entry
     local c = qualityColor(e)
-    row.edge:SetVertexColor(c[1], c[2], c[3], 1)
+    DUI.Palette.Paint(row.edge, "SetVertexColor", c, 1)
     if e.money then
         row.icon:SetTexture(Feed.CoinIcon(e.money))
         row.name:SetText("+ " .. DUI.MoneyString(e.money))
@@ -454,7 +455,7 @@ local function fill(row)
         if db("lootFeedNameColor") == "white" then
             Style.InkText(row.name, "VALUE")
         else
-            row.name:SetTextColor(c[1], c[2], c[3], 1)
+            DUI.Palette.Paint(row.name, "SetTextColor", c, 1)
         end
         row.count:SetText(e.count > 1 and ("x" .. e.count) or "")
         Style.InkText(row.count, "pop")
@@ -484,7 +485,7 @@ local function fill(row)
     row.count:ClearAllPoints()
     row.count:SetPoint("LEFT", row.name, "RIGHT", 4, 0)
     row:SetWidth(math.floor(left + Feed.ICON + 2 + 8 + nameW + countW + Feed.PAD + far + 0.5))
-    Style.LayoutSlant(row)
+    Style.RelaySlant(row)
 end
 
 local function shine(row)
@@ -513,14 +514,14 @@ local function epic(row)
     local e = row.entry
     if not (Motion.On() and e and not e.money and not e.skill and (e.quality or 0) >= Feed.EPIC) then return end
     local c = qualityColor(e)
-    row.burst:SetVertexColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(row.burst, "SetVertexColor", c, 1)
     row.burst:Show()
     Motion.Tween(row.burst, 0, 1, Motion.SLOW, function(p)
         local w = Feed.BURST_FROM + (Feed.BURST_TO - Feed.BURST_FROM) * p
         row.burst:SetSize(w, w * 0.6)
         row.burst:SetAlpha(Feed.BURST_ALPHA * (1 - p))
     end, function() row.burst:Hide() end)
-    if db("lootFeedBorder") == false or not row.shell then return end
+    if noBorder() or not row.shell then return end
     local k = Feed.FLASH_LIFT
     local hi = { c[1] + (1 - c[1]) * k, c[2] + (1 - c[2]) * k, c[3] + (1 - c[3]) * k }
     local to = borderGoal(row)
@@ -544,12 +545,18 @@ local function place(row, out, y)
     row:SetPoint(spot, holder, spot, row.flipped and out or -out, row.grewDown and -y or y)
 end
 
+-- Rows move by their anchor (Feel), never a Translation animation: a money
+-- line's coins are inline textures in its text, and those stay put until a
+-- Translation ends.
 local function slideIn(row)
-    Motion.SlideIn(row, flipped() and -Feed.SLIDE or Feed.SLIDE, 0, Motion.NORMAL)
+    row.fadeKey = row.fadeKey or {}
+    row:SetAlpha(0)
+    Motion.Tween(row.fadeKey, 0, 1, Motion.NORMAL, function(a) row:SetAlpha(a) end)
+    DUI.Win.Feel.Glide(row, flipped() and -Feed.SLIDE or Feed.SLIDE, 0, Motion.NORMAL)
 end
 
 -- Every row in its place, newest at the bottom; a row that moved glides
--- from where it was.
+-- from where it is drawn now.
 local function layout()
     local i = 0
     for _, row in ipairs(rows) do
@@ -559,8 +566,11 @@ local function layout()
             if row.y ~= y then
                 local was = row.y
                 row.y = y
+                local dx, dy = DUI.Win.Feel.Stop(row)
                 place(row, 0, y)
-                if was then Motion.Glide(row, 0, growDown() and (y - was) or (was - y), Motion.NORMAL) end
+                if was then
+                    DUI.Win.Feel.Glide(row, dx, dy + (growDown() and (y - was) or (was - y)), Motion.NORMAL)
+                end
             end
         end
     end
@@ -570,7 +580,8 @@ local function release(row)
     for i, r in ipairs(rows) do
         if r == row then table.remove(rows, i) break end
     end
-    Motion.Settle(row)
+    DUI.Win.Feel.Stop(row)
+    if row.fadeKey then Motion.Tween(row.fadeKey, 0, 0, 0) end
     if row.flashKey then Motion.Tween(row.flashKey, 0, 0, 0) end
     if row.rollKey then Motion.Tween(row.rollKey, 0, 0, 0) end
     Motion.Tween(row.burst, 0, 0, 0)
@@ -583,13 +594,19 @@ local function release(row)
 end
 
 -- Fades out drifting away from where it came in, then the rows above glide down.
+-- One still gliding or fading in leaves from where it is drawn.
 local function leave(row, quick)
     if row.leaving then return end
     row.leaving = true
     local y = row.y or 0
+    local dx, dy = DUI.Win.Feel.Stop(row)
+    if row.fadeKey then Motion.Tween(row.fadeKey, 0, 0, 0) end
+    local alpha = row:GetAlpha()
+    local out = flipped() and dx or -dx
+    local up = growDown() and -dy or dy
     Motion.Tween(row, 0, 1, quick and Motion.FAST or Motion.CLOSE, function(p)
-        row:SetAlpha(1 - p)
-        place(row, Feed.OUT * p, y)
+        row:SetAlpha(alpha * (1 - p))
+        place(row, Feed.OUT * p + out * (1 - p), y + up * (1 - p))
     end, function() release(row) end)
 end
 
@@ -777,7 +794,10 @@ function Feed.Add(e, hold)
     e.key = e.money and "money" or (e.key or e.name)
     e.count = e.count or 1
     Feed.Wake()
-    if logMode() and not hold then return addLog(e) end
+    if logMode() and not hold then
+        DUI.Fade.Wake("QoL.loot")
+        return addLog(e)
+    end
     local until_ = not hold and (GetTime() + Feed.Hold()) or nil
     local row = find(e.key)
     if row then
@@ -969,7 +989,7 @@ local function build()
     -- Only a log stays on screen, so only a log fades with the rest of the UI.
     local list, none = { holder }, {}
     DUI.Fade.Register{ key = "QoL.loot", scope = "QoL", path = "lootFeedFade", page = "QoL.loot",
-        frames = function() return logMode() and list or none end }
+        frames = function() return logMode() and list or none end, fights = false }
 end
 
 -- The log kept with the character; a preview's lines are dropped.

@@ -64,16 +64,7 @@ local function stillPicked(questID)
 end
 
 -- Player position: map, x, y (0-1). nil inside an instance.
-local function here()
-    local map = call("C_Map", "GetBestMapForUnit", "player")
-    if type(map) ~= "number" then return nil end
-    local pos = call("C_Map", "GetPlayerMapPosition", map, "player")
-    if type(pos) ~= "table" then return nil end
-    local x, y = pos.x, pos.y
-    if type(pos.GetXY) == "function" then x, y = pos:GetXY() end
-    if type(x) ~= "number" or type(y) ~= "number" then return nil end
-    return map, x, y
-end
+local function here() return ns.Data.PlayerSpot() end
 
 -- The quest's own spot on this map, where the world map draws its icon (the quest
 -- giver's "?" once ready). A list of one, or empty.
@@ -162,20 +153,30 @@ local function setWaypoint(map, x, y)
         call("C_Map", "SetUserWaypoint", point.CreateFromCoordinates(map, x, y))
         call("C_SuperTrack", "SetSuperTrackedUserWaypoint", true)
     end)
-    remember({ map = map, x = x, y = y })
+    -- The quest is saved with the pin: the client keeps the pin over a relog, and
+    -- without its quest nothing would ever take it down again.
+    remember({ map = map, x = x, y = y, quest = Route.quest })
     if ns.Nav then ns.Nav.Glide() end
 end
 
--- Releases the waypoint and gives the game's quest marker back.
+-- In the tracker (always true without one to ask).
+local function inTracker(questID)
+    local T = ns.Tracker
+    return not (T and T.Shown) or T.Shown(questID) == true
+end
+
+-- Releases the waypoint and gives the game's quest marker back, unless the quest
+-- left the tracker: the game drops its pick when a quest is untracked, and picking
+-- it again kept the marker and the arrow leading to a quest nothing tracked.
 function Route.Release()
     -- A pin still waiting for the map to close: never set it now.
     if pending then
         pending = nil
     elseif ours and stillOurs() then
-        local q = Route.quest
+        local q = Route.quest or ours.quest
         whenMapShut(function()
             call("C_Map", "ClearUserWaypoint")
-            if q and inLog(q) then call("C_SuperTrack", "SetSuperTrackedQuestID", q) end
+            if q and inLog(q) and inTracker(q) then call("C_SuperTrack", "SetSuperTrackedQuestID", q) end
         end)
     end
     remember(nil)
@@ -313,7 +314,11 @@ function Route.Refresh()
         stop()
         return
     end
-    Route.Follow(pickedQuest() or Route.quest)
+    -- After a relog the game tracks the pin, not the quest, so the quest comes from
+    -- the saved pin. A pin saved without one can't be followed: take it down.
+    local q = pickedQuest() or Route.quest or (ours and ours.quest)
+    if not q and ours then Route.Release() end
+    Route.Follow(q)
     if Route.quest then Route.Tick() end
 end
 

@@ -15,6 +15,7 @@ ns.Colors = Colors
 Colors.ORDER = { "attributes", "attack", "ranged", "spell", "defense", "resistances" }
 Colors.GOOD, Colors.WARN, Colors.BAD = { 0.45, 0.9, 0.45 }, { 1, 0.82, 0.3 }, { 1, 0.38, 0.33 }
 Colors.STRIPE = { 0, 0, 0, 0.16 }   -- dark: a hover or a picked row is light, so a stripe is never mistaken for one
+DUI.Palette.Role("character.stripe", Colors.STRIPE)   -- a theme can replace it (Palette.lua)
 Colors.GREY = DUI.Style.INK.LABEL   -- sub-categories blend toward this warm tan
 Colors.DIM = 0.4   -- how far a sub-category blends toward it
 
@@ -136,5 +137,5 @@ end
 function Colors.Stripe(tex, n)
     local on = ns.Setting("zebra") ~= false and n ~= nil and n % 2 == 0
     tex:SetShown(on)
-    if on then tex:SetColorTexture(Colors.STRIPE[1], Colors.STRIPE[2], Colors.STRIPE[3], Colors.STRIPE[4]) end
+    if on then DUI.Palette.Paint(tex, "SetColorTexture", Colors.STRIPE) end
 end

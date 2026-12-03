@@ -247,7 +247,7 @@ function Trees.RenderList()
     end
     page.listPieces = s:End()
     local p = Data().Points()
-    page.left:SetText(tostring(p.left))
+    DUI.Motion.Roll(page.left, tostring(p.left))   -- points spent or refunded roll
     Style.InkText(page.left, p.left > 0 and "pop" or "OFF")
     -- The cap is a quiet "/ 1" by the number; the sentence is a tip on the box.
     page.leftCap:SetText(p.cap and ("/ " .. p.cap) or "")

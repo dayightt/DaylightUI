@@ -31,15 +31,25 @@ Spells.COL_GAP = 10
 Spells.CELL_MIN = 270 -- minimum cell width; resizing wider adds columns
 Spells.ICON = 34
 Spells.BORDER = 2     -- icon border, in screen pixels
-Spells.EVENTS = { "SPELLS_CHANGED", "LEARNED_SPELL_IN_SKILL_LINE", "UNIT_PET", "PET_BAR_UPDATE" }
+Spells.RUN_SIZE = 18  -- the autocast light
+Spells.CORNER_ARM, Spells.CORNER_PX = 7, 2   -- autocast-off corners: arm length, thickness
+Spells.SWITCH_W, Spells.SWITCH_GAP = 160, 12   -- the footer switches
+Spells.SHEEN_W = 12   -- the band crossing a spell that's on no bar
+Spells.SHEEN_ALPHA = 0.5
+Spells.SHEEN_EVERY = DUI.Motion.SLOW * 3.5   -- rest between sweeps (a sweep is SLOW * 2)
+-- UPDATE_SHAPESHIFT_FORM: some icons follow the form (a druid's Attack), as the game's book redraws them.
+Spells.EVENTS = { "SPELLS_CHANGED", "LEARNED_SPELL_IN_SKILL_LINE", "UNIT_PET", "PET_BAR_UPDATE", "UPDATE_SHAPESHIFT_FORM" }
 
 -- Warm text tones for name, rank and unavailable spells.
 Spells.NAME = { 0.93, 0.89, 0.82 }
+DUI.Palette.Role("book.spell.name", Spells.NAME)   -- a theme can replace it (Palette.lua)
 Spells.SOFT = { 0.74, 0.70, 0.63 }
+DUI.Palette.Role("book.spell.soft", Spells.SOFT)   -- a theme can replace it (Palette.lua)
 Spells.QUIET = { 0.55, 0.51, 0.45 }
+DUI.Palette.Role("book.spell.quiet", Spells.QUIET)   -- a theme can replace it (Palette.lua)
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local function color(fs, c, a) fs:SetTextColor(c[1], c[2], c[3], a or 1) end
+local function color(fs, c, a) DUI.Palette.Paint(fs, "SetTextColor", c, a or 1) end
 
 -- ---------------------------------------------------------------------
 -- New spell glow
@@ -113,6 +123,26 @@ local function makeCell(parent)
     b.shine:SetTexture(WHITE)
     b.shine:SetBlendMode("ADD")
     b.shine:Hide()
+    -- A pet spell's autocast: a light round the icon while it's on, dim corners
+    -- while it could be (SpellBookItemMixin:UpdateAutoCast).
+    b.run = DUI.Motion.EdgeRun(b.well, { size = Spells.RUN_SIZE })
+    b.corners = {}
+    local arm, t = Spells.CORNER_ARM, Spells.CORNER_PX
+    for i, at in ipairs({ { "TOPLEFT", -t, t, arm, t }, { "TOPLEFT", -t, t, t, arm },
+                          { "BOTTOMRIGHT", t, -t, arm, t }, { "BOTTOMRIGHT", t, -t, t, arm } }) do
+        local c = b.well:CreateTexture(nil, "OVERLAY", nil, 5)
+        c:SetTexture(WHITE)
+        c:SetSize(at[4], at[5])
+        c:SetPoint(at[1], b.well, at[1], at[2], at[3])
+        c:Hide()
+        b.corners[i] = c
+    end
+    -- A spell on no bar shimmers now and then (the game's ActionBarHighlight).
+    b.sheen = b.well:CreateTexture(nil, "OVERLAY", nil, 4)
+    b.sheen:SetTexture(DUI.MEDIA .. "glow.png")
+    b.sheen:SetBlendMode("ADD")
+    b.sheen:SetHeight(Spells.ICON)
+    b.sheen:Hide()
     b:SetScript("OnEnter", function(self)
         Spells.Enter(self)
         if ns.Cast and not Spells.binding then ns.Cast.Over(self) end
@@ -162,7 +192,7 @@ function Spells.PaintCooldown(b)
         if b.cd.Clear then b.cd:Clear() end
         return
     end
-    if type(b.cd.SetCooldownFromDurationObject) == "function" then pcall(b.cd.SetCooldownFromDurationObject, b.cd, d, true) end
+    if type(b.cd.SetCooldownFromDurationObject) == "function" then DUI.SafeCall(b.cd.SetCooldownFromDurationObject, b.cd, d, true) end
 end
 
 function Spells.PaintCell(b, cell)
@@ -178,7 +208,7 @@ function Spells.PaintCell(b, cell)
     b.icon:SetAlpha(1)
     b.name:SetText(cell.name)
     color(b.name, off and Spells.QUIET or Spells.NAME)
-    b.rank:SetText(cell.rank or "")
+    b.rank:SetText(Spells.SubLine(cell))
     color(b.rank, off and Spells.QUIET or Spells.SOFT)
     -- In click-cast mode the rank line shows the bound clicks instead, and
     -- spells that can't be bound are dimmed.
@@ -199,6 +229,117 @@ function Spells.PaintCell(b, cell)
     end
     b.glow:SetShown(b.new and true or false)
     Spells.PaintCooldown(b)
+    Spells.PaintAutocast(b)
+    Spells.PaintBars(b)
+end
+
+-- On: the light runs round the icon in the accent. Could be on: dim corners.
+function Spells.PaintAutocast(b)
+    local cell = b.cell
+    local on = cell ~= nil and cell.pet and cell.autoOn == true
+    local can = cell ~= nil and cell.pet and cell.autocast and not on
+    b.run.Set(on, on and { Style.Accent() } or nil)
+    local c = Style.INK.OFF
+    for _, t in ipairs(b.corners) do
+        DUI.Palette.Paint(t, "SetVertexColor", c, 0.9)
+        t:SetShown(can and true or false)
+    end
+end
+
+-- Whether this row's spell is on no bar, for the sheen (Spells.Sheen).
+function Spells.PaintBars(b)
+    local cell = b.cell
+    b.offBars = cell ~= nil and not (cell.pet or cell.future or cell.passive) and Spells.OffBars(cell.spellID) or nil
+    if not b.offBars then b.sheen:Hide() end
+end
+
+-- One sweep across every shown spell that's on no bar, all together, then a
+-- rest, then again: only while the page can be seen, never with motion off.
+function Spells.Sheen()
+    local page = Spells.page
+    if Spells.sheening or not (page and page:IsVisible()) or not DUI.Motion.On() then return end
+    local any = false
+    local w = Style.INK.VALUE   -- a white sheen, as the picked mock-up
+    for _, row in ipairs(page.stack.used) do
+        for _, c in ipairs(row.cells or {}) do
+            if c:IsShown() and c.offBars then
+                any = true
+                DUI.Motion.Sweep(c.sheen, c.well, { width = Spells.SHEEN_W, dur = DUI.Motion.SLOW * 2,
+                    alpha = Spells.SHEEN_ALPHA, inset = Spells.SHEEN_W / 2, color = w })
+            end
+        end
+    end
+    if not any then return end
+    Spells.sheening = true
+    C_Timer.After(DUI.Motion.SLOW * 2 + Spells.SHEEN_EVERY, function()
+        Spells.sheening = nil
+        Spells.Sheen()
+    end)
+end
+
+-- A slot changed: which spells are on no bar may have too. Read once the next
+-- frame (paging changes many slots at once); only marks change, no row moves.
+function Spells.BarsSoon()
+    local page = Spells.page
+    if Spells.barsPending or not (page and page:IsVisible()) then return end
+    Spells.barsPending = true
+    C_Timer.After(0, function()
+        Spells.barsPending = nil
+        for _, row in ipairs(page.stack.used) do
+            for _, c in ipairs(row.cells or {}) do if c:IsShown() and c.cell then Spells.PaintBars(c) end end
+        end
+        Spells.Sheen()
+    end)
+end
+
+-- The line under a spell's name, as the game's book writes it: the rank, or
+-- "Passive" for a passive with none; an unlearned spell says when it comes
+-- (SpellBookItemMixin:UpdateVisuals).
+function Spells.SubLine(cell)
+    if cell.future then
+        local level = cell.slot and type(C_SpellBook.GetSpellBookItemLevelLearned) == "function"
+            and C_SpellBook.GetSpellBookItemLevelLearned(cell.slot, cell.bank)
+        local mine = UnitLevel("player")
+        local when
+        if type(level) == "number" and type(mine) == "number" and level > mine then
+            when = string.format(SPELLBOOK_AVAILABLE_AT or L["Available at level %d"], level)
+        else
+            when = SPELLBOOK_TRAINABLE or L["Trainable"]
+        end
+        return cell.rank and (cell.rank .. "  " .. when) or when
+    end
+    if cell.rank then return cell.rank end
+    if cell.passive then return SPELL_PASSIVE or L["Passive"] end
+    return ""
+end
+
+-- True when the spell sits on no action bar, so the tooltip can say so as the
+-- game's book and talents do. The game's own check walks its own bar buttons,
+-- which Daylight UI's bars stand in for, so this reads the action slots (the
+-- controller's own with its UI on) and the stance bar, which holds no slots.
+function Spells.OffBars(spellID)
+    if type(spellID) ~= "number" or DUI.IsSecret(spellID) or type(C_ActionBar) ~= "table"
+        or type(C_ActionBar.FindSpellActionButtons) ~= "function" then return false end
+    if C_Spell.IsSpellPassive and C_Spell.IsSpellPassive(spellID) then return false end
+    if C_Spell.IsAutoAttackSpell and C_Spell.IsAutoAttackSpell(spellID) then return false end
+    if C_Spell.IsRangedAutoAttackSpell and C_Spell.IsRangedAutoAttackSpell(spellID) then return false end
+    local sets = Enum and Enum.ActionBarSet
+    local set = sets and ((DUI.Pad and DUI.Pad.On() and sets.Gamepad) or sets.Mkb) or nil
+    local slots = C_ActionBar.FindSpellActionButtons(spellID, set)
+    if type(slots) == "table" and #slots > 0 then return false end
+    if type(GetNumShapeshiftForms) == "function" and type(GetShapeshiftFormInfo) == "function" then
+        for i = 1, GetNumShapeshiftForms() or 0 do
+            if select(4, GetShapeshiftFormInfo(i)) == spellID then return false end
+        end
+    end
+    return true
+end
+
+-- The tooltip line for a spell that's on no bar, in the accent like any hint.
+function Spells.BarLine(Tips, spellID)
+    if not Spells.OffBars(spellID) then return false end
+    Tips.Text(TALENT_BUTTON_TOOLTIP_NOT_ON_ACTION_BAR or L["This ability is not on your action bars."], { Style.Accent() })
+    return true
 end
 
 -- ---------------------------------------------------------------------
@@ -214,8 +355,34 @@ function Spells.Enter(b)
         b.glow:Hide()
         Spells.MarkSeen(cell)
     end
+    Spells.hovered = b
+    Spells.Tip(b)
+    Spells.Mark(not (cell.pet or cell.future or cell.passive) and cell.spellID or nil)
+end
+
+-- Tells the action bars which spell to light on them while it's hovered here
+-- (the game's book marks its own bars: UpdateOnBarHighlightMarksBySpell); nil
+-- takes the light off. Only colors change on the bars. Sent a frame later:
+-- the cast button laid over a row makes the row leave and enter again at once.
+function Spells.Mark(spellID)
+    Spells.wantMark = spellID
+    if Spells.markPending then return end
+    Spells.markPending = true
+    C_Timer.After(0, function()
+        Spells.markPending = nil
+        local want = Spells.wantMark
+        if Spells.marked == want then return end
+        Spells.marked = want
+        DUI.Fire("BookSpellHover", want)
+    end)
+end
+
+-- The hovered spell's tooltip: the game's own lines, then whether it's on a bar
+-- and what a fight allows. Drawn again when cooldowns change (Spells.Cooldowns).
+function Spells.Tip(b)
+    local cell = b.cell
     local tip = GameTooltip
-    if not tip then return end
+    if not (cell and tip) then return end
     if Spells.binding then return Spells.BindTip(b) end
     tip:SetOwner(b, "ANCHOR_RIGHT")
     if cell.slot and type(tip.SetSpellBookItem) == "function" then
@@ -223,18 +390,22 @@ function Spells.Enter(b)
     elseif cell.spellID and type(tip.SetSpellByID) == "function" then
         tip:SetSpellByID(cell.spellID)
     end
+    local Tips = DUI.Tips   -- appended under the spell's own lines
+    Tips.Clear()
+    local any = not (cell.pet or cell.future) and Spells.BarLine(Tips, cell.spellID)
     if InCombatLockdown() and not cell.passive then
-        local Tips = DUI.Tips   -- appended under the spell's own lines
-        Tips.Clear()
         -- When frozen, Fight.lua's buttons still cast; only dragging is blocked.
         Tips.Text(Spells.frozen and L["Dragging spells to your bars works out of combat."]
             or L["Clicking and dragging work out of combat."], Tips.WARN)
-        Tips.Flush(tip)
+        any = true
     end
+    if any then Tips.Flush(tip) end
     tip:Show()
 end
 
 function Spells.Leave(b)
+    if Spells.hovered == b then Spells.hovered = nil end
+    Spells.Mark(nil)
     DUI.Win.Parts.Light(b.hover, false)
     if GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
 end
@@ -252,12 +423,16 @@ end
 function Spells.Drag(b) Spells.Pickup(b.cell) end
 
 -- Shift-click links the spell in chat, or inserts its name into the macro
--- being edited, like SpellBookItemMixin:OnModifiedIconClick.
+-- being edited, like SpellBookItemMixin:OnModifiedIconClick; the pick-up click
+-- (PICKUPACTION, when the player gave it keys of its own) picks it up.
 function Spells.Modified(b, button)
     local cell = b.cell
-    if not cell or button ~= "LeftButton" or not IsModifiedClick("CHATLINK") then return end
-    local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
-    if type(insert) ~= "function" then return end
+    if not cell or button ~= "LeftButton" or type(IsModifiedClick) ~= "function" then return end
+    if not IsModifiedClick("CHATLINK") then
+        if IsModifiedClick("PICKUPACTION") then Spells.Pickup(cell) end
+        return
+    end
+    local insert = DUI.InsertLink
     local macro = _G.MacroFrameText
     if type(macro) == "table" and macro.HasFocus and macro:HasFocus() then
         if cell.passive then return end
@@ -401,27 +576,46 @@ local function makeChip(parent)
 end
 
 -- "Hide lower ranks" switch. Clicking the label toggles it too.
-local function makeSwitch(page)
+-- The game's book menu has both: Show all spell ranks and Hide passives.
+-- `key` is the setting; hideLowRanks is on unless set false, hidePassives off unless true.
+local function isOn(key)
+    if key == "hideLowRanks" then return ns.Setting(key) ~= false end
+    return ns.Setting(key) == true
+end
+
+local function makeSwitch(page, key, label)
     local b = CreateFrame("Button", nil, page)
-    b:SetSize(180, 22)
-    b:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", Spells.EDGE + 4, 10)
+    b:SetSize(Spells.SWITCH_W, 22)
+    b.key = key
     b.sw = DUI.Widgets.Switch(b)
     b.sw:SetPoint("LEFT", b, "LEFT", 0, 0)
     b.text = Style.Text(b, Style.SIZE.small, "LEFT")
     b.text:SetPoint("LEFT", b.sw, "RIGHT", 8, 0)
-    b.text:SetText(L["Hide lower ranks"])
+    b.text:SetText(label)
     color(b.text, Spells.SOFT)
     b.sw:SetScript("OnClick", function()
-        local on = ns.Setting("hideLowRanks") ~= false
-        DUI:Set("Book", "hideLowRanks", not on)
-        Spells.Fill(Spells.page, true)
+        DUI:Set("Book", key, not isOn(key))
+        Spells.Fill(Spells.page, true, true)
     end)
     b:SetScript("OnClick", function() b.sw:Click() end)
     return b
 end
 
 local function paintSwitch(b)
-    b.sw.SetOn(ns.Setting("hideLowRanks") ~= false)
+    b.sw.SetOn(isOn(b.key))
+end
+
+-- Bottom left: the ranks switch, then the passives one beside it (or in its
+-- place when there are no lower ranks).
+local function placeSwitches(page)
+    page.switch:ClearAllPoints()
+    page.switch:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", Spells.EDGE + 4, 10)
+    page.passives:ClearAllPoints()
+    if page.switch:IsShown() then
+        page.passives:SetPoint("LEFT", page.switch, "LEFT", Spells.SWITCH_W + Spells.SWITCH_GAP, 0)
+    else
+        page.passives:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", Spells.EDGE + 4, 10)
+    end
 end
 
 local layoutChips
@@ -436,7 +630,8 @@ function Spells.Build(page)
     page.search = box
     page.chips = {}
     page.stack = Win.Parts.Stack(page, { top = Spells.TOP, bottom = Spells.FOOT })
-    page.switch = makeSwitch(page)
+    page.switch = makeSwitch(page, "hideLowRanks", L["Hide lower ranks"])
+    page.passives = makeSwitch(page, "hidePassives", L["Hide passives"])
     page.bind = makeBind(page)
     page.clique = makeClique(page)
     DUI.On("ClickCastChanged", function() Spells.BindMode(DUI.ClickBind and DUI.ClickBind.On()) end)
@@ -446,6 +641,7 @@ function Spells.Build(page)
     page.note:Hide()
     page:HookScript("OnHide", function()
         if ns.Cast then ns.Cast.Hide() end
+        Spells.Mark(nil)
         -- Closing the window ends click-cast mode; switching tabs doesn't.
         local f = ns.Window and ns.Window.frame
         if Spells.binding and not (f and Win.IsOpen(f)) then DUI.ClickBind.Set(false) end
@@ -454,6 +650,7 @@ function Spells.Build(page)
         DUI.RegisterEvent(e, function() Spells.Soon() end)
     end
     DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", function() Spells.Cooldowns() end)
+    DUI.RegisterEvent("ACTIONBAR_SLOT_CHANGED", function() Spells.BarsSoon() end)
     -- The search box follows the page's edge while the window is resized, so
     -- the chips are fitted again then, not only once the drag ends.
     page:HookScript("OnSizeChanged", function() if Spells.data then layoutChips(page) end end)
@@ -464,8 +661,13 @@ end
 function Spells.Soon()
     local page = Spells.page
     if not page then return end
-    -- Hidden or frozen for combat: refill when next needed.
-    if Spells.frozen or not page:IsVisible() then Spells.dirty = true; return end
+    -- Hidden or frozen for combat: refill when next needed. Shut out of a
+    -- fight, the combat cast buttons are laid out again shortly.
+    if Spells.frozen or not page:IsVisible() then
+        Spells.dirty = true
+        if not Spells.frozen and ns.Fight then ns.Fight.PrelaySoon() end
+        return
+    end
     if Spells.pending then return end
     Spells.pending = true
     C_Timer.After(0, function()
@@ -480,6 +682,9 @@ function Spells.Cooldowns()
     for _, b in ipairs(page.stack.used) do
         if b.cells then for _, c in ipairs(b.cells) do if c:IsShown() and c.cell then Spells.PaintCooldown(c) end end end
     end
+    -- The hovered spell's tooltip shows its cooldown: draw it again, as the game's book does.
+    local over = Spells.hovered
+    if over and over.cell and GameTooltip and GameTooltip:IsShown() and GameTooltip:IsOwned(over) then Spells.Tip(over) end
 end
 
 -- ---------------------------------------------------------------------
@@ -499,7 +704,7 @@ function Spells.Fold(section, folded)
     if Spells.frozen then return end
     Spells.Folds()[section.name] = folded or nil
     if DUI.Sound then DUI.Sound.Play("toggle") end
-    if Spells.page then Spells.Fill(Spells.page, true) end
+    if Spells.page then Spells.Fill(Spells.page, true, true) end
 end
 
 -- Section header styled like the window kit's. Click to fold; shows "+"
@@ -525,7 +730,7 @@ local function makeHead(parent)
 end
 
 local function head(s, section, folded)
-    local b = s:Piece("head", makeHead, 22, 12)
+    local b = s:Piece("head", makeHead, 22, 12, "head:" .. tostring(section.name))
     b.section = section
     b.text:SetText(DUI.Style.Upper(section.name or ""))
     b.state:SetText(folded and "+" or "")
@@ -534,27 +739,113 @@ local function head(s, section, folded)
     return b
 end
 
+-- A spell's description, lowered for search and kept per spell (the game's book
+-- searches descriptions too). Emptied when the book refills.
+Spells.descs = {}
+local function description(cell)
+    local id = cell.spellID
+    if type(id) ~= "number" or type(C_Spell.GetSpellDescription) ~= "function" then return nil end
+    local d = Spells.descs[id]
+    if d == nil then
+        d = C_Spell.GetSpellDescription(id)
+        d = (type(d) == "string" and not DUI.IsSecret(d)) and string.lower(d) or false
+        Spells.descs[id] = d
+    end
+    return d or nil
+end
+
 local function matches(cell, want)
     if not want then return true end
     if string.find(string.lower(cell.name), want, 1, true) then return true end
-    return cell.rank ~= nil and string.find(string.lower(cell.rank), want, 1, true) ~= nil
+    if cell.rank ~= nil and string.find(string.lower(cell.rank), want, 1, true) then return true end
+    local d = description(cell)
+    return d ~= nil and string.find(d, want, 1, true) ~= nil
 end
 
--- Build the list from Spells.data and the current search.
-function Spells.Render(page)
+-- A spell's key across refills: its book slot (the cell tables are new each read).
+local function spellKey(cell)
+    return tostring(cell.bank) .. ":" .. tostring(cell.slot or cell.spellID or cell.name)
+end
+
+-- Where every shown spell sits now (mid-glide too), x from the left and y from
+-- the list's top, so Spells.Glide can ease each from there after a refill.
+function Spells.Spots(page)
+    local out = {}
+    for _, p in ipairs(page.stack.used) do
+        if p.cells and type(p.stackY) == "number" then
+            for k = 1, p.n or 2 do
+                local b = p.cells[k]
+                if b and b:IsShown() and b.cell then
+                    out[spellKey(b.cell)] = { x = b.spotX or (k - 1) * (p.cw + Spells.COL_GAP), y = b.spotY or p.stackY }
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- After a refill the shown spells glide from their old spots to the new ones and
+-- spells coming back fade in, so a switch or a fold never jumps the list.
+-- Without `before` every spell goes straight to its spot (a search, an event refill).
+function Spells.Glide(page, before)
+    local M = DUI.Motion
+    local on = before ~= nil and M.On()
+    for _, p in ipairs(page.stack.used) do
+        if p.cells and type(p.stackY) == "number" then
+            for k = 1, p.n or 2 do
+                local b = p.cells[k]
+                if b and b:IsShown() and b.cell then
+                    local x, y = (k - 1) * (p.cw + Spells.COL_GAP), p.stackY
+                    local was = on and before[spellKey(b.cell)]
+                    local fx, fy = x, y
+                    if was then fx, fy = was.x, was.y end
+                    -- v runs from 1 (the old spot) to 0 (the new one).
+                    local function at(v)
+                        local cx, cy = x + (fx - x) * v, y + (fy - y) * v
+                        b.spotX, b.spotY = cx, cy
+                        b:ClearAllPoints()
+                        b:SetPoint("TOPLEFT", p, "TOPLEFT", cx, y - cy)
+                    end
+                    b.glideKey = b.glideKey or {}
+                    if on and not was then
+                        M.Tween(b.glideKey, 0, 0, 0, at)
+                        M.Fade(b, 0, 1, M.NORMAL)
+                    elseif on and (fx ~= x or fy ~= y) then
+                        -- The cast button was laid where the row started: lay it again where it stops.
+                        M.Tween(b.glideKey, 1, 0, M.NORMAL, at, function()
+                            if b:IsMouseOver() and ns.Cast and not Spells.binding then ns.Cast.Over(b) end
+                        end)
+                    else
+                        M.Tween(b.glideKey, 0, 0, 0, at)
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- Build the list from Spells.data and the current search. `ease` glides the
+-- spells and headings from where they were (Spells.Glide).
+function Spells.Render(page, ease)
+    local before = ease and Spells.Spots(page) or nil
+    local heads = ease and page.stack:Spots() or nil
     local data = Spells.data
     local s = page.stack
     local want = Spells.filter
     s:Begin()
     Spells.sectionAt = {}
     local any = false
+    -- Hide passives, as the game's book: never while searching (IsHidingPassives).
+    local noPassives = not want and ns.Setting("hidePassives") == true
     for _, section in ipairs(data.sections) do
         local cells = {}
         for _, cell in ipairs(section.spells) do
-            local lows = {}
-            for _, low in ipairs(cell.lows) do if matches(low, want) then lows[#lows + 1] = low end end
-            if matches(cell, want) or #lows > 0 then cells[#cells + 1] = cell end
-            for _, low in ipairs(lows) do cells[#cells + 1] = low end
+            if not (noPassives and cell.passive) then
+                local lows = {}
+                for _, low in ipairs(cell.lows) do if matches(low, want) then lows[#lows + 1] = low end end
+                if matches(cell, want) or #lows > 0 then cells[#cells + 1] = cell end
+                for _, low in ipairs(lows) do cells[#cells + 1] = low end
+            end
         end
         if #cells > 0 then
             any = true
@@ -579,9 +870,13 @@ function Spells.Render(page)
         end
     end
     page.pieces = s:End()
+    s:Ease(heads)
+    Spells.Glide(page, before)
     page.note:SetShown(not any)
     page.note:SetText(want and L["No spells match."] or L["No spells yet."])
     Spells.seeding = nil
+    -- A frame later: the page fills before the window opening it shows.
+    C_Timer.After(0, Spells.Sheen)
 end
 
 function Spells.Jump(section)
@@ -590,6 +885,25 @@ function Spells.Jump(section)
     if Spells.IsFolded(section) then Spells.Fold(section, false) end
     local y = Spells.sectionAt and Spells.sectionAt[section]
     if y and Spells.page then Spells.page.stack:ScrollTo(y) end
+end
+
+-- Jump to the pet spells (the game's pet book key, Book.FollowCategory): now if
+-- they're listed, else once the page next fills.
+function Spells.JumpPet()
+    Spells.wantPet = true
+    Spells.TryJumpPet()
+end
+
+function Spells.TryJumpPet()
+    local page = Spells.page
+    -- IsShown, not IsVisible: the page fills before the window opening it shows.
+    if not (Spells.wantPet and page and page:IsShown()) or Spells.frozen then return end
+    for _, section in ipairs(Spells.data and Spells.data.sections or {}) do
+        if section.pet and Spells.sectionAt and Spells.sectionAt[section] then
+            Spells.wantPet = nil
+            return Spells.Jump(section)
+        end
+    end
 end
 
 -- Sections whose chips didn't fit go into the More menu, so a long language or a
@@ -673,16 +987,21 @@ function layoutChips(page)
 end
 
 -- keep preserves the scroll position (spell events, the ranks switch).
-function Spells.Fill(page, keep)
+-- `keep` holds the scroll spot; `ease` glides the list into its new shape.
+function Spells.Fill(page, keep, ease)
     page = page or Spells.page
     if not page then return end
     if Spells.frozen then Spells.dirty = true; return end   -- combat cast buttons sit on these rows
     Spells.dirty = nil
     local at = keep and page.stack:Scrolled() or 0
+    Spells.descs = {}
     Spells.data = ns.SpellData.Read(ns.Setting("hideLowRanks") == false)
     layoutChips(page)
     page.switch:SetShown(Spells.data.anyLow)
     paintSwitch(page.switch)
+    page.passives:SetShown(Spells.data.anyPassive)
+    paintSwitch(page.passives)
+    placeSwitches(page)
     page.bind:SetShown(bindUsable())
     Spells.binding = (bindUsable() and DUI.ClickBind.On()) or nil
     page.bind.SetActive(Spells.binding and true or false)
@@ -691,8 +1010,9 @@ function Spells.Fill(page, keep)
     Spells.filter = nil
     local t = page.search:GetText() or ""
     if t ~= "" then Spells.filter = string.lower(t) end
-    Spells.Render(page)
+    Spells.Render(page, ease)
     page.stack:ScrollTo(at)
+    Spells.TryJumpPet()
 end
 
 function Spells.Search(text)
@@ -723,7 +1043,8 @@ function Spells.Prepare(f)
     f.goalW = keep
 end
 
--- Every castable row with its box in list coordinates (x, y from the top, w, h).
+-- Every castable row with its box in list coordinates (x, y from the top, w, h)
+-- and what it casts (attrs).
 function Spells.Rows(page)
     local out = {}
     local cast = ns.Cast
@@ -731,8 +1052,10 @@ function Spells.Rows(page)
         if p.cells and p.cw and type(p.stackY) == "number" then
             for k = 1, p.n or 2 do
                 local b = p.cells[k]
-                if b and b:IsShown() and b.cell and cast and cast.Attributes(b.cell) then
-                    out[#out + 1] = { row = b, x = (k - 1) * (p.cw + Spells.COL_GAP), y = p.stackY, w = p.cw, h = Spells.ROW }
+                local attrs = b and b:IsShown() and b.cell and cast and cast.Attributes(b.cell)
+                if attrs then
+                    out[#out + 1] = { row = b, x = (k - 1) * (p.cw + Spells.COL_GAP), y = p.stackY, w = p.cw, h = Spells.ROW,
+                        attrs = attrs }
                 end
             end
         end
@@ -750,7 +1073,7 @@ function Spells.Freeze(on)
     local page = Spells.page
     if not page then return end
     local M = DUI.Motion
-    local parts = { page.search, page.switch, page.bind, page.clique }
+    local parts = { page.search, page.switch, page.passives, page.bind, page.clique }
     for _, c in ipairs(page.chips) do parts[#parts + 1] = c end
     if page.more then parts[#parts + 1] = page.more end
     for _, c in ipairs(parts) do
@@ -789,6 +1112,7 @@ function Spells.Pieces(page)
         out[#out + 1] = p
     end
     if not rest and page.switch:IsShown() then out[#out + 1] = page.switch end
+    if not rest and page.passives:IsShown() then out[#out + 1] = page.passives end
     if not rest and page.bind:IsShown() then out[#out + 1] = page.bind end
     if not rest and page.clique:IsShown() then out[#out + 1] = page.clique end
     return out

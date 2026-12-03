@@ -22,6 +22,76 @@ end
 Motion.GLOW_STYLES = { circle = "Circling", comet = "Comet", breathe = "Breathing", twinkle = "Twinkle", shine = "Shine" }
 Motion.GLOW_STYLE_ORDER = { "circle", "comet", "breathe", "twinkle", "shine" }
 
+-- Window motions: how Daylight UI's windows open and close. Glide is Daylight UI's
+-- own; other addons add theirs (API.md "Window motions"), picked in General
+-- (`windowMotion`). A motion only shapes the move: the times stay Daylight UI's
+-- (Feel.OPEN, Feel.CLOSE, Motion.NORMAL, Motion.CLOSE), so every window keeps
+-- one rhythm, and Motion effects off still snaps.
+Motion.WINDOW_MOTIONS = { glide = { label = "Glide" } }
+Motion.WINDOW_MOTION_ORDER = { "glide" }
+Motion.MOTION_REACH = 200   -- px, the farthest a motion may move a window from its spot
+
+-- Adds or updates a motion. spec: label, open(m, t), close(m, t), owner.
+function Motion.AddWindowMotion(key, spec)
+    if not Motion.WINDOW_MOTIONS[key] then Motion.WINDOW_MOTION_ORDER[#Motion.WINDOW_MOTION_ORDER + 1] = key end
+    Motion.WINDOW_MOTIONS[key] = { label = spec.label, open = spec.open, close = spec.close, owner = spec.owner }
+end
+
+-- The motion to use now, or nil for Glide (also when motion is off, or the
+-- picked one is gone or broke; the saved pick is kept).
+function Motion.PickedWindowMotion()
+    if not Motion.On() then return nil end
+    local g = DUI.DB and DUI.DB.General and DUI.DB.General()
+    local key = g and g.windowMotion
+    local st = key and key ~= "glide" and Motion.WINDOW_MOTIONS[key]
+    if st and not st.broken then return st end
+    return nil
+end
+
+-- What a motion's function is handed: m:Alpha(a), m:Offset(dx, dy), m.width,
+-- m.height. moves: false for a window that only fades (bags, the options
+-- window): moving those each frame costs frame rate, so Offset does nothing.
+local function motionHandle(frame, moves, nudge)
+    local m = frame.__duiMotionHandle
+    if not m then
+        m = {}
+        function m:Alpha(a)
+            if type(a) ~= "number" then return end
+            frame:SetAlpha(math.max(0, math.min(1, a)))
+        end
+        function m:Offset(dx, dy)
+            if not m.moves or not m.nudge then return end
+            local R = Motion.MOTION_REACH
+            dx = type(dx) == "number" and math.max(-R, math.min(R, dx)) or 0
+            dy = type(dy) == "number" and math.max(-R, math.min(R, dy)) or 0
+            m.nudge(frame, dx, dy)
+        end
+        frame.__duiMotionHandle = m
+    end
+    m.moves, m.nudge = moves, nudge
+    m.width, m.height = frame:GetWidth(), frame:GetHeight()
+    return m
+end
+
+-- One step of a motion: way is "open" or "close", t its eased share (0 to 1).
+-- Returns false once the motion broke (it's said once and Glide is used after).
+function Motion.StepWindowMotion(st, frame, way, t, moves, nudge)
+    local fn = st[way]
+    if type(fn) ~= "function" then
+        -- A motion with only one way: the other is a plain fade.
+        frame:SetAlpha(way == "open" and t or 1 - t)
+        return true
+    end
+    local ok = DUI.SafeCallAs(st.owner or "a window motion", fn, motionHandle(frame, moves, nudge), t)
+    if not ok and not st.broken then
+        st.broken = true
+        if DUI.Print then
+            DUI.Print(string.format(DUI.L["%s: its window motion stopped working, so windows glide again."], st.owner or "?"))
+        end
+    end
+    return ok
+end
+
 -- A dropdown's values and order: first = { key, name } leads, then "none" named
 -- none (when given), then the styles.
 function Motion.GlowChoices(none, first)
@@ -110,6 +180,31 @@ function Motion.Bump(region, from, dur)
     g:Play()
 end
 
+-- One second of a big countdown number: it eases in from `pop` times its size
+-- over `inDur`, holds, and shrinks to `shrink` while fading over the last
+-- `outDur`. into is how far through the second it is (0 to 1). Returns the
+-- scale and alpha to set; with motion off it stands still.
+Motion.BEAT = { pop = 1.25, shrink = 0.85, inDur = Motion.FAST, outDur = 0.15 }
+function Motion.Beat(into, pop, shrink, inDur, outDur)
+    if not Motion.On() then return 1, 1 end
+    local B = Motion.BEAT
+    pop, shrink = pop or B.pop, shrink or B.shrink
+    inDur, outDur = inDur or B.inDur, outDur or B.outDur
+    local function ease(p)
+        if p <= 0 then return 0 end
+        if p >= 1 then return 1 end
+        return 1 - (1 - p) ^ 3
+    end
+    if into < inDur then
+        local e = ease(into / inDur)
+        return pop - (pop - 1) * e, e
+    elseif into > 1 - outDur then
+        local e = ease((into - (1 - outDur)) / outDur)
+        return 1 - (1 - shrink) * e, 1 - e
+    end
+    return 1, 1
+end
+
 -- Full alpha fading to nothing.
 function Motion.Flash(texture, dur)
     if not Motion.On() then texture:Hide(); return end
@@ -132,6 +227,18 @@ end
 function Motion.Appear(frame, rise)
     frame:SetAlpha(1)
     if not Motion.On() then return end
+    local st = Motion.PickedWindowMotion()
+    local Feel = DUI.Win and DUI.Win.Feel
+    if st and Feel then
+        frame:SetAlpha(0)
+        Feel.Run(frame, "pluginMotion", 0, 1, Motion.NORMAL, "cubic", function(t)
+            if not Motion.StepWindowMotion(st, frame, "open", t, false) then
+                Feel.Cancel(frame, "pluginMotion")
+                frame:SetAlpha(1)
+            end
+        end, function() frame:SetAlpha(1) end)
+        return
+    end
     local fade = group(frame, "appearFade")
     if not fade.__built then
         alphaAnim(fade, 0, 1, Motion.NORMAL)
@@ -165,6 +272,23 @@ function Motion.Vanish(frame)
     local m = frame.__duiMotion
     if m and m.appearFade then m.appearFade:Stop() end
     if m and m.appearLift then m.appearLift:Stop() end
+    local st = Motion.PickedWindowMotion()
+    local Feel = DUI.Win and DUI.Win.Feel
+    if st and Feel then
+        local function gone()
+            if not frame.__duiVanishing then return end
+            frame.__duiVanishing = nil
+            frame:Hide()
+            frame:SetAlpha(1)
+        end
+        Feel.Run(frame, "pluginMotion", 0, 1, Motion.CLOSE, "both", function(t)
+            if not Motion.StepWindowMotion(st, frame, "close", t, false) then
+                Feel.Cancel(frame, "pluginMotion")
+                gone()
+            end
+        end, gone)
+        return
+    end
     local g = group(frame, "vanish")
     if not g.__built then
         alphaAnim(g, 1, 0, Motion.CLOSE)
@@ -189,34 +313,51 @@ local function cancel(frame)
     frame.__duiVanishing = nil
     local g = frame.__duiMotion and frame.__duiMotion.vanish
     if g then g:Stop() end
+    if DUI.Win and DUI.Win.Feel then DUI.Win.Feel.Cancel(frame, "pluginMotion") end
     frame:SetAlpha(1)
     if frame.__duiEsc then frame.__duiEsc:Show() end
     if DUI.Pad then DUI.Pad.Returning(frame) end
 end
 
--- Wires one of Daylight UI's windows once: it Appears on show (with a `rise` px lift,
--- or fade only), and Escape fades it out. Escape goes through a tiny hidden
--- stand-in frame in UISpecialFrames, shown while the window is. The game
--- hides the stand-in and its OnHide fades the window. With ownEscape the
--- window handles Escape itself (the setup guide), so there's no stand-in.
+-- A tiny hidden stand-in in UISpecialFrames for one of Daylight UI's windows.
+-- The game's Escape hides every shown frame on that list, and so does losing
+-- control of the character (fear, a stun), in a fight too, when a window's own
+-- keys are off. Shown while the window is open; its OnHide calls close() when
+-- the game hid it. Motion.EscapeShown(esc, false) hides it without closing.
 local escapes = 0
+function Motion.EscapeFor(close)
+    escapes = escapes + 1
+    local name = "DaylightUIEscape" .. escapes
+    local esc = CreateFrame("Frame", name, UIParent)
+    esc:SetSize(1, 1)
+    esc:EnableMouse(false)
+    esc:Hide()
+    -- Hidden along with its parent (Alt+Z hides the whole UI) isn't Escape.
+    esc:SetScript("OnHide", function(self)
+        if not self:IsShown() and not self.quiet then close() end
+    end)
+    tinsert(UISpecialFrames, name)
+    return esc
+end
+
+function Motion.EscapeShown(esc, on)
+    if on then esc:Show(); return end
+    esc.quiet = true
+    esc:Hide()
+    esc.quiet = nil
+end
+
+-- Wires one of Daylight UI's windows once: it Appears on show (with a `rise` px lift,
+-- or fade only), and Escape fades it out through a stand-in (Motion.EscapeFor).
+-- With ownEscape the window handles Escape itself (the setup guide), so there's
+-- no stand-in.
 function Motion.Window(frame, rise, ownEscape)
     if frame.__duiWired then return end
     frame.__duiWired = true
     local esc
     if not ownEscape then
-        escapes = escapes + 1
-        local name = "DaylightUIEscape" .. escapes
-        esc = CreateFrame("Frame", name, UIParent)
-        esc:SetSize(1, 1)
-        esc:EnableMouse(false)
-        esc:Hide()
-        -- Hidden along with its parent (Alt+Z hides the whole UI) isn't Escape.
-        esc:SetScript("OnHide", function(self)
-            if not self:IsShown() then Motion.Vanish(frame) end
-        end)
+        esc = Motion.EscapeFor(function() Motion.Vanish(frame) end)
         frame.__duiEsc = esc
-        tinsert(UISpecialFrames, name)
         if frame:IsShown() then esc:Show() end
     end
     if DUI.Pad then DUI.Pad.Follow(frame, function() Motion.Vanish(frame) end) end
@@ -275,11 +416,17 @@ function Motion.FadeIn(frame)
         fadeWired[frame] = true
         frame:HookScript("OnHide", endFade)
     end
-    local s = { target = target, last = frame:GetAlpha() }
+    local s = { target = target, last = frame:GetAlpha(), steps = 0 }
     fading[frame] = s
     Motion.Tween(s, 0, target, Motion.NORMAL, function(a)
         if s.over then return end
-        if math.abs(frame:GetAlpha() - s.last) > ALPHA_SLACK then
+        s.steps = s.steps + 1
+        local now = frame:GetAlpha()
+        -- Another addon's OnShow running after this one may put the window back
+        -- to its own alpha in the same frame (OpenMap does on its first open).
+        -- That's where the fade is heading anyway, so it carries on.
+        local putBack = s.steps == 2 and not DUI.IsSecret(now) and math.abs(now - target) <= ALPHA_SLACK
+        if not putBack and math.abs(now - s.last) > ALPHA_SLACK then
             s.over = true -- someone else owns it now
             fading[frame] = nil
             return
@@ -415,8 +562,50 @@ function Motion.Tween(key, from, to, dur, step, done)
     driver:SetScript("OnUpdate", tick)
 end
 
+-- A tween from 0 to 1 that runs a little past its end and settles back
+-- (step gets the value, up to about 1.1): something springing into place.
+function Motion.Spring(key, dur, step, done)
+    Motion.Tween(key, 0, 1, dur or Motion.NORMAL, function(e)
+        -- Tween eases out; take its plain progress back and apply a back-out curve.
+        local p = 1 - (1 - math.min(1, math.max(0, e))) ^ (1 / 3)
+        local s, q = 1.70158, p - 1
+        step(1 + (s + 1) * q * q * q + s * q * q)
+    end, done)
+end
+
 -- The shared tween driver (nil until the first tween). Tests run it.
 function Motion.Driver() return driver end
+
+-- Overshoot and settle: p (0 to 1) eased so it runs a little past 1 and comes
+-- back, ending exactly at 1. s is how far past (1.9 by default, about 10%).
+Motion.BACK = 1.9
+function Motion.Back(p, s)
+    s = s or Motion.BACK
+    if p >= 1 then return 1 end
+    local q = p - 1
+    return 1 + (s + 1) * q * q * q + s * q * q
+end
+
+-- A rock: step(v) is handed v tipping out to amp over FAST, swinging back a
+-- third past level over SLOW, then settling at 0 over SLOW, like water
+-- sloshing back. Asked again for the same key, it starts from where it is.
+-- With motion off it goes straight to level.
+Motion.ROCK_BACK = 0.35
+local rockAt = {}
+function Motion.Rock(key, amp, step)
+    if not Motion.On() then
+        rockAt[key] = nil
+        Motion.Tween(key, 0, 0, 0, step)
+        return
+    end
+    local function set(v) rockAt[key] = v; step(v) end
+    local back = -Motion.ROCK_BACK * amp
+    Motion.Tween(key, rockAt[key] or 0, amp, Motion.FAST, set, function()
+        Motion.Tween(key, amp, back, Motion.SLOW, set, function()
+            Motion.Tween(key, back, 0, Motion.SLOW, set, function() rockAt[key] = nil end)
+        end)
+    end)
+end
 
 -- Eases one of Daylight UI's regions to an alpha from wherever it is, stepped by hand
 -- (no animation group, so nothing else's alpha on it is lost). Going up from
@@ -424,9 +613,26 @@ function Motion.Driver() return driver end
 -- Asked for the same goal while already heading there, it carries on, unless
 -- dur is 0: a snap always lands at once (a recycled plate's cast bar). Motion
 -- off or a secret alpha goes straight there.
-function Motion.AlphaTo(region, to, dur, hide)
+-- Each region keeps one key with its step and done made once, reading the goal
+-- off the key: this runs from per-event paths (a cast bar, a mark), and two new
+-- closures a call were steady garbage.
+local function alphaKey(region)
     local key = region.__duiAlphaKey
-    if not key then key = {}; region.__duiAlphaKey = key end
+    if key and key.step then return key end
+    -- A key someone else left without its steps gets them, or the next tween
+    -- would paint nothing and leave the region where it stood.
+    key = key or {}
+    key.step = function(a) region:SetAlpha(a) end
+    key.done = function()
+        key.goal = nil
+        if key.hide and key.to <= 0 then region:Hide() end
+    end
+    region.__duiAlphaKey = key
+    return key
+end
+
+function Motion.AlphaTo(region, to, dur, hide)
+    local key = alphaKey(region)
     local shown = region:IsShown()
     if to > 0 and not shown then
         region:SetAlpha(0)
@@ -440,12 +646,8 @@ function Motion.AlphaTo(region, to, dur, hide)
     if DUI.IsSecret(from) then from = to end
     local snap = type(dur) == "number" and dur <= 0
     if key.goal == to and from ~= to and not snap then return end
-    key.goal = to
-    Motion.Tween(key, from, to, dur or Motion.FAST, function(a) region:SetAlpha(a) end,
-        function()
-            key.goal = nil
-            if hide and to <= 0 then region:Hide() end
-        end)
+    key.goal, key.to, key.hide = to, to, hide
+    Motion.Tween(key, from, to, dur or Motion.FAST, key.step, key.done)
 end
 
 -- Counts a number from what this text last showed up to `to`, writing each
@@ -454,7 +656,15 @@ end
 -- true when it counts.
 function Motion.CountTo(fs, to, fmt, dur)
     local key = fs.__duiCountKey
-    if not key then key = {}; fs.__duiCountKey = key end
+    if not key then
+        key = {}
+        -- Made once per text, reading the goal and format off the key.
+        key.step = function(v)
+            local goal = key.to
+            fs:SetText(key.fmt(v == goal and goal or math.floor(v + 0.5)))
+        end
+        fs.__duiCountKey = key
+    end
     local from = key.shown
     local plain = type(to) == "number" and not DUI.IsSecret(to)
     key.shown = plain and to or nil
@@ -463,9 +673,8 @@ function Motion.CountTo(fs, to, fmt, dur)
         fs:SetText(fmt(to))
         return false
     end
-    Motion.Tween(key, from, to, dur or Motion.NORMAL, function(v)
-        fs:SetText(fmt(v == to and to or math.floor(v + 0.5)))
-    end)
+    key.to, key.fmt = to, fmt
+    Motion.Tween(key, from, to, dur or Motion.NORMAL, key.step)
     return true
 end
 
@@ -486,6 +695,12 @@ function Motion.Sweep(tex, over, opts)
     tex:Show()
     Motion.Tween(opts.key or tex, 0, 1, opts.dur or 0.5, function(p)
         local w = over:GetWidth() or 0
+        -- A frame sized by a secret (a bar's fill under a secret value) has a
+        -- secret width that can't be measured: the light just isn't shown.
+        if DUI.IsSecret(w) then
+            tex:Hide()
+            return
+        end
         tex:ClearAllPoints()
         tex:SetPoint("CENTER", over, "LEFT", inset + (opts.reverse and 1 - p or p) * (w - 2 * inset), 0)
         local a = p < 0.15 and p / 0.15 or (p > 0.75 and (1 - p) / 0.25 or 1)
@@ -494,6 +709,65 @@ function Motion.Sweep(tex, over, opts)
         tex:Hide()
         if opts.done then opts.done() end
     end)
+end
+
+-- A light that runs round a frame's edge for as long as it's on, the way the
+-- game spins a light round a pet spell set to autocast. The client moves it (a
+-- looping Translation group, four legs), so no Lua runs while it goes round.
+-- With motion off it rests at the middle of the top edge.
+--   local run = Motion.EdgeRun(frame, { size = 12, lap = 2.4 })
+--   run.Set(true, { r, g, b })   -- on, in this color (read the accent when calling)
+--   run.Set(false)
+Motion.EDGE_LAP = Motion.SLOW * 6   -- seconds for one round
+function Motion.EdgeRun(frame, opts)
+    opts = opts or {}
+    local run = {}
+    local light = frame:CreateTexture(nil, "OVERLAY", nil, 6)
+    light:SetTexture(DUI.MEDIA .. "glow.png")
+    light:SetBlendMode("ADD")
+    local size = opts.size or 12
+    light:SetSize(size, size)
+    light:Hide()
+    local g = light:CreateAnimationGroup()
+    g:SetLooping("REPEAT")
+    local legs = {}
+    for i = 1, 4 do
+        legs[i] = g:CreateAnimation("Translation")
+        legs[i]:SetOrder(i)
+    end
+    run.light, run.group = light, g
+    function run.Set(on, color)
+        if not on then
+            g:Stop()
+            light:Hide()
+            run.on = nil
+            return
+        end
+        if color then light:SetVertexColor(color[1], color[2], color[3]) end
+        light:SetAlpha(opts.alpha or 1)
+        light:Show()
+        local w, h = frame:GetWidth() or 0, frame:GetHeight() or 0
+        light:ClearAllPoints()
+        if not Motion.On() or w <= 0 or h <= 0 then
+            g:Stop()
+            light:SetPoint("CENTER", frame, "TOP", 0, 0)
+            run.on = true
+            return
+        end
+        if run.on and g:IsPlaying() and run.w == w and run.h == h then return end
+        run.on, run.w, run.h = true, w, h
+        g:Stop()
+        light:SetPoint("CENTER", frame, "TOPLEFT", 0, 0)
+        -- Each leg takes its share of the lap, so the light keeps one speed.
+        local lap, round = opts.lap or Motion.EDGE_LAP, 2 * (w + h)
+        local steps = { { w, 0, w }, { 0, -h, h }, { -w, 0, w }, { 0, h, h } }
+        for i, s in ipairs(steps) do
+            legs[i]:SetOffset(s[1], s[2])
+            legs[i]:SetDuration(lap * s[3] / round)
+        end
+        g:Play()
+    end
+    return run
 end
 
 -- Sliders: something tucked away (p 0) coming out (p 1) and back, eased in and
@@ -625,6 +899,441 @@ function Motion.Settle(frame)
     if m.glide then m.glide:Stop() end
 end
 
+-- A picked wash moving to its new row. tex normally covers owner
+-- (SetAllPoints); it starts dTop, dBottom, dLeft, dRight off owner's edges (UI
+-- units, + is up or right: where the old pick was) and each edge eases home.
+-- The edges on the side it travels toward lead (FAST), the others follow
+-- (NORMAL), so the wash stretches toward the new row and settles there. It ends
+-- exactly on SetAllPoints(owner). Motion off lands at once.
+local function stretchHome(tex, s)
+    if s.lead then Motion.Tween(s.lead, 0, 0, 0) end
+    if s.trail then Motion.Tween(s.trail, 0, 0, 0) end
+    s.running = nil
+    tex:ClearAllPoints()
+    tex:SetAllPoints(s.owner or tex:GetParent())
+end
+
+function Motion.Stretch(tex, owner, dTop, dBottom, dLeft, dRight)
+    local s = tex.__duiStretch
+    if not s then s = { lead = {}, trail = {} }; tex.__duiStretch = s end
+    s.owner = owner
+    dTop, dBottom, dLeft, dRight = dTop or 0, dBottom or 0, dLeft or 0, dRight or 0
+    if not Motion.On() or (dTop == 0 and dBottom == 0 and dLeft == 0 and dRight == 0) then
+        stretchHome(tex, s)
+        return
+    end
+    s.t, s.b, s.l, s.r = dTop, dBottom, dLeft, dRight
+    s.running = true
+    local function place()
+        tex:ClearAllPoints()
+        tex:SetPoint("TOPLEFT", owner, "TOPLEFT", s.l, s.t)
+        tex:SetPoint("BOTTOMRIGHT", owner, "BOTTOMRIGHT", s.r, s.b)
+    end
+    -- The old spot above means it travels down, so the bottom edge leads; old
+    -- spot on the left means it travels right, so the right edge leads.
+    local down = dTop > 0 or (dTop == 0 and dBottom > 0)
+    local right = dLeft < 0 or (dLeft == 0 and dRight < 0)
+    local left = 2
+    local function arrived()
+        left = left - 1
+        if left == 0 then stretchHome(tex, s) end
+    end
+    Motion.Tween(s.lead, 1, 0, Motion.FAST, function(k)
+        if down then s.b = dBottom * k else s.t = dTop * k end
+        if right then s.r = dRight * k else s.l = dLeft * k end
+        place()
+    end, arrived)
+    Motion.Tween(s.trail, 1, 0, Motion.NORMAL, function(k)
+        if down then s.t = dTop * k else s.b = dBottom * k end
+        if right then s.l = dLeft * k else s.r = dRight * k end
+        place()
+    end, arrived)
+end
+
+-- Where a stretching texture's edges are now, off its owner's (top, bottom,
+-- left, right), or nil when it is at rest.
+function Motion.Stretching(tex)
+    local s = tex.__duiStretch
+    if s and s.running then return s.t, s.b, s.l, s.r end
+end
+
+-- A stretch still playing jumps to its end.
+function Motion.StretchLand(tex)
+    local s = tex.__duiStretch
+    if s and s.running then stretchHome(tex, s) end
+end
+
+-- Words that change lift through: the old ones rise SWAP_LIFT px as they fade
+-- (FAST), the new ones come up from SWAP_LIFT px below and settle (NORMAL,
+-- SWAP_DELAY later). The new words are written at once, so anything laid out
+-- from the text (a button fitting its label) sees them straight away; only the
+-- drawing moves. The client moves both (animation groups), since the text's
+-- owner may re-anchor it at any time.
+Motion.SWAP_LIFT, Motion.SWAP_DELAY = 3, 0.04
+
+-- A plain string worth animating: not secret, no escape codes (a color, a texture).
+local function plainWords(s)
+    return type(s) == "string" and not DUI.IsSecret(s) and s ~= "" and not string.find(s, "|", 1, true)
+end
+
+-- Reads every value off a region; nil when any is secret.
+local function readPlain(...)
+    for i = 1, select("#", ...) do
+        if DUI.IsSecret((select(i, ...))) then return nil end
+    end
+    return true
+end
+
+local function stopSwap(fs)
+    local m = fs.__duiMotion
+    if m and m.swapIn then m.swapIn:Stop() end
+    local ghost = fs.__duiGhost
+    if ghost then
+        if ghost.__duiSwapOut then ghost.__duiSwapOut:Stop() end
+        ghost:Hide()
+    end
+end
+
+-- The ghost: one copy of the text, made once, dressed like the text at each swap.
+-- Returns nil when anything about the text reads secret.
+local function dressGhost(fs, words)
+    local parent = fs:GetParent()
+    if not parent then return end
+    local file, size, flags = fs:GetFont()
+    local r, g, b, a = fs:GetTextColor()
+    local layer, sub = fs:GetDrawLayer()
+    local n = fs:GetNumPoints() or 0
+    if not file or not readPlain(r, g, b, a, n) then return end
+    local points = {}
+    for i = 1, n do
+        local p = { fs:GetPoint(i) }
+        if not readPlain(p[4], p[5]) then return end
+        points[i] = p
+    end
+    local w = n <= 1 and fs:GetWidth() or nil
+    if w ~= nil and not readPlain(w) then return end
+    local ghost = fs.__duiGhost
+    if not ghost then
+        ghost = parent:CreateFontString(nil, layer or "ARTWORK")
+        fs.__duiGhost = ghost
+        local out = ghost:CreateAnimationGroup()
+        local rise = out:CreateAnimation("Translation")
+        rise:SetOffset(0, Motion.SWAP_LIFT)
+        rise:SetDuration(Motion.FAST)
+        rise:SetSmoothing("OUT")
+        local fade = out:CreateAnimation("Alpha")
+        fade:SetFromAlpha(1)
+        fade:SetToAlpha(0)
+        fade:SetDuration(Motion.FAST)
+        fade:SetSmoothing("OUT")
+        out:SetScript("OnFinished", function() ghost:Hide() end)
+        ghost.__duiSwapOut, ghost.__duiSwapFade = out, fade
+    end
+    ghost:SetDrawLayer(layer or "ARTWORK", sub)
+    ghost:SetFont(file, size, flags)
+    ghost:SetTextColor(r, g, b, a)
+    local sr, sg, sb, sa = fs:GetShadowColor()
+    if type(sr) == "number" and readPlain(sr, sg, sb, sa) then ghost:SetShadowColor(sr, sg, sb, sa) end
+    local sx, sy = fs:GetShadowOffset()
+    if type(sx) == "number" and readPlain(sx, sy) then ghost:SetShadowOffset(sx, sy) end
+    ghost:SetJustifyH(fs:GetJustifyH() or "CENTER")
+    if fs.GetJustifyV then ghost:SetJustifyV(fs:GetJustifyV() or "MIDDLE") end
+    ghost:SetWordWrap(fs:CanWordWrap() == true)
+    ghost:SetSpacing(fs:GetSpacing() or 0)
+    ghost:ClearAllPoints()
+    for i = 1, n do
+        local p = points[i]
+        ghost:SetPoint(p[1], p[2], p[3], p[4], p[5])
+    end
+    if w then ghost:SetWidth(w) end
+    ghost:SetText(words)
+    return ghost
+end
+
+function Motion.Swap(fs, text)
+    if type(text) == "nil" then text = "" end
+    local old = fs:GetText()
+    -- The same words again (a repaint on hover) leave a lift that is playing alone.
+    if type(old) == "string" and type(text) == "string" and not DUI.IsSecret(old) and not DUI.IsSecret(text)
+        and old == text then return end
+    stopSwap(fs)
+    fs:SetText(text)
+    if not Motion.On() or fs:IsVisible() ~= true then return end
+    -- Check the old words first: comparing with a secret would error.
+    if not plainWords(old) or not plainWords(text) or old == text then return end
+    -- Both settle at the text's own alpha (a dimmed label stays dimmed).
+    local own = fs:GetAlpha()
+    if type(own) ~= "number" or DUI.IsSecret(own) then return end
+    local ghost = dressGhost(fs, old)
+    if not ghost then return end
+    ghost:SetAlpha(own)
+    ghost.__duiSwapFade:SetFromAlpha(own)
+    ghost:Show()
+    ghost.__duiSwapOut:Play()
+    local g = group(fs, "swapIn")
+    if not g.__built then
+        -- Drawn low and clear while it waits, then up and in.
+        local jump = g:CreateAnimation("Translation")
+        jump:SetOffset(0, -Motion.SWAP_LIFT)
+        jump:SetDuration(0)
+        jump:SetOrder(1)
+        local hold = g:CreateAnimation("Alpha")
+        hold:SetFromAlpha(0)
+        hold:SetToAlpha(0)
+        hold:SetDuration(Motion.SWAP_DELAY)
+        hold:SetOrder(1)
+        local up = g:CreateAnimation("Translation")
+        up:SetOffset(0, Motion.SWAP_LIFT)
+        up:SetDuration(Motion.NORMAL)
+        up:SetSmoothing("OUT")
+        up:SetOrder(2)
+        local fade = g:CreateAnimation("Alpha")
+        fade:SetFromAlpha(0)
+        fade:SetDuration(Motion.NORMAL)
+        fade:SetSmoothing("OUT")
+        fade:SetOrder(2)
+        g.fade = fade
+        g.__built = true
+    end
+    g.fade:SetToAlpha(own)
+    g:Play()
+end
+
+-- Small counts roll, like an odometer: only the characters that changed move,
+-- lined up from the right ("9/10" to "10/10" keeps "/10" still). A count going
+-- up brings its new digit up from below, going down from above, one text height
+-- over NORMAL, inside a clipped holder. The new digit arrives as warm light
+-- (ROLL_LIGHT) and cools to the text's own color over SLOW, and the whole number
+-- gives a small bump. The real text is written at once (layout sees it) and only
+-- hidden while the roll draws it. Gold and item levels keep CountTo.
+Motion.ROLL_LIGHT = { 1, 0.91, 0.745 }
+
+-- A count's characters and the color code each wears (nil: the text's own), or
+-- nil when it holds any other escape (a texture, a link) and can't be rolled.
+local function chars(s)
+    local out, colors = {}, {}
+    local color, i, n = nil, 1, #s
+    while i <= n do
+        if string.sub(s, i, i) == "|" then
+            local hex = string.match(s, "^|c(%x%x%x%x%x%x%x%x)", i)
+            if hex then
+                color, i = hex, i + 10
+            elseif string.sub(s, i + 1, i + 1) == "r" then
+                color, i = nil, i + 2
+            else
+                return nil
+            end
+        else
+            local ch = string.match(s, "^[%z\1-\127\194-\244][\128-\191]*", i) or string.sub(s, i, i)
+            out[#out + 1] = ch
+            colors[#out] = color
+            i = i + #ch
+        end
+    end
+    return out, colors
+end
+
+local function hexColor(hex)
+    return tonumber(string.sub(hex, 3, 4), 16) / 255, tonumber(string.sub(hex, 5, 6), 16) / 255,
+        tonumber(string.sub(hex, 7, 8), 16) / 255
+end
+
+-- Old and new characters paired up: { old = i?, new = j?, same }. Lined up from
+-- the right ("9/10" to "10/10" keeps "/10" still), or from the left when that
+-- keeps more still ("Requests" to "Requests 2"). Each roll pairs the two
+-- strings it has, so a count that got shorter lines up with the next one
+-- (10/10, 3/10, 4/10). Returns nil for a string that can't be rolled.
+function Motion.RollPairs(old, new)
+    local a, ac = chars(old)
+    local b, bc = chars(new)
+    if not (a and b) then return nil end
+    -- The same character in another color only takes the new color: it doesn't roll.
+    local function same(i, j)
+        return a[i] ~= nil and a[i] == b[j]
+    end
+    local right, left, kr, kl = {}, {}, 0, 0
+    for k = 0, math.max(#a, #b) - 1 do
+        local i, j = #a - k, #b - k
+        local eq = same(i, j)
+        if eq then kr = kr + 1 end
+        right[#right + 1] = { old = i >= 1 and i or nil, new = j >= 1 and j or nil, same = eq }
+        local li, lj = k + 1, k + 1
+        local leq = same(li, lj)
+        if leq then kl = kl + 1 end
+        left[#left + 1] = { old = li <= #a and li or nil, new = lj <= #b and lj or nil, same = leq }
+    end
+    return kl > kr and left or right, a, b, ac, bc
+end
+
+local function landRoll(fs)
+    local r = fs.__duiRoll
+    if not (r and r.running) then return end
+    r.running = nil
+    Motion.Tween(r.key, 0, 0, 0)
+    r.holder:Hide()
+    fs:SetAlpha(r.own)
+end
+Motion.RollLand = landRoll
+
+local function rollPiece(r, n)
+    local p = r.pieces[n]
+    if not p then
+        p = r.holder:CreateFontString(nil, "ARTWORK")
+        p:SetWordWrap(false)
+        p:SetJustifyH("LEFT")
+        r.pieces[n] = p
+    end
+    p:SetFont(r.file, r.size, r.flags)
+    if r.shadow then
+        p:SetShadowColor(r.shadow[1], r.shadow[2], r.shadow[3], r.shadow[4])
+        p:SetShadowOffset(r.shadow[5], r.shadow[6])
+    end
+    p:Show()
+    return p
+end
+
+-- How wide a run of characters is, in the text's font.
+local function widthOf(r, list, upTo)
+    if upTo < 1 then return 0 end
+    r.ruler:SetText(table.concat(list, "", 1, upTo))
+    local w = r.ruler:GetStringWidth()
+    return type(w) == "number" and not DUI.IsSecret(w) and w or 0
+end
+
+-- who: who the count belongs to, for a text reused for something else (a pooled
+-- tracker line): a count of something new is written at once. up: the count grew
+-- (worked out from the first number when nil). Returns true when it rolls.
+function Motion.Roll(fs, text, up, who)
+    if type(text) == "nil" then text = "" end
+    local same = who == nil or fs.__duiRollWho == who
+    local r = fs.__duiRoll
+    -- The same count written again (a refill) lets a roll that is playing carry on.
+    if same and r and r.running and not DUI.IsSecret(text) and text == r.to then return true end
+    landRoll(fs)
+    local old = fs:GetText()
+    fs.__duiRollWho = who
+    fs:SetText(text)
+    if not same or not Motion.On() or fs:IsVisible() ~= true then return false end
+    -- Plain strings only; color codes are kept, any other escape is written as it is.
+    if type(old) ~= "string" or DUI.IsSecret(old) or old == "" or type(text) ~= "string"
+        or DUI.IsSecret(text) or text == "" or old == text then return false end
+    local list, a, b, ac, bc = Motion.RollPairs(old, text)
+    if not list then return false end
+    local moving = false
+    for _, pr in ipairs(list) do if not pr.same then moving = true; break end end
+    if not moving then return false end   -- only a color changed
+    local own, parent = fs:GetAlpha(), fs:GetParent()
+    local file, size, flags = fs:GetFont()
+    local newW, rectW, h = fs:GetStringWidth(), fs:GetWidth(), fs:GetStringHeight()
+    if not (parent and file) or not readPlain(own, newW, rectW, h) or type(newW) ~= "number" then return false end
+    if type(h) ~= "number" or h <= 0 then h = size or 12 end
+    if not r then
+        r = { key = {}, pieces = {} }
+        r.holder = CreateFrame("Frame", nil, parent)
+        r.holder:SetClipsChildren(true)
+        r.holder:EnableMouse(false)
+        r.ruler = r.holder:CreateFontString(nil, "ARTWORK")
+        r.ruler:SetAlpha(0)
+        fs.__duiRoll = r
+    end
+    r.file, r.size, r.flags = file, size, flags
+    r.ruler:SetFont(file, size, flags)
+    local sr, sg, sb, sa = fs:GetShadowColor()
+    local sx, sy = fs:GetShadowOffset()
+    r.shadow = type(sr) == "number" and type(sx) == "number" and readPlain(sr, sg, sb, sa, sx, sy)
+        and { sr, sg, sb, sa, sx, sy } or nil
+    local oldW = widthOf(r, a, #a)
+    if up == nil then
+        local o, n = tonumber(string.match(old, "%d+")), tonumber(string.match(text, "%d+"))
+        up = not (o and n and n < o)
+    end
+    -- Where a string w wide starts from the text's left edge: a text of a set
+    -- width places it by its justify, one sized to its words keeps the side it
+    -- is anchored by still.
+    local fixed = type(rectW) == "number" and rectW > newW + 0.5
+    local justify = fs:GetJustifyH() or "CENTER"
+    local point = fs:GetPoint(1)
+    point = type(point) == "string" and point or "CENTER"
+    local span = fixed and rectW or newW
+    local function lead(w)
+        local side = fixed and justify or (point:find("LEFT") and "LEFT") or (point:find("RIGHT") and "RIGHT") or "CENTER"
+        if side == "LEFT" then return 0 elseif side == "RIGHT" then return span - w end
+        return (span - w) / 2
+    end
+    local oldAt, newAt = lead(oldW), lead(newW)
+    local padL = math.ceil(math.max(0, -oldAt)) + 1
+    local padR = math.ceil(math.max(0, oldAt + oldW - span)) + 1
+    local holder = r.holder
+    holder:ClearAllPoints()
+    holder:SetPoint("TOPLEFT", fs, "TOPLEFT", -padL, 0)
+    holder:SetPoint("BOTTOMRIGHT", fs, "BOTTOMRIGHT", padR, 0)
+    -- Each piece: its character, x from where it was to where it goes, y the
+    -- same, and whether it fades out (an old digit) or cools from light (a new one).
+    local dir = up and 1 or -1
+    local jobs, n = {}, 0
+    for _, pr in ipairs(list) do
+        local nx = pr.new and padL + newAt + widthOf(r, b, pr.new - 1)
+        local ox = pr.old and padL + oldAt + widthOf(r, a, pr.old - 1)
+        if pr.same then
+            n = n + 1
+            jobs[n] = { p = rollPiece(r, n), x0 = ox, x1 = nx, y0 = 0, y1 = 0, hex = bc[pr.new] }
+            jobs[n].p:SetText(b[pr.new])
+        else
+            if pr.old then
+                n = n + 1
+                jobs[n] = { p = rollPiece(r, n), x0 = ox, x1 = ox, y0 = 0, y1 = dir * h, out = true, hex = ac[pr.old] }
+                jobs[n].p:SetText(a[pr.old])
+            end
+            if pr.new then
+                n = n + 1
+                jobs[n] = { p = rollPiece(r, n), x0 = nx, x1 = nx, y0 = -dir * h, y1 = 0, lit = true, hex = bc[pr.new] }
+                jobs[n].p:SetText(b[pr.new])
+            end
+        end
+    end
+    for i = n + 1, #r.pieces do r.pieces[i]:Hide() end
+    r.own, r.running, r.jobs, r.to = own, true, jobs, text
+    fs:SetAlpha(0)
+    holder:SetAlpha(1)
+    holder:Show()
+    local light = Motion.ROLL_LIGHT
+    Motion.Tween(r.key, 0, 1, Motion.SLOW, function(e)
+        if not r.running then return end
+        -- Someone else wrote the text, or it went out of view: give it back now.
+        local now = fs:GetText()
+        if fs:IsVisible() ~= true or DUI.IsSecret(now) or now ~= text then landRoll(fs); return end
+        local tr, tg, tb = fs:GetTextColor()
+        if not readPlain(tr, tg, tb) then landRoll(fs); return end
+        -- Someone set the text's alpha meanwhile (a hover dim): that is its own
+        -- alpha now, worn by the pieces and given back at the end.
+        local a = fs:GetAlpha()
+        if type(a) == "number" and not DUI.IsSecret(a) and a > 0 then
+            r.own, own = a, a
+            fs:SetAlpha(0)
+        end
+        local t = 1 - (1 - e) ^ (1 / 3)   -- plain progress over SLOW
+        local m = math.min(1, t * Motion.SLOW / Motion.NORMAL)
+        local mv = 1 - (1 - m) ^ 3
+        local c = math.sin(t * math.pi / 2)
+        for _, j in ipairs(r.jobs) do
+            local p = j.p
+            p:ClearAllPoints()
+            p:SetPoint("LEFT", holder, "LEFT", j.x0 + (j.x1 - j.x0) * mv, j.y0 + (j.y1 - j.y0) * mv)
+            -- A character in a color code keeps that color, the rest the text's own.
+            local er, eg, eb = tr, tg, tb
+            if j.hex then er, eg, eb = hexColor(j.hex) end
+            if j.lit then
+                p:SetTextColor(light[1] + (er - light[1]) * c, light[2] + (eg - light[2]) * c, light[3] + (eb - light[3]) * c)
+            else
+                p:SetTextColor(er, eg, eb)
+            end
+            p:SetAlpha(own * (j.out and (1 - mv) or 1))
+        end
+    end, function() landRoll(fs) end)
+    Motion.Bump(holder)
+    return true
+end
+
 -- Kicks: an interrupted enemy cast (nameplates, unit frame cast bars) plays
 -- one of these, picked by the player (`Motion.KICKS`):
 --   blade     a bright line slices along the bar, then it splits into top and
@@ -650,6 +1359,7 @@ Motion.BLADE_BURST = { 1, 0.5, 0.4 } -- the glow as it breaks
 Motion.KICK_SHARDS = 6      -- shatter's pieces
 Motion.KICK_SPARKS = 14 -- embers and sparks
 Motion.KICK_DARK = { 0.12, 0.11, 0.1 } -- fizzle's burnt-out fill
+DUI.Palette.Role("motion.kickDark", Motion.KICK_DARK)   -- a theme can replace it (Palette.lua)
 local WHITE8 = "Interface\\Buttons\\WHITE8x8"
 
 -- k.pieces[i] is a frame with .edge (the border) and .fill. k.halves is the
@@ -1069,12 +1779,15 @@ function Motion.KickTag(t, guid, element, size)
     t.name:SetTextColor(Style.ClassTextColor(token))
     t.gen = (t.gen or 0) + 1
     local gen = t.gen
-    local from = t:IsShown() and t:GetAlpha() or 0
+    -- Start from the alpha last painted, never GetAlpha: a parent faded by a
+    -- secret (range) makes that read secret, and a tween can't use it.
+    local from = t:IsShown() and t.kickAlpha or 0
+    local function paint(a) t.kickAlpha = a; t:SetAlpha(a) end
     t:Show()
-    Motion.Tween(t, from, 1, Motion.FAST, function(a) t:SetAlpha(a) end)
+    Motion.Tween(t, from, 1, Motion.FAST, paint)
     C_Timer.After(Motion.KICKED_BY_FOR, function()
         if t.gen ~= gen then return end
-        Motion.Tween(t, 1, 0, Motion.NORMAL, function(a) t:SetAlpha(a) end, function()
+        Motion.Tween(t, 1, 0, Motion.NORMAL, paint, function()
             if t.gen == gen then t:Hide() end
         end)
     end)

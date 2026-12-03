@@ -159,21 +159,22 @@ local staleChecked = false
 -- that once froze a player's game. See EditMode.AutoSave.
 local written = false
 
+-- Whether a layout was written this session already (writes left for the
+-- next session's start wait then).
+function EditMode.Written() return written end
+
 -- Whether the profile's layout (the active one when not given) is active.
 function EditMode.IsActive(profile) return isOurs(activeSaved(), profile) end
 
 -- Whether any profile's layout is active.
 function EditMode.AnyActive() return isAnyOurs(activeSaved()) end
 
--- Whether the controller UI is on. Its Edit Mode keeps gamepad layouts, and
--- switching to our keyboard-and-mouse one while it's on crashes the game.
--- Only its presets reveal it: GamePadEnable (gamepad input) stays on even
--- with the controller UI off.
-function EditMode.GamepadMode()
-    local pad = Enum.InputDeviceInterfaceType and Enum.InputDeviceInterfaceType.Gamepad
-    local p = presetsRead()[1]
-    return pad ~= nil and type(p) == "table" and p.interfaceStyle == pad
-end
+-- Whether the controller UI is on. It keeps the character on the Gamepad
+-- preset, and switching to a keyboard-and-mouse layout while it's on crashes
+-- the game. The presets can't tell: the list is the same either way. Ask the
+-- interface style, as the game's own Edit Mode does; GamePadEnable (gamepad
+-- input) stays on even with the controller UI off.
+function EditMode.GamepadMode() return DUI.DB.PadUI() end
 
 -- Whether a layout can be written now. Returns nil, or a reason why not.
 local function notReady()
@@ -241,12 +242,27 @@ function EditMode.Plausible(layout, presets)
     return true
 end
 
+-- The layout a profile left under its old name when it was renamed at a moment
+-- the layout couldn't be (in a fight, Edit Mode open), as its index in the
+-- merged list and the profile's data. Not when a profile of that old name
+-- exists again: the layout is that one's then.
+local function leftBehind(all, profile)
+    local data = DUI.DB.Root().profileData
+    local p = type(data) == "table" and data[profileOf(profile)]
+    local old = type(p) == "table" and p.layoutFrom
+    if type(old) ~= "string" or type(data[old]) == "table" then return nil end
+    for i, l in ipairs(all) do
+        if i > #presetsRead() and isOurs(l, old) then return i, p end
+    end
+end
+
 -- Sets this character up: makes the profile's layout (the active profile's
 -- when not given) the active one, adding it first if it doesn't exist, in
 -- the same place and way the game adds a new account layout (after the last
 -- account layout, else after the presets, then notifying the game, which
 -- makes it active). base is the layout a new one starts from (default
--- EditMode.Base()). Returns true, or false and a reason.
+-- EditMode.Base()). Returns true, or false and a reason, plus "full" when
+-- the game has no room for another account layout.
 function EditMode.Install(base, profile)
     local why = notReady()
     if why then return false, why end
@@ -259,6 +275,25 @@ function EditMode.Install(base, profile)
             return true
         end
     end
+    -- A profile renamed while its layout couldn't be (Profiles.Rename) takes its
+    -- old layout over in place, rather than adding a second one beside it.
+    local from, p = leftBehind(all, profile)
+    if from then
+        local layout = all[from]
+        if base then
+            for _, part in ipairs(parts) do DUI.SafeCall(part.fill, base) end
+            base.layoutIndex, base.layoutType = nil, layout.layoutType
+            layout = base
+        end
+        layout.layoutName = EditMode.Name(profile)
+        all[from] = layout
+        info.layouts = all
+        written = true
+        if not DUI.SafeCall(C_EditMode.SaveLayouts, info) then return false, L["the game refused the layout"] end
+        p.layoutFrom = nil
+        C_EditMode.SetActiveLayout(from)
+        return true
+    end
     local account = Enum.EditModeLayoutType and Enum.EditModeLayoutType.Account
     local count, highest = 0, nil
     for i, l in ipairs(all) do
@@ -267,9 +302,9 @@ function EditMode.Install(base, profile)
             highest = i
         end
     end
-    local max = Constants and Constants.EditModeConsts and Constants.EditModeConsts.EditModeMaxLayoutsPerType
-    if type(max) == "number" and count >= max then
-        return false, L["you have the most account layouts the game allows; delete one in Edit Mode first"]
+    local max = EditMode.MaxLayouts()
+    if max and count >= max then
+        return false, L["you have the most account layouts the game allows; delete one in Edit Mode first"], "full"
     end
     local layout = base or EditMode.Base()
     if not layout then return false, L["the game has no layout to start from"] end
@@ -288,12 +323,68 @@ function EditMode.Install(base, profile)
     end
     info.layouts = all
     written = true
-    if not pcall(C_EditMode.SaveLayouts, info) then return false, L["the game refused the layout"] end
+    if not DUI.SafeCall(C_EditMode.SaveLayouts, info) then return false, L["the game refused the layout"] end
     if C_EditMode.OnLayoutAdded then
         C_EditMode.OnLayoutAdded(index, true, false)
     else
         C_EditMode.SetActiveLayout(index)
     end
+    return true
+end
+
+-- How many layouts of one kind (account, or this character's) the game keeps,
+-- or nil when it doesn't say.
+function EditMode.MaxLayouts()
+    local max = Constants and Constants.EditModeConsts and Constants.EditModeConsts.EditModeMaxLayoutsPerType
+    return type(max) == "number" and max or nil
+end
+
+-- The account layouts as the setup guide lists them when the game's list is
+-- full: { name, index (as the game counts, presets first), active, profile
+-- (the profile it belongs to), leftover (Daylight UI's, but no profile has it) }.
+function EditMode.AccountLayouts()
+    local out = {}
+    local info = C_EditMode and C_EditMode.GetLayouts and C_EditMode.GetLayouts()
+    if not (info and type(info.layouts) == "table") then return out end
+    local account = Enum.EditModeLayoutType and Enum.EditModeLayoutType.Account
+    local first = #presetsRead()
+    local profiles = DUI.DB.Root().profileData or {}
+    for i, l in ipairs(info.layouts) do
+        if l.layoutType == account then
+            local owner
+            if isAnyOurs(l) then
+                for name in pairs(profiles) do
+                    if isOurs(l, name) then owner = name end
+                end
+            end
+            out[#out + 1] = { name = l.layoutName, index = first + i, active = info.activeLayout == first + i,
+                profile = owner, leftover = isAnyOurs(l) and owner == nil }
+        end
+    end
+    return out
+end
+
+-- Deletes an account layout the way Edit Mode's own Delete does: the entry
+-- out of the list, the list saved, then the game told which one went. Never the
+-- layout this character is on. Returns true, or false and a reason.
+function EditMode.DeleteLayout(index)
+    local why = notReady()
+    if why then return false, why end
+    local info = C_EditMode.GetLayouts()
+    if not (info and type(info.layouts) == "table") then return false, L["the game hasn't given its layouts yet"] end
+    local all = merged(info)
+    local l = type(index) == "number" and all[index] or nil
+    local account = Enum.EditModeLayoutType and Enum.EditModeLayoutType.Account
+    if not l or index <= #presetsRead() or l.layoutType ~= account then
+        return false, L["that layout can't be deleted here"]
+    end
+    if index == info.activeLayout then return false, L["it's the layout this character is using"] end
+    table.remove(all, index)
+    info.layouts = all
+    -- A write leaves Edit Mode tainted until the reload, like any other.
+    written = true
+    if not DUI.SafeCall(C_EditMode.SaveLayouts, info) then return false, L["the game refused the layout"] end
+    if C_EditMode.OnLayoutDeleted then C_EditMode.OnLayoutDeleted(index) end
     return true
 end
 
@@ -308,7 +399,7 @@ function EditMode.Export(profile)
 end
 
 -- Parses a layout from share text, or nil.
-local function fromText(str)
+function EditMode.FromText(str)
     local convert = C_EditMode and C_EditMode.ConvertStringToLayoutInfo
     if type(str) ~= "string" or type(convert) ~= "function" then return nil end
     local ok, layout = pcall(convert, str)
@@ -324,14 +415,44 @@ function EditMode.UseProfile(profile)
     profileChecked = true
     if EditMode.Exists(profile) then return EditMode.Install(nil, profile) end
     local data = DUI.DB.Root().profileData[profile]
-    local base = fromText(type(data) == "table" and data.pendingLayout)
+    local base = EditMode.FromText(type(data) == "table" and data.pendingLayout)
     if not base then
         local current = activeSaved()
         if isAnyOurs(current) then base = CopyTable(current) end
     end
-    local ok, why = EditMode.Install(base, profile)
+    local ok, why, code = EditMode.Install(base, profile)
     if ok and type(data) == "table" then data.pendingLayout = nil end
-    return ok, why
+    return ok, why, code
+end
+
+-- Swaps a profile's layout (the active profile's when not given) for a
+-- shared one, keeping its name and place in the list, and makes it active.
+-- A profile with no layout yet gets the shared one installed. Our parts are
+-- laid over it, so it matches the profile's settings. Returns true, or false
+-- and a reason.
+function EditMode.Replace(text, profile)
+    local why = notReady()
+    if why then return false, why end
+    local layout = EditMode.FromText(text)
+    if not layout then return false, L["its Edit Mode layout can't be read"] end
+    local info = C_EditMode.GetLayouts()
+    if not (info and type(info.layouts) == "table") then return false, L["the game hasn't given its layouts yet"] end
+    local all = merged(info)
+    local index
+    for i, l in ipairs(all) do
+        if isOurs(l, profile) then index = i end
+    end
+    if not index then return EditMode.Install(layout, profile) end
+    for _, p in ipairs(parts) do DUI.SafeCall(p.fill, layout) end
+    layout.layoutIndex = nil
+    layout.layoutType = all[index].layoutType
+    layout.layoutName = all[index].layoutName
+    all[index] = layout
+    info.layouts = all
+    written = true
+    if not DUI.SafeCall(C_EditMode.SaveLayouts, info) then return false, L["the game refused the layout"] end
+    C_EditMode.SetActiveLayout(index)
+    return true
 end
 
 -- Renames a profile's layout to match the profile's new name. Returns true
@@ -348,7 +469,7 @@ function EditMode.RenameLayout(old, new)
         if isOurs(l, old) then
             l.layoutName = EditMode.Name(new)
             info.layouts = all
-            if not pcall(C_EditMode.SaveLayouts, info) then return false, L["the game refused the layout"] end
+            if not DUI.SafeCall(C_EditMode.SaveLayouts, info) then return false, L["the game refused the layout"] end
             return true
         end
     end
@@ -373,7 +494,7 @@ function EditMode.Write()
     info.layouts = all
     -- Marked before the write even if the game refuses it: one attempt per session.
     written = true
-    if not pcall(C_EditMode.SaveLayouts, info) then return false, L["the game refused the layout"] end
+    if not DUI.SafeCall(C_EditMode.SaveLayouts, info) then return false, L["the game refused the layout"] end
     C_EditMode.SetActiveLayout(index)
     return true
 end
@@ -446,7 +567,7 @@ writePending = function()
     end
     if not changed then return end
     info.layouts = all
-    pcall(C_EditMode.SaveLayouts, info)
+    DUI.SafeCall(C_EditMode.SaveLayouts, info)
 end
 
 function EditMode.WriteSetting(system, index, key, value)
@@ -497,6 +618,18 @@ function EditMode.AutoSave(text)
     if written or not EditMode.IsActive() or EditMode.UpToDate() then return end
     EditMode.Save(text)
 end
+
+-- For a part whose spot changed by itself while playing (the panel above the
+-- quest tracker grew). Nothing is written or asked then: the layout is written
+-- as the session ends, when the taint a write leaves no longer matters, and the
+-- next login or reload has it in place. Should the game not keep that write,
+-- the next login finds the part out of date and asks once.
+local atExit = false
+function EditMode.SaveAtExit() atExit = true end
+
+DUI.RegisterEvent("PLAYER_LOGOUT", function()
+    if atExit and not written and EditMode.IsActive() and not EditMode.UpToDate() then EditMode.Write() end
+end)
 
 -- Once the game has its layouts: a character not set up yet is asked to
 -- install (Installer.lua), which writes ours and makes it active. Where ours
@@ -550,6 +683,12 @@ end)
 -- again, so nothing would ask it to install. Once in the world, check whether
 -- the game has its layouts by now and the event hasn't been handled.
 local askedOnEntry = false
+-- A loading screen starting ends the login's checks: its layouts event comes
+-- before PLAYER_ENTERING_WORLD (a zeppelin, a boat), while the active layout
+-- can read wrong. A /reload leaves the world too, but starts fresh after.
+DUI.RegisterEvent("PLAYER_LEAVING_WORLD", function()
+    profileChecked, staleChecked = true, true
+end)
 DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, isInitialLogin, isReloadingUi)
     -- A loading screen after login: the login's checks are over even if the game
     -- had no active layout for them yet. Later layouts events are the loading

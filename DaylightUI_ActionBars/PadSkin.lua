@@ -39,15 +39,18 @@ local function each(bar, fn)
     for i, b in ipairs(list) do fn(b, i) end
 end
 
+-- Guarded: these run inside the game's own press (TriggerSecureClick) and bar
+-- restyles, and plugins may hook Redress. An error is reported, never left to
+-- stop the game's press half way.
 local function redressBar(bar)
-    each(bar, function(b) ns.Skin.Redress(b) end)
+    each(bar, function(b) DUI.SafeCall(ns.Skin.Redress, b) end)
 end
 
 local function hook()
     if hooked then return end
     hooked = true
     hooksecurefunc(GamepadActionBarStyleUtil, "ApplyExtraButtonStyles", function(button, state)
-        ns.Skin.Redress(button, state == "PUSHED")
+        DUI.SafeCall(ns.Skin.Redress, button, state == "PUSHED")
     end)
     hooksecurefunc(GamepadActionBarStyleUtil, "ApplyExpandedActionBarStyle", redressBar)
     hooksecurefunc(GamepadActionBarStyleUtil, "ApplyCollapsedActionBarStyle", redressBar)
@@ -58,6 +61,11 @@ local function dress(b, i, bar)
         local tex = b[key]
         if type(tex) == "table" and tex.SetTexture then tex:SetTexture(nil) end
     end
+    -- The game's range dot is a bullet character the Daylight UI font has no glyph for,
+    -- so it drew a box. Out of range already fades the icon. The game only shows, hides
+    -- and tints the dot, so an alpha of 0 holds.
+    local dot = b.RangeIndicator
+    if type(dot) == "table" and dot.SetAlpha then dot:SetAlpha(0) end
     if bar.isGamepadPossessBar then ns.Skin.SetPet(b) end
     ns.Skin.SetPad(b, i >= PadSkin.ROUND_FROM)
     ns.Skin.Apply(b)

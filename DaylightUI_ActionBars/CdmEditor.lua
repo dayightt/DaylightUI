@@ -29,7 +29,7 @@ Ed.TRAY_EDGE = 16       -- the tray's default distance above the screen's bottom
 Ed.FADED = 0.35         -- alpha of the tray, title and banner while a piece moves
 Ed.TICK = 0.1           -- sample timer step
 local QUESTION = 134400
-local AURA = { TrackedBuff = true, TrackedBar = true, HiddenAura = true }
+local AURA = { TrackedBuff = true, TrackedBar = true }
 
 local ui                -- the frames, made on first open
 local isOpen = false
@@ -64,19 +64,14 @@ end
 -- know: { [id] = { kind, aura } }.
 local function allListed()
     local out = {}
-    local CV, cats = _G.C_CooldownViewer, type(_G.Enum) == "table" and _G.Enum.CooldownViewerCategory
-    if type(CV) ~= "table" or type(CV.GetCooldownViewerCategorySet) ~= "function" or type(cats) ~= "table" then
-        return out
-    end
+    local cats = Data.Categories()
+    if not cats then return out end
+    local CV = _G.C_CooldownViewer
     for name, cat in pairs(cats) do
-        if type(cat) == "number" then
-            local ok, ids = pcall(CV.GetCooldownViewerCategorySet, cat, true)
-            if ok and type(ids) == "table" then
-                for _, id in ipairs(ids) do
-                    if type(id) == "number" and not isSecret(id) and not out[id] then
-                        out[id] = { kind = name == "TrackedBar" and "bar" or "icon", aura = AURA[name] or false }
-                    end
-                end
+        local ids = CV.GetCooldownViewerCategorySet(cat, true)
+        for _, id in ipairs(type(ids) == "table" and ids or {}) do
+            if type(id) == "number" and not isSecret(id) and not out[id] then
+                out[id] = { kind = name == "TrackedBar" and "bar" or "icon", aura = AURA[name] or false }
             end
         end
     end
@@ -273,6 +268,8 @@ function Ed.Plus(side) return ui and ui.plus[side] end
 
 -- After a layout change: update the live layout, then the editor.
 function Ed.Changed()
+    ns.CdmTether.Rebase(Ed.Set())
+    ns.CdmTether.Stale()
     Data.Changed()
     Rows.Refresh()
     Ed.Draw()
@@ -295,6 +292,60 @@ function Ed.SetAttach(id, side)
     Ed.Draw()
 end
 
+local function catchUpWithLeads(set)
+    local Tether = ns.CdmTether
+    Tether.Follow(set)
+    Tether.Rebase(set)
+end
+
+-- The layout pill's menu: a heading per talent set with the class's layouts
+-- under it. A pick is that talent set's layout from now on, kept after the editor
+-- closes, and the editor shows it.
+local function layoutKey(k)
+    local g, id = string.match(tostring(k), "^(%d+):(.+)$")
+    return tonumber(g), id
+end
+function Ed.LayoutMenu(owner)
+    local keys, values, titles = {}, {}, {}
+    local list = Data.Profiles()
+    for g = 1, Data.SETS do
+        local head = "set" .. g
+        keys[#keys + 1] = head
+        values[head] = string.format(g == DUI.DB.SpecGroup() and L["Talent set %d (in use)"] or L["Talent set %d"], g)
+        titles[head] = true
+        for _, p in ipairs(list) do
+            local k = g .. ":" .. p.id
+            keys[#keys + 1] = k
+            values[k] = p.name
+        end
+    end
+    DUI.Widgets.OpenMenu(owner, keys, values, nil, function(k)
+        local g, id = layoutKey(k)
+        if not g or not Data.Assign(g, id) then return end
+        Ed.SetGroup(g)
+    end, nil, { titles = titles, checked = function(k)
+        local g, id = layoutKey(k)
+        return g ~= nil and Data.Use(g) == id
+    end })
+end
+
+-- Asks a new name for the layout this talent set uses. One not saved yet is
+-- saved first, so the name has somewhere to go.
+function Ed.AskRename()
+    local g = Ed.Group()
+    Data.Ensure(g)
+    local id = Data.Use(g)
+    local p = Data.Profile(id)
+    if not p then return end
+    local old = tostring(p.name)
+    DUI.Widgets.Prompt(string.format(L["Rename %s:"], old), old, function(name)
+        if Data.RenameProfile(id, name) then
+            Data.Changed()
+            if ui and ui.overlay:IsShown() then Ed.Draw() end
+        end
+    end)
+end
+
 -- Which talent set's layout is being edited (nil = the one in use).
 function Ed.Group() return Data.CurrentIndex() end
 function Ed.SetGroup(g)
@@ -302,6 +353,7 @@ function Ed.SetGroup(g)
     Data.SetViewing(g)
     Data.Ensure(Data.CurrentIndex())
     selected, attach, pending = nil, nil, nil
+    catchUpWithLeads(Ed.Set())
     Rows.Refresh()
     Ed.Draw()
 end
@@ -575,17 +627,32 @@ local function chainMiddle(set, id)
     return (l + r) / 2 - (tonumber(p.x) or 0), (t + b) / 2 - (tonumber(p.y) or 0)
 end
 
--- Moves the picked chain so its middle is at x, y from screen center (0, 0 is
--- centered, as in unlock mode). Used by the card's Position row.
+-- Nil when the chain is placed by its spot instead.
+local function offsetFromLead(set, id)
+    local Tether = ns.CdmTether
+    if not Tether.MeasuredFromLead(set, id) then return nil end
+    local _, offsetX, offsetY = Tether.Of(set, Data.Root(set, id))
+    return offsetX, offsetY
+end
+
+local function moveOffsetTo(set, id, x, y)
+    local accepted, changed = ns.CdmTether.MoveOffset(set, Data.Root(set, id), x, y)
+    if changed then Ed.Changed() end
+    return accepted
+end
+
+-- Moves the picked chain's middle to x, y from its lead's point, else from screen center.
 function Ed.MoveTo(x, y)
     local set = Ed.Set()
     if selected == nil or not set.pieces[selected] then return false end
     local mx, my = chainMiddle(set, selected)
+    if offsetFromLead(set, selected) then return moveOffsetTo(set, selected, x - mx, y - my) end
     if not Data.MoveChain(set, selected, x - mx, y - my) then return false end
     Ed.Changed()
     return true
 end
 
+-- Ed.Changed re-measures a following chain's offset from its new spot.
 function Ed.Nudge(dx, dy)
     local set = Ed.Set()
     if selected == nil or not set.pieces[selected] then return false end
@@ -595,13 +662,17 @@ function Ed.Nudge(dx, dy)
     return true
 end
 
--- Where the picked chain's middle is relative to screen center, or nil.
+-- The picked chain's middle from its lead's point, else screen center; nil with nothing picked.
 function Ed.Spot()
     local set = Ed.Set()
     if selected == nil or not set.pieces[selected] then return nil end
-    local p = set.pieces[Data.Root(set, selected)]
     local mx, my = chainMiddle(set, selected)
-    return floor((tonumber(p.x) or 0) + mx + 0.5), floor((tonumber(p.y) or 0) + my + 0.5)
+    local x, y = offsetFromLead(set, selected)
+    if not x then
+        local p = set.pieces[Data.Root(set, selected)]
+        x, y = tonumber(p.x) or 0, tonumber(p.y) or 0
+    end
+    return floor(x + mx + 0.5), floor(y + my + 0.5)
 end
 
 -- The tray can be moved out of the way by dragging any empty spot. It's kept fully
@@ -667,7 +738,7 @@ function Ed.EndTrayMove() trayMove = nil end
 -- Opening and closing
 -- ---------------------------------------------------------------------
 
-local build
+local build, endLeadHighlight
 
 -- g = the talent set to edit (nil = the one in use).
 function Ed.Open(g)
@@ -700,6 +771,7 @@ function Ed.Open(g)
     DUI.Movers.HoldGrid("cdm", true)
     if not ui then build() end
     ui.overlay:Show()
+    catchUpWithLeads(Ed.Set())
     Ed.Draw()
     if DUI.Sound then DUI.Sound.Play("open") end
     ns.CdmGuide.Offer()
@@ -712,6 +784,7 @@ function Ed.Close()
     ns.CdmGuide.Stop()
     if Ed.FlowCheck then Ed.FlowCheck() end   -- stop the outline colors from cycling
     selected, attach, pending, drag, trayMove = nil, nil, nil, nil, nil
+    if ui then endLeadHighlight() end
     Data.SetViewing(nil)
     DUI.Movers.ShowGuides(nil, nil)
     ns.CdmCard.Hide()
@@ -831,7 +904,8 @@ local function flowOn()
 end
 Ed.FlowCheck = function() flowOn() end
 function Ed.Flowing() return flowDriver ~= nil and flowDriver:GetScript("OnUpdate") ~= nil end
-local function outline(f, px)
+-- A still outline keeps its phase-0 colors.
+local function outline(f, px, still)
     local line, halos = ring(f, 7), { ring(f, 6), ring(f, 5) }
     local a, b
     local function paint(ph)
@@ -850,8 +924,12 @@ local function outline(f, px)
                 out = out + hw
             end
             a, b = accentEnds()
-            paint(phase)
-            flows[paint] = true
+            if still then
+                paint(0)
+            else
+                paint(phase)
+                flows[paint] = true
+            end
         else
             flows[paint] = nil
         end
@@ -877,8 +955,8 @@ local function onPieceEnter(self)
         L["Drag to move. Drop it beside another piece to hook it on, drag it away to free it. Delete removes it."])
 end
 
--- One preview piece: a frame with the spell's icon (icon shape), or an icon square
--- plus a bar with the spell's name and a time (bar shape).
+-- One preview piece: a frame with the spell's icon (icon shape), or a bar built by
+-- the real bars' own code (bar shape, CdmBars.Sample), so the two never differ.
 local function previewFor(id)
     local f = ui.pieces[id]
     if f then return f end
@@ -886,18 +964,18 @@ local function previewFor(id)
     f:SetFrameLevel(ui.overlay:GetFrameLevel() + 10)
     f:EnableMouse(true)
     f.id = id
-    DUI.Style.Shell(f, {})
+    f.shell = DUI.Style.Shell(f, {})
     f.icon = f:CreateTexture(nil, "ARTWORK")
     DUI.Style.CropIcon(f.icon)
     f.cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
     f.cd:SetAllPoints(f.icon)
     f.cd:SetDrawEdge(false)
-    f.bar = DUI.Style.Bar(f)
-    f.name = DUI.Style.Text(f.bar, 11, "LEFT")
-    f.name:SetPoint("LEFT", f.bar, "LEFT", 4, 0)
-    f.time = DUI.Style.Text(f.bar, 11, "RIGHT")
-    f.time:SetPoint("RIGHT", f.bar, "RIGHT", -4, 0)
     f.key = f:CreateFontString(nil, "OVERLAY")
+    -- A sample stack count, over the swipe like the real icon's.
+    f.over = CreateFrame("Frame", nil, f)
+    f.over:SetAllPoints(f)
+    f.over:SetFrameLevel(f.cd:GetFrameLevel() + 2)
+    f.count = f.over:CreateFontString(nil, "OVERLAY")
     f.lit = outline(f, 2)
     f:SetScript("OnMouseDown", onPieceDown)
     f:SetScript("OnMouseUp", onPieceUp)
@@ -916,43 +994,54 @@ local function sample(id)
     return dur, t
 end
 
+-- The icon's swipe, cooldown numbers and count as the spell's real icon shows them.
+local function paintIconLook(f, set, id, p)
+    local CD, Fx, Own = ns.Cooldowns, ns.CdmEffects, ns.CdmOwn
+    ns.Skin.StyleSwipe(f.cd)
+    local buffOnly = Own and Own.Track(id, p) == "buff"
+    local hide = Fx.Get(p, "noSwipe") == true or (buffOnly and Fx.Get(p, "noDurationSwipe") == true)
+    f.cd:SetDrawSwipe(not hide)
+    f.cd:SetReverse(Fx.Get(p, "reverse") == true)
+    local t = CD.TextLook({ iconText = Data.TextOf(set, id) })
+    f.textLook = t
+    f.numbers = CD.StyleNumbers(f.cd, t)
+    -- Only a spell that holds a count gets a sample one.
+    local counts = Own and Own.Stacks(id)
+    if counts then
+        DUI.Style.DressText(f.count, t.countSize, { slot = ns.MEDIA.font })
+        CD.Ink(f.count, t.countColor)
+        CD.PlaceCount(f.count, f, t.countSpot)
+        f.count:SetText("2")
+    end
+    f.count:SetShown(counts and true or false)
+end
+
 local function paintPiece(f, set, id, b)
     local p = set.pieces[id]
     local bar = p.shape == "bar"
-    local look = function(k) return Data.PieceLook(set, id, k) end
     f.icon:SetTexture(Ed.SpellTexture(id))
     f.icon:ClearAllPoints()
-    f.bar:SetShown(bar)
+    if f.shell then f.shell:SetShown(not bar) end
+    if bar and not f.sample then
+        f.sample = ns.CdmBars.Sample(f)
+        f.sample:SetAllPoints(f)
+        -- Under the piece, which takes the mouse and draws the picked outline.
+        f.sample:SetFrameLevel(math.max(0, f:GetFrameLevel() - 4))
+        f.bar = f.sample.Bar
+    end
+    if f.sample then f.sample:SetShown(bar) end
     if bar then
-        local showIcon = look("icon") ~= false
-        f.icon:SetShown(showIcon)
-        f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
-        f.icon:SetSize(b.h, b.h)
-        f.bar:ClearAllPoints()
-        f.bar:SetPoint("TOPLEFT", f, "TOPLEFT", showIcon and b.h or 0, 0)
-        f.bar:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
-        -- The spell's own name and time size and color, matching its real bar.
-        local CD = ns.Cooldowns
-        local t = CD.BarText({ text = look("text"), barText = Data.TextOf(set, id, Data.BAR_TEXT_KEYS) })
-        DUI.Style.SetTextSize(f.name, t.nameSize)
-        DUI.Style.SetTextSize(f.time, t.timeSize)
-        CD.Ink(f.name, t.nameColor)
-        CD.Ink(f.time, t.timeColor)
-        f.name:SetText(Ed.SpellName(id) or "")
-        -- The spell's own Show name / Name position, matching its real bar.
-        local Fx = ns.CdmEffects
-        ns.Cooldowns.PlaceName(f.name, f.bar, Fx.Get(p, "showName") ~= false, Fx.Get(p, "nameAlign") == "center")
-        f.time:SetShown(look("time") ~= false)
-        DUI.Style.SetBarColor(f.bar, DUI.Style.ClassColor(select(2, UnitClass("player"))))
-        -- A dark empty part, like the real bars.
-        local back, c = DUI.Style.BarBack(f.bar), DUI.Style.BACKGROUND
-        if back then back:SetVertexColor(c[1], c[2], c[3], DUI.Style.BAR_BACK_ALPHA) end
+        f.icon:Hide()
+        f.sample.cooldownID = id
+        ns.CdmBars.PaintSample(f.sample, Data.PieceBlock(set, id), p, b.w, b.h, Ed.SpellTexture(id), Ed.SpellName(id))
         f.cd:Hide()
         f.key:Hide()
+        f.count:Hide()
     else
         f.icon:SetShown(true)
         f.icon:SetAllPoints(f)
         f.cd:Show()
+        paintIconLook(f, set, id, p)
         -- The key that casts it, as the real icon will show it.
         local CD = ns.Cooldowns
         local text, t = CD.KeyText({ iconText = Data.TextOf(set, id) }, Ed.SpellName(id))
@@ -963,6 +1052,14 @@ local function paintPiece(f, set, id, b)
     f.aura = ns.CdmOwn and (ns.CdmOwn.Entry(id) or {}).aura or false
 end
 
+-- "Color when almost ready" on the sample: the numbers turn for the last seconds.
+local function lowSample(f, left)
+    local t, fs = f.textLook, f.numbers
+    if not (t and type(fs) == "table" and fs.SetTextColor) then return end
+    local c = (t.low and left <= t.lowAt) and t.lowColor or t.cdColor
+    DUI.Palette.Paint(fs, "SetTextColor", c, 1)
+end
+
 -- Steps the sample timers every Ed.TICK while Live preview is on.
 local function tickSamples()
     local now = GetTime() or 0
@@ -970,14 +1067,15 @@ local function tickSamples()
         if f:IsShown() then
             local dur, t = sample(id)
             if not live then t = dur * 0.4 end
-            if f.bar:IsShown() then
+            if f.sample and f.sample:IsShown() then
                 f.bar:SetValue(f.aura and 1 - t / dur or t / dur)
-                f.time:SetText(live and string.format("%d", floor(dur - t + 0.5)) or "")
+                f.bar.Duration:SetText(live and string.format("%d", floor(dur - t + 0.5)) or "")
             elseif live then
                 if not f.cdUntil or now >= f.cdUntil then
                     f.cd:SetCooldown(now - t, dur)
                     f.cdUntil = now - t + dur
                 end
+                lowSample(f, dur - t)
             elseif f.cdUntil then
                 f.cd:Clear()
                 f.cdUntil = nil
@@ -1056,8 +1154,7 @@ local function drawPill()
     local using = g == DUI.DB.SpecGroup()
     local prof = Data.Profile(Data.Use(g))
     local setText = string.format(using and L["Talent set %d (in use)"] or L["Talent set %d"], g)
-    ui.set.text:SetText(prof and string.format(L["%s: %s"], setText, tostring(prof.name)) or setText)
-    ui.set.FitWidth(120)
+    ui.set.SetLabel(prof and string.format(L["%s: %s"], setText, tostring(prof.name)) or setText, 120)
     ui.live.SetActive(live)
     ui.snap.Sync()
     ui.mag.Sync()
@@ -1207,6 +1304,87 @@ local function drawGroup(set, boxes)
 end
 function Ed.GroupOutline() return ui and ui.groupLine end
 
+-- RevealFrame(key, on) asks the ringed lead to show itself.
+local LEAD_TAG_GAP = 2
+
+local function leadToShow(set)
+    local id = selected
+    if id == nil or not set.pieces[id] then return nil end
+    local key, leadFrame = ns.CdmTether.MeasuredFromLead(set, id)
+    if not (key and ns.CdmTether.HasArea(leadFrame)) then return nil end
+    return key, leadFrame
+end
+
+local function reveal(key)
+    if ui.revealed == key then return end
+    if ui.revealed then DUI.Fire("RevealFrame", ui.revealed, false) end
+    ui.revealed = key
+    if key then DUI.Fire("RevealFrame", key, true) end
+end
+
+-- Outline pieces are sized only when lit.
+local function relayRingToItsSize(ring)
+    if ring:IsShown() then ring.lit(true) end
+end
+
+local function leadRing()
+    local ring = ui.leadRing
+    if ring then return ring end
+    ring = CreateFrame("Frame", nil, ui.overlay)
+    ring:SetFrameLevel(ui.overlay:GetFrameLevel() + 5)
+    ring:EnableMouse(false)
+    ring.lit = outline(ring, 2, true)
+    ring:SetScript("OnSizeChanged", relayRingToItsSize)
+    ring.tag = DUI.Style.Text(ring, DUI.Style.SIZE.small, "LEFT")
+    ring.tag:SetPoint("BOTTOMLEFT", ring, "TOPLEFT", 0, LEAD_TAG_GAP)
+    ring:Hide()
+    ui.leadRing = ring
+    return ring
+end
+
+-- Placed from the lead's corners, never anchored to it: a lead can be protected.
+local function placeLeadRing(ring)
+    local left, top = ns.CdmTether.PointAt(ring.lead, "TOPLEFT")
+    local right, bottom = ns.CdmTether.PointAt(ring.lead, "BOTTOMRIGHT")
+    if not (left and right) then return end
+    if ring.left == left and ring.top == top and ring.right == right and ring.bottom == bottom then return end
+    ring.left, ring.top, ring.right, ring.bottom = left, top, right, bottom
+    local pad = Ed.GROUP_PAD
+    ring:ClearAllPoints()
+    ring:SetPoint("TOPLEFT", ui.overlay, "CENTER", left - pad, top + pad)
+    ring:SetPoint("BOTTOMRIGHT", ui.overlay, "CENTER", right + pad, bottom - pad)
+end
+
+local function showLeadRing(key, leadFrame)
+    local ring = leadRing()
+    ring.lead, ring.left = leadFrame, nil
+    placeLeadRing(ring)
+    DUI.Style.PaintAccentText(ring.tag, ns.CdmTether.Label(key))
+    DUI.Motion.AlphaTo(ring, 1, DUI.Motion.FAST)
+    ring.lit(true)
+end
+
+local function hideLeadRing()
+    if ui.leadRing then DUI.Motion.AlphaTo(ui.leadRing, 0, DUI.Motion.FAST, true) end
+end
+
+local function drawLeadRing(set)
+    local key, leadFrame = leadToShow(set)
+    if key == ui.leadShown and leadFrame == ui.leadShownFrame then return end
+    ui.leadShown, ui.leadShownFrame = key, leadFrame
+    if key then showLeadRing(key, leadFrame) else hideLeadRing() end
+    reveal(key)
+end
+
+function endLeadHighlight()
+    reveal(nil)
+    hideLeadRing()
+    ui.leadShown, ui.leadShownFrame = nil, nil
+end
+
+function Ed.LeadRing() return ui and ui.leadRing end
+function Ed.LeadShown() return ui and ui.leadShown end
+
 local function drawPieces()
     local set = Ed.Set()
     local boxes = Data.Layout(set)
@@ -1236,6 +1414,7 @@ local function drawPieces()
     end
     ui.glide, ui.from, ui.born = nil, nil, nil
     drawGroup(set, boxes)
+    drawLeadRing(set)
     -- A tray spell on its way up: its icon follows the cursor.
     local carry = drag and drag.tray and drag.moved
     ui.carry:SetShown(carry and true or false)
@@ -1256,10 +1435,21 @@ function Ed.DrawPieces()
     if ui and isOpen then drawPieces() end
 end
 
+local function leadOfPickedGroup(set)
+    if selected == nil or not set.pieces[selected] then return nil end
+    return (ns.CdmTether.MeasuredFromLead(set, selected))
+end
+
+-- A lead can gain or lose its rectangle with nothing else changing.
+local function pickedGroupsLeadChanged()
+    return leadOfPickedGroup(Ed.Set()) ~= ui.drawnLeadOfPickedGroup
+end
+
 -- Redraws everything. A drag only redraws the pieces (Ed.DrawPieces).
 function Ed.Draw()
     if not (ui and isOpen) then return end
     local set = drawPieces()
+    ui.drawnLeadOfPickedGroup = leadOfPickedGroup(set)
     drawBanner(set)
     drawPill()
     drawTray()
@@ -1343,6 +1533,11 @@ function build()
                 Ed.DragTo(Ed.Cursor())
             end
         end
+        if ns.CdmTether.Follow(Ed.Set(), drag and drag.id) then
+            Ed.DrawPieces()
+        end
+        if not drag and pickedGroupsLeadChanged() then Ed.Draw() end
+        if ui.leadShown then placeLeadRing(ui.leadRing) end
         acc = acc + (elapsed or 0)
         if acc >= Ed.TICK then
             acc = 0
@@ -1360,20 +1555,25 @@ function build()
     local title = DUI.Style.Text(pill, DUI.Style.SIZE.title, "LEFT")
     title:SetPoint("LEFT", pill, "LEFT", 14, 0)
     title:SetText(L["Cooldown layout"])
-    ui.set = pillButton(pill, "", function()
-        local g = Ed.Group() % Data.SETS + 1
-        Ed.SetGroup(g)
-    end)
+    ui.set = W().MenuButton(pill, "", 26)
+    ui.set:SetScript("OnClick", function(b) Ed.LayoutMenu(b) end)
     ui.set:SetPoint("LEFT", title, "RIGHT", 14, 0)
-    -- Import turns a game Cooldown Manager string into a new profile for this talent
-    -- set. Reset empties the profile in use, with a confirm.
+    ui.rename = pillButton(pill, L["Rename"], function() Ed.AskRename() end)
+    ui.rename:SetPoint("LEFT", ui.set, "RIGHT", 8, 0)
+    -- Import turns a layout string (Daylight UI's or the game's) into a new profile
+    -- for this talent set; Export gives the one in use as text to share. Reset
+    -- empties the profile in use, with a confirm.
     ui.import = pillButton(pill, L["Import"], function()
         ns.CdmImport.Open(Ed.Group(), function() Ed.SetGroup(Ed.Group()) end)
     end)
-    ui.import:SetPoint("LEFT", ui.set, "RIGHT", 8, 0)
+    ui.import:SetPoint("LEFT", ui.rename, "RIGHT", 8, 0)
+    ui.export = pillButton(pill, L["Export"], function()
+        ns.CdmImport.ShowExport(Data.Use(Ed.Group()))
+    end)
+    ui.export:SetPoint("LEFT", ui.import, "RIGHT", 8, 0)
     ui.reset = pillButton(pill, RESET or L["Reset"], nil)
     W().Confirm(ui.reset, RESET or L["Reset"], function() Ed.Reset() end)
-    ui.reset:SetPoint("LEFT", ui.import, "RIGHT", 8, 0)
+    ui.reset:SetPoint("LEFT", ui.export, "RIGHT", 8, 0)
     ui.live = pillButton(pill, L["Live preview"], function() Ed.SetLive(not live) end)
     ui.live:SetPoint("LEFT", ui.reset, "RIGHT", 8, 0)
     -- Unlock mode's grid and magnet toggles (the same settings).
@@ -1387,7 +1587,7 @@ function build()
     local function fitPill()
         local tw = title:GetStringWidth()
         if type(tw) ~= "number" then tw = 120 end
-        pill:SetWidth(14 + tw + 14 + ui.set:GetWidth() + 8 + ui.import:GetWidth() + 8 + ui.reset:GetWidth() + 8 + ui.live:GetWidth()
+        pill:SetWidth(14 + tw + 14 + ui.set:GetWidth() + 8 + ui.rename:GetWidth() + 8 + ui.import:GetWidth() + 8 + ui.export:GetWidth() + 8 + ui.reset:GetWidth() + 8 + ui.live:GetWidth()
             + 8 + ui.snap:GetWidth() + 8 + ui.mag:GetWidth() + 8 + ui.done:GetWidth() + 14)
     end
     ui.fitPill = fitPill
@@ -1516,7 +1716,7 @@ function build()
 end
 
 -- ---------------------------------------------------------------------
--- Opening it: /cdm, /dui cdm, the options page
+-- Opening it: /cdm, /dui cdm, the options page, unlock mode's bar
 -- ---------------------------------------------------------------------
 
 -- /cdm opens this editor instead of the game's Cooldown Manager settings, and
@@ -1545,6 +1745,22 @@ local function takeOverSlash()
 end
 
 DUI.RegisterEvent("PLAYER_LOGIN", takeOverSlash)
+
+-- Unlock mode is where players go to move things, and the cooldown layout has
+-- no handle there, so its bar gets a button that opens this editor.
+DUI.Movers.AddBarButton(L["Cooldown Manager"], function() Ed.Open() end,
+    function() return ns.Cooldowns.enabled and true or false end,
+    L["Edit your cooldown layout right on the screen. Type /cdm to open it any time."])
+
+-- The Escape menu's Cooldown Manager button (core GameMenu.lua) opens this editor
+-- while Daylight UI's Cooldown Manager is on, as /cdm does; off, it opens the
+-- game's own settings.
+function DUI.OpenCooldownManager()
+    if not ns.Cooldowns.enabled then return false end
+    Ed.Open()
+    return true
+end
+
 DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
     if not isOpen then return end
     Ed.Close()
@@ -1554,6 +1770,7 @@ DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", function()
     if not isOpen then return end
     Data.SetViewing(nil)
     selected, attach, pending = nil, nil, nil
+    catchUpWithLeads(Ed.Set())
     Ed.Draw()
 end)
 DUI.RegisterEvent("SPELLS_CHANGED", function() Ed.Draw() end)

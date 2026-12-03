@@ -111,6 +111,41 @@ T.test("a new party leader gets the crown on their button", function()
     T.truthy(b.status.icons.leader:IsShown(), "the crown follows the leader")
 end)
 
+-- A member leaving moves the ones after them up: "party2" now names the old
+-- party3, and the button keeps its token. stub.UnitEventsKeepPlayer as in
+-- test_raid's battleground test.
+T.test("party heals: a member who moves up a party slot still shows incoming heals", function()
+    local _, ns = login()
+    stub.HealCalc()
+    stub.UnitEventsKeepPlayer()
+    local function member(name, i)
+        return { name = name, isPlayer = true, class = "PRIEST", health = 50, maxHealth = 100, incoming = 0,
+                 guid = "Player-1-0" .. i }
+    end
+    local kaladin, shallan, adolin = member("Kaladin", 1), member("Shallan", 2), member("Adolin", 3)
+    stub.SetGroup(true, false, 4)
+    local b1 = button(ns, 1, "party1", kaladin)
+    local b2 = button(ns, 2, "party2", shallan)
+    local b3 = button(ns, 3, "party3", adolin)
+    stub.RunTimers()
+    -- Shallan leaves: Adolin is party2 now, the third button empties.
+    stub.units.party2, stub.units.party3 = adolin, nil
+    stub.SetGroup(true, false, 3)
+    b3:SetAttribute("unit", nil)
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    stub.RunTimers()
+    T.eq(b2.unitToken, "party2", "the button kept its token")
+    adolin.incoming = 20
+    stub.FireEvent("UNIT_HEAL_PREDICTION", "party2")
+    stub.RunTimers()
+    T.eq(stub.Plain(b2.heals.__value), 20, "his button shows the heal on its way")
+    kaladin.incoming = 15
+    stub.FireEvent("UNIT_HEAL_PREDICTION", "party1")
+    stub.RunTimers()
+    T.eq(stub.Plain(b1.heals.__value), 15, "a member who never moved, as before")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("test mode fills the party with sample members", function()
     local DUI, ns = login()
     DUI.SetTestMode(true)
@@ -293,7 +328,8 @@ T.test("party buff timers can hide while more than a minute is left, once restri
     stub.RunTimers()
     local o = btn.__timeOpts
     T.eq(formatAt(o, 12), "%ds", "12 s: shown")
-    T.eq(formatAt(o, 59.5), "%ds", "59 s: shown")
+    T.eq(formatAt(o, 58.5), "%ds", "59 s: shown")
+    T.eq(formatAt(o, 59.5), "", "rounds up to a minute: nothing written")
     T.eq(formatAt(o, 60), "", "a minute or more: nothing written")
     T.eq(formatAt(o, 1800), "")
     T.falsy(o.textColor, "no see-through color curve: in game it left long times showing")
@@ -792,6 +828,31 @@ T.test("your target's party button gets the outline; it moves with a new target"
     DUI:Set("UnitFrames", "party.targetMark", false)
     stub.RunTimers()
     T.falsy(b1.targetMark:IsShown(), "switched off")
+end)
+
+T.test("bar ends: party buttons with both ends flipped; the outline and dispel glow lean with them", function()
+    local DUI, ns = login()
+    DUI:Set("UnitFrames", "party.portrait", "none")
+    DUI:Set("UnitFrames", "party.slantOuter", true)
+    DUI:Set("UnitFrames", "party.slantUnder", true)
+    DUI:Set("UnitFrames", "party.slantUnderOuter", true)
+    DUI:Set("UnitFrames", "party.dispelGlow", true)
+    stub.RunTimers()
+    local b = button(ns, 1, "party1", { name = "Kaladin", isPlayer = true, class = "WARRIOR", health = 5, maxHealth = 10 })
+    stub.units.target = stub.units.party1
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    settle()
+    local S = DaylightUI.Style
+    local sl = S.GetSlant(b)
+    T.eq(sl.side, "both"); T.eq(sl.under, "both", "/--\\ : both ends flipped")
+    local mark = S.GetSlant(b.targetMark)
+    T.eq(mark.side, "both"); T.eq(mark.under, "both", "the outline is the same shape")
+    -- Each cut edge of the outline has its lower corners sheared out (the top in).
+    for _, e in ipairs({ "left", "right" }) do
+        local off = b.targetMark.cutEdge[e].__vertexOffsets
+        T.truthy(off[1][1] ~= 0 and off[3][1] ~= 0, e .. ": the top corners move in")
+        T.eq(off[2][1], 0); T.eq(off[4][1], 0)
+    end
 end)
 
 T.test("the target outline: a secret answer in a battleground goes straight to the client", function()

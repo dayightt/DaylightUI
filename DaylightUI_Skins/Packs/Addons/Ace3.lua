@@ -204,7 +204,7 @@ local function item(Kit, w)
     Kit.Font(w.text)
     if kind(w.line) == "Texture" then
         local b = Style.BORDER
-        w.line:SetColorTexture(b[1], b[2], b[3], 1)
+        DUI.Palette.Paint(w.line, "SetColorTexture", b, 1)
     end
 end
 
@@ -245,7 +245,7 @@ TYPES.Heading = function(Kit, w)
     local b = Style.BORDER
     for _, line in ipairs({ w.left, w.right }) do
         if kind(line) == "Texture" then
-            line:SetColorTexture(b[1], b[2], b[3], 1)
+            DUI.Palette.Paint(line, "SetColorTexture", b, 1)
             line:SetHeight(1)
         end
     end

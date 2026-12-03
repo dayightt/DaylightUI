@@ -599,6 +599,57 @@ T.test("profiles: logout strips defaults in every profile", function()
     T.isnil(DaylightUIDB.profileData[DUI.DB.DEFAULT], "the unsaved stand-in isn't saved")
 end)
 
+-- The bags, the bank and the bank and alts window keep their spots in the
+-- Bags settings, from the screen's bottom left. A shared profile carries them
+-- with the frame positions, so they come along, follow that switch and are
+-- fitted to another screen like every other piece.
+T.test("profiles: a shared one carries the bag, bank and alts windows' spots with the frame positions", function()
+    talents(1, 1)
+    me()
+    local DUI = stub.Load({ module = true, bags = true, before = fakeEncoding })
+    stub.RunTimers()
+    local P = DUI.Profiles
+    stub.SetScreen(1920, 1080, 768 / 1080)
+    DUI:Set("Bags", "position", { 1800, 500, at = "TOPLEFT" })
+    DUI:Set("Bags", "bank.position", { 100, 700, at = "TOPLEFT" })
+    DUI:Set("Bags", "viewer.position", { 400, 600, at = "TOPLEFT" })
+    DUI:Set("Bags", "bank.columns", 18)
+    local text = P.Encode(P.Snapshot())
+    local p = P.Decode(text)
+    T.truthy(p.positions["bags.bag"], "the bag's spot goes with the frame positions")
+    T.truthy(p.positions["bags.bank"] and p.positions["bags.viewer"], "the bank's and the alts window's too")
+    T.isnil(p.modules.Bags.position, "not as a screen-tied setting")
+    T.eq(p.modules.Bags.bank.columns, 18, "the bank's own settings come along")
+
+    -- Imported on the same screen, each lands where it was, as Bags settings.
+    DUI:Set("Bags", "position", { 5, 6, at = "TOPLEFT" })
+    local made = DaylightUIDB.profileData[assert(P.Create("Theirs", p))]
+    T.near(made.modules.Bags.position[1], 1800, 1e-6, "the bag")
+    T.near(made.modules.Bags.position[2], 500, 1e-6)
+    T.eq(made.modules.Bags.position.at, "TOPLEFT")
+    T.near(made.modules.Bags.bank.position[1], 100, 1e-6, "the bank")
+    T.near(made.modules.Bags.viewer.position[2], 600, 1e-6, "bank and alts")
+    T.isnil(made.positions["bags.bag"], "not left as a mover's spot")
+
+    -- Frame positions switched off: your own spots stay.
+    stub.Dismiss()
+    P.ShowImport()
+    local box = _G.DaylightUIProfileBox
+    box.edit:SetText(text)
+    local keys = {}
+    for i, part in ipairs(P.Parts(P.Decode(text))) do keys[part.key] = i end
+    box.parts.rows[keys.positions]:GetScript("OnClick")()
+    box.name:SetText("NoSpots")
+    box.go:GetScript("OnClick")()
+    T.near(DaylightUIDB.profileData.NoSpots.modules.Bags.position[1], 5, 1e-6, "your own bag spot")
+
+    -- On a wider screen the bag by the right edge keeps its gap from that edge.
+    stub.SetScreen(2560, 1080, 768 / 1080)
+    made = DaylightUIDB.profileData[P.ImportInto(P.Decode(text), { positions = true })]
+    local w = UIParent:GetWidth()
+    T.near(made.modules.Bags.position[1], w - (1920 - 1800), 0.5, "as far from the right edge")
+end)
+
 T.test("profiles: importing makes a new profile, chosen for this character", function()
     talents(1, 1)
     me()
@@ -619,6 +670,243 @@ T.test("profiles: importing makes a new profile, chosen for this character", fun
     T.eq(stub.Asked(), "profile", "asked to reload into it")
 end)
 
+T.test("profiles: the paste box's name box starts with the string's name, keeps a typed one, Enter imports", function()
+    me()
+    local DUI = login()
+    local P = DUI.Profiles
+    local gotName
+    local function spec(withName)
+        return { title = "t", hint = "h",
+            read = function(text) if text ~= "" then return { n = text }, "ok" end return nil, "empty" end,
+            name = withName and function(what) return "From " .. what.n end or nil,
+            nameHint = "Name this layout",
+            go = function(_, name) gotName = name end }
+    end
+    stub.Dismiss()
+    P.ShowPaste(spec(true))
+    local box = _G.DaylightUIProfileBox
+    T.truthy(box.name:IsShown(), "a name box")
+    T.eq(box.name.hint:GetText(), "Name this layout")
+    box.edit:SetText("a")
+    T.eq(box.name:GetText(), "From a", "filled with the string's name")
+    box.edit:SetText("b")
+    T.eq(box.name:GetText(), "From b", "follows a new string while untouched")
+    box.name:SetText("Mine")
+    box.edit:SetText("c")
+    T.eq(box.name:GetText(), "Mine", "a typed name stays")
+    box.name:GetScript("OnEnterPressed")(box.name)
+    T.eq(gotName, "Mine", "Enter imports with it")
+    -- Without spec.name the box has no name field, and the profile import gets its own hint back.
+    P.ShowPaste(spec(false))
+    T.falsy(box.name:IsShown())
+    gotName = "x"
+    box.edit:SetText("a")
+    box.go:GetScript("OnClick")()
+    T.isnil(gotName)
+    P.ShowImport()
+    T.eq(box.name.hint:GetText(), DUI.L["Name this profile"])
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("profiles: importing only some parts keeps yours for the rest", function()
+    talents(1, 1)
+    me()
+    local DUI = login()
+    local P = DUI.Profiles
+    DUI:Set("UnitFrames", "swing.height", 30)
+    DUI:Set("general", "softness", 0.9)
+    DUI.DB.Positions()["unitframes.player"] = { 10, 20 }
+    local text = P.Encode(P.Snapshot())
+    DUI:Set("UnitFrames", "swing.height", 12)
+    DUI:Set("general", "softness", 0.1)
+    stub.Dismiss()
+    P.ShowImport()
+    local box = _G.DaylightUIProfileBox
+    box.edit:SetText(text)
+    local keys, rows = {}, {}
+    for i, part in ipairs(P.Parts(P.Decode(text))) do keys[part.key] = i; rows[i] = box.parts.rows[i] end
+    T.truthy(keys.general and keys.UnitFrames and keys.positions, "appearance, each module and positions listed")
+    T.eq(rows[keys.UnitFrames].text.__text, "Unit Frames", "by the module's own name")
+    T.truthy(rows[keys.general].switch.on, "all on to start")
+    rows[keys.general]:GetScript("OnClick")()
+    T.falsy(rows[keys.general].switch.on, "a click on the row switches it off")
+    T.truthy(string.find(box.status.__text, "The rest stay as yours", 1, true), "says it takes only some")
+    box.name:SetText("Half")
+    box.go:GetScript("OnClick")()
+    T.falsy(box:IsShown(), "imported")
+    local made = DaylightUIDB.profileData.Half
+    T.eq(made.modules.UnitFrames.swing.height, 30, "the part taken is theirs")
+    T.eq(made.general.softness, 0.1, "the part left out is yours")
+end)
+
+T.test("profiles: importing into the profile in use changes only the parts picked", function()
+    talents(1, 1)
+    me()
+    local DUI = login()
+    local P = DUI.Profiles
+    DUI:Set("UnitFrames", "swing.height", 30)
+    DUI:Set("general", "softness", 0.9)
+    DUI.DB.Positions()["unitframes.player"] = { 10, 20 }
+    local text = P.Encode(P.Snapshot())
+    DUI:Set("UnitFrames", "swing.height", 12)
+    DUI:Set("general", "softness", 0.1)
+    DUI.DB.Positions()["unitframes.player"] = { -50, -60 }
+    local mine = P.Current()
+    local before = #P.Names()
+    stub.Dismiss()
+    P.ShowImport()
+    local box = _G.DaylightUIProfileBox
+    T.truthy(box.mode:IsShown(), "asked where it goes")
+    T.truthy(box.mode.new.on, "a new profile to start")
+    box.edit:SetText(text)
+    local keys = {}
+    for i, part in ipairs(P.Parts(P.Decode(text))) do keys[part.key] = i end
+    box.parts.rows[keys.general]:GetScript("OnClick")()
+    box.mode.into:GetScript("OnClick")()
+    T.truthy(box.mode.into.on, "into the profile in use")
+    T.truthy(string.find(box.mode.into.text.__text, mine, 1, true), "named on its chip")
+    T.truthy(string.find(box.status.__text, "into " .. mine, 1, true), "the status says where")
+    box.go:GetScript("OnClick")()
+    T.falsy(box:IsShown(), "imported without a name")
+    T.eq(#P.Names(), before, "no new profile")
+    T.eq(P.Current(), mine, "still on the same profile")
+    T.eq(DUI:Get("UnitFrames", "swing.height"), 30, "the part taken is theirs")
+    T.eq(DUI:Get("general", "softness"), 0.1, "the part left out stays yours")
+    T.deq(DUI.DB.Positions()["unitframes.player"], { 10, 20 }, "their frame positions")
+    -- A brand-new character has the setup guide open, which holds the question until it closes.
+    DUI.Installer.Done()
+    T.eq(stub.Asked(), "profileReload", "asked to reload")
+end)
+
+T.test("profiles: importing into the profile in use fits it to this screen too", function()
+    talents(1, 1)
+    me()
+    local DUI = login()
+    local P = DUI.Profiles
+    stub.SetScreen(1920, 1080, 768 / 1080)
+    DUI:Set("general", "borderPx", 3)
+    DUI.DB.Positions()["unitframes.player"] = { -300, -200 }
+    local text = P.Encode(P.Snapshot())
+    stub.SetScreen(2560, 1440, 768 / 1440)
+    local made = P.ImportInto(P.Decode(text), { general = true, positions = true })
+    local p = DaylightUIDB.profileData[made]
+    T.near(p.general.scale, 4 / 3, 1e-6, "the Scale grown with the height")
+    T.near(p.positions["unitframes.player"][1], -400, 1e-6, "as far from the middle, for the screen")
+    T.near(p.positions["unitframes.player"][2], -800 / 3, 1e-6)
+    made = P.ImportInto(P.Decode(text), { general = true })
+    T.near(DaylightUIDB.profileData[made].general.scale, 4 / 3, 1e-6, "Appearance alone is fitted too")
+end)
+
+T.test("profiles: a character on its stand-in can only import as a new profile", function()
+    local DUI = login()
+    T.truthy(DUI.DB.Unsaved(), "no profile of its own yet")
+    DUI.Profiles.ShowImport()
+    T.falsy(_G.DaylightUIProfileBox.mode:IsShown(), "no Into choice")
+    DUI.Profiles.ShowExport()
+    T.falsy(_G.DaylightUIProfileBox.mode:IsShown(), "and never on export")
+end)
+
+-- A shared profile carries every module table its maker had, add-ons that store
+-- their settings in Daylight UI's profile too, and an unchanged module still
+-- leaves an empty table. Those aren't parts anyone can choose.
+T.test("profiles: import lists only parts you have that hold changes, and carries the rest", function()
+    local DUI = login()
+    local P = DUI.Profiles
+    DUI:Set("general", "softness", 0.9)
+    local shared = P.Snapshot()
+    shared.modules.UnitFrames = {}
+    shared.modules.CraftPilot = { width = 300 }
+    shared.positions = {}
+    local keys = {}
+    for _, part in ipairs(P.Parts(shared)) do keys[part.key] = true end
+    T.truthy(keys.general, "appearance, which changed")
+    T.isnil(keys.UnitFrames, "not a module with nothing changed")
+    T.isnil(keys.CraftPilot, "not an add-on this player doesn't have")
+    T.isnil(keys.positions, "not frame positions when none moved")
+    local made = P.Take(shared, {})
+    T.eq(made.modules.CraftPilot.width, 300, "the add-on's settings still come along")
+end)
+
+T.test("profiles: a shared profile of only defaults still imports", function()
+    local DUI = login()
+    local P = DUI.Profiles
+    local shared = P.Snapshot()
+    shared.general, shared.positions, shared.layout = {}, {}, nil
+    for name in pairs(shared.modules) do shared.modules[name] = {} end
+    T.eq(#P.Parts(shared), 0, "nothing to choose")
+    local text = P.Encode(shared)
+    P.ShowImport()
+    local box = _G.DaylightUIProfileBox
+    box.edit:SetText(text)
+    T.falsy(string.find(box.status.__text, "at least one", 1, true), "not asked to switch a part on")
+    box.name:SetText("Plain")
+    box.go:GetScript("OnClick")()
+    T.falsy(box:IsShown(), "imported")
+    T.truthy(DaylightUIDB.profileData.Plain, "made")
+end)
+
+T.test("profiles: export can leave parts out, and an import keeps yours for those", function()
+    talents(1, 1)
+    me()
+    local DUI = login()
+    local P = DUI.Profiles
+    DUI:Set("UnitFrames", "swing.height", 30)
+    DUI:Set("general", "softness", 0.9)
+    P.ShowExport()
+    local box = _G.DaylightUIProfileBox
+    local keys = {}
+    for i, part in ipairs(P.Parts(P.Snapshot())) do keys[part.key] = i end
+    T.truthy(keys.general and keys.UnitFrames, "a switch per part")
+    T.truthy(box.parts.rows[keys.general].switch.on, "all on to start")
+    T.truthy(string.find(box.status.__text, "all", 1, true), "says it shares everything")
+    box.parts.rows[keys.general]:GetScript("OnClick")()
+    T.truthy(string.find(box.status.__text, "keeps their own", 1, true), "says the rest stays theirs")
+    local text = box.edit.__text
+    local p = P.Decode(text)
+    T.isnil(p.general, "appearance left out of the string")
+    T.eq(p.modules.UnitFrames.swing.height, 30, "the unit frames still in it")
+    -- Someone else imports it.
+    DUI:Set("UnitFrames", "swing.height", 12)
+    DUI:Set("general", "softness", 0.1)
+    stub.Dismiss()
+    P.ShowImport()
+    box.edit:SetText(text)
+    box.name:SetText("Frames only")
+    box.go:GetScript("OnClick")()
+    T.falsy(box:IsShown(), "imported")
+    local made = DaylightUIDB.profileData["Frames only"]
+    T.eq(made.modules.UnitFrames.swing.height, 30, "their unit frames")
+    T.eq(made.general.softness, 0.1, "your own appearance")
+end)
+
+T.test("profiles: export with every part switched off gives no text", function()
+    local DUI = login()
+    local P = DUI.Profiles
+    DUI:Set("general", "softness", 0.9)
+    P.ShowExport()
+    local box = _G.DaylightUIProfileBox
+    for i = 1, #P.Parts(P.Snapshot()) do box.parts.rows[i]:GetScript("OnClick")() end
+    T.eq(box.edit.__text, "", "nothing to copy")
+    T.truthy(string.find(box.status.__text, "at least one", 1, true), "asks for a part")
+end)
+
+T.test("profiles: import with every part switched off does nothing", function()
+    local DUI = login()
+    local P = DUI.Profiles
+    local text = P.Encode(P.Snapshot())
+    P.ShowImport()
+    local box = _G.DaylightUIProfileBox
+    box.edit:SetText(text)
+    for i = 1, #P.Parts(P.Decode(text)) do box.parts.rows[i]:GetScript("OnClick")() end
+    T.truthy(string.find(box.status.__text, "at least one", 1, true), "asks for a part")
+    box.name:SetText("Nothing")
+    box.go:GetScript("OnClick")()
+    T.truthy(box:IsShown(), "still open")
+    T.isnil(DaylightUIDB.profileData.Nothing, "no profile made")
+    box.edit:SetText("")
+    T.eq(box.parts.h, 0, "the parts fold away when the text goes")
+end)
+
 T.test("profiles: the share window: export shows the text; import checks it as it's pasted", function()
     local DUI = login()
     local P = DUI.Profiles
@@ -634,7 +922,8 @@ T.test("profiles: the share window: export shows the text; import checks it as i
     box.edit:SetText("nonsense")
     T.truthy(string.find(box.status.__text, "Can't import", 1, true))
     box.edit:SetText(text)
-    T.truthy(string.find(box.status.__text, "Settings for", 1, true), "what it holds, before anything's changed")
+    T.truthy(string.find(box.status.__text, "Takes all", 1, true), "what it takes, before anything's changed")
+    T.truthy(box.parts:IsShown(), "a switch per part")
     box.go:GetScript("OnClick")()
     T.truthy(box:IsShown(), "not without a name")
     T.truthy(string.find(box.status.__text, "name", 1, true), "asked for one")
@@ -679,6 +968,134 @@ T.test("characters: one entry each, by first and last name and realm; old keys f
     _G.GetRealmName = nil
 end)
 
+-- Seen in game: a whole session where GetRealmName returned "". The character was
+-- saved as "Muscle Crowe-", got a fresh entry and lost its Cooldown Manager pick.
+T.test("characters: an empty realm name from the game keeps the character on its own entry", function()
+    talents(1, 1)
+    local DUI = stub.Load({ module = true, before = function()
+        fakeEncoding()
+        _G.GetRealmName = function() return "" end
+        stub.units.player = { name = "Muscle", lastName = "Crowe", isPlayer = true, class = "WARRIOR" }
+        DaylightUIDB = { version = 2, profileData = { Default = {}, Healer = {} }, characters = {
+            ["Muscle Crowe-Realm 7 PvE"] = { profile = "Healer", install = "installed", cdm = { use = { "p1" } } },
+            ["Other Person-Realm 2"] = { profile = "Default" },
+        } }
+    end })
+    local chars = DaylightUIDB.characters
+    T.eq(DUI.DB.CharKey(), "Muscle Crowe-Realm 7 PvE", "the realm it was saved under")
+    T.eq(DUI.DB.Character().cdm.use[1], "p1", "its layout pick kept")
+    T.isnil(chars["Muscle Crowe-"], "no entry without a realm")
+    T.eq(DUI.DB.ActiveName(), "Healer")
+    _G.GetRealmName = nil
+end)
+
+T.test("characters: an entry saved without a realm is folded back into the real one", function()
+    talents(1, 1)
+    local DUI = stub.Load({ module = true, before = function()
+        fakeEncoding()
+        _G.GetRealmName = function() return "Realm 7 PvE" end
+        stub.units.player = { name = "Muscle", lastName = "Crowe", isPlayer = true, class = "WARRIOR" }
+        DaylightUIDB = { version = 2, profileData = { Default = {}, Healer = {} }, characters = {
+            ["Muscle Crowe-Realm 7 PvE"] = { profile = "Healer", install = "installed", cdm = { use = { "p1" } } },
+            ["Muscle Crowe-"] = { profile = "Default", install = "installed", cdm = { use = { "p2" } },
+                questRecent = { [1150] = 1 } },
+        } }
+    end })
+    local chars = DaylightUIDB.characters
+    local mine = chars["Muscle Crowe-Realm 7 PvE"]
+    T.eq(DUI.DB.CharKey(), "Muscle Crowe-Realm 7 PvE")
+    T.eq(mine.cdm.use[1], "p1", "the real entry's pick wins")
+    T.eq(mine.profile, "Healer")
+    T.eq(mine.questRecent and mine.questRecent[1150], 1, "what only the stray had comes along")
+    T.isnil(chars["Muscle Crowe-"], "and the stray is gone")
+    _G.GetRealmName = nil
+end)
+
+T.test("characters: an empty realm name keeps the profile when the name is saved on two realms", function()
+    local function load(normal, class, seven, eight)
+        talents(1, 1)
+        return stub.Load({ module = true, before = function()
+            fakeEncoding()
+            _G.GetRealmName = function() return "" end
+            _G.GetNormalizedRealmName = normal and function() return normal end or nil
+            stub.units.player = { name = "Muscle", lastName = "Crowe", isPlayer = true, class = class }
+            DaylightUIDB = { version = 2, profileData = { Default = {}, Healer = {}, Tank = {} }, characters = {
+                ["Muscle Crowe-Realm 7 PvE"] = { profile = "Healer", inventory = { class = seven } },
+                ["Muscle Crowe-Realm 8 PvP"] = { profile = "Tank", class = eight },
+            } }
+        end })
+    end
+    local DUI = load("Realm8PvP", "PRIEST", "PRIEST", "PRIEST")
+    T.eq(DUI.DB.CharKey(), "Muscle Crowe-Realm 8 PvP", "the game's normalized realm picks first")
+    T.eq(DUI.DB.ActiveName(), "Tank")
+    DUI = load(nil, "PRIEST", "PRIEST", "WARRIOR")
+    T.eq(DUI.DB.CharKey(), "Muscle Crowe-Realm 7 PvE", "else the class picks")
+    T.eq(DUI.DB.ActiveName(), "Healer")
+    _G.GetRealmName, _G.GetNormalizedRealmName = nil, nil
+end)
+
+T.test("characters: an empty realm name never takes over another class's entry of the same name", function()
+    talents(1, 1)
+    local DUI = stub.Load({ module = true, before = function()
+        fakeEncoding()
+        _G.GetRealmName = function() return "" end
+        stub.units.player = { name = "Muscle", lastName = "Crowe", isPlayer = true, class = "MAGE" }
+        DaylightUIDB = { version = 2, profileData = { Default = {}, Tank = {} }, characters = {
+            ["Muscle Crowe-Realm 8 PvP"] = { profile = "Tank", class = "WARRIOR" },
+        } }
+    end })
+    T.eq(DUI.DB.CharKey(), "Muscle Crowe-", "a new character, not the warrior")
+    T.eq(DaylightUIDB.characters["Muscle Crowe-Realm 8 PvP"].profile, "Tank", "the warrior's entry untouched")
+    _G.GetRealmName = nil
+end)
+
+T.test("characters: the profile picked while the realm was missing doesn't replace the real one", function()
+    talents(1, 1)
+    local DUI = stub.Load({ module = true, before = function()
+        fakeEncoding()
+        _G.GetRealmName = function() return "Realm 7 PvE" end
+        stub.units.player = { name = "Muscle", lastName = "Crowe", isPlayer = true, class = "WARRIOR" }
+        DaylightUIDB = { version = 2, profileData = { ["DPS/Tank"] = { general = { scale = 0.8 } }, Fresh = {} }, characters = {
+            ["Muscle Crowe-Realm 7 PvE"] = { install = "installed" },
+            ["Muscle Crowe-"] = { profile = "Fresh", specProfiles = { "Fresh" }, install = "installed" },
+        } }
+    end })
+    local mine = DaylightUIDB.characters["Muscle Crowe-Realm 7 PvE"]
+    T.isnil(mine.profile, "still on the standard profile")
+    T.isnil(mine.specProfiles)
+    T.eq(DUI.DB.ActiveName(), DUI.DB.DEFAULT)
+    _G.GetRealmName = nil
+end)
+
+T.test("characters: a realm read under a new name still finds the character by its GUID", function()
+    talents(1, 1)
+    local DUI = stub.Load({ module = true, before = function()
+        fakeEncoding()
+        _G.GetRealmName = function() return "Realm 7 PvE" end
+        stub.units.player = { name = "Muscle", lastName = "Crowe", isPlayer = true, class = "WARRIOR", guid = "Player-6933-0093C938" }
+        DaylightUIDB = { version = 2, profileData = { Default = {}, Healer = {} }, characters = {} }
+    end })
+    T.eq(DaylightUIDB.characters["Muscle Crowe-Realm 7 PvE"].guid, "Player-6933-0093C938", "saved at login")
+    local saved = DaylightUIDB
+    saved.characters["Muscle Crowe-Realm 7 PvE"].profile = "Healer"
+    saved.characters["Muscle Crowe-Realm 7 PvE"].install = "installed"
+    saved.characters["Muscle Crowe-Realm 7 PvE"].cdm = { use = { "p1" } }
+    DUI = stub.Load({ module = true, before = function()
+        fakeEncoding()
+        _G.GetRealmName = function() return "Thunderhorn" end
+        stub.units.player = { name = "Muscle", lastName = "Crowe", isPlayer = true, class = "WARRIOR", guid = "Player-6933-0093C938" }
+        DaylightUIDB = saved
+    end })
+    local chars = DaylightUIDB.characters
+    local mine = chars["Muscle Crowe-Thunderhorn"]
+    T.eq(DUI.DB.CharKey(), "Muscle Crowe-Thunderhorn")
+    T.eq(mine.profile, "Healer", "its profile")
+    T.eq(mine.cdm.use[1], "p1", "its layout pick")
+    T.isnil(chars["Muscle Crowe-Realm 7 PvE"], "one entry, under the new name")
+    T.eq(DUI.DB.ActiveName(), "Healer", "on its profile from the first login")
+    _G.GetRealmName = nil
+end)
+
 -- Two characters with the same first name (Boopy Dadoopy, Boopy Mcdoopy) used to
 -- share one "Boopy-Realm" entry: each saw the other's bags and bank.
 T.test("characters: two with the same first name each keep their own bags; settings carry to both", function()
@@ -688,7 +1105,7 @@ T.test("characters: two with the same first name each keep their own bags; setti
         local DUI = stub.Load({ module = true, before = function()
             fakeEncoding()
             _G.GetRealmName = function() return "Forever" end
-            stub.units.player = { name = "Boopy", lastName = last, isPlayer = true, class = class }
+            stub.units.player = { name = "Boopy", lastName = last, isPlayer = true, class = class, guid = "Player-1-" .. last }
             DaylightUIDB = saved
         end })
         stub.RunTimers()
@@ -719,6 +1136,47 @@ T.test("characters: two with the same first name each keep their own bags; setti
     local names = {}
     for _, c in ipairs(DUI.Alts.List()) do names[#names + 1] = c.name end
     T.deq(names, { "Boopy Dadoopy" }, "each listed by full name, no stray Boopy")
+    _G.GetRealmName = nil
+end)
+
+-- A player's report: deleted characters stayed in the gold list and "a few
+-- other random places". Removing one takes it out of every list at once.
+T.test("characters: removing one takes it off every list until it logs in again", function()
+    talents(1, 1)
+    local function as(first, last)
+        local saved = DaylightUIDB
+        local DUI = stub.Load({ module = true, before = function()
+            fakeEncoding()
+            _G.GetRealmName = function() return "Forever" end
+            stub.units.player = { name = first, lastName = last, isPlayer = true, class = "MAGE", guid = "Player-1-" .. first }
+            DaylightUIDB = saved
+        end })
+        stub.RunTimers()
+        return DUI
+    end
+    DaylightUIDB = { version = 2, profileData = { Default = {}, Healer = {} }, characters = {
+        ["Bolb Gone-Forever"] = { profile = "Healer", install = "installed", money = 0, class = "PRIEST",
+            mailName = "Bolb Gone", inventory = { class = "PRIEST", money = 0, bags = {} } },
+        ["Kept Alt-Forever"] = { profile = "Healer", money = 50, class = "MAGE", mailRecent = { "Bolb Gone", "Someone Else" } },
+    } }
+    local DUI = as("Main", "Char")
+    T.deq(DUI.Profiles.UsersOf("Healer"), { "Bolb Gone-Forever", "Kept Alt-Forever" })
+    T.truthy(DUI.Alts.Forget("Bolb Gone-Forever"))
+    local chars = DaylightUIDB.characters
+    local gone = chars["Bolb Gone-Forever"]
+    T.isnil(gone.money, "off the gold list")
+    T.isnil(gone.inventory, "off the bag chest and item counts")
+    T.isnil(gone.mailName, "off the mail window's own names")
+    T.deq(chars["Kept Alt-Forever"].mailRecent, { "Someone Else" }, "and off the recent mail names")
+    T.deq(DUI.Profiles.UsersOf("Healer"), { "Kept Alt-Forever" }, "the profiles page no longer counts it")
+    for _, c in ipairs(DUI.Alts.List()) do T.truthy(c.name ~= "Bolb Gone", "nor in Remove a character") end
+    T.eq(gone.profile, "Healer", "its profile pick stays, in case it still exists")
+    T.eq(gone.install, "installed", "and its setup")
+    stub.FireEvent("PLAYER_LOGOUT")
+
+    DUI = as("Bolb", "Gone")
+    T.isnil(chars["Bolb Gone-Forever"].forgotten, "logging in on it brings it back")
+    T.eq(DUI.DB.ActiveName(), "Healer", "on its own profile")
     _G.GetRealmName = nil
 end)
 
@@ -1027,8 +1485,8 @@ T.test("packs: spots fit a smaller screen when the pack says which screen it was
         profiles = { { name = "Wide", data = { positions = { ["unitframes.player"] = { -600, -300 } } } } } })
     P.AddPreset("Wide")
     local pos = DaylightUIDB.profileData.Wide.positions["unitframes.player"]
-    T.near(pos[1], -300, 1e-6, "half as wide: half as far out")
-    T.near(pos[2], -300 + h / 2, 1e-6, "the same height above the bottom")
+    T.near(pos[1], -300, 1e-6, "half as tall: half as far out")
+    T.near(pos[2], -150, 1e-6, "and half as far down")
 end)
 
 T.test("packs: one that can't be read is left out with a line in chat; a mistake in the call is an error", function()
@@ -1120,4 +1578,30 @@ T.test("packs: the Profiles page has a card per pack after Ready-made, and its b
     add.func()
     T.eq(DaylightUIDB.profileData["Card UI"].general.borderPx, 3)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- "Every time I login I get asked to switch to the profile COGWHEEL. I am
+-- using that profile." The talent sets each had COGWHEEL, the character's own
+-- choice was another. While the game still counts one talent set at login,
+-- the pick took the character's choice, then asked once both sets showed.
+T.test("profiles: talent sets with their own profile keep it while the game counts one set at login", function()
+    talents(2, 1)
+    me()
+    local DUI = login()
+    local P = DUI.Profiles
+    P.AddPreset("DPS/Tank")
+    P.Create("COGWHEEL")
+    DUI.DB.Character().profile = "DPS/Tank"
+    P.Choose(1, "COGWHEEL")
+    P.Choose(2, "COGWHEEL")
+    stub.Dismiss()
+    DUI = reload()
+    T.eq(DUI.DB.ActiveName(), "COGWHEEL")
+    -- The next login, the game says one talent set until it has loaded them.
+    _G.GetNumSpecGroups = function() return 1 end
+    DUI = reload()
+    T.eq(DUI.DB.ActiveName(), "COGWHEEL", "the talent sets' profile, not the character's old one")
+    _G.GetNumSpecGroups = function() return 2 end
+    stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", 1, 1)
+    T.isnil(stub.Asked(), "nothing to ask: it's already in use")
 end)

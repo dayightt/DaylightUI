@@ -36,8 +36,9 @@ QA.LIST = {
     -- Daylight UI's quest lines in NPC tooltips (Quests GiverTips.lua, on unless turned off).
     { key = "showQuestsInNpcTooltip", ours = function() return questsOn() and DUI:Get("Quests", "mapQuests.tooltip") ~= false end },
     -- Untracked quests off the maps. Not with the "whole log" filter: it lists
-    -- every quest without watching any, so Questie would hide them all.
-    { key = "hideUntrackedQuestsMapIcons", value = true, icons = true, ours = function()
+    -- every quest without watching any, so Questie would hide them all. Turned
+    -- on once (`once`): a player who turns it off again in Questie keeps it off.
+    { key = "hideUntrackedQuestsMapIcons", value = true, icons = true, once = true, ours = function()
         return questsOn() and DUI.questsOwnTracker == true and DUI:Get("Quests", "tracker") ~= false
             and DUI:Get("Quests", "filter") ~= "log"
     end },
@@ -90,18 +91,31 @@ end
 -- Questie draws new map icons from a queue, 24 every 0.2 s, so a quest with
 -- hundreds of spawns spreads over the map for seconds. That used to happen
 -- once at login; with untracked quests hidden it happens on every track.
--- For a short while after a watch change, work the queue every frame instead.
-QA.HURRY_FOR, QA.HURRY_PER_FRAME = 2, 4
+-- For a short while after a watch change, work the queue HURRY_PER_FRAME times
+-- a frame instead. A frame that has spent HURRY_MS on it leaves the rest of its
+-- turns to the next frames, so a long queue never makes one frame stutter; the
+-- turns still all come, just spread out.
+QA.HURRY_FOR, QA.HURRY_PER_FRAME, QA.HURRY_MS = 2, 4, 2
 local hurry, hurryUntil
+local owed = 0 -- turns at the queue not taken yet
 
 local function hurryTick()
     local M = module("QuestieMap")
-    if not M or type(M.ProcessQueue) ~= "function" or GetTime() > hurryUntil then
+    local now = GetTime()
+    if now <= hurryUntil then owed = owed + QA.HURRY_PER_FRAME end
+    if not M or type(M.ProcessQueue) ~= "function" or owed <= 0 then
+        owed = 0
         hurry:SetScript("OnUpdate", nil)
         return
     end
-    for _ = 1, QA.HURRY_PER_FRAME do M.ProcessQueue() end
+    local start = debugprofilestop()
+    repeat
+        owed = owed - 1
+        M.ProcessQueue()
+    until owed <= 0 or debugprofilestop() - start >= QA.HURRY_MS
 end
+
+local function onHurry() DUI.SafeCall(hurryTick) end
 
 function QA.Hurry()
     local q = _G.Questie
@@ -111,7 +125,7 @@ function QA.Hurry()
     hurry = hurry or CreateFrame("Frame")
     QA.hurryFrame = hurry
     hurryUntil = GetTime() + QA.HURRY_FOR
-    hurry:SetScript("OnUpdate", function() DUI.SafeCall(hurryTick) end)
+    hurry:SetScript("OnUpdate", onHurry)
 end
 
 DUI.RegisterEvent("QUEST_WATCH_LIST_CHANGED", function(_, _, added)
@@ -151,21 +165,29 @@ function QA.Run()
     root.questieOff = root.questieOff or {}
     local off = root.questieOff
     local redraw = false
+    -- A `once` setting set before is the player's from then on. One noted in
+    -- questieOff was set by an earlier version, so it counts as set too.
+    root.questieSet = root.questieSet or {}
+    local set = root.questieSet
     for _, a in ipairs(QA.LIST) do
         local want = a.value == true
         if a.ours() then
-            if db[a.key] ~= want then
+            local setBefore = a.once and (set[a.key] or off[a.key])
+            if not setBefore and db[a.key] ~= want then
                 db[a.key] = want
                 off[a.key] = true
                 redraw = redraw or a.icons
             end
+            if a.once then set[a.key] = true end
         elseif off[a.key] then
             db[a.key] = not want
             off[a.key] = nil
+            set[a.key] = nil
             redraw = redraw or a.icons
         end
     end
     if next(off) == nil then root.questieOff = nil end
+    if next(set) == nil then root.questieSet = nil end
     if redraw then DUI.AfterCombat(function() DUI.SafeCall(QA.RedrawIcons) end, "questie icons") end
     icons(q, db, root)
     return true

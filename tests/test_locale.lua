@@ -4,8 +4,8 @@
 local stub = require("stub")
 local K = require("locale_keys")
 
-local ALL = { module = true, actionbars = true, buffs = true, bags = true, nameplates = true, tooltip = true,
-              qol = true, chat = true, infopanel = true, skins = true, quests = true }
+local ALL = { module = true, actionbars = true, buffs = true, bags = true, nameplates = true, tooltip = true, procs = true,
+              qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true }
 
 local function withLocale(locale, fn)
     local before = _G.GetLocale
@@ -28,6 +28,85 @@ T.test("the client's locale is read before Core.lua", function()
         local DUI = stub.Load{ login = false }
         T.eq(DUI.LOCALE, "deDE")
     end)
+end)
+
+-- The dungeons the client's map table doesn't list yet carry a name of their own,
+-- which the world map's pin tooltips show in English on every client. What a
+-- player sees is the pin's title on its zone map.
+T.test("the map pins' own dungeon names show in the client's language", function()
+    local titles = {}
+    withLocale("esES", function()
+        stub.Load{ login = false, skins = true }
+        local P = stub.skins.MapPins
+        _G.C_Map = _G.C_Map or {}
+        C_Map.GetMapInfo = function() return { mapType = P.ZONE } end
+        for _, e in ipairs(P.ENTRANCES) do
+            if not e[2] then
+                for _, pin in ipairs(P.For(e[3])) do
+                    for _, line in ipairs(pin.lines) do titles[line[1]] = true end
+                end
+            end
+        end
+    end)
+    local es = K.LoadLanguage(K.LanguageFiles().esES, "esES")
+    for _, english in ipairs({ "Alcaz Prison", "Blackmaw Hold", "Shaper's Terrace", "Krol'dok Stronghold", "Drowned City" }) do
+        T.truthy(es[english] and es[english] ~= "" and es[english] ~= english, english .. " is translated")
+        T.truthy(titles[es[english]], english .. " shows its Spanish name on the map")
+    end
+end)
+
+-- The language picked on Home, saved account-wide, is put on as the saved
+-- settings load: before any module file runs, so their text reads it too.
+T.test("a picked language shows on Daylight UI's text, the client keeps its own", function()
+    local de = K.LoadLanguage(K.LanguageFiles().deDE, "deDE")
+    local DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "deDE" } end }
+    T.eq(DUI.LOCALE, "deDE", "the picked language")
+    T.eq(DUI.CLIENT_LOCALE, "enUS", "the game's own language stays")
+    T.eq(DUI.L["Width"], de["Width"], "German text on an English client")
+
+    withLocale("deDE", function()
+        DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "enUS" } end }
+    end)
+    T.eq(DUI.LOCALE, "enUS")
+    T.eq(DUI.CLIENT_LOCALE, "deDE")
+    T.eq(DUI.L["Width"], "Width", "English on a German client")
+    T.eq(next(DUI.L), nil, "none of the client's lines left behind")
+
+    withLocale("deDE", function()
+        DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "auto" } end }
+    end)
+    T.eq(DUI.L["Width"], de["Width"], "Automatic is the client's language")
+    withLocale("esMX", function()
+        DUI = stub.Load{ login = false }
+    end)
+    T.truthy(next(DUI.L) ~= nil, "Mexican Spanish players get the Spanish lines")
+    DUI = stub.Load{ login = false, before = function() DaylightUIDB = { language = "xxXX" } end }
+    T.eq(DUI.LOCALE, "enUS", "a language that isn't there falls back to the client's")
+end)
+
+T.test("the language row on Home saves account-wide and asks for a reload", function()
+    local DUI = stub.Load{ module = true }
+    local O = DUI.Options
+    local page, row
+    for _, p in O.Pages() do
+        for _, g in ipairs(p.groups or {}) do
+            for _, it in ipairs(g.items or {}) do
+                if it.label == "Daylight UI's language" then page, row = p, it end
+            end
+        end
+    end
+    T.truthy(row, "a Language row")
+    T.eq(page.id, "home")
+    T.eq(O.Get(page, row), "auto", "Automatic until picked")
+    local values = row.choices()
+    T.eq(values.deDE, "Deutsch", "each language in its own words")
+    T.eq(values.zhCN, "简体中文")
+    stub.Dismiss()
+    O.Set(page, row, "frFR")
+    T.eq(DaylightUIDB.language, "frFR", "saved for the account, not the profile")
+    T.truthy(stub.Asked(), "a reload is asked")
+    T.eq(DUI.LOCALE, "enUS", "nothing changes until the reload")
+    T.eq(row.fetch("koKR"), DUI.Style.ALPHABET_FONTS.korean, "a name in another alphabet drawn in a font that has it")
 end)
 
 T.test("every language file loads alone, and only for its own language", function()
@@ -72,7 +151,7 @@ T.test("every language draws the options, the setup guide and test mode", functi
     for locale, path in pairs(K.LanguageFiles()) do
         local lines = K.LoadLanguage(path, locale)
         local DUI = stub.Load{ module = true, actionbars = true, buffs = true, bags = true, nameplates = true,
-            tooltip = true, qol = true, chat = true, infopanel = true, skins = true, quests = true,
+            tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true,
             locale = function(L) for k, v in pairs(lines) do L[k] = v end end }
         T.eq(DUI.L["Width"], lines["Width"] or "Width", locale .. " is in")
         for id in DUI.Options.Pages() do DUI.OptionsPanel.Show(id) end
@@ -105,6 +184,13 @@ T.test("the key set holds the options' and the guide's own text", function()
     T.truthy(keys["Reset page"], "an L literal")
     T.truthy(keys["Shows a sample of just this frame while you edit it, and every change "
         .. "as you make it. Stays on across pages until you switch it off; combat ends it."], "a split literal")
+    T.truthy(keys["Drop it on a line"], "a tooltip design hint lead")
+    T.truthy(keys[" move the picked piece."], "the tooltip design keys hint")
+    T.truthy(keys["Robe of the Evening Star"], "the tooltip sample item name")
+    T.truthy(keys["Daylight UI's own card, laid out in rows."], "a tooltip looks sample line")
+    T.truthy(keys["Cast, cost and range"], "a tooltip layout piece label")
+    T.truthy(keys["Blackmaw Hold"], "a map pin fallback dungeon name")
+    T.truthy(keys["Powderfuse Port"], "a map pin fallback travel destination name")
 end)
 
 T.test("search finds a setting by its shown text and by its English", function()
@@ -142,8 +228,18 @@ local ALLOW = {
     ["Vivenna"] = "the PvP frames' second sample flag carrier (names aren't translated)",
     ["Syl"] = "the unit frames' sample pet (names aren't translated)",
     ["Kaladin"] = "a sample party/raid member (names aren't translated)",
+    ["Jasnah"] = "a sample friendly player in the welcome's class icons preview (names aren't translated)",
     ["Lift"] = "a sample party member (names aren't translated)",
     ["Bridge Four"] = "the nameplate preview's sample guild (names aren't translated)",
+    ["Band of Accuria"] = "the loot roll sample's item (the game's own name in game, its English one in the tests)",
+    ["Robe of Volatile Power"] = "the loot roll sample's other item (as above)",
+    ["Bram"] = "a loot roll sample player (names aren't translated)",
+    ["Kaelith"] = "a loot roll sample player (names aren't translated)",
+    ["Mira"] = "a loot roll sample player (names aren't translated)",
+    ["Tomas"] = "a loot roll sample player (names aren't translated)",
+    ["Sera"] = "a loot roll sample player (names aren't translated)",
+    ["Ilyra"] = "a loot roll sample player (names aren't translated)",
+    ["Doran"] = "a loot roll sample player (names aren't translated)",
 }
 
 local function leftover(text)
@@ -180,7 +276,7 @@ end
 
 T.test("pseudo sweep: every options page outside NOT_YET draws only translated text", function()
     local DUI = stub.Load{ module = true, actionbars = true, buffs = true, bags = true, nameplates = true,
-        tooltip = true, qol = true, chat = true, infopanel = true, skins = true, quests = true, locale = pseudo }
+        tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true, locale = pseudo }
     local bad = {}
     for id, page in DUI.Options.Pages() do
         if not K.NOT_YET[page.scope] then
@@ -193,9 +289,43 @@ T.test("pseudo sweep: every options page outside NOT_YET draws only translated t
     T.eq(table.concat(bad, "\n"), "")
 end)
 
+-- A picked language goes on after the core's files ran: any of the core's
+-- text read while loading (a table of labels made at file load) would stay in
+-- the client's language. A pseudo language picked this way finds them.
+T.test("a picked language reaches text the core reads while loading", function()
+    -- A German client: text kept from load time is German, and the pseudo
+    -- language can't turn it back.
+    local DUI
+    withLocale("deDE", function()
+        DUI = stub.Load{ module = true, actionbars = true, buffs = true, bags = true, nameplates = true,
+            tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true,
+            before = function() DaylightUIDB = { language = "xxXX" } end,
+            locale = function(_, D) D.AddLanguage("xxXX", pseudo) end }
+    end)
+    T.eq(DUI.LOCALE, "xxXX")
+    local bad = {}
+    for id, page in DUI.Options.Pages() do
+        if not K.NOT_YET[page.scope] then
+            DUI.OptionsPanel.Show(id)
+            walk(DUI.OptionsPanel.Frame(), "page " .. id, bad)
+        end
+    end
+    DUI.OptionsPanel.Search("sha")
+    walk(DUI.OptionsPanel.Frame(), "search", bad)
+    local I = DUI.Installer
+    I.Show()
+    walk(DUI.InstallerUI.Frame(), "guide welcome", bad)
+    I.Start("tour")
+    for _, s in ipairs(I.Steps()) do
+        I.Go(s.id)
+        walk(DUI.InstallerUI.Frame(), "guide " .. s.id, bad)
+    end
+    T.eq(table.concat(bad, "\n"), "")
+end)
+
 T.test("pseudo sweep: every setup guide page draws only translated text", function()
     local DUI = stub.Load{ module = true, actionbars = true, buffs = true, bags = true, nameplates = true,
-        tooltip = true, qol = true, chat = true, infopanel = true, skins = true, quests = true, locale = pseudo }
+        tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true, locale = pseudo }
     local I = DUI.Installer
     local bad = {}
     I.Show()
@@ -220,7 +350,7 @@ local WORLD_ALLOW = {
 
 T.test("pseudo sweep: our frames in the world draw only translated text", function()
     local DUI = stub.Load{ module = true, actionbars = true, buffs = true, bags = true, nameplates = true,
-        tooltip = true, qol = true, chat = true, infopanel = true, skins = true, quests = true, locale = pseudo }
+        tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true, locale = pseudo }
     local before = {}
     for _, name in ipairs(WORLD_ALLOW) do before[name] = ALLOW[name]; ALLOW[name] = ALLOW[name] or "world sample" end
     DUI.SetTestMode(true)
@@ -364,6 +494,8 @@ T.test("pseudo sweep: the group finder window", function()
         for _, k in ipairs({ "fullName", "fullGuildName", "raceStr", "classStr", "area" }) do allow(w[k]) end
     end
     for i = 1, 4 do allow(_G["GROUP_FINDER_GENERAL_PLAYSTYLE" .. i]) end   -- the game's playstyle words
+    -- The note box's hint is the game's own words, set as its page sets them.
+    for _, k in ipairs({ "DESCRIPTION_OF_YOUR_GROUP", "DESCRIPTION_OF_YOUR_GROUP_MANDATORY", "LFG_AUTHENTICATOR_DESCRIPTION_BOX" }) do allow(_G[k]) end
     -- A member's level and class (the game's class word).
     for _, r in ipairs(LW.Sample()) do
         for _, m in ipairs(r.members) do
@@ -419,7 +551,7 @@ T.test("pseudo sweep: the social window", function()
     for _, a in ipairs(SW.Allies()) do allow(a.characterData.name) end
     allow("Bramblefoot#2231"); allow("Nyx#9810")
     for _, m in ipairs(SW.Roster()) do allow(m[1]); allow(m[1]:match("^(%S+)")) end
-    allow("Molten Core"); allow("Onyxia's Lair")
+    allow("Molten Core"); allow("Onyxia's Lair"); allow("40 Player")
     local bad = {}
     SW.Toggle()
     stub.RunTimers()

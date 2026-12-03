@@ -5,7 +5,8 @@
 -- custom group whose search matches (a custom group without a search only takes
 -- what's pinned to it); the first built-in group in Categories.PRIORITY whose
 -- test passes (so Junk beats Weapons, and set or quest items beat Junk).
--- Anything left goes to Other. Keyring slots are Keys, empty slots are Empty.
+-- Anything left goes to Other. Keyring slots, empty ones too, are Keyring (Keys
+-- if that group was deleted), empty bag slots are Empty.
 --
 -- Settings (module "Bags"): groupOrder (keys, nil = default), groupNames
 -- (key -> name), groupColors (key -> { r, g, b }), customGroups (list of { key, name, search? }), collapsed
@@ -46,6 +47,7 @@ Cat.BUILTIN = {
     { key = "other", ink = "LABEL", name = L["Other"] },
     { key = "junk", quality = 0, name = L["Junk"] },
     { key = "empty", ink = "LABEL", name = L["Empty"] },
+    { key = "keyring", color = { 0.92, 0.8, 0.32 }, name = L["Keyring"] },
 }
 Cat.BY_KEY = {}
 for _, g in ipairs(Cat.BUILTIN) do Cat.BY_KEY[g.key] = g end
@@ -59,14 +61,17 @@ Cat.TESTS = {
     recent = function(f) return f.recent == true end,
     hearthstone = function(f) return f.itemID == Cat.HEARTHSTONE end,
     -- Never a set or quest item, even if those groups were deleted (Cat.Delete).
-    junk = function(f) return f.quality == 0 and not f.locked and not f.inSet and not K.quest(f) end,
+    junk = function(f)
+        return f.quality == 0 and not f.locked and not f.inSet and not K.quest(f)
+            and not ns.ItemTree.Keeps({ itemID = f.itemID, hyperlink = f.link }, f.bag)
+    end,
     sets = function(f) return f.inSet == true end,
     quest = K.quest,
     key = K.key,
     consumable = K.consumable,
     weapon = K.weapon,
     armor = K.armor,
-    reagent = function(f) return f.classID == C.reagent end,   -- not the search keyword's meaning (includes trade goods)
+    reagent = ns.Search.ClassReagent,   -- not the search keyword's meaning (includes trade goods)
     tradegoods = K.tradegoods,
     recipe = K.recipe,
     ammo = function(f) return f.classID == C.projectile end,
@@ -337,7 +342,7 @@ end
 -- and the game's new-item flags are cleared too or they'd bring them back.
 function Cat.ClearRecent()
     wipe(Cat.recent)
-    if C_NewItems and C_NewItems.ClearAll then pcall(C_NewItems.ClearAll) end
+    if C_NewItems and C_NewItems.ClearAll then DUI.SafeCall(C_NewItems.ClearAll) end
     changed()
 end
 
@@ -445,25 +450,83 @@ local function itemIDs(list, into)
     end
 end
 
+-- Newer Baganator versions export the same tables packed: "BGR!1!", then CBOR,
+-- compressed, Base64 (its CustomiseDialog/Categories/ImportExport.lua).
+Cat.BAGANATOR_PREFIX = "BGR!1!"
+
+-- A whole Baganator profile keeps its categories as maps by source. This puts
+-- them in the shape of a categories export.
+local function profileCategories(p)
+    local v = { categories = {}, modifications = {}, hidden = {},
+                order = type(p.category_display_order) == "table" and p.category_display_order or nil }
+    for source, c in pairs(type(p.custom_categories) == "table" and p.custom_categories or {}) do
+        if type(c) == "table" then
+            v.categories[#v.categories + 1] = { name = c.name, search = c.search, source = source }
+        end
+    end
+    -- pairs gives no set order: sort by source so the groups come in the same order each time.
+    table.sort(v.categories, function(a, b) return tostring(a.source) < tostring(b.source) end)
+    for source, m in pairs(type(p.category_modifications) == "table" and p.category_modifications or {}) do
+        if type(m) == "table" then
+            local items, pets = {}, {}
+            for details in pairs(type(m.addedItems) == "table" and m.addedItems or {}) do
+                local kind, id = string.match(tostring(details), "^(.):(%d+)$")
+                if kind == "i" then items[#items + 1] = tonumber(id)
+                elseif kind == "p" then pets[#pets + 1] = tonumber(id) end
+            end
+            table.sort(items)
+            v.modifications[#v.modifications + 1] = { source = source, items = items, pets = pets,
+                                                      group = m.group, priority = m.priority }
+        end
+    end
+    for source, hidden in pairs(type(p.category_hidden) == "table" and p.category_hidden or {}) do
+        if hidden then v.hidden[#v.hidden + 1] = source end
+    end
+    return v
+end
+
 -- A list for Cat.ImportShared (plus .notes: what was left out, in plain words),
--- or nil and the reason.
+-- or nil and the reason. Takes Baganator's JSON export or its packed one.
 function Cat.ReadBaganator(text)
     local E = C_EncodingUtil
-    if type(E) ~= "table" or type(E.DeserializeJSON) ~= "function" then
-        return nil, L["this game client can't read bag groups"]
+    local v
+    local packed = string.gsub(text, "%s", "")
+    if string.sub(packed, 1, #Cat.BAGANATOR_PREFIX) == Cat.BAGANATOR_PREFIX then
+        local why
+        v, why = DUI.Profiles.Unpack(packed, Cat.BAGANATOR_PREFIX)
+        if not v then
+            if why == "client" then return nil, L["this game client can't read bag groups"] end
+            return nil, L["the string is damaged (was all of it copied?)"]
+        end
+        if v.kind == "profile" then v = profileCategories(v) end
+    else
+        if type(E) ~= "table" or type(E.DeserializeJSON) ~= "function" then
+            return nil, L["this game client can't read bag groups"]
+        end
+        -- JSON escapes its own line breaks, so any here are the paste box's wrapping.
+        local ok
+        ok, v = pcall(E.DeserializeJSON, (string.gsub(text, "[\r\n]", "")))
+        if not ok then v = nil end
     end
-    -- JSON escapes its own line breaks, so any here are the paste box's wrapping.
-    text = string.gsub(text, "[\r\n]", "")
-    local ok, v = pcall(E.DeserializeJSON, text)
-    if not ok or type(v) ~= "table" or (type(v.categories) ~= "table" and type(v.modifications) ~= "table") then
+    if type(v) ~= "table" or (type(v.categories) ~= "table" and type(v.modifications) ~= "table") then
         return nil, L["that isn't a Daylight UI or Baganator bag groups string"]
+    end
+    -- Since its third export version Baganator keeps a category's priority with
+    -- its other changes rather than on the category.
+    local modPriority = {}
+    for _, m in ipairs(type(v.modifications) == "table" and v.modifications or {}) do
+        if type(m) == "table" and isText(m.source) and type(m.priority) == "number" then
+            modPriority[m.source] = m.priority
+        end
     end
     local notes, out, bySource, skipped, gone = {}, {}, {}, {}, {}
     local customs = {}
     for i, c in ipairs(type(v.categories) == "table" and v.categories or {}) do
         if #customs >= Cat.SHARE_MAX then break end
         if type(c) == "table" and isText(c.name) then
-            customs[#customs + 1] = { c = c, i = i, priority = type(c.priority) == "number" and c.priority or 0 }
+            local priority = type(c.priority) == "number" and c.priority
+                or modPriority[isText(c.source) and c.source or c.name] or 0
+            customs[#customs + 1] = { c = c, i = i, priority = priority }
         end
     end
     -- Baganator tries the highest priority first; here the first group in the
@@ -547,7 +610,10 @@ end
 -- Parses and validates shared text: a list of { name, search, items, color? }, or nil
 -- plus the reason. A Baganator export is read too (Cat.ReadBaganator).
 function Cat.ReadShared(text)
-    if type(text) == "string" and string.match(text, "^%s*{") then return Cat.ReadBaganator(text) end
+    if type(text) == "string" and (string.match(text, "^%s*{")
+        or string.sub(string.gsub(text, "%s", ""), 1, #Cat.BAGANATOR_PREFIX) == Cat.BAGANATOR_PREFIX) then
+        return Cat.ReadBaganator(text)
+    end
     local v, why = DUI.Profiles.Unpack(text, Cat.SHARE_PREFIX)
     if not v then
         local said = { empty = L["nothing pasted"], prefix = L["that isn't a Daylight UI bag groups string"],
@@ -830,8 +896,9 @@ end
 -- Assigning
 
 -- Facts about the item in a slot, for grouping.
-function Cat.Facts(bag, slot, info)
-    local f = ns.Search.Facts(bag, slot, info)
+-- into: a table to fill again instead of a new one (Layout.Groups keeps one per slot).
+function Cat.Facts(bag, slot, info, into)
+    local f = ns.Search.Facts(bag, slot, info, nil, into)
     f.itemID = info.itemID
     f.link = info.hyperlink
     f.count = info.stackCount or 1
@@ -864,7 +931,10 @@ end
 -- noRecent: the group the item falls in once it's no longer new.
 function Cat.Assign(f, section, noRecent)
     local gone = removed()
-    if section == "keyring" then return gone.key and "other" or "key" end
+    if section == "keyring" then
+        if not gone.keyring then return "keyring" end
+        return gone.key and "other" or "key"
+    end
     local pinned = Cat.PinOf(f.itemID)
     if pinned and Cat.Get(pinned) then return pinned end
     for _, g in ipairs(Cat.Custom()) do
