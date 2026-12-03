@@ -490,6 +490,7 @@ local function topOf(spec, state)
         return at[2] - (state.role == "Healer" and Screen.CAST.healerUp or 0), at[1]
     end
     if state.role == "Healer" and spec.healer then return spec.healer, spec.l end
+    if state.role == "Gamepad" and (spec.key == "you" or spec.key == "target") then return 30, spec.l end
     return spec.t, spec.l
 end
 

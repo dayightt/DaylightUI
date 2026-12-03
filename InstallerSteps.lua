@@ -124,7 +124,7 @@ local function openingCards()
         state = { role = "Immersive Preset", fight = false } }
     if DUI.EditMode.GamepadMode() then
         list[#list + 1] = { key = "Gamepad", title = L["Gamepad"],
-            line = L["Made for the controller: items compared without Shift."],
+            line = L["Your frames above the controller bars, items compared without Shift."],
             state = { role = "Gamepad", fight = true } }
     end
     list[#list + 1] = { key = "mine", title = L["Make it mine"], line = L["Pick your own look, one easy choice at a time."],
@@ -1056,7 +1056,7 @@ Steps.ROLE_LINES = {
     ["DPS/Tank"] = "Your frames by your character, your party down the side.",
     Healer = "Party and raid tiles front and center, made for click-healing.",
     ["Immersive Preset"] = "Everything fades until you need it. The world comes first.",
-    Gamepad = "Made for the controller: items compared without Shift.",
+    Gamepad = "Your frames above the controller bars, items compared without Shift.",
 }
 
 -- The small screen's state for a layout: the three in a fight, Immersive out of one.
