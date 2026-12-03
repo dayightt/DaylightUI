@@ -12,6 +12,7 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
+        { "Unit frames", "A Pet Target frame shows who your pet is attacking, beside your pet (off at first: Unit Frames > Pet Target)" },
         { "Fade", "Fade only in the open world can be set for each part, so your unit frames can stay shown in dungeons while your action bars keep fading (General > Fade, at the bottom of each card)" },
         { "Plugins", "Plugins can now draw your unit frames, raid frames, buffs, experience bar, chat tabs, combat text and campfire timer their own way without the game's old frames popping back: daylightui.com/plugins" },
         { "Plugins", "/dui plugintime shows how much time each plugin takes while you play, to find one slowing your game" },
