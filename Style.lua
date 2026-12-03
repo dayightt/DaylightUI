@@ -413,6 +413,10 @@ local function designOf(scope, path)
 end
 
 function Style.LookOf(look)
+    -- A table of look values with no scope (a theme card drawing a theme that
+    -- isn't picked) is drawn as it is. Its accentPair, when set, stands in for
+    -- the player's accent.
+    if type(look) == "table" and look[1] == nil then return look end
     local scope, path = Style.LookPath(look)
     local g = generalLook()
     if not scope then return g end
@@ -1444,8 +1448,11 @@ local function kept(owner, slot, r, g, b)
     return c
 end
 
-local function toneOf(mode, custom)
-    if mode == "accent" then return Style.Accent() end
+local function toneOf(mode, custom, accent)
+    if mode == "accent" then
+        if accent then return accent[1], accent[2], accent[3] end
+        return Style.Accent()
+    end
     if mode == "class" then
         local _, token = UnitClass("player")
         if isSecret(token) or token == nil then return nil end
@@ -1464,7 +1471,14 @@ function Style.RestColorsOf(look, heavy)
     if type(look) ~= "table" then look = general() end
     if type(look) ~= "table" then return Style.BORDER, Style.BAND, BLACK, nil end
     local border, band, pair = Style.BORDER, Style.BAND, nil
-    local r, g, b = toneOf(look.borderColor, look.borderCustom)
+    local own, mid = look.accentPair, nil
+    if type(own) == "table" then
+        local lo, hi = own[1], own[2]
+        mid = { (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (lo[3] + hi[3]) / 2 }
+    else
+        own = nil
+    end
+    local r, g, b = toneOf(look.borderColor, look.borderCustom, mid)
     if r then
         border = kept(look, "border", r, g, b)
         if heavy then
@@ -1472,12 +1486,16 @@ function Style.RestColorsOf(look, heavy)
             band = kept(look, "band", r * k, g * k, b * k)
         end
         if look.borderColor == "accent" and CreateColor ~= nil then
-            local lo, hi = Style.AccentPair()
-            if lo then pair = accentShellPair(lo, hi) end
+            if own then
+                if not sameColor(own[1], own[2]) then pair = own end
+            else
+                local lo, hi = Style.AccentPair()
+                if lo then pair = accentShellPair(lo, hi) end
+            end
         end
     end
     local shadow = BLACK
-    r, g, b = toneOf(look.shadowColor, look.shadowCustom)
+    r, g, b = toneOf(look.shadowColor, look.shadowCustom, mid)
     if r then shadow = kept(look, "shadow", r, g, b) end
     return border, band, shadow, pair
 end
@@ -1562,8 +1580,11 @@ end
 local function shellSweeps(s, g, restPair)
     local opts = s.opts
     local lo, hi
-    if g.gradientBorder and CreateColor ~= nil then lo, hi = Style.AccentPair() end
-    local pair = lo and accentShellPair(lo, hi)
+    local ownPair = type(g.accentPair) == "table" and g.accentPair or nil
+    if g.gradientBorder and CreateColor ~= nil then
+        if ownPair then lo, hi = ownPair[1], ownPair[2] else lo, hi = Style.AccentPair() end
+    end
+    local pair = lo and (ownPair or accentShellPair(lo, hi))
     local heavy = Style.IsHeavy(s)
     local own = CreateColor ~= nil and opts.borderPair or nil
     local sweepBorder = own or (not opts.borderColor and ((pair and not heavy and pair) or restPair))

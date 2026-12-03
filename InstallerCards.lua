@@ -422,8 +422,18 @@ function Cards.Draw.theme(card, key, w, h)
         return a
     end
     local D = DUI.DB.GENERAL_DEFAULTS
+    -- The card draws the theme's own border, shadow and tint with the theme's
+    -- accent, never the look the player has picked right now.
+    local look = {}
+    for _, k in ipairs(DUI.DB.LOOK_KEYS) do
+        local v = settings[k]
+        if v == nil then v = D[k] end
+        look[k] = DUI.DB.Copy(v)
+    end
+    local lo, hi = themeAccent(settings)
+    look.accentPair = { lo, hi }
     local function shellOpts(window)
-        return { window = window or nil, borderPx = settings.borderPx or D.borderPx,
+        return { window = window or nil, look = look, borderPx = settings.borderPx or D.borderPx,
                  cornerPx = settings.cornerPx or D.cornerPx, shadowPx = settings.shadowPx or D.shadowPx,
                  borderAlpha = settings.borderAlpha, shadowAlpha = settings.shadowAlpha,
                  shellStyle = settings.shellStyle or "daylight" }

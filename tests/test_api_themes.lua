@@ -171,3 +171,55 @@ T.test("api theme row: no themes, no row and nothing set", function()
     T.isnil(openAppearance(DUI), "no Themes row")
     T.eq(#DUI.API.Themes(), 1, "only Daylight")
 end)
+
+-- The small window on a theme's card, drawn by the card itself.
+local function cardWindow(DUI, key)
+    local card = { inner = CreateFrame("Frame", nil, UIParent) }
+    local a = DUI.InstallerCards.Draw.theme(card, key, 240, 60)
+    for _, child in ipairs({ a:GetChildren() }) do
+        local s = DUI.Style.GetShell(child)
+        if s and s.opts.window then return s end
+    end
+end
+
+local function rgbOf(tex) local v = tex.__vertex; return { v[1], v[2], v[3] } end
+local function isRgb(tex, c, why)
+    local v = rgbOf(tex)
+    T.truthy(math.abs(v[1] - c[1]) < 0.01 and math.abs(v[2] - c[2]) < 0.01 and math.abs(v[3] - c[3]) < 0.01,
+        string.format("%s: got %.2f %.2f %.2f", why, v[1], v[2], v[3]))
+end
+
+T.test("api theme: a card's window wears the theme's border, not the player's", function()
+    local DUI = stub.Load()
+    settle()
+    DUI.API.For("Neon").AddTheme("red", { label = "Red", settings = {
+        borderColor = "custom", borderCustom = { 0.9, 0.1, 0.1 }, gradientBorder = false, heavyBorder = false } })
+    DUI.API.For("Neon").AddTheme("green", { label = "Green", settings = {
+        accent = "custom", accentColor = { 0.1, 0.8, 0.2 }, borderColor = "accent", gradientBorder = false, heavyBorder = false } })
+    -- The player's own look: a gradient accent border.
+    DUI:Set("general", "gradientBorder", true)
+    DUI:Set("general", "borderColor", "accent")
+    DUI:Set("general", "heavyBorder", false)
+    settle()
+    local red = cardWindow(DUI, "Neon:red")
+    T.truthy(red, "the card draws a window")
+    isRgb(red.border.LEFT, { 0.9, 0.1, 0.1 }, "its own custom border color")
+    isRgb(red.border.RIGHT, { 0.9, 0.1, 0.1 }, "no sweep from the player's gradient border")
+    local green = cardWindow(DUI, "Neon:green")
+    isRgb(green.border.LEFT, { 0.1, 0.8, 0.2 }, "an accent border in the theme's accent")
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)
+
+T.test("api theme: the player's plain look leaves a gradient theme's card its sweep", function()
+    local DUI = stub.Load()
+    settle()
+    DUI.API.For("Neon").AddTheme("sweep", { label = "Sweep", settings = {
+        accent = "customGradient", accentGradient = { count = 2, c1 = { 1, 0, 0 }, c2 = { 0, 0, 1 } },
+        gradientBorder = true, heavyBorder = false } })
+    DUI:Set("general", "gradientBorder", false)
+    settle()
+    local s = cardWindow(DUI, "Neon:sweep")
+    local l, r = rgbOf(s.border.LEFT), rgbOf(s.border.RIGHT)
+    T.falsy(l[1] == r[1] and l[2] == r[2] and l[3] == r[3], "the two sides take the sweep's two ends")
+    T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
+end)
