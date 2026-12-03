@@ -24,6 +24,63 @@ Movers.DEFAULTS = {
 local entries, order, handles = {}, {}, {}
 local grid, gridDirty = nil, true
 
+-- The play area: on a very wide screen the player can keep Daylight UI inside
+-- a narrower part of it (General > Size), full height and centered. It's about
+-- the monitor, so it's saved account-wide like the UI scale. UIParent itself
+-- never changes: pieces still hang off UIParent, their default offsets moved in
+-- by the area's inset, and saved spots (offsets from the middle) mean the same
+-- in either.
+
+Movers.PLAY_AREAS = { full = "Full screen", ["21:9"] = "21:9", ["16:9"] = "16:9" }
+Movers.PLAY_ORDER = { "full", "21:9", "16:9" }
+Movers.PLAY_SHAPES = { ["21:9"] = 21 / 9, ["16:9"] = 16 / 9 }
+-- A shape is offered only when it's this much narrower than the screen (a
+-- 3440x1440 screen is 2.39 wide, sold as 21:9, so 21:9 isn't offered there).
+Movers.PLAY_NEAR = 0.04
+
+function Movers.PlayAreaShape()
+    local v = DUI.DB.Root().playArea
+    return Movers.PLAY_SHAPES[v] and v or "full"
+end
+
+-- The play area's width in UIParent units: the screen's, or less when a
+-- narrower shape is picked.
+function Movers.Width()
+    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+    local shape = Movers.PLAY_SHAPES[Movers.PlayAreaShape()]
+    if not (shape and type(w) == "number" and type(h) == "number") then return w end
+    return math.min(w, h * shape)
+end
+
+-- How far in from the screen's side edges the play area's are (0 at full width).
+function Movers.Inset()
+    return math.max(0, (UIParent:GetWidth() - Movers.Width()) / 2)
+end
+
+-- An x offset from UIParent's point relPoint, moved in so it counts from the
+-- play area's point instead (the left side right, the right side left).
+function Movers.AreaX(relPoint, x)
+    local s = Movers.ANCHOR_SIGN[relPoint]
+    return (x or 0) - (s and s[1] or 0) * Movers.Inset()
+end
+
+-- The menu's choices: Full screen, then each shape narrower than this screen.
+-- The one picked stays listed even when the screen changed under it.
+function Movers.PlayAreaChoices()
+    local values, keys = {}, {}
+    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+    local aspect = (type(w) == "number" and type(h) == "number" and h > 0) and w / h or 0
+    local picked = Movers.PlayAreaShape()
+    for _, k in ipairs(Movers.PLAY_ORDER) do
+        local s = Movers.PLAY_SHAPES[k]
+        if not s or k == picked or s < aspect * (1 - Movers.PLAY_NEAR) then
+            values[k] = Movers.PLAY_AREAS[k]
+            keys[#keys + 1] = k
+        end
+    end
+    return values, keys
+end
+
 local function ratio(frame)
     return frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
 end
@@ -39,6 +96,14 @@ end
 -- opts.corner: the point it stays pinned by until the player picks one
 -- (default CENTER). opts.onCorner(key): for a proxy that places itself,
 -- called when one is picked.
+-- opts.size(): the handle's width and height, for a proxy whose frame's own
+-- size isn't what the player sees (a game container that grows per popup).
+-- opts.onDrag(x, y): a proxy whose frame isn't moved by the handle, told the
+-- handle's spot each frame it moves (dragged, snapped, reset), so something
+-- shown there can come along.
+-- opts.detach(key): while suspended (attached to another frame) its handle
+-- still shows where the frame is, and grabbing it calls this first. It must
+-- free the frame (Movers.Suspend(key, false)) so the drag moves it from there.
 -- opts.bottom: starts at the screen's bottom edge with its default function
 -- taking its height from Movers.Above, and glides when that room changes.
 -- default: { point, rel, relPoint, x, y } for a frame never moved, or a
@@ -52,7 +117,9 @@ function Movers.Register(frame, key, label, default, opts)
                      minW = opts and opts.minW, minH = opts and opts.minH,
                      active = opts and opts.active, scale = opts and opts.scale,
                      corner = opts and opts.corner, onCorner = opts and opts.onCorner,
-                     bottom = opts and opts.bottom }
+                     bottom = opts and opts.bottom,
+                     size = opts and opts.size, onDrag = opts and opts.onDrag,
+                     detach = opts and opts.detach }
     order[#order + 1] = key
     if proxy then
         if type(opts.scale) == "function" then Movers.Apply(key) end
@@ -112,16 +179,20 @@ function Movers.SetBottomRoom(px)
 end
 
 -- A suspended mover keeps its saved position but stops placing its frame and
--- shows no handle. Used while a frame is attached to another one.
+-- shows no handle, unless it can be pulled free (opts.detach). Used while a
+-- frame is attached to another one.
 function Movers.Suspend(key, suspended)
     local e = entries[key]
     if not e then return end
     e.suspended = suspended and true or false
-    if e.suspended and handles[key] then handles[key]:Hide() end
-    if not e.suspended then
-        Movers.Apply(key)
-        Movers.Recheck(key)
-    end
+    if e.suspended and handles[key] and not e.detach then handles[key]:Hide() end
+    if not e.suspended then Movers.Apply(key) end
+    if not e.suspended or e.detach then Movers.Recheck(key) end
+end
+
+-- Moving an attached piece by hand frees it first, so it moves from where it is.
+local function loosen(e)
+    if e.suspended and e.detach then e.detach(e.key) end
 end
 
 -- A saved position is { x, y }, two finite numbers. Anything else (a damaged
@@ -212,6 +283,58 @@ function Movers.PointOf(at, x, y, w, h)
     return x + s[1] * w / 2, y + s[2] * h / 2
 end
 
+-- Where a piece that was never moved starts, worked out from its default:
+-- the point that holds it (at, ax, ay), its center (x, y), and which screen
+-- side the default hangs from (-1 left, 1 right, 0 neither). nil for a piece
+-- the game places, one attached to another frame, or one whose default hangs
+-- off another frame (it follows that frame anyway). sw, sh: the screen to
+-- work it out on (the play area's width and UIParent's height when not
+-- given), for a profile made on another screen.
+function Movers.DefaultSpot(key, sw, sh)
+    local e = entries[key]
+    if not e or e.proxy or e.suspended then return nil end
+    local fixed = Movers.DEFAULTS[key]
+    if fixed then return "CENTER", fixed[1], fixed[2], fixed[1], fixed[2], 0 end
+    local d = e.default
+    if type(d) == "function" then d = d() end
+    if type(d) ~= "table" then return nil end
+    local rel = d[2]
+    if type(rel) == "string" then rel = _G[rel] end
+    if rel ~= nil and rel ~= UIParent then return nil end
+    local at, on = Movers.ANCHOR_SIGN[d[1]] and d[1], Movers.ANCHOR_SIGN[d[3] or d[1]]
+    if not at or not on then return nil end
+    local r = ratio(e.frame)
+    local ax = on[1] * (sw or Movers.Width()) / 2 + (d[4] or 0)
+    local ay = on[2] * (sh or UIParent:GetHeight()) / 2 + (d[5] or 0)
+    local s = Movers.ANCHOR_SIGN[at]
+    local x = ax - s[1] * (e.frame:GetWidth() or 0) * r / 2
+    local y = ay - s[2] * (e.frame:GetHeight() or 0) * r / 2
+    return at, ax, ay, x, y, on[1]
+end
+
+-- A piece's size as drawn now, in UIParent units (a proxy's as its handle
+-- shows it), or nil for a key nothing registered.
+function Movers.SizeOf(key)
+    local e = entries[key]
+    if not e then return nil end
+    local w, h
+    if e.size then w, h = e.size() end
+    if not (w and h) then
+        local r = ratio(e.frame)
+        local s = Movers.Scalable(key) and Movers.Scale(key) or 1
+        w = math.max((e.frame:GetWidth() or 0) * r, (e.minW or 0) * s)
+        h = math.max((e.frame:GetHeight() or 0) * r, (e.minH or 0) * s)
+    end
+    return w, h
+end
+
+-- Every piece's key, in the order they were registered.
+function Movers.Keys()
+    local out = {}
+    for i, key in ipairs(order) do out[i] = key end
+    return out
+end
+
 function Movers.Apply(key)
     local e = entries[key]
     if e.proxy then
@@ -239,8 +362,11 @@ function Movers.Apply(key)
             if type(d) == "function" then d = d() end
             local rel = d[2]
             if type(rel) == "string" then rel = _G[rel] end
+            -- A default hung off the screen counts from the play area's edges.
+            local x = d[4] or 0
+            if rel == nil or rel == UIParent then x = Movers.AreaX(d[3], x) end
             -- The default's offsets are in UIParent units too, regardless of size.
-            f:SetPoint(d[1], rel or UIParent, d[3], (d[4] or 0) / r, (d[5] or 0) / r)
+            f:SetPoint(d[1], rel or UIParent, d[3], x / r, (d[5] or 0) / r)
         end
         DUI.Fire("MoverApplied", key)
     end, "mover:" .. key)
@@ -304,6 +430,7 @@ local function place(f, x, y)
 end
 
 local function follow(e, x, y)
+    if e.onDrag then DUI.SafeCall(e.onDrag, x, y) end
     if not e.follow or InCombatLockdown() then return end
     -- The game hangs some bars off others (bar 1 off bar 2), so pin the other
     -- following frames where they are to keep them from coming along.
@@ -338,6 +465,17 @@ local function pieceGroups()
 end
 
 function Movers.GroupOf(key) return pieceGroups()[key] end
+
+-- Locked pieces (general.frameLocks[key] = true) stay put in unlock mode: their
+-- handle can't be dragged, nudged or reset, and it sits under the other handles,
+-- so one hidden beneath it can be reached. Moving its group still carries it.
+local function pieceLocks()
+    local g = DUI.DB.General()
+    if type(g.frameLocks) ~= "table" then g.frameLocks = {} end
+    return g.frameLocks
+end
+
+function Movers.Locked(key) return pieceLocks()[key] == true end
 
 -- The pieces in a group, in registration order.
 function Movers.Members(group)
@@ -462,6 +600,18 @@ function Movers.OnGrid(v)
     return math.floor(v / Movers.GRID + 0.5) * Movers.GRID
 end
 
+-- A spot the player moves a piece to stays inside a narrower play area: its
+-- center x is held so the whole piece is in (a piece wider than the area sits
+-- in its middle). At full width nothing is held, as before.
+local function holdIn(e, x)
+    local half = Movers.Width() / 2
+    if UIParent:GetWidth() / 2 - half < 0.5 then return x end
+    local w = Movers.SizeOf(e.key) or 0
+    local room = half - w / 2
+    if room <= 0 then return 0 end
+    return math.max(-room, math.min(room, x))
+end
+
 -- exact keeps the position as is, off the grid (a nudge or typed position).
 function Movers.Save(key, exact)
     local e = entries[key]
@@ -470,6 +620,15 @@ function Movers.Save(key, exact)
     if DUI.DB.General().gridSnap and not exact then
         x, y = Movers.OnGrid(x), Movers.OnGrid(y)
     end
+    store(e, holdIn(e, x), y)
+end
+
+-- Puts a piece at (x, y), a CENTER offset, the way a move by hand saves it,
+-- without holding it in the play area (the play area's own Bring in does that
+-- sum itself). A locked piece stays.
+function Movers.MoveTo(key, x, y)
+    local e = entries[key]
+    if not e or Movers.Locked(key) then return end
     store(e, x, y)
 end
 
@@ -477,7 +636,8 @@ end
 -- own scale), then saves through Movers.Save, the same path dragging uses.
 function Movers.Nudge(key, dx, dy)
     local e = entries[key]
-    if not e then return end
+    if not e or Movers.Locked(key) then return end
+    loosen(e)
     local f = moverFrame(e)
     local cx, cy = f:GetCenter()
     if not cx then return end
@@ -492,10 +652,12 @@ end
 -- Movers.Save.
 function Movers.SetExact(key, x, y)
     local e = entries[key]
-    if not e then return end
+    if not e or Movers.Locked(key) then return end
+    loosen(e)
     local f = moverFrame(e)
     mark(e)
     local r = ratio(f)
+    x = holdIn(e, x)
     f:ClearAllPoints()
     f:SetPoint("CENTER", UIParent, "CENTER", x / r, y / r)
     Movers.Save(key, true)
@@ -587,8 +749,8 @@ local function rectOf(f)
     return { l = cx - w, r = cx + w, b = cy - h, t = cy + h }
 end
 
--- Every other frame with a handle up, plus the screen's center lines and its
--- edges (so a frame can go right into a corner).
+-- Every other frame with a handle up, plus the screen's center lines and the
+-- play area's edges (so a frame can go right into a corner).
 local function otherRects(key, crew)
     local out, skip = {}, {}
     for _, c in ipairs(crew or {}) do skip[c[1].key] = true end
@@ -600,8 +762,9 @@ local function otherRects(key, crew)
         end
     end
     local cx, cy = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+    local half = Movers.Width() / 2
     out[#out + 1] = { l = cx, r = cx, b = cy, t = cy }
-    out[#out + 1] = { l = 0, r = cx * 2, b = 0, t = cy * 2 }
+    out[#out + 1] = { l = cx - half, r = cx + half, b = 0, t = cy * 2 }
     return out
 end
 
@@ -692,7 +855,7 @@ local function glide(e, h, mover, dx, dy)
     end, function()
         if h.glide ~= token then return end
         h.glide = nil
-        store(e, x0 + dx, y0 + dy)
+        store(e, holdIn(e, x0 + dx), y0 + dy)
         if DUI.Sound then DUI.Sound.Play("snap") end
     end)
 end
@@ -759,7 +922,12 @@ function Movers.PlaceHandle(e, h, live)
     local r = ratio(e.frame)
     -- The minimum sizes stand in for a frame that isn't up yet, drawn at the piece's size too.
     local s = Movers.Scalable(e.key) and Movers.Scale(e.key) or 1
-    h:SetSize(math.max(e.frame:GetWidth() * r, (e.minW or 0) * s), math.max(e.frame:GetHeight() * r, (e.minH or 0) * s))
+    local w, hh
+    if e.size then w, hh = e.size() end
+    if not (w and hh) then
+        w, hh = math.max(e.frame:GetWidth() * r, (e.minW or 0) * s), math.max(e.frame:GetHeight() * r, (e.minH or 0) * s)
+    end
+    h:SetSize(w, hh)
     local saved = savedAt(e.key)
     local x, y
     if live and e.follow and e.frame:IsVisible() then
@@ -813,6 +981,11 @@ local function makeHandle(e)
     -- Its group's number, in the corner.
     h.groupTag = DUI.Style.Text(h, DUI.Style.SIZE.tiny, "RIGHT")
     h.groupTag:SetPoint("TOPRIGHT", h, "TOPRIGHT", -3, -2)
+    h.lock = h:CreateTexture(nil, "OVERLAY")
+    h.lock:SetTexture(DUI.MEDIA .. "ui-lock.png")
+    h.lock:SetSize(Movers.LOCK_ICON, Movers.LOCK_ICON)
+    h.lock:SetPoint("TOPLEFT", h, "TOPLEFT", 3, -3)
+    h.lock:Hide()
     local mover = e.proxy and h or e.frame
     -- A plain click opens the editor and a drag moves the frame and saves. The
     -- game never starts a drag for a click that doesn't move, so a click is told
@@ -820,6 +993,8 @@ local function makeHandle(e)
     h:SetScript("OnMouseDown", function() h.dragging = false end)
     h:SetScript("OnDragStart", function()
         h.dragging = true
+        if Movers.Locked(e.key) then return end
+        loosen(e)
         h.moving = true
         h.glide = nil
         mark(e)
@@ -828,9 +1003,9 @@ local function makeHandle(e)
         h.others = DUI.DB.General().magnet ~= false and otherRects(e.key, e.crew) or nil
         -- A following proxy's real frame tracks the handle as it moves, the rest of a
         -- group follows the piece, and the magnet's guides show the snap it would take.
-        if e.follow or h.others or e.crew then
+        if e.follow or e.onDrag or h.others or e.crew then
             h:SetScript("OnUpdate", function()
-                if e.follow then
+                if e.follow or e.onDrag then
                     local x, y = liveOffset(h)
                     if x then follow(e, x, y) end
                 end
@@ -846,6 +1021,7 @@ local function makeHandle(e)
         end
     end)
     h:SetScript("OnDragStop", function()
+        if Movers.Locked(e.key) then return end
         h.moving = nil
         h:SetScript("OnUpdate", nil)
         mover:StopMovingOrSizing()
@@ -872,10 +1048,13 @@ local function makeHandle(e)
     end
     h:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" then
-            Movers.Reset(e.key)
+            if not Movers.Locked(e.key) then Movers.Reset(e.key) end
         elseif button == "LeftButton" and not h.dragging then
             local Ctrl = type(IsControlKeyDown) == "function" and IsControlKeyDown() == true
-            if Ctrl and editor and editor.key and editor.key ~= e.key and DUI.Motion.Shown(editor) then
+            local Alt = type(IsAltKeyDown) == "function" and IsAltKeyDown() == true
+            if Alt then
+                Movers.CycleUnder(e.key)
+            elseif Ctrl and editor and editor.key and editor.key ~= e.key and DUI.Motion.Shown(editor) then
                 Movers.ToggleInGroup(editor.key, e.key)
                 Movers.RefreshEditor()
                 if DUI.Sound then DUI.Sound.Play("snap") end
@@ -904,7 +1083,9 @@ local function layoutGrid()
     local cx, cy, step = w / 2, h / 2, Movers.GRID
     local line = DUI.Pixel.Unit(grid)
     local n = 0
-    for x = cx % step, w, step do
+    -- Lines only across the play area: the shade covers the rest.
+    local half = Movers.Width() / 2
+    for x = cx - math.floor(half / step) * step, cx + half, step do
         n = n + 1
         local t = nextLine(n)
         t:ClearAllPoints()
@@ -917,8 +1098,8 @@ local function layoutGrid()
         local t = nextLine(n)
         t:ClearAllPoints()
         t:SetColorTexture(1, 1, 1, math.abs(y - cy) < 0.5 and 0.35 or 0.08)
-        t:SetPoint("BOTTOMLEFT", grid, "BOTTOMLEFT", 0, y)
-        t:SetSize(w, line)
+        t:SetPoint("BOTTOMLEFT", grid, "BOTTOMLEFT", cx - half, y)
+        t:SetSize(half * 2, line)
     end
     for i = n + 1, #grid.lines do grid.lines[i]:Hide() end
     gridDirty = false
@@ -964,7 +1145,7 @@ function Movers.Grid() return grid end
 -- listed.
 Movers.OPTIONS = {
     chat = { "Chat.chat" }, tooltip = { "Tooltip.tooltip" },
-    infopanel = { "InfoPanel.panel" }, ["infopanel.xp"] = { "InfoPanel.panel" },
+    infopanel = { "InfoPanel.panel" }, ["infopanel.xp"] = { "InfoPanel.xp" },
     ["infopanel.meter"] = { "InfoPanel.meter" }, ["infopanel.meter.*"] = { "InfoPanel.meter" },
     ["infopanel.threat"] = { "InfoPanel.meter" }, ["infopanel.tracker"] = { "InfoPanel.tracker" },
     ["quests.tracker"] = { "Quests.tracker" }, ["quests.arrow"] = { "Quests.navigation" },
@@ -991,23 +1172,128 @@ function Movers.OptionsOf(key)
         elseif bar then o = { "ActionBars.barlayout", "bars." .. bar .. ".visible" } end
     end
     local Options = DUI.Options
-    if o and Options and Options.GetPage(o[1]) then return o[1], o[2] end
+    if o and Options and Options.GetPage(o[1]) then return o[1], o[2], o[3] end
 end
 
 -- Done placing it: unlock mode ends and the options window opens at the
 -- piece's settings.
 function Movers.OpenOptions(key)
-    local page, jump = Movers.OptionsOf(key)
+    local page, jump, also = Movers.OptionsOf(key)
     if not page then return end
     Movers.Lock()
     DUI.OptionsPanel.Show(page)
-    if jump then DUI.OptionsPanel.JumpTo({ jump }) end
+    -- also: the same row by "<scope>:<key>" (a plugin's row on another module's
+    -- page), tried first: there a bare key could be that module's own setting.
+    if also then DUI.OptionsPanel.JumpTo({ also, jump })
+    elseif jump then DUI.OptionsPanel.JumpTo({ jump }) end
 end
 
 Movers.EDITOR_BUTTON = 56 -- width of each nudge button and X/Y box
 Movers.EDITOR_ROW = 24 -- and their height
 Movers.EDITOR_GAP = 4 -- gap between them
 Movers.EDITOR_HINT = 16 -- room for the line under the title
+Movers.LOCK_ICON = 10 -- the lock mark in a locked handle's corner
+Movers.LOCK_TINT = 0.1 -- a locked handle's accent wash (an open one's is 0.25)
+
+-- A handle's look for its lock: the mark eases in or out, the wash dims, and it
+-- goes under the other handles (back on top when unlocked).
+function Movers.PaintLock(key, instant)
+    local h = handles[key]
+    if not h then return end
+    local on = Movers.Locked(key)
+    DUI.Style.PaintAccent(h.tint, on and Movers.LOCK_TINT or 0.25)
+    DUI.Widgets.EaseShown(h.lock, on, instant)
+    if on then h:Lower() else h:Raise() end
+end
+
+-- Draw order for a handle's piece (Bring forward / Send back in its editor).
+-- hook.can(others, up) and hook.step(others, up) get the overlapping frames.
+-- can says whether a step would go: true, or false and why ("top", "bottom",
+-- "range" or "layer"). step takes it and returns the same.
+function Movers.SetLayerHook(key, hook)
+    local e = entries[key]
+    if e then e.layer = hook end
+end
+
+local function layerOthers(key)
+    local others = {}
+    for _, k in ipairs(Movers.Overlapping(key)) do
+        local o = entries[k]
+        if o and o.frame and not o.proxy then others[#others + 1] = o.frame end
+    end
+    return others
+end
+
+-- Whether a handle's piece can step forward (up) or back, and if not, why in words.
+function Movers.CanStepLayer(key, up)
+    local e = entries[key]
+    if not (e and e.layer) then return false end
+    local ok, why = e.layer.can(layerOthers(key), up)
+    if ok then return true end
+    local say = { top = L["Already over everything it overlaps"], bottom = L["Already under everything it overlaps"],
+                  range = L["It can't go any further on this layer"], layer = L["That frame is on another layer. Pick this one's layer in its options."] }
+    return false, say[why] or L["Nothing overlaps it"]
+end
+
+-- Moves a handle's piece one step forward (up) or back past what it overlaps.
+function Movers.StepLayer(key, up)
+    local e = entries[key]
+    if not (e and e.layer) or InCombatLockdown() then return false end
+    local ok = e.layer.step(layerOthers(key), up)
+    if ok and DUI.Sound then DUI.Sound.Play("toggle") end
+    return ok
+end
+
+function Movers.SetLocked(key, on)
+    pieceLocks()[key] = on and true or nil
+    Movers.PaintLock(key)
+    if DUI.Sound then DUI.Sound.Play("toggle") end
+end
+
+-- Shown handles whose box overlaps this one's, in screen order.
+function Movers.Overlapping(key)
+    local h, out = handles[key], {}
+    if not (h and h:IsShown()) then return out end
+    local l, r, t, b = h:GetLeft(), h:GetRight(), h:GetTop(), h:GetBottom()
+    if not (l and r and t and b) then return out end
+    for _, k in ipairs(order) do
+        local o = handles[k]
+        if k ~= key and o and o:IsShown() then
+            local ol, or_, ot, ob = o:GetLeft(), o:GetRight(), o:GetTop(), o:GetBottom()
+            if ol and or_ and ot and ob and ol < r and or_ > l and ob < t and ot > b then out[#out + 1] = k end
+        end
+    end
+    return out
+end
+-- Alt-click on stacked handles: the clicked one goes to the back and the next
+-- one under the mouse comes up with its editor open, so every handle in a pile
+-- can be reached by Alt-clicking again. Only Raise is used: each handle under
+-- the mouse is raised in the new order, bottom first.
+function Movers.CycleUnder(key)
+    local h = handles[key]
+    if not (h and h:IsShown()) then return nil end
+    local pile, rank = {}, {}
+    for i, k in ipairs(order) do
+        local o = handles[k]
+        rank[k] = i
+        if o and o:IsShown() and (k == key or o:IsMouseOver()) then pile[#pile + 1] = k end
+    end
+    if #pile < 2 then return nil end
+    -- Top first. The clicked handle took the click, so it's on top of a tie.
+    table.sort(pile, function(a, b)
+        local la, lb = handles[a]:GetFrameLevel() or 0, handles[b]:GetFrameLevel() or 0
+        if la ~= lb then return la > lb end
+        if a == key or b == key then return a == key end
+        return rank[a] > rank[b]
+    end)
+    handles[key]:Raise()
+    for i = #pile, 2, -1 do handles[pile[i]]:Raise() end
+    local nextKey = pile[2]
+    Movers.OpenEditor(nextKey)
+    if DUI.Sound then DUI.Sound.Play("toggle") end
+    return nextKey
+end
+
 Movers.ARROWS = { UP = { 0, 1 }, DOWN = { 0, -1 }, LEFT = { -1, 0 }, RIGHT = { 1, 0 } }
 
 local function nudgeButton(parent, dx, dy, text)
@@ -1132,6 +1418,80 @@ local function buildEditor()
         GameTooltip:Show()
     end)
     editor.group:HookScript("OnLeave", W.HideTooltip)
+    -- Lock in place: a label and a switch on one row.
+    editor.lock = CreateFrame("Frame", nil, editor)
+    editor.lock:SetHeight(R)
+    editor.lock.label = DUI.Style.Text(editor.lock, DUI.Style.SIZE.body, "LEFT")
+    editor.lock.label:SetPoint("LEFT", editor.lock, "LEFT", 2, 0)
+    editor.lock.label:SetText(L["Lock in place"])
+    DUI.Style.InkText(editor.lock.label, "TEXT")
+    editor.lock.switch = W.Switch(editor.lock)
+    editor.lock.switch:SetPoint("RIGHT", editor.lock, "RIGHT", 0, 0)
+    editor.lock.switch:SetScript("OnClick", function()
+        if not editor.key then return end
+        Movers.SetLocked(editor.key, not Movers.Locked(editor.key))
+        Movers.RefreshEditor()
+    end)
+    editor.lock.switch:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        DUI.Tips.Clear()
+        DUI.Tips.Title(L["Lock in place"])
+        DUI.Tips.Text(L["It can't be dragged, nudged or reset by accident, and its handle goes under the others."])
+        DUI.Tips.Flush(GameTooltip)
+        GameTooltip:Show()
+    end)
+    editor.lock.switch:HookScript("OnLeave", W.HideTooltip)
+    -- Draw order: Bring forward and Send back, a row each.
+    editor.forward = W.Button(editor, L["Bring forward"], R)
+    editor.back = W.Button(editor, L["Send back"], R)
+    editor.layerReset = W.Button(editor, L["Reset layer"], R)
+    editor.layerReset:SetScript("OnClick", function()
+        local e = editor.key and entries[editor.key]
+        if e and e.layer and e.layer.reset and not InCombatLockdown() then
+            e.layer.reset()
+            if DUI.Sound then DUI.Sound.Play("toggle") end
+        end
+    end)
+    -- Grayed out when the step can't go, with the reason in its tooltip.
+    local steps = { { editor.forward, true, L["Bring forward"], L["Draws it over the next frame it overlaps."] },
+                    { editor.back, false, L["Send back"], L["Draws it under the next frame it overlaps."] } }
+    for _, s in ipairs(steps) do
+        local b, up, title, desc = s[1], s[2], s[3], s[4]
+        b:SetScript("OnClick", function()
+            if editor.key then Movers.StepLayer(editor.key, up) end
+        end)
+        -- Its tooltip shows while it's grayed out too.
+        b:SetMotionScriptsWhileDisabled(true)
+        b:HookScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            DUI.Tips.Clear()
+            DUI.Tips.Title(title)
+            DUI.Tips.Text(b.why or desc)
+            DUI.Tips.Flush(GameTooltip)
+            GameTooltip:Show()
+        end)
+        b:HookScript("OnLeave", W.HideTooltip)
+    end
+    -- Handles hidden under this one: pick one to bring it up and edit it.
+    editor.under = W.MenuButton(editor, "", R)
+    editor.under:SetScript("OnClick", function(self)
+        if not editor.key then return end
+        local keys, values = Movers.Overlapping(editor.key), {}
+        for _, k in ipairs(keys) do values[k] = L[entries[k].label] end
+        W.OpenMenu(self, keys, values, nil, function(k)
+            if handles[k] then handles[k]:Raise() end
+            Movers.OpenEditor(k)
+        end, editor:GetWidth() - 32)
+    end)
+    editor.under:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        DUI.Tips.Clear()
+        DUI.Tips.Title(L["Frames under this"])
+        DUI.Tips.Hint(string.format(L["Alt-click: %s"], L["a frame sends it to the back, so the one under it comes up"]))
+        DUI.Tips.Flush(GameTooltip)
+        GameTooltip:Show()
+    end)
+    editor.under:HookScript("OnLeave", W.HideTooltip)
     -- Arrow keys nudge it while this is open (Shift moves a grid step). Every
     -- other key passes through to the game, and a box being typed in keeps them.
     editor:EnableKeyboard(true)
@@ -1167,6 +1527,16 @@ function Movers.RefreshEditor()
     editor.corner.SetLabel(string.format(L["Anchor: %s"], Movers.AnchorLabels()[Movers.Corner(editor.key)]))
     local g = Movers.GroupOf(editor.key)
     editor.group.SetLabel(g and string.format(L["Group %d (%d)"], g, #Movers.Members(g)) or L["No group"])
+    local locked = Movers.Locked(editor.key)
+    editor.lock.switch.SetOn(locked)
+    for _, b in ipairs({ editor.up, editor.down, editor.left, editor.right }) do b.SetOff(locked) end
+    if entries[editor.key] and entries[editor.key].layer then
+        for _, s in ipairs({ { editor.forward, true }, { editor.back, false } }) do
+            local ok, why = Movers.CanStepLayer(editor.key, s[2])
+            s[1].why = why
+            s[1].SetOff(not ok)
+        end
+    end
     local x, y = Movers.Position(editor.key)
     if not x then return end
     editor.x:SetText(Movers.ShowOffset(x))
@@ -1185,9 +1555,18 @@ function Movers.OpenEditor(key)
     local hasOptions, corner = Movers.OptionsOf(key) ~= nil, Movers.Cornerable(key)
     editor.options:SetShown(hasOptions)
     editor.corner:SetShown(corner)
-    -- From the bottom up: Done, Options, Anchor, Group, however many there are.
+    local layered = e.layer ~= nil
+    editor.forward:SetShown(layered)
+    editor.back:SetShown(layered)
+    editor.layerReset:SetShown(layered)
+    local below = #Movers.Overlapping(key)
+    editor.under:SetShown(below > 0)
+    if below > 0 then editor.under.SetLabel(string.format(L["Frames under this (%d)"], below)) end
+    -- From the bottom up: Done, Options, Anchor, Group, Lock, Under, however many there are.
     local G, under, rows = Movers.EDITOR_GAP, hasOptions and editor.options or editor.close, 0
-    for _, b in ipairs({ corner and editor.corner or false, editor.group }) do
+    for _, b in ipairs({ corner and editor.corner or false, editor.group, editor.lock, layered and editor.layerReset or false, layered and editor.back or false,
+                         layered and editor.forward or false,
+                         below > 0 and editor.under or false }) do
         if b then
             b:ClearAllPoints()
             b:SetPoint("BOTTOMLEFT", under, "TOPLEFT", 0, G)
@@ -1325,6 +1704,62 @@ function Movers.DragBar(handle)
     handle:HookScript("OnHide", stop)
 end
 
+-- Buttons a module adds to the bar, between Areas and Hide: the cooldown
+-- layout editor has no handle of its own, so this is where a player moving
+-- frames finds it. Each shows only while its shown() says so, and a click
+-- locks first, since the editor and unlock mode both own the screen.
+local barExtras = {}
+function Movers.AddBarButton(label, onClick, shown, tip)
+    barExtras[#barExtras + 1] = { label = label, onClick = onClick, shown = shown, tip = tip }
+end
+
+function Movers.BarButtons()
+    local list = {}
+    for _, e in ipairs(barExtras) do list[#list + 1] = e.button end
+    return list
+end
+
+local function extraButton(bar, e)
+    local W = DUI.Widgets
+    local b = W.Button(bar, e.label, 30)
+    b.FitWidth(90)
+    b:SetFrameLevel(bar:GetFrameLevel() + 2)
+    b:SetScript("OnClick", function()
+        Movers.Lock()
+        DUI.SafeCall(e.onClick)
+    end)
+    if e.tip then
+        b:HookScript("OnEnter", function(self) W.Tooltip(self, e.label, e.tip) end)
+        b:HookScript("OnLeave", W.HideTooltip)
+    end
+    return b
+end
+
+-- Lines the bar's buttons up left to right, the added ones only while wanted,
+-- and sizes the pill round them.
+local function layBar()
+    local bar = lockButton.bar
+    local prev = lockButton.areas
+    local width = PILL_PAD + lockButton:GetWidth() + 8 + lockButton.snap:GetWidth()
+        + 8 + lockButton.magnet:GetWidth() + 8 + lockButton.areas:GetWidth()
+    for _, e in ipairs(barExtras) do
+        local want = not Movers.barHidden and e.shown() and true or false
+        if want and not e.button then e.button = extraButton(bar, e) end
+        if e.button then
+            e.button:SetShown(want)
+            if want then
+                e.button:ClearAllPoints()
+                e.button:SetPoint("LEFT", prev, "RIGHT", 8, 0)
+                prev = e.button
+                width = width + 8 + e.button:GetWidth()
+            end
+        end
+    end
+    lockButton.fold:ClearAllPoints()
+    lockButton.fold:SetPoint("LEFT", prev, "RIGHT", 8, 0)
+    bar:SetWidth(width + 8 + lockButton.fold:GetWidth() + PILL_PAD)
+end
+
 local function showLockButton(show)
     if show and not lockButton then
         local bar = pill()
@@ -1364,11 +1799,8 @@ local function showLockButton(show)
         local fold = DUI.Widgets.Button(bar, L["Hide"], 30)
         fold.FitWidth(80)
         fold:SetFrameLevel(bar:GetFrameLevel() + 2)
-        fold:SetPoint("LEFT", areas, "RIGHT", 8, 0)
         fold:SetScript("OnClick", function() Movers.SetBarHidden(true) end)
         lockButton.fold = fold
-        bar:SetWidth(PILL_PAD + lockButton:GetWidth() + 8 + snap:GetWidth()
-            + 8 + mag:GetWidth() + 8 + areas:GetWidth() + 8 + fold:GetWidth() + PILL_PAD)
 
         -- The tab that brings it back, small and at the very top.
         local tab = pill()
@@ -1411,6 +1843,7 @@ local function showLockButton(show)
             -- Locking puts everything away at once.
             for _, p in ipairs(parts) do p:Hide(); p:SetAlpha(1) end
             for _, c in ipairs(children) do c:Hide() end
+            for _, e in ipairs(barExtras) do if e.button then e.button:Hide() end end
             DUI.Motion.Tween(slideKey, 0, 0, 0)
             lockButton.bar.slideY, lockButton.folded = nil, nil
             placeBar(lockButton.bar)
@@ -1421,6 +1854,7 @@ local function showLockButton(show)
         local bar = not Movers.barHidden
         local setup = bar and DUI.DB.Unsaved() and true or false
         for _, child in ipairs(children) do child:SetShown(child ~= lockButton.setup or setup) end
+        layBar()
         local M = DUI.Motion
         -- Slides only when it folds or opens, not when unlock mode starts.
         local folded = not bar
@@ -1479,15 +1913,26 @@ Movers.AREAS = {
     { id = "bags",       label = "Bags",          match = "^bags%." },
     { id = "tooltip",    label = "Tooltip",       match = "^tooltip" },
     { id = "combattext", label = "Combat Text",   match = "^combattext%." },
+    { id = "procs",      label = "Proc alerts",   match = "^procs%." },
     { id = "game",       label = "Game Frames",   match = "^game%." },
+    -- The QoL banners and timers all sit near the top middle, on top of one
+    -- another, so each gets its own box under its own name. They used to be
+    -- under Other, so a piece never ticked by itself follows Other's box.
+    { id = "qol",        match = "^qol%.", each = true, from = "other" },
     { id = "other",      label = "Other",         match = "" },
 }
 
-function Movers.AreaOf(key)
+local function areaFor(key)
     for _, a in ipairs(Movers.AREAS) do
-        if string.find(key, a.match) then return a.id end
+        if string.find(key, a.match) then return a end
     end
-    return "other"
+end
+
+-- An area with `each` gives every handle its own box, named by its key.
+function Movers.AreaOf(key)
+    local a = areaFor(key)
+    if not a then return "other" end
+    return a.each and key or a.id
 end
 
 -- Account-wide, like the test box's choices.
@@ -1497,12 +1942,20 @@ local function hiddenAreas()
     return root.unlockHidden
 end
 
-function Movers.AreaShown(id) return hiddenAreas()[id] ~= true end
+function Movers.AreaShown(id)
+    local hidden = hiddenAreas()
+    local v = hidden[id]
+    if v == nil then
+        local a = entries[id] and areaFor(id)
+        if a and a.each and a.from then v = hidden[a.from] end
+    end
+    return v ~= true
+end
 
 -- A frame in use whose handle would show while unlocked, whatever the box says.
 function Movers.InUse(key)
     local e = entries[key]
-    return e ~= nil and not e.suspended and not (e.active and not e.active())
+    return e ~= nil and not (e.suspended and not e.detach) and not (e.active and not e.active())
 end
 
 -- The areas with at least one handle in use, in AREAS order.
@@ -1512,7 +1965,14 @@ function Movers.Areas()
         if Movers.InUse(key) then used[Movers.AreaOf(key)] = true end
     end
     for _, a in ipairs(Movers.AREAS) do
-        if a.label and used[a.id] and not seen[a.id] then
+        if a.each then
+            local own = {}
+            for _, key in ipairs(order) do
+                if used[key] and areaFor(key) == a then own[#own + 1] = { key = key, label = entries[key].label } end
+            end
+            table.sort(own, function(x, y) return L[x.label] < L[y.label] end)
+            for _, row in ipairs(own) do out[#out + 1] = row end
+        elseif a.label and used[a.id] and not seen[a.id] then
             seen[a.id] = true
             out[#out + 1] = { key = a.id, label = a.label }
         end
@@ -1533,7 +1993,7 @@ function Movers.Recheck(key)
     end
     handles[key] = handles[key] or makeHandle(e)
     Movers.PlaceHandle(e, handles[key], true)
-    DUI.Style.PaintAccent(handles[key].tint, 0.25)
+    Movers.PaintLock(key, true)
     handles[key]:Show()
     Movers.PaintGroups()
 end
@@ -1542,7 +2002,11 @@ end
 function Movers.SetAreaShown(id, on)
     on = on and true or false
     if Movers.AreaShown(id) == on then return end
-    hiddenAreas()[id] = (not on) or nil
+    -- A box that follows another keeps an explicit "shown", or it would fall
+    -- back to the other box again.
+    local a = entries[id] and areaFor(id)
+    if a and a.each and a.from then hiddenAreas()[id] = not on
+    else hiddenAreas()[id] = (not on) or nil end
     if Movers.unlocked then
         local list = {}
         for _, key in ipairs(order) do
@@ -1568,6 +2032,46 @@ function Movers.SetAreaShown(id, on)
     DUI.Fire("UnlockAreaChanged", id, on)
 end
 
+-- While unlocked, the screen outside a narrower play area is shaded, so the
+-- player sees where pieces may go. A thin line marks each of the area's edges.
+Movers.SHADE_ALPHA = 0.45
+local shade
+
+local function layoutShade()
+    local inset, h = Movers.Inset(), UIParent:GetHeight()
+    local line = DUI.Pixel.Unit(shade)
+    for _, side in ipairs({ shade.l, shade.r }) do side:SetSize(inset, h) end
+    for _, edge in ipairs({ shade.le, shade.re }) do edge:SetSize(line, h) end
+    shade.le:SetPoint("TOPLEFT", shade, "TOPLEFT", inset, 0)
+    shade.re:SetPoint("TOPRIGHT", shade, "TOPRIGHT", -inset, 0)
+end
+
+local function showShade(on)
+    if not on or Movers.Inset() < 0.5 then
+        if shade then shade:Hide() end
+        return
+    end
+    if not shade then
+        shade = CreateFrame("Frame", nil, UIParent)
+        shade:SetAllPoints(UIParent)
+        shade:SetFrameStrata("BACKGROUND")
+        shade:EnableMouse(false)
+        shade.l = shade:CreateTexture(nil, "BACKGROUND")
+        shade.l:SetPoint("TOPLEFT", shade, "TOPLEFT", 0, 0)
+        shade.r = shade:CreateTexture(nil, "BACKGROUND")
+        shade.r:SetPoint("TOPRIGHT", shade, "TOPRIGHT", 0, 0)
+        shade.le = shade:CreateTexture(nil, "BORDER")
+        shade.re = shade:CreateTexture(nil, "BORDER")
+    end
+    local c, b = DUI.Style.BACKGROUND, DUI.Style.BAND
+    for _, side in ipairs({ shade.l, shade.r }) do DUI.Palette.Paint(side, "SetColorTexture", c, Movers.SHADE_ALPHA) end
+    for _, edge in ipairs({ shade.le, shade.re }) do DUI.Palette.Paint(edge, "SetColorTexture", b, 0.9) end
+    layoutShade()
+    shade:Show()
+end
+
+function Movers.Shade() return shade end
+
 -- Unlock mode's handles and grid fade in together (one tween for all) and out
 -- the same way on Lock. A fight locks them at once.
 local unlockP = 1
@@ -1575,6 +2079,7 @@ local function paintUnlock(p)
     unlockP = p
     for _, h in pairs(handles) do if h:IsShown() then h:SetAlpha(p) end end
     if grid and grid:IsShown() then grid:SetAlpha(p) end
+    if shade and shade:IsShown() then shade:SetAlpha(p) end
 end
 
 local function unlockDone()
@@ -1582,6 +2087,7 @@ local function unlockDone()
     paintUnlock(1) -- back to full for next time, then hidden
     for _, h in pairs(handles) do h:Hide() end
     showGrid(gridWanted())
+    showShade(false)
 end
 
 function Movers.Unlock()
@@ -1592,6 +2098,7 @@ function Movers.Unlock()
     Movers.unlocked = true
     for _, key in ipairs(order) do Movers.Recheck(key) end
     showGrid(gridWanted())
+    showShade(true)
     local from = unlockP < 1 and unlockP or 0
     DUI.Motion.Tween("movers:unlock", from, 1, DUI.Motion.FAST, paintUnlock)
     showLockButton(true)
@@ -1639,11 +2146,42 @@ DUI.On("StyleChanged", function()
         showGrid(gridWanted())
         if Movers.unlocked and lockButton then lockButton.snap.Sync() end
     end
+    -- A new screen size or UI scale moves the play area's edges too.
+    if Movers.unlocked then showShade(true) end
 end)
 
-DUI.RegisterCommand("unlock", Movers.Unlock, L["/dui unlock - move frames"])
-DUI.RegisterCommand("lock", Movers.Lock, L["/dui lock - finish moving"])
+-- Picks the play area ("full", "21:9" or "16:9"). Pieces are placed again
+-- after a fight. Picking a narrower one asks once whether to bring in the
+-- pieces placed outside it; picking a wider one asks nothing.
+local areaFrom
+function Movers.SetPlayArea(v)
+    if not Movers.PLAY_SHAPES[v] then v = nil end
+    local root = DUI.DB.Root()
+    if root.playArea == v then return end
+    areaFrom = areaFrom or Movers.Width()
+    root.playArea = v
+    DUI.AfterCombat(function()
+        local from = areaFrom
+        areaFrom = nil
+        Movers.ApplyAll()
+        gridDirty = true
+        if grid then showGrid(gridWanted()) end
+        if Movers.unlocked then showShade(true) end
+        DUI.Fire("PlayAreaChanged", Movers.PlayAreaShape())
+        local P = DUI.Profiles
+        if not (from and Movers.Width() < from - 0.5 and P and P.BringIn and P.BringIn(from, true)) then return end
+        DUI.Widgets.Ask({ key = "playarea",
+            text = L["Some of your frames sit outside the new play area. Bring them in? Each keeps its distance from its own edge."],
+            yes = L["Bring them in"], no = L["Leave them"],
+            onYes = function()
+                DUI.AfterCombat(function() P.BringIn(from) end, "playarea:bringin")
+            end })
+    end, "playarea")
+end
+
+DUI.RegisterCommand("unlock", Movers.Unlock, function() return L["/dui unlock - move frames"] end)
+DUI.RegisterCommand("lock", Movers.Lock, function() return L["/dui lock - finish moving"] end)
 DUI.RegisterCommand("reset", function()
     Movers.ResetAll()
     DUI.Print(L["All frames are back in their default places."])
-end, L["/dui reset - put every frame back"])
+end, function() return L["/dui reset - put every frame back"] end)

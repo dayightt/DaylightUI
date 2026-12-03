@@ -18,18 +18,11 @@ ns.DEFAULTS = {
     sideWidth = 340, -- size of the second chat panel, shown while a tab is on it
     sideHeight = 140,       -- under the target of target's default spot
     panelShown = true,      -- the panel's background (and border) behind the chat
-    panelAlphaOwn = false, -- off: same opacity as every window (General windowAlpha)
-    panelAlpha = 0.85, -- used when panelAlphaOwn is on
+    -- Every chat panel's border, shadow and background, or General's.
+    frameStyle = DaylightUI.Style.LookDefaults(),
     sideAlphaOwn = false,   -- off: the second panel is as solid as the main one
-    sideAlpha = 0.85, -- used when sideAlphaOwn is on
+    sideAlpha = 0.85, -- used when sideAlphaOwn is on, with the chat's own look
     sideHides = "chat", -- "chat" follows the main panel; otherwise one of the hides values
-    -- Border for every chat panel, including windows pulled out of the dock.
-    -- "auto" follows the chat style (Daylight frame for the box, a thin line for
-    -- Classic). "daylight" is the band inside a dark outline, "flat" a plain line.
-    border = "auto",
-    borderSize = 1, -- flat border thickness in px
-    borderColor = "shell",  -- "shell", "accent", "class" or "custom"
-    borderCustom = { 0.72, 0.70, 0.66 },
     -- "never", "fights" (panel and tabs float away in combat), "fightsIdle" (also
     -- fades the whole chat when nothing new arrives for a while), or "always"
     -- (only the lines show).
@@ -44,14 +37,14 @@ ns.DEFAULTS = {
     worldChannelsFirst = true, -- world channels keep the first numbers when an addon joins its own first (Kinds.WorldFirst)
     channelNumbers = false, -- numbered channels keep their number: [1. G], [2. T]
     -- channelTags: custom short tags per kind, set in the chat options (Tags.lua). No default.
-    tagLetters = "english",   -- the letters short tags start from: "english", or "native" (the game's words in the player's language)
+    tagLetters = "native",    -- the letters short tags start from: "native" (the game's words in the player's language) or "english". Profiles from before this default keep "english" (DB.KeepEnglishTags)
     classColors = true, -- class-colored names (the game's own setting)
     levels = false,     -- "[60] Name": a level beside each name the game has given (Levels.lua)
     timestamps = "game", -- "game" uses the game's setting, "none" turns it off, else a time format
     links = true,           -- web addresses clickable, to copy
     linkTooltips = true,    -- an item, spell or quest link's tooltip on mouseover
     linkTooltipSpot = "chat",   -- "chat": just above the chat; "cursor": at the mouse; "game": at the Tooltip unlock handle
-    linkTooltipCompare = true, -- compare with worn gear per the game's setting (off: only with Shift)
+    linkTooltipCompare = false, -- compare with worn gear per the game's setting (off: only with Shift)
     linkTooltipDelay = 0,       -- seconds on a link before its tooltip shows
     whisperSound = "soft", -- "soft" (Breath), "dewdrop", "hello", "bell", "pop" mute the game's sound; "game"; "none"
     guildSound = "none",   -- a sound for guild and officer chat from others: one of whisperSound's own, or "none"
@@ -77,6 +70,10 @@ ns.DEFAULTS = {
     sideTextSize = 14, -- used when sideTextSizeOwn is on
     bubbles = true, -- restyle speech bubbles too
     bubbleSize = 12,        -- the bubbles' font size
+    bubbleBand = 4,         -- the accent line along a bubble's bottom, 0 = none
+    bubbleAlpha = 0.92,     -- how solid a bubble's background is
+    bubbleCut = true,       -- the bottom-right corner cut at 45 degrees; off = four square corners
+    bubbleColor = "accent", -- the line's color: "accent" or "class" (the speaker's)
     -- Daylight chat box filters and alerts (Extras.lua)
     spamRepeats = true, -- drop the same message from the same person within a minute (public channels)
     spamAds = true, -- drop gold-seller spam in public channels

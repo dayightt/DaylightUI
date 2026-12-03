@@ -7,8 +7,9 @@
 -- A profile holds the general settings, every module's settings, frame
 -- positions from unlock mode, and has its own Edit Mode layout (EditMode.lua).
 -- When shared it leaves out what's learned as you play (the buff bar's history
--- and spell names) and window positions tied to one screen (bags, bank,
--- spellbook, inspect window, world map).
+-- and spell names) and window positions tied to one screen (spellbook, inspect
+-- window, world map). The bag, bank and alts windows' spots travel with the
+-- frame positions (WINDOW_SPOTS).
 --
 -- As text it's "!DUI1_" followed by the profile packed by the game itself
 -- (CBOR, compressed, then Base64 via C_EncodingUtil), so reading one back never
@@ -35,6 +36,38 @@ Profiles.SKIP = {
     Inspect = { spot = true },
     Skins = { mapSpot = true, windowSpots = true },
 }
+-- Window spots a module keeps as its own settings ({ x, y, at }: point `at`
+-- of the window, from the screen's bottom left) that a shared profile carries
+-- with the frame positions instead, under the window's unlock mode key. There
+-- they follow the "Frame positions" switch and get fitted to another screen;
+-- an import puts them back into the module's settings.
+Profiles.WINDOW_SPOTS = {
+    Bags = { position = "bags.bag", ["bank.position"] = "bags.bank", ["viewer.position"] = "bags.viewer" },
+}
+
+local function finite(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge end
+
+-- A module's window spot as a frame position: its center and the point it
+-- hangs from, both from the screen's middle.
+local function spotToShared(key, v)
+    if type(v) ~= "table" or not (finite(v[1]) and finite(v[2])) then return nil end
+    local M = DUI.Movers
+    local at = M.ANCHOR_SIGN[v.at] and v.at or "TOPLEFT"
+    local ax, ay = v[1] - UIParent:GetWidth() / 2, v[2] - UIParent:GetHeight() / 2
+    local w, h = M.SizeOf(key)
+    local sg = M.ANCHOR_SIGN[at]
+    return { ax - sg[1] * (w or 0) / 2, ay - sg[2] * (h or 0) / 2, at = at, ax = ax, ay = ay }
+end
+
+-- The other way, for the module's settings.
+local function spotFromShared(v)
+    if type(v) ~= "table" then return nil end
+    local at = DUI.Movers.ANCHOR_SIGN[v.at] and v.at or "TOPLEFT"
+    local ax, ay = v.ax, v.ay
+    if not (finite(ax) and finite(ay)) then ax, ay = v[1], v[2] end
+    if not (finite(ax) and finite(ay)) then return nil end
+    return { ax + UIParent:GetWidth() / 2, ay + UIParent:GetHeight() / 2, at = at }
+end
 
 local function copy(v)
     if type(v) ~= "table" then return v end
@@ -68,7 +101,22 @@ function Profiles.Snapshot(name)
             p.modules[mod] = c
         end
     end
+    for mod, paths in pairs(Profiles.WINDOW_SPOTS) do
+        local t = src.modules[mod]
+        for path, key in pairs(paths) do
+            local v = type(t) == "table" and spotToShared(key, DB.GetPath(t, path))
+            if v then p.positions[key] = v end
+        end
+    end
     p.layout = EditMode.Export(name) or src.pendingLayout
+    -- The screen's shape it was made on, so an import on a wider or narrower
+    -- screen can bring the frames to the same places. That's the play area's
+    -- (General > Size), where Daylight UI's frames are; the whole screen goes
+    -- along when it's wider, for the Edit Mode layout, which counts from its edges.
+    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+    local area = DUI.Movers.Width()
+    p.screen = { area, h }
+    if w - area >= 0.5 then p.full = { w, h } end
     return p
 end
 
@@ -136,6 +184,12 @@ function Profiles.Check(v)
     for _, key in ipairs({ "general", "modules", "positions" }) do
         if v[key] ~= nil and type(v[key]) ~= "table" then return nil, L["the profile is damaged"] end
     end
+    local function size(s)
+        return type(s) == "table" and type(s[1]) == "number" and type(s[2]) == "number" and s[1] > 0 and s[2] > 0
+            and s[1] < math.huge and s[2] < math.huge
+    end
+    if not size(v.screen) then v.screen = nil end
+    if not (v.screen and size(v.full)) then v.full = nil end
     -- A damaged position would leave its frame unplaced at every login, so drop it.
     for key, pos in pairs(v.positions or {}) do
         if not DUI.Movers.Valid(pos) then v.positions[key] = nil end
@@ -158,6 +212,504 @@ function Profiles.Summary(p)
     if type(p.layout) == "string" then parts[#parts + 1] = L["the Edit Mode layout"] end
     if #parts == 0 then return L["Nothing but the defaults."] end
     return string.format(L["Settings for %s."], table.concat(parts, "; "))
+end
+
+-- The parts of a shared profile that can be taken on their own, in the order
+-- the import box lists them: appearance, each module A to Z, frame positions,
+-- the Edit Mode layout. Each is { key, label }; a module's key is its name.
+-- Only parts that hold something are listed, and only modules this player
+-- has: the maker's other add-ons can keep their settings in the profile too.
+Profiles.GENERAL, Profiles.POSITIONS, Profiles.LAYOUT = "general", "positions", "layout"
+
+local function holds(t) return type(t) == "table" and next(t) ~= nil end
+
+function Profiles.Parts(p)
+    local out = {}
+    if holds(p.general) then out[#out + 1] = { key = Profiles.GENERAL, label = L["Appearance"] } end
+    local mods = {}
+    for name, t in pairs(p.modules or {}) do
+        local mod = DUI:GetModule(name)
+        if mod and holds(t) then
+            mods[#mods + 1] = { key = name, label = L[mod.label or mod.name or name] }
+        end
+    end
+    table.sort(mods, function(a, b) return a.label < b.label end)
+    for _, m in ipairs(mods) do out[#out + 1] = m end
+    if holds(p.positions) then out[#out + 1] = { key = Profiles.POSITIONS, label = L["Frame positions"] } end
+    if type(p.layout) == "string" then out[#out + 1] = { key = Profiles.LAYOUT, label = L["Edit Mode layout"] } end
+    return out
+end
+
+-- A shared profile with only the parts in take (a set of Parts keys) kept;
+-- every other listed part is swapped for the active profile's own, so turning
+-- a part off on import means keeping yours. Parts the list never offered come
+-- as shared, the same as a whole import, and a part the string doesn't carry
+-- at all (left out on export) is yours too.
+function Profiles.Take(shared, take)
+    local mine = Profiles.Snapshot()
+    local offered = {}
+    for _, part in ipairs(Profiles.Parts(shared)) do offered[part.key] = true end
+    local function theirs(key) return take[key] or not offered[key] end
+    local p = { v = shared.v, screen = shared.screen, full = shared.full, modules = {} }
+    p.general = copy(theirs(Profiles.GENERAL) and shared.general or mine.general)
+    p.positions = copy(theirs(Profiles.POSITIONS) and shared.positions or mine.positions)
+    p.layout = theirs(Profiles.LAYOUT) and shared.layout or mine.layout
+    local mods = shared.modules or {}
+    for name, t in pairs(mods) do
+        p.modules[name] = copy(theirs(name) and t or mine.modules[name])
+    end
+    for name, t in pairs(mine.modules) do
+        if mods[name] == nil then p.modules[name] = copy(t) end
+    end
+    return p
+end
+
+-- A profile to share with only the parts in take (a set of Parts keys); the
+-- rest are left out, so whoever imports it keeps their own for those.
+function Profiles.Only(p, take)
+    local out = { v = p.v, screen = p.screen, full = p.full, modules = {} }
+    if take[Profiles.GENERAL] then out.general = copy(p.general) end
+    if take[Profiles.POSITIONS] then out.positions = copy(p.positions) end
+    if take[Profiles.LAYOUT] then out.layout = p.layout end
+    for name, t in pairs(p.modules or {}) do
+        if take[name] then out.modules[name] = copy(t) end
+    end
+    return out
+end
+
+-- Fitting a shared profile's frames to another screen
+
+-- Shapes named in the import message, and how close a screen must be to one
+-- to be called it (3440x1440 is 2.39, sold as 21:9).
+Profiles.SHAPES = { { 4 / 3, "4:3" }, { 5 / 4, "5:4" }, { 16 / 10, "16:10" }, { 16 / 9, "16:9" },
+                    { 21 / 9, "21:9" }, { 32 / 9, "32:9" } }
+Profiles.SHAPE_NEAR = 0.04
+
+-- A width over a height as players know it ("21:9"), else "2.10:1".
+function Profiles.ShapeName(aspect)
+    local best, gap
+    for _, s in ipairs(Profiles.SHAPES) do
+        local g = math.abs(aspect - s[1]) / s[1]
+        if not gap or g < gap then best, gap = s[2], g end
+    end
+    if gap <= Profiles.SHAPE_NEAR then return best end
+    return string.format("%.2f:1", aspect)
+end
+
+-- A profile made on another screen (p.screen, UIParent's size there) is
+-- fitted to this one so it looks as it did there: the same arrangement, each
+-- piece the same size for the screen. Sizes follow the height (k, this
+-- screen's height over that one's), so a UI made at another UI scale keeps
+-- its share of the screen, and at the same UI scale nothing changes size.
+-- Up and down, a piece stays the same share of the height from the middle.
+-- Across, on a wider screen a piece in the middle half of the old one stays
+-- that far from the middle (times k), and one further out keeps its distance
+-- from its own side's edge, so the room the wider screen adds goes between
+-- the middle and the sides. On a narrower screen the middle (FIT_MIDDLE of
+-- the new screen's half width) keeps its distances from the middle and the
+-- edges (FIT_EDGE of it) their gaps, and what's between them is squeezed
+-- evenly into the room left, so nothing jumps and the order across stays.
+-- Only spots and sizes change.
+Profiles.FIT_NEAR = 0.01 -- screens this close in height and shape count as the same one
+Profiles.FIT_SHRINK = 0.5 -- the smallest a side shrinks to make room on a narrower screen
+Profiles.FIT_STEPS = 12 -- halvings in the search for how far it shrinks
+Profiles.FIT_MIDDLE = 0.5 -- on a narrower screen, the share of its half width kept as it was in the middle
+Profiles.FIT_EDGE = 0.25 -- and at each edge
+
+local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
+
+-- Both screens and k, or nil when they're the same one (or either isn't known).
+-- A screen here is the play area (Movers.Width), where Daylight UI's frames
+-- are. full: the whole screen the profile was made on, when its play area was
+-- narrower (else the same as s); fw and W are the whole widths there and here,
+-- for the Edit Mode layout, which counts from the screen's edges. same: the
+-- play areas match and only the whole screens differ, so only that layout
+-- needs fitting.
+-- On a narrower screen also, in the old screen's units: half its width (half),
+-- the new one's (room), and how far out the middle reaches (mid) and how far
+-- in the edges do (edge).
+local function screens(s, full)
+    local W, h = UIParent:GetWidth(), UIParent:GetHeight()
+    local w = DUI.Movers.Width()
+    if not (type(s) == "table" and w and h and w > 0 and h > 0) then return nil end
+    local fw = type(full) == "table" and type(full[1]) == "number" and full[1] or s[1]
+    local k, near = h / s[2], Profiles.FIT_NEAR
+    local same = math.abs(k - 1) <= near and math.abs(w / h - s[1] / s[2]) <= near * w / h
+    if same and math.abs(W / h - fw / s[2]) <= near * W / h then return nil end
+    local fs = { sw = s[1], sh = s[2], w = w, h = h, k = k, fw = fw, W = W, same = same }
+    local half, room = s[1] / 2, w / 2 / k
+    if room < half * (1 - near) then
+        fs.narrow, fs.half, fs.room = true, half, room
+        fs.mid, fs.edge = room * Profiles.FIT_MIDDLE, room * Profiles.FIT_EDGE
+    end
+    return fs
+end
+
+-- The part of the old screen that x (from the middle) is in: -1 the left
+-- side, 0 the middle, 1 the right side.
+local function sideOf(fs, x)
+    if math.abs(x) <= (fs.narrow and fs.mid or fs.sw / 4) then return 0 end
+    return x < 0 and -1 or 1
+end
+
+-- x on this screen, for a spot on `side`. shrink (1 when not given) brings a
+-- side's spot toward its edge, or the middle's toward the middle.
+local function fitX(fs, side, x, shrink)
+    local s = shrink or 1
+    if side == 0 then return x * fs.k * s end
+    local nx
+    if fs.narrow then
+        local u, away = math.abs(x), 0
+        if fs.half - u <= fs.edge then
+            away = fs.room - (fs.half - u)
+        else
+            away = fs.mid + (u - fs.mid) * (fs.room - fs.edge - fs.mid) / (fs.half - fs.edge - fs.mid)
+        end
+        nx = side * away * fs.k
+    else
+        nx = side * fs.w / 2 + (x - side * fs.sw / 2) * fs.k
+    end
+    return side * fs.w / 2 + (nx - side * fs.w / 2) * s
+end
+
+local function box(x, y, w, h) return { l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2 } end
+local function overlap(a, b) return a.l < b.r and b.l < a.r and a.b < b.t and b.b < a.t end
+
+-- Fits the spots in `at` (changed in place). size(key): how much bigger the
+-- profile draws a piece than it's drawn here now. grow: how much every piece
+-- grows on this screen (k, or less where the Scale reached its end, or 1
+-- when the profile's Scale isn't taken). general: the profile's General
+-- settings when taken, where a piece shrunk to make room is made smaller.
+--
+-- When sizes change, the pieces never moved get a spot too, worked out on
+-- the screen the profile was made on, since a start spot doesn't grow with
+-- them. Otherwise they stay at their start spots and are only in the way.
+-- On a narrower screen a piece at a side that now runs into another (where
+-- it didn't before) shrinks toward its edge, its gap and itself together, as
+-- little as clears it. Pieces nearest their edge go first. A piece it would
+-- still run into at FIT_SHRINK is in the way at any size and isn't counted:
+-- small and still covered helps no one. The middle shrinks if it's wider
+-- than the screen. Last, each piece is
+-- kept on the screen, as far off it as it was on the old one. Sizes are the
+-- frames' here, so a piece whose own settings the import changes is measured
+-- as it is now.
+local function fitPositions(fs, at, size, grow, general)
+    local M = DUI.Movers
+    local resize = math.abs(fs.k - 1) > Profiles.FIT_NEAR
+    -- A piece only shrinks when its smaller size is saved too. Otherwise it would
+    -- be placed for a size it never gets and stick out past its neighbors.
+    local function canShrink(it) return general ~= nil and M.Scalable(it.key) end
+    local list = {}
+    local function add(key, x, y, point, ax, ay)
+        local w, h = M.SizeOf(key)
+        local s = size(key)
+        local it = { key = key, at = point, ax = ax, ay = ay, w = (w or 0) * s, h = (h or 0) * s }
+        local sg = point and M.ANCHOR_SIGN[point]
+        if not x then x, y = ax - sg[1] * it.w / 2, ay - sg[2] * it.h / 2 end
+        it.x, it.y, it.side, it.from = x, y, sideOf(fs, x), box(x, y, it.w, it.h)
+        list[#list + 1] = it
+        return it, sg
+    end
+    for key, v in pairs(at) do add(key, v[1], v[2], v.at, v.ax, v.ay).saved = v end
+    for _, key in ipairs(M.Keys()) do
+        if not at[key] then
+            local point, ax, ay = M.DefaultSpot(key, fs.sw, fs.sh)
+            if point then
+                local it, sg = add(key, nil, nil, point, ax, ay)
+                if not resize then
+                    local _, bx, by = M.DefaultSpot(key)
+                    local w, h = it.w * grow, it.h * grow
+                    it.fixed = box(bx - sg[1] * w / 2, by - sg[2] * h / 2, w, h)
+                end
+            end
+        end
+    end
+    local function place(it)
+        if it.fixed then return it.fixed end
+        local s = it.shrink or 1
+        local x, y, g = fitX(fs, it.side, it.x, s), it.y * fs.k, grow * s
+        return box(x, y, it.w * g, it.h * g), x, y, g
+    end
+    -- Whether a, where it would go now, runs into a piece it was clear of
+    -- before, other than those in skip.
+    local function clash(a, skip)
+        local ra = place(a)
+        for _, b in ipairs(list) do
+            if b ~= a and b.w > 0 and not (skip and skip[b]) and overlap(ra, place(b))
+                    and not overlap(a.from, b.from) then
+                return true
+            end
+        end
+        return false
+    end
+    local l, r
+    for _, it in ipairs(list) do
+        if it.side == 0 and not it.fixed and it.w > 0 then
+            local b = place(it)
+            l, r = math.min(l or b.l, b.l), math.max(r or b.r, b.r)
+        end
+    end
+    if l and r - l > fs.w then
+        local s = math.max(Profiles.FIT_SHRINK, fs.w / (r - l))
+        for _, it in ipairs(list) do
+            if it.side == 0 and not it.fixed and canShrink(it) then it.shrink = s end
+        end
+    end
+    -- Each side piece's gap from its own edge on the old screen.
+    local outer = {}
+    for _, it in ipairs(list) do
+        if it.side ~= 0 and not it.fixed and it.w > 0 then
+            it.gap = fs.sw / 2 - it.side * it.x - it.w / 2
+            outer[#outer + 1] = it
+        end
+    end
+    table.sort(outer, function(a, b)
+        if a.gap ~= b.gap then return a.gap < b.gap end
+        return a.key < b.key
+    end)
+    for _, it in ipairs(outer) do
+        if canShrink(it) and clash(it) then
+            -- What it still runs into at its smallest is in the way at any
+            -- size: shrinking for that only makes it small and still covered.
+            it.shrink = Profiles.FIT_SHRINK
+            local stuck, ra = {}, place(it)
+            for _, b in ipairs(list) do
+                if b ~= it and b.w > 0 and overlap(ra, place(b)) then stuck[b] = true end
+            end
+            it.shrink = nil
+            if clash(it, stuck) then
+                local lo, hi = Profiles.FIT_SHRINK, 1
+                for _ = 1, Profiles.FIT_STEPS do
+                    it.shrink = (lo + hi) / 2
+                    if clash(it, stuck) then hi = it.shrink else lo = it.shrink end
+                end
+                it.shrink = lo
+            end
+        end
+    end
+    for _, it in ipairs(list) do
+        if not it.fixed and (it.saved or resize) then
+            local b, x, y, g = place(it)
+            -- On the screen, or as far off it as it was on the old one.
+            local f = it.from
+            local offL, offR = math.max(0, -fs.sw / 2 - f.l) * g, math.max(0, f.r - fs.sw / 2) * g
+            local offB, offT = math.max(0, -fs.sh / 2 - f.b) * g, math.max(0, f.t - fs.sh / 2) * g
+            x = x + math.max(0, -fs.w / 2 - offL - b.l) - math.max(0, b.r - fs.w / 2 - offR)
+            y = y + math.max(0, -fs.h / 2 - offB - b.b) - math.max(0, b.t - fs.h / 2 - offT)
+            local v = copy(it.saved) or {}
+            v[1], v[2] = x, y
+            if it.at and it.at ~= "CENTER" and type(it.ax) == "number" and type(it.ay) == "number" then
+                v.at, v.ax, v.ay = it.at, x + (it.ax - it.x) * g, y + (it.ay - it.y) * g
+            end
+            at[it.key] = v
+            local s = it.shrink or 1
+            if s < 1 then
+                if type(general.frameScales) ~= "table" then general.frameScales = {} end
+                general.frameScales[it.key] = clamp((tonumber(general.frameScales[it.key]) or 1) * s, M.MIN, M.MAX)
+            end
+        end
+    end
+end
+
+-- Edit Mode settings that size a piece, by system: the system's setting enum
+-- and its size sliders (in percent). They're scaled through the game's own
+-- slider ranges, so a size lands on the slider's nearest step, inside its range.
+Profiles.LAYOUT_SIZES = {
+    ActionBar = { "EditModeActionBarSetting", "IconSize" },
+    ArchaeologyBar = { "EditModeArchaeologyBarSetting", "Size" },
+    AuraFrame = { "EditModeAuraFrameSetting", "IconSize" },
+    Bags = { "EditModeBagsSetting", "Size" },
+    CastBar = { "EditModeCastBarSetting", "BarSize" },
+    CooldownViewer = { "EditModeCooldownViewerSetting", "IconSize" },
+    DurabilityFrame = { "EditModeDurabilityFrameSetting", "Size" },
+    EncounterEvents = { "EditModeEncounterEventsSetting", "IconSize", "OverallSize" },
+    GroupFinder = { "EditModeGroupFinderSetting", "Size" },
+    LossOfControl = { "EditModeLossOfControlSetting", "Size" },
+    MicroMenu = { "EditModeMicroMenuSetting", "Size" },
+    Minimap = { "EditModeMinimapSetting", "Size", "IconScale" },
+    PersonalResourceDisplay = { "EditModePersonalResourceDisplaySetting", "Size" },
+    StatusTrackingBar = { "EditModeStatusTrackingBarSetting", "Size" },
+    SwingTimer = { "EditModeSwingTimerSetting", "Scale" },
+    TimerBars = { "EditModeTimerBarsSetting", "Size" },
+    UnitFrame = { "EditModeUnitFrameSetting", "FrameSize", "BuffIconSize", "DebuffIconSize", "BigDefensiveIconSize" },
+    VehicleSeatIndicator = { "EditModeVehicleSeatIndicatorSetting", "Size" },
+}
+
+-- LAYOUT_SIZES by the game's numbers: system -> { [setting] = true }.
+local function layoutSizes()
+    local out = {}
+    for sys, t in pairs(Profiles.LAYOUT_SIZES) do
+        local id, enum = Enum.EditModeSystem and Enum.EditModeSystem[sys], Enum[t[1]]
+        if id ~= nil and type(enum) == "table" then
+            out[id] = {}
+            for i = 2, #t do
+                if enum[t[i]] ~= nil then out[id][enum[t[i]]] = true end
+            end
+        end
+    end
+    return out
+end
+
+-- One size setting times k, stored the way the game's slider stores it.
+local function fitSetting(system, row, k)
+    local D = EditModeSettingDisplayInfoManager
+    local map = D and D.GetSystemSettingDisplayInfoMap and D:GetSystemSettingDisplayInfoMap(system)
+    local info = map and map[row.setting]
+    local slider = Enum.EditModeSettingDisplayType and Enum.EditModeSettingDisplayType.Slider
+    if not (info and info.type == slider and type(row.value) == "number" and type(info.minValue) == "number"
+            and type(info.maxValue) == "number" and type(info.stepSize) == "number" and info.stepSize > 0) then
+        return
+    end
+    local shown = info.ConvertValueForDisplay and info:ConvertValueForDisplay(row.value) or row.value
+    local v = clamp(shown * k, info.minValue, info.maxValue)
+    v = math.min(info.maxValue, info.minValue + math.floor((v - info.minValue) / info.stepSize + 0.5) * info.stepSize)
+    row.value = info.ConvertValue and info:ConvertValue(v, false) or v
+end
+
+-- An Edit Mode anchor fitted like a piece's spot. One held by another frame
+-- (snapped to it) only has its gap times k; it follows that frame.
+local function fitAnchor(fs, a)
+    if type(a) ~= "table" or type(a.offsetX) ~= "number" or type(a.offsetY) ~= "number" then return end
+    if a.relativeTo ~= nil and a.relativeTo ~= "UIParent" then
+        a.offsetX, a.offsetY = a.offsetX * fs.k, a.offsetY * fs.k
+        return
+    end
+    local sg = DUI.Movers.ANCHOR_SIGN[a.relativePoint]
+    if not sg then return end
+    -- Edit Mode keeps each piece from the nearer half's edge, so the spot
+    -- is taken from the middle first and given its side like ours.
+    -- A point placed off the old screen on purpose (a bar tucked under the
+    -- bottom edge) keeps its overhang, times k.
+    -- The offsets count from the whole screen's edges (fw there, W here), the
+    -- fit from the play area's.
+    local x, y = sg[1] * fs.fw / 2 + a.offsetX, sg[2] * fs.sh / 2 + a.offsetY
+    local nx, ny = fitX(fs, sideOf(fs, x), x), y * fs.k
+    if math.abs(x) <= fs.sw / 2 then nx = clamp(nx, -fs.w / 2, fs.w / 2) end
+    if math.abs(y) <= fs.sh / 2 then ny = clamp(ny, -fs.h / 2, fs.h / 2) end
+    x, y = nx, ny
+    local ox, oy = x - sg[1] * fs.W / 2, y - sg[2] * fs.h / 2
+    local moved = math.abs(ox - a.offsetX) > 0.01 or math.abs(oy - a.offsetY) > 0.01
+    a.offsetX, a.offsetY = ox, oy
+    return moved
+end
+
+-- The Edit Mode layout text fitted to this screen: the spots of pieces moved
+-- off their default (the game places the rest from the edges) and the size
+-- sliders. Read and written back by the game itself; text it can't read
+-- comes back as it is. Also returns whether any piece moved.
+local function fitLayout(text, fs)
+    local E = C_EditMode
+    local layout = type(E and E.ConvertLayoutInfoToString) == "function" and EditMode.FromText(text)
+    if not layout then return text, false end
+    local sizes = layoutSizes()
+    local moved = false
+    for _, entry in ipairs(layout.systems) do
+        if type(entry) == "table" then
+            if not entry.isInDefaultPosition then
+                if fitAnchor(fs, entry.anchorInfo) then moved = true end
+                if fitAnchor(fs, entry.anchorInfo2) then moved = true end
+            end
+            local own = sizes[entry.system]
+            if own and type(entry.settings) == "table" then
+                for _, row in ipairs(entry.settings) do
+                    if type(row) == "table" and own[row.setting] then fitSetting(entry.system, row, fs.k) end
+                end
+            end
+        end
+    end
+    local done, s = DUI.SafeReturn(E.ConvertLayoutInfoToString, layout)
+    if done and type(s) == "string" then return s, moved end
+    return text, false
+end
+
+-- The shared profile p fitted to this screen, for the parts in take (a set
+-- of Parts keys; every part when not given): its frame spots, its Scale
+-- (with Appearance) and its Edit Mode layout. Returns a copy and the shapes
+-- (from, to), or p itself when it was made on this screen or doesn't say
+-- which (a string from before screens were saved).
+function Profiles.Fit(p, take)
+    local fs = screens(p.screen, p.full)
+    if not fs then return p end
+    local M = DUI.Movers
+    local function taken(key) return not take or take[key] end
+    local spots = holds(p.positions) and taken(Profiles.POSITIONS)
+    local layout = type(p.layout) == "string" and taken(Profiles.LAYOUT)
+    -- The same play area on a screen of another width: Daylight UI's frames
+    -- are already where they were, only the Edit Mode layout's edges moved.
+    if fs.same then
+        if not layout then return p end
+        local out = copy(p)
+        out.layout = fitLayout(out.layout, fs)
+        return out
+    end
+    local out = copy(p)
+    local general = holds(out.general) and taken(Profiles.GENERAL) and out.general or nil
+    if not (general or spots or layout) then return p end
+    local master, grow = 1, 1
+    if general then
+        -- The same range as the Scale slider.
+        master = tonumber(general.scale) or 1
+        if master <= 0 then master = 1 end
+        local scale = clamp(master * fs.k, M.MIN, M.MAX)
+        grow = scale / master
+        general.scale = math.abs(scale - 1) >= 0.001 and scale or nil
+    end
+    if spots then
+        local function size(key)
+            if not (general and M.Scalable(key)) then return 1 end
+            local own = type(general.frameScales) == "table" and tonumber(general.frameScales[key]) or 1
+            return master * own / M.Scale(key)
+        end
+        fitPositions(fs, out.positions, size, grow, general)
+    end
+    if layout then out.layout = fitLayout(out.layout, fs) end
+    return out, Profiles.ShapeName(fs.sw / fs.sh), Profiles.ShapeName(fs.w / fs.h)
+end
+
+-- Brings in the pieces placed outside a play area just made narrower (from:
+-- its width before; Movers.SetPlayArea asks first). They're fitted the way an
+-- import from a screen that wide would be: a piece by an edge keeps its gap
+-- from that edge, one further in moves in as far as it must, in order, and
+-- nothing changes size. Pieces already inside stay put. The Edit Mode
+-- layout's moved pieces come in too, written once with a reload, but only
+-- while Daylight UI's layout is the one in use, nothing was written this
+-- session and the controller UI is off (a write loop once froze a player's
+-- game, and the controller UI crashes on a layout switch). The game's own
+-- panels in their default places stay where the game puts them.
+-- dry: only says whether anything would move.
+function Profiles.BringIn(from, dry)
+    local M = DUI.Movers
+    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+    local spots = copy(DUI.DB.Positions())
+    for mod, paths in pairs(Profiles.WINDOW_SPOTS) do
+        for path, key in pairs(paths) do
+            local v = M.Get(key) and spotToShared(key, DUI:Get(mod, path))
+            if v then spots[key] = v end
+        end
+    end
+    local p = { screen = { from, h }, full = { w, h }, positions = spots }
+    local out = Profiles.Fit(p, { [Profiles.POSITIONS] = true })
+    local half = M.Width() / 2
+    local moves = {}
+    for key, v in pairs(spots) do
+        local to = out ~= p and out.positions and out.positions[key]
+        local bw = M.SizeOf(key)
+        if to and bw and M.Valid(v) and not M.Locked(key) and math.abs(v[1]) + bw / 2 > half + 0.5 then
+            moves[#moves + 1] = { key, to[1], to[2] }
+        end
+    end
+    local text, moved = nil, false
+    local fs = screens(p.screen, p.full)
+    if fs and EditMode.IsActive() and not EditMode.Written() and not EditMode.GamepadMode() then
+        local now = EditMode.Export()
+        if now then text, moved = fitLayout(now, fs) end
+    end
+    if dry then return #moves > 0 or moved end
+    for _, m in ipairs(moves) do M.MoveTo(m[1], m[2], m[3]) end
+    if moved and EditMode.Replace(text) then
+        EditMode.AskReload(L["The game's frames you moved in Edit Mode were brought into the play area too. Reload to see them there?"])
+    end
+    return #moves > 0 or moved
 end
 
 -- The profiles
@@ -237,6 +789,17 @@ function Profiles.Build(shared, from, keep)
                 for path in pairs(paths) do DB.SetPath(p.modules[mod], path, copy(DB.GetPath(from, path))) end
             end
         end
+        -- Window spots that came with the frame positions go back where the module reads them.
+        for mod, paths in pairs(Profiles.WINDOW_SPOTS) do
+            for path, key in pairs(paths) do
+                local v = spotFromShared(p.positions[key])
+                p.positions[key] = nil
+                if v then
+                    if type(p.modules[mod]) ~= "table" then p.modules[mod] = {} end
+                    DB.SetPath(p.modules[mod], path, v)
+                end
+            end
+        end
     else
         local src = from and DB.Fill(data()[from]) or current
         p = { general = copy(src.general), modules = copy(src.modules), positions = copy(src.positions),
@@ -250,6 +813,13 @@ function Profiles.Build(shared, from, keep)
     p.hiddenBars1 = true
     p.localFont1 = true
     p.backs1 = true
+    p.tagLetters1 = true   -- a new profile starts on the player's own letters (a copy keeps the pick it copied)
+    p.tipStyle1 = true     -- and in Rich tooltips, the default
+    p.procsOff1 = true     -- and with Proc Alerts on, the default
+    p.lastLightOff1 = true -- and with Last light on
+    p.plateLow1 = true     -- and with nameplates at today's height
+    p.questDone1 = true    -- and with the bags' done quest item mark on
+    p.bgTimersOff1 = true  -- and with the battleground timers on, never asked about them
     -- A shared or blank profile picks up this client's font now, like a brand
     -- new profile does (DB.lua). A copy keeps the pick of the one it copies.
     if shared and DB.NonLatinClient() and p.general.localFont == nil then p.general.localFont = true end
@@ -265,11 +835,12 @@ function Profiles.Build(shared, from, keep)
     return DB.Fill(p)
 end
 
--- The characters ("Name-Realm") whose choices name a profile.
+-- The characters ("Name-Realm") whose choices name a profile. One the player
+-- removed (DUI.Alts) is left out until it logs in again.
 function Profiles.UsersOf(name)
     local out = {}
     for key, c in pairs(DUI.DB.Root().characters) do
-        if type(c) == "table" and (c.profile == name or c.padProfile == name or (type(c.specProfiles) == "table"
+        if type(c) == "table" and not DUI.Alts.Forgotten(c) and (c.profile == name or c.padProfile == name or (type(c.specProfiles) == "table"
                 and (c.specProfiles[1] == name or c.specProfiles[2] == name))) then
             out[#out + 1] = key
         end
@@ -303,10 +874,14 @@ function Profiles.Rename(old, new)
     if not new then return false, why end
     if new == old then return true end
     local p = data()[old]
-    -- Its layout is renamed too. If the game won't rename it now, a copy is kept
-    -- to create the new one from.
+    -- Its layout is renamed too. If the game won't rename it now, the old name
+    -- is kept so the layout is taken over the next time it's put in place
+    -- (EditMode.Install), plus a copy in case it's gone by then.
     local ok = EditMode.RenameLayout(old, new)
-    if not ok and not p.pendingLayout then p.pendingLayout = EditMode.Export(old) end
+    if not ok then
+        if not p.pendingLayout then p.pendingLayout = EditMode.Export(old) end
+        if EditMode.Exists(old) and not p.layoutFrom then p.layoutFrom = old end
+    end
     data()[new], data()[old] = p, nil
     reassign(old, new)
     if DB.activeName == old then DB.activeName = new end
@@ -377,19 +952,16 @@ end
 
 Profiles.PRESETS = {
     -- The standard profile itself (DB.DEFAULT), always present, with the standard
-    -- Edit Mode layout "DaylightUI - DPS/Tank" and the micro menu in the
-    -- bottom-right corner.
+    -- Edit Mode layout "DaylightUI - DPS/Tank". The micro menu in the corner
+    -- comes from DB.StandardStart, like every new profile.
     ["DPS/Tank"] = {
-        ActionBars = { microMenu = "shown", microMenuCorner = true },
         UnitFrames = {},
     },
     -- A starting point for healers, built only from ordinary Party and Raid
     -- settings (anything here can be set by hand on those pages): the group as
     -- square tiles in a row under you, you included, with missing health shown and
-    -- dispels easy to see, and a raid as the same tiles in columns. Micro menu
-    -- as in DPS/Tank.
+    -- dispels easy to see, and a raid as the same tiles in columns.
     Healer = {
-        ActionBars = { microMenu = "shown", microMenuCorner = true },
         UnitFrames = {
             party = { width = 60, height = 56, spacing = 4, groupSpacing = 4, direction = "rows", perLine = 5,
                       hideSelf = false, portrait = "none", nameOnBar = true, slant = false,
@@ -415,7 +987,8 @@ Profiles.PRESETS = {
     -- raids, battlegrounds and arenas.
     ["Immersive Preset"] = {
         ActionBars = {
-            microMenu = "shown", microMenuCorner = true, microMenuFade = { mode = "always", alpha = 0.2, delay = 2 },
+            microMenuFade = { mode = "always", alpha = 0.2, delay = 2 },
+            padBarsFade = { mode = "ooc", alpha = 0.2, delay = 2 },
             bars = {
                 main = { fade = { mode = "ooc", alpha = 0.2, delay = 2 } },
                 bar2 = { fade = { mode = "ooc", alpha = 0.2, delay = 2 } },
@@ -486,11 +1059,9 @@ Profiles.PRESET_OVER = {
                keys = { "unitframes.player", "unitframes.target", "unitframes.pet", "unitframes.targettarget" } },
 }
 
--- screen: the UIParent size the spots were set up on (a pack's own; ours when
--- not given).
-local function fitToScreen(key, at, screen)
-    local w, h = UIParent:GetWidth(), UIParent:GetHeight()
-    local refW, refH = (screen or Profiles.PRESET_SCREEN)[1], (screen or Profiles.PRESET_SCREEN)[2]
+local function fitToScreen(key, at)
+    local w, h = DUI.Movers.Width(), UIParent:GetHeight()
+    local refW, refH = Profiles.PRESET_SCREEN[1], Profiles.PRESET_SCREEN[2]
     -- The game returns sizes slightly off; treat the screen it was made on as equal.
     local narrower = w < refW - 1
     local function fit(v)
@@ -560,7 +1131,7 @@ end
 -- DaylightUI.RegisterPack("MyPack", {
 --     label = "My UI", author = "Me", version = "1.2", website = "...",
 --     desc = "One line on what it is.",
---     screen = { 1920, 1080 },     -- UIParent size it was made on; positions are pulled in on smaller screens
+--     screen = { 1920, 1080 },     -- UIParent size it was made on, for strings that don't say (Profiles.Fit)
 --     updates = "offer",           -- "never" (default): once created, a profile belongs to the player
 --     profiles = { { name = "My UI Healer", text = "!DUI1_...", sub = "One line.", role = "Healer" } },
 --     extras = { { addon = "Details", label = "Details!", apply = function() ... end } },
@@ -691,12 +1262,14 @@ function Profiles.ReadyNames()
     return out
 end
 
--- The positions a pack profile brings, fitted to this screen when the pack
--- says which one it was made on.
-local function packPositions(entry, p)
-    local at = p.positions or {}
-    if entry.pack.screen then return fitToScreen(nil, at, entry.pack.screen) end
-    return copy(at)
+-- A pack profile fitted to this screen (Profiles.Fit), by the screen its
+-- string was made on, else the one the pack says.
+local function packFitted(entry, p)
+    if not p.screen and entry.pack.screen then
+        p = copy(p)
+        p.screen = { entry.pack.screen[1], entry.pack.screen[2] }
+    end
+    return (Profiles.Fit(p))
 end
 
 -- A ready-made profile's table (ours or a pack's), not saved anywhere yet.
@@ -710,8 +1283,7 @@ function Profiles.ReadyData(key, keep)
     if entry then
         local p, why = Profiles.PackProfile(entry)
         if not p then return nil, why end
-        local t = Profiles.Build(p, nil, keep)
-        t.positions = packPositions(entry, p)
+        local t = Profiles.Build(packFitted(entry, p), nil, keep)
         t.fromPack = { id = entry.pack.id, name = entry.name, version = entry.pack.version }
         return t
     end
@@ -738,6 +1310,38 @@ function Profiles.Replace(name, new)
     for k in pairs(t) do t[k] = nil end
     for k, v in pairs(new) do t[k] = v end
     if name == DUI.DB.ActiveName() then DUI.DB.Repoint() end
+end
+
+-- Brings the parts in take (a set of Parts keys) of a shared profile into the
+-- profile in use, in place. Parts switched off stay as they are, and so does
+-- what sharing leaves out. When the Edit Mode layout is taken it replaces the
+-- profile's own (after the fight, in one). Asks to reload. Returns the
+-- profile's name and, when its frames were fitted to this screen, the shapes
+-- from and to.
+function Profiles.ImportInto(shared, take)
+    local name = Profiles.Current()
+    local old = DUI.DB.Fill(data()[name])
+    local from, to
+    shared, from, to = Profiles.Fit(shared, take)
+    local new = Profiles.Build(Profiles.Take(shared, take), nil, old)
+    -- What the profile carries besides its settings stays: the pack it came
+    -- from, the upgrades it already had.
+    for k, v in pairs(old) do
+        if new[k] == nil and k ~= "pendingLayout" then new[k] = v end
+    end
+    new.pendingLayout = old.pendingLayout
+    Profiles.Replace(name, new)
+    local layout = take[Profiles.LAYOUT] and shared.layout
+    if type(layout) == "string" then
+        DUI.AfterCombat(function()
+            local ok, why = EditMode.Replace(layout, name)
+            if not ok then
+                DUI.Print(string.format(L["Couldn't bring in its Edit Mode layout: %s."], tostring(why)))
+            end
+        end, "profile import layout")
+    end
+    Profiles.AskReload()
+    return name, from, to
 end
 
 -- Creates a pack's profile, like AddPreset does for ours (under its name, or
@@ -782,8 +1386,7 @@ function Profiles.UpdateFromPack(name)
     if not entry then return false, L["there's nothing newer to bring in"] end
     local p = Profiles.PackProfile(entry)
     local t = data()[name]
-    local new = Profiles.Build(p, nil, DUI.DB.Fill(t))
-    new.positions = packPositions(entry, p)
+    local new = Profiles.Build(packFitted(entry, p), nil, DUI.DB.Fill(t))
     new.pendingLayout = t.pendingLayout
     new.fromPack = { id = entry.pack.id, name = entry.name, version = entry.pack.version }
     -- In place, since the active profile is this very table.
@@ -974,6 +1577,17 @@ function Profiles.Wrap(s)
     return table.concat(out, "\n")
 end
 
+-- Puts the status line and the parts above the mode row while it shows.
+local function placeRows()
+    local E = DUI.Win.EDGE
+    box.status:ClearAllPoints()
+    box.status:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", E, 46 + box.lift)
+    box.status:SetPoint("RIGHT", box, "RIGHT", -E, 0)
+    box.parts:ClearAllPoints()
+    box.parts:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", E, 66 + box.lift)
+    box.parts:SetPoint("RIGHT", box, "RIGHT", -E, 0)
+end
+
 local function buildBox()
     local W = DUI.Widgets
     local C = W.COLORS
@@ -999,11 +1613,34 @@ local function buildBox()
     local area = W.TextArea(box, { width = Profiles.BOX[1] - 2 * E, onEscape = function() DUI.Motion.Vanish(box) end })
     area:SetPoint("TOPLEFT", box.hint, "BOTTOMLEFT", 0, -14)
     area:SetPoint("RIGHT", box, "RIGHT", -E, 0)
-    area:SetPoint("BOTTOM", box, "BOTTOM", 0, 70)
+    -- The parts to take, between the text and the status line: no height and
+    -- hidden until a profile is pasted (Profiles.ShowParts).
+    local parts = CreateFrame("Frame", nil, box)
+    parts:SetPoint("RIGHT", box, "RIGHT", -E, 0)
+    parts:SetHeight(1)
+    parts:Hide()
+    parts.head = W.Font(parts, W.BODY, SIZE.small, C.dim, "LEFT")
+    parts.head:SetPoint("TOPLEFT", parts, "TOPLEFT", 0, -6)
+    parts.rows = {}
+    box.parts = parts
+    area:SetPoint("BOTTOM", parts, "TOP", 0, 0)
     box.area, box.edit = area, area.edit
     box.status = W.Font(box, W.BODY, SIZE.small, C.dim, "LEFT")
-    box.status:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", E, 46)
     box.status:SetPoint("RIGHT", box, "RIGHT", -E, 0)
+    -- Where an import goes: a new profile, or into the one in use. Only the
+    -- import shows it (Profiles.ShowMode).
+    local mode = CreateFrame("Frame", nil, box)
+    mode:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", E, 46)
+    mode:SetPoint("RIGHT", box, "RIGHT", -E, 0)
+    mode:SetHeight(W.CHIP_HEIGHT)
+    mode.new = W.Chip(mode, L["New profile"])
+    mode.new:SetPoint("LEFT", mode, "LEFT", 0, 0)
+    mode.into = W.Chip(mode, "")
+    mode.into:SetPoint("LEFT", mode.new, "RIGHT", W.CHIP_GAP, 0)
+    mode:Hide()
+    box.mode = mode
+    box.lift = 0
+    placeRows()
     box.close = W.Button(box, CLOSE or L["Close"], 26)
     box.close:SetWidth(100)
     box.close:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -E, 12)
@@ -1024,31 +1661,172 @@ local function buildBox()
     DUI.Motion.Window(box, 6)
 end
 
-local function showBox(title, hint)
+Profiles.PART_ROW = 22 -- a part's row in the import box
+Profiles.PART_HEAD = 26 -- the line over them
+Profiles.PART_GIVE = 90 -- how much the pasted text gives up for them (it's read by then)
+
+-- One part's row: its name, and a switch at the right. A click anywhere on
+-- the row flips it, like an options row.
+local function partRow(parts, i)
+    local W = DUI.Widgets
+    local row = parts.rows[i]
+    if row then return row end
+    row = CreateFrame("Button", nil, parts)
+    row:SetHeight(Profiles.PART_ROW)
+    row.text = W.Font(row, W.BODY, SIZE.body, W.COLORS.text, "LEFT")
+    row.text:SetPoint("LEFT", row, "LEFT", 0, 0)
+    row.switch = W.Switch(row)
+    row.switch:SetPoint("RIGHT", row, "RIGHT", -12, 0)
+    row.text:SetPoint("RIGHT", row.switch, "LEFT", -8, 0)
+    row.switch:SetScript("OnClick", function() row.Flip() end)
+    row:SetScript("OnClick", function() row.switch:Click() end)
+    parts.rows[i] = row
+    return row
+end
+
+Profiles.MODE_ROW = 32 -- the import's New profile / Into row, over the buttons
+
+-- The box's height for the mode row and the parts as they are right now.
+local function sizeBox()
+    local v = box.parts.cur or 0
+    box:SetHeight(Profiles.BOX[2] + box.lift + v - math.min(v, Profiles.PART_GIVE))
+end
+
+-- Shows or hides the mode row, the status line and parts easing up over it.
+local function showMode(on)
+    local M = DUI.Motion
+    local goal = on and Profiles.MODE_ROW or 0
+    local function apply(v)
+        box.lift = v
+        placeRows()
+        sizeBox()
+    end
+    if box:IsShown() then
+        M.Tween(box.mode, box.lift, goal, M.NORMAL, apply)
+        M.AlphaTo(box.mode, on and 1 or 0, M.NORMAL, true)
+    else
+        M.Tween(box.mode, goal, goal, 0)
+        apply(goal)
+        M.AlphaTo(box.mode, on and 1 or 0, 0, true)
+    end
+end
+
+-- Grows (or shrinks) the box so the parts fit, easing its height.
+local function fitParts(h)
+    local parts = box.parts
+    local from = parts.h or 0
+    parts.h = h
+    DUI.Motion.Tween(parts, from, h, DUI.Motion.NORMAL, function(v)
+        parts:SetHeight(math.max(1, v))
+        parts.cur = v
+        sizeBox()
+    end)
+    DUI.Motion.AlphaTo(parts, h > 0 and 1 or 0, DUI.Motion.NORMAL, true)
+end
+
+-- Lists list (Profiles.Parts) as switches, all on; onChange(take) runs with
+-- the set of parts switched on whenever one flips. nil list hides them.
+-- head is the line over them (the import's when not given).
+function Profiles.ShowParts(list, onChange, head)
+    if not box then buildBox() end
+    local parts = box.parts
+    if not list or #list == 0 then
+        fitParts(0)
+        return
+    end
+    parts.head:SetText(head or L["Take these parts. Whatever you switch off stays as yours."])
+    local take = {}
+    local half = math.ceil(#list / 2)
+    local colW = (Profiles.BOX[1] - 2 * DUI.Win.EDGE) / 2
+    for i, part in ipairs(list) do
+        local row = partRow(parts, i)
+        local col, line = (i > half) and 1 or 0, (i - 1) % half
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", parts, "TOPLEFT", col * colW, -Profiles.PART_HEAD - line * Profiles.PART_ROW)
+        row:SetWidth(colW)
+        row.text:SetText(part.label)
+        take[part.key] = true
+        row.switch.SetOn(true)
+        function row.Flip()
+            take[part.key] = not take[part.key] or nil
+            row.switch.SetOn(take[part.key] == true)
+            onChange(take)
+        end
+        row:Show()
+    end
+    for i = #list + 1, #parts.rows do parts.rows[i]:Hide() end
+    fitParts(Profiles.PART_HEAD + half * Profiles.PART_ROW + 4)
+    onChange(take)
+end
+
+local function showBox(title, hint, withMode)
     if not box then buildBox() end
     DUI.Win.Repaint(box) -- the accent line in the current accent
     box.title:SetText(title)
     box.hint:SetText(hint)
     box.status:SetText("")
     box.edit:SetScript("OnTextChanged", nil)
+    if not box:IsShown() then
+        -- Opened afresh: back to its own size, no parts.
+        DUI.Motion.Tween(box.parts, 0, 0, 0)
+        box.parts.h, box.parts.cur = 0, 0
+        box.parts:Hide()
+        box:SetHeight(Profiles.BOX[2])
+    else
+        Profiles.ShowParts(nil)
+    end
+    showMode(withMode == true)
     box:Show()
     box:Raise()
     return box
 end
 
 function Profiles.ShowExport()
-    local text, why = Profiles.Encode(Profiles.Snapshot())
+    local snap = Profiles.Snapshot()
     local b = showBox(L["Export profile"], string.format(L["The profile %s: its settings, frame positions and Edit Mode layout. "
         .. "Ctrl+C to copy, then share it."], Profiles.Current()))
     b.go:Hide()
     b.name:Hide()
-    text = text and Profiles.Wrap(text)
-    b.edit:SetText(text or "")
-    b.status:SetText(text and "" or string.format(L["Couldn't export: %s."], tostring(why)))
-    -- Typing can't change it: restore the profile text, selected.
-    if text then b.area.Lock(text, true) end
-    b.edit:SetFocus()
-    b.edit:HighlightText()
+    local list = Profiles.Parts(snap)
+    local count = #list
+    -- The text for the parts switched on, remade on each flip.
+    local function show(take)
+        local W = DUI.Widgets
+        local n = 0
+        for _ in pairs(take) do n = n + 1 end
+        if count > 0 and n == 0 then
+            b.area.Lock("", false)
+            b.edit:SetText("")
+            b.status:SetText(L["Switch on at least one part to share."])
+            W.TextColor(b.status, W.COLORS.warn)
+            return
+        end
+        local text, why = Profiles.Encode(n == count and snap or Profiles.Only(snap, take))
+        text = text and Profiles.Wrap(text)
+        b.edit:SetText(text or "")
+        if not text then
+            b.status:SetText(string.format(L["Couldn't export: %s."], tostring(why)))
+            W.TextColor(b.status, W.COLORS.warn)
+            return
+        end
+        local pop = DUI.Win.Parts.Hex({ Style.Pop() })
+        if n == count then
+            b.status:SetText(count == 0 and "" or string.format(L["Shares all %s parts."], pop .. n .. "|r"))
+        else
+            b.status:SetText(string.format(L["Shares %s of %s parts. Whoever imports it keeps their own for the rest."],
+                pop .. n .. "|r", count))
+        end
+        W.TextColor(b.status, W.COLORS.text)
+        -- Typing can't change it: restore the profile text, selected.
+        b.area.Lock(text, true)
+        b.edit:SetFocus()
+        b.edit:HighlightText()
+    end
+    if count > 0 then
+        Profiles.ShowParts(list, show, L["Share these parts. Whatever you switch off, they keep their own."])
+    else
+        show({})
+    end
 end
 
 -- The same box for any text to copy out (a report to send in), selected and
@@ -1066,16 +1844,74 @@ end
 local currentSlot = Profiles.CurrentSlot
 
 function Profiles.ShowImport()
-    local b = showBox(L["Import profile"], L["Paste a DaylightUI profile (Ctrl+V) and name it. It becomes a new profile, "
-        .. "chosen for this character (these talents, with dual spec); yours stay as they are."])
+    -- A character still on its stand-in has no profile of its own to bring parts into.
+    local canInto = not DUI.DB.Unsaved()
+    local b = showBox(L["Import profile"], canInto
+        and L["Paste a DaylightUI profile (Ctrl+V). Make it a new profile, or bring parts into the one in use."]
+        or L["Paste a DaylightUI profile (Ctrl+V) and name it. It becomes a new profile, "
+        .. "chosen for this character (these talents, with dual spec); yours stay as they are."], canInto)
     b.go:Show()
     b.go.text:SetText(L["Import"]) -- ShowPaste may have changed its label
     b.name:Show()
+    b.name:SetAlpha(1)
     b.name:SetText("")
+    b.name.hint:SetText(L["Name this profile"]) -- ShowPaste may have changed it
     b.edit:SetText("")
-    local pending
+    local pending, take, count, shown
+    local into = false
+    local current = Profiles.Current()
     local function named() return strtrim(b.name:GetText() or "") end
-    local function ready() b.go:SetAlpha((pending and named() ~= "") and 1 or 0.4) end
+    local function picked()
+        local n = 0
+        for _ in pairs(take or {}) do n = n + 1 end
+        return n
+    end
+    -- A profile of only defaults lists no parts and imports whole.
+    local function enough() return count == 0 or picked() > 0 end
+    local function ready() b.go:SetAlpha((pending and enough() and (into or named() ~= "")) and 1 or 0.4) end
+    -- How many parts it takes, the number in the accent.
+    local function said()
+        local W = DUI.Widgets
+        local n = picked()
+        if count == 0 then
+            b.status:SetText(L["Nothing but the defaults."])
+            W.TextColor(b.status, W.COLORS.text)
+            return
+        end
+        if n == 0 then
+            b.status:SetText(L["Switch on at least one part to import."])
+            W.TextColor(b.status, W.COLORS.warn)
+            return
+        end
+        local pop = DUI.Win.Parts.Hex({ Style.Pop() })
+        if into and n == count then
+            b.status:SetText(string.format(L["Takes all %s parts into %s."], pop .. n .. "|r", current))
+        elseif into then
+            b.status:SetText(string.format(L["Takes %s of %s parts into %s. The rest stay as they are."],
+                pop .. n .. "|r", count, current))
+        elseif n == count then
+            b.status:SetText(string.format(L["Takes all %s parts."], pop .. n .. "|r"))
+        else
+            b.status:SetText(string.format(L["Takes %s of %s parts. The rest stay as yours."], pop .. n .. "|r", count))
+        end
+        W.TextColor(b.status, W.COLORS.text)
+    end
+    -- New profile or into the one in use: the name box only matters for a new one.
+    local function pick(on)
+        into = on
+        b.mode.new.SetOn(not on)
+        b.mode.into.SetOn(on)
+        DUI.Motion.AlphaTo(b.name, on and 0 or 1, DUI.Motion.FAST, true)
+        if on then b.name:ClearFocus() end
+        if pending then said() end
+        ready()
+    end
+    b.mode.into.text:SetText(string.format(L["Into %s"], current))
+    b.mode.new.FitWidth()
+    b.mode.into.FitWidth()
+    b.mode.new:SetScript("OnClick", function() pick(false) end)
+    b.mode.into:SetScript("OnClick", function() pick(true) end)
+    pick(false)
     local function check(_, user)
         -- Pasted as one long line: shown in lines so it fits the box.
         local now = b.edit:GetText()
@@ -1084,13 +1920,20 @@ function Profiles.ShowImport()
             return
         end
         local p, why = Profiles.Decode(b.edit:GetText())
-        pending = p
         local W = DUI.Widgets
         if p then
-            b.status:SetText(Profiles.Summary(p))
-            W.TextColor(b.status, W.COLORS.text)
+            -- The same string pasted again keeps the switches as they are.
+            if now ~= shown then
+                local list = Profiles.Parts(p)
+                count, take = #list, {}
+                Profiles.ShowParts(list, function(t) take = t; said(); ready() end)
+            end
+            pending, shown = p, now
+            said()
         else
-            b.status:SetText(b.edit:GetText() == "" and "" or string.format(L["Can't import: %s."], why))
+            pending, take, shown = nil, nil, nil
+            Profiles.ShowParts(nil)
+            b.status:SetText(now == "" and "" or string.format(L["Can't import: %s."], why))
             W.TextColor(b.status, W.COLORS.warn)
         end
         ready()
@@ -1106,18 +1949,38 @@ function Profiles.ShowImport()
     end
     local function go()
         if not pending then return end
+        if not enough() then return end
+        if into then
+            local made, from, to = Profiles.ImportInto(pending, take)
+            b:Hide()
+            if from and from ~= to then
+                DUI.Print(string.format(L["Brought the picked parts into %s, its frames fitted from a %s screen to your %s one."],
+                    made, from, to))
+            else
+                DUI.Print(string.format(L["Brought the picked parts into %s."], made))
+            end
+            return
+        end
         if named() == "" then
             warn(L["Give it a name first."])
             b.name:SetFocus()
             return
         end
-        local made, why = Profiles.Create(named(), pending)
+        local shared, from, to = Profiles.Fit(pending, take)
+        -- Always through Take: a string shared with parts left out gets yours for those.
+        shared = Profiles.Take(shared, take)
+        local made, why = Profiles.Create(named(), shared)
         if not made then
             warn(string.format(L["Can't import: %s."], tostring(why)))
             return
         end
         b:Hide()
-        DUI.Print(string.format(L["Imported the profile %s."], made))
+        if from and from ~= to then
+            DUI.Print(string.format(L["Imported the profile %s, its frames fitted from a %s screen to your %s one."],
+                made, from, to))
+        else
+            DUI.Print(string.format(L["Imported the profile %s."], made))
+        end
         Profiles.Choose(currentSlot(), made)
     end
     b.go:SetScript("OnClick", go)
@@ -1128,15 +1991,35 @@ end
 
 -- The same box for any other text to paste in (the Cooldown Manager's layout
 -- strings). spec = { title, hint, read = fn(text) -> what, summary | nil, why;
--- button = fn(what) -> its label; go = fn(what) -> nil | why }. There's no
--- name to give, and it closes once go accepts.
+-- button = fn(what) -> its label; go = fn(what, name) -> nil | why;
+-- name = fn(what) -> the name it suggests, and nameHint, for a name box }.
+-- Without spec.name there's no name to give. It closes once go accepts.
 function Profiles.ShowPaste(spec)
     local b = showBox(spec.title, spec.hint)
     local W = DUI.Widgets
     b.go:Show()
-    b.name:Hide()
     b.edit:SetText("")
     local pending
+    -- The name box starts with the pasted string's own name, until it's typed in.
+    local suggested
+    local function named() return strtrim(b.name:GetText() or "") end
+    if spec.name then
+        b.name:Show()
+        b.name:SetAlpha(1)
+        b.name:SetText("")
+        b.name.hint:SetText(spec.nameHint or L["Name this profile"])
+        b.name.hint:Show()
+        b.name:SetScript("OnTextChanged", function(self) self.hint:SetShown(self:GetText() == "") end)
+    else
+        b.name:Hide()
+    end
+    local function suggest(what)
+        if not spec.name then return end
+        local now = named()
+        if now ~= "" and now ~= suggested then return end
+        suggested = what and spec.name(what) or nil
+        b.name:SetText(suggested or "")
+    end
     local function label(what)
         b.go.text:SetText(spec.button and spec.button(what) or L["Import"])
     end
@@ -1156,19 +2039,22 @@ function Profiles.ShowPaste(spec)
             W.TextColor(b.status, W.COLORS.warn)
         end
         label(what)
+        suggest(what)
         b.go:SetAlpha(what and 1 or 0.4)
     end
     b.edit:SetScript("OnTextChanged", check)
-    b.go:SetScript("OnClick", function()
+    local function go()
         if not pending then return end
-        local why = spec.go(pending)
+        local why = spec.go(pending, spec.name and named() or nil)
         if why then
             b.status:SetText(string.format(L["Can't import: %s."], tostring(why)))
             W.TextColor(b.status, W.COLORS.warn)
             return
         end
         DUI.Motion.Vanish(b)
-    end)
+    end
+    b.go:SetScript("OnClick", go)
+    b.name:SetScript("OnEnterPressed", spec.name and go or nil)
     check()
     b.edit:SetFocus()
     return b
@@ -1379,5 +2265,5 @@ local profilesPage = DUI.Options.RegisterPage({
 PAGE_GROUPS = profilesPage.groups
 DUI.On("PacksChanged", function() profilesPage.groups = profileGroups(PAGE_GROUPS) end)
 
-DUI.RegisterCommand("export", function() Profiles.ShowExport() end, L["/dui export - the profile in use as text to share"])
-DUI.RegisterCommand("import", function() Profiles.ShowImport() end, L["/dui import - add a shared DaylightUI profile"])
+DUI.RegisterCommand("export", function() Profiles.ShowExport() end, function() return L["/dui export - the profile in use as text to share"] end)
+DUI.RegisterCommand("import", function() Profiles.ShowImport() end, function() return L["/dui import - add a shared DaylightUI profile"] end)

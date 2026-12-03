@@ -53,9 +53,9 @@ local function titleFonts()
         end
     end
     local v = Style.INK.VALUE
-    fonts.normal:SetTextColor(v[1], v[2], v[3])
+    DUI.Palette.Paint(fonts.normal, "SetTextColor", v, 1)
     local a = { Style.Accent() }
-    fonts.over:SetTextColor(a[1], a[2], a[3])
+    DUI.Palette.Paint(fonts.over, "SetTextColor", a, 1)
     return fonts
 end
 

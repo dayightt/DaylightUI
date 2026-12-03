@@ -237,7 +237,7 @@ ns.UPGRADE_STEPS[5] = function(uf, pos, general)
             -- First and last names: use the tiles' switch.
             if ln then
                 local v = ln.healerParty
-                if v == nil then v = true end
+                if v == nil or v == true then v = "full" elseif v == false then v = "first" end
                 ln.party = v
             end
         end
@@ -255,7 +255,7 @@ ns.UPGRADE_STEPS[5] = function(uf, pos, general)
         end
         if ln then
             local v = ln.healer
-            if v == nil then v = true end
+            if v == nil or v == true then v = "full" elseif v == false then v = "first" end
             ln.raid = v
         end
     end
@@ -555,6 +555,143 @@ ns.UPGRADE_STEPS[20] = function(uf)
     if type(c) ~= "table" or c.at ~= "free" then return end
     if c.slant == false or c.slantLeft ~= true or c.slantUnder ~= true then return end
     c.at, c.slantLeft, c.slantUnder = "middle", nil, nil
+end
+
+-- The personal display's angle before the Own angle switch: above 0 it was its
+-- own, so the switch goes on with that lean. 0 (the default) meant the shared
+-- angle, which the switch left off already gives.
+ns.UPGRADE_STEPS[21] = function(uf)
+    local c = uf.personal
+    if type(c) ~= "table" then return end
+    local a = tonumber(c.angle) or 0
+    if a > 0 then c.ownAngle, c.lean = true, a end
+    c.angle = 0
+end
+
+-- One flip used to lean every angled end; now each end has its own. The right
+-- end keeps the old switch, so a bar flipped before flips its left end too.
+-- The defaults are off, so a flip that's on was the player's.
+ns.UPGRADE_STEPS[22] = function(uf)
+    for _, k in ipairs({ "playerCastbar", "targetCastbar", "focusCastbar" }) do
+        local c = uf[k]
+        if type(c) == "table" and c.slantUnder == true then c.slantUnderLeft = true end
+    end
+    for _, c in pairs(uf) do
+        if type(c) == "table" and c.powerSlantUnder == true then c.powerSlantUnderLeft = true end
+    end
+end
+
+-- 23: portraits can be set into their frame's border, the new default.
+-- Profiles from before keep the classic ring until the player picks (they are
+-- asked once which look they want). A value equal to the new default in an
+-- old profile was never picked: the setting didn't exist.
+ns.UPGRADE_STEPS[23] = function(uf, _, _, run)
+    if not run or run.from == 0 then return end
+    for _, id in ipairs({ "player", "target", "focus", "party", "arena" }) do
+        if type(uf[id]) ~= "table" then uf[id] = {} end
+        local t = uf[id]
+        if t.portraitLook == nil or t.portraitLook == "socket" then t.portraitLook = "classic" end
+    end
+end
+
+-- 24: the health text got a position, inner end by default. A tall party or
+-- raid tile without the large number kept it in the middle of its bottom
+-- edge, so an older profile with tiles that tall keeps the middle.
+ns.UPGRADE_STEPS[24] = function(uf, _, _, run)
+    if not run or run.from == 0 then return end
+    local look = type(uf.look) == "table" and uf.look.style or nil
+    local tall = (ns.UF and ns.UF.TALL_TILE) or 36
+    for _, id in ipairs({ "party", "raid", "raid20", "raid40" }) do
+        local t = uf[id]
+        if type(t) == "table" and t.healthTextPos == nil then
+            local c = ns.WithDefaults(t, ns.DEFAULTS[id] or {})
+            local style = c.style == "global" and look or c.style
+            if (tonumber(c.height) or 0) >= tall and c.bigNumber ~= true and style ~= "ribbon" then
+                t.healthTextPos = "center"
+            end
+        end
+    end
+end
+
+-- 25: the target frame and target of target lost the fade's Show with a
+-- target, since they only show with one. With it on they were always shown at
+-- their opacity, so they become Always. With Only enemies too, Always keeps
+-- an enemy target from ever fading, which is what that player asked for.
+ns.UPGRADE_STEPS[25] = function(uf)
+    for _, id in ipairs({ "target", "targettarget" }) do
+        local f = type(uf[id]) == "table" and uf[id].fade or nil
+        if type(f) == "table" then
+            if f.target == true then f.mode = "never" end
+            f.target, f.targetEnemy = nil, nil
+        end
+    end
+end
+
+-- 26: the druid resource bars were removed. The mana strip on the power bar
+-- shows mana in a form, so a player who had the bars on gets the strip back
+-- on, in case they had turned it off for the bars.
+ns.UPGRADE_STEPS[26] = function(uf, pos)
+    local pl = uf.player
+    if type(pl) == "table" then
+        if type(pl.druidBars) == "table" and pl.druidBars.enabled == true then pl.druidMana = nil end
+        pl.druidBars = nil
+    end
+    pos["unitframes.druidBars"] = nil
+end
+
+-- The classic ring's shadow now grows and shrinks with the frame's own shadow.
+-- A profile whose frame shadow isn't the default would see its rings' shadow
+-- change size, so it keeps the old fixed one on every frame that would.
+ns.UPGRADE_STEPS[27] = function(uf, _, general, run)
+    if run.from <= 0 then return end
+    local base = tonumber(general and general.shadowPx) or 4
+    for _, key in ipairs({ "player", "target", "focus", "targettarget", "focustarget", "pet", "party", "arena" }) do
+        local cfg = uf[key]
+        local shell = type(cfg) == "table" and type(cfg.shell) == "table" and cfg.shell or nil
+        local px = base
+        if shell and shell.own == true and tonumber(shell.shadowPx) then px = tonumber(shell.shadowPx) end
+        if px ~= 4 then
+            if type(cfg) ~= "table" then
+                cfg = {}
+                uf[key] = cfg
+            end
+            cfg.portraitShadowFixed = true
+        end
+    end
+end
+
+-- A piece's own border now has its own opacity too, where it used General's.
+-- One already switched on keeps the opacity it showed.
+ns.UPGRADE_STEPS[28] = function(uf, _, general, run)
+    if run.from <= 0 then return end
+    local a = tonumber(general and general.borderAlpha)
+    if not a or a == 1 then return end
+    for _, cfg in pairs(uf) do
+        local shell = type(cfg) == "table" and cfg.shell
+        if type(shell) == "table" and shell.own == true and (shell.borderAlpha == nil or shell.borderAlpha == 1) then
+            shell.borderAlpha = a
+        end
+    end
+end
+
+-- The PvP flag, resting Zzz and status crown have a size in pixels of their own now
+-- (pvpPx, restPx, leaderPx). A scale a player had set (pvpSize, restSize, leaderSize)
+-- becomes the pixels it came to on that frame, and the old key goes.
+ns.UPGRADE_STEPS[29] = function(uf)
+    local keys = { { "pvpSize", "pvpPx", "pvp" }, { "restSize", "restPx", "rest" }, { "leaderSize", "leaderPx", "leader" } }
+    for id, t in pairs(uf) do
+        if type(t) == "table" then
+            local height = tonumber(t.height) or tonumber(ns.DEFAULTS[id] and ns.DEFAULTS[id].height) or 30
+            local R = height * ns.UF.PORTRAIT_SIZE * (tonumber(t.portraitScale) or 1) / 2
+            for _, k in ipairs(keys) do
+                local scale, px = tonumber(t[k[1]]), tonumber(t[k[2]])
+                if scale and scale ~= 1 and scale > 0 and (not px or px <= 0) then
+                    t[k[2]] = math.floor(R * ns.UF.STATUS[k[3]].size * scale + 0.5)
+                end
+                t[k[1]] = nil
+            end
+        end
+    end
 end
 
 -- p: a profile's data { modules = {...}, positions = {...}, general = {...} }.

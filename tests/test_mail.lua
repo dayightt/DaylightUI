@@ -41,7 +41,7 @@ T.test("mail: the game's mailbox really opens, so an addon hooking its OnShow he
     load()
     local heard = 0
     MailFrame:HookScript("OnShow", function() heard = heard + 1 end)
-    T.eq(MailFrame:GetParent(), DaylightUI.Win.Followers.veil)
+    T.eq(MailFrame:GetParent(), DaylightUI.Win.Followers.aside)
     MW.Open()
     frame(2)
     T.eq(heard, 1)
@@ -89,7 +89,12 @@ T.test("mail: a mailbox opens ours in place of the game's, on the inbox, with th
     frame(20)
     local f = ns.Window.frame
     T.truthy(DaylightUI.Win.IsOpen(f), "ours is open")
-    T.eq(MailFrame:GetParent(), DaylightUI.Win.Followers.veil, "the game's is under the veil, out of sight")
+    T.eq(MailFrame:GetParent(), DaylightUI.Win.Followers.aside, "the game's is held aside, out of sight")
+    T.isnil(stub.ClipAncestor(MailFrame), "never under a clipping frame")
+    T.eq(MailFrame:IsVisible(), true)
+    frame(40)
+    local p, rel, _, x, y = f:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, UIParent); T.eq(x, 16 / f:GetScale()); T.eq(y, -116 / f:GetScale())
     T.eq(f.current, "inbox")
     local sub = stub.Text(f.sub)
     T.truthy(sub:find("3", 1, true) and sub:find("letters", 1, true), sub)
@@ -130,7 +135,7 @@ T.test("mail: the tabs show their pages; Send is narrower", function()
     T.near(f:GetWidth(), ns.Window.SEND_W, 1)
     ns.Window.ShowTab("ledger")
     frame(20)
-    T.near(f:GetWidth(), ns.Window.W, 1)
+    T.near(f:GetWidth(), ns.Window.LEDGER_W, 1)
 end)
 
 T.test("mail: switched off, the game's mailbox is the game's and the ledger still counts", function()
@@ -187,7 +192,7 @@ T.test("mail: the game's mailbox's button switches back to Daylight UI's, no rel
     local f = ns.Window.frame
     T.truthy(f and DaylightUI.Win.IsOpen(f), "ours takes over the open mailbox")
     T.eq(f.current, "inbox")
-    T.eq(MailFrame:GetParent(), DaylightUI.Win.Followers.veil, "the game's frame goes under the veil")
+    T.eq(MailFrame:GetParent(), DaylightUI.Win.Followers.aside, "the game's frame is held aside")
     T.falsy(OpenMailFrame:IsShown(), "the open letter closes: letters show on the inbox page")
     T.eq(OpenMailFrame:GetParent(), DaylightUI.Win.Followers.hidden)
     T.truthy(MW.IsOpen(), "the same mailbox visit goes on")
@@ -239,7 +244,7 @@ local function settle()
     end
 end
 
-T.test("inbox: every letter a line: subject, who and days, the gold, a COD, the items", function()
+T.test("inbox: every letter a line: subject, who, the gold, a COD, the items, and the days under it", function()
     local ns = load({ letters = {
         LETTERS[1], LETTERS[2],
         { sender = "Ysella Brightwind", subject = "Runecloth", cod = 60000, days = 2, items = { { name = "Runecloth", itemID = 14047, count = 20 } } },
@@ -248,10 +253,52 @@ T.test("inbox: every letter a line: subject, who and days, the gold, a COD, the 
     frame(20)
     local ls = lines(ns)
     T.eq(#ls, 3)
-    T.eq(stub.Text(ls[1].name), "Auction successful: Heavy Leather (20)")
-    T.truthy(stub.Text(ls[2].sub):find("Brannoc Ironhide", 1, true))
+    T.eq(stub.Text(ls[1].name), "Heavy Leather (20)", "the item, without the subject every house letter shares")
+    T.eq(stub.Text(ls[1].sub), "Sold", "what happened to it instead of the house's name")
+    T.eq(stub.Text(ls[2].sub), "Brannoc Ironhide")
     T.eq(stub.Text(ls[3].value), "COD")
-    T.truthy(stub.Text(ls[3].sub):find("2 days", 1, true), "days left: " .. stub.Text(ls[3].sub))
+    T.eq(stub.Text(ls[3].subValue), "2 days", "days left under the value, never cut off by the sender")
+    T.truthy(ls[3].subValue:IsShown())
+end)
+
+T.test("inbox: the house's letters show the item and what happened to it", function()
+    local ns = load({ letters = {
+        { sender = "Horde Auction House", canReply = false, subject = "Auction expired: Dervish Belt of the Eagle", items = { { name = "Dervish Belt of the Eagle", itemID = 10032 } } },
+        { sender = "Horde Auction House", canReply = false, subject = "Auction won: Pincer Bite", items = { { name = "Pincer Bite", itemID = 15409 } } },
+        { sender = "Horde Auction House", canReply = false, subject = "Auction canceled: Linen Cloth (5)", items = { { name = "Linen Cloth", itemID = 2589, count = 5 } } },
+        { sender = "Ysella Brightwind", subject = "Auction successful: my old boots" },
+    } })
+    MW.Open()
+    frame(20)
+    local ls = lines(ns)
+    T.eq(stub.Text(ls[1].name), "Dervish Belt of the Eagle"); T.eq(stub.Text(ls[1].sub), "Expired")
+    T.eq(stub.Text(ls[2].name), "Pincer Bite"); T.eq(stub.Text(ls[2].sub), "Won")
+    T.eq(stub.Text(ls[3].name), "Linen Cloth (5)"); T.eq(stub.Text(ls[3].sub), "Canceled")
+    T.eq(stub.Text(ls[4].name), "Auction successful: my old boots", "a player's letter keeps its subject")
+    T.eq(stub.Text(ls[4].sub), "Ysella Brightwind")
+    T.eq(ns.Inbox.AuctionSubject("Auction successful: Strange Dust"), "Strange Dust")
+    T.eq(ns.Inbox.AuctionSubject("Hello"), nil)
+end)
+
+-- koKR gives sold and won the same subject: the invoice tells them apart.
+T.test("inbox: a language with one subject for sold and won goes by the invoice", function()
+    local sold, won = _G.AUCTION_SOLD_MAIL_SUBJECT, _G.AUCTION_WON_MAIL_SUBJECT
+    _G.AUCTION_SOLD_MAIL_SUBJECT, _G.AUCTION_WON_MAIL_SUBJECT = "Auction closed: %s", "Auction closed: %s"
+    local ok, err = pcall(function()
+        local ns = load({ letters = {
+            { sender = "Horde Auction House", subject = "Auction closed: Pincer Bite", items = { { name = "Pincer Bite", itemID = 15409 } },
+              invoice = { type = "buyer", item = "Pincer Bite", player = "Ysella Brightwind", bid = 3000, count = 1 } },
+            { sender = "Horde Auction House", subject = "Auction closed: Strange Dust", money = 2500,
+              invoice = { type = "seller", item = "Strange Dust", player = "Brannoc Ironhide", bid = 2600, deposit = 10, cut = 110, count = 1 } },
+        } })
+        MW.Open()
+        frame(20)
+        local ls = lines(ns)
+        T.eq(stub.Text(ls[1].name), "Pincer Bite"); T.eq(stub.Text(ls[1].sub), "Won")
+        T.eq(stub.Text(ls[2].name), "Strange Dust"); T.eq(stub.Text(ls[2].sub), "Sold")
+    end)
+    _G.AUCTION_SOLD_MAIL_SUBJECT, _G.AUCTION_WON_MAIL_SUBJECT = sold, won
+    if not ok then error(err, 0) end
 end)
 
 T.test("inbox: search and the chips narrow the list; an empty one says so", function()
@@ -386,7 +433,7 @@ T.test("inbox: deleting a letter that still holds something asks twice; Reply op
     frame(10)
     T.eq(ns.Window.frame.current, "send")
     T.eq(ns.Send.page.to:GetText(), "Brannoc Ironhide")
-    T.eq(ns.Send.page.subject:GetText(), "Re: Ore money")
+    T.eq(ns.Send.page.subject:GetText(), "RE: Ore money", "the game's reply prefix")
     ns.Window.ShowTab("inbox")
     frame(10)
     local heard = {}
@@ -551,7 +598,7 @@ T.test("send: a full name, gold and an item: postage and gold leave, the name is
     _G.PlaySoundFile = nil
     T.eq(n, 1, "the chime, once it went")
     local sent = MW.Sent()[1]
-    T.eq(sent.to, "Shooty McGoovy"); T.eq(sent.money, 500); T.eq(sent.subject, "Linen Cloth", "the first item's name when no subject")
+    T.eq(sent.to, "Shooty McGoovy"); T.eq(sent.money, 500); T.eq(sent.subject, "Linen Cloth (20)", "the first item and its count when no subject, as the game's")
     T.eq(GetMoney(), 10000 - 30 - 500)
     T.eq(ns.Send.Recent()[1], "Shooty McGoovy")
     T.eq(stub.Text(page.said), "Sent to Shooty McGoovy.")
@@ -646,6 +693,183 @@ T.test("send: a send never answered is over when the mailbox closes", function()
     T.eq(#MW.Sent(), 1, "the next visit sends")
 end)
 
+-- A letter to a stranger first asks in the client's secure transfer box.
+-- Cancel there sends nothing and fires no MAIL_FAILED: the game only wakes its
+-- own Send button. Daylight UI's must wake too, or it stays off until /reload.
+T.test("send: cancelling the stranger box gives the Send button back", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    T.truthy(ns.Send.state.sending, "waits for the box")
+    MW.Transfer(false)
+    frame(5)
+    T.falsy(ns.Send.state.sending, "Send works again after Cancel")
+    T.eq(page.gold:GetText(), "2", "the form stays as typed")
+    sendPress(ns, "Send")
+    MW.Transfer(true)
+    settle()
+    T.eq(#MW.Sent(), 1, "Okay sends it")
+    T.eq(MW.Sent()[1].money, 20000)
+    T.falsy(ns.Send.state.sending)
+    T.eq(stub.Text(page.said), "Sent to Ima Skint.", "a letter canceled first still says it went")
+end)
+
+-- Okay sends the letter from the client's secure side and hides the box, which
+-- wakes the Send button before the letter answers. When it does answer, the form
+-- must empty and say so, or the gold still typed in looks unsent and goes twice.
+T.test("send: Okay in the stranger box empties the form when the letter goes", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.Transfer(true)
+    frame(2)
+    T.falsy(ns.Send.state.sending, "Send wakes with the box, as the game's")
+    -- A second click before the letter answers: one mail command at a time.
+    sendPress(ns, "Send")
+    T.truthy(stub.Text(page.said):find("still busy", 1, true), "says to wait")
+    T.eq(#MW.Calls("SendMail"), 1, "no second letter asked for")
+    settle()
+    T.eq(#MW.Sent(), 1, "one letter went")
+    T.eq(page.gold:GetText(), "", "the gold is cleared")
+    T.eq(page.to:GetText(), "", "the name is cleared")
+    T.eq(stub.Text(page.said), "Sent to Ima Skint.")
+    T.eq(ns.Send.Recent()[1], "Ima Skint", "the name is remembered")
+    sendPress(ns, "Send")
+    T.eq(#MW.Calls("SendMail"), 1, "an empty form sends nothing")
+end)
+
+-- Every secure box wakes the game's Send button when it closes: a trade
+-- accepted while a letter to a friend is on its way is not that letter's answer.
+T.test("send: another secure box closing leaves the letter going", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    -- A stranger's letter first, so the box's event has been heard this session.
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("1")
+    sendPress(ns, "Send")
+    MW.Transfer(true)
+    settle()
+    T.eq(stub.Text(page.said), "Sent to Ima Skint.")
+    MW.Strangers(false)
+    page.to:SetText("Ysella Brightwind")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.OtherBox()
+    T.truthy(ns.Send.state.sending, "Send stays off")
+    settle()
+    T.eq(stub.Text(page.said), "Sent to Ysella Brightwind.")
+    T.eq(page.gold:GetText(), "", "the form empties")
+end)
+
+-- Cancel and Okay close the box the same way, so a canceled letter still looks
+-- like it may answer. Another addon's letter going next is not its answer: the
+-- form stays as typed and nothing says "Sent to".
+T.test("send: another addon's letter after a Cancel leaves the form alone", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.Transfer(false)
+    MW.Strangers(false)
+    SendMail("Ysella Brightwind", "Herbs", "")
+    settle()
+    T.eq(#MW.Sent(), 1, "the other addon's letter went")
+    T.eq(page.gold:GetText(), "2", "the form stays as typed")
+    T.eq(page.to:GetText(), "Ima Skint")
+    T.falsy(stub.Text(page.said) == "Sent to Ima Skint.", "says nothing about a letter that never went")
+    T.falsy(ns.Send.state.waiting)
+end)
+
+-- A client call can raise an error. The letter never went: the error reaches the
+-- error log, Send comes back, and the next letter (anyone's) is not taken for it.
+T.test("send: SendMail raising an error gives Send back and forgets that letter", function()
+    local ns = load({ money = 100000, letters = {} })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ysella Brightwind")
+    page.gold:SetText("2")
+    MW.Throw("the client refused")
+    local before = #stub.errors
+    T.truthy(pcall(sendPress, ns, "Send"), "the click itself doesn't break")
+    T.eq(#stub.errors, before + 1, "the error reaches the error log")
+    T.falsy(ns.Send.state.sending, "Send works again")
+    T.falsy(ns.Send.state.calling, "no call left marked as the page's own")
+    sendPress(ns, "Send")
+    settle()
+    T.eq(#MW.Sent(), 1)
+    T.eq(stub.Text(page.said), "Sent to Ysella Brightwind.")
+end)
+
+-- After Okay the letter is on its way: another addon trying a letter then is
+-- refused by the client (one command at a time), and the letter still clears the form.
+T.test("send: another addon's try while an Okayed letter goes changes nothing", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.Transfer(true)
+    SendMail("Ysella Brightwind", "Herbs", "")
+    settle()
+    T.eq(#MW.Sent(), 1)
+    T.eq(stub.Text(page.said), "Sent to Ima Skint.")
+    T.eq(page.gold:GetText(), "")
+end)
+
+-- The client can close the box itself (SECURE_TRANSFER_CANCEL), after its own
+-- OnHide already woke the Send button: nothing went, nothing will answer.
+T.test("send: the client closing the stranger box cancels the letter", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.TransferCanceled()
+    settle()
+    T.falsy(ns.Send.state.sending, "Send works again")
+    T.falsy(ns.Send.state.waiting, "no letter is waiting")
+    T.eq(page.gold:GetText(), "2", "the form stays as typed")
+    T.eq(#MW.Sent(), 0)
+end)
+
+-- The box's event is in the game's docs but not yet seen reaching addons. Without
+-- it, Cancel must still give Send back, and Okay's letter still empty the form.
+T.test("send: the stranger box works even if its event never reaches addons", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true, boxSilent = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.Transfer(false)
+    T.falsy(ns.Send.state.sending, "Cancel gives Send back")
+    sendPress(ns, "Send")
+    MW.Transfer(true)
+    settle()
+    T.eq(#MW.Sent(), 1)
+    T.eq(stub.Text(page.said), "Sent to Ima Skint.")
+    T.eq(page.gold:GetText(), "")
+end)
+
 T.test("send: gold with no item and no subject still goes, the amount as its subject", function()
     local ns = load({ money = 100000, letters = {} })
     MW.Open()
@@ -698,17 +922,18 @@ T.test("send: cash on delivery needs an item and a price, then sends as COD", fu
     page.to:SetText("Ysella Brightwind")
     page.gold:SetText("6")
     page.cod:GetScript("OnClick")(page.cod)
-    sendPress(ns, "Send")
-    T.eq(#MW.Calls("SendMail"), 0, "no item yet")
+    T.falsy(ns.Send.state.cod, "no item yet: no cash on delivery, as the game's")
     MW.Cursor({ name = "Runecloth", itemID = 14047, count = 20 })
     ns.Send.Attach()
+    frame(2)
+    page.cod:GetScript("OnClick")(page.cod)
     sendPress(ns, "Send")
     settle()
     T.eq(MW.Sent()[1].cod, 60000)
     T.eq(MW.Sent()[1].money, 0)
 end)
 
-T.test("send: a click on an attached item takes it back; your other characters are chips", function()
+T.test("send: a right-click on an attached item takes it back; your other characters are chips", function()
     local ns = load({ letters = {} })
     local chars = DaylightUI.DB.Root().characters
     local key = DaylightUI.DB.CharKey()
@@ -727,7 +952,7 @@ T.test("send: a click on an attached item takes it back; your other characters a
     local tile
     for _, b in ipairs(tilesOf(page)) do if not b.spec.empty then tile = b end end
     T.truthy(tile, "the item shows")
-    tile.spec.onClick(tile)
+    tile.spec.onClick(tile, "RightButton")
     frame(2)
     T.eq(#ns.Send.Items(), 0)
 end)
@@ -1040,4 +1265,231 @@ T.test("inbox: of identical letters only the ticked one is taken", function()
     tick(lines(ns)[1])
     tick(lines(ns)[1])
     T.eq(#ns.Inbox.state.ticked, 0, "a second click unticks")
+end)
+
+-- Longer words (Spanish, German): each letter 14 px instead of the stub's 7 (per = 5 for short ones).
+local function wide(spec, per)
+    local keep = stub.measure
+    stub.measure = function(fs) return #(fs.__text or "") * (per or 14) end
+    local ns = load(spec)
+    stub.measure = keep
+    return ns
+end
+
+local function chipsOf(map)
+    local out = {}
+    for _, b in pairs(map) do out[#out + 1] = b end
+    return out
+end
+
+local function rowsOf(chips)
+    local ys = {}
+    for _, b in ipairs(chips) do ys[select(5, b:GetPoint(1))] = true end
+    local n = 0
+    for _ in pairs(ys) do n = n + 1 end
+    return n
+end
+
+T.test("inbox: filter chips that do not fit the list take a second row, and the list starts below them", function()
+    local ns = wide()
+    MW.Open()
+    frame(20)
+    local list = ns.Inbox.list
+    local chips = chipsOf(list.chips)
+    T.eq(#chips, 4)
+    T.eq(rowsOf(chips), 2, "two rows")
+    for _, b in ipairs(chips) do
+        local _, _, _, x = b:GetPoint(1)
+        T.truthy(x + b:GetWidth() <= ns.Inbox.LIST_W - ns.Inbox.EDGE, "a chip runs past the list")
+    end
+    local _, _, _, _, y = list.stack.scroll:GetPoint(1)
+    T.truthy(-y >= ns.Inbox.CHIPS_Y + 2 * DaylightUI.Widgets.CHIP_HEIGHT, "the list starts under the chips")
+end)
+
+T.test("inbox: chips that fit stay on one row", function()
+    local ns = wide(nil, 5)
+    MW.Open()
+    frame(20)
+    T.eq(rowsOf(chipsOf(ns.Inbox.list.chips)), 1)
+end)
+
+T.test("ledger page: range chips wrap inside the left column and the rows move down with them", function()
+    local ns = wide({ letters = {} })
+    MW.Open()
+    local page = ledgerPage(ns)
+    local chips = chipsOf(page.chips)
+    T.eq(rowsOf(chips), 2)
+    for _, b in ipairs(chips) do
+        local _, _, _, x = b:GetPoint(1)
+        T.truthy(x + b:GetWidth() <= ns.LedgerPage.LEFT_W - ns.LedgerPage.EDGE, "a chip runs past the column")
+    end
+    local _, _, _, _, labelY = page.rangeLabel:GetPoint(1)
+    T.truthy(-labelY >= ns.LedgerPage.CHIPS_Y + 2 * DaylightUI.Widgets.CHIP_HEIGHT, "the label is under the second row")
+end)
+
+T.test("ledger page: a row's name ends where its amount starts", function()
+    local ns = load({ letters = {} })
+    MW.Open()
+    local page = ledgerPage(ns)
+    for _, row in ipairs(page.outRows) do
+        local _, rel = row.label:GetPoint(2)
+        T.eq(rel, row.value, "the name is bounded by the amount")
+    end
+end)
+
+T.test("mail: the ledger is wide enough for its left column and the grip's resize reaches the lists", function()
+    local ns = load({ letters = {} })
+    MW.Open()
+    frame(20)
+    ns.Window.ShowTab("ledger")
+    frame(20)
+    T.near(ns.Window.frame:GetWidth(), ns.Window.LEDGER_W, 1)
+    local page = ns.LedgerPage.page
+    local called = 0
+    local stretch = page.right.stack.Stretch
+    page.right.stack.Stretch = function(...) called = called + 1; return stretch(...) end
+    ns.Window.Resized(900, 560, true)
+    T.eq(called, 1, "live: the right list stretches")
+    local renders = 0
+    local render = ns.LedgerPage.Render
+    ns.LedgerPage.Render = function(...) renders = renders + 1; return render(...) end
+    ns.Window.Resized(900, 560, false)
+    ns.LedgerPage.Render = render
+    T.eq(renders, 1, "end: the page fills again")
+end)
+
+T.test("send: the letter's text area has the outline an input has, lit by hover and focus", function()
+    local ns = load({ letters = {} })
+    MW.Open()
+    local page = sendPage(ns)
+    local area = page.letter
+    T.truthy(area.edge and area.lit, "the same outline as W.Input")
+    T.eq(area.glow, 0)
+    area.box.IsMouseOver = function() return true end
+    area:GetScript("OnEnter")(area)
+    frame(20)
+    T.truthy(area.glow > 0.3, "hover lights it")
+    area.box.IsMouseOver = function() return false end
+    area:GetScript("OnLeave")(area)
+    frame(20)
+    T.eq(area.glow, 0)
+    page.body.HasFocus = function() return true end
+    area.Ease()
+    frame(20)
+    T.near(area.glow, 1, 0.01)
+end)
+
+T.test("ledger page: when the right side gets wider the lists fill again at that width", function()
+    local ns = load({ letters = {} })
+    MW.Open()
+    frame(20)
+    local page = ledgerPage(ns)
+    page.right:GetScript("OnSizeChanged")(page.right, 900, 500)
+    frame(5)
+    T.eq(page.right.stack.wide, 900 - 2 * DaylightUI.Win.Parts.EDGE)
+    T.near(page.right.stack.child:GetWidth(), 900 - 2 * DaylightUI.Win.Parts.EDGE, 1, "the list is as wide as the side")
+end)
+
+T.test("inbox: the letter's side keeps the width it is given too", function()
+    local ns = load()
+    MW.Open()
+    frame(20)
+    local letter = ns.Inbox.letter
+    letter:GetScript("OnSizeChanged")(letter, 800, 500)
+    T.eq(letter.stack.wide, 800 - 2 * DaylightUI.Win.Parts.EDGE)
+end)
+
+-- The game's own words: the mailbox's globals win over ours, in the client's language.
+local function game(words, fn)
+    local keep = {}
+    for k, v in pairs(words) do keep[k] = _G[k]; _G[k] = v end
+    local ok, err = pcall(fn)
+    for k in pairs(words) do _G[k] = keep[k] end
+    if not ok then error(err, 0) end
+end
+
+T.test("mail: ns.Game takes the game's word, drops its colon, and falls back to ours", function()
+    local ns = load()
+    game({ MAIL_TO_LABEL = "Para:", MAIL_SUBJECT_LABEL = "Asunto :", SALE_PRICE_COLON = "Precio de venta:" }, function()
+        T.eq(ns.Game("MAIL_TO_LABEL", "To"), "Para")
+        T.eq(ns.Game("MAIL_SUBJECT_LABEL", "Subject"), "Asunto", "French puts a space before the colon")
+        T.eq(ns.Game("SALE_PRICE_COLON", "Sold for"), "Precio de venta", "a row label has no colon either")
+    end)
+    T.eq(ns.Game("NOT_A_GAME_STRING", "Subject"), "Subject")
+end)
+
+T.test("mail: the Send tab says what the game's tab says", function()
+    game({ SENDMAIL = "Enviar correo" }, function()
+        local ns = load()
+        MW.Open()
+        frame(20)
+        local text
+        for _, b in ipairs(ns.Window.frame.tabs) do if b.id == "send" then text = stub.Text(b.text) end end
+        T.eq(text, "Enviar correo")
+    end)
+end)
+
+T.test("inbox: a receipt uses the game's invoice words, and a COD letter says COD the game's way", function()
+    game({ PURCHASED_BY_COLON = "Comprador:", SALE_PRICE_COLON = "Precio de venta:", AMOUNT_RECEIVED_COLON = "Cantidad recibida:",
+           COD = "Contra reembolso" }, function()
+        local ns = load({ money = 0, letters = { LETTERS[1],
+            { sender = "Ysella Brightwind", subject = "Runecloth", cod = 60000, days = 2, items = { { name = "Runecloth", itemID = 14047, count = 20 } } } } })
+        MW.Open()
+        frame(20)
+        T.eq(stub.Text(lines(ns)[2].value), "Contra reembolso")
+        lines(ns)[1].lineSpec.onClick()
+        frame(5)
+        local text = {}
+        for _, b in ipairs(ns.Inbox.letter.stack.used) do if b:IsShown() and b.text and not b.lineSpec then text[#text + 1] = stub.Text(b.text) end end
+        local all = table.concat(text, "\n")
+        T.truthy(all:find("Comprador", 1, true) and all:find("Precio de venta", 1, true) and all:find("Cantidad recibida", 1, true) and not all:find("Comprador:", 1, true) and not all:find("Precio de venta:", 1, true), all)
+        T.falsy(all:find("Sold for", 1, true), "ours is only the fallback")
+    end)
+end)
+
+-- The NPC window's dialogue keys reach the mailbox: Space collects, as the button's
+-- hint says. It never steals Space from the game when the keys are off, on the Send
+-- page, or in a fight.
+T.test("inbox: Space collects all with dialogue keys on, and only then", function()
+    local ns = load({ money = 0, letters = { LETTERS[1], LETTERS[2] } })
+    MW.Open()
+    frame(20)
+    local f = ns.Window.frame
+    local k = f.keys
+    T.truthy(k and k:IsKeyboardEnabled(), "the mailbox listens for keys while open")
+    T.truthy(stub.Text(button(ns, "Collect all").text):find("Space", 1, true), "the button shows its key")
+    k:GetScript("OnKeyDown")(k, "SPACE")
+    T.eq(k:GetPropagateKeyboardInput(), false, "Space is taken, so the character doesn't jump")
+    settle()
+    T.eq(GetMoney(), 48500 + 15000, "Space collected everything")
+    k:GetScript("OnKeyUp")(k, "SPACE")
+    k:GetScript("OnKeyDown")(k, "W")
+    T.eq(k:GetPropagateKeyboardInput(), true, "other keys stay the game's")
+
+    ns.Window.ShowTab("send")
+    k:GetScript("OnKeyDown")(k, "SPACE")
+    T.eq(k:GetPropagateKeyboardInput(), true, "on the Send page Space is the game's")
+    ns.Window.ShowTab("inbox")
+
+    DaylightUI:Set("NPC", "keys", false)
+    MW.Leave(); frame(20); MW.Open(); frame(20)
+    k:GetScript("OnKeyDown")(k, "SPACE")
+    T.eq(k:GetPropagateKeyboardInput(), true, "keys off: Space is the game's")
+    T.falsy(stub.Text(button(ns, "Collect all").text):find("Space", 1, true), "and no hint")
+    DaylightUI:Set("NPC", "keys", true)
+end)
+
+T.test("inbox: Space after a fight starts goes to the game, and closing gives keys back", function()
+    local ns = load({ money = 0, letters = { LETTERS[1] } })
+    MW.Open()
+    frame(20)
+    local k = ns.Window.frame.keys
+    stub.EnterCombat()
+    k:GetScript("OnKeyDown")(k, "SPACE")
+    frame(5)
+    T.falsy(ns.Inbox.state.collecting, "nothing collected by a key in combat")
+    stub.LeaveCombat()
+    MW.Leave()
+    frame(20)
+    T.falsy(k:IsKeyboardEnabled(), "closed: no keys held")
 end)

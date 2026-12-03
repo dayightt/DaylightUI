@@ -116,25 +116,10 @@ function Data.SameFaction(f)
     return f == nil or f.faction == nil or mine == nil or f.faction == mine or Data.CanCrossFaction()
 end
 
--- One friend: { id, account, tag, favorite, status ("on", "away", "busy", "off"),
--- inGame (in this World of Warcraft), char, class, level, zone, race, faction
--- ("Alliance" or "Horde"), ruleset, game (another game's name), lastOnline (seconds
--- ago), note, broadcast, gameAccountID }.
-local function friend(info)
-    if type(info) ~= "table" then return nil end
-    local g = type(info.gameAccountInfo) == "table" and info.gameAccountInfo or {}
-    local f = { id = num(info.bnetAccountID), account = str(info.accountName) or str(info.battleTag) or "?",
-        tag = str(info.battleTag), favorite = info.isFavorite == true, note = str(info.note),
-        broadcast = str(info.customMessage), gameAccountID = num(g.gameAccountID) }
-    local online = g.isOnline == true
-    if not online then
-        f.status = "off"
-        f.lastOnline = ago(info.lastOnlineTime)
-        return f
-    end
-    if info.isDND == true or g.isGameBusy == true then f.status = "busy"
-    elseif info.isAFK == true or g.isGameAFK == true then f.status = "away"
-    else f.status = "on" end
+-- One game account's part of a friend: the character in this World of Warcraft, the
+-- realm, or the other game they're in.
+local function play(f, g)
+    f.gameAccountID = num(g.gameAccountID)
     f.inGame = g.clientProgram == Data.CLIENT_WOW and (g.wowProjectID == nil or g.wowProjectID == WOW_PROJECT_ID)
     if f.inGame then
         f.char, f.class, f.level = str(g.characterName), str(g.classFilename), num(g.characterLevel)
@@ -154,11 +139,85 @@ local function friend(info)
     return f
 end
 
+-- The Battle.net app itself and its launcher count as game accounts too; the game's
+-- own card leaves them out (BNET_CLIENT_APP, BNET_CLIENT_CLNT).
+local function launcher(program)
+    return program == (_G.BNET_CLIENT_APP or "App") or program == (_G.BNET_CLIENT_CLNT or "CLNT")
+end
+
+-- A friend can play on several game accounts at once (two copies of the game on one
+-- Battle.net account). GetFriendAccountInfo gives only the one in focus; the rest are
+-- read one by one, as the game's own friends card does.
+local function accounts(index, focus)
+    local B = bn()
+    local n = index and B and num(call(B.GetFriendNumGameAccounts, index)) or 0
+    if n < 2 then return nil end
+    local out = {}
+    for a = 1, n do
+        local g = call(B.GetFriendGameAccountInfo, index, a)
+        if type(g) == "table" and g.isOnline ~= false and g.hasFocus ~= true and not launcher(g.clientProgram)
+            and not (focus and num(g.gameAccountID) == focus) then
+            out[#out + 1] = play({}, g)
+        end
+    end
+    return #out > 0 and out or nil
+end
+
+-- One friend: { id, account, tag, favorite, status ("on", "away", "busy", "off"),
+-- inGame (in this World of Warcraft), char, class, level, zone, race, faction
+-- ("Alliance" or "Horde"), ruleset, game (another game's name), lastOnline (seconds
+-- ago), note, broadcast, gameAccountID, others (the other game accounts online, each
+-- with the same character fields) }. index: its place in the friends list, to read
+-- the other game accounts.
+local function friend(info, index)
+    if type(info) ~= "table" then return nil end
+    local g = type(info.gameAccountInfo) == "table" and info.gameAccountInfo or {}
+    local f = { id = num(info.bnetAccountID), account = str(info.accountName) or str(info.battleTag) or "?",
+        tag = str(info.battleTag), favorite = info.isFavorite == true, note = str(info.note),
+        broadcast = str(info.customMessage), gameAccountID = num(g.gameAccountID), friendLevel = num(info.friendLevel) }
+    -- When the broadcast was sent: the game's card says it for one sent within a year.
+    local sent = f.broadcast and ago(info.customMessageTime)
+    if sent and sent < 365 * 86400 then f.broadcastAgo = sent end
+    local online = g.isOnline == true
+    if not online then
+        f.status = "off"
+        f.lastOnline = ago(info.lastOnlineTime)
+        return f
+    end
+    if info.isDND == true or g.isGameBusy == true then f.status = "busy"
+    elseif info.isAFK == true or g.isGameAFK == true then f.status = "away"
+    else f.status = "on" end
+    play(f, g)
+    local others = accounts(index, f.gameAccountID)
+    -- In focus is whatever they touched last: when that's another game and a character
+    -- is in this one, the character leads, so the row, the filter and Invite see it.
+    if others and not f.inGame then
+        for i, o in ipairs(others) do
+            if o.inGame then
+                others[i] = play({}, g)
+                for _, k in ipairs({ "inGame", "char", "class", "level", "zone", "race", "faction", "guid", "realmID",
+                    "region", "realmName", "realm", "ruleset", "game", "gameAccountID" }) do
+                    f[k] = o[k]
+                end
+                break
+            end
+        end
+    end
+    f.others = others
+    return f
+end
+
 -- One friend by Battle.net account id (from a whisper conversation).
 function Data.Friend(id)
     local B = C_BattleNet
     if type(B) == "table" and type(id) == "number" and type(B.GetAccountInfoByID) == "function" then
-        return friend(B.GetAccountInfoByID(id))
+        -- Its place in the list too, so its other game accounts are read.
+        local n, index = num(call(BNGetNumFriends)) or 0, nil
+        for i = 1, n do
+            local info = call(B.GetFriendAccountInfo, i)
+            if type(info) == "table" and num(info.bnetAccountID) == id then index = i; break end
+        end
+        return friend(B.GetAccountInfoByID(id), index)
     end
 end
 
@@ -169,7 +228,7 @@ function Data.Friends()
     local n = call(BNGetNumFriends)
     if not (B and num(n)) then return out end
     for i = 1, n do
-        local f = friend(call(B.GetFriendAccountInfo, i))
+        local f = friend(call(B.GetFriendAccountInfo, i), i)
         if f then
             f.index = i
             out[#out + 1] = f
@@ -195,15 +254,11 @@ function Data.Ignores()
 end
 
 -- The player's own Battle.net status ("on", "away", "busy" or "hidden" when appearing
--- offline) and broadcast. BNGetInfo doesn't say whether you appear offline: your own
--- account info does.
+-- offline) and broadcast. BNGetInfo's 8th return says whether you appear offline, read
+-- first like the game's own SocialUIUtil.GetPresenceTypeSelf.
 function Data.Me()
-    local _, tag, _, broadcast, afk, dnd = call(BNGetInfo)
-    local status = dnd == true and "busy" or afk == true and "away" or "on"
-    local B, guid = bn(), call(UnitGUID, "player")
-    local me = B and type(guid) == "string" and call(B.GetAccountInfoByGUID, guid)
-    local game = type(me) == "table" and me.gameAccountInfo
-    if type(game) == "table" and game.isAppearOffline == true then status = "hidden" end
+    local _, tag, _, broadcast, afk, dnd, _, hidden = call(BNGetInfo)
+    local status = hidden == true and "hidden" or afk == true and "away" or dnd == true and "busy" or "on"
     return status, str(broadcast), str(tag)
 end
 
@@ -227,9 +282,15 @@ function Data.Broadcast(text)
     if B then call(B.SetCustomMessage, text or "") end
 end
 
+-- Who a whisper to a friend goes to (Pad.Whisper, Pad.WhisperOver).
+function Data.FriendWho(f)
+    if not (f and f.account) then return nil end
+    return { bn = f.id, name = f.account }
+end
+
 function Data.WhisperFriend(f)
-    if not (f and f.account) then return end
-    DUI.Pad.Whisper({ bn = f.id, name = f.account })
+    local who = Data.FriendWho(f)
+    if who then DUI.Pad.Whisper(who) end
 end
 
 -- Invite when they're in this game, on the same ruleset and faction (or a server that
@@ -247,21 +308,194 @@ end
 -- The game's FriendsFrame_InviteOrRequestToJoin: a friend who is already in a group is
 -- asked to be invited ("request"), anyone else is invited. The type comes from the
 -- game's GetDisplayedInviteType when this client has it.
--- What the button does for this friend: "INVITE", or "REQUEST_INVITE" (ask to join theirs).
+-- What the button does for this friend: "INVITE", "SUGGEST_INVITE" (you're in a group you
+-- don't lead: the leader is asked) or "REQUEST_INVITE" (ask to join theirs). The game's
+-- cross-faction kinds ("..._CROSS_FACTION") count as their plain kind.
 function Data.InviteKind(f)
-    local kind = (f and f.guid and type(GetDisplayedInviteType) == "function") and call(GetDisplayedInviteType, f.guid) or nil
-    return kind == "REQUEST_INVITE" and "REQUEST_INVITE" or "INVITE"
+    local kind = (f and f.guid and type(GetDisplayedInviteType) == "function") and str(call(GetDisplayedInviteType, f.guid)) or nil
+    if kind and kind:find("^REQUEST_INVITE") then return "REQUEST_INVITE" end
+    if kind and kind:find("^SUGGEST_INVITE") then return "SUGGEST_INVITE" end
+    return "INVITE"
 end
 
+-- The game's FriendsListUtil.InviteOrRequestToJoin: a request goes to the friend, a
+-- suggestion to a full party stops with the game's own message, anything else invites.
 function Data.InviteFriend(f)
     local B = bn()
     if not (B and Data.CanInviteFriend(f)) then return end
-    if Data.InviteKind(f) == "REQUEST_INVITE" and type(BNRequestInviteFriend) == "function" then
+    local kind = Data.InviteKind(f)
+    if kind == "REQUEST_INVITE" and type(BNRequestInviteFriend) == "function" then
         call(BNRequestInviteFriend, f.gameAccountID)
-    else
-        call(B.InviteFriend, f.gameAccountID)
+        return
     end
+    local P = party()
+    if kind == "SUGGEST_INVITE" and P and call(P.IsPartyFull) == true then
+        if UIErrorsFrame and ERR_GROUP_FULL then UIErrorsFrame:AddMessage(ERR_GROUP_FULL, 1, 0.1, 0.1) end
+        return
+    end
+    call(B.InviteFriend, f.gameAccountID)
 end
+
+local blockOf
+
+-- Everyone a friend could be invited as: the character in focus and each other game
+-- account, as the game's invite button lists them (FriendsListTemplates'
+-- ShowPartyInviteTargetSelectionDropdown). Each: { acc (the account, as Data.InviteFriend
+-- takes it), ok (can be invited now), why (or why not) }. Other games are listed too,
+-- off, as the game's menu has them.
+function Data.InviteTargets(f)
+    local out = {}
+    if not f or f.status == "off" then return out end
+    local function add(a)
+        if a.inGame or a.game then
+            local ok = Data.CanInviteFriend(a)
+            out[#out + 1] = { acc = a, ok = ok, why = not ok and blockOf(a) or nil }
+        end
+    end
+    add(f)
+    for _, o in ipairs(f.others or {}) do add(o) end
+    return out
+end
+
+-- How many of them can be invited now: two or more and the game asks which.
+function Data.Invitable(f)
+    local n, first = 0, nil
+    for _, t in ipairs(Data.InviteTargets(f)) do
+        if t.ok then n = n + 1; first = first or t.acc end
+    end
+    return n, first
+end
+
+-- Why an online friend can't be invited, in the game's own words (FriendsListUtil's
+-- GetGameAccountPartyInviteRestriction and its ERR_TRAVEL_PASS texts), or nil when they can
+-- be, or are offline, or are already in the group.
+-- One game account's reason, whatever their other accounts allow.
+function blockOf(f)
+    if not f or f.status == "off" or Data.CanInviteFriend(f) then return nil end
+    if not f.inGame then return _G.ERR_TRAVEL_PASS_NOT_WOW or L["Not playing World of Warcraft"] end
+    if f.char and Data.InGroup(f.char, f.realmName) then return nil end
+    if not Data.SameFaction(f) then return _G.ERR_TRAVEL_PASS_NOT_ALLIED or L["Not of your faction"] end
+    if f.realmID == 0 then return _G.ERR_TRAVEL_PASS_NO_INFO or L["No realm information yet"] end
+    if f.region == false then return _G.ERR_TRAVEL_PASS_DIFFERENT_REGION or L["In another region"] end
+    if not Data.SameRuleset(f.realm) then return L["On another ruleset"] end
+    return nil
+end
+
+function Data.InviteBlock(f)
+    -- Another of their accounts can be invited: nothing to explain on the friend.
+    if f and f.others and Data.Invitable(f) > 0 then return nil end
+    return blockOf(f)
+end
+
+-- Report a player through the game's own report window, as its menus do
+-- (UnitPopupReportButtonMixin): a player location from the character's GUID, offered only
+-- when the game says that player can be reported. kind: an Enum.ReportType name
+-- ("Friend", "RecentAlly", "GroupMember").
+local function location(guid)
+    local PL = _G.PlayerLocation
+    guid = str(guid)
+    if not (guid and type(PL) == "table" and type(PL.CreateFromGUID) == "function") then return nil end
+    return call(PL.CreateFromGUID, PL, guid)
+end
+
+function Data.CanReport(guid)
+    local R = type(C_ReportSystem) == "table" and C_ReportSystem or nil
+    local loc = R and location(guid)
+    return loc ~= nil and call(R.CanReportPlayer, loc) == true
+end
+
+-- A request is reported by its Battle.net id, as the game's Decline menu does.
+local function bnLocation(id)
+    local PL = _G.PlayerLocation
+    if not (num(id) and type(PL) == "table" and type(PL.CreateFromBattleNetID) == "function") then return nil end
+    return call(PL.CreateFromBattleNetID, PL, id)
+end
+
+function Data.ReportRequest(r)
+    local info, frame = _G.ReportInfo, _G.ReportFrame
+    local types = Enum and Enum.ReportType
+    local loc = r and bnLocation(r.id)
+    if not (loc and type(info) == "table" and info.CreateReportInfoFromType and type(frame) == "table" and frame.InitiateReport and types and types.Friend) then return end
+    DUI.SafeCall(function()
+        local report = info:CreateReportInfoFromType(types.Friend)
+        if report then frame:InitiateReport(report, r.account, loc, true) end
+    end)
+end
+
+function Data.Report(kind, name, guid, bnet)
+    if not Data.CanReport(guid) then return end
+    local info, frame = _G.ReportInfo, _G.ReportFrame
+    local types = Enum and Enum.ReportType
+    if not (type(info) == "table" and info.CreateReportInfoFromType and type(frame) == "table" and frame.InitiateReport and types and types[kind]) then return end
+    DUI.SafeCall(function()
+        local report = info:CreateReportInfoFromType(types[kind])
+        if report then frame:InitiateReport(report, name, location(guid), bnet == true) end
+    end)
+end
+
+-- A character's name shown selected in a box, to copy with Ctrl+C (the game's Copy
+-- Character Name: an addon can't write the clipboard). The name without its realm, as the
+-- game copies it.
+function Data.CopyName(name)
+    name = str(name)
+    if not name then return end
+    DUI.Widgets.Ask({ key = "copyName", text = L["Press Ctrl+C to copy the name."], yes = CLOSE or L["Close"], no = false,
+        input = { initial = (name:match("^([^%-]+)") or name), locked = true } })
+end
+
+-- Battle.net blocked players (BNGetNumBlocked, BNGetBlockedInfo): { id, name }.
+function Data.Blocked()
+    local out = {}
+    local n = num(call(BNGetNumBlocked)) or 0
+    for i = 1, n do
+        local id, name = call(BNGetBlockedInfo, i)
+        id, name = num(id), str(name)
+        if id and name then out[#out + 1] = { id = id, name = name } end
+    end
+    return out
+end
+
+function Data.Unblock(id) local B = bn(); if B and id then call(B.SetBlocked, id, false) end end
+
+-- The game's friends lists turned off for this account (parental controls and the like).
+function Data.FriendsOff()
+    local R = type(C_SocialRestrictions) == "table" and C_SocialRestrictions or nil
+    return R ~= nil and call(R.IsFriendsDisabled) == true
+end
+
+-- Connected to Battle.net: without it there are no friends, requests or status.
+function Data.Connected()
+    if type(BNConnected) ~= "function" then return true end
+    return call(BNConnected) == true
+end
+
+-- A friend's friends (the game's View friends, FriendsFriendsFrame): asked from
+-- Battle.net, then read when BN_REQUEST_FOF_SUCCEEDED says they came. A World of
+-- Warcraft (title) friend's can't be viewed.
+function Data.CanViewFriends(f)
+    return f ~= nil and f.id ~= nil and f.friendLevel ~= Data.TITLE_FRIEND and type(BNRequestFOFInfo) == "function"
+end
+
+function Data.AskFriendsOf(f) if Data.CanViewFriends(f) then call(BNRequestFOFInfo, f.id) end end
+
+-- view: "all", "potential" (not your friends yet) or "mutual". { id, name, mutual }.
+function Data.FriendsOf(f, view)
+    local out = {}
+    if not (f and f.id) then return out end
+    local mutual, potential = call(BNGetNumFOF, f.id)
+    mutual, potential = num(mutual) or 0, num(potential) or 0
+    local showMutual = view ~= "potential"
+    local showPotential = view ~= "mutual"
+    local n = (showMutual and mutual or 0) + (showPotential and potential or 0)
+    for i = 1, n do
+        local id, name, isMutual = call(BNGetFOFInfo, showMutual, showPotential, i)
+        id, name = num(id), str(name)
+        if id and name then out[#out + 1] = { id = id, name = name, mutual = isMutual == true } end
+    end
+    return out
+end
+
+function Data.RequestFriend(id) if num(id) then call(BNSendFriendInviteByID, id) end end
 
 function Data.SetNote(f, note) if f and f.id then call(BNSetFriendNote, f.id, note or "") end end
 function Data.SetFavorite(f, on) if f and f.id then call(BNSetFriendFavoriteFlag, f.id, on == true) end end
@@ -294,7 +528,9 @@ function Data.Invites()
     for i = 1, n do
         local info = B and call(B.GetFriendInviteInfo, i)
         if type(info) == "table" and num(info.inviteID) then
-            out[#out + 1] = { id = info.inviteID, account = str(info.accountName) or "?", age = ago(info.creationTimestamp) }
+            -- level: Enum.BattleNetFriendLevel (1 BattleTag, 2 Real ID, 3 a World of Warcraft friend).
+            out[#out + 1] = { id = info.inviteID, account = str(info.accountName) or "?", age = ago(info.creationTimestamp),
+                level = num(info.friendLevel) }
         end
     end
     return out
@@ -302,6 +538,11 @@ end
 
 function Data.Accept(id) call(BNAcceptFriendInvite, id) end
 function Data.Decline(id) call(BNDeclineFriendInvite, id) end
+-- The game offers Block only for a Battle.net request, never a World of Warcraft friend's
+-- (FriendsListUtil.CanAddFriendRequestSenderToBattleNetBlockList).
+Data.TITLE_FRIEND = 3
+function Data.CanBlock(r) return r ~= nil and r.level ~= nil and r.level ~= Data.TITLE_FRIEND end
+
 -- Same as CONFIRM_BLOCK_INVITES' OnAccept in the game's dialog defs.
 function Data.Block(id)
     local B = bn()
@@ -316,10 +557,12 @@ end
 Data.KIND = { [1] = "party", [2] = "party", [12] = "party", [13] = "party", [14] = "party", [15] = "party",
     [16] = "party", [17] = "party", [3] = "trade", [5] = "trade", [6] = "trade", [7] = "trade", [8] = "trade",
     [9] = "trade", [10] = "trade", [4] = "whisper", [23] = "legacy" }
-Data.KIND_WORDS = { party = L["Grouped with you"], trade = L["Traded with you"], whisper = L["Whispered"], legacy = L["Legacy friend"] }
+DUI.WithLanguage(function()
+    Data.KIND_WORDS = { party = L["Grouped with you"], trade = L["Traded with you"], whisper = L["Whispered"], legacy = L["Legacy friend"] }
+end)
 
 local function classToken(id)
-    local info = id and type(C_ClassInfo) == "table" and call(C_ClassInfo.GetClassInfo, id)
+    local info = id and type(C_CreatureInfo) == "table" and call(C_CreatureInfo.GetClassInfo, id)
     return type(info) == "table" and str(info.classFile) or nil
 end
 
@@ -345,9 +588,18 @@ local function ally(a)
     end
     if not (out.guid and out.name) then return nil end
     out.status = not out.online and "off" or s.isDND == true and "busy" or s.isAFK == true and "away" or "on"
+    -- How long the pin keeps them (the game warns near the end), and a friend request sent
+    -- to them this session.
+    local pin = num(s.pinExpirationDate)
+    local now = type(GetServerTime) == "function" and num(GetServerTime()) or time()
+    if pin then out.pinLeft = math.max(1, pin - now) end
+    out.requested = s.friendRequestSentThisSession == true
     if type(last) == "table" then
         out.kind = Data.KIND[last.type] or "other"
-        out.what = str(last.description) or Data.KIND_WORDS[out.kind] or L["Met you"]
+        -- The game's own line for it: where, the raid's difficulty, the item crafted.
+        local U = _G.RecentAlliesUtil
+        local context = type(U) == "table" and type(last.contextData) == "table" and str(call(U.GenerateContextStringForInteraction, last)) or nil
+        out.what = context or str(last.description) or Data.KIND_WORDS[out.kind] or L["Met you"]
         out.when = ago(last.timestamp)
     else
         out.kind, out.what = out.legacy and "legacy" or "other", out.legacy and L["Legacy friend"] or L["Met you"]
@@ -470,22 +722,24 @@ function Data.CanMove() return Data.Leads() or call(UnitIsGroupAssistant, "playe
 
 -- Roster entries: { index, unit, name, rank (2 leader, 1 assistant), group, level,
 -- class, token, zone, online, dead, role ("TANK", "HEALER", "DAMAGER" or nil), ready
--- ("ready", "notready", "waiting" or nil) }.
+-- ("ready", "notready", "waiting" or nil), duty ("MAINTANK", "MAINASSIST" or nil: the
+-- raid's main tank or main assist) }.
 function Data.Roster()
     local out = {}
     if not Data.InRaid() then return out end
     local n = num(call(GetNumGroupMembers)) or 0
     for i = 1, math.min(n, Data.GROUPS * Data.GROUP_SIZE) do
-        local name, rank, group, level, class, token, zone, online, dead, _, _, role = call(GetRaidRosterInfo, i)
+        local name, rank, group, level, class, token, zone, online, dead, duty, _, role = call(GetRaidRosterInfo, i)
         -- Nothing documents these as plain (legacy call), so a secret value is treated as
         -- online, alive, no role, and never compared.
         name = str(name)
-        online, dead, role = plainBool(online), plainBool(dead), str(role)
+        online, dead, role, duty = plainBool(online), plainBool(dead), str(role), str(duty)
         if name then
             local unit = "raid" .. i
             out[#out + 1] = { index = i, unit = unit, name = name, rank = num(rank) or 0, group = num(group) or 1,
                 level = num(level), class = str(class), token = str(token), zone = str(zone), online = online ~= false,
                 dead = dead == true, role = (role == "TANK" or role == "HEALER" or role == "DAMAGER") and role or nil,
+                duty = (duty == "MAINTANK" or duty == "MAINASSIST") and duty or nil,
                 ready = str(call(GetReadyCheckStatus, unit)) }
         end
     end
@@ -533,17 +787,47 @@ function Data.Convert()
     if P and Data.CanConvert() then call(P.ConvertToRaid) end
 end
 
--- Saved raids: { name, reset (seconds left), killed, bosses }, locked ones only.
+-- The game's Raid Info list: every saved instance, then saved world bosses.
+-- { index, name, difficulty, reset (seconds left), killed, bosses, locked, extended,
+-- expired, canExtend, worldBoss }. An expired lock stays listed, grayed, as the game has
+-- it: its lock can still be brought back where the client lets it.
 function Data.Saved()
     local out = {}
     local n = num(call(GetNumSavedInstances)) or 0
     for i = 1, n do
-        local name, _, reset, _, locked, _, _, isRaid, _, _, bosses, killed = call(GetSavedInstanceInfo, i)
-        if str(name) and locked and isRaid ~= false then
-            out[#out + 1] = { name = name, reset = num(reset), bosses = num(bosses), killed = num(killed) }
+        local name, _, reset, _, locked, extended, _, _, _, difficulty, bosses, killed, extendDisabled = call(GetSavedInstanceInfo, i)
+        if str(name) then
+            locked, extended = locked == true, extended == true
+            out[#out + 1] = { index = i, name = name, difficulty = str(difficulty), reset = num(reset), bosses = num(bosses),
+                killed = num(killed), locked = locked, extended = extended, expired = not (locked or extended),
+                canExtend = extendDisabled ~= true }
+        end
+    end
+    for i = 1, num(call(GetNumSavedWorldBosses)) or 0 do
+        local name, _, reset = call(GetSavedWorldBossInfo, i)
+        if str(name) then
+            out[#out + 1] = { index = i, name = name, difficulty = _G.RAID_INFO_WORLD_BOSS or L["World boss"], reset = num(reset),
+                locked = true, worldBoss = true }
         end
     end
     return out
+end
+
+-- Extending a lock is a feature the client may not have (C_RaidLocks says).
+function Data.ExtendSupported()
+    local R = type(C_RaidLocks) == "table" and C_RaidLocks or nil
+    return R ~= nil and call(R.IsRaidLockExtendFeatureSupported) == true
+end
+
+-- The game's Extend button: keep, release, or bring back a lock, then ask again.
+function Data.Extend(r)
+    if not (r and not r.worldBoss and r.canExtend and Data.ExtendSupported()) then return end
+    call(SetSavedInstanceExtend, r.index, not r.extended)
+    call(RequestRaidInfo)
+end
+
+function Data.SavedLink(r)
+    if r and not r.worldBoss then return str(call(GetSavedInstanceChatLink, r.index)) end
 end
 
 function Data.AskSaved() call(RequestRaidInfo) end

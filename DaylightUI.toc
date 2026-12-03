@@ -8,9 +8,10 @@
 ## Notes-esMX: Un conjunto de interfaz suave y minimalista. Este es el núcleo; carga junto a él los módulos que quieras.
 ## Notes-deDE: Ein sanftes, schlichtes UI-Paket. Das ist der Kern; lade die gewünschten Module dazu.
 ## Author: Daylight
+## Category: DaylightUI
 ## X-Curse-Project-ID: 1712997
 ## X-Wago-ID: n6VYLONd
-## Version: 1.9.5
+## Version: 2.6
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## SavedVariables: DaylightUIDB
 ## AddonCompartmentFunc: DaylightUI_OpenOptions
@@ -31,6 +32,7 @@ Core.lua
 DB.lua
 Pixel.lua
 Style.lua
+Palette.lua
 Tips.lua
 GameFonts.lua
 DamageText.lua
@@ -39,18 +41,25 @@ Sound.lua
 Pad.lua
 Media.lua
 Health.lua
+Weapons.lua
 Threat.lua
 Interrupt.lua
+Dodges.lua
 Spots.lua
 Dots.lua
 DotsDraw.lua
 PrivateAuras.lua
 Taint.lua
+Watchdog.lua
 BugReport.lua
 PlateReport.lua
+WorldWatch.lua
 Gradients.lua
 BarFx.lua
 BarFxStyles.lua
+BarFxSoft.xml
+BarFxSoft.lua
+BarFxDaybreak.lua
 Movers.lua
 Fade.lua
 FadeUpgrade.lua
@@ -77,9 +86,15 @@ Installer.lua
 InstallerDraft.lua
 InstallerPages.lua
 InstallerCards.lua
+InstallerScreen.lua
 InstallerUI.lua
+InstallerChrome.lua
 InstallerSteps.lua
 InstallerPlugins.lua
+InstallerLooks.lua
+InstallerDuel.lua
+Welcome.lua
+Clashes.lua
 Profiles.lua
 Alts.lua
 Plugins.lua
@@ -152,6 +167,7 @@ Inspect\Module.lua
 Craft\Defaults.lua
 Craft\SkillUps.lua
 Craft\Data.lua
+Craft\Profit.lua
 Craft\Share.lua
 Craft\Spells.lua
 Craft\List.lua
@@ -191,6 +207,18 @@ Social\Raid.lua
 Social\Window.lua
 Social\Options.lua
 Social\Module.lua
+Guild\Defaults.lua
+Guild\Data.lua
+Guild\Window.lua
+Guild\Clubs.lua
+Guild\Menus.lua
+Guild\Card.lua
+Guild\Roster.lua
+Guild\Chat.lua
+Guild\Info.lua
+Guild\News.lua
+Guild\Options.lua
+Guild\Module.lua
 Legacy\Defaults.lua
 Legacy\Data.lua
 Legacy\Progress.lua

@@ -1,7 +1,7 @@
 -- Small read-only window for someone else's profession, opened from a linked
 -- profession or a guild member. One column: owner and skill, a search, and their
 -- recipes by category with materials. No crafting, tabs or spells. The game's frame
--- stays parked under the veil like for the player's own (Window.lua), so closing one
+-- stays parked aside like for the player's own (Window.lua), so closing one
 -- closes the other; both read the same trade skill, so only one shows at a time.
 
 local _, DUI = ...
@@ -25,16 +25,14 @@ View.ITEM_WAIT = 0.2   -- s to let item info settle before re-reading the list
 local function open() return View.frame ~= nil and Win.IsOpen(View.frame) end
 
 local function keep(recipe)
-    return not View.filter or string.find(string.lower(recipe.name), View.filter, 1, true) ~= nil
+    return not View.filter or ns.List.Matches(recipe, View.filter)
 end
 
--- Click: Shift links the recipe, like the player's own list. Nothing else here.
+-- Click: only the modified clicks of the player's own list (no tracking of
+-- someone else's recipe: Data.CanTrack says no while viewing).
 local function onClick(b)
     local r = b.lineSpec and b.lineSpec.recipe
-    if not (r and IsModifiedClick and IsModifiedClick("CHATLINK")) then return end
-    local link = ns.Data.RecipeLink(r)
-    local insert = ChatFrameUtil and ChatFrameUtil.InsertLink or ChatEdit_InsertLink
-    if link and type(insert) == "function" then insert(link) end
+    if r then ns.List.ModifiedClick(r) end
 end
 
 function View.Render(keepScroll)
@@ -103,8 +101,8 @@ local function build(page)
     page.bar = W.Bar(page, W.BAR_H)
     page.bar:SetPoint("TOPLEFT", page, "TOPLEFT", View.EDGE, -View.BAR_Y)
     page.bar:SetPoint("TOPRIGHT", page, "TOPRIGHT", -View.EDGE, -View.BAR_Y)
-    page.search = W.Input(page, { search = true, hint = SEARCH or L["Search"], onChange = function(t)
-        View.filter = (type(t) == "string" and t ~= "") and string.lower(t) or nil
+    page.search = W.Input(page, { search = true, itemNames = true, hint = SEARCH or L["Search"], onChange = function(t)
+        View.filter = ns.List.ParseSearch(t)
         View.Render()
     end })
     page.search:SetPoint("TOPLEFT", page, "TOPLEFT", View.EDGE, -View.SEARCH_Y)
@@ -147,7 +145,7 @@ end
 
 function View.Build()
     if View.frame then return View.frame end
-    local f = Win.New({ name = View.NAME, back = "Professions", w = View.W, h = View.H, portrait = true })
+    local f = Win.New({ name = View.NAME, escape = false, back = "Professions", w = View.W, h = View.H, portrait = true })
     View.frame = f
     f.onClose = function() ns.Window.Close() end
     Win.AddPage(f, "view", { Build = build, pieces = pieces, w = View.W, h = View.H })

@@ -11,7 +11,8 @@ local L = DUI.L
 local BarFx = {}
 DUI.BarFx = BarFx
 
-BarFx.STYLES = { flow = L["Flow"], tide = L["Tide"] }
+-- Each style's name, looked up when shown (a picked language goes on after load).
+BarFx.STYLES = { flow = function() return L["Flow"] end, tide = function() return L["Tide"] end }
 BarFx.ORDER = { "flow", "tide" }
 
 -- Power bars on "By power type": the style that suits each power. A style not
@@ -27,7 +28,11 @@ local byFill = setmetatable({}, { __mode = "k" })  -- fill texture -> bar
 function BarFx.Choices(auto)
     local values, order = { none = NONE or L["None"] }, { "none" }
     if auto then values.auto = L["By power type"]; order[2] = "auto" end
-    for _, k in ipairs(BarFx.ORDER) do values[k] = BarFx.STYLES[k]; order[#order + 1] = k end
+    for _, k in ipairs(BarFx.ORDER) do
+        local label = BarFx.STYLES[k]
+        values[k] = type(label) == "function" and label() or label
+        order[#order + 1] = k
+    end
     return values, order
 end
 
@@ -37,7 +42,7 @@ BarFx.KINDS = { "health", "power", "cast", "swing" }
 -- barFx.health, a cast bar's barFx...), one table per bar like this. A key
 -- the table doesn't have reads as here.
 BarFx.DEFAULTS = { style = "none", speed = 1, strength = 1, colors = "bar",
-    colorA = { 0.25, 0.45, 0.85 }, colorB = { 0.95, 0.6, 0.3 }, react = true, reactSize = 1 }
+    colorA = { 0.25, 0.45, 0.85 }, colorB = { 0.95, 0.6, 0.3 }, react = true, reactSize = 1, flip = false }
 
 -- A fresh copy of the defaults, for a module's own defaults.
 function BarFx.Defaults()
@@ -143,7 +148,9 @@ end
 local function playFlow(s)
     local h = s.flow
     stopFlow(h)
-    h.anim:Play()
+    -- Played backwards, the rolling sheets roll the other way along the bar.
+    local back = s.flip == true
+    h.anim:Play(back)
     setSpeedOf(s)
     local n, token = h.waves or 0, h.playing
     for i = 1, n do
@@ -151,7 +158,7 @@ local function playFlow(s)
         local wait = BarFx.FLOW_LOOP * i / (n + 1) / math.max(0.01, s.speed or 1)
         C_Timer.After(wait, function()
             if h.playing ~= token or not h.shown or h.isSweep or i > (h.waves or 0) then return end
-            e.anim:Play()
+            e.anim:Play(back)
             setSpeedOf(s)
             e.live = true
             e.tex:SetAlpha(0)
@@ -161,20 +168,27 @@ local function playFlow(s)
     end
 end
 
--- Flow: the bar's own two colors rolling along it. A base of the bar's own
--- texture in the first color and a soft wave in the second over it
--- (barfx-wave.png, eased on a cosine, so the turns have no crease), or on a
--- Daylight sweep bar the sweep itself there and back (barfx-sweep.png). Both
--- are flipbook sheets the game steps through, so nothing moves out of the
--- fill: each layer is laid exactly over it and wears the fill's own masks (its
--- moving angled edge, and the bar's still ends), as the bar's texture layer
--- does. They sit just over the fill and under everything else drawn on the bar
--- (hidden-class colors, a cast's "can't interrupt" color).
+-- Flow: the bar's own two colors rolling along it, or on a Daylight sweep bar
+-- the sweep itself there and back (barfx-sweep.png). The waves are flipbook
+-- sheets the game steps through, so nothing moves out of the fill: each layer
+-- is laid exactly over it and wears the fill's own masks (its moving angled
+-- edge, and the bar's still ends), as the bar's texture layer does. They sit
+-- just over the fill and under everything else drawn on the bar (hidden-class
+-- colors, a cast's "can't interrupt" color).
+-- The bar's texture has to show all along the bar, crest and trough: a plain
+-- wave laid over it hid its shading wherever the wave stood, so every bar
+-- texture looked the same. So the base wears the bar's own texture in what the
+-- two colors share (the lower of each channel), and two soft waves ADD the
+-- rest on top: the second color's share on a cosine (barfx-wave.png, eased, so
+-- the turns have no crease) and the first's on its mirror (barfx-wave-ebb.png,
+-- one minus the wave). The colors still roll exactly between the two, with
+-- the texture's shading under them.
 -- No layer is drawn in MOD: one with a mask wipes out what lies under it where
 -- the mask cuts it away, so the world showed through past the fill's angled
 -- edge (seen in game).
 BarFx.WHITE = "Interface\\Buttons\\WHITE8X8"
 BarFx.WAVE = DUI.MEDIA .. "barfx-wave.png"
+BarFx.WAVE_EBB = DUI.MEDIA .. "barfx-wave-ebb.png"
 BarFx.SWEEP = DUI.MEDIA .. "barfx-sweep.png"
 BarFx.FRAMES = 256   -- rows in the sheets (tools/make_barfx.py)
 BarFx.FILL_SUB = -7   -- the fill's sublevel while a style shows; Flow just above, lights over it (BarFx.FX_SUB), the bar's overlays from 1
@@ -194,16 +208,20 @@ end
 
 local function buildFlow(s)
     local bar = s.bar
-    local h = {}
+    local h = { bar = bar }
     h.anim = bar:CreateAnimationGroup()
     h.anim:SetLooping("REPEAT")
     h.base = bar:CreateTexture(nil, "ARTWORK", nil, BarFx.FILL_SUB + 1)
     h.sweep = bar:CreateTexture(nil, "ARTWORK", nil, BarFx.FILL_SUB + 1)
     h.wave = bar:CreateTexture(nil, "ARTWORK", nil, BarFx.FILL_SUB + 2)
-    h.layers = { h.base, h.sweep, h.wave }
+    h.ebb = bar:CreateTexture(nil, "ARTWORK", nil, BarFx.FILL_SUB + 2)
+    h.wave:SetBlendMode("ADD")
+    h.ebb:SetBlendMode("ADD")
+    h.layers = { h.base, h.sweep, h.wave, h.ebb }
     for _, t in ipairs(h.layers) do Style.FollowFill(bar, t) end
     flipbook(h.anim, h.sweep)
     flipbook(h.anim, h.wave)
+    flipbook(h.anim, h.ebb)
     -- The game stops a frame's animations while it's hidden: start again on show.
     h.extra, h.waves = {}, 0
     bar:HookScript("OnShow", function()
@@ -220,7 +238,8 @@ local function extraWave(s, i)
     if e then return e end
     e = { anim = s.bar:CreateAnimationGroup() }
     e.anim:SetLooping("REPEAT")
-    e.tex = s.bar:CreateTexture(nil, "ARTWORK", nil, BarFx.FILL_SUB + 2)
+    -- Laid over the added pair: drawn under it, the pair would add onto it.
+    e.tex = s.bar:CreateTexture(nil, "ARTWORK", nil, BarFx.FILL_SUB + 3)
     Style.FollowFill(s.bar, e.tex)
     flipbook(e.anim, e.tex)
     h.extra[i] = e
@@ -229,13 +248,17 @@ local function extraWave(s, i)
 end
 
 local function showFlow(h, on)
+    local was = h.shown
     h.shown = on
     h.base:SetShown(on and not h.isSweep)
     h.sweep:SetShown(on and h.isSweep == true)
     h.wave:SetShown(on and not h.isSweep)
+    h.ebb:SetShown(on and not h.isSweep and h.ebbOn == true)
     for i, e in ipairs(h.extra or {}) do
         e.tex:SetShown(on and not h.isSweep and i <= (h.waves or 0) and e.live == true)
     end
+    -- A fill in three or more colors hides its pieces under Flow, and shows them again after.
+    if was ~= on then Style.LayBarStops(h.bar) end
 end
 
 -- Laid over the fill, so a size change needs nothing.
@@ -273,11 +296,17 @@ local function paintFlow(s)
         h.sweep:SetTexture(BarFx.SWEEP, "CLAMP", "CLAMP")
         h.sweep:SetVertexColor(1, 1, 1, alpha)
     else
-        -- The bar's own texture, so its shading stays.
+        -- The bar's own texture, so its shading stays, in what both colors
+        -- share; the waves add each color's own part over it.
+        local r, g, b = math.min(lo[1], hi[1]), math.min(lo[2], hi[2]), math.min(lo[3], hi[3])
         h.base:SetTexture(grain or BarFx.WHITE, "CLAMP", "CLAMP")
-        h.base:SetVertexColor(lo[1], lo[2], lo[3], alpha)
+        h.base:SetVertexColor(r, g, b, alpha)
         h.wave:SetTexture(BarFx.WAVE, "CLAMP", "CLAMP")
-        h.wave:SetVertexColor(hi[1], hi[2], hi[3], alpha)
+        h.wave:SetVertexColor(hi[1] - r, hi[2] - g, hi[3] - b, alpha)
+        -- A lighter shade of one color adds nothing on the ebb: no layer then.
+        h.ebbOn = lo[1] > r or lo[2] > g or lo[3] > b
+        h.ebb:SetTexture(BarFx.WAVE_EBB, "CLAMP", "CLAMP")
+        h.ebb:SetVertexColor(lo[1] - r, lo[2] - g, lo[3] - b, alpha)
         for i = 1, waves do
             local t, c = h.extra[i].tex, stops[i + 2]
             t:SetTexture(BarFx.WAVE, "CLAMP", "CLAMP")
@@ -288,7 +317,8 @@ local function paintFlow(s)
     return true, more
 end
 
--- More styles plug in here (BarFxStyles.lua): BarFx.Add(key, label, def), def =
+-- More styles plug in here (BarFxStyles.lua): BarFx.Add(key, label, def), label a
+-- string or a function returning it (looked up when shown), def =
 -- { flow = true (Flow's rolling colors under it), build(s) -> piece, layout(s, p, w, h),
 --   paint(s, p, lo, hi, alpha), show(s, p, on), kick(s, p, dir, size) }.
 -- A piece is built the first time its style is picked, then kept.
@@ -302,6 +332,25 @@ end
 local function flowFor(style)
     local def = BarFx.DEFS[style]
     return style == "flow" or (def ~= nil and def.flow == true)
+end
+
+-- Plays a style's looping group. over starts it from the top; one the client
+-- stopped (hidden, a loading screen) is started again.
+function BarFx.PlayLoop(s, g, over)
+    if over or not g:IsPlaying() then
+        g:Stop()
+        g:Play()
+    end
+    if g.SetAnimationSpeedMultiplier then g:SetAnimationSpeedMultiplier(math.max(0.05, s.speed or 1)) end
+end
+
+-- Whether a style draws its end on the fill's left: a bar filling left, or one
+-- flipped. Flip mirrors the whole animation end to end, so a flipped bar draws
+-- exactly what a bar filling the other way does.
+function BarFx.Leftward(s)
+    local bar = s.bar
+    local left = bar.GetReverseFill ~= nil and bar:GetReverseFill() == true
+    return left ~= (s.flip == true)
 end
 
 local function hidePieces(s, keep)
@@ -327,6 +376,36 @@ local function paintPiece(s)
     def.show(s, p, def.paint(s, p, lo, hi, alpha) ~= false)
 end
 
+-- Health bars wearing a style that reacts to hits, by the unit they show. In a
+-- raid or a battleground UNIT_COMBAT comes hundreds of times a second, so it's
+-- only listened to while a bar can react, and each one looks up its unit's bars.
+local kickers = {}   -- unit -> { [bar] = true }
+local hits = CreateFrame("Frame")
+
+local function listenHits()
+    for _, bars in pairs(kickers) do
+        if next(bars) then
+            if not hits:IsEventRegistered("UNIT_COMBAT") then hits:RegisterEvent("UNIT_COMBAT") end
+            return
+        end
+    end
+    if hits:IsEventRegistered("UNIT_COMBAT") then hits:UnregisterEvent("UNIT_COMBAT") end
+end
+
+local function index(s)
+    local def = BarFx.DEFS[s.style or ""]
+    local want = def and def.kick and s.kind == "health" and type(s.unit) == "string" and s.unit or nil
+    if s.kicksFor == want then return end
+    local old = s.kicksFor and kickers[s.kicksFor]
+    if old then old[s.bar] = nil end
+    if want then
+        kickers[want] = kickers[want] or setmetatable({}, { __mode = "k" })
+        kickers[want][s.bar] = true
+    end
+    s.kicksFor = want
+    listenHits()
+end
+
 local function stop(s)
     if s.flow then
         stopFlow(s.flow)
@@ -334,6 +413,7 @@ local function stop(s)
     end
     hidePieces(s)
     s.style = nil
+    index(s)
 end
 
 local function apply(s)
@@ -343,6 +423,8 @@ local function apply(s)
     if not style then stop(s); return end
     s.style = style
     s.speed = BarFx.Get(s, "speed") or 1
+    -- A flip turned on or off starts Flow over below, and each style is laid again.
+    s.flip = BarFx.Get(s, "flip") == true
     -- The fill goes to the bottom of its layer, so every style's layers draw over it.
     s.bar:GetStatusBarTexture():SetDrawLayer("ARTWORK", BarFx.FILL_SUB)
     if flowFor(style) then
@@ -362,6 +444,7 @@ local function apply(s)
         layoutPiece(s)
         paintPiece(s)
     end
+    index(s)
 end
 
 -- Follow a bar: kind "health" | "power" | "cast" | "swing", where nil | "raid" |
@@ -392,7 +475,22 @@ end
 -- The unit a tracked bar shows (Tide reacts to its hits and heals).
 function BarFx.SetUnit(bar, unit)
     local s = worn[bar]
-    if s then s.unit = unit end
+    if not s then return end
+    -- Another unit: a reaction still playing was the last one's.
+    if s.unit ~= unit then BarFx.ClearReaction(bar) end
+    s.unit = unit
+    index(s)
+end
+
+-- A bar now shows someone else under the same unit token (a new target, a
+-- nameplate handed to another mob): a style's reaction in flight stops.
+function BarFx.ClearReaction(bar)
+    local s = worn[bar]
+    if not (s and s.pieces) then return end
+    for key, p in pairs(s.pieces) do
+        local def = BarFx.DEFS[key]
+        if def and def.clearReaction then def.clearReaction(s, p) end
+    end
 end
 
 -- A power bar's power token (MANA, RAGE...), for "By power type". A power bar
@@ -423,6 +521,12 @@ function BarFx.Angled(bar)
     if s.angleSide == side and s.angleCut == cut and s.angleUnder == under then return end
     s.angleSide, s.angleCut, s.angleUnder = side, cut, under
     layoutPiece(s)
+end
+
+-- Whether Flow covers the bar's fill right now.
+function BarFx.FlowShown(bar)
+    local s = worn[bar]
+    return s ~= nil and s.flow ~= nil and s.flow.shown == true
 end
 
 function BarFx.StyleOf(bar)
@@ -456,12 +560,13 @@ end
 
 -- Hits and heals come with UNIT_COMBAT (its action is plain; the amount isn't).
 local KICK = { WOUND = -1, HEAL = 1 }
-DUI.RegisterEvent("UNIT_COMBAT", function(_, unit, action)
+hits:SetScript("OnEvent", function(_, _, unit, action)
     local dir = KICK[action]
     if not dir or type(unit) ~= "string" then return end
-    for bar, s in pairs(worn) do
-        local reacts = BarFx.DEFS[s.style or ""] and BarFx.DEFS[s.style].kick
-        if reacts and s.unit == unit and s.kind == "health" and bar:IsVisible() then BarFx.Kick(bar, dir) end
+    local bars = kickers[unit]
+    if not bars then return end
+    for bar in pairs(bars) do
+        if bar:IsVisible() then BarFx.Kick(bar, dir) end
     end
 end)
 

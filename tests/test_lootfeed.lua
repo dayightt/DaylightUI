@@ -34,11 +34,17 @@ local function login(on)
     return stub.qol.LootFeed
 end
 
+-- Runs the tweens and the anchor glides until both drivers rest.
 local function settle()
-    local d = DaylightUI.Motion.Driver()
     for _ = 1, 120 do
-        if not (d and d:GetScript("OnUpdate")) then return end
-        stub.RunOnUpdate(d, 1 / 60)
+        local busy = false
+        for _, d in ipairs({ DaylightUI.Motion.Driver(), DaylightUI.Win.Feel.Driver() }) do
+            if d and d:GetScript("OnUpdate") then
+                busy = true
+                stub.RunOnUpdate(d, 1 / 60)
+            end
+        end
+        if not busy then return end
     end
 end
 
@@ -356,15 +362,16 @@ end)
 T.test("loot feed: flipped, it mirrors left and right, and back again", function()
     local F = login()
     local Style, Motion = DaylightUI.Style, DaylightUI.Motion
-    local slide, sweep = Motion.SlideIn, Motion.Sweep
+    local Feel = DaylightUI.Win.Feel
+    local slide, sweep = Feel.Glide, Motion.Sweep
     local slid, swept
-    Motion.SlideIn = function(f, dx, ...) slid = dx return slide(f, dx, ...) end
+    Feel.Glide = function(f, dx, ...) slid = dx return slide(f, dx, ...) end
     Motion.Sweep = function(t, o, opts) swept = opts return sweep(t, o, opts) end
     DaylightUI:Set("QoL", "lootFeedFlip", true)
     loot("You receive loot: " .. SILK .. "x2.")
     T.eq(slid, -F.SLIDE, "slides in from the left")
     T.truthy(swept.reverse, "the light runs the other way")
-    Motion.SlideIn, Motion.Sweep = slide, sweep
+    Feel.Glide, Motion.Sweep = slide, sweep
     settle()
     local r = live(F)[1]
     local p = { r:GetPoint(1) }
@@ -412,14 +419,19 @@ T.test("loot feed: background, border and its color follow the settings", functi
     loot("You receive loot: " .. FANG .. ".")
     local r = live(F)[1]
     T.isnil(r.shell.opts.borderColor, "our border by default")
-    DaylightUI:Set("QoL", "lootFeedBorderColor", "quality")
+    DaylightUI:Set("QoL", "lootFeedFrame.borderColor", "quality")
+    T.isnil(r.shell.opts.borderColor, "a border color comes with the feed's own look")
+    DaylightUI:Set("QoL", "lootFeedFrame.global", false)
+    DaylightUI:Set("QoL", "lootFeedFrame.borderColor", "quality")
     T.near(r.shell.opts.borderColor[2], select(2, DaylightUI.Win.Parts.QualityColor(2)), 0.001, "the item's quality")
-    DaylightUI:Set("QoL", "lootFeedBorderColor", "custom")
-    DaylightUI:Set("QoL", "lootFeedBorderCustom", { 0.1, 0.9, 0.2 })
-    T.eq(r.shell.opts.borderColor[2], 0.9, "the player's own")
+    DaylightUI:Set("QoL", "lootFeedFrame.borderColor", "custom")
+    DaylightUI:Set("QoL", "lootFeedFrame.borderCustom", { 0.1, 0.9, 0.2 })
+    T.isnil(r.shell.opts.borderColor, "no highlight: the shell's own Border color")
+    T.near(select(2, r.shell.border.LEFT:GetVertexColor()), 0.9, 0.001, "the player's own")
     DaylightUI:Set("QoL", "lootFeedBack", false)
-    DaylightUI:Set("QoL", "lootFeedBorder", false)
-    T.truthy(r.shell.opts.noBackground) T.truthy(r.shell.opts.noBorder)
+    DaylightUI:Set("QoL", "lootFeedFrame.borderAlpha", 0)
+    T.truthy(r.shell.opts.noBackground)
+    T.eq(r.shell.border.LEFT.__vertex[4], 0, "no border")
     -- Nothing of the ribbon left: no bevel lines, no shadow (seen in game).
     T.falsy(r.shell.bevelBottom:IsShown(), "no bevel line without a background")
     T.eq(r.shell.opts.shadowAlpha, 0, "no shadow without border or background")
@@ -449,10 +461,12 @@ T.test("loot feed: angled ends can be turned off (straight ribbons, narrower)", 
     local r = live(F)[1]
     T.truthy(DaylightUI.Style.GetSlant(r).cut > 0, "angled by default")
     local w = r:GetWidth()
-    DaylightUI:Set("QoL", "lootFeedSlant", false)
+    DaylightUI:Set("QoL", "lootFeedLeft", false)
+    DaylightUI:Set("QoL", "lootFeedRight", false)
     T.eq(DaylightUI.Style.GetSlant(r).cut, 0, "straight ends")
     T.truthy(r:GetWidth() < w, "no room kept for the cut")
-    DaylightUI:Set("QoL", "lootFeedSlant", true)
+    DaylightUI:Set("QoL", "lootFeedLeft", true)
+    DaylightUI:Set("QoL", "lootFeedRight", true)
     T.truthy(DaylightUI.Style.GetSlant(r).cut > 0, "angled again")
 end)
 
@@ -463,14 +477,15 @@ T.test("loot feed: angled on one end only, either side, the other straight", fun
     local Style = DaylightUI.Style
     local w = r:GetWidth()
     T.eq(Style.GetSlant(r).side, "both", "both ends by default")
-    DaylightUI:Set("QoL", "lootFeedSlantSide", "right")
+    DaylightUI:Set("QoL", "lootFeedLeft", false)
     local sl = Style.GetSlant(r)
     T.eq(sl.side, "right", "the right end alone"); T.isnil(sl.under, "top corner out, as in the pair")
     T.truthy(r:GetWidth() < w, "no room kept for the straight end")
-    DaylightUI:Set("QoL", "lootFeedSlantSide", "left")
+    DaylightUI:Set("QoL", "lootFeedLeft", true)
+    DaylightUI:Set("QoL", "lootFeedRight", false)
     sl = Style.GetSlant(r)
     T.eq(sl.side, "left"); T.eq(sl.under, "left", "leaning under, as in the pair")
-    DaylightUI:Set("QoL", "lootFeedSlantSide", "both")
+    DaylightUI:Set("QoL", "lootFeedRight", true)
     T.eq(Style.GetSlant(r).side, "both")
     T.near(r:GetWidth(), w, 0.5, "as wide as before")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -613,6 +628,29 @@ T.test("loot feed log: keeps more than it shows, the wheel scrolls back and it c
     T.isnil(_G.DaylightUILootFeed:GetScript("OnUpdate"), "and rests again")
 end)
 
+-- Coins in a money line are inline textures, and a Translation animation
+-- leaves those behind until it ends (seen in game: they hung in place while
+-- scrolling). So rows move by their anchor, which carries everything.
+T.test("loot feed log: scrolled rows move by their anchor, so inline coins move with them", function()
+    local F = asLog()
+    for i = 1, F.MAX + 2 do thing(i) end
+    settle()
+    local row = live(F)[1]
+    row:GetScript("OnMouseWheel")(row, 1)
+    local stay, came = live(F)[1], live(F)[F.MAX]
+    local d = DaylightUI.Win.Feel.Driver()
+    T.truthy(d and d:GetScript("OnUpdate"), "the anchor glide is running")
+    stub.RunOnUpdate(d, 1 / 60)
+    local _, _, _, _, midY = stay:GetPoint(1)
+    local _, _, _, midX = came:GetPoint(1)
+    settle()
+    local _, _, _, _, restY = stay:GetPoint(1)
+    local _, _, _, restX = came:GetPoint(1)
+    T.truthy(math.abs(midY - restY) > 0.5, "a row staying is drawn on its way by its anchor")
+    T.truthy(math.abs(midX - restX) > 0.5, "a row scrolled in slides by its anchor")
+    T.near(came:GetAlpha(), 1, 0.01, "and has faded in")
+end)
+
 T.test("loot feed log: kept for the character after a reload, the preview's lines dropped, Clear empties it", function()
     local F = asLog()
     for i = 1, F.KEEP + 5 do thing(i) end
@@ -658,6 +696,32 @@ T.test("loot feed log: back to fading, the lines leave and the wheel is the came
     T.truthy(_G.DaylightUILootFeed:GetScript("OnUpdate"), "fading ticks again")
 end)
 
+-- Seen in game: a log set to "Only when something changes" came back in every
+-- fight. It should only come back for new loot.
+T.test("loot feed log: Only when something changes stays away in a fight and comes back for new loot", function()
+    local F = asLog()
+    local Fade = DaylightUI.Fade
+    DaylightUI:Set("QoL", "lootFeedFade", { mode = "float", alpha = 0, delay = 2, mouseover = true })
+    local holder = _G.DaylightUILootFeed
+    local function look()
+        Fade.Step()
+        for _ = 1, 120 do stub.RunOnUpdate(Fade.driver, 1 / 60) end
+        return holder:GetAlpha()
+    end
+    stub.Advance(5)
+    T.eq(look(), 0, "at rest: gone")
+    stub.EnterCombat()
+    T.eq(look(), 0, "a fight doesn't bring it back")
+    stub.LeaveCombat()
+    stub.Advance(5)
+    T.eq(look(), 0)
+    loot("You receive loot: " .. SILK .. ".")
+    T.eq(look(), 1, "new loot brings it back")
+    stub.Advance(5)
+    T.eq(look(), 0, "and it goes again after the delay")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("loot feed log: its options are on the loot page, the clear button and fade only for a log", function()
     login()
     local page = DaylightUI.Options.GetPage("QoL.loot")
@@ -675,4 +739,54 @@ T.test("loot feed log: its options are on the loot page, the clear button and fa
     DaylightUI:Set("QoL", "lootFeedStyle", "log")
     T.falsy(DaylightUI.Options.IsHidden(page, clear))
     T.falsy(DaylightUI.Options.IsHidden(page, fade))
+end)
+
+T.test("bar ends: each loot feed end leans either way on its own; the menus show the shape, mirrored too", function()
+    local F = login()
+    loot("You receive loot: " .. FANG .. ".")
+    local r = live(F)[1]
+    local Style, O = DaylightUI.Style, DaylightUI.Options
+    local page = O.GetPage("QoL.loot")
+    local rows = {}
+    for _, g in ipairs(page.groups) do
+        for _, it in ipairs(g.items) do rows[it.label] = it end
+    end
+    local left, right = rows["Loot feed left end"], rows["Loot feed right end"]
+    T.truthy(left and right, "two end menus")
+    T.eq(O.Get(page, left), "slash", "/--/ by default: parallel ends")
+    T.eq(O.Get(page, right), "slash")
+    T.truthy(O.IsDefault(page, left))
+    -- \--/ : the left end turned round.
+    O.Set(page, left, "backslash")
+    local sl = Style.GetSlant(r)
+    T.eq(sl.side, "both"); T.isnil(sl.under, "both ends top corner out")
+    T.eq(DaylightUI:Get("QoL", "lootFeedFlipLeft"), true)
+    -- /--\
+    O.Set(page, left, "slash")
+    O.Set(page, right, "backslash")
+    T.eq(Style.GetSlant(r).under, "both")
+    -- Mirrored, the feed's lean turns round and the menus say so.
+    O.Set(page, right, "slash")
+    DaylightUI:Set("QoL", "lootFeedFlip", true)
+    settle()
+    T.eq(O.Get(page, left), "backslash"); T.eq(O.Get(page, right), "backslash")
+    T.eq(Style.GetSlant(live(F)[1]).under, "right")
+    O.Set(page, left, "straight")
+    T.eq(Style.GetSlant(live(F)[1]).side, "right")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("loot feed: the Slant angle leans the ribbons' ends, on ribbons already showing", function()
+    local F = login()
+    loot("You receive loot: " .. FANG .. ".")
+    local r = live(F)[1]
+    local Pixel = DaylightUI.Pixel
+    T.near(DaylightUI.Style.GetSlant(r).cut, Pixel.Snap(r, F.ROW_H * 0.4), 1e-6, "40% by default, as ever")
+    DaylightUI:Set("QoL", "lootFeedAngle", 1)
+    T.near(DaylightUI.Style.GetSlant(live(F)[1]).cut, Pixel.Snap(r, F.ROW_H), 1e-6, "100% on the ribbon already up")
+    loot("You receive loot: " .. FANG .. ".")
+    for _, row in ipairs(live(F)) do
+        T.near(DaylightUI.Style.GetSlant(row).cut, Pixel.Snap(row, F.ROW_H), 1e-6, "and on the next one")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

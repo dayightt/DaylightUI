@@ -124,18 +124,24 @@ function Send.Render(page)
     local s = page.stack
     s:Begin()
     local tiles = {}
+    -- As the game's attachment buttons: a left-click or drag picks the item up (or
+    -- swaps in the one held), a right-click puts it back in the bags.
     for _, it in ipairs(items) do
         local slot = it.slot
         tiles[#tiles + 1] = { name = it.name, texture = it.texture, count = it.count, quality = it.quality,
-            sub = L["Click to take back"],
+            sub = L["Right-click to take back"],
             tooltip = function(b)
                 if not (GameTooltip and GameTooltip.SetSendMailItem) then return end
                 GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
                 GameTooltip:SetSendMailItem(slot)
                 GameTooltip:Show()
             end,
-            onClick = function() ClickSendMailItemButton(slot, true) end }
+            onClick = function(_, button) ClickSendMailItemButton(slot, button == "RightButton") end,
+            onDrag = function() ClickSendMailItemButton(slot) end,
+            onReceive = function() ClickSendMailItemButton(slot) end }
     end
+    Send.ItemSubject(page, items)
+    Send.CodAllowed(page, #items > 0)
     -- After the items, an empty slot to drop the next one on (new each time, until all 12
     -- are used).
     local left = Send.SLOTS - #items
@@ -147,9 +153,39 @@ function Send.Render(page)
     s:Items(tiles)
     page.pieces = s:End()
     local price = tonumber(call(GetSendMailPrice)) or 0
-    page.postage:SetText(string.format(L["Postage %s"], Win.Parts.Hex(Style.INK.MONEY) .. DUI.MoneyString(price) .. "|r"))
+    -- Red when it's more than you have, as the game's postage.
+    local ink = price > (tonumber(call(GetMoney)) or 0) and Style.INK.BAD or Style.INK.MONEY
+    page.postage:SetText(string.format(L["Postage %s"], Win.Parts.Hex(ink) .. DUI.MoneyString(price) .. "|r"))
     Send.PaintFooter(page)
 end
+
+-- The subject follows the first item while it's empty or still that item's name, and
+-- clears when the item comes off (SendMailFrame_Update's previousItem).
+function Send.ItemSubject(page, items)
+    local it = items[1]
+    local title = it and ((tonumber(it.count) or 1) > 1 and string.format("%s (%d)", it.name, it.count) or it.name) or nil
+    local now = page.subject:GetText() or ""
+    if title then
+        if now == "" or now == S.previousItem then page.subject:SetText(title) end
+        S.previousItem = title
+    else
+        if now ~= "" and now == S.previousItem then page.subject:SetText("") end
+        S.previousItem = nil
+    end
+end
+
+-- Cash on delivery needs an item, and the realm can turn it off (C_Mail.IsCODEnabled).
+function Send.CodOn()
+    if not (C_Mail and type(C_Mail.IsCODEnabled) == "function") then return true end
+    return call(C_Mail.IsCODEnabled) ~= false
+end
+function Send.CodAllowed(page, hasItem)
+    local can = hasItem and Send.CodOn()
+    page.cod.off = not can or nil
+    if not can and S.cod then S.cod = false end
+    Send.PaintCod(page)
+end
+Send.MAX_COD = 10000      -- gold, the game's MAX_COD_AMOUNT
 
 function Send.PaintFooter(page)
     page = page or Send.page
@@ -164,7 +200,7 @@ function Send.PaintCod(page)
     page = page or Send.page
     if not page then return end
     page.cod.SetOn(S.cod)
-    page.goldLabel:SetText(S.cod and L["COD"] or L["Gold"])
+    page.goldLabel:SetText(S.cod and ns.Game("COD", L["COD"]) or L["Gold"])
 end
 
 function Send.Clear()
@@ -172,7 +208,7 @@ function Send.Clear()
     if not page then return end
     for _, box in ipairs({ page.to, page.subject, page.body, page.gold, page.silver, page.copper }) do box:SetText("") end
     S.cod = false
-    S.reply = nil
+    S.reply, S.previousItem = nil, nil
     for _, it in ipairs(Send.Items()) do ClickSendMailItemButton(it.slot, true) end
     call(SetSendMailMoney, 0)
     call(SetSendMailCOD, 0)
@@ -195,6 +231,11 @@ end
 function Send.Send()
     local page = Send.page
     if not page or S.sending then return end
+    -- One mail command at a time: a letter Okayed in the stranger box may still be on
+    -- its way after the box gave the button back.
+    if C_Mail and call(C_Mail.IsCommandPending) == true then
+        return Send.Say(L["Wait: the mailbox is still busy."], "WARN")
+    end
     local to = trim(page.to:GetText())
     if not to:find("%S+%s+%S+") then
         return Send.Say(L["Write the full name: first and last."], "WARN")
@@ -203,6 +244,9 @@ function Send.Send()
     local items = Send.Items()
     if S.cod and (amount == 0 or #items == 0) then
         return Send.Say(L["Cash on delivery needs an item and a price."], "WARN")
+    end
+    if S.cod and amount > Send.MAX_COD * 10000 then
+        return Send.Say(string.format(L["Cash on delivery can be at most %d gold."], Send.MAX_COD), "WARN")
     end
     if S.cod then
         call(SetSendMailMoney, 0)
@@ -214,26 +258,40 @@ function Send.Send()
     local subject = trim(page.subject:GetText())
     if subject == "" then subject = items[1] and items[1].name or Send.GoldSubject(amount) end
     if subject == "" then return Send.Say(L["Write a subject."], "WARN") end
-    S.sending, S.to = true, to
+    -- sending: the button is off. waiting: the letter may still answer, even after the
+    -- stranger box has given the button back.
+    S.sending, S.waiting, S.to, S.box, S.going = true, true, to, nil, nil
     Send.PaintFooter(page)
     -- The letter being answered, at its current position (the inbox may have changed since).
     local reply = S.reply and ns.Inbox and ns.Inbox.Find(S.reply)
-    SendMail(to, subject, page.body:GetText() or "", reply and reply.index or nil)
+    -- The SendMail hook below hears this call as this page's own. Cleared whatever
+    -- happens, or a later letter would be taken for it; an error means nothing went.
+    S.calling = true
+    local ok = DUI.SafeCall(SendMail, to, subject, page.body:GetText() or "", reply and reply.index or nil)
+    S.calling = false
+    if not ok then
+        S.sending, S.waiting = false, false
+        Send.PaintFooter(page)
+    end
 end
 
 local function sent()
-    if not S.sending then return end
-    S.sending = false
+    if not S.waiting then return end
+    S.sending, S.waiting, S.box, S.going = false, false, nil, nil
     if DUI.Sound then DUI.Sound.Play("done") end
     Send.Remember(S.to)
     local page = Send.page
     if page then
-        for _, box in ipairs({ page.subject, page.body, page.gold, page.silver, page.copper }) do box:SetText("") end
-        S.cod, S.reply = false, nil
+        -- The whole form empties and the cursor waits in To, as the game's; a reply goes
+        -- back to the inbox.
+        for _, box in ipairs({ page.to, page.subject, page.body, page.gold, page.silver, page.copper }) do box:SetText("") end
+        local reply = S.reply ~= nil
+        S.cod, S.reply, S.previousItem = false, nil, nil
         Send.PaintCod(page)
         Send.Chips(page)
         Send.Render(page)
         Send.Say(string.format(L["Sent to %s."], S.to), "GOOD")
+        if reply then ns.Window.ShowTab("inbox") elseif page:IsVisible() then page.to:SetFocus() end
     end
 end
 
@@ -248,9 +306,50 @@ function Send.MailError(kind)
 end
 
 local function refused()
-    if not S.sending then return end
-    S.sending = false
+    if not S.waiting then return end
+    S.sending, S.waiting, S.box, S.going = false, false, nil, nil
     Send.PaintFooter()
+end
+
+-- A letter to someone outside your friends and guild first asks in the client's
+-- "send to a stranger?" box. Its opening is an event; its closing is not. Okay sends
+-- the letter from the client's secure side and Cancel sends nothing, and both only
+-- hide the box, whose OnHide calls SendMailFrame_EnableSendMailButton to wake the
+-- game's own Send button. This page's button wakes too, but Okay's letter still
+-- answers later and empties the form then. Every secure box's OnHide makes that call
+-- (a trade, a stranger's gold taken in the inbox), so it counts only while the box
+-- for this page's letter is up. The box's event is in the game's docs but not yet
+-- seen reaching addons: until it has been heard once, the call counts while this
+-- page's letter waits for the box.
+local function boxOpened()
+    S.heard = true
+    if S.sending then S.box = "open" end
+end
+
+local function boxClosed()
+    local mine = S.box == "open" or (not S.heard and S.sending and not S.box)
+    if not mine then return end
+    S.box = "closed"
+    S.sending = false
+    -- Okay sends before the box hides, so a mail command pending now is that letter
+    -- on its way. None pending: most likely Cancel, which looks the same from here.
+    S.going = C_Mail and call(C_Mail.IsCommandPending) == true or nil
+    Send.PaintFooter()
+end
+
+-- The client closing that letter's box itself: nothing went, nothing will answer.
+local function boxCanceled()
+    if S.box then refused() end
+end
+
+-- Another letter going (another addon's, or the game's own form): a letter of this
+-- page's whose box closed with nothing on its way was canceled, so the next
+-- MAIL_SEND_SUCCESS or mail error is not its answer.
+local function otherLetter()
+    if S.calling then S.calling = false; return end
+    if S.waiting and not S.sending and not S.going then
+        S.waiting, S.box = false, nil
+    end
 end
 
 -- Building the page
@@ -366,55 +465,57 @@ end
 function Send.Build(page)
     Send.page = page
     local y = 14
-    label(page, L["To"], y)
+    label(page, ns.Game("MAIL_TO_LABEL", L["To"]), y)
     page.chips = {}
-    page.to = box(page, y, { hint = L["First and last name"],
+    page.to = box(page, y, { hint = L["First and last name"], maxLetters = 77,
         onChange = function(_, user) if user then Send.Chips(page) end end })
-    -- Tab takes the first matching name, then moves on to the subject.
-    page.to:SetScript("OnTabPressed", function(self)
-        if page.first and trim(self:GetText()) ~= "" and page.first ~= trim(self:GetText()) then Send.Pick(page.first) end
-        page.subject:SetFocus()
-    end)
     y = y + Send.ROW
     page.chipsY = y
     y = y + W().CHIP_HEIGHT + 10
-    label(page, L["Subject"], y)
+    label(page, ns.Game("MAIL_SUBJECT_LABEL", L["Subject"]), y)
     page.subject = box(page, y, { hint = L["Subject"], maxLetters = 64 })
     y = y + Send.ROW
     -- The letter: multi-line (Enter adds a line), in the shared text area. Its background
     -- extends 6 px past the area, so the area is inset 6 px to line up with the boxes
     -- above.
     label(page, L["Letter"], y)
-    local letter = W().TextArea(page, { hint = L["Write a letter..."], maxLetters = 500, step = 32 })
+    local letter = W().TextArea(page, { hint = L["Write a letter..."], maxLetters = 500, step = 32, outline = true })
     letter:SetPoint("TOPLEFT", page, "TOPLEFT", Send.EDGE + Send.LABEL_W + 6, -y - 6)
     letter:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Send.EDGE - 6, -y - 6)
     letter:SetHeight(Send.LETTER_H - 12)
     letter:SetScript("OnSizeChanged", function(_, w) if type(w) == "number" and w > 0 then letter.edit:SetWidth(w) end end)
     page.letter, page.body = letter, letter.edit
-    page.subject:SetScript("OnTabPressed", function() page.body:SetFocus() end)
     y = y + Send.LETTER_H + (Send.ROW - W().INPUT_H) + 4
     page.goldLabel = label(page, L["Gold"], y)
-    local x = Send.EDGE + Send.LABEL_W
-    local function coin(key, w, glyph)
-        local e = W().Input(page, { numeric = true, maxLetters = key == "gold" and 6 or 2, justify = "RIGHT" })
-        e:SetSize(w, W().INPUT_H)
-        e:SetPoint("TOPLEFT", page, "TOPLEFT", x, -y)
-        local g = Style.Text(page, Style.SIZE.small, "LEFT")
-        g:SetPoint("LEFT", e, "RIGHT", 4, 0)
-        g:SetText(glyph)
-        x = x + w + 26
-        page[key] = e
+    local coins = W().Coins(page)
+    coins:SetPoint("TOPLEFT", page, "TOPLEFT", Send.EDGE + Send.LABEL_W, -y)
+    page.gold, page.silver, page.copper = coins.gold, coins.silver, coins.copper
+    page.coins = coins
+    -- Gold picked up from the bags' money goes into the boxes (SendMailMoneyButton_OnClick).
+    for _, e in ipairs({ coins.gold, coins.silver, coins.copper }) do
+        e:HookScript("OnMouseUp", function()
+            local held = tonumber(call(GetCursorMoney)) or 0
+            if held <= 0 then return end
+            coins.Set(coins.Copper() + held)
+            call(DropCursorMoney)
+        end)
     end
-    coin("gold", 64, DUI.MoneyString(10000):gsub("^1", ""))
-    coin("silver", 40, DUI.MoneyString(100):gsub("^1", ""))
-    coin("copper", 40, DUI.MoneyString(1):gsub("^1", ""))
     page.cod = W().Switch(page)
     page.cod:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Send.EDGE, -y - 5)
-    page.cod:SetScript("OnClick", function() S.cod = not S.cod; Send.PaintCod(page) end)
+    page.cod:SetScript("OnClick", function(self)
+        if self.off then return end
+        S.cod = not S.cod
+        Send.PaintCod(page)
+    end)
+    -- Turned off by the realm: say so, as the game's COD button does.
+    page.cod:SetScript("OnEnter", function(self)
+        if not Send.CodOn() then W().Tooltip(self, ns.Game("COD_DISABLED", L["Cash on delivery is turned off."])) end
+    end)
+    page.cod:SetScript("OnLeave", function() W().HideTooltip() end)
     local codLabel = Style.Text(page, Style.SIZE.small, "RIGHT")
     codLabel:SetPoint("RIGHT", page.cod, "LEFT", -8, 0)
     Style.InkText(codLabel, "LABEL")
-    codLabel:SetText(L["Cash on delivery"])
+    codLabel:SetText(ns.Game("CASH_ON_DELIVERY", L["Cash on delivery"]))
     y = y + Send.ROW + 6
     page.itemsLabel = label(page, L["Items"], y - 7)
     page.postage = Style.Text(page, Style.SIZE.small, "RIGHT")
@@ -426,6 +527,19 @@ function Send.Build(page)
     page.said:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", Send.EDGE, Send.FOOT)
     page.said:Hide()
     page.foot = Win.Parts.Footer(page)
+    Send.Keys(page)
+    -- An item dropped anywhere on the form, or clicked onto it or the letter, is attached
+    -- (SendMailFrame's OnMouseUp and its letter's). The page itself takes no mouse, so
+    -- the window's own frame hears it, and the window stays draggable.
+    local function drop()
+        if page:IsVisible() and call(GetCursorInfo) == "item" then Send.Attach() end
+    end
+    local win = ns.Window.frame
+    if win then
+        win:HookScript("OnReceiveDrag", drop)
+        win:HookScript("OnMouseUp", drop)
+    end
+    page.body:HookScript("OnMouseUp", drop)
     -- Tell the game the Send tab is showing (right-clicking bag items then attaches them).
     page:SetScript("OnShow", function() call(SetSendMailShowing, true) end)
     page:SetScript("OnHide", function() call(SetSendMailShowing, false) end)
@@ -434,25 +548,65 @@ function Send.Build(page)
     DUI.RegisterEvent("MAIL_FAILED", refused)
     -- A send the client never answered ends with the mailbox, or Send would stay off until /reload.
     DUI.RegisterEvent("MAIL_CLOSED", refused)
+    -- The stranger box (see boxClosed): a post-hook, it runs after the game's code.
+    DUI.RegisterEvent("SECURE_TRANSFER_CONFIRM_SEND_MAIL", boxOpened)
+    if type(_G.SendMailFrame_EnableSendMailButton) == "function" then
+        hooksecurefunc("SendMailFrame_EnableSendMailButton", boxClosed)
+    end
+    DUI.RegisterEvent("SECURE_TRANSFER_CANCEL", boxCanceled)
+    if type(SendMail) == "function" then hooksecurefunc("SendMail", otherLetter) end
     DUI.RegisterEvent("UI_ERROR_MESSAGE", function(_, kind, msg)
-        if S.sending and Send.MailError(kind) then refused(); if type(msg) == "string" then Send.Say(msg, "WARN") end end
+        if S.waiting and Send.MailError(kind) then refused(); if type(msg) == "string" then Send.Say(msg, "WARN") end end
     end)
 end
 
--- On show: a reply from the inbox fills To and the subject.
+-- The game's reply prefix ("RE:"), put in front once (OpenMailReplyMixin:Reply).
+function Send.ReplySubject(subject)
+    local prefix = (type(MAIL_REPLY_PREFIX) == "string" and MAIL_REPLY_PREFIX ~= "" and MAIL_REPLY_PREFIX or "RE:") .. " "
+    subject = subject or ""
+    if subject:sub(1, #prefix) == prefix then return subject end
+    return prefix .. subject
+end
+
+-- On show: a reply from the inbox fills To and the subject, and the cursor goes to the letter.
 function Send.Fill(page)
     local r = ns.Window.replyTo
     if r then
         ns.Window.replyTo = nil
         page.to:SetText(r.name or "")
-        local subj = r.subject or ""
-        page.subject:SetText(subj ~= "" and string.format(L["Re: %s"], subj) or "")
+        page.subject:SetText(Send.ReplySubject(r.subject))
         S.reply = r.id
     end
     Send.Say(nil)
     Send.Chips(page)
     Send.PaintCod(page)
     Send.Render(page)
+    if r then page.body:SetFocus() end
+end
+
+-- Keys, as the game's form: Tab goes round To, Subject, the letter and the coins
+-- (Shift-Tab back, EditBox_HandleTabbing over SEND_MAIL_TAB_LIST); Enter moves from
+-- To to the subject and from the subject to the letter. Names complete in a list
+-- under To, as the game's AutoComplete box (Up and Down pick, Tab or Enter fill).
+function Send.Keys(page)
+    local order = { page.to, page.subject, page.body, page.gold, page.silver, page.copper }
+    for i, e in ipairs(order) do
+        e:SetScript("OnTabPressed", function(self)
+            if self == page.to and not (page.complete and page.complete:IsOpen()) then
+                local typed = trim(self:GetText())
+                if page.first and typed ~= "" and page.first ~= typed then Send.Pick(page.first) end
+            end
+            local back = type(IsShiftKeyDown) == "function" and IsShiftKeyDown()
+            order[back and ((i - 2) % #order + 1) or (i % #order + 1)]:SetFocus()
+        end)
+    end
+    page.to:SetScript("OnEnterPressed", function() page.subject:SetFocus() end)
+    page.subject:SetScript("OnEnterPressed", function() page.body:SetFocus() end)
+    page.complete = W().Complete(page.to, function(text)
+        local out = {}
+        for _, n in ipairs(Send.Names(text)) do out[#out + 1] = { insert = n, from = 1, to = #text, label = n } end
+        return out
+    end)
 end
 
 function Send.Pieces()

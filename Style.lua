@@ -38,9 +38,50 @@ local function slantImage(trail, end_, under, sharp)
     if trail then return (sharp and TRAIL_SHARP or TRAIL_MASK)[end_] end
     return (sharp and SLANT_SHARP or SLANT_MASK)[end_]
 end
+-- The mask image for an end's cut (trail: the far side of the line), for
+-- pieces that mask by hand (a heal's wedge under the fill's angled edge).
+function Style.SlantImage(trail, end_, under) return slantImage(trail, end_, under == true, false) end
 -- An end leans under when the slant's under is that end or "both" (a
 -- trapezoid wider at the bottom).
 local function leans(under, end_) return under ~= nil and (under == end_ or under == "both") end
+
+-- Bar ends. Each end of a bar is set on its own: straight, or angled with its
+-- top corner out (the usual way) or flipped, its bottom corner out. Settings
+-- keep two switches per end (angled, flipped). Style.EndsOf turns the four
+-- into Style.Slant's side and under.
+function Style.EndsOf(leftOn, leftFlip, rightOn, rightFlip)
+    leftOn, rightOn = leftOn == true, rightOn == true
+    local side = leftOn and rightOn and "both" or rightOn and "right" or leftOn and "left" or nil
+    local r, l = rightOn and rightFlip == true, leftOn and leftFlip == true
+    return side, r and l and "both" or r and "right" or l and "left" or nil
+end
+
+-- What a player picks for an end: "straight", "slash" (/) or "backslash" (\).
+-- On the right end / is the usual angle, on the left end \ is.
+local USUAL_GLYPH = { right = "slash", left = "backslash" }
+function Style.EndGlyph(end_, on, flip)
+    if on ~= true then return "straight" end
+    local usual = USUAL_GLYPH[end_] or "slash"
+    if flip == true then return usual == "slash" and "backslash" or "slash" end
+    return usual
+end
+
+-- The two switches behind a picked glyph: angled, flipped.
+function Style.EndFromGlyph(end_, glyph)
+    if glyph ~= "slash" and glyph ~= "backslash" then return false, false end
+    return true, glyph ~= (USUAL_GLYPH[end_] or "slash")
+end
+
+-- A slant continuing another frame's line (ref) can start one end's line
+-- lower down: ref.drop (a number, or { left = n, right = n }) is how far below
+-- ref.frame's top that end's line begins, with the same slope. A bar hung
+-- under a flipped end uses it, so its edge leans back from the frame's bottom
+-- corner instead of running on past it.
+local function dropOf(ref, end_)
+    local d = ref and ref.drop
+    if type(d) == "table" then d = d[end_] end
+    return (type(d) == "number" and d > 0) and d or 0
+end
 -- Bar textures: a soft-edged fill over a brushed backing texture.
 Style.BAR = {
     fill = DUI.MEDIA .. "bar-plain.tga",
@@ -167,6 +208,8 @@ Style.FONTS = {
     fira = { label = "Fira Sans", file = FONTS .. "FiraSans-Medium.ttf", cyrillic = true },
     poppins = { label = "Poppins", file = FONTS .. "Poppins-SemiBold.ttf", cyrillic = "rubik" },
     lato = { label = "Lato", file = FONTS .. "Lato-Regular.ttf", cyrillic = "fira" },
+    inter = { label = "Inter", file = FONTS .. "Inter-Medium.ttf", cyrillic = true },
+    atkinson = { label = "Atkinson Hyperlegible", file = FONTS .. "AtkinsonHyperlegible-Regular.ttf", cyrillic = "fira" },
     russo = { label = "Russo One", file = FONTS .. "RussoOne-Regular.ttf", cyrillic = true },
     game = { label = "Game font", game = true, cyrillic = true },
     arialn = { label = "Arial Narrow", file = "Fonts\\ARIALN.TTF", cyrillic = true },
@@ -196,7 +239,7 @@ local DISPLAY = {
     -- tech
     { "blackops", "Black Ops One", "BlackOpsOne", true, cyrillic = "russo" },
     { "audiowide", "Audiowide", "Audiowide", cyrillic = "russo" },
-    { "orbitron", "Orbitron", "Orbitron-Black", cyrillic = "russo" },
+    { "orbitron", "Orbitron", "Orbitron-Black", cyrillic = "russo", noDot = true },
     { "chakra", "Chakra Petch", "ChakraPetch-Bold", cyrillic = "russo" },
     { "rubikmono", "Rubik Mono", "RubikMonoOne", true, cyrillic = true },
     -- Azeroth (none of the bundled fonts with Russian letters is close: the game's own is)
@@ -233,14 +276,23 @@ local DISPLAY = {
 }
 -- The setup guide's font cards: UI fonts only.
 Style.FONT_PICKS = { "expressway", "ptsans", "archivo", "barlow", "fira", "poppins", "lato", "russo", "game", "arialn" }
-Style.FONT_ORDER = { "expressway", "ptsans", "archivo", "barlow", "fira", "poppins", "lato", "russo" }
+Style.FONT_ORDER = { "expressway", "ptsans", "archivo", "barlow", "fira", "poppins", "lato", "inter", "atkinson", "russo" }
 for _, d in ipairs(DISPLAY) do
-    Style.FONTS[d[1]] = { label = d[2], file = FONTS .. d[3] .. ".ttf", display = d[4], cyrillic = d.cyrillic }
+    Style.FONTS[d[1]] = { label = d[2], file = FONTS .. d[3] .. ".ttf", display = d[4], cyrillic = d.cyrillic, noDot = d.noDot }
     Style.FONT_ORDER[#Style.FONT_ORDER + 1] = d[1]
 end
 Style.FONT_ORDER[#Style.FONT_ORDER + 1] = "game"
 Style.FONT_ORDER[#Style.FONT_ORDER + 1] = "arialn"
 Style.FONT = Style.FONTS.expressway.file
+
+-- Whether a font file draws the middle dot (a font marked noDot draws a box for it).
+-- Fonts that aren't Daylight UI's are taken to have it.
+function Style.HasDot(file)
+    for _, f in pairs(Style.FONTS) do
+        if f.file == file then return f.noDot ~= true end
+    end
+    return true
+end
 
 -- Clients whose own text is in the Russian alphabet.
 Style.CYRILLIC_LOCALES = { ruRU = true }
@@ -284,8 +336,10 @@ function Style.PickFont()
     local client = clientFont()
     Style.FONT = Style.FontFileOf(DUI.DB.General().font)
     if DUI.Widgets then
-        DUI.Widgets.BODY = on and client or DUI.OptionsTheme.BodyFont()
-        DUI.Widgets.TITLE = Style.FONT
+        -- Daylight UI's text picked in a language whose letters the client's fonts lack.
+        local own = DUI.OptionsTheme.LanguageFont()
+        DUI.Widgets.BODY = own or (on and client) or DUI.OptionsTheme.BodyFont()
+        DUI.Widgets.TITLE = own or Style.FONT
     end
 end
 
@@ -296,22 +350,115 @@ Style.HEAVY_MIN_PX = 3 -- thinner borders stay plain
 Style.BACKGROUND = { 0.078, 0.078, 0.090 }  -- #141417
 Style.BACKGROUND_ALPHA = 0.85
 
--- A panel's background opacity (chat, info panel, quest box, buffs): its own
--- when its "Separate ... background opacity" switch is on, else the shared
--- window value (General windowAlpha). Read at paint time; General's repaint
--- reaches the panels through their modules' OnStyleChanged.
-function Style.BackAlpha(own, value)
-    if own == true and type(value) == "number" then return value end
-    local g = DUI.DB and DUI.DB.General and DUI.DB.General()
-    return g and type(g.windowAlpha) == "number" and g.windowAlpha or Style.BACKGROUND_ALPHA
+-- The border, shadow and background settings a window or panel can have of
+-- its own, under the same names General keeps them by. Each such section saves
+-- them in a table with `global` (true: it follows General).
+Style.LOOK_KEYS = DUI.DB.LOOK_KEYS
+
+-- A section's defaults: General's own, so switching one off changes nothing
+-- until the player moves a slider. over: values this section starts with.
+function Style.LookDefaults(over)
+    local gd = DUI.DB.GENERAL_DEFAULTS
+    local t = { global = true }
+    for _, k in ipairs(Style.LOOK_KEYS) do t[k] = DUI.DB.Copy(gd[k]) end
+    for k, v in pairs(over or {}) do t[k] = v end
+    return t
 end
 
--- A window's background opacity. scope is the module holding its windowAlpha
--- and windowAlphaOwn (Style.Shell's opts.window, Win.New's spec.back). true
--- (a small window with no setting of its own) uses the shared value.
+-- A section is named by its module's scope ("Bags": its `frameStyle` table) or
+-- { scope, path } for one kept elsewhere ({ "InfoPanel", "map.frameStyle" }).
+function Style.LookPath(look)
+    if type(look) == "table" then return look[1], look[2] end
+    if type(look) == "string" then return look, "frameStyle" end
+end
+
+local function generalLook() return DUI.DB and DUI.DB.General and DUI.DB.General() end
+
+-- The look settings to draw a section with: its own while its global style is
+-- off, else General's. nil gives General's. Read at paint time, never kept.
+-- A section can start from something else than General for a value that's part
+-- of its own design (the data bar has no border): its default differs from
+-- General's default. On the global style it keeps that one value and takes
+-- the rest from General. Worked out once per section from its defaults.
+local designed, globalViews = {}, {}
+
+-- Every section's look table seen so far ([scope][path] = true): the fixed
+-- list, and meter windows the player makes as they're drawn. A change under
+-- one re-lays out its shells.
+local looked = {}
+local function noteLook(scope, path)
+    local s = looked[scope]
+    if not s then s = {}; looked[scope] = s end
+    s[path] = true
+end
+for _, b in ipairs(DUI.DB.LOOKS) do noteLook(b[1], b[2]) end
+local function isLook(scope, path) return looked[scope] ~= nil and looked[scope][path] == true end
+
+local function designOf(scope, path)
+    local key = scope .. ":" .. path
+    local d = designed[key]
+    if d then return d end
+    d = {}
+    local mod = DUI:GetModule(scope)
+    local defaults = mod and mod.defaults and DUI.DB.GetPath(mod.defaults, path)
+    local gd = DUI.DB.GENERAL_DEFAULTS
+    if type(defaults) == "table" then
+        for _, k in ipairs(Style.LOOK_KEYS) do
+            local v = defaults[k]
+            if v ~= nil and type(v) ~= "table" and v ~= gd[k] then d[k] = v end
+        end
+    end
+    designed[key] = d
+    return d
+end
+
+function Style.LookOf(look)
+    -- A table of look values with no scope (a theme card drawing a theme that
+    -- isn't picked) is drawn as it is. Its accentPair, when set, stands in for
+    -- the player's accent.
+    if type(look) == "table" and look[1] == nil then return look end
+    local scope, path = Style.LookPath(look)
+    local g = generalLook()
+    if not scope then return g end
+    local t = DUI:Get(scope, path)
+    if type(t) ~= "table" then return g end
+    if not isLook(scope, path) then noteLook(scope, path) end
+    if t.global == false then return t end
+    local d = designOf(scope, path)
+    if next(d) == nil or type(g) ~= "table" then return g end
+    -- General's values with the section's own design on top, in a table kept
+    -- per section and refilled on each read (no garbage while painting).
+    local key = scope .. ":" .. path
+    local view = globalViews[key]
+    if not view then view = {}; globalViews[key] = view end
+    for _, k in ipairs(Style.LOOK_KEYS) do
+        local v = d[k]
+        if v == nil then v = g[k] end
+        view[k] = v
+    end
+    return view
+end
+
+-- True while a section draws with a look of its own (its global style is off).
+function Style.LookOwn(look)
+    local scope, path = Style.LookPath(look)
+    if not scope then return false end
+    local t = DUI:Get(scope, path)
+    return type(t) == "table" and t.global == false
+end
+
+-- A panel's or window's background opacity, from its section's look (nil:
+-- General's window opacity).
+function Style.BackAlpha(look)
+    local t = Style.LookOf(look)
+    return t and type(t.windowAlpha) == "number" and t.windowAlpha or Style.BACKGROUND_ALPHA
+end
+
+-- A window's background opacity. scope is the module whose look it wears
+-- (Style.Shell's opts.window, Win.New's spec.back). true (a small window with
+-- no setting of its own) uses the shared value.
 function Style.WindowBack(scope)
-    if type(scope) ~= "string" then return Style.BackAlpha() end
-    return Style.BackAlpha(DUI:Get(scope, "windowAlphaOwn"), DUI:Get(scope, "windowAlpha"))
+    return Style.BackAlpha(type(scope) == "string" and scope or nil)
 end
 
 -- How much of the class color a "class" window background takes. Kept low so
@@ -319,11 +466,11 @@ end
 Style.CLASS_BACK_MIX = 0.2
 local backColor = { 0, 0, 0 }
 
--- The color behind every window and panel that follows the shared opacity
--- (General windowTint: the look's own, a dark class tint or a picked color).
+-- The color behind a window or panel, from its section's look (nil: General's
+-- windowTint: the look's own, a dark class tint or a picked color).
 -- Read at paint time; one table is reused, so copy it before keeping it.
-function Style.BackColor()
-    local g = DUI.DB and DUI.DB.General and DUI.DB.General()
+function Style.BackColor(look)
+    local g = Style.LookOf(look)
     local base, mode = Style.BACKGROUND, g and g.windowTint
     if mode == "custom" then
         local c = g.windowTintColor
@@ -374,12 +521,13 @@ function Style.InkText(fs, role, a)
         local r, g, b = Style.Accent()
         fs:SetTextColor(r, g, b, a or 1)
     else
-        local c = Style.INK[role] or Style.INK.TEXT
-        fs:SetTextColor(c[1], c[2], c[3], a or 1)
+        -- Through the palette, so a theme's colors reach text painted before it.
+        DUI.Palette.Paint(fs, "SetTextColor", Style.INK[role] or Style.INK.TEXT, a or 1)
     end
 end
 Style.REACTION = {
     hostile = { 0.85, 0.22, 0.20 },
+    hostilePlayer = { 1, 0, 0 }, -- Blizzard's hostile player name, without softening
     neutral = { 0.95, 0.78, 0.25 },
     friendly = { 0.30, 0.78, 0.32 },
 }
@@ -389,6 +537,17 @@ Style.POWER = { MANA = { 0.22, 0.42, 0.86 } }
 Style.POWER_FALLBACK = { 0.22, 0.42, 0.86 }
 
 local function general() return DUI.DB.General() end
+
+-- The look a shell is drawn with: its section's (opts.look, or the window
+-- scope in opts.window) while that section's global style is off, else General's.
+local function shellLook(s)
+    local o = s and s.opts
+    if not o then return general() end
+    local look = o.look or (type(o.window) == "string" and o.window) or nil
+    if not look then return general() end
+    return Style.LookOf(look) or general()
+end
+Style.ShellLook = shellLook
 local isSecret = DUI.IsSecret
 
 -- Colors
@@ -413,14 +572,16 @@ end
 -- secret), and by default it writes "13 m". This formatter makes it "13m",
 -- "7s", "2h": whole units, the largest that fits.
 
--- Under a second shows nothing. An aura with no end reports 0 left, and "0s"
--- on it would read as expiring.
+-- Rounded up to the second like a countdown, the way the bars' clock is, so an
+-- aura's icon and its bar always read the same number. Each step starts just
+-- past the last value the one before can show (59.5 reads "1m", never "60s").
+-- Nothing at 0: an aura with no end reports 0 left, and "0s" would read as expiring.
 Style.DURATION_STEPS = {
     { threshold = 0, format = "" },
-    { threshold = 1, format = "%ds" },
-    { threshold = 60, format = "%dm", div = 60 },
-    { threshold = 3600, format = "%dh", div = 3600 },
-    { threshold = 86400, format = "%dd", div = 86400 },
+    { threshold = 0.001, format = "%ds" },
+    { threshold = 59.0001, format = "%dm", div = 60 },
+    { threshold = 3599.0001, format = "%dh", div = 3600 },
+    { threshold = 86399.0001, format = "%dd", div = 86400 },
 }
 
 local durationFormatters = {}
@@ -435,16 +596,19 @@ function Style.DurationFormatter(upTo)
     if type(make) ~= "function" then return nil end
     local rounding = Enum and Enum.NumericRuleFormatRounding
     local steps = {}
+    -- Rounded up, a time just under upTo already reads as upTo (59.5 s is 1m),
+    -- so the cut comes a second early.
+    local cut = upTo and (upTo > 1 and upTo - 0.9999 or upTo)
     for _, s in ipairs(Style.DURATION_STEPS) do
-        if upTo and s.threshold >= upTo then break end
+        if cut and s.threshold >= cut then break end
         local step = { threshold = s.threshold, format = s.format, step = 1 }
-        if rounding and rounding.Down then step.rounding = rounding.Down end
+        if rounding and rounding.Up then step.rounding = rounding.Up end
         if s.div then step.components = { { div = s.div, step = 1 } } end
         steps[#steps + 1] = step
     end
-    if upTo then steps[#steps + 1] = { threshold = upTo, format = "", step = 1 } end
-    local ok, f = pcall(make)
-    if ok and f and pcall(f.SetBreakpoints, f, steps) then durationFormatters[key] = f end
+    if cut then steps[#steps + 1] = { threshold = cut, format = "", step = 1 } end
+    local ok, f = DUI.SafeReturn(make)
+    if ok and f and DUI.SafeCall(f.SetBreakpoints, f, steps) then durationFormatters[key] = f end
     return durationFormatters[key] or nil
 end
 
@@ -479,8 +643,8 @@ function Style.ClockFormatter()
         end
         steps[i] = step
     end
-    local ok, f = pcall(make)
-    if ok and f and pcall(f.SetBreakpoints, f, steps) then clockFormatter = f end
+    local ok, f = DUI.SafeReturn(make)
+    if ok and f and DUI.SafeCall(f.SetBreakpoints, f, steps) then clockFormatter = f end
     return clockFormatter or nil
 end
 
@@ -502,16 +666,18 @@ end
 -- on debuffs with a dispel type instead (the button's group decides which
 -- debuffs, e.g. the target's ones you can dispel). every puts it on any buff,
 -- for a row whose filter already picked only those (nameplates). Returns the
--- texture, or nil when the client refuses.
+-- texture, or nil when the client refuses. halo: one made by an earlier call,
+-- handed to the client again after the button's ClearDispelTypeTextures.
 Style.AURA_HALO = DUI.MEDIA .. "glow.png"
 Style.AURA_HALO_REACH = 0.5 -- how far it spreads past the icon, as a share of its width
-function Style.AuraHalo(btn, colors, harmful, every)
+function Style.AuraHalo(btn, colors, harmful, every, halo)
     local styles = Enum and Enum.CustomAuraButtonDispelTypeTextureStyle
     local steal = Enum and Enum.CustomAuraButtonDispelTypeStealableFilter
     if not (btn.AddDispelTypeTexture and styles and styles.CustomAsset and steal) then return nil end
-    local halo = btn:CreateTexture(nil, "BACKGROUND", nil, -8)
+    halo = halo or btn:CreateTexture(nil, "BACKGROUND", nil, -8)
     halo:SetTexture(Style.AURA_HALO)
     halo:SetBlendMode("ADD")
+    halo:Show()
     -- A buff without a type (rare on a purgeable one) takes Magic's light.
     local assets, tints = dispelSet(colors, Style.AURA_HALO, nil, "Magic")
     local ok = pcall(btn.AddDispelTypeTexture, btn, halo, {
@@ -585,31 +751,81 @@ end
 -- (General `accentGradient`, its `count` and colors c1 to c5). Kept in the
 -- same tables until a number changes, like the class pair.
 Style.CUSTOM_STOPS_MAX = 5
-local customPair = { key = "" }
+-- A fresh copy of the custom gradient accent's default colors, which a bar's
+-- own custom gradient starts on too (for a module's defaults).
+function Style.DefaultStops()
+    local d = DUI.DB.GENERAL_DEFAULTS.accentGradient
+    local out = { count = d.count }
+    for i = 1, Style.CUSTOM_STOPS_MAX do
+        local c = d["c" .. i]
+        out["c" .. i] = { c[1], c[2], c[3] }
+    end
+    return out
+end
 
-local function customAccent()
-    local s = general().accentGradient
+-- A saved custom gradient ({ count, c1 to c5 }) read into { stops, lo, hi,
+-- mid }, or nil when it's missing or broken. The answer is kept per settings
+-- table until a number in it changes, so the same tables come back and a
+-- painter can tell nothing changed.
+local stopsOf = setmetatable({}, { __mode = "k" })
+
+function Style.StopsOf(s)
     if type(s) ~= "table" then return nil end
     local n = math.max(2, math.min(Style.CUSTOM_STOPS_MAX, math.floor(tonumber(s.count) or 2)))
-    local stops, parts = {}, {}
+    local p = stopsOf[s]
+    local same = p ~= nil and #p.stops == n
     for i = 1, n do
         local c = s["c" .. i]
         if type(c) ~= "table" or type(c[1]) ~= "number" or type(c[2]) ~= "number" or type(c[3]) ~= "number" then
             return nil
         end
-        stops[i] = c
-        parts[#parts + 1] = string.format("%.4f,%.4f,%.4f", c[1], c[2], c[3])
+        local k = same and p.stops[i]
+        same = k and k[1] == c[1] and k[2] == c[2] and k[3] == c[3]
     end
-    local key = table.concat(parts, ";")
-    local p = customPair
-    if p.key ~= key then
-        p.key = key
-        p.stops = {}
-        for i, c in ipairs(stops) do p.stops[i] = { c[1], c[2], c[3] } end
-        p.lo, p.hi = p.stops[1], p.stops[n]
-        p.mid = { Style.StopsAt(p.stops, 0.5) }
+    -- Read on every paint of a bar, so an unchanged one makes no garbage.
+    if same then return p end
+    p = { stops = {} }
+    for i = 1, n do
+        local c = s["c" .. i]
+        p.stops[i] = { c[1], c[2], c[3] }
     end
+    p.lo, p.hi = p.stops[1], p.stops[n]
+    p.mid = { Style.StopsAt(p.stops, 0.5) }
+    stopsOf[s] = p
     return p
+end
+
+-- Accents other addons add (API.md "Accents"), as "<plugin>:<key>" in the
+-- Accent color menu: { saved = the stops as the custom gradient saves them,
+-- one = the color when it's a single one }.
+Style.PLUGIN_ACCENTS = {}
+
+-- Adds or updates one. spec: label, stops ({ r, g, b } each, 1 to 5), owner.
+function Style.AddAccent(key, spec)
+    local saved = { count = #spec.stops }
+    for i, c in ipairs(spec.stops) do saved["c" .. i] = { c[1], c[2], c[3] } end
+    if not Style.PLUGIN_ACCENTS[key] then Style.ACCENT_ORDER[#Style.ACCENT_ORDER + 1] = key end
+    Style.ACCENTS[key] = spec.owner and string.format("%s (%s)", spec.label, spec.owner) or spec.label
+    Style.PLUGIN_ACCENTS[key] = { saved = saved, one = #spec.stops == 1 and saved.c1 or nil }
+    if general().accent == key and DUI.NotifyStyleChanged then DUI.NotifyStyleChanged() end
+end
+
+-- The accent in effect: one whose addon is gone reads as the default (the
+-- saved pick is kept for when it's back).
+local function accentKey()
+    local a = general().accent
+    if type(a) == "string" and string.find(a, ":", 1, true) and not Style.PLUGIN_ACCENTS[a] then
+        return DUI.DB.GENERAL_DEFAULTS.accent
+    end
+    return a
+end
+
+-- The gradient the "custom" sweep draws: a plugin's accent when one is picked,
+-- else the player's own custom gradient.
+local function customAccent()
+    local p = Style.PLUGIN_ACCENTS[accentKey()]
+    if p then return (not p.one) and Style.StopsOf(p.saved) or nil end
+    return Style.StopsOf(general().accentGradient)
 end
 
 -- The spot t (0 to 1) along a list of { r, g, b } stops, evenly spaced.
@@ -631,7 +847,7 @@ end
 -- The custom gradient's colors regardless of the current accent (the setup
 -- guide's swatch), or nil.
 function Style.CustomAccentStops()
-    local p = customAccent()
+    local p = Style.StopsOf(general().accentGradient)
     return p and p.stops
 end
 
@@ -648,10 +864,10 @@ end
 -- Anything but "daylight" is drawn from AccentPair across a shape.
 function Style.AccentSweep()
     if DUI.Gradients and DUI.Gradients.Flat() then return nil end -- General > Gradients off means one color
-    local a = general().accent
+    local a = accentKey()
     if a == "gradient" then return "daylight" end
     if a == "classGradient" and classAccent() then return "class" end
-    if a == "customGradient" and customAccent() then return "custom" end
+    if (a == "customGradient" or Style.PLUGIN_ACCENTS[a]) and customAccent() then return "custom" end
     return nil
 end
 
@@ -696,22 +912,42 @@ end
 -- Text in the accent. With a gradient accent it's colored letter by letter
 -- along it (draw on a white font color); otherwise unchanged. Returns the
 -- text and whether it was colored. Anything that isn't a plain string (a
--- secret name) is returned unchanged.
+-- secret name) is returned unchanged. Each text's colored copy is kept, since
+-- the same names and labels are painted again and again.
+Style.ACCENT_TEXT_KEEP = 256
+local accentTexts, accentTextCount = {}, 0
+local accentChars, accentOut = {}, {}
 function Style.AccentText(text)
     local kind = Style.AccentSweep()
     if not kind or type(text) ~= "string" or isSecret(text) or text == "" then
         return text, false
     end
     if kind == "daylight" then return DUI.GradientText(text), true end
-    local chars, out = {}, {}
-    for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = ch end
-    local n = #chars
-    for i, ch in ipairs(chars) do
+    -- The class pair and the custom stops are new tables whenever a color in
+    -- them changes, so a kept text painted from the same table is never stale.
+    local from = kind == "class" and classAccent().lo or customAccent().stops
+    local kept = accentTexts[text]
+    if kept and kept.kind == kind and kept.from == from then return kept.out, true end
+    local chars, out = accentChars, accentOut
+    local n = 0
+    for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do n = n + 1; chars[n] = ch end
+    for i = 1, n do
         local r, g, b = Style.AccentAt(n > 1 and (i - 1) / (n - 1) or 0.5)
         out[i] = string.format("|cff%02x%02x%02x%s", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5),
-            math.floor(b * 255 + 0.5), ch)
+            math.floor(b * 255 + 0.5), chars[i])
     end
-    return table.concat(out) .. "|r", true
+    out[n + 1] = "|r"
+    local result = table.concat(out, "", 1, n + 1)
+    for i = 1, n + 1 do chars[i], out[i] = nil, nil end
+    if not kept then
+        -- Capped, since names and counts come and go.
+        if accentTextCount >= Style.ACCENT_TEXT_KEEP then accentTexts, accentTextCount = {}, 0 end
+        kept = {}
+        accentTexts[text] = kept
+        accentTextCount = accentTextCount + 1
+    end
+    kept.kind, kept.from, kept.out = kind, from, result
+    return result, true
 end
 
 -- Paints a font string in the accent: letter by letter with a gradient
@@ -742,23 +978,26 @@ end
 
 function Style.Accent()
     local g = general()
-    if g.accent == "custom" then
+    local a = accentKey()
+    if a == "custom" then
         local c = g.accentColor
         if type(c) == "table" and type(c[1]) == "number" then return c[1], c[2], c[3] end
     end
-    if g.accent == "gradient" then
+    if a == "gradient" then
         local m = Style.GRADIENT_MID
         return m[1], m[2], m[3]
     end
-    if g.accent == "classGradient" then
+    if a == "classGradient" then
         local c = classAccent()
         if c then return c.mid[1], c.mid[2], c.mid[3] end
     end
-    if g.accent == "customGradient" then
+    local plugin = Style.PLUGIN_ACCENTS[a]
+    if plugin and plugin.one then return plugin.one[1], plugin.one[2], plugin.one[3] end
+    if a == "customGradient" or plugin then
         local c = customAccent()
         if c then return c.mid[1], c.mid[2], c.mid[3] end
     end
-    if g.accent == "class" or g.accent == "classGradient" then
+    if a == "class" or a == "classGradient" then
         local _, token = UnitClass("player")
         local r, gr, b = Style.RawClassColor(token)
         if r then return r, gr, b end
@@ -776,7 +1015,7 @@ function Style.PaintAccent(tex, alpha, orientation)
     local a, b = Style.AccentPair()
     if a and tex.SetGradient and CreateColor then
         tex:SetVertexColor(1, 1, 1, alpha)
-        tex:SetGradient(orientation or "HORIZONTAL", CreateColor(a[1], a[2], a[3], alpha), CreateColor(b[1], b[2], b[3], alpha))
+        Style.Gradient(tex, orientation or "HORIZONTAL", a[1], a[2], a[3], alpha, b[1], b[2], b[3], alpha)
         return
     end
     local r, g, b = Style.Accent()
@@ -807,6 +1046,24 @@ function Style.ClassTextColor(token)
     if isSecret(token) or token == nil then return Style.INK.VALUE[1], Style.INK.VALUE[2], Style.INK.VALUE[3] end
     if not Style.RawClassColor(token) then return Style.INK.VALUE[1], Style.INK.VALUE[2], Style.INK.VALUE[3] end
     return Style.ClassColor(token)
+end
+
+-- A class's icon for any window: the set the player picked in the unit frame
+-- settings (DUI.ClassIcon), or Daylight UI's own art when that module is off.
+-- Returns file, left, right, top, bottom, or nil for an unknown class.
+Style.CLASS_ICON_TOKENS = {
+    WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PRIEST = true,
+    SHAMAN = true, MAGE = true, WARLOCK = true, DRUID = true,
+}
+function Style.ClassIcon(token)
+    if type(token) ~= "string" or isSecret(token) then return nil end
+    if type(DUI.ClassIcon) == "function" then
+        local file, l, r, t, b = DUI.ClassIcon(token)
+        if file then return file, l, r, t, b end
+    end
+    if Style.CLASS_ICON_TOKENS[token] then
+        return DUI.MEDIA .. "class\\" .. string.lower(token) .. ".tga", 0, 1, 0, 1
+    end
 end
 
 function Style.ReactionColor(reaction)
@@ -949,8 +1206,12 @@ function Style.Shell(frame, opts)
         s.lineSlant[side] = s:CreateTexture(nil, "BORDER", nil, 2)
         s.lineSlant[side]:SetTexture(WHITE)
     end
+    -- The lit line adds light to the band under it rather than covering it in
+    -- one color: on a thin border the band's top is that same pixel, and a flat
+    -- color there hid an accent or gradient band along the whole top edge.
     s.lit = s:CreateTexture(nil, "BORDER", nil, 2)
     s.lit:SetTexture(WHITE)
+    s.lit:SetBlendMode("ADD")
     s.bevelTop = s:CreateTexture(nil, "BORDER", nil, 1)
     s.bevelBottom = s:CreateTexture(nil, "BORDER", nil, 1)
     return Style.FinishShell(frame, s, true)
@@ -993,7 +1254,7 @@ function Style.Shells() return pairs(shells) end
 -- function of the general one), else the general setting.
 local function shellBorderPx(s)
     -- Another addon can leave the setting empty; the math below needs a number.
-    local g = general().borderPx
+    local g = shellLook(s).borderPx
     if type(g) ~= "number" then g = DUI.DB.GENERAL_DEFAULTS.borderPx end
     local own = s and s.opts.borderPx
     if type(own) == "function" then return own(g) end
@@ -1047,12 +1308,12 @@ end
 -- color objects are kept on the shell until one of them changes.
 local function boolColors(s, border, band, a)
     local c = s.boolColors
+    local nb, nd = Style.RestColors(s)
     if c and c.a == a and c.b1 == border[1] and c.b2 == border[2] and c.b3 == border[3]
-       and c.d1 == band[1] and c.d2 == band[2] and c.d3 == band[3] then
+       and c.d1 == band[1] and c.d2 == band[2] and c.d3 == band[3] and c.nb == nb and c.nd == nd then
         return c
     end
-    local nb, nd = Style.BORDER, Style.BAND
-    c = { a = a, b1 = border[1], b2 = border[2], b3 = border[3], d1 = band[1], d2 = band[2], d3 = band[3],
+    c = { a = a, b1 = border[1], b2 = border[2], b3 = border[3], d1 = band[1], d2 = band[2], d3 = band[3], nb = nb, nd = nd,
           onB = CreateColor(border[1], border[2], border[3], a), offB = CreateColor(nb[1], nb[2], nb[3], a),
           onD = CreateColor(band[1], band[2], band[3], a), offD = CreateColor(nd[1], nd[2], nd[3], a) }
     s.boolColors = c
@@ -1066,7 +1327,7 @@ local function eachFromBoolean(list, flag, on, off)
 end
 
 function Style.ShellColorsFromBoolean(s, flag, border, band)
-    local c = boolColors(s, border, band, general().borderAlpha)
+    local c = boolColors(s, border, band, shellLook(s).borderAlpha)
     eachFromBoolean(s.border, flag, c.onB, c.offB)
     eachFromBoolean(s.slantFill, flag, c.onB, c.offB)
     eachFromBoolean(s.lineSlant, flag, c.onB, c.offB)
@@ -1077,7 +1338,7 @@ end
 -- opts.heavyMinPx: a shell's own minimum for a heavy border (a thin bar's band
 -- and lines need more room than a frame's).
 function Style.IsHeavy(s)
-    return general().heavyBorder ~= false and not s.opts.flat
+    return shellLook(s).heavyBorder ~= false and not s.opts.flat
         and shellBorderPx(s) >= (s.opts.heavyMinPx or Style.HEAVY_MIN_PX)
 end
 
@@ -1162,6 +1423,108 @@ function Style.ShadowColors(color, a)
     return pair[1], pair[2]
 end
 
+-- Resting colors: what a shell's outline, heavy band and shadow wear while
+-- nothing lights it, from its look's Border color and Shadow color (General's,
+-- or a section's own). "shell" and "black" keep the look's own colors. A picked
+-- color goes on the outline and, darker, on the band; the accent's outline also
+-- runs along a gradient accent. Read at paint time, so an accent change or
+-- another character's class shows at the next paint.
+Style.BAND_K = 0.7
+-- One table per look and slot, replaced only when its numbers change, so the
+-- caches keyed by a color table (ShadowColors, the secret-flag colors) stay
+-- right and a repaint makes no garbage.
+local restKept = setmetatable({}, { __mode = "k" })
+local function kept(owner, slot, r, g, b)
+    local t = restKept[owner]
+    if not t then
+        t = {}
+        restKept[owner] = t
+    end
+    local c = t[slot]
+    if not (c and c[1] == r and c[2] == g and c[3] == b) then
+        c = { r, g, b }
+        t[slot] = c
+    end
+    return c
+end
+
+local function toneOf(mode, custom, accent)
+    if mode == "accent" then
+        if accent then return accent[1], accent[2], accent[3] end
+        return Style.Accent()
+    end
+    if mode == "class" then
+        local _, token = UnitClass("player")
+        if isSecret(token) or token == nil then return nil end
+        return Style.ClassColor(token)
+    end
+    if mode == "custom" and type(custom) == "table" and type(custom[1]) == "number"
+       and type(custom[2]) == "number" and type(custom[3]) == "number" then
+        return custom[1], custom[2], custom[3]
+    end
+end
+
+-- look: a look table (Style.LookOf), nil for General's. heavy: the shell draws
+-- a band. Returns border, band, shadow ({ r, g, b } each, never to be written
+-- into) and the outline's sweep pair, or nil.
+function Style.RestColorsOf(look, heavy)
+    if type(look) ~= "table" then look = general() end
+    if type(look) ~= "table" then return Style.BORDER, Style.BAND, BLACK, nil end
+    local border, band, pair = Style.BORDER, Style.BAND, nil
+    local own, mid = look.accentPair, nil
+    if type(own) == "table" then
+        local lo, hi = own[1], own[2]
+        mid = { (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (lo[3] + hi[3]) / 2 }
+    else
+        own = nil
+    end
+    local r, g, b = toneOf(look.borderColor, look.borderCustom, mid)
+    if r then
+        border = kept(look, "border", r, g, b)
+        if heavy then
+            local k = Style.BAND_K
+            band = kept(look, "band", r * k, g * k, b * k)
+        end
+        if look.borderColor == "accent" and CreateColor ~= nil then
+            if own then
+                if not sameColor(own[1], own[2]) then pair = own end
+            else
+                local lo, hi = Style.AccentPair()
+                if lo then pair = accentShellPair(lo, hi) end
+            end
+        end
+    end
+    local shadow = BLACK
+    r, g, b = toneOf(look.shadowColor, look.shadowCustom, mid)
+    if r then shadow = kept(look, "shadow", r, g, b) end
+    return border, band, shadow, pair
+end
+
+-- A shell's resting colors. A piece with a border of its own (a unit frame's
+-- own border and shadow) names the table its colors come from in opts.colorsFrom.
+function Style.RestColors(s)
+    local look = s and s.opts and s.opts.colorsFrom or shellLook(s)
+    return Style.RestColorsOf(look, s ~= nil and Style.IsHeavy(s))
+end
+
+-- A two-color gradient on a texture with no new color objects: the client's
+-- CreateColor copies ColorMixin (about 2 KB), so a gradient painted on every
+-- refill or bar update made heaps of garbage and the game stalled to clear it.
+-- Each texture keeps its own two colors and only their values change.
+local gradientColors = setmetatable({}, { __mode = "k" })
+function Style.Gradient(tex, orientation, r1, g1, b1, a1, r2, g2, b2, a2)
+    local pair = gradientColors[tex]
+    if not pair then
+        pair = { CreateColor(r1, g1, b1, a1), CreateColor(r2, g2, b2, a2) }
+        gradientColors[tex] = pair
+    else
+        local lo, hi = pair[1], pair[2]
+        lo.r, lo.g, lo.b, lo.a = r1, g1, b1, a1
+        hi.r, hi.g, hi.b, hi.a = r2, g2, b2, a2
+    end
+    tex:SetGradient(orientation, pair[1], pair[2])
+end
+
 -- A sweep's two ends as colors at alpha a, cached on the sweep table per alpha
 -- (checked against its numbers, since a caller may refill its pair) so a
 -- repaint creates none.
@@ -1211,26 +1574,166 @@ end
 -- shell wins over it. A shell's own pair (borderPair, e.g. a tooltip's class
 -- gradient) sweeps its outline the same way, over its borderColor. sweep is
 -- the pair, or false.
-function Style.PaintShellColors(s)
-    local g = general()
-    local ba = shellAlpha(s, g)
+-- The outline's and band's sweeps for a shell (each a pair, or false/nil) and
+-- its border alpha, shared by the shell itself and a join painted with it.
+-- restPair: the resting color's own sweep (an accent border on a gradient accent).
+local function shellSweeps(s, g, restPair)
     local opts = s.opts
     local lo, hi
-    if g.gradientBorder and CreateColor ~= nil then lo, hi = Style.AccentPair() end
-    local pair = lo and accentShellPair(lo, hi)
+    local ownPair = type(g.accentPair) == "table" and g.accentPair or nil
+    if g.gradientBorder and CreateColor ~= nil then
+        if ownPair then lo, hi = ownPair[1], ownPair[2] else lo, hi = Style.AccentPair() end
+    end
+    local pair = lo and (ownPair or accentShellPair(lo, hi))
     local heavy = Style.IsHeavy(s)
     local own = CreateColor ~= nil and opts.borderPair or nil
-    local sweepBorder = own or (pair and not heavy and not opts.borderColor and pair)
+    local sweepBorder = own or (not opts.borderColor and ((pair and not heavy and pair) or restPair))
     local sweepBand = pair and heavy and not opts.bandColor and pair
-    local bc, dc = opts.borderColor or Style.BORDER, opts.bandColor or Style.BAND
+    return shellAlpha(s, g), sweepBorder, sweepBand
+end
+
+function Style.PaintShellColors(s)
+    local g = shellLook(s)
+    local opts = s.opts
+    local rb, rd, _, rp = Style.RestColors(s)
+    local ba, sweepBorder, sweepBand = shellSweeps(s, g, rp)
+    local bc, dc = opts.borderColor or rb, opts.bandColor or rd
     local r, g2, b = bc[1], bc[2], bc[3]
     for key, tex in pairs(s.border) do putColor(tex, key, r, g2, b, ba, sweepBorder) end
     for key, tex in pairs(s.fillet) do putColor(tex, key, r, g2, b, ba, sweepBorder) end
     for side, tex in pairs(s.slantFill) do putColor(tex, side, r, g2, b, ba, sweepBorder) end
     for side, tex in pairs(s.lineSlant) do putColor(tex, side, r, g2, b, ba, sweepBorder) end
+    local cut = s.cutEdge
+    if cut then putColor(cut.outline, "BOTTOMRIGHT", r, g2, b, ba, sweepBorder) end
     r, g2, b = dc[1], dc[2], dc[3]
     for key, tex in pairs(s.band) do putColor(tex, key, r, g2, b, ba, sweepBand) end
     for side, tex in pairs(s.bandSlant) do putColor(tex, side, r, g2, b, ba, sweepBand) end
+    if cut then putColor(cut.band, "BOTTOMRIGHT", r, g2, b, ba, sweepBand) end
+    if s.join then Style.PaintJoin(s.join, s) end
+end
+
+-- The shadow's color and strength alone, no layout (a Shadow color change).
+function Style.PaintShadow(s)
+    local sh = s and s.shadow
+    if not (sh and sh.TOP) then return end
+    local a = s.opts.shadowAlpha or shellLook(s).shadowAlpha
+    local sc = s.opts.shadowColor or select(3, Style.RestColors(s))
+    for _, key in ipairs(CORNER_KEYS) do sh[key]:SetVertexColor(sc[1], sc[2], sc[3], a) end
+    local full, none = Style.ShadowColors(sc, a)
+    sh.TOP:SetGradient("VERTICAL", full, none)
+    sh.BOTTOM:SetGradient("VERTICAL", none, full)
+    sh.LEFT:SetGradient("HORIZONTAL", none, full)
+    sh.RIGHT:SetGradient("HORIZONTAL", full, none)
+    if s.join then Style.PaintJoin(s.join, s) end
+end
+
+-- A join: pieces another frame lays into a shell's own border layers, so a
+-- shape drawn there (a portrait's ring) merges with the border instead of
+-- lying over it. The outline sits with the shell's outline, the shadow with
+-- its shadow, the band just above the shell's band and lit line, so the
+-- frame's own strips never cross it. The owner sets the art, sizes and points.
+function Style.ShellJoin(frame)
+    local s = shellOf[frame]
+    if not s or s.lean then return nil end
+    if s.join then return s.join end
+    local j = {
+        outline = s:CreateTexture(nil, "BORDER", nil, 0),
+        band = s:CreateTexture(nil, "BORDER", nil, 3),
+        shadow = s:CreateTexture(nil, "BACKGROUND", nil, -8),
+    }
+    j.outline:Hide(); j.band:Hide(); j.shadow:Hide()
+    s.join = j
+    Style.PaintJoin(j, s)
+    return j
+end
+
+-- Paints a join-shaped set (outline, band, shadow, side, color) with shell
+-- s's colors, wherever its textures live. side ("left" or "right") picks the
+-- end of a border sweep it takes. The band's own color (aggro) wins, then a
+-- highlight or sweep on the shell, else the shell's band color. Optional
+-- outlines and bands (lists) are more pieces of the frame's own border.
+function Style.PaintJoin(j, s)
+    local g = shellLook(s)
+    local opts = s.opts
+    local rb, rd, rs, rp = Style.RestColors(s)
+    local ba, sweepBorder, sweepBand = shellSweeps(s, g, rp)
+    local side = j.side or "left"
+    local bc = opts.borderColor or rb
+    putColor(j.outline, side, bc[1], bc[2], bc[3], ba, sweepBorder)
+    -- Pieces of the frame's own border around the join (fillets where it meets
+    -- the bar's edges): the shell's colors, never aggro's.
+    local dc = opts.bandColor or rd
+    for _, t in ipairs(j.outlines or {}) do putColor(t, side, bc[1], bc[2], bc[3], ba, sweepBorder) end
+    for _, t in ipairs(j.bands or {}) do putColor(t, side, dc[1], dc[2], dc[3], ba, sweepBand) end
+    local c = j.color or opts.bandColor
+    -- j.rings: more of the ring's own band (painted with it, aggro too).
+    local function paintBand(t)
+        if type(j.flag) ~= "nil" and j.boolColors and t.SetVertexColorFromBoolean then
+            -- A secret answer: the client keeps picking the color.
+            t:SetVertexColorFromBoolean(j.flag, j.boolColors.on, j.boolColors.off)
+        elseif c then
+            t:SetVertexColor(c[1], c[2], c[3], ba)
+        elseif sweepBand then
+            putColor(t, side, 1, 1, 1, ba, sweepBand)
+        else
+            -- The frame's band is one flat color, so the ring's is too.
+            t:SetVertexColor(dc[1], dc[2], dc[3], ba)
+        end
+    end
+    paintBand(j.band)
+    for _, t in ipairs(j.rings or {}) do paintBand(t) end
+    local sc = opts.shadowColor or rs
+    j.shadow:SetVertexColor(sc[1], sc[2], sc[3], (opts.shadowAlpha or g.shadowAlpha) * (j.shadowK or 1))
+end
+
+-- The join's band in its own color ({ r, g, b }), or nil to hand it back to the
+-- shell's colors. The shell's own border is never touched.
+function Style.SetJoinBand(j, s, color)
+    j.color, j.flag = color, nil
+    Style.PaintJoin(j, s)
+end
+
+-- The same from a secret flag: the client picks the color, false = the band's
+-- normal color. The two color objects are kept until the color or alpha moves.
+function Style.JoinBandFromBoolean(j, s, flag, color)
+    if not j.band.SetVertexColorFromBoolean then return end
+    local a = shellAlpha(s, shellLook(s))
+    local c = j.boolColors
+    if not (c and c.a == a and c[1] == color[1] and c[2] == color[2] and c[3] == color[3]
+            and c.nd == select(2, Style.RestColors(s))) then
+        local _, nd = Style.RestColors(s)
+        c = { a = a, color[1], color[2], color[3], nd = nd,
+              on = CreateColor(color[1], color[2], color[3], a), off = CreateColor(nd[1], nd[2], nd[3], a) }
+        j.boolColors = c
+    end
+    j.color, j.flag = nil, flag
+    j.band:SetVertexColorFromBoolean(flag, c.on, c.off)
+    for _, t in ipairs(j.rings or {}) do
+        if t.SetVertexColorFromBoolean then t:SetVertexColorFromBoolean(flag, c.on, c.off) end
+    end
+end
+
+-- A cut corner's own border (Style.CutShell): a line along the cut as thick as
+-- the outline, in its color, and the band's line down its middle, both on the
+-- path half the border in from the cut. They end inside the straight edges,
+-- so the border runs on round the corner with no seam.
+local function layoutCutEdge(s, size)
+    local e = s.cutEdge
+    if not e then return end
+    local on = type(size) == "number" and size > 0
+    e.outline:SetShown(on)
+    e.band:SetShown(on and Style.IsHeavy(s))
+    if not on then return end
+    local T = DUI.Pixel.Px(s, shellBorderPx(s))
+    local one = DUI.Pixel.Px(s, 1)
+    local half = T / 2
+    local reach = size + T / math.sqrt(2) - half
+    for _, line in ipairs({ e.outline, e.band }) do
+        line:SetStartPoint("BOTTOMRIGHT", s, -reach, half)
+        line:SetEndPoint("BOTTOMRIGHT", s, -half, reach)
+    end
+    e.outline:SetThickness(T)
+    e.band:SetThickness(math.max(0, T - 2 * one))
 end
 
 -- Is a corner piece at an angled (sharp) end?
@@ -1250,11 +1753,19 @@ local function litFrom(angled, under, side, e, inset, insetUnder)
     return leans(under, side) and insetUnder or inset
 end
 
--- A shell's background color. A window (opts.window) gets its opacity from
--- Style.WindowBack; windows and panels (opts.panel) take Style.BackColor.
+-- A shell's background color. Windows (opts.window) and panels with a look of
+-- their own (opts.look) take their section's opacity and color; other panels
+-- (opts.panel) take General's color.
+local function backOf(s)
+    local o = s.opts
+    local look = o.look or (type(o.window) == "string" and o.window) or nil
+    local bgc = o.bgColor or ((o.window or o.panel or o.look) and Style.BackColor(look)) or Style.BACKGROUND
+    local bgA = o.bgAlpha or ((o.window or o.look) and Style.BackAlpha(look)) or Style.BACKGROUND_ALPHA
+    return bgc, bgA
+end
+
 function Style.PaintBack(s)
-    local bgc = s.opts.bgColor or ((s.opts.window or s.opts.panel) and Style.BackColor()) or Style.BACKGROUND
-    local bgA = s.opts.bgAlpha or (s.opts.window and Style.WindowBack(s.opts.window)) or Style.BACKGROUND_ALPHA
+    local bgc, bgA = backOf(s)
     s.bg:SetColorTexture(bgc[1], bgc[2], bgc[3], bgA)
 end
 
@@ -1266,10 +1777,132 @@ function Style.TakeLayoutCount()
     return n
 end
 
+-- Shell styles: other addons draw the shell their own way (API.md "Shell
+-- styles"), picked in General (`shellStyle`). Daylight UI lays its own shell out as
+-- always, then hides the pieces the style takes over and runs the style's
+-- layout on a layer of the shell's own, so every option and every frame keeps
+-- working and picking Daylight again brings everything back.
+Style.SHELL_STYLES = { daylight = { label = "Daylight" } }
+Style.SHELL_STYLE_ORDER = { "daylight" }
+Style.SHELL_PIECES = { "border", "band", "shadow", "background", "bevel" }
+
+-- The textures of one of a shell's piece groups.
+local function piecesOf(s, group, out)
+    local function add(t) if t then out[#out + 1] = t end end
+    local function all(list) for _, t in pairs(list or {}) do add(t) end end
+    if group == "border" then
+        all(s.border); all(s.fillet); all(s.slantFill); all(s.lineSlant)
+        if s.cutEdge then add(s.cutEdge.outline) end
+    elseif group == "band" then
+        all(s.band); all(s.bandSlant); add(s.lit)
+        if s.cutEdge then add(s.cutEdge.band) end
+    elseif group == "shadow" then
+        all(s.shadow)
+    elseif group == "background" then
+        add(s.bg)
+    elseif group == "bevel" then
+        add(s.bevelTop); add(s.bevelBottom)
+    end
+    return out
+end
+
+-- Adds or updates a style. spec: label, desc, hide (piece groups), layout(layer, look), lean, owner.
+function Style.AddShellStyle(key, spec)
+    if not Style.SHELL_STYLES[key] then Style.SHELL_STYLE_ORDER[#Style.SHELL_STYLE_ORDER + 1] = key end
+    local hide = {}
+    for _, group in ipairs(spec.hide or {}) do hide[#hide + 1] = group end
+    Style.SHELL_STYLES[key] = { label = spec.label, desc = spec.desc, hide = hide, layout = spec.layout,
+                                lean = spec.lean == true, owner = spec.owner }
+    if general().shellStyle == key and DUI.NotifyStyleChanged then DUI.NotifyStyleChanged() end
+end
+
+-- The style to draw with now, or nil for Daylight's own. One that's gone (its
+-- addon off) or broke draws Daylight's; the saved pick is kept.
+function Style.PickedShellStyle()
+    local key = general().shellStyle
+    local st = key and key ~= "daylight" and Style.SHELL_STYLES[key]
+    if st and not st.broken then return key, st end
+    return nil
+end
+
+-- What a style's layout is told: sizes in screen pixels, the player's colors,
+-- one table per shell refilled each time.
+local function shellStyleLook(s, g, T, R, S, w, h)
+    local look = s.styleLook or {}
+    s.styleLook = look
+    local rb, rd, sc = Style.RestColors(s)
+    local bc, dc = s.opts.borderColor or rb, s.opts.bandColor or rd
+    local ba = shellAlpha(s, g)
+    local bgc, bgA = backOf(s)
+    local sa = s.opts.shadowAlpha or g.shadowAlpha
+    sc = s.opts.shadowColor or sc
+    look.borderPx, look.cornerPx, look.shadowPx = T, R, S
+    look.border = { bc[1], bc[2], bc[3], ba }
+    look.band = { dc[1], dc[2], dc[3], ba }
+    look.shadow = { sc[1], sc[2], sc[3], sa }
+    look.background = { bgc[1], bgc[2], bgc[3], bgA }
+    look.heavy, look.window, look.lean = Style.IsHeavy(s), s.opts.window ~= nil and s.opts.window ~= false, s.lean
+    look.w, look.h, look.frame = w, h, s:GetParent()
+    return look
+end
+
+-- Run at the end of every layout: hide what the style takes over, then its layout.
+local function applyShellStyle(s, g, T, R, S, w, h)
+    local key, st = Style.PickedShellStyle()
+    -- opts.shellStyle: this shell shows that style whatever is picked (a theme's sample card).
+    local own = s.opts.shellStyle
+    if own then
+        st = own ~= "daylight" and Style.SHELL_STYLES[own] or nil
+        if st and st.broken then st = nil end
+        key = own
+    end
+    if st and s.lean and not st.lean then st = nil end
+    if not st then
+        if s.styleLayer then s.styleLayer:Hide() end
+        return
+    end
+    local hid = {}
+    local list = {}
+    for _, group in ipairs(st.hide) do piecesOf(s, group, list) end
+    for _, t in ipairs(list) do
+        if t:IsShown() then
+            t:Hide()
+            hid[#hid + 1] = t
+        end
+    end
+    s.styleHid = hid
+    local layer = s.styleLayer
+    if not layer then
+        layer = CreateFrame("Frame", nil, s)
+        layer:SetAllPoints(s)
+        layer:EnableMouse(false)
+        s.styleLayer = layer
+    end
+    layer:Show()
+    local ok = DUI.SafeCallAs(st.owner or key, st.layout, layer, shellStyleLook(s, g, T, R, S, w, h))
+    if not ok and not st.broken then
+        -- Drawn as Daylight from now on, everywhere at once.
+        st.broken = true
+        if DUI.Print then DUI.Print(string.format(DUI.L["%s: its shell style stopped working, so Daylight UI's own is drawn."], st.owner or key)) end
+        if DUI.NotifyStyleChanged then DUI.NotifyStyleChanged() end
+    end
+end
+
 function Style.LayoutShell(s)
     layoutCount = layoutCount + 1
     s.dirty = false
-    local g = general()
+    -- What a shell style hid last time shows again: this layout decides anew.
+    local hid = s.styleHid
+    if hid then
+        s.styleHid = nil
+        for _, t in ipairs(hid) do t:Show() end
+    end
+    -- Laid out from whatever is current now, so the last Style.Slant's record of
+    -- what it laid out from no longer stands (that call notes it again after).
+    local was = Style.GetSlant(s:GetParent())
+    if was then was.laid = false end
+    if s.cutEdge then layoutCutEdge(s, Style.GetCut(s:GetParent())) end
+    local g = shellLook(s)
     local borderPx = shellBorderPx(s)
     local T = DUI.Pixel.Px(s, borderPx)
     -- The corner curve is its own size, so a thick border can stay nearly
@@ -1290,6 +1923,19 @@ function Style.LayoutShell(s)
     -- the curve, so the curve stops growing there.
     if T > 0 then R = math.min(R, T * 3.4) end
     local F = math.max(0, R - T)
+    -- The inner curve rounds off the contents' corners. With a thick border
+    -- and a big rounding it grew past a thin bar's height and ate its ends, so
+    -- it stays within a quarter of the inside's smaller side. Its center (C)
+    -- then sits nearer the corner than the outline's.
+    if ok and not secret and type(w) == "number" and type(h) == "number" and w > 0 and h > 0 then
+        F = math.min(F, math.max(0, math.min(w, h) - 2 * T) / 4)
+    end
+    -- Keep the outline's outer curve on the same center as the inner one. When
+    -- the inner curve was held back above, an outer curve left at full size
+    -- thinned the outline at each corner, which on small pieces like combo
+    -- pips looked like broken corners.
+    if R > T then R = math.min(R, T + F) end
+    local C = T + F
     s.radius = R -- the angled end's masks stay clear of the curve (LayoutSlant)
     -- A shell's own shadow size, color and strength (a glow is a colored shadow),
     -- or the general ones.
@@ -1326,7 +1972,7 @@ function Style.LayoutShell(s)
         c:SetShown(R > 0 and not sharpAt(angled, key))
         -- Only the ring of border shows; inside the curve (radius F) is the
         -- frame's own contents.
-        hole(s, c, key, R, F)
+        hole(s, c, key, C, F)
     end
     -- Edges run between the corner curves and are the full border thickness,
     -- so together they also fill the square part of each corner.
@@ -1365,7 +2011,7 @@ function Style.LayoutShell(s)
     if not s.lean then
     local Tb = math.max(0, T - 2 * one)
     local Rb = math.max(0, R - one)
-    local band, lc = s.band, Style.BAND_LIT
+    local band, lit, dark = s.band, Style.BAND_LIT, Style.BAND
     for key, sign in pairs(FILLET_SIGN) do
         local c = band[key]
         c:ClearAllPoints()
@@ -1374,7 +2020,7 @@ function Style.LayoutShell(s)
         c:SetShown(heavy and Rb > 0 and not sharpAt(angled, key))
         -- The band's ring stops a pixel short of the contents (its inner
         -- black line is the outline's ring).
-        hole(s, c, key, R, F > 0 and (F + one) or 0)
+        hole(s, c, key, C, F > 0 and (F + one) or 0)
     end
     local e = one + Rb
     -- Like the outline: at a sharp end the band's top and bottom run out to the
@@ -1401,7 +2047,8 @@ function Style.LayoutShell(s)
     s.lit:SetPoint("TOPLEFT", s, "TOPLEFT", eL, -one)
     s.lit:SetPoint("TOPRIGHT", s, "TOPRIGHT", -eR, -one)
     s.lit:SetHeight(one)
-    s.lit:SetVertexColor(lc[1], lc[2], lc[3], ba)
+    -- How much lighter the lit line is than the plain band, added to any band.
+    s.lit:SetVertexColor(lit[1] - dark[1], lit[2] - dark[2], lit[3] - dark[3], ba)
 
     s.bg:ClearAllPoints()
     s.bg:SetPoint("TOPLEFT", s, "TOPLEFT", T, -T)
@@ -1424,7 +2071,7 @@ function Style.LayoutShell(s)
     end
 
     local a = s.opts.shadowAlpha or g.shadowAlpha
-    local sc = s.opts.shadowColor or BLACK
+    local sc = s.opts.shadowColor or select(3, Style.RestColors(s))
     -- The shadow follows the outline. With a curve wider than the border, its
     -- corners center on the curve's center and its edges start where the curve
     -- ends, so no square shadow shows outside a round corner.
@@ -1512,8 +2159,10 @@ function Style.LayoutShell(s)
         if ok and type(h) == "number" and not isSecret(h) and h > 0 then H = h end
     end
     local refH = (sl and sl.ref and sl.ref.height) or H
-    local cutTop = cut * math.max(0, refH - H) / refH
     for _, side in ipairs(ENDS) do
+        -- How far in the line already is at this frame's top. A dropped end's
+        -- line (ref.drop) starts lower, at the same slope.
+        local cutTop = cut * math.max(0, refH - dropOf(sl and sl.ref, side) - H) / refH
         local t = side == "left" and sh.LEFT or sh.RIGHT
         -- Below the shared border line or the square top corner's shadow.
         local top = (seamT or joined or angled[side]) and -T or -E
@@ -1554,8 +2203,8 @@ function Style.LayoutShell(s)
         if t.SetVertexOffset then
             -- Vertex 1 is upper left, 3 upper right: shear the top out along the cut.
             if side == "left" then lean = -lean end
-            pcall(t.SetVertexOffset, t, 1, lean, 0)
-            pcall(t.SetVertexOffset, t, 3, lean, 0)
+            DUI.SafeCall(t.SetVertexOffset, t, 1, lean, 0)
+            DUI.SafeCall(t.SetVertexOffset, t, 3, lean, 0)
         end
     end
     if angled.left or angled.right then
@@ -1575,8 +2224,11 @@ function Style.LayoutShell(s)
     if S <= 0 then
         for _, tex in pairs(sh) do tex:Hide() end
     end
+    local sw = (ok and not secret and type(w) == "number") and w or nil
+    local shh = (ok and not secret and type(h) == "number") and h or nil
     if s.lean then
         Style.PaintShellColors(s)
+        applyShellStyle(s, g, T, R, S, sw, shh)
         return
     end
     for _, side in ipairs(ENDS) do
@@ -1623,9 +2275,12 @@ function Style.LayoutShell(s)
         s.lit:SetPoint("TOPRIGHT", s, "TOPRIGHT", -litFrom(angled, under, "right", eR, inset, insetUnder), -one)
         s.lit:SetHeight(one)
     end
-    s.lit:SetShown(heavy and not joined)
+    -- opts.noLit: no lit top line (a frame with a portrait set into it: the
+    -- line would end at the portrait on top and the bottom has none).
+    s.lit:SetShown(heavy and not joined and not s.opts.noLit)
     Style.PaintShellColors(s)
     Style.LayoutSlant(s:GetParent())
+    applyShellStyle(s, g, T, R, S, sw, shh)
 end
 
 -- Marks a frame's top and/or bottom as overlapped by a neighbor in a stack
@@ -1659,6 +2314,100 @@ local clipOf = setmetatable({}, { __mode = "k" }) -- texture -> { frame, clip },
 
 function Style.GetSlant(frame) return slantOf[frame] end
 
+-- What a slant's last layout was made from, so asking again for the same shape
+-- can skip it. Anything else that lays the frame out (a repaint, the shell
+-- made again, a seam, a clip added or moved) clears sl.laid, so only the
+-- inputs below are left to compare. Every setting change and repaint moves
+-- lookGen: a look changed in a fight waits for the repaint after it, and a
+-- slant asked for meanwhile must still pick it up the way it always did.
+local lookGen = 0
+local function lookMoved() lookGen = lookGen + 1 end
+DUI.On("SettingChanged", lookMoved)
+DUI.On("RepaintCore", lookMoved)
+
+local SLANT_KEYS = { "side", "cut", "under", "hasRef", "refFrame", "refH", "drop", "dropL", "dropR", "fw", "fh",
+    "fu", "sw", "sh", "su", "border", "heavy", "corner", "shadow", "shadowA", "look", "gen", "edgeCut", "seam" }
+local slantNow = {}
+
+-- A frame's size as plain numbers, or nil when it can't be read or is secret.
+local function plainSize(f)
+    local okW, w = pcall(f.GetWidth, f)
+    local okH, h = pcall(f.GetHeight, f)
+    if not (okW and okH) or type(w) ~= "number" or type(h) ~= "number" or isSecret(w) or isSecret(h) then return nil end
+    return w, h
+end
+
+-- Fills t with the slant's inputs now. False when one can't be read (a secret
+-- size), so nothing is skipped then.
+local function slantInputs(t, frame, s, side, cut, ref, under)
+    t.side, t.cut, t.under = side, cut, under
+    t.hasRef = ref ~= nil
+    t.refFrame, t.refH, t.drop, t.dropL, t.dropR = nil, nil, nil, nil, nil
+    if ref then
+        local d = ref.drop
+        t.refFrame, t.refH = ref.frame, ref.height
+        if type(d) == "table" then t.dropL, t.dropR = d.left, d.right else t.drop = d end
+    end
+    local fw, fh = plainSize(frame)
+    if not fw then return false end
+    t.fw, t.fh, t.fu = fw, fh, DUI.Pixel.Unit(frame)
+    local look = shellLook(s)
+    t.look, t.gen, t.border = look, lookGen, shellBorderPx(s)
+    t.sw, t.sh, t.su, t.heavy, t.corner, t.shadow, t.shadowA, t.edgeCut, t.seam = nil, nil, nil, nil, nil, nil, nil, nil, nil
+    if s then
+        local sw, sh = plainSize(s)
+        if not sw then return false end
+        local o = s.opts
+        t.sw, t.sh, t.su = sw, sh, DUI.Pixel.Unit(s)
+        t.heavy = Style.IsHeavy(s)
+        t.corner, t.shadow, t.shadowA = o.cornerPx or look.cornerPx, o.shadowPx or look.shadowPx, o.shadowAlpha or look.shadowAlpha
+        t.edgeCut, t.seam = s.cutEdge and Style.GetCut(frame) or nil, s.seam
+    end
+    return true
+end
+
+-- The shell's own options are compared one by one: a caller may change one in
+-- place before asking for the slant again.
+local function sameOpts(sl, opts)
+    local snap, n = sl.optsSnap, 0
+    for k, v in pairs(opts) do
+        if snap[k] ~= v then return false end
+        n = n + 1
+    end
+    return n == sl.optsN
+end
+
+local function slantSame(sl, frame, s, side, cut, ref, under)
+    local was = sl.key
+    -- A shell marked for its next show was skipped by a repaint while hidden.
+    if s and s.dirty then return false end
+    if not (was and slantInputs(slantNow, frame, s, side, cut, ref, under)) then return false end
+    for _, k in ipairs(SLANT_KEYS) do
+        if slantNow[k] ~= was[k] then return false end
+    end
+    if s then return sameOpts(sl, s.opts) end
+    return true
+end
+
+-- Records what this layout was made from. Returns whether it could.
+local function slantNote(sl, frame, s, side, cut, ref, under)
+    local key = sl.key or {}
+    sl.key = key
+    if not slantInputs(key, frame, s, side, cut, ref, under) then return false end
+    if s then
+        local snap = sl.optsSnap or {}
+        sl.optsSnap = snap
+        for k in pairs(snap) do snap[k] = nil end
+        local n = 0
+        for k, v in pairs(s.opts) do
+            snap[k] = v
+            n = n + 1
+        end
+        sl.optsN = n
+    end
+    return true
+end
+
 -- side is "left", "right", "both" or nil (no slant). cut is the width of each
 -- angled part in the frame's own units. ref (optional) continues another
 -- frame's angle: { frame = f, height = h } measures the cut from f's top
@@ -1673,7 +2422,12 @@ function Style.Slant(frame, side, cut, ref, under)
     if not sl then
         sl = { clips = {} }
         slantOf[frame] = sl
+    end
+    -- A piece clipped (Style.Clip) before the first slant leaves the table made
+    -- already; the shell still needs its own clips then, or its ends stay square.
+    if not sl.shelled then
         local s = shellOf[frame]
+        sl.shelled = s ~= nil
         if s then
             -- Pieces at one end (a side edge, its corners) never reach the other end's
             -- cut, so they skip its mask. A masked texture is the slow kind of drawing
@@ -1709,52 +2463,114 @@ function Style.Slant(frame, side, cut, ref, under)
     -- No cut means a straight end. An end marked angled loses its side edge and
     -- gets a zero-width mask, which cut the combo pips' outline and background.
     if not cut or cut <= 0 then side = nil end
-    sl.side, sl.cut, sl.ref = side, cut, ref
-    sl.under = (not ref and under and (side == under or side == "both") and (under ~= "both" or side == "both")) and under or nil
+    under = (not ref and under and (side == under or side == "both") and (under ~= "both" or side == "both")) and under or nil
     local s = shellOf[frame]
+    -- Asked again for the same shape on a frame that hasn't changed (a cast bar
+    -- sliding down keeps calling this), the layout already drawn stands. The
+    -- fill's masks may have moved since, so the layers copying them still follow.
+    if sl.laid and slantSame(sl, frame, s, side, cut, ref, under) then
+        sl.ref = ref
+        for _, clip in ipairs(sl.clips) do Style.ResyncMasks(clip.tex) end
+        return
+    end
+    sl.side, sl.cut, sl.ref, sl.under = side, cut, ref, under
     if s then Style.LayoutShell(s) else Style.LayoutSlant(frame) end
+    sl.laid = slantNote(sl, frame, s, side, cut, ref, under)
+end
+
+-- Textures laid over another one (Style.ClipLike): source texture -> { [over] = true },
+-- and each follower's source, so a second ClipLike moves it.
+local likeOf = setmetatable({}, { __mode = "k" })
+local likeSource = setmetatable({}, { __mode = "k" })
+
+-- Takes a texture's clip off a frame, with the masks that clip put on it.
+local function unclip(frame, tex)
+    local sl = slantOf[frame]
+    if not sl then return end
+    for i, had in ipairs(sl.clips) do
+        if had.tex == tex then
+            for _, m in pairs(had.masked or {}) do tex:RemoveMaskTexture(m) end
+            for _, m in pairs(had.stopped or {}) do tex:RemoveMaskTexture(m) end
+            table.remove(sl.clips, i)
+            sl.laid = false
+            return
+        end
+    end
 end
 
 -- inset: the line the texture stays inside. until (optional): a deeper line it
 -- stops at, making it a strip between the two (a name, or a function
 -- returning one). only (optional): "left" or "right" for a piece that belongs
 -- to one end, so the other end never masks it (a texture takes at most three
--- masks, and both ends' pairs would be four).
+-- masks, and both ends' pairs would be four). Clipping a texture again on the
+-- same frame moves its clip: the masks are shared per line and end, so a
+-- second clip would put the same mask on it twice.
 function Style.Clip(frame, tex, inset, until_, only)
     local sl = slantOf[frame]
     if not sl then
         sl = { clips = {} }
         slantOf[frame] = sl
     end
-    local clip = { tex = tex, inset = inset, until_ = until_, only = only }
-    sl.clips[#sl.clips + 1] = clip
-    clipOf[tex] = { frame = frame, clip = clip }
+    sl.laid = false
+    local found
+    for _, had in ipairs(sl.clips) do
+        if had.tex == tex then
+            had.inset, had.until_, had.only = inset, until_, only
+            clipOf[tex] = { frame = frame, clip = had }
+            found = true
+            break
+        end
+    end
+    if not found then
+        local clip = { tex = tex, inset = inset, until_ = until_, only = only }
+        sl.clips[#sl.clips + 1] = clip
+        clipOf[tex] = { frame = frame, clip = clip }
+    end
+    -- Textures laid over this one follow it, also when it was clipped only after
+    -- they asked: a fill clipped later (an end turned angled, a bar used again)
+    -- left them square. One moved to another frame leaves the old one, or it
+    -- would wear both frames' masks.
+    local like = likeOf[tex]
+    if like then
+        for over in pairs(like) do
+            local was = clipOf[over]
+            if was and was.frame ~= frame then unclip(was.frame, over) end
+            Style.Clip(frame, over, inset, until_, only)
+        end
+    end
 end
 
 -- Move a texture's clip to other named lines. Pass only the fields that change.
+-- Textures laid over it (Style.ClipLike) move with it.
 function Style.ClipSpan(tex, inset, until_, only)
     local c = clipOf[tex]
     if not c then return end
     local clip = c.clip
+    local sl = slantOf[c.frame]
+    if sl then sl.laid = false end
     if inset ~= nil then clip.inset = inset end
     if until_ ~= nil then clip.until_ = until_ end
     if only ~= nil then clip.only = only end
+    for over in pairs(likeOf[tex] or {}) do Style.ClipSpan(over, inset, until_, only) end
     return clip.inset, clip.until_
 end
 
 -- Clips a texture laid over another (a bar's fill) the same way, now and at
--- every layout. Does nothing if tex isn't clipped (yet).
+-- every layout. If tex isn't clipped yet, over takes the clip as soon as tex
+-- does, and follows it from then on.
 function Style.ClipLike(over, tex)
+    local old = likeSource[over]
+    if old and old ~= tex and likeOf[old] then likeOf[old][over] = nil end
+    likeSource[over] = tex
+    likeOf[tex] = likeOf[tex] or setmetatable({}, { __mode = "k" })
+    likeOf[tex][over] = true
     local c = clipOf[tex]
     if not c then return end
-    -- Asked again, it follows the fill's clip as it is now, without a second
-    -- entry (a texture takes at most three masks).
-    local had = clipOf[over]
-    if had and had.frame == c.frame then
-        had.clip.inset, had.clip.until_, had.clip.only = c.clip.inset, c.clip.until_, c.clip.only
-    else
-        Style.Clip(c.frame, over, c.clip.inset, c.clip.until_, c.clip.only)
-    end
+    -- Asked again, it follows the fill's clip as it is now (Style.Clip keeps one
+    -- entry per texture and frame).
+    local was = clipOf[over]
+    if was and was.frame ~= c.frame then unclip(was.frame, over) end
+    Style.Clip(c.frame, over, c.clip.inset, c.clip.until_, c.clip.only)
     Style.LayoutSlant(c.frame)
 end
 
@@ -1765,15 +2581,96 @@ end
 function Style.Near(frame, tex, end_)
     if not end_ then return end
     local sl = slantOf[frame]
+    sl.laid = false
     for i = #sl.clips, 1, -1 do
         local clip = sl.clips[i]
         if clip.tex == tex then clip.near = end_ return end
     end
 end
 
+-- A square bottom-right corner cut off at 45 degrees (the tooltip cards, their
+-- value tiles and icons). One mask per frame, sized to the cut and pinned to
+-- that corner; stretched with CLAMP its solid top row and left column carry on
+-- along the frame, so only the corner is cut. Each texture handed in takes the
+-- mask once (a texture holds at most three). size 0 or less: no cut.
+Style.CUT_MASK = DUI.MEDIA .. "mask-cut-br.png"
+local cutOf = setmetatable({}, { __mode = "k" }) -- frame -> { mask, on = { [tex] = true } }
+
+function Style.CutCorner(frame, size, ...)
+    local c = cutOf[frame]
+    if not c then
+        c = { mask = frame:CreateMaskTexture(), on = setmetatable({}, { __mode = "k" }) }
+        cutOf[frame] = c
+    end
+    for i = 1, select("#", ...) do
+        local tex = select(i, ...)
+        if type(tex) == "table" and not c.on[tex] then
+            c.on[tex] = true
+            tex:AddMaskTexture(c.mask)
+        end
+    end
+    local m = c.mask
+    m:ClearAllPoints()
+    if type(size) == "number" and size > 0 then
+        m:SetTexture(Style.CUT_MASK, "CLAMP", "CLAMP")
+        m:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+        m:SetSize(size, size)
+    else
+        -- Solid white cuts nothing (a zero-size mask cut everything in game).
+        m:SetTexture(WHITE, "CLAMP", "CLAMP")
+        m:SetAllPoints(frame)
+    end
+    c.size = size
+    return m
+end
+
+function Style.GetCut(frame)
+    local c = cutOf[frame]
+    return c and c.size or 0
+end
+
+-- The same cut on a frame's shell: every piece that reaches that corner,
+-- its shadow included, so the shadow stops where the cut starts.
+function Style.CutShell(frame, size)
+    local s = shellOf[frame]
+    if not s then return end
+    local b, band, sh, f = s.border, s.band, s.shadow, s.fillet
+    Style.CutCorner(frame, size, s.bg, s.bevelBottom, s.slantFill and s.slantFill.right,
+        b.BOTTOM, b.RIGHT, b.BOTTOMRIGHT, band.BOTTOM, band.RIGHT, band.BOTTOMRIGHT,
+        sh.BOTTOM, sh.RIGHT, sh.BOTTOMRIGHT, f.BOTTOMRIGHT)
+    -- The border along the cut itself, without it the outline and band
+    -- stopped where the corner was cut away.
+    if not s.cutEdge and b.BOTTOM then
+        local outline = s:CreateLine(nil, "BORDER", nil, 0)
+        outline:SetTexture(WHITE)
+        local line = s:CreateLine(nil, "BORDER", nil, 1)
+        line:SetTexture(WHITE)
+        s.cutEdge = { outline = outline, band = line }
+        Style.PaintShellColors(s)
+    end
+    layoutCutEdge(s, size)
+end
+
 -- One mask per owner, kind ("clip": a clip's own line; "stop": a strip's far
 -- side), line and end, found without building a key string since this runs
 -- for every clip at every layout.
+-- A spare mask is one a fill wears only while it has room (a bar style's cut,
+-- Style.SpareMask): a texture takes at most three, so the shape of the bar
+-- itself always wins and the spare is taken off to make room for it.
+local spareMask = setmetatable({}, { __mode = "k" })  -- mask -> true
+local skipSpare = setmetatable({}, { __mode = "k" })  -- layer -> true: never copies a spare
+local function roomFor(tex)
+    local n = tex:GetNumMaskTextures()
+    if n < 3 then return end
+    for i = n, 1, -1 do
+        local m = tex:GetMaskTexture(i)
+        if m and spareMask[m] then
+            tex:RemoveMaskTexture(m)
+            return
+        end
+    end
+end
+
 local function maskFor(owner, kind, line, end_)
     local set = masksOf[owner]
     if not set then
@@ -1803,10 +2700,10 @@ local function blankMask(m)
 end
 
 local slantDepth = {} -- reused by every layout; only read inside it
-function Style.LayoutSlant(frame)
-    local sl = slantOf[frame]
-    if not sl then return end
-    local side, cut = sl.side, sl.cut or 0
+
+-- What a slant's layout reads from its frame right now.
+local function slantMeasure(frame, sl)
+    local cut = sl.cut or 0
     local T = DUI.Pixel.Px(frame, Style.BorderPx(frame))
     local one = DUI.Pixel.Px(frame, 1)
     local ref = sl.ref
@@ -1818,13 +2715,7 @@ function Style.LayoutSlant(frame)
         local ok, h = pcall(frame.GetHeight, frame)
         if ok and type(h) == "number" and not isSecret(h) and h > 0 then H = h end
     end
-    -- How far inside the edge each kind of clip's line sits, measured square to
-    -- the cut and turned into a horizontal shift: the outline itself, the heavy
-    -- band (a pixel in), its inner line (a pixel short of the contents) and the
-    -- contents (a border's width in).
     local slope = math.sqrt(H * H + cut * cut) / H
-    local depth = slantDepth
-    depth.outer, depth.band, depth.line, depth.inner = 0, one, T - one, T
     local sharp = ref ~= nil or 4 * cut > SHARP_PAST
     -- A piece at one end (Style.Near) skips the other end's mask when the frame is
     -- wide enough that the mask's whole span (4x the cut, from a border's depth
@@ -1835,6 +2726,45 @@ function Style.LayoutSlant(frame)
     local reach = ((s and s.radius) or 0) + T + one
     local roomy = okW and type(W) == "number" and not isSecret(W)
         and W > reach + 4 * cut + 2 * T * slope
+    return cut, T, one, ref, H, slope, sharp, roomy == true
+end
+
+-- Everything a layout of frame's slant reads, written into t. Returns how many
+-- values, or nil when the layout can't be judged by them (a mask shared with
+-- another frame, which that frame's layout may have moved).
+local function relayInputs(t, frame, sl, cut, T, one, ref, H, _, sharp, roomy)
+    t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8] = sl.side, cut, sl.under, T, one, H, sharp, roomy
+    t[9], t[10], t[11], t[12], t[13] = lookGen, #sl.clips, ref and ref.frame, dropOf(ref, "left"), dropOf(ref, "right")
+    local n, s = 13, shellOf[frame]
+    for _, clip in ipairs(sl.clips) do
+        local owner = clip.tex:GetParent()
+        if owner ~= frame and owner ~= s then
+            local up = owner and owner:GetParent()
+            if up ~= frame and up ~= s then return nil end
+        end
+        local until_ = clip.until_
+        if type(until_) == "function" then until_ = until_() end
+        t[n + 1], t[n + 2], t[n + 3], t[n + 4], t[n + 5] = clip.tex, clip.inset, until_, clip.only, clip.near
+        n = n + 5
+    end
+    return n
+end
+-- What each frame's last slant layout was made from (Style.RelaySlant).
+local relaySig = setmetatable({}, { __mode = "k" })
+local relayNow = {}
+
+function Style.LayoutSlant(frame)
+    local sl = slantOf[frame]
+    if not sl then return end
+    sl.laid = false
+    local side = sl.side
+    local cut, T, one, ref, H, slope, sharp, roomy = slantMeasure(frame, sl)
+    -- How far inside the edge each kind of clip's line sits, measured square to
+    -- the cut and turned into a horizontal shift: the outline itself, the heavy
+    -- band (a pixel in), its inner line (a pixel short of the contents) and the
+    -- contents (a border's width in).
+    local depth = slantDepth
+    depth.outer, depth.band, depth.line, depth.inner = 0, one, T - one, T
     for _, clip in ipairs(sl.clips) do
         local owner = clip.tex:GetParent()
         clip.masked = clip.masked or {}
@@ -1857,6 +2787,10 @@ function Style.LayoutSlant(frame)
         end
         for _, end_ in ipairs(ENDS) do
             local active = cutsAt(clip, side, roomy, end_)
+            -- A dropped end's line (ref.drop) spans less height at the same slope.
+            local drop = ref and dropOf(ref, end_) or 0
+            local spanH = H - drop
+            local cutE = cut * spanH / H
             -- The far side of a strip, past the deeper line toward the edge. Clamped to
             -- black so nothing shows beyond the mask itself.
             local stop = until_ and maskFor(owner, "stop", until_, end_)
@@ -1870,17 +2804,18 @@ function Style.LayoutSlant(frame)
                 stop:ClearAllPoints()
                 local p = end_ == "right" and "RIGHT" or "LEFT"
                 local q = end_ == "right" and "LEFT" or "RIGHT"
-                local x = end_ == "right" and -(d + cut) or (d + cut)
+                local x = end_ == "right" and -(d + cutE) or (d + cutE)
                 local rel = ref and ref.frame or frame
-                stop:SetPoint(TOP_AT[q], rel, TOP_AT[p], x, 0)
+                stop:SetPoint(TOP_AT[q], rel, TOP_AT[p], x, -drop)
                 if ref then
-                    stop:SetSize(4 * cut, H)
+                    stop:SetSize(4 * cutE, spanH)
                 else
                     stop:SetPoint(BOTTOM_AT[q], frame, BOTTOM_AT[p], x, 0)
                     stop:SetWidth(4 * cut)
                 end
                 if clip.stopped[end_] ~= stop then
                     if clip.stopped[end_] then clip.tex:RemoveMaskTexture(clip.stopped[end_]) end
+                    roomFor(clip.tex)
                     clip.tex:AddMaskTexture(stop)
                     clip.stopped[end_] = stop
                 end
@@ -1897,8 +2832,8 @@ function Style.LayoutSlant(frame)
                 local top, bottom = TOP_AT[end_], BOTTOM_AT[end_]
                 local x = end_ == "right" and -d or d
                 if ref then
-                    mask:SetPoint(top, ref.frame, top, x, 0)
-                    mask:SetSize(4 * cut, H)
+                    mask:SetPoint(top, ref.frame, top, x, -drop)
+                    mask:SetSize(4 * cutE, spanH)
                 else
                     mask:SetPoint(top, frame, top, x, 0)
                     mask:SetPoint(bottom, frame, bottom, x, 0)
@@ -1906,6 +2841,7 @@ function Style.LayoutSlant(frame)
                 end
                 if clip.masked[end_] ~= mask then
                     if clip.masked[end_] then clip.tex:RemoveMaskTexture(clip.masked[end_]) end
+                    roomFor(clip.tex)
                     clip.tex:AddMaskTexture(mask)
                     clip.masked[end_] = mask
                 end
@@ -1924,6 +2860,32 @@ function Style.LayoutSlant(frame)
     for _, clip in ipairs(sl.clips) do
         if Style.ResyncMasks then Style.ResyncMasks(clip.tex) end
     end
+    local rec = relaySig[frame] or {}
+    relaySig[frame] = rec
+    rec.n = relayInputs(rec, frame, sl, cut, T, one, ref, H, slope, sharp, roomy)
+end
+
+-- Lays a slant out again after its frame was resized (a name tab fitted to a
+-- new name, a loot row), unless nothing the layout reads has changed since the
+-- last one. The masks hang off the frame's own corners, so a new width alone
+-- carries them along. A target swap used to re-lay every mask of the name tab.
+function Style.RelaySlant(frame)
+    local sl = slantOf[frame]
+    if not sl then return end
+    local rec = relaySig[frame]
+    if rec and rec.n then
+        local n = relayInputs(relayNow, frame, sl, slantMeasure(frame, sl))
+        local same = n == rec.n
+        for i = 1, same and n or 0 do
+            if relayNow[i] ~= rec[i] then same = false; break end
+        end
+        if same then
+            -- Textures copying these masks (Style.ClipLike) may have moved since.
+            for _, clip in ipairs(sl.clips) do Style.ResyncMasks(clip.tex) end
+            return
+        end
+    end
+    Style.LayoutSlant(frame)
 end
 
 -- Angles a bar fill's moving edge to match its frame's slant, so a partly
@@ -1955,6 +2917,7 @@ local function angleEdge(owner, tex, anchor, m, side, cut, under)
     m:SetWidth(4 * cut)
     m.side, m.cut, m.under = side, cut, under == true
     if not m.added then
+        roomFor(tex)
         tex:AddMaskTexture(m)
         m.added = true
     end
@@ -1964,6 +2927,7 @@ end
 -- A layer kept inside its bar's rectangle wears one more mask for it
 -- (Style.SameMasks), while it has room for one.
 local insideMask = setmetatable({}, { __mode = "k" }) -- fill -> its rectangle as a mask
+Style.MASK_SOLID = DUI.MEDIA .. "mask-solid.png"
 local insideOn = setmetatable({}, { __mode = "k" })   -- layer -> the rectangle mask it wears
 
 -- An overlay carries the fill's mask while the fill has one.
@@ -1979,6 +2943,7 @@ local function shareEdge(tex, m)
             tex:RemoveMaskTexture(inside)
             insideOn[tex] = nil
         end
+        roomFor(tex)
         tex:AddMaskTexture(want)
     end
     overMask[tex] = want
@@ -2005,8 +2970,15 @@ local isSecret = DUI.IsSecret
 -- A fill painted in more than two colors (the custom gradient accent) also
 -- keeps the whole list, so Flow can roll every one of them.
 local fillStops = setmetatable({}, { __mode = "k" })
+local stopsBar = setmetatable({}, { __mode = "k" }) -- fill -> its bar, once it has worn pieces (Style.PaintBarStops)
+local stopsPainting -- the bar Style.PaintBarStops is painting the back of
 local function noteRGB(tex, r1, g1, b1, r2, g2, b2, stops)
     if type(tex) ~= "table" then return end
+    -- Any other paint takes a many-color fill's pieces off. Its own back,
+    -- painted flat at the middle color, isn't what the fill shows.
+    local owner = stopsBar[tex]
+    if owner and owner == stopsPainting then return end
+    if owner then Style.DropBarStops(owner, stops) end
     local kept = fillColors[tex]
     -- The ends may match while the colors between them changed.
     local changed = fillStops[tex] ~= stops
@@ -2071,28 +3043,88 @@ function Style.ResyncMasks(fill)
     for tex in pairs(set) do Style.SameMasks(tex, fill) end
 end
 
+-- Puts m on a fill as a spare mask (nil takes the fill's spare off): worn
+-- only while the fill has room, taken off whenever the bar's own shape needs
+-- the room, and copied to the layers over the fill (Style.SameMasks). Returns
+-- whether the fill wears it now.
+local spareOf = setmetatable({}, { __mode = "k" }) -- fill -> its spare mask
+function Style.SpareMask(fill, m)
+    local had = spareOf[fill]
+    if had and had ~= m then
+        for i = fill:GetNumMaskTextures(), 1, -1 do
+            if fill:GetMaskTexture(i) == had then fill:RemoveMaskTexture(had) end
+        end
+    end
+    spareOf[fill] = m
+    local on = false
+    if m then
+        spareMask[m] = true
+        local n = fill:GetNumMaskTextures()
+        for i = 1, n do
+            if fill:GetMaskTexture(i) == m then on = true end
+        end
+        if not on and n < 3 then
+            fill:AddMaskTexture(m)
+            on = true
+        end
+    end
+    Style.ResyncMasks(fill)
+    return on
+end
+
+-- A layer over a fill that never copies its spare mask (Style.SameMasks).
+function Style.SkipSpare(tex) skipSpare[tex] = true end
+
 -- Gives tex exactly the masks a bar's fill wears now, whatever made them (its
 -- angled end, the bar's clipped ends, a slant added later), so a layer laid
 -- over the fill is cut the same way. inside (true) is for a layer that isn't
 -- the fill's size, such as a light pinned to its moving end: it is also cut
 -- to the bar's rectangle, so it can't reach past a nearly empty fill. A fill
 -- with three masks is cut at both ends already and a texture takes no fourth.
+-- The masks a layer should wear, refilled by each call (no Lua runs inside the
+-- mask calls, so one table serves every call).
+local wantMasks = {}
 function Style.SameMasks(tex, fill, inside)
     sameOf[fill] = sameOf[fill] or {}
     if inside == nil then inside = sameOf[fill][tex] == "inside" end
     sameOf[fill][tex] = inside and "inside" or true
-    local want, n = {}, 0
+    local want, n, spare = wantMasks, 0, nil
+    -- Left over only if a call before this one errored part way.
+    for m in pairs(want) do want[m] = nil end
     for i = 1, fill:GetNumMaskTextures() do
         local m = fill:GetMaskTexture(i)
-        if m then want[m] = true; n = n + 1 end
+        if m and spareMask[m] then spare = m end
+        if m and not (spareMask[m] and skipSpare[tex]) then want[m] = true; n = n + 1 end
+    end
+    -- Kept inside the bar matters more than a spare cut.
+    if inside and n >= 3 and spare and want[spare] then
+        want[spare] = nil
+        n = n - 1
+    end
+    -- A bar angled at both ends already gives its fill three masks: a clip at
+    -- each end and the angled moving edge. The clip at the end the fill runs
+    -- toward is the same line as that edge once the bar is full, so a layer
+    -- kept inside the bar gives it up for the bar's rectangle; without it, a
+    -- light pinned to an empty bar's end showed as a line in game.
+    local edge = fillMask[fill:GetParent()]
+    local clip = clipOf[fill] and clipOf[fill].clip
+    if inside and n >= 3 and edge and edge.added and clip and clip.masked then
+        local far = clip.masked[edge.side]
+        if far and want[far] then
+            want[far] = nil
+            n = n - 1
+        end
     end
     insideOn[tex] = nil
     if inside and n < 3 then
         local m = insideMask[fill]
         if not m then
             m = fill:GetParent():CreateMaskTexture()
-            -- Clamped to black, so nothing shows beyond the mask itself.
-            m:SetTexture(WHITE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            -- Clamped to black, so nothing shows beyond the mask itself. A
+            -- large image, not the 8 x 8 square: the client blurs a stretched
+            -- mask's edge by half a texel, and the square's blur showed a line
+            -- of the fill along the top of a dark layer.
+            m:SetTexture(Style.MASK_SOLID, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
             -- The bar's rectangle, not the fill's: an empty fill has no width,
             -- and a light pinned to an empty bar's end showed past it in game.
             -- The fill always reaches the bar's far side, so the cut is the
@@ -2109,6 +3141,7 @@ function Style.SameMasks(tex, fill, inside)
     end
     for m in pairs(want) do
         if m then tex:AddMaskTexture(m) end
+        want[m] = nil
     end
     -- AngleFill keeps moving the fill's own edge mask onto it from here.
     local edge = fillMask[fill:GetParent()]
@@ -2149,6 +3182,7 @@ function Style.AngleTrail(bar, side, cut, under)
     m:SetPoint("BOTTOM" .. p, fill, "BOTTOM" .. p, 0, 0)
     m:SetWidth(4 * cut)
     if not m.added then
+        roomFor(fill)
         fill:AddMaskTexture(m)
         m.added = true
     end
@@ -2205,28 +3239,138 @@ end
 
 local gradGrain = setmetatable({}, { __mode = "k" }) -- bar -> the picked bar texture laid over its gradient
 
+-- The client draws a MOD texture at full strength whatever its own alpha or
+-- its parents': a bar that faded out with its frame left a picked bar
+-- texture's shading tinting the world where it was. So such a layer follows
+-- its bar's alpha by hand (Style.FollowMods, after each fade step and screen
+-- dim): it can't be eased, so it goes once the bar is mostly faded.
+Style.MOD_SHADING_MIN = 0.5
+local barStops = setmetatable({}, { __mode = "k" })  -- bar -> { pieces, halves, stops, on, vertical, ends }
+local modBars = setmetatable({}, { __mode = "k" })   -- bar -> the alpha its MOD layers were last given, false before
+local modShading = setmetatable({}, { __mode = "k" }) -- bar -> { [texture] = wanted }
+
+local alphaCaps = setmetatable({}, { __mode = "k" }) -- frame -> the most its secret alpha can be
+
+-- A frame whose alpha comes from a secret (SetAlphaFromBoolean on a range answer)
+-- hides every alpha under it. Its painter knows the most it can be (its fade), and
+-- says so here; nil once its alpha is plain again.
+function Style.AlphaCap(frame, cap)
+    if type(frame) ~= "table" then return end
+    alphaCaps[frame] = (type(cap) == "number" and not isSecret(cap)) and cap or nil
+end
+
+-- The bar's alpha on screen, or nil while the client keeps it secret (it
+-- then returns nothing).
+-- When the client keeps it secret, it's worked out up the parents: each plain alpha,
+-- a frame's cap in place of a secret one, and 1 where nothing is known, so it never
+-- reads lower than it is. nil only when no frame on the way says anything.
+local function modStrength(bar)
+    local a = bar:GetEffectiveAlpha()
+    if type(a) == "number" and not isSecret(a) then return a end
+    local k, known, r = 1, false, bar
+    while type(r) == "table" do
+        local cap = alphaCaps[r]
+        if cap then
+            k, known = k * cap, true
+        else
+            local own = r:GetAlpha()
+            if type(own) == "number" and not isSecret(own) then k = k * own end
+        end
+        if r.IsIgnoringParentAlpha and r:IsIgnoringParentAlpha() == true then break end
+        r = r:GetParent()
+    end
+    return known and k or nil
+end
+
+local function paintPieces(e)
+    local ends = e.ends
+    if not ends then return end
+    local orientation = e.vertical and "VERTICAL" or "HORIZONTAL"
+    for i, t in ipairs(e.pieces) do
+        local c = ends[i]
+        if c then Style.Gradient(t, orientation, c[1], c[2], c[3], 1, c[4], c[5], c[6], 1) end
+    end
+end
+
+local function applyMods(bar, k)
+    modBars[bar] = k
+    local list = modShading[bar]
+    if list then
+        for t, on in pairs(list) do t:SetShown(on and k >= Style.MOD_SHADING_MIN) end
+    end
+end
+
+-- A MOD texture carrying a bar texture's shading, shown or not by its painter:
+-- it stays hidden while its bar is mostly faded.
+function Style.ShowModShading(t, bar, on)
+    local list = modShading[bar]
+    if not list then
+        list = setmetatable({}, { __mode = "k" })
+        modShading[bar] = list
+    end
+    list[t] = on == true
+    if modBars[bar] == nil then modBars[bar] = false end
+    t:SetShown(on == true and (modStrength(bar) or 1) >= Style.MOD_SHADING_MIN)
+end
+
+-- Takes a layer off its bar's MOD list once it's drawn in a normal blend: it
+-- fades with its bar by itself, and the list would keep hiding it.
+function Style.DropModShading(t, bar)
+    local list = modShading[bar]
+    if list then list[t] = nil end
+end
+
+-- Brings every shown bar's MOD layers to its alpha now. Only a bar whose alpha
+-- changed is repainted.
+function Style.FollowMods()
+    for bar, last in pairs(modBars) do
+        if bar:IsVisible() then
+            local k = modStrength(bar)
+            if k and k ~= last then applyMods(bar, k) end
+        end
+    end
+end
+
 -- The Daylight gradient keeps a shared bar texture the player picked, laid
 -- over the sweep and multiplied in (MOD) so its shading shows in the sweep's
 -- colors, the way a single-color bar shows it in that color. Daylight UI's own fill
 -- uses the image alone. The layer carries the fill's angled edge and clip.
+-- The client ignores masks on a MOD texture, so a multiplied layer showed past
+-- the bar's angled ends, over the world behind it. Daylight UI's own textures
+-- each have a shade copy (black, alpha = how dark): in a normal blend it
+-- darkens exactly as multiplying by the gray would, and it keeps its masks.
+-- Another addon's texture has no such copy and is still multiplied.
+local SHADES = { silk = true, glass = true, tube = true, slant = true, brushed = true, grain = true }
+function Style.ShadeOf(file)
+    if type(file) ~= "string" or file:sub(1, #DUI.MEDIA) ~= DUI.MEDIA then return end
+    local key = file:sub(#DUI.MEDIA + 1):match("^bar%-(%a+)%.tga$")
+    if key and SHADES[key] then return DUI.MEDIA .. "bar-" .. key .. "-shade.tga" end
+end
+
 local function paintGrain(bar)
     local shared = gradFills[bar] and Style.SharedBar(slotOf[bar])
     local t = gradGrain[bar]
     if not shared then
-        if t then t:Hide() end
+        if t then Style.ShowModShading(t, bar, false) end
         return
     end
     if not t then
         local ok, what = pcall(bar.GetObjectType, bar)
         if not (ok and what == "StatusBar") then return end
         t = bar:CreateTexture(nil, "ARTWORK", nil, 7)
-        t:SetBlendMode("MOD")
         Style.FollowFill(bar, t)
         Style.ClipLike(t, bar:GetStatusBarTexture())
         gradGrain[bar] = t
     end
-    t:SetTexture(shared)
-    t:Show()
+    local shade = Style.ShadeOf(shared)
+    t:SetTexture(shade or shared)
+    t:SetBlendMode(shade and "BLEND" or "MOD")
+    if shade then
+        Style.DropModShading(t, bar)
+        t:Show()
+    else
+        Style.ShowModShading(t, bar, true)
+    end
 end
 
 local function paintFill(obj, kind)
@@ -2246,8 +3390,8 @@ end
 -- Paint). SetBarGradient alone skips a bar already in the requested state.
 function Style.ResetBarFill(bar)
     if not (bar and fills[bar] ~= nil) then return end
-    pcall(paintFill, bar, fills[bar])
-    pcall(paintGrain, bar)
+    DUI.SafeCall(paintFill, bar, fills[bar])
+    DUI.SafeCall(paintGrain, bar)
 end
 
 -- A status bar (or a plain fill texture) made elsewhere, given Daylight UI's fill.
@@ -2269,9 +3413,9 @@ end
 function Style.SetBarSlot(bar, slot)
     if type(bar) ~= "table" or slotOf[bar] == slot then return end
     slotOf[bar] = slot
-    if fills[bar] then pcall(paintFill, bar, fills[bar]) end
-    pcall(paintGrain, bar)
-    pcall(paintBack, bar)
+    if fills[bar] then DUI.SafeCall(paintFill, bar, fills[bar]) end
+    DUI.SafeCall(paintGrain, bar)
+    DUI.SafeCall(paintBack, bar)
 end
 
 function Style.BarSlot(bar) return slotOf[bar] end
@@ -2333,6 +3477,27 @@ end
 
 function Style.BarBack(bar) return barBack[bar] end
 
+-- How solid a bar's empty part is, when its area lets the player pick (nil puts
+-- back Style.BAR_BACK_ALPHA). A texture has one alpha in this client, shared with
+-- its vertex color, so every paint of the empty part carries this one.
+local backAlpha = setmetatable({}, { __mode = "k" })
+function Style.BackAlphaOf(bar) return backAlpha[bar] or Style.BAR_BACK_ALPHA end
+function Style.SetBackAlpha(bar, a)
+    backAlpha[bar] = a
+    local back = barBack[bar]
+    if back then back:SetAlpha(Style.BackAlphaOf(bar)) end
+end
+
+-- Cuts the track behind a bar's fill at the bar's own end, at the angle the
+-- fill wears (Style.AngleFill, same arguments). A full bar then ends in one
+-- clean slant instead of the fill's cut lying over a square corner of track.
+local backMask = setmetatable({}, { __mode = "k" })
+function Style.AngleBack(bar, side, cut, under)
+    local back = barBack[bar]
+    if not back then return end
+    backMask[bar] = angleEdge(bar, back, bar, backMask[bar], side, cut, under)
+end
+
 -- Fills a bar with the Daylight gradient (the logo's blue to orange across it,
 -- the empty part in its purple), or back to Daylight UI's fill (on = false, and the
 -- caller colors it again). The texture survives a bar texture change, and a
@@ -2351,15 +3516,15 @@ function Style.SetBarGradient(bar, on)
     if flat then Style.SetBarColor(bar, Style.FlatSweep()) end
     if gradFills[bar] == on then return on == true end
     gradFills[bar] = on
-    pcall(paintFill, bar, fills[bar] or "fill")
-    pcall(paintGrain, bar)
+    DUI.SafeCall(paintFill, bar, fills[bar] or "fill")
+    DUI.SafeCall(paintGrain, bar)
     if on then
         bar:SetStatusBarColor(1, 1, 1, 1)
         Style.NoteFillRGB(bar:GetStatusBarTexture(), 1, 1, 1)
         local back, m = barBack[bar], Style.GRADIENT_MID
         if back then
             local k = Style.BAR_BACK_DIM
-            back:SetVertexColor(m[1] * k, m[2] * k, m[3] * k, Style.BAR_BACK_ALPHA)
+            back:SetVertexColor(m[1] * k, m[2] * k, m[3] * k, Style.BackAlphaOf(bar))
         end
     end
     return on == true
@@ -2372,7 +3537,7 @@ function Style.SetBarColor(bar, r, g, b)
     local back = barBack[bar]
     if back then
         local k = Style.BAR_BACK_DIM
-        back:SetVertexColor(r * k, g * k, b * k, Style.BAR_BACK_ALPHA)
+        back:SetVertexColor(r * k, g * k, b * k, Style.BackAlphaOf(bar))
     end
 end
 
@@ -2392,20 +3557,227 @@ function Style.PaintAccentBar(bar, paintBack)
         end
         return true
     end
-    (paintBack or Style.SetBarColor)(bar, Style.Accent())
+    local stops = Style.AccentStops()
+    if stops then return Style.PaintBarStops(bar, stops, paintBack, "HORIZONTAL") end
+    Style.ClearBarStops(bar)
+    local paint = paintBack or Style.SetBarColor
+    paint(bar, Style.Accent())
     local lo, hi = Style.AccentPair()
     local tex = lo and CreateColor and bar:GetStatusBarTexture()
     if type(tex) ~= "table" or not tex.SetGradient then return false end
     bar:SetStatusBarColor(1, 1, 1, 1)
-    tex:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
-    Style.NoteFill(tex, lo, hi, Style.AccentStops())
+    Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
+    Style.NoteFill(tex, lo, hi)
+    return true
+end
+
+-- A bar filled with three or more colors. A texture's own gradient has only
+-- two ends, so pieces are laid over the fill, each a quarter of it in the
+-- fill's own texture (so its shading stays) with its own two-color gradient.
+-- They draw in a normal blend: the client ignores masks on a MOD texture, and
+-- multiplied pieces ran past the bar's angled ends. A quarter can be pinned to the
+-- fill without knowing its width (the fill's width comes from health, which is
+-- secret): each piece hangs from the fill's corners, its middle, or the
+-- middle of an invisible half. Three and five colors land exactly on the
+-- quarters; four are read at the quarters, close to their thirds.
+Style.STOP_PIECES = 4
+
+local function stopsLayer(bar)
+    local fx = DUI.BarFx
+    return (fx and fx.FILL_SUB or -7)
+end
+
+-- Where piece i of n starts and ends along the fill, as anchor points: the
+-- fill itself (0, 0.5, 1) or one of its two invisible halves (0.25, 0.75).
+local function pinPiece(t, fill, halves, i, vertical)
+    local lo, hi = (i - 1) / Style.STOP_PIECES, i / Style.STOP_PIECES
+    local function at(x)
+        if x == 0 then return fill, vertical and "BOTTOM" or "LEFT" end
+        if x == 1 then return fill, vertical and "TOP" or "RIGHT" end
+        if x == 0.5 then return fill, "CENTER" end
+        return x < 0.5 and halves[1] or halves[2], "CENTER"
+    end
+    local a, ap = at(lo)
+    local b, bp = at(hi)
+    t:ClearAllPoints()
+    if vertical then
+        t:SetPoint("LEFT", fill, "LEFT")
+        t:SetPoint("RIGHT", fill, "RIGHT")
+        t:SetPoint("BOTTOM", a, ap)
+        t:SetPoint("TOP", b, bp)
+    else
+        t:SetPoint("TOP", fill, "TOP")
+        t:SetPoint("BOTTOM", fill, "BOTTOM")
+        t:SetPoint("LEFT", a, ap)
+        t:SetPoint("RIGHT", b, bp)
+    end
+end
+
+-- A piece wears the fill's texture, but only its own stretch of it. Shown
+-- whole, each piece had the texture's soft darker ends, and a dark line ran
+-- across the bar at every join (seen in game).
+local function cropPiece(t, i, vertical)
+    local lo, hi = (i - 1) / Style.STOP_PIECES, i / Style.STOP_PIECES
+    if vertical then
+        t:SetTexCoord(0, 1, 1 - hi, 1 - lo)
+    else
+        t:SetTexCoord(lo, hi, 0, 1)
+    end
+end
+
+local function buildStops(bar, vertical)
+    local e = barStops[bar]
+    local fill = bar:GetStatusBarTexture()
+    if not e then
+        e = { pieces = {}, halves = {} }
+        -- Only anchors: hidden regions are still laid out.
+        for i = 1, 2 do
+            local h = bar:CreateTexture()
+            h:Hide()
+            e.halves[i] = h
+        end
+        fillOver[bar] = fillOver[bar] or {}
+        for i = 1, Style.STOP_PIECES do
+            local t = bar:CreateTexture(nil, "ARTWORK", nil, stopsLayer() + 1)
+            t:SetTexture(fill:GetTexture() or WHITE)
+            t:Hide()
+            e.pieces[i] = t
+            -- AngleFill moves the fill's angled edge onto it from now on.
+            fillOver[bar][t] = true
+            shareEdge(t, fillMask[bar])
+        end
+        barStops[bar] = e
+    end
+    if e.fill ~= fill or e.vertical ~= vertical then
+        if e.fill then stopsBar[e.fill] = nil end
+        e.fill, e.vertical = fill, vertical
+        stopsBar[fill] = bar
+        local h1, h2 = e.halves[1], e.halves[2]
+        h1:ClearAllPoints()
+        h2:ClearAllPoints()
+        if vertical then
+            h1:SetPoint("BOTTOMLEFT", fill, "BOTTOMLEFT")
+            h1:SetPoint("TOPRIGHT", fill, "RIGHT")
+            h2:SetPoint("BOTTOMLEFT", fill, "LEFT")
+            h2:SetPoint("TOPRIGHT", fill, "TOPRIGHT")
+        else
+            h1:SetPoint("TOPLEFT", fill, "TOPLEFT")
+            h1:SetPoint("BOTTOMRIGHT", fill, "BOTTOM")
+            h2:SetPoint("TOPLEFT", fill, "TOP")
+            h2:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT")
+        end
+        for i, t in ipairs(e.pieces) do
+            pinPiece(t, fill, e.halves, i, vertical)
+            cropPiece(t, i, vertical)
+        end
+    end
+    return e
+end
+
+-- Shows the pieces while they're wanted and no bar style covers the fill
+-- (Flow lays its own colors over all of it). The fill sits at the bottom of
+-- its layer and the pieces just above it, under every overlay.
+function Style.LayBarStops(bar)
+    local e = barStops[bar]
+    if not e then return end
+    local on = e.on and not (DUI.BarFx and DUI.BarFx.FlowShown(bar))
+    if on then
+        local fill = bar:GetStatusBarTexture()
+        fill:SetDrawLayer("ARTWORK", stopsLayer())
+        local file = fill:GetTexture() or WHITE
+        for i, t in ipairs(e.pieces) do
+            t:SetTexture(file)
+            cropPiece(t, i, e.vertical)
+            t:SetDrawLayer("ARTWORK", stopsLayer() + 1)
+            Style.SameMasks(t, fill)
+        end
+    end
+    for _, t in ipairs(e.pieces) do t:SetShown(on == true) end
+end
+
+-- Takes the pieces off (another color was painted). Cheap on a bar that never
+-- had them.
+function Style.ClearBarStops(bar)
+    local e = barStops[bar]
+    if not (e and e.on) then return end
+    e.on, e.stops, e.list = nil, nil, nil
+    for _, t in ipairs(e.pieces) do t:Hide() end
+end
+
+-- From the fill's paint log: a paint that didn't hand over this bar's own
+-- list of colors was another color.
+function Style.DropBarStops(bar, stops)
+    local e = barStops[bar]
+    if e and e.on and stops ~= e.list then Style.ClearBarStops(bar) end
+end
+
+-- Fills a status bar along a list of { r, g, b } stops (already softened if
+-- they should be), left to right, or bottom to top with "VERTICAL"; mirror
+-- runs them the other way. paintBack(bar, r, g, b) colors the fill and the
+-- empty part at the gradient's middle first (default Style.SetBarColor).
+-- Returns true.
+function Style.PaintBarStops(bar, stops, paintBack, orientation, mirror)
+    local n = #stops
+    local mr, mg, mb = Style.StopsAt(stops, 0.5)
+    local tex = bar:GetStatusBarTexture()
+    local paint = paintBack or Style.SetBarColor
+    if n < 2 or not (CreateColor and type(tex) == "table" and tex.SetGradient) then
+        Style.ClearBarStops(bar)
+        paint(bar, mr, mg, mb)
+        return true
+    end
+    local vertical = orientation == "VERTICAL"
+    local first, last = stops[1], stops[n]
+    if mirror then first, last = last, first end
+    if n == 2 then
+        Style.ClearBarStops(bar)
+        paint(bar, mr, mg, mb)
+        bar:SetStatusBarColor(1, 1, 1, 1)
+        Style.Gradient(tex, orientation or "HORIZONTAL", first[1], first[2], first[3], 1, last[1], last[2], last[3], 1)
+        Style.NoteFill(tex, first, last)
+        return true
+    end
+    local e = buildStops(bar, vertical)
+    -- The back is painted at the middle color without taking the pieces off.
+    stopsPainting = bar
+    paint(bar, mr, mg, mb)
+    stopsPainting = nil
+    bar:SetStatusBarColor(1, 1, 1, 1)
+    -- Flow rolls every color: hand it the list in the order it runs.
+    local list = stops
+    if mirror then
+        list = e.mirrored
+        if not list or e.mirrorOf ~= stops then
+            list = {}
+            for i = n, 1, -1 do list[#list + 1] = stops[i] end
+            e.mirrored, e.mirrorOf = list, stops
+        end
+    end
+    -- Power bars repaint on every power change: the same colors again need nothing more.
+    if e.on and e.list == list then return true end
+    local q = Style.STOP_PIECES
+    local ends = e.ends or {}
+    e.ends = ends
+    for i, t in ipairs(e.pieces) do
+        local a, b = (i - 1) / q, i / q
+        if mirror then a, b = 1 - a, 1 - b end
+        local c = ends[i] or {}
+        ends[i] = c
+        c[1], c[2], c[3] = Style.StopsAt(stops, a)
+        c[4], c[5], c[6] = Style.StopsAt(stops, b)
+        t:SetVertexColor(1, 1, 1, 1)
+    end
+    -- In a normal blend they fade with their bar by themselves.
+    paintPieces(e)
+    e.on, e.stops, e.list = true, stops, list
+    Style.NoteFill(tex, first, last, list)
+    Style.LayBarStops(bar)
     return true
 end
 
 function Style.Separator(parent)
     local t = parent:CreateTexture(nil, "ARTWORK", nil, 7)
-    local b = Style.BORDER
-    t:SetColorTexture(b[1], b[2], b[3], 0.9)
+    DUI.Palette.Paint(t, "SetColorTexture", Style.BORDER, 0.9)
     return t
 end
 
@@ -2421,16 +3793,9 @@ function Style.Outline()
     return type(o) == "string" and o or "OUTLINE"
 end
 
--- Outlined text draws with the game's slug renderer, the one its own world text
--- uses, so outlines stay crisp at any size and scale. Text with no outline
--- keeps the plain renderer.
-function Style.Slug(flags)
-    if type(flags) ~= "string" or flags == "" then return "" end
-    if not flags:find("OUTLINE", 1, true) or flags:find("SLUG", 1, true) then return flags end
-    return flags .. ", SLUG"
-end
-
 local flagsOf = setmetatable({}, { __mode = "k" })
+-- A text's own shadow strength (DressText opts.shadow), for small text over busy art.
+local shadowOf = setmetatable({}, { __mode = "k" })
 
 local fontSlot = setmetatable({}, { __mode = "k" }) -- text -> its slot (Media.RegisterSlot)
 
@@ -2514,7 +3879,7 @@ function Style.FontFamily(file, size, flags, shadow, color)
     if type(CreateFontFamily) ~= "function" or type(file) ~= "string"
         or type(size) ~= "number" or size <= 0 then return nil end
     size = math.floor(size * 4 + 0.5) / 4
-    flags, shadow = Style.Slug(flags), shadow or 0
+    flags, shadow = flags or "", shadow or 0
     local key = file .. "|" .. size .. "|" .. flags .. "|" .. shadow
     if color then key = key .. "|" .. color[1] .. "," .. color[2] .. "," .. color[3] end
     local fam = families[key]
@@ -2528,7 +3893,7 @@ function Style.FontFamily(file, size, flags, shadow, color)
                        height = size, flags = flags }
     end
     familyCount = familyCount + 1
-    local ok, made = pcall(CreateFontFamily, "DaylightUIFont" .. familyCount, members)
+    local ok, made = DUI.SafeReturn(CreateFontFamily, "DaylightUIFont" .. familyCount, members)
     if not (ok and made) then
         families[key] = false
         return nil
@@ -2560,10 +3925,9 @@ function Style.OwnFamily(obj) return ourFamily[obj] == true end
 -- font object would reset. A text some other code already gave a plain
 -- SetFont keeps that face, so it gets a plain SetFont again.
 function Style.SetFace(fs, file, size, flags, shadow)
-    flags = Style.Slug(flags)
     local fam = Style.FontFamily(file, size, flags, shadow)
     if not (fam and fs.SetFontObject and fs.GetFontObject) then
-        fs:SetFont(file, size, flags)
+        fs:SetFont(file, size, flags or "")
         return
     end
     if fs:GetFontObject() ~= fam then
@@ -2579,7 +3943,7 @@ function Style.SetFace(fs, file, size, flags, shadow)
     local now, height = fs:GetFont()
     if isSecret(now) or isSecret(height) then return end
     if not samePath(now, file) or type(height) ~= "number" or math.abs(height - size) > 0.3 then
-        fs:SetFont(file, size, flags)
+        fs:SetFont(file, size, flags or "")
     end
 end
 
@@ -2609,7 +3973,7 @@ function Style.ButtonFace(fs)
     local fam = Style.FontFamily(file, size, flags, shadow, color)
     if fam then return fam end
     -- No font families in this client: a plain font object, Latin letters only.
-    flags = Style.Slug(flags)
+    flags = flags or ""
     local key = file .. "|" .. size .. "|" .. flags .. "|" .. shadow .. "|" .. r .. "," .. g .. "," .. b
     local made = plainFaces[key]
     if made then return made end
@@ -2629,7 +3993,7 @@ function Style.ApplyFont(fs)
     local g = general()
     local file = fontOf[fs] or Style.FontFile(fontSlot[fs])
     local size, flags = (textSize[fs] or 12) * g.fontScale, flagsOf[fs] or Style.Outline()
-    local shadow = g.textShadow == false and 0 or Style.TEXT_SHADOW[3]
+    local shadow = g.textShadow == false and 0 or shadowOf[fs] or Style.TEXT_SHADOW[3]
     Style.SetFace(fs, file, size, flags, shadow)
     fs:SetShadowColor(0, 0, 0, shadow)
     gaveFile[fs], gaveSize[fs], gaveFlags[fs], gaveShadow[fs] = file, size, flags, shadow
@@ -2643,7 +4007,7 @@ local function repaintFont(fs)
     if gaveFile[fs] == (fontOf[fs] or Style.FontFile(fontSlot[fs]))
         and gaveSize[fs] == (textSize[fs] or 12) * g.fontScale
         and gaveFlags[fs] == (flagsOf[fs] or Style.Outline())
-        and gaveShadow[fs] == (g.textShadow == false and 0 or Style.TEXT_SHADOW[3]) then return end
+        and gaveShadow[fs] == (g.textShadow == false and 0 or shadowOf[fs] or Style.TEXT_SHADOW[3]) then return end
     Style.ApplyFont(fs)
 end
 
@@ -2658,7 +4022,8 @@ end
 -- size nil keeps the size it had (Daylight UI's or the game's). opts: outline (flags
 -- instead of the Outline setting, "" for an edit box), slot (a slot's font,
 -- Media.RegisterSlot), untracked (set once, for text on the client's locked
--- aura buttons that a repaint must not touch).
+-- aura buttons that a repaint must not touch), shadow (the shadow's strength
+-- instead of the usual soft one, for small text over bright icons).
 function Style.DressText(fs, size, opts)
     if type(fs) ~= "table" or type(fs.SetFont) ~= "function" then return end
     if size == nil then
@@ -2671,6 +4036,7 @@ function Style.DressText(fs, size, opts)
     textSize[fs] = size
     flagsOf[fs] = opts and opts.outline or nil
     if opts and opts.slot then fontSlot[fs] = opts.slot end
+    shadowOf[fs] = opts and opts.shadow or nil
     fs:SetShadowOffset(Style.TEXT_SHADOW[1], Style.TEXT_SHADOW[2])
     Style.ApplyFont(fs)
     if opts and opts.untracked then textSize[fs] = nil end
@@ -2714,9 +4080,19 @@ function Style.Text(parent, size, justify, font)
     return fs
 end
 
+-- Layouts call this on every pass (a nameplate on every add), so a text whose
+-- font, size, outline and shadow already match is left as it is.
 function Style.SetTextSize(fs, size)
     textSize[fs] = size
-    Style.ApplyFont(fs)
+    repaintFont(fs)
+end
+
+-- A text made with Style.Text gets its own font file (nil: back to the
+-- Appearance font). Size, outline and shadow keep following the settings.
+function Style.SetTextFont(fs, file)
+    if fontOf[fs] == file then return end
+    fontOf[fs] = file
+    repaintFont(fs)
 end
 
 -- Removes a shell or FontString from the repaint sets, for pieces the client
@@ -2745,12 +4121,60 @@ end
 
 DUI.On("RepaintCore", Style.RepaintAll)
 
--- One window's own opacity changed: update just its background, so dragging a
--- slider never re-lays out every frame (General's repaint does that).
-DUI.On("SettingChanged", function(scope, path)
-    if scope == "general" or (path ~= "windowAlpha" and path ~= "windowAlphaOwn") then return end
+local function sameValue(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for k, v in pairs(a) do if b[k] ~= v then return false end end
+    for k, v in pairs(b) do if a[k] ~= v then return false end end
+    return true
+end
+
+-- Switching a section's global style off starts it from what General shows now,
+-- so nothing jumps. Only values still at their default are copied: a value the
+-- player (or a profile) already gave the section stays.
+local function startFromGeneral(scope, lookPath)
+    local mod = DUI:GetModule(scope)
+    local defaults = mod and mod.defaults and DUI.DB.GetPath(mod.defaults, lookPath)
+    local own, g = DUI:Get(scope, lookPath), general()
+    if type(defaults) ~= "table" or type(own) ~= "table" or type(g) ~= "table" then return end
+    local design = designOf(scope, lookPath)
+    for _, k in ipairs(Style.LOOK_KEYS) do
+        if design[k] == nil and sameValue(own[k], defaults[k]) and not sameValue(own[k], g[k]) then
+            DUI:Set(scope, lookPath .. "." .. k, DUI.DB.Copy(g[k]))
+        end
+    end
+end
+
+local BACK_ONLY = { windowAlpha = true, windowTint = true, windowTintColor = true }
+-- Keys that only recolor: the border's and the shadow's.
+local BORDER_ONLY = { borderColor = true, borderCustom = true }
+local SHADOW_ONLY = { shadowColor = true, shadowCustom = true }
+
+-- A section's own look changed: lay out just its shells (only the background
+-- for an opacity or color), so dragging a slider never re-lays out every frame.
+-- The ones not shown wait until they are.
+DUI.On("SettingChanged", function(scope, path, value)
+    if scope == "general" or type(path) ~= "string" then return end
+    -- The change is to a section's look table (a reset) or one of its keys.
+    local lookPath, key = path, nil
+    local parent, last = path:match("^(.+)%.([^%.]+)$")
+    if parent and isLook(scope, parent) then lookPath, key = parent, last end
+    if not isLook(scope, lookPath) then return end
+    if key == "global" and value == false then startFromGeneral(scope, lookPath) end
     for s in pairs(shells) do
-        if s.opts.window == scope and s.bg then Style.PaintBack(s) end
+        local sScope, sPath = Style.LookPath(s.opts.look or (type(s.opts.window) == "string" and s.opts.window) or nil)
+        if sScope == scope and sPath == lookPath then
+            if BACK_ONLY[key] then
+                if s.bg then Style.PaintBack(s) end
+            elseif BORDER_ONLY[key] then
+                Style.PaintShellColors(s)
+            elseif SHADOW_ONLY[key] then
+                Style.PaintShadow(s)
+            elseif s.alwaysLayout or visible(s) then
+                Style.LayoutShell(s)
+            else
+                s.dirty = true
+            end
+        end
     end
 end)
 
@@ -2781,4 +4205,4 @@ DUI.RegisterCommand("debug", function(rest)
             DUI.Print(string.format("  bar level=%d", child:GetFrameLevel()))
         end
     end
-end, DUI.L["/dui debug [frame] - report how a frame's border was drawn"])
+end, function() return DUI.L["/dui debug [frame] - report how a frame's border was drawn"] end)

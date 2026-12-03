@@ -14,11 +14,14 @@ local function clickPick(key, label, desc)
     return { type = "dropdown", key = "clicks." .. key, label = label, values = CLICK_ACTIONS, order = CLICK_ORDER, desc = desc }
 end
 local FILTERS = { all = "All tracked quests", zone = "This zone only", log = "Every quest in your log" }
-local SORTS = { recent = "Most recent progress", zone = "Zone order", level = "Level", near = "Nearest first", ready = "Ready first" }
+local SORTS = { recent = "Most recent progress", zone = "Zone order", level = "Level", levelAll = "Level, across zones",
+                near = "Nearest first", ready = "Ready first" }
 local INSTANCE_MODES = { zone = "This zone only", fold = "Fold to the header", hide = "Hide", none = "Leave as it is" }
 local JOURNAL_SORTS = { log = "Quest log order", level = "Level", ready = "Ready first", watched = "Tracked first" }
-local TITLE_MODES = { difficulty = "By difficulty", one = "One color" }
+local TIP_KINDS = { short = "Objectives", details = "Full quest details" }
+local TITLE_MODES ={ difficulty = "By difficulty", one = "One color" }
 local BAR_MODES = { accent = "Accent color", class = "Class color", custom = "One color" }
+local PROGRESS_MODES = { accent = "Accent color", class = "Class color", custom = "One color", customGradient = "Custom gradient" }
 local MARKER_LOOKS = { beacon = "Beacon", pillar = "Light pillar", minimal = "Minimal" }
 local FOCUS_MODES ={ accent = "Accent color", daylight = "Daylight gradient", gradient = "Class gradient", class = "Class color", custom = "One color" }
 
@@ -42,15 +45,14 @@ local function paintColor(key, label, modeLabel)
              hidden = function(get) return get("colors." .. key .. "Mode") ~= "custom" end }
 end
 
--- Questie's own tracker picked (Use Daylight UI's quest tracker off): the
--- tracker rows have nothing to change.
+-- Use Daylight UI's quest tracker off (the game's or Questie's shows instead):
+-- the tracker rows have nothing to change.
 local function questieTracker(get)
-    return get("tracker") == false and ns.Bridge ~= nil and ns.Bridge.Loaded() == true
+    return get("tracker") == false
 end
 
 -- Quest box background opacity: the general window opacity or its own.
-local backRows = DaylightUI.Options.BackAlphaRows("boxAlpha", "Quest box", function(get) return get("box") ~= true end)
-backRows[2].desc = backRows[2].desc or "How see-through the box behind the quest list is. Lower lets more of the world show through."
+local lookRows = DaylightUI.Options.LookRows("frameStyle", function(get) return get("box") ~= true end)
 ns.OPTIONS = { pages = {
     { id = "tracker", label = "Tracker",
       desc = "Your watched quests, under the info panel. Move it in unlock mode.",
@@ -58,7 +60,7 @@ ns.OPTIONS = { pages = {
         { label = "Layout", items = {
             { type = "toggle", key = "matchMap", label = "Match the minimap's width",
               desc = "As wide as the minimap above it, so their edges line up. When off, it uses the width below." },
-            { type = "slider", key = "width", label = "Quest tracker width", min = 160, max = 400, unit = "px",
+            { type = "slider", key = "width", label = "Quest tracker width", min = 160, max = 600, unit = "px",
               desc = "How wide the list is.", disabled = isOn("matchMap") },
             { type = "slider", key = "maxHeight", label = "Quest tracker height limit", min = 200, max = 1200, step = 10, unit = "px",
               desc = "How tall the quest tracker can grow. Past this, the list scrolls with the mouse wheel." },
@@ -72,10 +74,8 @@ ns.OPTIONS = { pages = {
               desc = "Which side of the list the quest item buttons sit on." },
             { type = "toggle", key = "box", label = "Quest tracker background",
               desc = "The panel's framed box behind the list, as tall as what's shown." },
-            backRows[1], backRows[2],
-            { type = "toggle", key = "boxBorder", label = "Quest tracker border",
-              desc = "A border and shadow around the background.", disabled = off("box") },
         } },
+        { label = "Borders and background", items = lookRows },
         { label = "Text", items = {
             DaylightUI.Options.FontRow("media.font", "Quest tracker font", "Every text in the quest tracker"),
             size("header", "Section header text size", "The Quests and Achievements headings."),
@@ -88,6 +88,9 @@ ns.OPTIONS = { pages = {
               desc = "Each quest's level in front of its title, like [15]." },
             { type = "toggle", key = "questTags", label = "Quest tags",
               desc = "A small tag after an elite, dungeon, raid or PvP quest's title, here and in the quest log on the map." },
+            { type = "toggle", key = "tagLetter", label = "Short quest tags",
+              desc = "The tracker's tags show only their first letter, so long titles keep their room. The quest log on the map keeps the whole word.",
+              disabled = off("questTags") },
             { type = "toggle", key = "questParty", label = "Party members on a quest",
               desc = "A small icon and count at the end of a quest's line when others in your party have it too, here and in the quest log on the map." },
             { type = "toggle", key = "hideDone", invert = true, label = "Show done objectives",
@@ -95,22 +98,30 @@ ns.OPTIONS = { pages = {
         } },
         { label = "Behavior", items = {
             { type = "toggle", key = "tracker", label = "Use Daylight UI's quest tracker",
-              desc = "Questie is on: when off, Questie's own tracker shows instead and the tracker rows on this page do nothing. Daylight UI's journal, marker and arrow stay either way.",
-              hidden = function() return not (ns.Bridge and ns.Bridge.Loaded()) end },
+              desc = "When off, the game's own quest tracker shows instead (Questie's, with Questie on) and the tracker rows on this page do nothing. Daylight UI's journal, marker and arrow stay either way. Without Questie the change shows after a reload." },
             { type = "dropdown", key = "filter", label = "Quests to show", values = FILTERS, order = { "all", "zone", "log" },
               desc = "Every tracked quest, only the zone you're in, or every quest in your log without tracking them. The controls over the list switch the first two." },
-            { type = "dropdown", key = "sort", label = "Quest order", values = SORTS, order = { "recent", "zone", "level", "near", "ready" },
-              desc = "The order of the quests within each zone. Most recent progress moves a quest and its zone to the top when a kill, item or objective counts. Nearest first looks again every few seconds as you move, never in a fight or a dungeon. Nothing moves in a fight." },
+            { type = "toggle", key = "filterRow", label = "Filter under the title",
+              desc = "Shows All and This zone as words under the Quests title, always there, instead of buttons on its line that appear when you hover the list. The tracker grows by one line." },
+            { type = "dropdown", key = "sort", label = "Quest order", values = SORTS, order = { "recent", "zone", "level", "levelAll", "near", "ready" },
+              desc = "The order of the quests within each zone. Most recent progress moves a quest and its zone to the top when a kill, item or objective counts. Level, across zones also puts the zone with the lowest quest first, and with zone names off makes one list by level. Nearest first looks again every few seconds as you move, never in a fight or a dungeon. Nothing moves in a fight. Drag a zone's name to put the zones in your own order, or right-click Quests to sort them A to Z or by level: your order then wins over this one." },
+            { type = "toggle", key = "hereFirst", label = "Zone you're in at the top",
+              desc = "The quests of the zone you're in stay at the top of the list, whatever the order, and the list follows you as you travel. Nothing moves in a fight." },
             { type = "toggle", key = "foldReady", label = "Fold ready quests",
               desc = "A quest ready to hand in shows its title alone. A timed quest never folds." },
             { type = "toggle", key = "readyLast", label = "Ready quests at the bottom",
               desc = "Quests ready to hand in leave their zones and gather in a Ready to turn in section under the rest, so the quests still to do stay on top. Nothing moves in a fight." },
+            { type = "toggle", key = "fightFocus", label = "Only the priority quest in a fight",
+              desc = "When a fight starts the list folds down to your priority quest and opens again once it ends. Quests with an item button stay, since their buttons can't move in a fight." },
             { type = "dropdown", key = "instances", label = "Tracker in dungeons and raids", values = INSTANCE_MODES, order = { "zone", "fold", "hide", "none" },
               desc = "What the tracker does when you enter a dungeon, raid or battleground. It comes back as you leave. This zone only keeps the quests for where you are; the All button over the list shows the rest until you leave." },
             { type = "toggle", key = "hoverDim", label = "Dim other quests on hover",
               desc = "The quest under the mouse stays bright, the others ease dimmer." },
             { type = "toggle", key = "rowTips", label = "Show quest tooltips",
               desc = "A quest under the mouse shows its objectives and clicks beside the tracker. When off, nothing shows and clicks work the same." },
+            { type = "dropdown", key = "rowTipKind", label = "Quest tooltip detail", values = TIP_KINDS, order = { "short", "details" },
+              desc = "What a quest's tooltip shows. Objectives keeps it short; Full quest details adds the quest's story and every reward, like Quest details from its menu.",
+              disabled = off("rowTips") },
             { type = "toggle", key = "emptyHeader", label = "Show the header with no quests",
               desc = "The Quests header stays when nothing is tracked, so you can see where the tracker is." },
             clickPick("click", "Click on a quest", "What a click on a quest in the tracker does. Clicking its icon always makes it your priority, and right-click opens its menu."),
@@ -123,7 +134,7 @@ ns.OPTIONS = { pages = {
               -- A game setting, so it's written out of a fight only.
               set = function(v)
                   DaylightUI.AfterCombat(function()
-                      if type(SetCVar) == "function" then pcall(SetCVar, "autoQuestWatch", v and "1" or "0") end
+                      if type(SetCVar) == "function" then DaylightUI.SafeCall(SetCVar, "autoQuestWatch", v and "1" or "0") end
                   end, "quests:autowatch")
               end,
               default = function() return true end },
@@ -275,14 +286,15 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "colors.focusTitle", label = "Priority quest title in its color",
               desc = "The priority quest's title takes the Priority quest color too, so it stands out in the tracker and the quest log." },
         } },
-        { label = "Progress bars", items = {
-            { type = "dropdown", key = "colors.barMode", label = "Progress bar color", values = BAR_MODES,
-              order = { "accent", "class", "custom" },
-              desc = "Accent color follows the accent on General > Appearance, including the Daylight gradient." },
+        { label = "Progress bars", items = DaylightUI.Options.Join({
+            { type = "dropdown", key = "colors.barMode", label = "Progress bar color", values = PROGRESS_MODES,
+              order = { "accent", "class", "custom", "customGradient" },
+              desc = "Accent color follows the accent on General > Appearance, including the Daylight gradient. Custom gradient runs through colors you pick." },
             { type = "color", key = "colors.bar", label = "Custom progress bar color",
               desc = "The progress bars' color while Progress bar color is set to One color.",
               hidden = function(get) return get("colors.barMode") ~= "custom" end },
-        } },
+        }, DaylightUI.Options.StopsRows("colors.barGradient", { what = "progress bar", bar = "the progress bars", since = "2.2",
+            shown = function(get) return get("colors.barMode") == "customGradient" end })) },
       } },
 } }
 

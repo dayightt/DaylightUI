@@ -372,6 +372,5 @@ function Data.Link(id, open, owner)
     local link = call(GetAchievementLink, id)
     if type(link) ~= "string" then return end
     if open then DUI.Pad.Share(link, owner) return end
-    local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
-    if insert then call(insert, link) end
+    DUI.InsertLink(link)
 end

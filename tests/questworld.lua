@@ -100,7 +100,12 @@ function QW.world(spec)
             GetMaxNumQuestsCanAccept = function() return 25 end,
             GetInfo = function(i) return log()[i] end,
             GetLogIndexForQuestID = indexOf,
-            GetTitleForQuestID = function(id) local q = find(id); return q and q.title end,
+            -- A quest not in the log yet (a pop-up's) answers from spec.titles.
+            GetTitleForQuestID = function(id) local q = find(id); return q and q.title or (S().titles or {})[id] end,
+            -- money = copper the quest asks for (QuestCache's requiredMoney)
+            GetRequiredMoney = function(id) local q = find(id); return q and q.money or 0 end,
+            -- waypoint = the text the game puts on a quest that leads through another zone first
+            GetNextWaypointText = function(id) local q = find(id); return q and q.waypoint end,
             -- onParty = { "party1", ... } lists who else has it (spec.partySize: GetNumSubgroupMembers)
             IsUnitOnQuest = function(unit, id)
                 for _, u in ipairs(find(id) and find(id).onParty or {}) do if u == unit then return true end end
@@ -173,18 +178,44 @@ function QW.world(spec)
         end }
         _G.GetDifficultyColor = function(d) return QW.COLORS[QW.DIFFICULTY[d]] or QW.COLORS.difficult end
         _G.GetQuestLogCompletionText = function(i) local q = atIndex(i); return q and q.turnIn end
+        -- item.whenComplete: the 4th return, showItemWhenComplete (the item still matters once ready)
         _G.GetQuestLogSpecialItemInfo = function(i)
             local q = atIndex(i)
-            if q and q.item then return q.item.link, q.item.icon, q.item.charges end
+            if q and q.item then return q.item.link, q.item.icon, q.item.charges, q.item.whenComplete == true end
         end
-        _G.GetQuestLogSpecialItemCooldown = function() return 0, 0, 1 end
+        -- itemCooldown = { start, duration, enable }; enable 0 = the cooldown can't run yet
+        _G.GetQuestLogSpecialItemCooldown = function(i)
+            local q = atIndex(i)
+            local c = q and q.itemCooldown
+            if c then return c[1], c[2], c[3] end
+            return 0, 0, 1
+        end
+        _G.GetMoney = function() return S().money or 0 end
+        -- Inside a quest's area on the map (spec.inside = { [questID] = true }); the client
+        -- says so with PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED (questID, isInside).
+        _G.C_Minimap = _G.C_Minimap or {}
+        C_Minimap.IsInsideQuestBlob = function(id) return (S().inside or {})[id] == true end
+        -- The client's pop-up list (spec.popups = { { id, "OFFER" | "COMPLETE" } }). The game's
+        -- quest window adds to it (QuestFrame.lua, QUEST_DETAIL with a start item) and only a
+        -- tracker shows it. A click opens the quest (ShowQuestOffer) and removes it.
+        _G.GetNumAutoQuestPopUps = function() return #(S().popups or {}) end
+        _G.GetAutoQuestPopUp = function(i) local p = (S().popups or {})[i]; if p then return p[1], p[2] end end
+        _G.RemoveAutoQuestPopUp = function(id)
+            record("popupRemoved", id)
+            local list = S().popups or {}
+            for i = #list, 1, -1 do if list[i][1] == id then table.remove(list, i) end end
+        end
+        _G.ShowQuestOffer = function(id) record("offer", id) end
         _G.IsQuestLogSpecialItemInRange = function(i) local q = atIndex(i); return q and q.itemRange or 1 end
         _G.GetQuestProgressBarPercent = function(id) local q = find(id); return q and q.pct or 0 end
         _G.GetRealZoneText = function() return S().zone end
         _G.GetQuestUiMapID = function() return 52 end
         _G.GetQuestLogRewardMoney = function() return 150 end
         _G.GetMoneyString = function(c) return c .. "c" end
-        _G.C_Map = { OpenWorldMap = function(mapID) record("map", mapID) end }
+        _G.C_Map = { OpenWorldMap = function(mapID)
+            record("map", mapID)
+            if _G.WorldMapFrame and mapID then WorldMapFrame.mapID = mapID end
+        end }
         _G.C_SuperTrack = {
             GetSuperTrackedQuestID = function() return S().focus or 0 end,
             SetSuperTrackedQuestID = function(id) record("focus", id); S().focus = id end,
@@ -209,10 +240,24 @@ function QW.world(spec)
         -- The game's quest popup. The addon's clicks must never call it (it taints the quest map).
         _G.QuestLogPopupDetailFrame = { ShowQuest = function(_, id) record("popup", id) end }
         _G.GetQuestLogQuestText = function(i) local q = atIndex(i); return q and q.text, q and q.logText end
-        _G.GetQuestLogRewardXP = function(id) local q = find(id); return q and q.xp or 0 end
+        -- A quest the client hasn't loaded yet (`unloaded`, a dungeon quest picked up
+        -- far away) answers with no XP and no item names until RequestLoadQuestByID
+        -- brings it in and QUEST_DATA_LOAD_RESULT fires. An item not in the item
+        -- cache yet (`uncached`) has no name until GET_ITEM_INFO_RECEIVED.
+        _G.HaveQuestData = function(id) local q = find(id); return q ~= nil and not q.unloaded end
+        _G.HaveQuestRewardData = _G.HaveQuestData
+        C_QuestLog.RequestLoadQuestByID = function(id)
+            record("loadQuest", id)
+            local q = find(id)
+            if not (q and q.unloaded) then return end
+            C_Timer.After(0, function() q.unloaded = nil; stub.FireEvent("QUEST_DATA_LOAD_RESULT", id, true) end)
+        end
+        _G.GetQuestLogRewardXP = function(id) local q = find(id); return q and not q.unloaded and q.xp or 0 end
         _G.GetNumQuestLogRewards = function(id) local q = find(id); return q and q.rewards and #q.rewards or 0 end
         _G.GetQuestLogRewardInfo = function(i, id)
-            local r = find(id).rewards[i]
+            local q = find(id)
+            local r = q.rewards[i]
+            if q.unloaded or r.uncached then return nil, r.icon, r.count, r.quality, true, r.itemID end
             return r.name, r.icon, r.count, r.quality, true, r.itemID
         end
         -- The game's own reward click (QuestInfoRewardItemMixin:OnClick) asks with only the
@@ -230,9 +275,11 @@ function QW.world(spec)
             return type(c) == "table" and #c or c or 0
         end
         _G.GetQuestLogChoiceInfo = function(i, id)
-            local c = find(id).choices
-            local r = type(c) == "table" and c[i]
-            if r then return r.name, r.icon, r.count, r.quality, true, r.itemID end
+            local q = find(id)
+            local r = type(q.choices) == "table" and q.choices[i]
+            if not r then return end
+            if q.unloaded or r.uncached then return nil, r.icon, r.count, r.quality, true, r.itemID end
+            return r.name, r.icon, r.count, r.quality, true, r.itemID
         end
         -- Blocked for addons in a fight: "the game blocked QuestLogPushQuest()"
         -- (ADDON_ACTION_BLOCKED in game, with combat lockdown on).
@@ -242,7 +289,7 @@ function QW.world(spec)
         _G.OpenAchievementFrameToAchievement = function(id) record("achievement", id) end
         _G.PlaySound = function(id) record("sound", id) end
         _G.PlaySoundFile = function(file) record("soundFile", file) end
-        _G.SOUNDKIT = { IG_QUEST_LIST_COMPLETE = 878, IG_QUEST_LOG_ABANDON_QUEST = 846 }
+        _G.SOUNDKIT = { IG_QUEST_LIST_COMPLETE = 878, IG_QUEST_LOG_ABANDON_QUEST = 846, IG_QUEST_LOG_OPEN = 875 }
         _G.IsShiftKeyDown = function() return S().shift == true end
         _G.IsControlKeyDown = function() return S().ctrl == true end
         _G.IsAltKeyDown = function() return S().alt == true end
@@ -276,9 +323,12 @@ function QW.world(spec)
             table.insert(self.lines, l .. " | " .. tostring(r))
             self.colors[#self.lines] = { lc = { lr, lg, lb }, rc = { rr, rg, rb } }
         end
-        -- The game's tracker, as far as the switch-off touches it.
+        -- The game's tracker, as far as the switch-off touches it. AddContainer
+        -- keeps the container as the game's does (Blizzard_ObjectiveTrackerManager.lua),
+        -- and QW.TrackerInit runs the game's setup the way its Init does.
         _G.ObjectiveTrackerManager = {
-            AddContainer = function() end, AssignModulesOrder = function() end,
+            containers = {},
+            AddContainer = function(self, c) self.containers[c] = true end, AssignModulesOrder = function() end,
             SetModuleContainer = function() end, UpdateAll = function() end,
         }
         QW.originals = {}
@@ -302,6 +352,15 @@ end
 -- strata HIGH; its list, details and background are its own pieces.)
 -- QW.ShowLog(on) is L: the map with the panel. The panel alone hides with the side
 -- toggle (the game's SetQuestLogPanelShown shows and hides it).
+-- The game's ObjectiveTrackerManager:Init, which runs once after
+-- PLAYER_ENTERING_WORLD: whatever the setup functions are at that moment.
+function QW.TrackerInit()
+    local m = ObjectiveTrackerManager
+    m:AddContainer(ObjectiveTrackerFrame)
+    m:AssignModulesOrder({})
+    m:UpdateAll()
+end
+
 function QW.map()
     local map = CreateFrame("Frame", "WorldMapFrame", UIParent)
     map:Hide()
@@ -329,6 +388,7 @@ function QW.map()
     map.ScrollContainer = CreateFrame("ScrollFrame", nil, map)
     map.ScrollContainer.Child = CreateFrame("Frame", nil, map.ScrollContainer)
     map.mapID = 37
+    function map:GetMapID() return self.mapID end   -- MapCanvasMixin:GetMapID
     map.pinFrameLevelsManager = { definitions = { PIN_FRAME_LEVEL_QUEST_BLOB = { startLevel = 2007 } } }
     -- Its quest pins (QuestDataProvider's "QuestPinTemplate" pool). A plain pool's
     -- EnumerateActive is pairs(activeObjects), with the pin as the key.
@@ -350,8 +410,10 @@ function QW.map()
     C_Map.GetMapInfo = function(id) return { mapID = id, mapType = QW.state.mapType or 3 } end
 end
 
+-- As in the game, the panel is laid out inside the map's own OnShow, so a hook on
+-- the map's OnShow (which runs after the game's) finds it shown.
 function QW.ShowLog(on)
-    if on then WorldMapFrame:Show(); QuestMapFrame:Show() else WorldMapFrame:Hide() end
+    if on then QuestMapFrame:Show(); WorldMapFrame:Show() else WorldMapFrame:Hide() end
 end
 
 -- What the info panel reads as it loads (its own tests' world has more): the

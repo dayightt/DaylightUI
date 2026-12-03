@@ -27,6 +27,18 @@ local Style = DUI.Style
 local W = BL.Widgets
 local Layout = BL.Layout
 
+-- Plugins paint these buttons ("aura" kind, API.md). The client's buttons are
+-- locked while auras are secret; the API holds their paints until that lifts.
+local R = DUI.APIReport
+local function auraOwned(btn, part) return R ~= nil and R.OwnedOn(btn, part) end
+local function auraParts(btn)
+    return { icon = btn.Icon, edge = btn.Edge, edgeR = btn.EdgeR, caps = btn.Caps, shade = btn.Shade,
+             duration = btn.Duration, count = btn.Count, cooldown = btn.Cooldown, badge = btn.Badge }
+end
+local function auraPainted(btn)
+    if R and R.Painting("aura") then R.Painted("aura", btn) end
+end
+
 local POPOUT_LEAVE_DELAY = 0.3
 local POPOUT_PAD = 8
 local POPOUT_COLUMNS = 8
@@ -42,6 +54,7 @@ BL.DISPEL_COLORS = {
     None = { 0.6, 0.16, 0.18 }, Magic = { 0.25, 0.55, 0.95 }, Curse = { 0.62, 0.3, 0.9 }, Disease = { 0.7, 0.5, 0.18 },
     Poison = { 0.3, 0.7, 0.25 }, Bleed = { 0.78, 0.14, 0.14 }, Enrage = { 0.6, 0.16, 0.18 },
 }
+DUI.Palette.Roles("buffs.dispel", BL.DISPEL_COLORS)   -- a theme can replace them (Palette.lua)
 
 -- A dispel type's color: the one picked on the unit frames' Colors page
 -- (colors.dispelMagic...) when that module is on, else the buffs' own.
@@ -138,9 +151,15 @@ local BarMixin = {}
 
 function BarMixin:Setting(key) return BL.GetSetting(key, self.scope) end
 function BarMixin:IsDebuff() return self.scope == "debuff" end
+-- Longest first (buffs that never run out leading) or soonest to run out first.
+function BarMixin:Longest() return self:Setting("sortOrder") == "longest" end
+function BarMixin:SortDirection() return Layout.SortDirection(self:Longest()) end
 function BarMixin:Corner() return self:Setting("growLeft") and "TOPRIGHT" or "TOPLEFT" end
 function BarMixin:Size() return self:Setting("iconSize") end
 function BarMixin:BorderPx() return self:Setting("borderPx") end
+-- Where the bar's background keeps its look (Style.LookOf).
+local LOOKS = { buff = { "Buffs", "settings.frameStyle" }, debuff = { "Buffs", "settings.debuff.frameStyle" } }
+function BarMixin:Look() return LOOKS[self:IsDebuff() and "debuff" or "buff"] end
 function BarMixin:Height() return W.Height(self:Setting("iconSize")) end
 
 -- Position -------------------------------------------------------------
@@ -192,8 +211,9 @@ function BarMixin:ApplySize()
 end
 
 -- Attached (the default), the bar sits at its anchor beside the info panel
--- regardless of any saved position, and follows the panel as it resizes; it
--- has no unlock handle. Detached, unlock mode moves it and it keeps its spot.
+-- regardless of any saved position, and follows the panel as it resizes. Its
+-- unlock handle still shows there: dragging it detaches the bar (Detach).
+-- Detached, unlock mode moves it and it keeps its spot.
 -- The first time it's detached (no spot of its own yet) it stays where it was
 -- beside the panel instead of jumping to the mover default.
 function BarMixin:ApplyAttach()
@@ -210,6 +230,16 @@ function BarMixin:ApplyAttach()
         holder:ClearAllPoints()
         holder:SetPoint(d[1], _G[d[2]] or UIParent, d[3], d[4], d[5])
     end, "buffs:attach:" .. self.moverKey)
+end
+
+-- Grabbed in unlock mode while attached: the bar keeps the spot it's at and
+-- turns its "Attach to the info panel" setting off, so the drag carries on
+-- from there.
+function BarMixin:Detach()
+    DUI.Movers.Save(self.moverKey, true)
+    DUI:Set(BL.MODULE, self:IsDebuff() and "settings.debuff.attach" or "settings.attach", false)
+    local e = DUI.Movers.Get(self.moverKey)
+    if e and e.suspended then self:ApplyAttach() end
 end
 
 -- The master scale times the bar's own (mouse wheel in unlock mode). The holder
@@ -234,8 +264,7 @@ function BarMixin:ApplyBackground()
     bg:SetShown(self:Setting("showBackground") and true or false)
     local s = Style.GetShell(bg)
     if s then
-        s.opts.bgAlpha = DUI.Style.BackAlpha(self:Setting("backgroundAlphaOwn"), self:Setting("backgroundAlpha"))
-        s.opts.panel = true
+        s.opts.look, s.opts.panel = self:Look(), true
     end
     Style.LayoutShell(s)
 end
@@ -252,7 +281,8 @@ function BarMixin:Create()
     self.frame = c
     self.groups = {}        -- [groupKey] = true once registered with the container
     self.refused = {}       -- [groupKey] = true when the client refused its filter
-    self.buttons = {}       -- [groupKey] = { button, ... } created by the client for that group
+    self.groupSort = {}     -- [groupKey] = the sort direction the client last got
+    self.buttons = {}      -- [groupKey] = { button, ... } created by the client for that group
     self.consolidated = {}  -- [groupKey] = true while the group is collapsed to one icon
     self.memberCounts = {}  -- [groupKey] = n, refreshed whenever auras are readable
     self.badged = {} -- [groupKey] = how many of its buttons show the count above
@@ -272,13 +302,14 @@ function BarMixin:Create()
         scale = function()
             if self.frame then self:ApplyScale() end
             BL.PlaceAnchor() -- the anchors make room at the bars' drawn size
-        end })
+        end,
+        detach = function() self:Detach() end })
     self:ApplyAttach()
 
     local background = createCompanion("Frame", c)
     background:SetFrameLevel(math.max(0, c:GetFrameLevel() - 1))
     background:EnableMouse(false)
-    Style.Shell(background, { borderPx = 2, noBevel = true })
+    Style.Shell(background, { look = self:Look(), noBevel = true })
     self.background = background
 
     if not self:IsDebuff() then
@@ -387,16 +418,22 @@ function BarMixin:ApplyGroups()
                 local ok, err = pcall(c.AddAuraGroup, c, id, "HELPFUL", {
                     candidateFilters = filters,
                     sortMethod = AuraContainerSortMethod.ExpirationOnly,
-                    sortDirection = AuraContainerSortDirection.Normal,
+                    sortDirection = self:SortDirection(),
                     maxFrameCount = max,
                     layout = layout,
                     initializeFrame = function(btn) self:InitButton(btn, id) end,
                 })
-                if ok then self.groups[id] = true else BL.Print("Group " .. id .. " failed: " .. tostring(err)) end
+                if ok then
+                    self.groups[id] = true
+                    self.groupSort[id] = self:SortDirection()
+                else
+                    BL.Print("Group " .. id .. " failed: " .. tostring(err))
+                end
             else
                 pcall(c.SetAuraGroupCandidateFilters, c, id, filters)
                 pcall(c.SetAuraGroupLayout, c, id, layout)
                 pcall(c.SetAuraGroupMaxFrameCount, c, id, max)
+                self:ApplySort(id)
             end
         end
     end
@@ -426,13 +463,14 @@ function BarMixin:ApplyDebuffGroups()
         local ok, err = pcall(c.AddAuraGroup, c, key, DEBUFF_FILTERS[key], {
             candidateFilters = cand,
             sortMethod = AuraContainerSortMethod.ExpirationOnly,
-            sortDirection = AuraContainerSortDirection.Normal,
+            sortDirection = self:SortDirection(),
             maxFrameCount = key == want and math.huge or 0,
             layout = self:GroupLayout(1),
             initializeFrame = function(btn) self:InitButton(btn, key) end,
         })
         if ok then
             self.groups[key] = true
+            self.groupSort[key] = self:SortDirection()
         else
             -- Every debuff is tried again next time; a refused filter isn't.
             if key ~= "debuffs" then self.refused[key] = true end
@@ -446,10 +484,23 @@ function BarMixin:ApplyDebuffGroups()
             pcall(c.SetAuraGroupCandidateFilters, c, key, cand)
             pcall(c.SetAuraGroupLayout, c, key, self:GroupLayout(1))
             pcall(c.SetAuraGroupMaxFrameCount, c, key, key == want and math.huge or 0)
+            self:ApplySort(key)
         end
     end
     self.debuffGroup = want
     self.countStale = true
+end
+
+-- Hands a group already added the bar's order, when it changed. The container
+-- sorts the auras itself, so the order holds in a fight, when the auras are
+-- secret; this only talks to the container, never to its buttons.
+function BarMixin:ApplySort(key)
+    local dir = self:SortDirection()
+    if self.groupSort[key] == dir then return end
+    local c = self.frame
+    if DUI.SafeCall(c.SetAuraGroupSortMethod, c, key, AuraContainerSortMethod.ExpirationOnly, dir) then
+        self.groupSort[key] = dir
+    end
 end
 
 -- The debuffs the bar shows, as the client would list them, or nil while they
@@ -561,6 +612,10 @@ function BarMixin:WeaponButton(i)
     b:SetScript("OnEnter", weaponButtonOnEnter)
     b:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.buttons[i] = b
+    if R then
+        R.MadeShared("aura", b, auraParts(b), { bar = "buffs", helpful = true, weapon = true },
+            function() self.weaponLayoutDirty = true; self:UpdateWeapons() end)
+    end
     return b
 end
 
@@ -578,12 +633,13 @@ function BarMixin:LayoutWeapons(entries)
         btn.slot = entries[i].slot
         shown[i] = btn.slot
         btn:SetIconSize(size, self:BorderPx())
-        btn:SetEdgeCategory(ENCHANT_KEY)
+        if not auraOwned(btn, "edge") then btn:SetEdgeCategory(ENCHANT_KEY) end
         btn:ClearAllPoints()
         btn:SetPoint(corner, f, corner, dir * (i - 1) * (size + spacing), 0)
         btn:SetAlpha(1)
         btn.shownAlpha = 1
         btn:Show()
+        auraPainted(btn)
     end
     for i = #shown, n + 1, -1 do shown[i] = nil end
     self.weaponSlots = shown
@@ -739,6 +795,13 @@ function BarMixin:InitButton(btn, groupKey, edgeKey)
     self.buttons[groupKey] = self.buttons[groupKey] or {}
     table.insert(self.buttons[groupKey], btn)
     self:StyleButton(btn, groupKey)
+    if R then
+        R.MadeShared("aura", btn, auraParts(btn),
+            { bar = self:IsDebuff() and "debuffs" or "buffs", helpful = not self:IsDebuff(), group = groupKey,
+              weapon = edgeKey == ENCHANT_KEY or nil },
+            -- Only ever called once restrictions lift (the API waits for that).
+            function() DUI.SafeCall(self.StyleButton, self, btn, groupKey) end)
+    end
 end
 
 function BarMixin:StyleButton(btn, groupKey)
@@ -747,9 +810,12 @@ function BarMixin:StyleButton(btn, groupKey)
     -- restyle so setting or motion changes reach it.
     Style.SetAuraTime(btn, btn.Duration, (not self:IsDebuff()) and BL.Feel.TimeColor() or nil)
     BL.Feel.TuneSlide(btn)
-    if not self:IsDebuff() then
+    -- A debuff's edge is its dispel color, drawn by the client: fight
+    -- information, so it stays Daylight UI's even when a plugin claims edges.
+    if not self:IsDebuff() and not auraOwned(btn, "edge") then
         W.PaintButtonEdge(btn, btn.edgeKey or groupKey)
     end
+    auraPainted(btn)
 end
 
 -- Re-applies sizes and colors to every button. Buttons can't be touched while
@@ -799,7 +865,8 @@ function BarMixin:AllMembers()
             table.insert(byGroup[key], e)
         end
     end
-    for key, list in pairs(byGroup) do byGroup[key] = Layout.SortLikeClient(list) end
+    local longest = self:Longest()
+    for key, list in pairs(byGroup) do byGroup[key] = Layout.SortLikeClient(list, longest) end
     self.membersCache = byGroup
     return byGroup
 end
@@ -1135,14 +1202,20 @@ function BarMixin:ShowPopout(groupKey, members, anchorX, anchorY)
         local ok = pcall(c.AddAuraGroup, c, "members", "HELPFUL", {
             candidateFilters = filters,
             sortMethod = AuraContainerSortMethod.ExpirationOnly,
-            sortDirection = AuraContainerSortDirection.Normal,
+            sortDirection = self:SortDirection(),
             layout = layout,
             initializeFrame = function(btn) self:InitPopoutButton(btn) end,
         })
         c.hasGroup = ok
+        c.sortDir = ok and self:SortDirection() or nil
     else
         pcall(c.SetAuraGroupCandidateFilters, c, "members", filters)
         pcall(c.SetAuraGroupLayout, c, "members", layout)
+        -- In the bar's order, like the members list the hover reads.
+        local dir = self:SortDirection()
+        if c.sortDir ~= dir and DUI.SafeCall(c.SetAuraGroupSortMethod, c, "members", AuraContainerSortMethod.ExpirationOnly, dir) then
+            c.sortDir = dir
+        end
     end
     local size, spacing = self:Size(), self:Setting("spacing")
     local room = textRoom(size)
@@ -1210,11 +1283,16 @@ function BarMixin:InitPopoutButton(btn)
     btn:SetApplicationCount(btn.Count)
     btn:SetCancelAuraButtons("RightButtonUp")
     self:StylePopoutButton(btn, c.groupKey)
+    if R then
+        R.MadeShared("aura", btn, auraParts(btn), { bar = "buffs", helpful = true, popout = true },
+            function() if popout then self:StylePopoutButton(btn, popout.groupKey) end end)
+    end
 end
 
 function BarMixin:StylePopoutButton(btn, groupKey)
     W.Fit(btn, self:Size(), self:BorderPx())
-    W.PaintButtonEdge(btn, groupKey)
+    if not auraOwned(btn, "edge") then W.PaintButtonEdge(btn, groupKey) end
+    auraPainted(btn)
     -- The client places these tooltips itself; its anchor API is the only way
     -- to move them.
     local offset = popout and popout.tooltipOffset or -POPOUT_PAD
@@ -1312,17 +1390,21 @@ function BL.PlaceAnchor()
     local room = textRoom(setting("iconSize")) * scale
     local dScale = BL.DB and DUI.Movers.Scale("buffs.debuff") or 1
     local dHeight = W.Height(setting("iconSize", "debuff")) * dScale
+    -- The player's nudge for each attached bar.
+    local buffY = tonumber(setting("attachY")) or 0
+    local debuffY = tonumber(setting("attachY", "debuff")) or 0
     anchor:ClearAllPoints()
     debuffAnchor:ClearAllPoints()
     if panel then
         -- The buffs follow the panel's edge as the info panel reports it,
         -- pushed out past its threat meter while that's slid out.
         local edge = _G[BL.PANEL_EDGE] or panel
-        anchor:SetPoint("TOPRIGHT", edge, "TOPLEFT", -BL.ANCHOR_GAP, -room)
-        debuffAnchor:SetPoint("TOPRIGHT", panel, "BOTTOMLEFT", -BL.ANCHOR_GAP, dHeight)
+        anchor:SetPoint("TOPRIGHT", edge, "TOPLEFT", -BL.ANCHOR_GAP, buffY - room)
+        debuffAnchor:SetPoint("TOPRIGHT", panel, "BOTTOMLEFT", -BL.ANCHOR_GAP, dHeight + debuffY)
     else
-        anchor:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -BL.ANCHOR_EDGE, -(BL.ANCHOR_EDGE + room))
-        debuffAnchor:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", 0, -BL.DEBUFF_DROP)
+        anchor:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -BL.ANCHOR_EDGE, buffY - (BL.ANCHOR_EDGE + room))
+        -- Hung off the buffs' anchor, so the buffs' nudge is taken back out.
+        debuffAnchor:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", 0, debuffY - buffY - BL.DEBUFF_DROP)
     end
 end
 BL.PlaceAnchor()
@@ -1400,7 +1482,7 @@ function BL.ApplyBlizzardHiding()
         end
         -- The game re-shows these when Edit Mode (re)applies its layout.
         if EventRegistry and EventRegistry.RegisterCallback then
-            pcall(EventRegistry.RegisterCallback, EventRegistry, "EditMode.SavedLayouts.LayoutsApplied", function()
+            DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "EditMode.SavedLayouts.LayoutsApplied", function()
                 if not editModeActive then BL.ApplyBlizzardHiding() end
             end, BL)
         end
@@ -1434,8 +1516,8 @@ local function onEditModeExit()
 end
 
 if EventRegistry and EventRegistry.RegisterCallback then
-    pcall(EventRegistry.RegisterCallback, EventRegistry, "EditMode.Enter", onEditModeEnter, BL)
-    pcall(EventRegistry.RegisterCallback, EventRegistry, "EditMode.Exit", onEditModeExit, BL)
+    DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "EditMode.Enter", onEditModeEnter, BL)
+    DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "EditMode.Exit", onEditModeExit, BL)
 end
 
 -- ---------------------------------------------------------------------
@@ -1493,7 +1575,23 @@ local function learnAll() eachBar(function(bar) bar:Learn() end) end
 -- Once next frame, however many came in, since a pre-pull rebuff sends a burst.
 local learnSoon = DUI.Soon(function() DUI.SafeCall(learnAll) end)
 
-BL.OnPlayer("UNIT_AURA", function(_, unit)
+-- An update that only refreshed auras already up (a new duration, a stack): no
+-- new spell id to learn and no count to change, so nothing is read now. The kept
+-- list is dropped, since its order and times are old, and the hover reads it
+-- again when it needs it. One that can't be read plainly counts as a change.
+local function plainList(t) return t == nil or (BL.PlainTable(t) ~= nil and not isSecret(t)) end
+local function refreshedOnly(info)
+    if type(info) ~= "table" or isSecret(info) or BL.PlainTable(info) == nil then return false end
+    if (issecretvalue and issecretvalue(info.isFullUpdate)) or info.isFullUpdate == true then return false end
+    local added, removed = info.addedAuras, info.removedAuraInstanceIDs
+    if not (plainList(added) and plainList(removed)) then return false end
+    return (added == nil or #added == 0) and (removed == nil or #removed == 0)
+end
+local function forgetOne(bar)
+    if bar:IsDebuff() then bar:Learn() else bar:InvalidateMembers() end
+end
+
+BL.OnPlayer("UNIT_AURA", function(_, unit, info)
     -- Registered for the player only. Under restrictions the client sends the
     -- unit token itself as a secret (SecretWhenAurasRestricted in the game
     -- docs), so a secret one is the player too.
@@ -1505,7 +1603,7 @@ BL.OnPlayer("UNIT_AURA", function(_, unit)
         DUI.AfterRestrictions(learnAll, "buffs:learn")
         return
     end
-    learnSoon()
+    if refreshedOnly(info) then eachBar(forgetOne) else learnSoon() end
     if BL.Bar.frame and BL.DB.settings.hideBlizzardFrames and BuffFrame and BuffFrame:IsShown() then
         BL.ApplyBlizzardHiding()
     end
@@ -1521,6 +1619,12 @@ local function readable(t)
     return type(t) == "table" and not isSecret(t) and BL.PlainTable(t) ~= nil
 end
 local function wakeAuras(info)
+    -- No payload is a full update to the client too: everything is read again,
+    -- nothing is new.
+    if info == nil then
+        wipe(auraBar)
+        return
+    end
     local buffs, debuffs = false, false
     local function wake(kind)
         if kind == "buffs" then buffs = true
@@ -1621,6 +1725,14 @@ BL.On("SETTINGS_CHANGED", function(key, scope)
     if key == "attach" then
         local bar = (scope == "debuff") and BL.DebuffBar or BL.Bar
         if bar and bar.frame then bar:ApplyAttach() end
+        return
+    end
+    if key == "attachY" then return end -- the anchors moved (Module.lua), the bar follows them
+    if key == "sortOrder" then
+        -- Each group gets the new order (ApplyGroups), which also drops the
+        -- hover's copy of the old one.
+        local bar = (scope == "debuff") and BL.DebuffBar or BL.Bar
+        if bar and bar.frame then bar:ApplyGroups() end
         return
     end
     local bar = (scope == "debuff") and BL.DebuffBar or BL.Bar

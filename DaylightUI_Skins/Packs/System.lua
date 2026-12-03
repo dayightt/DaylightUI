@@ -12,13 +12,38 @@ local Engine = ns.Engine
 
 
 -- Game menu: its dialog border (a separate frame) and header art go;
--- Kit.Window puts the title in the title row.
-Engine.Window({ key = "gamemenu", pack = "system", frame = "GameMenuFrame", hide = { ".Border" },
-    after = function(Kit, f)
+-- Kit.Window puts the title in the title row. The menu isn't protected and is
+-- often opened mid-fight, so it's dressed in combat too. Its buttons come from a
+-- pool the game fills on OnShow and again on OnEvent while it's open (store and
+-- trial changes), so a button made then is dressed as well.
+local menuEvents = false
+Engine.Window({ key = "gamemenu", pack = "system", frame = "GameMenuFrame", hide = { ".Border" }, combat = true,
+    after = function(Kit, f, again)
         if type(f.Header) == "table" then Kit.Strip(f.Header) end
+        if not menuEvents and again then
+            menuEvents = true
+            f:HookScript("OnEvent", function() again() end)
+        end
     end })
 Engine.Window({ key = "addons", pack = "system", frame = "AddonList", watch = true })
-Engine.Window({ key = "macros", pack = "system", addon = "Blizzard_MacroUI", frame = "MacroFrame", watch = true })
+-- The macro window, dressed quietly like the confirm boxes below. With the
+-- controller UI on, its footer refreshes at the end of every tab switch, just
+-- after the game enables and disables its buttons and tabs, and a hook on any of
+-- those tainted the footer: the game then refused to bind a macro to the
+-- controller bars. The macro slots keep the game's look.
+local MACRO_BUTTONS = { "MacroEditButton", "MacroCancelButton", "MacroSaveButton",
+    "MacroDeleteButton", "MacroNewButton", "MacroExitButton" }
+Engine.Window({ key = "macros", pack = "system", addon = "Blizzard_MacroUI", frame = "MacroFrame",
+    auto = false,
+    window = { quiet = true },
+    after = function(Kit, f)
+        for _, name in ipairs(MACRO_BUTTONS) do Kit.Button(_G[name], f) end
+        for i = 1, 2 do Kit.Tab(_G["MacroFrameTab" .. i], nil, f) end
+        if type(f.MacroSelector) == "table" then Kit.ScrollBar(f.MacroSelector.ScrollBar) end
+        local text = _G.MacroFrameScrollFrame
+        if type(text) == "table" then Kit.ScrollBar(text.ScrollBar) end
+        Kit.InkGameText(f)
+    end })
 Engine.Window({ key = "clock", pack = "system", addon = "Blizzard_TimeManager", frame = "TimeManagerFrame" })
 -- Loot window: each item becomes a list row (the game's square card,
 -- quality tint and hover glow removed; quality shows in the name and the icon
@@ -269,6 +294,8 @@ local LootRoll = {
     WARN_AT = 0.25, -- fraction of time left when the timer turns to warn
     SWEEP = { width = 110, dur = 0.7, alpha = 0.45 },
     RISE = 14, -- px the popup glides up when opening
+    -- The buttons that show how many players picked them.
+    COUNTED = { NeedButton = "need", GreedButton = "greed", TransmogButton = "transmog", PassButton = "pass" },
 }
 ns.LootRoll = LootRoll
 local rolls = setmetatable({}, { __mode = "k" }) -- popup -> the pieces added to it
@@ -280,7 +307,8 @@ local function rollInfo(f)
     return quality, bop
 end
 
-local function qualityColor(quality)
+-- An item quality's color { r, g, b }, or nil.
+function LootRoll.QualityColor(quality)
     if type(quality) ~= "number" then return nil end
     local getColor = (C_Item and C_Item.GetItemQualityColor) or GetItemQualityColor
     if type(getColor) ~= "function" then return nil end
@@ -308,8 +336,18 @@ local function slotText(f)
     return ok and LootRoll.Words(link) or nil
 end
 
+-- The line under the item's name: its slot, and "BoP" in the warn color.
+function LootRoll.Sub(slot, bop)
+    if bop ~= true then return slot or "" end
+    local Style, L = DUI.Style, DUI.L
+    local Parts = DUI.Win and DUI.Win.Parts
+    local bopText = Parts and (Parts.Hex(Style.INK.WARN) .. L["BoP"] .. "|r") or L["BoP"]
+    return slot and (slot .. "  ·  " .. bopText) or bopText
+end
+
 -- Timer colors: the accent pair, or the warn color's pair near the end.
-local function paintTimer(r)
+-- r holds the bar and whether time is low.
+function LootRoll.PaintTimer(r)
     local W = DUI.Widgets
     if r.low then
         local c = DUI.Style.INK.WARN
@@ -318,18 +356,20 @@ local function paintTimer(r)
         W.BarAccent(r.bar)
     end
 end
+local paintTimer = LootRoll.PaintTimer
 
 -- Near the end the fill pulses its alpha down and back while low and shown.
 -- With motion off it stays steady.
-local function breathe(r, down)
+function LootRoll.Breathe(r, down)
     local M = DUI.Motion
     if not (r.low and M and M.On() and r.bar:IsVisible()) then
         r.bar.fill:SetAlpha(1)
         return
     end
     M.Tween(r, down and 1 or 0.45, down and 0.45 or 1, M.SLOW, function(a) r.bar.fill:SetAlpha(a) end,
-        function() breathe(r, not down) end)
+        function() LootRoll.Breathe(r, not down) end)
 end
+local breathe = LootRoll.Breathe
 
 local function followTimer(r, timer)
     local ok, lo, hi = pcall(timer.GetMinMaxValues, timer)
@@ -353,25 +393,65 @@ local function followTimer(r, timer)
     end
 end
 
+-- How many players picked each way on a roll. Disenchant counts as Greed: the
+-- popup has no button of its own for it.
+function LootRoll.Tally(drop)
+    local n = { need = 0, greed = 0, transmog = 0, pass = 0 }
+    if type(drop) ~= "table" or type(drop.players) ~= "table" then return n end
+    for _, p in pairs(drop.players) do
+        local kind = p.pick == "disenchant" and "greed" or p.pick
+        if n[kind] then n[kind] = n[kind] + 1 end
+    end
+    return n
+end
+
+-- The counts on a popup's buttons, from the roll data the Daylight UI roll
+-- window uses too. A roll the data doesn't know yet (open across a reload) is
+-- started from the game's roll API.
+function LootRoll.PaintCounts(f)
+    local r = rolls[f]
+    local Data = ns.RollData
+    if not (r and r.counts and Data) then return end
+    local id = f.rollID
+    if type(id) ~= "number" or not f:IsShown() then return end
+    r.rollID = id
+    local drop = Data.drops[id] or Data.Start(id, nil, GetTime())
+    local n = LootRoll.Tally(drop)
+    local M = DUI.Motion
+    for kind, fs in pairs(r.counts) do
+        local v = n[kind] or 0
+        DUI.Style.InkText(fs, "pop")
+        if v > 0 then
+            M.CountTo(fs, v, tostring, M.FAST)
+            M.AlphaTo(fs, 1, M.FAST)
+        elseif fs:IsShown() then
+            M.AlphaTo(fs, 0, M.FAST, true)
+        end
+    end
+end
+
+-- A popup reused for a new roll starts its counts from nothing.
+local function clearCounts(r)
+    for _, fs in pairs(r.counts or {}) do
+        fs.__duiCountKey = nil
+        fs:SetText("")
+        fs:Hide()
+    end
+end
+
 -- Each time a roll opens on the popup: colors, sub line, motion.
 local function openRoll(Kit, f)
     local r = rolls[f]
     if not r then return end
+    clearCounts(r)
+    LootRoll.PaintCounts(f)
     local Style, M = DUI.Style, DUI.Motion
     local quality, bop = rollInfo(f)
-    local color = qualityColor(quality)
+    local color = LootRoll.QualityColor(quality)
     if type(f.IconFrame) == "table" then Kit.Paint(Kit.ShellOf(f.IconFrame), color) end
     local lo, hi = DUI.Gradients.PairFrom(color or { Style.Accent() })
     DUI.Gradients.PaintPair(r.line, lo, hi)
-    local slot = slotText(f)
-    local L = DUI.L
-    local sub = slot or ""
-    if bop == true then
-        local Parts = DUI.Win and DUI.Win.Parts
-        local bopText = Parts and (Parts.Hex(Style.INK.WARN) .. L["BoP"] .. "|r") or L["BoP"]
-        sub = slot and (slot .. "  ·  " .. bopText) or bopText
-    end
-    r.sub:SetText(sub)
+    r.sub:SetText(LootRoll.Sub(slotText(f), bop))
     r.secs, r.low = nil, nil
     r.bar.fill:SetAlpha(1)
     paintTimer(r)
@@ -464,6 +544,19 @@ local function dress(Kit, f)
             need:ClearAllPoints()
             need:SetPoint("RIGHT", greed, "LEFT", -G, 0)
         end
+        -- How many players picked each button, at its bottom right corner.
+        -- Outlined, since it sits over the dice and coins.
+        r.counts = {}
+        for key, kind in pairs(LootRoll.COUNTED) do
+            local b = box[key]
+            if type(b) == "table" and b.CreateFontString then
+                local fs = b:CreateFontString(nil, "OVERLAY")
+                Style.DressText(fs, Style.SIZE.tiny, { outline = "OUTLINE" })
+                fs:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 2, -2)
+                fs:Hide()
+                r.counts[kind] = fs
+            end
+        end
     end
 
     -- Name on one line, sub line below.
@@ -508,6 +601,9 @@ local function dress(Kit, f)
         f:HookScript("OnHide", function()
             r.low = nil
             if r.rise then r.rise:Stop() end
+            -- Nothing shows this roll any more, so its data can go.
+            if r.rollID and ns.RollData then ns.RollData.Remove(r.rollID) end
+            r.rollID = nil
         end)
     end
     if f:IsShown() then openRoll(Kit, f) end
@@ -523,7 +619,13 @@ end
 -- For tests.
 function LootRoll.Of(f) return rolls[f] end
 
-Engine.Register({ key = "lootroll", pack = "system", apply = function(Kit)
+-- With Daylight UI's own roll window on (Rolls/Stack.lua) the popups are only
+-- kept running, unseen, so this skin stays off. The player can also keep the
+-- game's own look on its popups.
+local function plainPopups() return DUI:Get("Skins", "rolls.popups") == false end
+Engine.Register({ key = "lootroll", pack = "system",
+    skip = function() return (ns.RollStack ~= nil and ns.RollStack.On()) or plainPopups() end,
+    apply = function(Kit)
     local function all()
         for i = 1, 8 do skinRoll(Kit, _G["GroupLootFrame" .. i]) end
         local c = _G.GroupLootContainer
@@ -536,6 +638,15 @@ Engine.Register({ key = "lootroll", pack = "system", apply = function(Kit)
         if type(_G[fn]) == "function" then hooksecurefunc(fn, soon) end
     end
     DUI.RegisterEvent("START_LOOT_ROLL", soon)
+    -- Everyone's picks, for the counts on the buttons. A pick shows at once.
+    if ns.RollData then
+        ns.RollData.Wire()
+        local function paintAll()
+            for f in pairs(rolls) do LootRoll.PaintCounts(f) end
+        end
+        DUI.On("RollChanged", function() DUI.SafeCall(paintAll) end)
+        DUI.On("StyleChanged", function() DUI.SafeCall(paintAll) end)
+    end
     all()
 end })
 
@@ -643,7 +754,14 @@ end })
 Engine.Window({ key = "socketing", pack = "system", addon = "Blizzard_ItemSocketingUI", frame = "ItemSocketingFrame" })
 Engine.Window({ key = "itemupgrade", pack = "system", addon = "Blizzard_ItemUpgradeUI", frame = "ItemUpgradeFrame" })
 Engine.Window({ key = "scrapper", pack = "system", addon = "Blizzard_ScrappingMachineUI", frame = "ScrappingMachineFrame" })
-Engine.Window({ key = "auction", pack = "system", addon = "Blizzard_AuctionHouseUI", frame = "AuctionHouseFrame", watch = true })
+-- Never walked while Daylight UI's Auction House window covers it, or while
+-- DaylightMogul owns the Auction House.
+Engine.Window({ key = "auction", pack = "system", addon = "Blizzard_AuctionHouseUI", frame = "AuctionHouseFrame", watch = true,
+    skip = function()
+        if DaylightUI.ahMogul == true then return true end
+        local covers = DaylightUI.ahCovers
+        return type(covers) == "function" and covers() == true
+    end })
 
 -- The layering notice (the game is about to move you to another copy of the
 -- zone, and you can delay it): the window look and font, the gold glow removed. Its
@@ -680,7 +798,7 @@ local function toastLine(fs)
         if plain ~= text then fs:SetText(plain) end
     end
     local c = DUI.Style.INK.LABEL
-    fs:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(fs, "SetTextColor", c, 1)
 end
 
 Engine.Window({ key = "bntoast", pack = "system", addon = "Blizzard_BNet", frame = "BNToastFrame",
@@ -898,7 +1016,8 @@ end
 -- Whether the quest text the map shares with the game's quest window was last
 -- shown on the map (QuestInfo_Display moves it to whichever window shows a quest).
 local questTextOnMap = false
-local function questDetails(Kit)
+local function questDetails(Kit, host)
+    host = host or _G.WorldMapFrame
     local qm = _G.QuestMapFrame
     local d = type(qm) == "table" and qm.DetailsFrame
     if type(d) ~= "table" then return end
@@ -910,7 +1029,7 @@ local function questDetails(Kit)
     local back = d.BackFrame
     if type(back) == "table" then
         Kit.Strip(back)
-        Kit.Button(back.BackButton)
+        Kit.Button(back.BackButton, host)
     end
     for _, key in ipairs({ "AbandonButton", "ShareButton", "TrackButton" }) do
         local b = d[key]
@@ -922,7 +1041,7 @@ local function questDetails(Kit)
                 if Kit.Kind(r) == "Texture" and r ~= b:GetHighlightTexture() then Kit.Hide(r) end
             end
         end
-        Kit.Button(b)
+        Kit.Button(b, host)
     end
     local sf = d.ScrollFrame
     if type(sf) == "table" then Kit.ScrollBar(sf.ScrollBar) end
@@ -993,28 +1112,32 @@ Engine.Window({ key = "worldmap", pack = "system", frame = "WorldMapFrame", auto
                 if o ~= filter and (k == "DropdownButton" or ((k == "Button" or k == "Frame") and arrow)) then Kit.Dropdown(o) end
             end
         end
+        -- Everything inside the map is dressed quietly, with the map as host:
+        -- the game shows, hides and enables these pieces inside its own opening of
+        -- the map, before it places the quest pins, and a script of ours on one
+        -- left that tainted (blocked in a fight).
         local toggle = f.SidePanelToggle
         if type(toggle) == "table" then
-            Kit.PageButton(toggle.CloseButton, "left")
-            Kit.PageButton(toggle.OpenButton, "right")
+            Kit.PageButton(toggle.CloseButton, "left", f)
+            Kit.PageButton(toggle.OpenButton, "right", f)
         end
         local qm = _G.QuestMapFrame
         if type(qm) == "table" then
             Kit.Hide(qm.Background)
             Kit.Hide(qm.VerticalSeparator)
             for _, key in ipairs({ "QuestsTab", "EventsTab", "MapLegendTab" }) do
-                Kit.SideTab(qm[key], nil, Kit.SIDE_TAB_CROP)
+                Kit.SideTab(qm[key], nil, Kit.SIDE_TAB_CROP, nil, f)
             end
             local qs = _G.QuestScrollFrame
             if type(qs) == "table" then
                 Kit.Hide(qs.BorderFrame)
                 if type(qs.Contents) == "table" then Kit.Hide(qs.Contents.Separator) end
-                Kit.EditBox(qs.SearchBox)
+                Kit.EditBox(qs.SearchBox, f)
                 Kit.ScrollBar(qs.ScrollBar)
                 questHeaders(Kit, qs.Contents)
                 questCount(Kit, qs)
             end
-            questDetails(Kit)
+            questDetails(Kit, f)
         end
         if not mapHooked then
             mapHooked = true
@@ -1116,10 +1239,15 @@ local function menuText(r)
     r:SetFontObject(menuFontObject(size))
     r:SetTextColor(cr, cg, cb, ca)
 end
+-- Checked every frame while a menu shows, so its lists are reused (Kit.ListIn).
+local fontRegions, fontChildren = {}, {}
 local function menuFonts(frame, depth)
     if menuFontsBlocked then return end
     if type(frame) ~= "table" or not frame.GetRegions or (frame.IsForbidden and frame:IsForbidden()) then return end
-    for _, r in ipairs({ frame:GetRegions() }) do
+    local listIn = ns.Kit.ListIn
+    local regions, nr = listIn(fontRegions, depth, frame:GetRegions())
+    for i = 1, nr do
+        local r = regions[i]
         if r.GetObjectType and r:GetObjectType() == "FontString" then
             if not pcall(menuText, r) then
                 menuFontsBlocked = true
@@ -1128,7 +1256,8 @@ local function menuFonts(frame, depth)
         end
     end
     if depth > 0 and frame.GetChildren then
-        for _, c in ipairs({ frame:GetChildren() }) do menuFonts(c, depth - 1) end
+        local children, nc = listIn(fontChildren, depth, frame:GetChildren())
+        for i = 1, nc do menuFonts(children[i], depth - 1) end
     end
 end
 local MENU_CHEVRON = DUI.MEDIA .. "ui-chevron.png"
@@ -1172,9 +1301,10 @@ local function menuSelectKind(tex)
 end
 -- The game's raid-target sheet is one cell of a grid (4 x 4 or 4 x 2). The
 -- cell's tex coords are the marker number, 1 star through 8 skull.
--- Interface/TargetingFrame/UI-RaidTargetingIcons. GetTexture() is this id in
--- game, not the path, so the path check alone never sees it.
-local RAID_SHEET = { [137010] = true }
+-- Interface/TargetingFrame/UI-RaidTargetingIcons. GetTexture() is an id in
+-- game, not the path, so the path check alone never sees it. The marker menu
+-- shows 137009.
+local RAID_SHEET = { [137009] = true, [137010] = true }
 local function menuFileID(tex)
     local id = tex.GetTexture and tex:GetTexture()
     if type(id) == "number" then return id end
@@ -1229,10 +1359,16 @@ end
 -- The row's name is the marker ("Calavera", "Estrella", ...), and that name
 -- sits on the whole row. The hover covers the row and often has no size of
 -- its own (SetAllPoints). Only a texture with a real small size is the icon.
+-- A target's menu holds the target's name, a secret, and then every size on it
+-- reads back secret. There the icon is told apart by its anchors: it sits on
+-- one point with a size of its own, while the hover is pinned to the row on two.
 local function menuIconSized(tex)
     local w = tex.GetWidth and tex:GetWidth()
     local h = tex.GetHeight and tex:GetHeight()
-    if type(w) ~= "number" or type(h) ~= "number" or isSecret(w) or isSecret(h) then return false end
+    if isSecret(w) or isSecret(h) then
+        return tex.GetNumPoints ~= nil and tex:GetNumPoints() == 1
+    end
+    if type(w) ~= "number" or type(h) ~= "number" then return false end
     return w > 0 and h > 0 and w <= 24 and h <= 24
 end
 local function menuMarkerNumber(tex, frame)
@@ -1315,6 +1451,13 @@ end
 -- role: "radio" the chosen one, "marker" a raid-target row, "title" a heading.
 local function menuInk(fs, role)
     local r, g, b = fs:GetTextColor()
+    -- A row showing a secret (a name in a dungeon) reads its color back as
+    -- secret: its color can't be judged, so only the row's role decides.
+    if isSecret(r) or isSecret(g) or isSecret(b) then
+        if role == "radio" then Style.InkText(fs, "pop")
+        elseif role == "marker" then Style.InkText(fs, "TEXT") end
+        return
+    end
     if menuGray(r, g, b) then return end
     if role == "radio" then Style.InkText(fs, "pop"); return end
     if role == "title" then
@@ -1361,12 +1504,12 @@ local function dressEntry(frame)
                 if tex.SetSize then tex:SetSize(10, 10) end
                 if tex.SetRotation then tex:SetRotation(MENU_CHEVRON_RIGHT) end
                 local c = Style.INK.LABEL
-                tex:SetVertexColor(c[1], c[2], c[3], 1)
+                DUI.Palette.Paint(tex, "SetVertexColor", c, 1)
             elseif menuIsDivider(frame, tex) then
                 paintMenuLine(tex)
                 if tex.SetHeight then tex:SetHeight(1) end
                 local c = Style.NEUTRAL
-                tex:SetVertexColor(c[1], c[2], c[3], 0.85)
+                DUI.Palette.Paint(tex, "SetVertexColor", c, 0.85)
             elseif menuMarkerArt(tex, frame) then hasMarker = true
             end
         end
@@ -1379,17 +1522,23 @@ local function dressEntry(frame)
         if region.GetObjectType and region:GetObjectType() == "FontString" then menuInk(region, role) end
     end
 end
+local artChildren, artRegions = {}, {}
 local function menuArtBack(menu)
     local holder = menuShell[menu]
     if not menu.GetChildren then return false end
-    for _, child in ipairs({ menu:GetChildren() }) do
+    local listIn = ns.Kit.ListIn
+    local children, nc = listIn(artChildren, 1, menu:GetChildren())
+    for c = 1, nc do
+        local child = children[c]
         if child ~= holder and child.GetRegions and not (child.IsForbidden and child:IsForbidden()) then
             local tick = child.leftTexture2
             if menuShown(tick) and tick.GetTexture and not menuOurFile(tick, MENU_TICK) then
                 local kind = menuSelectKind(tick)
                 if kind == "check" or kind == "radio" then return true end
             end
-            for _, tex in ipairs({ child:GetRegions() }) do
+            local regions, nr = listIn(artRegions, 1, child:GetRegions())
+            for r = 1, nr do
+                local tex = regions[r]
                 if tex.GetObjectType and tex:GetObjectType() == "Texture"
                     and tex ~= child.leftTexture1 and tex ~= child.leftTexture2 and tex.GetTexture then
                     if menuIsHighlight(child, tex) then
@@ -1413,7 +1562,21 @@ local MENU_UNDER = {
     TOOLTIP = "FULLSCREEN_DIALOG", FULLSCREEN_DIALOG = "FULLSCREEN", FULLSCREEN = "DIALOG",
     DIALOG = "HIGH", HIGH = "MEDIUM", MEDIUM = "LOW", LOW = "BACKGROUND",
 }
+-- The game gives a menu no parent and shows it over the screen's top frame:
+-- UIParent, or the barber shop's own while it hides UIParent. The panel goes on
+-- that same frame, or the hidden UIParent took it out of sight with it.
+local function menuParent(menu)
+    local p = menu.GetParent and menu:GetParent()
+    if p then return p end
+    if type(GetAppropriateTopLevelParent) == "function" then
+        p = GetAppropriateTopLevelParent()
+        if type(p) == "table" then return p end
+    end
+    return UIParent
+end
 local function placeMenuShell(menu, holder)
+    local parent = menuParent(menu)
+    if holder:GetParent() ~= parent then holder:SetParent(parent) end
     local strata = menu.GetFrameStrata and menu:GetFrameStrata()
     holder:SetFrameStrata(MENU_UNDER[strata] or "MEDIUM")
     local level = menu.GetFrameLevel and menu:GetFrameLevel()
@@ -1422,13 +1585,21 @@ local function placeMenuShell(menu, holder)
     holder:SetAllPoints(menu)
     holder:Show()
 end
+local function menuTick(self, elapsed)
+    local menu = self.menu
+    if menu.IsShown and not menu:IsShown() then self:Hide(); return end
+    menuFonts(menu, 5)
+    self.wait = self.wait + (elapsed or 0)
+    if self.wait < 0.1 then return end
+    self.wait = 0
+    if menuArtBack(menu) then requestMenu(menu) end
+end
 local function dressMenu(Kit, menu)
     if type(menu) ~= "table" or not menu.GetRegions or (menu.IsForbidden and menu:IsForbidden()) then return end
     Kit.Strip(menu)
     local holder = menuShell[menu]
     if not holder then
-        local parent = menu.GetParent and menu:GetParent() or UIParent
-        holder = CreateFrame("Frame", nil, parent)
+        holder = CreateFrame("Frame", nil, menuParent(menu))
         holder:EnableMouse(false)
         holder.includeInLayout = false
         holder.ignoreInLayout = true
@@ -1440,14 +1611,8 @@ local function dressMenu(Kit, menu)
     -- line or raid icon coming back (ten times a second is quicker than the eye).
     -- The font is checked every frame, or the game's wider text would flash.
     holder.wait = 0
-    holder:SetScript("OnUpdate", function(self, elapsed)
-        if menu.IsShown and not menu:IsShown() then self:Hide(); return end
-        menuFonts(menu, 5)
-        self.wait = self.wait + (elapsed or 0)
-        if self.wait < 0.1 then return end
-        self.wait = 0
-        if menuArtBack(menu) then requestMenu(menu) end
-    end)
+    holder.menu = menu
+    holder:SetScript("OnUpdate", menuTick)
     menuFonts(menu, 5)
     if menu.GetChildren then
         for _, child in ipairs({ menu:GetChildren() }) do

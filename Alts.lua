@@ -4,41 +4,90 @@ local L = DUI.L
 -- Other characters on this account: their gold (gold data text), their bags
 -- and bank (the bag viewer) and their names for the mail window. A deleted,
 -- renamed or moved character would linger in those lists forever, so the gold
--- text and the bag chest both open Alts.Menu to remove one. Only the list
--- entries go. A character who still exists keeps their profile and is added
--- back on their next login.
+-- text and the bag chest both open Alts.Menu to remove one. Its gold, bags and
+-- mail name go, and it's marked `forgotten` so the lists that only know it by
+-- its profile choice (the profiles page, the setup guide) leave it out too. A
+-- character who still exists keeps their profile and setup, and is added back
+-- on their next login.
 local Alts = {}
 DUI.Alts = Alts
 
--- The ruleset part of a realm name: "CAMWOW US1 Realm 8 PvP" gives "PvP", nil
--- when the name has no ruleset word. C_GameRules only answers for the player,
--- so for anyone else the realm name is all there is.
-function Alts.RulesetOf(realm)
+-- Rulesets go by these kinds: "PvE", "PvP", "RP", "RPvP", "Hardcore".
+local LABELS = { PvE = "PvE", PvP = "PvP", RP = "RP", RPvP = "RP PvP", Hardcore = "Hardcore" }
+
+-- The ruleset kind in a realm name: "CAMWOW US1 Realm 8 PvP" gives "PvP", nil
+-- when the name has no ruleset word.
+function Alts.KindOf(realm)
     if type(realm) ~= "string" or DUI.IsSecret(realm) then return nil end
     local s = string.lower(realm)
-    if s:find("%f[%a]hardcore%f[%A]") then return L["Hardcore"] end
-    if s:find("%f[%a]rp[%s%-]*p?vp%f[%A]") then return L["RP PvP"] end
-    if s:find("%f[%a]pvp%f[%A]") then return L["PvP"] end
-    if s:find("%f[%a]pve%f[%A]") then return L["PvE"] end
-    if s:find("%f[%a]rp%f[%A]") then return L["RP"] end
+    if s:find("%f[%a]hardcore%f[%A]") then return "Hardcore" end
+    if s:find("%f[%a]rp[%s%-]*p?vp%f[%A]") then return "RPvP" end
+    if s:find("%f[%a]pvp%f[%A]") then return "PvP" end
+    if s:find("%f[%a]pve%f[%A]") then return "PvE" end
+    if s:find("%f[%a]rp%f[%A]") then return "RP" end
+end
+
+-- The same, as words to show ("RP PvP").
+function Alts.RulesetOf(realm)
+    local kind = Alts.KindOf(realm)
+    return kind and L[LABELS[kind]] or nil
+end
+
+-- The ruleset the game says you're on. Forever has one megaserver per ruleset
+-- and no realm names to read it from, so only the game's rules can tell. Nil
+-- on a client with realms, or before the game has said. A rule the client
+-- lacks counts as off.
+function Alts.FromGame()
+    if not (RegionalUniqueNamesEnabled and RegionalUniqueNamesEnabled()) then return nil end
+    local rules = Enum and Enum.GameRule
+    if not (C_GameRules and C_GameRules.IsGameRuleActive and type(rules) == "table") then return nil end
+    if rules.PvPRuleset == nil or rules.RPRuleset == nil then return nil end
+    local function on(rule) return rule ~= nil and C_GameRules.IsGameRuleActive(rule) == true end
+    if on(rules.HardcoreRuleset) then return "Hardcore" end
+    local pvp, rp = on(rules.PvPRuleset), on(rules.RPRuleset)
+    if pvp and rp then return "RPvP" end
+    if pvp then return "PvP" end
+    if rp then return "RP" end
+    return "PvE"
+end
+
+-- Your own ruleset kind: the game's word first, then the realm name's.
+function Alts.Mine()
+    return Alts.FromGame() or Alts.KindOf(GetRealmName and GetRealmName())
 end
 
 -- Is this realm on the player's ruleset? Many numbered realms share one ruleset,
 -- so only the ruleset word can say. A name with no word (on either side) counts
 -- as the same, since there's no way to tell.
 function Alts.SameRuleset(realm)
-    local mine = Alts.RulesetOf(GetRealmName and GetRealmName())
-    local theirs = Alts.RulesetOf(realm)
+    local mine, theirs = Alts.Mine(), Alts.KindOf(realm)
     return mine == nil or theirs == nil or mine == theirs
 end
 
 -- A saved character ("First Last-Realm") the player could reach from here.
 -- Bags and gold on another ruleset can never be traded or mailed over, so the
--- bag viewer, item counts and the gold list leave those characters out.
+-- bag viewer, item counts and the gold list leave those characters out. Each
+-- character's ruleset is saved when it logs in; one not logged in since then
+-- goes by its realm name, and counts as reachable when that has no word either.
 function Alts.Reachable(key)
     if type(key) ~= "string" then return false end
-    return Alts.SameRuleset(key:match("%-(.*)$"))
+    local chars = DUI.DB.Root().characters
+    local c = type(chars) == "table" and chars[key] or nil
+    local theirs = type(c) == "table" and LABELS[c.ruleset] and c.ruleset or Alts.KindOf(key:match("%-(.*)$"))
+    local mine = Alts.Mine()
+    return mine == nil or theirs == nil or mine == theirs
 end
+
+-- Saves this character's ruleset for the others' lists. The game may only say
+-- once the world is loaded, and says again when it changes.
+local function saveRuleset()
+    if not DUI.DB.CharKey() then return end
+    local kind = Alts.Mine()
+    if kind then DUI.DB.Character().ruleset = kind end
+end
+DUI.RegisterEvent("PLAYER_LOGIN", saveRuleset)
+DUI.RegisterEvent("PLAYER_ENTERING_WORLD", saveRuleset)
+DUI.RegisterEvent("GAME_RULES_CHANGED", saveRuleset)
 
 -- Every other character on this ruleset that can be removed, as { key, name,
 -- realm, class, money }. This realm first, then by name.
@@ -65,14 +114,33 @@ function Alts.List()
     return out
 end
 
--- Never yourself, since you'd be re-added right away. Fires CharacterForgotten.
+-- Never yourself, since you'd be re-added right away. Its name also leaves
+-- every character's recent mail names. Fires CharacterForgotten.
 function Alts.Forget(key)
     local chars = DUI.DB.Root().characters
     local c = type(chars) == "table" and chars[key]
     if key == DUI.DB.CharKey() or type(c) ~= "table" then return false end
+    local mailName = c.mailName
     c.money, c.inventory, c.mailName = nil, nil, nil
+    c.forgotten = true
+    if type(mailName) == "string" then
+        for _, other in pairs(chars) do
+            local recent = type(other) == "table" and other.mailRecent
+            if type(recent) == "table" then
+                for i = #recent, 1, -1 do
+                    if recent[i] == mailName then table.remove(recent, i) end
+                end
+            end
+        end
+    end
     DUI.Fire("CharacterForgotten", key)
     return true
+end
+
+-- Removed but still there: is a saved character one the player took out of
+-- the lists? Logging in on it brings it back (DB.OnLogin).
+function Alts.Forgotten(c)
+    return type(c) == "table" and c.forgotten == true
 end
 
 -- Each character in class color with their gold. A click asks to confirm, and

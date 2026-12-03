@@ -12,6 +12,13 @@ local Style, Pixel = DUI.Style, DUI.Pixel
 local XP = {}
 ns.XP = XP
 
+-- Plugins paint the XP bar and the reputation bar ("xpbar" kind, API.md).
+local R = DUI.APIReport
+local function apiOwned(frame, part) return R ~= nil and frame ~= nil and R.OwnedOn(frame, part) end
+local function apiPainted(frame, info)
+    if R and frame and R.Painting("xpbar") then R.Painted("xpbar", frame, info) end
+end
+
 XP.COLOR = { 0.26, 0.45, 0.95 }
 XP.RESTED_DEFAULT = { 0.58, 0.32, 0.88, 1 }   -- rested: purple, seen at a glance
 XP.RESTED = XP.RESTED_DEFAULT           -- both follow xp.restedColor / xp.bankedColor
@@ -179,7 +186,7 @@ function XP.Build(frame)
     XP.tickList = {}
     for i = 1, XP.SEGMENTS - 1 do
         local t = XP.tickFrame:CreateTexture(nil, "OVERLAY")
-        t:SetColorTexture(Style.BACKGROUND[1], Style.BACKGROUND[2], Style.BACKGROUND[3], XP.TICK_ALPHA)
+        DUI.Palette.Paint(t, "SetColorTexture", Style.BACKGROUND, XP.TICK_ALPHA)
         XP.tickList[i] = t
     end
     XP.tickFrame:SetScript("OnSizeChanged", function() XP.LayoutTicks() end)
@@ -219,6 +226,7 @@ function XP.Build(frame)
         end
         Tips.Flush(GameTooltip)
         GameTooltip:Show()
+        XP.AnchorTip(self)
     end)
     frame:SetScript("OnLeave", function()
         GameTooltip:Hide()
@@ -234,9 +242,14 @@ function XP.Build(frame)
             if e == "UPDATE_FACTION" or e == "PLAYER_ENTERING_WORLD" then XP.RepGain(e == "UPDATE_FACTION") end
         end)
     end
-    for _, e in ipairs({ "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "PLAYER_ENTERING_WORLD" }) do
+    -- The log update comes many times a second while questing and fighting:
+    -- counted once a frame.
+    DUI.RegisterEvent("QUEST_LOG_UPDATE", DUI.Soon(function() XP.CountBanked() end))
+    for _, e in ipairs({ "QUEST_TURNED_IN", "PLAYER_ENTERING_WORLD" }) do
         DUI.RegisterEvent(e, XP.CountBanked)
     end
+    ns.XPSource.Build()
+    if R then R.Made("xpbar", frame) end
 end
 
 -- The segment lines, evenly across the bar, each a pixel wide.
@@ -273,18 +286,76 @@ function XP.TipSide(frame, side)
     return cx * s > sw / 2 and "left" or "right"
 end
 
+-- Beside the bar the tooltip hangs down from its top edge, or grows up from its
+-- bottom edge when hanging down would run past the screen's bottom. Above or
+-- below it is centered, or lined up with the bar's edge near a screen side.
 XP.TIP_POINTS = {
     left = { "TOPRIGHT", "TOPLEFT", -1, 0 },
     right = { "TOPLEFT", "TOPRIGHT", 1, 0 },
     above = { "BOTTOM", "TOP", 0, 1 },
     below = { "TOP", "BOTTOM", 0, -1 },
+    leftUp = { "BOTTOMRIGHT", "BOTTOMLEFT", -1, 0 },
+    rightUp = { "BOTTOMLEFT", "BOTTOMRIGHT", 1, 0 },
+    aboveLeft = { "BOTTOMLEFT", "TOPLEFT", 0, 1 },
+    aboveRight = { "BOTTOMRIGHT", "TOPRIGHT", 0, 1 },
+    belowLeft = { "TOPLEFT", "BOTTOMLEFT", 0, -1 },
+    belowRight = { "TOPRIGHT", "BOTTOMRIGHT", 0, -1 },
 }
 
-function XP.PlaceTip(frame, side)
-    local p = XP.TIP_POINTS[XP.TipSide(frame, side)] or XP.TIP_POINTS.left
-    GameTooltip:SetOwner(frame, "ANCHOR_NONE")
+local function plainNumber(v) return type(v) == "number" and not secret(v) and v or nil end
+
+-- The bar's edges and the tooltip's size in UIParent units, or nil when any of
+-- them can't be read (not laid out yet, or secret).
+local function tipRoom(frame, tip)
+    local cx, cy = frame:GetCenter()
+    cx, cy = plainNumber(cx), plainNumber(cy)
+    local w, h = plainNumber(frame:GetWidth()), plainNumber(frame:GetHeight())
+    local tw, th = plainNumber(tip:GetWidth()), plainNumber(tip:GetHeight())
+    local ui = plainNumber(UIParent:GetEffectiveScale())
+    local fs, ts = plainNumber(frame:GetEffectiveScale()), plainNumber(tip:GetEffectiveScale())
+    if not (cx and cy and w and h and tw and th and ui and fs and ts) or ui <= 0 or th <= 0 then return nil end
+    local s, t = fs / ui, ts / ui
+    return {
+        left = (cx - w / 2) * s, right = (cx + w / 2) * s,
+        bottom = (cy - h / 2) * s, top = (cy + h / 2) * s,
+        w = tw * t, h = th * t, gap = XP.TIP_GAP * s,
+        sw = UIParent:GetWidth(), sh = UIParent:GetHeight(),
+    }
+end
+
+-- The anchor that keeps the tooltip on screen: the side that has no room flips
+-- to the other one when that one has more, and the free edge picks the corner.
+function XP.TipPoint(frame, side, tip)
+    side = XP.TipSide(frame, side)
+    local r = tip and tipRoom(frame, tip)
+    if not r then return side end
+    local over, under = r.sh - r.top - r.gap, r.bottom - r.gap
+    local leftRoom, rightRoom = r.left - r.gap, r.sw - r.right - r.gap
+    if side == "below" and under < r.h and over > under then side = "above"
+    elseif side == "above" and over < r.h and under > over then side = "below"
+    elseif side == "left" and leftRoom < r.w and rightRoom > leftRoom then side = "right"
+    elseif side == "right" and rightRoom < r.w and leftRoom > rightRoom then side = "left" end
+    if side == "left" or side == "right" then
+        if r.top - r.h < 0 and r.bottom + r.h <= r.sh then return side .. "Up" end
+        return side
+    end
+    local mid = (r.left + r.right) / 2
+    if mid - r.w / 2 < 0 then return side .. "Left" end
+    if mid + r.w / 2 > r.sw then return side .. "Right" end
+    return side
+end
+
+-- Anchors the tooltip by the bar. Run once filled and shown as well, since
+-- only then is its size known.
+function XP.AnchorTip(frame, side)
+    local p = XP.TIP_POINTS[XP.TipPoint(frame, side, GameTooltip)] or XP.TIP_POINTS.left
     GameTooltip:ClearAllPoints()
     GameTooltip:SetPoint(p[1], frame, p[2], p[3] * XP.TIP_GAP, p[4] * XP.TIP_GAP)
+end
+
+function XP.PlaceTip(frame, side)
+    GameTooltip:SetOwner(frame, "ANCHOR_NONE")
+    XP.AnchorTip(frame, side)
 end
 
 -- ---------------------------------------------------------------------
@@ -358,32 +429,100 @@ local function accentPair()
     return { lo = lo, hi = hi }
 end
 
-function XP.Paint(d)
+-- bar, rested: another pair to paint the same way (the XP orbs' preview, which
+-- has no rested bar); the panel's own by default.
+local paintXP
+function XP.Paint(d, bar, rested)
+    bar = bar or XP.bar
+    if not bar then return end
+    if bar ~= XP.bar then return paintXP(d, bar, rested) end
+    if not apiOwned(XP.frame, "fill") then paintXP(d, bar, XP.rested) end
+    XP.painted = d   -- told to plugins once the whole bar is drawn (end of XP.Update)
+end
+paintXP = function(d, bar, rested)
+    -- Only the panel's bar can stand upright.
+    local vertical = bar == XP.bar and XP.vertical
+    local function restedColor(...) if rested then Style.SetBarColor(rested, ...) end end
     local G = DUI.Gradients
     local r, g, b = d.color[1], d.color[2], d.color[3]
     local accent = not d.rep and XP.colorMode == "accent"
-    local custom = not d.rep and XP.colorMode == "custom" and XP.custom
+    local own = not d.rep and XP.colorMode == "custom" and G and G.Stops(XP.stops)
+    local upright = vertical and "VERTICAL" or nil
+    local custom
+    -- Your own colors: along the bar, or its last one with the gradient off.
+    if own then
+        if XP.gradient then
+            G.PaintStops(bar, XP.stops, nil, false, upright)
+            r, g, b = Style.StopsAt(own, 0.5)
+        else
+            local last = own[#own]
+            r, g, b = last[1], last[2], last[3]
+            Style.SetBarColor(bar, r, g, b)
+        end
+        restedColor(r, g, b)
+        return
+    end
+    -- An accent of three or more colors runs every one of them along the bar.
+    local many = accent and XP.gradient and G and Style.AccentStops()
+    if many then
+        Style.PaintBarStops(bar, many, nil, upright or "HORIZONTAL")
+        restedColor(Style.StopsAt(many, 0.5))
+        return
+    end
     if accent and XP.gradient and G then custom = accentPair()
     elseif accent then r, g, b = Style.Accent() end
     if custom and not XP.gradient then r, g, b = custom.hi[1], custom.hi[2], custom.hi[3] end
     if custom and XP.gradient and G then
-        Style.SetBarColor(XP.bar, G.MidOf(custom.lo, custom.hi))
-        XP.bar:SetStatusBarColor(1, 1, 1, 1)
-        XP.PaintPair(XP.bar, custom.lo, custom.hi, XP.vertical)
+        Style.SetBarColor(bar, G.MidOf(custom.lo, custom.hi))
+        bar:SetStatusBarColor(1, 1, 1, 1)
+        XP.PaintPair(bar, custom.lo, custom.hi, vertical)
         r, g, b = G.MidOf(custom.lo, custom.hi)
     elseif XP.gradient and G then
         local key = d.rep and "REP_" .. d.rep or (XP.colorMode == "class" and G.KeyFor("player"))
         if key and G.Has(key) then
-            XP.PaintKey(XP.bar, key, XP.vertical)
+            XP.PaintKey(bar, key, vertical)
             r, g, b = G.Mid(key)
         else
-            XP.PaintFrom(XP.bar, d.color, XP.vertical)
+            XP.PaintFrom(bar, d.color, vertical)
             r, g, b = G.MidOf(G.PairFrom(d.color))
         end
     else
-        Style.SetBarColor(XP.bar, r, g, b)    -- a plain color also clears a gradient
+        Style.SetBarColor(bar, r, g, b)    -- a plain color also clears a gradient
     end
-    Style.SetBarColor(XP.rested, r, g, b)
+    restedColor(r, g, b)
+end
+
+-- The fill's color at t (0 = its start, 1 = its end) as it is painted now:
+-- the XP orbs wear the bar's own colors, whatever the player picked.
+function XP.ColorAt(t)
+    local fill = XP.bar and XP.bar:GetStatusBarTexture()
+    local stops = fill and Style.FillStops(fill)
+    if stops then return Style.StopsAt(stops, t) end
+    local lo, hi = nil, nil
+    if fill then lo, hi = Style.FillColors(fill) end
+    if not lo then
+        local c = XP.COLOR
+        return c[1], c[2], c[3]
+    end
+    return lo[1] + (hi[1] - lo[1]) * t, lo[2] + (hi[2] - lo[2]) * t, lo[3] + (hi[3] - lo[3]) * t
+end
+
+-- Where the fill ends for `value`, in UIParent units: the middle of its edge
+-- (an upright bar's top). nil while the bar has no place on screen.
+function XP.LandAt(value)
+    local bar = XP.bar
+    if not bar then return nil end
+    local cx, cy = bar:GetCenter()
+    local w, h = bar:GetWidth(), bar:GetHeight()
+    local _, max = bar:GetMinMaxValues()
+    if not (type(cx) == "number" and type(cy) == "number" and type(w) == "number" and type(h) == "number")
+            or secret(max) or type(max) ~= "number" or max <= 0 then
+        return nil
+    end
+    local frac = math.max(0, math.min(1, value / max))
+    local k = (bar:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+    if XP.vertical then return cx * k, (cy - h / 2 + h * frac) * k end
+    return (cx - w / 2 + w * frac) * k, cy * k
 end
 
 -- The text: the numbers, the percent, or both, then the rested part (nil:
@@ -417,7 +556,7 @@ function XP.Count(d, str)
         XP.shown = { label = d.label, max = d.max, level = level, value = was.value, to = v }
         if not XP.tint then
             XP.tint = { XP.text:GetTextColor() }
-            XP.text:SetTextColor(XP.GAIN[1], XP.GAIN[2], XP.GAIN[3])
+            DUI.Palette.Paint(XP.text, "SetTextColor", XP.GAIN, 1)
         end
         DUI.Motion.Tween("xpCount", was.value, v, DUI.Motion.SLOW, function(x)
             x = math.floor(x + 0.5)
@@ -467,6 +606,7 @@ function XP.Update()
     if XP.resting == nil then XP.resting = call(IsResting) == true end   -- seeded: no shimmer at login
     if not (XP.frame and XP.frame:IsShown()) then
         if ns.XPGain then ns.XPGain.last = nil end   -- shown again: no effect for what happened meanwhile
+        ns.XPOrbs.Drop()
         XP.shown = nil
         return
     end
@@ -479,6 +619,7 @@ function XP.Update()
     XP.banked:SetShown(d ~= nil and not d.rep)
     if not d then
         if ns.XPGain then ns.XPGain.last = nil end
+        ns.XPOrbs.Drop()
         XP.shown = nil
         return
     end
@@ -500,6 +641,11 @@ function XP.Update()
     local str = XP.Format(d, d.value)
     XP.Count(d, str)
     XP.text:SetShown(str ~= nil)
+    local p = XP.painted
+    if p then
+        XP.painted = nil
+        apiPainted(XP.frame, { which = p.rep and "rep" or "xp", rep = p.rep, color = { p.color[1], p.color[2], p.color[3] } })
+    end
 end
 
 -- Hides a game bar now and whenever the game shows it. Uses HookScript on
@@ -517,6 +663,15 @@ function XP.HideGameBar(frame)
     frame:Hide()
 end
 
+-- Each bar's animation settings, read when asked so a profile switch is followed.
+local function fxOf(key)
+    return DUI.BarFx.Reader(function()
+        local cfg = ns.module and ns.module.db and ns.module.db[key]
+        return type(cfg) == "table" and cfg.barFx or nil
+    end)
+end
+XP.fxCfg = fxOf("xp")
+
 function XP.Apply(cfg, T)
     for _, b in ipairs({ XP.bar, XP.banked, XP.rested, XP.repBar }) do
         b:ClearAllPoints()
@@ -525,6 +680,10 @@ function XP.Apply(cfg, T)
     end
     XP.vertical = cfg.detached == true and cfg.orientation == "vertical"
     for _, b in ipairs({ XP.bar, XP.banked, XP.rested, XP.repBar }) do XP.TurnBar(b, XP.vertical) end
+    -- Bar animation, after the turn: an upright bar stays still. Reputation
+    -- shown on this bar moves the same way as the experience.
+    DUI.BarFx.Track(XP.bar, "xp", nil, nil, nil, XP.fxCfg)
+    DUI.BarFx.Track(XP.repBar, "xp", nil, nil, nil, XP.fxCfg)
     XP.text:SetRotation(XP.vertical and XP.TURN or 0)
     XP.showText = cfg.showText == true
     XP.showPercent = cfg.showPercent == true
@@ -533,8 +692,7 @@ function XP.Apply(cfg, T)
     -- The old "Class color" switch, turned off before the color pick came.
     XP.colorMode = cfg.color or "accent"
     if cfg.classColor == false and (XP.colorMode == "class" or XP.colorMode == "accent") then XP.colorMode = "blue" end
-    XP.custom = (type(cfg.customLo) == "table" and type(cfg.customHi) == "table")
-        and { lo = cfg.customLo, hi = cfg.customHi } or nil
+    XP.stops = cfg.customGradient
     XP.ticks = cfg.ticks == true
     XP.showBanked = cfg.banked ~= false
     -- Fresh tables: the defaults stand in for a missing or broken saved color.
@@ -569,6 +727,7 @@ end
 
 local Rep = {}
 ns.RepBar = Rep
+Rep.fxCfg = fxOf("rep")
 
 Rep.KEY = "infopanel.rep"
 Rep.HOME = { "TOP", nil, "TOP", 0, -12 }   -- top middle: clear of the panel, bars and chat
@@ -605,6 +764,7 @@ function Rep.Build(mod)
             BreakUpLargeNumbers(d.max), math.floor(d.value / d.max * 100)))
         Tips.Flush(GameTooltip)
         GameTooltip:Show()
+        XP.AnchorTip(self, Rep.tipSide)
     end)
     f:SetScript("OnLeave", function() GameTooltip:Hide() end)
     Rep.grip = ns.Panel.BarGrip(f, function(w, h)
@@ -618,6 +778,7 @@ function Rep.Build(mod)
     DUI.On("TestModeChanged", refresh)
     DUI.On("TestPartChanged", function(key) if key == "rep" then refresh() end end)
     DUI.RegisterEvent("UPDATE_FACTION", refresh)
+    if R then R.Made("xpbar", f) end
 end
 
 function Rep.StandingName(reaction)
@@ -657,9 +818,12 @@ end
 function Rep.Paint(d)
     local bar, G = Rep.bar, DUI.Gradients
     local key = "REP_" .. tostring(d.rep)
-    if Rep.cfg.gradient and G and G.Has(key) then XP.PaintKey(bar, key, Rep.vertical)
+    if apiOwned(Rep.frame, "fill") then
+        -- A plugin paints it.
+    elseif Rep.cfg.gradient and G and G.Has(key) then XP.PaintKey(bar, key, Rep.vertical)
     elseif Rep.cfg.gradient and G then XP.PaintFrom(bar, d.color, Rep.vertical)
     else Style.SetBarColor(bar, d.color[1], d.color[2], d.color[3]) end
+    apiPainted(Rep.frame, { which = "repbar", rep = d.rep, color = { d.color[1], d.color[2], d.color[3] } })
 end
 
 -- Shows the frame when there's something to show. The fade engine owns the
@@ -698,8 +862,9 @@ function Rep.Apply(db)
     Rep.tipSide = cfg.tipSide or "auto"
     Rep.vertical = cfg.orientation == "vertical"
     XP.TurnBar(Rep.bar, Rep.vertical)
+    DUI.BarFx.Track(Rep.bar, "rep", nil, nil, nil, Rep.fxCfg)
     Rep.text:SetRotation(Rep.vertical and XP.TURN or 0)
-    ns.Panel.Look(f, ns.Panel.BackAlpha(db), db.panelBorder)
+    ns.Panel.Look(f, ns.Panel.LOOK, cfg.shell)
     local T = Pixel.Px(f, Style.BorderPx(f))
     ns.Panel.SizeBar(f, cfg.width, cfg.height, T, Rep.vertical)
     Style.LayoutShell(Style.GetShell(f))
@@ -709,4 +874,20 @@ function Rep.Apply(db)
     Style.SetTextSize(Rep.text, cfg.textSize or 9)
     DUI.Movers.Suspend(Rep.KEY, not Rep.on)
     Rep.Update()
+end
+
+if R then
+    R.Parts("xpbar", function(f)
+        if f == XP.frame then
+            return { bar = XP.bar, fill = XP.bar and XP.bar:GetStatusBarTexture(), rested = XP.rested,
+                     banked = XP.banked, text = XP.text, restedSpan = XP.restedSpan, shimmer = XP.shimmer,
+                     ticks = XP.tickList, repBar = XP.repBar, repShine = XP.repShine,
+                     shell = Style.GetShell(f) }
+        end
+        return { bar = Rep.bar, fill = Rep.bar and Rep.bar:GetStatusBarTexture(), text = Rep.text,
+                 shine = Rep.shine, shell = Style.GetShell(f) }
+    end)
+    R.Repainter("xpbar", function(f)
+        if f == XP.frame then DUI.SafeCall(XP.Update) elseif Rep.Update then DUI.SafeCall(Rep.Update) end
+    end)
 end

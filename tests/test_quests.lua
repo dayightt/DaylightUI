@@ -56,7 +56,55 @@ T.test("quests: with Kaliel's Tracker loaded ours stays off", function()
     local _, ns = load({ quests = {}, loaded = { "!KalielsTracker" } })
     T.eq(ns.Blizzard.Starve(), false)
     T.eq(ObjectiveTrackerManager.AddContainer, QW.originals.AddContainer, "the game's tracker left alone")
-    T.truthy(stub.ChatContains("Kaliel's Tracker"), "said why")
+end)
+
+-- The profile's `tracker` switch saved off, the way a player leaves it.
+local function savedOff()
+    load()
+    local saved = _G.DaylightUIDB
+    local p = saved.profileData[DaylightUI.DB.ActiveName()]
+    p.modules = p.modules or {}
+    p.modules.Quests = p.modules.Quests or {}
+    p.modules.Quests.tracker = false
+    return saved
+end
+
+T.test("quests: the tracker switched off leaves the game's tracker alone", function()
+    local saved = savedOff()
+    local _, ns = load(nil, { before = function() _G.DaylightUIDB = saved end })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.falsy(ns.Blizzard.starved, "the game's tracker starts")
+    T.eq(ObjectiveTrackerManager.AddContainer, QW.originals.AddContainer, "its setup left alone")
+    T.falsy(DaylightUI.questsOwnTracker, "the info panel places the game's tracker")
+    T.falsy(_G.DaylightUIQuestTracker and DaylightUIQuestTracker:IsShown(), "ours not built")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    T.eq(ObjectiveTrackerFrame:GetAlpha(), 1, "the game's tracker stays visible")
+end)
+
+-- Questie loads after this addon: its tracker is the one the switch picked,
+-- so the game's still steps aside before it starts.
+T.test("quests: the tracker switched off, Questie loading later still stops the game's", function()
+    local saved = savedOff()
+    local _, ns = load(nil, { before = function() _G.DaylightUIDB = saved end })
+    T.falsy(ns.Blizzard.starved)
+    stub.loadedAddOns.Questie = true
+    stub.FireEvent("ADDON_LOADED", "Questie")
+    T.eq(ns.Blizzard.starved, true, "Questie's tracker replaces the game's")
+    stub.loadedAddOns.Questie = nil
+end)
+
+T.test("quests: the tracker switch shows without Questie", function()
+    load()
+    local item
+    for _, page in ipairs(DaylightUI:GetModule("Quests").options.pages) do
+        for _, g in ipairs(page.groups or {}) do
+            for _, it in ipairs(g.items or {}) do
+                if it.key == "tracker" then item = it end
+            end
+        end
+    end
+    T.truthy(item, "the switch exists")
+    T.falsy(type(item.hidden) == "function" and item.hidden(function() end), "shown without Questie")
 end)
 
 local function snap(spec)
@@ -85,6 +133,32 @@ T.test("quests data: groups by zone, the zone you're in first", function()
     T.eq(s.groups[2].quests[1].zone, "Westfall")
     T.eq(s.logCount, 3)
     T.eq(s.logMax, 25)
+end)
+
+-- Opening the world map makes the game refilter the quest log for the map's
+-- zone (QuestMapFrame_ResetFilters folds every header not on that map) and the
+-- log's own order can shift with it. The tracker's zones must not swap places.
+T.test("quests data: zones keep their places when the log reorders itself", function()
+    local _, ns = load({ zone = "Un'Goro Crater", quests = {
+        QW.quest(1, "Roll the Bones", { zone = "Un'Goro Crater" }),
+        QW.quest(2, "Wandering Shay", { zone = "Azshara" }),
+        QW.quest(3, "Slime", { zone = "Ironforge" }),
+        QW.quest(4, "Staghelm", { zone = "Stormwind City" }),
+        QW.quest(5, "Tanaris Thing", { zone = "Tanaris" }),
+    } })
+    local function names()
+        local out = {}
+        for _, g in ipairs(ns.Data.Snapshot().groups) do out[#out + 1] = g.name end
+        return table.concat(out, ",")
+    end
+    local before = names()
+    -- The map shows Tanaris: the log now lists Tanaris and Stormwind first.
+    local q = QW.state.quests
+    QW.state.quests = { q[5], q[4], q[1], q[2], q[3] }
+    T.eq(names(), before, "same zone order after the log reshuffled")
+    -- A zone that's new to the log still goes where the log puts it.
+    table.insert(QW.state.quests, 3, QW.quest(6, "Feralas Thing", { zone = "Feralas" }))
+    T.eq(names(), "Un'Goro Crater,Azshara,Ironforge,Stormwind City,Feralas,Tanaris")
 end)
 
 T.test("quests data: a quest the log walk missed asks for its header", function()
@@ -219,11 +293,11 @@ local STEW = QW.quest(1, "Westfall Stew", { objs = {
 
 T.test("quests layout: header, zone, quest at the anatomy board's sizes", function()
     local b = lay({ quests = { STEW } })
-    T.eq(b[1].key, "section:quests"); T.eq(b[1].y, 0); T.eq(b[1].h, 26)       -- 15 + 3 + 2 + 6
+    T.eq(b[1].key, "section:quests"); T.eq(b[1].y, 0); T.eq(b[1].h, 28)       -- 2 + 15 + 3 + 2 + 6
     T.eq(b[1].count, "1/25")
-    T.eq(b[2].key, "zone:Westfall"); T.eq(b[2].y, 26); T.eq(b[2].h, 18)        -- 2 + 13 + 3
+    T.eq(b[2].key, "zone:Westfall"); T.eq(b[2].y, 28); T.eq(b[2].h, 18)        -- 2 + 13 + 3
     local q = b[3]
-    T.eq(q.key, "quest:1"); T.eq(q.y, 44)
+    T.eq(q.key, "quest:1"); T.eq(q.y, 46)
     T.eq(q.lines[1].kind, "title"); T.eq(q.lines[1].h, 15)
     T.eq(q.lines[2].key, "obj:1"); T.eq(q.lines[2].y, 16); T.eq(q.lines[2].h, 14)
     T.eq(q.lines[3].y, 31)
@@ -468,13 +542,14 @@ T.test("quests: elite, dungeon, raid and PvP quests get a tag after their title"
     T.isnil(lay({ quests = { ELITE_Q } }, { tags = false })[3].lines[1].tag, "switched off")
     -- the title wraps short of the tag's room
     local widths = {}
-    lay({ quests = { ELITE_Q } }, { tags = true, measure = function(_, size, w) widths[#widths + 1] = w; return size + 3 end })
-    T.eq(widths[3], 226 - 18 - 50, "header, zone, then the title")
+    local _, lns = lay({ quests = { ELITE_Q } }, { tags = true, measure = function(_, size, w) widths[#widths + 1] = w; return size + 3 end })
+    T.eq(widths[3], 226 - 18 - lns.Layout.TagRoom("elite"), "header, zone, then the title: what is left of the tag's measured room")
     local frames, ns, look = painted({ quests = quests }, { tags = true })
     T.eq(ns.DEFAULTS.questTags, true, "on by default")
     local tag = frames["quest:2"].lines.title.tag
     T.eq(tag:IsShown(), true)
-    T.eq(tag.text:GetText(), string.upper(ELITE or "Elite"))
+    T.eq(ns.DEFAULTS.tagLetter, false, "the whole word by default")
+    T.eq(tag.text:GetText(), string.upper(ELITE or "Elite"), "the whole word")
     T.rgb(tag.text.__textColor, look.c.elite)
     local sl = DaylightUI.Style.GetSlant(tag)
     T.eq(sl and sl.side, "both", "a slanted box, not a pill")
@@ -484,6 +559,28 @@ T.test("quests: elite, dungeon, raid and PvP quests get a tag after their title"
     T.rgb(dng.text.__textColor, look.c.dungeon)
     T.eq(frames["quest:1"].lines.title.tag:IsShown(), false)
     T.eq(frames["quest:7"].lines.title.tag:IsShown(), false, "a tag we don't show")
+end)
+
+-- Seen in game: in a narrow tracker "MAZMORRA" sat glued to the end of a title. With
+-- Short quest tags on, a tag is its first letter, except a word that short already (JcJ, PvP).
+T.test("quests: a short tag shows its first letter, and a word of three letters or less whole", function()
+    local DNG, PVP = QW.quest(3, "Red Silk Bandanas", { tagID = 81 }), QW.quest(5, "Warsong Mark", { tagID = 41 })
+    local frames, ns, look = painted({ quests = { DNG, PVP } }, { tags = true }, function(db) db.tagLetter = true end)
+    local d = frames["quest:3"].lines.title.tag
+    T.eq(d.text:GetText(), string.upper(string.sub(CALENDAR_TYPE_DUNGEON or "Dungeon", 1, 1)), "the first letter")
+    T.rgb(d.text.__textColor, look.c.dungeon, "in its own color")
+    T.eq(ns.Look.TagWord("elite"), string.upper(string.sub(ELITE or "Elite", 1, 1)), "E for Elite")
+    T.eq(ns.Look.TagWord("raid"), string.upper(string.sub(RAID or "Raid", 1, 1)), "R for Raid")
+    local word = string.upper(CALENDAR_TYPE_PVP or "PvP")
+    T.eq(frames["quest:5"].lines.title.tag.text:GetText(), word, "PvP: already short, whole")
+    -- Its room is its own width, and the title gets the rest.
+    T.truthy(ns.Look.TagWidth("dungeon") < ns.Look.TagWidth("pvp") + 8, "a letter's box is the small one")
+    local L = ns.Layout
+    T.eq(L.TitleRoom(226, "dungeon"), 226 - L.TITLE_X - L.TagRoom("dungeon"), "the title's room")
+    T.truthy(L.TitleRoom(226, "dungeon") > 226 - L.TITLE_X - 66, "more than the old whole-word reserve")
+    T.eq(ns.Look.TagWord("dungeon", true), string.upper(CALENDAR_TYPE_DUNGEON or "Dungeon"), "the journal keeps it whole")
+    DaylightUI:Set("Quests", "tagLetter", false)
+    T.eq(ns.Look.TagWord("elite"), string.upper(ELITE or "Elite"), "off: the whole word again")
 end)
 
 T.test("quests rows: a quest's title, icon and objectives", function()
@@ -777,6 +874,26 @@ T.test("quests tracker: the login reveal slides the lines in one after another; 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Seen in game: a zone heading drawn over another until a reload. The log can
+-- fill in while the reveal's lines still wait their turn, and a row's turn
+-- used to stop the glide to its new place.
+T.test("quests tracker: a quest arriving during the login reveal still glides every row to its place", function()
+    local Tr, ns, settle = tracker({ quests = { QW.quest(1, "A", { zone = "Arathi Highlands" }),
+        QW.quest(2, "B", { zone = "Arathi Highlands" }) } })
+    local A = ns.Animate
+    DaylightUI.Fire("LoginReveal")
+    table.insert(QW.state.quests, 1, QW.quest(7, "New", { zone = "Alterac Mountains" }))
+    Tr.reasons.enter[7] = true
+    Tr.Render(true)
+    stub.RunTimers()   -- the reveal's turns come after the new layout
+    settle()
+    for _, b in ipairs(Tr.shown) do
+        T.near(A.State(Tr.frames[b.key]).y, b.y, 0.01, b.key .. " rests where the layout puts it")
+        T.eq(A.State(Tr.frames[b.key]).a, 1, b.key .. " shown")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("quests tracker: a turned-in quest leaves the others' frames and text untouched", function()
     local Tr, ns, settle = tracker({ quests = { STEW, QW.quest(2, "Red Leather Bandanas"), QW.quest(3, "Patrolling Westfall") } })
     local f2, f3 = Tr.frames["quest:2"], Tr.frames["quest:3"]
@@ -820,6 +937,47 @@ T.test("quests tracker: This zone only, and the width follows the minimap", func
     T.eq(Tr.view:GetWidth(), 260, "the list follows the slider at once, no quest event needed")
     DaylightUI:Set("Quests", "matchMap", false)
     T.eq(Tr.Width(), 226)
+end)
+
+-- Ticket: with a thick minimap border, "Match the minimap's width" left the
+-- tracker narrower than the minimap's frame: it matched the map picture alone
+-- (its Size), not the box around it with its padding and border. The fake game
+-- lays nothing out, so the panel's right edge is given and the rest follows
+-- the anchors: the list hangs its top-right from the anchor, the box sits
+-- BOX_PAD outside the list.
+T.test("quests tracker: matching the minimap lines its box up with the minimap's frame, border and all", function()
+    local Tr, ns, settle = tracker({ quests = { STEW } }, { infopanel = true, before = QW.panelWorld })
+    local P, IT = stub.infopanel.Panel, stub.infopanel.Tracker
+    function P.panel:GetRight() return 1900 end
+    function P.panel:GetBottom() return 700 end
+    DaylightUI:Set("Quests", "box", true)
+    local pad = Tr.BOX_PAD[1]
+    local function check(what)
+        stub.RunTimers(); settle()
+        T.truthy(P.side ~= "right", "the map is on the panel's right here")
+        local frame = P.mapSize + 2 * P.inset
+        local _, _, _, x = IT.anchor:GetPoint(1)
+        local boxRight, boxW = x + pad, Tr.Width() + 2 * pad
+        T.near(boxRight, 1900, 0.01, what .. ": the box's right edge is the minimap frame's")
+        T.near(boxW, frame, 0.01, what .. ": as wide as the minimap's frame")
+        T.near(Tr.view:GetWidth(), Tr.Width(), 0.01, what .. ": the list took that width")
+    end
+    check("default border")
+    DaylightUI:Set("InfoPanel", "map.frameStyle.global", false)
+    DaylightUI:Set("InfoPanel", "map.frameStyle.borderPx", 8)
+    check("a thick border")
+    DaylightUI:Set("InfoPanel", "map.size", 260)
+    check("a bigger map")
+    -- No box: the list's text lines up with the map picture itself.
+    DaylightUI:Set("Quests", "box", false)
+    stub.RunTimers(); settle()
+    -- The anchor glides to its new spot.
+    local d = DaylightUI.Motion.Driver()
+    for _ = 1, 60 do stub.RunOnUpdate(d, 1 / 60) end
+    local _, _, _, x = IT.anchor:GetPoint(1)
+    T.near(x, 1900 - P.inset, 0.01, "no box: the list's right edge is the map's")
+    T.near(Tr.Width(), P.mapSize, 0.01, "and as wide as the map")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 -- The classic log files a starting area's quests under its own name (Northshire
@@ -949,8 +1107,59 @@ T.test("quests tracker: Reset puts it under the panel, not where the game's trac
     IT.Apply(DaylightUI:Get("InfoPanel", "tracker"))
     stub.RunTimers()
     local _, _, _, x, y = IT.anchor:GetPoint(1)
-    T.eq(x, 1900 - IT.EDGE, "the anchor (our tracker's home) under the panel")
+    T.near(x, IT.OwnX(1900), 0.01, "the anchor (our tracker's home) under the panel")
     T.eq(y, 700 - P.GAP)
+end)
+
+-- A player's report: with the meter under the minimap and a meter window
+-- docked under it, the quest list's box sat flush on the window, with no gap.
+-- The box reaches above the list's top (room for the header's buttons), so the
+-- list hangs that much lower: the box keeps the panel's gap under the fold tab
+-- and under each docked window.
+T.test("quests tracker: with its box on, the box keeps clear of the fold tab and a docked meter window", function()
+    load({ quests = { STEW } }, { login = false, infopanel = true, before = QW.panelWorld })
+    stub.FireEvent("PLAYER_LOGIN")
+    stub.RunTimers()
+    local DUI, ns = DaylightUI, stub.infopanel
+    local P, IT, MF, Q = ns.Panel, ns.Tracker, ns.MeterFrame, stub.quests.Tracker
+    local TOP, RIGHT = 1000, 1900
+    function P.holder:GetTop() return TOP end
+    function P.holder:GetBottom() return TOP - self:GetHeight() end
+    function P.holder:GetRight() return RIGHT end
+    function P.holder:GetLeft() return RIGHT - self:GetWidth() end
+    function P.panel:GetRight() return RIGHT end
+    function P.panel:GetBottom() return TOP - P.holder:GetHeight() end
+    local function settle()
+        for _ = 1, 4 do
+            stub.RunTimers()
+            local d = DUI.Motion.Driver(); if d then stub.RunOnUpdate(d, 1) end
+        end
+    end
+    DUI:Set("InfoPanel", "map.meterSide", "below")
+    DUI:Set("Quests", "box", true)
+    settle()
+    IT.Apply(DUI:Get("InfoPanel", "tracker"))
+    settle()
+    T.eq(select(2, DaylightUIQuestTracker:GetPoint(1)), DaylightUITrackerAnchor, "the list hangs from the anchor")
+    -- The box's top edge (scale 1): the anchor, then the box's own offset over the list.
+    local function boxTop() return select(5, IT.anchor:GetPoint(1)) + select(5, Q.box:GetPoint(1)) end
+    T.truthy(select(5, Q.box:GetPoint(1)) > 0, "the box reaches above the list's top")
+    local tabBottom = P.panel:GetBottom() - P.tabBelow
+    T.truthy(P.tabBelow > 0, "the fold tab hangs under the panel")
+    T.near(boxTop(), tabBottom - P.GAP, 0.01, "the box's top a gap under the fold tab")
+    -- A meter window docked under the panel: the box goes a gap under it.
+    local id = ns.Windows.Add("damage")
+    settle()
+    local f = MF.hosts[id].frame
+    local p = { f:GetPoint(1) }
+    T.eq(p[2], P.holder, "the window docks under the panel")
+    local winBottom = P.panel:GetBottom() + p[5] - f:GetHeight()
+    T.near(boxTop(), winBottom - P.GAP, 0.01, "the box's top a gap under the window")
+    -- Without the box the list's own top keeps that gap.
+    DUI:Set("Quests", "box", false)
+    settle()
+    T.near(select(5, IT.anchor:GetPoint(1)), winBottom - P.GAP, 0.01, "no box: the list a gap under the window")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("quests tracker: a spot carried over from under the panel follows the data texts' strip", function()
@@ -1005,6 +1214,109 @@ T.test("quests tracker: a spot moved by hand just under the panel stays after a 
     DaylightUI:Set("InfoPanel", "data.enabled", true)
     stub.RunTimers()
     T.deq(DaylightUI.DB.Positions()["quests.tracker"], spot, "the strip coming on doesn't take it either")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's report: snapping the tracker back onto the panel's bottom edge
+-- never made it follow the meter again, and any other spot overlapped it.
+-- Dropped flush on that edge (the magnet's snap), it hangs from the anchor again.
+T.test("quests tracker: dropped flush on the panel's bottom edge, it hangs under the panel again", function()
+    load({ quests = {} }, { login = false, infopanel = true, before = QW.panelWorld })
+    local P = stub.infopanel.Panel
+    function P.panel:GetRight() return 1900 end
+    function P.panel:GetBottom() return 700 end
+    stub.FireEvent("PLAYER_LOGIN")
+    stub.RunTimers()
+    local h = DaylightUIQuestTracker
+    local Movers = DaylightUI.Movers
+    h.__center = { 1900 - h:GetWidth() / 2, 700 - h:GetHeight() / 2 }
+    Movers.Save("quests.tracker", true)
+    h.__center = nil
+    T.truthy(DaylightUI.DB.Positions()["quests.tracker"], "saved where it was dropped")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    T.isnil(DaylightUI.DB.Positions()["quests.tracker"], "flush on the panel: the panel's spot again")
+    local point, rel = h:GetPoint(1)
+    T.eq(point, "TOPRIGHT"); T.eq(rel, DaylightUITrackerAnchor, "hangs from the anchor, so it follows the meter")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's report: with the meter under the minimap and two meter windows
+-- docked under it, the list stayed right under the folded panel, over the
+-- windows, and didn't move when the meter slid out at a pull. Its spot was the
+-- game's tracker's old one under the panel, carried over at every login and
+-- kept because the docked windows had moved the list's spot further down.
+T.test("quests tracker: an old spot under the panel lets go with two windows docked, so the list hangs under both and slides with the meter", function()
+    local Tr = tracker({ quests = { STEW } }, { infopanel = true, before = QW.panelWorld })
+    local DUI = DaylightUI
+    local IP = stub.infopanel
+    local P, IT, MF = IP.Panel, IP.Tracker, IP.MeterFrame
+    -- The fake game has no layout: the panel pinned by its top-right corner.
+    local TOP, RIGHT = 1000, 1900
+    function P.holder:GetTop() return TOP end
+    function P.holder:GetBottom() return TOP - self:GetHeight() end
+    function P.holder:GetRight() return RIGHT end
+    function P.holder:GetLeft() return RIGHT - self:GetWidth() end
+    function P.panel:GetRight() return RIGHT end
+    function P.panel:GetBottom() return TOP - P.holder:GetHeight() end
+    function P.panel:GetTop() return P.panel:GetBottom() + self:GetHeight() end
+    local function y() return select(5, IT.anchor:GetPoint(1)) end
+    local function glide() local d = DUI.Motion.Driver(); if d then stub.RunOnUpdate(d, 1) end end
+    DUI:Set("InfoPanel", "map.meterSide", "below")
+    -- The panel's meter (off in a new setup) only in a fight: folded now, out at the pull.
+    DUI:Set("InfoPanel", "meter.enabled", true)
+    DUI:Set("InfoPanel", "meter.inCombat", true)
+    stub.RunTimers()
+    stub.RunOnUpdate(P.slide.driver, 1)
+    local one, two = IP.Windows.Add("damage"), IP.Windows.Add("healing")
+    stub.RunTimers()
+    stub.RunOnUpdate(P.slide.driver, 1)
+    glide()
+    local f1, f2 = MF.hosts[one].frame, MF.hosts[two].frame
+    T.eq(select(2, f1:GetPoint(1)), P.holder, "the first window docks under the panel")
+    T.eq(select(2, f2:GetPoint(1)), f1, "the second under the first")
+    T.truthy(P.slide.p < 0.01, "the meter is folded")
+    -- The game's tracker's spot from before: its top-right at the folded
+    -- panel's bottom corner, carried over to this tracker at login.
+    local W, H = UIParent:GetWidth(), UIParent:GetHeight()
+    local pos = DUI.DB.Positions()
+    pos["infopanel.tracker"] = { RIGHT - IT.HANDLE[1] / 2 - W / 2, P.panel:GetBottom() - P.GAP - IT.HANDLE[2] / 2 - H / 2, follows = true }
+    pos["quests.tracker"] = nil
+    Tr.Migrate()
+    T.truthy(pos["quests.tracker"], "carried over")
+    DUI.Movers.Apply("quests.tracker")
+    stub.RunTimers()
+    IT.Apply(DUI:Get("InfoPanel", "tracker"))
+    stub.RunTimers()
+    glide()
+    T.isnil(pos["quests.tracker"], "Daylight UI's spot under the panel: let go")
+    local h = DaylightUIQuestTracker
+    local point, rel = h:GetPoint(1)
+    T.eq(point, "TOPRIGHT"); T.eq(rel, DaylightUITrackerAnchor, "hangs from the anchor again")
+    local function under() return P.panel:GetBottom() - P.GAP - P.tabBelow - f1:GetHeight() - MF.GAP - f2:GetHeight() - MF.GAP end
+    T.near(y(), under(), 0.01, "under both windows")
+    -- The next login doesn't carry the old spot over again.
+    Tr.Migrate()
+    T.isnil(pos["quests.tracker"], "carried over once")
+    -- The pull: the meter slides out, both windows ride its edge, the list under them.
+    local folded = y()
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.EnterCombat()
+    stub.RunOnUpdate(P.slide.driver, P.SLIDE / 2)
+    T.truthy(y() < folded, "on its way down mid-slide")
+    T.near(y(), under(), 0.01, "mid-slide, under both windows")
+    stub.RunOnUpdate(P.slide.driver, P.SLIDE * 2)
+    glide()
+    T.truthy(P.slide.p > 0.99, "the meter is out")
+    T.near(y(), under(), 0.01, "under the meter and both windows")
+    T.eq(select(2, h:GetPoint(1)), DaylightUITrackerAnchor, "still on the anchor")
+    -- The fight ends: the meter folds and the list comes back up with it.
+    stub.LeaveCombat()
+    stub.RunTimers()
+    stub.RunOnUpdate(P.slide.driver, P.SLIDE * 2)
+    glide()
+    T.truthy(P.slide.p < 0.01, "folded again")
+    T.near(y(), folded, 0.01, "back under the windows at rest")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1082,14 +1394,43 @@ T.test("quests tracker: a quest event that changes nothing shown paints nothing;
     ns.Rows.Paint, ns.Data.Snapshot = orig, snap
 end)
 
-T.test("quests effects: a count going up bumps that number only", function()
+T.test("quests effects: a count going up rolls and bumps that number only", function()
     local Tr, ns, settle = tracker({ quests = { STEW, QW.quest(2, "B", { objs = { { text = "1/5 Y", have = 1, need = 5 } } }) } })
     local seen = spyMotion()
     QW.state.quests[1].objs[2] = { text = "4/6 Goretusk Snout", have = 4, need = 6 }
     stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
     local count2 = Tr.frames["quest:1"].lines["obj:2"].count
-    T.eq(count(seen, "Bump", count2), 1)
+    local roll = count2.__duiRoll
+    T.truthy(roll and roll.holder:IsShown(), "the count rolls")
+    T.eq(count(seen, "Bump", roll.holder), 1, "the rolled number bumps")
     T.eq(#seen, 1, "nothing else moved")
+end)
+
+T.test("quests effects: objective count rolls in a fight and nothing moves", function()
+    local Tr, ns, settle = tracker({ quests = { STEW } })
+    settle()
+    local f = Tr.frames["quest:1"]
+    local points = {}
+    for key, l in pairs(f.lines) do if l.label then points[key] = { l.label:GetPoint(1) } end end
+    local fpoint = { f:GetPoint(1) }
+    stub.EnterCombat()
+    QW.state.quests[1].objs[2] = { text = "4/6 Goretusk Snout", have = 4, need = 6 }
+    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
+    local c = f.lines["obj:2"].count
+    T.eq(c:GetText(), "4/6", "the count is written at once")
+    T.truthy(c.__duiRoll and c.__duiRoll.holder:IsShown(), "and rolls, in a fight too")
+    local function same(a, b, why)
+        for i = 1, 5 do T.truthy(a[i] == b[i], why .. " (" .. i .. "): " .. tostring(a[i]) .. " vs " .. tostring(b[i])) end
+    end
+    same({ f:GetPoint(1) }, fpoint, "the quest's block stays where it was")
+    for key, l in pairs(f.lines) do
+        if l.label then same({ l.label:GetPoint(1) }, points[key], "line " .. key .. " stays put") end
+    end
+    for _ = 1, 30 do stub.RunOnUpdate(DaylightUI.Motion.Driver(), 1 / 30) end
+    T.eq(c:GetAlpha(), 1, "the count's own text is back after the roll")
+    T.falsy(c.__duiRoll.holder:IsShown())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.LeaveCombat()
 end)
 
 T.test("quests effects: an objective done gets the sheen and the tick", function()
@@ -1316,6 +1657,73 @@ T.test("quests order: switched off, the game's order stays", function()
     T.deq(order(Tr), { 2, 1, 3 }, "on again: what moved meanwhile goes first")
 end)
 
+-- Level across zones, and the zone you're in first: both off by default.
+local LEVELS = { quests = {
+    QW.quest(1, "A", { level = 12, objs = kills(1) }),
+    QW.quest(2, "B", { level = 9, objs = kills(1) }),
+    QW.quest(3, "C", { zone = "Elwynn Forest", level = 5, objs = kills(1) }),
+    QW.quest(4, "D", { zone = "Elwynn Forest", level = 9, objs = kills(1) }),
+    QW.quest(5, "E", { level = 9, objs = kills(1) }) } }
+
+T.test("quests order: the level and zone-first picks leave the defaults alone", function()
+    local Tr = tracker(LEVELS)
+    T.eq(DaylightUI:Get("Quests", "sort"), "recent")
+    T.eq(DaylightUI:Get("Quests", "hereFirst"), false)
+    T.deq(order(Tr), { 1, 2, 5, 3, 4 }, "the game's order, the zone you're in first")
+end)
+
+T.test("quests order: level across zones orders the zones by their lowest quest, ties keep their place", function()
+    local Tr = tracker(LEVELS)
+    DaylightUI:Set("Quests", "sort", "levelAll")
+    stub.RunTimers()
+    T.deq(order(Tr), { 3, 4, 2, 5, 1 }, "Elwynn (5) over Westfall (9), each by level")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests order: level across zones with zone names off is one list by level", function()
+    local Tr = tracker(LEVELS)
+    DaylightUI:Set("Quests", "zoneNames", false)
+    DaylightUI:Set("Quests", "sort", "levelAll")
+    stub.RunTimers()
+    T.deq(order(Tr), { 3, 2, 5, 4, 1 }, "levels 5, 9, 9, 9, 12; the 9s keep the list's order")
+    stub.EnterCombat()
+    QW.state.quests[1].level = 1
+    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
+    T.deq(order(Tr), { 3, 2, 5, 4, 1 }, "nothing re-sorts in a fight")
+    stub.LeaveCombat(); stub.RunTimers()
+    T.deq(order(Tr), { 1, 3, 2, 5, 4 })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests order: the zone you're in stays on top over newer progress, and follows you", function()
+    local Tr = tracker(THREE)
+    DaylightUI:Set("Quests", "hereFirst", true)
+    stub.RunTimers()
+    QW.state.quests[3].objs = kills(2)
+    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
+    T.deq(order(Tr), { 1, 2, 3 }, "Elwynn's progress doesn't rise over Westfall while you're in Westfall")
+    QW.state.quests[2].objs = kills(2)
+    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
+    T.deq(order(Tr), { 2, 1, 3 }, "inside the zone, newest progress still goes first")
+    QW.state.zone = "Elwynn Forest"
+    stub.FireEvent("ZONE_CHANGED_NEW_AREA"); stub.RunTimers()
+    T.deq(order(Tr), { 3, 2, 1 }, "walking into Elwynn brings it up over Westfall's newer progress")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests order: zone first and level across zones together", function()
+    local Tr = tracker(LEVELS)
+    DaylightUI:Set("Quests", "zoneNames", false)
+    DaylightUI:Set("Quests", "sort", "levelAll")
+    DaylightUI:Set("Quests", "hereFirst", true)
+    stub.RunTimers()
+    T.deq(order(Tr), { 2, 5, 1, 3, 4 }, "Westfall's by level, then Elwynn's")
+    DaylightUI:Set("Quests", "zoneNames", true)
+    stub.RunTimers()
+    T.deq(order(Tr), { 2, 5, 1, 3, 4 }, "with zone names: Westfall's group first")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("quests saved data: the old map marks' and quest givers' lists are cleared at login", function()
     tracker({ quests = { STEW } })
     local saved = DaylightUIDB
@@ -1371,6 +1779,36 @@ T.test("quests order: in combat a move that would shift an item quest waits for 
 end)
 
 local ITEM = { link = "|cffffffff|Hitem:5862::::::::|h[Seaforium]|h|r", icon = 1234, charges = 2 }
+
+T.test("quests fight fold: in a fight only the priority quest and item quests stay, all back after", function()
+    local Tr, ns = tracker({ quests = { QW.quest(1, "A", { objs = kills(1) }), QW.quest(2, "B", { objs = kills(1), item = ITEM }),
+                                        QW.quest(3, "C", { objs = kills(1) }), QW.quest(4, "D", { objs = kills(1) }) } })
+    DaylightUI:Set("Quests", "sort", "zone")
+    DaylightUI:Set("Quests", "fightFocus", true)
+    QW.state.focus = 3
+    stub.FireEvent("SUPER_TRACKING_CHANGED"); stub.RunTimers()
+    T.deq(order(Tr), { 1, 2, 3, 4 })
+    stub.secure = true
+    stub.EnterCombat()
+    T.deq(order(Tr), { 2, 3 }, "folds as the fight starts, the item quest moving up with its button")
+    T.eq(Tr.held, false)
+    QW.state.quests[1].objs = kills(2)
+    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
+    T.deq(order(Tr), { 2, 3 }, "stays folded through the fight")
+    QW.state.focus = 4
+    stub.FireEvent("SUPER_TRACKING_CHANGED"); stub.RunTimers()
+    T.deq(order(Tr), { 2, 4 }, "a new priority quest mid-fight shows instead")
+    stub.LeaveCombat(); stub.RunTimers()
+    T.deq(order(Tr), { 1, 2, 3, 4 }, "unfolds after the fight")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests fight fold: off by default, the list stays whole in a fight", function()
+    local Tr = tracker({ quests = { QW.quest(1, "A"), QW.quest(2, "B") } })
+    QW.state.focus = 2
+    stub.EnterCombat(); stub.RunTimers()
+    T.deq(order(Tr), { 1, 2 })
+end)
 
 T.test("quests items: one secure button per quest with an item", function()
     local Tr, ns = tracker({ quests = { QW.quest(1, "A", { item = ITEM }), QW.quest(2, "B") } })
@@ -1586,10 +2024,12 @@ local function click(Tr, key, button)
     f:GetScript("OnClick")(f, button or "LeftButton")
 end
 
-T.test("quests clicks: a click opens the map to the quest and pings it", function()
+-- Not pinged: a ping asked from addon code leaves the game's ping pin tainted, and
+-- later map refreshes in a fight were blocked (SetPassThroughButtons).
+T.test("quests clicks: a click opens the map to the quest, never pinging its pin", function()
     local Tr = tracker({ quests = { STEW } })
     click(Tr, "quest:1")
-    T.deq(QW.Calls("map"), { 52 }); T.deq(QW.Calls("ping"), { 1 })
+    T.deq(QW.Calls("map"), { 52 }); T.deq(QW.Calls("ping"), {})
 end)
 
 T.test("quests clicks: not in combat; the game's error line says so", function()
@@ -1785,6 +2225,45 @@ T.test("quests clicks: Link in chat puts the link in the open chat box, else say
     _G.ChatFrameUtil, _G.GetQuestLink, _G.ChatFrame_OpenChat = nil, nil, nil
 end)
 
+-- A controller player's report: chat opened, then over to the quest log to link a
+-- quest, and Enter (or Escape) got "the game blocked
+-- SetPreferredGamepadInteractTarget() (DaylightUI_Quests)". Moving to the log
+-- had cleared the box's focus; the game's InsertLink gave it back from inside
+-- Daylight UI's click, so the chat's controller focus was taken under its taint.
+T.test("quests clicks: a link into a chat box the controller left never takes the box's focus", function()
+    local Tr, ns = tracker({ quests = { STEW } })
+    local q = Tr.shown[3].quest
+    _G.GetQuestLink = function(id) return "|Hquest:" .. id .. "|h[Q" .. id .. "]|h" end
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    local chat = stub.GameChat()
+    chat.Open()
+    chat.box:SetText("Just completed ")
+    chat.Away()
+    ns.Clicks.Do("link", q)
+    T.eq(chat.box:GetText(), "Just completed |Hquest:1|h[Q1]|h", "the link went in after the text")
+    chat.Open()      -- the player back in the box (the D-pad, a click or Enter)
+    chat.Enter()
+    T.deq(chat.blocked, {}, "nothing refused after sending")
+    -- Shift-click on a row, then Escape.
+    chat.Open(); chat.Away()
+    _G.IsModifiedClick = function(k) return k == "CHATLINK" end
+    click(Tr, "quest:1")
+    _G.IsModifiedClick = function() return false end
+    T.eq(chat.box:GetText(), "|Hquest:1|h[Q1]|h")
+    chat.Open()
+    chat.Enter()
+    T.deq(chat.blocked, {}, "nothing refused after a Shift-click either")
+    -- Still in the box (a mouse player): linked the same way.
+    chat.Open()
+    ns.Clicks.Do("link", q)
+    T.eq(chat.box:GetText(), "|Hquest:1|h[Q1]|h")
+    T.truthy(chat.box:HasFocus(), "the box keeps the keyboard")
+    chat.Enter()
+    T.deq(chat.blocked, {})
+    chat.done()
+    _G.InputUtil, _G.GetQuestLink = nil, nil
+end)
+
 T.test("quests clicks: Quest details opens our own card, never the game's popup", function()
     local Tr, ns = tracker({ quests = { QW.quest(1, "Westfall Stew", { text = "Salma needs stew.", xp = 450, choices = 2,
         objs = { { text = "Okra: 2/3", have = 2, need = 3 } },
@@ -1888,7 +2367,10 @@ T.test("quests clicks: the tooltip lists objectives and the hint", function()
     f:GetScript("OnEnter")(f)
     local text = table.concat(GameTooltip.lines, "\n")
     T.truthy(text:find("Westfall Stew", 1, true))
-    T.truthy(text:find("Goretusk Snout | 3/6", 1, true))
+    local plain = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    T.truthy(GameTooltip.lines[2]:find("|cff", 1, true), "the level in its difficulty color")
+    T.falsy(GameTooltip.lines[2]:find("·", 1, true), "the zone is not on the level's line")
+    T.truthy(plain:find("3/6 Goretusk Snout", 1, true), "the count follows the text on one line, so a long objective wraps instead of being cut")
     for _, h in ipairs(ns.Clicks.HINTS) do
         local found
         for _, l in ipairs(GameTooltip.lines) do if l:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") == h then found = true end end
@@ -1931,6 +2413,57 @@ T.test("quests clicks: a hovered quest wears the list row wash, eased in and out
     T.falsy(a.hi:IsShown(), "gone with the mouse")
 end)
 
+T.test("quests clicks: the hover wash is flush at the sides and ends above the next title, with the same air under any last line", function()
+    -- Text measured as the client does (7 px a letter, wrapped to the width it is given), so a
+    -- wrapped description really is taller than a counted objective.
+    stub.measure = function(fs, unbounded)
+        local text = (fs.__text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        local w, set = #text * 7, fs:GetWidth() or 0
+        if unbounded then return w, 14 end
+        local lines = set > 0 and math.max(1, math.ceil(w / set)) or 1
+        return (set > 0 and math.min(w, set) or w), lines * 14
+    end
+    local WRAPPED = QW.quest(2, "Bandanas", { objs = { { text = string.rep("Bring the bandanas to the foreman ", 6) } } })
+    local THIRD = QW.quest(3, "Third", { objs = { { text = "1/1 Thing", have = 1, need = 1 } } })
+    local Tr = tracker({ quests = { STEW, WRAPPED, THIRD } })
+    -- Where a row's parts are, counted down from the top of the list.
+    local function topOf(f) local _, _, _, _, y = f:GetPoint(1); return -y end
+    local function washTop(f) local _, _, _, _, y = f.hi:GetPoint(1); return topOf(f) - y end
+    local function washBottom(f)
+        local _, _, p, _, y = f.hi:GetPoint(2)
+        return topOf(f) + (p == "TOPRIGHT" and -y or f:GetHeight() - y)
+    end
+    local function textEnd(f)
+        local label = f.lines[f.block.lines[#f.block.lines].key].label
+        local _, _, _, _, y = label:GetPoint(1)
+        return topOf(f) - y + label:GetStringHeight()
+    end
+    local function check(note)
+        local rows = { Tr.frames["quest:1"], Tr.frames["quest:2"], Tr.frames["quest:3"] }
+        for i, f in ipairs(rows) do
+            local _, rel1, _, x1 = f.hi:GetPoint(1)
+            local _, rel2, _, x2 = f.hi:GetPoint(2)
+            T.eq(rel1, f, note); T.eq(rel2, f, note)
+            T.eq(x1, 0, note .. ": flush at the left"); T.eq(x2, 0, note .. ": and at the right")
+            T.eq(f.hi:GetParent(), f, note .. ": on its own row, so it fades and clips with it")
+            T.truthy(washBottom(f) > textEnd(f), note .. ": the wash reaches past the last line")
+            if rows[i + 1] then
+                T.truthy(washBottom(f) < topOf(rows[i + 1]), note .. ": and ends above the next quest's title")
+            end
+        end
+        local air1 = washBottom(rows[1]) - textEnd(rows[1])
+        T.eq(washBottom(rows[2]) - textEnd(rows[2]), air1, note .. ": a wrapped description gets the same air as a counted objective")
+        T.eq(washBottom(rows[3]) - textEnd(rows[3]), air1, note .. ": and so does the last quest")
+        return washTop(rows[2]), topOf(rows[2])
+    end
+    local topNormal, rowNormal = check("normal")
+    DaylightUI:Set("Quests", "compact", true); stub.RunTimers()
+    local topCompact, rowCompact = check("compact")
+    T.truthy(rowCompact - topCompact < rowNormal - topNormal, "a compact list leaves less room above the title")
+    stub.measure = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("quests clicks: rowTips off, a quest under the mouse shows no tooltip but still lights", function()
     local Tr = tracker({ quests = { STEW } })
     local f = Tr.frames["quest:1"]
@@ -1944,6 +2477,88 @@ T.test("quests clicks: rowTips off, a quest under the mouse shows no tooltip but
     f:GetScript("OnEnter")(f)
     T.eq(GameTooltip:IsShown(), true, "on again: the tooltip")
     f:GetScript("OnLeave")(f)
+end)
+
+T.test("quests clicks: rowTipKind details puts the quest's story and every reward in the hover tooltip", function()
+    local q = QW.quest(1, "Westfall Stew", { text = "Salma needs meat for her stew.", xp = 450, objs = {
+        { text = "4/5 Stringy Vulture Meat", have = 4, need = 5 },
+    } })
+    local Tr = tracker({ quests = { q } })
+    local f = Tr.frames["quest:1"]
+    local function shown()
+        f:GetScript("OnEnter")(f)
+        local all = table.concat(GameTooltip.lines, "\n")
+        f:GetScript("OnLeave")(f)
+        return all
+    end
+    local short = shown()
+    T.eq(DaylightUI:Get("Quests", "rowTipKind"), "short", "the short tooltip by default")
+    T.falsy(short:find("Salma", 1, true), "short: no story")
+    T.truthy(short:find("Stringy Vulture Meat", 1, true), "short: the objectives")
+    DaylightUI:Set("Quests", "rowTipKind", "details")
+    local full = shown()
+    T.truthy(full:find("Salma needs meat", 1, true), "details: the story")
+    T.truthy(full:find("Stringy Vulture Meat", 1, true), "details: the objectives too")
+    T.truthy(full:find("450 XP", 1, true), "details: the experience reward")
+    T.truthy(full:find("Right-click", 1, true), "details: the click hints stay")
+    DaylightUI:Set("Quests", "rowTipKind", "short")
+    local O = DaylightUI.Options
+    T.eq(O.CountMatches(O.GetPage("Quests.tracker"), "quest tooltip detail"), 1, "options search finds the setting")
+end)
+
+T.test("quests clicks: the tooltip spaces its heading from the objectives and puts the reward under its heading", function()
+    local Tr = tracker({ quests = { STEW } })
+    local f = Tr.frames["quest:1"]
+    f:GetScript("OnEnter")(f)
+    local lines = GameTooltip.lines
+    local function at(pat) for i, l in ipairs(lines) do if l:find(pat, 1, true) then return i end end end
+    T.eq(lines[at("Stringy") - 1], " ", "a gap between the heading and the first objective")
+    local head = at("Rewards")
+    T.truthy(head and not lines[head]:find(" | ", 1, true), "the heading alone on its line")
+    T.truthy(lines[head + 1], "the reward under it")
+end)
+
+-- The Rich card wraps a row's long left side itself, so there an objective keeps its
+-- two sides and the count its progress color; written count first, the card read the
+-- tracker's tooltip as a game quest (accent counts, bars, the level line as a heading).
+T.test("quests clicks: with the Rich look an objective keeps its count on the right, in its progress color", function()
+    local Tr, ns = tracker({ quests = { STEW } })
+    local API = DaylightUI.API
+    local was = API.TooltipStyle
+    API.TooltipStyle = function() return "rich" end
+    local f = Tr.frames["quest:1"]
+    f:GetScript("OnEnter")(f)
+    API.TooltipStyle = was
+    local plain = table.concat(GameTooltip.lines, "\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    T.truthy(plain:find("Goretusk Snout | 3/6", 1, true), "name on the left, count on the right: " .. plain)
+    T.falsy(plain:find("3/6 Goretusk Snout", 1, true), "not written count first")
+end)
+
+T.test("quests clicks: a long achievement criterion is one wrapped line, count first", function()
+    local Tips = DaylightUI.Tips
+    local Tr, ns = tracker({ quests = { STEW } })
+    ns.Clicks.AchievementTip({ title = "Explorer", objs = { { kind = "count", text = "Honor mark of the Arathi Basin", have = 1, need = 3 } } })
+    local plain = table.concat(GameTooltip.lines, "\n"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    T.truthy(plain:find("1/3 Honor mark of the Arathi Basin", 1, true), plain)
+end)
+
+T.test("quests clicks: a dungeon or PvP quest's tooltip carries its tag after the level, in the tag's color", function()
+    local dungeon = QW.quest(3, "Deep Work", { tagID = 81, level = 28, zone = "Gnomeregan", objs = { { text = "Gnome part", have = 0, need = 2, kind = "count" } } })
+    local pvp = QW.quest(4, "Hold the Line", { tagID = 41 })
+    local plain = QW.quest(5, "Plain Job")
+    local Tr = tracker({ quests = { dungeon, pvp, plain } })
+    local function level(key)
+        local f = Tr.frames[key]
+        f:GetScript("OnEnter")(f)
+        for _, l in ipairs(GameTooltip.lines) do if l:find("Level", 1, true) then return l end end
+    end
+    local d = level("quest:3")
+    T.truthy(d:find(" · ", 1, true) and d:find("|cff%x%x%x%x%x%x[^|]+|r$"), "the tag's word in its color, after the level: " .. tostring(d))
+    T.truthy(level("quest:4"):find(" · ", 1, true), "PvP too")
+    T.falsy(level("quest:5"):find(" · ", 1, true), "no tag, nothing after the level")
+    DaylightUI:Set("Quests", "questTags", false)
+    T.falsy(level("quest:3"):find(" · ", 1, true), "the Quest tags switch turns it off here too")
+    DaylightUI:Set("Quests", "questTags", true)
 end)
 
 T.test("quests clicks: the tooltip's words are calm, a hint's click wears the accent; progress reads amber, done reads green", function()
@@ -1960,17 +2575,26 @@ T.test("quests clicks: the tooltip's words are calm, a hint's click wears the ac
     end
     local Tips = DaylightUI.Tips
     local by = hover("quest:1")
-    local snout = by["Goretusk Snout"]
+    -- An objective is one wrapped line, its count in the progress color.
+    local function objective(key, name)
+        for t, c in pairs(by) do
+            local r, g, b = t:match("^|cff(%x%x)(%x%x)(%x%x)%d+/%d+|r " .. name)
+            if r then return c, { tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255 } end
+        end
+    end
+    local snout, count = objective(by, "Goretusk Snout")
+    T.truthy(snout, "the objective's line")
     T.rgb(snout.lc, Tips.TEXT, "the objective's words calm, so rows read apart")
-    T.truthy(snout.rc[1] > snout.rc[3] and snout.rc[2] > snout.rc[3], "3/6 reads amber")
-    T.truthy(snout.rc[1] > Tips.GOOD[1], "not green yet")
+    T.truthy(count[1] > count[3] and count[2] > count[3], "3/6 reads amber")
+    T.truthy(count[1] > Tips.GOOD[1] - 0.01, "not green yet")
     local key, what = ns.Clicks.HINTS[2]:match("^(.-:)(%s.*)$")
     local hint
     for t, c in pairs(by) do if t:find(key, 1, true) and t:find(what, 1, true) then hint = { t, c } end end
     T.truthy(hint and hint[1]:find("|c", 1, true), "a hint's click is colored apart")
     T.rgb(hint[2].lc, Tips.TEXT, "what it does: a calm label")
     by = hover("quest:2")
-    T.rgb(by["Thing"].rc, Tips.GOOD, "6/6 reads green")
+    local _, green = objective(by, "Thing")
+    T.truthy(math.abs(green[1] - Tips.GOOD[1]) < 0.01 and math.abs(green[2] - Tips.GOOD[2]) < 0.01, "6/6 reads green")
 end)
 
 T.test("quests clicks: an achievement opens its window; shift-click stops tracking it", function()
@@ -2031,6 +2655,29 @@ T.test("quests scroll: untracking at the bottom of the list: the rows under it s
     end
     T.eq(ns.Scroll.offset, Tr.contentHeight - 200, "at the new bottom")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A quest whose title has slid under the pinned header still shows its lines below
+-- it (cut at the header's edge), or a whole quest's height reads as an empty gap.
+T.test("quests scroll: a quest half under the pinned header keeps the half below it", function()
+    local Tr, ns = tracker({ quests = many(20) })
+    DaylightUI:Set("Quests", "maxHeight", 200)
+    stub.RunTimers()
+    local q = Tr.frames["quest:5"]
+    local y, h = ns.Animate.State(q).y, q:GetHeight()
+    T.truthy(h > 10, "a quest of some height: " .. tostring(h))
+    local inset = Tr.frames["section:quests"]:GetHeight()
+    ns.Scroll.To(y - inset + 4)   -- its top 4 px under the header
+    ns.Tracker.RefreshEdges()
+    T.eq(q:GetAlpha(), 1, "most of it is still in view")
+    local clip = q:GetParent()
+    T.truthy(clip ~= Tr.content and clip.__clips, "the rows sit in a clip, so nothing shows through the header")
+    T.truthy(Tr.frames["section:quests"]:GetParent() == Tr.content, "the header stays outside it")
+    local _, _, _, _, top = clip:GetPoint(1)
+    T.near(-top, ns.Scroll.offset + inset, 1e-6, "the clip starts at the header's bottom")
+    ns.Scroll.To(y + h - inset)   -- now wholly under the header
+    ns.Tracker.RefreshEdges()
+    T.eq(q:GetAlpha(), 0, "gone once nothing of it is left")
 end)
 
 T.test("quests scroll: past the height limit the view stops and the wheel scrolls", function()
@@ -2148,6 +2795,82 @@ T.test("quests controls: they show while the mouse is over the list", function()
     function Tr.view:IsMouseOver() return true end
     Tr.Hovered()
     T.eq(Tr.controls:IsShown(), true)
+end)
+
+T.test("quests controls: a title too long to sit beside the buttons fades while they show", function()
+    local Tr, ns, settle = tracker({ quests = { STEW } })
+    local h = Tr.frames["section:quests"]
+    function Tr.view:IsMouseOver() return true end
+    function h.label:GetStringWidth() return Tr.Width() - 20 end   -- a long word in a small tracker
+    T.falsy(Tr.TitleFits(h), "it would run under the buttons")
+    Tr.Hovered(); stub.RunOnUpdate(DaylightUI.Motion.Driver(), 1)
+    T.eq(h.label:GetAlpha(), 0, "the title makes way, as the count does")
+    function Tr.view:IsMouseOver() return false end
+    function Tr.controls:IsMouseOver() return false end
+    stub.Advance(Tr.CONTROL_LINGER + 1)
+    Tr.Hovered()
+    for _ = 1, 4 do stub.RunOnUpdate(DaylightUI.Motion.Driver(), 1); Tr.Hovered(); stub.RunOnUpdate(DaylightUI.Motion.Driver(), 1) end
+    T.eq(h.label:GetAlpha(), 1, "and comes back when they go")
+end)
+
+T.test("quests controls: a title that fits stays", function()
+    local Tr, ns, settle = tracker({ quests = { STEW } })
+    local h = Tr.frames["section:quests"]
+    function Tr.view:IsMouseOver() return true end
+    T.truthy(Tr.TitleFits(h))
+    Tr.Hovered(); settle()
+    T.eq(h.label:GetAlpha(), 1)
+end)
+
+T.test("quests tracker: a reused header shows its title, whatever its last use left", function()
+    local Tr, ns = tracker({ quests = { STEW } })
+    local h = Tr.frames["section:quests"]
+    h.labelGoal = 0
+    h.label:SetAlpha(0)
+    ns.Rows.Free(h)
+    local again = ns.Rows.Get("header", UIParent)
+    T.isnil(again.labelGoal)
+    T.eq(again.label:GetAlpha(), 1)
+end)
+
+T.test("quests filter row: off by default, the buttons stay and the header is as tall as ever", function()
+    local Tr, ns = tracker({ quests = { STEW } })
+    local h = Tr.frames["section:quests"]
+    T.isnil(h.block.filter)
+    T.isnil(h.filterWords)
+    function Tr.view:IsMouseOver() return true end
+    Tr.Hovered()
+    T.eq(Tr.controls:IsShown(), true)
+end)
+
+T.test("quests filter row: with the option on, words under the line and no buttons", function()
+    local Tr, ns, settle = tracker({ quests = { STEW } })
+    local before = Tr.frames["section:quests"].block.h
+    DaylightUI:Set("Quests", "filterRow", true); settle()
+    local h = Tr.frames["section:quests"]
+    T.eq(h.block.filter, "all")
+    T.eq(h.block.h, before + ns.Layout.FilterH({ sizes = DaylightUI:Get("Quests", "sizes") }), "one row taller, from the text size")
+    local all, zone = h.filterWords[1], h.filterWords[2]
+    T.truthy(all.tab:IsShown() and not all.link:IsShown(), "the one showing is lit (a tab)")
+    T.truthy(zone.link:IsShown() and not zone.tab:IsShown(), "the other is a link")
+    function Tr.view:IsMouseOver() return true end
+    Tr.Hovered()
+    T.eq(Tr.controls:IsShown(), false, "the hover buttons stay away")
+    zone.link:GetScript("OnClick")(zone.link); settle()
+    T.eq(DaylightUI:Get("Quests", "filter"), "zone")
+    h = Tr.frames["section:quests"]
+    T.eq(h.block.filter, "zone")
+    T.truthy(h.filterWords[2].tab:IsShown(), "This zone is the lit one now")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests filter row: the row follows the tracker's text size", function()
+    local Tr, ns, settle = tracker({ quests = { STEW } })
+    DaylightUI:Set("Quests", "filterRow", true); settle()
+    local small = Tr.frames["section:quests"].block.h
+    local sizes = DaylightUI:Get("Quests", "sizes")
+    DaylightUI:Set("Quests", "sizes", { header = sizes.header, title = sizes.title, objective = sizes.objective, zone = sizes.zone + 4 }); settle()
+    T.eq(Tr.frames["section:quests"].block.h, small + 4)
 end)
 
 T.test("quests controls: stay on the pinned header while the list scrolls", function()
@@ -2583,7 +3306,7 @@ T.test("choice: Questie's tracker, the journal's tooltip still works", function(
     _G.Questie = nil
 end)
 
-T.test("choice: without Questie no switch", function()
+T.test("choice: without Questie no question, and the switch waits for a reload", function()
     local _, ns = load({ quests = {} })
     stub.RunTimers()
     T.falsy(choiceShown(), "nothing asked")
@@ -2595,10 +3318,14 @@ T.test("choice: without Questie no switch", function()
         end
     end
     T.truthy(item, "the switch is in the options")
-    T.truthy(item.hidden and item.hidden(), "hidden without Questie")
-    -- Even set off (a profile from a PC with Questie), ours still draws.
+    -- Set off, ours keeps drawing until the reload hands over to the game's.
+    local asked
+    local was = DaylightUI.EditMode.AskReload
+    DaylightUI.EditMode.AskReload = function(text) asked = text end
     DaylightUI:Set("Quests", "tracker", false)
-    T.eq(ns.Tracker.Wanted(), true, "no Questie: ours is the only tracker")
+    DaylightUI.EditMode.AskReload = was
+    T.eq(ns.Tracker.Wanted(), true, "the game's tracker can't start before a reload")
+    T.truthy(asked, "asks for the reload")
 end)
 
 -- ---------------------------------------------------------------------
@@ -2866,6 +3593,34 @@ T.test("ready last: quests ready to hand in gather in their own section after th
     T.deq(order(Tr), before, "off: back in their zones")
 end)
 
+-- Seen in game: with the section folded, every kill in a fight brought the ready
+-- quests back up into their zones, and they dropped down again after it.
+local function readyHeader(Tr)
+    for _, b in ipairs(Tr.shown) do if b.kind == "header" and b.id == "ready" then return b end end
+end
+T.test("ready last: in a fight the ready section stays as it was, folded or not", function()
+    local Tr = tracker({ quests = { QW.quest(1, "A", { complete = true }), QW.quest(2, "B", { objs = kills(1) }),
+        QW.quest(3, "C", { objs = kills(1) }) } })
+    DaylightUI:Set("Quests", "readyLast", true)
+    DaylightUI.DB.Character().questFolds = { ready = true }
+    stub.RunTimers()
+    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
+    T.deq(order(Tr), { 2, 3 }, "folded: only the quests still to do show")
+    stub.EnterCombat()
+    QW.state.quests[2].objs = kills(2)
+    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
+    T.deq(order(Tr), { 2, 3 }, "a kill in a fight brings no ready quest back up")
+    T.truthy(readyHeader(Tr), "the section stays")
+    QW.state.quests[3].complete = true
+    stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers()
+    T.deq(order(Tr), { 2, 3 }, "one turning ready in a fight waits in its zone")
+    T.eq(readyHeader(Tr).count, "1")
+    stub.LeaveCombat(); stub.RunTimers()
+    T.deq(order(Tr), { 2 }, "after it, it goes down")
+    T.eq(readyHeader(Tr).count, "2")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A dungeon's quests and one from outside it, tracked; inside, the game's
 -- zone is the dungeon's name.
 local function dungeon(opts)
@@ -3083,4 +3838,324 @@ T.test("review: off then on again mid-fade leaves the tracker showing", function
     T.truthy(DaylightUIQuestTracker:GetAlpha() > 0.5, "visible again: " .. tostring(DaylightUIQuestTracker:GetAlpha()))
     T.falsy(ns.Tracker.going, "not on its way out any more")
     _G.Questie = nil
+end)
+
+-- ---------------------------------------------------------------------
+-- The player's own zone order: drag a zone name, or pick an order from the
+-- Quests header's menu. It wins over every quest order's zone sorting.
+-- ---------------------------------------------------------------------
+
+local ZONES3 = { quests = {
+    QW.quest(1, "Westfall Stew", { zone = "Westfall", level = 12 }),
+    QW.quest(2, "The Night Watch", { zone = "Duskwood", level = 24 }),
+    QW.quest(3, "Blackrock Menace", { zone = "Redridge Mountains", level = 18 }),
+} }
+
+local function zoneNames(blocks)
+    local out = {}
+    for _, b in ipairs(blocks) do if b.kind == "zone" then out[#out + 1] = b.label end end
+    return out
+end
+
+T.test("zone order: the player's order wins over most recent, a zone not in it slots in after its log neighbor", function()
+    local recent = { [2] = 9 }   -- Duskwood progressed last: most recent would put it first
+    local b = lay(ZONES3, { sort = "recent", recent = recent, zoneOrder = { "Redridge Mountains", "Westfall" } })
+    T.deq(zoneNames(b), { "Redridge Mountains", "Westfall", "Duskwood" })
+    b = lay(ZONES3, { sort = "levelAll", zoneOrder = { "Duskwood", "Westfall", "Redridge Mountains" } })
+    T.deq(zoneNames(b), { "Duskwood", "Westfall", "Redridge Mountains" }, "level across zones too")
+end)
+
+-- Drags a zone name by dy screen pixels (up is positive, as the game counts).
+local function dragZone(Tr, ns, name, dy, settle)
+    local f = Tr.frames["zone:" .. name]
+    local s = f:GetEffectiveScale()
+    stub.cursorPos = { 0, 500 * s }
+    T.truthy(f:GetScript("OnDragStart"), "a zone name can be dragged")
+    f:GetScript("OnDragStart")(f, "LeftButton")
+    stub.cursorPos = { 0, (500 + dy) * s }
+    ns.Tracker.ZoneDragMove()
+    settle()
+    return f
+end
+
+T.test("zone order: a zone dragged to the top stays there for this character, open or folded, and the drop isn't a click", function()
+    local Tr, ns, settle = tracker(ZONES3)
+    T.deq(zoneNames(Tr.shown), { "Westfall", "Duskwood", "Redridge Mountains" })
+    local f = dragZone(Tr, ns, "Redridge Mountains", 400, settle)
+    T.deq(zoneNames(Tr.shown), { "Redridge Mountains", "Westfall", "Duskwood" }, "the list follows while dragging")
+    f:GetScript("OnDragStop")(f)
+    click(Tr, "zone:Redridge Mountains")
+    T.isnil(Tr.Folds()["zone:Redridge Mountains"], "letting go isn't a click")
+    settle()
+    T.deq(DaylightUI.DB.Character().questZoneOrder, { "Redridge Mountains", "Westfall", "Duskwood" }, "saved")
+    -- Progress in Duskwood under the default most recent order: the zone stays put.
+    Tr.Recent()[2] = 99
+    Tr.Queue(true); settle()
+    T.deq(zoneNames(Tr.shown), { "Redridge Mountains", "Westfall", "Duskwood" }, "the player's order wins")
+    -- A folded zone drags the same way.
+    stub.Advance(1)
+    click(Tr, "zone:Westfall"); settle()
+    T.truthy(Tr.Folds()["zone:Westfall"])
+    f = dragZone(Tr, ns, "Westfall", -400, settle)
+    f:GetScript("OnDragStop")(f); settle()
+    T.deq(zoneNames(Tr.shown), { "Redridge Mountains", "Duskwood", "Westfall" })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("zone order: no dragging in a fight (item buttons can't follow)", function()
+    local Tr, ns, settle = tracker(ZONES3)
+    stub.EnterCombat()
+    local f = dragZone(Tr, ns, "Redridge Mountains", 400, settle)
+    f:GetScript("OnDragStop")(f); settle()
+    T.deq(zoneNames(Tr.shown), { "Westfall", "Duskwood", "Redridge Mountains" })
+    T.isnil(DaylightUI.DB.Character().questZoneOrder)
+    stub.LeaveCombat()
+end)
+
+T.test("zone order: a fight starting mid-drag drops the zone where it is", function()
+    local Tr, ns, settle = tracker(ZONES3)
+    local f = dragZone(Tr, ns, "Redridge Mountains", 400, settle)
+    stub.EnterCombat()
+    ns.Tracker.OnEvent("PLAYER_REGEN_DISABLED")
+    T.isnil(ns.Tracker.zoneDrag, "the drag ended")
+    T.deq(DaylightUI.DB.Character().questZoneOrder, { "Redridge Mountains", "Westfall", "Duskwood" })
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("zone order: the dragged zone and its quests follow the mouse on a lifted card, the rest dim", function()
+    local Tr, ns, settle = tracker(ZONES3)
+    local zf, qf = Tr.frames["zone:Redridge Mountains"], Tr.frames["quest:3"]
+    local zy, qy = ns.Animate.State(zf).y, ns.Animate.State(qf).y
+    -- 6 px up: not far enough to pass Duskwood, but the rows move with the mouse at once.
+    dragZone(Tr, ns, "Redridge Mountains", 6, settle)
+    T.near(ns.Animate.State(zf).y, zy - 6, 0.01, "the zone name follows the mouse")
+    T.near(ns.Animate.State(qf).y, qy - 6, 0.01, "its quests come along")
+    local card = Tr.dragCard
+    T.truthy(card and card:IsShown(), "a lifted card sits under the dragged zone")
+    for _ = 1, 30 do stub.RunOnUpdate(DaylightUI.Motion.Driver(), 1 / 30) end
+    T.truthy(card:GetAlpha() > 0.9, "the card is in: " .. tostring(card:GetAlpha()))
+    T.truthy(Tr.frames["zone:Westfall"]:GetAlpha() < 0.8, "the other zones dim")
+    T.truthy(zf:GetAlpha() > 0.99, "the dragged one doesn't")
+    T.truthy(zf:GetFrameLevel() > Tr.frames["zone:Westfall"]:GetFrameLevel(), "the dragged rows ride above the others")
+    zf:GetScript("OnDragStop")(zf)
+    settle()
+    for _ = 1, 30 do stub.RunOnUpdate(DaylightUI.Motion.Driver(), 1 / 30) end
+    T.near(ns.Animate.State(zf).y, zy, 0.01, "let go where it was: it settles back into its place")
+    T.near(ns.Animate.State(qf).y, qy, 0.01, "its quests too")
+    T.truthy(Tr.frames["zone:Westfall"]:GetAlpha() > 0.99, "the others are back")
+    T.truthy(card:GetAlpha() < 0.01, "the card is gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("zone order: passing other zones while dragging doesn't read the quest log again", function()
+    local Tr, ns, settle = tracker(ZONES3)
+    local reads, was = 0, ns.Data.Snapshot
+    ns.Data.Snapshot = function(...) reads = reads + 1; return was(...) end
+    local f = dragZone(Tr, ns, "Redridge Mountains", 400, settle)
+    ns.Data.Snapshot = was
+    T.deq(zoneNames(Tr.shown), { "Redridge Mountains", "Westfall", "Duskwood" }, "the list still follows")
+    T.eq(reads, 0, "no log reads mid-drag")
+    f:GetScript("OnDragStop")(f); settle()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("zone order: right-click Quests sorts the zones A to Z, by level, or back to the log's order", function()
+    local Tr, ns, settle = tracker(ZONES3)
+    local got = {}
+    local W = DaylightUI.Widgets
+    local was = W.OpenMenu
+    W.OpenMenu = function(owner, keys, text, current, onPick) got.keys, got.text, got.pick = keys, text, onPick end
+    click(Tr, "section:quests", "RightButton")
+    W.OpenMenu = was
+    T.truthy(got.keys, "a menu opened")
+    T.isnil(Tr.Folds().quests, "a right-click no longer folds the list")
+    for _, k in ipairs(got.keys) do T.truthy(got.text[k], "words for " .. k) end
+    got.pick("zonesAZ"); settle()
+    T.deq(zoneNames(Tr.shown), { "Duskwood", "Redridge Mountains", "Westfall" })
+    got.pick("zonesLevel"); settle()
+    T.deq(zoneNames(Tr.shown), { "Westfall", "Redridge Mountains", "Duskwood" })
+    T.deq(DaylightUI.DB.Character().questZoneOrder, { "Westfall", "Redridge Mountains", "Duskwood" })
+    got.pick("zonesLog"); settle()
+    T.isnil(DaylightUI.DB.Character().questZoneOrder)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Game-behavior audit (the game's QuestObjectiveTracker and its item buttons).
+
+-- A quest started by an item goes into the client's pop-up list and the quest
+-- window closes (QuestFrame.lua, QUEST_DETAIL with a start item). Only a tracker
+-- shows that list: without a row the quest can't be opened at all.
+T.test("quests pop-ups: a discovered quest shows on top, opens on a click and leaves", function()
+    local Tr, ns, settle = tracker({ quests = { STEW }, titles = { [77] = "The Defias Brotherhood" } })
+    QW.state.popups = { { 77, "OFFER" } }
+    stub.FireEvent("QUEST_FINISHED"); settle()
+    local f = Tr.frames["popup:77"]
+    T.truthy(f, "a row for it")
+    T.eq(Tr.shown[2].key, "popup:77", "right under the Quests header, above every zone")
+    T.eq(f.lines.title.label:GetText(), "The Defias Brotherhood")
+    T.eq(f.lines.popup.label:GetText(), ns.Data.POPUP_OFFER)
+    click(Tr, "popup:77")
+    T.deq(QW.Calls("offer"), { 77 }, "the game's ShowQuestOffer")
+    T.deq(QW.Calls("popupRemoved"), { 77 })
+    settle()
+    T.isnil(Tr.frames["popup:77"], "gone once opened")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests pop-ups: shown with nothing tracked, unfold a folded list, skip a quest with no title yet", function()
+    local Tr, ns, settle = tracker({ quests = {}, titles = { [77] = "The Defias Brotherhood" } })
+    Tr.Folds().quests = true
+    QW.state.popups = { { 78, "OFFER" }, { 77, "OFFER" } }
+    stub.FireEvent("QUEST_FINISHED"); settle()
+    T.truthy(Tr.frames["popup:77"], "shown though no quest is tracked")
+    T.isnil(Tr.frames["popup:78"], "no title known yet: waits, as the game's does")
+    T.isnil(Tr.Folds().quests, "the list unfolds for it (the game's ForceExpand)")
+    -- A complete pop-up hands the quest in.
+    QW.state.popups = { { 77, "COMPLETE" } }
+    stub.FireEvent("QUEST_FINISHED"); settle()
+    T.eq(Tr.frames["popup:77"].lines.popup.label:GetText(), ns.Data.POPUP_COMPLETE)
+    click(Tr, "popup:77")
+    T.deq(QW.Calls("complete"), { 77 })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests: the gold a quest still needs shows as a line and follows your money", function()
+    local Tr, ns, settle = tracker({ money = 2000, quests = { QW.quest(1, "Pay the Toll", { money = 5000,
+        objs = { { text = "Toll paid", done = false } } }) } })
+    local f = Tr.frames["quest:1"]
+    T.truthy(f.lines["obj:money"], "a money line while short")
+    T.truthy(f.lines["obj:money"].label:GetText():find(DaylightUI.MoneyString(2000), 1, true), "what you have")
+    T.truthy(f.lines["obj:money"].label:GetText():find(DaylightUI.MoneyString(5000), 1, true), "what it needs")
+    QW.state.money = 6000
+    stub.FireEvent("PLAYER_MONEY"); settle()
+    T.isnil(Tr.frames["quest:1"].lines["obj:money"], "enough now: gone, as in the game")
+end)
+
+T.test("quests: the priority quest shows the game's waypoint line", function()
+    local Tr = tracker({ focus = 1, quests = { QW.quest(1, "Far Away", { waypoint = "Take the boat to Menethil",
+        objs = { { text = "Thing: 0/1", have = 0, need = 1 } } }), QW.quest(2, "Other", { waypoint = "Not focused" }) } })
+    T.truthy(Tr.frames["quest:1"].lines.waypoint, "the focused quest")
+    T.truthy(Tr.frames["quest:1"].lines.waypoint.label:GetText():find("Take the boat", 1, true))
+    T.isnil(Tr.frames["quest:2"].lines.waypoint, "only the focused one, as the game's")
+end)
+
+local SALVE = { link = "|cffffffff|Hitem:5862::::::::|h[Salve]|h|r", icon = 1, charges = 1 }
+
+T.test("quests items: a ready quest keeps its item when the game says it's still needed", function()
+    local Tr, ns = tracker({ quests = {
+        QW.quest(1, "A", { complete = true, turnIn = "Back", item = { link = SALVE.link, icon = 1, whenComplete = true } }),
+        QW.quest(2, "B", { complete = true, turnIn = "Back", item = SALVE }) } })
+    local s = ns.Data.Snapshot()
+    T.truthy(s.groups[1].quests[1].item, "showItemWhenComplete")
+    T.isnil(s.groups[1].quests[2].item, "the rest still drop it")
+end)
+
+T.test("quests items: Shift-click links the item into an open chat box and never uses it", function()
+    local Tr, ns = tracker({ quests = { QW.quest(1, "A", { item = SALVE }) } })
+    stub.modifiedClicks.CHATLINK = "SHIFT"   -- the game's default (Settings > Modified clicks)
+    ns.Items.Place()
+    local btn = ns.Items.buttons[1]
+    local used = 0
+    C_Item = C_Item or {}
+    local wasEq = C_Item.IsEquippableItem
+    C_Item.IsEquippableItem = function() used = used + 1; return false end
+    local inserted = {}
+    _G.ChatFrameUtil = { InsertLink = function(t) inserted[#inserted + 1] = t; return true end }
+    _G.IsModifiedClick = function(k) return k == "CHATLINK" and QW.state.shift == true end
+    stub.SecureClick(btn, "LeftButton", true); stub.SecureClick(btn, "LeftButton", false)
+    T.eq(used, 1, "a plain click uses it")
+    QW.state.shift = true
+    stub.SecureClick(btn, "LeftButton", true); stub.SecureClick(btn, "LeftButton", false)
+    T.eq(used, 1, "Shift-click doesn't use it")
+    T.deq(inserted, { SALVE.link }, "linked once")
+    QW.state.shift = nil
+    _G.IsModifiedClick = function() return false end
+    _G.ChatFrameUtil = nil
+    C_Item.IsEquippableItem = wasEq
+    stub.modifiedClicks.CHATLINK = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests items: the icon dims while its cooldown can't run yet", function()
+    local Tr, ns = tracker({ quests = { QW.quest(1, "A", { item = SALVE, itemCooldown = { 100, 30, 0 } }) } })
+    local btn = ns.Items.buttons[1]
+    ns.Items.Refresh()
+    local r, g, b = btn.icon:GetVertexColor()
+    T.eq(r, ns.Items.WAITING[1], "dimmed like the game's 0.4")
+    QW.state.quests[1].itemCooldown = { 100, 30, 1 }
+    ns.Items.Refresh()
+    r = btn.icon:GetVertexColor()
+    T.eq(r, 1, "back once it runs")
+end)
+
+T.test("quests items: walking into the quest's area runs a light round its button", function()
+    local Tr, ns = tracker({ quests = { QW.quest(1, "A", { item = SALVE }), QW.quest(2, "B", { item = SALVE }) } })
+    local b1, b2 = ns.Items.buttons[1], ns.Items.buttons[2]
+    T.falsy(b1.areaRun and b1.areaRun.on, "not there yet")
+    stub.FireEvent("PLAYER_INSIDE_QUEST_BLOB_STATE_CHANGED", 1, true)
+    T.truthy(b1.areaRun and b1.areaRun.on, "lit")
+    T.falsy(b2.areaRun and b2.areaRun.on, "only that quest's")
+    stub.RunTimers()
+    T.falsy(b1.areaRun.on, "stops after its laps")
+    -- Already inside when a quest's button is set up (the game checks IsInsideQuestBlob then).
+    QW.state.inside = { [3] = true }
+    table.insert(QW.state.quests, QW.quest(3, "C", { item = SALVE }))
+    stub.FireEvent("QUEST_WATCH_LIST_CHANGED", 3, true)
+    stub.RunTimersOnce()   -- the layout, not yet the light's end
+    T.truthy(ns.Items.buttons[3].areaRun.on, "lit on set-up")
+end)
+
+-- Speed: every render repaints the blocks it keeps. A repaint that changes
+-- nothing on a quest leaves its hover wash alone instead of measuring its last
+-- line again, and hands back one shared events table.
+T.test("quests rows: a repaint with nothing new doesn't measure the last line again", function()
+    -- Text measured as the client does: 7 px a letter, 14 px a line.
+    stub.measure = function(fs, unbounded)
+        local text = (fs.__text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        local w, set = #text * 7, fs:GetWidth() or 0
+        if unbounded then return w, 14 end
+        local lines = set > 0 and math.max(1, math.ceil(w / set)) or 1
+        return (set > 0 and math.min(w, set) or w), lines * 14
+    end
+    local Tr, ns = tracker({ quests = { STEW, QW.quest(2, "B", { objs = { { text = "1/5 Y", have = 1, need = 5 } } }) } })
+    local f = Tr.frames["quest:1"]
+    local b = f.block
+    local label = f.lines[b.lines[#b.lines].key].label
+    local measures = 0
+    local measure = label.GetStringHeight
+    label.GetStringHeight = function(...) measures = measures + 1; return measure(...) end
+    local first = ns.Rows.Paint(f, b, ns.Rows.look, {})
+    measures = 0
+    local p1, rel1, rp1, x1, y1 = f.hi:GetPoint(2)
+    for _ = 1, 3 do T.eq(ns.Rows.Paint(f, b, ns.Rows.look, {}), first, "one events table, reused") end
+    T.eq(measures, 0, "the same last line: not measured again")
+    local p2, rel2, rp2, x2, y2 = f.hi:GetPoint(2)
+    T.eq(p2, p1); T.eq(rel2, rel1); T.eq(rp2, rp1); T.eq(x2, x1); T.eq(y2, y1, "the wash where it was")
+    -- Another gap (a compact list): measured and placed again.
+    local gap = b.gap or 0
+    b.gap = gap + 4
+    ns.Rows.PlaceWash(f, b)
+    T.truthy(measures > 0, "a change measures again")
+    b.gap = gap
+    ns.Rows.PlaceWash(f, b)
+    label.GetStringHeight = nil
+    stub.measure = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests tracker: hovering keeps each row's dim tween key and step instead of making new ones", function()
+    local Tr = tracker({ quests = { STEW, QW.quest(2, "B", { objs = { { text = "1/5 Y", have = 1, need = 5 } } }) } })
+    local M = DaylightUI.Motion
+    local tween, steps = M.Tween, {}
+    M.Tween = function(key, from, to, dur, step, ...)
+        if key == "quests:dim:quest:2" then steps[#steps + 1] = step end
+        return tween(key, from, to, dur, step, ...)
+    end
+    local f = Tr.frames["quest:1"]
+    for _ = 1, 3 do Tr.HoverDim(f); Tr.HoverDim(nil) end
+    M.Tween = tween
+    T.eq(#steps, 6, "every hover tweens the other row")
+    for i = 2, #steps do T.eq(steps[i], steps[1], "the same step each time") end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

@@ -93,13 +93,19 @@ BL.DEFAULTS = {
         categoryRows = false, -- class buffs share a row, every other kind starts its own
         columns = 34,
         growLeft = true,
+        -- Within each category: soonest to run out first, or longest first
+        -- with buffs that never run out leading (soonest | longest). The
+        -- client's container sorts them, so the order holds in a fight.
+        sortOrder = "soonest",
         showBackground = false,
-        backgroundAlphaOwn = false, -- off: follows the general window opacity
-        backgroundAlpha = 0.85,
+        -- The bar background's border, shadow and opacity, or General's. Its
+        -- border is thin by design.
+        frameStyle = DaylightUI.Style.LookDefaults({ borderPx = 2 }),
         consolidateOnlyGroup = false,
         consolidateOnlyRaid = false,
         hideBlizzardFrames = true,
         attach = true, -- follows the info panel
+        attachY = 0, -- while attached, nudged up (+) or down (-) from that spot, in px
         fade = DaylightUI.Fade.Defaults(),
         -- Text on both bars: time size (0 = follows the icon), stack count
         -- size, whether times show, and where on the icon (top | middle |
@@ -110,9 +116,49 @@ BL.DEFAULTS = {
         textOutline = "general",
         expiring = true, -- the buff timer warms and pulses in its last 5 s (Feel.lua)
         newGlow = true, -- buffs and debuffs slide in and lift away (Feel.lua; old name kept for saved settings)
-        -- On a ready check, or entering a dungeon or raid in a group, show
-        -- the group buffs you're missing for this many seconds (Reminder.lua).
-        reminder = { enabled = true, seconds = 10 },
+        -- Missing buffs, a row of icons above you (Reminder.lua and its parts,
+        -- ReminderRow.lua draws them). Three sections like EllesmereUI's buff
+        -- reminders, with its defaults: raid buffs, your own buffs and
+        -- consumables. Each section says where it shows: a place set to false
+        -- is left out (open_world, dungeon, raid). Raid buffs also say when:
+        -- always, out of a fight only ("out") or only in one ("fight").
+        reminder = {
+            enabled = true, cursor = false, cursorCombat = false, tooltips = true, picker = false,
+            size = 40, shape = "none", zoom = 7, crop = 10, grow = "CENTER", strata = "MEDIUM", gap = 14,
+            border = "daylight", borderPx = 3, borderShiftX = 0, borderShiftY = 0, borderBehind = false,
+            borderColor = { DaylightUI.Style.BORDER[1], DaylightUI.Style.BORDER[2], DaylightUI.Style.BORDER[3] },
+            names = true, nameFont = "general", nameSize = 12, nameAnchor = "BOTTOM", nameX = 0, nameY = -5,
+            nameColor = { DaylightUI.Style.INK.TEXT[1], DaylightUI.Style.INK.TEXT[2], DaylightUI.Style.INK.TEXT[3] },
+            count = true, countFont = "general", countSize = 16, countX = 0, countY = 0,
+            glow = "none", glowColor = "accent",
+            glowCustom = { DaylightUI.Style.ACCENT[1], DaylightUI.Style.ACCENT[2], DaylightUI.Style.ACCENT[3] },
+            opacity = 1, fightAlpha = 0.5,
+            -- Weapon picks per class: mhImbue, ohImbue, mhTemp, ohTemp (nil = Auto).
+            hands = {},
+            raid = {
+                where = { open_world = false }, when = "always", others = true, mine = false, sound = "none",
+                on = { fortitude = true, wild = true, intellect = true, spirit = true, shout = true },
+                blessings = true, shadow = true,
+            },
+            self = {
+                where = {}, sound = "none", mageArmor = false, picks = {}, hunterTracking = false,
+                imbue = false, lowRank = false, hideNoItem = true, weaponBelow = 1,
+                sacrifice = false, demon = "auto", gather = false, gatherClassTrack = true, treasure = false,
+                -- Spells the player typed in, and groups of them: custom.ids,
+                -- custom.classes[id][CLASS] = false; groups = { { name, ids, castSpellID, castRanks } }.
+                custom = { ids = {}, classes = {} }, groups = {},
+                classActions = {},
+            },
+            items = {
+                where = {}, sound = "none", camp = false,
+                bag = false, bagBelow = 0, bagTimer = true,
+                wellFed = false, wellFedBelow = 0,
+                censer = false,
+                -- stats[CLASS][stat] = true; statPick[CLASS] = item id (or [CLASS][key] with separate icons).
+                stats = {}, separate = false, stronger = false, statLowRank = false, statBelow = 0, statPick = {},
+                oil = false,
+            },
+        },
         -- Aura lists from Unit Frames > Aura Lists ("none" = no list): one to
         -- hide, one to show only.
         hideList = "none", onlyList = "none",
@@ -126,11 +172,12 @@ BL.DEFAULTS = {
             spacing = 3,
             columns = 8,
             attach = true,
+            attachY = 0,
             growLeft = true,
+            sortOrder = "soonest",
             fade = DaylightUI.Fade.Defaults(),
             showBackground = false,
-            backgroundAlphaOwn = false,
-            backgroundAlpha = 0.85,
+            frameStyle = DaylightUI.Style.LookDefaults({ borderPx = 2 }),
             -- Boss debuffs addons can't read, shown under the first row (Private.lua).
             privateAuras = true,
         },
@@ -173,9 +220,26 @@ setmetatable(BL, { __index = function(_, key)
     return db
 end })
 
+-- Raid buffs' old In combat tick, unticked, meant "not in a fight": that is
+-- When = Out of a fight now. Safe to run any number of times.
+-- p is a profile's data { modules = {...} }, saved values over the defaults.
+function BL.UpgradeReminderWhen(p)
+    local m = type(p) == "table" and type(p.modules) == "table" and p.modules.Buffs
+    local s = type(m) == "table" and m.settings
+    local r = type(s) == "table" and s.reminder
+    local raid = type(r) == "table" and r.raid
+    local where = type(raid) == "table" and raid.where
+    if type(where) ~= "table" or where.in_combat == nil then return end
+    -- The live table already holds the default "always" copied in.
+    if where.in_combat == false and (raid.when == nil or raid.when == "always") then raid.when = "out" end
+    where.in_combat = nil
+end
+DUI.DB.RegisterUpgrade(BL.UpgradeReminderWhen)
+
 -- Called when the module is enabled: seeds the categories the first time.
 function BL.UseModule(mod)
     BL.module = mod
+    DUI.SafeCall(BL.UpgradeReminderWhen, DUI.DB.Active())
     if BL.Categories and BL.Categories.Seed then BL.Categories.Seed() end
     BL.Fire("DB_READY")
 end

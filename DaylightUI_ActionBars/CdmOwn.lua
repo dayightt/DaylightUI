@@ -10,7 +10,7 @@ local L = DUI.L
 local Own = {}
 ns.CdmOwn = Own
 
-local AURA = { TrackedBuff = true, TrackedBar = true, HiddenAura = true }
+local AURA = { TrackedBuff = true, TrackedBar = true }
 local frames = {}   -- [id] = frame
 local holds = {}    -- [id .. kind] = placeholder frame
 
@@ -21,18 +21,33 @@ local holds = {}    -- [id .. kind] = placeholder frame
 -- pass, since its Cooldown Manager settings may have moved a spell. An empty answer
 -- (game not ready at login) or one read in combat or under restrictions (ids may
 -- come back secret) isn't cached.
-local known
-local unsure, unsureFor   -- Own.Learn's list, and the layout (set, Data.version) it was built for
-function Own.Forget() known, unsure = nil, nil end
+-- In a fight a read is kept too when nothing in it came back secret, since every
+-- pass would read it again otherwise (a viewer shown at the pull forgets it). It
+-- lasts until the fight or the restriction ends, then the next pass reads it fresh.
+local known, keptInFight = nil, false
+local sawSecret = false
+function Own.Forget() known, keptInFight = nil, false end
 function Own.Known()
     if known then return known end
+    sawSecret = false
     local out = Own.Read()
-    if next(out) and not InCombatLockdown() and not (DUI.Restricted and DUI.Restricted()) then known = out end
+    if next(out) then
+        if not InCombatLockdown() and not (DUI.Restricted and DUI.Restricted()) then
+            known = out
+        elseif not sawSecret then
+            known, keptInFight = out, true
+        end
+    end
     return out
 end
+local function fightOver()
+    if keptInFight then Own.Forget() end
+end
+DUI.RegisterEvent("PLAYER_REGEN_ENABLED", fightOver)
+DUI.RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", fightOver)
 -- What a placed piece is: a spell the game lists (Known), else one from the custom
 -- list (CdmCustom.Entry). nil = nothing to draw. known = a layout pass's Own.Known(),
--- since in combat it isn't cached and each call would read it again.
+-- since in combat it may not be cached and each call would read it again.
 function Own.Entry(id, known)
     local k = (known or Own.Known())[id]
     if k == nil and ns.CdmCustom then k = ns.CdmCustom.Entry(id) end
@@ -45,21 +60,18 @@ end
 
 function Own.Read()
     local out = {}
-    local CV, cats = _G.C_CooldownViewer, type(_G.Enum) == "table" and _G.Enum.CooldownViewerCategory
-    if type(CV) ~= "table" or type(CV.GetCooldownViewerCategorySet) ~= "function" or type(cats) ~= "table" then
-        return out
-    end
+    local cats = ns.CdmData.Categories()
+    if not cats then return out end
+    local CV = _G.C_CooldownViewer
     for name, cat in pairs(cats) do
-        if type(cat) == "number" then
-            local ok, ids = pcall(CV.GetCooldownViewerCategorySet, cat, false)
-            if ok and type(ids) == "table" then
-                for _, id in ipairs(ids) do
-                    -- In two categories the cooldown one wins (pairs order isn't fixed).
-                    local had = type(id) == "number" and not isSecret(id) and out[id]
-                    if had == nil or (had and had.aura and not AURA[name]) then
-                        out[id] = { kind = name == "TrackedBar" and "bar" or "icon", aura = AURA[name] or false, cat = name }
-                    end
-                end
+        local ids = CV.GetCooldownViewerCategorySet(cat, false)
+        if isSecret(ids) then sawSecret = true end
+        for _, id in ipairs(type(ids) == "table" and not isSecret(ids) and ids or {}) do
+            if isSecret(id) then sawSecret = true end
+            -- In two categories the cooldown one wins (pairs order isn't fixed).
+            local had = type(id) == "number" and not isSecret(id) and out[id]
+            if had == nil or (had and had.aura and not AURA[name]) then
+                out[id] = { kind = name == "TrackedBar" and "bar" or "icon", aura = AURA[name] or false, cat = name }
             end
         end
     end
@@ -67,19 +79,43 @@ function Own.Read()
     -- The game files some cooldowns as buffs (Charge, which tracks the stun). An
     -- icon spell with a real cooldown is treated as a cooldown.
     for id, k in pairs(out) do
-        if k.aura and k.kind == "icon" and Own.HasCooldown(Own.SpellOf(id)) then k.aura = false end
+        if k.aura and k.kind == "icon" then
+            local info = ns.CdmData.Info(id)
+            if type(info) == "table" and isSecret(info.spellID) then sawSecret = true end
+            if Own.HasCooldown(Own.SpellOf(id)) then k.aura = false end
+        end
     end
     return out
 end
 
--- Every placed spell rests on two facts: does it have a real cooldown
--- (Own.HasCooldown), and does it have a buff or debuff (the aura family, or a cooldown
--- the game shows by its aura, CdmAuras.Follows). One rule turns those into its Track
--- (card Behavior tab; the piece's own `track` wins): both -> "both" (the buff while
--- up, then the cooldown), a buff from the game's buff rows alone -> "buff" (shown only
--- while up), no aura -> nil (a plain cooldown, nothing to pick). A cooldown-row spell
--- left unset stays like the game's own icon, shown all the time with its aura while
--- up, cooldown or not (Rend, Moonfire). Own.Picked tells a real pick from the guess.
+-- What a placed spell shows, and who draws it, follow from things that stay put
+-- while you play: the game's data about the spell (does it have a real cooldown,
+-- does it have a buff or debuff, does that buff hold a count), the row the game
+-- files it in, and the player's own "What it shows" pick. No other option and
+-- nothing picked up along the way may change either, or a spell could swap drawers
+-- in the middle of a session.
+--
+-- Own.Track says what it shows. The player's pick wins. Left unset:
+--   no buff or debuff                           nil, a plain cooldown
+--   a buff row spell                            "both" with a real cooldown, else "buff"
+--   a cooldown whose icon shows its buff        "both" (Rend, Death Wish, Bloodrage)
+--   a cooldown whose icon never shows its buff  "cooldown" (Mortal Strike), or "both" when
+--                                               the buff holds a count or there is no
+--                                               real cooldown to show (Slice and Dice)
+--
+-- Own.GameDraws says who draws it. The game's own item does when it already shows
+-- exactly that; Daylight UI's icons, buff buttons and bars draw the rest:
+--   shows                the game's cooldown icon         the game's buff item
+--   nothing to pick      the game's                       the game's
+--   "cooldown"           the game's if the icon never     Daylight UI's
+--                        shows the buff, else Daylight UI's
+--   "buff"               Daylight UI's                    the game's
+--   "both"               the game's if the icon shows     Daylight UI's
+--                        the buff, else Daylight UI's
+-- Always Daylight UI's: a totem, a buff that holds a count (the game's cooldown icon
+-- can't show one), a buff the game's item can't see (CdmAuras.GameBlind), a spell
+-- placed in the other shape than the game's item, and a spell the game has no item
+-- for at all.
 Own.TRACKS = { "both", "cooldown", "buff" }
 local function valid(t) return t == "both" or t == "cooldown" or t == "buff" end
 
@@ -109,6 +145,8 @@ end
 function Own.Track(id, p, known)
     local C = ns.CdmCustom
     local custom = C ~= nil and C.Is(id)
+    -- An element piece: Totem and buff, whichever totem stands.
+    if custom and C.Element(id) then return "both" end
     if C and not (custom and C.IsPet(id)) and C.Totem(Own.SpellOf(id)) then
         if not custom and not (known or Own.Known())[id] then return nil end
         return totemTrack(Own.SpellOf(id), p, custom)
@@ -127,20 +165,34 @@ function Own.Track(id, p, known)
     end
     local t = Own.Picked(p)
     if t then return t end
-    -- The game's icon never shows a quiet aura, so left alone it stays a cooldown
-    -- until a Buff up or Buff missing row needs the buff. With no real cooldown
-    -- (Slice and Dice) there's nothing to stay as. A buff that holds charges
-    -- (Shield Block, Holy Shield; Own.Stacks) shows them while up, since the count
-    -- is why it's placed.
+    -- The game's icon never shows a quiet aura, so left alone it stays a cooldown.
+    -- The Buff up and Buff missing rows still work on it: the game's buff item of
+    -- the same spell says whether the buff is up. With no real cooldown (Slice and
+    -- Dice) there's nothing to stay as. A buff that holds a count (Shield Block,
+    -- Holy Shield; Own.Stacks) shows it while up, since the count is why it's placed.
     local hasCooldown = Own.HasCooldown(Own.SpellOf(id))
     if hasCooldown and not AURA[k.cat] and Own.QuietAura(id) then
-        return (Own.Stacks(id) or type(p) == "table" and (p.hideActive == true or p.missingGlow == true or p.upGlow == true))
-            and "both" or "cooldown"
+        return Own.Stacks(id) and "both" or "cooldown"
     end
     -- A cooldown-row spell with no cooldown of its own (Rend, Moonfire) stays up
     -- like the game's icon: its aura while up, else ready. Only spells from the buff
     -- rows show just while up.
     return (hasCooldown or not AURA[k.cat]) and "both" or "buff"
+end
+
+-- Whether the game's own item draws a placed spell that shows t (Own.Track's
+-- answer), or Daylight UI draws it and the game's item stays out of sight. auraRow
+-- = the item sits in one of the game's buff rows, else it's a cooldown icon.
+function Own.GameDraws(id, t, auraRow)
+    if t == nil then return true end
+    local C, A = ns.CdmCustom, ns.CdmAuras
+    -- A totem is timed by Daylight UI from its slot.
+    if t == "totem" or (C ~= nil and C.Totem(Own.SpellOf(id)) ~= nil) then return false end
+    if A ~= nil and A.GameBlind(id) then return false end
+    -- A buff item shows the buff and hides while it's down, nothing else.
+    if auraRow then return t == "buff" end
+    if A ~= nil and A.Follows(id) then return t == "both" and not Own.Stacks(id) end
+    return t == "cooldown"
 end
 
 -- Shows only its buff, never its cooldown.
@@ -158,71 +210,24 @@ function Own.Picked(p)
     if valid(t) then return t end
 end
 
--- Spells seen on a real cooldown, per character (DB.Character().cdmCooldowns[spellID]
--- = true). The game doesn't always say (Forever's API docs lack
--- GetSpellBaseCooldown), so the first press outside restrictions teaches it.
-local function learned()
-    local c = DUI.DB and DUI.DB.Character()
-    if type(c) ~= "table" then return {} end
-    if type(c.cdmCooldowns) ~= "table" then c.cdmCooldowns = {} end
-    return c.cdmCooldowns
-end
-function Own.Learned(sid) return sid ~= nil and learned()[sid] == true end
-
--- Placed spells with an aura whose cooldown is still unknown, checked on each
--- cooldown update (a short list, usually empty). Rebuilt after a layout change
--- (Data.version) or a talent set swap.
-local function plainNum(v) if type(v) == "number" and not isSecret(v) then return v end end
-function Own.Learn()
-    if not (ns.Cooldowns and ns.Cooldowns.enabled) then return end
-    local set = ns.CdmData and ns.CdmData.Current()
-    local stamp = set and tostring(set) .. ":" .. tostring(ns.CdmData.version)
-    if unsure == nil or unsureFor ~= stamp then
-        unsure, unsureFor = {}, stamp
-        local known = Own.Known()
-        for id in pairs(set and set.pieces or {}) do
-            local sid = Own.SpellOf(id)
-            if sid and Own.HasAura(id, known[id]) and not Own.HasCooldown(sid) then unsure[#unsure + 1] = sid end
-        end
-    end
-    if #unsure == 0 or not (C_Spell and C_Spell.GetSpellCooldown) then return end
-    local got = false
-    for i = #unsure, 1, -1 do
-        local sid = unsure[i]
-        local ok, cd = pcall(C_Spell.GetSpellCooldown, sid)
-        local dur = ok and type(cd) == "table" and plainNum(cd.duration)
-        local gcd = ok and type(cd) == "table" and cd.isOnGCD
-        if dur and dur > 1.6 and not isSecret(gcd) and gcd ~= true then
-            learned()[sid] = true
-            table.remove(unsure, i)
-            got = true
-        end
-    end
-    if got then
-        known = nil   -- Own.Read's "filed as a buff, but a cooldown" check changes
-        if ns.CdmRows then ns.CdmRows.Refresh() end
-    end
-end
-DUI.RegisterEvent("SPELL_UPDATE_COOLDOWN", function() DUI.SafeCall(Own.Learn) end)
-
--- The spell has a real cooldown (longer than the global cooldown): the game's base
--- cooldown, else one it was seen to run.
+-- The spell has a real cooldown (longer than the global cooldown), by the game's
+-- base cooldown call, else by its own spell data, which also counts a cooldown
+-- shared by a group of spells (the shocks, Charge, Kick). Never by watching a
+-- cooldown run: a wand shot puts every spell on one, and a spell would then be
+-- drawn one way before its first cast and another way after.
 function Own.HasCooldown(sid)
     if not sid then return false end
-    if Own.Learned(sid) then return true end
     local get = _G.GetSpellBaseCooldown or (C_Spell and C_Spell.GetSpellBaseCooldown)
-    if type(get) ~= "function" then return false end
-    local ok, ms = pcall(get, sid)
-    if not ok or type(ms) ~= "number" or isSecret(ms) then return false end
-    return ms > 1500
+    if type(get) == "function" then
+        local ok, ms = pcall(get, sid)
+        if ok and isSecret(ms) then sawSecret = true end
+        if ok and type(ms) == "number" and not isSecret(ms) and ms > 1500 then return true end
+    end
+    local fact = ns.CdmCustom and ns.CdmCustom.Fact(sid)
+    return fact ~= nil and fact.cd ~= nil
 end
 
-local function infoOf(id)
-    local CV = _G.C_CooldownViewer
-    if type(CV) ~= "table" or type(CV.GetCooldownViewerCooldownInfo) ~= "function" then return nil end
-    local ok, info = pcall(CV.GetCooldownViewerCooldownInfo, id)
-    if ok and type(info) == "table" then return info end
-end
+local function infoOf(id) return ns.CdmData.Info(id) end
 
 local function plainNumber(v)
     if type(v) == "number" and not isSecret(v) then return v end
@@ -237,20 +242,29 @@ Own.PROC_TALENTS = {
     [1284536] = { 14909 },     -- Holy Purpose, from Searing Light
 }
 
+-- The other way round: a passive talent the game's row lists whose buff is
+-- another spell nobody casts, so the buff is never learned from a cast (the
+-- game's data: the talent's effect triggers it). By the talent's id.
+Own.PROC_BUFFS = {
+    [1223031] = { 1238931 },   -- Improved Stormstrike
+}
+
 local function spellKnown(sid)
     local known = type(C_SpellBook) == "table" and C_SpellBook.IsSpellKnown
     if type(known) ~= "function" then return false end
     local ok, yes = pcall(known, sid)
+    if ok and isSecret(yes) then sawSecret = true end
     return ok and yes == true
 end
 
 -- Adds to out the game's buff ids it left out as unknown whose talent you have.
 function Own.AddProcBuffs(out, CV, cats)
     for name, cat in pairs(cats) do
-        if AURA[name] and type(cat) == "number" then
-            local ok, ids = pcall(CV.GetCooldownViewerCategorySet, cat, true)
-            if ok and type(ids) == "table" then
+        if AURA[name] then
+            local ids = CV.GetCooldownViewerCategorySet(cat, true)
+            if type(ids) == "table" then
                 for _, id in ipairs(ids) do
+                    if isSecret(id) then sawSecret = true end
                     if type(id) == "number" and not isSecret(id) and out[id] == nil then
                         local info = infoOf(id)
                         local talents = info and Own.PROC_TALENTS[plainNumber(info.spellID) or 0]
@@ -276,30 +290,65 @@ function Own.SpellOf(id)
     return info and plainNumber(info.spellID)
 end
 
--- A cooldown with a buff or debuff the game's icon doesn't show (Bloodrage). Either
--- the game says it has an aura but flags it HideAura, or it says none and Daylight UI's spell
--- list (CdmSpells) knows one. It can still be picked on the card.
+-- The spell Daylight UI's icon or bar times for a piece: the highest rank you know
+-- of the spell, which is the rank your bars cast, else the spell the game's row
+-- names. The row can name another rank (the one known when the piece was made),
+-- and a rank you don't cast never runs a cooldown. Asked again on every pass, so a
+-- rank trained since takes over. The family of each game row is kept until the
+-- spells or the game's rows change, since every pass asks.
+local familyOf = {}   -- game cooldown id -> CdmCustom family key, or false
+local function forgetFamilies() for k in pairs(familyOf) do familyOf[k] = nil end end
+DUI.RegisterEvent("SPELLS_CHANGED", forgetFamilies)
+for _, e in ipairs(ns.CdmData.INFO_EVENTS) do DUI.RegisterEvent(e, forgetFamilies) end
+function Own.TimedSpell(id)
+    local C = ns.CdmCustom
+    local sid = Own.SpellOf(id)
+    if not C or C.Is(id) or not sid then return sid end
+    local key = familyOf[id]
+    if key == nil then
+        key = C.KeyOfSpell(sid)
+        if not key then
+            local info = infoOf(id)
+            local linked = info and info.linkedSpellIDs
+            for _, s in ipairs(type(linked) == "table" and linked or {}) do
+                key = plainNumber(s) and C.KeyOfSpell(s)
+                if key then break end
+            end
+        end
+        familyOf[id] = key or false
+    end
+    return key and C.Learned(key) or sid
+end
+
+-- A cooldown with a buff or debuff the game's icon doesn't show. Either the game
+-- says it has an aura but flags it HideAura (Mortal Strike), or it says none, links
+-- none, and Daylight UI's spell list (CdmSpells) knows one (Charge's stun). It can
+-- still be picked on the card. own = by the row's own spell alone (CdmAuras.Follows).
 -- Racials the game files with no aura though they give a buff. Eureka! (Gnome) has
 -- one rank per power type, and its buff carries the same spell id.
 Own.RACIAL_AURAS = {
     [1259812] = true, [1259813] = true, [1259817] = true, [1259821] = true, [1259823] = true, -- Eureka!
 }
 
-function Own.QuietAura(id)
+function Own.QuietAura(id, own)
     local C = ns.CdmCustom
     if C and C.Is(id) then return false end
-    if ns.CdmAuras and ns.CdmAuras.Follows(id) then return false end
+    if ns.CdmAuras and ns.CdmAuras.Follows(id, own) then return false end
     local info = infoOf(id)
     if info and not isSecret(info.hasAura) and info.hasAura == true then return true end
     local sid = info and plainNumber(info.spellID)
     if sid ~= nil and Own.RACIAL_AURAS[sid] then return true end
-    return sid ~= nil and ((C ~= nil and C.KeyOfAuraSpell(sid) ~= nil) or Own.AuraOf(sid) ~= nil)
+    return sid ~= nil and C ~= nil and C.KeyOfAuraSpell(sid) ~= nil
 end
 
--- Buffs and debuffs learned from your own casts, per character:
--- DB.Character().cdmAuraIDs[cast spell id] = { [aura spell id] = true }. Nothing
--- lists every spell's aura, so a placed spell's cast where auras can be read looks
--- for it, by id and by name (the aura's id can differ from the cast's).
+-- Buffs and debuffs seen from your own casts, per character:
+-- DB.Character().cdmAuraIDs[cast spell id] = { [aura spell id] = true }. The game's
+-- data has no aura id for some spells (a totem's buff comes from the totem, a
+-- trinket's from its use), so a placed spell's cast where auras can be read looks
+-- for it, by id and by name. These ids widen what a buff button watches
+-- (CdmAuras.SpellIDs) and tell a totem's icon its buff is known. They also decide
+-- whether a placed buff stays hidden in the game's row for the aura holder to draw
+-- (CdmSwitch.Placed).
 local function auraBook()
     local c = DUI.DB and DUI.DB.Character()
     if type(c) ~= "table" then return {} end
@@ -382,7 +431,6 @@ function Own.LearnAura(sid)
     if type(book[sid]) == "table" and book[sid][found] then return end
     book[sid] = type(book[sid]) == "table" and book[sid] or {}
     book[sid][found] = true
-    known = nil
     A.Rebuild()
     if ns.CdmRows then ns.CdmRows.Refresh() end
 end
@@ -421,33 +469,134 @@ function Own.LearnAfterCombat()
 end
 DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() DUI.SafeCall(Own.LearnAfterCombat) end)
 
--- Cooldowns whose buff holds charges, every rank. The game's cooldown icon shows the
--- buff but never its count (its cooldown items only draw spell charges, see
--- CooldownViewer.lua), so Daylight UI draws them, with the client's aura button counting
--- the charges left.
-local STACKS = {
-    [2565] = true,                                 -- Shield Block
-    [20925] = true, [20927] = true, [20928] = true, -- Holy Shield
-}
+-- A spell whose buff holds a count, by the game's spell data: charges that get used
+-- up (Shield Block, Holy Shield) or stacks that build (Prayer of Mending). The
+-- game's cooldown icon shows the buff but never its count (its cooldown items only
+-- draw spell charges, see CooldownViewer.lua), so Daylight UI draws these, with the
+-- client's aura button counting.
 function Own.Stacks(id)
-    local sid = Own.SpellOf(id)
-    return sid ~= nil and STACKS[sid] == true
+    local fact = ns.CdmCustom and ns.CdmCustom.Fact(Own.SpellOf(id))
+    if not fact then return false end
+    return (fact.charges or 0) > 1 or (fact.stacks or 0) > 1
 end
 
--- Buffs that hits on you use up, from the game's spell data (SpellAuraOptions):
--- Lightning Shield's 3 balls go one per hit of any kind, at most one every 3.5
--- seconds; Touch of Weakness goes on the next melee hit. In a fight nothing else
--- says they ended early.
-Own.HITS = {}
-for _, sid in ipairs({ 324, 325, 905, 945, 8134, 10431, 10432 }) do
-    Own.HITS[sid] = { charges = 3, gap = 3.5 }
+-- A layout saved before a spell's options stopped deciding who draws it. The old
+-- rules drew some unset spells differently: Hide (Buff up) or a buff glow turned a
+-- cooldown whose icon never shows its buff into Cooldown and buff; Hide, a buff
+-- sound or Glow to recast moved a game cooldown icon to Daylight UI's own; and a
+-- spell once seen on a cooldown counted as having one. Each such piece gets what
+-- it showed written down as its pick, so nothing on screen changes.
+--
+-- A layout is shared by every character of its class, and the first one to log in
+-- may not know every spell in it (a lower alt, other talents). A piece it can't
+-- read waits in set.tracksLeft for a character that knows the spell. Pieces placed
+-- later are never read the old way.
+local function picked(p) return Own.Picked(p) ~= nil or p.track ~= nil end
+local function sounds(v) return v ~= nil and v ~= "none" end
+
+-- Cooldowns the old rules had seen run, per spell, by any character of this class.
+local function seenCooldowns()
+    local DB = DUI.DB
+    local out = {}
+    if not DB then return out end
+    local mine = DB.Character()
+    local root = DB.Root()
+    local _, class = UnitClass("player")
+    local function add(c)
+        if type(c) ~= "table" or type(c.cdmCooldowns) ~= "table" then return end
+        for sid, yes in pairs(c.cdmCooldowns) do
+            if yes == true then out[sid] = true end
+        end
+    end
+    add(mine)
+    for _, c in pairs(type(root.characters) == "table" and root.characters or {}) do
+        local theirs = type(c) == "table" and (c.class or (type(c.inventory) == "table" and c.inventory.class))
+        if c ~= mine and type(class) == "string" and theirs == class then add(c) end
+    end
+    return out
 end
-for _, sid in ipairs({ 2652, 19261, 19262, 19264, 19265, 19266 }) do
-    Own.HITS[sid] = { charges = 1, melee = true }
-end
-function Own.Hits(id)
+
+-- What an unset piece showed under the old rules, when today's would draw it
+-- differently; else nil.
+local function oldTrack(id, p, k, known, seenCd, set)
+    local C, A = ns.CdmCustom, ns.CdmAuras
     local sid = Own.SpellOf(id)
-    return sid ~= nil and Own.HITS[sid] or nil
+    local learnedCd = sid ~= nil and seenCd[sid] == true and not Own.HasCooldown(sid)
+    if C and C.Is(id) then
+        -- A spell added by ID showed its cooldown once one was seen.
+        if learnedCd and C.IsAdded(id) and not C.ItemOf(id) and C.Track(id, set) == "aura" and C.CanTrack(id) then
+            return "cooldown"
+        end
+        return nil
+    end
+    -- Those layouts were read by the row's own spell alone: a buff under a linked
+    -- spell (Bloodrage's) didn't count as shown by the game's icon.
+    local follows = A ~= nil and A.Follows(id, true)
+    local linked = A ~= nil and not follows and A.Follows(id)
+    local quiet = Own.QuietAura(id, true) or (not follows and Own.AuraOf(sid) ~= nil)
+    if not (AURA[k.cat] or follows or quiet) then return nil end
+    local hadCd = learnedCd or Own.HasCooldown(sid)
+    local old
+    if hadCd and not AURA[k.cat] and quiet then
+        old = (Own.Stacks(id) or p.hideActive == true or p.missingGlow == true or p.upGlow == true)
+            and "both" or "cooldown"
+    else
+        old = (hadCd or not AURA[k.cat]) and "both" or "buff"
+    end
+    -- These options moved a game cooldown icon to Daylight UI's own.
+    local moved = p.hideActive == true or sounds(p.buffSound) or sounds(p.buffEndSound) or p.clipGlow == true
+    local now = Own.Track(id, p, known)
+    if linked and old == "cooldown" and now == "both" then
+        -- Left as it was, the game's icon then and now. As a bar, or moved to
+        -- Daylight UI's icon by an option, it showed the cooldown alone.
+        if p.shape == "bar" or moved then return old end
+        return nil
+    end
+    if old ~= now and not (old == "cooldown" and now == nil) then return old end
+    -- Rend as a bar: a cooldown under the debuff's bar when the spell had a
+    -- cooldown seen or an option moved it, which only Both keeps.
+    if p.shape == "bar" and follows and old == "both" and not AURA[k.cat]
+        and not Own.HasCooldown(sid) and (moved or learnedCd) then
+        return "both"
+    end
+end
+
+function Own.KeepOldTracks(set)
+    if type(set) ~= "table" or type(set.pieces) ~= "table" then return end
+    local left = set.tracksLeft
+    if set.tracksKept and not (type(left) == "table" and next(left) ~= nil) then return end
+    -- The spell list is whole only out of a fight, once the game has it.
+    if InCombatLockdown() or (DUI.Restricted and DUI.Restricted()) then return end
+    local known = Own.Known()
+    if next(known) == nil then return end
+    local first = not set.tracksKept
+    set.tracksKept = true
+    local seenCd = seenCooldowns()
+    local C = ns.CdmCustom
+    local changed = false
+    local function look(id, p)
+        if type(p) ~= "table" or picked(p) then return true end
+        local custom = C ~= nil and C.Is(id)
+        if not custom and not known[id] then return false end
+        local t = oldTrack(id, p, known[id], known, seenCd, set)
+        if t then p.track, changed = t, true end
+        return true
+    end
+    if first then
+        for id, p in pairs(set.pieces) do
+            if not look(id, p) then
+                if type(set.tracksLeft) ~= "table" then set.tracksLeft = {} end
+                set.tracksLeft[id] = true
+            end
+        end
+    else
+        for id in pairs(left) do
+            local p = set.pieces[id]
+            if p == nil or look(id, p) then left[id] = nil end
+        end
+        if next(left) == nil then set.tracksLeft = nil end
+    end
+    if changed and ns.CdmData then ns.CdmData.Changed() end
 end
 
 -- A gear slot cooldown (trinkets) with nothing equipped there. The game lists one on
@@ -514,22 +663,44 @@ function Own.Frame(id) return frames[id] end
 Own.TOTEM_DIM = 0.3          -- icon alpha while a totem stands and you lack its buff
 Own.TOTEM_TIME_LEVEL = 20    -- the totem's time over the buff's button (CdmAuras.Over: +10)
 
+-- An element piece's icon and spell follow its slot (CdmCustom.SlotNow): the totem
+-- or cooldown totem there, else the element's icon. Returns the phase and the
+-- totem's duration. f.slotSpell and f.slotPhase say what's drawn (CdmEffects).
+function Own.FollowSlot(f, icon)
+    local C = ns.CdmCustom
+    local sid, phase, d = C.SlotNow(f.cooldownID)
+    f.cooldownInfo.spellID = sid or C.SpellOf(f.cooldownID)
+    f.slotSpell, f.slotPhase = sid, phase
+    local tex = sid and C_Spell.GetSpellTexture(sid)
+    if type(tex) == "nil" then tex = C.Element(f.cooldownID).icon end
+    icon:SetTexture(tex)
+    return phase, d
+end
+
 function Own.Update(f)
+    local C = ns.CdmCustom
+    local element = f.totem and C ~= nil and C.Element(f.cooldownID) ~= nil
+    local phase, slotDur
+    if element then phase, slotDur = Own.FollowSlot(f, f.Icon) end
     local sid = f.cooldownInfo and f.cooldownInfo.spellID
     if not sid or type(f.Cooldown) ~= "table" then return end
     local ok, dur
-    local C = ns.CdmCustom
     -- Totem and buff lifts the time over the buff's button; anything else has it
     -- back at its own level, at full opacity.
     f.cdLevel = f.cdLevel or (f.Cooldown:GetFrameLevel() - f:GetFrameLevel())
     local buffed = f.totem == true and f.totemBuff == true
     f.Cooldown:SetFrameLevel(f:GetFrameLevel() + (buffed and Own.TOTEM_TIME_LEVEL or f.cdLevel))
     if not buffed then f.Icon:SetAlpha(1) end
-    if f.totem and C then                  -- a totem: its time while it stands
-        ok, dur = true, C.TotemUp(sid)
+    if phase == "cooldown" then            -- an element's cooldown totem, gone: its cooldown
+        ok, dur = pcall(C_Spell.GetSpellCooldownDuration, sid)
+    elseif f.totem and C then              -- a totem: its time while it stands
+        ok = true
+        if element then dur = slotDur else dur = C.TotemUp(sid) end
         -- Totem and buff: dimmed while the totem stands, under the buff's button,
         -- which covers it in full color while you have the buff. The time stays on top.
-        f.Icon:SetAlpha(f.totemBuff and type(dur) ~= "nil" and Own.TOTEM_DIM or 1)
+        -- An element dims only for a standing totem whose buff is known.
+        local dims = f.totemBuff and (not element or C.TotemBuffKnown(sid))
+        f.Icon:SetAlpha(dims and type(dur) ~= "nil" and Own.TOTEM_DIM or 1)
     elseif C and C.ItemOf(f.cooldownID) then   -- an item added by ID: the item's cooldown and count
         local _, d = C.ItemCooldown(f.cooldownID)
         ok, dur = true, d
@@ -579,9 +750,13 @@ function Own.Acquire(id, parent)
         f:SetParent(parent)
     end
     -- The game may not have the spell's info yet at login, so keep asking until it
-    -- does. With no spell (a trinket slot, a potion) use the item's icon.
-    if not f.cooldownInfo.spellID then
-        f.cooldownInfo.spellID = Own.SpellOf(id)
+    -- does. With no spell (a trinket slot, a potion) use the item's icon. A rank
+    -- trained since takes over (an element piece follows its slot instead).
+    local C = ns.CdmCustom
+    local sid = Own.TimedSpell(id)
+    local element = C ~= nil and C.Element(id) ~= nil
+    if not f.cooldownInfo.spellID or (sid and sid ~= f.cooldownInfo.spellID and not element) then
+        f.cooldownInfo.spellID = sid
         local _, tex = Own.Look(id)
         if type(tex) ~= "nil" then f.Icon:SetTexture(tex) end
     end
@@ -636,7 +811,7 @@ function Own.Placeholder(id, parent, kind, bright)
                 heavyMinPx = ns.Cooldowns and ns.Cooldowns.BAR_HEAVY_MIN })
             f.Text = f.Bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             f.Text:SetPoint("LEFT", f.Bar, "LEFT", 4, 0)
-            f.Text:SetTextColor(DUI.Style.INK.OFF[1], DUI.Style.INK.OFF[2], DUI.Style.INK.OFF[3])
+            DUI.Palette.Paint(f.Text, "SetTextColor", DUI.Style.INK.OFF, 1)
         end
         if kind == "bar" then
             f.Icon:SetAlpha(0)

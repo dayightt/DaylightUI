@@ -1,8 +1,13 @@
 -- Quest journal in the world map's quest log slot. The game's panel
--- (QuestMapFrame) keeps running underneath. The journal is a child of it, one
--- level up, so it shows, hides, moves and fades with it automatically. The game's
--- own pieces in the panel only go to alpha 0 (never Hide, a hook on its methods,
--- or a field written on it) and come back when the journal is switched off.
+-- (QuestMapFrame) keeps running underneath. The journal lies over it, one level
+-- up, but lives in a holder of its own outside the map: the game shows the map
+-- and lays out its panel inside one call, then refreshes its pins, and any script
+-- of Daylight UI's on a piece inside the map ran in the middle of that, so in a
+-- fight the game blocked the pins' refresh. The holder follows the panel from
+-- hooks on the map itself (they run after the game's code) and, while shown, its
+-- strata, scale and fade. The game's own pieces in the panel only go to alpha 0
+-- (never Hide, a hook on its methods, or a field written on it) and come back
+-- when the journal is switched off.
 --
 -- Layout: quests by zone, then a single quest opening as its own page, with Show
 -- on map, Track, Share and Abandon along the bottom. It only acts through the
@@ -26,6 +31,7 @@ Journal.ZONE_ROOM = 11     -- same for a zone line, whose text is 2 larger
 Journal.LEVEL_W = 1.55     -- level column width in text sizes, fits two digits
 Journal.OBJ = 22
 Journal.TOP = 40           -- room for the search line on the list page
+Journal.COUNT_Y = -21      -- the middle of the search line, where the quest count sits
 Journal.FOOT = 52          -- room for the footer on a quest page
 Journal.WARN_Y = 16        -- px the item warning sits above the footer, clear of its rule
 Journal.TIP_GAP = 8        -- px between the panel's edge and a row's tooltip beside it
@@ -47,6 +53,7 @@ Journal.TEXT = Style.INK.TEXT
 local db, f, blob, ring
 local data = { groups = {}, count = 0, max = 0 }
 local S = { page = "list", quest = nil, query = "" }
+Journal.S = S
 local want, wantUntil      -- the quest a tracker click is opening the log to, and until when
 local veiled = {}          -- game pieces set to alpha 0 -> their previous alpha
 local mapHover = {}        -- questID -> true while hovered on the map
@@ -62,7 +69,7 @@ local function sound(name) if DUI.Sound then DUI.Sound.Play(name) end end
 local function tex(parent, layer, c)
     local t = parent:CreateTexture(nil, layer)
     t:SetTexture(Journal.WHITE)
-    if c then t:SetVertexColor(c[1], c[2], c[3], c[4] or 1) end
+    if c then DUI.Palette.Paint(t, "SetVertexColor", c, c[4] or 1) end
     return t
 end
 
@@ -98,13 +105,14 @@ function Journal.Read()
     local watched, nWatched = watchedSet()
     local focus = call(api(C_SuperTrack, "GetSuperTrackedQuestID"))
     local out = { groups = {}, watched = nWatched }
-    local byZone, zone = {}, nil
+    local byZone, zone, logRank = {}, nil, {}
     local n = call(api(QL, "GetNumQuestLogEntries"))
     for i = 1, (type(n) == "number" and n or 0) do
         local info = call(api(QL, "GetInfo"), i)
         if type(info) == "table" then
             if info.isHeader then
                 zone = type(info.title) == "string" and info.title or nil
+                if zone and not logRank[zone] then logRank[zone] = i end
             elseif type(info.questID) == "number" and not info.isTask and not info.isHidden then
                 local name = zone or ns.Data.OTHER
                 local q = ns.Data.Quest(info.questID, nil, name, i, info, focus)
@@ -121,6 +129,9 @@ function Journal.Read()
             end
         end
     end
+    -- Zones keep their places while the map refilters the log under them.
+    local seats = ns.Data.Seats(logRank)
+    table.sort(out.groups, function(a, b) return (seats[a.name] or math.huge) < (seats[b.name] or math.huge) end)
     if db.journalHereFirst ~= false then
         local main = ns.Data.Here(function(name) return byZone[name] ~= nil end)
         local here = ns.Data.HereSet(out.groups, main)
@@ -174,7 +185,11 @@ function Journal.ToggleFold(name)
     local t = folds()
     t[name] = not t[name] or nil
     sound("toggle")
+    -- The zone's quests lift in (or go) and the zones below glide to their new spot.
+    local s = f and f.list and f.list.stack
+    local spots = s and s:Spots()
     Journal.FillList(false)
+    if s then s:Ease(spots) end
 end
 
 -- List page pieces
@@ -196,8 +211,8 @@ local function makeZone(parent)
     b.line:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
     local function paint(over)
         local c = over and Style.INK.VALUE or Journal.ZONE_TEXT
-        b.text:SetTextColor(c[1], c[2], c[3])
-        b.chevron:SetVertexColor(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(b.text, "SetTextColor", c, 1)
+        DUI.Palette.Paint(b.chevron, "SetVertexColor", c, 1)
     end
     b.Paint = paint
     b:SetScript("OnEnter", function() paint(true) end)
@@ -288,7 +303,7 @@ local function makeQuest(parent)
     b.level = Style.Text(b, Style.SIZE.small, "RIGHT")
     b.level:SetWidth(20)
     b.level:SetPoint("LEFT", b, "LEFT", 10, 0)
-    b.level:SetTextColor(Journal.LEVEL_TEXT[1], Journal.LEVEL_TEXT[2], Journal.LEVEL_TEXT[3])
+    DUI.Palette.Paint(b.level, "SetTextColor", Journal.LEVEL_TEXT, 1)
     b.prog = Style.Text(b, Style.SIZE.small, "RIGHT")
     b.prog:SetPoint("RIGHT", b, "RIGHT", -6, 0)
     b.title = Style.Text(b, Style.SIZE.body, "LEFT")
@@ -337,7 +352,7 @@ local function paintQuest(b, q)
     if q.state == "ready" and db.journalProgress == false then b.title:SetTextColor(ns.Look.Color(lk, "ready"))
     else b.title:SetTextColor(ns.Look.TitleColor(lk, q)) end
     -- the quest's tag right after its title, which makes room for it
-    local tagged = ns.Look.PaintTag(b.tag, lk, db.questTags and q.tag or nil)
+    local tagged = ns.Look.PaintTag(b.tag, lk, db.questTags and q.tag or nil, true)
     local room = tagged and (b.tag:GetWidth() + ns.Look.TAG_GAP) or 0
     if ns.Look.PaintParty(b.party, db.questParty and q.party or nil, sameQuest) then
         room = room + ns.Layout.PARTY_W + Journal.PARTY_GAP
@@ -401,7 +416,8 @@ function Journal.FillList(lift)
         if #list > 0 then
             -- A search shows every match, including in folded zones.
             local folded = S.query == "" and t[g.name] == true
-            local z = s:Piece("zone", makeZone, zoneH, 8)
+            local z = s:Piece("zone", makeZone, zoneH, 8, "zone:" .. tostring(g.name))
+            local sameZone = z.zone == g.name
             z.zone = g.name
             if z.fitted ~= size then
                 z.fitted = size
@@ -409,12 +425,21 @@ function Journal.FillList(lift)
             end
             z.text:SetText(db.journalZoneCaps ~= false and DUI.Style.Upper(g.name) or g.name)
             z.count:SetText(folded and tostring(#list) or "")
-            z.count:SetTextColor(Journal.VALUE[1], Journal.VALUE[2], Journal.VALUE[3])
-            z.chevron:SetRotation(folded and math.pi / 2 or 0)
+            DUI.Palette.Paint(z.count, "SetTextColor", Journal.VALUE, 1)
+            -- The chevron turns (FAST) when its own zone folds or opens; a reused one snaps.
+            local turn = folded and math.pi / 2 or 0
+            z.chevKey = z.chevKey or {}
+            if sameZone and z.chevAt and z.chevAt ~= turn and z:IsVisible() then
+                DUI.Motion.Tween(z.chevKey, z.chevAt, turn, DUI.Motion.FAST, function(a) z.chevron:SetRotation(a) end)
+            else
+                DUI.Motion.Tween(z.chevKey, turn, turn, 0)
+                z.chevron:SetRotation(turn)
+            end
+            z.chevAt = turn
             z.Paint(z:IsMouseOver() == true)
             if not folded then
                 for _, q in ipairs(list) do
-                    paintQuest(s:Piece("quest", makeQuest, rowH, 0), q)
+                    paintQuest(s:Piece("quest", makeQuest, rowH, 0, "quest:" .. tostring(q.id)), q)
                     shown = shown + 1
                 end
             end
@@ -427,9 +452,9 @@ function Journal.FillList(lift)
     s:ScrollTo(keep)
     if Journal.spot then Journal.Spot(Journal.spot) end   -- Questie may have drawn new icons
     local over = data.count > data.max
-    f.list.count:SetText(data.count .. "/" .. data.max)
+    DUI.Win.Parts.Count(f.list.count, data.count .. "/" .. data.max)
     local c = over and Style.INK.BAD or Journal.VALUE
-    f.list.count:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(f.list.count, "SetTextColor", c, 1)
     if lift then Win().Feel.Stagger(s.pieces, 0) end
 end
 
@@ -469,10 +494,10 @@ local function paintObj(b, o, lk)
     b.text:SetText(o.text or "")
     local done = o.done == true
     local c = done and Style.INK.GOOD or Journal.TEXT
-    b.text:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.text, "SetTextColor", c, 1)
     local frac
     if o.kind == "count" and (o.need or 0) > 0 then
-        b.count:SetText(o.have .. "/" .. o.need)
+        DUI.Win.Parts.Count(b.count, o.have .. "/" .. o.need, o.text)
         frac = math.min(1, (o.have or 0) / o.need)
     elseif o.kind == "bar" then
         b.count:SetText(o.pct .. "%")
@@ -481,7 +506,7 @@ local function paintObj(b, o, lk)
         b.count:SetText("")
     end
     local cc = done and Style.INK.GOOD or { Style.Pop() }   -- a count in progress uses the accent
-    b.count:SetTextColor(cc[1], cc[2], cc[3])
+    DUI.Palette.Paint(b.count, "SetTextColor", cc, 1)
     local bar = frac ~= nil
     b.bar:SetShown(bar)
     if bar then
@@ -512,6 +537,9 @@ local function rewardTiles(q, kind)
     local tiles = {}
     for i = 1, (type(count) == "number" and count or 0) do
         local name, texture, qty, quality, _, itemID = call(read, i, q.id)
+        -- An item not in the client's cache yet has no name; the page fills it in
+        -- when GET_ITEM_INFO_RECEIVED brings it.
+        if not plain(name) and type(itemID) == "number" then Journal.waitItems[itemID] = true end
         if plain(name) then
             tiles[#tiles + 1] = {
                 name = name, texture = texture, count = qty, quality = quality,
@@ -577,7 +605,7 @@ function Journal.FillQuest(lift)
     s:Piece("back", makeBack, 20, 0).Paint(false)
     s:Text(q.title, { size = Style.SIZE.head, color = { ns.Look.TitleColor(lk, q) }, gap = 6 })
     local tagged = db.questTags and q.tag
-    if tagged then ns.Look.PaintTag(s:Piece("tag", makeTag, ns.Look.TAG_H, 4).tag, lk, q.tag) end
+    if tagged then ns.Look.PaintTag(s:Piece("tag", makeTag, ns.Look.TAG_H, 4).tag, lk, q.tag, true) end
     s:Text(ns.Look.LevelLine(q), { size = Style.SIZE.small, color = Journal.DIM, gap = tagged and 5 or 2 })
     local story, steps = call(GetQuestLogQuestText, q.logIndex)
     if plain(story) then s:Text(story, { size = Style.SIZE.body, gap = 10 }) end
@@ -594,6 +622,11 @@ function Journal.FillQuest(lift)
         s:Text(steps, { size = Style.SIZE.body })
     end
     paintTime(s, q, lk)
+    -- A quest picked up far away (a dungeon's) may not be loaded in the client:
+    -- its rewards and experience read empty until the server sends them, and
+    -- QUEST_DATA_LOAD_RESULT fills the page again.
+    DUI.Npc.Data.LoadQuest(q.id)
+    Journal.waitItems = {}
     local money = call(GetQuestLogRewardMoney, q.id)
     local xp = call(GetQuestLogRewardXP, q.id)
     local given, choices = rewardTiles(q, "reward"), rewardTiles(q, "choice")
@@ -628,10 +661,11 @@ function Journal.CanAbandon(q)
 end
 
 -- Out of combat the map turns to the quest's zone (same as the tracker). In combat
--- addon code can't change the map, so just the ping.
+-- addon code can't change the map, and pinging the quest's pin from here would
+-- leave the game's ping pin tainted, so the click says so instead.
 function Journal.Map(q)
     if InCombatLockdown() then
-        if EventRegistry and EventRegistry.TriggerEvent then EventRegistry:TriggerEvent("MapCanvas.PingQuestID", q.id) end
+        ns.Clicks.OpenMap(q.id)
         return
     end
     ns.Clicks.OpenMap(q.id)
@@ -692,19 +726,24 @@ function Journal.BlobFollow(b, map)
     a = math.floor(a * 100 + 0.5) / 100
     if b.dluiAlpha == a then return end
     b.dluiAlpha = a
-    pcall(b.SetFillAlpha, b, math.floor(Journal.BLOB_FILL_ALPHA * a + 0.5))
-    pcall(b.SetBorderAlpha, b, math.floor(Journal.BLOB_BORDER_ALPHA * a + 0.5))
+    DUI.SafeCall(b.SetFillAlpha, b, math.floor(Journal.BLOB_FILL_ALPHA * a + 0.5))
+    DUI.SafeCall(b.SetBorderAlpha, b, math.floor(Journal.BLOB_BORDER_ALPHA * a + 0.5))
 end
 
+-- The ring and the area are made with no parent and then moved onto the map's
+-- canvas. The game's controller code rescans a window it manages when a frame is
+-- created under it, and that rescan is refused in combat; moving a frame in
+-- (SetParent) doesn't rescan, so this works in a fight too.
 local function makeBlob(child, map)
-    local ok, b = pcall(CreateFrame, "QuestPOIFrame", nil, child)
+    local ok, b = DUI.SafeReturn(CreateFrame, "QuestPOIFrame")
     if not ok or type(b) ~= "table" then return nil end
+    b:SetParent(child)
     b:SetAllPoints(child)
     b:EnableMouse(false)
-    pcall(b.SetFillTexture, b, Journal.BLOB_FILL)
-    pcall(b.SetBorderTexture, b, Journal.BLOB_BORDER)
+    DUI.SafeCall(b.SetFillTexture, b, Journal.BLOB_FILL)
+    DUI.SafeCall(b.SetBorderTexture, b, Journal.BLOB_BORDER)
     Journal.BlobFollow(b, map)
-    pcall(b.SetBorderScalar, b, 1)
+    DUI.SafeCall(b.SetBorderScalar, b, 1)
     b:SetScript("OnUpdate", function(self) Journal.BlobFollow(self, map) end)
     return b
 end
@@ -736,7 +775,8 @@ function Journal.PinFor(map, questID)
 end
 
 local function makeRing(child)
-    local r = CreateFrame("Frame", nil, child)
+    local r = CreateFrame("Frame")   -- no parent, then onto the canvas (see makeBlob)
+    r:SetParent(child)
     r:SetSize(Journal.RING_OUTER_SIZE, Journal.RING_OUTER_SIZE)
     r:EnableMouse(false)
     r.outer = r:CreateTexture(nil, "OVERLAY")
@@ -747,8 +787,8 @@ local function makeRing(child)
     r.inner:SetSize(Journal.RING_INNER_SIZE, Journal.RING_INNER_SIZE)
     r.inner:SetPoint("CENTER", r, "CENTER", 0, 0)
     r.inner:SetBlendMode("ADD")
-    if r.outer.SetAtlas then pcall(r.outer.SetAtlas, r.outer, Journal.RING_OUTER) end
-    if r.inner.SetAtlas then pcall(r.inner.SetAtlas, r.inner, Journal.RING_INNER) end
+    if r.outer.SetAtlas then DUI.SafeCall(r.outer.SetAtlas, r.outer, Journal.RING_OUTER) end
+    if r.inner.SetAtlas then DUI.SafeCall(r.inner.SetAtlas, r.inner, Journal.RING_INNER) end
     r.outer:SetAlpha(Journal.RING_ALPHA)
     r.inner:SetAlpha(Journal.RING_ALPHA)
     r:Hide()
@@ -771,7 +811,7 @@ end
 -- Lights questID's area and icon on the map (nil = none). Only on a map that shows
 -- quests, and with the game's "Quest objectives on the map" (questPOI) on.
 function Journal.Light(questID)
-    if blob then pcall(blob.DrawNone, blob) end
+    if blob then DUI.SafeCall(blob.DrawNone, blob) end
     if ring then ring:Hide() end
     if type(questID) ~= "number" then return end
     if type(GetCVarBool) == "function" and GetCVarBool("questPOI") == false then return end
@@ -787,8 +827,8 @@ function Journal.Light(questID)
         Journal.blob = blob
     end
     blob:SetFrameLevel(blobLevel(map))
-    pcall(blob.SetMapID, blob, mapID)
-    pcall(blob.DrawBlob, blob, questID, true)
+    DUI.SafeCall(blob.SetMapID, blob, mapID)
+    DUI.SafeCall(blob.DrawBlob, blob, questID, true)
 end
 
 function Journal.Track(q)
@@ -817,7 +857,10 @@ function Journal.Share(q)
         refuse(ERR_NOT_IN_COMBAT or L["Not in combat."])
         return
     end
-    if type(QuestLogPushQuest) == "function" and q.logIndex then QuestLogPushQuest(q.logIndex) end
+    if type(QuestLogPushQuest) == "function" and q.logIndex then
+        QuestLogPushQuest(q.logIndex)
+        if DUI.Sound then DUI.Sound.Kit("IG_QUEST_LOG_OPEN") end   -- the game's log plays it on a share
+    end
 end
 
 -- The footer's Abandon asks first (W.Confirm: "Abandon?", 3 s). Its second click
@@ -1035,8 +1078,21 @@ end
 
 -- Pages
 
+-- The map a quest's page turned away from (the game's returnMapID): going back to
+-- the list turns it back. Kept only out of combat, when the map may be turned.
+local returnMap = nil
+local function mapNow()
+    local map = _G.WorldMapFrame
+    local id = type(map) == "table" and type(map.GetMapID) == "function" and map:GetMapID() or nil
+    return type(id) == "number" and id or nil
+end
+
 function Journal.ShowList(lift)
     if not f then return end
+    if S.page == "quest" and returnMap and not InCombatLockdown() and C_Map and C_Map.OpenWorldMap then
+        DUI.SafeCall(C_Map.OpenWorldMap, returnMap)
+    end
+    returnMap = nil
     S.page, S.quest = "list", nil
     calm()
     Journal.Light(nil)
@@ -1047,8 +1103,16 @@ function Journal.ShowList(lift)
     if lift ~= false then Win().Feel.Stagger({ f.list.search }, 0) end
 end
 
-function Journal.ShowQuest(id)
-    if not (f and find(id)) then return end
+-- Opening a quest turns the map to it and pings it, as the game's log does
+-- (QuestMapFrame_ShowQuestDetails). there: the map is already on it (a tracker
+-- click opened it there, a pin on it was clicked).
+function Journal.ShowQuest(id, there)
+    local q = f and find(id)
+    if not q then return end
+    if not there then
+        if S.page ~= "quest" and not InCombatLockdown() then returnMap = mapNow() end
+        Journal.Map(q)
+    end
     S.page, S.quest = "quest", id
     calm()
     Journal.Spot(nil)
@@ -1067,6 +1131,12 @@ end
 local function padQuest(stop)
     if type(stop) == "table" and type(stop.quest) == "table" and stop.quest.id then return stop.quest, stop end
     if S.page == "quest" and S.quest then return find(S.quest), nil end
+end
+
+-- A zone's heading on the list: its zone's name.
+local function padZone(stop)
+    if S.page ~= "list" or type(stop) ~= "table" or type(stop.quest) == "table" then return nil end
+    return type(stop.zone) == "string" and stop.zone or nil
 end
 
 -- The map keeps its own controller footer under its bottom right corner (it
@@ -1099,11 +1169,16 @@ function Journal.PadSetup()
               return q and q.watched and (UNTRACK_QUEST or L["Untrack"]) or (TRACK_QUEST or L["Track"])
           end,
           run = function(at) local q = padQuest(at); if q then Journal.Track(q) end end },
+        -- On a zone's heading too: left to the game's own Y, the map opened its
+        -- header menu on Daylight UI's heading, which it can't read a zone from,
+        -- so Track all and Untrack all did nothing.
         { key = "Y", follow = true, label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
-          when = function(at) return padQuest(at) ~= nil end,
+          when = function(at) return padQuest(at) ~= nil or padZone(at) ~= nil end,
           run = function(at)
               local q, row = padQuest(at)
-              if q then Journal.Menu(q, row or f.quest.footer.frame) end
+              if q then return Journal.Menu(q, row or f.quest.footer.frame) end
+              local zone = padZone(at)
+              if zone then Journal.ZoneMenu(zone, at) end
           end },
         { key = "MENU_LEFT", follow = true, label = SEARCH or L["Search"],
           when = function() return S.page == "list" and f.list.search:IsVisible() end,
@@ -1111,7 +1186,19 @@ function Journal.PadSetup()
         { key = "B", follow = true, label = BACK or L["Back"],
           when = function() return S.page == "quest" end,
           run = function() Journal.ShowList() end },
+        -- The map's own footer turns D-pad left into "World Map" anywhere in its
+        -- quest log, so on the footer row Daylight UI steps left itself until
+        -- the left end (Show on map), where left is the map's again.
+        { key = "LEFT", follow = true,
+          when = function(at) return Journal.PadLeftOf(at) ~= nil end,
+          run = function(at) DUI.Pad.Aim(Journal.PadLeftOf(at)) end },
     }
+end
+
+-- The footer button left of the stop, if the stop is one of the footer's.
+function Journal.PadLeftOf(at)
+    if not (f and S.page == "quest" and type(at) == "table") then return nil end
+    return f.quest.footer:Beside(at, -1)
 end
 
 -- The tracker's click: open the map with the log on this quest's page. The map's
@@ -1139,25 +1226,75 @@ function Journal.Arrive()
     local id = want
     local late = id and GetTime() > wantUntil
     want, wantUntil = nil, nil
-    if id and not late and find(id) then Journal.ShowQuest(id) else Journal.ShowList(true) end
+    returnMap = nil
+    if id and not late and find(id) then Journal.ShowQuest(id, true) else Journal.ShowList(true) end
 end
 
+-- Whether two reads of the log hold the same values. A value the client keeps
+-- secret can't be compared, so it counts as a change.
+local function sameRead(a, b, depth)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" or depth > 6 then return false end
+    for k, v in pairs(a) do
+        local w = b[k]
+        if DUI.IsSecret(v) or DUI.IsSecret(w) then return false end
+        if type(v) == "table" then
+            if not sameRead(v, w, depth + 1) then return false end
+        elseif type(v) ~= "function" and v ~= w then
+            return false
+        end
+    end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+Journal.SameRead = function(a, b) return sameRead(a, b, 0) end
+
 -- Re-read the log and fill the visible page (no lift, it's an update).
-function Journal.Refresh(lift)
+-- onlyIfChanged: a quest log event. In a dungeon the party's quest updates
+-- fire many times a second, and every refill rebuilt the rows under the mouse,
+-- so a click on a quest, Track or Back never landed. Those refill only when
+-- something the page shows is different.
+function Journal.Refresh(lift, onlyIfChanged)
     if not (f and f:IsVisible()) then return end
-    data = Journal.Read()
+    local fresh = Journal.Read()
+    if onlyIfChanged and sameRead(data, fresh, 0) then return end
+    data = fresh
     if S.page == "quest" and S.quest and find(S.quest) then Journal.FillQuest(lift) else Journal.ShowList(lift) end
 end
 
-local pending = false
-function Journal.Soon()
+-- The log events that fire often and need a refill only when the read changes.
+Journal.QUIET = { QUEST_LOG_UPDATE = true, UNIT_QUEST_LOG_CHANGED = true }
+local pending, onlyQuiet = false, true
+function Journal.Soon(quiet)
+    if not quiet then onlyQuiet = false end
     if pending then return end
     pending = true
-    local function run() pending = false; DUI.SafeCall(Journal.Refresh, false) end
+    local function run()
+        local check = onlyQuiet
+        pending, onlyQuiet = false, true
+        DUI.SafeCall(Journal.Refresh, false, check)
+    end
     if C_Timer and C_Timer.After then C_Timer.After(0, run) else run() end
 end
 
-Journal.EVENTS = { "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_ACCEPTED", "QUEST_REMOVED",
+-- Item and quest data arrive for anything any addon asked about, often many
+-- in a row, so only the ones the open page waits for refill it.
+Journal.waitItems = {}
+function Journal.OnEvent(event, id)
+    if event == "GET_ITEM_INFO_RECEIVED" then
+        if not (S.page == "quest" and Journal.waitItems[id]) then return end
+    elseif event == "QUEST_DATA_LOAD_RESULT" then
+        if not (S.page == "quest" and S.quest == id) then return end
+    elseif event == "SUPER_TRACKING_CHANGED" and S.page == "quest" then
+        -- Another quest picked as the focus (its map pin, the tracker's icon) while a
+        -- page is open: the game's log leaves the page; this one turns to that quest's.
+        local now = call(api(C_SuperTrack, "GetSuperTrackedQuestID"))
+        if type(now) == "number" and now ~= 0 and now ~= S.quest and find(now) then Journal.ShowQuest(now, true) end
+    end
+    Journal.Soon(Journal.QUIET[event] == true)
+end
+
+Journal.EVENTS = { "QUEST_DATA_LOAD_RESULT", "GET_ITEM_INFO_RECEIVED", "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_ACCEPTED", "QUEST_REMOVED",
                    "QUEST_TURNED_IN", "GROUP_ROSTER_UPDATE", "UNIT_QUEST_LOG_CHANGED", "ZONE_CHANGED_NEW_AREA", "SUPER_TRACKING_CHANGED",
                    "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
 
@@ -1225,7 +1362,11 @@ function Journal.QuietList()
     for _, e in ipairs(Journal.LIST_PIN_EVENTS) do pcall(reg.UnregisterCallback, reg, e, qs) end
 end
 
-local function searchBox(page)
+-- The search box runs up to the quest count beside it. Its right side hangs off
+-- the count's left, so a wider font or count pushes the box shorter instead of
+-- running under it. Both sides are placed by their middles, on the count's line.
+Journal.COUNT_GAP = 8
+local function searchBox(page, count)
     local E = DUI.Win.EDGE
     local e = DUI.Widgets.Input(page, { search = true, maxLetters = 60, hint = SEARCH or L["Search"],
         onChange = function(text)
@@ -1234,21 +1375,127 @@ local function searchBox(page)
                 Journal.FillList(false)
             end
         end })
-    e:SetPoint("TOPLEFT", page, "TOPLEFT", E, -8)
-    e:SetPoint("TOPRIGHT", page, "TOPRIGHT", -64, -8)
+    e:SetPoint("LEFT", page, "TOPLEFT", E, Journal.COUNT_Y)
+    e:SetPoint("RIGHT", count, "LEFT", -Journal.COUNT_GAP, 0)
     return e
 end
 
 -- The panel's background at `journalOpacity`.
 function Journal.PaintBack()
     local bg = Style.BACKGROUND
-    f.bg:SetVertexColor(bg[1], bg[2], bg[3], db.journalOpacity)
+    DUI.Palette.Paint(f.bg, "SetVertexColor", bg, db.journalOpacity)
+end
+
+-- The holder shows while the journal is on and the game's panel is on screen,
+-- with the panel's strata, scale and fade. Its OnUpdate (only while shown) keeps
+-- up with the map fading as you move, a scale change, and the panel going away.
+local holder
+local function plainNumber(v) return type(v) == "number" and not (issecretvalue and issecretvalue(v)) end
+-- With the controller UI on, the game's D-pad reaches only buttons inside the
+-- window it focuses (the map), so the journal stays inside the panel there.
+function Journal.Inside()
+    return DUI.Pad.On() == true
+end
+
+-- Another addon's panel docked in the game's quest log (OpenMap's dungeon panel:
+-- Bosses, Quests, Loot) covers it from far above the log's own pieces. When the
+-- journal was the log's child it lay under such a panel; from its holder it steps
+-- aside instead. A small button another addon puts in the log doesn't count.
+Journal.COVER_EVERY = 0.2
+function Journal.Covered(qm)
+    local w, h = qm:GetWidth(), qm:GetHeight()
+    if not (plainNumber(w) and plainNumber(h)) or w <= 0 or h <= 0 then return false end
+    local mine = f:GetFrameLevel()
+    for _, c in ipairs({ qm:GetChildren() }) do
+        if c ~= f and not (c.IsForbidden and c:IsForbidden()) and c:IsShown() then
+            local level, cw, ch = c:GetFrameLevel(), c:GetWidth(), c:GetHeight()
+            if plainNumber(level) and level > mine and plainNumber(cw) and plainNumber(ch)
+                and cw >= w * 0.8 and ch >= h * 0.5 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- Looked at every COVER_EVERY on the holder's tick (it walks the log's children),
+-- at once from the map's hooks. While stepped aside the holder is hidden, so a
+-- slow ticker looks for the panel going away, and stops with it or the map.
+local ticking, coverAt, covered, aside = false, 0, false, nil
+local function stepAside(on)
+    if on and not aside then
+        aside = C_Timer.NewTicker(Journal.COVER_EVERY, function() Journal.Follow() end)
+    elseif not on and aside then
+        aside:Cancel()
+        aside = nil
+    end
+end
+
+function Journal.Follow()
+    local qm = Journal.Panel()
+    if not (holder and qm and f) then return end
+    local parent = Journal.Inside() and qm or holder
+    if f:GetParent() ~= parent and not InCombatLockdown() then
+        f:SetParent(parent)
+        f:SetAllPoints(qm)
+    end
+    if f:GetParent() == qm or not (f:IsShown() and qm:IsVisible()) then
+        stepAside(false)
+        if holder:IsShown() then holder:Hide() end
+        return
+    end
+    local now = GetTime()
+    if not ticking or now >= coverAt then
+        coverAt = now + Journal.COVER_EVERY
+        covered = Journal.Covered(qm)
+    end
+    stepAside(covered)
+    if covered then
+        if holder:IsShown() then holder:Hide() end
+        return
+    end
+    local strata = qm:GetFrameStrata()
+    if holder:GetFrameStrata() ~= strata then holder:SetFrameStrata(strata) end
+    local ui = UIParent:GetEffectiveScale()
+    local scale = ui > 0 and qm:GetEffectiveScale() / ui or 1
+    if math.abs(holder:GetScale() - scale) > 0.0001 then holder:SetScale(scale) end
+    -- Unreadable (a secret alpha somewhere up the map's chain): left as it is.
+    local uiAlpha, mapAlpha = UIParent:GetEffectiveAlpha(), qm:GetEffectiveAlpha()
+    if plainNumber(uiAlpha) and plainNumber(mapAlpha) then
+        local alpha = uiAlpha > 0 and math.min(1, mapAlpha / uiAlpha) or 0
+        if math.abs(holder:GetAlpha() - alpha) > 0.001 then holder:SetAlpha(alpha) end
+    end
+    if not holder:IsShown() then holder:Show() end
 end
 
 function Journal.Build()
     local qm = Journal.Panel()
     if f or not qm then return f end
-    f = CreateFrame("Frame", "DaylightUIQuestJournal", qm)
+    holder = CreateFrame("Frame", "DaylightUIQuestJournalHolder", UIParent)
+    holder:SetAllPoints(UIParent)
+    holder:Hide()
+    holder:SetScript("OnUpdate", function()
+        ticking = true
+        Journal.Follow()
+        ticking = false
+    end)
+    Journal.holder = holder
+    -- Shown with the map (the game's OnShow has laid the panel out by then; once
+    -- more a frame later in case it lays it out after), and after the map's side
+    -- panel opens or closes (SetQuestLogPanelShown ends in UpdateUIPanelPositions).
+    local map = _G.WorldMapFrame
+    if type(map) == "table" and map.HookScript then
+        map:HookScript("OnShow", function()
+            Journal.Follow()
+            C_Timer.After(0, Journal.Follow)
+        end)
+        map:HookScript("OnHide", Journal.Follow)
+    end
+    if type(_G.UpdateUIPanelPositions) == "function" then
+        hooksecurefunc("UpdateUIPanelPositions", Journal.Follow)
+    end
+    DUI.On("PadChanged", function() DUI.AfterCombat(Journal.Follow, "journal:follow") end)
+    f = CreateFrame("Frame", "DaylightUIQuestJournal", holder)
     f:SetAllPoints(qm)
     f:SetFrameLevel(Journal.LEVEL)
     f:EnableMouse(true)
@@ -1263,9 +1510,9 @@ function Journal.Build()
     local Parts = DUI.Win.Parts
     f.list = CreateFrame("Frame", nil, f)
     f.list:SetAllPoints(f)
-    f.list.search = searchBox(f.list)
     f.list.count = Style.Text(f.list, Style.SIZE.small, "RIGHT")
-    f.list.count:SetPoint("RIGHT", f.list, "TOPRIGHT", -DUI.Win.EDGE, -21)
+    f.list.count:SetPoint("RIGHT", f.list, "TOPRIGHT", -DUI.Win.EDGE, Journal.COUNT_Y)
+    f.list.search = searchBox(f.list, f.list.count)
     f.list.stack = Parts.Stack(f.list, { top = Journal.TOP, bottom = 8 })
 
     f.quest = CreateFrame("Frame", nil, f)
@@ -1283,11 +1530,13 @@ function Journal.Build()
     Journal.warn = warn
 
     f.events = CreateFrame("Frame")
-    f.events:SetScript("OnEvent", function() Journal.Soon() end)
+    f.events:SetScript("OnEvent", function(_, event, id) Journal.OnEvent(event, id) end)
     f:SetScript("OnShow", function()
         -- The game sets the panel's strata when the map takes it (HIGH).
         if qm.GetFrameStrata then f:SetFrameStrata(qm:GetFrameStrata()) end
-        f:SetFrameLevel(Journal.LEVEL)
+        -- Over the panel's own pieces: no longer its child, so never under its level.
+        local base = type(qm.GetFrameLevel) == "function" and qm:GetFrameLevel() or 0
+        f:SetFrameLevel(math.max(Journal.LEVEL, base + 100))
         for _, e in ipairs(Journal.EVENTS) do pcall(f.events.RegisterEvent, f.events, e) end
         Journal.Veil(true)   -- a piece the game created since
         S.query = f.list.search:GetText() or ""
@@ -1327,9 +1576,11 @@ function Journal.Apply()
         Journal.QuietList()
         Journal.Veil(true)
         f:Show()
+        Journal.Follow()
         if f:IsVisible() then Journal.Refresh(true) end
     elseif f then
         f:Hide()
+        Journal.Follow()
         Journal.Veil(false)
     end
 end

@@ -252,7 +252,8 @@ local function wanted(r)
         for role in pairs(Browse.need) do if can[Data().ROLE_KEY[role]] then return true end end
         return false
     end
-    local _, open = Data().Places(r)
+    local _, open, free = Data().Places(r)
+    if free > 0 then return true end
     for role in pairs(Browse.need) do if (open[role] or 0) > 0 then return true end end
     return false
 end
@@ -267,7 +268,7 @@ local function rowOf(s, r)
     return ns.Rows.Row(s, { kind = "group", height = r.note and ns.Rows.GROUP_NOTE or ns.Rows.GROUP, result = r, sep = true,
         text = r.mine and (L["Your listing"] .. ": " .. r.text) or r.text,
         color = Style.INK.VALUE,
-        sub = sub, note = r.note, roles = ns.Rows.Badges(r), age = ns.Rows.Age(r.age), dim = r.delisted,
+        sub = sub, note = r.note, roles = ns.Rows.Badges(r), value = ns.Rows.RoleCounts(r), age = ns.Rows.Age(r.age), dim = r.delisted,
         picked = Browse.open == r.id,
         onEnter = function(b) ns.Rows.Tip(b, r) end,
         onClick = function() Browse.Toggle(r.id) end,
@@ -302,18 +303,27 @@ function Browse.Spec(r)
             people[#people + 1] = { role = item.role, name = ns.Listing.ROLE_WORD[item.role]() }
         end
         if #people > 0 then rows[#rows + 1] = { label = L["Can be"], people = people } end
-    elseif r.size > ns.Rows.MEMBERS then
+    elseif not ns.Rows.ByName(r) then
+        -- Too many to name (a raid): the role counts, then how many of each class.
         local text, of = ns.Rows.Counts(r)
         add(L["In the group"], text .. "   " .. of, nil, 2)
+        add(CLASS or L["Class"], ns.Rows.Classes(r), nil, 4)
     else
         for _, m in ipairs(r.members) do
             people[#people + 1] = { role = m.role, name = ns.Rows.Named(m.name, m.class), level = m.level }
         end
-        local _, open = Data().Places(r)
-        for _, role in ipairs(Data().ROLES) do
-            for _ = 1, open[role] do people[#people + 1] = { role = role, open = true, name = L["Open spot"] } end
+        if ns.Rows.Spots(r) then
+            local _, open, free = Data().Places(r)
+            for _, role in ipairs(Data().ROLES) do
+                for _ = 1, open[role] do people[#people + 1] = { role = role, open = true, name = L["Open spot"] } end
+            end
+            for _ = 1, free do people[#people + 1] = { open = true, name = L["Open spot"] } end
         end
         if #people > 0 then rows[#rows + 1] = { label = L["In the group"], people = people } end
+        if not ns.Rows.Spots(r) then
+            local text, of = ns.Rows.Counts(r)
+            add(nil, text .. "   " .. of, nil, 2)
+        end
     end
     local buttons = {}
     if r.mine then
@@ -322,7 +332,7 @@ function Browse.Spec(r)
     elseif type(r.leader.name) == "string" then
         local can = Data().CanInvite(r)
         if can then buttons[#buttons + 1] = { text = INVITE or L["Invite"], primary = true, onClick = function() acts.invite(r) end } end
-        buttons[#buttons + 1] = { text = WHISPER or L["Whisper"], primary = not can, onClick = function() acts.whisper(r) end }
+        buttons[#buttons + 1] = { text = WHISPER or L["Whisper"], primary = not can, whisper = { name = r.leader.name }, onClick = function() acts.whisper(r) end }
     end
     local icon
     if r.leader.class and DUI.ClassIcon then icon = { DUI.ClassIcon(r.leader.class) } end
@@ -368,6 +378,16 @@ function Browse.Render(page, keep)
     local mine, groups, solo = {}, {}, {}
     -- Delisted: the last search still includes the player's listing until the next one.
     local listed = Data().Entry() ~= nil
+    -- Listed but missing from the search's answer (made a moment before it): read it from
+    -- the listing itself.
+    if listed and not Browse.searching then
+        local found = false
+        for _, r in ipairs(list) do if r.mine then found = true; break end end
+        local r = not found and Data().Mine()
+        if r then
+            list = { r, unpack(list) }
+        end
+    end
     for _, r in ipairs(list) do
         if Browse.act and not tContains(r.acts, Browse.act) then
             -- not the selected activity
@@ -474,7 +494,7 @@ function Browse.Build(page)
             Browse.Render(nil, true)
         end)
         b:HookScript("OnEnter", function(self)
-            W().Tooltip(self, ns.Listing.ROLE_WORD[role](), L["Open spot"])
+            W().Tooltip(self, ns.Listing.ROLE_WORD[role](), L["Groups with an open spot for this role, and solo players who can play it."])
         end)
         b:HookScript("OnLeave", function() W().HideTooltip() end)
         page.needs[i] = b

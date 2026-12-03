@@ -161,7 +161,7 @@ function Builds.Say(text, bad)
     local fs = page.buildSay
     fs:SetText(text or "")
     local c = bad and DUI.Tips.WARN or DUI.Tips.TEXT
-    fs:SetTextColor(c[1], c[2], c[3], 1)
+    DUI.Palette.Paint(fs, "SetTextColor", c, 1)
     fs:SetShown(text ~= nil)
     local token = {}
     Builds.sayToken = token
@@ -218,7 +218,7 @@ function Builds.OpenBox(mode)
     box.mode = mode
     box.note:SetText("")
     local tc = DUI.Tips.TEXT
-    box.note:SetTextColor(tc[1], tc[2], tc[3], 1)
+    DUI.Palette.Paint(box.note, "SetTextColor", tc, 1)
     if mode == "save" then
         box.title:SetText(L["Save these talents as"])
         box.edit:SetText(string.format(L["Build %d"], #Builds.List() + 1))
@@ -255,7 +255,7 @@ function Builds.Confirm()
         else
             box.note:SetText(#Builds.List() >= Builds.MAX and L["That's as many builds as a set keeps: delete one first."]
                 or L["Spend some points first, and give it a name."])
-            box.note:SetTextColor(warn[1], warn[2], warn[3], 1)
+            DUI.Palette.Paint(box.note, "SetTextColor", warn, 1)
         end
     elseif box.mode == "paste" then
         local staged, reason = Builds.Paste(text)
@@ -264,7 +264,7 @@ function Builds.Confirm()
             report(staged, reason)
         else
             box.note:SetText(reason or L["Nothing to change."])
-            box.note:SetTextColor(warn[1], warn[2], warn[3], 1)
+            DUI.Palette.Paint(box.note, "SetTextColor", warn, 1)
         end
     else
         Builds.CloseBox()

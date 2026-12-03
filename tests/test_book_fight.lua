@@ -31,7 +31,7 @@ local function settle() frame(30) end
 
 local function open(ns) return DaylightUI.Win.IsOpen(ns.Window.frame) end
 local function layer(ns) return ns.Fight.h end
-local function veil() return DaylightUI.Win.Followers.veil end
+local function aside() return DaylightUI.Win.Followers.aside end
 
 -- A long book: one line of 40 spells, more than the list shows.
 local function longBook()
@@ -51,7 +51,7 @@ end
 T.test("book fight: P in a fight opens ours on the spellbook, no error, the game's stays parked", function()
     local ns = load({ loaded = true })
     stub.EnterCombat()
-    T.eq(PlayerSpellsFrame:GetParent(), veil(), "not handed back")
+    T.eq(PlayerSpellsFrame:GetParent(), aside(), "not handed back")
     T.noerror(function() BW.Key("P"); settle() end)
     T.eq(open(ns), true)
     T.eq(ns.Window.frame.current, "spells")
@@ -211,7 +211,11 @@ T.test("book fight: the window holds still: no drag, grip, scale or making room"
     T.eq(DaylightUI.Win.Held(ns.Window.frame), false)
 end)
 
-T.test("book fight: after the fight, ours opened in it gets the game's book back under it", function()
+-- Opening the game's book from Daylight UI's code would run it tainted: its spell
+-- slots are filled under that taint, and in the next fight every cooldown update
+-- errors (SetCooldown refuses the secret cooldown). So after the fight the game's
+-- keys stay Daylight UI's until its window closes, and the game's book stays shut.
+T.test("book fight: after the fight, ours opened in it keeps the keys, the game's book stays shut", function()
     local ns = load({ loaded = true })
     stub.EnterCombat()
     BW.Key("N")
@@ -219,15 +223,38 @@ T.test("book fight: after the fight, ours opened in it gets the game's book back
     T.eq(PlayerSpellsFrame:IsShown(), false)
     stub.LeaveCombat()
     frame(2)
+    T.eq(#BW.Calls("TaintedOpen"), 0, "never opened from Daylight UI's code")
+    T.eq(PlayerSpellsFrame:IsShown(), false)
+    T.eq(layer(ns).close:IsShown(), false)
+    T.eq(open(ns), true)
+    BW.Key("P")
+    settle()
+    T.eq(open(ns), true)
+    T.eq(ns.Window.frame.current, "spells", "P turns to the spellbook")
+    BW.Key("P")
+    settle()
+    T.eq(open(ns), false, "P again closes it")
     T.isnil(stub.overrides.P, "P is the game's again")
     T.isnil(stub.overrides.N)
-    T.eq(layer(ns).close:IsShown(), false)
-    T.eq(PlayerSpellsFrame:IsShown(), true, "the game's book opened again, parked")
-    T.eq(PlayerSpellsFrame:GetTab(), BW.TALENTS)
-    T.eq(PlayerSpellsFrame:GetParent(), veil())
+    T.isnil(stub.overrides.ESCAPE)
+    BW.Key("N")
+    settle()
+    T.eq(PlayerSpellsFrame:IsShown(), true, "the game's own key opens it again")
+    T.eq(ns.Window.frame.current, "talents")
+end)
+
+T.test("book fight: Escape after the fight closes the window opened in it", function()
+    local ns = load({ loaded = true })
+    stub.EnterCombat()
+    BW.Key("P")
+    settle()
+    stub.LeaveCombat()
+    frame(2)
     BW.Escape()
     settle()
-    T.eq(open(ns), false, "Escape closes both again")
+    T.eq(open(ns), false, "Escape closes it")
+    T.isnil(stub.overrides.ESCAPE, "Escape is the game's again")
+    T.eq(#BW.Calls("TaintedOpen"), 0)
 end)
 
 T.test("book fight: switched off, a fight hands the game's book back as before", function()
@@ -265,9 +292,72 @@ T.test("book fight: a fight starting with the list already right reads nothing a
     DaylightUI:Set("Book", "hideLowRanks", false)
     stub.RunTimers()
     stub.EnterCombat()
-    T.eq(reads, 1, "a setting changed while it was shut: read again")
+    T.eq(reads, 1, "a setting changed while it was shut: read again (once, ahead of the pull)")
     stub.LeaveCombat()
     ns.SpellData.Read = read
+end)
+
+-- Counts the work a pull does on its first frame: spell list reads, cast
+-- buttons given new attributes, and secure layouts of the list.
+local function pullWork(ns)
+    local W = DaylightUI.Win
+    local reads, sets, lays = 0, 0, 0
+    local read, set, exec = ns.SpellData.Read, W.SetCast, _G.SecureHandlerExecute
+    ns.SpellData.Read = function(...) reads = reads + 1; return read(...) end
+    W.SetCast = function(...) sets = sets + 1; return set(...) end
+    _G.SecureHandlerExecute = function(f, ...)
+        if f == ns.Fight.h.list then lays = lays + 1 end
+        return exec(f, ...)
+    end
+    stub.EnterCombat()
+    ns.SpellData.Read, W.SetCast, _G.SecureHandlerExecute = read, set, exec
+    return reads, sets, lays
+end
+
+T.test("book fight: a pull on an unchanged list rewrites no cast button", function()
+    local ns = load({ loaded = true })
+    stub.EnterCombat()
+    T.truthy(#casts(ns) > 0, "the list has cast buttons")
+    stub.LeaveCombat()
+    stub.RunTimers()
+    local reads, sets, lays = pullWork(ns)
+    T.eq(reads, 0, "nothing read again")
+    T.eq(sets, 0, "no cast button given its attributes again")
+    T.eq(lays, 0, "the list isn't laid out again")
+    stub.LeaveCombat()
+end)
+
+T.test("book fight: spells changing while the book is shut are laid out before the pull", function()
+    local ns = load({ loaded = true })
+    stub.EnterCombat()
+    stub.LeaveCombat()
+    stub.RunTimers()
+    local items = BW.book.lines[2].items
+    items[#items + 1] = { name = "Overpower", sub = "Rank 1", spellID = 7384, icon = 23 }
+    stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE")
+    stub.FireEvent("SPELLS_CHANGED")
+    stub.RunTimers()   -- a moment later, still out of combat
+    local reads, sets = pullWork(ns)
+    T.eq(reads, 0, "the list was read ahead, not on the fight's first frame")
+    T.eq(sets, 0, "the cast buttons were set ahead too")
+    local found
+    for _, b in ipairs(casts(ns)) do
+        if b:GetAttribute("spell") == 7384 then found = b end
+    end
+    T.truthy(found, "the new spell has its cast button in the fight")
+    T.eq(found:GetAttribute("type1"), "spell")
+    stub.LeaveCombat()
+end)
+
+T.test("book fight: a spell change in a fight, book shut, is laid out once it ends", function()
+    local ns = load({ loaded = true })
+    stub.EnterCombat()
+    stub.FireEvent("SPELLS_CHANGED")
+    stub.LeaveCombat()
+    stub.RunTimers()
+    local reads = pullWork(ns)
+    T.eq(reads, 0, "read after the last fight, not at the next pull")
+    stub.LeaveCombat()
 end)
 
 T.test("book fight: a /reload in a fight builds the layer after it; that fight keeps the game's book", function()

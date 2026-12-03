@@ -516,10 +516,10 @@ T.test("the power bar's grips: its thickness, with the frame growing by as much"
     T.eq(pw.size.link.h.key, "target.height", "the frame grows with it, so the health bar keeps its size")
 end)
 
-T.test("raid tiles: the power bar goes to 20 px, the tile to 80 tall", function()
+T.test("raid tiles: the power bar goes to 80 px, as tall as the tile", function()
     local _, ns = load()
     local pw = byLabel(sample(ns, "raid").Parts())["Power bar"]
-    T.eq(pw.size.max.h, 20)
+    T.eq(pw.size.max.h, 80)
     T.eq(pw.size.link.h.max, 80)
 end)
 
@@ -551,10 +551,10 @@ T.test("the player's level badge shows on its preview and drags in Design mode",
     for _, p in ipairs(s.Parts()) do if p.label == "Level" then part = p end end
     T.truthy(part, "the badge is on the preview")
     T.truthy(part.move and part.move.spotKey == "player.levelPos", "it moves by levelPos")
-    T.eq(part.move.xKey, "player.levelX")    T.eq(part.move.xKey, "player.levelX")
+    T.eq(part.move.xKey, "player.levelX")
     local at = part.region or (part.at and part.at(s.f))
-    T.truthy(at == nil or at:IsShown(), "what the preview picks stays shown, whatever the badge's style")
-    DUI:Set("UnitFrames", "player.levelStyle", "number")
+    T.truthy(at and at:IsShown(), "what the preview picks stays shown, whatever the badge's style")
+    DUI:Set("UnitFrames", "player.levelCircle", false)
     local s2 = sample(ns, "player")
     local part2
     for _, p in ipairs(s2.Parts()) do if p.label == "Level" then part2 = p end end

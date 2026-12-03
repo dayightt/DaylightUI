@@ -396,6 +396,16 @@ T.test("long names cap the tab and are cut short to fit it", function()
     T.truthy(f.tab:GetWidth() < f:GetWidth() * 0.4, "short names shrink the tab again")
 end)
 
+T.test("a name tab fits the name even when the frame's own text answers a secret width", function()
+    local f, ns = make(TARGET, TCFG)
+    -- After a secret name, the client can answer a secret width for the
+    -- frame's text though the name now shown is plain.
+    f.nameText.GetStringWidth = function() return stub.Secret(28) end
+    stub.units.target = { name = "Echo", isPlayer = true, reaction = 5 }
+    ns.UF.UpdateIdentity(f)
+    T.truthy(f.tab:GetWidth() < f:GetWidth() * 0.4, "the tab fits Echo, not half the frame")
+end)
+
 T.test("the fills' moving edges share the frame's angle", function()
     local f = make(TARGET, TCFG)
     local S = DaylightUI.Style
@@ -467,6 +477,42 @@ T.test("incoming heals and absorbs hang off the health fill, heals first", funct
     T.near(f.heals.wedge:GetWidth(), f.healthCut)
 end)
 
+-- A heal smaller than the slant: the wedge used to fill the whole triangle
+-- under the fill's edge while the heal's own angled end stopped partway, so a
+-- square step showed below it (seen in game). Each wedge wears its segment's
+-- angled end, so the two lines stay parallel at any amount.
+T.test("a heal smaller than the slant keeps one straight angled end", function()
+    local S
+    local function wears(tex, m)
+        for _, x in ipairs(tex.__masks or {}) do if x == m then return true end end
+        return false
+    end
+    local function check(f, label)
+        S = DaylightUI.Style
+        for _, s in ipairs({ f.heals, f.absorbs }) do
+            local m = S.GetFillMask(s)
+            T.truthy(m and m.added, label .. ": the segment's end is angled")
+            T.truthy(wears(s.wedge:GetStatusBarTexture(), m), label .. ": its wedge is cut by that end")
+            T.truthy(#(s.wedge:GetStatusBarTexture().__masks or {}) <= 3, label)
+        end
+    end
+    local f, ns = make(TARGET, TCFG)
+    stub.units.target = { name = "Pal", isPlayer = true, class = "MAGE", health = 20, maxHealth = 50, pct = 40,
+                          incoming = 1, absorbs = 1 }
+    ns.UF.UpdateAll(f, true)
+    check(f, "target")
+    local g, gns = make({ unit = "player", label = "Player", power = true, slant = "right", tab = true },
+        { width = 220, height = 50, powerHeight = 13, showName = true, slant = true, slantOuter = true })
+    check(g, "player, both ends angled")
+    -- Laid out again (a setting changed): still one cut each, not two.
+    gns.UF.LayoutPrediction(g)
+    local n = 0
+    for _, x in ipairs(g.heals.wedge:GetStatusBarTexture().__masks or {}) do
+        if x == S.GetFillMask(g.heals) then n = n + 1 end
+    end
+    T.eq(n, 1, "laid out again: one cut")
+end)
+
 T.test("heal and shield bars follow the health bar's size (laid out before it had one)", function()
     local f = make(TARGET, TCFG)
     f.health:SetWidth(0)
@@ -505,6 +551,123 @@ T.test("the wedge's mask sits on its back side, so only the triangle shows", fun
         { width = 220, height = 50, powerHeight = 13, showName = true, showPercent = true, slant = true })
     p = g.heals.wedge.mask:GetPoint(1)
     T.eq(p, "TOPLEFT", "growing right: off its left")
+end)
+
+-- The bar ends a frame's shell is cut with: { left = "straight"|"slash"|"backslash", right = ... }.
+local function shapeOf(f)
+    local S = DaylightUI.Style
+    local sl = S.GetSlant(f)
+    local out = {}
+    for _, e in ipairs({ "left", "right" }) do
+        local on = sl and sl.cut > 0 and (sl.side == e or sl.side == "both")
+        local flip = sl and (sl.under == e or sl.under == "both")
+        out[e] = S.EndGlyph(e, on, flip)
+    end
+    return out
+end
+
+T.test("bar ends: all four shapes on the player frame, each end on its own", function()
+    local SPEC = { unit = "player", label = "Player", power = true, slant = "right", tab = true }
+    local base = { width = 220, height = 50, powerHeight = 13, showName = true, showPercent = true, portrait = "none" }
+    -- The player's inner end is its right. { inner angled, inner flipped, outer angled, outer flipped }
+    local cases = {
+        { "/--/", { true, false, true, true }, "slash", "slash" },
+        { "\\--/", { true, false, true, false }, "backslash", "slash" },
+        { "/--\\", { true, true, true, true }, "slash", "backslash" },
+        { "\\--\\", { true, true, true, false }, "backslash", "backslash" },
+    }
+    for _, c in ipairs(cases) do
+        local cfg = {}
+        for k, v in pairs(base) do cfg[k] = v end
+        cfg.slant, cfg.slantUnder, cfg.slantOuter, cfg.slantUnderOuter = c[2][1], c[2][2], c[2][3], c[2][4]
+        local f = make(SPEC, cfg)
+        local shape = shapeOf(f)
+        T.eq(shape.left, c[3], c[1] .. ": left end")
+        T.eq(shape.right, c[4], c[1] .. ": right end")
+        -- The health fill runs toward the right end and takes its shape.
+        local edge, cut, under = DaylightUI.Style.GetFillAngle(f.health)
+        T.eq(edge, "right", c[1])
+        T.truthy(cut > 0, c[1])
+        T.eq(under == true, c[4] == "backslash", c[1] .. ": the fill's edge leans like the right end")
+        T.eq(f.outerCut > 0, true, c[1] .. ": the outer end is cut")
+    end
+end)
+
+T.test("bar ends: a portrait on the frame keeps the outer end straight", function()
+    local f = make({ unit = "player", label = "Player", power = true, slant = "right", tab = true, portrait = true },
+        { width = 220, height = 50, powerHeight = 13, showName = true, slant = true, slantOuter = true,
+          portrait = "class", portraitScale = 1 })
+    T.eq(shapeOf(f).left, "straight", "the ring covers it")
+    T.eq(f.outerCut, 0)
+end)
+
+T.test("bar ends: a reversed fill takes the outer end's shape", function()
+    local cfg = {}
+    for k, v in pairs(TCFG) do cfg[k] = v end
+    -- The target: inner end left, outer end right flipped (\), filling from the inner end.
+    cfg.slantOuter, cfg.slantUnderOuter, cfg.reverseFill = true, true, true
+    local f = make(TARGET, cfg)
+    local edge, cut, under = DaylightUI.Style.GetFillAngle(f.health)
+    T.eq(edge, "right", "reversed, it runs toward the outer end")
+    T.truthy(cut > 0)
+    T.eq(under, true)
+    cfg.slantOuter = false
+    f = make(TARGET, cfg)
+    T.isnil((DaylightUI.Style.GetFillAngle(f.health)), "a straight outer end: a square edge")
+end)
+
+T.test("bar ends: on a flipped end, heals, shields, overheal and overshield lean with it, in a fight", function()
+    local cfg = {}
+    for k, v in pairs(TCFG) do cfg[k] = v end
+    -- The target's inner end (left) flipped, the outer end angled too: /--/.
+    cfg.slantUnder, cfg.slantOuter, cfg.slantUnderOuter = true, true, false
+    cfg.dotTint = true
+    local spec = {}
+    for k, v in pairs(TARGET) do spec[k] = v end
+    spec.dots = true
+    local f, ns = make(spec, cfg)
+    stub.EnterCombat()
+    stub.units.target = { name = "Pal", isPlayer = true, class = "MAGE", health = stub.Secret(20), maxHealth = stub.Secret(50),
+                          pct = stub.Secret(40), incoming = stub.Secret(900), absorbs = stub.Secret(400) }
+    ns.UF.UpdateAll(f, true)
+    local S = DaylightUI.Style
+    local edge, cut, under = S.GetFillAngle(f.health)
+    T.eq(edge, "left"); T.eq(under, true)
+    for _, s in ipairs({ f.heals, f.absorbs }) do
+        local e2, c2, u2 = S.GetFillAngle(s)
+        T.eq(e2, edge); T.near(c2, cut); T.eq(u2, true, "the segment's edge is flipped too")
+        -- The wedge fills the triangle the flipped edge leaves: the left end's
+        -- trail turned round, which is the right end's cut image.
+        T.eq(s.wedge.mask.__texture, DaylightUI.MEDIA .. "mask-slant-r.png")
+        T.truthy(s.wedge:IsShown())
+        for _, tex in ipairs({ s:GetStatusBarTexture(), s.wedge:GetStatusBarTexture() }) do
+            T.truthy(#(tex.__masks or {}) <= 3)
+        end
+    end
+    -- The overheal past the frame's end is cut by that end: the left end leans under.
+    local clipped = false
+    for _, m in ipairs(f.heals:GetStatusBarTexture().__masks or {}) do
+        if m.__texture == DaylightUI.MEDIA .. "mask-trail-r.png" then clipped = true end
+    end
+    T.truthy(clipped, "overheal is cut along the flipped end")
+    -- The overshield and its line stay inside both ends.
+    T.eq(#(f.overshield:GetStatusBarTexture().__masks or {}), 2)
+    -- Class layers and the DoT veil fit in three masks with both ends angled.
+    T.truthy(#(f.dotVeil.bar:GetStatusBarTexture().__masks or {}) <= 3)
+end)
+
+T.test("bar ends: on a flipped end the cost shade and druid mana lean with the power fill", function()
+    local f = make({ unit = "player", label = "Player", power = true, slant = "right", tab = true },
+        { width = 220, height = 50, powerHeight = 13, showName = true, slant = true, slantUnder = true,
+          slantOuter = true, costPreview = true })
+    local S = DaylightUI.Style
+    local e, c, u = S.GetFillAngle(f.power)
+    T.eq(e, "right"); T.eq(u, true)
+    local e2, _, u2 = S.GetFillAngle(f.cost)
+    T.eq(e2, e); T.eq(u2, true)
+    local e3, c3, u3 = S.GetFillAngle(f.altMana)
+    T.eq(e3, e); T.eq(u3, true); T.truthy(c3 > 0 and c3 < c)
+    T.truthy(#(f.cost:GetStatusBarTexture().__masks or {}) <= 3)
 end)
 
 T.test("power text shows on the power bar when turned on", function()
@@ -564,6 +727,25 @@ T.test("a cast shades the power it will use, and stops when the cast ends", func
         stub.FireEvent(e, "player", "guid", 123)
         T.falsy(f.cost:IsShown(), e)
     end
+    stub.spellCosts = nil
+end)
+
+-- A hunter's Aimed Shot: Auto Shot lands (its own SUCCEEDED) and a key pressed
+-- mid-cast fails ("another action is in progress") while the cast runs on.
+-- Only the end of this cast may take its shade away.
+T.test("the cost shade stays for the whole cast while other casts end around it", function()
+    local f = costFrame({ costPreview = true })
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "aimed", 123)
+    T.truthy(f.cost:IsShown())
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "auto", 75)
+    T.truthy(f.cost:IsShown(), "Auto Shot landing mid-cast")
+    stub.FireEvent("UNIT_SPELLCAST_FAILED", "player", "other", 1978)
+    T.truthy(f.cost:IsShown(), "another spell refused mid-cast")
+    stub.FireEvent("ACTIONBAR_UPDATE_STATE")
+    T.truthy(f.cost:IsShown(), "an action bar refresh")
+    T.eq(f.cost.__value, 50)
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "aimed", 123)
+    T.falsy(f.cost:IsShown(), "the cast itself ending")
     stub.spellCosts = nil
 end)
 
@@ -830,6 +1012,255 @@ T.test("the overshield's own options: off, from the other end, its own color and
     UF.ConfigureColors(nil)
 end)
 
+-- Heal absorbs and your heals apart (Colors page). Both off by default, so a
+-- frame draws exactly as before.
+local function healUnit(extra)
+    local u = { name = "Pal", isPlayer = true, class = "MAGE", health = 30, maxHealth = 50, pct = 60,
+                incoming = 20, incomingMine = 8, absorbs = 5, healAbsorbs = 0 }
+    for k, v in pairs(extra or {}) do u[k] = v end
+    return u
+end
+
+T.test("heal absorbs and your own heals are off by default: the heal bar and the calculator as before", function()
+    local f, ns = make(TARGET, TCFG)
+    local UF = ns.UF
+    local d = ns.DEFAULTS.colors
+    T.eq(d.healAbsorbs, false, "heal absorbs off")
+    T.eq(d.ownHealPaint, "heals", "your heals in the heal color")
+    UF.ConfigureColors(d)
+    UF.LayoutPrediction(f)
+    local hc = stub.HealCalc({ healAbsorbMode = stub.HEAL_CALC_ENUMS.UnitHealAbsorbMode.Total })
+    stub.units.target = healUnit({ healAbsorbs = 15 })
+    UF.UpdatePrediction(f)
+    local calc = hc.made[1]
+    T.isnil(hc.lastHealer, "no healer asked for")
+    T.eq(calc.healAbsorbMode, Enum.UnitHealAbsorbMode.Total, "the heal absorb mode left as the client made it")
+    T.eq(f.heals.__value, 20, "every heal in the one bar")
+    T.eq(f.heals.__barColor[1], d.healColor[1])
+    T.falsy(f.healsOther:IsShown(), "no second heal bar")
+    T.falsy(f.healAbsorbs:IsShown(), "no heal absorb bar")
+    local _, rel = f.absorbs:GetPoint(1)
+    T.eq(rel, f.heals:GetStatusBarTexture(), "the shield still hangs off the heals")
+    UF.ConfigureColors(nil)
+end)
+
+T.test("heal absorbs: striped over the end of the health in their own color, net of incoming heals", function()
+    local f, ns = make(TARGET, TCFG)
+    local UF = ns.UF
+    local hc = stub.HealCalc({ healAbsorbMode = stub.HEAL_CALC_ENUMS.UnitHealAbsorbMode.Total })
+    UF.ConfigureColors({ healAbsorbs = true, healAbsorbColor = { 1, 0, 0 } })
+    UF.LayoutPrediction(f)
+    local ha = f.healAbsorbs
+    T.truthy(ha:IsShown())
+    T.eq(ha:GetStatusBarTexture().__texture, UF.PREDICTION.healAbsorbs.stripes, "white stripes, so the color shows")
+    T.eq(ha.__barColor[1], 1); T.eq(ha.__barColor[2], 0)
+    -- The target grows left: the bar starts at the fill's left edge and runs
+    -- back to the right, over the fill.
+    local p, rel, rp = ha:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, f.health:GetStatusBarTexture()); T.eq(rp, "TOPLEFT")
+    T.eq(ha.__reverse, false)
+    local fill = f.health:GetStatusBarTexture()
+    for i = 1, fill:GetNumMaskTextures() do
+        local m = fill:GetMaskTexture(i)
+        local has = false
+        for j = 1, ha:GetStatusBarTexture():GetNumMaskTextures() do
+            if ha:GetStatusBarTexture():GetMaskTexture(j) == m then has = true end
+        end
+        T.truthy(has, "wears the fill's masks, so it leans with the fill's edge")
+    end
+    stub.units.target = healUnit({ incoming = 5, incomingMine = 0, healAbsorbs = 20 })
+    UF.UpdatePrediction(f)
+    local calc = hc.made[1]
+    T.eq(calc.healAbsorbMode, Enum.UnitHealAbsorbMode.ReducedByIncomingHeals, "heals eat the heal absorb")
+    T.eq(calc.healAbsorbClamp, Enum.UnitHealAbsorbClampMode.CurrentHealth, "never past the health")
+    T.eq(ha.__value, 15, "what's left after the heal")
+    T.eq(ha.__max, 50)
+    T.eq(f.heals.__value, 0, "the heal is eaten")
+    -- In a fight the amount is secret and only goes to the bar.
+    stub.combat = true
+    UF.UpdatePrediction(f)
+    T.truthy(issecretvalue(ha.__value), "the secret amount, untouched")
+    T.eq(stub.Plain(ha.__value), 15)
+    stub.combat = false
+    -- Dead: no health left to absorb heals on.
+    stub.units.target = healUnit({ health = 0, healAbsorbs = 20, incoming = 0 })
+    UF.UpdatePrediction(f)
+    T.eq(ha.__value, 0)
+    -- Off again: the bar goes and the client's mode comes back.
+    UF.ConfigureColors({ healAbsorbs = false })
+    UF.LayoutPrediction(f)
+    UF.UpdatePrediction(f)
+    T.falsy(ha:IsShown())
+    T.eq(calc.healAbsorbMode, Enum.UnitHealAbsorbMode.Total, "the client's own mode again")
+    -- A frame without incoming heals shows no heal absorbs either.
+    UF.ConfigureColors({ healAbsorbs = true })
+    f.predictHeals = false
+    UF.LayoutPrediction(f)
+    T.falsy(ha:IsShown(), "they ride the frame's Incoming heals")
+    f.predictHeals = true
+    UF.ConfigureColors(nil)
+end)
+
+T.test("your heals apart: yours first in their own color, then everyone else's, then the shield", function()
+    local f, ns = make(TARGET, TCFG)
+    local UF = ns.UF
+    local hc = stub.HealCalc()
+    UF.ConfigureColors({ ownHealPaint = "custom", ownHealColor = { 1, 0, 0 }, healColor = { 0, 1, 0 } })
+    UF.LayoutPrediction(f)
+    T.eq(f.heals.__barColor[1], 1, "yours"); T.eq(f.heals.wedge.__barColor[1], 1)
+    T.eq(f.healsOther.__barColor[2], 1, "others' in the heal color")
+    T.truthy(f.healsOther:IsShown())
+    local _, rel = f.healsOther:GetPoint(1)
+    T.eq(rel, f.heals:GetStatusBarTexture(), "others' hang off yours")
+    _, rel = f.absorbs:GetPoint(1)
+    T.eq(rel, f.healsOther:GetStatusBarTexture(), "the shield after both")
+    stub.units.target = healUnit()
+    UF.UpdatePrediction(f)
+    T.eq(hc.lastHealer, "player", "the calculator splits by you")
+    T.eq(f.heals.__value, 8); T.eq(f.healsOther.__value, 12)
+    T.eq(f.heals.wedge.__value, 8); T.eq(f.healsOther.wedge.__value, 12)
+    -- A new unit on the same frame reads fresh.
+    stub.units.target = healUnit({ incoming = 6, incomingMine = 6 })
+    UF.UpdatePrediction(f)
+    T.eq(f.heals.__value, 6); T.eq(f.healsOther.__value, 0)
+    -- Back to one color: one bar again, and no healer asked for.
+    UF.ConfigureColors({ ownHealPaint = "heals", ownHealColor = { 1, 0, 0 } })
+    UF.LayoutPrediction(f)
+    UF.UpdatePrediction(f)
+    T.isnil(hc.lastHealer)
+    T.eq(f.heals.__value, 6)
+    T.falsy(f.healsOther:IsShown())
+    UF.ConfigureColors(nil)
+end)
+
+T.test("filling upward, heal absorbs come down from the fill's top and your heals stack under others'", function()
+    local up = {}
+    for k, v in pairs(TCFG) do up[k] = v end
+    up.fillVertical, up.slant = true, false
+    local f, ns = make({ unit = "focus", label = "Focus", power = true }, up)
+    local UF = ns.UF
+    UF.ConfigureColors({ healAbsorbs = true, ownHealPaint = "custom" })
+    UF.LayoutPrediction(f)
+    local ha, fill = f.healAbsorbs, f.health:GetStatusBarTexture()
+    T.eq(ha.__orientation, "VERTICAL")
+    T.eq(ha.__reverse, true, "from the top down")
+    local p, rel, rp = ha:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, fill); T.eq(rp, "TOPLEFT")
+    T.eq(f.healsOther.__orientation, "VERTICAL")
+    _, rel = f.healsOther:GetPoint(1)
+    T.eq(rel, f.heals:GetStatusBarTexture(), "others' on top of yours")
+    T.truthy(ha:IsShown()); T.truthy(f.healsOther:IsShown())
+    UF.ConfigureColors(nil)
+end)
+
+T.test("a heal absorb changing redraws the frame only while heal absorbs are on", function()
+    local f, ns = make(TARGET, TCFG)
+    local UF = ns.UF
+    stub.HealCalc()
+    stub.units.target = healUnit({ healAbsorbs = 10, incoming = 0 })
+    ns.UF.UpdateAll(f, true)
+    UF.Wire(f)
+    UF.ConfigureColors({ healAbsorbs = true })
+    UF.LayoutPrediction(f)
+    stub.units.target.healAbsorbs = 25
+    stub.FireEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "target")
+    T.eq(f.healAbsorbs.__value, 25)
+    UF.ConfigureColors(nil)
+    UF.LayoutPrediction(f)
+    f.heals:SetValue(-1)
+    stub.FireEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "target")
+    T.eq(f.heals.__value, -1, "off: nothing read")
+end)
+
+-- In game the heal absorb showed in the shield's blue: the game's
+-- Shield-Overlay stripes are blue art, and a bar's color only multiplies it.
+T.test("the heal absorb color shows on any shield texture, and holds when its bar's texture is swapped", function()
+    local f, ns = make(TARGET, TCFG)
+    local UF = ns.UF
+    local ha = f.healAbsorbs
+    UF.ConfigureColors({ healAbsorbs = true, healAbsorbColor = { 1, 0, 0 } })
+    UF.LayoutPrediction(f)
+    local tex = ha:GetStatusBarTexture()
+    T.truthy(tex.__texture ~= UF.OVERSHIELD.stripes, "never the game's blue stripes")
+    T.eq(tex.__texture, UF.PREDICTION.healAbsorbs.stripes)
+    UF.ConfigureColors({ healAbsorbs = true, healAbsorbColor = { 1, 0, 0 }, absorbStyle = "plain" })
+    UF.LayoutPrediction(f)
+    T.eq(tex.__texture, "Interface\\Buttons\\WHITE8x8", "the Shield texture setting reaches it")
+    -- Another addon puts its own texture on the bar after the paint.
+    ha:SetStatusBarTexture("Interface\\AddOns\\Other\\bar")
+    T.eq(ha.__barColor[1], 1); T.eq(ha.__barColor[2], 0); T.eq(ha.__barColor[3], 0)
+    UF.ConfigureColors(nil)
+end)
+
+T.test("your heals apart, with no split from the calculator: every heal goes to everyone else's bar", function()
+    local f, ns = make(TARGET, TCFG)
+    local UF = ns.UF
+    _G.Enum.UnitDamageAbsorbClampMode = { MissingHealth = 0 }
+    _G.CreateUnitHealPredictionCalculator = function()
+        return { SetDamageAbsorbClampMode = function() end, GetIncomingHeals = function() return 14 end,
+                 GetDamageAbsorbs = function() return 0, false end }
+    end
+    _G.UnitGetDetailedHealPrediction = function() end
+    stub.units.target = healUnit()
+    UF.ConfigureColors({ ownHealPaint = "custom" })
+    UF.LayoutPrediction(f)
+    UF.UpdatePrediction(f)
+    T.eq(f.heals.__value, 0, "none painted as yours")
+    T.eq(f.healsOther.__value, 14)
+    _G.CreateUnitHealPredictionCalculator, _G.UnitGetDetailedHealPrediction = nil, nil
+    f.healCalc = nil
+    UF.UpdatePrediction(f)
+    T.eq(f.heals.__value, 0, "no calculator: the same")
+    T.eq(stub.Plain(f.healsOther.__value), stub.units.target.incoming)
+    UF.ConfigureColors(nil)
+end)
+
+T.test("a sample with a shield past full shows its overshield, and none with Overshield off", function()
+    local f, ns = make(TARGET, TCFG)
+    local UF = ns.UF
+    local o = f.overshield
+    T.eq(ns.Party.SAMPLES[4].overshield, 15, "Jasnah's shield runs past her missing health")
+    T.truthy(ns.Raid.SampleFor(5).overshield, "and a raid tile's")
+    UF.ConfigureColors({})
+    UF.LayoutPrediction(f)
+    f.test = { class = "MAGE", health = 88, absorbs = 12, overshield = 15 }
+    UF.ShowSample(f)
+    T.eq(o:GetAlpha(), 1)
+    T.eq(o.__value, 15); T.eq(o.__max, 100)
+    f.test = { class = "MAGE", health = 50, absorbs = 10 }
+    UF.ShowSample(f)
+    T.eq(o:GetAlpha(), 0, "a shield that fits: no overshield")
+    for _, split in ipairs({ "heals", "custom" }) do
+        UF.ConfigureColors({ overshield = false, healAbsorbs = true, ownHealPaint = split })
+        UF.LayoutPrediction(f)
+        f.test = { class = "MAGE", health = 88, absorbs = 12, overshield = 15 }
+        UF.ShowSample(f)
+        T.eq(o:GetAlpha(), 0, "Overshield off: none")
+        UF.ConfigureColors({ healAbsorbs = true, ownHealPaint = split })
+        UF.LayoutPrediction(f)
+        UF.ShowSample(f)
+        T.eq(o:GetAlpha(), 1, "on again, with heal absorbs and the split " .. split)
+    end
+    UF.ConfigureColors(nil)
+end)
+
+T.test("test mode shows a sample heal absorb and your share of the heals once they're on", function()
+    local f, ns = make(TARGET, TCFG)
+    local UF = ns.UF
+    f.test = { class = "PRIEST", health = 70, heals = 12, absorbs = 8, healAbsorbs = 6 }
+    UF.ShowSample(f)
+    T.falsy(f.healAbsorbs:IsShown(), "off: as before")
+    T.eq(f.heals.__value, 12)
+    UF.ConfigureColors({ healAbsorbs = true, ownHealPaint = "custom" })
+    UF.LayoutPrediction(f)
+    UF.ShowSample(f)
+    T.eq(f.healAbsorbs.__value, 6)
+    T.eq(f.heals.__value, 6, "half the sample heal is yours")
+    T.eq(f.healsOther.__value, 6)
+    T.eq(ns.Test.SAMPLES.focus.healAbsorbs, 6, "the focus sample has one")
+    UF.ConfigureColors(nil)
+end)
+
 T.test("the power text lines up under the big health number", function()
     local f, ns = make(PLAYER, { width = 187, height = 43, powerHeight = 11, showName = true, showPercent = true,
                                  bigNumber = true, showPowerText = true, slant = true })
@@ -1056,6 +1487,41 @@ T.test("small health text sits at the inner end, clear of the angle", function()
     T.eq(x >= f.cut + 4, true, "clear of the angled end")
     local pf = make(PLAYER, { width = 220, height = 36, powerHeight = 6, showName = true, showPercent = true })
     T.eq((pf.percentText:GetPoint(1)), "RIGHT", "player's inner end is its right")
+end)
+
+T.test("health text position puts it in the middle or at the outer end, nudges on top", function()
+    local cfg = { width = 220, height = 36, powerHeight = 6, showName = true, showPercent = true, bigNumber = false }
+    local f, ns = make(PLAYER, cfg)
+    cfg.healthTextPos, cfg.healthTextX = "center", -7
+    ns.UF.Layout(f, cfg, ns.DEFAULTS.playerText)
+    local p, rel, rp, x = f.percentText:GetPoint(1)
+    T.eq(p, "CENTER"); T.eq(rel, f.health); T.eq(rp, "CENTER")
+    T.eq(x, -7, "the nudge moves it from the middle")
+    T.eq(f.percentText:GetJustifyH(), "CENTER")
+    cfg.healthTextPos, cfg.healthTextX = "outer", 0
+    ns.UF.Layout(f, cfg, ns.DEFAULTS.playerText)
+    p, rel, rp, x = f.percentText:GetPoint(1)
+    T.eq(p, "LEFT", "player's outer end is its left"); T.eq(rp, "LEFT")
+    T.eq(x, 4, "no angle to clear at the outer end")
+    -- The large number goes where the position says too.
+    cfg.bigNumber, cfg.healthTextPos = true, "center"
+    ns.UF.Layout(f, cfg, ns.DEFAULTS.playerText)
+    p, _, rp, x = f.percentText:GetPoint(1)
+    T.eq(p, "CENTER"); T.eq(rp, "CENTER"); T.eq(x, 0)
+end)
+
+T.test("a tall tile's health text stays in the middle of its bottom for older profiles", function()
+    local _, ns = stub.Load({ module = true, login = false })
+    local uf = { groupFrames = 23, party = { height = 40, bigNumber = false }, raid = { height = 50 },
+                 raid20 = { height = 20 }, raid40 = { height = 50, healthTextPos = "outer" } }
+    ns.UpgradeGroupFrames({ modules = { UnitFrames = uf } })
+    T.eq(uf.party.healthTextPos, "center")
+    T.eq(uf.raid.healthTextPos, "center")
+    T.isnil(uf.raid20.healthTextPos, "a short tile keeps the inner end")
+    T.eq(uf.raid40.healthTextPos, "outer", "a pick stays")
+    local fresh = { party = { height = 40, bigNumber = false } }
+    ns.UpgradeGroupFrames({ modules = { UnitFrames = fresh } })
+    T.isnil(fresh.party.healthTextPos, "a new profile starts at the inner end")
 end)
 
 T.test("power text moves by its X/Y offset", function()
@@ -1312,6 +1778,72 @@ T.test("unit frames: fade through the engine and multiply with the range fade", 
     stub.LeaveCombat()
 end)
 
+T.test("unit frames: frames that only show with your target have no Show with a target", function()
+    local DUI, ns = stub.Load({ module = true })
+    local function fadeRow(pageId, field)
+        for _, page in ipairs(ns.OPTIONS.pages) do
+            if page.id == pageId then
+                for _, g in ipairs(page.groups) do
+                    for _, item in ipairs(g.items or {}) do
+                        if item.key == pageId .. ".fade." .. field then return item end
+                    end
+                end
+            end
+        end
+    end
+    local get = function(k) return DUI:Get("UnitFrames", k) end
+    for _, id in ipairs({ "target", "targettarget" }) do
+        for _, field in ipairs({ "target", "targetEnemy" }) do
+            local row = fadeRow(id, field)
+            T.truthy(row, id .. " still has the row for the Fade page's lookups")
+            T.truthy(row and row.hidden and row.hidden(get), id .. ": " .. field .. " hidden")
+        end
+        T.falsy(fadeRow(id, "mouseover").hidden, id .. ": the other rows stay")
+    end
+    for _, id in ipairs({ "player", "focus", "pet" }) do
+        local row = fadeRow(id, "target")
+        T.truthy(row and not (row.hidden and row.hidden(get)), id .. ": Show with a target stays")
+    end
+    -- The Fade page's copies follow the area's own rule.
+    local hub = DUI.Fade.HubGroups()
+    for _, card in ipairs(hub) do
+        for _, item in ipairs(card.items) do
+            if item.label == "Settings for" and item.choices then
+                local values = item.choices()
+                for id in pairs(values) do
+                    if id == "UnitFrames:target.fade." then
+                        item.set(id)
+                        for _, row in ipairs(card.items) do
+                            if row.label == "Show with a target" or row.label == "Only enemies" then
+                                T.truthy(row.hidden(), "Fade page: " .. row.label .. " hidden for the target frame")
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+T.test("upgrade 25: Show with a target on the target frame becomes Always", function()
+    local _, ns = stub.Load({ module = true })
+    local p = { modules = { UnitFrames = { groupFrames = 24,
+        target = { fade = { mode = "ooc", target = true } },
+        targettarget = { fade = { mode = "always", target = true, targetEnemy = true } },
+        focus = { fade = { mode = "ooc", target = true } } } }, positions = {}, general = {} }
+    ns.UpgradeGroupFrames(p)
+    local uf = p.modules.UnitFrames
+    T.eq(uf.target.fade.mode, "never", "it was always shown at its opacity: now it says so")
+    T.isnil(uf.target.fade.target)
+    T.eq(uf.targettarget.fade.mode, "never", "only enemies: kept shown, so an enemy never fades")
+    T.isnil(uf.targettarget.fade.target); T.isnil(uf.targettarget.fade.targetEnemy)
+    T.eq(uf.focus.fade.mode, "ooc", "the focus frame's means your target: left alone")
+    T.eq(uf.focus.fade.target, true)
+    local q = { modules = { UnitFrames = { groupFrames = 24, target = { fade = { mode = "ooc" } } } }, positions = {}, general = {} }
+    ns.UpgradeGroupFrames(q)
+    T.eq(q.modules.UnitFrames.target.fade.mode, "ooc", "without it, the fade is untouched")
+end)
+
 T.test("unit frames: player and pet can fade only at full health", function()
     local DUI, ns = stub.Load({ module = true })
     -- As in the client: health is secret even out of combat, so the game
@@ -1363,6 +1895,9 @@ T.test("unit frames: player and pet can fade only at full health", function()
         local f, pet = ns.frames.player, ns.frames.pet
         settle()
         T.eq(alpha(f), 0, "full health (secret): faded")
+        -- Its alpha comes from the client's curve and can't be read: drawn as one
+        -- picture, so a power bar's multiplied colors fade with it.
+        T.truthy(f.fadeWhy and f.fadeWhy.full, "drawn as one picture while the health curve sets its alpha")
         setHealth("player", 6)
         settle(0)
         T.eq(alpha(f), 1, "a hit brings it back")
@@ -1391,6 +1926,7 @@ T.test("unit frames: player and pet can fade only at full health", function()
         setHealth("player", 6)
         settle()
         T.eq(alpha(f), 0, "switched off: fades whatever the health")
+        T.falsy(f.fadeWhy and f.fadeWhy.full, "and no longer drawn as one picture for it")
     end)
     _G.C_CurveUtil, _G.UnitHealthPercent = saved.curves, saved.pct
     if not ok then error(err, 0) end
@@ -1575,6 +2111,31 @@ T.test("unit frames: the name tab's own border, corners and shadow, worn by the 
     stub.RunTimers()
     T.isnil(ts.opts.shadowPx, "back to the frame's")
     T.eq(ts.opts.borderPx, ns.UF.TAB_BORDER, "half the frame's border again")
+end)
+
+T.test("unit frames: the name tab's color: dark, your class, the accent or a picked one", function()
+    local DUI, ns = stub.Load({ module = true })
+    local S = DaylightUI.Style
+    local ts = S.GetShell(ns.frames.target.tab)
+    T.isnil(ts.opts.bgColor, "dark like the frame by default")
+    T.eq(ts.bg.__color[1], S.BACKGROUND[1])
+    DUI:Set("UnitFrames", "target.tab.color", "custom")
+    DUI:Set("UnitFrames", "target.tab.colorCustom", { 0.9, 0.2, 0.5 })
+    stub.RunTimers()
+    T.eq(ts.bg.__color[1], 0.9, "the picked color, as it is")
+    T.eq(ts.bg.__color[3], 0.5)
+    DUI:Set("UnitFrames", "target.tab.color", "accent")
+    stub.RunTimers()
+    local r = S.Accent()
+    T.near(ts.bg.__color[1], r * ns.UF.TAB_TINT, 1e-6, "the accent, darkened for the name")
+    DUI:Set("UnitFrames", "target.tab.color", "class")
+    stub.RunTimers()
+    T.truthy(ts.opts.bgColor ~= nil, "your class color")
+    T.isnil(S.GetShell(ns.frames.player.tab).opts.bgColor, "only that frame's tab")
+    DUI:Set("UnitFrames", "target.tab.color", "dark")
+    stub.RunTimers()
+    T.isnil(ts.opts.bgColor, "dark again")
+    T.eq(ts.bg.__color[1], S.BACKGROUND[1])
 end)
 
 T.test("unit frames: the name tab sits outer, middle or inner, nudged, and slides up from its lifted spot", function()
@@ -2094,6 +2655,25 @@ T.test("upgrade: the old every-frame power switch off turns each frame's own off
     T.eq(on.look.showPower, nil)
 end)
 
+T.test("upgrade: an old icon scale becomes the pixel size it came to, and the old key goes", function()
+    local _, ns = stub.Load({ module = true })
+    local UF = ns.UF
+    local uf = { player = { height = 40, pvpSize = 1.5, restSize = 1, leaderSize = 2, leaderPx = 30 },
+                 target = { portraitScale = 1.2, pvpSize = 0.5 }, party = { restSize = 1.25, restPx = 20 } }
+    ns.UPGRADE_STEPS[29](uf)
+    local R = 40 * UF.PORTRAIT_SIZE / 2
+    T.eq(uf.player.pvpPx, math.floor(R * UF.STATUS.pvp.size * 1.5 + 0.5), "1.5x the usual flag, in pixels")
+    T.eq(uf.player.restPx, nil, "1x: nothing to carry over")
+    T.eq(uf.player.leaderPx, 30, "a pixel size already picked wins")
+    T.eq(uf.player.pvpSize, nil, "the old keys are gone")
+    T.eq(uf.player.restSize, nil)
+    T.eq(uf.player.leaderSize, nil)
+    local tR = (tonumber(ns.DEFAULTS.target.height) or 30) * UF.PORTRAIT_SIZE * 1.2 / 2
+    T.eq(uf.target.pvpPx, math.floor(tR * UF.STATUS.pvp.size * 0.5 + 0.5), "the frame's own height and portrait size count")
+    T.eq(uf.party.restPx, 20, "party: its picked pixels stay")
+    T.eq(uf.party.restSize, nil)
+end)
+
 -- A player's hunter pet at 1080p: the default 8 px border is 8 UI units at
 -- the pixel-perfect scale, and a 20-high frame with a 4-high power bar kept
 -- nothing for the health (only the power bar showed).
@@ -2229,5 +2809,132 @@ T.test("a secret name keeps to the Max name length by width", function()
     ns.UF.UpdateIdentity(t)
     T.truthy(t.tab:GetWidth() < t:GetWidth() * 0.5, "narrower than a secret name's usual half")
     T.truthy(t.nameText:GetWidth() < 4 * 7 + 6, "the name as wide as 4 letters")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's ask: the power bar as tall as the health, side by side with the
+-- portrait between them. The power slider stopped at 20 while health went to 80.
+T.test("the power bar height goes as high as the frame's height, and lays out that tall", function()
+    local DUI, ns = stub.Load({ module = true })
+    stub.RunTimers()
+    local O = DUI.Options
+    local function row(pageId, label)
+        for _, g in ipairs(O.GetPage(pageId).groups) do
+            for _, it in ipairs(g.items) do
+                if it.label == label then return it end
+            end
+        end
+    end
+    for _, page in ipairs({ "player", "target", "focus", "party" }) do
+        local h, p = row("UnitFrames." .. page, "Height"), row("UnitFrames." .. page, "Power bar height")
+        T.truthy(h and p, page)
+        T.eq(p.max, h.max, page .. ": power goes as high as health")
+    end
+    T.eq(ns.DEFAULTS.player.powerHeight, 11, "the default stays")
+    DUI:Set("UnitFrames", "player.powerAt", "free")
+    DUI:Set("UnitFrames", "player.powerHeight", 43)
+    stub.RunTimers()
+    local bar = DaylightUIPowerBar_player
+    T.truthy(bar and bar:IsShown(), "the free power bar shows")
+    T.truthy(bar:GetHeight() >= DaylightUI.Pixel.Snap(bar, 43) - 0.01, "as tall as asked")
+end)
+
+T.test("a tile that can't grow keeps some health under a power bar taller than it", function()
+    local _, ns = stub.Load({ module = true, login = false })
+    local f = ns.UF.Create(PLAYER)
+    f:SetSize(100, 30)
+    ns.UF.Layout(f, { width = 100, height = 30, powerHeight = 60, showName = true, showPercent = true }, ns.DEFAULTS.playerText, true)
+    local px = DaylightUI.Pixel.Px(f, DaylightUI.Style.BorderPx(f))
+    T.truthy(f:GetHeight() - 2 * px - f.power:GetHeight() >= ns.UF.MIN_HEALTH, "health still shows")
+    T.truthy(f.power:GetHeight() < 30, "the power bar stops inside the tile")
+end)
+
+T.test("frame angle: each frame follows the Slant angle until given its own", function()
+    local DUI, ns = stub.Load({ module = true, before = function()
+        stub.units.player = { name = "Daylight", isPlayer = true, class = "WARRIOR", health = 50, maxHealth = 50 }
+        stub.units.target = { name = "Wolf", class = "WARRIOR", health = 40, maxHealth = 40, level = 10 }
+    end })
+    stub.RunTimers()
+    local Pixel = DUI.Pixel
+    local function set(key, v) DUI:Set("UnitFrames", key, v); stub.RunTimers() end
+    local pf, tf = ns.frames.player, ns.frames.target
+    local function cutOf(f, unit, k) return Pixel.Snap(f, DUI:Get("UnitFrames", unit .. ".height") * k) end
+    -- Untouched, every frame leans at the shared angle, and follows it.
+    set("look.slant", 0.3)
+    T.eq(pf.cut, cutOf(pf, "player", 0.3), "player follows the Slant angle")
+    T.eq(tf.cut, cutOf(tf, "target", 0.3), "target follows the Slant angle")
+    -- The player's own angle changes the player alone, its name tab too.
+    set("player.lean", 0.6)
+    T.eq(pf.cut, cutOf(pf, "player", 0.3), "a lean without its switch is ignored")
+    set("player.ownAngle", true)
+    T.eq(pf.cut, cutOf(pf, "player", 0.6), "player at its own angle")
+    T.eq(pf.slope, 0.6)
+    T.eq(tf.cut, cutOf(tf, "target", 0.3), "the target still follows the Slant angle")
+    local sl = DUI.Style.GetSlant(pf.tab)
+    if sl and sl.cut > 0 then
+        T.eq(sl.cut, Pixel.Snap(pf, pf.tabHeight * 0.6), "the name tab leans with its frame")
+    end
+    -- The shared angle moving later leaves the player's own alone.
+    set("look.slant", 0.4)
+    T.eq(pf.cut, cutOf(pf, "player", 0.6), "own angle kept")
+    T.eq(tf.cut, cutOf(tf, "target", 0.4), "the target follows the new Slant angle")
+    -- Back to following.
+    set("player.ownAngle", false)
+    T.eq(pf.cut, cutOf(pf, "player", 0.4), "follows again")
+    -- Every frame with angled ends has the pair, and raid sizes copy it.
+    for _, k in ipairs(ns.END_FRAMES) do
+        T.eq(ns.DEFAULTS[k].ownAngle, false, k)
+        T.eq(ns.DEFAULTS[k].lean, 0.21, k)
+    end
+    T.eq(ns.DEFAULTS.raid20.ownAngle, false, "raid 20 copies it")
+    T.eq(ns.DEFAULTS.arena.ownAngle, false, "the PvP frames copy it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("frame angle: raid tiles at their own angle nest by it", function()
+    local _, ns = stub.Load({ module = true })
+    local cfg = { height = 40, slant = true, slantOuter = true, slantUnderOuter = true, ownAngle = true, lean = 0.5 }
+    local spec = { unit = "raid1", slant = "right", group = true }
+    T.eq(ns.Group.NestCut(cfg, spec), DaylightUI.Pixel.Snap(UIParent, 40 * 0.5))
+end)
+
+-- The game's player frame counts the PvP flag down under its icon once the
+-- flag is on its way off (after guards flag you, say). Daylight UI kept the
+-- icon and dropped the countdown.
+T.test("the player frame counts down the PvP flag's timer like the game's own", function()
+    local _, ns = stub.Load({ module = true })
+    stub.RunTimers()
+    local f = ns.frames.player
+    stub.units.player = stub.units.player or { name = "X", isPlayer = true, class = "MAGE" }
+    stub.units.player.pvp, stub.units.player.faction = true, "Horde"
+    stub.FireEvent("UNIT_FACTION", "player")
+    stub.RunTimers()
+    local fs = f.status.pvpTimer
+    T.truthy(fs, "the player frame has a countdown")
+    T.falsy(fs:IsShown(), "no countdown while the flag stays on")
+    -- The flag starts running out: 87 seconds left.
+    stub.pvpTimer = 87000
+    stub.FireEvent("PVP_TIMER_UPDATE", "player")
+    T.truthy(fs:IsShown(), "shown once the timer runs")
+    T.eq(fs:GetText(), "87")
+    stub.Advance(10)
+    stub.RunTickers()
+    T.eq(fs:GetText(), "77", "counts down on its own")
+    -- Attacking again stops the timer: the flag stays on.
+    stub.pvpTimer = nil
+    stub.FireEvent("PVP_TIMER_UPDATE", "player")
+    T.isnil(f.status.pvpTicker, "nothing ticks while the timer isn't running")
+    -- Runs out on its own.
+    stub.pvpTimer = 5000
+    stub.FireEvent("PVP_TIMER_UPDATE", "player")
+    stub.Advance(6)
+    stub.RunTickers()
+    T.isnil(f.status.pvpTicker, "stops when it reaches zero")
+    -- No countdown under a free-for-all flag, as in the game.
+    stub.units.player.ffa = true
+    stub.pvpTimer = 60000
+    stub.FireEvent("UNIT_FACTION", "player")
+    stub.RunTimers()
+    T.isnil(f.status.pvpEnd, "free-for-all: no countdown")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

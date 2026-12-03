@@ -53,8 +53,8 @@ function Engine.Broke(def, err)
     told[addon] = true
     local version = C_AddOns and C_AddOns.GetAddOnMetadata and def.addon and C_AddOns.GetAddOnMetadata(def.addon, "Version")
     DUI.Print(string.format(L["Daylight UI couldn't skin %s %s: it's left as it is."], tostring(def.label or addon), tostring(version or "")))
-    -- Print the actual error when the dev addon is loaded.
-    if C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("DaylightUI_Dev") then geterrorhandler()(err) end
+    -- The error itself is kept for /dui bug, so a report can say why.
+    DUI.NoteError(err)
 end
 
 function Engine.Safe(def, fn)
@@ -85,10 +85,23 @@ end
 -- Per-addon switches for third-party skins, shown only while that addon is
 -- installed. spec: key (stored as addonSkins.<key>), label, desc, and either
 -- addon (an addon name) or present() for libraries embedded in other addons.
+-- A switch added after the options page is built (a plugin's skin, through
+-- DUI.Skins.Register with a switch) joins the page through Engine.OnSwitchAdded.
 Engine.ADDON_SWITCHES = {}
 function Engine.AddonSwitch(spec)
+    for _, s in ipairs(Engine.ADDON_SWITCHES) do
+        if s.key == spec.key then return end
+    end
     Engine.ADDON_SWITCHES[#Engine.ADDON_SWITCHES + 1] = spec
     ns.DEFAULTS.addonSkins[spec.key] = true -- on by default
+    -- The profile in use took its defaults when the module registered: give it
+    -- this one too, or the switch would read off while the skin runs.
+    local DB = DUI.DB
+    local mods = DB and DB.Active and DB.Active().modules
+    if type(mods) == "table" and type(mods.Skins) == "table" then
+        DB.MergeDefaults(mods.Skins, { addonSkins = { [spec.key] = true } })
+    end
+    if Engine.OnSwitchAdded then Engine.OnSwitchAdded(spec) end
 end
 
 function Engine.Installed(spec)
@@ -100,9 +113,15 @@ end
 -- Lets plugins register skins for other addons and reuse the Kit.
 DUI.Skins = DUI.Skins or {}
 DUI.Skins.Kit = function() return ns.Kit end
+-- def.switchSpec (a plugin's skin): its own switch on the page, like the
+-- built-in addon skins', stored as addonSkins.<def.switch>.
 function DUI.Skins.Register(def)
     if def.thirdParty == nil then def.thirdParty = true end
     def.pack = def.pack or "addons"
+    if def.switch and type(def.switchSpec) == "table" then
+        def.switchSpec.key = def.switch
+        Engine.AddonSwitch(def.switchSpec)
+    end
     return Engine.Register(def)
 end
 DUI.Skins.Safe = Engine.Safe
@@ -168,6 +187,8 @@ end
 --   watch                 rerun over the shown parts whenever one of the
 --                         window's pages is shown, for windows that build lazily
 --   after(Kit, f, again)  custom work; again() reruns the pass next frame
+--   combat                dress it in a fight too: a small window that isn't
+--                         protected and is often opened in one (the game menu)
 -- With again set, only shown parts are visited (hidden pages get theirs when
 -- shown). onPage: see Kit.Auto.
 local function applyWindow(def, Kit, f, again, onPage)
@@ -227,13 +248,30 @@ function Engine.Window(def)
         -- Windows build parts later (pages, tabs, lists), so the shown parts
         -- are revisited each time the window, or a watched page, is shown.
         -- This hook runs after the game's own, so new parts get skinned in the
-        -- same frame and are never seen undressed. Never in combat, at most
-        -- once per frame. A second request in the same frame (e.g. the
+        -- same frame and are never seen undressed. Not in combat (unless the
+        -- skin says combat), at most once per frame. A second request in the same frame (e.g. the
         -- spellbook filling its pages right after opening) schedules one more
         -- pass next frame, but only if Kit.Shape says something changed.
         local ranThisFrame, askedAgain, shape = false, false, nil
-        local function again(ifChanged)
-            if InCombatLockdown and InCombatLockdown() then return end
+        local again
+        -- Opened in a fight: dressed when it ends if it's still open, or it would
+        -- stay plain until it's opened again.
+        local function afterFight()
+            if f:IsShown() then again() end
+        end
+        -- The next frame after a pass: a second request in between gets one more.
+        local function nextFrame()
+            ranThisFrame = false
+            if askedAgain then
+                askedAgain = false
+                again(true)
+            end
+        end
+        function again(ifChanged)
+            if InCombatLockdown and InCombatLockdown() and not (def.combat and not f:IsProtected()) then
+                DUI.AfterCombat(afterFight, "skins:again:" .. def.key)
+                return
+            end
             -- Replaced by a Daylight UI window for now: nothing to dress while it's covered.
             if def.skip and def.skip() then return end
             if ranThisFrame then
@@ -242,13 +280,7 @@ function Engine.Window(def)
             end
             if ifChanged == true and shape and shape == Kit.Shape(f) then return end
             ranThisFrame = true
-            C_Timer.After(0, function()
-                ranThisFrame = false
-                if askedAgain then
-                    askedAgain = false
-                    again(true)
-                end
-            end)
+            C_Timer.After(0, nextFrame)
             local t0 = Kit.Profiling and debugprofilestop()
             if def.thirdParty then
                 -- The skin's own hooks use Engine.Safe(def), so a failure in
@@ -295,6 +327,7 @@ function Engine.Start(c)
     cfg = c
     if started then return end
     started = true
+    ns.Kit.WatchFocusGlows()
     for _, def in ipairs(Engine.skins) do Engine.Try(def) end
     DUI.RegisterEvent("ADDON_LOADED", function(_, name)
         if ns.Kit.Profiling then Engine.ProfileHookAll() end
@@ -331,7 +364,7 @@ function Engine.Dump(obj, depth, indent)
     indent = indent or ""
     local keys = {}
     for k, v in pairs(obj) do
-        if type(k) == "string" and type(v) == "table" and v.GetObjectType then keys[v] = k end
+        if type(k) == "string" and DUI.Readable(v) and v.GetObjectType then keys[v] = k end
     end
     if obj.GetRegions then
         for _, r in ipairs({ obj:GetRegions() }) do DUI.Print(indent .. "  " .. describe(r, keys)) end

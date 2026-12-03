@@ -38,6 +38,29 @@ local function bagOf(btn)
     return holder and holder:GetID()
 end
 
+-- The section ("bags", "keyring"...) a container sits in.
+function Layout.SectionOf(window, bag)
+    for _, c in ipairs(window.set.List()) do
+        if c.id == bag then return c.section end
+    end
+    return "bags"
+end
+
+-- Twin buttons (Bags.NewSet's set.Twin) are hidden at the start of each layout;
+-- the Shelf and List show the ones still wanted.
+local function hideTwins(window)
+    if not window.set.Twins then return end
+    for _, b in ipairs(window.set.Twins()) do
+        b:Hide()
+        b.dluiCount = nil
+        if b.dluiTwinOf then b.dluiTwinOf.dluiTwin = nil end
+        b.dluiTwinOf = nil
+        if b.dluiRow then b.dluiRow:Hide() end
+        b:SetHitRectInsets(0, 0, 0, 0)
+        b.dluiEntry = nil
+    end
+end
+
 -- Records what each slot held when laid out (window.laid[button]), plus the
 -- grouped free tiles (window.tiles: { button, slots, key }) so Layout.Hold can
 -- recount them.
@@ -116,7 +139,7 @@ local function line(window, i)
     if not l then
         l = window.items:CreateTexture(nil, "ARTWORK")
         local c = Layout.LINE
-        l:SetColorTexture(c[1], c[2], c[3], c[4])
+        DUI.Palette.Paint(l, "SetColorTexture", c)
         window.lines[i] = l
     end
     return l
@@ -202,7 +225,7 @@ function Layout.PaintRule(rule, r, g, b)
     if r then
         rule:SetColorTexture(r, g, b, Layout.RULE_ALPHA)
     else
-        rule:SetColorTexture(c[1], c[2], c[3], 1)
+        DUI.Palette.Paint(rule, "SetColorTexture", c, 1)
     end
 end
 
@@ -295,7 +318,7 @@ function Layout.PaintHeading(h, folded)
             h.text:SetTextColor(Style.Accent())
         else
             local d = Layout.HEAD_DIM
-            h.text:SetTextColor(d[1], d[2], d[3])
+            DUI.Palette.Paint(h.text, "SetTextColor", d, 1)
         end
     end
     if gr then
@@ -324,7 +347,7 @@ function Layout.PaintHeading(h, folded)
         h.chev:SetVertexColor(Style.Accent())
     else
         local d = Layout.HEAD_DIM
-        h.chev:SetVertexColor(d[1], d[2], d[3])
+        DUI.Palette.Paint(h.chev, "SetVertexColor", d, 1)
     end
     local to = folded and Layout.FOLDED_TURN or 0
     if h.turnKey == h.key and h.turn ~= to and h:IsVisible() then
@@ -342,6 +365,15 @@ Layout.APART = {
     TRADE_SHOW = "TRADE_CLOSED",
     MAIL_SHOW = "MAIL_CLOSED",
     AUCTION_HOUSE_SHOW = "AUCTION_HOUSE_CLOSED",
+}
+-- The same visits as the game's player interactions (Enum.PlayerInteractionType).
+-- The game's own windows close on PLAYER_INTERACTION_MANAGER_FRAME_HIDE, so that
+-- ends a visit here too: trusting only the close event above left stacks and
+-- Soul Shards shown apart, out in the world, whenever it didn't come.
+Layout.APART_KIND = {
+    TRADE_SHOW = "TradePartner",
+    MAIL_SHOW = "MailInfo",
+    AUCTION_HOUSE_SHOW = "Auctioneer",
 }
 Layout.apart = {}
 
@@ -386,6 +418,7 @@ function Layout.Register()
     registered = true
     DUI.RegisterEvent("MODIFIER_STATE_CHANGED", Layout.CheckDrop)
     DUI.RegisterEvent("CURSOR_CHANGED", Layout.CheckDrop)
+    local sets = {}
     for show, closed in pairs(Layout.APART) do
         local function set(open)
             if (Layout.apart[show] == true) == open then return end
@@ -393,10 +426,27 @@ function Layout.Register()
             ns.Relayout()
             ns.FillAll()
         end
+        sets[show] = set
         DUI.RegisterEvent(show, function() set(true) end)
         DUI.RegisterEvent(closed, function() set(false) end)
     end
+    DUI.RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function(_, kind)
+        local kinds = type(Enum) == "table" and Enum.PlayerInteractionType
+        if type(kinds) ~= "table" or type(kind) ~= "number" then return end
+        for show, name in pairs(Layout.APART_KIND) do
+            if kinds[name] == kind then sets[show](false) end
+        end
+    end)
+    -- A loading screen ends any trade, mailbox or auction house visit.
+    DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+        for show in pairs(Layout.APART) do sets[show](false) end
+    end)
 end
+
+-- One facts table per slot button, filled again on each layout instead of a new
+-- one per item each time the bags change. An entry's facts are always the ones
+-- its slot was last laid out with.
+local factsOf = setmetatable({}, { __mode = "k" })
 
 -- Groups and their contents: { key, name, entries, breakBefore, breakAfter }.
 -- An entry is { button, facts, total, order, extra }, where extra holds the
@@ -429,7 +479,12 @@ function Layout.Groups(cfg, window)
             end
             table.insert(empties[ek], s)
         else
-            local f = Cat.Facts(s.bag, slot, info)
+            local into = factsOf[btn]
+            if not into then
+                into = {}
+                factsOf[btn] = into
+            end
+            local f = Cat.Facts(s.bag, slot, info, into)
             local key = Cat.Assign(f, s.section)
             -- Stack size not loaded yet (first time seen this session). Lay out again once
             -- it loads so it can combine.
@@ -440,7 +495,14 @@ function Layout.Groups(cfg, window)
             local e = ck and combine[ck]
             if e then
                 e.total = e.total + f.count
-                e.extra[#e.extra + 1] = btn
+                -- The tile is the fullest stack, so a click, a drag, a split or a
+                -- spell cast on an item (one that takes a whole stack) acts on it.
+                if f.count > e.facts.count then
+                    e.extra[#e.extra + 1] = e.button
+                    e.button, e.facts = btn, f
+                else
+                    e.extra[#e.extra + 1] = btn
+                end
             else
                 e = { button = btn, facts = f, total = f.count, order = i, extra = {} }
                 if ck then combine[ck] = e end
@@ -449,13 +511,27 @@ function Layout.Groups(cfg, window)
             end
         end
     end
-    local out = {}
-    for _, key in ipairs(Cat.Order()) do
-        local g = Cat.Get(key)
-        local entries = lists[key] or {}
-        if key == "empty" then
-            entries = {}
-            for _, section in ipairs(sections) do
+    -- With recentInGroup on, each new item also shows in the group it falls in
+    -- once it's no longer new, on a second button for the same slot.
+    if lists.recent and window == ns.window and ns.Setting("recentInGroup") == true and window.set.Twin then
+        for _, e in ipairs(lists.recent) do
+            local b = e.button
+            local bag = bagOf(b)
+            local key = Cat.Assign(e.facts, Layout.SectionOf(window, bag), true)
+            local twin = key ~= "recent" and window.set.Twin(bag, b:GetID())
+            if twin then
+                lists[key] = lists[key] or {}
+                table.insert(lists[key], { button = twin, facts = e.facts, total = e.total, order = e.order,
+                                           extra = {}, twinOf = b })
+            end
+        end
+    end
+    -- The keyring's free slots stay with its keys, so they never read as room
+    -- in the bags.
+    local ringOwn = Cat.Get("keyring") ~= nil
+    local function addEmpties(entries, keyring)
+        for _, section in ipairs(sections) do
+            if (string.sub(section, 1, 8) == "keyring|") == keyring then
                 local list = empties[section]
                 if cfg.emptySlots == "grouped" then
                     if #list > 0 then
@@ -466,8 +542,19 @@ function Layout.Groups(cfg, window)
                     for _, s in ipairs(list) do entries[#entries + 1] = { button = s.button, empty = true } end
                 end
             end
+        end
+    end
+    local out = {}
+    for _, key in ipairs(Cat.Order()) do
+        local g = Cat.Get(key)
+        local entries = lists[key] or {}
+        if key == "empty" then
+            entries = {}
+            addEmpties(entries, false)
+            if not ringOwn then addEmpties(entries, true) end
         else
             table.sort(entries, Cat.Before)
+            if key == "keyring" then addEmpties(entries, true) end
         end
         -- An empty custom group shows in the bag only while it can be dropped on
         -- (Layout.ShowEmpty); its heading is where the first item goes. Never in the
@@ -673,11 +760,12 @@ function Layout.Headed(window, cfg)
         end
         taken[h] = true
         h.key, h.name, h.empty = g.key, g.name, #g.entries == 0
-        -- Empty counts the slots its tiles stand for, as the tile does.
-        local shownN = #g.entries
-        if g.key == "empty" then
-            shownN = 0
-            for _, e in ipairs(g.entries) do shownN = shownN + (e.free or 1) end
+        -- Empty counts the slots its tiles stand for, as the tile does. Any other
+        -- group counts its items only (the keyring's free slots sit in its group).
+        local shownN = 0
+        for _, e in ipairs(g.entries) do
+            if g.key == "empty" then shownN = shownN + (e.free or 1)
+            elseif not e.empty then shownN = shownN + 1 end
         end
         h.count:SetText(#g.entries == 0 and L["(drag items here)"] or tostring(shownN))
         Layout.PaintHeading(h, folded)
@@ -748,6 +836,7 @@ function Layout.Categories(window, cfg)
             b:Show()
             ns.Items.Place(b)
             ns.Items.SetFree(b, e.free)
+            if e.twinOf then Layout.ShowTwin(b, e) end
             if e.extra and #e.extra > 0 then
                 b.dluiCount = e.total
                 local all = { b }
@@ -1121,6 +1210,7 @@ function Layout.List(window, cfg)
                 b:Show()
                 ns.Items.Place(b)
                 ns.Items.SetFree(b, e.free)
+                if e.twinOf then Layout.ShowTwin(b, e) end
                 if e.extra and #e.extra > 0 then
                     b.dluiCount = e.total
                     local all = { b }
@@ -1207,6 +1297,12 @@ function Layout.Spots(window)
             end
         end
     end
+    for _, b in ipairs(window.set.Twins and window.set.Twins() or {}) do
+        if b:IsShown() and b:GetNumPoints() == 1 then
+            local _, _, _, x, y = b:GetPoint(1)
+            slots[b] = { x, y }
+        end
+    end
     for _, t in ipairs(window.tiles or {}) do
         if t.key and slots[t.button] then items[t.key] = slots[t.button] end
     end
@@ -1269,23 +1365,40 @@ function Layout.Ease(window, was)
             local key = base .. "#" .. n
             if not claimed[key] then
                 claimed[key] = true
-                return items[key]
+                return items[key], key
             end
             n = n + 1
         end
     end
+    -- A combined tile can move to another stack of its item (Layout.Groups takes
+    -- the fullest). That stack glides from the tile's spot, and the stack it
+    -- takes over from hides without fading out under it.
+    local taken, gone = {}, {}
     for _, s in ipairs(slots) do
         local b = s.button
         if b:IsShown() then
             local now = nows[b]
             if now and keyOf(b.dluiKey) ~= now then
                 from(b, claim(now))   -- nil: the item wasn't in the window (loot), so it fades in
+            elseif now and not was.slots[b] and not tiles[b] then
+                local old, key = claim(now)
+                if key then taken[key] = true end
+                from(b, old)
             else
                 from(b, (tiles[b] and items[tiles[b]]) or was.slots[b])
             end
         elseif was.slots[b] then
-            fadeOut(b)
+            gone[#gone + 1] = b
         end
+    end
+    for _, b in ipairs(gone) do
+        local key = was.keys and was.keys[b]
+        if not (key and taken[key]) then fadeOut(b) end
+    end
+    -- A twin glides from its last spot, fades in when new and out when it goes.
+    for _, b in ipairs(window.set.Twins and window.set.Twins() or {}) do
+        if b:IsShown() then from(b, was.slots[b])
+        elseif was.slots[b] then fadeOut(b) end
     end
     for _, h in ipairs(window.headings or {}) do
         if h:IsShown() then
@@ -1313,6 +1426,8 @@ function Layout.Ease(window, was)
             local fade = ns.Items.Fader(r)
             fade:SetAlpha(0)
             Motion.AlphaTo(fade, 1, Motion.NORMAL)
+            window.arriving = window.arriving or {}
+            window.arriving[r] = GetTime() + Motion.NORMAL
             Feel.Glide(r, 0, Layout.FOLD_DROP, Motion.NORMAL)
             window.gliding[r] = "new"
         end
@@ -1394,6 +1509,16 @@ local function restoreFading(window)
     wipe(window.fading)
 end
 
+-- The grid back to full, its fade ended. A cross-fade cut short somewhere left
+-- the whole bag dim until a reload, so every opening and layout makes sure.
+local function wholeGrid(window)
+    local grid = window.items
+    if not (grid and grid.GetAlpha) then return end
+    window.gridBack = nil
+    DUI.Motion.Tween(gridKey(window), 1, 1, 0)
+    if grid:GetAlpha() < 1 then grid:SetAlpha(1) end
+end
+
 -- Ends running glides and a cross-fade where they were going. full: new pieces
 -- that were fading in show whole at once too, and so does the grid; otherwise
 -- the grid fades back in from where it was (a layout made mid-way).
@@ -1409,20 +1534,52 @@ local function settleMoves(window, full)
     if cross then
         window.crossing = nil
         arrive(cross)
-        local key = gridKey(window)
-        if full then
-            DUI.Motion.Tween(key, 1, 1, 0)
-            window.items:SetAlpha(1)
-        else
-            DUI.Motion.Tween(key, window.items:GetAlpha(), 1, DUI.Motion.NORMAL, key.step)
+        if not full then
+            local key = gridKey(window)
+            local back = {}
+            window.gridBack = back
+            DUI.Motion.Tween(key, window.items:GetAlpha(), 1, DUI.Motion.NORMAL, key.step, function()
+                if window.gridBack == back then window.gridBack = nil end
+            end)
         end
     end
+    if full then wholeGrid(window) end
 end
 
 -- Everything moving in the window lands at once: a fight needs the bag as it is.
 function Layout.Settle(window)
     restoreFading(window)
     settleMoves(window, true)
+end
+
+-- Every piece a layout shows is whole unless it's fading in right now. Only a
+-- piece's own fade-in ever brought it back up, so one left see-through (the new
+-- Recent heading or its item, seen in game as the bag closed with the mailbox
+-- or a trade) stayed that way through every later layout until it left.
+-- window.arriving: piece -> when its fade-in ends (Layout.Ease).
+local function makeWhole(window, r, now)
+    if not r:IsShown() then return end
+    local due = window.arriving and window.arriving[r]
+    if due and now and now < due then return end
+    local fader = ns.Items.Fader(r)
+    if fader:GetAlpha() < 1 then DUI.Motion.AlphaTo(fader, 1, 0) end
+end
+
+-- During a layout (now = GetTime()) pieces still fading in carry on; without
+-- it everything lands whole at once (the window opening).
+function Layout.Whole(window, now)
+    if not now then Layout.Settle(window) end
+    -- No cross-fade and no fade back running: nothing has a reason to keep the grid dim.
+    if not (window.crossing or window.gridBack) then wholeGrid(window) end
+    for _, s in ipairs(window.set.Slots()) do makeWhole(window, s.button, now) end
+    for _, b in ipairs(window.set.Twins and window.set.Twins() or {}) do makeWhole(window, b, now) end
+    for _, h in ipairs(window.headings or {}) do makeWhole(window, h, now) end
+    for _, l in ipairs(window.lines or {}) do makeWhole(window, l, now) end
+    local arriving = window.arriving
+    if not arriving then return end
+    for r, due in pairs(arriving) do
+        if not now or now >= due then arriving[r] = nil end
+    end
 end
 
 -- Places every shown slot. Returns the grid's width and height.
@@ -1433,6 +1590,7 @@ function Layout.Apply(window, cfg)
     local was = Layout.Eases(window) and Layout.Spots(window) or nil
     -- Then glides still running settle, so the layout below starts from its own spots.
     settleMoves(window)
+    hideTwins(window)
     local w, h
     if cfg.view == "list" then
         w, h = Layout.List(window, cfg)
@@ -1444,7 +1602,13 @@ function Layout.Apply(window, cfg)
             w, h = Layout.Grid(window, cfg)
         end
     end
+    Layout.Whole(window, GetTime())
     if was then Layout.Ease(window, was) end
+    -- An opening shows everything whole, laid out now or not.
+    if not window.wholeOnShow then
+        window.wholeOnShow = true
+        window:HookScript("OnShow", function(self) Layout.Whole(self) end)
+    end
     return w, h
 end
 
@@ -1503,6 +1667,14 @@ function Layout.Grid(window, cfg)
     return width, y
 end
 
+-- A twin shows its slot's item with the same total as the Recent stack it copies.
+function Layout.ShowTwin(b, e)
+    b.dluiTwinOf = e.twinOf
+    e.twinOf.dluiTwin = b
+    b.dluiCount = (e.total ~= e.facts.count) and e.total or nil
+    ns.Items.Fill(b)
+end
+
 -- Holding still while open
 
 -- Whether the window can keep its layout: no slot gained an item it didn't have
@@ -1525,22 +1697,29 @@ end
 function Layout.Hold(window)
     local bags, laid = {}, window.laid
     for _, e in ipairs(window.held or {}) do
-        local live, total = {}, 0
+        -- moveTo: the fullest stack left, as Layout.Groups picks it.
+        local live, total, moveTo, most = {}, 0, nil, 0
         for _, b in ipairs(e.all) do
             local id, count = itemIn(bagOf(b), b:GetID())
             if id and id == laid[b] then
                 live[#live + 1] = b
                 total = total + count
+                if count > most then moveTo, most = b, count end
             end
         end
         local b = e.button
-        local moveTo = live[1]
         if moveTo and moveTo ~= b and not itemIn(bagOf(b), b:GetID()) then
             if ns.CanLayout(window) then
                 -- Mid cross-fade, its landing must leave these where they are now.
                 if window.crossing then
                     window.crossing.placed[moveTo] = true
                     window.crossing.placed[b] = true
+                end
+                -- A stack that faded out when it joined the pile is still see-through
+                -- until the next layout, so it would take the spot unseen.
+                if window.fading and window.fading[moveTo] then
+                    window.fading[moveTo] = nil
+                    DUI.Motion.AlphaTo(ns.Items.Fader(moveTo), 1, 0)
                 end
                 moveTo:SetSize(e.size, e.size)
                 moveTo:ClearAllPoints()
@@ -1561,7 +1740,13 @@ function Layout.Hold(window)
                 end, "bags:hold:" .. window.kind)
             end
         end
-        local want = (#live > 1 and live[1] == b) and total or nil
+        -- The shown stack carries the whole pile, whichever slot it is. A slot that
+        -- emptied and filled again with the same item (bought back, or loot that
+        -- didn't fit the other stack) stays folded into it, so its count lands here
+        -- or that stack would be on the Shelf nowhere.
+        local shows = false
+        for _, l in ipairs(live) do if l == b then shows = true end end
+        local want = (#live > 1 and shows) and total or nil
         if b.dluiCount ~= want then
             b.dluiCount = want
             bags[bagOf(b)] = true

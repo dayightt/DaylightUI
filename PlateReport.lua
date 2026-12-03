@@ -12,6 +12,17 @@ local L = DUI.L
 local R = {}
 DUI.PlateReport = R
 
+DUI.RegisterCommand("flatoff", function()
+    local mod = DUI:GetModule("Nameplates")
+    if not (mod and mod.enabled) then return DUI.Print(L["flatoff: Nameplates is off"]) end
+    if InCombatLockdown() then return DUI.Print(L["flatoff: try again out of combat"]) end
+    if mod.ns.Manager.ToggleFlattening() then
+        DUI.Print(L["flatoff: plates no longer flatten their layers (until /reload)"])
+    else
+        DUI.Print(L["flatoff: plates flatten their layers again"])
+    end
+end, function() return L["/dui flatoff - switch nameplate layer flattening off and on"] end)
+
 local function plain(v)
     if DUI.IsSecret(v) then return nil end
     return v
@@ -156,7 +167,7 @@ DUI.RegisterEvent("DISPLAY_SIZE_CHANGED", function() R.changes.display = R.chang
 -- first: fights, loading screens, zones, game settings changed, the screen
 -- and UI scale, cinematics, lost control, vehicles, the client's restrictions,
 -- the AFK screen, the UI faded out and back, frames drawn to their own buffer,
--- and plates coming and going. Players can't say what they did before the
+-- NPC windows and quests taken or handed in, and plates coming and going. Players can't say what they did before the
 -- plates went, so the report carries it. Only events feed it, nothing runs each
 -- frame, and the same thing twice in a row counts up instead of taking a line.
 R.LOG_SIZE = 24
@@ -219,9 +230,68 @@ for event, what in pairs(NOTES) do DUI.RegisterEvent(event, function() R.Note(wh
 DUI.RegisterEvent("ZONE_CHANGED_NEW_AREA", function()
     R.Note("zone " .. tostring(type(GetRealZoneText) == "function" and plain(GetRealZoneText()) or "?"))
 end)
+-- Some changes come in runs and share one line, so they don't push everything
+-- else out of the log: settings another addon eases a step at a time (voice-over
+-- addons lower the sound while an NPC talks, nine lines a time), and one visit
+-- to an NPC (its windows, the quests taken or handed in, closing it). Anything
+-- else noted in between starts a new line.
+R.FOLD_GAP = { settings = 10, npc = 120 } -- most seconds between two changes on one line
+R.FOLD_NAMES = 6 -- settings named on one line, then "+N more"
+R.FOLD_PARTS = 12 -- steps of one NPC visit on one line, then "..."
+
+local function folding(kind)
+    buffers()
+    local last, now = R.log[#R.log], clock()
+    if last and last.fold == kind and now - last.at < R.FOLD_GAP[kind] then
+        last.at = now
+        return last
+    end
+    local e = { at = now, fold = kind, times = 1, parts = {}, values = {}, changes = 0 }
+    keep(e)
+    return e
+end
+
 DUI.RegisterEvent("CVAR_UPDATE", function(_, name, value)
-    R.Note(string.format("setting %s=%s", tostring(plain(name)), tostring(plain(value))))
+    local e = folding("settings")
+    name, value = tostring(plain(name)), tostring(plain(value))
+    if e.values[name] == nil then e.parts[#e.parts + 1] = name end
+    e.values[name] = value
+    e.changes = e.changes + 1
 end)
+
+local function npcStep(text, isNpc)
+    local e = folding("npc")
+    e.npc = e.npc or isNpc
+    if e.parts[#e.parts] == text then return end
+    if #e.parts >= R.FOLD_PARTS then e.cut = true; return end
+    e.parts[#e.parts + 1] = text
+end
+
+-- The game's own name for the kind of window (Gossip, QuestGiver, Trainer...).
+local function interaction(kind)
+    kind = plain(kind)
+    local names = type(Enum) == "table" and Enum.PlayerInteractionType
+    if type(names) == "table" then
+        for name, v in pairs(names) do
+            if v == kind then return name end
+        end
+    end
+    return "window " .. tostring(kind)
+end
+
+local function questName(id)
+    id = plain(id)
+    local title = type(id) == "number" and C_QuestLog and C_QuestLog.GetTitleForQuestID
+        and C_QuestLog.GetTitleForQuestID(id)
+    title = plain(title)
+    if type(title) == "string" and title ~= "" then return R.Printable(title, 40) end
+    return tostring(id)
+end
+
+DUI.RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", function(_, kind) npcStep(interaction(kind), true) end)
+DUI.RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE", function() npcStep("closed", true) end)
+DUI.RegisterEvent("QUEST_ACCEPTED", function(_, id) npcStep("took quest " .. questName(id)) end)
+DUI.RegisterEvent("QUEST_TURNED_IN", function(_, id) npcStep("handed in quest " .. questName(id)) end)
 DUI.RegisterEvent("UNIT_ENTERED_VEHICLE", function(_, unit) if unit == "player" then R.Note("vehicle") end end)
 DUI.RegisterEvent("UNIT_EXITED_VEHICLE", function(_, unit) if unit == "player" then R.Note("vehicle over") end end)
 DUI.RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED", function(_, kind, state)
@@ -235,7 +305,7 @@ local uiOut = false
 DUI.On("UIAlpha", function(a)
     if type(a) ~= "number" then return end
     if a <= 0.01 and not uiOut then uiOut = true; R.Note("UI faded out")
-    elseif a >= 0.99 and uiOut then uiOut = false; R.Note("UI back") end
+    elseif a >= 0.99 and uiOut then uiOut = false; R.Note("UI back"); R.Restore("UI faded back") end
 end)
 
 -- The client draws nameplates and speech bubbles under one switch of its own,
@@ -274,8 +344,9 @@ local function watchSwitch(fn, label)
     hooksecurefunc(fn, function(v)
         local on
         if not DUI.IsSecret(v) then on = v == true end
-        local by = R.cycling and "/dui platefix" or R.Caller()
+        local by = R.cycling and "/dui platefix" or R.restoring or R.Caller()
         R.inWorld, R.inWorldBy = on, by
+        if R.restoring then return end
         local list = R.switches
         list[#list + 1] = { at = clock(), on = on, by = by }
         if #list > R.SWITCH_KEEP then table.remove(list, 1) end
@@ -285,7 +356,58 @@ end
 watchSwitch("SetUIVisibility", "whole UI and plates")
 watchSwitch("SetInWorldUIVisibility", "plates and bubbles")
 UIParent:HookScript("OnHide", function() R.Note("UI hidden") end)
-UIParent:HookScript("OnShow", function() R.Note("UI shown") end)
+UIParent:HookScript("OnShow", function() R.Note("UI shown"); R.Restore("UI shown") end)
+
+-- Loading screens, landing from a flight, cinematics and fades of the whole UI
+-- are where the switch has been left off while the UI came back. Turning it on
+-- again there is safe to repeat: the game's Commentator code does it every
+-- frame. Never while the UI is hidden, so the player's own Alt+Z stays off.
+-- These calls aren't kept among the switch changes, or they'd push out the
+-- ones that tell who turned it off.
+function R.Restore(after)
+    if not UIParent:IsShown() or InCombatLockdown() then return end
+    R.restoring = "Daylight UI after " .. after
+    if type(SetUIVisibility) == "function" then DUI.SafeCall(SetUIVisibility, true) end
+    if type(SetInWorldUIVisibility) == "function" then DUI.SafeCall(SetInWorldUIVisibility, true) end
+    R.restoring = nil
+end
+local RESTORE_AFTER = {
+    LOADING_SCREEN_DISABLED = "a loading screen", PLAYER_CONTROL_GAINED = "control came back",
+    CINEMATIC_STOP = "a cinematic", STOP_MOVIE = "a movie",
+}
+for event, what in pairs(RESTORE_AFTER) do DUI.RegisterEvent(event, function() R.Restore(what) end) end
+
+-- Players say the plates go around travel: a loading screen, a flight, a
+-- hearthstone, a character change. The log only reaches back a minute or so,
+-- so the last of each is kept apart from it, with how long ago it was. A
+-- flight shows as control lost for a minute or more.
+R.travel = { loads = 0 }
+local function zoneNow()
+    local z = type(GetRealZoneText) == "function" and plain(GetRealZoneText()) or nil
+    return R.Cut(tostring(z), 40)
+end
+DUI.RegisterEvent("LOADING_SCREEN_DISABLED", function()
+    local t = R.travel
+    t.loads, t.loadAt, t.loadZone = t.loads + 1, clock(), zoneNow()
+end)
+DUI.RegisterEvent("ZONE_CHANGED_NEW_AREA", function()
+    R.travel.zoneAt, R.travel.zone = clock(), zoneNow()
+end)
+DUI.RegisterEvent("PLAYER_CONTROL_LOST", function() R.travel.lostAt = clock() end)
+DUI.RegisterEvent("PLAYER_CONTROL_GAINED", function()
+    local t = R.travel
+    if t.lostAt then t.backAt, t.lostFor, t.lostAt = clock(), clock() - t.lostAt, nil end
+end)
+
+function R.Travel()
+    local t, now = R.travel, clock()
+    local load = t.loadAt and string.format("last %s into %s", ago(t.loadAt, now), tostring(t.loadZone)) or "none yet"
+    local zone = t.zoneAt and string.format("%s into %s", ago(t.zoneAt, now), tostring(t.zone)) or "none yet"
+    local control = t.lostAt and string.format("lost now, for %.0f s", now - t.lostAt)
+        or t.backAt and string.format("last back %s after %.0f s", ago(t.backAt, now), t.lostFor)
+        or "never lost"
+    return string.format("Travel: loading screens %d (%s); zone change %s; control %s", t.loads, load, zone, control)
+end
 
 -- Speech bubbles go with the plates, so the report counts them too (only
 -- anyone talking nearby gives one), with the game's bubble settings.
@@ -337,11 +459,20 @@ function R.InWorldBack()
                 local back, err2 = inWorld(true)
                 if not back then
                     R.Note("plates and bubbles refused back on: " .. R.Printable(tostring(err2), R.MARK_WHY))
-                    if type(SetUIVisibility) == "function" and UIParent:IsShown() then pcall(SetUIVisibility, true) end
                 end
-                done()
+                -- The whole UI's switch too, every time: with both, a player
+                -- gets the plates back here without a /reload.
+                if type(SetUIVisibility) == "function" and UIParent:IsShown() then
+                    R.cycling = true
+                    DUI.SafeCall(SetUIVisibility, true)
+                    R.cycling = nil
+                end
+                -- The game hands its plates back out a moment after the switch
+                -- comes on, so the step's "after" count waits for that.
+                C_Timer.After(R.FIX_SETTLE, done)
             end)
-            return "the game's switch for nameplates and speech bubbles turned off and back on (wait a second)"
+            return "the game's switch for nameplates and speech bubbles turned off and back on, then the UI's"
+                .. " switch on (wait a second)"
         end
         why = err
         if inWorld(true) then return "the game's switch for nameplates and speech bubbles turned on" end
@@ -354,6 +485,84 @@ function R.InWorldBack()
     return "the game refused to turn nameplates and speech bubbles on (" .. R.Printable(tostring(why), R.MARK_WHY) .. ")"
 end
 
+-- Platefix steps on WorldFrame itself, the frame plates and speech bubbles
+-- hang on. Caught live on two PCs: a plain square made on WorldFrame didn't
+-- draw while one on UIParent did, and every Lua read of WorldFrame matched a
+-- healthy session. So the client stopped drawing that whole layer, and the
+-- step that wakes it says what it lost. Each one changes a single thing for
+-- R.FIX_GAP seconds, then puts back what was there. Putting back waits for the
+-- end of a fight if one starts in between, as WorldFrame may be protected.
+local function worldStep(change, undo, said)
+    local wf = WorldFrame
+    if type(wf) ~= "table" then return "this client has no WorldFrame, nothing changed" end
+    local ok, was = DUI.SafeReturn(change, wf)
+    if not ok then return "the game refused it, nothing changed" end
+    local done = R.FixHold()
+    C_Timer.After(R.FIX_GAP, function()
+        local function back()
+            DUI.SafeCall(undo, wf, was)
+            C_Timer.After(R.FIX_SETTLE, done)
+        end
+        if InCombatLockdown() then
+            DUI.AfterCombat(back, "platefixWorld")
+            done()
+        else
+            back()
+        end
+    end)
+    return said
+end
+
+-- Each change returns what it found, for the undo to put back.
+R.WORLD_STEPS = {
+    function()
+        return worldStep(function(wf)
+            local a = wf:GetAlpha()
+            wf:SetAlpha(0.99)
+            return a
+        end, function(wf, a) wf:SetAlpha(a) end,
+            "the layer nameplates and speech bubbles are drawn on faded a hair and back (wait a second)")
+    end,
+    function()
+        return worldStep(function(wf)
+            local level = wf:GetFrameLevel()
+            wf:SetFrameLevel(level + 1)
+            return level
+        end, function(wf, level) wf:SetFrameLevel(level) end,
+            "the layer nameplates and speech bubbles are drawn on moved up a level and back (wait a second)")
+    end,
+    function()
+        return worldStep(function(wf)
+            local clips = wf:DoesClipChildren()
+            wf:SetClipsChildren(not clips)
+            return clips
+        end, function(wf, clips) wf:SetClipsChildren(clips) end,
+            "the layer nameplates and speech bubbles are drawn on: its edge cut switched and back (wait a second)")
+    end,
+    function()
+        return worldStep(function(wf)
+            wf:Hide()
+            return true
+        end, function(wf) wf:Show() end,
+            "the layer nameplates and speech bubbles are drawn on hidden for half a second and shown again "
+            .. "(the world may blink; wait a second)")
+    end,
+}
+
+-- One folded line in words, and how many times to count it.
+local function foldedLine(e)
+    if e.fold == "npc" then
+        return (e.npc and "NPC " or "") .. table.concat(e.parts, ", ") .. (e.cut and ", ..." or ""), 1
+    end
+    local shown = {}
+    for i = 1, math.min(#e.parts, R.FOLD_NAMES) do
+        shown[i] = e.parts[i] .. "=" .. e.values[e.parts[i]]
+    end
+    if #e.parts == 1 then return "setting " .. shown[1], e.changes end
+    local more = #e.parts > R.FOLD_NAMES and string.format(" +%d more", #e.parts - R.FOLD_NAMES) or ""
+    return string.format("settings %s%s (%d changes)", table.concat(shown, " "), more, e.changes), 1
+end
+
 -- The log as report lines, each with how long before `at` (now when left out).
 function R.LogLines(at)
     buffers()
@@ -361,9 +570,14 @@ function R.LogLines(at)
     local out = {}
     for _, e in ipairs(R.log) do
         if e.at <= at then
-            local what = e.what or string.format("plates +%d -%d", e.added, e.removed)
+            local what, times = e.what, e.times
+            if e.fold then
+                what, times = foldedLine(e)
+            elseif not what then
+                what = string.format("plates +%d -%d", e.added, e.removed)
+            end
             out[#out + 1] = string.format("  %s %s%s", ago(e.at, at), what,
-                e.times > 1 and string.format(" (x%d)", e.times) or "")
+                times > 1 and string.format(" (x%d)", times) or "")
         end
     end
     if #out == 0 then out[1] = "  nothing yet" end
@@ -411,8 +625,8 @@ end
 -- Which Daylight UI modules are on, and the state right now of the things only
 -- Daylight UI does outside its own plates: frames drawn to their own buffer,
 -- UIParent's alpha (the AFK screen and NPC scene fade it), the AFK screen and
--- speech bubble settings, game windows held open out of sight (Win.Follow's
--- veil), and a quest waypoint being tracked.
+-- speech bubble settings, game windows held open out of sight (Win.Follow's aside
+-- holder), and a quest waypoint being tracked.
 function R.Daylight()
     local on, off = {}, {}
     local list = DUI.InstallerPages and DUI.InstallerPages.MODULES or {}
@@ -429,11 +643,16 @@ function R.Daylight()
     local buffers = Fade and Fade.WholeCount and Fade.WholeCount() or "?"
     local held = 0
     local F = DUI.Win and DUI.Win.Followers
-    if F and F.veil then
-        for _, c in ipairs({ F.veil:GetChildren() }) do
-            if c.IsShown and c:IsShown() then held = held + 1 end
+    local function count(holder)
+        local n = 0
+        if holder then
+            for _, c in ipairs({ holder:GetChildren() }) do
+                if c.IsShown and c:IsShown() then n = n + 1 end
+            end
         end
+        return n
     end
+    if F then held = count(F.aside) end
     local waypoint = "?"
     local S = C_SuperTrack
     if type(S) == "table" and type(S.IsSuperTrackingUserWaypoint) == "function" then
@@ -476,6 +695,7 @@ function R.World(startedAt)
     out[#out + 1] = string.format("%s min since login or /reload, zone %s (%s), restricted=%s",
         up and string.format("%.0f", up) or "?", R.Cut(tostring(zone), R.ZONE_MAX), tostring(kind),
         tostring(DUI.Restricted() == true))
+    out[#out + 1] = R.Travel()
     local words = {}
     for _, name in ipairs(R.REPORT_CVARS) do
         local v = R.CVar(name)
@@ -510,8 +730,25 @@ end)
 -- steps that need nothing of it.
 R.CHECK_DETAIL = 6
 R.REPORT_MAX = 3800
+R.ADDONS_ROOM = 400
+R.LOG_FLOOR = 600 -- about ten log lines, the minute or so before step 1
 R.FIX_GAP = 0.5
+R.FIX_SETTLE = 1
 R.FIX_SHOW_CVARS = { "nameplateShowEnemies", "nameplateShowFriendlyPlayers", "nameplateShowFriendlyNpcs" }
+
+-- Every kind of plate switched off in the game's settings (its "Show enemy
+-- nameplates" key flips the enemy one): there is nothing for platefix to bring
+-- back, and players sent reports of exactly that.
+function R.AllSwitchedOff()
+    for _, name in ipairs(R.FIX_SHOW_CVARS) do
+        if R.CVar(name) ~= "0" then return false end
+    end
+    return true
+end
+R.SWITCHED_OFF = "Every kind of nameplate is switched off in the game's settings (enemies, friendly players, "
+    .. "friendly NPCs)."
+R.SWITCHED_OFF_SAID = "platefix: " .. R.SWITCHED_OFF .. " Turn them on in the game's Nameplates options, "
+    .. "or press the game's key for enemy nameplates."
 R.PLATE_CVARS = { "nameplateMaxDistance", "nameplateShowOnlyNameForFriendlyPlayerUnits", "nameplateShowEnemyMinions",
     "nameplateMinScale", "nameplateMaxScale", "nameplateSelectedScale" }
 R.OFF = "Nameplates module off"
@@ -539,6 +776,7 @@ function R.CheckLines(detail)
             for _, line in ipairs((R.PlateHead(p[1], p[2]))) do out[#out + 1] = line end
         end
     end
+    if R.AllSwitchedOff() then out[#out + 1] = R.SWITCHED_OFF end
     return out
 end
 
@@ -762,12 +1000,24 @@ function R.FixYes(run, ours)
     if run then run.atYes = R.Snapshot(ours) end
 end
 
+-- One line per step: the counts before and after it, then what it did. The
+-- "wait" hints are for the player in chat and are left out of the report.
 function R.TraceLines(run)
-    if not run or not run.trace then return {} end
-    local out = { "Each step, before => after (E FP FN show switches, G game plates, O with Daylight UI's):" }
-    for n = 1, #run.trace do
-        local row = run.trace[n]
-        out[#out + 1] = string.format("  %d: %s => %s", n, snapText(row.before), snapText(row.after))
+    if not run then return {} end
+    local trace, did = run.trace or {}, run.did or {}
+    local out = {}
+    if #trace > 0 then
+        out[1] = "Each step, before => after (E FP FN show switches, G game plates, O with Daylight UI's), what it did:"
+    end
+    for n = 1, math.max(#trace, #did) do
+        local said = did[n] and tostring(did[n]):gsub(" %(wait[^)]*%)$", "") or "?"
+        local row = trace[n]
+        if row then
+            local was, now = snapText(row.before), snapText(row.after)
+            out[#out + 1] = string.format("  %d: %s => %s, %s", n, was, now == was and "same" or now, said)
+        else
+            out[#out + 1] = string.format("  %d. %s", n, said)
+        end
     end
     if run.atYes then out[#out + 1] = "  At yes: " .. snapText(run.atYes) end
     return out
@@ -794,22 +1044,41 @@ local function gameDefault(name)
     return ok and type(v) == "string" and v or nil
 end
 
+-- The show switches a platefix step turned off, owed back until they read on again.
+-- The game saves these settings, so a fight starting in the gap (it refuses them in
+-- combat) or a logout in it would otherwise leave the player's plates off for good.
+local owed = {}
+local function payBack()
+    for name in pairs(owed) do
+        if R.CVar(name) ~= "0" then
+            owed[name] = nil -- on again, by this or by the player
+        else
+            DUI.SafeCall(SetCVar, name, "1")
+            if R.CVar(name) == "1" then owed[name] = nil end
+        end
+    end
+    if next(owed) and InCombatLockdown() then DUI.AfterCombat(payBack, "platefix:switches") end
+end
+DUI.RegisterEvent("PLAYER_LOGOUT", payBack)
+
+-- Switches the game's plates off for gap seconds so it builds them again, then on.
+function R.CycleShowSwitches(gap, after)
+    for _, name in ipairs(R.FIX_SHOW_CVARS) do
+        if R.CVar(name) == "1" then
+            owed[name] = true
+            DUI.SafeCall(SetCVar, name, "0")
+        end
+    end
+    C_Timer.After(gap, function()
+        payBack()
+        after()
+    end)
+end
+
 R.FIX = {
     -- 1. The game's show switches off and on, so it builds its plates again.
     function()
-        local was = {}
-        for _, name in ipairs(R.FIX_SHOW_CVARS) do
-            local v = R.CVar(name)
-            if v then
-                was[name] = v
-                pcall(SetCVar, name, "0")
-            end
-        end
-        local done = R.FixHold()
-        C_Timer.After(R.FIX_GAP, function()
-            for name, v in pairs(was) do pcall(SetCVar, name, v) end
-            done()
-        end)
+        R.CycleShowSwitches(R.FIX_GAP, R.FixHold())
         return "the game's plates switched off and on (" .. R.OFF .. ")"
     end,
     -- 2. The plate settings Daylight UI can change, back to the game's defaults.
@@ -817,28 +1086,89 @@ R.FIX = {
         local done = 0
         for _, name in ipairs(R.PLATE_CVARS) do
             local v = gameDefault(name)
-            if v and pcall(SetCVar, name, v) then done = done + 1 end
+            if v and DUI.SafeCall(SetCVar, name, v) then done = done + 1 end
         end
         return string.format("%d plate settings back to the game's defaults", done)
     end,
     -- 3. The game's own switch for nameplates and speech bubbles back on.
     function() return R.InWorldBack() end,
 }
+-- 4 on: the layer plates are drawn on.
+for _, step in ipairs(R.WORLD_STEPS) do R.FIX[#R.FIX + 1] = step end
+
+-- Keep the plate as it was when the player saw the problem, then the outcome of
+-- every step. A busy event log or a long addon list can fill the copy box.
+function R.BuildFixReport(title, run, world)
+    -- The setup and Daylight UI state lines go before the log, and the addon
+    -- list goes last: a busy log or a long list used to push the state lines
+    -- past the end, and they were cut from nearly every report.
+    local addons
+    for _, line in ipairs(world) do
+        if line:find("^Other addons:") then addons = line end
+    end
+    local function headText(short)
+        local out = { title }
+        for _, line in ipairs(R.TraceLines(run)) do out[#out + 1] = line end
+        out[#out + 1] = "Before step 1:"
+        local left = 0
+        for _, line in ipairs(run.before) do
+            if short and line:find("^  ") then left = left + 1 else out[#out + 1] = line end
+        end
+        if left > 0 then out[#out + 1] = string.format("  (%d lines of plate detail left out for room)", left) end
+        for _, line in ipairs(world) do
+            if line ~= addons then out[#out + 1] = line end
+        end
+        out[#out + 1] = "What happened before step 1 (most recent first, minutes:seconds before it):"
+        return R.Printable(table.concat(out, "\n"))
+    end
+    local log = run.log or {}
+    local omitted = "\n[Further report lines omitted]"
+    local logWants = 0
+    for _, line in ipairs(log) do logWants = logWants + #line + 1 end
+    local floor = math.min(logWants, R.LOG_FLOOR)
+    -- The last moments before step 1 are what a report can't do without.
+    -- Short of room, a plate's detail lines go first (they read the same on a
+    -- healthy plate as on a missing one), unless one of them looks wrong.
+    local head = headText(false)
+    local wrong = false
+    for _, line in ipairs(run.before) do
+        if line:find("^LOOKS WRONG") then wrong = true end
+    end
+    if not wrong and #head + floor + #omitted > R.REPORT_MAX then head = headText(true) end
+    if #head > R.REPORT_MAX then
+        local prefix = head:sub(1, R.REPORT_MAX - #omitted + 1)
+        return prefix:match("^(.*)\n") .. omitted
+    end
+    -- The log keeps room for a short addon list, then takes what it needs,
+    -- but never less than its floor while the box has room for it.
+    local room = R.REPORT_MAX - #omitted - (addons and R.ADDONS_ROOM or 0)
+    room = math.min(math.max(room, #head + floor), R.REPORT_MAX - #omitted)
+    local lines, size, cut = {}, #head, false
+    for i = #log, 1, -1 do
+        local line = "\n" .. R.Printable(log[i])
+        if size + #line > room then cut = true break end
+        lines[#lines + 1] = line
+        size = size + #line
+    end
+    local text = head .. table.concat(lines)
+    if addons then
+        local line = "\n\n" .. R.Printable(addons)
+        local left = R.REPORT_MAX - #text - #omitted
+        if #line > left then
+            line, cut = left > 0 and line:sub(1, left):match("^(.*),") or "", true
+        end
+        text = text .. line
+    end
+    return cut and text .. omitted or text
+end
 
 local fixStep, fixRun
 
 function R.FixReport(step)
     local run = fixRun or { did = {}, before = {} }
-    local out = { string.format("Daylight UI %s platefix (%s): %s", tostring(DUI.VERSION), R.OFF,
-        step and string.format("step %d brought them back", step) or "no step brought them back") }
-    for _, line in ipairs(R.TraceLines(run)) do out[#out + 1] = line end
-    for i, did in ipairs(run.did) do out[#out + 1] = string.format("  %d. %s", i, did) end
-    for _, line in ipairs(run.world or R.World()) do out[#out + 1] = line end
-    out[#out + 1] = "What happened before step 1 (minutes:seconds before it):"
-    for _, line in ipairs(run.log or {}) do out[#out + 1] = line end
-    out[#out + 1] = "Before step 1:"
-    for _, line in ipairs(run.before) do out[#out + 1] = line end
-    return R.Printable(table.concat(out, "\n"), R.REPORT_MAX)
+    local title = string.format("Daylight UI %s platefix (%s): %s", tostring(DUI.VERSION), R.OFF,
+        step and string.format("step %d brought them back", step) or "no step brought them back")
+    return R.BuildFixReport(title, run, run.world or R.World())
 end
 
 local function fixDone(step)
@@ -854,6 +1184,7 @@ function R.Fix()
     if R.FixBusy() then return R.FIX_WAIT end
     if InCombatLockdown() then return "platefix: leave combat first, then /dui platefix again." end
     local n = (fixStep or 0) + 1
+    if n == 1 and R.AllSwitchedOff() then return R.SWITCHED_OFF_SAID end
     if n > #R.FIX then
         fixDone(nil)
         return "platefix: that was every step and none brought them back. Copy the text in the box and send it to the "
@@ -874,7 +1205,7 @@ function R.RegisterFallback()
         for _, line in ipairs(R.CheckLines()) do DUI.Print(line) end
         for _, line in ipairs(R.Daylight()) do DUI.Print(line) end
         DUI.Print(R.MarkSaid(R.Mark()))
-    end, L["/dui platecheck - run while a nameplate is missing, and send us what it prints"])
+    end, function() return L["/dui platecheck - run while a nameplate is missing, and send us what it prints"] end)
     DUI.RegisterCommand("platefix", function(rest)
         if string.lower(rest or "") ~= "yes" then return DUI.Print(R.Fix()) end
         if not fixStep then return DUI.Print(L["Run /dui platefix first, while the nameplates are invisible."]) end
@@ -882,5 +1213,5 @@ function R.RegisterFallback()
         R.FixYes(fixRun)
         fixDone(fixStep)
         DUI.Print(L["Copy the text in the box and send it to the Daylight UI team, then /reload."])
-    end, L["/dui platefix - run while nameplates are invisible, one step each time, and say which step brought them back"])
+    end, function() return L["/dui platefix - run while nameplates are invisible, one step each time, and say which step brought them back"] end)
 end

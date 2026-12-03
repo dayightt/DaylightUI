@@ -45,7 +45,7 @@ T.test("damage numbers: every bundled font is there and is TrueType", function()
             n = n + 1
         end
     end
-    T.truthy(n >= 56, "our 8 and the 48 display fonts")
+    T.truthy(n >= 58, "the 10 body fonts and the 48 display fonts")
     for _, key in ipairs(DUI.Style.FONT_PICKS) do T.truthy(DUI.Style.FONTS[key], key) end
 end)
 
@@ -89,6 +89,22 @@ T.test("damage numbers: an untouched player keeps their own game settings", func
     stub.RunTimers()
     T.eq(#writes, 0, "nothing written at login")
     T.eq(DUI.DamageText.Preset(), "game")
+    clear()
+end)
+
+-- Another addon (or the console) left the numbers flying wide. Daylight UI never
+-- changed them, so its own values already match "Game default": picking it must
+-- still put the game's settings back, or the page can't undo the fling.
+T.test("damage numbers: picking Game default resets spread left by something else", function()
+    local cvars = fakeCVars(DEFAULTS)
+    cvars[SPREAD], cvars[START] = "3", "2.5"
+    local DUI = stub.Load()
+    stub.RunTimers()
+    DUI.DamageText.SetPreset("game")
+    stub.RunTimers()
+    T.near(tonumber(cvars[SPREAD]), 0, 0.001, "straight up, the game's own")
+    T.near(tonumber(cvars[START]), 1, 0.001)
+    T.isnil(DUI.DB.Root().damageTextSet, "back at the defaults, so nothing more is written")
     clear()
 end)
 

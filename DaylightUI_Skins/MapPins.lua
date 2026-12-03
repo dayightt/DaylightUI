@@ -31,6 +31,7 @@ Pins.COLORS = {
     horde = { 0.88, 0.42, 0.35 },
     both = { 0.91, 0.76, 0.48 },
 }
+DUI.Palette.Roles("map.pin", Pins.COLORS)   -- a theme can replace them (Palette.lua)
 
 -- Boats and zeppelins: { kind, continent, world x, world y, destination area,
 -- fallback name }. Each dock is a stop on one of Forever's transport paths
@@ -71,12 +72,20 @@ Pins.TRAVEL = {
 -- C_EncounterJournal.GetDungeonEntrancesForMap returns nothing, so their entrances
 -- come from the Forever guides: { kind, instance map id, zone map, x, y, players,
 -- name }. If the game's data gains one later, that wins and it can be dropped
--- here. Manor Mistmantle's entrance isn't known yet.
+-- here. Manor Mistmantle's entrance isn't known yet. Dungeons the client's Map
+-- table doesn't list yet have false for the instance map id and show their name.
+-- Dalaran sits on a zone border, so it has a pin on both maps.
 Pins.ENTRANCES = {
     { "dungeon", 2998, 1437, 0.534, 0.653, 5, "Excavation Site: Wetlands" },
     { "dungeon", 2999, 1420, 0.633, 0.675, 5, "Ruins of Lordaeron" },
     { "dungeon", 3065, 1455, 0.435, 0.520, 5, "The Hall of Thanes" },
     { "dungeon", 2959, 1421, 0.696, 0.461, 5, "City of Dalaran" },
+    { "dungeon", 2959, 1416, 0.085, 0.593, 5, "City of Dalaran" },
+    { "dungeon", false, 1445, 0.753, 0.141, 5, "Alcaz Prison" },
+    { "dungeon", false, 1447, 0.386, 0.332, 5, "Blackmaw Hold" },
+    { "dungeon", false, 1449, 0.481, 0.061, 5, "Shaper's Terrace" },
+    { "dungeon", false, 2548, 0.375, 0.373, 5, "Krol'dok Stronghold" },
+    { "dungeon", false, 1434, 0.213, 0.278, 5, "Drowned City" },
 }
 
 local cfg, frame, drawnFor, drawnW, drawnScale
@@ -128,22 +137,24 @@ end
 
 -- One tooltip line for a pin: title and what it is.
 local function instanceLine(e)
-    local name = call(GetRealZoneText, e[2])
-    if type(name) ~= "string" or name == "" then name = e[7] end
-    if e[1] == "raid" then return name, string.format(L["Raid, %d players"], e[6]) end
-    return name, L["Dungeon"]
+    local name = e[2] and call(GetRealZoneText, e[2])
+    if type(name) ~= "string" or name == "" then name = L[e[7]] end
+    if e[1] == "raid" then return name, string.format(L["Raid, %d players"], e[6]), "raid", e[2] end
+    return name, L["Dungeon"], "dungeon", e[2]
 end
 
 -- Adds a pin, or merges it into a nearby one of the same family.
-local function add(list, family, kind, x, y, title, sub)
+-- kindOf: "raid" or "dungeon" for an instance's line, which gets its level range;
+-- instance: its map id, how that range is found whatever the zone's name.
+local function add(list, family, kind, x, y, title, sub, kindOf, instance)
     for _, p in ipairs(list) do
         if p.family == family and math.abs(p.x - x) < Pins.MERGE and math.abs(p.y - y) < Pins.MERGE then
-            p.lines[#p.lines + 1] = { title, sub }
+            p.lines[#p.lines + 1] = { title, sub, kindOf, instance }
             if kind == "raid" then p.kind = "raid" end
             return
         end
     end
-    list[#list + 1] = { family = family, kind = kind, x = x, y = y, lines = { { title, sub } } }
+    list[#list + 1] = { family = family, kind = kind, x = x, y = y, lines = { { title, sub, kindOf, instance } } }
 end
 
 -- All pins on a zone map, computed once.
@@ -172,7 +183,7 @@ function Pins.For(mapID)
         for _, e in ipairs(Pins.TRAVEL) do
             local x, y = Pins.Spot(e[2], e[3], e[4], mapID)
             if x then
-                local to = areaName(e[5]) or e[6]
+                local to = areaName(e[5]) or L[e[6]]
                 local title = e[1] == "boat" and string.format(L["Boat to %s"], to) or string.format(L["Zeppelin to %s"], to)
                 add(list, "travel", e[1], x, y, title, nil)
             end
@@ -227,7 +238,9 @@ local function onEnter(b)
     for i, line in ipairs(p.lines) do
         if i > 1 then Tips.Gap() end
         Tips.Title(line[1])
-        if line[2] then Tips.Sub(line[2]) end
+        -- An instance's level range, colored for your level, read now so a level up shows.
+        local range = line[3] and ns.MapLevels and ns.MapLevels.InstanceText(line[1], nil, line[3] == "raid", line[4]) or ""
+        if line[2] then Tips.Sub(line[2] .. range) end
     end
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
@@ -289,7 +302,7 @@ function Pins.Draw()
             b.pin = p
             b.icon:SetTexture(DUI.MEDIA .. "mappin-" .. p.kind .. ".png")
             local c = Pins.Color(p)
-            b.icon:SetVertexColor(c[1], c[2], c[3])
+            DUI.Palette.Paint(b.icon, "SetVertexColor", c, 1)
             b.at = 1
             b:SetSize(Pins.Size(), Pins.Size())
             b.icon:SetSize(Pins.Size(), Pins.Size())
@@ -308,7 +321,10 @@ local function build()
     frame:SetAllPoints(child)
     frame:EnableMouse(false)
     Pins.frame = frame
-    frame:SetScript("OnShow", function() Pins.Draw() end)
+    -- Drawn from the map's own OnShow, which runs after the game's: a script
+    -- on this frame, inside the map, would run inside the game's opening of it
+    -- and taint the quest pins it places next (blocked in a fight).
+    f:HookScript("OnShow", function() if frame:IsVisible() then Pins.Draw() end end)
     DUI.On("OpenMapStitched", function() if frame:IsVisible() then Pins.Draw() end end)
     -- Redraw on a new map, which the game's map canvases announce (the flight
     -- map too, hence the id check).
@@ -333,6 +349,43 @@ ns.Engine.Register({ key = "worldmap.pins", apply = function()
     -- All off: hidden, so the per-frame map check costs nothing.
     frame:SetShown(Pins.On())
     Pins.Draw()
+end })
+
+-- The game's own quest area on the map (QuestBlobPinTemplate, a Blob frame) is
+-- drawn at its own fill and outline alpha whatever the map's alpha is, so it
+-- stayed at full strength while the map faded as you moved. It follows the
+-- map's alpha here, through the pin's own fill and outline alpha.
+Pins.BLOB_FILL, Pins.BLOB_BORDER = 128, 192   -- the pin's own (QuestBlobPinMixin:OnLoad)
+local blobAlpha = setmetatable({}, { __mode = "k" })
+function Pins.BlobFollow(b)
+    -- Nothing of the game's fades in a fight: the outline keeps the game's strength then.
+    if InCombatLockdown() then return end
+    local f = _G.WorldMapFrame
+    local a = type(f) == "table" and f.GetEffectiveAlpha and f:GetEffectiveAlpha()
+    -- With a secret alpha above it the client answers nothing: drawn as the game does.
+    if DUI.IsSecret(a) or type(a) ~= "number" then a = 1 end
+    a = math.floor(math.max(0, math.min(1, a)) * 100 + 0.5) / 100
+    if blobAlpha[b] == a then return end
+    blobAlpha[b] = a
+    b:SetFillAlpha(math.floor(Pins.BLOB_FILL * a + 0.5))
+    b:SetBorderAlpha(math.floor(Pins.BLOB_BORDER * a + 0.5))
+end
+
+local blobsHooked = setmetatable({}, { __mode = "k" })
+ns.Engine.Register({ key = "worldmap.questblob", apply = function()
+    local f = _G.WorldMapFrame
+    if type(f) ~= "table" or type(f.EnumeratePinsByTemplate) ~= "function" then return false end
+    local found = false
+    for b in f:EnumeratePinsByTemplate("QuestBlobPinTemplate") do
+        found = true
+        if not blobsHooked[b] and type(b.SetFillAlpha) == "function" and b.HookScript then
+            blobsHooked[b] = true
+            -- The pin runs its own OnUpdate while the map is shown.
+            b:HookScript("OnUpdate", Pins.BlobFollow)
+            Pins.BlobFollow(b)
+        end
+    end
+    if not found then return false end
 end })
 
 function Pins.Start(c)

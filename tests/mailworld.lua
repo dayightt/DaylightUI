@@ -19,6 +19,17 @@
 --     457 "Please enter a full character name.". A send fires MAIL_SEND_SUCCESS,
 --     MAIL_SUCCESS, then PLAYER_MONEY minus postage (30 a letter, 30 an item)
 --     and the gold attached.
+--   * A letter to someone not on your friends list or in your guild first asks in
+--     the client's own secure transfer box (Blizzard_SecureTransferUI): SendMail
+--     fires SECURE_TRANSFER_CONFIRM_SEND_MAIL and nothing more. Okay sends it
+--     (C_SecureTransfer.SendMail, not the SendMail global); Okay, Cancel and
+--     Escape all hide the box, whose OnHide securecalls
+--     SendMailFrame_EnableSendMailButton. Cancel fires no MAIL_FAILED; Okay's
+--     letter answers MAIL_SEND_SUCCESS a server step later. Every secure box's
+--     OnHide makes that call (a trade, a stranger's gold in the inbox).
+--     MW.world{ strangers = true } plays that, MW.Transfer(true|false) answers it,
+--     MW.TransferCanceled() is the client closing it, MW.OtherBox() another box.
+--     `boxSilent = true`: the box's event never reaches addons (a guess to cover).
 --   * The auction house is played by the test, since any addon's call looks the
 --     same from outside (only the client's events): MW.BuyCommodity, MW.BuyItem,
 --     MW.Post, MW.Cancel, MW.Sold, MW.Expired. Their letters arrive with
@@ -131,6 +142,13 @@ end
 local function takeItem(i, l, a)
     local it = l.items[a]
     if not it then return true end
+    -- A guess at the client: the game never asks it to (COD_ALERT stops a COD it
+    -- can't pay first), so the fake refuses the take as a server would.
+    if l.cod > S().money then
+        fire("MAIL_FAILED", it.itemID)
+        fire("UI_ERROR_MESSAGE", 3, "You don't have enough money.")
+        return false
+    end
     if S().bagFree <= 0 then
         fire("MAIL_FAILED", 5165)
         fire("UI_ERROR_MESSAGE", 3, "Inventory is full.")
@@ -308,8 +326,32 @@ end
 -- The client's functions
 -- ---------------------------------------------------------------------
 
+-- The letter leaves: the client's part of SendMail once nothing more is asked
+-- (also what the stranger box's Okay runs, C_SecureTransfer.SendMail).
+local function post(to, subject, body)
+    S().pending = true
+    local cost = GetSendMailPrice() + (S().send.money or 0)
+    local sent = { to = to, subject = subject, body = body, money = S().send.money or 0, cod = S().send.cod or 0, items = S().send.items }
+    S().send = { items = {} }
+    fire("MAIL_LOCK_SEND_ITEMS")
+    later(MW.STEP, function()
+        S().pending = false
+        table.insert(S().sent, sent)
+        fire("MAIL_SEND_SUCCESS")
+        fire("MAIL_SUCCESS")
+        fire("MAIL_UNLOCK_SEND_ITEMS")
+    end)
+    payLater(-cost)
+end
+
 local function install()
-    _G.ShowUIPanel = function(f) record("ShowUIPanel", f:GetName()); f:Show() end
+    -- The client's subjects for the house's letters (GlobalStrings).
+    _G.AUCTION_SOLD_MAIL_SUBJECT = _G.AUCTION_SOLD_MAIL_SUBJECT or "Auction successful: %s"
+    _G.AUCTION_EXPIRED_MAIL_SUBJECT = _G.AUCTION_EXPIRED_MAIL_SUBJECT or "Auction expired: %s"
+    _G.AUCTION_REMOVED_MAIL_SUBJECT = _G.AUCTION_REMOVED_MAIL_SUBJECT or "Auction canceled: %s"
+    _G.AUCTION_WON_MAIL_SUBJECT = _G.AUCTION_WON_MAIL_SUBJECT or "Auction won: %s"
+    _G.AUCTION_OUTBID_MAIL_SUBJECT = _G.AUCTION_OUTBID_MAIL_SUBJECT or "Outbid on %s"
+    _G.ShowUIPanel = function(f) record("ShowUIPanel", f:GetName()); stub.PlacePanel(f); f:Show() end
     _G.HideUIPanel = function(f) record("HideUIPanel", f:GetName()); f:Hide() end
     _G.GetMoney = function() return S().money end
     _G.CloseMail = function()
@@ -324,13 +366,37 @@ local function install()
         local l = S().inbox[i]
         if not l then return nil end
         return 133465, nil, l.sender, l.subject, l.money, l.cod, l.days, itemCount(l), l.read == true,
-            l.returned == true, l.read == true, l.canReply == true, false
+            l.returned == true, l.textCreated == true, l.canReply == true, l.gm == true
     end
+    -- bodyText, stationeryID1, stationeryID2, isTakeable, isInvoice, isConsortium
+    -- (OpenMailMixin:Update). A player's letter with text can be taken as an item.
     _G.GetInboxText = function(i)
         local l = L(i)
         l.read = true
-        return l.body, nil, nil, l.invoice ~= nil
+        return l.body, nil, nil, l.body ~= "" and l.invoice == nil and l.canReply == true, l.invoice ~= nil, false
     end
+    -- The letter's text as an item in the bags (OpenMailLetterButton). Only once.
+    _G.TakeInboxTextItem = function(i)
+        record("TakeInboxTextItem", i)
+        command("TakeInboxTextItem", function()
+            local l = L(i)
+            if l.textCreated or S().bagFree <= 0 then fire("MAIL_FAILED"); return end
+            S().bagFree = S().bagFree - 1
+            l.textCreated = true
+            table.insert(S().bags, { name = "Plain Letter", itemID = 8383, count = 1 })
+            fire("MAIL_INBOX_UPDATE")
+            fire("MAIL_SUCCESS")
+        end)
+    end
+    -- The report button shows for a player's letter (OpenMailMixin:Update).
+    _G.CanComplainInboxItem = function(i) local l = L(i); return l.canReply == true and l.invoice == nil end
+    _G.ReportInfo = { CreateMailReportInfo = function(_, kind, i) return { kind = kind, mail = i } end }
+    _G.ReportFrame = { InitiateReport = function(_, info, target) record("Report", info.mail, target) end }
+    -- Money picked up from the bags' gold (SendMailMoneyButton_OnClick).
+    _G.GetCursorMoney = function() return S().cursorMoney or 0 end
+    _G.DropCursorMoney = function() S().cursorMoney = nil end
+    -- A trial account can't send mail (MailMixin:UpdateTrialState).
+    _G.GameLimitedMode_IsActive = function() return S().trial == true end
     -- name, itemID, texture, count, quality, canUse
     _G.GetInboxItem = function(i, a)
         local it = L(i).items[a]
@@ -439,10 +505,20 @@ local function install()
         if not it then return nil end
         return it.name, it.itemID, 134400, it.count, it.quality or 1
     end
+    -- As a bag slot: no slot = the first free one; a click with an item on the cursor
+    -- swaps it in, without one picks the attached item up; clear puts it back in the bags.
     _G.ClickSendMailItemButton = function(slot, clear)
         record("ClickSendMailItemButton", slot, clear)
-        if clear then S().send.items[slot] = nil
-        elseif S().cursor then S().send.items[slot] = S().cursor; S().cursor = nil end
+        local items = S().send.items
+        if slot == nil then
+            for i = 1, 12 do if not items[i] then slot = i; break end end
+            if slot == nil then return end
+        end
+        if clear then items[slot] = nil
+        else
+            local held, there = S().cursor, items[slot]
+            items[slot], S().cursor = held, there
+        end
         fire("MAIL_SEND_INFO_UPDATE")
     end
     _G.GetSendMailPrice = function()
@@ -452,6 +528,11 @@ local function install()
     end
     _G.SendMail = function(to, subject, body)
         record("SendMail", to, subject, body)
+        if S().throw then
+            local why = S().throw
+            S().throw = nil
+            error(why)
+        end
         if type(to) ~= "string" or not to:find("%S+%s+%S+") then
             fire("UI_ERROR_MESSAGE", 457, "Please enter a full character name.")
             return
@@ -459,25 +540,19 @@ local function install()
         -- The game's Send button stays off without a subject (SendMailFrame_CanSend).
         if type(subject) ~= "string" or subject == "" then record("Refused", "SendMail"); return end
         if S().pending then record("Refused", "SendMail"); return end
-        S().pending = true
-        local cost = GetSendMailPrice() + (S().send.money or 0)
-        local sent = { to = to, subject = subject, body = body, money = S().send.money or 0, cod = S().send.cod or 0, items = S().send.items }
-        S().send = { items = {} }
-        fire("MAIL_LOCK_SEND_ITEMS")
-        later(MW.STEP, function()
-            S().pending = false
-            table.insert(S().sent, sent)
-            fire("MAIL_SEND_SUCCESS")
-            fire("MAIL_SUCCESS")
-            fire("MAIL_UNLOCK_SEND_ITEMS")
-        end)
-        payLater(-cost)
+        if S().strangers then
+            S().asking = { to, subject, body }
+            if not S().boxSilent then fire("SECURE_TRANSFER_CONFIRM_SEND_MAIL") end
+            return
+        end
+        post(to, subject, body)
     end
 
     _G.C_Mail = {
         IsCommandPending = function() return S().pending == true end,
         HasInboxMoney = function(i) return L(i).money > 0 end,
         CanCheckInbox = function() return true end,
+        IsCODEnabled = function() return S().codOff ~= true end,
         SetOpeningAll = function(on) S().openingAll = on == true end,
         GetCraftingOrderMailInfo = function() return nil end,
     }
@@ -492,8 +567,42 @@ local function install()
     Enum.AuctionHouseNotification = MW.NOTICE
 end
 
+-- The secure transfer box's answer: Okay sends the letter from the client's
+-- secure side (C_SecureTransfer.SendMail, so a hook on the SendMail global hears
+-- nothing), Cancel sends nothing. Both hide the box, whose OnHide hands the
+-- game's Send button back; the letter Okay sent answers a server step later.
+function MW.Transfer(okay)
+    local ask = S().asking
+    S().asking = nil
+    if not ask then return end
+    if okay then post(ask[1], ask[2], ask[3]) end
+    -- securecall("SendMailFrame_EnableSendMailButton"): the global, looked up when called.
+    _G.SendMailFrame_EnableSendMailButton()
+end
+
+-- The client closes the box itself (SECURE_TRANSFER_CANCEL): nothing is sent. A
+-- guess, the harder order: the game's box registered the event before any addon,
+-- so it hides first and its OnHide wakes the Send button before an addon hears it.
+function MW.TransferCanceled()
+    S().asking = nil
+    _G.SendMailFrame_EnableSendMailButton()
+    fire("SECURE_TRANSFER_CANCEL")
+end
+
+-- Another secure box closing (a trade accepted, a stranger's gold taken in the
+-- inbox): its OnHide makes the same call, while no letter was asked about.
+function MW.OtherBox() _G.SendMailFrame_EnableSendMailButton() end
+
+-- Whether the next letters go to strangers (the box asks) or to friends.
+function MW.Strangers(on) S().strangers = on end
+
+-- The next SendMail raises this error instead of sending (a client call can).
+function MW.Throw(why) S().throw = why end
+
 -- The player holds an item on the cursor (picked from the bags).
 function MW.Cursor(item) S().cursor = item end
+function MW.CursorMoney(c) S().cursorMoney = c end
+function MW.CursorItem() return S().cursor end
 function MW.Sent() return S().sent end
 function MW.Bags() return S().bags end
 
@@ -509,9 +618,12 @@ function MW.world(spec)
     spec = spec or {}
     return function()
         MW.state = { calls = {}, queue = {}, inbox = {}, incoming = {}, sent = {}, bags = {}, auctions = {},
-            money = spec.money or 1000000, bagFree = spec.bagFree or 16, send = { items = {} }, beyond = spec.beyond }
+            money = spec.money or 1000000, bagFree = spec.bagFree or 16, send = { items = {} }, beyond = spec.beyond,
+            strangers = spec.strangers, boxSilent = spec.boxSilent, trial = spec.trial, codOff = spec.codOff }
         _G.MailFrame, _G.InboxFrame, _G.SendMailFrame, _G.OpenMailFrame = nil, nil, nil, nil
         _G.SendMailNameEditBox, _G.SendMailSubjectEditBox = nil, nil
+        -- Blizzard_MailFrame's global: it enables the game's own Send button.
+        _G.SendMailFrame_EnableSendMailButton = function() record("EnableSendMailButton") end
         install()
         for _, l in ipairs(spec.letters or {}) do table.insert(MW.state.inbox, MW.Letter(copy(l))) end
         frames()

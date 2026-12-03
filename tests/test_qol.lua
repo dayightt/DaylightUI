@@ -418,6 +418,48 @@ T.test("qol: camera slider's top end is the client's limit, found when its page 
     camDone()
 end)
 
+-- The slider that shows the setting, wherever it was drawn first.
+local function camSlider(DUI)
+    for _, row in pairs(DUI.OptionsPanel.Results().rows) do
+        if row.item and row.item.key == "cameraZoom" and row:IsShown() then return row.control.slider end
+    end
+end
+
+T.test("qol: the camera slider found by search reaches the client's limit", function()
+    camSetup(3.4)
+    local DUI = DaylightUI
+    DUI.OptionsPanel.Show("home")
+    DUI.OptionsPanel.Search("camera distance")
+    local s = camSlider(DUI)
+    T.truthy(s, "the search shows the camera slider")
+    local _, hi = s:GetMinMaxValues()
+    T.eq(hi, 1.7, "3.4 of a normal 2.0 is 170%, not the 200% guess")
+    camDone()
+end)
+
+T.test("qol: a camera slider first drawn in a fight takes the client's limit after it", function()
+    camSetup(3.4)
+    local DUI = DaylightUI
+    stub.combat = true
+    DUI.OptionsPanel.Show("QoL.qol")
+    stub.combat = false
+    DUI.OptionsPanel.Show("home")
+    DUI.OptionsPanel.Show("QoL.qol")
+    local row
+    local function find(f)
+        for _, c in ipairs({ f:GetChildren() }) do
+            if c.item and c.item.key == "cameraZoom" then row = c return end
+            find(c)
+            if row then return end
+        end
+    end
+    find(UIParent)
+    T.truthy(row and row.control, "the page drew the camera slider")
+    local _, hi = row.control.slider:GetMinMaxValues()
+    T.eq(hi, 1.7)
+    camDone()
+end)
+
 T.test("qol: the camera's top is never asked in a fight", function()
     local _, cvars = camSetup(3.4)
     stub.combat = true
@@ -1061,12 +1103,79 @@ T.test("qol: fishing: the left button, windows, the wrong weapon and a fight lea
     T.eq(bound(), nil, "in a fight")
 end)
 
-T.test("qol: fishing: the line in the water: a click never recasts", function()
+-- A line that missed the school is cast again: a right-click off the bobber
+-- recasts while the line is in. Another channel is never cut.
+T.test("qol: fishing: the line in the water: a click off the bobber casts again", function()
     fishSetup(true)
     local real = _G.UnitChannelInfo
-    _G.UnitChannelInfo = function() return "Fishing" end
+    _G.UnitChannelInfo = function(u)
+        if u == "player" then return "Fishing", "", "", 1000, 31000, false, false, 7620 end
+    end
+    press()
+    local recast = bound()
+    local b = _G.DaylightUIFishCast
+    local spell = b and b:GetAttribute("spell")
+    if b then b:GetScript("PostClick")(b) end
+    _G.UnitChannelInfo = function(u)
+        if u == "player" then return "Evocation", "", "", 1000, 9000, false, false, 12051 end
+    end
     press()
     _G.UnitChannelInfo = real
+    T.truthy(recast, "the line in: recast")
+    T.eq(spell, 7620)
+    T.eq(bound(), nil, "another channel is left alone")
+end)
+
+T.test("qol: fishing: the line in the water: a click on the bobber stays the game's", function()
+    fishSetup(true)
+    local real, was = _G.UnitChannelInfo, _G.C_TooltipInfo
+    _G.UnitChannelInfo = function(u)
+        if u == "player" then return "Fishing", "", "", 1000, 31000, false, false, 7620 end
+    end
+    _G.C_TooltipInfo = { GetWorldCursor = function()
+        return { type = 4, guid = "GameObject-0-6835-1-2-35591-4CE54903B0", lines = { { leftText = "Fishing Bobber" } } }
+    end }
+    press()
+    _G.UnitChannelInfo, _G.C_TooltipInfo = real, was
+    T.eq(bound(), nil, "the bobber reels in")
+end)
+
+-- A school of fish or floating wreckage shows its name, but a right-click on it
+-- does nothing in the game, so it casts. Other objects keep their click.
+T.test("qol: fishing: pointing at a school or wreckage casts; a chest or mailbox stays the game's", function()
+    fishSetup(true)
+    local was = _G.C_TooltipInfo
+    local answer
+    _G.C_TooltipInfo = { GetWorldCursor = function() return answer end }
+    _G.GameTooltip = { IsShown = function() return true end, GetAlpha = function() return 1 end }
+    local function try(a)
+        answer = a
+        press()
+        local took = bound() ~= nil
+        local b = _G.DaylightUIFishCast
+        if took and b then b:GetScript("PostClick")(b) end
+        return took
+    end
+    local wreck = try({ type = 4, guid = "GameObject-0-6835-1-2-180662-00012AB3C4", lines = { { leftText = "Floating Wreckage" } } })
+    local school = try({ type = 4, lines = { { leftText = "Oily Blackmouth School" } } })
+    local mail = try({ type = 4, guid = "GameObject-0-6835-1-2-142075-00012AB3C4", lines = { { leftText = "Mailbox" } } })
+    local chest = try({ type = 4, lines = { { leftText = "Battered Chest" } } })
+    _G.C_TooltipInfo, _G.GameTooltip = was, nil
+    T.eq(wreck, true, "wreckage, known by its GUID")
+    T.eq(school, true, "a school, known by its name when the game gives no GUID")
+    T.eq(mail, false, "a mailbox")
+    T.eq(chest, false, "a chest")
+end)
+
+T.test("qol: fishing: someone standing at the school keeps their click", function()
+    fishSetup(true)
+    local was, exists = _G.C_TooltipInfo, _G.UnitExists
+    _G.C_TooltipInfo = { GetWorldCursor = function()
+        return { type = 4, lines = { { leftText = "Sagefish School" } } }
+    end }
+    _G.UnitExists = function(u) if u == "mouseover" then return true end return exists(u) end
+    press()
+    _G.C_TooltipInfo, _G.UnitExists = was, exists
     T.eq(bound(), nil)
 end)
 
@@ -1080,6 +1189,28 @@ T.test("qol: fishing: pointing at a unit or a thing with a tooltip leaves the cl
     press()
     _G.GameTooltip = nil
     T.truthy(bound(), "a tooltip fading away has been left behind")
+end)
+
+T.test("qol: fishing: a bobber whose tooltip is muted still leaves the click to the game", function()
+    fishSetup(true)
+    _G.GameTooltip = { IsShown = function() return true end, GetAlpha = function() return 0 end }
+    local was = _G.C_TooltipInfo
+    _G.C_TooltipInfo = { GetWorldCursor = function() return { type = 33, lines = {} } end }
+    press()
+    T.eq(bound(), nil, "the world says something is under the mouse")
+    _G.C_TooltipInfo = was
+    _G.GameTooltip = nil
+end)
+
+-- The client's GetWorldCursor may return no value at all (not even nil) when
+-- nothing is under the mouse.
+T.test("qol: fishing: nothing under the mouse, the world's answer is empty, the click casts", function()
+    fishSetup(true)
+    local was = _G.C_TooltipInfo
+    _G.C_TooltipInfo = { GetWorldCursor = function() end }
+    press()
+    _G.C_TooltipInfo = was
+    T.truthy(bound(), "an empty answer is no thing under the mouse")
 end)
 
 T.test("qol: fishing: a fight starting takes the mouse back", function()
@@ -1167,6 +1298,19 @@ T.test("qol: fishing bait: bait the game does not show on the pole is never put 
     b:GetScript("PostClick")(b)
     press()
     T.eq(b:GetAttribute("type"), "spell", "the next click casts")
+    b:GetScript("PostClick")(b)
+end)
+
+-- A recast cuts the line that was in; that's the Fishing channel stopping, not
+-- the bait failing, so the bait the game doesn't show is not put on again.
+T.test("qol: fishing bait: a recast cutting the line in never puts the bait on again", function()
+    baitSetup()
+    press()
+    local b = _G.DaylightUIFishCast
+    b:GetScript("PostClick")(b)
+    stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "player", "Cast-3-1", 7620)
+    press()
+    T.eq(b:GetAttribute("type"), "spell", "still baited")
     b:GetScript("PostClick")(b)
 end)
 
@@ -2022,15 +2166,20 @@ T.test("cursor ring: the accent's gradient, a comet running round, casts, the fl
     local gcd = stub.Duration(1.5)
     _G.C_Spell = _G.C_Spell or {}
     local was, read = C_Spell.GetSpellCooldownDuration, C_Spell.GetSpellCooldown
-    C_Spell.GetSpellCooldownDuration = function(id) return id == R.GCD_SPELL and gcd or nil end
-    C_Spell.GetSpellCooldown = function()
+    -- Forever reports the global cooldown on 29515 only: 61304 answers nothing there.
+    C_Spell.GetSpellCooldownDuration = function(id) return id == 29515 and gcd or nil end
+    C_Spell.GetSpellCooldown = function(id)
+        if id ~= 29515 then return nil end
         return { isActive = true, isOnGCD = true, startTime = stub.Secret(50), duration = stub.Secret(1.5) }
     end
     stub.FireEvent("SPELL_UPDATE_COOLDOWN")
     T.eq(f.gcd.__duration, gcd)
     C_Spell.GetSpellCooldownDuration = was
     -- Plain times (out of a fight): its start and length.
-    C_Spell.GetSpellCooldown = function() return { isActive = true, startTime = 50, duration = 1.5 } end
+    C_Spell.GetSpellCooldown = function(id)
+        if id ~= 29515 then return nil end
+        return { isActive = true, startTime = 50, duration = 1.5 }
+    end
     stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
     T.eq(f.gcd.__cooldown[1], 50); T.eq(f.gcd.__cooldown[2], 1.5)
     C_Spell.GetSpellCooldown = read

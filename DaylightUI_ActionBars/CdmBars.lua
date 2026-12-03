@@ -71,11 +71,14 @@ local function shape(f, id, nameParent, body)
     f.cooldownInfo = {}
 end
 
--- The spell's icon and name, once the game knows them (retried until then).
+-- The spell's icon and name, once the game knows them (retried until then). A
+-- rank trained since takes over (CdmOwn.TimedSpell); an element piece follows its
+-- slot instead.
 local function fill(f, id)
-    if f.cooldownInfo.spellID then return end
-    local sid = ns.CdmOwn and ns.CdmOwn.SpellOf(id)
-    if not sid then return end
+    local C = ns.CdmCustom
+    if f.cooldownInfo.spellID and C and C.Element(id) ~= nil then return end
+    local sid = ns.CdmOwn and ns.CdmOwn.TimedSpell(id)
+    if not sid or sid == f.cooldownInfo.spellID then return end
     f.cooldownInfo.spellID = sid
     local tex = spellAPI("GetSpellTexture")
     tex = tex and tex(sid)
@@ -83,7 +86,6 @@ local function fill(f, id)
     local nameOf = spellAPI("GetSpellName")
     local ok, name = false, nil
     if nameOf then ok, name = pcall(nameOf, sid) end
-    local C = ns.CdmCustom
     if C and C.Is(id) then   -- custom entries may have their own name and icon (the Seal)
         local own, look = C.Look(id)
         name, ok = own, true
@@ -116,7 +118,7 @@ local function lines(f, most)
                 f.lineFrame:SetAllPoints(f.Bar)
                 f.lineFrame:SetFrameLevel(f.Bar:GetFrameLevel() + 3)
                 t = f.lineFrame:CreateTexture(nil, "OVERLAY")
-                t:SetColorTexture(B.LINE[1], B.LINE[2], B.LINE[3], B.LINE[4])
+                DUI.Palette.Paint(t, "SetColorTexture", B.LINE)
                 f.lines[i] = t
             end
             t:ClearAllPoints()
@@ -160,22 +162,42 @@ local function whole(f)
     if f.lines then for _, t in ipairs(f.lines) do t:Hide() end end
 end
 
+-- A wand shot puts every spell on a cooldown as long as the wand's speed, and the
+-- game doesn't flag it as the global one, so every bar filled on every shot. In a
+-- fight its times are secret, so the effects' word (what it knew before the shot,
+-- or a cast of this spell since) decides there.
+local function shotLockout(f, info)
+    local Ping, Fx = ns.Ping, ns.CdmEffects
+    if not Ping then return false end
+    if Ping.IsShotCooldown(info) then return true end
+    if Ping.ShotBlind(info) and Fx and Fx.OnCooldown then return Fx.OnCooldown(f) ~= true end
+    return false
+end
+
 -- Drives the bar from the spell's cooldown, or with charges the next charge's
 -- recharge. The client fills it; it stays full while ready. The global cooldown is
 -- ignored (isOnGCD and isActive are never secret). With charge lines on (the
 -- default), one piece per charge.
 function B.UpdateCooldown(f)
+    local C = ns.CdmCustom
+    -- An element piece follows its slot, its icon grayed for a cooldown totem's cooldown.
+    local element = f.totem and C ~= nil and C.Element(f.cooldownID) ~= nil
+    local phase, slotDur
+    if element and f.cooldownInfo then
+        phase, slotDur = ns.CdmOwn.FollowSlot(f, f.Icon.Icon)
+        f.Icon.Icon:SetDesaturated(phase == "cooldown")
+    end
     local sid = f.cooldownInfo and f.cooldownInfo.spellID
     if not sid then return end
     local d, active, count = nil, false, ""
-    local C = ns.CdmCustom
     local item = C and C.ItemOf(f.cooldownID)
     local charges = not item and not f.totem and spellAPI("GetSpellCharges")
+    local totem = f.totem and phase ~= "cooldown"
     local okC, ch = false, nil
     if charges then okC, ch = pcall(charges, sid) end
     local most = okC and type(ch) == "table" and plainNum(ch.maxCharges)
-    if f.totem and C then   -- a totem: its time while it stands
-        d = C.TotemUp(sid)
+    if totem and C then   -- a totem: its time while it stands
+        if element then d = slotDur else d = C.TotemUp(sid) end
         active = type(d) ~= "nil"
     elseif most and most > 1 then
         active = plainBool(ch.isActive) == true
@@ -196,6 +218,7 @@ function B.UpdateCooldown(f)
         if cd then ok, info = pcall(cd, sid) end
         if ok and type(info) == "table" then
             active = plainBool(info.isActive) == true and plainBool(info.isOnGCD) ~= true
+                and not shotLockout(f, info)
         end
         local get = active and spellAPI("GetSpellCooldownDuration")
         if get then
@@ -223,6 +246,15 @@ function B.UpdateCooldown(f)
     f.Timer:Clear()
 end
 
+-- The countdown numbers end where a buff bar's time does, 4 px in from the right.
+local function rightNumbers(t)
+    local fs = t.GetCountdownFontString and t:GetCountdownFontString()
+    if type(fs) ~= "table" or not fs.SetPoint then return end
+    fs:ClearAllPoints()
+    fs:SetPoint("RIGHT", t, "RIGHT", -4, 0)
+    if fs.SetJustifyH then fs:SetJustifyH("RIGHT") end
+end
+
 -- Applies the time size, color and the block's time toggle to the countdown numbers.
 local function dressTimer(f, block)
     local Look = ns.CdmData.Look
@@ -231,11 +263,12 @@ local function dressTimer(f, block)
     local key = table.concat({ t.timeSize, tostring(time), c[1], c[2], c[3], gen }, "|")
     if f.timerAs == key then return end
     f.timerAs = key
-    pcall(f.Timer.SetHideCountdownNumbers, f.Timer, not time)
+    DUI.SafeCall(f.Timer.SetHideCountdownNumbers, f.Timer, not time)
     local fs = f.Timer.GetCountdownFontString and f.Timer:GetCountdownFontString()
     if type(fs) == "table" then
         Style.DressText(fs, t.timeSize, { slot = ns.MEDIA.font })
         CD.Ink(fs, c)
+        rightNumbers(f.Timer)
     end
 end
 
@@ -250,14 +283,18 @@ end
 -- count, on a cooldown bar or under an aura bar.
 local function addTimer(f)
     local t = CreateFrame("Cooldown", nil, f.Bar, "CooldownFrameTemplate")
+    -- The template covers its parent; without clearing that the box spans the whole
+    -- bar and the numbers sit in its middle, over the name.
+    t:ClearAllPoints()
     t:SetPoint("TOPRIGHT", f.Bar, "TOPRIGHT", 0, 0)
     t:SetPoint("BOTTOMRIGHT", f.Bar, "BOTTOMRIGHT", 0, 0)
     t:SetWidth(B.TIME_W)
-    pcall(t.SetDrawSwipe, t, false)
-    pcall(t.SetDrawEdge, t, false)
-    pcall(t.SetDrawBling, t, false)
+    DUI.SafeCall(t.SetDrawSwipe, t, false)
+    DUI.SafeCall(t.SetDrawEdge, t, false)
+    DUI.SafeCall(t.SetDrawBling, t, false)
     local clock = Style.ClockFormatter()
-    if clock and t.SetCountdownFormatter then pcall(t.SetCountdownFormatter, t, clock) end
+    if clock and t.SetCountdownFormatter then DUI.SafeCall(t.SetCountdownFormatter, t, clock) end
+    rightNumbers(t)
     t:HookScript("OnCooldownDone", function() DUI.SafeCall(B.UpdateCooldown, f) end)
     f.Timer = t
     local count = f.Icon:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
@@ -284,6 +321,32 @@ function B.Cooldown(id, parent)
     f:Show()
     B.UpdateCooldown(f)
     return f
+end
+
+-- A bar for the layout editor: the same shape and skin as a real one, filled and
+-- timed by the editor's sample instead of a spell. Never in a block, so it takes
+-- the piece's look from the block it's handed.
+function B.Sample(parent)
+    local f = CreateFrame("Frame", nil, parent)
+    shape(f)
+    local time = f.Bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    time:SetPoint("RIGHT", f.Bar, "RIGHT", -4, 0)
+    time:SetJustifyH("RIGHT")
+    f.Bar.Duration = time
+    DUI.SafeCall(CD.SkinItem, f)
+    return f
+end
+
+-- Paints a sample bar for one piece: block = Data.PieceBlock, button = its saved
+-- options, w x h its size.
+function B.PaintSample(f, block, button, w, h, texture, name)
+    f.button = button
+    f.cooldownInfo.spellID = ns.CdmOwn and ns.CdmOwn.SpellOf(f.cooldownID) or f.cooldownInfo.spellID
+    if type(texture) ~= "nil" then f.Icon.Icon:SetTexture(texture) end
+    f.Bar.Name:SetText(name or "")
+    CD.StyleText(f, block)
+    ns.BuffBars.LayoutSample(f, w, h, block)
+    f.Bar.Duration:SetAlpha(ns.CdmData.Look(block, "time") ~= false and 1 or 0)
 end
 
 function B.UpdateAll()
@@ -378,6 +441,21 @@ local function shieldShown(h, btn, up)
     h.shieldUp = on
 end
 
+-- The client refuses OnShow and OnHide on its aura button ("blocked by secret
+-- aspects"), but it plays a shown animation as the button comes up and stops it
+-- as the aura clears. An empty group that keeps playing until then tells both.
+local function watchShown(h, btn)
+    if type(btn.AddAuraShownAnimation) ~= "function" then return end
+    local ag = btn:CreateAnimationGroup()
+    local still = ag:CreateAnimation("Translation")
+    still:SetOffset(0, 0)
+    still:SetDuration(3600)
+    ag:SetLooping("REPEAT")
+    ag:SetScript("OnPlay", function() shieldShown(h, btn, true) end)
+    ag:SetScript("OnStop", function() shieldShown(h, btn, false) end)
+    DUI.SafeCall(btn.AddAuraShownAnimation, btn, ag)
+end
+
 -- Places Daylight UI's shield bar where the client's bar is (same numbers as LayoutButton), in
 -- the bar's color, with the amount on the right where the time was ("Show shield
 -- amount") and the name while the button wears the bar's look itself (h.bare). It's
@@ -405,12 +483,13 @@ local function layoutShield(h)
     s:SetFrameLevel(h.over:GetFrameLevel() - 1)
     s:SetStatusBarTexture(Style.BarFile("fill", ns.MEDIA.bars.cdm))
     Style.SetBarGradient(s, false)
-    s.spellColour = nil
-    CD.ColourBase(h, s, s, block and Look(block, "color") or ns.CdmData.BAR_LOOK.color, h.button)
+    s.spellColor = nil
+    CD.ColorBase(h, s, s, block and Look(block, "color") or ns.CdmData.BAR_LOOK.color, h.button,
+        block and Look(block, "barStops"))
     s.fx = s.fx or {}
     CD.TrackFx(h, s, s.fx, true)
     local t = CD.BarText(block)
-    s.text:SetFont(Style.FontFile(ns.MEDIA.font), t.timeSize, Style.Slug(Style.Outline()))
+    s.text:SetFont(Style.FontFile(ns.MEDIA.font), t.timeSize, Style.Outline())
     CD.Ink(s.text, t.timeColor)
     s.text:SetAlpha(ns.CdmEffects.Get(h.button, "shieldAmount") ~= false and 1 or 0)
     local Fx = ns.CdmEffects
@@ -537,12 +616,12 @@ function B.LayoutButton(h, btn, parts)
     local back, v = CD.BackOf(h.button, block)
     if back then CD.PaintBack(parts.backTex, back, v) end
     local text = CD.BarText(block)
-    parts.time:SetFont(Style.FontFile(ns.MEDIA.font), text.timeSize, Style.Slug(Style.Outline()))
+    parts.time:SetFont(Style.FontFile(ns.MEDIA.font), text.timeSize, Style.Outline())
     CD.Ink(parts.time, text.timeColor)
     parts.time:SetAlpha((not block or Look(block, "time") ~= false) and 1 or 0)
-    parts.count:SetFont(Style.FontFile(ns.MEDIA.font), Skin.COUNT, Style.Slug(Style.Outline()))
+    parts.count:SetFont(Style.FontFile(ns.MEDIA.font), Skin.COUNT, Style.Outline())
     local cc = Skin.COUNT_COLOR
-    parts.count:SetTextColor(cc[1], cc[2], cc[3])
+    DUI.Palette.Paint(parts.count, "SetTextColor", cc, 1)
     -- The fill: bar texture, then the block's or spell's color.
     local tex = parts.bar:GetStatusBarTexture()
     if tex then tex:SetTexture(Style.BarFile("fill", ns.MEDIA.bars.cdm)) end
@@ -553,9 +632,10 @@ function B.LayoutButton(h, btn, parts)
     parts.bar:SetAlpha(shield and 0 or 1)
     if shield then parts.time:SetAlpha(0) end
     Style.SetBarGradient(parts.bar, false)
-    parts.spellColour = nil
-    CD.ColourBase(h, parts.bar, parts, block and Look(block, "color") or ns.CdmData.BAR_LOOK.color, h.button)
-    -- No background color set: paint the empty part dark (ColourBase painted the cover).
+    parts.spellColor = nil
+    CD.ColorBase(h, parts.bar, parts, block and Look(block, "color") or ns.CdmData.BAR_LOOK.color, h.button,
+        block and Look(block, "barStops"))
+    -- No background color set: paint the empty part dark (ColorBase painted the cover).
     if not back then parts.backTex:SetVertexColor(parts.back:GetVertexColor()) end
     -- With "Show missing buffs" off (h.bare) Daylight UI's empty bar is gone, so the button
     -- wears the whole bar look itself (background, borders, name) and nothing shows
@@ -610,7 +690,7 @@ end
 -- Daylight UI's empty bar is off. Made inside the client's button, or on a Daylight UI frame
 -- for a debuff on you (the self-debuff face).
 local function makeParts(btn)
-    local function try(fn, ...) return pcall(fn, ...) end
+    local function try(fn, ...) return DUI.SafeCall(fn, ...) end
     local parts = {}
     parts.icon = btn:CreateTexture(nil, "ARTWORK")
     try(parts.icon.SetTexCoord, parts.icon, Skin.CROP[1], Skin.CROP[2], Skin.CROP[3], Skin.CROP[4])
@@ -654,7 +734,7 @@ end
 -- Built once inside the client's initializeFrame (the button locks once that
 -- returns): Daylight UI's pieces, with the bar, time and stacks handed to the client.
 local function initButton(h, btn)
-    local function try(fn, ...) return pcall(fn, ...) end
+    local function try(fn, ...) return DUI.SafeCall(fn, ...) end
     local parts = makeParts(btn)
     h.parts = h.parts or {}
     h.parts[btn] = parts
@@ -668,15 +748,14 @@ local function initButton(h, btn)
         local ok, o = pcall(U.ProcessCustomAuraButtonDurationBarOptions, opts)
         if ok and type(o) == "table" then opts = o end
     end
-    local ok, err = try(btn.SetDurationBar, btn, parts.bar, opts)
-    if not ok then h.err = tostring(err) end
+    local ok = try(btn.SetDurationBar, btn, parts.bar, opts)
+    if not ok then h.err = "SetDurationBar failed" end
     -- The client's time as M:SS, like every other bar.
     try(Style.SetAuraTime, btn, parts.time, nil, Style.ClockFormatter())
     try(btn.SetApplicationCount, btn, parts.count)
     ns.CdmEffects.MakeSlide(btn, h)
-    -- Shown and hidden, for the shield bar (Daylight UI's, outside the button).
-    try(btn.HookScript, btn, "OnShow", function() shieldShown(h, btn, true) end)
-    try(btn.HookScript, btn, "OnHide", function() shieldShown(h, btn, false) end)
+    if h.isShield then watchShown(h, btn) end
+    if h.anyCaster then ns.CdmAuras.WatchShown(h, btn) end
     DUI.SafeCall(B.LayoutButton, h, btn, parts)
 end
 
@@ -694,14 +773,16 @@ function B.MakeFace(h)
     local bar = f.parts.bar
     bar:SetValue(0)
     local t = CreateFrame("Cooldown", nil, bar, "CooldownFrameTemplate")
+    t:ClearAllPoints()
     t:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, 0)
     t:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
     t:SetWidth(B.TIME_W)
-    pcall(t.SetDrawSwipe, t, false)
-    pcall(t.SetDrawEdge, t, false)
-    pcall(t.SetDrawBling, t, false)
+    DUI.SafeCall(t.SetDrawSwipe, t, false)
+    DUI.SafeCall(t.SetDrawEdge, t, false)
+    DUI.SafeCall(t.SetDrawBling, t, false)
     local clock = Style.ClockFormatter()
-    if clock and t.SetCountdownFormatter then pcall(t.SetCountdownFormatter, t, clock) end
+    if clock and t.SetCountdownFormatter then DUI.SafeCall(t.SetCountdownFormatter, t, clock) end
+    rightNumbers(t)
     f.Timer = t
     function f.SetTime(start, dur)
         local U = _G.C_DurationUtil
@@ -711,7 +792,7 @@ function B.MakeFace(h)
             local E = type(Enum) == "table" and Enum or {}
             local I = E.StatusBarInterpolation and E.StatusBarInterpolation.Immediate
             local D = E.StatusBarTimerDirection and E.StatusBarTimerDirection.RemainingTime
-            pcall(bar.SetTimerDuration, bar, f.span, I, D)
+            DUI.SafeCall(bar.SetTimerDuration, bar, f.span, I, D)
             t:SetCooldown(start, dur)
         else
             bar:SetMinMaxValues(0, 1)
@@ -738,12 +819,19 @@ local function shapeKey(h, block, button)
     local Look, Fx = ns.CdmData.Look, ns.CdmEffects
     local function rgb(c) return type(c) == "table" and table.concat({ c[1] or 0, c[2] or 0, c[3] or 0, c[4] or 1 }, ",") or "" end
     local function pair(g) return type(g) == "table" and (rgb(g.lo) .. ";" .. rgb(g.hi)) or "" end
+    local function stops(g)
+        if type(g) ~= "table" then return "" end
+        local out = { tostring(g.count) }
+        for i = 1, DUI.Style.CUSTOM_STOPS_MAX do out[#out + 1] = rgb(g["c" .. i]) end
+        return table.concat(out, ";")
+    end
     local back, v = CD.BackOf(button, block)
     local text = CD.BarText(block)
     return table.concat({ h.w, h.h, tostring(Look(block, "icon")), tostring(Look(block, "text")),
         text.nameSize, text.timeSize, rgb(text.nameColor), rgb(text.timeColor),
         tostring(Look(block, "time")), tostring(Look(block, "color")), tostring(Fx.Get(button, "barMode")),
         rgb(Fx.Get(button, "barColor")), pair(Fx.Get(button, "barGradient")),
+        stops(Fx.Get(button, "barStops")), stops(Look(block, "barStops")),
         tostring(back), back == "solid" and rgb(v) or pair(v),
         tostring(h.cooldownUnder), tostring(h.wantBare), tostring(h.Bar.Name:GetText()),
         tostring(Fx.Get(button, "showName")), tostring(Fx.Get(button, "nameAlign")),
@@ -761,13 +849,13 @@ local function fitAura(h, w, hh, block, button)
     if key == h.fitAs then return end
     h.fitAs = key
     for _, k in ipairs(h.containers or {}) do
-        pcall(k.c.SetAuraGroupLayout, k.c, "a", layoutFor(h))
-        pcall(k.c.SetFlowLayoutMaximumLineSize, k.c, w)
+        DUI.SafeCall(k.c.SetAuraGroupLayout, k.c, "a", layoutFor(h))
+        DUI.SafeCall(k.c.SetFlowLayoutMaximumLineSize, k.c, w)
     end
     DUI.AfterRestrictions(function() relayout(h) end, "cdm:aurabar:" .. tostring(h.id))
 end
 
--- An aura bar with the spell's cooldown running underneath (Thunder Clap). Daylight UI's bar
+-- An aura bar with the spell's cooldown running underneath (Death Wish). Daylight UI's bar
 -- shows the cooldown (full when ready) and the client's aura bar covers it while
 -- the aura is up. Without it Daylight UI's bar stays empty with a dim icon.
 local function setUnder(h, under)
@@ -779,7 +867,7 @@ local function setUnder(h, under)
         if not h.Timer then addTimer(h) end
         -- The client's bar over Daylight UI's cooldown and its time, the names over both.
         local level = h.Timer:GetFrameLevel() + 1
-        for _, k in ipairs(h.containers or {}) do pcall(k.c.SetFrameLevel, k.c, level) end
+        for _, k in ipairs(h.containers or {}) do DUI.SafeCall(k.c.SetFrameLevel, k.c, level) end
     else
         if h.Timer then
             h.Timer:Clear()
@@ -848,14 +936,14 @@ function B.Aura(id, parent, under, always, w, hh, block, button)
         end
         if under and h.Timer then
             local over = h.Timer:GetFrameLevel() + 1
-            for _, k in ipairs(h.containers or {}) do pcall(k.c.SetFrameLevel, k.c, over) end
+            for _, k in ipairs(h.containers or {}) do DUI.SafeCall(k.c.SetFrameLevel, k.c, over) end
         end
     end
     -- The client's bar above Daylight UI's empty one (its frames sit a level under h.under's).
     local level = h.Bar:GetFrameLevel() + 2
     for _, k in ipairs(h.containers or {}) do
-        if k.c:GetFrameLevel() < level then pcall(k.c.SetFrameLevel, k.c, level) end
-        pcall(k.c.SetEnabled, k.c, true)
+        if k.c:GetFrameLevel() < level then DUI.SafeCall(k.c.SetFrameLevel, k.c, level) end
+        DUI.SafeCall(k.c.SetEnabled, k.c, true)
     end
     h:SetAlpha(1)
     h:Show()
@@ -871,7 +959,7 @@ function B.ReleaseExcept(used)
             if not used[f] and f:IsShown() then
                 if Fx then Fx.Clear(f); Fx.Flash(f, f.Bar, false) end
                 f:Hide()
-                for _, k in ipairs(f.containers or {}) do pcall(k.c.SetEnabled, k.c, false) end
+                for _, k in ipairs(f.containers or {}) do DUI.SafeCall(k.c.SetEnabled, k.c, false) end
             end
         end
     end

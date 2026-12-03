@@ -201,7 +201,7 @@ local function grip(Kit, btn)
     icon:SetTexture(DUI.MEDIA .. "ui-grip.png")
     icon:SetAllPoints(btn)
     local c = Style.INK.LABEL
-    icon:SetVertexColor(c[1], c[2], c[3], 0.6)
+    DUI.Palette.Paint(icon, "SetVertexColor", c, 0.6)
     local lit = btn:CreateTexture(nil, "OVERLAY")
     lit:SetTexture(DUI.MEDIA .. "ui-grip.png")
     lit:SetAllPoints(btn)
