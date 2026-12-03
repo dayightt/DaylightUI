@@ -44,6 +44,27 @@ local RECIPES = {
         if arg == "free" then return nil end
         return box
     end },
+    personal = { about = "the personal display, big, on a druid in cat form with its mana strip [caster: in caster form]", open = function(DUI, arg)
+        local ns = DUI:GetModule("UnitFrames").ns
+        local u = stub.units.player
+        u.class, u.mana, u.maxMana = "DRUID", 640, 1000
+        if arg == "caster" then u.powerToken, u.power, u.maxPower = "MANA", 640, 1000
+        else u.powerToken, u.power, u.maxPower = "ENERGY", 70, 100 end
+        DUI:Set("UnitFrames", "personal.enabled", true)
+        DUI:Set("UnitFrames", "personal.follow", "fixed")
+        DUI:Set("UnitFrames", "personal.width", 300)
+        DUI:Set("UnitFrames", "personal.height", 20)
+        DUI:Set("UnitFrames", "personal.powerHeight", 10)
+        stub.RunTimers()
+        stub.EnterCombat()
+        stub.FireEvent("UNIT_DISPLAYPOWER", "player")
+        stub.RunTimers()
+        local box = CreateFrame("Frame", nil, UIParent)
+        local h = ns.Personal.frame
+        box:SetPoint("TOPLEFT", h, "TOPLEFT", -20, 20)
+        box:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", 20, -30)
+        return box
+    end },
     fight = { about = "in a fight with a target: everything awake [thin|thick: that portrait ring, no middle line]", open = function(DUI, ring)
         if ring == "thin" or ring == "thick" then
             DUI:Set("UnitFrames", "portraits.ringWidth", ring)
@@ -428,6 +449,33 @@ local RECIPES = {
         if tab then AB.CdmCard.SetTab(tab) end
         return _G.DaylightUICdmEditor
     end },
+    glows = { about = "the Cooldown Manager's glow signals at rest: proc, usable, ready, buff up, recast, missing, the ring, and a proc on a bar", open = function(DUI)
+        local W, Fx = DUI.Widgets, stub.actionbars.CdmEffects
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetSize(520, 150)
+        box:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        local function item(x, y, w, h)
+            local f = CreateFrame("Frame", nil, box)
+            f:SetSize(w, h)
+            f:SetPoint("TOPLEFT", box, "TOPLEFT", x, y)
+            local t = f:CreateTexture(nil, "ARTWORK")
+            t:SetAllPoints(f)
+            t:SetColorTexture(0.22, 0.25, 0.30, 1)
+            return f
+        end
+        local x = 20
+        for _, key in ipairs({ "bracket", "tap", "ripple", "band", "chase", "dash" }) do
+            local f = item(x, -24, 40, 40)
+            W.GlowAround({}, true, { style = key, frame = f, parent = f, layer = "OVERLAY", sub = 7 })
+            x = x + 70
+        end
+        Fx.SetGlow(item(x, -24, 40, 40), true)
+        local bar = item(20, -100, 200, 20)
+        W.GlowAround({}, true, { style = "bracket", frame = bar, parent = bar, layer = "OVERLAY", sub = 7 })
+        local ring = item(280, -100, 200, 20)
+        Fx.SetGlow(ring, true)
+        return box
+    end },
     unlockbar = { about = "unlock mode's bar at the top of the screen (Lock, snaps, Areas, Cooldown Manager, Hide)", open = function(DUI)
         DUI.Movers.Unlock()
         stub.RunTimers()
@@ -442,7 +490,41 @@ local RECIPES = {
         DUI.OptionsPanel.Show(which == "friendly" and "Nameplates.friendly" or "Nameplates.bars")
         return _G.DaylightUIOptions
     end },
-    plateclass = { about = "the nameplates' Friendly page with the class icon by the name, zoomed in [after|above: that side of the name] [bar: with the health bar]", open = function(DUI, how)
+    keys2 = { about = "Bind keys (Quick Keybind) with the Key 1 / Key 2 chips on Key 2, buttons with one and two keys", open = function(DUI)
+        stub.bindings = { ACTIONBUTTON1 = { "1", "Q" }, ACTIONBUTTON2 = { "2" }, ACTIONBUTTON3 = { "SHIFT-3", "BUTTON4" },
+                          ACTIONBUTTON4 = { "CTRL-SHIFT-F12", "ALT-SHIFT-MOUSEWHEELUP" } }
+        local ns = DUI:GetModule("ActionBars").ns
+        local q = _G.QuickKeybindFrame or CreateFrame("Frame", "QuickKeybindFrame", UIParent)
+        q:SetSize(500, 120)
+        q:ClearAllPoints()
+        q:SetPoint("TOP", UIParent, "TOP", 0, -120)
+        stub.slots = stub.slots or {}
+        for i = 1, 6 do stub.slots[i] = { texture = 135808 + i } end
+        for i = 1, 6 do stub.FireEvent("ACTIONBAR_SLOT_CHANGED", i) end
+        stub.FireEvent("UPDATE_BINDINGS")
+        ns.Keys.QuickMode(true)
+        ns.Keys.PickSlot(2)
+        ns.Keys.Say(DUI.L["%s was taken from %s."]:format("SHIFT-2", "Action Bar 2 Button 2"))
+        stub.RunTimers()
+        local box = CreateFrame("Frame", nil, UIParent)
+        local bar = ns.Bars.holders.main
+        box:SetPoint("TOP", ns.Keys.strip, "TOP", 0, 20)
+        box:SetPoint("LEFT", bar, "LEFT", -20, 0)
+        box:SetPoint("RIGHT", bar, "RIGHT", 20, 0)
+        box:SetPoint("BOTTOM", bar, "BOTTOM", 0, -20)
+        bar:ClearAllPoints()
+        bar:SetPoint("TOP", ns.Keys.strip, "BOTTOM", 0, -40)
+        return box
+    end },
+    platethreat = { about ="the nameplates' Threat page, threat on, zoomed in [a chip: offtank|lost|warn|aggro, default offtank]", open = function(DUI, view)
+        DUI:Set("Nameplates", "threat", true)
+        stub.RunTimers()
+        stub.nameplates.Sample.zoom = 2
+        stub.nameplates.Sample.threatView = view or "offtank"
+        DUI.OptionsPanel.Show("Nameplates.threat")
+        return _G.DaylightUIOptions
+    end },
+    plateclass = { about ="the nameplates' Friendly page with the class icon by the name, zoomed in [after|above: that side of the name] [bar: with the health bar]", open = function(DUI, how)
         DUI:Set("Nameplates", "friendly.classIcon", (how == "after" or how == "above") and how or "before")
         DUI:Set("Nameplates", "friendly.enabled", how == "bar")
         stub.RunTimers()
@@ -589,11 +671,134 @@ local RECIPES = {
             end
             return _G.DaylightUIQuestTracker
         end },
-    social = { about = "the social window [tab number]", world = "socialworld", before = function(SW)
-        SW.world({})()
+    social = { about = "the social window [tab number] [fof: a friend's friends] [pick: Invite's menu of characters]", world = "socialworld", before = function(SW)
+        local roster = SW.Roster()
+        roster[2][7] = { duty = "MAINTANK" }
+        roster[12][7] = { duty = "MAINASSIST" }
+        local friends = SW.Friends()
+        friends[1].gameAccounts = { { gameAccountID = 777, clientProgram = "WoW", isOnline = true, wowProjectID = WOW_PROJECT_ID,
+            characterName = "Wren Haddock", classFilename = "ROGUE", characterLevel = 33, areaName = "Ironforge", raceName = "Gnome",
+            playerGuid = "Player-1-Wren" }, { gameAccountID = 778, clientProgram = "Fen", isOnline = true, richPresence = "Diablo IV" } }
+        SW.world({ raid = roster, friends = friends, bosses = { { "Azuregos", 86400 } },
+            fof = { [1] = { { 501, "Bramble#2231", false }, { 502, "Jonno", true }, { 503, "Quill#4417", false },
+                { 504, "Sable#8812", false }, { 505, "Wynn#1093", false } } } })()
+        SW.state.saved[2][5] = { expired = true }
     end, open = function(_, tab, SW)
+        local Win = DaylightUI.Win
+        local function settle()
+            for _ = 1, 30 do
+                stub.RunTimers()
+                Win.Followers.Tick()
+                local d = Win.Feel.Driver()
+                if d then stub.RunOnUpdate(d, 1 / 30) end
+                local m = DaylightUI.Motion.Driver()
+                if m then stub.RunOnUpdate(m, 1 / 30) end
+            end
+        end
+        -- The game's frame has no spot in the fake game, and ours opens on it.
+        _G.SocialUIFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
         SW.Toggle(tonumber(tab))
+        settle()
+        local F = DaylightUI.Social.Friends
+        local mara
+        for _, f in ipairs(F.list or {}) do if f.account == "Mara" then mara = f end end
+        if tab == "fof" and mara then
+            stub.Key(function() F.ShowFriendsOf(mara) end)
+            settle()
+            F.fof.requested[504] = true
+            F.RenderFriendsOf()
+        elseif tab == "pick" and mara then
+            stub.Key(function() F.ShowFriendsOf(mara) end)
+            settle()
+            F.HideFriendsOf()
+            settle()
+            local d = F.page.detail
+            stub.Key(function() d.buttons[1]:Click() end)
+        end
+        settle()
         return _G.DaylightUISocial
+    end },
+    guild = { about = "the guild window [roster|chat|news|info: the tab] [card: a member's card open] (left column: guild, two communities, a Battle.net group, an invitation)", world = "guildworld", before = function(GW)
+        GW.world({ communities = true, voice = true,
+            clubs = {
+                { id = 501, name = "Deadmines Regulars", type = "Character", joined = 300, streams = { { id = 1, name = "General", type = 0, unread = true } } },
+                { id = 502, name = "Stormwind Crafters", type = "Character", joined = 200, favorite = 50, streams = { { id = 1, name = "General", type = 0 } } },
+                { id = 503, name = "Old Friends of Ashenvale", type = "BattleNet", joined = 400, streams = { { id = 1, name = "General", type = 0 } } },
+            },
+            invitations = { { id = 601, name = "Night Owls", type = "Character" } },
+            motd = "Raid Thursday at eight. Bring fire resist gear and flasks; we start Molten Core on time.",
+            info = "Discord: discord.gg/lanterns\nLoot by council. Raid nights Thursday and Sunday, 20:00 server time.\nNew members: say hi in guild chat and ask an officer for a rank.",
+            log = { { "invite", "Aldric", "Corvin", nil, 0, 0, 3, 0 }, { "join", "Corvin", nil, nil, 0, 0, 3, 0 },
+                { "promote", "Aldric", "Corvin", "Officer", 0, 0, 1, 2 }, { "demote", "Aldric", "Brannoc", "Member", 0, 0, 0, 5 },
+                { "quit", "Taravast", nil, nil, 0, 0, 0, 1 } },
+            news = {
+                { isHeader = true, weekday = 2, day = 13, month = 10 },
+                { newsType = 3, who = "Aldric", what = "|cffa335ee|Hitem:19019::::::::60:::::|h[Thunderfury, Blessed Blade of the Windseeker]|h|r", id = 19019, isSticky = true },
+                { newsType = 1, who = "Ysella", what = "Level 60", id = 6 },
+                { newsType = 4, who = "Brannoc", what = "|cffa335ee|Hitem:12784::::::::60:::::|h[Arcanite Reaper]|h|r", id = 12784 },
+                { isHeader = true, weekday = 1, day = 12, month = 10 },
+                { newsType = 1, who = "Corvin", what = "Exalted with the Argent Dawn", id = 7 },
+                { newsType = 7, who = "Aldric" },
+            },
+            guildStreams = { { id = 1, name = "Guild", type = 1, marker = (1700000000 - 400) * 1000000 }, { id = 2, name = "Officer", type = 2, unread = true } },
+            chat = { [1] = {
+                { who = "Aldric", text = "Raid at eight tomorrow, bring fire resist gear.", at = 1700000000 - 86400 - 600 },
+                { who = "Brannoc", text = "Count me in.", at = 1700000000 - 86400 - 500 },
+                { who = "Ysella", text = "Anyone up for Scholomance? Need a tank.", at = 1700000000 - 300 },
+                { who = "Corvin", text = "I can tank in ten minutes, just finishing a quest in Felwood.", at = 1700000000 - 240 },
+                { who = "Sunwalker", text = "Healer here, invite me too.", at = 1700000000 - 120 },
+            }, [2] = { { who = "Aldric", text = "Loot council at nine.", at = 1700000000 - 200 } } } })()
+    end, open = function(_, tab, GW)
+        local Win = DaylightUI.Win
+        local function settle()
+            for _ = 1, 30 do
+                stub.RunTimers()
+                Win.Followers.Tick()
+                local d = Win.Feel.Driver()
+                if d then stub.RunOnUpdate(d, 1 / 30) end
+                local m = DaylightUI.Motion.Driver()
+                if m then stub.RunOnUpdate(m, 1 / 30) end
+            end
+        end
+        local ns = DaylightUI.Guild
+        ns.Data.Start()
+        GW.ClubsLoad()
+        GW.Motd("Raid Thursday at eight. Bring fire resist gear and flasks; we start Molten Core on time.")
+        -- Last looked a while ago: Brannoc has leveled, Dorrik was promoted, Halvar
+        -- joined and Taravast left since.
+        local seen = {}
+        for _, m in ipairs(GW.state.members) do
+            if m.name ~= "Halvar" then seen[m.name] = { m.rank or 4, m.level } end
+        end
+        seen.Brannoc[2], seen.Dorrik[1], seen.Taravast = 50, 5, { 5, 40 }
+        DaylightUI.DB.Character().guildSeen = { guild = "Lanterns of the Vale", at = 0, m = seen }
+        _G.CommunitiesFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
+        GW.Toggle()
+        settle()
+        local card = tab == "card"
+        if card then tab = nil end
+        if tab and tab ~= "" then stub.Key(function() ns.Window.ShowTab(tab, true) end) end
+        settle()
+        if card then
+            for _, r in ipairs(ns.Data.Members()) do if r.name == "Brannoc" then ns.Roster.Pick(r) end end
+            settle()
+        end
+        -- The fake game doesn't size a frame from its two anchors: give the pages
+        -- their real size so the roster lays out across the whole page.
+        local f = _G.DaylightUIGuild
+        local hw, hh = ns.Window.W + (ns.Window.side.roster and ns.Window.SIDE or 0), ns.Window.H - Win.HEADER - 1
+        f.host:SetSize(hw, hh)
+        for _, p in pairs(f.pages) do p:SetSize(hw, hh) end
+        if ns.Roster and ns.Roster.Render then ns.Roster.Render(true) end
+        local mk = ns.Roster.page and ns.Roster.page.makeup
+        if mk then
+            mk:SetWidth(hw - 2 * Win.Parts.EDGE)
+            mk:GetScript("OnSizeChanged")(mk)
+        end
+        if tab == "info" and ns.Info then ns.Info.Render(true) end
+        if tab == "news" and ns.News then ns.News.Render(true) end
+        settle()
+        return f
     end },
     lfg = { about = "the group finder's List yourself [group: leading a party of 3] [find: Find a group] [listed: listed, Find narrowed to it]", world = "lfgworld", before = function(LW)
         LW.world({})()
@@ -984,7 +1189,7 @@ local RECIPES = {
             both:SetPoint("BOTTOMRIGHT", tip, "BOTTOMRIGHT", shop:GetWidth(), 0)
             return both
         end },
-    ah = { about = "the Auction House window [buy|gear|sell|auctions|bids]", world = "ahworld", before = function(AHW)
+    ah = { about = "the Auction House window [buy|gear|sell|sellcheck|auctions|bids]", world = "ahworld", before = function(AHW)
         AHW.Ruleset("PvE")
         local SWORD, HELM, CLOTH = 2207, 20001, 14047
         AHW.world({
@@ -1042,7 +1247,12 @@ local RECIPES = {
         pages.auctions.table.view:SetSize(880, 420)
         pages.sell.right.ah.view:SetSize(330, 200)
         how = how or "buy"
-        if how == "sell" then
+        if how == "sellcheck" then
+            -- picked before its search answers: Post waits
+            A.Window.ShowTab("sell")
+            A.SellPage.Pick("14047", true)
+            settle(3)
+        elseif how == "sell" then
             A.Window.ShowTab("sell")
             AHW.Advance(20)
             settle()
