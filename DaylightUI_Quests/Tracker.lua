@@ -1288,6 +1288,17 @@ local function gameTrackerAsked(m)
     return true
 end
 
+-- The item button of the quest row the D-pad is on, if it shows.
+function Tracker.PadItem(stop)
+    if not stop or not ns.Items then return nil end
+    for _, b in ipairs(shown) do
+        if b.kind == "quest" and b.quest and frames[b.key] == stop then
+            local btn = ns.Items.buttons[b.quest.id]
+            return btn and btn:IsShown() and btn or nil
+        end
+    end
+end
+
 function Tracker.PadHandoff()
     local pad = DUI.Pad
     if padHandoffPending or not (pad and pad.Features() and Tracker.built and holder) or InCombatLockdown() then return end
@@ -1319,6 +1330,13 @@ function Tracker.SetupPad()
             if b.kind == "quest" and f and f:IsVisible() then return f end
         end
     end
+    -- X on a quest whose item button shows uses the item: the button sits in
+    -- its own column outside the tracker (Items.lua), so the D-pad never lands
+    -- on it. X clicks it securely, as a mouse click does.
+    holder.padKeys = {
+        { key = "X", label = USE_ITEM or DUI.L["Use item"],
+          secure = function(stop) local btn = Tracker.PadItem(stop); return btn and { type = "click", clickbutton = btn } or nil end },
+    }
     DUI.Pad.Follow(holder, function() DUI.Pad.Leaving(holder) end, true)
     if EventRegistry and EventRegistry.RegisterCallback then
         DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "Gamepad.RefreshFrameFocus", Tracker.PadHandoff, Tracker)

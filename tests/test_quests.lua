@@ -4295,3 +4295,18 @@ T.test("quests tracker: hovering keeps each row's dim tween key and step instead
     for i = 2, #steps do T.eq(steps[i], steps[1], "the same step each time") end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("quests: with the tracker focused by the controller, X uses the item of the quest the D-pad is on", function()
+    local Tr, ns = tracker({ quests = { QW.quest(1, "A", { item = ITEM }), QW.quest(2, "B") } })
+    local m = padManager()
+    m:FrameShown(ObjectiveTrackerFrame) -- L+R+Up
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), Tr.holder)
+    local x = Tr.holder.padKeys[1]
+    T.eq(x.key, "X")
+    local attrs = x.secure(Tr.frames["quest:1"])
+    T.eq(attrs and attrs.type, "click")
+    T.eq(attrs and attrs.clickbutton, ns.Items.buttons[1], "the quest's own item button")
+    T.isnil(x.secure(Tr.frames["quest:2"]), "no item: X stays free")
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)
