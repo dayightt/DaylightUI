@@ -136,30 +136,36 @@ local function allPlain(list)
 end
 
 Breakdown.ATTACK = 6603             -- the plain weapon swing
--- Procs that do nothing but grant an extra swing. Every rank of one shares its
--- name, so one spell id each is enough to find them all.
-Breakdown.SWING_PROCS = { 8516 }    -- Windfury Totem
+-- Procs whose extra swing is a spell of its own that hits with the weapon and
+-- adds nothing. Found by name: every rank and each hand shares it, and no
+-- other spell with these names deals damage.
+Breakdown.SWING_PROCS = { 8516, 439440 }    -- Windfury Totem, Windfury Weapon
+-- Every spell that only grants extra attacks (Hand of Justice, Sword
+-- Specialization, Reckoning, Thrash, Ironfoe...). Found by spell id, since a
+-- few share their name with a spell that deals damage by itself.
+Breakdown.EXTRA_ATTACKS = {}
+for _, id in ipairs({ 3391, 8233, 8236, 10484, 15494, 15601, 15642, 16361, 16459, 16843, 18797, 18941,
+                      19105, 19109, 20178, 21919, 25175, 27035, 369079, 407973, 414739, 461985, 468255,
+                      469122, 469140, 1213381, 1232045, 1257049, 1290533 }) do
+    Breakdown.EXTRA_ATTACKS[id] = true
+end
 
--- The game lists the swings an extra-attack proc grants under the proc's own
--- name, though they are plain weapon hits like any other. They become Attack
+-- The swings an extra-attack proc grants are plain weapon hits like any other,
+-- but the game can list them under the proc's own name. They become Attack
 -- entries here, which MergeSameName then adds to the Attack row.
 function Breakdown.FoldSwings(list)
     local nameOf = C_Spell and C_Spell.GetSpellName
     if not nameOf or not allPlain(list) then return list end
     local attack = nameOf(Breakdown.ATTACK)
     if type(attack) ~= "string" or isSecret(attack) then return list end
-    local procs
+    local procs = {}
     for _, id in ipairs(Breakdown.SWING_PROCS) do
         local name = nameOf(id)
-        if type(name) == "string" and not isSecret(name) then
-            procs = procs or {}
-            procs[name] = true
-        end
+        if type(name) == "string" and not isSecret(name) then procs[name] = true end
     end
-    if not procs then return list end
     local icon
     for _, s in ipairs(list) do
-        if procs[s.name] then
+        if procs[s.name] or Breakdown.EXTRA_ATTACKS[s.id] then
             if icon == nil then icon = C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(Breakdown.ATTACK) or false end
             s.id, s.name, s.icon = Breakdown.ATTACK, attack, icon or s.icon
         end

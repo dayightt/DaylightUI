@@ -1556,6 +1556,49 @@ T.test("meter tip: extra swings with no Attack row beside them still read as Att
     T.eq(spells[2].name, "Whirlwind")
 end)
 
+T.test("meter tip: Windfury Weapon's hits, one spell a hand, count under Attack too", function()
+    login()
+    local M, B = stub.infopanel.Meter, stub.infopanel.Breakdown
+    local names = { [6603] = "Attack", [439440] = "Windfury Weapon", [439441] = "Windfury Weapon", [17364] = "Stormstrike" }
+    C_Spell.GetSpellName = function(id) return names[id] end
+    stub.meter.sources = { { name = "Rlain", classFilename = "SHAMAN", totalAmount = 4000, sourceGUID = "Player-4" } }
+    stub.meter.spells = {
+        { spellID = 6603, totalAmount = 1500, amountPerSecond = 50 },
+        { spellID = 17364, totalAmount = 1200, amountPerSecond = 40 },
+        { spellID = 439440, totalAmount = 800, amountPerSecond = 26 },
+        { spellID = 439441, totalAmount = 500, amountPerSecond = 16 },
+    }
+    local spells = B.Spells(stub.meter.sources[1], M)
+    T.eq(#spells, 2, "both hands' rows are gone")
+    T.eq(spells[1].name, "Attack")
+    T.eq(spells[1].amount, 2800)
+    T.eq(spells[1].rate, 92)
+    T.eq(spells[1].id, 6603)
+    T.eq(spells[2].name, "Stormstrike")
+end)
+
+T.test("meter tip: an extra-attack proc folds by its own spell, never a namesake that deals damage", function()
+    login()
+    local M, B = stub.infopanel.Meter, stub.infopanel.Breakdown
+    -- Reckoning the talent grants a swing; another spell called Reckoning deals damage of its own.
+    local names = { [6603] = "Attack", [15601] = "Hand of Justice", [20178] = "Reckoning", [1233507] = "Reckoning" }
+    C_Spell.GetSpellName = function(id) return names[id] end
+    stub.meter.sources = { { name = "Dalinar", classFilename = "PALADIN", totalAmount = 4000, sourceGUID = "Player-5" } }
+    stub.meter.spells = {
+        { spellID = 6603, totalAmount = 2000, amountPerSecond = 50 },
+        { spellID = 1233507, totalAmount = 900, amountPerSecond = 30 },
+        { spellID = 20178, totalAmount = 600, amountPerSecond = 20 },
+        { spellID = 15601, totalAmount = 500, amountPerSecond = 10 },
+    }
+    local spells = B.Spells(stub.meter.sources[1], M)
+    T.eq(#spells, 2)
+    T.eq(spells[1].name, "Attack")
+    T.eq(spells[1].amount, 3100, "the talent's and the trinket's swings")
+    T.eq(spells[2].name, "Reckoning", "the spell that hits by itself keeps its row")
+    T.eq(spells[2].amount, 900)
+    T.eq(spells[2].id, 1233507)
+end)
+
 T.test("meter tip: in a fight, where spells are secret, Windfury Totem stays as the game lists it", function()
     login()
     local M, B = stub.infopanel.Meter, stub.infopanel.Breakdown

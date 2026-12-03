@@ -15,7 +15,7 @@ DUI.PatchNotes = {
         { "Fade", "Fade only in the open world can be set for each part, so your unit frames can stay shown in dungeons while your action bars keep fading (General > Fade, at the bottom of each card)" },
     }, fixed = {
         { "Bar animations", "Pixel Sparks, Pixel Blaze and Pixel Arc reach all the way to a bar's angled end instead of looking cut off" },
-        { "Meters", "Extra swings from Windfury Totem count under Attack in a player's spell list instead of on a row of their own" },
+        { "Meters", "Extra swings from Windfury Totem, Windfury Weapon and other extra-attack procs count under Attack in a player's spell list instead of on rows of their own" },
         { "Guild", "Your guild's emblem sits centered in its round badge" },
         { "Talents", "The Apply Changes button keeps its full size after you look at your other talent set" },
         { "Cast bars", "Wrack shows its tick marks on your cast bar" },
