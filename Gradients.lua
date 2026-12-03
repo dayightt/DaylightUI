@@ -98,6 +98,9 @@ R("TIMER_BREATH",     { group = "timer", label = "Breath",       lo = { 0.02, 0.
 R("TIMER_EXHAUSTION", { group = "timer", label = "Fatigue",      lo = { 0.55, 0.25, 0.02 }, hi = { 1.00, 0.70, 0.25 } })
 R("TIMER_FEIGNDEATH", { group = "timer", label = "Feign death",  lo = { 0.55, 0.42, 0.02 }, hi = { 1.00, 0.90, 0.40 } })
 R("TIMER_DEATH",      { group = "timer", label = "Release",      lo = { 0.30, 0.30, 0.34 }, hi = { 0.78, 0.80, 0.86 } })
+-- Battleground timers (QoL): the side holding or taking a base.
+R("BG_ALLIANCE",      { group = "timer", label = "Alliance (battlegrounds)", lo = { 0.16, 0.35, 0.60 }, hi = { 0.37, 0.61, 0.88 } })
+R("BG_HORDE",         { group = "timer", label = "Horde (battlegrounds)",    lo = { 0.54, 0.18, 0.16 }, hi = { 0.88, 0.41, 0.35 } })
 -- Reputation on the experience bar, one per standing (REP_<reaction>, 1 = Hated).
 R("REP_1",       { group = "reputation", label = "Hated reputation",      lo = { 0.28, 0.02, 0.04 }, hi = { 0.80, 0.12, 0.16 } })
 R("REP_2",       { group = "reputation", label = "Hostile reputation",    lo = { 0.45, 0.06, 0.04 }, hi = { 1.00, 0.32, 0.22 } })

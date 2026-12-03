@@ -877,7 +877,14 @@ function Widget:SetDesaturated(v) self.__desaturated = v and true or false end
 function Widget:SetDesaturation(v) self.__desaturation = v; self.__desaturated = v ~= 0 end
 function Widget:GetDesaturation() return self.__desaturation or (self.__desaturated and 1 or 0) end
 function Widget:IsDesaturated() return self.__desaturated == true end
-function Widget:SetGradient(o, a, b) self.__gradient = { o, a, b } end
+-- Like the client: both ends must be color objects (CreateColor), whose r, g, b
+-- fields it reads; a plain { r, g, b } list errors with the game's message.
+function Widget:SetGradient(o, a, b)
+    local function color(c) return type(c) == "table" and type(c.r) == "number" and type(c.g) == "number" and type(c.b) == "number" end
+    if not color(a) then error("bad argument #2 to 'SetGradient' (Usage: self:SetGradient(orientation, minColor, maxColor))", 2) end
+    if not color(b) then error("bad argument #3 to 'SetGradient' (Usage: self:SetGradient(orientation, minColor, maxColor))", 2) end
+    self.__gradient = { o, a, b }
+end
 function Widget:SetVertexColorFromBoolean(v, t, f) self.__vertexFromBoolean = { v, t, f } end
 -- FontString
 function Widget:SetFont(path, size, flags, extra)
@@ -4550,9 +4557,70 @@ function stub.Reset()
                      type = t.type or "spell", subType = -1, spellID = t.spellID }
         end,
     }
+    -- stub.instanceID = the instance's map id (30 Alterac Valley, 529 Arathi Basin).
+    stub.instanceID = nil
     _G.GetInstanceInfo = function()
         local k = stub.instance or "none"
-        return "Here", k, stub.difficulty or 0, "", 5, 0, false, k == "none" and 0 or 1, 0, nil, false
+        return "Here", k, stub.difficulty or 0, "", 5, 0, false, k == "none" and 0 or (stub.instanceID or 1), 0, nil, false
+    end
+    -- A map's points of interest (battleground bases): stub.areaPois[uiMapID] =
+    -- { [poiID] = { name, textureIndex, x, y, secondsLeft } }. stub.SetPoi changes
+    -- one and fires AREA_POIS_UPDATED, as the game does when a base changes hands.
+    stub.areaPois = {}
+    local function noSecret(fn, ...)
+        for i = 1, select("#", ...) do
+            local v = select(i, ...)
+            if issecretvalue and issecretvalue(v) then error(fn .. ": secret argument", 3) end
+        end
+    end
+    _G.C_AreaPoiInfo = {
+        GetAreaPOIForMap = function(map)
+            noSecret("GetAreaPOIForMap", map)
+            local ids = {}
+            for id in pairs(stub.areaPois[map] or {}) do ids[#ids + 1] = id end
+            table.sort(ids)
+            return ids
+        end,
+        GetAreaPOIInfo = function(map, id)
+            noSecret("GetAreaPOIInfo", map, id)
+            local p = (stub.areaPois[map] or {})[id]
+            if not p then return nil end
+            local pos = { x = p.x or 0, y = p.y or 0 }
+            function pos:GetXY() return self.x, self.y end
+            return { areaPoiID = id, position = pos, name = p.name, textureIndex = p.textureIndex,
+                     atlasName = p.atlasName, isPrimaryMapForPOI = true }
+        end,
+        GetAreaPOISecondsLeft = function(id)
+            noSecret("GetAreaPOISecondsLeft", id)
+            for _, pois in pairs(stub.areaPois) do
+                if pois[id] then return pois[id].secondsLeft end
+            end
+            return nil
+        end,
+    }
+    function stub.SetPoi(map, id, fields, quiet)
+        stub.areaPois[map] = stub.areaPois[map] or {}
+        local p = stub.areaPois[map][id] or {}
+        for k, v in pairs(fields) do p[k] = v end
+        stub.areaPois[map][id] = p
+        if not quiet then stub.FireEvent("AREA_POIS_UPDATED") end
+    end
+    -- The game's top-center widgets: stub.widgets[widgetID] = the visualization info.
+    stub.widgets = {}
+    _G.C_UIWidgetManager = {
+        GetDoubleStatusBarWidgetVisualizationInfo = function(id)
+            noSecret("GetDoubleStatusBarWidgetVisualizationInfo", id)
+            return stub.widgets[id]
+        end,
+    }
+    -- The game's minimap POI sheet: 14 icons a row on a 256 x 256 texture
+    -- (the client's own numbers, as the old GetPOITextureCoords).
+    C_Minimap.GetPOITextureCoords = function(i)
+        noSecret("GetPOITextureCoords", i)
+        if type(i) ~= "number" then return 0, 0, 0, 0 end
+        local w = 1 / 14
+        local col, row = i % 14, math.floor(i / 14)
+        return col * w, (col + 1) * w, row * w, (row + 1) * w
     end
     stub.auras, stub.weaponEnchants, stub.auraReadsThrow = {}, {}, false
     stub.flying, stub.taxi, stub.vehicle = nil, nil, nil
@@ -5073,7 +5141,7 @@ function stub.Load(opts)
     end
     if opts.qol then
         local Q = {}
-        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "LastLight.lua", "Fishing.lua", "CursorRing.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
+        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "LastLight.lua", "Fishing.lua", "CursorRing.lua", "Battleground.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_QoL")
         stub.qol = Q
     end
