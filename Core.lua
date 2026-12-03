@@ -401,7 +401,16 @@ function DUI.SafeReturn(fn, ...)
 end
 
 -- SafeCall with the report prefixed by label (a plugin's name).
+-- While /dui plugintime measures, DUI.callClock(label, ms) hears how long
+-- each call took; otherwise nothing is timed.
 function DUI.SafeCallAs(label, fn, ...)
+    local clock = DUI.callClock
+    if clock then
+        local t0 = debugprofilestop()
+        local ok, err = xpcall(fn, withStack, ...)
+        clock(label, debugprofilestop() - t0)
+        return report(ok, err, label)
+    end
     local ok, err = xpcall(fn, withStack, ...)
     return report(ok, err, label)
 end

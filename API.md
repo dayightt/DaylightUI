@@ -60,7 +60,7 @@ print(API.major, API.minor)   -- 1, 22
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -1530,6 +1530,9 @@ me.ShowXPOrbs(x / s, y / s, 10)
 
 For a plugin that redraws big parts of Daylight UI (a HUD, a chat look, a theme suite).
 
+A complete example to copy from is in Daylight UI's repository, `examples/StarterPlugin`: its own
+XP bar standing in for Daylight UI's, a frame style, a theme and a setup guide, in one short file.
+
 **Stand in for a piece.** `local h = me.StandIn(what)` says your plugin draws that piece itself:
 Daylight UI's turns off for as long as you hold it, and the game's own (which normally comes back
 whenever Daylight UI's is off) stays hidden too. `what` is `"player"`, `"target"`,
@@ -1537,6 +1540,23 @@ whenever Daylight UI's is off) stays hidden too. `what` is `"player"`, `"target"
 `"campfireCount"` (the seconds over the campfire). `API.Off(h)` gives it back. Call it as your
 addon loads: the game's frames are only hidden while Daylight UI's frames are built. One plugin
 per piece.
+
+Since 1.24 also `"raid"`, `"targetCastbar"`, `"buffs"`, `"debuffs"` (each bar on its own, the
+weapon enchants with the buffs), `"xpbar"` and `"combattext"`; `API.STAND_INS` lists them all. The
+buff and debuff bars step aside once a fight and the client's restrictions are over (their icons
+are locked until then).
+
+**Hide one of the game's frames (1.24).** `local h = me.HideGameFrame(frame)` (the frame or its
+name) puts a game frame your plugin replaces out of sight, the way Daylight UI hides the game's
+own: under a hidden parent, never a hook on its methods. A protected frame waits for the fight to
+end, both ways. It's hidden again if the game moves it back as the world loads. `API.Off(h)` gives
+it back where it was. Not for Daylight UI's own frames (they have switches, or `StandIn`), and one
+plugin per frame.
+
+**How long each plugin takes (1.24).** `/dui plugintime [seconds]` (30 by default) times every
+plugin while the player plays, then prints each one: the client's own measure of its time a frame,
+and the calls Daylight UI makes into it (settings reacting, event handlers, Paint, rows on Daylight
+UI's pages) with the slowest. Nothing is timed between runs.
 
 **Chat tabs.**
 
@@ -1570,7 +1590,12 @@ Daylight UI page, or `"plugin:<name>"` for your section), scrolled to a setting'
 `API.RefreshOptions()` redraws the open page; `API.IsOptionsShown()`.
 
 **The setup guide.** Events `SetupShown` and `SetupClosed`, and `API.IsSetupShown()`: wait for
-it to close before you show a guide of your own.
+it to close before you show a guide of your own. `me.InstallerSeen()` (1.24) is the version of your
+own guide (`me.AddInstaller`) this character went through, 0 for never: a fresh install or an
+update.
+
+**Profiles you hand out as text (1.24).** `API.OpenImport()` opens Daylight UI's import box for the
+player to paste into. False before login or in a fight.
 
 **Profile packs.** `API.RegisterPack(id, spec)` (the same as `DaylightUI.RegisterPack`) offers
 your layout in the setup guide and on the Profiles page. `me.UsePack(profileName)` switches this
@@ -1582,7 +1607,7 @@ Flow, Tide, Comet and the rest on your own StatusBar. `kind` = `"health"`, `"pow
 `"swing"`; `style` = a key of `API.BarMotions()` (values and order, `"none"` first) or `"none"` to
 stop; `unit` lets Tide react to its hits and heals.
 
-**Fonts.** Register yours with LibSharedMedia (`LSM:Register("font", "My Font", file)`): Daylight
+**Fonts.** `API.Font()` is the font file the player picked, read when you call it. Register yours with LibSharedMedia (`LSM:Register("font", "My Font", file)`): Daylight
 UI offers it everywhere as `"lsm:My Font"`, Override included. `API.ClientFont()` is the client's
 own font, which writes every language (Korean, Chinese, Russian): use it where your own font
 would show boxes.

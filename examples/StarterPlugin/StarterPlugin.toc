@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Starter Plugin (DaylightUI Plugin)
+## Notes: A small, complete Daylight UI plugin to copy from: its own XP bar, a frame style, a theme and a setup guide.
+## Author: You
+## Version: 1.0
+## Dependencies: DaylightUI
+## Category: DaylightUI Plugins
+## Group: StarterPlugin
+
+StarterPlugin.lua

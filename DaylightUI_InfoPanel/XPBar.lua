@@ -703,9 +703,12 @@ function XP.Apply(cfg, T)
     XP.RESTED = pick(cfg.restedColor, XP.RESTED_DEFAULT)
     XP.BANKED = pick(cfg.bankedColor, Style.INK.GOOD)
     XP.tipSide = cfg.tipSide or "auto"
-    -- With the bar off, the game's stays hidden too unless the player asks for it.
+    -- With the bar off, the game's stays hidden too unless the player asks for
+    -- it, and always while a plugin draws the bar its own way.
     local wasHidden = XP.hideGame
-    XP.hideGame = cfg.enabled == true or cfg.gameBar ~= true
+    local R = DUI.APIReport
+    local stoodIn = R ~= nil and R.StoodIn ~= nil and R.StoodIn("xpbar")
+    XP.hideGame = cfg.enabled == true or cfg.gameBar ~= true or stoodIn
     for _, name in ipairs(XP.GAME_BARS) do
         local frame = _G[name]
         if XP.hideGame then

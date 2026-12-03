@@ -357,7 +357,7 @@ function Blizzard.Apply(db)
         end
     end
     if db.party.enabled or stoodIn("party") then Blizzard.Hide("PartyFrame") end
-    if db.raid.enabled then
+    if db.raid.enabled or stoodIn("raid") then
         Blizzard.Hide("CompactRaidFrameContainer")
         Blizzard.Hide("CompactRaidFrameManager")
     end
@@ -372,6 +372,12 @@ function Blizzard.Apply(db)
         -- while you craft (when the game's cast bar is locked to the player frame),
         -- so it would be a second bar beside Daylight UI's own.
         Blizzard.HideCastBar("OverlayPlayerCastingBarFrame")
+    end
+    -- A plugin drawing the target's cast bar while the game's target frame
+    -- is the player's: that frame stays, its cast bar doesn't.
+    if stoodIn("targetCastbar") and type(_G.TargetFrame) == "table" then
+        local bar = rawget(_G.TargetFrame, "spellbar")
+        if type(bar) == "table" then Blizzard.HideCastBar(bar) end
     end
     -- The game's own swing timers (shown when its option is on).
     if (db.swing.enabled or stoodIn("swing")) and ns.swing then

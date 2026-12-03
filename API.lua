@@ -151,6 +151,10 @@ function API.Off(handle)
         if Report.DropShopFilter then Report.DropShopFilter(handle) end
         return
     end
+    if type(handle) == "table" and handle.gameFrame == true then
+        if Report.DropGameFrame then Report.DropGameFrame(handle) end
+        return
+    end
     if type(handle) == "table" and handle.standIn == true then
         if Report.DropStandIn then Report.DropStandIn(handle) end
         return
@@ -2104,6 +2108,22 @@ end
 function View.ShowInstaller(v)
     return DUI.InstallerPlugins.Show(v.name)
 end
+-- The version of the plugin's guide this character went through (1.24), 0
+-- for never: to tell a fresh install from an update before showing it.
+function View.InstallerSeen(v)
+    local PI = DUI.InstallerPlugins
+    if not (PI and PI.SeenVersion and DUI.loggedIn) then return 0 end
+    return PI.SeenVersion(v.name)
+end
+
+-- The profile import box (1.24), for a plugin that hands out a profile
+-- string. Opens empty: the player pastes. False before login or in a fight.
+function API.OpenImport()
+    if not DUI.loggedIn or InCombatLockdown() then return false end
+    local P = DUI.Profiles
+    if type(P) ~= "table" or type(P.ShowImport) ~= "function" then return false end
+    return DUI.SafeCall(P.ShowImport) ~= false
+end
 
 -- Quest menu rows (1.11): me.AddQuestMenu(key, { label, onClick, show? })
 -- adds a row to the right-click menu of a quest, in the tracker and in the
@@ -2548,17 +2568,34 @@ DUI.RegisterEvent("PLAYER_LOGOUT", function()
     for i = #overrides, 1, -1 do putBack(overrides[i]) end
 end)
 
--- A plugin drawing a piece of Daylight UI its own way (1.23): Daylight UI's
--- piece steps aside, and the game's own (which comes back whenever Daylight
--- UI's is off) stays hidden too. The unit frame keys turn that frame off
--- for as long as it's held, like Override; "campfireCount" is the number
--- over the campfire. API.Off(handle) gives it back.
-local STAND_INS = { player = true, target = true, targettarget = true, pet = true, focus = true,
-    focustarget = true, party = true, playerCastbar = true, swing = true, campfireCount = true }
+-- A plugin drawing a piece of Daylight UI its own way (1.23, more in 1.24):
+-- Daylight UI's piece steps aside, and the game's own (which comes back
+-- whenever Daylight UI's is off) stays hidden too. Pieces with a switch are
+-- turned off with it for as long as it's held, like Override; the buff and
+-- debuff bars and the campfire's count step aside on their own, told by
+-- the "StandInChanged" callback. API.Off(handle) gives it back.
+local STAND_INS = {
+    player = { "UnitFrames", "player.enabled" }, target = { "UnitFrames", "target.enabled" },
+    targettarget = { "UnitFrames", "targettarget.enabled" }, pet = { "UnitFrames", "pet.enabled" },
+    focus = { "UnitFrames", "focus.enabled" }, focustarget = { "UnitFrames", "focustarget.enabled" },
+    party = { "UnitFrames", "party.enabled" }, raid = { "UnitFrames", "raid.enabled" },
+    playerCastbar = { "UnitFrames", "playerCastbar.enabled" },
+    targetCastbar = { "UnitFrames", "targetCastbar.enabled" },
+    swing = { "UnitFrames", "swing.enabled" },
+    xpbar = { "InfoPanel", "xp.enabled" },
+    combattext = { "general", "sct.enabled" },
+    buffs = false, debuffs = false, campfireCount = false,
+}
+API.STAND_INS = {}
+for what in pairs(STAND_INS) do API.STAND_INS[#API.STAND_INS + 1] = what end
+table.sort(API.STAND_INS)
 local standIns = {} -- what -> handle
 function Report.StoodIn(what) return standIns[what] ~= nil end
 function View.StandIn(v, what)
-    if not STAND_INS[what] then return nil end
+    local switch = str(what) and STAND_INS[what]
+    if switch == nil then return nil end
+    -- A unit frame listed as plain true turns off its own switch.
+    if switch == true then switch = { "UnitFrames", what .. ".enabled" } end
     local x = standIns[what]
     if x then
         if x.owner ~= v.name then chat(L["%s and %s both want to change %s; %s keeps it."], x.owner, v.name, what, x.owner) end
@@ -2566,14 +2603,88 @@ function View.StandIn(v, what)
     end
     local h = { standIn = true, what = what, owner = v.name }
     standIns[what] = h
-    if what ~= "campfireCount" then h.held = View.Override(v, "UnitFrames", what .. ".enabled", false) end
+    if switch then h.held = View.Override(v, switch[1], switch[2], false) end
+    DUI.Fire("StandInChanged", what, true)
     return h
 end
 function Report.DropStandIn(h)
     if standIns[h.what] ~= h then return end
     standIns[h.what] = nil
     if h.held then dropOverride(h.held, true) end
+    DUI.Fire("StandInChanged", h.what, false)
 end
+
+-- A game frame a plugin's own pieces replace (1.24), hidden the way Daylight
+-- UI hides the game's frames: moved under a hidden parent, never a hook on
+-- its methods. A protected frame waits for the fight to end, both ways.
+-- Looked at again as the world loads, in case the game moved it back.
+local parked = {} -- frame -> handle
+local parkParent
+local function parkedUnder()
+    if not parkParent then
+        parkParent = CreateFrame("Frame", "DaylightUIPluginParked", UIParent)
+        parkParent:Hide()
+    end
+    return parkParent
+end
+local function daylights(frame)
+    for _, frames in pairs(made) do
+        if frames[frame] ~= nil then return true end
+    end
+    local name = frame.GetName and frame:GetName()
+    return type(name) == "string" and name:find("^DaylightUI") ~= nil
+end
+local function waits(frame) return frame:IsProtected() and InCombatLockdown() end
+local park
+park = function(h)
+    if h.dead then return end
+    local f = h.frame
+    if waits(f) then
+        DUI.AfterCombat(function() park(h) end, "plugin:park:" .. tostring(f))
+        return
+    end
+    local under = parkedUnder()
+    if f:GetParent() == under then return end
+    if not h.parked then h.parent, h.parked = f:GetParent(), true end
+    f:SetParent(under)
+end
+local function unpark(h)
+    local f = h.frame
+    if waits(f) then
+        DUI.AfterCombat(function() unpark(h) end, "plugin:park:" .. tostring(f))
+        return
+    end
+    if h.parked and f:GetParent() == parkParent then f:SetParent(h.parent) end
+    h.parked = nil
+end
+function View.HideGameFrame(v, frame)
+    if type(frame) == "string" then frame = _G[frame] end
+    if type(frame) ~= "table" or type(frame.GetObjectType) ~= "function" or type(frame.SetParent) ~= "function" then
+        return nil
+    end
+    if frame.IsForbidden and frame:IsForbidden() then return nil end
+    if frame == UIParent or frame == WorldFrame or daylights(frame) then return nil end
+    local x = parked[frame]
+    if x then
+        if x.owner ~= v.name then
+            chat(L["%s and %s both want to change %s; %s keeps it."], x.owner, v.name, tostring(frame:GetName() or "a frame"), x.owner)
+        end
+        return nil
+    end
+    local h = { gameFrame = true, frame = frame, owner = v.name }
+    parked[frame] = h
+    park(h)
+    return h
+end
+function Report.DropGameFrame(h)
+    if h.dead or parked[h.frame] ~= h then return end
+    h.dead = true
+    parked[h.frame] = nil
+    unpark(h)
+end
+DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+    for _, h in pairs(parked) do park(h) end
+end)
 
 -- The campfire (1.23). Events CampfireShown (isPreview) and CampfireHidden
 -- (snap) come from the scene itself; this says where it stands.

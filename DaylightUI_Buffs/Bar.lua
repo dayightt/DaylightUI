@@ -976,7 +976,7 @@ end
 -- combat, so it still works in a fight.
 function BarMixin:CursorOver()
     local holder = self.holder
-    if not holder or self.previewActive or editModeActive then return false end
+    if not holder or self.previewActive or editModeActive or self.aside then return false end
     local flow = self:CurrentFlow()
     if flow then self.flowWidth, self.flowHeight = flow.width, flow.height end
     local corner = self:Corner()
@@ -1461,9 +1461,20 @@ local function padMouse(frame, on)
     end
 end
 
+-- A plugin drawing the buffs or debuffs its own way (DaylightUI.API's
+-- StandIn): Daylight UI's bar steps aside and the game's stays hidden,
+-- whatever the player picked for the game's frames.
+local function stoodIn(debuffs)
+    local R = DUI.APIReport
+    return R ~= nil and R.StoodIn ~= nil and R.StoodIn(debuffs and "debuffs" or "buffs")
+end
+local function hidesStock(frame)
+    return BL.DB.settings.hideBlizzardFrames or stoodIn(frame == DebuffFrame)
+end
+
 local function padBrowse(frame, on)
     padBrowsing[frame] = on or nil
-    if editModeActive or not BL.DB.settings.hideBlizzardFrames then return end
+    if editModeActive or not hidesStock(frame) then return end
     frame:SetAlpha(padAlpha(frame))
     padMouse(frame, padBrowsing[frame] == true)
     local any = next(padBrowsing) ~= nil
@@ -1479,7 +1490,7 @@ end
 
 local guarding = false
 local function guardShow(frame)
-    if guarding or editModeActive or not BL.DB.settings.hideBlizzardFrames then return end
+    if guarding or editModeActive or not hidesStock(frame) then return end
     if padUI() then
         frame:SetAlpha(padAlpha(frame))
         padMouse(frame, padBrowsing[frame] == true)
@@ -1496,8 +1507,9 @@ local function guardShow(frame)
     end
 end
 
-local function setStockFramesHidden(hidden)
+local function setStockFramesHidden(active)
     for _, frame in ipairs({ BuffFrame, DebuffFrame }) do
+        local hidden = active and hidesStock(frame)
         if hidden and padUI() then
             guarding = true
             frame:SetAlpha(padAlpha(frame))
@@ -1566,8 +1578,30 @@ function BL.ApplyBlizzardHiding()
             end, BL)
         end
     end
-    setStockFramesHidden(BL.DB.settings.hideBlizzardFrames and not editModeActive)
+    setStockFramesHidden(not editModeActive)
 end
+
+-- Steps each bar aside while a plugin stands in for it, and back after.
+-- The client's aura buttons inside lock in fights and under restrictions,
+-- so the bar waits for both to end.
+function BL.StandAside()
+    DUI.AfterRestrictions(function()
+        eachBar(function(bar)
+            if not bar.frame then return end
+            local aside = stoodIn(bar:IsDebuff())
+            if (bar.aside or false) == aside then return end
+            bar.aside = aside
+            bar.frame:SetShown(not aside)
+            if bar.weaponFrame then bar.weaponFrame:SetShown(not aside) end
+            if bar.shield then bar.shield:SetShown(not aside) end
+        end)
+    end, "buffs:standaside")
+end
+DUI.On("StandInChanged", function(what)
+    if what ~= "buffs" and what ~= "debuffs" then return end
+    BL.StandAside()
+    if BL.Bar.frame then BL.ApplyBlizzardHiding() end
+end)
 
 -- ---------------------------------------------------------------------
 -- Edit Mode: while it's open the stock frames show (so the game's layout can be
@@ -1607,6 +1641,7 @@ function BL.BuildBars()
     DUI.SafeCall(function() BL.Bar:Create() end)
     DUI.SafeCall(function() if BL.DebuffBar then BL.DebuffBar:Create() end end)
     DUI.SafeCall(BL.ApplyBlizzardHiding)
+    DUI.SafeCall(BL.StandAside)
     eachBar(function(bar) DUI.SafeCall(bar.Learn, bar) end)
     -- One list per area, refilled, since the fade asks often. The fade can't
     -- see the mouse over a container, so the bar answers (`over`).

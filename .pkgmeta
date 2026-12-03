@@ -30,5 +30,7 @@ ignore:
   - .pkgmeta
   - CONTRIBUTING.md
   - .gitignore
+  # The example plugin for authors, in the repository only.
+  - examples
   # Dev tools (/dui report, /dui perf): only on the developer's PC.
   - DaylightUI_Dev
