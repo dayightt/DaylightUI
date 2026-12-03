@@ -4619,3 +4619,146 @@ T.test("info panel: the minimap's wait to show after a loading screen keeps one 
     stub.ResetTimers()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Controller, in the Gamepad profile: Select reaches the panel.
+local function controller(features)
+    DaylightUI.DB.General().padFeatures = features
+    -- The profile as set at login: the panel sets itself up for it.
+    stub.infopanel.Panel.SetupPad()
+    local m = { shownFrames = {}, isUIFocused = false }
+    function m:FrameShown(f)
+        self.shownFrames[#self.shownFrames + 1] = f
+        self.isUIFocused, self.focused = true, f
+        if f.FocusGamepad then f:FocusGamepad() end
+    end
+    function m:FrameHidden(f)
+        for i, v in ipairs(self.shownFrames) do if v == f then table.remove(self.shownFrames, i) break end end
+        if self.focused == f then
+            if f.UnfocusGamepad then f:UnfocusGamepad() end
+            self.focused = nil; self.isUIFocused = false
+        end
+    end
+    function m:GetActiveFrame() return self.focused end
+    _G.GamepadMode = { FrameControlsManager = m }
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    return m
+end
+
+T.test("info panel: in the Gamepad profile, Select gives the panel the D-pad, with the meter's buttons out", function()
+    local DUI = login()
+    local P = stub.infopanel.Panel
+    local m = controller(true)
+    local function glide()
+        stub.RunOnUpdate(P.hoverDriver, 1)
+        local d = DUI.Motion.Driver(); if d then stub.RunOnUpdate(d, 1) end
+    end
+    local shown, was = {}, DUI.Fade.Show
+    DUI.Fade.Show = function(key, why, on) if why == "pad" then shown[key] = on end; return was(key, why, on) end
+    P.holder:SetAlpha(0)   -- faded out by its fade mode
+    DUI.Pad.HudChanged()
+    local key = DUI.Pad.KeyOf("MENU_LEFT")
+    T.eq(stub.overrides[key] and stub.overrides[key].click, DUI.Pad.HUD_NEXT, "a faded panel can still be reached")
+    stub.PressKey(key)
+    T.eq(m:GetActiveFrame(), P.holder, "the panel has the D-pad")
+    T.truthy(shown["InfoPanel.panel"], "its fade keeps it shown while the D-pad is in it")
+    glide()
+    T.eq(P.arrow:GetAlpha(), 1, "the fold tab fades in, through its hover watcher")
+    T.truthy(#stub.infopanel.Meter.Headers() > 0, "a meter")
+    for _, h in ipairs(stub.infopanel.Meter.Headers()) do T.truthy(h.hovered, "the meter's buttons are out") end
+    stub.PressKey(key)   -- Select on the last piece: back to the game
+    T.eq(#m.shownFrames, 0)
+    T.falsy(shown["InfoPanel.panel"], "its fade takes over again")
+    glide()
+    T.eq(P.arrow:GetAlpha(), 0, "the fold tab fades out")
+    for _, h in ipairs(stub.infopanel.Meter.Headers()) do T.falsy(h.hovered) end
+    DUI.Fade.Show = was
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)
+
+T.test("info panel: with the controller in a meter on its own, only the meter wakes", function()
+    local DUI = login()
+    local P = stub.infopanel.Panel
+    local m = controller(true)
+    DUI:Set("InfoPanel", "meter.detached", true)
+    local shown, was = {}, DUI.Fade.Show
+    DUI.Fade.Show = function(key, why, on) if why == "pad" then shown[key] = on end; return was(key, why, on) end
+    P.PadFocus(P.meterFrame, true)
+    T.truthy(shown["InfoPanel.panel"], "no fade of its own: the fade it goes with, the panel's, is held")
+    T.isnil(shown["InfoPanel.meter"])
+    T.isnil(shown["InfoPanel.data"])
+    T.isnil(shown["InfoPanel.xp"])
+    T.isnil(P.padFocus, "the panel's fold tab stays as it is")
+    local function inMeter(f)
+        while f do if f == P.meterFrame then return true end; f = f:GetParent() end
+        return false
+    end
+    local own = 0
+    for _, h in ipairs(stub.infopanel.Meter.Headers()) do
+        if inMeter(h) then own = own + 1 end
+        T.eq(h.hovered and true or false, inMeter(h), "only the meter's own headers are out")
+    end
+    T.truthy(own > 0, "the meter has a header")
+    P.PadFocus(P.meterFrame, false)
+    shown = {}
+    P.PadFocus(P.holder, true)
+    T.truthy(shown["InfoPanel.panel"])
+    T.isnil(shown["InfoPanel.meter"], "the panel doesn't hold the meter that isn't in it")
+    T.truthy(P.padFocus)
+    for _, h in ipairs(stub.infopanel.Meter.Headers()) do T.falsy(h.hovered, "the meter's headers aren't the panel's") end
+    P.PadFocus(P.holder, false)
+    DUI.Fade.Show = was
+    DUI:Set("InfoPanel", "meter.detached", false)
+    _G.GamepadMode, _G.InputUtil = nil, nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("info panel: a meter on its own, faded out with the panel, shows while the D-pad is in it", function()
+    local DUI = login()
+    local F = DUI.Fade
+    local function settle()
+        F.Step()
+        for _ = 1, 120 do stub.RunOnUpdate(F.driver, 1 / 60) end
+    end
+    local P = stub.infopanel.Panel
+    local function set(k, v) DUI:Set("InfoPanel", k, v) end
+    controller(true)
+    set("meter.detached", true)
+    set("fade.delay", 0)
+    set("fade.mode", "always")
+    set("fade.alpha", 0)
+    stub.Advance(3); settle()
+    T.eq(P.meterFrame:GetAlpha(), 0, "no fade of its own: it faded with the panel")
+    P.PadFocus(P.meterFrame, true)
+    settle()
+    T.eq(P.meterFrame:GetAlpha(), 1, "the D-pad in it brings it back")
+    P.PadFocus(P.meterFrame, false)
+    stub.Advance(3); settle()
+    T.eq(P.meterFrame:GetAlpha(), 0, "and it fades again once the D-pad leaves")
+    -- With a fade of its own, only that one wakes.
+    set("meter.ownFade", true)
+    set("meter.fade.delay", 0)
+    set("meter.fade.mode", "always")
+    set("meter.fade.alpha", 0)
+    stub.Advance(3); settle()
+    T.eq(P.meterFrame:GetAlpha(), 0)
+    P.PadFocus(P.meterFrame, true)
+    settle()
+    T.eq(P.meterFrame:GetAlpha(), 1, "its own fade wakes")
+    T.eq(P.holder:GetAlpha(), 0, "the panel stays faded")
+    P.PadFocus(P.meterFrame, false)
+    for _, k in ipairs({ "fade.mode", "meter.fade.mode" }) do set(k, "never") end
+    set("meter.ownFade", false)
+    set("meter.detached", false)
+    _G.GamepadMode, _G.InputUtil = nil, nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("info panel: in another profile, Select stays the game's", function()
+    local DUI = login()
+    controller(false)
+    DUI.Pad.HudChanged()
+    T.isnil(stub.overrides[DUI.Pad.KeyOf("MENU_LEFT")])
+    T.isnil(stub.infopanel.Panel.holder.padOnFocus, "nothing set up")
+    T.isnil(stub.infopanel.Panel.holder.FocusGamepad)
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)

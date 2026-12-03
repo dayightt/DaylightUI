@@ -901,3 +901,56 @@ T.test("book spells: dropping a dragged spell on a bar hides nothing it came fro
     T.truthy(cast:IsShown(), "the cast button stays past the drop")
     stub.slots[5] = nil
 end)
+
+-- Every open used to read the whole spellbook and lay out every row again,
+-- 7 to 11 ms with a full book. Nothing changed while it was shut, so opening
+-- it again only refreshes what moves on its own: cooldowns, the new-spell glow
+-- and which spells sit on no bar, and starts back at the top.
+T.test("book spells: opened again with nothing changed, the list isn't read or laid out again", function()
+    local book = BW.WarriorBook()
+    for i = 1, 30 do table.insert(book.lines[3].items, { name = "Shout " .. i, sub = "Rank 1", spellID = 9000 + i, icon = 31 }) end
+    local ns = load({ book = book })
+    local page = openBook(ns)
+    page.stack:ScrollTo(40)
+    T.eq(page.stack:Scrolled(), 40, "scrolled down")
+    BW.Escape(); frame(30)
+    local reads, renders = 0, 0
+    local read, render = ns.SpellData.Read, ns.Spells.Render
+    ns.SpellData.Read = function(...) reads = reads + 1; return read(...) end
+    ns.Spells.Render = function(...) renders = renders + 1; return render(...) end
+    -- While shut: a spell put on a bar, a cooldown started.
+    stub.slots[5] = { spellID = 772 }
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 5)
+    local b = cellOf(page, "Heroic Strike")
+    local got
+    b.cd.SetCooldownFromDurationObject = function(_, d) got = d end
+    openBook(ns)
+    T.eq(reads, 0, "nothing read again")
+    T.eq(renders, 0, "nothing laid out again")
+    T.eq(page.stack:Scrolled(), 0, "back at the top")
+    T.falsy(cellOf(page, "Rend").offBars, "the spell put on a bar while shut lost its sheen")
+    T.truthy(got, "cooldowns are painted fresh")
+    -- A new spell while shut: the list is read again, and it glows.
+    BW.Escape(); frame(30)
+    table.insert(BW.book.lines[2].items, { name = "Overpower", sub = "Rank 1", spellID = 7384, icon = 23 })
+    stub.FireEvent("SPELLS_CHANGED")
+    frame(2)
+    openBook(ns)
+    T.eq(reads, 1, "a spell change reads it again")
+    local o = cellOf(page, "Overpower")
+    T.truthy(o and o.glow:IsShown(), "the new spell glows")
+    -- Hovered, then shut and opened: the glow stays gone.
+    o:GetScript("OnEnter")(o); o:GetScript("OnLeave")(o)
+    BW.Escape(); frame(30)
+    openBook(ns)
+    T.eq(reads, 1)
+    T.falsy(cellOf(page, "Overpower").glow:IsShown(), "seen: no glow on the next open")
+    -- A search left in the box is matched again.
+    page.search:SetText("rend")
+    frame(2)
+    BW.Escape(); frame(30)
+    local shown = #cells(openBook(ns))
+    T.truthy(shown >= 1 and shown < 5, "still only the matches")
+    ns.SpellData.Read, ns.Spells.Render = read, render
+    stub.slots[5] = nil
+end)

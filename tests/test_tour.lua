@@ -255,3 +255,70 @@ T.test("tour: a longer step's text is measured whole, not cut to the last step's
     end
     stub.measure = nil
 end)
+
+-- Controller, in the Gamepad profile: the question and the card take the D-pad.
+local function controller(features)
+    DaylightUI.DB.General().padFeatures = features
+    local m = { shownFrames = {}, isUIFocused = false }
+    function m:FrameShown(f)
+        self.shownFrames[#self.shownFrames + 1] = f
+        self.isUIFocused, self.focused = true, f
+        if f.FocusGamepad then f:FocusGamepad() end
+    end
+    function m:FrameHidden(f)
+        for i, v in ipairs(self.shownFrames) do if v == f then table.remove(self.shownFrames, i) break end end
+        if self.focused == f then self.focused = self.shownFrames[1]; self.isUIFocused = self.focused ~= nil end
+    end
+    function m:GetActiveFrame() return self.focused end
+    _G.GamepadMode = { FrameControlsManager = m }
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    return m
+end
+
+T.test("tour: in the Gamepad profile the question and the tour take the controller's D-pad, B says Not now / Skip", function()
+    local DUI = load()
+    local m = controller(true)
+    DUI.DB.Character().tourOffer = true
+    DUI.Tour.Offer()
+    settle()
+    local a = DUI.Tour.ask
+    T.eq(m:GetActiveFrame(), a, "the question has the D-pad")
+    T.eq(a.padFirst(), a.yes, "starting on Show me around")
+    T.truthy(a.SmartNavigationCloseHandler(), "B")
+    T.eq(DUI.DB.Root().tourDone, true, "B is Not now")
+    T.eq(#m.shownFrames, 0, "handed back")
+    settle()
+    DUI.Tour.Start()
+    settle()
+    local f = DUI.Tour.frame
+    T.eq(m:GetActiveFrame(), f, "the tour has the D-pad")
+    T.eq(f.padFirst(), DUI.Tour.card.next)
+    -- A stop opening another window: the next step takes the D-pad back.
+    local other = CreateFrame("Frame"); other:Show()
+    m:FrameHidden(f); m:FrameShown(other)
+    T.eq(m:GetActiveFrame(), other)
+    DUI.Tour.Next(); settle()
+    T.eq(m:GetActiveFrame(), f, "back on the card")
+    f.SmartNavigationCloseHandler()
+    T.isnil(DUI.Tour.StepId(), "B skips")
+    for _, v in ipairs(m.shownFrames) do T.truthy(v ~= f, "the tour isn't listed after") end
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)
+
+T.test("tour: in another profile in controller mode, the question and the tour aren't announced", function()
+    local DUI = load()
+    local m = controller(false)
+    DUI.DB.Character().tourOffer = true
+    DUI.Tour.Offer()
+    settle()
+    local function listed(f)
+        for _, v in ipairs(m.shownFrames) do if v == f then return true end end
+        return false
+    end
+    T.falsy(listed(DUI.Tour.ask))
+    DUI.Tour.Answer(true)
+    settle()
+    T.falsy(listed(DUI.Tour.frame), "the stops' own windows are announced as before; the tour isn't")
+    T.isnil(DUI.Tour.frame.SmartNavigationCloseHandler)
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)

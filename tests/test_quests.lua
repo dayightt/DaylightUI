@@ -18,6 +18,142 @@ T.test("quests: the module registers", function()
     T.truthy(DaylightUI:GetModule("Quests"), "registered")
 end)
 
+-- A small FrameControlsManager that behaves like the game's for these calls
+-- (Blizzard_GamepadSharedUtility/FrameControlsManager.lua): its own tracker
+-- drops focus at once when it has no quests, as Daylight UI keeps it empty,
+-- and every change ends with RefreshFocus, which reports it on EventRegistry.
+-- failing: FrameShown errors after its last report, as it did in game on
+-- some presses (anything hooked after the call never ran).
+local function padManager(features)
+    local m = { shownFrames = {}, isUIFocused = false }
+    function m:GetActiveFrame() return self.focusedFrame end
+    function m:RefreshFocus() EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus") end
+    local function index(frame)
+        for i, f in ipairs(m.shownFrames) do if f == frame then return i end end
+    end
+    local function focus(frame)
+        if m.focusedFrame and m.focusedFrame ~= frame and m.focusedFrame.UnfocusGamepad then
+            m.focusedFrame:UnfocusGamepad()
+        end
+        m.focusedFrame = frame
+        if frame.FocusGamepad then frame:FocusGamepad() end
+        if frame == ObjectiveTrackerFrame then
+            m:FrameHidden(frame) -- empty: hands focus back
+        end
+    end
+    function m:FrameShown(frame)
+        if index(frame) then return false end
+        self.shownFrames[#self.shownFrames + 1] = frame
+        self.isUIFocused = true
+        focus(frame)
+        if not self.focusedFrame then self.focusedFrame = frame end
+        self:RefreshFocus()
+        if self.failing then error("the call fails after its last report") end
+        return true
+    end
+    function m:FrameHidden(frame)
+        local i = index(frame)
+        if not i then return false end
+        table.remove(self.shownFrames, i)
+        if self.focusedFrame == frame then
+            if frame.UnfocusGamepad then frame:UnfocusGamepad() end
+            self.focusedFrame = nil
+            if self.shownFrames[1] then focus(self.shownFrames[1]) end
+        end
+        if #self.shownFrames == 0 then self.isUIFocused = false end
+        self:RefreshFocus()
+        return true
+    end
+    _G.GamepadMode = { FrameControlsManager = m }
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    DaylightUI.DB.General().padFeatures = features ~= false
+    -- The profile as set at login: the tracker sets itself up for it.
+    if stub.quests and stub.quests.Tracker then stub.quests.Tracker.SetupPad() end
+    return m
+end
+
+T.test("quests: L+R+Up focuses Daylight UI's tracker on the first press", function()
+    local DUI, ns = load()
+    stub.RunTimers()
+    local m = padManager()
+    m:FrameShown(ObjectiveTrackerFrame) -- L+R+Up
+    T.isnil(next(m.shownFrames), "the game's empty tracker gave focus back at once")
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), ns.Tracker.holder, "first press reaches Daylight UI's tracker")
+    T.truthy(m.isUIFocused)
+    T.eq(DUI.Pad.focused, ns.Tracker.holder, "Daylight UI's focus and hints are active")
+    T.eq(#m.shownFrames, 1, "only Daylight UI's tracker is listed")
+    T.truthy(ns.Tracker.holder.SmartNavigationCloseHandler(), "Back")
+    T.isnil(DUI.Pad.focused, "Back releases Daylight UI's keys")
+    T.eq(#m.shownFrames, 0, "Back removes the tracker from the manager")
+    T.falsy(m.isUIFocused, "control returns to the player")
+    T.truthy(ns.Tracker.holder:IsShown(), "the tracker stays visible")
+    stub.RunTimers()
+    T.eq(#m.shownFrames, 0, "Back isn't taken for another press")
+    m:FrameShown(ObjectiveTrackerFrame) -- second press
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), ns.Tracker.holder, "second press works too")
+    -- The game's menu clears its list without telling Daylight UI.
+    m.shownFrames, m.focusedFrame, m.isUIFocused = {}, nil, false
+    m:FrameShown(ObjectiveTrackerFrame)
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), ns.Tracker.holder, "works after the game dropped the tracker")
+    T.eq(#m.shownFrames, 1)
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)
+
+T.test("quests: L+R+Up whose game call fails midway still reaches Daylight UI's tracker", function()
+    local _, ns = load()
+    stub.RunTimers()
+    local m = padManager()
+    m.failing = true
+    T.falsy(pcall(m.FrameShown, m, ObjectiveTrackerFrame), "the game's call fails")
+    m.failing = nil
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), ns.Tracker.holder)
+    T.truthy(m.isUIFocused)
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)
+
+T.test("quests: L+R+Up leaves another focused window alone", function()
+    local _, ns = load()
+    stub.RunTimers()
+    local m = padManager()
+    local other = CreateFrame("Frame", nil, UIParent)
+    m:FrameShown(other)
+    m:FrameShown(ObjectiveTrackerFrame)
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), other)
+    T.falsy(ns.Tracker.holder == m:GetActiveFrame())
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)
+
+T.test("quests: in a profile without Controller features L+R+Up is the game's", function()
+    local _, ns = load()
+    stub.RunTimers()
+    local m = padManager(false)
+    m:FrameShown(ObjectiveTrackerFrame)
+    stub.RunTimers()
+    T.falsy(m:GetActiveFrame() == ns.Tracker.holder, "Daylight UI's tracker isn't focused")
+    T.eq(#m.shownFrames, 0)
+    T.isnil(ns.Tracker.holder.FocusGamepad, "the tracker isn't set up for the D-pad")
+    T.isnil(ns.Tracker.holder.padFirst)
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)
+
+T.test("quests: the tracker hooks nothing on the game's focus manager", function()
+    local _, ns = load()
+    stub.RunTimers()
+    local m = padManager()
+    local shown, hidden = m.FrameShown, m.FrameHidden
+    m:FrameShown(ObjectiveTrackerFrame)
+    stub.RunTimers()
+    T.eq(rawget(m, "FrameShown"), shown)
+    T.eq(rawget(m, "FrameHidden"), hidden)
+    T.truthy(ns.Tracker.holder)
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)
+
 T.test("quests: starving empties exactly the three setup functions", function()
     local _, ns = load()
     T.eq(ns.Blizzard.Starve(), true)
@@ -4158,4 +4294,19 @@ T.test("quests tracker: hovering keeps each row's dim tween key and step instead
     T.eq(#steps, 6, "every hover tweens the other row")
     for i = 2, #steps do T.eq(steps[i], steps[1], "the same step each time") end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("quests: with the tracker focused by the controller, X uses the item of the quest the D-pad is on", function()
+    local Tr, ns = tracker({ quests = { QW.quest(1, "A", { item = ITEM }), QW.quest(2, "B") } })
+    local m = padManager()
+    m:FrameShown(ObjectiveTrackerFrame) -- L+R+Up
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), Tr.holder)
+    local x = Tr.holder.padKeys[1]
+    T.eq(x.key, "X")
+    local attrs = x.secure(Tr.frames["quest:1"])
+    T.eq(attrs and attrs.type, "click")
+    T.eq(attrs and attrs.clickbutton, ns.Items.buttons[1], "the quest's own item button")
+    T.isnil(x.secure(Tr.frames["quest:2"]), "no item: X stays free")
+    _G.GamepadMode, _G.InputUtil = nil, nil
 end)

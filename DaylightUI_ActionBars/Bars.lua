@@ -644,7 +644,9 @@ function Bars.Build()
         Bars.ApplyVisibility(def)
         DUI.Movers.Register(Bars.holders[def.key], Bars.MoverKey(def), def.label,
             function() return Bars.DefaultAnchor(def) end,
-            { active = function() return Bars.InUse(def) end, bottom = true })   -- keep clear of a data bar
+            -- padHidden: the game's controller bars replace it in controller mode (Bars.Rule),
+            -- so it never makes room for them (Movers.PadLift).
+            { active = function() return Bars.InUse(def) end, bottom = true, padHidden = true })   -- keep clear of a data bar
         Bars.holders[def.key]:HookScript("OnShow", Bars.PaintBacksSoon)
         Bars.holders[def.key]:HookScript("OnHide", Bars.PaintBacksSoon)
     end

@@ -5,7 +5,8 @@
 -- Arathi Basin also says which side reaches the score first and when.
 -- Shift-click a base to tell the team in instance chat.
 --
--- The game tells addons only that a base's map icon changed (AREA_POIS_UPDATED):
+-- The game tells addons only that a base's map icon changed (AREA_POIS_UPDATED,
+-- which doesn't always come, so the map is also read again while bases are taken):
 -- an icon for "being taken" starts the countdown. The capture times were
 -- measured on Forever: 61 s in Arathi Basin, 301 s in Alterac Valley. If the
 -- game ever gives a base's seconds left (GetAreaPOISecondsLeft), those win.
@@ -50,6 +51,7 @@ Bg.DRAIN = 4               -- a chip's drain line
 Bg.ICON = 0.7              -- the icon's share of a chip's height
 Bg.WIN_GAP = 6
 Bg.SAY_GAP = 5             -- the same base is said at most once in this many seconds
+Bg.RECHECK = 1             -- the map is read again this often while a base is being taken
 Bg.ASK_DELAY = 2           -- after the loading screen, before asking
 -- The start countdown: a bar until the last seconds, then big numbers, and a
 -- burst of light as the last one goes. The game's own goes to alpha 0 meanwhile
@@ -743,7 +745,35 @@ local function tick()
     return counting
 end
 
+-- The map's change event doesn't always come when a base falls or is
+-- defended (seen in game: Alterac Valley bases sat at 0:00 after falling),
+-- so while any base is being taken the map is read again every few moments.
+local recheck
+local function taking()
+    if sample or not here then return false end
+    for _, b in pairs(bases) do
+        if b.taker then return true end
+    end
+    return false
+end
+
+local function watchMap()
+    if taking() and enabled() then
+        if not recheck then
+            recheck = C_Timer.NewTicker(Bg.RECHECK, function()
+                if not here then return end
+                read()
+                Bg.Update()
+            end)
+        end
+    elseif recheck then
+        recheck:Cancel()
+        recheck = nil
+    end
+end
+
 local function drive()
+    watchMap()
     if tick() then
         if not holder:GetScript("OnUpdate") then
             holder:SetScript("OnUpdate", function() if not tick() then holder:SetScript("OnUpdate", nil) end end)
@@ -799,6 +829,7 @@ function Bg.Update()
     local show = enabled() and (here ~= nil or wantSample or start ~= nil)
     if not show then
         sample = nil
+        watchMap()
         if holder then
             holder:SetScript("OnUpdate", nil)
             if holder:IsShown() then
@@ -993,8 +1024,15 @@ local function burst()
     end, done)
 end
 
+-- The countdown ticks on a frame of its own: the big numbers' frame stays
+-- hidden while the bar counts, and the game runs no OnUpdate on a hidden frame.
+local clockFrame
+
 local function stopCount()
-    if count then count:SetScript("OnUpdate", nil) end
+    if clockFrame then
+        clockFrame:SetScript("OnUpdate", nil)
+        clockFrame:Hide()
+    end
 end
 
 local function countTick()
@@ -1058,7 +1096,10 @@ function Bg.OnStartTimer(kind, seconds, total)
     if holder then startBar():SetMinMaxValues(0, start.total) end
     Bg.Update()
     countTick()
-    count:SetScript("OnUpdate", countTick)
+    if not start then return end
+    clockFrame = clockFrame or CreateFrame("Frame", "DaylightUIBgClock", UIParent)
+    clockFrame:SetScript("OnUpdate", countTick)
+    clockFrame:Show()
 end
 
 -- A 15 second countdown now, for the options page and /dui bgstart.
@@ -1089,9 +1130,11 @@ local function ask()
     })
 end
 
-local function arrive()
-    -- The game frees its start countdown on every loading screen; so does this.
-    if start then
+local function arrive(event)
+    -- The game frees its start countdown on a loading screen and nowhere else.
+    -- A zone change can come after START_TIMER while the game's bar keeps
+    -- running, so dropping the countdown then would show the game's bar again.
+    if start and event == "PLAYER_ENTERING_WORLD" then
         start = nil
         stopCount()
         unveil()

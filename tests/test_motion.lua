@@ -63,8 +63,9 @@ T.test("motion: Appear leaves alpha 1 and replays cleanly", function()
     local f = CreateFrame("Frame", nil, UIParent)
     DUI.Motion.Appear(f, 6)
     DUI.Motion.Appear(f, 6)
+    T.eq(DUI.Motion.Fading(f), true)
+    stub.RunOnUpdate(DUI.Win.Feel.Driver(), 1)
     T.eq(f:GetAlpha(), 1)
-    T.eq(f.__duiMotion.appearFade:IsPlaying(), true)
 end)
 
 T.test("motion: a tween runs to its target and calls done once", function()
@@ -132,12 +133,9 @@ T.test("motion: a done that starts new tweens doesn't break the driver's walk", 
     T.eq(chained, 120)
 end)
 
--- Vanish: a fade out, then Hide (the fade's OnFinished stands in for time).
-local function finish(f)
-    local g = f.__duiMotion and f.__duiMotion.vanish
-    local fn = g and g:GetScript("OnFinished")
-    if fn then fn(g) end
-end
+-- Vanish: a fade out, then Hide (settling the fade stands in for time).
+local function finish(f) DaylightUI.Motion.SettleFade(f) end
+local function fading(f) return DaylightUI.Motion.Fading(f) end
 
 -- What the client's Escape does: hide every shown special frame.
 local function escape()
@@ -163,7 +161,7 @@ T.test("motion: Vanish fades, then hides at full alpha", function()
     DUI.Motion.Vanish(f)
     T.eq(f:IsShown(), true, "still shown while fading")
     T.eq(DUI.Motion.Shown(f), false, "counts as closed")
-    T.eq(f.__duiMotion.vanish:IsPlaying(), true)
+    T.eq(fading(f), true)
     finish(f)
     T.eq(f:IsShown(), false, "hidden after the fade")
     T.eq(f:GetAlpha(), 1, "alpha back for the next open")
@@ -175,7 +173,7 @@ T.test("motion: reopening mid-fade cancels it at full alpha", function()
     f:Show()
     DUI.Motion.Vanish(f)
     f:Show()
-    T.eq(f.__duiMotion.vanish:IsPlaying(), false, "fade stopped")
+    T.eq(fading(f), false, "fade stopped")
     T.eq(f:GetAlpha(), 1)
     T.eq(DUI.Motion.Shown(f), true)
     finish(f)   -- a late finish must not hide it
@@ -185,7 +183,7 @@ T.test("motion: reopening mid-fade cancels it at full alpha", function()
     f:SetShown(true)
     T.eq(DUI.Motion.Shown(f), true)
     T.eq(escape(), true, "Escape works again after the reopen")
-    T.eq(f.__duiMotion.vanish:IsPlaying(), true)
+    T.eq(fading(f), true)
 end)
 
 T.test("motion: Vanish with motion off hides at once", function()
@@ -207,7 +205,7 @@ T.test("motion: Escape fades the window through its stand-in", function()
     f:Show()
     T.eq(escape(), true, "Escape taken")
     T.eq(f:IsShown(), true, "fading, not gone")
-    T.eq(f.__duiMotion.vanish:IsPlaying(), true)
+    T.eq(fading(f), true)
     T.eq(escape(), false, "a second Escape is free for the game menu")
     finish(f)
     T.eq(f:IsShown(), false)
@@ -223,10 +221,50 @@ T.test("motion: a plain Hide mid-fade leaves a clean window", function()
     f:Show()
     DUI.Motion.Vanish(f)
     f:Hide()
-    T.eq(f.__duiMotion.vanish:IsPlaying(), false)
+    T.eq(fading(f), false)
+    T.eq(f:GetAlpha(), 1, "whole again once hidden")
     f:Show()
     T.eq(DUI.Motion.Shown(f), true)
-    T.eq(f:GetAlpha(), 1)
+    stub.RunOnUpdate(DUI.Win.Feel.Driver(), 1)
+    T.eq(f:GetAlpha(), 1, "and fades in whole")
+end)
+
+-- Starting an alpha animation on a window makes the client walk every frame
+-- under it at once: about 28 ms on a full bag in game, a stutter on every open,
+-- where stepping SetAlpha costs a fraction of a millisecond. Windows fade in and
+-- out by hand.
+T.test("motion: a window fades in and out by hand, never with an alpha animation", function()
+    local DUI = stub.Load()
+    local f = window(DUI)
+    f:Show()
+    T.isnil(f.__duiMotion and f.__duiMotion.appearFade, "no alpha animation on open")
+    T.eq(f:GetAlpha(), 0, "starts clear")
+    stub.RunOnUpdate(DUI.Win.Feel.Driver(), DUI.Motion.NORMAL / 2)
+    T.truthy(f:GetAlpha() > 0 and f:GetAlpha() < 1, "part way: " .. f:GetAlpha())
+    stub.RunOnUpdate(DUI.Win.Feel.Driver(), DUI.Motion.NORMAL)
+    T.eq(f:GetAlpha(), 1, "whole")
+    DUI.Motion.Vanish(f)
+    T.isnil(f.__duiMotion and f.__duiMotion.vanish, "no alpha animation on close")
+    stub.RunOnUpdate(DUI.Win.Feel.Driver(), DUI.Motion.CLOSE / 2)
+    T.truthy(f:GetAlpha() > 0 and f:GetAlpha() < 1, "fading out: " .. f:GetAlpha())
+    T.eq(f:IsShown(), true, "still shown while fading")
+    stub.RunOnUpdate(DUI.Win.Feel.Driver(), DUI.Motion.CLOSE)
+    T.eq(f:IsShown(), false, "hidden after the fade")
+    T.eq(f:GetAlpha(), 1, "alpha back for the next open")
+end)
+
+-- The window kit settles a window's own moves when it lays out (a bag's loot
+-- relayout does). That must not cut the fade short.
+T.test("motion: settling a window's own moves leaves its fade running", function()
+    local DUI = stub.Load()
+    local f = window(DUI)
+    f:Show()
+    DUI.Win.Feel.Settle(f)
+    T.eq(f:GetAlpha(), 0, "still fading in")
+    stub.RunOnUpdate(DUI.Win.Feel.Driver(), 1)
+    DUI.Motion.Vanish(f)
+    DUI.Win.Feel.Settle(f)
+    T.eq(f:IsShown(), true, "still fading out")
 end)
 
 -- Every OnUpdate the kit made, dt seconds on.

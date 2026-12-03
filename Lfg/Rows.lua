@@ -203,10 +203,44 @@ end
 -- under the row),
 -- id (identity across refills, for Stack:Ease), onClick(b), onMenu(b), onEnter(b),
 -- action = { tip, onClick(b), icon (a Media file, default Rows.ACTION_ICON) } }
+-- Bumped when the look is repainted (fonts and their heights), so every row is
+-- painted again then.
+local rowGen = 0
+DUI.On("RepaintCore", function() rowGen = rowGen + 1 end)
+
+local SAME = { "kind", "height", "text", "color", "sub", "subColor", "note", "value", "valueColor", "age", "dot", "dim", "sep" }
+
+-- Whether two specs draw the same row (colors are compared as tables: a fresh
+-- table only costs a repaint).
+local function sameRow(a, b)
+    for _, k in ipairs(SAME) do if a[k] ~= b[k] then return false end end
+    if (a.action ~= nil) ~= (b.action ~= nil) or (a.action and a.action.icon ~= b.action.icon) then return false end
+    local ra, rb = a.roles, b.roles
+    if (ra ~= nil) ~= (rb ~= nil) then return false end
+    if ra then
+        if #ra ~= #rb then return false end
+        for i, r in ipairs(ra) do
+            if r.role ~= rb[i].role or r.open ~= rb[i].open then return false end
+        end
+    end
+    return true
+end
+
 function Rows.Row(stack, spec)
     local h = spec.height or Rows.GROUP
     local b = stack:Piece(spec.kind or "row", makeRow, h, 2, spec.id)
+    local prev = b.spec
     b.spec = spec
+    -- Lists repaint on every event (a friend's zone, a new listing), so a row
+    -- that shows the same thing keeps what it drew: painting every row's texts,
+    -- colors and anchors again took up to 26 ms in a long list.
+    if prev and b.rowGen == rowGen and sameRow(prev, spec) then
+        b:SetAlpha(spec.dim and 0.5 or 1)
+        Win.Parts.Light(b.hi, b:IsMouseOver() == true, true)
+        Rows.Pick(b, spec.picked == true)
+        return b
+    end
+    b.rowGen = rowGen
     b.shine:SetHeight(h)
     local c = spec.color or Style.INK.VALUE
     b.name:SetText(spec.text or "")

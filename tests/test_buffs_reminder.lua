@@ -852,3 +852,72 @@ T.test("buffs reminder: the next look's timer is set again only when the crossin
     C_Timer.NewTimer = newTimer
     R.Collect = collect
 end)
+
+-- ---------------------------------------------------------------------
+-- Controller (the Gamepad profile)
+-- ---------------------------------------------------------------------
+
+local function controller(features, BL)
+    DaylightUI.DB.General().padFeatures = features
+    -- The profile as set at login: the row sets itself up for it.
+    if BL and BL.ReminderRow then BL.ReminderRow.SetupPad() end
+    local m = { shownFrames = {}, isUIFocused = false }
+    function m:FrameShown(f)
+        self.shownFrames[#self.shownFrames + 1] = f
+        self.isUIFocused, self.focused = true, f
+    end
+    function m:FrameHidden(f)
+        for i, v in ipairs(self.shownFrames) do if v == f then table.remove(self.shownFrames, i) break end end
+        if self.focused == f then self.isUIFocused, self.focused = false, nil end
+    end
+    function m:GetActiveFrame() return self.focused end
+    _G.GamepadMode = { FrameControlsManager = m }
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    return m
+end
+
+local function noController()
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end
+
+T.test("buffs reminder: in the Gamepad profile, Select gives the row the D-pad and A clicks the icon's cast button", function()
+    local BL = login(PRIESTS, { known = { 1243, 10938 } })
+    local m = controller(true, BL)
+    stub.SetAuras("player", "HELPFUL", { { name = "Power Word: Fortitude", spellId = 10938 } })
+    BL.Reminder.Refresh()
+    local R, Pad = BL.ReminderRow, DaylightUI.Pad
+    local key = Pad.KeyOf("MENU_LEFT")
+    T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.HUD_NEXT, "Select reaches the row while it shows")
+    stub.PressKey(key)
+    T.eq(m:GetActiveFrame(), R.holder, "the row has the D-pad")
+    local first = R.holder.padFirst()
+    T.eq(R.ButtonOf(first), DaylightUIBuffReminderCast1, "starting on the icon with the cast button")
+    local a = R.holder.padKeys[1]
+    T.eq(a.key, "A")
+    local attrs = a.secure(first)
+    T.eq(attrs.type, "click"); T.eq(attrs.clickbutton, DaylightUIBuffReminderCast1)
+    -- Cast: nothing left to click, so the game stops listing the row.
+    for _, u in ipairs({ "party1", "party2", "party3", "party4" }) do
+        stub.SetAuras(u, "HELPFUL", { { name = "Power Word: Fortitude", spellId = 10938 } })
+    end
+    BL.Reminder.Refresh(); stub.RunTimers(); settle()
+    T.eq(#m.shownFrames, 0, "handed back")
+    T.isnil(stub.overrides[key] and stub.overrides[key].click == Pad.HUD_NEXT or nil, "nothing to reach")
+    noController()
+end)
+
+T.test("buffs reminder: without the Gamepad profile, Select stays the game's", function()
+    local BL = login(PRIESTS, { known = { 1243, 10938 } })
+    local m = controller(false, BL)
+    local changed, was = 0, DaylightUI.Pad.HudChanged
+    DaylightUI.Pad.HudChanged = function(...) changed = changed + 1; return was(...) end
+    BL.Reminder.Refresh()
+    BL.ReminderRow.PadBind()
+    BL.ReminderRow.PlaceButtons()
+    DaylightUI.Pad.HudChanged = was
+    T.isnil(stub.overrides[DaylightUI.Pad.KeyOf("MENU_LEFT")], "another profile in controller mode")
+    T.eq(#m.shownFrames, 0)
+    T.eq(changed, 0, "placing its buttons runs nothing of the controller's")
+    T.isnil(BL.ReminderRow.holder.padFirst, "the row isn't set up for the D-pad")
+    noController()
+end)

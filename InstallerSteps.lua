@@ -122,6 +122,11 @@ local function openingCards()
     list[#list + 1] = { key = "Immersive Preset", title = L["Immersive"],
         line = L["Everything fades until you need it. The world comes first."],
         state = { role = "Immersive Preset", fight = false } }
+    if DUI.EditMode.GamepadMode() then
+        list[#list + 1] = { key = "Gamepad", title = L["Gamepad"],
+            line = L["Your frames above the controller bars, items compared without Shift."],
+            state = { role = "Gamepad", fight = true } }
+    end
     list[#list + 1] = { key = "mine", title = L["Make it mine"], line = L["Pick your own look, one easy choice at a time."],
         state = { role = "blueprint" } }
     local packs = {}
@@ -293,6 +298,7 @@ builders.welcome = function(parent)
         page.profile:SetShown(menu)
         page.go:Show()
         page.goLine:Show()
+        page.PadAim()
         if animate and first then
             Feel.Piece(page.go, 0, M.SLOW, S.lift)
             Feel.Piece(page.goLine, S.step, M.SLOW, S.lift)
@@ -300,6 +306,27 @@ builders.welcome = function(parent)
         elseif animate then
             M.Fade(page.goLine, 0, 1, M.FAST)
             if menu and not wasMenu then Feel.Piece(page.profile, 0, M.NORMAL, 0) end
+        end
+    end
+
+    -- Controller: Down from any card goes to the button under them, Up from
+    -- it back to the picked card. The game's D-pad only moves to something
+    -- within 45 degrees of the press, so from the outer cards Down found
+    -- nothing (the game's jump overrides; it skips a hidden target).
+    function page.PadAim()
+        if not (DUI.Pad and DUI.Pad.On()) or InCombatLockdown()
+            or type(SmartNavigation_AddJumpNavigationOverride) ~= "function"
+            or type(SMART_NAV_INPUT_DIRECTION) ~= "table" then return end
+        local D = SMART_NAV_INPUT_DIRECTION
+        local picked
+        for _, c in ipairs(page.cards) do
+            SmartNavigation_AddJumpNavigationOverride(c, D.DOWN, page.go)
+            if c.key == page.picked then picked = c end
+        end
+        if picked then
+            SmartNavigation_AddJumpNavigationOverride(page.go, D.UP, picked)
+        else
+            SmartNavigation_ClearJumpNavigationOverridesInDirection(page.go, D.UP)
         end
     end
 
@@ -1029,6 +1056,7 @@ Steps.ROLE_LINES = {
     ["DPS/Tank"] = "Your frames by your character, your party down the side.",
     Healer = "Party and raid tiles front and center, made for click-healing.",
     ["Immersive Preset"] = "Everything fades until you need it. The world comes first.",
+    Gamepad = "Your frames above the controller bars, items compared without Shift.",
 }
 
 -- The small screen's state for a layout: the three in a fight, Immersive out of one.

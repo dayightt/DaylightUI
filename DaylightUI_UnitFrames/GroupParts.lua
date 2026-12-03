@@ -396,11 +396,7 @@ function GP.LayoutDispel(b, cfg)
     end, "dispel:" .. tostring(b))
 end
 
-local function pointAt(c, unit)
-    if not c then return end
-    DUI.SafeCall(c.SetUnit, c, unit)
-    DUI.SafeCall(c.UpdateAllAuras, c)
-end
+local function pointAt(c, unit) ns.Auras.Point(c, unit) end
 
 -- Points every aura container on the button at its unit and refreshes.
 function GP.PointAuras(b)

@@ -119,7 +119,8 @@ function Movers.Register(frame, key, label, default, opts)
                      corner = opts and opts.corner, onCorner = opts and opts.onCorner,
                      bottom = opts and opts.bottom,
                      size = opts and opts.size, onDrag = opts and opts.onDrag,
-                     detach = opts and opts.detach }
+                     detach = opts and opts.detach,
+                     padHidden = opts and opts.padHidden }
     order[#order + 1] = key
     if proxy then
         if type(opts.scale) == "function" then Movers.Apply(key) end
@@ -290,10 +291,18 @@ end
 -- off another frame (it follows that frame anyway). sw, sh: the screen to
 -- work it out on (the play area's width and UIParent's height when not
 -- given), for a profile made on another screen.
-function Movers.DefaultSpot(key, sw, sh)
+local function rawSpot(key, sw, sh)
     local e = entries[key]
     if not e or e.proxy or e.suspended then return nil end
     local fixed = Movers.DEFAULTS[key]
+    if fixed and fixed.at then
+        -- Held by one of its points at an offset from the screen's center.
+        local s = Movers.ANCHOR_SIGN[fixed.at]
+        if not (s and finite(fixed.ax) and finite(fixed.ay)) then return nil end
+        local r = ratio(e.frame)
+        return fixed.at, fixed.ax, fixed.ay, fixed.ax - s[1] * (e.frame:GetWidth() or 0) * r / 2,
+            fixed.ay - s[2] * (e.frame:GetHeight() or 0) * r / 2, 0
+    end
     if fixed then return "CENTER", fixed[1], fixed[2], fixed[1], fixed[2], 0 end
     local d = e.default
     if type(d) == "function" then d = d() end
@@ -310,6 +319,15 @@ function Movers.DefaultSpot(key, sw, sh)
     local x = ax - s[1] * (e.frame:GetWidth() or 0) * r / 2
     local y = ay - s[2] * (e.frame:GetHeight() or 0) * r / 2
     return at, ax, ay, x, y, on[1]
+end
+
+local padLift = {} -- [key] = how far up a piece never moved starts in controller mode (Movers.PadLift)
+
+function Movers.DefaultSpot(key, sw, sh)
+    local at, ax, ay, x, y, side = rawSpot(key, sw, sh)
+    if not at then return nil end
+    local up = padLift[key] or 0
+    return at, ax, ay + up, x, y + up, side
 end
 
 -- A piece's size as drawn now, in UIParent units (a proxy's as its handle
@@ -350,27 +368,124 @@ function Movers.Apply(key)
     DUI.AfterCombat(function()
         local f = e.frame
         applyScale(e)
-        local saved = savedAt(key) or Movers.DEFAULTS[key]
-        local r = ratio(f)
-        f:ClearAllPoints()
+        local saved = savedAt(key)
+        local up = saved and 0 or padLift[key] or 0
+        saved = saved or Movers.DEFAULTS[key]
+        -- Where it goes, in UIParent units; the controller lift (none for a
+        -- spot placed by hand) is added once, below, whichever way it's given.
+        local point, rel, relPoint, x, y
         if saved and saved.at and finite(saved.ax) and finite(saved.ay) then
-            f:SetPoint(saved.at, UIParent, "CENTER", saved.ax / r, saved.ay / r)
+            point, rel, relPoint, x, y = saved.at, UIParent, "CENTER", saved.ax, saved.ay
         elseif saved then
-            f:SetPoint("CENTER", UIParent, "CENTER", saved[1] / r, saved[2] / r)
+            point, rel, relPoint, x, y = "CENTER", UIParent, "CENTER", saved[1], saved[2]
         else
             local d = e.default
             if type(d) == "function" then d = d() end
-            local rel = d[2]
+            rel = d[2]
             if type(rel) == "string" then rel = _G[rel] end
             -- A default hung off the screen counts from the play area's edges.
-            local x = d[4] or 0
+            x = d[4] or 0
             if rel == nil or rel == UIParent then x = Movers.AreaX(d[3], x) end
             -- The default's offsets are in UIParent units too, regardless of size.
-            f:SetPoint(d[1], rel or UIParent, d[3], x / r, (d[5] or 0) / r)
+            point, rel, relPoint, y = d[1], rel or UIParent, d[3], d[5] or 0
         end
+        local r = ratio(f)
+        f:ClearAllPoints()
+        f:SetPoint(point, rel, relPoint, x / r, (y + up) / r)
         DUI.Fire("MoverApplied", key)
     end, "mover:" .. key)
 end
+
+-- Controller mode: the game's controller bars (GamepadMainActionBarFrame)
+-- take the bottom middle of the screen. In the Gamepad profile
+-- (Pad.Features), every piece never moved by hand that would sit on them
+-- starts higher, all by the same amount so what was stacked
+-- stays stacked, and so does anything those then land on. Pieces wider than
+-- the bars run along the screen's edge and stay, and so do pieces that hide
+-- in controller mode (Daylight UI's action bars, registered with padHidden). A piece the player
+-- placed is never moved.
+Movers.PAD_GAP = 8
+
+-- The game's controller bars, in the same units and from the same center as
+-- the defaults, or nil while there are none on screen. Their size is fixed
+-- (656x202 in the game's MainActionBarFrame.xml): a vehicle, a possess or
+-- override bar and the special bar swap the buttons inside the same frame,
+-- so only Edit Mode moves or scales it (EDIT_MODE_LAYOUTS_UPDATED, below).
+local function padBars()
+    local bars = _G.GamepadMainActionBarFrame
+    if not (DUI.Pad and DUI.Pad.Features()) or type(bars) ~= "table" or not bars:IsShown() then return nil end
+    local l, r, t, b = bars:GetLeft(), bars:GetRight(), bars:GetTop(), bars:GetBottom()
+    if not (finite(l) and finite(r) and finite(t) and finite(b)) then return nil end
+    local k = ratio(bars)
+    local cx, cy = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+    return { l = l * k - cx, r = r * k - cx, t = t * k - cy, b = b * k - cy }
+end
+
+local function overlaps(a, b)
+    return a.l < b.r and b.l < a.r and a.b < b.t and b.b < a.t
+end
+
+-- Each piece that starts higher in controller mode, and by how much.
+function Movers.PadLift()
+    local bars = padBars()
+    if not bars then return {} end
+    local boxes = {}
+    for _, key in ipairs(order) do
+        local at, _, _, x, y = rawSpot(key)
+        local e = entries[key]
+        if at and not savedAt(key) and not (e and e.padHidden) then
+            local w, h = Movers.SizeOf(key)
+            if w and h and w > 0 and h > 0 and w <= bars.r - bars.l then
+                boxes[key] = { l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2 }
+            end
+        end
+    end
+    local low
+    for _, box in pairs(boxes) do
+        if overlaps(box, bars) and (not low or box.b < low) then low = box.b end
+    end
+    if not low then return {} end
+    local up = bars.t + Movers.PAD_GAP - low
+    if up <= 0 then return {} end
+    local lifted, changed = {}, true
+    for key, box in pairs(boxes) do
+        if overlaps(box, bars) then lifted[key] = up end
+    end
+    -- What the lifted pieces now land on goes up with them.
+    while changed do
+        changed = false
+        for key, box in pairs(boxes) do
+            if not lifted[key] then
+                for other in pairs(lifted) do
+                    local o = boxes[other]
+                    if overlaps(box, { l = o.l, r = o.r, b = o.b + up, t = o.t + up }) then
+                        lifted[key], changed = up, true
+                        break
+                    end
+                end
+            end
+        end
+    end
+    return lifted
+end
+
+-- Works the lift out again and moves each piece whose lift changed.
+function Movers.RefreshPadLift()
+    local was = padLift
+    padLift = {}
+    local now = Movers.PadLift()
+    padLift = now
+    for key in pairs(entries) do
+        if (was[key] or 0) ~= (now[key] or 0) then Movers.Apply(key) end
+    end
+end
+
+DUI.On("PadChanged", function() C_Timer.After(0, Movers.RefreshPadLift) end)
+DUI.On("SettingChanged", function(scope, path)
+    if scope == "general" and path == "padFeatures" then Movers.RefreshPadLift() end
+end)
+DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() C_Timer.After(0, Movers.RefreshPadLift) end)
+DUI.RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, Movers.RefreshPadLift) end)
 
 -- Sets one piece's own size, rounded to a step and clamped to MIN-MAX (1 is
 -- stored as nil). The piece is redrawn right away.
@@ -865,6 +980,8 @@ function Movers.Reset(key)
     DUI.DB.Positions()[key] = nil
     pieceScales()[key] = nil
     pieceAnchors()[key] = nil
+    -- Back on its default: in controller mode that may be above the controller bars.
+    if DUI.Pad and DUI.Pad.On() then Movers.RefreshPadLift() end
     if e.proxy then
         Movers.Apply(key)
         if e.home then
