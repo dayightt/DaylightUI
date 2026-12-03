@@ -4613,15 +4613,6 @@ function stub.Reset()
             return stub.widgets[id]
         end,
     }
-    -- The game's minimap POI sheet: 14 icons a row on a 256 x 256 texture
-    -- (the client's own numbers, as the old GetPOITextureCoords).
-    C_Minimap.GetPOITextureCoords = function(i)
-        noSecret("GetPOITextureCoords", i)
-        if type(i) ~= "number" then return 0, 0, 0, 0 end
-        local w = 1 / 14
-        local col, row = i % 14, math.floor(i / 14)
-        return col * w, (col + 1) * w, row * w, (row + 1) * w
-    end
     stub.auras, stub.weaponEnchants, stub.auraReadsThrow = {}, {}, false
     stub.flying, stub.taxi, stub.vehicle = nil, nil, nil
     if stub.bagSaved then -- put back what stub.BagReads replaced

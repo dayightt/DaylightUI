@@ -201,7 +201,18 @@ T.test("strip show together; the strip holds only bases being taken, in map orde
     T.eq(stub.Text(chips[1].short), "ST")
     T.eq(stub.Text(chips[2].short), "GM")
     local chip = find(Bg, "Stables").chip
-    T.eq(chip.icon:GetAlpha(), 1, "the map's own icon, in full, says what the base is")
+    T.eq(chip.icon:GetAlpha(), 1, "the icon, in full, says what the base is")
+    T.eq(chip.icon:GetTexture(), Bg.ICON_ART, "Daylight UI's own icons, not the game's map art")
+    T.eq(chip.kind, "stables")
+    T.near(select(1, chip.icon:GetTexCoord()), Bg.ICON_CELL.stables / 8, 0.0001, "the stables' cell")
+    local r, g, b = chip.icon:GetVertexColor()
+    T.deq({ r, g, b }, { DaylightUI.Style.INK.TEXT[1], DaylightUI.Style.INK.TEXT[2], DaylightUI.Style.INK.TEXT[3] },
+        "soft white, so the shape always reads")
+    T.truthy(chip.floor:IsShown(), "the holder's glow on the floor")
+    T.eq(chip.floor.key, "BG_ALLIANCE")
+    local mine = find(Bg, "Gold Mine").chip
+    T.eq(mine.kind, "mine")
+    T.falsy(mine.floor:IsShown(), "nobody's base: no glow")
     T.truthy(chip:GetWidth() > chip:GetHeight() * 1.3, "wider than tall, so the drain line reads")
     local point, rel, relPoint = chip.short:GetPoint(1)
     T.eq(point, "TOP", "the short name sits under the chip, not over the icon")

@@ -47,7 +47,7 @@ Bg.PART_GAP = 0.6          -- between a half's two parts, in its text's heights
 Bg.HIT_PAD = 3             -- a part's hover reaches this far past its text
 Bg.TOWERS = 4              -- each side's towers in Alterac Valley
 Bg.DRAIN = 4               -- a chip's drain line
-Bg.ICON = 0.7              -- the map icon's share of a chip
+Bg.ICON = 0.7              -- the icon's share of a chip's height
 Bg.WIN_GAP = 6
 Bg.SAY_GAP = 5             -- the same base is said at most once in this many seconds
 Bg.ASK_DELAY = 2           -- after the loading screen, before asking
@@ -65,7 +65,12 @@ Bg.RING_ART = DUI.MEDIA .. "scene-ring.png"
 Bg.GLOW_ART = DUI.MEDIA .. "char-glow.png"
 Bg.MOVER = "qol.bg"
 Bg.TEST_PART = "bgtimers"
-Bg.POI_ICONS = "Interface\\Minimap\\POIIcons"
+-- One white shape per kind of base, eight 64 px cells across (make_bg_icons.py).
+Bg.ICON_ART = DUI.MEDIA .. "bg-bases.png"
+Bg.ICON_CELL = { tower = 0, gy = 1, mine = 2, lumber = 3, smith = 4, farm = 5, stables = 6 }
+Bg.ICON_CELLS = 8
+Bg.FLOOR = 0.7             -- the holder's glow rises this share of a chip's height
+Bg.FLOOR_ALPHA = 0.45      -- and is this strong at the floor
 
 -- The short names battleground players use, by the bases' English names.
 -- Any other name (another language, a base not listed) gets its words'
@@ -108,11 +113,11 @@ local function states(takenByAlly, ally, takenByHorde, horde, row, kind)
 end
 states(4, 15, 14, 13, 2, "gy")       -- graveyards
 states(9, 11, 12, 10, 1, "tower")    -- towers and bunkers
-states(17, 18, 19, 20, 2)    -- mine
-states(22, 23, 24, 25, 2)    -- lumber mill
-states(27, 28, 29, 30, 2)    -- blacksmith
-states(32, 33, 34, 35, 2)    -- farm
-states(37, 38, 39, 40, 2)    -- stables
+states(17, 18, 19, 20, 2, "mine")
+states(22, 23, 24, 25, 2, "lumber")
+states(27, 28, 29, 30, 2, "smith")
+states(32, 33, 34, 35, 2, "farm")
+states(37, 38, 39, 40, 2, "stables")
 
 local mod, holder
 local here              -- Bg.MAPS entry while inside one
@@ -422,15 +427,23 @@ local function newChip()
     local c = CreateFrame("Frame", nil, holder)
     Style.Shell(c)
     c.icon = c:CreateTexture(nil, "ARTWORK")
-    c.icon:SetTexture(Bg.POI_ICONS)
+    c.icon:SetTexture(Bg.ICON_ART)
+    local ink = Style.INK.TEXT
+    c.icon:SetVertexColor(ink[1], ink[2], ink[3])
+    -- The holder's color rises faintly from the chip's floor.
+    c.floor = c:CreateTexture(nil, "BACKGROUND", nil, 2)
+    c.floor:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 1, 1)
+    c.floor:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", -1, 1)
+    c.floor:SetColorTexture(1, 1, 1, 1)
+    c.floor:Hide()
     c.icon:SetPoint("CENTER", c, "CENTER", 0, 0)
     c.drain = DUI.Widgets.Bar(c, Bg.DRAIN)
     c.drain:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 0, 0)
     c.drain:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", 0, 0)
     c.drain:SetMinMaxValues(0, 1)
     c.drain:Hide()
-    -- The map's own icon says what the base is (tower, graveyard, mine...) and
-    -- whose it is; the short name goes under the chip so it never covers it.
+    -- The icon says what the base is (tower, graveyard, mine...); the short
+    -- name goes under the chip so it never covers it.
     c.short = Style.Text(c, Style.SIZE.tiny, "CENTER")
     c.short:SetPoint("TOP", c, "BOTTOM", 0, -Bg.NAME_GAP)
     Style.InkText(c.short, "LABEL")
@@ -461,11 +474,23 @@ local function paintChip(c, b, w, size)
         Style.SetTextSize(c.short, ts)
         Style.SetTextSize(c.secs, ts)
     end
-    if b.tex and C_Minimap and C_Minimap.GetPOITextureCoords then
-        c.icon:SetTexCoord(C_Minimap.GetPOITextureCoords(b.tex))
+    local st = b.tex and Bg.STATE[b.tex]
+    local kind = st and st.kind or b.kind
+    local cell = kind and Bg.ICON_CELL[kind]
+    c.kind = kind
+    if cell then
+        c.icon:SetTexCoord(cell / Bg.ICON_CELLS, (cell + 1) / Bg.ICON_CELLS, 0, 1)
         c.icon:Show()
     else
         c.icon:Hide()
+    end
+    local key = b.owner and KEY[b.owner] or nil
+    c.floor:SetHeight(size * Bg.FLOOR)
+    c.floor:SetShown(key ~= nil)
+    if key and (c.floor.key ~= key or c.floor.painted ~= DUI.DB.General()) then
+        c.floor.key, c.floor.painted = key, DUI.DB.General()
+        local _, hi = DUI.Gradients.RGB(key)
+        c.floor:SetGradient("VERTICAL", CreateColor(hi[1], hi[2], hi[3], Bg.FLOOR_ALPHA), CreateColor(hi[1], hi[2], hi[3], 0))
     end
     local takerKey = b.taker and KEY[b.taker] or nil
     c.drain:SetShown(takerKey ~= nil)
