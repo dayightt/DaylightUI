@@ -370,7 +370,13 @@ local function initButton(h, btn)
     try(shade.SetAllPoints, shade, icon)
     try(shade.SetTexture, shade, Skin.SHADE_FILE)
     try(shade.SetVertexColor, shade, 0, 0, 0, Skin.SHADE)
-    local count = btn:CreateFontString(nil, "OVERLAY")
+    -- The swipe is its own frame and draws over every region of the button, so the
+    -- stacks sit on a frame of their own one level above it.
+    local top = CreateFrame("Frame", nil, btn)
+    parts.top = top
+    try(top.SetAllPoints, top, btn)
+    if cd then try(top.SetFrameLevel, top, cd:GetFrameLevel() + 1) end
+    local count = top:CreateFontString(nil, "OVERLAY")
     if count then
         parts.count = count
         -- The client writes the stacks in as it takes the text, so it needs a font first.

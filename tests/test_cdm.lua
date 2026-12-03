@@ -3494,6 +3494,20 @@ T.test("cdm auras: the stack count has a font before the client takes it", funct
     T.truthy(btn and btn.__count, "the client draws the stacks")
 end)
 
+-- The swipe is a frame of its own, so stacks drawn on the button itself sat under
+-- its dark gradient and were hard to read.
+T.test("cdm auras: the stack count draws above the duration swipe", function()
+    local DUI, AB = auraWorld(false)
+    AB.CdmRows.Refresh(); stub.RunTimers()
+    local h = AB.CdmAuras.Frame(41)
+    local btn = h and h.containers[1].c.__groups.a.button
+    local count, cd = btn and btn.__count, btn and btn.__cooldown
+    T.truthy(count and cd, "stacks and swipe")
+    local holder = count:GetParent()
+    T.truthy(holder ~= btn, "the stacks live on their own frame, not the button")
+    T.truthy(holder:GetFrameLevel() > cd:GetFrameLevel(), "that frame is above the swipe")
+end)
+
 T.test("cdm auras: a self aura watches the player's buffs", function()
     local DUI, AB = auraWorld(true)
     AB.CdmRows.Refresh(); stub.RunTimers()
