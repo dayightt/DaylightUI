@@ -1129,3 +1129,30 @@ T.test("sell: an item the game first refused shows once it can be posted", funct
     C_AuctionHouse.IsSellItemValid = real
     quiet()
 end)
+
+-- Posting part of a stack lowers what's left worth. Sorting by that moved the
+-- row under the mouse and Post's "next" jumped back to it.
+T.test("sell: a row posted part of keeps its place, and next goes on down the list", function()
+    local A = load()
+    local page = open(A)
+    local P = A.SellPage
+    local function keys()
+        local out = {}
+        for _, r in ipairs(P.Order()) do out[#out + 1] = r.key end
+        return table.concat(out, ",")
+    end
+    local before = keys()
+    T.truthy(before:find("2592,2589", 1, true), "Wool (more worth) above Linen: " .. before)
+    P.Pick("2592", true)   -- 14 Wool Cloth
+    AHW.Settle()
+    typeIn(page.right.form.qty, "10")
+    page.right.box.post:Click()
+    AHW.Settle()
+    T.eq(P.Row("2592").have, 4, "4 left")
+    T.eq(keys(), before, "the list keeps its order")
+    T.eq(P.picked, "2589", "the next one down is picked")
+    page.right.box.post:Click()
+    AHW.Settle()
+    T.falsy(P.picked == "2592", "never back to the Wool just posted")
+    quiet()
+end)

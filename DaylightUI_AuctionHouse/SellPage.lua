@@ -81,6 +81,10 @@ local lines = {}       -- key -> the list line showing it (Parts.Shine after a p
 local checking = nil   -- the key being searched now
 local checkingID, checkingFn, checkingBg   -- its search, to stop a background one when the player picks
 local postedKeys = {}  -- key -> true: posted this visit, so an earlier search of it is old news
+-- key -> the row's worth before its first post this visit. Posting part of a
+-- stack lowers its worth, and sorting by the new one moved the row down the
+-- list under the mouse, so it keeps its place until the Auction House closes.
+local heldWorth = {}
 local asked = nil      -- the low-price question waiting for a second Post click: key .. qty .. unit
 local busy = false     -- a post is out
 local ownedRead = false
@@ -386,8 +390,9 @@ function P.Headings()
     end)
     for _, h in ipairs(list) do
         table.sort(h.rows, function(a, b)
-            if (a.worth ~= nil) ~= (b.worth ~= nil) then return a.worth ~= nil end
-            if a.worth and a.worth ~= b.worth then return a.worth > b.worth end
+            local aw, bw = heldWorth[a.key] or a.worth, heldWorth[b.key] or b.worth
+            if (aw ~= nil) ~= (bw ~= nil) then return aw ~= nil end
+            if aw and aw ~= bw then return aw > bw end
             if a.name ~= b.name then return a.name < b.name end
             return a.key < b.key
         end)
@@ -704,6 +709,7 @@ local function posted(r, qty, unit)
     end
     P.checked[r.key] = nil   -- yours is up now: its price is searched again
     postedKeys[r.key] = true
+    if heldWorth[r.key] == nil then heldWorth[r.key] = r.worth end
     P.edit = nil
     local nextRow = nextAfter(r.key)
     local text = format(L["Posted %d %s at %s each."], qty, r.name, money(unit))
@@ -1559,6 +1565,7 @@ end
 local function forget()
     P.checked, checking, busy, ownedRead, kinds, takes = {}, nil, false, false, {}, {}
     checkingID, checkingFn, postedKeys, asked = nil, nil, {}, nil
+    heldWorth = {}
     P.message, P.selling, P.edit = nil, nil, nil
 end
 

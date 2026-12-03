@@ -20,6 +20,7 @@ DUI.PatchNotes = {
         { "Group finder", "Open spots in groups bigger than five (like Upper Blackrock Spire) no longer all show as tank spots" },
         { "Action bars", "Macro names stay hidden when Show macro names is off, and switched-off keybinds stay hidden after a color change" },
         { "Unit frames", "Small incoming heals and shields on angled health bars keep a clean slanted edge instead of a jagged step" },
+        { "Auction House", "Selling part of a stack no longer moves that item down the Sell list, so Post goes on to the next item" },
         { "Quests", "The quest log no longer keeps redrawing in dungeons, so clicking a quest, Track or Back works again" },
         { "Professions", "A profession's tab opens it again after you train its next rank, without a /reload" },
     } },
