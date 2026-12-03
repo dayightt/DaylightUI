@@ -2287,6 +2287,7 @@ L["Never (only from its tab)"] = "Никогда (только со своей �
 L["New"] = "Создать"
 L["New category"] = "Новая категория"
 L["New messages"] = "Новые сообщения"
+L["New player friendly"] = "Для новичков"
 L["New players welcome"] = "Новички приветствуются"
 L["New profile"] = "Новый профиль"
 L["Newest"] = "Сначала новые"
