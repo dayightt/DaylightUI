@@ -353,7 +353,8 @@ function Book.Apply()
     if spot() and Win.IsOpen(f) then place(f) end   -- keep the dragged position at the new scale
     Win.Repaint(f)
     local talents = f.pages.talents
-    if talents and talents:IsVisible() then ns.Talents.Fill(talents) end   -- repaint accent rings and glows
+    if talents and talents:IsVisible() then ns.Talents.Fill(talents)   -- repaint accent rings and glows
+    elseif ns.Talents then ns.Talents.stale = true end
     local spells = f.pages.spells
     -- Eased: a list switch (on the page or the options page) glides the spells to their new places.
     if spells and spells:IsVisible() then ns.Spells.Fill(spells, true, true)
@@ -429,9 +430,9 @@ function Book.Build(mod)
     f.onClose = Book.Close
     Book.spot = Win.Spot(f, function() return ns.module and ns.module.db end, place)
     local SP = ns.Spells
-    Win.AddPage(f, "spells", { Build = SP.Build, Fill = SP.Fill, w = S.spells[1], h = S.spells[2], pieces = SP.Pieces })
+    Win.AddPage(f, "spells", { Build = SP.Build, Fill = SP.Show, w = S.spells[1], h = S.spells[2], pieces = SP.Pieces })
     local T = ns.Talents
-    Win.AddPage(f, "talents", { Build = T.Build, Fill = T.Fill, w = S.talents[1], h = S.talents[2], pieces = T.Pieces })
+    Win.AddPage(f, "talents", { Build = T.Build, Fill = T.Show, w = S.talents[1], h = S.talents[2], pieces = T.Pieces })
     Win.Build(f, "spells")
     Win.Build(f, "talents")
     -- Training tab only when What's Training is loaded (Training.lua).

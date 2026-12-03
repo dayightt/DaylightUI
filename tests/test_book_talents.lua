@@ -720,3 +720,35 @@ T.test("book talents: hovering a learned talent tells the bars; one not learned 
     frame(2)
     T.eq(#heard, 2, "not learned: nothing to light")
 end)
+
+-- Every open used to read every talent and lay out the three trees again, about
+-- 10 ms in game. Nothing changed while it was shut, so opening it again keeps
+-- what it drew; a talent event while shut (a level, a spec switch, points
+-- spent elsewhere) reads it again.
+T.test("book talents: opened again with nothing changed, the trees aren't read or laid out again", function()
+    local ns = load()
+    local page = openTalents(ns)
+    BW.Escape(); frame(30)
+    local reads, lays = 0, 0
+    local read, lay = ns.TalentData.Read, ns.Talents.Layout
+    ns.TalentData.Read = function(...) reads = reads + 1; return read(...) end
+    ns.Talents.Layout = function(...) lays = lays + 1; return lay(...) end
+    openTalents(ns)
+    T.eq(reads, 0, "nothing read again")
+    T.eq(lays, 0, "nothing laid out again")
+    T.truthy(tileOf(page, "Cruelty"), "the trees are still there")
+    BW.Escape(); frame(30)
+    BW.tree.left = 0
+    stub.FireEvent("TRAIT_TREE_CURRENCY_INFO_UPDATED", BW.CONFIG)
+    frame(2)
+    T.eq(reads, 0, "shut: only noted")
+    openTalents(ns)
+    T.eq(reads, 1, "a talent change while shut reads it again on open")
+    T.rgb({ page.foot.left:GetTextColor() }, DaylightUI.Style.INK.OFF, "and shows it: none left")
+    -- A fight in between changes nothing drawn.
+    BW.Escape(); frame(30)
+    stub.EnterCombat(); stub.LeaveCombat(); frame(2)
+    openTalents(ns)
+    T.eq(reads, 1, "a fight alone reads nothing")
+    ns.TalentData.Read, ns.Talents.Layout = read, lay
+end)
