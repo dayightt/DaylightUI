@@ -230,7 +230,7 @@ T.test("lfg: the category buttons list what's there at your level", function()
     for _, b in ipairs(page.catChips) do if b:IsShown() then shown[#shown + 1] = b.text:GetText() end end
     T.eq(table.concat(shown, ", "), "Dungeons, Quests & Zones, Custom", "a button for each")
     T.isnil(page.cat, "buttons, no drop-down")
-    T.eq(page.catLabel:GetText(), "Category")
+    T.isnil(page.catLabel, "the buttons name themselves: no word over them")
     T.eq(page.sortByLabel:GetText(), "Sort by")
     T.truthy(chipOf(page.catChips, ns.Data.Category(ns.Listing.cat).name).active, "the listing's category is lit")
 end)
@@ -365,10 +365,9 @@ T.test("lfg: category buttons and the activity drop-down sit in labeled panel; t
     T.truthy(-select(5, page.refresh:GetPoint(1)) + page.refresh:GetHeight() <= -top(page.panel) + page.panel:GetHeight(), "Refresh inside it")
     T.truthy(page.act.chevron, "the activity is a menu button")
     T.truthy(type(page.act:GetWidth()) == "number" and page.act:GetWidth() > 100)
-    T.eq(page.catLabel:GetText(), "Category")
-    T.eq(page.actLabel:GetText(), "Activity")
-    -- The word is over the buttons, and the activity under them.
-    T.truthy(-top(page.chips[1]) > -select(5, page.catLabel:GetPoint(1)), "the word over the buttons")
+    T.isnil(page.catLabel, "no word over the category buttons")
+    T.isnil(page.actLabel, "nor over the activity")
+    T.truthy(-top(page.chips[1]) <= ns.Browse.PANEL_Y + 12 + 0.5, "the buttons start at the panel's padding")
     T.truthy(-select(5, page.act:GetPoint(1)) >= -top(page.chips[1]) + page.chips[1]:GetHeight(), "the activity under the buttons")
     T.eq(page.needs[1].text:GetText(), "Tank")
     T.eq(page.rolesLabel:GetText(), "Roles")
@@ -795,11 +794,9 @@ T.test("lfg: List yourself lends the game's note box into ours and gives it back
         if p == "TOPLEFT" then oy = py end
     end
     T.truthy(-oy <= 360, "the activities start high: " .. tostring(-oy))
-    T.eq(page.rolesHead:GetText(), "Roles")
+    T.isnil(page.rolesHead, "no word over the role buttons")
     local _, _, _, rx, ry = page.roleChips[1]:GetPoint(1)
     T.eq(rx, ns.Listing.EDGE + ns.Listing.IN, "the buttons start at the panel's edge")
-    local _, _, _, _, hy = page.rolesHead:GetPoint(1)
-    T.truthy(-ry > -hy, "the word over its buttons")
     T.eq(page.noteBox:GetPoint(1), "TOPLEFT", "the note box is the panel's last row")
     T.truthy(-select(5, page.noteBox:GetPoint(1)) > -ry, "under the roles")
     ns.Window.Close()
@@ -988,7 +985,7 @@ T.test("lfg: in a group you don't lead, the listing is the leader's", function()
     local L = ns.Listing
     T.truthy(L.page.locked:IsShown())
     T.truthy(L.page.foot.buttons[1].spec.off)
-    T.truthy(L.page.rolesHead:IsShown(), "your own role is yours to pick, leader or not")
+    T.truthy(L.page.roleChips[1]:IsShown(), "your own role is yours to pick, leader or not")
 end)
 
 -- The game's solo role buttons (Blizzard_LFGVanilla_Listing.xml). Each toggles on
@@ -1045,7 +1042,7 @@ T.test("lfg: in a group you pick your one role, leader or not", function()
     frame(2)
     local L = ns.Listing
     local page = L.page
-    T.truthy(page.rolesHead:IsShown(), "the leader has the role row")
+    T.truthy(page.roleChips[1]:IsShown(), "the leader has the role row")
     T.truthy(page.roleChips[1]:IsShown(), "tank too: the game's menu has all three")
     T.truthy(page.roleChips[2]:IsShown(), "healer")
     T.truthy(page.roleChips[3]:IsShown(), "damage")
@@ -1127,7 +1124,7 @@ T.test("lfg: handed the lead with the page open, the list makes room and wakes",
     LW.Group(3, true)
     stub.FireEvent("PARTY_LEADER_CHANGED")
     frame(2)
-    T.truthy(L.page.styleHead:IsShown() and L.page.styleChips[1]:IsShown(), "the playstyle buttons came")
+    T.truthy(L.page.styleChips[1]:IsShown(), "the playstyle buttons came")
     T.truthy(listTop() > was, "the list moved down under it")
     T.falsy(L.page.stack.used[1].spec.dim, "yours to tick now")
 end)
@@ -1379,6 +1376,23 @@ T.test("lfg: the filter panel's side bar is painted again when the page draws, s
     ns.Who.PaintBar(ns.Who.page)
     local r, g, b = edge:GetVertexColor()
     T.truthy(not (r == 1 and g == 0 and b == 1), "back to the accent")
+end)
+
+T.test("lfg: Find's and List yourself's panel side bars are painted again when the page draws", function()
+    local ns = load()
+    open(ns)
+    local function stale(edge)
+        local r, g, b = edge:GetVertexColor()
+        return r == 1 and g == 0 and b == 1
+    end
+    tab(ns, "find")
+    ns.Browse.page.panel.edge:SetVertexColor(1, 0, 1, 1)   -- what an old accent left
+    ns.Browse.PaintChips(ns.Browse.page)
+    T.falsy(stale(ns.Browse.page.panel.edge), "Find's bar back to the accent")
+    tab(ns, "list")
+    ns.Listing.page.saved.edge:SetVertexColor(1, 0, 1, 1)
+    ns.Listing.Render()
+    T.falsy(stale(ns.Listing.page.saved.edge), "List yourself's bar back to the accent")
 end)
 
 local function ids_of(set) local t = {} for k in pairs(set) do t[#t + 1] = k end return t end
@@ -1675,7 +1689,7 @@ T.test("lfg: the role squares keep the groups that still want that role", functi
     T.eq(#rows(B.page.stack, "group"), all, "off again: all of them")
 end)
 
-T.test("lfg: List yourself keeps its filters in one panel, each with its word over it", function()
+T.test("lfg: List yourself keeps its filters in one panel, each button row named by its buttons", function()
     local ns = load()
     open(ns)
     tab(ns, "list")
@@ -1684,16 +1698,18 @@ T.test("lfg: List yourself keeps its filters in one panel, each with its word ov
     local ink = DaylightUI.Style.INK
     T.eq(page.npfText:GetText(), "New player friendly", "a short word over the switch")
     local r, g, b = page.npfText:GetTextColor()
-    local lr, lg, lb = page.rolesHead:GetTextColor()
+    local lr, lg, lb = page.noteHead:GetTextColor()
     T.eq(r .. g .. b, lr .. lg .. lb, "the same color as the other labels")
     local tr, tg, tb = ink.LABEL[1], ink.LABEL[2], ink.LABEL[3]
     T.truthy(math.abs(r - tr) < 0.01 and math.abs(g - tg) < 0.01 and math.abs(b - tb) < 0.01, "tan, not the accent")
     local function y(f) return select(5, f:GetPoint(1)) end
     page:GetScript("OnSizeChanged")(page, 1000, 600)   -- a wide window: playstyle and Sort by share a row
     local style, sort, cat = page.styleChips[1], page.sortChips[1], page.catChips[1]
-    T.truthy(y(style) < y(page.styleHead), "Playstyle's word over its buttons")
-    T.truthy(y(sort) < y(page.sortByLabel), "Sort by's word over its buttons")
-    T.truthy(y(cat) < y(page.catLabel), "Category's word over its buttons")
+    T.isnil(page.styleHead, "the playstyles name themselves: no word over them")
+    T.isnil(page.catLabel, "nor the categories")
+    local _, _, _, lx = page.sortByLabel:GetPoint(1)
+    local _, _, _, sx = sort:GetPoint(1)
+    T.truthy(lx < sx, "Sort by's word is at the left of its buttons, on their row")
     T.eq(y(style), y(sort), "Playstyle and Sort by on one row")
     T.truthy(y(cat) < y(style), "Category under them")
     T.truthy(y(page.roleChips[1]) < y(cat), "the roles under the filters")
@@ -1782,8 +1798,8 @@ T.test("lfg: List yourself's role buttons carry a badge, and the panel is padded
     T.falsy((b.text:GetText() or ""):find("|T", 1, true) or (b.text:GetText() or ""):find("|A", 1, true), "none drawn inside the text")
     local pad = ns.Listing.IN
     local _, _, _, _, top = page.saved:GetPoint(1)
-    local _, _, _, _, hy = page.styleHead:GetPoint(1)
-    T.eq(-hy - (-top), pad, "the same room above the first row (its word)")
+    local _, _, _, _, hy = page.styleChips[1]:GetPoint(1)
+    T.eq(-hy - (-top), pad, "the same room above the first row")
     local _, _, _, cx = page.roleChips[1]:GetPoint(1)
     T.eq(cx - ns.Listing.EDGE, pad, "and at the left")
     local _, _, _, _, ry = page.roleChips[1]:GetPoint(1)
