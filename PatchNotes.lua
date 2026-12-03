@@ -19,6 +19,7 @@ DUI.PatchNotes = {
         { "Plugins", "A setting a plugin changes for a while always comes back to yours, even after a crash, and its row in the options says which plugin holds it" },
         { "Bar animations", "Pixel Sparks, Pixel Blaze and Pixel Arc reach all the way to a bar's angled end instead of looking cut off" },
         { "Meters", "Extra swings from Windfury Totem, Windfury Weapon and other extra-attack procs count under Attack in a player's spell list instead of on rows of their own" },
+        { "Swing timer", "The swing timer no longer stays stuck full after a fight ends" },
         { "Guild", "Your guild's emblem sits centered in its round badge" },
         { "Talents", "The Apply Changes button keeps its full size after you look at your other talent set" },
         { "Cast bars", "Wrack shows its tick marks on your cast bar" },
