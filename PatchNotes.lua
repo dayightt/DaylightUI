@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Fade", "Fade only in the open world can be set for each part, so your unit frames can stay shown in dungeons while your action bars keep fading (General > Fade, at the bottom of each card)" },
     }, fixed = {
         { "Bar animations", "Pixel Sparks, Pixel Blaze and Pixel Arc reach all the way to a bar's angled end instead of looking cut off" },
+        { "Meters", "Extra swings from Windfury Totem count under Attack in a player's spell list instead of on a row of their own" },
     } },
     { version = "2.6.1", date = "2026-12-03", summary = "Battleground timers, a Gamepad setup for controller players, and far fewer little hitches when opening windows.", new = {
         { "Quality of Life", "Battleground timers: a start countdown, plus towers, bases and capture timers in Alterac Valley and Arathi Basin" },

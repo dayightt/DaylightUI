@@ -114,13 +114,57 @@ function Breakdown.Spells(src, meter)
         out[#out + 1] = { name = name, icon = icon, amount = amount, rate = s.amountPerSecond, id = id, overkill = s.overkillAmount,
                           avoidable = s.isAvoidable, deadly = s.isDeadly, creature = s.creatureName }
     end
-    return Breakdown.MergeSameName(out)
+    return Breakdown.MergeSameName(Breakdown.FoldSwings(out))
 end
 
 -- Plain numbers added, or nil when either can't be (secret or missing).
 local function addPlain(a, b)
     if type(a) ~= "number" or type(b) ~= "number" or isSecret(a) or isSecret(b) then return nil end
     return a + b
+end
+
+-- Whether every entry's name, id and amount can be compared and added. In a
+-- fight they're secret, and the list has to stay as the game gave it.
+local function allPlain(list)
+    for _, s in ipairs(list) do
+        if isSecret(s.amount) or isSecret(s.id) or isSecret(s.name) or isSecret(s.creature)
+           or type(s.amount) ~= "number" or type(s.id) ~= "number" or type(s.name) ~= "string" then
+            return false
+        end
+    end
+    return true
+end
+
+Breakdown.ATTACK = 6603             -- the plain weapon swing
+-- Procs that do nothing but grant an extra swing. Every rank of one shares its
+-- name, so one spell id each is enough to find them all.
+Breakdown.SWING_PROCS = { 8516 }    -- Windfury Totem
+
+-- The game lists the swings an extra-attack proc grants under the proc's own
+-- name, though they are plain weapon hits like any other. They become Attack
+-- entries here, which MergeSameName then adds to the Attack row.
+function Breakdown.FoldSwings(list)
+    local nameOf = C_Spell and C_Spell.GetSpellName
+    if not nameOf or not allPlain(list) then return list end
+    local attack = nameOf(Breakdown.ATTACK)
+    if type(attack) ~= "string" or isSecret(attack) then return list end
+    local procs
+    for _, id in ipairs(Breakdown.SWING_PROCS) do
+        local name = nameOf(id)
+        if type(name) == "string" and not isSecret(name) then
+            procs = procs or {}
+            procs[name] = true
+        end
+    end
+    if not procs then return list end
+    local icon
+    for _, s in ipairs(list) do
+        if procs[s.name] then
+            if icon == nil then icon = C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(Breakdown.ATTACK) or false end
+            s.id, s.name, s.icon = Breakdown.ATTACK, attack, icon or s.icon
+        end
+    end
+    return list
 end
 
 -- A flag true on either entry; a secret flag is kept as it is, never tested.
@@ -136,12 +180,7 @@ end
 -- biggest first again. Only plain names, ids and amounts can be compared and
 -- added; in a fight, where they're secret, the list stays as the game gave it.
 function Breakdown.MergeSameName(list)
-    for _, s in ipairs(list) do
-        if isSecret(s.amount) or isSecret(s.id) or isSecret(s.name) or isSecret(s.creature)
-           or type(s.amount) ~= "number" or type(s.id) ~= "number" or type(s.name) ~= "string" then
-            return list
-        end
-    end
+    if not allPlain(list) then return list end
     local byKey, out = {}, {}
     for _, s in ipairs(list) do
         local key = s.name .. "\0" .. (type(s.creature) == "string" and s.creature or "")
