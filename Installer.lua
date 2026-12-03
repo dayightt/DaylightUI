@@ -17,8 +17,9 @@
 -- InstallerSteps.lua inside the window (InstallerUI.lua).
 --
 -- Saved: each character's answer in DB.Character().install ("installed", or
--- "skipped" from the old installer's "Not now"), and the account's showcase
--- in DB.Root().installerSeen.
+-- "skipped" from the old installer's "Not now"), the same for controller mode
+-- in DB.Character().padInstall, and the account's showcase in
+-- DB.Root().installerSeen.
 
 local _, DUI = ...
 local EditMode = DUI.EditMode
@@ -34,6 +35,7 @@ DUI.WithLanguage(function()
         ["DPS/Tank"] = L["Party on the left, you and your target low in the middle."],
         Healer = L["Your party and raid as square tiles under you, dispels easy to spot."],
         ["Immersive Preset"] = L["Calm for questing: bars and your frame fade after a fight, the micro menu waits for the mouse. All shown in dungeons."],
+        Gamepad = L["For the game's controller mode: your frames above its controller bars, what you wear beside an item without Shift."],
     }
 end)
 -- The opening's sunrise: its height, the band of the art it shows and how far
@@ -41,7 +43,9 @@ end)
 Installer.OPENING_BANNER = { height = 190, crop = { 0.286, 0.750 }, shift = 27 }
 Installer.FINISH_BANNER = { height = 170, crop = { 0.293, 0.742 }, shift = 1 }
 -- The ready-made setups the welcome and the role page offer, in order.
-Installer.READY = { "DPS/Tank", "Healer", "Immersive Preset" }
+Installer.READY = { "DPS/Tank", "Healer", "Immersive Preset", "Gamepad" }
+-- Offered only with the game's controller mode on.
+Installer.PAD_ONLY = { Gamepad = true }
 
 local dismissed = false -- closed this session, not asked again until next login
 local held -- a reload prompt waiting for the guide to close
@@ -50,6 +54,35 @@ local held -- a reload prompt waiting for the guide to close
 
 function Installer.State() return DUI.DB.Character().install end
 function Installer.Mark(state) DUI.DB.Character().install = state end
+
+-- Controller mode is set up on its own: it has its own profile choice and
+-- keeps the game's controller layout, so finishing there leaves the mouse
+-- and keyboard side to the guide, the next time it's played that way.
+function Installer.PadState() return DUI.DB.Character().padInstall end
+function Installer.MarkPad(state) DUI.DB.Character().padInstall = state end
+
+-- Whether a profile is made for the game's controller mode: the Gamepad one
+-- or a copy of it (General padFeatures, Pad.Features).
+function Installer.ForController(name)
+    local p = type(name) == "string" and DUI.DB.Root().profileData[name]
+    return type(p) == "table" and type(p.general) == "table" and p.general.padFeatures == true
+end
+
+-- The guide is done for the side in use. In controller mode, on a character
+-- not set up with mouse and keyboard yet, a profile made for the controller
+-- becomes its profile with mouse and keyboard too: its controller additions
+-- only work in controller mode, the rest is DPS/Tank's layout, and its Edit
+-- Mode layout goes in place the first time the character plays with mouse and
+-- keyboard (EditMode.lua), so the guide doesn't come back for that side. A
+-- character already set up keeps its mouse and keyboard profiles.
+local function markDone(profile)
+    if not EditMode.GamepadMode() then return Installer.Mark("installed") end
+    Installer.MarkPad("installed")
+    if Installer.State() ~= "installed" and Installer.ForController(profile) then
+        for _, s in ipairs(Installer.Slots()) do DUI.Profiles.Assign(s, profile) end
+        Installer.Mark("installed")
+    end
+end
 
 -- Profiles offered by "Use a setup I have": all of them, DPS/Tank first, but
 -- only once there's one besides DPS/Tank (otherwise Quick setup covers it).
@@ -79,6 +112,9 @@ end
 -- being asked again.
 function Installer.Needed()
     if dismissed then return false end
+    -- Controller mode: only a character set up neither way (one set up with
+    -- mouse and keyboard already has its profiles).
+    if EditMode.GamepadMode() then return Installer.PadState() ~= "installed" and Installer.State() == nil end
     if EditMode.IsActive() then
         Installer.Mark("installed")
         return Installer.ShowcaseDue()
@@ -92,7 +128,11 @@ end
 -- player's own way, so the guide stops asking. The next login puts the
 -- profile's Edit Mode layout in place with one reload (EditMode.lua).
 DUI.On("ProfileKept", function()
-    if Installer.State() ~= "installed" then Installer.Mark("installed") end
+    if EditMode.GamepadMode() then
+        if Installer.PadState() ~= "installed" then Installer.MarkPad("installed") end
+    elseif Installer.State() ~= "installed" then
+        Installer.Mark("installed")
+    end
 end)
 
 -- A character with no saved answer is asked shortly after login, without
@@ -101,11 +141,13 @@ end)
 -- character waits for the layouts (EditMode.lua), since until then it can't
 -- tell whether it's on Daylight UI's.
 Installer.LOGIN_DELAY = 1
-DUI.RegisterEvent("PLAYER_LOGIN", function()
-    C_Timer.After(Installer.LOGIN_DELAY, function()
-        if Installer.State() == nil and Installer.Needed() then Installer.Show() end
-    end)
-end)
+local function askIfNew()
+    if Installer.State() == nil and Installer.Needed() and not DUI.InstallerUI.IsShown() then Installer.Show() end
+end
+DUI.RegisterEvent("PLAYER_LOGIN", function() C_Timer.After(Installer.LOGIN_DELAY, askIfNew) end)
+-- Switched between the controller and mouse and keyboard: the side not set
+-- up yet gets the guide.
+DUI.On("PadChanged", function() C_Timer.After(Installer.LOGIN_DELAY, askIfNew) end)
 
 -- Roles, talent sets, greetings
 
@@ -132,6 +174,7 @@ end
 
 -- The ready-made profile to recommend, or nil without a role.
 function Installer.Recommended()
+    if DUI.EditMode.GamepadMode() then return "Gamepad" end
     local role = Installer.Role()
     if role == "HEALER" then return "Healer" end
     if role then return "DPS/Tank" end
@@ -185,7 +228,7 @@ end
 -- How a profile is labeled in the summary and on the role page's cards.
 function Installer.RoleLabel(name)
     if name == "DPS/Tank" then return L["DPS / Tank"] end
-    if name == "Healer" or name == "Immersive Preset" then return L[name] end -- the ready-made ones, saved under their English names
+    if name == "Healer" or name == "Immersive Preset" or name == "Gamepad" then return L[name] end -- the ready-made ones, saved under their English names
     return tostring(name)
 end
 
@@ -276,8 +319,9 @@ end
 -- for an already set-up character, the profiles it uses if they're others.
 function Installer.RoleChoices()
     local out, have = {}, {}
-    for i, key in ipairs(Installer.READY) do
-        out[i], have[key] = key, true
+    local pad = DUI.EditMode.GamepadMode()
+    for _, key in ipairs(Installer.READY) do
+        if pad or not Installer.PAD_ONLY[key] then out[#out + 1], have[key] = key, true end
     end
     for _, name in ipairs(DUI.Profiles.PackNames()) do
         out[#out + 1], have[name] = name, true
@@ -1190,10 +1234,8 @@ function Installer.Finish()
         DUI.AfterCombat(Installer.Finish, "installer")
         return false, L["You're in combat; this finishes as soon as it ends."]
     end
-    if EditMode.GamepadMode() then
-        return done(false, L["Controller mode is on. Turn it off (Options > Controller), then press Try again."])
-    end
     local P, D = DUI.Profiles, DUI.InstallerDraft
+    local pad = EditMode.GamepadMode()
     local active = DUI.DB.ActiveName()
     local slot = Installer.CurrentSlot()
     local had = {}
@@ -1213,7 +1255,9 @@ function Installer.Finish()
         D.CopyInto(fresh)
         P.Replace(target, fresh)
     end
-    local ok, written, err, code = placeLayout(target)
+    -- Controller mode keeps the game's controller layout: none is placed.
+    local ok, written, err, code = true, false, nil, nil
+    if not pad then ok, written, err, code = placeLayout(target) end
     -- The game's list of account layouts is full: the Finish page lists them
     -- to delete one from (InstallerSteps.lua).
     flow.full = code == "full" or nil
@@ -1228,7 +1272,9 @@ function Installer.Finish()
     end
     local reload = written or fresh ~= nil or target ~= active or D.NeedsReload()
     if D.Active() then D.Commit(target) end
-    for _, s in ipairs(Installer.Slots()) do
+    -- Controller mode gets its own profile; mouse and keyboard's stay as they were
+    -- (unless it's the Gamepad profile: markDone).
+    for _, s in ipairs(pad and {} or Installer.Slots()) do
         local name = flow.roles[s]
         -- A talent set on the same pick as the active one goes where that one went.
         if s == slot or (name ~= nil and name == flow.roles[slot]) then
@@ -1238,6 +1284,7 @@ function Installer.Finish()
         end
         if name then P.Assign(s, name) end
     end
+    if pad then P.Assign("pad", target) end
     if applyModules(flow) then reload = true end
     if applyExtras() then reload = true end
     -- Plugins' pages that set up something of their own (another addon).
@@ -1247,7 +1294,7 @@ function Installer.Finish()
             reload = true
         end
     end
-    Installer.Mark("installed")
+    markDone(target)
     Installer.MarkSeen()
     -- After the reload (or the guide closing without one), ask "Take a tour?" (Tour.lua).
     DUI.DB.Character().tourOffer = true
@@ -1311,10 +1358,7 @@ function Installer.Install(preset, existing)
         DUI.AfterCombat(function() Installer.Install(preset, existing) end, "installer")
         return
     end
-    if EditMode.GamepadMode() then
-        DUI.Print(L["Can't install while controller mode is on: turn it off (Options > Controller), /dui install, then turn it back on."])
-        return
-    end
+    local pad = EditMode.GamepadMode()
     if DUI.InstallerUI.IsShown() then
         if DUI.InstallerDraft.Active() then DUI.InstallerDraft.Revert() end
         DUI.InstallerUI.QuietHide()
@@ -1330,8 +1374,8 @@ function Installer.Install(preset, existing)
             DUI.Print(L["Couldn't install: pick a profile first."])
             return
         end
-        P.Assign(P.CurrentSlot(), existing)
-        Installer.Mark("installed")
+        P.Assign(pad and "pad" or P.CurrentSlot(), existing)
+        markDone(existing)
         Installer.MarkSeen()
         P.SwitchNow(existing)
         return
@@ -1342,9 +1386,11 @@ function Installer.Install(preset, existing)
         DUI.Print(string.format(L["Couldn't install: %s."], tostring(why)))
         return
     end
-    P.Assign(P.CurrentSlot(), made)
-    local ok
-    if preset == "DPS/Tank" then
+    P.Assign(pad and "pad" or P.CurrentSlot(), made)
+    local ok = true
+    if pad then
+        -- The game's controller layout stays.
+    elseif preset == "DPS/Tank" then
         ok, why = EditMode.Install(nil, made)
     else
         ok, why = EditMode.UseProfile(made)
@@ -1353,7 +1399,7 @@ function Installer.Install(preset, existing)
         DUI.Print(string.format(L["Couldn't install: %s. Then /dui install again."], tostring(why)))
         return
     end
-    Installer.Mark("installed")
+    markDone(made)
     Installer.MarkSeen()
     DUI.DB.Character().tourOffer = true
     EditMode.AskReload(L["DaylightUI is set up on this character. Reload to put it in place?"])

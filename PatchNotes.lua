@@ -14,7 +14,11 @@ DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Unlock mode", "Alt-click a frame's handle to reach the one under it, and each Quality of Life banner and timer has its own box in the unlock list" },
         { "Quality of Life", "Battleground timers: a new start countdown, and in Alterac Valley and Arathi Basin each side's towers, graveyards or bases, how long until a base being taken falls (even after a /reload), which side wins Arathi Basin first, and Shift-click a base to tell your team" },
+        { "Controller", "A Gamepad profile in the setup guide for the game's controller mode: frames start above the controller bars, Select steps through the quest tracker, missing buffs, info panel, damage meter, tracked recipes and leader tools, X uses a quest's item, L+R+Y browses your buffs, and the controller's loot roll window stays off the party frames (thanks Lethe)" },
     }, fixed = {
+        { "Controller", "With a controller, A on Yes in a question that reloads the game now reloads it" },
+        { "Options", "Resetting a setting like Play area with its arrow shows the reset value at once, without opening the page again (thanks Bruno)" },
+        { "Translations", "The guild window, themes, Last light and Forever's dungeon names in Spanish (thanks Ángel)" },
         { "Proc Alerts", "In raids, Overpower no longer lights up when the boss dodges other players' attacks" },
         { "Cooldown Manager", "Stack counts on buff and debuff icons are no longer hidden under the dark duration swipe" },
         { "Skins", "Opening the Communities or guild window no longer can show a Lua error" },
