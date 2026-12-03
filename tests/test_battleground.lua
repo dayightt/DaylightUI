@@ -538,10 +538,24 @@ T.test("switched off: nothing in a battleground", function()
     T.truthy(holder():IsShown(), "on again shows it at once")
 end)
 
-T.test("existing profile: off, asked once on first AV/AB entry; no keeps it off; never asked twice", function()
+-- A profile from before the timers shipped: the last release's saved data with
+-- the step that turns them off for existing profiles not done yet (the
+-- snapshot was taken on the release that brought them, so it has it done).
+local function fromBefore()
     local Check = require("release_check")
     local data = require("release_data")
-    local DUI = Check.Load(data.saved)
+    local saved = data.saved
+    local was = {}
+    for name, p in pairs(saved.profileData or {}) do
+        if type(p) == "table" then was[name] = p.bgTimersOff1; p.bgTimersOff1 = nil end
+    end
+    local DUI = Check.Load(saved) -- loads a copy
+    for name, v in pairs(was) do saved.profileData[name].bgTimersOff1 = v end
+    return DUI
+end
+
+T.test("existing profile: off, asked once on first AV/AB entry; no keeps it off; never asked twice", function()
+    local DUI = fromBefore()
     T.eq(DUI:Get("QoL", "bgTimers"), false, "a profile from before starts with it off")
     T.eq(DUI:Get("QoL", "bgTimersAsk"), true)
     T.eq(stub.AskText(), "", "not asked in the open world")
@@ -560,9 +574,7 @@ T.test("existing profile: off, asked once on first AV/AB entry; no keeps it off;
 end)
 
 T.test("existing profile: yes turns it on and shows the strip at once", function()
-    local Check = require("release_check")
-    local data = require("release_data")
-    local DUI = Check.Load(data.saved)
+    local DUI = fromBefore()
     enterAB()
     stub.RunTimers()
     DUI.Widgets.Answer(true)
@@ -571,9 +583,7 @@ T.test("existing profile: yes turns it on and shows the strip at once", function
 end)
 
 T.test("existing profile: not asked in a fight, asked once it ends", function()
-    local Check = require("release_check")
-    local data = require("release_data")
-    local DUI = Check.Load(data.saved)
+    local DUI = fromBefore()
     stub.EnterCombat()
     enterAB()
     stub.RunTimers()
