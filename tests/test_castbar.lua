@@ -1,5 +1,11 @@
 local stub = require("stub")
 
+-- The time as it reads: your own cast's time is split into its whole seconds
+-- and its tenths (CB.WriteTime).
+local function timeText(h)
+    return (h.time.__text or "") .. (h.timeFrac and h.timeFrac.__text or "")
+end
+
 -- An ended cast bar fades out (Motion.FAST) before it hides, so run the tweens.
 local function fadeOut()
     local d = DaylightUI.Motion.Driver()
@@ -65,6 +71,10 @@ T.test("channel ticks: lines between a channel's ticks on your own bar only", fu
     stub.units.player = { channel = { name = "Unknown", spellID = 999999, duration = stub.Duration(3) } }
     stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
     T.eq(shown(h), 0, "a channel not on the list has none")
+    -- Wrack, Forever's Affliction channel: 6 seconds, a hit every second.
+    stub.units.player = { channel = { name = "Wrack", spellID = 1316697, duration = stub.Duration(6) } }
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
+    T.eq(shown(h), 5, "Wrack: six ticks, five lines")
     local t = CB.Create("target")
     CB.Layout(t, ns.DEFAULTS.targetCastbar)
     t.bar:SetSize(200, 20)
@@ -214,12 +224,33 @@ T.test("a failed attempt while still casting keeps the bar up", function()
     T.falsy(h:IsShown())
 end)
 
+-- The font's digits aren't one width, so right-aligned "1.9" and "1.1" put the
+-- 1 in different spots and the seconds shook as the tenths counted down.
+T.test("the time's whole seconds stand still while the tenths count down", function()
+    local h = setup()
+    h.bar:SetSize(200, 20)
+    stub.units.player = { cast = { name = "X", notInterruptible = false, duration = stub.Duration(1.95) } }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player")
+    stub.RunOnUpdate(h, 0.06)
+    T.eq(timeText(h), "1.9")
+    local w = h.timeFrac:GetWidth()
+    local p1 = { h.time:GetPoint(1) }
+    T.eq(p1[2], h.timeFrac, "the seconds end where the tenths begin")
+    h.duration = stub.Duration(1.15)
+    stub.RunOnUpdate(h, 0.06)
+    T.eq(timeText(h), "1.1")
+    T.eq(h.time.__text, "1", "the seconds' own text is unchanged")
+    T.eq(h.timeFrac:GetWidth(), w, "the tenths' box keeps its width")
+    local fp = { h.timeFrac:GetPoint(1) }
+    T.eq(fp[1], "RIGHT"); T.eq(fp[2], h.bar)
+end)
+
 T.test("remaining time is written on update", function()
     local h = setup()
     stub.units.player = { cast = { name = "X", notInterruptible = false, duration = stub.Duration(1.23) } }
     stub.FireEvent("UNIT_SPELLCAST_START", "player")
     stub.RunOnUpdate(h, 0.06)
-    T.eq(h.time.__text, "1.2")
+    T.eq(timeText(h), "1.2")
 end)
 
 T.test("a disabled cast bar never shows", function()
@@ -297,7 +328,7 @@ T.test("the time text updates at most every 0.05s", function()
     stub.RunOnUpdate(h, 0.02)
     T.isnil(h.time.__text)
     stub.RunOnUpdate(h, 0.02)
-    T.eq(h.time.__text, "1.2")
+    T.eq(timeText(h), "1.2")
 end)
 
 T.test("cast bars: an interrupt holds the bar a moment, red, then it goes", function()
@@ -356,7 +387,7 @@ T.test("cast bars: channel color, no name, and left / total timer", function()
     T.eq(h.text.__text, "", "no spell name")
     T.eq(h.bar:GetStatusBarTexture().__vertex[3], 1, "the channel color")
     stub.RunOnUpdate(h, 0.1)
-    T.eq(h.time.__text, "1.2 / 2.5")
+    T.eq(timeText(h), "1.2 / 2.5")
     time.show = false
     stub.RunOnUpdate(h, 0.1)
     T.eq(h.time.__text, "")
@@ -997,7 +1028,7 @@ T.test("each cast bar places, sizes and colors its spell name and time on its ow
     ns.CastBar.Layout(h, cfg)
     ns.CastBar.ShowSample(h, { text = "Fireball", value = 0.5 })
     T.eq(h.text.__text, "", "its own name switch")
-    T.eq(h.time.__text, "1.2 / 2.5", "its own timer pick")
+    T.eq(timeText(h), "1.2 / 2.5", "its own timer pick")
     cfg.time.show = false
     ns.CastBar.Layout(h, cfg)
     ns.CastBar.ShowSample(h, { text = "Fireball", value = 0.5 })

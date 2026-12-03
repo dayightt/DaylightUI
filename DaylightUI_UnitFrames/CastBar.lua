@@ -166,16 +166,81 @@ local function timeMode(h)
     return textOpt(h.timeCfg, "format", "time")
 end
 
--- The timer's text: time left, left / total, or none.
+-- Where the time sits, from CB.Layout: a point on the bar and its offsets.
+-- Split, the whole seconds end at that point and the tenths start there, in a
+-- box as wide as the widest tenth, so the seconds stand still while the tenths
+-- count down (the font's digits aren't all one width).
+local function placeTime(h, split)
+    local at = h.timeAt
+    if not at or h.timeSplit == split then return end
+    h.timeSplit = split
+    h.time:ClearAllPoints()
+    h.timeFrac:ClearAllPoints()
+    if split then
+        h.time:SetJustifyH("RIGHT")
+        h.timeFrac:SetJustifyH("LEFT")
+        if at.point == "RIGHT" then
+            h.timeFrac:SetPoint("RIGHT", h.bar, "RIGHT", at.x, at.y)
+            h.time:SetPoint("RIGHT", h.timeFrac, "LEFT", 0, 0)
+        else
+            h.time:SetPoint("RIGHT", h.bar, at.point, at.x, at.y)
+            h.timeFrac:SetPoint("LEFT", h.time, "RIGHT", 0, 0)
+        end
+    else
+        h.time:SetJustifyH(at.justify)
+        h.time:SetPoint(at.point, h.bar, at.point, at.x, at.y)
+        h.timeFrac:SetText("")
+    end
+end
+
+-- The tenths box's width: the widest ".N" with what follows it. The tenths wear
+-- the seconds' font (a plugin may have set its own on the time text), and are
+-- measured again only when that or the text after them changes.
+local function fracWidth(h, rest)
+    local f = h.timeFrac
+    local font, size, flags = h.time:GetFont()
+    local key = rest .. "|" .. tostring(font) .. tostring(size) .. tostring(flags)
+    if h.fracKey == key then return h.fracW end
+    if font then f:SetFont(font, size, flags) end
+    f:SetWidth(0)
+    local w = 0
+    for n = 0, 9 do
+        f:SetText("." .. n .. rest)
+        local sw = f:GetStringWidth()
+        if type(sw) == "number" and sw > w then w = sw end
+    end
+    h.fracKey, h.fracW = key, math.ceil(w) + 1
+    return h.fracW
+end
+
+-- Time text set whole (cleared, a sample), not split.
+function CB.SetTime(h, text)
+    placeTime(h, false)
+    h.time:SetText(text)
+end
+
+-- The timer's text: time left, left / total, or none. Your own casts' times
+-- are plain and split (placeTime); other units' can be secret, so they're
+-- handed to the text whole.
 function CB.WriteTime(h, d)
     local mode = timeMode(h)
-    if mode == "none" then
-        h.time:SetText("")
-    elseif mode == "total" and d.GetTotalDuration then
-        h.time:SetFormattedText("%.1f / %.1f", d:GetRemainingDuration(), d:GetTotalDuration())
-    else
-        h.time:SetFormattedText("%.1f", d:GetRemainingDuration())
+    if mode == "none" then CB.SetTime(h, "") return end
+    local left = d:GetRemainingDuration()
+    local total = mode == "total" and d.GetTotalDuration and d:GetTotalDuration() or nil
+    local pos = h.timeAt and h.timeAt.point
+    if pos == "LEFT" or isSecret(left) or isSecret(total) or type(left) ~= "number" then
+        placeTime(h, false)
+        if type(total) ~= "nil" then h.time:SetFormattedText("%.1f / %.1f", left, total)
+        else h.time:SetFormattedText("%.1f", left) end
+        return
     end
+    local whole, tenth = string.format("%.1f", math.max(left, 0)):match("^(%d+)%.(%d)$")
+    local rest = type(total) == "number" and string.format(" / %.1f", total) or ""
+    placeTime(h, true)
+    h.timeFrac:SetWidth(fracWidth(h, rest))
+    h.timeFrac:SetTextColor(h.time:GetTextColor())
+    h.time:SetText(whole or "")
+    h.timeFrac:SetText("." .. (tenth or "0") .. rest)
 end
 
 -- into: a bar inside attachTo to cover while casting (the target's power bar).
@@ -231,6 +296,7 @@ function CB.Create(unit, attachTo, into, opts)
     end
     h.text = Style.Text(overlay, 12, "LEFT", media.font)
     h.time = Style.Text(overlay, 12, "RIGHT", media.font)
+    h.timeFrac = Style.Text(overlay, 12, "LEFT", media.font)
     -- Hung under its frame, it slides down from underneath. When it goes back
     -- under, it hides at the end.
     h.slide = DUI.Motion.Slider(function() CB.Hang(h) end, { parent = h, dur = CB.SLIDE,
@@ -827,9 +893,11 @@ function CB.Layout(h, cfg, parentCfg)
     end
     Style.SetTextSize(h.text, sizeOf(spell, "spell"))
     Style.SetTextSize(h.time, sizeOf(time, "time"))
+    Style.SetTextSize(h.timeFrac, sizeOf(time, "time"))
     local sc, tc = textOpt(spell, "color", "spell"), textOpt(time, "color", "time")
     DUI.Palette.Paint(h.text, "SetTextColor", sc, 1)
     DUI.Palette.Paint(h.time, "SetTextColor", tc, 1)
+    DUI.Palette.Paint(h.timeFrac, "SetTextColor", tc, 1)
     -- The text stays clear of angled ends: the frame's when inside it, the
     -- bar's own otherwise.
     local endCut, slant = cut, cut > 0 and side or nil
@@ -868,15 +936,16 @@ function CB.Layout(h, cfg, parentCfg)
     -- Centered text sits at the middle of the whole bar, icon included, with
     -- the same room on both sides: centered past the icon it read as off.
     local room = math.max(iconLead + leftPad, rightPad)
-    h.time:ClearAllPoints()
-    h.time:SetJustifyH(tPos == "left" and "LEFT" or tPos == "center" and "CENTER" or "RIGHT")
     if tPos == "left" then
-        h.time:SetPoint("LEFT", h.bar, "LEFT", leftPad + tx, ty)
+        h.timeAt = { point = "LEFT", justify = "LEFT", x = leftPad + tx, y = ty }
     elseif tPos == "center" then
-        h.time:SetPoint("CENTER", h.bar, "CENTER", -iconLead / 2 + tx, ty)
+        h.timeAt = { point = "CENTER", justify = "CENTER", x = -iconLead / 2 + tx, y = ty }
     else
-        h.time:SetPoint("RIGHT", h.bar, "RIGHT", -rightPad + tx, ty)
+        h.timeAt = { point = "RIGHT", justify = "RIGHT", x = -rightPad + tx, y = ty }
     end
+    local split = h.timeSplit == true
+    h.timeSplit = nil
+    placeTime(h, split)
     h.text:ClearAllPoints()
     h.text:SetJustifyH(sPos == "right" and "RIGHT" or sPos == "center" and "CENTER" or "LEFT")
     local timeUp = textOpt(time, "show", "time") ~= false
@@ -1431,7 +1500,7 @@ function CB.Interrupted(h)
         end
     end
     h.text:SetText(INTERRUPTED or DUI.L["Interrupted"])
-    h.time:SetText("")
+    CB.SetTime(h, "")
     CB.Painted(h)
     C_Timer.After(CB.HOLD, function()
         if h.holding and h.holdN == n then CB.Refresh(h, true) end
@@ -1457,7 +1526,7 @@ function CB.ShowSample(h, cast)
     h.bar:SetValue(cast.value)
     h.text:SetText(showsName(h) and cast.text or "")
     local mode = timeMode(h)
-    h.time:SetText(mode == "none" and "" or mode == "total" and "1.2 / 2.5" or "1.2")
+    CB.SetTime(h, mode == "none" and "" or mode == "total" and "1.2 / 2.5" or "1.2")
     if h.icon then h.icon:SetTexture(cast.icon) end
     h.notInterruptible = nil
     -- Your interrupt back a little before the sample cast ends.
@@ -1588,7 +1657,8 @@ for n, ids in pairs({
             5138, 6226, 11703, 11704,                        -- Drain Mana
             1120, 8288, 8289, 11675,                         -- Drain Soul
             740, 8918, 9862, 9863 },                         -- Tranquility
-    [6] = { 1510, 14294, 14295 },                            -- Volley
+    [6] = { 1510, 14294, 14295,                              -- Volley
+            1316697 },                                       -- Wrack (Forever's Affliction talent, a hit every second for 6 sec)
     [8] = { 10, 6141, 8427, 10185, 10186, 10187 },           -- Blizzard
     [10] = { 755, 3698, 3699, 3700, 11693, 11694, 11695,     -- Health Funnel
              16914, 17401, 17402 },                          -- Hurricane
