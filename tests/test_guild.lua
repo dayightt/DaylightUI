@@ -744,6 +744,25 @@ T.test("roster: the game's columns in its order, rows in the game's default orde
     clean()
 end)
 
+T.test("roster: a member's class icon follows the class icon set picked in the unit frames", function()
+    local ns = load(showOffline())
+    local DUI = _G.DaylightUI
+    local was = DUI.ClassIcon
+    DUI.ClassIcon = function(token) return "Pack\\" .. token .. ".tga", 0.125, 0.25, 0.5, 0.625 end
+    open(ns)
+    ns.Roster.Render(true)
+    local b = rowOf(ns, "Aldric")
+    T.eq(b.class:GetTexture(), "Pack\\WARRIOR.tga", "the picked set's art")
+    local l, r, t, bt = b.class:GetTexCoord()
+    T.eq(table.concat({ l, r, t, bt }, ","), "0.125,0.25,0.5,0.625", "its cell")
+    -- Unit frames off: Daylight UI's own set, not the game's round icons.
+    DUI.ClassIcon = nil
+    ns.Roster.Render(true)
+    T.eq(b.class:GetTexture(), DUI.MEDIA .. "class\\warrior.tga", "Daylight UI's own")
+    DUI.ClassIcon = was
+    clean()
+end)
+
 T.test("roster: a header click sorts, again reverses; Level starts highest first", function()
     local ns = load(showOffline())
     open(ns)

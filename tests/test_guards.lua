@@ -81,6 +81,11 @@ local RULES = {
     -- stats. Tips.OnFill hooks a data type and skips those scanners.
     { "tooltip-hook", "hook a tooltip's fill with DUI.Tips.OnFill: it leaves other addons' hidden scanning tooltips alone",
       function(l) return l:find("AddTooltipPostCall", 1, true) or l:find("AddTooltipPreCall", 1, true) end },
+    -- The player picks a class icon set in the unit frame settings. A window
+    -- that asked the game for its own round icons ignored that pick, and new
+    -- windows kept doing it (the guild roster).
+    { "class-icon-art", "a class icon comes from Style.ClassIcon: it follows the player's picked icon set",
+      function(l) return l:find("classicon-", 1, true) or l:find("CLASS_ICON_TCOORDS", 1, true) end },
     { "mouseisover", "MouseIsOver is gone in this client: use frame:IsMouseOver()",
       function(l) return (" " .. l):find("[^%w_:%.]MouseIsOver%(") end },
     { "events-list-remove", "our buttons leave the game's events list by nil in place, never tremove (rule 4)",

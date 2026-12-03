@@ -1044,6 +1044,24 @@ function Style.ClassTextColor(token)
     return Style.ClassColor(token)
 end
 
+-- A class's icon for any window: the set the player picked in the unit frame
+-- settings (DUI.ClassIcon), or Daylight UI's own art when that module is off.
+-- Returns file, left, right, top, bottom, or nil for an unknown class.
+Style.CLASS_ICON_TOKENS = {
+    WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PRIEST = true,
+    SHAMAN = true, MAGE = true, WARLOCK = true, DRUID = true,
+}
+function Style.ClassIcon(token)
+    if type(token) ~= "string" or isSecret(token) then return nil end
+    if type(DUI.ClassIcon) == "function" then
+        local file, l, r, t, b = DUI.ClassIcon(token)
+        if file then return file, l, r, t, b end
+    end
+    if Style.CLASS_ICON_TOKENS[token] then
+        return DUI.MEDIA .. "class\\" .. string.lower(token) .. ".tga", 0, 1, 0, 1
+    end
+end
+
 function Style.ReactionColor(reaction)
     if isSecret(reaction) or reaction == nil then return Style.Neutral() end
     local c
