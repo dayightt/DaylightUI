@@ -12,6 +12,7 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
+        { "Unlock mode", "Alt-click a frame's handle to reach the one under it, and each Quality of Life banner and timer has its own box in the unlock list" },
         { "Quality of Life", "Battleground timers: a new start countdown, and in Alterac Valley and Arathi Basin each side's towers, graveyards or bases, how long until a base being taken falls (even after a /reload), which side wins Arathi Basin first, and Shift-click a base to tell your team" },
     }, fixed = {
         { "Guild", "The guild roster shows your guild in battlegrounds and boss fights even if you hadn't opened it before, instead of an empty list" },

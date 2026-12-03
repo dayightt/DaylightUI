@@ -386,6 +386,48 @@ T.test("unlock box: unticking an area hides its handles, kept after a lock", fun
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The QoL banners and timers stack near the top middle, so each needs its own
+-- box to reach the ones under it.
+T.test("unlock box: each QoL piece has its own box", function()
+    local DUI = stub.Load({ qol = true })
+    DUI:Set("general", "motion", false)
+    DUI.Movers.Unlock()
+    local shown = {}
+    for _, a in ipairs(DUI.Movers.Areas()) do shown[a.key] = a.label end
+    T.eq(shown["qol.zone"], "Zone title")
+    T.eq(shown["qol.levelup"], "Level up")
+    for _, k in ipairs(DUI.Movers.Keys()) do
+        if k:find("^qol%.") then T.eq(DUI.Movers.AreaOf(k), k, k .. " has its own box, not Other") end
+    end
+    unlockRow(DUI, "qol.zone"):Click()
+    T.falsy(DUI.Movers.Handle("qol.zone"):IsShown(), "zone title tucked away")
+    T.truthy(DUI.Movers.Handle("qol.levelup"):IsShown(), "level up stays")
+    unlockRow(DUI, "qol.zone"):Click()
+    T.truthy(DUI.Movers.Handle("qol.zone"):IsShown(), "back")
+    DUI.Movers.Lock()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Someone who had Other unticked keeps the QoL handles tucked away, and can
+-- still bring one back on its own.
+T.test("unlock box: QoL boxes follow an old Other tick until ticked", function()
+    local DUI = stub.Load({ qol = true, before = function()
+        DaylightUIDB = DaylightUIDB or {}
+        DaylightUIDB.unlockHidden = { other = true }
+    end })
+    DUI:Set("general", "motion", false)
+    DUI.Movers.Unlock()
+    T.falsy(DUI.Movers.AreaShown("qol.zone"))
+    T.falsy(DUI.Movers.Handle("qol.zone") and DUI.Movers.Handle("qol.zone"):IsShown(), "still tucked away")
+    unlockRow(DUI, "qol.zone"):Click()
+    T.truthy(DUI.Movers.Handle("qol.zone"):IsShown(), "brought back alone")
+    T.falsy(DUI.Movers.AreaShown("qol.levelup"), "the rest stay tucked away")
+    DUI.Movers.Lock()
+    DUI.Movers.Unlock()
+    T.truthy(DUI.Movers.Handle("qol.zone"):IsShown(), "kept")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The proc alerts handle is big and sits over the middle of the screen, so it
 -- needs its own box to get at the frames under it.
 T.test("unlock box: proc alerts have their own box", function()
