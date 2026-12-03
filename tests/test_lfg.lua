@@ -420,7 +420,7 @@ T.test("lfg: Find's buttons wrap and the activity follows the window while it is
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("lfg: Find's buttons drop under the roles when the window is too narrow to hold them beside", function()
+T.test("lfg: Find's buttons go up beside the activity, then under the roles, as the window narrows", function()
     local ns = load()
     open(ns)
     tab(ns, "find")
@@ -430,7 +430,12 @@ T.test("lfg: Find's buttons drop under the roles when the window is too narrow t
     T.falsy(B.below, "wide: roles and buttons on one row")
     T.eq(select(2, page.reset:GetPoint(1)), page.refresh, "Reset anchored beside Refresh")
     local tall = page.panel:GetHeight()
-    page:GetScript("OnSizeChanged")(page, 400, 500)
+    page:GetScript("OnSizeChanged")(page, 460, 500)
+    T.falsy(B.below, "default width: not under the roles")
+    T.eq(y(page.refresh), y(page.act), "Refresh on the activity's row")
+    T.eq(page.panel:GetHeight(), tall, "so the panel does not grow for them")
+    T.truthy(page.act:GetWidth() >= B.ACT_MIN, "the activity keeps a usable width: " .. page.act:GetWidth())
+    page:GetScript("OnSizeChanged")(page, 330, 500)
     T.truthy(B.below, "narrow: the buttons drop under")
     T.truthy(page.panel:GetHeight() > tall, "the panel grows to hold them")
     T.truthy(y(page.refresh) < y(page.needs[1]), "Refresh below the roles")
@@ -795,7 +800,8 @@ T.test("lfg: List yourself lends the game's note box into ours and gives it back
     T.eq(rx, ns.Listing.EDGE + ns.Listing.IN, "the buttons start at the panel's edge")
     local _, _, _, _, hy = page.rolesHead:GetPoint(1)
     T.truthy(-ry > -hy, "the word over its buttons")
-    T.eq(page.noteBox:GetPoint(1), "BOTTOMLEFT", "the note box is at the window's bottom")
+    T.eq(page.noteBox:GetPoint(1), "TOPLEFT", "the note box is the panel's last row")
+    T.truthy(-select(5, page.noteBox:GetPoint(1)) > -ry, "under the roles")
     ns.Window.Close()
     frame(20)
     T.eq(LFGListingComment:GetParent(), LFGListingFrame.ActivityView, "given back")
@@ -866,6 +872,25 @@ T.test("lfg: no authenticator: the note box is grayed out with the game's words,
     ns.Window.Close()
     frame(20)
     T.eq(LFGListingComment:GetParent(), LFGListingFrame.ActivityView, "given back")
+end)
+
+T.test("lfg: the reason List me is off has a row under the note, and the list moves down for it", function()
+    local ns = load({ secured = false })
+    open(ns)
+    tab(ns, "list")
+    local L = ns.Listing
+    local page = L.page
+    local function y(f) return select(5, f:GetPoint(1)) end
+    T.truthy(page.why:IsShown(), "the authenticator words")
+    T.truthy(y(page.why) < y(page.noteBox), "under the note box")
+    local withWhy = -y(page.stack.scroll)
+    T.truthy(-y(page.why) + page.why:GetHeight() <= withWhy, "inside the panel, above the list")
+    local ns2 = load()
+    open(ns2)
+    tab(ns2, "list")
+    T.falsy(ns2.Listing.page.why:IsShown(), "nothing to say")
+    T.truthy(-y(ns2.Listing.page.stack.scroll) < withWhy, "the list starts higher without it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("lfg: with an authenticator the note box stays open and keeps the game's hint", function()
@@ -1665,9 +1690,12 @@ T.test("lfg: List yourself keeps its filters in one panel, each with its word ov
     T.truthy(x >= ns.Listing.EDGE + ns.Listing.IN, "the buttons sit inside the panel")
     local _, _, _, _, panelTop = page.saved:GetPoint(1)
     T.truthy(-y(page.roleChips[1]) < -panelTop + page.saved:GetHeight(), "the roles are inside it")
-    T.eq(page.npf:GetPoint(1), "BOTTOMLEFT", "the new-player switch is at the window's bottom, under the note")
+    T.eq(y(page.npf), y(page.noteHead), "the new-player switch on the note word's row")
+    T.truthy(select(4, page.npf:GetPoint(1)) > select(4, page.noteHead:GetPoint(1)), "at the right of it")
     T.eq(select(2, page.npfText:GetPoint(1)), page.npf, "its word beside it")
-    -- The note is not in the panel: it is the window's last block, two lines tall.
+    -- The note is the panel's last row, two lines tall; the list starts under the panel.
+    T.truthy(y(page.noteBox) < y(page.roleChips[1]), "the note under the roles")
+    T.truthy(-y(page.noteBox) < -panelTop + page.saved:GetHeight(), "inside the panel")
     T.truthy(-y(page.stack.scroll) >= -panelTop + page.saved:GetHeight(), "the list under the panel")
     T.truthy(page.noteBox:GetHeight() >= 40 and page.noteBox:GetHeight() <= 50, "two lines tall")
 end)
@@ -1706,7 +1734,7 @@ T.test("lfg: List yourself's buttons wrap while the window is dragged, never pas
     T.truthy(chipRows(page.catChips) > wideRows, "the categories wrap onto more rows")
     T.truthy(y(page.roleChips[1]) < y(page.sortChips[1]), "the roles under them")
     T.truthy(y(page.stack.scroll) < wideTop, "the list starts lower")
-    T.eq(page.noteBox:GetPoint(1), "BOTTOMLEFT", "the note stays at the bottom")
+    T.truthy(y(page.noteBox) < y(page.roleChips[1]), "the note stays under the roles")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1748,7 +1776,8 @@ T.test("lfg: List yourself's role buttons carry a badge, and the panel is padded
     local _, _, _, cx = page.roleChips[1]:GetPoint(1)
     T.eq(cx - ns.Listing.EDGE, pad, "and at the left")
     local _, _, _, _, ry = page.roleChips[1]:GetPoint(1)
-    T.near(-ry + page.roleChips[1]:GetHeight() + pad, -top + page.saved:GetHeight(), 0.5, "and under the last row, the roles")
+    local _, _, _, _, ny = page.noteBox:GetPoint(1)
+    T.near(-ny + page.noteBox:GetHeight() + pad, -top + page.saved:GetHeight(), 0.5, "and under the last row, the note")
 end)
 
 -- The gear's "Show all levels" switch.

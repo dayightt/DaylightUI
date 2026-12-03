@@ -26,6 +26,7 @@ Browse.LABEL_Y = 22      -- the small word over the category buttons
 Browse.CHIPS_Y = 36      -- the category buttons' first row
 Browse.PANEL_PAD = 12    -- under the panel's last row
 Browse.TOP_GAP = 10      -- from the panel to the list
+Browse.ACT_MIN = 120     -- the activity keeps at least this width when the buttons sit beside it
 Browse.TOP = 170         -- the list's top before the bar is laid out (one row of categories)
 Browse.SEEK = 0.8        -- s for the searching bar to fill, repeated
 Browse.SEEK_W = 140
@@ -194,7 +195,6 @@ local function layoutBar(page, width)
     local toolsY = actY + h + 10
     page.actLabel:ClearAllPoints()
     page.actLabel:SetPoint("TOPLEFT", page, "TOPLEFT", x + 2, -actLabelY)
-    page.act:SetWidth(math.min(inner, math.max(180, math.floor((inner - gap) / 2))))
     page.act:ClearAllPoints()
     page.act:SetPoint("TOPLEFT", page, "TOPLEFT", x, -actY)
     -- The roles and the three buttons share one row while they fit; when the window is too
@@ -206,14 +206,23 @@ local function layoutBar(page, width)
         b:SetWidth(math.floor(tw + 2 * W_.CHIP_PAD + ROLE_ICON + ROLE_GAP + 0.5))
         rolesW = rolesW + b:GetWidth() + W_.CHIP_GAP
     end
-    local btnsW = page.refresh:GetWidth() + page.reset:GetWidth() + page.all:GetWidth() + 3 * W_.CHIP_GAP
-    local drop = rolesW + btnsW > inner and (W_.CHIP_HEIGHT + W_.CHIP_GAP) or 0
+    -- Show all only counts while it is there (the search is narrowed to the listing's activities).
+    local showAll = Browse.cat ~= nil and not Browse.act and Browse.narrow ~= nil
+    local btnsW = page.refresh:GetWidth() + page.reset:GetWidth() + (showAll and page.all:GetWidth() + gap or 0) + 2 * gap
+    -- Too many to share the roles' row: they go up beside the activity, which has room for
+    -- them while it keeps a usable width; only a narrower window drops them to a row of
+    -- their own, and the panel grows.
+    local crowded = rolesW + btnsW > inner
+    local actRoom = inner - btnsW - gap
+    local beside = crowded and actRoom >= Browse.ACT_MIN
+    local drop = (crowded and not beside) and (h + gap) or 0
     Browse.below = drop > 0
+    page.act:SetWidth(math.min(beside and actRoom or inner, math.max(180, math.floor((inner - gap) / 2))))
     local panelH = toolsY + drop + h + Browse.PANEL_PAD - Browse.PANEL_Y
     page.panel:SetHeight(panelH)
     local listTop = Browse.PANEL_Y + panelH + Browse.TOP_GAP
     page.refresh:ClearAllPoints()
-    page.refresh:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Browse.EDGE - R.PANEL_IN - room, -(toolsY + drop))
+    page.refresh:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Browse.EDGE - R.PANEL_IN - room, -(beside and actY or toolsY + drop))
     page.reset:ClearAllPoints()
     page.reset:SetPoint("RIGHT", page.refresh, "LEFT", -W_.CHIP_GAP, 0)
     page.all:ClearAllPoints()

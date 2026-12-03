@@ -2,7 +2,7 @@
 -- word over it: playstyle (required for a new listing) and Sort by side by side while they
 -- fit, the category buttons, and the role buttons (the class's possible roles). Under it, the
 -- selected category's activities to tick (16 max, levels in the game's trivial/difficult
--- colors); at the bottom, the note and the New player friendly switch. The current listing
+-- colors). The note, with the New player friendly switch on its word's row, is the panel's last row. The current listing
 -- shows in the header and footer rather than a separate box. Footer: List me (Update while
 -- listed) and Clear (Unlist while listed). Rules from LFGListingMixin: only the leader lists a
 -- group, a category that selects every activity needs a note, and a group as big as an
@@ -24,9 +24,8 @@ ns.Listing = Listing
 
 Listing.EDGE = 16
 Listing.NOTE_H = 44      -- two lines; the game's box scrolls longer notes
-Listing.NPF_Y, Listing.NPF_H = 62, 22   -- the new-player switch's row, up from the window's bottom (over the footer)
-Listing.NOTE_Y = Listing.NPF_Y + Listing.NPF_H + 12   -- the note box's bottom
-Listing.LIST_AIR = 18    -- between the list and the note's word
+Listing.NPF_H = 22       -- the new-player switch's row, over the note box, at the right
+Listing.LIST_BOTTOM = 74 -- room under the list, for the footer
 Listing.CELL_GAP = 24    -- between two filters on one row of the panel
 Listing.ROW_GAP = 10
 Listing.IN = 12          -- inside the settings panel, from its edges
@@ -566,9 +565,35 @@ local function top(page, width)
     end
     above(page, "rolesHead", ROLES or L["Roles"], fx, y)
     y = y + Listing.DROP_LABEL
-    y = y + layoutRow(page.roleChips, y, fx, 0, Listing.IN, wide) + Listing.IN
+    y = y + layoutRow(page.roleChips, y, fx, 0, Listing.IN, wide) + Listing.ROW_GAP
+    -- The note: its word on the left and the new-player switch on the right, the box under
+    -- them, then the reason List me is off when there is one.
+    local npfH = page.npf:GetHeight()
+    if type(npfH) ~= "number" or npfH <= 0 then npfH = Listing.NPF_H end
+    local mid = -(y + npfH / 2)
+    page.noteHead:ClearAllPoints()
+    page.noteHead:SetPoint("LEFT", page, "TOPLEFT", fx + 2, mid)
+    local npfW, textW = page.npf:GetWidth(), page.npfText:GetStringWidth()
+    if type(npfW) ~= "number" or npfW <= 0 then npfW = 34 end
+    if type(textW) ~= "number" or textW <= 0 then textW = 120 end
+    page.npf:ClearAllPoints()
+    page.npf:SetPoint("LEFT", page, "TOPLEFT", math.max(fx, wide - fx - textW - 10 - npfW), mid)
     page.npf.SetOn(Listing.npf == true)
     page.npf:SetEnabled(canEdit)
+    y = y + npfH + 4
+    page.noteBox:ClearAllPoints()
+    page.noteBox:SetPoint("TOPLEFT", page, "TOPLEFT", fx, -y)
+    page.noteBox:SetPoint("TOPRIGHT", page, "TOPRIGHT", -fx, -y)
+    y = y + Listing.NOTE_H
+    if page.why:IsShown() then
+        local wh = page.why:GetStringHeight()
+        if type(wh) ~= "number" or wh <= 0 then wh = 14 end
+        page.why:ClearAllPoints()
+        page.why:SetPoint("TOPLEFT", page, "TOPLEFT", fx + 2, -(y + 6))
+        page.why:SetWidth(inner - 4)
+        y = y + 6 + wh
+    end
+    y = y + Listing.IN
     -- The panel behind the settings; after an update, a shine sweeps it.
     page.saved:ClearAllPoints()
     page.saved:SetPoint("TOPLEFT", page, "TOPLEFT", Listing.EDGE, -y0)
@@ -618,8 +643,17 @@ function Listing.PaintFooter()
     local why = Listing.Refusal()
     -- No authenticator: the note can't be written, but a listing without one still posts.
     local say = why or (Listing.NoteLocked() and Listing.LockedWords()) or nil
+    local shows = say ~= nil and Data().CanEdit()
+    local moved = (page.why:IsShown() == true) ~= shows or (shows and page.why:GetText() ~= say)
     page.why:SetText(say or "")
-    page.why:SetShown(say ~= nil and Data().CanEdit())
+    page.why:SetShown(shows)
+    -- The reason has a row of its own under the note: the panel and the list move with it.
+    if moved and page:IsVisible() and not page.laying then
+        page.laying = true
+        local y = top(page)
+        page.stack.scroll:SetPoint("TOPLEFT", page, "TOPLEFT", Win.Parts.EDGE, -y)
+        page.laying = nil
+    end
     local can = Data().CanEdit()
     local list = { { text = listed and (LFG_LIST_UPDATE or L["Update"]) or L["List me"], primary = true,
         off = why ~= nil or not Listing.Changed(), onClick = Listing.Post } }
@@ -722,12 +756,9 @@ function Listing.Build(page)
     -- Note box: same look as W.Input, with the game's box inside.
     page.noteBox = CreateFrame("Frame", nil, page)
     page.noteBox:SetHeight(Listing.NOTE_H)
-    -- The window's last block, above the footer: its word over it, the box under, as wide as the panel.
-    page.noteBox:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", Listing.EDGE, Listing.NOTE_Y)
-    page.noteBox:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -Listing.EDGE, Listing.NOTE_Y)
+    -- The panel's last row (placed by top()): its word and the switch on one line, the box under.
     page.noteHead:SetText(LABEL_NOTE or L["Note"])
     Style.InkText(page.noteHead, "LABEL")
-    page.noteHead:SetPoint("BOTTOMLEFT", page.noteBox, "TOPLEFT", 2, 3)
     page.noteBg = W().Round(page.noteBox, "BACKGROUND")
     page.noteBg:SetAllPoints(page.noteBox)
     W().Tint(page.noteBg, C.control)
@@ -748,7 +779,6 @@ function Listing.Build(page)
     -- The new-player switch, under the note: the switch with its short word beside it, and the
     -- game's own sentence as the tooltip of either.
     page.npf = W().Switch(page)
-    page.npf:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", Listing.EDGE, Listing.NPF_Y)
     page.npf:SetScript("OnClick", function()
         Listing.npf = not Listing.npf
         -- A game setting, so it's written out of a fight only.
@@ -787,17 +817,15 @@ function Listing.Build(page)
     word("catLabel", _G.CATEGORY or L["Category"])
     word("sortByLabel", _G.WHO_SORT_LABEL or L["Sort by"])
     page.styleChips, page.catChips, page.sortChips = {}, {}, {}
-    page.stack = Win.Parts.Stack(page, { top = 200, bottom = Listing.NOTE_Y + Listing.NOTE_H + Listing.DROP_LABEL + Listing.LIST_AIR })
+    page.stack = Win.Parts.Stack(page, { top = 200, bottom = Listing.LIST_BOTTOM })
     page.note = Style.Text(page, Style.SIZE.body, "CENTER")
-    page.note:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 40, Listing.NOTE_Y + Listing.NOTE_H + Listing.DROP_LABEL + 40)
-    page.note:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -40, Listing.NOTE_Y + Listing.NOTE_H + Listing.DROP_LABEL + 40)
+    page.note:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 40, Listing.LIST_BOTTOM + 40)
+    page.note:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -40, Listing.LIST_BOTTOM + 40)
     Style.InkText(page.note, "LABEL")
     page.note:Hide()
     page.why = Style.Text(page, Style.SIZE.small, "LEFT")
-    -- On the switch's row, at the right: the reason List me is off.
-    page.why:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -Listing.EDGE, Listing.NPF_Y + 4)
-    page.why:SetJustifyH("RIGHT")
-    page.why:SetWidth(280)
+    -- Under the note box (placed by top()): the reason List me is off.
+    page.why:SetJustifyH("LEFT")
     Style.InkText(page.why, "WARN")
     page.foot = Win.Parts.Footer(page)
     page:HookScript("OnHide", Listing.ReturnNote)
