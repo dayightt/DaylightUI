@@ -549,6 +549,19 @@ function Options.IsHidden(page, item)
 end
 
 -- An item's displayed label, resolving label functions.
+-- A row's tooltip text, with a line when a plugin holds its setting for now
+-- (DaylightUI.API's Override): changing it there would seem not to stick.
+function Options.Desc(page, item)
+    local desc = Options.Text(item.desc)
+    local R = DUI.APIReport
+    local key = type(item.key) == "string" and item.key or nil
+    local who = page and page.scope and key and R and R.HeldBy and R.HeldBy(page.scope, Options.Key(page, key))
+    if not who then return desc end
+    local line = string.format(L["%s sets this for now. Changing it here takes it back from %s."], who, who)
+    if type(desc) == "string" and desc ~= "" then return desc .. "\n\n" .. line end
+    return line
+end
+
 function Options.Label(item)
     if type(item.label) == "function" then return Options.Text(item.label()) end
     return Options.Text(item.label)

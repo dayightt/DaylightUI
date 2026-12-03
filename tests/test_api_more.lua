@@ -164,3 +164,191 @@ T.test("api more: the window kit's pieces, each the same one Daylight UI uses", 
     T.eq(coins.Copper(), 12345, "a money box that reads back what it was set to")
     T.eq(#stub.errors, 0, table.concat(stub.errors, "\n"))
 end)
+
+-- 1.23: what a whole-UI plugin (a HUD suite restyling Daylight UI) needed from Override.
+
+T.test("api more: override a table of settings in one call, one redraw per module", function()
+    local DUI, API = load({ qol = true })
+    local mod = DUI:GetModule("QoL")
+    local told, batches = 0, 0
+    local was = mod.OnSettingChanged
+    mod.OnSettingChanged = function(...) told = told + 1 return was and was(...) end
+    local wasMany = mod.OnSettingsChanged
+    mod.OnSettingsChanged = function(m, paths) batches = batches + 1; if wasMany then return wasMany(m, paths) end end
+    local me = API.For("Hud")
+    local h = me.Override("QoL", { zoneTitle = false, afkScreen = false })
+    stub.RunTimers()
+    T.truthy(h)
+    T.eq(DUI:Get("QoL", "zoneTitle"), false)
+    T.eq(DUI:Get("QoL", "afkScreen"), false)
+    T.eq(batches, 1, "one redraw for both")
+    T.eq(told, 0)
+    API.Off(h)
+    stub.RunTimers()
+    T.eq(DUI:Get("QoL", "zoneTitle"), true, "both back")
+    T.eq(DUI:Get("QoL", "afkScreen"), true)
+    mod.OnSettingChanged, mod.OnSettingsChanged = was, wasMany
+end)
+
+T.test("api more: override a color, the player's color comes back whole", function()
+    local DUI, API = load({ nameplates = true })
+    local me = API.For("Hud")
+    local before = DUI:Get("Nameplates", "questColor")
+    local copy = { before[1], before[2], before[3] }
+    local h = me.Override("Nameplates", "questColor", { 1, 0.42, 0.74 })
+    T.truthy(h, "tables are taken")
+    T.near(DUI:Get("Nameplates", "questColor")[2], 0.42)
+    API.Off(h)
+    T.deq(DUI:Get("Nameplates", "questColor"), copy)
+end)
+
+T.test("api more: override before login waits for its module", function()
+    local DUI = stub.Load({ module = true, qol = true, login = false })
+    local me = DUI.API.For("Hud")
+    local h = me.Override("QoL", "zoneTitle", false)
+    T.truthy(h, "a handle at once")
+    stub.FireEvent("PLAYER_LOGIN")
+    stub.RunTimers()
+    T.eq(DUI:Get("QoL", "zoneTitle"), false, "set once QoL is up")
+    T.eq(DUI.APIReport.HeldBy("QoL", "zoneTitle"), "Hud")
+    DUI.API.Off(h)
+    T.eq(DUI:Get("QoL", "zoneTitle"), true)
+end)
+
+T.test("api more: an override left by a crash is put back at the next login", function()
+    local DUI, API = load({ qol = true })
+    API.For("Hud").Override("QoL", "zoneTitle", false)
+    T.eq(DUI:Get("QoL", "zoneTitle"), false)
+    -- The game crashes: no PLAYER_LOGOUT. The saved data goes into the next session as it is.
+    local saved = _G.DaylightUIDB
+    local DUI2 = stub.Load({ module = true, qol = true, login = false, before = function() _G.DaylightUIDB = saved end })
+    stub.FireEvent("PLAYER_LOGIN")
+    stub.RunTimers()
+    T.eq(DUI2:Get("QoL", "zoneTitle"), true, "the player's own value")
+    T.isnil(_G.DaylightUIDB.pluginHolds, "nothing left held")
+end)
+
+T.test("api more: an option row says which plugin holds its setting", function()
+    local DUI, API = load({ qol = true })
+    local page = { scope = "QoL" }
+    local item = { key = "zoneTitle", desc = "Shows the zone's name." }
+    T.eq(DUI.Options.Desc(page, item), "Shows the zone's name.")
+    local h = API.For("Hud").Override("QoL", "zoneTitle", false)
+    T.truthy(string.find(DUI.Options.Desc(page, item), "Hud sets this for now", 1, true))
+    API.Off(h)
+    T.eq(DUI.Options.Desc(page, item), "Shows the zone's name.")
+end)
+
+T.test("api more: a plugin standing in for the player frame keeps the game's hidden too", function()
+    -- Held before login, as a plugin does as it loads: Daylight UI's frame is
+    -- off from the start, and the game's would come back without the stand-in.
+    local DUI, UF = stub.Load({ module = true, login = false })
+    -- The pet frame turned off by a plain override: the game's comes back for it.
+    local plain = DUI.API.For("Plain").Override("UnitFrames", "pet.enabled", false)
+    local h = DUI.API.For("Hud").StandIn("player")
+    T.truthy(h)
+    stub.FireEvent("PLAYER_LOGIN")
+    stub.RunTimers()
+    T.eq(DUI:Get("UnitFrames", "player.enabled"), false, "Daylight UI's player frame is off")
+    T.eq(_G.PlayerFrame:GetParent(), UF.Blizzard.hiddenParent, "the game's stays parked")
+    T.truthy(_G.PetFrame:GetParent() ~= UF.Blizzard.hiddenParent, "a plain override lets the game's come back")
+    T.isnil(DUI.API.For("Other").StandIn("player"), "one plugin at a time")
+    T.isnil(DUI.API.For("Hud").StandIn("nope"))
+    DUI.API.Off(h)
+    T.eq(DUI:Get("UnitFrames", "player.enabled"), true, "given back")
+    DUI.API.Off(plain)
+end)
+
+T.test("api more: a plugin standing in for the campfire's count", function()
+    local DUI = load({ qol = true })
+    local h = DUI.API.For("Hud").StandIn("campfireCount")
+    T.truthy(h)
+    T.eq(DUI.APIReport.StoodIn("campfireCount"), true)
+    DUI.API.Off(h)
+    T.eq(DUI.APIReport.StoodIn("campfireCount"), false)
+end)
+
+T.test("api more: a plugin's own settings, read before login and saved after", function()
+    local DUI = stub.Load({ module = true, login = false, before = function()
+        _G.DaylightUIDB = nil
+    end })
+    local me = DUI.API.For("Hud")
+    DUI.RegisterPlugin("Hud", { needs = { 1, 23 } })
+    DUI:RegisterModule("HudLook", { plugin = "Hud", defaults = { font = "auto", size = { w = 2 } } })
+    T.eq(me.Get("HudLook", "font"), "auto", "before login: the default")
+    T.eq(me.Set("HudLook", "font", "game"), false, "nothing saves before login")
+    stub.FireEvent("PLAYER_LOGIN")
+    T.eq(me.Set("HudLook", "font", "game"), true)
+    T.eq(me.Get("HudLook", "font"), "game")
+    T.eq(me.Get("HudLook", "size").w, 2)
+    T.isnil(me.Get("UnitFrames", "player.enabled"), "not its module")
+    T.eq(me.Set("UnitFrames", "player.enabled", false), false)
+end)
+
+T.test("api more: a renamed plugin keeps the spots saved under its old name", function()
+    local DUI = stub.Load({ module = true, login = false })
+    DUI.DB.Positions()["plugin.Hairline.hud"] = { "CENTER", "UIParent", "CENTER", 10, -40 }
+    DUI.DB.Positions()["plugin.Hairline.cast"] = { "CENTER", "UIParent", "CENTER", 0, -90 }
+    DUI.DB.Positions()["plugin.Iko.cast"] = { "CENTER", "UIParent", "CENTER", 0, 5 }
+    DUI.RegisterPlugin("Iko", { needs = { 1, 23 }, formerly = "Hairline" })
+    stub.FireEvent("PLAYER_LOGIN")
+    local spots = DUI.DB.Positions()
+    T.eq(spots["plugin.Iko.hud"][5], -40, "carried over")
+    T.eq(spots["plugin.Iko.cast"][5], 5, "a spot under the new name stays")
+    T.truthy(spots["plugin.Hairline.hud"], "the old one stays too")
+end)
+
+T.test("api more: open the options at a page and a row; setup window events", function()
+    local DUI, API = load({ qol = true })
+    T.eq(API.OpenOptions("nope.nope"), false)
+    T.eq(API.OpenOptions(), true)
+    T.eq(API.IsOptionsShown(), true)
+    local page
+    for _, s in ipairs(DUI.Options.Sections()) do
+        if not page and s.pages[1] then page = s.pages[1].id end
+    end
+    T.eq(API.OpenOptions(page), true)
+    API.RefreshOptions()
+    DUI.InstallerUI.QuietHide() -- a new character's guide may be up already
+    local log = {}
+    API.On("SetupShown", function() log[#log + 1] = "shown" end, "Hud")
+    API.On("SetupClosed", function() log[#log + 1] = "closed" end, "Hud")
+    DUI.InstallerUI.Open({})
+    T.eq(API.IsSetupShown(), true)
+    DUI.InstallerUI.QuietHide()
+    T.deq(log, { "shown", "closed" })
+end)
+
+T.test("api more: bar animations on a plugin's own bar, and the client's font", function()
+    local DUI, API = load()
+    local bar = CreateFrame("StatusBar", nil, UIParent)
+    bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    local values, order = API.BarMotions()
+    T.truthy(values.flow and order[1] == "none")
+    T.eq(API.BarMotion(bar, "health", "flow", "player"), true)
+    T.eq(API.BarMotion(bar, "health", "nope"), false)
+    T.eq(API.BarMotion(bar, "mana", "flow"), false, "not a kind")
+    T.eq(API.BarMotion(bar, "health", "none"), true)
+    T.truthy(type(API.ClientFont()) == "string")
+end)
+
+T.test("api more: the new named frames", function()
+    local DUI, API = load({ qol = true })
+    T.eq(API.GetFrame("zonetitle"), _G.DaylightUIZoneTitle)
+    for _, n in ipairs({ "buffs", "debuffs", "zonetitle", "campfire", "chattabs" }) do
+        local listed = false
+        for _, x in ipairs(API.FRAME_NAMES) do if x == n then listed = true end end
+        T.truthy(listed, n)
+    end
+end)
+
+T.test("api more: a plugin switches this character to its pack's profile", function()
+    local DUI, API = load()
+    API.RegisterPack("HudPack", { label = "Hud UI", profiles = { { name = "Hud UI", data = {} } } })
+    local me = API.For("Hud")
+    local ok, why = me.UsePack("Nope")
+    T.eq(ok, false); T.truthy(why)
+    T.eq(me.UsePack("Hud UI"), true)
+    T.eq(DUI.DB.Pick(), "Hud UI", "picked for this character, after the reload")
+    T.truthy(DUI.DB.Root().profileData["Hud UI"], "made as a profile of its own")
+end)

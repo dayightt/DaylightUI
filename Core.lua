@@ -859,6 +859,9 @@ function DUI.EnableModule(mod)
     mod.db = DUI.DB.Module(mod.name, mod.defaults or {})
     mod.enabled = true
     if mod.options and DUI.Options then DUI.Options.RegisterModule(mod) end
+    -- Plugins' settings held for a while (DaylightUI.API's Override) that waited
+    -- for it go in before it builds anything.
+    if DUI.APIReport and DUI.APIReport.ModuleUp then DUI.SafeCall(DUI.APIReport.ModuleUp, mod.name) end
     if mod.OnEnable then moduleCall(mod, mod.OnEnable, mod, mod.db) end
 end
 
@@ -1079,6 +1082,8 @@ DUI.RegisterEvent("PLAYER_LOGIN", function()
     local missing = DUI.MissingParts(DUI, DUI.CORE_PARTS)
     if #missing > 0 then restartLine("DaylightUI", missing) end
     DUI.loggedIn = true
+    if DUI.APIReport and DUI.APIReport.ModuleUp then DUI.SafeCall(DUI.APIReport.ModuleUp, "general") end
+    if DUI.Plugins then DUI.SafeCall(DUI.Plugins.MoveFormerSpots) end
     -- Each separately, so one failing can't keep the rest from starting.
     for _, mod in DUI.Modules() do DUI.SafeCall(DUI.EnableModule, mod) end
     DUI.Fire("Login")

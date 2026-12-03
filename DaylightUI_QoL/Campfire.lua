@@ -429,6 +429,9 @@ local function stepTimer(dt, fade, moving)
     elseif timerA > goal then
         timerA = math.max(goal, timerA - dt / Motion.NORMAL)
     end
+    -- A plugin counting the minute its own way (DaylightUI.API's StandIn).
+    local R = DUI.APIReport
+    if R and R.StoodIn and R.StoodIn("campfireCount") then fade = 0 end
     f.count:SetAlpha(timerA * fade)
 end
 
@@ -540,8 +543,27 @@ end
 
 -- What sitting fades: the bars and unit frames, or every Daylight UI area.
 function Campfire.Hushes()
-    if not on("campfireAll") then return Campfire.HUSH end
-    return on("campfireChat") and Campfire.HUSH_ALL_FLOAT or Campfire.HUSH_ALL
+    local base = Campfire.HUSH
+    if on("campfireAll") then base = on("campfireChat") and Campfire.HUSH_ALL_FLOAT or Campfire.HUSH_ALL end
+    -- Plugins whose own areas asked to go with the fire (DaylightUI.API's HushWithCampfire).
+    local R = DUI.APIReport
+    local extra = R and R.CampfireHushes and R.CampfireHushes()
+    if type(extra) ~= "table" or #extra == 0 then return base end
+    local t = {}
+    for _, p in ipairs(base) do t[#t + 1] = p end
+    for _, p in ipairs(extra) do t[#t + 1] = p end
+    return t
+end
+
+-- A plugin joined or left the fire's hush while you sit: the hush follows.
+function Campfire.Rehush()
+    if Campfire.state == "sitting" then DUI.Fade.Hush("campfire", Campfire.Hushes()) end
+end
+
+-- Seconds left of the minute by the fire, or nil while there's none running.
+function Campfire.TimeLeft()
+    if Campfire.state ~= "sitting" or not minuteEnd then return nil end
+    return math.max(0, minuteEnd - GetTime())
 end
 
 local function showFrame()
@@ -589,6 +611,11 @@ local function sitDown(isPreview)
     DUI.Fade.Hush("campfire", Campfire.Hushes())
     -- The chat module floats while this says so (Chat.FloatWanted).
     if on("campfireChat") then DUI.Fire("Campfire", true) end
+    -- For plugins (DaylightUI.API): once per sitting, the preview too.
+    if not Campfire.told then
+        Campfire.told = true
+        DUI.Fire("CampfireShown", preview)
+    end
     if not crackle then crackle = DUI.Sound.Loop("campfire", Campfire.CRACKLE) end
 end
 
@@ -632,6 +659,10 @@ end
 function Campfire.Return(snap)
     DUI.Fade.Unhush("campfire", snap)
     DUI.Fire("Campfire", false, snap)
+    if Campfire.told then
+        Campfire.told = nil
+        DUI.Fire("CampfireHidden", snap == true)
+    end
 end
 
 -- Back to play: the bars come back, the glow fades (snap: all at once).

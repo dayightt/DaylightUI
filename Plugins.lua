@@ -32,7 +32,7 @@ local L = DUI.L
 local Plugins = {}
 DUI.Plugins = Plugins
 
-DUI.API = { major = 1, minor = 22 }
+DUI.API = { major = 1, minor = 23 }
 
 Plugins.ORDER = 2000 -- plugin sections go after all built-in ones (News is 1000), under their heading
 Plugins.list, Plugins.order = {}, {}
@@ -128,6 +128,9 @@ function Plugins.Register(name, spec, extra)
         website = str(spec.website) or meta(addon, "X-Website"),
         desc = str(spec.desc) or meta(addon, "Notes"),
         needs = Plugins.ParseNeeds(spec.needs),
+        -- 1.23: the names it went by before, so the spots saved under them carry over.
+        formerly = type(spec.formerly) == "string" and { spec.formerly }
+            or type(spec.formerly) == "table" and spec.formerly or nil,
         section = "plugin:" .. name,
         modules = {},
     }
@@ -145,8 +148,37 @@ function Plugins.Register(name, spec, extra)
     end
     Plugins.list[name] = p
     Plugins.order[#Plugins.order + 1] = name
+    if DUI.loggedIn then Plugins.MoveFormerSpots(p) end
     DUI.Fire("PluginsChanged", name)
     return p
+end
+
+-- A renamed plugin (formerly = its old name or names): every mover spot saved
+-- under an old name ("plugin.<old>.<key>") is copied to the new name, once,
+-- where the new name has none yet. The old ones stay, so going back to an
+-- older version of the plugin still finds them. Runs at login before any
+-- module starts, and for a plugin registering later as it registers.
+function Plugins.MoveFormerSpots(only)
+    local spots = DUI.DB.Positions()
+    if type(spots) ~= "table" then return end
+    for _, p in ipairs(only and { only } or Plugins.All()) do
+        for _, old in ipairs(p.formerly or {}) do
+            if type(old) == "string" and old ~= p.name then
+                local from = "plugin." .. old .. "."
+                local moved = {}
+                for k, v in pairs(spots) do
+                    if type(k) == "string" and string.sub(k, 1, #from) == from then
+                        local key = "plugin." .. p.name .. "." .. string.sub(k, #from + 1)
+                        if spots[key] == nil then moved[key] = v end
+                    end
+                end
+                for k, v in pairs(moved) do
+                    spots[k] = type(v) == "table" and { unpack(v) } or v
+                    if type(v) == "table" then for f, x in pairs(v) do spots[k][f] = x end end
+                end
+            end
+        end
+    end
 end
 DUI.RegisterPlugin = Plugins.Register
 

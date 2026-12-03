@@ -58,6 +58,7 @@ local main = { buttons = {}, picked = 1, scroll = 0, scrollKey = "chatTabScroll"
 local side = { buttons = {}, scroll = 0, scrollKey = "chatSideTabScroll" }
 local panes = { main, side }
 Box.main, Box.side = main, side
+local tabsHidden = false -- a plugin draws its own tabs (Box.HideTabs)
 local foot -- footer where you type (main panel)
 local log = {}         -- every line kept, oldest first: { text, r, g, b, kind }
 local labels = {} -- the box's tabs, for Feel's pulse (tab -> tab)
@@ -631,6 +632,7 @@ local function dot(b, on)
     end
     if on and M.On() then M.Pop(b.dot) end
     if relay then Box.LayoutTabs(b.pane) end
+    DUI.Fire("ChatTabsChanged")
 end
 
 function Box.Alert(b, on)
@@ -848,6 +850,7 @@ function Box.Pick(i, animate)
     end
     Box.Reveal(i)
     Box.SyncCombat()
+    DUI.Fire("ChatTabsChanged")
     local frame = P.frame
     if not frame then return end
     local tab = tabs[i]
@@ -1111,9 +1114,21 @@ local function layoutTabs(P)
 end
 
 function Box.LayoutTabs(P)
-    if P then layoutTabs(P) return end
-    for _, each in ipairs(panes) do layoutTabs(each) end
+    if P then layoutTabs(P) else for _, each in ipairs(panes) do layoutTabs(each) end end
+    DUI.Fire("ChatTabsChanged")
 end
+
+-- A plugin draws the tabs its own way (DaylightUI.API's HideChatTabs): the
+-- tabs leave the row, the strip keeps its room for the plugin's to sit in,
+-- and the header icons stay. The chat itself keeps working underneath.
+function Box.HideTabs(on)
+    tabsHidden = on == true
+    for _, P in ipairs(panes) do
+        if P.rail then P.rail:SetShown(not tabsHidden) end
+        if P.strip then P.strip:EnableMouse(not tabsHidden) end
+    end
+end
+function Box.TabsHidden() return tabsHidden end
 
 -- ---------------------------------------------------------------------
 -- The message list
@@ -1262,6 +1277,7 @@ local function buildPane(P, holder, panel, name)
     P.row:SetFrameStrata("LOW")
     Box.BuildActions(P)
     buildStrip(P)
+    if tabsHidden then Box.HideTabs(true) end
 end
 
 local function build(holder)

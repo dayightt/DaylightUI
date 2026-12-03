@@ -765,6 +765,35 @@ function Fade.AllFloat()
     return any
 end
 
+-- Every area that has a fade setting, in order (DaylightUI.API's FadeAreas).
+function Fade.Areas()
+    local out = {}
+    for _, key in ipairs(order) do
+        local e = entries[key]
+        if e and type(e.path) == "string" then
+            out[#out + 1] = { key = key, scope = e.scope, path = e.path, float = e.float ~= false }
+        end
+    end
+    return out
+end
+
+-- One fade choice for every area at once, the player's own pick from a
+-- plugin's page (DaylightUI.API's SetFadeAll). Float skips the areas that
+-- can't. False for a field that isn't one of these.
+Fade.SET_ALL = { mode = "string", alpha = "number", mouseover = "boolean", target = "boolean", delay = "number" }
+function Fade.SetAll(field, value)
+    if Fade.SET_ALL[field] == nil or type(value) ~= Fade.SET_ALL[field] then return false end
+    DUI.Batch(function()
+        for _, a in ipairs(Fade.Areas()) do
+            local path = a.path .. "." .. field
+            if not (field == "mode" and value == "float" and not a.float) and DUI:Get(a.scope, path) ~= nil then
+                DUI:Set(a.scope, path, value)
+            end
+        end
+    end)
+    return true
+end
+
 local function defaultMode(e)
     local defaults
     if e.scope == "general" then defaults = DUI.DB.GENERAL_DEFAULTS

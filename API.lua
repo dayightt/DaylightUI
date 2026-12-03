@@ -47,7 +47,9 @@ DUI.APIReport = Report
 local FRAME_EVENTS = { FrameMade = true, FrameUnitChanged = true, FrameRemoved = true, FrameStyled = true }
 local PASSED_ON = { "StyleChanged", "SettingChanged", "TestModeChanged", "UnlockChanged", "Login",
     -- 1.7
-    "AfkScreenShown", "AfkScreenHidden" }
+    "AfkScreenShown", "AfkScreenHidden",
+    -- 1.23
+    "ChatTabsChanged", "CampfireShown", "CampfireHidden", "SetupShown", "SetupClosed" }
 local passedOn = {}
 for _, name in ipairs(PASSED_ON) do passedOn[name] = true end
 -- The only events Daylight UI's windows may send (Report.Event).
@@ -147,6 +149,10 @@ function API.Off(handle)
     if type(handle) == "table" and handle.chatFormatter == true then return Report.DropFormatter(handle) end
     if type(handle) == "table" and handle.shopFilter == true then
         if Report.DropShopFilter then Report.DropShopFilter(handle) end
+        return
+    end
+    if type(handle) == "table" and handle.standIn == true then
+        if Report.DropStandIn then Report.DropStandIn(handle) end
         return
     end
     if type(handle) == "table" and handle.override == true then
@@ -939,15 +945,59 @@ local NAMED = {
     procs = "DaylightUIProcs",
     -- 1.17: the missing-buffs row.
     reminders = "DaylightUIBuffRemindersHolder",
+    -- 1.23: the buff and debuff rows (their holders, what their movers place),
+    -- the zone title and the campfire's glow.
+    buffs = "DaylightUIBuffsHolder", debuffs = "DaylightUIDebuffsHolder",
+    zonetitle = "DaylightUIZoneTitle", campfire = "DaylightUICampfire",
 }
+-- 1.23: frames with no global name, found through their module.
+local FOUND = {}
 API.FRAME_NAMES = {}
 for k in pairs(NAMED) do API.FRAME_NAMES[#API.FRAME_NAMES + 1] = k end
 table.sort(API.FRAME_NAMES)
 function API.GetFrame(name)
     local g = type(name) == "string" and NAMED[name]
     local f = g and _G[g]
+    if not g and type(name) == "string" and FOUND[name] then f = FOUND[name]() end
     if type(f) == "table" and type(f.GetObjectType) == "function" then return f end
     return nil
+end
+
+-- Chat tabs (1.23): read, pick and hide Daylight UI's chat box tabs, for a
+-- plugin that draws its own way to get around the chat.
+local function chatBox()
+    local mod = DUI:GetModule("Chat")
+    local B = mod and mod.enabled and type(mod.ns) == "table" and mod.ns.Box
+    if type(B) == "table" and B.On and B.On() then return B end
+end
+-- The strip the tabs sit in, along the top of the chat (it keeps its room
+-- while HideChatTabs holds the tabs away).
+FOUND.chattabs = function()
+    local B = chatBox()
+    return B and B.main and B.main.strip
+end
+API.FRAME_NAMES[#API.FRAME_NAMES + 1] = "chattabs"
+table.sort(API.FRAME_NAMES)
+
+-- Every tab in order: { index, name, unread, picked, side, combat }. Empty
+-- with the chat off or in its Classic look.
+function API.ChatTabs()
+    local B, out = chatBox(), {}
+    if not B then return out end
+    for i, tab in ipairs(B.Tabs()) do
+        local b = B.PaneOf(tab).buttons[i]
+        out[#out + 1] = { index = i, name = tab.name or "", unread = b and b.unread or 0,
+            picked = b ~= nil and b.picked == true, side = tab.side == true, combat = tab.combat == true }
+    end
+    return out
+end
+
+-- Opens a tab, as a click on it does. False with the chat off or no such tab.
+function API.SelectChatTab(index)
+    local B = chatBox()
+    if not (B and type(index) == "number" and B.Tabs()[index]) then return false end
+    DUI.SafeCall(B.Pick, index, true)
+    return true
 end
 
 -- The frame placed under a mover key (1.7): "unitframes.player",
@@ -2326,56 +2376,375 @@ end
 -- mode hiding the fishing water while it runs. Never saved: the player's own
 -- value is back on API.Off(handle), at logout, and the moment the player
 -- changes that setting themself (they win).
-local overrides = {}       -- array of { scope, path, value, was, owner }
+-- 1.23: a table of settings in one call (one redraw per module), tables such
+-- as colors, and a module that isn't up yet (before login) gets them once it
+-- is. Each value the player had is also written to the saved root's
+-- pluginHolds while it's held, so a crash (no logout) can't leave the
+-- plugin's value in their profile: the next login puts theirs back first.
+local overrides = {}       -- applied: { scope, path, value, was, owner }
+local queued = {}          -- waiting for their module: { scope, path, value, owner }
 local overriding = false
 local function overrideKey(o) return o.scope .. "\1" .. o.path end
+local function copyValue(v)
+    if type(v) ~= "table" then return v end
+    local t = {}
+    for k, x in pairs(v) do t[k] = copyValue(x) end
+    return t
+end
+local function holds()
+    local root = DUI.DB.Root()
+    if type(root.pluginHolds) ~= "table" then root.pluginHolds = {} end
+    local name = DUI.DB.ActiveName() or "?"
+    local mine = root.pluginHolds[name]
+    if type(mine) ~= "table" then mine = {}; root.pluginHolds[name] = mine end
+    return mine
+end
+local function forgetHold(o)
+    local root = DUI.DB.Root()
+    local mine = type(root.pluginHolds) == "table" and root.pluginHolds[DUI.DB.ActiveName() or "?"]
+    if type(mine) ~= "table" then return end
+    mine[overrideKey(o)] = nil
+    if next(mine) == nil then root.pluginHolds[DUI.DB.ActiveName() or "?"] = nil end
+    if next(root.pluginHolds) == nil then root.pluginHolds = nil end
+end
 local function putBack(o)
     overriding = true
-    DUI.SafeCall(DUI.Set, DUI, o.scope, o.path, o.was)
+    DUI.SafeCall(DUI.Set, DUI, o.scope, o.path, copyValue(o.was))
     overriding = false
+    forgetHold(o)
 end
-function View.Override(v, scope, path, value)
-    if not (str(scope) and str(path)) or not DUI:GetModule(scope) and scope ~= "general" then return nil end
-    local o = { scope = scope, path = path, value = value, owner = v.name, override = true }
-    -- Two plugins on one setting: the first keeps it.
-    for _, x in ipairs(overrides) do
-        if overrideKey(x) == overrideKey(o) then
-            chat(L["%s and %s both want to change %s; %s keeps it."], x.owner, v.name, path, x.owner)
-            return nil
-        end
-    end
-    o.was = DUI:Get(scope, path)
-    if type(o.was) == "table" then return nil end     -- only plain values
+local function isUp(scope)
+    if not DUI.loggedIn then return false end
+    if scope == "general" then return true end
+    local mod = DUI:GetModule(scope)
+    return mod ~= nil and mod.enabled == true
+end
+-- quiet: the module is starting and hasn't drawn anything yet, so the value
+-- goes straight into its settings and it is built with it from the start.
+local function rawSet(scope, path, value)
+    local t = scope == "general" and DUI.DB.General() or DUI:GetModule(scope).db
+    DUI.DB.SetPath(t, path, value)
+end
+local function apply(o, quiet)
+    o.was = copyValue(DUI:Get(o.scope, o.path))
+    holds()[overrideKey(o)] = { scope = o.scope, path = o.path, was = copyValue(o.was) }
     overrides[#overrides + 1] = o
     overriding = true
-    local ok = DUI.SafeCallAs(v.name, DUI.Set, DUI, scope, path, value)
+    local ok
+    if quiet then
+        ok = DUI.SafeCallAs(o.owner, rawSet, o.scope, o.path, copyValue(o.value))
+    else
+        ok = DUI.SafeCallAs(o.owner, DUI.Set, DUI, o.scope, o.path, copyValue(o.value))
+    end
     overriding = false
     if not ok then
         table.remove(overrides)
+        forgetHold(o)
+    end
+    return ok
+end
+local function heldBy(scope, path)
+    local key = scope .. "\1" .. path
+    for _, x in ipairs(overrides) do if overrideKey(x) == key then return x end end
+    for _, x in ipairs(queued) do if overrideKey(x) == key then return x end end
+end
+local function overrideOne(v, scope, path, value)
+    if not str(path) then return nil end
+    local o = { scope = scope, path = path, value = copyValue(value), owner = v.name, override = true }
+    -- Two plugins on one setting: the first keeps it.
+    local x = heldBy(scope, path)
+    if x then
+        if x.owner ~= v.name then chat(L["%s and %s both want to change %s; %s keeps it."], x.owner, v.name, path, x.owner) end
         return nil
     end
+    if not isUp(scope) then
+        queued[#queued + 1] = o
+        return o
+    end
+    if not apply(o) then return nil end
     return o
 end
-local function dropOverride(o, restore)
+function View.Override(v, scope, path, value)
+    if not str(scope) or not DUI:GetModule(scope) and scope ~= "general" then return nil end
+    if type(path) ~= "table" then return overrideOne(v, scope, path, value) end
+    -- Many at once: one handle, and the module redraws once for all of them.
+    local handle = { override = true, parts = {}, owner = v.name }
+    local keys = {}
+    for k in pairs(path) do if str(k) then keys[#keys + 1] = k end end
+    table.sort(keys)
+    DUI.Batch(function()
+        for _, k in ipairs(keys) do
+            local o = overrideOne(v, scope, k, path[k])
+            if o then handle.parts[#handle.parts + 1] = o end
+        end
+    end)
+    if #handle.parts == 0 then return nil end
+    return handle
+end
+local function dropOne(o, restore)
+    for i, x in ipairs(queued) do
+        if x == o then table.remove(queued, i) return end
+    end
     for i, x in ipairs(overrides) do
         if x == o then
             table.remove(overrides, i)
-            if restore then putBack(o) end
+            if restore then putBack(o) else forgetHold(o) end
             return
         end
     end
 end
+local function dropOverride(o, restore)
+    if o.parts then
+        DUI.Batch(function() for _, p in ipairs(o.parts) do dropOne(p, restore) end end)
+        return
+    end
+    dropOne(o, restore)
+end
 Report.DropOverride = dropOverride
+-- The plugin holding one setting now, by its name (the options rows say so).
+function Report.HeldBy(scope, path)
+    if not (str(scope) and str(path)) then return nil end
+    for _, x in ipairs(overrides) do
+        if x.scope == scope and x.path == path then
+            local p = DUI.Plugins and DUI.Plugins.list[x.owner]
+            return p and p.title or x.owner
+        end
+    end
+end
+-- A module is coming up (Core's EnableModule, before its OnEnable; "general"
+-- at login, before any module): first what a crash left held put back, then
+-- what waited for it, both straight into its settings so it's built with them.
+function Report.ModuleUp(scope)
+    local root = DUI.DB.Root()
+    local mine = type(root.pluginHolds) == "table" and root.pluginHolds[DUI.DB.ActiveName() or "?"]
+    if type(mine) == "table" then
+        overriding = true
+        for key, h in pairs(mine) do
+            if type(h) == "table" and h.scope == scope and str(h.path) then
+                DUI.SafeCall(rawSet, scope, h.path, copyValue(h.was))
+                mine[key] = nil
+            end
+        end
+        overriding = false
+        forgetHold({ scope = "", path = "" })
+    end
+    local due = {}
+    for i = #queued, 1, -1 do
+        if queued[i].scope == scope then table.insert(due, 1, table.remove(queued, i)) end
+    end
+    for _, o in ipairs(due) do apply(o, true) end
+end
 DUI.On("SettingChanged", function(scope, path)
     if overriding then return end
     for i = #overrides, 1, -1 do
         local o = overrides[i]
-        if o.scope == scope and o.path == path then table.remove(overrides, i) end
+        if o.scope == scope and o.path == path then
+            table.remove(overrides, i)
+            forgetHold(o)
+        end
     end
 end)
 DUI.RegisterEvent("PLAYER_LOGOUT", function()
     for i = #overrides, 1, -1 do putBack(overrides[i]) end
 end)
+
+-- A plugin drawing a piece of Daylight UI its own way (1.23): Daylight UI's
+-- piece steps aside, and the game's own (which comes back whenever Daylight
+-- UI's is off) stays hidden too. The unit frame keys turn that frame off
+-- for as long as it's held, like Override; "campfireCount" is the number
+-- over the campfire. API.Off(handle) gives it back.
+local STAND_INS = { player = true, target = true, targettarget = true, pet = true, focus = true,
+    focustarget = true, party = true, playerCastbar = true, swing = true, campfireCount = true }
+local standIns = {} -- what -> handle
+function Report.StoodIn(what) return standIns[what] ~= nil end
+function View.StandIn(v, what)
+    if not STAND_INS[what] then return nil end
+    local x = standIns[what]
+    if x then
+        if x.owner ~= v.name then chat(L["%s and %s both want to change %s; %s keeps it."], x.owner, v.name, what, x.owner) end
+        return nil
+    end
+    local h = { standIn = true, what = what, owner = v.name }
+    standIns[what] = h
+    if what ~= "campfireCount" then h.held = View.Override(v, "UnitFrames", what .. ".enabled", false) end
+    return h
+end
+function Report.DropStandIn(h)
+    if standIns[h.what] ~= h then return end
+    standIns[h.what] = nil
+    if h.held then dropOverride(h.held, true) end
+end
+
+-- The campfire (1.23). Events CampfireShown (isPreview) and CampfireHidden
+-- (snap) come from the scene itself; this says where it stands.
+local function campfire()
+    local mod = DUI:GetModule("QoL")
+    local C = mod and mod.enabled and type(mod.ns) == "table" and mod.ns.Campfire
+    return type(C) == "table" and C or nil
+end
+-- { state = "idle" | "sitting" | "resting", timeLeft = seconds of the minute or nil }.
+function API.Campfire()
+    local C = campfire()
+    if not C then return { state = "idle" } end
+    return { state = C.state or "idle", timeLeft = C.TimeLeft and C.TimeLeft() or nil }
+end
+-- A plugin's fade areas (its RegisterFade keys) go with the fire, as the
+-- action bars and unit frames do. Off unless the plugin asks.
+local campfireHush = {} -- plugin name -> its prefix
+function Report.CampfireHushes()
+    local out = {}
+    for _, p in pairs(campfireHush) do out[#out + 1] = p end
+    table.sort(out)
+    return out
+end
+function View.HushWithCampfire(v, on)
+    campfireHush[v.name] = on ~= false and ("plugin." .. v.name .. ".") or nil
+    local C = campfire()
+    if C and C.Rehush then DUI.SafeCall(C.Rehush) end
+    return true
+end
+
+-- Every fading area (Daylight UI's and plugins'), in order: { key, scope,
+-- path, float }. Read one's choices with API.GetSetting(scope, path .. ".mode").
+function API.FadeAreas()
+    return DUI.Fade and DUI.Fade.Areas and DUI.Fade.Areas() or {}
+end
+-- One fade choice for every area at once, saved as the player's own pick:
+-- only for a control the player uses on a plugin's page. field = "mode",
+-- "alpha", "mouseover", "target" or "delay".
+function API.SetFadeAll(field, value)
+    local F = DUI.Fade
+    if not (F and F.SetAll) then return false end
+    if field == "mode" then
+        local known = false
+        for _, m in ipairs(F.MODE_ORDER) do if m == value then known = true end end
+        if not known then return false end
+    end
+    return F.SetAll(field, value)
+end
+
+-- A plugin's own settings (1.23), in its own modules (RegisterModule with
+-- plugin = its name). Get also works before login, while the plugin's files
+-- load, reading what's saved (or the default once the module is registered).
+local function ownModule(v, module)
+    if not str(module) then return nil, false end
+    local mod = DUI:GetModule(module)
+    if mod and mod.plugin ~= v.name then return nil, false end
+    return mod, true
+end
+function View.Get(v, module, path)
+    local mod, mine = ownModule(v, module)
+    if not (mine and str(path)) then return nil end
+    if mod and mod.enabled then return DUI:Get(module, path) end
+    local mods = DUI.DB.Active().modules
+    local t = type(mods) == "table" and mods[module]
+    local val = type(t) == "table" and DUI.DB.GetPath(t, path) or nil
+    if val ~= nil then return copyValue(val) end
+    if mod and type(mod.defaults) == "table" then return copyValue(DUI.DB.GetPath(mod.defaults, path)) end
+    return nil
+end
+-- Saves one of the plugin's own settings, as its options page would: its
+-- module hears it. False before login or for another addon's module.
+function View.Set(v, module, path, value)
+    local mod, mine = ownModule(v, module)
+    if not (mine and mod and mod.enabled and str(path)) then return false end
+    return DUI:Set(module, path, value) == true
+end
+
+-- The options window (1.23): opened at a page (an id: "<Module>.<id>", a
+-- Daylight UI page, or "plugin:<name>" for the plugin's whole section),
+-- scrolled to a setting's row and flashing it. Nothing: just opens it.
+function API.OpenOptions(where, setting)
+    local P, O = DUI.OptionsPanel, DUI.Options
+    if not (P and O) then return false end
+    if where ~= nil and not str(where) then return false end
+    if where and string.sub(where, 1, 7) == "plugin:" then
+        local p = DUI.Plugins.list[string.sub(where, 8)]
+        local first = p and DUI.Plugins.FirstPage(p)
+        if not first then return false end
+        where = first
+    end
+    if where and not O.GetPage(where) then return false end
+    DUI.SafeCall(P.Show, where)
+    if where and str(setting) then DUI.SafeCall(P.JumpTo, { setting }) end
+    return true
+end
+-- Redraws the open page, after a plugin changed what its rows show.
+function API.RefreshOptions()
+    local P = DUI.OptionsPanel
+    if P and P.IsShown() then DUI.SafeCall(P.Refresh) end
+end
+function API.IsOptionsShown()
+    local P = DUI.OptionsPanel
+    return P ~= nil and P.IsShown() == true
+end
+
+-- The setup guide's window is up (Daylight UI's guide or a plugin's).
+-- Events SetupShown and SetupClosed.
+function API.IsSetupShown()
+    local U = DUI.InstallerUI
+    return U ~= nil and U.IsShown() == true
+end
+
+-- Profile packs (1.23 makes them part of the API): DaylightUI.RegisterPack
+-- as API.RegisterPack. me.UsePack(name) switches this character to one of a
+-- pack's profiles, creating it the first time; the player's own profiles stay.
+-- It takes a reload, which Daylight UI asks for. Returns true, or false and why.
+function API.RegisterPack(id, spec) return DUI.RegisterPack(id, spec) end
+function View.UsePack(v, name)
+    local P = DUI.Profiles
+    if not (P and str(name) and P.PackOf(name)) then return false, L["there's no such profile in a pack"] end
+    local got, why
+    local ok = DUI.SafeCallAs(v.name, function() got, why = P.AddPreset(name) end)
+    if not ok then return false end
+    if not got then return false, why end
+    return DUI.SafeCallAs(v.name, P.Choose, P.CurrentSlot(), got) == true
+end
+
+-- Daylight UI's bar animations (Flow, Tide, Comet...) on a plugin's own
+-- StatusBar (1.23). kind = "health", "power", "cast" or "swing"; style = one
+-- of API.BarMotions()'s keys or "none"; unit = the unit it shows (Tide reacts
+-- to its hits and heals). Call again to change it; "none" stops it.
+function API.BarMotions()
+    local B = DUI.BarFx
+    if not B then return {}, {} end
+    return B.Choices(false)
+end
+local MOTION_KINDS = { health = true, power = true, cast = true, swing = true }
+function API.BarMotion(bar, kind, style, unit)
+    local B = DUI.BarFx
+    if not (B and type(bar) == "table" and bar.GetStatusBarTexture and MOTION_KINDS[kind] and str(style)) then return false end
+    if style ~= "none" and not B.STYLES[style] then return false end
+    if isOurs and isOurs(bar) then return false end
+    local cfg = { style = style }
+    DUI.SafeCall(B.Track, bar, kind, nil, str(unit), nil, function(key) return cfg[key] end)
+    return true
+end
+
+-- The client's own font (the one that writes every language, Korean,
+-- Chinese and Russian included), for text a plugin's own font can't show.
+function API.ClientFont()
+    local G = DUI.GameFonts
+    return G and G.ClientFont and G.ClientFont() or STANDARD_TEXT_FONT
+end
+
+-- The chat box's tabs out of the row while a plugin draws its own (1.23).
+-- One plugin at a time; the tabs come back when it says false or logs out.
+local chatTabsBy
+function View.HideChatTabs(v, on)
+    on = on ~= false
+    if on and chatTabsBy and chatTabsBy ~= v.name then
+        chat(L["%s and %s both want to change %s; %s keeps it."], chatTabsBy, v.name, "chat tabs", chatTabsBy)
+        return false
+    end
+    if not on and chatTabsBy ~= v.name then return false end
+    chatTabsBy = on and v.name or nil
+    local mod = DUI:GetModule("Chat")
+    local B = mod and type(mod.ns) == "table" and mod.ns.Box
+    if type(B) ~= "table" or not B.HideTabs then return false end
+    DUI.SafeCallAs(v.name, B.HideTabs, on)
+    return true
+end
 
 function View.RegisterTestPart(v, key, label, available)
     if not str(key) then return end

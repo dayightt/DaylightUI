@@ -3804,6 +3804,8 @@ if DUI.APIReport then
             healthText = p.percent, power = pw, powerFill = pw and pw:GetStatusBarTexture(),
             powerBack = pw and Style.BarBack(pw), name = p.name, guild = p.sub, level = p.level,
             dragon = p.dragon, marker = p.marker, cast = p.cast,
+            -- 1.23: the quest mark ("!" or the objective's icon frame, its .icon) and its count.
+            quest = p.quest, questArt = p.questArt, questCount = p.questCount,
         }
     end)
     DUI.APIReport.Repainter("nameplate", function(p)

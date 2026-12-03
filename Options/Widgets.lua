@@ -4618,7 +4618,7 @@ function W.CompactRow(parent, page, item, width, opts)
     row.label:SetText(Options.Label(item))
     row.label:SetWordWrap(false)
     -- The builders hook these onto their parts.
-    function row.Enter() W.Tooltip(row, Options.Label(item), Options.Text(item.desc)) end
+    function row.Enter() W.Tooltip(row, Options.Label(item), Options.Desc(page, item)) end
     function row.Leave() if not row:IsMouseOver() then W.HideTooltip() end end
     row:SetScript("OnEnter", row.Enter)
     row:SetScript("OnLeave", row.Leave)
@@ -4729,7 +4729,7 @@ function W.Row(card, page, group, item)
     function row.Enter()
         if item.type == "text" or item.type == "custom" then return end
         row.hl:Show()
-        W.Tooltip(row, Options.Label(item), Options.Text(item.desc))
+        W.Tooltip(row, Options.Label(item), Options.Desc(page, item))
     end
     function row.Leave()
         if row.padOn or row:IsMouseOver() then return end

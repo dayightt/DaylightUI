@@ -60,7 +60,7 @@ print(API.major, API.minor)   -- 1, 22
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -456,7 +456,7 @@ chat. When you stop, the piece passes to the next plugin that asked for it, or b
 | `"platecast"` (1.4) | the same as `"castbar"` | each cast or channel, an interrupt, a setting | the same as `"castbar"` |
 | `"meterrow"` (1.6) | `bar`, `fill`, `back`, `name`, `amount`, `rank`, `icon` | someone else in the row, a class or mode change, a setting | a `API.MeterRows` entry |
 | `"actionbutton"` (1.5) | `icon`, `border`, `band` (tables of textures), `hotkey`, `count`, `macro` (the macro's name), `cooldown`, `highlight`, `pushed`, `checked`, `flash` | a new action in the slot, a change in how it reads (usable, short of power, out of range, a real cooldown starting or ending, a proc, hover or press lighting the border), a setting; never on a cooldown tick | `API.ButtonInfo`'s table (below) |
-| `"nameplate"` (1.4) | `health`, `healthFill`, `healthBack`, `healthText`, `power`, `powerFill`, `powerBack`, `name`, `guild` (the guild or title line), `level`, `dragon` (the elite mark), `marker` (the raid marker), `cast` (its cast bar's frame) | a new unit, a recolor (reaction, threat, tapped, a boss or rare color), the level, guild line or power type, a setting; never on each health tick | the unit |
+| `"nameplate"` (1.4) | `health`, `healthFill`, `healthBack`, `healthText`, `power`, `powerFill`, `powerBack`, `name`, `guild` (the guild or title line), `level`, `dragon` (the elite mark), `marker` (the raid marker), `cast` (its cast bar's frame); 1.23: `quest` (the quest mark's text), `questArt` (its objective icon's frame, the texture is `.icon`), `questCount` (the 4/10 beside it) | a new unit, a recolor (reaction, threat, tapped, a boss or rare color), the level, guild line or power type, a setting; never on each health tick | the unit |
 | `"unit"`, `"party"`, `"raid"`, `"partypet"` | `health`, `healthFill`, `healthBack`, `power`, `powerFill`, `powerBack`, `name`, `level`, `texts` (a list), `portrait`, `classIcon`, `ring` (the portrait's ring), `dragon` (an elite's dragon around it), `model` (the 3D portrait), `crest` (the elite badge on frames with no portrait), `badges` (the status icons by name: `leader`, `rest`, `pvp`, `level`...), `border`, `band` (lists of textures); 1.8: `style` (the frame style it wears: `"daylight"`, `"ribbon"` or a plugin's `"MyPlugin:key"`), `row` (the name row above the bar, in a style with one), `line` (the power line under it) | a new unit, a recolor (class, reaction, dead, offline), a layout or setting; never on each health tick | the unit |
 | `"questrow"` | `title`, `objectives` (a list), `bar`, `icon` | each layout of the tracker | `{ questID }` |
 | `"bagslot"` | `icon`, `count`, `border` (a list of textures) | each fill of the slot | `{ bag, slot, itemID, link, quality, count }` |
@@ -1421,7 +1421,7 @@ with the error said once. Call `AddGlowStyle` again with the same key to change 
 
 | Call | What it does |
 |---|---|
-| `API.GetFrame(name)` | Daylight UI's big frames by a fixed name, to dock to or stay clear of: `"infopanel"`, `"minimap"`, `"meter"`, `"threat"`, `"databar"`, `"chat"`, `"questtracker"`, `"bags"`, `"bank"`, `"afk"`, `"npc"`, since 1.13 `"rolls"` (the loot roll cards' holder), since 1.16 `"procs"` (the area round the character the proc flares hang in), and since 1.17 `"reminders"` (the missing-buffs row) (`API.FRAME_NAMES`). `nil` while that part is off or not made yet. |
+| `API.GetFrame(name)` | Daylight UI's big frames by a fixed name, to dock to or stay clear of: `"infopanel"`, `"minimap"`, `"meter"`, `"threat"`, `"databar"`, `"chat"`, `"questtracker"`, `"bags"`, `"bank"`, `"afk"`, `"npc"`, since 1.13 `"rolls"` (the loot roll cards' holder), since 1.16 `"procs"` (the area round the character the proc flares hang in), and since 1.17 `"reminders"` (the missing-buffs row), and since 1.23 `"buffs"`, `"debuffs"` (the buff and debuff rows' holders), `"zonetitle"`, `"campfire"` and `"chattabs"` (the strip along the top of the chat its tabs sit in) (`API.FRAME_NAMES`). `nil` while that part is off or not made yet. |
 | `API.GetMoverFrame(key)` | The frame placed under a mover key: `"unitframes.player"`, `"actionbars.main"`, `"infopanel"`, yours `"plugin.<name>.<key>"`. |
 | `API.IsUnlocked()` | Unlock mode is on. |
 | `me.IsPreviewing(key)` | Your part should show its sample now: unlock mode, or test mode with its test part ticked. |
@@ -1429,7 +1429,7 @@ with the error said once. Call `AddGlowStyle` again with the same key to change 
 | `API.MotionOn()` | The player lets Daylight UI animate. |
 | `API.Media(file)` | A file in Daylight UI's media folder, used where it is. |
 | `API.IsAfkScreen()` | The AFK screen is up. Events `AfkScreenShown`, `AfkScreenHidden`. |
-| `me.Override(scope, path, value)` | One of Daylight UI's settings changed for a while (hide the fishing water while your mode runs). Never saved: `API.Off(handle)`, logging out or the player changing it puts theirs back. One plugin per setting. |
+| `me.Override(scope, path, value)` | One of Daylight UI's settings changed for a while (hide the fishing water while your mode runs). Never saved: `API.Off(handle)`, logging out or the player changing it puts theirs back. One plugin per setting. Since 1.23: `me.Override(scope, { [path] = value, ... })` holds many with one handle and one redraw; values may be tables (colors); called before login or before the module is up, it waits and goes in before the module draws anything; a crash can't leave your value in the player's profile (it's put back at their next login); the setting's row in the options says your plugin holds it. |
 | `me.FilterShop(fn(item))` | Return `false` to leave an item off the vendor window's shelf (`item.index`, `name`, `link`...). `API.RefreshShop()` fills it again. |
 
 A tooltip addon needs nothing from Daylight UI: plain `GameTooltip:AddLine` and `AddDoubleLine`
@@ -1525,6 +1525,67 @@ local x, y = GetCursorPosition()
 local s = UIParent:GetEffectiveScale()
 me.ShowXPOrbs(x / s, y / s, 10)
 ```
+
+## Whole-UI plugins (1.23)
+
+For a plugin that redraws big parts of Daylight UI (a HUD, a chat look, a theme suite).
+
+**Stand in for a piece.** `local h = me.StandIn(what)` says your plugin draws that piece itself:
+Daylight UI's turns off for as long as you hold it, and the game's own (which normally comes back
+whenever Daylight UI's is off) stays hidden too. `what` is `"player"`, `"target"`,
+`"targettarget"`, `"pet"`, `"focus"`, `"focustarget"`, `"party"`, `"playerCastbar"`, `"swing"`, or
+`"campfireCount"` (the seconds over the campfire). `API.Off(h)` gives it back. Call it as your
+addon loads: the game's frames are only hidden while Daylight UI's frames are built. One plugin
+per piece.
+
+**Chat tabs.**
+
+| Call | What it does |
+|---|---|
+| `API.ChatTabs()` | Every tab in order: `{ index, name, unread, picked, side, combat }`. Empty while the chat is off or in its Classic look. |
+| `API.SelectChatTab(index)` | Opens a tab, as a click does. |
+| `me.HideChatTabs(true)` | The tabs leave the row; the strip keeps its room (`API.GetFrame("chattabs")`) so yours can sit there, and the header icons stay. `false` brings them back. One plugin at a time. |
+| Event `ChatTabsChanged` | A tab was picked, added, moved, or its unread count changed. |
+
+**The campfire.** Events `CampfireShown` (isPreview) and `CampfireHidden` (snap).
+`API.Campfire()` is `{ state, timeLeft }`: `"idle"`, `"sitting"` or `"resting"`, and the seconds left
+of the minute by the fire. `me.HushWithCampfire(true)` sends your fade areas away with the fire,
+as the action bars and unit frames go.
+
+**Fade, all at once.** `API.FadeAreas()` lists every fading area, Daylight UI's and plugins':
+`{ key, scope, path, float }` (its choices are `API.GetSetting(scope, path .. ".mode")` and so on).
+`API.SetFadeAll(field, value)` sets one choice on every area (`"mode"`, `"alpha"`, `"mouseover"`,
+`"target"`, `"delay"`), saved as the player's own: only from a control the player uses.
+
+**Your own settings.** `me.Get(module, path)` and `me.Set(module, path, value)` for your own
+modules (`RegisterModule` with `plugin = "<your name>"`). `Get` works while your files load,
+before login, reading what's saved (or the default once the module is registered): read a choice
+that decides how your addon builds itself there.
+
+**Renamed?** `RegisterPlugin(name, { formerly = "OldName" })` (a name or a list): mover spots saved
+under the old name are copied to the new one at login, once.
+
+**The options window.** `API.OpenOptions(page, setting)` opens it at a page (`"<Module>.<id>"`, a
+Daylight UI page, or `"plugin:<name>"` for your section), scrolled to a setting's row.
+`API.RefreshOptions()` redraws the open page; `API.IsOptionsShown()`.
+
+**The setup guide.** Events `SetupShown` and `SetupClosed`, and `API.IsSetupShown()`: wait for
+it to close before you show a guide of your own.
+
+**Profile packs.** `API.RegisterPack(id, spec)` (the same as `DaylightUI.RegisterPack`) offers
+your layout in the setup guide and on the Profiles page. `me.UsePack(profileName)` switches this
+character to it, creating it the first time; the player's own profiles stay. It takes a reload,
+which Daylight UI asks for. Returns `true`, or `false` and why.
+
+**Bar animations on your bars.** `API.BarMotion(bar, kind, style, unit)` puts Daylight UI's
+Flow, Tide, Comet and the rest on your own StatusBar. `kind` = `"health"`, `"power"`, `"cast"` or
+`"swing"`; `style` = a key of `API.BarMotions()` (values and order, `"none"` first) or `"none"` to
+stop; `unit` lets Tide react to its hits and heals.
+
+**Fonts.** Register yours with LibSharedMedia (`LSM:Register("font", "My Font", file)`): Daylight
+UI offers it everywhere as `"lsm:My Font"`, Override included. `API.ClientFont()` is the client's
+own font, which writes every language (Korean, Chinese, Russian): use it where your own font
+would show boxes.
 
 ## A plugin of your own
 

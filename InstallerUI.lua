@@ -356,6 +356,7 @@ local function build()
         UI.HideReload()
         -- Still shown, only the UI around it was hidden.
         if frame:IsShown() then away = true end
+        if not away then DUI.Fire("SetupClosed") end
         if quiet or away then return end
         wanted = false
         if handlers.close then handlers.close() end
@@ -395,7 +396,10 @@ function UI.Open(h)
     end
     combatHidden = false
     wanted = true
+    local was = frame:IsShown()
     frame:Show()
+    -- For plugins waiting to show their own setup (DaylightUI.API).
+    if not was then DUI.Fire("SetupShown") end
 end
 
 -- Hides the window without counting as the player closing it.
