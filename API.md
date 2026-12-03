@@ -263,7 +263,7 @@ asks for one, run once the fight is over). These are Daylight UI's internals, no
 | `API.GetRollCard(rollID)` (1.13) | The card showing a loot roll, by the game's roll id (the one `START_LOOT_ROLL` gives), while it's on show. |
 | `for frame, unit in API.Frames(kind) do ... end` | Every frame of one kind. |
 
-Kinds: `"unit"` (player, target, targettarget, pet, focus), `"party"`, `"raid"`, `"partypet"`,
+Kinds: `"unit"` (player, target, targettarget, pet, focus, focustarget, pettarget), `"party"`, `"raid"`, `"partypet"`,
 `"nameplate"`, `"actionbutton"`, and since 1.2 the rows of Daylight UI's windows:
 
 - `"shoptile"`: an item tile in the vendor window. Its `unit` is `"buy:<index>"` (the shop) or
@@ -1541,7 +1541,7 @@ whenever Daylight UI's is off) stays hidden too. `what` is `"player"`, `"target"
 addon loads: the game's frames are only hidden while Daylight UI's frames are built. One plugin
 per piece.
 
-Since 1.24 also `"raid"`, `"targetCastbar"`, `"buffs"`, `"debuffs"` (each bar on its own, the
+Since 1.24 also `"pettarget"`, `"raid"`, `"targetCastbar"`, `"buffs"`, `"debuffs"` (each bar on its own, the
 weapon enchants with the buffs), `"xpbar"` and `"combattext"`; `API.STAND_INS` lists them all. The
 buff and debuff bars step aside once a fight and the client's restrictions are over (their icons
 are locked until then).

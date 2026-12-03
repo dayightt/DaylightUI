@@ -83,7 +83,7 @@ end
 
 -- Every shown frame in order: you, target, focus, pet, target of target,
 -- then the group's tiles.
-local ORDER = { "player", "target", "focus", "pet", "targettarget", "focustarget" }
+local ORDER = { "player", "target", "focus", "pet", "targettarget", "focustarget", "pettarget" }
 local list = {}
 local function frames()
     wipe(list)

@@ -8,6 +8,7 @@ T.test("preview shows every frame with sample units and both casts", function()
     local DUI, ns = login(function()
         stub.units.player = { name = "Daylight", isPlayer = true, class = "PALADIN", health = 50, maxHealth = 50 }
     end)
+    DUI:Set("UnitFrames", "pettarget.enabled", true)   -- the one small frame off by default
     T.truthy(DUI.SetTestMode(true))
     local target, focus, tot = ns.frames.target, ns.frames.focus, ns.frames.targettarget
     for _, unit in ipairs(ns.Test.UNITS) do
@@ -47,6 +48,7 @@ end)
 
 T.test("changing a setting mid-preview keeps the sample frames", function()
     local DUI, ns = login()
+    DUI:Set("UnitFrames", "pettarget.enabled", true)   -- the one small frame off by default
     DUI.SetTestMode(true)
     ns.Refresh(ns.module)
     for _, unit in ipairs(ns.Test.UNITS) do

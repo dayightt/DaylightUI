@@ -19,6 +19,11 @@ ns.SPECS = {
       default = { "LEFT", "DaylightUIFrame_target", "RIGHT", 48, 0 } },
     { unit = "pet", label = "Pet", compact = true, power = true, slant = "right", tab = true, portrait = true,
       default = { "TOPLEFT", "DaylightUIFrame_player", "BOTTOMLEFT", 30, -36 } },
+    -- Who your pet is attacking (a hunter's or warlock's pet). It sits on the
+    -- pet's outer side, angled to mirror it: the player's cast bar and swing
+    -- timers hang down over the other side.
+    { unit = "pettarget", label = "Pet Target", compact = true, power = true, slant = "left", poll = 0.1, range = true, portrait = true,
+      default = { "RIGHT", "DaylightUIFrame_pet", "LEFT", -48, 0 } },
     { unit = "focus", label = "Focus", power = true, slant = "right", tab = true, marker = true, portrait = true,
       range = true, threat = true, styled = true,
       default = { "LEFT", nil, "LEFT", 300, 0 } },
@@ -37,7 +42,7 @@ end
 -- "Copy from" on each frame's page: the frames that can be copied, by settings
 -- key, and what a copy leaves alone: the frame's switch, fade, and group
 -- layout and sorting (plus a raid size's own follow).
-ns.COPY_FRAMES = { "player", "target", "focus", "targettarget", "focustarget", "pet", "party", "partyTarget", "raid", "raid20", "raid40", "arena" }
+ns.COPY_FRAMES = { "player", "target", "focus", "targettarget", "focustarget", "pet", "pettarget", "party", "partyTarget", "raid", "raid20", "raid40", "arena" }
 ns.COPY_KEEP = { enabled = true, showInParty = true, fade = true, follow = true, own = true,
                  direction = true, perLine = true, groupSpacing = true, sortBy = true, groups = true,
                  hideSelf = true, showSolo = true, growUp = true, growLeft = true, growCenter = true, ownSpot = true, strata = true }
@@ -522,7 +527,7 @@ ns.RangeTicker = function() return rangeTicker end
 
 -- A unit token shown by one of the frames or group buttons. The client sends a
 -- unit event once per token, so "target" arrives on its own.
-local OWN_UNITS = { player = true, pet = true, target = true, focus = true, targettarget = true, focustarget = true }
+local OWN_UNITS = { player = true, pet = true, target = true, focus = true, targettarget = true, focustarget = true, pettarget = true }
 function ns.OurUnit(unit)
     if type(unit) ~= "string" or isSecret(unit) then return false end
     return OWN_UNITS[unit] == true or unit:find("^party%d") ~= nil or unit:find("^arena%d") ~= nil or unit:find("^raid%d") ~= nil
@@ -630,12 +635,14 @@ local function registerEvents()
     DUI.RegisterEvent("UNIT_PET", function(_, unit)
         if unit == "player" then
             UF.UpdateAll(ns.frames.pet, true); occupant("pet")
+            UF.UpdateAll(ns.frames.pettarget, true); occupant("pettarget")
             Auras.Refresh(ns.petAuras)
         end
     end)
     DUI.RegisterEvent("UNIT_TARGET", function(_, unit)
         if unit == "target" then UF.UpdateAll(ns.frames.targettarget, true); occupant("targettarget") end
         if unit == "focus" then UF.UpdateAll(ns.frames.focustarget, true); occupant("focustarget") end
+        if unit == "pet" then UF.UpdateAll(ns.frames.pettarget, true); occupant("pettarget") end
     end)
     for _, e in ipairs({ "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST" }) do
         DUI.RegisterEvent(e, function()
@@ -845,7 +852,7 @@ ns.FADE_FULL_HEALTH = { player = true, pet = true }
 
 -- Frames that can't float (Fade.Register's float = false). They already come
 -- and go with their unit.
-ns.FLOAT = { target = false, targettarget = false, focus = false, focustarget = false, partyTarget = false }
+ns.FLOAT = { target = false, targettarget = false, focus = false, focustarget = false, pettarget = false, partyTarget = false }
 
 -- Frames that only exist while you have a target, so the fade's Show with a
 -- target would just mean always shown.

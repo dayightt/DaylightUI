@@ -533,6 +533,16 @@ do
     end
 end
 
+-- Your pet's target: set up like the target of target, off by default.
+do
+    ns.DEFAULTS.pettarget = deep(ns.DEFAULTS.targettarget)
+    ns.DEFAULTS.pettarget.enabled = false
+    ns.DEFAULTS.pettargetText = deep(ns.DEFAULTS.targettargetText)
+    for _, list in ipairs({ ns.MEDIA_FRAMES, ns.LOOK_FRAMES }) do
+        list[#list + 1] = "pettarget"
+    end
+end
+
 -- Each party member's target (PartyTargets.lua): set up like the target of
 -- target, off by default, beside its member (spot right|left|below|above,
 -- past a party pet on the same side).
@@ -567,7 +577,7 @@ end
 -- has always sat low, under the other frames.
 ns.STRATA = { "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG" }
 ns.STRATA_LABELS = { BACKGROUND = "Background", LOW = "Low", MEDIUM = "Medium", HIGH = "High", DIALOG = "Dialogue" }
-ns.STRATA_FRAMES = { "player", "target", "targettarget", "pet", "focus", "focustarget", "party", "partyTarget", "raid", "arena",
+ns.STRATA_FRAMES = { "player", "target", "targettarget", "pet", "pettarget", "focus", "focustarget", "party", "partyTarget", "raid", "arena",
                      "personal", "playerCastbar", "targetCastbar", "focusCastbar", "swing" }
 for _, k in ipairs(ns.STRATA_FRAMES) do
     ns.DEFAULTS[k].strata = k == "personal" and "LOW" or "MEDIUM"
@@ -582,7 +592,7 @@ ns.DEFAULTS.targetCastbar.strata, ns.DEFAULTS.focusCastbar.strata = "FRAME", "FR
 -- Bar animation (the core's BarFx.lua) per bar, set on each page: a frame's
 -- health and power, each cast bar, the swing timers. Off here; a new setup
 -- starts them in Flow (BarFx.HOMES), raid tiles and nameplates aside.
-ns.BARFX_FRAMES = { "player", "target", "focus", "pet", "targettarget", "focustarget", "party", "partyPet", "partyTarget",
+ns.BARFX_FRAMES = { "player", "target", "focus", "pet", "targettarget", "focustarget", "pettarget", "party", "partyPet", "partyTarget",
                     "raid", "raid20", "raid40", "arena", "personal" }
 for _, k in ipairs(ns.BARFX_FRAMES) do
     ns.DEFAULTS[k].barFx = { health = DaylightUI.BarFx.Defaults(), power = DaylightUI.BarFx.Defaults() }

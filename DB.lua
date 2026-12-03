@@ -28,7 +28,7 @@ DB.GENERAL_DEFAULTS = {
     windowBack = "general", -- their empty part; "general" = barBack
     accent = "classGradient",
     lastNames = { -- how players' names are written, one style per element (DUI.NAME_STYLES)
-        player = "full", target = "full", targettarget = "full", focus = "full", focustarget = "full", pet = "full",
+        player = "full", target = "full", targettarget = "full", focus = "full", focustarget = "full", pet = "full", pettarget = "full",
         partyTarget = "full", party = "full", raid = "full", nameplates = "full", tooltip = "full", character = "full",
         inspect = "full",
         threat = "first", -- the threat meter's rows are narrow

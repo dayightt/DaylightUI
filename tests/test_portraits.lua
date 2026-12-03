@@ -2240,7 +2240,7 @@ T.test("target of target, focus target and pet: a portrait when picked, off by d
         stub.units.targettarget = { name = "Stabby", isPlayer = true, class = "HUNTER", health = 5, maxHealth = 10 }
         stub.units.pet = { name = "Cat", isPlayer = false, reaction = 5, health = 5, maxHealth = 10 }
     end)
-    for _, unit in ipairs({ "targettarget", "focustarget", "pet" }) do
+    for _, unit in ipairs({ "targettarget", "focustarget", "pettarget", "pet" }) do
         local f = ns.frames[unit]
         T.truthy(f.portrait, unit .. " has the pieces")
         T.eq(DUI:Get("UnitFrames", unit .. ".portrait"), "none", unit .. " off by default")

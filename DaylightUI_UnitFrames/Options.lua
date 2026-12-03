@@ -36,7 +36,7 @@ local function angleRows(o)
           disabled = function(get) return dis(get) or get(o.own) ~= true end, hidden = o.hidden },
     }
 end
-local INNER_END = { target = "left", targettarget = "left", arena = "left" }
+local INNER_END = { target = "left", targettarget = "left", pettarget = "left", arena = "left" }
 local function frameEndRows(prefix, id, name, disabled, portrait, note)
     local k = function(s) return prefix .. "." .. s end
     local inner = INNER_END[id] or "right"
@@ -976,7 +976,7 @@ end
 -- "Copy from" (ns.CopyFrame): a card at the end of each frame's page. id is
 -- the page's settings key, hidden (optional) hides the card.
 local COPY_NAMES = { player = "Player", target = "Target", focus = "Focus", targettarget = "Target of Target", focustarget = "Focus Target",
-                     pet = "Pet", party = "Party", raid = "Raid 10", raid20 = "Raid 20", raid40 = "Raid 40",
+                     pet = "Pet", pettarget = "Pet Target", party = "Party", raid = "Raid 10", raid20 = "Raid 20", raid40 = "Raid 40",
                      arena = "PvP Frames", partyTarget = "Party Targets" }
 local copyPick = {}
 local function copyCard(id, hidden)
@@ -3058,6 +3058,9 @@ ns.OPTIONS = { pages = {
           showLabel = "Show party targets", showDesc = "A small frame beside each party member showing who they're targeting." }),
     framePage("pet", "Pet", "Your pet or minion.", { happiness = true, power = true, powerToggle = true, powerPos = true, healthText = true, textPos = true,
         tab = true, small = true, portrait = true, auras = PET_AURA_GROUPS }),
+    framePage("pettarget", "Pet Target", "Who your pet is attacking.", { healthText = true, textPos = true,
+        power = true, powerToggle = true, powerPos = true, portrait = true,
+        showLabel = "Show pet target", showDesc = "A small frame beside your pet showing who it's attacking. Click it to target that too." }),
 
     { id = "colors", label = "Look", desc = "The frames' shape, class icons, and the bars' and names' colors on every unit frame.", groups = {
         { label = "Frame shape", items = {

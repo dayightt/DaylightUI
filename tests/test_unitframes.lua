@@ -1760,6 +1760,49 @@ T.test("focus target: its own small frame beside the focus, set up like the targ
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("pet target: off by default, beside the pet, following the pet's target and leaving with the pet", function()
+    local DUI, ns = stub.Load({ module = true })
+    local f = ns.frames.pettarget
+    T.truthy(f, "made")
+    T.eq(f.unitToken, "pettarget")
+    T.eq(DUI:Get("UnitFrames", "pettarget.enabled"), false, "off until a player turns it on")
+    T.eq(DUI:Get("UnitFrames", "pettarget.width"), DUI:Get("UnitFrames", "targettarget.width"), "the target of target's size")
+    local _, rel = f:GetPoint(1)
+    T.eq(rel, ns.frames.pet, "hangs beside the pet")
+    DUI:Set("UnitFrames", "pettarget.enabled", true)
+    stub.RunTimers()
+    stub.SetUnits({ player = { name = "Me", class = "HUNTER", isPlayer = true, health = 10, maxHealth = 10 },
+        pet = { name = "Cat", reaction = 5, health = 10, maxHealth = 10 },
+        pettarget = { name = "Boar", reaction = 2, health = 50, maxHealth = 100 } })
+    stub.FireEvent("UNIT_TARGET", "pet")
+    T.eq(f.nameText.__text, "Boar", "who your pet is attacking")
+    -- Sent at another mob, and a new pet with a target of its own: each redraws.
+    stub.units.pettarget = { name = "Wolf", reaction = 2, health = 30, maxHealth = 100 }
+    stub.FireEvent("UNIT_TARGET", "pet")
+    T.eq(f.nameText.__text, "Wolf")
+    stub.units.pettarget = { name = "Kobold", reaction = 2, health = 30, maxHealth = 100 }
+    stub.FireEvent("UNIT_PET", "player")
+    T.eq(f.nameText.__text, "Kobold", "a summoned pet's target")
+    -- Another unit's target changing leaves it alone.
+    stub.units.pettarget = { name = "Ogre", reaction = 2, health = 30, maxHealth = 100 }
+    stub.FireEvent("UNIT_TARGET", "party1")
+    T.eq(f.nameText.__text, "Kobold")
+    local found
+    for _, page in ipairs(ns.OPTIONS.pages) do if page.id == "pettarget" then found = page end end
+    T.truthy(found, "its own options page")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("pet target: a profile from before it existed gets no frame after the upgrade", function()
+    local _, ns = stub.Load({ module = true })
+    local p = { modules = { UnitFrames = { groupFrames = 28, pet = { width = 120 } } }, positions = {}, general = {} }
+    ns.UpgradeGroupFrames(p)
+    local saved = p.modules.UnitFrames.pettarget
+    T.truthy(saved == nil or saved.enabled ~= true, "nothing switched on")
+    T.eq(ns.DEFAULTS.pettarget.enabled, false, "and off by default")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("unit frames: fade through the engine and multiply with the range fade", function()
     local DUI, ns = stub.Load({ module = true })
     stub.SetUnits({ player = { name = "Me", class = "WARRIOR", isPlayer = true, health = 10, maxHealth = 10 } })
@@ -2265,7 +2308,7 @@ T.test("unit frames: each frame has a Name tab with its name rows, and Text keep
     local NAME = { showName = true, nameColor = true, nameLimitLen = true, namePos = true, nameX = true, nameY = true }
     local TEXTY = { showPercent = true, healthText = true, showPowerText = true }
     local function field(it) return type(it.key) == "string" and string.match(it.key, "%.([^%.]+)$") end
-    for _, id in ipairs({ "player", "target", "focus", "party", "arena", "targettarget", "focustarget", "partyTarget", "pet", "raid" }) do
+    for _, id in ipairs({ "player", "target", "focus", "party", "arena", "targettarget", "focustarget", "pettarget", "partyTarget", "pet", "raid" }) do
         local page = DUI.Options.GetPage("UnitFrames." .. id)
         T.truthy(page, id .. " has its page")
         local nameCard, textCard, tabCard

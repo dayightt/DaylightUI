@@ -4,7 +4,7 @@
 -- settings.
 --
 -- Frame kinds (fixed): "unit" (player, target, targettarget, pet, focus,
--- focustarget), "party", "raid", "partypet", "nameplate", "actionbutton".
+-- focustarget, pettarget), "party", "raid", "partypet", "nameplate", "actionbutton".
 -- List rows in Daylight UI's windows (1.2): "shoptile" (the vendor's shelf, unit =
 -- "buy:<index>" or "buyback:<index>", see API.ShopItem) and "craftrow" (the
 -- profession window's recipe lines, unit = the recipe id). 1.4: "platecast",
@@ -2578,6 +2578,7 @@ local STAND_INS = {
     player = { "UnitFrames", "player.enabled" }, target = { "UnitFrames", "target.enabled" },
     targettarget = { "UnitFrames", "targettarget.enabled" }, pet = { "UnitFrames", "pet.enabled" },
     focus = { "UnitFrames", "focus.enabled" }, focustarget = { "UnitFrames", "focustarget.enabled" },
+    pettarget = { "UnitFrames", "pettarget.enabled" },
     party = { "UnitFrames", "party.enabled" }, raid = { "UnitFrames", "raid.enabled" },
     playerCastbar = { "UnitFrames", "playerCastbar.enabled" },
     targetCastbar = { "UnitFrames", "targetCastbar.enabled" },
