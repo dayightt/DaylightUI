@@ -1127,6 +1127,71 @@ T.test("fade page: Reset page puts every area's fade back", function()
     T.eq(DUI:Get("general", "fadeIn"), true)
 end)
 
+T.test("fade page: each card's own open-world switch: unit frames shown in a dungeon, action bars still fade", function()
+    local DUI = stub.Load(ALL)
+    local F, O, page = DUI.Fade, DUI.Options, DUI.Options.GetPage("fade")
+    F.SkipIntro()
+    DUI:Set("UnitFrames", "player.fade.mode", "always")
+    DUI:Set("UnitFrames", "player.fade.mouseover", false)
+    DUI:Set("ActionBars", "bars.main.fade.mode", "always")
+    DUI:Set("ActionBars", "bars.main.fade.mouseover", false)
+    local uf, ab = hubCard(DUI, "Unit Frames"), hubCard(DUI, "Action Bars")
+    local ufRow, abRow = hubRow(uf, "Fade only in the open world"), hubRow(ab, "Fade only in the open world")
+    T.truthy(ufRow and abRow, "a switch on each card")
+    T.eq(O.Get(page, ufRow), false, "off, like the switch above, out of the box")
+    local everywhere = hubRow(hubCard(DUI, "Everywhere"), "Fade only in the open world")
+    -- The player's pick: unit frames stay in instances, the bars keep fading.
+    O.Set(page, ufRow, true)
+    T.eq(O.Get(page, abRow), false, "only that card")
+    T.eq(O.Get(page, everywhere), false, "the switch above reads on only when every card is")
+    stub.SetInstance("party")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.Advance(10); F.Step()
+    local _, ufGoal, _, ufOpacity = F.State("UnitFrames.player")
+    local _, abGoal, abFaded = F.State("ActionBars.main")
+    T.eq(ufGoal, ufOpacity, "unit frames shown in a dungeon")
+    T.eq(abGoal, abFaded, "action bars still faded in a dungeon")
+    -- Out in the world both fade.
+    stub.SetInstance(nil)
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.Advance(10); F.Step()
+    T.eq(select(2, F.State("UnitFrames.player")), select(3, F.State("UnitFrames.player")), "open world: unit frames fade")
+    -- The switch above sets every card at once, and reads on then.
+    O.Set(page, everywhere, true)
+    T.eq(O.Get(page, abRow), true, "every card on")
+    T.eq(O.Get(page, everywhere), true)
+    O.Set(page, abRow, false)
+    T.eq(O.Get(page, ufRow), true, "a card turned off alone leaves the others")
+    O.Set(page, everywhere, false)
+    T.eq(O.Get(page, ufRow), false, "off for every card")
+    -- Reset page clears every card's own pick.
+    O.Set(page, ufRow, true)
+    O.ResetPage(page)
+    T.eq(O.Get(page, ufRow), false, "reset")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("fade page: a saved profile with the old open-world switch on keeps every card on", function()
+    local DUI = stub.Load(ALL)
+    local O, page = DUI.Options, DUI.Options.GetPage("fade")
+    -- A profile from before the cards had their own switch: only the one above saved.
+    DUI.DB.General().fadeOpenWorldOnly = true
+    DUI:Set("general", "fadeIn", DUI:Get("general", "fadeIn")) -- any write: settings read again
+    for _, label in ipairs({ "Unit Frames", "Action Bars", "Chat" }) do
+        T.eq(O.Get(page, hubRow(hubCard(DUI, label), "Fade only in the open world")), true, label .. " on, as before")
+    end
+    T.eq(O.Get(page, hubRow(hubCard(DUI, "Everywhere"), "Fade only in the open world")), true, "and the switch above")
+    local F = DUI.Fade
+    F.SkipIntro()
+    DUI:Set("ActionBars", "bars.main.fade.mode", "always")
+    DUI:Set("ActionBars", "bars.main.fade.mouseover", false)
+    stub.SetInstance("party")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.Advance(10); F.Step()
+    local _, goal, _, opacity = F.State("ActionBars.main")
+    T.eq(goal, opacity, "bars still shown in a dungeon, as before")
+end)
+
 T.test("fade page: the picked areas show at their opacity while it's open, and the window draws it", function()
     local DUI = stub.Load(ALL)
     local F, P = DUI.Fade, DUI.OptionsPanel

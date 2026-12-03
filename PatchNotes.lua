@@ -13,6 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Unlock mode", "Alt-click a frame's handle to reach the one under it, and each Quality of Life banner and timer has its own box in the unlock list" },
+        { "Fade", "Fade only in the open world can be set for each part, so your unit frames can stay shown in dungeons while your action bars keep fading (General > Fade, at the bottom of each card)" },
         { "Quality of Life", "Battleground timers: a new start countdown, and in Alterac Valley and Arathi Basin each side's towers, graveyards or bases, how long until a base being taken falls (even after a /reload), which side wins Arathi Basin first, and Shift-click a base to tell your team" },
     }, fixed = {
         { "Proc Alerts", "In raids, Overpower no longer lights up when the boss dodges other players' attacks" },

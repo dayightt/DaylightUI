@@ -10,8 +10,9 @@
 -- alpha is tracked here in Lua and never read back with GetAlpha, so a secret
 -- value or someone else's SetAlpha can't confuse it.
 --
--- General's "Fades only in the open world" (fadeOpenWorldOnly) shows every
+-- General's "Fade only in the open world" (fadeOpenWorldOnly) shows every
 -- area in dungeons, raids, battlegrounds and arenas, updating on zone change.
+-- Each card on the Fade page can set it for its own areas (fadeOpenWorldParts).
 --
 -- Float (an area's Visible pick "Only when something changes", mode "float"):
 -- hidden out of combat, shown in combat, and shown briefly after a change it
@@ -163,17 +164,38 @@ function Fade.Opacity(scope, path)
     return readOpacity(DUI:Get(scope, path))
 end
 
--- Inside an instance with "Fades only in the open world" on, every area shows
--- as if its fade were Never (fights there need everything).
+-- Which Fade page card (an options section id) each area sits in, by
+-- "scope:path." (filled by Fade.HubGroups).
+local partOf = {}
+local partGen = 0 -- bumped when partOf is filled again, so each area looks its card up once
+
+-- Fade only in the open world, for one card of the Fade page (an options
+-- section id). A card the player never set follows the switch for everything.
 local asideKept = {}
-function Fade.Aside()
-    if not Fade.inInstance then return false end
+local function openWorldOnly(part)
     -- Asked for every area each tick: read once a tick (and again after a setting change).
     local k = asideKept
-    if k.tick == tick and k.gen == readGen then return k.yes end
-    local g = DUI.DB and DUI.DB.General and DUI.DB.General()
-    k.tick, k.gen, k.yes = tick, readGen, g ~= nil and g.fadeOpenWorldOnly == true
-    return k.yes
+    if k.tick ~= tick or k.gen ~= readGen then
+        local g = DUI.DB and DUI.DB.General and DUI.DB.General()
+        k.tick, k.gen = tick, readGen
+        k.all = g ~= nil and g.fadeOpenWorldOnly == true
+        k.parts = g ~= nil and type(g.fadeOpenWorldParts) == "table" and g.fadeOpenWorldParts or nil
+    end
+    local own = part ~= nil and k.parts ~= nil and k.parts[part] or nil
+    if type(own) == "boolean" then return own end
+    return k.all
+end
+Fade.OpenWorldOnly = openWorldOnly
+
+-- Inside an instance with "Fade only in the open world" on for its card, an
+-- area shows as if its fade were Never (fights there need everything).
+function Fade.Aside(e)
+    if not Fade.inInstance then return false end
+    if e == nil or type(e.path) ~= "string" then return openWorldOnly(nil) end
+    if e.partGen ~= partGen then
+        e.partGen, e.part = partGen, partOf[tostring(e.scope) .. ":" .. e.path .. "."]
+    end
+    return openWorldOnly(e.part)
 end
 
 -- Where the player is, checked at login and after each zone change.
@@ -267,7 +289,7 @@ function Fade.Goal(e, now)
     -- as before: switched to a fade later, it fades without waiting the delay again.
     if mode == "never" and not e.cap and not e.peeking and next(hushes) == nil then return opacity end
     -- Stepped aside: shown, and back in the world the delay runs first.
-    if Fade.Aside() then e.lastNear = now; return opacity end
+    if Fade.Aside(e) then e.lastNear = now; return opacity end
     if Fade.showAll then e.lastNear = now; return opacity end
     if e.peeking then
         if Fade.Held() then return mode == "never" and opacity or alpha end
@@ -1410,7 +1432,7 @@ DUI.On("SettingChanged", function(scope, path)
     readGen = readGen + 1
     if type(path) ~= "string" then return end
     -- "Fades only in the open world": no preview, it applies at once.
-    if scope == "general" and path == "fadeOpenWorldOnly" then Fade.Step(); return end
+    if scope == "general" and (path == "fadeOpenWorldOnly" or path:sub(1, 18) == "fadeOpenWorldParts") then Fade.Step(); return end
     if scope == "general" and path == "fadeOnFlight" then Fade.CheckFlight(); return end
     local any = false
     for _, key in ipairs(order) do
@@ -1589,6 +1611,8 @@ end
 function Fade.HubGroups()
     local groups, seen = {}, {}
     for i = #hubCards, 1, -1 do hubCards[i] = nil end
+    wipe(partOf)
+    partGen = partGen + 1
     local Options = DUI.Options
     for _, section in ipairs(Options.Sections()) do
         local card = { areas = {} }
@@ -1602,6 +1626,7 @@ function Fade.HubGroups()
                         a.get = function(key) return DUI:Get(a.scope, key) end
                         a.label = a.name or (group.label ~= Fade.CARD_LABEL and group.label) or page.label
                         a.id = a.scope .. ":" .. a.prefix
+                        partOf[a.id] = section.id
                         card.areas[#card.areas + 1] = a
                     end
                 end
@@ -1663,6 +1688,14 @@ function Fade.HubGroups()
                     items[#items + 1] = row
                 end
             end
+            -- The open-world switch covers every area on the card, whichever is picked.
+            local part = section.id
+            card.part = part
+            items[#items + 1] = { type = "toggle", label = "Fade only in the open world", noSearch = true,
+                desc = "In dungeons, raids, battlegrounds and arenas, every part of this card set to fade stays shown, as if its fade were Never. It fades again once you're back outside. The switch under Everywhere sets every card at once.",
+                get = function() return openWorldOnly(part) end,
+                set = function(v) Fade.SetOpenWorldOnly(part, v == true) end,
+                default = function() return false end }
             hubCards[#hubCards + 1] = card
             groups[#groups + 1] = { label = section.label, items = items }
         end
@@ -1670,8 +1703,33 @@ function Fade.HubGroups()
     return groups
 end
 
+-- One card's open-world pick, kept apart from the switch for everything.
+function Fade.SetOpenWorldOnly(part, on)
+    local t = {}
+    local saved = DUI:Get("general", "fadeOpenWorldParts")
+    if type(saved) == "table" then for k, v in pairs(saved) do t[k] = v end end
+    t[part] = on == true
+    DUI:Set("general", "fadeOpenWorldParts", t)
+end
+
+-- The switch under Everywhere: on only while every card is.
+function Fade.AllOpenWorldOnly()
+    if #hubCards == 0 then return openWorldOnly(nil) end
+    for _, card in ipairs(hubCards) do
+        if not openWorldOnly(card.part) then return false end
+    end
+    return true
+end
+
+-- Sets it for everything, dropping each card's own pick.
+function Fade.SetAllOpenWorldOnly(on)
+    DUI:Set("general", "fadeOpenWorldParts", {})
+    DUI:Set("general", "fadeOpenWorldOnly", on == true)
+end
+
 -- Reset page on the Fade page resets every area's fade, not just the picked ones.
 function Fade.ResetAll()
+    DUI:Set("general", "fadeOpenWorldParts", {})
     local Options = DUI.Options
     for _, card in ipairs(hubCards) do
         for _, a in ipairs(card.areas) do

@@ -80,6 +80,7 @@ DB.GENERAL_DEFAULTS = {
     },
     fadeIn = true, -- the UI fades in on login and /reload
     fadeOpenWorldOnly = false, -- nothing fades in dungeons, raids, battlegrounds and arenas (Fade.Aside)
+    fadeOpenWorldParts = {}, -- a Fade page card's own pick (options section id -> true/false); unset follows fadeOpenWorldOnly
     fadeOnFlight = false, -- the whole UI fades while on a flight path (Fade.CheckFlight)
     fadeAllWas = {}, -- each part's Visible pick from before the Fade page's "only when something changes" switch went on
     textOutline = "OUTLINE", -- text outline: "OUTLINE", "THICKOUTLINE" or "" (none)

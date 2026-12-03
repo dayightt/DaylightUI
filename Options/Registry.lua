@@ -1854,8 +1854,12 @@ local fadePage = Options.RegisterPage({
               default = function() return false end },
             { type = "toggle", key = "fadeIn", label = "Fade in on login",
               desc = "After a login or /reload the UI starts invisible and glides in. Anything set to fade ends faded." },
+            -- Sets every card's own switch below. Reads on only if all are.
             { type = "toggle", key = "fadeOpenWorldOnly", label = "Fade only in the open world",
-              desc = "In dungeons, raids, battlegrounds and arenas, everything set to fade stays shown, as if its fade were Never. It fades again once you're back outside." },
+              desc = "In dungeons, raids, battlegrounds and arenas, everything set to fade stays shown, as if its fade were Never. It fades again once you're back outside. Each card below has its own switch, to keep some parts fading in there.",
+              get = function() return DUI.Fade.AllOpenWorldOnly() end,
+              set = function(v) DUI.Fade.SetAllOpenWorldOnly(v == true) end,
+              default = function() return false end },
             { type = "toggle", key = "fadeOnFlight", since = "2.2.1", label = "Fade everything on a flight path",
               desc = "While a flight master flies you somewhere, the whole UI slowly fades away so you can watch the world go by. Point at a part to see it. It all comes back as you land; the flight timer stays." },
         } },
