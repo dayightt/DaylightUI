@@ -899,10 +899,15 @@ function CB.Layout(h, cfg, parentCfg)
 end
 
 -- A texture over the fill, cut like it: to the bar's own shell, or inside the
--- frame to the frame's angle (like the bar it covers).
+-- frame to the frame's angle (like the bar it covers). Style.Clip only notes
+-- the clip for the next layout, and the bar was laid out long before, so it
+-- lays out again now or the texture runs square past the bar's angled end.
 function clipIn(h, tex)
     if h.into then Style.ClipLike(tex, h.into:GetStatusBarTexture())
-    else Style.Clip(h, tex, "inner") end
+    else
+        Style.Clip(h, tex, "inner")
+        Style.LayoutSlant(h)
+    end
 end
 
 -- A secret "can't interrupt" flag (boss fights, keystones, battlegrounds). The
