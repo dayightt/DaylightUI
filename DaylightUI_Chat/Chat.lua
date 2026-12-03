@@ -119,7 +119,9 @@ local function font(obj, size, flags)
     flags = flags or ""
     if type(size) ~= "number" then return end
     local want = Style.FontFile(ns.MEDIA.font)
-    if file ~= want or size ~= current or (currentFlags or "") ~= flags then obj:SetFont(want, size, flags) end
+    if file ~= want or size ~= current or (currentFlags or "") ~= flags then
+        Style.SetFace(obj, want, size, flags, 0.9)
+    end
     if obj.SetShadowOffset and obj.GetShadowOffset then
         local x, y = obj:GetShadowOffset()
         if x ~= 1 or y ~= -1 then obj:SetShadowOffset(1, -1) end

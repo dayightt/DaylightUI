@@ -1651,6 +1651,41 @@ local function fontFamilies()
     return made
 end
 
+T.test("widgets: the game font preserves Russian letters on an English client", function()
+    withLocale("enUS", function()
+        local original = _G.STANDARD_TEXT_FONT
+        local ok, err = pcall(function()
+            _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+            local DUI = stub.Load()
+            fontFamilies()
+            DUI:Set("general", "font", "game")
+            DUI.Style.PickFont()
+            local W = DUI.Widgets
+            local row = CreateFrame("Frame", nil, UIParent)
+            row.label = W.Font(row, W.BODY, 13)
+            W.text(row, nil, nil)
+            local input = W.Input(UIParent, {})
+            local area = W.TextArea(UIParent, {})
+            local texts = { row.label, input, area.edit }
+            for _, fs in ipairs(texts) do
+                local family = fs:GetFontObject()
+                T.truthy(family and family.GetFontObjectForAlphabet, "the widget uses an alphabet font family")
+                T.eq(family:GetFontObjectForAlphabet("roman"):GetFont(), "Fonts\\FRIZQT__.TTF")
+                T.eq(family:GetFontObjectForAlphabet("russian"):GetFont(), "Fonts\\FRIZQT___CYR.TTF")
+            end
+            DUI.Fire("RepaintCore")
+            for _, fs in ipairs(texts) do
+                local family = fs:GetFontObject()
+                T.truthy(family and family.GetFontObjectForAlphabet, "repaint keeps the font family")
+                T.eq(rawget(fs, "__font"), nil, "the family remains effective after repaint")
+                T.eq(family:GetFontObjectForAlphabet("russian"):GetFont(), "Fonts\\FRIZQT___CYR.TTF")
+            end
+        end)
+        _G.STANDARD_TEXT_FONT = original
+        if not ok then error(err, 0) end
+    end)
+end)
+
 -- A text as the client keeps it: a plain SetFont fixes its face for good, and a
 -- font object set on it after that no longer changes it.
 local function clientText()
