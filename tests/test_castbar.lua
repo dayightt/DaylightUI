@@ -1170,6 +1170,36 @@ T.test("the target's cast bar inside its frame is cut to the frame's angle, as i
     T.eq(#(h.bg.__masks or {}), n, "the backing")
 end)
 
+-- A target's cast you can't interrupt in a fight (the flag is secret, so its
+-- color is laid over the fill) ran square past the bar's angled end: the
+-- overlay was clipped after the bar was laid out and never got the cut.
+for _, at in ipairs({ "power", "above", "below", "slide", "free" }) do
+T.test("the target's can't-interrupt color wears every mask its fill wears: " .. at, function()
+    local DUI, ns = stub.Load({ module = true })
+    DUI:Set("UnitFrames", "targetCastbar.at", at)
+    DUI:Set("UnitFrames", "targetCastbar.slant", true)
+    stub.RunTimers()
+    local h = at == "power" and ns.targetCastbar or ns.targetCastbarFree
+    stub.units.target = { name = "Mob", cast = { name = "Fear", notInterruptible = stub.Secret(true),
+                                                 duration = stub.Duration(1.5) } }
+    stub.FireEvent("UNIT_SPELLCAST_START", "target")
+    local fill, o = h.bar:GetStatusBarTexture(), h.lockTex
+    T.truthy(o and o:IsShown(), "the overlay shows")
+    local have = {}
+    for _, m in ipairs(o.__masks or {}) do have[m] = true end
+    local fm = fill.__masks or {}
+    T.truthy(#fm > 0, "the fill is cut")
+    for i, m in ipairs(fm) do T.truthy(have[m], "the fill's mask " .. i) end
+    T.eq(#(o.__masks or {}), #fm, "no more, no fewer")
+    -- The frame changes size: the overlay follows the fill's new shape.
+    DUI:Set("UnitFrames", "target.width", 250)
+    stub.RunTimers()
+    have = {}
+    for _, m in ipairs(o.__masks or {}) do have[m] = true end
+    for i, m in ipairs(fill.__masks or {}) do T.truthy(have[m], "after a resize, the fill's mask " .. i) end
+end)
+end
+
 T.test("a cast you can't interrupt runs its own gradient", function()
     local h, ns = setup()
     ns.CastBar.cfg.fill = "pair"

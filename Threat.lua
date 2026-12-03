@@ -42,11 +42,20 @@ function Threat.ValuesSecret(unit, mob)
     return false
 end
 
+-- Whether mob keeps a threat list. Players and what they control (pets, totems)
+-- don't, though the game still answers threat for them in a fight, so an enemy
+-- player in a battleground would read as a mob attacking you or someone else.
+function Threat.HasList(mob)
+    if type(UnitPlayerControlled) ~= "function" or type(mob) ~= "string" then return true end
+    local v = UnitPlayerControlled(mob)
+    return isSecret(v) or v ~= true
+end
+
 -- Your (or unit's) standing on mob from the plain answers: "aggro" (it's on
 -- you), "warn" (close to pulling), "safe" (on its list, well below), or nil
 -- (not on its list, or the game won't say). Returns the status second.
 function Threat.Level(unit, mob)
-    if type(UnitThreatSituation) ~= "function" then return nil end
+    if type(UnitThreatSituation) ~= "function" or not Threat.HasList(mob) then return nil end
     local ok, status = pcall(UnitThreatSituation, unit, mob)
     status = ok and number(status) or nil
     if not status then return nil end

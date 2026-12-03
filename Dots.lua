@@ -674,13 +674,10 @@ local function meterTotals()
     if type(M) ~= "table" or type(M.GetCombatSessionSourceFromType) ~= "function" or not (E and S) then return nil end
     if type(M.IsDamageMeterAvailable) == "function" and M.IsDamageMeterAvailable() == false then return nil end
     local data = M.GetCombatSessionSourceFromType(S.Current, E.DamageDone, UnitGUID("player"))
-    local function open(t)
-        return not isSecret(t) and type(t) == "table" and (type(canaccesstable) ~= "function" or canaccesstable(t))
-    end
-    if not open(data) or not open(data.combatSpells) then return nil, "wait" end
+    if not DUI.Readable(data) or not DUI.Readable(data.combatSpells) then return nil, "wait" end
     local totals = {}
     for _, sp in ipairs(data.combatSpells) do
-        if open(sp) then
+        if DUI.Readable(sp) then
             local id, amount = sp.spellID, sp.totalAmount
             if isSecret(id) or isSecret(amount) then return nil, "wait" end
             if type(id) == "number" and type(amount) == "number" then totals[id] = (totals[id] or 0) + amount end

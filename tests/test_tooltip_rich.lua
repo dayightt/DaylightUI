@@ -1775,7 +1775,7 @@ T.test("rich tooltip: a recipe hovered on a trainer shows its row's icon, not th
     T.eq(Panel.Get(GameTooltip).items[1].icon.art:GetTexture(), 135846, "anywhere else the spell's own")
 end)
 
-T.test("rich tooltip: a spell's cooldown takes the range's tile", function()
+T.test("rich tooltip: a spell with a cooldown keeps its range tile", function()
     local _, Panel = login("rich")
     spells()
     fillSpell(172, {
@@ -1786,9 +1786,15 @@ T.test("rich tooltip: a spell's cooldown takes the range's tile", function()
     })
     local p = Panel.Get(GameTooltip)
     local tiles = kinds(p, "tiles")[1].list
+    T.eq(#tiles, 4, "cast, cost, range and cooldown")
     T.eq(stub.Text(tiles[1].value), "Instant")
-    T.eq(stub.Text(tiles[3].value), "8 sec")
-    T.eq(stub.Text(tiles[3].caption), "COOLDOWN")
+    T.eq(stub.Text(tiles[3].value), "30 yd")
+    T.eq(stub.Text(tiles[3].caption), "RANGE")
+    T.eq(stub.Text(tiles[4].value), "8 sec")
+    T.eq(stub.Text(tiles[4].caption), "COOLDOWN")
+    local across = 0
+    for _, t in ipairs(tiles) do across = across + t:GetWidth() end
+    T.truthy(across * p:GetScale() < GameTooltip:GetWidth(), "the card is wide enough for all four")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

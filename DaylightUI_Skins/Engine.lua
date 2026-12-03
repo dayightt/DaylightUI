@@ -364,7 +364,7 @@ function Engine.Dump(obj, depth, indent)
     indent = indent or ""
     local keys = {}
     for k, v in pairs(obj) do
-        if type(k) == "string" and type(v) == "table" and v.GetObjectType then keys[v] = k end
+        if type(k) == "string" and DUI.Readable(v) and v.GetObjectType then keys[v] = k end
     end
     if obj.GetRegions then
         for _, r in ipairs({ obj:GetRegions() }) do DUI.Print(indent .. "  " .. describe(r, keys)) end

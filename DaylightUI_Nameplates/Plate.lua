@@ -1879,7 +1879,7 @@ function Plate.UpdateThreatPct(p)
     local fs = p.threatPct
     if not p.threatPctOn then return end
     local pct
-    if DUI.Threat.Shared() and type(UnitDetailedThreatSituation) == "function" then
+    if DUI.Threat.Shared() and DUI.Threat.HasList(p.unit) and type(UnitDetailedThreatSituation) == "function" then
         local ok, _, _, scaled = pcall(UnitDetailedThreatSituation, "player", p.unit)
         if ok then pct = scaled end
     end

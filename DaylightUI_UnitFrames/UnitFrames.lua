@@ -3475,6 +3475,26 @@ function UF.LayoutPrediction(f)
         wedge.mask:SetPoint("TOP" .. back, wedge, "TOP" .. back, 0, 0)
         wedge.mask:SetPoint("BOTTOM" .. back, wedge, "BOTTOM" .. back, 0, 0)
         wedge.mask:SetWidth(4 * math.max(c, 0.01))
+        -- The wedge is also cut by this segment's own angled end. Without it, a
+        -- heal smaller than the slant filled the whole triangle while its end
+        -- stopped partway, and a square step showed below the end.
+        -- A texture takes three masks, so the wedge keeps only the clip of the
+        -- end the fill runs toward: it sits at the fill's edge, never near the
+        -- end the fill starts from.
+        local wtex, em = wedge:GetStatusBarTexture(), Style.GetFillMask(s)
+        if f.spec.slant then
+            Style.Clip(f, wtex, "inner", nil, growLeft and "left" or "right")
+            Style.LayoutSlant(f)
+        end
+        if not (em and em.added) then em = nil end
+        if wedge.edgeMask and wedge.edgeMask ~= em then
+            wtex:RemoveMaskTexture(wedge.edgeMask)
+            wedge.edgeMask = nil
+        end
+        if em and not wedge.edgeMask and wtex:GetNumMaskTextures() < 3 then
+            wtex:AddMaskTexture(em)
+            wedge.edgeMask = em
+        end
         -- The next segment starts where this one's fill ends.
         anchor = s:GetStatusBarTexture()
     end

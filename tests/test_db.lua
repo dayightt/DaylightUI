@@ -451,8 +451,19 @@ end)
 T.test("last light: a profile from before starts with it off, a new one on", function()
     local Check = require("release_check")
     local data = require("release_data")
-    local DUI = Check.Load(data.saved)
-    T.eq(DUI:Get("QoL", "lastLight"), false, "a 2.5.6 profile starts with it off")
+    -- The newest release's snapshot is already past this step: undo it, so
+    -- the profiles read as they did before Last light came.
+    local before = {}
+    for k, v in pairs(data.saved) do before[k] = v end
+    before.profileData = {}
+    for name, p in pairs(data.saved.profileData) do
+        local copy = {}
+        for k, v in pairs(p) do copy[k] = v end
+        copy.lastLightOff1 = nil
+        before.profileData[name] = copy
+    end
+    local DUI = Check.Load(before)
+    T.eq(DUI:Get("QoL", "lastLight"), false, "a profile from before starts with it off")
     local pd = DaylightUIDB.profileData
     local name = DUI.DB.activeName
     T.eq(pd[name].lastLightOff1, true)

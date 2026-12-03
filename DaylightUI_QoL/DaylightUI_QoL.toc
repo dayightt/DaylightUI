@@ -38,5 +38,6 @@ Campfire.lua
 LastLight.lua
 Fishing.lua
 CursorRing.lua
+Battleground.lua
 Options.lua
 Module.lua

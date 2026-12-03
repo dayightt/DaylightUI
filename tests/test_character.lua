@@ -1898,6 +1898,23 @@ T.test("character sets: leaving a slot out of the set you're wearing saves at on
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("character sets: the set button says it can be dragged onto an action bar", function()
+    local _, ns = setsWorld()
+    local panel = openSets(ns)
+    local W = DaylightUI.Widgets
+    local was, tip = W.Tooltip, nil
+    W.Tooltip = function(_, title, desc) tip = { title, desc } end
+    panel.pick:GetScript("OnEnter")(panel.pick)
+    W.Tooltip = was
+    T.truthy(tip, "a tooltip on hover")
+    T.eq(tip[1], (C_EquipmentSet.GetEquipmentSetInfo(1)))
+    T.truthy(tip[2]:find("action bar", 1, true), tip[2])
+    panel.pick:GetScript("OnDragStart")(panel.pick)
+    T.eq(GameTooltip:IsShown(), false, "the hint goes when the set is picked up")
+    T.deq(CW.Calls("PickupEquipmentSet"), { 1 })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("character sets: Change its icon opens every game icon, the set's own first", function()
     local _, ns = setsWorld()
     local panel = openSets(ns)

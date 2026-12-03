@@ -43,11 +43,14 @@ local state = { rows = {}, ready = false, started = false }
 -- Whether the client has loaded the clubs: C_Club answers nothing before.
 function Data.Ready() return state.ready end
 
+local function chatLocked()
+    return type(C_ChatInfo) == "table" and type(C_ChatInfo.InChatMessagingLockdown) == "function"
+        and C_ChatInfo.InChatMessagingLockdown() == true
+end
+
 -- Chat lockdown: the roster can't be read now (the last plain read stays shown).
 function Data.Locked()
-    if type(C_ChatInfo) == "table" and type(C_ChatInfo.InChatMessagingLockdown) == "function"
-        and C_ChatInfo.InChatMessagingLockdown() == true then return true end
-    return state.lockedRead == true
+    return chatLocked() or state.lockedRead == true
 end
 
 function Data.ClubId()
@@ -145,9 +148,10 @@ local function read()
 end
 
 -- The members as plain rows, in the game's default order. During chat lockdown
--- the last read (or none) stays.
+-- the last read (or none) stays. A lockdown the client didn't report is tried
+-- again on the next change: the first secret id ends that try at once.
 function Data.Members()
-    if state.dirty and state.ready and not Data.Locked() then
+    if state.dirty and state.ready and not chatLocked() then
         state.dirty = false
         read()
     end
@@ -264,9 +268,28 @@ end
 -- game's window does on GUILD_ROSTER_UPDATE.
 function Data.Watch(on) state.watching = on and true or nil end
 
+-- The roster is also read while the window is closed, so a battleground or boss
+-- fight that starts before it was ever opened still has a list to show. A big
+-- guild's presence changes come often, so that read waits until READ_EVERY
+-- seconds have passed since the last one.
+Data.READ_EVERY = 30
+local function readLater()
+    if state.readPending then return end
+    local now = GetTime()
+    local wait = math.max(0, (state.readAt or -math.huge) + Data.READ_EVERY - now)
+    state.readPending = true
+    C_Timer.After(wait, function()
+        state.readPending = nil
+        if not state.dirty then return end
+        state.readAt = GetTime()
+        Data.Members()
+    end)
+end
+
 local changed = DUI.Soon(function()
     state.dirty = true
     DUI.Fire("GuildRoster")
+    if state.ready and not chatLocked() then readLater() end
 end)
 
 local EVENTS = { "PLAYER_GUILD_UPDATE", "GUILD_RANKS_UPDATE", "CLUB_MEMBER_UPDATED", "CLUB_MEMBER_PRESENCE_UPDATED",

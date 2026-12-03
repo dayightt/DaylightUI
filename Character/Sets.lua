@@ -538,7 +538,14 @@ function Sets.Build()
     f.stack = Win.Parts.Stack(f, { top = top + Sets.ROW_H + 10, bottom = 58 })
     f.foot = Win.Parts.Footer(f, { equal = true })
     f.pick:RegisterForDrag("LeftButton")
-    f.pick:SetScript("OnDragStart", function() Sets.PickUp(Sets.picked) end)
+    f.pick:SetScript("OnDragStart", function() W.HideTooltip(); Sets.PickUp(Sets.picked) end)
+    -- Nothing else says the set can be dragged out as an action bar button.
+    f.pick:HookScript("OnEnter", function(self)
+        local name = Sets.picked and api().GetEquipmentSetInfo(Sets.picked)
+        if name then W.Tooltip(self, name, L["Click to pick another set. Drag onto an action bar for a button that puts this set on."]) end
+    end)
+    f.pick:HookScript("OnLeave", function() W.HideTooltip() end)
+    f.pick:HookScript("OnClick", function() W.HideTooltip() end)
     local soon = DUI.Soon(function() Sets.Refresh() end)
     f:SetScript("OnEvent", function(_, event)
         -- The game has the saved set now, so its own list of left-out slots counts again.

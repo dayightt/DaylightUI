@@ -1251,3 +1251,38 @@ T.test("journal: a zone opening lifts its quests in, the chevron turns, the zone
     local zones = shown(f.list.stack.pieces, "zone")
     T.truthy(#zones < 2 or zones[2].glideKey ~= nil, "the next zone glides to its spot")
 end)
+
+-- In a dungeon the party's quest updates come many times a second. Each one
+-- rebuilt the rows under the mouse, so a click on a quest, Track or Back never
+-- landed. A log event with nothing new leaves the page alone.
+T.test("journal: quest log events with nothing new leave the rows under the mouse alone", function()
+    local J = load()
+    local f = open(J)
+    local s = f.list.stack
+    local begins = 0
+    local real = s.Begin
+    s.Begin = function(self, ...) begins = begins + 1; return real(self, ...) end
+    local before = row(f, 1)
+    for _ = 1, 20 do
+        stub.FireEvent("QUEST_LOG_UPDATE")
+        stub.FireEvent("UNIT_QUEST_LOG_CHANGED", "party1")
+        stub.RunTimers()
+    end
+    T.eq(begins, 0, "no rebuild for the same log")
+    T.truthy(row(f, 1) == before and before:IsShown(), "the same row stays put")
+    QW.state.quests[3].objs[1].have = 2
+    QW.state.quests[3].objs[1].text = "Okra: 2/3"
+    stub.FireEvent("QUEST_LOG_UPDATE")
+    stub.RunTimers()
+    T.eq(begins, 1, "a real change still refills")
+    row(f, 1):Click()
+    T.eq(f.quest:IsShown(), true, "the click opens its page")
+    local pageBegins = 0
+    local qs = f.quest.stack
+    local realQ = qs.Begin
+    qs.Begin = function(self, ...) pageBegins = pageBegins + 1; return realQ(self, ...) end
+    for _ = 1, 5 do stub.FireEvent("QUEST_LOG_UPDATE"); stub.RunTimers() end
+    T.eq(pageBegins, 0, "the page and its Back line stay put too")
+    f.quest.stack.pieces[1]:Click()
+    T.eq(f.list:IsShown(), true, "Back works")
+end)

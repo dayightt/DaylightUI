@@ -180,6 +180,31 @@ function Motion.Bump(region, from, dur)
     g:Play()
 end
 
+-- One second of a big countdown number: it eases in from `pop` times its size
+-- over `inDur`, holds, and shrinks to `shrink` while fading over the last
+-- `outDur`. into is how far through the second it is (0 to 1). Returns the
+-- scale and alpha to set; with motion off it stands still.
+Motion.BEAT = { pop = 1.25, shrink = 0.85, inDur = Motion.FAST, outDur = 0.15 }
+function Motion.Beat(into, pop, shrink, inDur, outDur)
+    if not Motion.On() then return 1, 1 end
+    local B = Motion.BEAT
+    pop, shrink = pop or B.pop, shrink or B.shrink
+    inDur, outDur = inDur or B.inDur, outDur or B.outDur
+    local function ease(p)
+        if p <= 0 then return 0 end
+        if p >= 1 then return 1 end
+        return 1 - (1 - p) ^ 3
+    end
+    if into < inDur then
+        local e = ease(into / inDur)
+        return pop - (pop - 1) * e, e
+    elseif into > 1 - outDur then
+        local e = ease((into - (1 - outDur)) / outDur)
+        return 1 - (1 - shrink) * e, 1 - e
+    end
+    return 1, 1
+end
+
 -- Full alpha fading to nothing.
 function Motion.Flash(texture, dur)
     if not Motion.On() then texture:Hide(); return end

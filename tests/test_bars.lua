@@ -3109,3 +3109,56 @@ T.test("bars: a spell hovered in the spellbook lights the buttons holding it, an
     stub.LeaveCombat()
     noBlocked()
 end)
+
+-- Macro names switched off stay off on every bar: after a reload, a page or
+-- form change, a slot change and a bar look of its own.
+T.test("macro names: switched off, no bar shows them", function()
+    login({ slots = { [1] = { texture = "m", macro = 5, text = "Mod" },
+                      [62] = { texture = "h", macro = 6, text = "Ham" } } })
+    stub.AlphaRule = true    -- a text color's alpha is the text's alpha, as in game
+    DaylightUI:Set("ActionBars", "look.macroNames", false)
+    stub.RunTimers()
+    local function shown(b) return b.Name:IsShown() and b.Name:GetAlpha() > 0 and (b.Name:GetText() or "") ~= "" end
+    for _, key in ipairs({ "main", "bar2" }) do
+        for i = 1, 12 do T.falsy(shown(btn(key, i)), key .. " " .. i .. " after the switch") end
+    end
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 1)
+    stub.FireEvent("UPDATE_BINDINGS")
+    stub.FireEvent("ACTIONBAR_PAGE_CHANGED")
+    stub.RunTimers()
+    for _, key in ipairs({ "main", "bar2" }) do
+        for i = 1, 12 do T.falsy(shown(btn(key, i)), key .. " " .. i .. " after events") end
+    end
+    stub.AlphaRule = nil
+end)
+
+T.test("macro names: saved off, a reload doesn't bring them back", function()
+    local slots = { [1] = { texture = "m", macro = 5, text = "Mod" },
+                    [62] = { texture = "h", macro = 6, text = "Ham" } }
+    login({ slots = slots })
+    DaylightUI:Set("ActionBars", "look.macroNames", false)
+    stub.AlphaRule = true
+    relog(DaylightUIDB, slots)
+    stub.RunTimers()
+    local function shown(b) return b.Name:IsShown() and b.Name:GetAlpha() > 0 and (b.Name:GetText() or "") ~= "" end
+    T.falsy(shown(btn("main", 1)), "bar 1's macro")
+    T.falsy(shown(btn("bar2", 2)), "bar 2's macro")
+    stub.AlphaRule = nil
+end)
+
+T.test("macro names and keybinds: switched off, a palette change keeps them off", function()
+    login({ bindings = BINDINGS, slots = { [1] = { texture = "m", macro = 5, text = "Mod" } } })
+    stub.AlphaRule = true
+    DaylightUI:Set("ActionBars", "look.macroNames", false)
+    DaylightUI:Set("ActionBars", "look.keybind", false)
+    stub.RunTimers()
+    local b = btn("main", 1)
+    local key = AB().Skin.GetParts(b).key
+    T.eq(b.Name:GetAlpha(), 0, "macro name hidden")
+    T.eq(key:GetAlpha(), 0, "keybind hidden")
+    DaylightUI.Fire("PaletteChanged")
+    stub.RunTimers()
+    T.eq(b.Name:GetAlpha(), 0, "macro name still hidden after a palette change")
+    T.eq(key:GetAlpha(), 0, "keybind still hidden after a palette change")
+    stub.AlphaRule = nil
+end)

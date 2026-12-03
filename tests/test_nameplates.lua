@@ -33,6 +33,11 @@ local function world()
     _G.issecure = function() return false end
     _G.UnitCanAttack = function(_, u) local x = stub.units[u]; return x ~= nil and x.hostile == true end
     _G.UnitReaction = function(u) local x = stub.units[u]; return x and x.reaction end
+    -- Players and what they control (pets, totems): `controlled` marks the rest.
+    _G.UnitPlayerControlled = function(u)
+        local x = stub.units[u]
+        return x ~= nil and (x.isPlayer == true or x.controlled == true)
+    end
     _G.IsInInstance = function() return false end
     _G.UnitGroupRolesAssigned = function() return stub.role or "DAMAGER" end
     Enum.TooltipDataLineType = { QuestObjective = 8, QuestTitle = 17, QuestPlayer = 18 }
@@ -886,6 +891,42 @@ T.test("nameplates: threat for damage and healers: yellow on someone else, orang
     threatOn("nameplate1", 2, 100)
     T.near(fillRed(p), S.Soften(0.92, 0.2, 0.18), 1e-6, "it's on you: red")
     stub.inGroup = false
+end)
+
+T.test("nameplates: enemy players and their pets keep their colors in a battleground, never threat's", function()
+    login(function()
+        stub.role = "DAMAGER"
+        stub.units.nameplate4 = { name = "Tommy Ashbringer", isPlayer = true, hostile = true, class = "PALADIN",
+                                  reaction = 2, health = 70, maxHealth = 100 }
+        stub.units.nameplate5 = { name = "Wolf", controlled = true, hostile = true, reaction = 2, health = 70, maxHealth = 100 }
+    end)
+    DaylightUI:Set("Nameplates", "threatPct", true)
+    stub.RunTimers()
+    stub.inGroup = true   -- a battleground puts you in a raid
+    local enemy, pet = added("nameplate4"), added("nameplate5")
+    local classColor, petColor = fillRed(enemy), fillRed(pet)
+    -- The game still answers threat for them mid-fight: on you, and on someone else.
+    for _, status in ipairs({ 3, 0, 1 }) do
+        threatOn("nameplate4", status, 100)
+        threatOn("nameplate5", status, 100)
+        T.near(fillRed(enemy), classColor, 1e-6, "status " .. status .. ": the enemy player keeps the class color")
+        T.isnil(enemy.threatState, "no threat state on a player")
+        T.falsy(enemy.threatPct:IsShown(), "no threat % on a player")
+        T.near(fillRed(pet), petColor, 1e-6, "status " .. status .. ": their pet keeps its color")
+        T.isnil(pet.threatState)
+    end
+    DaylightUI:Set("Nameplates", "threatSolo", true)
+    stub.inGroup = false
+    stub.RunTimers()
+    threatOn("nameplate4", 3, 100)
+    T.near(fillRed(enemy), classColor, 1e-6, "solo world PvP: attacking you, still the class color")
+    -- A mob in the same fight still shows threat.
+    stub.inGroup = true
+    local mob = added("nameplate1")
+    threatOn("nameplate1", 0, 40)
+    T.eq(mob.threatState, "lost", "a mob keeps its threat color")
+    stub.inGroup = false
+    stub.role = nil
 end)
 
 T.test("nameplates: threat colors when solo: a mob on you turns red, the rest stay normal, no pulse", function()

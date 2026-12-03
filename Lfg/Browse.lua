@@ -252,7 +252,8 @@ local function wanted(r)
         for role in pairs(Browse.need) do if can[Data().ROLE_KEY[role]] then return true end end
         return false
     end
-    local _, open = Data().Places(r)
+    local _, open, free = Data().Places(r)
+    if free > 0 then return true end
     for role in pairs(Browse.need) do if (open[role] or 0) > 0 then return true end end
     return false
 end
@@ -312,10 +313,11 @@ function Browse.Spec(r)
             people[#people + 1] = { role = m.role, name = ns.Rows.Named(m.name, m.class), level = m.level }
         end
         if ns.Rows.Spots(r) then
-            local _, open = Data().Places(r)
+            local _, open, free = Data().Places(r)
             for _, role in ipairs(Data().ROLES) do
                 for _ = 1, open[role] do people[#people + 1] = { role = role, open = true, name = L["Open spot"] } end
             end
+            for _ = 1, free do people[#people + 1] = { open = true, name = L["Open spot"] } end
         end
         if #people > 0 then rows[#rows + 1] = { label = L["In the group"], people = people } end
         if not ns.Rows.Spots(r) then

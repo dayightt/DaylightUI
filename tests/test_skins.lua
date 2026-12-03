@@ -698,6 +698,26 @@ T.test("skins: a window's pages are watched for being shown, a list's rows aren'
     T.eq(shown, 1, "a page turned is")
 end)
 
+-- The client locks some tables against addon code: reading a field errors
+-- "cannot be accessed while tainted", and canaccesstable says false. The guild
+-- window holds one, and the walk lists every field of a window it visits.
+T.test("skins: a window holding a table the client locks is walked without an error", function()
+    local f
+    login(function() f = window("TestLockedFrame") end)
+    local locked = setmetatable({}, {
+        __index = function() error("attempted to index a table that cannot be accessed while tainted", 2) end,
+    })
+    local had = _G.canaccesstable
+    _G.canaccesstable = function(t) return t ~= locked end
+    f.selectedClubInfo = locked
+    f.Inset.privileges = locked
+    local Kit = stub.skins.Kit
+    Kit.Window(f)
+    Kit.Auto(f)
+    _G.canaccesstable = had
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("skins: the template skins every standard part of a window, however deep", function()
     local f, p
     login(function() f, p = standardWindow("TestWindowFrame") end)

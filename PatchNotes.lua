@@ -11,7 +11,20 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", new = {
+        { "Unlock mode", "Alt-click a frame's handle to reach the one under it, and each Quality of Life banner and timer has its own box in the unlock list" },
+        { "Quality of Life", "Battleground timers: a new start countdown, and in Alterac Valley and Arathi Basin each side's towers, graveyards or bases, how long until a base being taken falls (even after a /reload), which side wins Arathi Basin first, and Shift-click a base to tell your team" },
+    }, fixed = {
+        { "Guild", "The guild roster shows your guild in battlegrounds and boss fights even if you hadn't opened it before, instead of an empty list" },
+        { "Tooltip", "Spell tooltips show the spell's range again when it also has a cooldown" },
+        { "Group finder", "Open spots in groups bigger than five (like Upper Blackrock Spire) no longer all show as tank spots" },
+        { "Action bars", "Macro names stay hidden when Show macro names is off, and switched-off keybinds stay hidden after a color change" },
+        { "Unit frames", "Small incoming heals and shields on angled health bars keep a clean slanted edge instead of a jagged step" },
+        { "Appearance", "Each card under Themes shows that theme's own border and window colors, not the look you have on now" },
+        { "Auction House", "Selling part of a stack no longer moves that item down the Sell list, so Post goes on to the next item" },
+        { "Quests", "The quest log no longer keeps redrawing in dungeons, so clicking a quest, Track or Back works again" },
+        { "Professions", "A profession's tab opens it again after you train its next rank, without a /reload" },
+    } },
     { version = "2.6", date = "2026-12-02", summary = "Daylight UI's own guild window, a warm Last light scene when you die, and lots of fixes.", new = {
         { "Guild", "The guild window is now Daylight UI's own: search and filter the roster, a member's card beside the list, guild chat, news and info in one place. The swap icon in its header gives the game's window back" },
         { "Quality of Life", "Last light: dying dims the screen to a warm pool of light around you, and coming back to life opens it again (Quality of Life > Resting, on for new profiles)" },

@@ -226,7 +226,17 @@ end
 
 function Craft.MakeTabs(f)
     local tabs = ns.Data.Tabs()
-    if Craft.tabs and sameTabs(tabs, Craft.tabs) then return end
+    if Craft.tabs and sameTabs(tabs, Craft.tabs) then
+        -- A rank trained since (Journeyman Blacksmithing) is a new spell for the
+        -- same profession: each tab takes its profession's spell as it is now.
+        local spellOf = {}
+        for _, t in ipairs(tabs) do spellOf[t.skillLine] = t.spellID end
+        for _, b in ipairs(f.tabs or {}) do
+            if spellOf[b.id] then b.spellID = spellOf[b.id] end
+        end
+        Craft.tabs = tabs
+        return
+    end
     Craft.tabs = tabs
     for _, b in ipairs(f.tabs or {}) do b:Hide() end
     if #tabs < 2 then

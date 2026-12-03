@@ -291,13 +291,15 @@ end
 local function classIcon(tex, token)
     tex:SetDesaturated(false)
     tex:SetVertexColor(1, 1, 1, 1)
-    local atlas = token and ("classicon-" .. string.lower(token))
-    if atlas and type(C_Texture) == "table" and type(C_Texture.GetAtlasInfo) == "function" and C_Texture.GetAtlasInfo(atlas) then
-        tex:SetAtlas(atlas)
+    local file, l, r, t, b = Style.ClassIcon(token)
+    if file then
+        tex:SetTexture(file)
+        tex:SetTexCoord(l, r, t, b)
         return
     end
     -- No class art: a square in the class color.
     tex:SetTexture(Parts.WHITE)
+    tex:SetTexCoord(0, 1, 0, 1)
     tex:SetVertexColor(Style.ClassTextColor(token))
 end
 

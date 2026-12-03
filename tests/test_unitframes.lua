@@ -477,6 +477,42 @@ T.test("incoming heals and absorbs hang off the health fill, heals first", funct
     T.near(f.heals.wedge:GetWidth(), f.healthCut)
 end)
 
+-- A heal smaller than the slant: the wedge used to fill the whole triangle
+-- under the fill's edge while the heal's own angled end stopped partway, so a
+-- square step showed below it (seen in game). Each wedge wears its segment's
+-- angled end, so the two lines stay parallel at any amount.
+T.test("a heal smaller than the slant keeps one straight angled end", function()
+    local S
+    local function wears(tex, m)
+        for _, x in ipairs(tex.__masks or {}) do if x == m then return true end end
+        return false
+    end
+    local function check(f, label)
+        S = DaylightUI.Style
+        for _, s in ipairs({ f.heals, f.absorbs }) do
+            local m = S.GetFillMask(s)
+            T.truthy(m and m.added, label .. ": the segment's end is angled")
+            T.truthy(wears(s.wedge:GetStatusBarTexture(), m), label .. ": its wedge is cut by that end")
+            T.truthy(#(s.wedge:GetStatusBarTexture().__masks or {}) <= 3, label)
+        end
+    end
+    local f, ns = make(TARGET, TCFG)
+    stub.units.target = { name = "Pal", isPlayer = true, class = "MAGE", health = 20, maxHealth = 50, pct = 40,
+                          incoming = 1, absorbs = 1 }
+    ns.UF.UpdateAll(f, true)
+    check(f, "target")
+    local g, gns = make({ unit = "player", label = "Player", power = true, slant = "right", tab = true },
+        { width = 220, height = 50, powerHeight = 13, showName = true, slant = true, slantOuter = true })
+    check(g, "player, both ends angled")
+    -- Laid out again (a setting changed): still one cut each, not two.
+    gns.UF.LayoutPrediction(g)
+    local n = 0
+    for _, x in ipairs(g.heals.wedge:GetStatusBarTexture().__masks or {}) do
+        if x == S.GetFillMask(g.heals) then n = n + 1 end
+    end
+    T.eq(n, 1, "laid out again: one cut")
+end)
+
 T.test("heal and shield bars follow the health bar's size (laid out before it had one)", function()
     local f = make(TARGET, TCFG)
     f.health:SetWidth(0)

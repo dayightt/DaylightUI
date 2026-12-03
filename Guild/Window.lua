@@ -92,13 +92,17 @@ function Window.Header()
     local rank = type(GetGuildInfo) == "function" and select(2, GetGuildInfo("player")) or nil
     if DUI.IsSecret(rank) then rank = nil end
     local parts = {}
-    if ns.Data.Locked() then
-        parts[1] = L["The roster updates again once chat is no longer locked down."]
-    elseif ns.Data.Ready() then
+    -- In chat lockdown the counts are the last read's, and the line says it's
+    -- paused; the roster page itself explains why when it has nothing.
+    local locked = ns.Data.Locked()
+    if ns.Data.Ready() then
         local online, all = Window.Counts()
-        parts[#parts + 1] = string.format(L["%s online"], pop(online))
-        parts[#parts + 1] = string.format(L["%s members"], pop(all))
+        if all > 0 or not locked then
+            parts[#parts + 1] = string.format(L["%s online"], pop(online))
+            parts[#parts + 1] = string.format(L["%s members"], pop(all))
+        end
     end
+    if locked then parts[#parts + 1] = L["Roster paused"] end
     if rank then parts[#parts + 1] = rank end
     Win.SetTitle(f, club.name or GUILD or L["Guild"], nil, table.concat(parts, " · "))
     Window.Tabard(f.portrait, f.emblem)

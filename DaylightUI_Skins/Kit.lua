@@ -60,7 +60,9 @@ local function once(op, obj)
     return true
 end
 
-local function isTable(x) return type(x) == "table" end
+-- A table Daylight UI may read: the client locks a few of its own (the guild
+-- window holds one), and reading a field of those errors.
+local isTable = DUI.Readable
 local function kind(x) return isTable(x) and type(x.GetObjectType) == "function" and x:GetObjectType() or nil end
 
 -- The walks that run every time a window shows or a list row refills read a
