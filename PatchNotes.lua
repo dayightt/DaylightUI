@@ -12,6 +12,7 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", fixed = {
+        { "Guild", "The guild roster shows your guild in battlegrounds and boss fights even if you hadn't opened it before, instead of an empty list" },
         { "Tooltip", "Spell tooltips show the spell's range again when it also has a cooldown" },
         { "Group finder", "Open spots in groups bigger than five (like Upper Blackrock Spire) no longer all show as tank spots" },
         { "Action bars", "Macro names stay hidden when Show macro names is off, and switched-off keybinds stay hidden after a color change" },

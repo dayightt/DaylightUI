@@ -2236,3 +2236,64 @@ T.test("window: the headset joins the picked channel's voice, then leaves it; on
     T.eq(#GW.Calls("VoiceJoin"), 0)
     clean()
 end)
+
+T.test("data: a battleground that starts before the window was ever opened still has the roster", function()
+    -- Nothing asks for Members() before the lockdown: the window was never opened.
+    local ns = load()
+    frame()
+    stub.SetRestriction("PvPMatch", true)
+    stub.SetRestriction("Chat", true)
+    frame()
+    T.truthy(ns.Data.Locked())
+    T.eq(#ns.Data.Members(), 12)
+    for _, r in ipairs(ns.Data.Members()) do T.falsy(issecretvalue(r.name)) end
+    -- Opened in the battleground: the rows show, the line keeps the counts and says it's paused.
+    local f = open(ns)
+    T.eq(#ns.Roster.page.table.rows > 0, true, "rows drawn")
+    T.falsy(ns.Roster.page.empty:IsShown())
+    local sub = f.sub:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    T.eq(sub, "7 online · 12 members · Roster paused · Officer")
+    stub.SetRestriction("Chat", false)
+    stub.SetRestriction("PvPMatch", false)
+    clean()
+end)
+
+T.test("data: the background read waits READ_EVERY seconds between reads", function()
+    local ns = load()
+    frame()
+    local asked = #GW.Calls("GetMemberInfo")
+    T.eq(asked, 12, "read once with the window closed")
+    -- The fake timers run at once whatever their delay, so look at the delay asked.
+    local waits = {}
+    local after = C_Timer.After
+    C_Timer.After = function(t, fn) waits[#waits + 1] = t; return after(t, fn) end
+    GW.Presence("Odessa", "Online")
+    frame()
+    C_Timer.After = after
+    local longest = 0
+    for _, w in ipairs(waits) do longest = math.max(longest, w) end
+    T.eq(longest, ns.Data.READ_EVERY)
+    clean()
+end)
+
+T.test("data: a lockdown the client didn't report doesn't stop the roster for good", function()
+    -- The client hands back secret ids while InChatMessagingLockdown still says no.
+    local ns = load()
+    frame()
+    local said = C_ChatInfo.InChatMessagingLockdown
+    C_ChatInfo.InChatMessagingLockdown = function() return false end
+    stub.SetRestriction("Chat", true)
+    GW.Roster()
+    frame()
+    T.truthy(ns.Data.Locked(), "the secret read marks it locked")
+    T.eq(#ns.Data.Members(), 12, "the last read stays")
+    stub.SetRestriction("Chat", false)
+    GW.Presence("Odessa", "Online")
+    frame()
+    T.falsy(ns.Data.Locked(), "read again once it ends")
+    local odessa
+    for _, r in ipairs(ns.Data.Members()) do if r.name == "Odessa" then odessa = r end end
+    T.eq(odessa.presence, "online")
+    C_ChatInfo.InChatMessagingLockdown = said
+    clean()
+end)
