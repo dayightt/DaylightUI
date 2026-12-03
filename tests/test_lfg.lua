@@ -1073,9 +1073,10 @@ T.test("lfg: Who filters by race, class and zone in the /who itself, each a labe
     local function top(f) for n = 1, f:GetNumPoints() do local pt, _, _, _, py = f:GetPoint(n); if pt == "TOPLEFT" then return py end end end
     T.truthy(-select(5, page.sortBy:GetPoint(1)) + page.sortBy:GetHeight() <= -top(page.panel) + page.panel:GetHeight(), "the drop-downs inside it")
     T.truthy(-top(page.stack.scroll) >= -top(page.panel) + page.panel:GetHeight(), "the list under it")
-    -- Search and Reset: under the drop-downs, in the panel, at its right end; Search the last.
+    -- Search and Reset: on the search box's row, in the panel, at its right end; Search the last.
     local function y(f) return select(5, f:GetPoint(1)) end
-    T.truthy(y(page.go) < y(page.sortBy), "Search under the drop-downs")
+    T.eq(y(page.go), y(page.search), "Search on the search box's row")
+    T.eq(select(5, page.reset:GetPoint(1)), 0, "Reset level with Search (centered on it)")
     T.truthy(-y(page.go) + page.go:GetHeight() <= -top(page.panel) + page.panel:GetHeight(), "inside the panel")
     T.eq(select(3, page.go:GetPoint(1)), "TOPRIGHT", "Search at the right end")
     T.eq(select(2, page.reset:GetPoint(1)), page.go, "Reset left of Search")
@@ -1152,7 +1153,7 @@ T.test("lfg: Who filters by race, class and zone in the /who itself, each a labe
     T.eq(page.note:GetText(), "Searching...")
     stub.RunTimers()
     T.falsy(page.seek:IsShown(), "no longer waiting")
-    T.eq(page.note:GetText(), "Nothing came back. Press Enter to search again.")
+    T.eq(page.note:GetText(), "Nothing came back. Press Enter or Search to try again.")
     LW.state.silentWho = nil
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -1231,20 +1232,30 @@ T.test("lfg: Who's drop-downs follow the window while it is dragged narrower, ne
     T.truthy(narrow < wide, "narrower window, narrower drop-downs")
     T.truthy(narrow + 3 * DaylightUI.Widgets.CHIP_GAP <= 480 - 2 * 16 - 2 * 12, "the four and their gaps fit the panel: " .. narrow)
     T.truthy(one > 0)
-    -- Search and Reset beside the drop-downs when there is room, under them when not.
+    -- Search and Reset stay on the search box's row at any width, and the box takes what they leave.
     local W = ns.Who
     local function y(f) return select(5, f:GetPoint(1)) end
     page:GetScript("OnSizeChanged")(page, 1100, 500)
-    T.truthy(W.beside, "wide: beside")
-    T.eq(y(page.go), y(page.sortBy), "on the drop-downs' row")
-    local tall = page.panel:GetHeight()
-    local topBeside = y(page.stack.scroll)
+    T.eq(y(page.go), y(page.search), "wide: on the search box's row")
+    local h, topWide = page.panel:GetHeight(), y(page.stack.scroll)
     page:GetScript("OnSizeChanged")(page, 480, 500)
-    T.falsy(W.beside, "narrow: under")
-    T.truthy(y(page.go) < y(page.sortBy), "under the drop-downs")
-    T.truthy(page.panel:GetHeight() > tall, "the panel grows to hold them")
-    T.truthy(y(page.stack.scroll) < topBeside, "and the list starts lower")
+    T.eq(y(page.go), y(page.search), "narrow: still on it")
+    T.eq(page.panel:GetHeight(), h, "the panel keeps its height")
+    T.eq(y(page.stack.scroll), topWide, "and the list its top")
+    local function right(f) for k = 1, f:GetNumPoints() do local pt, _, _, px = f:GetPoint(k); if pt == "TOPRIGHT" then return px end end end
+    T.truthy(right(page.search) < right(page.go) - page.go:GetWidth() - page.reset:GetWidth(), "the box ends where Reset starts")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: the filter panel's side bar is painted again when the page draws, so a new accent shows at once", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "who")
+    local edge = ns.Who.page.panel.edge
+    edge:SetVertexColor(1, 0, 1, 1)   -- what an old accent left
+    ns.Who.PaintBar(ns.Who.page)
+    local r, g, b = edge:GetVertexColor()
+    T.truthy(not (r == 1 and g == 0 and b == 1), "back to the accent")
 end)
 
 local function ids_of(set) local t = {} for k in pairs(set) do t[#t + 1] = k end return t end

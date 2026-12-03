@@ -219,8 +219,13 @@ function Rows.Panel(page, panel)
     panel.edge:SetWidth(Rows.EDGE_W)
     panel.edge:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, 0)
     panel.edge:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 0, 0)
-    Style.PaintAccent(panel.edge, 0.9)
+    Rows.PaintPanel(panel)
     return panel
+end
+
+-- The side bar in the accent as it is now (a page paints it again each time it draws).
+function Rows.PaintPanel(panel)
+    Style.PaintAccent(panel.edge, 0.9)
 end
 
 -- A class's icon for a row's left end: { file, l, r, t, b } as the unit frames' Class icons
