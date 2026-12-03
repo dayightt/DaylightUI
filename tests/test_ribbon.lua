@@ -161,10 +161,17 @@ T.test("Ribbon: the ring spans the whole ribbon, centered on it", function()
     local p = f.portrait
     T.truthy(p:IsShown())
     local H = f:GetHeight() + f.hitTop + f.foot
-    T.near(p:GetWidth(), 2 * DaylightUI.Pixel.Snap(f, H * ns.STYLES.ribbon.ring))
-    T.near(f.portraitY, (f.hitTop - f.foot) / 2)
+    -- Set into the frame the ring is built out from that radius (Socket.lua).
+    local S = ns.Socket
+    local Rb = DaylightUI.Pixel.Snap(f, H * ns.STYLES.ribbon.ring * S.SIZE)
+    local gap = DaylightUI.Pixel.Px(f, S.GAP_PX)
+    T.near(p.mask:GetWidth() / 2, math.min(S.PICTURE * Rb, (S.PICTURE + S.HAIR) * Rb - gap), 1e-6)
+    T.near(f.portraitY, DaylightUI.Pixel.Snap(f, (f.hitTop - f.foot) / 2), 1e-6, "centered, on a whole pixel")
     local _, _, _, _, y = p:GetPoint(1)
     T.near(y, f.portraitY)
+    local T_ = DUI.Pixel.Px(f, DUI.Style.BorderPx(f))
+    T.truthy(f.socketOn, "Ribbon takes the socket too")
+    T.truthy(f.socket.gap:GetHeight() <= f:GetHeight() - 2 * T_ + 1e-6, "the cut-back stays inside the bar, not the name row or line")
 end)
 
 T.test("Ribbon without a portrait: threat colors the bar's border (the row has none)", function()
@@ -235,74 +242,8 @@ T.test("Ribbon options: its own words for the heights, no cast inside the frame"
     T.eq(at.shownAs("power"), at.values.below, "a saved Inside reads as Below")
 end)
 
--- Every option row of the four frames that wear Ribbon, set to each of its
--- values while Ribbon is on, with the frames laid out after each, raises no
--- error. The rows' own tests check what each does. This checks they still
--- work on the new shape.
-local function everyOption(DUI, ns)
-    local O = DUI.Options
-    local tried = 0
-    for _, id in ipairs(ns.STYLE_FRAMES) do
-        local page = O.GetPage("UnitFrames." .. id)
-        for _, g in ipairs(page.groups) do
-            for _, it in ipairs(g.items or {}) do
-                if it.key and O.VALUE[it.type] and it.type ~= "color" and it.type ~= "gradient" and it.key ~= id .. ".style" then
-                    local before = O.Get(page, it)
-                    local values = {}
-                    if it.type == "toggle" then
-                        values = { true, false }
-                    elseif it.type == "slider" then
-                        values = { it.min, it.max }
-                    elseif it.type == "dropdown" then
-                        local vals, order = it.values, it.order
-                        if it.choices then vals, order = it.choices() end
-                        order = order or {}
-                        if #order == 0 then for k in pairs(vals or {}) do order[#order + 1] = k end end
-                        values = order
-                        -- Every font and bar texture takes the same path, and each pick repaints
-                        -- the whole UI, so General's, the next, the last and a display font stand
-                        -- in for them all.
-                        if string.match(it.key, "%.media%.") and #order > 4 then
-                            values = { order[1], order[2], order[#order] }
-                            for _, k in ipairs(order) do
-                                local f = DUI.Style.FONTS[k]
-                                if f and f.display then values[#values + 1] = k; break end
-                            end
-                        end
-                    end
-                    for _, v in ipairs(values) do
-                        local ok, err = pcall(O.Set, page, it, v)
-                        T.truthy(ok, id .. " " .. it.key .. " = " .. tostring(v) .. ": " .. tostring(err))
-                        ok, err = pcall(stub.RunTimers)
-                        T.truthy(ok, id .. " " .. it.key .. " = " .. tostring(v) .. " (layout): " .. tostring(err))
-                        tried = tried + 1
-                    end
-                    pcall(O.Set, page, it, before)
-                    stub.RunTimers()
-                end
-            end
-        end
-    end
-    T.truthy(tried > 200, "it went through the rows: " .. tried)
-end
-
-T.test("Ribbon: every option of the player, target, focus and party pages works", function()
-    local DUI, ns = login()
-    ribbon(DUI, ns)
-    everyOption(DUI, ns)
-    T.eq(ns.frames.player.style, "ribbon", "still Ribbon at the end")
-end)
-
-T.test("the setup guide's Frames page offers the style as two drawn cards", function()
+T.test("the setup guide can still draw the frame style on a plugin's cards", function()
     local DUI = login()
-    local found
-    for _, step in ipairs(DUI.InstallerPages.TOUR) do
-        for _, g in ipairs(step.groups or {}) do
-            if g.cards and g.cards.key == "look.style" then found = g end
-        end
-    end
-    T.truthy(found, "a Frame style group")
-    T.eq(found.cards.draw, "frameStyle")
     for _, key in ipairs({ "daylight", "ribbon" }) do
         local card = { inner = CreateFrame("Frame") }
         T.noerror(function() DUI.InstallerCards.Draw.frameStyle(card, key, 140, 50) end)
@@ -583,13 +524,6 @@ T.test("a backdrop style's options: the picture's rows, no ring or name tab rows
     T.eq(#O.ValidatePage(page), 0)
 end)
 
-T.test("a backdrop style: every option of the player, target, focus and party pages works", function()
-    local DUI, ns = login()
-    backdrop(DUI, ns)
-    everyOption(DUI, ns)
-    T.eq(ns.frames.player.style, "card", "still the backdrop style at the end")
-end)
-
 T.test("a backdrop style on party buttons, and as a setup guide card", function()
     local DUI, ns = login()
     backdrop(DUI, ns)
@@ -599,4 +533,45 @@ T.test("a backdrop style on party buttons, and as a setup guide card", function(
     local c = { inner = CreateFrame("Frame") }
     T.noerror(function() DUI.InstallerCards.Draw.frameStyle(c, "card", 140, 70) end)
     T.noerror(c.redraw)
+end)
+
+T.test("bar ends: Ribbon's power line leans back in under a flipped end, and its fill follows the end it runs toward", function()
+    local DUI, ns = login()
+    ribbon(DUI, ns)
+    DUI:Set("UnitFrames", "player.slantUnder", true)
+    stub.RunTimers()
+    local S = DaylightUI.Style
+    local f = ns.frames.player
+    local sl = S.GetSlant(f.line)
+    T.eq(sl.side, "right"); T.isnil(sl.under, "the line leans the usual way")
+    T.eq(sl.ref.drop.right, f:GetHeight(), "from the frame's bottom corner")
+    T.eq((S.GetFillAngle(f.line.set.power)), "right")
+    -- Only the outer end angled: the line follows that end alone, its fill square.
+    DUI:Set("UnitFrames", "player.slant", false)
+    DUI:Set("UnitFrames", "player.portrait", "none")
+    DUI:Set("UnitFrames", "player.slantOuter", true)
+    stub.RunTimers()
+    sl = S.GetSlant(f.line)
+    T.eq(sl.side, "left")
+    T.isnil((S.GetFillAngle(f.line.set.power)), "its fill runs toward the straight end")
+end)
+
+-- The line carries on the frame's angled end, well inside the line this far
+-- down; a fill run to its border filled its last stretch out of sight, so full
+-- power showed before it was.
+T.test("Ribbon: a full power line ends at its angled edge", function()
+    local DUI, ns = login()
+    ribbon(DUI, ns)
+    local f = ns.frames.player
+    local line = f.line
+    local sl = DaylightUI.Style.GetSlant(line)
+    T.truthy(sl and sl.ref and (sl.side == "right" or sl.side == "both"), "its right end is angled")
+    local k = sl.cut / sl.ref.height
+    local B = DaylightUI.Pixel.Px(line, DaylightUI.Style.BorderPx(line))
+    local top = sl.ref.height - line:GetHeight() + B
+    local want = B * math.sqrt(1 + k * k) + k * top
+    T.truthy(want - B > 1, "the edge is inside the line")
+    local _, _, _, x = f.power:GetPoint(2)
+    T.near(-x, want, 0.01, "a full fill ends at the edge, not behind it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

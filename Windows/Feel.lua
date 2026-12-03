@@ -81,9 +81,18 @@ end
 
 -- Start or replace one kind of move on a frame. With motion off it jumps
 -- straight to the end.
+local function stop(frame, kind)
+    local kinds = jobs[frame]
+    if not kinds then return end
+    kinds[kind] = nil
+    if next(kinds) == nil then jobs[frame] = nil end
+end
+
+-- An empty job list left behind would keep the driver ticking forever, so a
+-- snapped move clears its slot through stop().
 local function start(frame, kind, from, to, dur, ease, apply, done, delay)
     if not (DUI.Motion and DUI.Motion.On()) or dur <= 0 then
-        if jobs[frame] then jobs[frame][kind] = nil end
+        stop(frame, kind)
         run(apply, to)
         run(done)
         return
@@ -95,14 +104,18 @@ local function start(frame, kind, from, to, dur, ease, apply, done, delay)
     driver:SetScript("OnUpdate", tick)
 end
 
-local function stop(frame, kind)
-    local kinds = jobs[frame]
-    if not kinds then return end
-    kinds[kind] = nil
-    if next(kinds) == nil then jobs[frame] = nil end
+function Feel.Moving(frame) return jobs[frame] ~= nil end
+
+-- One move of a caller's own on Feel's driver: apply(v) gets v eased from
+-- `from` to `to` over dur ("sine" or "cubic"), after delay seconds (apply isn't
+-- called while it waits: place the start yourself). A new Run of the same kind
+-- on the frame replaces it; motion off lands at once.
+function Feel.Run(frame, kind, from, to, dur, ease, apply, done, delay)
+    start(frame, kind, from, to, dur, ease or "cubic", apply, done, delay)
 end
 
-function Feel.Moving(frame) return jobs[frame] ~= nil end
+-- Stops one kind of move where it is (no done).
+function Feel.Cancel(frame, kind) stop(frame, kind) end
 -- For tests. nil until the first move.
 function Feel.Driver() return driver end
 
@@ -144,11 +157,14 @@ local function locked(frame)
     return InCombatLockdown() and frame.IsProtected ~= nil and frame:IsProtected() == true
 end
 
+-- at.mx: a window motion's sideways offset (Motion.StepWindowMotion), on top
+-- of a Room slide's dx.
 local function place(frame, at)
-    at.setX, at.setY = at.x + at.dx, at.y + at.dy
+    local mx = at.mx or 0
+    at.setX, at.setY = at.x + at.dx + mx, at.y + at.dy
     frame:ClearAllPoints()
     frame:SetPoint(at.point, at.rel, at.rp, at.setX, at.setY)
-    if at.dx == 0 and at.dy == 0 then frame.__feelAt = nil end
+    if at.dx == 0 and at.dy == 0 and mx == 0 then frame.__feelAt = nil end
 end
 
 local function shift(frame, dy)
@@ -164,6 +180,14 @@ local function shift(frame, dy)
     place(frame, at)
 end
 Feel.Shift = shift
+
+-- A window motion's offset from rest: sideways on top of any Room slide.
+local function nudge(frame, dx, dy)
+    local at = rest(frame)
+    if not at or locked(frame) then return end
+    at.mx, at.dy = dx, dy
+    place(frame, at)
+end
 
 local function slide(frame, dx)
     local at = rest(frame)
@@ -187,16 +211,30 @@ end
 -- over dur. Uses the same curve as Feel.Size, so the two stay in step.
 -- Motion.Glide's Translation animation snaps to whole pixels and made bag
 -- slots jitter next to a resizing window.
-function Feel.Glide(frame, dx, dy, dur)
+-- delay holds it drawn where it was that long first (a fold closing after its
+-- rows faded).
+function Feel.Glide(frame, dx, dy, dur, delay)
     local at = rest(frame)
     if not at or locked(frame) then return end
     local x0, y0 = dx, dy
-    start(frame, "glide", 1, 0, dur or (DUI.Motion and DUI.Motion.NORMAL or 0.2), "cubic", function(p)
+    local function apply(p)
         local now = rest(frame)
         if not now then return end
         now.dx, now.dy = x0 * p, y0 * p
         place(frame, now)
-    end)
+    end
+    start(frame, "glide", 1, 0, dur or (DUI.Motion and DUI.Motion.NORMAL or 0.2), "cubic", apply, nil, delay)
+    if (delay or 0) > 0 and Feel.Moving(frame) then apply(1) end
+end
+
+-- Stops a glide where it is and returns how far from rest it was (dx, dy).
+-- The frame stays drawn there; its code places it next, from its own rest.
+function Feel.Stop(frame)
+    local at = jobs[frame] and jobs[frame].glide and frame.__feelAt
+    stop(frame, "glide")
+    if not at then return 0, 0 end
+    if not jobs[frame] then frame.__feelAt = nil end
+    return at.dx, at.dy
 end
 
 -- ---------------------------------------------------------------------
@@ -208,9 +246,40 @@ function Feel.IsOpen(frame) return frame:IsShown() and not frame.__feelClosing e
 
 -- Fade and rise in. A hidden window starts transparent and RISE px low; one
 -- caught mid-close reverses from where it is.
+-- A window motion another addon added (Motion.PickedWindowMotion), for opening
+-- or closing: t runs 0 to 1 on Feel's driver over Daylight UI's own time.
+local function pluginMove(frame, st, way, dur, ease, from, done)
+    stop(frame, "alpha")
+    stop(frame, "move")
+    start(frame, "move", from, 1, dur, ease, function(t)
+        frame.__feelMotionT = t
+        if not DUI.Motion.StepWindowMotion(st, frame, way, t, true, nudge) then
+            stop(frame, "move")
+            run(done)
+        end
+    end, done)
+end
+
 function Feel.Open(frame)
     if frame.__feelClosing and DUI.Pad then DUI.Pad.Returning(frame) end
+    local reopen = frame.__feelClosing and frame.__feelMotionT
     frame.__feelClosing = nil
+    if frame.escapeStandIn then DUI.Motion.EscapeShown(frame.escapeStandIn, true) end
+    local st = DUI.Motion.PickedWindowMotion()
+    if st then
+        if not frame:IsShown() then
+            frame:SetAlpha(0)
+            frame:Show()
+        end
+        -- Caught mid-close: it opens again from about where the close had got to.
+        pluginMove(frame, st, "open", Feel.OPEN, "cubic", reopen and (1 - reopen) or 0, function()
+            frame.__feelMotionT = nil
+            frame:SetAlpha(1)
+            nudge(frame, 0, 0)
+        end)
+        if frame.room and Win.Room then Win.Room.Opened(frame) end
+        return
+    end
     local from = frame:IsShown() and frame:GetAlpha() or 0
     local dy = frame:IsShown() and Feel.Offset(frame) or -Feel.RISE
     if not frame:IsShown() then
@@ -234,6 +303,8 @@ function Feel.Close(frame, done)
     if not frame:IsShown() then run(done); return end
     if frame.__feelClosing then return end
     frame.__feelClosing = true
+    -- Closing from the first frame: Escape is free for the game menu again.
+    if frame.escapeStandIn then DUI.Motion.EscapeShown(frame.escapeStandIn, false) end
     if DUI.Pad then DUI.Pad.Leaving(frame) end   -- before the Hide, see Pad.Leaving
     local finish = function()
         if not frame.__feelClosing then return end
@@ -241,11 +312,18 @@ function Feel.Close(frame, done)
         stop(frame, "move")
         stop(frame, "slide")
         local at = frame.__feelAt
-        if at then at.dx = 0 end   -- reopen at home, not slid aside
+        if at then at.dx, at.mx = 0, nil end   -- reopen at home, not slid aside or moved by a motion
+        frame.__feelMotionT = nil
         shift(frame, 0)
         frame:Hide()
         frame:SetAlpha(1)
         run(done)
+    end
+    local st = DUI.Motion.PickedWindowMotion()
+    if st then
+        pluginMove(frame, st, "close", Feel.CLOSE, "both", 0, finish)
+        if frame.room and Win.Room then Win.Room.Closed(frame) end
+        return
     end
     local dy = Feel.Offset(frame)
     start(frame, "move", dy, dy - Feel.SINK, Feel.CLOSE, "cubic", function(v) shift(frame, v) end)
@@ -300,16 +378,18 @@ function Feel.Size(frame, w, h, dur)
 end
 
 -- Lift one piece in after `delay` seconds. Fades to piece.restAlpha if set
--- (a dimmed gear slot), otherwise to 1.
-function Feel.Piece(piece, delay)
-    delay = delay or 0
+-- (a dimmed gear slot), otherwise to 1. dur and lift are for a showpiece
+-- that comes in slower and from further (the 2.0 welcome); lift 0 only fades.
+-- It's hidden at once, so nothing shows for a frame before its turn.
+function Feel.Piece(piece, delay, dur, lift)
+    delay, dur, lift = delay or 0, dur or Feel.PIECE, lift or Feel.LIFT
     stop(piece, "move")
     shift(piece, 0)
     piece:SetAlpha(0)
-    start(piece, "alpha", 0, piece.restAlpha or 1, Feel.PIECE, "sine", function(a) piece:SetAlpha(a) end, nil, delay)
-    if rest(piece) then
-        start(piece, "move", -Feel.LIFT, 0, Feel.PIECE, "cubic", function(v) shift(piece, v) end, nil, delay)
-        if delay > 0 then shift(piece, -Feel.LIFT) end
+    start(piece, "alpha", 0, piece.restAlpha or 1, dur, "sine", function(a) piece:SetAlpha(a) end, nil, delay)
+    if lift ~= 0 and rest(piece) then
+        start(piece, "move", -lift, 0, dur, "cubic", function(v) shift(piece, v) end, nil, delay)
+        if delay > 0 then shift(piece, -lift) end
     end
 end
 

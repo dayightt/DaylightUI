@@ -54,6 +54,8 @@ M.FIELD_SECRET = { SecretValue = true, ConditionalSecret = true }
 --   go secret (field-level flags) }
 M.events = {}
 M.eventCount = 0
+-- Every event the docs name, secret or not: the client refuses to register any other.
+M.allEvents = {}
 
 -- functions["C_UnitAuras.GetAuraDataByIndex"] = { when = "restricted",
 --   keep = { [field] = true } for a returned table's NeverSecret fields,
@@ -78,6 +80,7 @@ function M.Load()
             M.nested[s.Name] = nested
         end
         for _, e in ipairs(t.Events or {}) do
+            if e.LiteralName then M.allEvents[e.LiteralName] = true end
             local when
             for flag, w in pairs(M.WHEN) do if e[flag] then when = w end end
             for flag, w in pairs(M.EVENT_WHEN) do if e[flag] then when = w end end

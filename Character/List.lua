@@ -40,6 +40,7 @@ List.HI = DUI.Win.Parts.HI         -- hovered row, same as other lists
 List.PICK_ALPHA = 0.2               -- the picked row's wash, in the accent (a stripe is dark, a hover is white)
 List.MARK_W = 3                     -- and the bar down its left edge
 List.INSET = { 0, 0, 0, 0.22 }
+DUI.Palette.Role("character.inset", List.INSET)   -- a theme can replace it (Palette.lua)
 List.WHITE = "Interface\\Buttons\\WHITE8X8"
 
 -- Vertical space for a list or detail pane.
@@ -98,7 +99,7 @@ local function rowFrame(L, i)
     r.stripe:Hide()
     r.hi = r:CreateTexture(nil, "BACKGROUND")
     r.hi:SetAllPoints()
-    r.hi:SetColorTexture(List.HI[1], List.HI[2], List.HI[3], List.HI[4])
+    DUI.Palette.Paint(r.hi, "SetColorTexture", List.HI)
     r.hi:Hide()
     r.pick = r:CreateTexture(nil, "BACKGROUND")   -- the picked row: the accent's wash, as in the other windows' lists
     r.pick:SetTexture(List.WHITE)   -- a texture to tint: without one the wash would not show
@@ -107,8 +108,9 @@ local function rowFrame(L, i)
     r.mark = r:CreateTexture(nil, "ARTWORK")      -- and a bar down its left edge, so it is plain which one is open
     r.mark:SetTexture(List.WHITE)
     r.mark:SetWidth(List.MARK_W)
-    r.mark:SetPoint("TOPLEFT", r, "TOPLEFT", 0, 0)
-    r.mark:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 0, 0)
+    -- On the wash, not the row, so it travels with the wash to a newly picked row.
+    r.mark:SetPoint("TOPLEFT", r.pick, "TOPLEFT", 0, 0)
+    r.mark:SetPoint("BOTTOMLEFT", r.pick, "BOTTOMLEFT", 0, 0)
     r.mark:Hide()
     r.line = r:CreateTexture(nil, "ARTWORK")   -- under a header; white so ns.Colors.Line can tint it
     r.line:SetTexture(List.WHITE)
@@ -131,6 +133,7 @@ local function rowFrame(L, i)
     -- item.barText: shown on the bar while the row is hovered.
     r.barText = Style.Text(r.bar, List.SMALL, "CENTER")
     r.barText:SetPoint("CENTER", r.bar, "CENTER", 0, 0)
+    DUI.Palette.Paint(r.barText, "SetTextColor", List.DIM, 1)
     r.barText:Hide()
     r:SetScript("OnClick", function(self) List.Click(L, self.item) end)
     -- Only visible rows exist, so the D-pad reaching the last one scrolls the
@@ -143,26 +146,54 @@ local function rowFrame(L, i)
         self.hovered = true
         List.ShowBarText(self)
         if self.item and self.item.kind ~= "head" and not L.opts.static then Light(self.hi, true) end
+        List.FullName(self)
     end)
     r:SetScript("OnLeave", function(self)
         self.hovered = false
         List.ShowBarText(self)
         Light(self.hi, false)
+        if self.namedTip and GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        self.namedTip = nil
     end)
     L.rows[i] = r
     return r
 end
 
--- A hovered row with a bar and item.barText shows that text on its bar.
+-- A name cut short by its row shows in full on hover, as the game's lists do.
+function List.FullName(r)
+    local item = r.item
+    if not (item and item.kind ~= "head" and item.text and item.text ~= "" and GameTooltip) then return end
+    if not (r.text:IsShown() and r.text:IsTruncated() == true) then return end
+    GameTooltip:SetOwner(r, "ANCHOR_RIGHT")
+    GameTooltip:SetText(item.text)
+    GameTooltip:Show()
+    r.namedTip = true
+end
+
+-- A hovered row with a bar and item.barText shows that text on its bar. It fades
+-- with the row's hover light, and keeps its words while fading out.
 function List.ShowBarText(r)
     local item = r.item
     local text = r.hovered and item and item.kind ~= "head" and item.bar and item.barText
-    r.barText:SetText(text or "")
-    r.barText:SetShown(text ~= nil and text ~= false)
+    local fs, M = r.barText, DUI.Motion
+    local on = text ~= nil and text ~= false
+    if on then fs:SetText(text) end
+    if not (M and M.On()) then
+        if M then M.Tween(fs, 0, 0, 0) end   -- cancel a running fade
+        fs:SetAlpha(1)
+        fs:SetShown(on)
+        return
+    end
+    if not on and not fs:IsShown() then return end
+    local from = fs:IsShown() and fs:GetAlpha() or 0
+    fs:Show()
+    M.Tween(fs, from, on and 1 or 0, M.FAST, function(a) fs:SetAlpha(a) end,
+        function() if not on then fs:Hide(); fs:SetAlpha(1) end end)
 end
 
 -- opts: onPick(item) for rows, onFold(item) for headers, row = row height
--- (List.BAR_ROW for lists with bars).
+-- (List.BAR_ROW for lists with bars), onModified(item) for a click with a
+-- modifier held (true when it handled the click).
 function List.Make(page, opts)
     opts = opts or {}
     local row = opts.row or List.ROW
@@ -283,6 +314,8 @@ function List.Click(L, item)
         L.opts.onFold(item)
         return
     end
+    if L.opts.onModified and type(IsModifiedClick) == "function" and IsModifiedClick()
+        and L.opts.onModified(item) == true then return end
     if L.opts.static then return end
     L.selectedKey = item.key
     if L.opts.onPick then L.opts.onPick(item) end
@@ -335,12 +368,12 @@ function List.Draw(L)
                 r.text:SetPoint("RIGHT", r.right, "LEFT", -8, 0)
                 r.text:SetText(item.text or "")
                 local c = item.color
-                if c then r.text:SetTextColor(c[1], c[2], c[3]) else Style.InkText(r.text, "TEXT") end
+                if c then DUI.Palette.Paint(r.text, "SetTextColor", c, 1) else Style.InkText(r.text, "TEXT") end
                 ns.Colors.Stripe(r.stripe, mark)
             end
-            r.right:SetText(item.right or "")
+            DUI.Win.Parts.Count(r.right, item.right, item.key)   -- a rank or amount of the same row rolls
             local c = item.rightColor or { Style.Pop() }   -- right-hand numbers use the accent
-            r.right:SetTextColor(c[1], c[2], c[3])
+            DUI.Palette.Paint(r.right, "SetTextColor", c, 1)
             local b = item.bar
             r.bar:SetShown(b ~= nil)
             if b then
@@ -352,13 +385,13 @@ function List.Draw(L)
             end
             List.ShowBarText(r)
             local sel = not head and item.key == L.selectedKey
-            r.pick:SetShown(sel)
+            DUI.Win.Parts.PickWash(r, r.pick, sel, item.key)
             r.mark:SetShown(sel)
             if sel then
                 local t = item.tint   -- a row may have a color of its own (a statistics category), else the accent
                 if t then
-                    r.pick:SetVertexColor(t[1], t[2], t[3], List.PICK_ALPHA)
-                    r.mark:SetVertexColor(t[1], t[2], t[3], 1)
+                    DUI.Palette.Paint(r.pick, "SetVertexColor", t, List.PICK_ALPHA)
+                    DUI.Palette.Paint(r.mark, "SetVertexColor", t, 1)
                 else
                     Style.PaintAccent(r.pick, List.PICK_ALPHA)
                     local ar, ag, ab = Style.Accent()
@@ -376,8 +409,10 @@ end
 -- A row with a W.Switch on the right. Clicking anywhere on the row flips it
 -- right away. The game's answer may need a server round trip, so for
 -- TOGGLE_HOLD seconds a refresh that still reads the old state keeps the click's.
+-- tip: what the switch does, said on hover. onClick may return false to refuse
+-- the change (the switch stays as it was).
 List.TOGGLE_HOLD = 2
-function List.Toggle(parent, label, onClick)
+function List.Toggle(parent, label, onClick, tip)
     local t = CreateFrame("Button", nil, parent)
     t:SetSize(List.PANE_W - 2 * List.PANE_PAD, 20)
     t.switch = DUI.Widgets.Switch(t)
@@ -390,12 +425,26 @@ function List.Toggle(parent, label, onClick)
     Style.InkText(t.text, "TEXT")
     t:SetScript("OnClick", function(self)
         if self.enabled == false then return end
+        if onClick(self) == false then return end   -- self.on is still the old state here
         if DUI.Sound then DUI.Sound.Play("toggle") end
-        onClick(self)   -- self.on is still the old state here
         self.want = { on = not self.on, at = GetTime(), who = self.who }
         self.on = not self.on
         self.switch.SetOn(self.on)
     end)
+    if tip then
+        t:SetScript("OnEnter", function(self)
+            local text = type(tip) == "function" and tip() or tip
+            if not (GameTooltip and type(text) == "string") then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            DUI.Tips.Clear()
+            DUI.Tips.Text(text)
+            DUI.Tips.Flush(GameTooltip)
+            GameTooltip:Show()
+        end)
+        t:SetScript("OnLeave", function(self)
+            if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        end)
+    end
     return t
 end
 
@@ -418,7 +467,7 @@ function List.Pane(page)
     local P = CreateFrame("Frame", nil, page)
     P.bg = P:CreateTexture(nil, "BACKGROUND")
     P.bg:SetAllPoints()
-    P.bg:SetColorTexture(List.INSET[1], List.INSET[2], List.INSET[3], List.INSET[4])
+    DUI.Palette.Paint(P.bg, "SetColorTexture", List.INSET)
     local pad = List.PANE_PAD
     P.title = Style.Text(P, List.TITLE, "LEFT")
     P.title:SetPoint("TOPLEFT", P, "TOPLEFT", pad, -pad)
@@ -430,7 +479,7 @@ function List.Pane(page)
     P.bar:SetPoint("RIGHT", P, "RIGHT", -pad, 0)
     P.barText = Style.Text(P, List.SMALL, "LEFT")
     P.barText:SetPoint("TOPLEFT", P.bar, "BOTTOMLEFT", 0, -6)
-    P.barText:SetTextColor(List.DIM[1], List.DIM[2], List.DIM[3])
+    DUI.Palette.Paint(P.barText, "SetTextColor", List.DIM, 1)
     P.body = Style.Text(P, List.TEXT, "LEFT")
     P.body:SetPoint("TOPLEFT", P.barText, "BOTTOMLEFT", 0, -14)
     P.body:SetPoint("RIGHT", P, "RIGHT", -pad, 0)
@@ -444,8 +493,8 @@ function List.Pane(page)
 end
 
 -- Switches stacked from the bottom of the pane (above its button).
-function List.AddToggle(P, label, onClick)
-    local t = List.Toggle(P, label, onClick)
+function List.AddToggle(P, label, onClick, tip)
+    local t = List.Toggle(P, label, onClick, tip)
     local n = #P.toggles
     t:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", List.PANE_PAD, List.PANE_PAD + 34 + n * 24)
     P.toggles[n + 1] = t

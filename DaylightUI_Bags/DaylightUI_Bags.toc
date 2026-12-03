@@ -8,17 +8,20 @@
 ## Notes-esMX: Todas las bolsas en una ventana, incluidas la bolsa de profesión y el llavero: búsqueda, orden, huecos de bolsa, huecos libres y dinero, con el aspecto DaylightUI.
 ## Notes-deDE: Alle Taschen in einem Fenster, samt Berufstasche und Schlüsselbund: Suche, Sortieren, Taschenplätze, freie Plätze und Geld im DaylightUI-Look.
 ## Author: Daylight
-## Version: 1.9.5
+## Category: DaylightUI
+## Version: 2.6
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 
 Defaults.lua
 Saved.lua
 Items.lua
-Plugins.lua
 Search.lua
+Plugins.lua
+ItemTree.lua
 Categories.lua
 Junk.lua
+QuestNeed.lua
 Repair.lua
 Bags.lua
 Layout.lua

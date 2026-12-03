@@ -81,6 +81,7 @@ R("CAST_LOCKED", { group = "cast", label = "Can't interrupt", lo = { 0.22, 0.20,
 R("THREAT_ON",   { group = "threat", label = "Attacking you",     lo = { 0.46, 0.07, 0.06 }, hi = { 0.95, 0.28, 0.24 } })
 R("THREAT_WARN", { group = "threat", label = "About to switch",   lo = { 0.55, 0.27, 0.04 }, hi = { 1.00, 0.66, 0.22 } })
 R("THREAT_LOST", { group = "threat", label = "Not attacking you", lo = { 0.60, 0.46, 0.06 }, hi = { 1.00, 0.90, 0.38 } })
+R("THREAT_OFFTANK", { group = "threat", label = "Another tank has it", lo = { 0.05, 0.36, 0.42 }, hi = { 0.38, 0.88, 0.92 } })
 R("SWING_MAIN",  { group = "swing", label = "Main hand",    lo = { 0.45, 0.30, 0.05 }, hi = { 1.00, 0.80, 0.35 } })
 R("SWING_OFF",   { group = "swing", label = "Off hand",     lo = { 0.30, 0.24, 0.14 }, hi = { 0.85, 0.78, 0.62 } })
 R("SWING_RANGED",{ group = "swing", label = "Ranged",       lo = { 0.15, 0.35, 0.15 }, hi = { 0.60, 0.95, 0.45 } })
@@ -97,6 +98,9 @@ R("TIMER_BREATH",     { group = "timer", label = "Breath",       lo = { 0.02, 0.
 R("TIMER_EXHAUSTION", { group = "timer", label = "Fatigue",      lo = { 0.55, 0.25, 0.02 }, hi = { 1.00, 0.70, 0.25 } })
 R("TIMER_FEIGNDEATH", { group = "timer", label = "Feign death",  lo = { 0.55, 0.42, 0.02 }, hi = { 1.00, 0.90, 0.40 } })
 R("TIMER_DEATH",      { group = "timer", label = "Release",      lo = { 0.30, 0.30, 0.34 }, hi = { 0.78, 0.80, 0.86 } })
+-- Battleground timers (QoL): the side holding or taking a base.
+R("BG_ALLIANCE",      { group = "timer", label = "Alliance (battlegrounds)", lo = { 0.16, 0.35, 0.60 }, hi = { 0.37, 0.61, 0.88 } })
+R("BG_HORDE",         { group = "timer", label = "Horde (battlegrounds)",    lo = { 0.54, 0.18, 0.16 }, hi = { 0.88, 0.41, 0.35 } })
 -- Reputation on the experience bar, one per standing (REP_<reaction>, 1 = Hated).
 R("REP_1",       { group = "reputation", label = "Hated reputation",      lo = { 0.28, 0.02, 0.04 }, hi = { 0.80, 0.12, 0.16 } })
 R("REP_2",       { group = "reputation", label = "Hostile reputation",    lo = { 0.45, 0.06, 0.04 }, hi = { 1.00, 0.32, 0.22 } })
@@ -313,22 +317,38 @@ end
 -- Text in the pair, dark to light from left to right (invert swaps), as a
 -- string of per-letter color codes. Draw it with a white font color. Anything
 -- that isn't a plain string (a secret name) is returned unchanged.
+-- Each pair keeps its painted texts, and a built pair is made again whenever a
+-- setting or the style changes, so a kept text is never stale. Capped per pair.
+Gradients.TEXT_KEEP = 128
+local textChars, textOut = {}, {}
 function Gradients.Text(key, text)
     if isSecret(text) or type(text) ~= "string" or text == "" then return text end
     local e = built(key)
+    local invert = settings().invert and true or false
+    local kept = invert and e.textsInverted or e.texts
+    if not kept or (e.textCount or 0) >= Gradients.TEXT_KEEP then
+        kept = {}
+        if invert then e.textsInverted = kept else e.texts = kept end
+        e.textCount = 0
+    end
+    local done = kept[text]
+    if done then return done end
     local lo, hi = e.lo, e.hi
-    if settings().invert then lo, hi = hi, lo end
-    local chars = {}
-    for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = ch end
-    local n, out = #chars, {}
-    for i, ch in ipairs(chars) do
+    if invert then lo, hi = hi, lo end
+    local chars, out, n = textChars, textOut, 0
+    for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do n = n + 1; chars[n] = ch end
+    for i = 1, n do
         local t = n > 1 and (i - 1) / (n - 1) or 0.5
         out[i] = string.format("|cff%02x%02x%02x%s|r",
             math.floor((lo[1] + (hi[1] - lo[1]) * t) * 255 + 0.5),
             math.floor((lo[2] + (hi[2] - lo[2]) * t) * 255 + 0.5),
-            math.floor((lo[3] + (hi[3] - lo[3]) * t) * 255 + 0.5), ch)
+            math.floor((lo[3] + (hi[3] - lo[3]) * t) * 255 + 0.5), chars[i])
     end
-    return table.concat(out)
+    done = table.concat(out, "", 1, n)
+    for i = 1, n do chars[i], out[i] = nil, nil end
+    kept[text] = done
+    e.textCount = e.textCount + 1
+    return done
 end
 
 function Gradients.Orientation()
@@ -438,7 +458,8 @@ end
 -- other side (the target) runs the other way so the two face each other;
 -- only horizontal gradients mirror.
 function Gradients.Paint(bar, key, paintBack, mirror)
-    (paintBack or Style.SetBarColor)(bar, Gradients.Mid(key))
+    Style.ClearBarStops(bar)
+    ;(paintBack or Style.SetBarColor)(bar, Gradients.Mid(key))
     bar:SetStatusBarColor(1, 1, 1, 1)
     local tex = bar:GetStatusBarTexture()
     local lo, hi = Gradients.Colors(key, mirror and Gradients.Orientation() == "HORIZONTAL")
@@ -451,6 +472,53 @@ end
 -- Same, with the pair chosen for the unit.
 function Gradients.PaintUnit(bar, unit, paintBack, mirror)
     Gradients.Paint(bar, Gradients.KeyFor(unit), paintBack, mirror)
+end
+
+-- A bar's own custom gradient: two to five colors the player picks for that
+-- bar (a saved { count, c1 to c5 }, like General's accentGradient), softened
+-- like the pairs. Returns the list of { r, g, b }, or nil when cfg is missing
+-- or broken. The same list comes back until a color, softness or brightness
+-- changes, so a fill painted again with it counts as unchanged.
+local softStops = setmetatable({}, { __mode = "k" })
+
+function Gradients.Stops(cfg)
+    local p = Style.StopsOf(cfg)
+    if not p then return nil end
+    local gen = DUI.DB.General()
+    local e = softStops[p]
+    if e and e.soft == gen.softness and e.bright == gen.brightness then return e.list end
+    local list = {}
+    for i, c in ipairs(p.stops) do list[i] = { Style.Soften(c[1], c[2], c[3]) } end
+    softStops[p] = { soft = gen.softness, bright = gen.brightness, list = list }
+    return list
+end
+
+-- The custom gradient's middle, softened: r, g, b (a name or a back in it).
+function Gradients.StopsMid(cfg)
+    local list = Gradients.Stops(cfg)
+    if not list then return Style.Neutral() end
+    return Style.StopsAt(list, 0.5)
+end
+
+-- Fills a status bar with a bar's own custom gradient, in the gradients'
+-- orientation (or orientation, for a bar turned upright); mirror runs it the
+-- other way (a horizontal one only, as with the pairs). With General >
+-- Gradients off it paints flat at its middle. paintBack as in Gradients.Paint.
+-- A broken cfg paints the fallback pair.
+function Gradients.PaintStops(bar, cfg, paintBack, mirror, orientation)
+    local list = Gradients.Stops(cfg)
+    if not list then
+        Style.ClearBarStops(bar)
+        return Gradients.Paint(bar, "FALLBACK", paintBack, mirror)
+    end
+    local o = orientation or Gradients.Orientation()
+    if Gradients.Flat() then
+        Style.ClearBarStops(bar)
+        local paint = paintBack or Style.SetBarColor
+        paint(bar, Style.StopsAt(list, 0.5))
+        return
+    end
+    Style.PaintBarStops(bar, list, paintBack, o, mirror and o == "HORIZONTAL")
 end
 
 -- A pair built from one color { r, g, b }: a darker shade, then the color
@@ -495,7 +563,7 @@ function Gradients.PaintPair(tex, lo, hi, alpha)
         return
     end
     tex:SetVertexColor(1, 1, 1, 1)
-    tex:SetGradient(Gradients.Orientation(), CreateColor(a[1], a[2], a[3], al), CreateColor(b[1], b[2], b[3], al))
+    Style.Gradient(tex, Gradients.Orientation(), a[1], a[2], a[3], al, b[1], b[2], b[3], al)
     Style.NoteFill(tex, a, b)
 end
 
@@ -511,7 +579,8 @@ end
 -- comes from the unit frames' combo settings (cfg; nil uses the defaults,
 -- e.g. with unit frames off). pips: { { bar = StatusBar, full = StatusBar? } }.
 -- colorMode: color (one color), blend (color to fullColor along the row),
--- class, gradient (the COMBO pair on every pip), points (COMBO_<n> each).
+-- class, gradient (the COMBO pair on every pip), points (COMBO_<n> each),
+-- customGradient (cfg.customGradient's colors along the row, each pip its stretch).
 -- fullRed: the last pip fills in fullColor. fullAll: every pip's overlay
 -- (pip.full, spanning the last point) shows it, so the whole row changes
 -- color at max points. empty: brightness of the unfilled part.
@@ -526,11 +595,19 @@ function Gradients.PaintCombo(pips, cfg)
     local red = cfg.fullRed ~= false
     local fr, fg, fb = Style.Soften(full[1], full[2], full[3])
     local n = #pips
+    local own = mode == "customGradient" and Gradients.Stops(cfg.customGradient)
+    if mode == "customGradient" and not own then mode = "gradient" end
     for i, pip in ipairs(pips) do
         local bar = pip.bar
         Style.SetBarGradient(bar, false)
-        local key, r, g, b
-        if mode == "gradient" then
+        Style.ClearBarStops(bar)
+        local key, r, g, b, lo, hi
+        if own then
+            lo = { Style.StopsAt(own, n > 1 and (i - 1) / n or 0) }
+            hi = { Style.StopsAt(own, n > 1 and i / n or 1) }
+            r, g, b = (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (lo[3] + hi[3]) / 2
+            if Gradients.Flat() then lo, hi = nil, nil end
+        elseif mode == "gradient" then
             key = "COMBO"
         elseif mode == "points" then
             key = defs["COMBO_" .. i] and ("COMBO_" .. i) or "COMBO"
@@ -543,11 +620,24 @@ function Gradients.PaintCombo(pips, cfg)
         else
             r, g, b = Style.Soften(col[1], col[2], col[3])
         end
+        -- The pip keeps its own pair table and two colors, refilled on each paint.
         local pair
         if key then
             Gradients.Paint(bar, key)
             r, g, b = Gradients.Mid(key)
-            pair = { Gradients.Colors(key) }
+            pair = pip.keyPair or {}
+            pip.keyPair = pair
+            pair[1], pair[2] = Gradients.Colors(key)
+        elseif lo and CreateColor then
+            Style.PaintBarStops(bar, { lo, hi }, nil, "HORIZONTAL")
+            pair = pip.ownPair
+            if not pair then
+                pair = { CreateColor(0, 0, 0, 1), CreateColor(0, 0, 0, 1) }
+                pip.ownPair = pair
+            end
+            local a, z = pair[1], pair[2]
+            a.r, a.g, a.b, a.a = lo[1], lo[2], lo[3], 1
+            z.r, z.g, z.b, z.a = hi[1], hi[2], hi[3], 1
         else
             Style.SetBarColor(bar, r, g, b)
         end
@@ -572,18 +662,19 @@ end
 -- lerp and a fading glow, never a scale. Nothing with motion off.
 Gradients.COMBO_FLASH = 1 -- how close to white it starts
 Gradients.COMBO_SPARK = 0.55 -- total flash time in seconds (the first ~fifth is held)
+-- Runs every frame of a flash, so it makes no closures or colors.
+local function lift(x, v) return x + (1 - x) * v end
 local function comboTint(pip, v)
     local c, pair = pip.color, pip.pair
     if not c then return end
-    local function lift(x) return x + (1 - x) * v end
     local tex = pip.bar:GetStatusBarTexture()
     if pair and tex and tex.SetGradient and CreateColor then
         local lo, hi = pair[1], pair[2]
         pip.bar:SetStatusBarColor(1, 1, 1, 1)
-        tex:SetGradient(Gradients.Orientation(), CreateColor(lift(lo.r), lift(lo.g), lift(lo.b), 1),
-            CreateColor(lift(hi.r), lift(hi.g), lift(hi.b), 1))
+        Style.Gradient(tex, Gradients.Orientation(), lift(lo.r, v), lift(lo.g, v), lift(lo.b, v), 1,
+            lift(hi.r, v), lift(hi.g, v), lift(hi.b, v), 1)
     else
-        pip.bar:SetStatusBarColor(lift(c[1]), lift(c[2]), lift(c[3]), 1)
+        pip.bar:SetStatusBarColor(lift(c[1], v), lift(c[2], v), lift(c[3], v), 1)
     end
 end
 

@@ -8,11 +8,25 @@
 ## Notes-esMX: Los tooltips del juego al estilo DaylightUI: marco oscuro, nombres con el color de clase, bordes según la calidad del objeto, una barra de salud fina y, si quieres, junto al cursor.
 ## Notes-deDE: Die Tooltips des Spiels im DaylightUI-Stil: dunkler Rahmen, Namen in Klassenfarbe, Ränder nach Gegenstandsqualität, eine schmale Gesundheitsleiste, auf Wunsch am Mauszeiger.
 ## Author: Daylight
-## Version: 1.9.5
+## Category: DaylightUI
+## Version: 2.6
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 
 Defaults.lua
 Tooltip.lua
+Rich\Read.lua
+Rich\Panel.lua
+Rich\Layout.lua
+Rich\Players.lua
+Rich\Items.lua
+Rich\Spells.lua
+Rich\World.lua
+Rich\Foreign.lua
+Rich\Pill.lua
+Rich\Rich.lua
+Rich\Sample.lua
+Ghost.lua
 Options.lua
+Rich\Design.lua
 Module.lua

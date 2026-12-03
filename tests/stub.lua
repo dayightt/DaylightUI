@@ -209,6 +209,101 @@ _G.issecurevariable = function(t, k)
     if by then return false, by end
     return true, nil
 end
+
+-- The nearest ancestor that clips its children, else nil.
+function stub.ClipAncestor(frame)
+    local p = frame:GetParent()
+    while p do
+        if p:DoesClipChildren() then return p end
+        p = p:GetParent()
+    end
+end
+
+-- The game puts a left panel here (UIPanelLayoutFrame.lua: LEFT_OFFSET 16, TOP_OFFSET -116).
+function stub.PlacePanel(frame)
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116)
+end
+
+-- The game's panel layout (UIParentPanelManager.lua), put in place by a test
+-- that needs it. Each panel keeps its layout in "UIPanelLayout-*" attributes,
+-- copied from UIPanelWindows the first time anything reads or writes one, and an
+-- attribute keeps its writer's taint. ShowUIPanel here runs as the game's own
+-- code (a key press, TOGGLESOCIAL), reads the width of the new panel and of
+-- every open one (CanShowRightUIPanel, UpdateUIPanelPositions), then hides the
+-- open panel in the same area (SetUIPanel), whose OnHide runs inside it. Once
+-- it reads an attribute an addon wrote, the rest of the run is tainted, so a
+-- protected call in that OnHide is blocked in a fight (seen in game: the
+-- spellbook's OnHide, MultiBarBottomLeftButton1:SetShown()).
+function stub.PanelManager(windows)
+    _G.UIPanelWindows = windows or _G.UIPanelWindows or {}
+    local open, clean = {}, nil
+    local function setFrameAttributes(frame, attributes)
+        frame:SetAttributeNoHandler("UIPanelLayout-defined", true)
+        for name, value in pairs(attributes) do frame:SetAttributeNoHandler("UIPanelLayout-" .. name, value) end
+    end
+    local function get(frame, name)
+        if not frame:GetAttribute("UIPanelLayout-defined") then
+            local attributes = UIPanelWindows[frame:GetName()]
+            if not attributes then return end
+            setFrameAttributes(frame, attributes)
+        end
+        local key = "UIPanelLayout-" .. name
+        local by = stub.marks[frame.__attrs] and stub.marks[frame.__attrs][key]
+        if by and clean then clean = false; stub.inSecure = stub.inSecure - 1 end
+        return frame:GetAttribute(key)
+    end
+    _G.SetUIPanelAttribute = function(frame, name, value)
+        local attributes = UIPanelWindows[frame:GetName()]
+        if not attributes then return end
+        if not frame:GetAttribute("UIPanelLayout-defined") then setFrameAttributes(frame, attributes) end
+        frame:SetAttributeNoHandler("UIPanelLayout-" .. name, value)
+    end
+    _G.GetUIPanelWidth = function(frame)
+        local extra = get(frame, "extraWidth")
+        if not extra then
+            local fn = get(frame, "extraWidthFunc")
+            if fn then extra = fn(frame) end
+        end
+        return ((get(frame, "width") or frame:GetWidth()) + (extra or 0)) * frame:GetScale()
+    end
+    _G.ShowUIPanel = function(frame)
+        stub.inSecure, clean = (stub.inSecure or 0) + 1, true
+        local ok, err = pcall(function()
+            local area = get(frame, "area")
+            GetUIPanelWidth(frame)
+            for i = #open, 1, -1 do
+                local o = open[i]
+                if o ~= frame and o:IsShown() then
+                    GetUIPanelWidth(o)
+                    if get(o, "area") == area then table.remove(open, i); o:Hide() end
+                end
+            end
+            open[#open + 1] = frame
+            frame:Show()
+        end)
+        if clean then stub.inSecure = stub.inSecure - 1 end
+        clean = nil
+        if not ok then error(err, 0) end
+    end
+    -- On UI_SCALE_CHANGED the game puts every open panel back to scale 1, or
+    -- smaller if it no longer fits (EventImplementation.lua HandleUiScaleChanged,
+    -- FrameUtil.UpdateScaleForFitSpecific). It goes through the panel delegate,
+    -- so the global UpdateUIPanelPositions isn't called on the way.
+    _G.UpdateScaleForFitForOpenPanels = function()
+        local ui = _G.UIParent
+        for _, o in ipairs(open) do
+            if o:IsShown() then
+                o:SetScale(1)
+                local h, v = ui:GetWidth() / o:GetWidth(), ui:GetHeight() / o:GetHeight()
+                if h < 1 or v < 1 then o:SetScale(math.min(h, v)) end
+            end
+        end
+    end
+    local events = CreateFrame("Frame")
+    events:RegisterEvent("UI_SCALE_CHANGED")
+    events:SetScript("OnEvent", function() _G.UpdateScaleForFitForOpenPanels() end)
+end
 _G.EnumerateFrames = function(prev)
     local i = prev and frameIndex[prev] or 0
     return frames[i + 1]
@@ -217,8 +312,8 @@ end
 -- A parent's children in creation order. Scanning all ~30000 widgets per call
 -- used to be a big part of the sweeps' time.
 local function byAge(a, b) return frameIndex[a] < frameIndex[b] end
-function stub.Children(parent, keep)
-    local out = {}
+function stub.Children(parent, keep, into)
+    local out = into or {}
     for w in pairs(kids[parent] or {}) do
         local i = frameIndex[w]
         if i and frames[i] == w and w.__parent == parent and (keep == nil or keep(w)) then out[#out + 1] = w end
@@ -226,14 +321,40 @@ function stub.Children(parent, keep)
     table.sort(out, byAge)
     return out
 end
+
+function stub.ShownCount(list)
+    local shown = 0
+    for _, widget in ipairs(list or {}) do
+        if widget:IsShown() then shown = shown + 1 end
+    end
+    return shown
+end
+
+-- The keys the reveal handlers answer, plus a test lead's.
+function stub.RevealKeys(ns)
+    return { "test.lead", ns.Personal.KEY, "unitframes.party", "unitframes.raid", ns.Raid.SpotKey(20), ns.Raid.SpotKey(40) }
+end
 -- A Line is a region too (SimpleLine: frame:GetRegions returns the lines made on it).
 local REGIONS = { Texture = true, FontString = true, MaskTexture = true, Line = true }
 local function isRegion(w) return REGIONS[w.__type] == true end
 local function isFrame(w) return not REGIONS[w.__type] end
-function Widget:GetNumRegions() return select("#", Widget.GetRegions(self)) end
-function Widget:GetRegions() return unpack(stub.Children(self, isRegion)) end
-function Widget:GetChildren() return unpack(stub.Children(self, isFrame)) end
-function Widget:GetNumChildren() return select("#", self:GetChildren()) end
+-- The game hands these back as plain values, with no table behind them, so the
+-- fake game fills one scratch list and unpacks it at once: tests that count
+-- garbage see only Daylight UI's.
+local scratchKids = {}
+local function unpackKids(parent, keep)
+    for i = #scratchKids, 1, -1 do scratchKids[i] = nil end
+    local list = stub.Children(parent, keep, scratchKids)
+    return unpack(list, 1, #list)
+end
+local function countKids(parent, keep)
+    for i = #scratchKids, 1, -1 do scratchKids[i] = nil end
+    return #stub.Children(parent, keep, scratchKids)
+end
+function Widget:GetNumRegions() return countKids(self, isRegion) end
+function Widget:GetRegions() return unpackKids(self, isRegion) end
+function Widget:GetChildren() return unpackKids(self, isFrame) end
+function Widget:GetNumChildren() return countKids(self, isFrame) end
 
 function Widget:GetObjectType() return self.__type end
 function Widget:IsObjectType(t) return self.__type == t or (t == "Button" and self.__type == "CheckButton") end
@@ -278,6 +399,11 @@ function Widget:SetParent(p)
     guard(self, "SetParent")
     adopt(self, p)
     self.__parent = p
+    -- Like the client, a new parent puts the frame one level above it, whatever
+    -- level it had before.
+    if type(p) == "table" and type(rawget(p, "__level")) == "number" and rawget(self, "__level") ~= nil then
+        self.__level = p.__level + 1
+    end
     if type(p) == "table" and rawget(p, "__inAura") then self.__inAura = p.__inAura end
 end
 -- Like the client, OnShow and OnHide run when a frame's visibility changes,
@@ -310,6 +436,7 @@ function Widget:Show()
     if self.__type == "GameTooltip" then self.__alpha = 1 end
     local was = self.__shown
     self.__shown = true
+    if self.__type == "GameTooltip" then stub.SizeTooltip(self) end
     if not was and parentsShown(self) then
         if self.__scripts.OnShow then self.__scripts.OnShow(self) end
         cascade(self, "OnShow")
@@ -318,6 +445,9 @@ end
 function Widget:Hide()
     guard(self, "Hide")
     local was = self.__shown
+    if was and (rawget(self, "__inDragStop") or 0) > 0 then
+        error("a frame hid itself inside its own OnDragStop: in game that stops WorldFrame drawing (nameplates vanish)", 2)
+    end
     self.__shown = false
     if was and parentsShown(self) then
         if self.__scripts.OnHide then self.__scripts.OnHide(self) end
@@ -343,23 +473,56 @@ function Widget:IsForbidden() return self.__forbidden == true end
 -- A frame inside a client aura button has secret aspects (its shown state is
 -- secret), so the client refuses a show or hide handler on it, even while the
 -- button is being created. The game's error: "Frame:SetScript(): Cannot assign
--- script handler for 'onshow' (blocked by secret aspects)".
+-- script handler for 'onshow' (blocked by secret aspects)". HookScript too, on
+-- the button itself: "Button:HookScript(): Cannot assign script handler for
+-- 'onhide' (blocked by secret aspects)".
 local SECRET_ASPECT_SCRIPTS = { OnShow = "onshow", OnHide = "onhide" }
-local function refuseSecretAspect(self, h)
+local function refuseSecretAspect(self, h, how)
     if rawget(self, "__inAura") and SECRET_ASPECT_SCRIPTS[h] and rawget(self, "__type") ~= "AnimationGroup" then
-        error(string.format("Frame:SetScript(): Cannot assign script handler for '%s' (blocked by secret aspects)",
-            SECRET_ASPECT_SCRIPTS[h]), 3)
+        error(string.format("Frame:%s(): Cannot assign script handler for '%s' (blocked by secret aspects)",
+            how, SECRET_ASPECT_SCRIPTS[h]), 3)
     end
 end
-function Widget:SetScript(h, fn) refuseSecretAspect(self, h); self.__scripts[h] = fn end
-function Widget:GetScript(h) return self.__scripts[h] end
+-- A frame that hides itself inside its own OnDragStop makes the client stop
+-- drawing every region and frame sitting straight on a top-level frame
+-- (WorldFrame: nameplates, speech bubbles) until that frame is hidden and shown.
+-- Seen in game: any frame, secure or not, with or without anything on the
+-- cursor, wherever it's dropped, from the second time on. Hiding its parent, or
+-- hiding it a frame later, is fine. The client gives no error, so the fake game
+-- raises one: OnDragStop handed out by GetScript marks the frame while it runs.
+local function dragStopOf(self, fn)
+    local w = rawget(self, "__dragStop")
+    if w and w.fn == fn then return w.call end
+    local call = function(f, ...)
+        local depth = rawget(f, "__inDragStop") or 0
+        rawset(f, "__inDragStop", depth + 1)
+        local ok, err = pcall(fn, f, ...)
+        rawset(f, "__inDragStop", depth)
+        if not ok then error(err, 0) end
+    end
+    rawset(self, "__dragStop", { fn = fn, call = call })
+    return call
+end
+function Widget:SetScript(h, fn)
+    refuseSecretAspect(self, h, "SetScript")
+    -- A drag stop read back with GetScript and set again keeps its own function.
+    local w = h == "OnDragStop" and rawget(self, "__dragStop")
+    if w and fn == w.call then fn = w.fn end
+    self.__scripts[h] = fn
+end
+function Widget:GetScript(h)
+    local fn = self.__scripts[h]
+    if h == "OnDragStop" and type(fn) == "function" then return dragStopOf(self, fn) end
+    return fn
+end
 function Widget:HookScript(h, fn)
     -- The game: "Usage: local success = self:HookScript(scriptTypeName, script [, bindingType])"
     if type(fn) ~= "function" then
         error("bad argument #3 to '?' (Usage: local success = self:HookScript(scriptTypeName, script [, bindingType]))", 2)
     end
+    refuseSecretAspect(self, h, "HookScript")
     local prev = self.__scripts[h]
-    local both = function(...) if prev then prev(...) end fn(...) end
+    local both = function(...) if prev then prev(...) end stub.Hooked(fn, ...) end
     -- Kept on the frame. A weak table here would keep every world alive, since
     -- LuaJIT's weak keys aren't ephemerons and fn reaches the frame.
     local parts = rawget(self, "__hookParts") or {}
@@ -367,12 +530,55 @@ function Widget:HookScript(h, fn)
     parts[both] = { prev, fn }
     self.__scripts[h] = both
 end
-function Widget:RegisterEvent(e) self.__events[e] = true; listen(self, e) end
+-- The client errors on an event it doesn't have ("Attempt to register unknown
+-- event"), and a loop over a list then stops there, leaving the rest unregistered.
+-- Addon code is held to the game's event docs; tests and the game's own code may
+-- use names of their own.
+local function checkEvent(e)
+    if stub.unknownEvents[e] then error("Attempt to register unknown event \"" .. e .. "\"", 3) end
+    local docs = stub.docEvents
+    if not docs or docs[e] or (stub.inGame or 0) > 0 then return end
+    local src = debug.getinfo(3, "S").source or ""
+    if src:find("tests[/\\]") then return end
+    error("Attempt to register unknown event \"" .. tostring(e) .. "\"", 3)
+end
+function Widget:RegisterEvent(e) checkEvent(e); self.__events[e] = true; listen(self, e) end
+-- stub.UnitEventsKeepPlayer(): a guess about the client, not seen in game, off
+-- unless a test turns it on (until the next stub.Reset). A unit event registered
+-- for a party or raid token keeps following the player who held that token
+-- when it was registered, so after a roster shuffle a frame still on "raid5"
+-- hears the player who moved up to "raid4" and not the one who moved onto
+-- "raid5". A battleground report fit it: incoming heals went missing on raid
+-- tiles as people left, and a sort change (every tile gets a new token, so
+-- registers again) brought them back. Other tokens (target, focus, player)
+-- follow whoever they name, as the target frame, never registered again,
+-- shows. keepPlayers notes who held each group token at registration.
+local KEPT_TOKENS = { "^raid%d", "^party%d", "^raidpet%d", "^partypet%d" }
+local function keepPlayers(w, e, ...)
+    local kept = rawget(w, "__unitWho")
+    if not kept then kept = {}; w.__unitWho = kept end
+    local who = {}
+    for i = 1, select("#", ...) do
+        local u = select(i, ...)
+        if type(u) == "string" then
+            for _, p in ipairs(KEPT_TOKENS) do
+                if u:find(p) then who[i] = stub.units[u]; break end
+            end
+        end
+    end
+    kept[e] = who
+end
+function stub.UnitEventsKeepPlayer()
+    stub.unitEventsKeepPlayer = true
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function() stub.unitEventsKeepPlayer = nil end
+end
 function Widget:RegisterUnitEvent(e, ...)
-    if stub.unknownEvents[e] then error("Attempt to register unknown event \"" .. e .. "\"") end
+    checkEvent(e)
     self.__events[e] = true
     listen(self, e)
     self.__unitEvents[e] = { ... }
+    if stub.unitEventsKeepPlayer then keepPlayers(self, e, ...) end
 end
 function Widget:UnregisterEvent(e) self.__events[e] = nil; self.__unitEvents[e] = nil end
 function Widget:UnregisterAllEvents() self.__events = {}; self.__unitEvents = {} end
@@ -382,15 +588,72 @@ function Widget:IsIgnoringParentAlpha() return self.__ignoreParentAlpha == true 
 function Widget:SetSize(w, h) guard(self, "SetSize"); self.__w, self.__h = w, h end
 function Widget:SetWidth(w) guard(self, "SetWidth"); self.__w = w end
 function Widget:SetHeight(h) guard(self, "SetHeight"); self.__h = h end
-function Widget:GetWidth() return self.__w or 0 end
-function Widget:GetHeight() return self.__h or 0 end
+-- A tooltip whose lines show a secret has secret anchoring, so its size reads
+-- back secret too (GetWidth/GetHeight are "SecretWhenAnchoringSecret").
+-- A frame holding secrets gives everything anchored to it secret anchoring
+-- too: its sizes, points and text widths read back secret. The fake game
+-- doesn't follow anchors, so a test marks a widget with stub.HeldSecret.
+function stub.HeldSecret(w, on) w.__heldSecret = on ~= false or nil end
+function Widget:GetWidth()
+    if rawget(self, "__tipSecret") or rawget(self, "__heldSecret") then return stub.Secret(self.__w or 0) end
+    return self.__w or 0
+end
+function Widget:GetHeight()
+    if rawget(self, "__tipSecret") or rawget(self, "__heldSecret") then return stub.Secret(self.__h or 0) end
+    return self.__h or 0
+end
+-- Tooltip sizing like the client's (FrameAPITooltipDocumentation, the game's
+-- GameTooltip.lua): padding and a minimum width are kept on the tooltip, the
+-- game's own OnShow and OnHide clear the padding (GameTooltip_CalculatePadding,
+-- ClearPadding), and SetPadding resizes a shown tooltip at once. A test opts a
+-- tooltip into being sized from its lines with stub.TooltipSizes(tip): Show then
+-- sizes it to its widest line and its line count, plus TIP_EDGE on each side,
+-- at least its minimum width, plus the padding.
+stub.TIP_EDGE, stub.TIP_LINE, stub.TIP_SPACING = 10, 12, 2
+function Widget:SetPadding(r, b, l, t)
+    self.__pad = { r or 0, b or 0, l or 0, t or 0 }
+    if self.__shown then stub.SizeTooltip(self) end
+end
+function Widget:GetPadding()
+    local p = self.__pad or { 0, 0, 0, 0 }
+    return p[1], p[2], p[3], p[4]
+end
+function Widget:ClearPadding() self:SetPadding(0, 0, 0, 0) end
+function Widget:SetMinimumWidth(w, force) self.__minWidth, self.__minForced = w, force == true end
+function Widget:GetMinimumWidth() return self.__minWidth or 0, self.__minForced == true end
+function stub.TooltipSizes(tip) tip.__sizes = true end
+function stub.SizeTooltip(tip)
+    if not rawget(tip, "__sizes") or type(tip.NumLines) ~= "function" then return end
+    local name, n = tip:GetName(), tip:NumLines()
+    local widest, secret = 0, false
+    for i = 1, n do
+        local w = 0
+        for _, side in ipairs({ "Left", "Right" }) do
+            local fs = _G[name .. "Text" .. side .. i]
+            local t = fs and rawget(fs, "__text")
+            if isSecret(t) then secret = true
+            elseif type(t) == "string" and t ~= "" then w = w + #t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") * 7 + (side == "Right" and 20 or 0) end
+        end
+        widest = math.max(widest, w)
+    end
+    local pad = tip.__pad or { 0, 0, 0, 0 }
+    local inside = tip.__minForced and (tip.__minWidth or 0) or math.max(widest, tip.__minWidth or 0)
+    tip.__w = inside + 2 * stub.TIP_EDGE + pad[1] + pad[3]
+    tip.__h = n * stub.TIP_LINE + math.max(0, n - 1) * stub.TIP_SPACING + 2 * stub.TIP_EDGE + pad[2] + pad[4]
+    tip.__tipSecret = secret or nil
+end
 -- A resizable frame's limits as set. The client returns 0s before any are set.
 function Widget:SetResizeBounds(a, b, c, d) self.__bounds = { a, b, c, d } end
 function Widget:GetResizeBounds()
     local r = self.__bounds or {}
     return r[1] or 0, r[2] or 0, r[3] or 0, r[4] or 0
 end
-function Widget:GetSize() return self.__w or 0, self.__h or 0 end
+function Widget:GetSize()
+    if rawget(self, "__tipSecret") or rawget(self, "__heldSecret") then
+        return stub.Secret(self.__w or 0), stub.Secret(self.__h or 0)
+    end
+    return self.__w or 0, self.__h or 0
+end
 function Widget:ClearAllPoints() guard(self, "ClearAllPoints"); self.__points = {} end
 -- The client refuses to anchor a frame to an aura container that has aura
 -- groups, unless the frame opts out of untrusted layout scripts (or is such
@@ -422,6 +685,10 @@ local function checkAnchor(self, rel)
 end
 function Widget:SetPoint(...)
     guard(self, "SetPoint")
+    -- As in game: the point itself is required.
+    if type((...)) ~= "string" then
+        error('Usage: ("point" [, region or nil] [, "relativePoint"] [, offsetX, offsetY]', 2)
+    end
     checkAnchor(self, select(2, ...))
     local rel = select(2, ...)
     if type(rel) == "table" then
@@ -441,13 +708,17 @@ function Widget:SetAllPoints(rel)
     self.__points = { { "ALL", rel or self.__parent } }
 end
 function Widget:GetNumPoints() return #self.__points end
+-- A tooltip remembers how it was owned (GameTooltip:SetOwner/GetAnchorType).
+-- Tests that need the owner or the clear on a new owner define their own.
+function Widget:SetOwner(owner, anchor) self.__anchorType = anchor end
+function Widget:GetAnchorType() return self.__anchorType end
 -- GetPoint is "SecretWhenAnchoringSecret" in the API docs. Once a text shows a
 -- secret value its anchoring is secret and the offsets come back secret. This
 -- caused a player's error: arithmetic on a secret number when nudging health text.
 function Widget:GetPoint(i)
     local p = self.__points[i or 1]
     if not p then return end
-    if self.__secretAnchoring then
+    if self.__secretAnchoring or rawget(self, "__heldSecret") then
         return p[1], p[2], p[3], stub.Secret(p[4] or 0), stub.Secret(p[5] or 0)
     end
     return unpack(p, 1, 5)
@@ -476,6 +747,17 @@ function Widget:GetFrameStrata()
     return nil
 end
 function Widget:GetFrameLevel() return self.__level end
+-- Raise puts a frame on top of every other frame in its strata, as in the client
+-- (whose frame levels stop at 10000).
+function Widget:Raise()
+    local strata, top = self:GetFrameStrata(), 0
+    for _, w in ipairs(frames) do
+        if w ~= self and type(w.__level) == "number" and w.GetFrameStrata and w:GetFrameStrata() == strata then
+            top = math.max(top, w.__level)
+        end
+    end
+    self.__level = math.min(10000, math.max(self.__level or 0, top + 1))
+end
 -- In secure mode an attribute change runs what the client would run: the frame's
 -- _onstate-<name> snippet for a "state-<name>" attribute, and its OnAttributeChanged.
 -- An attribute written outside secure code keeps the writer's taint, as a field
@@ -522,6 +804,13 @@ end
 function Widget:StartMoving() self.__moving = true end
 function Widget:SetClampedToScreen(v) self.__clamped = v and true or false end
 function Widget:IsClampedToScreen() return self.__clamped == true end
+-- The part of the frame the screen keeps in view: insets into its own rect
+-- (left and bottom positive, right and top negative let that much hang off).
+function Widget:SetClampRectInsets(l, r, t, b) self.__clampInsets = { l, r, t, b } end
+function Widget:GetClampRectInsets()
+    local c = self.__clampInsets or { 0, 0, 0, 0 }
+    return c[1], c[2], c[3], c[4]
+end
 function Widget:StopMovingOrSizing() self.__moving = false end
 function Widget:CreateTexture(name, layer, _, sublevel)
     local t = new("Texture", name, self)
@@ -560,6 +849,7 @@ function Widget:GetThickness() return self.__thickness or 1 end
 -- Texture
 -- One picture at a time: an atlas replaces a color texture and the reverse.
 function Widget:SetAtlas(a) self.__atlas = a; self.__texture = nil; self.__color = nil end
+function Widget:GetAtlas() return self.__atlas end
 function Widget:SetTexCoord(...) self.__texCoord = { ... } end
 function Widget:GetTexCoord() return unpack(self.__texCoord or { 0, 0, 0, 1, 1, 0, 1, 1 }) end
 -- Takes a secret cell, as in game; a missing one (plain or secret) errors.
@@ -587,7 +877,14 @@ function Widget:SetDesaturated(v) self.__desaturated = v and true or false end
 function Widget:SetDesaturation(v) self.__desaturation = v; self.__desaturated = v ~= 0 end
 function Widget:GetDesaturation() return self.__desaturation or (self.__desaturated and 1 or 0) end
 function Widget:IsDesaturated() return self.__desaturated == true end
-function Widget:SetGradient(o, a, b) self.__gradient = { o, a, b } end
+-- Like the client: both ends must be color objects (CreateColor), whose r, g, b
+-- fields it reads; a plain { r, g, b } list errors with the game's message.
+function Widget:SetGradient(o, a, b)
+    local function color(c) return type(c) == "table" and type(c.r) == "number" and type(c.g) == "number" and type(c.b) == "number" end
+    if not color(a) then error("bad argument #2 to 'SetGradient' (Usage: self:SetGradient(orientation, minColor, maxColor))", 2) end
+    if not color(b) then error("bad argument #3 to 'SetGradient' (Usage: self:SetGradient(orientation, minColor, maxColor))", 2) end
+    self.__gradient = { o, a, b }
+end
 function Widget:SetVertexColorFromBoolean(v, t, f) self.__vertexFromBoolean = { v, t, f } end
 -- FontString
 function Widget:SetFont(path, size, flags, extra)
@@ -633,6 +930,10 @@ function Widget:SetText(t)
     self.__text = t
     self.__plainText = stub.Plain(t)
     self.__secretAnchoring = isSecret(t) or nil
+    -- A FontString given a secret keeps a "secret aspect" after it gets plain
+    -- text again: its text and width read secret (and its inline icons don't
+    -- draw, seen in game) until SetToDefaults. Pooled texts keep it on reuse.
+    if isSecret(t) and rawget(self, "__type") == "FontString" then self.__secretAspect = true end
     local fn = self.__scripts and self.__scripts.OnTextChanged
     if fn then fn(self, false) end
 end
@@ -642,9 +943,12 @@ local function focusScript(box, name)
     local fn = box.__scripts and box.__scripts[name]
     if fn then fn(box) end
 end
+-- A box that isn't on screen (itself or a parent hidden) doesn't take the
+-- keyboard: the chat card's first whisper ignored typing until a second click.
 function Widget:SetFocus()
     local was = stub.focus
     if was == self then return end
+    if type(self.IsVisible) == "function" and not self:IsVisible() then return end
     stub.focus = self
     if was then focusScript(was, "OnEditFocusLost") end
     focusScript(self, "OnEditFocusGained")
@@ -655,6 +959,13 @@ function Widget:ClearFocus()
     focusScript(self, "OnEditFocusLost")
 end
 function Widget:HasFocus() return stub.focus == self end
+-- EditBox:Insert puts text in at the cursor; the fake box's cursor is always at
+-- the end. Like the client, it refuses a secret.
+function Widget:Insert(text)
+    if isSecret(text) then error("bad argument #1 to 'Insert' (secret value)", 2) end
+    if type(text) ~= "string" then return end
+    self:SetText((self:GetText() or "") .. text)
+end
 -- A secret alpha gives the frame the secret Alpha aspect (SecretArgumentsAddAspect).
 -- No number (nothing passed) errors as in the client.
 function Widget:SetAlpha(a)
@@ -676,6 +987,11 @@ function Widget:AddDispelTypeTexture(tex, opts)
     self.__dispels = self.__dispels or {}
     self.__dispels[#self.__dispels + 1] = { tex = tex, opts = opts }
     self.__dispel = self.__dispel or self.__dispels[1]
+end
+-- The client forgets every texture handed to AddDispelTypeTexture (BigWigs and
+-- DBM call it before handing a restyled button its textures again).
+function Widget:ClearDispelTypeTextures()
+    self.__dispels, self.__dispel = nil, nil
 end
 function Widget:SetHitRectInsets(l, r, t, b) self.__hitRect = { l, r, t, b } end
 function Widget:RegisterForClicks(...) self.__clicks = { ... } end
@@ -725,10 +1041,47 @@ end
 -- animation's start value, so a test can check none runs where a tween owns it.
 function Widget:CreateAnimationGroup()
     local g = new("AnimationGroup", nil, self)
+    -- Each animation keeps what it was set to, read back by the client's getters.
+    g.__anims = {}
     function g:CreateAnimation(kind)
         if kind == "Alpha" then g.__alpha = true end
-        return new("Animation", nil, self)
+        local a = new("Animation", nil, self)
+        g.__anims[#g.__anims + 1] = a
+        function a:GetObjectType() return kind or "Animation" end
+        function a:SetDuration(d) self.__duration = d end
+        function a:GetDuration() return self.__duration or 0 end
+        function a:SetFlipBookFrames(n) self.__frames = n end
+        function a:GetFlipBookFrames() return self.__frames or 0 end
+        function a:SetFlipBookColumns(n) self.__cols = n end
+        function a:GetFlipBookColumns() return self.__cols or 0 end
+        function a:SetFlipBookRows(n) self.__rows = n end
+        function a:GetFlipBookRows() return self.__rows or 0 end
+        -- Read back as the client's getters do (SimpleAnim*APIDocumentation).
+        function a:SetTarget(t) self.__target = t end
+        function a:GetTarget() return self.__target end
+        function a:SetStartDelay(d) self.__startDelay = d end
+        function a:GetStartDelay() return self.__startDelay or 0 end
+        function a:SetEndDelay(d) self.__endDelay = d end
+        function a:GetEndDelay() return self.__endDelay or 0 end
+        function a:SetOrder(n) self.__order = n end
+        function a:GetOrder() return self.__order or 1 end
+        function a:SetSmoothing(s) self.__smoothing = s end
+        function a:GetSmoothing() return self.__smoothing or "NONE" end
+        function a:SetFromAlpha(v) self.__fromAlpha = v end
+        function a:GetFromAlpha() return self.__fromAlpha or 0 end
+        function a:SetToAlpha(v) self.__toAlpha = v end
+        function a:GetToAlpha() return self.__toAlpha or 0 end
+        function a:SetScaleTo(x, y) self.__scaleTo = { x, y } end
+        function a:GetScaleTo() local s = self.__scaleTo or { 1, 1 } return s[1], s[2] end
+        if kind == "Translation" then
+            function a:SetOffset(x, y) self.__offset = { x, y } end
+            function a:GetOffset() local o = self.__offset or { 0, 0 } return o[1], o[2] end
+        end
+        return a
     end
+    function g:GetAnimations() return unpack(self.__anims) end
+    function g:SetAnimationSpeedMultiplier(k) self.__speed = k end
+    function g:GetAnimationSpeedMultiplier() return self.__speed or 1 end
     -- OnPlay as it starts, OnStop when a playing group is stopped, as the
     -- client's AnimationGroup scripts. A looping group plays until stopped.
     function g:Play()
@@ -744,7 +1097,73 @@ function Widget:CreateAnimationGroup()
     end
     function g:IsPlaying() return self.__playing == true end
     function g:SetLooping(kind) self.__looping = kind end
+    function g:GetLooping() return self.__looping or "NONE" end
     return g
+end
+-- This client makes a TextureCoordTranslation only from an XML template: asked
+-- for one from Lua it hands back a plain Animation with no SetOffset (seen in
+-- game), so code calling SetOffset on it errors "attempt to call a nil value".
+-- Made from a virtual AnimationGroup template in one of Daylight UI's own XML
+-- files (the .xml lines of DaylightUI.toc), the group gets the template's
+-- looping and its TextureCoordTranslation, aimed at the region it was made on.
+local animTemplates
+local function readAnimTemplates()
+    animTemplates = {}
+    for line in io.lines("DaylightUI.toc") do
+        local file = line:gsub("\r", ""):gsub("\\", "/"):match("^([^#].-%.xml)%s*$")
+        local fh = file and io.open(file)
+        if fh then
+            local xml = fh:read("*a")
+            fh:close()
+            for attrs, body in xml:gmatch("<AnimationGroup(.-)>(.-)</AnimationGroup>") do
+                local name = attrs:match('name="([^"]+)"')
+                if name then
+                    local t = { looping = attrs:match('looping="([^"]+)"'), anims = {} }
+                    for kind, a in body:gmatch("<(%w+)(.-)/>") do
+                        t.anims[#t.anims + 1] = { kind = kind, duration = tonumber(a:match('duration="([^"]+)"')),
+                            u = tonumber(a:match('offsetU="([^"]+)"')) or 0, v = tonumber(a:match('offsetV="([^"]+)"')) or 0 }
+                    end
+                    animTemplates[name] = t
+                end
+            end
+        end
+    end
+end
+do
+    local makeGroup = Widget.CreateAnimationGroup
+    function Widget:CreateAnimationGroup(name, template, ...)
+        local g = makeGroup(self, name, template, ...)
+        self.__animGroups = self.__animGroups or {}
+        self.__animGroups[#self.__animGroups + 1] = g
+        local make = g.CreateAnimation
+        function g:CreateAnimation(kind, ...)
+            if kind ~= "TextureCoordTranslation" then return make(self, kind, ...) end
+            local a = make(self, "Animation", ...)
+            local index = getmetatable(a).__index
+            return setmetatable(a, { __index = function(t, k)
+                if k == "SetOffset" or k == "GetOffset" then return nil end
+                return index(t, k)
+            end })
+        end
+        if type(template) == "string" then
+            if not animTemplates then readAnimTemplates() end
+            local t = animTemplates[template]
+            if not t then error("unknown animation group template " .. template, 2) end
+            if t.looping then g:SetLooping(t.looping) end
+            for _, spec in ipairs(t.anims) do
+                local a = make(g, spec.kind)
+                a.__target, a.__offset = self, { spec.u, spec.v }
+                if spec.duration then a:SetDuration(spec.duration) end
+                function a:GetOffset() return self.__offset[1], self.__offset[2] end
+                function a:GetTarget() return self.__target end
+            end
+        end
+        return g
+    end
+    function Widget:GetAnimationGroups() return unpack(self.__animGroups or {}) end
+    -- Tiling across: a texture repeated at its file's width instead of stretched.
+    function Widget:SetHorizTile(on) self.__horizTile = on == true end
+    function Widget:GetHorizTile() return self.__horizTile == true end
 end
 -- As the client's Button:Click: PreClick, OnClick, PostClick, in order. A test's
 -- click counts as the player's, so it is a hardware event while its scripts run.
@@ -803,18 +1222,27 @@ local function stateFont(b, over)
     fs.__textColor = { c[1], c[2], c[3], c[4] or 1 }
 end
 -- The mouse onto a button and off it: its state's font first, then its script.
+-- The client runs a disabled button's OnEnter and OnLeave only after
+-- SetMotionScriptsWhileDisabled(true) (SimpleButtonAPI).
+local function motionOff(b) return b.__disabled == true and not b.__motionWhileDisabled end
+function Widget:SetMotionScriptsWhileDisabled(on) self.__motionWhileDisabled = on and true or nil end
+function Widget:GetMotionScriptsWhileDisabled() return self.__motionWhileDisabled == true end
 function stub.MouseEnter(b)
     b.__over = true
     stateFont(b, true)
+    if motionOff(b) then return end
     local fn = b.__scripts and b.__scripts.OnEnter
     if fn then fn(b) end
 end
 function stub.MouseLeave(b)
     b.__over = nil
     stateFont(b, false)
+    if motionOff(b) then return end
     local fn = b.__scripts and b.__scripts.OnLeave
     if fn then fn(b) end
 end
+-- IsMouseOver() with no insets: true while stub.MouseEnter has the mouse on it.
+function Widget:IsMouseOver() return self.__over == true end
 -- Buttons are enabled unless disabled, and run OnEnable/OnDisable on a change.
 function Widget:IsEnabled() return self.__disabled ~= true end
 function Widget:SetEnabled(on)
@@ -829,7 +1257,22 @@ function Widget:Disable() self:SetEnabled(false) end
 -- "NORMAL" or "PUSHED", as the game's buttons report it.
 function Widget:SetButtonState(s) self.__state = s end
 function Widget:GetButtonState() return self.__state or "NORMAL" end
-function Widget:GetText() return self.__text end
+-- Only these have GetText in the client (SimpleButton, SimpleEditBox and
+-- SimpleFontString API docs). Addon code asking any other widget fails as in
+-- game; tests may still look.
+local HAS_TEXT = { Button = true, CheckButton = true, EditBox = true, FontString = true }
+function Widget:GetText()
+    if not HAS_TEXT[self.__type] and fromAddon(2) then error("attempt to call a nil value (method 'GetText')", 2) end
+    if self.__secretAspect and not isSecret(self.__text) then return stub.Secret(self.__text) end
+    return self.__text
+end
+function Widget:HasAnySecretAspect() return self.__secretAspect == true end
+-- Back to a fresh widget: the secret aspect, the text and the font go.
+function Widget:SetToDefaults()
+    self.__secretAspect, self.__secretAnchoring = nil, nil
+    self.__text, self.__plainText = nil, nil
+    if rawget(self, "__type") == "FontString" then self.__font = nil end
+end
 function Widget:GetNumLetters()
     local t = self.__text
     if type(t) ~= "string" then return 0 end
@@ -840,8 +1283,26 @@ end
 -- adds no line break and only fires OnEnterPressed, as in game.
 function Widget:SetMultiLine(on) self.__multiLine = on and true or false end
 function Widget:IsMultiLine() return self.__multiLine == true end
+-- An edit box's room around its text (the chat box keeps its "Say:" label there).
+function Widget:SetTextInsets(l, r, t, b) self.__insets = { l or 0, r or 0, t or 0, b or 0 } end
+function Widget:GetTextInsets()
+    local i = self.__insets
+    if not i then return 0, 0, 0, 0 end
+    return i[1], i[2], i[3], i[4]
+end
 function Widget:SetJustifyH(j) self.__justifyH = j end
 function Widget:GetJustifyH() return self.__justifyH or "CENTER" end
+-- The room between a wrapped text's lines (FontString:SetSpacing; the docs
+-- say it refuses a secret).
+function Widget:SetSpacing(v)
+    if isSecret(v) then error("SetSpacing: secret argument") end
+    self.__spacing = v
+end
+function Widget:GetSpacing() return self.__spacing or 0 end
+function Widget:SetWordWrap(on) self.__wordWrap = on and true or false end
+function Widget:CanWordWrap() return self.__wordWrap ~= false end
+function Widget:SetMaxLines(n) self.__maxLines = n end
+function Widget:GetMaxLines() return self.__maxLines or 0 end
 function Widget:SetFormattedText(fmt, ...)
     local args = { ... }
     for i = 1, select("#", ...) do args[i] = stub.Plain(args[i]) end
@@ -862,6 +1323,12 @@ function Widget:SetTextColor(r, g, b, a, x)
         return
     end
     self.__textColor = { r, g, b, a }
+    -- A font string has one alpha too: SetTextColor's 4th value and SetAlpha
+    -- write the same number, the later call winning (seen in game: macro names
+    -- set to alpha 0, then given their color at alpha 1, showed). Under stub.AlphaRule.
+    if stub.AlphaRule and rawget(self, "__type") == "FontString" and type(a) ~= "nil" then
+        self.__vertexAlpha = a
+    end
 end
 -- A check button keeps its checked state (SetChecked fires no script).
 function Widget:SetChecked(on) self.__checked = on == true end
@@ -877,19 +1344,50 @@ end
 function Widget:SetShadowOffset(x, y) self.__shadowOffset = { x, y } end
 function Widget:SetShadowColor(r, g, b, a) self.__shadowColor = { r, g, b, a } end
 -- StatusBar
-function Widget:SetStatusBarTexture(p) self.__barTexture = p end
+-- A file goes on the fill texture, as in game (a texture object becomes the fill).
+function Widget:SetStatusBarTexture(p)
+    self.__barTexture = p
+    if type(p) == "string" or type(p) == "number" then self:GetStatusBarTexture().__texture = p end
+end
 function Widget:GetStatusBarTexture()
     self.__fill = self.__fill or new("Texture", nil, self)
     return self.__fill
 end
 function Widget:SetMinMaxValues(lo, hi) self.__min, self.__max = lo, hi end
-function Widget:SetValue(v, interp) self.__value = v; self.__interp = interp end
+-- The fill texture is sized by the value, so a secret value gives it secret
+-- anchoring: its width and height read back secret, as seen in game.
+function Widget:SetValue(v, interp)
+    self.__value = v; self.__interp = interp
+    if self.__type == "StatusBar" then self:GetStatusBarTexture().__heldSecret = isSecret(v) or nil end
+end
 function Widget:GetMinMaxValues() return self.__min, self.__max end
 function Widget:GetValue() return self.__value end
 function Widget:SetStatusBarColor(r, g, b, a) self.__barColor = { r, g, b, a } end
 -- Buttons take the mouse from the start, other frames once asked. On a protected
 -- frame this is a protected change.
-function Widget:EnableMouse(on) guard(self, "EnableMouse"); self.__mouse = on and true or false end
+function Widget:EnableMouse(on)
+    guard(self, "EnableMouse")
+    self.__mouse = on and true or false
+    self.__clicks, self.__motion = self.__mouse, self.__mouse
+end
+
+-- Clicks and hover can also be set apart. EnableMouse sets both.
+function Widget:SetMouseClickEnabled(on)
+    guard(self, "SetMouseClickEnabled")
+    self.__clicks = on and true or false
+end
+function Widget:SetMouseMotionEnabled(on)
+    guard(self, "SetMouseMotionEnabled")
+    self.__motion = on and true or false
+end
+function Widget:IsMouseClickEnabled()
+    if self.__clicks ~= nil then return self.__clicks end
+    return self:IsMouseEnabled()
+end
+function Widget:IsMouseMotionEnabled()
+    if self.__motion ~= nil then return self.__motion end
+    return self:IsMouseEnabled()
+end
 -- Whether a key a frame gets also goes on to the game is restricted in a fight
 -- (HasRestrictions in the frame API docs), so addon code can't change it in combat.
 function Widget:EnableKeyboard(on) guard(self, "EnableKeyboard"); self.__keyboard = on and true or false end
@@ -942,7 +1440,7 @@ function Widget:RemoveMaskTexture(m)
         if x == m then table.remove(self.__masks, i) return end
     end
 end
-function Widget:SetTexture(p, wrapH, wrapV) self.__texture = p; self.__wrap = wrapH; self.__atlas = nil; return true end
+function Widget:SetTexture(p, wrapH, wrapV, filter) self.__texture = p; self.__wrap = wrapH; self.__filter = filter; self.__atlas = nil; return true end
 function Widget:GetTexture() return self.__texture end
 -- The client knows a file by its id, so a texture set by path reads back the id
 -- when the file has one. Tests list them in stub.fileIDs (lowercase, backslashes,
@@ -972,17 +1470,32 @@ function Widget:SetCooldownFromDurationObject(d, clearIfZero) self.__duration = 
 -- A Cooldown cleared: no time left on it, as in the client.
 function Widget:Clear() self.__cooldown, self.__duration = nil, nil end
 function Widget:GetDebugName() return self.__name or ("<" .. tostring(self.__type) .. ">") end
--- Measuring text errors on a secret, as in the client.
 -- stub.measure(fs) returns width, height from real font metrics when a tool sets
 -- it (tools/snap.lua for screenshots). Tests use 7 px per letter and no height.
+-- A text showing a secret has secret anchoring, and its width comes back
+-- secret ("SecretWhenAnchoringSecret"), as the client's.
+-- Text can't be drawn smaller than a few pixels, so under a tiny scale (the
+-- window kit's aside holder, 0.001) a text measures far wider in its frame's
+-- own units than it does on screen. Seen in game: the profession window's
+-- Create All button, sized to its text while held aside, came back wider than
+-- the screen. The exact floor is a guess; stub.TEXT_MIN_SCALE models it.
+stub.TEXT_MIN_SCALE = 0.05
+local function tinyScale(w, self)
+    local e = type(self.GetEffectiveScale) == "function" and self:GetEffectiveScale()
+    if type(e) == "number" and e > 0 and e < stub.TEXT_MIN_SCALE then return w * stub.TEXT_MIN_SCALE / e end
+    return w
+end
 function Widget:GetStringWidth()
-    if isSecret(self.__text) then error("attempt to measure secret text") end
+    if isSecret(self.__text) or self.__secretAspect or rawget(self, "__heldSecret") then return stub.Secret(56) end
     if type(self.__text) ~= "string" then return 0 end
     if stub.measure then return (stub.measure(self)) end
-    -- Color codes take no room.
-    local shown = self.__text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-    return #shown * 7
+    -- Color codes take no room; an inline icon (|T...|t, |A...|a) is one
+    -- square about the text's height, as the client draws it.
+    local shown = self.__text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "ii"):gsub("|A.-|a", "ii")
+    return tinyScale(#shown * 7, self)
 end
+-- A button's label, measured like a text.
+function Widget:GetTextWidth() return self:GetStringWidth() end
 function Widget:GetUnboundedStringWidth()
     if stub.measure and type(self.__text) == "string" then return (stub.measure(self, true)) end
 end
@@ -1026,11 +1539,23 @@ local function newAuraContainer(name, parent, template)
             assert(cand[f] == nil or type(cand[f]) == "boolean", f .. " must be a boolean or nil.")
         end
     end
+    -- The game's ValidateSortOptions: both must be values of their enums.
+    local function validSort(method, dir)
+        local okMethod, okDir = false, false
+        for _, v in pairs(AuraContainerSortMethod) do if v == method then okMethod = true end end
+        for _, v in pairs(AuraContainerSortDirection) do if v == dir then okDir = true end end
+        assert(okMethod, "sortMethod must be a valid AuraContainerSortMethod.")
+        assert(okDir, "sortDirection must be a valid AuraContainerSortDirection.")
+    end
     function c:AddAuraGroup(key, filter, opts)
         if stub.refuseAuraFilters and stub.refuseAuraFilters[filter] then error("Invalid aura filter: " .. filter) end
         assert(not self.__groups[key], "duplicate group " .. key)
         validCandidates(opts and opts.candidateFilters)
-        local g = { filter = filter, opts = opts, max = opts and opts.maxFrameCount, layout = opts and opts.layout }
+        -- Left out, the game's defaults fill in (CustomAuraContainerGroupDefaultOptions).
+        local method, dir = opts and opts.sortMethod or 0, opts and opts.sortDirection or 0
+        validSort(method, dir)
+        local g = { filter = filter, opts = opts, max = opts and opts.maxFrameCount, layout = opts and opts.layout,
+                    sort = { method, dir } }
         self.__groups[key] = g
         self.__groupOrder[#self.__groupOrder + 1] = key
         self.__untrusted = true
@@ -1085,7 +1610,54 @@ local function newAuraContainer(name, parent, template)
         self.__candidateSets = (self.__candidateSets or 0) + 1
         self.__refreshes = (self.__refreshes or 0) + 1
     end
+    -- SetAuraGroupFilterString (Blizzard_CustomAuraContainer.lua): a new filter for a
+    -- group already added; the same string again does nothing, a new one re-reads.
+    function c:SetAuraGroupFilterString(key, filter)
+        assert(self.__groups[key], "aura group was not found with this key.")
+        assert(type(filter) == "string", "invalid filter string")
+        if stub.refuseAuraFilters and stub.refuseAuraFilters[filter] then error("Invalid aura filter: " .. filter) end
+        local g = self.__groups[key]
+        if g.filter == filter then return end
+        g.filter = filter
+        self.__filterSets = (self.__filterSets or 0) + 1
+        self.__refreshes = (self.__refreshes or 0) + 1
+    end
+    -- SetAuraGroupSortMethod: a new order for a group already added; the client
+    -- re-sorts its buttons on the next refresh.
+    function c:SetAuraGroupSortMethod(key, method, dir)
+        assert(self.__groups[key], "aura group was not found with this key.")
+        validSort(method, dir)
+        self.__groups[key].sort = { method, dir }
+        self.__sortSets = (self.__sortSets or 0) + 1
+    end
     function c:SetAuraGroupLayout(key, l) assert(self.__groups[key], key); self.__groups[key].layout = l end
+    -- One aura shown by itself (CustomAuraContainerSharedMixin:AddAuraSlot): a
+    -- non-empty key used once, a filter string, the same display options as a
+    -- group's; its one button is made (initializeFrame run) and handed back. The
+    -- addon anchors it itself. Kept in c.__slots[key] = { filter, opts, button, enabled }.
+    c.__slots = {}
+    function c:AddAuraSlot(key, filter, opts)
+        assert(type(key) == "string" and key ~= "", "slotKey must be a non-empty string.")
+        assert(type(filter) == "string" and filter ~= "", "invalid filter string")
+        assert(not self.__slots[key], string.format("aura slot '%s' already exists with this key.", key))
+        validCandidates(opts and opts.candidateFilters)
+        validSort(opts and opts.sortMethod or 0, opts and opts.sortDirection or 0)
+        local slot = { filter = filter, opts = opts, enabled = true }
+        self.__slots[key] = slot
+        slot.button = newAuraButton(self, opts and opts.initializeFrame or function() end)
+        return slot.button
+    end
+    local function slotOf(self, key)
+        local slot = self.__slots[key]
+        assert(slot, "aura slot was not found with this key.")
+        return slot
+    end
+    function c:SetAuraSlotEnabled(key, enabled)
+        assert(type(enabled) == "boolean", "enabled must be a boolean.")
+        slotOf(self, key).enabled = enabled
+    end
+    function c:IsAuraSlotEnabled(key) return slotOf(self, key).enabled end
+    function c:GetAuraSlotFrame(key) local slot = self.__slots[key]; return slot and slot.button or nil end
     function c:SetFlowLayoutAnchorPoint(p) self.__anchorPoint = p end
     function c:SetFlowLayoutGrowthDirection(h, v) self.__growth = { h, v } end
     function c:SetFlowLayoutMaximumLineSize(n) self.__lineSize = n end
@@ -1097,7 +1669,7 @@ end
 -- Shown for an aura, its shown animations play when it comes up and stop when it
 -- has none. This is the client's own code, so it runs in fights and under
 -- restrictions too.
-function stub.AuraVisible(btn, on)
+function stub.AuraVisible(btn, on, applications)
     local was = btn.__auraShown == true
     btn.__auraShown = on and true or false
     -- The client's own SetShown is never refused, unlike an addon's on a locked
@@ -1109,6 +1681,15 @@ function stub.AuraVisible(btn, on)
     end
     for _, g in ipairs(btn.__shownAnims or {}) do
         if on and not was then g:Play() elseif not on then g:Stop() end
+    end
+    -- ApplyApplicationBar: the bar shows at its least applications OR MORE.
+    local bar = btn.__appBar
+    if bar then
+        local want = on and (applications or 0) >= (btn.__appBarOpts.minApplications or 0)
+        if (rawget(bar, "__shown") and true or false) ~= want then
+            rawset(bar, "__shown", want)
+            if parentsShown(bar) then cascade(bar, want and "OnShow" or "OnHide") end
+        end
     end
 end
 
@@ -1144,7 +1725,13 @@ function newAuraButton(c, initializeFrame)
     end
     function btn:SetIcon(t) inbound(self, t, "Texture"); self.__icon = t end
     function btn:SetDurationCooldown(cd) inbound(self, cd, "Cooldown"); self.__cooldown = cd end
-    function btn:SetApplicationCount(fs) inbound(self, fs, "FontString"); self.__count = fs end
+    -- The client writes the count into the text at once, so a text with no font
+    -- yet is refused (seen in game) like any SetText.
+    function btn:SetApplicationCount(fs)
+        inbound(self, fs, "FontString")
+        if stub.FontRule and not fs.__font then error("FontString:SetText(): Font not set", 2) end
+        self.__count = fs
+    end
     function btn:SetDurationText(fs, opts) inbound(self, fs, "FontString"); self.__time, self.__timeOpts = fs, opts end
     function btn:SetDurationBar(bar, opts) inbound(self, bar, "StatusBar"); self.__bar, self.__barOpts = bar, opts end
     -- Played by the client as the button comes up for a new aura. Kept in __shownAnims.
@@ -1152,6 +1739,19 @@ function newAuraButton(c, initializeFrame)
         inbound(self, g, "AnimationGroup")
         self.__shownAnims = self.__shownAnims or {}
         table.insert(self.__shownAnims, g)
+    end
+    function btn:RemoveAuraShownAnimation(g)
+        for i, x in ipairs(self.__shownAnims or {}) do
+            if x == g then table.remove(self.__shownAnims, i); return end
+        end
+    end
+    function btn:ClearAuraShownAnimations() self.__shownAnims = {} end
+    -- A bar the client fills with the stack count and shows from minApplications
+    -- up (ApplyApplicationBar); it must be a StatusBar inside the button.
+    function btn:SetApplicationBar(bar, opts)
+        inbound(self, bar, "StatusBar")
+        self.__appBar = bar
+        self.__appBarOpts = { minApplications = opts and opts.minApplications or 0, maxApplications = opts and opts.maxApplications or 0 }
     end
     -- Played by the client each time the button is given an aura, also one aura
     -- replacing another on a button already shown. Kept in __assignedAnims.
@@ -1241,6 +1841,16 @@ function stub.MessageFrame(f)
         table.insert(self.lines, { msg, r, g, b, timestamp = GetTime(), extra = extra })
         while #self.lines > self.maxLines do table.remove(self.lines, 1) end
         if self.scrollOffset ~= 0 then self:ScrollUp() end
+    end
+    -- The mixin's BackFillMessage: an older line goes in at the top, the view
+    -- stays where it is. That a full frame takes no more is a guess (its
+    -- CircularBuffer's PushBack wasn't read).
+    function f:BackFillMessage(msg, r, g, b, ...)
+        if #self.lines >= self.maxLines then return end
+        local n = select("#", ...)
+        local extra = n > 0 and { ... } or nil
+        if extra then extra.n = n end
+        table.insert(self.lines, 1, { msg, r, g, b, timestamp = GetTime(), extra = extra })
     end
     -- The predicate gets each entry unpacked like the mixin's UnpackageEntry:
     -- message, r, g, b, then whatever else AddMessage was given.
@@ -1374,9 +1984,11 @@ stub.IsAddonHandler = isAddonHandler
 -- before its OnShow, where the controller code stores the box's actions). An
 -- addon's script there leaves the rest of the game's call tainted. Lists each
 -- "piece.script" under frame (not frame itself) where addon code would run.
+-- scripts narrows it to a list, for a window whose pieces only the game's
+-- showing and enabling reach (a mouse press there starts with the player).
 stub.INSIDE_SCRIPTS = { "OnShow", "OnHide", "OnSizeChanged", "OnEnable", "OnDisable",
     "OnMouseDown", "OnMouseUp", "OnEditFocusGained", "OnEditFocusLost", "OnTextChanged" }
-function stub.AddonScriptsInside(frame)
+function stub.AddonScriptsInside(frame, scripts)
     local found = {}
     local function handlers(f, fn, out)
         local parts = rawget(f, "__hookParts")
@@ -1392,7 +2004,7 @@ function stub.AddonScriptsInside(frame)
     local function walk(f, path)
         for i, child in ipairs({ f:GetChildren() }) do
             local name = path .. "." .. (child:GetName() or tostring(i))
-            for _, script in ipairs(stub.INSIDE_SCRIPTS) do
+            for _, script in ipairs(scripts or stub.INSIDE_SCRIPTS) do
                 for _, fn in ipairs(handlers(child, child:GetScript(script), {})) do
                     if isAddonHandler(fn) then
                         local info = debug.getinfo(fn, "S")
@@ -1444,7 +2056,18 @@ function stub.FireEvent(event, ...)
             local pass = true
             if filter and #filter > 0 then
                 pass = false
-                for _, u in ipairs(filter) do if u == unit then pass = true end end
+                -- stub.UnitEventsKeepPlayer: a group token registered while
+                -- someone held it hears that player, wherever they are now.
+                local kept = stub.unitEventsKeepPlayer and rawget(f, "__unitWho")
+                kept = kept and kept[event]
+                for i, u in ipairs(filter) do
+                    local who = kept and kept[i]
+                    if who then
+                        if who == stub.units[unit] then pass = true end
+                    elseif u == unit then
+                        pass = true
+                    end
+                end
             end
             if pass then
                 if secretArgs then callHandler(f.__scripts.OnEvent, secretArgs, nargs, f, event, ...)
@@ -1491,6 +2114,13 @@ function stub.FinishFade(f)
         if fn then fn(g) end
     end
 end
+-- Runs only the timers already waiting, not the ones they start: a timer that
+-- keeps starting itself again (a repeating beat) can be stepped one round at a time.
+function stub.RunTimersOnce()
+    local pending = timers
+    timers = {}
+    for _, fn in ipairs(pending) do fn() end
+end
 function stub.RunTimers()
     for _ = 1, 10 do
         if #timers == 0 then return end
@@ -1501,6 +2131,17 @@ function stub.RunTimers()
 end
 
 _G.InCombatLockdown = function() return stub.combat end
+-- stub.shift, stub.ctrl, stub.alt: that key held.
+_G.IsShiftKeyDown = function() return stub.shift == true end
+_G.IsControlKeyDown = function() return stub.ctrl == true end
+_G.IsAltKeyDown = function() return stub.alt == true end
+-- The game's default modified clicks (Bindings.xml): CHATLINK is Shift, DRESSUP is
+-- Ctrl, as a player who never changed them has.
+_G.IsModifiedClick = _G.IsModifiedClick or function(action)
+    if action == "CHATLINK" then return stub.shift == true end
+    if action == "DRESSUP" then return stub.ctrl == true end
+    return false
+end
 -- What the cursor holds: stub.cursor = { "spell", id } or nil.
 _G.GetCursorInfo = function() local c = stub.cursor; if c then return c[1], c[2] end end
 _G.ClearCursor = function() stub.cursor = nil end
@@ -1666,6 +2307,18 @@ _G.UnitPowerMax = function(u, kind)
 end
 _G.UnitPowerType = function(u) local x = U(u); return x and x.powerType or 0, x and x.powerToken or "MANA" end
 _G.UnitClassification = function(u) local x = U(u); return x and x.classification or "normal" end
+-- A creature's kind as the game names it ("Beast"), and its id.
+_G.UnitCreatureType = function(u)
+    local x = U(u)
+    if x then return x.creatureType, x.creatureTypeID end
+end
+-- A pet's family as the game names it, and its id (CreatureFamily: Imp 23,
+-- Voidwalker 16, Succubus 17, Felhunter 15). Refuses a missing unit.
+_G.UnitCreatureFamily = function(u)
+    if u == nil then error("bad argument #1 to 'UnitCreatureFamily' (Usage: local name, id = UnitCreatureFamily(unit))", 2) end
+    local x = U(u)
+    if x then return x.family, x.familyID end
+end
 _G.UnitIsBossMob = function(u) local x = U(u); return x ~= nil and x.boss == true end
 _G.GetRaidTargetIndex = function(u) local x = U(u); return x and x.raidTarget end
 _G.GetComboPoints = function() return stub.comboPoints or 0 end
@@ -1700,7 +2353,10 @@ _G.C_DurationUtil = {
 _G.UnitChannelInfo = function(u)
     local x = U(u); local c = x and x.channel
     if not c then return end   -- no cast: the client returns nothing at all, not a nil
-    return c.name, c.name, c.texture, 0, 0, false, c.notInterruptible, 1
+    -- displayName can be missing on a mob's channel; the game's own bar tests the first value.
+    local shown = c.displayName
+    if shown == nil then shown = c.name elseif shown == false then shown = nil end
+    return c.name, shown, c.texture, 0, 0, false, c.notInterruptible, c.spellID or 1
 end
 _G.UnitCastingDuration = function(u) local x = U(u); return x and x.cast and x.cast.duration end
 _G.UnitChannelDuration = function(u) local x = U(u); return x and x.channel and x.channel.duration end
@@ -1714,10 +2370,12 @@ _G.CurveConstants = { ScaleTo100 = "ScaleTo100" }
 _G.Enum = {
     StatusBarTimerDirection = { ElapsedTime = 0, RemainingTime = 1 },
     StatusBarInterpolation = { Immediate = 0, ExponentialEaseOut = 1 },
-    CustomAuraButtonDispelTypeTextureStyle = { Border = 0, BorderWithIcon = 1, CustomAsset = 2, PreserveAsset = 3 },
+    -- The game's values (AuraContainerSharedDocumentation.lua).
+    CustomAuraButtonDispelTypeTextureStyle = { Border = 0, BorderWithIcon = 1, Icon = 2, PreserveAsset = 3, CustomAsset = 4 },
     CustomAuraButtonDispelTypeStealableFilter = { Stealable = 0, NotStealable = 1 },
 }
-_G.AuraContainerSortMethod = { Default = 0, ExpirationOnly = 5 }
+_G.AuraContainerSortMethod = { Default = 0, BigDefensive = 1, UnitFrameDebuff = 2, ImportantOnly = 3, Expiration = 4,
+    ExpirationOnly = 5, Name = 6, NameOnly = 7, AuraInstanceIDOnly = 8 }
 _G.AuraContainerSortDirection = { Normal = 0, Reverse = 1 }
 -- Blizzard_AuraContainerShared.lua
 _G.AuraContainerItemEnchantmentSlot = { MainHand = 0, OffHand = 1, Ranged = 2 }
@@ -1750,6 +2408,20 @@ _G.C_RestrictedActions = {
 -- This only sets it. The game announces it with PLAYER_ENTERING_WORLD (a loading
 -- screen) or ZONE_CHANGED_NEW_AREA, which a test fires itself.
 function stub.SetInstance(kind) stub.instance = kind end
+
+-- C_NamePlate.GetNamePlateForUnit takes a plain token only: a chained one
+-- ("targettarget", "focustarget", "nameplate2target") or an arena one
+-- ("arena2") errors in the client.
+-- A test's own GetNamePlateForUnit calls this first.
+function stub.CheckPlateUnit(unit)
+    if type(unit) ~= "string" then return end
+    if #unit > 6 and unit:sub(-6) == "target" then
+        error("bad argument #1 to 'get' (Target-of-target unit tokens are not allowed for this call. - Usage: local nameplate = C_NamePlate.GetNamePlateForUnit(unitToken [, includeForbidden]))", 2)
+    end
+    if unit:find("^arena%d+$") then
+        error("bad argument #1 to 'get' (Arena<n> unit tokens are not allowed for this call. - Usage: local nameplate = C_NamePlate.GetNamePlateForUnit(unitToken [, includeForbidden]))", 2)
+    end
+end
 
 function stub.SetRestriction(name, on)
     local t = assert(Enum.AddOnRestrictionType[name], name)
@@ -1785,6 +2457,30 @@ _G.BreakUpLargeNumbers = function(v, natural)
     repeat s, n = s:gsub("^(%-?%d+)(%d%d%d)", "%1,%2") until n == 0
     return s
 end
+
+-- The client's XP chat lines, English, word for word from its GlobalStrings.
+for k, v in pairs({
+    COMBATLOG_XPGAIN_FIRSTPERSON = "%s dies, you gain %d experience.",
+    COMBATLOG_XPGAIN_FIRSTPERSON_GROUP = "%s dies, you gain %d experience. (+%d group bonus)",
+    COMBATLOG_XPGAIN_FIRSTPERSON_RAID = "%s dies, you gain %d experience. (-%d raid penalty)",
+    COMBATLOG_XPGAIN_FIRSTPERSON_UNNAMED = "You gain %d experience.",
+    COMBATLOG_XPGAIN_FIRSTPERSON_UNNAMED_GROUP = "You gain %d experience. (+%d group bonus)",
+    COMBATLOG_XPGAIN_FIRSTPERSON_UNNAMED_RAID = "You gain %d experience. (-%d raid penalty)",
+    COMBATLOG_XPGAIN_EXHAUSTION1 = "%s dies, you gain %d experience. (%s exp %s bonus)",
+    COMBATLOG_XPGAIN_EXHAUSTION1_GROUP = "%s dies, you gain %d experience. (%s exp %s bonus, +%d group bonus)",
+    COMBATLOG_XPGAIN_EXHAUSTION1_RAID = "%s dies, you gain %d experience. (%s exp %s bonus, -%d raid penalty)",
+    COMBATLOG_XPGAIN_EXHAUSTION2 = "%s dies, you gain %d experience. (%s exp %s bonus)",
+    COMBATLOG_XPGAIN_EXHAUSTION2_GROUP = "%s dies, you gain %d experience. (%s exp %s bonus, +%d group bonus)",
+    COMBATLOG_XPGAIN_EXHAUSTION2_RAID = "%s dies, you gain %d experience. (%s exp %s bonus, -%d raid penalty)",
+    COMBATLOG_XPGAIN_EXHAUSTION4 = "%s dies, you gain %d experience. (%s exp %s penalty)",
+    COMBATLOG_XPGAIN_EXHAUSTION4_GROUP = "%s dies, you gain %d experience. (%s exp %s penalty, +%d group bonus)",
+    COMBATLOG_XPGAIN_EXHAUSTION4_RAID = "%s dies, you gain %d experience. (%s exp %s penalty, -%d raid penalty)",
+    COMBATLOG_XPGAIN_EXHAUSTION5 = "%s dies, you gain %d experience. (%s exp %s penalty)",
+    COMBATLOG_XPGAIN_EXHAUSTION5_GROUP = "%s dies, you gain %d experience. (%s exp %s penalty, +%d group bonus)",
+    COMBATLOG_XPGAIN_EXHAUSTION5_RAID = "%s dies, you gain %d experience. (%s exp %s penalty, -%d raid penalty)",
+    COMBATLOG_XPGAIN_QUEST = "You gain %d experience. (%s exp %s bonus)",
+    ERR_ZONE_EXPLORED_XP = "Discovered %s: %d experience gained",
+}) do _G[k] = v end
 
 -- The client's shortener accepts secret values, and so does this fake.
 -- With break points from CreateAbbreviateConfig it follows them like the client:
@@ -1987,8 +2683,21 @@ end
 -- SECURE_ACTIONS.attribute: the name and value go onto attribute-frame (else the
 -- button itself) in the secure world. The button's OnClick scripts and hooks run
 -- either way, as a wrapped script's snippet does. PreClick and PostClick run
--- around it, as the client's Click does. Type "macro" runs its macrotext; only /reload is
--- known here (ReloadUI, which a secure click may call).
+-- around it, as the client's Click does. Type "macro" runs its macrotext: /reload
+-- (ReloadUI, which a secure click may call), else a one-line command through
+-- SlashCmdList and its SLASH_<KEY>n words, inside the secure world. Attributes
+-- read the button's own first (type1/macrotext1 for the left button).
+local function slashLine(text)
+    local cmd, rest = string.match(text, "^(/%S+)%s*(.-)$")
+    if not cmd then return end
+    for key, fn in pairs(_G.SlashCmdList or {}) do
+        for n = 1, 9 do
+            local word = _G["SLASH_" .. key .. n]
+            if word == nil then break end
+            if string.lower(word) == string.lower(cmd) then return fn(rest) end
+        end
+    end
+end
 function stub.SecureClick(b, button, down)
     button = button or "LeftButton"
     down = down == true
@@ -1999,8 +2708,65 @@ function stub.SecureClick(b, button, down)
     local acts = (down and keyDown) or (not down and not keyDown)
     stub.inSecure = (stub.inSecure or 0) + 1
     local ok, err = pcall(function()
-        if acts and b:GetAttribute("type") == "macro" and b:GetAttribute("macrotext") == "/reload" then
-            ReloadUI()
+        local suffix = button == "RightButton" and "2" or "1"
+        -- SecureButton_GetModifiedAttribute: the keys held make a prefix
+        -- (SecureButton_GetModifierPrefix: alt-ctrl-shift-), and the client looks
+        -- up prefix..name..suffix, *name..suffix, prefix..name*, *name*, then name.
+        -- So "type1" is an unmodified left click only: Shift-click finds nothing.
+        -- ATTRIBUTE_NOOP ("") reads as nil.
+        local prefix = ""
+        if IsShiftKeyDown() then prefix = "shift-" .. prefix end
+        if IsControlKeyDown and IsControlKeyDown() then prefix = "ctrl-" .. prefix end
+        if IsAltKeyDown and IsAltKeyDown() then prefix = "alt-" .. prefix end
+        local function attr(name)
+            local v
+            for _, key in ipairs({ prefix .. name .. suffix, "*" .. name .. suffix, prefix .. name .. "*", "*" .. name .. "*", name }) do
+                v = b:GetAttribute(key)
+                if v ~= nil then break end
+            end
+            if v == "" then v = nil end
+            return v
+        end
+        -- SecureCmdItemParse (ChatFrameUtil.lua): "bag slot" names that bag item.
+        -- /use then hands it to SecureCmdUseItem, which is UseContainerItem for a
+        -- bag item (SlashCommands.lua): what the bag's own right click does.
+        local function useBagItem(item)
+            local bag, slot = string.match(item or "", "^(%d+)%s+(%d+)$")
+            if bag and C_Container and C_Container.UseContainerItem then
+                C_Container.UseContainerItem(tonumber(bag), tonumber(slot))
+            end
+        end
+        if acts and attr("type") == "macro" then
+            local text = attr("macrotext")
+            local useItem = type(text) == "string" and string.match(text, "^/use%s+(%d+%s+%d+)$")
+            if text == "/reload" then ReloadUI()
+            elseif useItem then useBagItem(useItem)
+            elseif type(text) == "string" then slashLine(text) end
+        end
+        -- SECURE_ACTIONS.item (SecureTemplates.lua): an item that can be worn and
+        -- isn't is equipped by name, whatever else it does; anything else is used.
+        if acts and attr("type") == "item" then
+            local item = attr("item")
+            local bag, slot = string.match(item or "", "^(%d+)%s+(%d+)$")
+            local name = bag and C_Container and C_Container.GetContainerItemLink
+                and C_Container.GetContainerItemLink(tonumber(bag), tonumber(slot)) or item
+            if name and C_Item and C_Item.IsEquippableItem and C_Item.IsEquippableItem(name)
+                and not (C_Item.IsEquippedItem and C_Item.IsEquippedItem(name)) then
+                if C_Item.EquipItemByName then C_Item.EquipItemByName(name) end
+            else
+                useBagItem(item)
+            end
+        end
+        -- Type "spell": a test world that cares what a cast does sets stub.CastSpell.
+        -- SECURE_ACTIONS.spell casts on the click's modified "unit" (nil = the target).
+        if acts and attr("type") == "spell" and stub.CastSpell then stub.CastSpell(attr("spell"), attr("unit")) end
+        -- OnActionButtonClick: a spell that just put the hand up for an item gets
+        -- the button's target-bag and target-slot item (UseContainerItem).
+        local canTarget = (type(SpellCanTargetItem) == "function" and SpellCanTargetItem())
+            or (type(SpellCanTargetItemID) == "function" and SpellCanTargetItemID())
+        if acts and canTarget then
+            local bag, slot = attr("target-bag"), attr("target-slot")
+            if slot and bag and C_Container and C_Container.UseContainerItem then C_Container.UseContainerItem(bag, slot) end
         end
         if acts and b:GetAttribute("type") == "attribute" then
             local frame = b:GetAttribute("attribute-frame") or b
@@ -2120,7 +2886,7 @@ local BUTTON_FRAMES = { "AutoCastOverlay", "TextOverlayContainer", "InterruptDis
 -- Parts and flags the game's code only creates when needed (`if not self.X`).
 -- They read nil on these buttons rather than as the stub's no-op method.
 local BUTTON_LAZY = { ProfessionQualityOverlayFrame = true, TypeIconOverlayFrame = true,
-                      AssistedCombatRotationFrame = true, UpdateTooltip = true, HasPopup = true }
+                      AssistedCombatRotationFrame = true, UpdateTooltip = true }
 local ButtonMT = { __index = function(t, k)
     if BUTTON_LAZY[k] then return nil end
     return WidgetMT.__index(t, k)
@@ -2163,6 +2929,9 @@ local function actionButton(b, onLoad)
     setmetatable(b, ButtonMT)
     b.__protected = true
     for _, k in ipairs(BUTTON_TEXTURES) do b[k] = b:CreateTexture() end
+    -- The template's red attack flash keeps its atlas size from the top-left corner,
+    -- so on a button that isn't square it hangs past the edge.
+    b.Flash:SetPoint("TOPLEFT")
     b.Flash:Hide()
     b.Name, b.HotKey, b.Count = b:CreateFontString(), b:CreateFontString(), b:CreateFontString()
     for _, k in ipairs(BUTTON_FRAMES) do b[k] = CreateFrame("Frame", nil, b) end
@@ -2204,7 +2973,7 @@ local function actionButton(b, onLoad)
     function b:UpdatePingAttributes() self:SetAttribute("ping-receiver", nil) end
     -- The client's CalculateAction: the slot from the "action" attribute.
     function b:CalculateAction() return tonumber(self.__attrs.action) or 1 end
-    Mixin(b, Blizz.FAKES.QuickKeybindButtonTemplateMixin, BaseActionButtonMixin,
+    Mixin(b, Blizz.FAKES.QuickKeybindButtonTemplateMixin, Blizz.FAKES.FlyoutButtonMixin, BaseActionButtonMixin,
           ActionBarActionButtonDerivedMixin, ActionBarButtonMixin)
     for script, method in pairs(BUTTON_SCRIPTS) do b:SetScript(script, asTainted(b[method])) end
     asTainted(onLoad or b.ActionBarButtonMixin_OnLoad)(b)
@@ -2233,6 +3002,12 @@ local BASE_TEMPLATES = {
         f.__attrs["ping-receiver"] = true
     end,
     ActionBarButtonTemplate = actionButton,
+    -- Blizzard_FrameXMLUtil/Mainline/Cooldown.xml: setAllPoints="true", so a new
+    -- cooldown already covers its parent; points set after it add to those two.
+    CooldownFrameTemplate = function(f)
+        local p = f.__parent
+        f.__points = { { "TOPLEFT", p, "TOPLEFT", 0, 0 }, { "BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0 } }
+    end,
     SecureHandlerBaseTemplate = function(f) f.__protected = true end,
     -- SecureHandlers.lua: OnClick runs the frame's "_onclick" snippet (self,
     -- button, down), then the client's PostClick runs the addon's script.
@@ -2276,6 +3051,124 @@ _G.InlineHyperlinkFrame_OnClick = function(self, link, text, button)
     SetItemRef(link, text, button)
 end
 
+-- LinkUtil.lua (Blizzard_SharedXML), line for line: the game's player and
+-- Battle.net name links.
+_G.LinkUtil = _G.LinkUtil or {}
+function LinkUtil.FormatLink(linkType, linkDisplayText, ...)
+    local linkFormatTable = { ("|H%s"):format(linkType), ... }
+    local returnLink = table.concat(linkFormatTable, ":")
+    if linkDisplayText then
+        return returnLink .. ("|h%s|h"):format(linkDisplayText)
+    else
+        return returnLink .. "|h"
+    end
+end
+_G.GetPlayerLink = function(characterName, linkDisplayText, lineID, chatType, chatTarget)
+    if lineID or chatType or chatTarget then
+        return LinkUtil.FormatLink("player", linkDisplayText, characterName, lineID or 0, chatType or 0, chatTarget or "")
+    else
+        return LinkUtil.FormatLink("player", linkDisplayText, characterName)
+    end
+end
+_G.GetBNPlayerLink = function(name, linkDisplayText, bnetIDAccount, lineID, chatType, chatTarget)
+    return LinkUtil.FormatLink("BNplayer", linkDisplayText, name, bnetIDAccount, lineID or 0, chatType, chatTarget)
+end
+
+-- The chat box Enter and the REPLY key open (Blizzard_ChatFrameBase: ChatFrameUtil.lua,
+-- ChatFrameEditBox.lua). LAST_ACTIVE_CHAT_EDIT_BOX is a plain global. Written
+-- while an addon's code is on the stack (its click ran the game's OpenChat, or it
+-- hid a chat window and the box's OnHide picked another), it keeps that addon's
+-- taint until the game's own code writes it again. ReplyTell reads it first
+-- (ChooseBoxForSend), so GetLastTellTarget then compares the last whisperer's
+-- name tainted, and in a battleground that name is a secret.
+local function addonOnStack()
+    for level = 2, 80 do
+        local info = debug.getinfo(level, "S")
+        if not info then return nil end
+        local src = info.source or ""
+        if string.sub(src, 1, 1) == "@" and not string.find(src, "^@%.?/?tests[/\\]") then
+            return string.match(src, "(DaylightUI_%a+)") or "DaylightUI"
+        end
+    end
+end
+stub.AddonOnStack = addonOnStack
+function stub.SetLastActiveWindow(eb)
+    _G.LAST_ACTIVE_CHAT_EDIT_BOX = eb
+    stub.Mark(nil, "LAST_ACTIVE_CHAT_EDIT_BOX", addonOnStack())
+end
+-- ChatFrameEditBoxMixin:OnHide: the last active box, hidden with its window,
+-- hands over to the dock's selected window's box.
+function stub.ChatEditBoxOnHide(eb)
+    eb:SetScript("OnHide", function(self)
+        if _G.LAST_ACTIVE_CHAT_EDIT_BOX == self and self:IsShown() then
+            local sel = FCFDock_GetSelectedWindow(GENERAL_CHAT_DOCK)
+            stub.SetLastActiveWindow(sel and sel.editBox)
+        end
+    end)
+end
+-- ChatFrameUtil.ReplyTell, from the REPLY key: lastTell is the newest whisperer.
+function stub.ReplyTell(lastTell)
+    local _, by = issecurevariable("LAST_ACTIVE_CHAT_EDIT_BOX")
+    if by and isSecret(lastTell) then
+        error("Blizzard_ChatFrameBase/Shared/ChatFrameUtil.lua:638: attempt to compare local 'value' "
+            .. "(a secret string value, while execution tainted by '" .. by .. "')", 0)
+    end
+    return _G.LAST_ACTIVE_CHAT_EDIT_BOX
+end
+
+-- The game's chat box with the controller UI on (Blizzard_ChatFrameBase). Its
+-- OnEditFocusGained (ChatFrameEditBox.lua) runs ChatFrameUtil.ActivateChat and
+-- chatFrame:SetGamepadFocus = FrameControlsManager:FrameShown(chatFrame)
+-- (Mainline FloatingChatFrame.lua); OnEditFocusLost runs FrameHidden. Listed while
+-- an addon's code is on the stack, its footer's bindings go on the stack tainted,
+-- and taking it off again (Enter sends, Escape cancels) has the game refuse
+-- SetPreferredGamepadInteractTarget, blamed on that addon (chat.blocked).
+-- chat.Away() is the D-pad going to another window: the frame's UnfocusGamepad
+-- clears the box's focus, and it stays the active box. ChatFrameUtil.InsertLink is
+-- the Mainline override's chat part: Insert into the active box, then SetFocus.
+-- Returns chat; chat.done() puts ChatFrameUtil back.
+function stub.GameChat()
+    local chat = { blocked = {} }
+    local frame = CreateFrame("Frame", nil, UIParent)
+    local eb = CreateFrame("EditBox", nil, frame)
+    chat.box = eb
+    local listedBy
+    local function padUI() return _G.InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() end
+    eb.Insert = function(self, text) self:SetText((self:GetText() or "") .. text) end
+    eb:SetScript("OnEditFocusGained", function(self)
+        _G.ACTIVE_CHAT_EDIT_BOX = self
+        stub.SetLastActiveWindow(self)
+        self:Show()
+        if padUI() then listedBy = addonOnStack() or false end
+    end)
+    eb:SetScript("OnEditFocusLost", function()
+        if padUI() and listedBy then
+            chat.blocked[#chat.blocked + 1] = listedBy
+            stub.FireEvent("ADDON_ACTION_FORBIDDEN", listedBy, "SetPreferredGamepadInteractTarget()")
+        end
+        listedBy = nil
+    end)
+    local was = _G.ChatFrameUtil
+    _G.ChatFrameUtil = {
+        GetActiveWindow = function() return _G.ACTIVE_CHAT_EDIT_BOX end,
+        InsertLink = function(text)
+            if not text then return false end
+            local active = _G.ACTIVE_CHAT_EDIT_BOX
+            if active then
+                active:Insert(text)
+                active:SetFocus()
+                return true
+            end
+            return false
+        end,
+    }
+    function chat.Open() eb:Show(); eb:SetFocus() end
+    function chat.Away() eb:ClearFocus() end
+    function chat.Enter() eb:ClearFocus(); eb:SetText(""); eb:Hide(); _G.ACTIVE_CHAT_EDIT_BOX = nil end
+    function chat.done() _G.ChatFrameUtil, _G.ACTIVE_CHAT_EDIT_BOX = was, nil end
+    return chat
+end
+
 -- Key bindings: stub.bindings[command] = { key, ... }. Override bindings are kept
 -- by key in stub.overrides and are protected in combat, like the client.
 _G.GetBindingKey = function(cmd)
@@ -2291,7 +3184,55 @@ _G.GetBindingAction = function(key)
 end
 _G.GetBindingText = function(key) return key end
 _G.GetCurrentBindingSet = function() return 1 end
-_G.SaveBindings = function() end
+-- The client's: a key belongs to one command at a time, a command keeps its keys
+-- in the order they were bound (the game's KeybindListener relies on that), and
+-- nil unbinds the key. Refused in combat. Nothing lasts until SaveBindings;
+-- LoadBindings takes the last saved set back (Quick Keybind's Cancel).
+_G.SetBinding = function(key, cmd)
+    blockedInCombat("SetBinding")
+    for c, keys in pairs(stub.bindings) do
+        for i = #keys, 1, -1 do if keys[i] == key then table.remove(keys, i) end end
+        if #keys == 0 then stub.bindings[c] = nil end
+    end
+    if cmd then
+        stub.bindings[cmd] = stub.bindings[cmd] or {}
+        table.insert(stub.bindings[cmd], key)
+    end
+    return true
+end
+local function copyBindings(from)
+    local out = {}
+    for c, keys in pairs(from or {}) do out[c] = { unpack(keys) } end
+    return out
+end
+_G.SaveBindings = function() stub.savedBindings = copyBindings(stub.bindings) end
+_G.LoadBindings = function() stub.bindings = copyBindings(stub.savedBindings or stub.bindings) end
+_G.IsMetaKeyDown = function() return stub.meta == true end
+-- From the game's Blizzard_SharedXML/BindingUtil.lua, line for line.
+do
+    local metaKeys = { LALT = 1, RALT = 2, LCTRL = 3, RCTRL = 4, LSHIFT = 5, RSHIFT = 6, LMETA = 7, RMETA = 8,
+                       ALT = 9, CTRL = 10, SHIFT = 11, META = 12 }
+    local ignoredKeys = { UNKNOWN = true, BUTTON1 = true, BUTTON2 = true }
+    local mouse = { LeftButton = "BUTTON1", RightButton = "BUTTON2", MiddleButton = "BUTTON3" }
+    for i = 1, 31 do mouse["Button" .. i] = "BUTTON" .. i end
+    _G.GetConvertedKeyOrButton = function(k) return mouse[k] or k end
+    _G.IsMetaKey = function(k) return metaKeys[k] ~= nil end
+    _G.IsKeyPressIgnoredForBinding = function(k) return IsMetaKey(k) or ignoredKeys[k] == true end
+    _G.CreateKeyChordStringUsingMetaKeyState = function(key)
+        local chord = {}
+        if IsAltKeyDown() then table.insert(chord, "ALT") end
+        if IsControlKeyDown() then table.insert(chord, "CTRL") end
+        if IsShiftKeyDown() then table.insert(chord, "SHIFT") end
+        if IsMetaKeyDown() then table.insert(chord, "META") end
+        if not IsMetaKey(key) then table.insert(chord, key) end
+        return table.concat(chord, "-")
+    end
+    _G.GetBindingName = function(binding) return _G["BINDING_NAME_" .. tostring(binding)] or binding end
+end
+-- The game's own Settings rows set these (ModifiedClickSettingMixin).
+stub.modifiedClicks = {}
+_G.GetModifiedClick = function(action) return stub.modifiedClicks[action] or "NONE" end
+_G.SetModifiedClick = function(action, key) stub.modifiedClicks[action] = key end
 _G.SetOverrideBindingClick = function(owner, _, key, name, button)
     blockedInCombat("SetOverrideBindingClick")
     stub.overrides[key] = { owner = owner, click = name, button = button }
@@ -2436,7 +3377,25 @@ _G.C_AddOns = {
         return on and 2 or 0
     end,
 }
-_G.SetPortraitTexture = function(tex, unit) tex.__portraitUnit = unit end
+-- Refuses a secret unit, as the game's docs say. The third argument leaves
+-- the round mask off (a square face).
+-- __portraitWho is whose face it now shows (the unit's GUID at the time).
+_G.SetPortraitTexture = function(tex, unit, square)
+    if issecretvalue and issecretvalue(unit) then error("SetPortraitTexture: secret argument") end
+    tex.__portraitUnit, tex.__portraitSquare = unit, square == true
+    tex.__portraitWho = UnitGUID(unit)
+    stub.portraitTextures = stub.portraitTextures or setmetatable({}, { __mode = "k" })
+    stub.portraitTextures[tex] = true
+end
+-- The client redraws its portrait images and sends PORTRAITS_UPDATED so every
+-- face gets drawn again (the game's unit frames, inspect window and character
+-- button all do). A texture that isn't drawn again keeps showing whatever the
+-- client left behind it: players saw the focus's or their own face on the
+-- target. stub.PortraitsReused(guid) puts that face on every drawn texture;
+-- the test then fires PORTRAITS_UPDATED itself.
+function stub.PortraitsReused(guid)
+    for tex in pairs(stub.portraitTextures or {}) do tex.__portraitWho = guid end
+end
 _G.UnitIsUnit = function(a, b)
     local x, y = U(a), U(b)
     return a == b or (x ~= nil and x == y)
@@ -2483,6 +3442,19 @@ C_Spell.GetSpellDescription = function(id) local s = stub.spells and stub.spells
 -- stub.spells[id].rank is the game's rank text ("Rank 3"), nil for a spell with no ranks.
 C_Spell.GetSpellSubtext = function(id) local s = stub.spells and stub.spells[id]; return s and s.rank end
 C_Spell.PickupSpell = function(id) stub.cursor = { "spell", id } end
+-- What the game says about a spell; by name it answers with the spell of that
+-- name in your spellbook. Some test worlds put a fuller one in.
+C_Spell.GetSpellInfo = function(id)
+    if type(id) == "string" then
+        for sid, sp in pairs(stub.spells or {}) do
+            if sp.name == id and stub.knownSpells[sid] then return { name = id, castTime = 0, spellID = sid } end
+        end
+        return nil
+    end
+    local s = stub.spells and stub.spells[id]
+    if s == nil and not stub.knownSpells[id] then return nil end
+    return { name = s and s.name or tostring(id), castTime = 0, spellID = id }
+end
 -- Attacks that go off on your next swing (Heroic Strike, Raptor Strike, Maul,
 -- Cleave) answer true at any distance, seen in game.
 stub.NEXT_SWING = { [78] = true, [2973] = true, [6807] = true, [845] = true }
@@ -2494,9 +3466,18 @@ C_Spell.IsSpellInRange = function(id, u)
     if type(r) == "table" and not isSecret(r) then return r[id] end
     return r
 end
-_G.UnitIsPVP = function(u) local x = U(u); return x ~= nil and x.pvp == true end
+-- The game refuses a missing unit here (unit isn't optional in its docs), as
+-- a group tile does the moment the header takes its member away.
+local function needUnit(u, name, usage)
+    if u == nil then error("bad argument #1 to '" .. name .. "' (Usage: " .. usage .. ")", 3) end
+end
+_G.UnitIsPVP = function(u)
+    needUnit(u, "UnitIsPVP", "local result = UnitIsPVP(unit)")
+    local x = U(u); return x ~= nil and x.pvp == true
+end
 _G.UnitFactionGroup = function(u) local x = U(u); if x then return x.faction end end
 _G.UnitIsGroupLeader = function(u)
+    needUnit(u, "UnitIsGroupLeader", "local isLeader = UnitIsGroupLeader(unit [, partyCategory])")
     local x = U(u)
     if x and isSecret(x.leader) then return x.leader end
     return x ~= nil and x.leader == true
@@ -2508,8 +3489,13 @@ _G.UnitGroupRolesAssigned = function(u) local x = U(u); return (x and x.role) or
 local ROLE_COORDS = { TANK = { 0, 0.25, 0, 0.25 }, HEALER = { 0.25, 0.5, 0, 0.25 }, DAMAGE = { 0.5, 0.75, 0, 0.25 } }
 _G.GetTexCoordsForRoleSmallCircle = function(role) return unpack(ROLE_COORDS[role] or ROLE_COORDS.DAMAGE) end
 _G.IsResting = function() return stub.resting == true end
+-- Travelling: stub.flying, stub.taxi (a flight path), stub.vehicle (UnitInVehicle).
+_G.IsFlying = function() return stub.flying == true end
+_G.UnitOnTaxi = function(u) return u == "player" and stub.taxi == true end
+_G.UnitInVehicle = function(u) return u == "player" and stub.vehicle == true end
 _G.IsInGroup = function() return stub.inGroup == true end
 _G.UnitIsGroupAssistant = function(u)
+    needUnit(u, "UnitIsGroupAssistant", "local isAssistant = UnitIsGroupAssistant(unit)")
     local x = U(u)
     if x and isSecret(x.assist) then return x.assist end
     return x ~= nil and x.assist == true
@@ -2518,16 +3504,19 @@ _G.IsEveryoneAssistant = function() return stub.everyoneAssist == true end
 -- A ready check answer: a unit's own ready = "ready" | "notready" | "waiting".
 _G.GetReadyCheckStatus = function(u) local x = U(u); return x and x.ready end
 -- A summon on its way: a unit's own summon = "Pending" | "Accepted" | "Declined"
--- (Enum.SummonStatus names). Both calls refuse a secret unit token, as in game.
+-- (Enum.SummonStatus names). Both calls refuse a secret or missing unit token,
+-- as in game.
 _G.Enum.SummonStatus = { None = 0, Pending = 1, Accepted = 2, Declined = 3 }
 _G.C_IncomingSummon = {
     HasIncomingSummon = function(u)
         assert(not isSecret(u), "HasIncomingSummon: secret unit")
+        needUnit(u, "HasIncomingSummon", "local hasIncoming = C_IncomingSummon.HasIncomingSummon(unit)")
         local x = U(u)
         return x ~= nil and type(x.summon) == "string"
     end,
     IncomingSummonStatus = function(u)
         assert(not isSecret(u), "IncomingSummonStatus: secret unit")
+        needUnit(u, "IncomingSummonStatus", "local status = C_IncomingSummon.IncomingSummonStatus(unit)")
         local x = U(u)
         return Enum.SummonStatus[x and x.summon or "None"] or 0
     end,
@@ -2568,8 +3557,13 @@ _G.IsMounted = function() return stub.mounted == true end
 -- API), the player's race and shapeshift form (nil = none). Tests set
 -- stub.cameraZoom, stub.race and stub.formID.
 _G.GetCameraZoom = function() return stub.cameraZoom or 15 end
+-- Any unit's race, as the client: a unit's race = "Night Elf" (players only).
 _G.UnitRace = function(u)
-    if u ~= "player" then return nil end
+    if u ~= "player" then
+        local x = U(u)
+        if not (x and x.race) then return nil end
+        return x.race, x.race, 1
+    end
     local race = stub.race or "Human"
     return race, race, 1
 end
@@ -2633,14 +3627,18 @@ local function threatEntry(u, mob)
 end
 _G.UnitIsAFK = function(u) local x = U(u); return x ~= nil and x.afk == true end   -- secret in chat lockdown, per the docs
 _G.UnitIsDND = function(u) local x = U(u); return x ~= nil and x.dnd == true end   -- same
--- The raid roster by index: a unit "raidN" whose subgroup is its group (name, rank, subgroup, ...).
+-- The raid roster by index, as the client's: name, rank, subgroup, level, class
+-- name, class token, zone, online, dead, duty ("MAINTANK"/"MAINASSIST" from the
+-- unit's .duty), master looter, combat role (the unit's .role).
 _G.GetRaidRosterInfo = function(i)
     local x = U("raid" .. tostring(i))
     if not x then return nil end
-    return x.name, 0, x.subgroup or 1
+    return x.name, 0, x.subgroup or 1, x.level, x.class, x.class, nil, true, x.dead == true, x.duty, false, x.role or "NONE"
 end
-_G.GetGuildInfo = function(u) local x = U(u); return x and x.guild end
+-- name, rank name, rank index, as the client's.
+_G.GetGuildInfo = function(u) local x = U(u); if x then return x.guild, x.guildRank, x.guildRank and 1 or nil end end
 _G.UnitThreatSituation = function(u, mob)
+    needUnit(u, "UnitThreatSituation", "local result = UnitThreatSituation(unit [, mobGUID])")
     local x = U(u)
     if not mob then return x and x.threat end
     local e = threatEntry(u, mob)
@@ -2659,23 +3657,119 @@ C_Secrets.ShouldUnitThreatValuesBeSecret = function(u, mob) return stub.ThreatSe
 C_Secrets.ShouldUnitThreatStateBeSecret = function(u, mob) return stub.ThreatSecret("threatState", u, mob) end
 _G.UnitGetIncomingHeals = function(u) local x = U(u); return x and x.incoming end
 _G.UnitGetTotalAbsorbs = function(u) local x = U(u); return x and x.absorbs end
-_G.UnitIsDead = function(u) local x = U(u); if x then return x.dead == true end return false end
+
+-- The client's heal prediction calculator (UnitHealPredictionCalculator*Documentation),
+-- switched on per test with stub.HealCalc() until the next stub.Load. A unit's
+-- amounts come from stub.units[u]: incoming (all heals), incomingMine (the
+-- player's), absorbs, healAbsorbs, health, maxHealth. Clamped as the docs say.
+-- Under a restriction every amount and flag comes back secret. Returns the
+-- calculators made (each keeps its modes) and lastHealer. opts.healAbsorbMode:
+-- the mode a new calculator starts in (the docs don't say; 0 here).
+stub.HEAL_CALC_ENUMS = {
+    UnitDamageAbsorbClampMode = { MissingHealth = 0, MissingHealthWithoutIncomingHeals = 1, MaximumHealth = 2 },
+    UnitHealAbsorbClampMode = { CurrentHealth = 0, MaximumHealth = 1 },
+    UnitHealAbsorbMode = { ReducedByIncomingHeals = 0, Total = 1 },
+    UnitIncomingHealClampMode = { MissingHealth = 0, MaximumHealth = 1 },
+}
+local function calcOut(v)
+    if stub.plainSecrets or not stub.AurasRestricted() then return v end
+    return stub.Secret(v)
+end
+local function fillCalc(c, x)
+    local P = stub.Plain
+    local max, health = P(x.maxHealth) or 1, P(x.health) or 0
+    local missing = math.max(0, max - health)
+    local incoming, mine, ha = P(x.incoming) or 0, P(x.incomingMine) or 0, P(x.healAbsorbs) or 0
+    if c.healAbsorbMode == 0 then
+        local eaten = math.min(incoming, ha)
+        incoming, ha = incoming - eaten, ha - eaten
+    end
+    local cap = c.healClamp == 0 and missing + (c.overflow - 1) * max or max
+    local heals = math.min(incoming, cap)
+    mine = c.healer and math.min(mine, heals) or 0
+    local room = c.absorbClamp == 0 and math.max(0, missing - heals) or c.absorbClamp == 1 and missing or max
+    local absorbs = P(x.absorbs) or 0
+    local haCap = c.healAbsorbClamp == 0 and health or max
+    c.v = { heals = heals, mine = mine, others = heals - mine, healsClamped = incoming > cap,
+            absorb = math.min(absorbs, room), absorbClamped = absorbs > room,
+            healAbsorb = math.min(ha, haCap), healAbsorbClamped = ha > haCap }
+end
+function stub.HealCalc(opts)
+    local hc = { made = {} }
+    local startMode = opts and opts.healAbsorbMode or 0
+    for name, values in pairs(stub.HEAL_CALC_ENUMS) do Enum[name] = values end
+    _G.CreateUnitHealPredictionCalculator = function()
+        local c = { absorbClamp = 0, healClamp = 0, healAbsorbClamp = 0, healAbsorbMode = startMode, overflow = 1 }
+        function c.SetDamageAbsorbClampMode(self, m) self.absorbClamp = m end
+        function c.SetIncomingHealClampMode(self, m) self.healClamp = m end
+        function c.SetHealAbsorbClampMode(self, m) self.healAbsorbClamp = m end
+        function c.SetHealAbsorbMode(self, m) self.healAbsorbMode = m end
+        function c.GetHealAbsorbMode(self) return self.healAbsorbMode end
+        function c.SetIncomingHealOverflowPercent(self, p) self.overflow = p end
+        function c.GetIncomingHeals(self)
+            local v = self.v
+            return calcOut(v.heals), calcOut(v.mine), calcOut(v.others), calcOut(v.healsClamped)
+        end
+        function c.GetDamageAbsorbs(self) return calcOut(self.v.absorb), calcOut(self.v.absorbClamped) end
+        function c.GetHealAbsorbs(self) return calcOut(self.v.healAbsorb), calcOut(self.v.healAbsorbClamped) end
+        fillCalc(c, {})
+        hc.made[#hc.made + 1] = c
+        return c
+    end
+    _G.UnitGetDetailedHealPrediction = function(u, healer, c)
+        if isSecret(u) or isSecret(healer) then error("UnitGetDetailedHealPrediction refuses a secret argument", 2) end
+        hc.lastHealer, c.healer = healer, healer
+        fillCalc(c, U(u) or {})
+    end
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function()
+        _G.CreateUnitHealPredictionCalculator, _G.UnitGetDetailedHealPrediction = nil, nil
+        for name in pairs(stub.HEAL_CALC_ENUMS) do Enum[name] = nil end
+    end
+    return hc
+end
+-- Death and connection checks refuse a missing unit, as in game.
+_G.UnitIsDead = function(u)
+    needUnit(u, "UnitIsDead", "local result = UnitIsDead(unit)")
+    local x = U(u); if x then return x.dead == true end return false
+end
+_G.UnitIsDeadOrGhost = function(u)
+    needUnit(u, "UnitIsDeadOrGhost", "local result = UnitIsDeadOrGhost(unit)")
+    local x = U(u); if x then return x.dead == true or x.ghost == true end return false
+end
 -- The engine keeps a plate on a corpse you can loot (the loot sparkle and the
 -- interact icon need one). The game's plate then shows only its widgets
 -- (UpdateWidgetsOnlyMode in Blizzard_NamePlateUnitFrame, read at SetUnit).
 _G.UnitNameplateShowsWidgetsOnly = function(u) local x = U(u); return x ~= nil and x.widgetsOnly == true end
-_G.UnitIsGhost = function(u) local x = U(u); if x then return x.ghost == true end return false end
-_G.UnitIsConnected = function(u) local x = U(u); if x and x.offline ~= nil then return not x.offline end return true end
+_G.UnitIsGhost = function(u)
+    needUnit(u, "UnitIsGhost", "local result = UnitIsGhost(unit)")
+    local x = U(u); if x then return x.ghost == true end return false
+end
+-- A hunter's Feign Death: alive, lying down (stub.units.player.feign).
+_G.UnitIsFeignDeath = function(u)
+    needUnit(u, "UnitIsFeignDeath", "local result = UnitIsFeignDeath(unit)")
+    local x = U(u); if x then return x.feign == true end return false
+end
+_G.UnitIsConnected = function(u)
+    needUnit(u, "UnitIsConnected", "local isConnected = UnitIsConnected(unit)")
+    local x = U(u); if x and x.offline ~= nil then return not x.offline end return true
+end
 -- Reset takes every hook off again, newest first. A hook left on a global kept
 -- that whole loaded world alive (75 MB per Load, all walked by the garbage
 -- collector) and ran for every world before it.
 local hooks = {}
+-- An addon's hook that the game's own code reaches (stub.inGame, the game's
+-- Cooldown Manager in tests/cdmworld.lua) runs tainted, as it does in the client.
+function stub.Hooked(fn, ...)
+    if (stub.inGame or 0) > 0 and stub.IsAddonHandler(fn) then return Blizz.Tainted(fn, ...) end
+    return fn(...)
+end
 _G.hooksecurefunc = function(tbl, name, fn)
     if type(tbl) == "string" then tbl, name, fn = _G, tbl, name end
     local orig = tbl[name]
     local hook = function(...)
         local r = { orig(...) }
-        fn(...)
+        stub.Hooked(fn, ...)
         return unpack(r)
     end
     hooks[#hooks + 1] = { tbl = tbl, name = name, raw = rawget(tbl, name), hook = hook }
@@ -2772,9 +3866,10 @@ _G.C_UnitAuras = {
     end,
     -- The first aura on the unit with that spell id (helpful, then harmful), or
     -- nil. While auras are secret it quietly returns nothing, like the client
-    -- (RequiresNonSecretAura).
+    -- (RequiresNonSecretAura), except for an aura the game never hides
+    -- (stub.neverSecretAuras), which isn't secret in a fight either.
     GetUnitAuraBySpellID = function(unit, spellID)
-        if stub.AurasRestricted() then return nil end
+        if stub.AurasRestricted() and not stub.neverSecretAuras[spellID] then return nil end
         for _, filter in ipairs({ "HELPFUL", "HARMFUL" }) do
             local list = stub.auras[unit] and stub.auras[unit][filter]
             for _, a in ipairs(list or {}) do
@@ -2789,14 +3884,17 @@ _G.C_UnitAuras = {
     end,
     -- The first aura with that name under the filter (HELPFUL when none; |PLAYER
     -- = only yours). Quietly nothing while auras are secret (RequiresNonSecretAura).
+    -- RequiresNonSecretAura: in combat and under restrictions only an aura the
+    -- game never hides (stub.neverSecretAuras) comes back.
     GetAuraDataBySpellName = function(unit, name, filter)
-        if stub.AurasRestricted() then return nil end
+        local restricted = stub.AurasRestricted()
         filter = filter or "HELPFUL"
         local kind = filter:find("HARMFUL") and "HARMFUL" or "HELPFUL"
         local mine = filter:find("PLAYER") ~= nil
         local list = stub.auras[unit] and stub.auras[unit][kind]
         for _, a in ipairs(list or {}) do
-            if a.name == name and (not mine or a.sourceUnit == "player" or a.isFromPlayerOrPlayerPet == true) then
+            if a.name == name and (not mine or a.sourceUnit == "player" or a.isFromPlayerOrPlayerPet == true)
+                and not (restricted and not stub.neverSecretAuras[a.spellId]) then
                 local out = {}
                 for k, v in pairs(a) do out[k] = v end
                 return out
@@ -2861,9 +3959,19 @@ C_Secrets.GetSpellAuraSecrecy = function(sid)
     if issecretvalue and issecretvalue(sid) then error("GetSpellAuraSecrecy: secret argument") end
     return stub.neverSecretAuras[sid] and Enum.SecrecyLevel.NeverSecret or Enum.SecrecyLevel.ContextuallySecret
 end
+-- Whether a spell's aura reads secret right now (SecretPredicateAPI): yes in
+-- combat and under a restriction, unless the game never hides it.
+C_Secrets.ShouldSpellAuraBeSecret = function(sid)
+    if issecretvalue and issecretvalue(sid) then error("ShouldSpellAuraBeSecret: secret argument") end
+    if stub.neverSecretAuras[sid] then return false end
+    return stub.AurasRestricted()
+end
 _G.Enum.StartTimerType = { PvPBeginTimer = 0, ChallengeModeCountdown = 1, PlayerCountdown = 2, PlunderstormCountdown = 3 }
 _G.Enum.WeaponSlot = { MainHand = 0, OffHand = 1, Ranged = 2 }
+_G.Enum.ItemEnchantType = { None = 0, Permanent = 1, Temporary = 2, Imbue = 3 }
 _G.Enum.PlayerSwingType = { MainHand = 0, OffHand = 1, Ranged = 2 }
+-- The minimap's tracking filters (the game's MinimapConstantsDocumentation): the ones tests use.
+_G.Enum.MinimapTrackingFilter = { Unfiltered = 0, Auctioneer = 1, Banker = 2, TaxiNode = 8, Mailbox = 64, Target = 16384, Focus = 32768, QuestPOIs = 65536 }
 function stub.SetWeaponEnchants(list) stub.weaponEnchants = list or {} end
 _G.C_Item = {
     -- The item onto the cursor, as the game's PickupItem does.
@@ -2879,6 +3987,181 @@ _G.C_Item = {
         return out
     end,
 }
+-- The client's English names for item classes and the subclasses the bag
+-- search reads (ItemClass / ItemSubClass), and its equip slot names (as the
+-- INVTYPE_* globals; a test sets them with stub.SlotNames(), since other
+-- modules' samples draw them).
+stub.ITEM_CLASSES = { [0] = "Consumable", "Container", "Weapon", "Gem", "Armor", "Reagent", "Projectile", "Trade Goods",
+    "Item Enhancement", "Recipe", "Money", "Quiver", "Quest", "Key", "Permanent", "Miscellaneous", "Glyph",
+    "Battle Pets", "WoW Token", "Profession" }
+stub.ITEM_SUBCLASSES = {
+    [0] = { [0] = "Consumable", "Potion", "Elixir", "Flask", "Scroll", "Food & Drink", "Item Enhancement", "Bandage", "Other" },
+    [2] = { [0] = "One-Handed Axes", "Two-Handed Axes", "Bows", "Guns", "One-Handed Maces", "Two-Handed Maces",
+            "Polearms", "One-Handed Swords", "Two-Handed Swords", "Warglaives", "Staves", nil, nil, "Fist Weapons",
+            "Miscellaneous", "Daggers", "Thrown", nil, "Crossbows", "Wands", "Fishing Poles" },
+    [4] = { [0] = "Miscellaneous", "Cloth", "Leather", "Mail", "Plate", "Cosmetic", "Shields", "Librams", "Idols",
+            "Totems", "Sigils", "Relic" },
+    [7] = { "Parts", "Explosives", "Devices", "Jewelcrafting", "Cloth", "Leather", "Metal & Stone", "Cooking",
+            "Herb", "Elemental", "Other", "Enchanting", "Materials", [16] = "Inscription", [18] = "Optional Reagents" },
+    [9] = { [0] = "Book", "Leatherworking", "Tailoring", "Engineering", "Blacksmithing", "Cooking", "Alchemy",
+            "First Aid", "Enchanting", "Fishing", "Jewelcrafting", "Inscription" },
+}
+C_Item.GetItemClassInfo = function(classID)
+    if issecretvalue and issecretvalue(classID) then error("GetItemClassInfo: secret argument") end
+    return stub.ITEM_CLASSES[classID]
+end
+C_Item.GetItemSubClassInfo = function(classID, subClassID)
+    if issecretvalue and (issecretvalue(classID) or issecretvalue(subClassID)) then
+        error("GetItemSubClassInfo: secret argument")
+    end
+    local subs = stub.ITEM_SUBCLASSES[classID]
+    local name = subs and subs[subClassID]
+    if name then return name, false end
+end
+stub.SLOT_NAMES = { INVTYPE_HEAD = "Head", INVTYPE_NECK = "Neck", INVTYPE_SHOULDER = "Shoulder",
+    INVTYPE_BODY = "Shirt", INVTYPE_CHEST = "Chest", INVTYPE_ROBE = "Chest", INVTYPE_WAIST = "Waist",
+    INVTYPE_LEGS = "Legs", INVTYPE_FEET = "Feet", INVTYPE_WRIST = "Wrist", INVTYPE_HAND = "Hands",
+    INVTYPE_FINGER = "Finger", INVTYPE_TRINKET = "Trinket", INVTYPE_WEAPON = "One-Hand", INVTYPE_RANGED = "Ranged",
+    INVTYPE_CLOAK = "Back", INVTYPE_2HWEAPON = "Two-Hand", INVTYPE_BAG = "Bag", INVTYPE_TABARD = "Tabard",
+    INVTYPE_WEAPONMAINHAND = "Main Hand", INVTYPE_WEAPONOFFHAND = "Off Hand", INVTYPE_HOLDABLE = "Held In Off-hand",
+    INVTYPE_SHIELD = "Off Hand", INVTYPE_AMMO = "Ammo", INVTYPE_THROWN = "Thrown", INVTYPE_RANGEDRIGHT = "Ranged",
+    INVTYPE_QUIVER = "Quiver", INVTYPE_RELIC = "Relic", INVTYPE_PROFESSION_TOOL = "Profession Tool",
+    INVTYPE_PROFESSION_GEAR = "Profession Equipment" }
+function stub.SlotNames()
+    for slot, name in pairs(stub.SLOT_NAMES) do _G[slot] = name end
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function()
+        for slot in pairs(stub.SLOT_NAMES) do _G[slot] = nil end
+    end
+end
+-- Items a test knows: stub.SetItems{ [link] = { id, quality, kind, sub, equip,
+-- icon, class, level, dressable } }. C_Item answers from it the way the
+-- client's does (MayReturnNothing: nothing for an unknown item), quality
+-- colors are the game's own (ColorManager's item quality table), and each
+-- refuses a secret argument as the docs say.
+stub.QUALITY_COLORS = {
+    [0] = { 0.616, 0.616, 0.616 }, [1] = { 1, 1, 1 }, [2] = { 0.118, 1, 0 }, [3] = { 0, 0.439, 0.867 },
+    [4] = { 0.639, 0.208, 0.933 }, [5] = { 1, 0.502, 0 }, [6] = { 0.902, 0.8, 0.502 }, [7] = { 0, 0.8, 1 },
+}
+local function itemArg(name, v)
+    if issecretvalue and issecretvalue(v) then error(name .. ": secret argument") end
+    return stub.items and stub.items[v]
+end
+-- The character's skills as C_SkillInfo lists them, headers and lines in the
+-- game's order: stub.SetSkills{ { name = "Professions", isHeader = true },
+-- { name = "Herbalism", rank = 125, maxRank = 150 } }. Each answer has the
+-- docs' SkillLineAttributes fields.
+function stub.SetSkills(list)
+    _G.C_SkillInfo = type(_G.C_SkillInfo) == "table" and _G.C_SkillInfo or {}
+    C_SkillInfo.GetNumSkillLines = function() return #list end
+    C_SkillInfo.GetSkillLineInfo = function(i)
+        if issecretvalue and issecretvalue(i) then error("GetSkillLineInfo: secret argument") end
+        local s = list[i]
+        if not s then return nil end
+        return { skillID = s.skillID or i, name = s.name or "", isHeader = s.isHeader == true,
+            isCollapsed = s.isCollapsed == true, rank = s.rank or 0, tempPoints = 0, modifier = s.modifier or 0,
+            maxRank = s.maxRank or 0, isAbandonable = false, stepCost = 0, rankCost = 0, minLevel = 0, costType = 0,
+            parentSkillLineID = s.parentSkillLineID or 0, skillLineCategoryID = s.skillLineCategoryID or 11,
+            description = "" }
+    end
+end
+function stub.SetItems(list)
+    stub.items = list
+    C_Item.GetItemInfoInstant = function(link)
+        local it = itemArg("GetItemInfoInstant", link)
+        if it then return it.id, it.kind, it.sub, it.equip or "", it.icon or 134400, it.class or 0, it.subClass or 0 end
+    end
+    C_Item.GetItemQualityByID = function(link)
+        local it = itemArg("GetItemQualityByID", link)
+        return it and it.quality
+    end
+    C_Item.GetItemQualityColor = function(q)
+        local c = stub.QUALITY_COLORS[q] or stub.QUALITY_COLORS[1]
+        local function h(v) return math.floor(v * 255 + 0.5) end
+        return c[1], c[2], c[3], string.format("ff%02x%02x%02x", h(c[1]), h(c[2]), h(c[3]))
+    end
+    C_Item.GetDetailedItemLevelInfo = function(link)
+        local it = itemArg("GetDetailedItemLevelInfo", link)
+        if it and it.level then return it.level, false, it.level end
+    end
+    C_Item.IsDressableItemByID = function(link)
+        local it = itemArg("IsDressableItemByID", link)
+        return it ~= nil and it.dressable == true
+    end
+end
+
+-- A tooltip's text lines, as GameTooltipTemplate names them.
+function Widget:GetLeftLine(i)
+    local name = self:GetName()
+    return name and _G[name .. "TextLeft" .. i] or nil
+end
+
+-- Money on a tooltip as the game puts it there (Blizzard_MoneyFrame
+-- MoneyFrame.lua SetTooltipMoney, GameTooltip_ClearMoney): a blank line, then
+-- <tooltip>MoneyFrame<n> (TooltipMoneyFrameTemplate: PrefixText, SuffixText)
+-- anchored to that line's left text, its amount in staticMoney.
+-- shownMoneyFrames is a count, cleared to nil on OnTooltipCleared and OnHide.
+_G.GameTooltip_AddBlankLinesToTooltip = function(tooltip, numLines)
+    for _ = 1, numLines or 0 do tooltip:AddLine(" ") end
+end
+_G.MoneyFrame_Update = function(frameName, money)
+    local frame = type(frameName) == "table" and frameName or _G[frameName]
+    if frame then frame.staticMoney = money end
+end
+_G.SetTooltipMoney = function(frame, money, kind, prefixText, suffixText)
+    GameTooltip_AddBlankLinesToTooltip(frame, 1)
+    local numLines = frame:NumLines()
+    frame.numMoneyFrames = frame.numMoneyFrames or 0
+    frame.shownMoneyFrames = frame.shownMoneyFrames or 0
+    local name = frame:GetName() .. "MoneyFrame" .. (frame.shownMoneyFrames + 1)
+    local moneyFrame = _G[name]
+    if not moneyFrame then
+        frame.numMoneyFrames = frame.numMoneyFrames + 1
+        moneyFrame = new("Frame", name, frame)
+        moneyFrame:SetSize(128, 13)
+        moneyFrame.PrefixText = moneyFrame:CreateFontString(name .. "PrefixText", "ARTWORK")
+        moneyFrame.SuffixText = moneyFrame:CreateFontString(name .. "SuffixText", "ARTWORK")
+    end
+    moneyFrame.PrefixText:SetText(prefixText)
+    moneyFrame.SuffixText:SetText(suffixText)
+    moneyFrame:ClearAllPoints()
+    moneyFrame:SetPoint("LEFT", frame:GetLeftLine(numLines), "LEFT", prefixText and 4 or 0, 0)
+    moneyFrame:Show()
+    frame.shownMoneyFrames = frame.shownMoneyFrames + 1
+    MoneyFrame_Update(moneyFrame:GetName(), money)
+    frame.hasMoney = 1
+end
+_G.GameTooltip_ClearMoney = function(self)
+    if not self.shownMoneyFrames then return end
+    for i = 1, self.shownMoneyFrames do
+        local moneyFrame = _G[self:GetName() .. "MoneyFrame" .. i]
+        if moneyFrame then moneyFrame:Hide() end
+    end
+    self.shownMoneyFrames = nil
+end
+
+-- A compare tooltip as the game's ShoppingTooltipTemplate makes it: an
+-- "Equipped" tab (CompareHeader, with its Label) on its top edge, hidden again
+-- whenever the tooltip is cleared, and no GetItem (TooltipDataHandlerMixin only).
+function stub.CompareTooltip(name)
+    local tip = new("GameTooltip", name, UIParent)
+    tip.NineSlice = new("Frame", nil, tip)
+    tip:SetFrameLevel(2)
+    local h = new("Frame", nil, tip)
+    h:SetFrameLevel(1)
+    h:SetSize(100, 22)
+    h:SetPoint("BOTTOMLEFT", tip, "TOPLEFT", 0, -1)
+    h.Label = h:CreateFontString(nil, "ARTWORK")
+    h:Hide()
+    tip.CompareHeader = h
+    tip:SetScript("OnTooltipCleared", function(self)
+        GameTooltip_ClearMoney(self)
+        self.CompareHeader:Hide()
+    end)
+    tip:Hide()
+    return tip
+end
+
 -- The one temporary enchant on an inventory slot, or nothing: oils, stones,
 -- poisons (enchantType Temporary, 2). WoW Forever's shaman imbues (Imbue, 3)
 -- aren't included. The aura container's weapon slots read this
@@ -2945,8 +4228,11 @@ function stub.ActionSlots(slots)
     -- Action slots: stub.slots[slot] = { texture, count, text, usable (false:
     -- can't be used now), noMana, current, autorepeat, attack, equipped,
     -- cooldown, gcd (the cooldown is only the GCD), charges, loc, locReplaces,
-    -- inRange, flyout, spellID, macro, item }. In combat, counts and cooldown
-    -- times come back secret and isOnGCD is missing, as in the client.
+    -- inRange, flyout, spellID, macro, item, cdStart/cdDuration (the cooldown's
+    -- times, else 100 and 10), chargesNow/chargesMax/chargeStart/chargeDuration
+    -- (else 1 of 2, the next one coming at the cooldown's times) }. In combat,
+    -- counts and cooldown times come back secret and isOnGCD is missing, as in
+    -- the client.
     -- stub.spellCooldowns[spellID] = "gcd" or "real" for C_Spell.
     stub.slots = slots or { [2] = { texture = "tex2", spellID = 2 }, [3] = { texture = "tex3", spellID = 3 } }
     stub.overlay, stub.rangeChecks, stub.macroSpells, stub.spellCooldowns = {}, {}, {}, {}
@@ -2972,7 +4258,14 @@ function stub.ActionSlots(slots)
         local s = S(slot)
         if not s then return nil end
         if s.flyout then return "flyout", s.flyout end
-        if s.macro then return "macro", s.macro end
+        -- The game hands a macro's spell straight back with subType "spell"
+        -- (ActionButton.lua's spell alerts read it that way). A macro with no
+        -- spell: what the client gives is a guess here.
+        if s.macro then
+            local sid = stub.macroSpells[s.macro]
+            if sid then return "macro", sid, "spell" end
+            return "macro", s.macro, ""
+        end
         if s.item then return "item", s.item end
         return "spell", s.spellID
     end
@@ -3005,14 +4298,18 @@ function stub.ActionSlots(slots)
         end,
         GetActionCooldown = function(slot)
             local s = S(slot)
-            return { isActive = s ~= nil and s.cooldown == true, isEnabled = true, startTime = secret(100), duration = secret(10),
+            return { isActive = s ~= nil and s.cooldown == true, isEnabled = true,
+                     startTime = secret(s and s.cdStart or 100), duration = secret(s and s.cdDuration or 10),
                      isOnGCD = (not stub.combat and s ~= nil and s.gcd == true) or nil }
         end,
         GetActionCooldownDuration = function(slot) return duration(slot, "cooldown") end,
         GetActionCharges = function(slot)
             local s = S(slot)
             local has = s ~= nil and s.charges == true
-            return { isActive = has, currentCharges = secret(1), maxCharges = secret(has and 2 or 0) }
+            return { isActive = has, currentCharges = secret(has and s.chargesNow or 1),
+                     maxCharges = secret(has and (s.chargesMax or 2) or 0),
+                     cooldownStartTime = secret(has and (s.chargeStart or s.cdStart) or 100),
+                     cooldownDuration = secret(has and (s.chargeDuration or s.cdDuration) or 10) }
         end,
         GetActionChargeDuration = function(slot) return duration(slot, "charges") end,
         GetActionLossOfControlCooldownInfo = function(slot)
@@ -3022,6 +4319,15 @@ function stub.ActionSlots(slots)
         end,
         GetActionLossOfControlCooldownDuration = function(slot) return duration(slot, "loc") end,
         EnableActionRangeCheck = function(slot, on) stub.rangeChecks[slot] = on end,
+        -- Every action slot holding this spell, in any bar set (empty when none).
+        FindSpellActionButtons = function(spellID)
+            local out = {}
+            for slot, s in pairs(stub.slots) do
+                if s.spellID == spellID and not s.macro and not s.item then out[#out + 1] = slot end
+            end
+            table.sort(out)
+            return out
+        end,
     }
     -- One loss of control on you per slot it locks (plain, no secret flag in the docs).
     _G.C_LossOfControl = _G.C_LossOfControl or {}
@@ -3040,14 +4346,118 @@ function stub.ActionSlots(slots)
     _G.C_SpellActivationOverlay = { IsSpellOverlayed = function(id) return stub.overlay[id] == true end }
 end
 
+-- The spell reads Proc Alerts watches, installed by a test that wants them
+-- (other areas' tests keep these missing, as before). As the game's docs say,
+-- none carries a secret flag: stub.secretSpellReads = true makes each answer
+-- secret anyway, the worst case Proc Alerts must survive.
+--   stub.spellUsable[id] = { usable, noPower }   (C_Spell.IsSpellUsable; default false, false)
+--   stub.castTimes[id] = milliseconds             (C_Spell.GetSpellInfo().castTime)
+--   stub.spellCosts[id] = { { cost = n } }        (C_Spell.GetSpellPowerCost, made by Reset)
+--   stub.knownSpells[id] = true                   (IsPlayerSpell, C_SpellBook.IsSpellKnown)
+--   stub.spellCooldowns[id] = true | "gcd"        (C_Spell.GetSpellCooldown's isActive / isOnGCD)
+function stub.SpellReads()
+    stub.spellUsable, stub.castTimes, stub.spellCosts = {}, {}, {}
+    stub.spellCooldowns, stub.secretSpellReads = {}, nil
+    local function maybe(v)
+        if stub.secretSpellReads and v ~= nil then return stub.Secret(v) end
+        return v
+    end
+    C_Spell.IsSpellUsable = function(id)
+        local u = stub.spellUsable[id]
+        return maybe(u ~= nil and u[1] == true), maybe(u ~= nil and u[2] == true)
+    end
+    C_Spell.GetSpellInfo = function(id)
+        -- By name the game answers with the spell of that name in your spellbook.
+        if type(id) == "string" then
+            for sid, sp in pairs(stub.spells or {}) do
+                if sp.name == id and stub.knownSpells[sid] then return { name = id, castTime = 0, spellID = sid } end
+            end
+            return nil
+        end
+        local s, ct = stub.spells and stub.spells[id], stub.castTimes[id]
+        if s == nil and ct == nil and not stub.knownSpells[id] then return nil end
+        return { name = s and s.name or tostring(id), castTime = maybe(ct or 0), spellID = id }
+    end
+    C_Spell.GetSpellPowerCost = function(id)
+        local t = stub.spellCosts[id]
+        if t == nil then return nil end
+        return maybe(t)
+    end
+    C_Spell.GetSpellCooldown = function(id)
+        local k = stub.spellCooldowns[id]
+        local plain = stub.inGame > 0 or not stub.AurasRestricted()
+        return { isActive = k ~= nil, isOnGCD = (k == "gcd") or nil, isEnabled = true,
+                 startTime = plain and 100 or stub.Secret(100), duration = plain and 10 or stub.Secret(10) }
+    end
+    _G.IsPlayerSpell = function(id) return stub.knownSpells[id] == true end
+end
+
+-- Bags and gear for the buff reminder, installed by a test that wants them:
+--   stub.bagItems[itemID] = count        (C_Item.GetItemCount)
+--   stub.itemSpells[itemID] = { name, spellID }   (C_Item.GetItemSpell: the buff it gives)
+--   stub.equipped[slot] = { id, class, subClass }  (GetInventoryItemID, and
+--       C_Item.GetItemInfoInstant for that id: class 2 = a weapon)
+function stub.BagReads()
+    stub.bagItems, stub.itemSpells, stub.equipped = {}, {}, {}
+    stub.bagSaved = stub.bagSaved or { C_Item.GetItemCount, C_Item.GetItemSpell, _G.GetInventoryItemID, C_Item.GetItemInfoInstant }
+    C_Item.GetItemCount = function(item)
+        if issecretvalue and issecretvalue(item) then error("GetItemCount: secret argument") end
+        return stub.bagItems[item] or 0
+    end
+    C_Item.GetItemSpell = function(item)
+        local s = stub.itemSpells[item]
+        if s then return s[1], s[2] end
+    end
+    _G.GetInventoryItemID = function(_, slot)
+        local e = stub.equipped[slot]
+        return e and e.id
+    end
+    local instant = stub.bagSaved[4]
+    C_Item.GetItemInfoInstant = function(item)
+        for _, e in pairs(stub.equipped) do
+            if e.id == item then return e.id, "", "", e.equipLoc or "", 134400, e.class or 2, e.subClass or 7 end
+        end
+        local info = stub.itemInfo[item]
+        if info then return item, "", "", "", 134400, info.class or 0, info.subClass or 0 end
+        if instant then return instant(item) end
+    end
+    --   stub.bagSlots = { { id, count } }    (C_Container, one bag)
+    --   stub.itemInfo[itemID] = { minLevel, ilvl, class }   (C_Item.GetItemInfo's 4th and 5th returns)
+    --   stub.itemCooldowns[itemID] = { start, duration }
+    stub.bagSlots, stub.itemInfo, stub.itemCooldowns = {}, {}, {}
+    stub.bagSaved.container = stub.bagSaved.container or { _G.C_Container, C_Item.GetItemInfo, C_Item.GetItemCooldown,
+                                                           C_Item.IsItemDataCachedByID }
+    _G.C_Container = {
+        GetContainerNumSlots = function(bag) return bag == 0 and #stub.bagSlots or 0 end,
+        GetContainerItemID = function(bag, slot) local s = bag == 0 and stub.bagSlots[slot]; return s and s.id end,
+        GetContainerItemInfo = function(bag, slot)
+            local s = bag == 0 and stub.bagSlots[slot]
+            if s then return { itemID = s.id, stackCount = s.count or 1 } end
+        end,
+    }
+    C_Item.GetItemInfo = function(item)
+        local info = stub.itemInfo[item]
+        if info then return "Item " .. item, "", 1, info.ilvl or 1, info.minLevel or 1 end
+    end
+    C_Item.GetItemCooldown = function(item)
+        local c = stub.itemCooldowns[item]
+        if c then return c[1], c[2], true end
+        return 0, 0, true
+    end
+    C_Item.IsItemDataCachedByID = function() return true end
+end
+
 -- Globals Reset clears (the addon under test and its saved variables). Another addon that copies this file changes the list.
-stub.RESET_GLOBALS = { "DaylightUIDB", "DaylightUI", "SLASH_DAYLIGHTUI1" }
+stub.RESET_GLOBALS = { "DaylightUIDB", "DaylightUIAuctionDB", "DaylightUI", "SLASH_DAYLIGHTUI1", "UnitPosition" }
 -- stub.feelOwner is the table whose .Win.Feel FinishFade settles (nil = DaylightUI).
 stub.feelOwner = nil
 -- loadFiles(dir, files, addonName, ns, after) loads an addon's files like the client (defined below).
 
 function stub.Reset()
     unhookAll()
+    -- What a test world put in place beyond the fake game (tests/cdmworld.lua) goes with it.
+    for _, undo in ipairs(stub.onReset or {}) do undo() end
+    stub.onReset, stub.inGame = {}, 0
     for _, n in ipairs(named) do _G[n] = nil end
     for i = #frames, 1, -1 do frames[i] = nil end
     kids, byEvent = {}, {}
@@ -3055,15 +4465,20 @@ function stub.Reset()
     for i = #timers, 1, -1 do timers[i] = nil end
     stub.tickers = {}
     stub.ResetTimers()
-    stub.chat, stub.errors = {}, {}
+    stub.chat, stub.errors, stub.modifiedClicks = {}, {}, {}
     stub.units, stub.loadedAddOns, stub.unknownEvents = {}, {}, {}
+    -- The client's check of an event name, the same one RegisterEvent makes.
+    _G.C_EventUtils = { IsEventValid = function(e)
+        if type(e) ~= "string" or stub.unknownEvents[e] then return false end
+        return stub.docEvents == nil or stub.docEvents[e] == true
+    end }
     stub.spells = {}
     stub.keyDownCVar = nil
     stub.inWorldUI, stub.bubbles = true, nil
     stub.installedAddOns = {}
     stub.addonMeta = {}
     stub.addonState = {}
-    stub.combat, stub.noAuraContainer = false, false
+    stub.combat, stub.noAuraContainer, stub.shift, stub.ctrl, stub.alt = false, false, nil, nil, nil
     stub.totems = {}
     stub.privateAnchors, stub.privateAnchorSeq = {}, 0
     stub.refuseAuraFilters = nil
@@ -3098,10 +4513,115 @@ function stub.Reset()
     stub.reloaded = nil
     _G.ReloadUI = function() stub.reloaded = true end
     stub.inGroup, stub.inRaid, stub.groupSize = false, false, nil
+    -- Your PvP flag's countdown: stub.pvpTimer = milliseconds left, nil while
+    -- it isn't running (GetPVPTimer answers milliseconds, as the game's player
+    -- frame reads it). Changing it doesn't fire PVP_TIMER_UPDATE by itself.
+    stub.pvpTimer = nil
+    _G.IsPVPTimerRunning = function() return stub.pvpTimer ~= nil end
+    _G.GetPVPTimer = function() return stub.pvpTimer or 0 end
+    _G.UnitIsPVPFreeForAll = function(u)
+        needUnit(u, "UnitIsPVPFreeForAll", "local result = UnitIsPVPFreeForAll(unit)")
+        local x = U(u); return x ~= nil and x.ffa == true
+    end
     -- Where the player is (stub.SetInstance). nil = the open world.
     stub.instance = nil
     _G.IsInInstance = function() local k = stub.instance or "none"; return k ~= "none", k end
+    -- The game's 11 returns (name, type, difficultyID, difficultyName, maxPlayers,
+    -- dynamicDifficulty, isDynamic, instanceID, groupSize, lfgDungeonID,
+    -- hasWorldTier); stub.difficulty is the difficulty id (0 in the open world).
+    stub.difficulty = nil
+    -- The minimap's trackers (C_Minimap): stub.tracking = { { spellID, filterID, type, active, name } }.
+    -- SetTracking fires MINIMAP_UPDATE_TRACKING, as the game does.
+    stub.tracking, stub.trackingSets = {}, 0
+    _G.C_Minimap = {
+        GetNumTrackingTypes = function() return #stub.tracking end,
+        GetTrackingFilter = function(i)
+            if issecretvalue and issecretvalue(i) then error("GetTrackingFilter: secret argument") end
+            local t = stub.tracking[i]
+            if not t then return nil end
+            return { spellID = t.spellID, filterID = t.filterID }
+        end,
+        SetTracking = function(i, on)
+            if issecretvalue and (issecretvalue(i) or issecretvalue(on)) then error("SetTracking: secret argument") end
+            local t = stub.tracking[i]
+            if not t then return end
+            t.active = on == true
+            stub.trackingSets = (stub.trackingSets or 0) + 1
+            stub.FireEvent("MINIMAP_UPDATE_TRACKING")
+        end,
+        GetTrackingInfo = function(i)
+            if issecretvalue and issecretvalue(i) then error("GetTrackingInfo: secret argument") end
+            local t = stub.tracking[i]
+            if not t then return nil end
+            return { name = t.name or "", texture = t.texture or 0, active = t.active == true,
+                     type = t.type or "spell", subType = -1, spellID = t.spellID }
+        end,
+    }
+    -- stub.instanceID = the instance's map id (30 Alterac Valley, 529 Arathi Basin).
+    stub.instanceID = nil
+    _G.GetInstanceInfo = function()
+        local k = stub.instance or "none"
+        return "Here", k, stub.difficulty or 0, "", 5, 0, false, k == "none" and 0 or (stub.instanceID or 1), 0, nil, false
+    end
+    -- A map's points of interest (battleground bases): stub.areaPois[uiMapID] =
+    -- { [poiID] = { name, textureIndex, x, y, secondsLeft } }. stub.SetPoi changes
+    -- one and fires AREA_POIS_UPDATED, as the game does when a base changes hands.
+    stub.areaPois = {}
+    local function noSecret(fn, ...)
+        for i = 1, select("#", ...) do
+            local v = select(i, ...)
+            if issecretvalue and issecretvalue(v) then error(fn .. ": secret argument", 3) end
+        end
+    end
+    _G.C_AreaPoiInfo = {
+        GetAreaPOIForMap = function(map)
+            noSecret("GetAreaPOIForMap", map)
+            local ids = {}
+            for id in pairs(stub.areaPois[map] or {}) do ids[#ids + 1] = id end
+            table.sort(ids)
+            return ids
+        end,
+        GetAreaPOIInfo = function(map, id)
+            noSecret("GetAreaPOIInfo", map, id)
+            local p = (stub.areaPois[map] or {})[id]
+            if not p then return nil end
+            local pos = { x = p.x or 0, y = p.y or 0 }
+            function pos:GetXY() return self.x, self.y end
+            return { areaPoiID = id, position = pos, name = p.name, textureIndex = p.textureIndex,
+                     atlasName = p.atlasName, isPrimaryMapForPOI = true }
+        end,
+        GetAreaPOISecondsLeft = function(id)
+            noSecret("GetAreaPOISecondsLeft", id)
+            for _, pois in pairs(stub.areaPois) do
+                if pois[id] then return pois[id].secondsLeft end
+            end
+            return nil
+        end,
+    }
+    function stub.SetPoi(map, id, fields, quiet)
+        stub.areaPois[map] = stub.areaPois[map] or {}
+        local p = stub.areaPois[map][id] or {}
+        for k, v in pairs(fields) do p[k] = v end
+        stub.areaPois[map][id] = p
+        if not quiet then stub.FireEvent("AREA_POIS_UPDATED") end
+    end
+    -- The game's top-center widgets: stub.widgets[widgetID] = the visualization info.
+    stub.widgets = {}
+    _G.C_UIWidgetManager = {
+        GetDoubleStatusBarWidgetVisualizationInfo = function(id)
+            noSecret("GetDoubleStatusBarWidgetVisualizationInfo", id)
+            return stub.widgets[id]
+        end,
+    }
     stub.auras, stub.weaponEnchants, stub.auraReadsThrow = {}, {}, false
+    stub.flying, stub.taxi, stub.vehicle = nil, nil, nil
+    if stub.bagSaved then -- put back what stub.BagReads replaced
+        local b = stub.bagSaved
+        C_Item.GetItemCount, C_Item.GetItemSpell, _G.GetInventoryItemID, C_Item.GetItemInfoInstant = b[1], b[2], b[3], b[4]
+        local c = b.container
+        if c then _G.C_Container, C_Item.GetItemInfo, C_Item.GetItemCooldown, C_Item.IsItemDataCachedByID = c[1], c[2], c[3], c[4] end
+        stub.bagSaved = nil
+    end
     stub.cursorPos = { 0, 0 }
     stub.SetTime(1700000000, 1000.0)
     _G.GetTime = function() return upClock end   -- a test may have swapped it for its own
@@ -3128,6 +4648,29 @@ function stub.Reset()
         local f = new("StatusBar", n, _G.UIParent)
         function f:SetUnit(u) self.__castUnit = u; self.__setUnitCalled = true end
         f:RegisterEvent("UNIT_SPELLCAST_START")
+    end
+    -- The player cast bar the profession window borrows while you craft
+    -- (CastingBarFrame.lua, OverlayPlayerCastingBarMixin): it stands in for
+    -- PlayerCastingBarFrame over the given frame and shows on the next player
+    -- cast its own events hear.
+    local overlay = new("StatusBar", "OverlayPlayerCastingBarFrame", _G.UIParent)
+    overlay:Hide()
+    function overlay:SetUnit(u) self.__castUnit = u; self.__setUnitCalled = true end
+    overlay:RegisterEvent("UNIT_SPELLCAST_START")
+    overlay:SetScript("OnEvent", function(self, _, unit)
+        if unit == "player" and self.showCastbar then self:Show() end
+    end)
+    function overlay:StartReplacingPlayerBarAt(parent)
+        _G.PlayerCastingBarFrame.showCastbar = false
+        self:SetParent(parent)
+        self:SetFrameStrata("HIGH")
+        self.showCastbar = true
+    end
+    function overlay:EndReplacingPlayerBar()
+        self.showCastbar = false
+        self:Hide()
+        self:SetParent(_G.UIParent)
+        _G.PlayerCastingBarFrame.showCastbar = true
     end
     -- The swing timer API: speeds and the target's reach set by hand, the spells
     -- queued for the next swing, and the game's own swing bars.
@@ -3268,6 +4811,58 @@ function stub.DamageMeter()
     }
 end
 
+-- The game's equipment sets (C_EquipmentSet, EquipmentSetDocumentation), for a
+-- test that asks for them: stub.EquipmentSets{ { id, name, icon, worn, lost } }.
+-- EquipmentManager_EquipSet is the game's own (Mainline/EquipmentManager.lua).
+-- The game won't swap gear in a fight: a swap asked for then is counted in
+-- stub.equipSets.refused and nothing changes. Out of a fight the set goes on
+-- (only it worn) and the game's events follow. stub.equipSets.used lists each.
+function stub.EquipmentSets(sets)
+    local state = { sets = sets or {}, used = {}, refused = 0 }
+    stub.equipSets = state
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function()
+        _G.C_EquipmentSet, _G.EquipmentManager_EquipSet, stub.equipSets = nil, nil, nil
+    end
+    local function find(id)
+        for _, s in ipairs(state.sets) do if s.id == id then return s end end
+    end
+    _G.C_EquipmentSet = {
+        GetEquipmentSetIDs = function()
+            local ids = {}
+            for i, s in ipairs(state.sets) do ids[i] = s.id end
+            return ids
+        end,
+        GetNumEquipmentSets = function() return #state.sets end,
+        GetEquipmentSetInfo = function(id)
+            local s = find(id)
+            if s then return s.name, s.icon or 134400, s.id, s.worn == true, 10, s.worn and 10 or 0, 0, s.lost or 0, 0 end
+        end,
+        EquipmentSetContainsLockedItems = function() return false end,
+        UseEquipmentSet = function(id)
+            local s = find(id)
+            if not s then return false end
+            if stub.combat then
+                state.refused = state.refused + 1
+                return false
+            end
+            for _, o in ipairs(state.sets) do o.worn = (o == s) end
+            state.used[#state.used + 1] = id
+            stub.FireEvent("PLAYER_EQUIPMENT_CHANGED", 5, false)
+            stub.FireEvent("EQUIPMENT_SWAP_FINISHED", true, id)
+            return true
+        end,
+    }
+    _G.EquipmentManager_EquipSet = function(setID)
+        if C_EquipmentSet.EquipmentSetContainsLockedItems(setID) or UnitCastingInfo("player") then
+            if UIErrorsFrame and UIErrorsFrame.AddMessage then UIErrorsFrame:AddMessage(ERR_CLIENT_LOCKED_OUT, 1.0, 0.1, 0.1, 1.0) end
+            return
+        end
+        C_EquipmentSet.UseEquipmentSet(setID)
+    end
+    return state
+end
+
 -- Every faked client function the game's docs mark secret (tests/secret_api.lua)
 -- returns secrets while its condition holds: "restricted" in combat or under any
 -- restriction except chat, "identity" in a PvP match or restricted map,
@@ -3277,6 +4872,8 @@ local secretWrapped = setmetatable({}, { __mode = "k" })
 -- since the client hides enemy players' class and name in a match.
 local function secretWhen(when, unit, mob)
     if stub.plainSecrets then return false end
+    -- The game's own code is untainted and reads everything plain.
+    if (stub.inGame or 0) > 0 then return false end
     if when == "always" then return true end
     local R = Enum.AddOnRestrictionType
     if when == "combat" then return stub.combat == true end
@@ -3370,6 +4967,7 @@ function stub.WrapSecrets()
         local SecretAPI = require("secret_api")
         stub.secretApi = SecretAPI.Load() > 0 and SecretAPI.functions or false
         stub.secretEvents = stub.secretApi and SecretAPI.events or nil
+        stub.docEvents = stub.secretApi and SecretAPI.allEvents or nil
         stub.secretNested, stub.secretStructs = SecretAPI.nested, SecretAPI.structs
     end
     if not stub.secretApi then return end
@@ -3388,10 +4986,10 @@ function stub.WrapSecrets()
     end
 end
 
-stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "Tips.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "Media.lua", "Health.lua", "Threat.lua", "Interrupt.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "BugReport.lua", "PlateReport.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Theme.lua",
-                    "Options/Widgets.lua", "Options/SampleStrip.lua", "Options/Nav.lua", "Options/Results.lua", "Options/Panel.lua", "GameMenu.lua", "Installer.lua", "InstallerDraft.lua", "InstallerPages.lua", "InstallerCards.lua", "InstallerUI.lua", "InstallerSteps.lua", "InstallerPlugins.lua", "Profiles.lua", "Alts.lua", "Plugins.lua", "API.lua", "Donators.lua", "PatchNotes.lua", "PatchNotesUI.lua", "TestBox.lua", "Windows/Feel.lua", "Windows/Frame.lua", "Windows/Room.lua", "Windows/Follow.lua", "Windows/Swap.lua", "Windows/Parts.lua", "Windows/Keys.lua", "Windows/Cast.lua", "Tour.lua" }
+stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "Palette.lua", "Tips.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Theme.lua",
+                    "Options/Widgets.lua", "Options/SampleStrip.lua", "Options/Nav.lua", "Options/Results.lua", "Options/Panel.lua", "GameMenu.lua", "Installer.lua", "InstallerDraft.lua", "InstallerPages.lua", "InstallerCards.lua", "InstallerScreen.lua", "InstallerUI.lua", "InstallerChrome.lua", "InstallerSteps.lua", "InstallerPlugins.lua", "InstallerLooks.lua", "InstallerDuel.lua", "Welcome.lua", "Clashes.lua", "Profiles.lua", "Alts.lua", "Plugins.lua", "API.lua", "Donators.lua", "PatchNotes.lua", "PatchNotesUI.lua", "TestBox.lua", "Windows/Feel.lua", "Windows/Frame.lua", "Windows/Room.lua", "Windows/Follow.lua", "Windows/Swap.lua", "Windows/Parts.lua", "Windows/Keys.lua", "Windows/Cast.lua", "Tour.lua" }
 stub.BUFFS_FILES = { "Core.lua", "Categories.lua", "Data.lua", "Classify.lua", "Auras.lua", "Spells.lua", "Layout.lua",
-                     "Scan.lua", "Preview.lua", "Widgets.lua", "Bar.lua", "Feel.lua", "DebuffBar.lua", "Private.lua", "PreviewBar.lua", "Reminder.lua", "EdgeEditor.lua", "Commands.lua",
+                     "Scan.lua", "Preview.lua", "Widgets.lua", "Bar.lua", "Feel.lua", "DebuffBar.lua", "Private.lua", "PreviewBar.lua", "ReminderData.lua", "ReminderRow.lua", "Reminder.lua", "ReminderSelf.lua", "ReminderItems.lua", "ReminderPicker.lua", "EdgeEditor.lua", "Commands.lua",
                      "Options.lua", "Module.lua" }
 stub.QUESTS_FILES = { "Blizzard.lua", "Defaults.lua", "Data.lua", "Layout.lua", "Look.lua", "Rows.lua", "Animate.lua",
                       "Items.lua", "Clicks.lua", "Details.lua", "Journal.lua", "Scroll.lua", "Tracker.lua", "Progress.lua", "Nav.lua", "Spots.lua", "Route.lua", "Arrow.lua", "QuestieBridge.lua", "Gather.lua", "Voice.lua", "Choice.lua", "GiverTips.lua", "Options.lua", "Module.lua" }
@@ -3402,17 +5000,19 @@ stub.CHARACTER_FILES = { "Defaults.lua", "Colors.lua", "Gear.lua", "Stats.lua", 
 stub.NPC_FILES = { "Defaults.lua", "Data.lua", "Shop.lua", "Train.lua", "Window.lua", "Scene.lua", "Popups.lua", "Options.lua", "Module.lua" }
 stub.BOOK_FILES = { "Defaults.lua", "TalentData.lua", "Arrows.lua", "Spend.lua", "Talents.lua", "LoadoutString.lua", "Builds.lua", "SpellData.lua", "Cast.lua", "Spells.lua", "Training.lua", "Fight.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.INSPECT_FILES = { "Defaults.lua", "Model.lua", "Gear.lua", "Talents.lua", "Window.lua", "Options.lua", "Module.lua" }
-stub.CRAFT_FILES = { "Defaults.lua", "SkillUps.lua", "Data.lua", "Share.lua", "Spells.lua", "List.lua", "Recipe.lua", "Make.lua", "View.lua", "Key.lua", "Track.lua", "Window.lua", "Swap.lua", "Options.lua", "Module.lua" }
+stub.CRAFT_FILES = { "Defaults.lua", "SkillUps.lua", "Data.lua", "Profit.lua", "Share.lua", "Spells.lua", "List.lua", "Recipe.lua", "Make.lua", "View.lua", "Key.lua", "Track.lua", "Window.lua", "Swap.lua", "Options.lua", "Module.lua" }
 stub.LFG_FILES = { "Defaults.lua", "Data.lua", "Rows.lua", "Browse.lua", "Listing.lua", "Who.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.MAIL_FILES = { "Defaults.lua", "Ledger.lua", "Inbox.lua", "Send.lua", "LedgerPage.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.SOCIAL_FILES = { "Defaults.lua", "Data.lua", "Detail.lua", "Friends.lua", "Allies.lua", "Requests.lua", "Raid.lua", "Window.lua", "Options.lua", "Module.lua" }
+stub.GUILD_FILES = { "Defaults.lua", "Data.lua", "Window.lua", "Clubs.lua", "Menus.lua", "Card.lua", "Roster.lua", "Chat.lua", "Info.lua", "News.lua", "Options.lua", "Module.lua" }
 stub.LEGACY_FILES = { "Defaults.lua", "Data.lua", "Progress.lua", "Challenges.lua", "Trees.lua", "Window.lua", "Options.lua", "Module.lua" }
+stub.PROCS_FILES = { "Defaults.lua", "Data.lua", "Alerts.lua", "Flares.lua", "Engine.lua", "Game.lua", "Sample.lua", "Options.lua", "Module.lua" }
 stub.MODULE_DIR = "DaylightUI_UnitFrames/"
 stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Small.lua", "PadSkin.lua", "Bars.lua",
-                          "Cooldowns.lua", "BuffBars.lua", "CdmData.lua", "CdmSpells.lua", "CdmCustom.lua", "CdmEffects.lua", "CdmRows.lua", "CdmOwn.lua",
-                          "CdmAuras.lua", "CdmBars.lua", "CdmEditor.lua", "CdmCard.lua", "CdmImport.lua", "CdmGuide.lua", "Diag.lua", "Options.lua", "Module.lua" }
+                          "Cooldowns.lua", "BuffBars.lua", "CdmData.lua", "CdmTether.lua", "CdmSpells.lua", "CdmCustom.lua", "CdmEffects.lua", "CdmWindow.lua", "CdmRows.lua", "CdmOwn.lua",
+                          "CdmAuras.lua", "CdmBars.lua", "CdmEditor.lua", "CdmCard.lua", "CdmImport.lua", "CdmSwitch.lua", "CdmGuide.lua", "Diag.lua", "Options.lua", "Module.lua" }
 stub.MODULE_FILES = { "Defaults.lua", "UnitFrames.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "Blizzard.lua",
-                      "GroupParts.lua", "GroupPrivate.lua", "Group.lua", "Raid.lua", "PartyPets.lua", "PartyTargets.lua", "PartyCasts.lua", "Party.lua", "Arena.lua", "Leader.lua", "Pull.lua", "ClickCast.lua", "ClickBinder.lua", "ClickCastPage.lua", "AuraListsPage.lua", "PowerBar.lua", "DruidBars.lua", "Personal.lua", "Arrive.lua", "Moments.lua", "Upgrade.lua", "Units.lua", "TestMode.lua", "Sample.lua", "PageSample.lua", "Sweep.lua", "Options.lua", "Module.lua" }
+                      "GroupParts.lua", "GroupPrivate.lua", "Group.lua", "Raid.lua", "PartyPets.lua", "PartyTargets.lua", "PartyCasts.lua", "Party.lua", "Arena.lua", "Leader.lua", "Pull.lua", "ClickCast.lua", "ClickBinder.lua", "ClickCastPage.lua", "AuraListsPage.lua", "PowerBar.lua", "FormModel.lua", "DruidBars.lua", "Personal.lua", "Arrive.lua", "Moments.lua", "Socket.lua", "Upgrade.lua", "Units.lua", "TestMode.lua", "Sample.lua", "PageSample.lua", "Sweep.lua", "Layers.lua", "Options.lua", "Module.lua" }
 
 -- Each file is read and compiled once per run (false = not on disk). Every Load
 -- runs the compiled chunk again, which gives fresh locals as a reload does.
@@ -3444,7 +5044,7 @@ end
 -- Another addon's tests load their own files the same way (DaylightMogul).
 stub.LoadFiles = loadFiles
 
-stub.SKINS_FILES = { "Defaults.lua", "Kit.lua", "Engine.lua", "Packs/NPC.lua", "Packs/Spells.lua", "Packs/Social.lua", "Packs/Collections.lua", "Packs/System.lua", "Packs/Breath.lua", "Packs/LossOfControl.lua", "Packs/Game/Spellbook.lua", "Packs/Game/Character.lua", "Packs/Game/Npc.lua", "Packs/Game/Inspect.lua", "Packs/Game/Lfg.lua", "Packs/Game/Mail.lua", "Packs/Game/Social.lua", "Packs/Game/Legacy.lua", "Packs/Addons/Ace3.lua", "Packs/Addons/Questie.lua", "Packs/Addons/RXPGuides.lua", "Packs/Addons/ForeverDungeonJournal.lua", "Packs/Addons/NeedRoll.lua", "Packs/Addons/DBM.lua", "Packs/Addons/BigWigs.lua", "Packs/Addons/Attune.lua", "Packs/Addons/OPie.lua", "Packs/Addons/PrettyTooltip.lua", "Packs/Addons/Bagnon.lua", "Packs/Addons/Baganator.lua", "MapMove.lua", "MapRevealData.lua", "MapReveal.lua", "MapPinsData.lua", "MapPins.lua", "MapLevels.lua", "WindowScale.lua", "WindowMove.lua", "Options.lua", "Module.lua" }
+stub.SKINS_FILES = { "Defaults.lua", "Kit.lua", "Engine.lua", "Packs/NPC.lua", "Packs/Spells.lua", "Packs/Social.lua", "Packs/Collections.lua", "Packs/System.lua", "Packs/Breath.lua", "Packs/LossOfControl.lua", "Rolls/Chat.lua", "Rolls/Data.lua", "Rolls/Card.lua", "Rolls/Sample.lua", "Rolls/Stack.lua", "Packs/Game/Spellbook.lua", "Packs/Game/Character.lua", "Packs/Game/Npc.lua", "Packs/Game/Inspect.lua", "Packs/Game/Lfg.lua", "Packs/Game/Mail.lua", "Packs/Game/Social.lua", "Packs/Game/Legacy.lua", "Packs/Addons/Ace3.lua", "Packs/Addons/Questie.lua", "Packs/Addons/RXPGuides.lua", "Packs/Addons/ForeverDungeonJournal.lua", "Packs/Addons/NeedRoll.lua", "Packs/Addons/DBM.lua", "Packs/Addons/BigWigs.lua", "Packs/Addons/Attune.lua", "Packs/Addons/OPie.lua", "Packs/Addons/Hekili.lua", "Packs/Addons/PrettyTooltip.lua", "Packs/Addons/Bagnon.lua", "Packs/Addons/Baganator.lua", "Packs/Addons/Spoken.lua", "MapMove.lua", "MapRevealData.lua", "MapReveal.lua", "MapPinsData.lua", "MapPins.lua", "MapLevels.lua", "WindowScale.lua", "WindowMove.lua", "Options.lua", "Module.lua" }
 
 -- Loads the core (and optionally the unit frames module) into fresh namespaces
 -- the way the client does, then fires the load events.
@@ -3453,10 +5053,10 @@ function stub.Load(opts)
     stub.Reset()
     if opts.before then opts.before() end
     local DUI, UF = {}, nil
-    -- opts.locale(L) is a test's own language, put on DUI.L right after
+    -- opts.locale(L, DUI) is a test's own language, put on DUI.L right after
     -- Locales.lua makes it and before any file reads it (tests/test_locale.lua).
     loadFiles("", stub.CORE_FILES, "DaylightUI", DUI, opts.locale and function(file)
-        if file == "Locales/Locales.lua" then opts.locale(DUI.L) end
+        if file == "Locales/Locales.lua" then opts.locale(DUI.L, DUI) end
     end)
     loadFiles("Character/", stub.CHARACTER_FILES, "DaylightUI", DUI)   -- the character window, part of the core
     stub.character = DUI.Char
@@ -3474,6 +5074,8 @@ function stub.Load(opts)
     stub.mail = DUI.Mail
     loadFiles("Social/", stub.SOCIAL_FILES, "DaylightUI", DUI)   -- the social window, part of the core
     stub.social = DUI.Social
+    loadFiles("Guild/", stub.GUILD_FILES, "DaylightUI", DUI)   -- the guild window, part of the core
+    stub.guild = DUI.Guild
     loadFiles("Legacy/", stub.LEGACY_FILES, "DaylightUI", DUI)   -- the Legacy window, part of the core
     stub.legacy = DUI.Legacy
     stub.FireEvent("ADDON_LOADED", "DaylightUI")
@@ -3503,7 +5105,7 @@ function stub.Load(opts)
     end
     if opts.bags then
         local BG = {}
-        loadFiles("DaylightUI_Bags/", { "Defaults.lua", "Saved.lua", "Items.lua", "Plugins.lua", "Search.lua", "Categories.lua", "Junk.lua", "Repair.lua", "Bags.lua", "Layout.lua", "Stack.lua", "Keep.lua", "Swap.lua", "Window.lua", "Move.lua", "Disenchant.lua", "Guard.lua", "Prep.lua", "Slots.lua", "Bank.lua", "Viewer.lua",
+        loadFiles("DaylightUI_Bags/", { "Defaults.lua", "Saved.lua", "Items.lua", "Search.lua", "Plugins.lua", "ItemTree.lua", "Categories.lua", "Junk.lua", "QuestNeed.lua", "Repair.lua", "Bags.lua", "Layout.lua", "Stack.lua", "Keep.lua", "Swap.lua", "Window.lua", "Move.lua", "Disenchant.lua", "Guard.lua", "Prep.lua", "Slots.lua", "Bank.lua", "Viewer.lua",
                                         "Currency.lua", "MoneyRoll.lua",
                                         "OpenClose.lua", "Options.lua", "Module.lua" }, "DaylightUI_Bags", BG)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_Bags")
@@ -3518,15 +5120,27 @@ function stub.Load(opts)
     end
     if opts.tooltip then
         local TT = {}
-        loadFiles("DaylightUI_Tooltip/", { "Defaults.lua", "Tooltip.lua", "Options.lua", "Module.lua" }, "DaylightUI_Tooltip", TT)
+        loadFiles("DaylightUI_Tooltip/", { "Defaults.lua", "Tooltip.lua", "Rich/Read.lua", "Rich/Panel.lua", "Rich/Layout.lua", "Rich/Players.lua", "Rich/Items.lua", "Rich/Spells.lua", "Rich/World.lua", "Rich/Foreign.lua", "Rich/Pill.lua", "Rich/Rich.lua", "Rich/Sample.lua", "Ghost.lua", "Options.lua", "Rich/Design.lua", "Module.lua" }, "DaylightUI_Tooltip", TT)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_Tooltip")
         stub.tooltip = TT
     end
+    if opts.procs then
+        local PR = {}
+        loadFiles("DaylightUI_Procs/", stub.PROCS_FILES, "DaylightUI_Procs", PR)
+        stub.FireEvent("ADDON_LOADED", "DaylightUI_Procs")
+        stub.procs = PR
+    end
     if opts.qol then
         local Q = {}
-        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "Fishing.lua", "CursorRing.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
+        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "LastLight.lua", "Fishing.lua", "CursorRing.lua", "Battleground.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_QoL")
         stub.qol = Q
+    end
+    if opts.auctionhouse then
+        local AH = {}
+        loadFiles("DaylightUI_AuctionHouse/", { "Base.lua", "Items.lua", "Market.lua", "Ruleset.lua", "Store.lua", "Vendor.lua", "Rows.lua", "AH.lua", "Bags.lua", "Replicate.lua", "Search.lua", "Browse.lua", "Buy.lua", "Post.lua", "Scan.lua", "Tooltip.lua", "Options.lua", "ScanBand.lua", "BuyPage.lua", "SellPage.lua", "AuctionsPage.lua", "Window.lua", "Bridge.lua", "Module.lua" }, "DaylightUI_AuctionHouse", AH)
+        stub.FireEvent("ADDON_LOADED", "DaylightUI_AuctionHouse")
+        stub.auctionhouse = AH
     end
     if opts.chat then
         local CH = {}
@@ -3536,7 +5150,7 @@ function stub.Load(opts)
     end
     if opts.infopanel then
         local IP = {}
-        loadFiles("DaylightUI_InfoPanel/", { "Defaults.lua", "Panel.lua", "XPBar.lua", "XPGain.lua", "Rows.lua", "MeterHeader.lua", "Meter.lua", "ThreatView.lua", "ThreatMeter.lua", "DeathLog.lua", "Breakdown.lua", "BreakdownWindow.lua", "Summary.lua", "MeterWindows.lua", "MeterFrame.lua", "Report.lua", "Minimap.lua", "Drawer.lua", "DataTexts.lua", "DataBar.lua", "Broker.lua", "Tracker.lua",
+        loadFiles("DaylightUI_InfoPanel/", { "Defaults.lua", "Panel.lua", "XPBar.lua", "XPGain.lua", "XPSource.lua", "XPOrbs.lua", "Rows.lua", "MeterHeader.lua", "Meter.lua", "ThreatView.lua", "ThreatMeter.lua", "DeathLog.lua", "Breakdown.lua", "BreakdownWindow.lua", "Summary.lua", "MeterWindows.lua", "MeterFrame.lua", "Report.lua", "Minimap.lua", "MapTrack.lua", "Drawer.lua", "DataTexts.lua", "DataBar.lua", "Broker.lua", "Tracker.lua",
                                              "MeterOptions.lua", "Options.lua", "Module.lua" }, "DaylightUI_InfoPanel", IP)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_InfoPanel")
         stub.infopanel = IP
@@ -3555,6 +5169,281 @@ function stub.Load(opts)
         if DUI.Fade and not opts.intro then DUI.Fade.SkipIntro() end
     end
     return DUI, UF
+end
+
+-- ---------------------------------------------------------------------
+-- The shaman's totem sets as the game keeps them (WoW: Forever's classic totem
+-- bar): three sets of four totem slots in a block of action slots of their own,
+-- C_ActionBar.GetMultiCastBarIndex()'s page (SecureTemplates.lua CalculateAction:
+-- ID + (page - 1) * 12, the game's buttons' ID being (set - 1) * 4 + totem slot,
+-- MultiCastActionBarFrame.lua). GetMultiCastTotemSpells(slot) lists the totems
+-- known for an element, and SetMultiCastSpell(action, spell) puts one in a slot
+-- (spell 0 empties it). The game's secure action "multispell" calls it with the
+-- button's action and spell, which says it's protected: an addon's own call is
+-- refused here, a secure click or the game's code may make it.
+-- stub.MultiCast{ barIndex = 12, spells = { [slot] = { ids } } } installs it;
+-- stub.multiCast.set[action] = spell records each change.
+-- ---------------------------------------------------------------------
+stub.ACTIONBARS_FILES_TOTEM_SETS = "TotemSets.lua"
+do
+    local list = stub.ACTIONBARS_FILES
+    local have = false
+    for _, f in ipairs(list) do if f == stub.ACTIONBARS_FILES_TOTEM_SETS then have = true end end
+    if not have then
+        for i, f in ipairs(list) do
+            if f == "Bars.lua" then table.insert(list, i, stub.ACTIONBARS_FILES_TOTEM_SETS); break end
+        end
+    end
+end
+stub.MULTI_CAST_SUMMON = { 66842, 66843, 66844 }   -- Call of the Elements, Ancestors, Spirits
+stub.MULTI_CAST_RECALL = { 36936 }                 -- Totemic Recall
+function stub.MultiCast(opts)
+    opts = opts or {}
+    local mc = { set = {}, barIndex = opts.barIndex, spells = opts.spells }
+    if mc.barIndex == nil then mc.barIndex = 12 end
+    -- Earth, fire, water, air by slot (FIRE_TOTEM_SLOT = 1, EARTH 2, WATER 3, AIR 4).
+    mc.spells = mc.spells or { [1] = { 3599, 8190 }, [2] = { 8071, 2484 }, [3] = { 5394, 5675 }, [4] = { 8512, 10595 } }
+    stub.multiCast = mc
+    local keep = {}
+    local function put(t, k, v)
+        keep[#keep + 1] = { t, k, rawget(t, k) }
+        t[k] = v
+    end
+    put(_G, "FIRE_TOTEM_SLOT", 1); put(_G, "EARTH_TOTEM_SLOT", 2); put(_G, "WATER_TOTEM_SLOT", 3); put(_G, "AIR_TOTEM_SLOT", 4)
+    put(_G, "SHAMAN_TOTEM_PRIORITIES", { 2, 1, 3, 4 })
+    put(_G, "NUM_MULTI_CAST_PAGES", 3); put(_G, "NUM_MULTI_CAST_BUTTONS_PER_PAGE", 4)
+    put(_G, "TOTEM_MULTI_CAST_SUMMON_SPELLS", stub.MULTI_CAST_SUMMON)
+    put(_G, "TOTEM_MULTI_CAST_RECALL_SPELLS", stub.MULTI_CAST_RECALL)
+    put(_G, "MULTI_CAST_TOOLTIP_NO_TOTEM", "No totem")
+    _G.C_ActionBar = _G.C_ActionBar or {}
+    put(C_ActionBar, "GetMultiCastBarIndex", function() return mc.barIndex end)
+    put(_G, "GetMultiCastTotemSpells", function(slot)
+        local t = mc.spells[slot]
+        if t then return unpack(t) end
+    end)
+    put(_G, "SetMultiCastSpell", function(action, spell)
+        if (stub.inSecure or 0) == 0 and (stub.inGame or 0) == 0 then
+            error("ADDON_ACTION_BLOCKED: SetMultiCastSpell from addon code", 2)
+        end
+        mc.set[action] = spell
+        if type(stub.slots) == "table" then
+            stub.slots[action] = spell ~= 0 and { texture = "tex" .. spell, spellID = spell } or nil
+        end
+        stub.FireEvent("ACTIONBAR_SLOT_CHANGED", action)
+        stub.FireEvent("UPDATE_MULTI_CAST_ACTIONBAR")
+    end)
+    _G.Enum = _G.Enum or {}
+    put(Enum, "SpellBookSpellBank", Enum.SpellBookSpellBank or { Player = 0, Pet = 1 })
+    _G.C_SpellBook = _G.C_SpellBook or {}
+    put(C_SpellBook, "IsSpellInSpellBook", function(id) return stub.knownSpells[id] == true end)
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function()
+        for i = #keep, 1, -1 do keep[i][1][keep[i][2]] = keep[i][3] end
+        stub.multiCast = nil
+    end
+end
+-- SECURE_ACTIONS.multispell, and the secure "useparent-" lookup it reads the
+-- action through (SecureButton_GetModifiedAttribute): an attribute the button
+-- lacks is read from its parent when "useparent-<name>" is set on it. Runs
+-- before the rest of the click, as the client's handler does.
+do
+    local click = stub.SecureClick
+    local function lookup(b, name, suffix)
+        for _, key in ipairs({ name .. suffix, "*" .. name .. suffix, name .. "*", "*" .. name .. "*", name }) do
+            local v = b:GetAttribute(key)
+            if v ~= nil then
+                if v == "" then return nil end
+                return v
+            end
+        end
+        if b:GetAttribute("useparent-" .. name) or b:GetAttribute("useparent*") then
+            local p = b:GetParent()
+            if p then return lookup(p, name, suffix) end
+        end
+    end
+    stub.SecureClick = function(b, button, down)
+        button = button or "LeftButton"
+        local keyDown = b:GetAttribute("useOnKeyDown")
+        if keyDown == nil then keyDown = stub.keyDownCVar ~= false end
+        local acts = (down == true and keyDown) or (down ~= true and not keyDown)
+        local suffix = button == "RightButton" and "2" or "1"
+        if acts and lookup(b, "type", suffix) == "multispell" and type(_G.SetMultiCastSpell) == "function" then
+            local action, spell = lookup(b, "action", suffix), lookup(b, "spell", suffix)
+            if action and spell then
+                stub.inSecure = (stub.inSecure or 0) + 1
+                local ok, err = pcall(_G.SetMultiCastSpell, tonumber(action) or action, tonumber(spell) or spell)
+                stub.inSecure = stub.inSecure - 1
+                if not ok then error(err, 0) end
+            end
+        end
+        return click(b, button, down)
+    end
+end
+
+-- ---------------------------------------------------------------------
+-- The raid's pet tiles (DaylightUI_UnitFrames/RaidPets.lua) and the game's pet
+-- header, SecureGroupPetHeaderTemplate (SecureGroupHeaders.lua,
+-- SecureGroupPetHeader_Update and configureChildren, copied where it matters).
+-- A raid lists raidpet1..n for members whose pet exists, a party pet, then
+-- partypet1..n (the "pet" only with showPlayer), filtered by the owner's group
+-- (groupFilter, all eight when unset), in roster order unless sorted. Buttons
+-- come from configureChildren: made, set up by the header's
+-- initialConfigFunction snippet (self = the button, run in the header's
+-- environment), the header's _initialAttribute-* copied on, then placed and
+-- handed their unit. As the client does, a button made in a fight gets no
+-- setup at all (see tests/test_group.lua). It updates on GROUP_ROSTER_UPDATE,
+-- UNIT_NAME_UPDATE and UNIT_PET while shown, and on any attribute but _ignore.
+-- stub.PetHeaders() installs the template (call it in stub.Load's before);
+-- stub.secure is set so the visibility driver runs.
+-- ---------------------------------------------------------------------
+stub.MODULE_FILES_RAID_PETS = "RaidPets.lua"
+do
+    local list = stub.MODULE_FILES
+    local have = false
+    for _, f in ipairs(list) do if f == stub.MODULE_FILES_RAID_PETS then have = true end end
+    if not have then
+        for i, f in ipairs(list) do
+            if f == "Raid.lua" then table.insert(list, i + 1, stub.MODULE_FILES_RAID_PETS); break end
+        end
+    end
+end
+do
+    local REL = { TOP = { "BOTTOM", 0, -1 }, BOTTOM = { "TOP", 0, 1 }, LEFT = { "RIGHT", 1, 0 }, RIGHT = { "LEFT", -1, 0 },
+                  TOPLEFT = { "BOTTOMRIGHT", 1, -1 }, TOPRIGHT = { "BOTTOMLEFT", -1, -1 },
+                  BOTTOMLEFT = { "TOPRIGHT", 1, 1 }, BOTTOMRIGHT = { "TOPLEFT", -1, 1 } }
+    local function rel(point)
+        local a = REL[string.upper(point or "")]
+        if not a then return "CENTER", 0, 0 end
+        return a[1], a[2], a[3]
+    end
+    -- GetGroupHeaderType and GetPetUnit.
+    local function petUnits(h)
+        local kind, start, stop
+        local n = stub.groupSize or 0
+        if IsInRaid() and h:GetAttribute("showRaid") then
+            kind, start, stop = "RAID", 1, n
+        elseif IsInGroup() and h:GetAttribute("showParty") then
+            kind, start, stop = "PARTY", h:GetAttribute("showPlayer") and 0 or 1, n - 1
+        elseif h:GetAttribute("showSolo") then
+            kind, start, stop = "SOLO", 0, n - 1
+        end
+        local units = {}
+        if not kind then return units end
+        local filter = {}
+        for g in string.gmatch(h:GetAttribute("groupFilter") or "1,2,3,4,5,6,7,8", "[^,]+") do filter[g] = true end
+        for i = start, stop do
+            local owner = kind == "RAID" and ("raid" .. i) or (i > 0 and ("party" .. i) or "player")
+            local pet = kind == "RAID" and ("raidpet" .. i) or (i > 0 and ("partypet" .. i) or "pet")
+            local o = stub.units[owner]
+            local subgroup = kind == "RAID" and tostring(o and o.subgroup or 1) or "1"
+            local class = o and o.class
+            if UnitExists(pet) and (o and o.name) and (filter[subgroup] or (class and filter[class])) then
+                units[#units + 1] = h:GetAttribute("useOwnerUnit") and owner or pet
+            end
+        end
+        return units
+    end
+    -- The header's initialConfigFunction, with the few calls Daylight UI's
+    -- snippet makes: the header's attributes and frame refs, CallMethod.
+    local function runInit(h, b)
+        local code = h:GetAttribute("initialConfigFunction")
+        if type(code) ~= "string" then return end
+        local header = { GetAttribute = function(_, k) return h:GetAttribute(k) end,
+                         GetFrameRef = function() return nil end,
+                         CallMethod = function(_, m, ...) return h[m](h, ...) end }
+        local me = { GetParent = function() return header end,
+                     SetWidth = function(_, v) b:SetWidth(v) end, SetHeight = function(_, v) b:SetHeight(v) end,
+                     SetAttribute = function(_, k, v) b:SetAttribute(k, v) end,
+                     GetAttribute = function(_, k) return b:GetAttribute(k) end, GetName = function() return b:GetName() end }
+        local chunk = assert(loadstring(code, "initialConfigFunction"))
+        setfenv(chunk, { self = me })
+        chunk()
+    end
+    local function update(h)
+        local units = petUnits(h)
+        stub.inSecure = (stub.inSecure or 0) + 1
+        local ok, err = pcall(function()
+            local first = h:GetAttribute("startingIndex") or 1
+            local shown = #units - (first - 1)
+            local perColumn, columns = h:GetAttribute("unitsPerColumn"), 1
+            if perColumn and shown > perColumn then
+                columns = math.min(math.ceil(shown / perColumn), h:GetAttribute("maxColumns") or 1)
+            else
+                perColumn = shown
+            end
+            local finish = math.min((first - 1) + perColumn * columns, #units)
+            shown = finish - (first - 1)
+            for i = 1, math.max(1, shown) do
+                if not h:GetAttribute("child" .. i) then
+                    local b = CreateFrame("Button", h:GetName() .. "UnitButton" .. i, h, h:GetAttribute("template"))
+                    h[i] = b
+                    if not InCombatLockdown() then   -- the client's bug: no setup in a fight
+                        runInit(h, b)
+                        local names = h:GetAttribute("_initialAttributeNames")
+                        if type(names) == "string" then
+                            for n in names:gmatch("[^,]+") do b:SetAttribute(n, h:GetAttribute("_initialAttribute-" .. n)) end
+                        end
+                    end
+                    local ignore = h:GetAttribute("_ignore")
+                    h:SetAttribute("_ignore", true)
+                    h:SetAttribute("child" .. i, b)
+                    h:SetAttribute("_ignore", ignore)
+                end
+            end
+            local point = h:GetAttribute("point") or "TOP"
+            local relPoint, xm, ym = rel(point)
+            local xOff, yOff = h:GetAttribute("xOffset") or 0, h:GetAttribute("yOffset") or 0
+            local colPoint, colRel, cxm, cym
+            if columns > 1 then
+                colPoint = h:GetAttribute("columnAnchorPoint")
+                colRel, cxm, cym = rel(colPoint)
+            end
+            local spacing = h:GetAttribute("columnSpacing") or 0
+            local num, inColumn, prev = 0, 0, h
+            for i = first, finish do
+                num, inColumn = num + 1, inColumn + 1
+                if inColumn > perColumn then inColumn = 1 end
+                local b = h:GetAttribute("child" .. num)
+                if num == 1 then
+                    b:SetPoint(point, prev, point, 0, 0)
+                    if colPoint then b:SetPoint(colPoint, prev, colPoint, 0, 0) end
+                elseif inColumn == 1 then
+                    b:SetPoint(colPoint, h:GetAttribute("child" .. (num - perColumn)), colRel, cxm * spacing, cym * spacing)
+                else
+                    b:SetPoint(point, prev, relPoint, math.abs(xm) * xOff, math.abs(ym) * yOff)
+                end
+                b:SetAttribute("unit", units[i])
+                b:Show()
+                prev = b
+            end
+            while true do
+                num = num + 1
+                local b = h:GetAttribute("child" .. num)
+                if not b then break end
+                b:Hide()
+                b:ClearAllPoints()
+                b:SetAttribute("unit", nil)
+            end
+        end)
+        stub.inSecure = stub.inSecure - 1
+        if not ok then error(err, 0) end
+    end
+    stub.PetHeaderUpdate = update
+    function stub.PetHeaders()
+        stub.secure = true
+        stub.TEMPLATES.SecureGroupPetHeaderTemplate = function(h)
+            h:Hide()
+            h:SetScript("OnShow", update)
+            h:SetScript("OnAttributeChanged", function(self, name)
+                if name == "_ignore" or self:GetAttribute("_ignore") then return end
+                if self:IsVisible() then update(self) end
+            end)
+            h:SetScript("OnEvent", function(self) if self:IsVisible() then update(self) end end)
+            h:RegisterEvent("GROUP_ROSTER_UPDATE")
+            h:RegisterEvent("UNIT_NAME_UPDATE")
+            h:RegisterEvent("UNIT_PET")
+        end
+    end
 end
 
 stub.Reset()

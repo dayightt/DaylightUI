@@ -144,8 +144,9 @@ function Map.SetIconScale(scale)
 end
 
 -- Round by choice, or because it turns: a turning square showed empty corners.
-function Map.Round()
-    local cfg = Map.cfg
+-- cfg: the map's settings, when asked before the map has been laid out.
+function Map.Round(cfg)
+    cfg = cfg or Map.cfg
     return Map.Turning() or (type(cfg) == "table" and cfg.shape == "round")
 end
 
@@ -191,8 +192,10 @@ function Map.PaintRing(round, turning)
     if not (round or Map.ring) then return end
     local f = Map.Ring()
     f:SetFrameLevel(Minimap:GetFrameLevel() + 2)
-    f.tex:SetVertexColor(Style.BAND_LIT[1], Style.BAND_LIT[2], Style.BAND_LIT[3], 1)
-    Style.InkText(f.north, "pop")
+    if not ns.Panel.ApiOwned("ring") then
+        DUI.Palette.Paint(f.tex, "SetVertexColor", Style.BAND_LIT, 1)
+        Style.InkText(f.north, "pop")
+    end
     if round and turning then
         f.facing = false
         f:SetScript("OnUpdate", Map.FollowNorth)
@@ -231,13 +234,16 @@ local function clockOnEnter(self)
     Tips.Title(L["Time"])
     Tips.Line(L["Local"], formatClock(lh, lm, cfg.twentyFour, ls))
     Tips.Line(L["Server"], formatClock(sh, sm, cfg.twentyFour, ls))
+    ns.DataTexts.ClockHint()
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
+    -- The game's own clock button takes the click out of a fight, laid over this.
+    DUI.SafeCall(ns.DataTexts.WindowOver, self)
 end
 
 local function ensureClock(mm)
     if Map.clock then return Map.clock end
-    local f = CreateFrame("Frame", nil, mm)
+    local f = CreateFrame("Button", nil, mm)
     f:SetFrameLevel(mm:GetFrameLevel() + Map.TEXT_LIFT)   -- over the ring and the map's dots
     f:SetSize(70, 12)
     f:EnableMouse(true)
@@ -246,8 +252,13 @@ local function ensureClock(mm)
     -- Left and right only: the text keeps its own height, so a big or tall
     -- font isn't cropped by its frame (tall letters got their tops cut off).
     f.text:SetPoint("LEFT", f, "LEFT"); f.text:SetPoint("RIGHT", f, "RIGHT")
+    -- A click opens the game's alarm and stopwatch window, as its own clock does.
+    f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    f.key = "time"   -- the data texts' secure button opens what the Time text opens
     f:SetScript("OnEnter", clockOnEnter)
     f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f:SetScript("OnClick", function() ns.DataTexts.ClockClick() end)
+    f.enter, f.leave = clockOnEnter, f:GetScript("OnLeave")
     Map.clock = f
     return f
 end
@@ -362,16 +373,40 @@ end
 
 Map.COORDS_EVERY = 0.2   -- seconds between redraws
 
-function Map.ReadCoords()
-    if type(C_Map) ~= "table" or type(C_Map.GetBestMapForUnit) ~= "function"
-        or type(C_Map.GetPlayerMapPosition) ~= "function" then return end
-    local mapID = C_Map.GetBestMapForUnit("player")
-    if type(mapID) ~= "number" then return end
+local function readMapSpot(mapID)
     local pos = C_Map.GetPlayerMapPosition(mapID, "player")
     if type(pos) ~= "table" or type(pos.GetXY) ~= "function" then return end
     local x, y = pos:GetXY()
     if type(x) ~= "number" or type(y) ~= "number" then return end
     return x * 100, y * 100
+end
+
+-- The game's map position is a new table on every read (5 a second here), so
+-- it's read again only when the plain world position (UnitPosition, no table) or
+-- the map changed. Once a second it's read anyway: if the map spot moved while
+-- the world position didn't, the world position can't be trusted on this client
+-- and every call reads the map from then on.
+Map.SPOT_CHECK = 1
+local spot = { trust = true, check = 0 }
+local function plainNumber(v) return type(v) == "number" and not isSecret(v) end
+
+function Map.ReadCoords()
+    if type(C_Map) ~= "table" or type(C_Map.GetBestMapForUnit) ~= "function"
+        or type(C_Map.GetPlayerMapPosition) ~= "function" then return end
+    local mapID = C_Map.GetBestMapForUnit("player")
+    if not plainNumber(mapID) then return end
+    local wx, wy
+    if spot.trust and type(UnitPosition) == "function" then
+        local ok, a, b = pcall(UnitPosition, "player")
+        if ok and plainNumber(a) and plainNumber(b) then wx, wy = a, b end
+    end
+    local now = GetTime()
+    local still = wx ~= nil and spot.map == mapID and spot.wx == wx and spot.wy == wy
+    if still and now < spot.check then return spot.x, spot.y end
+    local x, y = readMapSpot(mapID)
+    if still and (x ~= spot.x or y ~= spot.y) then spot.trust = false end
+    spot.map, spot.wx, spot.wy, spot.x, spot.y, spot.check = mapID, wx, wy, x, y, now + Map.SPOT_CHECK
+    return x, y
 end
 
 local function ensureCoords(mm)
@@ -427,7 +462,7 @@ end
 
 Map.LOCATION_INSET = 28      -- room left at each side for the corner buttons
 -- The zone name wears its PvP color (the game's kinds, softened like Daylight UI's
--- tooltips'); no kind = a plain value.
+-- tooltips'); no kind = amber, like the game's gold.
 local INK = Style.INK
 Map.ZONE_COLORS = {
     sanctuary = { 0.55, 0.80, 0.92 },
@@ -435,13 +470,16 @@ Map.ZONE_COLORS = {
     contested = INK.WARN,
     hostile = INK.BAD, arena = INK.BAD, combat = INK.BAD,
 }
+DUI.Palette.Roles("info.zone", Map.ZONE_COLORS)   -- a theme can replace them (Palette.lua)
 function Map.ZoneColor()
     local get = C_PvP and C_PvP.GetZonePVPInfo
     local kind = type(get) == "function" and get()
     if type(kind) == "string" and not isSecret(kind) and Map.ZONE_COLORS[kind] then
         return Map.ZONE_COLORS[kind]
     end
-    return INK.VALUE
+    -- A zone with no PvP kind (most open land on a normal realm) gets the game's
+    -- own gold there, which reads as the contested amber, never plain white.
+    return INK.WARN
 end
 -- A text's saved color (map.<text>.color), its default white when unset.
 function Map.TextColor(cfg)
@@ -449,7 +487,7 @@ function Map.TextColor(cfg)
     if type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" and type(c[3]) == "number" then
         return c
     end
-    return INK.VALUE
+    return INK.WARN
 end
 -- The zone name's color: its PvP color, or the player's own pick.
 function Map.LocationColor()
@@ -501,7 +539,7 @@ function Map.UpdateLocation()
                 from[3] + (c[3] - from[3]) * k)
         end)
     else
-        f.text:SetTextColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(f.text, "SetTextColor", c, 1)
     end
 end
 
@@ -525,8 +563,10 @@ end
 function Map.PaintTexts()
     local cfg = Map.cfg or {}
     for key, f in pairs({ clock = Map.clock, fps = Map.fps, coords = Map.coords }) do
-        local c = Map.TextColor(cfg[key])
-        f.text:SetTextColor(c[1], c[2], c[3])
+        if not ns.Panel.ApiOwned(key) then
+            local c = Map.TextColor(cfg[key])
+            DUI.Palette.Paint(f.text, "SetTextColor", c, 1)
+        end
     end
 end
 function Map.PlaceBottom(mm)
@@ -598,7 +638,49 @@ function Map.PlaceDurability()
         end
         Map.PlaceAt(spot, "TOPRIGHT", panel, "BOTTOMLEFT", -Map.DURABILITY_GAP, -ns.Panel.GAP)
         Map.PlaceAt(f, "TOPRIGHT", spot, "TOPRIGHT")
+        -- The capture bars stand aside for it.
+        if DUI.GameMovers then DUI.GameMovers.PlaceSoon() end
     end)
+end
+
+-- The game hangs its capture bars (a battleground's flags, world PvP towers)
+-- under its own minimap's spot, which the panel covers. Until the player moves
+-- them (their "Capture Bars" handle), they stand just left of the panel's
+-- bottom-left corner, left of the armor figure while that shows there too.
+Map.CAPTURE = "UIWidgetBelowMinimapContainerFrame"
+
+function Map.CaptureHome()
+    local panel = ns.Panel.panel
+    local f = _G[Map.CAPTURE]
+    if type(panel) ~= "table" or not panel:IsShown() or type(f) ~= "table" then return nil end
+    local spot = Map.captureSpot
+    if not spot then
+        spot = CreateFrame("Frame", nil, UIParent)
+        spot:SetSize(1, 1)
+        Map.captureSpot = spot
+    end
+    Map.PlaceAt(spot, "TOPRIGHT", panel, "BOTTOMLEFT", -Map.DURABILITY_GAP, -ns.Panel.GAP)
+    local x = 0
+    local df = _G.DurabilityFrame
+    if type(df) == "table" and df:IsShown() and not Map.DurabilityMoved(df) then
+        local w = df:GetWidth() * df:GetEffectiveScale() / f:GetEffectiveScale()
+        x = -(w + Map.DURABILITY_GAP)
+    end
+    return { "TOPRIGHT", spot, "TOPRIGHT", x, 0 }
+end
+
+function Map.PlaceCapture()
+    local GM = DUI.GameMovers
+    if not (GM and GM.SetHome) then return end
+    if not Map.captureHomed then
+        Map.captureHomed = true
+        GM.SetHome(Map.CAPTURE, Map.CaptureHome)
+        -- Hidden, the armor figure no longer needs the room.
+        local df = _G.DurabilityFrame
+        if type(df) == "table" and df.HookScript then df:HookScript("OnHide", GM.PlaceSoon) end
+        return
+    end
+    GM.PlaceSoon()
 end
 
 function Map.Build(parent)
@@ -618,6 +700,7 @@ Map.INVITE_ART = { "GameTimeCalendarInvitesTexture", "GameTimeCalendarInvitesGlo
                    "GameTimeCalendarEventAlarmTexture" }
 
 local dressed = {}           -- the game's button -> its look
+function Map.Dressed() return dressed end
 
 -- Game textures erased for good: the game sets their art and alpha again
 -- on every hover and press, a see-through mask stays on whatever it does.
@@ -659,13 +742,17 @@ function Map.PaintButton(d)
     local lit = alert or d.btn:IsMouseOver() == true or menuOpen(d.btn)
     if d.lit == lit and d.alert == alert then return end
     d.lit, d.alert = lit, alert
+    if ns.Panel.ApiOwned("buttons") then
+        ns.Panel.ApiPainted({ button = d.kind, lit = lit, alert = alert })
+        return
+    end
     if d.kind == "calendar" then
         Style.InkText(d.glyph, lit and "pop" or "LABEL")
     elseif lit then
         d.glyph:SetVertexColor(Style.Accent())
     else
         local c = ns.Panel.ARROW_COLOR
-        d.glyph:SetVertexColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(d.glyph, "SetVertexColor", c, 1)
     end
     if d.shell then
         if alert then Style.LightShell(d.shell) else Style.SetShellColors(d.shell, nil) end
@@ -766,18 +853,28 @@ function Map.WatchButtons()
     if not (area and Map.cfg and Map.cfg.buttons) then return end
     local over = area:IsMouseOver() == true
     for btn, d in pairs(dressed) do
-        local want = (over or btn:IsMouseOver() == true or menuOpen(btn)
-            or (d.kind == "calendar" and invitePending())) and 1 or 0
-        if d.goal ~= want then
-            d.goal = want
-            if want == 1 and d.kind == "calendar" then setDay(d) end
-            DUI.Motion.Tween("infopanel:mapButton:" .. d.kind, d.alpha, want, DUI.Motion.FAST, function(v)
-                d.alpha = v
-                d.frame:SetAlpha(v)
-            end)
+        local invite = d.kind == "calendar" and invitePending()
+        -- At rest (the mouse away from the map, the button gone, unlit, no invite):
+        -- nothing more to ask. The buttons sit on the map, so over one is over the map.
+        if over or invite or d.goal ~= 0 or d.lit then
+            Map.WatchButton(btn, d, over, invite)
         end
-        Map.PaintButton(d)
     end
+end
+
+-- One dressed button: shown while the mouse is on the map or it, its menu is open
+-- or (the calendar) an invite waits.
+function Map.WatchButton(btn, d, over, invite)
+    local want = (over or btn:IsMouseOver() == true or menuOpen(btn) or invite) and 1 or 0
+    if d.goal ~= want then
+        d.goal = want
+        if want == 1 and d.kind == "calendar" then setDay(d) end
+        DUI.Motion.Tween("infopanel:mapButton:" .. d.kind, d.alpha, want, DUI.Motion.FAST, function(v)
+            d.alpha = v
+            d.frame:SetAlpha(v)
+        end)
+    end
+    Map.PaintButton(d)
 end
 
 -- Never nudge the zoom to force the map to redraw: players saw it zoom in and
@@ -810,7 +907,12 @@ function Map.Fit()
         DUI.AfterCombat(Map.Fit, "infopanel:mapFit")
         return
     end
+    -- Turning makes the map round, so a panel without a box around a round
+    -- map lays itself out again (which applies the map too).
+    local mod = ns.module
+    if mod and ns.Panel.Bare(mod.db) ~= ns.Panel.bare then return ns.Refresh(mod) end
     Map.Apply(cfg)
+    ns.Panel.ApiPainted()
 end
 
 DUI.RegisterEvent("CVAR_UPDATE", function(_, name)
@@ -846,15 +948,29 @@ local function mapShows()
     return type(a) == "number" and a > 0.999
 end
 
-local asks = 0
-local function redrawOnceShown(mine)
+-- One look is queued at a time, with fixed functions (it runs 10 times a second
+-- until the map shows): a newer ask takes over the queued look, and once the map
+-- is redrawn a look still queued does nothing.
+local asks, waiting, queued = 0, nil, false
+local redrawOnceShown
+local function redrawAgain() DUI.SafeCall(Map.Redraw) end
+local function lookAgain()
+    queued = false
+    if waiting == asks then redrawOnceShown(waiting) end
+end
+function redrawOnceShown(mine)
     if mine ~= asks or not (Map.cfg and Map.cfg.enabled) then return end
     if not mapShows() then
-        C_Timer.After(Map.REDRAW_LOOK, function() redrawOnceShown(mine) end)
+        waiting = mine
+        if not queued then
+            queued = true
+            C_Timer.After(Map.REDRAW_LOOK, lookAgain)
+        end
         return
     end
+    waiting = nil
     DUI.SafeCall(Map.Redraw)
-    C_Timer.After(Map.REDRAW_AGAIN, function() DUI.SafeCall(Map.Redraw) end)
+    C_Timer.After(Map.REDRAW_AGAIN, redrawAgain)
 end
 
 local function redrawSoon()
@@ -864,6 +980,24 @@ local function redrawSoon()
 end
 
 DUI.RegisterEvent("LOADING_SCREEN_DISABLED", redrawSoon)
+
+-- The quest areas the client draws on the map (their fill and glowing edge)
+-- ignore its alpha, as the arrow does, but stay inside its mask. So while the
+-- map is fully out of sight it wears a see-through mask, and its own shape
+-- comes back with it.
+Map.areasAway = false
+Map.AREAS_FROM = 0.5   -- the map's alpha below which its quest areas go (Map.Follow)
+function Map.PutMask(mm)
+    if type(mm) ~= "table" or type(mm.SetMaskTexture) ~= "function" then return end
+    local mask = Map.areasAway and Map.ERASE or (Map.Round() and Map.ROUND_MASK or Map.MASK)
+    if Map.maskSet == mask then return end
+    if InCombatLockdown() and mm.IsProtected and mm:IsProtected() then
+        DUI.AfterCombat(function() Map.PutMask(Minimap) end, "infopanel:mapMask")
+        return
+    end
+    mm:SetMaskTexture(mask)
+    Map.maskSet = mask
+end
 
 -- The game stops updating the minimap's picture while it's even slightly
 -- see-through: walk indoors meanwhile and it stays empty, at full alpha
@@ -901,6 +1035,11 @@ function Map.Follow()
     if type(was) ~= "number" or math.abs(was - want) > 0.0001 then mm:SetAlpha(want) end
     -- Its arrow and dots ignore its alpha: fully out of sight, they go too.
     DUI.Fade.MapDots(want > 0)
+    -- So do the quest areas, which stay inside its mask. They can't fade with it,
+    -- and at full strength over a map mostly faded they look like they float, so
+    -- they go once it's below half.
+    Map.areasAway = want < Map.AREAS_FROM
+    Map.PutMask(mm)
     if want < 1 then
         Map.dim = true
     elseif Map.dim then
@@ -909,6 +1048,10 @@ function Map.Follow()
     end
 end
 DUI.Fade.mapFollow = function() DUI.SafeCall(Map.Follow) end
+-- The map's alpha comes from the whole screen's too, and the screen can be
+-- dimmed by something that never touches the panel. Without this, the map
+-- stayed invisible after the screen came back, until the next reload.
+DUI.On("UIAlpha", DUI.Fade.mapFollow)
 
 -- In dungeons the game uses Blizzard_HybridMinimap, which draws map art on its
 -- own BACKGROUND-strata frame under the map. That ended up under the panel's
@@ -984,11 +1127,7 @@ function Map.Apply(cfg)
         Map.ParentTo(f, area)
         Map.PlaceAt(f, "TOPLEFT", area, "TOPLEFT")
         Map.SizeTo(f, size, size)
-        local mask = Map.Round() and Map.ROUND_MASK or Map.MASK
-        if f.SetMaskTexture and Map.maskSet ~= mask then
-            f:SetMaskTexture(mask)
-            Map.maskSet = mask
-        end
+        Map.PutMask(f)
     end)
     -- The map's layer first: the ring (+2) and texts (+TEXT_LIFT) go over it.
     Map.LevelTo(mm, area:GetFrameLevel() + 1)
@@ -1004,7 +1143,7 @@ function Map.Apply(cfg)
         for _, kind in ipairs(Map.BLOB_RINGS) do
             for _, part in ipairs({ "RingScalar", "RingAlpha" }) do
                 local set = mm["Set" .. kind .. part]
-                if type(set) == "function" then pcall(set, mm, 0) end
+                if type(set) == "function" then DUI.SafeCall(set, mm, 0) end
             end
         end
     end
@@ -1082,6 +1221,7 @@ function Map.Apply(cfg)
     for _, name in ipairs(Map.DECOR) do ns.Panel.Park(_G[name]) end
     Map.QuietCluster(cluster)
     Map.PlaceDurability()
+    Map.PlaceCapture()
 
     -- The clock and framerate, bottom middle of the map.
     local clock = ensureClock(mm)

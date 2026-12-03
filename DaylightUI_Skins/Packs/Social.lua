@@ -34,7 +34,7 @@ local function calmEntry(card)
     if Kit.Kind(icon) == "Texture" and icon.GetAtlas and ADD_ICON[icon:GetAtlas()] then
         if icon.SetDesaturated then icon:SetDesaturated(true) end
         local c = DUI.Style.INK.TEXT
-        icon:SetVertexColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(icon, "SetVertexColor", c, 1)
     end
     if Kit.Kind(card.Name) == "FontString" then
         Kit.Font(card.Name, DUI.Style.SIZE.body)
@@ -131,7 +131,7 @@ local function rimClubIcon(overlay, portrait)
     rim:SetPoint("TOPLEFT", portrait, "TOPLEFT", -3, 3)
     rim:SetPoint("BOTTOMRIGHT", portrait, "BOTTOMRIGHT", 3, -3)
     local band = DUI.Style.BAND
-    rim:SetVertexColor(band[1], band[2], band[3], 1)
+    DUI.Palette.Paint(rim, "SetVertexColor", band, 1)
 end
 
 -- The flare the other windows play around their portrait as they open (spells,
@@ -278,7 +278,7 @@ local function paintChevron(btn, c)
     if type(c) ~= "table" or not c.SetVertexColor then return end
     local on = type(btn.IsEnabled) ~= "function" or btn:IsEnabled()
     local ink = on and DUI.Style.INK.LABEL or DUI.Style.INK.OFF
-    c:SetVertexColor(ink[1], ink[2], ink[3], on and 1 or 0.45)
+    DUI.Palette.Paint(c, "SetVertexColor", ink, on and 1 or 0.45)
 end
 
 local function watchChevron(btn, c)
@@ -478,12 +478,18 @@ local function onFrame(frame, names, fn)
     end
     for _, name in ipairs(names) do
         local event = frame.Event[name]
-        if event then pcall(frame.RegisterCallback, frame, event, soon, frameOwner) end
+        if event then DUI.SafeCall(frame.RegisterCallback, frame, event, soon, frameOwner) end
     end
 end
 
-Engine.Window({ key = "communities", pack = "social", addon = "Blizzard_Communities", frame = "CommunitiesFrame", watch = true,
-    auto = { lines = true, skip = { ".MaximizeMinimizeFrame" } },
+-- Replaced by Daylight UI's guild window while that one covers it.
+local function guildCovered()
+    local G = DaylightUI.Guild and DaylightUI.Guild.Window
+    return type(G) == "table" and type(G.Covers) == "function" and G.Covers() == true
+end
+
+Engine.Window({ key = "communities", pack = "social", addon = "Blizzard_Communities", frame = "CommunitiesFrame", watch = true, skip = guildCovered,
+    auto = { lines = true, skip = { ".MaximizeMinimizeFrame", ".GuildMemberDetailFrame" } },
     after = function(Kit, f)
         -- These tabs sit against the window's right edge, so each wears the
         -- whole tab look joined to the window. An outline around the icon alone
@@ -571,12 +577,26 @@ Engine.Window({ key = "communities", pack = "social", addon = "Blizzard_Communit
             end
         end
         -- The member card beside the roster: a panel, with the notes as insets.
+        -- Dressed quietly, and left out of the automatic walk. A click on a
+        -- member fills the card in one go: the game resizes it, shows the rank
+        -- menu, enables Remove, then compares the member's details, which can
+        -- be secret and only the game's own untainted code may compare. Any
+        -- Daylight UI script on the card's pieces ran inside that and tainted
+        -- it, and the card never opened (no promote, demote or remove).
         local card = f.GuildMemberDetailFrame
         if type(card) == "table" then
-            Kit.Panel(card)
+            Kit.Strip(card)
+            Kit.Shell(card, "window", { quiet = true })
             Kit.Hide(card.Border)
             Kit.Inset(card.NoteBackground)
             Kit.Inset(card.OfficerNoteBackground)
+            Kit.Close(card.CloseButton)
+            Kit.Button(card.RemoveButton, card)
+            Kit.Button(card.GroupInviteButton, card)
+            Kit.Dropdown(card.RankDropdown)
+            Kit.InkGameText(card)
+            Kit.InkGameText(card.NoteBackground)
+            Kit.InkGameText(card.OfficerNoteBackground)
         end
     end })
 
@@ -639,7 +659,7 @@ local function acceptLook(Kit, h)
     Kit.Paint(Kit.Shell(look, "row", { noBackground = true }), good)
     local wash = look:CreateTexture(nil, "BACKGROUND")
     wash:SetAllPoints(look)
-    wash:SetColorTexture(good[1], good[2], good[3], Trade.ACCEPT_WASH)
+    DUI.Palette.Paint(wash, "SetColorTexture", good, Trade.ACCEPT_WASH)
     accepted[h] = look
     h:HookScript("OnShow", function()
         look:SetAlpha(0)
@@ -652,6 +672,15 @@ Engine.Window({ key = "trade", pack = "social", frame = "TradeFrame",
         local Style = DUI.Style
         tradeItems(Kit, "TradePlayerItem")
         tradeItems(Kit, "TradeRecipientItem")
+        -- Each side's item, enchant and money boxes are inset frames with the
+        -- game's marble art. They're named but not keyed, so the window walk
+        -- doesn't know them as insets: dressed here like every other inset.
+        for _, side in ipairs({ "Player", "Recipient" }) do
+            Kit.Inset(_G["Trade" .. side .. "ItemsInset"])
+            Kit.Inset(_G["Trade" .. side .. "EnchantInset"])
+        end
+        Kit.Inset(_G.TradePlayerInputMoneyInset)
+        Kit.Inset(_G.TradeRecipientMoneyInset)
         Kit.Strip(_G.TradeRecipientMoneyFrame)
         -- Their money sits on a gold-edged box: a text box's look instead.
         local theirBox = _G.TradeRecipientMoneyBg

@@ -70,6 +70,12 @@ local ALL = { meter = true, threat = true, summary = true }
 -- so only a window of the player's own grays its rows while switched off.
 local function off(get) return MO.picked ~= "main" and get("win.enabled") ~= true end
 
+-- The bars' two end menus (Options.EndRows), on meter and threat windows: the
+-- right end is angled by angled, the left by angledLeft.
+local endRows = DUI.Options.EndRows({ name = "Bar",
+    left = { on = "win.angledLeft", flip = "win.flipLeft" }, right = { on = "win.angled", flip = "win.flipRight" } })
+for _, row in ipairs(endRows) do row.kinds = BARS end
+
 -- The mode names, from the meter's own list.
 local function modeChoices()
     local names, order = {}, {}
@@ -324,9 +330,10 @@ local KEEP_ORDER = { "nothing", "ask", "reset" }
 
 local function barColorChoices()
     if kind() == "threat" then
-        return { class = "Class color", threat = "By threat", custom = "One color" }, { "class", "threat", "custom" }
+        return { class = "Class color", threat = "By threat", custom = "One color", customGradient = "Custom gradient" },
+            { "class", "threat", "custom", "customGradient" }
     end
-    return { class = "Class color", custom = "One color" }, { "class", "custom" }
+    return { class = "Class color", custom = "One color", customGradient = "Custom gradient" }, { "class", "custom", "customGradient" }
 end
 local function headerChoices()
     if kind() == "threat" then return { always = "Always", off = "Off" }, { "always", "off" } end
@@ -356,6 +363,9 @@ function MO.Page()
               desc = "The window hides out of combat. With more than one of these on, it shows only when all of them hold." }),
         win({ type = "toggle", key = "win.inInstance", label = "Show only in an instance", kinds = LISTS, disabled = off,
               desc = "The window hides outside dungeons, raids, battlegrounds and arenas." }),
+        win({ type = "dropdown", key = "win.clickThrough", label = "Click-through", kinds = METER, disabled = off, since = "2.6",
+              values = { off = "Off", combat = "In combat", always = "Always" }, order = { "off", "combat", "always" },
+              desc = "Clicks and the mouse wheel go through the window to the world, so it never gets in the way. In combat: only during a fight. The window takes the mouse again in unlock mode." }),
         win({ type = "dropdown", key = "win.auto", label = "Slide out automatically", kinds = THREAT, disabled = off,
               values = { group = "In a group or with a pet", tank = "When I'm the tank", off = "Only from its tab" },
               order = { "group", "tank", "off" },
@@ -407,12 +417,16 @@ function MO.Page()
         win({ type = "toggle", key = "win.headerTotal", label = "Group total in the header", kinds = METER,
               desc = "Everyone's total for the fight, beside its length." }),
         win({ type = "dropdown", key = "win.barColor", label = "Bar color", kinds = BARS, choices = barColorChoices,
-              desc = "Each bar in its player's class color or all in one color; a threat meter can color each bar by how close that player is to pulling." }),
+              desc = "Each bar in its player's class color, all in one color, or all in a gradient of colors you pick; a threat meter can color each bar by how close that player is to pulling." }),
         win({ type = "color", key = "win.barCustom", label = "Custom bar color", kinds = BARS,
               hidden = function(get) return get("win.barColor") ~= "custom" end,
               desc = "The bars' color when Bar color is One color." }),
-        win({ type = "toggle", key = "win.angled", label = "Angled bar ends", kinds = BARS, since = "1.7.0",
-              desc = "The bars' filled part ends in a slanted edge. When off, it ends square." }),
+        -- Each end of the bars on its own: the right end is where the filled part ends.
+        win(endRows[1]),
+        win(endRows[2]),
+        win({ type = "slider", key = "win.slant", label = "Bar slant angle", kinds = BARS, min = 0.05, max = 1, step = 0.01, unit = "%",
+              disabled = function(get) return get("win.angled") == false and get("win.angledLeft") ~= true end,
+              desc = "How far the bars' angled ends lean, as a share of their height. 45% is the usual look." }),
         win({ type = "toggle", key = "win.gradient", label = "Bar gradient", kinds = BARS,
               desc = "The bars shade from dark to bright instead of one flat color. The color pairs are on General > Gradients." }),
         win({ type = "toggle", key = "win.classText", label = "Class-colored names and numbers", kinds = METER,
@@ -432,37 +446,61 @@ function MO.Page()
         win({ type = "color", key = "win.pullColor", label = "Pull line color", kinds = THREAT,
               disabled = function(get) return get("win.pullLine") ~= true end,
               desc = "The color of the pull line across the threat bars." }),
-        win({ type = "toggle", label = "First and last names", kinds = THREAT,
-              get = function() return DUI:Get("general", "lastNames.threat") == true end,
-              set = function(v) DUI:Set("general", "lastNames.threat", v) end,
-              default = function() return false end,
-              desc = "Players' last names after their first on the threat meters. When off, first names only, which fit the narrow rows better." }),
+        win(DUI.NameStyleOption("threat", "on the threat meters (first names fit the narrow rows best)", { key = false, kinds = THREAT })),
     }
     local what = "every meter's and threat meter's bars"
+    -- A gradient in colors of the player's own, right under the bar color pick.
+    for i, item in ipairs(rows) do
+        if item.key == "win.barCustom" then
+            local stops = DUI.Options.StopsRows("win.barGradient", { what = "meter bar", bar = "the meter's bars", since = "2.2",
+                shown = function(get) return get("win.barColor") == "customGradient" end })
+            for k, row in ipairs(stops) do
+                row.kinds = BARS
+                table.insert(rows, i + k, win(row))
+            end
+            break
+        end
+    end
     rows[#rows + 1] = DUI.Options.BarRow("media.meter", "Meter bar", what)
     rows[#rows + 1] = DUI.Options.BackRow("media.meter", "Meter bar", what)
     rows[#rows + 1] = DUI.Options.FontRow("media.meterFont", "Meter font", "Names and numbers on every meter and threat meter")
 
-    -- The panel's meter inside the panel has no window of its own.
+    -- The panel's meter inside the panel has no window of its own. Under or over
+    -- the map it takes the map's width but keeps a height of its own.
+    local function stacked()
+        local db = ns.module and ns.module.db
+        local side = db and db.map.meterSide
+        return side == "below" or side == "above"
+    end
     local function ownWindow(e) return e.id ~= "main" or e.cfg.detached == true end
-    local back = DUI.Options.BackAlphaRows("win.alpha", "Meter window")
-    back[1].desc = "Gives this window its own background opacity, set in the row below. When off, it's as see-through as the info panel's boxes (Info Panel > General)."
-    back[2].desc = "How solid this window's background is: 0 is fully see-through, leaving only the bars."
-    back[1].kinds, back[2].kinds, back[1].when, back[2].when = ALL, ALL, ownWindow, ownWindow
+    local function ownHeight(e) return ownWindow(e) or stacked() end
     local window = {
         picker(),
         { type = "toggle", key = "meter.detached", label = "Separate damage meter window", only = "main",
           desc = "Takes the damage meter out of the panel into its own window in the bottom-right corner; move it in unlock mode." },
+            { type = "dropdown", key = "map.meterSide", label = "Damage meter side", only = "main",
+              values = { auto = "Automatic", left = "Left", right = "Right", below = "Below", above = "Above" },
+              order = { "auto", "left", "right", "below", "above" },
+              desc = "Which side of the minimap the damage meter slides out of, with the threat meter beside it. Automatic picks the side toward the middle of the screen, so it follows when you move the panel. Below and Above keep it as wide as the map, and your other meter windows line up after it, with the quest tracker moving along." },
         win({ type = "slider", key = "win.width", label = "Window width", kinds = ALL, min = 100, max = 600, step = 1, unit = "px",
-              hidden = function(get) return MO.picked == "threat" and get("win.at") == "below" end,
+              hidden = function(get)
+                  if MO.picked == "main" then
+                      local db = ns.module.db
+                      return db.meter.detached ~= true and stacked() and db.map.enabled == true
+                  end
+                  -- A window of the player's lined up under or over the map is the column's width.
+                  if ns.MeterFrame.ColumnWide(MO.picked) then return true end
+                  return MO.picked == "threat" and get("win.at") == "below"
+              end,
               desc = "How wide the window is. Dragging its corner in unlock mode sets it too." }),
         win({ type = "slider", key = "win.height", label = "Window height", kinds = LISTS, min = 80, max = 500, step = 1, unit = "px",
-              when = ownWindow,
+              when = ownHeight,
               desc = "How tall the window is. Dragging its corner in unlock mode sets it too." }),
-        win({ type = "toggle", key = "win.border", label = "Window border", kinds = ALL, when = ownWindow,
-              desc = "A border and shadow around the window." }),
-        win(back[1]), win(back[2]),
     }
+    for _, row in ipairs(DUI.Options.LookRows("win.frameStyle")) do
+        row.kinds, row.when = ALL, ownWindow
+        window[#window + 1] = win(row)
+    end
     win(window[2])
 
     local shared = {

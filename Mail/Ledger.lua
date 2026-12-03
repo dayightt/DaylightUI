@@ -102,23 +102,47 @@ function Ledger.ItemID(name)
 end
 
 -- The client loaded item info, so a name missed earlier may be cached now. Retried once
--- per frame (the event comes in bursts); a hit repaints the page for its icon.
+-- per frame (the event comes in bursts); a hit repaints the page for its icon. The item
+-- each event names is matched to a missing name directly; the other missing names are
+-- tried by name a few times only (Ledger.RETRIES), since a name the client can't look
+-- up (a renamed or removed item) would otherwise be tried again on every item load
+-- for the whole session.
+Ledger.RETRIES = 3
 local retryAsked = false
-function Ledger.RetryMissing()
-    if retryAsked or next(missing) == nil then return end
-    retryAsked = true
-    C_Timer.After(0, function()
-        retryAsked = false
-        local found = false
-        for name in pairs(missing) do
+local tries = {}   -- name -> times looked up by name since it went missing
+local heard = {}   -- item ids loaded since the last retry
+
+local function retry()
+    retryAsked = false
+    local found = false
+    for id in pairs(heard) do
+        heard[id] = nil
+        local name = C_Item and call(C_Item.GetItemNameByID, id)
+        if type(name) == "string" and missing[name] then
+            Ledger.Remember(name, id)
+            found = found or Ledger.Data().ids[name] ~= nil
+        end
+    end
+    for name in pairs(missing) do
+        local n = tries[name] or 0
+        if n < Ledger.RETRIES then
+            tries[name] = n + 1
             local id = C_Item and call(C_Item.GetItemInfoInstant, name)
             if type(id) == "number" then
                 Ledger.Remember(name, id)
                 found = found or Ledger.Data().ids[name] ~= nil
             end
         end
-        if found and DUI.Fire then DUI.Fire("MailLedger") end
-    end)
+    end
+    if found and DUI.Fire then DUI.Fire("MailLedger") end
+end
+
+function Ledger.RetryMissing(itemID)
+    if next(missing) == nil then return end
+    if type(itemID) == "number" and not DUI.IsSecret(itemID) then heard[itemID] = true end
+    if retryAsked then return end
+    retryAsked = true
+    C_Timer.After(0, retry)
 end
 
 local function dayKey(t) return date("%Y-%m-%d", t or time()) end
@@ -438,7 +462,7 @@ local EVENTS = {
     MAIL_CLOSED = function() snap = nil end,
     MAIL_INBOX_UPDATE = function() Ledger.OnInbox() end,
     PLAYER_MONEY = function() Ledger.OnMoney() end,
-    GET_ITEM_INFO_RECEIVED = function() Ledger.RetryMissing() end,
+    GET_ITEM_INFO_RECEIVED = function(itemID) Ledger.RetryMissing(itemID) end,
 }
 
 -- ITEM_PURCHASED covers gear. PURCHASE_COMPLETED's id is the same purchase (0 for a

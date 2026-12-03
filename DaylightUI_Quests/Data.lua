@@ -13,6 +13,10 @@ Data.READY = L["Ready to turn in"]   -- turn-in line when the game gives none
 Data.AUTO = L["Click to complete"]
 Data.OTHER = L["Other"]              -- quests the log lists under no header
 Data.LOG_MAX = 25                 -- fallback when the game doesn't say
+-- The client's pop-up list (the game's AutoQuestPopUpTracker): a quest started by
+-- an item, or accepted by itself, waits there for a click.
+Data.POPUP_OFFER = L["Quest discovered · Click to view"]
+Data.POPUP_COMPLETE = L["Quest complete · Click to complete"]
 
 local function pick(ok, ...) if ok then return ... end end
 -- Calls fn if it exists. Does nothing (no error) if it doesn't or if it fails.
@@ -82,6 +86,29 @@ function Data.Headers()
     return of, rank, indexOf, infoOf
 end
 
+-- Each log header's place in the tracker, kept for the session. The log's own
+-- order isn't steady: opening the world map refilters it for the map's zone and
+-- headers can trade places, which made the tracker's zones jump around. A header
+-- keeps the place it got when first seen; a new one slots in after the header
+-- the log lists before it. Headers gone from the log give their place up.
+Data.seats = {}
+function Data.Seats(rank)
+    local seats, names = Data.seats, {}
+    for name in pairs(seats) do if not rank[name] then seats[name] = nil end end
+    for name in pairs(rank) do names[#names + 1] = name end
+    table.sort(names, function(a, b) return rank[a] < rank[b] end)
+    local lo = 0
+    for _, name in ipairs(names) do
+        if not seats[name] then
+            local hi
+            for _, n in pairs(seats) do if n > lo and (not hi or n < hi) then hi = n end end
+            seats[name] = hi and (lo + hi) / 2 or lo + 1
+        end
+        lo = seats[name]
+    end
+    return seats
+end
+
 -- A watched quest the log walk didn't place under a header (a collapsed header can
 -- leave its quests out), so ask for its header directly.
 function Data.HeaderFor(questID)
@@ -112,25 +139,10 @@ function Data.TimeLeft(questID, timers)
     end
 end
 
--- A quest's type as the game's own log tags it (Forever's
--- QuestUtilsOverrides.GetQuestTagText: "(Elite)", "(Dungeon)", "(Raid)", "(PvP)"):
--- elite | dungeon | raid | pvp, or nil. An elite quest without the tag still counts
--- (the log's "[22+]" comes from IsEliteQuest).
-local QC = Constants and Constants.QuestConsts or {}
-Data.TAGS = {
-    [QC.QUEST_INFO_ELITE_ID or 1] = "elite",
-    [QC.QUEST_INFO_DUNGEON_ID or 81] = "dungeon",
-    [QC.QUEST_INFO_RAID_ID or 62] = "raid",
-    [QC.QUEST_INFO_PVP_ID or 41] = "pvp",
-}
-function Data.Tag(questID)
-    local QL = C_QuestLog
-    local info = call(api(QL, "GetQuestTagInfo"), questID)
-    local id = type(info) == "table" and info.tagID or nil
-    local kind = type(id) == "number" and Data.TAGS[id] or nil
-    if not kind and call(api(QL, "IsEliteQuest"), questID) == true then kind = "elite" end
-    return kind
-end
+-- A quest's type as the game's own log tags it: elite | dungeon | raid | pvp, or
+-- nil. The core reads it, since the NPC window tags quests the same way.
+Data.TAGS = DaylightUI.Npc.Data.TAGS
+function Data.Tag(questID) return DaylightUI.Npc.Data.Tag(questID) end
 
 -- How many party members are on this quest, the game's own count
 -- (QuestUtils_GetNumPartyMembersOnQuest, the log's "[2]"). In a raid, only the
@@ -169,20 +181,42 @@ function Data.Quest(questID, timers, zone, index, info, focus)
     else
         q.state = "active"
     end
+    -- Room other addons keep on its title (DaylightUI.API's AddQuestSlot).
+    local R = DaylightUI.APIReport
+    q.slots = type(R) == "table" and R.QuestSlots and R.QuestSlots(q) or nil
     q.auto = q.state == "ready" and info.isAutoComplete == true
     if q.state == "ready" then
         local text = call(GetQuestLogCompletionText, index)
         q.turnIn = q.auto and Data.AUTO or ((type(text) == "string" and text ~= "") and text or Data.READY)
     end
     q.objs = Data.Objectives(questID)
-    -- A quest that's ready to hand in has no more use for its item, so no button.
-    if q.state ~= "ready" then
-        local link, icon, charges = call(GetQuestLogSpecialItemInfo, index)
-        if type(link) == "string" then q.item = { link = link, icon = icon, charges = charges } end
+    -- The gold it still asks for, as the game's tracker shows it: only while you
+    -- carry less (Data.Snapshot says to follow your money while any quest asks).
+    q.money = call(api(QL, "GetRequiredMoney"), questID)
+    if type(q.money) ~= "number" then q.money = 0 end
+    if q.state == "active" and q.money > 0 then
+        local have = call(GetMoney)
+        if type(have) == "number" and have < q.money then
+            q.objs[#q.objs + 1] = { index = "money", kind = "text", done = false,
+                                    text = DaylightUI.MoneyString(have) .. " / " .. DaylightUI.MoneyString(q.money) }
+        end
+    end
+    -- A ready quest's item goes, unless the game says it's still needed then.
+    local link, icon, charges, whenReady = call(GetQuestLogSpecialItemInfo, index)
+    if type(link) == "string" and (q.state ~= "ready" or whenReady == true) then
+        q.item = { link = link, icon = icon, charges = charges }
     end
     q.timer = Data.TimeLeft(questID, timers)
     if focus == nil then focus = call(api(C_SuperTrack, "GetSuperTrackedQuestID")) end
     q.focus = focus == questID
+    -- The game's tracker leads the priority quest through another zone first with a line.
+    if q.focus and q.state ~= "failed" then
+        local way = call(api(QL, "GetNextWaypointText"), questID)
+        if type(way) == "string" and way ~= "" then
+            local fmt = q.state == "active" and WAYPOINT_OBJECTIVE_FORMAT_OPTIONAL
+            q.waypoint = type(fmt) == "string" and fmt:format(way) or way
+        end
+    end
     return q
 end
 
@@ -241,6 +275,47 @@ function Data.Here(has)
     local info = mapID and call(api(M, "GetMapInfo"), mapID)
     if type(info) == "table" and type(info.name) == "string" and has(info.name) then return info.name end
     return real
+end
+
+-- The player's map and spot on it: map, x, y (0-1), or nil inside an instance or
+-- under restrictions. The game's map position is a new table on every read, and
+-- the arrow and marker ask every frame, so it's read again only when the plain
+-- world position (UnitPosition, no table) or the map changed. Once a second it's
+-- read anyway: if the map spot moved while the world position didn't, the world
+-- position can't be trusted here and every call reads the map from then on.
+Data.SPOT_CHECK = 1
+local spot = { trust = true, check = 0 }
+local function secret(v) return DaylightUI.IsSecret(v) end
+local function plainNumber(v) return type(v) == "number" and not secret(v) end
+
+local function readSpot(map)
+    local pos = call(api(C_Map, "GetPlayerMapPosition"), map, "player")
+    if type(pos) ~= "table" then return nil end
+    local x, y = pos.x, pos.y
+    if type(pos.GetXY) == "function" then x, y = pos:GetXY() end
+    if not (plainNumber(x) and plainNumber(y)) then return nil end
+    return x, y
+end
+
+function Data.PlayerSpot()
+    local map = call(api(C_Map, "GetBestMapForUnit"), "player")
+    if not plainNumber(map) then return nil end
+    local wx, wy
+    if spot.trust then
+        local a, b = call(_G.UnitPosition, "player")
+        if plainNumber(a) and plainNumber(b) then wx, wy = a, b end
+    end
+    local now = GetTime()
+    local still = wx ~= nil and spot.map == map and spot.wx == wx and spot.wy == wy
+    if still and now < spot.check then
+        if spot.x then return map, spot.x, spot.y end
+        return nil
+    end
+    local x, y = readSpot(map)
+    if still and (x ~= spot.x or y ~= spot.y) then spot.trust = false end
+    spot.map, spot.wx, spot.wy, spot.x, spot.y, spot.check = map, wx, wy, x, y, now + Data.SPOT_CHECK
+    if x then return map, x, y end
+    return nil
 end
 
 local function mapKind(name, fallback)
@@ -327,6 +402,22 @@ function Data.HereKey(here)
     return table.concat(list, "\n")
 end
 
+-- The client's pop-ups, newest last, as the game's tracker reads them. A quest
+-- whose title isn't known yet waits (the game's does too).
+function Data.Popups()
+    local out = {}
+    local n = call(GetNumAutoQuestPopUps)
+    for i = 1, type(n) == "number" and n or 0 do
+        local id, kind = call(GetAutoQuestPopUp, i)
+        local title = type(id) == "number" and call(api(C_QuestLog, "GetTitleForQuestID"), id)
+        if type(title) == "string" and title ~= "" and call(api(C_QuestLog, "IsQuestBounty"), id) ~= true then
+            out[#out + 1] = { id = id, title = title, popup = kind == "COMPLETE" and "COMPLETE" or "OFFER",
+                              state = "popup", objs = {}, diff = DaylightUI.Npc.Data.QuestColor(id) }
+        end
+    end
+    return out, type(n) == "number" and n or 0
+end
+
 function Data.Snapshot(filter)
     local QL = C_QuestLog
     local snap = { groups = {}, achievements = Data.Achievements() }
@@ -343,6 +434,7 @@ function Data.Snapshot(filter)
         local zone = headerOf[id] or Data.HeaderFor(id) or Data.OTHER
         local q = zone and Data.Quest(id, timers, zone, indexOf[id], infoOf[id], focus)
         if q then
+            if q.money > 0 then snap.money = true end
             local g = byZone[zone]
             if not g then
                 g = { name = zone, quests = {} }
@@ -352,14 +444,16 @@ function Data.Snapshot(filter)
             g.quests[#g.quests + 1] = q
         end
     end
+    snap.popups, snap.popupCount = Data.Popups()
     snap.zone = Data.Here(function(name) return byZone[name] ~= nil end)
     snap.here = Data.HereSet(snap.groups, snap.zone)
+    local seats = Data.Seats(rank)
     table.sort(snap.groups, function(a, b)
         local am, bm = a.name == snap.zone, b.name == snap.zone
         if am ~= bm then return am end
         local ah, bh = snap.here[a.name] == true, snap.here[b.name] == true
         if ah ~= bh then return ah end
-        return (rank[a.name] or math.huge) < (rank[b.name] or math.huge)
+        return (seats[a.name] or math.huge) < (seats[b.name] or math.huge)
     end)
     return snap
 end

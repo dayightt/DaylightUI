@@ -31,6 +31,27 @@ T.test("pips sit under the target, past its angled end, and fill with the count"
     stub.comboPoints = nil
 end)
 
+T.test("bar ends: each pip takes both ends, each set on its own", function()
+    local DUI, ns = login("ROGUE")
+    local S = DaylightUI.Style
+    local sl = S.GetSlant(ns.combo.pips[1])
+    T.eq(sl.side, "left", "the target's inner end, as before"); T.isnil(sl.under)
+    -- /--\ on the target: inner (left) flipped, outer (right) angled and flipped.
+    DUI:Set("UnitFrames", "combo.slantUnder", true)
+    DUI:Set("UnitFrames", "combo.slantOuter", true)
+    DUI:Set("UnitFrames", "combo.slantUnderOuter", true)
+    stub.RunTimers()
+    for _, pip in ipairs(ns.combo.pips) do
+        sl = S.GetSlant(pip)
+        T.eq(sl.side, "both"); T.eq(sl.under, "both")
+    end
+    -- The inner end straight: only the outer one stays angled.
+    DUI:Set("UnitFrames", "combo.slant", false)
+    stub.RunTimers()
+    sl = S.GetSlant(ns.combo.pips[3])
+    T.eq(sl.side, "right"); T.eq(sl.under, "right")
+end)
+
 T.test("a secret count still reaches the pips", function()
     local _, ns = login("ROGUE")
     local s = stub.Secret(2)
@@ -103,7 +124,22 @@ T.test("spacing moves the pips apart", function()
     DUI:Set("UnitFrames", "combo.gap", 6)
     stub.RunTimers()
     local _, _, _, x = ns.combo.pips[2]:GetPoint(1)
-    T.eq(x, size + 6)
+    local Snap = function(v) return DaylightUI.Pixel.Snap(ns.combo, v) end
+    T.near(x, Snap(size) + Snap(6), 1e-6, "on whole screen pixels")
+end)
+
+T.test("pips sit on whole screen pixels, so their borders draw evenly", function()
+    local DUI, ns = login("ROGUE")
+    DUI:Set("UnitFrames", "combo.size", 15)
+    stub.RunTimers()
+    local u = DaylightUI.Pixel.Unit(ns.combo)
+    for _, pip in ipairs(ns.combo.pips) do
+        local w, h = pip:GetWidth() / u, pip:GetHeight() / u
+        T.near(w, math.floor(w + 0.5), 1e-6, "width")
+        T.near(h, math.floor(h + 0.5), 1e-6, "height")
+        local _, _, _, x = pip:GetPoint(1)
+        T.near(x / u, math.floor(x / u + 0.5), 1e-6, "spot")
+    end
 end)
 
 T.test("outline 0 and gradient on don't error; the last pip stays red", function()
@@ -130,6 +166,34 @@ T.test("above the target: over its name tab, and the debuffs rise past the pips"
     T.eq(ns.auras.buffDrop, 0, "the buffs under it close up")
     local _, _, _, _, liftedY = ns.auras.debuffs:GetPoint(1)
     T.eq(liftedY, debuffY + ns.Combo.Lift(DUI:Get("UnitFrames", "combo")), "the debuffs above the pips")
+end)
+
+T.test("on its own: its own handle, shown and faded with the target, no room kept on the frame", function()
+    local DUI, ns = login("ROGUE")
+    local t, c = ns.frames.target, ns.combo
+    local Movers = DUI.Movers
+    T.truthy(Movers.Get(ns.Combo.KEY).suspended, "no handle while on the frame")
+    DUI:Set("UnitFrames", "combo.anchor", "free")
+    stub.RunTimers()
+    local h = c.holder
+    T.eq(c:GetParent(), h, "the row lives in its holder")
+    local _, rel = c:GetPoint(1)
+    T.eq(rel, h)
+    T.falsy(Movers.Get(ns.Combo.KEY).suspended, "the handle places it")
+    T.truthy(ns.Combo.Height(DUI:Get("UnitFrames", "combo")) > 0)
+    T.eq(ns.auras.buffDrop, 0, "the target's rows don't wait for pips that aren't there")
+    local found
+    for _, piece in ipairs(t.pieces) do if piece == h then found = true end end
+    T.truthy(found, "fades with the target frame")
+    t:Hide()
+    T.falsy(h:IsShown(), "goes with the target")
+    t:Show()
+    T.truthy(h:IsShown(), "back with the target")
+    DUI:Set("UnitFrames", "combo.anchor", "target")
+    stub.RunTimers()
+    T.eq(c:GetParent(), t, "back on the frame")
+    T.falsy(h:IsShown())
+    T.truthy(Movers.Get(ns.Combo.KEY).suspended)
 end)
 
 T.test("centered, outer end, and stretched across the frame", function()
@@ -344,4 +408,25 @@ T.test("one power event, and only a combo point change redraws the row", functio
     stub.FireEvent("UNIT_DISPLAYPOWER", "player")
     T.eq(n, 3, "a form change still updates")
     ns.Combo.Update = real
+end)
+
+T.test("a custom gradient runs along the row, each pip its stretch of it", function()
+    local DUI, ns = login("ROGUE")
+    DUI:Set("UnitFrames", "combo.colorMode", "customGradient")
+    DUI:Set("UnitFrames", "combo.fullRed", false)
+    DUI:Set("UnitFrames", "combo.customGradient.count", 2)
+    DUI:Set("UnitFrames", "combo.customGradient.c1", { 1, 0, 0 })
+    DUI:Set("UnitFrames", "combo.customGradient.c2", { 0, 0, 1 })
+    stub.RunTimers()
+    local pips = ns.combo.pips
+    local function ends(i)
+        local lo, hi = DUI.Style.FillColors(pips[i].bar:GetStatusBarTexture())
+        return lo, hi
+    end
+    local lo1, hi1 = ends(1)
+    local lo2 = ends(2)
+    local _, hi5 = ends(5)
+    T.truthy(lo1[1] > lo1[3], "the first pip starts red")
+    T.truthy(hi5[3] > hi5[1], "the last ends blue")
+    T.near(hi1[1], lo2[1], 1e-6, "each pip picks up where the one before ended")
 end)

@@ -85,6 +85,10 @@ function DT.SetPreset(name)
     local p = DT.PRESETS[name]
     if not p then return end
     for key, v in pairs(p) do DUI:Set("general", "damage." .. key, v) end
+    -- A pick always writes, even when Daylight UI's values already match it:
+    -- another addon or the console may have moved the game's settings since.
+    DUI.DB.Root().damageTextSet = true
+    DT.Apply()
 end
 
 local function anyChanged()
@@ -106,7 +110,7 @@ function DT.Apply()
             local name = DT.CVARS[key]
             local now, want = cvar(name), value(key)
             if now ~= nil and math.abs(now - want) > 0.0001 then
-                pcall(SetCVar, name, string.format("%.2f", want))
+                DUI.SafeCall(SetCVar, name, string.format("%.2f", want))
             end
         end
         root.damageTextSet = anyChanged() or nil
@@ -125,7 +129,7 @@ function DT.SetShown(what, on)
     if type(SetCVar) ~= "function" then return end
     DUI.AfterCombat(function()
         for _, name in ipairs(DT.SHOW[what]) do
-            if cvar(name) ~= nil then pcall(SetCVar, name, on and "1" or "0") end
+            if cvar(name) ~= nil then DUI.SafeCall(SetCVar, name, on and "1" or "0") end
         end
         -- Stored by the game, not Daylight UI's settings, so tell the window to slide the switch.
         DUI.Fire("SettingChanged", "general", "damage.show." .. what, on)
@@ -192,7 +196,7 @@ function DT.Sample(parent)
         local fs = table.remove(spare) or f:CreateFontString(nil, "OVERLAY")
         local size = crit and look.crit or look.size
         if fs.file ~= look.file or fs.size ~= size then
-            fs:SetFont(look.file, size, DUI.Style.Slug("OUTLINE"))
+            fs:SetFont(look.file, size, "OUTLINE")
             fs.file, fs.size = look.file, size
         end
         local amount = crit and math.random(1800, 3200) or math.random(300, 1200)

@@ -78,16 +78,43 @@ Kinds.SPLIT = {
     -- The rest of the game's chat settings, one switch each.
     [6] = { loot = { "tradeskill", "opening" }, money = { "currency" },
             system = { "pvp", "pet", "misc", "icons", "bnalert" } },
+    [7] = {}, -- not a split, see Kinds.LEFT_OUT
+    [8] = {}, -- not a split, see Kinds.EVERYTHING_LEAVES
+    [9] = {}, -- not a split: Battle.net whispers went under Whispers here, see Kinds.UNMERGED
+    [10] = {}, -- not a split, see Kinds.UNMERGED
 }
-Kinds.VERSION = 6
+Kinds.VERSION = 10
+
+-- Tab version 9 put Battle.net whispers under the Whispers switch; version 10
+-- gives them their own again, as the game's chat settings have (players kept a
+-- tab for each). A tab saved in between gets a Battle.net switch matching its
+-- Whispers (kind -> the kind it copies); a tab saved before still has its own.
+Kinds.UNMERGED = {
+    [10] = { bnet = "whisper" },
+}
+
+-- Kinds a saved tab stops showing at that tab version. Crafting reached every
+-- tab that showed everything, and loot tabs through the split above, so a busy
+-- city filled the chat with "X creates Y". A tab can switch it back on.
+Kinds.LEFT_OUT = {
+    [7] = { "tradeskill" },
+}
+
+-- Kinds only a tab showing everything stops showing at that version. Every kill's
+-- "you gain 45 experience" flooded the main tab while grinding; a tab picked for
+-- them on purpose (Loot) keeps them.
+Kinds.EVERYTHING_LEAVES = {
+    [8] = { "progress" },
+}
 
 -- Upgrades a saved tab: each old kind turns on its new kinds, only for splits
 -- not yet applied, so anything switched off since stays off. A channel's own
 -- switch predates its split, so if it was saved off it stays off.
 function Kinds.Upgrade(tab)
     if type(tab) ~= "table" or (tab.v or 1) >= Kinds.VERSION then return end
-    if type(tab.kinds) == "table" then
-        for v = (tab.v or 1) + 1, Kinds.VERSION do
+    local from = tab.v or 1
+    for v = from + 1, Kinds.VERSION do
+        if type(tab.kinds) == "table" then
             for old, more in pairs(Kinds.SPLIT[v]) do
                 if tab.kinds[old] then
                     for _, k in ipairs(more) do
@@ -96,6 +123,29 @@ function Kinds.Upgrade(tab)
                 end
             end
         end
+        for _, k in ipairs(Kinds.LEFT_OUT[v] or {}) do
+            -- An everything tab leaves a kind out by a saved false.
+            if tab.all then
+                tab.kinds = type(tab.kinds) == "table" and tab.kinds or {}
+                tab.kinds[k] = false
+            elseif type(tab.kinds) == "table" then
+                tab.kinds[k] = nil
+            end
+        end
+        if tab.all then
+            for _, k in ipairs(Kinds.EVERYTHING_LEAVES[v] or {}) do
+                tab.kinds = type(tab.kinds) == "table" and tab.kinds or {}
+                tab.kinds[k] = false
+            end
+        end
+        -- Only a tab saved while the two were one switch.
+        if from == v - 1 and type(tab.kinds) == "table" then
+            for kind, like in pairs(Kinds.UNMERGED[v] or {}) do
+                if tab.kinds[kind] == nil then tab.kinds[kind] = tab.kinds[like] end
+            end
+        end
+    end
+    if type(tab.kinds) == "table" then
         for old, real in pairs(Kinds.RENAMED) do
             if tab.kinds[old] == false then tab.kinds[real] = false end
             tab.kinds[old] = nil
@@ -383,13 +433,15 @@ function Kinds.Of(id, event, args, text)
 end
 
 -- Default tabs for a new chat box: everything, guild, trade and loot (named with
--- the game's own strings).
+-- the game's own strings). No tab shows crafting: in a city it fills with every
+-- "X creates Y" nearby, and the game's own chat leaves it off too. Experience
+-- shows only on Loot, so grinding doesn't bury the main tab.
 function Kinds.DefaultTabs()
     local tabs = {
-        { name = _G.GENERAL or L["General"], all = true },
+        { name = _G.GENERAL or L["General"], all = true, kinds = { tradeskill = false, progress = false } },
         { name = _G.GUILD or L["Guild"], kinds = { guild = true, officer = true } },
         { name = _G.TRADE or L["Trade"], kinds = { trade = true, [Kinds.SERVICES] = true, [Kinds.TRADE_LOCAL] = true } },
-        { name = _G.LOOT or L["Loot"], kinds = { loot = true, money = true, currency = true, tradeskill = true,
+        { name = _G.LOOT or L["Loot"], kinds = { loot = true, money = true, currency = true,
             opening = true, progress = true,
             reputation = true, skill = true, achievement = true } },
     }
@@ -398,10 +450,10 @@ function Kinds.DefaultTabs()
 end
 
 -- Does this tab show this kind? A custom channel without its own switch follows
--- "Other channels".
+-- "Other channels". An everything tab shows all but the kinds switched off in it.
 function Kinds.Shows(tab, kind)
     if type(tab) ~= "table" then return false end
-    if tab.all then return true end
+    if tab.all then return not (type(tab.kinds) == "table" and tab.kinds[kind] == false) end
     if type(tab.kinds) ~= "table" then return false end
     local on = tab.kinds[kind]
     if on == nil and Kinds.Own(kind) then on = tab.kinds.channel end

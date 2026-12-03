@@ -46,15 +46,10 @@ function Follow.CurrentPage()
     return "character"
 end
 
--- Tells the game's panel layout this window's width so the next panel opens
--- beside it. The layout reads the panel attribute, not GetWidth, and the game
--- only sets it in OnShow, which never runs while parked.
-function Follow.WriteWidth()
-    local g = Follow.Game()
-    if not (g and Follow.parked) then return end
-    local w = ns.Window.Width() * DUI.Win.Scale(ns.Setting("scale")) + ns.Window.GAP
-    DUI.Win.PanelAttr(g, "width", math.floor(w + 0.5))
-end
+-- The game's CharacterFrame keeps its own panel width. It sets that layout
+-- attribute itself, so the game reads it and never the frame's size, and
+-- Daylight UI never writes one: an attribute keeps the taint of whoever wrote it,
+-- and the game's next ShowUIPanel then ran tainted (blocked in a fight).
 
 -- Out of combat only. Waits while the game's window is un-parked (currency transfer).
 function Follow.Park()
@@ -62,7 +57,6 @@ function Follow.Park()
     if not g or Follow.given or Follow.parked or g:IsShown() then return end
     g:SetParent(Follow.hidden)
     Follow.parked = true
-    Follow.WriteWidth()
     if ns.Slots then ns.Slots.Lend() end
 end
 
@@ -94,7 +88,8 @@ function Follow.Close()
         DUI.AfterCombat(Follow.Sync, "characterSync")
         return
     end
-    if g:IsShown() then ToggleCharacter(g.activeSubframe or "PaperDollFrame") end
+    if g:IsShown() then ToggleCharacter(g.activeSubframe or "PaperDollFrame")
+    elseif Follow.override == true then Follow.override = nil end   -- opened alone (Follow.OpenAlone)
 end
 
 -- After combat, bring the game's window in line with this one.
@@ -152,6 +147,24 @@ function Follow.ToggleInFight()
 end
 
 local wasOpen, wasPage = false, nil
+
+-- Opens this window on a page by itself, with the game's window left shut. For
+-- what the game opens its own window for but Daylight UI can't ask it to: with
+-- the controller UI on, opening the game's window from addon code taints the
+-- controller. The game's slot buttons are lent to this window, so they work
+-- without it. Closing goes through Follow.Close, which lets go of it.
+function Follow.OpenAlone(page)
+    local g = Follow.Game()
+    if not Follow.Ready() or InCombatLockdown() then return false end
+    if Follow.Want() then
+        if page and ns.window and ns.window.current ~= page then ns.Window.ShowPage(page) end
+        return true
+    end
+    Follow.override = true
+    wasOpen, wasPage = true, g.activeSubframe
+    ns.Window.Open(page or "character")
+    return true
+end
 -- What the last full look saw. Most frames nothing moved, so the look stops
 -- after one IsShown.
 local seenShown, seenPage, seenParked, seenOverride, seen = nil, nil, nil, nil, false
@@ -208,8 +221,6 @@ function Follow.Release()
     if ns.Slots then ns.Slots.Return() end
     Follow.parked = false
     g:SetParent(UIParent)
-        local own = type(UIPanelWindows) == "table" and UIPanelWindows.CharacterFrame
-    DUI.Win.PanelAttr(g, "width", type(own) == "table" and own.width or nil)
     if DUI.Pad then DUI.Pad.Remember(g) end
     DUI.Fire("GameWindowBack", "character", "character", g)   -- the skins dress it now it shows as itself
 end
@@ -223,7 +234,6 @@ function Follow.Reclaim()
     if g:IsShown() and not Follow.parked and not InCombatLockdown() then
         g:SetParent(Follow.hidden)
         Follow.parked = true
-        Follow.WriteWidth()
         if ns.Slots then ns.Slots.Lend() end
     end
     seen = false

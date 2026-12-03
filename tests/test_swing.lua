@@ -44,7 +44,10 @@ T.test("swing: a bar for the main hand under the cast bar, as wide as it; the ga
     local _, _, _, lx0 = r.main.label:GetPoint(1)
     T.eq(lx0, ns.CastBar.PAD, "the label 3px in from the bar's edge")
     local _, _, _, tx = r.main.time:GetPoint(1)
-    T.near(tx, -(ns.CastBar.PAD + sl.cut), 1e-6, "the time clear of its angled end")
+    -- The fill stops short of part of the angle, so the time is measured from
+    -- the bar's border.
+    T.truthy(r.main.trim.right > 0, "the fill stops short of the angle")
+    T.near(tx - r.main.trim.right, -(ns.CastBar.PAD + sl.cut), 1e-6, "the time clear of its angled end")
     ns.playerCastbar:Show()                            -- a cast starts
     stub.RunOnUpdate(ns.playerCastbar.slide.driver, 1)  -- done sliding out
     local _, rel2 = h:GetPoint(1)
@@ -242,6 +245,72 @@ T.test("swing: shown in combat or while a swing runs; filled over the swing, emp
     stub.units.player.combat = true
     stub.FireEvent("PLAYER_REGEN_DISABLED")
     T.truthy(h:IsShown(), "shown in combat")
+end)
+
+-- The game's own swing bars are managed frames (BottomManagedFrameTemplate).
+-- When UIParent comes back, the game's ManagedFrameSystem.lua sets every shown
+-- managed frame's alpha to 1 (UI.TopLevelParentShown, AnimInManagedFrames),
+-- after the frames' own OnShow: a player's screenshots showed the game's
+-- "Main Hand 0.0" bar in the middle of the screen after Toggle User Interface.
+T.test("swing: the game's own swing bar stays invisible after the whole UI is hidden and shown again", function()
+    local _, ns = login(function()
+        UIParent:SetScript("OnShow", function()
+            for _, n in ipairs({ "SwingTimerMainHandFrame", "SwingTimerOffHandFrame", "SwingTimerRangedFrame" }) do
+                local f = _G[n]
+                if f:IsShown() then f:SetAlpha(1) end
+            end
+        end)
+    end)
+    T.truthy(ns.swing, "Daylight UI's swing timer is on")
+    local game = SwingTimerMainHandFrame
+    game:Show()                                       -- the game shows its bar (visibility Always)
+    T.eq(game:GetAlpha(), 0, "shown by the game, but invisible")
+    -- Toggle User Interface: the frames' own OnShow first, then UIParent's.
+    UIParent:Hide()
+    local onShow = UIParent:GetScript("OnShow")
+    UIParent:SetScript("OnShow", nil)
+    UIParent:Show()
+    onShow(UIParent)
+    UIParent:SetScript("OnShow", onShow)
+    T.eq(game:GetAlpha(), 0, "still invisible once the UI is back")
+end)
+
+T.test("swing: hiding the whole UI while the bars slide away doesn't leave them up when it comes back", function()
+    local _, ns = login()
+    local h = ns.swing
+    local main = rows(h).main
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    stub.Advance(2.1)
+    stub.RunOnUpdate(main, 2.1)
+    stub.Advance(ns.Swing.GRACE)
+    stub.RunOnUpdate(main, ns.Swing.GRACE)
+    T.eq(h.slide.goal, 0, "sliding back under")
+    stub.RunOnUpdate(h.slide.driver, ns.Swing.SLIDE / 2)
+    UIParent:Hide()                                   -- Toggle User Interface
+    UIParent:Show()                                   -- and back
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.falsy(h:IsShown(), "no fight, no swing: hidden")
+    -- A fight that ends while the UI is hidden.
+    stub.units.player.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.truthy(h:IsShown(), "up in the fight")
+    UIParent:Hide()
+    stub.units.player.combat = false
+    stub.FireEvent("PLAYER_REGEN_ENABLED")
+    UIParent:Show()
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.falsy(h:IsShown(), "the fight ended while hidden: hidden")
+    -- And one still on when the UI comes back keeps its bars.
+    stub.units.player.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.RunOnUpdate(h.slide.driver, 1)
+    UIParent:Hide()
+    UIParent:Show()
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.truthy(h:IsShown(), "still fighting: still up")
+    T.eq(h.slide.p, 1, "and out")
 end)
 
 T.test("swing: an off hand and a ranged weapon each get a bar, stacked", function()
@@ -677,6 +746,42 @@ T.test("swing: detached bars can angle their left end, their right end, or both"
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("swing: detached bars can flip each end and set their own angle; attached ignores both", function()
+    local _, ns = login()
+    local Style = DaylightUI.Style
+    local r = rows(ns.swing)
+    detach({ slantLeft = true })
+    T.isnil(Style.GetSlant(r.main).under, "leaning out by default")
+    local shared = Style.GetSlant(r.main).cut
+    detach({ slantUnder = true })
+    T.isnil(Style.GetSlant(r.main).under, "the right end's flip, with only the left end angled")
+    detach({ slantUnderLeft = true })
+    T.eq(Style.GetSlant(r.main).under, "left", "the left end leans under")
+    detach({ slant = true })
+    T.eq(Style.GetSlant(r.main).under, "both", "both ends lean under")
+    detach({ slantUnderLeft = false })
+    T.eq(Style.GetSlant(r.main).under, "right", "each end on its own")
+    detach({ lean = 0.6 })
+    T.eq(Style.GetSlant(r.main).cut, shared, "an angle without its switch is ignored")
+    detach({ ownAngle = true })
+    T.truthy(Style.GetSlant(r.main).cut > shared, "its own angle cuts deeper than the shared one")
+    detach({ ownAngle = false })
+    T.eq(Style.GetSlant(r.main).cut, shared, "switched off, the shared angle")
+    DaylightUI:Set("UnitFrames", "swing.bars.main.detach", true)
+    DaylightUI:Set("UnitFrames", "swing.bars.main.slant", true)
+    DaylightUI:Set("UnitFrames", "swing.bars.main.slantUnder", true)
+    DaylightUI:Set("UnitFrames", "swing.bars.main.ownAngle", true)
+    DaylightUI:Set("UnitFrames", "swing.bars.main.lean", 0.6)
+    stub.RunTimers()
+    T.eq(Style.GetSlant(r.main).under, "right", "a bar on its own flips with its own switch")
+    T.truthy(Style.GetSlant(r.main).cut > shared, "and takes its own angle")
+    DaylightUI:Set("UnitFrames", "swing.bars.main.detach", false)
+    DaylightUI:Set("UnitFrames", "swing.attach", true)
+    stub.RunTimers()
+    T.isnil(Style.GetSlant(r.main).under, "attached, it follows the frame's line")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Hunters: Auto Shot's wind-up line and "Stop moving"; the range readout.
 local function hunter(extra)
     return login(function()
@@ -923,5 +1028,168 @@ T.test("swing: shown always, the bars leave with the unit frames at a campfire a
     settle(2)
     T.eq(h:GetAlpha(), 1, "back")
     T.eq(r.off.pod:GetAlpha(), 1, "back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing timer: a custom gradient on every hand; a queued attack keeps its own color", function()
+    local DUI, ns = login()
+    DaylightUI:Set("UnitFrames", "swing.fill", "customGradient")
+    stub.RunTimers()
+    local main = rows(ns.swing).main
+    local tex = main.bar:GetStatusBarTexture()
+    T.eq(#DUI.Style.FillStops(tex), 3, "every color of the gradient")
+    stub.swing.current["Heroic Strike"] = true
+    stub.FireEvent("ACTIONBAR_UPDATE_STATE")
+    T.isnil(DUI.Style.FillStops(tex), "queued: its own color")
+    stub.swing.current["Heroic Strike"] = nil
+    stub.FireEvent("ACTIONBAR_UPDATE_STATE")
+    T.eq(#DUI.Style.FillStops(tex), 3, "and back")
+end)
+
+T.test("swing: an Opacity & fade card of its own, and the bars fade by it", function()
+    local _, ns = login(function() stub.swing.speeds = { 2.6, 1.8, 3.0 } end, "always")
+    local DUI = DaylightUI
+    local found
+    for id, page in DUI.Options.Pages() do
+        if id == "UnitFrames.swing" then
+            for _, g in ipairs(page.groups) do
+                for _, it in ipairs(g.items or {}) do if it.key == "swing.fade.mode" then found = it end end
+            end
+        end
+    end
+    T.truthy(found, "the Visible row on the Swing Timer page")
+    T.isnil(found and found.values.float, "no Only when something changes")
+    T.eq(DUI:Get("UnitFrames", "swing.fade.mode"), "never", "untouched, nothing changes")
+    local h = ns.swing
+    local r = rows(h)
+    DUI:Set("UnitFrames", "swing.bars.off.detach", true)
+    DUI:Set("UnitFrames", "swing.bars.off.visibility", "always")
+    DUI:Set("UnitFrames", "swing.fade.mode", "always")
+    DUI:Set("UnitFrames", "swing.fade.mouseover", false)
+    DUI:Set("UnitFrames", "swing.fade.alpha", 0.25)
+    DUI:Set("UnitFrames", "swing.fade.delay", 1)
+    stub.RunTimers()
+    stub.RunOnUpdate(r.off.pop.driver, 1)
+    local F = DUI.Fade
+    for _ = 1, 30 do
+        F.Step()
+        stub.RunOnUpdate(F.driver, 3 / 30)
+        stub.Advance(3 / 30)
+    end
+    T.near(h:GetAlpha(), 0.25, 0.001, "the group faded")
+    T.near(r.off.pod:GetAlpha(), 0.25, 0.001, "the bar on its own too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Under a cast bar given its own angle, the swing bars take its shape, each a
+-- box of its own; following, they carry the frame's line on.
+T.test("swing: under a cast bar of its own shape, the bars take that shape", function()
+    local _, ns = login()
+    local Style = DaylightUI.Style
+    local function set(k, v) DaylightUI:Set("UnitFrames", k, v); stub.RunTimers() end
+    local r = rows(ns.swing)
+    T.truthy(Style.GetSlant(r.main).ref, "following: on the frame's own line")
+    set("playerCastbar.slantLeft", true)
+    set("playerCastbar.slantUnderLeft", true)
+    set("playerCastbar.lean", 0.6)
+    set("playerCastbar.ownAngle", true)
+    local sl = Style.GetSlant(r.main)
+    T.eq(sl.side, "both", "the cast bar's two ends")
+    T.eq(sl.under, "left", "its flipped left end")
+    T.eq(sl.cut, DaylightUI.Pixel.Snap(r.main, r.main:GetHeight() * 0.6), "at its angle, over the bar's own height")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing: auto-attack on, a late swing (out of reach, turned away) keeps the bar up, full, until the attack stops", function()
+    local _, ns = login(function() stub.swing.speeds = { 2.0, 0, 0 } end, "default")
+    local h = ns.swing
+    local main = rows(h).main
+    stub.units.player.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.FireEvent("PLAYER_ENTER_COMBAT")
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.truthy(main:IsShown(), "swinging: shown")
+    -- The target steps out of reach as the swing lands: no next swing for 3 s.
+    stub.FireEvent("PLAYER_SWING_RANGE_UPDATE", Enum.PlayerSwingType.MainHand, false, true)
+    for _ = 1, 30 do
+        stub.Advance(0.1)
+        stub.RunOnUpdate(main, 0.1)
+        stub.RunOnUpdate(h.slide.driver, 0.1)
+    end
+    T.truthy(h:IsShown() and main:IsShown(), "still auto-attacking: the bar stays")
+    T.eq(h.slide.goal, 1, "not sliding away")
+    T.near(main.bar:GetValue(), 1, 1e-6, "held full: the swing is ready, waiting on reach")
+    T.eq(main.time:GetText(), "", "no time while waiting")
+    -- Back in reach: the next swing runs on as usual.
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    T.truthy(main.start, "the next swing starts")
+    T.near(main.bar:GetValue(), 0, 1e-6, "from empty")
+    -- The attack stops (target dead, attack toggled off) while a swing is
+    -- waiting: the bar goes.
+    stub.Advance(2.1)
+    stub.RunOnUpdate(main, 2.1)
+    stub.FireEvent("PLAYER_LEAVE_COMBAT")
+    stub.Advance(ns.Swing.GRACE)
+    stub.RunOnUpdate(main, ns.Swing.GRACE)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.falsy(h:IsShown(), "attack off: gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing: a reload while auto-attacking still holds a late swing", function()
+    local _, ns = login(function()
+        stub.swing.speeds = { 2.0, 0, 0 }
+        stub.swing.current[6603] = true
+    end, "default")
+    local h = ns.swing
+    local main = rows(h).main
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    stub.Advance(2.5)
+    stub.RunOnUpdate(main, 2.5)
+    stub.Advance(ns.Swing.GRACE)
+    stub.RunOnUpdate(main, ns.Swing.GRACE)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.truthy(h:IsShown() and main:IsShown(), "the attack was already on: kept")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing: Auto Shot on, a late shot keeps the ranged bar up until it stops", function()
+    local _, ns = login(function() stub.swing.speeds = { 2.6, 0, 3.0 } end, "default")
+    local h = ns.swing
+    local r = rows(h)
+    stub.FireEvent("START_AUTOREPEAT_SPELL")
+    stub.FireEvent("PLAYER_SWING", 3.0, Enum.PlayerSwingType.Ranged)
+    stub.Advance(3.0 + ns.Swing.RANGED_GRACE + 1)
+    stub.RunOnUpdate(r.ranged, 3.0 + ns.Swing.RANGED_GRACE + 1)
+    stub.Advance(ns.Swing.RANGED_GRACE)
+    stub.RunOnUpdate(r.ranged, ns.Swing.RANGED_GRACE)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.truthy(r.ranged:IsShown(), "still shooting: kept")
+    stub.FireEvent("STOP_AUTOREPEAT_SPELL")
+    stub.Advance(ns.Swing.RANGED_GRACE)
+    stub.RunOnUpdate(r.ranged, ns.Swing.RANGED_GRACE)
+    stub.RunOnUpdate(h.slide.driver, 1)
+    T.falsy(r.ranged:IsShown(), "stopped: gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen in game on the cast bar above it: hung under the player frame each bar's
+-- angled end carries on the frame's slope, well inside the bar this far down,
+-- and a fill run to the bar's border looked full before the swing landed.
+T.test("swing: a full hung bar ends at its angled edge", function()
+    local _, ns = login()
+    local Style = DaylightUI.Style
+    local h, r = ns.swing, rows(ns.swing)
+    T.truthy(h.column and r.main:IsShown(), "hung, the main hand showing")
+    local sl = Style.GetSlant(r.main)
+    T.truthy(sl and sl.ref and (sl.side == "right" or sl.side == "both"), "its right end is angled")
+    local k = sl.cut / sl.ref.height
+    local B = h.column.T
+    local top = sl.ref.height - r.main:GetHeight() + B
+    local want = B * math.sqrt(1 + k * k) + k * top
+    T.truthy(want - B > 2, "the edge is well inside the bar")
+    local _, _, _, x = r.main.bar:GetPoint(2)
+    T.near(-x, want, 0.01, "a full fill ends at the edge, not behind it")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

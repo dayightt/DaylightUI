@@ -47,15 +47,16 @@ local function make(kind)
     Model.WAIT = 2          -- seconds to wait for the model before showing it anyway
     -- Camera distance as a fraction of the game's, before the width pull-back.
     -- The pet keeps the game's framing.
-    Model.ZOOM = kind == "pet" and 1 or 0.43
+    Model.ZOOM = kind == "pet" and 1 or 0.4
     Model.ROOM = 1.6        -- max zoom-out with the wheel, relative to the start
-    Model.FILL = 0.8        -- tall models (night elf, tauren) back off until they fill this much of the height. 0.92 touched both edges
+    Model.FILL = 0.88        -- tall models (night elf, tauren) back off until they fill this much of the height. 0.92 touched both edges
     Model.GLOW = DUI.MEDIA .. "char-glow.png"
     Model.GLOW_ALPHA = 0.3
-    Model.GLOW_W, Model.GLOW_H = 1.0, 0.95   -- glow size relative to the model
+    Model.GLOW_W, Model.GLOW_H = 1.25, 1.05  -- glow size relative to the model
     Model.GLOW_UP = 0.04                     -- glow center offset up, as a fraction of height
+    Model.SWELL, Model.SWELL_ALPHA = 1.25, 1 -- an enchant's flash: the glow grows this much and brightens to this
     Model.SHADOW_ALPHA = 0.6
-    Model.SHADOW_W, Model.SHADOW_H = 0.5, 26
+    Model.SHADOW_W, Model.SHADOW_H = 0.65, 34
     Model.FEET = 0.12                        -- shadow center, as a fraction of height from the bottom
 
     function Model.Actor()
@@ -79,7 +80,8 @@ local function make(kind)
         holder.shadow:SetTexture(Model.GLOW)
         holder.shadow:SetVertexColor(0, 0, 0, Model.SHADOW_ALPHA)
         holder:SetScript("OnSizeChanged", Model.Place)
-        local ok, scene = pcall(CreateFrame, "ModelScene", nil, holder, "ModelSceneMixinTemplate")
+        -- The game's character sheet scene template: right drag pans the camera (PanningModelSceneMixin).
+        local ok, scene = DUI.SafeReturn(CreateFrame, "ModelScene", nil, holder, "PanningModelSceneMixinTemplate")
         if ok and scene then
             scene:SetAllPoints(holder)
             scene:EnableMouse(true)
@@ -105,6 +107,22 @@ local function make(kind)
         h.shadow:ClearAllPoints()
         h.shadow:SetPoint("CENTER", h, "BOTTOM", 0, ht * Model.FEET)
         h.shadow:SetSize(w * Model.SHADOW_W, Model.SHADOW_H)
+    end
+
+    -- An enchant landed on your gear: the glow behind you swells and settles, as
+    -- the game's character window flashes over its model. Nothing with motion off
+    -- or the glow turned off.
+    function Model.Swell()
+        local h, M = Model.holder, DUI.Motion
+        if not (h and h.glow:IsShown() and M.On()) then return end
+        local function step(k)
+            ns.Colors.Glow(h.glow, Model.GLOW_ALPHA + (Model.SWELL_ALPHA - Model.GLOW_ALPHA) * k)
+            local s = 1 + (Model.SWELL - 1) * k
+            h.glow:SetSize((h:GetWidth() or 0) * Model.GLOW_W * s, (h:GetHeight() or 0) * Model.GLOW_H * s)
+        end
+        M.Tween(h.glow, 0, 1, M.NORMAL, step, function()
+            M.Tween(h.glow, 1, 0, M.SLOW, step, function() Model.Place(); Model.Paint() end)
+        end)
     end
 
     function Model.Paint()
@@ -139,10 +157,10 @@ local function make(kind)
         scene:SetAlpha(0)
         Model.Offset(0)
         if kind == "pet" then
-            local ok, done = pcall(setUpPet, scene)
+            local ok, done = DUI.SafeReturn(setUpPet, scene)
             if not (ok and done) then Model.actor = nil end
         else
-            pcall(ModelSceneUtil.SetUpCharacterSheetScene, scene)
+            DUI.SafeCall(ModelSceneUtil.SetUpCharacterSheetScene, scene)
         end
         Model.waited, Model.waiting = 0, true
         Model.ride = { t = 0, rise = rise or 0 }
@@ -151,20 +169,20 @@ local function make(kind)
 
     function Model.Dress(slot)
         local a = Model.Actor()
-        if a and type(a.DressPlayerSlot) == "function" and type(slot) == "number" then pcall(a.DressPlayerSlot, a, slot) end
+        if a and type(a.DressPlayerSlot) == "function" and type(slot) == "number" then DUI.SafeCall(a.DressPlayerSlot, a, slot) end
     end
 
     -- Shows an item on the model without putting it on. A bare number would be
     -- read as an appearance, so it takes an item link.
     function Model.TryOn(link)
         local a = Model.Actor()
-        if a and type(a.TryOn) == "function" and type(link) == "string" then pcall(a.TryOn, a, link) end
+        if a and type(a.TryOn) == "function" and type(link) == "string" then DUI.SafeCall(a.TryOn, a, link) end
     end
 
     -- Back to the gear you have on.
     function Model.Redress()
         local a = Model.Actor()
-        if a and type(a.Dress) == "function" then pcall(a.Dress, a) end
+        if a and type(a.Dress) == "function" then DUI.SafeCall(a.Dress, a) end
     end
 
     -- Frames closer than the game does, starting from the distance it set. The
@@ -247,7 +265,7 @@ local function make(kind)
         local function limit(get, set, keep)
             if type(cam[get]) ~= "function" or type(cam[set]) ~= "function" then return end
             local ok, v = pcall(cam[get], cam)
-            if ok and type(v) == "number" and keep(v) then pcall(cam[set], cam, keep(v)) end
+            if ok and type(v) == "number" and keep(v) then DUI.SafeCall(cam[set], cam, keep(v)) end
         end
         limit("GetMinZoomDistance", "SetMinZoomDistance", function(min) return min > want and want or nil end)
         limit("GetMaxZoomDistance", "SetMaxZoomDistance", function(max)
@@ -263,8 +281,8 @@ local function make(kind)
             if okMin and type(min) == "number" and d < min then d = min end
             if okMax and type(max) == "number" and d > max then d = max end
         end
-        pcall(cam.SetZoomDistance, cam, d)
-        if type(cam.SnapAllInterpolatedValues) == "function" then pcall(cam.SnapAllInterpolatedValues, cam) end
+        DUI.SafeCall(cam.SetZoomDistance, cam, d)
+        if type(cam.SnapAllInterpolatedValues) == "function" then DUI.SafeCall(cam.SnapAllInterpolatedValues, cam) end
     end
 
     -- Offsets the scene by y px. A 3D model doesn't follow the window's lift

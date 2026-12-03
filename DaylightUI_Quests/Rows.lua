@@ -17,13 +17,68 @@ Rows.CHEVRON = 12
 Rows.ZONE_CHEVRON = 10
 Rows.LIFT = 1          -- how far a hovered quest title moves toward white
 Rows.GLOW = DUI.MEDIA .. "glow.png"
-Rows.HI_PAD = 2        -- the hover wash past a quest's top and bottom (half the compact gap)
+Rows.HI_PAD = 2        -- a dragged zone's card past its quests' top and bottom
+Rows.HI_PAD_BOTTOM = 5 -- the hover wash below a quest's last line of text (its height already holds the letters' tails); less where the gap is smaller
 Rows.GLOW_SIZE = 30    -- glow behind a hovered icon
 Rows.GLOW_ALPHA = 0.85
 Rows.glowParent = nil  -- the tracker's holder, outside the list (which clips)
 Rows.Effects = {}      -- filled in by the motion code; empty means nothing plays
 
 local pools = {}
+
+-- The wash behind a hovered quest: flush with the row at its sides, like every list row's
+-- wash, with half the gap above the title and a little room below. Its bottom follows the
+-- last line's real text (not the block's height, which is an estimate and ends with the gap
+-- to the next quest): a wrapped description and a counted objective got different amounts
+-- of air under them. The first paint of a row has no lines yet, so a block's own end stands in.
+function Rows.PlaceWash(f, b)
+    local gap = b and b.gap or 0
+    local last = b and b.lines and b.lines[#b.lines]
+    local bottom
+    if last then
+        local l = f.lines[last.key]
+        local label = l and l.label
+        -- Painted on every render: the same last line, text, width and font as the
+        -- last measured one leave the wash where it is, without measuring again.
+        local text, w, font, size, flags
+        if label and label.GetText then
+            text, w = label:GetText(), label:GetWidth()
+            font, size, flags = label:GetFont()
+            if DUI.IsSecret(text) or DUI.IsSecret(w) then text = nil end
+        end
+        local was = f.washAt
+        if text and was and was.label == label and was.text == text and was.w == w and was.font == font
+            and was.size == size and was.flags == flags and was.gap == gap and was.y == last.y then
+            return
+        end
+        local sh = label and label.GetStringHeight and label:GetStringHeight()
+        if type(sh) == "number" and not DUI.IsSecret(sh) and sh > 0 then
+            bottom = last.y + sh
+            if text then
+                was = was or {}
+                f.washAt = was
+                was.label, was.text, was.w, was.font, was.size, was.flags = label, text, w, font, size, flags
+                was.gap, was.y = gap, last.y
+            else
+                f.washAt = nil
+            end
+        else
+            bottom = last.y + (last.h or 0)
+            f.washAt = nil
+        end
+    else
+        f.washAt = nil
+    end
+    f.hi:ClearAllPoints()
+    -- Above, half the gap to the quest before it.
+    f.hi:SetPoint("TOPLEFT", f, "TOPLEFT", 0, math.ceil(gap / 2))
+    if bottom then
+        -- Never into the next quest's title: a compact list's gap is smaller than the pad.
+        f.hi:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, -(bottom + math.min(Rows.HI_PAD_BOTTOM, math.max(0, gap - 1))))
+    else
+        f.hi:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, gap - Rows.HI_PAD_BOTTOM)
+    end
+end
 
 local function newBlock(kind, parent)
     local f = CreateFrame("Button", nil, parent)
@@ -45,14 +100,13 @@ local function newBlock(kind, parent)
         f.chevron:SetTexture(Look.CHEVRON)
         f.chevron:SetSize(Rows.ZONE_CHEVRON, Rows.ZONE_CHEVRON)
     else
-        -- The shared list-row hover wash, as in the quest log, reaching half the
-        -- gap above and below so the hovered quest reads as one block.
+        -- The shared list-row hover wash, as in the quest log: flush with the row at its
+        -- sides, half the gap above the title and a little under the last line (Rows.PlaceWash).
         local W = DUI.Win.Parts
         f.hi = f:CreateTexture(nil, "BACKGROUND")
         f.hi:SetTexture(W.WHITE)
-        f.hi:SetVertexColor(W.HI[1], W.HI[2], W.HI[3], W.HI[4])
-        f.hi:SetPoint("TOPLEFT", f, "TOPLEFT", 0, Rows.HI_PAD)
-        f.hi:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, -Rows.HI_PAD)
+        DUI.Palette.Paint(f.hi, "SetVertexColor", W.HI)
+        Rows.PlaceWash(f)
         f.hi:Hide()
         for _, name in ipairs({ "ring", "ready", "failed" }) do
             local t = f:CreateTexture(nil, "ARTWORK")
@@ -73,12 +127,17 @@ function Rows.Get(kind, parent)
     local f = list and table.remove(list)
     if f then f:SetParent(parent) else f = newBlock(kind, parent) end
     f.key, f.block, f.painted, f.state, f.lift, f.hovered = nil, nil, nil, nil, nil, nil
-    -- A header's count may have been making room for the list's controls (Tracker.lua),
-    -- so a reused one starts plain at full alpha.
+    -- A header's count and title may have been making room for the list's controls
+    -- (Tracker.lua), so a reused one starts plain at full alpha.
     if f.countGoal ~= nil then
         f.countGoal = nil
         DUI.Motion.Tween(f.count, 1, 1, 0)
         f.count:SetAlpha(1)
+    end
+    if f.labelGoal ~= nil then
+        f.labelGoal = nil
+        DUI.Motion.Tween(f.label, 1, 1, 0)
+        f.label:SetAlpha(1)
     end
     f:SetAlpha(1)
     f:Show()
@@ -86,7 +145,11 @@ function Rows.Get(kind, parent)
 end
 
 local function parts(l)
-    if l.kind == "title" then return { l.label, l.tag, l.party, l.voice } end
+    if l.kind == "title" then
+        local list = { l.label, l.tag, l.party, l.voice }
+        for _, slot in pairs(l.slots or {}) do list[#list + 1] = slot end
+        return list
+    end
     return { l.label, l.count, l.tick, l.bar }
 end
 
@@ -208,6 +271,38 @@ local function paintVoice(f, l, ln, b, look, animate)
     end
 end
 
+-- Other addons' slots (DaylightUI.API's AddQuestSlot): a plain frame each, at the
+-- right end of the title line before the Play button and party mark, as tall as
+-- the title's first line. Made once per line and key, handed to the addon's draw
+-- after every layout; a slot this quest doesn't show is hidden.
+local function paintSlots(f, l, ln, b, look)
+    local R = DUI.APIReport
+    local want = {}
+    local right = (ln.party and Layout.PARTY_W or 0) + (ln.voice and Layout.VOICE_W or 0)
+    local h = math.floor(look.s.title + Layout.LEADING + 0.5)
+    for _, s in ipairs(ln.slots or {}) do
+        l.slots = l.slots or {}
+        local slot = l.slots[s.key]
+        if not slot then
+            slot = CreateFrame("Frame", nil, f)
+            l.slots[s.key] = slot
+        end
+        want[s.key] = true
+        right = right + Layout.SLOT_GAP
+        slot:ClearAllPoints()
+        slot:SetPoint("TOPRIGHT", f, "TOPRIGHT", -right, -ln.y)
+        slot:SetSize(s.w, h)
+        slot:SetAlpha(f.dim or 1)
+        slot:Show()
+        right = right + s.w
+        local ok = b.quest ~= nil and type(R) == "table" and R.QuestSlotDraw and R.QuestSlotDraw(s.key, slot, b.quest)
+        if not ok then slot:Hide() end
+    end
+    for key, slot in pairs(l.slots or {}) do
+        if not want[key] then slot:Hide() end
+    end
+end
+
 local function paintTimer(l, secs, look)
     l.label:SetText(Rows.TimerText(secs))
     l.label:SetTextColor(Look.Color(look, (secs or 0) < 60 and "timerUrgent" or "timer"))
@@ -253,11 +348,12 @@ local function paintLine(f, l, ln, b, look, fx)
     if ln.kind == "title" then
         Style.SetTextSize(l.label, s.title)
         l.label:SetText(ln.text)
-        local room = Layout.TitleRoom(W, ln.tag, ln.party, ln.voice)
+        local room = Layout.TitleRoom(W, ln.tag, ln.party, ln.voice, ln.slots)
         place(l.label, f, Layout.TITLE_X, ln.y, room)
         paintTag(f, l, ln, look, room)
         paintParty(f, l, ln, look, fx and l.last ~= nil)
         paintVoice(f, l, ln, b, look, fx and l.last ~= nil)
+        paintSlots(f, l, ln, b, look)
         local r, g, bl
         if b.quest then r, g, bl = Look.TitleColor(look, b.quest) else r, g, bl = Look.Color(look, "header") end
         if fx and l.last and Rows.Effects.TitleColor then
@@ -276,7 +372,10 @@ local function paintLine(f, l, ln, b, look, fx)
         Style.SetTextSize(l.count, s.objective)
         l.count:ClearAllPoints()
         l.count:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -ln.y)
-        l.count:SetText(o.kind == "count" and (o.have .. "/" .. o.need) or (o.kind == "bar" and (o.pct .. "%")) or "")
+        -- The count rolls to its new number (only the digits that changed move); a
+        -- line reused for another objective is written at once.
+        DUI.Motion.Roll(l.count, o.kind == "count" and (o.have .. "/" .. o.need) or (o.kind == "bar" and (o.pct .. "%")) or "",
+            nil, tostring(f.key) .. tostring(l.key))
         l.count:SetTextColor(Look.Color(look, "count"))
         l.count:SetShown(counted and not o.done)
         l.tick:ClearAllPoints()
@@ -301,7 +400,8 @@ local function paintLine(f, l, ln, b, look, fx)
             paintTimer(l, b.quest and b.quest.timer, look)
         else
             l.label:SetText(ln.text)
-            l.label:SetTextColor(Look.Color(look, ln.kind == "failed" and "failed" or "objective"))
+            if ln.kind == "popup" then Style.InkText(l.label, "pop")   -- what a click does, in the accent
+            else l.label:SetTextColor(Look.Color(look, ln.kind == "failed" and "failed" or "objective")) end
         end
     end
 end
@@ -315,27 +415,86 @@ local function turnChevron(f, b)
     end
 end
 
+-- The Quests header's filter, when the option puts it under the line: All / This zone
+-- side by side on the right, as Daylight UI's own words. A word is a W.Link (quiet, the
+-- accent and a growing line on hover); the one showing is a W.Tab (lit, its line grown
+-- in when picked). Made when a header first has one; a header without it hides them.
+Rows.FILTER_PAD = 4   -- each side of a word
+Rows.FILTER_SEP = 8   -- the slash between the two
+local function filterWord(parent, text, id)
+    local w = { id = id, text = text }
+    w.link = DUI.Widgets.Link(parent, 10)
+    w.link.SetLabel(text)
+    w.link:SetScript("OnClick", function() ns.Tracker.PickFilter(id) end)
+    w.tab = DUI.Widgets.Tab(parent, text, { size = 10, under = 2 })
+    w.tab:SetScript("OnClick", function() ns.Tracker.PickFilter(id) end)
+    return w
+end
+
+local function paintFilter(f, b, look)
+    local words = f.filterWords
+    if not b.filter then
+        if words then for _, w in ipairs(words) do w.link:Hide(); w.tab:Hide() end; f.sep:Hide() end
+        return
+    end
+    if not words then
+        words = { filterWord(f, ALL or DUI.L["All"], "all"), filterWord(f, DUI.L["This zone"], "zone") }
+        f.filterWords = words
+        f.sep = Style.Text(f, 10, "CENTER", ns.MEDIA.font)
+        f.sep:SetText("/")
+        DUI.Palette.Paint(f.sep, "SetTextColor", Style.INK.OFF, 1)
+    end
+    local size, wordH = look.s.zone, look.s.zone + 4
+    Style.SetTextSize(f.sep, size)
+    f.sep:SetWidth(Rows.FILTER_SEP)
+    f.sep:ClearAllPoints()
+    f.sep:Show()
+    local y = Layout.HEADER_TOP + b.textH + Layout.HEADER_PAD + Layout.HEADER_LINE + 3
+    local right = f
+    for i = #words, 1, -1 do
+        local w = words[i]
+        Style.SetTextSize(w.link.text, size)
+        Style.SetTextSize(w.tab.text, size)
+        w.link.SetLabel(w.text)
+        w.tab.FitWidth(0, 1)
+        for _, h in ipairs({ w.link, w.tab }) do
+            h:SetHeight(wordH)
+            h:ClearAllPoints()
+            if i == #words then h:SetPoint("TOPRIGHT", f, "TOPRIGHT", -Rows.FILTER_PAD, -y)
+            else h:SetPoint("RIGHT", f.sep, "LEFT", 0, 0) end
+        end
+        local picked = b.filter == w.id
+        w.link:SetShown(not picked)
+        w.tab:SetShown(picked)
+        -- The line grows in when the player picks it, not when a row is repainted.
+        w.tab.Pick(picked, picked and f.painted == true and w.shown == false)
+        w.shown = picked
+    end
+    f.sep:SetPoint("RIGHT", words[#words].link, "LEFT", 0, 0)
+end
+
 local function paintHeader(f, b, look)
     local s = look.s
     Style.SetTextSize(f.label, s.header)
     Look.PaintText(f.label, look, "header", DUI.Style.Upper(b.label))
     f.label:ClearAllPoints()
-    f.label:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+    f.label:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -Layout.HEADER_TOP)
     Style.SetTextSize(f.count, s.header)
-    f.count:SetText(b.count)
+    DUI.Win.Parts.Count(f.count, b.count, b.key)   -- the log's n/max and a folded zone's count roll
     f.count:SetTextColor(Look.Color(look, "done"))
     f.count:ClearAllPoints()
-    f.count:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(Rows.CHEVRON + 4), 0)
+    f.count:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(Rows.CHEVRON + 4), -Layout.HEADER_TOP)
     f.chevron:ClearAllPoints()
-    f.chevron:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -1)
+    f.chevron:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -1 - Layout.HEADER_TOP)
     Rows.LightChevron(f, false, true)
     turnChevron(f, b)
     Look.PaintTexture(f.rule, look, "headerLine", 0.9)
     f.rule:ClearAllPoints()
-    local y = b.textH + Layout.HEADER_PAD
+    local y = Layout.HEADER_TOP + b.textH + Layout.HEADER_PAD
     f.rule:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -y)
     f.rule:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -y)
     f.rule:SetHeight(Layout.HEADER_LINE)
+    paintFilter(f, b, look)
 end
 
 local function paintZone(f, b, look)
@@ -351,16 +510,48 @@ local function paintZone(f, b, look)
     if not f.hovered then Rows.LightChevron(f, false, true) end
     turnChevron(f, b)
     Style.SetTextSize(f.count, look.s.zone)
-    f.count:SetText(b.count)
+    DUI.Win.Parts.Count(f.count, b.count, b.key)   -- the log's n/max and a folded zone's count roll
     f.count:SetTextColor(Look.Color(look, "done"))
     f.count:ClearAllPoints()
     f.count:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(Rows.CHEVRON + 4), -Layout.ZONE_TOP)
     f.count:SetShown(b.folded == true)
 end
 
+-- A pop-up (the client's list): an accent "!" in the icon's place, an accent edge
+-- on the left and a faint wash fading to the right. Made the first time a row
+-- shows one, hidden on rows that don't.
+Rows.POPUP_EDGE = 2
+Rows.POPUP_WASH = 0.14
+local function paintPopup(f, on)
+    if not on then
+        if f.bang then f.bang:Hide(); f.edge:Hide(); f.wash:Hide() end
+        return
+    end
+    if not f.bang then
+        f.bang = Style.Text(f, Style.SIZE.body, "CENTER")
+        f.bang:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+        f.bang:SetWidth(Layout.ICON)
+        f.edge = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+        f.edge:SetTexture(Look.WHITE)
+        f.edge:SetPoint("TOPRIGHT", f, "TOPLEFT", -3, Rows.HI_PAD)
+        f.edge:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", -3, -Rows.HI_PAD)
+        f.wash = f:CreateTexture(nil, "BACKGROUND")
+        f.wash:SetTexture(Look.WHITE)
+        f.wash:SetPoint("TOPLEFT", f, "TOPLEFT", -3, Rows.HI_PAD)
+        f.wash:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, -Rows.HI_PAD)
+    end
+    f.edge:SetWidth(DUI.Pixel.Px(f, Rows.POPUP_EDGE))
+    Style.PaintAccentText(f.bang, "!")
+    Style.PaintAccent(f.edge, 1, "VERTICAL")
+    local r, g, b = Style.Accent()
+    f.wash:SetGradient("HORIZONTAL", CreateColor(r, g, b, Rows.POPUP_WASH), CreateColor(r, g, b, 0))
+    f.bang:Show(); f.edge:Show(); f.wash:Show()
+end
+
 local function paintBlock(f, b, look, opts, events)
     local q = b.quest
     local state = q and q.state or nil
+    paintPopup(f, state == "popup")
     f.ring:SetShown(state == "active")
     f.ring:SetVertexColor(unpack(Look.RING))
     f.ready:SetShown(state == "ready")
@@ -389,14 +580,16 @@ local function paintBlock(f, b, look, opts, events)
     end
 end
 
+-- What a paint reports (events.ready), one table reused: callers read it at once.
+local NO_OPTS, events = {}, {}
 function Rows.Paint(f, b, look, opts)
-    opts = opts or {}
-    local events = {}
+    opts = opts or NO_OPTS
+    events.ready = nil
     f.key, f.block = b.key, b
     f:SetHeight(math.max(1, b.h))
     if b.kind == "header" then paintHeader(f, b, look)
     elseif b.kind == "zone" then paintZone(f, b, look)
-    else paintBlock(f, b, look, opts, events) end
+    else paintBlock(f, b, look, opts, events); Rows.PlaceWash(f, b) end
     f.painted = true
     Rows.look = look
     if f.lift then Rows.Lift(f, f.lift) end   -- currently hovered
@@ -495,7 +688,7 @@ function Rows.LightChevron(f, on, now)
     local fr, fg, fb = c[1], c[2], c[3]
     DUI.Motion.Tween(c, 0, 1, DUI.Motion.FAST, function(k)
         c[1], c[2], c[3] = fr + (r - fr) * k, fg + (g - fg) * k, fb + (b - fb) * k
-        f.chevron:SetVertexColor(c[1], c[2], c[3])
+        DUI.Palette.Paint(f.chevron, "SetVertexColor", c, 1)
     end)
 end
 
@@ -557,14 +750,12 @@ function E.Objective(f, l, last, o, look)
         Rows.Sheen(l, f)
         Motion.Pop(l.tick, 0.6, Motion.NORMAL)
         lerpColor(l.label, { Look.Color(look, "objective") }, { Rows.ObjColor(look, o) }, Motion.SLOW, "quests:obj:" .. tostring(f.key) .. l.key)
-    elseif o.kind == "count" and type(last.have) == "number" and o.have > last.have then
-        Motion.Bump(l.count, 1.15, Motion.FAST)
     end
 end
 
 function E.TitleColor(f, l, from, to)
     if from[1] == to[1] and from[2] == to[2] and from[3] == to[3] then
-        l.label:SetTextColor(to[1], to[2], to[3])
+        DUI.Palette.Paint(l.label, "SetTextColor", to, 1)
         return
     end
     lerpColor(l.label, from, to, Motion.SLOW, "quests:title:" .. tostring(f.key))

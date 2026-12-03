@@ -7,11 +7,27 @@ branch's newest commit (api.github.com/repos/Gethe/wow-ui-source/commits/forever
 run this, then run the whole test suite.
 
     py tools/fetch_blizzard.py
+
+The game's Cooldown Manager catalogue (which spells each class's rows hold)
+is committed as tests/cooldown_sets.lua, so every PC and GitHub test the same
+data. Blizzard changes it with patches and hotfixes; to take the new data, run
+
+    py tools/fetch_blizzard.py --cdm
+
+which downloads wago.tools' tables for WoW: Forever fresh into tools/bin/wago/
+and rewrites that file. Then run the Cooldown Manager tests and commit it.
+wago.tools has no way to ask for one build, and its plain table address can
+hand back a cached copy days old, so each download adds a query that misses
+the cache.
 """
+import csv
 import json
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -21,6 +37,33 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "b
 FILES = [
     "Interface/AddOns/Blizzard_ActionBar/Shared/ActionButton.lua",
 ]
+# The game's Cooldown Manager and the shared code it runs on (tests/cdmworld.lua
+# loads them in this order).
+BASE = "Interface/AddOns/Blizzard_SharedXMLBase/"
+FILES += [BASE + name + ".lua" for name in (
+    "Mixin", "TableUtil", "FunctionUtil", "EnumUtil", "Flags", "MathUtil", "SecureTypes", "ProxyUtil",
+    "FrameUtil", "Pools", "CallbackRegistry", "GlobalCallbackRegistry", "CvarUtil", "AnchorUtil")]
+FILES += [
+    "Interface/AddOns/Blizzard_SharedXML/GridLayoutUtil.lua",
+    "Interface/AddOns/Blizzard_SharedXML/LayoutFrame.lua",
+    "Interface/AddOns/Blizzard_SharedXML/LayoutFrame.xml",
+    "Interface/AddOns/Blizzard_FrameXMLUtil/Cooldown.lua",
+    "Interface/AddOns/Blizzard_VisualAlerts/VisualAlertTarget.lua",
+    "Interface/AddOns/Blizzard_ManagedFrameSystem/Shared/ManagedFrameSystem.lua",
+]
+VIEWER = "Interface/AddOns/Blizzard_CooldownViewer/"
+FILES += [VIEWER + name for name in (
+    "CooldownViewerSettingsConstants.lua", "CooldownViewerUtil.lua", "CooldownViewerSecure.lua",
+    "CooldownViewerVisualAlertTarget.lua", "CooldownViewerAlert.lua", "CooldownViewerItemData.lua",
+    "CooldownViewer.lua", "CooldownViewer.xml")]
+# wago.tools tables (product wowf) behind tests/cooldown_sets.lua.
+WAGO_URL = "https://wago.tools/db2/%s/csv?product=wowf&fresh=%d"
+CATALOGUE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "cooldown_sets.lua")
+WAGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bin", "wago")
+WAGO = ["CooldownSetSpell", "CooldownSetLinkedSpell", "SpellEffect", "SpellName"]
+# SpellEffect.Effect values that make something which casts for you: a summon
+# (28), a game object (50, 76, 104-107: traps), a pet (56), a totem (87-90).
+SUMMON_EFFECTS = {28, 50, 56, 76, 87, 88, 89, 90, 104, 105, 106, 107}
 # Every widget type's methods, for the stricter fake game (tests/widget_api.lua).
 DOC_DIR = "Interface/AddOns/Blizzard_APIDocumentationGenerated/"
 
@@ -69,7 +112,73 @@ def tree_paths():
         return git("ls-tree", "-r", "--name-only", "FETCH_HEAD").splitlines()
 
 
+def wago(name):
+    """One wago.tools table as rows, from tools/bin/wago/ (refresh_wago fills it)."""
+    path = os.path.join(WAGO_DIR, name + ".csv")
+    with open(path, encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def refresh_wago():
+    """Every table cooldown_sets reads, downloaded fresh. The same moment for all
+    of them, so they never come from two versions of the game's data."""
+    shutil.rmtree(WAGO_DIR, ignore_errors=True)
+    os.makedirs(WAGO_DIR)
+    stamp = int(time.time())
+    for name in WAGO:
+        with open(os.path.join(WAGO_DIR, name + ".csv"), "wb") as f:
+            f.write(get(WAGO_URL % (name, stamp)))
+
+
+def cooldown_sets():
+    """tests/cooldown_sets.lua: every row of the Cooldown Manager catalogue
+    with its linked spells, the spell's name, whether the spell itself puts an
+    aura on something (aura) and only ever on the caster (selfAura), which of
+    its linked spells do (linkAuras), and whether it makes a totem, trap or
+    other summon (summons), whose auras aren't cast by the player."""
+    links, names, auras, summons, leads = {}, {}, {}, set(), {}
+    for r in wago("CooldownSetLinkedSpell"):
+        links.setdefault(r["CooldownSetSpellID"], []).append(int(r["SpellID"]))
+    for r in wago("SpellName"):
+        names[r["ID"]] = r["Name_lang"]
+    for r in wago("SpellEffect"):
+        if int(r["EffectAura"]) > 0:
+            auras.setdefault(r["SpellID"], []).append(int(r["ImplicitTarget_0"]))
+        if int(r["Effect"]) in SUMMON_EFFECTS:
+            summons.add(r["SpellID"])
+        # A spell that only teaches or triggers another (Mana Spring Totem's row).
+        if int(r["Effect"]) in (36, 64) and int(r["EffectTriggerSpell"]) > 0:
+            leads.setdefault(r["SpellID"], []).append(r["EffectTriggerSpell"])
+    rows = sorted(wago("CooldownSetSpell"), key=lambda r: int(r["ID"]))
+    lines = ["-- The game's Cooldown Manager catalogue, made by `py tools/fetch_blizzard.py --cdm`", "-- from wago.tools (product wowf). Kept fixed so the tests don't change under you.", "return {"]
+    for r in rows:
+        targets = auras.get(r["SpellID"])
+        name = names.get(r["SpellID"], "").replace("\\", "\\\\").replace('"', '\\"')
+        fields = [
+            "id = %d" % int(r["ID"]), "set = %d" % int(r["CooldownSetID"]), "spell = %d" % int(r["SpellID"]),
+            "category = %d" % int(r["Category"]), "flags = %d" % int(r["Flags"]), "order = %d" % int(r["OrderIndex"]),
+            "spellCategory = %d" % int(r["SpellCategoryID"]), "equipSlot = %d" % int(r["EquipSlot"]),
+            'name = "%s"' % name,
+            "aura = %s" % ("true" if targets else "false"),
+            "selfAura = %s" % ("true" if targets and all(t == 1 for t in targets) else "false"),
+            "links = { %s }" % ", ".join(str(i) for i in links.get(r["ID"], [])),
+            "linkAuras = { %s }" % ", ".join(str(i) for i in links.get(r["ID"], []) if str(i) in auras),
+            "summons = %s" % ("true" if r["SpellID"] in summons
+                              or any(t in summons for t in leads.get(r["SpellID"], [])) else "false"),
+        ]
+        lines.append("    { " + ", ".join(fields) + " },")
+    lines.append("}")
+    with open(CATALOGUE, "w", encoding="utf-8", newline=chr(10)) as f:
+        f.write(chr(10).join(lines) + chr(10))
+    return len(rows)
+
+
 def main():
+    if "--cdm" in sys.argv[1:]:
+        refresh_wago()
+        print(f"tests/cooldown_sets.lua: {cooldown_sets()} rows of the Cooldown Manager catalogue, "
+              "fresh from wago.tools. Run the Cooldown Manager tests, then commit it.")
+        return
     paths, api = list(FILES), []
     for p in tree_paths():
         name = os.path.basename(p)

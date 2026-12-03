@@ -53,9 +53,9 @@ function Combo.Create(target)
         c.pips[i] = pip
     end
     DUI.Gradients.ComboSweep(c)    -- the light at max points
-    for _, e in ipairs(EVENTS) do pcall(c.RegisterUnitEvent, c, e, "player") end
+    for _, e in ipairs(EVENTS) do DUI.SafeCall(c.RegisterUnitEvent, c, e, "player") end
     -- Points carried onto a new target keep their count without a power event.
-    pcall(c.RegisterEvent, c, "COMBO_TARGET_CHANGED")
+    DUI.SafeCall(c.RegisterEvent, c, "COMBO_TARGET_CHANGED")
     -- Energy ticks and finisher spends fire the same event, so only redraw
     -- the row when the count actually changed (Gradients.ComboSame).
     c:SetScript("OnEvent", function(self, event, _, powerType)
@@ -63,6 +63,26 @@ function Combo.Create(target)
         Combo.Update(self)
     end)
     return c
+end
+
+-- The row on its own (combo.anchor "free"): a holder on UIParent with its own
+-- unlock handle. It shows and hides with the target frame through its scripts
+-- and fades with it (the target's fade list, Units.lua), never anchored to the
+-- protected frame.
+Combo.KEY = "unitframes.combo"
+Combo.HOME = { "CENTER", nil, "CENTER", 0, -140 }
+
+function Combo.CreateHolder(c)
+    if not c then return nil end
+    local f = c.target
+    local h = CreateFrame("Frame", "DaylightUIComboPoints", UIParent)
+    ns.UF.LiftPiece(h, f)
+    h:SetSize(1, 1)
+    h:Hide()
+    f:HookScript("OnShow", function() if h.want then h:Show() end end)
+    f:HookScript("OnHide", function() h:Hide() end)
+    c.holder = h
+    return h
 end
 
 -- Pip height: the setting, or automatic (a little over half the width).
@@ -89,11 +109,28 @@ end
 function Combo.Layout(c, cfg)
     if not c then return end
     c.enabled = cfg.enabled
-    local onPlayer = cfg.anchor == "player" and ns.frames and ns.frames.player
+    local free = cfg.anchor == "free" and c.holder ~= nil
+    local onPlayer = not free and cfg.anchor == "player" and ns.frames and ns.frames.player
     local f = onPlayer or c.target
-    local h = Combo.Height(cfg)
-    local gap = cfg.gap or Combo.GAP
-    local w = pipWidth(cfg, f, gap)
+    c.at = free and "free" or onPlayer and "player" or "target"
+    if c.holder then
+        local h = c.holder
+        h.want = free and cfg.enabled and true or false
+        c:SetParent(free and h or c.target)
+        if free then
+            h:SetScale(DUI.Movers.Scale(Combo.KEY))
+            h:SetShown(h.want and c.target:IsShown())
+        else
+            h:Hide()
+        end
+        DUI.Movers.Suspend(Combo.KEY, not h.want)
+    end
+    -- Whole screen pixels for every pip: a size between pixels blurs a 2 px
+    -- border unevenly from one pip to the next.
+    local px = Pixel.Px(c, 1)
+    local h = math.max(px, Pixel.Snap(c, Combo.Height(cfg)))
+    local gap = Pixel.Snap(c, cfg.gap or Combo.GAP)
+    local w = math.max(px, Pixel.Snap(c, pipWidth(cfg, f, gap)))
     local border = cfg.border or Combo.BORDER_PX
     local cut = Pixel.Snap(c, h * 0.5)
     local T = Pixel.Px(c, border)
@@ -123,8 +160,23 @@ function Combo.Layout(c, cfg)
     end
     local vert, rel = above and "BOTTOM" or "TOP", above and "TOP" or "BOTTOM"
     c:ClearAllPoints()
-    c:SetPoint(vert .. side, f, rel .. side, x + (cfg.x or 0), y + (cfg.y or 0))
     c:SetSize(Combo.MAX * (w + gap) - gap, h)
+    if free then
+        -- Placed by its handle: the holder is the row's size.
+        c:SetPoint("CENTER", c.holder, "CENTER", 0, 0)
+        c.holder:SetSize(c:GetWidth(), h)
+    else
+        c:SetPoint(vert .. side, f, rel .. side, x + (cfg.x or 0), y + (cfg.y or 0))
+    end
+    -- Each pip's ends, each set on its own: the inner one (slant) leans like the
+    -- frame's inner end, the outer one (slantOuter) is its own; either flips.
+    local innerOn, outerOn = cfg.slant ~= false, cfg.slantOuter == true
+    local ends, under
+    if onRight then
+        ends, under = Style.EndsOf(outerOn, cfg.slantUnderOuter, innerOn, cfg.slantUnder)
+    else
+        ends, under = Style.EndsOf(innerOn, cfg.slantUnder, outerOn, cfg.slantUnderOuter)
+    end
     for i, pip in ipairs(c.pips) do
         pip:ClearAllPoints()
         pip:SetPoint("TOPLEFT", c, "TOPLEFT", (i - 1) * (w + gap), 0)
@@ -134,7 +186,7 @@ function Combo.Layout(c, cfg)
         pip.bar:SetPoint("TOPLEFT", pip, "TOPLEFT", T, -T)
         pip.bar:SetPoint("BOTTOMRIGHT", pip, "BOTTOMRIGHT", -T, T)
         -- Angled like the target's inner end, so the row reads as part of it.
-        Style.Slant(pip, onRight and "right" or "left", cfg.slant == false and 0 or cut)
+        Style.Slant(pip, ends, ends and cut or 0, nil, under)
     end
     -- Colors: Color, the full color, and the Gradients page's pairs.
     DUI.Gradients.PaintCombo(c.pips, cfg)
@@ -153,7 +205,7 @@ end
 -- The personal display's row isn't under the target.
 local function tellCastBar(c)
     if c == ns.combo and ns.targetCastbarFree then
-        ns.CastBar.PipsUp(ns.targetCastbarFree, c:IsShown())
+        ns.CastBar.PipsUp(ns.targetCastbarFree, c:IsShown() and c.at == "target")
     end
 end
 

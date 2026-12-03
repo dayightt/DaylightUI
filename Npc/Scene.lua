@@ -148,7 +148,7 @@ end
 
 local function setCVar(name, v)
     local fn = (C_CVar and C_CVar.SetCVar) or SetCVar
-    if type(fn) == "function" then pcall(fn, name, tostring(v)) end
+    if type(fn) == "function" then DUI.SafeCall(fn, name, tostring(v)) end
 end
 
 local function kept()
@@ -358,7 +358,7 @@ end
 function Scene.Build(talk)
     if Scene.frame then return Scene.frame end
     -- Above action bars and unit frames, which fade out but come back on mouseover.
-    local f = Win.New({ name = Scene.NAME, back = "NPC", w = Scene.W, h = Scene.H, portrait = true, strata = "HIGH" })
+    local f = Win.New({ name = Scene.NAME, escape = false, back = "NPC", w = Scene.W, h = Scene.H, portrait = true, strata = "HIGH" })
     Scene.frame = f
     f.onClose = ns.Window.Goodbye
     f:SetIgnoreParentAlpha(true)   -- stays visible while the UI fades

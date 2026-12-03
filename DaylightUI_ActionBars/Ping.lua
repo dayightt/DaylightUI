@@ -100,14 +100,34 @@ function Ping.ShotBlind(info)
     return type(plain(info.startTime)) ~= "number" or type(plain(info.duration)) ~= "number"
 end
 
+-- One paint of every button (Buttons' flush) asks each spell once: the same spell
+-- on several bars, or a form's bar over the main one, reads one cooldown. The
+-- answers last only for that paint, so nothing older is ever used.
+local realOf = {}            -- spell id -> its answer during the current paint
+local realBatch, realAt = nil, nil
+function Ping.BeginPaint(batch)
+    if realBatch ~= batch then
+        for k in pairs(realOf) do realOf[k] = nil end
+        realBatch = batch
+    end
+    realAt = GetTime()
+end
+function Ping.EndPaint() realBatch, realAt = nil, nil end
+
 -- Is the cooldown on this slot a real one? info = the action's cooldown.
 function Ping.Real(slot, info)
     if GetTime() < Ping.lockUntil then return false end
     local id = ns.Buttons.SpellOf(slot)
     local S = C_Spell
     if type(id) == "number" and type(S) == "table" and type(S.GetSpellCooldown) == "function" then
+        local batched = realBatch ~= nil and realAt == GetTime()
+        if batched and realOf[id] ~= nil then return realOf[id] end
         local cd = S.GetSpellCooldown(id)
-        if type(cd) == "table" then return cd.isActive == true and plain(cd.isOnGCD) ~= true end
+        if type(cd) == "table" then
+            local real = cd.isActive == true and plain(cd.isOnGCD) ~= true
+            if batched then realOf[id] = real end
+            return real
+        end
     end
     return type(info) == "table" and info.isActive == true and plain(info.isOnGCD) ~= true
 end

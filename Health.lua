@@ -56,7 +56,7 @@ local function configOf(style)
     if configs[style] == nil then
         configs[style] = false
         if Health.TIERS[style] and CreateAbbreviateConfig then
-            local ok, c = pcall(CreateAbbreviateConfig, Health.TIERS[style])
+            local ok, c = DUI.SafeReturn(CreateAbbreviateConfig, Health.TIERS[style])
             if ok and c then configs[style] = { config = c } end
         end
     end
@@ -103,7 +103,7 @@ local function missing(u)
 end
 
 local function linear(c)
-    if Enum.LuaCurveType and c.SetType then pcall(c.SetType, c, Enum.LuaCurveType.Linear) end
+    if Enum.LuaCurveType and c.SetType then DUI.SafeCall(c.SetType, c, Enum.LuaCurveType.Linear) end
 end
 
 -- Missing health shows nothing at full. Its alpha comes from a curve (1 below
@@ -114,7 +114,7 @@ function Health.FullCurve()
     if fullCurve == nil then
         fullCurve = false
         if C_CurveUtil and C_CurveUtil.CreateCurve then
-            local ok, c = pcall(C_CurveUtil.CreateCurve)
+            local ok, c = DUI.SafeReturn(C_CurveUtil.CreateCurve)
             if ok and c then
                 linear(c)
                 c:AddPoint(0, 1)
@@ -132,7 +132,7 @@ local function hideAtFull(fs, u)
     if curve and UnitHealthPercent then
         local ok, a = pcall(UnitHealthPercent, u, true, curve)
         if ok then
-            pcall(fs.SetAlpha, fs, a)
+            DUI.SafeCall(fs.SetAlpha, fs, a)
             return
         end
     end
@@ -158,6 +158,33 @@ end
 function Health.Write(fs, format, u, sign, hideFull)
     fs:SetFormattedText(Health.Format(format, u, sign))
     if hideFull or format == "missing" then hideAtFull(fs, u) else fs:SetAlpha(1) end
+end
+
+-- Power text formats (unit frames and nameplates).
+Health.POWER_FORMATS = { value = "Power (2.3K)", percent = "Percent (80)", valuemax = "Power / max (2.3K / 2.9K)",
+                         both = "Power and percent (2.3K | 80%)", full = "Power (2,300)",
+                         fullboth = "Full power and percent (2,300 | 80%)", percentboth = "Percent and power (80% | 2.3K)" }
+Health.POWER_FORMAT_ORDER = { "value", "full", "percent", "valuemax", "both", "fullboth", "percentboth" }
+
+-- A unit's power as a format and its values (fmt, a, b), all may be secret and go
+-- straight into SetFormattedText. sign adds a % after the Percent format. Where the
+-- client can't give a percent, the plain number.
+function Health.PowerFormat(format, u, sign)
+    local hasPct = UnitPowerPercent and CurveConstants
+    if format == "percent" and hasPct then
+        return sign and "%.0f%%" or "%.0f", UnitPowerPercent(u, nil, false, CurveConstants.ScaleTo100)
+    elseif format == "full" then
+        return "%s", whole(UnitPower(u))
+    elseif format == "valuemax" then
+        return "%s / %s", short(UnitPower(u)), short(UnitPowerMax(u))
+    elseif format == "both" and hasPct then
+        return "%s | %.0f%%", short(UnitPower(u)), UnitPowerPercent(u, nil, false, CurveConstants.ScaleTo100)
+    elseif format == "fullboth" and hasPct then
+        return "%s | %.0f%%", whole(UnitPower(u)), UnitPowerPercent(u, nil, false, CurveConstants.ScaleTo100)
+    elseif format == "percentboth" and hasPct then
+        return "%.0f%% | %s", UnitPowerPercent(u, nil, false, CurveConstants.ScaleTo100), short(UnitPower(u))
+    end
+    return "%s", short(UnitPower(u))
 end
 
 -- Health.Format for test mode samples, from a given percent and value.
@@ -204,7 +231,7 @@ function Health.GradientCurve()
     if curve ~= nil and curveSoft == gen.softness and curveBright == gen.brightness then return curve or nil end
     curveSoft, curveBright, curve = gen.softness, gen.brightness, false
     if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return nil end
-    local ok, c = pcall(C_CurveUtil.CreateColorCurve)
+    local ok, c = DUI.SafeReturn(C_CurveUtil.CreateColorCurve)
     if not ok or not c then return nil end
     linear(c)
     for _, stop in ipairs(Health.GRADIENT) do
@@ -221,7 +248,7 @@ function Health.ApplyGradient(bar, u)
     if not (c and UnitHealthPercent) then return end
     local ok, col = pcall(UnitHealthPercent, u, true, c)
     if ok and type(col) == "table" and col.GetRGB then
-        pcall(bar.SetStatusBarColor, bar, col:GetRGB())
+        DUI.SafeCall(bar.SetStatusBarColor, bar, col:GetRGB())
         DUI.Style.NoteFill(bar:GetStatusBarTexture(), col)
     end
 end

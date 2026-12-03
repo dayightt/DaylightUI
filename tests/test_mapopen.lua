@@ -1,0 +1,94 @@
+local stub = require("stub")
+local QW = require("questworld")
+
+-- Opening the world map runs the game's own code inside its Show: the map's
+-- OnShow lays out the quest list beside it, then refreshes every pin on the map.
+-- Daylight UI code on any piece inside the map ran before that, so the refresh
+-- went on tainted, and in a fight the game blocked it: "the game blocked
+-- Button:SetPassThroughButtons()" as a quest pin was placed (pressing M mid-fight).
+-- Only hooks on the map frame itself, which run after the game's, may react, and
+-- the pieces inside it are dressed quietly (their looks read while it's shown).
+
+local function load()
+    stub.Load({ skins = true, before = function()
+        _G.DaylightUIDB = { modules = { Skins = { mapReveal = true } } }
+        QW.world({ quests = { QW.quest(1, "Princess Must Die!", { zone = "Elwynn Forest", level = 10 }) },
+            zone = "Elwynn Forest", map = true })()
+        local map, qm = WorldMapFrame, QuestMapFrame
+        map.QuestLog = qm
+        -- The pieces the skin dresses inside the map (Blizzard_WorldMap.xml,
+        -- QuestMapFrame.xml): title bar, its buttons, the filter with its badge,
+        -- the side toggle, the log's tabs and search.
+        local border = CreateFrame("Frame", nil, map)
+        map.BorderFrame = border
+        border.CloseButton = CreateFrame("Button", nil, border)
+        border.TitleContainer = CreateFrame("Frame", nil, border)
+        border.TitleContainer.TitleText = border.TitleContainer:CreateFontString()
+        border.MaximizeMinimizeFrame = CreateFrame("Frame", nil, border)
+        border.MaximizeMinimizeFrame.MinimizeButton = CreateFrame("Button", nil, border.MaximizeMinimizeFrame)
+        border.MaximizeMinimizeFrame.MaximizeButton = CreateFrame("Button", nil, border.MaximizeMinimizeFrame)
+        local filter = CreateFrame("Button", nil, map)
+        map.WorldMapTrackingOptionsButton = filter
+        filter.ResetButton = CreateFrame("Button", nil, filter)
+        map.SidePanelToggle = CreateFrame("Frame", nil, map)
+        map.SidePanelToggle.OpenButton = CreateFrame("Button", nil, map.SidePanelToggle)
+        map.SidePanelToggle.CloseButton = CreateFrame("Button", nil, map.SidePanelToggle)
+        for _, key in ipairs({ "QuestsTab", "EventsTab", "MapLegendTab" }) do
+            qm[key] = CreateFrame("Button", nil, qm)
+            qm[key].Icon = qm[key]:CreateTexture()
+        end
+        QuestScrollFrame.SearchBox = CreateFrame("EditBox", nil, QuestScrollFrame)
+        QuestScrollFrame.Contents = CreateFrame("Frame", nil, QuestScrollFrame)
+        QuestScrollFrame.ScrollBar = CreateFrame("Frame", nil, QuestScrollFrame)
+        local count = CreateFrame("Frame", "QuestLogCount", QuestScrollFrame)
+        count:CreateFontString():SetText("Quests: 1/25")
+        -- A quest's page, with its buttons along the bottom.
+        local d = CreateFrame("Frame", nil, qm)
+        qm.DetailsFrame = d
+        d.BackFrame = CreateFrame("Frame", nil, d)
+        d.BackFrame.BackButton = CreateFrame("Button", nil, d.BackFrame)
+        for _, key in ipairs({ "AbandonButton", "ShareButton", "TrackButton" }) do
+            d[key] = CreateFrame("Button", nil, d)
+            d[key]:SetText(key)
+        end
+        d.ScrollFrame = CreateFrame("ScrollFrame", nil, d)
+        d.ScrollFrame.ScrollBar = CreateFrame("Frame", nil, d.ScrollFrame)
+    end })
+    stub.RunTimers()
+end
+
+T.test("map open: no Daylight UI code runs inside the world map while the game shows it", function()
+    load()
+    QW.ShowLog(true)
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    local Kit = stub.skins.Kit
+    T.truthy(Kit.ShellOf(WorldMapFrame), "the map wears our window look")
+    T.truthy(Kit.ShellOf(WorldMapFrame.SidePanelToggle.OpenButton), "the side toggle is dressed")
+    T.truthy(Kit.RowOf(QuestMapFrame.QuestsTab), "the log's tabs are dressed")
+    T.truthy(Kit.InputOf(QuestScrollFrame.SearchBox), "the log's search is dressed")
+    T.truthy(Kit.ShellOf(QuestLogCount), "the quest count is dressed")
+    T.truthy(Kit.ButtonOf(QuestMapFrame.DetailsFrame.TrackButton), "a quest page's buttons are dressed")
+    T.truthy(stub.skins.MapPins.frame, "our pins are on the map")
+    T.truthy(stub.skins.MapReveal.frame, "our unexplored areas are on the map")
+    local inside = stub.AddonScriptsInside(WorldMapFrame, { "OnShow", "OnHide", "OnSizeChanged", "OnEnable", "OnDisable" })
+    T.eq(#inside, 0, "Daylight UI code inside the world map: " .. table.concat(inside, ", "))
+end)
+
+-- The pins and unexplored areas still redraw each time the map opens, from the
+-- map's own OnShow hook, after the game has picked the map it shows.
+T.test("map open: pins and unexplored areas still draw on every open", function()
+    load()
+    local P, R = stub.skins.MapPins, stub.skins.MapReveal
+    local pins, reveal = 0, 0
+    local pDraw, rDraw = P.Draw, R.Draw
+    P.Draw = function(...) pins = pins + 1; return pDraw(...) end
+    R.Draw = function(...) reveal = reveal + 1; return rDraw(...) end
+    QW.ShowLog(true)
+    QW.ShowLog(false)
+    QW.ShowLog(true)
+    P.Draw, R.Draw = pDraw, rDraw
+    T.eq(pins, 2, "pins drawn on each open")
+    T.eq(reveal, 2, "unexplored areas drawn on each open")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

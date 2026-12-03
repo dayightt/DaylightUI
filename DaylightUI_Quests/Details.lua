@@ -37,6 +37,8 @@ local function plain(v) return type(v) == "string" and not isSecret(v) and v ~= 
 -- counted, because the game reads those from its selected quest, which addon
 -- code shouldn't change.
 function Details.Rewards(id)
+    -- Not loaded yet (a quest picked up far away): ask, so the next look has them.
+    DUI.Npc.Data.LoadQuest(id)
     local out = {}
     local money = call(GetQuestLogRewardMoney, id)
     if type(money) == "number" and money > 0 then out[#out + 1] = DUI.MoneyString(money) end
@@ -132,7 +134,7 @@ function Details.Show(q)
         Style.SetTextSize(fs, l.size)
         fs:SetWidth(width)
         fs:SetText(l.text)
-        fs:SetTextColor(l.color[1], l.color[2], l.color[3])
+        DUI.Palette.Paint(fs, "SetTextColor", l.color, 1)
         y = y + l.gap
         fs:ClearAllPoints()
         fs:SetPoint("TOPLEFT", card, "TOPLEFT", Details.PAD, -y)

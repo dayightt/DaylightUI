@@ -20,7 +20,7 @@ Rows.ACTIVITY = 34    -- activity row
 Rows.SEP = { 1, 1, 1, 0.07 }   -- the thin line under a row that asks for one (spec.sep)
 Rows.SEP_INSET = 8
 Rows.BADGES = 5       -- max role badges per row (a dungeon's five)
-Rows.MEMBERS = 5      -- members listed by name; bigger groups get counts
+Rows.MEMBERS = 10     -- members listed by name, as the game's own tooltip; bigger groups get counts
 Rows.ACTION_W = 24                          -- a row's quick-action button (Invite on a friend), at its right end
 Rows.ACTION_INSET = 8                   -- from the row's right edge
 Rows.ACTION_ICON = "ui-data-social.png"
@@ -35,7 +35,7 @@ local function sound(name) if DUI.Sound then DUI.Sound.Play(name) end end
 local function tex(parent, layer, c, sub)
     local t = parent:CreateTexture(nil, layer, nil, sub)
     t:SetTexture(WHITE)
-    if c then t:SetVertexColor(c[1], c[2], c[3], c[4] or 1) end
+    if c then DUI.Palette.Paint(t, "SetVertexColor", c, c[4] or 1) end
     return t
 end
 
@@ -51,6 +51,33 @@ function Rows.ClassWord(token)
     if type(token) ~= "string" then return "" end
     local names = LOCALIZED_CLASS_NAMES_MALE
     return (type(names) == "table" and names[token]) or (token:sub(1, 1) .. token:sub(2):lower())
+end
+
+-- A group too big to name everyone: listed by name while it has at most Rows.MEMBERS,
+-- with its open spots only when the whole group fits that list.
+function Rows.ByName(r) return #r.members <= Rows.MEMBERS end
+function Rows.Spots(r) return r.size <= Rows.MEMBERS end
+
+-- How many of each class are in, in the game's class order: "3 Warrior  2 Mage", each
+-- word in its class color, the number in the accent. "" when no class is known.
+function Rows.Classes(r)
+    local n, order = {}, {}
+    for _, m in ipairs(r.members) do
+        if type(m.class) == "string" then
+            if not n[m.class] then order[#order + 1] = m.class end
+            n[m.class] = (n[m.class] or 0) + 1
+        end
+    end
+    local rank = {}
+    if type(CLASS_SORT_ORDER) == "table" then for i, c in ipairs(CLASS_SORT_ORDER) do rank[c] = i end end
+    table.sort(order, function(a, b)
+        local ra, rb = rank[a] or 99, rank[b] or 99
+        if ra ~= rb then return ra < rb end
+        return a < b
+    end)
+    local pop, bits = Win.Parts.Hex({ Style.Pop() }), {}
+    for _, c in ipairs(order) do bits[#bits + 1] = pop .. n[c] .. "|r " .. Rows.Named(Rows.ClassWord(c), c) end
+    return table.concat(bits, "   ")
 end
 
 -- How long ago it was listed: "just now", "20 min", "2 h".
@@ -72,6 +99,13 @@ local function makeRow(parent)
     b.pick = tex(b, "BORDER", Win.Parts.PICKED)
     b.pick:SetAllPoints(b)
     b.pick:Hide()
+    -- The picked row's accent edge, on the wash so it travels with it.
+    b.pickEdge = tex(b, "BORDER")
+    b.pickEdge:SetDrawLayer("BORDER", 1)
+    b.pickEdge:SetWidth(Win.Parts.PICK_EDGE)
+    b.pickEdge:SetPoint("TOPLEFT", b.pick, "TOPLEFT", 0, 0)
+    b.pickEdge:SetPoint("BOTTOMLEFT", b.pick, "BOTTOMLEFT", 0, 0)
+    b.pickEdge:Hide()
     b.sep = tex(b, "BORDER", Rows.SEP)
     b.sep:SetHeight(1)
     b.sep:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", Rows.SEP_INSET, 0)
@@ -200,7 +234,8 @@ end
 -- spec: { kind (pool), icon ({ file, l, r, t, b }, Rows.ClassIcon), height, text, color, sub, subColor, note (third line), value,
 -- valueColor, age, roles = { { role, open } }, dot (status dot color), picked, dim, sep (a line
 -- under the row),
--- id (identity across refills, for Stack:Ease), onClick(b), onMenu(b), onEnter(b) }
+-- id (identity across refills, for Stack:Ease), onClick(b), onMenu(b), onEnter(b),
+-- action = { tip, onClick(b), icon (a Media file, default Rows.ACTION_ICON) } }
 function Rows.Row(stack, spec)
     local h = spec.height or Rows.GROUP
     local b = stack:Piece(spec.kind or "row", makeRow, h, 2, spec.id)
@@ -208,31 +243,37 @@ function Rows.Row(stack, spec)
     b.shine:SetHeight(h)
     local c = spec.color or Style.INK.VALUE
     b.name:SetText(spec.text or "")
-    b.name:SetTextColor(c[1], c[2], c[3])
+    DUI.Palette.Paint(b.name, "SetTextColor", c, 1)
     b.sub:SetText(spec.sub or "")
     local sc = spec.subColor or Style.INK.LABEL
-    b.sub:SetTextColor(sc[1], sc[2], sc[3])
+    DUI.Palette.Paint(b.sub, "SetTextColor", sc, 1)
     b.sub:SetShown((spec.sub or "") ~= "")
     b.note:SetText(spec.note or "")
     b.note:SetShown(spec.note ~= nil)
     b.value:SetText(spec.value or "")
     local vc = spec.valueColor or Style.INK.VALUE
-    b.value:SetTextColor(vc[1], vc[2], vc[3])
+    DUI.Palette.Paint(b.value, "SetTextColor", vc, 1)
     b.age:SetText(spec.age or "")
     local hasAge = (spec.age or "") ~= ""
+    -- A value over an age sits on the badges' line at the top, clear of the age.
+    b.value:ClearAllPoints()
+    if hasAge then b.value:SetPoint("TOPRIGHT", b, "TOPRIGHT", -8, -6)
+    else b.value:SetPoint("RIGHT", b, "RIGHT", -8, 0) end
     local n = badges(b, spec.roles, hasAge)
     -- Text stops short of whatever is on the right.
     local room = 10
     if n > 0 then room = room + n * (W().ROLE + 3) end
     local action = spec.action ~= nil
     b.action:SetShown(action)
+    -- spec.action.icon: another Media icon than Invite's (a friend's friend's "+" request).
+    if action then b.action.SetIcon(spec.action.icon or Rows.ACTION_ICON) end
     if action then room = room + Rows.ACTION_W + Rows.ACTION_INSET - 4 end
     local vw = b.value:GetStringWidth()
     if (spec.value or "") ~= "" and type(vw) == "number" then room = math.max(room, vw + 18) end
     local left = 8
     b.sep:SetShown(spec.sep == true)
     if spec.dot then
-        b.dot:SetVertexColor(spec.dot[1], spec.dot[2], spec.dot[3], 1)
+        DUI.Palette.Paint(b.dot, "SetVertexColor", spec.dot, 1)
         left = 10 + Rows.DOT + 7
     end
     b.dot:SetShown(spec.dot ~= nil)
@@ -267,17 +308,25 @@ function Rows.Row(stack, spec)
     return b
 end
 
-function Rows.Pick(b, on)
-    if b.spec then b.spec.picked = on end
-    b.pick:SetShown(on)
-    if on then Style.PaintAccent(b.pick, 0.16) end
+-- still: one of several picked at once (the listing's activities), never traveling.
+function Rows.Pick(b, on, still)
+    local spec = b.spec
+    still = still or (spec and spec.multi)
+    if spec then spec.picked = on end
+    if on then
+        Style.PaintAccent(b.pick, 0.16)
+        Style.PaintAccent(b.pickEdge, 1, "VERTICAL")
+    end
+    b.pickEdge:SetShown(on)
+    Win.Parts.PickWash(b, b.pick, on, spec and (spec.id or spec.text) or b, still)
 end
 
 -- Group members: who's in, which roles are still needed
 
--- Row badges: a solo player's roles; a dungeon group's five slots (filled when taken,
--- rings when open); none for bigger groups (their counts show when opened and in the
--- tooltip).
+-- Row badges: a solo player's roles; a group's places (filled when taken, rings when
+-- open) whenever they fit in Rows.BADGES, whatever its activity's size (a small group
+-- listed for a dungeon and a ten-player Spire still shows its five). A group with more
+-- places than that gets Rows.RoleCounts instead.
 function Rows.Badges(r)
     local out = {}
     if r.solo then
@@ -287,14 +336,28 @@ function Rows.Badges(r)
         end
         return out
     end
-    if r.size > 5 then return out end
     local have, open = ns.Data.Places(r)
     for _, role in ipairs(ns.Data.ROLES) do
         for _ = 1, have[role] do out[#out + 1] = { role = role } end
         for _ = 1, open[role] do out[#out + 1] = { role = role, open = true } end
     end
-    while #out > Rows.BADGES do table.remove(out) end
+    if #out > Rows.BADGES then return {} end
     return out
+end
+
+-- A bigger group's roles on its row: each role's icon and how many it has, and out of
+-- how many when it still wants more ("1/2"). nil when the badges show instead.
+function Rows.RoleCounts(r)
+    if r.solo or #Rows.Badges(r) > 0 then return nil end
+    local have, open = ns.Data.Places(r)
+    local pop, label = Win.Parts.Hex({ Style.Accent() }), Win.Parts.Hex(Style.INK.LABEL)
+    local bits = {}
+    for _, role in ipairs(ns.Data.ROLES) do
+        local s = W().RoleText(role, 14) .. " " .. pop .. have[role] .. "|r"
+        if open[role] > 0 then s = s .. label .. "/" .. (have[role] + open[role]) .. "|r" end
+        bits[#bits + 1] = s
+    end
+    return table.concat(bits, "   ")
 end
 
 -- "3 / 40" plus role counts, for groups too big to list by name.
@@ -336,23 +399,33 @@ function Rows.Tip(owner, r)
     if r.newcomers then T.Text(L["New players welcome"], Style.INK.GOOD) end
     if r.delisted then T.Text(L["No longer listed"], Style.INK.WARN) end
     T.Gap()
-    if r.size > Rows.MEMBERS and not r.solo then
+    if not r.solo and not Rows.ByName(r) then
         local line, of = Rows.Counts(r)
         T.Line(line, of)
+        local classes = Rows.Classes(r)
+        if classes ~= "" then T.Text(classes) end
     else
         for _, m in ipairs(r.members) do
-            T.Line(W().RoleText(m.role) .. " " .. Rows.Named(m.name, m.class),
+            -- Someone listed alone has no party role: the server says damage for everyone,
+            -- so their listed roles go on the line below instead, as in the game's tooltip.
+            local badge = r.solo and "" or (W().RoleText(m.role) .. " ")
+            T.Line(badge .. Rows.Named(m.name, m.class),
                 (type(m.level) == "number" and (m.level .. " ") or "") .. Rows.ClassWord(m.class))
         end
         if r.solo then
             local can = {}
             for _, item in ipairs(Rows.Badges(r)) do can[#can + 1] = W().RoleText(item.role) end
             if #can > 0 then T.Line(L["Can be"], table.concat(can, " ")) end
+        elseif not Rows.Spots(r) then
+            local line, of = Rows.Counts(r)
+            T.Line(line, of)
         else
-            local _, open = ns.Data.Places(r)
+            local _, open, free = ns.Data.Places(r)
+            local spot = Win.Parts.Hex(Style.INK.OFF) .. L["Open spot"] .. "|r"
             for _, role in ipairs(ns.Data.ROLES) do
-                for _ = 1, open[role] do T.Line(Win.Parts.Hex(Style.INK.OFF) .. L["Open spot"] .. "|r " .. W().RoleText(role), "") end
+                for _ = 1, open[role] do T.Line(spot .. " " .. W().RoleText(role), "") end
             end
+            for _ = 1, free do T.Line(spot, "") end
         end
     end
     T.Gap()
@@ -372,5 +445,5 @@ function Rows.Menu(owner, name, canInvite)
     end
     W().OpenMenu(owner, keys, values, nil, function(k)
         if k == "whisper" then ns.Data.Whisper(name) elseif k == "invite" then ns.Data.Invite(name) end
-    end, nil, { atCursor = true })
+    end, nil, { atCursor = true, whisper = { whisper = { name = name } } })
 end

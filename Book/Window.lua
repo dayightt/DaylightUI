@@ -1,5 +1,5 @@
 -- Spellbook and talents window.
--- The game's PlayerSpellsFrame stays alive but hidden under a veil
+-- The game's PlayerSpellsFrame stays alive but held aside out of sight
 -- (Win.Follow). The game still decides when it opens and closes (keys, micro
 -- menu, Escape, loading screens, other addons) and its own scripts and
 -- EventRegistry events still run; this window just shows in its place.
@@ -106,16 +106,15 @@ local function place(f)
     local s = spot()
     if s then return Win.PlaceTop(f, s[1], s[2]) end
     local g = Book.Game()
-    local x, top
-    if g then
-        local cx, t = g:GetCenter(), g:GetTop()
-        if type(cx) == "number" and type(t) == "number" then
-            local k = (g:GetEffectiveScale() or 1) / (f:GetEffectiveScale() or 1)
-            x, top = cx * k, t * k
-        end
-    end
+    local x, y
+    if g then x, y = Win.Followers.Home(g) end
     f:ClearAllPoints()
-    if x then f:SetPoint("TOP", UIParent, "BOTTOMLEFT", x, top) else f:SetPoint("TOP", UIParent, "TOP", 0, Book.TOP) end
+    if x then
+        local s = f:GetScale()
+        f:SetPoint("TOP", UIParent, "TOPLEFT", (x + g:GetWidth() * g:GetScale() / 2) / s, y / s)
+    else
+        f:SetPoint("TOP", UIParent, "TOP", 0, Book.TOP)
+    end
 end
 Book.Place = place
 
@@ -221,6 +220,27 @@ function Book.OnTabSet(_, _, tabID)
     if page ~= Book.frame.current then Book.Show(page) end
 end
 
+-- Shift-P (the game's pet book key) turns the game's book to its Pet category,
+-- and the game's book reopens on whatever category it last showed. Daylight UI's
+-- list holds every category at once, so it jumps to the pet spells whenever the
+-- game's book turns to them. Only read: the game's own frame keeps its state.
+function Book.PetCategory()
+    local g = Book.Game()
+    local sb = g and g.SpellBookFrame
+    local cats = type(PlayerSpellsUtil) == "table" and PlayerSpellsUtil.SpellBookCategories
+    if type(sb) ~= "table" or type(sb.IsCategoryActive) ~= "function" or type(cats) ~= "table" or not cats.Pet then
+        return false
+    end
+    return sb:IsCategoryActive(cats.Pet) == true
+end
+
+function Book.FollowCategory()
+    local pet = Book.PetCategory()
+    local was = Book.onPet
+    Book.onPet = pet
+    if pet and not was and ns.Spells then ns.Spells.JumpPet() end
+end
+
 -- The game's book keeps its own panel layout (its width and area). Daylight UI
 -- never writes them: an attribute keeps the taint of whoever wrote it, and the
 -- game's next opening or closing of the book then ran tainted (blocked action
@@ -257,7 +277,7 @@ function Book.GiveAway()
 end
 
 -- Switched back: an open game book showing your own spells or talents goes
--- under the veil again, and the follower's next look opens this one in its place.
+-- held aside again, and the follower's next look opens this one in its place.
 function Book.TakeBack()
     local g = Book.Game()
     if not (Book.follow and g and g:IsShown()) or Win.Followers.Parked(Book.follow, "book") then return end
@@ -335,8 +355,12 @@ function Book.Apply()
     local talents = f.pages.talents
     if talents and talents:IsVisible() then ns.Talents.Fill(talents) end   -- repaint accent rings and glows
     local spells = f.pages.spells
-    if spells and spells:IsVisible() then ns.Spells.Fill(spells, true)
-    elseif ns.Spells then ns.Spells.dirty = true end   -- refill on next use, including combat cast buttons
+    -- Eased: a list switch (on the page or the options page) glides the spells to their new places.
+    if spells and spells:IsVisible() then ns.Spells.Fill(spells, true, true)
+    elseif ns.Spells then   -- refill on next use, and lay the combat cast buttons out ahead of a fight
+        ns.Spells.dirty = true
+        if ns.Fight then ns.Fight.PrelaySoon() end
+    end
     local training = f.pages.training
     if training and training:IsVisible() then ns.Training.Refresh() end   -- repaint accent and gold
     if Book.follow then Win.Followers.WriteWidth(Book.follow) end
@@ -400,7 +424,7 @@ function Book.Build(mod)
     ns.module = mod
     if Book.frame then return Book.frame end
     local S = Book.SIZE
-    local f = Win.New({ name = Book.NAME, back = "Book", w = S.spells[1], h = S.spells[2], portrait = true })
+    local f = Win.New({ name = Book.NAME, escape = false, back = "Book", w = S.spells[1], h = S.spells[2], portrait = true })
     Book.frame = f
     f.onClose = Book.Close
     Book.spot = Win.Spot(f, function() return ns.module and ns.module.db end, place)
@@ -432,6 +456,8 @@ function Book.Build(mod)
     local reg = _G.EventRegistry
     if type(reg) == "table" and type(reg.RegisterCallback) == "function" then
         reg:RegisterCallback("PlayerSpellsFrame.TabSet", Book.OnTabSet, Book)
+        reg:RegisterCallback("PlayerSpellsFrame.SpellBookFrame.DisplayedSpellsChanged", Book.FollowCategory, Book)
+        reg:RegisterCallback("PlayerSpellsFrame.CloseFrame", function() Book.onPet = nil end, Book)
     end
     DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() Book.FightStarts() end)
     DUI.RegisterEvent("PLAYER_REGEN_ENABLED", function() Book.FightEnds() end)
@@ -439,7 +465,7 @@ function Book.Build(mod)
         Book.level = type(level) == "number" and level or nil
         if Win.IsOpen(f) then header(f, f.current) end
     end)
-    Book.follow = Win.Follow({ key = "book", frames = { book = Book.Game }, veil = { book = true }, changed = Book.Changed,
+    Book.follow = Win.Follow({ key = "book", frames = { book = Book.Game }, aside = { book = true }, changed = Book.Changed,
         leave = function() return not DUI.bookOwnWindow end })
     Book.Apply()
     return f

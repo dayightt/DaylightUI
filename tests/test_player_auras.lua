@@ -89,6 +89,30 @@ T.test("over the frame the rows sit side by side: buffs from the left end, debuf
     T.truthy(set.buffs:GetWidth() + set.debuffs:GetWidth() < f:GetWidth(), "each in its own part of the line")
 end)
 
+-- A player's report: buffs turned to grow left and debuffs right put the
+-- debuffs high over the frame, past every row the buffs could fill, though
+-- the two rows start at opposite ends and never meet.
+T.test("swapped ends, the rows still share the line: debuffs from the left end, buffs from the right", function()
+    local DUI, ns = login()
+    for k, v in pairs({ debuffs = true, buffs = true, debuffGrow = "right", buffGrow = "left",
+                        debuffRows = 3, debuffPerRow = 5, maxDebuffs = 15,
+                        buffRows = 2, buffPerRow = 5, maxBuffs = 8, buffSize = 16 }) do
+        DUI:Set("UnitFrames", "playerAuras." .. k, v)
+    end
+    for _, set in ipairs({ ns.playerAuras, ns.auras }) do
+        if set == ns.auras then
+            for k, v in pairs({ debuffGrow = "right", buffGrow = "left", buffSpot = "above", debuffSpot = "above" }) do
+                DUI:Set("UnitFrames", "targetAuras." .. k, v)
+            end
+        end
+        local dp, _, _, _, dy = set.debuffs:GetPoint(1)
+        local bp, _, _, _, by = set.buffs:GetPoint(1)
+        T.truthy(dp:find("LEFT$"), "debuffs at the left end")
+        T.truthy(bp:find("RIGHT$"), "buffs at the right end")
+        T.near(dy, by, 0.01, "side by side, not stacked")
+    end
+end)
+
 T.test("nothing pushes the player's rows: they sit where they're placed", function()
     local DUI, ns = login(function()
         stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", powerToken = "ENERGY" }
@@ -129,7 +153,10 @@ T.test("the Player page has the same Debuffs and Buffs cards, on the player's ke
     local filter = keys["playerAuras.debuffFilter"]
     T.isnil(filter.values.mine, "no mine/others on yourself: all or the ones you can dispel")
     T.truthy(filter.values.dispel)
-    T.isnil(keys["playerAuras.buffFilter"], "purging your own buffs means nothing")
+    local bf = keys["playerAuras.buffFilter"]
+    T.truthy(bf, "the player's buffs can show only yours")
+    T.truthy(bf.values.mine); T.truthy(bf.values.all)
+    T.isnil(bf.values.purge, "purging your own buffs means nothing")
     T.isnil(keys["playerAuras.maxOtherDebuffs"])
     T.eq(#O.ValidatePage(O.GetPage("UnitFrames.player")), 0)
     -- The target's cards are untouched.
@@ -259,6 +286,21 @@ T.test("the player's debuffs can show only the ones you can dispel", function()
     T.eq(d.__groups.dispel.filter, "HARMFUL|RAID_PLAYER_DISPELLABLE")
     T.eq(d.__groups.all.max, 0)
     T.truthy(d.__groups.dispel.max > 0)
+end)
+
+T.test("the player's buffs can show only the ones you cast", function()
+    local DUI, ns = login()
+    DUI:Set("UnitFrames", "playerAuras.buffs", true)
+    local b = ns.playerAuras.buffs
+    T.truthy(b.__groups.buffs.max > 0, "every buff by default")
+    T.isnil(b.__groups.mine, "the mine group waits until it's picked")
+    DUI:Set("UnitFrames", "playerAuras.buffFilter", "mine")
+    T.eq(b.__groups.mine.filter, "HELPFUL|PLAYER")
+    T.eq(b.__groups.buffs.max, 0)
+    T.truthy(b.__groups.mine.max > 0)
+    DUI:Set("UnitFrames", "playerAuras.buffFilter", "all")
+    T.eq(b.__groups.mine.max, 0, "back to every buff")
+    T.truthy(b.__groups.buffs.max > 0)
 end)
 
 T.test("the target's time numbers, sweep and tooltips follow their switches, built in from the start", function()
