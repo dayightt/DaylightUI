@@ -1521,7 +1521,16 @@ local function newAuraContainer(name, parent, template)
     if stub.noAuraContainer then error("Unknown frame type 'AuraContainer'") end
     local c = new("AuraContainer", name, parent, template)
     c.__groups, c.__groupOrder = {}, {}
-    function c:SetUnit(u) self.__unit = u end
+    -- As the game's AuraContainerSharedMixin:SetUnit: a new unit re-reads every
+    -- aura by itself, the same unit does nothing.
+    function c:SetUnit(u)
+        assert(type(u) == "string")
+        if self.__unit ~= u then
+            self.__unit = u
+            self:UpdateAllAuras()
+        end
+    end
+    function c:GetUnit() return self.__unit end
     function c:UpdateAllAuras() self.__refreshes = (self.__refreshes or 0) + 1 end
     -- The game's checks on a group's candidate filters (ValidateCandidateFilters,
     -- Blizzard_CustomAuraContainer.lua): nil or a table, its spell and type lists
@@ -2107,6 +2116,9 @@ function stub.FinishFade(f)
     local owner = stub.feelOwner or rawget(_G, "DaylightUI")   -- DaylightMogul sets stub.feelOwner to its own copy of the window kit
     local Win = owner and owner.Win
     if f and Win and Win.Feel then Win.Feel.Settle(f) end   -- the window kit's moves (Windows/Feel.lua)
+    local M = owner and owner.Motion
+    if f and M and M.SettleFade then M.SettleFade(f) end   -- Motion.Vanish's fade, stepped on the kit's driver
+    -- A copy of the kit that still fades with an animation group.
     local g = f and f.__duiMotion and f.__duiMotion.vanish
     if g and g:IsPlaying() then
         g.__playing = false

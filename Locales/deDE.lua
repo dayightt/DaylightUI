@@ -5,8 +5,6 @@ DUI.AddLanguage("deDE", function(L)
 -- DaylightUI_Tooltip: checked by a native speaker.
 L["Activity"] = "Aktivität"
 L["Adds a chat tab, or a combat log tab."] = "Fügt einen Chat-Tab oder einen Kampflog-Tab hinzu."
-L["0 leaves just the bar, with no outline round it."] = "0 lässt nur die Leiste übrig, ohne Umrandung."
-L["A colored part after your experience shows what the quests you can turn in will give. Hover the bar for the total."] = "Ein farbiger Teil nach deiner Erfahrung zeigt, was die Quests geben, die du abgeben kannst. Fahre über die Leiste für die Summe."
 L["Cast bar border and shadow"] = "Rand und Schatten der Zauberleiste"
 L["Chat menu"] = "Chatmenü"
 L["Chat menu (speaking %s)"] = "Chatmenü (spricht %s)"
@@ -26,8 +24,6 @@ L["Opens the game's voice chat and channels window."] = "Öffnet das Fenster fü
 L["Round"] = "Rund"
 L["Say, yell, language and emotes, from the game's own chat menu."] = "Sagen, Schreien, Sprache und Emotes über das Chatmenü des Spiels."
 L["Tabs, look, filters and the rest of the chat's settings."] = "Tabs, Aussehen, Filter und die übrigen Chat-Einstellungen."
-L["Reputation bar border and shadow"] = "Rand und Schatten der Rufleiste"
-L["Rested XP color"] = "Farbe der Erholungserfahrung"
 L["The item level in the icon's corner instead of a line under the name, so long names have the room."] = "Die Gegenstandsstufe in der Ecke des Symbols statt in einer Zeile unter dem Namen, damit lange Namen mehr Platz haben."
 L["To spend"] = "Verfügbar"
 L["Today"] = "Heute"
@@ -1666,6 +1662,7 @@ L["Raid 40 own position"] = "Raid 40: eigene Position"
 L["Raid 40 frames sit in a spot of their own, with their own handle when you unlock (/dui unlock), so a bigger raid can go where it fits. When off, they sit where Raid 10's do."] = "Die Rahmen für Raid 40 haben eine eigene Position mit eigenem Anfasser im Entsperrmodus (/dui unlock), damit ein größerer Schlachtzug dort stehen kann, wo er Platz hat. Sonst stehen sie dort, wo die Rahmen von Raid 10 stehen."
 
 -- DaylightUI_UnitFrames: the Icons and Level tabs and the other new frame texts, draft written with AI help, not yet checked by a native speaker.
+
 L["A crown on top of the portrait ring (or over the name tab) while the unit leads the group."] = "Eine Krone auf dem Porträtring (oder über dem Namens-Tab), solange die Einheit die Gruppe anführt."
 L["A crown while the unit leads the group."] = "Eine Krone, solange die Einheit die Gruppe anführt."
 L["A gold or silver crest on an elite or a rare."] = "Ein goldenes oder silbernes Wappen bei Elite- und seltenen Gegnern."
@@ -1673,6 +1670,7 @@ L["A round badge, a square, or a square with its outer side angled like the fram
 L["An angel on a dead member while someone casts a rez on them, in your accent, then green while they can accept it. Saves two healers rezzing the same player."] = "Ein Engel über einem toten Mitglied, solange jemand eine Wiederbelebung auf es wirkt, in deiner Akzentfarbe, danach grün, solange es sie annehmen kann. So wiederbeleben nicht zwei Heiler denselben Spieler."
 L["Answers to a ready check, who's being summoned, and who's being rezzed, on each party frame."] = "Antworten auf einen Bereitschaftscheck, wer beschworen und wer wiederbelebt wird, auf jedem Gruppenrahmen."
 L["Answers to a ready check, who's being summoned, and who's being rezzed, on each raid tile."] = "Antworten auf einen Bereitschaftscheck, wer beschworen und wer wiederbelebt wird, auf jeder Schlachtzugskachel."
+L["Classic is the badge the level has always had. The others are drawn like the portrait's ring: round, square, or a square with its outer side angled like the frame's end."] = "Klassisch ist das Abzeichen, das die Stufe schon immer hatte. Die anderen werden wie der Porträtring gezeichnet: rund, quadratisch oder ein Quadrat, dessen Außenseite wie das Ende des Rahmens abgeschrägt ist."
 L["Crossed swords while the unit is flagged for PvP."] = "Gekreuzte Schwerter, solange die Einheit für PvP markiert ist."
 L["Crossed swords while the unit is flagged for PvP. Needs the portrait or the name tab."] = "Gekreuzte Schwerter, solange die Einheit für PvP markiert ist. Braucht das Porträt oder den Namens-Tab."
 L["Custom frame outline color"] = "Eigene Farbe für Rahmenumriss"
@@ -1753,7 +1751,6 @@ L["Who's being rezzed, on each raid tile."] = "Wer wiederbelebt wird, auf jeder 
 L["Who's being summoned, on each party frame."] = "Wer beschworen wird, auf jedem Gruppenrahmen."
 L["Who's being summoned, on each raid tile."] = "Wer beschworen wird, auf jeder Schlachtzugskachel."
 L["Zzz while you rest in an inn or city."] = "Zzz, während du in einem Gasthaus oder einer Stadt ruhst."
-
 -- Character: draft rewritten with AI help, not yet checked by a native speaker.
 L["Rank %d"] = "Rang %d"
 L["Set %d"] = "Set %d"

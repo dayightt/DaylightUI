@@ -127,6 +127,34 @@ local function rollDrag(x, y)
     DUI.Fire("RollSlotMoved")
 end
 
+-- In controller mode the game rolls in a window of its own
+-- (GamepadGroupLootRollFrame). The game puts it on the left, where Daylight UI's
+-- party frames stand, at their strata, so the two drew through each other. It
+-- stands on the Loot Rolls slot instead (the spot the roll cards use with mouse
+-- and keyboard, moved with the same handle), its bottom on the slot's, and
+-- above the unit frames. Only in the Gamepad profile (Pad.Features),
+-- and only when it shows: outside controller mode the
+-- game keeps it hidden. The game makes it with its other loot frames, before
+-- any addon loads (GroupLootFrame.xml in Blizzard_UIPanels_Game, which isn't
+-- load-on-demand), hidden until the first roll, so it's there for Setup.
+GM.PAD_ROLLS = "GamepadGroupLootRollFrame"
+
+function GM.PlacePadRolls()
+    local f = _G[GM.PAD_ROLLS]
+    if type(f) ~= "table" or not f.SetPoint or not (DUI.Pad and DUI.Pad.Features()) then return end
+    if f.IsForbidden and f:IsForbidden() then return end
+    if f.IsProtected and f:IsProtected() and InCombatLockdown() then
+        DUI.AfterCombat(GM.PlacePadRolls, "gamemovers:padrolls")
+        return
+    end
+    local x, y, _, h = GM.RollSlot()
+    local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    if not (r and r > 0) then return end
+    f:SetFrameStrata("DIALOG")
+    f:ClearAllPoints()
+    f:SetPoint("BOTTOM", UIParent, "CENTER", x / r, (y - h / 2) / r)
+end
+
 -- name -> { parent, points }: where the game had a frame before it was moved,
 -- so a reset can put it back (the game only re-places it when it shows).
 local origin = {}
@@ -476,6 +504,12 @@ function GM.Setup()
         hooksecurefunc("AlertFrame_ShowNewAlert", function(f) DUI.SafeCall(sizeToast, f) end)
     end
     for _, event in ipairs(GM.PLACE_EVENTS) do DUI.RegisterEvent(event, soon) end
+    local rolls = _G[GM.PAD_ROLLS]
+    if type(rolls) == "table" and rolls.HookScript then
+        rolls:HookScript("OnShow", function() DUI.SafeCall(GM.PlacePadRolls) end)
+        DUI.On("RollSlotMoved", function() DUI.SafeCall(GM.PlacePadRolls) end)
+        DUI.SafeCall(GM.PlacePadRolls)
+    end
     local em = _G.EditModeManagerFrame
     if type(em) == "table" and em.HookScript then em:HookScript("OnHide", soon) end
 end

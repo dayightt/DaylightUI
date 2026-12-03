@@ -797,3 +797,72 @@ T.test("leader card: world markers look like the beacons on the ground, target m
     local want = ns.Leader.BEACON[8]
     T.near(r, want[1], 0.01); T.near(g, want[2], 0.01); T.near(b, want[3], 0.01)
 end)
+
+-- Controller mode: the game's focus manager, with no window on the D-pad.
+local function controller(on, features)
+    DaylightUI.DB.General().padFeatures = features ~= false
+    local m = { shownFrames = {}, isUIFocused = false }
+    function m:FrameShown(f) self.shownFrames[#self.shownFrames + 1] = f end
+    function m:FrameHidden(f)
+        for i, v in ipairs(self.shownFrames) do if v == f then table.remove(self.shownFrames, i) break end end
+    end
+    _G.GamepadMode = { FrameControlsManager = m }
+    _G.InputUtil = { IsGamepadUIEnabled = function() return on end }
+    return m
+end
+
+T.test("leader card: the controller's left menu button opens it, while no window has the D-pad", function()
+    local DUI, ns = login("leader", { party = true })
+    local m = controller(true)
+    ns.Leader.SetupPad()   -- the Gamepad profile, as set at login
+    local key = DUI.Pad.KeyOf("MENU_LEFT")
+    ns.Leader.PadBind()
+    T.eq(stub.overrides[key] and stub.overrides[key].click, "DaylightUILeaderTab")
+    T.eq((ns.Leader.PadBound()), true)
+    stub.PressKey(key)
+    T.truthy(ns.Leader.open, "the button opens the card")
+    ns.Leader.PadBind()   -- the game's Gamepad.RefreshFrameFocus, as the card takes the D-pad
+    T.eq(stub.overrides[key], nil, "not bound while the card is open")
+    ns.Leader.Close(true)
+    m.shownFrames = { {} }   -- another window has the D-pad
+    ns.Leader.PadBind()
+    T.eq(stub.overrides[key], nil, "a window on the D-pad keeps the button")
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)
+
+T.test("leader card: with mouse and keyboard its controller bindings are never touched", function()
+    _G.GamepadMode, _G.InputUtil = nil, nil
+    local DUI, ns = login("leader", { party = true })
+    local cleared, clear = 0, _G.ClearOverrideBindings
+    _G.ClearOverrideBindings = function(owner) cleared = cleared + 1; return clear(owner) end
+    for _ = 1, 5 do stub.FireEvent("CURRENT_SPELL_CAST_CHANGED") end
+    ns.Leader.PadBind()
+    _G.ClearOverrideBindings = clear
+    T.eq(cleared, 0)
+    T.eq(stub.overrides[DUI.Pad.KeyOf("MENU_LEFT")], nil)
+end)
+
+T.test("leader card: leaving controller mode lets go of the button once", function()
+    local DUI, ns = login("leader", { party = true })
+    controller(true)
+    ns.Leader.SetupPad()
+    local key = DUI.Pad.KeyOf("MENU_LEFT")
+    ns.Leader.PadBind()
+    T.truthy(stub.overrides[key])
+    _G.GamepadMode, _G.InputUtil = nil, nil
+    ns.Leader.PadBind()
+    T.eq(stub.overrides[key], nil)
+    T.eq((ns.Leader.PadBound()), false)
+end)
+
+T.test("leader card: in a profile without Controller features the button stays the game's, and the card isn't on the D-pad", function()
+    local DUI, ns = login("leader", { party = true })
+    controller(true, false)
+    ns.Leader.SetupPad()
+    local key = DUI.Pad.KeyOf("MENU_LEFT")
+    ns.Leader.PadBind()
+    T.eq(stub.overrides[key], nil, "the game's raid manager keeps it")
+    T.eq((ns.Leader.PadBound()), false)
+    T.isnil(_G.DaylightUILeaderCard and _G.DaylightUILeaderCard.FocusGamepad, "not followed")
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)

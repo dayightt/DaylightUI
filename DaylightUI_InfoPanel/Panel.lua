@@ -193,7 +193,7 @@ function Panel.Build(mod)
             local left = Panel.side ~= "right"
             over = holder:IsMouseOver(0, 0, left and -reach or 0, left and 0 or reach)
         end
-        local now = over or arrow:IsMouseOver() or ns.ThreatMeter.MouseNear() or false
+        local now = over or Panel.padFocus or arrow:IsMouseOver() or ns.ThreatMeter.MouseNear() or false
         if now ~= near or snap then
             near = now
             DUI.Motion.Tween("infopanel:arrow", alpha, now and 1 or 0, snap and 0 or DUI.Motion.FAST, paint)
@@ -215,6 +215,63 @@ function Panel.Build(mod)
     if R then
         Panel.mod = mod
         R.Made("infopanel", holder)
+    end
+    Panel.SetupPad()
+end
+
+-- Controller, in the Gamepad profile: the panel (data texts, the meter in it,
+-- the minimap's buttons and the drawer) and a meter on its own are among the
+-- pieces the game's Select steps through (Pad.HudAdd). While the D-pad is in
+-- one, its meter headers keep their buttons out and the fold tab fades in, as
+-- they do under the mouse (the tab through its hover watcher, Panel.padFocus;
+-- only for the panel: a meter on its own wakes just its own headers, and the
+-- fade it goes with: its own, or the panel's when it has none);
+-- A clicks what the D-pad is on (a meter row opens its breakdown). A panel its
+-- fade mode has faded out can still be reached: the D-pad in it keeps it
+-- shown (Fade.Show), and it fades again its delay after the D-pad leaves.
+-- Set up only in the Gamepad profile (Pad.Profile; changing profile needs a
+-- reload): every other profile gets none of this.
+Panel.PAD_FADES = { "InfoPanel.panel", "InfoPanel.data", "InfoPanel.meter", "InfoPanel.xp" }
+-- Without a fade of its own, a meter on its own fades with the panel, so it
+-- wakes the panel's.
+local PAD_METER_OWN, PAD_METER_PANEL = { "InfoPanel.meter" }, { "InfoPanel.panel" }
+
+local function inside(f, root)
+    while f do
+        if f == root then return true end
+        f = f:GetParent()
+    end
+    return false
+end
+
+-- The D-pad going into (on) or out of `root`: the panel (Panel.holder) or the
+-- meter on its own (Panel.meterFrame). Each wakes only what's its own.
+function Panel.PadFocus(root, on)
+    local panel = root == Panel.holder
+    if panel then Panel.padFocus = on and true or nil end
+    for _, h in ipairs(ns.Meter and ns.Meter.Headers and ns.Meter.Headers() or {}) do
+        if inside(h, root) then ns.MeterHeader.Hover(h, on) end
+    end
+    local keys = panel and Panel.PAD_FADES
+        or (DUI:Get("InfoPanel", "meter.ownFade") == true and PAD_METER_OWN or PAD_METER_PANEL)
+    for _, key in ipairs(keys) do
+        -- The panel's meter fade only while the meter is in the panel.
+        if not (panel and key == "InfoPanel.meter" and inside(Panel.meterArea, Panel.meterFrame)) then
+            DUI.Fade.Show(key, "pad", on)
+        end
+    end
+end
+
+function Panel.SetupPad()
+    local Pad = DUI.Pad
+    if Panel.padSet or not (Pad and Pad.HudAdd and Pad.Profile()) then return end
+    Panel.padSet = true
+    for f, order in pairs({ [Panel.holder] = Pad.HUD_ORDER.infopanel, [Panel.meterFrame] = Pad.HUD_ORDER.meter }) do
+        f.padOnFocus = function(on) Panel.PadFocus(f, on) end
+        Pad.Follow(f, function() Pad.Leaving(f) end, true)
+        Pad.HudAdd(f, function() return f:IsVisible() end, order)
+        f:HookScript("OnShow", function() C_Timer.After(0, Pad.HudChanged) end)
+        f:HookScript("OnHide", function() Pad.Leaving(f); C_Timer.After(0, Pad.HudChanged) end)
     end
 end
 
@@ -1172,6 +1229,22 @@ function ns.RefreshMeters(mod)
     -- With no map or data texts the panel comes and goes with the meter:
     -- the tracker under it follows.
     DUI.SafeCall(ns.Tracker.Apply, db.tracker)
+end
+
+-- Picks made in a meter's own header menus: its mode, which fight, a summary's
+-- sort. They only change what the meters show, so only the meters are laid out
+-- again; refreshing the whole panel (bars, minimap, data texts, tracker) for
+-- each was a hitch.
+local MENU_PICKS = { mode = true, session = true, sort = true, sortDesc = true }
+function ns.MeterPick(path)
+    if type(path) ~= "string" then return false end
+    local key = path:match("^meter%.([^.]+)$") or path:match("^meters%.windows%.[^.]+%.([^.]+)$")
+    return key ~= nil and MENU_PICKS[key] == true
+end
+
+function ns.SettingChanged(mod, path)
+    if ns.MeterPick(path) then return ns.RefreshMeters(mod) end
+    ns.Refresh(mod)
 end
 
 function ns.Refresh(mod)

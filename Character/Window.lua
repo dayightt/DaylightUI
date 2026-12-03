@@ -224,7 +224,7 @@ function Window.ShowPage(id, force)
     page:Show()
     Window.PaintTabs()
     if def.Open then def.Open(page) end
-    if def.Refresh then def.Refresh(page) end
+    if def.Refresh and not Window.showing then def.Refresh(page) end
     -- Switching tabs while open: the page rises in, the header stays put.
     if Window.IsOpen() and old and old ~= page then Window.PageIn(page, 0) end
 end
@@ -254,10 +254,17 @@ function Window.Open(id)
     -- An addon that made its pop-up after the slots were lent (a late load).
     if opening and ns.Slots then ns.Slots.GuestsToUs() end
     Window.LayoutTabs()
+    -- A hidden window fills its page as it shows (OnShow), not here as well:
+    -- filling it twice in one frame made opening stutter.
+    local showing = opening and not f:IsShown()
+    Window.showing = showing
     Window.ShowPage(id, opening)
+    Window.showing = nil
     if opening then
         sound("IG_CHARACTER_INFO_OPEN")
+        local filled = Window.filled
         Feel().Open(f)   -- reopened mid-fade, so it comes back from there
+        if showing and Window.filled == filled then Window.Refresh(true) end
         local page = f.current and f.pages[f.current]
         if page then Window.PageIn(page, Feel().HEAD) end
     end
@@ -284,6 +291,7 @@ function Window.Refresh(now)
         end)
         return
     end
+    Window.filled = (Window.filled or 0) + 1
     Window.PaintHeader()
     local def = f.current and Window.pages[f.current]
     local page = f.current and f.pages[f.current]

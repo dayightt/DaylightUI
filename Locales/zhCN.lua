@@ -10,7 +10,7 @@ L["A crown on top of the portrait ring (or over the name tab) while the unit lea
 L["A crown while the unit leads the group."] = "单位带领队伍时显示的皇冠。"
 L["A gold or silver crest on an elite or a rare."] = "精英或稀有怪上的金色或银色徽记。"
 L["A halo and a ring of embers light the round icon at the top of a window as it opens. Needs Motion effects (General > Appearance)."] = "窗口打开时，顶部的圆形图标周围会出现光晕和一圈火星。需要开启动画效果（常规 > 外观）。"
-L["A round badge, a square, or a square with its outer side angled like the frame's end."] = "圆形徽章、方形，或外侧像框体末端那样倾斜的方形。"
+L["Classic is the badge the level has always had. The others are drawn like the portrait's ring: round, square, or a square with its outer side angled like the frame's end."] = "经典是等级一直以来的徽章。其他的像头像圆环一样绘制：圆形、方形，或外侧像框体末端那样倾斜的方形。"
 L["Activity"] = "活动"
 L["An angel on a dead member while someone casts a rez on them, in your accent, then green while they can accept it. Saves two healers rezzing the same player."] = "有人对死亡成员施放复活时，其上方显示一个天使，颜色为你的强调色；在其可以接受复活时变为绿色。避免两名治疗者复活同一名玩家。"
 L["Answers to a ready check, who's being summoned, and who's being rezzed, on each party frame."] = "在每个小队框体上显示就位确认的回应、谁正在被召唤以及谁正在被复活。"

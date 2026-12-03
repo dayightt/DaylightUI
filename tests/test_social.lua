@@ -2151,3 +2151,33 @@ T.test("social: a friend with one character you can invite: Invite invites at on
     T.eq(SW.Calls("InviteFriend")[1][1], kit.gameAccountID)
     clean()
 end)
+
+-- Every friend update repainted every row (texts, colors, anchors), up to 26 ms
+-- with a long list. A row that shows the same friend the same way is left as it
+-- is; one that changed is painted.
+T.test("social: a friend's update repaints that friend's row only", function()
+    local ns = load()
+    open(ns)
+    local page = ns.Friends.page
+    local list = rows(page.stack, "friend")
+    local paints = {}
+    for _, b in ipairs(list) do
+        local set = b.sub.SetText
+        b.sub.SetText = function(self, ...) paints[b] = (paints[b] or 0) + 1; return set(self, ...) end
+    end
+    local kit = list[4]
+    T.eq(kit.sub:GetText(), "Level 39 · Arathi Highlands")
+    SW.state.friends[3].gameAccountInfo.areaName = "Badlands"
+    stub.FireEvent("BN_FRIEND_INFO_CHANGED", 3)
+    frame(2)
+    T.eq(kit.sub:GetText(), "Level 39 · Badlands", "the change shows")
+    local others = 0
+    for b, n in pairs(paints) do if b ~= kit then others = others + n end end
+    T.eq(others, 0, "no other row painted again")
+    -- A new look repaints them all.
+    paints = {}
+    DaylightUI.RepaintStyle()
+    frame(2)
+    T.truthy((paints[list[1]] or 0) > 0, "a new look paints every row")
+    clean()
+end)

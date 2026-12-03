@@ -237,6 +237,8 @@ function Group:Take(b)
         -- The header sets this on every roster update, usually to the same unit.
         -- Only an actual change rewires the events and auras.
         if value == btn.unitToken then return end
+        -- A spare taken: dress the next one ahead.
+        if btn.unitToken == nil and value ~= nil then g:DressAhead() end
         btn.unitToken = value
         if g.opts.unitChanged then g.opts.unitChanged(btn, value) end
         -- Record who it is now, so the roster pass a frame later (Units.lua)
@@ -377,7 +379,54 @@ function Group:MakeHeader(name, parent)
         local b = _G[n]
         if b then g:Take(b) end
     end
+    h:HookScript("OnShow", function() g:DressAhead() end)
     return h
+end
+
+-- Whether any of this group's headers is on screen: you're in the group it shows.
+function Group:InUse()
+    if self.header and self.header:IsShown() then return true end
+    for _, h in ipairs(self.headers) do
+        if h:IsShown() then return true end
+    end
+    return false
+end
+
+-- Dressing a button is the slowest thing a group does (60 ms and more in game),
+-- so waiting for its first member stalled a frame on every join that reached a
+-- new slot. Once the group is on screen, SPARE empty tiles are kept dressed so
+-- a join only hands a ready tile its member. Only a few: dressing the whole
+-- raid after a reload was seconds of stutter for tiles that may never fill.
+-- One at a time, DRESS_GAP seconds apart, never in a fight. Alone they stay
+-- bare (Take).
+Group.SPARE = 2
+Group.DRESS_GAP = 1
+
+-- Dressed tiles with nobody on them yet.
+function Group:Spares()
+    local n = 0
+    for _, b in ipairs(self.buttons) do
+        if b:GetAttribute("unit") == nil then n = n + 1 end
+    end
+    return n
+end
+
+function Group:DressAhead()
+    if self.dressing or not self.bare[1] then return end
+    self.dressing = true
+    local g = self
+    C_Timer.After(Group.DRESS_GAP, function()
+        g.dressing = false
+        if InCombatLockdown() then
+            DUI.AfterCombat(function() g:DressAhead() end, "dressAhead:" .. tostring(g.key))
+            return
+        end
+        if g.sweep or not g:InUse() or g:Spares() >= Group.SPARE then return end
+        local b = g.bare[1]
+        if not b then return end
+        g:Dress(b)
+        g:DressAhead()
+    end)
 end
 
 function Group:Create()
@@ -596,6 +645,7 @@ function Group:MakeAhead()
     else
         self:MakeOn(self.header, self.opts.maxCount)
     end
+    self:DressAhead()
 end
 
 local function drive(h, cond)

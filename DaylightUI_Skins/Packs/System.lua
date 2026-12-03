@@ -10,6 +10,35 @@ local DUI = DaylightUI
 local isSecret = DUI.IsSecret
 local Engine = ns.Engine
 
+-- The game builds a separate background for each controller legend group. Keep
+-- its prompts and visibility handling; only replace the dialog border artwork.
+local padLegend = { key = "gamepadlegend", pack = "system", addon = "Blizzard_Gamepad" }
+-- Only in the Gamepad profile (Pad.Features).
+function padLegend.apply(Kit)
+    if not DUI.Pad.Features() then return false end
+    local legend = _G.GamepadPersistentInputLegend
+    if type(legend) ~= "table" or type(legend.groups) ~= "table" then return false end
+    local found = false
+    for _, group in pairs(legend.groups) do
+        for _, frame in ipairs(group) do
+            if type(frame.Background) == "table" then
+                Kit.Hide(frame.Background)
+                Kit.Hide(frame.HeaderTrim)
+                DUI.Style.Shell(frame, { borderPx = 1, flat = true, noBevel = true, quiet = true })
+                found = true
+            end
+        end
+    end
+    return found
+end
+Engine.Register(padLegend)
+-- Groups are built after variables load, possibly after the addon itself loads.
+local function tryPadLegend()
+    C_Timer.After(1, function() Engine.Try(padLegend) end)
+end
+DUI.On("PadChanged", tryPadLegend)
+DUI.RegisterEvent("PLAYER_ENTERING_WORLD", tryPadLegend)
+
 
 -- Game menu: its dialog border (a separate frame) and header art go;
 -- Kit.Window puts the title in the title row. The menu isn't protected and is
