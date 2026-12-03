@@ -36,7 +36,8 @@ Browse.need = {}         -- role -> true: only the groups that still want it (or
 Browse.EVENTS = { "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_FAILED", "LFG_LIST_SEARCH_RESULT_UPDATED",
     "LFG_LIST_AVAILABILITY_UPDATE", "GROUP_ROSTER_UPDATE", "LFG_LIST_ACTIVE_ENTRY_UPDATE" }
 
--- The words over the buttons and the drop-down: the game's own where it has them.
+-- The card's Activity word: the game's own where it has it.
+function Browse.ActWord() return _G.LFG_LIST_ACTIVITY or L["Activity"] end
 
 local function W() return DUI.Widgets end
 local function Data() return ns.Data end
