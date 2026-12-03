@@ -2316,3 +2316,30 @@ T.test("data: a lockdown the client didn't report doesn't stop the roster for go
     C_ChatInfo.InChatMessagingLockdown = said
     clean()
 end)
+
+-- The game draws a guild's emblem from its big emblem sheet, cut by the
+-- tabard's emblemStyle and 7/8 as wide as it is tall (SetLargeGuildTabardTextures).
+-- The emblem file alone sat off center in the round portrait.
+T.test("header: the guild's emblem is cut from the game's sheet and centered", function()
+    local ns = load()
+    local function color(r, g, b) return { GetRGB = function() return r, g, b end } end
+    _G.C_GuildInfo.GetGuildTabardInfo = function()
+        return { backgroundColor = color(0.2, 0.1, 0.1), borderColor = color(1, 1, 1),
+            emblemColor = color(1, 0.4, 0.6), emblemFileID = 135026, emblemStyle = 18 }
+    end
+    local f = open(ns)
+    local e = f.emblem
+    T.truthy(e:IsShown(), "the emblem shows")
+    T.truthy(tostring(e:GetTexture()):find("GuildEmblemsLG_01", 1, true), "from the game's emblem sheet")
+    local l, r, t, b = e:GetTexCoord()
+    T.near(l, (18 % 16) / 16, 1e-6, "its column on the sheet")
+    T.near(r, (18 % 16 + 1) / 16, 1e-6, "one cell wide")
+    T.near(t, 1 / 16, 1e-6, "its row on the sheet")
+    T.near(b, 2 / 16, 1e-6, "one cell tall")
+    local h = f.portrait:GetHeight()
+    T.near(e:GetHeight(), h, 0.01, "as tall as the portrait")
+    T.near(e:GetWidth(), h * 7 / 8, 0.01, "7/8 as wide, as the game draws it")
+    local p, rel, rp = e:GetPoint(1)
+    T.eq(p, "CENTER"); T.eq(rel, f.portrait); T.eq(rp, "CENTER")
+    clean()
+end)

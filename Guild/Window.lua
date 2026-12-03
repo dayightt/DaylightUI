@@ -58,7 +58,23 @@ function Window.Tabard(tex, emblem)
     local bg = type(t) == "table" and t.backgroundColor
     if bg and type(bg.GetRGB) == "function" and t.emblemFileID then
         tex:SetColorTexture(bg:GetRGB())
-        emblem:SetTexture(t.emblemFileID)
+        emblem:ClearAllPoints()
+        local h = tex:GetHeight()
+        if type(t.emblemStyle) == "number" and h and h > 0 then
+            -- Drawn as the game's own guild portrait does: one 64px cell of the
+            -- big emblem sheet (16 a row), 7/8 as wide as it is tall, centered.
+            -- The emblem file by itself sits off center in a round portrait.
+            local cell = 1 / 16
+            local x, y = (t.emblemStyle % 16) * cell, math.floor(t.emblemStyle / 16) * cell
+            emblem:SetTexture("Interface\\GuildFrame\\GuildEmblemsLG_01")
+            emblem:SetTexCoord(x, x + cell, y, y + cell)
+            emblem:SetPoint("CENTER", tex, "CENTER")
+            emblem:SetSize(h * 7 / 8, h)
+        else
+            emblem:SetTexCoord(0, 1, 0, 1)
+            emblem:SetAllPoints(tex)
+            emblem:SetTexture(t.emblemFileID)
+        end
         if type(t.emblemColor) == "table" and t.emblemColor.GetRGB then emblem:SetVertexColor(t.emblemColor:GetRGB()) end
         emblem:Show()
         return
