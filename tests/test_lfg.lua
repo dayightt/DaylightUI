@@ -808,6 +808,89 @@ T.test("lfg: List yourself lends the game's note box into ours and gives it back
     T.falsy(DaylightUI.Win.IsOpen(f))
 end)
 
+-- What the voice chat menu offers, and the pick a click on it makes.
+local function voiceMenu(page)
+    local W = DaylightUI.Widgets
+    local was, got = W.OpenMenu, {}
+    W.OpenMenu = function(_, keys, values, current, pick) got = { keys = keys, values = values, current = current, pick = pick } end
+    page.voice:GetScript("OnClick")(page.voice)
+    W.OpenMenu = was
+    return got
+end
+
+T.test("lfg: List yourself has a voice chat menu with the game's words, in the game's order, Discord only while it is on", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "list")
+    local page = ns.Listing.page
+    T.truthy(page.voice:IsShown() and page.voiceHead:IsShown(), "a menu button with its word over it")
+    T.eq(page.voice.text:GetText(), "None", "starts on None")
+    local m = voiceMenu(page)
+    local words = {}
+    for _, k in ipairs(m.keys) do words[#words + 1] = m.values[k] end
+    T.eq(table.concat(words, ", "), "None, Discord, Voice chat (Legacy), Other", "None, Discord, Legacy, Other")
+    local off = load({ discord = false })
+    open(off)
+    tab(off, "list")
+    local m2 = voiceMenu(off.Listing.page)
+    local w2 = {}
+    for _, k in ipairs(m2.keys) do w2[#w2 + 1] = m2.values[k] end
+    T.eq(table.concat(w2, ", "), "None, Voice chat (Legacy), Other", "no Discord while the game has it off")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: the voice chat pick goes with the listing, and is written to voiceProvider as the game's page does", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "list")
+    local L = ns.Listing
+    local page = L.page
+    local acts = rows(page.stack, "act")
+    acts[2]:GetScript("OnClick")(acts[2], "LeftButton")
+    local comp = chipOf(page.styleChips, "Competitive")
+    comp:GetScript("OnClick")(comp)
+    local m = voiceMenu(page)
+    m.pick(2)
+    T.eq(page.voice.text:GetText(), "Discord", "the button says the pick")
+    T.eq(GetCVar("voiceProvider"), "1", "Discord: 1")
+    m.pick(1)
+    T.eq(GetCVar("voiceProvider"), "0", "Legacy: 0, as the game leaves it")
+    m.pick(2)
+    stub.Key(function() page.foot.buttons[1]:GetScript("OnClick")(page.foot.buttons[1]) end)
+    T.eq(LW.Calls("CreateListing")[1][1].voiceMode, 2, "Discord went with the listing")
+    frame(20)
+    T.eq(L.voice, 2, "read back from the listing")
+    -- Changing it on a listed group is an update.
+    tab(ns, "list")
+    T.truthy(page.foot.buttons[1].spec.off, "nothing changed: Update waits")
+    voiceMenu(page).pick(3)
+    T.falsy(page.foot.buttons[1].spec.off, "another voice chat: Update is ready")
+    stub.Key(function() page.foot.buttons[1]:GetScript("OnClick")(page.foot.buttons[1]) end)
+    T.eq(LW.Calls("UpdateListing")[1][1].voiceMode, 3, "sent with the update")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: voice chat starts on Discord while the game's voiceProvider is Discord, and Clear starts over from the setting", function()
+    local ns = load({ provider = 1 })
+    open(ns)
+    tab(ns, "list")
+    local L = ns.Listing
+    T.eq(L.page.voice.text:GetText(), "Discord", "the setting the game keeps")
+    voiceMenu(L.page).pick(3)
+    T.eq(L.page.voice.text:GetText(), "Other")
+    local acts = rows(L.page.stack, "act")
+    acts[1]:GetScript("OnClick")(acts[1], "LeftButton")   -- Clear waits until something is ticked
+    L.page.foot.buttons[2]:GetScript("OnClick")(L.page.foot.buttons[2])
+    frame(2)
+    -- The pick was written to voiceProvider (0 for Other), so starting over starts from that.
+    T.eq(L.page.voice.text:GetText(), "None", "Clear starts over from the setting, like the game's page")
+    local without = load({ provider = 1, discord = false })
+    open(without)
+    tab(without, "list")
+    T.eq(without.Listing.page.voice.text:GetText(), "None", "no Discord to start on while the game has it off")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("lfg: tick an activity, write a note, List me: listed, and Find a group shows yours first", function()
     local ns = load()
     local f = open(ns)

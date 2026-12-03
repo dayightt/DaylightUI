@@ -62,6 +62,7 @@ function Listing.Load()
     Listing.npf = e.newPlayerFriendly == true
     local style = Data().Plain(e.generalPlaystyle)
     if Data().PlaystyleWord(style) then Listing.style = style end
+    Listing.voice = Data().Plain(e.voiceMode) or Data().StartVoice()
     return true
 end
 
@@ -84,6 +85,7 @@ function Listing.Changed()
     for _, id in ipairs(ids) do if not was[id] then return true end end
     if (e.newPlayerFriendly == true) ~= (Listing.npf == true) then return true end
     if Data().Plain(e.generalPlaystyle) ~= Listing.style then return true end
+    if Listing.voice ~= nil and (Data().Plain(e.voiceMode) or 0) ~= Listing.voice then return true end
     local note = Data().Plain(e.comment)
     if type(note) == "string" and note ~= Listing.NoteText() then return true end
     return false
@@ -135,7 +137,8 @@ function Listing.Post()
     local ids = picked()
     local e = Data().Entry()
     if e and #ids == 0 then return Listing.Unlist() end
-    local spec = { activityIDs = ids, newPlayerFriendly = Listing.npf == true, generalPlaystyle = Listing.style }
+    local spec = { activityIDs = ids, newPlayerFriendly = Listing.npf == true, generalPlaystyle = Listing.style,
+        voiceMode = Listing.voice }
     Listing.posting = e and "update" or "create"
     Data().Ask(e and "UpdateListing" or "CreateListing", spec)
     Data().SetRoles(Listing.Roles())
@@ -151,6 +154,7 @@ end
 -- the game's box).
 function Listing.Clear()
     Listing.sel = {}
+    Listing.voice = Data().StartVoice()
     Data().Ask("ClearCreationTextFields")
     Listing.Render()
 end
@@ -263,6 +267,21 @@ function Listing.SavedStyle()
     if Listing.style then return end
     local id = ns.Setting and ns.Setting("playstyle")
     if Data().PlaystyleWord(id) then Listing.style = id end
+end
+
+-- Voice chat: the pick is kept for the session (a listing loads its own) and, as on the game's
+-- page, written to voiceProvider.
+function Listing.PickVoice(mode)
+    if not Data().CanEdit() then return end
+    Listing.voice = mode
+    Data().SaveVoice(mode)
+    Listing.Paint()
+end
+
+function Listing.VoiceMenu(owner)
+    local keys, values = Data().VoiceModes(), {}
+    for _, m in ipairs(keys) do values[m] = Data().VoiceWord(m) end
+    W().OpenMenu(owner, keys, values, Listing.voice, Listing.PickVoice, owner:GetWidth())
 end
 
 -- The note: the game's box, borrowed
@@ -527,6 +546,11 @@ local function top(page, width)
     choiceChips(page, "sortChips", sorts, Listing.PickSort)
     page.styleHead:SetShown(canEdit)
     for _, b in ipairs(page.styleChips) do if not canEdit then b:Hide() end end
+    local modes = Data().VoiceModes()
+    local voiceOn = canEdit and #modes > 0 and Listing.voice ~= nil
+    page.voiceHead:SetShown(voiceOn)
+    page.voice:SetShown(voiceOn)
+    if voiceOn then page.voice.SetLabel(Data().VoiceWord(Listing.voice) or "") end
     -- One row of the panel: its cells (word, buttons) side by side. A cell is { head, chips }.
     local function place(cells)
         local x, tall = fx, 0
@@ -538,13 +562,22 @@ local function top(page, width)
         end
         y = y + tall + Listing.ROW_GAP
     end
-    local style, sort = { "styleHead", page.styleChips }, { "sortByLabel", page.sortChips }
-    if canEdit and rowWidth(page.styleChips) + Listing.CELL_GAP + rowWidth(page.sortChips) <= inner then
-        place({ style, sort })
-    else
-        if canEdit then place({ style }) end
-        place({ sort })
+    -- Playstyle, Sort by and Voice chat side by side while they fit, else on rows of their own.
+    local cells = {}
+    if canEdit then cells[#cells + 1] = { "styleHead", page.styleChips } end
+    cells[#cells + 1] = { "sortByLabel", page.sortChips }
+    if voiceOn then cells[#cells + 1] = { "voiceHead", { page.voice } } end
+    local row, used = {}, 0
+    for _, c in ipairs(cells) do
+        local w = rowWidth(c[2])
+        if #row > 0 and used + Listing.CELL_GAP + w > inner then
+            place(row)
+            row, used = {}, 0
+        end
+        used = used + (#row > 0 and Listing.CELL_GAP or 0) + w
+        row[#row + 1] = c
     end
+    place(row)
     place({ { "catLabel", page.catChips } })
     -- Roles, under the filters: solo, the ones listed with; in a group, the single role (leader
     -- or not). All three are offered to everyone like the game's page; ones not recommended for
@@ -816,6 +849,12 @@ function Listing.Build(page)
     word("styleHead", GROUP_FINDER_FILTER_PLAYSTYLE or L["Playstyle"])
     word("catLabel", _G.CATEGORY or L["Category"])
     word("sortByLabel", _G.WHO_SORT_LABEL or L["Sort by"])
+    word("voiceHead", _G.VOICE_CHAT)
+    page.voice = W().MenuButton(page, "", W().CHIP_HEIGHT)
+    page.voice.text:SetPoint("RIGHT", page.voice.chevron, "LEFT", -6, 0)
+    page.voice.text:SetWordWrap(false)
+    page.voice.extraW = 28   -- the chevron
+    page.voice:SetScript("OnClick", function(self) Listing.VoiceMenu(self) end)
     page.styleChips, page.catChips, page.sortChips = {}, {}, {}
     page.stack = Win.Parts.Stack(page, { top = 200, bottom = Listing.LIST_BOTTOM })
     page.note = Style.Text(page, Style.SIZE.body, "CENTER")
@@ -857,6 +896,7 @@ function Listing.Fill(page)
             Listing.npf = type(GetCVarBool) == "function" and GetCVarBool("lfgNewPlayerFriendly") == true or false
         end
         Listing.SavedStyle()
+        if Listing.voice == nil then Listing.voice = Data().StartVoice() end
     end
     Listing.roles = nil
     Listing.Render(page)
@@ -869,6 +909,7 @@ function Listing.Pieces(page)
     for _, list in ipairs({ page.styleChips, page.catChips, page.sortChips }) do
         for _, b in ipairs(list) do if b:IsShown() then out[#out + 1] = b end end
     end
+    if page.voice:IsShown() then out[#out + 1] = page.voice end
     out[#out + 1] = page.noteBox
     for i, p in ipairs(page.pieces or {}) do
         if i > 8 then break end

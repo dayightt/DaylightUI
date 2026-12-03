@@ -361,6 +361,50 @@ end
 
 Data.PLAYSTYLES = { 1, 2, 3, 4 }   -- Learning, FunRelaxed, FunSerious, Expert
 
+-- Voice chat (Enum.LFGEntryVoiceMode): what a listing says its group talks on, in the game's own
+-- words (VOICE_CHAT_MODE_*), in the game's order. Discord is offered only while the game has it on
+-- (C_Discord.IsVoiceEnabled), as its own page does.
+function Data.VoiceWord(mode)
+    local e = Enum.LFGEntryVoiceMode
+    local words = { [e.None] = VOICE_CHAT_MODE_NONE, [e.Discord] = VOICE_CHAT_MODE_DISCORD,
+        [e.Legacy] = VOICE_CHAT_MODE_LEGACY, [e.Custom] = VOICE_CHAT_MODE_CUSTOM }
+    return words[mode]
+end
+
+function Data.VoiceModes()
+    local e = type(Enum) == "table" and Enum.LFGEntryVoiceMode
+    if type(e) ~= "table" then return {} end
+    local out = { e.None }
+    if type(C_Discord) == "table" and type(C_Discord.IsVoiceEnabled) == "function" and C_Discord.IsVoiceEnabled() then
+        out[#out + 1] = e.Discord
+    end
+    out[#out + 1] = e.Legacy
+    out[#out + 1] = e.Custom
+    return out
+end
+
+-- Where the choice starts: Discord while the game's voiceProvider setting is Discord's (1), else
+-- None. The game keeps nothing but that setting (0 for None, Legacy and Other), and its channel
+-- API does not report a Legacy channel, so None is all that is left to start from.
+function Data.StartVoice()
+    local e = type(Enum) == "table" and Enum.LFGEntryVoiceMode
+    if type(e) ~= "table" then return nil end
+    local provider = type(GetCVar) == "function" and tonumber(GetCVar("voiceProvider")) or 0
+    for _, mode in ipairs(Data.VoiceModes()) do
+        if mode == e.Discord and provider == 1 then return mode end
+    end
+    return e.None
+end
+
+-- Writes the choice to voiceProvider the way the game's page does (1 for Discord, 0 for the
+-- others), only when it changes and never mid-fight.
+function Data.SaveVoice(mode)
+    local e = type(Enum) == "table" and Enum.LFGEntryVoiceMode
+    if type(e) ~= "table" or type(SetCVar) ~= "function" or InCombatLockdown() then return end
+    local want = mode == e.Discord and "1" or "0"
+    if GetCVar("voiceProvider") ~= want then DUI.SafeCall(SetCVar, "voiceProvider", want) end
+end
+
 -- The game's label ("Learning", "Relaxed", "Competitive", "Carry Offered"), or nil.
 function Data.PlaystyleWord(id)
     if type(id) ~= "number" or id < 1 or id > 4 then return nil end

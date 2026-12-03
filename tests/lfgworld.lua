@@ -233,12 +233,13 @@ local function entryInfo()
     local e = S().entry
     if not e then return nil end
     return { activityIDs = { unpack(e.activityIDs) }, comment = e.comment, newPlayerFriendly = e.newPlayerFriendly,
-        generalPlaystyle = e.generalPlaystyle, duration = 1800 }
+        generalPlaystyle = e.generalPlaystyle, voiceMode = e.voiceMode or 0, duration = 1800 }
 end
 
 local function setEntry(t, created)
     local style = (t.generalPlaystyle and t.generalPlaystyle ~= 0) and t.generalPlaystyle or (S().entry and S().entry.generalPlaystyle)
-    S().entry = { activityIDs = { unpack(t.activityIDs) }, comment = S().secured and LW.Note() or "", newPlayerFriendly = t.newPlayerFriendly == true, generalPlaystyle = style }
+    S().entry = { activityIDs = { unpack(t.activityIDs) }, comment = S().secured and LW.Note() or "", newPlayerFriendly = t.newPlayerFriendly == true, generalPlaystyle = style,
+        voiceMode = t.voiceMode or 0 }
     local me = { id = 99, activityIDs = S().entry.activityIDs, age = 0, comment = S().entry.comment, hasSelf = true, generalPlaystyle = style,
         members = { { name = "Sunwalker", classFilename = "SHAMAN", level = 14, assignedRole = "DAMAGER", lfgRoles = S().roles } } }
     for i, r in ipairs(S().results) do if r.id == 99 then table.remove(S().results, i); break end end
@@ -311,6 +312,14 @@ local function install()
         if S().cvars[k] ~= nil then return S().cvars[k] == "1" end
         return cvar and cvar(k) or false
     end
+    -- The game's voice chat: its words, Discord on, and the voiceProvider setting its page keeps
+    -- (read in game: 1 after picking Discord, 0 after None, Legacy or Other).
+    Enum.LFGEntryVoiceMode = Enum.LFGEntryVoiceMode or { None = 0, Legacy = 1, Discord = 2, Custom = 3 }
+    _G.VOICE_CHAT = "Voice Chat"
+    _G.VOICE_CHAT_MODE_NONE, _G.VOICE_CHAT_MODE_DISCORD = "None", "Discord"
+    _G.VOICE_CHAT_MODE_LEGACY, _G.VOICE_CHAT_MODE_CUSTOM = "Voice chat (Legacy)", "Other"
+    _G.C_Discord = { IsVoiceEnabled = function() return S().discord ~= false end }
+    _G.GetCVar = function(k) return S().cvars[k] or "0" end
     -- The client tells everyone a CVar changed (CVAR_UPDATE, name and value).
     _G.SetCVar = function(k, v)
         S().cvars[k] = tostring(v == true and "1" or v == false and "0" or v)
@@ -464,14 +473,15 @@ end
 -- spec: results (default LW.Sample()), level (14), roles, enabled (the module's
 -- switch, default true here since the tests are about Daylight UI's window), lag (a
 -- search right after you list leaves your listing out), secured (false: an account
--- without an authenticator).
+-- without an authenticator), discord (false: the game has Discord voice off), provider (the
+-- voiceProvider setting the game starts with).
 function LW.world(spec)
     spec = spec or {}
     return function()
         LW.DUNGEONS = {}
         LW.state = { calls = {}, results = spec.results or LW.Sample(), level = (spec.level == nil) and 14 or (spec.level or nil),
-            roles = spec.roles or { tank = false, healer = false, dps = true }, cvars = {}, lag = spec.lag == true,
-            secured = spec.secured ~= false }
+            roles = spec.roles or { tank = false, healer = false, dps = true }, cvars = { voiceProvider = spec.provider and tostring(spec.provider) or nil }, lag = spec.lag == true,
+            secured = spec.secured ~= false, discord = spec.discord, provider = spec.provider }
         _G.LFGParentFrame, _G.LFGListingFrame, _G.LFGBrowseFrame, _G.LFGWhoListFrame, _G.LFGListingComment = nil, nil, nil, nil, nil
         install()
         DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { GroupFinder = { enabled = spec.enabled ~= false } } } } }
