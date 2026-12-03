@@ -2249,3 +2249,27 @@ T.test("craft speed: with Have materials on, a recipe run out of materials still
     T.isnil(ns.List.lines[102], "none left: gone from the list")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Training a new rank gives the profession a new spell (Apprentice to
+-- Journeyman Blacksmithing). The tabs kept the old one, so the tab cast a spell
+-- no longer known and its profession never opened until a reload.
+T.test("craft: a profession's tab casts its new spell after training a rank", function()
+    local ns = load()
+    local f = open(ns)
+    local cook
+    for _, t in ipairs(f.tabs) do if t.text:GetText() == "Cooking" then cook = t end end
+    T.truthy(cook, "a Cooking tab")
+    PW.Close()
+    frame(5)
+    for _, p in ipairs(PW.state.profs) do if p.name == "Cooking" then p.spellID = 3102 end end
+    f = open(ns)
+    for _, t in ipairs(f.tabs) do if t.text:GetText() == "Cooking" then cook = t end end
+    cook.GetLeft = function() return 400 end
+    cook.GetBottom = function() return 500 end
+    cook:GetScript("OnEnter")(cook)
+    T.eq(_G.DaylightUICraftTab:GetAttribute("spell"), 3102, "the rank just trained")
+    stub.Key(stub.SecureClick, _G.DaylightUICraftTab, "LeftButton", false)
+    frame(20)
+    T.eq(f.title:GetText(), "Cooking", "it opens")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
