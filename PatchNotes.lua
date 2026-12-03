@@ -16,6 +16,11 @@ DUI.PatchNotes = {
     }, fixed = {
         { "Bar animations", "Pixel Sparks, Pixel Blaze and Pixel Arc reach all the way to a bar's angled end instead of looking cut off" },
         { "Meters", "Extra swings from Windfury Totem count under Attack in a player's spell list instead of on a row of their own" },
+        { "Guild", "Your guild's emblem sits centered in its round badge" },
+        { "Talents", "The Apply Changes button keeps its full size after you look at your other talent set" },
+        { "Cast bars", "Wrack shows its tick marks on your cast bar" },
+        { "Cast bars", "The seconds on your cast bar's timer stay still while the tenths count down" },
+        { "Bags", "An item with a long cooldown, like the Salt Shaker, shows the time left again instead of the whole cooldown, in your bags and on your bars" },
     } },
     { version = "2.6.1", date = "2026-12-03", summary = "Battleground timers, a Gamepad setup for controller players, and far fewer little hitches when opening windows.", new = {
         { "Quality of Life", "Battleground timers: a start countdown, plus towers, bases and capture timers in Alterac Valley and Arathi Basin" },

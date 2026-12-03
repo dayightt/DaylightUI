@@ -489,6 +489,19 @@ function DUI.IsSecret(v)
     return issecretvalue ~= nil and issecretvalue(v) == true
 end
 
+-- A cooldown's start as the game means it. The game counts it in 32-bit
+-- milliseconds since the computer started, so a long cooldown begun before a
+-- restart (a 3-day item) comes back 2^32 ms (~49.7 days) late, and a sweep set
+-- from it reads the whole duration. The real start is then before zero. A start
+-- a little ahead of the clock is real (lag, a cooldown that waits for its buff),
+-- so only one weeks ahead is taken for the wrap.
+DUI.CLOCK_WRAP = 2 ^ 32 / 1000
+function DUI.CooldownStart(start)
+    if type(start) ~= "number" or DUI.IsSecret(start) then return start end
+    if start - GetTime() > DUI.CLOCK_WRAP / 2 then return start - DUI.CLOCK_WRAP end
+    return start
+end
+
 -- Whether t is a table addon code may read. The client locks some of its own
 -- tables against tainted code (settablesecurity): any read of one errors, and
 -- only canaccesstable tells them apart. canaccesstable refuses a secret.

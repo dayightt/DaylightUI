@@ -1708,7 +1708,15 @@ function Items.Cooldown(btn, bag, slot, has)
     if type(start) ~= "number" or type(duration) ~= "number" or isSecret(start) or isSecret(duration) or isSecret(enable) then
         return
     end
-    set(cd, start, duration, enable)
+    -- A long cooldown begun before the computer restarted starts before zero once
+    -- read right (DUI.CooldownStart), which CooldownFrame_Set takes for none.
+    local real = DUI.CooldownStart(start)
+    if real ~= start and enable ~= 0 and duration > 0 then
+        cd:SetDrawEdge(false)
+        cd:SetCooldown(real, duration)
+    else
+        set(cd, start, duration, enable)
+    end
     local icon = btn.icon or btn.Icon
     if type(icon) == "table" and icon.SetVertexColor then
         local v = (duration > 0 and enable == 0) and 0.4 or 1

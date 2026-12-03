@@ -232,7 +232,7 @@ local function sweep(cd, on, start, length, modRate, getDuration, slot)
     if type(cd) ~= "table" then return end
     if not on then cd:Clear(); return end
     if plain(start) and plain(length) and (type(modRate) == "nil" or plain(modRate)) then
-        cd:SetCooldown(start, length, modRate)
+        cd:SetCooldown(DUI.CooldownStart(start), length, modRate)
     elseif getDuration then
         cd:SetCooldownFromDurationObject(getDuration(slot))
     end
