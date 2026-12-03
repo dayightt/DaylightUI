@@ -33,6 +33,7 @@ DUI.PatchNotes = {
         { "Spellbook", "Opening the spellbook or talents again no longer makes the game stutter for a moment" },
         { "Character", "Opening the character window is quicker and no longer makes the game stutter for a moment" },
         { "Social", "A long friends list no longer makes the game hitch each time a friend logs in, moves or changes zone" },
+        { "Damage meter", "Picking a fight, mode or sort on a meter no longer makes the game hitch" },
     } },
     { version = "2.6", date = "2026-12-02", summary = "Daylight UI's own guild window, a warm Last light scene when you die, and lots of fixes.", new = {
         { "Guild", "The guild window is now Daylight UI's own: search and filter the roster, a member's card beside the list, guild chat, news and info in one place. The swap icon in its header gives the game's window back" },

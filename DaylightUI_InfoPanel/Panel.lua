@@ -1174,6 +1174,22 @@ function ns.RefreshMeters(mod)
     DUI.SafeCall(ns.Tracker.Apply, db.tracker)
 end
 
+-- Picks made in a meter's own header menus: its mode, which fight, a summary's
+-- sort. They only change what the meters show, so only the meters are laid out
+-- again; refreshing the whole panel (bars, minimap, data texts, tracker) for
+-- each was a hitch.
+local MENU_PICKS = { mode = true, session = true, sort = true, sortDesc = true }
+function ns.MeterPick(path)
+    if type(path) ~= "string" then return false end
+    local key = path:match("^meter%.([^.]+)$") or path:match("^meters%.windows%.[^.]+%.([^.]+)$")
+    return key ~= nil and MENU_PICKS[key] == true
+end
+
+function ns.SettingChanged(mod, path)
+    if ns.MeterPick(path) then return ns.RefreshMeters(mod) end
+    ns.Refresh(mod)
+end
+
 function ns.Refresh(mod)
     local db = mod.db
     DUI.Movers.SetBottomRoom(ns.DataBar.Room(db))
