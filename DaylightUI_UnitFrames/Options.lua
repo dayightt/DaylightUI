@@ -2312,17 +2312,24 @@ local function framePage(id, label, desc, opts)
         return rows
     end
     -- An icon's size in pixels. Until you pick one it is the size the frame draws it at
-    -- (saved as 0), which the slider shows.
+    -- (saved as 0, with the icon's old scale, pvpSize and the like, still multiplying it), which
+    -- the slider shows. Picking a number sets the pixels and puts that scale back to 1.
     local function pxRow(key, label, what, off)
         local field = (key == "leader" and "leaderPx") or (key .. "Px")
-        return { type = "slider", key = k(field), label = label .. " size", min = 6, max = 40, step = 1, unit = "px",
+        local scaleKey = k(key .. "Size")
+        local function shown()
+            local v = tonumber(DaylightUI:Get("UnitFrames", k(field))) or 0
+            if v > 0 then return math.floor(v * (tonumber(DaylightUI:Get("UnitFrames", scaleKey)) or 1) + 0.5) end
+            return ns.UF.IconSize(id, key)
+        end
+        return { type = "slider", key = k(field), label = label .. " size", min = 6, max = 80, step = 1, unit = "px",
             desc = "How big the " .. what .. " is, in pixels.",
-            get = function()
-                local v = tonumber(DaylightUI:Get("UnitFrames", k(field))) or 0
-                if v > 0 then return v end
-                return ns.UF.IconSize(id, key)
+            get = shown,
+            set = function(v)
+                if v == shown() then return end
+                if DaylightUI:Get("UnitFrames", scaleKey) ~= nil then DaylightUI:Set("UnitFrames", scaleKey, 1) end
+                return DaylightUI:Set("UnitFrames", k(field), v)
             end,
-            set = function(v) return DaylightUI:Set("UnitFrames", k(field), v) end,
             default = function() return ns.UF.IconSize(id, key) end,
             disabled = off }
     end
@@ -2457,7 +2464,7 @@ local function framePage(id, label, desc, opts)
             desc = "After the 5 seconds, a softer light runs to each mana regen tick until your mana is full. It learns the tick from your mana's own gains, so it starts after the first two.",
             disabled = function(get) return powerSpellOff(get) or get(k("regenSweep")) == "off" end,
             hidden = function() return not ns.PowerBar.HasMana() end }
-        iconCards[#iconCards + 1] = { label = "Druid", desc = "Mana in forms and the bars for the powers a druid isn't using.", items = druid }
+        iconCards[#iconCards + 1] = { label = "Druid", desc = "Mana shown while a form hides it.", items = druid }
         iconCards[#iconCards + 1] = { label = "Spell cost", desc = "What the spell you cast will use, and the mana regen after it.", items = cost }
         local restOff = offAny(k("enabled"), k("showResting"))
         local items = { { type = "toggle", key = k("showResting"), label = "Resting",

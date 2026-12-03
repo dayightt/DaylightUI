@@ -674,24 +674,17 @@ ns.UPGRADE_STEPS[28] = function(uf, _, general, run)
     end
 end
 
--- The PvP flag, resting Zzz and status crown have a size in pixels of their own now
--- (pvpPx, restPx, leaderPx). A scale a player had set (pvpSize, restSize, leaderSize)
--- becomes the pixels it came to on that frame, and the old key goes.
+-- The Icons tab gives every frame's raid marker and crown a place. Design mode could already
+-- drag the target's raid marker and the crown of the player, target and other single frames, which
+-- saved markerPos / leaderPos on frames that ignored them. They stay where they were drawn: pinned
+-- to "home", so they do not suddenly move.
 ns.UPGRADE_STEPS[29] = function(uf)
-    local keys = { { "pvpSize", "pvpPx", "pvp" }, { "restSize", "restPx", "rest" }, { "leaderSize", "leaderPx", "leader" } }
-    for id, t in pairs(uf) do
-        if type(t) == "table" then
-            local height = tonumber(t.height) or tonumber(ns.DEFAULTS[id] and ns.DEFAULTS[id].height) or 30
-            local R = height * ns.UF.PORTRAIT_SIZE * (tonumber(t.portraitScale) or 1) / 2
-            for _, k in ipairs(keys) do
-                local scale, px = tonumber(t[k[1]]), tonumber(t[k[2]])
-                if scale and scale ~= 1 and scale > 0 and (not px or px <= 0) then
-                    t[k[2]] = math.floor(R * ns.UF.STATUS[k[3]].size * scale + 0.5)
-                end
-                t[k[1]] = nil
-            end
-        end
+    local function pin(id, key)
+        local t = uf[id]
+        if type(t) == "table" and t[key] ~= nil and t[key] ~= "home" then t[key] = "home" end
     end
+    for _, id in ipairs({ "player", "target", "targettarget", "pet", "focus" }) do pin(id, "leaderPos") end
+    pin("target", "markerPos")
 end
 
 -- p: a profile's data { modules = {...}, positions = {...}, general = {...} }.

@@ -434,12 +434,18 @@ end
 UF.NO_NUDGE = { x = 0, y = 0 }
 
 -- An icon's size on the frame as it is drawn now, in pixels: what its size slider
--- shows until you pick one (12 while the frame has not drawn it yet).
+-- shows until you pick one. A frame that has not drawn it yet gives the size the frame's
+-- height and the icon's own scale come to.
 function UF.IconSize(id, key)
     local f = ns.frames and ns.frames[id]
+        or (id == "party" and ns.Party and ns.Party.buttons and ns.Party.buttons[1]) or nil
     local icon = f and f.status and f.status.icons[key]
     local w = icon and icon:GetWidth()
-    return type(w) == "number" and w > 0 and math.floor(w + 0.5) or 12
+    if type(w) == "number" and w > 0 then return math.floor(w + 0.5) end
+    local H = tonumber(DUI:Get("UnitFrames", id .. ".height")) or 30
+    local R = H * UF.PORTRAIT_SIZE * (tonumber(DUI:Get("UnitFrames", id .. ".portraitScale")) or 1) / 2
+    local scale = tonumber(DUI:Get("UnitFrames", id .. "." .. key .. "Size")) or 1
+    return math.max(6, math.floor(R * (UF.STATUS[key] and UF.STATUS[key].size or 0.5) * scale + 0.5))
 end
 
 -- A size the player picked, or nil while it's still the default (an icon at
@@ -2015,6 +2021,9 @@ function UF.Layout(f, cfg, text, keepSize)
     f.levelSpot = ns.Spots.Valid(cfg.levelPos) and cfg.levelPos or nil
     f.levelFoot = cfg.levelPos == "foot"
     f.levelNudge = { x = tonumber(cfg.levelX) or 0, y = tonumber(cfg.levelY) or 0 }
+    -- The icons' old scales (pvpSize, restSize, leaderSize): they keep multiplying the usual size
+    -- until a size in pixels is picked.
+    f.iconScale = { leader = (cfg.leaderSize or 1), rest = (cfg.restSize or 1), pvp = (cfg.pvpSize or 1) }
     -- The crown (on a frame without corner icons), the PvP flag and the Zzz: a spot,
     -- or "home" (nil) where the frame puts them, nudged from there.
     local function spotOf(v) return ns.Spots.Valid(v) and v or nil end
@@ -4313,6 +4322,7 @@ function UF.LayoutStatus(f, cfg)
     local outerRight = f.spec.slant == "left"
     local out = outerRight and 1 or -1
     local icons = st.icons
+    local scale = f.iconScale or {}
     for _, t in pairs(icons) do t:ClearAllPoints() end
     -- The round badge, unless the portrait's socket gives it a tag below.
     icons.level:SetTexture(DUI.MEDIA .. UF.STATUS.level.file)
@@ -4332,7 +4342,7 @@ function UF.LayoutStatus(f, cfg)
         local R = p:GetWidth() / 2
         for key, t in pairs(icons) do
             if key ~= "role" then
-                local z = R * UF.STATUS[key].size
+                local z = R * UF.STATUS[key].size * (scale[key] or 1)
                 t:SetSize(z, z)
             end
         end
@@ -4371,9 +4381,9 @@ function UF.LayoutStatus(f, cfg)
         local z = math.min((f.tabHeight or UF.TAB_HEIGHT) * 0.9, H / 3)
         local outer = outerRight and "RIGHT" or "LEFT"
         local inner = outerRight and "LEFT" or "RIGHT"
-        icons.leader:SetSize(z, z)
-        icons.rest:SetSize(z, z)
-        icons.pvp:SetSize(z * 1.15, z * 1.15)
+        icons.leader:SetSize(z * (scale.leader or 1), z * (scale.leader or 1))
+        icons.rest:SetSize(z * (scale.rest or 1), z * (scale.rest or 1))
+        icons.pvp:SetSize(z * 1.15 * (scale.pvp or 1), z * 1.15 * (scale.pvp or 1))
         local R = Pixel.Snap(f, H * UF.PORTRAIT_SIZE * (f.portraitScale or 1) / 2)
         icons.level:SetSize(R * UF.STATUS.level.size, R * UF.STATUS.level.size)
         -- Past the level badge, which sticks out of the outer bottom corner.
@@ -4396,7 +4406,7 @@ function UF.LayoutStatus(f, cfg)
         -- Crown and Zzz at name text size. The level badge as big as it would
         -- be on a portrait of this frame.
         local s = f.tabHeight or UF.TAB_HEIGHT
-        local sl, sr, sp = s * 0.9, s * 0.9, s * 1.15
+        local sl, sr, sp = s * 0.9 * (scale.leader or 1), s * 0.9 * (scale.rest or 1), s * 1.15 * (scale.pvp or 1)
         icons.leader:SetSize(sl, sl)
         icons.rest:SetSize(sr, sr)
         icons.pvp:SetSize(sp, sp)
@@ -4420,7 +4430,7 @@ function UF.LayoutStatus(f, cfg)
     -- Moved to its own spot (Design mode, levelPos): the badge goes with its
     -- size and digits.
     if f.leaderPicked then
-        local z = f.leaderPicked
+        local z = f.leaderPicked * (scale.leader or 1)
         icons.leader:SetSize(z, z)
     end
     -- The crown, PvP flag and Zzz at a spot of their own, or nudged from home

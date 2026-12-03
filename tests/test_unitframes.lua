@@ -2655,23 +2655,55 @@ T.test("upgrade: the old every-frame power switch off turns each frame's own off
     T.eq(on.look.showPower, nil)
 end)
 
-T.test("upgrade: an old icon scale becomes the pixel size it came to, and the old key goes", function()
+T.test("upgrade: saved crown and marker spots that never did anything are pinned to home, working ones left", function()
     local _, ns = stub.Load({ module = true })
-    local UF = ns.UF
-    local uf = { player = { height = 40, pvpSize = 1.5, restSize = 1, leaderSize = 2, leaderPx = 30 },
-                 target = { portraitScale = 1.2, pvpSize = 0.5 }, party = { restSize = 1.25, restPx = 20 } }
+    local uf = { player = { leaderPos = "topright", leaderX = 4, pvpSize = 1.5 }, target = { leaderPos = "bottom", markerPos = "top" },
+                 focus = { leaderPos = "home" }, pet = { leaderPos = "left" }, party = { leaderPos = "topright", markerPos = "left" },
+                 targettarget = {} }
     ns.UPGRADE_STEPS[29](uf)
-    local R = 40 * UF.PORTRAIT_SIZE / 2
-    T.eq(uf.player.pvpPx, math.floor(R * UF.STATUS.pvp.size * 1.5 + 0.5), "1.5x the usual flag, in pixels")
-    T.eq(uf.player.restPx, nil, "1x: nothing to carry over")
-    T.eq(uf.player.leaderPx, 30, "a pixel size already picked wins")
-    T.eq(uf.player.pvpSize, nil, "the old keys are gone")
-    T.eq(uf.player.restSize, nil)
-    T.eq(uf.player.leaderSize, nil)
-    local tR = (tonumber(ns.DEFAULTS.target.height) or 30) * UF.PORTRAIT_SIZE * 1.2 / 2
-    T.eq(uf.target.pvpPx, math.floor(tR * UF.STATUS.pvp.size * 0.5 + 0.5), "the frame's own height and portrait size count")
-    T.eq(uf.party.restPx, 20, "party: its picked pixels stay")
-    T.eq(uf.party.restSize, nil)
+    T.eq(uf.player.leaderPos, "home", "the player's crown ignored it")
+    T.eq(uf.target.leaderPos, "home")
+    T.eq(uf.target.markerPos, "home", "and so did the target's raid marker")
+    T.eq(uf.pet.leaderPos, "home")
+    T.eq(uf.focus.leaderPos, "home")
+    T.eq(uf.player.leaderX, 4, "nothing else is touched")
+    T.eq(uf.player.pvpSize, 1.5, "an old scale stays as it was saved")
+    T.eq(uf.party.leaderPos, "topright", "party frames use their spots")
+    T.eq(uf.party.markerPos, "left")
+    T.isnil(uf.targettarget.leaderPos, "nothing saved, nothing written")
+end)
+
+T.test("an icon's size slider shows what is drawn, keeps the saved scale until a number differs, and then sets pixels", function()
+    local DUI, ns = stub.Load({ module = true })
+    local f = ns.frames.player
+    DUI:Set("UnitFrames", "player.showPvP", true)
+    DUI:Set("UnitFrames", "player.pvpSize", 1.5)
+    ns.UF.Layout(f, DUI:Get("UnitFrames", "player"), ns.DEFAULTS.playerText)
+    local page = DUI.Options.GetPage("UnitFrames.player")
+    local item
+    for _, g in ipairs(page.groups) do for _, it in ipairs(g.items) do if it.key == "player.pvpPx" then item = it end end end
+    T.truthy(item, "the PvP flag's size slider")
+    T.truthy(item.max >= 80, "room for the larger converted sizes")
+    local drawn = math.floor(f.status.icons.pvp:GetWidth() + 0.5)
+    T.eq(DUI.Options.Get(page, item), drawn, "it shows what is drawn, the old scale included")
+    DUI.Options.Set(page, item, drawn)
+    T.eq(DUI:Get("UnitFrames", "player.pvpSize"), 1.5, "the same number: nothing is frozen")
+    T.eq(DUI:Get("UnitFrames", "player.pvpPx"), 0)
+    DUI.Options.Set(page, item, drawn + 4)
+    T.eq(DUI:Get("UnitFrames", "player.pvpPx"), drawn + 4, "another number is the pixels")
+    T.eq(DUI:Get("UnitFrames", "player.pvpSize"), 1, "and the old scale goes back to 1")
+end)
+
+T.test("icons keep reading their old scale until a pixel size is picked", function()
+    local DUI, ns = stub.Load({ module = true })
+    local f = ns.frames.player
+    DUI:Set("UnitFrames", "player.showPvP", true)
+    local function pvp() ns.UF.Layout(f, DUI:Get("UnitFrames", "player"), ns.DEFAULTS.playerText); return f.status.icons.pvp:GetWidth() end
+    local base = pvp()
+    DUI:Set("UnitFrames", "player.pvpSize", 1.5)
+    T.near(pvp(), base * 1.5, 0.6, "the old 1.5x still makes it bigger")
+    DUI:Set("UnitFrames", "player.pvpPx", 30)
+    T.near(pvp(), 30, 0.01, "a picked pixel size is what is drawn")
 end)
 
 -- A player's hunter pet at 1080p: the default 8 px border is 8 UI units at
