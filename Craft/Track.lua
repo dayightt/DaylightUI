@@ -171,7 +171,33 @@ local function build()
     holder.heads, holder.mats = {}, {}
     Track.holder = holder
     DUI.Movers.Register(holder, Track.MOVER, "Tracked recipes", Track.DEFAULT)
+    Track.SetupPad()
     return holder
+end
+
+-- Controller, in the Gamepad profile: one of the pieces the game's Select
+-- steps through (Pad.HudAdd) while it shows. A opens the recipe the D-pad is
+-- on, Y gives its menu (View Recipe, Untrack), as a right-click does. It
+-- counts as shown until it starts leaving (no recipes left): its alpha is
+-- only below 1 while it eases in or out, and no fade mode of its own fades it.
+-- Set up only in the Gamepad profile (Pad.Profile; changing profile needs a
+-- reload): every other profile gets none of this.
+function Track.SetupPad()
+    local Pad = DUI.Pad
+    if Track.padSet or not (Pad and Pad.HudAdd and Pad.Profile()) then return end
+    Track.padSet = true
+    holder.padFirst = function()
+        for _, b in ipairs(holder.heads) do if b:IsShown() and b.recipe then return b end end
+    end
+    holder.padKeys = {
+        { key = "Y", label = CONTEXT_ACTION_LABEL_MORE_ACTIONS or L["More"],
+          when = function(b) return b ~= nil and b.recipe ~= nil end,
+          run = function(b) if b and b.recipe then Track.Menu(b, b.recipe) end end },
+    }
+    Pad.Follow(holder, function() Pad.Leaving(holder) end, true)
+    Pad.HudAdd(holder, function() return holder:IsVisible() and not holder.leaving end, Pad.HUD_ORDER.recipes)
+    holder:HookScript("OnShow", function() C_Timer.After(0, Pad.HudChanged) end)
+    holder:HookScript("OnHide", function() Pad.Leaving(holder); C_Timer.After(0, Pad.HudChanged) end)
 end
 
 -- Filling
