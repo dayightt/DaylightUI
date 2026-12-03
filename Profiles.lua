@@ -142,20 +142,74 @@ function Profiles.Pack(t, prefix)
     return prefix .. s
 end
 
+-- Limits on pasted text, so a hostile or broken string can't freeze the game
+-- while it's read. A real profile packs to a few thousand characters and
+-- unpacks to well under a megabyte; these leave plenty of room above that.
+Profiles.MAX_TEXT = 200000      -- packed characters, spaces and line breaks left out
+Profiles.MAX_UNPACKED = 4194304 -- bytes after decompressing
+Profiles.MAX_DEPTH = 40         -- tables inside tables
+Profiles.MAX_NODES = 100000     -- keys and values, all tables together
+
+-- True when a decoded table stays inside the depth and size limits and holds
+-- no table twice (copies of it recurse, so a loop would never end). Walked
+-- without recursion so a deep one can't overflow the stack here either.
+local function withinLimits(root)
+    local seen, stack, nodes = { [root] = true }, { root, 1 }, 0
+    while #stack > 0 do
+        local depth = table.remove(stack)
+        local t = table.remove(stack)
+        if depth > Profiles.MAX_DEPTH then return false end
+        for k, x in pairs(t) do
+            nodes = nodes + 2
+            if nodes > Profiles.MAX_NODES then return false end
+            for _, v in ipairs({ k, x }) do
+                if type(v) == "table" then
+                    if seen[v] then return false end
+                    seen[v] = true
+                    stack[#stack + 1] = v
+                    stack[#stack + 1] = depth + 1
+                end
+            end
+        end
+    end
+    return true
+end
+
+-- Base64 text to its table: decoded, decompressed (method: a
+-- CompressionMethod, nil for the client's default) and read from CBOR, each
+-- step checked against the limits above. Returns the table, or nil and
+-- "big", "client" or "damaged".
+function Profiles.Inflate(payload, method)
+    if type(payload) ~= "string" or payload == "" then return nil, "damaged" end
+    if #payload > Profiles.MAX_TEXT then return nil, "big" end
+    local E = C_EncodingUtil
+    if type(E) ~= "table" or not (E.DecodeBase64 and E.DecompressString and E.DeserializeCBOR) then
+        return nil, "client"
+    end
+    local ok, v = pcall(E.DecodeBase64, payload)
+    if ok and type(v) == "string" then ok, v = pcall(E.DecompressString, v, method) else ok = false end
+    if ok and type(v) == "string" then
+        if #v > Profiles.MAX_UNPACKED then return nil, "big" end
+        ok, v = pcall(E.DeserializeCBOR, v)
+    else
+        ok = false
+    end
+    if not ok or type(v) ~= "table" then return nil, "damaged" end
+    if not withinLimits(v) then return nil, "big" end
+    return v
+end
+
 -- Pack's table back from text (spaces and line breaks ignored), or nil and a
--- reason: "empty", "prefix" (wrong prefix), "client" or "damaged".
+-- reason: "empty", "prefix" (wrong prefix), "big", "client" or "damaged".
 function Profiles.Unpack(text, prefix)
     if type(text) ~= "string" then return nil, "empty" end
+    -- Spaces and line breaks can't be more than the text the box wraps.
+    if #text > Profiles.MAX_TEXT * 2 then return nil, "big" end
     text = string.gsub(text, "%s", "")
     if text == "" then return nil, "empty" end
     if string.sub(text, 1, #prefix) ~= prefix then return nil, "prefix" end
-    local E = codec()
-    if not E then return nil, "client" end
-    local ok, v = pcall(E.DecodeBase64, string.sub(text, #prefix + 1))
-    if ok then ok, v = pcall(E.DecompressString, v) end
-    if ok then ok, v = pcall(E.DeserializeCBOR, v) end
-    if not ok or type(v) ~= "table" then return nil, "damaged" end
-    return v
+    if not codec() then return nil, "client" end
+    return Profiles.Inflate(string.sub(text, #prefix + 1))
 end
 
 function Profiles.Encode(p)
@@ -168,6 +222,7 @@ function Profiles.Decode(text)
     if not v then
         local said = { empty = L["nothing pasted"], prefix = L["that isn't a DaylightUI profile"],
                        client = L["this game client can't read profiles"],
+                       big = L["it's far bigger than any real one"],
                        damaged = L["the profile is damaged (was all of it copied?)"] }
         return nil, said[why]
     end
