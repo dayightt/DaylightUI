@@ -1268,6 +1268,81 @@ function Tracker.Wanted()
     return true
 end
 
+-- The game's L+R+Up calls FrameShown(ObjectiveTrackerFrame). Its FrameShown
+-- lists the tracker and focuses it; the game's tracker, which Daylight UI keeps
+-- empty, answers that focus (OnSmartNavFocus) by calling FrameHidden on itself,
+-- which takes it off the list and clears focusedFrame, still inside FrameShown.
+-- FrameShown then goes on and sets focusedFrame back to the tracker, as nothing
+-- is focused any more. So the game ends up pointing at its tracker as the
+-- focused frame without listing it, and every focus change is reported
+-- (Gamepad.RefreshFrameFocus). That state, read a frame later, is the press:
+-- the D-pad then goes to Daylight UI's tracker through Pad, which owns the
+-- hints, Back and the hand-back in a fight.
+local padHandoffPending = false
+
+local function gameTrackerAsked(m)
+    if m.focusedFrame ~= ObjectiveTrackerFrame or ObjectiveTrackerFrame == nil then return false end
+    for _, f in ipairs(type(m.shownFrames) == "table" and m.shownFrames or {}) do
+        if f == ObjectiveTrackerFrame then return false end
+    end
+    return true
+end
+
+-- The item button of the quest row the D-pad is on, if it shows.
+function Tracker.PadItem(stop)
+    if not stop or not ns.Items then return nil end
+    for _, b in ipairs(shown) do
+        if b.kind == "quest" and b.quest and frames[b.key] == stop then
+            local btn = ns.Items.buttons[b.quest.id]
+            return btn and btn:IsShown() and btn or nil
+        end
+    end
+end
+
+function Tracker.PadHandoff()
+    local pad = DUI.Pad
+    if padHandoffPending or not (pad and pad.Features() and Tracker.built and holder) or InCombatLockdown() then return end
+    padHandoffPending = true
+    C_Timer.After(0, function()
+        padHandoffPending = false
+        local m = GamepadMode and GamepadMode.FrameControlsManager
+        if not m or InCombatLockdown() or not pad.Features() or not gameTrackerAsked(m)
+           or not Tracker.Wanted() or not holder:IsShown() then
+            return
+        end
+        if pad.FocusManual(holder) and m:GetActiveFrame() == holder then pad.Forget(ObjectiveTrackerFrame) end
+    end)
+end
+
+-- Set up only in a profile made for the controller (Pad.Profile; changing
+-- profile needs a reload): every other profile gets no D-pad on the tracker
+-- and no callback of ours.
+local padSet = false
+function Tracker.SetupPad()
+    if padSet or not (holder and DUI.Pad and DUI.Pad.Profile()) then return end
+    padSet = true
+    -- No returnToPlayerControl (or any other flag the game reads) on holder:
+    -- the game's FrameHidden reads it in secure code, an addon-set value taints
+    -- that path, and the game then blocks its own focus calls for every window.
+    holder.padFirst = function()
+        for _, b in ipairs(shown) do
+            local f = frames[b.key]
+            if b.kind == "quest" and f and f:IsVisible() then return f end
+        end
+    end
+    -- X on a quest whose item button shows uses the item: the button sits in
+    -- its own column outside the tracker (Items.lua), so the D-pad never lands
+    -- on it. X clicks it securely, as a mouse click does.
+    holder.padKeys = {
+        { key = "X", label = USE_ITEM or DUI.L["Use item"],
+          secure = function(stop) local btn = Tracker.PadItem(stop); return btn and { type = "click", clickbutton = btn } or nil end },
+    }
+    DUI.Pad.Follow(holder, function() DUI.Pad.Leaving(holder) end, true)
+    if EventRegistry and EventRegistry.RegisterCallback then
+        DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "Gamepad.RefreshFrameFocus", Tracker.PadHandoff, Tracker)
+    end
+end
+
 -- `tracker` changed: fade out and go, or appear (built the first time) and fade
 -- in. Out of combat only, since the item buttons are secure.
 function Tracker.Follow()
@@ -1387,6 +1462,7 @@ function Tracker.Build(mod)
     -- has laid the map out again.
     DUI.On("MinimapSpanChanged", function() if db.matchMap then Tracker.Apply() end end)
     Tracker.built = true
+    Tracker.SetupPad()
     Tracker.Render(false)
     Tracker.hoverTicker = C_Timer.NewTicker(0.1, function()
         DUI.SafeCall(Tracker.Hovered)

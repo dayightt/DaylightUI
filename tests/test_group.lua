@@ -894,6 +894,78 @@ T.test("alone, the frames made ahead stay bare: nothing is dressed until someone
     T.isnil(ns.Party.header:GetAttribute("child2").spec)
 end)
 
+-- Dressing a tile is the slowest thing a group does (60 ms and more in game),
+-- and it used to wait for the tile's first member: every join that reached a
+-- new slot stalled a frame. Once the group is on screen a couple of spare
+-- tiles are dressed ahead, so a join finds one ready, but never the whole
+-- raid at once: forty in a row after a reload was three seconds of stutter.
+local function dressCount(ns)
+    local real, n = ns.UF.Build, 0
+    ns.UF.Build = function(...) n = n + 1; return real(...) end
+    return function() ns.UF.Build = real; return n end
+end
+
+-- Dressed tiles with nobody on them yet.
+local function spares(g)
+    local n = 0
+    for _, b in ipairs(g.buttons) do
+        if b:GetAttribute("unit") == nil then n = n + 1 end
+    end
+    return n
+end
+
+T.test("in a group, someone joining finds their tile already dressed: no stall on the join", function()
+    local _, ns = stub.Load({ module = true, before = realHeaders })
+    stub.RunTimers()
+    stub.units.party1 = { name = "Kaladin", isPlayer = true, class = "WARRIOR", health = 5, maxHealth = 10 }
+    join(false, 2)
+    stub.RunTimers()
+    T.eq(spares(ns.Party.group), 2, "two spare tiles dressed ahead")
+    T.eq(#ns.Raid.group.bare, 40, "the raid, not on screen, stays bare")
+    for i = 2, 5 do T.falsy(ns.Party.header:GetAttribute("child" .. i):IsShown(), "an empty tile stays hidden") end
+    -- Two join at once, one of them in a fight.
+    stub.units.party2 = { name = "Teft", isPlayer = true, class = "PRIEST", health = 5, maxHealth = 10 }
+    stub.units.party3 = { name = "Lift", isPlayer = true, class = "MAGE", health = 5, maxHealth = 10 }
+    local done = dressCount(ns)
+    join(false, 4)
+    T.eq(done(), 0, "nothing built on the join")
+    local b = ns.Party.header:GetAttribute("child3")
+    T.eq(b.unitToken, "party3")
+    T.truthy(b:IsVisible(), "shown")
+    T.eq(b.nameText.__text, "Lift")
+    stub.RunTimers()
+    T.eq(#ns.Party.group.bare, 0, "the last tile is dressed as the next spare")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("a raid keeps two spare tiles dressed, never the whole forty, and never in a fight", function()
+    local _, ns = stub.Load({ module = true, before = realHeaders })
+    stub.RunTimers()
+    stub.units.raid1 = { name = "Kaladin", isPlayer = true, class = "WARRIOR", health = 5, maxHealth = 10 }
+    join(true, 1)
+    local done = dressCount(ns)
+    stub.RunTimersOnce()
+    T.truthy(done() <= 1, "one at a time")
+    for _ = 1, 10 do stub.RunTimers() end
+    local g = ns.Raid.group
+    T.eq(spares(g), 2, "two spares ready")
+    T.eq(#g.bare, 37, "the rest stay bare: a reload doesn't build the whole raid")
+    -- One joins mid-fight: they take a spare, nothing is built until it's over.
+    stub.units.raid2 = { name = "Teft", isPlayer = true, class = "PRIEST", health = 5, maxHealth = 10 }
+    stub.EnterCombat()
+    done = dressCount(ns)
+    join(true, 2)
+    for _ = 1, 5 do stub.RunTimers() end
+    T.eq(done(), 0, "joining mid-fight builds nothing")
+    T.eq(ns.Raid.header:GetAttribute("child2").nameText.__text, "Teft")
+    T.eq(spares(g), 1)
+    stub.LeaveCombat()
+    for _ = 1, 5 do stub.RunTimers() end
+    T.eq(spares(g), 2, "topped up once the fight is over")
+    T.eq(#g.bare, 36)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("a reload in a fight: the frames come when it ends, set up and dressed", function()
     stub.units.party1 = { name = "Kaladin", isPlayer = true, class = "WARRIOR", health = 5, maxHealth = 10 }
     local DUI, ns = stub.Load({ module = true, before = function()
@@ -939,7 +1011,9 @@ T.test("a member's button keeps its unit when the frames are made with people in
     local b = h:GetAttribute("child1")
     T.eq(b:GetAttribute("unit"), "raid1", "back on its member")
     T.eq(b.unitToken, "raid1")
-    T.eq(#ns.Raid.buttons, 1, "the shift for a moment dressed nobody else")
+    for i = 2, 40 do
+        T.isnil(h:GetAttribute("child" .. i).unitToken, "the shift for a moment handed nobody else a member")
+    end
 end)
 
 T.test("Group, then role: the group headers get their buttons", function()

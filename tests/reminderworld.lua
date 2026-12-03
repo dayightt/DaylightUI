@@ -129,6 +129,9 @@ end
 function RW.Settle()
     local d = DaylightUI.Motion.Driver()
     if d then stub.RunOnUpdate(d, 5) end
+    -- Motion.Appear's fade in steps on the window kit's driver.
+    local f = DaylightUI.Win.Feel.Driver()
+    if f then stub.RunOnUpdate(f, 5) end
 end
 
 return RW

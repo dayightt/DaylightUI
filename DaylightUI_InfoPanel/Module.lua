@@ -12,6 +12,6 @@ DaylightUI:RegisterModule("InfoPanel", {
     defaults = ns.DEFAULTS,
     options = ns.OPTIONS,
     OnEnable = function(mod) ns.Build(mod) end,
-    OnSettingChanged = function(mod) ns.Refresh(mod) end,
+    OnSettingChanged = function(mod, path) ns.SettingChanged(mod, path) end,
     OnStyleChanged = function(mod) ns.Refresh(mod) end,
 })

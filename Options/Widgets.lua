@@ -3419,17 +3419,30 @@ function W.Switch(parent)
     return b
 end
 
+-- After a write to item: redraws its row, and the page when the options
+-- window is open and the item has a set of its own. Such a set can write
+-- past DUI:Set, so no SettingChanged redraws the page, and rows that hide or
+-- dim on the setting would be left as they were. The row is redrawn either
+-- way: the window doesn't redraw rows outside it (the setup guide's). A
+-- switch that stands alone, with no row to redraw, redraws itself. With no
+-- row and no item (a whole page was reset) only the page is redrawn.
+function W.Redraw(row, page, item)
+    if row then
+        if row.Refresh then row.Refresh()
+        elseif row.control and row.control.Refresh then row.control.Refresh() end
+    end
+    if item and not item.set then return end
+    local P = DUI.OptionsPanel
+    if page and P and P.IsShown and P.IsShown() then P.Refresh() end
+end
+
 function W.toggle(row, page, item)
     local b = W.Switch(row)
     function b.Refresh() b.SetOn(Options.Get(page, item) == true) end
     b:SetScript("OnClick", function()
         if row.disabled then return end
         if Options.Set(page, item, Options.Get(page, item) ~= true) and item.set then
-            -- A setter of its own writes past DUI:Set, so no SettingChanged redraws
-            -- the page: move this switch now, and let rows that hang on it follow.
-            b.Refresh()
-            local P = DUI.OptionsPanel
-            if page and P and P.IsShown and P.IsShown() then P.Refresh() end
+            W.Redraw(row, page, item)
         end
     end)
     -- Clicking anywhere on the row flips it too.
@@ -4297,8 +4310,7 @@ function W.dropdown(row, page, item)
             -- Extra action for this choice (the accent's "Custom color" opens the
             -- color picker).
             if item.onPick then item.onPick(k) end
-            -- Rows outside the panel (the setup guide) aren't redrawn by it.
-            if row.Refresh then row.Refresh() end
+            W.Redraw(row, page, item)
         end, nil, (item.preview or item.hover or titles) and { preview = item.preview, fetch = item.fetch, onHover = item.hover, titles = titles } or nil)
     end)
     row.control = b
@@ -4589,6 +4601,8 @@ local function resetArrow(row, page, item, gap)
         M.Tween(r.icon, 0, math.pi, M.FAST, function(a) r.icon:SetRotation(a) end,
             function() r.icon:SetRotation(0) end)
         Options.ResetItem(page, item)
+        -- A row with its own set fires no SettingChanged, so redraw it here.
+        W.Redraw(row, page, item)
     end)
     return r
 end
@@ -5721,6 +5735,18 @@ local function askBuild()
     f.coins = W.Coins(f.host, { onEnter = function() askAnswer(true) end, onEscape = function() askAnswer(false) end })
     f.coins:Hide()
     f.foot = Win.Parts.Footer(f.host)
+    -- Controller: A on a reload question's Yes clicks the secure Reload button
+    -- over it, as a mouse click does. The footer's own Yes can't reload (addon
+    -- code can't), so without this A only printed "Type /reload".
+    f.padKeys = {
+        { key = "A", label = RELOADUI or L["Reload"],
+          when = function(stop)
+              local spec = f.spec
+              return spec ~= nil and spec.reload == true
+                  and stop == f.foot.buttons[1] and askReload ~= nil and askReload:IsShown()
+          end,
+          secure = function() return { type = "click", clickbutton = askReload } end },
+    }
     Win.Drag(f, {})
     Win.Keys(f, function(key)
         if key == "ESCAPE" then askClose(); return true end

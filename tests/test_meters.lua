@@ -2565,3 +2565,27 @@ T.test("avoidable damage: with nobody in it, the game's own note says why", func
     T.eq(M.empty:GetText(), "No damage taken yet.", "other modes keep their own")
     _G.DAMAGE_METER_AVOIDABLE_DAMAGE_NOT_ACTIVE = was
 end)
+
+-- A pick in a meter's own header menus (its mode, its fight, a summary's sort)
+-- refreshed the whole info panel: the experience bars, minimap, data texts and
+-- tracker too, about 17 ms. Only the meters are laid out again.
+T.test("meters: a mode or fight picked on a meter lays out only the meters", function()
+    local DUI = login()
+    local ns = stub.infopanel
+    local whole, meters = 0, 0
+    local refresh, refreshMeters = ns.Refresh, ns.RefreshMeters
+    ns.Refresh = function(...) whole = whole + 1; return refresh(...) end
+    ns.RefreshMeters = function(...) meters = meters + 1; return refreshMeters(...) end
+    stub.meter.sources = { { name = "Kaladin", classFilename = "WARRIOR", totalAmount = 7 } }
+    stub.meter.total = 28
+    DUI:Set("InfoPanel", "meter.mode", "interrupts"); stub.RunTimers()
+    T.eq(whole, 0, "the panel isn't refreshed whole")
+    T.eq(meters, 1, "the meters are")
+    ns.Meter.Draw()
+    T.eq(stub.Text(mainRows()[1].amount), "7 (25%)", "in the picked mode")
+    DUI:Set("InfoPanel", "meter.session", "overall"); stub.RunTimers()
+    T.eq(whole, 0)
+    DUI:Set("InfoPanel", "meter.enabled", false); stub.RunTimers()
+    T.eq(whole, 1, "any other setting still refreshes it whole")
+    ns.Refresh, ns.RefreshMeters = refresh, refreshMeters
+end)

@@ -56,6 +56,7 @@ Screen.PIECES = {
     { key = "cast", w = 13, h = 1.5, fight = true },
     { key = "row1", l = (100 - 35.05) / 2, t = 56.25 - 2.4 - 2.6, w = 35.05, h = 2.6, group = "a" },
     { key = "row2", l = (100 - 35.05) / 2, t = 56.25 - 2.4 - 2.6 - 0.35 - 2.6, w = 35.05, h = 2.6, group = "a" },
+    { key = "pad", l = 34, t = 45, w = 32, h = 10, group = "a" },
     { key = "side", l = 100 - 1.4 - 2.3, t = 21, w = 2.3, h = 10 * 2.65, group = "a" },
     { key = "map", l = 100 - 2 - 13, t = 2.5, w = 13, h = 13 },
     { key = "xp", l = 100 - 2 - 13, t = 17, w = 13, h = 1, group = "b" },
@@ -278,6 +279,23 @@ end
 
 function build.row1(f, u) f.slots = slots(f, 12, 2.6 * u, 0.35 * u, true, ART.slot, u) end
 build.row2 = build.row1
+-- The game's controller crossbar: four D-pad buttons on the left and four
+-- round face buttons on the right, each arranged as a diamond.
+function build.pad(f, u)
+    f.slots = slots(f, 8, 2.6 * u, 0.35 * u, true, ART.slot, u)
+    local positions = { { 3, 0 }, { 0, 3 }, { 6, 3 }, { 3, 6 } }
+    for i, button in ipairs(f.slots) do
+        local p = positions[(i - 1) % 4 + 1]
+        local x = p[1] + (i > 4 and 20 or 0)
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", f, "TOPLEFT", x * u, -p[2] * u)
+        if i > 4 then
+            button.edge:SetTexture(DUI.MEDIA .. "crest-disc.png")
+            button.fill:SetTexture(DUI.MEDIA .. "crest-disc.png")
+            button.lit:Hide()
+        end
+    end
+end
 function build.side(f, u) f.slots = slots(f, 10, 2.3 * u, 0.35 * u, false, ART.slot, u) end
 
 function build.map(f, u)
@@ -472,6 +490,7 @@ local function topOf(spec, state)
         return at[2] - (state.role == "Healer" and Screen.CAST.healerUp or 0), at[1]
     end
     if state.role == "Healer" and spec.healer then return spec.healer, spec.l end
+    if state.role == "Gamepad" and (spec.key == "you" or spec.key == "target") then return 30, spec.l end
     return spec.t, spec.l
 end
 
@@ -492,6 +511,8 @@ local function alphaOf(spec, state)
 end
 
 local function shownIn(key, state)
+    if key == "pad" then return state.role == "Gamepad" end
+    if state.role == "Gamepad" and (key == "row1" or key == "row2" or key == "side") then return false end
     if state.role == "blueprint" and key == "cast" then return false end
     if key == "party" then return state.role ~= "Healer" end
     if key == "tiles" then return state.role == "Healer" end

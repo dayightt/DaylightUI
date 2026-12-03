@@ -27,10 +27,9 @@ Listing.NOTE_H = 44      -- two lines; the game's box scrolls longer notes
 Listing.NPF_H = 22       -- the new-player switch's row, over the note box, at the right
 Listing.LIST_BOTTOM = 74 -- room under the list, for the footer
 Listing.CELL_GAP = 24    -- between two filters on one row of the panel
-Listing.ROW_GAP = 10
+Listing.ROW_GAP = 8
 Listing.IN = 12          -- inside the settings panel, from its edges
 Listing.ROLE_ICON, Listing.ROLE_GAP = 16, 6   -- a role button's badge, and the space before its word
-Listing.DROP_LABEL = 14  -- room for the word over a row of buttons
 Listing.PANEL = { 1, 1, 1, 0.035 }
 Listing.COUNT_W = 60     -- the "0 / 255" counter on the note box's right
 Listing.MAX_NOTE = 255
@@ -463,17 +462,6 @@ local function label(page, key, text, y)
     return fs
 end
 
--- A word over a control, at (x, y) from the page's top left.
-local function above(page, key, text, x, y)
-    local fs = page[key]
-    if text then fs:SetText(text) end
-    Style.InkText(fs, "LABEL")
-    fs:ClearAllPoints()
-    fs:SetPoint("TOPLEFT", page, "TOPLEFT", x + 2, -y)
-    fs:Show()
-    return fs
-end
-
 -- A row of buttons for a list of choices (playstyles, categories, sorts), made as they are first
 -- needed. items: { { id, text, lit } }; onPick(id) is what a click does; off dims them.
 local function choiceChips(page, key, items, onPick, off)
@@ -544,32 +532,53 @@ local function top(page, width)
     choiceChips(page, "styleChips", styles, Listing.PickStyle, not canEdit)
     choiceChips(page, "catChips", cats, Listing.PickCat)
     choiceChips(page, "sortChips", sorts, Listing.PickSort)
-    page.styleHead:SetShown(canEdit)
     for _, b in ipairs(page.styleChips) do if not canEdit then b:Hide() end end
     local modes = Data().VoiceModes()
     local voiceOn = canEdit and #modes > 0 and Listing.voice ~= nil
     page.voiceHead:SetShown(voiceOn)
     page.voice:SetShown(voiceOn)
     if voiceOn then page.voice.SetLabel(Data().VoiceWord(Listing.voice) or "") end
-    -- One row of the panel: its cells (word, buttons) side by side. A cell is { head, chips }.
+    -- One row of the panel: its cells side by side. A cell is { chips } or { chips, word }, the
+    -- word standing at the row's left end, level with the buttons. The buttons name themselves
+    -- (playstyles, categories, roles), so only Sort by has one.
     local function place(cells)
         local x, tall = fx, 0
         for _, c in ipairs(cells) do
-            above(page, c[1], nil, x, y)
-            local h = Listing.DROP_LABEL + layoutRow(c[2], y + Listing.DROP_LABEL, x, 0, Listing.IN, wide)
+            local at = x
+            if c.word then
+                local fs = c.word
+                Style.InkText(fs, "LABEL")
+                fs:ClearAllPoints()
+                fs:SetPoint("LEFT", page, "TOPLEFT", x + 2, -(y + W().CHIP_HEIGHT / 2))
+                fs:Show()
+                local ww = fs:GetStringWidth()
+                if type(ww) ~= "number" or ww <= 0 then ww = 50 end
+                at = x + math.floor(ww + 0.5) + 2 * gap
+            end
+            local h = layoutRow(c.chips, y, at, 0, Listing.IN, wide)
             tall = math.max(tall, h)
-            x = x + rowWidth(c[2]) + Listing.CELL_GAP
+            x = at + rowWidth(c.chips) + Listing.CELL_GAP
         end
         y = y + tall + Listing.ROW_GAP
     end
     -- Playstyle, Sort by and Voice chat side by side while they fit, else on rows of their own.
+    -- Sort by and Voice chat keep their word at the left of their buttons.
+    local function cellWidth(c)
+        local w = rowWidth(c.chips)
+        if c.word then
+            local ww = c.word:GetStringWidth()
+            if type(ww) ~= "number" or ww <= 0 then ww = 50 end
+            w = w + math.floor(ww + 0.5) + 2 * gap
+        end
+        return w
+    end
     local cells = {}
-    if canEdit then cells[#cells + 1] = { "styleHead", page.styleChips } end
-    cells[#cells + 1] = { "sortByLabel", page.sortChips }
-    if voiceOn then cells[#cells + 1] = { "voiceHead", { page.voice } } end
+    if canEdit then cells[#cells + 1] = { chips = page.styleChips } end
+    cells[#cells + 1] = { chips = page.sortChips, word = page.sortByLabel }
+    if voiceOn then cells[#cells + 1] = { chips = { page.voice }, word = page.voiceHead } end
     local row, used = {}, 0
     for _, c in ipairs(cells) do
-        local w = rowWidth(c[2])
+        local w = cellWidth(c)
         if #row > 0 and used + Listing.CELL_GAP + w > inner then
             place(row)
             row, used = {}, 0
@@ -578,7 +587,7 @@ local function top(page, width)
         row[#row + 1] = c
     end
     place(row)
-    place({ { "catLabel", page.catChips } })
+    place({ { chips = page.catChips } })
     -- Roles, under the filters: solo, the ones listed with; in a group, the single role (leader
     -- or not). All three are offered to everyone like the game's page; ones not recommended for
     -- the class are just dimmer, with the game's text on hover.
@@ -596,8 +605,6 @@ local function top(page, width)
         b.icon:SetAlpha((b.notAdvised and not lit) and 0.5 or 1)
         if b.notAdvised and not lit then Style.InkText(b.text, "OFF") end
     end
-    above(page, "rolesHead", ROLES or L["Roles"], fx, y)
-    y = y + Listing.DROP_LABEL
     y = y + layoutRow(page.roleChips, y, fx, 0, Listing.IN, wide) + Listing.ROW_GAP
     -- The note: its word on the left and the new-player switch on the right, the box under
     -- them, then the reason List me is off when there is one.
@@ -633,6 +640,7 @@ local function top(page, width)
     page.saved:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Listing.EDGE, -y0)
     page.saved:SetHeight(math.max(1, y - y0))
     page.saved.shine:SetHeight(math.max(1, y - y0))
+    ns.Rows.PaintPanel(page.saved)   -- the side bar in today's accent
     y = y + 12   -- air between the panel and the activities
     return y
 end
@@ -760,14 +768,13 @@ function Listing.Build(page)
     page.saved.edge:SetWidth(ns.Rows.EDGE_W)
     page.saved.edge:SetPoint("TOPLEFT", page.saved, "TOPLEFT", 0, 0)
     page.saved.edge:SetPoint("BOTTOMLEFT", page.saved, "BOTTOMLEFT", 0, 0)
-    Style.PaintAccent(page.saved.edge, 0.9)
+    ns.Rows.PaintPanel(page.saved)
     page.saved.shine = page.saved:CreateTexture(nil, "OVERLAY", nil, 7)
     page.saved.shine:SetTexture("Interface\\Buttons\\WHITE8X8")
     page.saved.shine:SetBlendMode("ADD")
     page.saved.shine:Hide()
     page.locked = Style.Text(page, Style.SIZE.body, "LEFT")
     Style.InkText(page.locked, "WARN")
-    page.rolesHead = Style.Text(page, Style.SIZE.small, "LEFT")
     page.noteHead = Style.Text(page, Style.SIZE.small, "LEFT")
     page.roleChips = {}
     for i, role in ipairs(Data().ROLES) do
@@ -846,8 +853,6 @@ function Listing.Build(page)
         Style.InkText(fs, "LABEL")
         page[key] = fs
     end
-    word("styleHead", GROUP_FINDER_FILTER_PLAYSTYLE or L["Playstyle"])
-    word("catLabel", _G.CATEGORY or L["Category"])
     word("sortByLabel", _G.WHO_SORT_LABEL or L["Sort by"])
     word("voiceHead", _G.VOICE_CHAT)
     page.voice = W().MenuButton(page, "", W().CHIP_HEIGHT)

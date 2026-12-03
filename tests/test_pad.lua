@@ -48,6 +48,23 @@ T.test("pad: told a frame later, after a game window opening with it", function(
     clear()
 end)
 
+T.test("pad: a visible manual HUD frame only takes focus when asked", function()
+    local DUI = stub.Load()
+    local m = controller(true)
+    local f = CreateFrame("Frame", nil, UIParent)
+    DUI.Pad.Follow(f, function() DUI.Pad.Leaving(f) end, true)
+    stub.RunTimers()
+    T.eq(#of(m, f), 0, "visible HUD does not steal focus")
+    T.truthy(DUI.Pad.FocusManual(f))
+    T.eq(of(m, f)[1], "shown")
+    f.SmartNavigationCloseHandler()
+    T.eq(of(m, f)[2], "hidden")
+    T.truthy(f:IsShown(), "closing focus leaves HUD visible")
+    stub.FireEvent("PLAYER_REGEN_ENABLED")
+    T.eq(#of(m, f), 2, "end of combat does not reopen HUD focus")
+    clear()
+end)
+
 T.test("pad: nothing is asked of the game in a fight, it's told after", function()
     local DUI = stub.Load()
     local m = controller(true)
@@ -1004,6 +1021,98 @@ T.test("pad: a secure entry puts the stop's own action on its key, armed again a
     clearAll()
 end)
 
+T.test("pad: Select steps through Daylight UI's pieces on the screen, in the Gamepad profile only", function()
+    local DUI = stub.Load()
+    local m = fresh(strict(true)) or GamepadMode.FrameControlsManager
+    local Pad = DUI.Pad
+    local key = Pad.KeyOf("MENU_LEFT")
+    local function piece(name)
+        local f = CreateFrame("Frame", name, UIParent)
+        local b = CreateFrame("Button", nil, f); b:SetSize(10, 10)
+        f.has = true
+        Pad.Follow(f, function() Pad.Leaving(f) end, true)
+        Pad.HudAdd(f, function() return f.has end)
+        f:Show()
+        return f
+    end
+    DUI.DB.General().padFeatures = true
+    local one, two = piece("PadHudOne"), piece("PadHudTwo")
+    Pad.HudChanged()
+    T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.HUD_NEXT, "Select: the first piece")
+    stub.PressKey(key)
+    T.eq(m:GetActiveFrame(), one)
+    T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.KEY_BUTTON .. "MENU_LEFT", "on a piece, Select is its key: Next")
+    stub.PressKey(key)
+    T.eq(m:GetActiveFrame(), two, "the next piece")
+    T.falsy(has(m, one), "the first one isn't listed any more")
+    stub.PressKey(key)
+    T.isnil(m:GetActiveFrame(), "after the last, back to the game")
+    T.eq(#m.shown, 0)
+    stub.RunTimers()
+    one.has = false
+    Pad.HudChanged()
+    stub.PressKey(key)
+    T.eq(m:GetActiveFrame(), two, "a piece with nothing to click is skipped")
+    two.has = false
+    Pad.HudChanged()
+    T.eq(#m.shown, 0, "and lets go once it has nothing left")
+    two.has, one.has = true, true
+    DUI.DB.General().padFeatures = false
+    Pad.HudChanged()
+    T.isnil(stub.overrides[key], "another profile: Select stays the game's")
+    stub.EnterCombat()
+    DUI.DB.General().padFeatures = true
+    Pad.HudChanged()
+    T.isnil(stub.overrides[key], "never set in a fight")
+    stub.LeaveCombat()
+    DUI.DB.General().padFeatures = false
+    Pad.HudChanged()
+    clearAll()
+end)
+
+T.test("pad: in a group, Select goes from the leader card through the pieces and back to the game", function()
+    local DUI = stub.Load()
+    local m = fresh(strict(true)) or GamepadMode.FrameControlsManager
+    local Pad = DUI.Pad
+    local key = Pad.KeyOf("MENU_LEFT")
+    DUI.DB.General().padFeatures = true
+    local tab = CreateFrame("Button", "DaylightUILeaderTab", UIParent)
+    local card = CreateFrame("Frame", "DaylightUILeaderCard", tab)
+    CreateFrame("Button", nil, card):SetSize(10, 10)
+    card:Hide()
+    tab:Show()
+    Pad.Follow(card, function() Pad.Leaving(card); card:Hide() end)
+    local piece = CreateFrame("Frame", "PadHudLeaderPiece", UIParent)
+    CreateFrame("Button", nil, piece):SetSize(10, 10)
+    piece.has = true
+    Pad.Follow(piece, function() Pad.Leaving(piece) end, true)
+    Pad.HudAdd(piece, function() return piece.has end)
+    piece:Show()
+    Pad.HudChanged()
+    T.falsy(Pad.HudBound(), "the leader tab keeps Select while it shows")
+    card:Show()        -- what the tab's click does
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), card)
+    Pad.HudChanged()
+    T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.KEY_BUTTON .. "MENU_LEFT", "on the card, Select is Next")
+    stub.PressKey(key)
+    stub.RunTimers()
+    T.falsy(card:IsShown(), "the card closes")
+    T.eq(m:GetActiveFrame(), piece, "the first piece has the D-pad")
+    stub.PressKey(key)
+    T.isnil(m:GetActiveFrame(), "after the last piece, back to the game")
+    piece.has = false
+    card:Show()
+    stub.RunTimers()
+    Pad.HudChanged()
+    T.isnil(stub.overrides[key], "nothing to step to: Select on the card stays the game's")
+    card:Hide()
+    stub.RunTimers()
+    DUI.DB.General().padFeatures = false
+    Pad.HudChanged()
+    clearAll()
+end)
+
 -- The controller bars' storage: 3 pages of 28 slots, the top bar's face buttons
 -- holding none (ActionBindingUtil.lua).
 local function padBars(first, page)
@@ -1615,4 +1724,37 @@ T.test("pad chat: a mouse Whisper is the game's own name link, with no Daylight 
     _G.SetItemRef = setItemRef
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     clear()
+end)
+
+T.test("pad: A on a reload question's Yes clicks the secure Reload, in any profile", function()
+    local DUI = stub.Load()
+    fresh(strict(true))
+    local W = DUI.Widgets
+    local at
+    _G.SmartNavigation = { GetCurrentButton = function() return at end }
+    for _, features in ipairs({ true, false }) do
+        DUI.DB.General().padFeatures = features
+        W.Ask({ key = "reload", text = "Reload now?", reload = true, onYes = function() end })
+        stub.RunTimers()
+        at = _G.DaylightUIAsk.foot.buttons[1]
+        stub.RunTimers()
+        local o = stub.overrides.PAD1
+        local who = features and "the Gamepad profile" or "another profile"
+        T.truthy(o, who .. ": A is the secure Reload's")
+        local s = o and _G[o.click]
+        T.eq(s and s:GetAttribute("type"), "click", who)
+        T.eq(s and s:GetAttribute("clickbutton"), _G.DaylightUIAskReload, who)
+        W.Answer(false)
+        stub.RunTimers()
+        at = nil
+    end
+    W.Ask({ key = "plain", text = "Something else?", onYes = function() end })
+    stub.RunTimers()
+    at = _G.DaylightUIAsk.foot.buttons[1]
+    stub.RunTimers()
+    T.isnil(stub.overrides.PAD1, "a question that doesn't reload: the footer's Yes, as before")
+    W.Answer(false)
+    stub.RunTimers()
+    DUI.DB.General().padFeatures = false
+    clearAll()
 end)

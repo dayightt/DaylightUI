@@ -1,3 +1,29 @@
+# DaylightUI 2.6.1
+
+Battleground timers, a Gamepad setup for controller players, and far fewer little hitches when opening windows.
+
+## New
+- Quality of Life: Battleground timers: a start countdown, plus towers, bases and capture timers in Alterac Valley and Arathi Basin
+- Controller: A Gamepad profile in the setup guide, and the controller now reaches the quest tracker, buffs, info panel, meter and more (thanks Lethe)
+- Unlock mode: Alt-click a handle to reach the one under it, and each Quality of Life banner and timer has its own handle
+
+## Fixed
+- General: Fewer little hitches when opening your bags, spellbook or character window, looting, someone joining your group, or a friend logging in
+- Quests: The quest log no longer keeps redrawing in dungeons, so clicking a quest, Track or Back works again
+- Proc Alerts: In raids, Overpower no longer lights up when the boss dodges other players' attacks
+- Cooldown Manager: Stack counts on buff and debuff icons are no longer hidden under the dark duration swipe
+- Guild: The guild roster no longer shows empty in battlegrounds, and uses the class icon set you picked
+- Skins: Opening the Communities or guild window no longer can show a Lua error
+- Tooltip: Spell tooltips show the spell's range again when it also has a cooldown
+- Group finder: Open spots in groups bigger than five no longer all show as tank spots
+- Action bars: Macro names and keybinds stay hidden when you switched them off
+- Auction House: Selling part of a stack no longer moves that item down the Sell list
+- Professions: A profession's tab opens it again after you train its next rank, without a /reload
+- Controller: With a controller, A on Yes in a question that reloads the game now reloads it
+- Options: Resetting a setting with its arrow shows the reset value at once (thanks Bruno)
+- Translations: The guild window, themes, Last light and Forever's dungeon names in Spanish (thanks Ángel)
+- General: Little touches: cleaner slanted edges on small heals, and each theme card drawn in its own colors
+
 # DaylightUI 2.6
 
 Daylight UI's own guild window, a warm Last light scene when you die, and lots of fixes.

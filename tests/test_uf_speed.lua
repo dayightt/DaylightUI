@@ -369,3 +369,30 @@ T.test("speed: the form predictions fill a table they're handed", function()
     T.eq(M.PredictRage(3, 100, rage), rage)
     T.eq(rage.possible, M.PredictRage(3, 100).possible)
 end)
+
+-- A join reorders the tiles, handing most of them someone else. The client's
+-- containers re-read every aura when given a new unit, and each tile read them
+-- all a second time straight after: twice the work on every tile at once.
+T.test("speed: a tile handed someone else reads each aura row once", function()
+    local _, ns = login()
+    local h = ns.Raid.header
+    stub.units.raid3 = { name = "Teft", isPlayer = true, class = "WARRIOR", health = 40, maxHealth = 80 }
+    stub.units.raid4 = { name = "Lift", isPlayer = true, class = "PRIEST", health = 40, maxHealth = 80 }
+    local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton1", h)
+    b:SetAttribute("unit", "raid3")
+    h.initialConfigFunction(h, b:GetName())
+    stub.RunTimers()
+    local rows = {}
+    for _, c in pairs({ b.dispel, b.tint, b.glowBox }) do rows[#rows + 1] = c end
+    for _, c in ns.AuraGroups.Containers(b.auraSet) do rows[#rows + 1] = c end
+    for _, c in pairs(b.auraSet.ind or {}) do if not c.plain then rows[#rows + 1] = c end end
+    T.truthy(#rows >= 3, "the tile has aura rows")
+    local before = {}
+    for i, c in ipairs(rows) do before[i] = c.__refreshes or 0 end
+    b:SetAttribute("unit", "raid4")
+    for i, c in ipairs(rows) do
+        T.eq((c.__refreshes or 0) - before[i], 1, "row " .. i .. " read once")
+        T.eq(c:GetUnit(), "raid4")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

@@ -4219,3 +4219,25 @@ T.test("character page: durability that drops rolls its number; a color only cha
     T.falsy(r.holder:IsShown(), "only its color changed: nothing rolls")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Opening the window filled the Character page twice in one frame: once to show
+-- the page and again as the window showed, 18 to 39 ms in game.
+T.test("character: opening the window fills its page once", function()
+    local _, ns = load()
+    local P = ns.CharacterPage
+    local n = 0
+    local refresh = P.Refresh
+    P.Refresh = function(...) n = n + 1; return refresh(...) end
+    ToggleCharacter("PaperDollFrame")
+    ns.Follow.Tick()
+    T.eq(n, 1, "opened")
+    T.truthy(ns.window:IsShown())
+    -- Closed and opened again mid-fade: the window never hid, still filled once.
+    ToggleCharacter("PaperDollFrame")
+    ns.Follow.Tick()
+    n = 0
+    ToggleCharacter("PaperDollFrame")
+    ns.Follow.Tick()
+    T.eq(n, 1, "reopened mid-fade")
+    P.Refresh = refresh
+end)
