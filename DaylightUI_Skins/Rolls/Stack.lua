@@ -203,6 +203,16 @@ local function hovered(drop)
     return under(drop) and not card.clicked
 end
 
+-- The mouse anywhere on the rolls, gaps between cards too. While it is, no
+-- card changes size and none leaves: a card folding its buttons after a pick
+-- slid the others under the mouse, and the next click hit the wrong roll.
+-- It all settles once the mouse moves off.
+local function held()
+    local f = RollStack.frame
+    return f ~= nil and f:IsShown() and f:IsMouseOver() == true
+end
+RollStack.Held = held
+
 local function lingering(drop, t)
     return drop.done and drop.doneAt and t <= drop.doneAt + (RollStack.Settings().linger or 5)
 end
@@ -236,8 +246,10 @@ local function listOpen(drop, mode, shown)
     if s.list == "off" or not (drop.mine or drop.done or drop.watch) then return false end
     -- A click on the card has the last word, until the roll leaves.
     if chosen[drop.rollID] ~= nil then return chosen[drop.rollID] end
-    -- Click: open once everyone has rolled, else only by a click.
-    if s.list == "click" then return drop.done == true end
+    -- The default: open once everyone has rolled, else only by a click.
+    -- Never under the mouse: a card sliding under a still mouse as another
+    -- folded opened and shut again on its own.
+    if s.list == "auto" then return drop.done == true end
     if hoverOnly(s) then return hovered(drop) end
     if mode == "full" then return true end
     return openCompact(shown) == drop
@@ -298,6 +310,7 @@ local function cardFor(drop)
     if card then return card, false end
     card = table.remove(spare) or Card.New(RollStack.frame)
     card.leaving, card.clicked = nil, nil
+    if card.restLevel then card:SetFrameLevel(card.restLevel); card.restLevel = nil end
     mouseBack(card)
     card:EnableMouse(true)
     card:SetScript("OnEnter", function() RollStack.Layout() end)
@@ -309,6 +322,7 @@ local function cardFor(drop)
     end)
     card.onPieceLeave = function(self)
         if self.clicked and not self:IsMouseOver() then self.clicked = nil end
+        if RollStack.wasHeld and not held() then RollStack.Layout() end
     end
     card:SetScript("OnMouseUp", function(self, button)
         if button == "RightButton" then RollStack.PutAway(self)
@@ -349,7 +363,11 @@ local function leave(rollID, atOnce)
     mouseOff(card)
     -- A slide-in still playing would hold the card in sight over the fade.
     Motion.Settle(card)
-    Motion.AlphaTo(card, 0, atOnce and 0 or Motion.NORMAL, true)
+    -- Under the cards gliding into its spot, and quickly gone, so the two
+    -- are never drawn through each other.
+    card.restLevel = card:GetFrameLevel()
+    card:SetFrameLevel(math.max(0, card.restLevel - 3))
+    Motion.AlphaTo(card, 0, atOnce and 0 or Motion.FAST, true)
     spare[#spare + 1] = card
 end
 
@@ -475,16 +493,16 @@ local function needed(s)
 end
 
 -- Fills a card unless it already shows this roll, unchanged, in this look.
-local function fill(card, d, mode, open, s)
+local function fill(card, d, mode, open, s, hold)
     local f = card.filled
     if f and not everything and not changed[d.rollID] and f.drop == d and f.mode == mode
-        and f.open == open and f.settings == s then
+        and f.open == open and f.settings == s and f.hold == hold then
         return
     end
     f = f or {}
-    f.drop, f.mode, f.open, f.settings = d, mode, open, s
+    f.drop, f.mode, f.open, f.settings, f.hold = d, mode, open, s, hold
     card.filled = f
-    Card.Fill(card, d, { mode = mode, open = open, settings = s })
+    Card.Fill(card, d, { mode = mode, open = open, settings = s, hold = hold or nil })
 end
 
 -- Keeps the stack on screen: lists fold first (the one under the mouse keeps
@@ -546,12 +564,28 @@ layout = function()
     for i, card in ipairs(order) do was[card], before[card] = i, card.y end
     wipe(order)
     local keep = {}
+    local hold = held()
+    RollStack.wasHeld = hold
     for i, d in ipairs(shown) do
         keep[d.rollID] = true
         local card, new = cardFor(d)
         order[i] = card
         card:SetWidth(s.width or 300)
-        fill(card, d, mode, listOpen(d, mode, shown), s)
+        local look = card.look
+        if hold and not new and look and card.drop == d then
+            -- Held: the card keeps its look; only a click of yours changes it,
+            -- or the mouse with a list picked to open under it.
+            local open
+            if s.list == "auto" then
+                open = chosen[d.rollID]
+                if open == nil then open = look.open end
+            else
+                open = listOpen(d, look.mode, shown)
+            end
+            fill(card, d, look.mode, open, s, true)
+        else
+            fill(card, d, mode, listOpen(d, mode, shown), s)
+        end
         card.isNew = new
     end
     shown = fit(shown, s, keep)
@@ -598,9 +632,12 @@ function RollStack.Tick(t)
     for _, card in ipairs(order) do Card.Tick(card, t) end
     Data.Expire(t)
     local s, gone = RollStack.Settings(), false
+    local hold = held()
+    -- The mouse just left the rolls: what waited settles now.
+    if RollStack.wasHeld and not hold then gone = true end
     for id, d in pairs(Data.drops) do
         if d.done and d.doneAt and t > d.doneAt + (s.linger or 5)
-            and not (s.holdOnHover ~= false and under(d)) then
+            and not (s.holdOnHover ~= false and (under(d) or hold)) then
             Data.Remove(id)
             gone = true
         end

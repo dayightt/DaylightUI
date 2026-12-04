@@ -875,7 +875,6 @@ function Profiles.Build(shared, from, keep)
     p.plateLow1 = true     -- and with nameplates at today's height
     p.questDone1 = true    -- and with the bags' done quest item mark on
     p.bgTimersOff1 = true  -- and with the battleground timers on, never asked about them
-    p.rollClick1 = true    -- and with loot roll lists opening when done or clicked
     -- A shared or blank profile picks up this client's font now, like a brand
     -- new profile does (DB.lua). A copy keeps the pick of the one it copies.
     if shared and DB.NonLatinClient() and p.general.localFont == nil then p.general.localFont = true end

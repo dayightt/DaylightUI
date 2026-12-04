@@ -28,7 +28,7 @@ ns.DEFAULTS = {
     rolls = {
         enabled = true,       -- Daylight UI's own roll window; off = the game's popups (Rolls/)
         popups = true,        -- with the window off, the game's popups in Daylight UI style; off = as the game draws them
-        list = "click",       -- click | auto | always | hover | off: when a roll shows who picked what (profiles from before click: auto, DB.KeepRollHover)
+        list = "auto",        -- auto (done or clicked) | always | hover | off: when a roll shows who picked what
         compact = true,       -- several rolls up: compact cards
         fightCompact = true,  -- in a fight: compact, and lists that would open on their own wait for the mouse
         linger = 5,           -- seconds a result stays up

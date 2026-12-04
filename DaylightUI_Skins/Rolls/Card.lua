@@ -767,9 +767,15 @@ function RollCard.Fill(card, drop, look)
     if drop.twin then i, n = drop.twin[1], drop.twin[2] else i, n = ns.RollData.TwinIndex(drop) end
     card.dup:SetText((s.twins ~= false and n > 1) and RollCard.TEXT.twin:format(i, n) or "")
 
-    -- Timer, buttons, summary.
+    -- Timer, buttons, summary. Held (the mouse on the rolls), the card keeps
+    -- its size: the timer and your buttons stay until the mouse moves off.
     local dur = first and 0 or nil
-    easeBox(card, card.timerBox, drop.done and 0 or RollCard.TIMER, dur or Motion.NORMAL)
+    local hold = look.hold and not first
+    local function size(box, to)
+        if hold and box.goal ~= nil then return box.goal end
+        return to
+    end
+    easeBox(card, card.timerBox, size(card.timerBox, drop.done and 0 or RollCard.TIMER), dur or Motion.NORMAL)
     card.time:SetShown(s.timerText ~= false)
     RollCard.Tick(card, GetTime())
     if drop.done and card.timer.low then
@@ -779,13 +785,16 @@ function RollCard.Fill(card, drop, look)
         card.bar.fill:SetAlpha(1)
     end
     layButtons(card, drop, s)
-    easeBox(card, card.buttonBox, (drop.done or drop.mine) and 0 or (s.buttonSize or 30) + 10, dur or Motion.NORMAL)
+    easeBox(card, card.buttonBox, size(card.buttonBox, (drop.done or drop.mine) and 0 or (s.buttonSize or 30) + 10), dur or Motion.NORMAL)
     easeBox(card, card.sumBox, RollCard.SUM + (card.sumExtra or 0), 0)
     card.sum:SetText(summary(drop))
 
     -- The list or the ticks.
     local open = RollCard.ListOpen(look, drop)
-    local small = (look.mode == "compact" or yourTurn(drop)) and not open
+    -- Held, a pick just made doesn't grow a full card's head yet.
+    local turn = yourTurn(drop)
+    if hold and card.turn ~= nil then turn = card.turn else card.turn = turn end
+    local small = (look.mode == "compact" or turn) and not open
     local ticks = small and s.ticks ~= false
     card.ticks:SetShown(ticks)
     if ticks then layTicks(card, drop) else card.ticks:SetWidth(1) end
