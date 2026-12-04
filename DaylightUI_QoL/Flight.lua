@@ -150,11 +150,54 @@ function Flight.Hops(slot)
     return hops
 end
 
+-- The quickest way from one point to another over the game's paths, in
+-- seconds, or nil when no paths join them. The game flies over the points you
+-- know, so a real flight can take longer, never much less.
+local quickest = {}
+local function shortest(a, b)
+    local P = ns.FlightPaths
+    if not (P and a and b) then return nil end
+    if quickest.paths ~= P then quickest = { paths = P } end
+    local key = a .. ">" .. b
+    if quickest[key] ~= nil then return quickest[key] or nil end
+    local near = {}
+    for k, s in pairs(P) do
+        local x, y = k:match("^(%d+)>(%d+)$")
+        x, y = tonumber(x), tonumber(y)
+        if x and y then
+            near[x] = near[x] or {}
+            near[y] = near[y] or {}
+            near[x][y] = math.min(near[x][y] or s, s)
+            near[y][x] = math.min(near[y][x] or s, s)
+        end
+    end
+    local dist, done = { [a] = 0 }, {}
+    while true do
+        local u, best
+        for n, d in pairs(dist) do
+            if not done[n] and (not best or d < best) then u, best = n, d end
+        end
+        if not u or u == b then break end
+        done[u] = true
+        for n, s in pairs(near[u] or {}) do
+            if not dist[n] or best + s < dist[n] then dist[n] = best + s end
+        end
+    end
+    quickest[key] = dist[b] or false
+    return dist[b]
+end
+
 -- The guessed time over those legs, and where each stop falls along the way
--- (0..1). Without the legs, the straight path between the two points.
+-- (0..1). Without the legs, the quickest way over the game's paths, with no
+-- stops (which ones the game picks depends on the points you know).
 function Flight.Guess(from, to, hops)
     if not hops then
-        if from and to and from.id and to.id then hops = { { from.id, to.id } } else return nil end
+        if not (from and to and from.id and to.id) then return nil end
+        local direct = leg(from.id, to.id)
+        if direct then return direct, {} end
+        local s = shortest(from.id, to.id)
+        if s and s > 0 then return s, {} end
+        return nil
     end
     local total, at = 0, {}
     for i, h in ipairs(hops) do
@@ -712,11 +755,12 @@ end
 local function stopDriver() if driver then driver:Hide() end end
 
 -- Whether a flown time fits the game's own path length for the route. A
--- whole flight lands within a few seconds of it, so one far off was cut
--- short (or ran on) some way the timer didn't see.
+-- flight far shorter was cut short some way the timer didn't see. A longer
+-- one is real: the game flies over the points you know, which can be the
+-- long way round.
 local function fits(t, guess)
     if not guess then return true end
-    return math.abs(t - guess) <= guess * Flight.TRUST
+    return t >= guess * (1 - Flight.TRUST)
 end
 
 local function land()

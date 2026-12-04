@@ -470,6 +470,36 @@ T.test("loot feed: angled ends can be turned off (straight ribbons, narrower)", 
     T.truthy(DaylightUI.Style.GetSlant(r).cut > 0, "angled again")
 end)
 
+-- The shine's left and right edge along the ribbon, from the point it's set by.
+local function shineSpan(r)
+    local point, _, _, x = r.shine:GetPoint(1)
+    local w = r.shine:GetWidth()
+    local left = point == "CENTER" and x - w / 2 or x
+    return left, left + w
+end
+
+T.test("loot feed: the shine stays inside a straight end, as it does at an angled one", function()
+    for _, side in ipairs({ "lootFeedLeft", "lootFeedRight" }) do
+        local F = login()
+        DaylightUI:Set("QoL", side, false)
+        loot("You receive loot: " .. FANG .. ".")
+        local r = live(F)[1]
+        T.eq(DaylightUI.Style.GetSlant(r).side, side == "lootFeedLeft" and "right" or "left")
+        local d, seen = DaylightUI.Motion.Driver(), 0
+        for _ = 1, 200 do
+            if r.shine:IsShown() and r.shine:GetAlpha() > 0 then
+                seen = seen + 1
+                local a, b = shineSpan(r)
+                T.truthy(a >= -0.5 and b <= r:GetWidth() + 0.5,
+                    ("%s off: the light spans %.1f..%.1f of a %d wide ribbon"):format(side, a, b, r:GetWidth()))
+            end
+            if not (d and d:GetScript("OnUpdate")) then break end
+            stub.RunOnUpdate(d, 1 / 60)
+        end
+        T.truthy(seen > 5, "the shine ran")
+    end
+end)
+
 T.test("loot feed: angled on one end only, either side, the other straight", function()
     local F = login()
     loot("You receive loot: " .. FANG .. ".")

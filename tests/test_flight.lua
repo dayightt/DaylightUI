@@ -275,6 +275,41 @@ T.test("flight: running past the learned time hands over to the path's", functio
     T.eq(box.time:GetText(), F.FormatTime(40), "still flying: the path's time left, not Almost there")
 end)
 
+-- A client without the map's hop functions: the route's stops aren't known.
+local function noHops()
+    _G.GetNumRoutes = nil
+    _G.TaxiGetNodeSlot = nil
+end
+
+T.test("flight: a route with no direct path is timed over the paths that join it", function()
+    local F = login()
+    noHops()
+    stub.qol.FlightPaths = { ["2>6"] = 60, ["7>6"] = 300 }
+    -- An earlier flight cut short at Ironforge saved about a fifth of the route.
+    F.Routes()["2>7"] = 62
+    fly(F, 3)
+    local box = bar().f
+    T.eq(box.time:GetText(), F.FormatTime(360), "the joined paths' time, not the cut-short one")
+    stub.Advance(60)
+    land(F)
+    T.eq(F.Routes()["2>7"], 62, "a flight landing at the first stop isn't learned either")
+end)
+
+T.test("flight: a whole flight longer than the path is trusted", function()
+    local F = login()
+    stub.qol.FlightPaths = { ["2>6"] = 60 }
+    fly(F)
+    stub.Advance(360)   -- the game flew the long way round
+    land(F)
+    T.eq(F.Routes()["2>6"], 360, "learned")
+    leave()
+    fly(F)
+    T.eq(bar().f.time:GetText(), F.FormatTime(360), "and counted down from next time, not from 1:00")
+    stub.Advance(300)
+    F.Tick()
+    T.eq(bar().f.time:GetText(), F.FormatTime(60), "minutes still shown as minutes")
+end)
+
 T.test("flight: without the client's flight point list, names are the key", function()
     local F = login(false)
     noPaths()

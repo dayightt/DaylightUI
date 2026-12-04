@@ -712,14 +712,18 @@ end
 -- A light that runs once across `over` from left to right. `tex` is one of Daylight UI's
 -- textures (an additive band). It fades in and out at the ends, so it needs
 -- no mask. opts: width, dur (0.5), alpha (peak, 1), color {r,g,b}, inset (px
--- kept clear at both ends), key (tween key, default tex), done. Does nothing
--- with motion off.
+-- kept clear at both ends), key (tween key, default tex), done, inside (the
+-- light is cut off at the frame's own edges instead of running past them: for
+-- a frame with no mask or clipping frame to stop it, such as a straight end).
+-- Does nothing with motion off.
 function Motion.Sweep(tex, over, opts)
     opts = opts or {}
     if not Motion.On() then return end
     local inset, peak = opts.inset or 0, opts.alpha or 1
     tex:ClearAllPoints()
     if opts.width then tex:SetWidth(opts.width) end
+    local full = opts.width or tex:GetWidth() or 0
+    if opts.inside then tex:SetTexCoord(0, 1, 0, 1) end
     local c = opts.color
     if c then tex:SetVertexColor(c[1], c[2], c[3]) end
     tex:SetAlpha(0)
@@ -733,11 +737,30 @@ function Motion.Sweep(tex, over, opts)
             return
         end
         tex:ClearAllPoints()
-        tex:SetPoint("CENTER", over, "LEFT", inset + (opts.reverse and 1 - p or p) * (w - 2 * inset), 0)
+        local x = inset + (opts.reverse and 1 - p or p) * (w - 2 * inset)
         local a = p < 0.15 and p / 0.15 or (p > 0.75 and (1 - p) / 0.25 or 1)
+        if opts.inside and full > 0 then
+            -- Only the part of the light over the frame is drawn, the texture
+            -- cropped to match, so it keeps its shape as it leaves an edge.
+            local from = x - full / 2
+            local l, r = math.max(0, from), math.min(w, from + full)
+            if r - l < 1 then
+                tex:SetAlpha(0)
+                return
+            end
+            tex:SetPoint("LEFT", over, "LEFT", l, 0)
+            tex:SetWidth(r - l)
+            tex:SetTexCoord((l - from) / full, (r - from) / full, 0, 1)
+        else
+            tex:SetPoint("CENTER", over, "LEFT", x, 0)
+        end
         tex:SetAlpha(peak * a)
     end, function()
         tex:Hide()
+        if opts.inside and full > 0 then
+            tex:SetWidth(full)
+            tex:SetTexCoord(0, 1, 0, 1)
+        end
         if opts.done then opts.done() end
     end)
 end
