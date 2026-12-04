@@ -46,12 +46,35 @@ function Menus.InviteNames(text)
     return out
 end
 
--- The game's ADD_GUILDMEMBER box: a name, then C_GuildInfo.Invite.
+-- The client refuses the guild's invite, rank, removal, leader and leave calls
+-- from any addon code, even inside a click (seen in game: the "blocked from an
+-- action only available to the Blizzard UI" box). The game's own slash commands
+-- make the same calls, and a secure macro button runs them as the game's code.
+-- So each of these is a macro line clicked by the player: W.Ask's macro Yes, or
+-- a menu row's hand-over button.
+local SLASH = { invite = "GUILD_INVITE", remove = "GUILD_UNINVITE", promote = "GUILD_PROMOTE",
+                demote = "GUILD_DEMOTE", leader = "GUILD_LEADER", leave = "GUILD_LEAVE" }
+local SLASH_WORD = { invite = "/ginvite", remove = "/gremove", promote = "/gpromote",
+                     demote = "/gdemote", leader = "/gleader", leave = "/gquit" }
+
+-- The macro line for one of the actions above: "/gpromote Name". A name can't
+-- carry a line break into the macro.
+function Menus.Slash(action, name)
+    local word = _G["SLASH_" .. SLASH[action] .. "1"]
+    if type(word) ~= "string" or word == "" then word = SLASH_WORD[action] end
+    if name == nil then return word end
+    if type(name) ~= "string" or DUI.IsSecret(name) then return nil end
+    name = strtrim((string.gsub(name, "%c", "")))
+    if name == "" then return nil end
+    return word .. " " .. name
+end
+
+-- The game's ADD_GUILDMEMBER box: a name, then the game's /ginvite.
 function Menus.Invite()
-    DUI.Widgets.Prompt(ADD_GUILDMEMBER_LABEL or L["Add Guild Member:"], "", function(name)
-        name = type(name) == "string" and strtrim(name) or ""
-        if name ~= "" then C_GuildInfo.Invite(name) end
-    end, { complete = Menus.InviteNames })
+    DUI.Widgets.Ask({ key = "prompt", text = ADD_GUILDMEMBER_LABEL or L["Add Guild Member:"],
+        yes = ACCEPT or L["Accept"], no = CANCEL or L["Cancel"],
+        input = { initial = "", complete = Menus.InviteNames },
+        macro = function(name) return Menus.Slash("invite", name) end })
 end
 
 -- The game's CONFIRM_GUILD_LEAVE, asked with W.Ask.
@@ -59,14 +82,14 @@ function Menus.Leave()
     local name = (GetGuildInfo("player"))
     local text = CONFIRM_GUILD_LEAVE and name and string.format(CONFIRM_GUILD_LEAVE, name) or L["Leave the guild?"]
     DUI.Widgets.Ask({ key = "guildLeave", text = text, yes = ACCEPT or L["Accept"], no = CANCEL or L["Cancel"],
-        onYes = function() C_GuildInfo.Leave() end })
+        macro = Menus.Slash("leave") })
 end
 
 -- The game's CONFIRM_GUILD_PROMOTE: hands the guild over, asked first.
 function Menus.Promote(name)
     local text = CONFIRM_GUILD_PROMOTE and string.format(CONFIRM_GUILD_PROMOTE, name) or string.format(L["Make %s the guild master?"], name)
     DUI.Widgets.Ask({ key = "guildPromote", text = text, yes = ACCEPT or L["Accept"], no = CANCEL or L["Cancel"],
-        onYes = function() C_GuildInfo.SetLeader(name) end })
+        macro = Menus.Slash("leader", name) })
 end
 
 local function social() return DUI.Social and DUI.Social.Data end

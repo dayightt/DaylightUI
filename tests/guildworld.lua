@@ -334,6 +334,18 @@ local function install()
     -- /community join (SlashCommandsOverrides.lua:319-344): opens the communities
     -- window if it isn't shown, then the join-or-create dialog. Only the game's own
     -- code can open that dialog (its wrapper lives in Blizzard_Communities).
+    -- The game's guild commands (SlashCommands.lua), each a straight call of the
+    -- C_GuildInfo function with the words after it.
+    for key, word in pairs({ GUILD_INVITE = "/ginvite", GUILD_UNINVITE = "/gremove", GUILD_PROMOTE = "/gpromote",
+                             GUILD_DEMOTE = "/gdemote", GUILD_LEADER = "/gleader", GUILD_LEAVE = "/gquit" }) do
+        set(_G, "SLASH_" .. key .. "1", word)
+    end
+    set(_G.SlashCmdList, "GUILD_INVITE", function(msg) C_GuildInfo.Invite(msg) end)
+    set(_G.SlashCmdList, "GUILD_UNINVITE", function(msg) C_GuildInfo.Uninvite(msg) end)
+    set(_G.SlashCmdList, "GUILD_PROMOTE", function(msg) C_GuildInfo.Promote(msg) end)
+    set(_G.SlashCmdList, "GUILD_DEMOTE", function(msg) C_GuildInfo.Demote(msg) end)
+    set(_G.SlashCmdList, "GUILD_LEADER", function(msg) C_GuildInfo.SetLeader(msg) end)
+    set(_G.SlashCmdList, "GUILD_LEAVE", function() C_GuildInfo.Leave() end)
     set(_G, "SLASH_COMMUNITY1", "/community")
     set(_G, "COMMUNITY_COMMAND_JOIN", "join")
     set(_G.SlashCmdList, "COMMUNITY", function(msg)
@@ -538,13 +550,17 @@ local function install()
             if not stub.HardwareOnly("C_GuildInfo.SetNote()") then return end
             record("SetNote", guid, note, isPublic)
         end,
-        -- Promote, Demote and Uninvite go by name and carry no restriction flag in
-        -- the game's docs. The server moves the member one rank (or drops them) and
-        -- answers with a roster update a moment later; spec.drop = how many of
-        -- these the server ignores (a guess at what a refused step looks like).
-        Promote = function(name) step("Promote", name, -1) end,
-        Demote = function(name) step("Demote", name, 1) end,
+        -- Invite, Promote, Demote, Uninvite, SetLeader and Leave carry no flag in
+        -- the game's docs, but the client refuses them from addon code even in a
+        -- click (ADDON_ACTION_FORBIDDEN, seen in game with Invite and Promote): only
+        -- the game's own code runs them, its secure slash commands among it. The
+        -- server moves the member one rank (or drops them) and answers with a
+        -- roster update a moment later; spec.drop = how many of these the server
+        -- ignores (a guess at what a refused step looks like).
+        Promote = function(name) if stub.SecureOnly("C_GuildInfo.Promote()") then step("Promote", name, -1) end end,
+        Demote = function(name) if stub.SecureOnly("C_GuildInfo.Demote()") then step("Demote", name, 1) end end,
         Uninvite = function(name)
+            if not stub.SecureOnly("C_GuildInfo.Uninvite()") then return end
             record("Uninvite", name)
             for i, m in ipairs(S().members) do
                 if m.name == name then table.remove(S().members, i); break end
@@ -556,9 +572,9 @@ local function install()
         end,
         -- spec.authRanks = { [rankOrder] = true }: ranks that need an authenticator.
         IsGuildRankAssignmentAllowed = function(guid, rankOrder) return not (S().authRanks or {})[rankOrder] end,
-        Invite = function(name) record("GuildInvite", name) end,
-        SetLeader = function(name) record("SetLeader", name) end,
-        Leave = function() record("GuildLeave") end,
+        Invite = function(name) if stub.SecureOnly("C_GuildInfo.Invite()") then record("GuildInvite", name) end end,
+        SetLeader = function(name) if stub.SecureOnly("C_GuildInfo.SetLeader()") then record("SetLeader", name) end end,
+        Leave = function() if stub.SecureOnly("C_GuildInfo.Leave()") then record("GuildLeave") end end,
     })
     set(_G, "C_ChatInfo", setmetatable({ InChatMessagingLockdown = function() return locked() end },
         { __index = rawget(_G, "C_ChatInfo") }))

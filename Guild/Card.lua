@@ -3,9 +3,10 @@
 --
 -- The client refuses note edits from any addon (C_GuildInfo.SetNote is
 -- restricted), so a note you may change is a box that hands over to the game's
--- own guild window, where the player edits it. Rank and removal go through
--- C_GuildInfo.Promote, Demote and Uninvite, which take a name and carry no
--- restriction: a rank two steps away is reached one step per server answer.
+-- own guild window, where the player edits it. It refuses Promote, Demote and
+-- Uninvite from addon code too, even in a click, so a rank row and Remove each
+-- carry a secure button running the game's /gpromote, /gdemote or /gremove
+-- (Menus.Slash): one line per rank step, as the game's commands move one rank.
 
 local _, DUI = ...
 local ns = DUI.Guild
@@ -24,7 +25,6 @@ Card.LABEL = 16
 Card.NOTE = 30
 Card.BUTTON, Card.BUTTON_GAP = 24, 6
 Card.DOT = 7
-Card.WAIT = 5            -- seconds a rank step may go unanswered before the walk stops
 
 local function W() return DUI.Widgets end
 local function call(t, name, ...)
@@ -72,32 +72,38 @@ function Card.RankMenu(owner, r)
         -- A rank that needs an authenticator can't be given (the game grays it out).
         if r.guid and call(C_GuildInfo, "IsGuildRankAssignmentAllowed", r.guid, i) == false then hints[i] = true end
     end
-    W().OpenMenu(owner, keys, values, r.rankOrder, function(i) Card.SetRank(r, i) end, nil, { hints = hints })
+    -- A plain click on a row can't change a rank: each row gets the secure
+    -- button (out of a fight), and on a controller A clicks it.
+    local function attrs(i)
+        if hints[i] then return nil end
+        local macro = Card.RankMacro(r, i)
+        return macro and { type1 = "macro", macrotext1 = macro } or nil
+    end
+    local function lit(row, on) if row.hl then row.hl:SetShown(on) end end
+    W().OpenMenu(owner, keys, values, r.rankOrder, function() end, nil, {
+        hints = hints,
+        over = function(row, i)
+            local a = i ~= nil and attrs(i)
+            if a then
+                ns.Window.Handing(row, function() W().CloseMenu() end,
+                    function(rw) lit(rw, true) end, function(rw) lit(rw, false) end, a)
+            else
+                ns.Window.Handing(row, nil)
+            end
+        end,
+        secure = function(i) local a = attrs(i); return a and { type = "macro", macrotext = a.macrotext1 } or nil end,
+    })
 end
 
--- One step toward the walk's rank.
-local function step()
-    local w = Card.walk
-    if not w then return end
-    w.at = GetTime()
-    if w.target < w.last then C_GuildInfo.Promote(w.name) else C_GuildInfo.Demote(w.name) end
-end
-
-function Card.SetRank(r, target)
-    if ns.Data.Locked() or not (r and r.name and r.rankOrder) or target == r.rankOrder then return end
-    Card.walk = { id = r.id, name = r.name, target = target, last = r.rankOrder }
-    step()
-end
-
--- The server answered (or something else changed): the next step once the last
--- one landed; none once the rank is reached, or when a step went unanswered.
-local function walkOn(r)
-    local w = Card.walk
-    if not w then return end
-    if not r or r.id ~= w.id or ns.Data.Locked() then Card.walk = nil; return end
-    if r.rankOrder == w.target then Card.walk = nil
-    elseif r.rankOrder ~= w.last then w.last = r.rankOrder; step()
-    elseif GetTime() - w.at > Card.WAIT then Card.walk = nil end
+-- The macro that moves r to rank target: the game's /gpromote or /gdemote once
+-- per rank between (lower is higher), or nil.
+function Card.RankMacro(r, target)
+    if ns.Data.Locked() or not (r and r.name and r.rankOrder) or type(target) ~= "number" or target == r.rankOrder then return nil end
+    local line = ns.Menus.Slash(target < r.rankOrder and "promote" or "demote", r.name)
+    if not line then return nil end
+    local lines = {}
+    for _ = 1, math.abs(target - r.rankOrder) do lines[#lines + 1] = line end
+    return table.concat(lines, "\n")
 end
 
 -- ---------------------------------------------------------------------
@@ -229,6 +235,11 @@ function Card.Build(page)
     f.remove:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -Card.PAD, Card.BOTTOM)
     Win.Parts.Tone(f.remove, "no")
     W().Confirm(f.remove, L["Remove from guild"], function() return Card.Remove() end)
+    local paint = f.remove.Paint
+    function f.remove.Paint()
+        paint()
+        Card.RemoveHand()
+    end
     f.whisper = W().Button(f, WHISPER or L["Whisper"], Card.BUTTON)
     f.whisper:SetWidth(half)
     f.whisper:SetPoint("BOTTOMLEFT", f.remove, "TOPLEFT", 0, Card.BUTTON_GAP)
@@ -253,12 +264,31 @@ function Card.CanRemove(r)
     return ns.Data.Rights().remove and r ~= nil and not r.isSelf and r.rankOrder ~= nil and mine ~= nil and r.rankOrder > mine
 end
 
+-- The armed Remove's second click is the secure /gremove button laid over it
+-- (Card.RemoveHand), out of a fight. A click that reaches Remove itself (in a
+-- fight, where the secure button can't show) can't remove anyone.
 function Card.Remove()
-    local r = Card.r
-    if not (r and r.name and Card.CanRemove(r)) or ns.Data.Locked() then return end
-    C_GuildInfo.Uninvite(r.name)
-    ns.Roster.Pick(r)   -- the same member again: the card closes
+    if InCombatLockdown() then DUI.Print(ERR_NOT_IN_COMBAT or L["You can't do that while in combat."]) end
     return true
+end
+
+-- Puts the secure /gremove button on Remove while it's armed, and takes it off
+-- once it isn't. Runs on each repaint of the button.
+function Card.RemoveHand()
+    local f = Card.frame
+    local b = f and f.remove
+    if not b then return end
+    local r = Card.r
+    local line = b.armed and r and Card.CanRemove(r) and not ns.Data.Locked() and ns.Menus.Slash("remove", r.name)
+    if not line then ns.Window.Handing(b, nil); return end
+    -- After the click: the card closes (the same member again) once the macro ran.
+    ns.Window.Handing(b, function()
+        C_Timer.After(0, function()
+            if b.Disarm then b.Disarm() end
+            if Card.r and Card.r.id == r.id then ns.Roster.Pick(r) end
+        end)
+    end, nil, nil, { type1 = "macro", macrotext1 = line })
+    if b:IsMouseOver() then ns.Window.HandOver(b) end
 end
 
 function Card.Fill(r)
@@ -304,7 +334,7 @@ function Card.Show(r)
     if not f then return end
     local M = DUI.Motion
     if not r then
-        Card.r, Card.walk = nil, nil
+        Card.r = nil
         if f.remove.Disarm then f.remove.Disarm() end
         ns.Window.Handing(f.note, nil)
         ns.Window.Handing(f.officer, nil)
@@ -313,10 +343,7 @@ function Card.Show(r)
         if M then M.Tween(f, f:GetAlpha(), 0, M.FAST, function(a) f:SetAlpha(a) end, done) else f:SetAlpha(0); done() end
         return
     end
-    if Card.r and Card.r.id ~= r.id then
-        Card.walk = nil
-        if f.remove.Disarm then f.remove.Disarm() end
-    end
+    if Card.r and Card.r.id ~= r.id and f.remove.Disarm then f.remove.Disarm() end
     Card.r = r
     Card.Fill(r)
     f:Show()
@@ -330,6 +357,5 @@ function Card.Refresh()
     local r = ns.Roster.Picked()
     if not r then return ns.Roster.Clear() end
     Card.r = r
-    walkOn(r)
     Card.Fill(r)
 end

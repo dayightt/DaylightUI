@@ -1198,6 +1198,18 @@ function stub.HardwareOnly(what)
     stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: " .. what .. " (no hardware event)"
     return false
 end
+
+-- A call only the game's own code may make: refused from addon code even inside a
+-- click, with ADDON_ACTION_FORBIDDEN "UNKNOWN()" and the game's "blocked from an
+-- action only available to the Blizzard UI" box. Seen in game with the guild's
+-- Invite and Promote run from a click on an addon's menu. The game's secure slash
+-- commands (/ginvite, /gpromote...) run inside a secure macro click are allowed.
+-- Returns true when the call may run.
+function stub.SecureOnly(what)
+    if (stub.inSecure or 0) > 0 then return true end
+    stub.errors[#stub.errors + 1] = "ADDON_ACTION_FORBIDDEN: " .. what
+    return false
+end
 -- A button's font objects, one per state. Like the client, each change of
 -- state (the mouse coming onto it or leaving, enabled or disabled) puts that
 -- state's font object back on its label, the object's color with it. The game
@@ -2753,7 +2765,10 @@ function stub.SecureClick(b, button, down)
             local useItem = type(text) == "string" and string.match(text, "^/use%s+(%d+%s+%d+)$")
             if text == "/reload" then ReloadUI()
             elseif useItem then useBagItem(useItem)
-            elseif type(text) == "string" then slashLine(text) end
+            elseif type(text) == "string" then
+                -- A macro runs its lines one after another.
+                for line in string.gmatch(text, "[^\n]+") do slashLine(line) end
+            end
         end
         -- SECURE_ACTIONS.item (SecureTemplates.lua): an item that can be worn and
         -- isn't is equipped by name, whatever else it does; anything else is used.
