@@ -1736,6 +1736,34 @@ T.test("bags: a recipe your profession skill is too low for wears the red, not o
     _G.C_TooltipInfo = nil
 end)
 
+T.test("bags: a recipe already learned wears the red in every language, though the game calls it usable", function()
+    local ns = login()
+    -- Seen in game (a Chinese client): IsUsableItem says yes to a recipe already
+    -- learned; only its red "Already known" line (the game's ITEM_SPELL_KNOWN) tells.
+    local RED, WHITE = { r = 1, g = 0.125, b = 0.125 }, { r = 1, g = 1, b = 1 }
+    local was = _G.ITEM_SPELL_KNOWN
+    _G.ITEM_SPELL_KNOWN = "已经学会"
+    C_Item.GetItemInfoInstant = function() return 1, "Recipe", "Alchemy", "", 1, ns.Items.RECIPE, 6 end
+    C_Item.IsUsableItem = function() return true end
+    local learned = true
+    _G.C_TooltipInfo = { GetBagItem = function()
+        local lines = { { leftText = "配方：自由行动药剂", leftColor = WHITE },
+                        { leftText = "需要炼金术（150）", leftColor = WHITE } }
+        if learned then lines[#lines + 1] = { leftText = "已经学会", leftColor = RED } end
+        return { lines = lines }
+    end }
+    open(ns)
+    local recipe = ns.Bags.buttons[0][1]
+    T.truthy(recipe.dluiUnusable, "already learned: red")
+    learned = false
+    ns.Items.ForgetUsable()
+    ns.FillAll(); stub.RunTimers()
+    T.falsy(recipe.dluiUnusable, "not learned: as it is")
+    C_Item.IsUsableItem = nil
+    _G.C_TooltipInfo = nil
+    _G.ITEM_SPELL_KNOWN = was
+end)
+
 T.test("bags: an item not loaded yet isn't judged usable or not until it loads", function()
     local ns = login()
     -- Before it loads, the game's tooltip is one red line ("Retrieving item information").

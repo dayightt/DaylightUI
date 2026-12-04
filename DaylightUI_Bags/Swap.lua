@@ -1,6 +1,7 @@
 -- Dropping a bag on a slot whose bag still has items in it. The game only swaps
 -- empty bags, so the items are moved out first (rounds of moves a short beat
--- apart), then the new bag goes in and the old one lands where the new one was.
+-- apart), then a chat line asks the player to drop the new bag again: the game
+-- only puts a bag in during their own click, and swaps an empty bag by itself.
 -- If the bags are full, half stacks get merged first (Stack.Run), a profession
 -- bag or quiver takes what it can, and at a banker the bank takes the rest (a
 -- chat line says how many). A chat line also says when there still isn't room.
@@ -166,15 +167,13 @@ local function step(t)
     if cursorBusy() then return finish(L["Bag swap stopped: something is on the cursor."]) end
     local left = contents(t.bag)
     if #left == 0 then
-        local info = infoAt(t.new.bag, t.new.slot)
-        if not (info and info.itemID == t.id) then return finish(L["Bag swap stopped: the new bag moved."]) end
-        if not info.isLocked then
-            C_Container.PickupContainerItem(t.new.bag, t.new.slot)
-            PutItemInBag(t.inv)
-            if t.banked == 1 then return finish(L["Bag swapped: 1 item went to your bank."]) end
-            if t.banked > 1 then return finish(string.format(L["Bag swapped: %d items went to your bank."], t.banked)) end
-            return finish()
-        end
+        -- The game puts a bag in only during the player's own click, never from
+        -- a timer, so the last step is theirs: the old bag is empty now, and the
+        -- game swaps an empty bag by itself.
+        local done = L["That bag is empty now: drop the new bag on it again to swap them."]
+        if t.banked == 1 then return finish(L["1 item went to your bank."] .. " " .. done) end
+        if t.banked > 1 then return finish(string.format(L["%d items went to your bank."], t.banked) .. " " .. done) end
+        return finish(done)
     else
         local spots = plan(t.bag, t.used, t.id)
         for _, slot in ipairs(left) do

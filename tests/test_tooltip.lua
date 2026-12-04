@@ -1729,9 +1729,12 @@ T.test("tooltip: Shift over a stack shows one item's vendor price", function()
     _G.IsShiftKeyDown = function() return shift end
     local W = DaylightUI.Widgets
     local coin = function(n, what) return n .. "|A:coin-" .. what .. ":14:14:2:0|a" end
+    -- The client may fill maxPrice with 0 for an item with one price: the game's
+    -- GameTooltip_OnTooltipAddMoney treats anything under 1 as no range.
+    local maxPrice = 0
     local function potions(n)
         fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion",
-            lines = { {}, { type = Enum.TooltipDataLineType.SellPrice, price = 25 * n } } },
+            lines = { {}, { type = Enum.TooltipDataLineType.SellPrice, price = 25 * n, maxPrice = maxPrice } } },
             { "Potion", "Sell Price: " .. coin(25 * n, "copper") })
     end
 

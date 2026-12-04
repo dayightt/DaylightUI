@@ -1455,12 +1455,15 @@ end
 
 -- With Shift held over a stack: what one of them sells for. The game's price
 -- is the whole stack's, so nil for a single one (nothing to tell apart), for
--- a min/max pair, and for a price that reads secret.
+-- a min/max pair, and for a price that reads secret. A maxPrice under 1 is no
+-- pair: the client sends 0 there, and the game's own line ignores it too.
 function Tip.EachPrice(tip, data)
     if not (IsShiftKeyDown and IsShiftKeyDown()) then return nil end
     local line = sellLineOf(data)
     local total = line and plain(line.price)
-    if type(total) ~= "number" or plain(line.maxPrice) then return nil end
+    if type(total) ~= "number" then return nil end
+    local most = plain(line.maxPrice)
+    if most ~= nil and not (type(most) == "number" and most < 1) then return nil end
     local each = oneSells(tip, data)
     if not each or total <= each then return nil end
     return each
