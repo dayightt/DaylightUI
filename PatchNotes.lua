@@ -41,6 +41,7 @@ DUI.PatchNotes = {
         { "Action bars", "Spell trays like Greater Blessings can be clicked where they open over another bar's buttons" },
         { "Flight timer", "The flight timer no longer counts down to nothing on flights that take the long way round or stop on the way" },
         { "Loot feed", "The light that runs across a new loot ribbon no longer spills past a straight end" },
+        { "Loot rolls", "With several rolls up or in a fight, a roll card no longer flashes its list open and shut when you click Need, Greed or Pass: hover it again to see who picked what" },
     } },
     { version = "2.6.1", date = "2026-12-03", summary = "Battleground timers, a Gamepad setup for controller players, and far fewer little hitches when opening windows.", new = {
         { "Quality of Life", "Battleground timers: a start countdown, plus towers, bases and capture timers in Alterac Valley and Arathi Basin" },

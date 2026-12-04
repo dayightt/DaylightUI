@@ -171,6 +171,7 @@ local function press(card, kind)
     -- Noted as pressed first: the game takes the pick inside RollOnLoot, or
     -- only after its own "this item will bind" box. Said no to that, the
     -- buttons stay and another can be pressed.
+    card.clicked = true
     ns.RollData.Press(drop.rollID, kind)
     RollCard.roll(drop.rollID, ns.RollData.ID[kind])
     RollCard.Fill(card, drop, card.look)

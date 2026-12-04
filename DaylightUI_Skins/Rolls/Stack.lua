@@ -190,9 +190,17 @@ function RollStack.Mode()
     return "full"
 end
 
-local function hovered(drop)
+local function under(drop)
     local card = cards[drop.rollID]
     return card ~= nil and card:IsShown() and card:IsMouseOver() == true
+end
+
+-- The mouse still resting on a card from the click that rolled on it doesn't
+-- count as a hover: a compact card's list opened under the click and shut the
+-- moment the mouse moved on. It counts again once the mouse has left the card.
+local function hovered(drop)
+    local card = cards[drop.rollID]
+    return under(drop) and not card.clicked
 end
 
 local function lingering(drop, t)
@@ -287,11 +295,15 @@ local function cardFor(drop)
     local card = cards[drop.rollID]
     if card then return card, false end
     card = table.remove(spare) or Card.New(RollStack.frame)
-    card.leaving = nil
+    card.leaving, card.clicked = nil, nil
     mouseBack(card)
     card:EnableMouse(true)
     card:SetScript("OnEnter", function() RollStack.Layout() end)
-    card:SetScript("OnLeave", function() RollStack.Layout() end)
+    -- Onto one of the card's own buttons is still over the card.
+    card:SetScript("OnLeave", function(self)
+        if not self:IsMouseOver() then self.clicked = nil end
+        RollStack.Layout()
+    end)
     card:SetScript("OnMouseUp", function(self, button)
         if button == "RightButton" then RollStack.PutAway(self)
         elseif button == "LeftButton" then RollStack.Toggle(self) end
@@ -582,7 +594,7 @@ function RollStack.Tick(t)
     local s, gone = RollStack.Settings(), false
     for id, d in pairs(Data.drops) do
         if d.done and d.doneAt and t > d.doneAt + (s.linger or 5)
-            and not (s.holdOnHover ~= false and hovered(d)) then
+            and not (s.holdOnHover ~= false and under(d)) then
             Data.Remove(id)
             gone = true
         end

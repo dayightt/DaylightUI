@@ -834,6 +834,9 @@ T.test("rolls stack: four drops go compact with one list open at a time", functi
     stub.MouseEnter(cardFor(S, ids[1]))
     T.isnil(St.Open() == S.RollData.drops[ids[1]] or nil, "not before you've picked it")
     cardFor(S, ids[1]).buttons.greed:Click()
+    T.isnil(St.Open() == S.RollData.drops[ids[1]] or nil, "not under the click that picked it")
+    stub.MouseLeave(cardFor(S, ids[1]))
+    stub.MouseEnter(cardFor(S, ids[1]))
     T.eq(St.Open(), S.RollData.drops[ids[1]], "the one under the mouse")
     stub.MouseLeave(cardFor(S, ids[1]))
 end)
@@ -898,10 +901,51 @@ T.test("rolls stack: in a fight rolls stay compact and lists open only on hover"
     T.eq(St.Mode(), "compact"); T.isnil(St.Open())
     cardFor(S, id).buttons.pass:Click()
     T.isnil(St.Open(), "picked, still closed in a fight")
+    stub.MouseLeave(cardFor(S, id))
     stub.MouseEnter(cardFor(S, id))
     T.eq(St.Open(), S.RollData.drops[id])
     stub.LeaveCombat()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen in game: on a compact card (two rolls up, or in a fight) the list
+-- opened under the click that rolled, since the mouse was still on the card,
+-- and shut again the moment the mouse moved off. The card's list waits until
+-- the mouse leaves it once and comes back.
+T.test("rolls stack: a compact card's list doesn't flash open under the click that rolls", function()
+    for _, fight in ipairs({ false, true }) do
+        local S, RW = rollsLogin()
+        local St = S.RollStack
+        if fight then stub.EnterCombat() end
+        local a = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+        if not fight then RW.Drop({ name = "Robe of Volatile Power", link = ROBE, players = SEVEN }) end
+        T.eq(St.Mode(), "compact")
+        local card = cardFor(S, a)
+        local tag = fight and "in a fight" or "two rolls"
+        -- The mouse comes onto the card, then onto its Need button, and clicks.
+        stub.MouseEnter(card)
+        stub.MouseLeave(card); card.__over = true
+        stub.MouseEnter(card.buttons.need)
+        card.buttons.need:Click()
+        T.eq(S.RollData.drops[a].mine, "need", tag .. ": the pick is taken")
+        T.isnil(St.Open(), tag .. ": no list under the click")
+        T.falsy(card.look.open, tag .. ": the card stays small")
+        -- The buttons fold away under the mouse: it is on the card itself now.
+        stub.MouseLeave(card.buttons.need)
+        stub.MouseEnter(card)
+        T.isnil(St.Open(), tag .. ": still none while the mouse stays from the click")
+        -- The group picks meanwhile: each pick lays the stack out again.
+        RW.Pick(a, "Bram Holloway", "greed")
+        T.isnil(St.Open(), tag .. ": nor when the group picks")
+        stub.MouseLeave(card)
+        T.isnil(St.Open(), tag .. ": the mouse moved off")
+        stub.MouseEnter(card)
+        T.eq(St.Open(), S.RollData.drops[a], tag .. ": back over it, the list opens")
+        stub.MouseLeave(card)
+        T.isnil(St.Open(), tag .. ": and folds as it leaves")
+        if fight then stub.LeaveCombat() end
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
 end)
 
 T.test("rolls stack: cards come back after PLAYER_ENTERING_WORLD", function()
