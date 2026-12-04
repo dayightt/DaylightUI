@@ -116,6 +116,12 @@ function DT.ShortMoney(copper)
     return (copper % 100) .. coin("copper")
 end
 
+-- The roll counter calls this on every step, so each step shows the format the text settles on.
+function DT.GoldText(copper)
+    if DUI:Get("InfoPanel", "data.currencyFormat") == "full" then return DUI.MoneyStringAllCoins(copper) end
+    return DT.ShortMoney(copper)
+end
+
 -- Calls a game function if it exists. Returns nothing on error.
 local function pass(ok, ...) if ok then return ... end end
 local function call(fn, ...)
@@ -1182,7 +1188,7 @@ end
 DT.TEXTS = {
     gold = { name = "Gold", events = { "PLAYER_MONEY" },
         text = function()
-            local s = value(DT.ShortMoney(DT.ReadMoney()))
+            local s = value(DT.GoldText(DT.ReadMoney()))
             return s, s
         end,
         ownIcon = true,   -- the text already ends in a coin icon
@@ -1680,7 +1686,7 @@ function DT.CountGold(s, changed)
         v = math.floor(v + 0.5)
         s.rollShown = v
         cur = s
-        s.rollText = value(DT.ShortMoney(v), up and DT.GAIN or nil)
+        s.rollText = value(DT.GoldText(v), up and DT.GAIN or nil)
         cur = nil
         s.text:SetText(s.rollText)
     end, function() settle(s) end)

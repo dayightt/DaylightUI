@@ -467,6 +467,51 @@ T.test("money: colourblind mode read from the game's setting", function()
     T.eq(s, "text:250")
 end)
 
+T.test("money: all coins show with zero parts, like the full currency format", function()
+    local DUI = stub.Load()
+    T.eq(DUI.MoneyStringAllCoins(12345), "1" .. coin(DUI, "gold") .. " 23" .. coin(DUI, "silver") .. " 45" .. coin(DUI, "copper"))
+    T.eq(DUI.MoneyStringAllCoins(10005), "1" .. coin(DUI, "gold") .. " 0" .. coin(DUI, "silver") .. " 5" .. coin(DUI, "copper"))
+    T.eq(DUI.MoneyStringAllCoins(0), "0" .. coin(DUI, "gold") .. " 0" .. coin(DUI, "silver") .. " 0" .. coin(DUI, "copper"))
+    T.eq(DUI.MoneyStringAllCoins(nil), DUI.MoneyStringAllCoins(0), "nil counts as 0")
+    T.eq(DUI.MoneyStringAllCoins(-50), DUI.MoneyStringAllCoins(0), "negative counts as 0")
+end)
+
+T.test("money: all coins of a secret amount is empty", function()
+    local DUI = stub.Load()
+    T.eq(DUI.MoneyStringAllCoins(stub.Secret(12345)), "")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("money: all coins gets thousands separators on gold", function()
+    local DUI = stub.Load()
+    T.eq(DUI.MoneyStringAllCoins(12345670000), "1,234,567" .. coin(DUI, "gold") .. " 0" .. coin(DUI, "silver") .. " 0" .. coin(DUI, "copper"))
+end)
+
+-- The game's colorblind globals are cleared after the read so they do not leak
+-- into other tests.
+local function readColorblindAllCoins(DUI, amount, letters)
+    letters = letters or {}
+    _G.ENABLE_COLORBLIND_MODE = "1"
+    _G.GOLD_AMOUNT_SYMBOL, _G.SILVER_AMOUNT_SYMBOL, _G.COPPER_AMOUNT_SYMBOL = letters.gold, letters.silver, letters.copper
+    local s = DUI.MoneyStringAllCoins(amount)
+    _G.ENABLE_COLORBLIND_MODE, _G.GOLD_AMOUNT_SYMBOL, _G.SILVER_AMOUNT_SYMBOL, _G.COPPER_AMOUNT_SYMBOL = nil, nil, nil, nil
+    return s
+end
+
+T.test("money: colourblind all coins use plain letters when the game gives none", function()
+    T.eq(readColorblindAllCoins(stub.Load(), 10005), "1g 0s 5c")
+end)
+
+T.test("money: all coins use the game's letters in colorblind mode", function()
+    local letters = { gold = "G", silver = "S", copper = "C" }
+    T.eq(readColorblindAllCoins(stub.Load(), 10005, letters), "1G 0S 5C")
+end)
+
+T.test("money: colourblind all coins use plain letters when the game's are empty", function()
+    local letters = { gold = "", silver = "", copper = "" }
+    T.eq(readColorblindAllCoins(stub.Load(), 10005, letters), "1g 0s 5c")
+end)
+
 T.test("GamePattern reads the game's cast times and stat signs in every language", function()
     local DUI = stub.Load()
     -- The game's real formats: a cast time with "%.2g", a stat's sign with "%c".

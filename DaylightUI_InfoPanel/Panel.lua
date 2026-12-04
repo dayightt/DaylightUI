@@ -1244,6 +1244,9 @@ end
 
 function ns.SettingChanged(mod, path)
     if ns.MeterPick(path) then return ns.RefreshMeters(mod) end
+    -- Plugin data panels are not re-applied by ns.Refresh, so their gold is
+    -- redrawn here first; the refresh still runs for the strip and data bar.
+    if path == "data.currencyFormat" then DUI.SafeCall(ns.DataTexts.Redraw, "gold") end
     ns.Refresh(mod)
 end
 

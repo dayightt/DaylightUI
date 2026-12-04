@@ -388,6 +388,114 @@ T.test("data texts: gold writes at once at login, in test mode and with motion o
     DUI.DB.General().motion = true
 end)
 
+T.test("data texts: gold is short unless asked otherwise", function()
+    login({ money = 12345 })
+    measureLikeTheGame()
+    T.eq(shown()[1], "1g", "whole gold, as before")
+end)
+
+-- Picks the Gold text's currency format and lets its redraw run.
+local function setCurrencyFormat(DUI, format)
+    DUI:Set("InfoPanel", "data.currencyFormat", format)
+    stub.RunTimers()
+end
+
+T.test("data texts: full currency format shows gold, silver and copper", function()
+    local DUI = login({ money = 12345 })
+    measureLikeTheGame()
+    setCurrencyFormat(DUI, "full")
+    T.eq(shown()[1], "1g 23s 45c")
+    DUI.DB.General().motion = false
+    stub.money = 10005
+    stub.FireEvent("PLAYER_MONEY")
+    T.eq(shown()[1], "1g 0s 5c", "zero parts stay")
+    stub.money = 0
+    stub.FireEvent("PLAYER_MONEY")
+    T.eq(shown()[1], "0g 0s 0c", "no money")
+    DUI.DB.General().motion = true
+end)
+
+-- Spies on the panel refresh: the currency setting has to stay on the normal
+-- apply path, and the refresh leaves no readable change on the strip to assert.
+T.test("data texts: a currency format change also runs the refresh for the strip and bar", function()
+    local DUI = login({ money = 12345 })
+    local refreshes = 0
+    local refresh = stub.infopanel.Refresh
+    stub.infopanel.Refresh = function(...)
+        refreshes = refreshes + 1
+        return refresh(...)
+    end
+    setCurrencyFormat(DUI, "full")
+    stub.infopanel.Refresh = refresh
+    T.eq(refreshes, 1, "the panel refresh runs once")
+end)
+
+T.test("data texts: a failing gold redraw is reported and the refresh still runs", function()
+    local DUI = login({ money = 12345 })
+    local refreshes = 0
+    local refresh = stub.infopanel.Refresh
+    stub.infopanel.Refresh = function(...)
+        refreshes = refreshes + 1
+        return refresh(...)
+    end
+    local redraw = DT().Redraw
+    DT().Redraw = function() error("redraw failed") end
+    setCurrencyFormat(DUI, "full")
+    DT().Redraw = redraw
+    stub.infopanel.Refresh = refresh
+    T.eq(refreshes, 1, "the panel refresh still runs")
+    T.eq(#stub.errors, 1, "the redraw failure is reported")
+    stub.errors = {}
+end)
+
+T.test("data texts: full currency format holds while gold counts", function()
+    local DUI = login({ money = 12345 })
+    measureLikeTheGame()
+    setCurrencyFormat(DUI, "full")
+    stub.money = 250000
+    stub.FireEvent("PLAYER_MONEY")
+    tweens(0.1)
+    local mid = tonumber(shown()[1]:match("^(%d+)g %d+s %d+c$"))
+    T.truthy(mid and mid > 1 and mid < 25, "partway, all three coins: " .. shown()[1])
+    tweens(1)
+    T.eq(shown()[1], "25g 0s 0c")
+end)
+
+T.test("data texts: changing the currency format redraws gold at once", function()
+    local DUI = login({ money = 12345 })
+    measureLikeTheGame()
+    T.eq(shown()[1], "1g")
+    setCurrencyFormat(DUI, "full")
+    T.eq(shown()[1], "1g 23s 45c", "redrawn with no reload")
+    setCurrencyFormat(DUI, "short")
+    T.eq(shown()[1], "1g", "and back")
+end)
+
+T.test("data texts: a plugin's data panel with gold redraws it at once when the currency format changes", function()
+    local DUI = login({ money = 12345 })
+    local frame = CreateFrame("Frame", nil, UIParent)
+    frame:SetSize(300, 20)
+    T.eq(DUI.API.For("Angler").AddDataPanel("bar", frame, { count = 1, slots = { "gold" } }), true)
+    stub.RunTimers()
+    local slot = stub.infopanel.Broker.panels["Angler:bar"].strip.slots[1]
+    T.eq(plain(slot.text:GetText() or ""), "1g", "whole gold to start")
+    setCurrencyFormat(DUI, "full")
+    T.eq(plain(slot.text:GetText() or ""), "1g 23s 45c", "redrawn with no reload")
+end)
+
+T.test("data texts: a copper-only change in full format counts the copper, then holds the end", function()
+    local DUI = login({ money = 12345 })
+    measureLikeTheGame()
+    setCurrencyFormat(DUI, "full")
+    stub.money = 12399
+    stub.FireEvent("PLAYER_MONEY")
+    tweens(0.1)
+    local mid = tonumber(shown()[1]:match("^1g 23s (%d+)c$"))
+    T.truthy(mid and mid > 45 and mid < 99, "partway, copper only: " .. shown()[1])
+    tweens(1)
+    T.eq(shown()[1], "1g 23s 99c")
+end)
+
 T.test("data texts: slots are picked in the options; the clock-like ones tick only while shown", function()
     local DUI = login()
     local D = DT()
@@ -1120,6 +1228,15 @@ T.test("data bar: the clock in the middle, the texts on both sides, the panel's 
     T.eq(keysOf(bar().right), "bags,social,gold,system")
     T.truthy(bar().right.slots[3].text:GetText() ~= nil, "gold drawn")
     T.eq(table.concat(shown(), "|"), table.concat(before, "|"), "the panel's strip is its own")
+end)
+
+T.test("data bar: the gold text follows the currency format", function()
+    local DUI = login({ money = 12345 })
+    barOn(DUI)
+    setCurrencyFormat(DUI, "full")
+    T.eq(plain(bar().right.slots[3].text:GetText() or ""), "1g 23s 45c", "gold in the bar in full")
+    setCurrencyFormat(DUI, "short")
+    T.eq(plain(bar().right.slots[3].text:GetText() or ""), "1g", "and back to whole gold")
 end)
 
 T.test("data bar: Framerate and latency shows the latency too, words off", function()

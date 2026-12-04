@@ -121,6 +121,7 @@ ns.DEFAULTS = {
              critKind = "auto",           -- auto (by class), attack, ranged or spell
              apKind = "auto",             -- auto (ranged for hunters), attack or ranged
              goldChars = "all",           -- gold tooltip lists "all" characters or only your "faction"
+             currencyFormat = "short",    -- Gold text: "short" (whole gold) or "full" (gold, silver and copper)
              soulBag = false,             -- the Soul Shards text shows the soul bag's size too
              numberColor = "accent", numberCustom = ink(INK.VALUE),   -- accent, white, class or custom
              ownFade = false,             -- false: fades with the panel; true: uses the fade below

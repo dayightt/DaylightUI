@@ -90,24 +90,61 @@ local function colorblind()
     return false
 end
 
+local function wholeCopper(amount)
+    return (type(amount) == "number" and amount > 0) and math.floor(amount) or 0
+end
+
+local function splitCoins(copper)
+    return math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+end
+
+local COIN_LETTERS = {
+    gold = { globalName = "GOLD_AMOUNT_SYMBOL", fallback = "g" },
+    silver = { globalName = "SILVER_AMOUNT_SYMBOL", fallback = "s" },
+    copper = { globalName = "COPPER_AMOUNT_SYMBOL", fallback = "c" },
+}
+
+local function coinLetter(kind)
+    local letter = _G[COIN_LETTERS[kind].globalName]
+    return (type(letter) == "string" and letter ~= "") and letter or COIN_LETTERS[kind].fallback
+end
+
+local function fullCoinPart(n, kind)
+    if colorblind() then return n .. coinLetter(kind) end
+    return coinPart(n, kind)
+end
+
 -- Money in copper with our own inline coins, laid out like the game's
 -- GetMoneyString(amount, true): "1,234g 5s 6c", zero parts left out, just
 -- copper for zero. Nil, negative or non-numbers count as 0. With the game's
 -- colorblind mode on, the game's own text version is used instead. A secret
 -- amount can't be split into coins (that's math), so it returns empty text.
 function DUI.MoneyString(amount)
-    if issecretvalue and issecretvalue(amount) then return "" end
-    amount = (type(amount) == "number" and amount > 0) and math.floor(amount) or 0
+    if DUI.IsSecret(amount) then return "" end
+    amount = wholeCopper(amount)
     if colorblind() and type(GetMoneyString) == "function" then
         local ok, s = pcall(GetMoneyString, amount, true)
         if ok and type(s) == "string" then return s end
     end
-    local gold, silver, copper = math.floor(amount / 10000), math.floor(amount / 100) % 100, amount % 100
+    local gold, silver, copper = splitCoins(amount)
     local parts = {}
     if gold > 0 then parts[#parts + 1] = coinPart(thousands(gold), "gold") end
     if silver > 0 then parts[#parts + 1] = coinPart(silver, "silver") end
     if copper > 0 or #parts == 0 then parts[#parts + 1] = coinPart(copper, "copper") end
     return table.concat(parts, " ")
+end
+
+-- Money in copper with all three coins, zeros included: "1g 0s 5c", "0g 0s 0c" for
+-- nothing. Nil or negative counts as 0. A secret amount gives empty text, as in
+-- DUI.MoneyString.
+function DUI.MoneyStringAllCoins(amount)
+    if DUI.IsSecret(amount) then return "" end
+    local gold, silver, copper = splitCoins(wholeCopper(amount))
+    return table.concat({
+        fullCoinPart(thousands(gold), "gold"),
+        fullCoinPart(silver, "silver"),
+        fullCoinPart(copper, "copper"),
+    }, " ")
 end
 
 local PRINT_LABEL =DUI.GradientText("DaylightUI") .. ":"
