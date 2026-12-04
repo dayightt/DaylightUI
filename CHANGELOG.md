@@ -1,3 +1,31 @@
+# DaylightUI 2.6.2
+
+Fade groups, a Pet Target frame, XP orbs that burst from your kill, and lots of fixes.
+
+## New
+- Fade: Fade groups: bars in one group fade out and come back together (General > Fade)
+- Fade: Fade only in the open world can be set for each part on its own (General > Fade)
+- Unit frames: A Pet Target frame beside your pet shows what it's attacking (off at first: Unit Frames > Pet Target)
+- Unit frames: The resting Zzz can sit anywhere around your player frame (Unit Frames > Player)
+- Info Panel: XP orbs from a kill now burst from the mob you killed
+- Plugins: Plugins can redraw unit frames, raid frames, buffs, the XP bar and more; /dui plugintime finds a slow one
+
+## Fixed
+- Guild: Inviting, promoting, demoting and removing members from the guild window works again
+- Unlock mode: Moving a frame in unlock mode no longer makes it disappear
+- Action bars: Switching talent sets no longer puts spells on the other set's empty buttons, and spell trays like Greater Blessings click over other bars
+- Bags: Shift shows one item's sell price again, known recipes turn red in every language, and swapping a full bag works
+- Bags: Items with long cooldowns, like the Salt Shaker, show the right time left again
+- Chat: The Combat tab no longer fills with other players' crafting, and the spam note stays off tabs like Guild
+- Meters: Windfury and other extra swings count under Attack instead of rows of their own
+- Cast bars: The swing timer no longer sticks full after a fight, Wrack shows its ticks, and the cast timer's seconds stay still
+- Loot rolls: A roll card no longer flashes its list open when you click Need, Greed or Pass
+- Flight timer: The flight timer no longer runs out early on long flights or ones with stops
+- Personal Display: Set to Only when something changes, it stays up while your mana refills
+- Setup guide: With a controller, the D-pad reaches everything on every setup guide page
+- Plugins: A setting a plugin changes always comes back to yours, even after a crash
+- General: Little touches: pixel bar animations reach angled ends, a centered guild emblem, a full-size Apply Changes button, a tidier loot shine
+
 # DaylightUI 2.6.1
 
 Battleground timers, a Gamepad setup for controller players, and far fewer little hitches when opening windows.
