@@ -611,7 +611,9 @@ T.test("swing timer options: one color shows the swatches, two-color an Edit but
     local page = O.GetPage("UnitFrames.swing")
     local byLabel = {}
     for _, group in ipairs(page.groups) do
-        for _, item in ipairs(group.items) do byLabel[item.type .. ":" .. item.label] = item end
+        for _, item in ipairs(group.items) do
+            if type(item.label) == "string" then byLabel[item.type .. ":" .. item.label] = item end
+        end
         for _, item in ipairs(group.items) do T.truthy(item.type ~= "gradient", "pairs live only on the Gradients page") end
     end
     local swatch, edit = byLabel["color:Main hand color"], byLabel["button:Swing timer gradients"]

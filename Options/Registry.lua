@@ -1858,6 +1858,7 @@ local fadePage = Options.RegisterPage({
     desc = "Every part's fade in one place. Each is the same setting as on that part's own page.",
     resetAll = function() DUI.Fade.ResetAll() end,
     groups = {
+        DUI.Fade.GroupsCard(),
         { label = "Everywhere", items = {
             -- Sets every part to "Only when something changes". Reads on only if all are.
             { type = "toggle", label = "Show everything only when something changes",

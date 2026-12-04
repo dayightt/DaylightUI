@@ -3339,3 +3339,31 @@ T.test("action bars: spell costs show on the buttons, red while you're short", f
     T.falsy(fs:IsShown(), "off: hidden")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("fade groups: three action bars, mouse on bar 2, bars 1 and 3 come back", function()
+    local DUI = login()
+    local Fade = DUI.Fade
+    local bars = { DaylightUIBar1, DaylightUIBar2, DaylightUIBar3 }
+    for _, f in ipairs(bars) do f.IsMouseOver = function() return false end end
+    local members = {}
+    for _, key in ipairs({ "main", "bar2", "left" }) do   -- Action Bar 1, 2, 3
+        DUI:Set("ActionBars", "bars." .. key .. ".fade.mode", "never")
+        members["ActionBars:bars." .. key .. ".fade"] = true
+    end
+    DUI:Set("general", "fadeGroups", { { id = 1, name = "Bars", members = members,
+        fade = { mode = "always", alpha = 0, delay = 1, mouseover = true, opacity = 1 } } })
+    stub.now = (stub.now or 0) + 2
+    Fade.Step()
+    for _ = 1, 120 do stub.RunOnUpdate(Fade.driver, 1 / 60) end
+    for i, f in ipairs(bars) do T.eq(f:GetAlpha(), 0, "bar " .. i .. " faded with its group") end
+    DaylightUIBar2.IsMouseOver = function() return true end
+    Fade.Step()
+    for _ = 1, 60 do stub.RunOnUpdate(Fade.driver, 1 / 60) end
+    T.eq(DaylightUIBar1:GetAlpha(), 1, "bar 1 back with bar 2 under the mouse")
+    T.eq(DaylightUIBar3:GetAlpha(), 1, "bar 3 back too")
+    DaylightUIBar2.IsMouseOver = function() return false end
+    stub.now = stub.now + 2
+    Fade.Step()
+    for _ = 1, 120 do stub.RunOnUpdate(Fade.driver, 1 / 60) end
+    for i, f in ipairs(bars) do T.eq(f:GetAlpha(), 0, "bar " .. i .. " fades again with the rest") end
+end)

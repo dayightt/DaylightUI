@@ -470,7 +470,8 @@ local look = {
           local items = DaylightUI.Fade.Items("padBarsFade.", nil, noPad, "Controller bars")
           for _, item in ipairs(items) do
               item.since = "2.2.4"
-              item.hidden = noPad
+              local own = item.hidden   -- kept: a bar in a fade group shows a line instead of its rows
+              item.hidden = function(get) return noPad() or (own ~= nil and own(get) == true) end
           end
           return items
       end)() },

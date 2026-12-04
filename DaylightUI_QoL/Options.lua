@@ -26,7 +26,8 @@ local function logOn(get) return get("lootFeedStyle") == "log" end
 local function logFadeOff(get) return lootOff(get) or not logOn(get) end
 local logFade = DaylightUI.Fade.Card("lootFeedFade.", nil, logFadeOff, "Loot feed")
 for _, item in ipairs(logFade.items) do
-    item.hidden = logFadeOff
+    local own = item.hidden   -- kept: in a fade group the feed shows a line instead of its rows
+    item.hidden = function(get) return logFadeOff(get) or (own ~= nil and own(get) == true) end
     -- The log doesn't come back in a fight, only for new loot.
     if item.key == "lootFeedFade.mode" then
         item.desc = "Fade out of combat: fades a while after a fight and comes back in one. Fade in combat: fades a while into a fight and comes back after. Fade until mouseover: stays faded until your mouse is over it. Only when something changes: gone until you loot something or a skill goes up, then back for a moment."

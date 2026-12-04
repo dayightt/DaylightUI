@@ -1841,7 +1841,8 @@ T.test("unit frames: frames that only show with your target have no Show with a 
             T.truthy(row, id .. " still has the row for the Fade page's lookups")
             T.truthy(row and row.hidden and row.hidden(get), id .. ": " .. field .. " hidden")
         end
-        T.falsy(fadeRow(id, "mouseover").hidden, id .. ": the other rows stay")
+        local mo = fadeRow(id, "mouseover")
+        T.falsy(mo.hidden and mo.hidden(get), id .. ": the other rows stay")
     end
     for _, id in ipairs({ "player", "focus", "pet" }) do
         local row = fadeRow(id, "target")

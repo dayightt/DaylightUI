@@ -592,6 +592,26 @@ local RECIPES = {
         if tab ~= "" then DUI.OptionsPanel.SetTab(tab) end
         return _G.DaylightUIOptions
     end },
+    fadegroups = { about = "General > Fade with two fade groups, Bars picked [empty: no groups]", open = function(DUI, how)
+        local F = DUI.Fade
+        if how ~= "empty" then
+            local frames = F.NewGroup("My frames")
+            F.JoinGroup(frames, "UnitFrames:player.fade")
+            F.JoinGroup(frames, "UnitFrames:target.fade")
+            F.SetGroupField(frames, "mode", "combat")
+            local bars = F.NewGroup("Bars")
+            F.JoinGroup(bars, "ActionBars:bars.main.fade")
+            F.JoinGroup(bars, "ActionBars:bars.bar2.fade")
+            F.JoinGroup(bars, "ActionBars:bars.pet.fade")
+            F.SetGroupField(bars, "mode", "ooc")
+            F.PickGroup(bars)
+        end
+        DUI.OptionsPanel.Show("fade")
+        stub.RunTimers()
+        local d = DUI.Motion.Driver()
+        for _ = 1, 30 do if d then stub.RunOnUpdate(d, 0.05) end end
+        return _G.DaylightUIOptions
+    end },
     hekili = { about = "Hekili's Classic row and Timeline in the action bar look (a fake Hekili)", world = "hekiliworld",
         before = function(HW) HW.Install({ main = "classic", tl = "timeline" }) end, open = function(_, _, HW)
         local s = require("stub")
