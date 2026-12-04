@@ -17,6 +17,7 @@ DUI.PatchNotes = {
         { "Plugins", "Plugins can now draw your unit frames, raid frames, buffs, experience bar, chat tabs, combat text and campfire timer their own way without the game's old frames popping back: daylightui.com/plugins" },
         { "Unit frames", "The resting Zzz on your player frame can be moved anywhere around the frame, or dragged in Design mode (Unit Frames > Player)" },
         { "Plugins", "/dui plugintime shows how much time each plugin takes while you play, to find one slowing your game" },
+        { "Info Panel", "XP orbs from a kill now burst right on the mob you killed before flying into your XP bar" },
     }, fixed = {
         { "Setup guide", "With a controller, the D-pad reaches everything on every page of the setup guide, including the profile list on the welcome screen" },
         { "Plugins", "A setting a plugin changes for a while always comes back to yours, even after a crash, and its row in the options says which plugin holds it" },

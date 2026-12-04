@@ -724,6 +724,30 @@ function Widget:GetPoint(i)
     return unpack(p, 1, 5)
 end
 function Widget:GetCenter() if self.__center then return self.__center[1], self.__center[2] end end
+-- A nameplate is a restricted region: the client refuses to say where it is
+-- ("Can't measure restricted regions", seen in game), and the same goes for
+-- any frame anchored to one, however far down the chain. Anchoring to it is
+-- allowed. A test marks the game's plate with stub.RestrictRegion.
+function stub.RestrictRegion(w) w.__restrictedRegion = true end
+local function measureRestricted(w, depth)
+    if rawget(w, "__restrictedRegion") then return true end
+    if depth > 20 then return false end
+    for _, p in ipairs(rawget(w, "__points") or {}) do
+        local rel = p[2]
+        if type(rel) == "table" and measureRestricted(rel, depth + 1) then return true end
+    end
+    return false
+end
+function Widget:IsAnchoringRestricted() return measureRestricted(self, 0) end
+for _, name in ipairs({ "GetCenter", "GetLeft", "GetRight", "GetTop", "GetBottom", "GetRect", "GetScaledRect" }) do
+    local own = rawget(Widget, name)
+    Widget[name] = function(self, ...)
+        if measureRestricted(self, 0) then
+            error("Frame:" .. name .. "(): Action[FrameMeasurement] failed because[Can't measure restricted regions]", 2)
+        end
+        if own then return own(self, ...) end
+    end
+end
 function Widget:SetScale(s) guard(self, "SetScale"); self.__scale = s end
 function Widget:GetScale() return self.__scale end
 -- A frame set to ignore its parent's scale has only its own, as in the client.

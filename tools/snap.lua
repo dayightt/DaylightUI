@@ -267,6 +267,27 @@ local RECIPES = {
         DUI.SetTestSolo({ "meter", "threat", "meters", "datatexts" })
         DUI.SetTestMode(true)
     end },
+    xporbs = { about = "XP orbs from a kill on a nameplate: bloom on the plate, hand off on the way to the XP bar (--gif) [bad: the cursor's guess far off]", film = { open = 0.2, play = 2.6 }, open = function(DUI)
+        _G.UnitLevel = function() return 23 end
+        _G.UnitXP = function() return 300 end
+        _G.UnitXPMax = function() return 1200 end
+        stub.FireEvent("PLAYER_XP_UPDATE")
+    end, play = function(DUI, arg)
+        local ns = DUI:GetModule("InfoPanel").ns
+        -- The fake game lays nothing out: the bar's middle as the picture draws it.
+        ns.XP.bar.__center = { UIParent:GetWidth() - 135, UIParent:GetHeight() - 20 }
+        local plate = CreateFrame("Frame", "NamePlate1", UIParent)
+        plate:SetSize(110, 12)
+        plate:SetPoint("CENTER", UIParent, "CENTER", 160, 40)
+        local bar = plate:CreateTexture(nil, "ARTWORK")
+        bar:SetAllPoints(plate)
+        bar:SetColorTexture(0.8, 0.28, 0.24, 0.9)
+        local cx, cy = UIParent:GetWidth() / 2 + 160, UIParent:GetHeight() / 2 + 40 - 20
+        if arg == "bad" then cx, cy = cx - 260, cy + 120 end
+        ns.XPSource.Resolve = function(_, fn) fn({ kind = "kill", x = cx, y = cy, known = true, plate = plate }) end
+        _G.UnitXP = function() return 540 end
+        ns.XPOrbs.Gain({ from = 300, to = 540, max = 1200, gain = 240 })
+    end },
     meterhover = { about = "the panel meter with its header on mouseover: the mouse comes onto it (--gif)", open = function(DUI)
         DUI:Set("InfoPanel", "meter.enabled", true)
         DUI:Set("InfoPanel", "meter.header", "hover")
