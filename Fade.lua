@@ -384,7 +384,10 @@ local function wholeNow()
         wholeDue[f] = nil
         -- A frame asked once to stay whole-off never made its list of reasons.
         local whys, nots = f.fadeWhy, f.fadeNotWhole
-        local on = whys ~= nil and next(whys) ~= nil and not uiAway and not (nots and next(nots))
+        -- Unlocked, everything shows at full anyway, and a frame drawn to its
+        -- own buffer can vanish while it's dragged, so none is.
+        local unlocked = DUI.Movers ~= nil and DUI.Movers.unlocked == true
+        local on = whys ~= nil and next(whys) ~= nil and not uiAway and not unlocked and not (nots and next(nots))
         if (f.fadeWhole == true) ~= on then setWhole(f, on) end
     end
 end
@@ -418,6 +421,11 @@ function Fade.CheckUIAway()
     for f in pairs(wholeAll) do wholeDue[f] = true end
     DUI.AfterCombat(wholeNow, "fade:whole")
 end
+
+DUI.On("UnlockChanged", function()
+    for f in pairs(wholeAll) do wholeDue[f] = true end
+    DUI.AfterCombat(wholeNow, "fade:whole")
+end)
 
 function Fade.Whole(f, why, on)
     wholeAll[f] = true

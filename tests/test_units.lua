@@ -527,3 +527,17 @@ T.test("a healer's range follows their heal, not the game's fixed check", functi
     ns.UF.ResolveRangeSpell()
     T.isnil(ns.UF.rangeSpell, "no heal: the game's check")
 end)
+
+T.test("unlock mode draws frames piece by piece so a dragged frame never vanishes", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    stub.units.target = { name = "Pal", isPlayer = true, class = "MAGE", friend = true, party = true, inRange = false }
+    ns.UF.UpdateRange(f)
+    T.truthy(f.fadeWhole, "dims as one picture while locked")
+    DUI.Movers.Unlock()
+    T.falsy(f.fadeWhole, "off its own buffer while frames can be dragged")
+    ns.UF.UpdateRange(f)
+    T.falsy(f.fadeWhole, "a repaint while unlocked keeps it off")
+    DUI.Movers.Lock()
+    T.truthy(f.fadeWhole, "back to one picture once locked")
+end)
