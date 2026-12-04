@@ -55,7 +55,7 @@ wrong" below).
 
 ```lua
 local API = DaylightUI.API
-print(API.major, API.minor)   -- 1, 22
+print(API.major, API.minor)   -- 1, 24
 ```
 
 - `minor` goes up when something is added. Old calls keep working.
