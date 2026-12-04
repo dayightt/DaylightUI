@@ -352,3 +352,47 @@ T.test("api more: a plugin switches this character to its pack's profile", funct
     T.eq(DUI.DB.Pick(), "Hud UI", "picked for this character, after the reload")
     T.truthy(DUI.DB.Root().profileData["Hud UI"], "made as a profile of its own")
 end)
+
+-- 1.25: a plugin sizes, resets and saves its own mover.
+T.test("api more: a plugin's mover: its own size, back to its default, and saved after a resize", function()
+    local DUI, API = load()
+    local me = API.For("Boxes")
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetSize(40, 20)
+    me.RegisterMover(f, "box", "Box", { "CENTER", UIParent, "CENTER", 0, 0 })
+    local key = "plugin.Boxes.box"
+    T.eq(me.SetMoverScale("box", 1.33), true)
+    T.eq(DUI.Movers.PieceScale(key), 1.35, "rounded to a step")
+    T.truthy(math.abs(f:GetScale() - DUI.Movers.Scale(key)) < 0.001, "drawn at it now")
+    T.eq(me.SetMoverScale("box", 9), true)
+    T.eq(DUI.Movers.PieceScale(key), DUI.Movers.MAX, "held to the most")
+    T.eq(me.SetMoverScale("unitframes.player", 2), false, "Daylight UI's own pieces are the player's")
+    T.eq(me.SetMoverScale("nope", 1), false)
+    -- Pinned by its top left: grown wider, that corner stays and the saved
+    -- center moves with it. (The fake game doesn't lay frames out: the test
+    -- puts the frame's center where the game would.)
+    T.eq(me.SetMoverScale("box", 1), true)
+    local W, H = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+    f.__center = { W + 100, H + 50 }
+    DUI.Movers.SetCorner(key, "TOPLEFT")
+    local saved = DUI.DB.Positions()[key]
+    local function near(a, b) return math.abs(a - b) < 1 end
+    T.truthy(near(saved[1], 100), "saved where it stands"); T.eq(saved.at, "TOPLEFT")
+    local ax = saved.ax
+    f:SetWidth(80)
+    f.__center = { W + 120, H + 50 }
+    T.eq(me.SaveMover("box"), true)
+    saved = DUI.DB.Positions()[key]
+    T.truthy(near(saved[1], 120), "the saved center follows the growth: " .. tostring(saved[1]))
+    T.truthy(near(saved.ax, ax), "the pinned corner stays where it was")
+    T.eq(me.ResetMover("box"), true)
+    T.isnil(DUI.DB.Positions()[key], "back on its default")
+    T.eq(DUI.Movers.PieceScale(key), 1, "its own size gone")
+    T.eq(me.ResetMover("nope"), false)
+    -- In a fight a frame that's protected waits.
+    stub.EnterCombat()
+    T.noerror(function() me.SetMoverScale("box", 1.5) end)
+    stub.LeaveCombat()
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

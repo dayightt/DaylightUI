@@ -55,12 +55,12 @@ wrong" below).
 
 ```lua
 local API = DaylightUI.API
-print(API.major, API.minor)   -- 1, 24
+print(API.major, API.minor)   -- 1, 25
 ```
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -920,6 +920,19 @@ the meter rows take `Paint` like the other frames.
 | `API.SetMeterMode(id, mode)` | Switches a meter window's mode, as its header's menu does. |
 | `API.ResetMeters()` | Clears every fight, as the reset button does, without asking. |
 | `API.OpenMeterBreakdown(id, rank)` | Opens the spells, targets and death log of the player at `rank`, as a click on their row does. |
+| `API.MeterBreakdown(id, rank)` (1.25) | The same as data: `{ key, spells, targets, deaths, why }`. A spell is `{ name, icon, id, amount, rate, overkill, avoidable, deadly }`, a target `{ name, class, amount }`, a death's line `{ ago, spell, icon, id, source, amount, heal, hp, overkill, killing }` (the killing blow last). A list that can't be read now is `nil`, and `why.<list>` is `"wait"` when it comes after the fight (targets always wait in a fight: they're merged by name). In a fight names and amounts can be secrets. Every list is your own copy. |
+| `API.MeterFights(id)` (1.25) | The fight menu's choices: `{ key, text, fight, session, picked }` each, Overall and Current first, then each earlier fight the game kept. |
+| `API.PickMeterFight(id, key)` (1.25) | Shows one of those, as a pick from the menu does (with "same fight in every window" on, the other windows follow). |
+| `API.SetMeterSession(id, session)` (1.25) | A meter or fight summary window on `"current"` or `"overall"`. |
+| `API.ReportMeterPlayer(id, rank)` (1.25) | Opens the report window for the player at `rank`, as Shift-click on their row does. The player picks where it goes and presses Send. |
+| `API.MeterPresets()` (1.25) | What a new window can start as: `{ key, label, kind }` each (`"damage"`, `"healing"`, `"summary"`...). |
+| `API.AddMeterWindow(preset)` (1.25) | A new window of the player's own, shown at once: its id, or `nil` when they have the most there can be (10). |
+| `API.RemoveMeterWindow(id)`, `API.RenameMeterWindow(id, name)`, `API.MoveMeterWindow(id, -1 or 1)` (1.25) | As the player's own clicks on Info Panel > Meters, and saved the same way. The panel's meter and the threat meter can't be removed or moved. |
+
+Each row of `API.MeterRows` also has a `key` (1.25): who it is, the same before, in and after a
+fight while names and the order change. `"p:<GUID>"` for a player, `"c:<id>"` for a mob,
+`"d:<recap>"` for a death in Deaths mode (each death its own row). It's `nil` when the row can't be
+told apart for sure: two players of one class in a fight, or a mob in a fight. Never a wrong key.
 
 Events (`API.On`): `MeterFightStarted`, `MeterFightEnded` (seconds, once the game has filed the
 fight) and `MeterReset`.
@@ -1148,6 +1161,32 @@ Exhaustion and the like), so a boss's debuffs can't be listed: any other debuff 
 a list with none left returns `false`. Buffs are always fine. The game fixes a row's spells the
 first time it shows, so register your lists when your addon loads; a list changed after that applies
 after a `/reload`. Called again with the same key, it replaces the list.
+
+## Auras on your own frames (1.25)
+
+```lua
+local row = me.AuraRow(MyFrame, "target", { kind = "debuffs", size = 24, count = 6, only = "watch" })
+row:SetPoint("BOTTOMLEFT", MyFrame, "TOPLEFT", 0, 4)
+```
+
+A row of auras built and styled by Daylight UI the way a unit frame's are: the game's own aura
+container, so it works in every fight and under every restriction, in the player's aura look. `kind`
+is `"buffs"` (every buff) or `"debuffs"` (yours first, then the ones the player can dispel, then the
+rest); `size` the icon width; `count` how many of each part show (8); `grow` `"right"` or `"left"`;
+`down` for rows that start at the top; `hide` and `only` one of the player's aura lists
+(`API.AuraLists()`: `{ id, name, mode }` each). Place the holder you get back, never the
+`row.container` inside it (the game refuses anchors on a container). `row.SetUnit(unit)` points it
+at someone else. The icons are kind `"aura"` for `Paint`, like Daylight UI's own.
+
+## Click-casting on your own frames (1.25)
+
+`local h = me.ClickCast(button)` puts the player's click-cast bindings (Unit Frames > Click-casting)
+on your secure unit button, and keeps them there when they change: written out of combat, the way
+Daylight UI's own frames get them. A group header (a `SecureGroupHeaderTemplate` with its `template`
+attribute set) gives them to every button it has and to the ones it makes in a fight. With Clique
+loaded, your button goes in Clique's list instead. `false` for a frame that can't cast (not
+protected) or with the Unit Frames module off. `API.Off(h)` takes the bindings off again after the
+fight.
 
 ## Frame styles (1.8)
 
@@ -1426,6 +1465,9 @@ with the error said once. Call `AddGlowStyle` again with the same key to change 
 | `API.IsUnlocked()` | Unlock mode is on. |
 | `me.IsPreviewing(key)` | Your part should show its sample now: unlock mode, or test mode with its test part ticked. |
 | `me.SuspendMover(key, true)` | Daylight UI stops placing your mover while you dock it to something; `false` gives it back. |
+| `me.SetMoverScale(key, scale)` (1.25) | Your mover's own size, as the mouse wheel over its handle sets it: 0.5 to 2, in steps of 0.05, on top of the player's master Scale. Only your own movers. |
+| `me.ResetMover(key)` (1.25) | Your mover back on its default spot, its own size and pinned corner gone, as its Reset in unlock mode. |
+| `me.SaveMover(key)` (1.25) | You resized your frame: its spot is saved where it stands now, so the corner the player pinned stays put after a `/reload`. On its default spot there's nothing to save. |
 | `API.MotionOn()` | The player lets Daylight UI animate. |
 | `API.Media(file)` | A file in Daylight UI's media folder, used where it is. |
 | `API.IsAfkScreen()` | The AFK screen is up. Events `AfkScreenShown`, `AfkScreenHidden`. |
@@ -1545,6 +1587,11 @@ Since 1.24 also `"pettarget"`, `"raid"`, `"targetCastbar"`, `"buffs"`, `"debuffs
 weapon enchants with the buffs), `"xpbar"` and `"combattext"`; `API.STAND_INS` lists them all. The
 buff and debuff bars step aside once a fight and the client's restrictions are over (their icons
 are locked until then).
+
+Since 1.25 also `"meter"`, every damage meter and fight summary window (the panel's and the
+player's own, windows they add later too), `"meter:<id>"` for one of them (`id` as
+`API.MeterWindows` gives it), and `"threat"`, the threat meter beside the panel. A window the
+player removes while you hold it stays removed.
 
 **Hide one of the game's frames (1.24).** `local h = me.HideGameFrame(frame)` (the frame or its
 name) puts a game frame your plugin replaces out of sight, the way Daylight UI hides the game's

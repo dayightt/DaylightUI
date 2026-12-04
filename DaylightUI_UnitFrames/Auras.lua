@@ -1326,3 +1326,49 @@ function Auras.HideSample(set)
     hideRow(set.debuffs)
     hideRow(set.buffs)
 end
+
+-- A row of auras for a plugin (DaylightUI.API's AuraRow): the client's own
+-- container like a unit frame's, so nothing is read in a fight, with the
+-- player's aura lists and Daylight UI's look. kind "debuffs" lists yours
+-- first, then the ones you can dispel, then the rest; "buffs" every buff.
+-- opts: size (icon width), count (icons of each part), hide / only (aura list
+-- ids), grow "right" | "left", down. Nothing may be anchored to a container
+-- once it has groups, so it sits in a holder of Daylight UI's that the plugin
+-- places; holder.SetUnit(unit) points it at another unit.
+Auras.PLUGIN_COUNT = 8
+local PLUGIN_KINDS = { debuffs = "debuff", buffs = "selfbuff" }
+local pluginRows = 0
+function Auras.PluginRow(parent, unit, opts)
+    opts = type(opts) == "table" and opts or {}
+    local kind = PLUGIN_KINDS[opts.kind or "buffs"]
+    if not kind or type(unit) ~= "string" then return nil end
+    local width = tonumber(opts.size) or sizeOf[kind][1]
+    local gap = Auras.SPACING[kind]
+    local count = math.max(1, math.floor(tonumber(opts.count) or Auras.PLUGIN_COUNT))
+    local side, down = opts.grow == "left" and "left" or "right", opts.down == true
+    local holder = CreateFrame("Frame", nil, parent)
+    pluginRows = pluginRows + 1
+    local c = newContainer(holder, kind, side, unit, down, function(box)
+        Auras.SetOwnSize(box, width, gap)
+        Auras.SetTextSizes(box, nil, nil)
+        Auras.SetRowLook(box, {}, kind)
+        ns.AuraLists.Use(box, { hide = opts.hide, only = opts.only, boss = false, maxTime = 0 })
+    end, nil, "DaylightUIPluginAuras" .. pluginRows)
+    if not c then
+        holder:Hide()
+        return nil
+    end
+    for key in pairs(c.dluiGroups) do setCount(c, key, count) end
+    local s = dimsOf(c, kind)
+    local w, h = count * s[1] + (count - 1) * gap, s[2]
+    holder:SetSize(w, h)
+    local corner = (down and "TOP" or "BOTTOM") .. (side == "left" and "RIGHT" or "LEFT")
+    clear(c)
+    put(c, corner, holder, corner, 0, 0)
+    size(c, w, h)
+    holder.container = c
+    function holder.SetUnit(u)
+        if type(u) == "string" then Auras.Point(c, u) end
+    end
+    return holder
+end

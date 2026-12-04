@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", new = {
+        { "Plugins", "Plugins can now draw your damage and threat meters their own way, use your click-casting and aura lists on their frames, and read and set up your meters: daylightui.com/plugins" },
+    } },
     { version = "2.6.2", date = "2026-12-04", summary = "Fade groups, a Pet Target frame, XP orbs that burst from your kill, and lots of fixes.", new = {
         { "Fade", "Fade groups: bars in one group fade out and come back together (General > Fade)" },
         { "Fade", "Fade only in the open world can be set for each part on its own (General > Fade)" },

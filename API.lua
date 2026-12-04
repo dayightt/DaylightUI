@@ -159,6 +159,11 @@ function API.Off(handle)
         if Report.DropStandIn then Report.DropStandIn(handle) end
         return
     end
+    if type(handle) == "table" and handle.clickCast == true then
+        local cc = handle.cc
+        if cc and cc.extra[handle.frame] then DUI.SafeCall(cc.DropFrame, handle.frame) end
+        return
+    end
     if type(handle) == "table" and handle.override == true then
         if Report.DropOverride then Report.DropOverride(handle, true) end
         return
@@ -848,6 +853,140 @@ function API.OpenMeterBreakdown(id, rank)
     if not src then return false end
     ns.BreakdownWindow.Open(m, src)
     return true
+end
+
+-- The meter's fights (1.25), as its fight menu offers them: Overall, the
+-- current fight, then each earlier one. picked = the one it shows now.
+local function meterView(ns, id)
+    return ns and ns.Meter and ns.Meter.ViewOf(type(id) == "string" and id or "main")
+end
+function API.MeterFights(id)
+    local m = meterView(panelNs(), id)
+    if not (m and m.FightChoices) or m.Mode().threat then return {} end
+    local cfg = m.Config() or {}
+    local out = {}
+    for i, c in ipairs(m.FightChoices()) do
+        out[i] = { key = c.key, text = c.text, fight = c.fight, session = c.session,
+                   picked = (c.fight ~= nil and c.fight == m.fight)
+                       or (c.fight == nil and m.fight == nil and c.session == cfg.session) }
+    end
+    return out
+end
+
+-- Shows a fight from MeterFights by its key, as a pick from the menu does.
+function API.PickMeterFight(id, key)
+    local m = meterView(panelNs(), id)
+    if not (m and m.FightChoices and m.PickFight and str(key)) or m.Mode().threat then return false end
+    for _, c in ipairs(m.FightChoices()) do
+        if c.key == key then
+            m.PickFight(c)
+            return true
+        end
+    end
+    return false
+end
+
+-- A meter or fight summary window on "current" or "overall".
+function API.SetMeterSession(id, session)
+    local ns = panelNs()
+    if not (ns and ns.Windows and type(id) == "string") then return false end
+    if session ~= "current" and session ~= "overall" then return false end
+    local e = ns.Windows.Get(nil, id)
+    local kind = e and (e.kind or "meter")
+    if not (kind == "meter" or kind == "summary") then return false end
+    local m = kind == "meter" and meterView(ns, id)
+    if m and m.PickFight and not m.Mode().threat then
+        m.PickFight({ session = session })
+    else
+        DUI:Set("InfoPanel", e.path .. ".session", session)
+    end
+    return true
+end
+
+-- Opens the report window for the player at rank, as Shift-click on their
+-- row does. The player picks where it goes and sends it.
+function API.ReportMeterPlayer(id, rank)
+    local ns = panelNs()
+    local m = meterView(ns, id)
+    if not (m and ns.Report and type(rank) == "number") or m.Mode().threat then return false end
+    local sources = m.Sources()
+    local src = type(sources) == "table" and sources[rank]
+    if type(src) ~= "table" then return false end
+    local R = ns.Report
+    -- Toggle shuts the window when it's open for the same window: open it
+    -- fresh instead.
+    if R.frame and R.frame:IsShown() and R.meter == m then R.meter = nil end
+    R.Toggle(m, nil, src)
+    return true
+end
+
+-- What a new window can start as: { key, label, kind }.
+function API.MeterPresets()
+    local ns = panelNs()
+    local out = {}
+    if not (ns and ns.Windows) then return out end
+    for _, p in ipairs(ns.Windows.PRESETS) do out[#out + 1] = { key = p.key, label = L[p.label], kind = p.kind } end
+    return out
+end
+
+-- The player's own windows: added from a preset (its id, or nil at the most
+-- there can be), removed, renamed and moved up (-1) or down (1) their list,
+-- each saved as the player's own click on the Meters page would be. The
+-- panel's meter and the threat meter can't be removed or moved.
+function API.AddMeterWindow(preset)
+    local ns = panelNs()
+    if not (ns and ns.Windows and str(preset)) then return nil end
+    return ns.Windows.Add(preset)
+end
+function API.RemoveMeterWindow(id)
+    local ns = panelNs()
+    if not (ns and ns.Windows and str(id)) then return false end
+    return ns.Windows.Remove(id) == true
+end
+function API.RenameMeterWindow(id, name)
+    local ns = panelNs()
+    if not (ns and ns.Windows and str(id) and type(name) == "string") then return false end
+    return ns.Windows.Rename(id, name) == true
+end
+function API.MoveMeterWindow(id, delta)
+    local ns = panelNs()
+    if not (ns and ns.Windows and str(id)) or (delta ~= -1 and delta ~= 1) then return false end
+    return ns.Windows.Move(id, delta) == true
+end
+
+-- A player's breakdown as data (1.25), what the breakdown window shows for
+-- the player at rank: { key, spells, targets, deaths, why }. A list that
+-- can't be read now is nil, and why.<list> says "wait" when it comes after
+-- the fight. Every list is a copy; amounts and names may be secret in a fight.
+local function copyRows(list)
+    if type(list) ~= "table" then return nil end
+    local out = {}
+    for i, row in ipairs(list) do
+        local c = {}
+        for k, val in pairs(row) do c[k] = val end
+        out[i] = c
+    end
+    return out
+end
+function API.MeterBreakdown(id, rank)
+    local ns = panelNs()
+    local m = ns and ns.Meter and ns.Meter.ViewOf(type(id) == "string" and id or "main")
+    if not (m and ns.Breakdown and ns.DeathLog and type(rank) == "number") or m.Mode().threat then return nil end
+    local sources = m.Sources()
+    local src = type(sources) == "table" and sources[rank]
+    if type(src) ~= "table" then return nil end
+    local B = ns.Breakdown
+    local out = { key = ns.Meter.KeyOf(src, m), why = {} }
+    local function why(reason) if reason == B.WAIT then return "wait" end end
+    if m.Mode().key ~= "deaths" then
+        local spells, w1 = B.Spells(src, m)
+        local targets, w2 = B.Targets(src, m)
+        out.spells, out.why.spells = copyRows(spells), why(w1)
+        out.targets, out.why.targets = copyRows(targets), why(w2)
+    end
+    local log, w3 = ns.DeathLog.Read(src.deathRecapID)
+    out.deaths, out.why.deaths = copyRows(log and log.events), why(w3)
+    return out
 end
 
 -- The Cooldown Manager (1.7). Its pieces are frames of kind "cdmpiece" (unit =
@@ -2387,6 +2526,67 @@ end
 -- Stops Daylight UI placing one of the plugin's movers while the plugin docks
 -- it to something itself (1.7). Its saved spot stays, and unlock mode shows
 -- no handle for it until it's given back (suspended false).
+-- The player's click-cast bindings on a plugin's own secure unit button, or
+-- on every button of its group header (1.25). Written out of combat, again
+-- whenever the bindings change; a header hands them to buttons it makes in
+-- a fight. With Clique loaded the frame goes in Clique's list instead.
+function View.ClickCast(v, frame)
+    local mod = DUI:GetModule("UnitFrames")
+    local cc = mod and mod.enabled and mod.ns and mod.ns.ClickCast
+    if not cc or type(frame) ~= "table" then return false end
+    local ok, added = DUI.SafeReturn(cc.AddFrame, frame)
+    if not (ok and added) then return false end
+    return { clickCast = true, frame = frame, cc = cc, owner = v.name }
+end
+
+-- A row of auras on the plugin's frame (1.25), built and styled by Daylight
+-- UI as a unit frame's row: the client's own container, the player's aura
+-- lists and look, secret-safe in every fight. The plugin places the holder
+-- it gets; holder.SetUnit(unit) points it at someone else.
+function View.AuraRow(v, parent, unit, opts)
+    local mod = DUI:GetModule("UnitFrames")
+    local auras = mod and mod.enabled and mod.ns and mod.ns.Auras
+    if not (auras and type(parent) == "table" and type(parent.GetObjectType) == "function") then return nil end
+    local ok, row = DUI.SafeReturn(auras.PluginRow, parent, unit, opts)
+    return ok and row or nil
+end
+
+-- Daylight UI's aura lists, for an AuraRow's hide and only: { id, name, mode }.
+function API.AuraLists()
+    local AL = DUI.AuraLists
+    local out = {}
+    if not AL then return out end
+    for _, id in ipairs(AL.All()) do out[#out + 1] = { id = id, name = AL.Label(id), mode = AL.ModeOf(id) } end
+    return out
+end
+
+-- The plugin's own movers (1.25): its size (the mouse wheel's step, 0.5 to
+-- 2), back to its default spot and size, and saved where it stands after the
+-- plugin resized it (the corner the player pinned stays put). Only movers the
+-- plugin registered: Daylight UI's own pieces are the player's layout.
+local function ownMover(v, key)
+    if not str(key) then return nil end
+    local full = prefixed(v, key)
+    return DUI.Movers.Get(full) and full or nil
+end
+function View.SetMoverScale(v, key, scale)
+    local full = ownMover(v, key)
+    if not full or type(scale) ~= "number" or scale ~= scale or not DUI.Movers.Scalable(full) then return false end
+    return DUI.SafeCallAs(v.name, DUI.Movers.SetPieceScale, full, scale) ~= false
+end
+function View.ResetMover(v, key)
+    local full = ownMover(v, key)
+    if not full then return false end
+    return DUI.SafeCallAs(v.name, DUI.Movers.Reset, full) ~= false
+end
+function View.SaveMover(v, key)
+    local full = ownMover(v, key)
+    if not full then return false end
+    -- Still on its default spot: nothing to save, it follows the default.
+    if not DUI.Movers.Valid(DUI.DB.Positions()[full]) then return true end
+    return DUI.SafeCallAs(v.name, DUI.Movers.Save, full, true) ~= false
+end
+
 function View.SuspendMover(v, key, suspended)
     if not str(key) then return false end
     return DUI.SafeCallAs(v.name, DUI.Movers.Suspend, prefixed(v, key), suspended and true or false)
@@ -2468,6 +2668,10 @@ local function heldBy(scope, path)
     for _, x in ipairs(overrides) do if overrideKey(x) == key then return x end end
     for _, x in ipairs(queued) do if overrideKey(x) == key then return x end end
 end
+-- Set while a module is coming up: a hold made then waits in the queue, which
+-- Report.ModuleUp puts straight into the settings before the module builds.
+local queueing = false
+local resolveMeterStandIns
 local function overrideOne(v, scope, path, value)
     if not str(path) then return nil end
     local o = { scope = scope, path = path, value = copyValue(value), owner = v.name, override = true }
@@ -2477,7 +2681,7 @@ local function overrideOne(v, scope, path, value)
         if x.owner ~= v.name then chat(L["%s and %s both want to change %s; %s keeps it."], x.owner, v.name, path, x.owner) end
         return nil
     end
-    if not isUp(scope) then
+    if queueing or not isUp(scope) then
         queued[#queued + 1] = o
         return o
     end
@@ -2535,6 +2739,12 @@ end
 -- at login, before any module): first what a crash left held put back, then
 -- what waited for it, both straight into its settings so it's built with them.
 function Report.ModuleUp(scope)
+    -- The meter windows' settings exist from now on: hold the ones stood in for.
+    if scope == "InfoPanel" and resolveMeterStandIns then
+        queueing = true
+        DUI.SafeCall(resolveMeterStandIns)
+        queueing = false
+    end
     local root = DUI.DB.Root()
     local mine = type(root.pluginHolds) == "table" and root.pluginHolds[DUI.DB.ActiveName() or "?"]
     if type(mine) == "table" then
@@ -2584,6 +2794,8 @@ local STAND_INS = {
     targetCastbar = { "UnitFrames", "targetCastbar.enabled" },
     swing = { "UnitFrames", "swing.enabled" },
     xpbar = { "InfoPanel", "xp.enabled" },
+    threat = { "InfoPanel", "threat.enabled" },
+    meter = "meter",
     combattext = { "general", "sct.enabled" },
     buffs = false, debuffs = false, campfireCount = false,
 }
@@ -2592,7 +2804,69 @@ for what in pairs(STAND_INS) do API.STAND_INS[#API.STAND_INS + 1] = what end
 table.sort(API.STAND_INS)
 local standIns = {} -- what -> handle
 function Report.StoodIn(what) return standIns[what] ~= nil end
+
+-- The meter windows (1.25): "meter" is every damage meter and fight summary
+-- window, the player's own included, and "meter:<id>" one of them. A window's
+-- settings only exist once the info panel is up, and the player adds and
+-- removes windows, so each handle's holds are worked out again then.
+local function meterModule()
+    local mod = DUI:GetModule("InfoPanel")
+    if not (mod and mod.enabled and type(mod.db) == "table" and mod.ns and mod.ns.Windows) then return nil end
+    return mod
+end
+local function meterPaths(h, mod)
+    local W, want = mod.ns.Windows, {}
+    for _, e in ipairs(W.List(mod.db)) do
+        local kind = e.kind or "meter"
+        local all = h.window == nil and (kind == "meter" or kind == "summary")
+        if (all or e.id == h.window) and type(e.cfg) == "table" then want[e.path .. ".enabled"] = true end
+    end
+    return want
+end
+local function resolveMeter(h)
+    local mod = meterModule()
+    if not mod or h.gone then return end
+    local want = meterPaths(h, mod)
+    for path, o in pairs(h.holds) do
+        -- A window the player removed: let it go without putting the value
+        -- back, which would bring its settings back to life.
+        if not want[path] then
+            dropOverride(o, false)
+            h.holds[path] = nil
+        end
+    end
+    for path in pairs(want) do
+        if not h.holds[path] then h.holds[path] = overrideOne(h.view, "InfoPanel", path, false) end
+    end
+end
+resolveMeterStandIns = function()
+    for _, h in pairs(standIns) do
+        if h.holds then resolveMeter(h) end
+    end
+end
+DUI.On("MeterWindowsChanged", resolveMeterStandIns)
+
+local function standInMeter(v, what)
+    local window = what:match("^meter:(.+)$")
+    if what ~= "meter" and not window then return nil end
+    local mod = meterModule()
+    if window and mod and not mod.ns.Windows.Get(mod.db, window) then return nil end
+    local h = { standIn = true, what = what, owner = v.name, view = v, window = window, holds = {} }
+    standIns[what] = h
+    resolveMeter(h)
+    DUI.Fire("StandInChanged", what, true)
+    return h
+end
+
 function View.StandIn(v, what)
+    if str(what) and (what == "meter" or what:find("^meter:")) then
+        local x = standIns[what]
+        if x then
+            if x.owner ~= v.name then chat(L["%s and %s both want to change %s; %s keeps it."], x.owner, v.name, what, x.owner) end
+            return nil
+        end
+        return standInMeter(v, what)
+    end
     local switch = str(what) and STAND_INS[what]
     if switch == nil then return nil end
     -- A unit frame listed as plain true turns off its own switch.
@@ -2612,6 +2886,13 @@ function Report.DropStandIn(h)
     if standIns[h.what] ~= h then return end
     standIns[h.what] = nil
     if h.held then dropOverride(h.held, true) end
+    if h.holds then
+        h.gone = true
+        DUI.Batch(function()
+            for _, o in pairs(h.holds) do dropOverride(o, true) end
+        end)
+        h.holds = {}
+    end
     DUI.Fire("StandInChanged", h.what, false)
 end
 
