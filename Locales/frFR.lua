@@ -5080,4 +5080,8 @@ L["Canceled"] = "Annulé"
 L["Won"] = "Remporté"
 L["Outbid"] = "Offre dépassée"
 L["Its player windows, buttons, Compendium, contribute box and dialogs."] = "Ses fenêtres de lecture, boutons, compendium, fenêtre de contribution et dialogues."
+L["Currency format"] = "Format de la monnaie"
+L["Short"] = "Court"
+L["Full"] = "Complet"
+L["How the Gold text shows money: whole gold only (short), or gold, silver and copper (full)."] = "Comment le texte Or affiche l'argent : seulement l'or entier (Court), ou l'or, l'argent et le cuivre (Complet)."
 end)

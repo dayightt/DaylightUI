@@ -7296,4 +7296,8 @@ L["Expired"] = "Abgelaufen"
 L["Canceled"] = "Abgebrochen"
 L["Won"] = "Gewonnen"
 L["Outbid"] = "Überboten"
+L["Currency format"] = "Währungsformat"
+L["Short"] = "Kurz"
+L["Full"] = "Vollständig"
+L["How the Gold text shows money: whole gold only (short), or gold, silver and copper (full)."] = "So zeigt der Text „Gold“ Geld an: nur ganzes Gold (Kurz) oder Gold, Silber und Kupfer (Vollständig)."
 end)

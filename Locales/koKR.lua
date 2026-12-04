@@ -4967,4 +4967,8 @@ L["Canceled"] = "취소됨"
 L["Won"] = "낙찰됨"
 L["Outbid"] = "상회 입찰"
 L["Its player windows, buttons, Compendium, contribute box and dialogs."] = "플레이어 창, 버튼, 개요서, 기여 창과 대화 상자."
+L["Currency format"] = "화폐 표시 형식"
+L["Short"] = "간략히"
+L["Full"] = "전체"
+L["How the Gold text shows money: whole gold only (short), or gold, silver and copper (full)."] = "골드 정보 텍스트에 돈을 표시하는 방식: 골드 단위만(간략히) 또는 골드, 실버, 코퍼 모두(전체)."
 end)

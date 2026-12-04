@@ -10050,4 +10050,8 @@ L["built in"] = "内置"
 L["no such font"] = "没有此字体"
 L["not the right kind of value"] = "值的类型不正确"
 
+L["Currency format"] = "货币格式"
+L["Short"] = "简略"
+L["Full"] = "完整"
+L["How the Gold text shows money: whole gold only (short), or gold, silver and copper (full)."] = "“金币”文字显示钱数的方式：仅整数金币（简略），或金币、银币和铜币（完整）。"
 end)

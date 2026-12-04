@@ -4968,4 +4968,8 @@ L["Canceled"] = "Отменено"
 L["Won"] = "Выиграно"
 L["Outbid"] = "Перекуплено"
 L["Its player windows, buttons, Compendium, contribute box and dialogs."] = "Окна проигрывателя, кнопки, Компендиум, окно вклада и диалоги."
+L["Currency format"] = "Формат денег"
+L["Short"] = "Краткий"
+L["Full"] = "Полный"
+L["How the Gold text shows money: whole gold only (short), or gold, silver and copper (full)."] = "Как текст «Золото» показывает деньги: только целое золото (краткий) или золото, серебро и медь (полный)."
 end)

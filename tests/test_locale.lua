@@ -122,6 +122,17 @@ end)
 -- Every key in a language file must still be shown text. Every translation
 -- keeps the key's % holes (a wrong hole errors in string.format in game)
 -- and its color and texture codes.
+T.test("every language has the Gold text's currency format setting", function()
+    local texts = { "Currency format", "Short", "Full",
+        "How the Gold text shows money: whole gold only (short), or gold, silver and copper (full)." }
+    for locale, path in pairs(K.LanguageFiles()) do
+        local lines = K.LoadLanguage(path, locale)
+        for _, text in ipairs(texts) do
+            T.truthy(lines[text] and lines[text] ~= "", locale .. " has no line for: " .. text)
+        end
+    end
+end)
+
 T.test("language files: keys exist, translations keep the holes and codes", function()
     local files = K.LanguageFiles()
     if next(files) == nil then return end

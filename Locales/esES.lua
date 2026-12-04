@@ -10207,4 +10207,8 @@ L["You have fallen"] = "Has caído"
 L["built in"] = "integrado"
 L["no such font"] = "no existe esa fuente"
 L["not the right kind of value"] = "no es el tipo de valor correcto"
+L["Currency format"] = "Formato de moneda"
+L["Short"] = "Corto"
+L["Full"] = "Completo"
+L["How the Gold text shows money: whole gold only (short), or gold, silver and copper (full)."] = "Cómo muestra el dinero el texto de Oro: solo el oro entero (Corto), u oro, plata y cobre (Completo)."
 end)
