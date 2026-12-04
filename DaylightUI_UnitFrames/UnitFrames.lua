@@ -1994,6 +1994,9 @@ function UF.Layout(f, cfg, text, keepSize)
     f.levelSpot = ns.Spots.Valid(cfg.levelPos) and cfg.levelPos or nil
     f.levelFoot = cfg.levelPos == "foot"
     f.levelNudge = { x = tonumber(cfg.levelX) or 0, y = tonumber(cfg.levelY) or 0 }
+    -- The resting Zzz: at home on the ring or name tab, or any Spots spot.
+    f.restSpot = ns.Spots.Valid(cfg.restPos) and cfg.restPos or nil
+    f.restNudge = { x = tonumber(cfg.restX) or 0, y = tonumber(cfg.restY) or 0 }
     f.iconScale = { leader = (cfg.leaderSize or 1), rest = (cfg.restSize or 1), pvp = (cfg.pvpSize or 1) }
     if f.tab then
         f.tabHeight = tonumber(cfg.tabHeight) or UF.TAB_HEIGHT
@@ -4256,6 +4259,11 @@ function UF.LayoutStatus(f, cfg)
         icons.level:ClearAllPoints()
         icons.level:SetPoint(at.point, f, at.relPoint, at.x, at.y)
     end
+    if f.restSpot then
+        local at = ns.Spots.Layout(f.restSpot, "center", ns.AuraGroups.Box(f, cfg), f.restNudge)
+        icons.rest:ClearAllPoints()
+        icons.rest:SetPoint(at.point, f, at.relPoint, at.x, at.y)
+    end
     local nudge = f.levelTagged and UF.LEVEL_NUDGE_TAG or onRing and UF.LEVEL_NUDGE or UF.LEVEL_NUDGE_BARE
     st.levelText:ClearAllPoints()
     st.levelText:SetPoint("CENTER", icons.level, "CENTER", nudge[1], nudge[2])
@@ -4357,6 +4365,7 @@ function UF.UpdateStatus(f, sample, animate)
     local leader, resting, pvp, faction
     if sample then
         leader = sample.leader == true
+        resting = sample.rest == true
         pvp = sample.pvp == true
         faction = sample.faction
     elseif u then

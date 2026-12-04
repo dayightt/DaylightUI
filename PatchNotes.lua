@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Unit frames", "A Pet Target frame shows who your pet is attacking, beside your pet (off at first: Unit Frames > Pet Target)" },
         { "Fade", "Fade only in the open world can be set for each part, so your unit frames can stay shown in dungeons while your action bars keep fading (General > Fade, at the bottom of each card)" },
         { "Plugins", "Plugins can now draw your unit frames, raid frames, buffs, experience bar, chat tabs, combat text and campfire timer their own way without the game's old frames popping back: daylightui.com/plugins" },
+        { "Unit frames", "The resting Zzz on your player frame can be moved anywhere around the frame, or dragged in Design mode (Unit Frames > Player)" },
         { "Plugins", "/dui plugintime shows how much time each plugin takes while you play, to find one slowing your game" },
     }, fixed = {
         { "Setup guide", "With a controller, the D-pad reaches everything on every page of the setup guide, including the profile list on the welcome screen" },

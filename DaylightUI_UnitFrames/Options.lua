@@ -2357,6 +2357,15 @@ local function framePage(id, label, desc, opts)
             desc = "Zzz on your portrait ring while you rest in an inn or city.", disabled = shown }
         extras[#extras + 1] = { type = "slider", key = k("restSize"), label = "Resting size", min = 0.5, max = 2, step = 0.05, unit = "%",
             desc = "How big the resting Zzz is.", disabled = shown }
+        local restOff = function(get) return shown(get) or get(k("showResting")) == false end
+        extras[#extras + 1] = { type = "dropdown", key = k("restPos"), label = "Resting position", values = HOME_SPOTS,
+            order = HOME_ORDER, desc = "Where the Zzz sits: with the portrait or name tab, or any spot on or around the frame. You can also drag it in Design mode.",
+            disabled = restOff }
+        local restHome = function(get) return restOff(get) or get(k("restPos")) == UF.ICON_HOME end
+        extras[#extras + 1] = { type = "slider", key = k("restX"), label = "Resting left / right", min = -50, max = 50, step = 1,
+            desc = "Nudges the Zzz sideways. Not while it sits with the portrait or name tab.", unit = "px", disabled = restHome }
+        extras[#extras + 1] = { type = "slider", key = k("restY"), label = "Resting up / down", min = -50, max = 50, step = 1,
+            desc = "Nudges the Zzz up or down. Not while it sits with the portrait or name tab.", unit = "px", disabled = restHome }
     end
     if opts.combat then
         extras[#extras + 1] = { type = "toggle", key = k("showThreat"), label = "Red ring in combat",
