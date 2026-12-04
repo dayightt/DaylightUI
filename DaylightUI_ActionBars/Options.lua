@@ -836,4 +836,15 @@ ns.OPTIONS = { pages = {
     { id = "barlayout", label = "Bar Layout",
       desc = layoutDesc,
       groups = layoutGroups },
+    -- The game's controller bars, only in the Gamepad profile (Pad.Profile):
+    -- every other profile doesn't list the page.
+    { id = "gamepad", label = "Gamepad",
+      desc = "The game's controller bars, in the Gamepad profile.",
+      hidden = function() return not (DUI.Pad and DUI.Pad.Profile()) end,
+      groups = {
+          { label = "Controller bars", items = {
+              { type = "toggle", key = "padRankUp", label = "New ranks on your bars",
+                desc = "On the game's controller bars: when you learn a new rank of a spell, it takes the place of the rank before it, on every page. A lower rank you keep on purpose stays. Not macros." },
+          } },
+      } },
 } }
