@@ -905,10 +905,14 @@ function Row.ButtonOf(tile)
     end
 end
 
+-- Every icon the row shows is a stop, also one you can't cast yourself (a
+-- buff someone else in the group gives, missing after you died): X hides it,
+-- as a middle click does, and A casts the ones with a cast button.
 local function padTiles()
     local list = {}
     for _, t in ipairs(Row.active) do
-        if t:IsShown() and not t.leaving and Row.ButtonOf(t) then list[#list + 1] = t end
+        local e = t.entry
+        if t:IsShown() and not t.leaving and e and not e.sample then list[#list + 1] = t end
     end
     return list
 end
@@ -932,10 +936,14 @@ function Row.SetupPad()
               if not e then return nil end
               return e.item and (USE or L["Use"]) or (CONTEXT_ACTION_LABEL_CAST or L["Cast"])
           end,
+          when = function(t) return t ~= nil and Row.ButtonOf(t) ~= nil end,
           secure = function(t)
               local b = t and Row.ButtonOf(t)
               return b and { type = "click", clickbutton = b } or nil
           end },
+        { key = "X", label = function() return HIDE or L["Hide"] end,
+          when = function(t) return t ~= nil and t.entry ~= nil end,
+          run = function(t) if t and t.entry then hideKey(t.entry.key) end end },
     }
     DUI.Pad.Follow(holder, function() DUI.Pad.Leaving(holder) end, true)
     DUI.Pad.HudAdd(holder, function() return #padTiles() > 0 end, DUI.Pad.HUD_ORDER.reminders)
