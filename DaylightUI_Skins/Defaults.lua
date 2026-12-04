@@ -82,6 +82,7 @@ ns.SWITCHES = {
     { key = "layering", card = "popups", was = "system", label = "Layering notice", skins = { "layering" } },
     { key = "breath", card = "popups", was = "system", label = "Breath bar style", skins = { "breath" } },
     { key = "gamepad", card = "popups", was = "system", label = "Controller button hints", skins = { "gamepadlegend" } },
+    { key = "gamepadrolls", card = "popups", was = "system", label = "Controller roll window", skins = { "gamepadrolls" } },
     { key = "groupfinder", card = "replaced", was = "social", label = "Game's group finder", skins = { "groupfinder" } },
     { key = "mail", card = "replaced", was = "social", label = "Game's mailbox", skins = { "mail", "openmail" } },
     { key = "friends", card = "replaced", was = "social", label = "Game's friends window", skins = { "socialui" } },
