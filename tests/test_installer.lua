@@ -1897,6 +1897,38 @@ T.test("installer opening: with the controller, Down from any card reaches the b
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("installer: with the controller, every page the guide shows is scanned again for the D-pad", function()
+    local DUI = login()
+    stub.FireEvent("EDIT_MODE_LAYOUTS_UPDATED")
+    stub.RunTimers()
+    -- The game lists a window's stops once, when it's told the window opened,
+    -- and again only when asked (SmartNavigation RefreshButtonGroups).
+    local nav = { scans = 0 }
+    function nav:RefreshButtonGroups(f) self.scans = self.scans + 1; self.scanned = f end
+    function nav:SetTargetButtonForFrame(_, b) self.target = b end
+    function nav:GetCurrentButton() return self.current end
+    function nav:SelectTopLeftButton() self.top = true end
+    local was = { _G.SmartNavigation, _G.GamepadMode, _G.InputUtil, DUI.Pad.focused }
+    _G.SmartNavigation = nav
+    _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    local guide = _G.DaylightUIInstaller
+    DUI.Pad.focused = guide
+    nav.current = DUI.Installer.pages.welcome.cards[1]
+    choose(DUI, "mine")
+    go(DUI)
+    stub.RunTimers()
+    T.truthy(nav.scans > 0, "the next page's stops are found")
+    T.eq(nav.scanned, guide)
+    T.truthy(nav.top, "the D-pad leaves the old page's card for the new page")
+    nav.scans = 0
+    press(_G.DaylightUIInstaller.back)
+    stub.RunTimers()
+    T.truthy(nav.scans > 0, "back on the opening, its cards and profile menu are found again")
+    _G.SmartNavigation, _G.GamepadMode, _G.InputUtil, DUI.Pad.focused = was[1], was[2], was[3], was[4]
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("installer opening: a set-up character gets a fifth card, lit, and Keep it changes nothing", function()
     local DUI = login()
     DUI.Installer.Install()

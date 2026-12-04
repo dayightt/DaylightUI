@@ -17,6 +17,7 @@ DUI.PatchNotes = {
         { "Plugins", "Plugins can now draw your unit frames, raid frames, buffs, experience bar, chat tabs, combat text and campfire timer their own way without the game's old frames popping back: daylightui.com/plugins" },
         { "Plugins", "/dui plugintime shows how much time each plugin takes while you play, to find one slowing your game" },
     }, fixed = {
+        { "Setup guide", "With a controller, the D-pad reaches everything on every page of the setup guide, including the profile list on the welcome screen" },
         { "Plugins", "A setting a plugin changes for a while always comes back to yours, even after a crash, and its row in the options says which plugin holds it" },
         { "Bar animations", "Pixel Sparks, Pixel Blaze and Pixel Arc reach all the way to a bar's angled end instead of looking cut off" },
         { "Meters", "Extra swings from Windfury Totem, Windfury Weapon and other extra-attack procs count under Attack in a player's spell list instead of on rows of their own" },
