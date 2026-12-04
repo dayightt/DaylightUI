@@ -94,6 +94,7 @@ ns.DEFAULTS = {
     cdmKeybinds = false,    -- keybind on every icon (a piece's keyShown overrides it)
     readyPing = true,       -- a button coming off a real cooldown (not the GCD) pops and flashes
     rankUp = true,          -- a newly learned rank replaces the previous one on your bars (RankUp.lua)
+    padRankUp = true,       -- the same on the game's controller bars, in the Gamepad profile (RankUp.lua)
     bars = {
         main = held(bar({ icons = 12, visible = "always" })),
         bar2 = paged({ icons = 12, visible = "always" }),
