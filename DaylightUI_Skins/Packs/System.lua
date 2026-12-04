@@ -39,6 +39,46 @@ end
 DUI.On("PadChanged", tryPadLegend)
 DUI.RegisterEvent("PLAYER_ENTERING_WORLD", tryPadLegend)
 
+-- The game's controller roll window (GamepadGroupLootRollFrame, used instead of
+-- the roll popups while the controller UI is on): Daylight UI's window look on
+-- the window, and a thin border in place of each roll's loot-toast art. The
+-- rolls' icons, names, timers and buttons, and the game's D-pad on them, stay
+-- the game's. The window's list makes the rolls as they come in, so each is
+-- dressed as the list fills it. Only in the Gamepad profile (Pad.Features).
+local padRolls = { key = "gamepadrolls", pack = "system" }
+local rolls = setmetatable({}, { __mode = "k" })
+function padRolls.dressRoll(Kit, roll)
+    if type(roll) ~= "table" or rolls[roll] or not DUI.Pad.Features() then return end
+    if roll.IsForbidden and roll:IsForbidden() then return end
+    rolls[roll] = true
+    Kit.Strip(roll)
+    -- The dialog border the roll's template brings along (a nine-slice frame).
+    for _, child in ipairs({ roll:GetChildren() }) do
+        if child.layoutType or child.TopLeftCorner then Kit.Strip(child) end
+    end
+    DUI.Style.Shell(roll, { borderPx = 1, flat = true, noBevel = true, quiet = true })
+    if type(roll.Name) == "table" then Kit.Font(roll.Name) end
+end
+function padRolls.apply(Kit)
+    if not DUI.Pad.Features() then return false end
+    local f = _G.GamepadGroupLootRollFrame
+    if type(f) ~= "table" or type(f.ScrollBox) ~= "table" then return false end
+    if f.IsForbidden and f:IsForbidden() then return false end
+    Kit.Window(f)
+    if type(ScrollUtil) == "table" and ScrollUtil.AddInitializedFrameCallback then
+        ScrollUtil.AddInitializedFrameCallback(f.ScrollBox, function(_, roll)
+            DUI.SafeCall(padRolls.dressRoll, Kit, roll)
+        end, padRolls, true)
+    end
+    return true
+end
+Engine.Register(padRolls)
+local function tryPadRolls()
+    C_Timer.After(1, function() Engine.Try(padRolls) end)
+end
+DUI.On("PadChanged", tryPadRolls)
+DUI.RegisterEvent("PLAYER_ENTERING_WORLD", tryPadRolls)
+
 
 -- Game menu: its dialog border (a separate frame) and header art go;
 -- Kit.Window puts the title in the title row. The menu isn't protected and is

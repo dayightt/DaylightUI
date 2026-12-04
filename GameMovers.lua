@@ -137,6 +137,9 @@ end
 -- game keeps it hidden. The game makes it with its other loot frames, before
 -- any addon loads (GroupLootFrame.xml in Blizzard_UIPanels_Game, which isn't
 -- load-on-demand), hidden until the first roll, so it's there for Setup.
+-- While the slot was never moved by hand it starts above the game's controller
+-- bars, like the pieces Movers lifts (Movers.PadLift): the slot's usual spot
+-- is the bottom middle, where those bars are.
 GM.PAD_ROLLS = "GamepadGroupLootRollFrame"
 
 function GM.PlacePadRolls()
@@ -150,9 +153,16 @@ function GM.PlacePadRolls()
     local x, y, _, h = GM.RollSlot()
     local r = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
     if not (r and r > 0) then return end
+    local bottom = y - h / 2
+    local bars = not GM.Spot("GroupLootContainer") and DUI.Movers.PadBars and DUI.Movers.PadBars()
+    if bars then
+        local half = (f:GetWidth() or 0) * r / 2
+        local over = x - half < bars.r and x + half > bars.l
+        if over and bottom < bars.t + DUI.Movers.PAD_GAP then bottom = bars.t + DUI.Movers.PAD_GAP end
+    end
     f:SetFrameStrata("DIALOG")
     f:ClearAllPoints()
-    f:SetPoint("BOTTOM", UIParent, "CENTER", x / r, (y - h / 2) / r)
+    f:SetPoint("BOTTOM", UIParent, "CENTER", x / r, bottom / r)
 end
 
 -- name -> { parent, points }: where the game had a frame before it was moved,
