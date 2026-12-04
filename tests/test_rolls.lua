@@ -764,6 +764,7 @@ end)
 
 T.test("rolls stack: one roll shows in full with its list", function()
     local S, RW = rollsLogin()
+    DaylightUI:Set("Skins", "rolls.list", "auto")
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
     local St = S.RollStack
     T.eq(St.Mode(), "full"); T.isnil(St.Open(), "small until you've picked")
@@ -795,6 +796,7 @@ end)
 
 T.test("rolls stack: a click on the card folds or opens its list", function()
     local S, RW = rollsLogin()
+    DaylightUI:Set("Skins", "rolls.list", "auto")
     local St = S.RollStack
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
     local card = St.Cards()[1]
@@ -824,6 +826,7 @@ end)
 
 T.test("rolls stack: four drops go compact with one list open at a time", function()
     local S, RW = rollsLogin()
+    DaylightUI:Set("Skins", "rolls.list", "auto")
     local St = S.RollStack
     local ids = {}
     for i = 1, 4 do ids[i] = RW.Drop({ name = "Item " .. i, link = "|cffa335ee|Hitem:" .. (900 + i) .. "|h[Item " .. i .. "]|h|r", players = SEVEN }) end
@@ -895,6 +898,7 @@ end)
 
 T.test("rolls stack: in a fight rolls stay compact and lists open only on hover", function()
     local S, RW = rollsLogin()
+    DaylightUI:Set("Skins", "rolls.list", "auto")
     local St = S.RollStack
     stub.EnterCombat()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
@@ -915,6 +919,7 @@ end)
 T.test("rolls stack: a compact card's list doesn't flash open under the click that rolls", function()
     for _, fight in ipairs({ false, true }) do
         local S, RW = rollsLogin()
+        DaylightUI:Set("Skins", "rolls.list", "auto")
         local St = S.RollStack
         if fight then stub.EnterCombat() end
         local a = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
@@ -946,6 +951,111 @@ T.test("rolls stack: a compact card's list doesn't flash open under the click th
         if fight then stub.LeaveCombat() end
         T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     end
+end)
+
+-- Seen in game: after a pick, the mouse left the card over its item picture
+-- (or a roll button), so the card itself never heard it go, and hover stayed
+-- off for that card for good.
+T.test("rolls stack: leaving a picked card through its picture lets hover open it again", function()
+    for _, way in ipairs({ "icon", "button" }) do
+        local S, RW = rollsLogin()
+        DaylightUI:Set("Skins", "rolls.list", "auto")
+        local St = S.RollStack
+        local a = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+        RW.Drop({ name = "Robe of Volatile Power", link = ROBE, players = SEVEN })
+        local card = cardFor(S, a)
+        stub.MouseEnter(card)
+        stub.MouseLeave(card); card.__over = true
+        stub.MouseEnter(card.buttons.need)
+        card.buttons.need:Click()
+        stub.MouseLeave(card.buttons.need)
+        stub.MouseEnter(card)
+        -- Off the card through one of its own pieces, never through the card.
+        local piece = way == "icon" and card.icon or card.buttons.greed
+        if way == "button" then piece:Show() end
+        -- The card hears the mouse go onto its piece while still over it.
+        card:GetScript("OnLeave")(card)
+        stub.MouseEnter(piece)
+        card.__over = nil
+        stub.MouseLeave(piece)
+        T.isnil(St.Open(), way .. ": closed with the mouse away")
+        stub.MouseEnter(card)
+        T.eq(St.Open(), S.RollData.drops[a], way .. ": back over it, the list opens")
+        stub.MouseLeave(card)
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+end)
+
+-- The default list: a roll's list opens once everyone has rolled (the roll is
+-- over) or when you click the card, never under the mouse.
+T.test("rolls stack: by default a list opens when the roll is over or on a click", function()
+    local S, RW = rollsLogin()
+    local St = S.RollStack
+    T.eq(St.Settings().list, "click")
+    -- One roll, a full card.
+    local one = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    local card = cardFor(S, one)
+    card.buttons.need:Click()
+    T.isnil(St.Open(), "picked: still closed")
+    stub.MouseLeave(card); stub.MouseEnter(card)
+    T.isnil(St.Open(), "the mouse over it doesn't open it")
+    stub.MouseLeave(card)
+    for _, p in ipairs(SEVEN) do
+        if not p.self then RW.Pick(one, p.name, "greed") end
+    end
+    RW.Roll(one, "Bram Holloway", 50); RW.Win(one, "Bram Holloway")
+    T.eq(St.Open(), S.RollData.drops[one], "everyone rolled: it opens")
+    tick(S, St.Settings().linger + 0.5)
+
+    -- Several rolls, compact cards.
+    local ids = {}
+    for i = 1, 3 do ids[i] = RW.Drop({ name = "Item " .. i, link = "|cffa335ee|Hitem:" .. (970 + i) .. "|h[Item " .. i .. "]|h|r", players = SEVEN }) end
+    T.eq(St.Mode(), "compact")
+    local c1, c2 = cardFor(S, ids[1]), cardFor(S, ids[2])
+    c1.buttons.greed:Click(); c2.buttons.greed:Click()
+    stub.MouseLeave(c1); stub.MouseEnter(c1)
+    T.falsy(c1.look.open, "hover opens nothing")
+    stub.MouseLeave(c1)
+    c1:GetScript("OnMouseUp")(c1, "LeftButton")
+    T.truthy(c1.look.open, "a click opens it")
+    c1:GetScript("OnMouseUp")(c1, "LeftButton")
+    T.falsy(c1.look.open, "another folds it")
+    RW.Pick(ids[2], "Bram Holloway", "need"); RW.Roll(ids[2], "Bram Holloway", 70); RW.Win(ids[2], "Bram Holloway")
+    T.truthy(c2.look.open, "a roll that's over opens")
+    T.falsy(c1.look.open, "the others stay as they were")
+    T.falsy(cardFor(S, ids[3]).look.open, "one still waiting on you stays small")
+    stub.EnterCombat()
+    stub.MouseLeave(c1); stub.MouseEnter(c1)
+    T.falsy(c1.look.open, "in a fight, hover still opens nothing")
+    stub.MouseLeave(c1)
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The click-only list came later: a profile from before keeps opening lists
+-- under the mouse; new installs and new profiles start on the new way.
+T.test("rolls stack: profiles from before keep their lists opening under the mouse", function()
+    local S = rollsLogin({ before = function()
+        _G.DaylightUIDB = { version = 2, profileData = {
+            Old = { modules = { Tooltip = { textSize = 13 } } },
+            Set = { modules = { Skins = { rolls = { list = "always" } } } } } }
+    end })
+    local pd = DaylightUIDB.profileData
+    T.eq(pd.Old.modules.Skins.rolls.list, "auto", "an existing profile keeps hover")
+    T.eq(pd.Set.modules.Skins.rolls.list, "always", "a pick of its own stays")
+    pd.Old.modules.Skins.rolls.list = "click"
+    DaylightUI.DB.Init()
+    T.eq(pd.Old.modules.Skins.rolls.list, "click", "only once")
+    DaylightUI.Profiles.Create("Fresh")
+    T.eq(pd.Fresh.rollClick1, true, "a new profile is marked")
+    local _ = S
+end)
+
+T.test("rolls stack: a fresh install starts on the click-only list", function()
+    local S = rollsLogin()
+    local first = DaylightUIDB.profileData[DaylightUI.DB.DEFAULT]
+    T.eq(first.rollClick1, true)
+    T.eq(S.RollStack.Settings().list, "click")
 end)
 
 T.test("rolls stack: cards come back after PLAYER_ENTERING_WORLD", function()
@@ -1007,6 +1117,7 @@ T.test("rolls options: every setting changes the window", function()
     local St = S.RollStack
     local card = St.Cards()[1]
     local function set(key, v) DaylightUI:Set("Skins", "rolls." .. key, v); stub.RunTimers() end
+    set("list", "auto")
     set("width", 360); T.near(card:GetWidth(), 360, 0.5, "width")
     set("buttonWords", false); T.eq(card.buttons.need.text:GetText(), "", "button words")
     set("icons", "game"); T.eq(card.buttons.need.icon:GetAtlas(), "lootroll-toast-icon-need-up", "the game's icons")

@@ -236,6 +236,8 @@ local function listOpen(drop, mode, shown)
     if s.list == "off" or not (drop.mine or drop.done or drop.watch) then return false end
     -- A click on the card has the last word, until the roll leaves.
     if chosen[drop.rollID] ~= nil then return chosen[drop.rollID] end
+    -- Click: open once everyone has rolled, else only by a click.
+    if s.list == "click" then return drop.done == true end
     if hoverOnly(s) then return hovered(drop) end
     if mode == "full" then return true end
     return openCompact(shown) == drop
@@ -299,11 +301,15 @@ local function cardFor(drop)
     mouseBack(card)
     card:EnableMouse(true)
     card:SetScript("OnEnter", function() RollStack.Layout() end)
-    -- Onto one of the card's own buttons is still over the card.
+    -- Onto one of the card's own buttons is still over the card, so leaving
+    -- that button (or the item picture) is asked about again.
     card:SetScript("OnLeave", function(self)
         if not self:IsMouseOver() then self.clicked = nil end
         RollStack.Layout()
     end)
+    card.onPieceLeave = function(self)
+        if self.clicked and not self:IsMouseOver() then self.clicked = nil end
+    end
     card:SetScript("OnMouseUp", function(self, button)
         if button == "RightButton" then RollStack.PutAway(self)
         elseif button == "LeftButton" then RollStack.Toggle(self) end

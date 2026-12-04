@@ -177,6 +177,13 @@ local function press(card, kind)
     RollCard.Fill(card, drop, card.look)
 end
 
+-- The mouse leaving one of the card's own pieces may be leaving the card too:
+-- the card heard its own leave when the mouse went onto the piece, while it
+-- was still over the card, so the stack asks again now.
+function RollCard.PieceLeft(card)
+    if card.onPieceLeave then card.onPieceLeave(card) end
+end
+
 function RollCard.New(parent)
     local W, Kit = DUI.Widgets, ns.Kit
     local P = RollCard.PAD
@@ -230,6 +237,7 @@ function RollCard.New(parent)
     icon:SetScript("OnLeave", function(self)
         self.UpdateTooltip = nil
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        RollCard.PieceLeft(card)
     end)
     icon:SetScript("OnClick", function() if card.drop then DUI.Win.Parts.ItemClick(card.drop.link) end end)
     card.icon = icon
@@ -269,7 +277,10 @@ function RollCard.New(parent)
         W.ButtonIcon(b, "roll-" .. kind .. ".png")
         b:SetScript("OnClick", function() press(card, kind) end)
         b:HookScript("OnEnter", tooltip)
-        b:HookScript("OnLeave", function(self) if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+        b:HookScript("OnLeave", function(self)
+            if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+            RollCard.PieceLeft(card)
+        end)
         b:Hide()
         card.buttons[kind] = b
     end

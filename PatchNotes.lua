@@ -13,6 +13,9 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Plugins", "Plugins can now draw your damage and threat meters their own way, use your click-casting and aura lists on their frames, and read and set up your meters: daylightui.com/plugins" },
+        { "Loot rolls", "A roll's list of who rolled what can open only once everyone has rolled, or when you click it (Extras > Loot rolls > Group list)" },
+    }, fixed = {
+        { "Loot rolls", "A roll card no longer stops opening under your mouse after you roll on it" },
     } },
     { version = "2.6.2", date = "2026-12-04", summary = "Fade groups, a Pet Target frame, XP orbs that burst from your kill, and lots of fixes.", new = {
         { "Fade", "Fade groups: bars in one group fade out and come back together (General > Fade)" },
