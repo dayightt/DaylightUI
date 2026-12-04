@@ -6776,6 +6776,61 @@ T.test("chat daylight: a tab's right-click menu opens its switches under Channel
     T.eq(seen and seen.show, "Channels")
 end)
 
+T.test("chat on a controller, Gamepad profile: with the box at the top, the game's hints go above it, off the lines", function()
+    local DUI = login()
+    DUI:Set("Chat", "inputAt", "top")
+    local Chat = stub.chatModule.Chat
+    _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    DUI.DB.General().padFeatures = true
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    local eb, focused = ChatFrame1EditBox, true
+    local had = eb.HasFocus
+    eb.HasFocus = function() return focused end
+    -- The game's chat footer: its legend hung under the box, once, when it's made.
+    local legend = CreateFrame("Frame", nil, ChatFrame1)
+    legend:SetPoint("TOPLEFT", eb, "BOTTOMLEFT")
+    ChatFrame1.footer = { inputLegend = legend }
+    eb.chatFrame = ChatFrame1
+    Chat.Input(0.016)
+    local p, rel, rp = legend:GetPoint(1)
+    T.eq(p, "BOTTOMLEFT"); T.eq(rel, eb); T.eq(rp, "TOPLEFT", "above the box")
+    DUI:Set("Chat", "inputAt", "below")
+    stub.RunTimers()
+    Chat.Input(0.016)
+    p, rel, rp = legend:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rp, "BOTTOMLEFT", "box under the panel: under it again, as the game hangs it")
+    focused = false
+    eb.HasFocus = had
+    ChatFrame1.footer, eb.chatFrame = nil, nil
+    DUI.DB.General().padFeatures = false
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)
+
+T.test("chat on a controller, another profile: the game's hints stay under the box", function()
+    local DUI = login()
+    DUI:Set("Chat", "inputAt", "top")
+    local Chat = stub.chatModule.Chat
+    _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    DUI.DB.General().padFeatures = false
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    local eb = ChatFrame1EditBox
+    local had = eb.HasFocus
+    eb.HasFocus = function() return true end
+    local legend = CreateFrame("Frame", nil, ChatFrame1)
+    legend:SetPoint("TOPLEFT", eb, "BOTTOMLEFT")
+    ChatFrame1.footer = { inputLegend = legend }
+    eb.chatFrame = ChatFrame1
+    Chat.Input(0.016)
+    T.eq((legend:GetPoint(1)), "TOPLEFT", "the game's spot")
+    eb.HasFocus = had
+    ChatFrame1.footer, eb.chatFrame = nil, nil
+    _G.GamepadMode, _G.InputUtil = nil, nil
+end)
+
 T.test("chat on a controller: Classic whatever the setting, one hint bar: the game's own under the typing box", function()
     local Box = daylight()
     local Chat = stub.chatModule.Chat
