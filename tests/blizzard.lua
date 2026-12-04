@@ -120,9 +120,22 @@ F.FlyoutButtonMixin = {
     end,
 }
 -- The game's SpellFlyout as a popup: which button it is open on. Its other
--- methods (Hide on a drag, ...) do nothing.
+-- methods (Hide on a drag, ...) do nothing. Toggle sets its strata to DIALOG
+-- (SpellFlyoutMixin:UpdateLayout), then AttachToButton parents it to the button
+-- (FlyoutPopupMixin:AttachToButton, Blizzard_Flyout/Flyout.lua), and the client
+-- gives a reparented frame its new parent's strata unless its strata is fixed.
 F.SpellFlyout = setmetatable({
-    AttachToButton = function(self, b) self.attached = b end,
+    strata = "DIALOG",
+    SetFrameStrata = function(self, s) if not rawget(self, "fixed") then self.strata = s end end,
+    GetFrameStrata = function(self) return self.strata end,
+    SetFixedFrameStrata = function(self, on) self.fixed = on and true or false end,
+    HasFixedFrameStrata = function(self) return rawget(self, "fixed") == true end,
+    AttachToButton = function(self, b)
+        self:SetFrameStrata("DIALOG")
+        self.attached = b
+        -- A frame with no strata of its own is on MEDIUM in the client.
+        if not rawget(self, "fixed") and b and b.GetFrameStrata then self.strata = b:GetFrameStrata() or "MEDIUM" end
+    end,
     DetatchFromButton = function(self) self.attached = nil end,
     IsAttachedToButton = function(self, b) return self.attached == b end,
     Hide = function(self) self.attached = nil end,

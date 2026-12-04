@@ -2176,6 +2176,22 @@ T.test("bars: a flyout dragged onto a bar opens when clicked", function()
     noBlocked()
 end)
 
+-- Opened on a button, the tray takes that button's strata, so another bar's
+-- buttons on the same layer took its clicks (Greater Blessings over a macro on
+-- the next bar). It stays on the dialog layer, above every bar.
+T.test("bars: a flyout tray stays above every bar once it opens on a button", function()
+    login({ bindings = BINDINGS })
+    local b = btn("main", 4)
+    stub.slots[4] = { texture = "blessings", flyout = 10 }
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 4)
+    stub.RunTimers()
+    b:TogglePopup()
+    T.truthy(b:IsPopupOpen(), "the tray opens on the button")
+    T.eq(b:GetPopup():GetFrameStrata(), "DIALOG", "the tray sits above every bar")
+    b:ClosePopup()
+    noBlocked()
+end)
+
 T.test("keys: flyout keys change after combat, never in it", function()
     login({ bindings = BINDINGS })
     stub.EnterCombat()

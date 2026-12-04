@@ -101,6 +101,7 @@ RU.SWAP_QUIET = 3  -- seconds
 -- ---------------------------------------------------------------------
 
 local setNow   -- the talent set the bars belong to, from the switch event
+RU.MEMORY_V = 2
 
 local function currentSet()
     if setNow then return setNow end
@@ -113,6 +114,9 @@ function RU.Remembered(set)
     local DB = DUI.DB
     local c = DB and DB.Character and DB.Character()
     if type(c) ~= "table" then return nil end
+    -- Lists written before slot changes were held could hold the other set's
+    -- spells: start them over once (each set fills again the next time it is used).
+    if c.barSpellsV ~= RU.MEMORY_V then c.barSpells, c.barSpellsV = nil, RU.MEMORY_V end
     if type(c.barSpells) ~= "table" then c.barSpells = {} end
     local t = c.barSpells[set]
     if type(t) ~= "table" then t = {}; c.barSpells[set] = t end
@@ -122,19 +126,49 @@ end
 -- Writes down what the bars hold now. An empty slot is only forgotten when the
 -- player took the spell off (it is on the cursor), never when the game emptied
 -- it, so a slot the game cleared keeps its name until it is put back.
-function RU.Remember(slot)
+-- `taken` says the player lifted the spell off (it was on the cursor when the slot
+-- changed); by default the cursor is read now.
+function RU.Remember(slot, taken)
     if RU.Swapping() then return end
     local t = RU.Remembered(currentSet())
     if not t then return end
+    if taken == nil then taken = GetCursorInfo() ~= nil end
     local first, last = slot or 1, slot or RU.SLOTS
     for s = first, last do
         local kind, id = GetActionInfo(s)
         if kind ~= nil then
             local name = kind == "spell" and type(id) == "number" and nameOf(id) or nil
             t[s] = type(name) == "string" and name or nil
-        elseif slot and GetCursorInfo() then
+        elseif slot and taken then
             t[s] = nil
         end
+    end
+end
+
+-- The game can hand over the new set's bars a moment before it says the set
+-- changed. Written down at once, those slots would land in the set being left,
+-- and switching back would fill its empty buttons with the other set's spells.
+-- So each change waits RU.HOLD seconds and is dropped if a switch came meanwhile.
+RU.HOLD = 1  -- seconds
+local held, holding = {}, false
+
+local function writeHeld()
+    holding = false
+    local list = held
+    held = {}
+    for slot, change in pairs(list) do
+        if not (swappedAt and swappedAt >= change.at) then
+            if slot == "all" then RU.Remember() else RU.Remember(slot, change.taken) end
+        end
+    end
+end
+
+function RU.SlotChanged(slot)
+    local key = (type(slot) == "number" and slot > 0 and slot <= RU.SLOTS) and slot or "all"
+    held[key] = { at = GetTime(), taken = GetCursorInfo() ~= nil }
+    if not holding then
+        holding = true
+        C_Timer.After(RU.HOLD, writeHeld)
     end
 end
 
@@ -199,7 +233,5 @@ DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", function(_, curr)
     C_Timer.After(RU.SWAP_QUIET, RU.Restore)
 end)
 -- Slot changes are written down; a whole pass once the bars are in after login.
-DUI.RegisterEvent("ACTIONBAR_SLOT_CHANGED", function(_, slot)
-    if type(slot) == "number" and slot > 0 and slot <= RU.SLOTS then RU.Remember(slot) else RU.Remember() end
-end)
+DUI.RegisterEvent("ACTIONBAR_SLOT_CHANGED", function(_, slot) RU.SlotChanged(slot) end)
 DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() C_Timer.After(RU.SWAP_QUIET, function() RU.Remember() end) end)
