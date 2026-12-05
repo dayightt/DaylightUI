@@ -3934,8 +3934,9 @@ function Style.OwnFamily(obj) return ourFamily[obj] == true end
 
 -- Gives a text (or a message frame) a font through its family, so names in
 -- other alphabets draw. Keeps the text's justification and color, which a
--- font object would reset. A text some other code already gave a plain
--- SetFont keeps that face, so it gets a plain SetFont again.
+-- font object would reset. A plain face set elsewhere may outlive SetFontObject,
+-- so keep the last check for those texts. GetFont can report any family member,
+-- though, and SetFont would drop the family that supplies the fallback.
 function Style.SetFace(fs, file, size, flags, shadow)
     local fam = Style.FontFamily(file, size, flags, shadow)
     if not (fam and fs.SetFontObject and fs.GetFontObject) then
@@ -3954,7 +3955,20 @@ function Style.SetFace(fs, file, size, flags, shadow)
     end
     local now, height = fs:GetFont()
     if isSecret(now) or isSecret(height) then return end
-    if not samePath(now, file) or type(height) ~= "number" or math.abs(height - size) > 0.3 then
+    local familyFace = samePath(now, file)
+    if not familyFace and fam.GetFontObjectForAlphabet then
+        for _, alphabet in ipairs(Style.ALPHABETS) do
+            local okM, member = pcall(fam.GetFontObjectForAlphabet, fam, alphabet)
+            if okM and member and member.GetFont then
+                local memberFile = member:GetFont()
+                if not isSecret(memberFile) and samePath(now, memberFile) then
+                    familyFace = true
+                    break
+                end
+            end
+        end
+    end
+    if not familyFace or type(height) ~= "number" or math.abs(height - size) > 0.3 then
         fs:SetFont(file, size, flags or "")
     end
 end

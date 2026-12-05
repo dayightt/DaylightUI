@@ -1651,6 +1651,41 @@ local function fontFamilies()
     return made
 end
 
+T.test("widgets: the game font preserves Russian letters on an English client", function()
+    withLocale("enUS", function()
+        local original = _G.STANDARD_TEXT_FONT
+        local ok, err = pcall(function()
+            _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+            local DUI = stub.Load()
+            fontFamilies()
+            DUI:Set("general", "font", "game")
+            DUI.Style.PickFont()
+            local W = DUI.Widgets
+            local row = CreateFrame("Frame", nil, UIParent)
+            row.label = W.Font(row, W.BODY, 13)
+            W.text(row, nil, nil)
+            local input = W.Input(UIParent, {})
+            local area = W.TextArea(UIParent, {})
+            local texts = { row.label, input, area.edit }
+            for _, fs in ipairs(texts) do
+                local family = fs:GetFontObject()
+                T.truthy(family and family.GetFontObjectForAlphabet, "the widget uses an alphabet font family")
+                T.eq(family:GetFontObjectForAlphabet("roman"):GetFont(), "Fonts\\FRIZQT__.TTF")
+                T.eq(family:GetFontObjectForAlphabet("russian"):GetFont(), "Fonts\\FRIZQT___CYR.TTF")
+            end
+            DUI.Fire("RepaintCore")
+            for _, fs in ipairs(texts) do
+                local family = fs:GetFontObject()
+                T.truthy(family and family.GetFontObjectForAlphabet, "repaint keeps the font family")
+                T.eq(rawget(fs, "__font"), nil, "the family remains effective after repaint")
+                T.eq(family:GetFontObjectForAlphabet("russian"):GetFont(), "Fonts\\FRIZQT___CYR.TTF")
+            end
+        end)
+        _G.STANDARD_TEXT_FONT = original
+        if not ok then error(err, 0) end
+    end)
+end)
+
 -- A text as the client keeps it: a plain SetFont fixes its face for good, and a
 -- font object set on it after that no longer changes it.
 local function clientText()
@@ -1709,6 +1744,25 @@ T.test("fonts: a text that already got a plain font elsewhere still gets the pic
     local file, size = fs:GetFont()
     T.eq(file, DUI.Style.FONT)
     T.eq(size, 14)
+    _G.CreateFontFamily = nil
+end)
+
+T.test("fonts: a fallback member reported by GetFont keeps its family", function()
+    local DUI = stub.Load()
+    fontFamilies()
+    local fs = clientText()
+    local getFont = fs.GetFont
+    rawset(fs, "GetFont", function(self)
+        local family = self:GetFontObject()
+        if family and family.GetFontObjectForAlphabet then
+            return family:GetFontObjectForAlphabet("russian"):GetFont()
+        end
+        return getFont(self)
+    end)
+    DUI.Style.SetFace(fs, DUI.Style.FONT, 14, "OUTLINE", 0.5)
+    T.eq(fs:GetFont(), "Fonts\\FRIZQT___CYR.TTF", "the client reports the active Russian member")
+    T.eq(rawget(fs, "__font"), nil, "the fallback family was not flattened")
+    T.truthy(fs:GetFontObject().GetFontObjectForAlphabet, "the family remains attached")
     _G.CreateFontFamily = nil
 end)
 
@@ -1811,3 +1865,4 @@ T.test("style: capitals raise accented and Russian letters too", function()
     T.eq(Up("利润 이익"), "利润 이익", "letters with no capitals stay as they are")
     T.eq(Up(nil), nil)
 end)
+
