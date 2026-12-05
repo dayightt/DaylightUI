@@ -8,10 +8,7 @@
 -- "*|<piece>" for one piece in every case -> why.
 -- Emptied at each release, when tests/release_snapshot.lua writes the new snapshot.
 return {
-    values = {
-        ["Skins.rolls.width"] = "Smaller loot roll cards for everyone: the old ones were too big.",
-        ["Skins.rolls.buttonSize"] = "Smaller loot roll cards for everyone: the old ones were too big.",
-    },
+    values = {},
     frames = {},
     plates = {},
 }
