@@ -447,7 +447,7 @@ function RollStack.Place()
         if up then w:SetPoint("BOTTOM", f, "BOTTOM", 0, y) else w:SetPoint("TOP", f, "TOP", 0, -y) end
         y = y + Style.SIZE.small + gap
     end
-    f:SetSize(s.width or 300, math.max(1, y))
+    f:SetSize(s.width or 260, math.max(1, y))
 end
 
 -- A thin line in the item's color down the left of copies of one item.
@@ -575,7 +575,7 @@ layout = function()
         keep[d.rollID] = true
         local card, new = cardFor(d)
         order[i] = card
-        card:SetWidth(s.width or 300)
+        card:SetWidth(s.width or 260)
         local look = card.look
         if hold and not new and look and card.drop == d then
             -- Held: the card keeps its look; only a click of yours changes it,

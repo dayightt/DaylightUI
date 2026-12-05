@@ -10,27 +10,27 @@ local L = DUI.L
 local Style, Motion, Pixel = DUI.Style, DUI.Motion, DUI.Pixel
 
 local RollCard = {
-    PAD = 10,
-    ICON = 36,
-    HEAD = 52,     -- item, name and sub line
+    PAD = 8,
+    ICON = 30,
+    HEAD = 44,     -- item, name and sub line
     BUTTON_PAD = 6, -- inside a roll button, each side of its icon and word
     WORD_MIN = 0.75, -- the words in the buttons shrink this far before they leave the icons alone
     NAME_PAD = 6,   -- above and below the name and sub line when the name takes two rows
     NAME_MIN = 0.8, -- a long item name shrinks this far before it wraps onto a second row
     SUM_MIN = 0.85, -- the least the summary line shrinks to before it takes a second row
-    NUM_W = 52,    -- the room for a roll's number on a list row
-    TIMER = 10,    -- the time bar, while picking
-    SUM = 22,      -- the line saying where the roll stands
-    HEAD_SMALL = 42, -- a compact card's head
-    ICON_SMALL = 28,
-    ROW = 24,      -- one player in the list
-    FOOT = 8,
-    PICK = 17,     -- a row's pick icon
-    GAP = 6,       -- between the roll buttons
+    NUM_W = 36,    -- the room for a roll's number on a list row
+    TIMER = 8,     -- the time bar, while picking
+    SUM = 18,      -- the line saying where the roll stands
+    HEAD_SMALL = 36, -- a compact card's head
+    ICON_SMALL = 24,
+    ROW = 20,      -- one player in the list
+    FOOT = 6,
+    PICK = 14,     -- a row's pick icon
+    GAP = 5,       -- between the roll buttons
     TICK_W = 4,
     TICK_GAP = 3,
     DIM = 0.6,     -- a player who passed
-    ROLL_BAR = 56, -- a row's roll bar at 100
+    ROLL_BAR = 48, -- a row's roll bar at 100
     WASH = 0.14,   -- the winner row's accent wash
     -- Bar colors by pick, the roll buttons' icon colors.
     COLORS = {
@@ -188,7 +188,7 @@ function RollCard.New(parent)
     local W, Kit = DUI.Widgets, ns.Kit
     local P = RollCard.PAD
     local card = CreateFrame("Frame", nil, parent)
-    card:SetSize(300, RollCard.HEAD)
+    card:SetSize(260, RollCard.HEAD)
     Style.Shell(card, { window = true })
     card.boxes = {}
 
@@ -245,7 +245,7 @@ function RollCard.New(parent)
     card.dup = Style.Text(head, Style.SIZE.tiny, "RIGHT")
     card.dup:SetPoint("TOPRIGHT", head, "TOPRIGHT", -P, -P)
     Style.InkText(card.dup, "LABEL")
-    card.name = Style.Text(head, Style.SIZE.head, "LEFT")
+    card.name = Style.Text(head, Style.SIZE.body, "LEFT")
     card.name:SetPoint("TOPLEFT", icon, "TOPRIGHT", P, 0)
     card.name:SetPoint("RIGHT", card.dup, "LEFT", -6, 0)
     card.name:SetWordWrap(false)
@@ -334,13 +334,13 @@ local function rowFor(card, key)
     row.pick = f:CreateTexture(nil, "ARTWORK")
     row.pick:SetSize(RollCard.PICK, RollCard.PICK)
     row.pick:SetPoint("LEFT", f, "LEFT", P, 0)
-    row.num = Style.Text(f, Style.SIZE.body, "RIGHT")
+    row.num = Style.Text(f, Style.SIZE.small, "RIGHT")
     row.num:SetPoint("RIGHT", f, "RIGHT", -P, 0)
     row.num:SetWidth(RollCard.NUM_W)
     row.bar = W.Bar(f, W.BAR_H)
     row.bar:SetWidth(RollCard.ROLL_BAR)
     row.bar:SetPoint("RIGHT", row.num, "LEFT", -6, 0)
-    row.name = Style.Text(f, Style.SIZE.body, "LEFT")
+    row.name = Style.Text(f, Style.SIZE.small, "LEFT")
     row.name:SetPoint("LEFT", row.pick, "RIGHT", 6, 0)
     row.name:SetWordWrap(false)
     row.tag = Style.Text(f, Style.SIZE.tiny, "LEFT")
@@ -572,7 +572,7 @@ local function fitWords(shown, each, iconPx, wordsOn)
 end
 
 local function layButtons(card, drop, settings)
-    local size = settings.buttonSize or 30
+    local size = settings.buttonSize or 24
     local shown = {}
     for _, kind in ipairs(RollCard.KINDS) do
         local b = card.buttons[kind]
@@ -608,7 +608,7 @@ local function layButtons(card, drop, settings)
         end
     end
     local P, G = RollCard.PAD, RollCard.GAP
-    local width = (card:GetWidth() or 300) - 2 * P
+    local width = (card:GetWidth() or 260) - 2 * P
     local each = (width - G * (#shown - 1)) / math.max(1, #shown)
     for i, b in ipairs(shown) do
         b:ClearAllPoints()
@@ -676,7 +676,7 @@ function RollCard.Height(card, look)
     if not drop then return h end
     h = h + (card.nameExtra or 0) + (card.sumExtra or 0)
     if not drop.done then h = h + RollCard.TIMER end
-    if not drop.done and not drop.mine then h = h + (s.buttonSize or 30) + 10 end
+    if not drop.done and not drop.mine then h = h + (s.buttonSize or 24) + 8 end
     if open then h = h + #listed(drop, s) * RollCard.ROW end
     return h
 end
@@ -710,7 +710,7 @@ local function fitName(card, small)
     local key = table.concat({ name, tostring(small), math.floor(room + 0.5), math.floor(dupW + 0.5) }, "|")
     if card.nameKey == key or room <= 0 then return end
     card.nameKey = key
-    local size = Style.SIZE.head
+    local size = Style.SIZE.body
     fs:SetWordWrap(false)
     fs:SetMaxLines(0)
     Style.SetTextSize(fs, size)
@@ -795,7 +795,7 @@ function RollCard.Fill(card, drop, look)
         card.bar.fill:SetAlpha(1)
     end
     layButtons(card, drop, s)
-    easeBox(card, card.buttonBox, size(card.buttonBox, (drop.done or drop.mine) and 0 or (s.buttonSize or 30) + 10), dur or Motion.NORMAL)
+    easeBox(card, card.buttonBox, size(card.buttonBox, (drop.done or drop.mine) and 0 or (s.buttonSize or 24) + 8), dur or Motion.NORMAL)
     easeBox(card, card.sumBox, RollCard.SUM + (card.sumExtra or 0), 0)
     card.sum:SetText(summary(drop))
 

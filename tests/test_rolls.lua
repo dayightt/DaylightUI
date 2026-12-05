@@ -419,7 +419,7 @@ T.test("rolls card: a long item name shrinks, then wraps, instead of ending in d
     end
     local short = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
     local sc = cardOf(S, short)
-    local size = DaylightUI.Style.SIZE.head
+    local size = DaylightUI.Style.SIZE.body
     T.eq(sc.name.__font[2], size, "a short name keeps its size")
     T.falsy(sc.name.__wrap, "and one row")
     local mid = RW.Drop({ name = "Rodela de degollador de aguas", link = RING, players = SEVEN })
@@ -500,7 +500,7 @@ T.test("rolls card: a long summary line shrinks, then takes a second row", funct
     local short = won()
     T.eq(short.sumExtra or 0, 0, "fits: one row")
     -- A little too wide: the letters shrink, the row stays.
-    factor = 0.65
+    factor = 0.55
     local mid = won()
     T.eq(mid.sumExtra or 0, 0, "shrunk, one row")
     T.truthy(mid.sum.__font[2] < DaylightUI.Style.SIZE.small, "smaller letters")

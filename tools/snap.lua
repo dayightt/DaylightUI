@@ -460,6 +460,29 @@ local RECIPES = {
             stub.RunTimers()
             return _G.LootFrame
         end, play = function(_, _, LW) LW.Take(_G.LootFrame, 3) end },
+    rolls = { about = "loot roll cards: one waiting on you, one picked, one won", world = "rollworld",
+        before = function(RW) RW.Install(); RW.GameFrames() end, open = function(DUI, _, RW)
+            stub.RunTimers()
+            local five = { { name = "Ashka", class = "MAGE" }, { name = "Brynn", class = "PALADIN", self = true },
+                { name = "Corvo", class = "ROGUE" }, { name = "Dellia", class = "HUNTER" }, { name = "Evren", class = "WARLOCK" } }
+            local a = RW.Drop({ name = "Robe of Volatile Power", link = "|cffa335ee|Hitem:19145|h[Robe of Volatile Power]|h|r", quality = 4, players = five })
+            local b = RW.Drop({ name = "Band of Accuria", link = "|cffa335ee|Hitem:17063|h[Band of Accuria]|h|r", quality = 4, players = five })
+            local c = RW.Drop({ name = "Cloak of Concentrated Hatred", link = "|cff0070dd|Hitem:19378|h[Cloak of Concentrated Hatred]|h|r", quality = 3, players = five })
+            stub.RunTimers()
+            local St = stub.skins.RollStack
+            St.Layout()
+            for _, card in pairs(St.cards or {}) do
+                if card.drop and card.drop.rollID == b then card.buttons.greed:Click() end
+            end
+            RW.Pick(a, "Ashka", "need"); RW.Pick(a, "Brynn", "need"); RW.Pick(a, "Corvo", "greed")
+            RW.Pick(a, "Dellia", "greed"); RW.Pick(a, "Evren", "pass")
+            RW.Roll(a, "Ashka", 94); RW.Roll(a, "Brynn", 71); RW.Roll(a, "Corvo", 55); RW.Roll(a, "Dellia", 22)
+            RW.Win(a, "Ashka")
+            stub.RunTimers()
+            St.Layout()
+            stub.RunTimers()
+            return St.frame
+        end },
     cdm = { about = "the Cooldown Manager layout editor with a spell's card [look|show|chain]", open = function(DUI, tab)
         local AB = stub.actionbars
         local D, Ed = AB.CdmData, AB.CdmEditor
