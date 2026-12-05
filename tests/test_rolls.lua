@@ -1989,3 +1989,16 @@ T.test("rolls card: your pick shows before the game's chat line", function()
     T.truthy((card.sum:GetText() or ""):find(_G.GREED or "Greed", 1, true), "the line says Greed: " .. tostring(card.sum:GetText()))
     T.near(card.buttonBox:GetHeight(), 0, 0.01, "the buttons fold")
 end)
+
+-- Seen in game: after your pick a full card showed nothing of the group until
+-- the end. With its list shut, the ticks say who picked and rolled.
+T.test("rolls card: after your pick the ticks show while the list is shut", function()
+    local S, RW = rollsLogin()
+    local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    local card = cardFor(S, id)
+    card.buttons.greed:Click()
+    RW.Pick(id, "Bram Holloway", "need")
+    settle()
+    T.falsy(S.RollCard.ListOpen(card.look, card.drop), "the list waits for the end")
+    T.truthy(card.ticks:IsShown(), "the ticks show")
+end)

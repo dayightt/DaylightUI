@@ -815,7 +815,8 @@ function RollCard.Fill(card, drop, look)
     local turn = yourTurn(drop)
     if hold and card.turn ~= nil then turn = card.turn else card.turn = turn end
     local small = (look.mode == "compact" or turn) and not open
-    local ticks = small and s.ticks ~= false
+    -- With the list shut, the ticks say how the group stands.
+    local ticks = not open and s.ticks ~= false
     card.ticks:SetShown(ticks)
     if ticks then layTicks(card, drop) else card.ticks:SetWidth(1) end
     -- Compact, the head is smaller too.
