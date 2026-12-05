@@ -1192,6 +1192,53 @@ T.test("pad bind: B on the top bar cancels, and a fight or the window closing en
     clearAll()
 end)
 
+T.test("pad bind: picked in a dropdown, the prompt stays as the menu closes and the window gets the D-pad back", function()
+    local DUI = stub.Load()
+    local m = strict(true)
+    function m:HandlePopupShown() end
+    function m:HandlePopupHide() end
+    fresh(m)
+    stub.ActionSlots({})
+    padBars(200)
+    local Pad = DUI.Pad
+    local f = DUI.Win.New({ name = "PadTestBindMenu", title = "Test" })
+    f.padKeys = { { key = "X", label = "Bind", run = function() end } }
+    f:Show()
+    stub.RunTimers()
+    local menu = CreateFrame("Frame", nil, UIParent)
+    menu.padKeys = { { key = "A", label = "Pick", run = function() end } }
+    Pad.Popup(menu)
+    -- The game: the item's menu takes the D-pad from the window...
+    f:UnfocusGamepad()
+    menu:Show()
+    menu:FocusGamepad()
+    -- ...a few seconds go by in the menu...
+    stub.Advance(5)
+    -- ...the pick starts the prompt, then the menu closes and the window has it again.
+    T.truthy(Pad.BindAction({ name = "Smite", pickup = function() C_Spell.PickupSpell(585) end }))
+    menu:UnfocusGamepad()
+    menu:Hide()
+    f:FocusGamepad()
+    -- In the same call the game sets its own keys for the window: LT and RT step between windows.
+    SetOverrideBindingClick(UIParent, true, "PADLTRIGGER", "GameFocusPreviousFrame")
+    SetOverrideBindingClick(UIParent, true, "PADRTRIGGER", "GameFocusNextFrame")
+    stub.RunTimers()
+    T.truthy(Pad.prompt and Pad.prompt:IsShown(), "the prompt still waits")
+    T.eq(stub.overrides.PAD3.click, Pad.BIND_BUTTON .. "5", "X is still a bar button")
+    T.eq(stub.overrides.PADLTRIGGER.click, Pad.BIND_BUTTON .. "LT", "LT picks the prompt's bar again")
+    T.eq(stub.overrides.PADRTRIGGER.click, Pad.BIND_BUTTON .. "RT")
+    stub.keysDown.PADLTRIGGER = true
+    stub.PressKey("PADLTRIGGER")
+    stub.PressKey("PAD1")
+    stub.keysDown.PADLTRIGGER = nil
+    T.eq(stub.slots[200 + 11] and stub.slots[200 + 11].spellID, 585, "placed on LT's bar")
+    T.eq(Pad.prompt, nil)
+    T.eq(stub.overrides.PAD3.click, Pad.KEY_BUTTON .. "X", "the window's own X is back")
+    f:Hide()
+    _G.C_GamepadUI, _G.GamepadMainActionBarFrame = nil, nil
+    clearAll()
+end)
+
 T.test("pad: every window's Y opens a row's right-click menu, its left menu button the search", function()
     local DUI = stub.Load()
     fresh(strict(true))

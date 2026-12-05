@@ -719,7 +719,13 @@ local function barPage()
     return page
 end
 
+local lost, lostAt -- the last Daylight UI window to lose the focus, and when
+local lostWindow -- the last one that isn't a menu (Pad.Popup): the window a menu was opened over
 local bindOwner, wanted
+-- The window a prompt was asked from. A pick in a dropdown (a bag item's Y
+-- menu) starts the prompt while the menu has the D-pad; the menu then closes
+-- and the game hands the D-pad back to that window, which mustn't end it.
+local promptOwner
 local page = 1
 
 -- The trigger keys the game reads as its bar modifiers (GamepadMode.IsLeftModifierDown).
@@ -882,6 +888,12 @@ local function buildBind()
         b:RegisterForClicks("AnyDown", "AnyUp")
         b:SetScript("OnClick", function() paintBar(true) end)
     end
+    -- The game sets its window keys again on a focus refresh: the prompt's go back on top.
+    if EventRegistry and EventRegistry.RegisterCallback then
+        DUI.SafeCall(EventRegistry.RegisterCallback, EventRegistry, "Gamepad.RefreshFrameFocus", function()
+            if Pad.prompt then C_Timer.After(0, Pad.PromptKeys) end
+        end, bindOwner)
+    end
     for name, dir in pairs({ PREV = -1, NEXT = 1 }) do
         local b = CreateFrame("Button", Pad.BIND_BUTTON .. name, UIParent)
         b:RegisterForClicks("AnyDown")
@@ -893,20 +905,31 @@ local function buildBind()
     end
 end
 
-function Pad.BindAction(spec)
-    if not manager() or fight or InCombatLockdown() or type(spec) ~= "table" or type(spec.pickup) ~= "function" then return false end
-    if not Pad.SlotOf(1, 1, 1) then return false end
-    buildBind()
-    wanted, page = spec, barPage()
-    -- The window's own buttons wait under the prompt.
-    if keys then ClearOverrideBindings(keys) end
-    Pad.FreeSides()
+-- The prompt's keys: the bar buttons, the triggers and the shoulders. Set
+-- again after the window it came from gets the D-pad back (focusGained): the
+-- game then sets its own keys for that window, LT and RT among them (to step
+-- between windows), and the keys set last win.
+function Pad.PromptKeys()
+    if not (Pad.prompt or wanted) or not bindOwner or InCombatLockdown() then return end
     ClearOverrideBindings(bindOwner)
     for i = 1, Pad.BAR_SIZE do SetOverrideBindingClick(bindOwner, true, barKey(i), Pad.BIND_BUTTON .. i) end
     SetOverrideBindingClick(bindOwner, true, modKey("LT"), Pad.BIND_BUTTON .. "LT")
     SetOverrideBindingClick(bindOwner, true, modKey("RT"), Pad.BIND_BUTTON .. "RT")
     SetOverrideBindingClick(bindOwner, true, key("GAMEPAD_SHOULDER_LEFT", "PADLSHOULDER"), Pad.BIND_BUTTON .. "PREV")
     SetOverrideBindingClick(bindOwner, true, key("GAMEPAD_SHOULDER_RIGHT", "PADRSHOULDER"), Pad.BIND_BUTTON .. "NEXT")
+end
+
+function Pad.BindAction(spec)
+    if not manager() or fight or InCombatLockdown() or type(spec) ~= "table" or type(spec.pickup) ~= "function" then return false end
+    if not Pad.SlotOf(1, 1, 1) then return false end
+    buildBind()
+    wanted, page = spec, barPage()
+    promptOwner = Pad.focused
+    if not promptOwner or promptOwner.padPopup then promptOwner = lostWindow end
+    -- The window's own buttons wait under the prompt.
+    if keys then ClearOverrideBindings(keys) end
+    Pad.FreeSides()
+    Pad.PromptKeys()
     local p = prompt()
     -- The row's tooltip would sit over the prompt (tooltips draw above everything).
     if GameTooltip then GameTooltip:Hide() end
@@ -930,7 +953,7 @@ end
 function Pad.EndBind(placed)
     local p = Pad.prompt
     if not p then return end
-    Pad.prompt, wanted = nil, nil
+    Pad.prompt, wanted, promptOwner = nil, nil, nil
     if bindOwner and not InCombatLockdown() then ClearOverrideBindings(bindOwner) end
     if DUI.Sound then DUI.Sound.Play(placed and "snap" or "close") end
     p.gone = true
@@ -988,6 +1011,16 @@ function Pad.FindParts(f)
 end
 
 local function focusGained(self)
+    if Pad.prompt and self == promptOwner then
+        -- Back from the menu the prompt was picked in: the prompt keeps the keys.
+        Pad.focused = self
+        if self.padOnFocus then DUI.SafeCall(self.padOnFocus, true) end
+        Pad.Scrolls(self)
+        Pad.ShowHints(Pad.prompt)
+        Pad.PromptKeys()
+        C_Timer.After(0, Pad.PromptKeys)
+        return
+    end
     if Pad.prompt then Pad.EndBind() end
     Pad.focused = self
     -- A piece may show something while the D-pad is in it (frame.padOnFocus(on)).
@@ -1045,13 +1078,18 @@ function Pad.Release(f)
     end
 end
 
-local lost, lostAt -- the last Daylight UI window to lose the focus, and when
 
 local function focusLost(self)
     if Pad.focused ~= self then return end
     Pad.focused = nil
     if self.padOnFocus then DUI.SafeCall(self.padOnFocus, false) end
+    if Pad.prompt and self.padPopup then
+        -- The menu the prompt was picked in, closing: the prompt stays.
+        if not InCombatLockdown() then unbind() end
+        return
+    end
     lost, lostAt = self, GetTime()
+    if not self.padPopup then lostWindow = self end
     if Pad.prompt then Pad.EndBind() end
     if not InCombatLockdown() then unbind() end
     local t = Pad.taken
@@ -1416,6 +1454,7 @@ end
 -- casts) binds them while it has the D-pad, as a window does, but only while
 -- frame.padWanted() says this opening needs them: other dropdowns stay as they are.
 function Pad.Popup(frame, close)
+    frame.padPopup = true
     if close then
         frame.SmartNavigationCloseHandler = function() close(); return true end
     end
