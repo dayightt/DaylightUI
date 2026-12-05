@@ -1352,7 +1352,7 @@ T.test("chat: copy text is plain: no colors, links shown as their words, no icon
 end)
 
 T.test("chat: the copy window holds the tab's lines, secret ones left out", function()
-    login()
+    local DUI = login()
     local Copy = stub.chatModule.Copy
     ChatFrame1.lines = {}
     ChatFrame1:AddMessage("|cffffffffone|r", 1, 1, 1)
@@ -1364,10 +1364,18 @@ T.test("chat: the copy window holds the tab's lines, secret ones left out", func
     ChatFrame1:AddMessage(stub.Secret("x"), 1, 1, 1)
     ChatFrame1:AddMessage("|Hitem:1|h two|h", 1, 1, 1)
     T.eq(Copy.Text(ChatFrame1), want, "chat colors kept, links as words")
+    local originalSetFace, faceCalls = DUI.Style.SetFace, {}
+    DUI.Style.SetFace = function(fs, ...)
+        faceCalls[fs] = (faceCalls[fs] or 0) + 1
+        return originalSetFace(fs, ...)
+    end
     Copy.Show(ChatFrame1)
     local box = _G.DaylightUIChatCopy
+    local editFaceCalls = faceCalls[box.edit] or 0
+    DUI.Style.SetFace = originalSetFace
     T.truthy(box:IsShown(), "shown")
     T.eq(box.edit.__text, want)
+    T.truthy(editFaceCalls >= 2, "the copy window reapplies its font through Style.SetFace")
 end)
 
 T.test("chat: the copy window is wide, and fits a small screen", function()
