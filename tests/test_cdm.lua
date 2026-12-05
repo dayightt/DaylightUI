@@ -3396,6 +3396,35 @@ local function auraWorld(selfAura, buffIcons)
     return DUI, AB, E, D, set, ess, bars, icons
 end
 
+-- A bleed tracked by Daylight UI's own aura icon (no game item for it) never asked
+-- its form: set to Cat Form only, Rake and Rip still showed in Bear Form.
+T.test("cdm auras: an aura icon left out of the form you're in goes away, back in its form", function()
+    local DUI, AB, E, D, set = auraWorld(false)
+    DUI.DB.General().motion = false
+    stub.units.player = stub.units.player or { name = "Tester" }
+    stub.units.player.class = "DRUID"
+    local form = 2
+    local spells = { 5487, 768 }
+    _G.GetNumShapeshiftForms = function() return #spells end
+    _G.GetShapeshiftFormInfo = function(i) return 136000 + i, form == i, true, spells[i] end
+    T.truthy(D.SetSpellValue(set, 41, "hideInBear", true))
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    AB.CdmRows.Refresh(); stub.RunTimers()
+    local h = AB.CdmAuras.Frame(41)
+    T.truthy(h and h:IsShown() and h:GetAlpha() > 0, "Cat Form: shown")
+    form = 1
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    AB.CdmRows.Refresh(); stub.RunTimers()
+    T.truthy(not frameOf(41):IsShown() or h:GetAlpha() == 0, "Bear Form: out of sight")
+    stub.FireEvent("PLAYER_TARGET_CHANGED"); stub.RunTimers()
+    T.truthy(not frameOf(41):IsShown() or h:GetAlpha() == 0, "a new target doesn't bring it back")
+    form = 2
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    AB.CdmRows.Refresh(); stub.RunTimers()
+    T.truthy(frameOf(41):IsShown() and h:GetAlpha() > 0, "back in Cat Form: back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- selfAura false doesn't mean "on the target": Battle Shout says false because
 -- it reaches the party. The game looks on you, then your target, whatever it says
 -- (scanUnits in CooldownViewerItemData.lua), and so does the addon.

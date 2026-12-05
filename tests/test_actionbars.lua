@@ -3202,6 +3202,40 @@ T.test("new ranks: spells trained in the other talent set come back on this set'
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Putting a spell back is only for the rank the game took off (a newer one was
+-- trained in the other set). A button that went empty while its spell is still
+-- in your spellbook is the set's own choice: a priest's unused buttons kept
+-- getting the other set's spells after going back to Primary, even on 2.6.2.
+T.test("new ranks: a switch never fills an empty button with a spell you still know", function()
+    login()
+    local RU = stub.actionbars.RankUp
+    local function clock(s) stub.now = (stub.now or 0) + s end
+    local function switch(to, bars)
+        stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", to, to == 1 and 2 or 1)
+        for slot = 1, 12 do stub.slots[slot] = bars[slot] end
+        stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 0)
+        clock(RU.SWAP_QUIET + 1)
+        stub.RunTimers()
+    end
+    stub.spells[596] = { name = "Prayer of Healing", rank = "Rank 1" }
+    stub.spells[2944] = { name = "Devouring Plague", rank = "Rank 1" }
+    stub.knownSpells[596], stub.knownSpells[2944] = true, true
+    switch(1, { [4] = { texture = "t", spellID = 596 } })
+    clock(10); stub.RunTimers()
+    -- The button empties without the spell on the cursor (the game did it, or
+    -- something the memory couldn't see): the name stays remembered.
+    stub.slots[4] = nil
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 4)
+    clock(10); stub.RunTimers()
+    switch(2, { [4] = { texture = "t", spellID = 2944 } })
+    clock(10); stub.RunTimers()
+    switch(1, {})
+    clock(10); stub.RunTimers()
+    T.isnil(stub.slots[4], "Prayer of Healing is still known: the empty button stays empty")
+    T.isnil(GetCursorInfo(), "nothing left on the cursor")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The game can hand over the new set's bars before it says the set changed. Those
 -- slot changes belong to the new set, never to the one being left, or switching
 -- back fills that set's empty buttons with the other set's spells (seen in game:

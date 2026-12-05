@@ -96,12 +96,14 @@ RU.SWAP_QUIET = 3  -- seconds
 -- their newest rank: training it takes the old one out of the spellbook, and
 -- the game swaps it on the bars in use, but the other set's bars still hold
 -- the old rank, and the game takes it off them on the switch. So each set's
--- spells are remembered by name, per slot, and after a switch a slot the game
--- emptied gets back the rank of that spell you know now.
+-- spells are remembered per slot, and after a switch a slot that holds nothing
+-- gets back the rank of that spell you know now, but only when the rank it held
+-- has left your spellbook: an empty button whose spell you still know was left
+-- empty on purpose (a priest's unused buttons got the other set's spells).
 -- ---------------------------------------------------------------------
 
 local setNow   -- the talent set the bars belong to, from the switch event
-RU.MEMORY_V = 2
+RU.MEMORY_V = 3
 
 local function currentSet()
     if setNow then return setNow end
@@ -109,13 +111,13 @@ local function currentSet()
     return DB and DB.SpecGroup and DB.SpecGroup() or 1
 end
 
--- Remembered names per set: DB.Character().barSpells[set][slot] = name.
+-- Remembered spells per set: DB.Character().barSpells[set][slot] = spell id.
 function RU.Remembered(set)
     local DB = DUI.DB
     local c = DB and DB.Character and DB.Character()
     if type(c) ~= "table" then return nil end
-    -- Lists written before slot changes were held could hold the other set's
-    -- spells: start them over once (each set fills again the next time it is used).
+    -- Older lists held names, some with the other set's spells: start them over
+    -- once (each set fills again the next time it is used).
     if c.barSpellsV ~= RU.MEMORY_V then c.barSpells, c.barSpellsV = nil, RU.MEMORY_V end
     if type(c.barSpells) ~= "table" then c.barSpells = {} end
     local t = c.barSpells[set]
@@ -137,8 +139,7 @@ function RU.Remember(slot, taken)
     for s = first, last do
         local kind, id = GetActionInfo(s)
         if kind ~= nil then
-            local name = kind == "spell" and type(id) == "number" and nameOf(id) or nil
-            t[s] = type(name) == "string" and name or nil
+            t[s] = kind == "spell" and type(id) == "number" and id or nil
         elseif slot and taken then
             t[s] = nil
         end
@@ -183,8 +184,19 @@ function RU.KnownByName(name)
     return id
 end
 
--- After a switch: each slot this set remembers that is empty now gets the spell
--- back. Out of combat and with nothing on the cursor, like any placing.
+-- A remembered rank you no longer know: the spell of that name you know now, else nil.
+function RU.Replacement(id)
+    if type(id) ~= "number" then return nil end
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+    if call(C_SpellBook and C_SpellBook.IsSpellKnown, id, bank) == true then return nil end
+    local name = nameOf(id)
+    local now = type(name) == "string" and RU.KnownByName(name) or nil
+    return now ~= id and now or nil
+end
+
+-- After a switch: each slot this set remembers that is empty now, whose rank the
+-- game took away, gets the rank you know now. Out of combat and with nothing on
+-- the cursor, like any placing.
 function RU.Restore()
     if not RU.On() then return 0 end
     if RU.Swapping() then return C_Timer.After(RU.SWAP_QUIET, RU.Restore) end
@@ -192,9 +204,9 @@ function RU.Restore()
     if GetCursorInfo() then return C_Timer.After(RU.RETRY, RU.Restore) end
     local t = RU.Remembered(currentSet())
     local n = 0
-    for slot, name in pairs(t or {}) do
+    for slot, was in pairs(t or {}) do
         if type(slot) == "number" and GetActionInfo(slot) == nil then
-            local id = RU.KnownByName(name)
+            local id = RU.Replacement(was)
             if id then
                 C_Spell.PickupSpell(id)
                 if GetCursorInfo() ~= "spell" then ClearCursor(); break end

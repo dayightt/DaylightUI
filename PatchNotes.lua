@@ -22,6 +22,8 @@ DUI.PatchNotes = {
         { "Character", "The PvP page no longer says you can reach a rank your level can't reach yet" },
         { "Buffs", "Aspect of the Cheetah no longer shows as missing while you're mounted" },
         { "Minimap", "A minimap that fades part way shows the map again instead of a gray box" },
+        { "Cooldown Manager", "A tracked buff or debuff set to show only in some forms, like Rake in Cat Form, now hides in the others" },
+        { "Action bars", "Switching talent sets no longer fills your empty buttons with spells from the other set" },
     } },
     { version = "2.6.2", date = "2026-12-04", summary = "Fade groups, a Pet Target frame, XP orbs that burst from your kill, and lots of fixes.", new = {
         { "Fade", "Fade groups: bars in one group fade out and come back together (General > Fade)" },

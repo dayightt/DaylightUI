@@ -126,6 +126,8 @@ function Fx.FormNow() return formNow end
 local function offForm(b)
     return formNow ~= nil and Fx.Get(b, "hideIn" .. formNow) == true
 end
+-- The same for a piece whose item the effects don't run (Daylight UI's aura icons).
+function Fx.OffForm(p) return p ~= nil and offForm(p) end
 
 local weak = { __mode = "k" }
 local opts = setmetatable({}, weak)        -- item -> its button table (claimed items only)
@@ -1684,6 +1686,8 @@ local function formChanged()
     if now == formNow then return end
     formNow = now
     Fx.UpdateAll()
+    -- Aura icons leave by the rows' pass, not by the effects' alpha.
+    if ns.CdmRows then ns.CdmRows.Refresh() end
 end
 Fx.FormChanged = formChanged
 for _, e in ipairs({ "UPDATE_SHAPESHIFT_FORM", "UPDATE_SHAPESHIFT_FORMS", "UPDATE_STEALTH", "PLAYER_ENTERING_WORLD" }) do
