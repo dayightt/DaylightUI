@@ -136,7 +136,8 @@ ns.DEFAULTS = {
               customGradient = DaylightUI.Style.DefaultStops(),   -- fill "customGradient": every hand's bar in these colors
               slant = false, slantLeft = false, slantUnder = false, slantUnderLeft = false, ownAngle = false, lean = 0.21, showIcon = false, textSize = 12, reverseFill = false, spacing = 0, growUp = false,
               colors = { main = { 0.80, 0.68, 0.46 }, off = { 0.62, 0.56, 0.46 }, ranged = { 0.50, 0.66, 0.52 },
-                         queued = { 0.86, 0.44, 0.32 } },
+                         queued = { 0.86, 0.44, 0.32 }, cleave = { 0.42, 0.78, 0.50 } },
+              cleaveOwn = true,   -- Cleave in its own color, else the queued one (profiles from before it: Upgrade.lua)
               fade = DaylightUI.Fade.Defaults() },
     -- Druid form bars (DruidBars.lua): the rage and energy each form will start
     -- with, and mana in a form. Their own page, settings and unlock handle.

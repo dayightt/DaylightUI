@@ -674,6 +674,14 @@ ns.UPGRADE_STEPS[28] = function(uf, _, general, run)
     end
 end
 
+-- 29: Cleave got its own color on the swing timer. A profile from before it
+-- keeps the one color for every queued attack it showed.
+ns.UPGRADE_STEPS[29] = function(uf, _, _, run)
+    if run.from <= 0 then return end
+    if type(uf.swing) ~= "table" then uf.swing = {} end
+    if uf.swing.cleaveOwn == nil then uf.swing.cleaveOwn = false end
+end
+
 -- p: a profile's data { modules = {...}, positions = {...}, general = {...} }.
 -- Each step also gets this run: from = the last step done before it (0 for a
 -- new profile), picked = settings an earlier step set from the player's own

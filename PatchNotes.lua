@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Plugins", "Plugins can now draw your damage and threat meters their own way, use your click-casting and aura lists on their frames, and read and set up your meters: daylightui.com/plugins" },
         { "Mailbox", "Hold Shift over Collect all to collect only the gold from sold auctions" },
         { "General", "Show distances in meters instead of yards: the quest marker and arrow, the ranged bar, nameplate view distance and spell ranges and descriptions in tooltips (General > Appearance)" },
+        { "Swing timer", "A queued Cleave turns the swing timer green, so you can tell it from Heroic Strike at a glance (Unit Frames > Swing Timer > Cleave in its own color)" },
     }, changed = {
         { "Loot rolls", "Loot roll cards show who picked what as soon as they pick, before and after your roll, and stay small in raids and battlegrounds" },
     }, fixed = {

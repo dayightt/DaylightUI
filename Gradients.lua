@@ -86,6 +86,7 @@ R("SWING_MAIN",  { group = "swing", label = "Main hand",    lo = { 0.45, 0.30, 0
 R("SWING_OFF",   { group = "swing", label = "Off hand",     lo = { 0.30, 0.24, 0.14 }, hi = { 0.85, 0.78, 0.62 } })
 R("SWING_RANGED",{ group = "swing", label = "Ranged",       lo = { 0.15, 0.35, 0.15 }, hi = { 0.60, 0.95, 0.45 } })
 R("SWING_QUEUED",{ group = "swing", label = "Attack queued", lo = { 0.45, 0.12, 0.06 }, hi = { 1.00, 0.60, 0.42 } })
+R("SWING_CLEAVE",{ group = "swing", label = "Cleave queued", lo = { 0.02, 0.36, 0.20 }, hi = { 0.42, 1.00, 0.62 } })
 R("COMBO",       { group = "combo", label = "All points",   lo = { 0.55, 0.38, 0.02 }, hi = { 1.00, 0.85, 0.30 } })
 -- One pair per pip (COMBO_<n>), warming from pale gold to red.
 R("COMBO_1",     { group = "combo", label = "Point 1",      lo = { 0.55, 0.45, 0.08 }, hi = { 1.00, 0.95, 0.55 } })
@@ -169,6 +170,7 @@ Gradients.RegisterPalette("classcolor", { label = "Game class colors",
         SWING_OFF        = { lo = { 0.30, 0.25, 0.55 }, hi = { 0.70, 0.65, 1.00 } },
         SWING_RANGED     = { lo = { 0.10, 0.45, 0.10 }, hi = { 0.45, 1.00, 0.35 } },
         SWING_QUEUED     = { lo = { 0.60, 0.10, 0.00 }, hi = { 1.00, 0.50, 0.15 } },
+        SWING_CLEAVE     = { lo = { 0.00, 0.42, 0.22 }, hi = { 0.30, 1.00, 0.55 } },
     },
     derive = function(key, def)
         if def.group ~= "class" then return nil end

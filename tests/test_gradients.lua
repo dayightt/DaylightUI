@@ -250,14 +250,14 @@ end)
 T.test("swing and cast pairs: a queued attack and an interrupt have their own", function()
     local DUI = stub.Load()
     local G = DUI.Gradients
-    T.deq(G.Keys("swing"), { "SWING_MAIN", "SWING_OFF", "SWING_RANGED", "SWING_QUEUED" })
+    T.deq(G.Keys("swing"), { "SWING_MAIN", "SWING_OFF", "SWING_RANGED", "SWING_QUEUED", "SWING_CLEAVE" })
     T.deq(G.Keys("cast"), { "CAST", "CHANNEL", "CAST_INTERRUPTED", "CAST_LOCKED" })
 end)
 
 T.test("every palette has its own swing and cast pairs", function()
     local DUI = stub.Load()
     local G = DUI.Gradients
-    local keys = { "SWING_MAIN", "SWING_OFF", "SWING_RANGED", "SWING_QUEUED", "CAST", "CHANNEL", "CAST_INTERRUPTED", "CAST_LOCKED" }
+    local keys = { "SWING_MAIN", "SWING_OFF", "SWING_RANGED", "SWING_QUEUED", "SWING_CLEAVE", "CAST", "CHANNEL", "CAST_INTERRUPTED", "CAST_LOCKED" }
     local daylight = {}
     for _, key in ipairs(keys) do daylight[key] = G.Default(key) end
     for _, id in ipairs({ "classcolor", "soft" }) do
