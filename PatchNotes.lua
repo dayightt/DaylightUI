@@ -19,6 +19,7 @@ DUI.PatchNotes = {
     }, changed = {
         { "Loot rolls", "Loot roll cards sort the group into Need, Greed and Pass lines with everyone's roll, before and after your pick, your buttons step aside once you pick, and the cards stay small in raids and battlegrounds" },
     }, fixed = {
+        { "Quality of Life", "Shift-clicking a battleground capture now tells your team the time left in instance chat, or puts it in your chat box if it's open" },
         { "Quality of Life", "The battleground start countdown's last burst no longer vanishes in a blink, and the game's faction logo no longer pops in halfway after it" },
         { "Tooltips", "A long \"Requires\" line, like Hamstring's stances, now looks like the other short facts instead of the spell's description" },
         { "Controller", "Searching or switching tabs in the options window no longer leaves the D-pad stuck on a hidden row" },

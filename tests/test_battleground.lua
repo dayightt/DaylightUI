@@ -514,7 +514,9 @@ T.test("a chip's tooltip names the base and its time, with no Shift-click note",
     T.truthy(all:find("Farm"))
 end)
 
-T.test("Shift-click under chat lockdown sends nothing", function()
+-- Chat lockdown holds for a whole battleground, so a check for it kept the
+-- line from ever going out. Battleground timer addons send it anyway.
+T.test("Shift-click in a battleground's chat lockdown still tells the team", function()
     login()
     enterAB()
     stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
@@ -523,8 +525,39 @@ T.test("Shift-click under chat lockdown sends nothing", function()
     local chip = shownChips()[1]
     chip:GetScript("OnMouseUp")(chip, "LeftButton")
     stub.shift = false
-    T.eq(#sent, 0)
+    T.eq(#sent, 1)
+    T.eq(sent[1].kind, "INSTANCE_CHAT")
+    T.truthy(sent[1].text:find("^Farm: Horde takes it in"), tostring(sent[1].text))
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("Shift-click with the chat box open puts the line in it", function()
+    login()
+    local chat = stub.GameChat()
+    enterAB()
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
+    stub.chatLocked = true
+    chat.Open()
+    stub.shift = true
+    local chip = shownChips()[1]
+    chip:GetScript("OnMouseUp")(chip, "LeftButton")
+    stub.shift = false
+    local text = chat.box:GetText()
+    chat.done()
+    T.eq(#sent, 0, "the player sends it with Enter")
+    T.truthy(text:find("^Farm: Horde takes it in %d:%d%d$"), text)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("only a left Shift-click tells the team", function()
+    login()
+    enterAB()
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
+    stub.shift = true
+    local chip = shownChips()[1]
+    chip:GetScript("OnMouseUp")(chip, "RightButton")
+    stub.shift = false
+    T.eq(#sent, 0)
 end)
 
 T.test("switched off: nothing in a battleground", function()

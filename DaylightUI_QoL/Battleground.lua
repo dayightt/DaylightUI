@@ -367,12 +367,6 @@ end
 -- Telling the team
 -- ---------------------------------------------------------------------
 
-local function chatLocked()
-    local fn = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
-    if type(fn) ~= "function" then return false end
-    return fn() ~= false
-end
-
 function Bg.Line(b)
     if b.taker then
         return string.format(L["%s: %s takes it in %s"], b.name, sideName(b.taker), clock(left(b) or 0))
@@ -382,18 +376,23 @@ function Bg.Line(b)
     return string.format(L["%s: nobody holds it"], b.name)
 end
 
+-- With a chat box open the line goes into it, like any Shift-clicked link,
+-- and the player sends it. Otherwise it goes straight to instance chat. Chat
+-- lockdown holds for the whole battleground, so it is not checked here: a
+-- check for it kept the line from ever going out.
 function Bg.Say(b)
     if not (b and b.name) or sample then return end
+    if DUI.InsertLink(Bg.Line(b)) then return end
     local send = C_ChatInfo and C_ChatInfo.SendChatMessage
-    if type(send) ~= "function" or chatLocked() then return end
+    if type(send) ~= "function" then return end
     local now = GetTime()
     if said[b.id] and now - said[b.id] < Bg.SAY_GAP then return end
     said[b.id] = now
     DUI.SafeCall(send, Bg.Line(b), "INSTANCE_CHAT")
 end
 
-local function clicked(self)
-    if IsShiftKeyDown() then Bg.Say(self.base) end
+local function clicked(self, button)
+    if button == "LeftButton" and IsShiftKeyDown() then Bg.Say(self.base) end
 end
 
 local function hover(self)
