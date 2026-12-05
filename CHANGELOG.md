@@ -1,3 +1,29 @@
+# DaylightUI 2.6.3
+
+Distances in meters, loot roll cards that show who picked what, and lots of fixes.
+
+## New
+- Plugins: Plugins can draw your damage and threat meters their own way and use your click-casting and aura lists
+- Mailbox: Hold Shift over Collect all to collect only the gold from sold auctions
+- General: Show distances in meters instead of yards (General > Appearance)
+- Swing timer: A queued Cleave turns the swing timer green, so you can tell it from Heroic Strike (Unit Frames > Swing Timer)
+
+## Changed
+- Loot rolls: Loot roll cards are smaller, show who picked Need, Greed or Pass with their rolls, and no longer jump around
+
+## Fixed
+- Quality of Life: Shift-clicking a battleground capture now tells your team its time left
+- Quality of Life: The battleground countdown's last burst plays out in full, and the faction logo no longer pops in after it
+- Tooltips: A long "Requires" line, like Hamstring's stances, now looks like the other short facts
+- Controller: Searching or switching tabs in the options no longer leaves the D-pad stuck on a hidden row
+- Proc Alerts: Overpower lights up every time your attack is dodged, in any stance, and never for other players' dodges
+- Character: In a battleground the character window shows your last known stats instead of "--", and the PvP page no longer shows a rank your level can't reach
+- Buffs: Aspect of the Cheetah no longer shows as missing while you're mounted
+- Cooldown Manager: A buff or debuff set to show only in some forms, like Rake in Cat Form, now hides in the others
+- Action bars: Switching talent sets no longer fills your empty buttons with the other set's spells
+- Guild: Invite to guild no longer gets a "macro script has been blocked" box
+- General: Little touches: no gray box on a half-faded minimap, no gap in the cast timer ("2 .4"), the quest list clear of the world map's close button, a tidier "Request to Join Group" button, profession tabs that light up only when they switch, and a truer damage numbers preview
+
 # DaylightUI 2.6.2
 
 Fade groups, a Pet Target frame, XP orbs that burst from your kill, and lots of fixes.

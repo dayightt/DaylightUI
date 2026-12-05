@@ -11,32 +11,26 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", new = {
-        { "Plugins", "Plugins can now draw your damage and threat meters their own way, use your click-casting and aura lists on their frames, and read and set up your meters: daylightui.com/plugins" },
+    { version = "Unreleased" },
+    { version = "2.6.3", date = "2026-12-05", summary = "Distances in meters, loot roll cards that show who picked what, and lots of fixes.", new = {
+        { "Plugins", "Plugins can draw your damage and threat meters their own way and use your click-casting and aura lists" },
         { "Mailbox", "Hold Shift over Collect all to collect only the gold from sold auctions" },
-        { "General", "Show distances in meters instead of yards: the quest marker and arrow, the ranged bar, nameplate view distance and spell ranges and descriptions in tooltips (General > Appearance)" },
-        { "Swing timer", "A queued Cleave turns the swing timer green, so you can tell it from Heroic Strike at a glance (Unit Frames > Swing Timer > Cleave in its own color)" },
+        { "General", "Show distances in meters instead of yards (General > Appearance)" },
+        { "Swing timer", "A queued Cleave turns the swing timer green, so you can tell it from Heroic Strike (Unit Frames > Swing Timer)" },
     }, changed = {
-        { "Loot rolls", "Loot roll cards show a pip for each player while the group picks, then sort everyone into Need, Greed and Pass lines with their rolls (click the item's name to see them early); your buttons step aside once you pick, and the cards stay small in raids and battlegrounds" },
+        { "Loot rolls", "Loot roll cards are smaller, show who picked Need, Greed or Pass with their rolls, and no longer jump around" },
     }, fixed = {
-        { "Quality of Life", "Shift-clicking a battleground capture now tells your team the time left in instance chat, or puts it in your chat box if it's open" },
-        { "Quality of Life", "The battleground start countdown's last burst no longer vanishes in a blink, and the game's faction logo no longer pops in halfway after it" },
-        { "Tooltips", "A long \"Requires\" line, like Hamstring's stances, now looks like the other short facts instead of the spell's description" },
-        { "Controller", "Searching or switching tabs in the options window no longer leaves the D-pad stuck on a hidden row" },
-        { "Loot rolls", "Roll cards no longer jump around: a list opens once everyone has rolled or when you click it, and nothing moves while your mouse is on the rolls" },
-        { "Proc Alerts", "Overpower now lights up every time your attack is dodged, in any stance, and never for other players' dodges" },
-        { "Cast bars", "The cast timer no longer shows a gap before the dot (\"2 .4\")" },
-        { "Character", "The PvP page no longer says you can reach a rank your level can't reach yet" },
-        { "Character", "In a battleground the character window shows your last known attack power and hit instead of \"--\", and no longer says \"More after combat\" when you aren't fighting" },
+        { "Quality of Life", "Shift-clicking a battleground capture now tells your team its time left" },
+        { "Quality of Life", "The battleground countdown's last burst plays out in full, and the faction logo no longer pops in after it" },
+        { "Tooltips", "A long \"Requires\" line, like Hamstring's stances, now looks like the other short facts" },
+        { "Controller", "Searching or switching tabs in the options no longer leaves the D-pad stuck on a hidden row" },
+        { "Proc Alerts", "Overpower lights up every time your attack is dodged, in any stance, and never for other players' dodges" },
+        { "Character", "In a battleground the character window shows your last known stats instead of \"--\", and the PvP page no longer shows a rank your level can't reach" },
         { "Buffs", "Aspect of the Cheetah no longer shows as missing while you're mounted" },
-        { "Minimap", "A minimap that fades part way shows the map again instead of a gray box" },
-        { "Cooldown Manager", "A tracked buff or debuff set to show only in some forms, like Rake in Cat Form, now hides in the others" },
-        { "Action bars", "Switching talent sets no longer fills your empty buttons with spells from the other set" },
-        { "Guild", "\"Request to Join Group\" on a member's card no longer spills out of its button" },
-        { "Guild", "Invite to guild no longer gets a \"macro script has been blocked\" box: it opens the game's own invite box" },
-        { "Quests", "The quest list beside the world map no longer covers the map's close button" },
-        { "Professions", "A profession tab that didn't switch no longer lights up over the old list; clicking it again opens it" },
-        { "Damage numbers", "The preview on the Damage numbers page now draws hits with the game's thick outline and yellow spell hits" },
+        { "Cooldown Manager", "A buff or debuff set to show only in some forms, like Rake in Cat Form, now hides in the others" },
+        { "Action bars", "Switching talent sets no longer fills your empty buttons with the other set's spells" },
+        { "Guild", "Invite to guild no longer gets a \"macro script has been blocked\" box" },
+        { "General", "Little touches: no gray box on a half-faded minimap, no gap in the cast timer (\"2 .4\"), the quest list clear of the world map's close button, a tidier \"Request to Join Group\" button, profession tabs that light up only when they switch, and a truer damage numbers preview" },
     } },
     { version = "2.6.2", date = "2026-12-04", summary = "Fade groups, a Pet Target frame, XP orbs that burst from your kill, and lots of fixes.", new = {
         { "Fade", "Fade groups: bars in one group fade out and come back together (General > Fade)" },
