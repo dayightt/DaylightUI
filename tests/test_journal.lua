@@ -165,6 +165,37 @@ T.test("journal: steps aside while another addon's panel covers the quest log", 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player's report: with a map addon (Leatrix Maps) the quest list covered half
+-- of the map's X. The map's border buttons stay clickable: the journal starts
+-- below them when they overlap its top, and back up when they don't.
+T.test("journal: never covers the map's X or its maximize button", function()
+    local J = load()
+    local border = CreateFrame("Frame", nil, WorldMapFrame)
+    WorldMapFrame.BorderFrame = border
+    local close = CreateFrame("Button", nil, border)
+    border.CloseButton = close
+    local function rect(fr, l, r, t, b)
+        function fr:GetLeft() return l end
+        function fr:GetRight() return r end
+        function fr:GetTop() return t end
+        function fr:GetBottom() return b end
+    end
+    rect(QuestMapFrame, 600, 930, 700, 200)
+    rect(close, 900, 924, 712, 688)   -- straddles the log's top edge
+    local f = open(J)
+    stub.Advance(0.2)
+    stub.RunOnUpdate(J.holder, 0.2)
+    local _, rel, _, _, y = f:GetPoint(1)
+    T.eq(rel, QuestMapFrame)
+    T.near(y, -12, 0.01, "starts below the X")
+    rect(close, 940, 964, 712, 688)   -- the map moved the X off the log
+    stub.Advance(0.2)
+    stub.RunOnUpdate(J.holder, 0.2)
+    _, _, _, _, y = f:GetPoint(1)
+    T.near(y, 0, 0.01, "back to the log's top")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("journal: footer buttons sized by their words, Show on map never cut", function()
     local J = load()
     local f = open(J)
