@@ -489,7 +489,7 @@ local TEXT_COLOR_OK = {
     ["DaylightUI_Nameplates/Plate.lua|fs:SetTextColor(1, 1, 1)"] = "white under per-letter colors (combat frame)",
     ["DaylightUI_Nameplates/Plate.lua|p.name:SetTextColor(1, 1, 1)"] = "white under per-letter colors (combat frame)",
     ["DaylightUI_Nameplates/Sample.lua|p.name:SetTextColor(1, 1, 1)"] = "white under per-letter colors (the plate preview, as Plate.lua)",
-    ["DamageText.lua|if crit then fs:SetTextColor(1, 0.86, 0.35) else DUI.Style.InkText(fs, \"VALUE\") end"] = "the damage numbers sample: the game's crit color",
+    ["DamageText.lua|if crit or n % 2 == 1 then fs:SetTextColor(1, 0.86, 0.35) else DUI.Style.InkText(fs, \"VALUE\") end"] = "the damage numbers sample: the game's spell and crit color",
     ["DaylightUI_QoL/LevelUp.lua|f.old:SetTextColor(1, 0.95, 0.85)"] = "display art: the big level number",
     ["DaylightUI_QoL/LevelUp.lua|f.new:SetTextColor(1, 0.95, 0.85)"] = "display art: the big level number",
     ["GameMenu.lua|local LABEL = \"|cff1e90ffD|r|cff4083f5a|r|cff6276e8y|r|cff8569d8l|r|cffa65dc3i|r\""] = "the brand's letters",
