@@ -676,12 +676,13 @@ local function yourTurn(drop)
     return drop ~= nil and not (yourPick(drop) or drop.done or drop.watch)
 end
 
--- Whether the group list shows: never before you've picked; then the stack
--- says so with look.open, and on its own a full card shows it.
+-- Whether the group list shows: the stack says so with look.open (a click
+-- opens it before your pick too); on its own, a full card shows it once
+-- you've picked.
 function RollCard.ListOpen(look, drop)
-    if look.settings.list == "off" or yourTurn(drop) then return false end
+    if look.settings.list == "off" then return false end
     if look.open ~= nil then return look.open == true end
-    return look.mode == "full"
+    return look.mode == "full" and not yourTurn(drop)
 end
 
 -- What a card would measure, settled.

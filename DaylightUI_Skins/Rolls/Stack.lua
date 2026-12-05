@@ -242,10 +242,12 @@ end
 -- Whether a roll's group list shows.
 local function listOpen(drop, mode, shown)
     local s = RollStack.Settings()
-    -- Until you've picked, a roll stays small: the list comes after your roll.
-    if s.list == "off" or not (drop.mine or drop.done or drop.watch) then return false end
-    -- A click on the card has the last word, until the roll leaves.
+    if s.list == "off" then return false end
+    -- A click on the card has the last word, until the roll leaves: before
+    -- your pick too, to see who wants it first.
     if chosen[drop.rollID] ~= nil then return chosen[drop.rollID] end
+    -- Until you've picked, a roll stays small on its own.
+    if not (drop.mine or drop.done or drop.watch) then return false end
     -- The default: open once everyone has rolled, else only by a click.
     -- Never under the mouse: a card sliding under a still mouse as another
     -- folded opened and shut again on its own.
@@ -377,12 +379,11 @@ local function leave(rollID, atOnce)
     spare[#spare + 1] = card
 end
 
--- A click opens or folds a card's list. Before your pick there is no list yet,
--- only your buttons, so the click does nothing then.
+-- A click opens or folds a card's list, before your pick too: your buttons
+-- stay above it.
 function RollStack.Toggle(card)
     local drop = card and card.drop
     if not drop or card.leaving or RollStack.Settings().list == "off" then return end
-    if not (drop.mine or drop.watch or drop.done) then return end
     chosen[drop.rollID] = not (card.look and card.look.open)
     if DUI.Sound then DUI.Sound.Play("click") end
     RollStack.Layout()
