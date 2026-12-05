@@ -1,8 +1,9 @@
--- One loot roll, drawn: the item, the time left, your roll buttons, a line
--- saying where the roll stands, and the group under it (each player's pick and
--- roll, best first, the winner lit). Compact, the list folds into a row of
--- ticks. Built once per card and filled again on every change: only what
--- changed moves.
+-- One loot roll, drawn: the item, the time left, your roll buttons, the group
+-- as chips (each player who picked, in their pick's color, with their roll),
+-- and a line saying where the roll stands. Nothing on it opens, folds or hides:
+-- your buttons stay (yours lit, the others dimmed once you've picked) and the
+-- card only grows when a second row of chips is needed. Built once per card and
+-- filled again on every change: only what changed moves.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -11,28 +12,23 @@ local Style, Motion, Pixel = DUI.Style, DUI.Motion, DUI.Pixel
 
 local RollCard = {
     PAD = 8,
-    ICON = 30,
-    HEAD = 44,     -- item, name and sub line
+    ICON = 24,
+    HEAD = 36,     -- item, name and sub line
     BUTTON_PAD = 6, -- inside a roll button, each side of its icon and word
     WORD_MIN = 0.75, -- the words in the buttons shrink this far before they leave the icons alone
     NAME_PAD = 6,   -- above and below the name and sub line when the name takes two rows
     NAME_MIN = 0.8, -- a long item name shrinks this far before it wraps onto a second row
     SUM_MIN = 0.85, -- the least the summary line shrinks to before it takes a second row
-    NUM_W = 36,    -- the room for a roll's number on a list row
-    TIMER = 8,     -- the time bar, while picking
+    TIMER = 8,     -- the time bar
     SUM = 18,      -- the line saying where the roll stands
-    HEAD_SMALL = 36, -- a compact card's head
-    ICON_SMALL = 24,
-    ROW = 20,      -- one player in the list
     FOOT = 6,
-    PICK = 14,     -- a row's pick icon
     GAP = 5,       -- between the roll buttons
-    TICK_W = 4,
-    TICK_GAP = 3,
-    DIM = 0.6,     -- a player who passed
-    ROLL_BAR = 48, -- a row's roll bar at 100
-    WASH = 0.14,   -- the winner row's accent wash
-    -- Bar colors by pick, the roll buttons' icon colors.
+    DIM_BUTTON = 0.45, -- the buttons you didn't press, once you've picked
+    CHIP_H = 18,   -- a player's chip
+    CHIP_PAD = 7,  -- inside a chip, each side of its words
+    CHIP_GAP = 3,
+    CHIP_ROWS = 2, -- at most; the rest are counted on a last "+N" chip
+    -- Chip text colors by pick, the roll buttons' icon colors.
     COLORS = {
         need = Style.INK.TEXT,
         greed = Style.INK.MONEY,
@@ -47,7 +43,6 @@ local RollCard = {
         mine = L["You picked %s"],
         mineCount = L["You picked %s · %d of %d picked"],
         rolling = L["Rolling"],
-        waiting = L["Waiting on %d"],
         won = L["%s won with %s %d."],
         wonNoRoll = L["%s won."],
         youWon = L["You won with %s %d!"],
@@ -59,8 +54,8 @@ local RollCard = {
         tied = L["Tied: the game rolls again."],
         noResult = L["No result seen."],
         leftGroup = L["You left the group."],
-        choosing = L["choosing"],
-        you = L["you"],
+        you = L["You"],
+        more = L["+%d"],
         hasOne = L["has one"],
         twin = L["%d of %d"],
     },
@@ -111,16 +106,6 @@ local function shownName(p, drop)
         last = full:sub(#p.first + 2)
     end
     return DUI.StyleName(p.first, last, DUI.NameStyle("rolls"))
-end
-
--- A pick's icon: Daylight UI's art, or the game's when picked in the options
--- (it has none for Disenchant).
-local function setPickIcon(tex, kind, settings)
-    if settings.icons == "game" and kind ~= "disenchant" then
-        tex:SetAtlas("lootroll-toast-icon-" .. kind .. "-up")
-    else
-        tex:SetTexture(DUI.MEDIA .. "roll-" .. kind .. ".png")
-    end
 end
 
 -- The smallest a folded part gets. The game reads a size of 0 as no size at
@@ -179,7 +164,6 @@ local function press(card, kind)
     -- Noted as pressed first: the game takes the pick inside RollOnLoot, or
     -- only after its own "this item will bind" box. Said no to that, the
     -- buttons stay and another can be pressed.
-    card.clicked = true
     ns.RollData.Press(drop.rollID, kind)
     RollCard.roll(drop.rollID, ns.RollData.ID[kind])
     RollCard.Fill(card, drop, card.look)
@@ -272,7 +256,8 @@ function RollCard.New(parent)
     card.bar:SetPoint("RIGHT", card.timerBox, "RIGHT", -(P + 28), 0)
     card.timer = { bar = card.bar }
 
-    -- Your roll buttons, folding away once you've picked.
+    -- Your roll buttons. They stay for the whole roll: yours lit once you've
+    -- picked, the others dimmed.
     card.buttonBox = box(card, card.timerBox)
     card.buttons = {}
     for _, kind in ipairs(RollCard.KINDS) do
@@ -293,209 +278,212 @@ function RollCard.New(parent)
         card.buttons[kind] = b
     end
 
-    card.sumBox = box(card, card.buttonBox)
-    -- The ticks of a compact card sit at the right end of the summary line.
-    card.ticks = CreateFrame("Frame", nil, card.sumBox)
-    card.ticks:SetPoint("TOPRIGHT", card.sumBox, "TOPRIGHT", -P, 0)
-    card.ticks:SetPoint("BOTTOMRIGHT", card.sumBox, "BOTTOMRIGHT", -P, 0)
-    card.ticks:SetWidth(1)
-    card.tickBars = {}
+    -- Who picked what: a chip each, wrapping onto a second row.
+    card.chipBox = box(card, card.buttonBox)
+    card.chips = {}
+    card.chipOf = {}
+    card.freeChips = {}
+    card.more = RollCard.NewChip(card)
+
+    card.sumBox = box(card, card.chipBox)
     card.sum = Style.Text(card.sumBox, Style.SIZE.small, "LEFT")
     card.sum:SetPoint("LEFT", card.sumBox, "LEFT", P, 0)
-    card.sum:SetPoint("RIGHT", card.ticks, "LEFT", -8, 0)
+    card.sum:SetPoint("RIGHT", card.sumBox, "RIGHT", -P, 0)
     card.sum:SetWordWrap(false)
     Style.InkText(card.sum, "LABEL")
-
-    card.list = box(card, card.sumBox)
-    card.rows = {}
-    card.rowOf = {}
-    card.freeRows = {}
     return card
 end
 
--- A row for one player, kept for them so a new order glides each row to its
--- new place.
-local function rowFor(card, key)
-    local row = card.rowOf[key]
-    if row then return row end
-    row = table.remove(card.freeRows)
-    if row then
-        card.rowOf[key] = row
-        row.key = key
-        return row
-    end
-    local W, P = DUI.Widgets, RollCard.PAD
-    local f = CreateFrame("Frame", nil, card.list)
-    f:SetHeight(RollCard.ROW)
-    f:SetPoint("LEFT", card.list, "LEFT", 0, 0)
-    f:SetPoint("RIGHT", card.list, "RIGHT", 0, 0)
-    row = { frame = f }
-    row.wash = f:CreateTexture(nil, "BACKGROUND")
-    row.wash:SetTexture("Interface\\Buttons\\WHITE8X8")
-    row.wash:SetAllPoints(f)
-    row.wash:Hide()
-    row.sweep = f:CreateTexture(nil, "OVERLAY")
-    row.sweep:SetTexture(DUI.MEDIA .. "glow.png")
-    row.sweep:SetBlendMode("ADD")
-    row.sweep:SetHeight(RollCard.ROW * 1.6)
-    row.sweep:Hide()
-    row.pick = f:CreateTexture(nil, "ARTWORK")
-    row.pick:SetSize(RollCard.PICK, RollCard.PICK)
-    row.pick:SetPoint("LEFT", f, "LEFT", P, 0)
-    row.num = Style.Text(f, Style.SIZE.small, "RIGHT")
-    row.num:SetPoint("RIGHT", f, "RIGHT", -P, 0)
-    row.num:SetWidth(RollCard.NUM_W)
-    row.bar = W.Bar(f, W.BAR_H)
-    row.bar:SetWidth(RollCard.ROLL_BAR)
-    row.bar:SetPoint("RIGHT", row.num, "LEFT", -6, 0)
-    row.name = Style.Text(f, Style.SIZE.small, "LEFT")
-    row.name:SetPoint("LEFT", row.pick, "RIGHT", 6, 0)
-    row.name:SetWordWrap(false)
-    row.tag = Style.Text(f, Style.SIZE.tiny, "LEFT")
-    row.tag:SetPoint("LEFT", row.name, "RIGHT", 6, 0)
-    row.tag:SetPoint("RIGHT", row.bar, "LEFT", -6, 0)
-    Style.InkText(row.tag, "LABEL")
-    card.rowOf[key] = row
-    row.key = key
-    return row
+-- One chip: the shared filter pill, sized for a card and taking no mouse, so
+-- a right-click on it still puts the card away.
+function RollCard.NewChip(card)
+    local c = DUI.Widgets.Chip(card.chipBox, "")
+    c:SetHeight(RollCard.CHIP_H)
+    c:EnableMouse(false)
+    c:Hide()
+    return c
 end
 
-local function paintRow(card, row, p, drop, settings, first)
-    local won = drop.winner == p.key
-    row.name:SetText(shownName(p, drop))
-    row.name:SetTextColor(Style.ClassTextColor(p.class))
-    local tag = (p.self and RollCard.TEXT.you) or (p.hasOne and not won and RollCard.TEXT.hasOne) or ""
-    row.tag:SetText(tag)
-    Style.InkText(row.tag, p.hasOne and not p.self and "VALUE" or "LABEL")
-
-    -- A new pick pops in.
-    local pick = p.pick
-    if pick ~= row.shownPick then
-        row.shownPick = pick
-        if pick then
-            setPickIcon(row.pick, pick, settings)
-            row.pick:Show()
-            if not first then Motion.Pop(row.pick, 0.6, Motion.FAST) end
-        else
-            row.pick:Hide()
-        end
-    end
-
-    if p.roll then
-        Motion.CountTo(row.num, p.roll, tostring, first and 0 or Motion.SLOW)
-        Style.InkText(row.num, won and "pop" or "VALUE")
-    else
-        row.num.__duiCountKey = nil
-        row.num:SetText(pick and "" or RollCard.TEXT.choosing)
-        Style.InkText(row.num, "LABEL")
-    end
-    -- The number's room is a roll's (up to 100); "choosing" in a longer language
-    -- ("eligiendo") takes what it needs rather than ending in "...".
-    local numW = RollCard.NUM_W
-    if not p.roll and not pick then
-        local w = row.num:GetUnboundedStringWidth()
-        if type(w) == "number" and not DUI.IsSecret(w) then numW = math.max(numW, math.ceil(w) + 2) end
-    end
-    row.num:SetWidth(numW)
-
-    local showBar = settings.rollBars ~= false and p.roll ~= nil
-    row.bar:SetShown(showBar)
-    if showBar then
-        row.bar:SetMinMaxValues(0, 100)
-        Style.SetBarValue(row.bar, p.roll, first)
-        if won then DUI.Widgets.BarAccent(row.bar)
-        else
-            local c = RollCard.COLORS[pick] or Style.INK.LABEL
-            DUI.Widgets.BarFrom(row.bar, c[1], c[2], c[3])
-        end
-    end
-
-    row.frame:SetAlpha(pick == "pass" and RollCard.DIM or 1)
-    row.lit = won or nil
-    row.wash:SetShown(won)
-    if won then Style.PaintAccent(row.wash, RollCard.WASH) end
-    if won and not row.shone and settings.winShine ~= false then
-        row.shone = true
-        local times = p.self and 2 or 1
-        local function shine(n)
-            Motion.Sweep(row.sweep, row.frame, { width = 90, dur = 0.7, alpha = 0.5,
-                done = n > 1 and function() shine(n - 1) end or nil })
-        end
-        shine(times)
-    end
+local function chipFor(card, key)
+    local c = card.chipOf[key]
+    if c then return c, false end
+    c = table.remove(card.freeChips) or RollCard.NewChip(card)
+    c.x, c.y, c.roll, c.final = nil, nil, nil, nil
+    c.text.__duiCountKey = nil
+    card.chipOf[key] = c
+    return c, true
 end
 
--- The players shown, in order: the best few, and always you. A raid or
--- battleground roll listing all forty filled the screen; the summary line
--- above already counts the rest.
-RollCard.MAX_ROWS = 8
-local function listed(drop, settings)
-    local out, me = {}, nil
-    for _, p in ipairs(ns.RollData.Sorted(drop, settings.sort)) do
-        if settings.showPass ~= false or p.pick ~= "pass" then
-            if #out < RollCard.MAX_ROWS then out[#out + 1] = p
-            elseif p.self then me = p end
-        end
+local function fitChip(c, text)
+    c.text:SetText(text)
+    local w = c.text:GetUnboundedStringWidth()
+    if type(w) ~= "number" or DUI.IsSecret(w) or w <= 0 then w = 7 * #text end
+    c:SetWidth(math.floor(w + 2 * RollCard.CHIP_PAD + 0.5))
+    return c:GetWidth()
+end
+
+-- The players who have picked, in order: the winner, then Need, Greed and the
+-- others by the game's rank, the best roll first. Those still choosing get no
+-- chip of their own: the last chip counts them, "+N".
+local function picked(drop, settings)
+    local out = {}
+    for _, p in ipairs(ns.RollData.Sorted(drop, "best")) do
+        local pick = p.pick or (p.self and yourPick(drop)) or nil
+        if pick and (settings.showPass ~= false or pick ~= "pass") then out[#out + 1] = p end
     end
-    if me then out[#out] = me end
     return out
 end
 
-local function layRows(card, drop, settings, first)
-    local players = listed(drop, settings)
-    local keep = {}
-    wipe(card.rows)
-    for i, p in ipairs(players) do
-        local row = rowFor(card, p.key)
-        keep[p.key] = true
-        card.rows[i] = row
-        local y = -(i - 1) * RollCard.ROW
-        if row.y and row.y ~= y and not first then Motion.Glide(row.frame, 0, row.y - y, Motion.SLOW) end
-        row.y = y
-        row.frame:ClearAllPoints()
-        row.frame:SetPoint("TOPLEFT", card.list, "TOPLEFT", 0, y)
-        row.frame:SetPoint("TOPRIGHT", card.list, "TOPRIGHT", 0, y)
-        row.frame:Show()
-        paintRow(card, row, p, drop, settings, first)
+-- A player who already won another copy of this item says so, quietly.
+local function chipText(p, drop, roll)
+    local text = p.self and RollCard.TEXT.you or shownName(p, drop)
+    if roll then text = text .. " " .. roll end
+    if p.hasOne and drop.winner ~= p.key then
+        text = text .. " " .. hex(Style.INK.LABEL) .. RollCard.TEXT.hasOne .. "|r"
     end
-    for key, row in pairs(card.rowOf) do
-        if not keep[key] then row.frame:Hide(); row.y = nil end
-    end
-    return #players
+    return text
 end
 
--- A row of ticks, one per player: tall for a high roll, faint for Greed,
--- flat for Pass, a dot while choosing.
-local function layTicks(card, drop)
-    local players = ns.RollData.Sorted(drop, "best")
-    local x = 0
+-- Lays the chips left to right, wrapping at the card's edge, at most CHIP_ROWS
+-- rows. A last "+N" chip counts everyone without one: still choosing, or no
+-- room left. Returns the rows used, at least one, so the first pick never
+-- grows the card.
+local function layChips(card, drop, settings, first)
+    local P, G, H = RollCard.PAD, RollCard.CHIP_GAP, RollCard.CHIP_H
+    local room = (card:GetWidth() or 260) - 2 * P
+    local players = picked(drop, settings)
+    -- Each chip's width, to plan the rows before anything moves.
+    local widths = {}
+    local measure = card.more
     for i, p in ipairs(players) do
-        local t = card.tickBars[i]
-        if not t then
-            t = card.ticks:CreateTexture(nil, "ARTWORK")
-            t:SetTexture("Interface\\Buttons\\WHITE8X8")
-            card.tickBars[i] = t
-        end
-        local h = 3
-        if p.roll then h = 4 + 8 * math.min(100, p.roll) / 100
-        elseif p.pick and p.pick ~= "pass" then h = 6 end
-        if p.pick == "pass" then h = 2 end
-        t:SetSize(RollCard.TICK_W, h)
-        t:ClearAllPoints()
-        t:SetPoint("BOTTOMLEFT", card.ticks, "LEFT", x, -5)
-        local c = RollCard.COLORS[p.pick] or Style.INK.LABEL
-        if drop.winner == p.key then
-            local r, g, b = Style.Accent()
-            t:SetVertexColor(r, g, b, 1)
-        else
-            t:SetVertexColor(c[1], c[2], c[3], (p.pick == "greed" and 0.55) or (p.pick and 1) or 0.4)
-        end
-        t:Show()
-        x = x + RollCard.TICK_W + RollCard.TICK_GAP
+        widths[i] = fitChip(measure, chipText(p, drop, p.roll))
     end
-    for i = #players + 1, #card.tickBars do card.tickBars[i]:Hide() end
-    card.ticks:SetWidth(math.max(1, x - RollCard.TICK_GAP))
+    local function place(count, withMore)
+        local spots, x, row = {}, 0, 1
+        local function put(w)
+            if x > 0 and x + w > room then
+                if row == RollCard.CHIP_ROWS then return nil end
+                x, row = 0, row + 1
+            end
+            local spot = { x = P + x, y = -(row - 1) * (H + G), row = row }
+            x = x + w + G
+            return spot
+        end
+        for i = 1, count do
+            local spot = put(widths[i])
+            if not spot then return nil end
+            spots[i] = spot
+        end
+        if withMore then
+            local spot = put(withMore)
+            if not spot then return nil end
+            spots.more = spot
+        end
+        return spots
+    end
+    local total = 0
+    for _ in pairs(drop.players) do total = total + 1 end
+    local function moreW(n) return n > 0 and fitChip(measure, RollCard.TEXT.more:format(n)) or nil end
+    local shown = #players
+    local spots = place(shown, moreW(total - shown))
+    while not spots do
+        shown = shown - 1
+        spots = place(shown, moreW(total - shown))
+    end
+    -- Your own chip always makes it: it takes the last place shown.
+    if shown > 0 and shown < #players then
+        for i = shown + 1, #players do
+            if players[i].self then
+                local me, w = table.remove(players, i), table.remove(widths, i)
+                table.insert(players, shown, me)
+                table.insert(widths, shown, w)
+                spots = place(shown, moreW(total - shown))
+                while not spots and shown > 1 do
+                    -- Yours is wider than what it replaced: give up the one before it.
+                    table.remove(players, shown - 1)
+                    table.remove(widths, shown - 1)
+                    shown = shown - 1
+                    spots = place(shown, moreW(total - shown))
+                end
+                break
+            end
+        end
+    end
+
+    local keep, rows = {}, 1
+    wipe(card.chips)
+    for i = 1, shown do
+        local p, spot = players[i], spots[i]
+        local c, new = chipFor(card, p.key)
+        keep[p.key] = true
+        card.chips[i] = c
+        c.key = p.key
+        local pick = p.pick or (p.self and yourPick(drop))
+        c.ink = pick == "pass" and Style.INK.OFF or RollCard.COLORS[pick] or Style.INK.LABEL
+        local won = drop.winner == p.key
+        c.SetOn(won or p.self == true)
+        -- Sized for the number it lands on; the roll counts up to it.
+        c:SetWidth(widths[i])
+        local final = chipText(p, drop, p.roll)
+        if not p.roll then
+            c.roll, c.text.__duiCountKey = nil, nil
+            c.text:SetText(final)
+        elseif p.roll ~= c.roll then
+            local fmt = function(v) return chipText(p, drop, v) end
+            -- A first roll counts up from 0.
+            if c.roll == nil and not first then Motion.CountTo(c.text, 0, fmt, 0) end
+            c.roll = p.roll
+            Motion.CountTo(c.text, p.roll, fmt, first and 0 or Motion.SLOW)
+        elseif c.final ~= final then
+            -- The same roll in other words (a name style changed).
+            c.text.__duiCountKey = nil
+            c.text:SetText(final)
+        end
+        c.final = final
+        c.Paint()
+        c:ClearAllPoints()
+        c:SetPoint("TOPLEFT", card.chipBox, "TOPLEFT", spot.x, spot.y)
+        if new or not c:IsShown() then
+            c:Show()
+            -- A new pick fades in where it lands.
+            if first then c:SetAlpha(1) else c:SetAlpha(0); Motion.AlphaTo(c, 1, Motion.FAST) end
+        elseif not first and (c.x ~= spot.x or c.y ~= spot.y) and c.x then
+            Motion.Glide(c, c.x - spot.x, c.y - spot.y, Motion.NORMAL)
+        end
+        c.x, c.y = spot.x, spot.y
+        rows = math.max(rows, spot.row)
+    end
+    for key, c in pairs(card.chipOf) do
+        if not keep[key] then
+            c:Hide()
+            card.chipOf[key] = nil
+            card.freeChips[#card.freeChips + 1] = c
+        end
+    end
+    local more = card.more
+    if spots.more then
+        fitChip(more, RollCard.TEXT.more:format(total - shown))
+        more.ink = Style.INK.LABEL
+        more.SetOn(false)
+        more.Paint()
+        more:ClearAllPoints()
+        more:SetPoint("TOPLEFT", card.chipBox, "TOPLEFT", spots.more.x, spots.more.y)
+        more:SetAlpha(1)
+        more:Show()
+        rows = math.max(rows, spots.more.row)
+    else
+        more:Hide()
+    end
+    card.chipRows = rows
+    return rows
 end
+
+-- The height the chips take for a number of rows, with the gap above them.
+local function chipsHeight(rows)
+    if rows <= 0 then return 0 end
+    return RollCard.GAP + rows * RollCard.CHIP_H + (rows - 1) * RollCard.CHIP_GAP
+end
+RollCard.ChipsHeight = chipsHeight
 
 -- Where the roll stands, in one calm line: a name or a number in color, the
 -- rest a label.
@@ -611,17 +599,18 @@ local function layButtons(card, drop, settings)
             else
                 b.SetIcon("roll-" .. kind .. ".png")
             end
-            b.SetActive(drop.mine == kind or drop.pending == kind)
-            -- Once you've picked, every button fades out at once and takes no
-            -- clicks (the line above says what you picked); the row itself
-            -- folds when the card may change size.
-            -- Asked every time, not only when the pick changes: a button left
-            -- faded from an earlier roll stayed invisible on a new one.
-            local gone = yourPick(drop) ~= nil
-            if gone and b.gone ~= gone and GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
-            b.gone = gone
-            b:EnableMouse(not gone)
-            Motion.AlphaTo(b, gone and 0 or 1, Motion.FAST)
+            -- Once you've picked (or the roll is over), yours stays lit and the
+            -- others dim and take no clicks. Set on every fill, so a card
+            -- reused for a new roll always starts with every button whole.
+            local pick = yourPick(drop)
+            local mine = pick == kind
+            -- Pressed shows at once, the bind box asking too.
+            b.SetActive(mine or drop.pending == kind)
+            local dim = (pick ~= nil or drop.done == true) and not mine
+            if dim and b.dim ~= dim and GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+            b.dim = dim
+            b:EnableMouse(not (pick or drop.done))
+            Motion.AlphaTo(b, dim and RollCard.DIM_BUTTON or 1, Motion.FAST)
         end
     end
     local P, G = RollCard.PAD, RollCard.GAP
@@ -638,14 +627,14 @@ end
 -- The line saying where the roll stands, whole: a long one ("Naharian ganó con Codicia 85.
 -- Sacaste 40.") shrinks (to SUM_MIN of its size), and one still too long takes a second
 -- row, its box growing by what that needs (card.sumExtra).
-local function fitSum(card, ticks)
+local function fitSum(card)
     local fs = card.sum
     local text = fs:GetText()
     if type(text) ~= "string" or DUI.IsSecret(text) then return end
     local P = RollCard.PAD
-    local room = (card:GetWidth() or 0) - P - 8 - (ticks and (card.ticks:GetWidth() + P) or P)
+    local room = (card:GetWidth() or 0) - 2 * P
     if room <= 0 then return end
-    local key = table.concat({ text, tostring(ticks), math.floor(room + 0.5) }, "|")
+    local key = table.concat({ text, math.floor(room + 0.5) }, "|")
     if card.sumKey == key then return end
     card.sumKey = key
     local size = Style.SIZE.small
@@ -670,33 +659,12 @@ local function fitSum(card, ticks)
     easeBox(card, card.sumBox, RollCard.SUM + extra, 0)
 end
 
--- Still waiting on your pick: the card stays small, its list only a row of
--- ticks, so your buttons are what you see.
-local function yourTurn(drop)
-    return drop ~= nil and not (yourPick(drop) or drop.done or drop.watch)
-end
-
--- Whether the group list shows: the stack says so with look.open (a click
--- opens it before your pick too); on its own, a full card shows it once
--- you've picked.
-function RollCard.ListOpen(look, drop)
-    if look.settings.list == "off" then return false end
-    if look.open ~= nil then return look.open == true end
-    return look.mode == "full" and not yourTurn(drop)
-end
-
 -- What a card would measure, settled.
 function RollCard.Height(card, look)
     local drop, s = card.drop, look.settings
-    local open = RollCard.ListOpen(look, drop)
-    local small = (look.mode == "compact" or yourTurn(drop)) and not open
-    local h = (small and RollCard.HEAD_SMALL or RollCard.HEAD) + RollCard.SUM + RollCard.FOOT
-    if not drop then return h end
-    h = h + (card.nameExtra or 0) + (card.sumExtra or 0)
-    if not drop.done then h = h + RollCard.TIMER end
-    if not drop.done and not yourPick(drop) then h = h + (s.buttonSize or 24) + 8 end
-    if open then h = h + #listed(drop, s) * RollCard.ROW end
-    return h
+    local h = RollCard.HEAD + RollCard.TIMER + (s.buttonSize or 24) + 8 + RollCard.SUM + RollCard.FOOT
+    if not drop then return h + chipsHeight(1) end
+    return h + (card.nameExtra or 0) + (card.sumExtra or 0) + chipsHeight(card.chipRows or 1)
 end
 
 local function qualityColor(drop)
@@ -717,15 +685,15 @@ end
 -- The item's name in the room beside the icon, whole: a long one shrinks (to NAME_MIN of its
 -- size), and one still too long takes a second row. The head grows by what the second row
 -- needs (card.nameExtra) and the name and sub line sit centered in it together.
-local function fitName(card, small)
+local function fitName(card)
     local fs, name = card.name, card.drop and card.drop.name
     if type(name) ~= "string" or DUI.IsSecret(name) then return end
-    local icon = small and RollCard.ICON_SMALL or RollCard.ICON
+    local icon = RollCard.ICON
     local P = RollCard.PAD
     local dupW = card.dup:GetText() ~= "" and (card.dup:GetStringWidth() or 0) or 0
     local room = (card:GetWidth() or 0) - 3 * P - icon - 6 - dupW
-    local base = small and RollCard.HEAD_SMALL or RollCard.HEAD
-    local key = table.concat({ name, tostring(small), math.floor(room + 0.5), math.floor(dupW + 0.5) }, "|")
+    local base = RollCard.HEAD
+    local key = table.concat({ name, math.floor(room + 0.5), math.floor(dupW + 0.5) }, "|")
     if card.nameKey == key or room <= 0 then return end
     card.nameKey = key
     local size = Style.SIZE.body
@@ -780,13 +748,11 @@ function RollCard.Fill(card, drop, look)
         card.nameKey = nil
         card.sub:SetText(ns.LootRoll.Sub(ns.LootRoll.Words(drop.link), drop.bop))
         paintHead(card, drop)
-        -- A new roll on this card: its rows go back to be reused for the new players.
-        for key, row in pairs(card.rowOf) do
-            row.frame:Hide()
-            row.y, row.shone, row.shownPick = nil, nil, nil
-            row.num.__duiCountKey = nil
-            card.rowOf[key] = nil
-            card.freeRows[#card.freeRows + 1] = row
+        -- A new roll on this card: its chips go back to be reused for the new players.
+        for key, c in pairs(card.chipOf) do
+            c:Hide()
+            card.chipOf[key] = nil
+            card.freeChips[#card.freeChips + 1] = c
         end
         card.shone = nil
     end
@@ -795,16 +761,12 @@ function RollCard.Fill(card, drop, look)
     if drop.twin then i, n = drop.twin[1], drop.twin[2] else i, n = ns.RollData.TwinIndex(drop) end
     card.dup:SetText((s.twins ~= false and n > 1) and RollCard.TEXT.twin:format(i, n) or "")
 
-    -- Timer, buttons, summary. Held (the mouse on the rolls), the card keeps
-    -- its size: the timer and your buttons stay until the mouse moves off.
+    -- Timer, buttons, chips, summary. The timer and buttons keep their room
+    -- for the whole roll: only the chips add a row.
     local dur = first and 0 or nil
-    local hold = look.hold and not first
-    local function size(box, to)
-        if hold and box.goal ~= nil then return box.goal end
-        return to
-    end
-    easeBox(card, card.timerBox, size(card.timerBox, drop.done and 0 or RollCard.TIMER), dur or Motion.NORMAL)
-    card.time:SetShown(s.timerText ~= false)
+    easeBox(card, card.timerBox, RollCard.TIMER, 0)
+    card.bar:SetShown(not drop.done)
+    card.time:SetShown(s.timerText ~= false and not drop.done)
     RollCard.Tick(card, GetTime())
     if drop.done and card.timer.low then
         -- Over while time was low: the pulse stops with it.
@@ -813,37 +775,18 @@ function RollCard.Fill(card, drop, look)
         card.bar.fill:SetAlpha(1)
     end
     layButtons(card, drop, s)
-    easeBox(card, card.buttonBox, size(card.buttonBox, (drop.done or yourPick(drop)) and 0 or (s.buttonSize or 24) + 8), dur or Motion.NORMAL)
-    easeBox(card, card.sumBox, RollCard.SUM + (card.sumExtra or 0), 0)
+    easeBox(card, card.buttonBox, (s.buttonSize or 24) + 8, 0)
+    local rows = layChips(card, drop, s, first)
+    easeBox(card, card.chipBox, chipsHeight(rows), dur or Motion.NORMAL)
     card.sum:SetText(summary(drop))
-
-    -- The list or the ticks.
-    local open = RollCard.ListOpen(look, drop)
-    -- Held, a pick just made doesn't grow a full card's head yet.
-    local turn = yourTurn(drop)
-    if hold and card.turn ~= nil then turn = card.turn else card.turn = turn end
-    local small = (look.mode == "compact" or turn) and not open
-    -- With the list shut, the ticks say how the group stands.
-    local ticks = not open and s.ticks ~= false
-    card.ticks:SetShown(ticks)
-    if ticks then layTicks(card, drop) else card.ticks:SetWidth(1) end
-    -- Compact, the head is smaller too.
-    local headH = small and RollCard.HEAD_SMALL or RollCard.HEAD
-    if card.headH ~= headH then
-        card.headH = headH
-        card.head:SetHeight(headH)
-        local size = small and RollCard.ICON_SMALL or RollCard.ICON
-        card.icon:SetSize(size, size)
+    if card.headH ~= RollCard.HEAD then
+        card.headH = RollCard.HEAD
+        card.head:SetHeight(RollCard.HEAD)
+        card.icon:SetSize(RollCard.ICON, RollCard.ICON)
     end
-    fitName(card, small)
-    fitSum(card, ticks)
-    local count = 0
-    if open then count = layRows(card, drop, s, first)
-    else
-        for _, row in pairs(card.rowOf) do row.frame:Hide() end
-        wipe(card.rows)
-    end
-    easeBox(card, card.list, count * RollCard.ROW, dur or Motion.SLOW)
+    fitName(card)
+    fitSum(card)
+    easeBox(card, card.sumBox, RollCard.SUM + (card.sumExtra or 0), 0)
 
     -- A light crosses the card once it's won, twice when it's yours.
     if drop.winner and not card.shone and s.winShine ~= false then
@@ -863,8 +806,8 @@ end
 -- Other addons (DaylightUI.API kind "rollcard", unit = the roll's id)
 -- ---------------------------------------------------------------------
 
--- The card's pieces by name, for a plugin's Paint. rows are the players shown
--- in the open list, best first.
+-- The card's pieces by name, for a plugin's Paint. rows are the players'
+-- chips, in the order shown.
 function RollCard.Parts(card)
     local parts = card.parts or { buttons = {}, rows = {} }
     card.parts = parts
@@ -872,14 +815,14 @@ function RollCard.Parts(card)
     parts.summary, parts.bar, parts.time = card.sum, card.bar, card.time
     for kind, b in pairs(card.buttons) do parts.buttons[kind] = b end
     local rows = parts.rows
-    for i, row in ipairs(card.rows) do
+    for i, c in ipairs(card.chips) do
         local r = rows[i] or {}
         rows[i] = r
-        r.frame, r.name, r.roll, r.bar, r.pick, r.tag = row.frame, row.name, row.num, row.bar, row.pick, row.tag
-        local p = card.drop and card.drop.players[row.key]
+        r.frame, r.name = c, c.text
+        local p = card.drop and card.drop.players[c.key]
         r.player = p and (p.name or p.first) or nil
     end
-    for i = #card.rows + 1, #rows do rows[i] = nil end
+    for i = #card.chips + 1, #rows do rows[i] = nil end
     return parts
 end
 

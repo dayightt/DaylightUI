@@ -471,9 +471,11 @@ local RECIPES = {
             stub.RunTimers()
             local St = stub.skins.RollStack
             St.Layout()
-            for _, card in pairs(St.cards or {}) do
+            for _, card in ipairs(St.Cards()) do
                 if card.drop and card.drop.rollID == b then card.buttons.greed:Click() end
             end
+            RW.Pick(b, "Ashka", "need"); RW.Pick(b, "Corvo", "greed"); RW.Roll(b, "Ashka", 63)
+            RW.Pick(c, "Dellia", "pass"); RW.Pick(c, "Corvo", "greed")
             RW.Pick(a, "Ashka", "need"); RW.Pick(a, "Brynn", "need"); RW.Pick(a, "Corvo", "greed")
             RW.Pick(a, "Dellia", "greed"); RW.Pick(a, "Evren", "pass")
             RW.Roll(a, "Ashka", 94); RW.Roll(a, "Brynn", 71); RW.Roll(a, "Corvo", 55); RW.Roll(a, "Dellia", 22)

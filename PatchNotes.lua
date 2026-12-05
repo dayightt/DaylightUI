@@ -16,7 +16,7 @@ DUI.PatchNotes = {
         { "Mailbox", "Hold Shift over Collect all to collect only the gold from sold auctions" },
         { "General", "Show distances in meters instead of yards: the quest marker and arrow, the ranged bar, nameplate view distance and spell ranges and descriptions in tooltips (General > Appearance)" },
     }, changed = {
-        { "Loot rolls", "Loot roll cards are smaller and tidier, list only the top few players in a raid or battleground, and once you pick, the roll buttons fade away" },
+        { "Loot rolls", "Loot roll cards show who picked what as soon as they pick, before and after your roll, and stay small in raids and battlegrounds" },
     }, fixed = {
         { "Quality of Life", "The battleground start countdown's last burst no longer vanishes in a blink, and the game's faction logo no longer pops in halfway after it" },
         { "Tooltips", "A long \"Requires\" line, like Hamstring's stances, now looks like the other short facts instead of the spell's description" },
