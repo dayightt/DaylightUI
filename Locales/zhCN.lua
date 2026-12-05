@@ -10328,4 +10328,13 @@ L["it's far bigger than any real one"] = "它比任何真实尺寸都要大得�
 L["opens the game's window"] = "打开游戏自带的窗口"
 L["there's no such profile in a pack"] = "配置包中没有此配置文件"
 
+L["+%d"] = "+%d"
+L["Distances"] = "距离"
+L["How far away plates show. All the way up is the most the game allows."] = "姓名板在多远处显示。拉到最大即为游戏允许的最远距离。"
+L["How far things are, in yards (the game's own unit) or meters: the quest marker and arrow, the ranged bar, the nameplate view distance and spell ranges and descriptions in tooltips."] = "距离的显示单位，以码（游戏自有单位）或米为单位：任务标记与箭头、远程计时条、姓名板视野距离，以及鼠标提示中的法术范围和描述。"
+L["How players' names are written on the roll chips (two players sharing a first name always show in full): in full, only the first or last name, or shortened to initials. Where the game hides names (in combat, in places) only the first name shows."] = "掷骰标记上玩家姓名的显示方式（共用同一名字的两位玩家始终显示完整姓名）：完整姓名、仅名或仅姓，或缩写为首字母。在游戏隐藏名字的情况下（战斗中、某些地点）只显示名字。"
+L["Players who passed get a dimmed chip. When off, they're left out."] = "选择放弃的玩家会显示为暗色标记。关闭后不再显示他们。"
+L["Who picked what"] = "各人选择"
+L["Yards"] = "码"
+
 end)
