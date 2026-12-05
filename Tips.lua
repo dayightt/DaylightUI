@@ -61,10 +61,37 @@ function Tips.GameColor(r, g, b)
     if r > 0.9 and g < 0.3 and b < 0.3 then return "red" end
 end
 
+-- Whether a line is the game's "Requires ..." line for a stance, form or
+-- equipped weapon ("Requires Battle Stance, Berserker Stance"). It is a label
+-- however many stances it names, not a sentence. The game's own formats as
+-- whole-line patterns, made once (English when the client has none, as in
+-- the tests).
+local requires
+function Tips.Requires(text)
+    if type(text) ~= "string" or DUI.IsSecret(text) then return false end
+    if not requires then
+        requires = {}
+        for _, fmt in ipairs({ SPELL_REQUIRED_FORM or "Requires %s", SPELL_EQUIPPED_ITEM or "Requires %s" }) do
+            requires[#requires + 1] = "^" .. DUI.GamePattern(fmt) .. "$"
+        end
+    end
+    for _, pat in ipairs(requires) do
+        if text:find(pat) then return true end
+    end
+    return false
+end
+
+-- Whether a white line is a label (a cast time, range or requirement), not a
+-- sentence (an aura's).
+function Tips.IsLabel(text)
+    return #text <= Tips.SHORT_LINE or Tips.Requires(text)
+end
+
 -- One side of a game tooltip line, repainted to Daylight UI's rules (Tip.PaintSpell
 -- does the same for the game's lines). The yellow description becomes a
 -- sentence with colored numbers, a white cost takes its power color, other
--- short white lines become labels (long ones sentences), red becomes BAD, and
+-- short white lines and requirements become labels (other long ones
+-- sentences), red becomes BAD, and
 -- a line with its own color codes or color is left alone. Returns text, color.
 function Tips.GameSide(text, c)
     if type(text) ~= "string" or text == "" then return text, Tips.TEXT end
@@ -77,7 +104,7 @@ function Tips.GameSide(text, c)
     if kind == "white" then
         local power = text:find("%d") and Tips.PowerIn(text)
         if power then return text, { Style.PowerColor(power) } end
-        return Tips.Numbers(text), #text <= Tips.SHORT_LINE and Tips.LABEL or Tips.TEXT
+        return Tips.Numbers(text), Tips.IsLabel(text) and Tips.LABEL or Tips.TEXT
     end
     if type(r) == "number" then return text, { r, g, b } end
     return Tips.Numbers(text), Tips.TEXT

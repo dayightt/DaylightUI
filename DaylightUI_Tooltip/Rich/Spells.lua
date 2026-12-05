@@ -230,8 +230,9 @@ function Spells.Read(n, lines, own)
                         r[what] = value
                     elseif t:find(P.remaining) then
                         r.facts[#r.facts + 1] = { t, Style.INK.WARN }
-                    elseif kind == "white" and #t > Tips.SHORT_LINE then
-                        -- An aura's sentence is white.
+                    elseif kind == "white" and not Tips.IsLabel(t) then
+                        -- An aura's sentence is white. A requirement is a
+                        -- fact however many stances it names.
                         r.desc[#r.desc + 1] = t
                     elseif kind == "white" or kind == nil then
                         r.facts[#r.facts + 1] = { t, Style.INK.LABEL }

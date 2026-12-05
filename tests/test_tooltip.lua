@@ -1957,6 +1957,34 @@ T.test("tooltip: a heal with 'focus' later in the sentence stays a heal; an aura
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Hamstring rank 2's "Requires Battle Stance, Berserker Stance" is longer than
+-- a short line, but it's a requirement, not an aura's sentence: a label like
+-- Whirlwind's "Requires Berserker Stance", in the Simple look and in
+-- Tips.GameSide (the generic rich card and Daylight UI's own tooltips).
+T.test("tooltip: a spell's long white 'Requires' line is a label like a short one", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    local Tips, INK = DaylightUI.Tips, DaylightUI.Style.INK
+    local stances = "Requires Battle Stance, Berserker Stance"
+    T.truthy(#stances > Tips.SHORT_LINE, "longer than a short line")
+    fill(GameTooltip, Enum.TooltipDataType.Spell, { id = 7372 }, {
+        { "Hamstring", "Rank 2", 1, 1, 1, 0.5, 0.5, 0.5 },
+        { "Instant", stances, 1, 1, 1, 1, 1, 1 },
+        { "Requires Berserker Stance", nil, 1, 1, 1 },
+        { "Increases Intellect by 31 for all party members.", nil, 1, 1, 1 },
+    })
+    T.rgb(at(2, "Right").__textColor, INK.LABEL, "two stances: the label color")
+    T.rgb(at(3).__textColor, INK.LABEL, "one stance: the label color")
+    T.rgb(at(4).__textColor, INK.TEXT, "an aura's sentence: still the text color")
+    local _, c = Tips.GameSide(stances, { r = 1, g = 1, b = 1 })
+    T.rgb(c, INK.LABEL, "GameSide: two stances a label")
+    _, c = Tips.GameSide("Requires Berserker Stance", { r = 1, g = 1, b = 1 })
+    T.rgb(c, INK.LABEL, "GameSide: one stance a label")
+    _, c = Tips.GameSide("Increases Intellect by 31 for all party members.", { r = 1, g = 1, b = 1 })
+    T.rgb(c, INK.TEXT, "GameSide: an aura's sentence text")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A secret text reads its color back secret too. The text is left whole,
 -- only the description's color changes.
 T.test("tooltip: in a fight a spell's secret description still turns white, its text untouched", function()
