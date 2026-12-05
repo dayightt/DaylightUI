@@ -342,7 +342,9 @@ T.test("character stats: in combat a sum shows its last plain value, dimmed", fu
     T.eq(ap.stale, true)
     T.eq(S.Text(ap), "950")
     local rap = rowOf(S.Read("ranged"), "rap")
-    T.eq(S.Text(rap), "--", "never seen plain: nothing to show")
+    T.eq(S.Text(rap), "300", "read at login while plain, window never opened")
+    DaylightUIDB.characters = nil
+    T.eq(S.Text(rowOf(S.Read("ranged"), "rap")), "--", "never seen plain: nothing to show")
 end)
 
 T.test("character stats: resistances stay plain in combat", function()
@@ -1589,6 +1591,64 @@ T.test("character page: refreshing in combat with secret stats", function()
     P.StatTip(crit)
     _G.PaperDollFrame_SetCritChance, _G.PaperDollStatTooltip = nil, nil
     T.eq(CW.Calls("tipLine")[1], "More after combat.")
+end)
+
+local function statRow(page, group, id)
+    for _, r in ipairs(page.stats.groups[group].rows) do
+        if r.row and r.row.id == id and r:IsShown() then return r end
+    end
+end
+
+-- A battleground hides the stats for the whole match, out of combat too.
+T.test("character page: in a battleground, out of combat, the tip says after the match", function()
+    local P, ns = charPage()
+    stub.SetInstance("pvp")
+    stub.SetRestriction("PvPMatch", true)
+    CW.state.secret = true
+    local page = openChar(ns)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.PaperDollStatTooltip = function() end
+    P.StatTip(statRow(page, "attack", "hit"))
+    _G.PaperDollStatTooltip = nil
+    T.eq(CW.Calls("tipLine")[1], "More after the match.")
+end)
+
+T.test("character page: first opened in a battleground, the sums show their last plain value, not --", function()
+    local _, ns = charPage()
+    -- Never opened before the match: the stats were still read while plain.
+    stub.SetInstance("pvp")
+    stub.SetRestriction("PvPMatch", true)
+    CW.state.secret = true
+    local page = openChar(ns)
+    T.eq(statRow(page, "attack", "ap").value:GetText(), "950")
+    T.truthy(statRow(page, "attack", "hit").value:GetText() ~= "--", "hit too")
+end)
+
+T.test("character page: after a /reload in a battleground the sums keep their last plain value", function()
+    charPage()
+    local saved = DaylightUIDB
+    local _, ns = charPage(nil, { before = function()
+        _G.DaylightUIDB = saved
+        stub.SetInstance("pvp")
+        stub.SetRestriction("PvPMatch", true)
+        CW.state.secret = true
+    end })
+    local page = openChar(ns)
+    T.eq(statRow(page, "attack", "ap").value:GetText(), "950")
+end)
+
+T.test("character page: when the match's restriction lifts, the open window shows the plain stats again", function()
+    local _, ns = charPage()
+    stub.SetRestriction("PvPMatch", true)
+    CW.state.secret = true
+    local page = openChar(ns)
+    T.eq(statRow(page, "attack", "ap").row.stale, true)
+    CW.state.secret = false
+    CW.state.stats.ap = { 1000, 0, 0 }
+    stub.SetRestriction("PvPMatch", false)
+    stub.RunTimers()
+    T.eq(statRow(page, "attack", "ap").value:GetText(), "1000", "no stat event needed")
+    T.isnil(statRow(page, "attack", "ap").row.stale)
 end)
 
 T.test("character page: icons only hides the names", function()

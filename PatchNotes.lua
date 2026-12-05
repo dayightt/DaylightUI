@@ -24,6 +24,7 @@ DUI.PatchNotes = {
         { "Proc Alerts", "Overpower now lights up every time your attack is dodged, in any stance, and never for other players' dodges" },
         { "Cast bars", "The cast timer no longer shows a gap before the dot (\"2 .4\")" },
         { "Character", "The PvP page no longer says you can reach a rank your level can't reach yet" },
+        { "Character", "In a battleground the character window shows your last known attack power and hit instead of \"--\", and no longer says \"More after combat\" when you aren't fighting" },
         { "Buffs", "Aspect of the Cheetah no longer shows as missing while you're mounted" },
         { "Minimap", "A minimap that fades part way shows the map again instead of a gray box" },
         { "Cooldown Manager", "A tracked buff or debuff set to show only in some forms, like Rake in Cat Form, now hides in the others" },
