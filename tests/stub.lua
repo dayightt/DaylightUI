@@ -2346,7 +2346,23 @@ end
 _G.UnitPower = function(u, kind)
     local x = U(u)
     if kind == 0 then return x and x.mana or 0 end
+    -- A warrior's combo point (power 4) is the Overpower window on Forever.
+    if kind == 4 and x and (x.comboPoints ~= nil or x.class == "WARRIOR") then return x.comboPoints or 0 end
     return x and x.power or 0
+end
+-- Your attack dodged, as the game tells it on Forever: the target's DODGE and,
+-- a moment later, a warrior's combo point (the Overpower window).
+function stub.MyDodge(before)
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+    if before then stub.Advance(before) end
+    local me = stub.units.player
+    me.comboPoints = (me.comboPoints or 0) + 1
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+end
+-- The combo point gone: Overpower spent or its window over.
+function stub.ComboGone()
+    stub.units.player.comboPoints = 0
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
 end
 _G.UnitPowerMax = function(u, kind)
     local x = U(u)

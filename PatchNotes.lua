@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Plugins", "Plugins can now draw your damage and threat meters their own way, use your click-casting and aura lists on their frames, and read and set up your meters: daylightui.com/plugins" },
     }, fixed = {
         { "Loot rolls", "Roll cards no longer jump around: a list opens once everyone has rolled or when you click it, and nothing moves while your mouse is on the rolls" },
+        { "Proc Alerts", "Overpower now lights up every time your attack is dodged, in any stance, and never for other players' dodges" },
     } },
     { version = "2.6.2", date = "2026-12-04", summary = "Fade groups, a Pet Target frame, XP orbs that burst from your kill, and lots of fixes.", new = {
         { "Fade", "Fade groups: bars in one group fade out and come back together (General > Fade)" },

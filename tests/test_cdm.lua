@@ -2418,13 +2418,9 @@ T.test("cdm effects: the warrior stance you're in is lit, and the light moves wi
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- Your own swing, and the target dodging it the moment its result lands
--- (DUI.Dodges tells your dodged attacks from a teammate's).
-local function myDodge()
-    stub.FireEvent("PLAYER_SWING", 2.6, Enum.PlayerSwingType.MainHand)
-    stub.Advance(0.45)
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
-end
+-- Your attack dodged: the target's DODGE, then the combo point it gives you
+-- (DUI.Dodges reads the window from that point).
+local function myDodge() stub.MyDodge(0.05) end
 
 -- On Forever the game says Overpower isn't usable outside Battle Stance even
 -- right after a dodge, so a warrior in Defensive or Berserker never saw it light
@@ -2477,7 +2473,12 @@ T.test("cdm effects: Overpower lights up after the target dodges, in any stance"
     stance = 1
     stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
     stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); stub.RunTimers()
-    T.falsy(Fx.GlowShown(ess[1]), "Battle Stance, the game says no: someone else's dodge")
+    T.falsy(Fx.GlowShown(ess[1]), "Battle Stance, no combo point: someone else's dodge")
+    myDodge(); stub.RunTimers()
+    T.truthy(Fx.GlowShown(ess[1]), "Battle Stance, your dodge: lit before the game says so")
+    stub.Advance(1)
+    stub.ComboGone(); stub.RunTimers()
+    T.falsy(Fx.GlowShown(ess[1]), "the point gone: the window closed early")
     gameSays = true
     stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
     T.truthy(Fx.GlowShown(ess[1]), "the game says yes")
@@ -2528,7 +2529,7 @@ T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, 
     T.near(CW.Left(ess[1]), 3, 0.001, "someone else's dodge doesn't renew it")
     -- Dodged again while lit: full time back. The target's dodge is Overpower's
     -- trigger, not Revenge's.
-    frame(0.55)
+    frame(0.95)
     myDodge(); stub.RunTimers()
     T.eq(CW.Left(ess[1]), 5, "a new dodge: 5 s again")
     T.near(CW.Left(ess[2]), 4, 0.001, "Revenge isn't renewed by the target's dodge")
