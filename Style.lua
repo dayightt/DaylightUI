@@ -1247,6 +1247,18 @@ function Style.FinishShell(frame, s, outline)
 end
 
 function Style.GetShell(frame) return shellOf[frame] end
+
+-- Puts a shell back under its frame, and its corner caps back over it, after
+-- the frame's level changed: the client doesn't keep a child below its parent
+-- once the parent's level moves, and the background then drew over the
+-- frame's contents.
+function Style.LevelShell(frame)
+    local s = shellOf[frame]
+    if not s then return end
+    local level = frame:GetFrameLevel()
+    s:SetFrameLevel(math.max(0, level - 1))
+    if s.over then s.over:SetFrameLevel(level + 10) end
+end
 -- Every shell created (the login reveal looks for the visible ones).
 function Style.Shells() return pairs(shells) end
 

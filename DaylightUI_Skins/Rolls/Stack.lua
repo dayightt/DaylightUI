@@ -310,7 +310,11 @@ local function cardFor(drop)
     if card then return card, false end
     card = table.remove(spare) or Card.New(RollStack.frame)
     card.leaving, card.clicked = nil, nil
-    if card.restLevel then card:SetFrameLevel(card.restLevel); card.restLevel = nil end
+    if card.restLevel then
+        card:SetFrameLevel(card.restLevel)
+        card.restLevel = nil
+        Style.LevelShell(card)
+    end
     mouseBack(card)
     card:EnableMouse(true)
     card:SetScript("OnEnter", function() RollStack.Layout() end)
@@ -367,6 +371,7 @@ local function leave(rollID, atOnce)
     -- are never drawn through each other.
     card.restLevel = card:GetFrameLevel()
     card:SetFrameLevel(math.max(0, card.restLevel - 3))
+    Style.LevelShell(card)
     Motion.AlphaTo(card, 0, atOnce and 0 or Motion.FAST, true)
     spare[#spare + 1] = card
 end

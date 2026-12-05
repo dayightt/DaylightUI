@@ -1103,6 +1103,17 @@ T.test("rolls stack: a leaving card fades fast, under the card taking its place"
     local b = RW.Drop({ name = "Robe of Volatile Power", link = ROBE, players = SEVEN })
     local leaving, staying = cardFor(S, a), cardFor(S, b)
     local own = leaving:GetFrameLevel()
+    -- The client lifts a child up to its parent's level once the parent's
+    -- level moves (a guess from the card seen dark in game: its background
+    -- drew over the words after being reused).
+    local setLevel = leaving.SetFrameLevel
+    leaving.SetFrameLevel = function(self, l)
+        setLevel(self, l)
+        for _, kid in ipairs({ self:GetChildren() }) do
+            if kid:GetFrameLevel() <= l then kid:SetFrameLevel(l + 1) end
+        end
+    end
+    local shell = DaylightUI.Style.GetShell(leaving)
     local faded
     local real = DaylightUI.Motion.AlphaTo
     DaylightUI.Motion.AlphaTo = function(region, to, dur, hide)
@@ -1118,6 +1129,8 @@ T.test("rolls stack: a leaving card fades fast, under the card taking its place"
     RW.Drop({ name = "Item 9", link = "|cffa335ee|Hitem:999|h[Item 9]|h|r", players = SEVEN })
     St.Layout()
     T.eq(leaving:GetFrameLevel(), own, "a reused card is back at its level")
+    T.truthy(shell:GetFrameLevel() < own, "its background back under its words")
+    T.truthy(shell.over:GetFrameLevel() > own, "its rounded corners back over them")
 end)
 
 T.test("rolls stack: cards come back after PLAYER_ENTERING_WORLD", function()
