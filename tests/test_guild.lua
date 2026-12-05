@@ -1209,6 +1209,35 @@ T.test("card: Remove is off unless you may remove and they rank below you; it as
     clean()
 end)
 
+T.test("card: a long invite word gets its own row instead of spilling out of the button", function()
+    local real, word = _G.GetDisplayedInviteType, _G.REQUEST_INVITE
+    _G.REQUEST_INVITE = "Request to Join Group"   -- the game's English string
+    local kind = "INVITE"
+    _G.GetDisplayedInviteType = function() return kind end
+    local ns = load(showOffline())
+    open(ns)
+    local function inside(f, b)
+        local tw, bw = b.text:GetStringWidth(), b:GetWidth()
+        return tw + ns.Card.BUTTON_ROOM <= bw + 0.5, ("%s: text %d in a %d button"):format(b.text:GetText(), tw, bw)
+    end
+    local f = pick(ns, "Corvin")
+    T.falsy(f.wide, "a plain Invite shares the row with Whisper")
+    T.truthy(inside(f, f.invite)); T.truthy(inside(f, f.whisper))
+    kind = "REQUEST_INVITE"
+    f = pick(ns, "Lirien"); f = pick(ns, "Corvin")
+    T.eq(f.invite.text:GetText(), REQUEST_INVITE)
+    T.truthy(f.wide, "Request to Join Group takes the full width")
+    T.truthy(inside(f, f.invite))
+    local point, rel, relPoint = f.whisper:GetPoint(1)
+    T.eq(point .. " " .. relPoint, "BOTTOMLEFT TOPLEFT", "Whisper sits above Invite, not on top of it")
+    T.truthy(rel == f.invite)
+    kind = "INVITE"
+    f = pick(ns, "Lirien"); f = pick(ns, "Corvin")
+    T.falsy(f.wide, "back on one row for the next member")
+    _G.GetDisplayedInviteType, _G.REQUEST_INVITE = real, word
+    clean()
+end)
+
 T.test("card: Whisper and Invite are off for offline, mobile and remote-chat members, and for yourself", function()
     local spec = showOffline()
     spec.members = GW.Members()

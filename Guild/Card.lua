@@ -241,17 +241,43 @@ function Card.Build(page)
         Card.RemoveHand()
     end
     f.whisper = W().Button(f, WHISPER or L["Whisper"], Card.BUTTON)
-    f.whisper:SetWidth(half)
-    f.whisper:SetPoint("BOTTOMLEFT", f.remove, "TOPLEFT", 0, Card.BUTTON_GAP)
     f.whisper:SetScript("OnClick", function()
         local S = social()
         if S and Card.r and Card.r.name then S.Whisper(Card.r.name) end
     end)
     f.invite = W().Button(f, "", Card.BUTTON)
-    f.invite:SetWidth(half)
-    f.invite:SetPoint("BOTTOMRIGHT", f.remove, "TOPRIGHT", 0, Card.BUTTON_GAP)
     f.invite:SetScript("OnClick", function() if Card.r then ns.Menus.InviteMember(Card.r) end end)
+    f.half = half
+    Card.PlaceButtons(f)
     return f
+end
+
+-- Whisper and Invite share a row when both words fit in half the card. The
+-- invite word changes with the member ("Request to Join Group" when they're in
+-- a group), so a word too long for half gets each button its own full row.
+Card.BUTTON_ROOM = 24
+function Card.PlaceButtons(f)
+    local function fits(b)
+        local w = b.text:GetStringWidth()
+        return type(w) == "number" and w + Card.BUTTON_ROOM <= f.half
+    end
+    local wide = not (fits(f.whisper) and fits(f.invite))
+    if f.wide == wide then return end
+    f.wide = wide
+    f.whisper:ClearAllPoints()
+    f.invite:ClearAllPoints()
+    if wide then
+        local full = 2 * f.half + Card.BUTTON_GAP
+        f.whisper:SetWidth(full)
+        f.invite:SetWidth(full)
+        f.invite:SetPoint("BOTTOMLEFT", f.remove, "TOPLEFT", 0, Card.BUTTON_GAP)
+        f.whisper:SetPoint("BOTTOMLEFT", f.invite, "TOPLEFT", 0, Card.BUTTON_GAP)
+    else
+        f.whisper:SetWidth(f.half)
+        f.invite:SetWidth(f.half)
+        f.whisper:SetPoint("BOTTOMLEFT", f.remove, "TOPLEFT", 0, Card.BUTTON_GAP)
+        f.invite:SetPoint("BOTTOMRIGHT", f.remove, "TOPRIGHT", 0, Card.BUTTON_GAP)
+    end
 end
 
 -- Whisper and invite reach someone in the game itself: not offline, not on the
@@ -324,6 +350,7 @@ function Card.Fill(r)
     local kind = ns.Menus.InviteKind(r)
     local word = kind == "SUGGEST_INVITE" and SUGGEST_INVITE or kind == "REQUEST_INVITE" and REQUEST_INVITE or PARTY_INVITE
     f.invite.text:SetText(word or L["Invite"])
+    Card.PlaceButtons(f)
     f.invite.SetOff(not reach)
     f.remove.SetOff(not Card.CanRemove(r))
 end
