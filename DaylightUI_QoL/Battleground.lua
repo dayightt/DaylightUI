@@ -60,6 +60,7 @@ Bg.START_BIG = 11          -- big numbers from here, where the game switches too
 Bg.COUNT_SIZE = 64         -- the big numbers (display art, like the pull timer's)
 Bg.ACCENT_FROM = 3         -- the last seconds in the accent
 Bg.BURST = 2.2             -- how large the last number swells as it goes
+Bg.BURST_SWELL = 0.6       -- the share of the swell before the fade starts
 Bg.RING_FROM = 0.5         -- the ring's size at the start of the burst, in numbers' heights
 Bg.RING_TO = 4             -- and at its end
 Bg.COUNT_MOVER = "qol.bgcount"
@@ -918,9 +919,24 @@ local function veil()
     end)
 end
 
+-- At zero the game frees its countdown and plays its faction logo for over a
+-- second; giving the frame back before that ends would show the logo halfway.
+local unveilWaiting = false
 local function unveil()
-    for t in pairs(veiled) do t:SetAlpha(1) end
-    wipe(veiled)
+    for t in pairs(veiled) do
+        local go = t.GoTextureAnim
+        if not (go and go:IsPlaying()) then
+            t:SetAlpha(1)
+            veiled[t] = nil
+        end
+    end
+    if next(veiled) and not unveilWaiting then
+        unveilWaiting = true
+        C_Timer.After(Motion.NORMAL, function()
+            unveilWaiting = false
+            if not start then unveil() end
+        end)
+    end
 end
 
 -- The big numbers' size, from the setting; kept when it hasn't changed.
@@ -983,14 +999,14 @@ function barWanted()
     return start ~= nil and start.endAt - GetTime() >= Bg.START_BIG
 end
 
-local function ease(p)
-    if p <= 0 then return 0 end
-    if p >= 1 then return 1 end
-    return 1 - (1 - p) ^ 3
+-- Motion.Tween hands its step an eased value; this is the plain time back.
+local function plainTime(e)
+    return 1 - (1 - math.min(1, math.max(0, e))) ^ (1 / 3)
 end
 
--- The last number swells and fades while a ring of light in the accent
--- races out from it and a glow flashes behind.
+-- The last number swells while a ring of light in the accent races out from
+-- it and a glow flares behind, then all of it fades: two slow steps, so the
+-- moment reads before it goes.
 local function burst()
     local host, ring, glow = count.host, count.ring, count.glow
     local function done()
@@ -1004,24 +1020,38 @@ local function burst()
     if not Motion.On() then return done() end
     -- Without the burst the last number only fades.
     if not on("bgBurst") then
-        Motion.Tween("qol:bgburst", 1, 0, Motion.FAST, function(a) host:SetAlpha(a) end, done)
+        Motion.Tween("qol:bgburst", 0, 1, Motion.NORMAL, function(e)
+            host:SetAlpha(1 - plainTime(e))
+        end, done)
         return
     end
+    local n = count.size or Bg.COUNT_SIZE
+    local swell = 1 + (Bg.BURST - 1) * Bg.BURST_SWELL
+    local ringMid = Bg.RING_FROM + (Bg.RING_TO - Bg.RING_FROM) * Bg.BURST_SWELL
     Style.PaintAccent(ring, 1)
     Style.PaintAccent(glow, 1)
+    glow:SetSize(n * 3, n * 3)
     ring:Show()
     glow:Show()
-    Motion.Tween("qol:bgburst", 0, 1, Motion.SLOW, function(p)
-        local e = ease(p)
-        host:SetScale(1 + (Bg.BURST - 1) * e)
-        host:SetAlpha(1 - e)
-        local n = count.size or Bg.COUNT_SIZE
-        local size = n * (Bg.RING_FROM + (Bg.RING_TO - Bg.RING_FROM) * e)
+    local function fade(e)
+        local p = plainTime(e)
+        host:SetScale(swell + (Bg.BURST - swell) * e)
+        host:SetAlpha(1 - p)
+        local size = n * (ringMid + (Bg.RING_TO - ringMid) * e)
         ring:SetSize(size, size)
         ring:SetAlpha(1 - p)
-        glow:SetSize(n * 3, n * 3)
-        glow:SetAlpha(0.8 * (1 - e))
-    end, done)
+        glow:SetAlpha(0.8 * (1 - p))
+    end
+    Motion.Tween("qol:bgburst", 0, 1, Motion.SLOW, function(e)
+        host:SetScale(1 + (swell - 1) * e)
+        host:SetAlpha(1)
+        local size = n * (Bg.RING_FROM + (ringMid - Bg.RING_FROM) * e)
+        ring:SetSize(size, size)
+        ring:SetAlpha(1)
+        glow:SetAlpha(0.8 * e)
+    end, function()
+        Motion.Tween("qol:bgburst", 0, 1, Motion.SLOW, fade, done)
+    end)
 end
 
 -- The countdown ticks on a frame of its own: the big numbers' frame stays

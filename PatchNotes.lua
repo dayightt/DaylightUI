@@ -17,6 +17,7 @@ DUI.PatchNotes = {
     }, changed = {
         { "Loot rolls", "Loot roll cards are smaller and tidier, list only the top few players in a raid or battleground, and once you pick, the roll buttons fade away" },
     }, fixed = {
+        { "Quality of Life", "The battleground start countdown's last burst no longer vanishes in a blink, and the game's faction logo no longer pops in halfway after it" },
         { "Tooltips", "A long \"Requires\" line, like Hamstring's stances, now looks like the other short facts instead of the spell's description" },
         { "Controller", "Searching or switching tabs in the options window no longer leaves the D-pad stuck on a hidden row" },
         { "Loot rolls", "Roll cards no longer jump around: a list opens once everyone has rolled or when you click it, and nothing moves while your mouse is on the rolls" },
