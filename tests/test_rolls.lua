@@ -1075,6 +1075,29 @@ T.test("rolls stack: nothing moves under the mouse while you roll", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Seen in game: held under the mouse after a pick, the buttons all stayed as
+-- they were and the roll looked stuck. The others fade out at once, the pick
+-- stays lit; a pick taken back (no in the bind box) brings them back.
+T.test("rolls stack: after a pick the other buttons fade at once", function()
+    local S, RW = rollsLogin()
+    local St = S.RollStack
+    local id = RW.Drop({ name = "Item 1", link = "|cffa335ee|Hitem:991|h[Item 1]|h|r", players = SEVEN })
+    RW.Drop({ name = "Item 2", link = "|cffa335ee|Hitem:992|h[Item 2]|h|r", players = SEVEN })
+    local card = cardFor(S, id)
+    St.frame.__over = true
+    card.buttons.greed:Click()
+    settle()
+    T.near(card.buttons.greed:GetAlpha(), 1, 0.01, "your pick stays")
+    T.truthy(card.buttons.greed.active, "lit")
+    for _, kind in ipairs({ "need", "pass" }) do
+        local b = card.buttons[kind]
+        T.near(b:GetAlpha(), 0, 0.01, kind .. " fades out")
+        T.falsy(b:IsMouseEnabled(), kind .. " takes no clicks")
+    end
+    St.frame.__over = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Picked to open under the mouse, a list still does with the mouse on the rolls.
 T.test("rolls stack: with lists on mouseover, hover still opens one while held", function()
     local S, RW = rollsLogin()

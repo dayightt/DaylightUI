@@ -595,6 +595,16 @@ local function layButtons(card, drop, settings)
                 b.SetIcon("roll-" .. kind .. ".png")
             end
             b.SetActive(drop.mine == kind or drop.pending == kind)
+            -- Once you've picked, the other buttons fade out at once and take
+            -- no clicks; the row itself folds when the card may change size.
+            local picked = drop.mine or drop.pending
+            local gone = picked ~= nil and picked ~= kind
+            if b.gone ~= gone then
+                b.gone = gone
+                b:EnableMouse(not gone)
+                if gone and GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+                Motion.AlphaTo(b, gone and 0 or 1, Motion.FAST)
+            end
         end
     end
     local P, G = RollCard.PAD, RollCard.GAP
