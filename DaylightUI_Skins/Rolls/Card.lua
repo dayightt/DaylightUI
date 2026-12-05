@@ -615,13 +615,13 @@ local function layButtons(card, drop, settings)
             -- Once you've picked, every button fades out at once and takes no
             -- clicks (the line above says what you picked); the row itself
             -- folds when the card may change size.
+            -- Asked every time, not only when the pick changes: a button left
+            -- faded from an earlier roll stayed invisible on a new one.
             local gone = yourPick(drop) ~= nil
-            if b.gone ~= gone then
-                b.gone = gone
-                b:EnableMouse(not gone)
-                if gone and GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
-                Motion.AlphaTo(b, gone and 0 or 1, Motion.FAST)
-            end
+            if gone and b.gone ~= gone and GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+            b.gone = gone
+            b:EnableMouse(not gone)
+            Motion.AlphaTo(b, gone and 0 or 1, Motion.FAST)
         end
     end
     local P, G = RollCard.PAD, RollCard.GAP

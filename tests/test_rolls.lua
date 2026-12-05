@@ -1557,6 +1557,22 @@ T.test("rolls stack: a new roll raising the stack leaves every card's background
     end
 end)
 
+T.test("rolls card: a button left faded comes back on the next fill of an unpicked roll", function()
+    local S, RW = rollsLogin()
+    local St = S.RollStack
+    local id = RW.Drop({ name = "Traveler's Helm", link = RING, players = SEVEN })
+    tick(S, 1); settle()
+    local card = cardFor(S, id)
+    local b = card.buttons.need
+    -- Faded with a goal left behind and nothing running toward it.
+    b:SetAlpha(0)
+    b.__duiAlphaKey.goal = 1
+    RW.Pick(id, "Bram Holloway", "need")
+    tick(S, 1); settle()
+    T.eq(b:GetAlpha(), 1, "back in sight")
+    T.truthy(b:IsMouseEnabled(), "and clickable")
+end)
+
 -- A battleground or raid roll: forty players.
 local function forty()
     local list = {}

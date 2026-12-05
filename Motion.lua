@@ -676,7 +676,9 @@ function Motion.AlphaTo(region, to, dur, hide)
     local from = region:GetAlpha()
     if DUI.IsSecret(from) then from = to end
     local snap = type(dur) == "number" and dur <= 0
-    if key.goal == to and from ~= to and not snap then return end
+    -- Already on its way there: let it finish. Only while a tween really runs,
+    -- so a goal left behind never strands the region short of it.
+    if key.goal == to and from ~= to and not snap and tweens[key] then return end
     key.goal, key.to, key.hide = to, to, hide
     Motion.Tween(key, from, to, dur or Motion.FAST, key.step, key.done)
 end
