@@ -30,31 +30,15 @@ function Menus.ClearUnread(clubId)
     DUI.Fire("GuildRoster")
 end
 
--- Names the game's invite box offers: online, not in a guild, not Battle.net
--- (AUTOCOMPLETE_LIST.GUILD_INVITE). Without the client's flags, none.
-function Menus.InviteNames(text)
-    local out = {}
-    local get = type(C_AutoComplete) == "table" and C_AutoComplete.GetAutoCompleteResults
-    local F = type(Enum) == "table" and Enum.AutoCompleteEntryFlag
-    if type(get) ~= "function" or type(F) ~= "table" or not (F.Online and F.InGuild and F.Bnet) then return out end
-    if type(text) ~= "string" or text == "" then return out end
-    local results = get(text, DUI.Widgets.COMPLETE_MAX, #text, true, F.Online, bit.bor(F.InGuild, F.Bnet))
-    for _, r in ipairs(type(results) == "table" and results or {}) do
-        local n = type(r) == "table" and r.name
-        if type(n) == "string" and not DUI.IsSecret(n) then out[#out + 1] = { insert = n, from = 1, to = #text, label = n } end
-    end
-    return out
-end
-
--- The client refuses the guild's invite, rank, removal, leader and leave calls
--- from any addon code, even inside a click (seen in game: the "blocked from an
--- action only available to the Blizzard UI" box). The game's own slash commands
+-- The client refuses the guild's rank, removal, leader and leave calls from any
+-- addon code, even inside a click (seen in game: the "blocked from an action
+-- only available to the Blizzard UI" box). The game's own secure slash commands
 -- make the same calls, and a secure macro button runs them as the game's code.
 -- So each of these is a macro line clicked by the player: W.Ask's macro Yes, or
 -- a menu row's hand-over button.
-local SLASH = { invite = "GUILD_INVITE", remove = "GUILD_UNINVITE", promote = "GUILD_PROMOTE",
+local SLASH = { remove = "GUILD_UNINVITE", promote = "GUILD_PROMOTE",
                 demote = "GUILD_DEMOTE", leader = "GUILD_LEADER", leave = "GUILD_LEAVE" }
-local SLASH_WORD = { invite = "/ginvite", remove = "/gremove", promote = "/gpromote",
+local SLASH_WORD = { remove = "/gremove", promote = "/gpromote",
                      demote = "/gdemote", leader = "/gleader", leave = "/gquit" }
 
 -- The macro line for one of the actions above: "/gpromote Name". A name can't
@@ -69,12 +53,39 @@ function Menus.Slash(action, name)
     return word .. " " .. name
 end
 
--- The game's ADD_GUILDMEMBER box: a name, then the game's /ginvite.
-function Menus.Invite()
-    DUI.Widgets.Ask({ key = "prompt", text = ADD_GUILDMEMBER_LABEL or L["Add Guild Member:"],
-        yes = ACCEPT or L["Accept"], no = CANCEL or L["Cancel"],
-        input = { initial = "", complete = Menus.InviteNames },
-        macro = function(name) return Menus.Slash("invite", name) end })
+-- Inviting is stricter still: the client refuses C_GuildInfo.Invite from any
+-- macro too, the game's own /ginvite in a secure button included (seen in game:
+-- "A macro script has been blocked from an action only available to the
+-- Blizzard UI"). Only the game's own Add Guild Member box may send it. So an
+-- invite control hands over: one secure click opens the game's guild window on
+-- the guild (its OnShow switches its Invite button on) and then clicks that
+-- Invite button through a secure click button, which opens the game's box.
+Menus.INVITE_CLICKER = "DaylightUIGuildInvite"
+Menus.INVITE_ATTRS = { type1 = "macro",
+    macrotext1 = "/click GuildMicroButton\n/click " .. Menus.INVITE_CLICKER }
+
+-- The secure button the macro's second line clicks, aimed at the game's Invite
+-- button. Made and aimed just before the click, out of combat.
+function Menus.InviteClicker()
+    if InCombatLockdown() then return end
+    local b = Menus.clicker
+    if not b then
+        b = CreateFrame("Button", Menus.INVITE_CLICKER, UIParent, "SecureActionButtonTemplate")
+        b:Hide()
+        b:RegisterForClicks("AnyUp")
+        b:SetAttribute("useOnKeyDown", false)   -- /click sends an up click
+        b:SetAttribute("type", "click")
+        Menus.clicker = b
+    end
+    local g = _G.CommunitiesFrame
+    b:SetAttribute("clickbutton", type(g) == "table" and type(g.InviteButton) == "table" and g.InviteButton or nil)
+end
+
+-- Lays the invite hand-over on a control: the game's window lent on the guild,
+-- then the clicks above. enter and leave as Window.Handing's.
+function Menus.InviteHand(control, enter, leave)
+    local lend = ns.Clubs.LendOn(ns.Data.ClubId())
+    ns.Window.Handing(control, function(button) Menus.InviteClicker(); lend(button) end, enter, leave, Menus.INVITE_ATTRS)
 end
 
 -- The game's CONFIRM_GUILD_LEAVE, asked with W.Ask.
@@ -212,7 +223,6 @@ function Menus.Club(owner, gear)
     local function lit(row, on) if row.hl then row.hl:SetShown(on) end end
     DUI.Widgets.OpenMenu(owner, keys, values, nil, function(key)
         if key == "clear" then Menus.ClearUnread(club.id)
-        elseif key == "invite" then Menus.Invite()
         elseif key == "chat" then Menus.ChatSettings()
         elseif key == "leave" then Menus.Leave() end
         -- The game's windows open only through the hand-over button (out of
@@ -220,7 +230,9 @@ function Menus.Club(owner, gear)
     end, nil, {
         atCursor = not gear, titles = { title = true }, hints = hints,
         over = function(row, key)
-            if key and Menus.HAND[key] then
+            if key == "invite" then
+                Menus.InviteHand(row, function(r) lit(r, true) end, function(r) lit(r, false) end)
+            elseif key and Menus.HAND[key] then
                 ns.Window.Handing(row, lend, function(r) lit(r, true) end, function(r) lit(r, false) end)
             else
                 ns.Window.Handing(row, nil)

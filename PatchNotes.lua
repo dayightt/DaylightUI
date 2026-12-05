@@ -29,6 +29,7 @@ DUI.PatchNotes = {
         { "Cooldown Manager", "A tracked buff or debuff set to show only in some forms, like Rake in Cat Form, now hides in the others" },
         { "Action bars", "Switching talent sets no longer fills your empty buttons with spells from the other set" },
         { "Guild", "\"Request to Join Group\" on a member's card no longer spills out of its button" },
+        { "Guild", "Invite to guild no longer gets a \"macro script has been blocked\" box: it opens the game's own invite box" },
         { "Quests", "The quest list beside the world map no longer covers the map's close button" },
         { "Professions", "A profession tab that didn't switch no longer lights up over the old list; clicking it again opens it" },
         { "Damage numbers", "The preview on the Damage numbers page now draws hits with the game's thick outline and yellow spell hits" },

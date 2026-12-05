@@ -1244,6 +1244,16 @@ end
 -- Invite and Promote run from a click on an addon's menu. The game's secure slash
 -- commands (/ginvite, /gpromote...) run inside a secure macro click are allowed.
 -- Returns true when the call may run.
+-- A call the client refuses from any macro, even a secure one with no addon
+-- taint: the game's "A macro script has been blocked from an action only
+-- available to the Blizzard UI" box. Seen in game with the guild's Invite run
+-- by a secure /ginvite macro button. Returns true when the call may run.
+function stub.NotFromMacro(what)
+    if (stub.inMacro or 0) == 0 then return true end
+    stub.errors[#stub.errors + 1] = "MACRO_ACTION_FORBIDDEN: " .. what
+    return false
+end
+
 function stub.SecureOnly(what)
     if (stub.inSecure or 0) > 0 then return true end
     stub.errors[#stub.errors + 1] = "ADDON_ACTION_FORBIDDEN: " .. what
@@ -2821,9 +2831,21 @@ function stub.SecureClick(b, button, down)
             if text == "/reload" then ReloadUI()
             elseif useItem then useBagItem(useItem)
             elseif type(text) == "string" then
-                -- A macro runs its lines one after another.
-                for line in string.gmatch(text, "[^\n]+") do slashLine(line) end
+                -- A macro runs its lines one after another. stub.inMacro says a
+                -- call runs from a macro: some calls refuse that (stub.NotFromMacro).
+                stub.inMacro = (stub.inMacro or 0) + 1
+                local okm, errm = pcall(function()
+                    for line in string.gmatch(text, "[^\n]+") do slashLine(line) end
+                end)
+                stub.inMacro = stub.inMacro - 1
+                if not okm then error(errm, 0) end
             end
+        end
+        -- SECURE_ACTIONS.click: clicks the "clickbutton" frame. A disabled
+        -- button's Click does nothing.
+        if acts and attr("type") == "click" then
+            local d = attr("clickbutton")
+            if type(d) == "table" and d.Click and not (d.IsEnabled and not d:IsEnabled()) then d:Click(button) end
         end
         -- SECURE_ACTIONS.item (SecureTemplates.lua): an item that can be worn and
         -- isn't is equipped by name, whatever else it does; anything else is used.
