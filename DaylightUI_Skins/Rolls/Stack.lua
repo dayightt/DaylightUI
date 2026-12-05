@@ -577,9 +577,10 @@ layout = function()
         order[i] = card
         card:SetWidth(s.width or 260)
         local look = card.look
-        if hold and not new and look and card.drop == d then
+        if hold and not new and look and card.drop == d and i < #shown then
             -- Held: the card keeps its look; only a click of yours changes it,
-            -- or the mouse with a list picked to open under it.
+            -- or the mouse with a list picked to open under it. The last card
+            -- has nothing beyond it to push, so it settles at once.
             local open
             if s.list == "auto" then
                 open = chosen[d.rollID]

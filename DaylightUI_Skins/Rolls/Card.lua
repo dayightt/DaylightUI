@@ -90,6 +90,14 @@ RollCard.Word = word
 
 local function hex(c) return DUI.Win.Parts.Hex(c) end
 
+-- Your pick: the game's word on it, or the button you pressed once the game
+-- took it without its "this item will bind" box. While that box asks, nothing
+-- is picked yet: say no and the buttons are still there.
+local function yourPick(drop)
+    return drop.mine or (not drop.asking and drop.pending) or nil
+end
+RollCard.Picked = yourPick
+
 -- In the roll list's name style (first names by default), but in full when
 -- two on the roll share a first name, so they tell apart.
 local function shownName(p, drop)
@@ -509,17 +517,19 @@ local function summary(drop)
         return T.noResult
     end
     if drop.tied then return T.tied end
+    local pick = yourPick(drop)
     local picked, total, rolled = 0, 0, false
     for _, p in pairs(drop.players) do
         total = total + 1
-        if p.pick then picked = picked + 1 end
+        -- Yours counts once pressed, before the game's own word on it.
+        if p.pick or (p.self and pick) then picked = picked + 1 end
         if p.roll and not p.self then rolled = true end
     end
     -- Without the Loot History only players who spoke are known: no total.
     local known = drop.lootListKey ~= nil
-    if drop.mine then
+    if pick then
         if rolled then return T.rolling end
-        local mine = pop .. word(drop.mine) .. "|r"
+        local mine = pop .. word(pick) .. "|r"
         if known and total > picked then return T.mineCount:format(mine, picked, total) end
         return T.mine:format(mine)
     end
@@ -598,7 +608,7 @@ local function layButtons(card, drop, settings)
             -- Once you've picked, every button fades out at once and takes no
             -- clicks (the line above says what you picked); the row itself
             -- folds when the card may change size.
-            local gone = (drop.mine or drop.pending) ~= nil
+            local gone = yourPick(drop) ~= nil
             if b.gone ~= gone then
                 b.gone = gone
                 b:EnableMouse(not gone)
@@ -656,7 +666,7 @@ end
 -- Still waiting on your pick: the card stays small, its list only a row of
 -- ticks, so your buttons are what you see.
 local function yourTurn(drop)
-    return drop ~= nil and not (drop.mine or drop.done or drop.watch)
+    return drop ~= nil and not (yourPick(drop) or drop.done or drop.watch)
 end
 
 -- Whether the group list shows: never before you've picked; then the stack
@@ -676,7 +686,7 @@ function RollCard.Height(card, look)
     if not drop then return h end
     h = h + (card.nameExtra or 0) + (card.sumExtra or 0)
     if not drop.done then h = h + RollCard.TIMER end
-    if not drop.done and not drop.mine then h = h + (s.buttonSize or 24) + 8 end
+    if not drop.done and not yourPick(drop) then h = h + (s.buttonSize or 24) + 8 end
     if open then h = h + #listed(drop, s) * RollCard.ROW end
     return h
 end
@@ -795,7 +805,7 @@ function RollCard.Fill(card, drop, look)
         card.bar.fill:SetAlpha(1)
     end
     layButtons(card, drop, s)
-    easeBox(card, card.buttonBox, size(card.buttonBox, (drop.done or drop.mine) and 0 or (s.buttonSize or 24) + 8), dur or Motion.NORMAL)
+    easeBox(card, card.buttonBox, size(card.buttonBox, (drop.done or yourPick(drop)) and 0 or (s.buttonSize or 24) + 8), dur or Motion.NORMAL)
     easeBox(card, card.sumBox, RollCard.SUM + (card.sumExtra or 0), 0)
     card.sum:SetText(summary(drop))
 

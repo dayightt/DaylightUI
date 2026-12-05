@@ -1945,3 +1945,47 @@ T.test("rolls speed: reading a loot line makes no table per pattern", function()
     local KB = require("helpers").garbageMadeBy(function() S.RollChat.Parse(line) end, 200)
     T.truthy(KB < 4, "about nothing per plain loot line, got " .. KB .. " KB for 200")
 end)
+
+-- Seen in game: one roll, picked with the mouse still on it, kept an empty
+-- band where its buttons were. Nothing sits beyond the last card to push.
+T.test("rolls stack: the last card folds its buttons at once, mouse or not", function()
+    local S, RW = rollsLogin()
+    local St = S.RollStack
+    local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    local card = cardFor(S, id)
+    St.frame.__over = true
+    card.buttons.greed:Click()
+    settle()
+    T.near(card.buttonBox:GetHeight(), 0, 0.01, "no empty band")
+    St.frame.__over = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game's bind box asks before it takes the pick: say no and the
+-- buttons must still be there to press.
+T.test("rolls card: while the game's bind box asks, the buttons stay in reach", function()
+    local S, RW = rollsLogin()
+    local id = RW.Drop({ name = "Band of Accuria", link = RING, bop = true, players = SEVEN })
+    local card = cardFor(S, id)
+    card.buttons.need:Click()
+    settle()
+    for _, kind in ipairs({ "need", "greed", "pass" }) do
+        local b = card.buttons[kind]
+        T.near(b:GetAlpha(), 1, 0.01, kind .. " still shows")
+        T.truthy(b:IsMouseEnabled(), kind .. " still takes a click")
+    end
+    RW.Confirm(id)
+    settle()
+    T.near(card.buttons.greed:GetAlpha(), 0, 0.01, "gone once the game took it")
+end)
+
+-- A pick the game took counts before its own chat line arrives.
+T.test("rolls card: your pick shows before the game's chat line", function()
+    local S, RW = rollsLogin()
+    local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    local card = cardFor(S, id)
+    S.RollData.Press(id, "greed")
+    settle()
+    T.truthy((card.sum:GetText() or ""):find(_G.GREED or "Greed", 1, true), "the line says Greed: " .. tostring(card.sum:GetText()))
+    T.near(card.buttonBox:GetHeight(), 0, 0.01, "the buttons fold")
+end)
