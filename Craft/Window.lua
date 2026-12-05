@@ -290,10 +290,15 @@ function Craft.TabCaster(f, b, spellID)
                 -- lays it again: the profession it opened is the open one now, and
                 -- the open one's tab casts nothing.
                 local btn = Craft.tabCaster.button
+                local cast = btn and btn:GetAttribute("type1")
                 if btn and not InCombatLockdown() then btn:SetAttribute("type1", nil) end
                 if f.tab == row.id then return end
-                Win.PickTab(f, row.id)
                 if DUI.Sound then DUI.Sound.Play("click") end
+                -- The tab is picked once the game has really switched (Craft.Refill).
+                -- A cast can open nothing (seen in game: Blacksmithing's tab stayed lit
+                -- over Mining's list), so a click that cast nothing opens the
+                -- profession by its skill line, from the click itself.
+                if not cast then Craft.Switch(row.id) end
             end })
         f:HookScript("OnHide", function() Craft.tabCaster.Hide() end)
     end
