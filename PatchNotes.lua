@@ -18,6 +18,7 @@ DUI.PatchNotes = {
     }, fixed = {
         { "Loot rolls", "Roll cards no longer jump around: a list opens once everyone has rolled or when you click it, and nothing moves while your mouse is on the rolls" },
         { "Proc Alerts", "Overpower now lights up every time your attack is dodged, in any stance, and never for other players' dodges" },
+        { "Cast bars", "The cast timer no longer shows a gap before the dot (\"2 .4\")" },
     } },
     { version = "2.6.2", date = "2026-12-04", summary = "Fade groups, a Pet Target frame, XP orbs that burst from your kill, and lots of fixes.", new = {
         { "Fade", "Fade groups: bars in one group fade out and come back together (General > Fade)" },
