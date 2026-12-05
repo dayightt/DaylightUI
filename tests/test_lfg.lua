@@ -197,14 +197,43 @@ T.test("lfg: closing ours hides the game's; the game's key again closes ours", f
     T.falsy(DaylightUI.Win.IsOpen(f), "ours follows")
 end)
 
-T.test("lfg: the category chips list what's there at your level", function()
+-- The button in a list with this word.
+local function chipOf(list, word)
+    for _, b in ipairs(list) do
+        if b:IsShown() and b.text:GetText() == word then return b end
+    end
+end
+
+-- How many rows of buttons a list is laid out in.
+local function chipRows(list)
+    local ys, n = {}, 0
+    for _, b in ipairs(list) do
+        local y = b:IsShown() and select(5, b:GetPoint(1))
+        if y and not ys[y] then ys[y] = true; n = n + 1 end
+    end
+    return n
+end
+
+-- The names the category buttons offer.
+local function categoryChoices(ns)
+    local names = {}
+    for _, c in ipairs(ns.Data.Categories()) do names[#names + 1] = c.name end
+    return table.concat(names, ", ")
+end
+
+T.test("lfg: the category buttons list what's there at your level", function()
     local ns = load()
     open(ns)
-    local chips = {}
-    for _, b in ipairs(ns.Listing.page.catChips) do if b:IsShown() then chips[#chips + 1] = b.text:GetText() end end
-    T.eq(table.concat(chips, ", "), "Dungeons, Quests & Zones, Custom", "Raids: nothing at level 14")
+    T.eq(categoryChoices(ns), "Dungeons, Quests & Zones, Custom", "Raids: nothing at level 14")
+    local page = ns.Listing.page
+    local shown = {}
+    for _, b in ipairs(page.catChips) do if b:IsShown() then shown[#shown + 1] = b.text:GetText() end end
+    T.eq(table.concat(shown, ", "), "Dungeons, Quests & Zones, Custom", "a button for each")
+    T.isnil(page.cat, "buttons, no drop-down")
+    T.isnil(page.catLabel, "the buttons name themselves: no word over them")
+    T.eq(page.sortByLabel:GetText(), "Sort by")
+    T.truthy(chipOf(page.catChips, ns.Data.Category(ns.Listing.cat).name).active, "the listing's category is lit")
 end)
-
 T.test("lfg: the header's gear shows every level, as the game's finder's does", function()
     local ns = load()
     local f = open(ns)
@@ -219,9 +248,7 @@ T.test("lfg: the header's gear shows every level, as the game's finder's does", 
     stub.Key(function() pick(keys[1]) end)
     frame(5)
     T.eq(opts.checked(keys[1]), true)
-    local chips = {}
-    for _, b in ipairs(ns.Listing.page.catChips) do if b:IsShown() then chips[#chips + 1] = b.text:GetText() end end
-    T.truthy(table.concat(chips, ", "):find("Raids", 1, true), "Raids at level 14 once every level shows")
+    T.truthy(categoryChoices(ns):find("Raids", 1, true), "Raids at level 14 once every level shows")
 end)
 
 T.test("lfg: Find a group's tab searches the dungeons at your level and lists groups, then solo players", function()
@@ -322,38 +349,96 @@ T.test("lfg: picking an activity narrows the list without searching again", func
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- Seen in game in French: "Champs de bataille" and "Personnalisé" ran past the
--- window's edge. Long names wrap to a second row and the activity button and
--- list move down under them.
-T.test("lfg: long category names wrap inside the window", function()
-    local names = {}
-    for id, c in pairs(LW.CATEGORIES) do names[id] = c.name end
-    LW.CATEGORIES[2].name, LW.CATEGORIES[116].name = "Donjons", "Champs de bataille et zones"
-    LW.CATEGORIES[120].name = "Personnalisé"
-    local ok, err = pcall(function()
-        local ns = load()
-        open(ns)
-        tab(ns, "find")
-        local page = ns.Browse.page
-        local right, bottom = ns.Browse.Width(page) - ns.Browse.EDGE, 0
-        for _, b in ipairs(page.chips) do
-            if b:IsShown() then
-                local _, _, _, x, y = b:GetPoint(1)
-                T.truthy(x + b:GetWidth() <= right, b.text:GetText() .. " ends at " .. (x + b:GetWidth()) .. " of " .. right)
-                bottom = math.max(bottom, -y + b:GetHeight())
-            end
-        end
-        local _, _, _, _, ay = page.act:GetPoint(1)
-        T.truthy(-ay > bottom, "the activity button under the last row")
-        local sy
-        for n = 1, page.stack.scroll:GetNumPoints() do
-            local p, _, _, _, py = page.stack.scroll:GetPoint(n)
-            if p == "TOPLEFT" then sy = py end
-        end
-        T.truthy(-sy >= -ay + page.act:GetHeight(), "the list under the activity button")
-    end)
-    for id, n in pairs(names) do LW.CATEGORIES[id].name = n end
-    if not ok then error(err, 0) end
+-- The categories are buttons (one click picks and searches) with their word over them, in one
+-- panel with the activity's drop-down, the roles and the buttons.
+T.test("lfg: category buttons and the activity drop-down sit in labeled panel; the list under it", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "find")
+    local page = ns.Browse.page
+    T.truthy(#page.chips >= 2, "a button for each category")
+    T.isnil(page.cat, "no category drop-down")
+    -- The filters sit in a panel with a bar down its left edge, and the list under it.
+    T.truthy(page.panel.fill:IsShown() and page.panel.edge:IsShown(), "the panel and its side bar")
+    local function top(f) for n = 1, f:GetNumPoints() do local pt, _, _, _, py = f:GetPoint(n); if pt == "TOPLEFT" then return py end end end
+    T.truthy(-top(page.stack.scroll) >= -top(page.panel) + page.panel:GetHeight(), "the list under the panel")
+    T.truthy(-select(5, page.refresh:GetPoint(1)) + page.refresh:GetHeight() <= -top(page.panel) + page.panel:GetHeight(), "Refresh inside it")
+    T.truthy(page.act.chevron, "the activity is a menu button")
+    T.truthy(type(page.act:GetWidth()) == "number" and page.act:GetWidth() > 100)
+    T.isnil(page.catLabel, "no word over the category buttons")
+    T.isnil(page.actLabel, "nor over the activity")
+    T.truthy(-top(page.chips[1]) <= ns.Browse.PANEL_Y + 12 + 0.5, "the buttons start at the panel's padding")
+    T.truthy(-select(5, page.act:GetPoint(1)) >= -top(page.chips[1]) + page.chips[1]:GetHeight(), "the activity under the buttons")
+    T.eq(page.needs[1].text:GetText(), "Tank")
+    T.eq(page.rolesLabel:GetText(), "Roles")
+    for _, b in ipairs(page.needs) do
+        T.truthy(b.icon and b.text:GetText() ~= "", "badge and word: " .. tostring(b.text:GetText()))
+    end
+    T.truthy(-select(5, page.rolesLabel:GetPoint(1)) >= -select(5, page.act:GetPoint(1)) + page.act:GetHeight(), "the roles under the activity")
+    T.eq(page.chips[1].text:GetText(), "Dungeons")
+    T.truthy(page.chips[1].active, "the shown category is lit")
+    -- One click on another category picks it and searches it.
+    local before = #LW.Calls("Search")
+    local quests
+    for _, b in ipairs(page.chips) do if b.text:GetText() == "Quests & Zones" then quests = b end end
+    T.truthy(quests, "Quests & Zones is a button")
+    stub.Key(function() quests:GetScript("OnClick")(quests) end)
+    T.truthy(#LW.Calls("Search") > before, "the click searches")
+    T.truthy(quests.active and not page.chips[1].active, "and it is the lit one")
+    -- Reset: the first category again, searched at once.
+    frame(20)
+    local sent = #LW.Calls("Search")
+    stub.Key(function() page.reset:GetScript("OnClick")(page.reset) end)
+    T.truthy(page.chips[1].active, "back to the first category")
+    T.truthy(#LW.Calls("Search") > sent, "and it searches")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: Find's buttons wrap and the activity follows the window while it is dragged", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "find")
+    local page = ns.Browse.page
+    local function rowsOf()
+        local ys = {}
+        for _, b in ipairs(page.chips) do if b:IsShown() then ys[select(5, b:GetPoint(1))] = true end end
+        local n = 0
+        for _ in pairs(ys) do n = n + 1 end
+        return n
+    end
+    page:GetScript("OnSizeChanged")(page, 1100, 500)
+    local wide = rowsOf()
+    local wideTop = -select(5, page.stack.scroll:GetPoint(1))
+    page:GetScript("OnSizeChanged")(page, 300, 500)
+    T.truthy(rowsOf() > wide, "a narrow window wraps the categories onto more rows")
+    T.truthy(page.act:GetWidth() <= 300 - 2 * 16 - 2 * 12, "the activity stays inside the panel: " .. page.act:GetWidth())
+    T.truthy(-select(5, page.stack.scroll:GetPoint(1)) > wideTop, "and the list moves down with them")
+    for _, b in ipairs(page.chips) do
+        if b:IsShown() then T.truthy(b:GetWidth() <= 300, "no button past the window") end
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: Find's buttons go up beside the activity, then under the roles, as the window narrows", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "find")
+    local B, page = ns.Browse, ns.Browse.page
+    local function y(f) return select(5, f:GetPoint(1)) end
+    page:GetScript("OnSizeChanged")(page, 1100, 500)
+    T.falsy(B.below, "wide: roles and buttons on one row")
+    T.eq(select(2, page.reset:GetPoint(1)), page.refresh, "Reset anchored beside Refresh")
+    local tall = page.panel:GetHeight()
+    page:GetScript("OnSizeChanged")(page, 460, 500)
+    T.falsy(B.below, "default width: not under the roles")
+    T.eq(y(page.refresh), y(page.act), "Refresh on the activity's row")
+    T.eq(page.panel:GetHeight(), tall, "so the panel does not grow for them")
+    T.truthy(page.act:GetWidth() >= B.ACT_MIN, "the activity keeps a usable width: " .. page.act:GetWidth())
+    page:GetScript("OnSizeChanged")(page, 330, 500)
+    T.truthy(B.below, "narrow: the buttons drop under")
+    T.truthy(page.panel:GetHeight() > tall, "the panel grows to hold them")
+    T.truthy(y(page.refresh) < y(page.needs[1]), "Refresh below the roles")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("lfg: hovering a group shows the whole party", function()
@@ -422,7 +507,8 @@ T.test("lfg: the sub line colors level, zone and playstyle; the note has its own
     T.truthy(sub:find(Hex(Style.INK.WARN) .. "Westfall|r", 1, true), "the zone: " .. sub)
     T.truthy(sub:find(Hex(Style.INK.GOOD) .. "Relaxed|r", 1, true), "the playstyle: " .. sub)
     T.falsy(sub:find("need dps", 1, true), "the note left the sub line")
-    T.eq(row.note:GetText(), "need dps")
+    T.eq((row.note:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")), "Note: need dps", "Note:, then the note")
+    T.truthy(row.note:GetText():find("^|c%x%x%x%x%x%x%x%xNote:|r need dps$"), "the word apart, in the tan of the labels")
     T.truthy(row.note:IsShown())
     T.eq(row:GetHeight(), ns.Rows.GROUP_NOTE, "a note makes the row taller")
     T.falsy(quiet.note:IsShown(), "no note, no line")
@@ -547,22 +633,36 @@ T.test("lfg: after listing, Find names what was searched; Refresh keeps it, Show
     T.eq(#LW.Calls("GameSearch"), 1, "the game searched your listing's activity")
     T.eq(B.page.act.text:GetText(), listed, "the activity button names what was searched, not All activities")
     T.eq(B.page.refresh.text:GetText(), "Refresh", "Refresh never changes its meaning")
-    T.truthy(B.page.all:IsShown(), "Show all, its own button, while the list is narrowed")
-    T.eq(B.page.all.text:GetText(), "Show all")
+    T.truthy(B.page.all and B.page.all:IsShown(), "Show all, its own button, while narrowed")
     local before = #rows(B.page.stack, "group")
     stub.Key(function() B.page.refresh:GetScript("OnClick")(B.page.refresh) end)
     frame(20)
     local s = LW.Calls("Search")
     T.eq(table.concat(s[#s][2], ","), listedIDs(ns), "Refresh searches what's shown again")
     T.eq(B.page.act.text:GetText(), listed, "still narrowed")
-    T.truthy(B.page.all:IsShown())
     stub.Key(function() B.page.all:GetScript("OnClick")(B.page.all) end)
     frame(20)
     s = LW.Calls("Search")
     T.eq(#s[#s][2], #ns.Data.Filtered(2), "every activity of the category")
     T.eq(B.page.act.text:GetText(), "All activities")
-    T.falsy(B.page.all:IsShown(), "Show all fades away once everything shows")
     T.truthy(#rows(B.page.stack, "group") > before, "the other groups show")
+end)
+
+T.test("lfg: a search the game never answers stops saying Searching... and says it failed", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "find")
+    local B = ns.Browse
+    LW.state.silentSearch = true
+    stub.Key(function() B.Refresh() end)
+    T.eq(B.page.note:GetText(), "Searching...")
+    T.truthy(B.page.seek:IsShown(), "the bar")
+    stub.RunTimers()
+    T.falsy(B.searching, "no longer waiting")
+    T.eq(B.page.note:GetText(), "The search failed. Try Refresh.")
+    T.falsy(B.page.seek:IsShown())
+    LW.state.silentSearch = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 -- Unlisting from your own opened row on Find removes the row at once, without
@@ -686,21 +786,109 @@ T.test("lfg: List yourself lends the game's note box into ours and gives it back
     local roles = {}
     for _, b in ipairs(page.roleChips) do if b:IsShown() then roles[#roles + 1] = b.text:GetText() end end
     T.eq(#roles, 3, "any role, whatever the class or spec: the game's page offers all three")
-    -- Compact enough to show many dungeons: labels beside their rows, a one-line
-    -- note, the category as the list's heading.
+    -- Compact enough to show many dungeons: the words over their controls, the note the window's
+    -- last block.
     local oy
     for n = 1, page.stack.scroll:GetNumPoints() do
         local p, _, _, _, py = page.stack.scroll:GetPoint(n)
         if p == "TOPLEFT" then oy = py end
     end
-    T.truthy(-oy <= 210, "the activities start high: " .. tostring(-oy))
-    T.eq(page.rolesHead:GetText(), "Roles")
-    local _, _, _, rx = page.roleChips[1]:GetPoint(1)
-    T.eq(rx, ns.Listing.EDGE + ns.Listing.IN + ns.Listing.LABEL_W, "the buttons beside their label")
+    T.truthy(-oy <= 360, "the activities start high: " .. tostring(-oy))
+    T.isnil(page.rolesHead, "no word over the role buttons")
+    local _, _, _, rx, ry = page.roleChips[1]:GetPoint(1)
+    T.eq(rx, ns.Listing.EDGE + ns.Listing.IN, "the buttons start at the panel's edge")
+    T.eq(page.noteBox:GetPoint(1), "TOPLEFT", "the note box is the panel's last row")
+    T.truthy(-select(5, page.noteBox:GetPoint(1)) > -ry, "under the roles")
     ns.Window.Close()
     frame(20)
     T.eq(LFGListingComment:GetParent(), LFGListingFrame.ActivityView, "given back")
     T.falsy(DaylightUI.Win.IsOpen(f))
+end)
+
+-- What the voice chat menu offers, and the pick a click on it makes.
+local function voiceMenu(page)
+    local W = DaylightUI.Widgets
+    local was, got = W.OpenMenu, {}
+    W.OpenMenu = function(_, keys, values, current, pick) got = { keys = keys, values = values, current = current, pick = pick } end
+    page.voice:GetScript("OnClick")(page.voice)
+    W.OpenMenu = was
+    return got
+end
+
+T.test("lfg: List yourself has a voice chat menu with the game's words, in the game's order, Discord only while it is on", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "list")
+    local page = ns.Listing.page
+    T.truthy(page.voice:IsShown() and page.voiceHead:IsShown(), "a menu button with its word over it")
+    T.eq(page.voice.text:GetText(), "None", "starts on None")
+    local m = voiceMenu(page)
+    local words = {}
+    for _, k in ipairs(m.keys) do words[#words + 1] = m.values[k] end
+    T.eq(table.concat(words, ", "), "None, Discord, Voice chat (Legacy), Other", "None, Discord, Legacy, Other")
+    local off = load({ discord = false })
+    open(off)
+    tab(off, "list")
+    local m2 = voiceMenu(off.Listing.page)
+    local w2 = {}
+    for _, k in ipairs(m2.keys) do w2[#w2 + 1] = m2.values[k] end
+    T.eq(table.concat(w2, ", "), "None, Voice chat (Legacy), Other", "no Discord while the game has it off")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: the voice chat pick goes with the listing, and voiceProvider is written only when it goes out", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "list")
+    local L = ns.Listing
+    local page = L.page
+    local acts = rows(page.stack, "act")
+    acts[2]:GetScript("OnClick")(acts[2], "LeftButton")
+    local comp = chipOf(page.styleChips, "Competitive")
+    comp:GetScript("OnClick")(comp)
+    local m = voiceMenu(page)
+    m.pick(2)
+    T.eq(page.voice.text:GetText(), "Discord", "the button says the pick")
+    T.eq(GetCVar("voiceProvider"), "0", "picking in the menu writes nothing")
+    stub.Key(function() page.foot.buttons[1]:GetScript("OnClick")(page.foot.buttons[1]) end)
+    T.eq(LW.Calls("CreateListing")[1][1].voiceMode, 2, "Discord went with the listing")
+    T.eq(GetCVar("voiceProvider"), "1", "List me with Discord: 1")
+    frame(20)
+    T.eq(L.voice, 2, "read back from the listing")
+    tab(ns, "list")
+    T.truthy(page.foot.buttons[1].spec.off, "nothing changed: Update waits")
+    voiceMenu(page).pick(1)
+    T.falsy(page.foot.buttons[1].spec.off, "another voice chat: Update is ready")
+    stub.Key(function() page.foot.buttons[1]:GetScript("OnClick")(page.foot.buttons[1]) end)
+    T.eq(LW.Calls("UpdateListing")[1][1].voiceMode, 1, "sent with the update")
+    T.eq(GetCVar("voiceProvider"), "0", "Legacy: 0")
+    frame(20)
+    voiceMenu(page).pick(3)
+    stub.Key(function() page.foot.buttons[1]:GetScript("OnClick")(page.foot.buttons[1]) end)
+    T.eq(LW.Calls("UpdateListing")[2][1].voiceMode, 3)
+    T.eq(GetCVar("voiceProvider"), "0", "Other leaves it alone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: voice chat starts from the voice channel you are in, and Clear and a listing without one say None", function()
+    local want = { [false] = "None", discord = "Discord", legacy = "Voice chat (Legacy)" }
+    for _, ch in ipairs({ false, "discord", "legacy" }) do
+        local ns = load({ channel = ch or nil })
+        open(ns)
+        tab(ns, "list")
+        T.eq(ns.Listing.page.voice.text:GetText(), want[ch], "channel " .. tostring(ch))
+    end
+    local ns = load({ channel = "discord" })
+    open(ns)
+    tab(ns, "list")
+    local L = ns.Listing
+    voiceMenu(L.page).pick(3)
+    local acts = rows(L.page.stack, "act")
+    acts[1]:GetScript("OnClick")(acts[1], "LeftButton")   -- Clear waits until something is ticked
+    L.page.foot.buttons[2]:GetScript("OnClick")(L.page.foot.buttons[2])
+    frame(2)
+    T.eq(L.page.voice.text:GetText(), "None", "Clear sets None, as the game's page does")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("lfg: tick an activity, write a note, List me: listed, and Find a group shows yours first", function()
@@ -716,11 +904,14 @@ T.test("lfg: tick an activity, write a note, List me: listed, and Find a group s
     frame(2)
     T.truthy(L.page.foot.buttons[1].spec.off, "no playstyle yet")
     T.eq(L.page.why:GetText(), "Select Playstyle (required)", "the game's words")
+    for _, b in ipairs(L.page.styleChips) do T.falsy(b.active, "none lit until one is picked") end
+    -- A button for each of the four playstyles, and clicking one lights it.
     local styles = {}
     for _, b in ipairs(L.page.styleChips) do if b:IsShown() then styles[#styles + 1] = b.text:GetText() end end
     T.eq(table.concat(styles, ", "), "Learning, Relaxed, Competitive, Carry Offered")
-    L.page.styleChips[3]:GetScript("OnClick")(L.page.styleChips[3])
-    T.truthy(L.page.styleChips[3].active, "picked")
+    local comp = chipOf(L.page.styleChips, "Competitive")
+    comp:GetScript("OnClick")(comp)
+    T.truthy(chipOf(L.page.styleChips, "Competitive").active, "picked")
     T.falsy(L.page.foot.buttons[1].spec.off, "something ticked, a playstyle picked")
     T.eq(L.page.foot.buttons[1].text:GetText(), "List me")
     stub.Key(function() L.page.foot.buttons[1]:GetScript("OnClick")(L.page.foot.buttons[1]) end)
@@ -766,6 +957,25 @@ T.test("lfg: no authenticator: the note box is grayed out with the game's words,
     T.eq(LFGListingComment:GetParent(), LFGListingFrame.ActivityView, "given back")
 end)
 
+T.test("lfg: the reason List me is off has a row under the note, and the list moves down for it", function()
+    local ns = load({ secured = false })
+    open(ns)
+    tab(ns, "list")
+    local L = ns.Listing
+    local page = L.page
+    local function y(f) return select(5, f:GetPoint(1)) end
+    T.truthy(page.why:IsShown(), "the authenticator words")
+    T.truthy(y(page.why) < y(page.noteBox), "under the note box")
+    local withWhy = -y(page.stack.scroll)
+    T.truthy(-y(page.why) + page.why:GetHeight() <= withWhy, "inside the panel, above the list")
+    local ns2 = load()
+    open(ns2)
+    tab(ns2, "list")
+    T.falsy(ns2.Listing.page.why:IsShown(), "nothing to say")
+    T.truthy(-y(ns2.Listing.page.stack.scroll) < withWhy, "the list starts higher without it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("lfg: with an authenticator the note box stays open and keeps the game's hint", function()
     local ns = load()
     open(ns)
@@ -775,32 +985,28 @@ T.test("lfg: with an authenticator the note box stays open and keeps the game's 
     T.falsy(ns.Listing.page.why:IsShown(), "nothing to warn about")
 end)
 
-T.test("lfg: List yourself sorts activities by level or A to Z, and keeps the pick", function()
+T.test("lfg: List yourself sorts activities by level or A to Z from buttons, and keeps the pick", function()
     local ns = load()
     open(ns)
     tab(ns, "list")
     local L = ns.Listing
     T.eq(texts(rows(L.page.stack, "act")), "Wailing Caverns | Ragefire Chasm", "by level at first")
-    T.eq(L.page.sort.text:GetText(), "Sort: Level")
-    T.truthy(L.page.sort:IsShown(), "the button beside the categories")
-    local _, _, _, _, sortTop = L.page.sort:GetPoint(1)
-    local _, _, _, _, chipTop = L.page.catChips[1]:GetPoint(1)
-    T.eq(sortTop, chipTop, "level with the category buttons")
-    local openMenu, opened = DaylightUI.Widgets.OpenMenu, false
-    DaylightUI.Widgets.OpenMenu = function() opened = true end
-    L.page.sort:GetScript("OnClick")(L.page.sort)
-    DaylightUI.Widgets.OpenMenu = openMenu
-    T.falsy(opened, "two orders: a click flips, no menu")
+    T.truthy(chipOf(L.page.sortChips, "Level").active, "Level is lit")
+    local nameBtn = chipOf(L.page.sortChips, "Name")
+    local _, _, _, _, sortTop = nameBtn:GetPoint(1)
+    local _, _, _, _, panelTop = L.page.saved:GetPoint(1)
+    T.truthy(-sortTop < -panelTop + L.page.saved:GetHeight(), "inside the panel")
+    nameBtn:GetScript("OnClick")(nameBtn)
     frame(5)
     T.eq(DaylightUI:Get("GroupFinder", "activitySort"), "name", "saved")
     T.eq(texts(rows(L.page.stack, "act")), "Ragefire Chasm | Wailing Caverns", "A to Z")
-    T.eq(L.page.sort.text:GetText(), "Sort: Name")
+    T.truthy(chipOf(L.page.sortChips, "Name").active and not chipOf(L.page.sortChips, "Level").active, "Name is lit now")
     -- Find's activity menu follows the same order.
     T.eq(ns.Data.Groups(2)[1].acts[1].name, "Ragefire Chasm")
-    L.page.sort:GetScript("OnClick")(L.page.sort)
+    L.PickSort("level")
     frame(5)
-    T.eq(DaylightUI:Get("GroupFinder", "activitySort"), "level", "a second click flips back")
-    T.eq(L.page.sort.text:GetText(), "Sort: Level")
+    T.eq(DaylightUI:Get("GroupFinder", "activitySort"), "level")
+    T.truthy(chipOf(L.page.sortChips, "Level").active, "Level again")
 end)
 
 T.test("lfg: the playstyle picked last is there again after a reload", function()
@@ -865,7 +1071,7 @@ T.test("lfg: in a group you don't lead, the listing is the leader's", function()
     local L = ns.Listing
     T.truthy(L.page.locked:IsShown())
     T.truthy(L.page.foot.buttons[1].spec.off)
-    T.truthy(L.page.rolesHead:IsShown(), "your own role is yours to pick, leader or not")
+    T.truthy(L.page.roleChips[1]:IsShown(), "your own role is yours to pick, leader or not")
 end)
 
 -- The game's solo role buttons (Blizzard_LFGVanilla_Listing.xml). Each toggles on
@@ -922,7 +1128,7 @@ T.test("lfg: in a group you pick your one role, leader or not", function()
     frame(2)
     local L = ns.Listing
     local page = L.page
-    T.truthy(page.rolesHead:IsShown(), "the leader has the role row")
+    T.truthy(page.roleChips[1]:IsShown(), "the leader has the role row")
     T.truthy(page.roleChips[1]:IsShown(), "tank too: the game's menu has all three")
     T.truthy(page.roleChips[2]:IsShown(), "healer")
     T.truthy(page.roleChips[3]:IsShown(), "damage")
@@ -1004,7 +1210,7 @@ T.test("lfg: handed the lead with the page open, the list makes room and wakes",
     LW.Group(3, true)
     stub.FireEvent("PARTY_LEADER_CHANGED")
     frame(2)
-    T.truthy(L.page.styleChips[1]:IsShown(), "the playstyle row came")
+    T.truthy(L.page.styleChips[1]:IsShown(), "the playstyle buttons came")
     T.truthy(listTop() > was, "the list moved down under it")
     T.falsy(L.page.stack.used[1].spec.dim, "yours to tick now")
 end)
@@ -1062,6 +1268,350 @@ T.test("lfg: Who asks who's your level and lists them; Whisper the one picked", 
     frame(20)
     local calls = LW.Calls("SetWhoToUi")
     T.eq(calls[#calls][1], false, "given back to the game as ours closes")
+end)
+
+T.test("lfg: Who filters by race, class and zone in the /who itself, each a labeled drop-down", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "who")
+    local W, page = ns.Who, ns.Who.page
+    T.truthy(page.panel.fill:IsShown() and page.panel.edge:IsShown(), "the filters' panel with its side bar")
+    local function top(f) for n = 1, f:GetNumPoints() do local pt, _, _, _, py = f:GetPoint(n); if pt == "TOPLEFT" then return py end end end
+    T.truthy(-select(5, page.sortBy:GetPoint(1)) + page.sortBy:GetHeight() <= -top(page.panel) + page.panel:GetHeight(), "the drop-downs inside it")
+    T.truthy(-top(page.stack.scroll) >= -top(page.panel) + page.panel:GetHeight(), "the list under it")
+    -- Search and Reset: on the search box's row, in the panel, at its right end; Search the last.
+    local function y(f) return select(5, f:GetPoint(1)) end
+    T.eq(y(page.go), y(page.search), "Search on the search box's row")
+    T.eq(select(5, page.reset:GetPoint(1)), 0, "Reset level with Search (centered on it)")
+    T.truthy(-y(page.go) + page.go:GetHeight() <= -top(page.panel) + page.panel:GetHeight(), "inside the panel")
+    T.eq(select(3, page.go:GetPoint(1)), "TOPRIGHT", "Search at the right end")
+    T.eq(select(2, page.reset:GetPoint(1)), page.go, "Reset left of Search")
+    T.eq(page.reset:GetPoint(1), "RIGHT")
+    T.eq(page.raceLabel:GetText(), "Race")
+    T.eq(page.classLabel:GetText(), "Class")
+    T.eq(page.zoneLabel:GetText(), "Zone")
+    T.eq(page.sortByLabel:GetText(), "Sort by")
+    for _, key in ipairs({ "race", "class", "zone", "sortBy" }) do
+        T.truthy(page[key].chevron, key .. " is a menu button")
+    end
+    T.eq(page.race.text:GetText(), "All", "no filter: everyone")
+    T.eq(W.Query(""), "14", "nothing set: your level, as before")
+    -- Several of each may be ticked; each pick is a term of the /who text (checked in game: the
+    -- same term repeated asks for either).
+    W.races, W.classes, W.zones = { [2] = true, [1] = true }, { [9] = true }, { [1411] = true, [1454] = true }
+    T.eq(W.Query("dae"), 'dae r-"Human" r-"Orc" c-"Warlock" z-"Durotar" z-"Orgrimmar"')
+    T.eq(W.Query(""), 'r-"Human" r-"Orc" c-"Warlock" z-"Durotar" z-"Orgrimmar"', "filters and no text: no level search")
+    -- Ticking everything asks the same as ticking nothing: no terms, and the classes are the
+    -- game's list (not id 3, which the client has no info for).
+    W.races, W.classes, W.zones = { [2] = true, [1] = true, [4] = true }, { [8] = true, [9] = true, [1] = true }, {}
+    T.eq(W.Query(""), "14", "every race and class ticked: no filter")
+    W.races, W.classes, W.zones = {}, {}, {}
+    -- Picking a race only sets it: nothing goes to the game until Search.
+    local before = #LW.Calls("SendWho")
+    stub.Advance(3)   -- the game wants a few seconds between two /who
+    W.races[2] = true; W.Changed()
+    W.classes[9] = true; W.Changed()
+    T.eq(#LW.Calls("SendWho"), before, "a filter asks nothing")
+    T.truthy(page.go.active, "Search lit: what is set is not what was asked")
+    stub.Key(function() page.go:GetScript("OnClick")(page.go) end)
+    T.eq(#LW.Calls("SendWho"), before + 1, "Search asks once, with both filters")
+    local sent1 = LW.Calls("SendWho")[before + 1]
+    T.eq(sent1[1], 'r-"Orc" c-"Warlock"', "the picks as terms")
+    T.isnil(sent1[3], "nothing in SendWho's third argument: the game ignores it")
+    W.classes = {}
+    T.eq(page.race.text:GetText(), "Orc", "the drop-down shows what is picked")
+    W.races[4] = true; W.Changed()
+    T.eq(page.race.text:GetText(), "Night Elf +1", "several: the first and how many more")
+    W.races[4] = nil; W.Changed()
+    T.truthy(page.go.off, "Search is off while the game is asked")
+    -- Asking: the list says so, with the bar, until the answer comes.
+    T.eq(page.note:GetText(), "Searching...")
+    T.truthy(page.note:IsShown() and page.seek:IsShown(), "Searching... and its bar")
+    T.eq(#rows(page.stack, "person"), 0, "the old answer is gone while asking")
+    frame(5)
+    T.falsy(page.seek:IsShown(), "the answer is in")
+    T.eq(#rows(page.stack, "person"), 2)
+    -- The zones on offer are the game's map: continents with their zones, and any loose one.
+    local tree = W.ZoneTree()
+    T.eq(#tree.groups, 2, "Kalimdor and the Eastern Kingdoms")
+    T.eq(tree.groups[1].name, "Eastern Kingdoms")
+    T.eq(#tree.groups[2].zones, 2, "Kalimdor's zones, cities too")
+    T.eq(tree.loose[1][2], "Zephras", "a zone off the world")
+    T.eq(#tree.all, 4)
+    -- Reset: filters and box cleared; it asks nothing, Search then asks for your level.
+    T.truthy(W.Filtered(), "a filter is on")
+    page.search:SetText("lava")
+    local sent = #LW.Calls("SendWho")
+    stub.Key(function() page.reset:GetScript("OnClick")(page.reset) end)
+    T.falsy(next(W.races), "races cleared")
+    T.eq(page.search:GetText(), "", "the box too")
+    T.eq(#LW.Calls("SendWho"), sent, "Reset asks nothing")
+    T.falsy(W.Filtered(), "nothing to reset now")
+    T.truthy(page.reset.off, "Reset is off with nothing set")
+    stub.Advance(3)
+    stub.Key(function() page.go:GetScript("OnClick")(page.go) end)
+    T.eq(LW.Calls("SendWho")[#LW.Calls("SendWho")][1], "14", "Search asks for your level again")
+    frame(5)
+    -- No answer in time: stop asking and say so.
+    LW.state.silentWho = true
+    stub.Advance(3)
+    stub.Key(function() W.Send("x") end)
+    T.eq(page.note:GetText(), "Searching...")
+    stub.RunTimers()
+    T.falsy(page.seek:IsShown(), "no longer waiting")
+    T.eq(page.note:GetText(), "Nothing came back. Press Enter or Search to try again.")
+    LW.state.silentWho = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game says "You must wait 2 s before using /who again" and drops the search: our
+-- controls are off for that time, and a send in it is not made.
+T.test("lfg: Who waits out the game's two seconds between searches", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "who")
+    local W, page = ns.Who, ns.Who.page
+    frame(5)
+    T.truthy(W.Cooling(), "just asked: still within the two seconds")
+    T.truthy(page.go.off, "Search is off meanwhile")
+    T.falsy(page.race.off, "the filters can still be set")
+    local before = #LW.Calls("SendWho")
+    stub.Key(function() W.races[2] = true; T.falsy(W.Send(""), "refused, not sent") end)
+    T.eq(#LW.Calls("SendWho"), before, "nothing went to the game")
+    W.races = {}
+    stub.Advance(3)
+    stub.RunTimers()
+    W.Render()   -- what the wait's timer does when the time is up
+    T.falsy(W.Cooling())
+    T.falsy(page.go.off, "Search back on after the wait")
+    stub.Key(function() W.Send("") end)
+    T.eq(#LW.Calls("SendWho"), before + 1, "and a search goes through")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: when the game refuses a /who with its wait, Who shows that sentence and waits that long", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "who")
+    local W, page = ns.Who, ns.Who.page
+    LW.state.silentWho = true
+    stub.Advance(10)
+    stub.Key(function() W.Send("x") end)
+    T.truthy(W.searching)
+    local before = W.COOL
+    stub.Advance(1)
+    -- Another error with a number in it, right after our search, is not the game's wait.
+    stub.FireEvent("UI_ERROR_MESSAGE", 1, "Out of range 5")
+    stub.FireEvent("UI_ERROR_MESSAGE", 1, "You must wait 9 s before something else.")
+    T.truthy(W.searching, "only the game's own /who message counts")
+    local sentence = "You must wait 4 s. before using /who again."
+    stub.FireEvent("UI_ERROR_MESSAGE", 1, sentence)
+    T.falsy(W.searching, "not waiting for an answer that will not come")
+    T.eq(page.note:GetText(), sentence, "the game's own sentence")
+    T.truthy(W.Cooling() and page.go.off, "Search off for the wait")
+    T.truthy(W.COOL >= 5, "the next waits learn how long the game wants: " .. W.COOL)
+    T.truthy(W.COOL > before)
+    -- Some other error line is not ours.
+    stub.Advance(10)
+    stub.Key(function() W.Send("y") end)
+    stub.Advance(30)
+    stub.FireEvent("UI_ERROR_MESSAGE", 1, "Out of range 5")
+    T.truthy(W.searching, "too late to be the answer to our /who: ignored")
+    LW.state.silentWho = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: Who's drop-downs follow the window while it is dragged narrower, never past the panel", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "who")
+    local page = ns.Who.page
+    local function span(width)
+        page:GetScript("OnSizeChanged")(page, width, 500)
+        local last = page.sortBy
+        local x = 0
+        for _, key in ipairs({ "race", "class", "zone", "sortBy" }) do x = x + page[key]:GetWidth() end
+        return x, last:GetWidth()
+    end
+    local wide = span(900)
+    local narrow, one = span(480)
+    T.truthy(narrow < wide, "narrower window, narrower drop-downs")
+    T.truthy(narrow + 3 * DaylightUI.Widgets.CHIP_GAP <= 480 - 2 * 16 - 2 * 12, "the four and their gaps fit the panel: " .. narrow)
+    T.truthy(one > 0)
+    -- Search and Reset stay on the search box's row at any width, and the box takes what they leave.
+    local W = ns.Who
+    local function y(f) return select(5, f:GetPoint(1)) end
+    page:GetScript("OnSizeChanged")(page, 1100, 500)
+    T.eq(y(page.go), y(page.search), "wide: on the search box's row")
+    local h, topWide = page.panel:GetHeight(), y(page.stack.scroll)
+    page:GetScript("OnSizeChanged")(page, 480, 500)
+    T.eq(y(page.go), y(page.search), "narrow: still on it")
+    T.eq(page.panel:GetHeight(), h, "the panel keeps its height")
+    T.eq(y(page.stack.scroll), topWide, "and the list its top")
+    local function right(f) for k = 1, f:GetNumPoints() do local pt, _, _, px = f:GetPoint(k); if pt == "TOPRIGHT" then return px end end end
+    T.truthy(right(page.search) < right(page.go) - page.go:GetWidth() - page.reset:GetWidth(), "the box ends where Reset starts")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: the filter panel's side bar is painted again when the page draws, so a new accent shows at once", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "who")
+    local edge = ns.Who.page.panel.edge
+    edge:SetVertexColor(1, 0, 1, 1)   -- what an old accent left
+    ns.Who.PaintBar(ns.Who.page)
+    local r, g, b = edge:GetVertexColor()
+    T.truthy(not (r == 1 and g == 0 and b == 1), "back to the accent")
+end)
+
+T.test("lfg: Find's and List yourself's panel side bars are painted again when the page draws", function()
+    local ns = load()
+    open(ns)
+    local function stale(edge)
+        local r, g, b = edge:GetVertexColor()
+        return r == 1 and g == 0 and b == 1
+    end
+    tab(ns, "find")
+    ns.Browse.page.panel.edge:SetVertexColor(1, 0, 1, 1)   -- what an old accent left
+    ns.Browse.PaintChips(ns.Browse.page)
+    T.falsy(stale(ns.Browse.page.panel.edge), "Find's bar back to the accent")
+    tab(ns, "list")
+    ns.Listing.page.saved.edge:SetVertexColor(1, 0, 1, 1)
+    ns.Listing.Render()
+    T.falsy(stale(ns.Listing.page.saved.edge), "List yourself's bar back to the accent")
+end)
+
+local function ids_of(set) local t = {} for k in pairs(set) do t[#t + 1] = k end return t end
+
+T.test("lfg: the filters list the game's own races, classes and zones, ticked many at a time", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "who")
+    local W = ns.Who
+    local Wd = DaylightUI.Widgets
+    local was, keys, values, pick, opts = Wd.OpenMenu
+    Wd.OpenMenu = function(_, k, v, _, onPick, _, o) keys, values, pick, opts = k, v, onPick, o end
+    local ok, err = pcall(function()
+        W.RaceMenu(W.page.race)
+        T.eq(values.all, "Check All")
+        T.eq(values.none, "Uncheck All")
+        T.truthy(opts.keepOpen, "the menu stays open while ticking")
+        T.eq(values[1], "Human")
+        pick(1); pick(2)
+        T.truthy(W.races[1] and W.races[2], "two races ticked")
+        T.truthy(opts.checked(1) and opts.checked(2) and not opts.checked(4))
+        pick(1)
+        T.falsy(W.races[1], "ticking again unticks")
+        pick("all")
+        T.eq(#ids_of(W.races), 3, "Check All")
+        pick("none")
+        T.falsy(next(W.races), "Uncheck All")
+        -- Classes.
+        W.ClassMenu(W.page.class)
+        T.eq(values[8], "Mage")
+        pick(8); pick(9)
+        T.eq(W.page.class.text:GetText() ~= nil, true)
+        W.Changed()
+        T.eq(W.page.class.text:GetText(), "Mage +1")
+        -- Zones: the top has the loose zones and the continents, which open their own list.
+        W.ZoneMenu(W.page.zone)
+        T.eq(values[1500], "Zephras")
+        T.truthy(opts.more.g1414 and opts.more.g1415, "the continents open lists")
+        pick(1500)
+        T.truthy(W.zones[1500])
+        pick("g1414")
+        T.eq(values.title, "Kalimdor", "the continent's list")
+        T.eq(values[1454], "Orgrimmar")
+        pick(1454); pick(1411)
+        pick("none")
+        T.falsy(W.zones[1454] or W.zones[1411], "Uncheck All here clears this continent's zones")
+        T.truthy(W.zones[1500], "and only them")
+        pick("back")
+        T.truthy(values.g1414, "back to the top")
+        pick("none")
+        T.falsy(next(W.zones), "Uncheck All at the top clears them all")
+    end)
+    Wd.OpenMenu = was
+    if not ok then error(err, 0) end
+    T.eq(W.Summary(W.races, W.Races()), "All")
+    T.eq(W.Summary({ [1] = true, [2] = true }, W.Races()), "Human +1")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: Who lists the answer in the order Sort by says, not the game's order by zone", function()
+    local ns = load()
+    open(ns)
+    local W = ns.Who
+    local list = { { name = "Bo", level = 30, class = "Mage" }, { name = "Al", level = 9, class = "Warrior" }, { name = "Cy", level = 30, class = "Druid" } }
+    local function names(l) local t = {} for _, p in ipairs(l) do t[#t + 1] = p.name end return table.concat(t, ",") end
+    W.sort = nil
+    T.eq(names(W.Sorted(list)), "Al,Bo,Cy", "level (the default) low to high, ties by name")
+    W.sort = "name"
+    T.eq(names(W.Sorted(list)), "Al,Bo,Cy")
+    W.sort = "class"
+    T.eq(names(W.Sorted(list)), "Cy,Bo,Al", "class A to Z")
+    T.eq(names(list), "Bo,Al,Cy", "the game's list is left as it was")
+    W.sort = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: the wait message is read from the game's own sentence, in the player's language", function()
+    local ns = load()
+    open(ns)
+    _G.WHO_COOLDOWN = "Debes esperar %d s. antes de volver a usar /quien."
+    local ok, err = pcall(function()
+        local pattern = ns.Who.WaitPattern()
+        T.eq(("Debes esperar 3 s. antes de volver a usar /quien."):match(pattern), "3", "Spanish")
+        T.isnil(("Debes esperar 3 s. antes de volver a usar /quien. Mas"):match(pattern), "the whole line")
+        T.isnil(("You must wait 3 s. before using /who again."):match(pattern), "not another language's")
+        _G.WHO_COOLDOWN = "Warten Sie %d Sek. (bis /wer)"
+        T.eq(("Warten Sie 7 Sek. (bis /wer)"):match(ns.Who.WaitPattern()), "7", "characters like ( and . in the sentence")
+        _G.WHO_COOLDOWN = nil
+        T.eq(("You must wait 2 s. before using /who again."):match(ns.Who.WaitPattern()), "2", "English without the global")
+    end)
+    _G.WHO_COOLDOWN = nil
+    if not ok then error(err, 0) end
+end)
+
+T.test("lfg: a Who row's level is the game's own template with the plain number, the number colored", function()
+    local ns = load()
+    _G.UNIT_LEVEL_TEMPLATE = "Nivel %d"
+    local ok, err = pcall(function()
+        local word = ns.Who and ns.Who.LevelWord
+        open(ns)
+        word = ns.Who.LevelWord
+        local plain = word(25):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        T.eq(plain, "Nivel 25")
+        T.truthy(word(25):find("|c", 1, true), "the number colored")
+        _G.UNIT_LEVEL_TEMPLATE = nil
+        T.eq((word(25):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")), "Level 25", "the word and the number without it")
+    end)
+    _G.UNIT_LEVEL_TEMPLATE = nil
+    if not ok then error(err, 0) end
+end)
+
+T.test("lfg: a Who row has the class icon on the left, name over level, race and class, zone on the right", function()
+    local ns = load()
+    local keep = DaylightUI.ClassIcon
+    DaylightUI.ClassIcon = function(token) return "icon-" .. token, 0, 1, 0, 1 end
+    local ok, err = pcall(function()
+        open(ns)
+        tab(ns, "who")
+        local list = rows(ns.Who.page.stack, "person")
+        T.eq(#list, 2)
+        T.truthy(list[1].icon:IsShown(), "the class icon")
+        T.eq(list[1].icon:GetTexture(), "icon-WARLOCK")
+        local sub = list[1].sub:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        T.truthy(sub:find("Level 14", 1, true) and not sub:find("Level 0", 1, true), "the level, never 0")
+        T.truthy(sub:find("Level 14", 1, true) and sub:find("Orc", 1, true) and sub:find("Warlock", 1, true), sub)
+        T.truthy(sub:find("·", 1, true), "level, race and class set apart")
+        T.eq(list[1].value:GetText(), "Agama'gor", "the zone on the right")
+        -- The text starts after the icon.
+        local _, _, _, nameX = list[1].name:GetPoint(1)
+        T.truthy(nameX >= ns.Rows.ICON + 8, "the name clears the icon")
+    end)
+    DaylightUI.ClassIcon = keep
+    if not ok then error(err, 0) end
 end)
 
 T.test("lfg: in a fight ours opens, lends the note box and closes the game's with it", function()
@@ -1225,52 +1775,103 @@ T.test("lfg: the role squares keep the groups that still want that role", functi
     T.eq(#rows(B.page.stack, "group"), all, "off again: all of them")
 end)
 
-T.test("lfg: List yourself keeps its settings in one panel with a line between the rows", function()
+T.test("lfg: List yourself keeps its filters in one panel, each button row named by its buttons", function()
     local ns = load()
     open(ns)
     tab(ns, "list")
     local page = ns.Listing.page
     T.truthy(page.saved.fill:IsShown(), "the panel")
     local ink = DaylightUI.Style.INK
-    T.truthy(page.npfText:GetText() ~= nil, "the switch's label")
+    T.eq(page.npfText:GetText(), "New player friendly", "a short word over the switch")
     local r, g, b = page.npfText:GetTextColor()
-    local lr, lg, lb = page.rolesHead:GetTextColor()
+    local lr, lg, lb = page.noteHead:GetTextColor()
     T.eq(r .. g .. b, lr .. lg .. lb, "the same color as the other labels")
     local tr, tg, tb = ink.LABEL[1], ink.LABEL[2], ink.LABEL[3]
     T.truthy(math.abs(r - tr) < 0.01 and math.abs(g - tg) < 0.01 and math.abs(b - tb) < 0.01, "tan, not the accent")
-    local lines = 0
-    for _, t in ipairs(page.rules) do if t:IsShown() then lines = lines + 1 end end
-    T.eq(lines, 3, "roles | playstyle | note | switch")
-    local _, _, _, _, panelTop = page.saved:GetPoint(1)
+    local function y(f) return select(5, f:GetPoint(1)) end
+    page:GetScript("OnSizeChanged")(page, 1000, 600)   -- a wide window: playstyle and Sort by share a row
+    local style, sort, cat = page.styleChips[1], page.sortChips[1], page.catChips[1]
+    T.isnil(page.styleHead, "the playstyles name themselves: no word over them")
+    T.isnil(page.catLabel, "nor the categories")
+    local _, _, _, lx = page.sortByLabel:GetPoint(1)
+    local _, _, _, sx = sort:GetPoint(1)
+    T.truthy(lx < sx, "Sort by's word is at the left of its buttons, on their row")
+    T.eq(y(style), y(sort), "Playstyle and Sort by on one row")
+    T.truthy(y(cat) < y(style), "Category under them")
+    T.truthy(y(page.roleChips[1]) < y(cat), "the roles under the filters")
     local _, _, _, x = page.roleChips[1]:GetPoint(1)
-    T.truthy(x >= ns.Listing.EDGE + ns.Listing.IN, "the chips sit inside the panel")
-    local _, _, _, _, boxY = page.noteBox:GetPoint(1)
-    T.truthy(-boxY > -panelTop and -boxY < -panelTop + page.saved:GetHeight(), "the note box is inside it")
+    T.truthy(x >= ns.Listing.EDGE + ns.Listing.IN, "the buttons sit inside the panel")
+    local _, _, _, _, panelTop = page.saved:GetPoint(1)
+    T.truthy(-y(page.roleChips[1]) < -panelTop + page.saved:GetHeight(), "the roles are inside it")
+    T.eq(y(page.npf), y(page.noteHead), "the new-player switch on the note word's row")
+    T.truthy(select(4, page.npf:GetPoint(1)) > select(4, page.noteHead:GetPoint(1)), "at the right of it")
+    T.eq(select(2, page.npfText:GetPoint(1)), page.npf, "its word beside it")
+    -- The note is the panel's last row, two lines tall; the list starts under the panel.
+    T.truthy(y(page.noteBox) < y(page.roleChips[1]), "the note under the roles")
+    T.truthy(-y(page.noteBox) < -panelTop + page.saved:GetHeight(), "inside the panel")
+    T.truthy(-y(page.stack.scroll) >= -panelTop + page.saved:GetHeight(), "the list under the panel")
+    T.truthy(page.noteBox:GetHeight() >= 40 and page.noteBox:GetHeight() <= 50, "two lines tall")
 end)
-
-T.test("lfg: List yourself lays its buttons out for the width the window is about to have", function()
+T.test("lfg: List yourself's buttons lay out for the width the window is about to have", function()
     local ns = load()
     local f = open(ns)
     tab(ns, "list")
     local page = ns.Listing.page
-    local function rowsOf()
-        local ys = {}
-        for _, c in ipairs(page.catChips) do
-            if c:IsShown() then local _, _, _, _, y = c:GetPoint(1); ys[y] = true end
-        end
-        local n = 0
-        for _ in pairs(ys) do n = n + 1 end
-        return n
-    end
     -- On the first open the page is still at its old width while the window grows to the
-    -- saved, wider size: the four categories should fit in a row for the width coming.
-    page.GetWidth = function() return 200 end   -- narrow: the categories would wrap
+    -- saved, wider size: the buttons take the width coming.
+    local was = chipRows(page.catChips)
+    page.GetWidth = function() return 200 end
+    ns.Listing.Render(page)
+    local narrow = chipRows(page.catChips)
     f.goalW = f:GetWidth() + 500
     ns.Listing.Render(page)
-    T.eq(rowsOf(), 1, "one row of categories")
+    T.truthy(chipRows(page.catChips) < narrow, "fewer rows for the width coming, not the page as it is")
+    T.eq(chipRows(page.catChips), 1, "all on one row")
     f.goalW = ns.Window.W
     ns.Listing.Render(page)
-    T.truthy(rowsOf() >= 1)
+    T.truthy(chipRows(page.catChips) >= 1)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+T.test("lfg: List yourself's buttons wrap while the window is dragged, never past the panel", function()
+    local ns = load()
+    open(ns)
+    tab(ns, "list")
+    local page = ns.Listing.page
+    local function y(f) return select(5, f:GetPoint(1)) end
+    page:GetScript("OnSizeChanged")(page, 1000, 600)
+    T.eq(y(page.styleChips[1]), y(page.sortChips[1]), "wide: Playstyle and Sort by side by side")
+    local wideTop = y(page.stack.scroll)
+    local wideRows = chipRows(page.catChips)
+    page:GetScript("OnSizeChanged")(page, 240, 600)
+    T.truthy(y(page.sortChips[1]) < y(page.styleChips[1]), "narrow: Sort by under Playstyle")
+    T.truthy(chipRows(page.catChips) > wideRows, "the categories wrap onto more rows")
+    T.truthy(y(page.roleChips[1]) < y(page.sortChips[1]), "the roles under them")
+    T.truthy(y(page.stack.scroll) < wideTop, "the list starts lower")
+    T.truthy(y(page.noteBox) < y(page.roleChips[1]), "the note stays under the roles")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: the new-player switch has a short word, and the game's own sentence as its tooltip", function()
+    local sentence = "Indica que aceptas a jugadores nuevos en tu grupo y que estas dispuesto a hacer de guia."
+    _G.LFG_LIST_NEW_PLAYER_FRIENDLY_TOOLTIP = sentence
+    _G.LFG_LIST_NEW_PLAYER_FRIENDLY = "Nuevos jugadores"
+    local ns = load()
+    local ok, err = pcall(function()
+        open(ns)
+        tab(ns, "list")
+        local page = ns.Listing.page
+        T.eq(page.npfText:GetText(), "Nuevos jugadores", "short, not the whole sentence")
+        local W = DaylightUI.Widgets
+        local was, got = W.Tooltip, {}
+        W.Tooltip = function(_, title, body) got = { title, body } end
+        local hook = page.npf:GetScript("OnEnter")
+        if hook then hook(page.npf) end
+        W.Tooltip = was
+        T.eq(got[1], "Nuevos jugadores")
+        T.eq(got[2], sentence, "the explanation on hover")
+    end)
+    _G.LFG_LIST_NEW_PLAYER_FRIENDLY_TOOLTIP, _G.LFG_LIST_NEW_PLAYER_FRIENDLY = nil, nil
+    if not ok then error(err, 0) end
 end)
 
 T.test("lfg: List yourself's role buttons carry a badge, and the panel is padded the same all round", function()
@@ -1283,13 +1884,13 @@ T.test("lfg: List yourself's role buttons carry a badge, and the panel is padded
     T.falsy((b.text:GetText() or ""):find("|T", 1, true) or (b.text:GetText() or ""):find("|A", 1, true), "none drawn inside the text")
     local pad = ns.Listing.IN
     local _, _, _, _, top = page.saved:GetPoint(1)
-    local _, _, _, cx, cy = page.roleChips[1]:GetPoint(1)
-    T.eq(-cy - (-top), pad, "the same room above the first row")
-    T.eq(cx - ns.Listing.EDGE - ns.Listing.LABEL_W, pad, "and at the left (the label's edge)")
-    local _, _, _, rx = page.npf:GetPoint(1)
-    T.eq(-rx - ns.Listing.EDGE, pad, "and at the right")
-    local _, _, _, _, ny = page.npf:GetPoint(1)
-    T.near(-ny + page.npf:GetHeight() + pad, -top + page.saved:GetHeight(), 0.5, "and under the last row")
+    local _, _, _, _, hy = page.styleChips[1]:GetPoint(1)
+    T.eq(-hy - (-top), pad, "the same room above the first row")
+    local _, _, _, cx = page.roleChips[1]:GetPoint(1)
+    T.eq(cx - ns.Listing.EDGE, pad, "and at the left")
+    local _, _, _, _, ry = page.roleChips[1]:GetPoint(1)
+    local _, _, _, _, ny = page.noteBox:GetPoint(1)
+    T.near(-ny + page.noteBox:GetHeight() + pad, -top + page.saved:GetHeight(), 0.5, "and under the last row, the note")
 end)
 
 -- The gear's "Show all levels" switch.
