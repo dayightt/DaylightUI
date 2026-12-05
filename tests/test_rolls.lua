@@ -391,16 +391,23 @@ local function settle()
     end
 end
 local function rgbOf(fs) local c = fs.__textColor or {}; return { c[1], c[2], c[3] } end
--- The chip whose words start with text, and the chips' words in order.
-local function chipOf(card, text)
-    for _, c in ipairs(card.chips) do
-        if c:IsShown() and (c.text:GetText() or ""):sub(1, #text) == text then return c end
-    end
+-- A pick's line as plain words (nil when it isn't shown), the kinds shown in
+-- order, and whether a name is on any line.
+local function plain(t) return ((t or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+local function lineOf(card, kind)
+    local g = card.groups[kind]
+    if g and g.frame:IsShown() then return plain(g.text:GetText()) end
 end
-local function chipWords(card)
+local function kinds(card)
     local out = {}
-    for _, c in ipairs(card.chips) do out[#out + 1] = c.text:GetText() end
-    return out
+    for _, g in ipairs(card.shownGroups) do out[#out + 1] = g.kind end
+    return table.concat(out, " ")
+end
+local function onLine(card, text)
+    for kind in pairs(card.groups) do
+        local l = lineOf(card, kind)
+        if l and l:find(text, 1, true) then return kind end
+    end
 end
 
 T.test("rolls card: buttons follow what the game lets you roll", function()
@@ -591,7 +598,7 @@ T.test("rolls card: Transmog takes Greed's place when the game offers it", funct
     T.truthy(card.buttons.transmog:IsShown()); T.falsy(card.buttons.greed:IsShown())
 end)
 
-T.test("rolls card: a press rolls with the game's number, lights yours and dims the rest", function()
+T.test("rolls card: a press rolls with the game's number and the buttons go", function()
     local S, RW = rollsLogin()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
     local card, look = cardOf(S, id)
@@ -602,17 +609,21 @@ T.test("rolls card: a press rolls with the game's number, lights yours and dims 
     T.eq(d.mine, "greed"); T.falsy(d.timedOut, "a pick, not a timeout")
     T.eq(card.buttons.greed.active, true)
     settle()
-    T.near(card.buttonBox:GetHeight(), (S.RollStack.Settings().buttonSize or 24) + 8, 0.01, "the buttons stay")
-    T.near(card.buttons.greed:GetAlpha(), 1, 0.01, "yours whole")
-    T.near(card.buttons.need:GetAlpha(), S.RollCard.DIM_BUTTON, 0.01, "the others dimmed")
-    T.falsy(card.buttons.need:IsMouseEnabled(), "and they take no clicks")
-    T.truthy(chipOf(card, DaylightUI.L["You"]), "your chip")
-    T.near(S.RollCard.Height(card, look), before, 0.01, "the card keeps its size")
+    T.near(card.buttonBox:GetHeight(), 0, 0.01, "the button row folds")
+    for kind, b in pairs(card.buttons) do
+        if b:IsShown() then
+            T.near(b:GetAlpha(), 0, 0.01, kind .. " gone")
+            T.falsy(b:IsMouseEnabled(), kind .. " takes no clicks")
+        end
+    end
+    T.eq(onLine(card, DaylightUI.L["You"]), "greed", "you on the Greed line")
+    T.truthy(S.RollCard.Height(card, look) < before, "the card is smaller")
+    T.near(card:GetHeight(), S.RollCard.Height(card, look), 0.01, "drawn at it")
     T.truthy(card.sum:GetText():find(GREED, 1, true), "says what you picked")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("rolls card: chips sort best first, colored by pick, the winner lit", function()
+T.test("rolls card: a line per pick, best roll first, the winner in the accent", function()
     local S, RW = rollsLogin()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
     local picks = { { "Bram Holloway", "need", 91 }, { "Kaelith Dawnmere", "need", 64 }, { "Mira Calloway", "need", 72 },
@@ -620,31 +631,27 @@ T.test("rolls card: chips sort best first, colored by pick, the winner lit", fun
     for _, p in ipairs(picks) do RW.Pick(id, p[1], p[2]) end
     for _, p in ipairs(picks) do if p[3] then RW.Roll(id, p[1], p[3]) end end
     RW.Win(id, "Bram Holloway")
-    stub.measure = function(fs) return #((fs.__text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) * 5, 12 end
+    stub.measure = function(fs) return #plain(fs.__text) * 5, 12 end
     local card = cardOf(S, id)
     local Style = DaylightUI.Style
-    local words = chipWords(card)
-    T.eq(words[1], "Bram 91", "the winner first, first names unless asked for full ones")
-    T.eq(words[2], DaylightUI.L["You"] .. " 72", "your chip says you")
-    T.eq(words[4], "Sera 98", "Greed 98 after every Need")
-    T.eq(words[7], "Doran", "a pass last, no number")
-    T.eq(card.chips[1].on, true, "the winner lit")
-    T.rgb(card.chips[4].ink, Style.INK.MONEY, "greed in gold")
-    T.rgb(card.chips[3].ink, Style.INK.TEXT, "need in soft white")
-    T.rgb(card.chips[7].ink, Style.INK.OFF, "a pass dimmed")
+    local You = DaylightUI.L["You"]
+    T.eq(kinds(card), "need greed pass", "Need, then Greed, then Pass")
+    T.eq(lineOf(card, "need"), "Bram 91   " .. You .. " 72   Kaelith 64", "best first, you as You")
+    T.eq(lineOf(card, "greed"), "Sera 98   Tomas 37   Ilyra 22")
+    T.eq(lineOf(card, "pass"), "Doran", "a pass has no number")
+    local pop = DaylightUI.Win.Parts.Hex({ Style.Pop() })
+    T.truthy(card.groups.need.text:GetText():find(pop .. "Bram", 1, true), "the winner in the accent")
+    T.near(card.groups.pass.frame:GetAlpha(), S.RollCard.DIM, 0.01, "the Pass line dimmed")
     T.truthy(card.sum:GetText():find("Bram", 1, true))
     DaylightUI:Set("general", "lastNames.rolls", true)
     S.RollCard.Fill(card, S.RollData.drops[id], { settings = S.RollStack.Settings() })
-    T.eq(chipWords(card)[1], "Bram Holloway 91", "full names when asked")
+    T.truthy(lineOf(card, "need"):find("Bram Holloway 91", 1, true), "full names when asked")
     DaylightUI:Set("general", "lastNames.rolls", "initialLast")
     S.RollCard.Fill(card, S.RollData.drops[id], { settings = S.RollStack.Settings() })
-    T.eq(chipWords(card)[1], "B. Holloway 91", "a short style")
-    DaylightUI:Set("general", "lastNames.rolls", "first")
-    S.RollCard.Fill(card, S.RollData.drops[id], { settings = S.RollStack.Settings() })
-    T.eq(chipWords(card)[1], "Bram 91", "first names again")
+    T.truthy(lineOf(card, "need"):find("B. Holloway 91", 1, true), "a short style")
     DaylightUI:Set("Skins", "rolls.showPass", false)
     S.RollCard.Fill(card, S.RollData.drops[id], { settings = S.RollStack.Settings() })
-    T.isnil(chipOf(card, "Doran"), "passes left out when asked")
+    T.isnil(lineOf(card, "pass"), "passes left out when asked")
     stub.measure = nil
 end)
 
@@ -655,7 +662,9 @@ T.test("rolls card: text colors follow the look rules", function()
     RW.Pick(id, "Mira Calloway", "need")
     local card = cardOf(S, id)
     local Style = DaylightUI.Style
-    T.rgb(rgbOf(card.chips[1].text), Style.INK.TEXT, "a chip's words in its pick's color")
+    local Hex = DaylightUI.Win.Parts.Hex
+    local t = card.groups.need.text:GetText()
+    T.truthy(t:find(Hex(Style.INK.VALUE) .. "91", 1, true), "a roll is a value")
     T.rgb(rgbOf(card.sum), Style.INK.LABEL, "the summary is a label")
     T.rgb(rgbOf(card.time), { Style.Pop() }, "time left pops")
     stub.Advance(50)
@@ -679,57 +688,52 @@ T.test("rolls card: everyone passed, a tie and no result each say so", function(
     T.eq(card.sum:GetText(), DaylightUI.L[C.TEXT.noResult])
 end)
 
-T.test("rolls chips: picks show as chips before you've picked, and the card keeps its height to your pick", function()
+T.test("rolls lines: picks show before you've picked, sorted into their lines", function()
     local S, RW = rollsLogin()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
     local card, look = cardOf(S, id)
-    T.eq(#card.chips, 0, "nobody yet")
-    T.eq(card.more.text:GetText(), DaylightUI.L["+%d"]:format(7), "everyone still choosing, counted")
+    T.eq(kinds(card), "", "nobody yet")
+    T.near(card.groupBox:GetHeight(), 0, 0.01, "no room taken")
     RW.Pick(id, "Bram Holloway", "need"); RW.Pick(id, "Sera Voss", "greed"); RW.Pick(id, "Doran Ashby", "pass")
     S.RollCard.Fill(card, S.RollData.drops[id], look)
-    T.eq(#card.chips, 3, "three picks, three chips, before yours")
+    T.eq(kinds(card), "need greed pass", "three picks, three lines, before yours")
     T.truthy(card.buttons.need:IsMouseEnabled(), "your buttons still there")
-    local h = S.RollCard.Height(card, look)
     card.buttons.greed:Click()
     settle()
-    T.eq(#card.chips, 4, "yours joins them")
-    T.near(S.RollCard.Height(card, look), h, 0.01, "same height")
-    T.near(card:GetHeight(), h, 0.01, "drawn at it")
+    T.truthy(lineOf(card, "greed"):find(DaylightUI.L["You"], 1, true), "you join the Greed line")
+    RW.Roll(id, "Sera Voss", 40); RW.Roll(id, "Mira Calloway", 88)
+    settle()
+    S.RollCard.Fill(card, S.RollData.drops[id], look)
+    T.eq(lineOf(card, "greed"), DaylightUI.L["You"] .. " 88   Sera 40", "rolls next to the names, best first")
 end)
 
-T.test("rolls chips: forty players stay in two rows", function()
+T.test("rolls lines: forty players take at most two rows a line", function()
     local S, RW = rollsLogin()
     local players = {}
     for i = 1, 40 do players[i] = { name = "Player" .. i .. " Name", class = "MAGE", self = i == 33 or nil } end
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = players })
     for i = 1, 30 do RW.Pick(id, players[i].name, i % 3 == 0 and "pass" or "greed") end
+    stub.measure = function(fs) return #plain(fs.__text) * 6, 12 end
     local card, look = cardOf(S, id)
-    T.eq(card.chipRows, 2, "two rows")
-    T.truthy(card.more:IsShown(), "a +N chip")
-    local n = tonumber((card.more.text:GetText() or ""):match("(%d+)"))
-    T.eq(n + #card.chips, 40, "+N counts everyone without a chip")
-    for _, c in ipairs(card.chips) do
-        T.truthy(select(5, c:GetPoint(1)) > -2 * (S.RollCard.CHIP_H + S.RollCard.CHIP_GAP), "inside two rows")
-    end
-    T.truthy(S.RollCard.Height(card, look) < 200, "small: " .. S.RollCard.Height(card, look))
+    local C = S.RollCard
+    T.near(card.groups.greed.frame:GetHeight(), C.MAX_LINES * C.LINE, 0.01, "greed: two rows")
+    local n = tonumber(lineOf(card, "greed"):match("%+(%d+)$"))
+    local _, names = lineOf(card, "greed"):gsub("Player", "")
+    T.eq(n + names, 20, "+N counts the greed picks not shown")
+    T.truthy(C.Height(card, look) < 260, "small: " .. C.Height(card, look))
+    stub.measure = nil
 end)
 
-T.test("rolls chips: a new pick fades in, a roll counts up", function()
+T.test("rolls lines: a new line fades in", function()
     local S, RW = rollsLogin()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
     local card, look = cardOf(S, id)
     RW.Pick(id, "Bram Holloway", "need")
     S.RollCard.Fill(card, S.RollData.drops[id], look)
-    local c = chipOf(card, "Bram")
-    T.truthy(c:GetAlpha() < 1, "starts faded")
-    RW.Roll(id, "Bram Holloway", 91)
-    S.RollCard.Fill(card, S.RollData.drops[id], look)
-    local mid = DaylightUI.Motion.Driver()
-    stub.RunOnUpdate(mid, 0.05)
-    T.truthy(c.text:GetText() ~= "Bram 91", "counting: " .. tostring(c.text:GetText()))
+    local f = card.groups.need.frame
+    T.truthy(f:GetAlpha() < 1, "starts faded")
     settle()
-    T.eq(c:GetAlpha(), 1, "in")
-    T.eq(c.text:GetText(), "Bram 91", "lands on the roll")
+    T.eq(f:GetAlpha(), 1, "in")
 end)
 
 T.test("rolls card: motion off snaps every change", function()
@@ -738,11 +742,12 @@ T.test("rolls card: motion off snaps every change", function()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
     local card = cardOf(S, id)
     card.buttons.need:Click()
-    T.near(card.buttons.greed:GetAlpha(), S.RollCard.DIM_BUTTON, 0.01, "dimmed at once")
+    T.near(card.buttons.greed:GetAlpha(), 0, 0.01, "gone at once")
+    T.near(card.buttonBox:GetHeight(), 0, 0.01, "folded at once")
     RW.Pick(id, "Bram Holloway", "need"); RW.Roll(id, "Bram Holloway", 91)
     S.RollCard.Fill(card, S.RollData.drops[id], { settings = S.RollStack.Settings() })
-    T.truthy(chipOf(card, "Bram 91"), "the number at once")
-    T.eq(chipOf(card, "Bram"):GetAlpha(), 1, "the chip at once")
+    T.truthy(lineOf(card, "need"):find("Bram 91", 1, true), "the number at once")
+    T.eq(card.groups.need.frame:GetAlpha(), 1, "the line at once")
 end)
 local function cardFor(S, id)
     for i, d in ipairs(S.RollStack.Shown()) do
@@ -905,7 +910,7 @@ T.test("rolls stack: in a fight a pick shows at once", function()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
     local card = cardFor(S, id)
     RW.Pick(id, "Bram Holloway", "need")
-    T.truthy(chipOf(card, "Bram"), "the chip is there")
+    T.eq(onLine(card, "Bram"), "need", "on the Need line")
     card.buttons.pass:Click()
     T.eq(S.RollData.drops[id].mine, "pass")
     stub.LeaveCombat()
@@ -917,7 +922,8 @@ end)
 
 -- Seen in game: clicking a roll folded that card's buttons, the cards above
 -- slid down under the mouse, and the next click landed on the wrong card.
--- Nothing folds now, and a finished roll waits for the mouse to move off.
+-- The button row now folds only once the mouse is off the rolls, and a
+-- finished roll waits for the mouse to move off too.
 T.test("rolls stack: nothing moves under the mouse while you roll", function()
     local S, RW = rollsLogin()
     local St = S.RollStack
@@ -940,7 +946,7 @@ T.test("rolls stack: nothing moves under the mouse while you roll", function()
         T.near(after[i][1], before[i][1], 0.5, "card " .. i .. " stays put after the click")
         T.near(after[i][2], before[i][2], 0.5, "card " .. i .. " keeps its size")
     end
-    T.truthy(cards[1].buttons.greed:IsShown(), "your buttons stay, the pick lit")
+    T.near(cards[1].buttons.greed:GetAlpha(), 0, 0.01, "your buttons gone")
     T.eq(S.RollData.drops[ids[1]].mine, "greed", "the pick is taken")
     -- A roll ending under the mouse waits to open, and doesn't leave.
     RW.Pick(ids[2], "Bram Holloway", "need"); RW.Roll(ids[2], "Bram Holloway", 70); RW.Win(ids[2], "Bram Holloway")
@@ -950,29 +956,26 @@ T.test("rolls stack: nothing moves under the mouse while you roll", function()
     St.frame.__over = nil
     tick(S, 0.2); settle()
     T.isnil(S.RollData.drops[ids[2]], "the finished roll leaves once the mouse is off")
+    T.near(cards[1].buttonBox:GetHeight(), 0, 0.01, "and the picked card's button row folds")
+    T.near(cards[1]:GetHeight(), S.RollCard.Height(cards[1], cards[1].look), 0.01, "to its new size")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("rolls stack: after a pick yours stays lit and the others dim at once", function()
+T.test("rolls stack: the top card folds at once after a pick, the mouse on it", function()
     local S, RW = rollsLogin()
     local St = S.RollStack
-    local id = RW.Drop({ name = "Item 1", link = "|cffa335ee|Hitem:991|h[Item 1]|h|r", players = SEVEN })
-    RW.Drop({ name = "Item 2", link = "|cffa335ee|Hitem:992|h[Item 2]|h|r", players = SEVEN })
+    RW.Drop({ name = "Item 1", link = "|cffa335ee|Hitem:991|h[Item 1]|h|r", players = SEVEN })
+    local id = RW.Drop({ name = "Item 2", link = "|cffa335ee|Hitem:992|h[Item 2]|h|r", players = SEVEN })
     local card = cardFor(S, id)
+    T.eq(St.Cards()[#St.Cards()], card, "the last card, nothing beyond it")
     St.frame.__over = true
     card.buttons.greed:Click()
     settle()
-    for _, kind in ipairs({ "need", "pass" }) do
-        local b = card.buttons[kind]
-        T.near(b:GetAlpha(), S.RollCard.DIM_BUTTON, 0.01, kind .. " dims")
-        T.falsy(b:IsMouseEnabled(), kind .. " takes no clicks")
-    end
-    T.near(card.buttons.greed:GetAlpha(), 1, 0.01, "greed stays")
-    T.eq(card.buttons.greed.active, true, "lit")
+    for kind, b in pairs(card.buttons) do if b:IsShown() then T.near(b:GetAlpha(), 0, 0.01, kind .. " gone") end end
+    T.near(card.buttonBox:GetHeight(), 0, 0.01, "nothing beyond it to slide, so it folds")
     St.frame.__over = nil
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
-
 
 -- Seen in game: a leaving card faded where it stood while the next card slid
 -- over it, the two drawn through each other.
@@ -1078,9 +1081,9 @@ T.test("rolls options: every setting changes the window", function()
     set("buttonSize", 36); T.eq(card.buttons.need:GetHeight(), 36, "button size")
     set("timerText", false); T.falsy(card.time:IsShown(), "seconds left")
     set("qualityLine", false); T.falsy(card.line:IsShown(), "quality line")
-    T.truthy(chipOf(card, "Doran"), "a pass has a chip")
+    T.eq(onLine(card, "Doran"), "pass", "a pass has its line")
     set("showPass", false)
-    T.isnil(chipOf(card, "Doran"), "a pass left out")
+    T.isnil(onLine(card, "Doran"), "a pass left out")
     set("showPass", true)
     set("grow", "down"); T.eq((St.frame:GetPoint(1)), "TOP", "grow direction")
     set("spacing", 12)
@@ -1147,8 +1150,8 @@ T.test("rolls card: cancelling the game's bind box keeps your buttons", function
     local d = S.RollData.drops[id]
     T.eq(d.mine, "greed"); T.falsy(d.timedOut)
     settle()
-    T.near(card.buttons.need:GetAlpha(), S.RollCard.DIM_BUTTON, 0.01, "the others dim once the game took it")
-    T.near(card.buttons.greed:GetAlpha(), 1, 0.01, "yours stays")
+    T.near(card.buttons.need:GetAlpha(), 0, 0.01, "gone once the game took it")
+    T.near(card.buttonBox:GetHeight(), 0, 0.01, "and folded")
 end)
 
 T.test("rolls data: your own line from the game wins over what you pressed", function()
@@ -1366,11 +1369,11 @@ T.test("rolls card: a reused card keeps no rows for players it no longer shows",
         for j = 1, 5 do RW.Pick(id, players[j].name, "greed") end
         S.RollCard.Fill(card, S.RollData.drops[id], look)
     end
+    T.eq(kinds(card), "greed", "one line")
+    T.falsy(lineOf(card, "greed"):find("Player1x", 1, true), "no names from an old roll")
     local n = 0
-    for _ in pairs(card.chipOf) do n = n + 1 end
-    T.truthy(n <= 5, "only this roll's chips: " .. n)
-    T.eq(#card.chips + #card.freeChips, n + #card.freeChips, "chips reused")
-    T.truthy(#card.freeChips <= 5, "not one per name ever seen: " .. #card.freeChips)
+    for _ in pairs(card.groups) do n = n + 1 end
+    T.truthy(n <= 5, "a line per pick kind, never more: " .. n)
 end)
 T.test("rolls stack: the stack stays on screen", function()
     local S, RW = rollsLogin()
@@ -1409,7 +1412,7 @@ T.test("rolls stack: a new roll raising the stack leaves every card's background
         local shell = DaylightUI.Style.GetShell(card)
         T.truthy(shell:GetFrameLevel() < card:GetFrameLevel(), "card " .. i .. ": background under the card")
         T.truthy(card.buttons.need:GetFrameLevel() > shell:GetFrameLevel(), "card " .. i .. ": buttons over the background")
-        T.truthy(card.more:GetFrameLevel() > shell:GetFrameLevel(), "card " .. i .. ": chips over the background")
+        T.truthy(card.groupBox:GetFrameLevel() > shell:GetFrameLevel(), "card " .. i .. ": pick lines over the background")
     end
 end)
 
@@ -1436,7 +1439,7 @@ local function forty()
     return list
 end
 
-T.test("rolls card: a forty player roll keeps your chip among the few shown", function()
+T.test("rolls card: a forty player roll keeps you among the few shown", function()
     local S, RW = rollsLogin()
     local players = forty()
     local id = RW.Drop({ name = "Item 1", link = "|cffa335ee|Hitem:901|h[Item 1]|h|r", players = players })
@@ -1444,8 +1447,8 @@ T.test("rolls card: a forty player roll keeps your chip among the few shown", fu
     RW.Pick(id, players[33].name, "greed")
     local card = S.RollCard.New(UIParent)
     S.RollCard.Fill(card, S.RollData.drops[id], { settings = S.RollStack.Settings() })
-    T.truthy(card.chipRows <= S.RollCard.CHIP_ROWS, "two rows at most")
-    T.truthy(chipOf(card, DaylightUI.L["You"]), "your own chip stays in")
+    T.truthy(card.groups.need.frame:GetHeight() <= S.RollCard.MAX_LINES * S.RollCard.LINE, "two rows at most")
+    T.eq(onLine(card, DaylightUI.L["You"]), "greed", "you on your line")
     T.truthy(S.RollCard.Height(card, card.look) <= 200, "a forty player card stays small: " .. S.RollCard.Height(card, card.look))
 end)
 
@@ -1634,7 +1637,7 @@ T.test("rolls stack: the result stays on screen when the game's popups are all g
     RW.Win(id, "Saki Shimmergloom")
     tick(S, 1); settle()
     T.truthy(St.frame:IsShown()); T.truthy(placed(St.frame), "the result shows")
-    T.truthy(chipOf(cardFor(S, id), "Saki 95"), "with everyone's rolls")
+    T.truthy(onLine(cardFor(S, id), "Saki 95"), "with everyone's rolls")
 end)
 
 T.test("rolls stack: a moved Loot Rolls handle keeps the rolls at its spot", function()
@@ -1791,8 +1794,8 @@ T.test("rolls api: a card is told to plugins, found by its roll and painted", fu
     last = calls[#calls]
     T.eq(last.info.done, true)
     T.eq(last.info.winner, "Bram Holloway")
-    T.truthy(#last.parts.rows > 0, "the list's rows")
-    T.eq(last.parts.rows[1].player, "Bram Holloway", "best first")
+    T.truthy(#last.parts.rows > 0, "the pick lines")
+    T.eq(last.parts.rows[1].kind, "need", "Need first")
     -- Gone once it leaves.
     tick(S, S.RollStack.Settings().linger + 0.5)
     T.isnil(API.GetRollCard(id), "not found after it left")
@@ -1890,7 +1893,7 @@ T.test("rolls card: while the game's bind box asks, the buttons stay in reach", 
     end
     RW.Confirm(id)
     settle()
-    T.near(card.buttons.greed:GetAlpha(), S.RollCard.DIM_BUTTON, 0.01, "dimmed once the game took it")
+    T.near(card.buttons.greed:GetAlpha(), 0, 0.01, "gone once the game took it")
 end)
 
 -- A pick the game took counts before its own chat line arrives.
@@ -1901,12 +1904,12 @@ T.test("rolls card: your pick shows before the game's chat line", function()
     S.RollData.Press(id, "greed")
     settle()
     T.truthy((card.sum:GetText() or ""):find(_G.GREED or "Greed", 1, true), "the line says Greed: " .. tostring(card.sum:GetText()))
-    T.near(card.buttons.need:GetAlpha(), S.RollCard.DIM_BUTTON, 0.01, "the others dim")
+    T.near(card.buttons.need:GetAlpha(), 0, 0.01, "the buttons go")
 end)
 
 
 -- Seen in game: a new roll's card came up with no buttons at all. A card is
--- reused: the buttons dimmed on its last roll must come back whole for the next.
+-- reused: the buttons gone on its last roll must come back whole for the next.
 T.test("rolls stack: a reused card shows its buttons for the next roll", function()
     local S, RW = rollsLogin()
     local St = S.RollStack
@@ -1922,7 +1925,7 @@ T.test("rolls stack: a reused card shows its buttons for the next roll", functio
         T.truthy(card.buttonBox:GetHeight() > 1, "round " .. n .. ": the row is open")
         card.buttons.greed:Click()
         settle()
-        T.near(card.buttons.need:GetAlpha(), S.RollCard.DIM_BUTTON, 0.01, "round " .. n .. ": dimmed after the pick")
+        T.near(card.buttons.need:GetAlpha(), 0, 0.01, "round " .. n .. ": gone after the pick")
         RW.Pick(id, "Bram Holloway", "need"); RW.Roll(id, "Bram Holloway", 90)
         RW.Win(id, "Bram Holloway")
         tick(S, St.Settings().linger + 2)

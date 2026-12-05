@@ -134,7 +134,7 @@ function RollSample.New(parent)
         return {
             { region = top.buttonBox, label = L["Roll buttons"], keys = { "rolls.buttonSize", "rolls.buttonWords", "rolls.icons" } },
             { region = top.time, label = L["Seconds left"], keys = { "rolls.timerText" } },
-            { region = bottom.chipBox, label = L["Who picked what"], keys = { "rolls.showPass" } },
+            { region = bottom.groupBox, label = L["Who picked what"], keys = { "rolls.showPass" } },
             { region = bottom.line, label = L["Quality color line"], keys = { "rolls.qualityLine" } },
             { region = bottom.dup, label = L["Mark duplicate drops"], keys = { "rolls.twins" } },
         }

@@ -414,16 +414,25 @@ local function needed(s)
     return h + Style.SIZE.small + gap
 end
 
+-- While the mouse is on the rolls, a card with a card stacked beyond it keeps
+-- its button row's room after the pick, so the cards beyond it don't slide
+-- under the mouse; it folds once the mouse leaves.
+local function keepRoom(card)
+    if not held() then return false end
+    return order[#order] ~= card
+end
+
 -- Fills a card unless it already shows this roll, unchanged.
 local function fill(card, d, s)
     local f = card.filled
-    if f and not everything and not changed[d.rollID] and f.drop == d and f.settings == s then
+    local hold = RollStack.wasHeld
+    if f and not everything and not changed[d.rollID] and f.drop == d and f.settings == s and f.hold == hold then
         return
     end
     f = f or {}
-    f.drop, f.settings = d, s
+    f.drop, f.settings, f.hold = d, s, hold
     card.filled = f
-    Card.Fill(card, d, { settings = s })
+    Card.Fill(card, d, { settings = s, keepRoom = keepRoom })
 end
 
 -- Keeps the stack on screen: rolls past what fits wait their turn, the ones
