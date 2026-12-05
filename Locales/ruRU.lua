@@ -4968,4 +4968,7 @@ L["Canceled"] = "Отменено"
 L["Won"] = "Выиграно"
 L["Outbid"] = "Перекуплено"
 L["Its player windows, buttons, Compendium, contribute box and dialogs."] = "Окна проигрывателя, кнопки, Компендиум, окно вклада и диалоги."
+-- Mailbox: Shift on Collect all takes only the sold auctions (machine draft, not yet checked by a native speaker).
+L["Collect sold (%d)"] = "Забрать проданное (%d)"
+L["Shift for sold only"] = "Shift: только проданное"
 end)

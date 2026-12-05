@@ -1683,6 +1683,47 @@ T.test("windows: a footer button whose words changed lifts them through; a click
     T.eq(clicks, 1, "the button answers while its words move")
 end)
 
+-- Footer:Hover draws the hover itself, so it doesn't count on GetScript("OnEnter")
+-- handing back the footer's hooked hover (the client may not).
+T.test("windows: Footer:Hover redraws a hovered button's tip after Set changed it", function()
+    local DUI = stub.Load()
+    local Parts = DUI.Win.Parts
+    local page = CreateFrame("Frame", nil, UIParent)
+    page:SetSize(400, 300)
+    local foot = Parts.Footer(page)
+    local tip = { lines = {} }
+    function tip:SetOwner(owner, anchor) self.owner, self.anchor, self.lines, self.shown = owner, anchor, {}, false end
+    function tip:AddLine(text) self.lines[#self.lines + 1] = text end
+    function tip:AddDoubleLine(a) self.lines[#self.lines + 1] = a end
+    function tip:Show() self.shown = true end
+    function tip:Hide() self.shown, self.owner = false, nil end
+    function tip:IsOwned(f) return self.owner == f end
+    local was = _G.GameTooltip
+    _G.GameTooltip = tip
+    local function set(words)
+        foot:Set({ { text = "Go", primary = true, tip = words and function() DUI.Tips.Text(words) end or nil } })
+    end
+    set("First")
+    local b = foot.buttons[1]
+    local enter = b.GetScript
+    b.GetScript = function() return nil end   -- a client that hands back no hooks
+    foot:Hover(1)
+    T.falsy(tip.shown, "the mouse isn't on it: nothing")
+    b.__over = true
+    foot:Hover(1)
+    T.truthy(tip.shown and tip:IsOwned(b), "the mouse on it: its hover shows")
+    T.eq(tip.anchor, "ANCHOR_TOP")
+    T.eq(table.concat(tip.lines, " "), "First")
+    set(nil)
+    foot:Hover(1)
+    T.falsy(tip.shown, "the tip taken away: the hover goes")
+    set("Second")
+    foot:Hover(1)
+    T.eq(table.concat(tip.lines, " "), "Second", "and a new one comes back")
+    b.GetScript, b.__over = enter, nil
+    _G.GameTooltip = was
+end)
+
 T.test("windows: a line's count rolls when the same line counts again; words and other lines are written", function()
     local DUI = stub.Load()
     local Parts = DUI.Win.Parts

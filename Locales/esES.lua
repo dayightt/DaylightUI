@@ -10207,4 +10207,7 @@ L["You have fallen"] = "Has caído"
 L["built in"] = "integrado"
 L["no such font"] = "no existe esa fuente"
 L["not the right kind of value"] = "no es el tipo de valor correcto"
+-- Mailbox: Shift on Collect all takes only the sold auctions (machine draft, not yet checked by a native speaker).
+L["Collect sold (%d)"] = "Recoger las vendidas (%d)"
+L["Shift for sold only"] = "Mayús: solo lo vendido"
 end)

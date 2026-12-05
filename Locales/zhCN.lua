@@ -9978,6 +9978,9 @@ L["World boss"] = "世界首领"
 L["World of Warcraft friend"] = "《魔兽世界》好友"
 L["mutual"] = "互相"
 L["requested"] = "已请求"
+-- Mailbox: Shift on Collect all takes only the sold auctions (machine draft, not yet checked by a native speaker).
+L["Collect sold (%d)"] = "收取已售出的信件（%d）"
+L["Shift for sold only"] = "按住Shift只收取已售出"
 
 L["%s was taken from %s."] = "%s 被从 %s 拿走了。"
 L["Another tank has it"] = "另一名坦克已拉住"
