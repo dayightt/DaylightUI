@@ -254,7 +254,7 @@ local function paintText(row)
     elseif band == "far" then
         text = L["Out of range"]
     elseif type(band) == "number" then
-        text, ink = string.format(L["%d yd"], band), "pop"
+        text, ink = DUI.Distance.Short(band, true), "pop"
     end
     row.label:SetText(text)
     local out = row.outOfRange and not h.test

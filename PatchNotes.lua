@@ -14,6 +14,7 @@ DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Plugins", "Plugins can now draw your damage and threat meters their own way, use your click-casting and aura lists on their frames, and read and set up your meters: daylightui.com/plugins" },
         { "Mailbox", "Hold Shift over Collect all to collect only the gold from sold auctions" },
+        { "General", "Show distances in meters instead of yards: the quest marker and arrow, the ranged bar, nameplate view distance and spell ranges and descriptions in tooltips (General > Appearance)" },
     }, changed = {
         { "Loot rolls", "Loot roll cards are smaller and tidier, list only the top few players in a raid or battleground, and once you pick, the roll buttons fade away" },
     }, fixed = {

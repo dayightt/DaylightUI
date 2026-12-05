@@ -8,7 +8,7 @@
 --        pages; later cards belong to it until the next tab.
 -- Items:
 --   toggle   { key, label }
---   slider   { key, label, min, max, step?, unit? ("%", "px" or "x") }
+--   slider   { key, label, min, max, step?, unit? ("%", "px", "x", "s", "c", or "yd": yards, shown in meters when picked) }
 --   dropdown { key, label, values = { key = text }, order? }   or choices() returning values, order;
 --                                               fallback (key shown when the saved one is gone), onPick(k),
 --                                               preview ("font"/"bar") with fetch(k) giving the file
@@ -47,7 +47,7 @@ local sections, pages = {}, {}
 local KNOWN = { toggle = true, slider = true, dropdown = true, button = true, text = true, custom = true, color = true, gradient = true }
 local VALUE = { toggle = true, slider = true, dropdown = true, color = true, gradient = true }
 -- s = seconds, c = copper.
-local UNITS = { ["%"] = true, px = true, x = true, s = true, c = true }
+local UNITS = { ["%"] = true, px = true, x = true, s = true, c = true, yd = true }
 Options.VALUE = VALUE
 
 -- Runs on every page at login, so it allocates nothing for valid items.
@@ -1607,6 +1607,10 @@ Options.RegisterPage({
               values = DUI.Health.NUMBERS, order = DUI.Health.NUMBER_ORDER,
               desc = "How health and power numbers are written on unit frames, extra texts and nameplates. "
                   .. "Percents stay as they are." },
+            { type = "dropdown", key = "distance", label = "Distances",
+              values = { yards = "Yards", meters = "Meters" }, order = { "yards", "meters" },
+              desc = "How far things are, in yards (the game's own unit) or meters: the quest marker and arrow, "
+                  .. "the ranged bar, the nameplate view distance and spell ranges and descriptions in tooltips." },
         } },
         { label = "Names", items = {
             { type = "toggle", key = "rpNames", label = "Roleplay names", since = "1.6.5",

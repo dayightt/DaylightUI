@@ -91,6 +91,7 @@ DB.GENERAL_DEFAULTS = {
     textOutline = "OUTLINE", -- text outline: "OUTLINE", "THICKOUTLINE" or "" (none)
     textShadow = true, -- a small soft drop shadow under text
     numbers = "short", -- health and power number style: short | exact | full | upto (Health.NUMBERS)
+    distance = "yards", -- distances Daylight UI writes and the game's text it repaints: yards | meters (DUI.Distance)
     damage = { -- the game's damage numbers (DamageText.lua): font and how they burst off the target
         font = "auto", -- "auto" = the font above when gameText is on, else the game's; or any font key
         size = 1, -- size (the game's WorldTextScale_v2; 1 = Forever's default)

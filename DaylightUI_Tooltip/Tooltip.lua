@@ -1300,6 +1300,9 @@ local function shortLine(text)
     if use then return useWord .. " " .. use .. (fed and ("\n" .. Tip.WELL_FED .. " " .. fed) or ""), true end
     if painted then return painted, false end
     if short then return DUI.Tips.Numbers(short), true end
+    -- Any other line keeps the game's look, its distances in meters if picked.
+    local far = DUI.Distance.Convert(text)
+    if far ~= text then return far, false end
     return false, false
 end
 
@@ -1324,6 +1327,21 @@ function Tip.ShortenStats(tip)
                     DUI.Palette.Paint(line, "SetTextColor", c, 1)
                 end
             end
+        end
+    end
+end
+
+-- With the green lines left as the game wrote them, only their distances
+-- change (to meters).
+function Tip.ConvertDistances(tip)
+    local n = tip.NumLines and plain(tip:NumLines())
+    if type(n) ~= "number" then return end
+    for i = 2, n do
+        local line = Tip.Line(tip, i)
+        local text = line and line.GetText and plain(line:GetText())
+        if type(text) == "string" then
+            local far = DUI.Distance.Convert(text)
+            if far ~= text then line:SetText(far) end
         end
     end
 end
@@ -1507,7 +1525,10 @@ function Tip.OnItemLines(tip, data)
     if skinned[tip] then Tip.AddQuestPrice(tip, data) end
     -- The rich card has its own stat lines, item level tag and no stack line.
     local rich = ns.Rich.On(tip)
-    if skinned[tip] and cfg and cfg.greenStats and not rich then Tip.ShortenStats(tip) end
+    if skinned[tip] and cfg and not rich then
+        if cfg.greenStats then Tip.ShortenStats(tip)
+        elseif DUI.Distance.Meters() then Tip.ConvertDistances(tip) end
+    end
     if not (skinned[tip] and cfg and (cfg.itemLevel or cfg.showIDs or cfg.stackSize)) then return end
     local link = Tip.ItemLink(tip, data)
     if cfg.itemLevel and not rich then

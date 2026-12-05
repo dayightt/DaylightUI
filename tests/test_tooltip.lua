@@ -1887,6 +1887,39 @@ T.test("tooltip: a spell's cost in its power color, numbers popped, heals green,
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("tooltip: meters picked, the game's ranges and descriptions read meters, item lines too", function()
+    login(itemWorld)
+    _G.MANA = "Mana"
+    local at = withLines(GameTooltip)
+    local H = DaylightUI.Win.Parts.Hex
+    DaylightUI:Set("general", "distance", "meters")
+    stub.RunTimers()
+    local pop = H({ DaylightUI.Style.Pop() })
+    fill(GameTooltip, Enum.TooltipDataType.Spell, { id = 1 }, {
+        { "Thunder Clap", nil, 1, 1, 1 },
+        { "20 Rage", "8-35 yd range", 1, 1, 1, 1, 1, 1 },
+        { "Blasts enemies within 8 yards.", nil, 1, 0.82, 0 },
+    })
+    T.eq(at(2, "Right"):GetText(), pop .. "7.3|r-" .. pop .. "32|r m range")
+    T.eq(at(3):GetText(), "Blasts enemies within " .. pop .. "7.3|r meters.")
+    -- Secret mid-fight: left as the game wrote it, no error.
+    fill(GameTooltip, Enum.TooltipDataType.Spell, { id = 1 }, {
+        { "Thunder Clap", nil, 1, 1, 1 },
+        { stub.Secret("20 Rage"), stub.Secret("30 yd range"), 1, 1, 1, 1, 1, 1 },
+    })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    for _, green in ipairs({ true, false }) do
+        DaylightUI:Set("Tooltip", "greenStats", green)
+        stub.RunTimers()
+        fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, {
+            "Potion", { "Use: Stuns enemies within 10 yards.", nil, 0, 1, 0 },
+        })
+        T.eq(at(2):GetText(), "Use: Stuns enemies within 9.1 meters.", "green stats " .. tostring(green))
+        T.rgb(at(2).__textColor, { 0, 1, 0 }, "the game's green kept")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A macro on an action bar fills the tooltip with its spell's lines under the
 -- Macro data type (seen in game: it kept the game's blue and yellow).
 T.test("tooltip: a macro's spell lines get the same look as the spell's, without a Spell ID", function()

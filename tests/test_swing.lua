@@ -881,6 +881,12 @@ T.test("swing: the range readout names how far the target is", function()
     inRange[17626], inRange[7734] = false, true
     poll()
     T.eq(r.label:GetText(), "30 yd")
+    DaylightUI:Set("general", "distance", "meters")
+    stub.RunTimers()
+    poll()
+    T.eq(r.label:GetText(), "27 m", "in meters when picked")
+    DaylightUI:Set("general", "distance", "yards")
+    stub.RunTimers()
     inRange[7734] = false
     poll()
     T.eq(r.label:GetText(), "Max range", "only Auto Shot reaches")

@@ -97,7 +97,7 @@ function Spells.Side(t)
     n = t:match(P.cooldownHours)
     if n then return "cooldown", string.format(L["%s hr"], n) end
     n = t:match(P.range)
-    if n then return "range", string.format(L["%s yd"], n) end
+    if n then return "range", DUI.Distance.Short(n) end
     if t == P.melee then return "range", L["Melee"] end
     if #t <= DUI.Tips.SHORT_LINE and t:find("%d") then
         local power = Tips.PowerIn(t)

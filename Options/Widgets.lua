@@ -3312,6 +3312,11 @@ function W.FormatValue(item, v)
         return t .. " s"
     end
     if item.unit == "c" then return string.format("%d c", math.floor(v + 0.5)) end
+    -- Stored in yards, the game's unit; shown in meters when the player picked them.
+    if item.unit == "yd" then
+        if DUI.Distance.Meters() then return DUI.Distance.Short(v, true) end
+        return tostring(math.floor(v + 0.5))
+    end
     if (item.step or 1) < 1 then return string.format("%.2f", v) end
     return tostring(math.floor(v + 0.5))
 end
@@ -3322,6 +3327,7 @@ function W.ParseValue(item, text)
     local n = tonumber((string.gsub(text or "", "[^%d%.%-]", "")))
     if not n then return nil end
     if item.unit == "%" then n = n / 100 end
+    if item.unit == "yd" and DUI.Distance.Meters() then n = n / DUI.Distance.PER_YARD end
     -- "71" on a scale that tops out at 1.15x is a percent, as it was when this
     -- slider showed whole percents.
     if item.free and item.unit == "x" and item.max and n > item.max and n >= 10 then n = n / 100 end
@@ -5405,6 +5411,9 @@ function W.Chip(parent, text)
         W.Tint(b.edge, C.cardEdge, (C.cardEdge[4] or 1) * (1 - f))
         if f > 0.5 then
             W.TextColor(b.text, W.OnAccent())
+        elseif b.ink then
+            -- A chip that stands for something with its own color (a roll's pick).
+            W.TextColor(b.text, b.ink)
         else
             W.TextColor(b.text, b.glow > 0.5 and C.text or C.dim)
         end
