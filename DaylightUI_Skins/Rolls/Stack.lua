@@ -339,6 +339,7 @@ local function bracket(i)
     if not b then
         b = RollStack.frame:CreateTexture(nil, "ARTWORK")
         b:SetTexture("Interface\\Buttons\\WHITE8X8")
+        b:Hide()
         RollStack.brackets[i] = b
     end
     return b
@@ -386,11 +387,13 @@ local function layBrackets(shown, up)
             b:SetPoint("BOTTOMRIGHT", low, "BOTTOMLEFT", -4, 0)
             local c = ns.LootRoll.QualityColor(a.quality) or Style.INK.LABEL
             DUI.Palette.Paint(b, "SetVertexColor", c, 0.8)
-            b:Show()
+            -- Its cards slide in, so it fades in with them rather than
+            -- standing there whole before they arrive.
+            Motion.AlphaTo(b, 1, Motion.NORMAL)
         end
         i = last + 1
     end
-    for n = used + 1, #RollStack.brackets do RollStack.brackets[n]:Hide() end
+    for n = used + 1, #RollStack.brackets do Motion.AlphaTo(RollStack.brackets[n], 0, Motion.FAST, true) end
 end
 
 -- The room left between the stack's handle and the screen's edge it grows

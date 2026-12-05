@@ -1,7 +1,9 @@
 -- One loot roll, drawn: the item, the time left, your roll buttons (gone once
 -- you've picked), the group sorted by what they picked (a line each for Need,
 -- Greed and Pass: the pick's icon, then the names, each with its roll), and a
--- line saying where the roll stands. Built once per card and filled again on
+-- line saying where the roll stands. While the group still picks, a pip per
+-- player stands in for the lines, so the card never grows under a click; the
+-- lines open once everyone's in, or early on a click on the item's name. Built once per card and filled again on
 -- every change: only what changed moves.
 
 local _, ns = ...
@@ -25,6 +27,10 @@ local RollCard = {
     PICK = 14,     -- a pick line's icon
     LINE = 16,     -- one row of names on a pick line
     LINE_GAP = 3,  -- between pick lines
+    LINES_TOP = 10, -- above the first line, clear of the timer
+    TICK_W = 4,    -- a pip: one per player at the end of the summary line
+    TICK_GAP = 3,
+    TICKS_MAX = 60, -- the pips' row at its widest
     MAX_LINES = 2, -- rows of names a pick line takes at most; the rest are "+N"
     SEP = "   ",   -- between two names on a line
     DIM = 0.6,     -- the Pass line
@@ -106,6 +112,20 @@ local function shownName(p, drop)
         last = full:sub(#p.first + 2)
     end
     return DUI.StyleName(p.first, last, DUI.NameStyle("rolls"))
+end
+
+-- Everyone has picked: the whole group known and in, or a roll already
+-- thrown (the game rolls only once every pick is in). The lines open then.
+local function everyoneIn(drop)
+    if drop.done then return true end
+    local pick = yourPick(drop)
+    local picked, total = 0, 0
+    for _, p in pairs(drop.players) do
+        total = total + 1
+        if p.roll then return true end
+        if p.pick or (p.self and pick) then picked = picked + 1 end
+    end
+    return drop.lootListKey ~= nil and total > 0 and picked >= total
 end
 
 -- A pick's icon: Daylight UI's art, or the game's when picked in the options
@@ -256,6 +276,27 @@ function RollCard.New(parent)
     card.sub:SetPoint("RIGHT", head, "RIGHT", -P, 0)
     card.sub:SetWordWrap(false)
     Style.InkText(card.sub, "LABEL")
+    -- A left-click on the item's name opens the lines before everyone's in,
+    -- and shuts them again; a right-click is the card's own. Hovering does
+    -- nothing.
+    local hit = CreateFrame("Frame", nil, head)
+    hit:SetPoint("TOPLEFT", card.name, "TOPLEFT", 0, 0)
+    hit:SetPoint("BOTTOMRIGHT", card.sub, "BOTTOMRIGHT", 0, 0)
+    hit:EnableMouse(true)
+    hit:SetScript("OnMouseUp", function(_, button)
+        if button ~= "LeftButton" then
+            local up = card:GetScript("OnMouseUp")
+            if up then up(card, button) end
+            return
+        end
+        local drop = card.drop
+        if not drop or everyoneIn(drop) then return end
+        card.opened = not card.opened
+        DUI.Sound.Play("toggle")
+        RollCard.Fill(card, drop, card.look)
+    end)
+    hit:SetScript("OnLeave", function() RollCard.PieceLeft(card) end)
+    card.nameHit = hit
 
     -- Time left: a thin bar and the seconds.
     card.timerBox = box(card, head)
@@ -298,7 +339,13 @@ function RollCard.New(parent)
     card.sumBox = box(card, card.groupBox)
     card.sum = Style.Text(card.sumBox, Style.SIZE.small, "LEFT")
     card.sum:SetPoint("LEFT", card.sumBox, "LEFT", P, 0)
-    card.sum:SetPoint("RIGHT", card.sumBox, "RIGHT", -P, 0)
+    -- The pips sit at the right end of the summary line.
+    card.ticks = CreateFrame("Frame", nil, card.sumBox)
+    card.ticks:SetPoint("TOPRIGHT", card.sumBox, "TOPRIGHT", -P, 0)
+    card.ticks:SetPoint("BOTTOMRIGHT", card.sumBox, "BOTTOMRIGHT", -P, 0)
+    card.ticks:SetWidth(1)
+    card.tickBars = {}
+    card.sum:SetPoint("RIGHT", card.ticks, "LEFT", -8, 0)
     card.sum:SetWordWrap(false)
     Style.InkText(card.sum, "LABEL")
     return card
@@ -421,7 +468,7 @@ local function layGroups(card, drop, settings, first)
         end
     end
     local room = (card:GetWidth() or 260) - 2 * RollCard.PAD - RollCard.PICK - 6
-    local y = 0
+    local y = RollCard.LINES_TOP
     wipe(card.shownGroups)
     for _, kind in ipairs(ORDER) do
         local g = groupFor(card, kind)
@@ -452,8 +499,40 @@ local function layGroups(card, drop, settings, first)
             g.y = nil
         end
     end
-    -- The gap above the first line, none below the last.
-    return y > 0 and (RollCard.GAP + y - RollCard.LINE_GAP) or 0
+    -- The gap above the first line, a small one below the last.
+    if #card.shownGroups == 0 then return 0 end
+    return y - RollCard.LINE_GAP + RollCard.GAP
+end
+
+-- A pip per player: dim while choosing, then in its pick's color (faint for
+-- Greed, flat for Pass).
+local function layTicks(card, drop)
+    local x = 0
+    local players = ns.RollData.Sorted(drop, "best")
+    local pick = yourPick(drop)
+    -- A big group's pips get thinner so the row stays short: the summary keeps
+    -- its room and the card never needs a second summary row for them.
+    local step = math.min(RollCard.TICK_W + RollCard.TICK_GAP, RollCard.TICKS_MAX / math.max(1, #players))
+    local w = math.max(1, step * RollCard.TICK_W / (RollCard.TICK_W + RollCard.TICK_GAP))
+    for i, p in ipairs(players) do
+        local t = card.tickBars[i]
+        if not t then
+            t = card.ticks:CreateTexture(nil, "ARTWORK")
+            t:SetTexture("Interface\\Buttons\\WHITE8X8")
+            card.tickBars[i] = t
+        end
+        local kind = p.pick or (p.self and pick) or nil
+        local h = kind == "pass" and 2 or (kind and 8 or 3)
+        t:SetSize(w, h)
+        t:ClearAllPoints()
+        t:SetPoint("BOTTOMLEFT", card.ticks, "LEFT", x, -4)
+        local c = RollCard.COLORS[kind] or Style.INK.LABEL
+        t:SetVertexColor(c[1], c[2], c[3], (kind == "greed" and 0.7) or (kind and 1) or 0.4)
+        t:Show()
+        x = x + step
+    end
+    for i = #players + 1, #card.tickBars do card.tickBars[i]:Hide() end
+    card.ticks:SetWidth(math.max(1, x - (step - w)))
 end
 
 -- Where the roll stands, in one calm line: a name or a number in color, the
@@ -613,7 +692,8 @@ local function fitSum(card)
     local text = fs:GetText()
     if type(text) ~= "string" or DUI.IsSecret(text) then return end
     local P = RollCard.PAD
-    local room = (card:GetWidth() or 0) - 2 * P
+    local ticks = card.ticks:IsShown() and (card.ticks:GetWidth() + 8) or 0
+    local room = (card:GetWidth() or 0) - 2 * P - ticks
     if room <= 0 then return end
     local key = table.concat({ text, math.floor(room + 0.5) }, "|")
     if card.sumKey == key then return end
@@ -732,6 +812,7 @@ function RollCard.Fill(card, drop, look)
         -- A new roll on this card: no lines from the last one.
         for _, g in pairs(card.groups) do g.frame:Hide(); g.y = nil end
         card.shone = nil
+        card.opened = nil
     end
     card.line:SetShown(s.qualityLine ~= false)
     local i, n
@@ -751,7 +832,16 @@ function RollCard.Fill(card, drop, look)
         card.bar.fill:SetAlpha(1)
     end
     layButtons(card, drop, s, first)
-    card.groupH = layGroups(card, drop, s, first)
+    local open = card.opened or everyoneIn(drop)
+    card.ticks:SetShown(not open)
+    if open then
+        card.groupH = layGroups(card, drop, s, first)
+    else
+        layTicks(card, drop)
+        card.groupH = 0
+        for _, g in pairs(card.groups) do g.frame:Hide(); g.y = nil end
+        wipe(card.shownGroups)
+    end
     local row = (s.buttonSize or 24) + 8
     if not buttonsGone(drop) then
         card.buttonRoom, card.openGroupH = row, card.groupH
