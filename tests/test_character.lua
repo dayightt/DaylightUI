@@ -2227,6 +2227,21 @@ local PVP = { renownLevel = 3, renownReputationEarned = 400, renownLevelThreshol
               currentWeekProgressiveMaxLevel = 5, previousWeekProgressiveMaxLevel = 2, maxLevel = 6,
               seasonEnds = 12 * 86400 + 100, season = 3 }
 
+-- Below level 40 no one gets past rank 3 on Forever, but the weekly limit the
+-- client hands back doesn't know that: a level 19 read "You can reach rank 8".
+T.test("character pvp: a character under 40 can't reach past rank 3 this week", function()
+    local _, ns = load({ pvp = { renownLevel = 0, renownReputationEarned = 0, renownLevelThreshold = 750,
+                                 currentWeekProgressiveMaxLevel = 8, previousWeekProgressiveMaxLevel = 0, maxLevel = 14 } })
+    stub.units.player = stub.units.player or {}
+    local was = stub.units.player.level
+    stub.units.player.level = 19
+    local d = ns.PvP.Read()
+    T.eq(d.weekLevel, 3)
+    stub.units.player.level = 40
+    T.eq(ns.PvP.Read().weekLevel, 8, "from 40 the client's own limit stands")
+    stub.units.player.level = was
+end)
+
 T.test("character pvp: your rank, the next one, this week, the season", function()
     local _, ns = load({ pvp = PVP })
     local d = ns.PvP.Read()

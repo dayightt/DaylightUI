@@ -63,6 +63,19 @@ local function rankText(rank)
     return string.format(L["Rank %d"], rank)
 end
 
+-- The highest rank your level allows. Forever holds every character under 40
+-- at rank 3 (players' reports, not in the client's data), and the weekly
+-- limit the client hands back doesn't take that into account.
+PvP.LEVEL_CAPS = { { below = 40, rank = 3 } }
+function PvP.LevelCap()
+    local level = type(UnitLevel) == "function" and UnitLevel("player")
+    if not plain(level) then return math.huge end
+    for _, c in ipairs(PvP.LEVEL_CAPS) do
+        if level < c.below then return c.rank end
+    end
+    return math.huge
+end
+
 function PvP.Read()
     local C = C_MajorFactions
     if type(C) ~= "table" or type(C.GetMajorFactionProgressionInfo) ~= "function" then return nil end
@@ -76,7 +89,7 @@ function PvP.Read()
                 threshold = p.renownLevelThreshold or 0, max = p.maxLevel or 0 }
     d.name = d.rank > 0 and rankText(d.rank) or (PVP_RANK_0_NAME or L["No rank yet"])
     d.nextName = d.rank < d.max and rankText(d.rank + 1) or nil
-    d.weekLevel = p.currentWeekProgressiveMaxLevel or 0
+    d.weekLevel = math.min(p.currentWeekProgressiveMaxLevel or 0, PvP.LevelCap())
     local prev, cap = total(p.previousWeekProgressiveMaxLevel), total(d.weekLevel)
     d.weekCap = math.max(0, cap - prev)
     d.weekValue = math.min(d.weekCap, math.max(0, total(d.rank) + d.earned - prev))
