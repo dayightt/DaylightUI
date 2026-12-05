@@ -1534,8 +1534,8 @@ end
 
 -- Repaints a spell's lines to match Daylight UI's tooltips. The cost gets its
 -- power's color, other short lines and requirements become labels, and the
--- description and other
--- sentences get the text color with their numbers colored by DUI.Tips.Numbers.
+-- description and other sentences get the text color with their numbers
+-- colored by DUI.Tips.Numbers.
 -- Only the game's white and yellow lines change, so the title, red lines (an
 -- unmet requirement) and lines with their own color codes keep theirs. A recipe's
 -- item keeps the game's colors, like an item tooltip. Secret text is skipped.

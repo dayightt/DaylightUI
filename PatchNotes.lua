@@ -13,9 +13,12 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Plugins", "Plugins can now draw your damage and threat meters their own way, use your click-casting and aura lists on their frames, and read and set up your meters: daylightui.com/plugins" },
+        { "Mailbox", "Hold Shift over Collect all to collect only the gold from sold auctions" },
     }, changed = {
         { "Loot rolls", "Loot roll cards are smaller and tidier, and once you pick, the roll buttons fade away" },
     }, fixed = {
+        { "Tooltips", "A long \"Requires\" line, like Hamstring's stances, now looks like the other short facts instead of the spell's description" },
+        { "Controller", "Searching or switching tabs in the options window no longer leaves the D-pad stuck on a hidden row" },
         { "Loot rolls", "Roll cards no longer jump around: a list opens once everyone has rolled or when you click it, and nothing moves while your mouse is on the rolls" },
         { "Proc Alerts", "Overpower now lights up every time your attack is dodged, in any stance, and never for other players' dodges" },
         { "Cast bars", "The cast timer no longer shows a gap before the dot (\"2 .4\")" },

@@ -91,8 +91,8 @@ end
 -- does the same for the game's lines). The yellow description becomes a
 -- sentence with colored numbers, a white cost takes its power color, other
 -- short white lines and requirements become labels (other long ones
--- sentences), red becomes BAD, and
--- a line with its own color codes or color is left alone. Returns text, color.
+-- sentences), red becomes BAD, and a line with its own color codes or color
+-- is left alone. Returns text, color.
 function Tips.GameSide(text, c)
     if type(text) ~= "string" or text == "" then return text, Tips.TEXT end
     local r, g, b
