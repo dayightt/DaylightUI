@@ -425,12 +425,19 @@ local function paintRow(card, row, p, drop, settings, first)
     end
 end
 
--- The players shown, in order.
+-- The players shown, in order: the best few, and always you. A raid or
+-- battleground roll listing all forty filled the screen; the summary line
+-- above already counts the rest.
+RollCard.MAX_ROWS = 8
 local function listed(drop, settings)
-    local out = {}
+    local out, me = {}, nil
     for _, p in ipairs(ns.RollData.Sorted(drop, settings.sort)) do
-        if settings.showPass ~= false or p.pick ~= "pass" then out[#out + 1] = p end
+        if settings.showPass ~= false or p.pick ~= "pass" then
+            if #out < RollCard.MAX_ROWS then out[#out + 1] = p
+            elseif p.self then me = p end
+        end
     end
+    if me then out[#out] = me end
     return out
 end
 

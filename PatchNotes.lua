@@ -15,7 +15,7 @@ DUI.PatchNotes = {
         { "Plugins", "Plugins can now draw your damage and threat meters their own way, use your click-casting and aura lists on their frames, and read and set up your meters: daylightui.com/plugins" },
         { "Mailbox", "Hold Shift over Collect all to collect only the gold from sold auctions" },
     }, changed = {
-        { "Loot rolls", "Loot roll cards are smaller and tidier, and once you pick, the roll buttons fade away" },
+        { "Loot rolls", "Loot roll cards are smaller and tidier, list only the top few players in a raid or battleground, and once you pick, the roll buttons fade away" },
     }, fixed = {
         { "Tooltips", "A long \"Requires\" line, like Hamstring's stances, now looks like the other short facts instead of the spell's description" },
         { "Controller", "Searching or switching tabs in the options window no longer leaves the D-pad stuck on a hidden row" },
@@ -28,6 +28,9 @@ DUI.PatchNotes = {
         { "Cooldown Manager", "A tracked buff or debuff set to show only in some forms, like Rake in Cat Form, now hides in the others" },
         { "Action bars", "Switching talent sets no longer fills your empty buttons with spells from the other set" },
         { "Guild", "\"Request to Join Group\" on a member's card no longer spills out of its button" },
+        { "Quests", "The quest list beside the world map no longer covers the map's close button" },
+        { "Professions", "A profession tab that didn't switch no longer lights up over the old list; clicking it again opens it" },
+        { "Damage numbers", "The preview on the Damage numbers page now draws hits with the game's thick outline and yellow spell hits" },
     } },
     { version = "2.6.2", date = "2026-12-04", summary = "Fade groups, a Pet Target frame, XP orbs that burst from your kill, and lots of fixes.", new = {
         { "Fade", "Fade groups: bars in one group fade out and come back together (General > Fade)" },

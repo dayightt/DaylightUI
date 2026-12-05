@@ -503,15 +503,16 @@ local function fill(card, d, mode, open, s, hold)
     Card.Fill(card, d, { mode = mode, open = open, settings = s, hold = hold or nil })
 end
 
--- Keeps the stack on screen: lists fold first (the one under the mouse keeps
--- its own), then rolls past what fits wait their turn, the ones you've picked
--- or that are over first. A roll waiting on your pick keeps its place.
+-- Keeps the stack on screen: lists fold first, then rolls past what fits wait
+-- their turn, the ones you've picked or that are over first. A roll waiting on
+-- your pick keeps its place. The mouse never keeps a list open here: that made
+-- a clicked list open under the mouse on every hover after.
 function fit(shown, s, keep)
     local room = RollStack.Room()
     if not room or needed(s) <= room then return shown end
     for i, card in ipairs(order) do
         local d = shown[i]
-        if card.look and card.look.open and not hovered(d) then
+        if card.look and card.look.open and (s.list == "auto" or not hovered(d)) then
             fill(card, d, "compact", false, s)
         end
     end

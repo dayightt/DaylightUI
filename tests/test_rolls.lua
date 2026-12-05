@@ -1537,6 +1537,48 @@ T.test("rolls stack: the stack stays on screen", function()
     T.truthy(St.frame:IsClampedToScreen(), "kept inside the screen as a last guard")
 end)
 
+-- A battleground or raid roll: forty players.
+local function forty()
+    local list = {}
+    for i = 1, 40 do list[i] = { name = "Player" .. i .. " Name", class = "MAGE", self = i == 33 or nil } end
+    return list
+end
+
+T.test("rolls card: a forty player roll lists only a few rows, yours among them", function()
+    local S, RW = rollsLogin()
+    local players = forty()
+    local id = RW.Drop({ name = "Item 1", link = "|cffa335ee|Hitem:901|h[Item 1]|h|r", players = players })
+    for i = 1, 19 do RW.Pick(id, players[i].name, "need") end
+    RW.Pick(id, players[33].name, "greed")
+    local card = S.RollCard.New(UIParent)
+    S.RollCard.Fill(card, S.RollData.drops[id], { mode = "full", open = true, settings = S.RollStack.Settings() })
+    T.truthy(#card.rows <= S.RollCard.MAX_ROWS, "capped: " .. #card.rows)
+    local mine = false
+    for _, row in ipairs(card.rows) do if row.key and S.RollData.drops[id].players[row.key].self then mine = true end end
+    T.truthy(mine, "your own row stays in")
+    T.truthy(S.RollCard.Height(card, card.look) <= 260, "a forty player card stays small: " .. S.RollCard.Height(card, card.look))
+end)
+
+T.test("rolls stack: a clicked list never opens on hover after it was folded for room", function()
+    local S, RW = rollsLogin()
+    local St = S.RollStack
+    local ids = {}
+    for i = 1, 2 do ids[i] = RW.Drop({ name = "Item " .. i, link = "|cffa335ee|Hitem:" .. (900 + i) .. "|h[Item " .. i .. "]|h|r", players = SEVEN }) end
+    for i = 1, 2 do cardFor(S, ids[i]).buttons.greed:Click() end
+    tick(S, 1); settle()
+    local card = cardFor(S, ids[1])
+    -- A click opens it, then the room shrinks so it can't stay open.
+    St.Toggle(card)
+    St.Room = function() return 140 end
+    St.Layout()
+    T.falsy(card.look.open, "folded for room")
+    for round = 1, 3 do
+        stub.MouseEnter(card); card:GetScript("OnEnter")(card)
+        T.falsy(card.look.open, "hover " .. round .. ": stays folded")
+        stub.MouseLeave(card); card:GetScript("OnLeave")(card)
+    end
+end)
+
 -- Whether anything on a frame, or inside it, takes the mouse.
 local function takesMouse(f)
     if f:IsMouseEnabled() then return true end
