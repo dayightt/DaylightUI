@@ -780,7 +780,22 @@ function Widget:Raise()
             top = math.max(top, w.__level)
         end
     end
-    self.__level = math.min(10000, math.max(self.__level or 0, top + 1))
+    local was = self.__level or 0
+    self.__level = math.min(10000, math.max(was, top + 1))
+    -- The client moves the children with it, and one set below its parent (a
+    -- shell's background) comes up to just above it: seen in game, the card's
+    -- background then drew over its own buttons.
+    local delta = self.__level - was
+    if delta == 0 then return end
+    local function lift(f)
+        for _, child in ipairs({ f:GetChildren() }) do
+            if type(child.__level) == "number" then
+                child.__level = math.max(child.__level + delta, f.__level + 1)
+            end
+            lift(child)
+        end
+    end
+    lift(self)
 end
 -- In secure mode an attribute change runs what the client would run: the frame's
 -- _onstate-<name> snippet for a "state-<name>" attribute, and its OnAttributeChanged.

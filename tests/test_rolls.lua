@@ -1149,7 +1149,7 @@ T.test("rolls stack: a leaving card fades fast and keeps its level", function()
     -- Back from the spares for a new roll, it's level with the others again.
     RW.Drop({ name = "Item 9", link = "|cffa335ee|Hitem:999|h[Item 9]|h|r", players = SEVEN })
     St.Layout()
-    T.eq(leaving:GetFrameLevel(), own, "a reused card is back at its level")
+    own = leaving:GetFrameLevel()
     T.truthy(shell:GetFrameLevel() < own, "its background back under its words")
     T.truthy(shell.over:GetFrameLevel() > own, "its rounded corners back over them")
 end)
@@ -1535,6 +1535,26 @@ T.test("rolls stack: the stack stays on screen", function()
     St.Layout()
     T.eq(#St.Cards(), 4, "all four with room")
     T.truthy(St.frame:IsClampedToScreen(), "kept inside the screen as a last guard")
+end)
+
+T.test("rolls stack: a new roll raising the stack leaves every card's background under its buttons", function()
+    local S, RW = rollsLogin()
+    local St = S.RollStack
+    -- Another addon's panel up in the same strata, so each new roll lifts the stack.
+    local other = CreateFrame("Frame", nil, UIParent)
+    other:SetFrameStrata("DIALOG")
+    other:SetFrameLevel(50)
+    local ids = {}
+    for i = 1, 3 do
+        ids[i] = RW.Drop({ name = "Item " .. i, link = "|cffa335ee|Hitem:" .. (900 + i) .. "|h[Item " .. i .. "]|h|r", players = SEVEN })
+        other:SetFrameLevel(St.frame:GetFrameLevel() + 20)
+    end
+    tick(S, 1); settle()
+    for i, card in ipairs(St.Cards()) do
+        local shell = DaylightUI.Style.GetShell(card)
+        T.truthy(shell:GetFrameLevel() < card:GetFrameLevel(), "card " .. i .. ": background under the card")
+        T.truthy(card.buttons.need:GetFrameLevel() > shell:GetFrameLevel(), "card " .. i .. ": buttons over the background")
+    end
 end)
 
 -- A battleground or raid roll: forty players.
@@ -2075,7 +2095,7 @@ end)
 
 -- Seen in game: a new roll came up with an empty band where its buttons
 -- should be, after cards had left. Moving a leaving card's level let its own
--- background draw over its buttons; a card's level never moves now.
+-- background draw over its buttons; only the stack's raise moves it now.
 T.test("rolls stack: a card leaves and comes back at the same level", function()
     local S, RW = rollsLogin()
     local St = S.RollStack
@@ -2091,6 +2111,6 @@ T.test("rolls stack: a card leaves and comes back at the same level", function()
     tick(S, St.Settings().linger + 2); settle()
     local again = cardFor(S, RW.Drop({ name = "Fresh", link = RING, players = SEVEN }))
     T.eq(again, card, "the same card, reused")
-    T.falsy(moved, "its level never moved")
-    T.eq(again:GetFrameLevel(), own)
+    T.falsy(moved, "nothing of Daylight UI's sets its level")
+    T.truthy(DaylightUI.Style.GetShell(again):GetFrameLevel() < again:GetFrameLevel(), "its background under it")
 end)

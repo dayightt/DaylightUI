@@ -335,7 +335,15 @@ local function cardFor(drop)
     -- else in its strata: other addons open panels there as a roll starts
     -- (OneForAll's loot list) and those took the clicks. The game's own confirm
     -- box still comes up over the stack, since the game raises it as it shows.
+    -- Raising moves every card's level, and the client then lifts each card's
+    -- background up over its own buttons, so the backgrounds go back under.
+    local was = RollStack.frame:GetFrameLevel()
     RollStack.frame:Raise()
+    if RollStack.frame:GetFrameLevel() ~= was then
+        Style.LevelShell(card)
+        for _, other in pairs(cards) do Style.LevelShell(other) end
+        for _, other in ipairs(spare) do Style.LevelShell(other) end
+    end
     cards[drop.rollID] = card
     return card, true
 end
