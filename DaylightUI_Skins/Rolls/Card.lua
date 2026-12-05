@@ -595,10 +595,10 @@ local function layButtons(card, drop, settings)
                 b.SetIcon("roll-" .. kind .. ".png")
             end
             b.SetActive(drop.mine == kind or drop.pending == kind)
-            -- Once you've picked, the other buttons fade out at once and take
-            -- no clicks; the row itself folds when the card may change size.
-            local picked = drop.mine or drop.pending
-            local gone = picked ~= nil and picked ~= kind
+            -- Once you've picked, every button fades out at once and takes no
+            -- clicks (the line above says what you picked); the row itself
+            -- folds when the card may change size.
+            local gone = (drop.mine or drop.pending) ~= nil
             if b.gone ~= gone then
                 b.gone = gone
                 b:EnableMouse(not gone)
