@@ -38,6 +38,12 @@ local function bagOf(btn)
     return holder and holder:GetID()
 end
 
+-- Whether window also draws each new item under its own group (recentInGroup):
+-- the bags window only, as the bank has no Recent of its own.
+function Layout.ShowsTwins(window)
+    return window == ns.window and ns.Setting("recentInGroup") == true and window.set.Twin ~= nil
+end
+
 -- The section ("bags", "keyring"...) a container sits in.
 function Layout.SectionOf(window, bag)
     for _, c in ipairs(window.set.List()) do
@@ -231,7 +237,8 @@ end
 
 -- Group heading: upper case name and count over the group's first slot, a line
 -- under them the width of the group, and the chevron hanging in the margin to
--- the left of the name. A click folds or unfolds it, a right-click on Recent clears it,
+-- the left of the name. A click folds or unfolds it, a right-click at the bank moves
+-- the group when group moves are on (Move.Group), else a right-click on Recent clears it,
 -- and an item dropped or clicked onto it from the cursor gets pinned to the group.
 local function heading(window, i)
     window.headings = window.headings or {}
@@ -263,9 +270,12 @@ local function heading(window, i)
     h:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     h:SetScript("OnClick", function(self, button)
         if pinFromCursor(self) then return end
-        -- Recent's right-click: a menu to empty it now instead of waiting for its timer.
         if button == "RightButton" then
+            -- With group moves on, the player turned the right-click into a move at
+            -- the bank, so Recent's items move too instead of its menu opening there.
+            if ns.Move.Group(window, self.key) then return end
             if self.key == "recent" then
+                -- Recent's right-click: a menu to empty it now instead of waiting for its timer.
                 DUI.Widgets.OpenMenu(self, { "clear", "off" },
                     { clear = L["Clear recent items"], off = L["Turn off Recent"] }, nil,
                     function(key)
@@ -513,7 +523,7 @@ function Layout.Groups(cfg, window)
     end
     -- With recentInGroup on, each new item also shows in the group it falls in
     -- once it's no longer new, on a second button for the same slot.
-    if lists.recent and window == ns.window and ns.Setting("recentInGroup") == true and window.set.Twin then
+    if lists.recent and Layout.ShowsTwins(window) then
         for _, e in ipairs(lists.recent) do
             local b = e.button
             local bag = bagOf(b)

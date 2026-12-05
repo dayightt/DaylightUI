@@ -2421,6 +2421,842 @@ T.test("bags: Move what you searched for sends matches to the open bank", functi
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The client's right-click at the bank: a bag item goes to the first free slot of
+-- the bank being viewed, a bank item to the first free bag slot. With no free slot
+-- the item stays where it is (the game only says the bank or the bags are full).
+local BANK_TABS = { [0] = { 6, 7 }, [2] = { 12 } }
+local BAG_IDS = { 0, 1, 2, 3, 4, 5 }
+
+local function firstFree(ids)
+    for _, id in ipairs(ids) do
+        for s = 1, world.sizes[id] or 0 do
+            if not (world.items[id] and world.items[id][s]) then return id, s end
+        end
+    end
+end
+
+-- Returns the slots used and, for each use, the bank type it named ("none" for nil).
+local function bankRightClicks(ns)
+    local used, bankTypes = {}, {}
+    C_Container.UseContainerItem = function(bag, slot, _, bankType)
+        used[#used + 1] = bag .. ":" .. slot
+        bankTypes[#bankTypes + 1] = bankType or "none"
+        local inBank = bag >= 6
+        local to, at = firstFree(inBank and BAG_IDS or BANK_TABS[ns.Bank.bankType])
+        if not to then return end
+        world.items[to] = world.items[to] or {}
+        world.items[to][at], world.items[bag][slot] = world.items[bag][slot], nil
+        bagChanged(bag)
+        bagChanged(to)
+    end
+    return used, bankTypes
+end
+
+local function fillUp(ids)
+    for _, id in ipairs(ids) do
+        world.items[id] = world.items[id] or {}
+        for s = 1, world.sizes[id] or 0 do
+            world.items[id][s] = world.items[id][s]
+                or { iconFileID = 900, stackCount = 1, quality = 1, hyperlink = "|Hitem:900|h", itemName = "Filler" }
+        end
+    end
+end
+
+local function bankItem(id, name)
+    return { iconFileID = id, stackCount = 1, quality = 1, hyperlink = "|Hitem:" .. id .. "|h", itemID = id, itemName = name }
+end
+
+-- The bank open with "ore" searched in its window: two ores in its first tab.
+local function bankSearch()
+    local ns = bankLogin()
+    world.items[6][1].itemName = "Iron Ore"
+    world.items[6][2] = bankItem(62, "Gold Ore")
+    local used = bankRightClicks(ns)
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    local f = ns.bank
+    f.search:SetText("ore")
+    stub.RunTimers()
+    return ns, f, used
+end
+
+T.test("bank: Move what you searched for sends the bank's matches to the bags", function()
+    local ns, f, used = bankSearch()
+    world.items[7] = { [1] = bankItem(71, "Tin Ore") }
+    bagChanged(7)
+    stub.RunTimers()
+    local b = moveButton(f)
+    T.eq(b and b.text:GetText(), "Move 3 to bags")
+    b:GetScript("OnClick")(b)
+    world.items[6][2].isLocked = true
+    runMoves()
+    T.eq(table.concat(used, ","), "6:1,7:1", "one at a time, and the item picked up since is skipped")
+    T.eq(world.items[0][3].hyperlink, "|Hitem:61|h", "in the bags now")
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bank: a move to the bags stops when the bank closes", function()
+    local ns, f, used = bankSearch()
+    local b = moveButton(f)
+    T.eq(b and b.text:GetText(), "Move 2 to bags")
+    b:GetScript("OnClick")(b)
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+    runMoves()
+    T.eq(table.concat(used, ","), "6:1", "nothing moves after the bank closed")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a move to a full bank stops, and what already moved stays in the bank", function()
+    local ns, f = moveWorld({ bank = true })
+    local used = bankRightClicks(ns)
+    world.items[7] = {}
+    fillUp({ 6, 7 })
+    world.items[7][4] = nil
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    local b = moveButton(f)
+    T.eq(b and b.text:GetText(), "Move 2 to bank")
+    b:GetScript("OnClick")(b)
+    runMoves()
+    T.eq(table.concat(used, ","), "0:1", "the bank filled up: nothing more is sent")
+    T.eq(world.items[7][4].hyperlink, "|Hitem:1|h", "the moved item stays in the bank")
+    world.items[6][2] = nil
+    bagChanged(6)
+    runMoves()
+    T.eq(table.concat(used, ","), "0:1", "a slot freed later doesn't restart the stopped move")
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bank: a move to full bags stops, and what already moved stays in the bags", function()
+    local ns, f, used = bankSearch()
+    fillUp(BAG_IDS)
+    world.items[1][12] = nil
+    bagChanged(1)
+    stub.RunTimers()
+    local b = moveButton(f)
+    T.eq(b and b.text:GetText(), "Move 2 to bags")
+    b:GetScript("OnClick")(b)
+    runMoves()
+    T.eq(table.concat(used, ","), "6:1", "the bags filled up: nothing more is sent")
+    T.eq(world.items[1][12].hyperlink, "|Hitem:61|h", "the moved item stays in the bags")
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The client puts no ore in an herb bag, so its free slots are no room for the move.
+T.test("bank: a move to bags whose only free slots are in an herb bag doesn't start", function()
+    local ns, f, used = bankSearch()
+    local HERB_FAMILY = 32
+    fillUp(BAG_IDS)
+    world.family = { [1] = HERB_FAMILY }
+    world.items[1][12] = nil
+    bagChanged(1)
+    stub.RunTimers()
+    local b = moveButton(f)
+    T.eq(b and b.text:GetText(), "Move 2 to bags")
+    b:GetScript("OnClick")(b)
+    runMoves()
+    T.eq(table.concat(used, ","), "", "no ore is sent towards the herb bag")
+    world.family = nil
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Group moves: a right-click on a group's heading at the bank sends the group
+-- to the other side, behind a bag switch that starts off.
+local GROUP_MOVE_LABEL = "Move groups by right-click"
+
+-- The row on the Bags page with this label, and the row above it.
+local function bagsRow(label)
+    for _, group in ipairs(DaylightUI.Options.GetPage("Bags.bags").groups) do
+        for i, it in ipairs(group.items or {}) do
+            if it.label == label then return it, group.items[i - 1] end
+        end
+    end
+end
+
+T.test("bags: moving a group by its heading is a bag switch, off by default, under the header switch", function()
+    login()
+    local O = DaylightUI.Options
+    local page = O.GetPage("Bags.bags")
+    local item, above = bagsRow(GROUP_MOVE_LABEL)
+    T.truthy(item, "on the Bags page")
+    T.eq(above and above.key, "showHeader", "right after Show the bag's header")
+    T.truthy(item.desc:find("heading") and item.desc:find("bank"), "the description says a heading's right-click at the bank moves the group")
+    T.falsy(O.Get(page, item), "off to start")
+    T.truthy(O.Set(page, item, true))
+    T.eq(DaylightUI:Get("Bags", "groupMove"), true)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Both windows in the Shelf at an open bank, group moves switched on or not.
+-- The bags hold Consumables at 0:8, 1:1 (one Bread, combined) and 1:2; the
+-- bank's first tab holds Other at 6:1.
+local function groupWorld(on)
+    local ns = bankLogin()
+    categoryWorld()
+    DaylightUI:Set("Bags", "view", "categories")
+    DaylightUI:Set("Bags", "groupMove", on)
+    stub.RunTimers()
+    local used, bankTypes = bankRightClicks(ns)
+    local f = open(ns)
+    gameOpensBank()
+    ns.Relayout()
+    ns.FillAll()
+    return ns, f, used, bankTypes
+end
+
+local function headingOf(f, key)
+    for _, h in ipairs(f.headings or {}) do
+        if h:IsShown() and h.key == key then return h end
+    end
+end
+
+local function rightClickHeading(f, key)
+    local h = headingOf(f, key)
+    T.truthy(h, "a heading for " .. key)
+    h:GetScript("OnClick")(h, "RightButton")
+end
+
+local function catchMenu()
+    local menu = {}
+    local openMenu = DaylightUI.Widgets.OpenMenu
+    DaylightUI.Widgets.OpenMenu = function(_, keys) menu.keys = keys end
+    return menu, function() DaylightUI.Widgets.OpenMenu = openMenu end
+end
+
+local function catchPrints()
+    local printed = {}
+    DaylightUI.Print = function(msg) printed[#printed + 1] = msg end
+    return printed
+end
+
+local function linkAt(bag, slot) return world.items[bag] and world.items[bag][slot] and world.items[bag][slot].hyperlink end
+
+T.test("bags: a right-click on a group's heading at the bank sends the whole group to the bank", function()
+    local ns, f, used, bankTypes = groupWorld(true)
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:1,1:2", "every item of the group, the combined stack too, one at a time")
+    T.eq(table.concat(bankTypes, ","), "0,0,0", "every use names the Character bank the window shows")
+    T.eq(linkAt(6, 2), "|Hitem:8|h", "in the bank now")
+    T.eq(linkAt(6, 4), "|Hitem:9|h")
+    T.eq(linkAt(0, 1), "|Hitem:1|h", "other groups stay in the bags")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bank: a right-click on a group's heading in the bank sends the group to the bags", function()
+    local ns, _, used = groupWorld(true)
+    rightClickHeading(ns.bank, "other")
+    runMoves()
+    T.eq(table.concat(used, ","), "6:1")
+    T.eq(linkAt(0, 3), "|Hitem:61|h", "in the bags now")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a folded group moves the same as an open one", function()
+    local ns, f, used = groupWorld(true)
+    ns.Categories.ToggleCollapsed("consumable")
+    stub.RunTimers()
+    T.truthy(ns.Categories.IsCollapsed("consumable"), "folded")
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:1,1:2")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a group goes to the bank the bank window shows, where a right-click on one item would", function()
+    local ns, f, used = groupWorld(true)
+    ns.Bank.Select(2)
+    stub.RunTimers()
+    fillUp(BANK_TABS[0])
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:1,1:2", "the full Character bank doesn't stop a move to the Account bank")
+    T.eq(linkAt(12, 1), "|Hitem:8|h", "in the Account bank")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The client's choice of bank for a use that names none is undocumented, so a
+-- move to the bank names the bank the window shows.
+T.test("bags: a group move to the Account bank names the Account bank to the client", function()
+    local ns, f, used, bankTypes = groupWorld(true)
+    ns.Bank.Select(Enum.BankType.Account)
+    stub.RunTimers()
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:1,1:2")
+    T.eq(table.concat(bankTypes, ","), "2,2,2", "every use names the Account bank")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: Move what you searched for names the Account bank to the client when it shows", function()
+    local ns, f = moveWorld({ bank = true })
+    local used, bankTypes = bankRightClicks(ns)
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    ns.Bank.Select(Enum.BankType.Account)
+    stub.RunTimers()
+    local b = moveButton(f)
+    T.eq(b and b.text:GetText(), "Move 2 to bank")
+    b:GetScript("OnClick")(b)
+    runMoves()
+    T.eq(table.concat(used, ","), "0:1,0:4")
+    T.eq(table.concat(bankTypes, ","), "2,2", "every use names the Account bank")
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a group move skips an item picked up since, and stops when the bank closes", function()
+    local ns, f, used = groupWorld(true)
+    rightClickHeading(f, "consumable")
+    world.items[1][1].isLocked = true
+    stub.RunTimersOnce()
+    T.eq(table.concat(used, ","), "0:8", "the picked-up Bread is skipped")
+    gameClosesBank()
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8", "nothing moves after the bank closed")
+    T.eq(linkAt(1, 2), "|Hitem:9|h", "the Apple stays in the bags")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a group move to a full bank stops, and what already moved stays in the bank", function()
+    local ns, f, used = groupWorld(true)
+    world.items[7] = {}
+    fillUp(BANK_TABS[0])
+    world.items[7][4] = nil
+    bagChanged(7)
+    stub.RunTimers()
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8", "the bank filled up: nothing more is sent")
+    T.eq(linkAt(7, 4), "|Hitem:8|h", "the moved Bread stays in the bank")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a group move stopped by a full bank stops silently", function()
+    local _, f = groupWorld(true)
+    world.items[7] = {}
+    fillUp(BANK_TABS[0])
+    world.items[7][4] = nil
+    bagChanged(7)
+    stub.RunTimers()
+    local printed = catchPrints()
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.deq(printed, {}, "nothing is said in chat")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bank: a group move stopped by full bags stops silently", function()
+    local ns, _, used = groupWorld(true)
+    fillUp(BAG_IDS)
+    for _, id in ipairs(BAG_IDS) do bagChanged(id) end
+    stub.RunTimers()
+    local printed = catchPrints()
+    rightClickHeading(ns.bank, "other")
+    runMoves()
+    T.eq(#used, 0)
+    T.deq(printed, {}, "nothing is said in chat")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a group move leaves a slot whose item changed since the click, and the new item stays", function()
+    local _, f, used = groupWorld(true)
+    rightClickHeading(f, "consumable")
+    world.items[1][1] = bankItem(55, "Mango")
+    bagChanged(1)
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:2", "the slot that now holds a Mango is not used")
+    T.eq(linkAt(1, 1), "|Hitem:55|h", "the Mango stays in the bags")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The bank's first tab with two items under Other: Iron Ore and Gold Ore.
+local function twoOresInBank(ns)
+    world.items[6][2] = bankItem(62, "Gold Ore")
+    bagChanged(6)
+    stub.RunTimers()
+    ns.Window.Relayout(ns.bank)
+end
+
+T.test("bank: a group move leaves a slot whose item changed since the click, and the new item stays", function()
+    local ns, _, used = groupWorld(true)
+    twoOresInBank(ns)
+    rightClickHeading(ns.bank, "other")
+    world.items[6][2] = bankItem(63, "Tin Ore")
+    bagChanged(6)
+    runMoves()
+    T.eq(table.concat(used, ","), "6:1", "the slot that now holds Tin Ore is not used")
+    T.eq(linkAt(6, 2), "|Hitem:63|h", "the Tin Ore stays in the bank")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bank: a group move into bags with one free slot moves one item and stops silently", function()
+    local ns, _, used, bankTypes = groupWorld(true)
+    twoOresInBank(ns)
+    fillUp(BAG_IDS)
+    world.items[1][12] = nil
+    for _, id in ipairs(BAG_IDS) do bagChanged(id) end
+    stub.RunTimers()
+    local printed = catchPrints()
+    rightClickHeading(ns.bank, "other")
+    runMoves()
+    T.eq(table.concat(used, ","), "6:1", "the bags filled up: nothing more is sent")
+    T.eq(table.concat(bankTypes, ","), "none", "a move into the bags names no bank")
+    T.eq(linkAt(1, 12), "|Hitem:61|h", "the Iron Ore is in the bags")
+    T.deq(printed, {}, "nothing is said in chat")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bank: once a move out of the bank settles, the bank window closes up where the items were", function()
+    local ns, _, used = groupWorld(true)
+    rightClickHeading(ns.bank, "other")
+    runMoves()
+    T.eq(table.concat(used, ","), "6:1")
+    T.truthy(headingOf(ns.bank, "other"), "the emptied spot holds its place for now")
+    stub.Advance(ns.Junk.SETTLE)
+    stub.RunTimers()
+    runMotion(30, 0.05)
+    T.isnil(headingOf(ns.bank, "other"), "closed up: the Iron Ore's group is gone from the bank window")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a move that hits an error ends, so the next right-click starts a new one", function()
+    local _, f, used = groupWorld(true)
+    local use, after = C_Container.UseContainerItem, C_Timer.After
+    C_Container.UseContainerItem = function(bag, slot)
+        use(bag, slot)
+        C_Timer.After = function()
+            C_Timer.After = after
+            error("the client refused a timer")
+        end
+    end
+    rightClickHeading(f, "consumable")
+    C_Container.UseContainerItem = use
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8", "the move ended at the error")
+    T.eq(#stub.errors, 1, "the error is reported")
+    T.truthy(stub.errors[1]:find("the client refused a timer", 1, true))
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:1,1:2", "a new move runs")
+    gameClosesBank()
+end)
+
+T.test("bags: a move whose button update fails still ends, so the next right-click starts a new one", function()
+    local ns, f, used = groupWorld(true)
+    local sync = ns.Move.Sync
+    ns.Move.Sync = function()
+        ns.Move.Sync = sync
+        error("the button update failed")
+    end
+    pcall(rightClickHeading, f, "consumable")
+    ns.Move.Sync = sync
+    runMoves()
+    T.eq(#stub.errors, 1, "the error is reported")
+    T.truthy(tostring(stub.errors[1]):find("the button update failed", 1, true))
+    rightClickHeading(f, "weapon")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:1,1:2,0:1", "the weapon's move runs after the first")
+    gameClosesBank()
+end)
+
+-- The bank's Character tabs with only 7:4 free.
+local function oneFreeBankSlot()
+    world.items[7] = {}
+    fillUp(BANK_TABS[0])
+    world.items[7][4] = nil
+    bagChanged(7)
+    stub.RunTimers()
+end
+
+T.test("bags: an item still on its way to the bank counts against the room left there", function()
+    local _, f = groupWorld(true)
+    oneFreeBankSlot()
+    -- The server answers late: a used item only locks in its slot for now.
+    local used = {}
+    C_Container.UseContainerItem = function(bag, slot)
+        used[#used + 1] = bag .. ":" .. slot
+        world.items[bag][slot].isLocked = true
+    end
+    local printed = catchPrints()
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8", "the one free slot is spoken for")
+    T.deq(printed, {}, "nothing is said in chat")
+    rightClickHeading(f, "weapon")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,0:1", "an answer that never comes holds the move only a while: the next one starts")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The server answers each use after latency seconds: the item stays locked in
+-- its bag slot until then, and then leaves it, stacked onto what the bank holds.
+local function lateStackingUses(latency)
+    local used = {}
+    C_Container.UseContainerItem = function(bag, slot)
+        used[#used + 1] = bag .. ":" .. slot
+        world.items[bag][slot].isLocked = true
+        local landsAt = GetTime() + latency
+        local function answer()
+            if GetTime() < landsAt then
+                C_Timer.After(0, answer)
+                return
+            end
+            world.items[bag][slot] = nil
+            bagChanged(bag)
+        end
+        C_Timer.After(0, answer)
+    end
+    return used
+end
+
+T.test("bags: items on their way that only stack onto the bank's stacks don't stop a move at one free slot", function()
+    local ns, f = groupWorld(true)
+    oneFreeBankSlot()
+    local used = lateStackingUses(ns.Junk.STEP * 3)
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:1,1:2", "all three go, each once the one before has landed")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: an item the client failed to send doesn't count against the bank's room", function()
+    local _, f, used = groupWorld(true)
+    oneFreeBankSlot()
+    local use = C_Container.UseContainerItem
+    C_Container.UseContainerItem = function(bag, slot)
+        if bag == 0 and slot == 8 then
+            world.items[bag][slot].isLocked = true
+            error("the client failed the use")
+        end
+        use(bag, slot)
+    end
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "1:1", "the Bread failed and stays locked, the next item still goes")
+    T.eq(#stub.errors, 1, "the failed use is reported")
+    gameClosesBank()
+end)
+
+T.test("bags: a group move leaves out what the bank shown can't take", function()
+    local _, f, used = groupWorld(true)
+    local made = _G.ItemLocation
+    _G.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+    C_Bank.IsItemAllowedInBankType = function(_, loc) return not (loc.bag == 0 and loc.slot == 8) end
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "1:1,1:2", "the Bread the bank refuses stays in the bags")
+    _G.ItemLocation = made
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a group move that ends with room to spare says nothing", function()
+    local _, f = groupWorld(true)
+    local printed = catchPrints()
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.deq(printed, {})
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a group's heading in the List moves the group too", function()
+    local ns, f, used = groupWorld(true)
+    DaylightUI:Set("Bags", "view", "list")
+    stub.RunTimers()
+    ns.Relayout()
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:1,1:2")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a right-click on the keyring's heading at the bank leaves the keys on the keyring", function()
+    local ns, f, used = groupWorld(true)
+    world.keyring = true
+    world.items[-2] = { [1] = bankItem(77, "Skeleton Key") }
+    DaylightUI:Set("Bags", "showKeyring", true)
+    stub.RunTimers()
+    ns.Relayout()
+    rightClickHeading(f, "keyring")
+    runMoves()
+    T.eq(#used, 0, "nothing moves")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: at the bank with group moves on, Recent's heading moves its new items instead of opening its menu", function()
+    _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 1 end }
+    local ns, f, used = groupWorld(true)
+    local menu, restore = catchMenu()
+    rightClickHeading(f, "recent")
+    restore()
+    runMoves()
+    T.isnil(menu.keys, "no menu")
+    T.eq(table.concat(used, ","), "0:1", "the new item went to the bank")
+    _G.C_NewItems = nil
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: with new items also shown in their group, the group's heading moves them along", function()
+    _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 1 and slot == 2 end }
+    local ns, f, used = groupWorld(true)
+    DaylightUI:Set("Bags", "recentInGroup", true)
+    stub.RunTimers()
+    ns.Relayout()
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:1,1:2", "the new Apple drawn under Consumables goes too")
+    _G.C_NewItems = nil
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: in combat, a heading's right-click at the bank moves nothing and Recent opens its menu", function()
+    _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 1 end }
+    local ns, f, used = groupWorld(true)
+    stub.combat = true
+    local menu, restore = catchMenu()
+    rightClickHeading(f, "consumable")
+    T.isnil(menu.keys, "no menu on another group")
+    rightClickHeading(ns.bank, "other")
+    rightClickHeading(f, "recent")
+    restore()
+    runMoves()
+    T.deq(menu.keys, { "clear", "off" }, "Recent's menu")
+    T.eq(#used, 0, "nothing moves")
+    stub.combat = false
+    _G.C_NewItems = nil
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a group move stops when combat starts, and the next right-click after it moves the rest", function()
+    local ns, f, used = groupWorld(true)
+    rightClickHeading(f, "consumable")
+    stub.combat = true
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8", "nothing more is sent in combat")
+    stub.combat = false
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8", "the stopped move doesn't resume on its own")
+    ns.Relayout()
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:1,1:2")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: under a filter, Recent's heading moves only the new items the filter shows", function()
+    _G.C_NewItems = { IsNewItem = function(bag, slot) return (bag == 0 and slot == 1) or (bag == 1 and slot == 2) end }
+    local ns, f, used = groupWorld(true)
+    f.chips[3]:Click()
+    T.eq(f.chip, "use")
+    stub.RunTimers()
+    rightClickHeading(f, "recent")
+    runMoves()
+    T.eq(table.concat(used, ","), "1:2", "the new weapon stays: Use hides it")
+    _G.C_NewItems = nil
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: with group moves off, a heading's right-click at the bank does what it always did", function()
+    _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 1 end }
+    local ns, f, used = groupWorld()
+    T.falsy(DaylightUI:Get("Bags", "groupMove"), "off by default")
+    local menu, restore = catchMenu()
+    rightClickHeading(f, "consumable")
+    T.isnil(menu.keys, "no menu on another group")
+    rightClickHeading(f, "recent")
+    restore()
+    runMoves()
+    T.deq(menu.keys, { "clear", "off" }, "Recent's menu")
+    T.eq(#used, 0, "nothing moves")
+    _G.C_NewItems = nil
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: with group moves on but no bank open, Recent's right-click still opens its menu", function()
+    _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 1 end }
+    local ns, f, used = groupWorld(true)
+    gameClosesBank()
+    local menu, restore = catchMenu()
+    rightClickHeading(f, "consumable")
+    T.isnil(menu.keys, "no menu on another group")
+    rightClickHeading(f, "recent")
+    restore()
+    runMoves()
+    T.deq(menu.keys, { "clear", "off" }, "Recent's menu")
+    T.eq(#used, 0, "nothing moves")
+    _G.C_NewItems = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: at the bank, Recent's heading with nothing it could move opens its menu as usual", function()
+    _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 1 end }
+    local ns, f, used = groupWorld(true)
+    world.items[0][1].isLocked = true
+    local menu, restore = catchMenu()
+    rightClickHeading(f, "recent")
+    restore()
+    runMoves()
+    T.deq(menu.keys, { "clear", "off" }, "no move started: Recent's menu")
+    T.eq(#used, 0)
+    _G.C_NewItems = nil
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a heading right-clicked while a move runs takes the click silently instead of opening a menu", function()
+    _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 1 end }
+    local ns, f, used = groupWorld(true)
+    local printed = catchPrints()
+    rightClickHeading(f, "consumable")
+    local menu, restore = catchMenu()
+    rightClickHeading(f, "recent")
+    restore()
+    T.isnil(menu.keys, "no menu")
+    T.deq(printed, {}, "nothing is said in chat")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:1,1:2", "the first move goes on alone")
+    _G.C_NewItems = nil
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a second group's heading right-clicked while a move runs adds nothing to it", function()
+    local _, f, used = groupWorld(true)
+    local printed = catchPrints()
+    rightClickHeading(f, "consumable")
+    rightClickHeading(f, "weapon")
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:1,1:2", "only the first group moved, each item once")
+    T.deq(printed, {}, "nothing is said in chat")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: at the bank with group moves on, an item on the cursor right-clicked onto a heading is pinned there and nothing moves", function()
+    local ns, f, used = groupWorld(true)
+    stub.cursor = { "item", 9 }
+    rightClickHeading(f, "tradegoods")
+    stub.cursor = nil
+    runMoves()
+    T.eq(ns.Categories.PinOf(9), "tradegoods", "the Apple is pinned to Trade Goods")
+    T.eq(#used, 0, "nothing moves")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: at a vendor with group moves on, a heading's right-click sells nothing and Recent opens its menu", function()
+    _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 1 end }
+    local _, f, used = groupWorld(true)
+    gameClosesBank()
+    stub.FireEvent("MERCHANT_SHOW")
+    stub.RunTimers()
+    local menu, restore = catchMenu()
+    rightClickHeading(f, "consumable")
+    T.isnil(menu.keys, "no menu on another group")
+    rightClickHeading(f, "recent")
+    restore()
+    runMoves()
+    T.deq(menu.keys, { "clear", "off" }, "Recent's menu")
+    T.eq(#used, 0, "nothing is used or sold")
+    stub.FireEvent("MERCHANT_CLOSED")
+    _G.C_NewItems = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: at the mailbox with group moves on, a heading's right-click attaches nothing and Recent opens its menu", function()
+    _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 1 end }
+    local _, f, used = groupWorld(true)
+    gameClosesBank()
+    _G.HasSendMailItem = function() return false end
+    stub.FireEvent("MAIL_SHOW")
+    SetSendMailShowing(true)
+    stub.RunTimers()
+    local menu, restore = catchMenu()
+    rightClickHeading(f, "consumable")
+    T.isnil(menu.keys, "no menu on another group")
+    rightClickHeading(f, "recent")
+    restore()
+    runMoves()
+    T.deq(menu.keys, { "clear", "off" }, "Recent's menu")
+    T.eq(#used, 0, "nothing is attached")
+    SetSendMailShowing(false)
+    stub.FireEvent("MAIL_CLOSED")
+    _G.C_NewItems = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: at a trade with group moves on, a heading's right-click offers nothing and Recent opens its menu", function()
+    _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 1 end }
+    local _, f, used = groupWorld(true)
+    gameClosesBank()
+    _G.GetTradePlayerItemLink = function() return nil end
+    stub.FireEvent("TRADE_SHOW")
+    stub.RunTimers()
+    local menu, restore = catchMenu()
+    rightClickHeading(f, "consumable")
+    T.isnil(menu.keys, "no menu on another group")
+    rightClickHeading(f, "recent")
+    restore()
+    runMoves()
+    T.deq(menu.keys, { "clear", "off" }, "Recent's menu")
+    T.eq(#used, 0, "nothing is offered")
+    stub.FireEvent("TRADE_CLOSED")
+    _G.C_NewItems = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("viewer: at the bank, a group's heading in the saved bank's window moves nothing", function()
+    local ns, f, used = groupWorld(true)
+    ns.Viewer.Open(DaylightUI.DB.CharKey(), "bank")
+    stub.RunTimers()
+    local viewer = ns.Viewer.window
+    viewer.Set("view", "categories")
+    stub.RunTimers()
+    ns.Window.Relayout(viewer)
+    rightClickHeading(viewer, "other")
+    T.eq(#used, 0, "only the live bags and bank move items")
+    rightClickHeading(f, "consumable")
+    runMoves()
+    T.eq(table.concat(used, ","), "0:8,1:1,1:2", "no move was started that would hold up the next one")
+    gameClosesBank()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Bag addons whose Baganator support lives inside Baganator itself, or only wakes
 -- when Baganator is really loaded, are hooked up by Daylight UI directly.
 local function loadAddon(name)
