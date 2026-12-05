@@ -21,6 +21,7 @@ DUI.PatchNotes = {
         { "Cast bars", "The cast timer no longer shows a gap before the dot (\"2 .4\")" },
         { "Character", "The PvP page no longer says you can reach a rank your level can't reach yet" },
         { "Buffs", "Aspect of the Cheetah no longer shows as missing while you're mounted" },
+        { "Minimap", "A minimap that fades part way shows the map again instead of a gray box" },
     } },
     { version = "2.6.2", date = "2026-12-04", summary = "Fade groups, a Pet Target frame, XP orbs that burst from your kill, and lots of fixes.", new = {
         { "Fade", "Fade groups: bars in one group fade out and come back together (General > Fade)" },
