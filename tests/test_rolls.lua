@@ -1117,7 +1117,7 @@ end)
 
 -- Seen in game: a leaving card faded where it stood while the next card slid
 -- over it, the two drawn through each other.
-T.test("rolls stack: a leaving card fades fast, under the card taking its place", function()
+T.test("rolls stack: a leaving card fades fast and keeps its level", function()
     local S, RW = rollsLogin()
     local St = S.RollStack
     local a = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
@@ -1145,7 +1145,7 @@ T.test("rolls stack: a leaving card fades fast, under the card taking its place"
     St.Layout()
     DaylightUI.Motion.AlphaTo = real
     T.eq(faded, DaylightUI.Motion.FAST, "fades fast")
-    T.truthy(leaving:GetFrameLevel() < staying:GetFrameLevel(), "drawn under the card gliding in")
+    T.eq(leaving:GetFrameLevel(), own, "its level stays put")
     -- Back from the spares for a new roll, it's level with the others again.
     RW.Drop({ name = "Item 9", link = "|cffa335ee|Hitem:999|h[Item 9]|h|r", players = SEVEN })
     St.Layout()
@@ -2001,4 +2001,54 @@ T.test("rolls card: after your pick the ticks show while the list is shut", func
     settle()
     T.falsy(S.RollCard.ListOpen(card.look, card.drop), "the list waits for the end")
     T.truthy(card.ticks:IsShown(), "the ticks show")
+end)
+
+-- Seen in game: a new roll's card came up with no buttons at all. A card is
+-- reused: the buttons faded on its last roll must come back for the next.
+T.test("rolls stack: a reused card shows its buttons for the next roll", function()
+    local S, RW = rollsLogin()
+    local St = S.RollStack
+    local function round(n)
+        local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+        local card = cardFor(S, id)
+        settle()
+        for _, kind in ipairs({ "need", "greed", "pass" }) do
+            T.near(card.buttons[kind]:GetAlpha(), 1, 0.01, "round " .. n .. ": " .. kind .. " shows")
+            T.truthy(card.buttons[kind]:IsMouseEnabled(), "round " .. n .. ": " .. kind .. " takes a click")
+            T.truthy(card.buttons[kind]:IsVisible(), "round " .. n .. ": " .. kind .. " is drawn")
+        end
+        T.truthy(card.buttonBox:GetHeight() > 1, "round " .. n .. ": the row is open")
+        card.buttons.greed:Click()
+        settle()
+        T.near(card.buttons.greed:GetAlpha(), 0, 0.01, "round " .. n .. ": faded after the pick")
+        RW.Pick(id, "Bram Holloway", "need"); RW.Roll(id, "Bram Holloway", 90)
+        RW.Win(id, "Bram Holloway")
+        tick(S, St.Settings().linger + 2)
+        settle()
+    end
+    for n = 1, 3 do round(n) end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+
+-- Seen in game: a new roll came up with an empty band where its buttons
+-- should be, after cards had left. Moving a leaving card's level let its own
+-- background draw over its buttons; a card's level never moves now.
+T.test("rolls stack: a card leaves and comes back at the same level", function()
+    local S, RW = rollsLogin()
+    local St = S.RollStack
+    local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    local card = cardFor(S, id)
+    local own = card:GetFrameLevel()
+    local moved = false
+    local set = card.SetFrameLevel
+    card.SetFrameLevel = function(self, l) if l ~= own then moved = true end; return set(self, l) end
+    card.buttons.greed:Click()
+    RW.Pick(id, "Bram Holloway", "need"); RW.Roll(id, "Bram Holloway", 90)
+    RW.Win(id, "Bram Holloway")
+    tick(S, St.Settings().linger + 2); settle()
+    local again = cardFor(S, RW.Drop({ name = "Fresh", link = RING, players = SEVEN }))
+    T.eq(again, card, "the same card, reused")
+    T.falsy(moved, "its level never moved")
+    T.eq(again:GetFrameLevel(), own)
 end)

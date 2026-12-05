@@ -310,11 +310,6 @@ local function cardFor(drop)
     if card then return card, false end
     card = table.remove(spare) or Card.New(RollStack.frame)
     card.leaving, card.clicked = nil, nil
-    if card.restLevel then
-        card:SetFrameLevel(card.restLevel)
-        card.restLevel = nil
-        Style.LevelShell(card)
-    end
     mouseBack(card)
     card:EnableMouse(true)
     card:SetScript("OnEnter", function() RollStack.Layout() end)
@@ -367,11 +362,9 @@ local function leave(rollID, atOnce)
     mouseOff(card)
     -- A slide-in still playing would hold the card in sight over the fade.
     Motion.Settle(card)
-    -- Under the cards gliding into its spot, and quickly gone, so the two
-    -- are never drawn through each other.
-    card.restLevel = card:GetFrameLevel()
-    card:SetFrameLevel(math.max(0, card.restLevel - 3))
-    Style.LevelShell(card)
+    -- Quickly gone, so it's hardly drawn through the cards gliding into its
+    -- spot. Its frame level stays put: moving it let the card's own
+    -- background draw over its buttons once it came back.
     Motion.AlphaTo(card, 0, atOnce and 0 or Motion.FAST, true)
     spare[#spare + 1] = card
 end
