@@ -30,7 +30,9 @@ local RollCard = {
     LINES_TOP = 10, -- above the first line, clear of the timer
     TICK_W = 4,    -- a pip: one per player at the end of the summary line
     TICK_GAP = 3,
-    TICKS_MAX = 60, -- the pips' row at its widest
+    GRID_COLS = 10, -- past this many players the pips sit in rows of ten
+    CELL = 3,      -- a pip in the grid: a square
+    CELL_GAP = 1,
     MAX_LINES = 2, -- rows of names a pick line takes at most; the rest are "+N"
     SEP = "   ",   -- between two names on a line
     DIM = 0.6,     -- the Pass line
@@ -505,34 +507,53 @@ local function layGroups(card, drop, settings, first)
 end
 
 -- A pip per player: dim while choosing, then in its pick's color (faint for
--- Greed, flat for Pass).
+-- Greed, flat for Pass). A raid's pips sit in rows of ten small squares, so
+-- forty of them stay readable and the summary keeps its room. Every size and
+-- spot is a whole pixel, or thin pips draw unevenly.
 local function layTicks(card, drop)
-    local x = 0
     local players = ns.RollData.Sorted(drop, "best")
     local pick = yourPick(drop)
-    -- A big group's pips get thinner so the row stays short: the summary keeps
-    -- its room and the card never needs a second summary row for them.
-    local step = math.min(RollCard.TICK_W + RollCard.TICK_GAP, RollCard.TICKS_MAX / math.max(1, #players))
-    local w = math.max(1, step * RollCard.TICK_W / (RollCard.TICK_W + RollCard.TICK_GAP))
+    local f = card.ticks
+    local snap = function(v) return Pixel.Snap(f, v) end
+    local cols = RollCard.GRID_COLS
+    local grid = #players > cols
+    local cell, step, rowStep, top
+    if grid then
+        cell = math.max(Pixel.Px(f, 1), snap(RollCard.CELL))
+        step = cell + math.max(Pixel.Px(f, 1), snap(RollCard.CELL_GAP))
+        rowStep = step
+        local rows = math.ceil(#players / cols)
+        top = snap((rows * rowStep - (rowStep - cell)) / 2)
+    else
+        cell = snap(RollCard.TICK_W)
+        step = cell + snap(RollCard.TICK_GAP)
+    end
+    local flat, tall, low = Pixel.Px(f, 2), snap(8), snap(3)
     for i, p in ipairs(players) do
         local t = card.tickBars[i]
         if not t then
-            t = card.ticks:CreateTexture(nil, "ARTWORK")
+            t = f:CreateTexture(nil, "ARTWORK")
             t:SetTexture("Interface\\Buttons\\WHITE8X8")
             card.tickBars[i] = t
         end
         local kind = p.pick or (p.self and pick) or nil
-        local h = kind == "pass" and 2 or (kind and 8 or 3)
-        t:SetSize(w, h)
         t:ClearAllPoints()
-        t:SetPoint("BOTTOMLEFT", card.ticks, "LEFT", x, -4)
+        if grid then
+            local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+            local h = kind == "pass" and Pixel.Px(f, 1) or cell
+            t:SetSize(cell, h)
+            t:SetPoint("BOTTOMLEFT", f, "LEFT", col * step, top - row * rowStep - cell)
+        else
+            t:SetSize(cell, kind == "pass" and flat or (kind and tall or low))
+            t:SetPoint("BOTTOMLEFT", f, "LEFT", (i - 1) * step, -snap(4))
+        end
         local c = RollCard.COLORS[kind] or Style.INK.LABEL
         t:SetVertexColor(c[1], c[2], c[3], (kind == "greed" and 0.7) or (kind and 1) or 0.4)
         t:Show()
-        x = x + step
     end
     for i = #players + 1, #card.tickBars do card.tickBars[i]:Hide() end
-    card.ticks:SetWidth(math.max(1, x - (step - w)))
+    local n = grid and cols or #players
+    f:SetWidth(math.max(1, n * step - (step - cell)))
 end
 
 -- Where the roll stands, in one calm line: a name or a number in color, the

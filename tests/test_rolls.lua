@@ -715,6 +715,38 @@ T.test("rolls lines: pips until everyone's in, so nothing grows while you pick",
     T.truthy(lineOf(card, "greed"):find(DaylightUI.L["You"] .. " 88", 1, true), "rolls next to the names")
 end)
 
+T.test("rolls lines: a raid's pips sit in rows of ten, whole pixels, the summary on one line", function()
+    local S, RW = rollsLogin()
+    local raid = {}
+    for i = 1, 40 do raid[i] = { name = "Raider" .. i, class = "WARRIOR", self = i == 3 } end
+    local id = RW.Drop({ name = "Imbued Plate Greaves", link = RING, players = raid })
+    for i = 1, 6 do RW.Pick(id, "Raider" .. i + 10, "greed") end
+    RW.Pick(id, "Raider20", "pass")
+    local card, look = cardOf(S, id)
+    card.buttons.greed:Click()
+    for i = 21, 28 do RW.Pick(id, "Raider" .. i, "need") end
+    S.RollCard.Fill(card, S.RollData.drops[id], look)
+    settle()
+    local u = DaylightUI.Pixel.Unit(card.ticks)
+    local function whole(v) return math.abs(v / u - math.floor(v / u + 0.5)) < 0.01 end
+    local rows, cols = {}, {}
+    for i = 1, 40 do
+        local t = card.tickBars[i]
+        T.truthy(t:IsShown(), "a pip per player")
+        T.truthy(whole(t:GetWidth()), "pip " .. i .. " is a whole pixel wide")
+        local _, _, _, x, y = t:GetPoint(1)
+        T.truthy(whole(x) and whole(y), "pip " .. i .. " sits on a pixel")
+        rows[y] = true; cols[x] = true
+    end
+    local nr, nc = 0, 0
+    for _ in pairs(rows) do nr = nr + 1 end
+    for _ in pairs(cols) do nc = nc + 1 end
+    T.eq(nr, 4, "four rows")
+    T.eq(nc, 10, "of ten")
+    T.truthy(card.ticks:GetWidth() <= 42, "the grid stays narrow: " .. card.ticks:GetWidth())
+    T.eq(card.sumExtra or 0, 0, "the summary keeps one line")
+end)
+
 T.test("rolls lines: the first roll opens them when the group isn't known", function()
     local S, RW = rollsLogin()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
@@ -949,7 +981,7 @@ T.test("rolls stack: in a fight a pick shows at once", function()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
     local card = cardFor(S, id)
     RW.Pick(id, "Bram Holloway", "need")
-    T.eq(card.tickBars[1]:GetHeight(), 8, "Bram's pip, at once")
+    T.near(card.tickBars[1]:GetHeight(), 8, 0.5, "Bram's pip, at once")
     card.buttons.pass:Click()
     T.eq(S.RollData.drops[id].mine, "pass")
     stub.LeaveCombat()
