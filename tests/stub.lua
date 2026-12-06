@@ -2797,6 +2797,13 @@ local function slashLine(text)
             if string.lower(word) == string.lower(cmd) then return fn(rest) end
         end
     end
+    -- Chat-type words aren't in SlashCmdList: the macro's edit box sends them
+    -- (ChatEdit_ParseText, then SendChatMessage from the game's own code).
+    for _, w in ipairs({ "/i", "/instance" }) do
+        if string.lower(cmd) == w and rest ~= "" and C_ChatInfo and C_ChatInfo.SendChatMessage then
+            return C_ChatInfo.SendChatMessage(rest, "INSTANCE_CHAT")
+        end
+    end
 end
 function stub.SecureClick(b, button, down)
     button = button or "LeftButton"

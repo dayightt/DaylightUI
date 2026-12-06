@@ -376,23 +376,101 @@ function Bg.Line(b)
     return string.format(L["%s: nobody holds it"], b.name)
 end
 
--- With a chat box open the line goes into it, like any Shift-clicked link,
--- and the player sends it. Otherwise it goes straight to instance chat. Chat
--- lockdown holds for the whole battleground, so it is not checked here: a
--- check for it kept the line from ever going out.
+-- What a Shift-click on a base says. With a chat box open the line goes into
+-- it, like any Shift-clicked link, and the player sends it (nil back).
+-- Otherwise the /i macro line that tells the team, at most once per base per
+-- Bg.SAY_GAP. Chat lockdown holds for a whole battleground and refuses a send
+-- from addon code, so the line only goes out through the secure button below.
 function Bg.Say(b)
     if not (b and b.name) or sample then return end
     if DUI.InsertLink(Bg.Line(b)) then return end
-    local send = C_ChatInfo and C_ChatInfo.SendChatMessage
-    if type(send) ~= "function" then return end
     local now = GetTime()
     if said[b.id] and now - said[b.id] < Bg.SAY_GAP then return end
     said[b.id] = now
-    DUI.SafeCall(send, Bg.Line(b), "INSTANCE_CHAT")
+    return (_G.SLASH_INSTANCE_CHAT1 or "/i") .. " " .. Bg.Line(b)
 end
 
+-- The secure button laid over a chip while Shift is held, so the click runs
+-- the line as the player's own macro. It is protected: it only moves out of a
+-- fight, and leaves before one starts so the strip stays free to move.
+local sayButton, overChip
+local hover, unhover
+
+local function sayOff(enteringCombat)
+    if not sayButton or (InCombatLockdown() and not enteringCombat) then return end
+    sayButton.chip = nil
+    sayButton:SetAttribute("macrotext", nil)
+    sayButton:Hide()
+    sayButton:ClearAllPoints()
+end
+
+local function makeSayButton()
+    if sayButton then return sayButton end
+    local btn = CreateFrame("Button", "DaylightUIBgSay", UIParent, "SecureActionButtonTemplate")
+    btn:RegisterForClicks("LeftButtonUp")
+    btn:SetAttribute("useOnKeyDown", false)
+    btn:SetAttribute("type", "macro")
+    btn:SetScript("PreClick", function(self)
+        if InCombatLockdown() then return end
+        local chip = self.chip
+        local text = chip and chip:IsShown() and IsShiftKeyDown() and Bg.Say(chip.base) or nil
+        self:SetAttribute("macrotext", text)
+    end)
+    btn:SetScript("PostClick", function(self)
+        if not InCombatLockdown() then self:SetAttribute("macrotext", nil) end
+    end)
+    -- The chip's tooltip stays up while the pointer is on this instead.
+    btn:SetScript("OnEnter", function(self)
+        if self.chip then hover(self.chip) end
+    end)
+    btn:SetScript("OnLeave", function(self)
+        local chip = self.chip
+        sayOff()
+        unhover()
+        if chip and chip:IsShown() and chip:IsMouseOver() then
+            overChip = chip
+            hover(chip)
+        else
+            overChip = nil
+        end
+    end)
+    btn:Hide()
+    sayButton = btn
+    DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() sayOff(true) end)
+    return btn
+end
+
+local function sayOver(chip)
+    if InCombatLockdown() or not IsShiftKeyDown() or not (chip and chip.base and chip:IsShown()) then return end
+    local btn = makeSayButton()
+    if btn.chip == chip and btn:IsShown() then return end
+    btn.chip = chip
+    btn:ClearAllPoints()
+    btn:SetAllPoints(chip)
+    btn:SetFrameStrata(chip:GetFrameStrata())
+    btn:SetFrameLevel(chip:GetFrameLevel() + 5)
+    btn:Show()
+end
+
+-- Shift pressed or let go with the pointer on a chip.
+DUI.RegisterEvent("MODIFIER_STATE_CHANGED", function()
+    if IsShiftKeyDown() then
+        if overChip then sayOver(overChip) end
+    elseif sayButton and sayButton:IsShown() then
+        sayOff()
+    end
+end)
+
+-- The chip's own click: the secure button takes Shift-clicks outside a fight,
+-- so this one is an open chat box's, or a fight's, where it says what to do.
 local function clicked(self, button)
-    if button == "LeftButton" and IsShiftKeyDown() then Bg.Say(self.base) end
+    if button ~= "LeftButton" or not IsShiftKeyDown() then return end
+    local b = self.base
+    if not (b and b.name) or sample then return end
+    if DUI.InsertLink(Bg.Line(b)) then return end
+    if InCombatLockdown() then
+        DUI.ShowError(L["Open the chat box, then Shift-click to share it in a fight."])
+    end
 end
 
 -- The part of the strip whose tooltip is showing, and what it last said, so
@@ -403,7 +481,7 @@ local function tipShown(self, said)
     tipFrame, tipSaid = self, said
 end
 
-local function hover(self)
+function hover(self)
     local b = self.base
     if not (b and GameTooltip) then return end
     local line, value
@@ -427,7 +505,7 @@ local function hover(self)
     tipShown(self, said)
 end
 
-local function unhover()
+function unhover()
     tipFrame, tipSaid = nil, nil
     if GameTooltip then GameTooltip:Hide() end
 end
@@ -452,8 +530,17 @@ end
 local function takesMouse(f)
     f:EnableMouse(true)
     f:SetScript("OnMouseUp", clicked)
-    f:SetScript("OnEnter", hover)
-    f:SetScript("OnLeave", unhover)
+    f:SetScript("OnEnter", function(self)
+        overChip = self
+        hover(self)
+        sayOver(self)
+    end)
+    f:SetScript("OnLeave", function(self)
+        -- The secure button laid on top takes the pointer: the tooltip stays.
+        if sayButton and sayButton.chip == self and sayButton:IsShown() then return end
+        if overChip == self then overChip = nil end
+        unhover()
+    end)
 end
 
 local function newChip()
