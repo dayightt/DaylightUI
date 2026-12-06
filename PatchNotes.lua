@@ -29,6 +29,8 @@ DUI.PatchNotes = {
         { "Unit frames", "The Personal Display set to \"Only when something changes\" now comes up when you spend mana and stays while it refills" },
         { "Unit frames", "With \"Only debuffs I can dispel\" off, the party and raid dispel icon no longer shows debuffs nobody can dispel, like the bonus XP one" },
         { "Chat", "Clicking a community invite in Daylight UI's chat opens it, instead of asking you to switch chat styles" },
+        { "Quality of Life", "The flight timer no longer counts from a time saved over an older, longer route" },
+        { "Quality of Life", "Quest item sparkles no longer turn your character's outline back off after you set it yourself" },
     } },
     { version = "2.6.3", date = "2026-12-05", summary = "Distances in meters, loot roll cards that show who picked what, and lots of fixes.", new = {
         { "Plugins", "Plugins can draw your damage and threat meters their own way and use your click-casting and aura lists" },
