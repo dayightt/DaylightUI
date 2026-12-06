@@ -910,7 +910,18 @@ function Widget:SetVertexColor(r, g, b, a)
     self.__vertex = { r, g, b, a }; self.__gradient = nil
     self.__vertexAlpha = stub.AlphaRule and rawget(self, "__type") == "Texture" and a or nil
 end
-function Widget:GetVertexColor() local v = self.__vertex or {}; return v[1] or 1, v[2] or 1, v[3] or 1, v[4] or 1 end
+-- The same one alpha reads back as the vertex color's 4th value, so a texture
+-- hidden with SetAlpha(0) reports a clear vertex color (BackdropTemplateMixin's
+-- GetBackdropColor is its Center's GetVertexColor). Under stub.AlphaRule.
+function Widget:GetVertexColor()
+    local v = self.__vertex or {}
+    local a = v[4] or 1
+    if stub.AlphaRule and rawget(self, "__type") == "Texture" then
+        a = self.__vertexAlpha
+        if a == nil then a = self.__alpha or v[4] or 1 end
+    end
+    return v[1] or 1, v[2] or 1, v[3] or 1, a
+end
 function Widget:SetRotation(r) self.__rotation = r end
 function Widget:SetDesaturated(v) self.__desaturated = v and true or false end
 function Widget:SetDesaturation(v) self.__desaturation = v; self.__desaturated = v ~= 0 end
