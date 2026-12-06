@@ -87,3 +87,21 @@ T.test("bags: the Hearthstone shows no counts even with alts carrying one", func
     T.eq(#rows(ns, { id = 6948 }), 0, "no counts under the Hearthstone")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- The counts are added in one of the item's post-calls, and the game shows
+-- the tooltip after all of them. Showing it from here built the rich card
+-- mid-refill, before the sell price was painted: the price drew the game's
+-- way, then grew a frame later.
+T.test("bags: adding the counts never shows the tooltip itself", function()
+    local ns = login()
+    bags(ns, { { 4306, 20 } })
+    bank(ns, { { 4306, 56 } })
+    GameTooltip:Show()
+    local shows, show = 0, GameTooltip.Show
+    GameTooltip.Show = function(self, ...) shows = shows + 1 return show(self, ...) end
+    local r = rows(ns, { id = 4306 })
+    GameTooltip.Show = show
+    T.truthy(#r > 0, "counts under the tooltip")
+    T.eq(shows, 0, "the game's own Show comes after the post-calls")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
