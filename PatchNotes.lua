@@ -12,11 +12,17 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
+        { "General", "Border glow: borders light up with a soft or neon glow, in your border's colors or your own. Set it for everything on General > Appearance, or give each frame, power bar, portrait, bar and the nameplates their own" },
         { "Unit frames", "Turn off the dark shading round the edge of a 2.0 portrait's picture (each frame's Portrait card)" },
         { "Unit frames", "Turn off the elite dragon (and a square portrait's gold frame) on the target to show the small elite crest instead, and drag the crest anywhere in Design mode" },
+        { "Unit frames", "A portrait moved off its frame can have its own fade, so it stays while the frame fades or fades on its own (each frame's Portrait fade card), or join a fade group on General > Fade" },
+        { "Plugins", "Plugins can show and change Daylight UI's settings in their own windows, and keep their own fonts when Daylight UI's font is on the game's text" },
     }, fixed = {
         { "Options", "Picking a color, like a threat or class gradient color, no longer freezes the game for a moment when the color window opens and when you click Okay" },
         { "Auction House", "Item tooltips say whether the Auction price is for the whole stack or each item, and the price shows even when Auctionator adds its own" },
+        { "Overpower", "Overpower no longer lights up in the Cooldown Manager or as a proc alert when a mob you aren't targeting dodged your Cleave or Whirlwind: it only works on the mob that dodged" },
+        { "Guild", "The guild window's chat shows what was said while you were offline again, as the game's window did" },
+        { "Loot rolls", "Ctrl-clicking a roll's item in a fight opens the dressing room once the fight ends (at once if it's already open), as in Daylight UI's other windows; holding Ctrl over the item shows the try-on cursor" },
         { "Unit frames", "The cast bar inside the target and focus frames no longer shows dark under the power bar when the power bar was moved up in Layers" },
     } },
     { version = "2.6.4", date = "2026-12-06", summary = "Crisp angled bar ends, Slosh as liquid in glass, and a big batch of fixes.", changed = {

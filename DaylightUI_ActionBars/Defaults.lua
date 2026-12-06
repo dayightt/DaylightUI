@@ -135,6 +135,11 @@ ns.DEFAULTS = {
         borderStyle = "daylight",            -- "daylight" (the band), "flat" (an outline) or "none"
         corners = "round",                   -- "round" (Appearance's corners) or "square"
         shadow = true,
+        -- Its own Border glow: "general" follows General > Appearance, or "off",
+        -- "soft" or "neon" with the color, size and strength here.
+        glowPart = "general", glowColor = "border",
+        glowCustom = { 0.184, 0.420, 1.000 }, glowCustom2 = { 1.000, 0.227, 0.549 },
+        glowPx = 8, glowAlpha = 0.5,
         zoom = 0,                            -- extra icon crop as a share of the icon (0-0.4)
         borderColor = "shell",               -- "shell", "accent", "class" or "custom"
         borderCustom = { 0.72, 0.70, 0.66 },

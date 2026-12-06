@@ -27,10 +27,12 @@ local function returning(uf)
 end
 
 local function nextShown(DUI) return DUI.InstallerUI.Frame().next:IsShown() end
--- Past the last pick: the bar animations slide comes last and needs none.
+-- Past the last pick: the bar animations slide needs none; the border glow
+-- comes last and is left off.
 local function toEnd(DUI)
-    for _ = 1, 5 do
+    for _ = 1, 6 do
         if not DUI.Welcome.Running() then return end
+        if DUI.Welcome.Slide() == "borderGlow" then press(DUI.Welcome.Page().picker.cards.off) end
         DUI.Welcome.Next()
     end
 end
@@ -283,7 +285,7 @@ T.test("welcome: after the 2.0 welcome, an update brings Proc Alerts first, with
     T.truthy(DUI.Welcome.Due(), "the welcome is due again")
     stub.RunTimers()
     T.truthy(DUI.Welcome.Running(), "shown at login")
-    T.eq(#DUI.Welcome.Slides(2), 2, "Proc Alerts, then the bar animations")
+    T.eq(#DUI.Welcome.Slides(2), 3, "Proc Alerts, then the bar animations and the border glow")
     T.eq(DUI.Welcome.Slide(), "procAlerts", "no news, no looks picked before")
     T.isnil(stub.Asked(), "no second question on top of it")
     local picker = DUI.Welcome.Page().picker
@@ -325,8 +327,9 @@ T.test("welcome: Off keeps Proc Alerts off; closing it early writes nothing and 
     SlashCmdList.DAYLIGHTUI("welcome")
     T.eq(DUI.Welcome.Slide(), "news")
     local list = DUI.Welcome.Slides()
-    T.eq(list[#list - 1], "procAlerts")
-    T.eq(list[#list], "barFx")
+    T.eq(list[#list - 2], "procAlerts")
+    T.eq(list[#list - 1], "barFx")
+    T.eq(list[#list], "borderGlow")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -353,7 +356,7 @@ T.test("welcome: with Proc Alerts switched off in the AddOns list, only the bar 
     local DUI = sawWelcome({ procs = false })
     stub.RunTimers()
     T.eq(DUI.Welcome.Slide(), "barFx", "no Proc Alerts slide")
-    T.eq(#DUI.Welcome.Slides(2), 1)
+    T.eq(#DUI.Welcome.Slides(2), 2, "the bar animations, then the border glow")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -465,8 +468,10 @@ T.test("welcome: an update shows each new bar animation moving in your accent, a
     press(frame.later)
     local Panel = DUI.OptionsPanel
     T.truthy(Panel.IsShown and Panel.IsShown() or DaylightUIOptions and DaylightUIOptions:IsShown(), "the link opens the options")
-    T.eq(frame.next.text:GetText(), "Finish", "no pick needed")
+    T.eq(frame.next.text:GetText(), NEXT or "Next", "no pick needed, the border glow after it")
     DUI.Welcome.Next()
+    T.eq(DUI.Welcome.Slide(), "borderGlow")
+    toEnd(DUI)
     T.falsy(DUI.Welcome.Running(), "done")
     T.eq(DUI:Get("UnitFrames", "player.barFx.health.style"), before, "nothing written")
     T.eq(DUI.DB.Root().welcome, DUI.Welcome.VERSION)
@@ -483,7 +488,7 @@ T.test("welcome: the bar animations come after Proc Alerts for an account that m
     DUI.Welcome.Next()
     T.eq(DUI.Welcome.Slide(), "barFx")
     T.truthy(DUI.InstallerUI.Frame().back:IsShown(), "Back to Proc Alerts")
-    DUI.Welcome.Next()
+    toEnd(DUI)
     T.falsy(DUI.Welcome.Running())
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -491,8 +496,8 @@ end)
 T.test("welcome: with the unit frames switched off, no bar animations slide", function()
     local DUI = sawProcs({ frames = false })
     stub.RunTimers()
-    T.falsy(DUI.Welcome.Running(), "nothing to show")
-    T.eq(DUI.DB.Root().welcome, DUI.Welcome.VERSION, "and nothing left due")
+    T.eq(DUI.Welcome.Slide(), "borderGlow", "only the border glow is left")
+    T.eq(#DUI.Welcome.Slides(3), 1)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -503,7 +508,7 @@ T.test("welcome: closing the bar animations early brings them back", function()
     T.truthy(DUI.Welcome.Due(), "asks again next login")
     DUI.Welcome.Show(3)
     T.eq(DUI.Welcome.Slide(), "barFx", "the bar animations again")
-    DUI.Welcome.Next()
+    toEnd(DUI)
     T.falsy(DUI.Welcome.Due())
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -598,7 +603,9 @@ T.test("welcome 2.4.2: one page with XP orbs and missing buffs, each switched fr
     press(buffs.switch)
     press(buffs.switch)
     press(page.go)
-    T.falsy(DUI.Welcome.Running(), "Done closes it")
+    T.eq(DUI.Welcome.Slide(), "borderGlow", "on to the border glow")
+    toEnd(DUI)
+    T.falsy(DUI.Welcome.Running(), "the last one closes it")
     T.eq(DUI:Get("InfoPanel", "xpGain"), false, "XP orbs off")
     T.eq(DUI:Get("Buffs", "settings.reminder.enabled"), false, "missing buffs off")
     T.eq(DUI.DB.Root().welcome, DUI.Welcome.VERSION)
@@ -620,11 +627,15 @@ T.test("welcome 2.4.2: a switch starts off when the player had turned it off, an
     T.eq(DUI:Get("InfoPanel", "xpGain"), false, "the X writes nothing")
     T.truthy(DUI.Welcome.Due(), "asks again next login")
     SlashCmdList.DAYLIGHTUI("whatsnew")
-    T.eq(DUI.Welcome.Slide(), "news25", "/dui whatsnew opens the 2.4.2 page")
+    T.eq(DUI.Welcome.Slide(), "borderGlow", "/dui whatsnew opens the newest slide")
+    T.eq(#DUI.Welcome.Slides(DUI.Welcome.VERSION - 1), 1)
+    closeWindow()
+    DUI.Welcome.Show(4)
+    T.eq(DUI.Welcome.Slide(), "news25", "the 2.4.2 page for a player who missed it")
     page = DUI.Welcome.Page()
     T.falsy(cardOf(page, "xpOrbs").switch.on, "a new run starts from the settings again")
     press(cardOf(page, "xpOrbs").switch)
-    DUI.Welcome.Next()
+    toEnd(DUI)
     T.eq(DUI:Get("InfoPanel", "xpGain"), true, "on is written")
     T.eq(DUI:Get("Buffs", "settings.reminder.enabled"), false, "the one left alone stays off")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -646,8 +657,8 @@ end)
 T.test("welcome 2.4.2: with neither module, nothing is due", function()
     local DUI = saw24({ buffs = false, infopanel = false })
     stub.RunTimers()
-    T.falsy(DUI.Welcome.Running())
-    T.eq(DUI.DB.Root().welcome, DUI.Welcome.VERSION, "marked seen")
+    T.eq(DUI.Welcome.Slide(), "borderGlow", "no 2.4.2 page, only the border glow")
+    T.eq(#DUI.Welcome.Slides(4), 1)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -726,5 +737,88 @@ T.test("guide: XP orbs and missing buffs are asked in Make it mine, through the 
     D.Revert()
     T.eq(DUI:Get("InfoPanel", "xpGain"), true, "closing the guide puts it back")
     T.eq(DUI:Get("Buffs", "settings.reminder.enabled"), true, "closing the guide puts it back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- 2.7.0: the border glow, off for everyone until picked. An account that saw
+-- the 2.4.2 page (welcome = 5) gets only its slide.
+local function saw25(general)
+    local DUI = stub.Load({ module = true, tooltip = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "PRIEST", isPlayer = true, level = 20 } })
+        DaylightUIDB = { version = "2.6.4", notesSeen = "2.6.4", installerSeen = true, barFxAsked = true,
+                         portraitLookAsked = true, welcome = 5,
+                         profileData = { ["DPS/Tank"] = { general = general or {}, positions = {},
+                             modules = { UnitFrames = { groupFrames = 20 } } } } }
+    end })
+    DUI.Installer.Mark("installed")
+    DUI.Installer.MarkSeen()
+    stub.Dismiss()
+    return DUI
+end
+
+T.test("welcome 2.7.0: a returning player is asked about the border glow, both drawn, Soft written at Finish", function()
+    local DUI = saw25()
+    T.eq(DUI:Get("general", "glow"), "off", "off until picked")
+    stub.RunTimers()
+    T.truthy(DUI.Welcome.Running(), "shown at login")
+    T.eq(DUI.Welcome.Slide(), "borderGlow", "no news, nothing seen before")
+    T.eq(#DUI.Welcome.Slides(5), 1)
+    local picker = DUI.Welcome.Page().picker
+    local S = DUI.Style
+    local soft = S.GetShell(picker.box.frames.soft.art)
+    local off = S.GetShell(picker.box.frames.off.art)
+    T.truthy(soft.glow and soft.glow.wide.TOP:IsShown(), "the Soft card's frame glows")
+    T.falsy(off.glow and off.glow.on, "the Off card's doesn't")
+    T.truthy(off.shadow.TOP:IsShown(), "it keeps its shadow")
+    T.truthy(picker.cards.soft.tag and picker.cards.soft.tag:IsShown(), "Soft wears the New tag")
+    T.falsy(nextShown(DUI), "Next waits for a pick")
+    press(picker.cards.soft)
+    T.eq(DUI:Get("general", "glow"), "off", "not written yet")
+    DUI.Welcome.Next()
+    T.falsy(DUI.Welcome.Running(), "done")
+    T.eq(DUI:Get("general", "glow"), "soft", "Soft is written")
+    T.falsy(DUI.Welcome.Due(), "once per account")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("welcome 2.7.0: Off writes nothing, closing early writes nothing and asks again", function()
+    local DUI = saw25()
+    stub.RunTimers()
+    press(DUI.Welcome.Page().picker.cards.soft)
+    closeWindow()
+    T.eq(DUI:Get("general", "glow"), "off", "the X writes nothing")
+    T.truthy(DUI.Welcome.Due(), "asks again next login")
+    DUI.Welcome.Show(5)
+    press(DUI.Welcome.Page().picker.cards.off)
+    DUI.Welcome.Next()
+    T.eq(DUI:Get("general", "glow"), "off")
+    stub.FireEvent("PLAYER_LOGOUT")
+    local p = DaylightUIDB.profileData["DPS/Tank"]
+    T.isnil(p.general.glow, "nothing saved")
+    T.falsy(DUI.Welcome.Due())
+end)
+
+T.test("welcome 2.7.0: Soft leaves a style already picked alone", function()
+    local DUI = saw25({ glow = "neon" })
+    stub.RunTimers()
+    press(DUI.Welcome.Page().picker.cards.soft)
+    DUI.Welcome.Next()
+    T.eq(DUI:Get("general", "glow"), "neon", "Neon kept")
+end)
+
+T.test("guide: the border glow question picks through the draft", function()
+    local DUI = stub.Load({ module = true })
+    stub.RunTimers()
+    local I, D = DUI.Installer, DUI.InstallerDraft
+    if not I.flow then I.Show() end
+    I.Start("tour")
+    local q = I.QuestionById("borderGlow")
+    T.truthy(q, "the border glow question, in Make it mine")
+    T.eq(I.Answer(q), "off", "off to start")
+    I.Pick(q, "soft")
+    T.eq(DUI:Get("general", "glow"), "soft")
+    T.truthy(D.Picked("general", "glow"))
+    D.Revert()
+    T.eq(DUI:Get("general", "glow"), "off", "closing the guide puts it back")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

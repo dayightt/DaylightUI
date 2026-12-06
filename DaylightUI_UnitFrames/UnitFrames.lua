@@ -830,11 +830,11 @@ function UF.Build(f, spec)
     UF.HookTooltip(f)
     -- Its own copy of the spec's shell options, since UF.ApplyShell and the
     -- aggro colors write into them and raid tiles share one spec.
-    local opts
-    if spec.shell then
-        opts = {}
-        for key, v in pairs(spec.shell) do opts[key] = v end
-    end
+    local opts = {}
+    for key, v in pairs(spec.shell or {}) do opts[key] = v end
+    -- Aggro can color its border from a secret flag: the border glow readies
+    -- its alarm ring before a fight.
+    opts.glowAlarm = true
     Style.Shell(f, opts)
     local media = UF.MediaOf(spec)
     f.media = media
@@ -897,7 +897,7 @@ function UF.Build(f, spec)
         f.tabClip:SetFrameLevel(overlay:GetFrameLevel() + 1)
         f.tab = CreateFrame("Frame", nil, f.tabClip)
         f.tab:SetFrameLevel(overlay:GetFrameLevel() + 1)
-        Style.Shell(f.tab, { borderPx = UF.TAB_BORDER })
+        Style.Shell(f.tab, { borderPx = UF.TAB_BORDER, glowAlarm = true })
         if spec.slant then Style.Slant(f.tab, nil, 0) end
         f.nameText = Style.Text(f.tab, 12, "CENTER", media.fonts.name)
     else
@@ -1531,8 +1531,11 @@ end
 
 -- Writes a piece's own (or General's, for nil) border, corners and shadow into
 -- shell s. The next Slant lays it out. Returns its border in px.
-function UF.WriteShell(s, own)
+-- part: the piece's border settings, own or not: its Border glow menu lives
+-- there and is read whichever border it wears.
+function UF.WriteShell(s, own, part)
     if s then
+        s.opts.glowFrom = type(part) == "table" and part or nil
         s.opts.borderPx = own and tonumber(own.borderPx) or nil
         s.opts.cornerPx = own and tonumber(own.cornerPx) or nil
         s.opts.shadowPx = own and tonumber(own.shadowPx) or nil
@@ -1555,6 +1558,12 @@ function UF.ApplyShell(f, cfg)
     s.opts.borderAlpha = own and tonumber(own.borderAlpha) or base.borderAlpha
     -- Its own Border color and Shadow color (Style.RestColors).
     s.opts.colorsFrom = own
+    -- Its Border glow menu, read whether or not the border is its own.
+    local part = type(cfg.shell) == "table" and cfg.shell or nil
+    s.opts.glowFrom = part
+    -- Glow color "the unit's class or reaction" asks which pair that is.
+    f.glowKeyOf = f.glowKeyOf or function() return UF.GradientKey(f) end
+    s.opts.glowKey = f.glowKeyOf
     local tabPx = UF.TAB_BORDER
     if own then
         local px = tonumber(own.borderPx) or 0
@@ -1575,8 +1584,10 @@ function UF.ApplyShell(f, cfg)
                 ts.opts.cornerPx = own and tonumber(own.cornerPx) or nil
                 ts.opts.shadowPx = nil
             end
-            -- The tab and tags wear the frame's border colors.
+            -- The tab and tags wear the frame's border colors and its glow; a
+            -- style's power line wears the power bar's.
             ts.opts.colorsFrom = own
+            ts.opts.glowFrom = tab == f.line and (type(cfg.glowPower) == "table" and cfg.glowPower or nil) or part
             ts.opts.borderAlpha = own and tonumber(own.borderAlpha) or nil
         end
     end
@@ -2560,6 +2571,12 @@ function UF.LayoutPortrait(f, cfg)
     p.model:ClearAllPoints()
     -- How big the ring's soft shadow is next to the one it was drawn with.
     local shadowK = UF.RingShadow(f, cfg)
+    -- The border glow takes the shadow's place round the classic ring, in a
+    -- halo drawn for the ring's shape that reaches the glow's size past it.
+    -- The shadow's own art scaled up lit half the frame.
+    f.glowPortrait = type(cfg.glowPortrait) == "table" and cfg.glowPortrait or nil
+    local ringGlow = not socket and UF.RingGlow(f, true) or nil
+    local glowReach = ringGlow and Pixel.Px(at, ringGlow.px)
     local edge = flat and 0 or 2
     if shapeArt then
         -- The opening is the outer shape scaled down, so one image of it
@@ -2581,6 +2598,10 @@ function UF.LayoutPortrait(f, cfg)
             p.disc:SetSize(back + 2 * D, back)
         end
         local shadow = half * (2 + 2.2 * (shadowK or 0))
+        if ringGlow then
+            shadow = 2 * (half + glowReach)
+            p.shadow:SetTexture(DUI.ShellGlow.RingArt(shapeArt, half, glowReach))
+        end
         p.shadow:SetSize(shadow + 2 * D, shadow)
         p.halo:SetSize(UF.SQUARE_HALO * half + 2 * D, UF.SQUARE_HALO * half)
         p.haloPeak = UF.HALO_ALPHA * UF.SQUARE_HALO_DIM
@@ -2597,6 +2618,10 @@ function UF.LayoutPortrait(f, cfg)
         p.shadow:SetTexture(DUI.MEDIA .. "crest-glow.png")
         p.halo:SetTexture(DUI.MEDIA .. "crest-glow.png")
         local shadow = R * (2 + 0.6 * (shadowK or 0))
+        if ringGlow then
+            shadow = 2 * (R + glowReach)
+            p.shadow:SetTexture(DUI.ShellGlow.RingArt(nil, R, glowReach))
+        end
         p.shadow:SetSize(shadow, shadow)
         p.halo:SetSize(UF.HALO_SIZE * R, UF.HALO_SIZE * R)
         p.haloPeak = UF.HALO_ALPHA
@@ -2632,7 +2657,16 @@ function UF.LayoutPortrait(f, cfg)
         p.fill:SetSwipeTexture(f.ringFile)
     end
     -- One shadow: the socket's, under the join, replaces the ring's own.
-    p.shadow:SetShown(not socket and type(shadowK) == "number")
+    p.shadow:SetShown(not socket and (ringGlow or type(shadowK) == "number") and true or false)
+    if ringGlow then
+        -- The ring sweeps the glow's two colors across itself, its light too.
+        local lo, hi = DUI.ShellGlow.Colors(ringGlow, Style.GetShell(f))
+        DUI.ShellGlow.PaintOne(p.shadow, lo, hi, ringGlow.a)
+        p.shadow:SetBlendMode(ringGlow.blend)
+    else
+        p.shadow:SetVertexColor(0, 0, 0, 0.8)
+        p.shadow:SetBlendMode("BLEND")
+    end
     -- The socket's black backing reaches out to the frame's band, so the aggro
     -- glow goes above it there, or the backing hides it right round the ring.
     p.halo:SetDrawLayer("BACKGROUND", socket and 1 or -7)
@@ -2783,13 +2817,45 @@ local function ringColors(f, mode)
     return mode, lo, hi, sr, sg, sb
 end
 
+-- The classic ring's border glow: the portrait's own menu, else the frame's.
+-- nil with the 2.0 look (its ring is the frame's border, lit there).
+function UF.RingGlow(f, classic)
+    local Glow = DUI.ShellGlow
+    local s = Style.GetShell(f)
+    if not (Glow and s) or (f.socketOn and not classic) then return nil end
+    if f.glowPortrait then return Glow.OfPart(f.glowPortrait) end
+    return Glow.Of(s)
+end
+
+-- A glow in the unit's own colors follows the unit: a new target, a changed
+-- reaction. Colors only, so it runs in a fight too.
+function UF.PaintUnitGlow(f)
+    local key = UF.GradientKey(f)
+    if f.glowKeySeen == key then return end
+    f.glowKeySeen = key
+    local s = Style.GetShell(f)
+    if not s then return end
+    local body, ring = s.opts.glowFrom, f.glowPortrait
+    if not ((type(body) == "table" and body.glowColor == "unit") or (ring and ring.glowColor == "unit")) then return end
+    Style.PaintShellColors(s)
+    ns.Socket.Repaint(f)
+end
+
 function UF.PaintRing(f)
     local p = f.portrait
     if not (p and p:IsShown()) then return end
     local mode, lo, hi, sr, sg, sb = ringColors(f)
     local file, lit = f.ringFile or UF.RING_FILE, f.ringLitFile or UF.RING_LIT_FILE
+    local glow = not UF.Owned(f, "ring") and UF.RingGlow(f)
     if UF.Owned(f, "ring") then
         -- A plugin colors the ring; the threat band and pulse over it stay.
+    elseif glow then
+        -- The border glow lights the ring itself, in its two colors.
+        local glo, ghi = DUI.ShellGlow.Colors(glow, Style.GetShell(f))
+        p.ring:SetTexture(lit)
+        DUI.ShellGlow.PaintOne(p.ring, glo, ghi, 1)
+        -- Its light too, which the layout painted for the unit it had then.
+        DUI.ShellGlow.PaintOne(p.shadow, glo, ghi, glow.a)
     elseif type(sr) ~= "nil" then
         p.ring:SetTexture(lit)
         p.ring:SetVertexColor(sr, sg, sb, 1)
@@ -5006,6 +5072,7 @@ function UF.UpdateIdentity(f)
     if f.state then r, g, b = UF.StateColor(f.state) end
     UF.PaintHealth(f, r, g, b)
     UF.ApplyHiddenClass(f)
+    UF.PaintUnitGlow(f)
     UF.PaintRing(f)   -- a tapped or changed reaction changes its pair
     UF.PaintName(f, r, g, b)
     -- A group button reads its group's switch (your own button included).
@@ -5291,6 +5358,8 @@ local secretAlpha   -- below, with paintAlpha
 local function setFaded(f, m)
     local owner = f.fadeOf or f
     local u = owner.unitToken
+    -- A portrait with a fade of its own isn't held by the frame's wait.
+    if f == owner.portraitHolder and ns.PortraitOwnFade(owner) then u = nil end
     if not owner.test and not owner.group and type(u) == "string" and (ns.FADE_FULL_HEALTH[u] or ns.FADE_FULL_MANA[u]) then
         local paths = fullPaths[u]
         if not paths then
@@ -5540,6 +5609,7 @@ function UF.ShowSample(f)
     f.state = nil
     UF.PaintHealth(f, r, g, b, s.health)
     UF.ApplyHiddenClass(f)
+    UF.PaintUnitGlow(f)
     Style.SetBarRange(f.health, 0, 100)
     Style.SetBarValue(f.health, s.health, true)
     UF.SamplePrediction(f, s)

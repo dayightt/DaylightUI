@@ -1366,7 +1366,7 @@ function ST.Layout(h, cfg, castbar)
     h:SetScale(DUI.Movers.Scale((hung and castbar.under.moverKey) or fanKey or "unitframes.swing"))
     -- Its own border, corners and shadow on every bar (swing.shell), else General's.
     local own = ns.UF.OwnShell(cfg)
-    for _, row in ipairs(h.rows) do ns.UF.WriteShell(Style.GetShell(row), own) end
+    for _, row in ipairs(h.rows) do ns.UF.WriteShell(Style.GetShell(row), own, cfg.shell) end
     local T = Pixel.Px(h, borderOf(h))
     -- The height is the bar's own and the border goes around it, like the free
     -- power bar. A height that included the border left nothing on smaller

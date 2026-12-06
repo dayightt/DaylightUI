@@ -17,6 +17,26 @@ local stub = require("stub")
 local ALL = { module = true, actionbars = true, buffs = true, skins = true, bags = true, nameplates = true,
               tooltip = true, procs = true, qol = true, chat = true, infopanel = true, quests = true, auctionhouse = true }
 
+-- The border glow recipes' screen: a two-color accent on the borders, 2 px.
+local function glowSetUp(DUI, style, arg)
+    DUI:Set("general", "accent", "customGradient")
+    DUI:Set("general", "accentGradient.count", 2)
+    DUI:Set("general", "accentGradient.c1", { 0.184, 0.420, 1.000 })
+    DUI:Set("general", "accentGradient.c2", { 1.000, 0.227, 0.549 })
+    if arg ~= "border" then DUI:Set("general", "borderColor", "accent") end
+    DUI:Set("general", "borderPx", 2)
+    DUI:Set("general", "heavyBorder", false)
+    DUI:Set("general", "glow", style)
+    DUI:Set("general", "glowPx", DUI.ShellGlow.PRESETS[style].px)
+    DUI:Set("general", "glowAlpha", DUI.ShellGlow.PRESETS[style].a)
+    -- The look repaints once a frame out of a fight: let it before the pull.
+    stub.RunTimers()
+    stub.units.target = { name = "Defias Thug", health = 640, maxHealth = 1000, reaction = 2, level = 20,
+                          class = "WARRIOR", power = 40, maxPower = 100 }
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    stub.EnterCombat()
+end
+
 -- Each recipe: before (the test world, optional), open(DUI, arg) -> the frame to crop to (nil = the whole screen).
 -- For --gif, optional film = { open = s, play = s }: how long each part is filmed (1.2 s each by default).
 local RECIPES = {
@@ -421,6 +441,15 @@ local RECIPES = {
             page.Play()
             return _G.DaylightUIInstaller
         end },
+    glowsoft = { about = "the Soft border glow on the whole screen in a fight, a blue to pink accent, Border color Accent, 2 px [border: Match the border on the dark outline]", open = function(DUI, arg)
+        glowSetUp(DUI, "soft", arg)
+    end },
+    glowneon = { about = "the Neon border glow on the whole screen in a fight, as glowsoft [border]", open = function(DUI, arg)
+        glowSetUp(DUI, "neon", arg)
+    end },
+    glowwelcome = { about = "the 2.7.0 welcome's border glow slide, as a returning player meets it", open = function(DUI)
+        DUI.Welcome.Show(5); stub.RunTimers(); return _G.DaylightUIInstaller
+    end },
     welcome = { about = "the 2.0 welcome's news slide, as a returning player meets it", open = function(DUI)
         DUI.Welcome.Show(); stub.RunTimers(); return _G.DaylightUIInstaller
     end },
@@ -460,9 +489,23 @@ local RECIPES = {
             stub.RunTimers()
             return _G.LootFrame
         end, play = function(_, _, LW) LW.Take(_G.LootFrame, 3) end },
-    rolls = { about = "loot roll cards: one waiting on you, one picked, one won", world = "rollworld",
-        before = function(RW) RW.Install(); RW.GameFrames() end, open = function(DUI, _, RW)
+    rolls = { about = "loot roll cards: one waiting on you, one picked, one won [raid: one card, 40 players, 16 picked]", world = "rollworld",
+        before = function(RW) RW.Install(); RW.GameFrames() end, open = function(DUI, mode, RW)
             stub.RunTimers()
+            if mode == "raid" then
+                local raid = {}
+                for i = 1, 40 do raid[i] = { name = "Raider" .. i, class = "WARRIOR", self = i == 1 } end
+                local id = RW.Drop({ name = "Imbued Plate Greaves", link = "|cffa335ee|Hitem:19145|h[Imbued Plate Greaves]|h|r", quality = 4, players = raid })
+                stub.RunTimers()
+                local St = stub.skins.RollStack
+                St.Layout()
+                for _, card in ipairs(St.Cards()) do card.buttons.greed:Click() end
+                for i = 2, 9 do RW.Pick(id, "Raider" .. i, "greed") end
+                for i = 10, 14 do RW.Pick(id, "Raider" .. i, "need") end
+                RW.Pick(id, "Raider15", "pass"); RW.Pick(id, "Raider16", "pass")
+                stub.RunTimers(); St.Layout(); stub.RunTimers()
+                return St.frame
+            end
             local five = { { name = "Ashka", class = "MAGE" }, { name = "Brynn", class = "PALADIN", self = true },
                 { name = "Corvo", class = "ROGUE" }, { name = "Dellia", class = "HUNTER" }, { name = "Evren", class = "WARLOCK" } }
             local a = RW.Drop({ name = "Robe of Volatile Power", link = "|cffa335ee|Hitem:19145|h[Robe of Volatile Power]|h|r", quality = 4, players = five })

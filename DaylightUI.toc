@@ -32,6 +32,7 @@ Core.lua
 DB.lua
 Pixel.lua
 Style.lua
+ShellGlow.lua
 Palette.lua
 Tips.lua
 GameFonts.lua

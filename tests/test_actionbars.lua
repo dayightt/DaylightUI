@@ -1506,6 +1506,31 @@ T.test("action bars: Settings for and Copy look from on the options page", funct
     pick.set("all")
 end)
 
+T.test("action bars: a thick border's band follows the button's own border color", function()
+    local DUI = login()
+    local S, Skin = DUI.Style, stub.actionbars.Skin
+    local b = _G.DaylightUIBar1Button2
+    local function band(s) local r, g, bl = s.band.TOP:GetVertexColor(); return { r, g, bl } end
+    DUI:Set("ActionBars", "look.border", 4)
+    local s = Skin.GetParts(b).back
+    T.truthy(S.IsHeavy(s), "4px draws the band")
+    DUI:Set("ActionBars", "look.borderColor", "custom")
+    DUI:Set("ActionBars", "look.borderCustom", { 0, 0, 0 })
+    T.rgb(band(s), { 0, 0, 0 }, "black all the way through, not General's warm band")
+    DUI:Set("ActionBars", "look.borderCustom", { 0, 1, 0 })
+    T.rgb(band(s), { 0, S.BAND_K, 0 }, "a darker shade of the picked color, as General's")
+    DUI:Set("ActionBars", "look.borderColor", "accent")
+    local r, g, bl = S.Accent()
+    T.rgb(band(s), { r * S.BAND_K, g * S.BAND_K, bl * S.BAND_K }, "the accent's band")
+    DUI:Set("ActionBars", "look.borderColor", "shell")
+    T.rgb(band(s), S.BAND, "back to the shell's own band")
+    -- The Cooldown Manager's shells read the same look.
+    DUI:Set("ActionBars", "barLooks.cdm", { border = 4, borderColor = "custom", borderCustom = { 0, 0, 0 } })
+    local cs = DaylightUI.Style.Shell(CreateFrame("Frame", nil, UIParent), {})
+    Skin.PaintCdmShell(cs)
+    T.rgb(band(cs), { 0, 0, 0 }, "a Cooldown Manager shell's band too")
+end)
+
 T.test("action bars: zoom, border color, cooldown shade and edge, text colors", function()
     local DUI = login()
     local Skin = stub.actionbars.Skin

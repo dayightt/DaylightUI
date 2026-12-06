@@ -4315,7 +4315,7 @@ function W.dropdown(row, page, item)
             Options.Set(page, item, k)
             -- Extra action for this choice (the accent's "Custom color" opens the
             -- color picker).
-            if item.onPick then item.onPick(k) end
+            if item.onPick then item.onPick(k, page) end
             W.Redraw(row, page, item)
         end, nil, (item.preview or item.hover or titles) and { preview = item.preview, fetch = item.fetch, onHover = item.hover, titles = titles } or nil)
     end)

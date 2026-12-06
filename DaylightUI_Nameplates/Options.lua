@@ -126,6 +126,7 @@ ns.OPTIONS = { pages = {
             { type = "slider", key = "slantAngle", label = "Slant angle", min = 0.05, max = 1, step = 0.01, unit = "%",
               desc = "How far the health bar's angled ends lean, as a share of the bar's height. The cast and power bars under it follow. 60% is the usual look.",
               disabled = function(get) return get("slant") == false and get("slantLeft") ~= true end },
+            unpack(DaylightUI.Options.GlowPartRows("plateGlow.", "plates")),
         } },
         { label = "Clicking and stacking", items = {
             { type = "slider", key = "clickPad", label = "Click area", min = 0, max = 20, step = 1, unit = "px",

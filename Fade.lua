@@ -1036,6 +1036,16 @@ function Fade.Hold(key, on)
     if not on then readFrames(e); paint(e) end
 end
 
+-- Paints an area's frames now, its list read again: for a frame that changed
+-- areas. Resting at full an area never reads its list, so a frame joining it
+-- would keep the alpha its old area gave it.
+function Fade.Repaint(key)
+    local e = entries[key]
+    if not e then return end
+    readFrames(e)
+    paint(e)
+end
+
 -- Keeps an area shown while any reason (why) asks: it eases to its opacity, and back once none do.
 function Fade.Show(key, why, on)
     local e = entries[key]
@@ -2089,7 +2099,9 @@ local function areaId(a) return a.scope .. ":" .. a.prefix:sub(1, -2) end
 -- fade switched off (the XP bar following the panel).
 local function usable(a)
     if areaOff(a) then return false end
-    if a.own and a.get(a.own.key) ~= true then return false end
+    -- An area whose own switch is off fades with its parent, so it can't join a
+    -- group, unless joining one is how it leaves that parent (own.groupAlone).
+    if a.own and a.own.groupAlone ~= true and a.get(a.own.key) ~= true then return false end
     return true
 end
 

@@ -252,14 +252,18 @@ function Auras.BorderLook(cfg)
     local px = tonumber(cfg.px)
     px = px and math.max(0, math.min(Auras.BORDER_MAX, math.floor(px + 0.5))) or d.px
     local c = type(cfg.color) == "table" and type(cfg.color[1]) == "number" and cfg.color or nil
+    -- part: the settings table itself, where the icons' Border glow menu lives
+    -- (read live by the glow, so a change there needs no restyle).
     return { px = px, debuff = DEBUFF_LOOKS[cfg.debuff] and cfg.debuff or d.debuff,
              noType = cfg.noType == "plain" and "plain" or d.noType,
              buff = BUFF_LOOKS[cfg.buff] and cfg.buff or d.buff,
-             color = c and { c[1], c[2], c[3] } or nil, glow = cfg.glow ~= false }
+             color = c and { c[1], c[2], c[3] } or nil, glow = cfg.glow ~= false,
+             part = cfg.glowPart ~= nil and cfg or nil }
 end
 
 local function sameLook(a, b)
-    if a.px ~= b.px or a.debuff ~= b.debuff or a.noType ~= b.noType or a.buff ~= b.buff or a.glow ~= b.glow then
+    if a.px ~= b.px or a.debuff ~= b.debuff or a.noType ~= b.noType or a.buff ~= b.buff or a.glow ~= b.glow
+        or a.part ~= b.part then
         return false
     end
     if a.buff ~= "custom" then return true end   -- the color counts only for a custom border
@@ -330,7 +334,11 @@ local function dressBorder(btn, parts, again)
     local shell = Style.Shell(btn, {
         noBackground = true, noBevel = true, borderPx = look.px > 0 and look.px or Auras.BORDER_PX, lean = true,
         noBorder = not buff, borderAlpha = look.px == 0 and 0 or nil,
+        -- A buff's plain border is lit by the border glow (the frame's own
+        -- menu for its icons); a debuff keeps its type's color.
+        glowFrom = look.part,
     })
+    shell.opts.glowFrom = look.part
     -- Kept out of the global style repaint sets: the client owns the button.
     Style.Untrack(shell)
     if buff and not auraOwned(btn, "border") then Style.SetShellColors(shell, Auras.BuffBorderColor(look)) end

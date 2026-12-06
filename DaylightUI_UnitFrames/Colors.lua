@@ -180,6 +180,8 @@ local function gradientKey(f)
     if s.class and DUI.Gradients.Has(s.class) then return s.class end
     return s.reaction and s.reaction <= 3 and "HOSTILE" or s.reaction == 4 and "NEUTRAL" or "FRIENDLY"
 end
+-- For the border glow in the unit's own colors.
+UF.GradientKey = gradientKey
 
 -- Colors the health bar. r, g, b is the unit's own color (or gray while dead
 -- or away). pct is a sample's health percent in test mode.

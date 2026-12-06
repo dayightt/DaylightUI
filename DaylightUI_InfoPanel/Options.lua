@@ -118,6 +118,8 @@ local function shellGroup(id, label, gate, attached)
             { type = "slider", key = k("shadowPx"), label = "Shadow size", min = 0, max = 12, step = 1, unit = "px",
               desc = "How far the bar's shadow spreads. 0 leaves no shadow.", disabled = dis },
             colors[3], colors[4],
+            -- Its own Border glow, whichever border it wears.
+            unpack(DaylightUI.Options.GlowPartRows(k(""), "bar")),
         } }
 end
 

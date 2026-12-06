@@ -1,0 +1,472 @@
+local stub = require("stub")
+
+-- The border glow on the pieces that draw their own shadow: the portrait's
+-- ring (set into the frame, on its own, classic), shaped action buttons and
+-- aura icons. Nameplates are in test_nameplates_late.
+
+local BLUE, PINK = { 0.184, 0.420, 1.000 }, { 1.000, 0.227, 0.549 }
+local function twoColorAccent(DUI)
+    DUI:Set("general", "accent", "customGradient")
+    DUI:Set("general", "accentGradient.count", 2)
+    DUI:Set("general", "accentGradient.c1", { BLUE[1], BLUE[2], BLUE[3] })
+    DUI:Set("general", "accentGradient.c2", { PINK[1], PINK[2], PINK[3] })
+end
+local function rgbOf(tex)
+    local r, g, b, a = tex:GetVertexColor()
+    return { r, g, b }, a
+end
+local function glowOn(DUI, style)
+    DUI:Set("general", "glow", style or "soft")
+    stub.RunTimers()
+end
+
+local function player(DUI, ns)
+    local f = ns.frames.player
+    ns.UF.UpdateAll(f, true)
+    return f
+end
+
+T.test("ring: a portrait's join glows in its side's end color", function()
+    local DUI, ns = stub.Load({ module = true })
+    twoColorAccent(DUI)
+    stub.RunTimers()
+    local f = player(DUI, ns)
+    local j = ns.Socket.Join(f)
+    T.truthy(j, "the player's portrait is set into its frame")
+    local shadowColor, shadowA = rgbOf(j.shadow)
+    T.truthy(j.shadow:IsShown())
+    glowOn(DUI)
+    ns.UF.UpdateAll(f, true)
+    T.truthy(j.glow and j.glow:IsShown(), "the ring glows")
+    T.falsy(j.shadow:IsShown(), "in the shadow's place")
+    local c, a = rgbOf(j.glow)
+    T.rgb(c, BLUE, "a ring on the left takes the left end")
+    T.near(a, 0.5, 1e-6)
+    local half = j.outline:GetHeight() / 2
+    local px = DUI.Pixel.Px(f, 8)
+    T.near(j.glow:GetHeight(), 2 * (half + px), 1e-6, "reaches 8 px past the ring")
+    T.rgb(rgbOf(j.outline), BLUE, "the ring itself is lit")
+    T.rgb(rgbOf(j.band), BLUE, "its band too")
+    glowOn(DUI, "off")
+    ns.UF.UpdateAll(f, true)
+    T.falsy(j.glow:IsShown())
+    T.truthy(j.shadow:IsShown(), "the shadow is back")
+    local c2, a2 = rgbOf(j.shadow)
+    T.rgb(c2, shadowColor); T.near(a2, shadowA, 1e-6, "exactly as before")
+end)
+
+T.test("ring, neon: a tight halo and, with Neon core line raised, its core art", function()
+    local DUI, ns = stub.Load({ module = true })
+    glowOn(DUI, "neon")
+    local f = player(DUI, ns)
+    local j = ns.Socket.Join(f)
+    T.truthy(j.glowTight and j.glowTight:IsShown(), "tight halo")
+    T.falsy(j.core:IsShown() or j.coreCover:IsShown() or j.coreUnder:IsShown(), "no white line by default")
+    DUI:Set("general", "glowCore", 0.7)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(j.core and j.core:IsShown(), "core line")
+    local c, a = rgbOf(j.core)
+    T.rgb(c, { 1, 1, 1 }); T.near(a, 0.7, 1e-6)
+    -- White under the ring's own color one pixel smaller: a one-pixel line,
+    -- inside the ring's edge, in the ring's own art.
+    local one = DUI.Pixel.Px(f, 1)
+    T.eq(j.core.__texture, j.outline.__texture, "the ring's own shape")
+    T.near(j.core:GetHeight() - j.coreCover:GetHeight(), 2 * one, 1e-6, "one pixel wide")
+    T.truthy(j.core:GetHeight() < j.outline:GetHeight(), "inside the ring's edge")
+    T.truthy(j.coreCover:IsShown() and j.coreUnder:IsShown())
+    T.rgb(rgbOf(j.coreCover), rgbOf(j.coreHeavy and j.band or j.outline), "the cover in the ring's own color")
+    glowOn(DUI, "soft")
+    ns.UF.UpdateAll(f, true)
+    T.falsy(j.glowTight:IsShown()); T.falsy(j.core:IsShown()); T.falsy(j.coreCover:IsShown())
+end)
+
+T.test("ring: a detached portrait's own ring glows the same", function()
+    local DUI, ns = stub.Load({ module = true })
+    glowOn(DUI)
+    local f = player(DUI, ns)
+    DUI:Set("UnitFrames", "player.portraitAt", "free")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    local own = f.portrait.own
+    T.eq(ns.Socket.Join(f), own)
+    T.truthy(own.glow and own.glow:IsShown(), "its own ring glows")
+    T.falsy(own.shadow:IsShown())
+end)
+
+-- A portrait's glow in every shape and look: soft art of the ring's own shape,
+-- reaching the glow's size past the ring and no further.
+local RING_SHAPES = { { "round", "disc" }, { "square", "square" }, { "angled", "angled%-[lr]" } }
+local RING_LOOKS = {
+    { "set into the frame", function() end, function(f, ns) return ns.Socket.Join(f).glow end },
+    { "on its own", function(DUI) DUI:Set("UnitFrames", "player.portraitAt", "free") end,
+      function(f) return f.portrait.own.glow end },
+    { "classic", function(DUI) DUI:Set("UnitFrames", "player.portraitLook", "classic") end,
+      function(f) return f.portrait.shadow end },
+}
+local function ringGlowCase(shape, pattern, look, box)
+    local DUI, ns = stub.Load({ module = true })
+    DUI:Set("UnitFrames", "player.portraitShape", shape)
+    if box then DUI:Set("UnitFrames", "player.portraitBox", box) end
+    look[2](DUI)
+    glowOn(DUI)
+    local f = player(DUI, ns)
+    local ring = ns.UF.RingShape(f, DUI:Get("UnitFrames", "player"))
+    local tex = look[3](f, ns)
+    T.truthy(tex and tex:IsShown(), "the ring glows")
+    local px = DUI.Pixel.Px(f, 8)
+    T.near(tex:GetHeight(), 2 * (ring.half + px), 1e-6, "8 px past the ring, top and bottom")
+    T.near(tex:GetWidth(), 2 * (ring.half + px) + 2 * ring.wide, 1e-6, "and at the sides")
+    local file = tostring(tex.__texture)
+    T.truthy(file:find("halo%-" .. pattern .. "%-%d+%.png"), "the halo of its shape, got " .. file)
+    T.eq(file, DUI.ShellGlow.RingArt(ring.shapeArt, ring.half, px), "the one drawn for this ring and reach")
+end
+for _, shape in ipairs(RING_SHAPES) do
+    for _, look in ipairs(RING_LOOKS) do
+        T.test("ring glow, " .. shape[1] .. " portrait " .. look[1] .. ": soft art of its shape, reaching the glow's size", function()
+            ringGlowCase(shape[1], shape[2], look)
+        end)
+    end
+end
+for _, look in ipairs(RING_LOOKS) do
+    T.test("ring glow, a wide square portrait " .. look[1] .. ": as wide as the box", function()
+        ringGlowCase("square", "square", look, "wide")
+    end)
+end
+
+T.test("ring glow art: the image whose solid part is nearest the ring's share, one on disk for every shape", function()
+    local DUI = stub.Load({ module = true })
+    local Glow = DUI.ShellGlow
+    T.truthy(Glow.RingArt(nil, 32, 8):find("halo%-disc%-80%.png"), "32 of 40")
+    T.truthy(Glow.RingArt("square", 30, 30):find("halo%-square%-50%.png"), "30 of 60")
+    T.truthy(Glow.RingArt("angled-l", 40, 2):find("halo%-angled%-l%-95%.png"), "a thin glow on a big ring")
+    T.truthy(Glow.RingArt("angled-r", 10, 90):find("halo%-angled%-r%-20%.png"), "never below the smallest")
+    T.truthy(Glow.RingArt(nil, 31.5, 8.5):find("halo%-disc%-80%.png"), "31.5 of 40 is nearer 80 than 75")
+    for _, shape in ipairs({ "disc", "square", "angled-l", "angled-r" }) do
+        for _, core in ipairs(Glow.RING_CORES) do
+            local name = "halo-" .. shape .. "-" .. core .. ".png"
+            local h = io.open("Media/" .. name, "rb")
+            T.truthy(h, name .. " exists")
+            if h then h:close() end
+        end
+    end
+end)
+
+T.test("ring, classic look: the ring's shadow turns into the glow, and back to black 0.8 with the glow off", function()
+    local DUI, ns = stub.Load({ module = true })
+    twoColorAccent(DUI)
+    DUI:Set("UnitFrames", "player.portraitLook", "classic")
+    stub.RunTimers()
+    local f = player(DUI, ns)
+    local p = f.portrait
+    local w0, art0 = p.shadow:GetWidth(), p.shadow.__texture
+    glowOn(DUI)
+    ns.UF.UpdateAll(f, true)
+    T.truthy(p.shadow:IsShown())
+    local gr = p.shadow.__gradient
+    T.truthy(gr, "a ring on its own sweeps the two colors")
+    T.rgb({ gr[2].r, gr[2].g, gr[2].b }, BLUE, "left"); T.near(gr[2].a, 0.5, 1e-6)
+    T.rgb({ gr[3].r, gr[3].g, gr[3].b }, PINK, "right")
+    glowOn(DUI, "off")
+    ns.UF.UpdateAll(f, true)
+    T.isnil(p.shadow.__gradient, "plain again")
+    local c, a = rgbOf(p.shadow)
+    T.rgb(c, { 0, 0, 0 }); T.near(a, 0.8, 1e-6)
+    T.near(p.shadow:GetWidth(), w0, 1e-6, "its old size")
+    T.eq(p.shadow.__texture, art0, "and its old art")
+end)
+
+T.test("ring: aggro's band color still wins on the band; the glow follows it only on Match the border", function()
+    local DUI, ns = stub.Load({ module = true })
+    glowOn(DUI)
+    local f = player(DUI, ns)
+    local j = ns.Socket.Join(f)
+    local red = ns.UF.THREAT_COLORS.aggro
+    ns.Socket.Threat(f, red, nil)
+    T.rgb(rgbOf(j.band), red, "the band")
+    T.rgb(rgbOf(j.glow), red, "Match the border: the glow turns red")
+    DUI:Set("general", "glowColor", "custom")
+    DUI:Set("general", "glowCustom", { 0.1, 0.8, 0.8 })
+    stub.RunTimers()
+    ns.Socket.Threat(f, red, nil)
+    T.rgb(rgbOf(j.glow), { 0.1, 0.8, 0.8 }, "any other color stays")
+    -- A secret flag: the client picks the glow's color like the band's.
+    DUI:Set("general", "glowColor", "border")
+    stub.RunTimers()
+    ns.Socket.Threat(f, nil, stub.Secret(true))
+    T.truthy(j.glow.__vertexFromBoolean, "the client picks it")
+end)
+
+local ABW = require("abworld")
+local SHAPES = { "circle", "diamond", "hexagon", "octagon", "shield" }
+
+T.test("shaped buttons: the shape's border and shadow sweep the glow's two colors; off, or the bar's Border glow Off, it is black at the shadow's opacity as before", function()
+    local DUI = stub.Load({ actionbars = true, before = function() ABW.world() end })
+    twoColorAccent(DUI)
+    local Skin = stub.actionbars.Skin
+    local b = _G.DaylightUIBar1Button2
+    local parts = Skin.GetParts(b)
+    for _, shape in ipairs(SHAPES) do
+        DUI:Set("ActionBars", "look.shape", shape)
+        glowOn(DUI, "off")
+        local c, a = rgbOf(parts.shapeShadow)
+        T.rgb(c, { 0, 0, 0 }, shape .. ": black")
+        T.near(a, DUI:Get("general", "shadowAlpha"), 1e-6, shape .. ": the shadow's opacity")
+        T.isnil(parts.shapeShadow.__gradient)
+        local w0 = parts.shapeShadow:GetWidth()
+        glowOn(DUI, "soft")
+        local gr = parts.shapeShadow.__gradient
+        T.truthy(gr, shape .. ": swept")
+        T.rgb({ gr[2].r, gr[2].g, gr[2].b }, BLUE, shape .. ": left")
+        T.rgb({ gr[3].r, gr[3].g, gr[3].b }, PINK, shape .. ": right")
+        T.near(gr[2].a, 0.5, 1e-6)
+        T.truthy(parts.shapeShadow:GetWidth() >= w0, shape .. ": reaches out")
+        local ring = parts.shapeOuter.__gradient
+        T.truthy(ring, shape .. ": the border itself is lit")
+        T.rgb({ ring[2].r, ring[2].g, ring[2].b }, BLUE, shape .. ": border left")
+        T.near(ring[2].a, 1, 1e-6)
+        DUI:Set("ActionBars", "barLooks.main.glowPart", "off")
+        stub.RunTimers()
+        c, a = rgbOf(parts.shapeShadow)
+        T.isnil(parts.shapeShadow.__gradient, shape .. ": the bar's own Off: plain")
+        T.rgb(c, { 0, 0, 0 })
+        T.isnil(parts.shapeOuter.__gradient, shape .. ": its border plain again")
+        DUI:Set("ActionBars", "barLooks.main.glowPart", nil)
+        stub.RunTimers()
+    end
+end)
+
+T.test("square buttons: each bar has its own Border glow (Same as General, Off, its own style)", function()
+    local DUI = stub.Load({ actionbars = true, before = function() ABW.world() end })
+    twoColorAccent(DUI)
+    local Skin = stub.actionbars.Skin
+    local b, other = _G.DaylightUIBar1Button2, _G.DaylightUIBar2Button2
+    local s, so = Skin.GetParts(b).back, Skin.GetParts(other).back
+    local plain = rgbOf(s.border.LEFT)
+    -- General off, this bar Neon: only this bar glows, at its own size.
+    DUI:Set("ActionBars", "barLooks.main.glowPart", "neon")
+    DUI:Set("ActionBars", "barLooks.main.glowPx", 20)
+    stub.RunTimers()
+    T.truthy(s.glow and s.glow.wide.TOP:IsShown(), "the bar's own Neon glows with General off")
+    local _, _, _, _, up = s.glow.wide.TOP:GetPoint(2)
+    T.near(up, DUI.Pixel.Px(s, 20), 1e-6, "at its own size")
+    T.rgb(rgbOf(s.border.LEFT), BLUE, "its border is the light")
+    T.falsy(so.glow and so.glow.wide.TOP:IsShown(), "another bar stays plain")
+    -- General on, this bar Off: every bar but this one.
+    DUI:Set("ActionBars", "barLooks.main.glowPart", "off")
+    glowOn(DUI)
+    T.falsy(s.glow.wide.TOP:IsShown(), "Off: no glow")
+    T.truthy(s.shadow.TOP:IsShown(), "the plain shadow")
+    T.rgb(rgbOf(s.border.LEFT), plain, "and the plain border")
+    T.truthy(so.glow and so.glow.wide.TOP:IsShown(), "the other bar follows General")
+end)
+
+T.test("a bar background with a border wears the glow, and its buttons stay plain", function()
+    local DUI = stub.Load({ actionbars = true, before = function() ABW.world() end })
+    twoColorAccent(DUI)
+    local Skin, Bars = stub.actionbars.Skin, stub.actionbars.Bars
+    glowOn(DUI)
+    local s = Skin.GetParts(_G.DaylightUIBar1Button2).back
+    T.truthy(s.glow and s.glow.wide.TOP:IsShown(), "no background: the buttons glow")
+    DUI:Set("ActionBars", "look.back", true)
+    stub.RunTimers()
+    Bars.PaintBacks()
+    local panel = Bars.backs.main and Bars.backs.main.shell
+    T.truthy(panel and panel.glow and panel.glow.wide.TOP:IsShown(), "the background glows")
+    T.rgb(rgbOf(panel.border.LEFT), BLUE, "its border is the light")
+    T.falsy(s.glow.wide.TOP:IsShown(), "the buttons on it stay plain")
+    T.truthy(s.shadow.TOP:IsShown())
+end)
+
+T.test("aura buttons: a small icon's line is lit, with no halo around it", function()
+    local _, ns = stub.Load({ module = true })
+    local DUI = DaylightUI
+    twoColorAccent(DUI)
+    glowOn(DUI)
+    local btn = ns.auras.buffs.__groups.buffs.button
+    local s = DUI.Style.GetShell(btn)
+    T.rgb(rgbOf(s.border.LEFT), BLUE, "a target buff's line, left")
+    T.rgb(rgbOf(s.border.RIGHT), PINK, "right")
+    T.falsy(s.glow and s.glow.wide, "no halo")
+end)
+
+T.test("each unit frame piece has its own Border glow: the body, the portrait's ring, the power bar and the icons", function()
+    local DUI, ns = stub.Load({ module = true })
+    twoColorAccent(DUI)
+    stub.RunTimers()
+    local f = player(DUI, ns)
+    local body = DUI.Style.GetShell(f)
+    local j = ns.Socket.Join(f)
+    -- General off: only the ring, by its own menu.
+    DUI:Set("UnitFrames", "player.glowPortrait.glowPart", "neon")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(j.glow and j.glow:IsShown(), "the ring's own Neon glows with General off")
+    T.falsy(body.glow and body.glow.on, "the body stays plain")
+    -- General on, the ring Off: the body glows, the ring doesn't.
+    DUI:Set("UnitFrames", "player.glowPortrait.glowPart", "off")
+    glowOn(DUI)
+    ns.UF.UpdateAll(f, true)
+    T.truthy(body.glow and body.glow.wide.TOP:IsShown(), "the body follows General")
+    T.falsy(j.glow:IsShown(), "the ring's own Off keeps it plain")
+    T.truthy(j.shadow:IsShown(), "with its shadow")
+    -- The body Off, everything else following General.
+    DUI:Set("UnitFrames", "player.glowPortrait.glowPart", "general")
+    DUI:Set("UnitFrames", "player.shell.glowPart", "off")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.falsy(body.glow.wide.TOP:IsShown(), "the body's own Off")
+    T.truthy(j.glow:IsShown(), "the ring still follows General")
+    -- The power bar on its own.
+    DUI:Set("UnitFrames", "player.powerAt", "free")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    local ps = DUI.Style.GetShell(f.freePower)
+    T.truthy(ps and ps.glow and ps.glow.wide.TOP:IsShown(), "a power bar on its own follows General")
+    DUI:Set("UnitFrames", "player.glowPower.glowPart", "off")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.falsy(ps.glow.wide.TOP:IsShown(), "and its own Off keeps it plain")
+    -- The icons.
+    local btn = ns.auras.buffs.__groups.buffs.button
+    local s = DUI.Style.GetShell(btn)
+    T.rgb(rgbOf(s.border.LEFT), BLUE, "a target buff's line is lit")
+    DUI:Set("UnitFrames", "targetAuras.iconBorder.glowPart", "off")
+    stub.RunTimers()
+    T.rgb(rgbOf(s.border.LEFT), DUI.Style.BORDER, "the icons' own Off: the plain line")
+end)
+
+T.test("a glow slider held down doesn't lay out the aura buttons at every step", function()
+    local _, ns = stub.Load({ module = true })
+    local DUI = DaylightUI
+    twoColorAccent(DUI)
+    glowOn(DUI)
+    local Style = DUI.Style
+    local s = Style.GetShell(ns.auras.buffs.__groups.buffs.button)
+    local real, laid = Style.LayoutShell, 0
+    Style.LayoutShell = function(sh, ...)
+        if sh == s then laid = laid + 1 end
+        return real(sh, ...)
+    end
+    -- General's Glow size, dragged across its whole range.
+    DUI.Options.sliderHeld = true
+    for px = 2, 32 do DUI:Set("general", "glowPx", px) end
+    T.eq(laid, 0, "General's Glow size: nothing at each step")
+    stub.RunTimers()
+    T.eq(laid, 0, "nor while it's still held")
+    DUI.Options.sliderHeld = false
+    DUI.FlushHeldStyle()
+    stub.RunTimers()
+    T.eq(laid, 1, "once, when it's let go")
+    -- Another part's slider is not the icons' business.
+    DUI:Set("UnitFrames", "player.shell.glowPart", "neon")
+    stub.RunTimers()
+    laid = 0
+    DUI.Options.sliderHeld = true
+    for px = 2, 32 do DUI:Set("UnitFrames", "player.shell.glowPx", px) end
+    for a = 1, 19 do DUI:Set("UnitFrames", "player.shell.glowAlpha", a / 20) end
+    DUI.Options.sliderHeld = false
+    DUI.FlushHeldStyle()
+    stub.RunTimers()
+    T.eq(laid, 0, "the frame's own Glow size and strength never touch the icons")
+    -- A change that is theirs still reaches them.
+    DUI:Set("general", "glow", "off")
+    stub.RunTimers()
+    T.rgb(rgbOf(s.border.LEFT), Style.BORDER, "the glow switched off: the plain line")
+    Style.LayoutShell = real
+end)
+
+-- A pair as the glow draws it: its dark end lifted toward the light one.
+local function liftedPair(DUI, key)
+    local lo, hi = DUI.Gradients.RGB(key)
+    local k = DUI.Style.CLASS_LIFT
+    return { lo[1] + (hi[1] - lo[1]) * k, lo[2] + (hi[2] - lo[2]) * k, lo[3] + (hi[3] - lo[3]) * k }, hi
+end
+
+T.test("Glow color, the unit's class or reaction: the target and its portrait glow in the target's own pair, and follow a new target", function()
+    local DUI, ns = stub.Load({ module = true })
+    stub.units.target = { name = "Defias Thug", health = 640, maxHealth = 1000, reaction = 2, level = 20,
+                          power = 40, maxPower = 100 }
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    for _, part in ipairs({ "shell", "glowPortrait" }) do
+        DUI:Set("UnitFrames", "target." .. part .. ".glowPart", "neon")
+        DUI:Set("UnitFrames", "target." .. part .. ".glowColor", "unit")
+    end
+    stub.RunTimers()
+    local f = ns.frames.target
+    ns.UF.UpdateAll(f, true)
+    local s = DUI.Style.GetShell(f)
+    local j = ns.Socket.Join(f)
+    T.truthy(j, "the target's portrait is set into its frame")
+    -- A hostile mob: the hostile pair, left end to right end.
+    local lo, hi = liftedPair(DUI, "HOSTILE")
+    T.truthy(s.glow and s.glow.on, "the target's body glows with General off")
+    T.rgb(rgbOf(s.border.LEFT), lo, "hostile: the left end")
+    T.rgb(rgbOf(s.border.RIGHT), hi, "the right end")
+    T.rgb(rgbOf(s.glow.wide.LEFT), lo, "the light around it too")
+    T.truthy(j.glow:IsShown(), "the ring glows")
+    T.rgb(rgbOf(j.glow), j.side == "right" and hi or lo, "the ring in its end of the same pair")
+    T.rgb(rgbOf(j.outline), j.side == "right" and hi or lo, "the ring itself")
+    -- Nothing else glows.
+    local ps = DUI.Style.GetShell(ns.frames.player)
+    T.falsy(ps.glow and ps.glow.on, "the player's frame stays plain")
+    -- A new target, a mage: her class pair, with nothing laid out again.
+    stub.units.target = { name = "Jaina", class = "MAGE", isPlayer = true, health = 900, maxHealth = 1000, reaction = 5,
+                          level = 20, power = 80, maxPower = 100 }
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    stub.RunTimers()
+    lo, hi = liftedPair(DUI, "MAGE")
+    T.rgb(rgbOf(s.border.LEFT), lo, "a mage: the left end")
+    T.rgb(rgbOf(s.border.RIGHT), hi, "the right end")
+    T.rgb(rgbOf(s.glow.wide.RIGHT), hi, "the light around it")
+    T.rgb(rgbOf(j.glow), j.side == "right" and hi or lo, "the ring follows")
+    -- In a fight too: the colors are painted, nothing protected moves.
+    stub.EnterCombat()
+    stub.units.target = { name = "Defias Thug", health = 640, maxHealth = 1000, reaction = 2, level = 20,
+                          power = 40, maxPower = 100 }
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    lo, hi = liftedPair(DUI, "HOSTILE")
+    T.rgb(rgbOf(s.border.LEFT), lo, "swapped in a fight: at once")
+    T.rgb(rgbOf(j.glow), j.side == "right" and hi or lo, "the ring too")
+    T.eq(#stub.errors, 0)
+end)
+
+T.test("Glow color, the unit's class or reaction: a class the game hides glows in the accent", function()
+    local DUI, ns = stub.Load({ module = true })
+    twoColorAccent(DUI)
+    DUI:Set("UnitFrames", "target.shell.glowPart", "soft")
+    DUI:Set("UnitFrames", "target.shell.glowColor", "unit")
+    stub.RunTimers()
+    stub.SetRestriction("PvPMatch", true)
+    stub.units.target = { name = "Enemy", class = "MAGE", isPlayer = true, health = 900, maxHealth = 1000, reaction = 2,
+                          level = 20, power = 80, maxPower = 100, classHidden = true }
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    local s = DUI.Style.GetShell(ns.frames.target)
+    T.eq(ns.UF.GradientKey(ns.frames.target), "FALLBACK", "the class can't be read")
+    T.truthy(s.glow and s.glow.on, "it still glows")
+    T.rgb(rgbOf(s.border.LEFT), BLUE, "in the accent: its left end")
+    T.rgb(rgbOf(s.border.RIGHT), PINK, "its right end")
+    T.eq(#stub.errors, 0)
+end)
+
+T.test("the Cooldown Manager's own Border glow reaches its bars as well as its icons", function()
+    local LW = require("cdmlayoutworld")
+    local DUI, AB, ess, bars = LW.rowsWorld()
+    twoColorAccent(DUI)
+    glowOn(DUI, "neon")
+    local CD = AB.Cooldowns
+    local icon, bar = CD.Parts(ess[1]).shell, CD.Parts(bars[1]).barShell
+    T.truthy(icon.glow and icon.glow.on, "an icon glows with General")
+    T.truthy(bar.glow and bar.glow.on, "a bar's border too")
+    DUI:Set("ActionBars", "barLooks.cdm.glowPart", "off")
+    stub.RunTimers()
+    T.falsy(icon.glow.on, "Off: the icon goes plain")
+    T.falsy(bar.glow.on, "and the bar's border")
+    T.falsy(bar.glow.wide.TOP:IsShown(), "its light is put away")
+    T.rgb(rgbOf(bar.border.LEFT), DUI.Style.BORDER, "its line is the plain border again")
+    DUI:Set("ActionBars", "barLooks.cdm.glowPart", nil)
+    stub.RunTimers()
+    T.truthy(icon.glow.on, "following General again: the icon")
+    T.truthy(bar.glow.on, "and the bar")
+    T.eq(#stub.errors, 0)
+end)

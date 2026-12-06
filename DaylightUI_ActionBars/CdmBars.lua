@@ -722,7 +722,7 @@ local function makeParts(btn)
     parts.slot = CreateFrame("Frame", nil, btn)
     parts.slot:SetAlpha(0)
     parts.slot:SetFrameLevel(math.max(0, parts.bar:GetFrameLevel() - 1))
-    parts.slotShell = Style.Shell(parts.slot, { borderPx = CD.BarBorder, heavyMinPx = CD.BAR_HEAVY_MIN })
+    parts.slotShell = Style.Shell(parts.slot, { borderPx = CD.BarBorder, heavyMinPx = CD.BAR_HEAVY_MIN, glowFrom = Skin.CdmLook })
     if parts.slotShell then Style.Untrack(parts.slotShell) else parts.slotShell = { opts = {} } end
     parts.name = parts.bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     parts.name:SetWordWrap(false)

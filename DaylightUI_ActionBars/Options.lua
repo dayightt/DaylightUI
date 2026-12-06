@@ -140,6 +140,12 @@ local function lookShown()
 end
 local custom = function(key) return function(get) return get(key) ~= "custom" end end
 local COLOR_MODE = { shell = "Default", accent = "Accent color", class = "Class color", custom = "One color" }
+-- Each bar's own Border glow rows (All bars, one bar, the Cooldown Manager).
+local GLOW_ROWS = DUI.Options.GlowPartRows("look.", "buttons")
+local function glowRow(i)
+    GLOW_ROWS[i].cdm = true
+    return GLOW_ROWS[i]
+end
 local COLOR_MODE_ORDER = { "shell", "accent", "class", "custom" }
 local LIT = { accent = "Accent color", class = "Class color", custom = "One color" }
 local LIT_ORDER = { "accent", "class", "custom" }
@@ -243,6 +249,7 @@ local look = {
           desc = "Rounded follows the corner size on General > Appearance." },
         { type = "toggle", key = "look.shadow", label = "Button shadow", cdm = true,
           desc = "A soft shadow round each button." },
+        glowRow(1), glowRow(2), glowRow(3), glowRow(4), glowRow(5), glowRow(6),
         { type = "dropdown", key = "look.borderColor", label = "Border color", values = COLOR_MODE, order = COLOR_MODE_ORDER,
           cdm = true, desc = "The edge around each button." },
         { type = "color", key = "look.borderCustom", label = "Custom border color", cdm = true,

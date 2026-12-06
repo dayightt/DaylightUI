@@ -194,6 +194,12 @@ Pages.PARTS = {
         { id = "font", short = "Font", option = { "general", "font" }, only = DUI.Style.FONT_PICKS, draw = "font",
           ask = "Pick your font",
           what = "The lettering for every name, number and window. Run your mouse across them to try each one." },
+        { id = "borderGlow", short = "Border glow", look = "borderGlow",
+          labels = { soft = "Soft glow", off = "No glow" },
+          subs = { soft = "A gentle light around each frame.", off = "The dark shadow, as before." },
+          new = { soft = true },
+          ask = "A soft glow around your frames?",
+          what = "A light around every Daylight UI frame and window, in your border's colors, in place of the dark shadow." },
     } },
     { id = "frames", title = "Frames", needs = "UnitFrames", questions = {
         { id = "portrait", short = "Portraits", look = "portraitLook",

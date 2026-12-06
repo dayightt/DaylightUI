@@ -701,7 +701,7 @@ function CB.Layout(h, cfg, parentCfg)
     -- Its own border, corners and shadow (playerCastbar.shell), else General's.
     local own = not h.into and ns.UF.OwnShell(cfg) or nil
     h.ownBorder = own and tonumber(own.borderPx) or nil
-    local px = h.into and 0 or ns.UF.WriteShell(Style.GetShell(h), own)
+    local px = h.into and 0 or ns.UF.WriteShell(Style.GetShell(h), own, cfg.shell)
     local T = h.into and 0 or Pixel.Px(h, px)
     -- A party bar's height is the bar itself, with the border around it: a
     -- short bar that counted its border had almost no room left for the fill

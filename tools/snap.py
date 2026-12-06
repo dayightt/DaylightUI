@@ -232,14 +232,29 @@ class Snap:
                 return None
             tc = n.get("texCoord")
             if tc and len(tc) >= 4:
+                turned = False
                 if len(tc) == 8:   # ULx, ULy, LLx, LLy, URx, URy, LRx, LRy
+                    ulx, uly, llx, lly, urx, ury = tc[0], tc[1], tc[2], tc[3], tc[4], tc[5]
                     xs, ys = tc[0::2], tc[1::2]
+                    # A quarter turn: going down the piece walks across the art.
+                    turned = abs(ulx - llx) > abs(uly - lly)
+                    if turned:
+                        fx, fy = uly > ury, ulx > llx
+                    else:
+                        fx, fy = ulx > urx, uly > lly
                     tc = [min(xs), max(xs), min(ys), max(ys)]
+                    if fx and not turned:
+                        tc[0], tc[1] = tc[1], tc[0]
+                    if fy and not turned:
+                        tc[2], tc[3] = tc[3], tc[2]
                 sw, sh = src.size
                 l, r, t, b = tc[0] * sw, tc[1] * sw, tc[2] * sh, tc[3] * sh
                 flipx, flipy = l > r, t > b
                 crop = src.crop((round(min(l, r)), round(min(t, b)), max(round(max(l, r)), round(min(l, r)) + 1),
                                  max(round(max(t, b)), round(min(t, b)) + 1)))
+                if turned:
+                    crop = crop.transpose(Image.TRANSPOSE)
+                    flipx, flipy = fx, fy
                 if flipx:
                     crop = crop.transpose(Image.FLIP_LEFT_RIGHT)
                 if flipy:

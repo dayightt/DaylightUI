@@ -125,6 +125,9 @@ function PB.Layout(f, cfg, text)
     if not h then return end
     local show = cfg.enabled ~= false and UF.ShowsPower(cfg)
     h:SetScale(DUI.Movers.Scale(h.key))
+    -- The power bar's own Border glow menu.
+    local hs = Style.GetShell(h)
+    if hs then hs.opts.glowFrom = type(cfg.glowPower) == "table" and cfg.glowPower or nil end
     local T = Pixel.Px(h, Style.BorderPx(h))
     local H = Pixel.Snap(h, cfg.powerHeight) + 2 * T
     h:SetSize(2 * Pixel.Snap(h, (tonumber(cfg.powerWidth) or tonumber(cfg.width) or 187) / 2), H)

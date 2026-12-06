@@ -19,6 +19,16 @@ local function shadowRound(R, S)
     local k = math.floor(10 * R / (R + S) + 0.5)
     return SHADOW_ROUND[math.max(3, math.min(9, k))]
 end
+-- The border glow's halo: the same shapes with a soft bell-curve falloff. Its
+-- reach is often many times the border, so cores go down to none, and a square
+-- corner takes the one that matches too (border / (border + reach)): a core
+-- any bigger would show as a bright spot past the corner.
+local HALO_ROUND = {}
+for k = 0, 9 do HALO_ROUND[k] = DUI.MEDIA .. "halo-round-" .. k .. ".png" end
+local function haloRound(R, S)
+    local k = math.floor(10 * R / (R + S) + 0.5)
+    return HALO_ROUND[math.max(0, math.min(9, k))]
+end
 local FILLET = DUI.MEDIA .. "fillet.png"
 local SLANT_MASK = { right = DUI.MEDIA .. "mask-slant-r.png", left = DUI.MEDIA .. "mask-slant-l.png" }
 -- The other side of the same lines: keeps what lies past a line toward the edge.
@@ -394,6 +404,8 @@ function Style.LookDefaults(over)
     local gd = DUI.DB.GENERAL_DEFAULTS
     local t = { global = true }
     for _, k in ipairs(Style.LOOK_KEYS) do t[k] = DUI.DB.Copy(gd[k]) end
+    -- Its Border glow menu: Same as General until the player picks otherwise.
+    t.glowPart = "general"
     for k, v in pairs(over or {}) do t[k] = v end
     return t
 end
@@ -779,6 +791,9 @@ local function classAccent()
     end
     return c
 end
+-- The player's class pair (its dark end lifted, as the class accent draws
+-- it): { lo, hi, mid }, nil when the class isn't known. Shared, never write into it.
+Style.ClassPair = classAccent
 
 -- The custom gradient accent: two to five colors the player picks
 -- (General `accentGradient`, its `count` and colors c1 to c5). Kept in the
@@ -1169,6 +1184,9 @@ local SHADOW_ANCHOR = {
 Style.SHELL_ART = {
     CORNER = CORNER, SHADOW = SHADOW, FILLET = FILLET, CORNER_COORDS = CORNER_COORDS,
     FILLET_SIGN = FILLET_SIGN, SHADOW_ANCHOR = SHADOW_ANCHOR, ShadowRound = shadowRound,
+    -- The border glow's rings (ShellGlow.lua): corners, and a strip full at its
+    -- bottom row that the edges turn to face outward.
+    HALO = { square = haloRound, round = haloRound, edge = DUI.MEDIA .. "halo-edge.png" },
 }
 
 local function cornerTexture(parent, layer, sublevel, file, key)
@@ -1215,7 +1233,14 @@ function Style.Shell(frame, opts)
         s.shadow[key] = se
     end
     s.slantFill, s.band, s.bandSlant, s.lineSlant, s.fillet = {}, {}, {}, {}, {}
-    if s.lean then return Style.FinishShell(frame, s, outline) end
+    if s.lean then
+        -- Made now, its glow is made with it: a client's aura button takes no
+        -- new textures later while auras are secret.
+        s.making = true
+        Style.FinishShell(frame, s, outline)
+        s.making = nil
+        return s
+    end
     s.bg = s:CreateTexture(nil, "BACKGROUND", nil, -7)
     -- Solid border color behind an angled end, so the cut reads as border.
     for _, side in ipairs(ENDS) do
@@ -1371,13 +1396,54 @@ local function eachFromBoolean(list, flag, on, off)
     end
 end
 
+-- A lit border's resting colors as color objects: each side's end of the
+-- glow, and their middle for the top and bottom (the client's pick is one
+-- color per piece, so a swept edge rests in the middle while the flag stands).
+local function litBool(s, lo, hi)
+    local c = s.litBool
+    if c and c[1] == lo[1] and c[2] == lo[2] and c[3] == lo[3] and c[4] == hi[1] and c[5] == hi[2] and c[6] == hi[3] then
+        return c
+    end
+    c = { lo[1], lo[2], lo[3], hi[1], hi[2], hi[3],
+          lo = CreateColor(lo[1], lo[2], lo[3], 1), hi = CreateColor(hi[1], hi[2], hi[3], 1),
+          mid = CreateColor((lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (lo[3] + hi[3]) / 2, 1) }
+    s.litBool = c
+    return c
+end
+
+local function eachLitFromBoolean(list, flag, on, lit)
+    for key, tex in pairs(list) do
+        if tex.SetVertexColorFromBoolean then
+            local off = lit.mid
+            if key ~= "TOP" and key ~= "BOTTOM" then
+                off = (key == "left" or string.find(key, "LEFT")) and lit.lo or lit.hi
+            end
+            tex:SetVertexColorFromBoolean(flag, on, off)
+        end
+    end
+end
+
 function Style.ShellColorsFromBoolean(s, flag, border, band)
     local c = boolColors(s, border, band, shellLook(s).borderAlpha)
-    eachFromBoolean(s.border, flag, c.onB, c.offB)
-    eachFromBoolean(s.slantFill, flag, c.onB, c.offB)
-    eachFromBoolean(s.lineSlant, flag, c.onB, c.offB)
-    eachFromBoolean(s.band, flag, c.onD, c.offD)
-    eachFromBoolean(s.bandSlant, flag, c.onD, c.offD)
+    local Glow = DUI.ShellGlow
+    local lo, hi
+    if Glow and CreateColor then lo, hi = Glow.Lit(s) end
+    if lo then
+        -- The border glow lights the border: false gives the light back.
+        local lit = litBool(s, lo, hi)
+        eachLitFromBoolean(s.border, flag, c.onB, lit)
+        eachLitFromBoolean(s.slantFill, flag, c.onB, lit)
+        eachLitFromBoolean(s.lineSlant, flag, c.onB, lit)
+        eachLitFromBoolean(s.band, flag, c.onD, lit)
+        eachLitFromBoolean(s.bandSlant, flag, c.onD, lit)
+    else
+        eachFromBoolean(s.border, flag, c.onB, c.offB)
+        eachFromBoolean(s.slantFill, flag, c.onB, c.offB)
+        eachFromBoolean(s.lineSlant, flag, c.onB, c.offB)
+        eachFromBoolean(s.band, flag, c.onD, c.offD)
+        eachFromBoolean(s.bandSlant, flag, c.onD, c.offD)
+    end
+    if s.glow then Glow.FromBoolean(s, flag, border) end
 end
 
 -- opts.heavyMinPx: a shell's own minimum for a heavy border (a thin bar's band
@@ -1637,12 +1703,35 @@ local function shellSweeps(s, g, restPair)
     return shellAlpha(s, g), sweepBorder, sweepBand
 end
 
+-- A shell's border alpha and its outline's and band's sweeps, as painted now.
+function Style.ShellSweeps(s)
+    local _, _, _, rp = Style.RestColors(s)
+    return shellSweeps(s, shellLook(s), rp)
+end
+
 function Style.PaintShellColors(s)
     local g = shellLook(s)
     local opts = s.opts
     local rb, rd, _, rp = Style.RestColors(s)
     local ba, sweepBorder, sweepBand = shellSweeps(s, g, rp)
     local bc, dc = opts.borderColor or rb, opts.bandColor or rd
+    -- With the border glow on, the border itself is the light: every layer in
+    -- the glow's two colors at full strength, until a highlight takes over.
+    local Glow = DUI.ShellGlow
+    local lo, hi
+    if Glow then lo, hi = Glow.Lit(s) end
+    if lo then
+        local pair = false
+        if lo ~= hi and CreateColor ~= nil then
+            pair = s.litPair or {}
+            s.litPair = pair
+            pair[1], pair[2] = lo, hi
+        end
+        bc, dc, sweepBorder, sweepBand = lo, lo, pair, pair
+        if ba > 0 then ba = 1 end
+    end
+    -- (The heavy band's pale top line would lie over the light.)
+    if s.lit and s.litShown ~= nil then s.lit:SetShown(s.litShown and not lo) end
     local r, g2, b = bc[1], bc[2], bc[3]
     for key, tex in pairs(s.border) do putColor(tex, key, r, g2, b, ba, sweepBorder) end
     for key, tex in pairs(s.fillet) do putColor(tex, key, r, g2, b, ba, sweepBorder) end
@@ -1655,6 +1744,12 @@ function Style.PaintShellColors(s)
     for side, tex in pairs(s.bandSlant) do putColor(tex, side, r, g2, b, ba, sweepBand) end
     if cut then putColor(cut.band, "BOTTOMRIGHT", r, g2, b, ba, sweepBand) end
     if s.join then Style.PaintJoin(s.join, s) end
+    -- The glow turns with the border: a highlight shows on it too. Painting the
+    -- shell drops a secret flag's colors, the border's and the glow's alike.
+    if s.glow then
+        Glow.ClearBoolean(s)
+        Glow.Paint(s)
+    end
 end
 
 -- The shadow's color and strength alone, no layout (a Shadow color change).
@@ -1670,6 +1765,7 @@ function Style.PaintShadow(s)
     sh.LEFT:SetGradient("HORIZONTAL", none, full)
     sh.RIGHT:SetGradient("HORIZONTAL", full, none)
     if s.join then Style.PaintJoin(s.join, s) end
+    if s.glow then DUI.ShellGlow.Paint(s) end
 end
 
 -- A join: pieces another frame lays into a shell's own border layers, so a
@@ -1704,12 +1800,40 @@ function Style.PaintJoin(j, s)
     local ba, sweepBorder, sweepBand = shellSweeps(s, g, rp)
     local side = j.side or "left"
     local bc = opts.borderColor or rb
-    putColor(j.outline, side, bc[1], bc[2], bc[3], ba, sweepBorder)
-    -- Pieces of the frame's own border around the join (fillets where it meets
-    -- the bar's edges): the shell's colors, never aggro's.
     local dc = opts.bandColor or rd
-    for _, t in ipairs(j.outlines or {}) do putColor(t, side, bc[1], bc[2], bc[3], ba, sweepBorder) end
-    for _, t in ipairs(j.bands or {}) do putColor(t, side, dc[1], dc[2], dc[3], ba, sweepBand) end
+    local Glow = DUI.ShellGlow
+    local highlit = opts.borderColor or opts.bandColor or opts.borderPair
+    -- Pieces of the frame's own border around the join (fillets where it meets
+    -- the bar's edges): the shell's colors, never aggro's. Lit with the frame
+    -- by the border glow, in this end's color.
+    local flo, fhi
+    if Glow then flo, fhi = Glow.Lit(s) end
+    if flo then
+        local e = side == "right" and fhi or flo
+        local fa = ba > 0 and 1 or 0
+        for _, t in ipairs(j.outlines or {}) do t:SetVertexColor(e[1], e[2], e[3], fa) end
+        for _, t in ipairs(j.bands or {}) do t:SetVertexColor(e[1], e[2], e[3], fa) end
+    else
+        for _, t in ipairs(j.outlines or {}) do putColor(t, side, bc[1], bc[2], bc[3], ba, sweepBorder) end
+        for _, t in ipairs(j.bands or {}) do putColor(t, side, dc[1], dc[2], dc[3], ba, sweepBand) end
+    end
+    -- The ring itself, lit by its own Border glow (the portrait's menu): a
+    -- ring on its own sweeps the two colors across itself (j.sweep), one set
+    -- into a frame takes its end's color so it meets the frame's lit border.
+    local spec = Glow and Glow.OfJoin(j, s)
+    local lo, hi
+    if spec and not highlit then lo, hi = Glow.Colors(spec, s) end
+    j.litNow = lo and true or false
+    local la = ba > 0 and 1 or 0
+    local function paintLit(t)
+        if j.sweep then
+            Glow.PaintOne(t, lo, hi, la)
+        else
+            local e = side == "right" and hi or lo
+            t:SetVertexColor(e[1], e[2], e[3], la)
+        end
+    end
+    if lo then paintLit(j.outline) else putColor(j.outline, side, bc[1], bc[2], bc[3], ba, sweepBorder) end
     local c = j.color or opts.bandColor
     -- j.rings: more of the ring's own band (painted with it, aggro too).
     local function paintBand(t)
@@ -1718,6 +1842,8 @@ function Style.PaintJoin(j, s)
             t:SetVertexColorFromBoolean(j.flag, j.boolColors.on, j.boolColors.off)
         elseif c then
             t:SetVertexColor(c[1], c[2], c[3], ba)
+        elseif lo then
+            paintLit(t)
         elseif sweepBand then
             putColor(t, side, 1, 1, 1, ba, sweepBand)
         else
@@ -1729,6 +1855,54 @@ function Style.PaintJoin(j, s)
     for _, t in ipairs(j.rings or {}) do paintBand(t) end
     local sc = opts.shadowColor or rs
     j.shadow:SetVertexColor(sc[1], sc[2], sc[3], (opts.shadowAlpha or g.shadowAlpha) * (j.shadowK or 1))
+    if j.glowOn then
+        -- Neon's core line: white, then the ring's own colored layer over all
+        -- but its outer pixel (Socket's placeGlow).
+        for _, t in ipairs({ j.coreCover, j.coreUnder }) do
+            if t then
+                if j.coreHeavy then paintBand(t)
+                elseif lo then paintLit(t)
+                else putColor(t, side, bc[1], bc[2], bc[3], ba, sweepBorder) end
+            end
+        end
+        Style.PaintJoinGlow(j, s)
+    end
+end
+
+-- A join's glow (a portrait's ring) in its side's end of the glow's colors.
+-- Match the border follows the ring's aggro band too; a secret flag lets the
+-- client pick between the aggro color and the glow's own.
+function Style.PaintJoinGlow(j, s)
+    local Glow = DUI.ShellGlow
+    local spec = Glow and Glow.OfJoin(j, s)
+    if not (spec and j.glow) then return end
+    local lo, hi = Glow.Colors(spec, s)
+    local c = j.side == "right" and hi or lo
+    local border = spec.color == "border"
+    local aggro = border and j.color
+    if aggro then c = j.color end
+    local function paint(t, a)
+        t:SetBlendMode(spec.blend)
+        if j.sweep and not aggro and type(j.flag) == "nil" then
+            -- A ring on its own: its light sweeps across it like its band.
+            Glow.PaintOne(t, lo, hi, a)
+        elseif border and type(j.flag) ~= "nil" and t.SetVertexColorFromBoolean and j.boolColors then
+            local b = j.glowBool
+            local on = j.boolColors
+            if not (b and b.a == a and b.c == c and b.r == c[1] and b.g == c[2] and b.b == c[3]
+                    and b.on1 == on[1] and b.on2 == on[2] and b.on3 == on[3]) then
+                b = { a = a, c = c, r = c[1], g = c[2], b = c[3], on1 = on[1], on2 = on[2], on3 = on[3],
+                      on = CreateColor(on[1], on[2], on[3], a), off = CreateColor(c[1], c[2], c[3], a) }
+                j.glowBool = b
+            end
+            t:SetVertexColorFromBoolean(j.flag, b.on, b.off)
+        else
+            t:SetVertexColor(c[1], c[2], c[3], a)
+        end
+    end
+    paint(j.glow, spec.a)
+    if spec.tight > 0 then paint(j.glowTight, spec.tight) end
+    j.core:SetVertexColor(1, 1, 1, spec.core)
 end
 
 -- The join's band in its own color ({ r, g, b }), or nil to hand it back to the
@@ -1744,9 +1918,23 @@ function Style.JoinBandFromBoolean(j, s, flag, color)
     if not j.band.SetVertexColorFromBoolean then return end
     local a = shellAlpha(s, shellLook(s))
     local c = j.boolColors
-    if not (c and c.a == a and c[1] == color[1] and c[2] == color[2] and c[3] == color[3]
-            and c.nd == select(2, Style.RestColors(s))) then
-        local _, nd = Style.RestColors(s)
+    local _, nd = Style.RestColors(s)
+    -- A lit ring rests in its light (its end's color, or the middle of a sweep).
+    local Glow = DUI.ShellGlow
+    local spec = Glow and Glow.OfJoin(j, s)
+    local o = s.opts
+    if spec and not (o.borderColor or o.bandColor or o.borderPair) then
+        local lo, hi = Glow.Colors(spec, s)
+        local e = j.side == "right" and hi or lo
+        if j.sweep then e = { (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (lo[3] + hi[3]) / 2 } end
+        local l = j.litRest
+        if not (l and l[1] == e[1] and l[2] == e[2] and l[3] == e[3]) then
+            l = { e[1], e[2], e[3] }
+            j.litRest = l
+        end
+        nd = l
+    end
+    if not (c and c.a == a and c[1] == color[1] and c[2] == color[2] and c[3] == color[3] and c.nd == nd) then
         c = { a = a, color[1], color[2], color[3], nd = nd,
               on = CreateColor(color[1], color[2], color[3], a), off = CreateColor(nd[1], nd[2], nd[3], a) }
         j.boolColors = c
@@ -1755,6 +1943,14 @@ function Style.JoinBandFromBoolean(j, s, flag, color)
     j.band:SetVertexColorFromBoolean(flag, c.on, c.off)
     for _, t in ipairs(j.rings or {}) do
         if t.SetVertexColorFromBoolean then t:SetVertexColorFromBoolean(flag, c.on, c.off) end
+    end
+    if j.glowOn then
+        if j.coreHeavy then
+            for _, t in ipairs({ j.coreCover, j.coreUnder }) do
+                if t and t.SetVertexColorFromBoolean then t:SetVertexColorFromBoolean(flag, c.on, c.off) end
+            end
+        end
+        Style.PaintJoinGlow(j, s)
     end
 end
 
@@ -1843,6 +2039,8 @@ local function piecesOf(s, group, out)
         if s.cutEdge then add(s.cutEdge.band) end
     elseif group == "shadow" then
         all(s.shadow)
+        -- The border glow lies where the shadow does and goes with it.
+        if s.glow and DUI.ShellGlow then DUI.ShellGlow.Pieces(s, out) end
     elseif group == "background" then
         add(s.bg)
     elseif group == "bevel" then
@@ -1931,6 +2129,168 @@ local function applyShellStyle(s, g, T, R, S, w, h)
         if DUI.Print then DUI.Print(string.format(DUI.L["%s: its shell style stopped working, so Daylight UI's own is drawn."], st.owner or key)) end
         if DUI.NotifyStyleChanged then DUI.NotifyStyleChanged() end
     end
+end
+
+-- Where a soft ring sits around a shell: the shadow's own shape.
+-- set: 8 textures keyed like s.shadow; S: its reach in the shell's units; geo:
+-- the shell's measures from its last layout (s.geo); art: { square = file,
+-- round = fn(curve, reach) }. Places and shows or hides the pieces; their
+-- colors are the caller's. The shadow and every glow ring use this one, so an
+-- angled end, a seam or a joined top is handled the same for all.
+function Style.PlaceSoftRing(s, set, S, geo, art)
+    local T, R, angled, under, cut, sl = geo.T, geo.R, geo.angled, geo.under, geo.cut, geo.sl
+    local joined, H, refH, seamT, seamB = geo.joined, geo.H, geo.refH, geo.seamT, geo.seamB
+    -- The shadow follows the outline. With a curve wider than the border, its
+    -- corners center on the curve's center and its edges start where the curve
+    -- ends, so no square shadow shows outside a round corner.
+    local round = R > T
+    local E = round and R or T
+    -- A sharp (angled) end's corners cast a square corner's shadow.
+    local EL, ER = angled.left and T or E, angled.right and T or E
+    -- A set of files by core size (the glow's halo) picks the square corner's too.
+    local square = art.square
+    if type(square) == "function" then square = square(T, S) end
+    for _, key in ipairs(CORNER_KEYS) do
+        local o = SHADOW_ANCHOR[key]
+        local c = set[key]
+        local own = round and not sharpAt(angled, key)
+        local Ek = own and E or T
+        -- Clamped: when wrapped, the far tip blends with the solid core across the
+        -- texture's edge and leaves a dark dot off each corner.
+        c:SetTexture(own and art.round(E, S) or square, "CLAMP", "CLAMP")
+        c:SetTexCoord(unpack(CORNER_COORDS[key]))
+        c:ClearAllPoints()
+        c:SetSize(Ek + S, Ek + S)
+        c:SetPoint(o[1], s, key, o[2] * Ek, o[3] * Ek)
+    end
+    set.TOP:ClearAllPoints()
+    set.TOP:SetPoint("BOTTOMLEFT", s, "TOPLEFT", EL, 0)
+    set.TOP:SetPoint("TOPRIGHT", s, "TOPRIGHT", -ER, S)
+    set.BOTTOM:ClearAllPoints()
+    set.BOTTOM:SetPoint("TOPLEFT", s, "BOTTOMLEFT", E, 0)
+    set.BOTTOM:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -E, -S)
+    set.LEFT:ClearAllPoints()
+    set.LEFT:SetPoint("TOPRIGHT", s, "TOPLEFT", 0, -E)
+    set.LEFT:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", -S, E)
+    set.RIGHT:ClearAllPoints()
+    set.RIGHT:SetPoint("TOPLEFT", s, "TOPRIGHT", 0, -E)
+    set.RIGHT:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", S, E)
+
+    -- An angled end has no square shadow. The bottom shadow stops at the cut (the
+    -- top one does at an end leaning under, where the bottom corner sticks out).
+    for _, key in ipairs(CORNER_KEYS) do
+        local end_ = END_OF[key]
+        local out = leans(under, end_) and "BOTTOM" or "TOP"
+        set[key]:SetShown(not angled[end_] or key:find(out) ~= nil)
+    end
+    set.LEFT:Show()
+    set.RIGHT:Show()
+    -- A frame continuing another's angle is joined to it along its top, so it
+    -- casts no shadow there (a square corner would poke past the line).
+    set.TOP:SetShown(not joined)
+    if joined then
+        set.TOPLEFT:Hide()
+        set.TOPRIGHT:Hide()
+    end
+    -- A side overlapped by another frame (see Style.Seams) casts no shadow, since
+    -- the neighbor may draw under it and the shadow would lie over its border.
+    -- (The bottom edge isn't shown anywhere else, so it's reset here.)
+    set.BOTTOM:Show()
+    for _, k in ipairs(SEAM_PIECES) do
+        if s.seam and s.seam[k[1]] then
+            set[k[1]]:Hide()
+            set[k[2]]:Hide()
+            set[k[3]]:Hide()
+        end
+    end
+    -- With no corner shadow at a seam, the side shadows run on to it so the
+    -- stack's sides read as one unbroken shadow. Neighbors share the border line
+    -- there, and the frame below leaves it to the one above so no strip is
+    -- shadowed twice.
+    -- An angled side's shadow leans with the cut: a strip outside where the line
+    -- meets the bottom, its top corners sheared out to where the line crosses the
+    -- strip's top (partway down the line for a joined frame).
+    for _, side in ipairs(ENDS) do
+        -- How far in the line already is at this frame's top. A dropped end's
+        -- line (ref.drop) starts lower, at the same slope.
+        local cutTop = cut * math.max(0, refH - dropOf(sl and sl.ref, side) - H) / refH
+        local t = side == "left" and set.LEFT or set.RIGHT
+        -- Below the shared border line or the square top corner's shadow.
+        local top = (seamT or joined or angled[side]) and -T or -E
+        -- Above the bottom corner's shadow; at an angle that's a square one moved in
+        -- to where the cut meets the bottom.
+        local bottom = seamB and 0 or (angled[side] and T or E)
+        local inX, lean = 0, 0
+        if angled[side] then
+            -- Where the line crosses the strip's bottom and top, measured in from the
+            -- end. lean is how far its top sits out past its bottom.
+            local yb, yt = H - bottom, -top
+            if leans(under, side) then
+                inX = cut * (refH - yb) / refH
+                lean = cut * (yt - yb) / refH
+            else
+                inX = cutTop + cut * yb / refH
+                lean = cut * (yb - yt) / refH
+            end
+            -- The corner the cut runs into: a square one's shadow, moved in.
+            local key = (leans(under, side) and TOP_AT or BOTTOM_AT)[side]
+            if leans(under, side) or not seamB then
+                local c, o = set[key], SHADOW_ANCHOR[key]
+                c:SetTexture(square)
+                c:ClearAllPoints()
+                c:SetSize(T + S, T + S)
+                c:SetPoint(o[1], s, key, o[2] * (T + cut), o[3] * T)
+                c:SetShown(not leans(under, side) or not (joined or seamT))
+            end
+        end
+        t:ClearAllPoints()
+        if side == "left" then
+            t:SetPoint("TOPRIGHT", s, "TOPLEFT", inX, top)
+            t:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", inX - S, bottom)
+        else
+            t:SetPoint("TOPLEFT", s, "TOPRIGHT", -inX, top)
+            t:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", S - inX, bottom)
+        end
+        if t.SetVertexOffset then
+            -- Vertex 1 is upper left, 3 upper right: shear the top out along the cut.
+            if side == "left" then lean = -lean end
+            DUI.SafeCall(t.SetVertexOffset, t, 1, lean, 0)
+            DUI.SafeCall(t.SetVertexOffset, t, 3, lean, 0)
+        end
+    end
+    if angled.left or angled.right then
+        -- Along the bottom (or the top, at an end leaning under) the shadow starts
+        -- where the cut meets that edge.
+        set.BOTTOM:ClearAllPoints()
+        set.BOTTOM:SetPoint("TOPLEFT", s, "BOTTOMLEFT", shadowFrom(angled, under, "left", "BOTTOM", E, cut, T), 0)
+        set.BOTTOM:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -shadowFrom(angled, under, "right", "BOTTOM", E, cut, T), -S)
+        if under then
+            set.TOP:ClearAllPoints()
+            set.TOP:SetPoint("BOTTOMLEFT", s, "TOPLEFT", shadowFrom(angled, under, "left", "TOP", E, cut, T), 0)
+            set.TOP:SetPoint("TOPRIGHT", s, "TOPRIGHT", -shadowFrom(angled, under, "right", "TOP", E, cut, T), S)
+        end
+    end
+    -- No shadow: hidden, not sized to 0 (a zero size draws the texture at its own
+    -- size, leaving big pale squares around a frame with no border).
+    if S <= 0 then
+        for _, tex in pairs(set) do tex:Hide() end
+    end
+end
+
+local SHADOW_ART = { square = SHADOW, round = shadowRound }
+
+-- The shadow's color and strength on its pieces.
+local function paintShadowColors(s, g)
+    local sh = s.shadow
+    local a = s.opts.shadowAlpha or g.shadowAlpha
+    local sc = s.opts.shadowColor or select(3, Style.RestColors(s))
+    for _, key in ipairs(CORNER_KEYS) do sh[key]:SetVertexColor(sc[1], sc[2], sc[3], a) end
+    local full, none = Style.ShadowColors(sc, a)
+    -- VERTICAL puts the first color at the bottom, HORIZONTAL at the left.
+    sh.TOP:SetGradient("VERTICAL", full, none)
+    sh.BOTTOM:SetGradient("VERTICAL", none, full)
+    sh.LEFT:SetGradient("HORIZONTAL", none, full)
+    sh.RIGHT:SetGradient("HORIZONTAL", full, none)
 end
 
 function Style.LayoutShell(s)
@@ -2115,160 +2475,26 @@ function Style.LayoutShell(s)
     s.bevelBottom:SetShown(not s.opts.noBevel)
     end
 
-    local a = s.opts.shadowAlpha or g.shadowAlpha
-    local sc = s.opts.shadowColor or select(3, Style.RestColors(s))
-    -- The shadow follows the outline. With a curve wider than the border, its
-    -- corners center on the curve's center and its edges start where the curve
-    -- ends, so no square shadow shows outside a round corner.
-    local round = R > T
-    local E = round and R or T
-    -- A sharp (angled) end's corners cast a square corner's shadow.
-    local EL, ER = angled.left and T or E, angled.right and T or E
-    for _, key in ipairs(CORNER_KEYS) do
-        local o = SHADOW_ANCHOR[key]
-        local c = sh[key]
-        local own = round and not sharpAt(angled, key)
-        local Ek = own and E or T
-        -- Clamped: when wrapped, the far tip blends with the solid core across the
-        -- texture's edge and leaves a dark dot off each corner.
-        c:SetTexture(own and shadowRound(E, S) or SHADOW, "CLAMP", "CLAMP")
-        c:SetTexCoord(unpack(CORNER_COORDS[key]))
-        c:ClearAllPoints()
-        c:SetSize(Ek + S, Ek + S)
-        c:SetPoint(o[1], s, key, o[2] * Ek, o[3] * Ek)
-        c:SetVertexColor(sc[1], sc[2], sc[3], a)
-    end
-    sh.TOP:ClearAllPoints()
-    sh.TOP:SetPoint("BOTTOMLEFT", s, "TOPLEFT", EL, 0)
-    sh.TOP:SetPoint("TOPRIGHT", s, "TOPRIGHT", -ER, S)
-    sh.BOTTOM:ClearAllPoints()
-    sh.BOTTOM:SetPoint("TOPLEFT", s, "BOTTOMLEFT", E, 0)
-    sh.BOTTOM:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -E, -S)
-    sh.LEFT:ClearAllPoints()
-    sh.LEFT:SetPoint("TOPRIGHT", s, "TOPLEFT", 0, -E)
-    sh.LEFT:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", -S, E)
-    sh.RIGHT:ClearAllPoints()
-    sh.RIGHT:SetPoint("TOPLEFT", s, "TOPRIGHT", 0, -E)
-    sh.RIGHT:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", S, E)
-    local full, none = Style.ShadowColors(sc, a)
-    -- VERTICAL puts the first color at the bottom, HORIZONTAL at the left.
-    sh.TOP:SetGradient("VERTICAL", full, none)
-    sh.BOTTOM:SetGradient("VERTICAL", none, full)
-    sh.LEFT:SetGradient("HORIZONTAL", none, full)
-    sh.RIGHT:SetGradient("HORIZONTAL", full, none)
-
-    -- An angled end has no square shadow. The bottom shadow stops at the cut (the
-    -- top one does at an end leaning under, where the bottom corner sticks out).
+    -- The shadow's place, shared with every soft ring laid around the shell
+    -- (the border glow): one table kept on the shell, refilled here.
     local under = sl and sl.under
-    for _, key in ipairs(CORNER_KEYS) do
-        local end_ = END_OF[key]
-        local out = leans(under, end_) and "BOTTOM" or "TOP"
-        sh[key]:SetShown(not angled[end_] or key:find(out) ~= nil)
-    end
-    sh.LEFT:Show()
-    sh.RIGHT:Show()
-    -- A frame continuing another's angle is joined to it along its top, so it
-    -- casts no shadow there (a square corner would poke past the line).
     local joined = sl and sl.ref ~= nil
-    sh.TOP:SetShown(not joined)
-    if joined then
-        sh.TOPLEFT:Hide()
-        sh.TOPRIGHT:Hide()
-    end
-    -- A side overlapped by another frame (see Style.Seams) casts no shadow, since
-    -- the neighbor may draw under it and the shadow would lie over its border.
-    -- (The bottom edge isn't shown anywhere else, so it's reset here.)
-    sh.BOTTOM:Show()
-    for _, k in ipairs(SEAM_PIECES) do
-        if s.seam and s.seam[k[1]] then
-            sh[k[1]]:Hide()
-            sh[k[2]]:Hide()
-            sh[k[3]]:Hide()
-        end
-    end
-    -- With no corner shadow at a seam, the side shadows run on to it so the
-    -- stack's sides read as one unbroken shadow. Neighbors share the border line
-    -- there, and the frame below leaves it to the one above so no strip is
-    -- shadowed twice.
-    local seamT = s.seam and s.seam.TOP
-    local seamB = s.seam and s.seam.BOTTOM
-    -- An angled side's shadow leans with the cut: a strip outside where the line
-    -- meets the bottom, its top corners sheared out to where the line crosses the
-    -- strip's top (partway down the line for a joined frame). Only an angled
-    -- shell needs its height, and some frames' heights are secret and can't be
-    -- compared.
     local H = 1
     if angled.left or angled.right then
         local owner = s:GetParent()
-        local ok, h = pcall(owner.GetHeight, owner)
-        if ok and type(h) == "number" and not isSecret(h) and h > 0 then H = h end
+        local okH2, hh = pcall(owner.GetHeight, owner)
+        if okH2 and type(hh) == "number" and not isSecret(hh) and hh > 0 then H = hh end
     end
-    local refH = (sl and sl.ref and sl.ref.height) or H
-    for _, side in ipairs(ENDS) do
-        -- How far in the line already is at this frame's top. A dropped end's
-        -- line (ref.drop) starts lower, at the same slope.
-        local cutTop = cut * math.max(0, refH - dropOf(sl and sl.ref, side) - H) / refH
-        local t = side == "left" and sh.LEFT or sh.RIGHT
-        -- Below the shared border line or the square top corner's shadow.
-        local top = (seamT or joined or angled[side]) and -T or -E
-        -- Above the bottom corner's shadow; at an angle that's a square one moved in
-        -- to where the cut meets the bottom.
-        local bottom = seamB and 0 or (angled[side] and T or E)
-        local inX, lean = 0, 0
-        if angled[side] then
-            -- Where the line crosses the strip's bottom and top, measured in from the
-            -- end. lean is how far its top sits out past its bottom.
-            local yb, yt = H - bottom, -top
-            if leans(under, side) then
-                inX = cut * (refH - yb) / refH
-                lean = cut * (yt - yb) / refH
-            else
-                inX = cutTop + cut * yb / refH
-                lean = cut * (yb - yt) / refH
-            end
-            -- The corner the cut runs into: a square one's shadow, moved in.
-            local key = (leans(under, side) and TOP_AT or BOTTOM_AT)[side]
-            if leans(under, side) or not seamB then
-                local c, o = sh[key], SHADOW_ANCHOR[key]
-                c:SetTexture(SHADOW)
-                c:ClearAllPoints()
-                c:SetSize(T + S, T + S)
-                c:SetPoint(o[1], s, key, o[2] * (T + cut), o[3] * T)
-                c:SetShown(not leans(under, side) or not (joined or seamT))
-            end
-        end
-        t:ClearAllPoints()
-        if side == "left" then
-            t:SetPoint("TOPRIGHT", s, "TOPLEFT", inX, top)
-            t:SetPoint("BOTTOMLEFT", s, "BOTTOMLEFT", inX - S, bottom)
-        else
-            t:SetPoint("TOPLEFT", s, "TOPRIGHT", -inX, top)
-            t:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", S - inX, bottom)
-        end
-        if t.SetVertexOffset then
-            -- Vertex 1 is upper left, 3 upper right: shear the top out along the cut.
-            if side == "left" then lean = -lean end
-            DUI.SafeCall(t.SetVertexOffset, t, 1, lean, 0)
-            DUI.SafeCall(t.SetVertexOffset, t, 3, lean, 0)
-        end
-    end
-    if angled.left or angled.right then
-        -- Along the bottom (or the top, at an end leaning under) the shadow starts
-        -- where the cut meets that edge.
-        sh.BOTTOM:ClearAllPoints()
-        sh.BOTTOM:SetPoint("TOPLEFT", s, "BOTTOMLEFT", shadowFrom(angled, under, "left", "BOTTOM", E, cut, T), 0)
-        sh.BOTTOM:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", -shadowFrom(angled, under, "right", "BOTTOM", E, cut, T), -S)
-        if under then
-            sh.TOP:ClearAllPoints()
-            sh.TOP:SetPoint("BOTTOMLEFT", s, "TOPLEFT", shadowFrom(angled, under, "left", "TOP", E, cut, T), 0)
-            sh.TOP:SetPoint("TOPRIGHT", s, "TOPRIGHT", -shadowFrom(angled, under, "right", "TOP", E, cut, T), S)
-        end
-    end
-    -- No shadow: hidden, not sized to 0 (a zero size draws the texture at its own
-    -- size, leaving big pale squares around a frame with no border).
-    if S <= 0 then
-        for _, tex in pairs(sh) do tex:Hide() end
-    end
+    local geo = s.geo or {}
+    s.geo = geo
+    geo.T, geo.R, geo.angled, geo.under, geo.cut, geo.sl, geo.joined = T, R, angled, under, cut, sl, joined
+    geo.H, geo.refH = H, (sl and sl.ref and sl.ref.height) or H
+    geo.seamT, geo.seamB = s.seam and s.seam.TOP, s.seam and s.seam.BOTTOM
+    Style.PlaceSoftRing(s, sh, S, geo, SHADOW_ART)
+    paintShadowColors(s, g)
+    -- The border glow, in the shadow's place (ShellGlow.lua).
+    local Glow = DUI.ShellGlow
+    if Glow then Glow.Layout(s, geo) end
     local sw = (ok and not secret and type(w) == "number") and w or nil
     local shh = (ok and not secret and type(h) == "number") and h or nil
     if s.lean then
@@ -2322,7 +2548,8 @@ function Style.LayoutShell(s)
     end
     -- opts.noLit: no lit top line (a frame with a portrait set into it: the
     -- line would end at the portrait on top and the bottom has none).
-    s.lit:SetShown(heavy and not joined and not s.opts.noLit)
+    s.litShown = heavy and not joined and not s.opts.noLit
+    s.lit:SetShown(s.litShown)
     Style.PaintShellColors(s)
     Style.LayoutSlant(s:GetParent())
     applyShellStyle(s, g, T, R, S, sw, shh)
@@ -2683,6 +2910,12 @@ function Style.CutShell(frame, size)
     Style.CutCorner(frame, size, s.bg, s.bevelBottom, s.slantFill and s.slantFill.right,
         b.BOTTOM, b.RIGHT, b.BOTTOMRIGHT, band.BOTTOM, band.RIGHT, band.BOTTOMRIGHT,
         sh.BOTTOM, sh.RIGHT, sh.BOTTOMRIGHT, f.BOTTOMRIGHT)
+    -- The border glow's rings are cut with the shadow.
+    for _, set in pairs(s.glow or {}) do
+        if type(set) == "table" and set.BOTTOMRIGHT then
+            Style.CutCorner(frame, size, set.BOTTOM, set.RIGHT, set.BOTTOMRIGHT)
+        end
+    end
     -- The border along the cut itself, without it the outline and band
     -- stopped where the corner was cut away.
     if not s.cutEdge and b.BOTTOM then
@@ -4086,6 +4319,7 @@ end
 -- owns and redraws itself (e.g. aura buttons). The font or shell already
 -- applied is left as is.
 function Style.Untrack(obj)
+    if shells[obj] and DUI.ShellGlow then DUI.ShellGlow.Untracked(obj) end
     shells[obj] = nil
     textSize[obj] = nil
 end
@@ -4135,6 +4369,8 @@ local BACK_ONLY = { windowAlpha = true, windowTint = true, windowTintColor = tru
 -- Keys that only recolor: the border's and the shadow's.
 local BORDER_ONLY = { borderColor = true, borderCustom = true }
 local SHADOW_ONLY = { shadowColor = true, shadowCustom = true }
+-- The border glow's colors and strength: painted again, nothing moves.
+local GLOW_ONLY = { glowColor = true, glowCustom = true, glowCustom2 = true, glowAlpha = true }
 
 -- A section's own look changed: lay out just its shells (only the background
 -- for an opacity or color), so dragging a slider never re-lays out every frame.
@@ -4156,6 +4392,9 @@ DUI.On("SettingChanged", function(scope, path, value)
                 Style.PaintShellColors(s)
             elseif SHADOW_ONLY[key] then
                 Style.PaintShadow(s)
+            elseif GLOW_ONLY[key] then
+                -- The lit border and the halo are both repainted by this.
+                Style.PaintShellColors(s)
             elseif s.alwaysLayout or visible(s) then
                 Style.LayoutShell(s)
             else

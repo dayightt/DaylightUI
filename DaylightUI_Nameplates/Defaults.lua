@@ -22,6 +22,7 @@ ns.DEFAULTS = {
     targetScale = true, -- size your target's plate and the others separately (below)
     target = { width = 1, height = 1, scale = 1.15, nameSize = 0 }, -- nameSize: target name (0 = Name size); the rest scale target Width and bar height, plus extra zoom
     others = { width = 1, height = 1, scale = 1 }, -- every other plate while you have a target (off by default: resizing every plate on a target switch cost frames in crowds)
+    plateGlow = DaylightUI.DB.GlowDefaults(), -- the plates' own Border glow: follows General > Appearance, off, or its own style
     hoverLight = 0.15, -- hover highlight strength (0 = none; Plate.HOVER)
     targetStyle = "outline", -- target plate highlight: outline, glow or none
     targetAccent = true, -- outline or glow in the accent color; off uses the colors below

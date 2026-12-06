@@ -2871,3 +2871,128 @@ T.test("socket: the picture's edge shading can be switched off, on every frame w
     T.falsy(b.portrait.vignette:IsShown(), "unshaded")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("a portrait on its own can have its own fade", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10, level = 20 }
+    end)
+    stub.RunTimers()
+    local function run() for _ = 1, 120 do stub.RunOnUpdate(DUI.Fade.driver, 1 / 60) end end
+    local function settle(secs)
+        stub.Advance(secs or 3)
+        stub.RunTimers()
+        DUI.Fade.Step()
+        run()
+    end
+    local function alpha(fr) return fr:GetAlpha() end
+    local f = ns.frames.player
+    local h = f.portraitHolder
+    T.eq(DUI:Get("UnitFrames", "player.portraitOwnFade"), false, "off by default: it fades with the frame, as before")
+    DUI:Set("UnitFrames", "player.portraitAt", "free")
+    DUI:Set("UnitFrames", "player.fade.mode", "always")
+    DUI:Set("UnitFrames", "player.fade.alpha", 0)
+    DUI:Set("UnitFrames", "player.fade.delay", 0)
+    settle()
+    T.eq(alpha(f), 0, "the frame fades")
+    T.eq(alpha(h), 0, "its own fade off: the portrait goes with it")
+
+    -- Its own fade on, set to never fade: it stays while the frame is faded.
+    DUI:Set("UnitFrames", "player.portraitOwnFade", true)
+    settle()
+    T.eq(alpha(f), 0, "the frame still fades")
+    T.eq(alpha(h), 1, "the portrait keeps its own fade")
+
+    -- The other way round: the frame stays, the portrait fades by its own rules.
+    DUI:Set("UnitFrames", "player.fade.mode", "never")
+    DUI:Set("UnitFrames", "player.portraitFade.mode", "always")
+    DUI:Set("UnitFrames", "player.portraitFade.alpha", 0.3)
+    DUI:Set("UnitFrames", "player.portraitFade.delay", 0)
+    settle()
+    T.eq(alpha(f), 1, "the frame stays")
+    T.near(alpha(h), 0.3, 0.01, "the portrait rests at its own faded opacity")
+
+    -- The frame's full health wait is the frame's: it doesn't hold the portrait.
+    DUI:Set("UnitFrames", "player.fade.mode", "always")
+    DUI:Set("UnitFrames", "player.fade.fullHealth", true)
+    settle()
+    T.near(alpha(h), 0.3, 0.01, "hurt, the frame waits; the portrait follows its own fade")
+
+    -- Off again: back with the frame.
+    DUI:Set("UnitFrames", "player.fade.fullHealth", false)
+    DUI:Set("UnitFrames", "player.portraitOwnFade", false)
+    settle()
+    T.eq(alpha(h), alpha(f), "back to fading with the frame")
+
+    -- On the frame, its own fade does nothing: the portrait is part of the frame.
+    DUI:Set("UnitFrames", "player.portraitOwnFade", true)
+    DUI:Set("UnitFrames", "player.portraitAt", "frame")
+    settle()
+    T.eq(f.portrait:GetParent(), f)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("a portrait's own fade card shows only while the portrait is on its own", function()
+    local DUI, ns = login()
+    stub.RunTimers()
+    for _, unit in ipairs({ "player", "target", "focus" }) do
+        local page = DUI.Options.FindRow("UnitFrames", unit .. ".portraitAt").page
+        local row, card
+        for _, g in ipairs(page.groups) do
+            for _, item in ipairs(g.items or {}) do
+                if item.key == unit .. ".portraitOwnFade" then row, card = item, g end
+            end
+        end
+        T.truthy(row, unit .. ": the switch is there")
+        T.eq(card.label, "Portrait fade")
+        local function anyShown()
+            for _, item in ipairs(card.items) do
+                if not DUI.Options.IsHidden(page, item) then return true end
+            end
+            return false
+        end
+        T.falsy(anyShown(), unit .. ": hidden while the portrait sits on the frame")
+        DUI:Set("UnitFrames", unit .. ".portraitAt", "free")
+        T.truthy(anyShown(), unit .. ": shown once it's on its own")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("a portrait on its own can join a fade group, own fade switch on or off", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 10, maxHealth = 10, level = 20 }
+    end)
+    stub.RunTimers()
+    local F = DUI.Fade
+    local function run() for _ = 1, 120 do stub.RunOnUpdate(F.driver, 1 / 60) end end
+    local function settle()
+        stub.Advance(3)
+        stub.RunTimers()
+        F.Step()
+        run()
+    end
+    local f, h = ns.frames.player, ns.frames.player.portraitHolder
+    local id = F.NewGroup("Faces")
+    local member = "UnitFrames:player.portraitFade"
+    local function offered() for _, k in ipairs((F.AddMenu(id))) do if k == member then return true end end return false end
+    T.falsy(offered(), "on the frame: not offered")
+    DUI:Set("UnitFrames", "player.portraitAt", "free")
+    T.truthy(offered(), "on its own: offered, its own fade switch still off")
+    T.eq(select(2, F.AddMenu(id))[member], "Player portrait")
+
+    -- The frame never fades; the group fades away.
+    settle()
+    F.JoinGroup(id, member)
+    local list = DUI:Get("general", "fadeGroups")
+    for _, g in ipairs(list) do
+        if g.id == id then g.fade.mode, g.fade.alpha, g.fade.delay, g.fade.mouseover = "always", 0, 0, false end
+    end
+    DUI:Set("general", "fadeGroups", list)
+    settle()
+    T.eq(f:GetAlpha(), 1, "the frame keeps its own fade")
+    T.eq(h:GetAlpha(), 0, "the portrait fades with its group")
+
+    F.LeaveGroup(id, member)
+    settle()
+    T.eq(h:GetAlpha(), 1, "out of the group: back with its frame")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

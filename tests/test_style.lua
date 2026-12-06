@@ -552,6 +552,67 @@ T.test("game text: the hotkey font keeps its faces for the range dot", function(
     _G.NumberFontNormalSmall, _G.NumberFontNormalSmallGray = nil, nil
 end)
 
+-- A plugin's own named fonts (DaylightUI.API 1.26, me.OwnFonts) are left out of
+-- the game text pass, the way Daylight UI's own families are.
+T.test("game text: a plugin's own fonts keep their face", function()
+    local fam, members, small
+    local function setup()
+        _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+        _G.GameFontNormal = fakeFont("Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
+        fam, members = fakeFamily({ roman = "Fonts\\pinline.ttf", russian = "Fonts\\pinline_cyr.ttf" }, 14, "OUTLINE")
+        small = fakeFont("Fonts\\pinline.ttf", 9, "")
+        _G.PinlineFont, _G.PinlineSmall = fam, small
+        _G.GetFonts = function() return { "GameFontNormal", "PinlineFont", "PinlineSmall" } end
+    end
+    setup()
+    local DUI = stub.Load()
+    DUI:Set("general", "font", "fira")
+    DUI:Set("general", "gameText", true)
+    DUI = relog(setup, { login = false })
+    local me = DUI.API.For("Pinline")
+    T.eq(me.OwnFonts(PinlineFont, "PinlineSmall", "NoSuchFont", {}), 2, "two fonts kept, the rest ignored")
+    stub.FireEvent("PLAYER_LOGIN"); stub.RunTimers()
+    local fira = DUI.Style.FONTS.fira.file
+    T.eq(GameFontNormal.face, fira, "the game's text takes the face")
+    T.eq(members.roman.face, "Fonts\\pinline.ttf", "the plugin's family member keeps its face")
+    T.eq(members.russian.face, "Fonts\\pinline_cyr.ttf")
+    T.eq(fam.face, "Fonts\\pinline.ttf", "the family's own font too")
+    T.eq(small.face, "Fonts\\pinline.ttf", "named by its global name")
+    T.eq(members.roman.size, 14); T.eq(members.roman.flags, "OUTLINE")
+    _G.STANDARD_TEXT_FONT, _G.GetFonts, _G.GameFontNormal, _G.PinlineFont, _G.PinlineSmall = nil, nil, nil, nil, nil
+end)
+
+-- A plugin that names its fonts after the pass ran (its own PLAYER_LOGIN runs
+-- after Daylight UI's): they get back what they had before the pass.
+T.test("game text: fonts named after the pass get their face back", function()
+    local fam, members, untouched
+    local function setup()
+        _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+        fam, members = fakeFamily({ roman = "Fonts\\pinline.ttf", russian = "Fonts\\FRIZQT___CYR.TTF" }, 14, "OUTLINE")
+        untouched = fakeFont("Fonts\\later.ttf", 10, "")
+        _G.PinlineFont = fam
+        _G.GetFonts = function() return { "PinlineFont" } end
+    end
+    setup()
+    local DUI = stub.Load()
+    DUI:Set("general", "font", "fira")
+    DUI:Set("general", "gameText", true)
+    DUI = relog(setup)
+    local fira = DUI.Style.FONTS.fira.file
+    T.eq(members.roman.face, fira, "the pass took it first")
+    local sets = 0
+    local real = untouched.SetFont
+    untouched.SetFont = function(...) sets = sets + 1 return real(...) end
+    T.eq(DUI.API.For("Pinline").OwnFonts(PinlineFont, untouched), 2)
+    T.eq(members.roman.face, "Fonts\\pinline.ttf", "its member's face is back")
+    T.eq(members.roman.size, 14); T.eq(members.roman.flags, "OUTLINE")
+    T.eq(fam.face, "Fonts\\pinline.ttf", "the family's own font too")
+    T.eq(sets, 0, "a font the pass never touched isn't set")
+    DUI:Set("general", "font", "barlow"); stub.RunTimers()
+    T.eq(members.roman.face, "Fonts\\pinline.ttf", "a repaint leaves it alone")
+    _G.STANDARD_TEXT_FONT, _G.GetFonts, _G.PinlineFont = nil, nil, nil
+end)
+
 -- The tooltip fonts are set from a setting, so they change in the session: on a
 -- family member by member, and only what differs (a SetFont redraws every text).
 T.test("game fonts: SetObjectFont sets a family member by member, once", function()

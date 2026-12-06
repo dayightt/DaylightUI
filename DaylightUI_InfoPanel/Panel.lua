@@ -507,6 +507,8 @@ function Panel.Look(f, look, shell)
         -- Its own opacity, Border color and Shadow color, else the look's.
         s.opts.borderAlpha = own and tonumber(own.borderAlpha) or nil
         s.opts.colorsFrom = own
+        -- A bar's Border glow menu, read whichever border it wears.
+        s.opts.glowFrom = type(shell) == "table" and shell or nil
     end
 end
 

@@ -55,12 +55,12 @@ wrong" below).
 
 ```lua
 local API = DaylightUI.API
-print(API.major, API.minor)   -- 1, 25
+print(API.major, API.minor)   -- 1, 26
 ```
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 26 }` for `me.OwnFonts`, Daylight UI's settings in your own window (`API.SettingRows`, `API.SettingInfo`, `API.GetDefault`, `API.IsDefault`, `me.SetSetting`, `me.ResetSetting`), each meter window's `path` and `SettingChanged`'s source (1.26), `{ 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -347,7 +347,7 @@ end, "MyAddon")
 | `FrameRemoved` | kind, frame, unit, isPreview | A frame lets its unit go. A reused frame gets this for the old unit before `FrameUnitChanged`. |
 | `FrameStyled` | kind, frame, unit, isPreview | Daylight UI repainted the frame (settings changed). Redo your own look here. |
 | `StyleChanged` | | The player changed the font, accent or another look setting. |
-| `SettingChanged` | scope, path, value | Any Daylight UI setting changed. |
+| `SettingChanged` | scope, path, value, source | Any Daylight UI setting changed. Since 1.26, `source` says who changed it: `"player"` (a row of the options window), `"plugin:<name>"` (`me.SetSetting`, `me.ResetSetting`, `me.Set`), `"hold"` (a plugin's `me.Override` or stand-in taking it, or giving it back), or `nil` (Daylight UI itself: the setup guide, a profile, a custom row). Skip your own echo with `source == "plugin:MyAddon"`. `value` is the saved value. |
 | `TestModeChanged` | | `/dui test` turned on or off. |
 | `UnlockChanged` | | `/dui unlock` or lock. |
 | `Login` | | Daylight UI finished loading for this character. |
@@ -606,6 +606,37 @@ saved values stay, so they come back with it.
   `API.GetSetting("UnitFrames", "raid.width")`. `nil` when that module is off.
 - `API.IsModuleEnabled(name)`: `"UnitFrames"`, `"Nameplates"`, `"ActionBars"`, `"Buffs"`,
   `"Tooltip"`, `"InfoPanel"`, `"Quests"`, `"Chat"`, `"Bags"`, `"Skins"`, `"QoL"`.
+
+### Daylight UI's settings in your own window (1.26)
+
+Show Daylight UI's settings in a window of yours and save them as the player's own, exactly as its
+options window does. A setting is found by its options row, so only settings that have one can be
+read this way or saved, and each row brings its checks along: its range, its choices, a reload
+question, its module told.
+
+- `API.SettingRows(scope, meterWindow)`: every row saving one of `scope`'s settings (`"general"` or a
+  module), in the options window's order. Each is your own copy: `{ scope, path, type, label, desc,
+  page, group, order, value, default, isDefault, disabled, locked, hidden, heldBy, invert, reload,
+  restart }`, plus `min, max, step, unit` for a `"slider"` (`unit` `"%"` means 0 to 1 shown as a
+  percent), `choices` (`{ key, text }` each, in the menu's order) for a `"dropdown"` or `"ends"`,
+  `alpha` for a `"color"` (`{ r, g, b(, a) }`). `"gradient"` is `{ lo = rgb, hi = rgb }`; `"ends"`
+  is a bar end's menu (`"straight"`, `"slash"`, `"backslash"`), which saves two switches.
+  `meterWindow`: a damage meter window's id from `API.MeterWindows()`, so the Info Panel's meter
+  rows are that window's (left out: the one the Meters page has picked).
+- `API.SettingInfo(scope, path)`: one row, the same table, or `nil` when no row saves it. A meter
+  window's: its `path` from `API.MeterWindows()` plus the setting, `"meters.windows.w2.rowHeight"`.
+- `API.GetDefault(scope, path)`, `API.IsDefault(scope, path)`: as the row's reset arrow sees it.
+- `me.SetSetting(scope, path, value)`: saves it, as a click on the row would. `true`, or `false`
+  and why: `"no row"`, `"locked"` (the row doesn't apply now), `"hidden"`, `"disabled"`
+  (grayed out), `"value"` (the wrong type, out of range, not one of the choices), `"refused"`.
+  A slider's value lands on its step. Only from a control the player uses.
+- `me.ResetSetting(scope, path)`: back to its default, as the reset arrow does. The same answers.
+
+Values are the row's own, the way the options window shows them: a switch shown flipped
+(`invert = true`: General > Gradients' "Gradients" switch saves `gradients.off`) takes and gives its shown
+on/off; `API.GetSetting` and `SettingChanged` keep giving the saved value. Saving a setting another
+plugin holds with `me.Override` takes it back from that plugin, as the player's own change does
+(`heldBy` names the plugin holding it).
 
 ## Join in: movers, fade, test mode, commands, skins
 
@@ -913,7 +944,7 @@ the meter rows take `Paint` like the other frames.
 
 | Call | What it does |
 |---|---|
-| `API.MeterWindows()` | Every meter window: `{ id, kind, name, mode }` each. `id` is `"main"` (the panel's meter), `"threat"`, or the player's own (`"w2"`...); `kind` is `"meter"`, `"threat"` or `"summary"`. |
+| `API.MeterWindows()` | Every meter window: `{ id, kind, name, mode, path }` each (`path` since 1.26: where its settings live, for `API.SettingInfo`). `id` is `"main"` (the panel's meter), `"threat"`, or the player's own (`"w2"`...); `kind` is `"meter"`, `"threat"` or `"summary"`. |
 | `API.GetMeterWindow(id)` | The window's frame, to put something beside it. |
 | `API.MeterRows(id)` | Everyone it shows now, in order: `{ rank, name, class, amount, perSecond, isMine, guid, mode, window, sample }`. In a fight names and amounts can be secrets: hand them to `SetText` or a bar, never compare them. |
 | `API.MeterModes()` | Every mode: `{ key, name, group }` (`"damage"`, `"dps"`, `"healing"`, `"deaths"`...). |
@@ -1248,7 +1279,8 @@ once a plugin adds a style) as `"YourPlugin:hard"`. Picked, it draws every frame
 UI makes: unit frames, bars, plates, windows, panels, tooltips.
 
 - `hide`: any of `"border"` (the outline and its corners), `"band"` (the heavy border's warm band and
-  lit line), `"shadow"`, `"background"`, `"bevel"`. Daylight UI still lays them out, then hides them.
+  lit line), `"shadow"` (the border glow too), `"background"`, `"bevel"`. Daylight UI still lays them
+  out, then hides them.
 - `layout(layer, look)` runs after each layout of a shell: when it's made, resized, and on every
   look change. `layer` is a frame of the shell's own, the same size; keep your textures on it and
   place them again each call. `look`: `borderPx`, `cornerPx`, `shadowPx` (screen pixels, already
@@ -1342,7 +1374,9 @@ puts those settings back to how Daylight UI ships them.
 `windowBar`, `windowBack`, `shellStyle`, `windowMotion`, `buttonGlow`, `soundKinds` (by kind:
 `windows`, `clicks`, `toggles`, `snaps`, `confirms`), and the border and shadow ones: `heavyBorder`,
 `gradientBorder`, `borderPx`, `cornerPx`, `borderAlpha`, `shadowPx`, `shadowAlpha`, `windowAlpha`,
-`windowTint`, `windowTintColor`, `borderColor`, `borderCustom`, `shadowColor`, `shadowCustom`.
+`windowTint`, `windowTintColor`, `borderColor`, `borderCustom`, `shadowColor`, `shadowCustom`, and
+the border glow's: `glow`, `glowColor`, `glowCustom`, `glowCustom2`, `glowPx`, `glowAlpha`,
+`glowBlend`, `glowShadow`, `glowCore`, `glowTight`.
 Anything else (a frame's spot, a module switch, a gameplay setting) is left out with one chat line,
 and so is a value of the wrong kind or a font Daylight UI doesn't know. Name your own shell style,
 motion, accent and sound set by their full key (`"MyPlugin:glow"`); with your plugin off they draw
@@ -1472,6 +1506,7 @@ with the error said once. Call `AddGlowStyle` again with the same key to change 
 | `API.Media(file)` | A file in Daylight UI's media folder, used where it is. |
 | `API.IsAfkScreen()` | The AFK screen is up. Events `AfkScreenShown`, `AfkScreenHidden`. |
 | `me.Override(scope, path, value)` | One of Daylight UI's settings changed for a while (hide the fishing water while your mode runs). Never saved: `API.Off(handle)`, logging out or the player changing it puts theirs back. One plugin per setting. Since 1.23: `me.Override(scope, { [path] = value, ... })` holds many with one handle and one redraw; values may be tables (colors); called before login or before the module is up, it waits and goes in before the module draws anything; a crash can't leave your value in the player's profile (it's put back at their next login); the setting's row in the options says your plugin holds it. |
+| `me.OwnFonts(font, ...)` (1.26) | Your own named font objects (or their global names), left alone by the "Use this font for the game's text" option, which otherwise gives Daylight UI's font to every named font there is at login. Named after that pass ran, they get back what they had. Returns how many were fonts. |
 | `me.FilterShop(fn(item))` | Return `false` to leave an item off the vendor window's shelf (`item.index`, `name`, `link`...). `API.RefreshShop()` fills it again. |
 
 A tooltip addon needs nothing from Daylight UI: plain `GameTooltip:AddLine` and `AddDoubleLine`

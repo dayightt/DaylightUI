@@ -170,6 +170,7 @@ for _, bar in ipairs({ "xp", "rep" }) do
     shell.borderAlpha = gd.borderAlpha
     shell.borderColor, shell.borderCustom = gd.borderColor, DaylightUI.DB.Copy(gd.borderCustom)
     shell.shadowColor, shell.shadowCustom = gd.shadowColor, DaylightUI.DB.Copy(gd.shadowCustom)
+    DaylightUI.DB.GlowDefaults(shell)
 end
 
 -- Before that, an own border took the panel's opacity: one already switched on

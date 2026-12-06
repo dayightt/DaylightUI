@@ -325,6 +325,8 @@ function Bars.PaintBack(def, rect)
     f.opts.borderPx = (not L.backBorder) and 0 or nil
     f.opts.shadowAlpha = (not L.backBorder) and 0 or nil
     f.opts.noBevel = true
+    -- With a border it wears the bar's own Border glow in its buttons' place.
+    f.opts.glowFrom, f.opts.glowOff = L, (not L.backBorder) or nil
     f.shell = DUI.Style.Shell(f, f.opts)
     f:Show()
 end
