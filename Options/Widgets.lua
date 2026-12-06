@@ -3314,6 +3314,11 @@ function W.FormatValue(item, v)
         return t .. " s"
     end
     if item.unit == "c" then return string.format("%d c", math.floor(v + 0.5)) end
+    -- Stored in yards, the game's unit; shown in meters when the player picked them.
+    if item.unit == "yd" then
+        if DUI.Distance.Meters() then return DUI.Distance.Short(v, true) end
+        return tostring(math.floor(v + 0.5))
+    end
     if (item.step or 1) < 1 then return string.format("%.2f", v) end
     return tostring(math.floor(v + 0.5))
 end
@@ -3324,6 +3329,7 @@ function W.ParseValue(item, text)
     local n = tonumber((string.gsub(text or "", "[^%d%.%-]", "")))
     if not n then return nil end
     if item.unit == "%" then n = n / 100 end
+    if item.unit == "yd" and DUI.Distance.Meters() then n = n / DUI.Distance.PER_YARD end
     -- "71" on a scale that tops out at 1.15x is a percent, as it was when this
     -- slider showed whole percents.
     if item.free and item.unit == "x" and item.max and n > item.max and n >= 10 then n = n / 100 end
@@ -5406,6 +5412,9 @@ function W.Chip(parent, text)
         W.Tint(b.edge, C.cardEdge, (C.cardEdge[4] or 1) * (1 - f))
         if f > 0.5 then
             W.TextColor(b.text, W.OnAccent())
+        elseif b.ink then
+            -- A chip that stands for something with its own color (a roll's pick).
+            W.TextColor(b.text, b.ink)
         else
             W.TextColor(b.text, b.glow > 0.5 and C.text or C.dim)
         end
@@ -5582,6 +5591,11 @@ end
 -- reload: Yes reloads the UI. Addon code can't call ReloadUI, so Yes is then a
 --   secure /reload button over the footer's, out of combat only, and onYes runs
 --   first in that click. In combat the question waits for the fight to end.
+-- macro = "text" or function(value) -> text: Yes runs this macro as the game's
+--   own code would, the same way as reload (the game's guild /ginvite, /gremove...,
+--   which it refuses from addon code). With input, the function gets the box's
+--   trimmed text; nothing runs when it returns nil. Enter can't press it: only a
+--   click can.
 -- onClose: Escape and the X run this instead of onNo, for a question whose No
 --   button means more than "not now" (the clash box's Keep both).
 -- onYes and onNo run inside the click, since the game refuses some calls from
@@ -5605,10 +5619,37 @@ end
 
 local askShow
 
+-- A question whose Yes is a secure macro (reload or macro).
+local function askSecure(spec) return spec ~= nil and (spec.reload == true or spec.macro ~= nil) end
+
+-- The macro Yes runs for this answer, or nil for none.
+local function askMacro(spec, value)
+    if spec.reload then return "/reload" end
+    local m = spec.macro
+    if type(m) == "function" then
+        local ok, text = DUI.SafeReturn(m, value)
+        m = ok and text or nil
+    end
+    if type(m) ~= "string" or m == "" then return nil end
+    return m
+end
+
+-- The box's answer as onYes gets it: the trimmed text, the copper, or nil.
+local function askValue(f, spec)
+    if spec.input then return strtrim(f.input:GetText() or "") end
+    if spec.money then return f.coins.Copper() end
+end
+
+-- An empty answer that onYes isn't called for.
+local function askNone(spec, value)
+    return (spec.input and value == "" and not spec.input.empty)
+        or (spec.money and value == 0 and not spec.money.empty)
+end
+
 local function askNext()
     local spec = table.remove(askQueue, 1)
     if not spec then return end
-    if spec.reload and InCombatLockdown() then
+    if askSecure(spec) and InCombatLockdown() then
         DUI.AfterCombat(function() W.Ask(spec) end, "ask:" .. (spec.key or "reload"))
         return askNext()
     end
@@ -5633,19 +5674,20 @@ local function askAnswer(yes)
     local f = askBox
     local spec = f and f.spec
     if not spec then return end
-    local value
-    if spec.input then value = strtrim(f.input:GetText() or "") end
-    if spec.money then value = f.coins.Copper() end
+    local value = askValue(f, spec)
     askLetGo(f)
     if yes then
-        local none = (spec.input and value == "" and not spec.input.empty)
-            or (spec.money and value == 0 and not spec.money.empty)
+        local none = askNone(spec, value)
         if not none and spec.onYes then
             DUI.SafeCall(spec.onYes, value)
         end
-        -- Pressed without the secure button (a controller, or it couldn't be
-        -- made): addon code can't reload, so say how.
-        if spec.reload then DUI.Print(L["Type /reload to finish."]) end
+        -- Pressed without the secure button (it couldn't be made): addon code
+        -- can't run it, so say how.
+        if spec.reload then DUI.Print(L["Type /reload to finish."])
+        elseif spec.macro and not none then
+            local macro = askMacro(spec, value)
+            if macro then DUI.Print(string.format(L["Type %s to finish."], macro)) end
+        end
     elseif spec.onNo then
         DUI.SafeCall(spec.onNo)
     end
@@ -5678,11 +5720,16 @@ local function askShowReload(f)
         b:SetAttribute("macrotext", "/reload")
         b:RegisterForClicks("LeftButtonUp")
         b:SetAttribute("useOnKeyDown", false)   -- nil follows the key-down CVar, which would ignore the Up click
-        -- onYes before the /reload; the box lets go only after it, so nothing
+        -- The macro is read from the answer as the click comes (a typed name),
+        -- then onYes runs before it; the box lets go only after it, so nothing
         -- hides the button while its own click runs.
-        b:SetScript("PreClick", function()
+        b:SetScript("PreClick", function(self)
             local spec = W.Asking()
-            if spec and spec.onYes then DUI.SafeCall(spec.onYes) end
+            if not spec then self:SetAttribute("macrotext", nil); return end
+            local value = askValue(askBox, spec)
+            local none = askNone(spec, value)
+            self:SetAttribute("macrotext", not none and askMacro(spec, value) or nil)
+            if not none and spec.onYes then DUI.SafeCall(spec.onYes, value) end
         end)
         b:SetScript("PostClick", function()
             if W.Asking() then askLetGo(askBox) end
@@ -5713,7 +5760,8 @@ local function askBuild()
     f.preview = CreateFrame("Frame", nil, f.host)
     f.preview:Hide()
     f.input = W.Input(f.host)
-    f.input:SetScript("OnEnterPressed", function() askAnswer(true) end)
+    -- Enter can't press a secure Yes: only a click on it can.
+    f.input:SetScript("OnEnterPressed", function() if not askSecure(f.spec) then askAnswer(true) end end)
     f.input:SetScript("OnEscapePressed", function() askAnswer(false) end)
     -- input.onKey(box, key): a question's own keys, such as Up/Down through sent lines.
     f.input:HookScript("OnKeyDown", function(box, key)
@@ -5740,10 +5788,10 @@ local function askBuild()
     -- over it, as a mouse click does. The footer's own Yes can't reload (addon
     -- code can't), so without this A only printed "Type /reload".
     f.padKeys = {
-        { key = "A", label = RELOADUI or L["Reload"],
+        { key = "A", label = function() return f.spec and not f.spec.reload and f.spec.yes or RELOADUI or L["Reload"] end,
           when = function(stop)
               local spec = f.spec
-              return spec ~= nil and spec.reload == true
+              return askSecure(spec)
                   and stop == f.foot.buttons[1] and askReload ~= nil and askReload:IsShown()
           end,
           secure = function() return { type = "click", clickbutton = askReload } end },
@@ -5752,7 +5800,7 @@ local function askBuild()
     Win.Keys(f, function(key)
         if key == "ESCAPE" then askClose(); return true end
         -- Enter can't reload: only a click on the secure button can.
-        if (key == "ENTER" or key == "NUMPADENTER") and f.spec and not f.spec.reload then
+        if (key == "ENTER" or key == "NUMPADENTER") and f.spec and not askSecure(f.spec) then
             return f.foot:Press(1)
         end
     end)
@@ -5832,11 +5880,11 @@ askShow = function(spec)
         f.input:HighlightText()
     end
     if money then f.coins.Focus() end
-    if spec.reload then askShowReload(f) else askHideReload() end
+    if askSecure(spec) then askShowReload(f) else askHideReload() end
 end
 
 function W.Ask(spec)
-    if spec.reload and InCombatLockdown() then
+    if askSecure(spec) and InCombatLockdown() then
         DUI.AfterCombat(function() W.Ask(spec) end, "ask:" .. (spec.key or "reload"))
         return
     end
@@ -5876,7 +5924,7 @@ end
 DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function()
     askHideReload(true)
     local spec = W.Asking()
-    if not (spec and spec.reload) then return end
+    if not askSecure(spec) then return end
     askBox.spec = nil
     DUI.Win.KeysOn(askBox, false)
     DUI.Win.Close(askBox)

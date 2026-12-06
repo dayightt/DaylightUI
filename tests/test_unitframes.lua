@@ -546,7 +546,7 @@ T.test("the wedge's mask sits on its back side, so only the triangle shows", fun
     local p, rel, rp = m:GetPoint(1)
     T.eq(p, "TOPRIGHT", "a bar growing left: the mask hangs off the wedge's right")
     T.eq(rel, f.heals.wedge); T.eq(rp, "TOPRIGHT")
-    T.eq(m.__texture, DaylightUI.MEDIA .. "mask-trail-l.png")
+    T.truthy(m.__texture:find("mask%-trail%-l%-sharp"), "a crisp trail-l cut")
     local g = make({ unit = "player", label = "Player", power = true, slant = "right", tab = true },
         { width = 220, height = 50, powerHeight = 13, showName = true, showPercent = true, slant = true })
     p = g.heals.wedge.mask:GetPoint(1)
@@ -638,7 +638,7 @@ T.test("bar ends: on a flipped end, heals, shields, overheal and overshield lean
         T.eq(e2, edge); T.near(c2, cut); T.eq(u2, true, "the segment's edge is flipped too")
         -- The wedge fills the triangle the flipped edge leaves: the left end's
         -- trail turned round, which is the right end's cut image.
-        T.eq(s.wedge.mask.__texture, DaylightUI.MEDIA .. "mask-slant-r.png")
+        T.truthy(s.wedge.mask.__texture:find("mask%-slant%-r%-sharp"), "a crisp slant-r cut")
         T.truthy(s.wedge:IsShown())
         for _, tex in ipairs({ s:GetStatusBarTexture(), s.wedge:GetStatusBarTexture() }) do
             T.truthy(#(tex.__masks or {}) <= 3)
@@ -647,7 +647,7 @@ T.test("bar ends: on a flipped end, heals, shields, overheal and overshield lean
     -- The overheal past the frame's end is cut by that end: the left end leans under.
     local clipped = false
     for _, m in ipairs(f.heals:GetStatusBarTexture().__masks or {}) do
-        if m.__texture == DaylightUI.MEDIA .. "mask-trail-r.png" then clipped = true end
+        if m.__texture:find("mask%-trail%-r%-sharp") then clipped = true end
     end
     T.truthy(clipped, "overheal is cut along the flipped end")
     -- The overshield and its line stay inside both ends.
@@ -1760,6 +1760,49 @@ T.test("focus target: its own small frame beside the focus, set up like the targ
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("pet target: off by default, beside the pet, following the pet's target and leaving with the pet", function()
+    local DUI, ns = stub.Load({ module = true })
+    local f = ns.frames.pettarget
+    T.truthy(f, "made")
+    T.eq(f.unitToken, "pettarget")
+    T.eq(DUI:Get("UnitFrames", "pettarget.enabled"), false, "off until a player turns it on")
+    T.eq(DUI:Get("UnitFrames", "pettarget.width"), DUI:Get("UnitFrames", "targettarget.width"), "the target of target's size")
+    local _, rel = f:GetPoint(1)
+    T.eq(rel, ns.frames.pet, "hangs beside the pet")
+    DUI:Set("UnitFrames", "pettarget.enabled", true)
+    stub.RunTimers()
+    stub.SetUnits({ player = { name = "Me", class = "HUNTER", isPlayer = true, health = 10, maxHealth = 10 },
+        pet = { name = "Cat", reaction = 5, health = 10, maxHealth = 10 },
+        pettarget = { name = "Boar", reaction = 2, health = 50, maxHealth = 100 } })
+    stub.FireEvent("UNIT_TARGET", "pet")
+    T.eq(f.nameText.__text, "Boar", "who your pet is attacking")
+    -- Sent at another mob, and a new pet with a target of its own: each redraws.
+    stub.units.pettarget = { name = "Wolf", reaction = 2, health = 30, maxHealth = 100 }
+    stub.FireEvent("UNIT_TARGET", "pet")
+    T.eq(f.nameText.__text, "Wolf")
+    stub.units.pettarget = { name = "Kobold", reaction = 2, health = 30, maxHealth = 100 }
+    stub.FireEvent("UNIT_PET", "player")
+    T.eq(f.nameText.__text, "Kobold", "a summoned pet's target")
+    -- Another unit's target changing leaves it alone.
+    stub.units.pettarget = { name = "Ogre", reaction = 2, health = 30, maxHealth = 100 }
+    stub.FireEvent("UNIT_TARGET", "party1")
+    T.eq(f.nameText.__text, "Kobold")
+    local found
+    for _, page in ipairs(ns.OPTIONS.pages) do if page.id == "pettarget" then found = page end end
+    T.truthy(found, "its own options page")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("pet target: a profile from before it existed gets no frame after the upgrade", function()
+    local _, ns = stub.Load({ module = true })
+    local p = { modules = { UnitFrames = { groupFrames = 28, pet = { width = 120 } } }, positions = {}, general = {} }
+    ns.UpgradeGroupFrames(p)
+    local saved = p.modules.UnitFrames.pettarget
+    T.truthy(saved == nil or saved.enabled ~= true, "nothing switched on")
+    T.eq(ns.DEFAULTS.pettarget.enabled, false, "and off by default")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("unit frames: fade through the engine and multiply with the range fade", function()
     local DUI, ns = stub.Load({ module = true })
     stub.SetUnits({ player = { name = "Me", class = "WARRIOR", isPlayer = true, health = 10, maxHealth = 10 } })
@@ -1798,7 +1841,8 @@ T.test("unit frames: frames that only show with your target have no Show with a 
             T.truthy(row, id .. " still has the row for the Fade page's lookups")
             T.truthy(row and row.hidden and row.hidden(get), id .. ": " .. field .. " hidden")
         end
-        T.falsy(fadeRow(id, "mouseover").hidden, id .. ": the other rows stay")
+        local mo = fadeRow(id, "mouseover")
+        T.falsy(mo.hidden and mo.hidden(get), id .. ": the other rows stay")
     end
     for _, id in ipairs({ "player", "focus", "pet" }) do
         local row = fadeRow(id, "target")
@@ -2265,7 +2309,7 @@ T.test("unit frames: each frame has a Name tab with its name rows, and Text keep
     local NAME = { showName = true, nameColor = true, nameLimitLen = true, namePos = true, nameX = true, nameY = true }
     local TEXTY = { showPercent = true, healthText = true, showPowerText = true }
     local function field(it) return type(it.key) == "string" and string.match(it.key, "%.([^%.]+)$") end
-    for _, id in ipairs({ "player", "target", "focus", "party", "arena", "targettarget", "focustarget", "partyTarget", "pet", "raid" }) do
+    for _, id in ipairs({ "player", "target", "focus", "party", "arena", "targettarget", "focustarget", "pettarget", "partyTarget", "pet", "raid" }) do
         local page = DUI.Options.GetPage("UnitFrames." .. id)
         T.truthy(page, id .. " has its page")
         local nameCard, textCard, tabCard

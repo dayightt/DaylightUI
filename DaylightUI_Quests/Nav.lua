@@ -231,10 +231,7 @@ end
 
 local function distText(d)
     if not d then return "" end
-    local n = math.floor(d + 0.5)
-    local s = n < 1000 and tostring(n) or AbbreviateNumbers(n)
-    local fmt = _G.IN_GAME_NAVIGATION_RANGE
-    return type(fmt) == "string" and string.format(fmt, s) or s
+    return DUI.Distance.Live(d)
 end
 
 local function targetAlpha(clamped, d)

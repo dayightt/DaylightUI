@@ -36,7 +36,7 @@ local function angleRows(o)
           disabled = function(get) return dis(get) or get(o.own) ~= true end, hidden = o.hidden },
     }
 end
-local INNER_END = { target = "left", targettarget = "left", arena = "left" }
+local INNER_END = { target = "left", targettarget = "left", pettarget = "left", arena = "left" }
 local function frameEndRows(prefix, id, name, disabled, portrait, note)
     local k = function(s) return prefix .. "." .. s end
     local inner = INNER_END[id] or "right"
@@ -976,7 +976,7 @@ end
 -- "Copy from" (ns.CopyFrame): a card at the end of each frame's page. id is
 -- the page's settings key, hidden (optional) hides the card.
 local COPY_NAMES = { player = "Player", target = "Target", focus = "Focus", targettarget = "Target of Target", focustarget = "Focus Target",
-                     pet = "Pet", party = "Party", raid = "Raid 10", raid20 = "Raid 20", raid40 = "Raid 40",
+                     pet = "Pet", pettarget = "Pet Target", party = "Party", raid = "Raid 10", raid20 = "Raid 20", raid40 = "Raid 40",
                      arena = "PvP Frames", partyTarget = "Party Targets" }
 local copyPick = {}
 local function copyCard(id, hidden)
@@ -2357,6 +2357,15 @@ local function framePage(id, label, desc, opts)
             desc = "Zzz on your portrait ring while you rest in an inn or city.", disabled = shown }
         extras[#extras + 1] = { type = "slider", key = k("restSize"), label = "Resting size", min = 0.5, max = 2, step = 0.05, unit = "%",
             desc = "How big the resting Zzz is.", disabled = shown }
+        local restOff = function(get) return shown(get) or get(k("showResting")) == false end
+        extras[#extras + 1] = { type = "dropdown", key = k("restPos"), label = "Resting position", values = HOME_SPOTS,
+            order = HOME_ORDER, desc = "Where the Zzz sits: with the portrait or name tab, or any spot on or around the frame. You can also drag it in Design mode.",
+            disabled = restOff }
+        local restHome = function(get) return restOff(get) or get(k("restPos")) == UF.ICON_HOME end
+        extras[#extras + 1] = { type = "slider", key = k("restX"), label = "Resting left / right", min = -50, max = 50, step = 1,
+            desc = "Nudges the Zzz sideways. Not while it sits with the portrait or name tab.", unit = "px", disabled = restHome }
+        extras[#extras + 1] = { type = "slider", key = k("restY"), label = "Resting up / down", min = -50, max = 50, step = 1,
+            desc = "Nudges the Zzz up or down. Not while it sits with the portrait or name tab.", unit = "px", disabled = restHome }
     end
     if opts.combat then
         extras[#extras + 1] = { type = "toggle", key = k("showThreat"), label = "Red ring in combat",
@@ -3058,6 +3067,9 @@ ns.OPTIONS = { pages = {
           showLabel = "Show party targets", showDesc = "A small frame beside each party member showing who they're targeting." }),
     framePage("pet", "Pet", "Your pet or minion.", { happiness = true, power = true, powerToggle = true, powerPos = true, healthText = true, textPos = true,
         tab = true, small = true, portrait = true, auras = PET_AURA_GROUPS }),
+    framePage("pettarget", "Pet Target", "Who your pet is attacking.", { healthText = true, textPos = true,
+        power = true, powerToggle = true, powerPos = true, portrait = true,
+        showLabel = "Show pet target", showDesc = "A small frame beside your pet showing who it's attacking. Click it to target that too." }),
 
     { id = "colors", label = "Look", desc = "The frames' shape, class icons, and the bars' and names' colors on every unit frame.", groups = {
         { label = "Frame shape", items = {
@@ -3351,8 +3363,14 @@ ns.OPTIONS = { pages = {
             { type = "color", key = "swing.colors.ranged", label = "Ranged color", hidden = fillIsNot("swing.fill", "plain"),
               desc = "The ranged bar's color.",
               disabled = function(get) return get("swing.enabled") ~= true or get("swing.classColor") == true end },
+            { type = "toggle", key = "swing.cleaveOwn", label = "Cleave in its own color",
+              desc = "While Cleave waits for your next swing the melee bars take a color of their own (green), so a glance tells it from Heroic Strike. Off: every queued attack shares one color.",
+              disabled = function(get) return get("swing.enabled") ~= true or get("swing.queue") ~= true end },
             { type = "color", key = "swing.colors.queued", label = "Attack queued color", hidden = fillIs("swing.fill", "pair"),
-              desc = "The melee bars' color while Heroic Strike, Cleave or Maul waits for your next swing.", disabled = off("swing.enabled") },
+              desc = "The melee bars' color while Heroic Strike or Maul waits for your next swing, and Cleave too with Cleave in its own color off.", disabled = off("swing.enabled") },
+            { type = "color", key = "swing.colors.cleave", label = "Cleave queued color", hidden = fillIs("swing.fill", "pair"),
+              desc = "The melee bars' color while Cleave waits for your next swing.",
+              disabled = function(get) return get("swing.enabled") ~= true or get("swing.cleaveOwn") ~= true end },
             { type = "button", label = "Swing timer gradients", text = "Edit",
               desc = "Opens the Gradients page, where the Swing timers pairs are.",
               hidden = fillIsNot("swing.fill", "pair"),

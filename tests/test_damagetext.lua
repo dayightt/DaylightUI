@@ -296,17 +296,21 @@ T.test("damage numbers: the sample pops numbers in the picked font and recycles 
     local step = s.frame:GetScript("OnUpdate")
     T.truthy(step, "runs from the start: a sample made inside an open page gets no OnShow")
     for _ = 1, 200 do step(s.frame, 0.05) end   -- 10 seconds
-    local texts, shown = 0, 0
+    local texts, shown, yellow, white = 0, 0, 0, 0
     for _, r in ipairs({ s.frame:GetRegions() }) do
         if r:GetObjectType() == "FontString" then
             texts = texts + 1
             if r:IsShown() then
                 shown = shown + 1
                 T.eq(r:GetFont(), DUI.Style.FONTS.luckiest.file)
+                T.eq(select(3, r:GetFont()), "THICKOUTLINE", "the game's heavy outline")
+                local red, green, blue = r:GetTextColor()
+                if blue < 0.5 then yellow = yellow + 1 else white = white + 1 end
             end
         end
     end
     T.truthy(shown > 0, "numbers on screen")
+    T.truthy(yellow > 0 and white > 0, "spell hits yellow, melee hits white, as the game draws them")
     T.truthy(texts <= 8, "pooled, not one text per number (" .. texts .. ")")
     T.eq(#s.Parts(), 1)
     s.frame:Hide()

@@ -456,6 +456,30 @@ T.test("craft: a second click on the tab just picked keeps the window open", fun
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player's report: Blacksmithing's tab lit up but the window kept showing Mining,
+-- until a reload. A cast that opens nothing leaves the open profession's tab picked,
+-- and the next click opens the profession by its skill line.
+T.test("craft: a tab whose cast opened nothing stays honest; the next click opens it", function()
+    local ns = load()
+    local f = open(ns)
+    local cook = f.tabs[2]
+    cook.GetLeft, cook.GetBottom = function() return 560 end, function() return 500 end
+    cook:GetScript("OnEnter")(cook)
+    local b = _G.DaylightUICraftTab
+    stub.CastSpell = function() end   -- the cast goes nowhere
+    stub.Key(stub.SecureClick, b, "LeftButton", false)
+    frame(1)
+    T.eq(f.tab, 197, "still the open profession's tab")
+    T.eq(f.title:GetText(), "Tailoring")
+    T.eq(#PW.Calls("OpenTradeSkill"), 0, "the cast was the try")
+    stub.Key(stub.SecureClick, b, "LeftButton", false)   -- the mouse still on the tab
+    frame(20)
+    T.eq(PW.Calls("OpenTradeSkill")[1][1], 185, "opened by its skill line instead")
+    T.eq(f.title:GetText(), "Cooking")
+    T.eq(f.tab, 185)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("craft: in a fight a tab still opens a profession by its skill line", function()
     local ns = load()
     local f = open(ns)

@@ -568,6 +568,10 @@ function UI.SetPage(page, opts)
     end
     if banner then UI.Sunrise() end
     UI.SetVeil(opts.veil == true)
+    -- The game lists a window's controller stops once, when the window opens,
+    -- so each new page asks it to look again. Otherwise the D-pad can't reach
+    -- a page built later, and it stays on a button of the page that just left.
+    if DUI.Pad then DUI.Pad.Settle() end
 end
 
 -- Next on the page showing: its text, or nil to hide it until a choice is made.

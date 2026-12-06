@@ -196,12 +196,14 @@ function DT.Sample(parent)
         local fs = table.remove(spare) or f:CreateFontString(nil, "OVERLAY")
         local size = crit and look.crit or look.size
         if fs.file ~= look.file or fs.size ~= size then
-            fs:SetFont(look.file, size, "OUTLINE")
+            -- The game draws its numbers with a heavy outline.
+            fs:SetFont(look.file, size, "THICKOUTLINE")
             fs.file, fs.size = look.file, size
         end
         local amount = crit and math.random(1800, 3200) or math.random(300, 1200)
         fs:SetText(BreakUpLargeNumbers and BreakUpLargeNumbers(amount) or tostring(amount))
-        if crit then fs:SetTextColor(1, 0.86, 0.35) else DUI.Style.InkText(fs, "VALUE") end
+        -- Like the game: spell hits and crits yellow, melee hits white.
+        if crit or n % 2 == 1 then fs:SetTextColor(1, 0.86, 0.35) else DUI.Style.InkText(fs, "VALUE") end
         fs:SetAlpha(1)
         fs:Show()
         fs.t = 0

@@ -1182,7 +1182,12 @@ function Rows.Update()
                 closedNow = true
                 if Fx.GoneUp(item) then closedUp[id] = true end
             end
-            if closedNow then
+            -- An aura icon of Daylight UI's own has no effects of its own to fade it
+            -- out of a form it's left out of, so its piece goes here.
+            local offForm = item ~= nil and extra[item] == true and Fx.OffForm(p)
+            if offForm then
+                item = nil
+            elseif closedNow then
                 closed[id] = item
             elseif item and (always or not block.collapse or item:IsShown()) then
                 shown[id] = true

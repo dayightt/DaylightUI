@@ -3194,10 +3194,89 @@ T.test("new ranks: spells trained in the other talent set come back on this set'
     stub.slots[5] = nil
     stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 5)
     stub.cursor = nil
-    clock(10)
-    switch(2, { [4] = { texture = "t", spellID = 11567 } })
+    clock(10); stub.RunTimers()
+    switch(2,{ [4] = { texture = "t", spellID = 11567 } })
     switch(1, { [4] = { texture = "t", spellID = 11567 } })
     T.isnil(stub.slots[5], "taken off on purpose: stays empty")
+    T.isnil(GetCursorInfo(), "nothing left on the cursor")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Putting a spell back is only for the rank the game took off (a newer one was
+-- trained in the other set). A button that went empty while its spell is still
+-- in your spellbook is the set's own choice: a priest's unused buttons kept
+-- getting the other set's spells after going back to Primary, even on 2.6.2.
+T.test("new ranks: a switch never fills an empty button with a spell you still know", function()
+    login()
+    local RU = stub.actionbars.RankUp
+    local function clock(s) stub.now = (stub.now or 0) + s end
+    local function switch(to, bars)
+        stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", to, to == 1 and 2 or 1)
+        for slot = 1, 12 do stub.slots[slot] = bars[slot] end
+        stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 0)
+        clock(RU.SWAP_QUIET + 1)
+        stub.RunTimers()
+    end
+    stub.spells[596] = { name = "Prayer of Healing", rank = "Rank 1" }
+    stub.spells[2944] = { name = "Devouring Plague", rank = "Rank 1" }
+    stub.knownSpells[596], stub.knownSpells[2944] = true, true
+    switch(1, { [4] = { texture = "t", spellID = 596 } })
+    clock(10); stub.RunTimers()
+    -- The button empties without the spell on the cursor (the game did it, or
+    -- something the memory couldn't see): the name stays remembered.
+    stub.slots[4] = nil
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 4)
+    clock(10); stub.RunTimers()
+    switch(2, { [4] = { texture = "t", spellID = 2944 } })
+    clock(10); stub.RunTimers()
+    switch(1, {})
+    clock(10); stub.RunTimers()
+    T.isnil(stub.slots[4], "Prayer of Healing is still known: the empty button stays empty")
+    T.isnil(GetCursorInfo(), "nothing left on the cursor")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game can hand over the new set's bars before it says the set changed. Those
+-- slot changes belong to the new set, never to the one being left, or switching
+-- back fills that set's empty buttons with the other set's spells (seen in game:
+-- a priest's unused buttons got spells after going back to Primary).
+T.test("new ranks: bars that arrive before the switch event never leak into the other set", function()
+    login()
+    local RU = stub.actionbars.RankUp
+    local function clock(s) stub.now = (stub.now or 0) + s end
+    stub.spells[596] = { name = "Prayer of Healing", rank = "Rank 1" }
+    stub.spells[2944] = { name = "Devouring Plague", rank = "Rank 1" }
+    stub.spells[33076] = { name = "Prayer of Mending", rank = "Rank 1" }
+    stub.knownSpells[596], stub.knownSpells[2944], stub.knownSpells[33076] = true, true, true
+    -- Bars first, the switch event after: the order the game may use.
+    local function switch(to, bars)
+        for slot = 1, 12 do
+            stub.slots[slot] = bars[slot]
+            stub.FireEvent("ACTIONBAR_SLOT_CHANGED", slot)
+        end
+        stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", to, to == 1 and 2 or 1)
+        clock(RU.SWAP_QUIET + 1)
+        stub.RunTimers()
+    end
+    -- Primary: Prayer of Mending in 3, slot 4 unused, a macro in 5.
+    local primary = { [3] = { texture = "t", spellID = 33076 }, [5] = { texture = "t", macro = 7 } }
+    local secondary = { [3] = { texture = "t", spellID = 33076 }, [4] = { texture = "t", spellID = 596 },
+        [5] = { texture = "t", spellID = 2944 } }
+    switch(1, primary)
+    clock(10); stub.RunTimers()
+    switch(2, secondary)
+    clock(10); stub.RunTimers()
+    switch(1, primary)
+    clock(10); stub.RunTimers()
+    T.isnil(stub.slots[4], "Primary's unused button stays empty")
+    T.eq(stub.slots[5] and stub.slots[5].macro, 7, "Primary's macro stays")
+    switch(2, secondary)
+    clock(10); stub.RunTimers()
+    T.eq(stub.slots[4] and stub.slots[4].spellID, 596, "Secondary keeps Prayer of Healing")
+    T.eq(stub.slots[5] and stub.slots[5].spellID, 2944, "Secondary keeps Devouring Plague")
+    switch(1, primary)
+    clock(10); stub.RunTimers()
+    T.isnil(stub.slots[4], "still empty after another round")
     T.isnil(GetCursorInfo(), "nothing left on the cursor")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -3293,4 +3372,32 @@ T.test("action bars: spell costs show on the buttons, red while you're short", f
     stub.RunTimers()
     T.falsy(fs:IsShown(), "off: hidden")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("fade groups: three action bars, mouse on bar 2, bars 1 and 3 come back", function()
+    local DUI = login()
+    local Fade = DUI.Fade
+    local bars = { DaylightUIBar1, DaylightUIBar2, DaylightUIBar3 }
+    for _, f in ipairs(bars) do f.IsMouseOver = function() return false end end
+    local members = {}
+    for _, key in ipairs({ "main", "bar2", "left" }) do   -- Action Bar 1, 2, 3
+        DUI:Set("ActionBars", "bars." .. key .. ".fade.mode", "never")
+        members["ActionBars:bars." .. key .. ".fade"] = true
+    end
+    DUI:Set("general", "fadeGroups", { { id = 1, name = "Bars", members = members,
+        fade = { mode = "always", alpha = 0, delay = 1, mouseover = true, opacity = 1 } } })
+    stub.now = (stub.now or 0) + 2
+    Fade.Step()
+    for _ = 1, 120 do stub.RunOnUpdate(Fade.driver, 1 / 60) end
+    for i, f in ipairs(bars) do T.eq(f:GetAlpha(), 0, "bar " .. i .. " faded with its group") end
+    DaylightUIBar2.IsMouseOver = function() return true end
+    Fade.Step()
+    for _ = 1, 60 do stub.RunOnUpdate(Fade.driver, 1 / 60) end
+    T.eq(DaylightUIBar1:GetAlpha(), 1, "bar 1 back with bar 2 under the mouse")
+    T.eq(DaylightUIBar3:GetAlpha(), 1, "bar 3 back too")
+    DaylightUIBar2.IsMouseOver = function() return false end
+    stub.now = stub.now + 2
+    Fade.Step()
+    for _ = 1, 120 do stub.RunOnUpdate(Fade.driver, 1 / 60) end
+    for i, f in ipairs(bars) do T.eq(f:GetAlpha(), 0, "bar " .. i .. " fades again with the rest") end
 end)

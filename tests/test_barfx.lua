@@ -74,7 +74,7 @@ end)
 T.test("every page that owns bars has a Bar animation card", function()
     local _, ns = stub.Load({ module = true })
     local want = { player = 1, target = 1, focus = 1, party = 1, raid = 1, raid20 = 1, raid40 = 1, arena = 1, targettarget = 1,
-                   focustarget = 1, partyTarget = 1, pet = 1, castbars = 1, swing = 1, personal = 1 }
+                   focustarget = 1, pettarget = 1, partyTarget = 1, pet = 1, castbars = 1, swing = 1, personal = 1 }
     for _, page in ipairs(ns.OPTIONS.pages) do
         if want[page.id] then
             local found

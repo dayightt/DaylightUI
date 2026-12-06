@@ -184,3 +184,168 @@ T.test("api info: meter rows are painted with who they show; claimed colors stay
     r = row.name:GetTextColor()
     T.truthy(r ~= 0, "Daylight UI's colors back")
 end)
+
+-- 1.25: a key per player, and their breakdown as data.
+local function crew()
+    return {
+        { name = "Teft", sourceGUID = "Player-1", classFilename = "WARRIOR", totalAmount = 5000, isLocalPlayer = true },
+        { name = "Rock", sourceGUID = "Player-2", classFilename = "HUNTER", totalAmount = 2500 },
+        { name = "Chasmfiend", sourceGUID = "Creature-0-77", sourceCreatureID = 77, classFilename = "", totalAmount = 900 },
+    }
+end
+
+T.test("api info: a meter row keeps one key before, in and after a fight, while the order changes", function()
+    local API, ns = load()
+    stub.meter.sources = crew()
+    ns.Meter.Draw()
+    local before = {}
+    for _, r in ipairs(API.MeterRows("main")) do before[r.name] = r.key end
+    T.eq(before.Teft, "p:Player-1"); T.eq(before.Rock, "p:Player-2")
+    T.eq(before.Chasmfiend, "c:77", "a mob by its creature id")
+    stub.meter.sources = { crew()[2], crew()[1], crew()[3] }
+    stub.SetRestriction("Encounter", true)
+    stub.EnterCombat()
+    ns.Meter.Draw()
+    local rows = API.MeterRows("main")
+    T.truthy(issecretvalue(rows[1].name), "names are secret in the fight")
+    T.eq(rows[1].key, "p:Player-2", "Rock, now first, keeps his key")
+    T.eq(rows[2].key, "p:Player-1")
+    -- The game's docs keep a mob's creature id secret in a fight too.
+    T.isnil(rows[3].key, "a mob in a fight can't be told: no key rather than a wrong one")
+    stub.LeaveCombat()
+    stub.SetRestriction("Encounter", false)
+    ns.Meter.Draw()
+    T.eq(API.MeterRows("main")[1].key, "p:Player-2", "and after it")
+end)
+
+T.test("api info: two players of one class get no key in a fight, never a shared one", function()
+    local API, ns = load()
+    stub.meter.sources = {
+        { name = "Teft", sourceGUID = "Player-1", classFilename = "WARRIOR", totalAmount = 5000 },
+        { name = "Skar", sourceGUID = "Player-3", classFilename = "WARRIOR", totalAmount = 4000 },
+    }
+    ns.Meter.Draw()
+    local plain = API.MeterRows("main")
+    T.eq(plain[1].key, "p:Player-1"); T.eq(plain[2].key, "p:Player-3", "out of a fight each has its own")
+    stub.EnterCombat()
+    ns.Meter.Draw()
+    local rows = API.MeterRows("main")
+    T.isnil(rows[1].key); T.isnil(rows[2].key)
+    stub.LeaveCombat()
+end)
+
+T.test("api info: a player's breakdown: spells and targets, secret ones handed over whole", function()
+    local API, ns = load()
+    stub.meter.sources = crew()
+    stub.meter.spells = {
+        { spellID = 133, creatureName = "Fireball", totalAmount = 3000, amountPerSecond = 30,
+          combatSpellDetails = { unitName = "Chasmfiend", unitClassFilename = "", amount = 3000 } },
+        { spellID = 116, creatureName = "Frostbolt", totalAmount = 2000, amountPerSecond = 20,
+          combatSpellDetails = { unitName = "Sadeas", unitClassFilename = "", amount = 2000 } },
+    }
+    ns.Meter.Draw()
+    local b = API.MeterBreakdown("main", 1)
+    T.truthy(b, "data for the first row")
+    T.eq(b.key, "p:Player-1")
+    T.eq(#b.spells, 2); T.eq(b.spells[1].amount, 3000); T.eq(b.spells[1].id, 133)
+    T.eq(#b.targets, 2); T.eq(b.targets[1].name, "Chasmfiend")
+    b.spells[1].amount = 1
+    T.eq(API.MeterBreakdown("main", 1).spells[1].amount, 3000, "a copy: the plugin can't change Daylight UI's")
+    stub.SetRestriction("Encounter", true)
+    stub.EnterCombat()
+    ns.Meter.Draw()
+    b = API.MeterBreakdown("main", 1)
+    T.truthy(b.spells and issecretvalue(b.spells[1].amount), "amounts handed over whole")
+    T.isnil(b.targets, "targets compare names: they wait")
+    T.eq(b.why.targets, "wait")
+    stub.LeaveCombat()
+    stub.SetRestriction("Encounter", false)
+    T.isnil(API.MeterBreakdown("main", 9), "no such rank")
+    T.isnil(API.MeterBreakdown("threat", 1), "the threat meter has no breakdown")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("api info: a death's log in deaths mode", function()
+    local API, ns = load()
+    DaylightUI:Set("InfoPanel", "meter.mode", "deaths")
+    stub.RunTimers()
+    stub.meter.sources = { { name = "Rock", sourceGUID = "Player-2", classFilename = "HUNTER", deathRecapID = 7, totalAmount = 1 } }
+    stub.meter.recaps = { [7] = { maxHealth = 1000, events = {
+        { event = "SPELL_DAMAGE", timestamp = 10.5, spellId = 1, spellName = "Fireball", sourceName = "Sadeas",
+          amount = 400, overkill = 120, currentHP = 0 },
+        { event = "SWING_DAMAGE", timestamp = 9, amount = 300, currentHP = 400 },
+    } } }
+    ns.Meter.Draw()
+    local b = API.MeterBreakdown("main", 1)
+    T.eq(b.key, "d:7", "each death its own key")
+    T.eq(#b.deaths, 2)
+    T.eq(b.deaths[2].spell, "Fireball"); T.eq(b.deaths[2].killing, true, "the killing blow last")
+end)
+
+T.test("api info: the fight list names each fight and a pick shows it", function()
+    local API, ns = load()
+    stub.meter.fights = { { sessionID = 1, name = "Sadeas", durationSeconds = 94 },
+                          { sessionID = 2, name = "Chasmfiend", durationSeconds = 30 } }
+    stub.RunTimers()
+    local list = API.MeterFights("main")
+    T.eq(list[1].key, "overall"); T.eq(list[2].key, "current")
+    T.eq(list[3].fight, 1, "then each earlier fight")
+    T.truthy(list[3].text:find("Sadeas"), "named for what was fought")
+    T.eq(list[2].picked, true, "Current to start with")
+    T.eq(API.PickMeterFight("main", list[3].key), true)
+    T.eq(ns.Meter.fight, 1, "the earlier fight shows")
+    T.eq(API.MeterFights("main")[3].picked, true)
+    T.eq(API.PickMeterFight("main", "overall"), true)
+    T.eq(DaylightUI:Get("InfoPanel", "meter.session"), "overall")
+    T.isnil(ns.Meter.fight)
+    T.eq(API.PickMeterFight("main", "nope"), false)
+    T.eq(API.PickMeterFight("threat", "overall"), false, "the threat meter has no fights")
+end)
+
+T.test("api info: setting a window's session", function()
+    local API = load()
+    T.eq(API.SetMeterSession("main", "overall"), true)
+    T.eq(DaylightUI:Get("InfoPanel", "meter.session"), "overall")
+    T.eq(API.SetMeterSession("main", "current"), true)
+    T.eq(DaylightUI:Get("InfoPanel", "meter.session"), "current")
+    T.eq(API.SetMeterSession("main", "yesterday"), false)
+    T.eq(API.SetMeterSession("threat", "overall"), false, "a threat meter has no session")
+end)
+
+T.test("api info: reporting a player opens the report window for them", function()
+    local API, ns = load()
+    stub.meter.sources = crew()
+    ns.Meter.Draw()
+    T.eq(API.ReportMeterPlayer("main", 2), true)
+    T.truthy(ns.Report.frame and ns.Report.frame:IsShown(), "the window is open")
+    T.eq(ns.Report.who and ns.Report.who.name, "Rock")
+    T.eq(API.ReportMeterPlayer("main", 2), true)
+    T.truthy(ns.Report.frame:IsShown(), "asked again, it stays open")
+    T.eq(API.ReportMeterPlayer("main", 9), false)
+end)
+
+T.test("api info: adding, renaming, moving and removing meter windows", function()
+    local API, ns = load()
+    local presets = API.MeterPresets()
+    T.eq(presets[1].key, "damage")
+    local a = API.AddMeterWindow("healing")
+    local b = API.AddMeterWindow("summary")
+    T.truthy(a and b)
+    stub.RunTimers()
+    T.truthy(API.GetMeterWindow(a), "shown at once")
+    T.isnil(API.AddMeterWindow("nope"))
+    T.eq(API.RenameMeterWindow(a, "  Heals  "), true)
+    local names = {}
+    for _, w in ipairs(API.MeterWindows()) do names[w.id] = w.name end
+    T.eq(names[a], "Heals")
+    T.eq(API.MoveMeterWindow(b, -1), true)
+    local order = API.MeterWindows()
+    T.eq(order[3].id, b, "moved up past the other")
+    T.eq(API.MoveMeterWindow(b, -1), false, "the built-in two stay first")
+    T.eq(API.RemoveMeterWindow("main"), false, "the panel's meter stays")
+    T.eq(API.RemoveMeterWindow(a), true)
+    T.isnil(ns.module.db.meters.windows[a])
+    for _ = 1, 12 do API.AddMeterWindow("damage") end
+    T.eq(#ns.module.db.meters.order, ns.Windows.MAX, "no more than the most")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

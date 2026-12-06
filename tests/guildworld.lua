@@ -125,10 +125,26 @@ local function frame()
     local f = CreateFrame("Frame", "CommunitiesFrame", UIParent)
     f:Hide()
     f:SetSize(814, 426)
+    -- The Invite button (CommunitiesFrame.xml, CommunitiesInviteButtonTemplate):
+    -- disabled at load, set by UpdateCommunitiesButtons for the selected club
+    -- once the window shows. OnShow picks the club in the lastSelectedClubId CVar
+    -- (UpdateClubSelection). For the guild it opens the game's ADD_GUILDMEMBER
+    -- box (CommunitiesUtil.OpenInviteDialog), whose Accept calls
+    -- C_GuildInfo.Invite with the typed name as the game's own code.
+    f.InviteButton = CreateFrame("Button", nil, f)
+    f.InviteButton:Disable()
+    f.InviteButton:SetScript("OnClick", function()
+        if f.selectedClubId ~= GW.CLUB then record("CommunityInviteBox", f.selectedClubId); return end
+        GW.popup = { which = "ADD_GUILDMEMBER", byGame = (stub.inSecure or 0) > 0 }
+        record("GameInviteBox", GW.popup.byGame and "game" or "addon")
+    end)
     f:SetScript("OnShow", function()
         -- Who ran it: the game's own code, or Daylight UI's (tainted).
         record("GameOnShow", (stub.inSecure or 0) > 0 and "game" or "addon")
         if S().inGuild then C_GuildInfo.GuildRoster() end
+        local last = tonumber(S().cvars.lastSelectedClubId or "")
+        f.selectedClubId = last or (S().inGuild and GW.CLUB or nil)
+        f.InviteButton:SetEnabled(f.selectedClubId == GW.CLUB and CanGuildInvite() == true)
     end)
     f:SetScript("OnHide", function() record("GameOnHide") end)
     -- The window's maximize/minimize button beside its X (CommunitiesFrame.xml).
@@ -148,6 +164,20 @@ function GW.LoadCommunities()
     stub.loadedAddOns.Blizzard_Communities = true
     frame()
     stub.FireEvent("ADDON_LOADED", "Blizzard_Communities")
+end
+
+-- The player types a name in the game's ADD_GUILDMEMBER box and clicks Accept:
+-- the game's StaticPopup OnAccept, run by the game. A box shown from Daylight
+-- UI's code would run tainted and be refused.
+function GW.AcceptInvite(name)
+    local p = GW.popup
+    GW.popup = nil
+    if not p then return end
+    if not p.byGame then stub.errors[#stub.errors + 1] = "ADDON_ACTION_FORBIDDEN: C_GuildInfo.Invite()"; return end
+    stub.inSecure = (stub.inSecure or 0) + 1
+    local ok, err = pcall(C_GuildInfo.Invite, name)
+    stub.inSecure = stub.inSecure - 1
+    if not ok then error(err, 0) end
 end
 
 -- The player's guild key (the game's ToggleGuildFrame, as the game runs it).
@@ -329,11 +359,25 @@ local function install()
     _G.SlashCmdList = _G.SlashCmdList or {}
     set(_G.SlashCmdList, "CLICK", function(msg)
         local b = _G[msg]
-        if b and b.Click then b:Click() end
+        if b and b.__template and string.find(b.__template, "SecureActionButtonTemplate", 1, true) then
+            stub.SecureClick(b, "LeftButton", false)
+        elseif b and b.Click then b:Click() end
     end)
     -- /community join (SlashCommandsOverrides.lua:319-344): opens the communities
     -- window if it isn't shown, then the join-or-create dialog. Only the game's own
     -- code can open that dialog (its wrapper lives in Blizzard_Communities).
+    -- The game's guild commands (SlashCommands.lua), each a straight call of the
+    -- C_GuildInfo function with the words after it.
+    for key, word in pairs({ GUILD_INVITE = "/ginvite", GUILD_UNINVITE = "/gremove", GUILD_PROMOTE = "/gpromote",
+                             GUILD_DEMOTE = "/gdemote", GUILD_LEADER = "/gleader", GUILD_LEAVE = "/gquit" }) do
+        set(_G, "SLASH_" .. key .. "1", word)
+    end
+    set(_G.SlashCmdList, "GUILD_INVITE", function(msg) C_GuildInfo.Invite(msg) end)
+    set(_G.SlashCmdList, "GUILD_UNINVITE", function(msg) C_GuildInfo.Uninvite(msg) end)
+    set(_G.SlashCmdList, "GUILD_PROMOTE", function(msg) C_GuildInfo.Promote(msg) end)
+    set(_G.SlashCmdList, "GUILD_DEMOTE", function(msg) C_GuildInfo.Demote(msg) end)
+    set(_G.SlashCmdList, "GUILD_LEADER", function(msg) C_GuildInfo.SetLeader(msg) end)
+    set(_G.SlashCmdList, "GUILD_LEAVE", function() C_GuildInfo.Leave() end)
     set(_G, "SLASH_COMMUNITY1", "/community")
     set(_G, "COMMUNITY_COMMAND_JOIN", "join")
     set(_G.SlashCmdList, "COMMUNITY", function(msg)
@@ -538,13 +582,17 @@ local function install()
             if not stub.HardwareOnly("C_GuildInfo.SetNote()") then return end
             record("SetNote", guid, note, isPublic)
         end,
-        -- Promote, Demote and Uninvite go by name and carry no restriction flag in
-        -- the game's docs. The server moves the member one rank (or drops them) and
-        -- answers with a roster update a moment later; spec.drop = how many of
-        -- these the server ignores (a guess at what a refused step looks like).
-        Promote = function(name) step("Promote", name, -1) end,
-        Demote = function(name) step("Demote", name, 1) end,
+        -- Invite, Promote, Demote, Uninvite, SetLeader and Leave carry no flag in
+        -- the game's docs, but the client refuses them from addon code even in a
+        -- click (ADDON_ACTION_FORBIDDEN, seen in game with Invite and Promote): only
+        -- the game's own code runs them, its secure slash commands among it. The
+        -- server moves the member one rank (or drops them) and answers with a
+        -- roster update a moment later; spec.drop = how many of these the server
+        -- ignores (a guess at what a refused step looks like).
+        Promote = function(name) if stub.SecureOnly("C_GuildInfo.Promote()") then step("Promote", name, -1) end end,
+        Demote = function(name) if stub.SecureOnly("C_GuildInfo.Demote()") then step("Demote", name, 1) end end,
         Uninvite = function(name)
+            if not stub.SecureOnly("C_GuildInfo.Uninvite()") then return end
             record("Uninvite", name)
             for i, m in ipairs(S().members) do
                 if m.name == name then table.remove(S().members, i); break end
@@ -556,9 +604,13 @@ local function install()
         end,
         -- spec.authRanks = { [rankOrder] = true }: ranks that need an authenticator.
         IsGuildRankAssignmentAllowed = function(guid, rankOrder) return not (S().authRanks or {})[rankOrder] end,
-        Invite = function(name) record("GuildInvite", name) end,
-        SetLeader = function(name) record("SetLeader", name) end,
-        Leave = function() record("GuildLeave") end,
+        -- Refused from any macro too, even the game's own /ginvite in a secure
+        -- macro button (seen in game: "A macro script has been blocked").
+        Invite = function(name)
+            if stub.NotFromMacro("C_GuildInfo.Invite()") and stub.SecureOnly("C_GuildInfo.Invite()") then record("GuildInvite", name) end
+        end,
+        SetLeader = function(name) if stub.SecureOnly("C_GuildInfo.SetLeader()") then record("SetLeader", name) end end,
+        Leave = function() if stub.SecureOnly("C_GuildInfo.Leave()") then record("GuildLeave") end end,
     })
     set(_G, "C_ChatInfo", setmetatable({ InChatMessagingLockdown = function() return locked() end },
         { __index = rawget(_G, "C_ChatInfo") }))
@@ -760,6 +812,7 @@ end
 function GW.world(spec)
     spec = spec or {}
     return function()
+        GW.popup = nil
         GW.state = { calls = {}, members = spec.members or GW.Members(), inGuild = spec.inGuild ~= false,
             guildName = spec.guildName or "Lanterns of the Vale", ready = spec.ready, loaded = spec.loaded,
             rights = spec.rights or { invite = true, promote = true, demote = true, remove = true, editNote = true,

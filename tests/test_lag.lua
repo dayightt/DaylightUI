@@ -172,6 +172,40 @@ T.test("idle: the fade ticker's work per tick stays within its budget", function
     T.truthy(work <= FADE_TICK_BUDGET, string.format("fade tick: %d Lua instructions, budget %d", work, FADE_TICK_BUDGET))
 end)
 
+-- Fade groups add a check per member before the goals. Twelve areas faded at
+-- rest cost the same whether each fades on its own or they sit in three
+-- groups of four: the group pass reuses its answers for the goals.
+local GROUP_EXTRA = 0.1 -- what three groups may add on top, as a share
+T.test("idle: three faded fade groups of four cost about what the same twelve areas faded alone do", function()
+    local DUI = stub.Load(ALL)
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    local list = DUI.Fade.Areas()
+    T.truthy(#list >= 12, "fewer than 12 fade areas: the check went hollow")
+    local fade = { mode = "always", alpha = 0, delay = 0, mouseover = true, opacity = 1 }
+    for i = 1, 12 do
+        local a = list[i]
+        for k, v in pairs(fade) do DUI:Set(a.scope, a.path .. "." .. k, v) end
+    end
+    stub.Advance(1)
+    settle()
+    local alone = workOf(DUI.Fade.Step)
+    local gs = {}
+    for g = 1, 3 do
+        local members = {}
+        for i = 1, 4 do local a = list[(g - 1) * 4 + i]; members[a.scope .. ":" .. a.path] = true end
+        local f = {}
+        for k, v in pairs(fade) do f[k] = v end
+        gs[g] = { id = g, name = "G" .. g, members = members, fade = f }
+    end
+    DUI:Set("general", "fadeGroups", gs)
+    stub.Advance(1)
+    settle()
+    local grouped = workOf(DUI.Fade.Step)
+    print(string.format("  (fade tick, 12 faded: alone %d, in groups %d Lua instructions)", alone, grouped))
+    T.truthy(grouped <= alone * (1 + GROUP_EXTRA),
+        string.format("groups cost %d Lua instructions a tick, the same areas alone %d", grouped, alone))
+end)
+
 -- The minimap's addon drawer and its dressed buttons only matter while the mouse is
 -- near the map. With it away and nothing open, each tick asks only whether the mouse
 -- is on the map: no look at the corner button, no repaint of the dressed buttons.

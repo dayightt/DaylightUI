@@ -170,10 +170,13 @@ end
 -- Split, the whole seconds end at that point and the tenths start there, in a
 -- box as wide as the widest tenth, so the seconds stand still while the tenths
 -- count down (the font's digits aren't all one width).
+-- The two pieces overlap by h.fracPad (fracWidth), the room an outline and the
+-- font's spacing add when one number is drawn as two texts.
 local function placeTime(h, split)
     local at = h.timeAt
-    if not at or h.timeSplit == split then return end
-    h.timeSplit = split
+    local pad = split and h.fracPad or 0
+    if not at or (h.timeSplit == split and h.timePad == pad) then return end
+    h.timeSplit, h.timePad = split, pad
     h.time:ClearAllPoints()
     h.timeFrac:ClearAllPoints()
     if split then
@@ -181,10 +184,10 @@ local function placeTime(h, split)
         h.timeFrac:SetJustifyH("LEFT")
         if at.point == "RIGHT" then
             h.timeFrac:SetPoint("RIGHT", h.bar, "RIGHT", at.x, at.y)
-            h.time:SetPoint("RIGHT", h.timeFrac, "LEFT", 0, 0)
+            h.time:SetPoint("RIGHT", h.timeFrac, "LEFT", pad, 0)
         else
             h.time:SetPoint("RIGHT", h.bar, at.point, at.x, at.y)
-            h.timeFrac:SetPoint("LEFT", h.time, "RIGHT", 0, 0)
+            h.timeFrac:SetPoint("LEFT", h.time, "RIGHT", -pad, 0)
         end
     else
         h.time:SetJustifyH(at.justify)
@@ -209,6 +212,14 @@ local function fracWidth(h, rest)
         local sw = f:GetStringWidth()
         if type(sw) == "number" and sw > w then w = sw end
     end
+    -- What drawing "0.0" as "0" and ".0" costs over drawing it whole.
+    local function width(t)
+        f:SetText(t)
+        local sw = f:GetStringWidth()
+        return type(sw) == "number" and sw or 0
+    end
+    local pad = width("0") + width(".0") - width("0.0")
+    h.fracPad = pad > 0 and math.floor(pad + 0.5) or 0
     h.fracKey, h.fracW = key, math.ceil(w) + 1
     return h.fracW
 end
@@ -236,8 +247,9 @@ function CB.WriteTime(h, d)
     end
     local whole, tenth = string.format("%.1f", math.max(left, 0)):match("^(%d+)%.(%d)$")
     local rest = type(total) == "number" and string.format(" / %.1f", total) or ""
+    local fw = fracWidth(h, rest)
     placeTime(h, true)
-    h.timeFrac:SetWidth(fracWidth(h, rest))
+    h.timeFrac:SetWidth(fw)
     h.timeFrac:SetTextColor(h.time:GetTextColor())
     h.time:SetText(whole or "")
     h.timeFrac:SetText("." .. (tenth or "0") .. rest)

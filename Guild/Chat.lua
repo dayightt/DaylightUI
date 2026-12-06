@@ -604,7 +604,7 @@ function Chat.Build(page)
     page.log = log
     log:SetPoint("TOPLEFT", page.chips.frame, "BOTTOMLEFT", 0, -Chat.GAP)
     log:SetPoint("BOTTOMRIGHT", page.send, "TOPRIGHT", -W().SCROLL.width - W().SCROLL.gap, Chat.GAP)
-    Style.SetFace(log, Style.FONT, Style.SIZE.body, "", 0)
+    Style.DressText(log, Style.SIZE.body, { outline = "", shadow = 0 })
     log:SetJustifyH("LEFT")
     log:SetMaxLines(Chat.MOST)
     log:SetFading(false)

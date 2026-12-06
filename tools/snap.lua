@@ -267,6 +267,27 @@ local RECIPES = {
         DUI.SetTestSolo({ "meter", "threat", "meters", "datatexts" })
         DUI.SetTestMode(true)
     end },
+    xporbs = { about = "XP orbs from a kill on a nameplate: bloom on the plate, hand off on the way to the XP bar (--gif) [bad: the cursor's guess far off]", film = { open = 0.2, play = 2.6 }, open = function(DUI)
+        _G.UnitLevel = function() return 23 end
+        _G.UnitXP = function() return 300 end
+        _G.UnitXPMax = function() return 1200 end
+        stub.FireEvent("PLAYER_XP_UPDATE")
+    end, play = function(DUI, arg)
+        local ns = DUI:GetModule("InfoPanel").ns
+        -- The fake game lays nothing out: the bar's middle as the picture draws it.
+        ns.XP.bar.__center = { UIParent:GetWidth() - 135, UIParent:GetHeight() - 20 }
+        local plate = CreateFrame("Frame", "NamePlate1", UIParent)
+        plate:SetSize(110, 12)
+        plate:SetPoint("CENTER", UIParent, "CENTER", 160, 40)
+        local bar = plate:CreateTexture(nil, "ARTWORK")
+        bar:SetAllPoints(plate)
+        bar:SetColorTexture(0.8, 0.28, 0.24, 0.9)
+        local cx, cy = UIParent:GetWidth() / 2 + 160, UIParent:GetHeight() / 2 + 40 - 20
+        if arg == "bad" then cx, cy = cx - 260, cy + 120 end
+        ns.XPSource.Resolve = function(_, fn) fn({ kind = "kill", x = cx, y = cy, known = true, plate = plate }) end
+        _G.UnitXP = function() return 540 end
+        ns.XPOrbs.Gain({ from = 300, to = 540, max = 1200, gain = 240 })
+    end },
     meterhover = { about = "the panel meter with its header on mouseover: the mouse comes onto it (--gif)", open = function(DUI)
         DUI:Set("InfoPanel", "meter.enabled", true)
         DUI:Set("InfoPanel", "meter.header", "hover")
@@ -439,6 +460,31 @@ local RECIPES = {
             stub.RunTimers()
             return _G.LootFrame
         end, play = function(_, _, LW) LW.Take(_G.LootFrame, 3) end },
+    rolls = { about = "loot roll cards: one waiting on you, one picked, one won", world = "rollworld",
+        before = function(RW) RW.Install(); RW.GameFrames() end, open = function(DUI, _, RW)
+            stub.RunTimers()
+            local five = { { name = "Ashka", class = "MAGE" }, { name = "Brynn", class = "PALADIN", self = true },
+                { name = "Corvo", class = "ROGUE" }, { name = "Dellia", class = "HUNTER" }, { name = "Evren", class = "WARLOCK" } }
+            local a = RW.Drop({ name = "Robe of Volatile Power", link = "|cffa335ee|Hitem:19145|h[Robe of Volatile Power]|h|r", quality = 4, players = five })
+            local b = RW.Drop({ name = "Band of Accuria", link = "|cffa335ee|Hitem:17063|h[Band of Accuria]|h|r", quality = 4, players = five })
+            local c = RW.Drop({ name = "Cloak of Concentrated Hatred", link = "|cff0070dd|Hitem:19378|h[Cloak of Concentrated Hatred]|h|r", quality = 3, players = five })
+            stub.RunTimers()
+            local St = stub.skins.RollStack
+            St.Layout()
+            for _, card in ipairs(St.Cards()) do
+                if card.drop and card.drop.rollID == b then card.buttons.greed:Click() end
+            end
+            RW.Pick(b, "Ashka", "need"); RW.Pick(b, "Corvo", "greed"); RW.Roll(b, "Ashka", 63)
+            RW.Pick(c, "Dellia", "pass"); RW.Pick(c, "Corvo", "greed")
+            RW.Pick(a, "Ashka", "need"); RW.Pick(a, "Brynn", "need"); RW.Pick(a, "Corvo", "greed")
+            RW.Pick(a, "Dellia", "greed"); RW.Pick(a, "Evren", "pass")
+            RW.Roll(a, "Ashka", 94); RW.Roll(a, "Brynn", 71); RW.Roll(a, "Corvo", 55); RW.Roll(a, "Dellia", 22)
+            RW.Win(a, "Ashka")
+            stub.RunTimers()
+            St.Layout()
+            stub.RunTimers()
+            return St.frame
+        end },
     cdm = { about = "the Cooldown Manager layout editor with a spell's card [look|show|chain]", open = function(DUI, tab)
         local AB = stub.actionbars
         local D, Ed = AB.CdmData, AB.CdmEditor
@@ -569,6 +615,26 @@ local RECIPES = {
         if pick ~= "" and id == "InfoPanel.meter" then DUI:GetModule("InfoPanel").ns.MeterOptions.Pick(pick) end
         DUI.OptionsPanel.Show(id ~= "" and id or page)
         if tab ~= "" then DUI.OptionsPanel.SetTab(tab) end
+        return _G.DaylightUIOptions
+    end },
+    fadegroups = { about = "General > Fade with two fade groups, Bars picked [empty: no groups]", open = function(DUI, how)
+        local F = DUI.Fade
+        if how ~= "empty" then
+            local frames = F.NewGroup("My frames")
+            F.JoinGroup(frames, "UnitFrames:player.fade")
+            F.JoinGroup(frames, "UnitFrames:target.fade")
+            F.SetGroupField(frames, "mode", "combat")
+            local bars = F.NewGroup("Bars")
+            F.JoinGroup(bars, "ActionBars:bars.main.fade")
+            F.JoinGroup(bars, "ActionBars:bars.bar2.fade")
+            F.JoinGroup(bars, "ActionBars:bars.pet.fade")
+            F.SetGroupField(bars, "mode", "ooc")
+            F.PickGroup(bars)
+        end
+        DUI.OptionsPanel.Show("fade")
+        stub.RunTimers()
+        local d = DUI.Motion.Driver()
+        for _ = 1, 30 do if d then stub.RunOnUpdate(d, 0.05) end end
         return _G.DaylightUIOptions
     end },
     hekili = { about = "Hekili's Classic row and Timeline in the action bar look (a fake Hekili)", world = "hekiliworld",

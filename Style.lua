@@ -23,24 +23,57 @@ local FILLET = DUI.MEDIA .. "fillet.png"
 local SLANT_MASK = { right = DUI.MEDIA .. "mask-slant-r.png", left = DUI.MEDIA .. "mask-slant-l.png" }
 -- The other side of the same lines: keeps what lies past a line toward the edge.
 local TRAIL_MASK = { right = DUI.MEDIA .. "mask-trail-r.png", left = DUI.MEDIA .. "mask-trail-l.png" }
--- Crisp, square-tipped versions for a cut stretched past the 64px masks (a big
--- frame, or a column of frames sharing one line). Stretched, the soft edge
--- smears and borders stacked at a join look darker than the cut.
+-- Crisp, square-tipped versions, used for every angled end and fill edge now.
+-- The soft ones' fade is a sixteenth of the image, so stretched over a cut it
+-- smeared into a haze several pixels wide.
 local SLANT_SHARP = { right = DUI.MEDIA .. "mask-slant-r-sharp.png", left = DUI.MEDIA .. "mask-slant-l-sharp.png" }
 local TRAIL_SHARP = { right = DUI.MEDIA .. "mask-trail-r-sharp.png", left = DUI.MEDIA .. "mask-trail-l-sharp.png" }
-local SHARP_PAST = 48 -- mask width (4x the cut) past which the soft edge smears
+-- The crisp cut also comes at smaller sizes. A mask's fade is a share of the
+-- image, so the image is picked by how many screen pixels it is drawn over:
+-- one texel to a pixel keeps the edge about a pixel soft at any bar size,
+-- where the soft masks smeared it over several on a normal health bar.
+local CRISP_SIZES = { 16, 32, 64, 128 } -- and 256, the "-sharp" images
+local CRISP = {}
+for _, n in ipairs(CRISP_SIZES) do
+    CRISP[n] = {}
+    for _, kind in ipairs({ "slant", "trail" }) do
+        CRISP[n][kind] = {
+            right = DUI.MEDIA .. "mask-" .. kind .. "-r-sharp-" .. n .. ".png",
+            left = DUI.MEDIA .. "mask-" .. kind .. "-l-sharp-" .. n .. ".png",
+        }
+    end
+end
+CRISP[256] = { slant = SLANT_SHARP, trail = TRAIL_SHARP }
+-- The image size nearest (by ratio) to a mask drawn wide pixels across.
+local function crispSize(pixels)
+    for _, n in ipairs(CRISP_SIZES) do
+        if pixels < n * 1.4142 then return n end
+    end
+    return 256
+end
 -- An end leaning under (its bottom corner sticks out, not its top) is the
 -- other end's cut turned around, so its masks are the same images swapped:
 -- its cut is the other end's trail and vice versa.
+-- sharp: false (the soft image), true (the 256 crisp one) or an image size.
 local function slantImage(trail, end_, under, sharp)
     local other = end_ == "left" and "right" or "left"
     if under then trail, end_ = not trail, other end
+    if type(sharp) == "number" then return CRISP[sharp][trail and "trail" or "slant"][end_] end
     if trail then return (sharp and TRAIL_SHARP or TRAIL_MASK)[end_] end
     return (sharp and SLANT_SHARP or SLANT_MASK)[end_]
 end
+-- The crisp size for a bar's angled fill edge: its mask is 4x the cut wide.
+local function fillEdgeSize(frame, cut)
+    return crispSize(4 * cut / DUI.Pixel.Px(frame, 1))
+end
 -- The mask image for an end's cut (trail: the far side of the line), for
 -- pieces that mask by hand (a heal's wedge under the fill's angled edge).
-function Style.SlantImage(trail, end_, under) return slantImage(trail, end_, under == true, false) end
+-- With the fill's cut and bar it matches the fill's own crisp edge.
+function Style.SlantImage(trail, end_, under, cut, bar)
+    local sharp = false
+    if cut and cut > 0 and bar then sharp = fillEdgeSize(bar, cut) end
+    return slantImage(trail, end_, under == true, sharp)
+end
 -- An end leans under when the slant's under is that end or "both" (a
 -- trapezoid wider at the bottom).
 local function leans(under, end_) return under ~= nil and (under == end_ or under == "both") end
@@ -1247,6 +1280,18 @@ function Style.FinishShell(frame, s, outline)
 end
 
 function Style.GetShell(frame) return shellOf[frame] end
+
+-- Puts a shell back under its frame, and its corner caps back over it, after
+-- the frame's level changed: the client doesn't keep a child below its parent
+-- once the parent's level moves, and the background then drew over the
+-- frame's contents.
+function Style.LevelShell(frame)
+    local s = shellOf[frame]
+    if not s then return end
+    local level = frame:GetFrameLevel()
+    s:SetFrameLevel(math.max(0, level - 1))
+    if s.over then s.over:SetFrameLevel(level + 10) end
+end
 -- Every shell created (the login reveal looks for the visible ones).
 function Style.Shells() return pairs(shells) end
 
@@ -2654,23 +2699,6 @@ end
 -- One mask per owner, kind ("clip": a clip's own line; "stop": a strip's far
 -- side), line and end, found without building a key string since this runs
 -- for every clip at every layout.
--- A spare mask is one a fill wears only while it has room (a bar style's cut,
--- Style.SpareMask): a texture takes at most three, so the shape of the bar
--- itself always wins and the spare is taken off to make room for it.
-local spareMask = setmetatable({}, { __mode = "k" })  -- mask -> true
-local skipSpare = setmetatable({}, { __mode = "k" })  -- layer -> true: never copies a spare
-local function roomFor(tex)
-    local n = tex:GetNumMaskTextures()
-    if n < 3 then return end
-    for i = n, 1, -1 do
-        local m = tex:GetMaskTexture(i)
-        if m and spareMask[m] then
-            tex:RemoveMaskTexture(m)
-            return
-        end
-    end
-end
-
 local function maskFor(owner, kind, line, end_)
     local set = masksOf[owner]
     if not set then
@@ -2716,7 +2744,9 @@ local function slantMeasure(frame, sl)
         if ok and type(h) == "number" and not isSecret(h) and h > 0 then H = h end
     end
     local slope = math.sqrt(H * H + cut * cut) / H
-    local sharp = ref ~= nil or 4 * cut > SHARP_PAST
+    -- A column sharing one line stretches its mask over the whole column: the
+    -- 256 image. Otherwise the crisp size nearest the mask's width in pixels.
+    local sharp = ref ~= nil or crispSize(4 * cut / one)
     -- A piece at one end (Style.Near) skips the other end's mask when the frame is
     -- wide enough that the mask's whole span (4x the cut, from a border's depth
     -- in) ends past the piece's reach (a corner's curve plus the border). A
@@ -2815,7 +2845,6 @@ function Style.LayoutSlant(frame)
                 end
                 if clip.stopped[end_] ~= stop then
                     if clip.stopped[end_] then clip.tex:RemoveMaskTexture(clip.stopped[end_]) end
-                    roomFor(clip.tex)
                     clip.tex:AddMaskTexture(stop)
                     clip.stopped[end_] = stop
                 end
@@ -2841,7 +2870,6 @@ function Style.LayoutSlant(frame)
                 end
                 if clip.masked[end_] ~= mask then
                     if clip.masked[end_] then clip.tex:RemoveMaskTexture(clip.masked[end_]) end
-                    roomFor(clip.tex)
                     clip.tex:AddMaskTexture(mask)
                     clip.masked[end_] = mask
                 end
@@ -2909,7 +2937,7 @@ local function angleEdge(owner, tex, anchor, m, side, cut, under)
     end
     m = m or owner:CreateMaskTexture()
     local p = side == "right" and "RIGHT" or "LEFT"
-    m:SetTexture(slantImage(false, side, under == true, false), "CLAMP", "CLAMP")
+    m:SetTexture(slantImage(false, side, under == true, fillEdgeSize(owner, cut)), "CLAMP", "CLAMP")
     m.cutting = true
     m:ClearAllPoints()
     m:SetPoint("TOP" .. p, anchor, "TOP" .. p, 0, 0)
@@ -2917,7 +2945,6 @@ local function angleEdge(owner, tex, anchor, m, side, cut, under)
     m:SetWidth(4 * cut)
     m.side, m.cut, m.under = side, cut, under == true
     if not m.added then
-        roomFor(tex)
         tex:AddMaskTexture(m)
         m.added = true
     end
@@ -2943,7 +2970,6 @@ local function shareEdge(tex, m)
             tex:RemoveMaskTexture(inside)
             insideOn[tex] = nil
         end
-        roomFor(tex)
         tex:AddMaskTexture(want)
     end
     overMask[tex] = want
@@ -3043,38 +3069,6 @@ function Style.ResyncMasks(fill)
     for tex in pairs(set) do Style.SameMasks(tex, fill) end
 end
 
--- Puts m on a fill as a spare mask (nil takes the fill's spare off): worn
--- only while the fill has room, taken off whenever the bar's own shape needs
--- the room, and copied to the layers over the fill (Style.SameMasks). Returns
--- whether the fill wears it now.
-local spareOf = setmetatable({}, { __mode = "k" }) -- fill -> its spare mask
-function Style.SpareMask(fill, m)
-    local had = spareOf[fill]
-    if had and had ~= m then
-        for i = fill:GetNumMaskTextures(), 1, -1 do
-            if fill:GetMaskTexture(i) == had then fill:RemoveMaskTexture(had) end
-        end
-    end
-    spareOf[fill] = m
-    local on = false
-    if m then
-        spareMask[m] = true
-        local n = fill:GetNumMaskTextures()
-        for i = 1, n do
-            if fill:GetMaskTexture(i) == m then on = true end
-        end
-        if not on and n < 3 then
-            fill:AddMaskTexture(m)
-            on = true
-        end
-    end
-    Style.ResyncMasks(fill)
-    return on
-end
-
--- A layer over a fill that never copies its spare mask (Style.SameMasks).
-function Style.SkipSpare(tex) skipSpare[tex] = true end
-
 -- Gives tex exactly the masks a bar's fill wears now, whatever made them (its
 -- angled end, the bar's clipped ends, a slant added later), so a layer laid
 -- over the fill is cut the same way. inside (true) is for a layer that isn't
@@ -3088,18 +3082,12 @@ function Style.SameMasks(tex, fill, inside)
     sameOf[fill] = sameOf[fill] or {}
     if inside == nil then inside = sameOf[fill][tex] == "inside" end
     sameOf[fill][tex] = inside and "inside" or true
-    local want, n, spare = wantMasks, 0, nil
+    local want, n = wantMasks, 0
     -- Left over only if a call before this one errored part way.
     for m in pairs(want) do want[m] = nil end
     for i = 1, fill:GetNumMaskTextures() do
         local m = fill:GetMaskTexture(i)
-        if m and spareMask[m] then spare = m end
-        if m and not (spareMask[m] and skipSpare[tex]) then want[m] = true; n = n + 1 end
-    end
-    -- Kept inside the bar matters more than a spare cut.
-    if inside and n >= 3 and spare and want[spare] then
-        want[spare] = nil
-        n = n - 1
+        if m then want[m] = true; n = n + 1 end
     end
     -- A bar angled at both ends already gives its fill three masks: a clip at
     -- each end and the angled moving edge. The clip at the end the fill runs
@@ -3176,13 +3164,12 @@ function Style.AngleTrail(bar, side, cut, under)
         trailMask[bar] = m
     end
     local p = side == "right" and "LEFT" or "RIGHT"
-    m:SetTexture(slantImage(true, side, under == true, false), "CLAMP", "CLAMP")
+    m:SetTexture(slantImage(true, side, under == true, fillEdgeSize(bar, cut)), "CLAMP", "CLAMP")
     m:ClearAllPoints()
     m:SetPoint("TOP" .. p, fill, "TOP" .. p, 0, 0)
     m:SetPoint("BOTTOM" .. p, fill, "BOTTOM" .. p, 0, 0)
     m:SetWidth(4 * cut)
     if not m.added then
-        roomFor(fill)
         fill:AddMaskTexture(m)
         m.added = true
     end
@@ -3870,6 +3857,21 @@ local families = {}   -- key -> family, or false when it couldn't be made
 local familyCount = 0
 local ourFamily = setmetatable({}, { __mode = "k" })
 
+-- GetFontObjectForAlphabet can be unavailable for an alphabet on some client
+-- builds. Keep its one guarded walk shared by family styling and face checks.
+local function familyMembers(fam)
+    local members = {}
+    if fam and fam.GetFontObjectForAlphabet then
+        for _, alphabet in ipairs(Style.ALPHABETS) do
+            local ok, member = pcall(fam.GetFontObjectForAlphabet, fam, alphabet)
+            if ok and type(member) == "table" and member ~= fam then
+                members[#members + 1] = member
+            end
+        end
+    end
+    return members
+end
+
 -- The family for one font, size, outline and shadow, made once per session.
 -- Sizes are kept to a quarter point, so a slider drag makes only a few (the
 -- client never frees a font object). nil when the client can't make one.
@@ -3905,12 +3907,7 @@ function Style.FontFamily(file, size, flags, shadow, color)
         if color then obj:SetTextColor(color[1], color[2], color[3]) end
     end
     dress(made)
-    if made.GetFontObjectForAlphabet then
-        for _, alphabet in ipairs(Style.ALPHABETS) do
-            local okM, member = pcall(made.GetFontObjectForAlphabet, made, alphabet)
-            if okM and type(member) == "table" and member ~= made then dress(member) end
-        end
-    end
+    for _, member in ipairs(familyMembers(made)) do dress(member) end
     ourFamily[made] = true
     families[key] = made
     return made
@@ -3944,10 +3941,9 @@ function Style.SetFace(fs, file, size, flags, shadow)
     local now, height = fs:GetFont()
     if isSecret(now) or isSecret(height) then return end
     local familyFace = samePath(now, file)
-    if not familyFace and fam.GetFontObjectForAlphabet then
-        for _, alphabet in ipairs(Style.ALPHABETS) do
-            local okM, member = pcall(fam.GetFontObjectForAlphabet, fam, alphabet)
-            if okM and member and member.GetFont then
+    if not familyFace then
+        for _, member in ipairs(familyMembers(fam)) do
+            if member.GetFont then
                 local memberFile = member:GetFont()
                 if not isSecret(memberFile) and samePath(now, memberFile) then
                     familyFace = true

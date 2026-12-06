@@ -1300,6 +1300,9 @@ local function shortLine(text)
     if use then return useWord .. " " .. use .. (fed and ("\n" .. Tip.WELL_FED .. " " .. fed) or ""), true end
     if painted then return painted, false end
     if short then return DUI.Tips.Numbers(short), true end
+    -- Any other line keeps the game's look, its distances in meters if picked.
+    local far = DUI.Distance.Convert(text)
+    if far ~= text then return far, false end
     return false, false
 end
 
@@ -1324,6 +1327,21 @@ function Tip.ShortenStats(tip)
                     DUI.Palette.Paint(line, "SetTextColor", c, 1)
                 end
             end
+        end
+    end
+end
+
+-- With the green lines left as the game wrote them, only their distances
+-- change (to meters).
+function Tip.ConvertDistances(tip)
+    local n = tip.NumLines and plain(tip:NumLines())
+    if type(n) ~= "number" then return end
+    for i = 2, n do
+        local line = Tip.Line(tip, i)
+        local text = line and line.GetText and plain(line:GetText())
+        if type(text) == "string" then
+            local far = DUI.Distance.Convert(text)
+            if far ~= text then line:SetText(far) end
         end
     end
 end
@@ -1455,12 +1473,15 @@ end
 
 -- With Shift held over a stack: what one of them sells for. The game's price
 -- is the whole stack's, so nil for a single one (nothing to tell apart), for
--- a min/max pair, and for a price that reads secret.
+-- a min/max pair, and for a price that reads secret. A maxPrice under 1 is no
+-- pair: the client sends 0 there, and the game's own line ignores it too.
 function Tip.EachPrice(tip, data)
     if not (IsShiftKeyDown and IsShiftKeyDown()) then return nil end
     local line = sellLineOf(data)
     local total = line and plain(line.price)
-    if type(total) ~= "number" or plain(line.maxPrice) then return nil end
+    if type(total) ~= "number" then return nil end
+    local most = plain(line.maxPrice)
+    if most ~= nil and not (type(most) == "number" and most < 1) then return nil end
     local each = oneSells(tip, data)
     if not each or total <= each then return nil end
     return each
@@ -1504,7 +1525,10 @@ function Tip.OnItemLines(tip, data)
     if skinned[tip] then Tip.AddQuestPrice(tip, data) end
     -- The rich card has its own stat lines, item level tag and no stack line.
     local rich = ns.Rich.On(tip)
-    if skinned[tip] and cfg and cfg.greenStats and not rich then Tip.ShortenStats(tip) end
+    if skinned[tip] and cfg and not rich then
+        if cfg.greenStats then Tip.ShortenStats(tip)
+        elseif DUI.Distance.Meters() then Tip.ConvertDistances(tip) end
+    end
     if not (skinned[tip] and cfg and (cfg.itemLevel or cfg.showIDs or cfg.stackSize)) then return end
     local link = Tip.ItemLink(tip, data)
     if cfg.itemLevel and not rich then
@@ -1530,15 +1554,15 @@ function Tip.OnItemLines(tip, data)
 end
 
 -- Repaints a spell's lines to match Daylight UI's tooltips. The cost gets its
--- power's color, other short lines become labels, and the description and other
--- sentences get the text color with their numbers colored by DUI.Tips.Numbers.
+-- power's color, other short lines and requirements become labels, and the
+-- description and other sentences get the text color with their numbers
+-- colored by DUI.Tips.Numbers.
 -- Only the game's white and yellow lines change, so the title, red lines (an
 -- unmet requirement) and lines with their own color codes keep theirs. A recipe's
 -- item keeps the game's colors, like an item tooltip. Secret text is skipped.
 local function isYellow(r, g, b) return DUI.Tips.GameColor(r, g, b) == "yellow" end
 local function isWhite(r, g, b) return DUI.Tips.GameColor(r, g, b) == "white" end
 local function isRed(r, g, b) return DUI.Tips.GameColor(r, g, b) == "red" end
-Tip.SHORT_LINE = DUI.Tips.SHORT_LINE
 local function itemNameOf(data)
     local kind = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.ItemName
     if not (kind and type(data) == "table" and type(data.lines) == "table") then return nil end
@@ -1637,9 +1661,10 @@ function Tip.PaintSpell(tip, data)
                     if power then
                         fs:SetTextColor(Style.PowerColor(power))
                     else
-                        -- a short line (cast time, range) is a label, a sentence (an aura's) is text
+                        -- a short line (cast time, range) or a requirement is a
+                        -- label, a sentence (an aura's) is text
                         fs:SetText(numbersOf(text))
-                        local c = #text <= Tip.SHORT_LINE and Tips.LABEL or Tips.TEXT
+                        local c = Tips.IsLabel(text) and Tips.LABEL or Tips.TEXT
                         DUI.Palette.Paint(fs, "SetTextColor", c, 1)
                     end
                 end

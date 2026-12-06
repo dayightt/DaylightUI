@@ -1,7 +1,7 @@
 -- Battleground timers. In Alterac Valley and Arathi Basin a strip under the
 -- game's score shows each base being taken by its short name, in its
--- owner's color, and a bar under it counts down each one, the one about to
--- fall at the bottom.
+-- owner's color, and a line under it in the taker's color fills up until the
+-- base falls.
 -- Arathi Basin also says which side reaches the score first and when.
 -- Shift-click a base to tell the team in instance chat.
 --
@@ -34,7 +34,7 @@ Bg.AB_RATE = { 0, 10 / 12, 10 / 9, 10 / 6, 10 / 3, 30 }
 
 Bg.WIDTH = 200
 Bg.CHIP = 32               -- a chip's height in the strip
-Bg.CHIP_W = 46             -- and its width: wide enough to read its drain line at a glance
+Bg.CHIP_W = 46             -- and its width: wide enough to read its capture line at a glance
 Bg.SECS_PAD = 4            -- the chip's icon and seconds from its sides
 Bg.NAME_GAP = 2            -- between a chip and its short name under it
 Bg.GAP = 4
@@ -47,7 +47,7 @@ Bg.SIDE_OVERLAP = 4        -- how far the halves tuck into each other: a seam of
 Bg.PART_GAP = 0.6          -- between a half's two parts, in its text's heights
 Bg.HIT_PAD = 3             -- a part's hover reaches this far past its text
 Bg.TOWERS = 4              -- each side's towers in Alterac Valley
-Bg.DRAIN = 4               -- a chip's drain line
+Bg.DRAIN = 4               -- a chip's capture line
 Bg.ICON = 0.7              -- the icon's share of a chip's height
 Bg.WIN_GAP = 6
 Bg.SAY_GAP = 5             -- the same base is said at most once in this many seconds
@@ -60,6 +60,7 @@ Bg.START_BIG = 11          -- big numbers from here, where the game switches too
 Bg.COUNT_SIZE = 64         -- the big numbers (display art, like the pull timer's)
 Bg.ACCENT_FROM = 3         -- the last seconds in the accent
 Bg.BURST = 2.2             -- how large the last number swells as it goes
+Bg.BURST_SWELL = 0.6       -- the share of the swell before the fade starts
 Bg.RING_FROM = 0.5         -- the ring's size at the start of the burst, in numbers' heights
 Bg.RING_TO = 4             -- and at its end
 Bg.COUNT_MOVER = "qol.bgcount"
@@ -366,12 +367,6 @@ end
 -- Telling the team
 -- ---------------------------------------------------------------------
 
-local function chatLocked()
-    local fn = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
-    if type(fn) ~= "function" then return false end
-    return fn() ~= false
-end
-
 function Bg.Line(b)
     if b.taker then
         return string.format(L["%s: %s takes it in %s"], b.name, sideName(b.taker), clock(left(b) or 0))
@@ -381,38 +376,74 @@ function Bg.Line(b)
     return string.format(L["%s: nobody holds it"], b.name)
 end
 
+-- With a chat box open the line goes into it, like any Shift-clicked link,
+-- and the player sends it. Otherwise it goes straight to instance chat. Chat
+-- lockdown holds for the whole battleground, so it is not checked here: a
+-- check for it kept the line from ever going out.
 function Bg.Say(b)
     if not (b and b.name) or sample then return end
+    if DUI.InsertLink(Bg.Line(b)) then return end
     local send = C_ChatInfo and C_ChatInfo.SendChatMessage
-    if type(send) ~= "function" or chatLocked() then return end
+    if type(send) ~= "function" then return end
     local now = GetTime()
     if said[b.id] and now - said[b.id] < Bg.SAY_GAP then return end
     said[b.id] = now
     DUI.SafeCall(send, Bg.Line(b), "INSTANCE_CHAT")
 end
 
-local function clicked(self)
-    if IsShiftKeyDown() then Bg.Say(self.base) end
+local function clicked(self, button)
+    if button == "LeftButton" and IsShiftKeyDown() then Bg.Say(self.base) end
+end
+
+-- The part of the strip whose tooltip is showing, and what it last said, so
+-- the countdown driver can redraw it the moment a second ticks over.
+local tipFrame, tipSaid, refreshing
+
+local function tipShown(self, said)
+    tipFrame, tipSaid = self, said
 end
 
 local function hover(self)
     local b = self.base
     if not (b and GameTooltip) then return end
+    local line, value
+    if b.taker then
+        line, value = string.format(L["%s takes it in"], sideName(b.taker)), clock(left(b) or 0)
+    elseif b.owner then
+        line, value = L["Held by"], sideName(b.owner)
+    end
+    local said = b.name .. "" .. (line or "") .. "" .. (value or "")
+    if refreshing and tipSaid == said then return end
     local Tips = DUI.Tips
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     Tips.Title(b.name)
-    if b.taker then
-        Tips.Line(string.format(L["%s takes it in"], sideName(b.taker)), clock(left(b) or 0))
-    elseif b.owner then
-        Tips.Line(L["Held by"], sideName(b.owner))
+    if line then
+        Tips.Line(line, value)
     else
         Tips.Text(L["Nobody holds it."])
     end
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
+    tipShown(self, said)
 end
 
-local function unhover() if GameTooltip then GameTooltip:Hide() end end
+local function unhover()
+    tipFrame, tipSaid = nil, nil
+    if GameTooltip then GameTooltip:Hide() end
+end
+
+-- Redraws the hovered tooltip when its words change; a part that went away
+-- takes its tooltip with it.
+local function refreshTip()
+    local f = tipFrame
+    if not f then return end
+    if not f:IsVisible() then unhover() return end
+    local draw = f:GetScript("OnEnter")
+    if not draw then return end
+    refreshing = true
+    DUI.SafeCall(draw, f)
+    refreshing = false
+end
 
 -- ---------------------------------------------------------------------
 -- Drawing
@@ -559,18 +590,24 @@ local function showBreakdown(self)
     if not GameTooltip then return end
     local Tips = DUI.Tips
     local _, hi = DUI.Gradients.RGB(KEY[self.side])
+    local rows, said = Bg.Breakdown(self.side, self.what), { self.side, self.what }
+    for _, r in ipairs(rows) do
+        local t = STATE_TEXT[r.state]
+        r.text = r.secs and string.format(t[1], clock(r.secs)) or t[1]
+        said[#said + 1] = r.name .. "" .. r.text
+    end
+    said = table.concat(said, "")
+    if refreshing and tipSaid == said then return end
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     Tips.Title(sideName(self.side), hi[1], hi[2], hi[3])
     Tips.Sub(TITLE[self.what])
-    local rows = Bg.Breakdown(self.side, self.what)
     for _, r in ipairs(rows) do
-        local t = STATE_TEXT[r.state]
-        local text = r.secs and string.format(t[1], clock(r.secs)) or t[1]
-        Tips.Line(r.name, text, Style.INK[t[2]])
+        Tips.Line(r.name, r.text, Style.INK[STATE_TEXT[r.state][2]])
     end
     if #rows == 0 then Tips.Text(L["None."]) end
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
+    tipShown(self, said)
 end
 
 -- The side summary: Alliance on the left, Horde on the right, meeting on a
@@ -719,7 +756,8 @@ local function tick()
         if b and b.taker and c:IsShown() then
             local l = left(b, now) or 0
             if l > 0 and not sample then counting = true end
-            c.drain:SetValue(b.total and b.total > 0 and l / b.total or 0)
+            -- Fills up as the capture runs, full when the base falls.
+            c.drain:SetValue(b.total and b.total > 0 and 1 - l / b.total or 1)
             if c.secs:IsShown() then
                 local text = clock(l)
                 if c.secs.shownText ~= text then
@@ -742,6 +780,7 @@ local function tick()
             holder.win:SetText(text)
         end
     end
+    refreshTip()
     return counting
 end
 
@@ -918,9 +957,24 @@ local function veil()
     end)
 end
 
+-- At zero the game frees its countdown and plays its faction logo for over a
+-- second; giving the frame back before that ends would show the logo halfway.
+local unveilWaiting = false
 local function unveil()
-    for t in pairs(veiled) do t:SetAlpha(1) end
-    wipe(veiled)
+    for t in pairs(veiled) do
+        local go = t.GoTextureAnim
+        if not (go and go:IsPlaying()) then
+            t:SetAlpha(1)
+            veiled[t] = nil
+        end
+    end
+    if next(veiled) and not unveilWaiting then
+        unveilWaiting = true
+        C_Timer.After(Motion.NORMAL, function()
+            unveilWaiting = false
+            if not start then unveil() end
+        end)
+    end
 end
 
 -- The big numbers' size, from the setting; kept when it hasn't changed.
@@ -983,14 +1037,14 @@ function barWanted()
     return start ~= nil and start.endAt - GetTime() >= Bg.START_BIG
 end
 
-local function ease(p)
-    if p <= 0 then return 0 end
-    if p >= 1 then return 1 end
-    return 1 - (1 - p) ^ 3
+-- Motion.Tween hands its step an eased value; this is the plain time back.
+local function plainTime(e)
+    return 1 - (1 - math.min(1, math.max(0, e))) ^ (1 / 3)
 end
 
--- The last number swells and fades while a ring of light in the accent
--- races out from it and a glow flashes behind.
+-- The last number swells while a ring of light in the accent races out from
+-- it and a glow flares behind, then all of it fades: two slow steps, so the
+-- moment reads before it goes.
 local function burst()
     local host, ring, glow = count.host, count.ring, count.glow
     local function done()
@@ -1004,24 +1058,38 @@ local function burst()
     if not Motion.On() then return done() end
     -- Without the burst the last number only fades.
     if not on("bgBurst") then
-        Motion.Tween("qol:bgburst", 1, 0, Motion.FAST, function(a) host:SetAlpha(a) end, done)
+        Motion.Tween("qol:bgburst", 0, 1, Motion.NORMAL, function(e)
+            host:SetAlpha(1 - plainTime(e))
+        end, done)
         return
     end
+    local n = count.size or Bg.COUNT_SIZE
+    local swell = 1 + (Bg.BURST - 1) * Bg.BURST_SWELL
+    local ringMid = Bg.RING_FROM + (Bg.RING_TO - Bg.RING_FROM) * Bg.BURST_SWELL
     Style.PaintAccent(ring, 1)
     Style.PaintAccent(glow, 1)
+    glow:SetSize(n * 3, n * 3)
     ring:Show()
     glow:Show()
-    Motion.Tween("qol:bgburst", 0, 1, Motion.SLOW, function(p)
-        local e = ease(p)
-        host:SetScale(1 + (Bg.BURST - 1) * e)
-        host:SetAlpha(1 - e)
-        local n = count.size or Bg.COUNT_SIZE
-        local size = n * (Bg.RING_FROM + (Bg.RING_TO - Bg.RING_FROM) * e)
+    local function fade(e)
+        local p = plainTime(e)
+        host:SetScale(swell + (Bg.BURST - swell) * e)
+        host:SetAlpha(1 - p)
+        local size = n * (ringMid + (Bg.RING_TO - ringMid) * e)
         ring:SetSize(size, size)
         ring:SetAlpha(1 - p)
-        glow:SetSize(n * 3, n * 3)
-        glow:SetAlpha(0.8 * (1 - e))
-    end, done)
+        glow:SetAlpha(0.8 * (1 - p))
+    end
+    Motion.Tween("qol:bgburst", 0, 1, Motion.SLOW, function(e)
+        host:SetScale(1 + (swell - 1) * e)
+        host:SetAlpha(1)
+        local size = n * (Bg.RING_FROM + (ringMid - Bg.RING_FROM) * e)
+        ring:SetSize(size, size)
+        ring:SetAlpha(1)
+        glow:SetAlpha(0.8 * e)
+    end, function()
+        Motion.Tween("qol:bgburst", 0, 1, Motion.SLOW, fade, done)
+    end)
 end
 
 -- The countdown ticks on a frame of its own: the big numbers' frame stays

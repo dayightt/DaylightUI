@@ -318,6 +318,10 @@ function CharacterPage.RefreshStats(page)
         G.head.state:SetText(open and "" or "+")
         y = y + CharacterPage.GROUP_HEAD + 2
         local rows = ns.Stats.Read(g)
+        for _, row in ipairs(rows) do
+            -- A battleground's hidden stats come back when it ends, with no stat event to say so.
+            if row.secret or row.stale then DUI.AfterRestrictions(CharacterPage.Unhidden, "charStats") break end
+        end
         local n = 0
         for i, row in ipairs(rows) do
             local r = statRow(pane.content, G.rows, i)
@@ -358,6 +362,19 @@ function CharacterPage.RefreshStats(page)
     pane.content:SetHeight(math.max(y, 1))
 end
 
+function CharacterPage.Unhidden()
+    if ns.window and ns.window:IsShown() then ns.Window.Refresh() end
+end
+
+-- When the hidden numbers come back. A battleground hides them for the whole
+-- match, out of combat too.
+function CharacterPage.Later()
+    local _, kind = IsInInstance()
+    if kind == "pvp" or kind == "arena" then return L["More after the match."] end
+    if InCombatLockdown() then return L["More after combat."] end
+    return L["More once you leave here."]
+end
+
 -- The game's own tooltip, else one plain sentence and, dimmer, where it
 -- comes from.
 function CharacterPage.StatTip(r)
@@ -370,7 +387,7 @@ function CharacterPage.StatTip(r)
     Tips.Clear()
     if say then Tips.Text(say) end
     if from then Tips.Sub(from) end
-    if not say and (r.row.secret or r.row.stale) then Tips.Hint(L["More after combat."]) end
+    if not say and (r.row.secret or r.row.stale) then Tips.Hint(CharacterPage.Later()) end
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
 end

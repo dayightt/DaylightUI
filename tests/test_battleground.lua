@@ -132,7 +132,7 @@ local function run(secs)
     end
 end
 
-T.test("AB: an assaulted base gets a chip draining over 61 s in the taker's color", function()
+T.test("AB: an assaulted base gets a chip filling over 61 s in the taker's color", function()
     local _, Bg = login()
     enterAB({ lumber = "h" })
     fight()
@@ -146,9 +146,9 @@ T.test("AB: an assaulted base gets a chip draining over 61 s in the taker's colo
     T.eq(#chips, 1)
     T.eq(stub.Text(chips[1].short), "LM")
     T.eq(chips[1].drain.key, "BG_ALLIANCE", "the taker's color")
-    T.near(chips[1].drain:GetValue(), 1, 0.01, "full at the start")
+    T.near(chips[1].drain:GetValue(), 0, 0.01, "empty at the start")
     run(20)
-    T.near(chips[1].drain:GetValue(), 41 / 61, 0.01, "it drains")
+    T.near(chips[1].drain:GetValue(), 20 / 61, 0.01, "it fills up as the capture runs")
     T.eq(Bg.Line(b), "Lumber Mill: Alliance takes it in 0:41")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -312,6 +312,41 @@ T.test("hover a side's towers or graveyards to see which ones they are", functio
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Every tooltip line written while `fn` runs, as "left right" strings.
+local function linesDuring(fn)
+    _G.GameTooltip = _G.GameTooltip or CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    local lines = {}
+    local add, double = GameTooltip.AddLine, GameTooltip.AddDoubleLine
+    local function plain(t) return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+    GameTooltip.AddLine = function(self, text, ...) lines[#lines + 1] = plain(text) return add(self, text, ...) end
+    GameTooltip.AddDoubleLine = function(self, l, r, ...)
+        lines[#lines + 1] = plain(l) .. " " .. plain(r)
+        return double(self, l, r, ...)
+    end
+    fn()
+    GameTooltip.AddLine, GameTooltip.AddDoubleLine = add, double
+    return table.concat(lines, " | ")
+end
+
+T.test("a hovered tooltip counts down while the mouse stays on it", function()
+    local _, Bg = login()
+    enterAV()
+    fight()
+    stub.SetPoi(AV_MAP, 202, { textureIndex = TEX.tower.hc })
+    local chip = find(Bg, "Icewing Bunker").chip
+    T.truthy(hoverLines(chip):find("Horde takes it in 5:01"))
+    local later = linesDuring(function() run(3) end)
+    T.truthy(later:find("Horde takes it in 4:58"), "the chip's tooltip ticks: " .. later)
+    chip:GetScript("OnLeave")(chip)
+    T.eq(linesDuring(function() run(2) end), "", "nothing redrawn once the mouse leaves")
+    local spot = spotOf("Alliance", "towers")
+    T.truthy(hoverLines(spot):find("Icewing Bunker Under attack 4:56"))
+    later = linesDuring(function() run(3) end)
+    T.truthy(later:find("Icewing Bunker Under attack 4:53"), "the side's tooltip ticks too: " .. later)
+    spot:GetScript("OnLeave")(spot)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("Arathi: hover a side's half to see its bases", function()
     login()
     enterAB({ stables = "a", lumber = "a", smith = "h" })
@@ -393,7 +428,7 @@ T.test("a base whose timer ran out without news stays at 0:00 until the map says
     run(70)
     local chips = shownChips()
     T.eq(#chips, 1)
-    T.eq(chips[1].drain:GetValue(), 0)
+    T.eq(chips[1].drain:GetValue(), 1, "full once its time is up")
     T.eq(Bg.Line(find(Bg, "Farm")), "Farm: Alliance takes it in 0:00")
     T.isnil(holder():GetScript("OnUpdate"), "nothing left to count")
 end)
@@ -514,7 +549,9 @@ T.test("a chip's tooltip names the base and its time, with no Shift-click note",
     T.truthy(all:find("Farm"))
 end)
 
-T.test("Shift-click under chat lockdown sends nothing", function()
+-- Chat lockdown holds for a whole battleground, so a check for it kept the
+-- line from ever going out. Battleground timer addons send it anyway.
+T.test("Shift-click in a battleground's chat lockdown still tells the team", function()
     login()
     enterAB()
     stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
@@ -523,8 +560,39 @@ T.test("Shift-click under chat lockdown sends nothing", function()
     local chip = shownChips()[1]
     chip:GetScript("OnMouseUp")(chip, "LeftButton")
     stub.shift = false
-    T.eq(#sent, 0)
+    T.eq(#sent, 1)
+    T.eq(sent[1].kind, "INSTANCE_CHAT")
+    T.truthy(sent[1].text:find("^Farm: Horde takes it in"), tostring(sent[1].text))
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("Shift-click with the chat box open puts the line in it", function()
+    login()
+    local chat = stub.GameChat()
+    enterAB()
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
+    stub.chatLocked = true
+    chat.Open()
+    stub.shift = true
+    local chip = shownChips()[1]
+    chip:GetScript("OnMouseUp")(chip, "LeftButton")
+    stub.shift = false
+    local text = chat.box:GetText()
+    chat.done()
+    T.eq(#sent, 0, "the player sends it with Enter")
+    T.truthy(text:find("^Farm: Horde takes it in %d:%d%d$"), text)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("only a left Shift-click tells the team", function()
+    login()
+    enterAB()
+    stub.SetPoi(AB_MAP, 105, { textureIndex = TEX.farm.hc })
+    stub.shift = true
+    local chip = shownChips()[1]
+    chip:GetScript("OnMouseUp")(chip, "RightButton")
+    stub.shift = false
+    T.eq(#sent, 0)
 end)
 
 T.test("switched off: nothing in a battleground", function()
@@ -716,6 +784,32 @@ T.test("start: the game's countdown hides behind a bar, then big numbers, then a
     runCount(1)
     T.falsy(countFrame():IsShown())
     T.eq(t:GetAlpha(), 1, "the game's frame is given back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("start: the last number's burst stays on screen, the game's logo stays hidden", function()
+    login()
+    enterAV()
+    local t = gameTimer()
+    -- At zero the game frees its countdown and plays its faction logo for 1.2 s.
+    local goPlaying = false
+    t.GoTextureAnim = { IsPlaying = function() return goPlaying end }
+    startIn(12)
+    runCount(12.02)
+    goPlaying, t.isFree = true, true
+    T.truthy(countFrame().ring:IsShown(), "the 1 bursts")
+    runCount(0.15)
+    T.truthy(countFrame().host:GetAlpha() > 0.8, "the 1 is still clearly there 0.15 s into its burst")
+    runCount(0.4)
+    T.truthy(countFrame():IsShown(), "the burst is still playing at 0.55 s")
+    runCount(0.5)
+    T.falsy(countFrame():IsShown(), "the burst is over")
+    T.eq(t:GetAlpha(), 0, "the game's logo is never shown halfway through its own animation")
+    stub.RunTimersOnce()
+    T.eq(t:GetAlpha(), 0, "still hidden while the logo plays")
+    goPlaying = false
+    stub.RunTimersOnce()
+    T.eq(t:GetAlpha(), 1, "the game's frame is given back once its animation ends")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

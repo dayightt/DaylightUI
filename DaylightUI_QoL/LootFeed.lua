@@ -494,7 +494,7 @@ local function shine(row)
     local k = Feed.SHINE_LIFT
     Motion.Sweep(row.shine, row, { width = Feed.SHINE_W, dur = Feed.SHINE_DUR, alpha = Feed.SHINE_ALPHA,
         color = { c[1] + (1 - c[1]) * k, c[2] + (1 - c[2]) * k, c[3] + (1 - c[3]) * k }, key = row.shine,
-        reverse = flipped() })
+        reverse = flipped(), inside = true })
 end
 
 -- A skill's number counting up to its new rank (the ribbon's width is the

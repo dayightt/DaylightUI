@@ -554,6 +554,18 @@ T.test("the player's level badge shows on its preview and drags in Design mode",
     T.eq(part.move.xKey, "player.levelX")
 end)
 
+T.test("the resting Zzz drags in Design mode", function()
+    local _, ns = load()
+    stub.resting = true
+    local s = sample(ns, "player")
+    local part
+    for _, p in ipairs(s.Parts()) do if p.label == "Resting" then part = p end end
+    stub.resting = nil
+    T.truthy(part, "the Zzz is on the preview")
+    T.truthy(part.move and part.move.spotKey == "player.restPos", "it moves by restPos")
+    T.eq(part.move.xKey, "player.restX"); T.eq(part.move.yKey, "player.restY")
+end)
+
 -- A Cast bar chip next to the Frame one: the bar on its own, drawn from its settings.
 T.test("cast bars on a frame's strip: a chip shows the bar, with its settings behind a click", function()
     local DUI, ns = load()

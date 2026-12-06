@@ -28,22 +28,16 @@ ns.DEFAULTS = {
     rolls = {
         enabled = true,       -- Daylight UI's own roll window; off = the game's popups (Rolls/)
         popups = true,        -- with the window off, the game's popups in Daylight UI style; off = as the game draws them
-        list = "auto",        -- auto | always | hover | off: when a roll shows who picked what
-        compact = true,       -- several rolls up: compact cards
-        fightCompact = true,  -- in a fight: compact, lists only under the mouse
         linger = 5,           -- seconds a result stays up
         holdOnHover = true,
         maxShown = 4,
         grow = "up",          -- up | down from the Loot Rolls handle
-        width = 300,
+        width = 260,
         spacing = 6,
-        buttonSize = 30,
+        buttonSize = 24,
         buttonWords = true,
         icons = "daylight",   -- daylight | game
-        sort = "best",        -- best | picked
         showPass = true,
-        rollBars = true,
-        ticks = true,
         twins = true,
         timerText = true,
         qualityLine = true,

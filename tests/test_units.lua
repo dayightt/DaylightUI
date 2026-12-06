@@ -115,7 +115,7 @@ T.test("player: angled right end clips the bars, tab sits over the left end", fu
     local fill = f.health:GetStatusBarTexture()
     T.eq(#(fill.__masks or {}), 2, "fill is masked at the frame end and its moving edge")
     local mask = fill.__masks[1]
-    T.eq(mask.__texture, DaylightUI.MEDIA .. "mask-slant-r.png")
+    T.truthy(mask.__texture:find("mask%-slant%-r%-sharp"), "a crisp slant-r cut")
     T.eq(mask.__wrap, "CLAMP")
     local p, rel = mask:GetPoint(1)
     T.eq(p, "TOPRIGHT"); T.eq(rel, f)
@@ -129,7 +129,7 @@ T.test("target mirrors the player: left cut, reverse fill, tab on the right", fu
     local _, ns = login()
     local f = ns.frames.target
     T.truthy(f.health.__reverse)
-    T.eq(f.health:GetStatusBarTexture().__masks[1].__texture, DaylightUI.MEDIA .. "mask-slant-l.png")
+    T.truthy(f.health:GetStatusBarTexture().__masks[1].__texture:find("mask%-slant%-l%-sharp"), "a crisp slant-l cut")
     T.eq((f.tab:GetPoint(1)), "BOTTOMRIGHT")
 end)
 
@@ -224,10 +224,10 @@ end)
 T.test("target of target angles like the target, pet like the player, cast bar on the right", function()
     local _, ns = login()
     local tot = ns.frames.targettarget.health:GetStatusBarTexture()
-    T.eq(#tot.__masks, 2); T.eq(tot.__masks[1].__texture, DaylightUI.MEDIA .. "mask-slant-l.png")
+    T.eq(#tot.__masks, 2); T.truthy(tot.__masks[1].__texture:find("mask%-slant%-l%-sharp"), "a crisp slant-l cut")
     T.truthy(ns.frames.targettarget.health.__reverse, "mirrors the target's fill")
     local pet = ns.frames.pet.health:GetStatusBarTexture()
-    T.eq(#pet.__masks, 2); T.eq(pet.__masks[1].__texture, DaylightUI.MEDIA .. "mask-slant-r.png")
+    T.eq(#pet.__masks, 2); T.truthy(pet.__masks[1].__texture:find("mask%-slant%-r%-sharp"), "a crisp slant-r cut")
     local cast = ns.playerCastbar.bar:GetStatusBarTexture()
     T.eq(#cast.__masks, 2); T.eq(cast.__masks[1].__texture, DaylightUI.MEDIA .. "mask-slant-r-sharp.png")
 end)
@@ -526,4 +526,18 @@ T.test("a healer's range follows their heal, not the game's fixed check", functi
     stub.units.player.class = "WARRIOR"
     ns.UF.ResolveRangeSpell()
     T.isnil(ns.UF.rangeSpell, "no heal: the game's check")
+end)
+
+T.test("unlock mode draws frames piece by piece so a dragged frame never vanishes", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    stub.units.target = { name = "Pal", isPlayer = true, class = "MAGE", friend = true, party = true, inRange = false }
+    ns.UF.UpdateRange(f)
+    T.truthy(f.fadeWhole, "dims as one picture while locked")
+    DUI.Movers.Unlock()
+    T.falsy(f.fadeWhole, "off its own buffer while frames can be dragged")
+    ns.UF.UpdateRange(f)
+    T.falsy(f.fadeWhole, "a repaint while unlocked keeps it off")
+    DUI.Movers.Lock()
+    T.truthy(f.fadeWhole, "back to one picture once locked")
 end)

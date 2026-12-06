@@ -96,11 +96,14 @@ RU.SWAP_QUIET = 3  -- seconds
 -- their newest rank: training it takes the old one out of the spellbook, and
 -- the game swaps it on the bars in use, but the other set's bars still hold
 -- the old rank, and the game takes it off them on the switch. So each set's
--- spells are remembered by name, per slot, and after a switch a slot the game
--- emptied gets back the rank of that spell you know now.
+-- spells are remembered per slot, and after a switch a slot that holds nothing
+-- gets back the rank of that spell you know now, but only when the rank it held
+-- has left your spellbook: an empty button whose spell you still know was left
+-- empty on purpose (a priest's unused buttons got the other set's spells).
 -- ---------------------------------------------------------------------
 
 local setNow   -- the talent set the bars belong to, from the switch event
+RU.MEMORY_V = 3
 
 local function currentSet()
     if setNow then return setNow end
@@ -108,11 +111,14 @@ local function currentSet()
     return DB and DB.SpecGroup and DB.SpecGroup() or 1
 end
 
--- Remembered names per set: DB.Character().barSpells[set][slot] = name.
+-- Remembered spells per set: DB.Character().barSpells[set][slot] = spell id.
 function RU.Remembered(set)
     local DB = DUI.DB
     local c = DB and DB.Character and DB.Character()
     if type(c) ~= "table" then return nil end
+    -- Older lists held names, some with the other set's spells: start them over
+    -- once (each set fills again the next time it is used).
+    if c.barSpellsV ~= RU.MEMORY_V then c.barSpells, c.barSpellsV = nil, RU.MEMORY_V end
     if type(c.barSpells) ~= "table" then c.barSpells = {} end
     local t = c.barSpells[set]
     if type(t) ~= "table" then t = {}; c.barSpells[set] = t end
@@ -122,19 +128,48 @@ end
 -- Writes down what the bars hold now. An empty slot is only forgotten when the
 -- player took the spell off (it is on the cursor), never when the game emptied
 -- it, so a slot the game cleared keeps its name until it is put back.
-function RU.Remember(slot)
+-- `taken` says the player lifted the spell off (it was on the cursor when the slot
+-- changed); by default the cursor is read now.
+function RU.Remember(slot, taken)
     if RU.Swapping() then return end
     local t = RU.Remembered(currentSet())
     if not t then return end
+    if taken == nil then taken = GetCursorInfo() ~= nil end
     local first, last = slot or 1, slot or RU.SLOTS
     for s = first, last do
         local kind, id = GetActionInfo(s)
         if kind ~= nil then
-            local name = kind == "spell" and type(id) == "number" and nameOf(id) or nil
-            t[s] = type(name) == "string" and name or nil
-        elseif slot and GetCursorInfo() then
+            t[s] = kind == "spell" and type(id) == "number" and id or nil
+        elseif slot and taken then
             t[s] = nil
         end
+    end
+end
+
+-- The game can hand over the new set's bars a moment before it says the set
+-- changed. Written down at once, those slots would land in the set being left,
+-- and switching back would fill its empty buttons with the other set's spells.
+-- So each change waits RU.HOLD seconds and is dropped if a switch came meanwhile.
+RU.HOLD = 1  -- seconds
+local held, holding = {}, false
+
+local function writeHeld()
+    holding = false
+    local list = held
+    held = {}
+    for slot, change in pairs(list) do
+        if not (swappedAt and swappedAt >= change.at) then
+            if slot == "all" then RU.Remember() else RU.Remember(slot, change.taken) end
+        end
+    end
+end
+
+function RU.SlotChanged(slot)
+    local key = (type(slot) == "number" and slot > 0 and slot <= RU.SLOTS) and slot or "all"
+    held[key] = { at = GetTime(), taken = GetCursorInfo() ~= nil }
+    if not holding then
+        holding = true
+        C_Timer.After(RU.HOLD, writeHeld)
     end
 end
 
@@ -149,8 +184,19 @@ function RU.KnownByName(name)
     return id
 end
 
--- After a switch: each slot this set remembers that is empty now gets the spell
--- back. Out of combat and with nothing on the cursor, like any placing.
+-- A remembered rank you no longer know: the spell of that name you know now, else nil.
+function RU.Replacement(id)
+    if type(id) ~= "number" then return nil end
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+    if call(C_SpellBook and C_SpellBook.IsSpellKnown, id, bank) == true then return nil end
+    local name = nameOf(id)
+    local now = type(name) == "string" and RU.KnownByName(name) or nil
+    return now ~= id and now or nil
+end
+
+-- After a switch: each slot this set remembers that is empty now, whose rank the
+-- game took away, gets the rank you know now. Out of combat and with nothing on
+-- the cursor, like any placing.
 function RU.Restore()
     if not RU.On() then return 0 end
     if RU.Swapping() then return C_Timer.After(RU.SWAP_QUIET, RU.Restore) end
@@ -158,9 +204,9 @@ function RU.Restore()
     if GetCursorInfo() then return C_Timer.After(RU.RETRY, RU.Restore) end
     local t = RU.Remembered(currentSet())
     local n = 0
-    for slot, name in pairs(t or {}) do
+    for slot, was in pairs(t or {}) do
         if type(slot) == "number" and GetActionInfo(slot) == nil then
-            local id = RU.KnownByName(name)
+            local id = RU.Replacement(was)
             if id then
                 C_Spell.PickupSpell(id)
                 if GetCursorInfo() ~= "spell" then ClearCursor(); break end
@@ -199,7 +245,5 @@ DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", function(_, curr)
     C_Timer.After(RU.SWAP_QUIET, RU.Restore)
 end)
 -- Slot changes are written down; a whole pass once the bars are in after login.
-DUI.RegisterEvent("ACTIONBAR_SLOT_CHANGED", function(_, slot)
-    if type(slot) == "number" and slot > 0 and slot <= RU.SLOTS then RU.Remember(slot) else RU.Remember() end
-end)
+DUI.RegisterEvent("ACTIONBAR_SLOT_CHANGED", function(_, slot) RU.SlotChanged(slot) end)
 DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() C_Timer.After(RU.SWAP_QUIET, function() RU.Remember() end) end)

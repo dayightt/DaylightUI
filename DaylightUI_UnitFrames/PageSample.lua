@@ -113,7 +113,8 @@ PageSample.PARTS = {
     { label = "Leader crown", at = at("leaderIcon"), keys = { "%s.showLeader", "%s.leaderPos", "%s.leaderPx" },
       move = { spot = "%s.leaderPos", x = "%s.leaderX", y = "%s.leaderY" }, size = { s = "%s.leaderPx" } },
     { label = "PvP flag", at = status("pvp"), keys = { "%s.showPvP", "%s.pvpSize" } },
-    { label = "Resting", at = status("rest"), keys = { "%s.showResting", "%s.restSize" } },
+    { label = "Resting", at = status("rest"), keys = { "%s.showResting", "%s.restSize", "%s.restPos" },
+      move = { spot = "%s.restPos", x = "%s.restX", y = "%s.restY" } },
     { label = "Role icon", at = roleRegion, keys = { "%s.showRole", "%s.rolePos", "%s.roleSize" },
       move = { spot = "%s.rolePos", x = "%s.roleX", y = "%s.roleY" }, size = { s = "%s.roleSize" } },
     -- Only the pet page's sample has one (f.happiness). Hidden while the
@@ -420,7 +421,12 @@ end
 
 -- Who the sample is: you on your own frame, test mode's units elsewhere.
 local function sampleUnit(id)
-    if id == "player" then return ns.Sample.You() end
+    if id == "player" then
+        -- Resting, so the Zzz shows on the page and can be picked and dragged.
+        local s = ns.Sample.You()
+        s.rest = true
+        return s
+    end
     if id == "arena" then return ns.Arena.SAMPLES[1] end
     if id == "partyTarget" then return ns.PartyTargets.PageSample() end
     return ns.Test.SampleFor(id)

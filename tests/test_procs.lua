@@ -28,12 +28,8 @@ end
 local function usable(id, yes, short) stub.spellUsable[id] = { yes, short } end
 local function cast(id) stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", id) end
 
--- Your own swing, and the target dodging it the moment its result lands.
-local function myDodge()
-    stub.FireEvent("PLAYER_SWING", 2.6, Enum.PlayerSwingType.MainHand)
-    stub.Advance(0.45)
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
-end
+-- Your attack dodged: the target's DODGE, then your combo point.
+local function myDodge() stub.MyDodge(0.05) end
 
 local function polling()
     for _, t in ipairs(stub.tickers) do
@@ -101,151 +97,94 @@ T.test("procs: Overpower lights up after the target dodges, in any stance", func
     stance = 1
     stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
     stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step()
-    T.falsy(ns.Flares.Shown("overpower"), "Battle Stance, the game says no: someone else's dodge")
+    T.falsy(ns.Flares.Shown("overpower"), "Battle Stance, no combo point: someone else's dodge")
+    step(6)
+    myDodge(); step()
+    T.truthy(ns.Flares.Shown("overpower"), "Battle Stance, your dodge: lit before the game says so")
     usable(OVERPOWER, true)
     stub.FireEvent("SPELL_UPDATE_USABLE"); step()
     T.truthy(ns.Flares.Shown("overpower"), "the game says yes")
 end)
 
 -- The target dodging a teammate's attack gives that teammate the window, not
--- you: in a group the tank's and every melee's dodges lit Overpower in
--- Berserker Stance almost all the time.
-T.test("procs: Overpower outside Battle Stance lights only for a dodge of your own attack", function()
+-- you. Matching dodges to your swings by time missed your own dodges and lit
+-- for others' (a raid boss dodges someone every moment, and any dodge right
+-- after a special attack of yours counted). On Forever only your own dodged
+-- attack gives you the combo point that is the window, so that decides. In a
+-- fight the count reads secret: the point's change, paired with the target's
+-- dodge, is the sign.
+T.test("procs: Overpower lights only for the combo point your own dodged attack gives", function()
     local spells = { 2457, 71, 2458 }
     local ns = load("WARRIOR", { OVERPOWER }, function()
         _G.GetNumShapeshiftForms = function() return #spells end
         _G.GetShapeshiftFormInfo = function(i) return 132349 + i, i == 3, true, spells[i] end
     end)
-    local Dodges = DaylightUI.Dodges
-    local MH = Enum.PlayerSwingType.MainHand
-    stub.EnterCombat()
-    usable(OVERPOWER, false)
-    step()
-    -- Alone first: each swing's result on the target teaches its delay.
-    for _ = 1, 3 do
-        stub.FireEvent("PLAYER_SWING", 2.6, MH)
-        stub.Advance(0.45)
-        stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", stub.Secret(40), 1)
-        stub.Advance(2.15)
-    end
-    stub.inGroup = true
-    -- A teammate's attack dodged, nothing of yours near it.
-    stub.Advance(3)
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step()
-    T.falsy(ns.Flares.Shown("overpower"), "someone else's dodge: not lit")
-    -- One dodged between your swing and its result: still someone else's.
-    stub.FireEvent("PLAYER_SWING", 2.6, MH)
-    stub.Advance(0.2)
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step()
-    T.falsy(ns.Flares.Shown("overpower"), "too soon after your swing: not yours")
-    -- Your swing's own result is the dodge.
-    stub.Advance(0.25)
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step()
-    T.truthy(ns.Flares.Shown("overpower"), "your swing dodged: lit")
-    -- That swing explains one result only.
-    cast(OVERPOWER); step(5.1)
-    T.falsy(ns.Flares.Shown("overpower"))
-    stub.FireEvent("PLAYER_SWING", 2.6, MH)
-    stub.Advance(0.45)
-    stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", stub.Secret(40), 1)
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step()
-    T.falsy(ns.Flares.Shown("overpower"), "your swing hit; the dodge in the same moment was a teammate's")
-    -- A special attack's result comes as it's cast.
-    stub.Advance(3)
-    cast(23881)
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step()
-    T.truthy(ns.Flares.Shown("overpower"), "Bloodthirst dodged: lit")
-    T.near(Dodges.Learned("main"), 0.45, 0.001, "the swing's delay, learned alone")
-end)
-
--- A raid straight after a reload: the swing's delay was never learned alone,
--- and a boss dodges a dozen melee. Each teammate's dodge landing anywhere in
--- the wide guess after your swing lit Overpower, and so did one right after a
--- shout or a stance swap.
-T.test("procs: in a raid, teammates' dodges don't light Overpower before your swing's delay is known", function()
-    local spells = { 2457, 71, 2458 }
-    local ns = load("WARRIOR", { OVERPOWER }, function()
-        _G.GetNumShapeshiftForms = function() return #spells end
-        _G.GetShapeshiftFormInfo = function(i) return 132349 + i, i == 3, true, spells[i] end
-    end)
-    local Dodges = DaylightUI.Dodges
-    local MH = Enum.PlayerSwingType.MainHand
-    local SHOUT, BLOODTHIRST = 6673, 23881
-    C_Spell.IsSpellHarmful = function(id) return id ~= SHOUT end
-    stub.BagReads()
-    stub.equipped[16] = { id = 12345, class = 2, subClass = 7 }
+    local BLOODTHIRST = 23881
     stub.SetGroup(true, true, 20)
     stub.EnterCombat()
     usable(OVERPOWER, false)
     step()
-    -- Your swing hits; teammates' results pile in around it, one a dodge.
+    T.truthy(DaylightUI.IsSecret(UnitPower("player", 4)), "the count reads secret in a fight")
+    -- Teammates' attacks dodged around your swings and casts: no point, not yours.
     for _ = 1, 4 do
-        stub.FireEvent("PLAYER_SWING", 2.6, MH)
-        stub.Advance(0.3)
-        stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", stub.Secret(40), 1)
-        stub.Advance(0.15)
-        stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", stub.Secret(40), 1)
-        stub.Advance(0.25)
+        stub.FireEvent("PLAYER_SWING", 2.6, Enum.PlayerSwingType.MainHand)
+        stub.Advance(0.45)
         stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step()
-        T.falsy(ns.Flares.Shown("overpower"), "a teammate's dodge inside your swing's wide guess: not lit")
-        stub.Advance(1.9)
+        T.falsy(ns.Flares.Shown("overpower"), "a teammate's dodge after your swing: not lit")
+        stub.Advance(2)
     end
-    T.eq(Dodges.Learned("main"), nil, "a crowded raid teaches nothing")
-    -- A shout isn't an attack: a dodge as it goes off is someone else's.
-    stub.Advance(3)
-    cast(SHOUT)
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step()
-    T.falsy(ns.Flares.Shown("overpower"), "dodge right after Battle Shout: not lit")
-    -- Your special attack dodged still counts.
-    stub.Advance(3)
     cast(BLOODTHIRST)
     stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step()
-    T.truthy(ns.Flares.Shown("overpower"), "Bloodthirst dodged: lit")
+    T.falsy(ns.Flares.Shown("overpower"), "a teammate's dodge as Bloodthirst lands: not lit")
+    -- Your attack dodged: the point comes just after the dodge, or just before.
+    stub.Advance(3)
+    myDodge(); step()
+    T.truthy(ns.Flares.Shown("overpower"), "your dodge: lit")
+    cast(OVERPOWER); stub.ComboGone(); step()
+    T.falsy(ns.Flares.Shown("overpower"), "used: gone")
+    stub.Advance(0.2)
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step()
+    T.falsy(ns.Flares.Shown("overpower"), "the point spent as a teammate's attack is dodged: not lit")
+    step(6)
+    stub.units.player.comboPoints = 1
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+    stub.Advance(0.4)
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step()
+    T.truthy(ns.Flares.Shown("overpower"), "the point first, the dodge a moment later: lit")
+    -- The window runs out as a teammate's attack is dodged: the point going
+    -- away isn't a new one.
+    step(4.9)
+    stub.ComboGone()
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step(); step(0.4)
+    T.falsy(ns.Flares.Shown("overpower"), "the window ran out: not lit again")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- The delay is learned from any swing whose window holds only its own result
--- (a party often leaves those), and remembered for that kind of weapon, so a
--- raid after a reload still knows it.
-T.test("procs: the swing's delay is learned in a party and kept over a reload", function()
+-- Where the count reads plain, a gained point opens the window and the point
+-- gone closes it.
+T.test("procs: a plain combo point opens and closes the Overpower window", function()
     local spells = { 2457, 71, 2458 }
     local ns = load("WARRIOR", { OVERPOWER }, function()
         _G.GetNumShapeshiftForms = function() return #spells end
-        _G.GetShapeshiftFormInfo = function(i) return 132349 + i, i == 3, true, spells[i] end
+        _G.GetShapeshiftFormInfo = function(i) return 132349 + i, i == 2, true, spells[i] end
     end)
-    local Dodges = DaylightUI.Dodges
-    local MH = Enum.PlayerSwingType.MainHand
-    stub.BagReads()
-    stub.equipped[16] = { id = 12345, class = 2, subClass = 7 }
-    stub.SetGroup(true, false, 5)
+    -- Plain in a fight too, as OverpowerAlert reports seeing it.
+    local real = _G.UnitPower
+    _G.UnitPower = function(u, kind)
+        if kind == 4 then return stub.units.player.comboPoints or 0 end
+        return real(u, kind)
+    end
     stub.EnterCombat()
     usable(OVERPOWER, false)
     step()
-    for _ = 1, 3 do
-        stub.FireEvent("PLAYER_SWING", 2.6, MH)
-        stub.Advance(0.5)
-        stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", stub.Secret(40), 1)
-        stub.Advance(2.1)
-    end
-    -- Two results in one window: can't tell which was yours, nothing learned from it.
-    stub.FireEvent("PLAYER_SWING", 2.6, MH)
-    stub.Advance(0.3)
-    stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", stub.Secret(40), 1)
-    stub.Advance(0.3)
-    stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", stub.Secret(40), 1)
-    stub.Advance(2)
-    stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", stub.Secret(40), 1)
-    T.near(Dodges.Learned("main"), 0.5, 0.001, "learned in a party")
-    -- A reload: the learned delay is gone from memory but kept for this weapon.
-    Dodges.Reset()
-    stub.SetGroup(true, true, 20)
-    stub.FireEvent("PLAYER_SWING", 2.6, MH)
-    stub.Advance(0.3)
     stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step()
-    T.falsy(ns.Flares.Shown("overpower"), "a teammate's dodge well off your delay")
-    stub.Advance(0.2)
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); step()
-    T.truthy(ns.Flares.Shown("overpower"), "your swing dodged at the kept delay: lit")
+    T.falsy(ns.Flares.Shown("overpower"), "a dodge with no point: not yours")
+    myDodge(); step()
+    T.truthy(ns.Flares.Shown("overpower"), "Defensive Stance, your point: lit")
+    step(2)
+    stub.ComboGone(); step(); step(0.4)
+    T.falsy(ns.Flares.Shown("overpower"), "the point gone: the window closed early")
+    _G.UnitPower = real
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

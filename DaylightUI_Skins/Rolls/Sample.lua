@@ -85,8 +85,8 @@ function RollSample.Demo(now)
     return { won, open, rolling }
 end
 
--- The options page's sample: a compact card still being picked over a full
--- card just won, drawn with the page's settings.
+-- The options page's sample: a card still being picked beside one just won,
+-- drawn with the page's settings.
 function RollSample.New(parent)
     local Card, Stack = ns.RollCard, ns.RollStack
     local s = {}
@@ -106,8 +106,8 @@ function RollSample.New(parent)
         local copy = {}
         for k, v in pairs(set) do copy[k] = v end
         copy.width = w
-        Card.Fill(top, demo[2], { mode = "compact", open = false, settings = copy })
-        Card.Fill(bottom, demo[1], { mode = "full", open = true, settings = copy })
+        Card.Fill(top, demo[2], { settings = copy })
+        Card.Fill(bottom, demo[1], { settings = copy })
         local gap = set.spacing or 6
         local h, iw
         top:ClearAllPoints()
@@ -133,9 +133,8 @@ function RollSample.New(parent)
     function s.Parts()
         return {
             { region = top.buttonBox, label = L["Roll buttons"], keys = { "rolls.buttonSize", "rolls.buttonWords", "rolls.icons" } },
-            { region = top.ticks, label = L["Pick ticks"], keys = { "rolls.ticks", "rolls.compact" } },
             { region = top.time, label = L["Seconds left"], keys = { "rolls.timerText" } },
-            { region = bottom.list, label = L["Group list"], keys = { "rolls.list", "rolls.sort", "rolls.showPass", "rolls.rollBars" } },
+            { region = bottom.groupBox, label = L["Who picked what"], keys = { "rolls.showPass" } },
             { region = bottom.line, label = L["Quality color line"], keys = { "rolls.qualityLine" } },
             { region = bottom.dup, label = L["Mark duplicate drops"], keys = { "rolls.twins" } },
         }

@@ -587,21 +587,79 @@ T.test("swing timer: a real bow keeps its bar in a fight, and it goes when the b
     undo()
 end)
 
-T.test("swing timer: with the Gradients page's pairs, a queued attack gets its own pair", function()
+T.test("swing timer: with the Gradients page's pairs, Heroic Strike and Cleave each get their own pair", function()
     local DUI, ns = login()
     DaylightUI:Set("UnitFrames", "swing.fill", "pair")
     stub.RunTimers()
     local main = rows(ns.swing).main
     local function lo() return main.bar:GetStatusBarTexture().__gradient[2].r end
+    local function g() return main.bar:GetStatusBarTexture().__gradient[2].g end
     T.near(lo(), (DUI.Gradients.Colors("SWING_MAIN")).r, 1e-6, "the main hand's pair")
-    for _, spell in ipairs({ "Heroic Strike", "Cleave" }) do
-        stub.swing.current[spell] = true
+    for _, case in ipairs({ { "Heroic Strike", "SWING_QUEUED" }, { "Cleave", "SWING_CLEAVE" } }) do
+        stub.swing.current[case[1]] = true
         stub.FireEvent("ACTIONBAR_UPDATE_STATE")
-        T.near(lo(), (DUI.Gradients.Colors("SWING_QUEUED")).r, 1e-6, spell .. ": the queued pair")
-        stub.swing.current[spell] = nil
+        T.near(lo(), (DUI.Gradients.Colors(case[2])).r, 1e-6, case[1] .. ": its pair")
+        T.near(g(), (DUI.Gradients.Colors(case[2])).g, 1e-6, case[1] .. ": its pair")
+        stub.swing.current[case[1]] = nil
         stub.FireEvent("ACTIONBAR_UPDATE_STATE")
     end
     T.near(lo(), (DUI.Gradients.Colors("SWING_MAIN")).r, 1e-6, "back when it's gone")
+    -- Swapped straight from one to the other without a swing between.
+    stub.swing.current["Heroic Strike"] = true
+    stub.FireEvent("ACTIONBAR_UPDATE_STATE")
+    stub.swing.current["Heroic Strike"] = nil
+    stub.swing.current["Cleave"] = true
+    stub.FireEvent("ACTIONBAR_UPDATE_STATE")
+    T.near(g(), (DUI.Gradients.Colors("SWING_CLEAVE")).g, 1e-6, "Heroic Strike swapped for Cleave")
+    stub.swing.current["Cleave"] = nil
+    stub.FireEvent("ACTIONBAR_UPDATE_STATE")
+end)
+
+T.test("swing timer: one color fill, Cleave is green and Heroic Strike keeps its color", function()
+    local _, ns = login()
+    DaylightUI:Set("UnitFrames", "swing.fill", "plain")
+    stub.RunTimers()
+    local main = rows(ns.swing).main
+    local function color() return main.bar.__barColor end
+    stub.swing.current["Heroic Strike"] = true
+    stub.FireEvent("ACTIONBAR_UPDATE_STATE")
+    local hs = color()
+    T.near(hs[1], 0.86, 1e-3, "Heroic Strike: the queued color")
+    stub.swing.current["Heroic Strike"] = nil
+    stub.swing.current["Cleave"] = true
+    stub.FireEvent("ACTIONBAR_UPDATE_STATE")
+    local cl = color()
+    T.truthy(cl[2] > cl[1] and cl[2] > cl[3], "Cleave: green")
+    T.eq(main.label:GetText(), "Cleave", "its name on the bar")
+    stub.swing.current["Cleave"] = nil
+    stub.FireEvent("ACTIONBAR_UPDATE_STATE")
+end)
+
+T.test("swing timer: a profile from before Cleave had its own color keeps the shared one", function()
+    local DUI, ns = login(nil, "default")
+    local p = { modules = { UnitFrames = { groupFrames = 28 } }, positions = {}, general = {} }
+    ns.UpgradeGroupFrames(p)
+    T.eq(p.modules.UnitFrames.swing and p.modules.UnitFrames.swing.cleaveOwn, false, "pinned to the shared color")
+    local fresh = { modules = {}, positions = {}, general = {} }
+    ns.UpgradeGroupFrames(fresh)
+    local s = fresh.modules.UnitFrames.swing
+    T.truthy(s == nil or s.cleaveOwn == nil, "a new profile gets the default")
+    T.eq(ns.DEFAULTS.swing.cleaveOwn, true, "own color by default")
+    -- And painted: with the pin, Cleave takes the queued pair.
+    DaylightUI:Set("UnitFrames", "swing.cleaveOwn", false)
+    DaylightUI:Set("UnitFrames", "swing.fill", "pair")
+    stub.RunTimers()
+    local main = rows(ns.swing).main
+    stub.swing.current["Cleave"] = true
+    stub.FireEvent("ACTIONBAR_UPDATE_STATE")
+    T.near(main.bar:GetStatusBarTexture().__gradient[2].g, (DUI.Gradients.Colors("SWING_QUEUED")).g, 1e-6, "the shared pair")
+    DaylightUI:Set("UnitFrames", "swing.fill", "plain")
+    stub.RunTimers()
+    local r = main.bar.__barColor
+    T.near(r[1], 0.86, 1e-3, "the shared flat color")
+    stub.swing.current["Cleave"] = nil
+    stub.FireEvent("ACTIONBAR_UPDATE_STATE")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("swing timer options: one color shows the swatches, two-color an Edit button to the Gradients page", function()
@@ -611,7 +669,9 @@ T.test("swing timer options: one color shows the swatches, two-color an Edit but
     local page = O.GetPage("UnitFrames.swing")
     local byLabel = {}
     for _, group in ipairs(page.groups) do
-        for _, item in ipairs(group.items) do byLabel[item.type .. ":" .. item.label] = item end
+        for _, item in ipairs(group.items) do
+            if type(item.label) == "string" then byLabel[item.type .. ":" .. item.label] = item end
+        end
         for _, item in ipairs(group.items) do T.truthy(item.type ~= "gradient", "pairs live only on the Gradients page") end
     end
     local swatch, edit = byLabel["color:Main hand color"], byLabel["button:Swing timer gradients"]
@@ -879,6 +939,12 @@ T.test("swing: the range readout names how far the target is", function()
     inRange[17626], inRange[7734] = false, true
     poll()
     T.eq(r.label:GetText(), "30 yd")
+    DaylightUI:Set("general", "distance", "meters")
+    stub.RunTimers()
+    poll()
+    T.eq(r.label:GetText(), "27 m", "in meters when picked")
+    DaylightUI:Set("general", "distance", "yards")
+    stub.RunTimers()
     inRange[7734] = false
     poll()
     T.eq(r.label:GetText(), "Max range", "only Auto Shot reaches")

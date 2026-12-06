@@ -8,7 +8,8 @@
 --
 -- No nameplate can be measured (the client refuses), so a mob's spot is where
 -- the cursor was while it hovered the mob, fading to a default spot as that
--- sample gets old.
+-- sample gets old. A frame may still be anchored to a plate, so the dead
+-- mob's plate is handed over too, for the burst to bloom on.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -27,12 +28,14 @@ XPSource.SAMPLE_KEEP = 5    -- s before an unused sample is dropped
 XPSource.SAMPLE_MAX = 20
 XPSource.POLL = 0.1         -- s between samples while a hostile mob stays under the cursor
 XPSource.QUEST_KEEP = 120   -- s the NPC window's XP spot stays usable after it closes
+XPSource.PLATE_KEEP = 2     -- s a mob's plate is remembered after it's gone (it goes as the mob dies)
 
 -- Where a gain starts when nothing better is known, as shares of the screen.
 XPSource.SPOTS = { kill = { 0.5, 0.58 }, quest = { 0.30, 0.60 }, explore = { 0.5, 0.75 }, other = { 0.5, 0.65 } }
 
-local samples, deaths, lines, hints, pending = {}, {}, {}, {}, {}
+local samples, deaths, lines, hints, pending, plates = {}, {}, {}, {}, {}, {}
 XPSource.samples, XPSource.deaths, XPSource.lines, XPSource.hints, XPSource.pending = samples, deaths, lines, hints, pending
+XPSource.plates = plates
 
 local function now() return GetTime() end
 
@@ -166,7 +169,7 @@ function XPSource.Sample(unit)
     if s then
         s.x, s.y, s.t, s.name = x, y, now(), name
     else
-        samples[guid] = { x = x, y = y, t = now(), name = name }
+        samples[guid] = { x = x, y = y, t = now(), name = name, guid = guid }
     end
     prune()
     return true
@@ -183,6 +186,53 @@ local function startPoll()
     if XPSource.Sample("mouseover") and not polling then
         polling = true
         C_Timer.After(XPSource.POLL, poll)
+    end
+end
+
+-- Hostile mobs' plates by GUID, kept PLATE_KEEP after the plate goes: a mob
+-- loses its plate as it dies, before its XP arrives. The plate frame stays
+-- where it was until the game gives it to another unit.
+local function prunePlates()
+    local t = now()
+    for guid, e in pairs(plates) do
+        if e.gone and t - e.gone > XPSource.PLATE_KEEP then plates[guid] = nil end
+    end
+end
+
+-- The plate frame of a mob, while it's known.
+function XPSource.PlateOf(guid)
+    if not plain(guid) then return nil end
+    prunePlates()
+    local e = plates[guid]
+    return e and e.plate
+end
+
+local function plateAdded(unit)
+    local get = C_NamePlate and C_NamePlate.GetNamePlateForUnit
+    if type(unit) ~= "string" or not get then return end
+    local plate = get(unit)
+    if type(plate) ~= "table" then return end
+    -- The game hands plate frames round: one taken by a new unit is no longer
+    -- the old mob's, and a burst blooming on it lets go.
+    for guid, e in pairs(plates) do
+        if e.plate == plate then
+            plates[guid] = nil
+            local Orbs = ns.XPOrbs
+            if Orbs and Orbs.PlateReused then DUI.SafeCall(Orbs.PlateReused, plate) end
+        end
+    end
+    local hostile = UnitCanAttack("player", unit)
+    if secret(hostile) or not hostile then return end
+    local guid = UnitGUID(unit)
+    if not plain(guid) then return end
+    plates[guid] = { plate = plate, unit = unit }
+    prunePlates()
+end
+
+local function plateRemoved(unit)
+    if type(unit) ~= "string" then return end
+    for _, e in pairs(plates) do
+        if e.unit == unit and not e.gone then e.gone, e.unit = now(), nil end
     end
 end
 
@@ -231,28 +281,31 @@ local function killSample(l)
     end
     if bestDeath then
         bestDeath.used = true
-        return best
+        return best, bestDeath.guid
     end
     -- Not paired with a death: an unmarked one is taken, oldest first.
+    local guid
     for _, d in ipairs(deaths) do
-        if not d.used and t - d.t <= XPSource.DEATH_KEEP then d.used = true; break end
+        if not d.used and t - d.t <= XPSource.DEATH_KEEP then d.used = true; guid = d.guid; break end
     end
     if l.mob then
         local found
         for _, s in pairs(samples) do
             if s.name == l.mob and (not found or s.t > found.t) then found = s end
         end
-        return found
+        if found then return found, found.guid end
     end
+    return nil, guid
 end
 
 local function spotFor(kind, l)
     local dx, dy = screenSpot(kind)
     if kind == "kill" then
-        local s = killSample(l)
+        local s, guid = killSample(l)
+        local plate = guid and XPSource.PlateOf(guid)
         local w = s and XPSource.Weight(now() - s.t) or 0
-        if w > 0 then return dx + (s.x - dx) * w, dy + (s.y - dy) * w, true end
-        return dx, dy, false
+        if w > 0 then return dx + (s.x - dx) * w, dy + (s.y - dy) * w, true, plate end
+        return dx, dy, false, plate
     elseif kind == "quest" then
         local x, y = l.x, l.y
         if not x then x, y = XPSource.QuestSpot() end
@@ -266,13 +319,13 @@ end
 
 local function decide(p, kind, l)
     p.done = true
-    local x, y, known = spotFor(kind, l or {})
+    local x, y, known, plate = spotFor(kind, l or {})
     local bonus = l and l.bonus
     if not bonus and kind == "kill" and p.restedDrop and p.restedDrop > 0 then
         -- Rested doubles a kill's XP and the pool drains by the whole gain.
         bonus = math.floor(math.min(p.restedDrop, p.amount) / 2)
     end
-    DUI.SafeCall(p.fn, { kind = kind, x = x, y = y, known = known, bonus = bonus, amount = p.amount })
+    DUI.SafeCall(p.fn, { kind = kind, x = x, y = y, known = known, bonus = bonus, amount = p.amount, plate = plate })
 end
 
 local function fresh(list, keep)
@@ -334,7 +387,8 @@ function XPSource.Match()
 end
 
 -- Asks what a gain of `amount` XP was. fn(src) runs once it is known, at once
--- or within DELTA_WAIT: src = { kind, x, y, known, bonus, amount }.
+-- or within DELTA_WAIT: src = { kind, x, y, known, bonus, amount, plate }
+-- (plate: the dead mob's plate frame, to anchor to and never to measure).
 -- restedDrop: how much the rested pool fell with it, if known.
 function XPSource.Resolve(amount, fn, restedDrop)
     pending[#pending + 1] = { amount = amount, fn = fn, t = now(), restedDrop = restedDrop }
@@ -378,6 +432,8 @@ function XPSource.Build()
     XPSource.built = true
     buildLines()
     DUI.RegisterEvent("UPDATE_MOUSEOVER_UNIT", startPoll)
+    DUI.RegisterEvent("NAME_PLATE_UNIT_ADDED", function(_, unit) plateAdded(unit) end)
+    DUI.RegisterEvent("NAME_PLATE_UNIT_REMOVED", function(_, unit) plateRemoved(unit) end)
     DUI.RegisterEvent("UNIT_DIED", function(_, guid)
         deaths[#deaths + 1] = { guid = plain(guid) and guid or nil, t = now() }
     end)

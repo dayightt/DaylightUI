@@ -245,6 +245,24 @@ T.test("the time's whole seconds stand still while the tenths count down", funct
     T.eq(fp[1], "RIGHT"); T.eq(fp[2], h.bar)
 end)
 
+-- Split in two, the time lost the font's own spacing between the seconds and
+-- the dot: an outline pads each text on both sides, so "2.4" read "2 .4". The
+-- seconds overlap the tenths by what one whole string saves over two pieces.
+T.test("the split time reads as one number, with no gap before the dot", function()
+    local h = setup()
+    h.bar:SetSize(200, 20)
+    local old = stub.measure
+    stub.measure = function(fs) return #fs.__text * 7 + 4 end
+    stub.units.player = { cast = { name = "X", notInterruptible = false, duration = stub.Duration(2.42) } }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player")
+    stub.RunOnUpdate(h, 0.06)
+    stub.measure = old
+    T.eq(timeText(h), "2.4")
+    local p = { h.time:GetPoint(1) }
+    T.eq(p[2], h.timeFrac)
+    T.eq(p[4], 4, "the seconds slide over the padding the split added")
+end)
+
 T.test("remaining time is written on update", function()
     local h = setup()
     stub.units.player = { cast = { name = "X", notInterruptible = false, duration = stub.Duration(1.23) } }

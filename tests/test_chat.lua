@@ -5,6 +5,7 @@ local stub = require("stub")
 -- settings and message filters.
 
 local filters, callbacks, active
+local allFilters = {}
 
 -- What a window is signed up for, like the game's General tab. Every window takes
 -- channel lines; which channels it keeps is its channel list.
@@ -147,11 +148,16 @@ local function login(before, style, infopanel)
         _G.GetCVar = function(k) return stub.cvars[k] end
         _G.SetCVar = function(k, v) stub.cvars[k] = v end
         filters, callbacks = {}, {}
+        allFilters = {}
         active = { true, true, true }
         _G.FCF_IsChatWindowIndexActive = function(id) return active[id] == true end
         _G.COMBATLOG = nil
         _G.ChatFrameUtil = {
-            AddMessageEventFilter = function(e, fn) filters[e] = fn end,
+            AddMessageEventFilter = function(e, fn)
+                filters[e] = fn
+                allFilters[e] = allFilters[e] or {}
+                table.insert(allFilters[e], fn)
+            end,
             RemoveMessageEventFilter = function(e) filters[e] = nil end,
         }
         _G.EventRegistry = { RegisterCallback = function(_, e, fn, owner) callbacks[e] = function(...) fn(owner, ...) end end }
@@ -1369,13 +1375,16 @@ T.test("chat: the copy window holds the tab's lines, secret ones left out", func
         faceCalls[fs] = (faceCalls[fs] or 0) + 1
         return originalSetFace(fs, ...)
     end
-    Copy.Show(ChatFrame1)
-    local box = _G.DaylightUIChatCopy
-    local editFaceCalls = faceCalls[box.edit] or 0
+    local ok, err = pcall(function()
+        Copy.Show(ChatFrame1)
+        local box = _G.DaylightUIChatCopy
+        T.truthy(box:IsShown(), "shown")
+        T.eq(box.edit.__text, want)
+        T.truthy((faceCalls[box.edit] or 0) >= 2,
+            "the copy window reapplies its font through Style.SetFace")
+    end)
     DUI.Style.SetFace = originalSetFace
-    T.truthy(box:IsShown(), "shown")
-    T.eq(box.edit.__text, want)
-    T.truthy(editFaceCalls >= 2, "the copy window reapplies its font through Style.SetFace")
+    if not ok then error(err, 0) end
 end)
 
 T.test("chat: the copy window is wide, and fits a small screen", function()
@@ -3006,6 +3015,33 @@ T.test("chat daylight: Tradeskills on shows your crafting, never everyone else's
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game's default settings send crafting to the combat log window, so in a
+-- city its tab filled with every nearby player's "X creates Y" (a player's report).
+T.test("chat daylight: the combat log tab drops other players' crafting, keeps yours", function()
+    daylight(function()
+        _G.ChatTypeInfo.TRADESKILLS = { id = 30, r = 1, g = 1, b = 1 }
+        _G.COMBATLOG = ChatFrame2
+        _G.TRADESKILL_LOG_THIRDPERSON = "%s creates %s."
+    end)
+    local run = allFilters.CHAT_MSG_TRADESKILLS or {}
+    T.truthy(#run > 0, "a filter on crafting lines")
+    local function hidden(cf, text, guid)
+        for _, fn in ipairs(run) do
+            if fn(cf, "CHAT_MSG_TRADESKILLS", text, "", "", "", "", "", 0, 0, "", 0, 0, guid or "") then return true end
+        end
+        return false
+    end
+    T.truthy(hidden(ChatFrame2, "Xara Dawnspire creates Heavy Silk Bandage.", "Player-1-00000099"),
+        "another player's, by GUID")
+    T.truthy(hidden(ChatFrame2, "Somebody creates Hot Lion Chops."), "another player's, by the game's words")
+    T.falsy(hidden(ChatFrame2, "You create Silk Bandage.", UnitGUID("player")), "your own stays")
+    T.falsy(hidden(ChatFrame1, "Somebody creates Hot Lion Chops."), "a game window the box reads is left to the box")
+    DaylightUI:Set("Chat", "style", "classic")
+    stub.RunTimers()
+    T.falsy(hidden(ChatFrame2, "Somebody creates Hot Lion Chops."), "the Classic style keeps the game's own log")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Only the gains the game's defaults leave in the combat log come over. The
 -- log's own stream (pets eating, misc combat lines) stays there.
 T.test("chat daylight: combat log lines never come over into the box", function()
@@ -3657,6 +3693,36 @@ local function channelLine(cf, text, sender, lineId, base)
     args[9], args[11] = base or "Trade", lineId
     cf:AddMessage(text, 1, 0.75, 0.75, 5, nil, nil, "CHAT_MSG_CHANNEL", args)
 end
+
+-- A Guild tab never shows Trade or General, so a note about spam hidden there
+-- read as if guild chat itself was being hidden (a player's report).
+T.test("chat daylight: the spam note shows only on tabs that carry the hidden lines, counting theirs", function()
+    local Box, box = daylight()
+    DaylightUI:Set("Chat", "tabs", {
+        { name = "General", all = true },
+        { name = "Guild", kinds = { guild = true, officer = true } },
+        { name = "Trade", kinds = { trade = true } },
+    })
+    stub.RunTimers()
+    Box.Pick(2)
+    said(ChatFrame1, "anyone for ubrs", "CHAT_MSG_GUILD", 1)
+    channelLine(ChatFrame1, "WTS Bloodfang Hood 40g", "Brann", 2)
+    channelLine(ChatFrame1, "WTS Bloodfang Hood 40g", "Brann", 3)
+    channelLine(ChatFrame1, "LFG deadmines", "Cora", 4, "General")
+    channelLine(ChatFrame1, "LFG deadmines", "Cora", 5, "General")
+    stub.Advance(Box.NOTE_GAP + 0.1)
+    stub.RunTimers()
+    local texts = table.concat(boxTexts(box), "|")
+    T.falsy(texts:find("spam line", 1, true), "no spam note on the Guild tab: " .. texts)
+    T.truthy(texts:find("anyone for ubrs", 1, true), "the guild line shows")
+    Box.Pick(3)
+    texts = table.concat(boxTexts(box), "|")
+    T.truthy(texts:find("1 spam line hidden", 1, true), "Trade counts only its own: " .. texts)
+    Box.Pick(1)
+    texts = table.concat(boxTexts(box), "|")
+    T.truthy(texts:find("2 spam lines hidden", 1, true), "everything counts both: " .. texts)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
 
 T.test("chat daylight: spam in public channels hidden (repeats, adverts) under one note; guild never", function()
     local _, box = daylight()
@@ -5773,30 +5839,59 @@ T.test("chat daylight: the footer shows only while you type, the lines rising fo
 end)
 
 T.test("chat: a whisper to a name with letters beyond English is made one; plain names left to the game", function()
-    login()
-    local Tell = stub.chatModule.Tell
-    T.eq(select(1, Tell.Parse("/w Lephoque Mapoussé hi")), "Lephoque Mapoussé")
-    T.eq(select(2, Tell.Parse("/w Lephoque Mapoussé hi there")), "hi there")
-    T.isnil(Tell.Parse("/w Lephoque Mapoussé"), "still typing the last name")
-    T.isnil(Tell.Parse("/w Bob Smith hi"), "plain English names: the game's")
-    T.isnil(Tell.Parse("/w Zoë hi"), "one word, not Chinese/Korean: still typing")
-    T.isnil(Tell.Parse("/w 김 철수"), "Korean: still typing the last name")
-    T.eq(select(1, Tell.Parse("/w 김 철수 안녕")), "김 철수", "Korean: first and last name")
-    T.eq(select(2, Tell.Parse("/w 张 三 你好")), "你好", "Chinese: the message after both")
-    -- The box after a space: the game's own methods make it a whisper.
-    local eb = ChatFrame1EditBox
-    local got = {}
-    function eb:SetTellTarget(t) got.target = t end
-    function eb:SetChatType(t) got.type = t end
-    function eb:UpdateHeader() got.header = true end
-    eb:SetText("/w Lephoque Mapoussé hi")
-    eb:GetScript("OnKeyDown")(eb, "SPACE")
-    stub.RunTimers()
-    T.eq(got.target, "Lephoque Mapoussé")
-    T.eq(got.type, "WHISPER")
-    T.eq(eb:GetText(), "hi", "the message left in the box")
-    T.truthy(got.header)
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    local originalLocale, originalFace, originalFactory = _G.GetLocale, _G.STANDARD_TEXT_FONT, _G.CreateFontFamily
+    local ok, err = pcall(function()
+        _G.GetLocale = function() return "enUS" end
+        _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+        local DUI = login(function()
+            _G.CreateFontFamily = function(name, definitions)
+                local family, members = CreateFont(name), {}
+                for _, definition in ipairs(definitions) do
+                    local member = CreateFont(nil)
+                    member:SetFont(definition.file, definition.height, definition.flags)
+                    members[definition.alphabet] = member
+                end
+                family:SetFont(definitions[1].file, definitions[1].height, definitions[1].flags)
+                rawset(family, "GetFontObjectForAlphabet", function(_, alphabet) return members[alphabet] end)
+                return family
+            end
+        end)
+        DUI:Set("general", "font", "game")
+        DUI.Style.PickFont()
+        local Tell = stub.chatModule.Tell
+        T.eq(select(1, Tell.Parse("/w Lephoque Mapoussé hi")), "Lephoque Mapoussé")
+        T.eq(select(2, Tell.Parse("/w Lephoque Mapoussé hi there")), "hi there")
+        T.isnil(Tell.Parse("/w Lephoque Mapoussé"), "still typing the last name")
+        T.isnil(Tell.Parse("/w Bob Smith hi"), "plain English names: the game's")
+        T.isnil(Tell.Parse("/w Zoë hi"), "one word, not Chinese/Korean: still typing")
+        T.isnil(Tell.Parse("/w 김 철수"), "Korean: still typing the last name")
+        T.eq(select(1, Tell.Parse("/w 김 철수 안녕")), "김 철수", "Korean: first and last name")
+        T.eq(select(2, Tell.Parse("/w 张 三 你好")), "你好", "Chinese: the message after both")
+        -- The box after a space: the game's own methods make it a whisper.
+        local eb = ChatFrame1EditBox
+        local got = {}
+        function eb:SetTellTarget(t) got.target = t end
+        function eb:SetChatType(t) got.type = t end
+        function eb:UpdateHeader()
+            got.header = true
+            self.header:SetFont(STANDARD_TEXT_FONT, 14, "")
+            self.header:SetFontObject(nil)
+        end
+        eb:SetText("/w Lephoque Mapoussé hi")
+        eb:GetScript("OnKeyDown")(eb, "SPACE")
+        stub.RunTimers()
+        T.eq(got.target, "Lephoque Mapoussé")
+        T.eq(got.type, "WHISPER")
+        T.eq(eb:GetText(), "hi", "the message left in the box")
+        T.truthy(got.header)
+        T.eq(eb.header:GetFont(), DaylightUI.Style.FONT, "the game-font path is restored after UpdateHeader")
+        local family = eb.header:GetFontObject()
+        T.truthy(family and family.GetFontObjectForAlphabet, "the header keeps a font family")
+        T.eq(family:GetFontObjectForAlphabet("russian"):GetFont(), "Fonts\\FRIZQT___CYR.TTF")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+    _G.GetLocale, _G.STANDARD_TEXT_FONT, _G.CreateFontFamily = originalLocale, originalFace, originalFactory
+    if not ok then error(err, 0) end
 end)
 
 T.test("chat daylight: lines in Russian, Chinese and Korean are never taken for gold adverts; money signs still are", function()

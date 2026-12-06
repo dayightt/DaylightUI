@@ -1206,6 +1206,21 @@ local function mineOf(src)
     return me == true
 end
 
+-- Who a source is, the same before, in and after a fight while names and
+-- GUIDs go secret: "d:<recap>" for a death (each its own row), "c:<id>" for a
+-- mob, "p:<GUID>" for a player. nil when it can't be told apart (two players
+-- of one class in a fight), so two rows never share one.
+function Meter.KeyOf(src, m)
+    if m and m.Mode().key == "deaths" then
+        local r = src.deathRecapID
+        if not isSecret(r) and type(r) == "number" and r > 0 then return "d:" .. r end
+    end
+    local creature = src.sourceCreatureID
+    if not isSecret(creature) and type(creature) == "number" and creature > 0 then return "c:" .. creature end
+    local guid = Meter.GuidOf(src)
+    if type(guid) == "string" and not isSecret(guid) then return "p:" .. guid end
+end
+
 -- What one source reads as, at its place in the list.
 function Meter.SourceInfo(m, src, rank)
     local cfg = m.Config() or {}
@@ -1213,7 +1228,7 @@ function Meter.SourceInfo(m, src, rank)
     return {
         window = m.id, mode = cfg.mode, rank = rank, name = src.name, class = src.classFilename,
         amount = src.totalAmount, perSecond = src.amountPerSecond, isMine = mineOf(src), guid = guid,
-        sample = m.Sample() == true,
+        key = not m.Mode().threat and Meter.KeyOf(src, m) or nil, sample = m.Sample() == true,
     }
 end
 

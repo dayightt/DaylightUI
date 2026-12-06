@@ -724,6 +724,30 @@ function Widget:GetPoint(i)
     return unpack(p, 1, 5)
 end
 function Widget:GetCenter() if self.__center then return self.__center[1], self.__center[2] end end
+-- A nameplate is a restricted region: the client refuses to say where it is
+-- ("Can't measure restricted regions", seen in game), and the same goes for
+-- any frame anchored to one, however far down the chain. Anchoring to it is
+-- allowed. A test marks the game's plate with stub.RestrictRegion.
+function stub.RestrictRegion(w) w.__restrictedRegion = true end
+local function measureRestricted(w, depth)
+    if rawget(w, "__restrictedRegion") then return true end
+    if depth > 20 then return false end
+    for _, p in ipairs(rawget(w, "__points") or {}) do
+        local rel = p[2]
+        if type(rel) == "table" and measureRestricted(rel, depth + 1) then return true end
+    end
+    return false
+end
+function Widget:IsAnchoringRestricted() return measureRestricted(self, 0) end
+for _, name in ipairs({ "GetCenter", "GetLeft", "GetRight", "GetTop", "GetBottom", "GetRect", "GetScaledRect" }) do
+    local own = rawget(Widget, name)
+    Widget[name] = function(self, ...)
+        if measureRestricted(self, 0) then
+            error("Frame:" .. name .. "(): Action[FrameMeasurement] failed because[Can't measure restricted regions]", 2)
+        end
+        if own then return own(self, ...) end
+    end
+end
 function Widget:SetScale(s) guard(self, "SetScale"); self.__scale = s end
 function Widget:GetScale() return self.__scale end
 -- A frame set to ignore its parent's scale has only its own, as in the client.
@@ -756,7 +780,22 @@ function Widget:Raise()
             top = math.max(top, w.__level)
         end
     end
-    self.__level = math.min(10000, math.max(self.__level or 0, top + 1))
+    local was = self.__level or 0
+    self.__level = math.min(10000, math.max(was, top + 1))
+    -- The client moves the children with it, and one set below its parent (a
+    -- shell's background) comes up to just above it: seen in game, the card's
+    -- background then drew over its own buttons.
+    local delta = self.__level - was
+    if delta == 0 then return end
+    local function lift(f)
+        for _, child in ipairs({ f:GetChildren() }) do
+            if type(child.__level) == "number" then
+                child.__level = math.max(child.__level + delta, f.__level + 1)
+            end
+            lift(child)
+        end
+    end
+    lift(self)
 end
 -- In secure mode an attribute change runs what the client would run: the frame's
 -- _onstate-<name> snippet for a "state-<name>" attribute, and its OnAttributeChanged.
@@ -1197,6 +1236,28 @@ end
 function stub.HardwareOnly(what)
     if (stub.hardware or 0) > 0 or (stub.inSecure or 0) > 0 then return true end
     stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: " .. what .. " (no hardware event)"
+    return false
+end
+
+-- A call only the game's own code may make: refused from addon code even inside a
+-- click, with ADDON_ACTION_FORBIDDEN "UNKNOWN()" and the game's "blocked from an
+-- action only available to the Blizzard UI" box. Seen in game with the guild's
+-- Invite and Promote run from a click on an addon's menu. The game's secure slash
+-- commands (/ginvite, /gpromote...) run inside a secure macro click are allowed.
+-- Returns true when the call may run.
+-- A call the client refuses from any macro, even a secure one with no addon
+-- taint: the game's "A macro script has been blocked from an action only
+-- available to the Blizzard UI" box. Seen in game with the guild's Invite run
+-- by a secure /ginvite macro button. Returns true when the call may run.
+function stub.NotFromMacro(what)
+    if (stub.inMacro or 0) == 0 then return true end
+    stub.errors[#stub.errors + 1] = "MACRO_ACTION_FORBIDDEN: " .. what
+    return false
+end
+
+function stub.SecureOnly(what)
+    if (stub.inSecure or 0) > 0 then return true end
+    stub.errors[#stub.errors + 1] = "ADDON_ACTION_FORBIDDEN: " .. what
     return false
 end
 -- A button's font objects, one per state. Like the client, each change of
@@ -2311,7 +2372,23 @@ end
 _G.UnitPower = function(u, kind)
     local x = U(u)
     if kind == 0 then return x and x.mana or 0 end
+    -- A warrior's combo point (power 4) is the Overpower window on Forever.
+    if kind == 4 and x and (x.comboPoints ~= nil or x.class == "WARRIOR") then return x.comboPoints or 0 end
     return x and x.power or 0
+end
+-- Your attack dodged, as the game tells it on Forever: the target's DODGE and,
+-- a moment later, a warrior's combo point (the Overpower window).
+function stub.MyDodge(before)
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+    if before then stub.Advance(before) end
+    local me = stub.units.player
+    me.comboPoints = (me.comboPoints or 0) + 1
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+end
+-- The combo point gone: Overpower spent or its window over.
+function stub.ComboGone()
+    stub.units.player.comboPoints = 0
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
 end
 _G.UnitPowerMax = function(u, kind)
     local x = U(u)
@@ -2754,7 +2831,22 @@ function stub.SecureClick(b, button, down)
             local useItem = type(text) == "string" and string.match(text, "^/use%s+(%d+%s+%d+)$")
             if text == "/reload" then ReloadUI()
             elseif useItem then useBagItem(useItem)
-            elseif type(text) == "string" then slashLine(text) end
+            elseif type(text) == "string" then
+                -- A macro runs its lines one after another. stub.inMacro says a
+                -- call runs from a macro: some calls refuse that (stub.NotFromMacro).
+                stub.inMacro = (stub.inMacro or 0) + 1
+                local okm, errm = pcall(function()
+                    for line in string.gmatch(text, "[^\n]+") do slashLine(line) end
+                end)
+                stub.inMacro = stub.inMacro - 1
+                if not okm then error(errm, 0) end
+            end
+        end
+        -- SECURE_ACTIONS.click: clicks the "clickbutton" frame. A disabled
+        -- button's Click does nothing.
+        if acts and attr("type") == "click" then
+            local d = attr("clickbutton")
+            if type(d) == "table" and d.Click and not (d.IsEnabled and not d:IsEnabled()) then d:Click(button) end
         end
         -- SECURE_ACTIONS.item (SecureTemplates.lua): an item that can be worn and
         -- isn't is equipped by name, whatever else it does; anything else is used.
@@ -4999,7 +5091,7 @@ function stub.WrapSecrets()
     end
 end
 
-stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "Palette.lua", "Tips.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Theme.lua",
+stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "Palette.lua", "Tips.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxWave.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Theme.lua",
                     "Options/Widgets.lua", "Options/SampleStrip.lua", "Options/Nav.lua", "Options/Results.lua", "Options/Panel.lua", "GameMenu.lua", "Installer.lua", "InstallerDraft.lua", "InstallerPages.lua", "InstallerCards.lua", "InstallerScreen.lua", "InstallerUI.lua", "InstallerChrome.lua", "InstallerSteps.lua", "InstallerPlugins.lua", "InstallerLooks.lua", "InstallerDuel.lua", "Welcome.lua", "Clashes.lua", "Profiles.lua", "Alts.lua", "Plugins.lua", "API.lua", "Donators.lua", "PatchNotes.lua", "PatchNotesUI.lua", "TestBox.lua", "Windows/Feel.lua", "Windows/Frame.lua", "Windows/Room.lua", "Windows/Follow.lua", "Windows/Swap.lua", "Windows/Parts.lua", "Windows/Keys.lua", "Windows/Cast.lua", "Tour.lua" }
 stub.BUFFS_FILES = { "Core.lua", "Categories.lua", "Data.lua", "Classify.lua", "Auras.lua", "Spells.lua", "Layout.lua",
                      "Scan.lua", "Preview.lua", "Widgets.lua", "Bar.lua", "Feel.lua", "DebuffBar.lua", "Private.lua", "PreviewBar.lua", "ReminderData.lua", "ReminderRow.lua", "Reminder.lua", "ReminderSelf.lua", "ReminderItems.lua", "ReminderPicker.lua", "EdgeEditor.lua", "Commands.lua",

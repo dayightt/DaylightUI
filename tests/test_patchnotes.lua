@@ -88,17 +88,19 @@ T.test("the page draws one card per version in the Appearance font", function()
         faceCalls[fs] = (faceCalls[fs] or 0) + 1
         return originalSetFace(fs, ...)
     end
-    DUI.OptionsPanel.Show("patchnotes")
-    local row = DUI.Notes.row
-    local titleFaceCalls = faceCalls[row.cards[1].title] or 0
-    T.eq(row.cards[1].title:GetText(), "DaylightUI 2.0")
-    T.eq(row.cards[1].date:GetText(), "2026-10-01")
-    T.eq((row.cards[1].title:GetFont()), "Fonts\\picked.ttf")
-    T.eq((row.cards[1].pieces[2].text:GetFont()), "Fonts\\picked.ttf")
-    T.truthy(string.find(row.cards[1].pieces[2].text:GetText(), "Buffs", 1, true))
-    T.eq(row.cards[2].title:GetText(), "DaylightUI 1.0")
+    local ok, err = pcall(function()
+        DUI.OptionsPanel.Show("patchnotes")
+        local row = DUI.Notes.row
+        T.truthy((faceCalls[row.cards[1].title] or 0) >= 2, "patch note refreshes use Style.SetFace")
+        T.eq(row.cards[1].title:GetText(), "DaylightUI 2.0")
+        T.eq(row.cards[1].date:GetText(), "2026-10-01")
+        T.eq((row.cards[1].title:GetFont()), "Fonts\\picked.ttf")
+        T.eq((row.cards[1].pieces[2].text:GetFont()), "Fonts\\picked.ttf")
+        T.truthy(string.find(row.cards[1].pieces[2].text:GetText(), "Buffs", 1, true))
+        T.eq(row.cards[2].title:GetText(), "DaylightUI 1.0")
+    end)
     DUI.Style.SetFace = originalSetFace
-    T.truthy(titleFaceCalls >= 2, "patch note refreshes use Style.SetFace")
+    if not ok then error(err, 0) end
 end)
 
 T.test("the newest release is open, older ones fold and unfold", function()

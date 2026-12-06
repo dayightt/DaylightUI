@@ -1750,6 +1750,13 @@ T.test("rich tooltip: a spell's card, as the board lays it out", function()
     T.rgb({ tiles[2].value:GetTextColor() }, { Style.PowerColor("MANA") }, "the cost in its power color")
     T.eq(stub.Text(tiles[3].value), "30 yd")
     T.eq(stub.Text(tiles[3].caption), "RANGE")
+    DaylightUI:Set("general", "distance", "meters")
+    stub.RunTimers()
+    fillSpell(116, FROSTBOLT)
+    T.eq(stub.Text(kinds(Panel.Get(GameTooltip), "tiles")[1].list[3].value), "27 m", "the range in meters when picked")
+    DaylightUI:Set("general", "distance", "yards")
+    stub.RunTimers()
+    fillSpell(116, FROSTBOLT)
     local H = DaylightUI.Win.Parts.Hex
     local desc = stub.Text(kinds(p, "text")[1].fs)
     T.truthy(desc:find(H(INK.DAMAGE) .. "412|r to " .. H(INK.DAMAGE) .. "448|r", 1, true), "damage soft red: " .. desc)
@@ -1942,6 +1949,56 @@ T.test("rich tooltip: an aura and a macro's spell get the card; an item macro th
     update()
     T.eq(#kinds(p, "tiles"), 0)
     T.eq(stub.Text(p.items[1].title), "Hearthstone", "an item macro: the plain card")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The text item showing exactly these words, or nil.
+local function textOf(p, words)
+    for _, it in ipairs(kinds(p, "text")) do
+        if stub.Text(it.fs) == words then return it end
+    end
+end
+
+T.test("rich tooltip: a spell's white 'Requires' line is a fact however many stances it names", function()
+    local _, Panel = login("rich")
+    spells()
+    local INK, SIZE = DaylightUI.Style.INK, DaylightUI.Style.SIZE
+    local function isFact(p, words, what)
+        local it = textOf(p, words)
+        T.truthy(it, what .. ": shown")
+        T.rgb({ it.fs:GetTextColor() }, INK.LABEL, what .. ": in the label color")
+        T.eq(select(2, it.fs:GetFont()), SIZE.small, what .. ": small")
+        local list = kinds(p, "text")
+        T.eq(list[#list], it, what .. ": under the description")
+    end
+    local stances = "Requires Battle Stance, Berserker Stance"
+    T.truthy(#stances > DaylightUI.Tips.SHORT_LINE, "longer than a short line")
+    fillSpell(7372, {
+        { "Hamstring", "Rank 2", WHITE_LINE, RANK_GRAY },
+        { "10 Rage", "Melee Range" },
+        { "Instant", stances },
+        { "Maims the enemy, reducing movement speed by 50% for 15 sec.", nil, YELLOW },
+    })
+    local p = Panel.Get(GameTooltip)
+    T.eq(p.kind, "spell")
+    isFact(p, stances, "two stances")
+    fillSpell(1680, {
+        { "Whirlwind", nil, WHITE_LINE },
+        { "25 Rage", "Melee Range" },
+        { "Instant", "10 sec cooldown" },
+        { "Requires Berserker Stance", nil, WHITE_LINE },
+        { "In a whirlwind of steel you attack up to 4 enemies within 8 yards.", nil, YELLOW },
+    })
+    update()
+    isFact(p, "Requires Berserker Stance", "one stance")
+    -- Any other long white line is an aura's sentence: the description.
+    local sentence = "Increases Intellect by 31 for all party members."
+    fillSpell(10157, { "Arcane Intellect", { sentence, nil, WHITE_LINE } }, Enum.TooltipDataType.UnitAura)
+    update()
+    local desc = kinds(p, "text")[1]
+    T.truthy(stub.Text(desc.fs):find("Increases Intellect by", 1, true), "the aura's sentence first")
+    T.rgb({ desc.fs:GetTextColor() }, INK.TEXT, "in the text color")
+    T.eq(select(2, desc.fs:GetFont()), SIZE.body, "full size")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

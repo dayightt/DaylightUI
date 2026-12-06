@@ -554,3 +554,183 @@ T.test("xp orbs: the same mob sampled again keeps its table, with the new spot",
     local got = take(Src, 240)
     T.near(got.src.x, 710, 0.01, "the burst starts from the latest spot")
 end)
+
+-- Kills seen on the mob's nameplate. The client won't say where a plate is
+-- ("Can't measure restricted regions"), but a frame may be anchored to one,
+-- so the burst blooms on the corpse itself, then hands off to the screen on
+-- its way to the bar.
+
+local platesOn = {}
+local function addPlate(token, guid, name, frame)
+    local f = frame or CreateFrame("Frame", "NamePlate" .. token:match("%d+"), UIParent)
+    stub.RestrictRegion(f)
+    platesOn[token] = f
+    stub.units[token] = { guid = guid, name = name, reaction = 2 }
+    _G.C_NamePlate = _G.C_NamePlate or {}
+    _G.C_NamePlate.GetNamePlateForUnit = function(u)
+        stub.CheckPlateUnit(u)
+        return platesOn[u]
+    end
+    stub.FireEvent("NAME_PLATE_UNIT_ADDED", token)
+    return f
+end
+local function removePlate(token)
+    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", token)
+    platesOn[token] = nil
+    stub.units[token] = nil
+end
+
+-- A mob with a plate dies: hovered first unless noHover.
+local function plateKill(token, guid, amount, value, noHover)
+    local f = addPlate(token, guid, "Mob")
+    if not noHover then
+        hover(token, guid, "Mob", 600, 400)
+        stub.units[token] = { guid = guid, name = "Mob", reaction = 2 }
+    end
+    died(guid)
+    removePlate(token)
+    line(KILL:format("Mob", amount))
+    setXP(value)
+    return f
+end
+
+local function shownAt(t) return t ~= nil and t:IsShown() and (t:GetAlpha() or 0) > 0 end
+
+T.test("xp orbs: a kill with a plate blooms on the plate itself, never measuring it", function()
+    local _, XP, Orbs = barLogin()
+    local plate = plateKill("nameplate1", "Creature-1", 240, 540)
+    local b = Orbs.bursts[1]
+    T.truthy(b and b.pop, "a frame on the plate")
+    local _, rel = b.pop:GetPoint(1)
+    T.eq(rel, plate, "anchored to the dead mob's plate")
+    T.eq(b.pop:GetNumPoints(), 1, "one point: it follows the plate, nothing else")
+    for _, o in ipairs(b.orbs) do
+        T.eq(o.ph.layer, b.pop, "each orb blooms on the plate's frame")
+        T.falsy(shownAt(o.halo), "and not yet on the screen")
+    end
+    T.eq(b.ring.layer, b.pop, "the ring too")
+    run(Orbs, 2.5)
+    T.eq(#Orbs.bursts, 0, "every orb landed")
+    T.near(XP.bar:GetValue(), 540, 0.001)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.falsy(b.pop:IsShown(), "the frame goes back")
+    T.eq(b.pop:GetNumPoints(), 0, "and lets go of the plate")
+end)
+
+T.test("xp orbs: the hand-off never shows an orb in both places at once", function()
+    local _, _, Orbs = barLogin()
+    plateKill("nameplate1", "Creature-1", 240, 540)
+    local b = Orbs.bursts[1]
+    local both, onPlate, onScreen = 0, 0, 0
+    run(Orbs, 2.5, function()
+        for _, o in ipairs(b.orbs) do
+            if not o.done then
+                local p, s = shownAt(o.ph), shownAt(o.halo)
+                if p and s then both = both + 1 end
+                if p then onPlate = onPlate + 1 end
+                if s then onScreen = onScreen + 1 end
+            end
+        end
+    end)
+    T.eq(both, 0, "one copy at a time")
+    T.truthy(onPlate > 0 and onScreen > 0, "seen on the plate, then on the screen")
+end)
+
+T.test("xp orbs: the plate copy leaves along the stream, the screen copy lands on the bar", function()
+    local _, XP, Orbs = barLogin()
+    plateKill("nameplate1", "Creature-1", 240, 540)
+    local b = Orbs.bursts[1]
+    local o = b.orbs[1]
+    -- The plate copy is drawn where the screen copy would be, less the guess:
+    -- at the bloom that's the plate's middle, give or take the ring.
+    run(Orbs, 0.05)
+    local _, rel, _, x, y = o.ph:GetPoint(1)
+    T.eq(rel, b.pop)
+    T.truthy(math.abs(x) < 40 and math.abs(y) < 40, "round the plate: " .. x .. ", " .. y)
+    local landedAt
+    run(Orbs, 2.5, function()
+        if not landedAt and o.done and b.sparks[1] then landedAt = b.sparks[1] end
+    end)
+    T.truthy(landedAt, "it landed")
+    local tx = XP.LandAt(XP.bar:GetValue())
+    T.truthy(landedAt.x and math.abs(landedAt.x - tx) < 60, "on the bar")
+end)
+
+T.test("xp orbs: a plate given to another mob mid-bloom lets its orbs go at once", function()
+    local DUI, _, Orbs = barLogin()
+    local plate = plateKill("nameplate1", "Creature-1", 240, 540)
+    local b = Orbs.bursts[1]
+    run(Orbs, 0.1)
+    addPlate("nameplate2", "Creature-2", "Other", plate)
+    run(Orbs, DUI.Motion.FAST + 0.05)
+    for _, o in ipairs(b.orbs) do
+        T.falsy(shownAt(o.ph), "nothing left on the new mob's plate")
+    end
+    T.falsy(shownAt(b.ring), "nor the ring")
+    run(Orbs, 2.5)
+    T.eq(#Orbs.bursts, 0, "the rest still landed")
+end)
+
+T.test("xp orbs: a plate but no cursor sample still blooms on the plate", function()
+    local _, _, Orbs = barLogin()
+    local plate = plateKill("nameplate1", "Creature-1", 240, 540, true)
+    local b = Orbs.bursts[1]
+    T.truthy(b.pop, "on the plate")
+    local _, rel = b.pop:GetPoint(1)
+    T.eq(rel, plate)
+end)
+
+T.test("xp orbs: two mobs dying together bloom each on its own plate", function()
+    local _, XP, Orbs = barLogin()
+    local p1 = addPlate("nameplate1", "Creature-1", "Mob")
+    local p2 = addPlate("nameplate2", "Creature-2", "Mob")
+    hover("nameplate1", "Creature-1", "Mob", 500, 400)
+    hover("nameplate2", "Creature-2", "Mob", 800, 400)
+    died("Creature-1"); died("Creature-2")
+    removePlate("nameplate1"); removePlate("nameplate2")
+    line(KILL:format("Mob", 100))
+    setXP(400)
+    line(KILL:format("Mob", 100))
+    setXP(500)
+    T.eq(#Orbs.bursts, 2)
+    local a = select(2, Orbs.bursts[1].pop:GetPoint(1))
+    local c = select(2, Orbs.bursts[2].pop:GetPoint(1))
+    T.truthy(a ~= c, "two plates")
+    T.truthy((a == p1 or a == p2) and (c == p1 or c == p2))
+    run(Orbs, 3)
+    T.eq(#Orbs.bursts, 0)
+    T.near(XP.bar:GetValue(), 500, 0.001)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("xp orbs: no plate to use (a secret GUID, or none): the screen alone, as before", function()
+    local _, _, Orbs = barLogin()
+    addPlate("nameplate1", stub.Secret("Creature-1"), "Mob")
+    hover("nameplate2", "Creature-1", "Mob", 600, 400)
+    died("Creature-1")
+    removePlate("nameplate1")
+    line(KILL:format("Mob", 240))
+    setXP(540)
+    local b = Orbs.bursts[1]
+    T.isnil(b.pop, "nothing on a plate")
+    T.truthy(shownAt(b.orbs[1].halo), "on the screen from the start")
+end)
+
+T.test("xp orbs: an old removed plate is forgotten", function()
+    local _, Src = login()
+    addPlate("nameplate1", "Creature-1", "Mob")
+    removePlate("nameplate1")
+    T.truthy(Src.PlateOf("Creature-1"), "kept a moment after it's gone")
+    stub.Advance(Src.PLATE_KEEP + 0.1)
+    T.isnil(Src.PlateOf("Creature-1"), "then forgotten")
+end)
+
+T.test("xp orbs: dropping the bursts mid-bloom lets go of the plate", function()
+    local _, _, Orbs = barLogin()
+    plateKill("nameplate1", "Creature-1", 240, 540)
+    local pop = Orbs.bursts[1].pop
+    run(Orbs, 0.1)
+    Orbs.Drop()
+    T.falsy(pop:IsShown())
+    T.eq(pop:GetNumPoints(), 0)
+end)

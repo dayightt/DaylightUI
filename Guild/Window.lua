@@ -544,18 +544,22 @@ function Window.Handing(control, pre, enter, leave, attrs)
     if Window.hand and Window.hand.button and Window.hand.button.row == control and not pre then Window.hand.Hide() end
     if control.handHooked then return end
     control.handHooked = true
-    control:HookScript("OnEnter", function(self)
-        if not self.handAttrs then return end
-        if not Window.hand then
-            -- One strata above whatever it lies on: the window, or a menu over it.
-            Window.hand = Win.Caster({ name = "DaylightUIGuildHand", above = function() return Window.handOn or Window.frame end,
-                pre = function(row, button) if row.handPre then row.handPre(button) end end,
-                enter = function(row) if row.handEnter then row.handEnter(row) end end,
-                leave = function(row) if row.handLeave then row.handLeave(row) end end })
-        end
-        Window.handOn = self
-        Window.hand.Over(self, self.handAttrs)
-    end)
+    control:HookScript("OnEnter", function(self) Window.HandOver(self) end)
+end
+
+-- Lays the hand-over button on a control now (its hover does it too): for one
+-- that takes it while the mouse is already on it, such as an armed Remove.
+function Window.HandOver(control)
+    if not control.handAttrs then return end
+    if not Window.hand then
+        -- One strata above whatever it lies on: the window, or a menu over it.
+        Window.hand = Win.Caster({ name = "DaylightUIGuildHand", above = function() return Window.handOn or Window.frame end,
+            pre = function(row, button) if row.handPre then row.handPre(button) end end,
+            enter = function(row) if row.handEnter then row.handEnter(row) end end,
+            leave = function(row) if row.handLeave then row.handLeave(row) end end })
+    end
+    Window.handOn = control
+    Window.hand.Over(control, control.handAttrs)
 end
 
 -- Switched back: an open game window closes, is parked, and opens again out of

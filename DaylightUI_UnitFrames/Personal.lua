@@ -589,9 +589,38 @@ function PR.PowerWake()
     if not h or h.test or not h:IsShown() or not h.powerBar:IsShown() then return end
     local alt, mana = h.body.altMana, nil
     if alt and alt:IsShown() then mana = UnitPower("player", 0) end
-    local a = moved("power", UnitPower("player"))
+    local v = UnitPower("player")
+    local a = moved("power", v)
     local b = moved("mana", mana)
     if a or b then DUI.Fade.Wake(PR.FADE) end
+    PR.HoldWhileFilling(v, mana)
+end
+
+-- Keeps the display up out of a fight while the power isn't at rest (mana or
+-- energy below full, rage above empty), with druid mana on its strip too:
+-- after a cast the game holds mana still for five seconds, longer than most
+-- delays, so a change alone let it fade mid-regen. Secret values can't be
+-- compared and leave it as it was. Back at rest it waits its delay (a wake).
+
+local function restless(v, max, empty)
+    if type(v) == "nil" or isSecret(v) or type(max) == "nil" or isSecret(max) then return nil end
+    if max <= 0 then return false end
+    if empty then return v > 0 end
+    return v < max
+end
+
+function PR.HoldWhileFilling(v, mana)
+    local kind, token = UnitPowerType("player")
+    if isSecret(kind) or isSecret(token) then return end
+    local main = restless(v, UnitPowerMax("player"), kind == 1 or token == "RAGE")
+    local alt = mana ~= nil and restless(mana, UnitPowerMax("player", 0), false) or false
+    if main == nil or alt == nil then return end
+    -- Only for "Only when something changes": the other modes fade as they always did.
+    local on = (main or alt) and DUI.Fade.Floats(PR.FADE)
+    if PR.filling == on then return end
+    PR.filling = on
+    if not on then DUI.Fade.Wake(PR.FADE) end
+    DUI.Fade.Show(PR.FADE, "filling", on)
 end
 
 function PR.WakePower()

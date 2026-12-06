@@ -167,3 +167,40 @@ T.test("a deleted list reads as none; built-in lists are only emptied", function
     T.truthy(AL.Get("hidden"), "still there")
     T.isnil(AL.Ids("hidden"))
 end)
+
+-- ---------------------------------------------------------------------
+-- A plugin's own row (DaylightUI.API 1.25: me.AuraRow)
+-- ---------------------------------------------------------------------
+
+T.test("plugin aura row: the client's container with the player's lists, in a holder the plugin places", function()
+    local DUI, ns = setup()
+    ns.AuraLists.Add("watch", "589")
+    local parent = CreateFrame("Frame", "HudFrame", UIParent)
+    local me = DUI.API.For("Hud")
+    local row = me.AuraRow(parent, "target", { kind = "debuffs", only = "watch", size = 24, count = 5 })
+    T.truthy(row, "a row")
+    T.eq(row:GetParent(), parent, "the holder is the plugin's to place")
+    local c = row.container
+    T.eq(c:GetObjectType(), "AuraContainer", "the client's own container: nothing read in a fight")
+    T.eq(c:GetUnit(), "target")
+    local g = c.__groups.mine
+    T.truthy(g.opts.candidateFilters and g.opts.candidateFilters.includeSpellIDs[589], "the show-only list applies")
+    T.eq(g.max, 5, "count")
+    T.eq(shows(g, ENEMY, { spellId = 772, harmful = true, duration = 18, mine = true }), false)
+    T.eq(math.floor(row:GetWidth() + 0.5), 5 * 24 + 4 * ns.Auras.SPACING.debuff, "room for count icons")
+    -- Under a PvP match's restrictions the buttons are locked: a new unit and a
+    -- list edit must still go through without touching them.
+    stub.SetRestriction("PvPMatch", true)
+    T.noerror(function() row.SetUnit("focus") end)
+    T.eq(c:GetUnit(), "focus")
+    T.noerror(function() ns.AuraLists.Add("watch", "774") end)
+    stub.SetRestriction("PvPMatch", false)
+    stub.RunTimers()
+    local buffs = me.AuraRow(parent, "player", { kind = "buffs", hide = "hidden" })
+    T.truthy(buffs.container.__groups.buffs.opts.candidateFilters.excludeSpellIDs[1229451], "the hide list applies")
+    local lists = DUI.API.AuraLists()
+    T.eq(lists[1].id, "hidden"); T.eq(lists[1].mode, "hide")
+    T.isnil(me.AuraRow(parent, "target", { kind = "nope" }))
+    T.isnil(me.AuraRow("not a frame", "target", {}))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

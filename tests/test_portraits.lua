@@ -614,6 +614,41 @@ T.test("the level badge moves to a spot of its own, circle and digits together",
     T.eq(rel, f.portrait, "back on the portrait")
 end)
 
+T.test("the resting Zzz moves to a spot of its own and comes back home", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 8 }
+    end)
+    stub.resting = true
+    local f = ns.frames.player
+    local st = f.status
+    ns.UF.UpdateAll(f, true)
+    T.truthy(st.icons.rest:IsShown(), "resting shows")
+    local _, rel = st.icons.rest:GetPoint(1)
+    T.eq(rel, f.portrait, "a profile that never moved it keeps it on the ring")
+    DUI:Set("UnitFrames", "player.restPos", "outtopleft")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    _, rel = st.icons.rest:GetPoint(1)
+    T.eq(rel, f, "on the frame's spot")
+    T.truthy(st.icons.rest:IsShown(), "still shows there")
+    local _, _, _, x1, y1 = st.icons.rest:GetPoint(1)
+    DUI:Set("UnitFrames", "player.restX", 7)
+    DUI:Set("UnitFrames", "player.restY", -4)
+    stub.RunTimers()
+    local _, _, _, x2, y2 = st.icons.rest:GetPoint(1)
+    T.eq(x2 - x1, 7, "nudged sideways"); T.eq(y2 - y1, -4, "nudged down")
+    -- Without a portrait it still leaves the name tab for its spot.
+    DUI:Set("UnitFrames", "player.portrait", "none")
+    stub.RunTimers()
+    _, rel = st.icons.rest:GetPoint(1)
+    T.eq(rel, f, "a spot without a portrait too")
+    DUI:Set("UnitFrames", "player.restPos", "home")
+    stub.RunTimers()
+    _, rel = st.icons.rest:GetPoint(1)
+    T.eq(rel, f.tab, "back over the name tab")
+    stub.resting = nil
+end)
+
 T.test("other units' levels are colored by difficulty; skull-level units show a skull", function()
     local _, ns = login()
     local f = ns.frames.target
@@ -2240,7 +2275,7 @@ T.test("target of target, focus target and pet: a portrait when picked, off by d
         stub.units.targettarget = { name = "Stabby", isPlayer = true, class = "HUNTER", health = 5, maxHealth = 10 }
         stub.units.pet = { name = "Cat", isPlayer = false, reaction = 5, health = 5, maxHealth = 10 }
     end)
-    for _, unit in ipairs({ "targettarget", "focustarget", "pet" }) do
+    for _, unit in ipairs({ "targettarget", "focustarget", "pettarget", "pet" }) do
         local f = ns.frames[unit]
         T.truthy(f.portrait, unit .. " has the pieces")
         T.eq(DUI:Get("UnitFrames", unit .. ".portrait"), "none", unit .. " off by default")

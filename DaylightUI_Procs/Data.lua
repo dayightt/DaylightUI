@@ -98,8 +98,8 @@ for _, id in ipairs(R.searing) do decimRenew[#decimRenew + 1] = id end
 -- Every proc. mode: how it's seen (Engine.lua). spell: the proc's own spell (its
 -- name is shown). cast: the spell it boosts. dur: its usual length in seconds.
 -- cd + holdCd: hidden for that long after a cast. noPower = false: short of
--- power doesn't count. afterDodge: the target's dodge also opens it outside
--- Battle Stance, where the game says no (Engine.lua). combatOnly: the default of "Only in combat". off: not
+-- power doesn't count. afterDodge: your dodged attack also opens it, in any
+-- stance, though the game says no outside Battle Stance (Engine.lua). combatOnly: the default of "Only in combat". off: not
 -- shown until ticked. sound "none": the default sound (buffs only the game sees).
 -- gameAlertOff: the game alerts for it too, and it has a signal of its own, so
 -- the game's art (which would double the flare) is turned off while it's watched.

@@ -114,6 +114,7 @@ Donators.LIST = {
     "Cpt NightShade",
     "Gravius Sunmourn",
     "oakh",
+    "Kalle",
     "Hugo",
     "Daniel C.",
     "sam",

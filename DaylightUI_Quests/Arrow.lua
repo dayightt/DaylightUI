@@ -338,13 +338,11 @@ local function turnTo(want, dt)
 end
 
 -- The last yards written, so a frame at the same distance builds no string.
-local distN, distS
+local distN, distM, distS
 local function distText(d)
-    local n = math.floor(d + 0.5)
-    if n == distN then return distS end
-    local s = n < 1000 and tostring(n) or AbbreviateNumbers(n)
-    local fmt = _G.IN_GAME_NAVIGATION_RANGE
-    distN, distS = n, type(fmt) == "string" and string.format(fmt, s) or s
+    local n, m = math.floor(d + 0.5), DUI.Distance.Meters()
+    if n == distN and m == distM then return distS end
+    distN, distM, distS = n, m, DUI.Distance.Live(n)
     return distS
 end
 

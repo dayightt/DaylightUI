@@ -917,6 +917,108 @@ T.test("pad options: the D-pad starts on the page in the list; landing on anothe
     clearAll(); clearMarks()
 end)
 
+T.test("pad options: while searching, right from the page in the list goes to the first result", function()
+    local DUI = optionsOnPad()
+    local jumps = {}
+    _G.SMART_NAV_INPUT_DIRECTION = { RIGHT = { dirKey = "right" }, LEFT = { dirKey = "left" } }
+    _G.SmartNavigation_AddJumpNavigationOverride = function(b, dir, to) jumps[b] = jumps[b] or {}; jumps[b][dir.dirKey] = to end
+    _G.SmartNavigation_ClearJumpNavigationOverridesInDirection = function(b, dir) if jumps[b] then jumps[b][dir.dirKey] = nil end end
+    local P = DUI.OptionsPanel
+    local pb = P.PageButton("appearance")
+    pb.OnSmartNavSelect()
+    local before = jumps[pb].right
+    T.truthy(before ~= nil, "aimed into the page")
+    P.Search("softness")
+    local first = P.FirstStop()
+    T.truthy(first ~= nil and first.padRow, "a result row is the first stop")
+    local p = first
+    while p and p ~= P.Results() do p = p:GetParent() end
+    T.eq(p, P.Results(), "it's in the results")
+    T.eq(jumps[pb].right, first, "right from the page in the list goes to it, not the hidden page")
+    P.Search("")
+    T.eq(jumps[pb].right, P.FirstStop(), "and back to the page once the search is cleared")
+    _G.SMART_NAV_INPUT_DIRECTION, _G.SmartNavigation_AddJumpNavigationOverride = nil, nil
+    _G.SmartNavigation_ClearJumpNavigationOverridesInDirection = nil
+    clearAll(); clearMarks()
+end)
+
+T.test("pad options: another tab moves the D-pad off a row that just hid, onto the new tab's first", function()
+    local DUI = optionsOnPad()
+    local P = DUI.OptionsPanel
+    local pf, tabbed
+    for id in pairs(P.Nav().pageButtons) do
+        P.Show(id)
+        pf = P.PageFrame()
+        if pf.tabs and #pf.tabs >= 2 then tabbed = id; break end
+    end
+    T.truthy(tabbed, "a page with tabs")
+    stub.RunTimers()
+    local row = P.FirstStop()
+    T.truthy(row ~= nil, "a row on the first tab")
+    local aimed
+    _G.SmartNavigation = { RefreshButtonGroups = function() end,
+        SetTargetButtonForFrame = function(_, _, b) aimed = b end, GetCurrentButton = function() return row end }
+    P.SetTab(pf.tabs[2])
+    stub.RunTimers()
+    T.falsy(row:IsVisible(), "the old tab's row is hidden")
+    T.truthy(aimed ~= nil and aimed:IsVisible(), "the D-pad went to a row shown now")
+    T.eq(aimed, P.FirstStop())
+    clearAll(); clearMarks()
+end)
+
+T.test("pad options: a change that keeps the D-pad's row on screen leaves the D-pad there", function()
+    local DUI, pf = optionsOnPad()
+    local P = DUI.OptionsPanel
+    stub.RunTimers()
+    local row = P.FirstStop()
+    local card
+    for _, c in ipairs(pf.cards) do
+        for _, r in ipairs(c.rows or {}) do if r == row then card = c end end
+    end
+    T.truthy(card, "the first row's card")
+    local aimed
+    _G.SmartNavigation = { RefreshButtonGroups = function() end,
+        SetTargetButtonForFrame = function(_, _, b) aimed = b end, GetCurrentButton = function() return row end }
+    P.Focus(card)   -- that card on its own
+    stub.RunTimers()
+    T.truthy(row:IsVisible(), "the row still shows")
+    T.eq(aimed, nil, "a row still shown keeps the D-pad")
+    clearAll(); clearMarks()
+end)
+
+T.test("pad options: Design mode with no piece picked hides the rows; right from the page in the list stops aiming at them", function()
+    local marks = navMarks()
+    local DUI = stub.Load({ module = true, nameplates = true })
+    local m = strict(true)
+    function m:HandlePopupShown() end
+    function m:HandlePopupHide() end
+    fresh(m)
+    local P = DUI.OptionsPanel
+    P.Show("Nameplates.plates")
+    stub.RunTimers()
+    local jumps = {}
+    _G.SMART_NAV_INPUT_DIRECTION = { RIGHT = { dirKey = "right" }, LEFT = { dirKey = "left" } }
+    _G.SmartNavigation_AddJumpNavigationOverride = function(b, dir, to) jumps[b] = jumps[b] or {}; jumps[b][dir.dirKey] = to end
+    _G.SmartNavigation_ClearJumpNavigationOverridesInDirection = function(b, dir) if jumps[b] then jumps[b][dir.dirKey] = nil end end
+    local pb = P.PageButton("Nameplates.plates")
+    pb.OnSmartNavSelect()
+    local row = jumps[pb].right
+    T.truthy(row ~= nil, "aimed at the page's first row")
+    local aimed
+    _G.SmartNavigation = { RefreshButtonGroups = function() end,
+        SetTargetButtonForFrame = function(_, _, b) aimed = b end, GetCurrentButton = function() return row end }
+    P.SetDesign(true)
+    stub.RunTimers()
+    T.falsy(row:IsVisible(), "the cards hid")
+    T.eq(jumps[pb].right, nil, "right no longer aims at a hidden row")
+    T.eq(aimed, pb, "a D-pad on a hidden row goes to the page in the list")
+    P.SetDesign(false)
+    T.eq(jumps[pb].right, P.FirstStop(), "and aims at the rows again once they show")
+    _G.SMART_NAV_INPUT_DIRECTION, _G.SmartNavigation_AddJumpNavigationOverride = nil, nil
+    _G.SmartNavigation_ClearJumpNavigationOverridesInDirection = nil
+    clearAll(); clearMarks()
+end)
+
 T.test("pad options: the game's color picker on the sticks is shown as it moves and saved once it rests or closes", function()
     local DUI = stub.Load({ module = true })
     strict(true)

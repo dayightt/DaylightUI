@@ -13,7 +13,6 @@ local M = DUI.MEDIA
 BarFx.GLOW = M .. "barfx-glow.png"       -- a glow rising toward the end
 BarFx.DEPTH = M .. "barfx-depth.png"     -- sheen on top, shade below
 BarFx.BAND = M .. "barfx-band.png"       -- the band a heal runs along the fill
-BarFx.SURFACE = M .. "barfx-surface.png" -- Slosh's waterline
 BarFx.BLOOM = M .. "barfx-bloom.png"     -- a round light on the end, fading straight from its middle
 BarFx.HOT = { 1, 0.93, 0.70 }            -- the second color is mixed toward this to light with
 BarFx.HOT_MIX = 0.6
@@ -29,8 +28,6 @@ BarFx.CINDERS_LOOP, BarFx.CINDERS_FRAMES, BarFx.CINDERS_COLS = 9, 272, 8
 -- green box.
 BarFx.CINDERS_ROWS = 64
 BarFx.MOTES_REST = 0.5                   -- the motes' sheet peaks at twice what shows at rest
-BarFx.SURFACE_LOOP = 8
-BarFx.SURFACE_FRAMES = 256
 -- The pattern tiles' widths: the client repeats a tile at its file's width
 -- (seen in game), so each is drawn as wide as one repeat (tools/make_barfx.py).
 BarFx.TILE_WIDE, BarFx.TILE_THIN = 256, 128
@@ -272,117 +269,210 @@ local function band(s, p, k)
 end
 
 -- ---- Slosh ----
--- Water: soft light drifting inside, a waterline near the top, a line down
--- the end. Above the water the fill is cut away, so the bar's own empty part
--- shows there, whatever it looks like. A hit tips the surface (the end down)
--- and dims the water a moment; a heal tips it the other way and runs a band of
--- light along it. The surface is a flipbook (its two ripples run opposite
--- ways, which no single scroll can do) as long as the bar, laid back from the
--- end. The cut is a second flipbook, frame for frame the same line, worn by
--- the fill as a spare mask (Style.SpareMask): a fill already cut at both ends
--- and angled has no room for it and keeps its top, with the waterline over it.
-local SURFACE_ROWS = 40 / 64             -- a frame's height in bar heights: 18.75 px on a 30 px bar
-local SURFACE_ROOM = 4 / 30              -- room above (and, for the cut, below) the bar for the surface to tip
-local CUT_ROWS = 38 / 30                 -- the cut's frame: the bar and that room on both sides
-BarFx.CUT = M .. "barfx-cut.png"
-BarFx.CUT_COLS = 8
-BarFx.SLOSH_TIP = 4                      -- px a hit tips the end down, on a 30 px bar
-BarFx.SLOSH_HEAL_TIP = 3.4
+-- Liquid in glass. The fill is the liquid, the bar's own colors with soft
+-- light drifting in it and bubbles rising. Above its surface clear glass is
+-- laid over it, so nothing is cut out of the fill. The glass comes in slices
+-- along the bar, each one sheared up or down so their edges trace the
+-- surface; its edge is a soft ramp inside the image, so the slices meet with
+-- no step. At rest the surface lies level and only the client's animations
+-- run. A hit or a heal pushes the water (BarFxWave.lua): the wave runs along
+-- the bar, bounces off its ends and settles, and one shared driver moves
+-- every bar's slices only while some water still moves. A crest moving fast
+-- lights up as foam. The water meets the end with no line drawn on it. Nothing reads the bar's value: the slices are laid back
+-- from the fill's end and the bar's own edges cut them.
+BarFx.AIR = M .. "barfx-air.png"           -- the glass, down to the resting surface
+BarFx.SURFGLOW = M .. "barfx-surfglow.png" -- the surface's line and the band under it
+BarFx.BUBBLES = M .. "barfx-bubbles.png"
+-- A slice reaches SLOSH_ABOVE bar heights over the bar's top and is
+-- SLOSH_SPAN tall; the surface rests SLOSH_GAP under the top
+-- (tools/make_barfx.py draws both images this way).
+BarFx.SLOSH_ABOVE, BarFx.SLOSH_SPAN, BarFx.SLOSH_GAP = 0.40, 1.0, 0.26
+BarFx.SLOSH_LOW = 0.62        -- the lowest the surface goes, in bar heights under the top
+BarFx.SLOSH_AMP = 1.6         -- a wave's height on screen, in bar heights per unit of the field
+BarFx.SLOSH_HIT, BarFx.SLOSH_HEAL = 1.6, 1.3
+BarFx.SLOSH_NODES = 24
+BarFx.SLOSH_FEWEST, BarFx.SLOSH_MOST = 4, 12
+BarFx.SLOSH_SLICE = 0.6       -- a slice's width, in bar heights, before the count is rounded
+BarFx.SLOSH_GROUP_STEP = 1 / 30 -- raid tiles and plates move their water 30 times a second
+BarFx.FOAM_FROM, BarFx.FOAM_GAIN = 0.25, 0.9
+BarFx.GLOW_REST = 0.8          -- the surface's light at rest; foam lifts it to full
+BarFx.BUBBLES_LOOP = 4.8      -- seconds for a bubble to rise one bar height
+BarFx.BUBBLES_REST = 0.55
 
-local function tilt(s, p, v)
-    p.tip = v
-    local w, h = s.bar:GetWidth(), s.bar:GetHeight()
-    if type(w) ~= "number" or w <= 0 then return end
-    local room = SURFACE_ROOM * h
-    -- v is how far the end moves up (down when below 0); the far side moves
-    -- the other way. The line and its cut tip together.
-    local near, far = math.max(-room, math.min(room, v)), math.max(-room, math.min(room, -v))
-    -- Corners: 1 top left, 2 bottom left, 3 top right, 4 bottom right.
-    local l, r = far, near
-    if p.flipped then l, r = near, far end
-    for _, t in ipairs({ p.surface, p.cut }) do
-        t:SetVertexOffset(1, 0, l); t:SetVertexOffset(2, 0, l)
-        t:SetVertexOffset(3, 0, r); t:SetVertexOffset(4, 0, r)
+local Wave = BarFx.Wave
+
+-- The water moving now: piece -> its bar's state. One driver steps them all
+-- and goes quiet once every surface is level.
+local moving = {}
+local waves = CreateFrame("Frame")
+function BarFx.WaveDriver() return waves end
+
+-- How far the surface moves (px, up positive) for a height of the field.
+local function rise(p, v)
+    local h = p.h
+    return math.max(-(BarFx.SLOSH_LOW - BarFx.SLOSH_GAP) * h, math.min(BarFx.SLOSH_GAP * h - 2 * p.px, v * BarFx.SLOSH_AMP * h))
+end
+
+-- Puts every slice where the water is now, and lights the fast crests.
+local function shear(s, p)
+    local n, f = p.n or 0, p.field
+    if n == 0 then return end
+    local a = p.alpha or 1
+    local c = p.glowColor or WHITE
+    for k = 1, n do
+        -- Slice k runs from the end back: its near edge is k - 1 slices from the end.
+        local near = f.awake and rise(p, Wave.Sample(f, 1 - (k - 1) / n)) or 0
+        local far = f.awake and rise(p, Wave.Sample(f, 1 - k / n)) or 0
+        -- Corners: 1 top left, 2 bottom left, 3 top right, 4 bottom right.
+        local l, r = far, near
+        if p.flipped then l, r = near, far end
+        local sl = p.slices[k]
+        for _, t in ipairs(sl) do
+            t:SetVertexOffset(1, 0, l); t:SetVertexOffset(2, 0, l)
+            t:SetVertexOffset(3, 0, r); t:SetVertexOffset(4, 0, r)
+        end
+        local foam = 0
+        if f.awake then
+            local speed = math.abs(Wave.Speed(f, 1 - (k - 0.5) / n))
+            foam = math.max(0, speed - BarFx.FOAM_FROM) * BarFx.FOAM_GAIN
+        end
+        sl[2]:SetVertexColor(c[1], c[2], c[3], math.min(1, (BarFx.GLOW_REST + foam) * a))
     end
+end
+
+local function still(s, p)
+    moving[p] = nil
+    Wave.Level(p.field)
+    shear(s, p)
+end
+
+local function tick(self, dt)
+    for p, s in pairs(moving) do
+        if s.style ~= "slosh" or not p.on or not s.bar:IsVisible() then
+            still(s, p)
+        else
+            local every = (s.where == "raid" or s.where == "plate") and BarFx.SLOSH_GROUP_STEP or 0
+            p.wait = (p.wait or 0) + dt
+            if p.wait >= every then
+                Wave.Step(p.field, p.wait)
+                p.wait = 0
+                shear(s, p)
+                if not p.field.awake then moving[p] = nil end
+            end
+        end
+    end
+    if next(moving) == nil then self:SetScript("OnUpdate", nil) end
+end
+
+local function push(s, p, shape, strength)
+    Wave.Kick(p.field, shape, strength)
+    moving[p] = s
+    p.wait = 0
+    waves:SetScript("OnUpdate", tick)
+end
+
+-- Makes slices until there are n, and shows only n of them.
+local function slicesFor(s, p, n)
+    local sub = BarFx.FILL_SUB
+    for k = #p.slices + 1, n do
+        local air = pinned(p, s, sub + 5, BarFx.AIR)
+        air:SetBlendMode("BLEND")
+        local glow = pinned(p, s, sub + 6, BarFx.SURFGLOW)
+        for _, t in ipairs({ air, glow }) do
+            -- Sheared by fractions of a pixel: snapped, the surface would step.
+            t:SetSnapToPixelGrid(false)
+            t:SetTexelSnappingBias(0)
+        end
+        -- The glass is the water's shape, not a light: whole at any strength.
+        air:SetVertexColor(1, 1, 1, 1)
+        p.slices[k] = { air, glow }
+        local fill = s.bar:GetStatusBarTexture()
+        Style.SameMasks(air, fill, true)
+        Style.SameMasks(glow, fill, true)
+    end
+    for k, sl in ipairs(p.slices) do
+        for _, t in ipairs(sl) do
+            p.spare[t] = k > n or nil
+            t:SetShown(p.on == true and k <= n)
+        end
+    end
+    p.n = n
 end
 
 BarFx.Add("slosh", function() return L["Slosh"] end, {
     build = function(s)
         local p = piece(s, "slosh")
+        p.slices, p.spare, p.rest = {}, {}, {}
+        p.field = Wave.New(BarFx.SLOSH_NODES)
         local sub = BarFx.FILL_SUB
         pattern(p, s, sub + 1, "ADD", "caustic", 9)
         pattern(p, s, sub + 1, "ADD", "caustic-b", 6, true)
+        p.bubbles = over(p, s, sub + 1, "ADD")
+        p.bubbles:SetTexture(BarFx.BUBBLES, "REPEAT", "REPEAT")
+        p.bubbles:SetHorizTile(true)
+        p.bubbles:SetSnapToPixelGrid(false)
+        p.bubbles:SetTexelSnappingBias(0)
+        p.still[#p.still + 1] = p.bubbles:CreateAnimationGroup(nil, "DaylightUIBarFxRise")
         p.depth = over(p, s, sub + 2, "BLEND", BarFx.DEPTH)
         p.dim = over(p, s, sub + 3, "BLEND")
         p.band = over(p, s, sub + 4, "ADD", BarFx.BAND)
-        local g = group(p, s)
-        p.surface = pinned(p, s, sub + 5, BarFx.SURFACE)
-        p.surface:SetBlendMode("BLEND")
-        -- The line sits on the cut, so it never wears it.
-        Style.SkipSpare(p.surface)
-        flipbook(g, p.surface, BarFx.SURFACE_LOOP, BarFx.SURFACE_FRAMES, BarFx.SHEET_COLS)
-        p.cut = s.bar:CreateMaskTexture()
-        p.cut:SetTexture(BarFx.CUT, "CLAMP", "CLAMP")
-        p.cut:SetSnapToPixelGrid(false)
-        p.cut:SetTexelSnappingBias(0)
-        flipbook(g, p.cut, BarFx.SURFACE_LOOP, BarFx.SURFACE_FRAMES, BarFx.CUT_COLS)
-        p.line = pinned(p, s, sub + 6, BarFx.WHITE)
+        -- Hidden, the water is put level: it never comes back mid-wave.
+        s.bar:HookScript("OnHide", function() if moving[p] then still(s, p) end end)
         return p
     end,
     layout = function(s, p, w, h)
-        local bar, fill = s.bar, s.bar:GetStatusBarTexture()
-        local side, cut, under, thin, left = endOf(s, h)
-        p.h, p.flipped = h, left
+        local fill = s.bar:GetStatusBarTexture()
+        local side, _, _, thin, left = endOf(s, h)
+        p.h, p.flipped, p.px = h, left, DUI.Pixel.Px(s.bar, 1)
         layPatterns(s, p, h, thin, left)
-        -- As long as the bar, back from the end: it covers any fill, and past
-        -- the bar's start it's cut. The cut reaches the same way, a little
-        -- above and below the bar so a tipped surface still covers the fill.
-        for t, rows in pairs({ [p.surface] = SURFACE_ROWS, [p.cut] = CUT_ROWS }) do
-            t:ClearAllPoints()
-            t:SetPoint("TOP" .. side, fill, "TOP" .. side, 0, SURFACE_ROOM * h)
-            t:SetSize(w, rows * h)
+        -- Rings drawn for a tall bar would be squashed flat in a thin one.
+        p.bubbles:SetAlpha(thin and 0 or 1)
+        p.still[1]:GetAnimations():SetDuration(BarFx.BUBBLES_LOOP)
+        local n = math.max(BarFx.SLOSH_FEWEST, math.min(BarFx.SLOSH_MOST, math.floor(w / (h * BarFx.SLOSH_SLICE))))
+        slicesFor(s, p, n)
+        local sw = w / n
+        local dir = side == "LEFT" and 1 or -1
+        for k, sl in ipairs(p.slices) do
+            for _, t in ipairs(sl) do
+                t:ClearAllPoints()
+                t:SetPoint("TOP" .. side, fill, "TOP" .. side, dir * (k - 1) * sw, BarFx.SLOSH_ABOVE * h)
+                t:SetSize(sw, BarFx.SLOSH_SPAN * h)
+            end
         end
-        local px = DUI.Pixel.Px(bar, 1)
-        Pin(p.line, fill, side, thin and 2 * px or 3 * px)
-        endLine(p)
-        Lean(p.line, side, cut, under)
-        tilt(s, p, p.tip or 0)
+        shear(s, p)
     end,
     show = function(s, p, on)
-        if not on then Style.SpareMask(s.bar:GetStatusBarTexture(), nil) end
+        if not on and moving[p] then still(s, p) end
         playing(s, p, on)
+        for t in pairs(p.spare) do t:Hide() end
     end,
     paint = function(s, p, lo, hi, alpha)
         -- A fill whose colors are secret (a health bar colored by its health)
         -- takes the accent's light, like Comet: these layers only light it.
         hi = BarFx.LightOf(hi)
-        Style.SpareMask(s.bar:GetStatusBarTexture(), p.cut)
         masks(s, p)
         p.alpha = alpha
-        p.lineColor = Mix(hi, WHITE, 0.3)
+        p.glowColor = Mix(hi, WHITE, 0.6)
         p.dim:SetVertexColor(0, 0, 0, 0)
-        p.rest = {
-            [p.patterns[1].tex] = { WHITE, 0.50 },
-            [p.patterns[2].tex] = { WHITE, 0.38 },
-            [p.depth] = { WHITE, 1 },
-            [p.dim] = { BLACK, 0, "dim" },
-            [p.band] = { WHITE, 0, "band" },
-        }
-        p.rest[p.surface] = { WHITE, 1 }
+        p.rest[p.patterns[1].tex] = { WHITE, 0.50 }
+        p.rest[p.patterns[2].tex] = { WHITE, 0.38 }
+        p.rest[p.bubbles] = { WHITE, BarFx.BUBBLES_REST, "bubbles" }
+        p.rest[p.depth] = { WHITE, 1 }
+        p.rest[p.dim] = { BLACK, 0, "dim" }
+        p.rest[p.band] = { WHITE, 0, "band" }
         light(p)
+        shear(s, p)
     end,
     kick = function(s, p, dir, size)
-        local Motion = DUI.Motion
-        local h = s.bar:GetHeight() or 30
-        p.keys.rock = p.keys.rock or {}
         if dir < 0 then
-            react(p, "dim", { dim = 0.22 }, size)
-            Motion.Rock(p.keys.rock, -BarFx.SLOSH_TIP * h / 30 * size, function(v) tilt(s, p, v) end)
+            react(p, "dim", { dim = 0.22, bubbles = 0.45 }, size)
+            push(s, p, Wave.HIT, -BarFx.SLOSH_HIT * size)
         else
-            react(p, "band", { band = 0.35 }, size, Motion.SLOW * 2, function(k) band(s, p, k) end)
-            Motion.Rock(p.keys.rock, BarFx.SLOSH_HEAL_TIP * h / 30 * size, function(v) tilt(s, p, v) end)
+            react(p, "band", { band = 0.35 }, size, DUI.Motion.SLOW * 2, function(k) band(s, p, k) end)
+            push(s, p, Wave.HEAL, BarFx.SLOSH_HEAL * size)
         end
     end,
+    clearReaction = function(s, p) still(s, p) end,
 })
 
 -- ---- Molten ----

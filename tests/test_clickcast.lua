@@ -536,3 +536,70 @@ T.test("mouseover casting: a client without it hides the rows", function()
     _G.GetCVar = function() return nil end
     T.falsy(CC.MouseoverSupported())
 end)
+
+-- ---------------------------------------------------------------------
+-- A plugin's own frames (DaylightUI.API 1.25: me.ClickCast)
+-- ---------------------------------------------------------------------
+
+local function pluginButton(name, unit)
+    local b = CreateFrame("Button", name, UIParent, "SecureUnitButtonTemplate")
+    b:SetAttribute("*type1", "target")
+    b:SetAttribute("unit", unit)
+    return b
+end
+
+T.test("plugin click-cast: a plugin's button gets the bindings, now and when they change after a fight", function()
+    local DUI, ns, CC = login()
+    CC.Bind("shift", "LeftButton", 139, "Renew")
+    stub.RunTimers()
+    local b = pluginButton("HudPlayerButton", "player")
+    local me = DUI.API.For("Hud")
+    local h = me.ClickCast(b)
+    T.truthy(h, "a handle")
+    stub.RunTimers()
+    T.eq(select(2, clickOn(b, "LeftButton", "shift")), "Renew")
+    stub.secure = true
+    stub.EnterCombat()
+    T.noerror(function() CC.Bind("alt", "LeftButton", 774, "Rejuvenation") end)
+    T.eq(clickOn(b, "LeftButton", "alt"), "target", "nothing written in the fight")
+    stub.LeaveCombat()
+    stub.RunTimers()
+    T.eq(select(2, clickOn(b, "LeftButton", "alt")), "Rejuvenation", "after it")
+    stub.secure = false
+    DUI.API.Off(h)
+    stub.RunTimers()
+    T.eq(clickOn(b, "LeftButton", "shift"), "target", "Off takes them away again")
+    T.eq(clickOn(b, "LeftButton"), "target", "and leaves the plugin's own")
+    T.eq(me.ClickCast(CreateFrame("Frame", nil, UIParent)), false, "a frame that can't cast")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("plugin click-cast: a plugin's group header hands them to a button made mid-fight", function()
+    local DUI, ns, CC = login()
+    CC.Bind("shift", "LeftButton", 139, "Renew")
+    stub.RunTimers()
+    local header = CreateFrame("Frame", "HudRaidHeader", UIParent, "SecureGroupHeaderTemplate")
+    header:SetAttribute("template", "SecureUnitButtonTemplate")
+    header.initialConfigFunction = function() end
+    local first = headerButton(header, "HudRaidHeaderUnitButton1", "raid1")
+    T.truthy(DUI.API.For("Hud").ClickCast(header))
+    stub.RunTimers()
+    T.eq(select(2, clickOn(first, "LeftButton", "shift")), "Renew", "a button it already has")
+    stub.secure = true
+    stub.EnterCombat()
+    local late = headerButton(header, "HudRaidHeaderUnitButton2", "raid2")
+    T.eq(select(2, clickOn(late, "LeftButton", "shift")), "Renew", "one it makes in the fight")
+    stub.LeaveCombat()
+    stub.secure = false
+end)
+
+T.test("plugin click-cast: with Clique loaded the plugin's button goes to Clique", function()
+    local DUI, ns, CC = login({ before = function()
+        stub.loadedAddOns.Clique = true
+        _G.ClickCastFrames = {}
+    end })
+    local b = pluginButton("HudTargetButton", "target")
+    T.truthy(DUI.API.For("Hud").ClickCast(b))
+    T.truthy(ClickCastFrames[b], "in Clique's list")
+    _G.ClickCastFrames = nil
+end)

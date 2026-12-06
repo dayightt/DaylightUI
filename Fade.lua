@@ -19,6 +19,10 @@
 -- reports (Fade.Wake: a buff gained or lost, a health change, quest
 -- progress). General > Fade's "Float everything" picks it for every area at
 -- once.
+--
+-- Fade groups (General > Fade, general.fadeGroups): areas in a group read the
+-- group's settings instead of their own, and whatever brings one member back
+-- (the mouse, a target, a change, Fade.Show) brings back the whole group.
 
 local _, DUI = ...
 
@@ -104,6 +108,68 @@ end
 
 -- Bumped by every setting change: each area's kept choices are read again then.
 local readGen = 0
+local stepAt = 0 -- GetTime() at the last tick: the kept choices age by it
+
+-- Fade groups: which group each area id ("scope:path") is in. Rebuilt on the
+-- same rule as the kept choices below, so a profile written in place is seen
+-- within Fade.REREAD. Only groups that have settings count: a new group has
+-- none until its first member joins.
+local groupIndex = { gen = -1, at = -1, of = {}, any = false }
+local groupNear = {} -- group id -> GetTime() a member was last wanted (or a wake's end)
+
+-- The saved groups, or nil before login (reading earlier would make the
+-- settings before the game has loaded them).
+local function savedGroups()
+    if not DUI.loggedIn then return nil end
+    local list = DUI:Get("general", "fadeGroups")
+    return type(list) == "table" and list or nil
+end
+
+local function groupsNow()
+    local k = groupIndex
+    -- Before login the settings don't exist yet, and reading them would make
+    -- them early (an options row can ask while the files load).
+    if not DUI.loggedIn then return k end
+    if k.gen == readGen and stepAt - k.at < Fade.REREAD then return k end
+    k.gen, k.at = readGen, stepAt
+    wipe(k.of)
+    k.any = false
+    local list = savedGroups()
+    if list == nil then return k end
+    for _, g in ipairs(list) do
+        if type(g) == "table" and type(g.fade) == "table" and type(g.members) == "table" and g.id ~= nil then
+            for id, on in pairs(g.members) do
+                if on == true and k.of[id] == nil then k.of[id] = g; k.any = true end
+            end
+        end
+    end
+    return k
+end
+
+local function idOf(e)
+    if type(e.path) ~= "string" then return nil end
+    if e.gidPath ~= e.path then e.gidPath, e.gid = e.path, tostring(e.scope) .. ":" .. e.path end
+    return e.gid
+end
+
+-- The group an area is in, or nil.
+local function groupOf(e)
+    local id = idOf(e)
+    if id == nil then return nil end
+    return groupsNow().of[id]
+end
+
+-- The group the area whose settings live at scope/path is in, or nil.
+function Fade.GroupOf(scope, path)
+    return groupsNow().of[tostring(scope) .. ":" .. tostring(path)]
+end
+
+-- The settings table an area reads: its group's, else its own.
+function Fade.Settings(e)
+    local g = groupOf(e)
+    if g then return g.fade, g end
+    return e.path and DUI:Get(e.scope, e.path) or nil
+end
 
 -- An area's choices, validated: a bad or missing value falls back. opacity is
 -- where it sits while shown, and the faded alpha never goes above it. Float
@@ -112,7 +178,6 @@ local readGen = 0
 -- until a setting changes. A write that skips DUI:Set (a profile filled in place)
 -- is still picked up within about Fade.REREAD seconds.
 local readFresh
-local stepAt = 0 -- GetTime() at the last tick: the kept choices age by it
 function Fade.Read(e)
     local c = e.readKept
     if c and c.gen == readGen and stepAt - c.at < Fade.REREAD then
@@ -128,7 +193,7 @@ end
 function readFresh(e)
     -- An area with no setting of its own never fades by itself; it only
     -- follows the hushes (a flight path, the campfire).
-    local s = e.path and DUI:Get(e.scope, e.path) or nil
+    local s, group = Fade.Settings(e)
     local d = Fade.DEFAULT
     local mode, alpha, mouseover, delay, opacity, target
     if type(s) ~= "table" then
@@ -145,6 +210,9 @@ function readFresh(e)
     -- An area with nothing to say in a fight (the loot log) floats like "until
     -- mouseover": only its own changes bring it back.
     if floats(e, s) then mode = e.fights == false and "always" or "ooc" end
+    -- A group on Float with a member that can't float (the target frame): that
+    -- member fades out of combat instead of never fading.
+    if group and s.mode == "float" and e.float == false then mode = "ooc" end
     return mode, alpha, mouseover, delay, opacity, target
 end
 
@@ -308,8 +376,20 @@ function Fade.Goal(e, now)
     -- Never fades (the default) and nothing caps it: shown, without checking the
     -- mouse or wake (this runs for every area ten times a second).
     if mode == "never" and not e.cap then return opacity end
-    if (e.wake and e.wake() == true) or (mouseover and mouseOn(e))
-       or (target and Fade.HasTarget(target == "enemy")) then
+    -- In a group: the tick's group pass already asked this member (Fade.Step),
+    -- and a member wanted this tick (or a wake still running) brings it back.
+    local g = groupOf(e)
+    local near
+    if not (g and e.passAt == tick) then
+        near = (e.wake and e.wake() == true) or (mouseover and mouseOn(e))
+               or (target and Fade.HasTarget(target == "enemy"))
+    end
+    if g then
+        local gn = groupNear[g.id]
+        if gn and gn >= now then near = true
+        elseif gn and gn > e.lastNear then e.lastNear = gn end
+    end
+    if near then
         e.lastNear = now
         e.peace = nil
         e.fought = nil
@@ -384,7 +464,10 @@ local function wholeNow()
         wholeDue[f] = nil
         -- A frame asked once to stay whole-off never made its list of reasons.
         local whys, nots = f.fadeWhy, f.fadeNotWhole
-        local on = whys ~= nil and next(whys) ~= nil and not uiAway and not (nots and next(nots))
+        -- Unlocked, everything shows at full anyway, and a frame drawn to its
+        -- own buffer can vanish while it's dragged, so none is.
+        local unlocked = DUI.Movers ~= nil and DUI.Movers.unlocked == true
+        local on = whys ~= nil and next(whys) ~= nil and not uiAway and not unlocked and not (nots and next(nots))
         if (f.fadeWhole == true) ~= on then setWhole(f, on) end
     end
 end
@@ -418,6 +501,11 @@ function Fade.CheckUIAway()
     for f in pairs(wholeAll) do wholeDue[f] = true end
     DUI.AfterCombat(wholeNow, "fade:whole")
 end
+
+DUI.On("UnlockChanged", function()
+    for f in pairs(wholeAll) do wholeDue[f] = true end
+    DUI.AfterCombat(wholeNow, "fade:whole")
+end)
 
 function Fade.Whole(f, why, on)
     wholeAll[f] = true
@@ -590,6 +678,25 @@ function Fade.Step()
     end
     tick = tick + 1
     Fade.CheckUIAway()
+    -- Fade groups: ask each member first, so whatever brings one back brings
+    -- the whole group on this same tick, whichever is checked first.
+    local gk = groupsNow()
+    if gk.any then
+        for _, key in ipairs(order) do
+            local e = entries[key]
+            local g = not e.gone and gk.of[idOf(e) or ""] or nil
+            if g then
+                local mode, _, mouseover, _, _, target = Fade.Read(e)
+                local near = false
+                if mode ~= "never" then
+                    near = (e.shownFor ~= nil and next(e.shownFor) ~= nil) or (e.wake and e.wake() == true)
+                           or (mouseover and mouseOn(e)) or (target and Fade.HasTarget(target == "enemy")) or false
+                end
+                e.passAt = tick
+                if near then groupNear[g.id] = now end
+            end
+        end
+    end
     local moving, snap = false, not motionOn()
     for _, key in ipairs(order) do
         local e = entries[key]
@@ -735,17 +842,19 @@ end
 function Fade.Wake(key)
     local e = entries[key]
     if e == nil then return end
-    local s = e.path and DUI:Get(e.scope, e.path) or nil
+    local s, g = Fade.Settings(e)
     if not floats(e, s) then return end
     local delay = type(s.delay) == "number" and math.max(0, s.delay) or Fade.DEFAULT.delay
-    e.lastNear = math.max(e.lastNear or 0, GetTime() + math.max(0, Fade.WAKE - delay))
+    local at = GetTime() + math.max(0, Fade.WAKE - delay)
+    e.lastNear = math.max(e.lastNear or 0, at)
+    if g then groupNear[g.id] = math.max(groupNear[g.id] or 0, at) end
 end
 
 -- Does the area float (Visible: Only when something changes)? A module skips
 -- its watching when none of its areas do.
 function Fade.Floats(key)
     local e = entries[key]
-    return e ~= nil and floats(e, e.path and DUI:Get(e.scope, e.path) or nil)
+    return e ~= nil and floats(e, (Fade.Settings(e)))
 end
 
 -- Float everything (General > Fade): on while every area that can float does.
@@ -753,14 +862,86 @@ end
 -- to its default.
 local function floatable(e) return e.float ~= false and type(e.path) == "string" end
 
-function Fade.AllFloat()
-    local any = false
+local defaultMode
+
+local function deepCopy(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, x in pairs(v) do out[k] = deepCopy(x) end
+    return out
+end
+
+-- A copy of the saved groups to change and write back whole.
+local function copyGroups()
+    local out = {}
+    local list = savedGroups()
+    for i, g in ipairs(type(list) == "table" and list or {}) do
+        out[i] = deepCopy(g)
+    end
+    return out
+end
+Fade.CopyGroups = copyGroups
+
+-- Sets one fade field of a group (by id) and saves the groups.
+function Fade.SetGroupField(id, field, value)
+    local list = copyGroups()
+    for _, g in ipairs(list) do
+        if g.id == id then
+            g.fade = type(g.fade) == "table" and g.fade or deepCopy(Fade.DEFAULT)
+            g.fade[field] = value
+        end
+    end
+    DUI:Set("general", "fadeGroups", list)
+end
+
+-- What the "only when something changes" switch sets: every area that can
+-- float and isn't in a group, then every group with a member that can.
+local function floatTargets()
+    local out, can = {}, {}
+    local gk = groupsNow()
     for _, key in ipairs(order) do
         local e = entries[key]
         if floatable(e) then
-            any = true
-            if DUI:Get(e.scope, e.path .. ".mode") ~= "float" then return false end
+            local g = gk.of[idOf(e)]
+            if g then
+                can[g.id] = true
+            else
+                out[#out + 1] = { id = e.scope .. ":" .. e.path,
+                    get = function() return DUI:Get(e.scope, e.path .. ".mode") end,
+                    set = function(v) DUI:Set(e.scope, e.path .. ".mode", v) end,
+                    default = function() return defaultMode(e) end }
+            end
         end
+    end
+    local list = savedGroups()
+    for _, g in ipairs(type(list) == "table" and list or {}) do
+        if type(g) == "table" and can[g.id] then
+            local id = g.id
+            out[#out + 1] = { id = "group:" .. tostring(id),
+                get = function()
+                    local found = Fade.GroupById(id)
+                    return found and found.fade and found.fade.mode
+                end,
+                set = function(v) Fade.SetGroupField(id, "mode", v) end,
+                default = function() return Fade.DEFAULT.mode end }
+        end
+    end
+    return out
+end
+
+-- A saved group by its id, or nil.
+function Fade.GroupById(id)
+    local list = savedGroups()
+    for _, g in ipairs(type(list) == "table" and list or {}) do
+        if type(g) == "table" and g.id == id then return g end
+    end
+end
+
+function Fade.AllFloat()
+    local any = false
+    for _, t in ipairs(floatTargets()) do
+        any = true
+        if t.get() ~= "float" then return false end
     end
     return any
 end
@@ -790,11 +971,18 @@ function Fade.SetAll(field, value)
                 DUI:Set(a.scope, path, value)
             end
         end
+        local list = copyGroups()
+        if #list > 0 then
+            for _, g in ipairs(list) do
+                if type(g.fade) == "table" then g.fade[field] = value end
+            end
+            DUI:Set("general", "fadeGroups", list)
+        end
     end)
     return true
 end
 
-local function defaultMode(e)
+function defaultMode(e)
     local defaults
     if e.scope == "general" then defaults = DUI.DB.GENERAL_DEFAULTS
     else
@@ -816,26 +1004,23 @@ function Fade.SetAllFloat(on)
     end
     -- Every part was already on it before: off then means each part's default,
     -- or the switch could never go off.
+    local targets = floatTargets()
     local allFloat = not on
     if not on then
-        for _, key in ipairs(order) do
-            local e = entries[key]
-            if floatable(e) and was[e.scope .. ":" .. e.path] ~= "float" then allFloat = false end
+        for _, t in ipairs(targets) do
+            if was[t.id] ~= "float" then allFloat = false end
         end
     end
-    for _, key in ipairs(order) do
-        local e = entries[key]
-        if floatable(e) then
-            local id = e.scope .. ":" .. e.path
-            local mode = DUI:Get(e.scope, e.path .. ".mode")
-            if on then
-                if type(mode) == "string" then was[id] = mode end
-                DUI:Set(e.scope, e.path .. ".mode", "float")
-            elseif mode == "float" and (allFloat or was[id] ~= "float") then
-                local back = not allFloat and was[id]
-                if type(back) ~= "string" or Fade.MODES[back] == nil or back == "float" then back = defaultMode(e) end
-                DUI:Set(e.scope, e.path .. ".mode", back)
-            end
+    for _, t in ipairs(targets) do
+        local id = t.id
+        local mode = t.get()
+        if on then
+            if type(mode) == "string" then was[id] = mode end
+            t.set("float")
+        elseif mode == "float" and (allFloat or was[id] ~= "float") then
+            local back = not allFloat and was[id]
+            if type(back) ~= "string" or Fade.MODES[back] == nil or back == "float" then back = t.default() end
+            t.set(back)
         end
     end
     DUI:Set("general", "fadeAllWas", on and was or {})
@@ -1547,6 +1732,21 @@ function Fade.Items(prefix, extra, disabled, name, opts)
         items[i].fadeArea = area
         area.base[field] = items[i]
     end
+    -- In a fade group its own rows give way to a line saying where its fade is
+    -- set. The area's scope is known once the Fade page has read it (Login).
+    local path = prefix:sub(1, -2)
+    local function groupNow() return area.scope ~= nil and Fade.GroupOf(area.scope, path) or nil end
+    for i = 1, #Fade.FIELDS do
+        local hide = items[i].hidden
+        items[i].hidden = function(get) return groupNow() ~= nil or (hide ~= nil and hide(get) == true) end
+    end
+    local note = { type = "text", groupNote = true, fadeArea = area,
+        label = function()
+            local g = groupNow()
+            return string.format(DUI.L["Fades with the %s group. Set its fade on General > Fade."], g and tostring(g.name) or "")
+        end,
+        hidden = function() return groupNow() == nil end }
+    area.note = note
     if own then
         if not own.disabled then own.disabled = areaOff end
         own.fadeArea = area
@@ -1559,6 +1759,7 @@ function Fade.Items(prefix, extra, disabled, name, opts)
         area.extras[#area.extras + 1] = item
         items[#items + 1] = item
     end
+    items[#items + 1] = note -- last, so the rows keep their places
     return items
 end
 
@@ -1589,6 +1790,13 @@ function Fade.HubShows(e)
         for _, card in ipairs(hubCards) do
             local a = card.Pick()
             hubSeen[a.scope .. ":" .. a.prefix] = true
+        end
+        -- The group the Fade groups card has picked shows too.
+        local g = Fade.PickedGroup()
+        if g and type(g.members) == "table" then
+            for id, on in pairs(g.members) do
+                if on == true then hubSeen[id .. "."] = true end
+            end
         end
     end
     return type(e.path) == "string" and hubSeen[tostring(e.scope) .. ":" .. e.path .. "."] == true
@@ -1671,6 +1879,7 @@ function Fade.HubGroups()
                 return card.areas[1]
             end
             card.Pick = pick
+            card.label = section.label
             -- Areas that are off are left out, except the current pick.
             local function choices()
                 local values, order, current = {}, {}, pick()
@@ -1699,6 +1908,14 @@ function Fade.HubGroups()
                 if a.own then
                     local row = sharedRow(a.own, function() return a end)
                     row.hidden = function() return pick() ~= a end
+                    items[#items + 1] = row
+                end
+            end
+            -- In a fade group: the line saying where its fade is set, in place of the rows.
+            for _, a in ipairs(card.areas) do
+                if a.note then
+                    local row = sharedRow(a.note, function() return a end)
+                    row.hidden = function() return pick() ~= a or a.note.hidden(a.get) == true end
                     items[#items + 1] = row
                 end
             end
@@ -1759,6 +1976,7 @@ end
 -- Reset page on the Fade page resets every area's fade, not just the picked ones.
 function Fade.ResetAll()
     DUI:Set("general", "fadeOpenWorldParts", {})
+    DUI:Set("general", "fadeGroups", {})
     local Options = DUI.Options
     for _, card in ipairs(hubCards) do
         for _, a in ipairs(card.areas) do
@@ -1767,4 +1985,400 @@ function Fade.ResetAll()
             if a.own then Options.ResetItem(a.page, a.own) end
         end
     end
+end
+
+-- Fade groups card (the top of General > Fade). Parts in a group share the
+-- group's fade (Fade.Settings) and come back together (Fade.Step's group pass).
+-- The card lists the groups with their parts as chips; the rows under it set
+-- the picked group's fade.
+
+local pickedId -- the group the card's rows set (nil or gone: the first)
+
+function Fade.PickedGroup()
+    local list = savedGroups()
+    if type(list) ~= "table" then return nil end
+    local first
+    for _, g in ipairs(list) do
+        if type(g) == "table" then
+            if g.id == pickedId then return g end
+            first = first or g
+        end
+    end
+    return first
+end
+
+function Fade.PickGroup(id)
+    pickedId = id
+    hubAt = nil
+    Fade.Step()
+    refreshPanel()
+end
+
+local function writeGroups(list)
+    DUI:Set("general", "fadeGroups", list)
+end
+
+-- A new, empty group named name; it's picked. Returns its id.
+function Fade.NewGroup(name)
+    local list, top = copyGroups(), 0
+    for _, g in ipairs(list) do
+        if type(g.id) == "number" and g.id > top then top = g.id end
+    end
+    list[#list + 1] = { id = top + 1, name = tostring(name), members = {} }
+    pickedId = top + 1
+    writeGroups(list)
+    return top + 1
+end
+
+-- An area ("scope:path") joins a group, leaving any other. The first to join
+-- an empty group lends it its own fade, so nothing jumps.
+function Fade.JoinGroup(gid, id)
+    local list = copyGroups()
+    for _, g in ipairs(list) do
+        if type(g.members) == "table" then g.members[id] = nil end
+    end
+    for _, g in ipairs(list) do
+        if g.id == gid then
+            g.members = type(g.members) == "table" and g.members or {}
+            if type(g.fade) ~= "table" then
+                local scope, path = id:match("^([^:]+):(.+)$")
+                local own = scope and DUI:Get(scope, path) or nil
+                local fade = {}
+                for _, field in ipairs(Fade.FIELDS) do
+                    local v
+                    if type(own) == "table" then v = own[field] end
+                    if v == nil then v = Fade.DEFAULT[field] end
+                    fade[field] = v
+                end
+                g.fade = fade
+            end
+            g.members[id] = true
+        end
+    end
+    writeGroups(list)
+end
+
+-- Out of the group: the area reads its own fade again, untouched meanwhile.
+function Fade.LeaveGroup(gid, id)
+    local list = copyGroups()
+    for _, g in ipairs(list) do
+        if g.id == gid and type(g.members) == "table" then g.members[id] = nil end
+    end
+    writeGroups(list)
+end
+
+function Fade.RenameGroup(gid, name)
+    local list = copyGroups()
+    for _, g in ipairs(list) do
+        if g.id == gid then g.name = tostring(name) end
+    end
+    writeGroups(list)
+end
+
+function Fade.DeleteGroup(gid)
+    local list, out = copyGroups(), {}
+    for _, g in ipairs(list) do
+        if g.id ~= gid then out[#out + 1] = g end
+    end
+    writeGroups(out)
+end
+
+local function areaId(a) return a.scope .. ":" .. a.prefix:sub(1, -2) end
+
+-- Switched off on its page (raid frames off, the bag bar hidden) or its own
+-- fade switched off (the XP bar following the panel).
+local function usable(a)
+    if areaOff(a) then return false end
+    if a.own and a.get(a.own.key) ~= true then return false end
+    return true
+end
+
+-- Every area the Fade page shows, by id, with its place on the page.
+local function hubAreas()
+    local byId, place = {}, {}
+    for _, card in ipairs(hubCards) do
+        for _, a in ipairs(card.areas) do
+            local id = areaId(a)
+            if not byId[id] then byId[id] = a; place[id] = #place + 1; place[#place + 1] = id end
+        end
+    end
+    return byId, place
+end
+
+-- The + Add menu: each module's areas under its title, a tick on each member.
+-- An area in another group says which; picking it moves it here.
+function Fade.AddMenu(gid)
+    local keys, values, titles = {}, {}, {}
+    local g = Fade.GroupById(gid)
+    local members = g and type(g.members) == "table" and g.members or {}
+    local inGroup = {}
+    local list = savedGroups()
+    for _, other in ipairs(type(list) == "table" and list or {}) do
+        if type(other) == "table" and other.id ~= gid and type(other.members) == "table" then
+            for id, on in pairs(other.members) do if on == true then inGroup[id] = other.name end end
+        end
+    end
+    local label = DUI.Win and DUI.Win.Parts and DUI.Win.Parts.Hex(DUI.Style.INK.LABEL) or ""
+    for i, card in ipairs(hubCards) do
+        local titled = false
+        for _, a in ipairs(card.areas) do
+            local id = areaId(a)
+            if members[id] or usable(a) then
+                if not titled then
+                    local t = "title:" .. i
+                    keys[#keys + 1], values[t], titles[t] = t, card.label, true
+                    titled = true
+                end
+                keys[#keys + 1] = id
+                local text = DUI.Options.Text(a.label)
+                if inGroup[id] then text = text .. "  " .. label .. tostring(inGroup[id]) .. "|r" end
+                values[id] = text
+            end
+        end
+    end
+    return keys, values, {
+        titles = titles, keepOpen = true,
+        checked = function(k)
+            local cur = Fade.GroupById(gid)
+            return cur ~= nil and type(cur.members) == "table" and cur.members[k] == true
+        end,
+    }
+end
+
+local function openAdd(owner, gid)
+    local W = DUI.Widgets
+    local keys, values, opts = Fade.AddMenu(gid)
+    W.OpenMenu(owner, keys, values, nil, function(k)
+        if opts.checked(k) then Fade.LeaveGroup(gid, k) else Fade.JoinGroup(gid, k) end
+    end, 240, opts)
+end
+
+local function openRowMenu(owner, gid)
+    local W, L = DUI.Widgets, DUI.L
+    W.OpenMenu(owner, { "rename", "delete" }, { rename = L["Rename"], delete = DELETE or L["Delete"] }, nil, function(k)
+        local g = Fade.GroupById(gid)
+        if not g then return end
+        if k == "rename" then
+            W.Prompt(string.format(L["Rename %s:"], tostring(g.name)), tostring(g.name), function(v) Fade.RenameGroup(gid, v) end)
+        else
+            Fade.DeleteGroup(gid)
+        end
+    end, 160, { atCursor = true, confirm = { delete = true } })
+end
+
+Fade.GROUP_NAME_H = 26 -- a group's name line
+Fade.GROUP_ROW_GAP = 4 -- between wrapped lines of chips
+Fade.GROUP_PAD = 8 -- under a group's chips
+
+local function buildGroupLine(parent)
+    local W, C, Style = DUI.Widgets, DUI.Widgets.COLORS, DUI.Style
+    local line = CreateFrame("Button", nil, parent)
+    line:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    line.sep = line:CreateTexture(nil, "BORDER")
+    line.sep:SetTexture("Interface\\Buttons\\WHITE8X8")
+    line.sep:SetHeight(1)
+    line.sep:SetPoint("TOPLEFT", line, "TOPLEFT", 0, 0)
+    line.sep:SetPoint("TOPRIGHT", line, "TOPRIGHT", 0, 0)
+    W.Tint(line.sep, C.line)
+    line.name = W.Font(line, W.BODY, Style.SIZE.body, C.value, "LEFT")
+    line.name:SetPoint("TOPLEFT", line, "TOPLEFT", 0, -6)
+    line.mode = W.Font(line, W.BODY, Style.SIZE.small, C.text, "RIGHT")
+    line.mode:SetPoint("TOPRIGHT", line, "TOPRIGHT", 0, -7)
+    line.chips = {}
+    line.add = W.Chip(line, DUI.L["+ Add"])
+    local paint = line.add.Paint
+    function line.add.Paint()
+        paint()
+        if (line.add.fill or 0) <= 0.5 then W.TextAccent(line.add.text) end
+    end
+    line.add.Paint()
+    line.add:SetScript("OnClick", function(self) openAdd(self, line.gid) end)
+    line:SetScript("OnClick", function(self, button)
+        if button == "RightButton" then openRowMenu(self, self.gid) else Fade.PickGroup(self.gid) end
+    end)
+    line:SetScript("OnEnter", function(self)
+        W.Tooltip(self, tostring(self.groupName or ""), DUI.L["Click to set its fade. Right-click to rename or delete."])
+    end)
+    line:SetScript("OnLeave", function() W.HideTooltip() end)
+    return line
+end
+
+local function chipFor(line, i)
+    local W = DUI.Widgets
+    local b = line.chips[i]
+    if not b then
+        b = W.Chip(line)
+        b:SetScript("OnClick", function(self) openAdd(self, line.gid) end)
+        line.chips[i] = b
+    end
+    return b
+end
+
+-- Lays the group list out and returns its height (asked both to measure the
+-- row and to fill it, so it does both).
+local function layoutGroups(row)
+    local W, Style, M = DUI.Widgets, DUI.Style, DUI.Motion
+    local width = (row:GetWidth() or 0) - 2 * W.PAD
+    if type(width) ~= "number" or width < 100 then width = 600 end
+    local list = savedGroups()
+    list = type(list) == "table" and list or {}
+    local picked = Fade.PickedGroup()
+    local names, place = hubAreas()
+    local y = 0
+    local n = 0
+    for _, g in ipairs(list) do
+        if type(g) == "table" then
+            n = n + 1
+            local line = row.lines[n]
+            if not line then
+                line = buildGroupLine(row)
+                row.lines[n] = line
+            end
+            local fresh = not line:IsShown()
+            line.gid, line.groupName = g.id, g.name
+            line.name:SetText(tostring(g.name or ""))
+            local isPicked = picked ~= nil and picked.id == g.id
+            if isPicked then W.TextAccent(line.name) else W.TextColor(line.name, Style.INK.VALUE) end
+            W.Stripe(line, isPicked)
+            local mode = type(g.fade) == "table" and g.fade.mode or nil
+            line.mode:SetText(mode and DUI.Options.Text(Fade.MODES[mode] or Fade.MODES.never) or "")
+            W.TextAccent(line.mode)
+            -- Members whose module is loaded, in Fade page order.
+            local ids = {}
+            for id, on in pairs(type(g.members) == "table" and g.members or {}) do
+                if on == true and names[id] then ids[#ids + 1] = id end
+            end
+            table.sort(ids, function(a, b) return place[a] < place[b] end)
+            local x, cy = 0, -Fade.GROUP_NAME_H
+            local function place(b)
+                b.FitWidth()
+                local w = b:GetWidth() or 0
+                if x > 0 and x + w > width then
+                    x, cy = 0, cy - W.CHIP_HEIGHT - Fade.GROUP_ROW_GAP
+                end
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", line, "TOPLEFT", x, cy)
+                x = x + w + W.CHIP_GAP
+            end
+            for i, id in ipairs(ids) do
+                local b = chipFor(line, i)
+                local was = b:IsShown()
+                b.text:SetText(DUI.Options.Text(names[id].label))
+                b.SetOn(false)
+                b:Show()
+                place(b)
+                if not was and row.drawn and M then M.Fade(b, 0, 1, M.FAST) end
+            end
+            for i = #ids + 1, #line.chips do line.chips[i]:Hide() end
+            line.chipCount = #ids
+            place(line.add)
+            local h = -cy + W.CHIP_HEIGHT + Fade.GROUP_PAD
+            line:ClearAllPoints()
+            line:SetPoint("TOPLEFT", row, "TOPLEFT", W.PAD, -y)
+            line:SetPoint("TOPRIGHT", row, "TOPRIGHT", -W.PAD, -y)
+            line:SetHeight(h)
+            line:Show()
+            if fresh and row.drawn and M then M.Fade(line, 0, 1, M.FAST) end
+            y = y + h
+        end
+    end
+    for i = n + 1, #row.lines do row.lines[i]:Hide() end
+    row.empty:SetShown(n == 0)
+    if n == 0 then
+        row.empty:ClearAllPoints()
+        row.empty:SetPoint("TOPLEFT", row, "TOPLEFT", W.PAD, -6)
+        y = 26
+    end
+    row.add:ClearAllPoints()
+    row.add:SetPoint("TOPLEFT", row, "TOPLEFT", W.PAD, -y - 4)
+    row.drawn = true
+    return y + 30
+end
+
+local function groupList()
+    return {
+        type = "custom", label = "Fade groups",
+        build = function(row)
+            local W, Style = DUI.Widgets, DUI.Style
+            row.lines = {}
+            row.empty = W.Font(row, W.BODY, Style.SIZE.body, W.COLORS.text, "LEFT")
+            W.TextColor(row.empty, Style.INK.LABEL)
+            row.empty:SetText(DUI.L["No fade groups yet."])
+            row.add = W.Link(row)
+            row.add.SetLabel(DUI.L["+ New group"])
+            row.add:SetScript("OnClick", function()
+                W.Prompt(DUI.L["A name for the new fade group:"], "", function(name)
+                    if type(name) == "string" and name ~= "" then Fade.NewGroup(name) end
+                end)
+            end)
+        end,
+        update = function(row) layoutGroups(row) end,
+        height = function(row) return layoutGroups(row) end,
+    }
+end
+
+-- The picked group's fade: the same rows every area has, reading and writing
+-- the group. Float is offered only while every member can float.
+local function groupRows()
+    local prefix = "fadeGroup."
+    local rows = {}
+    local function value(field)
+        local g = Fade.PickedGroup()
+        local f = g and type(g.fade) == "table" and g.fade or nil
+        local v = f and f[field]
+        if v == nil then v = Fade.DEFAULT[field] end
+        return v
+    end
+    local function get(key) return value(key:sub(#prefix + 1)) end
+    for _, item in ipairs(Fade.Items(prefix)) do
+        if not item.groupNote and type(item.key) == "string" then
+            local field = item.key:sub(#prefix + 1)
+            local row = {}
+            for k, v in pairs(item) do row[k] = v end
+            row.key, row.fadeArea = nil, nil
+            row.noSearch = true
+            row.get = function() return value(field) end
+            row.set = function(v)
+                local g = Fade.PickedGroup()
+                if g then Fade.SetGroupField(g.id, field, v) end
+            end
+            row.default = function() return Fade.DEFAULT[field] end
+            local dis, hide = item.disabled, item.hidden
+            row.disabled = function() return dis ~= nil and dis(get) == true end
+            row.hidden = function()
+                local g = Fade.PickedGroup()
+                if not (g and type(g.fade) == "table") then return true end
+                return hide ~= nil and hide(get) == true
+            end
+            if field == "mode" then
+                local values, modes = item.values, item.order
+                row.values, row.order = nil, nil
+                row.choices = function()
+                    local g = Fade.PickedGroup()
+                    local can = true
+                    for _, key in ipairs(order) do
+                        local e = entries[key]
+                        local id = e and idOf(e)
+                        if id and g and type(g.members) == "table" and g.members[id] and e.float == false then can = false end
+                    end
+                    if can then return values, modes end
+                    local v, o = {}, {}
+                    for _, k in ipairs(modes) do
+                        if k ~= "float" then v[k] = values[k]; o[#o + 1] = k end
+                    end
+                    return v, o
+                end
+            end
+            rows[#rows + 1] = row
+        end
+    end
+    return rows
+end
+
+function Fade.GroupsCard()
+    local items = { groupList() }
+    for _, row in ipairs(groupRows()) do items[#items + 1] = row end
+    return { label = "Fade groups", wide = true,
+             desc = "Parts in a group share one fade and come back together: hover one bar and every bar in its group shows. Pick a group to set its fade below.",
+             items = items }
 end

@@ -11,19 +11,56 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", new = {
-        { "Fade", "Fade only in the open world can be set for each part, so your unit frames can stay shown in dungeons while your action bars keep fading (General > Fade, at the bottom of each card)" },
-        { "Plugins", "Plugins can now draw your unit frames, raid frames, buffs, experience bar, chat tabs, combat text and campfire timer their own way without the game's old frames popping back: daylightui.com/plugins" },
-        { "Plugins", "/dui plugintime shows how much time each plugin takes while you play, to find one slowing your game" },
+    { version = "Unreleased", changed = {
+        { "Quality of Life", "A battleground capture's line now fills up in the taker's color until the base falls, instead of draining away" },
+        { "Bar animations", "Slosh is now liquid in glass: a hit or heal sends a wave along the bar that bounces back, with bubbles and foam, and no stray line across the bar" },
     }, fixed = {
-        { "Plugins", "A setting a plugin changes for a while always comes back to yours, even after a crash, and its row in the options says which plugin holds it" },
-        { "Bar animations", "Pixel Sparks, Pixel Blaze and Pixel Arc reach all the way to a bar's angled end instead of looking cut off" },
-        { "Meters", "Extra swings from Windfury Totem, Windfury Weapon and other extra-attack procs count under Attack in a player's spell list instead of on rows of their own" },
-        { "Guild", "Your guild's emblem sits centered in its round badge" },
-        { "Talents", "The Apply Changes button keeps its full size after you look at your other talent set" },
-        { "Cast bars", "Wrack shows its tick marks on your cast bar" },
-        { "Cast bars", "The seconds on your cast bar's timer stay still while the tenths count down" },
-        { "Bags", "An item with a long cooldown, like the Salt Shaker, shows the time left again instead of the whole cooldown, in your bags and on your bars" },
+        { "Loot rolls", "In a raid, the little marks showing who has picked sit in neat rows of ten instead of a smudge" },
+        { "Quality of Life", "A battleground capture's tooltip now counts down while you hover it" },
+        { "General", "The angled end of health, power, cast and other bars is a crisp line instead of a blurry haze" },
+    } },
+    { version = "2.6.3", date = "2026-12-05", summary = "Distances in meters, loot roll cards that show who picked what, and lots of fixes.", new = {
+        { "Plugins", "Plugins can draw your damage and threat meters their own way and use your click-casting and aura lists" },
+        { "Mailbox", "Hold Shift over Collect all to collect only the gold from sold auctions" },
+        { "General", "Show distances in meters instead of yards (General > Appearance)" },
+        { "Swing timer", "A queued Cleave turns the swing timer green, so you can tell it from Heroic Strike (Unit Frames > Swing Timer)" },
+    }, changed = {
+        { "Loot rolls", "Loot roll cards are smaller, show who picked Need, Greed or Pass with their rolls, and no longer jump around" },
+    }, fixed = {
+        { "Quality of Life", "Shift-clicking a battleground capture now tells your team its time left" },
+        { "Quality of Life", "The battleground countdown's last burst plays out in full, and the faction logo no longer pops in after it" },
+        { "Tooltips", "A long \"Requires\" line, like Hamstring's stances, now looks like the other short facts" },
+        { "Controller", "Searching or switching tabs in the options no longer leaves the D-pad stuck on a hidden row" },
+        { "Proc Alerts", "Overpower lights up every time your attack is dodged, in any stance, and never for other players' dodges" },
+        { "Character", "In a battleground the character window shows your last known stats instead of \"--\", and the PvP page no longer shows a rank your level can't reach" },
+        { "Buffs", "Aspect of the Cheetah no longer shows as missing while you're mounted" },
+        { "Cooldown Manager", "A buff or debuff set to show only in some forms, like Rake in Cat Form, now hides in the others" },
+        { "Action bars", "Switching talent sets no longer fills your empty buttons with the other set's spells" },
+        { "Guild", "Invite to guild no longer gets a \"macro script has been blocked\" box" },
+        { "General", "Little touches: no gray box on a half-faded minimap, no gap in the cast timer (\"2 .4\"), the quest list clear of the world map's close button, a tidier \"Request to Join Group\" button, profession tabs that light up only when they switch, and a truer damage numbers preview" },
+    } },
+    { version = "2.6.2", date = "2026-12-04", summary = "Fade groups, a Pet Target frame, XP orbs that burst from your kill, and lots of fixes.", new = {
+        { "Fade", "Fade groups: bars in one group fade out and come back together (General > Fade)" },
+        { "Fade", "Fade only in the open world can be set for each part on its own (General > Fade)" },
+        { "Unit frames", "A Pet Target frame beside your pet shows what it's attacking (off at first: Unit Frames > Pet Target)" },
+        { "Unit frames", "The resting Zzz can sit anywhere around your player frame (Unit Frames > Player)" },
+        { "Info Panel", "XP orbs from a kill now burst from the mob you killed" },
+        { "Plugins", "Plugins can redraw unit frames, raid frames, buffs, the XP bar and more; /dui plugintime finds a slow one" },
+    }, fixed = {
+        { "Guild", "Inviting, promoting, demoting and removing members from the guild window works again" },
+        { "Unlock mode", "Moving a frame in unlock mode no longer makes it disappear" },
+        { "Action bars", "Switching talent sets no longer puts spells on the other set's empty buttons, and spell trays like Greater Blessings click over other bars" },
+        { "Bags", "Shift shows one item's sell price again, known recipes turn red in every language, and swapping a full bag works" },
+        { "Bags", "Items with long cooldowns, like the Salt Shaker, show the right time left again" },
+        { "Chat", "The Combat tab no longer fills with other players' crafting, and the spam note stays off tabs like Guild" },
+        { "Meters", "Windfury and other extra swings count under Attack instead of rows of their own" },
+        { "Cast bars", "The swing timer no longer sticks full after a fight, Wrack shows its ticks, and the cast timer's seconds stay still" },
+        { "Loot rolls", "A roll card no longer flashes its list open when you click Need, Greed or Pass" },
+        { "Flight timer", "The flight timer no longer runs out early on long flights or ones with stops" },
+        { "Personal Display", "Set to Only when something changes, it stays up while your mana refills" },
+        { "Setup guide", "With a controller, the D-pad reaches everything on every setup guide page" },
+        { "Plugins", "A setting a plugin changes always comes back to yours, even after a crash" },
+        { "General", "Little touches: pixel bar animations reach angled ends, a centered guild emblem, a full-size Apply Changes button, a tidier loot shine" },
     } },
     { version = "2.6.1", date = "2026-12-03", summary = "Battleground timers, a Gamepad setup for controller players, and far fewer little hitches when opening windows.", new = {
         { "Quality of Life", "Battleground timers: a start countdown, plus towers, bases and capture timers in Alterac Valley and Arathi Basin" },

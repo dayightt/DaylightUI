@@ -97,7 +97,7 @@ function Spells.Side(t)
     n = t:match(P.cooldownHours)
     if n then return "cooldown", string.format(L["%s hr"], n) end
     n = t:match(P.range)
-    if n then return "range", string.format(L["%s yd"], n) end
+    if n then return "range", DUI.Distance.Short(n) end
     if t == P.melee then return "range", L["Melee"] end
     if #t <= DUI.Tips.SHORT_LINE and t:find("%d") then
         local power = Tips.PowerIn(t)
@@ -230,8 +230,9 @@ function Spells.Read(n, lines, own)
                         r[what] = value
                     elseif t:find(P.remaining) then
                         r.facts[#r.facts + 1] = { t, Style.INK.WARN }
-                    elseif kind == "white" and #t > Tips.SHORT_LINE then
-                        -- An aura's sentence is white.
+                    elseif kind == "white" and not Tips.IsLabel(t) then
+                        -- An aura's sentence is white. A requirement is a
+                        -- fact however many stances it names.
                         r.desc[#r.desc + 1] = t
                     elseif kind == "white" or kind == nil then
                         r.facts[#r.facts + 1] = { t, Style.INK.LABEL }

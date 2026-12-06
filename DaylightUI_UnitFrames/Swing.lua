@@ -9,7 +9,8 @@
 -- long the swing takes (PLAYER_SWING), and whether your target is in reach
 -- (C_SwingTimer). A bar fills over the swing and empties when it lands. Out of
 -- reach it dims and its time turns red. While a next-swing attack is queued
--- (Heroic Strike, Cleave, Maul) the melee bars switch color and show its name.
+-- (Heroic Strike, Cleave, Maul) the melee bars switch color and show its name;
+-- Cleave has a color of its own, so a glance tells it from Heroic Strike.
 --
 -- Hunters can turn on a line on the ranged bar where Auto Shot's wind-up
 -- starts (moving past it delays the shot). Moving there, the bar reads "Stop
@@ -52,6 +53,9 @@ ST.COLORS = {
     ranged = { 0.50, 0.66, 0.52 },   -- a soft green
 }
 ST.QUEUED = { 0.86, 0.44, 0.32 }     -- the melee bars while a next-swing attack waits
+ST.CLEAVE = { 0.42, 0.78, 0.50 }     -- the same while Cleave waits
+ST.CLEAVE_OWN = true
+ST.CLEAVE_ID = 845
 ST.OUT_OF_RANGE_TEXT = { 1, 0.32, 0.28 }
 -- Next-swing attacks by class (every rank has the same name).
 ST.QUEUE_SPELLS = { WARRIOR = { 78, 845 }, DRUID = { 6807 } }
@@ -209,9 +213,10 @@ local function setColor(row)
     Style.ClearBarStops(row.bar)
     -- The Gradients page's pairs (Fill style): your class's with Class color,
     -- else one per hand. A queued attack (Heroic Strike, Cleave...) has its own.
+    local cleave = queued and ST.CLEAVE_OWN and row.holder.queuedId == ST.CLEAVE_ID
     if ST.PAIR and DUI.Gradients then
         local key = ST.PAIR_KEYS[row.def.key]
-        if queued then key = "SWING_QUEUED"
+        if queued then key = cleave and "SWING_CLEAVE" or "SWING_QUEUED"
         elseif ST.PAIR_CLASS then key = DUI.Gradients.KeyFor("player") end
         Style.SetBarGradient(row.bar, false)
         DUI.Gradients.Paint(row.bar, key)
@@ -229,7 +234,7 @@ local function setColor(row)
         return
     end
     Style.SetBarGradient(row.bar, false)
-    local c = queued and ST.QUEUED or ST.COLORS[row.def.key]
+    local c = (cleave and ST.CLEAVE) or (queued and ST.QUEUED) or ST.COLORS[row.def.key]
     Style.SetBarColor(row.bar, c[1], c[2], c[3])
 end
 
@@ -254,7 +259,7 @@ local function paintText(row)
     elseif band == "far" then
         text = L["Out of range"]
     elseif type(band) == "number" then
-        text, ink = string.format(L["%d yd"], band), "pop"
+        text, ink = DUI.Distance.Short(band, true), "pop"
     end
     row.label:SetText(text)
     local out = row.outOfRange and not h.test
@@ -619,14 +624,13 @@ end
 
 local function queuedAttack(h)
     if not (h.cfg and h.cfg.queue) then return nil end
-    local _, name = ST.Queued()
-    return name
+    return ST.Queued()
 end
 
 function ST.UpdateQueue(h)
-    local q = queuedAttack(h)
-    if q == h.queued then return end
-    h.queued = q
+    local id, q = queuedAttack(h)
+    if q == h.queued and id == h.queuedId then return end
+    h.queued, h.queuedId = q, id
     for _, row in ipairs(h.rows) do
         setColor(row)
         setLabel(row)
@@ -1338,7 +1342,9 @@ function ST.Layout(h, cfg, castbar)
     if type(c) == "table" then
         ST.COLORS.main, ST.COLORS.off, ST.COLORS.ranged = c.main, c.off, c.ranged
         ST.QUEUED = c.queued
+        ST.CLEAVE = c.cleave or c.queued
     end
+    ST.CLEAVE_OWN = cfg.cleaveOwn ~= false
     ST.GRADIENT = cfg.fill == "daylight"
     ST.PAIR = cfg.fill == "pair"
     ST.STOPS = cfg.fill == "customGradient" and cfg.customGradient or nil

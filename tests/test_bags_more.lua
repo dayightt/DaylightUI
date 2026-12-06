@@ -1346,7 +1346,10 @@ local function swapWorld()
         return id, "Miscellaneous", "Junk", "", 1, 15, 0
     end
     world.puts = 0
+    -- Seen in game: PutItemInBag runs only in the player's own click or key;
+    -- from a timer the game blocks it ("the game blocked PutItemInBag()").
     _G.PutItemInBag = function(inv)
+        if not stub.HardwareOnly("PutItemInBag()") then return end
         world.puts = world.puts + 1
         local bag, h = inv - 30, world.held
         if next(world.items[bag]) then return end      -- the game refuses: "that bag isn't empty"
@@ -1372,6 +1375,13 @@ local function swapWorld()
     for s = 1, 3 do world.items[1][s] = { itemID = 60 + s, hyperlink = "|Hitem:" .. (60 + s) .. "|h", stackCount = 1, iconFileID = 1 } end
     world.printed = {}
     DaylightUI.Print = function(msg) world.printed[#world.printed + 1] = msg end
+end
+
+-- The player's second drop once the old bag is empty: their own click, so the
+-- game's PutItemInBag runs and swaps the empty bag.
+local function dropAgain()
+    C_Container.PickupContainerItem(0, 3)
+    stub.Key(PutItemInBag, 31)
 end
 
 -- Fills the backpack's free slots but `leave` with junk (item 70).
@@ -1453,8 +1463,11 @@ T.test("bags: a full bag swap merges half stacks first when that makes the room"
     C_Container.PickupContainerItem(0, 3)
     T.truthy(ns.Swap.Try(1, 31))
     stub.RunTimers()
+    T.eq(world.puts, 0, "the game's PutItemInBag waits for the player's own drop")
+    T.truthy(world.printed[#world.printed]:find("drop the new bag on it again", 1, true), tostring(world.printed[#world.printed]))
+    dropAgain()
     T.eq(world.sizes[1], 16, "the new bag is in")
-    T.eq(#world.printed, 0, tostring(world.printed[1]))
+    T.eq(#world.printed, 1, tostring(world.printed[2]))
 end)
 
 T.test("bags: a full bag swap puts what fits in a profession bag, plain things in the plain bags", function()
@@ -1466,11 +1479,14 @@ T.test("bags: a full bag swap puts what fits in a profession bag, plain things i
     C_Container.PickupContainerItem(0, 3)
     T.truthy(ns.Swap.Try(1, 31))
     stub.RunTimers()
+    T.eq(world.puts, 0, "the game's PutItemInBag waits for the player's own drop")
+    T.truthy(world.printed[#world.printed]:find("drop the new bag on it again", 1, true), tostring(world.printed[#world.printed]))
+    dropAgain()
     T.eq(world.sizes[1], 16, "the new bag is in")
     local herb
     for _, it in pairs(world.items[5]) do if it.itemID == 61 then herb = true end end
     T.truthy(herb, "the herb went in the herb bag")
-    T.eq(#world.printed, 0, tostring(world.printed[1]))
+    T.eq(#world.printed, 1, tostring(world.printed[2]))
     world.family = nil
 end)
 
@@ -1487,6 +1503,9 @@ T.test("bags: a full bag swap at a banker puts the rest in the bank and says so"
     C_Container.PickupContainerItem(0, 3)
     T.truthy(ns.Swap.Try(1, 31))
     stub.RunTimers()
+    T.eq(world.puts, 0, "the game's PutItemInBag waits for the player's own drop")
+    T.truthy(world.printed[#world.printed]:find("drop the new bag on it again", 1, true), tostring(world.printed[#world.printed]))
+    dropAgain()
     T.eq(world.sizes[1], 16, "the new bag is in")
     local banked = 0
     for _ in pairs(world.items[6]) do banked = banked + 1 end
@@ -1495,20 +1514,23 @@ T.test("bags: a full bag swap at a banker puts the rest in the bank and says so"
     ns.Bank.List, ns.Bank.open, ns.Bank.bankType = list, false, nil
 end)
 
-T.test("bags: dropping a bag on a full one empties it into the other bags, then swaps", function()
+T.test("bags: dropping a bag on a full one empties it into the other bags; dropping it again swaps", function()
     local ns = login()
     swapWorld()
     C_Container.PickupContainerItem(0, 3)               -- the new bag in hand
     T.truthy(ns.Swap.Try(1, 31), "handled")
     stub.RunTimers()
     T.isnil(next(world.items[1]) and world.items[1][1] or nil, "bag 1's things moved out")
+    T.eq(world.puts, 0, "the game's PutItemInBag waits for the player's own drop")
+    T.truthy(world.printed[1] and world.printed[1]:find("drop the new bag on it again", 1, true), tostring(world.printed[1]))
+    dropAgain()
     T.eq(world.sizes[1], 16, "the new bag is in")
     T.eq(world.items[0][3].itemID, 99, "the old bag is where the new one was")
     local n = 0
     for _, it in pairs(world.items[0]) do if it.itemID and it.itemID > 60 and it.itemID < 64 then n = n + 1 end end
     T.eq(n, 3, "all three things are in the backpack")
     T.falsy(CursorHasItem(), "nothing left on the cursor")
-    T.eq(#world.printed, 0)
+    T.eq(#world.printed, 1)
 end)
 
 T.test("bags: no room to empty the bag: nothing moves and a chat line says how many slots to free", function()
