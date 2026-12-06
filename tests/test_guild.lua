@@ -1502,6 +1502,50 @@ T.test("chat: older lines come 100 at a time when scrolled near the top, never p
     clean()
 end)
 
+-- What was said while you were offline: the client holds none of it until asked,
+-- and the game asks once the channel is connected (RequestInitialMessages).
+local function hasHistory(page)
+    local all = table.concat(lines(page), " | ")
+    return all:find("raid at eight", 1, true) ~= nil and all:find("count me in", 1, true) ~= nil, all
+end
+
+T.test("chat: lines from while you were offline come in once the channel connects after opening", function()
+    local ns = load(chatSpec({ held = 0, lateSubscribe = true }))
+    local page = chatTab(ns)
+    tick(5)
+    local ok, all = hasHistory(page)
+    T.truthy(ok, "the offline lines show: " .. all)
+    -- Officer connects the same way when picked.
+    page.chips.byId[2]:Click()
+    tick(5)
+    T.truthy(table.concat(lines(page), " | "):find("officers only", 1, true), "Officer's lines too")
+    clean()
+end)
+
+T.test("chat: an empty range the client holds is asked for, as the game's RangeIsEmpty does", function()
+    local ns = load(chatSpec({ held = 0, emptyRange = true }))
+    local page = chatTab(ns)
+    tick(5)
+    local ok, all = hasHistory(page)
+    T.truthy(ok, "the offline lines show: " .. all)
+    clean()
+end)
+
+T.test("chat: opened in chat lockdown, the offline lines are asked for once it ends", function()
+    local ns = load(chatSpec({ held = 0, lateSubscribe = true }))
+    stub.SetRestriction("Chat", true)
+    local page = chatTab(ns)
+    tick(5)
+    T.eq(#GW.Calls("RequestMore"), 0, "nothing asked while locked")
+    stub.SetRestriction("Chat", false)
+    GW.Presence("Odessa", "Online")   -- the roster changes, so the page draws again
+    tick(5)
+    local ok, all = hasHistory(page)
+    T.truthy(ok, "the offline lines show: " .. all)
+    T.eq(#GW.Calls("RequestMore"), 1, "asked once")
+    clean()
+end)
+
 T.test("chat: Enter sends from the key press, empties the box and lets go of the keyboard; empty sends nothing", function()
     local ns = load(chatSpec())
     local page = chatTab(ns)

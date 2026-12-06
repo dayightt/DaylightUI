@@ -299,6 +299,32 @@ function Chat.Display()
     Chat.Dots()
 end
 
+local function rangeEmpty(r)
+    local n, o = r.newestMessageId, r.oldestMessageId
+    return n.epoch < o.epoch or (n.epoch == o.epoch and n.position < o.position)
+end
+
+-- The game's RequestInitialMessages: what was said while you were offline isn't
+-- held until asked for. Asked only once the channel is connected (focusing it
+-- connects it a moment later, CLUB_STREAM_SUBSCRIBED) and outside chat lockdown;
+-- until then it waits, and a range the client holds with nothing in it counts
+-- as nothing held.
+function Chat.Initial()
+    local id, sid = club(), Chat.stream
+    if not (Chat.wantInitial and id and sid) or ns.Data.Locked() then return end
+    if call(C_Club, "IsSubscribedToStream", id, sid) ~= true then return end
+    Chat.wantInitial = nil
+    local ranges = call(C_Club, "GetMessageRanges", id, sid)
+    if type(ranges) ~= "table" then return end
+    local last = ranges[#ranges]
+    if not last or rangeEmpty(last) then
+        call(C_Club, "RequestMoreMessagesBefore", id, sid, nil)
+        Chat.asked = true
+    else
+        Chat.asked = nil
+    end
+end
+
 -- Older lines the client now holds go in at the top. One more than a page is
 -- asked for: the list ends with the oldest line already shown.
 function Chat.Backfill()
@@ -374,12 +400,8 @@ function Chat.Pick(sid)
         call(C_Club, "SetAutoAdvanceStreamViewMarker", id, sid)
         Chat.focused = sid
     end
-    -- The game's RequestInitialMessages: nothing held yet, so ask for it.
-    local ranges = not ns.Data.Locked() and call(C_Club, "GetMessageRanges", id, sid)
-    if type(ranges) == "table" and #ranges == 0 then
-        call(C_Club, "RequestMoreMessagesBefore", id, sid, nil)
-        Chat.asked = true
-    end
+    Chat.wantInitial = true
+    Chat.Initial()
     Chat.Display()
     if Chat.page.box.hint then
         local s = streamOf(sid)
@@ -562,6 +584,10 @@ local function onHistory(_, c, s)
     Chat.asked = nil
 end
 
+local function onSubscribed(_, c, s)
+    if showing() and ours(c, s) then Chat.Initial() end
+end
+
 local function onUpdated(_, c, s, mid)
     if showing() and ours(c, s) and not secret(mid) and not ns.Data.Locked() then updated(s, mid) end
 end
@@ -575,6 +601,7 @@ end
 function Chat.Render()
     if not Chat.page then return end
     local list = layChips()
+    if streamOf(Chat.stream) then Chat.Initial() end
     if not streamOf(Chat.stream) then
         Chat.Pick(list[1] and list[1].id)
     elseif Chat.stale and not ns.Data.Locked() then
@@ -638,6 +665,7 @@ function Chat.Build(page)
     DUI.RegisterEvent("CLUB_MESSAGE_ADDED", onAdded)
     DUI.RegisterEvent("CLUB_MESSAGE_HISTORY_RECEIVED", onHistory)
     DUI.RegisterEvent("CLUB_MESSAGE_UPDATED", onUpdated)
+    DUI.RegisterEvent("CLUB_STREAM_SUBSCRIBED", onSubscribed)
     DUI.RegisterEvent("STREAM_VIEW_MARKER_UPDATED", function() if showing() then Chat.Dots() end end)
     return page
 end

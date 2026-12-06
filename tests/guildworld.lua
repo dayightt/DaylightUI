@@ -271,6 +271,12 @@ local function messageInfo(m)
     return { messageId = msgId(m), content = m.text, author = author(m.who), destroyed = m.destroyed == true,
         destroyer = m.destroyedBy and author(m.destroyedBy) or nil, edited = m.edited == true }
 end
+-- Connected to the server (always, unless spec.lateSubscribe holds it back).
+local function subscribed(id, streamId)
+    local known
+    for _, st in ipairs(streamsOf(id)) do if st.id == streamId then known = true end end
+    return known == true and (not S().lateSubscribe or S().subscribed[streamId] == true)
+end
 -- The messages the client holds, oldest first.
 local function held(streamId)
     local c = chatOf(streamId)
@@ -693,16 +699,29 @@ local function install()
                 if st.id == streamId then return { streamId = st.id, name = st.name, streamType = st.type, leadersAndModeratorsOnly = st.type == 2 } end
             end
         end,
-        IsSubscribedToStream = function(id, streamId)
-            for _, st in ipairs(streamsOf(id)) do if st.id == streamId then return true end end
-            return false
+        IsSubscribedToStream = function(id, streamId) return subscribed(id, streamId) end,
+        -- With spec.lateSubscribe a channel connects a moment after it's focused, as
+        -- the game's window waits for (CLUB_STREAM_SUBSCRIBED, CommunitiesFrame.lua).
+        FocusStream = function(id, streamId)
+            record("FocusStream", id, streamId)
+            if S().lateSubscribe and not S().subscribed[streamId] then
+                C_Timer.After(0, function()
+                    S().subscribed[streamId] = true
+                    stub.FireEvent("CLUB_STREAM_SUBSCRIBED", id, streamId)
+                end)
+            end
+            return true
         end,
-        FocusStream = function(id, streamId) record("FocusStream", id, streamId); return true end,
         UnfocusStream = function(id, streamId) record("UnfocusStream", id, streamId) end,
         SetAutoAdvanceStreamViewMarker = function(id, streamId) record("AutoAdvance", id, streamId) end,
         ClearAutoAdvanceStreamViewMarker = function() record("ClearAutoAdvance") end,
         GetMessageRanges = function(id, streamId)
             local h = held(streamId)
+            -- spec.emptyRange: the client holds one range with nothing in it
+            -- (newest before oldest), which the game's RangeIsEmpty treats as none.
+            if #h == 0 and S().emptyRange then
+                return { { oldestMessageId = { epoch = 1, position = 1 }, newestMessageId = { epoch = 0, position = 0 } } }
+            end
             if #h == 0 then return {} end
             return { { oldestMessageId = msgId(h[1]), newestMessageId = msgId(h[#h]) } }
         end,
@@ -725,6 +744,9 @@ local function install()
         -- true when the client already holds them; else they come a moment later.
         RequestMoreMessagesBefore = function(id, streamId, messageId, count)
             record("RequestMore", streamId, count)
+            -- A guess: a channel not yet connected sends nothing back. The game only
+            -- asks once IsSubscribedToStream says yes, which suggests as much.
+            if not subscribed(id, streamId) then return false end
             local c = chatOf(streamId)
             local want = math.min(#c.list, c.held + (count or 100))
             if messageId == nil and c.held > 0 then return true end
@@ -820,6 +842,7 @@ function GW.world(spec)
             clubs = spec.clubs or {}, invitations = spec.invitations or {}, finder = spec.finder, finderReason = spec.finderReason, renameRequired = spec.renameRequired, voice = spec.voice, voiceError = spec.voiceError, voiceUsable = spec.voiceUsable, voiceChannels = {},
             communitiesOn = spec.communitiesOn, canChat = spec.canChat, drop = spec.drop, authRanks = spec.authRanks, chat = {}, motd = spec.motd or "", info = spec.info or "", log = spec.log or {}, news = spec.news or {},
             newsFilters = spec.newsFilters or {}, guildAchievements = spec.guildAchievements, encounterNews = spec.encounterNews, timestamps = spec.timestamps, privileges = spec.privileges, muted = spec.muted, chatDisabled = spec.chatDisabled, capacity = spec.capacity, cvars = spec.cvars or {},
+            lateSubscribe = spec.lateSubscribe, subscribed = {}, emptyRange = spec.emptyRange,
             guildStreams = spec.guildStreams or { { id = 1, name = "Guild", type = 1 }, { id = 2, name = "Officer", type = 2 } } }
         local epoch = 1700000000000000
         for streamId, list in pairs(spec.chat or {}) do
