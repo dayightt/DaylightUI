@@ -221,10 +221,24 @@ function Feed.GearIcon(name)
     return near
 end
 
--- A skill's ribbon: its spell's icon (a profession) or its gear's (a
--- weapon, a shield), and its cap from the skill list when it's there.
+-- Icon of one of the player's professions by its name, from the game's own
+-- profession list, or nil. Never by spell name: on Forever another spell is
+-- also called "Cooking" (1240967, a gem icon), and a lookup by name finds it.
+function Feed.ProfessionIcon(name)
+    if type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" then return nil end
+    local list = { GetProfessions() }
+    for i = 1, table.maxn(list) do
+        if list[i] then
+            local n, icon = GetProfessionInfo(list[i])
+            if n == name and icon then return icon end
+        end
+    end
+end
+
+-- A skill's ribbon: its profession's icon, or its gear's (a weapon, a
+-- shield), else its spell's, and its cap from the skill list when it's there.
 function Feed.SkillOf(name, rank)
-    local icon = Feed.GearIcon(name)
+    local icon = Feed.ProfessionIcon(name) or Feed.GearIcon(name)
     local tex = (C_Spell and C_Spell.GetSpellTexture) or GetSpellTexture
     if not icon and type(tex) == "function" then
         local ok, t = pcall(tex, name)
