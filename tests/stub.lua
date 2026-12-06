@@ -3166,6 +3166,63 @@ _G.InlineHyperlinkFrame_OnClick = function(self, link, text, button)
     SetItemRef(link, text, button)
 end
 
+-- A community invite ("[Join: Name]", link clubTicket:<id>): the game's link
+-- handler (ItemRefHandlersShared.lua) and Blizzard_Communities/CommunitiesHyperlink.lua,
+-- line for line. The game makes ONE ticket listener, on the first invite click
+-- of the session, and sets its OnEvent then. Made while an addon's code was on
+-- the stack, its OnEvent runs tainted for the rest of the session: its
+-- C_Club.GetLastTicketResponse (HasRestrictions) is refused with "blocked from an
+-- action only available to the Blizzard UI", blamed on that addon, for every
+-- later invite too, even one clicked in the game's own chat; the ticket stays
+-- pending, so its window never opens. stub.Communities() puts a fresh one in
+-- place and returns its record: requested and opened ticket ids, the listener's
+-- taint. stub.ClubTicketLink(link, text, button) is the game's handler (route a
+-- test's SetItemRef to it); stub.ClubTicketAnswer(id) is the server's reply.
+function stub.Communities()
+    local club = { requested = {}, opened = {}, taint = nil }
+    local pendingTicketIds = {}
+    local ticketListener
+    local function onEvent(self, event, ticketId)
+        if event ~= "CLUB_TICKET_RECEIVED" then return end
+        if club.taint then
+            stub.errors[#stub.errors + 1] = "ADDON_ACTION_FORBIDDEN: " .. club.taint .. " C_Club.GetLastTicketResponse()"
+            return
+        end
+        if pendingTicketIds[ticketId] then
+            -- No error: CommunitiesFrame.CommunitiesList:AddTicket opens the window on the invite.
+            club.opened[#club.opened + 1] = ticketId
+            pendingTicketIds[ticketId] = nil
+            if next(pendingTicketIds) == nil then ticketListener:UnregisterEvent("CLUB_TICKET_RECEIVED") end
+        end
+    end
+    _G.CommunitiesHyperlink = {
+        OnClickLink = function(ticketId)
+            if not ticketListener then
+                ticketListener = CreateFrame("Frame")
+                club.taint = stub.AddonOnStack()
+                ticketListener:SetScript("OnEvent", onEvent)
+            end
+            if not pendingTicketIds[ticketId] then
+                ticketListener:RegisterEvent("CLUB_TICKET_RECEIVED")
+                pendingTicketIds[ticketId] = true
+                club.requested[#club.requested + 1] = ticketId -- C_Club.RequestTicket(ticketId)
+            end
+        end,
+    }
+    stub.club = club
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function() _G.CommunitiesHyperlink, stub.club = nil, nil end
+    return club
+end
+function stub.ClubTicketLink(link, text, button)
+    if IsModifiedClick("CHATLINK") and button == "LeftButton" then
+        if ChatFrameUtil.InsertLink(text) then return end
+    end
+    local ticketId = string.match(link, "^clubTicket:([^:]*)")
+    CommunitiesHyperlink.OnClickLink(ticketId)
+end
+function stub.ClubTicketAnswer(ticketId) stub.FireEvent("CLUB_TICKET_RECEIVED", ticketId) end
+
 -- LinkUtil.lua (Blizzard_SharedXML), line for line: the game's player and
 -- Battle.net name links.
 _G.LinkUtil = _G.LinkUtil or {}

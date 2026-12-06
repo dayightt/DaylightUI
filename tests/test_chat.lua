@@ -3170,43 +3170,23 @@ T.test("chat daylight: a name, channel or profession link clicked on the box its
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- The game's click on a community invite (ItemRefHandlersShared.lua, CommunitiesHyperlink.lua).
--- From an addon's click it makes the ticket listener untrusted and the answer is refused.
-T.test("chat daylight: a community invite never runs the game's click from the box", function()
+-- Shift-click on an invite the twin missed still pastes it into the open chat
+-- box, as the game's own click would; other links on the box stay the game's.
+T.test("chat daylight: Shift on a community invite the twin missed pastes it", function()
     local _, box = daylight()
-    local says, reached, inserted = {}, {}, {}
-    local print, ref, modified, insert = DaylightUI.Print, _G.SetItemRef, _G.IsModifiedClick, _G.ChatFrameUtil.InsertLink
-    DaylightUI.Print = function(text) says[#says + 1] = text end
-    _G.SetItemRef = function(link)
-        reached[#reached + 1] = link
-        if string.find(link, "^clubTicket") then
-            error("ADDON_ACTION_BLOCKED: GetLastTicketResponse from a listener made under taint")
-        end
-    end
-    local click = function(link, text, button)
-        box:GetScript("OnHyperlinkClick")(box, link, text, button or "LeftButton")
-    end
-    click("clubTicket:ABC123", "[Join: Friends]")
-    T.eq(#reached, 0, "the game's click stays out of it")
-    T.eq(#says, 1, "the player is told where it opens")
-
-    -- Shift-click with the box open pastes it, as the game's own click would.
+    local club = stub.Communities()
+    local reached, inserted = {}, {}
+    local ref, modified, insert = _G.SetItemRef, _G.IsModifiedClick, _G.ChatFrameUtil.InsertLink
+    _G.SetItemRef = function(link) reached[#reached + 1] = link end
     _G.IsModifiedClick = function(k) return k == "CHATLINK" end
     _G.ChatFrameUtil.InsertLink = function(text) inserted[#inserted + 1] = text; return true end
-    click("clubTicket:ABC123", "[Join: Friends]")
+    box:GetScript("OnHyperlinkClick")(box, "clubTicket:ABC123", "[Join: Friends]", "LeftButton")
     T.deq(inserted, { "[Join: Friends]" })
-    T.eq(#says, 1, "nothing to say then")
-
-    -- With no box open, the game's click would go on to the listener.
-    _G.ChatFrameUtil.InsertLink = function() return false end
-    click("clubTicket:ABC123", "[Join: Friends]")
-    T.eq(#reached, 0)
-    T.eq(#says, 2)
-
     _G.IsModifiedClick = modified
-    click("item:19019", "[Thunderfury]")
+    box:GetScript("OnHyperlinkClick")(box, "item:19019", "[Thunderfury]", "LeftButton")
     T.deq(reached, { "item:19019" }, "other links stay the game's")
-    DaylightUI.Print, _G.SetItemRef, _G.ChatFrameUtil.InsertLink = print, ref, insert
+    T.eq(#club.requested, 0)
+    _G.SetItemRef, _G.ChatFrameUtil.InsertLink = ref, insert
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -3219,6 +3199,47 @@ local function twinOf(CH, box, i)
     local t = m and m.lines[i]
     if t and t:IsShown() then return t end
 end
+
+-- A community invite ([Join: Name]) did nothing: a plain click told the player
+-- to switch to the Classic chat style, and Daylight UI's own click on it made the
+-- game's one ticket listener under taint, so the game refused its answer
+-- (stub.Communities). The invite is the game's click on the line's twin, the
+-- game's own link frame; the box never passes it on.
+T.test("chat daylight: a community invite opens through the game's own click", function()
+    local _, box = daylight()
+    local CH = stub.chatModule
+    local club = stub.Communities()
+    local says, ref, print = {}, _G.SetItemRef, DaylightUI.Print
+    DaylightUI.Print = function(text) says[#says + 1] = text end
+    _G.SetItemRef = function(link, text, button)
+        if string.find(link, "^clubTicket:") then stub.ClubTicketLink(link, text, button) end
+    end
+    local invite = "|cffffd100|HclubTicket:ABC123|h[Join: Friends]|h|r"
+    box:AddMessage("|Hchannel:GUILD|h[G]|h |Hplayer:Ann|h[Ann]|h: come along " .. invite)
+    box:FakeRefresh()
+    local t = twinOf(CH, box, 1)
+    T.truthy(t and string.find(t:GetText(), "|HclubTicket:ABC123|h", 1, true), "the invite is a link in the twin")
+
+    -- A click that misses the twin lands on the box: nothing of the game's runs
+    -- from there, and the twins are laid again for the next click.
+    box:GetScript("OnHyperlinkClick")(box, "clubTicket:ABC123", "[Join: Friends]", "LeftButton")
+    T.eq(#club.requested, 0, "the box never runs the game's click")
+    T.eq(#says, 0, "no telling the player to switch chat styles")
+
+    local m = CH.Links.Mirror(box)
+    m:GetScript("OnHyperlinkClick")(m, "clubTicket:ABC123", "[Join: Friends]", "LeftButton")
+    T.deq(club.requested, { "ABC123" }, "the game asked for the invite")
+    T.falsy(club.taint, "its listener was made by the game's own click")
+    stub.ClubTicketAnswer("ABC123")
+    T.deq(club.opened, { "ABC123" }, "the game's window opened on it")
+
+    -- Later invites, from the game's own chat too, still open.
+    stub.ClubTicketLink("clubTicket:XYZ", "[Join: Others]", "LeftButton")
+    stub.ClubTicketAnswer("XYZ")
+    T.deq(club.opened, { "ABC123", "XYZ" })
+    DaylightUI.Print, _G.SetItemRef = print, ref
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
 
 T.test("chat daylight: a profession link is clicked through the game's own link frame", function()
     local _, box = daylight()
@@ -3372,12 +3393,11 @@ end)
 T.test("chat daylight: Daylight UI's own links stay the box's click", function()
     local _, box = daylight()
     local CH = stub.chatModule
-    for _, link in ipairs({ "clubTicket:ABC",
-                            "questie:12:Bob", "addon:DaylightUI:url:x", "daylightchat:spam:all" }) do
+    for _, link in ipairs({ "questie:12:Bob", "addon:DaylightUI:url:x", "daylightchat:spam:all" }) do
         box:AddMessage("|H" .. link .. "|h[x]|h")
     end
     box:FakeRefresh()
-    for i = 1, 4 do T.falsy(twinOf(CH, box, i), "line " .. i .. " has no twin") end
+    for i = 1, 3 do T.falsy(twinOf(CH, box, i), "line " .. i .. " has no twin") end
     local m = CH.Links.Mirror(box)
     T.falsy(m and m:IsShown(), "nothing for the game to click")
     T.eq(CH.Links.Twin("|Hquestie:12:Bob|h[Q]|h |Hplayer:Bob|h[Bob]|h: |Hitem:1|h[A]|h"),

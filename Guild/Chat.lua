@@ -505,6 +505,17 @@ function Chat.OnLink(frame, link, text, button)
     if type(link) ~= "string" or secret(link) then return end
     local name, c, s, epoch, position = link:match("^playerCommunity:([^:]*):([^:]*):([^:]*):([^:]*):([^:]*)")
     if not name then
+        -- A community invite never goes to SetItemRef from here: the game makes
+        -- its one invite listener on the first invite click, and made from
+        -- Daylight UI's click it refuses every invite's answer all session.
+        -- Shift still pastes it, as the game's click would.
+        if link:find("^clubTicket:") then
+            if button == "LeftButton" and IsModifiedClick and IsModifiedClick("CHATLINK")
+                and type(text) == "string" and not secret(text) then
+                DUI.InsertLink(text)
+            end
+            return
+        end
         SetItemRef(link, text, button, nil)
         return
     end

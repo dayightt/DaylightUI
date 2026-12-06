@@ -1565,6 +1565,27 @@ T.test("chat: a name click whispers, a right-click opens the member's menu; othe
     clean()
 end)
 
+T.test("chat: a community invite never goes to SetItemRef from the guild page; Shift pastes it", function()
+    local ns = load(chatSpec())
+    local page = chatTab(ns)
+    local club = stub.Communities()
+    local realRef = _G.SetItemRef
+    _G.SetItemRef = stub.ClubTicketLink
+    local onLink = page.log:GetScript("OnHyperlinkClick")
+    onLink(page.log, "clubTicket:ABC123", "[Join: Friends]", "LeftButton")
+    T.eq(club.taint, nil, "the game's invite listener isn't made from Daylight UI's click")
+    T.eq(#club.requested, 0)
+    local pasted
+    local realInsert = DaylightUI.InsertLink
+    DaylightUI.InsertLink = function(text) pasted = text return true end
+    local realMod = _G.IsModifiedClick
+    _G.IsModifiedClick = function(what) return what == "CHATLINK" end
+    onLink(page.log, "clubTicket:ABC123", "[Join: Friends]", "LeftButton")
+    T.eq(pasted, "[Join: Friends]")
+    _G.IsModifiedClick, DaylightUI.InsertLink, _G.SetItemRef = realMod, realInsert, realRef
+    clean()
+end)
+
 T.test("chat: Delete message only with the right; it shows the line as removed", function()
     local ns = load(chatSpec({ privileges = { own = true, other = false } }))
     local page = chatTab(ns)
