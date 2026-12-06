@@ -4504,6 +4504,15 @@ T.test("skins: the guild window keeps its icon in the header; maximize and minim
     T.eq(sub:GetText(), "Luz de Elune", "the line waits for the next frame, outside the game's own call")
     stub.RunTimers()
     T.eq(sub:GetText(), "Circulo de la Luna", "switching club while the window stays open updates the line")
+    -- In chat lockdown the client hands the club's name back secret
+    -- (GetClubInfo: SecretInChatMessagingLockdown). It still goes on the line,
+    -- never compared.
+    _G.C_Club.GetClubInfo = function() return { name = stub.Secret("Luz de Elune") } end
+    f:TriggerEvent("ClubSelected", 7)
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(DaylightUI.IsSecret(sub:GetText()), "a secret club name is shown as it is, not swapped for the guild line")
+    T.truthy(sub:IsShown(), "the line stays up with a secret name")
     -- A new display mode (the game moves the icon as the window grows) puts it back.
     overlay.Portrait:ClearAllPoints()
     overlay.Portrait:SetPoint("TOPLEFT", f, "TOPLEFT", 99, -99)
