@@ -1252,6 +1252,21 @@ function UF.CornerPad(f, spot)
     return 1
 end
 
+-- The room a small frame's name leaves for its health text: a sample of the
+-- chosen format (Health.FormatSample, a full bar of UF.HEALTH_ROOM_VALUE)
+-- measured in the health text's font, plus a gap, and never less than
+-- UF.HEALTH_ROOM (what a percent alone always had). A sample is plain text, so
+-- it measures in combat too, when the real health may be secret.
+UF.HEALTH_ROOM, UF.HEALTH_ROOM_VALUE, UF.HEALTH_ROOM_GAP = 26, 10000, 4
+function UF.HealthTextRoom(f, cfg)
+    if not f.percentText then return UF.HEALTH_ROOM end
+    local fmt, a, b = DUI.Health.FormatSample(cfg.healthText or "percent", 100, UF.HEALTH_ROOM_VALUE,
+        cfg.percentSign == true)
+    local w = UF.MeasureText(f.percentText, fmt:format(a, b))
+    if not w then return UF.HEALTH_ROOM end
+    return math.max(UF.HEALTH_ROOM, math.ceil(w) + UF.HEALTH_ROOM_GAP)
+end
+
 -- A tile's name: inside the health bar, clear of the angled end. A tall tile
 -- (UF.TALL_TILE or more) puts it along the top and the health text along the
 -- bottom so the two never meet. SetTileName stores what PlaceTileName needs (a
@@ -1293,6 +1308,7 @@ function UF.SetTileName(f, cfg, text)
             UF.ApplyShell(f, cfg)   -- give the new tab this frame's tab border
         end
     end
+    f.tileName.healthRoom = UF.HealthTextRoom(f, cfg)
     f.tallTile = (f.spec.group and cfg.height >= UF.TALL_TILE) == true
     -- A frame that isn't a compact tile keeps its health text at the inner end
     -- (a tall one without the big number puts it along the bottom), so the name
@@ -1440,10 +1456,12 @@ function UF.PlaceTileName(f)
     if t.pos ~= "bar" and ns.Spots.Valid(t.pos) then return placeNameAtSpot(f, t) end
     local leftPad = 3 + (t.cutL or 0)
     local rightPad = 3 + (t.cutR or 0)
-    -- Target of target and pet: clear of the health text, when it's shown.
+    -- Target of target and pet: clear of the health text, when it's shown, as
+    -- wide as its format makes it ("4,100 | 62%" needs far more than "62").
     local textLeft = (f.spec.slant == "left") ~= (t.healthOuter == true)
     if not f.spec.group and t.showPercent then
-        if t.healthOuter and textLeft then leftPad = leftPad + 26 else rightPad = rightPad + 26 end
+        local room = t.healthRoom or UF.HEALTH_ROOM
+        if textLeft then leftPad = leftPad + room else rightPad = rightPad + room end
     end
     if t.outerHalf then
         local half = f:GetWidth() * 0.5
