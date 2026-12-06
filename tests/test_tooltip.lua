@@ -1698,17 +1698,19 @@ T.test("tooltip: the game's money lines wear Daylight UI's coins, and Sell Price
         "Sells for 2 coins",
     })
     local W = DaylightUI.Widgets
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(200) .. " " .. W.Money(76))
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(200) .. " " .. W.Money(76))
     T.eq(at(3):GetText(), W.Money(12340000) .. " " .. W.Money(500), "a thousands separator")
     T.eq(at(4):GetText(), W.Money(12340000), "a locale's separator")
-    T.falsy(at(2):GetText():find("|A:", 1, true), "none of the game's coins left")
+    T.falsy(at(2, "Right"):GetText():find("|A:", 1, true), "none of the game's coins left")
     T.eq(at(5):GetText(), "Sells for 2 coins", "other lines stay")
     DaylightUI:Set("Tooltip", "greenStats", false)
     stub.RunTimers()
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1001, hyperlink = "paw" }, {
         "Small Furry Paw", "Sell Price: " .. coin(76, "copper"),
     })
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(76), "whatever the other switches")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(76), "whatever the other switches")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1739,32 +1741,39 @@ T.test("tooltip: Shift over a stack shows one item's vendor price", function()
     end
 
     potions(20)
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(500), "the stack, as the game says")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(500), "the stack, as the game says")
     shift = true
     potions(20)
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(25) .. " each", "Shift: one of them")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(25) .. " each", "Shift: one of them")
     T.eq(GameTooltip:NumLines(), 2, "the line changes, none added")
     potions(1)
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(25), "a single one has no 'each'")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(25), "a single one has no 'each'")
     shift = false
     potions(20)
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(500), "let go: the stack again")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(500), "let go: the stack again")
 
     -- A quest reward of five potions.
     GameTooltip.infoList = { { getterName = "GetQuestItem", getterArgs = { "reward", 1 } } }
     _G.GetQuestItemInfo = function() return "Potion", 1, 5, 1, true, 1003 end
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(125), "a reward: the five")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(125), "a reward: the five")
     shift = true
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(25) .. " each", "a reward with Shift: one")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(25) .. " each", "a reward with Shift: one")
     GameTooltip.infoList = nil
 
     -- A price the game hides keeps the game's line.
     potions(20)
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion",
         lines = { {}, { type = 11, price = stub.Secret(500) } } }, { "Potion", "Sell Price: " .. coin(500, "copper") })
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(500), "a secret price: the stack's")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(500), "a secret price: the stack's")
     Enum.TooltipDataLineType, C_Item.GetItemInfo, _G.GetQuestItemInfo, _G.IsShiftKeyDown = unpack(was, 1, 4)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -1791,11 +1800,13 @@ T.test("tooltip: quest rewards show their sell price, the whole stack, once", fu
     asked("GetQuestLogItem", "choice", 1, 99)
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1001, hyperlink = "sword" }, { "Sword" })
     T.eq(GameTooltip:NumLines(), 2, "the price added")
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(1554), "in the quest log")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(1554), "in the quest log")
 
     asked("GetQuestItem", "reward", 1)
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
-    T.eq(at(2):GetText(), "Vendor: " .. W.Money(125), "at the NPC, five potions")
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(125), "at the NPC, five potions")
 
     local coin = function(n, what) return n .. "|A:coin-" .. what .. ":14:14:2:0|a" end
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion",
@@ -1813,6 +1824,70 @@ T.test("tooltip: quest rewards show their sell price, the whole stack, once", fu
     T.eq(GameTooltip:NumLines(), 1, "nothing for an item vendors won't buy")
     GameTooltip.infoList = nil
     Enum.TooltipDataLineType, C_Item.GetItemInfo, _G.GetQuestLogChoiceInfo, _G.GetQuestItemInfo = unpack(was, 1, 4)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The Simple looks put "Vendor" on the left and its coins on the right, lined
+-- up with the Auction House's price lines under it. Every place a tooltip
+-- shows a vendor price: the game's line, Shift's one item, a quest reward.
+T.test("tooltip: Vendor on the left and its coins on the right, like the Auction lines", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    local was = { Enum.TooltipDataLineType, C_Item.GetItemInfo, _G.GetQuestItemInfo, _G.IsShiftKeyDown }
+    _G.SELL_PRICE = "Sell Price"
+    Enum.TooltipDataLineType = { SellPrice = 11 }
+    C_Item.GetItemInfo = function(link)
+        if link == "potion" then return link, link, 2, 10, 1, "", "", 20, "", 1, 25 end
+    end
+    local shift = false
+    _G.IsShiftKeyDown = function() return shift end
+    local W, INK = DaylightUI.Widgets, DaylightUI.Style.INK
+    local coin = function(n, what) return n .. "|A:coin-" .. what .. ":14:14:2:0|a" end
+    local function potions(n)
+        fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion",
+            lines = { {}, { type = 11, price = 25 * n, maxPrice = 0 } } },
+            { "Potion", "Sell Price: " .. coin(25 * n, "copper") })
+    end
+
+    potions(20)
+    T.eq(at(2):GetText(), "Vendor", "the word alone on the left")
+    T.eq(at(2, "Right"):GetText(), W.Money(500), "the stack's coins on the right")
+    T.rgb({ at(2):GetTextColor() }, INK.TEXT, "the word in the Auction line's color")
+    T.eq(GameTooltip:NumLines(), 2, "the game's line split, none added")
+    shift = true
+    potions(20)
+    T.eq(at(2):GetText(), "Vendor")
+    T.eq(at(2, "Right"):GetText(), W.Money(25) .. " each", "Shift: one of them, on the right")
+    shift = false
+
+    -- A quest reward of five potions, which the game prints no price for.
+    GameTooltip.infoList = { { getterName = "GetQuestItem", getterArgs = { "reward", 1 } } }
+    _G.GetQuestItemInfo = function() return "Potion", 1, 5, 1, true, 1003 end
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
+    T.eq(at(2):GetText(), "Vendor", "a reward's price too")
+    T.eq(at(2, "Right"):GetText(), W.Money(125))
+    for _, fn in ipairs(post[Enum.TooltipDataType.Item] or {}) do
+        fn(GameTooltip, { type = Enum.TooltipDataType.Item, id = 1003, hyperlink = "potion" })
+    end
+    T.eq(GameTooltip:NumLines(), 2, "never added twice")
+    shift = true
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
+    T.eq(at(2, "Right"):GetText(), W.Money(25) .. " each", "a reward with Shift: one")
+    GameTooltip.infoList = nil
+
+    -- Very simple is the same line.
+    DaylightUI:Set("Tooltip", "style", "verysimple")
+    stub.RunTimers()
+    shift = false
+    potions(1)
+    T.eq(at(2):GetText(), "Vendor", "Very simple too")
+    T.eq(at(2, "Right"):GetText(), W.Money(25))
+    -- Other money lines keep their one side.
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" },
+        { "Potion", "Repair cost: " .. coin(3, "silver") })
+    T.eq(at(2):GetText(), "Repair cost: " .. W.Money(300))
+    T.falsy(at(2, "Right"):GetText(), "nothing on the right")
+    Enum.TooltipDataLineType, C_Item.GetItemInfo, _G.GetQuestItemInfo, _G.IsShiftKeyDown = unpack(was, 1, 4)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

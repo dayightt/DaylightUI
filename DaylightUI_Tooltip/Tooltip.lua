@@ -1359,23 +1359,39 @@ function Tip.OwnCoins(text)
     return (text:gsub("(%d[%d,%. \194\160]*)|A:coin%-(%a+):[^|]*|a", ownCoin))
 end
 
--- The game's "Sell Price:" line reads "Vendor:", shorter and the word players use.
-function Tip.VendorText(text)
-    local word = SELL_PRICE
-    if type(word) == "string" and word ~= "" and text:sub(1, #word) == word then
-        return L["Vendor"] .. text:sub(#word + 1)
-    end
-    return text
-end
-
--- "Vendor: 25c each": what one of a stack sells for, shown while Shift is held.
-function Tip.EachText(each)
-    return ("%s: %s"):format(L["Vendor"], L["%s each"]:format(DUI.Widgets.Money(each)))
-end
-
 local function isSellText(text)
     local word = SELL_PRICE
     return type(word) == "string" and word ~= "" and text:sub(1, #word) == word
+end
+
+-- Puts a vendor price on line i: "Vendor" (shorter than the game's "Sell Price"
+-- and the word players use) on the left, its coins on the right, lined up with
+-- the Auction House's price lines under it.
+function Tip.PutVendor(tip, i, coins)
+    local left, right = Tip.Line(tip, i), Tip.Line(tip, i, "Right")
+    if not (left and right and left.SetText and right.SetText) then return false end
+    local word, value = Style.INK.TEXT, Style.INK.VALUE
+    left:SetText(L["Vendor"])
+    left:SetTextColor(word[1], word[2], word[3])
+    right:SetText(coins)
+    right:SetTextColor(value[1], value[2], value[3])
+    right:Show()
+    return true
+end
+
+-- The game's "Sell Price: 2s 76c" line's coins alone, in Daylight UI's coins.
+local sellMemo = newMemo()
+local function sellCoins(text)
+    local out = memoGet(sellMemo, text)
+    if out == nil then
+        local coins = Tip.OwnCoins(text)
+        local word = SELL_PRICE
+        if coins and type(word) == "string" and coins:sub(1, #word) == word then
+            coins = (coins:sub(#word + 1):gsub("^%s*:?%s*", ""))
+        end
+        out = memoSet(sellMemo, text, coins or false)
+    end
+    return out or nil
 end
 
 -- each: one item's price when Shift asks for it (Tip.EachPrice), else nil.
@@ -1389,13 +1405,14 @@ function Tip.PaintCoins(tip, each)
         -- Most lines have no coins: only those are remembered.
         if type(text) == "string" and text:find("|A:coin-", 1, true) then
             local out
-            if each and isSellText(text) then
-                out = Tip.EachText(each)
+            if isSellText(text) then
+                local coins = each and L["%s each"]:format(DUI.Widgets.Money(each)) or sellCoins(text)
+                if coins then Tip.PutVendor(tip, i, coins) end
             else
                 out = memoGet(coinsMemo, text)
                 if out == nil then
                     local coins = Tip.OwnCoins(text)
-                    out = memoSet(coinsMemo, text, coins and Tip.VendorText(coins) or false)
+                    out = memoSet(coinsMemo, text, coins or false)
                 end
             end
             if out then line:SetText(out) end
@@ -1509,10 +1526,9 @@ function Tip.AddQuestPrice(tip, data)
     -- Shift over a stack: one of them, as the bags show it.
     local one = price > each and IsShiftKeyDown and IsShiftKeyDown()
     local coins = one and L["%s each"]:format(DUI.Widgets.Money(each)) or DUI.Widgets.Money(price)
-    local text = ("%s: %s"):format(L["Vendor"], coins)
-    if Tip.HasLine(tip, text) then return end
-    local c = Style.INK.VALUE
-    tip:AddLine(text, c[1], c[2], c[3])
+    if Tip.HasLine(tip, L["Vendor"], coins) then return end
+    local a, b = Style.INK.TEXT, Style.INK.VALUE
+    tip:AddDoubleLine(L["Vendor"], coins, a[1], a[2], a[3], b[1], b[2], b[3])
     -- Marked as the sell price, so the Rich card puts it at its foot by what
     -- it is: another addon's line can start with the same word.
     ns.Rich.Piece(tip, { kind = "row", label = L["Vendor"], value = coins, sell = true })

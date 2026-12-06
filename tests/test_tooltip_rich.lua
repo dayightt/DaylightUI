@@ -1467,7 +1467,8 @@ T.test("rich tooltip: a quest reward's added price goes to the foot, not an addo
     end)
     GameTooltip.infoList = nil
     C_Item.GetItemInfo, _G.GetQuestLogChoiceInfo = was[1], was[2]
-    T.eq(GameTooltipTextLeft3:GetText(), "Vendor: " .. W.Money(175), "the price Daylight UI added")
+    T.eq(GameTooltipTextLeft3:GetText(), "Vendor", "the price Daylight UI added")
+    T.eq(GameTooltipTextRight3:GetText(), W.Money(175))
     local rows = kinds(Panel.Get(GameTooltip), "row")
     local foot = rows[#rows]
     T.eq(stub.Text(foot.label), "Vendor")
