@@ -3472,7 +3472,7 @@ function UF.LayoutPrediction(f)
         wedge:SetPoint("TOP" .. lead, anchor, "TOP" .. lead, 0, 0)
         wedge:SetPoint("BOTTOM" .. lead, anchor, "BOTTOM" .. lead, 0, 0)
         wedge:SetWidth(math.max(c, 0.01))
-        wedge.mask:SetTexture(Style.SlantImage(true, growLeft and "left" or "right", under), "CLAMP", "CLAMP")
+        wedge.mask:SetTexture(Style.SlantImage(true, growLeft and "left" or "right", under, c, f.health), "CLAMP", "CLAMP")
         -- The mask's line runs from the fill's edge at the top to a cut back at
         -- the bottom (the other way round on a flipped edge), so it hangs off the
         -- wedge's back side.

@@ -546,7 +546,7 @@ T.test("the wedge's mask sits on its back side, so only the triangle shows", fun
     local p, rel, rp = m:GetPoint(1)
     T.eq(p, "TOPRIGHT", "a bar growing left: the mask hangs off the wedge's right")
     T.eq(rel, f.heals.wedge); T.eq(rp, "TOPRIGHT")
-    T.eq(m.__texture, DaylightUI.MEDIA .. "mask-trail-l.png")
+    T.truthy(m.__texture:find("mask%-trail%-l%-sharp"), "a crisp trail-l cut")
     local g = make({ unit = "player", label = "Player", power = true, slant = "right", tab = true },
         { width = 220, height = 50, powerHeight = 13, showName = true, showPercent = true, slant = true })
     p = g.heals.wedge.mask:GetPoint(1)
@@ -638,7 +638,7 @@ T.test("bar ends: on a flipped end, heals, shields, overheal and overshield lean
         T.eq(e2, edge); T.near(c2, cut); T.eq(u2, true, "the segment's edge is flipped too")
         -- The wedge fills the triangle the flipped edge leaves: the left end's
         -- trail turned round, which is the right end's cut image.
-        T.eq(s.wedge.mask.__texture, DaylightUI.MEDIA .. "mask-slant-r.png")
+        T.truthy(s.wedge.mask.__texture:find("mask%-slant%-r%-sharp"), "a crisp slant-r cut")
         T.truthy(s.wedge:IsShown())
         for _, tex in ipairs({ s:GetStatusBarTexture(), s.wedge:GetStatusBarTexture() }) do
             T.truthy(#(tex.__masks or {}) <= 3)
@@ -647,7 +647,7 @@ T.test("bar ends: on a flipped end, heals, shields, overheal and overshield lean
     -- The overheal past the frame's end is cut by that end: the left end leans under.
     local clipped = false
     for _, m in ipairs(f.heals:GetStatusBarTexture().__masks or {}) do
-        if m.__texture == DaylightUI.MEDIA .. "mask-trail-r.png" then clipped = true end
+        if m.__texture:find("mask%-trail%-r%-sharp") then clipped = true end
     end
     T.truthy(clipped, "overheal is cut along the flipped end")
     -- The overshield and its line stay inside both ends.

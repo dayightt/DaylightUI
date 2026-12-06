@@ -865,7 +865,7 @@ T.test("an angled end's layers are strips that stop short of the contents", func
     T.eq(#masks(s.bandSlant.right), 2)
     T.eq(#masks(s.lineSlant.right), 2)
     local stop = masks(s.lineSlant.right)[1]
-    T.eq(stop.__texture, DaylightUI.MEDIA .. "mask-trail-r.png")
+    T.truthy(stop.__texture:find("mask%-trail%-r%-sharp"), "the crisp trail cut")
     T.eq(stop.__wrap, "CLAMPTOBLACKADDITIVE", "nothing past the mask")
     DUI:Set("general", "heavyBorder", false)
     stub.RunTimers()   -- the style repaints on the next frame
@@ -919,9 +919,9 @@ T.test("bar ends: a hung bar's dropped end starts its line at the frame's bottom
     DUI.Style.Slant(h, "both", 12, { frame = f, height = 60, drop = { right = 40 } })
     local function mask(tex, file)
         for _, m in ipairs(tex.__masks or {}) do
-            -- A joined bar wears the crisp version of each image.
-            local t = m.__texture or ""
-            if t == DaylightUI.MEDIA .. file or t == DaylightUI.MEDIA .. file:gsub("%.png$", "-sharp.png") then return m end
+            -- Every end wears a crisp version of each image, at some size.
+            local t = (m.__texture or ""):gsub("%-sharp%-?%d*%.png$", ".png")
+            if t == DaylightUI.MEDIA .. file then return m end
         end
     end
     -- The right end, under a flipped one: its line runs from 40 down (the frame's
@@ -982,13 +982,15 @@ T.test("an end leaning under: its bottom corner sticks out, so both cuts run par
     f:SetSize(200, 50)
     local s = DUI.Style.Shell(f)
     local M = DaylightUI.MEDIA
-    local function texOf(tex, i) return (tex.__masks or {})[i] and tex.__masks[i].__texture end
+    -- The image whatever crisp size it was picked at.
+    local function plain(t) return (t:gsub("%-sharp%-?%d*%.png$", ".png")) end
+    local function texOf(tex, i) return (tex.__masks or {})[i] and plain(tex.__masks[i].__texture) end
     DUI.Style.Slant(f, "both", 10, nil, "left")
     T.eq(DUI.Style.GetSlant(f).under, "left")
     -- The left end's line runs from the cut's width in at the top to the
     -- corner at the bottom: the right end's mask turned half round.
     local bgMasks = {}
-    for _, m in ipairs(s.bg.__masks) do bgMasks[m.__texture] = true end
+    for _, m in ipairs(s.bg.__masks) do bgMasks[plain(m.__texture)] = true end
     T.truthy(bgMasks[M .. "mask-trail-r.png"], "left end: the right cut turned round")
     T.truthy(bgMasks[M .. "mask-slant-r.png"], "right end: as ever")
     T.falsy(bgMasks[M .. "mask-slant-l.png"], "not the mirrored cut")
@@ -1007,7 +1009,7 @@ T.test("an end leaning under: its bottom corner sticks out, so both cuts run par
     -- Back to a plain slant: the mirrored mask again.
     DUI.Style.Slant(f, "both", 10)
     bgMasks = {}
-    for _, m in ipairs(s.bg.__masks) do bgMasks[m.__texture] = true end
+    for _, m in ipairs(s.bg.__masks) do bgMasks[plain(m.__texture)] = true end
     T.truthy(bgMasks[M .. "mask-slant-l.png"])
     T.near(select(4, s.shadow.TOP:GetPoint(1)), T1, nil, "top shadow at the corner again")
 end)
@@ -1810,4 +1812,44 @@ T.test("style: capitals raise accented and Russian letters too", function()
     T.eq(Up("Этот сеанс ёж"), "ЭТОТ СЕАНС ЁЖ")
     T.eq(Up("利润 이익"), "利润 이익", "letters with no capitals stay as they are")
     T.eq(Up(nil), nil)
+end)
+
+-- The width a mask image is drawn at, read from its PNG header.
+local function pngWidth(path)
+    local rel = path:gsub("^Interface.AddOns.DaylightUI.", ""):gsub("\\", "/")
+    local fh = io.open(rel, "rb")
+    if not fh then return nil end
+    local head = fh:read(24); fh:close()
+    local a, b, c, d = head:byte(17, 20)
+    return ((a * 256 + b) * 256 + c) * 256 + d
+end
+
+-- Only the crisp masks fade over about one texel; the soft ones fade over four.
+local function crispNear(m, pixels, what)
+    local file = m.__texture
+    T.truthy(file:find("%-sharp"), what .. ": a crisp mask, not the soft one (" .. tostring(file) .. ")")
+    local n = pngWidth(file)
+    T.truthy(n and n >= pixels / 1.5 and n <= pixels * 1.5,
+        what .. ": its texels land near screen pixels (" .. tostring(n) .. " over " .. pixels .. ")")
+end
+
+T.test("a fill's angled edge fades over about one screen pixel at any size", function()
+    local DUI = stub.Load()
+    local px = DUI.Pixel.Px(UIParent, 1)
+    for _, cut in ipairs({ 3, 7, 12, 20, 40 }) do
+        local bar = DUI.Style.Bar(UIParent)
+        bar:SetSize(200, 2 * cut)
+        DUI.Style.AngleFill(bar, "right", cut)
+        DUI.Style.AngleTrail(bar, "right", cut)
+        local fill = bar:GetStatusBarTexture()
+        local edge, trail
+        for i = 1, fill:GetNumMaskTextures() do
+            local m = fill:GetMaskTexture(i)
+            if m.__texture:find("slant") then edge = m else trail = m end
+        end
+        crispNear(edge, 4 * cut / px, "edge at cut " .. cut)
+        crispNear(trail, 4 * cut / px, "trail at cut " .. cut)
+        T.eq(DUI.Style.SlantImage(true, "right", false, cut, bar), trail.__texture,
+            "a piece masked by hand past the edge matches it")
+    end
 end)

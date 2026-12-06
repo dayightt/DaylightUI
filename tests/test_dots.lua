@@ -1161,7 +1161,7 @@ T.test("dots draw: an angled fill leans the veil's back end and its line back in
     T.eq(w:GetWidth(), 6)
     local wm = w.__masks or {}
     T.eq(#wm, 2, "its own cut plus the fill's edge, so a little damage stays inside the fill")
-    T.eq(wm[1].__texture, DUI.Style.SlantImage(true, "right", false))
+    T.truthy(wm[1].__texture:find("mask%-trail%-r%-sharp"), "a crisp trail-r cut")
     T.eq(wm[2], DUI.Style.GetFillMask(b))
     -- A square fill: no masks, no wedge, the line upright again.
     DUI.Style.AngleFill(b, nil, 0)
@@ -1178,7 +1178,7 @@ T.test("dots draw: a flipped fill edge flips the veil's back end and its line", 
     DUI.Style.AngleFill(b, "right", 6, true)
     local veil = Dots.NewVeil(b)
     Dots.LayoutVeil(veil, b, false)
-    T.eq((veil.wedge.__masks or {})[1].__texture, DUI.Style.SlantImage(true, "right", true))
+    T.truthy((veil.wedge.__masks or {})[1].__texture:find("mask%-slant%-l%-sharp"), "a crisp slant-l cut")
     -- Now the line's top moves back, its bottom stays.
     local off = veil.edge.__vertexOffsets
     T.eq(off[1][1], -6); T.eq(off[3][1], -6)

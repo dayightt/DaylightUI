@@ -23,24 +23,57 @@ local FILLET = DUI.MEDIA .. "fillet.png"
 local SLANT_MASK = { right = DUI.MEDIA .. "mask-slant-r.png", left = DUI.MEDIA .. "mask-slant-l.png" }
 -- The other side of the same lines: keeps what lies past a line toward the edge.
 local TRAIL_MASK = { right = DUI.MEDIA .. "mask-trail-r.png", left = DUI.MEDIA .. "mask-trail-l.png" }
--- Crisp, square-tipped versions for a cut stretched past the 64px masks (a big
--- frame, or a column of frames sharing one line). Stretched, the soft edge
--- smears and borders stacked at a join look darker than the cut.
+-- Crisp, square-tipped versions, used for every angled end and fill edge now.
+-- The soft ones' fade is a sixteenth of the image, so stretched over a cut it
+-- smeared into a haze several pixels wide.
 local SLANT_SHARP = { right = DUI.MEDIA .. "mask-slant-r-sharp.png", left = DUI.MEDIA .. "mask-slant-l-sharp.png" }
 local TRAIL_SHARP = { right = DUI.MEDIA .. "mask-trail-r-sharp.png", left = DUI.MEDIA .. "mask-trail-l-sharp.png" }
-local SHARP_PAST = 48 -- mask width (4x the cut) past which the soft edge smears
+-- The crisp cut also comes at smaller sizes. A mask's fade is a share of the
+-- image, so the image is picked by how many screen pixels it is drawn over:
+-- one texel to a pixel keeps the edge about a pixel soft at any bar size,
+-- where the soft masks smeared it over several on a normal health bar.
+local CRISP_SIZES = { 16, 32, 64, 128 } -- and 256, the "-sharp" images
+local CRISP = {}
+for _, n in ipairs(CRISP_SIZES) do
+    CRISP[n] = {}
+    for _, kind in ipairs({ "slant", "trail" }) do
+        CRISP[n][kind] = {
+            right = DUI.MEDIA .. "mask-" .. kind .. "-r-sharp-" .. n .. ".png",
+            left = DUI.MEDIA .. "mask-" .. kind .. "-l-sharp-" .. n .. ".png",
+        }
+    end
+end
+CRISP[256] = { slant = SLANT_SHARP, trail = TRAIL_SHARP }
+-- The image size nearest (by ratio) to a mask drawn wide pixels across.
+local function crispSize(pixels)
+    for _, n in ipairs(CRISP_SIZES) do
+        if pixels < n * 1.4142 then return n end
+    end
+    return 256
+end
 -- An end leaning under (its bottom corner sticks out, not its top) is the
 -- other end's cut turned around, so its masks are the same images swapped:
 -- its cut is the other end's trail and vice versa.
+-- sharp: false (the soft image), true (the 256 crisp one) or an image size.
 local function slantImage(trail, end_, under, sharp)
     local other = end_ == "left" and "right" or "left"
     if under then trail, end_ = not trail, other end
+    if type(sharp) == "number" then return CRISP[sharp][trail and "trail" or "slant"][end_] end
     if trail then return (sharp and TRAIL_SHARP or TRAIL_MASK)[end_] end
     return (sharp and SLANT_SHARP or SLANT_MASK)[end_]
 end
+-- The crisp size for a bar's angled fill edge: its mask is 4x the cut wide.
+local function fillEdgeSize(frame, cut)
+    return crispSize(4 * cut / DUI.Pixel.Px(frame, 1))
+end
 -- The mask image for an end's cut (trail: the far side of the line), for
 -- pieces that mask by hand (a heal's wedge under the fill's angled edge).
-function Style.SlantImage(trail, end_, under) return slantImage(trail, end_, under == true, false) end
+-- With the fill's cut and bar it matches the fill's own crisp edge.
+function Style.SlantImage(trail, end_, under, cut, bar)
+    local sharp = false
+    if cut and cut > 0 and bar then sharp = fillEdgeSize(bar, cut) end
+    return slantImage(trail, end_, under == true, sharp)
+end
 -- An end leans under when the slant's under is that end or "both" (a
 -- trapezoid wider at the bottom).
 local function leans(under, end_) return under ~= nil and (under == end_ or under == "both") end
@@ -2711,7 +2744,9 @@ local function slantMeasure(frame, sl)
         if ok and type(h) == "number" and not isSecret(h) and h > 0 then H = h end
     end
     local slope = math.sqrt(H * H + cut * cut) / H
-    local sharp = ref ~= nil or 4 * cut > SHARP_PAST
+    -- A column sharing one line stretches its mask over the whole column: the
+    -- 256 image. Otherwise the crisp size nearest the mask's width in pixels.
+    local sharp = ref ~= nil or crispSize(4 * cut / one)
     -- A piece at one end (Style.Near) skips the other end's mask when the frame is
     -- wide enough that the mask's whole span (4x the cut, from a border's depth
     -- in) ends past the piece's reach (a corner's curve plus the border). A
@@ -2902,7 +2937,7 @@ local function angleEdge(owner, tex, anchor, m, side, cut, under)
     end
     m = m or owner:CreateMaskTexture()
     local p = side == "right" and "RIGHT" or "LEFT"
-    m:SetTexture(slantImage(false, side, under == true, false), "CLAMP", "CLAMP")
+    m:SetTexture(slantImage(false, side, under == true, fillEdgeSize(owner, cut)), "CLAMP", "CLAMP")
     m.cutting = true
     m:ClearAllPoints()
     m:SetPoint("TOP" .. p, anchor, "TOP" .. p, 0, 0)
@@ -3129,7 +3164,7 @@ function Style.AngleTrail(bar, side, cut, under)
         trailMask[bar] = m
     end
     local p = side == "right" and "LEFT" or "RIGHT"
-    m:SetTexture(slantImage(true, side, under == true, false), "CLAMP", "CLAMP")
+    m:SetTexture(slantImage(true, side, under == true, fillEdgeSize(bar, cut)), "CLAMP", "CLAMP")
     m:ClearAllPoints()
     m:SetPoint("TOP" .. p, fill, "TOP" .. p, 0, 0)
     m:SetPoint("BOTTOM" .. p, fill, "BOTTOM" .. p, 0, 0)
