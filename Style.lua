@@ -2666,23 +2666,6 @@ end
 -- One mask per owner, kind ("clip": a clip's own line; "stop": a strip's far
 -- side), line and end, found without building a key string since this runs
 -- for every clip at every layout.
--- A spare mask is one a fill wears only while it has room (a bar style's cut,
--- Style.SpareMask): a texture takes at most three, so the shape of the bar
--- itself always wins and the spare is taken off to make room for it.
-local spareMask = setmetatable({}, { __mode = "k" })  -- mask -> true
-local skipSpare = setmetatable({}, { __mode = "k" })  -- layer -> true: never copies a spare
-local function roomFor(tex)
-    local n = tex:GetNumMaskTextures()
-    if n < 3 then return end
-    for i = n, 1, -1 do
-        local m = tex:GetMaskTexture(i)
-        if m and spareMask[m] then
-            tex:RemoveMaskTexture(m)
-            return
-        end
-    end
-end
-
 local function maskFor(owner, kind, line, end_)
     local set = masksOf[owner]
     if not set then
@@ -2827,7 +2810,6 @@ function Style.LayoutSlant(frame)
                 end
                 if clip.stopped[end_] ~= stop then
                     if clip.stopped[end_] then clip.tex:RemoveMaskTexture(clip.stopped[end_]) end
-                    roomFor(clip.tex)
                     clip.tex:AddMaskTexture(stop)
                     clip.stopped[end_] = stop
                 end
@@ -2853,7 +2835,6 @@ function Style.LayoutSlant(frame)
                 end
                 if clip.masked[end_] ~= mask then
                     if clip.masked[end_] then clip.tex:RemoveMaskTexture(clip.masked[end_]) end
-                    roomFor(clip.tex)
                     clip.tex:AddMaskTexture(mask)
                     clip.masked[end_] = mask
                 end
@@ -2929,7 +2910,6 @@ local function angleEdge(owner, tex, anchor, m, side, cut, under)
     m:SetWidth(4 * cut)
     m.side, m.cut, m.under = side, cut, under == true
     if not m.added then
-        roomFor(tex)
         tex:AddMaskTexture(m)
         m.added = true
     end
@@ -2955,7 +2935,6 @@ local function shareEdge(tex, m)
             tex:RemoveMaskTexture(inside)
             insideOn[tex] = nil
         end
-        roomFor(tex)
         tex:AddMaskTexture(want)
     end
     overMask[tex] = want
@@ -3055,38 +3034,6 @@ function Style.ResyncMasks(fill)
     for tex in pairs(set) do Style.SameMasks(tex, fill) end
 end
 
--- Puts m on a fill as a spare mask (nil takes the fill's spare off): worn
--- only while the fill has room, taken off whenever the bar's own shape needs
--- the room, and copied to the layers over the fill (Style.SameMasks). Returns
--- whether the fill wears it now.
-local spareOf = setmetatable({}, { __mode = "k" }) -- fill -> its spare mask
-function Style.SpareMask(fill, m)
-    local had = spareOf[fill]
-    if had and had ~= m then
-        for i = fill:GetNumMaskTextures(), 1, -1 do
-            if fill:GetMaskTexture(i) == had then fill:RemoveMaskTexture(had) end
-        end
-    end
-    spareOf[fill] = m
-    local on = false
-    if m then
-        spareMask[m] = true
-        local n = fill:GetNumMaskTextures()
-        for i = 1, n do
-            if fill:GetMaskTexture(i) == m then on = true end
-        end
-        if not on and n < 3 then
-            fill:AddMaskTexture(m)
-            on = true
-        end
-    end
-    Style.ResyncMasks(fill)
-    return on
-end
-
--- A layer over a fill that never copies its spare mask (Style.SameMasks).
-function Style.SkipSpare(tex) skipSpare[tex] = true end
-
 -- Gives tex exactly the masks a bar's fill wears now, whatever made them (its
 -- angled end, the bar's clipped ends, a slant added later), so a layer laid
 -- over the fill is cut the same way. inside (true) is for a layer that isn't
@@ -3100,18 +3047,12 @@ function Style.SameMasks(tex, fill, inside)
     sameOf[fill] = sameOf[fill] or {}
     if inside == nil then inside = sameOf[fill][tex] == "inside" end
     sameOf[fill][tex] = inside and "inside" or true
-    local want, n, spare = wantMasks, 0, nil
+    local want, n = wantMasks, 0
     -- Left over only if a call before this one errored part way.
     for m in pairs(want) do want[m] = nil end
     for i = 1, fill:GetNumMaskTextures() do
         local m = fill:GetMaskTexture(i)
-        if m and spareMask[m] then spare = m end
-        if m and not (spareMask[m] and skipSpare[tex]) then want[m] = true; n = n + 1 end
-    end
-    -- Kept inside the bar matters more than a spare cut.
-    if inside and n >= 3 and spare and want[spare] then
-        want[spare] = nil
-        n = n - 1
+        if m then want[m] = true; n = n + 1 end
     end
     -- A bar angled at both ends already gives its fill three masks: a clip at
     -- each end and the angled moving edge. The clip at the end the fill runs
@@ -3194,7 +3135,6 @@ function Style.AngleTrail(bar, side, cut, under)
     m:SetPoint("BOTTOM" .. p, fill, "BOTTOM" .. p, 0, 0)
     m:SetWidth(4 * cut)
     if not m.added then
-        roomFor(fill)
         fill:AddMaskTexture(m)
         m.added = true
     end

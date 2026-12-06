@@ -583,6 +583,9 @@ function BarFx.Restart()
             local h = s.flow
             if h and h.shown and flowFor(s.style) then playFlow(s) end
             local p = s.pieces and s.pieces[s.style]
+            local def = BarFx.DEFS[s.style]
+            -- Whatever was reacting behind the screen is over.
+            if p and def and def.clearReaction then def.clearReaction(s, p) end
             if p and p.on and p.anim then
                 p.anim:Stop()
                 BarFx.DEFS[s.style].show(s, p, true)

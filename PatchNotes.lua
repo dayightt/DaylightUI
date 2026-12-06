@@ -13,6 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", changed = {
         { "Quality of Life", "A battleground capture's line now fills up in the taker's color until the base falls, instead of draining away" },
+        { "Bar animations", "Slosh is now liquid in glass: a hit or heal sends a wave along the bar that bounces back, with bubbles and foam, and no stray line across the bar" },
     }, fixed = {
         { "Loot rolls", "In a raid, the little marks showing who has picked sit in neat rows of ten instead of a smudge" },
         { "Quality of Life", "A battleground capture's tooltip now counts down while you hover it" },
