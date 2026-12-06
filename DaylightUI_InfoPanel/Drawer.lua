@@ -751,12 +751,13 @@ function Drawer.IsOpen() return Drawer.open == true end
 
 -- Runs every WATCH seconds. Shows the corner button while the mouse is over
 -- the map or the drawer is open, and closes the drawer LINGER seconds after
--- the mouse leaves.
+-- the mouse leaves. The controller's D-pad in the panel (Panel.padFocus)
+-- counts as the mouse over it: it moves no mouse.
 function Drawer.Watch()
     local g, P = Drawer.glyph, ns.Panel
     if not (g and Drawer.on) then return end
     if changed() then Drawer.Collect(true) end
-    local over = P.mapArea:IsMouseOver() == true
+    local over = P.mapArea:IsMouseOver() == true or P.padFocus == true
     -- At rest (the mouse away, the drawer shut, its corner button gone and unlit):
     -- nothing more to look at. The corner button sits inside the map's area.
     if not over and not Drawer.open and g.goal == 0 and not g.lit and drag == nil then return end
