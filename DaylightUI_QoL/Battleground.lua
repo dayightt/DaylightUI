@@ -1,7 +1,7 @@
 -- Battleground timers. In Alterac Valley and Arathi Basin a strip under the
 -- game's score shows each base being taken by its short name, in its
--- owner's color, and a bar under it counts down each one, the one about to
--- fall at the bottom.
+-- owner's color, and a line under it in the taker's color fills up until the
+-- base falls.
 -- Arathi Basin also says which side reaches the score first and when.
 -- Shift-click a base to tell the team in instance chat.
 --
@@ -34,7 +34,7 @@ Bg.AB_RATE = { 0, 10 / 12, 10 / 9, 10 / 6, 10 / 3, 30 }
 
 Bg.WIDTH = 200
 Bg.CHIP = 32               -- a chip's height in the strip
-Bg.CHIP_W = 46             -- and its width: wide enough to read its drain line at a glance
+Bg.CHIP_W = 46             -- and its width: wide enough to read its capture line at a glance
 Bg.SECS_PAD = 4            -- the chip's icon and seconds from its sides
 Bg.NAME_GAP = 2            -- between a chip and its short name under it
 Bg.GAP = 4
@@ -47,7 +47,7 @@ Bg.SIDE_OVERLAP = 4        -- how far the halves tuck into each other: a seam of
 Bg.PART_GAP = 0.6          -- between a half's two parts, in its text's heights
 Bg.HIT_PAD = 3             -- a part's hover reaches this far past its text
 Bg.TOWERS = 4              -- each side's towers in Alterac Valley
-Bg.DRAIN = 4               -- a chip's drain line
+Bg.DRAIN = 4               -- a chip's capture line
 Bg.ICON = 0.7              -- the icon's share of a chip's height
 Bg.WIN_GAP = 6
 Bg.SAY_GAP = 5             -- the same base is said at most once in this many seconds
@@ -756,7 +756,8 @@ local function tick()
         if b and b.taker and c:IsShown() then
             local l = left(b, now) or 0
             if l > 0 and not sample then counting = true end
-            c.drain:SetValue(b.total and b.total > 0 and l / b.total or 0)
+            -- Fills up as the capture runs, full when the base falls.
+            c.drain:SetValue(b.total and b.total > 0 and 1 - l / b.total or 1)
             if c.secs:IsShown() then
                 local text = clock(l)
                 if c.secs.shownText ~= text then

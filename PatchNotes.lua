@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
+    { version = "Unreleased", changed = {
+        { "Quality of Life", "A battleground capture's line now fills up in the taker's color until the base falls, instead of draining away" },
+    }, fixed = {
         { "Loot rolls", "In a raid, the little marks showing who has picked sit in neat rows of ten instead of a smudge" },
         { "Quality of Life", "A battleground capture's tooltip now counts down while you hover it" },
     } },
