@@ -119,7 +119,14 @@ local function font(obj, size, flags)
     flags = flags or ""
     if type(size) ~= "number" then return end
     local want = Style.FontFile(ns.MEDIA.font)
-    if file ~= want or size ~= current or (currentFlags or "") ~= flags then obj:SetFont(want, size, flags) end
+    local familyMissing = false
+    if type(CreateFontFamily) == "function" and obj.SetFontObject and obj.GetFontObject then
+        local family = obj:GetFontObject()
+        familyMissing = not secret(family) and not Style.OwnFamily(family)
+    end
+    if file ~= want or size ~= current or (currentFlags or "") ~= flags or familyMissing then
+        Style.SetFace(obj, want, size, flags, 0.9)
+    end
     if obj.SetShadowOffset and obj.GetShadowOffset then
         local x, y = obj:GetShadowOffset()
         if x ~= 1 or y ~= -1 then obj:SetShadowOffset(1, -1) end
@@ -189,6 +196,7 @@ local function fontInput(eb)
     inputFont(eb)
     for _, key in ipairs(INPUT_TEXTS) do inputFont(eb[key]) end
 end
+Chat.FontInput = fontInput
 
 -- The label the game writes before the typed text ("[1. General - Zone]: ") gets
 -- the channel's short tag, like the lines. The game rewrites it whenever the box

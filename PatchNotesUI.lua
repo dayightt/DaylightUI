@@ -117,7 +117,7 @@ function Notes.Toggle(version)
     if DUI.OptionsPanel and DUI.OptionsPanel.Refresh then DUI.OptionsPanel.Refresh() end
 end
 
-local function setFont(fs, size) fs:SetFont(DUI.Style.FONT, size, "") end
+local function setFont(fs, size) DUI.Style.SetFace(fs, DUI.Style.FONT, size, "", 0.7) end
 
 -- Height of a wrapped string (falls back to one line).
 local function textHeight(fs, size)
