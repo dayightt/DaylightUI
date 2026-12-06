@@ -2051,3 +2051,85 @@ T.test("rolls lines: a click on the item's name opens them early, again shuts th
     T.falsy(card:IsShown() and card.drop and card.drop.rollID == id, "a right-click on the name still puts it away")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- The game's roll icon (GroupLootFrame.xml) asks GetLootRollItemLink at the
+-- moment of the click and hands it to HandleModifiedItemClick (Mainline
+-- ItemButtonTemplate.lua): Ctrl opens the dressing room. Its OnUpdate runs
+-- CursorOnUpdate, so holding Ctrl over it shows the try-on cursor. Here the
+-- link isn't known yet when the roll starts, only later, as with an item the
+-- client hasn't cached.
+T.test("rolls card: Ctrl-clicking the item opens the dressing room", function()
+    local S, RW = rollsLogin()
+    local gameLink = _G.GetLootRollItemLink
+    local known = false
+    _G.GetLootRollItemLink = function(rollID) if known then return gameLink(rollID) end end
+    local id = RW.Drop({ name = "Robe of Volatile Power", link = ROBE, players = SEVEN })
+    tick(S, 0.5); settle()
+    known = true
+    local card = cardFor(S, id)
+    T.truthy(card, "the roll has a card")
+    local tried, cursor
+    local was = { _G.HandleModifiedItemClick, _G.DressUpLink, _G.ShowInspectCursor, _G.ResetCursor }
+    _G.DressUpLink = function(link) tried = link; return true end
+    _G.HandleModifiedItemClick = function(link)
+        if not link then return false end
+        if IsModifiedClick("DRESSUP") then return DressUpLink(link) end
+        return false
+    end
+    _G.ShowInspectCursor = function() cursor = "inspect" end
+    _G.ResetCursor = function() cursor = "normal" end
+    stub.ctrl = true
+    stub.MouseEnter(card.icon); card.icon:GetScript("OnEnter")(card.icon)
+    T.eq(cursor, "inspect", "Ctrl over the item shows the try-on cursor")
+    card.icon:Click("LeftButton")
+    T.eq(tried, ROBE, "the dressing room got the item")
+    stub.MouseLeave(card.icon); card.icon:GetScript("OnLeave")(card.icon)
+    T.eq(cursor, "normal", "leaving it puts the cursor back")
+    stub.ctrl = nil
+    _G.HandleModifiedItemClick, _G.DressUpLink, _G.ShowInspectCursor, _G.ResetCursor = was[1], was[2], was[3], was[4]
+    _G.GetLootRollItemLink = gameLink
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game shows the dressing room through ShowUIPanel, which turns addons away
+-- in a fight (CheckProtectedFunctionsAllowed, UIParentPanelManager.lua). Closed,
+-- it opens with the item once the fight ends; open, the item goes on at once.
+T.test("rolls card: Ctrl-clicking the item in a fight opens the dressing room after it", function()
+    local S, RW = rollsLogin()
+    local id = RW.Drop({ name = "Robe of Volatile Power", link = ROBE, players = SEVEN })
+    tick(S, 0.5); settle()
+    local card = cardFor(S, id)
+    local tried = {}
+    local was = { _G.HandleModifiedItemClick, _G.DressUpLink, _G.DressUpFrame }
+    _G.DressUpFrame = CreateFrame("Frame")
+    _G.DressUpFrame:Hide()
+    _G.DressUpLink = function(link)
+        -- The game's DressUpFrame_Show: ShowUIPanel refuses addon code in a fight.
+        if InCombatLockdown() and not DressUpFrame:IsShown() then return true end
+        DressUpFrame:Show()
+        tried[#tried + 1] = link
+        return true
+    end
+    _G.HandleModifiedItemClick = function(link)
+        if not link then return false end
+        if IsModifiedClick("DRESSUP") then return DressUpLink(link) end
+        return false
+    end
+    stub.EnterCombat()
+    stub.ctrl = true
+    card.icon:Click("LeftButton")
+    stub.ctrl = nil
+    T.eq(#tried, 0, "nothing opens in the fight")
+    stub.LeaveCombat()
+    T.eq(tried[1], ROBE, "the dressing room opens with the item once the fight ends")
+    -- Already open: the item goes on in the fight too.
+    stub.EnterCombat()
+    stub.ctrl = true
+    card.icon:Click("LeftButton")
+    stub.ctrl = nil
+    T.eq(#tried, 2, "an open dressing room takes the item at once")
+    stub.LeaveCombat()
+    T.eq(#tried, 2, "and nothing more after the fight")
+    _G.HandleModifiedItemClick, _G.DressUpLink, _G.DressUpFrame = was[1], was[2], was[3]
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

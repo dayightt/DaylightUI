@@ -257,13 +257,25 @@ function RollCard.New(parent)
         end
         GameTooltip:Show()
     end)
-    icon:SetScript("OnEnter", itemTip)
+    icon:SetScript("OnEnter", function(self)
+        itemTip(self)
+        DUI.Win.Parts.TryOnCursor(self)
+    end)
     icon:SetScript("OnLeave", function(self)
         self.UpdateTooltip = nil
+        DUI.Win.Parts.TryOnLeave(self)
         if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
         RollCard.PieceLeft(card)
     end)
-    icon:SetScript("OnClick", function() if card.drop then DUI.Win.Parts.ItemClick(card.drop.link) end end)
+    -- Asked of the game at the click, as its own popup does: the link taken
+    -- when the roll started can be missing while the client hadn't the item yet.
+    icon:SetScript("OnClick", function()
+        local drop = card.drop
+        if not drop then return end
+        local link = not drop.done and drop.rollID > 0 and type(GetLootRollItemLink) == "function" and GetLootRollItemLink(drop.rollID)
+        if type(link) ~= "string" then link = drop.link end
+        DUI.Win.Parts.ItemClick(link)
+    end)
     card.icon = icon
 
     card.dup = Style.Text(head, Style.SIZE.tiny, "RIGHT")

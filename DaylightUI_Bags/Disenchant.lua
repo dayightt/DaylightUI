@@ -193,10 +193,10 @@ local function Tool(spec)
             end,
             -- A modified click casts nothing; it still links or tries on the item.
             post = function(slotButton)
-                if not (IsModifierKeyDown and IsModifierKeyDown() and HandleModifiedItemClick) then return end
+                if not (IsModifierKeyDown and IsModifierKeyDown()) then return end
                 local holder = slotButton:GetParent()
                 local info = ns.Items.InfoAt(holder:GetID(), slotButton:GetID())
-                if info and info.hyperlink then DUI.SafeCall(HandleModifiedItemClick, info.hyperlink) end
+                if info and info.hyperlink then DUI.SafeCall(DUI.Win.Parts.ItemClick, info.hyperlink) end
             end })
         f:HookScript("OnHide", function() T.SetOn(false) end)
         -- Before the lockdown, while the cast buttons can still hide.

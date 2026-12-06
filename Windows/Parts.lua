@@ -56,6 +56,14 @@ Parts.PICKED = { 1, 1, 1, 0.08 }
 -- link may be the item link or a function returning it; location, for an item
 -- the player owns, its ItemLocation (or a function returning it), so Ctrl tries
 -- on its own look as the game's bag and gear buttons do.
+function Parts.DressingRoomOpen()
+    for _, name in ipairs({ "DressUpFrame", "SideDressUpFrame" }) do
+        local f = _G[name]
+        if type(f) == "table" and f.IsShown and f:IsShown() then return true end
+    end
+    return false
+end
+
 function Parts.ItemClick(link, location)
     if type(HandleModifiedItemClick) ~= "function" then return false end
     if type(link) == "function" then link = link() end
@@ -64,6 +72,20 @@ function Parts.ItemClick(link, location)
     -- The game's own link step, through DUI.InsertLink: the game's insert would
     -- hand a chat box the keyboard from inside this click (Pad.lua says why).
     if type(IsModifiedClick) == "function" and IsModifiedClick("CHATLINK") and DUI.InsertLink(link) then return true end
+    -- The game opens the dressing room through its window manager, which turns
+    -- every addon away in a fight. A closed one opens with the item once the
+    -- fight ends; an open one takes the item at once.
+    if InCombatLockdown() and type(IsModifiedClick) == "function" and IsModifiedClick("DRESSUP") and not Parts.DressingRoomOpen() then
+        local dressable = C_Item and C_Item.IsDressableItemByID
+        if type(dressable) == "function" and type(link) == "string" and not dressable(link) then return false end
+        DUI.AfterCombat(function()
+            if type(DressUpLink) ~= "function" then return end
+            DUI.SafeCall(function()
+                if not (location and type(DressUpItemLocation) == "function" and DressUpItemLocation(location)) then DressUpLink(link) end
+            end)
+        end, "dressUp")
+        return true
+    end
     return HandleModifiedItemClick(link, location) == true
 end
 

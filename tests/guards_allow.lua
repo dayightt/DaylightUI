@@ -163,7 +163,7 @@ return {
         ["DaylightUI_Bags/Slots.lua"] = 1,
         ["DaylightUI_Bags/Stack.lua"] = 1,
         ["DaylightUI_Bags/Swap.lua"] = 5,
-        ["DaylightUI_Bags/Viewer.lua"] = 2,
+        ["DaylightUI_Bags/Viewer.lua"] = 1,
         ["DaylightUI_Bags/Window.lua"] = 1,
         ["DaylightUI_Buffs/Auras.lua"] = 2,
         ["DaylightUI_Buffs/Bar.lua"] = 31,
