@@ -83,6 +83,25 @@ local function noteTile(window, button, slots, key)
     if window.tiles then window.tiles[#window.tiles + 1] = { button = button, slots = slots, key = key } end
 end
 
+-- Whether a slot is already shown at x, y (TOPLEFT of its own holder), size x size.
+-- Every craft or loot lays a categories bag out again, and hiding, re-anchoring and
+-- showing each slot each time made the client lay out every piece of every slot
+-- anew; a slot already in its spot is left alone.
+local function slotAt(b, x, y, size)
+    if not b:IsShown() or b:GetNumPoints() ~= 1 then return false end
+    local p, rel, relP, px, py = b:GetPoint(1)
+    return p == "TOPLEFT" and rel == b:GetParent() and relP == "TOPLEFT"
+        and type(px) == "number" and type(py) == "number" and math.abs(px - x) < 0.01 and math.abs(py - y) < 0.01
+        and b:GetWidth() == size and b:GetHeight() == size
+end
+
+local function placeSlot(b, x, y, size)
+    b:SetSize(size, size)
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", b:GetParent(), "TOPLEFT", x, y)
+    b:Show()
+end
+
 -- Sections in order, each a list of slots ({ button, bag, section }).
 function Layout.Sections(slots, merged)
     local order, by = {}, {}
@@ -785,10 +804,10 @@ function Layout.Categories(window, cfg)
     local Cat = ns.Categories
     local size, cols, gap = cfg.iconSize, math.max(1, math.floor(cfg.columns)), cfg.spacing
     local maxW = cols * size + (cols - 1) * gap
-    for _, s in ipairs(window.set.Slots()) do
-        s.button:Hide()
-        s.button.dluiCount = nil
-    end
+    -- Slots this layout shows; the rest are hidden at the end.
+    local placed = window.shownSlots or {}
+    window.shownSlots = wipe(placed)
+    for _, s in ipairs(window.set.Slots()) do s.button.dluiCount = nil end
     for _, l in ipairs(window.lines or {}) do l:Hide() end
     noteLaid(window)
     local top, headH, ruleH = Layout.SlotTop(window, cfg), Layout.HeadH(window, cfg), Layout.LineH(window, cfg)
@@ -830,10 +849,14 @@ function Layout.Categories(window, cfg)
             local e = g.entries[k]
             local col, row = (k - 1) % across, math.floor((k - 1) / across)
             local b = e.button
-            b:SetSize(size, size)
-            b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", b:GetParent(), "TOPLEFT", x + col * (size + gap), -(y + top + row * (size + gap)))
-            b:Show()
+            local bx, by = x + col * (size + gap), -(y + top + row * (size + gap))
+            if not slotAt(b, bx, by, size) then
+                -- A slot that moves hides first, as every slot used to, so its
+                -- hover and cast buttons let go of it.
+                b:Hide()
+                placeSlot(b, bx, by, size)
+            end
+            placed[b] = true
             ns.Items.Place(b)
             ns.Items.SetFree(b, e.free)
             if e.twinOf then Layout.ShowTwin(b, e) end
@@ -848,6 +871,9 @@ function Layout.Categories(window, cfg)
     end
     for _, h in ipairs(window.headings or {}) do
         if not taken[h] then h:Hide() end
+    end
+    for _, s in ipairs(window.set.Slots()) do
+        if not placed[s.button] and s.button:IsShown() then s.button:Hide() end
     end
     return maxW, height
 end
@@ -1650,10 +1676,8 @@ function Layout.Grid(window, cfg)
             local col, row = (n - 1) % cols, math.floor((n - 1) / cols)
             local b = s.button
             b.dluiCount = nil
-            b:SetSize(size, size)
-            b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", b:GetParent(), "TOPLEFT", col * (size + gap), -(y + row * (size + gap)))
-            b:Show()
+            local bx, by = col * (size + gap), -(y + row * (size + gap))
+            if not slotAt(b, bx, by, size) then placeSlot(b, bx, by, size) end
             ns.Items.Place(b)
             ns.Items.SetFree(b, frees[s])
         end

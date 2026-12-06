@@ -2258,6 +2258,82 @@ T.test("craft speed: a 20-craft Create all with a long list lays nothing out aga
     end
 end)
 
+-- The game's list event comes after every craft (it counts again from it). Reading
+-- every recipe again for it made a long list drop frames on each craft of a run;
+-- only a skill point (colors move) or a changed list needs that.
+T.test("craft speed: the game's list event after a craft reads no recipe again; a skill point does", function()
+    local ns = load()
+    open(ns)
+    local reads = recipeReads(function()
+        PW.SetBag(2589, 6)
+        stub.FireEvent("TRADE_SKILL_LIST_UPDATE")
+        frame(3)
+    end)
+    T.eq(reads, 0, "only the counts moved")
+    T.eq(ns.List.lines[104].value:GetText(), "3", "and they follow")
+    PW.state.profs[1].recipes[1].difficulty = 1   -- the hood, orange to yellow
+    reads = recipeReads(function()
+        PW.SkillUp()
+        frame(3)
+    end)
+    T.truthy(reads > 0, "a skill point reads every recipe again")
+    T.eq(ns.List.data.byID[101].difficulty, 1, "the new color is read")
+    -- A skill point with no list event after it reads them too.
+    PW.state.profs[1].recipes[1].difficulty = 2
+    PW.state.profs[1].rank = PW.state.profs[1].rank + 1
+    stub.FireEvent("SKILL_LINES_CHANGED")
+    frame(3)
+    T.eq(ns.List.data.byID[101].difficulty, 2, "read on the skill line's own event")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Most recipes share a few materials, and every craft counted the bags once per
+-- material of every recipe known.
+T.test("craft speed: a craft counts each material in the bags once, however many recipes use it", function()
+    local ns = load({ profs = longList(150), bags = { [4306] = 80, [4305] = 5, [2321] = 3, [2589] = 1 } })
+    open(ns)
+    local real, n = C_Item.GetItemCount, 0
+    C_Item.GetItemCount = function(...) n = n + 1; return real(...) end
+    PW.SetBag(4306, 60)
+    frame(3)
+    local counts = n
+    n = 0
+    ns.List.Soon()   -- a whole read (a favorite, a learned recipe)
+    frame(3)
+    C_Item.GetItemCount = real
+    T.truthy(counts < 20, "counted again: each material once, not per recipe (" .. counts .. ")")
+    T.truthy(n < 20, "read again: the same (" .. n .. ")")
+    T.eq(ns.List.lines[1001].value:GetText(), "30", "the counts still follow")
+end)
+
+-- An item the server never sends (or sends with no name) answers every time it's
+-- asked for, and each read asks again: the whole list was read again on every
+-- answer, for as long as the window was open. Any item at all answering read it
+-- again too while one was missing.
+T.test("craft speed: an item whose name never comes reads the list again only a few times", function()
+    local ns = load()
+    local real = C_Item.GetItemNameByID
+    C_Item.GetItemNameByID = function(id, ...)
+        if id == 2589 then return nil end
+        return real(id, ...)
+    end
+    open(ns)
+    local reads, read = 0, ns.Data.Read
+    ns.Data.Read = function(...) reads = reads + 1; return read(...) end
+    for _ = 1, 20 do
+        stub.FireEvent("GET_ITEM_INFO_RECEIVED", 2589, true)   -- answered, still no name
+        frame(2)
+        stub.FireEvent("GET_ITEM_INFO_RECEIVED", 50000, true)  -- someone else's item
+        frame(2)
+    end
+    stub.FireEvent("GET_ITEM_INFO_RECEIVED", 2589, false)   -- the server has no such item
+    frame(2)
+    ns.Data.Read = read
+    C_Item.GetItemNameByID = real
+    T.eq(reads, ns.Data.ITEM_TRIES, "a few tries, then it stops")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("craft speed: with Have materials on, a recipe run out of materials still leaves the list", function()
     local ns = load()
     open(ns)

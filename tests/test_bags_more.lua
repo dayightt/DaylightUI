@@ -4544,3 +4544,47 @@ T.test("bags: a relayout after loot only places slots whose size or look changed
     T.truthy(placed > 0, "so does a new look (fonts, colors)")
     ns.Items.ScaleArt = scaleArt
 end)
+
+-- Each craft grows a stack, and a closed categories bag is laid out again for it
+-- (a combined stack's total can move). That layout hid every slot, anchored it
+-- again and showed it, so the client laid out every piece of every slot once a
+-- craft: a dropped frame each time with full bags.
+T.test("bags: a craft that only grows a stack lays the closed bag out without moving a slot", function()
+    local ns = login({ view = "categories" })
+    quietly(ns)
+    local f = open(ns)
+    f:Hide()
+    quietly(ns)
+    local shownBefore, kept = {}, {}
+    local moved, hidden = 0, 0
+    for _, s in ipairs(f.set.Slots()) do
+        local b = s.button
+        shownBefore[b] = b:IsShown()
+        local sp, hd = b.SetPoint, b.Hide
+        kept[b] = { sp, hd }
+        b.SetPoint = function(...) moved = moved + 1; return sp(...) end
+        b.Hide = function(...) hidden = hidden + 1; return hd(...) end
+    end
+    local relayouts, relayout = 0, ns.Window.Relayout
+    ns.Window.Relayout = function(...) relayouts = relayouts + 1; return relayout(...) end
+    world.items[0][1].stackCount = 6   -- one more made onto a stack
+    bagChanged(0)
+    quietly(ns)
+    ns.Window.Relayout = relayout
+    for b, k in pairs(kept) do b.SetPoint, b.Hide = k[1], k[2] end
+    T.truthy(relayouts >= 1, "the closed bag is laid out again")
+    T.eq(moved .. " / " .. hidden, "0 / 0", "no slot is hidden or anchored again")
+    local same = true
+    for b, was in pairs(shownBefore) do if b:IsShown() ~= was then same = false end end
+    T.truthy(same, "the same slots show")
+    open(ns)
+    T.eq(ns.Bags.buttons[0][1].count, 6, "the stack shows its new count")
+    -- Loot in a new slot still moves what it has to.
+    f:Hide()
+    world.items[0][3] = { iconFileID = 103, stackCount = 1, quality = 4, hyperlink = "|Hitem:3|h" }
+    bagChanged(0)
+    quietly(ns)
+    open(ns)
+    T.truthy(ns.Bags.buttons[0][3]:IsShown(), "the new item is placed and shown")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
