@@ -395,24 +395,55 @@ local function clicked(self, button)
     if button == "LeftButton" and IsShiftKeyDown() then Bg.Say(self.base) end
 end
 
+-- The part of the strip whose tooltip is showing, and what it last said, so
+-- the countdown driver can redraw it the moment a second ticks over.
+local tipFrame, tipSaid, refreshing
+
+local function tipShown(self, said)
+    tipFrame, tipSaid = self, said
+end
+
 local function hover(self)
     local b = self.base
     if not (b and GameTooltip) then return end
+    local line, value
+    if b.taker then
+        line, value = string.format(L["%s takes it in"], sideName(b.taker)), clock(left(b) or 0)
+    elseif b.owner then
+        line, value = L["Held by"], sideName(b.owner)
+    end
+    local said = b.name .. "" .. (line or "") .. "" .. (value or "")
+    if refreshing and tipSaid == said then return end
     local Tips = DUI.Tips
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     Tips.Title(b.name)
-    if b.taker then
-        Tips.Line(string.format(L["%s takes it in"], sideName(b.taker)), clock(left(b) or 0))
-    elseif b.owner then
-        Tips.Line(L["Held by"], sideName(b.owner))
+    if line then
+        Tips.Line(line, value)
     else
         Tips.Text(L["Nobody holds it."])
     end
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
+    tipShown(self, said)
 end
 
-local function unhover() if GameTooltip then GameTooltip:Hide() end end
+local function unhover()
+    tipFrame, tipSaid = nil, nil
+    if GameTooltip then GameTooltip:Hide() end
+end
+
+-- Redraws the hovered tooltip when its words change; a part that went away
+-- takes its tooltip with it.
+local function refreshTip()
+    local f = tipFrame
+    if not f then return end
+    if not f:IsVisible() then unhover() return end
+    local draw = f:GetScript("OnEnter")
+    if not draw then return end
+    refreshing = true
+    DUI.SafeCall(draw, f)
+    refreshing = false
+end
 
 -- ---------------------------------------------------------------------
 -- Drawing
@@ -559,18 +590,24 @@ local function showBreakdown(self)
     if not GameTooltip then return end
     local Tips = DUI.Tips
     local _, hi = DUI.Gradients.RGB(KEY[self.side])
+    local rows, said = Bg.Breakdown(self.side, self.what), { self.side, self.what }
+    for _, r in ipairs(rows) do
+        local t = STATE_TEXT[r.state]
+        r.text = r.secs and string.format(t[1], clock(r.secs)) or t[1]
+        said[#said + 1] = r.name .. "" .. r.text
+    end
+    said = table.concat(said, "")
+    if refreshing and tipSaid == said then return end
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     Tips.Title(sideName(self.side), hi[1], hi[2], hi[3])
     Tips.Sub(TITLE[self.what])
-    local rows = Bg.Breakdown(self.side, self.what)
     for _, r in ipairs(rows) do
-        local t = STATE_TEXT[r.state]
-        local text = r.secs and string.format(t[1], clock(r.secs)) or t[1]
-        Tips.Line(r.name, text, Style.INK[t[2]])
+        Tips.Line(r.name, r.text, Style.INK[STATE_TEXT[r.state][2]])
     end
     if #rows == 0 then Tips.Text(L["None."]) end
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
+    tipShown(self, said)
 end
 
 -- The side summary: Alliance on the left, Horde on the right, meeting on a
@@ -742,6 +779,7 @@ local function tick()
             holder.win:SetText(text)
         end
     end
+    refreshTip()
     return counting
 end
 

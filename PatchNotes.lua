@@ -13,6 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", fixed = {
         { "Loot rolls", "In a raid, the little marks showing who has picked sit in neat rows of ten instead of a smudge" },
+        { "Quality of Life", "A battleground capture's tooltip now counts down while you hover it" },
     } },
     { version = "2.6.3", date = "2026-12-05", summary = "Distances in meters, loot roll cards that show who picked what, and lots of fixes.", new = {
         { "Plugins", "Plugins can draw your damage and threat meters their own way and use your click-casting and aura lists" },

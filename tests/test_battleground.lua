@@ -312,6 +312,41 @@ T.test("hover a side's towers or graveyards to see which ones they are", functio
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Every tooltip line written while `fn` runs, as "left right" strings.
+local function linesDuring(fn)
+    _G.GameTooltip = _G.GameTooltip or CreateFrame("GameTooltip", "GameTooltip", UIParent)
+    local lines = {}
+    local add, double = GameTooltip.AddLine, GameTooltip.AddDoubleLine
+    local function plain(t) return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+    GameTooltip.AddLine = function(self, text, ...) lines[#lines + 1] = plain(text) return add(self, text, ...) end
+    GameTooltip.AddDoubleLine = function(self, l, r, ...)
+        lines[#lines + 1] = plain(l) .. " " .. plain(r)
+        return double(self, l, r, ...)
+    end
+    fn()
+    GameTooltip.AddLine, GameTooltip.AddDoubleLine = add, double
+    return table.concat(lines, " | ")
+end
+
+T.test("a hovered tooltip counts down while the mouse stays on it", function()
+    local _, Bg = login()
+    enterAV()
+    fight()
+    stub.SetPoi(AV_MAP, 202, { textureIndex = TEX.tower.hc })
+    local chip = find(Bg, "Icewing Bunker").chip
+    T.truthy(hoverLines(chip):find("Horde takes it in 5:01"))
+    local later = linesDuring(function() run(3) end)
+    T.truthy(later:find("Horde takes it in 4:58"), "the chip's tooltip ticks: " .. later)
+    chip:GetScript("OnLeave")(chip)
+    T.eq(linesDuring(function() run(2) end), "", "nothing redrawn once the mouse leaves")
+    local spot = spotOf("Alliance", "towers")
+    T.truthy(hoverLines(spot):find("Icewing Bunker Under attack 4:56"))
+    later = linesDuring(function() run(3) end)
+    T.truthy(later:find("Icewing Bunker Under attack 4:53"), "the side's tooltip ticks too: " .. later)
+    spot:GetScript("OnLeave")(spot)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("Arathi: hover a side's half to see its bases", function()
     login()
     enterAB({ stables = "a", lumber = "a", smith = "h" })
