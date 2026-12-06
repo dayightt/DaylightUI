@@ -594,6 +594,48 @@ function Widget:SetHeight(h) guard(self, "SetHeight"); self.__h = h end
 -- too: its sizes, points and text widths read back secret. The fake game
 -- doesn't follow anchors, so a test marks a widget with stub.HeldSecret.
 function stub.HeldSecret(w, on) w.__heldSecret = on ~= false or nil end
+
+-- The game's color picker (Blizzard_ColorPickerFrame ColorPickerFrame.lua), as
+-- ColorPickerFrame. Its wheel's OnColorSelect calls swatchFunc then
+-- opacityFunc, and SetupColorPickerAndShow sets the wheel to the starting
+-- color (SetColorRGB) after taking the new swatchFunc, so opening it calls
+-- that too (the widget firing OnColorSelect for a scripted SetColorRGB is a
+-- guess). Okay calls both again, then hides; Cancel calls cancelFunc.
+-- cp:Move(r, g, b) is a step of a drag on the wheel.
+function stub.ColorPicker()
+    local cp = CreateFrame("Frame", "ColorPickerFrame", UIParent)
+    cp:Hide()
+    local color, alpha = { 1, 1, 1 }, 1
+    local function selected()
+        if cp.swatchFunc then cp.swatchFunc() end
+        if cp.opacityFunc then cp.opacityFunc() end
+    end
+    function cp:GetColorRGB() return color[1], color[2], color[3] end
+    function cp:GetColorAlpha() return alpha end
+    function cp:SetupColorPickerAndShow(info)
+        self.swatchFunc, self.opacityFunc, self.cancelFunc = info.swatchFunc, info.opacityFunc, info.cancelFunc
+        self.previousValues = { r = info.r, g = info.g, b = info.b, a = info.opacity }
+        alpha = info.opacity or 1
+        color = { info.r, info.g, info.b }
+        selected()
+        self:Show()
+    end
+    function cp:Move(r, g, b)
+        color = { r, g, b }
+        selected()
+    end
+    function cp:Okay()
+        self.swatchFunc()
+        if self.opacityFunc then self.opacityFunc() end
+        self:Hide()
+    end
+    function cp:Cancel()
+        if self.cancelFunc then self.cancelFunc(self.previousValues) end
+        self:Hide()
+    end
+    _G.ColorPickerFrame = cp
+    return cp
+end
 function Widget:GetWidth()
     if rawget(self, "__tipSecret") or rawget(self, "__heldSecret") then return stub.Secret(self.__w or 0) end
     return self.__w or 0
