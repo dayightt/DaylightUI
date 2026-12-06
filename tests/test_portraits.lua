@@ -738,6 +738,144 @@ T.test("Elite outline off: a bare target frame keeps its usual border, the crest
     T.rgb(s.opts.borderColor, ns.UF.CREST_COLORS.silver, "back on: silver for a rare")
 end)
 
+T.test("Elite dragon off: no dragon or gold frame, the crest on the portrait's outer top corner", function()
+    local DUI, ns = login()
+    local UF = ns.UF
+    local f = ns.frames.target
+    local p = f.portrait
+    stub.units.target = { name = "Grell", isPlayer = false, reaction = 2, classification = "elite", level = 27 }
+    ns.UF.UpdateAll(f, true)
+    T.truthy(p.elite:IsShown(), "on by default: the dragon")
+    T.falsy(f.crest:IsShown(), "and no crest beside it")
+    DUI:Set("UnitFrames", "target.eliteDragon", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.falsy(p.elite:IsShown(), "no dragon")
+    T.truthy(p.ring:IsShown(), "the ring stays")
+    T.truthy(f.crest:IsShown(), "the crest shows instead")
+    T.rgb(f.crest.emblem.__vertex, UF.CREST_COLORS.gold, "gold")
+    local point, rel, relPoint, x, y = f.crest:GetPoint(1)
+    T.eq(rel, p, "on the portrait")
+    T.eq(point, "CENTER"); T.eq(relPoint, "CENTER")
+    local R = p:GetWidth() / 2
+    T.near(x, R * UF.CREST_RING, 0.01, "the target's ring is at the right end: its outer side is the right")
+    T.near(y, R * UF.CREST_RING, 0.01, "the top corner")
+    T.eq(f.crest:GetParent(), f.status, "it rides with the portrait's icons, so it follows a portrait on its own")
+    T.eq(f.crest:GetWidth(), UF.CREST_SIZE, "the same crest, the same size")
+    T.falsy(f.crestOnTab, "the name tab keeps no room for it")
+    T.isnil(f.eliteEdge, "the frame's border stays usual: that's for a frame with no ring")
+    -- Aggro: the ring goes red as on any mob, no eyes to light.
+    stub.units.target.threat = 3
+    stub.EnterCombat()
+    stub.FireEvent("UNIT_THREAT_SITUATION_UPDATE", "player")
+    T.falsy(p.eye:IsShown(), "no dragon, no eyes")
+    T.truthy(f.crest:IsShown(), "the crest stays up in a fight")
+    stub.LeaveCombat()
+    stub.units.target.threat = nil
+    -- A square portrait wears a gold frame for the dragon: off as well.
+    DUI:Set("UnitFrames", "target.portraitShape", "square")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.falsy(p.elite:IsShown(), "no gold frame on a square")
+    T.truthy(f.crest:IsShown())
+    DUI:Set("UnitFrames", "target.portraitShape", "round")
+    -- The name on the bar: no tab, the crest keeps its corner of the portrait.
+    DUI:Set("UnitFrames", "target.nameOnBar", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    local _, rel2 = f.crest:GetPoint(1)
+    T.eq(rel2, p, "still on the portrait without a name tab")
+    DUI:Set("UnitFrames", "target.nameOnBar", false)
+    -- A rare is silver, a normal mob has none.
+    stub.units.target.classification = "rare"
+    ns.UF.UpdateAll(f, true)
+    T.rgb(f.crest.emblem.__vertex, UF.CREST_COLORS.silver, "silver for a rare")
+    stub.units.target.classification = "normal"
+    ns.UF.UpdateAll(f, true)
+    T.falsy(f.crest:IsShown(), "a normal mob: no crest")
+    stub.units.target.classification = "elite"
+    -- No portrait: on the name tab, as ever.
+    DUI:Set("UnitFrames", "target.portrait", "none")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    local _, rel3 = f.crest:GetPoint(1)
+    T.eq(rel3, f.tab, "without a portrait it sits on the name tab")
+    T.truthy(f.crestOnTab, "and the tab makes room")
+    DUI:Set("UnitFrames", "target.portrait", "class")
+    -- Back on: the dragon, no crest.
+    DUI:Set("UnitFrames", "target.eliteDragon", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(p.elite:IsShown(), "the dragon is back")
+    T.falsy(f.crest:IsShown(), "the crest gone")
+end)
+
+T.test("Elite dragon off, the portrait on its own: the crest goes with it, or stays on the frame with the icons", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    local p = f.portrait
+    DUI:Set("UnitFrames", "target.eliteDragon", false)
+    DUI:Set("UnitFrames", "target.portraitAt", "free")
+    stub.RunTimers()
+    stub.units.target = { name = "Grell", isPlayer = false, reaction = 2, classification = "elite" }
+    ns.UF.UpdateAll(f, true)
+    T.truthy(f.crest:IsShown())
+    local _, rel = f.crest:GetPoint(1)
+    T.eq(rel, p, "on the portrait")
+    T.eq(f.status:GetParent(), f.portraitHolder)
+    T.eq(f.crest:GetParent(), f.status, "inside the holder with the icons, never anchored across")
+    DUI:Set("UnitFrames", "target.portraitIconsStay", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    _, rel = f.crest:GetPoint(1)
+    T.eq(rel, f.tab, "icons kept on the frame: the crest sits as with no portrait")
+    T.truthy(f.crest:IsShown())
+end)
+
+T.test("the elite crest moves to a spot of its own and comes back home", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    local p = f.portrait
+    DUI:Set("UnitFrames", "target.portrait", "none")
+    stub.RunTimers()
+    stub.units.target = { name = "Grell", isPlayer = false, reaction = 2, classification = "elite" }
+    ns.UF.UpdateAll(f, true)
+    local _, rel = f.crest:GetPoint(1)
+    T.eq(rel, f.tab, "a profile that never moved it keeps it on the name tab")
+    DUI:Set("UnitFrames", "target.crestPos", "outtopleft")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    _, rel = f.crest:GetPoint(1)
+    T.eq(rel, f, "on the frame's spot")
+    T.eq(f.crest:GetParent(), f.overlay, "out of the tab's clip")
+    T.truthy(f.crest:IsShown(), "still shows there")
+    T.falsy(f.crestOnTab, "the tab gives its room back")
+    local _, _, _, x1, y1 = f.crest:GetPoint(1)
+    DUI:Set("UnitFrames", "target.crestX", 7)
+    DUI:Set("UnitFrames", "target.crestY", -4)
+    stub.RunTimers()
+    local _, _, _, x2, y2 = f.crest:GetPoint(1)
+    T.eq(x2 - x1, 7, "nudged sideways"); T.eq(y2 - y1, -4, "nudged down")
+    -- With a portrait and its dragon the crest stays away, spot or not.
+    DUI:Set("UnitFrames", "target.portrait", "class")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(p.elite:IsShown(), "the dragon")
+    T.falsy(f.crest:IsShown(), "no crest beside the dragon")
+    -- Dragon off: the spot wins over the portrait's corner.
+    DUI:Set("UnitFrames", "target.eliteDragon", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    _, rel = f.crest:GetPoint(1)
+    T.eq(rel, f, "at its spot with a portrait too")
+    T.truthy(f.crest:IsShown())
+    DUI:Set("UnitFrames", "target.crestPos", "home")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    _, rel = f.crest:GetPoint(1)
+    T.eq(rel, p, "home again: the portrait's corner")
+end)
+
 T.test("Level circle off: the number alone, outlined and a little bigger; the skull bigger", function()
     local DUI, ns = login()
     -- A texture has one alpha in game: an elite's gold must not bring the circle back.

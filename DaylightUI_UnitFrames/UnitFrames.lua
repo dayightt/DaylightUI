@@ -212,6 +212,9 @@ UF.CREST_COLORS = { gold = { 0.94, 0.77, 0.31 }, silver = { 0.84, 0.86, 0.90 } }
 -- crest's color instead, and the status icons stand this far off its outer end.
 UF.BARE_ICON_GAP = 3
 UF.CREST_SIZE = 22
+-- With the elite dragon off the crest sits on the portrait's outer top corner,
+-- this share of the ring's radius out and up: the PvP flag's spot, mirrored.
+UF.CREST_RING = 0.82
 -- The helm as a share of the crest: inside the ring, or alone (its art's helm
 -- is 52 of 64 px, so the helm itself spans the whole crest).
 UF.CREST_EMBLEM = 0.72
@@ -1807,6 +1810,7 @@ function UF.Layout(f, cfg, text, keepSize)
     f.showMarker, f.showClassification = cfg.showMarker, cfg.showClassification
     f.crestCircle = cfg.crestCircle ~= false
     f.eliteOutline = cfg.eliteOutline ~= false
+    f.eliteDragon = cfg.eliteDragon ~= false
     if f.markerSpot then
         -- At a spot (tiles, a party button in corner mode, or moved): small.
         f.markerSize = cfg.markerSize or UF.CORNER_ICON
@@ -1985,7 +1989,13 @@ function UF.Layout(f, cfg, text, keepSize)
     UF.LayoutPortrait(f, cfg)
     UF.PlacePortraitClick(f)
     if f.backdrop then UF.LayoutBackdrop(f, cfg, side, cut) end
-    f.crestOnTab = not (f.portrait and f.portrait:IsShown())
+    -- The crest at home: nowhere beside the dragon, on the portrait's corner with
+    -- the dragon off, else on the name tab, which then keeps room for it.
+    f.crestSpot = ns.Spots.Valid(cfg.crestPos) and cfg.crestPos or nil
+    f.crestNudge = { x = tonumber(cfg.crestX) or 0, y = tonumber(cfg.crestY) or 0 }
+    local ringed = (f.portrait and f.portrait:IsShown()) and true or false
+    f.crestOnRing = ringed and not f.eliteDragon and not f.iconsStay and not f.crestSpot
+    f.crestOnTab = not f.crestSpot and not f.crestOnRing and not (ringed and f.eliteDragon)
     f.showLevel, f.showLeader, f.showResting = cfg.showLevel ~= false, cfg.showLeader ~= false, cfg.showResting ~= false
     f.levelCircle = cfg.levelCircle ~= false
     f.showPvP = cfg.showPvP ~= false
@@ -2036,15 +2046,31 @@ function UF.Layout(f, cfg, text, keepSize)
         -- ring shows elite status instead.
         local outerRight = f.spec.slant == "left"
         f.crest:ClearAllPoints()
-        -- With no tab showing (a backdrop, or the name on the bar) the badge sits
-        -- on the frame's own outer corner, out of the tab's clip so none of it is
-        -- cut off. It is the elite's one sign there in a fight, when aggro takes
-        -- the border.
-        local onFrame = f.backdropOn or not f.tab:IsShown()
-        local on = onFrame and f or f.tab
-        f.crest:SetParent(onFrame and f.overlay or f.tabClip)
-        f.crest:SetPoint("CENTER", on, "TOP" .. (outerRight and "RIGHT" or "LEFT"), 0, 0)
-        f.crest:SetFrameLevel(f.tab:GetFrameLevel() + 4)
+        if f.crestSpot then
+            -- Moved to a spot of its own, like the level badge.
+            local at = ns.Spots.Layout(f.crestSpot, "center", ns.AuraGroups.Box(f, cfg), f.crestNudge)
+            f.crest:SetParent(f.overlay)
+            f.crest:SetPoint(at.point, f, at.relPoint, at.x, at.y)
+            f.crest:SetFrameLevel(f.tab:GetFrameLevel() + 4)
+        elseif f.crestOnRing then
+            -- It rides with the portrait's icons, so it follows a portrait placed
+            -- on its own.
+            local p = f.portrait
+            local R = p:GetWidth() / 2
+            f.crest:SetParent(f.status)
+            f.crest:SetPoint("CENTER", p, "CENTER", (outerRight and 1 or -1) * R * UF.CREST_RING, R * UF.CREST_RING)
+            f.crest:SetFrameLevel(f.status:GetFrameLevel() + 1)
+        else
+            -- With no tab showing (a backdrop, or the name on the bar) the badge sits
+            -- on the frame's own outer corner, out of the tab's clip so none of it is
+            -- cut off. It is the elite's one sign there in a fight, when aggro takes
+            -- the border.
+            local onFrame = f.backdropOn or not f.tab:IsShown()
+            local on = onFrame and f or f.tab
+            f.crest:SetParent(onFrame and f.overlay or f.tabClip)
+            f.crest:SetPoint("CENTER", on, "TOP" .. (outerRight and "RIGHT" or "LEFT"), 0, 0)
+            f.crest:SetFrameLevel(f.tab:GetFrameLevel() + 4)
+        end
         f.crest:SetSize(UF.CREST_SIZE, UF.CREST_SIZE)
         UF.CrestLook(f)
     end
@@ -4211,7 +4237,7 @@ function UF.LayoutStatus(f, cfg)
         local badge = (f.showLevel ~= false and not f.levelSpot) and icons.level:GetWidth() / 2 or 0
         local gap = out * (badge + UF.BARE_ICON_GAP)
         -- The crown is level with the elite badge on the outer top corner.
-        local crest = (f.crest and f.showClassification) and UF.CREST_SIZE / 2 or 0
+        local crest = (f.crest and f.showClassification and not f.crestSpot) and UF.CREST_SIZE / 2 or 0
         local top = out * (math.max(badge, crest) + UF.BARE_ICON_GAP)
         icons.leader:SetPoint("TOP" .. inner, f, "TOP" .. outer, top + ln.x, ln.y)
         icons.rest:SetPoint(inner, f, outer, gap, 0)
@@ -5054,10 +5080,11 @@ function UF.ApplyCrest(f, c)
             DUI.Palette.Paint(f.crest.glow, "SetVertexColor", col, 0.8)
             DUI.Palette.Paint(f.tabEdge, "SetVertexColor", col, 1)
         end
-        -- With a portrait a dragon wraps the ring. The badge is only for frames
-        -- without one, and goes with the tab.
+        -- With a portrait a dragon wraps the ring and the badge stays away. With
+        -- the dragon switched off the badge shows there too.
         local p = f.portrait
-        local onRing = (f.crestShown and p and p:IsShown()) and true or false
+        local ringed = (p and p:IsShown()) and true or false
+        local onRing = (f.crestShown and ringed and f.eliteDragon) and true or false
         if p then
             p.elite:SetShown(onRing)
             p.eliteColor = onRing and UF.ELITE_RING_COLORS[kind] or nil
@@ -5068,7 +5095,7 @@ function UF.ApplyCrest(f, c)
         f.crest:SetShown(f.crestShown and not onRing)
         -- With no ring and no tab the frame's own border takes the badge's color
         -- too, until aggro paints it.
-        local edge = (f.crestShown and f.eliteOutline and not onRing and not tabShown) and UF.CREST_COLORS[kind] or nil
+        local edge = (f.crestShown and f.eliteOutline and not ringed and not tabShown) and UF.CREST_COLORS[kind] or nil
         if edge ~= f.eliteEdge then
             f.eliteEdge = edge
             if f.threatShell and not f.threatOn then UF.PaintEliteEdge(f, f.threatShell) end

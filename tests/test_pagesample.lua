@@ -543,6 +543,17 @@ T.test("party and target preview aura pieces move and resize in Design mode, by 
     T.eq(by["Buffs"].size.keys.s, "targetAuras.buffSize")
 end)
 
+T.test("the target's elite crest shows on its preview with the dragon off and drags in Design mode", function()
+    local DUI, ns = load()
+    DUI:Set("UnitFrames", "target.eliteDragon", false)
+    local s = sample(ns, "target")
+    local part
+    for _, p in ipairs(s.Parts()) do if p.label == "Elite crest" then part = p end end
+    T.truthy(part, "the crest is on the preview")
+    T.truthy(part.move and part.move.spotKey == "target.crestPos", "it moves by crestPos")
+    T.eq(part.move.xKey, "target.crestX"); T.eq(part.move.yKey, "target.crestY")
+end)
+
 T.test("the player's level badge shows on its preview and drags in Design mode", function()
     local DUI, ns = load()
     DUI:Set("UnitFrames", "player.showLevel", true)

@@ -2316,6 +2316,18 @@ local function framePage(id, label, desc, opts)
         extras[#extras + 1] = { type = "toggle", key = k("eliteOutline"), label = "Elite outline",
             desc = "With no portrait and no name tab, the frame's border turns gold for elites and silver for rares. Off: the usual border, the crest still shows.",
             disabled = offAny(k("enabled"), k("showClassification")) }
+        local crestOff = offAny(k("enabled"), k("showClassification"))
+        extras[#extras + 1] = { type = "toggle", key = k("eliteDragon"), label = "Elite dragon",
+            desc = "The dragon around an elite's or rare's portrait, or the gold or silver frame on a square one. When off, the small crest shows on the portrait's corner.",
+            disabled = function(get) return crestOff(get) or get(k("portrait")) == "none" end }
+        extras[#extras + 1] = { type = "dropdown", key = k("crestPos"), label = "Crest position", values = HOME_SPOTS,
+            order = HOME_ORDER, desc = "Where the elite crest sits: with the name tab or portrait, or any spot on or around the frame. You can also drag it in Design mode.",
+            disabled = crestOff }
+        local crestHome = function(get) return crestOff(get) or get(k("crestPos")) == UF.ICON_HOME end
+        extras[#extras + 1] = { type = "slider", key = k("crestX"), label = "Crest left / right", min = -50, max = 50, step = 1,
+            desc = "Nudges the elite crest sideways. Not while it sits with the name tab or portrait.", unit = "px", disabled = crestHome }
+        extras[#extras + 1] = { type = "slider", key = k("crestY"), label = "Crest up / down", min = -50, max = 50, step = 1,
+            desc = "Nudges the elite crest up or down. Not while it sits with the name tab or portrait.", unit = "px", disabled = crestHome }
     end
     if opts.portrait then
         extras[#extras + 1] = { type = "toggle", key = k("showLevel"), label = "Level",

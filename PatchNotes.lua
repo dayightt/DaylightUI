@@ -13,6 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Unit frames", "Turn off the dark shading round the edge of a 2.0 portrait's picture (each frame's Portrait card)" },
+        { "Unit frames", "Turn off the elite dragon (and a square portrait's gold frame) on the target to show the small elite crest instead, and drag the crest anywhere in Design mode" },
     }, fixed = {
         { "Options", "Picking a color, like a threat or class gradient color, no longer freezes the game for a moment when the color window opens and when you click Okay" },
         { "Auction House", "Item tooltips say whether the Auction price is for the whole stack or each item, and the price shows even when Auctionator adds its own" },
