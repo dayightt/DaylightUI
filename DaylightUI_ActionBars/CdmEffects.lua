@@ -1150,11 +1150,13 @@ end
 DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function()
     if dodgedAt then dodgedAt = nil; Fx.Soon(false) end
 end)
-DUI.On("TargetDodgedYou", function(now)
-    dodgedAt = now
+DUI.On("TargetDodgedYou", function(at)
+    dodgedAt = at
     Fx.Soon(false)
-    -- A secret count never says when the window ends.
-    C_Timer.After(Fx.OVERPOWER_WINDOW + 0.05, function() Fx.Soon(false) end)
+    -- A secret count never says when the window ends. It started at the point,
+    -- which can be up to a second before the dodge was reported.
+    local left = math.max(0, at + Fx.OVERPOWER_WINDOW - GetTime())
+    C_Timer.After(left + 0.05, function() Fx.Soon(false) end)
 end)
 DUI.On("DodgeWindowEnded", function()
     if dodgedAt then dodgedAt = nil; Fx.Soon(false) end

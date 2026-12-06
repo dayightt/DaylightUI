@@ -188,6 +188,46 @@ T.test("procs: a plain combo point opens and closes the Overpower window", funct
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A mob that isn't your target dodged your attack (Cleave, Whirlwind): the
+-- combo point all the same, its dodge reported on its own nameplate.
+local function otherMobDodge()
+    stub.FireEvent("UNIT_COMBAT", "nameplate2", "DODGE", "", 0, 1)
+    local me = stub.units.player
+    me.comboPoints = (me.comboPoints or 0) + 1
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+end
+
+-- Cleave, Whirlwind or Sweeping Strikes dodged by a mob you're not targeting
+-- still gives the combo point, and the flare lit for an Overpower that only
+-- works on that other mob. The point counts only with the target's own dodge.
+T.test("procs: another mob's dodge doesn't light Overpower", function()
+    local spells = { 2457, 71, 2458 }
+    local ns = load("WARRIOR", { OVERPOWER }, function()
+        _G.GetNumShapeshiftForms = function() return #spells end
+        _G.GetShapeshiftFormInfo = function(i) return 132349 + i, i == 3, true, spells[i] end
+    end)
+    local real = _G.UnitPower
+    _G.UnitPower = function(u, kind)
+        if kind == 4 then return stub.units.player.comboPoints or 0 end
+        return real(u, kind)
+    end
+    stub.EnterCombat()
+    usable(OVERPOWER, false)
+    step()
+    otherMobDodge(); step(); step(1.2)
+    T.falsy(ns.Flares.Shown("overpower"), "plain count: the other mob dodged, not lit")
+    step(6)
+    stub.ComboGone(); step()
+    _G.UnitPower = real
+    -- The count secret in a fight: the same.
+    otherMobDodge(); step(); step(1.2)
+    T.falsy(ns.Flares.Shown("overpower"), "secret count: the other mob dodged, not lit")
+    step(6)
+    myDodge(); step()
+    T.truthy(ns.Flares.Shown("overpower"), "the target dodged you: lit")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("procs: a 'no' shorter than 0.3 s does not hide the flare", function()
     local ns = load("WARRIOR", { OVERPOWER })
     stub.EnterCombat()

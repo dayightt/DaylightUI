@@ -2485,6 +2485,61 @@ T.test("cdm effects: Overpower lights up after the target dodges, in any stance"
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A mob that isn't your target dodged your attack (Cleave, Whirlwind): the
+-- combo point all the same, its dodge reported on its own nameplate.
+local function otherMobDodge()
+    stub.FireEvent("UNIT_COMBAT", "nameplate2", "DODGE", "", 0, 1)
+    local me = stub.units.player
+    me.comboPoints = (me.comboPoints or 0) + 1
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+end
+
+-- A warrior Cleaving two mobs: the one they're not targeting dodges, the game
+-- gives the combo point all the same, and Overpower lit up. Swapping to Battle
+-- Stance for it then found nothing to use it on: Overpower only works on the mob
+-- that dodged. The point counts only when the target's own dodge goes with it.
+T.test("cdm effects: another mob's dodge doesn't light Overpower for the target", function()
+    local DUI, AB, set, ess = fxWorld()
+    local cds = withCooldowns(ess)
+    cds[111], cds[7384] = { duration = 0 }, { duration = 0 }
+    stub.units.player = stub.units.player or { name = "Tester" }
+    stub.units.player.class = "WARRIOR"
+    stub.units.player.comboPoints = 0
+    local spells = { 2457, 71, 2458 }
+    _G.GetNumShapeshiftForms = function() return #spells end
+    _G.GetShapeshiftFormInfo = function(i) return 132349 + i, i == 3, true, spells[i] end
+    C_Spell.IsSpellUsable = function() return false, false end
+    ess[1].cooldownInfo.overrideSpellID = 7384
+    set.pieces[11].usableGlow = true
+    local Fx = AB.CdmEffects
+    pass(AB)
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    otherMobDodge(); stub.RunTimers()
+    T.falsy(Fx.GlowShown(ess[1]), "the other mob dodged: not lit")
+    stub.Advance(1.2); stub.RunTimers()
+    T.falsy(Fx.GlowShown(ess[1]), "still not lit once no dodge of the target's came")
+    -- A teammate's attack on the target dodged long after: still not yours.
+    stub.Advance(1)
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); stub.RunTimers()
+    T.falsy(Fx.GlowShown(ess[1]), "a later dodge of the target's isn't the point's")
+    -- Your target dodges: the point first, its dodge reported a moment later.
+    stub.Advance(6)
+    stub.ComboGone(); stub.RunTimers()
+    stub.units.player.comboPoints = 1
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS"); stub.RunTimers()
+    stub.Advance(0.4)
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); stub.RunTimers()
+    T.truthy(Fx.GlowShown(ess[1]), "the target dodged you: lit")
+    -- Timed from the point, not the report.
+    stub.Advance(4.7); stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.falsy(Fx.GlowShown(ess[1]), "5 s after the point: over")
+    -- The usual order, dodge then point: lit at once.
+    stub.ComboGone(); stub.RunTimers()
+    myDodge(); stub.RunTimers()
+    T.truthy(Fx.GlowShown(ess[1]), "dodge then point: lit at once")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Overpower and the other strikes the game opens for 5 s showed no time left,
 -- so a player couldn't tell whether a stance swap was still worth it.
 T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, ends", function()
