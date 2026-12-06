@@ -5828,6 +5828,25 @@ T.test("chat whispers: a tile shows two letters; its X (on hover) closes it, the
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("chat whispers: middle-click closes the tile and its open conversation", function()
+    daylight()
+    fakeTooltip()
+    local CH = stub.chatModule
+    whisper("hi", "Thornwick")
+    stub.RunTimers()
+    local tile = shownTiles()[1]
+    tile:Click("LeftButton")
+    T.truthy(CH.Convo.Showing("w:Thornwick"))
+
+    tile:Click("MiddleButton")
+    stub.RunTimers()
+    runMotion(1)
+    T.falsy(CH.Convo.Showing("w:Thornwick"))
+    T.eq(#shownTiles(), 0)
+    T.eq(CH.Talk.Get("w:Thornwick").msgs[1].text, "hi", "history stays in the hub")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("chat daylight: the footer shows only while you type, the lines rising for it", function()
     local Box, box = daylight()
     local CH = stub.chatModule
