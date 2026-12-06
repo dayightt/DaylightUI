@@ -731,3 +731,23 @@ T.test("a raid of Slosh tiles all hit at once moves its water lightly, then rest
     end
     T.isnil(d.__scripts.OnUpdate, "one driver for all of them, gone once the water is level")
 end)
+
+-- Anything see-through in Slosh's glass lets the bubbles and the light in the
+-- water below show up as faint rings in the bar's empty-looking top.
+local function glassIsSolid(path)
+    local img = require("png").read(path)
+    local surf = math.floor((DaylightUI.BarFx.SLOSH_ABOVE + DaylightUI.BarFx.SLOSH_GAP) / DaylightUI.BarFx.SLOSH_SPAN * img.height)
+    for y = 0, surf - 2 do
+        for x = 0, img.width - 1 do
+            local _, _, _, a = img:get(x, y)
+            if a < 255 then return false, y, a end
+        end
+    end
+    return true
+end
+
+T.test("Slosh's glass is solid above the water, so nothing in the water shows through it", function()
+    stub.Load({})
+    local ok, row, a = glassIsSolid("Media/barfx-air.png")
+    T.truthy(ok, "row " .. tostring(row) .. " is only " .. tostring(a) .. " of 255")
+end)
