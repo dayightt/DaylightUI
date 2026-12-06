@@ -1,6 +1,6 @@
 -- The price lines on item tooltips: what the cheapest one cost when it was last
 -- seen at the Auction House, its usual price, and how old that is. Holding
--- Shift over a stack prices the whole stack. Nothing for an item never seen.
+-- A stack is priced whole, one item with Shift, as the vendor line. Nothing for an item never seen.
 --
 -- The lines are added here rather than by the Tooltip module, so they show
 -- with that module off too. The game fills an item tooltip again every 0.2 s
@@ -103,7 +103,10 @@ function Tooltip.Read(link, held, stack, rkey, now)
     local usual = ns.Store.Market(rkey, key, now)
     local seenAt = ns.Store.SeenAt(rkey, key)
     local wholeStack = on("tooltipStack")
-    local count = (wholeStack and held and type(stack) == "number" and stack > 1) and stack or 1
+    -- The whole stack at rest and one item with Shift, as the game's own vendor
+    -- price line does, so the two lines always speak of the same amount.
+    local isStack = type(stack) == "number" and stack > 1
+    local count = (wholeStack and not held and isStack) and stack or 1
     local INK = DUI.Style.INK
     local rows = {}
     rows[1] = { L["Auction"], DUI.Widgets.Money(min * count), INK.TEXT, INK.VALUE }
@@ -115,8 +118,8 @@ function Tooltip.Read(link, held, stack, rkey, now)
     if on("tooltipAge") then
         last[1] = string.format(L["Seen %s ago"], ns.Ago(type(seenAt) == "number" and now - seenAt or nil))
     end
-    if wholeStack and count == 1 and type(stack) == "number" and stack > 1 then
-        last[#last + 1] = L["Shift: the whole stack"]
+    if wholeStack and count > 1 then
+        last[#last + 1] = L["Shift: one item"]
     end
     if last[1] then rows[#rows + 1] = { table.concat(last, "  ·  "), nil, INK.LABEL } end
     return rows

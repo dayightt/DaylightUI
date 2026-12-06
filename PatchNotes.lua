@@ -18,6 +18,7 @@ DUI.PatchNotes = {
         { "Loot rolls", "In a raid, the little marks showing who has picked sit in neat rows of ten instead of a smudge" },
         { "Quality of Life", "A battleground capture's tooltip now counts down while you hover it" },
         { "General", "The angled end of health, power, cast and other bars is a crisp line instead of a blurry haze" },
+        { "Auction House", "A stack's Auction price now agrees with its Vendor price: the whole stack, and one item while you hold Shift" },
     } },
     { version = "2.6.3", date = "2026-12-05", summary = "Distances in meters, loot roll cards that show who picked what, and lots of fixes.", new = {
         { "Plugins", "Plugins can draw your damage and threat meters their own way and use your click-casting and aura lists" },

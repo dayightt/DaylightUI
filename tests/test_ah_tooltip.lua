@@ -94,20 +94,23 @@ T.test("ah tooltip: nothing for an item never seen, or with no ruleset", functio
     T.isnil(M.Tooltip.Lines(link(HERB), false, 1))
 end)
 
-T.test("ah tooltip: Shift prices the whole stack, and the hint says so", function()
+-- Like the game's own sell price line: the whole stack at rest, one item with
+-- Shift, so the Auction and Vendor lines always agree.
+T.test("ah tooltip: a stack is priced whole, Shift prices one, as the vendor line", function()
     local M = load()
     M.Store.Record("US-PvE", tostring(HERB), 100, 60, NOW - 120)
     _G.C_Container = { GetContainerItemInfo = function() return { stackCount = 20 } end }
     local rows = fill(link(HERB), true)
-    T.deq(lefts(rows), { "Auction", "Seen 2 min ago  ·  Shift: the whole stack" })
+    T.deq(lefts(rows), { "Auction", "Seen 2 min ago  ·  Shift: one item" })
+    T.eq(rows[2].right, DaylightUI.Widgets.Money(2000), "the whole stack without Shift")
     stub.shift = true
     rows = fill(link(HERB), true)
     stub.shift = nil
     T.deq(lefts(rows), { "Auction", "Seen 2 min ago" })
-    T.eq(rows[2].right, DaylightUI.Widgets.Money(2000))
+    T.eq(rows[2].right, DaylightUI.Widgets.Money(100), "one item with Shift")
 end)
 
-T.test("ah tooltip: Shift over a combined bag stack prices what the tile shows", function()
+T.test("ah tooltip: a combined bag stack is priced as the tile shows", function()
     -- The bags show 20 + 20 + 11 of an item as one tile of 51; the tooltip's
     -- slot is only the first 20.
     local M = load()
@@ -116,9 +119,7 @@ T.test("ah tooltip: Shift over a combined bag stack prices what the tile shows",
     local tile = { dluiCount = 51 }
     local getOwner = GameTooltip.GetOwner
     GameTooltip.GetOwner = function() return tile end
-    stub.shift = true
     local rows = fill(link(HERB), true)
-    stub.shift = nil
     GameTooltip.GetOwner = getOwner
     T.eq(rows[2].right, DaylightUI.Widgets.Money(5100), "51 of them, as the tile says")
 end)
@@ -180,15 +181,15 @@ T.test("ah tooltip: the options switch the price lines off one by one", function
     local off = {}
     M.Setting = function(key) if off[key] then return false end return true end
     off.tooltipUsual = true
-    T.deq(lefts(fill(link(HERB), true)), { "Auction", "Seen 2 min ago  ·  Shift: the whole stack" })
+    T.deq(lefts(fill(link(HERB), true)), { "Auction", "Seen 2 min ago  ·  Shift: one item" })
     off.tooltipAge = true
-    T.deq(lefts(fill(link(HERB), true)), { "Auction", "Shift: the whole stack" })
+    T.deq(lefts(fill(link(HERB), true)), { "Auction", "Shift: one item" })
     off.tooltipStack = true
     stub.shift = true
     local rows = fill(link(HERB), true)
     stub.shift = nil
     T.deq(lefts(rows), { "Auction" })
-    T.eq(rows[2].right, DaylightUI.Widgets.Money(100), "Shift does nothing with the stack switch off")
+    T.eq(rows[2].right, DaylightUI.Widgets.Money(100), "one item, Shift or not, with the stack switch off")
     off.tooltip = true
     T.deq(lefts(fill(link(HERB), true)), {})
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
