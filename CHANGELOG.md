@@ -1,3 +1,30 @@
+# DaylightUI 2.6.4
+
+Crisp angled bar ends, Slosh as liquid in glass, and a big batch of fixes.
+
+## Changed
+- Bar animations: Slosh is now liquid in glass: hits and heals send a wave along the bar, with bubbles and foam
+- Quality of Life: A battleground capture's line now fills up in the taker's color instead of draining away
+
+## Fixed
+- General: The angled end of health, power, cast and other bars is a crisp line instead of a blurry haze
+- Quality of Life: Shift-clicking a battleground capture really tells your team its time left now, and its tooltip counts down while you hover it
+- Quality of Life: The flight timer no longer counts from a time saved over an older, longer route
+- Quality of Life: Quest item sparkles no longer turn your character's outline back off after you set it yourself
+- Unit frames: The Personal Display set to "Only when something changes" now comes up when you spend mana and stays while it refills
+- Unit frames: The party and raid dispel icon no longer shows debuffs nobody can dispel, like the bonus XP one
+- Cooldown Manager: A Seals bar no longer calls every seal "Seal of the Crusader"
+- Cooldown Manager: Ready and usable sounds no longer ring as a loading screen ends
+- Professions: The profession window and bags no longer stutter while you craft, or while other addons load item data
+- Auction House: A stack's Auction price now agrees with its Vendor price: the whole stack, and one item while you hold Shift
+- Bags: Turning off "Clean Up skips this bag" or "Sell junk skips this bag" now works on the first click
+- Guild: Switching communities in the guild window during a boss fight no longer causes an error
+- Chat: Clicking a community invite in Daylight UI's chat opens it, instead of asking you to switch chat styles
+- Info Panel: With the minimap's addon drawer open, the icons above the clock take your clicks instead of the clock
+- Tooltips: With Questie, a mob's tooltip no longer shows another objective of the same quest (Black Wyrmkin showing Black Drake)
+- Skins: Attune's quest chains keep their step boxes with Window Skins on
+- Loot rolls: In a raid, the little marks showing who has picked sit in neat rows of ten instead of a smudge
+
 # DaylightUI 2.6.3
 
 Distances in meters, loot roll cards that show who picked what, and lots of fixes.
