@@ -2376,6 +2376,67 @@ T.test("tooltip: a quest Questie or the game already shows is not put back", fun
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Seen in game (Burning Steppes, Dragonkin Menace): Questie picks a mob's row
+-- by its own database's objective number and reads that number's text from the
+-- quest log. Forever lists the objectives in another order, so a Black Wyrmkin
+-- said "Black Drake slain" and a Black Drake "Black Wyrmkin slain 0/4". The
+-- game's own lines for the mob say which objective it is.
+local MENACE = "|cFFFF8040[54+] Dragonkin Menace|r"
+local function menaceData(row, done)
+    return satyrData({
+        { type = 17, id = 4182, leftText = "Dragonkin Menace" },
+        { type = 8, leftText = row, completed = done },
+    })
+end
+
+T.test("tooltip: Questie's row for another objective of the quest becomes the game's own", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    local Parts, Style = DaylightUI.Win.Parts, DaylightUI.Style
+    local update = GameTooltip:GetScript("OnUpdate")
+    -- A Black Wyrmkin: the game counts it for the Wyrmkin, Questie wrote the Drake's row.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, menaceData("0/4 Black Wyrmkin slain", false), { "Black Wyrmkin", "Level 53" })
+    GameTooltip:AddLine(MENACE)
+    GameTooltip:AddLine("   |cFF40C040Black Drake slain: 1/1  |cFF999999[12%]|r")
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 4, "no row added: Questie's is rewritten")
+    T.eq(at(3):GetText(), MENACE, "Questie's title stays")
+    T.eq(at(4):GetText(), "   " .. Parts.Hex(Style.INK.TEXT) .. "0/4 Black Wyrmkin slain|r", "the Wyrmkin's own count")
+    -- A Black Drake: the other way round, a finished one.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, menaceData("Black Drake slain: 1/1", true), { "Black Drake", "Level 52" })
+    GameTooltip:AddLine(MENACE)
+    GameTooltip:AddLine("   |cFFEEEEEE0/4 Black Wyrmkin slain")
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 4)
+    T.truthy(at(4):GetText():find("Black Drake slain", 1, true), "the Drake's own row")
+    T.falsy(at(4):GetText():find("Wyrmkin", 1, true), "not the Wyrmkin's")
+    T.truthy(at(4):GetText():find(DaylightUI.L["Complete"], 1, true), "finished, painted like Questie's")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("tooltip: Questie's rows that name the game's objective, and party rows, are kept", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    local Style = DaylightUI.Style
+    local pop = DaylightUI.Win.Parts.Hex({ Style.Accent() })
+    local update = GameTooltip:GetScript("OnUpdate")
+    -- The same objective in Questie's words: its drop chance stays.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, menaceData("Black Wyrmkin slain: 0/4", false), { "Black Wyrmkin", "Level 53" })
+    GameTooltip:AddLine(MENACE)
+    GameTooltip:AddLine("   |cFFEEEEEE0/4 Black Wyrmkin slain  |cFF999999[100%]|r")
+    update(GameTooltip, 0.02)
+    T.eq(at(4):GetText(), "   |cFFEEEEEE0/4 Black Wyrmkin slain  " .. pop .. "[100%]|r", "Questie's row as it was")
+    -- A party member's row (their name after it) is theirs: the game's data
+    -- here is only your own count, so it isn't swapped.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, menaceData("0/4 Black Wyrmkin slain", false), { "Black Wyrmkin", "Level 53" })
+    GameTooltip:AddLine(MENACE)
+    GameTooltip:AddLine("   |cFFEEEEEEBlack Drake slain: 0/1 (|cFFC79C6ESomeone|r|cFFEEEEEE)|r")
+    update(GameTooltip, 0.02)
+    T.truthy(at(4):GetText():find("Someone", 1, true), "their row stays")
+    T.eq(GameTooltip:NumLines(), 4)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("tooltip: in a group only your own objectives are put back; secret lines are left", function()
     login(itemWorld)
     local at = withLines(GameTooltip)

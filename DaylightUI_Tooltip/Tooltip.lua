@@ -2249,16 +2249,73 @@ function Tip.HiddenQuests(data)
     return out
 end
 
--- Whether a drawn line already shows this title (Questie's may lead with "[51]"
--- or end with the quest's id).
-local function titleShown(tip, title)
+-- The drawn line that already shows this title (Questie's may lead with "[51]"
+-- or end with the quest's id), or nil.
+local function titleAt(tip, title)
     local want = ns.Rich.Bare(title):lower()
     for i = 1, plain(tip:NumLines()) or 0 do
         local line = Tip.Line(tip, i)
         local text = line and plain(line:GetText())
-        if type(text) == "string" and ns.Rich.Bare(text):lower():find(want, 1, true) then return true end
+        if type(text) == "string" and ns.Rich.Bare(text):lower():find(want, 1, true) then return i end
     end
-    return false
+    return nil
+end
+
+-- A quest row as the game writes it, in Questie's indent and Daylight UI's color.
+local function rowText(row)
+    local Hex, INK = DUI.Win.Parts.Hex, Style.INK
+    -- A finished count gets Complete from Tip.PaintQuestRow, as Questie's do.
+    local dim = row.done and not row.text:find("%d+%s*/%s*%d+")
+    return "   " .. Hex(dim and INK.OFF or INK.TEXT) .. row.text .. "|r"
+end
+
+-- What an objective row is about, its count and drop chance left off, and
+-- whether it ends in a group member's name ("(Name)").
+local function rowName(text)
+    local Rich = ns.Rich
+    local bare = Rich.Bare(text):gsub("%s*%[[%d%.]+%%%]", "")
+    local party = bare:find("%s%([^%(%)]+%)$") ~= nil
+    bare = bare:gsub("%s%([^%(%)]+%)$", "")
+    local name = Rich.Objective({ left = bare })
+    return (name or bare):lower(), party
+end
+Tip.QuestRowName = rowName
+
+-- Questie picks a mob's row by its own database's objective number and reads
+-- that number's text from the quest log. Where Forever lists a quest's
+-- objectives in another order, a mob got another objective's row (a Black
+-- Wyrmkin said "Black Drake slain"). The game's own lines for the mob are the
+-- truth: each of your rows under the title that names none of them becomes
+-- one the rows don't show yet. Returns whether a row changed.
+function Tip.FixQuestRows(tip, at, q)
+    local want, used = {}, {}
+    for k, row in ipairs(q.rows) do want[k] = rowName(row.text) end
+    local wrong = {}
+    local n = plain(tip:NumLines()) or 0
+    for i = at + 1, n do
+        local fs = Tip.Line(tip, i)
+        local text = fs and plain(fs:GetText())
+        -- Questie's rows are indented; the first line that isn't ends the quest.
+        if type(text) ~= "string" or not text:find("^%s") then break end
+        local name, party = rowName(text)
+        if not party then
+            local hit
+            for k, w in ipairs(want) do
+                if not used[k] and w == name then hit = k break end
+            end
+            if hit then used[hit] = true else wrong[#wrong + 1] = fs end
+        end
+    end
+    local changed = false
+    for _, fs in ipairs(wrong) do
+        local k = 1
+        while used[k] do k = k + 1 end
+        if not q.rows[k] then break end
+        used[k] = true
+        fs:SetText(rowText(q.rows[k]))
+        changed = true
+    end
+    return changed
 end
 
 function Tip.RestoreQuests(tip)
@@ -2267,17 +2324,16 @@ function Tip.RestoreQuests(tip)
     Tip.questData = nil
     local quests = Tip.HiddenQuests(data)
     if not quests then return end
-    local Hex, INK = DUI.Win.Parts.Hex, Style.INK
+    local INK = Style.INK
     local added = false
     for _, q in ipairs(quests) do
-        if #q.rows > 0 and not titleShown(tip, q.title) then
+        local at = #q.rows > 0 and titleAt(tip, q.title)
+        if at then
+            if Tip.FixQuestRows(tip, at, q) then added = true end
+        elseif #q.rows > 0 then
             local c = ns.Rich.QuestColor(q.id, q.title) or INK.VALUE
             tip:AddLine(ns.Rich.Bare(q.title), c[1], c[2], c[3])
-            for _, row in ipairs(q.rows) do
-                -- A finished count gets Complete from Tip.PaintQuestRow, as Questie's do.
-                local dim = row.done and not row.text:find("%d+%s*/%s*%d+")
-                tip:AddLine("   " .. Hex(dim and INK.OFF or INK.TEXT) .. row.text .. "|r")
-            end
+            for _, row in ipairs(q.rows) do tip:AddLine(rowText(row)) end
             added = true
         end
     end
