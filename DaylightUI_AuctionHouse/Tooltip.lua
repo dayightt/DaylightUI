@@ -1,6 +1,7 @@
 -- The price lines on item tooltips: what the cheapest one cost when it was last
--- seen at the Auction House, its usual price, and how old that is. Holding
--- A stack is priced whole, one item with Shift, as the vendor line. Nothing for an item never seen.
+-- seen at the Auction House, its usual price, and how old that is. A stack is
+-- priced whole, one item with Shift, as the vendor line, and the label says
+-- which. Nothing for an item never seen.
 --
 -- The lines are added here rather than by the Tooltip module, so they show
 -- with that module off too. The game fills an item tooltip again every 0.2 s
@@ -44,15 +45,21 @@ local function itemOf(tip, data)
     return id
 end
 
--- True when a left text of the tooltip already reads `text`: the post-calls
--- can run twice over one fill, and the lines go in once.
-local function hasLine(tip, name, text)
+-- True when the tooltip already has this row, both sides: the post-calls can
+-- run twice over one fill, and the lines go in once. The label alone isn't
+-- enough, as Auctionator names its own line "Auction" too.
+local function textOf(fs)
+    return fs and fs.GetText and plain(fs:GetText()) or nil
+end
+
+local function hasLine(tip, name, row)
     local n = plain(tip:NumLines())
     if type(n) ~= "number" then return false end
     for i = 1, n do
-        local fs = _G[name .. "TextLeft" .. i]
-        local got = fs and fs.GetText and plain(fs:GetText())
-        if got == text then return true end
+        if textOf(_G[name .. "TextLeft" .. i]) == row[1]
+            and (row[2] == nil or textOf(_G[name .. "TextRight" .. i]) == row[2]) then
+            return true
+        end
     end
     return false
 end
@@ -108,11 +115,18 @@ function Tooltip.Read(link, held, stack, rkey, now)
     local isStack = type(stack) == "number" and stack > 1
     local count = (wholeStack and not held and isStack) and stack or 1
     local INK = DUI.Style.INK
+    -- The label says how many the price is for whenever the item stacks:
+    -- another addon's line for the same item may price a different amount.
+    local function label(word, stackOf, each)
+        if count > 1 then return string.format(stackOf, count) end
+        return isStack and each or word
+    end
     local rows = {}
-    rows[1] = { L["Auction"], DUI.Widgets.Money(min * count), INK.TEXT, INK.VALUE }
+    rows[1] = { label(L["Auction"], L["Auction, stack of %d"], L["Auction, each"]),
+        DUI.Widgets.Money(min * count), INK.TEXT, INK.VALUE }
     if usual and on("tooltipUsual") then
-        local label = count > 1 and string.format(L["Usual, stack of %d"], count) or L["Usual"]
-        rows[#rows + 1] = { label, DUI.Widgets.Money(usual * count), INK.LABEL, INK.VALUE }
+        rows[#rows + 1] = { label(L["Usual"], L["Usual, stack of %d"], L["Usual, each"]),
+            DUI.Widgets.Money(usual * count), INK.LABEL, INK.VALUE }
     end
     local last = {}
     if on("tooltipAge") then
@@ -236,8 +250,8 @@ local function addLines(tip, data)
     if link == nil then return end
     local fill = Tooltip.FillLines(textLines(tip, name, data))
     local rows = Tooltip.Lines(link, IsShiftKeyDown and IsShiftKeyDown(), ns.Items.StackCount(tip))
-    if rows and not hasLine(tip, name, rows[1][1]) then addRows(tip, rows) end
-    if fill and not hasLine(tip, name, fill[1][1]) then addRows(tip, fill) end
+    if rows and not hasLine(tip, name, rows[1]) then addRows(tip, rows) end
+    if fill and not hasLine(tip, name, fill[1]) then addRows(tip, fill) end
 end
 
 -- What one of an item costs at its cheapest: the Auction House price the
@@ -305,7 +319,7 @@ local function addCost(tip, data)
     local id = type(data) == "table" and plain(data.id) or nil
     if type(name) ~= "string" or type(id) ~= "number" then return end
     local rows = Tooltip.CostLines(id)
-    if rows and not hasLine(tip, name, rows[1][1]) then addRows(tip, rows) end
+    if rows and not hasLine(tip, name, rows[1]) then addRows(tip, rows) end
 end
 
 -- The spell post-call: a recipe linked in chat, or hovered.
