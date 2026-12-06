@@ -2963,3 +2963,30 @@ T.test("the player frame counts down the PvP flag's timer like the game's own", 
     T.isnil(f.status.pvpEnd, "free-for-all: no countdown")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- The name on a small frame keeps clear of its health text as wide as its
+-- format makes it: "10,000 | 100%" needs far more room than "100" (#328).
+local function namePads(f)
+    local left, right
+    for i = 1, f.nameText:GetNumPoints() do
+        local p, _, _, x = f.nameText:GetPoint(i)
+        if p == "LEFT" then left = x elseif p == "RIGHT" then right = -x end
+    end
+    return left, right
+end
+
+T.test("target of target: the name starts after a two-part health text, on the text's side", function()
+    local cfg = { width = 200, height = 22, showName = true, showPercent = true, healthText = "fullboth",
+                  healthTextPos = "inner", slant = true }
+    local f, ns = make({ unit = "targettarget", label = "ToT", compact = true, slant = "left" }, cfg)
+    local UF = ns.UF
+    local sample = UF.MeasureText(f.percentText, "10,000 | 100%")
+    T.truthy(sample and sample > UF.HEALTH_ROOM, "the sample is wider than a percent's room")
+    local left, right = namePads(f)
+    T.truthy(left >= sample, "the name starts past the health text at the left (inner) end")
+    T.truthy(right < sample, "and the right end isn't padded for it")
+    -- A percent alone keeps the room it always had.
+    cfg.healthText = "percent"
+    UF.Layout(f, cfg, ns.DEFAULTS.playerText)
+    T.eq(f.tileName.healthRoom, UF.HEALTH_ROOM)
+end)
