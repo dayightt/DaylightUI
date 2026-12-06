@@ -269,8 +269,10 @@ function CB.Create(unit, attachTo, into, opts)
     h.unit, h.attached, h.into = unit, attachTo, into
     h.kind, h.home, h.inFrame = opts.kind or unit, home, type(opts.parent) ~= "nil"
     if into then
-        -- Opaque, so the power bar underneath doesn't show through.
+        -- Opaque, so the power bar underneath doesn't show through. The frame
+        -- keeps it so Layers can move it with the power bar it covers.
         h:SetFrameLevel(into:GetFrameLevel() + 2)
+        attachTo.insideCast = h
         h.bg = h:CreateTexture(nil, "BACKGROUND")
         h.bg:SetAllPoints(h)
         local b = Style.BACKGROUND

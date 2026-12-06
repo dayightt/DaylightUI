@@ -75,7 +75,13 @@ local HEALTH = part("health", "Health bar", function(f) return f.health end,
     end })
 local function power(unit)
     return part("power", "Power bar", function(f) return f.freePower and powerFree(unit) and f.freePower or f.power end,
-        { free = function(f) return f.freePower ~= nil and powerFree(unit) end,
+        { -- The cast bar inside the frame covers the power bar, so it moves with it
+          -- and stays on top. With the power bar on its own the cast sits below.
+          glue = function(f)
+              if f.insideCast and not (f.freePower and powerFree(unit)) then return { f.insideCast } end
+              return {}
+          end,
+          free = function(f) return f.freePower ~= nil and powerFree(unit) end,
           mover = function() return ns.PowerBar.KeyFor(unit) end })
 end
 -- On the frame, the portrait's socket ring (2.0 look), its icon set and the

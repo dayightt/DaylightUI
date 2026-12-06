@@ -258,6 +258,36 @@ T.test("layers: incoming heals, absorbs and the overshield stay over the health 
     end
 end)
 
+-- The cast bar inside the target or focus frame covers its power bar. Raising
+-- the power bar in the list once left the cast bar under it, seen dark through
+-- the empty power bar's back (a player's screenshot).
+T.test("layers: the cast bar inside the frame stays over its power bar wherever the bar moves", function()
+    for _, unit in ipairs({ "target", "focus" }) do
+        local _, ns = login()
+        local f, h = ns.frames[unit], ns[unit .. "Castbar"]
+        T.eq(h.into, f.power, unit .. " cast bar sits in the power bar")
+        local gap = h:GetFrameLevel() - f.power:GetFrameLevel()
+        T.truthy(gap > 0, unit .. " over the power bar to start")
+        place(ns, unit, "power")
+        T.eq(h:GetFrameLevel() - f.power:GetFrameLevel(), gap, unit .. " keeps its gap on top")
+        ns.Layers.Reset(unit)
+        stub.RunTimers()
+        T.eq(h:GetFrameLevel() - f.power:GetFrameLevel(), gap, unit .. " back")
+    end
+end)
+
+T.test("layers: the preview's inside cast bar stays over its power bar too", function()
+    local _, ns = login()
+    place(ns, "target", "power")
+    local s = ns.PageSample.New("target", UIParent)
+    s.Refresh(400, 200)
+    local f = s.f
+    local h = f.insideCast
+    T.truthy(h, "the preview has its inside bar")
+    T.truthy(h:GetFrameLevel() > f.power:GetFrameLevel(), "over the preview's power bar")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A hunter's pet: the live frame's happiness square is ns.happiness, and its
 -- "On the frame" stripe draws over the health bar.
 local function hunterPet()

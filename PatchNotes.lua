@@ -17,6 +17,7 @@ DUI.PatchNotes = {
     }, fixed = {
         { "Options", "Picking a color, like a threat or class gradient color, no longer freezes the game for a moment when the color window opens and when you click Okay" },
         { "Auction House", "Item tooltips say whether the Auction price is for the whole stack or each item, and the price shows even when Auctionator adds its own" },
+        { "Unit frames", "The cast bar inside the target and focus frames no longer shows dark under the power bar when the power bar was moved up in Layers" },
     } },
     { version = "2.6.4", date = "2026-12-06", summary = "Crisp angled bar ends, Slosh as liquid in glass, and a big batch of fixes.", changed = {
         { "Bar animations", "Slosh is now liquid in glass: hits and heals send a wave along the bar, with bubbles and foam" },
