@@ -1826,7 +1826,7 @@ local BASIC_FIELDS = { enabled = true, style = true, width = true, height = true
     showInParty = true, direction = true, growLeft = true, growUp = true, growCenter = true, sortBy = true, groups = true, groupSpacing = true, perLine = true, hideSelf = true,
     strata = true }
 -- The portrait's own rows get a card (and tab) of their own.
-local PORTRAIT_FIELDS = { portrait = true, portraitShape = true, portraitLook = true, portraitAt = true, portraitIconsStay = true, portraitRing = true,
+local PORTRAIT_FIELDS = { portrait = true, portraitShape = true, portraitLook = true, portraitShade = true, portraitAt = true, portraitIconsStay = true, portraitRing = true,
     portraitRingWidth = true, portraitRingLine = true, portraitDragon = true, portraitDragonColor = true, portraitScale = true,
     portraitBox = true, portraitX = true, portraitY = true }
 local function splitFrame(prefix, items, power)
@@ -2016,6 +2016,10 @@ local function framePage(id, label, desc, opts)
             values = ns.Socket.LOOKS, order = ns.Socket.LOOK_ORDER,
             desc = "2.0 runs the frame's border on around the portrait, so the two read as one piece. Classic lays the ring over the frame's end, as before. A portrait on its own wears the same border as a ring.",
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = onCard }
+        frame[#frame + 1] = { type = "toggle", key = k("portraitShade"), label = "Portrait edge shading",
+            desc = "A soft dark shading round the edge of the picture in the 2.0 look. When off, the picture keeps its full brightness right up to the ring.",
+            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get)
+                or get(k("portraitLook")) == "classic" end, hidden = onCard }
         if opts.portraitFree then
             frame[#frame + 1] = { type = "dropdown", key = k("portraitAt"), label = "Portrait position",
                 values = { frame = "On the frame", free = "On its own (unlock to move)" }, order = { "frame", "free" },

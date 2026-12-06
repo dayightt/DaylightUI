@@ -82,7 +82,10 @@ local function shellFor(f)
     return s
 end
 
+-- Every portrait layout asks this first, with the frame's settings, so it
+-- also notes whether the picture's edges are shaded for Socket.Layout.
 function Socket.Wanted(f, cfg, mode)
+    f.portraitShade = cfg.portraitShade ~= false
     return cfg.portraitLook ~= "classic" and mode ~= "none" and shellFor(f) ~= nil
 end
 
@@ -323,7 +326,7 @@ function Socket.Layout(f, geo)
     p.vignette:SetSize(open + 2 * D, open)
     p.vignetteMask:SetTexture(solid, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     p.vignetteMask:SetSize(open + 2 * D, open)
-    p.vignette:Show()
+    p.vignette:SetShown(f.portraitShade ~= false)
 
     local socket = f.socket or makeSocket(f)
     socket:SetFrameLevel(math.max(0, p:GetFrameLevel() - 1))

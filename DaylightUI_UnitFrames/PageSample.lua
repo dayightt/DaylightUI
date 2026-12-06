@@ -81,7 +81,7 @@ PageSample.PARTS = {
     -- A classic portrait on the frame is nudged off its place; set into the
     -- frame (2.0) it stays at the frame's end, and on its own it moves in
     -- unlock mode instead.
-    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitBox", "%s.portraitLook", "%s.portraitRing", "%s.portraitRingWidth",
+    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitBox", "%s.portraitLook", "%s.portraitShade", "%s.portraitRing", "%s.portraitRingWidth",
                                                        "%s.portraitDragon", "%s.portraitDragonColor", "%s.portraitScale", "%s.portraitX", "%s.portraitY" },
       move = { home = true, x = "%s.portraitX", y = "%s.portraitY" },
       moveIf = function(f) return f.portraitNudge == true end },

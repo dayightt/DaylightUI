@@ -2677,3 +2677,59 @@ T.test("socket: the ring's join and its cut in the bar wear General's border col
     T.rgb({ j.shadow:GetVertexColor() }, blue, "the join's shadow")
     T.rgb({ f.socket.gap:GetVertexColor() }, red, "the ring's cut inside the bar")
 end)
+
+T.test("socket: the picture's edge shading can be switched off, on every frame with a portrait", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+        stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, health = 5, maxHealth = 10 }
+        stub.units.targettarget = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+    end)
+    local UF = ns.UF
+    -- Every frame that can wear the 2.0 look has the switch, on by default,
+    -- so a profile that never touched it keeps the shading.
+    local frames = 0
+    for key, d in pairs(ns.DEFAULTS) do
+        if type(d) == "table" and d.portraitLook ~= nil then
+            T.eq(d.portraitShade, true, key .. " has the switch, on")
+            frames = frames + 1
+        end
+    end
+    T.truthy(frames >= 8, "player, target, focus, party, the small frames")
+    DUI:Set("UnitFrames", "targettarget.portrait", "class")
+    stub.RunTimers()
+    local f, tgt, tot = ns.frames.player, ns.frames.target, ns.frames.targettarget
+    for _, x in ipairs({ f, tgt, tot }) do UF.UpdateAll(x, true) end
+    for _, x in ipairs({ f, tgt, tot }) do
+        T.truthy(x.socketOn and x.portrait.vignette:IsShown(), x.unitToken .. " shaded as before")
+    end
+    -- One frame off leaves the others alone.
+    DUI:Set("UnitFrames", "player.portraitShade", false)
+    DUI:Set("UnitFrames", "targettarget.portraitShade", false)
+    stub.RunTimers()
+    for _, x in ipairs({ f, tgt, tot }) do UF.UpdateAll(x, true) end
+    T.falsy(f.portrait.vignette:IsShown(), "the player's picture unshaded")
+    T.falsy(tot.portrait.vignette:IsShown(), "the target of target's too")
+    T.truthy(tgt.portrait.vignette:IsShown(), "the target keeps its own")
+    T.truthy(f.socketOn and f.socket.gap:IsShown(), "the rest of the 2.0 look stays")
+    -- A portrait on its own, and back on the frame, keeps the pick.
+    DUI:Set("UnitFrames", "player.portraitAt", "free")
+    stub.RunTimers(); UF.UpdateAll(f, true)
+    T.truthy(f.portraitFree and f.socketOn)
+    T.falsy(f.portrait.vignette:IsShown(), "on its own too")
+    DUI:Set("UnitFrames", "player.portraitAt", "frame")
+    DUI:Set("UnitFrames", "player.portraitShade", true)
+    stub.RunTimers(); UF.UpdateAll(f, true)
+    T.truthy(f.portrait.vignette:IsShown(), "switched back on, it returns")
+    -- The party's tiles take theirs.
+    DUI:Set("UnitFrames", "party.portraitShade", false)
+    stub.RunTimers()
+    local h = ns.Party.group.header
+    local b = CreateFrame("Button", "DaylightUIPartyHeaderUnitButton1", h)
+    b:SetAttribute("unit", "party1")
+    stub.units.party1 = { name = "Funs", isPlayer = true, class = "WARRIOR", health = 5, maxHealth = 10 }
+    h.initialConfigFunction(h, b:GetName())
+    UF.UpdateAll(b, true)
+    T.truthy(b.portrait:IsShown() and b.socketOn, "a party tile in the 2.0 look")
+    T.falsy(b.portrait.vignette:IsShown(), "unshaded")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
