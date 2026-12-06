@@ -24,6 +24,7 @@ DUI.PatchNotes = {
         { "Guild", "The guild window's chat shows what was said while you were offline again, as the game's window did" },
         { "Loot rolls", "Ctrl-clicking a roll's item in a fight opens the dressing room once the fight ends (at once if it's already open), as in Daylight UI's other windows; holding Ctrl over the item shows the try-on cursor" },
         { "Unit frames", "The cast bar inside the target and focus frames no longer shows dark under the power bar when the power bar was moved up in Layers" },
+        { "Action bars", "A button border thicker than 2px keeps the Border color you picked all the way through, instead of turning brown inside (black stays black)" },
     } },
     { version = "2.6.4", date = "2026-12-06", summary = "Crisp angled bar ends, Slosh as liquid in glass, and a big batch of fixes.", changed = {
         { "Bar animations", "Slosh is now liquid in glass: hits and heals send a wave along the bar, with bubbles and foam" },
