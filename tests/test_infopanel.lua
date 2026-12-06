@@ -2771,6 +2771,24 @@ T.test("info panel: addon minimap buttons go in a drawer in the map's corner", f
     T.truthy(not D.glyph:IsShown(), "option off: no corner button")
 end)
 
+T.test("info panel: the open drawer's buttons sit over the clock after the map is raised", function()
+    login()
+    local D, Map = stub.infopanel.Drawer, stub.infopanel.Minimap
+    local btn = CreateFrame("Button", "LibDBIcon10_OverClock", Minimap)
+    btn.icon = btn:CreateTexture(nil, "ARTWORK")
+    D.Collect()
+    -- The game's map cluster is a toplevel frame: a click on it raises the map
+    -- and everything on it, the clock too, past the drawer's build-time levels.
+    Minimap:SetFrameLevel(Minimap:GetFrameLevel() + 60)
+    Map.clock:SetFrameLevel(Minimap:GetFrameLevel() + Map.TEXT_LIFT)
+    D.Toggle()
+    settleDrawer(D)
+    T.eq(D.strip:GetFrameStrata(), Map.clock:GetFrameStrata(), "same strata as the clock")
+    T.truthy(btn:GetFrameLevel() > Map.clock:GetFrameLevel(), "the addon's button is over the clock")
+    T.truthy(D.CellOf(btn):GetFrameLevel() > Map.clock:GetFrameLevel(), "and its square")
+    D.Close(true)
+end)
+
 T.test("info panel: an addon's button made late goes in the drawer without opening it", function()
     login()
     local D = stub.infopanel.Drawer

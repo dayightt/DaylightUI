@@ -732,6 +732,7 @@ function Drawer.Open()
     Drawer.Collect()
     if #items == 0 then return end
     Drawer.lastOver = GetTime()
+    Drawer.Lift()
     start(true)
 end
 
@@ -775,6 +776,38 @@ end
 -- ---------------------------------------------------------------------
 -- Build and apply
 -- ---------------------------------------------------------------------
+
+-- The strip lives on the panel, the clock on the map. The game's map cluster
+-- is a toplevel frame: a click on it raises the map and its clock above levels
+-- taken once at build, and the clock then took the drawer's clicks. So the
+-- drawer is lifted over the map again every time it opens.
+function Drawer.Lift()
+    local strip = Drawer.strip
+    if not strip then return end
+    local area = ns.Panel.mapArea
+    local mm = Minimap
+    local base = (mm and mm:GetFrameLevel() or area:GetFrameLevel()) + 8
+    local strata = mm and mm:GetFrameStrata()
+    if strata and strip:GetFrameStrata() ~= strata then
+        strip:SetFrameStrata(strata)
+        Drawer.glyph:SetFrameStrata(strata)
+    end
+    if strip:GetFrameLevel() ~= base then strip:SetFrameLevel(base) end
+    Drawer.clip:SetFrameLevel(base + 2)
+    Drawer.glyph:SetFrameLevel(base + 12)
+    for _, f in ipairs(buttons) do
+        local cell = cells[f]
+        if cell then
+            cell:SetFrameLevel(base + 3)
+            place(f)
+        end
+    end
+    local more = Drawer.more
+    if more then
+        more:SetFrameLevel(base + 3)
+        more.button:SetFrameLevel(base + 6)
+    end
+end
 
 local function build()
     local P = ns.Panel

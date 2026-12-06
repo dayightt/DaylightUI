@@ -23,6 +23,7 @@ DUI.PatchNotes = {
         { "Professions", "The profession window and bags no longer stutter while you craft, or while other addons load item data" },
         { "Cooldown Manager", "A Seals bar no longer calls every seal \"Seal of the Crusader\"" },
         { "Cooldown Manager", "Ready and usable sounds no longer ring as a loading screen ends" },
+        { "Info Panel", "With the minimap's addon drawer open, the icons above the clock take your clicks instead of the clock" },
     } },
     { version = "2.6.3", date = "2026-12-05", summary = "Distances in meters, loot roll cards that show who picked what, and lots of fixes.", new = {
         { "Plugins", "Plugins can draw your damage and threat meters their own way and use your click-casting and aura lists" },
