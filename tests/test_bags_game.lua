@@ -544,6 +544,82 @@ T.test("bags: a strip bag's right-click sets what it holds and what skips it; Cl
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game saves a bag's flags on the server: its read gives the old value
+-- until BAG_SLOT_FLAGS_UPDATED. The menus stay open and read back at once, so a
+-- reagent bag skipped by Clean Up "doesn't respond" to the first click, and the
+-- second looked unticked "however once it actually does nothing" (ticket).
+local function slowFlags(w)
+    local waiting = {}
+    C_Container.SetBagSlotFlag = function(bag, flag, on)
+        waiting[#waiting + 1] = function() w.flags[bag .. ":" .. flag] = on end
+    end
+    C_Container.SetBackpackAutosortDisabled = function(on)
+        waiting[#waiting + 1] = function() w.cleanBackpack = on end
+    end
+    return function(lost)
+        local now = waiting
+        waiting = {}
+        if lost then return end
+        for _, fn in ipairs(now) do fn() end
+        stub.FireEvent("BAG_SLOT_FLAGS_UPDATED", 5)
+    end
+end
+
+T.test("bags: a bag's Clean Up and Sell junk switches follow each click while the game saves them", function()
+    local ns = login()
+    local w = flagWorld()
+    local answer = slowFlags(w)
+    w.flags["5:1"] = true   -- the reagent bag skipped by Clean Up
+    open(ns)
+    DaylightUI:Set("Bags", "showSlots", true); stub.RunTimers()
+    local menu, done = catchMenu()
+    local reagent = ns.Slots.strip.slots[5]
+    T.eq(reagent.bag, 5)
+    reagent:GetScript("OnClick")(reagent, "RightButton")
+    DaylightUI.Widgets.menuOwner = reagent   -- the caught menu counts as open
+    T.truthy(menu.opts.checked("clean"), "skipped to begin with")
+    menu.pick("clean")
+    T.falsy(menu.opts.checked("clean"), "the first click takes the tick off at once")
+    T.falsy(ns.Keep.Skipped(5), "Clean Up sorts it from now")
+    menu.keys = nil
+    answer()
+    T.falsy(w.flags["5:1"], "the game saved it off")
+    T.truthy(menu.keys, "the game's answer draws the open menu again")
+    T.falsy(menu.opts.checked("clean"))
+    -- Clicks faster than the game answers: each one flips what the menu shows.
+    menu.pick("clean")
+    T.truthy(menu.opts.checked("clean"), "on")
+    menu.pick("clean")
+    T.falsy(menu.opts.checked("clean"), "off")
+    menu.pick("clean")
+    T.truthy(menu.opts.checked("clean"), "on again")
+    answer()
+    T.truthy(w.flags["5:1"], "the game ends where the last click left it")
+    T.truthy(menu.opts.checked("clean"))
+    -- The Clean Up button's list: the backpack and Sell junk the same way.
+    local sort = ns.window.sort
+    sort:GetScript("OnClick")(sort, "RightButton")
+    DaylightUI.Widgets.menuOwner = sort
+    menu.pick("bag0")
+    T.truthy(menu.opts.checked("bag0"), "the backpack ticks at once")
+    menu.pick("sell5")
+    T.truthy(menu.opts.checked("sell5"), "Sell junk ticks at once")
+    T.truthy(ns.Junk.BagSkipped(5), "and Sell junk leaves it alone from now")
+    answer()
+    T.truthy(w.cleanBackpack and w.flags["5:64"], "both saved")
+    -- A write the game never answers: after a moment the menu shows the game's own value.
+    menu.pick("bag0")
+    T.falsy(menu.opts.checked("bag0"))
+    answer(true)
+    menu.keys = nil
+    stub.RunTimers()
+    T.truthy(menu.keys, "drawn again")
+    T.truthy(menu.opts.checked("bag0"), "the game's value: still skipped")
+    DaylightUI.Widgets.menuOwner = nil
+    done()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The game's backpack money: a click asks how much to pick up, then puts it on the
 -- cursor for a trade or a letter (Mainline MoneyInputFrame.lua: MoneyInputFrame_OpenPopup,
 -- MoneyInputFrame_PickupPlayerMoney). Daylight UI asks in its own box, never the

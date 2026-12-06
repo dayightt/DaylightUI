@@ -27,7 +27,8 @@ Junk.PriceOf = priceOf
 -- Sell Junk, saved by the game). The game's sale skips it, so Daylight UI's
 -- own sales do too, and so does the NPC window's Sell junk count (the core's
 -- DUI.JunkSkipsBag).
-function Junk.BagSkipped(bag) return DUI.JunkSkipsBag(bag) end
+-- Through Keep.Held: right after the player flips it, the game's read lags behind.
+function Junk.BagSkipped(bag) return ns.Keep.Held("sell", bag, DUI.JunkSkipsBag(bag)) end
 
 function Junk.Items()
     local out = {}
