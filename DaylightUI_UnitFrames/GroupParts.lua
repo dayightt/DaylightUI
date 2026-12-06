@@ -2,7 +2,7 @@
 -- icon in a corner, the whole-frame dispel highlight (border, tint and a soft
 -- glow around the frame) and buffs on the frame. Used by raid tiles and party
 -- buttons. The client's aura containers fill them (Auras.DISPEL_FILTER, or
--- HARMFUL), so no aura is read and they work in combat.
+-- GP.DISPEL_ALL_FILTER), so no aura is read and they work in combat.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -20,9 +20,12 @@ local function dispelLayout(size)
     return { layoutIndex = 1, elementWidth = size, elementHeight = size, elementSpacing = 0, lineSpacing = 0 }
 end
 
--- With "only mine" off, the same icon takes any debuff that has a dispel type.
--- It's a second group, so the filter doesn't have to change.
-GP.DISPEL_ALL_FILTER = "HARMFUL"
+-- With "only mine" off, the same icon takes any debuff that has a dispel type,
+-- whoever can remove it. It's a second group, so the filter doesn't have to
+-- change. Plain HARMFUL also took debuffs with no type at all (a bonus XP
+-- debuff sat in the dispel corner); the client judges DISPELLABLE itself, so it
+-- holds in a fight too.
+GP.DISPEL_ALL_FILTER = "HARMFUL|DISPELLABLE"
 
 -- The glow uses the shell's soft shadow art (Media/shadow.png, a corner whose
 -- solid core fills its inner half), cropped to the fading half and drawn in

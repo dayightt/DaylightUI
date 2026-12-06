@@ -26,6 +26,8 @@ DUI.PatchNotes = {
         { "Info Panel", "With the minimap's addon drawer open, the icons above the clock take your clicks instead of the clock" },
         { "Tooltips", "With Questie, a mob's tooltip no longer shows another objective of the same quest (Black Wyrmkin showing Black Drake)" },
         { "Skins", "Attune's quest chains keep their step boxes with Window Skins on" },
+        { "Unit frames", "The Personal Display set to \"Only when something changes\" now comes up when you spend mana and stays while it refills" },
+        { "Unit frames", "With \"Only debuffs I can dispel\" off, the party and raid dispel icon no longer shows debuffs nobody can dispel, like the bonus XP one" },
     } },
     { version = "2.6.3", date = "2026-12-05", summary = "Distances in meters, loot roll cards that show who picked what, and lots of fixes.", new = {
         { "Plugins", "Plugins can draw your damage and threat meters their own way and use your click-casting and aura lists" },

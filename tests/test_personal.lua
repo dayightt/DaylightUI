@@ -743,15 +743,18 @@ T.test("only when something changes: mana spent or coming back shows it until it
     stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
     stepFade(DUI, 10)
     T.eq(DUI.Fade.State(PR.FADE), 0, "and gone its delay after the mana holds still")
-    -- Secret mana (a fight, the client's restrictions) can't be compared: no error, no wake.
+    -- Secret mana (a fight, the client's restrictions) can't be compared: no
+    -- error, and each change heard counts (the secret test below).
     p.power = stub.Secret(700)
     stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
     p.power = stub.Secret(650)
     stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
     stepFade(DUI, 1)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-    T.eq(DUI.Fade.State(PR.FADE), 0, "a secret value never wakes it")
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "a secret change heard shows it")
     p.power = 1000
+    stepFade(DUI, 15)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "and it goes once nothing more is heard")
     -- Health changing brings it back too.
     p.health = 50
     stub.FireEvent("UNIT_HEALTH", "player")
@@ -800,6 +803,89 @@ T.test("only when something changes: a warrior's rage at zero is at rest", funct
     stub.FireEvent("UNIT_POWER_FREQUENT", "player", "RAGE")
     stepFade(DUI, 6)
     T.eq(DUI.Fade.State(PR.FADE), 0, "empty rage: gone")
+end)
+
+-- The same player after 2.6.2: healing themselves didn't bring it up, and it
+-- faded while mana came back, even after hovering it. For some players power
+-- reads secret out of a fight too (the client's restrictions), so it can't be
+-- compared with full or with the last value: each power event is the change.
+T.test("only when something changes: secret mana out of a fight still shows it while it changes", function()
+    local DUI, ns, PR = login("PALADIN", "MANA")
+    local function stepFade(_, seconds)
+        for _ = 1, seconds * 4 do stub.Advance(0.25); DUI.Fade.Step(); DUI.Fade.Animate(0.25) end
+    end
+    local h, p = PR.frame, stub.units.player
+    p.power, p.maxPower = 1000, 1000
+    DUI:Set("UnitFrames", "personal.fade.mode", "float")
+    DUI:Set("UnitFrames", "personal.fade.delay", 4)
+    stepFade(DUI, 10)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "full and still: gone")
+    stub.SetRestriction("Map", true)
+    T.truthy(DUI.IsSecret(UnitPower("player")), "the fake game hides the mana here")
+    stepFade(DUI, 10)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "nothing heard: still gone")
+    -- A heal on yourself at full health: only the mana moves.
+    p.power = 800
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    stepFade(DUI, 1)
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "a cast spending secret mana brings it back")
+    -- The game holds mana still for five seconds after a cast.
+    stepFade(DUI, 5)
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "still up through the five second pause")
+    -- Regen ticks a couple of seconds apart, far past the delay, with a hover
+    -- in the middle.
+    for i = 1, 10 do
+        p.power = p.power + 20
+        stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+        h.__over = i == 3 or nil
+        stepFade(DUI, 2)
+    end
+    h.__over = nil
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "still up while mana keeps coming back, hovered or not")
+    -- Full: the events stop.
+    stepFade(DUI, ns.MANA_QUIET + 4 + 2)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "gone once the mana has gone quiet and its delay passed")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("only when something changes: other modes ignore secret power, and a fight's end reads it again", function()
+    local DUI, _, PR = login("PALADIN", "MANA")
+    local function stepFade(_, seconds)
+        for _ = 1, seconds * 4 do stub.Advance(0.25); DUI.Fade.Step(); DUI.Fade.Animate(0.25) end
+    end
+    local p = stub.units.player
+    p.power, p.maxPower = 1000, 1000
+    DUI:Set("UnitFrames", "personal.fade.mode", "always")
+    DUI:Set("UnitFrames", "personal.fade.delay", 2)
+    stepFade(DUI, 6)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "until mouseover: gone")
+    stub.SetRestriction("Map", true)
+    p.power = 800
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    stepFade(DUI, 1)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "a change only counts for Only when something changes")
+    stub.SetRestriction("Map", false)
+    -- A fight on float, mana spent in it, full again as it ends.
+    DUI:Set("UnitFrames", "personal.fade.mode", "float")
+    stub.EnterCombat()
+    for _ = 1, 4 do
+        p.power = p.power - 50
+        stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+        stepFade(DUI, 0.5)
+    end
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "a fight shows it")
+    p.power = 1000
+    stub.LeaveCombat()
+    stepFade(DUI, 2 + 2)
+    T.eq(DUI.Fade.State(PR.FADE), 0, "full when the fight ends: gone its delay later, no extra wait")
+    -- Short when the fight ends: held while it refills.
+    stub.EnterCombat()
+    p.power = 600
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+    stub.LeaveCombat()
+    stepFade(DUI, 12)
+    T.truthy(DUI.Fade.State(PR.FADE) > 0, "short when the fight ends: up until it fills")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 -- The five second rule sweep (PowerBar.lua). A finished cast that costs mana

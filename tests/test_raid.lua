@@ -129,12 +129,42 @@ T.test("the dispel highlight: border and tint on the tile, and the any-debuff gr
     T.eq(gb.__groups.glow.max, 1, "the border alone keeps the glow's group")
     DUI:Set("UnitFrames", "raid.dispelOnlyMine", false)
     T.eq(gb.__groups.glow.max, 0)
-    T.eq(gb.__groups.glowAll.filter, "HARMFUL")
+    T.eq(gb.__groups.glowAll.filter, "HARMFUL|DISPELLABLE")
     T.eq(gb.__groups.glowAll.max, 1)
     DUI:Set("UnitFrames", "raid.dispelHighlight", "none")
     T.eq(gb.__groups.glowAll.max, 0, "nothing left on")
     DUI:Set("UnitFrames", "raid.dispelGlow", true)
     T.eq(gb.__groups.glowAll.max, 1, "the glow alone")
+end)
+
+-- A player's report (a priest in a raid, only the dispel icon on): a debuff with
+-- no dispel type, the bonus XP one, sat in the dispel icon's corner. With "Only
+-- debuffs I can dispel" off, the icon, tint and glow promise any debuff with a
+-- type, so a typeless one stays out, in a fight and a battleground too (the
+-- client judges the filter string itself, secret auras included).
+T.test("dispel icon, tint and glow: a debuff with no dispel type never shows, whoever can dispel", function()
+    local shows = require("aura_rules")
+    local DUI, ns = login()
+    local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton2c", ns.Raid.header)
+    b:SetAttribute("unit", "raid5")
+    stub.units.raid5 = { name = "Rena", isPlayer = true, class = "PRIEST", health = 10, maxHealth = 10 }
+    ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+    DUI:Set("UnitFrames", "raid.dispelHighlight", "both")
+    DUI:Set("UnitFrames", "raid.dispelOnlyMine", false)
+    local member = { canAssist = true, groupMember = true }
+    local bonusXP = { spellId = 1229451, harmful = true, duration = 3600, dispellable = false, secret = true }
+    local curse = { spellId = 702, harmful = true, duration = 120, dispellable = true, secret = true }
+    for _, it in ipairs({ { b.dispel, "dispelAll" }, { b.tint, "tintAll" }, { b.glowBox, "glowAll" } }) do
+        local g = it[1].__groups[it[2]]
+        T.truthy(g, it[2] .. " is in use")
+        T.eq(g.max, 1, it[2])
+        T.eq(shows(g, member, bonusXP), false, it[2] .. ": a typeless debuff stays out")
+        T.eq(shows(g, member, curse), true, it[2] .. ": a curse a priest can't remove still shows")
+    end
+    -- The default, only what someone can dispel, never took a typeless one.
+    DUI:Set("UnitFrames", "raid.dispelOnlyMine", true)
+    T.eq(b.dispel.__groups.dispel.filter, "HARMFUL|RAID_PLAYER_DISPELLABLE")
+    T.eq(b.dispel.__groups.dispelAll.max, 0, "the any-type group stops")
 end)
 
 T.test("raid tiles show the raid marker in the bar's corner and a leader crown", function()

@@ -253,12 +253,15 @@ function PR.Create()
             -- back, as it does the player frame.
             DUI.Fade.Wake(PR.FADE)
         elseif event == "UNIT_POWER_FREQUENT" then
-            PR.PowerWake()
+            PR.PowerWake(true)
             PR.WakePower()
             -- Mana fills back in a form while the form's own power holds still.
             ns.UF.FeedAltMana(h.body.altMana)
         elseif event == "UNIT_MAXPOWER" or event == "UNIT_DISPLAYPOWER" then
             PR.UpdatePower()
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            -- Power reads plain again after a fight: judge it from its value.
+            PR.PowerWake()
         elseif event == "UNIT_HEAL_PREDICTION" or event == "UNIT_ABSORB_AMOUNT_CHANGED" then
             ns.UF.UpdatePrediction(h.body)
         elseif event == "UNIT_HEAL_ABSORB_AMOUNT_CHANGED" then
@@ -310,7 +313,7 @@ function PR.Create()
     -- The engine's own alpha, never read back from the frame. Fully faded, the
     -- power poll rests. Coming back, it starts again right away.
     DUI.Fade.Register{ key = PR.FADE, scope = "UnitFrames", path = "personal.fade",
-        page = "UnitFrames.personal", frames = function() return list end, whole = true,
+        page = "UnitFrames.personal", frames = function() return list end, whole = true, wake = PR.Quiet,
         paint = function(f, a)
             f:SetAlpha(a)
             local gone = a <= 0
@@ -322,7 +325,7 @@ end
 
 -- The display's events are only on while it is, so off costs nothing. The
 -- health ones only while it has a health bar.
-local EVENTS = { "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_TARGET_CHANGED" }
+local EVENTS = { "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_TARGET_CHANGED", "PLAYER_REGEN_ENABLED" }
 local UNIT_EVENTS = { "UNIT_POWER_FREQUENT", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }
 local HEALTH_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED",
                         "UNIT_HEAL_ABSORB_AMOUNT_CHANGED" }
@@ -572,8 +575,8 @@ end
 -- mana spent on a cast, energy filling, rage draining) brings the display back
 -- and keeps it up until the power holds still. Only a real change counts, so
 -- at full (or empty rage) it fades its delay later even if events keep coming.
--- In a fight the value is secret and can't be compared, but the display is
--- shown in a fight anyway. Druid mana on its strip counts too.
+-- Druid mana on its strip counts too. A secret value can't be compared, so
+-- then the power event itself is the change (PR.Quiet).
 PR.seenPower = {}
 -- Keeps the last plain value in slot; true when it moved from an earlier one.
 local function moved(slot, v)
@@ -584,7 +587,8 @@ local function moved(slot, v)
     return was ~= nil and was ~= v
 end
 
-function PR.PowerWake()
+-- heard: a power event brought this (not a layout or a fight's end).
+function PR.PowerWake(heard)
     local h = PR.frame
     if not h or h.test or not h:IsShown() or not h.powerBar:IsShown() then return end
     local alt, mana = h.body.altMana, nil
@@ -593,14 +597,19 @@ function PR.PowerWake()
     local a = moved("power", v)
     local b = moved("mana", mana)
     if a or b then DUI.Fade.Wake(PR.FADE) end
-    PR.HoldWhileFilling(v, mana)
+    if PR.HoldWhileFilling(v, mana) then
+        PR.secretAt = nil
+    elseif heard then
+        PR.secretAt = GetTime()
+    end
 end
 
 -- Keeps the display up out of a fight while the power isn't at rest (mana or
 -- energy below full, rage above empty), with druid mana on its strip too:
 -- after a cast the game holds mana still for five seconds, longer than most
--- delays, so a change alone let it fade mid-regen. Secret values can't be
--- compared and leave it as it was. Back at rest it waits its delay (a wake).
+-- delays, so a change alone let it fade mid-regen. Back at rest it waits its
+-- delay (a wake). Returns false when the power reads secret and can't be
+-- judged: the hold is let go and PR.Quiet takes over.
 
 local function restless(v, max, empty)
     if type(v) == "nil" or isSecret(v) or type(max) == "nil" or isSecret(max) then return nil end
@@ -609,18 +618,47 @@ local function restless(v, max, empty)
     return v < max
 end
 
-function PR.HoldWhileFilling(v, mana)
-    local kind, token = UnitPowerType("player")
-    if isSecret(kind) or isSecret(token) then return end
-    local main = restless(v, UnitPowerMax("player"), kind == 1 or token == "RAGE")
-    local alt = mana ~= nil and restless(mana, UnitPowerMax("player", 0), false) or false
-    if main == nil or alt == nil then return end
-    -- Only for "Only when something changes": the other modes fade as they always did.
-    local on = (main or alt) and DUI.Fade.Floats(PR.FADE)
+local function hold(on)
     if PR.filling == on then return end
     PR.filling = on
     if not on then DUI.Fade.Wake(PR.FADE) end
     DUI.Fade.Show(PR.FADE, "filling", on)
+end
+
+function PR.HoldWhileFilling(v, mana)
+    local kind, token = UnitPowerType("player")
+    local main, alt
+    if not (isSecret(kind) or isSecret(token)) then
+        main = restless(v, UnitPowerMax("player"), kind == 1 or token == "RAGE")
+        -- No strip: nothing of its own to wait for. A secret strip stays nil.
+        alt = false
+        if type(mana) ~= "nil" then alt = restless(mana, UnitPowerMax("player", 0), false) end
+    end
+    if main == nil or alt == nil then
+        -- A hold left on here would never be let go while the power stays secret.
+        if PR.filling then hold(false) end
+        return false
+    end
+    -- Only for "Only when something changes": the other modes fade as they always did.
+    hold((main or alt) and DUI.Fade.Floats(PR.FADE))
+    return true
+end
+
+-- Under the client's restrictions power reads secret (in a fight, and for
+-- some players out of one too), so whether it's full or moved can't be told.
+-- Each power event is the change then: mana that's short keeps changing (spent,
+-- then regen ticks a few seconds apart after the five second pause) and full
+-- mana goes quiet. So the display stays up ns.MANA_QUIET seconds after the last
+-- one, as the player frame's full-mana wait does, then waits its delay. The
+-- fade engine asks this as the area's wake.
+function PR.Quiet()
+    local t = PR.secretAt
+    if t == nil then return false end
+    if GetTime() - t > ns.MANA_QUIET then
+        PR.secretAt = nil
+        return false
+    end
+    return DUI.Fade.Floats(PR.FADE)
 end
 
 function PR.WakePower()
