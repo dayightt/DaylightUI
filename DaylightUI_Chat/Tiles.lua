@@ -101,6 +101,7 @@ local function tip(b)
     if last then Tips.Text((last.me and (L["You"] .. ": ") or "") .. last.text) end
     Tips.Hint(L["Click: open the conversation"])
     Tips.Hint(L["Right-click: pin, invite, note, ignore, close"])
+    Tips.Hint(L["Middle-click: close"])
     Tips.Flush()
 end
 
@@ -139,7 +140,7 @@ local function tile(i)
     if b then return b end
     b = CreateFrame("Button", nil, column)
     b:SetSize(Tiles.SIZE, Tiles.SIZE)
-    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
     Style.Shell(b, { flat = true, borderPx = 1 })
     b.wash = b:CreateTexture(nil, "ARTWORK")
     b.wash:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -181,8 +182,12 @@ local function tile(i)
     b.pin:SetHeight(2)
     b.pin:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 1, 1)
     b.pin:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
+    -- A middle-click closes the tile, like a browser's tab: the same as its X,
+    -- so no confirm (the conversation stays in the hub).
     b:SetScript("OnClick", function(self, button)
-        if button == "RightButton" then menu(self) else ns.Convo.Toggle(self.key) end
+        if button == "RightButton" then menu(self)
+        elseif button == "MiddleButton" then Tiles.CloseTile(self)
+        else ns.Convo.Toggle(self.key) end
     end)
     -- A small X on hover closes the tile. The conversation stays in the hub and a
     -- new whisper brings the tile back.
