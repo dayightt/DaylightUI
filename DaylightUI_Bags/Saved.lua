@@ -295,10 +295,33 @@ local NO_COUNTS = {
     [6948] = true, -- Hearthstone
 }
 
--- How many of an item each character has, under its tooltip: whenever some
--- are somewhere other than this character's bags (its bank, the account bank,
--- another character). The game's tooltip never says what a bank holds, and
--- the bags themselves are right there.
+-- What the count lines include (Bags > Bank and alts), read as the tooltip
+-- fills. A setting never saved reads as its default, which is how it worked
+-- before these choices: this character's bags only alongside other counts,
+-- everything else shown.
+--   tipBags     "with" (only next to other counts), "always", or "off"
+--   tipBank     this character's bank
+--   tipAccount  the account bank
+--   tipAlts     other characters: "both", "bank", "bags" or "off"
+--   tipTotal    the Total line
+local function countRules(viewer)
+    viewer = type(viewer) == "table" and viewer or {}
+    local function pick(v, ok, default) return ok[v] and v or default end
+    return {
+        bags = pick(viewer.tipBags, { with = true, always = true, off = true }, "with"),
+        bank = viewer.tipBank ~= false,
+        account = viewer.tipAccount ~= false,
+        alts = pick(viewer.tipAlts, { both = true, bank = true, bags = true, off = true }, "both"),
+        total = viewer.tipTotal ~= false,
+    }
+end
+Saved.CountRules = countRules
+
+-- How many of an item each character has, under its tooltip. By default
+-- whenever some are somewhere other than this character's bags (its bank,
+-- the account bank, another character): the game's tooltip never says what a
+-- bank holds. With "This character's bags" on Always, the bags alone are
+-- enough, so a stack split over many slots gets its total too.
 function Saved.OnTip(tip, data)
     if tip ~= GameTooltip or type(data) ~= "table" then return end
     local viewer = ns.Setting("viewer")
@@ -306,33 +329,39 @@ function Saved.OnTip(tip, data)
     local id = data.id
     if type(id) ~= "number" or (issecretvalue and issecretvalue(id)) then return end
     if NO_COUNTS[id] then return end
+    local rules = countRules(viewer)
     local s = savedCounts()
-    local bank = s.bank[id] and s.bank[id].n or 0
-    local account = s.account[id] and s.account[id].n or 0
-    local any = bank > 0 or account > 0
-    for _, c in ipairs(s.others) do if c.counts[id] then any = true end end
+    local bank = rules.bank and s.bank[id] and s.bank[id].n or 0
+    local account = rules.account and s.account[id] and s.account[id].n or 0
+    local altBags = rules.alts == "both" or rules.alts == "bags"
+    local altBank = rules.alts == "both" or rules.alts == "bank"
+    local alts = {}
+    for _, c in ipairs(s.others) do
+        local t = c.counts[id]
+        local b = t and altBags and t.bags or 0
+        local k = t and altBank and t.bank or 0
+        if b > 0 or k > 0 then alts[#alts + 1] = { c = c, bags = b, bank = k } end
+    end
+    local bags = rules.bags ~= "off" and bagCount(id) or 0
+    local any = bank > 0 or account > 0 or #alts > 0 or (rules.bags == "always" and bags > 0)
     if not any then return end
     local Tips, Style = DUI.Tips, DUI.Style
     local own = DUI.DB.CharKey()
     local _, class = UnitClass("player")
-    local bags = bagCount(id)
     local total = bags + bank
     Tips.Gap()
     if total > 0 then
         Tips.Person(own and own:match("^(.-)%-") or own, where(bags, bank), { Style.ClassTextColor(class) })
     end
-    for _, c in ipairs(s.others) do
-        local t = c.counts[id]
-        if t then
-            Tips.Person(c.name, where(t.bags or 0, t.bank or 0), { Style.ClassTextColor(c.class) })
-            total = total + (t.bags or 0) + (t.bank or 0)
-        end
+    for _, a in ipairs(alts) do
+        Tips.Person(a.c.name, where(a.bags, a.bank), { Style.ClassTextColor(a.c.class) })
+        total = total + a.bags + a.bank
     end
     if account > 0 then
         Tips.Person(L["Account"], tostring(account), Tips.TEXT)
         total = total + account
     end
-    Tips.Person(L["Total"], tostring(total), Tips.LABEL)
+    if rules.total then Tips.Person(L["Total"], tostring(total), Tips.LABEL) end
     -- No Show here: this runs as one of the item's post-calls, and the game's
     -- ProcessInfo shows the tooltip after all of them. A Show from here built
     -- the rich card in the middle of a refill, before the Tooltip module's
