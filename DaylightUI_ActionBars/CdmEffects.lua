@@ -781,7 +781,7 @@ flags:SetScript("OnEvent", function() DUI.SafeCall(Fx.HoldSlides) end)
 -- with its icons.
 Fx.SOUND_GAP = 0.5
 Fx.ARM_MIN = 2           -- seconds; a cast's OnCooldownDone sooner than this was only the GCD
-Fx.SETTLE = 2            -- seconds after entering the world; buffs already up aren't news
+Fx.SETTLE = 2            -- seconds after entering the world or a loading screen: states read again aren't news
 Fx.END_QUIET = 0.5       -- seconds after a new target; its debuffs leaving view didn't end
 
 local heard = setmetatable({}, weak)      -- piece -> when it last sounded
@@ -790,11 +790,18 @@ local wasDown = setmetatable({}, weak)    -- piece -> its buff's last plain down
 local realCool = setmetatable({}, weak)   -- item -> true when this cooldown is real (not a wand shot's)
 local armed = setmetatable({}, weak)      -- item -> when you cast it while its cooldown was unreadable
 local castAt = setmetatable({}, weak)     -- item -> when you last cast its spell (one with a cooldown)
-local enteredAt, targetAt = GetTime(), 0
+local enteredAt, targetAt, loading = nil, 0, false
+
+-- While a loading screen is up and for SETTLE after it (login and /reload too),
+-- spells can read not castable or on cooldown and buffs gone, then come back. The
+-- new state is kept, but coming back from a loading screen isn't something to ring for.
+local function settling()
+    return loading or (enteredAt ~= nil and GetTime() - enteredAt < Fx.SETTLE)
+end
 
 local function playSound(item, button, key)
     local s = Fx.Get(button, key)
-    if s == "none" or type(button) ~= "table" or away[item] then return end
+    if s == "none" or type(button) ~= "table" or away[item] or settling() then return end
     local now = GetTime()
     if heard[button] and now - heard[button] < Fx.SOUND_GAP then return end
     heard[button] = now
@@ -827,10 +834,9 @@ function Fx.BuffMoment(piece, item, isDown, id)
     if was ~= nil and was ~= isDown then tell(isDown and "CooldownBuffDown" or "CooldownBuffUp", item, id) end
     if was == true and not isDown then playSound(item, piece, "buffSound")
     elseif was == false and isDown then
-        -- Really ended, not a new target's debuffs leaving view or a zone change
-        -- or death clearing them all.
-        local now = GetTime()
-        if now - targetAt < Fx.END_QUIET or now - enteredAt < Fx.SETTLE then return end
+        -- Really ended, not a new target's debuffs leaving view or death clearing
+        -- them all (a zone change: playSound waits while settling).
+        if GetTime() - targetAt < Fx.END_QUIET then return end
         local dead = UnitIsDeadOrGhost("player")
         if plainOf(dead) == true then return end
         playSound(item, piece, "buffEndSound")
@@ -838,6 +844,8 @@ function Fx.BuffMoment(piece, item, isDown, id)
 end
 
 DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() enteredAt = GetTime() end)
+DUI.RegisterEvent("LOADING_SCREEN_ENABLED", function() loading = true end)
+DUI.RegisterEvent("LOADING_SCREEN_DISABLED", function() loading, enteredAt = false, GetTime() end)
 DUI.RegisterEvent("PLAYER_TARGET_CHANGED", function() targetAt = GetTime() end)
 
 -- cdState changed from was to now (both plain): ready or on cooldown. quiet = the

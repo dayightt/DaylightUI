@@ -1250,6 +1250,70 @@ end)
 end
 end
 
+-- A player's paladin: the game's Seals row placed as a bar read "Seal of the
+-- Crusader" whichever seal was up, while the client's icon over it showed the real
+-- one. The row links every seal, and the bar took the first linked seal's name. A
+-- row linking several spells (Seals, Curses, Aspects) is none of them: it keeps
+-- its own spell, as the game's settings name it. A row linking one spell's ranks
+-- (Vanish) still times the rank you know.
+local SEALS, CRUSADER, COMMAND, RIGHTEOUS = 1323522, 21082, 20375, 20154
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm game: the Seals row is named and timed as Seals, not the first seal it links (" .. shape .. ")", function()
+    stub.neverSecretAuras = {}
+    local DUI = stub.Load({ actionbars = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "PALADIN", friend = true },
+                        target = { name = "Boar", reaction = 2 } })
+        stub.knownSpells = { [SEALS] = true, [CRUSADER] = true, [COMMAND] = true, [RIGHTEOUS] = true }
+        stub.spells = { [SEALS] = { name = "Seals" }, [CRUSADER] = { name = "Seal of the Crusader" },
+                        [COMMAND] = { name = "Seal of Command" }, [RIGHTEOUS] = { name = "Seal of Righteousness" } }
+        CW.Install({ with = SEALS, known = { RIGHTEOUS, CRUSADER, COMMAND, SEALS }, showAll = true })
+    end })
+    stub.RunTimers()
+    DUI.DB.General().motion = false
+    local AB = stub.actionbars
+    local D = AB.CdmData
+    local id = CW.ID(SEALS, ESSENTIAL)
+    local set = D.Current()
+    D.AddPiece(set, id, shape, 0, 0)
+    pass(AB)
+    T.eq(AB.CdmOwn.TimedSpell(id), SEALS, "the row's own spell, not Seal of the Crusader's rank")
+    if shape == "bar" then
+        local f = AB.CdmBars.AuraFrame(id) or AB.CdmBars.CooldownFrame(id)
+        T.truthy(f, "Daylight UI draws it (drawn by " .. tostring(AB.CdmRows.DrawnBy(id)) .. ")")
+        if not f then return end
+        T.eq(f.Bar.Name:GetText(), "Seals", "named as the game names the row")
+        T.eq(f.cooldownInfo.spellID, SEALS)
+    end
+    stub.knownSpells = {}
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
+T.test("cdm game: a row linking one spell's ranks still times the rank you know (Vanish)", function()
+    local VANISH_ROW, VANISH_1, VANISH_2 = 11327, 1856, 1857
+    stub.neverSecretAuras = {}
+    local opts = { with = VANISH_ROW, known = { VANISH_1, VANISH_2 }, showAll = true, info = {} }
+    local DUI = stub.Load({ actionbars = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "ROGUE", friend = true },
+                        target = { name = "Boar", reaction = 2 } })
+        stub.knownSpells = { [VANISH_1] = true, [VANISH_2] = true }
+        CW.Install(opts)
+    end })
+    stub.RunTimers()
+    local AB = stub.actionbars
+    local id = CW.ID(VANISH_ROW, UTILITY)
+    T.truthy(id, "the game's Vanish row")
+    -- The row names its buff's spell, in no family of its own: only its links
+    -- (Vanish's ranks and its buffs) say which spell it is.
+    opts.info[id] = { spellID = VANISH_ROW }
+    stub.FireEvent("SPELLS_CHANGED")
+    pass(AB)
+    T.eq(AB.CdmData.Info(id).spellID, VANISH_ROW)
+    T.eq(AB.CdmOwn.TimedSpell(id), VANISH_2, "the highest Vanish rank you know")
+    stub.knownSpells = {}
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A player's paladin: Devotion Aura and Righteous Fury placed as reminders, Buff up
 -- Hide, so each shows only while its buff is missing. With both buffs up they
 -- stayed on screen in town, recast or not. The game's buff row set to show only in

@@ -2892,6 +2892,60 @@ T.test("cdm sounds: usable sounds as the condition comes true, not as rage comes
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player's rogue: Shank's "Sound when usable" rang as every loading screen ended.
+-- While the screen is up the spells read not castable (or on cooldown), and the
+-- first read after it is no news: it's kept, but nothing sounds. Login and /reload
+-- (no loading screen event of ours, only entering the world) too.
+T.test("cdm sounds: a loading screen ending sets off no usable, ready or buff sound", function()
+    local DUI, AB, set, ess, bars = fxWorld()
+    local Fx = AB.CdmEffects
+    local cds = withCooldowns(ess)
+    local can = { [111] = true }
+    C_Spell.IsSpellUsable = function(sid) return can[sid] == true, false end
+    T.truthy(AB.CdmData.SetSpellValue(set, 11, "usableSound", "kit:353423"))
+    T.truthy(AB.CdmData.SetSpellValue(set, 11, "readySound", "kit:353402"))
+    T.truthy(AB.CdmData.SetSpellValue(set, 21, "buffSound", "dui:done"))
+    local got = listenAlerts(DUI)
+    local function usableEvent() stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers() end
+    cds[111] = { duration = 0 }
+    pass(AB)
+    usableEvent()
+    T.eq(#got, 0, "usable from the start: nothing changed")
+    local piece = set.pieces[21]
+    Fx.BuffMoment(piece, bars[1], false)
+    -- A loading screen: the spell reads not castable and on cooldown, the buff gone.
+    stub.Advance(10)
+    stub.FireEvent("LOADING_SCREEN_ENABLED")
+    can[111] = false
+    cds[111] = { duration = 8, isOnGCD = false }
+    cdEvent()
+    usableEvent()
+    Fx.BuffMoment(piece, bars[1], true)
+    stub.Advance(4)
+    stub.FireEvent("PLAYER_ENTERING_WORLD"); stub.RunTimers()
+    stub.Advance(1)
+    stub.FireEvent("LOADING_SCREEN_DISABLED")
+    -- In the world again: castable, off cooldown, the buff back.
+    can[111] = true
+    cds[111] = { duration = 0 }
+    cdEvent()
+    usableEvent()
+    Fx.BuffMoment(piece, bars[1], false)
+    T.deq(got, {}, "the loading screen ending is no news")
+    -- Entering the world alone (login, /reload) settles the same way.
+    stub.Advance(Fx.SETTLE + 1)
+    can[111] = false; usableEvent()
+    stub.FireEvent("PLAYER_ENTERING_WORLD"); stub.RunTimers()
+    can[111] = true; usableEvent()
+    T.deq(got, {}, "nor a reload's first read")
+    -- Settled: a real change sounds again.
+    stub.Advance(Fx.SETTLE + 1)
+    can[111] = false; usableEvent()
+    can[111] = true; usableEvent()
+    T.deq(got, { "kit:353423" }, "Shank turning usable in play still sounds")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("cdm sounds: a game buff item sounds as it shows, even collapsed out of the layout", function()
     local DUI, AB, set, ess, bars = fxWorld()
     T.truthy(AB.CdmData.SetSpellValue(set, 21, "buffSound", "dui:done"))
@@ -3479,6 +3533,7 @@ T.test("cdm sounds: a buff's end sound plays once as it drops, not for a new tar
     local got = listenAlerts(DUI)
     local h, p = AB.CdmAuras.Frame(41), set.pieces[41]
     T.truthy(h.wantsUp, "the holder asks whether it's up")
+    stub.FireEvent("PLAYER_ENTERING_WORLD"); stub.RunTimers()
     Fx.BuffMoment(p, h, false)
     Fx.BuffMoment(p, h, true)
     T.eq(#got, 0, "just entered the world")
