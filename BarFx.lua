@@ -421,6 +421,27 @@ local function index(s)
     listenHits()
 end
 
+-- The API part that names a bar's fill on the frame holding it (unit frames
+-- and plates: "healthFill"/"powerFill", cast bars: "fill").
+BarFx.FILL_PARTS = { health = "healthFill", power = "powerFill", cast = "fill" }
+BarFx.CLAIM_DEPTH = 3   -- a plate's health bar sits two frames under the plate
+
+-- Whether a plugin claimed this bar's fill (DaylightUI.API's Paint, owns): its
+-- fill is the plugin's, so no style is laid over it. A table read while no
+-- plugin claims anything.
+local function claimed(s)
+    local R = DUI.APIReport
+    local part = BarFx.FILL_PARTS[s.kind or ""]
+    if not (part and type(R) == "table" and R.OwnedOn) then return false end
+    local f = s.bar
+    for _ = 1, BarFx.CLAIM_DEPTH do
+        f = f.GetParent and f:GetParent()
+        if not f then return false end
+        if R.OwnedOn(f, part) == true then return true end
+    end
+    return false
+end
+
 local function stop(s)
     if s.flow then
         stopFlow(s.flow)
@@ -432,7 +453,8 @@ local function stop(s)
 end
 
 local function apply(s)
-    local style = BarFx.Pick(s)
+    s.claimed = claimed(s)
+    local style = not s.claimed and BarFx.Pick(s) or nil
     local bar = s.bar
     if style and bar.GetOrientation and bar:GetOrientation() == "VERTICAL" then style = nil end
     if not style then stop(s); return end
@@ -611,6 +633,23 @@ end
 DUI.RegisterEvent("LOADING_SCREEN_DISABLED", BarFx.Restart)
 
 DUI.On("StyleChanged", BarFx.Refresh)
+
+-- A plugin started or stopped painting: bars whose fill it claimed or let go
+-- of drop or take back their style. A frame later, since a painter that stops
+-- says so before its claims are let go. Only those bars, so Flow elsewhere
+-- doesn't restart.
+local claimsQueued = false
+function BarFx.RecheckClaims()
+    claimsQueued = false
+    for _, s in pairs(worn) do
+        if claimed(s) ~= (s.claimed == true) then apply(s) end
+    end
+end
+DUI.On("PluginsChanged", function()
+    if claimsQueued then return end
+    claimsQueued = true
+    C_Timer.After(0, BarFx.RecheckClaims)
+end)
 
 -- Samples: a bar of each kind in Daylight UI's look, following the picks
 -- (options page, the setup guide, the question after an update). A sample
