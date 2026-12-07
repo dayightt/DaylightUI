@@ -17,6 +17,7 @@ DUI.PatchNotes = {
         { "Unit frames", "Turn off the elite dragon (and a square portrait's gold frame) on the target to show the small elite crest instead, and drag the crest anywhere in Design mode" },
         { "Unit frames", "A portrait moved off its frame can have its own fade, so it stays while the frame fades or fades on its own (each frame's Portrait fade card), or join a fade group on General > Fade" },
         { "Plugins", "Plugins can show and change Daylight UI's settings in their own windows, and keep their own fonts when Daylight UI's font is on the game's text" },
+        { "Cooldown Manager", "Group background: a panel behind a whole group of spells, like the action bars' Bar background, with its own color, border and padding (a group's card, Group tab)" },
     }, changed = {
         { "Cooldown Manager", "All the Cooldown Manager's icon settings (shape, border, glow, zoom, text and cooldown shade) are on its own options page now, not mixed in with the action bars" },
     }, fixed = {
@@ -26,6 +27,7 @@ DUI.PatchNotes = {
         { "Guild", "The guild window's chat shows what was said while you were offline again, as the game's window did" },
         { "Loot rolls", "Ctrl-clicking a roll's item in a fight opens the dressing room once the fight ends (at once if it's already open), as in Daylight UI's other windows; holding Ctrl over the item shows the try-on cursor" },
         { "Unit frames", "The cast bar inside the target and focus frames no longer shows dark under the power bar when the power bar was moved up in Layers" },
+        { "Unit frames", "No more error in dungeons, raids and battlegrounds when a frame has parts reordered in Layers" },
         { "Action bars", "A button border thicker than 2px keeps the Border color you picked all the way through, instead of turning brown inside (black stays black)" },
     } },
     { version = "2.6.4", date = "2026-12-06", summary = "Crisp angled bar ends, Slosh as liquid in glass, and a big batch of fixes.", changed = {

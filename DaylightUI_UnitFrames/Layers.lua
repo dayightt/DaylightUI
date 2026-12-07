@@ -274,8 +274,9 @@ local function topOf(frame)
     local top = frame:GetFrameLevel()
     if gameOwned(frame) then return top + 2 end
     -- A frame inside it that Layers placed is a part of its own.
+    -- So is one the game has locked: its level can't be read or set.
     for _, c in ipairs({ frame:GetChildren() }) do
-        if not c.layerOwn then top = math.max(top, topOf(c)) end
+        if not c.layerOwn and ns.UF.LevelOf(c) then top = math.max(top, topOf(c)) end
     end
     return top
 end
@@ -283,7 +284,7 @@ local function lowOf(frame)
     local low = frame:GetFrameLevel()
     if gameOwned(frame) then return low end
     for _, c in ipairs({ frame:GetChildren() }) do
-        if not c.layerOwn then low = math.min(low, lowOf(c)) end
+        if not c.layerOwn and ns.UF.LevelOf(c) then low = math.min(low, lowOf(c)) end
     end
     return low
 end

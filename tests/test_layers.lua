@@ -517,3 +517,22 @@ T.test("layers: moving one part leaves every other pair drawing the same way rou
     end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("layers: a frame the game has locked inside a part is left out, and the parts still take their places", function()
+    local _, ns, f = freeTarget()
+    local L = ns.Layers
+    -- The game's own frames turn up inside Daylight UI's (an aura icon it draws
+    -- there) and refuse every call from an addon while auras are secret.
+    local inHealth = CreateFrame("Frame", nil, f.health)
+    local inPortrait = CreateFrame("Frame", nil, f.portraitHolder)
+    inHealth.__forbidden, inPortrait.__forbidden = true, true
+    place(ns, "target", "power", "portrait")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(L.LowOf(f.freePower) > L.TopOf(f.portraitHolder), "power over the whole portrait")
+    place(ns, "target", "health", "power")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(L.LowOf(f.health) > L.TopOf(f.freePower), "health over the power bar")
+    L.Reset("target")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

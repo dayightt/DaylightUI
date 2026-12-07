@@ -1068,22 +1068,32 @@ end
 -- portrait changes level: its offset is noted the first time it is seen, before
 -- the portrait moves, and set again outright, so the ring stays over the band
 -- whether or not the client moves children along with their parent.
+-- A frame's level, or nil for one the game has locked: its own frames can sit
+-- inside Daylight UI's (an aura icon it draws there) and refuse every call from
+-- an addon while auras are secret. Those are left where the game puts them.
+local function levelOf(frame)
+    local ok, level = pcall(frame.GetFrameLevel, frame)
+    if ok and type(level) == "number" and not isSecret(level) then return level end
+end
 local function noteLevels(frame)
     for _, c in ipairs({ frame:GetChildren() }) do
-        if type(c.levelOffset) == "nil" then c.levelOffset = c:GetFrameLevel() - frame:GetFrameLevel() end
-        noteLevels(c)
+        local level = levelOf(c)
+        if level then
+            if type(c.levelOffset) == "nil" then c.levelOffset = level - frame:GetFrameLevel() end
+            noteLevels(c)
+        end
     end
 end
 -- A frame a player placed in Layers keeps its level (c.layerOwn).
 local function relevel(frame)
     for _, c in ipairs({ frame:GetChildren() }) do
-        if c.levelOffset and not c.layerOwn then
+        if c.levelOffset and not c.layerOwn and levelOf(c) then
             c:SetFrameLevel(frame:GetFrameLevel() + c.levelOffset)
             relevel(c)
         end
     end
 end
-UF.NoteLevels, UF.Relevel = noteLevels, relevel
+UF.NoteLevels, UF.Relevel, UF.LevelOf = noteLevels, relevel, levelOf
 
 -- Puts the portrait, and the status icons that ride on it, on the frame or in
 -- its holder. Pieces inside the secure frame can't be anchored to a frame of
