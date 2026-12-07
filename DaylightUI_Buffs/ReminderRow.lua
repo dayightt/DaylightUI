@@ -892,8 +892,10 @@ end
 -- The row isn't a window, so the game's Select (left menu button, "focus the
 -- interface") finds nothing to focus while it shows by itself (leaving an inn).
 -- It's one of Daylight UI's pieces Select steps through (Pad.HudAdd), while it
--- has icons you can click: the D-pad steps through the icons, A clicks the
--- cast button over the one picked (the same as a left click), B goes back.
+-- shows icons. Every icon is a stop, buffs someone else gives too: the D-pad
+-- steps through them, A clicks the cast button over the one picked when it has
+-- one (the same as a left click), X hides it (the same as a middle click), B
+-- goes back.
 -- Set up only in the Gamepad profile (Pad.Profile; changing profile needs a
 -- reload): every other profile gets none of this, not even the HudChanged
 -- call each time the row places its buttons.
@@ -905,10 +907,14 @@ function Row.ButtonOf(tile)
     end
 end
 
+-- Every icon the row shows is a stop, also one you can't cast yourself (a
+-- buff someone else in the group gives, missing after you died): X hides it,
+-- as a middle click does, and A casts the ones with a cast button.
 local function padTiles()
     local list = {}
     for _, t in ipairs(Row.active) do
-        if t:IsShown() and not t.leaving and Row.ButtonOf(t) then list[#list + 1] = t end
+        local e = t.entry
+        if t:IsShown() and not t.leaving and e and not e.sample then list[#list + 1] = t end
     end
     return list
 end
@@ -932,10 +938,14 @@ function Row.SetupPad()
               if not e then return nil end
               return e.item and (USE or L["Use"]) or (CONTEXT_ACTION_LABEL_CAST or L["Cast"])
           end,
+          when = function(t) return t ~= nil and Row.ButtonOf(t) ~= nil end,
           secure = function(t)
               local b = t and Row.ButtonOf(t)
               return b and { type = "click", clickbutton = b } or nil
           end },
+        { key = "X", label = function() return HIDE or L["Hide"] end,
+          when = function(t) return t ~= nil and t.entry ~= nil end,
+          run = function(t) if t and t.entry then hideKey(t.entry.key) end end },
     }
     DUI.Pad.Follow(holder, function() DUI.Pad.Leaving(holder) end, true)
     DUI.Pad.HudAdd(holder, function() return #padTiles() > 0 end, DUI.Pad.HUD_ORDER.reminders)
