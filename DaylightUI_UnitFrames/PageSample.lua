@@ -30,6 +30,7 @@ local function db() return ns.module and ns.module.db end
 
 local function at(field) return function(f) return f[field] end end
 local function status(icon) return function(f) return f.status and f.status.icons[icon] end end
+local function restOrSwords(f) return f.status and { f.status.icons.rest, f.status.icons.combat } end
 
 -- The name: its tab (a tile's own when its name sits outside it), or the text
 -- itself when it sits on the bar (or on a style's name row, which it shares
@@ -114,7 +115,8 @@ PageSample.PARTS = {
     { label = "Leader crown", at = at("leaderIcon"), keys = { "%s.showLeader", "%s.leaderPos", "%s.leaderPx" },
       move = { spot = "%s.leaderPos", x = "%s.leaderX", y = "%s.leaderY" }, size = { s = "%s.leaderPx" } },
     { label = "PvP flag", at = status("pvp"), keys = { "%s.showPvP", "%s.pvpSize" } },
-    { label = "Resting", at = status("rest"), keys = { "%s.showResting", "%s.restSize", "%s.restPos" },
+    -- The combat swords stand in the Zzz's place, so they open the same rows.
+    { label = "Resting", at = restOrSwords, keys = { "%s.showResting", "%s.showCombat", "%s.restSize", "%s.restPos" },
       move = { spot = "%s.restPos", x = "%s.restX", y = "%s.restY" } },
     { label = "Role icon", at = roleRegion, keys = { "%s.showRole", "%s.rolePos", "%s.roleSize" },
       move = { spot = "%s.rolePos", x = "%s.roleX", y = "%s.roleY" }, size = { s = "%s.roleSize" } },
@@ -423,9 +425,11 @@ end
 -- Who the sample is: you on your own frame, test mode's units elsewhere.
 local function sampleUnit(id)
     if id == "player" then
-        -- Resting, so the Zzz shows on the page and can be picked and dragged.
+        -- Resting, so the Zzz shows on the page and can be picked and dragged,
+        -- and fighting, so with Combat icon on its swords show there instead.
         local s = ns.Sample.You()
         s.rest = true
+        s.combat = true
         return s
     end
     if id == "arena" then return ns.Arena.SAMPLES[1] end

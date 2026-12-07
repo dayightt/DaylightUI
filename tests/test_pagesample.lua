@@ -577,6 +577,34 @@ T.test("the resting Zzz drags in Design mode", function()
     T.eq(part.move.xKey, "player.restX"); T.eq(part.move.yKey, "player.restY")
 end)
 
+-- With Combat icon on, the sample is in a fight: its swords show in the Zzz's
+-- place, and a click on them opens the Zzz's rows.
+T.test("the player's sample shows the combat swords while Combat icon is on", function()
+    local DUI, ns = load()
+    local function restingPart(s)
+        local out = {}
+        for _, p in ipairs(s.Parts()) do if p.label == "Resting" then out[#out + 1] = p end end
+        return out
+    end
+    local s = sample(ns, "player")
+    local icons = s.f.status.icons
+    T.falsy(icons.combat:IsShown(), "off: no swords")
+    T.truthy(icons.rest:IsShown(), "off: the Zzz")
+    DUI:Set("UnitFrames", "player.showCombat", true)
+    s.Refresh(600, 120)
+    T.truthy(icons.combat:IsShown(), "on: the swords")
+    T.falsy(icons.rest:IsShown(), "in the Zzz's place")
+    local parts = restingPart(s)
+    T.eq(#parts, 1, "one spot to pick")
+    local part = parts[1]
+    T.eq(part.region, icons.combat, "the swords themselves")
+    local have = {}
+    for _, k in ipairs(part.keys) do have[k] = true end
+    T.truthy(have["player.showResting"] and have["player.restSize"] and have["player.showCombat"], "the Zzz's rows")
+    T.truthy(part.move and part.move.spotKey == "player.restPos", "and they drag by the Zzz's spot")
+    T.eq(#s.missing, 0, tostring(s.missing[1]))
+end)
+
 -- A Cast bar chip next to the Frame one: the bar on its own, drawn from its settings.
 T.test("cast bars on a frame's strip: a chip shows the bar, with its settings behind a click", function()
     local DUI, ns = load()
