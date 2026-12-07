@@ -4880,12 +4880,12 @@ function UF.UpdateRole(f, sample)
 end
 
 -- Your own frame goes red while you're in combat, the way a target's does
--- while it's on you.
+-- while it's on you. It follows the fight's start and end events, like the
+-- game's own player frame: the unit's combat flag can lag them, still off as
+-- the fight starts and still on after it ends.
 function UF.UpdateCombat(f)
     if not f.spec.combat or f.test then return end
-    local fighting = UnitAffectingCombat(f.unitToken)
-    if isSecret(fighting) then fighting = InCombatLockdown() end
-    UF.ApplyThreat(f, fighting == true and "aggro" or nil)
+    UF.ApplyThreat(f, UF.fighting and "aggro" or nil)
 end
 
 -- Dead, ghost or offline, or nil. Each flag may be secret, and a secret one

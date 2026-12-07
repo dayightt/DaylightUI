@@ -626,6 +626,25 @@ T.test("your own ring, or name tab, goes red while you're in combat", function()
     T.isnil(DaylightUI.Style.GetShell(f.tab).opts.borderColor, "turned off")
 end)
 
+-- The unit's combat flag can lag the combat events: still off when the fight
+-- starts and still on when it ends. The ring follows the events, like the
+-- game's own player frame.
+T.test("your own red ring follows the fight, not the lagging combat flag", function()
+    local _, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", health = 5, maxHealth = 5 }
+    end)
+    local p = ns.frames.player.portrait
+    stub.units.player.combat = false
+    stub.EnterCombat()
+    settle()
+    T.truthy(p.threatBand:IsShown(), "red as the fight starts")
+    stub.units.player.combat = true
+    stub.LeaveCombat()
+    settle()
+    T.falsy(p.threatBand:IsShown(), "back once it ends")
+    T.falsy(p.fill:IsShown())
+end)
+
 T.test("status icons: leader crown, resting and level, on the ring or the tab", function()
     local DUI, ns = login(function()
         stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 25, leader = true }
@@ -1811,11 +1830,9 @@ T.test("no portrait and no name tab: icons beside the frame, combat and elite on
         T.truthy(pt:find("RIGHT") and rp:find("LEFT"), key .. " beside the outer end")
     end
     local shell = DaylightUI.Style.GetShell(f)
-    stub.units.player.combat = true
-    ns.UF.UpdateCombat(f)
+    stub.EnterCombat()
     T.rgb(shell.opts.borderColor, ns.UF.THREAT_COLORS.aggro, "in a fight the frame's border goes red")
-    stub.units.player.combat = false
-    ns.UF.UpdateCombat(f)
+    stub.LeaveCombat()
     T.isnil(shell.opts.borderColor, "and back")
 
     local t = ns.frames.target

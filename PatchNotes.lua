@@ -14,11 +14,12 @@ DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Battlegrounds", "The battleground timers and start countdown bar can have their own borders, shadows and background (QoL > Battlegrounds)" },
     }, fixed = {
-        { "General", "Borders with a lot of corner rounding no longer show a thin see-through line at each end of the corners" },
+        { "General", "Borders with a lot of corner rounding no longer show a see-through line at the ends of each corner, or a dark wedge inside it on thick borders" },
         { "Proc Alerts", "Overpower's alert no longer lights up for warriors who haven't learned Overpower yet" },
         { "Proc Alerts", "The proc you're setting up is picked at the top of the Proc Alerts page, above the settings it changes" },
         { "Character", "Stats like critical strike now update while the character window is open when a buff, talent point or weapon skill changes them" },
         { "Unit frames", "The leader tools and pull timer settings moved from the Raid 10 page to their own page under Extras, since they work in a party too" },
+        { "Unit frames", "Your portrait's red ring in combat turns red when a fight starts and back when it ends, instead of the other way round" },
         { "Bags", "Baganator imports bring over more groups: mounts, pets, ore, fish and other short type words, and long lists of names" },
     } },
     { version = "2.7", date = "2026-12-06", summary = "Border glow, a ghost bar on unit frames, nameplate borders and cast text, and lots of fixes.", new = {
