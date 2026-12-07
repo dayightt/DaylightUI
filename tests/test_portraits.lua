@@ -45,6 +45,74 @@ T.test("NPCs, and players whose class is secret, show their face", function()
     T.eq(f.portrait.icon.__portraitUnit, "target")
 end)
 
+-- In a battleground the game hides a player's class, and the client refuses a
+-- secret file name. The portrait gets a copy per class, each in the player's
+-- icon style and class picks, each in a clipping window hung off a bar that
+-- holds the secret class id: only the class's own window lands on the
+-- portrait (the nameplates' trick for class-colored names).
+local function hiddenCopies(f)
+    local p = f.portrait
+    local h = p.hiddenIcons
+    T.truthy(h, "the copies are built")
+    T.truthy(issecretvalue(h.sel.__value), "the secret id goes straight into the bar")
+    for token, id in pairs(DaylightUI.Gradients.CLASS_IDS) do
+        local win = h.wins[token]
+        if win then
+            T.truthy(win.__clips, token .. " window clips")
+            local _, rel, _, x = win:GetPoint(1)
+            T.eq(rel, h.sel:GetStatusBarTexture(), token .. " hangs off the fill's end")
+            T.eq(x, -(id - 1) * h.slot, token .. " lands on the portrait only at its own id")
+            local _, at = h.icons[token]:GetPoint(1)
+            T.eq(at, p, "the picture stays on the portrait; only its window moves")
+        end
+    end
+    return p, h
+end
+
+T.test("a battleground player whose class is hidden shows the picked class icon", function()
+    local DUI, ns = login(function()
+        stub.installedAddOns.JiberishIcons = true
+    end)
+    DUI:Set("UnitFrames", "portraits.icons", "fabledpixelsv2")
+    DUI:Set("UnitFrames", "portraits.classIcons.WARRIOR", "spec:72")
+    stub.RunTimers()
+    local f = ns.frames.target
+    stub.units.target = { name = "Moo", isPlayer = true, class = "WARRIOR", classHidden = true, reaction = 2 }
+    ns.UF.UpdateAll(f, true)
+    local p, h = hiddenCopies(f)
+    T.eq(stub.Plain(h.sel.__value), 1, "the warrior's id")
+    T.falsy(p.icon:IsShown(), "the plain icon steps aside")
+    T.eq(p.icon.__portraitUnit, nil, "not the face")
+    T.falsy(p.model:IsShown())
+    local pack = "Interface\\AddOns\\JiberishIcons\\Media\\"
+    T.eq(h.icons.WARRIOR.__texture, pack .. "Spec\\fabledspecializations.tga", "the warrior's own pick")
+    T.eq(h.icons.MAGE.__texture, pack .. "Class\\fabledpixelsv2.tga", "the others in the icon style")
+    T.truthy(h.wins.WARRIOR:IsShown() and h.icons.WARRIOR:IsShown())
+    T.eq(h.icons.WARRIOR.__texCoord[1] > h.icons.WARRIOR.__texCoord[2], true, "mirrored on the target")
+    T.eq(h.masks.WARRIOR.__texture, p.mask.__texture, "cropped like the portrait")
+    T.eq(h.masks.WARRIOR:GetWidth(), p.mask:GetWidth())
+
+    -- A plain class again: the copies go away.
+    stub.units.target = { name = "Bob", isPlayer = true, class = "MAGE", reaction = 2 }
+    ns.UF.UpdateAll(f, true)
+    T.falsy(h.sel:IsShown())
+    T.falsy(h.wins.WARRIOR:IsShown())
+    T.truthy(p.icon:IsShown())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("your own hidden class in a battleground shows on your portrait, not mirrored", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "DRUID", classHidden = true, health = 5, maxHealth = 10 }
+    end)
+    ns.UF.UpdateAll(ns.frames.player, true)
+    local _, h = hiddenCopies(ns.frames.player)
+    T.eq(stub.Plain(h.sel.__value), 11)
+    T.eq(h.icons.DRUID.__texture, DUI.MEDIA .. "class\\druid.tga")
+    T.eq(h.icons.DRUID.__texCoord[1], 0, "not mirrored")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("2D, 3D and no portrait", function()
     local DUI, ns = login(function()
         stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE" }
