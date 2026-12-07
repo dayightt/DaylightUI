@@ -491,7 +491,10 @@ local function padUI() return DUI.Pad ~= nil and DUI.Pad.On() == true end
 local function socialHint(guild)
     gap()
     local fight = InCombatLockdown()
-    if not padUI() or DT.OpenClick("social") then
+    -- Friends opens only through the game's own button (DT.WindowOver, DT.GuildOver):
+    -- ToggleFriendsFrame from here would run its panel code under Daylight UI's
+    -- taint, and the world map opened next would have its protected calls blocked.
+    if DT.OpenClick("social") then
         hint(fight and L["Click: friends (after combat)"] or L["Click: friends"])
     end
     if guild then hint(fight and L["Right-click: guild (after combat)"] or L["Right-click: guild"]) end
@@ -520,12 +523,14 @@ local function openCharacter()
         if charInFight() then DUI.Char.Follow.ToggleInFight() end
         return
     end
-    if not padUI() then call(_G.ToggleCharacter, "PaperDollFrame") end
+    -- Out of a fight the click is the game button's own (DT.WindowOver). Without
+    -- it, Daylight UI's window opens by itself: the game's opened from here would
+    -- run its panel code under Daylight UI's taint, and the world map opened next
+    -- would have its protected calls blocked.
+    local follow = DUI.Char and DUI.Char.Follow
+    if not padUI() and follow and follow.TogglePage then follow.TogglePage("PaperDollFrame") end
 end
-local function openFriends()
-    if InCombatLockdown() or padUI() then return end
-    call(_G.ToggleFriendsFrame)
-end
+
 -- The game's clock window (alarm and stopwatch). Its own minimap clock sits in
 -- the hidden minimap cluster, so Daylight UI's clocks take its click: open the
 -- window, or turn a ringing alarm off. Out of a fight that click is the game
@@ -874,10 +879,7 @@ function DT.GuildOver(slot)
         guildCaster = DUI.Win.Caster({ name = "DaylightUIDataGuild",
             above = function() return guildCaster and guildCaster.over end,
             enter = function(s) if s.enter then s.enter(s) end end,
-            leave = function(s) if s.leave then s.leave(s) end end,
-            post = function(s, button)
-                if s.key == "social" and button ~= "RightButton" and not guildCaster.friends then openFriends() end
-            end })
+            leave = function(s) if s.leave then s.leave(s) end end })
     end
     local c = guildCaster
     if c.button and c.button.row == slot and c.button:IsShown() then return end
@@ -885,7 +887,6 @@ function DT.GuildOver(slot)
     if slot.key == "social" then
         -- A left-click is friends, through the game's own button when it has one.
         local friends = DT.OpenClick("social")
-        c.friends = friends ~= nil
         c.Over(slot, { type1 = friends and "macro" or nil, macrotext1 = friends,
                        type2 = "macro", macrotext2 = DT.GUILD_CLICK })
     else
@@ -1222,9 +1223,6 @@ DT.TEXTS = {
             end
             socialHint(inGuild)
         end,
-        click = function(button)
-            if button ~= "RightButton" then openFriends() end
-        end,
         over = function(slot) DT.GuildOver(slot) end },
     friends = { name = "Friends", events = { "FRIENDLIST_UPDATE", "BN_FRIEND_ACCOUNT_ONLINE", "BN_FRIEND_ACCOUNT_OFFLINE",
                                              "BN_CONNECTED", "BN_DISCONNECTED" },
@@ -1233,7 +1231,7 @@ DT.TEXTS = {
             local v = value(tostring(n or DT.ReadFriends()))
             return word(L["Friends"] .. " ") .. v, v
         end,
-        tip = function() friendsTip(); socialHint(false) end, click = openFriends, opens = "social" },
+        tip = function() friendsTip(); socialHint(false) end, opens = "social" },
     guild = { name = "Guild", events = { "GUILD_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE" },
         count = function() return DT.ReadGuild() end,
         text = function(n)

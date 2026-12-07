@@ -74,6 +74,20 @@ T.test("texts: health goes whole to the client's formatting, secret or not", fun
     T.eq(stub.Text(f.extraTexts[1]), "62%")
 end)
 
+T.test("texts: a health text on a dead target follows Show DEAD", function()
+    local DUI, ns = login()
+    ns.Texts.Add("target", "health")
+    stub.RunTimers()
+    stub.units.target = { name = "Mob", reaction = 2, dead = true, health = 0, maxHealth = 100, pct = 0 }
+    local f = ns.frames.target
+    ns.UF.UpdateHealth(f, true)
+    T.eq(stub.Text(f.extraTexts[1]), DUI.L["DEAD"], "on by default")
+    DUI:Set("UnitFrames", "target.showDead", false)
+    stub.RunTimers()
+    ns.UF.UpdateHealth(f, true)
+    T.eq(stub.Text(f.extraTexts[1]), "", "off: blank")
+end)
+
 T.test("texts: a name text follows the last-name switch; class shows for players only", function()
     local DUI, ns = login()
     ns.Texts.Add("target", "name")

@@ -1320,12 +1320,25 @@ local function skipOnPad(frames, on)
     end, "journal:padskip")
 end
 
+-- Only the game's own pieces go see-through: the ones its layout names on the
+-- panel (the list, the tabs, the legend). Another addon's panel or tab docked in
+-- the log is left alone, or it stayed invisible when the player picked it.
+function Journal.GamePieces(qm)
+    local own = {}
+    for _, v in pairs(qm) do
+        if type(v) == "table" then own[v] = true end
+    end
+    return own
+end
+
 function Journal.Veil(on)
     local qm = Journal.Panel()
     if not qm then return end
     local frames = {}
+    local own = Journal.GamePieces(qm)
     local function each(o)
         if o == f or type(o) ~= "table" or type(o.SetAlpha) ~= "function" then return end
+        if not own[o] and veiled[o] == nil then return end
         if on then
             if veiled[o] == nil then veiled[o] = o:GetAlpha() or 1 end
             o:SetAlpha(0)
@@ -1336,7 +1349,7 @@ function Journal.Veil(on)
     end
     for _, c in ipairs({ qm:GetChildren() }) do
         each(c)
-        if c ~= f then frames[#frames + 1] = c end
+        if c ~= f and own[c] then frames[#frames + 1] = c end
     end
     for _, r in ipairs({ qm:GetRegions() }) do each(r) end
     skipOnPad(frames, on)
@@ -1418,6 +1431,18 @@ function Journal.Covered(qm)
     return false
 end
 
+-- Another addon's tab picked in the log (ForeverCore's shared quest log tabs,
+-- Shortest Path's Nearby services) hides every one of the log's own content
+-- frames and shows its panel in their place, the log itself staying open.
+function Journal.OtherTab(qm)
+    local frames = qm.ContentFrames
+    if type(frames) ~= "table" or frames[1] == nil then return false end
+    for _, c in ipairs(frames) do
+        if type(c) == "table" and type(c.IsShown) == "function" and c:IsShown() then return false end
+    end
+    return true
+end
+
 -- Looked at every COVER_EVERY on the holder's tick (it walks the log's children),
 -- at once from the map's hooks. While stepped aside the holder is hidden, so a
 -- slow ticker looks for the panel going away, and stops with it or the map.
@@ -1483,8 +1508,10 @@ function Journal.Follow()
             f:SetPoint("BOTTOMRIGHT", qm, "BOTTOMRIGHT")
         end
     end
-    stepAside(covered)
-    if covered then
+    -- Read every time: picking a tab should swap the panels at once.
+    local away = covered or Journal.OtherTab(qm)
+    stepAside(away)
+    if away then
         if holder:IsShown() then holder:Hide() end
         return
     end

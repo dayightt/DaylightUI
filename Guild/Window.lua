@@ -489,7 +489,7 @@ local function shut(f)
     DUI.Fire("GuildClosed")
 end
 
--- Close this one now; the game's closes its own way (HideUIPanel). The game's frame
+-- Close this one now and the game's with it (Win.HideGame). The game's frame
 -- isn't protected (seen in game), so this works in a fight too.
 function Window.Close()
     local f = Window.frame
@@ -498,7 +498,7 @@ function Window.Close()
     if P and P.Leave then P.Leave() end
     shut(f)
     local g = Window.Game()
-    if g and g:IsShown() then HideUIPanel(g) end
+    if g and g:IsShown() then Win.HideGame(g) end
 end
 
 -- Which window opens, Daylight UI's or the game's own (Win.Swap): the header's swap
@@ -512,7 +512,7 @@ function Window.GiveAway()
     local f, g = Window.frame, Window.Game()
     if f and Win.IsOpen(f) then shut(f) end
     if not (Window.follow and g) or InCombatLockdown() then return end
-    if g:IsShown() then HideUIPanel(g) end
+    if g:IsShown() then Win.HideGame(g) end
     Win.Followers.Release(Window.follow, "guild")
 end
 
@@ -529,7 +529,7 @@ function Window.Lend()
     local f, g = Window.frame, Window.Game()
     if f and Win.IsOpen(f) then shut(f) end
     if not (Window.follow and g) or InCombatLockdown() then return false end
-    if g:IsShown() then HideUIPanel(g) end
+    if g:IsShown() then Win.HideGame(g) end
     return Win.Followers.Hand(Window.follow, "guild")
 end
 
@@ -568,10 +568,10 @@ end
 function Window.TakeBack()
     local g = Window.Game()
     if not (Window.follow and g and g:IsShown()) or Win.Followers.Parked(Window.follow, "guild") then return end
-    HideUIPanel(g)
+    Win.HideGame(g)
     Win.Followers.Tick()
     if not Win.Followers.Parked(Window.follow, "guild") then return end
-    ShowUIPanel(g)
+    g:Show()
 end
 
 -- The game's window sits under this one (or will when it opens), so the Skins

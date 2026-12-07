@@ -197,6 +197,28 @@ T.test("the close X: warm at rest, the accent under the mouse, dim while pressed
     T.truthy(game.__hitRect and game.__hitRect[2] < 0, "the game's X dressed as ours reaches as far")
 end)
 
+-- While a game window shows a secret, its close button's IsMouseOver answers a
+-- secret too (the game's API docs: secret when anchoring is secret), which can't
+-- be compared. The X still stays lit after a click while the pointer is on it.
+T.test("the game's X dressed as ours keeps its hover after a click when the button reads secret", function()
+    local DUI = stub.Load()
+    local W = DUI.Widgets
+    DUI.Style.Accent = function() return 1, 0.96, 0.41 end
+    local game = CreateFrame("Button", nil, UIParent)
+    local x = W.DressClose(game)
+    local asked = false
+    function game:IsMouseOver() asked = true return stub.Secret(true) end
+    game:GetScript("OnEnter")(game)
+    game:GetScript("OnMouseDown")(game)
+    game:GetScript("OnMouseUp")(game)
+    T.rgb(x.__vertex, { 1, 0.96, 0.41 }, "still the accent: the pointer never left")
+    T.falsy(asked, "the secret answer is never asked for")
+    T.near(x:GetAlpha(), 1, 0.01, "no longer dimmed")
+    game:GetScript("OnLeave")(game)
+    T.rgb(x.__vertex, DUI.Style.INK.LABEL, "tan once the pointer leaves")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("a tab: tan at rest, light on hover, picked in the accent with its line, off takes no clicks", function()
     local DUI = stub.Load()
     local W = DUI.Widgets

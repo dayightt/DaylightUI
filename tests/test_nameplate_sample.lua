@@ -668,3 +668,16 @@ T.test("nameplate sample: the enemy's target drags, resizes and takes its color 
     T.near(select(3, s.p.mobTarget:GetTextColor()), 0.9, 1e-6, "One color: the picked color")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("nameplate sample: the preview's empty part takes Bar background color, and the rows are on the General page", function()
+    local DUI, ns = load()
+    DUI:Set("Nameplates", "backColor", { 0.1, 0.2, 0.3 })
+    DUI:Set("Nameplates", "backMode", "custom")
+    stub.RunTimers()
+    local s = sample(ns, "plates")
+    local r, g, b = DUI.Style.BarBack(s.p.health):GetVertexColor()
+    T.rgb({ r, g, b }, { 0.1, 0.2, 0.3 })
+    local keys = pageKeys(DUI, "plates")
+    for _, k in ipairs({ "backMode", "backColor", "backBrightness" }) do T.truthy(keys[k], k) end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

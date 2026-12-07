@@ -543,18 +543,45 @@ end
 -- Dresses a panel frame in its group's color and border. The editor's preview
 -- panels use it too, so the two never differ.
 function Rows.PaintPanel(f, set, root)
-    local c = Data.ChainValue(set, root, "panelColor")
-    local border = Data.ChainValue(set, root, "panelBorder") ~= false
-    local o = f.opts or { bgColor = {} }
+    local Style = DUI.Style
+    local function value(key) return Data.ChainValue(set, root, key) end
+    local c = value("panelColor")
+    local style = Data.PanelStyle(set, root)
+    local none = style == "none"
+    local o = f.opts or { bgColor = {}, glowFrom = {} }
     f.opts = o
     o.bgColor[1], o.bgColor[2], o.bgColor[3] = c[1], c[2], c[3]
     o.bgAlpha = c[4] or 1
-    -- Border off means a plain fill with no outline, gap or shadow.
-    o.noBorder = not border
-    o.borderPx = (not border) and 0 or nil
-    o.shadowAlpha = (not border) and 0 or nil
+    -- No border means a plain fill with no outline, gap or shadow. A dark rim
+    -- still read as a border.
+    o.flat = style == "flat" or nil
+    o.noBorder = none
+    o.borderPx = none and 0 or set.chains[root] and set.chains[root].panelBorderPx or nil
+    o.shadowAlpha = (none or value("panelShadow") == false) and 0 or nil
+    o.cornerPx = value("panelCorners") == "square" and 0 or nil
     o.noBevel = true
-    f.shell = DUI.Style.Shell(f, o)
+    -- Its own Border glow part, which follows General until the group picks one.
+    local part = o.glowFrom
+    part.glowPart, part.glowColor = value("panelGlow"), value("panelGlowColor")
+    part.glowCustom, part.glowCustom2 = value("panelGlowCustom"), value("panelGlowCustom2")
+    part.glowPx, part.glowAlpha = value("panelGlowPx"), value("panelGlowAlpha")
+    o.glowOff = none or nil
+    f.shell = Style.Shell(f, o)
+    -- The border's color. The accent is read now, and again when the style changes.
+    local mode = value("panelBorderColor")
+    if none or mode == "shell" then
+        Style.SetShellColors(f.shell, nil, nil)
+    elseif mode == "accent" then
+        Style.LightShell(f.shell, Style.BAND_K)
+    else
+        local color = value("panelBorderCustom")
+        if mode == "class" then
+            local _, token = UnitClass("player")
+            local r, g, b = Style.ClassColor(token)
+            color = r and { r, g, b } or nil
+        end
+        Style.SetShellColors(f.shell, color, ns.Skin.BandOf(color))
+    end
 end
 
 -- Widens rect (left, top, right, bottom) to hold box.
@@ -584,6 +611,12 @@ end
 
 -- By root piece; reused across passes.
 local panelRects = {}
+-- Counts General's style changes: a panel in the accent is painted again.
+local panelStyleGen = 0
+DUI.On("StyleChanged", function()
+    panelStyleGen = panelStyleGen + 1
+    Rows.Refresh()
+end)
 
 -- Each group with a background gets one panel around the pieces holding a spot
 -- now. A group with nothing showing has none, so no empty panel is left behind.
@@ -603,9 +636,9 @@ function Rows.placePanels(g, set, items, boxes, layout)
     for root, rect in pairs(panelRects) do
         if rect.left then
             local f = panelFrame(g, root)
-            if f.paintedSet ~= set or f.paintedVersion ~= Data.version then
+            if f.paintedSet ~= set or f.paintedVersion ~= Data.version or f.paintedStyle ~= panelStyleGen then
                 Rows.PaintPanel(f, set, root)
-                f.paintedSet, f.paintedVersion = set, Data.version
+                f.paintedSet, f.paintedVersion, f.paintedStyle = set, Data.version, panelStyleGen
             end
             local pad = Data.ChainValue(set, root, "panelPad")
             local x, y = rect.left - pad, rect.top + pad

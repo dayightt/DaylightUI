@@ -901,8 +901,35 @@ T.test("buffs reminder: in the Gamepad profile, Select gives the row the D-pad a
         stub.SetAuras(u, "HELPFUL", { { name = "Power Word: Fortitude", spellId = 10938 } })
     end
     BL.Reminder.Refresh(); stub.RunTimers(); settle()
+    -- Left: buffs others give (Mark of the Wild, Intellect), still reachable to hide.
+    T.eq(m:GetActiveFrame(), R.holder, "the row keeps the D-pad for the buffs others give")
+    T.isnil(R.ButtonOf(R.holder.padFirst()), "none of them casts")
+    for _ = 1, 2 do R.holder.padKeys[2].run(R.holder.padFirst()); stub.RunTimers(); settle() end
     T.eq(#m.shownFrames, 0, "handed back")
     T.isnil(stub.overrides[key] and stub.overrides[key].click == Pad.HUD_NEXT or nil, "nothing to reach")
+    noController()
+end)
+
+T.test("buffs reminder: in the Gamepad profile a buff someone else gives is reachable too: X hides it, A casts nothing", function()
+    local BL = login(PRIESTS, { known = { 1243, 10938 } })
+    local m = controller(true, BL)
+    local R, Pad = BL.ReminderRow, DaylightUI.Pad
+    -- After dying in a group: a buff another player gives, nothing to cast here.
+    R.Set({ { key = "might", kind = "get", short = "Might" } })
+    R.PlaceButtons()
+    local key = Pad.KeyOf("MENU_LEFT")
+    T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.HUD_NEXT, "Select reaches the row")
+    stub.PressKey(key)
+    T.eq(m:GetActiveFrame(), R.holder, "the row has the D-pad")
+    local tile = R.holder.padFirst()
+    T.eq(tile, R.active[1])
+    T.isnil(R.ButtonOf(tile), "no cast button on it")
+    local a, x = R.holder.padKeys[1], R.holder.padKeys[2]
+    T.falsy(a.when(tile), "A has nothing to cast")
+    T.eq(x.key, "X")
+    T.truthy(x.when(tile))
+    x.run(tile)
+    T.truthy(BL.Reminder.hidden.might, "hidden, as a middle click hides it")
     noController()
 end)
 

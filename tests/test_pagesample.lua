@@ -688,3 +688,29 @@ T.test("the Cast Bars page's bar keeps room for the chips above it, and never to
     T.falsy(h.under, "not hung under the real player frame")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("the options preview leaves a portrait on its own off, and the crest that rides with it", function()
+    local DUI, ns = load()
+    DUI:Set("UnitFrames", "target.portraitAt", "free")
+    stub.RunTimers()
+    for _, dragon in ipairs({ false, true }) do
+        DUI:Set("UnitFrames", "target.eliteDragon", dragon)
+        stub.RunTimers()
+        local s = ns.PageSample.New("target", UIParent)
+        s.Refresh(400, 200)
+        local f = s.f
+        T.falsy(f.portrait:IsShown(), "no holder in a preview: the portrait drops off")
+        T.eq(f.test.classification, "elite", "the sample is an elite")
+        T.falsy(f.crest:IsShown(), "dragon " .. tostring(dragon) .. ": the crest goes with the portrait, never onto the bar")
+        T.falsy(f.crestOnTab, "the name tab keeps no room for it")
+        T.isnil(f.eliteEdge, "no gold outline in its place")
+    end
+    -- Icons kept on the frame: the crest stays too, in play and in the preview.
+    DUI:Set("UnitFrames", "target.eliteDragon", false)
+    DUI:Set("UnitFrames", "target.portraitIconsStay", true)
+    stub.RunTimers()
+    local s = ns.PageSample.New("target", UIParent)
+    s.Refresh(400, 200)
+    T.truthy(s.f.crest:IsShown(), "kept on the frame with the icons")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

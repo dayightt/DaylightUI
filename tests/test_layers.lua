@@ -238,6 +238,32 @@ T.test("layers: the frame's border moves with its health bar", function()
     T.eq(shell:GetFrameLevel() - f.health:GetFrameLevel(), gap, "back")
 end)
 
+T.test("layers: the border's corner caps stay over the power bar inside the frame", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    local over = DUI.Style.GetShell(f).over
+    T.truthy(over:GetFrameLevel() > ns.Layers.TopOf(f.power), "untouched: the caps round the bar's corners off")
+    -- Any change to the list places every part. The power bar goes a step over
+    -- the health bar and its border, and its square corners covered the round ones.
+    place(ns, "target", "name", "portrait")
+    T.truthy(f.power:GetFrameLevel() > f.health:GetFrameLevel(), "the power bar still draws over the health bar")
+    T.truthy(over:GetFrameLevel() > ns.Layers.TopOf(f.power), "the caps are over the power bar")
+    local name = f.tabClip and f.tab:IsShown() and f.tabClip or f.layerCarriers.name
+    T.truthy(ns.Layers.LowOf(name) > over:GetFrameLevel(), "and under the part above it")
+    -- Under the health bar, the border's own place already covers it.
+    place(ns, "target", "power", "health", true)
+    T.truthy(over:GetFrameLevel() > ns.Layers.TopOf(f.power), "under the health bar too")
+    -- A power bar standing on its own has its own border: the frame's caps stay put.
+    set("target.powerAt", "free")
+    place(ns, "target", "power", "health")
+    local shell = DUI.Style.GetShell(f)
+    T.eq(over:GetFrameLevel() - shell:GetFrameLevel(), 11, "on its own: the caps sit where the border puts them")
+    ns.Layers.Reset("target")
+    stub.RunTimers()
+    T.eq(over:GetFrameLevel(), f:GetFrameLevel() + 10, "reset: back where they were")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("layers: incoming heals, absorbs and the overshield stay over the health bar wherever it moves", function()
     for _, unit in ipairs({ "player", "target" }) do
         local _, ns = freeTarget()

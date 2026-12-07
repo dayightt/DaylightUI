@@ -374,7 +374,9 @@ function QW.map()
     -- The game's own quest list (QuestLogScrollFrameMixin:OnLoad): it rebuilds
     -- itself whenever a quest pin on the map is entered or left. Its rebuilds are
     -- counted in QW.state.listRebuilds.
-    local qs = CreateFrame("ScrollFrame", "QuestScrollFrame", qm)
+    -- In the game's layout it sits in the list frame (QuestsFrame.ScrollFrame).
+    local qs = CreateFrame("ScrollFrame", "QuestScrollFrame", qm.QuestsFrame)
+    qm.QuestsFrame.ScrollFrame = qs
     QW.state.listRebuilds = 0
     _G.QuestLogQuests_Update = function() QW.state.listRebuilds = QW.state.listRebuilds + 1 end
     function qs:OnMapCanvasPinEnter() QuestLogQuests_Update() end

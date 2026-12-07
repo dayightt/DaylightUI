@@ -372,8 +372,8 @@ local function paintGap(socket, join, shell)
     local bc = shell.opts.borderColor or (Style.RestColors(shell))
     local gspec = not (shell.opts.borderColor or shell.opts.bandColor or shell.opts.borderPair)
         and DUI.ShellGlow and DUI.ShellGlow.OfJoin(join, shell)
-    if gspec then
-        local glo, ghi = DUI.ShellGlow.Colors(gspec, shell)
+    if gspec and gspec.lit then
+        local glo, ghi = DUI.ShellGlow.Colors(gspec, shell, join.glowOver)
         bc = join.side == "right" and ghi or glo
     end
     DUI.Palette.Paint(socket.gap, "SetVertexColor", bc, 1)
@@ -399,7 +399,7 @@ function Socket.Layout(f, geo)
     local join = shell and Style.ShellJoin(f)
     if not geo or not shell or not p then
         f.socketOn = false
-        f.socketJoinX = nil
+        f.socketJoinX, f.socketJoinTopX = nil, nil
         clearSet(join)
         if p then
             clearSet(p.own)
@@ -435,7 +435,7 @@ function Socket.Layout(f, geo)
     if geo.free then
         clearSet(join)
         socket.gap:Hide(); socket.gapBand:Hide(); socket.cast:Hide()
-        f.socketJoinX = nil
+        f.socketJoinX, f.socketJoinTopX = nil, nil
         if not p.own then makeOwn(p) end
         local own = p.own
         own.side, own.shadowK = side, Socket.SHADOW_K
@@ -498,9 +498,11 @@ function Socket.Layout(f, geo)
     placeCrop(socket.cast, f, cx + toward * shift, cy - shift,
         half * (1 + Socket.CAST_REACH), box, D)
 
-    -- The level tag sits on the bottom join, when the ring reaches past it.
-    f.socketJoinX = Socket.JoinX(half, cy, geo.off, geo.shapeArt ~= nil, D)
-        and (Socket.TAG_AT * geo.R + D - geo.off) or nil
+    -- The level tag sits on the bottom join, when the ring reaches past it,
+    -- or the top join while a bar hangs from the bottom edge.
+    local tagX = Socket.TAG_AT * geo.R + D - geo.off
+    f.socketJoinX = Socket.JoinX(half, cy, geo.off, geo.shapeArt ~= nil, D) and tagX or nil
+    f.socketJoinTopX = Socket.JoinX(half, H - cy, geo.off, geo.shapeArt ~= nil, D) and tagX or nil
     -- The set just shown takes the threat color the frame has now.
     Socket.Threat(f, f.threatNow, f.threatFlag)
 end

@@ -189,6 +189,7 @@ T.test("the target's face looks toward its bar, the player's stays, after a swap
     local c = DUI.Style.ICON_CROP
     local t, pl = ns.frames.target, ns.frames.player
     set(DUI, "player.portrait", "2d")
+    set(DUI, "portraits.npc", false)   -- an NPC target shows its face
     UF.UpdateAll(t, true)
     UF.UpdateAll(pl, true)
     local tc, pc = t.portrait.icon.__texCoord, pl.portrait.icon.__texCoord
@@ -287,5 +288,48 @@ T.test("Design mode: the classic portrait drags and nudges, writing its offset; 
     press(P.Strip().keys, "RIGHT")
     T.eq(DUI:Get("UnitFrames", "target.portraitX"), 1, "a nudge right")
     P.SetDesign(false)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("socket: the level tag moves to the top join while a bar hangs under the frame", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", level = 60, health = 5, maxHealth = 10 }
+    end)
+    local UF = ns.UF
+    local f = ns.frames.player
+    local function spot(frame)
+        frame = frame or f
+        stub.RunTimers()
+        UF.UpdateAll(frame, true)
+        local point, rel, relPoint, x = frame.status.icons.level:GetPoint(1)
+        return rel, relPoint, x
+    end
+    DUI:Set("UnitFrames", "player.showLevel", true)
+    DUI:Set("UnitFrames", "playerCastbar.at", "below")
+    local rel, relPoint, x = spot()
+    T.eq(rel, f, "a cast bar under the frame: still the tag, on the frame")
+    T.eq(relPoint, "TOPLEFT", "on the top join, clear of the cast bar and swing timers")
+    T.eq(f.status.icons.level.__texture, UF.LEVEL_TAG_FILE, "the slanted tag, not the round badge")
+    local topX = x
+    DUI:Set("UnitFrames", "playerCastbar.at", "above")
+    T.eq(select(2, spot()), "TOPLEFT", "the swing timers still hang under the frame")
+    DUI:Set("UnitFrames", "swing.enabled", false)
+    rel, relPoint, x = spot()
+    T.eq(relPoint, "BOTTOMLEFT", "nothing under the frame: back on the bottom join")
+    T.near(x, topX, 1e-6, "the same distance from the ring")
+    DUI:Set("UnitFrames", "swing.enabled", true)
+    DUI:Set("UnitFrames", "playerCastbar.at", "middle")
+    T.eq(select(2, spot()), "BOTTOMLEFT", "the swing timers fan out under the middle cast bar")
+    DUI:Set("UnitFrames", "playerCastbar.at", "below")
+    DUI:Set("UnitFrames", "player.levelPos", "foot")
+    T.eq(spot(), f.portrait, "picked under the portrait")
+    T.truthy(f.status.icons.level.__texture ~= UF.LEVEL_TAG_FILE, "round there")
+    local t = ns.frames.target
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27 }
+    T.eq(select(2, spot(t)), "BOTTOMRIGHT", "the target's cast bar inside the frame: the bottom join")
+    DUI:Set("UnitFrames", "targetCastbar.at", "slide")
+    rel, relPoint = spot(t)
+    T.eq(rel, t, "the target's sliding cast bar keeps the tag")
+    T.eq(relPoint, "TOPRIGHT", "on its top join")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

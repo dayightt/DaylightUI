@@ -245,6 +245,20 @@ T.test("dots: a Spanish client reads its own tooltips", function()
     Dots.UseLocale("enUS")
 end)
 
+-- Forever's own Spanish descriptions (its Spell table, build 1.60.1), filled in
+-- at top rank: Siphon Life says its length apart, "Dura 30 s.".
+T.test("dots: a Spanish client reads Forever's own Siphon Life, Garrote and Agony", function()
+    local _, Dots = world()
+    Dots.UseLocale("esES")
+    local total, school, dur, every = Dots.Parse("Transfiere 15 p. de salud del objetivo al taumaturgo cada 3 s. Dura 30 s.")
+    T.eq(total, 150, "Siphon Life by its ticks"); T.eq(school, PHYSICAL, "the description names no school")
+    T.eq(dur, 30); T.eq(every, 3)
+    T.eq((Dots.Parse("Agarrota al enemigo y le inflige 144 p. de daño durante 18 s, el cual es incrementado por tu Poder de Ataque. Necesita sigilo y estar situado detrás del objetivo. Otorga 1 punto de combo.")), 144, "Garrote")
+    total, school, dur = Dots.Parse("Aflige al objetivo con agonía y le inflige 1.044 p. de daño de las Sombras durante 24 s. El daño se inflige lentamente al principio y va aumentando a medida que el terror alcanza su duración total.")
+    T.eq(total, 1044, "a grouped number"); T.eq(school, SHADOW); T.eq(dur, 24)
+    Dots.UseLocale("enUS")
+end)
+
 T.test("dots: a Brazilian Portuguese client reads its own tooltips", function()
     readsItsOwn("ptBR", PORTUGUESE)
 end)

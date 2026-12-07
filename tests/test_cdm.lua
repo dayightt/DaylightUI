@@ -2993,7 +2993,7 @@ T.test("cdm sounds: a loading screen ending sets off no usable, ready or buff so
     stub.FireEvent("PLAYER_ENTERING_WORLD"); stub.RunTimers()
     can[111] = true; usableEvent()
     T.deq(got, {}, "nor a reload's first read")
-    -- Settled: a real change sounds again.
+    -- Once it has settled, a real change sounds again.
     stub.Advance(Fx.SETTLE + 1)
     can[111] = false; usableEvent()
     can[111] = true; usableEvent()

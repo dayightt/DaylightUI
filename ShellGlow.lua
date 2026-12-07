@@ -1,5 +1,6 @@
 -- The border glow: the border itself lit in the glow's colors, with a tight
--- light around it in place of the shadow. Soft is the lit border and one halo;
+-- light around it in place of the shadow. With Light the border off the border
+-- keeps its own colors and only the light around it is lit. Soft is the lit border and one halo;
 -- Neon is brighter and wider, with a tight halo and, when its slider is
 -- raised, a thin white line along the middle of the border. General picks the style for everything, and each
 -- part (a unit frame piece, a bar, a window section) can follow it, switch it
@@ -21,7 +22,7 @@ Glow.PRESETS = { soft = { px = 8, a = 0.5 }, neon = { px = 16, a = 0.6 } }
 -- Neon's tight halo reaches this share of the wide one (2 px at least).
 Glow.TIGHT_K = 0.23
 Glow.TIGHT_MIN = 2
--- A part's own keys. Everything else (blend, drop shadow, Neon's layers) is General's.
+-- A part's own keys. Everything else (blend, the lit border, drop shadow, Neon's layers) is General's.
 Glow.PART_KEYS = { "glowPart", "glowColor", "glowCustom", "glowCustom2", "glowPx", "glowAlpha" }
 
 -- Neon's tight halo's reach in screen pixels.
@@ -79,7 +80,9 @@ local function specFor(key)
 end
 
 -- Fills a spec: the style, colors, size and strength from `own`, the rest
--- (blend, drop shadow, Neon's layers) from General's look g.
+-- (blend, the lit border, drop shadow, Neon's layers) from General's look g.
+-- lit: the border itself is painted in the glow's colors. A look saved before
+-- the switch existed has no value for it and stays lit.
 local function fill(t, style, own, g)
     local neon = style == "neon"
     t.style = style
@@ -88,6 +91,7 @@ local function fill(t, style, own, g)
     t.color = own.glowColor or "border"
     t.custom, t.custom2 = own.glowCustom, own.glowCustom2
     t.blend = g.glowBlend == "bright" and "ADD" or "BLEND"
+    t.lit = g.glowLit ~= false
     t.shadow = g.glowShadow == true
     t.core = neon and num(g.glowCore, 0, 0, 1) or 0
     t.tight = neon and num(g.glowTight, 0.6, 0, 1) or 0
@@ -167,14 +171,15 @@ local function insideWindow(s)
 end
 
 -- The lit border's two ends for a shell at rest ({ r, g, b } each, the same
--- table for one color), or nil: no glow, or a highlight on the shell (a hover,
--- a selection, aggro), which shows in its own color.
+-- table for one color), or nil: no glow, Light the border off, or a highlight
+-- on the shell (a hover, a selection, aggro), which shows in its own color.
 function Glow.Lit(s)
     local spec = Glow.Of(s)
-    if not spec then return nil end
+    if not (spec and spec.lit) then return nil end
     local o = s.opts
     if o.borderColor or o.bandColor or o.borderPair then return nil end
-    return Glow.Colors(spec, s)
+    -- (litOver: the border's colors part way through a fuse, Glow.Fuse.)
+    return Glow.Colors(spec, s, o.litOver or o.glowOver)
 end
 
 local function isColor(c)
@@ -230,8 +235,12 @@ local function unitPair(key)
 end
 
 -- The glow's two ends ({ r, g, b } each, left and right; the same table for
--- one color). Never written into.
-function Glow.Colors(spec, s)
+-- one color). Never written into. over: a color its owner lights it in for
+-- now, whatever the Glow color (a unit frame's red in a fight), or a pair
+-- of them ({ lo =, hi = }).
+function Glow.Colors(spec, s, over)
+    if isColor(over) then return over, over end
+    if type(over) == "table" and isColor(over.lo) and isColor(over.hi) then return over.lo, over.hi end
     local mode = spec.color
     if mode == "accent" then return accentEnds(spec) end
     -- The unit's own pair: its owner names the pair (opts.glowKey, a key of
@@ -372,7 +381,7 @@ function Glow.Paint(s)
     if not g or not g.on then return end
     local spec = Glow.Of(s)
     if not spec then return end
-    local lo, hi = Glow.Colors(spec, s)
+    local lo, hi = Glow.Colors(spec, s, s.opts.glowOver)
     paintRing(g.wide, lo, hi, spec.a, spec.blend)
     if g.tight and spec.tight > 0 then paintRing(g.tight, lo, hi, spec.tight, spec.blend) end
     if g.core then
@@ -509,6 +518,135 @@ function Glow.Layout(s, geo)
     if not spec.shadow then hideSet(s.shadow) end
 end
 
+-- A fuse: a new glow color runs along a shell from one side, like a lit
+-- fuse (a unit frame lighting up red in a fight). Copies of its rings draw it,
+-- the new colors behind the front and the old ahead, each masked to its side
+-- of the front by a soft-edged mask that moves with it; a spark lights the
+-- stretch just behind. The shell's own rings wait hidden until Glow.FuseEnd.
+Glow.FUSE_SPARK = { 1, 0.925, 0.784 }
+Glow.FUSE_EDGE = 20 / 512           -- the masks' soft edge, a share of their width
+Glow.FUSE_BAND = 0.14               -- the spark's stretch, a share of the shell's width
+local FUSE_MASK = { [1] = DUI.MEDIA .. "mask-fuse-l.png", [-1] = DUI.MEDIA .. "mask-fuse-r.png" }
+local FUSE_RINGS = { "newWide", "newTight", "oldWide", "oldTight", "spark" }
+
+local function maskedRing(s, a, b)
+    local set = makeRing(s)
+    for _, t in pairs(set) do
+        t:AddMaskTexture(a)
+        if b then t:AddMaskTexture(b) end
+        t:Hide()
+    end
+    return set
+end
+
+-- A copy shows the pieces its ring shows (a cut or angled end hides some).
+local function shownLike(f, set, from, on)
+    for k, t in pairs(set) do t:SetShown(on and from ~= nil and from[k] ~= nil and f.shown[from[k]] == true) end
+end
+
+-- Readies a fuse on shell s running toward dir (1 rightward, -1 leftward):
+-- bLo/bHi the pair behind the front, aLo/aHi ahead. False when the shell has
+-- no glow showing to run along, or the client picks its colors from a secret
+-- flag.
+function Glow.FuseStart(s, dir, bLo, bHi, aLo, aHi)
+    local g = s and s.glow
+    local spec = g and g.on and s.geo and Glow.Of(s)
+    if not spec or type(g.flag) ~= "nil" then return false end
+    local f = s.fuse
+    if not f then
+        f = { behind = s:CreateMaskTexture(), ahead = s:CreateMaskTexture(), trail = s:CreateMaskTexture() }
+        f.newWide, f.newTight = maskedRing(s, f.behind), maskedRing(s, f.behind)
+        f.oldWide, f.oldTight = maskedRing(s, f.ahead), maskedRing(s, f.ahead)
+        f.spark = maskedRing(s, f.behind, f.trail)
+        s.fuse = f
+    end
+    dir = dir == -1 and -1 or 1
+    f.dir, f.on = dir, true
+    f.behind:SetTexture(FUSE_MASK[dir], "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    f.ahead:SetTexture(FUSE_MASK[-dir], "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    f.trail:SetTexture(FUSE_MASK[-dir], "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    local art, px = Style.SHELL_ART.HALO, Pixel.Px(s, spec.px)
+    local tight = spec.tight > 0 and g.tight ~= nil
+    for _, k in ipairs(FUSE_RINGS) do
+        local wide = k ~= "newTight" and k ~= "oldTight"
+        if wide or tight then
+            Style.PlaceSoftRing(s, f[k], wide and px or Pixel.Px(s, Glow.TightPx(spec)), s.geo, art)
+        end
+    end
+    paintRing(f.newWide, bLo, bHi, spec.a, spec.blend)
+    paintRing(f.oldWide, aLo, aHi, spec.a, spec.blend)
+    if tight then
+        paintRing(f.newTight, bLo, bHi, spec.tight, spec.blend)
+        paintRing(f.oldTight, aLo, aHi, spec.tight, spec.blend)
+    end
+    f.shown = f.shown or {}
+    for _, set in ipairs({ g.wide, g.tight }) do
+        for _, t in pairs(set or {}) do
+            if t:IsShown() then f.shown[t] = true end
+        end
+    end
+    shownLike(f, f.newWide, g.wide, true); shownLike(f, f.oldWide, g.wide, true)
+    shownLike(f, f.spark, g.wide, true)
+    shownLike(f, f.newTight, g.tight, tight); shownLike(f, f.oldTight, g.tight, tight)
+    f.reach = px + Pixel.Px(s, 4)
+    f.a, f.blend = spec.a, spec.blend
+    return true
+end
+
+-- A shell's width (it fills its frame, which knows it before it's drawn).
+function Glow.Width(s)
+    local w = s:GetWidth()
+    if type(w) ~= "number" or w <= 0 then
+        local owner = s:GetParent()
+        w = owner and owner:GetWidth()
+    end
+    return type(w) == "number" and w or 0
+end
+
+local function placeMask(m, s, c, half, reach)
+    m:ClearAllPoints()
+    m:SetPoint("TOPLEFT", s, "TOPLEFT", c - half, reach)
+    m:SetPoint("BOTTOMRIGHT", s, "BOTTOMLEFT", c + half, -reach)
+end
+
+-- Moves the front to x (the shell's own units from its left edge); spark
+-- (0 to 1) lights the stretch behind it.
+function Glow.FuseAt(s, x, spark)
+    local f, g = s and s.fuse, s and s.glow
+    if not (f and f.on and g) then return end
+    -- A layout while the fuse runs shows the shell's rings again.
+    for _, set in ipairs({ g.wide, g.tight }) do
+        for _, t in pairs(set or {}) do
+            if t:IsShown() then
+                f.shown[t] = true
+                t:Hide()
+            end
+        end
+    end
+    local w = Glow.Width(s)
+    local half = w * 1.2 + 2 * f.reach + 8
+    local edge = Glow.FUSE_EDGE * 2 * half
+    local dir = f.dir
+    placeMask(f.behind, s, x, half, f.reach)
+    placeMask(f.ahead, s, x + dir * edge, half, f.reach)
+    placeMask(f.trail, s, x - dir * Glow.FUSE_BAND * w, half, f.reach)
+    f.x = x
+    local c = Glow.FUSE_SPARK
+    paintRing(f.spark, c, c, f.a * math.max(0, math.min(1, spark or 0)), "ADD")
+end
+
+-- The fuse is done: the copies go and the shell's own rings come back, painted
+-- in whatever its colors now are.
+function Glow.FuseEnd(s)
+    local f, g = s and s.fuse, s and s.glow
+    if not (f and f.on) then return end
+    f.on, f.x = false, nil
+    for _, k in ipairs(FUSE_RINGS) do hideSet(f[k]) end
+    for t in pairs(f.shown or {}) do t:Show() end
+    f.shown = nil
+    if g and not g.on then hideSet(g.wide); hideSet(g.tight) end
+end
+
 -- A shell whose border color the client picks from a secret flag (aggro in a
 -- boss fight): the glow can't read it either, so a second ring in the alarm
 -- color is laid over the first and the client picks which one shows.
@@ -633,6 +771,7 @@ local function glowMoved(s)
         moved = note(seen, 8 + i, c1[i]) or moved
         moved = note(seen, 11 + i, c2[i]) or moved
     end
+    moved = note(seen, 15, spec.lit) or moved
     return moved
 end
 
@@ -643,7 +782,7 @@ end
 
 local GLOW_KEYS = {}
 for _, k in ipairs({ "glow", "glowPart", "glowColor", "glowCustom", "glowCustom2", "glowPx", "glowAlpha", "glowBlend",
-                     "glowShadow", "glowCore", "glowTight" }) do GLOW_KEYS[k] = true end
+                     "glowLit", "glowShadow", "glowCore", "glowTight" }) do GLOW_KEYS[k] = true end
 
 local function relayUntracked()
     for s in pairs(untracked) do

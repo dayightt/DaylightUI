@@ -90,6 +90,7 @@ Search.SUBCLASSES = {
     [2] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 },
     [9] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
     [0] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 },
+    [15] = { 2, 5 },   -- companion pets, mounts
 }
 Search.CLASS_COUNT = 20
 Search.SLOTS = { "INVTYPE_HEAD", "INVTYPE_NECK", "INVTYPE_SHOULDER", "INVTYPE_BODY", "INVTYPE_CHEST", "INVTYPE_ROBE",
@@ -143,6 +144,18 @@ function Search.GameWord(word)
         end
     end
     return gameWords[word]
+end
+
+-- Every game word starting with text, in order: Baganator matches a keyword
+-- by its start, so its #metal is Metal & Stone.
+function Search.GameWordsStarting(text)
+    Search.GameWord(text)
+    local out = {}
+    for word in pairs(gameWords or {}) do
+        if string.sub(word, 1, #text) == text then out[#out + 1] = word end
+    end
+    table.sort(out)
+    return out
 end
 
 -- The search box's tooltip (Search.Tip, below the word list it reads from).
@@ -318,15 +331,29 @@ Search.SYNDICATOR = {
     quest = "quest", ["quest item"] = "quest", junk = "junk", trash = "junk",
     boe = "boe", bou = "bou", soulbound = "soulbound", bound = "soulbound", set = "set", ["equipment set"] = "set",
     poor = "poor", common = "common", uncommon = "uncommon", rare = "rare", epic = "epic", legendary = "legendary",
-    boa = false, warbound = false, artifact = false, heirloom = false, toy = false, pet = false, ["battle pet"] = false,
-    mount = false, socket = false, cosmetic = false, reputation = false, manuscript = false, use = false, open = "open",
+    boa = false, warbound = false, artifact = false, heirloom = false, toy = false,
+    socket = false, cosmetic = false, reputation = false, manuscript = false, use = false, open = "open",
     ["tradeable loot"] = false,
     classic = false, vanilla = false, bc = false, tbc = false, ["burning crusade"] = false, wrath = false, wotlk = false,
     cata = false, cataclysm = false, mop = false, pandaria = false, wod = false, draenor = false, legion = false,
     bfa = false, shadowlands = false, dragonflight = false, ["war within"] = false, ["the war within"] = false,
 }
 
--- One Syndicator term (lowercase, trimmed) as one of ours, or nil.
+-- Baganator's words for one of the game's item types, found here by the
+-- game's own word for it: { class, subclass }.
+Search.SYNDICATOR_GAME = { mount = { 15, 5 }, pet = { 15, 2 }, ["battle pet"] = { 15, 2 } }
+
+local function gameTypeWord(word)
+    local t = Search.SYNDICATOR_GAME[word]
+    local I = C_Item
+    if not (t and type(I) == "table" and type(I.GetItemSubClassInfo) == "function") then return nil end
+    local name = I.GetItemSubClassInfo(t[1], t[2])
+    local clean = type(name) == "string" and Search.CleanWord(name)
+    if clean and clean ~= "" and Search.GameWord(clean) then return clean end
+end
+
+-- One Syndicator term (lowercase, trimmed) as a list of ours, any of which
+-- will do, or nil.
 local function fromSyndicatorTerm(text)
     local no = ""
     while true do
@@ -336,23 +363,35 @@ local function fromSyndicatorTerm(text)
         text = trim(string.sub(text, 2))
     end
     if text == "" then return nil end
-    if string.match(text, "^%d+$") then return no .. "ilvl=" .. text end
+    if string.match(text, "^%d+$") then return { no .. "ilvl=" .. text } end
     local op, n = string.match(text, "^([<>]=?)%s*(%d+)$")
-    if op then return no .. "ilvl" .. op .. n end
+    if op then return { no .. "ilvl" .. op .. n } end
     local lo, hi = string.match(text, "^(%d+)%s*%-%s*(%d+)$")
-    if lo then return no .. "ilvl" .. lo .. "-" .. hi end
+    if lo then return { no .. "ilvl" .. lo .. "-" .. hi } end
     local keywordOnly = string.sub(text, 1, 1) == "#"
+    local hash = keywordOnly and "#" or ""
     local word = keywordOnly and trim(string.sub(text, 2)) or text
     local mapped = Search.SYNDICATOR[word]
-    if mapped then return no .. (keywordOnly and "#" or "") .. mapped end
+    if mapped then return { no .. hash .. mapped } end
     if mapped == false then return nil end
+    local typeWord = gameTypeWord(word)
+    if typeWord then return { no .. hash .. typeWord } end
     -- The game's own type and slot names are keywords in both searches.
     local clean = Search.CleanWord(word)
-    if not K[clean] and Search.GameWord(clean) then return no .. (keywordOnly and "#" or "") .. clean end
+    if not K[clean] and Search.GameWord(clean) then return { no .. hash .. clean } end
+    -- A keyword's start stands for every game word it starts. "Not" one of
+    -- several would need them all at once, so that one stays out.
+    if keywordOnly and no == "" and clean ~= "" then
+        local starts = Search.GameWordsStarting(clean)
+        if #starts > 0 then
+            for i, w in ipairs(starts) do starts[i] = "#" .. w end
+            return starts
+        end
+    end
     -- Only keywords from the tables above: a word that is a keyword here but not
     -- one of Baganator's (locked) would mean something else.
     if keywordOnly or K[word] then return nil end
-    return no .. word
+    return { no .. word }
 end
 
 -- Splits text on sep where it isn't inside brackets.
@@ -372,7 +411,7 @@ local function splitOutside(text, sep)
 end
 
 -- Most a bracketed search may grow into once its brackets are multiplied out.
-Search.SYNDICATOR_SPREAD = 16
+Search.SYNDICATOR_SPREAD = 128
 
 -- An & part with brackets in it ("!gear & (#leather | #cloth)") as plain & parts
 -- joined by |, by multiplying the brackets out. nil when they nest or it grows
@@ -431,20 +470,40 @@ function Search.FromSyndicator(text)
     end
     local any, seen = {}, {}
     for _, part in ipairs(parts) do
-        local all, pieces, whole = {}, {}, true
+        -- Each row is one & part here; a term standing for several words
+        -- multiplies the rows.
+        local rows, pieces, whole = { {} }, {}, true
         for _, piece in ipairs(split(part, "&")) do
             if piece ~= "" then
                 pieces[#pieces + 1] = piece
                 local ours = fromSyndicatorTerm(piece)
-                if ours then all[#all + 1] = ours else whole = false end
+                if not ours then
+                    whole = false
+                else
+                    local grown = {}
+                    for _, row in ipairs(rows) do
+                        for _, term in ipairs(ours) do
+                            local r = {}
+                            for i = 1, #row do r[i] = row[i] end
+                            r[#r + 1] = term
+                            grown[#grown + 1] = r
+                        end
+                    end
+                    rows = grown
+                end
             end
         end
-        local ours = table.concat(all, " & ")
-        if not whole then dropped[#dropped + 1] = table.concat(pieces, " & ")
-        elseif #all > 0 and not seen[ours] then
-            -- Two of Baganator's words can come to the same one here.
-            seen[ours] = true
-            any[#any + 1] = ours
+        if not whole then
+            dropped[#dropped + 1] = table.concat(pieces, " & ")
+        else
+            for _, row in ipairs(rows) do
+                local ours = table.concat(row, " & ")
+                if #row > 0 and not seen[ours] then
+                    -- Two of Baganator's words can come to the same one here.
+                    seen[ours] = true
+                    any[#any + 1] = ours
+                end
+            end
         end
     end
     if #any == 0 then return nil, dropped end

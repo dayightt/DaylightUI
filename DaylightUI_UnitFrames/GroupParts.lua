@@ -432,7 +432,7 @@ function GP.MakeTargetMark(b)
     f:SetFrameLevel(b:GetFrameLevel() + 1)
     f:EnableMouse(false)
     f.ring = Style.Shell(f, { borderPx = GP.MARK_PX, flat = true, noBackground = true, noBevel = true,
-        shadowAlpha = 0, noCutFill = true })
+        shadowAlpha = 0, noCutFill = true, around = function() return Style.GetShell(b) end })
     -- Its corner caps would fill around the tile's corners from above
     -- everything, covering the portrait.
     if f.ring then f.ring.over:Hide() end

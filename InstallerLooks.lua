@@ -164,6 +164,21 @@ Looks.KINDS = {
             end
         end,
     },
+    -- New in 2.8, off for everyone until picked: your cast bar shows spells
+    -- with no cast time too.
+    instantCasts = {
+        title = "Instant casts",
+        desc = "New: your cast bar can show spells with no cast time too. It comes out full and empties over the global cooldown. Want it on?",
+        keys = { "on", "off" }, new = "on",
+        ref = { "UnitFrames", "casts.instant" },
+        shown = function(v) return v == true and "on" or "off" end,
+        available = function()
+            local ns = moduleNs("UnitFrames")
+            return type(ns) == "table" and type(ns.Sample) == "table" and type(ns.Sample.InstantLooks) == "function"
+        end,
+        box = function(parent) return moduleNs("UnitFrames").Sample.InstantLooks(parent) end,
+        apply = function(k, set) set("UnitFrames", "casts.instant", k == "on") end,
+    },
 }
 
 -- The nameplates' preview: a few friendly players' names over the world, in

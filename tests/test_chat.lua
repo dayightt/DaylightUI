@@ -5984,6 +5984,50 @@ T.test("chat daylight: alert patterns are built once, not for every line", funct
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Chinese has no spaces, so its words sit right against other letters, and its
+-- brackets and commas are punctuation, not letters. Spaced scripts keep whole words.
+T.test("chat daylight: hidden words and alerts match inside Chinese text and next to its punctuation, whole words elsewhere", function()
+    daylight()
+    local E = stub.chatModule.Extras
+    DaylightUI:Set("Chat", "spamWords", "收金\nWTS\nore\nмороз\n@boost")
+    stub.RunTimers()
+    local function hidden(body) return E.IsSpam("trade", "Someone", body, nil, body) end
+    T.truthy(hidden("来收金了"), "a Chinese word inside a Chinese sentence")
+    T.truthy(hidden("【收金】"), "a Chinese word in Chinese brackets")
+    T.truthy(hidden("【WTS】test"), "an English word in Chinese brackets")
+    T.truthy(hidden("WTS，便宜"), "an English word before a Chinese comma")
+    T.truthy(hidden("[WTS] test"), "still in square brackets")
+    T.truthy(hidden("«wts» test"), "in French quotes")
+    T.falsy(hidden("WTSX cheap"), "never inside a longer English word")
+    T.falsy(hidden("need more mats"), "ore not inside more")
+    T.falsy(hidden("éore"), "nor right after an accented letter")
+    T.truthy(hidden("сильный мороз сегодня"), "a Russian word on its own")
+    T.falsy(hidden("морозный день"), "never inside a longer Russian word")
+    T.truthy(hidden("ping @boost now"), "a word starting with a symbol")
+    T.truthy(hidden("找@boost"), "even right after Chinese")
+
+    DaylightUI:Set("Chat", "alertWords", "onyxia，熔火之心、WTS")
+    stub.RunTimers()
+    local function lit(text) return select(2, E.Decorate(text, "guild", "Someone", "Player-9-OTHER")) end
+    T.truthy(lit("今晚打熔火之心吗"), "a Chinese word inside a Chinese line")
+    T.truthy(lit("ONYXIA，来吗"), "the Chinese comma splits the list, an English word before a Chinese comma")
+    T.truthy(lit("【WTS】"), "the Japanese comma splits it too")
+    T.falsy(lit("onyxias are many"), "never inside a longer English word")
+    local text = E.Decorate("熔火之心和熔火之心", "guild", "Someone", "Player-9-OTHER")
+    local _, n = string.gsub(text, "|r", "")
+    T.eq(n, 2, "every time it's said: " .. text)
+
+    local realName = _G.UnitName
+    _G.UnitName = function(u) if u == "player" then return "狂犬" end return realName(u) end
+    DaylightUI:Set("Chat", "alertWords", "")
+    DaylightUI:Set("Chat", "alertName", true)
+    stub.RunTimers()
+    T.truthy(lit("组狂犬打本"), "a Chinese name inside a Chinese line")
+    _G.UnitName = realName
+    DaylightUI:Set("Chat", "spamWords", "")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("chat daylight: only words people typed count: not a sender's name, nothing that isn't lit", function()
     local Box = daylight()
     local me = UnitName("player")
@@ -6859,6 +6903,56 @@ T.test("chat daylight: a tab's right-click menu opens its switches under Channel
     T.eq(seen and seen.show, "Channels")
 end)
 
+-- The stub has no layout: the box's top and the screen's are set by hand.
+local function legendSetup(DUI, boxTop)
+    DUI:Set("Chat", "inputAt", "top")
+    _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    local eb = ChatFrame1EditBox
+    local was = { HasFocus = eb.HasFocus, GetTop = eb.GetTop, screen = UIParent.GetTop }
+    eb.HasFocus = function() return true end
+    eb.GetTop = function() return boxTop end
+    UIParent.GetTop = function() return 768 end
+    -- The game's chat footer: its legend hung under the box, once, when it's made.
+    local legend = CreateFrame("Frame", nil, ChatFrame1)
+    legend:SetSize(300, 30)
+    legend:SetPoint("TOPLEFT", eb, "BOTTOMLEFT")
+    ChatFrame1.footer = { inputLegend = legend }
+    eb.chatFrame = ChatFrame1
+    return eb, legend, function()
+        eb.HasFocus, eb.GetTop, UIParent.GetTop = was.HasFocus, was.GetTop, was.screen
+        ChatFrame1.footer, eb.chatFrame = nil, nil
+        _G.GamepadMode, _G.InputUtil = nil, nil
+    end
+end
+
+T.test("chat on a controller, any profile: with the box at the top, the game's hints go above it, off the lines", function()
+    local DUI = login()
+    DUI.DB.General().padFeatures = false
+    local Chat = stub.chatModule.Chat
+    local eb, legend, done = legendSetup(DUI, 400)
+    Chat.Input(0.016)
+    local p, rel, rp = legend:GetPoint(1)
+    T.eq(p, "BOTTOMLEFT"); T.eq(rel, eb); T.eq(rp, "TOPLEFT", "above the box")
+    DUI:Set("Chat", "inputAt", "below")
+    stub.RunTimers()
+    Chat.Input(0.016)
+    p, rel, rp = legend:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rp, "BOTTOMLEFT", "box under the panel: under it again, as the game hangs it")
+    done()
+end)
+
+T.test("chat on a controller: with the chat at the top of the screen, the game's hints stay under the box", function()
+    local DUI = login()
+    local Chat = stub.chatModule.Chat
+    local _, legend, done = legendSetup(DUI, 760)
+    Chat.Input(0.016)
+    T.eq((legend:GetPoint(1)), "TOPLEFT", "no room above: the game's spot")
+    done()
+end)
+
 T.test("chat on a controller: Classic whatever the setting, one hint bar: the game's own under the typing box", function()
     local Box = daylight()
     local Chat = stub.chatModule.Chat
@@ -7023,6 +7117,21 @@ T.test("chat daylight: a secret anchor count still puts the typing box in the fo
     ChatFrame1EditBox.GetNumPoints = nil
     local _, rel = ChatFrame1EditBox:GetPoint(1)
     T.eq(rel, Box.Field(), "the game's box over the footer's field")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Once the game's box has gone secret it answers IsIgnoringParentAlpha with a
+-- secret too, which can't be tested; the box still keeps its own alpha.
+T.test("chat daylight: a secret answer from the typing box still leaves it keeping its own alpha", function()
+    daylight()
+    local eb = ChatFrame1EditBox
+    eb:SetIgnoreParentAlpha(false)
+    local asked
+    function eb:IsIgnoringParentAlpha() asked = true return stub.Secret(false) end
+    stub.chatModule.Box.Pass()
+    eb.IsIgnoringParentAlpha = nil
+    T.truthy(asked, "the box was asked")
+    T.truthy(eb:IsIgnoringParentAlpha(), "set again rather than the secret tested")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -7514,5 +7623,22 @@ T.test("chat daylight: a tab's refill adds only the lines the box keeps", functi
     local texts = boxTexts(box)
     T.eq(texts[#texts], "line " .. (Box.MAX + Box.TRIM - 1), "the newest last")
     T.eq(texts[#texts - Box.MAX + 1], "line " .. Box.TRIM, "the oldest the box keeps")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Like a browser's tab (#330): the same as the tile's X, no confirm.
+T.test("chat whispers: a middle-click closes a tile, the conversation kept", function()
+    daylight()
+    local CH = stub.chatModule
+    whisper("hi", "Thornwick")
+    stub.RunTimers()
+    local tile = shownTiles()[1]
+    fakeTooltip()
+    tile:GetScript("OnClick")(tile, "MiddleButton")
+    stub.RunTimers()
+    runMotion(1)
+    T.eq(#shownTiles(), 0, "gone")
+    T.truthy(CH.Talk.Get("w:Thornwick"), "still in the hub")
+    T.falsy(CH.Convo.Showing("w:Thornwick"), "its conversation didn't open")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

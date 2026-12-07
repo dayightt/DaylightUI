@@ -402,7 +402,7 @@ local function build()
     frame.bg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
     DUI.Palette.Paint(frame.bg, "SetColorTexture", C.window, 0.97)
     topLine = frame:CreateTexture(nil, "ARTWORK")
-    topLine:SetTexture(Style.GRADIENT_FILE)
+    topLine:SetColorTexture(1, 1, 1, 1)
     topLine:SetHeight(2)
     -- Fade only, no lift: moving a window this full costs fps.
     -- Escape closes it through the motion kit's stand-in so it still fades.
@@ -487,6 +487,9 @@ local function layoutFrame()
     topLine:ClearAllPoints()
     topLine:SetPoint("TOPLEFT", frame, "TOPLEFT", T, -T)
     topLine:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -T, -T)
+    -- The top line takes the player's accent, read when painting so an
+    -- accent change shows on the next repaint.
+    W.TintAccent(topLine, 1)
 end
 
 -- State for the nav: current page, and while searching the match counts
@@ -1301,7 +1304,7 @@ DUI.On("Login", function()
         b:SetWidth(220)
         b:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -16)
         b:SetScript("OnClick", function()
-            if SettingsPanel and HideUIPanel then HideUIPanel(SettingsPanel) end
+            if SettingsPanel then DUI.Win.HideGame(SettingsPanel) end
             Panel.Show()
         end)
         Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(f, "DaylightUI"))

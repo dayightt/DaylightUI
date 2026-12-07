@@ -503,8 +503,10 @@ local function install_traits()
         -- Moving cuts the cast short, and the game sends no event for that.
         if BW.state.interrupt then return end
         C_Timer.After(BW.SWITCH_DELAY, function()
+            local from = BW.state.active
             BW.state.active = g
             if not treeOf(BW.CONFIG2) then BW.trees[BW.CONFIG2] = BW.NewTree({ blank = true }) end
+            if BW.state.bars then BW.SwapBars(from, g) end
             stub.FireEvent("ACTIVE_COMBAT_CONFIG_CHANGED", BW.ConfigOf(g))
             stub.FireEvent("PLAYER_TALENT_UPDATE")
         end)
@@ -778,6 +780,74 @@ BW.overrides = {}
 -- spec.dual: a second talent set. true means it was switched to before and has its
 -- own tree (spec.tree2, blank by default); "new" means bought but never used, with
 -- no config yet. spec.active is the set in use (1).
+-- A talent set switch and the action bars (spec.bars = { [set] = slots },
+-- spec.relearn = { [set] = { spell ids } }). The game unteaches the old set's
+-- talent spells and teaches the new set's again ("You have learned a new
+-- spell"), and the client takes each as new: with AutoPushSpellToActionBar on
+-- (the client's default) one that sits on no button goes into the first empty
+-- button of bar 1 as the bars are at that moment, still the old set's. The new
+-- set's own bars come in, and the push lands on them after (the server writes
+-- it to the set now active): a macro or an empty button there is overwritten.
+-- Read from a priest's screenshots (2.6.2 and 2.6.3): the relearned shadow
+-- spells landed in buttons 4 and 5 in order, over a macro, after the right
+-- buttons had shown. The order of events is the guess; the result is what
+-- the player saw.
+BW.PUSH_CVAR = "AutoPushSpellToActionBar"
+local function onAnyButton(id)
+    for _, s in pairs(stub.slots) do if s.spellID == id then return true end end
+end
+function BW.SwapBars(from, to)
+    local st = BW.state
+    st.bars[from] = {}
+    for slot, s in pairs(stub.slots) do st.bars[from][slot] = s end
+    local pushes = {}
+    for _, id in ipairs(st.relearn[to] or {}) do
+        stub.knownSpells[id] = true
+        stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", id, 1, false)
+        if st.cvars[BW.PUSH_CVAR] ~= "0" and not onAnyButton(id) then
+            for slot = 1, 12 do
+                if not stub.slots[slot] then
+                    stub.slots[slot] = { texture = "tex" .. id, spellID = id }
+                    pushes[#pushes + 1] = { slot = slot, id = id }
+                    stub.FireEvent("SPELL_PUSHED_TO_ACTIONBAR", id, slot, 1)
+                    break
+                end
+            end
+        end
+    end
+    for _, id in ipairs(st.relearn[from] or {}) do stub.knownSpells[id] = nil end
+    stub.slots = {}
+    for slot, s in pairs(st.bars[to] or {}) do stub.slots[slot] = s end
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 0)
+    stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", to, from)
+    for _, p in ipairs(pushes) do
+        stub.slots[p.slot] = { texture = "tex" .. p.id, spellID = p.id }
+        stub.FireEvent("ACTIONBAR_SLOT_CHANGED", p.slot)
+    end
+end
+
+local function install_bars(spec)
+    local st = BW.state
+    st.cvars = { [BW.PUSH_CVAR] = "1" }
+    st.cvarWrites = {}
+    st.bars, st.relearn = {}, spec.relearn or {}
+    for set, slots in pairs(spec.bars) do
+        st.bars[set] = {}
+        for slot, s in pairs(slots) do st.bars[set][slot] = s end
+    end
+    stub.ActionSlots({})
+    for slot, s in pairs(st.bars[st.active] or {}) do stub.slots[slot] = s end
+    for _, id in ipairs(st.relearn[st.active] or {}) do stub.knownSpells[id] = true end
+    _G.C_CVar = setmetatable({
+        GetCVar = function(name) return st.cvars[name] end,
+        SetCVar = function(name, value)
+            st.cvarWrites[#st.cvarWrites + 1] = { name, value }
+            st.cvars[name] = value ~= nil and tostring(value) or nil
+            return true
+        end,
+    }, { __index = rawget(_G, "C_CVar") })
+end
+
 function BW.world(spec)
     spec = spec or {}
     return function()
@@ -793,6 +863,7 @@ function BW.world(spec)
         BW.state.dual = spec.dual and true or nil
         if spec.dual == true then BW.trees[BW.CONFIG2] = BW.NewTree(spec.tree2 or { blank = true }) end
         install_traits()
+        if spec.bars then install_bars(spec) end
         BW.book = spec.book or BW.WarriorBook()
         install_book()
         if spec.loaded then bookFrame() end

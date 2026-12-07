@@ -68,6 +68,27 @@ local parked = setmetatable({}, { __mode = "k" }) -- game frame -> its original 
 -- With the game's controller UI on, chat is Classic whatever the setting: the
 -- game's chat windows carry its own controller buttons, the Daylight box doesn't.
 function Box.On() return cfg ~= nil and cfg.style ~= "classic" and not DUI.Pad.On() end
+
+-- A plugin drawing the chat its own way (API StandIn "chat"): the panels, tab
+-- rows, header icons and the typing box's shell step aside, and the message
+-- frames stay wherever the plugin put them. Everything underneath keeps working.
+local R = DUI.APIReport
+function Box.StoodIn()
+    return Box.On() and R ~= nil and R.StoodIn ~= nil and R.StoodIn("chat") or false
+end
+
+-- A plugin's own frames for the typing box and the game's chat menu button
+-- (API ChatInput, ChatMenuButton), nil for Daylight UI's own.
+local inputFrame, menuFrame
+function Box.InputFrame() return inputFrame end
+function Box.SetInputFrame(f)
+    inputFrame = f
+    if ns.Chat.Hold then DUI.SafeCall(ns.Chat.Hold, true) end
+end
+function Box.SetMenuFrame(f)
+    menuFrame = f
+    DUI.SafeCall(ns.ChatMenu.Pass)
+end
 function Box.LineFadeIn() return cfg ~= nil and cfg.lineFadeIn ~= false end
 function Box.Frame() return main.frame end
 function Box.Panes() return panes end
@@ -625,10 +646,12 @@ function Box.Unpark(f) if parked[f] then give(f, parked[f]) end end
 
 -- The edit boxes are the windows' children and keep their own alpha (Chat.Input)
 -- regardless of the window's.
+-- Once the game's box has gone secret its answer is secret too and can't be
+-- tested; setting it again does no harm.
 local function ownAlpha(eb)
-    if type(eb) == "table" and eb.SetIgnoreParentAlpha and not eb:IsIgnoringParentAlpha() then
-        eb:SetIgnoreParentAlpha(true)
-    end
+    if type(eb) ~= "table" or not eb.SetIgnoreParentAlpha then return end
+    local own = eb:IsIgnoringParentAlpha()
+    if secret(own) or own ~= true then eb:SetIgnoreParentAlpha(true) end
 end
 
 -- ---------------------------------------------------------------------
@@ -638,6 +661,7 @@ end
 local function dot(b, on)
     if not b.dot then return end
     if on and cfg and cfg.tabDots == false then on = false end
+    local was = b.unread or 0
     b.unread = on and (b.unread or 0) + 1 or 0
     -- Only re-layout the row when the tab's width can change: the count appearing,
     -- disappearing or gaining a digit, not on every line in a busy chat.
@@ -667,6 +691,7 @@ local function dot(b, on)
     if on and M.On() then M.Pop(b.dot) end
     if relay then Box.LayoutTabs(b.pane) end
     DUI.Fire("ChatTabsChanged")
+    if b.unread ~= was then DUI.Fire("ChatUnreadChanged") end
 end
 
 function Box.Alert(b, on)
@@ -1389,6 +1414,7 @@ end
 
 -- The icon the game's chat menu button sits over (ChatMenu.lua), when enabled.
 function Box.MenuIcon()
+    if menuFrame and Box.On() then return menuFrame end
     if not cfg or not Box.On() or not main.icons or not iconWanted("menu") then return nil end
     return main.icons.menu
 end
@@ -1436,7 +1462,9 @@ function Box.PaintActions(unread)
         c:SetText(unread > 0 and tostring(unread) or "")
         Style.InkText(c, "pop")
         if unread > (Box.lastUnread or 0) and DUI.Motion.On() then DUI.Motion.Pop(c) end
+        local changed = unread ~= (Box.lastUnread or 0)
         Box.lastUnread = unread
+        if changed then DUI.Fire("ChatWhispersChanged") end
     end
     for _, P in ipairs(panes) do
         if P.icons then P.icons.lock.SetIcon(cfg and cfg.locked and "ui-lock.png" or "ui-unlock.png") end
@@ -1538,9 +1566,13 @@ function Box.Place()
     local frame = main.frame
     if not frame then return end
     local area = ns.Chat.Area()
-    frame:ClearAllPoints()
-    frame:SetPoint("TOPLEFT", area, "TOPLEFT")
-    frame:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", 0, lift)
+    local stood = Box.StoodIn()
+    -- Held by a plugin, the lines stay where it put them.
+    if not stood then
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", area, "TOPLEFT")
+        frame:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", 0, lift)
+    end
     if foot then
         -- Only visible while typing; fades and rises in with the lines.
         local k = math.min(1, lift / (Box.FOOT + 6))
@@ -1551,7 +1583,7 @@ function Box.Place()
         foot:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", 0, y)
         foot:SetHeight(Box.FOOT)
         foot:SetAlpha(k)
-        foot:SetShown(Box.On() and Box.HasFooter() and k > 0)
+        foot:SetShown(Box.On() and not stood and Box.HasFooter() and k > 0)
     end
 end
 
@@ -1642,7 +1674,8 @@ function Box.SideLayout()
     local C, panel, area = ns.Chat, side.panel, side.area
     local inset = C.inset or 0
     if not C.sideSizing then side.holder:SetSize(2 * inset + cfg.sideWidth, 2 * inset + cfg.sideHeight) end
-    panel:SetShown(cfg.panelShown)
+    local stood = Box.StoodIn()
+    panel:SetShown(cfg.panelShown and not stood)
     panel:ClearAllPoints()
     panel:SetAllPoints(side.body)
     local s = Style.GetShell(panel)
@@ -1656,8 +1689,11 @@ function Box.SideLayout()
     side.rule:ClearAllPoints()
     side.rule:SetPoint("TOPLEFT", panel, "TOPLEFT", inset, -(inset + C.TAB_ROOM))
     side.rule:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -inset, -(inset + C.TAB_ROOM))
-    side.frame:ClearAllPoints()
-    side.frame:SetAllPoints(area)
+    if not stood then
+        side.frame:ClearAllPoints()
+        side.frame:SetAllPoints(area)
+    end
+    side.row:SetShown(not stood)
     layoutRow(side, panel, inset)
 end
 
@@ -1735,7 +1771,8 @@ function Box.Apply(c)
     local on = Box.On()
     local tab = Box.Tabs()[Box.Picked()]
     main.frame:SetShown(on and not (tab and tab.combat))
-    main.row:SetShown(on)
+    main.row:SetShown(on and not Box.StoodIn())
+    ns.Feel.ShowInputBacks(not Box.StoodIn())
     if not on then ns.Tabs.ShowCombatLog(false) end
     Box.Font()
     for _, P in ipairs(panes) do ns.Chat.LineTime(P.frame) end

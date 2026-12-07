@@ -604,6 +604,7 @@ end
 
 function XP.Update()
     if XP.resting == nil then XP.resting = call(IsResting) == true end   -- seeded: no shimmer at login
+    XP.FollowEmpty()
     if not (XP.frame and XP.frame:IsShown()) then
         if ns.XPGain then ns.XPGain.last = nil end   -- shown again: no effect for what happened meanwhile
         ns.XPOrbs.Drop()
@@ -646,6 +647,17 @@ function XP.Update()
         XP.painted = nil
         apiPainted(XP.frame, { which = p.rep and "rep" or "xp", rep = p.rep, color = { p.color[1], p.color[2], p.color[3] } })
     end
+end
+
+-- An empty bar set to step aside: the panel is laid out again when it empties
+-- (the level cap, a reputation unwatched) or fills again.
+function XP.FollowEmpty()
+    local mod, Panel = ns.module, ns.Panel
+    if not (mod and Panel and Panel.xpGoal ~= nil) then return end
+    local cfg = mod.db.xp
+    if cfg.enabled ~= true or cfg.hideEmpty ~= true then return end
+    if (XP.Read() == nil) == Panel.xpEmpty then return end
+    ns.RefreshMeters(mod)
 end
 
 -- Hides a game bar now and whenever the game shows it. Uses HookScript on

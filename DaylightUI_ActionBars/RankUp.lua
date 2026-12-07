@@ -4,6 +4,11 @@
 -- language, its last number), the same way the spellbook reads them. Out of combat
 -- only (placing an action is protected), and never while something is on the
 -- cursor. Controlled by the `rankUp` setting (on by default).
+-- The game's controller bars keep their actions in slots of their own, past
+-- the ones above (from C_GamepadUI.GetFirstGamepadActionStorageSlotIndex, 3
+-- pages of 28: Pad.SlotOf). In the Gamepad profile (Pad.Profile) those get
+-- new ranks too, and come back after a talent set switch, under the same
+-- switch: every other profile's bars are handled exactly as before.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -32,12 +37,34 @@ function RU.RankOf(id)
     return tonumber(string.match(t, "(%d+)%D*$"))
 end
 
+-- The controller bars' slots, in the Gamepad profile: the first one and the last.
+function RU.PadRange()
+    local Pad = DUI.Pad
+    if not (Pad and Pad.Profile and Pad.Profile()) then return nil end
+    local first = call(C_GamepadUI and C_GamepadUI.GetFirstGamepadActionStorageSlotIndex)
+    if type(first) ~= "number" or first < 1 then return nil end
+    return first, first + (Pad.BAR_PAGES or 3) * (Pad.BAR_PAGE_SLOTS or 28) - 1
+end
+
+-- Every slot your bars use: 1 to RU.SLOTS, then the controller bars' (once each).
+local function slots()
+    local out, seen = {}, {}
+    for slot = 1, RU.SLOTS do out[#out + 1] = slot; seen[slot] = true end
+    local first, last = RU.PadRange()
+    if first then
+        for slot = first, last do
+            if not seen[slot] then out[#out + 1] = slot end
+        end
+    end
+    return out
+end
+
 -- The slots holding the rank just below this one.
 function RU.Slots(newID)
     local out = {}
     local name, r = nameOf(newID), RU.RankOf(newID)
     if type(name) ~= "string" or not r or r < 2 then return out end
-    for slot = 1, RU.SLOTS do
+    for _, slot in ipairs(slots()) do
         local kind, id = GetActionInfo(slot)
         if kind == "spell" and type(id) == "number" and id ~= newID and nameOf(id) == name
             and RU.RankOf(id) == r - 1 then
@@ -135,8 +162,7 @@ function RU.Remember(slot, taken)
     local t = RU.Remembered(currentSet())
     if not t then return end
     if taken == nil then taken = GetCursorInfo() ~= nil end
-    local first, last = slot or 1, slot or RU.SLOTS
-    for s = first, last do
+    for _, s in ipairs(slot and { slot } or slots()) do
         local kind, id = GetActionInfo(s)
         if kind ~= nil then
             t[s] = kind == "spell" and type(id) == "number" and id or nil
@@ -204,8 +230,11 @@ function RU.Restore()
     if GetCursorInfo() then return C_Timer.After(RU.RETRY, RU.Restore) end
     local t = RU.Remembered(currentSet())
     local n = 0
+    local first, last = RU.PadRange()
     for slot, was in pairs(t or {}) do
-        if type(slot) == "number" and GetActionInfo(slot) == nil then
+        -- The controller bars' slots only in the Gamepad profile.
+        local ours = type(slot) == "number" and (slot <= RU.SLOTS or (first and slot >= first and slot <= last))
+        if ours and GetActionInfo(slot) == nil then
             local id = RU.Replacement(was)
             if id then
                 C_Spell.PickupSpell(id)

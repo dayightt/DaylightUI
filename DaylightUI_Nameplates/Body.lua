@@ -113,7 +113,9 @@ function Body.New(frame, opts)
     over:SetFrameLevel(frame:GetFrameLevel() + 10)
     b.over = over
     b.fillet = {}
-    for _, key in ipairs(CORNERS) do b.fillet[key] = texture(over, "OVERLAY", 7, ART.FILLET, key) end
+    for _, key in ipairs(CORNERS) do b.fillet[key] = texture(over, "OVERLAY", 6, ART.FILLET, key) end
+    -- A thick border's caps in the band's color, made when first needed (Body.Layout).
+    b.bandCap = {}
     return b
 end
 
@@ -343,12 +345,13 @@ function Body.Paint(b)
         or (rp and sweepPair(rp[1], rp[2], a)))
     local sweepBand = lo and g.heavy and not b.bandColor and sweepPair(lo, hi, a)
     -- With the glow on the border is itself the light, in the glow's colors and
-    -- at full strength. A highlight (threat) shows in its own color.
+    -- at full strength, unless Light the border is off. A highlight (threat)
+    -- shows in its own color.
     local gl = b.glow
     local spec = gl and gl.on and gl.spec or nil
     local glo, ghi
     if spec then glo, ghi = glowColors(b, spec, gen, g.heavy, lo, hi, rp) end
-    local litOn = spec ~= nil and a > 0 and not b.borderColor and not b.bandColor
+    local litOn = spec ~= nil and spec.lit and a > 0 and not b.borderColor and not b.bandColor
     if litOn then
         a = 1
         bc, nc = glo, glo
@@ -371,6 +374,11 @@ function Body.Paint(b)
             DUI.Palette.Paint(f, "SetVertexColor", c, a)
         else
             DUI.Palette.Paint(f, "SetVertexColor", bc, a)
+        end
+        local cap = b.bandCap[key]
+        if cap then
+            local c = sweepBand and (key:find("LEFT") and sweepBand.lo or sweepBand.hi) or nc
+            DUI.Palette.Paint(cap, "SetVertexColor", c, a)
         end
     end
     if spec then
@@ -524,7 +532,22 @@ function Body.Layout(b, cutTop, cutBottom, leftTop, leftBottom)
         f:SetSize(F, F)
         f:SetPoint(key, s, key, sign[1] * T, sign[2] * T)
         local sharp = (key:find("RIGHT") and r or l).angled
-        f:SetShown(F > 0 and T > 0 and not o.noBorder and not sharp)
+        local capped = F > 0 and T > 0 and not o.noBorder and not sharp
+        f:SetShown(capped)
+        -- On a thick border the dark cap alone swelled the inner line into a wedge
+        -- at each corner. The band's own cap lies over it, a pixel outside the inner
+        -- curve, so the line stays one pixel wide all the way round.
+        local cap = b.bandCap[key]
+        if capped and g.heavy then
+            if not cap then
+                cap = texture(b.over, "OVERLAY", 7, ART.FILLET, key)
+                b.bandCap[key] = cap
+            end
+            cap:ClearAllPoints()
+            cap:SetSize(F + one, F + one)
+            cap:SetPoint(key, s, key, sign[1] * (T - one), sign[2] * (T - one))
+        end
+        if cap then cap:SetShown(capped and g.heavy) end
     end
     placeShadow(b)
     if placeGlow(b) then hideSet(b.shadow) end

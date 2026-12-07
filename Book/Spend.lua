@@ -127,16 +127,74 @@ function Spend.Finished(ok)
     if ns.Talents then ns.Talents.Applied(ok and sent or nil) end
 end
 
+-- A switch unteaches one set's talent spells and teaches the other's again, and
+-- the client takes each as a new spell: with its push-to-action-bar setting on,
+-- it drops one into the first empty button of the bars still showing (the set
+-- being left), and that lands on the new set's own bars, over a macro or an
+-- empty button. So the push is held off while a switch casts and comes in, and
+-- the player's own value goes back after. It is kept in saved data until then,
+-- so a reload or disconnect mid-switch still puts it back at the next login.
+Spend.PUSH_CVAR = "AutoPushSpellToActionBar"
+Spend.PUSH_HOLD = 5   -- seconds after the switch for its spells to come in
+
+local pushRun = 0
+
+function Spend.ReleasePush()
+    local root = DUI.DB.Root()
+    local was = root.pushWas
+    if was == nil then return end
+    root.pushWas = nil
+    if type(C_CVar) == "table" then DUI.SafeCall(C_CVar.SetCVar, Spend.PUSH_CVAR, was) end
+end
+
+-- Held for one switch: back after it lands (Spend.PushLanded), or after
+-- SWITCH_WAIT when the cast was cut short and nothing came.
+function Spend.HoldPush()
+    local root = DUI.DB.Root()
+    if root.pushWas == nil then
+        if type(C_CVar) ~= "table" then return end
+        local now = call(C_CVar.GetCVar, Spend.PUSH_CVAR)
+        if type(now) ~= "string" or now == "0" then return end   -- off already, or no such setting
+        root.pushWas = now
+        DUI.SafeCall(C_CVar.SetCVar, Spend.PUSH_CVAR, "0")
+    end
+    pushRun = pushRun + 1
+end
+
+-- Started once the game took the switch.
+function Spend.PushFallback()
+    if DUI.DB.Root().pushWas == nil then return end
+    local run = pushRun
+    C_Timer.After(Spend.SWITCH_WAIT, function()
+        if run == pushRun then Spend.ReleasePush() end
+    end)
+end
+
+function Spend.PushLanded()
+    if DUI.DB.Root().pushWas == nil then return end
+    pushRun = pushRun + 1
+    local run = pushRun
+    C_Timer.After(Spend.PUSH_HOLD, function()
+        if run == pushRun then Spend.ReleasePush() end
+    end)
+end
+
+DUI.RegisterEvent("PLAYER_LOGIN", function() Spend.ReleasePush() end)
+DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", function() Spend.PushLanded() end)
+DUI.RegisterEvent("ACTIVE_COMBAT_CONFIG_CHANGED", function() Spend.PushLanded() end)
+
 -- Switch talent sets, like the game's Activate button. This starts a cast.
 function Spend.Activate(group)
     local S = C_SpecializationInfo
     if type(S) ~= "table" or group == ns.TalentData.ActiveGroup() then return false end
     if InCombatLockdown() then return false end
     if type(S.SetActiveSpecGroup) ~= "function" then return false end
+    Spend.HoldPush()
     -- Through SafeCall, so a refusal reaches the error log instead of the click
     -- silently doing nothing; Activate then stays ready to try again.
-    if not DUI.SafeCall(S.SetActiveSpecGroup, group) then return false end
+    if not DUI.SafeCall(S.SetActiveSpecGroup, group) then Spend.ReleasePush(); return false end
     Spend.activating = group
+    Spend.PushFallback()
     -- Moving interrupts the cast without any event, hence the timeout.
     C_Timer.After(Spend.SWITCH_WAIT, function()
         if Spend.activating == group then

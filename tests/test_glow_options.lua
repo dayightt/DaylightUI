@@ -5,7 +5,7 @@ local stub = require("stub")
 -- icons, an info bar, each action bar, the nameplates).
 
 local GLOW = { "glow", "glowColor", "glowCustom", "glowCustom2", "glowPx", "glowAlpha", "glowBlend",
-               "glowShadow", "glowCore", "glowTight" }
+               "glowLit", "glowShadow", "glowCore", "glowTight" }
 
 local function generalPage(DUI)
     for _, pg in DUI.Options.Pages() do
@@ -39,9 +39,9 @@ T.test("glow options: General's Border glow group has every row, in order, right
     local labels = {}
     for _, item in ipairs(g.items) do labels[#labels + 1] = item.label end
     T.deq(labels, { "Border glow", "Glow color", "Custom glow color", "Second glow color", "Glow size", "Glow strength",
-                    "Glow blend", "Drop shadow under the glow", "Neon core line", "Neon edge light" })
+                    "Glow blend", "Light the border", "Drop shadow under the glow", "Neon core line", "Neon edge light" })
     for _, item in ipairs(g.items) do
-        T.eq(item.since, "2.7.0", item.key)
+        T.eq(item.since, item.key == "glowLit" and "2.8" or "2.7.0", item.key)
         T.truthy(type(item.desc) == "string" and #item.desc > 20, item.key .. ": a description")
         T.isnil(item.hidden, "General shows every row: " .. item.key)
     end
@@ -57,7 +57,7 @@ T.test("glow options: rows disable by the table", function()
         if k ~= "glow" then T.truthy(rows[k].disabled(get), "off: " .. k) end
     end
     vals.glow = "soft"
-    for _, k in ipairs({ "glowColor", "glowPx", "glowAlpha", "glowBlend", "glowShadow" }) do
+    for _, k in ipairs({ "glowColor", "glowPx", "glowAlpha", "glowBlend", "glowLit", "glowShadow" }) do
         T.falsy(rows[k].disabled(get), "soft: " .. k)
     end
     T.truthy(rows.glowCustom.disabled(get), "the picker waits for One color")
@@ -124,7 +124,8 @@ T.test("glow options: every unit frame's and info bar's border card has the menu
                 if prefix and cards[pg.scope] then
                     cards[pg.scope] = cards[pg.scope] + 1
                     for _, k in ipairs(PART) do T.truthy(items[prefix .. k], pg.scope .. " " .. prefix .. k) end
-                    local vals = { [prefix .. "own"] = false, [prefix .. "glowPart"] = "general" }
+                    -- The swing timer kept apart: inside the cast bar it has no border of its own.
+                    local vals = { [prefix .. "own"] = false, [prefix .. "glowPart"] = "general", ["swing.inCast"] = false }
                     local get = function(k) if vals[k] ~= nil then return vals[k] end return true end
                     local style = items[prefix .. "glowPart"]
                     T.isnil(style.hidden, "the menu always shows")
@@ -260,6 +261,12 @@ T.test("glow options: each row changes what is drawn", function()
     T.rgb(rgbOf(s.glow.wide.RIGHT), { 0.9, 0.1, 0.3 }, "Second glow color: the right end")
     set("glowBlend", "bright")
     T.eq(s.glow.wide.LEFT:GetBlendMode(), "ADD", "Glow blend")
+    T.rgb(rgbOf(s.border.RIGHT), { 0.9, 0.1, 0.3 }, "the border is the light")
+    set("glowLit", false)
+    T.rgb(rgbOf(s.border.RIGHT), DUI.Style.BORDER, "Light the border, off: Daylight UI's own outline")
+    T.rgb(rgbOf(s.glow.wide.RIGHT), { 0.9, 0.1, 0.3 }, "with the glow still lit around it")
+    set("glowLit", true)
+    T.rgb(rgbOf(s.border.RIGHT), { 0.9, 0.1, 0.3 }, "Light the border, on")
     T.falsy(s.shadow.TOP:IsShown())
     set("glowShadow", true)
     T.truthy(s.shadow.TOP:IsShown(), "Drop shadow under the glow")
