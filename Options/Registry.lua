@@ -219,6 +219,7 @@ end
 -- sample(parent) builds the live sample (Options/SampleStrip.lua).
 -- mod.section files the pages under another section, ordered by
 -- mod.pageOrder. Skins and the extra windows go under Extras this way.
+-- One page can do the same on its own with p.section and p.order.
 -- A plugin's custom row: build, update and height run under its name, so an
 -- error is reported and leaves the row empty instead of breaking the page.
 -- Returns a copy; the plugin's own table is left as it was.
@@ -289,8 +290,8 @@ function Options.RegisterModule(mod)
             end
         end
         Options.RegisterPage({
-            id = mod.name .. "." .. tostring(p.id), section = section, label = p.label, desc = p.desc,
-            order = (mod.pageOrder or 0) + i * 10, scope = mod.name, defaults = mod.defaults or {}, groups = groups,
+            id = mod.name .. "." .. tostring(p.id), section = p.section or section, label = p.label, desc = p.desc,
+            order = p.order or (mod.pageOrder or 0) + i * 10, scope = mod.name, defaults = mod.defaults or {}, groups = groups,
             preview = p.preview, sample = sample, hidden = p.hidden, mapKey = p.mapKey, locked = p.locked, within = p.within,
             onShow = p.onShow, hideLocked = p.hideLocked,
         })

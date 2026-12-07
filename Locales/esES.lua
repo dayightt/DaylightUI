@@ -4630,7 +4630,7 @@ L["The layer the raid frames draw in, for every raid size. Where two pieces over
 L["The layer the target frame draws in. Where two pieces overlap, the higher layer draws on top: Background, Low, Medium, High, then Dialogue."] = "La capa en la que se dibuja el marco del objetivo. Donde dos piezas se solapan, la capa más alta se dibuja encima: Fondo, Bajo, Mediano, Alto y Diálogo."
 L["The layer the target of target frame draws in. Where two pieces overlap, the higher layer draws on top: Background, Low, Medium, High, then Dialogue."] = "La capa en la que se dibuja el marco del objetivo del objetivo. Donde dos piezas se solapan, la capa más alta se dibuja encima: Fondo, Bajo, Mediano, Alto y Diálogo."
 L["The layout: %s."] = "El diseño: %s."
-L["The leader tools are off: Unit Frames > Raid > Leader tools."] = "Las herramientas de líder están desactivadas: Marcos de unidad > Banda > Herramientas de líder."
+L["The leader tools are off: Extras > Leader tools."] = "Las herramientas de líder están desactivadas: Extras > Herramientas de líder."
 L["The leader tools open after the fight."] = "Las herramientas de líder se abrirán después del combate."
 L["The leader tools sit beside Daylight UI's party or raid frames, which are off."] = "Las herramientas de líder se colocan junto a los marcos de grupo o de banda de DaylightUI, que están desactivados."
 L["The leader's crown stays in a fight. When off, it hides while you're fighting."] = "La corona del líder sigue visible en combate. Desactivado, se oculta mientras combates."

@@ -900,7 +900,7 @@ function Leader.Command()
     if Leader.open then return Leader.Close() end
     local db = Leader.db
     if not (db and db.leader and db.leader.enabled) then
-        DUI.Print(L["The leader tools are off: Unit Frames > Raid > Leader tools."])
+        DUI.Print(L["The leader tools are off: Extras > Leader tools."])
         return
     end
     if not testing() then

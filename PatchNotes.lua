@@ -14,8 +14,10 @@ DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Battlegrounds", "The battleground timers and start countdown bar can have their own borders, shadows and background (QoL > Battlegrounds)" },
     }, fixed = {
+        { "General", "Borders with a lot of corner rounding no longer show a thin see-through line at each end of the corners" },
         { "Proc Alerts", "Overpower's alert no longer lights up for warriors who haven't learned Overpower yet" },
         { "Proc Alerts", "The proc you're setting up is picked at the top of the Proc Alerts page, above the settings it changes" },
+        { "Unit frames", "The leader tools and pull timer settings moved from the Raid 10 page to their own page under Extras, since they work in a party too" },
     } },
     { version = "2.7", date = "2026-12-06", summary = "Border glow, a ghost bar on unit frames, nameplate borders and cast text, and lots of fixes.", new = {
         { "General", "Border glow: borders can light up with a soft or neon glow, for everything or frame by frame (General > Appearance)" },

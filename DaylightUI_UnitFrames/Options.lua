@@ -2782,6 +2782,33 @@ local RAID_PAGE_DESC = {
     [40] = "The raid frames for 21 to 40 players. Show, fade, textures and fonts are on the Raid 10 page.",
 }
 
+-- The leader tools work in a party and a raid alike, so they get their own
+-- page under Extras rather than sitting on one raid size's page.
+local function leaderPage()
+    local function noFrames(get) return get("raid.enabled") ~= true and get("party.enabled") ~= true end
+    local function off(get) return get("leader.enabled") ~= true or noFrames(get) end
+    return { id = "leader", section = "QoL", order = 60, label = "Leader tools",
+      desc = "The crown tab beside your party or raid frames while you lead, and the pull timer.",
+      groups = { { label = "Leader tools", items = {
+        { type = "toggle", key = "leader.enabled", label = "Leader tools",
+          desc = "A small crown tab that opens ready check, role check, a pull timer, and target and world markers. It shows while you lead the group or assist in a raid. When off, these are only in the game's slash commands.",
+          disabled = noFrames },
+        { type = "dropdown", key = "leader.show", label = "Show leader tools",
+          values = LEADER_SHOW, order = { "lead", "tank", "party" },
+          desc = "Who else gets the crown tab in a party, for the markers: the party's tank, or everyone. Ready check and the pull timer stay with the leader. In a raid only the leader and assists can mark.",
+          disabled = off },
+        { type = "dropdown", key = "leader.opens", label = "Leader tools open toward",
+          values = { auto = "The middle of the screen", left = "The left", right = "The right" }, order = { "auto", "left", "right" },
+          desc = "Which way the card opens from the crown tab. The middle of the screen keeps it on screen wherever you move the tab.",
+          disabled = off },
+        { type = "toggle", key = "leader.slim", label = "Slim leader tools",
+          desc = "A smaller card without the section titles. The arrow in the card's top right corner switches it too.",
+          disabled = off },
+        { type = "toggle", key = "pull.enabled", label = "Pull timer",
+          desc = "A big number in the middle of your screen counts down any pull your group starts, in place of the game's bar. Move it in unlock mode. In a dungeon or raid the game may keep its own bar for a countdown someone else starts." },
+    } } } }
+end
+
 local function raidPage(size)
     local raidIcons = iconItems(function(key) return "raid." .. key end, off("raid.enabled"))
     local frameCard, barsCard = splitFrame("raid", {
@@ -2910,24 +2937,6 @@ local function raidPage(size)
               disabled = off("raid.enabled") },
         }, targetItems(function(s) return "raid." .. s end, "raid.enabled")) },
         raidPetCard(),
-        size == 10 and { label = "Leader tools", items = {
-            { type = "toggle", key = "leader.enabled", label = "Leader tools", anySize = true,
-              desc = "A small crown tab that opens ready check, role check, a pull timer, and target and world markers. It shows while you lead the group or assist in a raid. When off, these are only in the game's slash commands.",
-              disabled = function(get) return get("raid.enabled") ~= true and get("party.enabled") ~= true end },
-            { type = "dropdown", key = "leader.show", label = "Show leader tools", anySize = true,
-              values = LEADER_SHOW, order = { "lead", "tank", "party" },
-              desc = "Who else gets the crown tab in a party, for the markers: the party's tank, or everyone. Ready check and the pull timer stay with the leader. In a raid only the leader and assists can mark.",
-              disabled = function(get) return get("leader.enabled") ~= true or (get("raid.enabled") ~= true and get("party.enabled") ~= true) end },
-            { type = "dropdown", key = "leader.opens", label = "Leader tools open toward", anySize = true,
-              values = { auto = "The middle of the screen", left = "The left", right = "The right" }, order = { "auto", "left", "right" },
-              desc = "Which way the card opens from the crown tab. The middle of the screen keeps it on screen wherever you move the tab.",
-              disabled = function(get) return get("leader.enabled") ~= true or (get("raid.enabled") ~= true and get("party.enabled") ~= true) end },
-            { type = "toggle", key = "leader.slim", label = "Slim leader tools", anySize = true,
-              desc = "A smaller card without the section titles. The arrow in the card's top right corner switches it too.",
-              disabled = function(get) return get("leader.enabled") ~= true or (get("raid.enabled") ~= true and get("party.enabled") ~= true) end },
-            { type = "toggle", key = "pull.enabled", label = "Pull timer", anySize = true,
-              desc = "A big number in the middle of your screen counts down any pull your group starts, in place of the game's bar. Move it in unlock mode. In a dungeon or raid the game may keep its own bar for a countdown someone else starts." },
-        } },
     }, auraCards(function(s) return "raid." .. s end, "raid.enabled"), {
         { label = "Dispels", desc = "How a debuff you can remove shows on each raid tile: an icon, a highlight or a glow.",
           items = dispelItems(function(s) return "raid." .. s end, "raid.enabled", 24, "tile", raidIcons.dispel) },
@@ -3120,7 +3129,7 @@ ns.OPTIONS = { pages = {
           spacing = true, auraGroups = true, role = true, targetMark = true, pets = true,
           layout = true, tile = true, powerToggle = true, minWidth = 20, maxHeight = 120, strataWhat = "The layer the party frames draw in.",
           showDesc = "Turn the party frames on or off. While Use raid frames in a party (Unit Frames > Raid 10) is on, the raid frames show in a party instead and the rows on this page do nothing." }),
-    raidPage(10), raidPage(20), raidPage(40),
+    raidPage(10), raidPage(20), raidPage(40), leaderPage(),
     framePage("arena", "PvP Frames", "Enemy players carrying a flag in a battleground, one frame each. Right-click one to set it as your focus.",
         { power = true, powerToggle = true, powerPos = true, tab = true, healthText = true, textPos = true, marker = true, portrait = true, spacing = true,
           strataWhat = "The layer the PvP frames draw in.",
