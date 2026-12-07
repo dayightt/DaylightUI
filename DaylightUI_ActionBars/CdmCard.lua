@@ -484,6 +484,22 @@ local function chainLooks(key, value)
     end
 end
 
+-- Whether the picked chain has this toggle value (the Group tab).
+local function chainIs(key, value)
+    return function(set, id) return Data.ChainValue(set, id, key) == value end
+end
+-- The group background's color. A copy, so a pick never writes into the default.
+local function panelColor()
+    local item = chain("panelColor", { type = "color", alpha = true, label = "Color",
+        desc = "Color and opacity of the panel behind the group." })
+    local read = item.get
+    item.get = function()
+        local c = read()
+        return c and { c[1], c[2], c[3], c[4] }
+    end
+    return item
+end
+
 local COLOR_MODES = { values = { block = "Group's", solid = "Solid", gradient = "Gradient" },
     order = { "block", "solid", "gradient" } }
 -- A bar's fill can also run through colors picked for it.
@@ -796,6 +812,15 @@ Card.ROWS = {
           item = { type = "button", key = "cdm.card.back", label = "Swap with the one after", text = "Move back",
             desc = "Trades places with the spell after it in the group. Each keeps its own look and options.",
             func = swapWith(after), disabled = function() return after() == nil end } },
+        { head = L["Group background"], show = always },
+        { show = always, item = chain("panel", { type = "toggle", label = "Show",
+            desc = "A panel behind the whole group, so its spells sit on one strip." }) },
+        { show = chainIs("panel", true), item = panelColor() },
+        { show = chainIs("panel", true), item = chain("panelBorder", { type = "toggle", label = "Border",
+            desc = "A border and shadow around the panel. When off, the panel is a plain fill." }) },
+        { show = chainIs("panel", true), item = chain("panelPad", { type = "slider", label = "Padding",
+            min = 0, max = 16, step = 1, unit = "px",
+            desc = "How far the panel reaches past the spells on every side." }) },
         { head = L["When to show"], show = always },
         { show = always, item = chain("combat", { type = "toggle", label = "Only in combat",
             desc = "The whole group shows only during a fight." }) },

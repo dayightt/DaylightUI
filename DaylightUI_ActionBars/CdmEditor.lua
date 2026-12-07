@@ -1385,9 +1385,41 @@ end
 function Ed.LeadRing() return ui and ui.leadRing end
 function Ed.LeadShown() return ui and ui.leadShown end
 
+-- Each group's background behind its previews, dressed by the live panels' own code.
+local function drawPanels(set, boxes)
+    ui.panels = ui.panels or {}
+    local rects = {}
+    for id, box in pairs(boxes) do
+        local root = Data.Root(set, id)
+        if box.w > 0 and box.h > 0 and Data.ChainValue(set, root, "panel") == true then
+            rects[root] = rects[root] or {}
+            Rows.CoverPanel(rects[root], box)
+        end
+    end
+    for root, rect in pairs(rects) do
+        local f = ui.panels[root]
+        if not f then
+            f = CreateFrame("Frame", nil, ui.overlay)
+            f:SetFrameLevel(ui.overlay:GetFrameLevel() + 1)
+            f:EnableMouse(false)
+            ui.panels[root] = f
+        end
+        local pad = Data.ChainValue(set, root, "panelPad")
+        Rows.PaintPanel(f, set, root)
+        placePiece(f, { x = rect.left - pad, y = rect.top + pad,
+            w = rect.right - rect.left + 2 * pad, h = rect.top - rect.bottom + 2 * pad })
+        f:Show()
+    end
+    for root, f in pairs(ui.panels) do
+        if not rects[root] then f:Hide() end
+    end
+end
+function Ed.Panels() return ui and ui.panels or {} end
+
 local function drawPieces()
     local set = Ed.Set()
     local boxes = Data.Layout(set)
+    drawPanels(set, boxes)
     for id, f in pairs(ui.pieces) do
         if not set.pieces[id] then f:Hide() end
     end

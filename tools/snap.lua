@@ -528,12 +528,14 @@ local RECIPES = {
             stub.RunTimers()
             return St.frame
         end },
-    cdm = { about = "the Cooldown Manager layout editor with a spell's card [look|show|chain]", open = function(DUI, tab)
+    cdm = { about = "the Cooldown Manager layout editor with a spell's card [look|show|chain|panel]", open = function(DUI, tab)
         local AB = stub.actionbars
         local D, Ed = AB.CdmData, AB.CdmEditor
         Ed.Open(DUI.DB.SpecGroup())
         local set = D.Current()
         D.AddChain(set, { 11, 12, 13 }, "icon", -60, -100)
+        -- "panel": the group's background on, its rows on the Group tab.
+        if tab == "panel" then D.SetChainValue(set, 11, "panel", true); tab = "chain" end
         Ed.Select(12)
         if tab then AB.CdmCard.SetTab(tab) end
         return _G.DaylightUICdmEditor

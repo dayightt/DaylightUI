@@ -32,9 +32,12 @@ Data.BAR_LOOK = { color = "class", icon = true, text = 11, time = true }
 -- group, only with a target, not while mounted, and where (anywhere | instance =
 -- dungeons, raids, battlegrounds, arenas | world). tether: the lead's Unlock Frames key, or false;
 -- the root's top-left sits tetherX, tetherY from the lead's tetherAt point.
+-- panel: a background behind the whole group, as the action bars' Bar background
+-- (panelColor {r,g,b,a}, panelBorder, panelPad px past the pieces).
 Data.CHAIN = { grow = "start", combat = false, always = false, collapse = true, spacing = Data.GAP,
     group = false, target = false, mounted = false, where = "any",
-    tether = false, tetherAt = "CENTER", tetherX = 0, tetherY = 0 }
+    tether = false, tetherAt = "CENTER", tetherX = 0, tetherY = 0,
+    panel = false, panelColor = { 0.06, 0.055, 0.05, 0.6 }, panelBorder = true, panelPad = 4 }
 
 -- The game's info for a cooldown id. GetCooldownViewerCooldownInfo builds a new
 -- table on every call, and the pieces ask for it many times per pass, so in a fight
@@ -1303,6 +1306,7 @@ Data.CHAIN_FIELDS = {
     group = true, target = true, mounted = true, where = { "any", "instance", "world" },
     tether = { key = true }, tetherX = { -4096, 4096 }, tetherY = { -4096, 4096 },
     tetherAt = { "CENTER", "TOP", "BOTTOM", "LEFT", "RIGHT", "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" },
+    panel = true, panelColor = { color = true, alpha = true }, panelBorder = true, panelPad = { 0, 16 },
 }
 -- Spell options (defaults live in CdmEffects). icon / bar = that shape only.
 Data.SPELL_FIELDS = {
