@@ -4327,6 +4327,34 @@ T.test("bags: Syndicator searches turned into the bag search", function()
     T.isnil(as(""))
 end)
 
+-- A player's whole Baganator setup left out its mounts, pets, ore and fish
+-- groups and its reputation turn-ins.
+T.test("bags: Baganator's short words, mounts, pets and long lists come over", function()
+    local S = catLogin().Search
+    stub.SlotNames()
+    local function as(text) return (S.FromSyndicator(text)) end
+    -- Baganator matches a keyword by its start: #metal is Metal & Stone, #fish
+    -- is Fishing and Fishing Poles.
+    T.eq(as("#reagent & (#ore | #metal | #parts)"), "#reagent & #metal stone | #reagent & #parts")
+    local s, dropped = S.FromSyndicator("#reagent & (#cooking | #fish | meat)")
+    T.eq(s, "#reagent & #cooking | #reagent & #fishing | #reagent & #fishing poles | #reagent & meat")
+    T.eq(dropped[1], nil, "nothing left out")
+    T.eq(as("#mount"), "#mount")
+    T.eq(as("#battle pet"), "#companion pets")
+    T.eq(as("#pet"), "#companion pets")
+    -- Two bracketed lists multiplied out run long, and still come over.
+    local words = {}
+    for i = 1, 48 do words[i] = "word" .. i end
+    s, dropped = S.FromSyndicator("(#miscellaneous | #reagent) & (" .. table.concat(words, " | ") .. ")")
+    T.truthy(s, table.concat(dropped, "; "))
+    local n = select(2, string.gsub(s, "|", "|")) + 1
+    T.eq(n, 96)
+    -- The words still find the items.
+    local mount = { classID = 15, subClassID = 5 }
+    T.truthy(S.GameWord("mount")(mount))
+    T.truthy(S.GameWord("companion pets")({ classID = 15, subClassID = 2 }))
+end)
+
 T.test("bags: the game's own type and slot names are search words", function()
     local S = catLogin().Search
     stub.SlotNames()

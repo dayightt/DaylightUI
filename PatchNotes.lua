@@ -19,6 +19,7 @@ DUI.PatchNotes = {
         { "Proc Alerts", "The proc you're setting up is picked at the top of the Proc Alerts page, above the settings it changes" },
         { "Character", "Stats like critical strike now update while the character window is open when a buff, talent point or weapon skill changes them" },
         { "Unit frames", "The leader tools and pull timer settings moved from the Raid 10 page to their own page under Extras, since they work in a party too" },
+        { "Bags", "Baganator imports bring over more groups: mounts, pets, ore, fish and other short type words, and long lists of names" },
     } },
     { version = "2.7", date = "2026-12-06", summary = "Border glow, a ghost bar on unit frames, nameplate borders and cast text, and lots of fixes.", new = {
         { "General", "Border glow: borders can light up with a soft or neon glow, for everything or frame by frame (General > Appearance)" },

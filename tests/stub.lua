@@ -4247,6 +4247,7 @@ stub.ITEM_SUBCLASSES = {
             "Herb", "Elemental", "Other", "Enchanting", "Materials", [16] = "Inscription", [18] = "Optional Reagents" },
     [9] = { [0] = "Book", "Leatherworking", "Tailoring", "Engineering", "Blacksmithing", "Cooking", "Alchemy",
             "First Aid", "Enchanting", "Fishing", "Jewelcrafting", "Inscription" },
+    [15] = { [0] = "Junk", "Reagent", "Companion Pets", "Holiday", "Other", "Mount", "Mount Equipment" },
 }
 C_Item.GetItemClassInfo = function(classID)
     if issecretvalue and issecretvalue(classID) then error("GetItemClassInfo: secret argument") end
