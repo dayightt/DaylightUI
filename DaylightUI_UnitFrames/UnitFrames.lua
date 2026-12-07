@@ -1431,19 +1431,25 @@ function UF.CornerPad(f, spot)
     return 1
 end
 
--- The room a small frame's name leaves for its health text: a sample of the
--- chosen format (Health.FormatSample, a full bar of UF.HEALTH_ROOM_VALUE)
--- measured in the health text's font, plus a gap, and never less than
--- UF.HEALTH_ROOM (what a percent alone always had). A sample is plain text, so
--- it measures in combat too, when the real health may be secret.
-UF.HEALTH_ROOM, UF.HEALTH_ROOM_VALUE, UF.HEALTH_ROOM_GAP = 26, 10000, 4
+-- The room a small frame's name leaves for its health text: samples of the
+-- chosen format (Health.FormatSample) for a full bar of UF.HEALTH_ROOM_VALUE
+-- and for one hurt to UF.HEALTH_ROOM_HURT percent ("Missing health" reads "-0"
+-- when full but "-3.2K" in a fight), the wider measured in the health text's
+-- font, plus a gap, and never less than UF.HEALTH_ROOM (what a percent alone
+-- always had). A sample is plain text, so it measures in combat too, when the
+-- real health may be secret.
+UF.HEALTH_ROOM, UF.HEALTH_ROOM_VALUE, UF.HEALTH_ROOM_GAP, UF.HEALTH_ROOM_HURT = 26, 10000, 4, 68
 function UF.HealthTextRoom(f, cfg)
     if not f.percentText then return UF.HEALTH_ROOM end
-    local fmt, a, b = DUI.Health.FormatSample(cfg.healthText or "percent", 100, UF.HEALTH_ROOM_VALUE,
-        cfg.percentSign == true)
-    local w = UF.MeasureText(f.percentText, fmt:format(a, b))
-    if not w then return UF.HEALTH_ROOM end
-    return math.max(UF.HEALTH_ROOM, math.ceil(w) + UF.HEALTH_ROOM_GAP)
+    local format, sign = cfg.healthText or "percent", cfg.percentSign == true
+    local widest
+    for _, pct in ipairs({ 100, UF.HEALTH_ROOM_HURT }) do
+        local fmt, a, b = DUI.Health.FormatSample(format, pct, UF.HEALTH_ROOM_VALUE * pct / 100, sign)
+        local w = UF.MeasureText(f.percentText, fmt:format(a, b))
+        if w and (not widest or w > widest) then widest = w end
+    end
+    if not widest then return UF.HEALTH_ROOM end
+    return math.max(UF.HEALTH_ROOM, math.ceil(widest) + UF.HEALTH_ROOM_GAP)
 end
 
 -- A tile's name: inside the health bar, clear of the angled end. A tall tile

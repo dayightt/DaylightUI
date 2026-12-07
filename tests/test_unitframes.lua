@@ -3410,6 +3410,12 @@ T.test("target of target: the name starts after a two-part health text, on the t
     cfg.healthText = "percent"
     UF.Layout(f, cfg, ns.DEFAULTS.playerText)
     T.eq(f.tileName.healthRoom, UF.HEALTH_ROOM)
+    -- Missing health reads "-0" on a full bar but "-3.2K" in a fight: room for the hurt one.
+    cfg.healthText = "missing"
+    UF.Layout(f, cfg, ns.DEFAULTS.playerText)
+    local hurt = UF.MeasureText(f.percentText, "-3.2K")
+    T.truthy(hurt and hurt > UF.HEALTH_ROOM, "a hurt missing-health text is wider than a percent's room")
+    T.truthy(f.tileName.healthRoom >= hurt, "the name keeps clear of a hurt missing-health text")
 end)
 
 T.test("unit frames: a name too long for its room loses letters, never ends in \"...\"", function()
