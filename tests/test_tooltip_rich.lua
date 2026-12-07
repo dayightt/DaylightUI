@@ -1448,6 +1448,42 @@ T.test("rich tooltip: TSM's vendor price rows stay TSM's, the foot keeps the gam
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player's report with Auctionator's vendor price on: its row is "Vendor"
+-- with its own coins on the right, the same word as the card's foot. It is
+-- another addon's line, so it stays on the card, and the foot keeps the
+-- game's own price.
+T.test("rich tooltip: Auctionator's Vendor row stays on the card, the foot keeps the game's coins", function()
+    local _, Panel = login("rich")
+    items()
+    local W = DaylightUI.Widgets
+    -- Auctionator's CreatePaddedMoneyString: digits, a space, the old coin icons.
+    local SILVER = "|TInterface\\MoneyFrame\\UI-SilverIcon:12:12:0:0|t"
+    local COPPER = "|TInterface\\MoneyFrame\\UI-CopperIcon:12:12:0:0|t"
+    local list = { "Coal", "Crafting Reagent", "Sell Price: 2|A:coin-silver:0:0|a 50|A:coin-copper:0:0|a" }
+    fillItem(GameTooltip, "cloth", list, function(t)
+        t:AddDoubleLine("Vendor", "|cffffffff2 " .. SILVER .. " 50 " .. COPPER .. "|r")
+        t:AddDoubleLine("Auction", "|cffffffff4 " .. SILVER .. " 98 " .. COPPER .. "|r")
+        -- Auctionator shows the tooltip again to fit its lines.
+        t:Show()
+    end, { [3] = 11 })
+    local p = Panel.Get(GameTooltip)
+    local rows = kinds(p, "row")
+    local foot = rows[#rows]
+    T.eq(stub.Text(foot.label), "Vendor")
+    T.eq(stub.Text(foot.value), W.Money(250), "the game's own sell price at the foot")
+    local vendor, auction
+    for i = 1, #rows - 1 do
+        local label = stub.Text(rows[i].label)
+        if label == "Vendor" then vendor = rows[i] end
+        if label == "Auction" then auction = rows[i] end
+    end
+    T.truthy(vendor, "Auctionator's Vendor row is on the card")
+    T.eq(stub.Text(vendor.value), W.Money(250), "in coins")
+    T.truthy(auction, "and its Auction row")
+    T.eq(stub.Text(auction.value), W.Money(498))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A quest reward's price is added by Daylight UI (the client's data has no
 -- sell price line then): it still goes to the foot, and an addon's row
 -- starting with the same word stays with that addon.
