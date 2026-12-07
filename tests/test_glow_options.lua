@@ -124,7 +124,8 @@ T.test("glow options: every unit frame's and info bar's border card has the menu
                 if prefix and cards[pg.scope] then
                     cards[pg.scope] = cards[pg.scope] + 1
                     for _, k in ipairs(PART) do T.truthy(items[prefix .. k], pg.scope .. " " .. prefix .. k) end
-                    local vals = { [prefix .. "own"] = false, [prefix .. "glowPart"] = "general" }
+                    -- The swing timer kept apart: inside the cast bar it has no border of its own.
+                    local vals = { [prefix .. "own"] = false, [prefix .. "glowPart"] = "general", ["swing.inCast"] = false }
                     local get = function(k) if vals[k] ~= nil then return vals[k] end return true end
                     local style = items[prefix .. "glowPart"]
                     T.isnil(style.hidden, "the menu always shows")

@@ -251,6 +251,10 @@ local function leftover(text)
     s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
     if not s:find("%a%a") or ALLOW[s] then return nil end
     for allowed in pairs(ALLOW) do
+        -- A name too wide for its frame loses letters off its end.
+        if #s >= 3 and allowed:sub(1, #s) == s then return nil end
+    end
+    for allowed in pairs(ALLOW) do
         s = s:gsub(allowed:gsub("%p", "%%%0"), "")
     end
     if s:find("%a%a") then return s end
