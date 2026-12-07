@@ -44,7 +44,8 @@ DB.GENERAL_DEFAULTS = {
     fontScale = 1,
     scale = 1, -- every DaylightUI frame and window (Movers.Scale, Win.Scale)
     frameScales = {}, -- [mover key] = one piece's own size, set with the wheel in unlock mode
-    softness = 0.15,
+    softness = 0.15, -- class, reaction and power colors eased toward gray (no slider)
+    accentSoftness = 0, -- Color softness: the accent eased toward gray
     brightness = 0.95,
     borderAlpha = 1,
     shadowAlpha = 0.35,

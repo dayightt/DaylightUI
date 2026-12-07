@@ -1991,8 +1991,8 @@ Options.RegisterPage({
                 colorDescs = { "Where your custom gradient starts.", "The next color along your custom gradient.",
                     "The next color along your custom gradient.", "The next color along your custom gradient.",
                     "The next color along your custom gradient." } }), {
-            { type = "slider", key = "softness", label = "Color softness", min = 0, max = 0.8, step = 0.05, unit = "%",
-              desc = "Eases class, reaction and power colors toward gray for a gentler look." },
+            { type = "slider", key = "accentSoftness", label = "Color softness", min = 0, max = 0.8, step = 0.05, unit = "%",
+              desc = "Eases your accent color toward gray for a gentler look." },
             { type = "slider", key = "brightness", label = "Bar brightness", min = 0.4, max = 1, step = 0.05, unit = "%",
               desc = "Dims every bar color." },
         }) },

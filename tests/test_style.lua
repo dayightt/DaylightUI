@@ -1914,3 +1914,73 @@ T.test("a fill's angled edge fades over about one screen pixel at any size", fun
             "a piece masked by hand past the edge matches it")
     end
 end)
+
+-- The accent eased toward its own gray by k, the way Color softness draws it.
+local function eased(c, k)
+    local gray = c[1] * 0.299 + c[2] * 0.587 + c[3] * 0.114
+    return { c[1] + (gray - c[1]) * k, c[2] + (gray - c[2]) * k, c[3] + (gray - c[3]) * k }
+end
+
+T.test("color softness eases every kind of accent, and nothing at 0", function()
+    local DUI = stub.Load()
+    local S = DUI.Style
+    T.eq(DUI:Get("general", "accentSoftness"), 0, "starts at 0: no accent changes by itself")
+    DUI:Set("general", "accent", "custom")
+    DUI:Set("general", "accentColor", { 1, 0, 0 })
+    stub.RunTimers()
+    T.rgb({ S.Accent() }, { 1, 0, 0 }, "untouched at 0")
+    DUI:Set("general", "accentSoftness", 0.5)
+    stub.RunTimers()
+    T.rgb({ S.Accent() }, eased({ 1, 0, 0 }, 0.5), "a single color")
+    T.rgb({ S.Pop() }, eased({ 1, 0, 0 }, 0.5), "numbers that pop")
+
+    DUI:Set("general", "accent", "customGradient")
+    DUI:Set("general", "accentGradient.count", 2)
+    DUI:Set("general", "accentGradient.c1", { 1, 0, 0 })
+    DUI:Set("general", "accentGradient.c2", { 0, 0, 1 })
+    stub.RunTimers()
+    local a, b = S.AccentPair()
+    T.rgb(a, eased({ 1, 0, 0 }, 0.5), "a shape's first end"); T.rgb(b, eased({ 0, 0, 1 }, 0.5), "and its last")
+    T.rgb({ S.AccentAt(0) }, eased({ 1, 0, 0 }, 0.5), "a list's first row")
+    local m = eased({ 0.5, 0, 0.5 }, 0.5)
+    T.rgb({ S.Accent() }, m, "text takes the eased middle, eased once")
+    T.rgb(S.CustomAccentStops()[1], { 1, 0, 0 }, "the setup guide's swatch keeps the colors picked")
+
+    DUI:Set("general", "accent", "gradient")
+    stub.RunTimers()
+    local lo, hi = S.AccentPair()
+    T.rgb(lo, eased(S.GRADIENT_SHAPE[1], 0.5), "Daylight's sweep: a shape's ends")
+    T.rgb(hi, eased(S.GRADIENT_SHAPE[2], 0.5))
+    T.rgb({ S.AccentAt(1) }, eased(S.SWEEP[4], 0.5), "a list still runs the whole sweep")
+    T.eq(#S.AccentStops(), 4, "a bar draws the sweep's colors, eased, in place of its image")
+    T.rgb({ S.Accent() }, eased(S.GRADIENT_MID, 0.5), "text its middle")
+    local bar = CreateFrame("StatusBar", nil, UIParent)
+    bar:SetStatusBarTexture("Interface/Buttons/WHITE8x8")
+    S.PaintAccentBar(bar)
+    T.truthy(bar:GetStatusBarTexture():GetTexture() ~= S.GRADIENT_FILE, "never the unsoftened image")
+end)
+
+T.test("color softness eases the class gradient accent but leaves class colors alone", function()
+    local DUI, S, lo, hi = classGradientLogin("MAGE")
+    local classBefore = { S.ClassColor("MAGE") }
+    local pairBefore = { S.ClassPair().lo[1], S.ClassPair().hi[3] }
+    DUI:Set("general", "accentSoftness", 0.4)
+    stub.RunTimers()
+    local a, b = S.AccentPair()
+    T.rgb(a, eased(lo, 0.4), "the dark end"); T.rgb(b, eased(hi, 0.4), "the light end")
+    T.rgb({ S.Accent() }, eased({ (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (lo[3] + hi[3]) / 2 }, 0.4))
+    T.rgb({ S.ClassColor("MAGE") }, classBefore, "bars' class colors don't follow it")
+    T.eq(S.ClassPair().lo[1], pairBefore[1], "a class-pair glow doesn't either")
+    T.eq(S.ClassPair().hi[3], pairBefore[2])
+    DUI:Set("general", "softness", 0.6)
+    stub.RunTimers()
+    T.rgb(({ S.AccentPair() })[1], eased(lo, 0.4), "the bars' own softness never reaches the accent")
+end)
+
+T.test("an existing profile's softened bars stay as they were", function()
+    local DUI = stub.Load({ before = function() DaylightUIDB = { general = { softness = 0.5 } } end })
+    local grey = 0.299
+    T.rgb({ DUI.Style.Soften(1, 0, 0) },
+        { (1 + (grey - 1) * 0.5) * 0.95, grey * 0.5 * 0.95, grey * 0.5 * 0.95 }, "their own softness kept on bars")
+    T.eq(DUI:Get("general", "accentSoftness"), 0, "and their accent untouched")
+end)

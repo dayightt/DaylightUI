@@ -868,12 +868,64 @@ local function accentKey()
     return a
 end
 
+-- Color softness (General accentSoftness): the accent eased toward its own
+-- gray, as bars are softened but without their dimming. 0 leaves it as picked.
+-- Color softness's helpers, in one table: this file is near the limit of locals.
+local soft = {}
+function soft.k()
+    local k = general().accentSoftness
+    if type(k) ~= "number" or k <= 0 then return 0 end
+    return math.min(1, k)
+end
+
+function soft.ease(r, g, b, k)
+    k = k or soft.k()
+    if k == 0 then return r, g, b end
+    local gray = r * 0.299 + g * 0.587 + b * 0.114
+    return r + (gray - r) * k, g + (gray - g) * k, b + (gray - b) * k
+end
+
+-- A gradient ({ lo, hi, mid, stops? }) with Color softness applied. The same
+-- tables come back until the gradient or the softness changes, so painters
+-- caching on them stay valid.
+soft.of = setmetatable({}, { __mode = "k" })
+function soft.eased(p)
+    local k = soft.k()
+    if not p or k == 0 then return p end
+    local e = soft.of[p]
+    if e and e.k == k and e.lo == p.lo and e.hi == p.hi and e.stops == p.stops then return e.out end
+    local function one(c) return { soft.ease(c[1], c[2], c[3], k) } end
+    local out = { lo = one(p.lo), hi = one(p.hi), mid = one(p.mid) }
+    if p.stops then
+        out.stops = {}
+        for i, c in ipairs(p.stops) do out.stops[i] = one(c) end
+    end
+    soft.of[p] = { k = k, lo = p.lo, hi = p.hi, stops = p.stops, out = out }
+    return out
+end
+
 -- The gradient the "custom" sweep draws: a plugin's accent when one is picked,
--- else the player's own custom gradient.
-local function customAccent()
+-- else the player's own custom gradient. Raw, before Color softness.
+function soft.rawCustom()
     local p = Style.PLUGIN_ACCENTS[accentKey()]
     if p then return (not p.one) and Style.StopsOf(p.saved) or nil end
     return Style.StopsOf(general().accentGradient)
+end
+
+-- Daylight's sweep as a custom gradient: softened, it can't draw from its
+-- image, so bars and lists run its eased colors instead and shapes its eased ends.
+local function customAccent()
+    if accentKey() == "gradient" then
+        soft.daylight = soft.daylight or { stops = Style.SWEEP, lo = Style.GRADIENT_SHAPE[1],
+            hi = Style.GRADIENT_SHAPE[2], mid = Style.GRADIENT_MID }
+        return soft.eased(soft.daylight)
+    end
+    return soft.eased(soft.rawCustom())
+end
+
+-- The class gradient accent as drawn, with Color softness applied.
+function soft.class()
+    return soft.eased(classAccent())
 end
 
 -- The spot t (0 to 1) along a list of { r, g, b } stops, evenly spaced.
@@ -913,7 +965,7 @@ end
 function Style.AccentSweep()
     if DUI.Gradients and DUI.Gradients.Flat() then return nil end -- General > Gradients off means one color
     local a = accentKey()
-    if a == "gradient" then return "daylight" end
+    if a == "gradient" then return soft.k() > 0 and "custom" or "daylight" end
     if a == "classGradient" and classAccent() then return "class" end
     if (a == "customGradient" or Style.PLUGIN_ACCENTS[a]) and customAccent() then return "custom" end
     return nil
@@ -928,7 +980,7 @@ function Style.AccentPair()
     local kind = Style.AccentSweep()
     if kind == "daylight" then return Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2] end
     if kind == "class" then
-        local c = classAccent()
+        local c = soft.class()
         return c.lo, c.hi
     end
     if kind == "custom" then
@@ -948,7 +1000,7 @@ function Style.AccentAt(t)
     local kind = type(t) == "number" and Style.AccentSweep()
     if kind == "daylight" then return Style.SweepAt(t) end
     if kind == "class" then
-        local c = classAccent()
+        local c = soft.class()
         local lo, hi = c.lo, c.hi
         t = math.max(0, math.min(1, t))
         return lo[1] + (hi[1] - lo[1]) * t, lo[2] + (hi[2] - lo[2]) * t, lo[3] + (hi[3] - lo[3]) * t
@@ -973,7 +1025,7 @@ function Style.AccentText(text)
     if kind == "daylight" then return DUI.GradientText(text), true end
     -- The class pair and the custom stops are new tables whenever a color in
     -- them changes, so a kept text painted from the same table is never stale.
-    local from = kind == "class" and classAccent().lo or customAccent().stops
+    local from = kind == "class" and soft.class().lo or customAccent().stops
     local kept = accentTexts[text]
     if kept and kept.kind == kind and kept.from == from then return kept.out, true end
     local chars, out = accentChars, accentOut
@@ -1024,7 +1076,7 @@ function Style.SweepAt(t)
     return Style.StopsAt(Style.SWEEP, t)
 end
 
-function Style.Accent()
+function soft.raw()
     local g = general()
     local a = accentKey()
     if a == "custom" then
@@ -1042,7 +1094,7 @@ function Style.Accent()
     local plugin = Style.PLUGIN_ACCENTS[a]
     if plugin and plugin.one then return plugin.one[1], plugin.one[2], plugin.one[3] end
     if a == "customGradient" or plugin then
-        local c = customAccent()
+        local c = soft.rawCustom()
         if c then return c.mid[1], c.mid[2], c.mid[3] end
     end
     if a == "class" or a == "classGradient" then
@@ -1052,6 +1104,12 @@ function Style.Accent()
     end
     local a = Style.ACCENT
     return a[1], a[2], a[3]
+end
+
+-- The accent as one color (a gradient's middle), with Color softness applied.
+function Style.Accent()
+    local r, g, b = soft.raw()
+    return soft.ease(r, g, b)
 end
 
 -- A filled shape in the accent: the gradient across it when the accent is a
