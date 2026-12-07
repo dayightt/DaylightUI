@@ -1034,12 +1034,16 @@ T.test("bar ends: on a flipped end, heals, shields, overheal and overshield lean
             T.truthy(#(tex.__masks or {}) <= 3)
         end
     end
-    -- The overheal past the frame's end is cut by that end: the left end leans under.
-    local clipped = false
-    for _, m in ipairs(f.heals:GetStatusBarTexture().__masks or {}) do
-        if m.__texture:find("mask%-trail%-r%-sharp") then clipped = true end
-    end
-    T.truthy(clipped, "overheal is cut along the flipped end")
+    -- The overheal runs on past the end it grows toward (left), leaning with
+    -- its own flipped edge; only the end it starts from cuts it.
+    local cuts = {}
+    for _, m in ipairs(f.heals:GetStatusBarTexture().__masks or {}) do cuts[#cuts + 1] = m.__texture end
+    local mine = table.concat(cuts, " ")
+    -- The flipped left end's cut is the trail-r image; the heal's own edge
+    -- (the small one) leans the same way.
+    T.falsy(mine:find("mask%-trail%-r%-sharp%-64"), "the end it runs toward lets the overheal out: " .. mine)
+    T.truthy(mine:find("mask%-slant%-r%-sharp%-64"), "the start end still cuts it: " .. mine)
+    T.truthy(mine:find("mask%-trail%-r%-sharp%-32"), "its own flipped edge: " .. mine)
     -- The overshield and its line stay inside both ends.
     T.eq(#(f.overshield:GetStatusBarTexture().__masks or {}), 2)
     -- Class layers and the DoT veil fit in three masks with both ends angled.
@@ -1321,6 +1325,32 @@ T.test("an overheal shows past the health's end, capped by the client at a quart
     f.healCalc = nil
     ns.UF.UpdatePrediction(f)
     T.eq(f.heals.__value, raw, "no calculator: the heal as the game gives it, as before")
+end)
+
+-- The Overheal switch changed nothing on angled frames: the heal ran past the
+-- end, but the frame's end cut it off, so it never showed.
+T.test("an overheal is drawn past an angled end, and cut there with Overheal off", function()
+    local f, ns = make(TARGET, TCFG)
+    -- The frame's end cuts on the heal: every mask but its own angled edge.
+    local function frameCuts()
+        local own, n = DaylightUI.Style.GetFillMask(f.heals), 0
+        for _, m in ipairs(f.heals:GetStatusBarTexture().__masks or {}) do
+            if m ~= own then n = n + 1 end
+        end
+        return n
+    end
+    T.truthy(f.spec.slant, "an angled frame")
+    ns.UF.LayoutPrediction(f)
+    local on = frameCuts()
+    local saved = ns.UF.colors
+    ns.UF.colors = { overheal = false }
+    ns.UF.LayoutPrediction(f)
+    local off = frameCuts()
+    T.truthy(off >= 1, "Overheal off: the end it runs toward cuts the heal")
+    T.eq(on, off - 1, "Overheal on: that end lets the heal out past the frame")
+    ns.UF.colors = saved
+    ns.UF.LayoutPrediction(f)
+    T.eq(frameCuts(), on, "back on")
 end)
 
 T.test("filling upward, the overshield's line is turned to lie along the top, not squashed sideways", function()

@@ -243,6 +243,9 @@ local function layGlow(f, k, growLeft, cut, under, vertical)
     placeGate(k.glowGate, last, G.tipW, G.ahead, growLeft, vertical)
     BarFx.Lean(k.line, lead, vertical and 0 or cut, under == true)
     BarFx.Lean(k.glow, lead, vertical and 0 or cut, under == true)
+    -- Here the line sits at full health at most, so both ends cut it again
+    -- (Flow lets it out past the frame).
+    if f.spec.slant then Style.Clip(f, k.line, "inner"); Style.LayoutSlant(f) end
     -- The glow's image fades across; on a fill growing upward it is turned.
     if vertical then k.glow:SetTexCoord(0, 0, 1, 0, 0, 1, 1, 1) else k.glow:SetTexCoord(0, 0, 0, 1, 1, 0, 1, 1) end
     local r, g, b = lift(heal, G.white)
@@ -268,6 +271,10 @@ local function layGlow(f, k, growLeft, cut, under, vertical)
         k.spill:SetPoint("BOTTOMRIGHT", reach, "BOTTOMRIGHT", 0, 0)
     end
     ramp(k.spill, gold, G.spillFrom, G.spillTo, growLeft, vertical)
+    -- Out past the frame it starts along the frame's angled end and ends at the
+    -- heal's, so it leans at both.
+    BarFx.Lean(k.spill, lead, vertical and 0 or cut, under == true)
+    if not vertical then UF.ClipOverheal(f, k.spill, growLeft) end
     plainTip(k)
 end
 
@@ -296,6 +303,8 @@ local function layFlow(f, k, growLeft, cut, under, vertical)
     layArrows(k.arrowsOther, heal, growLeft, vertical, split)
     placeGate(k.lineGate, split and f.healsOther or f.heals, F.line, 0, growLeft, vertical)
     BarFx.Lean(k.line, growLeft and "LEFT" or "RIGHT", vertical and 0 or cut, under == true)
+    -- The landing line rides the heal's end, out past the frame on an overheal.
+    if not vertical then UF.ClipOverheal(f, k.line, growLeft) end
     local r, g, b = lift(heal, G.white)
     k.line:SetVertexColor(r, g, b, F.lineAlpha)
     k.gold = nil

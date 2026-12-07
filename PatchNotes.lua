@@ -23,6 +23,7 @@ DUI.PatchNotes = {
         { "Unit frames", "Show DEAD: turn it off and a dead target's health text goes blank instead of saying DEAD (Unit Frames > Target)" },
         { "Info panel", "At the level cap with no reputation watched, the empty experience bar can step aside and the minimap moves up into its place. On for new profiles, off for yours until you switch it on (Info Panel > Experience bar > Hide when there's nothing to show)" },
     }, fixed = {
+        { "Unit frames", "Overheal shows again: a heal bigger than the health missing runs a little past the end of the frame, leaning with it, instead of stopping at the frame's angled end" },
         { "General", "Borders with a lot of corner rounding no longer show a see-through line at the ends of each corner, or a dark wedge inside it on thick borders" },
         { "General", "Border glow no longer shows as a colored square inside each rounded corner of a see-through frame, like an action bar's background" },
         { "Unit frames", "With a frame's Layers changed, the power bar no longer covers the rounded corners of the frame's border" },

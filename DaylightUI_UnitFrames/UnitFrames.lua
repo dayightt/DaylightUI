@@ -3837,6 +3837,16 @@ function UF.FillLean(f)
     return growLeft, edge and c or 0, under, edge
 end
 
+-- With Overheal on, a heal runs on past the frame's end, so only the end it
+-- starts from cuts it. Its own fill leans at the same angle as that end, so
+-- the overheal keeps the frame's shape. Overheal off: both ends cut it.
+function UF.ClipOverheal(f, tex, growLeft)
+    if not f.spec.slant then return end
+    local only = f.overhealOn ~= false and (growLeft and "right" or "left") or nil
+    Style.Clip(f, tex, "inner", nil, only)
+    Style.LayoutSlant(f)
+end
+
 -- Lays bars end to end off the health fill's edge, each with its wedge.
 -- Returns the edge's cut and whether the fill grows leftward.
 function UF.LayChain(f, list)
@@ -3874,6 +3884,7 @@ function UF.LayChain(f, list)
         -- A texture takes three masks, so the wedge keeps only the clip of the
         -- end the fill runs toward: it sits at the fill's edge, never near the
         -- end the fill starts from.
+        if s == f.heals or s == f.healsOther then UF.ClipOverheal(f, s:GetStatusBarTexture(), growLeft) end
         local wtex, em = wedge:GetStatusBarTexture(), Style.GetFillMask(s)
         if f.spec.slant then
             Style.Clip(f, wtex, "inner", nil, growLeft and "left" or "right")
