@@ -260,14 +260,12 @@ function K.Walk(DUI, keys)
             add(look.name, at); add(look.line, at)
         end
     end
-    -- The portrait and tooltip previews live in their module's own Sample.lua,
-    -- drawn by Looks.Picker the same way, so their names and lines count too.
+    -- The portrait preview lives in UnitFrames' own Sample.lua, drawn by
+    -- Looks.Picker the same way, so its names and lines count too (tooltip
+    -- previews are already walked via richSample above).
     local uf = DUI:GetModule("UnitFrames")
     for _, look in ipairs(uf and uf.ns and uf.ns.Sample and uf.ns.Sample.LOOKS or {}) do
         add(look.name, "guide looks portrait"); add(look.line, "guide looks portrait")
-    end
-    for _, look in ipairs(richSample and richSample.LOOKS or {}) do
-        add(look.name, "guide looks tooltip"); add(look.line, "guide looks tooltip")
     end
     return keys
 end
