@@ -646,10 +646,12 @@ function Box.Unpark(f) if parked[f] then give(f, parked[f]) end end
 
 -- The edit boxes are the windows' children and keep their own alpha (Chat.Input)
 -- regardless of the window's.
+-- Once the game's box has gone secret its answer is secret too and can't be
+-- tested; setting it again does no harm.
 local function ownAlpha(eb)
-    if type(eb) == "table" and eb.SetIgnoreParentAlpha and not eb:IsIgnoringParentAlpha() then
-        eb:SetIgnoreParentAlpha(true)
-    end
+    if type(eb) ~= "table" or not eb.SetIgnoreParentAlpha then return end
+    local own = eb:IsIgnoringParentAlpha()
+    if secret(own) or own ~= true then eb:SetIgnoreParentAlpha(true) end
 end
 
 -- ---------------------------------------------------------------------
