@@ -1480,6 +1480,10 @@ end
 function Widget:GetMinMaxValues() return self.__min, self.__max end
 function Widget:GetValue() return self.__value end
 function Widget:SetStatusBarColor(r, g, b, a) self.__barColor = { r, g, b, a } end
+function Widget:GetStatusBarColor()
+    local c = self.__barColor or { 1, 1, 1, 1 }
+    return c[1], c[2], c[3], c[4]
+end
 -- Buttons take the mouse from the start, other frames once asked. On a protected
 -- frame this is a protected change.
 function Widget:EnableMouse(on)

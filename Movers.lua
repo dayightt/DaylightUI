@@ -421,6 +421,10 @@ local function padBars()
     return { l = l * k - cx, r = r * k - cx, t = t * k - cy, b = b * k - cy }
 end
 
+-- The game's controller bars' box, for pieces placed outside the movers (the
+-- controller roll window, GameMovers).
+Movers.PadBars = padBars
+
 local function overlaps(a, b)
     return a.l < b.r and b.l < a.r and a.b < b.t and b.b < a.t
 end

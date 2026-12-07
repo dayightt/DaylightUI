@@ -3189,6 +3189,80 @@ T.test("new ranks: a learned rank takes the place of the one before it, in rank 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("new ranks: in the Gamepad profile the controller bars' slots get them too; other profiles keep only the usual bars", function()
+    local DUI = login()
+    _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
+    stub.spells[331] = { name = "Healing Wave", rank = "Rank 1" }
+    stub.spells[332] = { name = "Healing Wave", rank = "Rank 2" }
+    stub.spells[547] = { name = "Healing Wave", rank = "Rank 3" }
+    stub.spells[913] = { name = "Healing Wave", rank = "Rank 4" }
+    local function learn(id) stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", id, 1, false); stub.RunTimers() end
+    -- Mouse and keyboard profile: the controller bars' slots are left as they were.
+    DUI.DB.General().padFeatures = false
+    stub.slots[1] = { texture = "tex331", spellID = 331 }
+    stub.slots[211] = { texture = "tex331", spellID = 331 }   -- the controller bar: page 1, LT, face down
+    learn(332)
+    T.eq(stub.slots[1].spellID, 332, "the usual bar gets it")
+    T.eq(stub.slots[211].spellID, 331, "another profile: the controller bar untouched")
+    -- The Gamepad profile: every page of the controller bars.
+    DUI.DB.General().padFeatures = true
+    stub.slots[211] = { texture = "tex332", spellID = 332 }
+    stub.slots[200 + 2 * 28 + 5] = { texture = "tex332", spellID = 332 }   -- page 3
+    learn(547)
+    T.eq(stub.slots[211].spellID, 547, "the controller bar gets it")
+    T.eq(stub.slots[200 + 2 * 28 + 5].spellID, 547, "on page 3 too")
+    T.eq(stub.slots[1].spellID, 547)
+    T.isnil(stub.slots[200 + 3 * 28], "nothing past the controller bars' slots")
+    -- The one switch off: neither bar.
+    DUI:Set("ActionBars", "rankUp", false)
+    learn(913)
+    T.eq(stub.slots[211].spellID, 547, "off: the controller bar left alone")
+    T.eq(stub.slots[1].spellID, 547, "and the usual bar")
+    T.isnil(GetCursorInfo())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    DUI.DB.General().padFeatures = false
+    _G.C_GamepadUI = nil
+end)
+
+T.test("new ranks: in the Gamepad profile the controller bars get their spells back after a talent set switch", function()
+    local DUI = login()
+    local RU = stub.actionbars.RankUp
+    _G.C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 200 end }
+    local function clock(s) stub.now = (stub.now or 0) + s end
+    local function switch(to, slot211)
+        stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", to, to == 1 and 2 or 1)
+        stub.slots[211] = slot211
+        stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 0)
+        clock(RU.SWAP_QUIET + 1)
+        stub.RunTimers()
+    end
+    stub.spells[11566] = { name = "Heroic Strike", rank = "Rank 6" }
+    stub.spells[11567] = { name = "Heroic Strike", rank = "Rank 7" }
+    local function round()
+        stub.knownSpells[11566], stub.knownSpells[11567] = true, nil
+        -- Set 1: Heroic Strike on the controller bar (LT, face down).
+        switch(1, { texture = "t", spellID = 11566 })
+        -- Set 2, rank 7 trained there: rank 6 leaves the spellbook.
+        switch(2, { texture = "t", spellID = 11566 })
+        stub.knownSpells[11566], stub.knownSpells[11567] = nil, true
+        stub.slots[211] = { texture = "t", spellID = 11567 }
+        stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 211)
+        clock(10)
+        stub.RunTimers()
+        -- Back to set 1: the game drops the rank you no longer know.
+        switch(1, nil)
+        return stub.slots[211] and stub.slots[211].spellID
+    end
+    DUI.DB.General().padFeatures = true
+    T.eq(round(), 11567, "Gamepad profile: back, at the rank you know")
+    DUI.DB.General().padFeatures = false
+    DUI.DB.Character().barSpells = nil
+    T.isnil(round(), "another profile: the controller bar left as the game leaves it")
+    T.isnil(GetCursorInfo())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    _G.C_GamepadUI = nil
+end)
+
 T.test("new ranks: a talent set swap places nothing, and a swap that can't land never empties a slot", function()
     login()
     stub.spells[78] = { name = "Heroic Strike", rank = "Rank 1" }

@@ -22,6 +22,8 @@ DUI.PatchNotes = {
         { "Nameplates", "Set the spell name and time on nameplate cast bars on their own: show or hide, size, position, nudge and color, and the time as left or left / total (Nameplates > Cast Bar, Cast bar text)" },
         { "Nameplates", "Nameplates can have their own borders and shadows, apart from the rest of the UI: thickness, corners, opacity, color and shadow (Nameplates > General, Borders and shadows)" },
         { "Cooldown Manager", "Group background: a panel behind a whole group of spells, like the action bars' Bar background, with its own color, padding and border: style, thickness, corners, shadow, color and glow (a group's card, Group tab)" },
+        { "Unit frames", "Ghost bar: the health or power you just lost stays behind the bar for a moment, then drains or fades away (Unit Frames > Look, off at first)" },
+        { "Chat", "Middle-click a whisper tile to close it, like a browser tab" },
     }, changed = {
         { "Cooldown Manager", "All the Cooldown Manager's icon settings (shape, border, glow, zoom, text and cooldown shade) are on its own options page now, not mixed in with the action bars" },
         { "General", "Color softness now softens your accent color instead of class, reaction and power colors, which keep the softness they had (General > Appearance, Color)" },
@@ -42,6 +44,13 @@ DUI.PatchNotes = {
         { "Tooltips", "After a dungeon fight, the little labels at the top of an item tooltip (Plate, Binds when picked up...) no longer run into each other" },
         { "General", "Opening the world map, a profession or another game window no longer throws a blocked-action error after you closed one of Daylight UI's windows, opened your character window from the info panel or a currency in the bag, or used Daylight UI's button in the game menu" },
         { "Talents", "Switching talent sets from the talents window no longer drops the spells the switch teaches you again (Mind Flay, Devouring Plague...) over your macros and empty buttons" },
+        { "Loot feed", "Cooking's skill-up shows the Cooking icon instead of a purple gem, and every profession gets its own icon" },
+        { "Controller", "Picking Bind from a menu (a bag item's Y menu) keeps the bind prompt open instead of closing it at once" },
+        { "Controller", "Chat's button hints sit above the typing box instead of over the chat's lines" },
+        { "Controller", "New spell ranks go on the controller bars too, and their spells come back after a talent set switch" },
+        { "Controller", "Every missing-buff icon can be reached with Select, and X hides one" },
+        { "Controller", "The roll window opens above the controller bars instead of covering them" },
+        { "Controller", "The minimap's addon drawer stays open while you move through it with the D-pad" },
     } },
     { version = "2.6.4", date = "2026-12-06", summary = "Crisp angled bar ends, Slosh as liquid in glass, and a big batch of fixes.", changed = {
         { "Bar animations", "Slosh is now liquid in glass: hits and heals send a wave along the bar, with bubbles and foam" },

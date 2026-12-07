@@ -376,3 +376,21 @@ T.test("a swap to a corpse has no breath", function()
     local t = light(f, "body")
     T.falsy(t and t:IsShown())
 end)
+
+T.test("ghost bar: an arriving target's ghost grows in with its fill, so none shows", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    ns.UF.colors.ghost = "both"
+    settle(DUI)
+    ns.UF.UpdateAll(f, true)
+    arrive(f)
+    local st = f.health.ghost
+    T.eq(stub.Plain(st.helper:GetValue()), 72)
+    T.eq(st.helper.__interp, GLIDE, "the helper glides from empty with the fill")
+    T.eq(f.power.ghost.helper.__interp, GLIDE, "the power's too")
+    stub.units.target.health = 50
+    ns.UF.UpdateHealth(f)
+    T.eq(stub.Plain(st.helper:GetValue()), 50, "an update while it arrives: still with the fill")
+    T.falsy(st.holding, "no ghost waiting")
+    ns.UF.colors.ghost = "off"
+end)

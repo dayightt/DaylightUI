@@ -6859,6 +6859,56 @@ T.test("chat daylight: a tab's right-click menu opens its switches under Channel
     T.eq(seen and seen.show, "Channels")
 end)
 
+-- The stub has no layout: the box's top and the screen's are set by hand.
+local function legendSetup(DUI, boxTop)
+    DUI:Set("Chat", "inputAt", "top")
+    _G.GamepadMode = { FrameControlsManager = { FrameShown = function() end, FrameHidden = function() end } }
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    DUI.Fire("PadChanged")
+    stub.RunTimers()
+    local eb = ChatFrame1EditBox
+    local was = { HasFocus = eb.HasFocus, GetTop = eb.GetTop, screen = UIParent.GetTop }
+    eb.HasFocus = function() return true end
+    eb.GetTop = function() return boxTop end
+    UIParent.GetTop = function() return 768 end
+    -- The game's chat footer: its legend hung under the box, once, when it's made.
+    local legend = CreateFrame("Frame", nil, ChatFrame1)
+    legend:SetSize(300, 30)
+    legend:SetPoint("TOPLEFT", eb, "BOTTOMLEFT")
+    ChatFrame1.footer = { inputLegend = legend }
+    eb.chatFrame = ChatFrame1
+    return eb, legend, function()
+        eb.HasFocus, eb.GetTop, UIParent.GetTop = was.HasFocus, was.GetTop, was.screen
+        ChatFrame1.footer, eb.chatFrame = nil, nil
+        _G.GamepadMode, _G.InputUtil = nil, nil
+    end
+end
+
+T.test("chat on a controller, any profile: with the box at the top, the game's hints go above it, off the lines", function()
+    local DUI = login()
+    DUI.DB.General().padFeatures = false
+    local Chat = stub.chatModule.Chat
+    local eb, legend, done = legendSetup(DUI, 400)
+    Chat.Input(0.016)
+    local p, rel, rp = legend:GetPoint(1)
+    T.eq(p, "BOTTOMLEFT"); T.eq(rel, eb); T.eq(rp, "TOPLEFT", "above the box")
+    DUI:Set("Chat", "inputAt", "below")
+    stub.RunTimers()
+    Chat.Input(0.016)
+    p, rel, rp = legend:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rp, "BOTTOMLEFT", "box under the panel: under it again, as the game hangs it")
+    done()
+end)
+
+T.test("chat on a controller: with the chat at the top of the screen, the game's hints stay under the box", function()
+    local DUI = login()
+    local Chat = stub.chatModule.Chat
+    local _, legend, done = legendSetup(DUI, 760)
+    Chat.Input(0.016)
+    T.eq((legend:GetPoint(1)), "TOPLEFT", "no room above: the game's spot")
+    done()
+end)
+
 T.test("chat on a controller: Classic whatever the setting, one hint bar: the game's own under the typing box", function()
     local Box = daylight()
     local Chat = stub.chatModule.Chat
@@ -7514,5 +7564,22 @@ T.test("chat daylight: a tab's refill adds only the lines the box keeps", functi
     local texts = boxTexts(box)
     T.eq(texts[#texts], "line " .. (Box.MAX + Box.TRIM - 1), "the newest last")
     T.eq(texts[#texts - Box.MAX + 1], "line " .. Box.TRIM, "the oldest the box keeps")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Like a browser's tab (#330): the same as the tile's X, no confirm.
+T.test("chat whispers: a middle-click closes a tile, the conversation kept", function()
+    daylight()
+    local CH = stub.chatModule
+    whisper("hi", "Thornwick")
+    stub.RunTimers()
+    local tile = shownTiles()[1]
+    fakeTooltip()
+    tile:GetScript("OnClick")(tile, "MiddleButton")
+    stub.RunTimers()
+    runMotion(1)
+    T.eq(#shownTiles(), 0, "gone")
+    T.truthy(CH.Talk.Get("w:Thornwick"), "still in the hub")
+    T.falsy(CH.Convo.Showing("w:Thornwick"), "its conversation didn't open")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
