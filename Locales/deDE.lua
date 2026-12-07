@@ -1982,6 +1982,8 @@ L["The breath bar's spot is kept by the game's Edit Mode, and you're on an Edit 
 L["Your plugins are set up. Reload to put everything in place?"] = "Deine Plugins sind eingerichtet. Jetzt neu laden, um alles zu übernehmen?"
 L["Target outline light"] = "Licht am Zielumriss"
 -- Lfg: draft rewritten with AI help, not yet checked by a native speaker.
+L["Nothing came back. Press Enter or Search to try again."] = "Keine Antwort. Drücke die Eingabetaste oder Suchen, um es erneut zu versuchen."
+L["Sort by"] = "Sortieren nach"
 L["Race"] = "Volk"
 -- DaylightUI_Bags: draft rewritten with AI help, not yet checked by a native speaker.
 L["%s is in an equipment set, so it can't be sold or disenchanted. Take it out of the set first."] = "%s gehört zu einem Ausrüstungsset und lässt sich deshalb nicht verkaufen oder entzaubern. Nimm den Gegenstand zuerst aus dem Set."
