@@ -66,6 +66,9 @@ DB.GENERAL_DEFAULTS = {
     glowPx = 8,
     glowAlpha = 0.5,
     glowBlend = "normal",
+    -- Light the border: off, the border keeps its own color and only the glow
+    -- around it is lit.
+    glowLit = true,
     glowShadow = false,
     glowCore = 0,
     glowTight = 0.6,
@@ -512,7 +515,7 @@ DB.LOOK_KEYS = { "heavyBorder", "gradientBorder", "borderPx", "cornerPx", "borde
                  "shadowPx", "shadowAlpha", "windowAlpha", "windowTint", "windowTintColor",
                  "borderColor", "borderCustom", "shadowColor", "shadowCustom",
                  "glow", "glowColor", "glowCustom", "glowCustom2", "glowPx", "glowAlpha", "glowBlend",
-                 "glowShadow", "glowCore", "glowTight" }
+                 "glowLit", "glowShadow", "glowCore", "glowTight" }
 -- A part's own border glow (a unit frame piece, a bar, a window section):
 -- glowPart is "general" (follow General > Appearance), "off", "soft" or
 -- "neon", and the rest is its own color, size and strength for the last two.

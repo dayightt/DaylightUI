@@ -1197,6 +1197,7 @@ end
 -- kind and dis as in Options.BorderColorRows. collapse: the rows under Border
 -- glow hide while it is Off, so a card grows by one row until a style is picked.
 Options.GLOW_SINCE = "2.7.0"
+Options.GLOW_LIT_SINCE = "2.8"
 local GLOW_WORDS = {
     general = "Lights up the border of every Daylight UI frame and window, with a soft light around it in place of the shadow.",
 }
@@ -1245,6 +1246,10 @@ function Options.GlowRows(prefix, kind, dis, collapse)
         values = { normal = "Normal", bright = "Bright" }, order = { "normal", "bright" },
         desc = "Normal lays the color over what's behind it, so it shows on any scene. Bright adds its light instead: stronger on dark scenes, faint on snow and sky.",
         disabled = gate(nil) }
+    local lit = { type = "toggle", key = key("glowLit"), label = "Light the border", since = Options.GLOW_LIT_SINCE,
+        search = "glow lit border color",
+        desc = "The border itself lights up in the glow's color. When off, the border keeps its own Border color and opacity, and only the glow around it is lit.",
+        disabled = gate(nil) }
     local shadow = { type = "toggle", key = key("glowShadow"), label = "Drop shadow under the glow", since = since,
         desc = "Keeps the dark shadow under the glow, which helps frames stand out on bright scenes. When off, the glow takes the shadow's place.",
         disabled = gate(nil) }
@@ -1255,7 +1260,7 @@ function Options.GlowRows(prefix, kind, dis, collapse)
     if kind == "general" then
         color.onPick = pickOnChoose("glowCustom", DUI.DB.GENERAL_DEFAULTS.glowCustom)
     end
-    local rows = { style, color, custom, custom2, size, strength, blend, shadow, core, tight }
+    local rows = { style, color, custom, custom2, size, strength, blend, lit, shadow, core, tight }
     for i = 2, #rows do rows[i].hidden = hidden end
     return rows
 end

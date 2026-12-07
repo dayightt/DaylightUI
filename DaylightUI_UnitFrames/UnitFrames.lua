@@ -3040,15 +3040,18 @@ function UF.PaintRing(f)
     local mode, lo, hi, sr, sg, sb = ringColors(f)
     local file, lit = f.ringFile or UF.RING_FILE, f.ringLitFile or UF.RING_LIT_FILE
     local glow = not UF.Owned(f, "ring") and UF.RingGlow(f)
+    local glo, ghi
+    if glow then
+        -- The ring's light, which the layout painted for the unit it had then.
+        glo, ghi = DUI.ShellGlow.Colors(glow, Style.GetShell(f), f.ringGlowOver)
+        DUI.ShellGlow.PaintOne(p.shadow, glo, ghi, glow.a)
+    end
     if UF.Owned(f, "ring") then
         -- A plugin colors the ring; the threat band and pulse over it stay.
-    elseif glow then
+    elseif glow and glow.lit then
         -- The border glow lights the ring itself, in its two colors.
-        local glo, ghi = DUI.ShellGlow.Colors(glow, Style.GetShell(f), f.ringGlowOver)
         p.ring:SetTexture(lit)
         DUI.ShellGlow.PaintOne(p.ring, glo, ghi, 1)
-        -- Its light too, which the layout painted for the unit it had then.
-        DUI.ShellGlow.PaintOne(p.shadow, glo, ghi, glow.a)
     elseif type(sr) ~= "nil" then
         p.ring:SetTexture(lit)
         p.ring:SetVertexColor(sr, sg, sb, 1)

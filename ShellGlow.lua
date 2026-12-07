@@ -1,5 +1,6 @@
 -- The border glow: the border itself lit in the glow's colors, with a tight
--- light around it in place of the shadow. Soft is the lit border and one halo;
+-- light around it in place of the shadow. With Light the border off the border
+-- keeps its own colors and only the light around it is lit. Soft is the lit border and one halo;
 -- Neon is brighter and wider, with a tight halo and, when its slider is
 -- raised, a thin white line along the middle of the border. General picks the style for everything, and each
 -- part (a unit frame piece, a bar, a window section) can follow it, switch it
@@ -21,7 +22,7 @@ Glow.PRESETS = { soft = { px = 8, a = 0.5 }, neon = { px = 16, a = 0.6 } }
 -- Neon's tight halo reaches this share of the wide one (2 px at least).
 Glow.TIGHT_K = 0.23
 Glow.TIGHT_MIN = 2
--- A part's own keys. Everything else (blend, drop shadow, Neon's layers) is General's.
+-- A part's own keys. Everything else (blend, the lit border, drop shadow, Neon's layers) is General's.
 Glow.PART_KEYS = { "glowPart", "glowColor", "glowCustom", "glowCustom2", "glowPx", "glowAlpha" }
 
 -- Neon's tight halo's reach in screen pixels.
@@ -79,7 +80,9 @@ local function specFor(key)
 end
 
 -- Fills a spec: the style, colors, size and strength from `own`, the rest
--- (blend, drop shadow, Neon's layers) from General's look g.
+-- (blend, the lit border, drop shadow, Neon's layers) from General's look g.
+-- lit: the border itself is painted in the glow's colors. A look saved before
+-- the switch existed has no value for it and stays lit.
 local function fill(t, style, own, g)
     local neon = style == "neon"
     t.style = style
@@ -88,6 +91,7 @@ local function fill(t, style, own, g)
     t.color = own.glowColor or "border"
     t.custom, t.custom2 = own.glowCustom, own.glowCustom2
     t.blend = g.glowBlend == "bright" and "ADD" or "BLEND"
+    t.lit = g.glowLit ~= false
     t.shadow = g.glowShadow == true
     t.core = neon and num(g.glowCore, 0, 0, 1) or 0
     t.tight = neon and num(g.glowTight, 0.6, 0, 1) or 0
@@ -167,11 +171,11 @@ local function insideWindow(s)
 end
 
 -- The lit border's two ends for a shell at rest ({ r, g, b } each, the same
--- table for one color), or nil: no glow, or a highlight on the shell (a hover,
--- a selection, aggro), which shows in its own color.
+-- table for one color), or nil: no glow, Light the border off, or a highlight
+-- on the shell (a hover, a selection, aggro), which shows in its own color.
 function Glow.Lit(s)
     local spec = Glow.Of(s)
-    if not spec then return nil end
+    if not (spec and spec.lit) then return nil end
     local o = s.opts
     if o.borderColor or o.bandColor or o.borderPair then return nil end
     return Glow.Colors(spec, s, o.glowOver)
@@ -635,6 +639,7 @@ local function glowMoved(s)
         moved = note(seen, 8 + i, c1[i]) or moved
         moved = note(seen, 11 + i, c2[i]) or moved
     end
+    moved = note(seen, 15, spec.lit) or moved
     return moved
 end
 
@@ -645,7 +650,7 @@ end
 
 local GLOW_KEYS = {}
 for _, k in ipairs({ "glow", "glowPart", "glowColor", "glowCustom", "glowCustom2", "glowPx", "glowAlpha", "glowBlend",
-                     "glowShadow", "glowCore", "glowTight" }) do GLOW_KEYS[k] = true end
+                     "glowLit", "glowShadow", "glowCore", "glowTight" }) do GLOW_KEYS[k] = true end
 
 local function relayUntracked()
     for s in pairs(untracked) do

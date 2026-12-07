@@ -1243,8 +1243,9 @@ Style.SHELL_ART = {
     CORNER = CORNER, SHADOW = SHADOW, FILLET = FILLET, CORNER_COORDS = CORNER_COORDS,
     FILLET_SIGN = FILLET_SIGN, SHADOW_ANCHOR = SHADOW_ANCHOR, ShadowRound = shadowRound,
     -- The border glow's rings (ShellGlow.lua): corners, and a strip full at its
-    -- bottom row that the edges turn to face outward.
-    HALO = { square = haloRound, round = haloRound, edge = DUI.MEDIA .. "halo-edge.png" },
+    -- bottom row that the edges turn to face outward. hollow: a round corner
+    -- is cleared under the frame (Style.PlaceSoftRing).
+    HALO = { square = haloRound, round = haloRound, edge = DUI.MEDIA .. "halo-edge.png", hollow = true },
 }
 
 local function cornerTexture(parent, layer, sublevel, file, key)
@@ -1780,6 +1781,7 @@ function Style.PaintShellColors(s)
     local bc, dc = opts.borderColor or rb, opts.bandColor or rd
     -- With the border glow on, the border itself is the light: every layer in
     -- the glow's two colors at full strength, until a highlight takes over.
+    -- (Not with Light the border off: Glow.Lit gives nothing then.)
     local Glow = DUI.ShellGlow
     local lo, hi
     if Glow then lo, hi = Glow.Lit(s) end
@@ -1884,9 +1886,10 @@ function Style.PaintJoin(j, s)
     -- The ring itself, lit by its own Border glow (the portrait's menu): a
     -- ring on its own sweeps the two colors across itself (j.sweep), one set
     -- into a frame takes its end's color so it meets the frame's lit border.
+    -- With Light the border off it keeps the border's colors.
     local spec = Glow and Glow.OfJoin(j, s)
     local lo, hi
-    if spec and not highlit then lo, hi = Glow.Colors(spec, s, j.glowOver) end
+    if spec and spec.lit and not highlit then lo, hi = Glow.Colors(spec, s, j.glowOver) end
     j.litNow = lo and true or false
     local la = ba > 0 and 1 or 0
     local function paintLit(t)
@@ -1989,7 +1992,7 @@ function Style.JoinBandFromBoolean(j, s, flag, color)
     local Glow = DUI.ShellGlow
     local spec = Glow and Glow.OfJoin(j, s)
     local o = s.opts
-    if spec and not (o.borderColor or o.bandColor or o.borderPair) then
+    if spec and spec.lit and not (o.borderColor or o.bandColor or o.borderPair) then
         local lo, hi = Glow.Colors(spec, s, j.glowOver)
         local e = j.side == "right" and hi or lo
         if j.sweep then e = { (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (lo[3] + hi[3]) / 2 } end
@@ -2203,6 +2206,10 @@ end
 -- round = fn(curve, reach) }. Places and shows or hides the pieces; their
 -- colors are the caller's. The shadow and every glow ring use this one, so an
 -- angled end, a seam or a joined top is handled the same for all.
+-- art.hollow: a round corner's art is solid from the curve's center out to the
+-- outline, which lies under the frame. A light showed there through a
+-- see-through background or border as a colored square in each corner, so it
+-- is cleared to a pixel inside the outline's outer edge.
 function Style.PlaceSoftRing(s, set, S, geo, art)
     local T, R, angled, under, cut, sl = geo.T, geo.R, geo.angled, geo.under, geo.cut, geo.sl
     local joined, H, refH, seamT, seamB = geo.joined, geo.H, geo.refH, geo.seamT, geo.seamB
@@ -2228,6 +2235,7 @@ function Style.PlaceSoftRing(s, set, S, geo, art)
         c:ClearAllPoints()
         c:SetSize(Ek + S, Ek + S)
         c:SetPoint(o[1], s, key, o[2] * Ek, o[3] * Ek)
+        if art.hollow then hole(s, c, key, E, own and (E - DUI.Pixel.Px(s, 1)) or 0) end
     end
     set.TOP:ClearAllPoints()
     set.TOP:SetPoint("BOTTOMLEFT", s, "TOPLEFT", EL, 0)

@@ -345,12 +345,13 @@ function Body.Paint(b)
         or (rp and sweepPair(rp[1], rp[2], a)))
     local sweepBand = lo and g.heavy and not b.bandColor and sweepPair(lo, hi, a)
     -- With the glow on the border is itself the light, in the glow's colors and
-    -- at full strength. A highlight (threat) shows in its own color.
+    -- at full strength, unless Light the border is off. A highlight (threat)
+    -- shows in its own color.
     local gl = b.glow
     local spec = gl and gl.on and gl.spec or nil
     local glo, ghi
     if spec then glo, ghi = glowColors(b, spec, gen, g.heavy, lo, hi, rp) end
-    local litOn = spec ~= nil and a > 0 and not b.borderColor and not b.bandColor
+    local litOn = spec ~= nil and spec.lit and a > 0 and not b.borderColor and not b.bandColor
     if litOn then
         a = 1
         bc, nc = glo, glo

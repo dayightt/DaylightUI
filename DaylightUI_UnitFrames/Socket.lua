@@ -372,7 +372,7 @@ local function paintGap(socket, join, shell)
     local bc = shell.opts.borderColor or (Style.RestColors(shell))
     local gspec = not (shell.opts.borderColor or shell.opts.bandColor or shell.opts.borderPair)
         and DUI.ShellGlow and DUI.ShellGlow.OfJoin(join, shell)
-    if gspec then
+    if gspec and gspec.lit then
         local glo, ghi = DUI.ShellGlow.Colors(gspec, shell, join.glowOver)
         bc = join.side == "right" and ghi or glo
     end

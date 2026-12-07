@@ -574,3 +574,127 @@ T.test("the Cooldown Manager's own Border glow reaches its bars as well as its i
     T.truthy(bar.glow.on, "and the bar")
     T.eq(#stub.errors, 0)
 end)
+
+-- Light the border off (General > Appearance > Border glow): every piece that
+-- draws its own border keeps that border as it is with no glow, and its light
+-- still glows around it.
+local function sameColor(tex, c, a, what)
+    local got, ga = rgbOf(tex)
+    T.rgb(got, c, what)
+    T.near(ga, a, 1e-6, what .. ": strength")
+end
+
+T.test("Light the border off, ring: a portrait set into its frame keeps the frame's border color, and its light glows", function()
+    local DUI, ns = stub.Load({ module = true })
+    twoColorAccent(DUI)
+    stub.RunTimers()
+    local f = player(DUI, ns)
+    local j = ns.Socket.Join(f)
+    local outline, outlineA = rgbOf(j.outline)
+    local band, bandA = rgbOf(j.band)
+    local gap, gapA = rgbOf(f.socket.gap)
+    DUI:Set("general", "glowLit", false)
+    glowOn(DUI)
+    ns.UF.UpdateAll(f, true)
+    T.truthy(j.glow and j.glow:IsShown(), "the ring glows")
+    local c, a = rgbOf(j.glow)
+    T.rgb(c, BLUE, "in the glow's color"); T.near(a, 0.5, 1e-6)
+    sameColor(j.outline, outline, outlineA, "the ring's outline as with no glow")
+    sameColor(j.band, band, bandA, "its band")
+    sameColor(f.socket.gap, gap, gapA, "its border inside the bar")
+    T.falsy(j.litNow, "not lit")
+    DUI:Set("general", "glowLit", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.rgb(rgbOf(j.outline), BLUE, "on again: the ring itself is lit")
+    T.rgb(rgbOf(f.socket.gap), BLUE, "and its border inside the bar")
+end)
+
+T.test("Light the border off, ring: a detached portrait's ring and the classic ring keep their own colors", function()
+    local DUI, ns = stub.Load({ module = true })
+    -- A player to draw: a frame with no unit never paints its ring.
+    stub.SetUnits({ player = { name = "Me", class = "WARRIOR", isPlayer = true, health = 10, maxHealth = 10 } })
+    twoColorAccent(DUI)
+    local f = player(DUI, ns)
+    DUI:Set("UnitFrames", "player.portraitAt", "free")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    local own = f.portrait.own
+    local outline, outlineA = rgbOf(own.outline)
+    local outlineSweep = own.outline.__gradient
+    DUI:Set("general", "glowLit", false)
+    glowOn(DUI)
+    ns.UF.UpdateAll(f, true)
+    T.truthy(own.glow and own.glow:IsShown(), "its own ring glows")
+    T.truthy(own.glow.__gradient, "a ring on its own sweeps its light")
+    sameColor(own.outline, outline, outlineA, "detached: the ring as with no glow")
+    T.eq(own.outline.__gradient ~= nil, outlineSweep ~= nil, "detached: no sweep added to the ring")
+    -- The classic ring.
+    glowOn(DUI, "off")
+    DUI:Set("UnitFrames", "player.portraitAt", nil)
+    DUI:Set("UnitFrames", "player.portraitLook", "classic")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    local p = f.portrait
+    local ring, ringA = rgbOf(p.ring)
+    local art, sweep = p.ring.__texture, p.ring.__gradient
+    glowOn(DUI)
+    ns.UF.UpdateAll(f, true)
+    local gr = p.shadow.__gradient
+    T.truthy(gr, "classic: its light sweeps the two colors")
+    T.rgb({ gr[2].r, gr[2].g, gr[2].b }, BLUE, "left"); T.near(gr[2].a, 0.5, 1e-6)
+    T.rgb({ gr[3].r, gr[3].g, gr[3].b }, PINK, "right")
+    sameColor(p.ring, ring, ringA, "classic: the ring as with no glow")
+    T.eq(p.ring.__texture, art, "classic: the ring's own art")
+    T.eq(p.ring.__gradient ~= nil, sweep ~= nil, "classic: the ring's own fill, swept or not")
+    if sweep then T.near(p.ring.__gradient[2].r, sweep[2].r, 1e-6, "classic: the same sweep") end
+    DUI:Set("general", "glowLit", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    local lit = p.ring.__gradient
+    T.truthy(lit, "on again: the ring itself is lit")
+    T.rgb({ lit[2].r, lit[2].g, lit[2].b }, BLUE)
+end)
+
+T.test("Light the border off, shaped buttons: the shape's border keeps its color and its light sweeps the glow's", function()
+    local DUI = stub.Load({ actionbars = true, before = function() ABW.world() end })
+    twoColorAccent(DUI)
+    local Skin = stub.actionbars.Skin
+    local parts = Skin.GetParts(_G.DaylightUIBar1Button2)
+    for _, shape in ipairs(SHAPES) do
+        DUI:Set("ActionBars", "look.shape", shape)
+        DUI:Set("general", "glowLit", true)
+        glowOn(DUI, "off")
+        local outer, outerA = rgbOf(parts.shapeOuter)
+        local band, bandA = rgbOf(parts.shapeBand)
+        DUI:Set("general", "glowLit", false)
+        glowOn(DUI, "soft")
+        local gr = parts.shapeShadow.__gradient
+        T.truthy(gr, shape .. ": its light is swept")
+        T.rgb({ gr[2].r, gr[2].g, gr[2].b }, BLUE, shape .. ": left")
+        T.isnil(parts.shapeOuter.__gradient, shape .. ": the border isn't lit")
+        sameColor(parts.shapeOuter, outer, outerA, shape .. ": the border as with no glow")
+        T.isnil(parts.shapeBand.__gradient, shape .. ": nor its band")
+        sameColor(parts.shapeBand, band, bandA, shape .. ": the band as with no glow")
+    end
+end)
+
+T.test("Light the border off, aura buttons: a small icon's line goes plain and lights again with the switch", function()
+    local _, ns = stub.Load({ module = true })
+    local DUI = DaylightUI
+    twoColorAccent(DUI)
+    stub.RunTimers()
+    local btn = ns.auras.buffs.__groups.buffs.button
+    local s = DUI.Style.GetShell(btn)
+    local plain = rgbOf(s.border.LEFT)
+    glowOn(DUI)
+    T.rgb(rgbOf(s.border.LEFT), BLUE, "on: a target buff's line is lit")
+    DUI:Set("general", "glowLit", false)
+    stub.RunTimers()
+    T.rgb(rgbOf(s.border.LEFT), plain, "off: plain, left")
+    T.rgb(rgbOf(s.border.RIGHT), plain, "off: plain, right")
+    DUI:Set("general", "glowLit", true)
+    stub.RunTimers()
+    T.rgb(rgbOf(s.border.RIGHT), PINK, "on again: lit")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
