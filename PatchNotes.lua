@@ -20,6 +20,7 @@ DUI.PatchNotes = {
         { "Nameplates", "Nameplates can have their own borders and shadows, apart from the rest of the UI: thickness, corners, opacity, color and shadow (Nameplates > General, Borders and shadows)" },
         { "Cooldown Manager", "Group background: a panel behind a whole group of spells, like the action bars' Bar background, with its own color, border and padding (a group's card, Group tab)" },
         { "Unit frames", "Ghost bar: the health or power you just lost stays behind the bar for a moment, then drains or fades away (Unit Frames > Look, off at first)" },
+        { "Chat", "Middle-click a whisper tile to close it, like a browser tab" },
     }, changed = {
         { "Cooldown Manager", "All the Cooldown Manager's icon settings (shape, border, glow, zoom, text and cooldown shade) are on its own options page now, not mixed in with the action bars" },
     }, fixed = {
