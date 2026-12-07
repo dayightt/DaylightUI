@@ -33,8 +33,9 @@ T.test("players get their class icon in a ring over the outer end", function()
     T.truthy(p.icon:GetWidth() > p.mask:GetWidth(), "overfills, cropped evenly by the round mask")
 end)
 
-T.test("NPCs, and players whose class is secret, show their face", function()
-    local _, ns = login()
+T.test("NPCs with NPC portraits off, and players whose class is secret, show their face", function()
+    local DUI, ns = login()
+    DUI:Set("UnitFrames", "portraits.npc", false)
     local f = ns.frames.target
     stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, class = "WARRIOR" }
     ns.UF.UpdateAll(f, true)
@@ -43,6 +44,74 @@ T.test("NPCs, and players whose class is secret, show their face", function()
     f.portrait.icon.__portraitUnit = nil
     ns.UF.UpdateAll(f, true)
     T.eq(f.portrait.icon.__portraitUnit, "target")
+end)
+
+-- In a battleground the game hides a player's class, and the client refuses a
+-- secret file name. The portrait gets a copy per class, each in the player's
+-- icon style and class picks, each in a clipping window hung off a bar that
+-- holds the secret class id: only the class's own window lands on the
+-- portrait (the nameplates' trick for class-colored names).
+local function hiddenCopies(f)
+    local p = f.portrait
+    local h = p.hiddenIcons
+    T.truthy(h, "the copies are built")
+    T.truthy(issecretvalue(h.sel.__value), "the secret id goes straight into the bar")
+    for token, id in pairs(DaylightUI.Gradients.CLASS_IDS) do
+        local win = h.wins[token]
+        if win then
+            T.truthy(win.__clips, token .. " window clips")
+            local _, rel, _, x = win:GetPoint(1)
+            T.eq(rel, h.sel:GetStatusBarTexture(), token .. " hangs off the fill's end")
+            T.eq(x, -(id - 1) * h.slot, token .. " lands on the portrait only at its own id")
+            local _, at = h.icons[token]:GetPoint(1)
+            T.eq(at, p, "the picture stays on the portrait; only its window moves")
+        end
+    end
+    return p, h
+end
+
+T.test("a battleground player whose class is hidden shows the picked class icon", function()
+    local DUI, ns = login(function()
+        stub.installedAddOns.JiberishIcons = true
+    end)
+    DUI:Set("UnitFrames", "portraits.icons", "fabledpixelsv2")
+    DUI:Set("UnitFrames", "portraits.classIcons.WARRIOR", "spec:72")
+    stub.RunTimers()
+    local f = ns.frames.target
+    stub.units.target = { name = "Moo", isPlayer = true, class = "WARRIOR", classHidden = true, reaction = 2 }
+    ns.UF.UpdateAll(f, true)
+    local p, h = hiddenCopies(f)
+    T.eq(stub.Plain(h.sel.__value), 1, "the warrior's id")
+    T.falsy(p.icon:IsShown(), "the plain icon steps aside")
+    T.eq(p.icon.__portraitUnit, nil, "not the face")
+    T.falsy(p.model:IsShown())
+    local pack = "Interface\\AddOns\\JiberishIcons\\Media\\"
+    T.eq(h.icons.WARRIOR.__texture, pack .. "Spec\\fabledspecializations.tga", "the warrior's own pick")
+    T.eq(h.icons.MAGE.__texture, pack .. "Class\\fabledpixelsv2.tga", "the others in the icon style")
+    T.truthy(h.wins.WARRIOR:IsShown() and h.icons.WARRIOR:IsShown())
+    T.eq(h.icons.WARRIOR.__texCoord[1] > h.icons.WARRIOR.__texCoord[2], true, "mirrored on the target")
+    T.eq(h.masks.WARRIOR.__texture, p.mask.__texture, "cropped like the portrait")
+    T.eq(h.masks.WARRIOR:GetWidth(), p.mask:GetWidth())
+
+    -- A plain class again: the copies go away.
+    stub.units.target = { name = "Bob", isPlayer = true, class = "MAGE", reaction = 2 }
+    ns.UF.UpdateAll(f, true)
+    T.falsy(h.sel:IsShown())
+    T.falsy(h.wins.WARRIOR:IsShown())
+    T.truthy(p.icon:IsShown())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("your own hidden class in a battleground shows on your portrait, not mirrored", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "DRUID", classHidden = true, health = 5, maxHealth = 10 }
+    end)
+    ns.UF.UpdateAll(ns.frames.player, true)
+    local _, h = hiddenCopies(ns.frames.player)
+    T.eq(stub.Plain(h.sel.__value), 11)
+    T.eq(h.icons.DRUID.__texture, DUI.MEDIA .. "class\\druid.tga")
+    T.eq(h.icons.DRUID.__texCoord[1], 0, "not mirrored")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("2D, 3D and no portrait", function()
@@ -558,6 +627,25 @@ T.test("your own ring, or name tab, goes red while you're in combat", function()
     T.isnil(DaylightUI.Style.GetShell(f.tab).opts.borderColor, "turned off")
 end)
 
+-- The unit's combat flag can lag the combat events: still off when the fight
+-- starts and still on when it ends. The ring follows the events, like the
+-- game's own player frame.
+T.test("your own red ring follows the fight, not the lagging combat flag", function()
+    local _, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", health = 5, maxHealth = 5 }
+    end)
+    local p = ns.frames.player.portrait
+    stub.units.player.combat = false
+    stub.EnterCombat()
+    settle()
+    T.truthy(p.threatBand:IsShown(), "red as the fight starts")
+    stub.units.player.combat = true
+    stub.LeaveCombat()
+    settle()
+    T.falsy(p.threatBand:IsShown(), "back once it ends")
+    T.falsy(p.fill:IsShown())
+end)
+
 T.test("status icons: leader crown, resting and level, on the ring or the tab", function()
     local DUI, ns = login(function()
         stub.units.player = { name = "Me", isPlayer = true, class = "PALADIN", level = 25, leader = true }
@@ -738,6 +826,144 @@ T.test("Elite outline off: a bare target frame keeps its usual border, the crest
     T.rgb(s.opts.borderColor, ns.UF.CREST_COLORS.silver, "back on: silver for a rare")
 end)
 
+T.test("Elite dragon off: no dragon or gold frame, the crest on the portrait's outer top corner", function()
+    local DUI, ns = login()
+    local UF = ns.UF
+    local f = ns.frames.target
+    local p = f.portrait
+    stub.units.target = { name = "Grell", isPlayer = false, reaction = 2, classification = "elite", level = 27 }
+    ns.UF.UpdateAll(f, true)
+    T.truthy(p.elite:IsShown(), "on by default: the dragon")
+    T.falsy(f.crest:IsShown(), "and no crest beside it")
+    DUI:Set("UnitFrames", "target.eliteDragon", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.falsy(p.elite:IsShown(), "no dragon")
+    T.truthy(p.ring:IsShown(), "the ring stays")
+    T.truthy(f.crest:IsShown(), "the crest shows instead")
+    T.rgb(f.crest.emblem.__vertex, UF.CREST_COLORS.gold, "gold")
+    local point, rel, relPoint, x, y = f.crest:GetPoint(1)
+    T.eq(rel, p, "on the portrait")
+    T.eq(point, "CENTER"); T.eq(relPoint, "CENTER")
+    local R = p:GetWidth() / 2
+    T.near(x, R * UF.CREST_RING, 0.01, "the target's ring is at the right end: its outer side is the right")
+    T.near(y, R * UF.CREST_RING, 0.01, "the top corner")
+    T.eq(f.crest:GetParent(), f.status, "it rides with the portrait's icons, so it follows a portrait on its own")
+    T.eq(f.crest:GetWidth(), UF.CREST_SIZE, "the same crest, the same size")
+    T.falsy(f.crestOnTab, "the name tab keeps no room for it")
+    T.isnil(f.eliteEdge, "the frame's border stays usual: that's for a frame with no ring")
+    -- Aggro: the ring goes red as on any mob, no eyes to light.
+    stub.units.target.threat = 3
+    stub.EnterCombat()
+    stub.FireEvent("UNIT_THREAT_SITUATION_UPDATE", "player")
+    T.falsy(p.eye:IsShown(), "no dragon, no eyes")
+    T.truthy(f.crest:IsShown(), "the crest stays up in a fight")
+    stub.LeaveCombat()
+    stub.units.target.threat = nil
+    -- A square portrait wears a gold frame for the dragon: off as well.
+    DUI:Set("UnitFrames", "target.portraitShape", "square")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.falsy(p.elite:IsShown(), "no gold frame on a square")
+    T.truthy(f.crest:IsShown())
+    DUI:Set("UnitFrames", "target.portraitShape", "round")
+    -- The name on the bar: no tab, the crest keeps its corner of the portrait.
+    DUI:Set("UnitFrames", "target.nameOnBar", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    local _, rel2 = f.crest:GetPoint(1)
+    T.eq(rel2, p, "still on the portrait without a name tab")
+    DUI:Set("UnitFrames", "target.nameOnBar", false)
+    -- A rare is silver, a normal mob has none.
+    stub.units.target.classification = "rare"
+    ns.UF.UpdateAll(f, true)
+    T.rgb(f.crest.emblem.__vertex, UF.CREST_COLORS.silver, "silver for a rare")
+    stub.units.target.classification = "normal"
+    ns.UF.UpdateAll(f, true)
+    T.falsy(f.crest:IsShown(), "a normal mob: no crest")
+    stub.units.target.classification = "elite"
+    -- No portrait: on the name tab, as ever.
+    DUI:Set("UnitFrames", "target.portrait", "none")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    local _, rel3 = f.crest:GetPoint(1)
+    T.eq(rel3, f.tab, "without a portrait it sits on the name tab")
+    T.truthy(f.crestOnTab, "and the tab makes room")
+    DUI:Set("UnitFrames", "target.portrait", "class")
+    -- Back on: the dragon, no crest.
+    DUI:Set("UnitFrames", "target.eliteDragon", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(p.elite:IsShown(), "the dragon is back")
+    T.falsy(f.crest:IsShown(), "the crest gone")
+end)
+
+T.test("Elite dragon off, the portrait on its own: the crest goes with it, or stays on the frame with the icons", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    local p = f.portrait
+    DUI:Set("UnitFrames", "target.eliteDragon", false)
+    DUI:Set("UnitFrames", "target.portraitAt", "free")
+    stub.RunTimers()
+    stub.units.target = { name = "Grell", isPlayer = false, reaction = 2, classification = "elite" }
+    ns.UF.UpdateAll(f, true)
+    T.truthy(f.crest:IsShown())
+    local _, rel = f.crest:GetPoint(1)
+    T.eq(rel, p, "on the portrait")
+    T.eq(f.status:GetParent(), f.portraitHolder)
+    T.eq(f.crest:GetParent(), f.status, "inside the holder with the icons, never anchored across")
+    DUI:Set("UnitFrames", "target.portraitIconsStay", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    _, rel = f.crest:GetPoint(1)
+    T.eq(rel, f.tab, "icons kept on the frame: the crest sits as with no portrait")
+    T.truthy(f.crest:IsShown())
+end)
+
+T.test("the elite crest moves to a spot of its own and comes back home", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    local p = f.portrait
+    DUI:Set("UnitFrames", "target.portrait", "none")
+    stub.RunTimers()
+    stub.units.target = { name = "Grell", isPlayer = false, reaction = 2, classification = "elite" }
+    ns.UF.UpdateAll(f, true)
+    local _, rel = f.crest:GetPoint(1)
+    T.eq(rel, f.tab, "a profile that never moved it keeps it on the name tab")
+    DUI:Set("UnitFrames", "target.crestPos", "outtopleft")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    _, rel = f.crest:GetPoint(1)
+    T.eq(rel, f, "on the frame's spot")
+    T.eq(f.crest:GetParent(), f.overlay, "out of the tab's clip")
+    T.truthy(f.crest:IsShown(), "still shows there")
+    T.falsy(f.crestOnTab, "the tab gives its room back")
+    local _, _, _, x1, y1 = f.crest:GetPoint(1)
+    DUI:Set("UnitFrames", "target.crestX", 7)
+    DUI:Set("UnitFrames", "target.crestY", -4)
+    stub.RunTimers()
+    local _, _, _, x2, y2 = f.crest:GetPoint(1)
+    T.eq(x2 - x1, 7, "nudged sideways"); T.eq(y2 - y1, -4, "nudged down")
+    -- With a portrait and its dragon the crest stays away, spot or not.
+    DUI:Set("UnitFrames", "target.portrait", "class")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(p.elite:IsShown(), "the dragon")
+    T.falsy(f.crest:IsShown(), "no crest beside the dragon")
+    -- Dragon off: the spot wins over the portrait's corner.
+    DUI:Set("UnitFrames", "target.eliteDragon", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    _, rel = f.crest:GetPoint(1)
+    T.eq(rel, f, "at its spot with a portrait too")
+    T.truthy(f.crest:IsShown())
+    DUI:Set("UnitFrames", "target.crestPos", "home")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    _, rel = f.crest:GetPoint(1)
+    T.eq(rel, p, "home again: the portrait's corner")
+end)
+
 T.test("Level circle off: the number alone, outlined and a little bigger; the skull bigger", function()
     local DUI, ns = login()
     -- A texture has one alpha in game: an elite's gold must not bring the circle back.
@@ -774,6 +1000,131 @@ T.test("Level circle off: the number alone, outlined and a little bigger; the sk
     T.eq(st.icons.level:GetAlpha(), 1, "back on")
     T.eq(st.levelText.__font[3], DUI.Style.Outline(), "the usual outline setting again")
     stub.AlphaRule = nil
+end)
+
+T.test("Level text size: 0 fits the badge, a picked size is used as it is", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    local st = f.status
+    local scale = DUI.DB.General().fontScale or 1
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27 }
+    ns.UF.UpdateAll(f, true)
+    local fit = st.levelText.__font[2]
+    DUI:Set("UnitFrames", "target.levelTextSize", 17)
+    stub.RunTimers()
+    T.eq(st.levelText.__font[2], 17 * scale, "the picked size")
+    -- Circle off makes a fitted number bigger, never a picked one.
+    DUI:Set("UnitFrames", "target.levelCircle", false)
+    stub.RunTimers()
+    T.eq(st.levelText.__font[2], 17 * scale, "the picked size without the circle too")
+    T.truthy(tostring(st.levelText.__font[3]):find("OUTLINE"), "still its dark edge")
+    DUI:Set("UnitFrames", "target.levelCircle", true)
+    -- The round badge and the set-in portrait's tag fit the number differently:
+    -- a picked size wins on both.
+    DUI:Set("UnitFrames", "target.portraitLook", "classic")
+    stub.RunTimers()
+    T.eq(st.levelText.__font[2], 17 * scale, "on the classic look's badge")
+    DUI:Set("UnitFrames", "target.portraitLook", "socket")
+    DUI:Set("UnitFrames", "target.levelTextSize", 0)
+    stub.RunTimers()
+    T.eq(st.levelText.__font[2], fit, "0 fits it to the badge again")
+end)
+
+T.test("Level text color: by difficulty until the frame picks white, the class color or one color", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "HUNTER", level = 25 }
+    end)
+    local Style = DUI.Style
+    local f = ns.frames.target
+    local st = f.status
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27, difficulty = 3 }
+    ns.UF.UpdateAll(f, true)
+    local c = QuestDifficultyColors.verydifficult
+    local hard = { Style.Lighten(c.r, c.g, c.b, ns.UF.LEVEL_LIFT) }
+    T.rgb(st.levelText.__textColor, hard, "by difficulty to start with")
+    DUI:Set("UnitFrames", "target.levelCustom", { 0.2, 0.6, 0.9 })
+    stub.RunTimers()
+    T.rgb(st.levelText.__textColor, hard, "a custom color alone changes nothing")
+    DUI:Set("UnitFrames", "target.levelColor", "custom")
+    stub.RunTimers()
+    T.rgb(st.levelText.__textColor, { 0.2, 0.6, 0.9 }, "one color")
+    -- In a fight the level can be secret: the picked color still paints it.
+    stub.units.target.level = stub.Secret(30)
+    ns.UF.UpdateStatus(f)
+    T.eq(st.levelText.__text.secretFormat, "%d", "a secret level still shows")
+    T.rgb(st.levelText.__textColor, { 0.2, 0.6, 0.9 }, "in the picked color")
+    stub.units.target.level = 27
+    DUI:Set("UnitFrames", "target.levelColor", "white")
+    stub.RunTimers()
+    T.rgb(st.levelText.__textColor, ns.UF.LEVEL_SELF_COLOR, "white, whatever the difficulty")
+    -- Class color: a player's class, lifted like the difficulty colors.
+    stub.units.target = { name = "Frosty", isPlayer = true, class = "MAGE", level = 27 }
+    DUI:Set("UnitFrames", "target.levelColor", "class")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    local mr, mg, mb = Style.ClassColor("MAGE")
+    T.rgb(st.levelText.__textColor, { Style.Lighten(mr, mg, mb, ns.UF.LEVEL_LIFT) }, "the class color")
+    DUI:Set("UnitFrames", "target.levelColor", "difficulty")
+    stub.RunTimers()
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27, difficulty = 3 }
+    ns.UF.UpdateAll(f, true)
+    T.rgb(st.levelText.__textColor, hard, "back to difficulty")
+    -- Your own frame: white by default, then its own pick, apart from the target's.
+    local p = ns.frames.player
+    DUI:Set("UnitFrames", "player.showLevel", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(p, true)
+    T.rgb(p.status.levelText.__textColor, ns.UF.LEVEL_SELF_COLOR, "your own level in white")
+    DUI:Set("UnitFrames", "player.levelColor", "custom")
+    DUI:Set("UnitFrames", "player.levelCustom", { 1, 0.5, 0 })
+    stub.RunTimers()
+    T.rgb(p.status.levelText.__textColor, { 1, 0.5, 0 }, "your own pick")
+    T.rgb(st.levelText.__textColor, hard, "the target keeps its own")
+    DUI:Set("UnitFrames", "player.levelColor", "class")
+    stub.RunTimers()
+    local pr, pg, pb = Style.ClassColor("HUNTER")
+    T.rgb(p.status.levelText.__textColor, { Style.Lighten(pr, pg, pb, ns.UF.LEVEL_LIFT) }, "your own class color")
+    -- A class the game won't tell (a secret one in a fight) stays white, never the bars' gray.
+    local class = _G.UnitClass
+    _G.UnitClass = function(u) return stub.Secret("Hunter"), stub.Secret("HUNTER"), stub.Secret(3) end
+    ns.UF.UpdateStatus(p)
+    _G.UnitClass = class
+    local w = Style.INK.VALUE
+    T.rgb(p.status.levelText.__textColor, { Style.Lighten(w[1], w[2], w[3], ns.UF.LEVEL_LIFT) }, "an unknown class: white")
+end)
+
+T.test("Level text font: the name font until the level gets its own", function()
+    local DUI, ns = login()
+    local Style = DUI.Style
+    local f = ns.frames.target
+    local st = f.status
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27 }
+    ns.UF.UpdateAll(f, true)
+    T.eq(st.levelText:GetFont(), Style.FONT, "General's font to start with")
+    DUI:Set("UnitFrames", "target.media.nameFont", "bangers")
+    stub.RunTimers()
+    T.eq(st.levelText:GetFont(), Style.FONTS.bangers.file, "the name font, as before")
+    DUI:Set("UnitFrames", "target.media.levelFont", "lato")
+    stub.RunTimers()
+    T.eq(st.levelText:GetFont(), Style.FontFileOf("lato"), "its own font")
+    T.eq(f.nameText:GetFont(), Style.FONTS.bangers.file, "the name keeps its own")
+    DUI:Set("UnitFrames", "target.media.levelFont", "general")
+    stub.RunTimers()
+    T.eq(st.levelText:GetFont(), Style.FONTS.bangers.file, "General: back with the name font")
+end)
+
+T.test("Level text rows: a default and a row on every page with a level", function()
+    local DUI = login()
+    for _, id in ipairs({ "player", "target", "focus", "party", "targettarget", "pet" }) do
+        for _, key in ipairs({ "levelTextSize", "levelColor", "levelCustom", "media.levelFont" }) do
+            local path = id .. "." .. key
+            T.truthy(DUI:Get("UnitFrames", path) ~= nil, path .. " has a default")
+            T.truthy(DUI.Options.FindRow("UnitFrames", path), path .. " has a row")
+        end
+        T.eq(DUI:Get("UnitFrames", id .. ".levelTextSize"), 0, id .. ": fits the badge unless picked")
+        T.eq(DUI:Get("UnitFrames", id .. ".levelColor"), "difficulty", id .. ": by difficulty unless picked")
+        T.eq(DUI:Get("UnitFrames", id .. ".media.levelFont"), "general", id .. ": the name font unless picked")
+    end
 end)
 
 T.test("the level badge matches the ring and keeps its size without a portrait", function()
@@ -1605,11 +1956,9 @@ T.test("no portrait and no name tab: icons beside the frame, combat and elite on
         T.truthy(pt:find("RIGHT") and rp:find("LEFT"), key .. " beside the outer end")
     end
     local shell = DaylightUI.Style.GetShell(f)
-    stub.units.player.combat = true
-    ns.UF.UpdateCombat(f)
+    stub.EnterCombat()
     T.rgb(shell.opts.borderColor, ns.UF.THREAT_COLORS.aggro, "in a fight the frame's border goes red")
-    stub.units.player.combat = false
-    ns.UF.UpdateCombat(f)
+    stub.LeaveCombat()
     T.isnil(shell.opts.borderColor, "and back")
 
     local t = ns.frames.target
@@ -2305,7 +2654,8 @@ T.test("in a fight, every frame draws its own face again when the client redraws
         stub.units.target = { name = "Ogre", guid = OGRE, isPlayer = false, reaction = 2, health = 5, maxHealth = 10 }
         stub.units.targettarget = { name = "Healy", guid = HEAL, isPlayer = true, class = "PRIEST", reaction = 5, health = 5, maxHealth = 10 }
     end)
-    -- The target keeps its default (an NPC's face); the others show faces too.
+    -- The target keeps its default (an NPC's face, with NPC portraits off); the others show faces too.
+    DUI:Set("UnitFrames", "portraits.npc", false)
     DUI:Set("UnitFrames", "focus.portrait", "2d")
     DUI:Set("UnitFrames", "targettarget.portrait", "2d")
     stub.RunTimers()
@@ -2676,4 +3026,225 @@ T.test("socket: the ring's join and its cut in the bar wear General's border col
     T.rgb({ j.outline:GetVertexColor() }, red, "the join's outline")
     T.rgb({ j.shadow:GetVertexColor() }, blue, "the join's shadow")
     T.rgb({ f.socket.gap:GetVertexColor() }, red, "the ring's cut inside the bar")
+end)
+
+T.test("socket: the picture's edge shading can be switched off, on every frame with a portrait", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+        stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, health = 5, maxHealth = 10 }
+        stub.units.targettarget = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+    end)
+    local UF = ns.UF
+    -- Every frame that can wear the 2.0 look has the switch, on by default,
+    -- so a profile that never touched it keeps the shading.
+    local frames = 0
+    for key, d in pairs(ns.DEFAULTS) do
+        if type(d) == "table" and d.portraitLook ~= nil then
+            T.eq(d.portraitShade, true, key .. " has the switch, on")
+            frames = frames + 1
+        end
+    end
+    T.truthy(frames >= 8, "player, target, focus, party, the small frames")
+    DUI:Set("UnitFrames", "targettarget.portrait", "class")
+    stub.RunTimers()
+    local f, tgt, tot = ns.frames.player, ns.frames.target, ns.frames.targettarget
+    for _, x in ipairs({ f, tgt, tot }) do UF.UpdateAll(x, true) end
+    for _, x in ipairs({ f, tgt, tot }) do
+        T.truthy(x.socketOn and x.portrait.vignette:IsShown(), x.unitToken .. " shaded as before")
+    end
+    -- One frame off leaves the others alone.
+    DUI:Set("UnitFrames", "player.portraitShade", false)
+    DUI:Set("UnitFrames", "targettarget.portraitShade", false)
+    stub.RunTimers()
+    for _, x in ipairs({ f, tgt, tot }) do UF.UpdateAll(x, true) end
+    T.falsy(f.portrait.vignette:IsShown(), "the player's picture unshaded")
+    T.falsy(tot.portrait.vignette:IsShown(), "the target of target's too")
+    T.truthy(tgt.portrait.vignette:IsShown(), "the target keeps its own")
+    T.truthy(f.socketOn and f.socket.gap:IsShown(), "the rest of the 2.0 look stays")
+    -- A portrait on its own, and back on the frame, keeps the pick.
+    DUI:Set("UnitFrames", "player.portraitAt", "free")
+    stub.RunTimers(); UF.UpdateAll(f, true)
+    T.truthy(f.portraitFree and f.socketOn)
+    T.falsy(f.portrait.vignette:IsShown(), "on its own too")
+    DUI:Set("UnitFrames", "player.portraitAt", "frame")
+    DUI:Set("UnitFrames", "player.portraitShade", true)
+    stub.RunTimers(); UF.UpdateAll(f, true)
+    T.truthy(f.portrait.vignette:IsShown(), "switched back on, it returns")
+    -- The party's tiles take theirs.
+    DUI:Set("UnitFrames", "party.portraitShade", false)
+    stub.RunTimers()
+    local h = ns.Party.group.header
+    local b = CreateFrame("Button", "DaylightUIPartyHeaderUnitButton1", h)
+    b:SetAttribute("unit", "party1")
+    stub.units.party1 = { name = "Funs", isPlayer = true, class = "WARRIOR", health = 5, maxHealth = 10 }
+    h.initialConfigFunction(h, b:GetName())
+    UF.UpdateAll(b, true)
+    T.truthy(b.portrait:IsShown() and b.socketOn, "a party tile in the 2.0 look")
+    T.falsy(b.portrait.vignette:IsShown(), "unshaded")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("a portrait on its own can have its own fade", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10, level = 20 }
+    end)
+    stub.RunTimers()
+    local function run() for _ = 1, 120 do stub.RunOnUpdate(DUI.Fade.driver, 1 / 60) end end
+    local function settle(secs)
+        stub.Advance(secs or 3)
+        stub.RunTimers()
+        DUI.Fade.Step()
+        run()
+    end
+    local function alpha(fr) return fr:GetAlpha() end
+    local f = ns.frames.player
+    local h = f.portraitHolder
+    T.eq(DUI:Get("UnitFrames", "player.portraitOwnFade"), false, "off by default: it fades with the frame, as before")
+    DUI:Set("UnitFrames", "player.portraitAt", "free")
+    DUI:Set("UnitFrames", "player.fade.mode", "always")
+    DUI:Set("UnitFrames", "player.fade.alpha", 0)
+    DUI:Set("UnitFrames", "player.fade.delay", 0)
+    settle()
+    T.eq(alpha(f), 0, "the frame fades")
+    T.eq(alpha(h), 0, "its own fade off: the portrait goes with it")
+
+    -- Its own fade on, set to never fade: it stays while the frame is faded.
+    DUI:Set("UnitFrames", "player.portraitOwnFade", true)
+    settle()
+    T.eq(alpha(f), 0, "the frame still fades")
+    T.eq(alpha(h), 1, "the portrait keeps its own fade")
+
+    -- The other way round: the frame stays, the portrait fades by its own rules.
+    DUI:Set("UnitFrames", "player.fade.mode", "never")
+    DUI:Set("UnitFrames", "player.portraitFade.mode", "always")
+    DUI:Set("UnitFrames", "player.portraitFade.alpha", 0.3)
+    DUI:Set("UnitFrames", "player.portraitFade.delay", 0)
+    settle()
+    T.eq(alpha(f), 1, "the frame stays")
+    T.near(alpha(h), 0.3, 0.01, "the portrait rests at its own faded opacity")
+
+    -- The frame's full health wait is the frame's: it doesn't hold the portrait.
+    DUI:Set("UnitFrames", "player.fade.mode", "always")
+    DUI:Set("UnitFrames", "player.fade.fullHealth", true)
+    settle()
+    T.near(alpha(h), 0.3, 0.01, "hurt, the frame waits; the portrait follows its own fade")
+
+    -- Off again: back with the frame.
+    DUI:Set("UnitFrames", "player.fade.fullHealth", false)
+    DUI:Set("UnitFrames", "player.portraitOwnFade", false)
+    settle()
+    T.eq(alpha(h), alpha(f), "back to fading with the frame")
+
+    -- On the frame, its own fade does nothing: the portrait is part of the frame.
+    DUI:Set("UnitFrames", "player.portraitOwnFade", true)
+    DUI:Set("UnitFrames", "player.portraitAt", "frame")
+    settle()
+    T.eq(f.portrait:GetParent(), f)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("a portrait's own fade card shows only while the portrait is on its own", function()
+    local DUI, ns = login()
+    stub.RunTimers()
+    for _, unit in ipairs({ "player", "target", "focus" }) do
+        local page = DUI.Options.FindRow("UnitFrames", unit .. ".portraitAt").page
+        local row, card
+        for _, g in ipairs(page.groups) do
+            for _, item in ipairs(g.items or {}) do
+                if item.key == unit .. ".portraitOwnFade" then row, card = item, g end
+            end
+        end
+        T.truthy(row, unit .. ": the switch is there")
+        T.eq(card.label, "Portrait fade")
+        local function anyShown()
+            for _, item in ipairs(card.items) do
+                if not DUI.Options.IsHidden(page, item) then return true end
+            end
+            return false
+        end
+        T.falsy(anyShown(), unit .. ": hidden while the portrait sits on the frame")
+        DUI:Set("UnitFrames", unit .. ".portraitAt", "free")
+        T.truthy(anyShown(), unit .. ": shown once it's on its own")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("a portrait on its own can join a fade group, own fade switch on or off", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 10, maxHealth = 10, level = 20 }
+    end)
+    stub.RunTimers()
+    local F = DUI.Fade
+    local function run() for _ = 1, 120 do stub.RunOnUpdate(F.driver, 1 / 60) end end
+    local function settle()
+        stub.Advance(3)
+        stub.RunTimers()
+        F.Step()
+        run()
+    end
+    local f, h = ns.frames.player, ns.frames.player.portraitHolder
+    local id = F.NewGroup("Faces")
+    local member = "UnitFrames:player.portraitFade"
+    local function offered() for _, k in ipairs((F.AddMenu(id))) do if k == member then return true end end return false end
+    T.falsy(offered(), "on the frame: not offered")
+    DUI:Set("UnitFrames", "player.portraitAt", "free")
+    T.truthy(offered(), "on its own: offered, its own fade switch still off")
+    T.eq(select(2, F.AddMenu(id))[member], "Player portrait")
+
+    -- The frame never fades; the group fades away.
+    settle()
+    F.JoinGroup(id, member)
+    local list = DUI:Get("general", "fadeGroups")
+    for _, g in ipairs(list) do
+        if g.id == id then g.fade.mode, g.fade.alpha, g.fade.delay, g.fade.mouseover = "always", 0, 0, false end
+    end
+    DUI:Set("general", "fadeGroups", list)
+    settle()
+    T.eq(f:GetAlpha(), 1, "the frame keeps its own fade")
+    T.eq(h:GetAlpha(), 0, "the portrait fades with its group")
+
+    F.LeaveGroup(id, member)
+    settle()
+    T.eq(h:GetAlpha(), 1, "out of the group: back with its frame")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("classic ring on a thick border: the corner caps it covers don't draw over it, its glow sits centered", function()
+    local DUI, ns = login()
+    local UF, Style = ns.UF, DUI.Style
+    -- A player's party: a hairline classic ring on a 7 px border rounded 10 px,
+    -- its own soft glow. The caps sit inside the border, so the ring covered
+    -- them, yet they drew over the class icon at the frame's end.
+    DUI:Set("UnitFrames", "player.portraitLook", "classic")
+    DUI:Set("UnitFrames", "player.portraitRingWidth", "hairline")
+    DUI:Set("UnitFrames", "player.portraitScale", 0.95)
+    DUI:Set("UnitFrames", "player.portraitX", -1)
+    DUI:Set("UnitFrames", "player.height", 36)
+    DUI:Set("UnitFrames", "player.shell.own", true)
+    DUI:Set("UnitFrames", "player.shell.borderPx", 7)
+    DUI:Set("UnitFrames", "player.shell.cornerPx", 10)
+    DUI:Set("UnitFrames", "player.glowPortrait.glowPart", "soft")
+    stub.RunTimers()
+    local f = ns.frames.player
+    UF.UpdateAll(f, true)
+    local s = Style.GetShell(f)
+    T.truthy(s.over and s.over:GetFrameLevel() > f.portrait:GetFrameLevel(), "the caps are over the ring")
+    local inner = f.spec.slant == "left" and "RIGHT" or "LEFT"
+    for key, cap in pairs(s.fillet) do
+        if string.find(key, inner) then T.falsy(cap:IsShown(), key .. ": hidden under the ring") end
+    end
+    -- The glow reaches as far past the ring at the top as at the bottom.
+    local p = f.portrait
+    T.truthy(p.shadow:IsShown())
+    local _, _, _, x, y = p.shadow:GetPoint(1)
+    T.eq(x, 0); T.eq(y, 0, "centered on the ring")
+    -- Its dark shadow keeps the drop.
+    DUI:Set("UnitFrames", "player.glowPortrait.glowPart", "off")
+    DUI:Set("UnitFrames", "player.portraitShadowFixed", true)
+    stub.RunTimers()
+    UF.UpdateAll(f, true)
+    T.truthy(p.shadow:IsShown())
+    _, _, _, x, y = p.shadow:GetPoint(1)
+    T.eq(y, -1, "a shadow falls a pixel down")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

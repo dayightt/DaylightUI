@@ -625,6 +625,11 @@ function Bars.Update(instant)
             if own then
                 r.shellOpts.cornerPx, r.shellOpts.shadowPx = own.cornerPx, own.shadowPx
             end
+            -- Its own opacity and colors while the border is its own, and its
+            -- Border glow menu either way.
+            r.shellOpts.borderAlpha = own and tonumber(own.borderAlpha) or nil
+            r.shellOpts.colorsFrom = own
+            r.shellOpts.glowFrom = type(cfg) == "table" and type(cfg.shell) == "table" and cfg.shell or nil
             Style.Shell(r, r.shellOpts)
             local slot = n - 1
             if cfg.growUp == true and not hung then slot = count - n end

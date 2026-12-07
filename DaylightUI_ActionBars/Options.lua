@@ -26,10 +26,10 @@ end
 local ACCENT = { accent = "Accent color", custom = "One color" }
 local ACCENT_ORDER = { "accent", "custom" }
 
--- The look rows below apply to whatever "Settings for" picks: every bar (db.look),
--- one bar, or the Cooldown Manager (db.barLooks[key], only what differs from the
--- all-bars look). Rows marked cdm also show for the Cooldown Manager; the rest are
--- for action buttons only.
+-- The look rows apply to one target: every bar (db.look), one bar, or the Cooldown
+-- Manager (db.barLooks[key], only what differs from the all-bars look). On the
+-- Action Bars page "Settings for" picks it; the Cooldown Manager page has its own
+-- copy of the rows marked cdm, fixed on "cdm".
 local DUI = DaylightUI
 local lookFor = "all"
 local function targets()
@@ -38,7 +38,6 @@ local function targets()
         values[def.key] = def.label
         order[#order + 1] = def.key
     end
-    values.cdm, order[#order + 1] = "Cooldown Manager", "cdm"
     return values, order
 end
 local function copyOf(v)
@@ -53,90 +52,113 @@ local function same(a, b)
     for k in pairs(b) do if a[k] == nil then return false end end
     return true
 end
--- A look setting of the picked target: its own if set, else the all-bars value.
+-- A look setting of a target: its own if set, else the all-bars value.
 local function lookGet(field, target)
-    target = target or lookFor
     if target ~= "all" then
         local v = DUI:Get("ActionBars", "barLooks." .. target .. "." .. field)
         if v ~= nil then return v end
     end
     return DUI:Get("ActionBars", "look." .. field)
 end
-local function lookSet(field, v)
-    if lookFor == "all" then return DUI:Set("ActionBars", "look." .. field, v) end
+local function lookSet(field, v, target)
+    if target == "all" then return DUI:Set("ActionBars", "look." .. field, v) end
     -- Same as the all-bars value means no override of its own (it follows them again).
     if same(v, DUI:Get("ActionBars", "look." .. field)) then v = nil end
-    DUI:Set("ActionBars", "barLooks." .. lookFor .. "." .. field, copyOf(v))
+    DUI:Set("ActionBars", "barLooks." .. target .. "." .. field, copyOf(v))
 end
--- get(key) for a row's disabled/hidden: "look.x" reads the picked target.
-local function lookGetter(get)
+-- get(key) for a row's disabled/hidden: "look.x" reads the target. The Cooldown
+-- Manager shows keys by its own switch, not the bars'.
+local function lookGetter(get, target)
     return function(key)
+        if key == "look.keybind" and target == "cdm" then return get("cdmKeybinds") end
         local field = type(key) == "string" and string.match(key, "^look%.(.+)$")
-        if field then return lookGet(field) end
+        if field then return lookGet(field, target) end
         return get(key)
     end
 end
--- The Cooldown Manager shows keys by its own switch, not the bars'.
 local function costsOff(get) return get("look.costs") ~= true end
-local function keysOff(get)
-    if lookFor == "cdm" then return get("cdmKeybinds") ~= true end
-    return get("look.keybind") ~= true
-end
-local function perLook(group)
+local function keysOff(get) return get("look.keybind") ~= true end
+-- fixed: the one target these rows set ("cdm"), else the page's Settings for pick.
+-- With a fixed target only its look rows (cdm = true) are kept, keyed by its own setting
+-- so a search finds them on its page.
+local function perLook(group, fixed)
+    local function target() return fixed or lookFor end
+    local items = {}
     for _, item in ipairs(group.items) do
-        local field = type(item.key) == "string" and string.match(item.key, "^look%.(.+)$")
-        if field then
-            item.key = nil
-            -- Still found by its setting's name, so the setup guide's "Change it
-            -- later" and other jumps land on the row.
-            item.alsoKeys = { "look." .. field }
-            item.get = function() return lookGet(field) end
-            item.set = function(v) lookSet(field, v) end
-            item.default = function()
-                if lookFor == "all" then return copyOf(ns.DEFAULTS.look[field]) end
-                return copyOf(DUI:Get("ActionBars", "look." .. field))
-            end
-            local dis = item.disabled
-            if dis then item.disabled = function(get) return dis(lookGetter(get)) end end
-        end
-    -- Rows that don't apply to the Cooldown Manager hide while it's picked.
-        local hid, cdm = item.hidden, item.cdm
+        local cdm = item.cdm
         item.cdm = nil
-        item.hidden = function(get)
-            if lookFor == "cdm" and not cdm then return true end
-            return hid ~= nil and hid(lookGetter(get)) == true
+        local field = type(item.key) == "string" and string.match(item.key, "^look%.(.+)$")
+        -- Shared rows (the button font) stay on the Action Bars page only.
+        if not fixed or (cdm and field) then
+            items[#items + 1] = item
+            if field then
+                item.key = nil
+                -- Still found by its setting's name, so the setup guide's "Change it
+                -- later" and other jumps land on the row.
+                item.alsoKeys = { fixed and ("barLooks." .. fixed .. "." .. field) or ("look." .. field) }
+                item.get = function() return lookGet(field, target()) end
+                item.set = function(v) lookSet(field, v, target()) end
+                item.default = function()
+                    if target() == "all" then return copyOf(ns.DEFAULTS.look[field]) end
+                    return copyOf(DUI:Get("ActionBars", "look." .. field))
+                end
+            end
+            local function wrap(fn)
+                if not fn then return nil end
+                return function(get) return fn(lookGetter(get, target())) end
+            end
+            item.disabled = wrap(item.disabled)
+            item.hidden = wrap(item.hidden)
         end
     end
+    group.items = items
     return group
 end
 
 -- Copy look from...: copies another bar's own changes (or none, from All bars) onto
--- the picked one.
-local copyFrom
-local function copyChoicesLook()
-    local values, order = targets()
-    local v, o = {}, {}
-    for _, k in ipairs(order) do
-        if k ~= lookFor then v[k] = values[k]; o[#o + 1] = k end
-    end
-    return v, o
+-- the target.
+local copyFrom = {}
+local function copyRows(fixed, hidden)
+    local function target() return fixed or lookFor end
+    local key = fixed or "page"
+    return { type = "dropdown", label = "Copy look from", noSearch = not fixed,
+          desc = fixed and "A bar whose look to copy onto the Cooldown Manager's icons."
+              or "Another bar whose look to copy onto the one picked in Settings for.",
+          choices = function()
+              local values, order = targets()
+              local v, o = {}, {}
+              for _, k in ipairs(order) do
+                  if k ~= target() then v[k] = values[k]; o[#o + 1] = k end
+              end
+              return v, o
+          end,
+          hidden = hidden,
+          get = function() return copyFrom[key] end,
+          set = function(k) copyFrom[key] = k end },
+        { type = "button", label = "Copy the look", text = "Copy", confirm = true, noSearch = not fixed,
+          desc = fixed and "Replaces the Cooldown Manager's look with a copy of the bar above's."
+              or "Replaces the picked bar's look with a copy of the one above.",
+          hidden = hidden,
+          disabled = function() return copyFrom[key] == nil end,
+          func = function()
+              local from, to = copyFrom[key], target()
+              if to == "all" or from == nil then return end
+              local own = from ~= "all" and DUI:Get("ActionBars", "barLooks." .. from)
+              local t = {}
+              if type(own) == "table" then for k, v in pairs(own) do t[k] = copyOf(v) end end
+              DUI:Set("ActionBars", "barLooks." .. to, t)
+              copyFrom[key] = nil
+          end }
 end
 local function refreshPanel()
     local P = DUI.OptionsPanel
     if P and P.IsShown() then P.Refresh() end
 end
 local notAll = function() return lookFor == "all" end
--- Opens the look rows for one target (the Cooldown Manager page's button).
--- Opened any other way, the page starts back on All bars, so its later tabs
--- never edit a bar picked earlier and out of sight.
-local keepPick = false
-function ns.ShowLook(target)
-    lookFor, copyFrom, keepPick = target, nil, true
-    DUI.OptionsPanel.Show("ActionBars.bars")
-end
+-- The page starts back on All bars, so its later tabs never edit a bar picked
+-- earlier and out of sight.
 local function lookShown()
-    if not keepPick then lookFor, copyFrom = "all", nil end
-    keepPick = false
+    lookFor, copyFrom.page = "all", nil
 end
 local custom = function(key) return function(get) return get(key) ~= "custom" end end
 local COLOR_MODE = { shell = "Default", accent = "Accent color", class = "Class color", custom = "One color" }
@@ -190,43 +212,17 @@ local function nudge(field, label, cdm, show)
              disabled = show and function(get) return get(show) ~= true end or nil }
 end
 
-local look = {
-    { label = "Buttons", tab = "Basics", items = {
-        { type = "toggle", key = "hideEmpty", invert = true, label = "Show empty buttons",
-          desc = "Slots with nothing on them show as empty frames. When off, they disappear and show again while you drag a spell or item. Not the pet bar: the game hides its empty slots itself." },
-        { type = "toggle", key = "readyPing", label = "Ping when ready", disabled = motionOff,
-          desc = "A spell's icon pops and lights up once when it comes off a real cooldown (never for the global cooldown). Needs Motion effects (General > Appearance)." },
-        { type = "toggle", key = "rankUp", label = "New ranks on your bars",
-          desc = "When you learn a new rank of a spell, it takes the place of the rank before it on your bars. A lower rank you keep on purpose, like rank 1 to save mana, stays. Not macros." },
-        { type = "button", label = "Reset bar positions", text = "Reset", confirm = true,
-          desc = "Puts every bar back in the default arrangement.",
-          func = function()
-              ns.Bars.ResetPositions()
-          end },
-    } },
-    perLook({ label = "Look", desc = "Pick All bars to change every bar at once, or one bar to give it a look of its own.", items = {
-        { type = "dropdown", label = "Settings for", noSearch = true, cdm = true,
-          desc = "Which buttons the look rows on this page change. A bar keeps what you change for it; the rest follows All bars.",
-          choices = targets,
-          get = function() return lookFor end,
-          set = function(k) lookFor = k; copyFrom = nil; refreshPanel() end },
-        { type = "dropdown", label = "Copy look from", noSearch = true, cdm = true,
-          desc = "Another bar whose look to copy onto the one picked in Settings for.",
-          choices = copyChoicesLook, hidden = notAll,
-          get = function() return copyFrom end,
-          set = function(k) copyFrom = k end },
-        { type = "button", label = "Copy the look", text = "Copy", confirm = true, noSearch = true, cdm = true,
-          desc = "Replaces the picked bar's look with a copy of the one above.",
-          hidden = notAll,
-          disabled = function() return copyFrom == nil end,
-          func = function()
-              if lookFor == "all" or copyFrom == nil then return end
-              local own = copyFrom ~= "all" and DUI:Get("ActionBars", "barLooks." .. copyFrom)
-              local t = {}
-              if type(own) == "table" then for k, v in pairs(own) do t[k] = copyOf(v) end end
-              DUI:Set("ActionBars", "barLooks." .. lookFor, t)
-              copyFrom = nil
-          end },
+-- The look cards, made fresh for each page they're on: the Action Bars page (fixed nil,
+-- the Settings for pick) and the Cooldown Manager page (fixed "cdm").
+local function lookCards(fixed)
+    local glow = DUI.Options.GlowPartRows("look.", "buttons")
+    for i = 1, 6 do glow[i].cdm = true end
+    local list = {}
+    local function card(group)
+        group = perLook(group, fixed)
+        if #group.items > 0 then list[#list + 1] = group end
+    end
+    card({ label = "Look", desc = "Pick All bars to change every bar at once, or one bar to give it a look of its own.", items = {
         { type = "dropdown", key = "look.shape", label = "Button shape", cdm = true,
           values = { square = "Square", circle = "Circle", diamond = "Diamond", hexagon = "Hexagon", octagon = "Octagon", shield = "Shield" },
           order = { "square", "circle", "diamond", "hexagon", "octagon", "shield" },
@@ -243,6 +239,7 @@ local look = {
           desc = "Rounded follows the corner size on General > Appearance." },
         { type = "toggle", key = "look.shadow", label = "Button shadow", cdm = true,
           desc = "A soft shadow round each button." },
+        glow[1], glow[2], glow[3], glow[4], glow[5], glow[6],
         { type = "dropdown", key = "look.borderColor", label = "Border color", values = COLOR_MODE, order = COLOR_MODE_ORDER,
           cdm = true, desc = "The edge around each button." },
         { type = "color", key = "look.borderCustom", label = "Custom border color", cdm = true,
@@ -250,8 +247,8 @@ local look = {
           hidden = custom("look.borderColor") },
         { type = "slider", key = "look.zoom", label = "Icon zoom", min = 0, max = 0.4, step = 0.02, unit = "%", cdm = true,
           desc = "Crops into the spell's icon so its art fills more of the button." },
-    } }),
-    perLook({ label = "Keybinds", tab = "Text", items = {
+    } })
+    card({ label = "Keybinds", tab = "Text", items = {
         { type = "button", label = "Quick keybind", text = "Bind keys",
           desc = "Hover a button and press a key to bind it, or Escape to clear it. Click Okay when you're done. Out of combat only.",
           disabled = function() return InCombatLockdown() end,
@@ -271,8 +268,8 @@ local look = {
         { type = "toggle", key = "look.shortKeys", label = "Short keybinds", cdm = true,
           desc = "Shift, Ctrl and Alt as S, C and A; mouse buttons as M4, M5; the number pad as N1...",
           disabled = keysOff },
-    } }),
-    perLook({ label = "Text", items = {
+    } })
+    card({ label = "Text", items = {
         DaylightUI.Options.FontRow("media.font", "Button font", "Keybinds, stack counts, macro names, spell costs and cooldown numbers on every bar, the Cooldown Manager and totems",
             nil, { cdm = true }),
         { type = "slider", key = "look.countSize", label = "Stack count size", min = 6, max = 20, step = 1, cdm = true,
@@ -306,8 +303,8 @@ local look = {
           values = { always = "Always", nocombat = "Out of combat only", never = "Never" },
           order = { "always", "nocombat", "never" },
           desc = "When hovering a button shows its spell or item tooltip." },
-    } }),
-    perLook({ label = "Spell costs", tab = "Text", items = {
+    } })
+    card({ label = "Spell costs", tab = "Text", items = {
         { type = "toggle", key = "look.costs", label = "Show spell costs",
           desc = "Shows how much mana, rage or energy each spell costs, right on its button. Turns red while you don't have enough." },
         { type = "slider", key = "look.costSize", label = "Spell cost size", min = 6, max = 20, step = 1,
@@ -323,8 +320,8 @@ local look = {
           desc = "The cost's color when Spell cost color is One color.",
           hidden = custom("look.costColor"), disabled = costsOff },
         nudge("costX", "Spell cost X offset", nil, "look.costs"), nudge("costY", "Spell cost Y offset", nil, "look.costs"),
-    } }),
-    perLook({ label = "Bar background", tab = "Extras", desc = "A panel behind the whole bar.", items = {
+    } })
+    card({ label = "Bar background", tab = "Extras", desc = "A panel behind the whole bar.", items = {
         { type = "toggle", key = "look.back", label = "Bar background",
           desc = "A panel behind the whole bar, so its buttons sit on one strip." },
         { type = "color", key = "look.backColor", label = "Bar background color", alpha = true,
@@ -336,8 +333,8 @@ local look = {
         { type = "slider", key = "look.backPad", label = "Bar background padding", min = 0, max = 16, step = 1, unit = "px",
           desc = "How far the panel reaches past the buttons on every side.",
           disabled = function(get) return get("look.back") ~= true end },
-    } }),
-    perLook({ label = "Press and mouseover", items = {
+    } })
+    card({ label = "Press and mouseover", items = {
         { type = "color", key = "look.pressed", label = "Pressed color", desc = "A color over the icon while you press it." },
         { type = "toggle", key = "look.pressBorder", label = "Light the border when pressed",
           desc = "The button's border lights up while you press it." },
@@ -363,8 +360,8 @@ local look = {
           hidden = custom("look.hoverBorderMode") },
         { type = "slider", key = "look.highlightAlpha", label = "Mouseover opacity", min = 0, max = 1, step = 0.05,
           unit = "%", desc = "How strong the mouseover color over the icon is." },
-    } }),
-    perLook({ label = "Active spell", items = {
+    } })
+    card({ label = "Active spell", items = {
         { type = "dropdown", key = "look.checked", label = "Active spell color", values = ACCENT, order = ACCENT_ORDER,
           desc = "Highlights a spell that is active (an aura, auto attack, a stance) or being cast." },
         { type = "color", key = "look.checkedColor", label = "Custom active spell color", disabled = unless("look.checked", "custom"),
@@ -381,8 +378,8 @@ local look = {
         { type = "color", key = "look.checkedBorderColor", label = "Custom active border and glow color",
           desc = "Their color when Active border and glow color is One color.",
           hidden = custom("look.checkedBorderMode") },
-    } }),
-    perLook({ label = "Range and cooldown", items = {
+    } })
+    card({ label = "Range and cooldown", items = {
         { type = "dropdown", key = "look.range", label = "Out of range", values = { fade = "Fade the icon", color = "Tint the icon" },
           order = { "fade", "color" }, desc = "What a button does while your target is out of range. Not enough mana, rage or energy does the same (blue when tinted)." },
         { type = "color", key = "look.rangeColor", label = "Out of range color", disabled = unless("look.range", "color"),
@@ -400,7 +397,52 @@ local look = {
         { type = "color", key = "look.edgeColor", label = "Custom cooldown edge color", cdm = true,
           desc = "The cooldown edge's color when Cooldown edge is One color.",
           hidden = custom("look.edge") },
-    } }),
+    } })
+    -- The Action Bars page picks its bar first; the Cooldown Manager page can copy a bar's look.
+    local first = list[1].items
+    if fixed then
+        local from, copy = copyRows(fixed)
+        table.insert(first, from); table.insert(first, copy)
+        -- One page without tabs there: its few keybind rows join the text card.
+        local byLabel = {}
+        for _, g in ipairs(list) do byLabel[g.label] = g; g.tab = nil end
+        local keys, text = byLabel.Keybinds, byLabel.Text
+        for i = #keys.items, 1, -1 do table.insert(text.items, 1, keys.items[i]) end
+        local out = {}
+        for _, g in ipairs(list) do if g ~= keys then out[#out + 1] = g end end
+        list = out
+        byLabel.Look.label, byLabel.Look.desc = "Icon look", "The Cooldown Manager's icons. Anything you leave alone follows All bars on the Action Bars page."
+        text.label = "Icon text"
+        byLabel["Range and cooldown"].label = "Cooldown shade"
+    else
+        local from, copy = copyRows(nil, notAll)
+        table.insert(first, 1, copy); table.insert(first, 1, from)
+        table.insert(first, 1, { type = "dropdown", label = "Settings for", noSearch = true,
+            desc = "Which buttons the look rows on this page change. A bar keeps what you change for it; the rest follows All bars.",
+            choices = targets,
+            get = function() return lookFor end,
+            set = function(k) lookFor = k; copyFrom.page = nil; refreshPanel() end })
+    end
+    return list
+end
+
+local look = {
+    { label = "Buttons", tab = "Basics", items = {
+        { type = "toggle", key = "hideEmpty", invert = true, label = "Show empty buttons",
+          desc = "Slots with nothing on them show as empty frames. When off, they disappear and show again while you drag a spell or item. Not the pet bar: the game hides its empty slots itself." },
+        { type = "toggle", key = "readyPing", label = "Ping when ready", disabled = motionOff,
+          desc = "A spell's icon pops and lights up once when it comes off a real cooldown (never for the global cooldown). Needs Motion effects (General > Appearance)." },
+        { type = "toggle", key = "rankUp", label = "New ranks on your bars",
+          desc = "When you learn a new rank of a spell, it takes the place of the rank before it on your bars. A lower rank you keep on purpose, like rank 1 to save mana, stays. Not macros." },
+        { type = "button", label = "Reset bar positions", text = "Reset", confirm = true,
+          desc = "Puts every bar back in the default arrangement.",
+          func = function()
+              ns.Bars.ResetPositions()
+          end },
+    } },
+}
+for _, g in ipairs(lookCards()) do look[#look + 1] = g end
+for _, g in ipairs({
     { label = "Bag bar and micro menu", tab = "Bag bar and menu", desc = "Their keybinds work even when hidden. Move them in unlock mode.", items = {
         { type = "dropdown", key = "bagBar", label = "Bag bar", values = SHOW, order = SHOW_ORDER,
           desc = "Shows or hides the row of bag buttons. Your bag keys still open your bags when it's hidden." },
@@ -475,7 +517,7 @@ local look = {
           end
           return items
       end)() },
-}
+}) do look[#look + 1] = g end
 -- A bar's single Visible row combines its fade choices (bars.<bar>.fade.mode) and its
 -- hiding ones (bars.<bar>.visible; a hidden bar can't be clicked, unlike a faded
 -- one) in one list. It's keyed on the visible setting so a search jump finds it, and
@@ -792,10 +834,6 @@ local cdmPages = {
                 func = function() ns.CdmImport.Open(inUse(), refreshAll) end },
           } },
           { label = "Look", items = {
-              { type = "button", label = "Icon look", text = "Change the look",
-                desc = "Border, icon zoom, cooldown shade and text colors for the Cooldown Manager's icons, on the Action Bars page.",
-                disabled = cdmOff,
-                func = function() ns.ShowLook("cdm") end },
               DaylightUI.Options.BarRow("media.cdm", "Cooldown bar", "the Cooldown Manager's bars", cdmOff),
               DaylightUI.Options.BackRow("media.cdm", "Cooldown bar", "the Cooldown Manager's bars", cdmOff),
               { type = "toggle", key = "cdm.on", label = "Use my layout on this character",
@@ -813,6 +851,22 @@ local cdmPages = {
           DaylightUI.Fade.Card("cdmFade.", nil, cdmOff, "Cooldown Manager"),
       } },
 }
+
+-- The Cooldown Manager's own icon look, after its Look card. Off with the
+-- Cooldown Manager.
+do
+    local groups = cdmPages[1].groups
+    local at = #groups
+    for i, g in ipairs(groups) do if g.label == "Look" then at = i end end
+    for _, g in ipairs(lookCards("cdm")) do
+        for _, item in ipairs(g.items) do
+            local own = item.disabled
+            item.disabled = function(get) return cdmOff(get) or (own ~= nil and own(get) == true) end
+        end
+        at = at + 1
+        table.insert(groups, at, g)
+    end
+end
 
 do
     local Options = DaylightUI.Options

@@ -637,11 +637,11 @@ T.test("character follow: the game closes (Escape, C), ours fades", function()
     T.eq(ns.window:IsShown(), false)
 end)
 
-T.test("character follow: our X closes through the game", function()
+T.test("character follow: our X closes the game's window too", function()
     local F, ns = following()
     openGame(F)
     F.Close()
-    T.deq(CW.Calls("ToggleCharacter")[2], { "PaperDollFrame" })
+    T.eq(#CW.Calls("ToggleCharacter"), 1, "hidden, never toggled (test_panel_taint)")
     T.eq(CharacterFrame:IsShown(), false)
     F.Tick()
     stub.FinishFade(ns.window)
@@ -665,6 +665,15 @@ T.test("character follow: our X in combat: ours fades now, the game's closes aft
     T.eq(ns.window:IsShown(), false)
 end)
 
+-- The game's own key press: secure, so its panel calls run in a fight too.
+local function pressC(page)
+    stub.inSecure = stub.inSecure + 1
+    ToggleCharacter(page or "PaperDollFrame")
+    stub.inSecure = stub.inSecure - 1
+end
+
+-- After the fight the game's window stays shut and ours open by itself: opening
+-- the game's from Daylight UI's code would run its panel code tainted (test_panel_taint).
 T.test("character follow: C after our X in combat opens it again at once", function()
     local F, ns = following()
     openGame(F)
@@ -672,21 +681,25 @@ T.test("character follow: C after our X in combat opens it again at once", funct
     F.Close()
     F.Tick()
     stub.FinishFade(ns.window)
-    ToggleCharacter("PaperDollFrame")   -- C: the game shuts its own, which was still open out of sight
+    pressC()   -- C: the game shuts its own, which was still open out of sight
     F.Tick()
     T.eq(ns.window:IsShown(), true, "one press opens ours")
     stub.LeaveCombat()
-    T.eq(CharacterFrame:IsShown(), true, "the game's catches up after the fight")
-    T.isnil(F.override)
+    T.eq(CharacterFrame:IsShown(), false, "the game's stays shut, never opened from addon code")
     F.Tick()
+    T.eq(ns.window:IsShown(), true, "ours stays open")
+    pressC()   -- C opens the game's out of sight: the two agree again
+    F.Tick()
+    T.eq(CharacterFrame:IsShown(), true)
     T.eq(ns.window:IsShown(), true)
-    ToggleCharacter("PaperDollFrame")   -- C again closes both
+    T.isnil(F.override)
+    pressC()   -- and C closes both
     F.Tick()
     stub.FinishFade(ns.window)
     T.eq(ns.window:IsShown(), false)
 end)
 
-T.test("character follow: opened from addon code in a fight, the game's follows after", function()
+T.test("character follow: opened from addon code in a fight, it stays open by itself after", function()
     local F, ns = following()
     stub.EnterCombat()
     T.eq(F.Ready(), true)
@@ -695,7 +708,8 @@ T.test("character follow: opened from addon code in a fight, the game's follows 
     T.eq(ns.window:IsShown(), true, "ours opens now")
     T.eq(#CW.Calls("ToggleCharacter"), 0, "no call into the game in combat")
     stub.LeaveCombat()
-    T.eq(CharacterFrame:IsShown(), true, "the game's opens after the fight")
+    T.eq(CharacterFrame:IsShown(), false, "the game's stays shut")
+    T.eq(#CW.Calls("ToggleCharacter"), 0, "nor after it")
     F.Tick()
     T.eq(ns.window:IsShown(), true)
     stub.EnterCombat()
@@ -705,6 +719,8 @@ T.test("character follow: opened from addon code in a fight, the game's follows 
     T.eq(ns.window:IsShown(), false, "a second click closes it")
     stub.LeaveCombat()
     T.eq(CharacterFrame:IsShown(), false)
+    F.Tick()
+    T.eq(ns.window:IsShown(), false)
 end)
 
 T.test("character follow: our tab switches the game's page too", function()
@@ -4315,4 +4331,37 @@ T.test("character: opening the window fills its page once", function()
     ns.Follow.Tick()
     T.eq(n, 1, "reopened mid-fade")
     P.Refresh = refresh
+end)
+
+-- The game's sheet redraws on these too (PaperDollFrame_OnEvent): a buff, a
+-- talent point, weapon skill, a damage modifier or a speed change moves a stat
+-- with no UNIT_STATS or COMBAT_RATING_UPDATE to say so.
+T.test("character page: a stat changed by a buff, talent or weapon skill shows while the window is open", function()
+    local _, ns = charPage()
+    local page = openChar(ns)
+    stub.RunTimers()
+    local events = { { "UNIT_AURA", "player" }, { "UNIT_ATTACK", "player" }, { "CHARACTER_POINTS_CHANGED", -1 },
+        { "PLAYER_TALENT_UPDATE" }, { "PLAYER_DAMAGE_DONE_MODS", "player" }, { "SPEED_UPDATE" } }
+    for i, e in ipairs(events) do
+        CW.state.stats.crit = 20 + i
+        stub.FireEvent(unpack(e))
+        stub.RunTimers()
+        T.eq(statRow(page, "attack", "crit").value:GetText(), string.format("%.2f%%", 20 + i), e[1])
+    end
+end)
+
+T.test("character page: a burst of buff changes redraws only the stats, once", function()
+    local _, ns = charPage()
+    openChar(ns)
+    stub.RunTimers()
+    local P, S = ns.CharacterPage, ns.Slots
+    local stats, slots = 0, 0
+    local rs, paint = P.RefreshStats, S.Paint
+    P.RefreshStats = function(...) stats = stats + 1; return rs(...) end
+    S.Paint = function(...) slots = slots + 1; return paint(...) end
+    for _ = 1, 10 do stub.FireEvent("UNIT_AURA", "player") end
+    stub.RunTimers()
+    P.RefreshStats, S.Paint = rs, paint
+    T.eq(stats, 1, "one stats redraw a frame")
+    T.eq(slots, 0, "the gear is left alone")
 end)

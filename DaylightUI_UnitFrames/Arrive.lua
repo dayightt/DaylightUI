@@ -111,9 +111,14 @@ function Arrive.Start(f, fadeKey, fromHere)
     -- Fills start from empty and the client glides them to the real values.
     f.health:SetValue(0)
     Style.GlideBar(f.health, UnitHealth(u))
+    -- A ghost grows in with its fill, so none shows.
+    ns.UF.GhostFollow(f.health, 0)
+    ns.UF.GhostFollow(f.health, UnitHealth(u), true)
     if f.power and f.power:IsShown() then
         f.power:SetValue(0)
         Style.GlideBar(f.power, UnitPower(u))
+        ns.UF.GhostFollow(f.power, 0)
+        ns.UF.GhostFollow(f.power, UnitPower(u), true)
     end
     local k = keys(f)
     local p = f.portrait

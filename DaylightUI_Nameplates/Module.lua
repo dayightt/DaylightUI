@@ -20,6 +20,7 @@ DaylightUI:RegisterModule("Nameplates", {
         ns.cfg = mod.db
         if path == "friendly.enabled" then ns.Manager.ApplyNameOnly() end
         if path == "minions" then ns.Minion.Apply() end
+        if path == "frameStyle.global" then ns.Body.StartOwn() end
         if path == "friendly.hideInInstance" then ns.Manager.ApplyInstanceFriends() return end
         if path == "range" then
             ns.Manager.ApplyRange()

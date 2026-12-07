@@ -27,7 +27,7 @@ local AURA_VIEWERS = { BuffIconCooldownViewer = true, BuffBarCooldownViewer = tr
 
 
 local weak = { __mode = "k" }
-local frames = {}                          -- [g] = { layout, pieces[id], tethers[root] }, all frames
+local frames = {}                          -- [g] = { layout, pieces[id], tethers[root], panels[root] }, all frames
 local claimed = setmetatable({}, weak)     -- item -> piece id
 local sizes = setmetatable({}, weak)       -- bar item -> { w, h }
 local faded = setmetatable({}, weak)       -- item -> true
@@ -101,7 +101,7 @@ function Rows.Init()
         f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
         f:SetSize(1, 1)
         f:Hide()
-        frames[g] = { layout = f, pieces = {}, tethers = {} }
+        frames[g] = { layout = f, pieces = {}, tethers = {}, panels = {} }
     end
 end
 
@@ -118,6 +118,10 @@ function Rows.FadeFrames()
     if not (fr and fr.layout:IsShown()) then return fadeList end
     fadeList[1] = fr.layout
     for _, f in pairs(fr.pieces) do
+        if f:IsShown() then fadeList[#fadeList + 1] = f end
+    end
+    -- A group's background counts as the group: the mouse over its padding wakes it.
+    for _, f in pairs(fr.panels) do
         if f:IsShown() then fadeList[#fadeList + 1] = f end
     end
     return fadeList
@@ -219,7 +223,7 @@ function Rows.IsCdmFrame(f)
     if Rows.pieceInfo[f] then return true end
     for _, talentSetFrames in pairs(frames) do
         if talentSetFrames.layout == f or holdsFrame(talentSetFrames.pieces, f)
-            or holdsFrame(talentSetFrames.tethers, f) then
+            or holdsFrame(talentSetFrames.tethers, f) or holdsFrame(talentSetFrames.panels, f) then
             return true
         end
     end
@@ -518,6 +522,140 @@ local function putPiece(f, set, id, layout, x, y)
         put(f, tether, "TOPLEFT", tether.extentLeft, tether.extentTop, x, y)
     else
         put(f, layout, "CENTER", 0, 0, x, y)
+    end
+end
+
+-- A group's background (the chain's panel settings): one frame behind its pieces,
+-- under the icons and bars and letting clicks through.
+local function panelFrame(g, root)
+    local panels = frames[g].panels
+    local f = panels[root]
+    if not f then
+        f = CreateFrame("Frame", "DaylightUICdmPanel" .. g .. "_" .. tostring(root), frames[g].layout)
+        f:SetFrameStrata("BACKGROUND")
+        f:EnableMouse(false)
+        f.root = root
+        panels[root] = f
+    end
+    return f
+end
+
+-- Dresses a panel frame in its group's color and border. The editor's preview
+-- panels use it too, so the two never differ.
+function Rows.PaintPanel(f, set, root)
+    local Style = DUI.Style
+    local function value(key) return Data.ChainValue(set, root, key) end
+    local c = value("panelColor")
+    local style = Data.PanelStyle(set, root)
+    local none = style == "none"
+    local o = f.opts or { bgColor = {}, glowFrom = {} }
+    f.opts = o
+    o.bgColor[1], o.bgColor[2], o.bgColor[3] = c[1], c[2], c[3]
+    o.bgAlpha = c[4] or 1
+    -- No border means a plain fill with no outline, gap or shadow. A dark rim
+    -- still read as a border.
+    o.flat = style == "flat" or nil
+    o.noBorder = none
+    o.borderPx = none and 0 or set.chains[root] and set.chains[root].panelBorderPx or nil
+    o.shadowAlpha = (none or value("panelShadow") == false) and 0 or nil
+    o.cornerPx = value("panelCorners") == "square" and 0 or nil
+    o.noBevel = true
+    -- Its own Border glow part, which follows General until the group picks one.
+    local part = o.glowFrom
+    part.glowPart, part.glowColor = value("panelGlow"), value("panelGlowColor")
+    part.glowCustom, part.glowCustom2 = value("panelGlowCustom"), value("panelGlowCustom2")
+    part.glowPx, part.glowAlpha = value("panelGlowPx"), value("panelGlowAlpha")
+    o.glowOff = none or nil
+    f.shell = Style.Shell(f, o)
+    -- The border's color. The accent is read now, and again when the style changes.
+    local mode = value("panelBorderColor")
+    if none or mode == "shell" then
+        Style.SetShellColors(f.shell, nil, nil)
+    elseif mode == "accent" then
+        Style.LightShell(f.shell, Style.BAND_K)
+    else
+        local color = value("panelBorderCustom")
+        if mode == "class" then
+            local _, token = UnitClass("player")
+            local r, g, b = Style.ClassColor(token)
+            color = r and { r, g, b } or nil
+        end
+        Style.SetShellColors(f.shell, color, ns.Skin.BandOf(color))
+    end
+end
+
+-- Widens rect (left, top, right, bottom) to hold box.
+function Rows.CoverPanel(rect, box)
+    local right, bottom = box.x + box.w, box.y - box.h
+    if rect.left == nil then
+        rect.left, rect.top, rect.right, rect.bottom = box.x, box.y, right, bottom
+        return
+    end
+    rect.left, rect.top = math.min(rect.left, box.x), math.max(rect.top, box.y)
+    rect.right, rect.bottom = math.max(rect.right, right), math.min(rect.bottom, bottom)
+end
+
+-- Grows or shrinks with the group as its pieces come and go. Snaps when it first shows.
+local function sizePanel(f, width, height)
+    if f.goalW == width and f.goalH == height then return end
+    local fromW, fromH = width, height
+    if f.atW and f:IsShown() then fromW, fromH = f.atW, f.atH end
+    f.goalW, f.goalH = width, height
+    f.sizeKey = f.sizeKey or {}
+    local still = fromW == width and fromH == height
+    DUI.Motion.Tween(f.sizeKey, 0, 1, still and 0 or DUI.Motion.NORMAL, function(p)
+        f.atW, f.atH = fromW + (width - fromW) * p, fromH + (height - fromH) * p
+        f:SetSize(f.atW, f.atH)
+    end)
+end
+
+-- By root piece; reused across passes.
+local panelRects = {}
+-- Counts General's style changes: a panel in the accent is painted again.
+local panelStyleGen = 0
+DUI.On("StyleChanged", function()
+    panelStyleGen = panelStyleGen + 1
+    Rows.Refresh()
+end)
+
+-- Each group with a background gets one panel around the pieces holding a spot
+-- now. A group with nothing showing has none, so no empty panel is left behind.
+function Rows.placePanels(g, set, items, boxes, layout)
+    for _, rect in pairs(panelRects) do rect.left = nil end
+    for id in pairs(items) do
+        local root, box = Data.Root(set, id), boxes[id]
+        if box and box.w > 0 and box.h > 0 and Data.ChainValue(set, root, "panel") == true then
+            local rect = panelRects[root]
+            if not rect then
+                rect = {}
+                panelRects[root] = rect
+            end
+            Rows.CoverPanel(rect, box)
+        end
+    end
+    for root, rect in pairs(panelRects) do
+        if rect.left then
+            local f = panelFrame(g, root)
+            if f.paintedSet ~= set or f.paintedVersion ~= Data.version or f.paintedStyle ~= panelStyleGen then
+                Rows.PaintPanel(f, set, root)
+                f.paintedSet, f.paintedVersion, f.paintedStyle = set, Data.version, panelStyleGen
+            end
+            local pad = Data.ChainValue(set, root, "panelPad")
+            local x, y = rect.left - pad, rect.top + pad
+            local chain = attachedChains[root]
+            local tether = chain and chain.tether
+            if tether then
+                put(f, tether, "TOPLEFT", tether.extentLeft, tether.extentTop, x, y)
+            else
+                put(f, layout, "CENTER", 0, 0, x, y)
+            end
+            sizePanel(f, rect.right - rect.left + 2 * pad, rect.top - rect.bottom + 2 * pad)
+            f:Show()
+        end
+    end
+    for root, f in pairs(frames[g].panels) do
+        local rect = panelRects[root]
+        if not (rect and rect.left) then f:Hide() end
     end
 end
 
@@ -1028,6 +1166,7 @@ function Rows.Update()
         end
         if not show then
             for _, f in pairs(fr.tethers) do hideTether(f) end
+            for _, f in pairs(fr.panels) do f:Hide() end
         end
     end
 
@@ -1225,6 +1364,7 @@ function Rows.Update()
         for id in pairs(set.pieces) do
             if not shown[id] and not closed[id] then pieceFrame(g, id):Hide() end
         end
+        Rows.placePanels(g, set, items, boxes, layout)
     end
     if ns.CdmOwn then ns.CdmOwn.ReleaseExcept(usedOwn, usedHolds) end
     if ns.CdmAuras then ns.CdmAuras.ReleaseExcept(usedHolders) end
@@ -1325,6 +1465,16 @@ function Rows.Away()
         -- A cooldown closed up by its Hide has its alpha set by the effects. One
         -- hidden while up uses its Hide's alpha (Fx.SetDown).
         if gone or not (Fx.Gone(item) or closedUp[id]) then item:SetAlpha(gone and 0 or 1) end
+    end
+    -- A group's background leaves and comes back with the group.
+    local fr = frames[Data.CurrentIndex()]
+    if not fr then return end
+    for root, f in pairs(fr.panels) do
+        if f:IsShown() then
+            local block = blocks[root]
+            local gone = Rows.editing or (block ~= nil and Data.Away(block, now))
+            f:SetAlpha(gone and 0 or 1)
+        end
     end
 end
 

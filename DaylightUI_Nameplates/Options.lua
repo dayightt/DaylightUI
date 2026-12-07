@@ -95,6 +95,39 @@ local function stopsRows(key, menu, what, bar, dis)
         shown = function(get) return get(menu) == "customGradient" end })
 end
 
+-- The cast bar's spell name and time, each with its own switch, size, spot,
+-- nudge and color (the unit frames' cast bar text card).
+local TEXT_SPOTS = { left = "Left", center = "Center", right = "Right" }
+local TEXT_SPOT_ORDER = { "left", "center", "right" }
+local function castTextCard()
+    local items = {}
+    local function rows(kind, name)
+        local k = function(s) return kind .. "." .. s end
+        local dis = off(k("show"))
+        local lower = string.lower(name)
+        items[#items + 1] = { type = "slider", key = k("size"), since = "2.7", label = name .. " text size", min = 0, max = 24, step = 1,
+            desc = "The " .. lower .. " on every enemy's cast bar. 0 sizes it from the cast bar's height.", disabled = dis }
+        items[#items + 1] = { type = "dropdown", key = k("pos"), since = "2.7", label = name .. " position",
+            values = TEXT_SPOTS, order = TEXT_SPOT_ORDER, desc = "Where the " .. lower .. " sits on the cast bar.", disabled = dis }
+        items[#items + 1] = { type = "slider", key = k("x"), since = "2.7", label = name .. " left / right", min = -100, max = 100, step = 1, unit = "px",
+            desc = "Moves the " .. lower .. " sideways from its position.", disabled = dis }
+        items[#items + 1] = { type = "slider", key = k("y"), since = "2.7", label = name .. " up / down", min = -40, max = 40, step = 1, unit = "px",
+            desc = "Moves the " .. lower .. " up or down. It can sit outside the bar.", disabled = dis }
+        items[#items + 1] = { type = "color", key = k("color"), since = "2.7", label = name .. " color",
+            desc = "The " .. lower .. "'s color on the cast bar.", disabled = dis }
+    end
+    items[#items + 1] = { type = "toggle", key = "castSpell.show", since = "2.7", label = "Spell name",
+        desc = "The spell's name on every enemy's cast bar." }
+    rows("castSpell", "Spell name")
+    items[#items + 1] = { type = "toggle", key = "castTime.show", since = "2.7", label = "Cast time",
+        desc = "The time on every enemy's cast bar." }
+    items[#items + 1] = { type = "dropdown", key = "castTime.format", since = "2.7", label = "Cast time format",
+        values = { left = "Time left (1.2)", total = "Left / total (1.2 / 2.5)" }, order = { "left", "total" },
+        desc = "What's left of the cast, or what's left out of the whole cast.", disabled = off("castTime.show") }
+    rows("castTime", "Cast time")
+    return { label = "Cast bar text", items = items }
+end
+
 ns.OPTIONS = { pages = {
     { id = "plates", label = "General",
       desc = "Size, look and stacking of every plate.",
@@ -114,6 +147,15 @@ ns.OPTIONS = { pages = {
             DaylightUI.Options.BackRow("media.health", "Health bar", "the health bar on every nameplate"),
             { type = "slider", key = "backAlpha", label = "Missing health opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How solid the empty part of every plate's health and power bar is. Lower lets the world show through it, like the game's own plates." },
+            { type = "dropdown", key = "backMode", since = "2.7", label = "Bar background color",
+              values = { dim = "Dimmed bar color", custom = "One color" }, order = { "dim", "custom" },
+              desc = "The empty part of every plate's health and power bar: a dimmed copy of the bar's own color, or one you pick." },
+            { type = "color", key = "backColor", since = "2.7", label = "Custom bar background color",
+              desc = "The empty part's color when Bar background color is One color.",
+              disabled = function(get) return get("backMode") ~= "custom" end },
+            { type = "slider", key = "backBrightness", since = "2.7", label = "Bar background brightness", min = 0, max = 1,
+              step = 0.05, unit = "%", desc = "How much color the empty part of every plate's health and power bar keeps. Lower is darker.",
+              disabled = function(get) return get("backMode") == "custom" end },
             { type = "slider", key = "castHeight", label = "Cast bar height", min = 4, max = 24, step = 1, unit = "px",
               desc = "How tall the cast bar under an enemy plate is." },
             { type = "toggle", key = "showName", label = "Names",
@@ -126,7 +168,12 @@ ns.OPTIONS = { pages = {
             { type = "slider", key = "slantAngle", label = "Slant angle", min = 0.05, max = 1, step = 0.01, unit = "%",
               desc = "How far the health bar's angled ends lean, as a share of the bar's height. The cast and power bars under it follow. 60% is the usual look.",
               disabled = function(get) return get("slant") == false and get("slantLeft") ~= true end },
+            unpack(DaylightUI.Options.GlowPartRows("plateGlow.", "plates")),
         } },
+        -- The same rows as General > Appearance, for the plates alone. Their Border
+        -- glow is the row above and their backing is Missing health opacity.
+        { label = "Borders and shadows",
+          items = since("2.7", DaylightUI.Options.LookRows("frameStyle", nil, nil, nil, true)) },
         { label = "Clicking and stacking", items = {
             { type = "slider", key = "clickPad", label = "Click area", min = 0, max = 20, step = 1, unit = "px",
               desc = "How far past the name and bar a click still selects the unit." },
@@ -589,6 +636,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "castTarget", label = "Cast target", since = "1.7.2",
               desc = "Who an enemy's spell is aimed at, in their class color, on the right of its cast bar. Spells with no one target (an area spell, a self heal) show none." },
         }) },
+        castTextCard(),
         { label = "Interrupts", items = {
             { type = "toggle", key = "castKickMark", label = "Interrupt ready mark", since = "1.7.2",
               desc = "While your interrupt is on cooldown, a thin line on an enemy's cast bar shows where it comes back. No line: it's ready now, or it won't be back before the cast ends." },

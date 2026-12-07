@@ -44,12 +44,30 @@ local API = DUI.API
 local Report = {}
 DUI.APIReport = Report
 
+-- Who is changing settings right now (1.26), handed to plugins with
+-- SettingChanged: "player" (a row of the options window), "plugin:<name>",
+-- "hold" (a plugin's setting held for a while, or given back), or nil.
+local source
+local function sourceDone(ok, ...)
+    source = nil
+    if ok then return ... end
+end
+-- Runs fn with src as the source. Inside another one, the outer one stays:
+-- a plugin saving through an options row is still the plugin.
+function DUI.WithSource(src, fn, ...)
+    if source ~= nil then return fn(...) end
+    source = src
+    return sourceDone(DUI.SafeReturn(fn, ...))
+end
+
 local FRAME_EVENTS = { FrameMade = true, FrameUnitChanged = true, FrameRemoved = true, FrameStyled = true }
 local PASSED_ON = { "StyleChanged", "SettingChanged", "TestModeChanged", "UnlockChanged", "Login",
     -- 1.7
     "AfkScreenShown", "AfkScreenHidden",
     -- 1.23
-    "ChatTabsChanged", "CampfireShown", "CampfireHidden", "SetupShown", "SetupClosed" }
+    "ChatTabsChanged", "CampfireShown", "CampfireHidden", "SetupShown", "SetupClosed",
+    -- 1.26 (chat)
+    "ChatUnreadChanged", "ChatChannelChanged", "ChatWhispersChanged" }
 local passedOn = {}
 for _, name in ipairs(PASSED_ON) do passedOn[name] = true end
 -- The only events Daylight UI's windows may send (Report.Event).
@@ -153,6 +171,10 @@ function API.Off(handle)
     end
     if type(handle) == "table" and handle.gameFrame == true then
         if Report.DropGameFrame then Report.DropGameFrame(handle) end
+        return
+    end
+    if type(handle) == "table" and handle.chatPiece == true then
+        if Report.DropChatPiece then Report.DropChatPiece(handle) end
         return
     end
     if type(handle) == "table" and handle.standIn == true then
@@ -789,7 +811,7 @@ function API.MeterWindows()
     if not (ns and ns.Windows) then return out end
     for _, e in ipairs(ns.Windows.List()) do
         out[#out + 1] = { id = e.id, kind = e.kind or "meter", name = ns.Windows.Name(e),
-                          mode = type(e.cfg) == "table" and e.cfg.mode or nil }
+                          mode = type(e.cfg) == "table" and e.cfg.mode or nil, path = e.path }
     end
     return out
 end
@@ -1140,7 +1162,117 @@ function API.SelectChatTab(index)
     local B = chatBox()
     if not (B and type(index) == "number" and B.Tabs()[index]) then return false end
     DUI.SafeCall(B.Pick, index, true)
+    -- A click also makes the tab where you talk: the typing box follows it.
+    DUI.SafeCall(DUI:GetModule("Chat").ns.Tabs.TalkHere, index)
     return true
+end
+
+-- A chat a plugin draws whole (1.26). The calls below are the chat's own
+-- actions, each the same code a click runs; all are false with the chat off
+-- or in its Classic look.
+local function chatNs()
+    if not chatBox() then return nil end
+    return DUI:GetModule("Chat").ns
+end
+local function tabIndex(i)
+    local B = chatBox()
+    return B and type(i) == "number" and B.Tabs()[i] ~= nil
+end
+
+-- A panel's message frame ("main" or "side"), to place and size. Links,
+-- time stamps, fades, the scroll bar and the "Newest" pill live on it.
+function API.ChatLines(pane)
+    local B = chatBox()
+    if not B then return nil end
+    local P = pane == "main" and B.main or pane == "side" and B.side or nil
+    return P and P.frame or nil
+end
+
+function API.RenameChatTab(index, name)
+    local ns = chatNs()
+    if not (ns and tabIndex(index) and str(name)) then return false end
+    DUI.SafeCall(ns.Tabs.Rename, index, name)
+    return ns.Box.Tabs()[index].name == name
+end
+
+-- A new tab at the end (combat: the combat log's, one at most; side: on the
+-- second panel). Its index, or false.
+function API.AddChatTab(combat, side)
+    local ns = chatNs()
+    if not ns or (combat and ns.Tabs.HasCombat()) then return false end
+    local ok, n = DUI.SafeReturn(ns.Tabs.Add, combat and true or nil, side and true or nil)
+    return ok and n or false
+end
+
+-- The corner panel always keeps a tab: removing its last one is false.
+function API.RemoveChatTab(index)
+    local ns = chatNs()
+    if not (ns and tabIndex(index)) then return false end
+    local n = #ns.Box.Tabs()
+    DUI.SafeCall(ns.Tabs.Remove, index)
+    return #ns.Box.Tabs() < n
+end
+
+function API.MoveChatTab(from, to)
+    local ns = chatNs()
+    if not (ns and tabIndex(from) and tabIndex(to)) or from == to then return false end
+    return (DUI.SafeCall(ns.Tabs.MoveTo, from, to))
+end
+
+-- To the second panel (on) or back to the corner one.
+function API.SetChatTabSide(index, on)
+    local ns = chatNs()
+    if not (ns and tabIndex(index)) then return false end
+    local ok, done = DUI.SafeReturn(ns.Tabs.SetSide, index, on and true or nil)
+    return ok and done == true
+end
+
+-- The window of switches for what a tab shows.
+function API.ShowChatChannels(index)
+    local ns = chatNs()
+    if not (ns and tabIndex(index)) then return false end
+    return (DUI.SafeCall(ns.Filter.Open, index))
+end
+
+-- The header icons as calls. The chat menu isn't one: the game's own button
+-- has to take that click (me.ChatMenuButton).
+local CHAT_ACTIONS = {
+    whispers = function(ns) ns.Hub.Toggle() end,
+    voice = function(ns) ns.Box.ToggleVoice() end,
+    copy = function(ns) ns.Copy.Show(ns.Box.main.frame) end,
+    lock = function() DUI:Set("Chat", "locked", not DUI:Get("Chat", "locked")) end,
+    options = function() DUI.OptionsPanel.Show("Chat.chat") end,
+}
+function API.ChatAction(name)
+    local ns, fn = chatNs(), CHAT_ACTIONS[name]
+    if not (ns and fn) then return false end
+    return (DUI.SafeCall(fn, ns))
+end
+
+-- Whisper conversations' unread lines, the number on the bubble.
+function API.ChatWhispersUnread()
+    local ns = chatNs()
+    if not ns then return 0 end
+    local ok, n = DUI.SafeReturn(ns.Talk.Unread)
+    return ok and n or 0
+end
+
+-- Where the typing box talks: { type, target, color = { r, g, b } }, the
+-- channel's number as target. Nil when the game keeps it secret.
+function API.ChatChannel()
+    local ns = chatNs()
+    local eb = ns and ns.Chat.TypingBox()
+    if type(eb) ~= "table" or not eb.GetAttribute then return nil end
+    -- Plain reads: a secret answer is only looked at by type, never compared.
+    local kind = eb:GetAttribute("chatType")
+    if type(kind) ~= "string" or (issecretvalue and issecretvalue(kind)) then return nil end
+    local target
+    if kind == "CHANNEL" then
+        local t = eb:GetAttribute("channelTarget")
+        if not (issecretvalue and issecretvalue(t)) then target = t end
+    end
+    local _, color = ns.Feel.ChannelColor(eb)
+    return { type = kind, target = target, color = color }
 end
 
 -- The frame placed under a mover key (1.7): "unitframes.player",
@@ -1505,6 +1637,7 @@ local function pluginRow(src, scope, owner)
     if src.type ~= "button" and src.type ~= "text" and src.type ~= "custom" and not src.get and type(src.key) == "string" then
         local key, default = src.key, src.default
         item.key = nil
+        item.saves = { scope, key }
         -- Found by "<scope>:<key>" for a jump (a plugin mover's settings button):
         -- on another module's page a bare key could name that module's setting.
         item.alsoKeys = { scope .. ":" .. key }
@@ -1961,6 +2094,35 @@ function View.AddGlowStyle(v, key, spec)
     local lap = type(spec.lap) == "number" and math.max(0.5, math.min(20, spec.lap)) or 3
     if not DUI.Motion.GLOW_STYLES[full] then Report.Count(v.name, "glowstyles") end
     DUI.Widgets.AddGlowStyle(full, spec.label, lap, spec.draw)
+    return true
+end
+
+-- NPC portraits (1.27): me.AddNpcPortraits(key, { label, friendly, foes,
+-- foesMirror, size }) adds a set of NPC pictures to Unit Frames > Look > NPC
+-- portraits as "Plugin:key". friendly = one picture for every NPC you can't
+-- attack; foes = a 4 x 4 sheet where cell N is creature type ID N (the game
+-- picks the cell itself, so a secret type still draws); foesMirror = the same
+-- sheet flipped, for a portrait at a frame's right end; size = one cell's
+-- pixels. Called again, it updates the set.
+local npcPortraits = {}
+function Report.NpcPortraits() return npcPortraits end
+function View.AddNpcPortraits(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label) or not str(spec.friendly)
+        or not str(spec.foes) or type(spec.size) ~= "number" or spec.size <= 0 then
+        chat(L["%s: NPC portraits need a key, a label, a friendly picture, a sheet of foes and its cell size."], v.name)
+        return false
+    end
+    local full = v.name .. ":" .. key
+    local entry
+    for _, x in ipairs(npcPortraits) do if x.key == full then entry = x end end
+    if not entry then
+        entry = { key = full, owner = v.name }
+        npcPortraits[#npcPortraits + 1] = entry
+        Report.Count(v.name, "npcportraits")
+    end
+    entry.label, entry.friendly, entry.foes = spec.label, spec.friendly, spec.foes
+    entry.foesMirror, entry.size = str(spec.foesMirror), math.floor(spec.size + 0.5)
+    DUI.Fire("NpcPortraitsChanged")
     return true
 end
 
@@ -2629,7 +2791,7 @@ local function forgetHold(o)
 end
 local function putBack(o)
     overriding = true
-    DUI.SafeCall(DUI.Set, DUI, o.scope, o.path, copyValue(o.was))
+    DUI.WithSource("hold", DUI.SafeCall, DUI.Set, DUI, o.scope, o.path, copyValue(o.was))
     overriding = false
     forgetHold(o)
 end
@@ -2654,7 +2816,7 @@ local function apply(o, quiet)
     if quiet then
         ok = DUI.SafeCallAs(o.owner, rawSet, o.scope, o.path, copyValue(o.value))
     else
-        ok = DUI.SafeCallAs(o.owner, DUI.Set, DUI, o.scope, o.path, copyValue(o.value))
+        ok = DUI.WithSource("hold", DUI.SafeCallAs, o.owner, DUI.Set, DUI, o.scope, o.path, copyValue(o.value))
     end
     overriding = false
     if not ok then
@@ -2798,6 +2960,8 @@ local STAND_INS = {
     meter = "meter",
     combattext = { "general", "sct.enabled" },
     buffs = false, debuffs = false, campfireCount = false,
+    -- 1.26: the chat's panels, tab rows, header icons and typing box shell.
+    chat = false,
 }
 API.STAND_INS = {}
 for what in pairs(STAND_INS) do API.STAND_INS[#API.STAND_INS + 1] = what end
@@ -3041,7 +3205,191 @@ end
 function View.Set(v, module, path, value)
     local mod, mine = ownModule(v, module)
     if not (mine and mod and mod.enabled and str(path)) then return false end
-    return DUI:Set(module, path, value) == true
+    return DUI.WithSource("plugin:" .. v.name, DUI.Set, DUI, module, path, value) == true
+end
+
+-- The plugin's own font objects (1.26), or their global names: the "game
+-- text" option's pass leaves them alone. Returns how many were fonts.
+function View.OwnFonts(v, ...)
+    local n = 0
+    for i = 1, select("#", ...) do
+        local obj = select(i, ...)
+        if type(obj) == "string" then obj = _G[obj] end
+        if DUI.GameFonts.Keep(obj) then n = n + 1 end
+    end
+    return n
+end
+
+-- Daylight UI's settings as its options window shows them (1.26), for a
+-- plugin that shows them in a window of its own. A row is found by the
+-- setting it saves. Its value is the row's, as the window shows it: a
+-- switch with invert gives its shown sense, a bar end menu "straight",
+-- "slash" or "backslash" (API.GetSetting and SettingChanged stay the saved
+-- value).
+local function rowFor(scope, path)
+    if not (str(scope) and str(path)) then return nil end
+    if scope ~= "general" and not API.IsModuleEnabled(scope) then return nil end
+    return DUI.Options.FindRow(scope, path)
+end
+
+local function pageHidden(page)
+    return page.hidden ~= nil and page.hidden(DUI.Options.Getter(page)) == true
+end
+
+-- A menu's choices in the menu's own order: { { key, text } ... }.
+local function choiceList(item)
+    local values, order
+    if item.choices then values, order = item.choices() else values, order = item.values, item.order end
+    if type(values) ~= "table" then return nil end
+    local out = {}
+    for _, k in ipairs(order or DUI.Widgets.SortedKeys(values)) do
+        if values[k] ~= nil then out[#out + 1] = { key = k, text = DUI.Options.Text(values[k]) } end
+    end
+    return out
+end
+
+local function describe(row, order)
+    local O, page, item = DUI.Options, row.page, row.item
+    return O.Within(row, function()
+        local t = {
+            scope = row.scope, path = row.path, type = item.ends and "ends" or item.type,
+            label = O.Label(item), desc = O.Text(item.desc), page = page.id, order = order,
+            group = row.group and O.Text(row.group.label) or nil,
+            invert = item.invert == true or nil, reload = item.reload == true or nil,
+            restart = item.restart ~= nil or nil,
+            value = copyValue(O.Get(page, item)), default = copyValue(O.Default(page, item)),
+            isDefault = O.IsDefault(page, item), locked = O.Locked(page, item),
+            disabled = O.IsDisabled(page, item), hidden = O.IsHidden(page, item) or pageHidden(page),
+            heldBy = Report.HeldBy(row.scope, row.path),
+        }
+        if item.type == "slider" then t.min, t.max, t.step, t.unit = item.min, item.max, item.step, item.unit end
+        if item.type == "dropdown" then t.choices = choiceList(item) end
+        if item.type == "color" then t.alpha = item.alpha == true or nil end
+        return t
+    end)
+end
+
+-- A meter window's settings path, as a target for its page's rows.
+local function meterTarget(window)
+    local ns = panelNs()
+    local e = ns and ns.Windows and ns.Windows.Get(nil, window)
+    return e and (e.path .. ".") or nil
+end
+
+-- Every row saving one of scope's settings, in the options window's order.
+-- meterWindow: a damage meter window's id (API.MeterWindows), so the Meters
+-- page's rows are that window's.
+function API.SettingRows(scope, meterWindow)
+    if not str(scope) or (scope ~= "general" and not API.IsModuleEnabled(scope)) then return {} end
+    local target
+    if meterWindow ~= nil then
+        target = meterTarget(meterWindow)
+        if not target then return {} end
+    end
+    local out = {}
+    for i, row in ipairs(DUI.Options.Rows(scope, target)) do
+        local t = describe(row, i)
+        if t then out[#out + 1] = t end
+    end
+    return out
+end
+
+-- One row by the setting it saves (a meter window's: its path from
+-- API.MeterWindows), or nil when no row saves it.
+function API.SettingInfo(scope, path)
+    local row = rowFor(scope, path)
+    if not row then return nil end
+    local order
+    for i, r in ipairs(DUI.Options.Rows(scope, path)) do
+        if r.item == row.item then order = i break end
+    end
+    return describe(row, order)
+end
+
+function API.GetDefault(scope, path)
+    local row = rowFor(scope, path)
+    if not row then return nil end
+    return copyValue(DUI.Options.Within(row, function() return DUI.Options.Default(row.page, row.item) end))
+end
+
+function API.IsDefault(scope, path)
+    local row = rowFor(scope, path)
+    if not row then return nil end
+    return DUI.Options.Within(row, function() return DUI.Options.IsDefault(row.page, row.item) end) == true
+end
+
+local function isUnit(n) return type(n) == "number" and n >= 0 and n <= 1 end
+local function color(c, alpha)
+    if type(c) ~= "table" or not (isUnit(c[1]) and isUnit(c[2]) and isUnit(c[3])) then return nil end
+    if alpha and c[4] ~= nil then
+        if not isUnit(c[4]) then return nil end
+        return { c[1], c[2], c[3], c[4] }
+    end
+    return { c[1], c[2], c[3] }
+end
+
+-- The value to save for a row, as the window would save it, or nil when
+-- the row can't take it.
+local function rowValue(item, v)
+    if item.ends or item.type == "dropdown" then
+        for _, c in ipairs(choiceList(item) or {}) do
+            if c.key == v then return v end
+        end
+        return nil
+    end
+    if item.type == "toggle" then
+        if type(v) == "boolean" then return v end
+        return nil
+    end
+    if item.type == "slider" then
+        if type(v) ~= "number" or v ~= v or v < item.min or v > item.max then return nil end
+        return DUI.Widgets.SnapValue(item, v)
+    end
+    if item.type == "color" then return color(v, item.alpha) end
+    if item.type == "gradient" then
+        local lo, hi = type(v) == "table" and color(v.lo), type(v) == "table" and color(v.hi)
+        return lo and hi and { lo = lo, hi = hi } or nil
+    end
+end
+
+-- Why the window wouldn't let the player change a row now, or nil.
+local function refused(row)
+    local O, page, item = DUI.Options, row.page, row.item
+    if O.Locked(page, item) then return "locked" end
+    if O.IsHidden(page, item) or pageHidden(page) then return "hidden" end
+    if O.IsDisabled(page, item) then return "disabled" end
+end
+
+-- Saves one of Daylight UI's settings as the player's own, through its
+-- options row: its checks, its reload question, its module told, as a click
+-- there. Only from a control the player uses. True, or false and why: "no
+-- row", "locked", "hidden", "disabled", "value", "refused".
+function View.SetSetting(v, scope, path, value)
+    local row = rowFor(scope, path)
+    if not row then return false, "no row" end
+    local why
+    DUI.Options.Within(row, function()
+        why = refused(row)
+        if why then return end
+        local want = rowValue(row.item, value)
+        if want == nil then why = "value" return end
+        if DUI.WithSource("plugin:" .. v.name, DUI.Options.Set, row.page, row.item, want) ~= true then why = "refused" end
+    end)
+    if why then return false, why end
+    return true
+end
+
+-- Puts one back to its default, as the row's reset arrow does.
+function View.ResetSetting(v, scope, path)
+    local row = rowFor(scope, path)
+    if not row then return false, "no row" end
+    local why
+    DUI.Options.Within(row, function()
+        why = refused(row)
+        if not why then DUI.WithSource("plugin:" .. v.name, DUI.Options.ResetItem, row.page, row.item) end
+    end)
+    if why then return false, why end
+    return true
 end
 
 -- The options window (1.23): opened at a page (an id: "<Module>.<id>", a
@@ -3120,6 +3468,34 @@ function API.ClientFont()
     local G = DUI.GameFonts
     return G and G.ClientFont and G.ClientFont() or STANDARD_TEXT_FONT
 end
+
+-- The game's typing box and chat menu button over a plugin's own frames
+-- (1.26): the box sits over it as over the footer, and the menu button lies
+-- unseen over the plugin's icon, so the click and the language pick stay the
+-- game's own. One plugin each; API.Off gives them back to Daylight UI's.
+local chatPieces = {} -- "input" | "menu" -> handle
+local function chatPiece(v, which, frame)
+    if type(frame) ~= "table" or type(frame.GetObjectType) ~= "function" then return nil end
+    local x = chatPieces[which]
+    if x then
+        if x.owner ~= v.name then chat(L["%s and %s both want to change %s; %s keeps it."], x.owner, v.name, "chat " .. which, x.owner) end
+        return nil
+    end
+    local mod = DUI:GetModule("Chat")
+    local B = mod and type(mod.ns) == "table" and mod.ns.Box
+    if type(B) ~= "table" then return nil end
+    local h = { chatPiece = true, which = which, owner = v.name, box = B }
+    chatPieces[which] = h
+    DUI.SafeCallAs(v.name, which == "input" and B.SetInputFrame or B.SetMenuFrame, frame)
+    return h
+end
+function Report.DropChatPiece(h)
+    if chatPieces[h.which] ~= h then return end
+    chatPieces[h.which] = nil
+    DUI.SafeCall(h.which == "input" and h.box.SetInputFrame or h.box.SetMenuFrame, nil)
+end
+function View.ChatInput(v, frame) return chatPiece(v, "input", frame) end
+function View.ChatMenuButton(v, frame) return chatPiece(v, "menu", frame) end
 
 -- The chat box's tabs out of the row while a plugin draws its own (1.23).
 -- One plugin at a time; the tabs come back when it says false or logs out.
@@ -3730,7 +4106,11 @@ end
 -- Passed on from the core (one DUI.On each, created at file load)
 
 for _, name in ipairs(PASSED_ON) do
-    DUI.On(name, function(a, b, c, d) fire(name, a, b, c, d) end)
+    if name == "SettingChanged" then
+        DUI.On(name, function(scope, path, value) fire(name, scope, path, value, source) end)
+    else
+        DUI.On(name, function(a, b, c, d) fire(name, a, b, c, d) end)
+    end
 end
 -- A frame put on its spot by its mover (1.7): a profile, a move, unlock mode.
 -- Plugins follow it here instead of hooking its SetPoint.

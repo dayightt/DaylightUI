@@ -71,17 +71,29 @@ end
 -- Returns true when it changed anything. The border is always solid: the look's own
 -- Border style decides whether there is one (None draws none), not General's Border
 -- opacity, which once left square buttons with no border while a shape's ring showed.
-function Skin.StyleShellOpts(o, L)
+-- The look is also the shell's Border glow part. panel: the button sits on a bar
+-- background with a border, which wears the glow in its place.
+function Skin.StyleShellOpts(o, L, panel)
     local shaped = Skin.ShapeOf(L) ~= nil
     local flat, none = L.borderStyle == "flat" or shaped, L.borderStyle == "none" or shaped
     local shadow = (L.shadow == false or shaped) and 0 or nil
     local corner = (L.corners == "square" or shaped) and 0 or nil
     local noBack = shaped or nil
+    -- A shape draws its own glow (Skin.Shape), so its square shell never does.
+    local glowOff = (panel or shaped) and true or nil
+    panel = panel and true or nil
     if o.flat == flat and o.noBorder == none and o.shadowAlpha == shadow and o.cornerPx == corner
-        and o.noBackground == noBack and o.borderAlpha == 1 then return false end
+        and o.noBackground == noBack and o.borderAlpha == 1 and o.glowOff == glowOff and o.glowPanel == panel
+        and o.glowFrom == L and o.glowStyle == L.glowPart and o.glowSize == L.glowPx then return false end
     o.flat, o.noBorder, o.shadowAlpha, o.cornerPx, o.noBackground = flat, none, shadow, corner, noBack
-    o.borderAlpha = 1
+    o.borderAlpha, o.glowOff, o.glowPanel = 1, glowOff, panel
+    o.glowFrom, o.glowStyle, o.glowSize = L, L.glowPart, L.glowPx
     return true
+end
+
+-- Whether a bar's buttons sit on a background with a border.
+function Skin.OnPanel(key, L)
+    return key ~= nil and key ~= "cdm" and L.back == true and L.backBorder ~= false
 end
 
 -- Shapes a button. st keeps its pieces (a button's parts, a CDM item's), host makes
@@ -133,11 +145,23 @@ function Skin.Shape(st, host, s, icon, overlays, cds, L)
     local e = w * (Skin.SHADOW_K - 1) / 2
     st.shapeShadow:SetTexture(shapeFile(name, "shadow"))
     local g = DUI.DB.General()
-    st.shapeShadow:SetVertexColor(0, 0, 0, type(g) == "table" and g.shadowAlpha or 0.6)
+    -- The border glow takes the shadow's place: the same soft shape, swept in the
+    -- glow's colors, stretched to reach Glow size past the shape (never shorter
+    -- than the shadow, whose art can't shrink its own blur).
+    local Glow = DUI.ShellGlow
+    local spec = Glow and not (type(s.opts) == "table" and s.opts.glowPanel) and Glow.OfPart(L)
+    st.glowSpec = spec or nil
+    if spec then
+        e = math.max(e, Pixel.Px(host, spec.px))
+        st.shapeShadow:SetBlendMode(spec.blend)
+    else
+        st.shapeShadow:SetBlendMode("BLEND")
+        st.shapeShadow:SetVertexColor(0, 0, 0, type(g) == "table" and g.shadowAlpha or 0.6)
+    end
     st.shapeShadow:ClearAllPoints()
     st.shapeShadow:SetPoint("TOPLEFT", host, "TOPLEFT", -e, e)
     st.shapeShadow:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", e, -e)
-    st.shapeShadow:SetShown(L.shadow ~= false)
+    st.shapeShadow:SetShown(L.shadow ~= false or spec ~= nil)
     st.shapeOuter:SetTexture(file)
     st.shapeOuter:ClearAllPoints()
     st.shapeOuter:SetAllPoints(host)
@@ -181,9 +205,38 @@ end
 function Skin.PaintShape(st, border, band)
     if not st.shape then return end
     local rb, rn = Style.RestColorsOf(nil, true)   -- General's Border color at rest
-    local b, n = border or rb, band or rn
+    local b, n = border or rb, band or Skin.BandOf(border) or rn
     DUI.Palette.Paint(st.shapeOuter, "SetVertexColor", b, 1)
     DUI.Palette.Paint(st.shapeBand, "SetVertexColor", n, 1)
+    local spec = st.glowSpec
+    if spec then
+        -- Match the border: a highlight first, then the border's own color, the
+        -- accent on Daylight UI's dark outline. At rest the shape's border is
+        -- itself the light (unless Light the border is off); a highlight shows
+        -- in its own color.
+        local lo, hi
+        if spec.color ~= "border" then
+            lo, hi = DUI.ShellGlow.Colors(spec, nil)
+        elseif border then
+            lo, hi = border, border
+        else
+            local look = DUI.DB.General()
+            local bc = look.borderColor
+            local _, _, _, pair = Style.RestColorsOf(nil, true)
+            if pair then
+                lo, hi = pair[1], pair[2]
+            elseif bc == "accent" or bc == "class" or bc == "custom" then
+                lo, hi = rb, rb
+            else
+                lo, hi = DUI.ShellGlow.Colors(spec, nil)
+            end
+        end
+        DUI.ShellGlow.PaintOne(st.shapeShadow, lo, hi, spec.a)
+        if not border and spec.lit then
+            DUI.ShellGlow.PaintOne(st.shapeOuter, lo, hi, 1)
+            DUI.ShellGlow.PaintOne(st.shapeBand, lo, hi, 1)
+        end
+    end
 end
 Skin.CROP_BASE = DaylightUI.Style.ICON_CROP
 Skin.CROP = Skin.CROP_BASE    -- the Cooldown Manager's, zoom added (Skin.Configure)
@@ -359,6 +412,15 @@ function Skin.BorderOf(L)
     return nil
 end
 
+-- A thick border's inner band in a darker shade of the button's own border
+-- color, as General's Border color does (nil = the shell's own band). Without
+-- it a black border kept Daylight UI's warm band from 3px up.
+function Skin.BandOf(c)
+    if type(c) ~= "table" then return nil end
+    local k = Style.BAND_K
+    return { c[1] * k, c[2] * k, c[3] * k }
+end
+
 -- Takes the action bar settings (db.look, db.barLooks). Skin.version counts the
 -- changes, so whatever is worked out from the look can be kept until it moves.
 Skin.version = 0
@@ -396,15 +458,19 @@ function Skin.Configure(db)
     DUI.Fire("ActionButtonLookChanged")      -- other buttons in this look (DUI.ActionButtonLook)
 end
 
+-- The Cooldown Manager's look, for a shell that follows its Border glow.
+function Skin.CdmLook() return Skin.LookFor("cdm") end
+
 -- A Cooldown Manager shell in its look's border style and color.
 function Skin.PaintCdmShell(s)
     if type(s) ~= "table" or type(s.opts) ~= "table" then return end
     local L = Skin.LookFor("cdm")
     if Skin.StyleShellOpts(s.opts, L) then Style.LayoutShell(s) end
     if L.borderColor == "accent" then
-        Style.LightShell(s)
+        Style.LightShell(s, Style.BAND_K)
     else
-        Style.SetShellColors(s, Skin.BorderOf(L), nil)
+        local c = Skin.BorderOf(L)
+        Style.SetShellColors(s, c, Skin.BandOf(c))
     end
 end
 
@@ -850,16 +916,19 @@ local activeOf = setmetatable({}, { __mode = "k" })
 local function paintColor(parts, color)
     if parts.shape then
         local c = color ~= Skin.NORMAL and (color == Skin.STATE.lit and { Style.Accent() } or color) or nil
-        local band = c and color ~= parts.rest and { c[1] * 0.45, c[2] * 0.45, c[3] * 0.45 } or nil
+        -- At rest (its own color, or the accent picked as Border color) the band
+        -- is the border's darker shade; a highlight's is deeper.
+        local resting = color == parts.rest or parts.borderState == nil
+        local band = c and not resting and { c[1] * 0.45, c[2] * 0.45, c[3] * 0.45 } or nil
         Skin.PaintShape(parts, c, band)
         return
     end
     if color == Skin.NORMAL then
         Style.SetShellColors(parts.back, nil, nil)
     elseif color == Skin.STATE.lit then
-        Style.LightShell(parts.back)
+        Style.LightShell(parts.back, parts.borderState == nil and Style.BAND_K or nil)
     elseif color == parts.rest then
-        Style.SetShellColors(parts.back, color, nil)
+        Style.SetShellColors(parts.back, color, Skin.BandOf(color))
     else
         Style.SetShellColors(parts.back, color, { color[1] * 0.45, color[2] * 0.45, color[3] * 0.45 })
     end
@@ -1200,7 +1269,7 @@ applyLook = function(btn)
         -- The game's stance and pet buttons: no OnShow on the shell, since the
         -- game shows them in its own pass and a script there taints the rest of it.
         if not ownButtons[btn] then opts.quiet = true end
-        Skin.StyleShellOpts(opts, L)
+        Skin.StyleShellOpts(opts, L, Skin.OnPanel(barOf[btn], L))
         parts.opts = opts
         parts.back = Style.Shell(btn, opts)
         parts.shade = btn:CreateTexture(nil, "ARTWORK", nil, 3)
@@ -1262,7 +1331,7 @@ applyLook = function(btn)
         end)
     else
         parts.L = L
-        Skin.StyleShellOpts(parts.opts, L)
+        Skin.StyleShellOpts(parts.opts, L, Skin.OnPanel(barOf[btn], L))
         -- Again, since the border may have another thickness or style now.
         Style.Shell(btn)
     end

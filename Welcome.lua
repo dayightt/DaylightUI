@@ -4,8 +4,9 @@
 -- tooltips, Proc Alerts) where both are drawn side by side and the player
 -- picks one, and a slide showing the new bar animations moving, with where to
 -- pick them. 2.4.2 adds its own page on the banner: XP orbs and missing buffs,
--- each playing in a card with a switch. A player who saw it before gets only
--- the slides added since.
+-- each playing in a card with a switch. 2.7.0 asks about the border glow, a
+-- look slide like the others, and 2.8 about instant casts on the cast bar.
+-- A player who saw it before gets only the slides added since.
 -- Nothing is written until Finish; closing it early asks again next login.
 -- A brand-new account never sees it: the setup guide asks the same things.
 --
@@ -22,7 +23,7 @@ local C = W.COLORS
 local Welcome = {}
 DUI.Welcome = Welcome
 
-Welcome.VERSION = 5
+Welcome.VERSION = 7
 Welcome.LOGIN_DELAY = 2  -- after the plugins' guides look (1 s), before the portrait question would (3 s)
 Welcome.WAIT = 5         -- while the guide's window is busy, look again this often
 Welcome.TRIES = 24       -- for about two minutes
@@ -50,10 +51,11 @@ Welcome.AFTER_SUN = 0.3    -- the words wait this long for the sunrise to start
 
 -- The slides after the news: one per new look (InstallerLooks.KINDS), or a
 -- slide that only shows something (Welcome.SHOWS).
-Welcome.CHOICES = { "portraitLook", "tooltipStyle", "plateClassIcon", "procAlerts", "barFx", "news25" }
+Welcome.CHOICES = { "portraitLook", "tooltipStyle", "plateClassIcon", "procAlerts", "barFx", "news25", "borderGlow",
+                    "instantCasts" }
 -- A slide added after the 2.0 welcome: the version it came with. A player who
 -- saw an earlier one gets only these, without the news.
-Welcome.SINCE = { procAlerts = 3, barFx = 4, news25 = 5 }
+Welcome.SINCE = { procAlerts = 3, barFx = 4, news25 = 5, borderGlow = 6, instantCasts = 7 }
 
 -- The 2.4.2 page: a card per new thing (InstallerLooks.KINDS, on or off), each
 -- playing its preview over a few words, a switch in its corner. A thing whose
@@ -864,4 +866,4 @@ DUI.RegisterCommand("welcome", function() Welcome.Show() end,
     function() return L["/dui welcome - what's new in Daylight UI 2.0 and since, and the new looks to pick from"] end)
 -- Only the slides this version's welcome added.
 DUI.RegisterCommand("whatsnew", function() Welcome.Show(Welcome.VERSION - 1) end,
-    function() return L["/dui whatsnew - what's new in Daylight UI 2.4.2: XP orbs and missing buffs"] end)
+    function() return L["/dui whatsnew - what's new in Daylight UI 2.7.0: the border glow"] end)

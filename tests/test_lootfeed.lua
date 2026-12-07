@@ -820,3 +820,25 @@ T.test("loot feed: the Slant angle leans the ribbons' ends, on ribbons already s
     end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- On Forever another spell is also called "Cooking" (1240967, a gem), so a
+-- profession's icon comes from the game's own profession list, never from a
+-- lookup by spell name.
+T.test("loot feed: a profession's skill-up shows that profession's own icon", function()
+    local F = login()
+    local spell = C_Spell and C_Spell.GetSpellTexture
+    C_Spell = C_Spell or {}
+    C_Spell.GetSpellTexture = function(name) return name == "Cooking" and 134071 or nil end
+    _G.GetProfessions = function() return 1, nil, 3, 4 end
+    _G.GetProfessionInfo = function(i)
+        if i == 3 then return "Cooking", 133971, 150, 225 end
+        if i == 1 then return "Tailoring", 136249, 152, 225 end
+        if i == 4 then return "First Aid", 135966, 75, 150 end
+    end
+    T.eq(F.SkillOf("Cooking", 151).icon, 133971, "Cooking's own icon, not the gem")
+    T.eq(F.SkillOf("Tailoring", 153).icon, 136249)
+    _G.GetProfessions, _G.GetProfessionInfo = nil, nil
+    T.eq(F.SkillOf("Cooking", 151).icon, 134071, "no profession list: the spell's, as before")
+    C_Spell.GetSpellTexture = spell
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

@@ -47,6 +47,7 @@ Donators.LIST = {
     "blukraken",
     "Gimson",
     "Spixx",
+    "Mik",
     "eterion1234",
     "Fang",
     "Manuel",
@@ -87,6 +88,8 @@ Donators.LIST = {
     "Bruno",
     "NorthernApe",
     "Värsta Twisten",
+    "Popelz",
+    "Blazeflurryx",
     "HappyS",
     "ramnokri",
     "Shady",
@@ -115,8 +118,10 @@ Donators.LIST = {
     "Gravius Sunmourn",
     "oakh",
     "Kalle",
+    "Smaptastic",
     "Hugo",
     "Daniel C.",
+    "Patrick",
     "sam",
     "Daniel",
     "Dragon Slayer",
@@ -161,6 +166,9 @@ Donators.MONTHLY = {
     "Valadeus",
     "Plank",
     "Bruno",
+    "Patrick",
+    "Blazeflurryx",
+    "Mik",
 }
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"

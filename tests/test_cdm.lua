@@ -2485,6 +2485,61 @@ T.test("cdm effects: Overpower lights up after the target dodges, in any stance"
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A mob that isn't your target dodged your attack (Cleave, Whirlwind): the
+-- combo point all the same, its dodge reported on its own nameplate.
+local function otherMobDodge()
+    stub.FireEvent("UNIT_COMBAT", "nameplate2", "DODGE", "", 0, 1)
+    local me = stub.units.player
+    me.comboPoints = (me.comboPoints or 0) + 1
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+end
+
+-- A warrior Cleaving two mobs: the one they're not targeting dodges, the game
+-- gives the combo point all the same, and Overpower lit up. Swapping to Battle
+-- Stance for it then found nothing to use it on: Overpower only works on the mob
+-- that dodged. The point counts only when the target's own dodge goes with it.
+T.test("cdm effects: another mob's dodge doesn't light Overpower for the target", function()
+    local DUI, AB, set, ess = fxWorld()
+    local cds = withCooldowns(ess)
+    cds[111], cds[7384] = { duration = 0 }, { duration = 0 }
+    stub.units.player = stub.units.player or { name = "Tester" }
+    stub.units.player.class = "WARRIOR"
+    stub.units.player.comboPoints = 0
+    local spells = { 2457, 71, 2458 }
+    _G.GetNumShapeshiftForms = function() return #spells end
+    _G.GetShapeshiftFormInfo = function(i) return 132349 + i, i == 3, true, spells[i] end
+    C_Spell.IsSpellUsable = function() return false, false end
+    ess[1].cooldownInfo.overrideSpellID = 7384
+    set.pieces[11].usableGlow = true
+    local Fx = AB.CdmEffects
+    pass(AB)
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    otherMobDodge(); stub.RunTimers()
+    T.falsy(Fx.GlowShown(ess[1]), "the other mob dodged: not lit")
+    stub.Advance(1.2); stub.RunTimers()
+    T.falsy(Fx.GlowShown(ess[1]), "still not lit once no dodge of the target's came")
+    -- A teammate's attack on the target dodged long after: still not yours.
+    stub.Advance(1)
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); stub.RunTimers()
+    T.falsy(Fx.GlowShown(ess[1]), "a later dodge of the target's isn't the point's")
+    -- Your target dodges: the point first, its dodge reported a moment later.
+    stub.Advance(6)
+    stub.ComboGone(); stub.RunTimers()
+    stub.units.player.comboPoints = 1
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS"); stub.RunTimers()
+    stub.Advance(0.4)
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); stub.RunTimers()
+    T.truthy(Fx.GlowShown(ess[1]), "the target dodged you: lit")
+    -- Timed from the point, not the report.
+    stub.Advance(4.7); stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.falsy(Fx.GlowShown(ess[1]), "5 s after the point: over")
+    -- The usual order, dodge then point: lit at once.
+    stub.ComboGone(); stub.RunTimers()
+    myDodge(); stub.RunTimers()
+    T.truthy(Fx.GlowShown(ess[1]), "dodge then point: lit at once")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Overpower and the other strikes the game opens for 5 s showed no time left,
 -- so a player couldn't tell whether a stance swap was still worth it.
 T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, ends", function()
@@ -2889,6 +2944,60 @@ T.test("cdm sounds: usable sounds as the condition comes true, not as rage comes
     cds[111] = { duration = 0 }
     usableEvent()
     T.eq(#got, 2, "off cooldown with the proc still up")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's rogue: Shank's "Sound when usable" rang as every loading screen ended.
+-- While the screen is up the spells read not castable (or on cooldown), and the
+-- first read after it is no news: it's kept, but nothing sounds. Login and /reload
+-- (no loading screen event of ours, only entering the world) too.
+T.test("cdm sounds: a loading screen ending sets off no usable, ready or buff sound", function()
+    local DUI, AB, set, ess, bars = fxWorld()
+    local Fx = AB.CdmEffects
+    local cds = withCooldowns(ess)
+    local can = { [111] = true }
+    C_Spell.IsSpellUsable = function(sid) return can[sid] == true, false end
+    T.truthy(AB.CdmData.SetSpellValue(set, 11, "usableSound", "kit:353423"))
+    T.truthy(AB.CdmData.SetSpellValue(set, 11, "readySound", "kit:353402"))
+    T.truthy(AB.CdmData.SetSpellValue(set, 21, "buffSound", "dui:done"))
+    local got = listenAlerts(DUI)
+    local function usableEvent() stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers() end
+    cds[111] = { duration = 0 }
+    pass(AB)
+    usableEvent()
+    T.eq(#got, 0, "usable from the start: nothing changed")
+    local piece = set.pieces[21]
+    Fx.BuffMoment(piece, bars[1], false)
+    -- A loading screen: the spell reads not castable and on cooldown, the buff gone.
+    stub.Advance(10)
+    stub.FireEvent("LOADING_SCREEN_ENABLED")
+    can[111] = false
+    cds[111] = { duration = 8, isOnGCD = false }
+    cdEvent()
+    usableEvent()
+    Fx.BuffMoment(piece, bars[1], true)
+    stub.Advance(4)
+    stub.FireEvent("PLAYER_ENTERING_WORLD"); stub.RunTimers()
+    stub.Advance(1)
+    stub.FireEvent("LOADING_SCREEN_DISABLED")
+    -- In the world again: castable, off cooldown, the buff back.
+    can[111] = true
+    cds[111] = { duration = 0 }
+    cdEvent()
+    usableEvent()
+    Fx.BuffMoment(piece, bars[1], false)
+    T.deq(got, {}, "the loading screen ending is no news")
+    -- Entering the world alone (login, /reload) settles the same way.
+    stub.Advance(Fx.SETTLE + 1)
+    can[111] = false; usableEvent()
+    stub.FireEvent("PLAYER_ENTERING_WORLD"); stub.RunTimers()
+    can[111] = true; usableEvent()
+    T.deq(got, {}, "nor a reload's first read")
+    -- Once it has settled, a real change sounds again.
+    stub.Advance(Fx.SETTLE + 1)
+    can[111] = false; usableEvent()
+    can[111] = true; usableEvent()
+    T.deq(got, { "kit:353423" }, "Shank turning usable in play still sounds")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -3425,6 +3534,95 @@ T.test("cdm auras: an aura icon left out of the form you're in goes away, back i
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A druid's Demoralizing Roar set to Bear Form only, Buff up Hide, Buff missing
+-- Show with its glow: in caster form the missing debuff still showed, glowing.
+for _, shape in ipairs({ "icon", "bar" }) do
+    T.test("cdm auras: a missing buff left out of the form you're in stays out of sight (" .. shape .. ")", function()
+        local DUI, AB, E, D, set = auraWorld(false)
+        plainAuras()
+        DUI.DB.General().motion = false
+        stub.units.player = stub.units.player or { name = "Tester" }
+        stub.units.player.class = "DRUID"
+        local form = 1
+        local spells = { 5487, 768 }
+        _G.GetNumShapeshiftForms = function() return #spells end
+        _G.GetShapeshiftFormInfo = function(i) return 136000 + i, form == i, true, spells[i] end
+        if shape == "bar" then set.pieces[41].shape = "bar" end
+        T.truthy(D.SetSpellValue(set, 41, "hideActive", true))
+        T.truthy(D.SetSpellValue(set, 41, "missing", true))
+        T.truthy(D.SetSpellValue(set, 41, "missingGlow", true))
+        T.truthy(D.SetSpellValue(set, 41, "hideInCaster", true))
+        T.truthy(D.SetSpellValue(set, 41, "hideInCat", true))
+        -- The player's group slid over when a buff drops.
+        T.truthy(D.SetChainValue(set, 41, "collapse", true))
+        stub.auras.player = { HELPFUL = {} }
+        stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+        AB.CdmRows.Refresh(); stub.RunTimers()
+        local piece = frameOf(41)
+        -- Seen: the piece and something drawn in it (a bar goes see-through
+        -- inside its piece), its glow included.
+        local function seen()
+            if not (piece:IsShown() and piece:GetEffectiveAlpha() > 0) then return false end
+            for _, c in ipairs({ piece:GetChildren() }) do
+                if c:IsShown() and c:GetEffectiveAlpha() > 0 then return true end
+            end
+            return false
+        end
+        T.truthy(seen(), "Bear Form, debuff missing: shown")
+        form = 0
+        stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+        T.falsy(seen(), "caster form: out of sight")
+        stub.FireEvent("PLAYER_TARGET_CHANGED"); stub.RunTimers()
+        AB.CdmAuras.AuraChanged(); stub.RunTimers()
+        T.falsy(seen(), "a new target or aura doesn't bring it back")
+        stub.FireEvent("PLAYER_REGEN_DISABLED"); stub.RunTimers()
+        T.falsy(seen(), "nor a fight starting")
+        form = 1
+        stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+        T.truthy(seen(), "back in Bear Form: back")
+        stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.RunTimers()
+        noCategories()
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
+-- The same with the game's own buff item for it: while the debuff is missing a
+-- stand-in shows in its place, and that one ignored the form.
+T.test("cdm auras: the stand-in for a missing game buff stays out of a form it's left out of", function()
+    local DUI, AB, E, D, set, _, _, icons = auraWorld(false, { 31 })
+    withCategories({ [2] = { 31, 41 } }, { [2] = { 31, 41 } })
+    _G.C_CooldownViewer.GetCooldownViewerCooldownInfo = function(id) return { spellID = 100 + id, selfAura = false } end
+    place(D, set, 31, 1, 2)
+    DUI.DB.General().motion = false
+    stub.units.player = stub.units.player or { name = "Tester" }
+    stub.units.player.class = "DRUID"
+    local form = 1
+    local spells = { 5487, 768 }
+    _G.GetNumShapeshiftForms = function() return #spells end
+    _G.GetShapeshiftFormInfo = function(i) return 136000 + i, form == i, true, spells[i] end
+    T.truthy(D.SetSpellValue(set, 31, "hideActive", true))
+    T.truthy(D.SetSpellValue(set, 31, "missing", true))
+    T.truthy(D.SetSpellValue(set, 31, "missingGlow", true))
+    T.truthy(D.SetSpellValue(set, 31, "hideInCaster", true))
+    T.truthy(D.SetChainValue(set, 31, "collapse", true))
+    icons[1]:SetIsActive(false)
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    AB.CdmRows.Refresh(); stub.RunTimers()
+    local ph = AB.CdmOwn.PlaceholderFrame(31, "icon")
+    local function seen() return ph ~= nil and ph:IsVisible() and ph:GetEffectiveAlpha() > 0 end
+    T.truthy(seen(), "Bear Form, missing: the stand-in shows")
+    form = 0
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    T.falsy(seen(), "caster form: out of sight")
+    stub.FireEvent("PLAYER_TARGET_CHANGED"); stub.RunTimers()
+    T.falsy(seen(), "a new target doesn't bring it back")
+    form = 1
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    T.truthy(seen(), "back in Bear Form: back")
+    noCategories()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- selfAura false doesn't mean "on the target": Battle Shout says false because
 -- it reaches the party. The game looks on you, then your target, whatever it says
 -- (scanUnits in CooldownViewerItemData.lua), and so does the addon.
@@ -3479,6 +3677,7 @@ T.test("cdm sounds: a buff's end sound plays once as it drops, not for a new tar
     local got = listenAlerts(DUI)
     local h, p = AB.CdmAuras.Frame(41), set.pieces[41]
     T.truthy(h.wantsUp, "the holder asks whether it's up")
+    stub.FireEvent("PLAYER_ENTERING_WORLD"); stub.RunTimers()
     Fx.BuffMoment(p, h, false)
     Fx.BuffMoment(p, h, true)
     T.eq(#got, 0, "just entered the world")

@@ -102,6 +102,8 @@ local NAME_COLORS = { global = "Same as the Look page", white = "White", class =
 local NAME_COLOR_ORDER = { "global", "white", "class", "classGradient", "custom" }
 local TEXT_COLORS = { white = "White", class = "Class color", custom = "One color" }
 local TEXT_COLOR_ORDER = { "white", "class", "custom" }
+local LEVEL_COLORS = { difficulty = "By difficulty", white = "White", class = "Class color", custom = "One color" }
+local LEVEL_COLOR_ORDER = { "difficulty", "white", "class", "custom" }
 local function notCustom(key) return function(get) return get(key) ~= "custom" end end
 
 -- A "Show % sign" row: off with its text, and grayed while the format isn't Percent.
@@ -472,7 +474,7 @@ end
 local TEXT_ORDER = {
     showName = 10, lastNames = 11, nameOnBar = 12, namePos = 13, nameAlign = 14, nameTag = 15, nameX = 16, nameY = 17,
     nameColor = 18, nameCustom = 19, nameLimitLen = 20, ["media.nameFont"] = 21, ["size.name"] = 22,
-    showPercent = 30, healthText = 31, percentSign = 32, hideFullHealth = 33, healthTextPos = 33, percentColor = 34, percentCustom = 35,
+    showPercent = 30, healthText = 31, percentSign = 32, hideFullHealth = 33, showDead = 33, healthTextPos = 33, percentColor = 34, percentCustom = 35,
     ["media.healthFont"] = 36, ["size.percent"] = 37, bigNumber = 38, ["size.big"] = 39, healthTextX = 40, healthTextY = 41,
     showPowerText = 50, powerFormat = 51, powerPercentSign = 52, hideFullPower = 53, powerTextPos = 54,
     ["media.powerFont"] = 55, ["size.power"] = 56, powerTextX = 57, powerTextY = 58,
@@ -930,6 +932,7 @@ local function borderCard(key, gate, glow)
         items[#items + 1] = { type = "toggle", key = k("glow"), label = "Dispel and purge glow", since = "2.4.1", disabled = dis,
             desc = "A soft light behind a debuff you can dispel and a buff you can purge or steal. Turn it off for plain icons." }
     end
+    for _, it in ipairs(DaylightUI.Options.GlowPartRows(k(""), "icons", dis)) do items[#items + 1] = it end
     return { label = "Icon borders", desc = "The border round this frame's buff and debuff icons.", items = items }
 end
 
@@ -1322,13 +1325,32 @@ local function strataRow(key, label, what, dis, more, withFrame)
              desc = what .. STRATA_HOW .. (more or ""), disabled = dis }
 end
 
+-- The swing timer inside the cast bar (swing.inCast): one bar in the cast
+-- bar's spot and size, with its border and layer, so the swing timer's own
+-- size, placement, border and detach rows rest.
+local function inCast(get)
+    return get("swing.enabled") == true and get("swing.inCast") == true and get("playerCastbar.enabled") ~= false
+end
+
 -- The swing timer's group rows that only apply detached as a group.
-local function groupAttached(get) return get("swing.enabled") ~= true or get("swing.attach") == true end
+local function groupAttached(get) return get("swing.enabled") ~= true or get("swing.attach") == true or inCast(get) end
+-- Its rows that apply detached as a group and inside the cast bar, but not
+-- hung under the frame.
+local function groupHung(get) return get("swing.enabled") ~= true or (get("swing.attach") == true and not inCast(get)) end
 
 -- Each swing bar detached on its own: a "Settings for" card showing one bar's
 -- rows at a time (swing.bars.<hand>), each with its own handle in /dui unlock.
 local SWING_HANDS = { { "main", "Main hand", "swing.mainHand" }, { "off", "Off hand", "swing.offHand" },
                       { "ranged", "Ranged", "swing.ranged" } }
+
+-- A card whose rows also rest while the rule holds.
+local function restWhile(card, rule)
+    for _, item in ipairs(card.items) do
+        local was = item.disabled
+        item.disabled = function(get) return rule(get) or (was ~= nil and was(get) == true) end
+    end
+    return card
+end
 local SWING_BAR_FIELDS = { "visibility", "width", "height", "textSize", "showName", "showTime", "showIcon", "slant", "slantUnder", "slantUnderLeft", "ownAngle", "lean", "reverseFill" }
 local function swingBarCard()
     local choices = {}
@@ -1339,16 +1361,17 @@ local function swingBarCard()
         local function gone(get)
             return get("swing.enabled") ~= true or get(show) ~= true
         end
-        local function dis(get) return gone(get) or get(b("detach")) ~= true end
         -- Its own size and look rows appear once it's detached. While attached,
-        -- the group's rows above set those.
-        local function attached(get) return get(b("detach")) ~= true end
+        -- the group's rows above set those. Inside the cast bar every hand is
+        -- in the one bar, detached or not.
+        local function attached(get) return get(b("detach")) ~= true or inCast(get) end
+        local function dis(get) return gone(get) or attached(get) end
         -- Name and time apply while attached too, under the group's switch for both.
-        local function textOff(get) return gone(get) or (get(b("detach")) ~= true and get("swing.showText") ~= true) end
+        local function textOff(get) return gone(get) or (attached(get) and get("swing.showText") ~= true) end
         choices[#choices + 1] = { id = key, label = name, items = {
             { type = "toggle", key = b("detach"), label = "Detach the " .. lower .. " bar",
-              desc = "Takes the " .. lower .. " bar out of the group onto a handle of its own (/dui unlock), with the settings below. It rises into place as it fades in.",
-              disabled = gone },
+              desc = "Takes the " .. lower .. " bar out of the group onto a handle of its own (/dui unlock), with the settings below. It rises into place as it fades in. Not while the swing timer is inside the cast bar: every hand is in that one bar.",
+              disabled = function(get) return gone(get) or inCast(get) end },
             { type = "dropdown", key = b("visibility"), label = name .. " bar visibility",
               values = { swinging = "While swinging", combat = "In combat", always = "Always" },
               order = { "swinging", "combat", "always" },
@@ -1562,6 +1585,10 @@ local function shellCard(id, gate, bar)
             { type = "slider", key = k("shadowPx"), label = "Shadow size", min = 0, max = 12, step = 1, unit = "px",
               desc = "How far this frame's shadow spreads. 0 leaves no shadow.", disabled = dis },
             colors[3], colors[4],
+            -- Its own Border glow, whichever border it wears.
+            -- A frame's body knows its unit's colors (the personal display's has no unit).
+            unpack(DaylightUI.Options.GlowPartRows(k(""), bar and "bar" or "frame", off(gate), nil,
+                not bar and id ~= "personal")),
         } }
 end
 
@@ -1826,15 +1853,16 @@ local BASIC_FIELDS = { enabled = true, style = true, width = true, height = true
     showInParty = true, direction = true, growLeft = true, growUp = true, growCenter = true, sortBy = true, groups = true, groupSpacing = true, perLine = true, hideSelf = true,
     strata = true }
 -- The portrait's own rows get a card (and tab) of their own.
-local PORTRAIT_FIELDS = { portrait = true, portraitShape = true, portraitLook = true, portraitAt = true, portraitIconsStay = true, portraitRing = true,
+local PORTRAIT_FIELDS = { portrait = true, portraitShape = true, portraitLook = true, portraitShade = true, portraitAt = true, portraitIconsStay = true, portraitRing = true,
     portraitRingWidth = true, portraitRingLine = true, portraitDragon = true, portraitDragonColor = true, portraitScale = true,
     portraitBox = true, portraitX = true, portraitY = true }
 local function splitFrame(prefix, items, power)
     local basic, bars, portrait = {}, {}, {}
     for _, it in ipairs(items) do
         local field = type(it.key) == "string" and string.match(it.key, "^" .. prefix .. "%.([^%.]+)$")
+        local ring = type(it.key) == "string" and string.match(it.key, "^" .. prefix .. "%.glowPortrait%.") ~= nil
         if field and BASIC_FIELDS[field] then basic[#basic + 1] = it
-        elseif field and PORTRAIT_FIELDS[field] then portrait[#portrait + 1] = it
+        elseif ring or (field and PORTRAIT_FIELDS[field]) then portrait[#portrait + 1] = it
         else bars[#bars + 1] = it end
     end
     return { label = "Frame", items = basic },
@@ -1950,6 +1978,14 @@ local function framePage(id, label, desc, opts)
         for _, it in ipairs(barRows(m("power"), "this frame's power bar", "Power bar", powerOff)) do frame[#frame + 1] = it end
         for _, it in ipairs(powerColorRows(id, powerOff)) do frame[#frame + 1] = it end
         for _, it in ipairs(backColorRows(id, "Power", powerOff)) do frame[#frame + 1] = it end
+        -- The power bar's own Border glow, while it has a border of its own
+        -- (the line under a styled frame, or on its own).
+        if type(ns.DEFAULTS[id]) == "table" and type(ns.DEFAULTS[id].glowPower) == "table" then
+            local function boxed(get) return not (has(get, "line") or (opts.powerFree and get(k("powerAt")) == "free")) end
+            for _, it in ipairs(DaylightUI.Options.GlowPartRows(k("glowPower."), "power", powerOff, boxed)) do
+                frame[#frame + 1] = it
+            end
+        end
     end
     if opts.powerFree then
         local notFree = function(get) return powerOff(get) or get(k("powerAt")) ~= "free" end
@@ -2016,6 +2052,10 @@ local function framePage(id, label, desc, opts)
             values = ns.Socket.LOOKS, order = ns.Socket.LOOK_ORDER,
             desc = "2.0 runs the frame's border on around the portrait, so the two read as one piece. Classic lays the ring over the frame's end, as before. A portrait on its own wears the same border as a ring.",
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = onCard }
+        frame[#frame + 1] = { type = "toggle", key = k("portraitShade"), label = "Portrait edge shading",
+            desc = "A soft dark shading round the edge of the picture in the 2.0 look. When off, the picture keeps its full brightness right up to the ring.",
+            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get)
+                or get(k("portraitLook")) == "classic" end, hidden = onCard }
         if opts.portraitFree then
             frame[#frame + 1] = { type = "dropdown", key = k("portraitAt"), label = "Portrait position",
                 values = { frame = "On the frame", free = "On its own (unlock to move)" }, order = { "frame", "free" },
@@ -2080,6 +2120,13 @@ local function framePage(id, label, desc, opts)
         frame[#frame + 1] = { type = "slider", key = k("portraitY"), label = "Portrait up / down", min = -60, max = 60, step = 1, unit = "px",
             desc = "Nudges the portrait up or down from its place at the frame's end. Classic look only; on its own the portrait moves anywhere in unlock mode.",
             disabled = stuck, hidden = onCard }
+        -- The ring's own Border glow.
+        if type(ns.DEFAULTS[id]) == "table" and type(ns.DEFAULTS[id].glowPortrait) == "table" then
+            local function noRing(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end
+            for _, it in ipairs(DaylightUI.Options.GlowPartRows(k("glowPortrait."), "portrait", noRing, onCard, true)) do
+                frame[#frame + 1] = it
+            end
+        end
     end
     for _, row in ipairs(frameEndRows(id, id, "Frame", shown, opts.portrait, opts.endNote)) do
         frame[#frame + 1] = row
@@ -2164,6 +2211,11 @@ local function framePage(id, label, desc, opts)
         text[#text + 1] = { type = "toggle", key = k("hideFullHealth"), invert = true, label = "Show health text at full",
             desc = "The health text shows at full health too. When off, it disappears while the unit is at full.",
             disabled = offAny(k("enabled"), k("showPercent")) }
+        if id == "target" then
+            text[#text + 1] = { type = "toggle", key = k("showDead"), label = "Show DEAD",
+                desc = "A dead target's health text says DEAD. When off, it goes blank.",
+                disabled = offAny(k("enabled"), k("showPercent")) }
+        end
         text[#text + 1] = { type = "dropdown", key = k("healthTextPos"), label = "Health text position",
             values = UF.POWER_TEXT_POS, order = UF.POWER_TEXT_POS_ORDER,
             desc = "Where along the health bar the health text sits. The left / right nudge moves it from there.",
@@ -2278,6 +2330,37 @@ local function framePage(id, label, desc, opts)
     if opts.tab then groups[#groups + 1] = tabCard(id, noTabStyle) end
     groups[#groups + 1] = DaylightUI.Fade.Card(id .. ".fade.", fadeExtra, shown, nil,
         { noFloat = ns.FLOAT[id] == false, noTarget = ns.WITH_TARGET[id] == true })
+    -- A portrait or power bar on its own can fade apart from its frame. Its rows
+    -- wait for the switch on top, and the card shows only while the piece is out.
+    local who = id:sub(1, 1):upper() .. id:sub(2)
+    local function ownFadeCard(kind, name, cardLabel, toggle, desc, off, inFrame, extra, alsoFades)
+        local card = DaylightUI.Fade.Card(id .. "." .. kind .. "Fade.", extra, off, who .. " " .. name,
+            { noFloat = true, noTarget = ns.WITH_TARGET[id] == true, alsoFades = alsoFades, own =
+              { type = "toggle", key = k(kind .. "OwnFade"), label = toggle, groupAlone = true, desc = desc } })
+        card.label = cardLabel
+        for _, item in ipairs(card.items) do
+            local hide = item.hidden
+            item.hidden = hide and function(get) return inFrame(get) or hide(get) == true end or inFrame
+        end
+        groups[#groups + 1] = card
+    end
+    if opts.portraitFree then
+        ownFadeCard("portrait", "portrait", "Portrait fade", "Portrait has its own fade",
+            "When off, the portrait fades with its frame. When on, it follows the settings here, so it can stay while the frame fades or fade while the frame stays. Put in a fade group (General > Fade), it fades with the group either way.",
+            function(get) return shown(get) or get(k("portrait")) == "none" or get(k("portraitAt")) ~= "free" end,
+            function(get) return get(k("portraitAt")) ~= "free" end)
+    end
+    if opts.powerFree then
+        ownFadeCard("power", "power bar", "Power bar fade", "Power bar has its own fade",
+            "When off, the power bar fades with its frame. When on, it follows the settings here, so it can stay while the frame fades or fade while the frame stays. Put in a fade group (General > Fade), it fades with the group either way.",
+            function(get) return powerOff(get) or get(k("powerAt")) ~= "free" end,
+            function(get) return get(k("showPower")) == false or get(k("powerAt")) ~= "free" end,
+            { { type = "toggle", key = k("powerFade.empty"), label = "Fade power bar when empty",
+                desc = "Fades the power bar while its power is at 0 (rage after a fight), whatever Visible says, and brings it back as soon as it rises. Uses the faded opacity and delay above." },
+              { type = "toggle", key = k("powerFade.full"), label = "Fade power bar when full",
+                desc = "Fades the power bar while its mana or energy is full, whatever Visible says, and brings it back as soon as you spend some. Uses the faded opacity and delay above." } },
+            function(get) return get(k("powerFade.empty")) == true or get(k("powerFade.full")) == true end)
+    end
     groups[#groups + 1] = { label = "Text", items = ordered(text, TEXT_ORDER) }
     local extras = {}
     local needHome, homeDis = "", shown
@@ -2312,6 +2395,18 @@ local function framePage(id, label, desc, opts)
         extras[#extras + 1] = { type = "toggle", key = k("eliteOutline"), label = "Elite outline",
             desc = "With no portrait and no name tab, the frame's border turns gold for elites and silver for rares. Off: the usual border, the crest still shows.",
             disabled = offAny(k("enabled"), k("showClassification")) }
+        local crestOff = offAny(k("enabled"), k("showClassification"))
+        extras[#extras + 1] = { type = "toggle", key = k("eliteDragon"), label = "Elite dragon",
+            desc = "The dragon around an elite's or rare's portrait, or the gold or silver frame on a square one. When off, the small crest shows on the portrait's corner.",
+            disabled = function(get) return crestOff(get) or get(k("portrait")) == "none" end }
+        extras[#extras + 1] = { type = "dropdown", key = k("crestPos"), label = "Crest position", values = HOME_SPOTS,
+            order = HOME_ORDER, desc = "Where the elite crest sits: with the name tab or portrait, or any spot on or around the frame. You can also drag it in Design mode.",
+            disabled = crestOff }
+        local crestHome = function(get) return crestOff(get) or get(k("crestPos")) == UF.ICON_HOME end
+        extras[#extras + 1] = { type = "slider", key = k("crestX"), label = "Crest left / right", min = -50, max = 50, step = 1,
+            desc = "Nudges the elite crest sideways. Not while it sits with the name tab or portrait.", unit = "px", disabled = crestHome }
+        extras[#extras + 1] = { type = "slider", key = k("crestY"), label = "Crest up / down", min = -50, max = 50, step = 1,
+            desc = "Nudges the elite crest up or down. Not while it sits with the name tab or portrait.", unit = "px", disabled = crestHome }
     end
     if opts.portrait then
         extras[#extras + 1] = { type = "toggle", key = k("showLevel"), label = "Level",
@@ -2328,6 +2423,18 @@ local function framePage(id, label, desc, opts)
             desc = "Nudges the level badge sideways. Not while it sits on or under the portrait.", unit = "px", disabled = function(get) return levelOff(get) or portraitSpot(get(k("levelPos"))) end }
         extras[#extras + 1] = { type = "slider", key = k("levelY"), label = "Level up / down", min = -50, max = 50, step = 1,
             desc = "Nudges the level badge up or down. Not while it sits on or under the portrait.", unit = "px", disabled = function(get) return levelOff(get) or portraitSpot(get(k("levelPos"))) end }
+        extras[#extras + 1] = DaylightUI.Options.MediaPick("font", m("levelFont"), "Level text font",
+            "The level number on this frame. General uses this frame's name font.",
+            { since = "2.8", disabled = levelOff, follows = { slot = UF.MEDIA[id].fonts.name, label = "Name font" } })
+        extras[#extras + 1] = { type = "slider", key = k("levelTextSize"), label = "Level text size", since = "2.8", min = 0, max = 24, step = 1,
+            desc = "How big the level number is. 0 fits it to its badge.", disabled = levelOff }
+        extras[#extras + 1] = { type = "dropdown", key = k("levelColor"), label = "Level text color", since = "2.8",
+            values = LEVEL_COLORS, order = LEVEL_COLOR_ORDER,
+            desc = "By difficulty shows how hard the unit is for you, with your own level in white. Or white, the unit's class color, or one you pick.",
+            disabled = levelOff }
+        extras[#extras + 1] = { type = "color", key = k("levelCustom"), label = "Custom level text color", since = "2.8",
+            desc = "The level number's color when Level text color is One color.",
+            hidden = notCustom(k("levelColor")), disabled = levelOff }
         iconRow({ type = "toggle", key = k("showLeader"), label = "Leader crown",
             desc = "A crown on top of the portrait ring (or over the name tab) for the party or raid leader.", disabled = shown })
         iconRow({ type = "slider", key = k("leaderSize"), label = "Leader crown size", min = 0.5, max = 2, step = 0.05, unit = "%",
@@ -2371,6 +2478,14 @@ local function framePage(id, label, desc, opts)
         extras[#extras + 1] = { type = "toggle", key = k("showThreat"), label = "Red ring in combat",
             desc = "Your portrait ring, or your name tab without a portrait, turns red while you're in combat.",
             disabled = shown }
+        extras[#extras + 1] = { type = "toggle", key = k("threatGlow"), label = "Red frame glow in combat", since = "2.8",
+            search = "border glow aggro",
+            desc = "Your frame's border glow, and its name tab's, turns red while you're in combat, whatever its Glow color. Needs a Border glow on the frame (here or on General).",
+            disabled = shown }
+        extras[#extras + 1] = { type = "toggle", key = k("threatRingGlow"), label = "Red portrait glow in combat", since = "2.8",
+            search = "border glow aggro ring",
+            desc = "Your portrait's border glow turns red while you're in combat, set into the frame or on its own, whatever its Glow color. Needs a Border glow on the portrait.",
+            disabled = function(get) return shown(get) or get(k("portrait")) == "none" end }
     end
     if opts.groupThreat then
         extras[#extras + 1] = { type = "toggle", key = k("showThreat"), label = "Aggro colors",
@@ -2714,6 +2829,33 @@ local RAID_PAGE_DESC = {
     [40] = "The raid frames for 21 to 40 players. Show, fade, textures and fonts are on the Raid 10 page.",
 }
 
+-- The leader tools work in a party and a raid alike, so they get their own
+-- page under Extras rather than sitting on one raid size's page.
+local function leaderPage()
+    local function noFrames(get) return get("raid.enabled") ~= true and get("party.enabled") ~= true end
+    local function off(get) return get("leader.enabled") ~= true or noFrames(get) end
+    return { id = "leader", section = "QoL", order = 60, label = "Leader tools",
+      desc = "The crown tab beside your party or raid frames while you lead, and the pull timer.",
+      groups = { { label = "Leader tools", items = {
+        { type = "toggle", key = "leader.enabled", label = "Leader tools",
+          desc = "A small crown tab that opens ready check, role check, a pull timer, and target and world markers. It shows while you lead the group or assist in a raid. When off, these are only in the game's slash commands.",
+          disabled = noFrames },
+        { type = "dropdown", key = "leader.show", label = "Show leader tools",
+          values = LEADER_SHOW, order = { "lead", "tank", "party" },
+          desc = "Who else gets the crown tab in a party, for the markers: the party's tank, or everyone. Ready check and the pull timer stay with the leader. In a raid only the leader and assists can mark.",
+          disabled = off },
+        { type = "dropdown", key = "leader.opens", label = "Leader tools open toward",
+          values = { auto = "The middle of the screen", left = "The left", right = "The right" }, order = { "auto", "left", "right" },
+          desc = "Which way the card opens from the crown tab. The middle of the screen keeps it on screen wherever you move the tab.",
+          disabled = off },
+        { type = "toggle", key = "leader.slim", label = "Slim leader tools",
+          desc = "A smaller card without the section titles. The arrow in the card's top right corner switches it too.",
+          disabled = off },
+        { type = "toggle", key = "pull.enabled", label = "Pull timer",
+          desc = "A big number in the middle of your screen counts down any pull your group starts, in place of the game's bar. Move it in unlock mode. In a dungeon or raid the game may keep its own bar for a countdown someone else starts." },
+    } } } }
+end
+
 local function raidPage(size)
     local raidIcons = iconItems(function(key) return "raid." .. key end, off("raid.enabled"))
     local frameCard, barsCard = splitFrame("raid", {
@@ -2842,24 +2984,6 @@ local function raidPage(size)
               disabled = off("raid.enabled") },
         }, targetItems(function(s) return "raid." .. s end, "raid.enabled")) },
         raidPetCard(),
-        size == 10 and { label = "Leader tools", items = {
-            { type = "toggle", key = "leader.enabled", label = "Leader tools", anySize = true,
-              desc = "A small crown tab that opens ready check, role check, a pull timer, and target and world markers. It shows while you lead the group or assist in a raid. When off, these are only in the game's slash commands.",
-              disabled = function(get) return get("raid.enabled") ~= true and get("party.enabled") ~= true end },
-            { type = "dropdown", key = "leader.show", label = "Show leader tools", anySize = true,
-              values = LEADER_SHOW, order = { "lead", "tank", "party" },
-              desc = "Who else gets the crown tab in a party, for the markers: the party's tank, or everyone. Ready check and the pull timer stay with the leader. In a raid only the leader and assists can mark.",
-              disabled = function(get) return get("leader.enabled") ~= true or (get("raid.enabled") ~= true and get("party.enabled") ~= true) end },
-            { type = "dropdown", key = "leader.opens", label = "Leader tools open toward", anySize = true,
-              values = { auto = "The middle of the screen", left = "The left", right = "The right" }, order = { "auto", "left", "right" },
-              desc = "Which way the card opens from the crown tab. The middle of the screen keeps it on screen wherever you move the tab.",
-              disabled = function(get) return get("leader.enabled") ~= true or (get("raid.enabled") ~= true and get("party.enabled") ~= true) end },
-            { type = "toggle", key = "leader.slim", label = "Slim leader tools", anySize = true,
-              desc = "A smaller card without the section titles. The arrow in the card's top right corner switches it too.",
-              disabled = function(get) return get("leader.enabled") ~= true or (get("raid.enabled") ~= true and get("party.enabled") ~= true) end },
-            { type = "toggle", key = "pull.enabled", label = "Pull timer", anySize = true,
-              desc = "A big number in the middle of your screen counts down any pull your group starts, in place of the game's bar. Move it in unlock mode. In a dungeon or raid the game may keep its own bar for a countdown someone else starts." },
-        } },
     }, auraCards(function(s) return "raid." .. s end, "raid.enabled"), {
         { label = "Dispels", desc = "How a debuff you can remove shows on each raid tile: an icon, a highlight or a glow.",
           items = dispelItems(function(s) return "raid." .. s end, "raid.enabled", 24, "tile", raidIcons.dispel) },
@@ -3052,7 +3176,7 @@ ns.OPTIONS = { pages = {
           spacing = true, auraGroups = true, role = true, targetMark = true, pets = true,
           layout = true, tile = true, powerToggle = true, minWidth = 20, maxHeight = 120, strataWhat = "The layer the party frames draw in.",
           showDesc = "Turn the party frames on or off. While Use raid frames in a party (Unit Frames > Raid 10) is on, the raid frames show in a party instead and the rows on this page do nothing." }),
-    raidPage(10), raidPage(20), raidPage(40),
+    raidPage(10), raidPage(20), raidPage(40), leaderPage(),
     framePage("arena", "PvP Frames", "Enemy players carrying a flag in a battleground, one frame each. Right-click one to set it as your focus.",
         { power = true, powerToggle = true, powerPos = true, tab = true, healthText = true, textPos = true, marker = true, portrait = true, spacing = true,
           strataWhat = "The layer the PvP frames draw in.",
@@ -3157,6 +3281,9 @@ ns.OPTIONS = { pages = {
         { label = "Heals and shields", desc = "The bars that hang off the end of the health for incoming heals and absorb shields. An overshield (a shield bigger than the health missing) follows the shield.", items = {
             { type = "color", key = "colors.healColor", label = "Incoming heals",
               desc = "The color of the stretch past the health for heals on their way. With your heals in their own color, this is everyone else's." },
+            { type = "dropdown", key = "colors.healStyle", label = "Incoming heal look", since = "2.8",
+              values = { flat = "Flat", glow = "Glow tip", flow = "Flow" }, order = { "flat", "glow", "flow" },
+              desc = "How a heal on its way is drawn past the health. Flat is a solid block. Glow tip fades in and ends in a bright line, and a heal bigger than the health missing turns the line gold. Flow is a dim stretch with arrows drifting toward where the health will land." },
             { type = "dropdown", key = "colors.ownHealPaint", label = "Your heals", since = "2.5",
               values = { heals = "Same as incoming heals", custom = "One color" }, order = { "heals", "custom" },
               desc = "Your own heals on their way in the incoming heals' color, or in a color of their own, shown before everyone else's." },
@@ -3192,6 +3319,19 @@ ns.OPTIONS = { pages = {
               desc = "The overshield's look: the same as the shield texture, or its own.",
               disabled = function(get) return get("colors.overshield") == false end },
         } },
+        { label = "Ghost bar", desc = "When a bar drops, the part just lost stays behind the fill for a moment in a lighter copy of the bar's color, then goes. A heal shows none.", items = {
+            { type = "dropdown", key = "colors.ghost", label = "Ghost bar", since = "2.7",
+              values = { off = "Off", health = "Health", power = "Power", both = "Health and power" },
+              order = { "off", "health", "power", "both" },
+              desc = "Which bars show the ghost, on every unit frame and the personal display. Nameplates don't show it." },
+            { type = "dropdown", key = "colors.ghostDrain", label = "Ghost goes by", since = "2.7",
+              values = { drain = "Draining down", fade = "Fading out" }, order = { "drain", "fade" },
+              desc = "The ghost drains down to the bar's new value, or fades out where it is. With motion effects off it goes at once.",
+              disabled = function(get) return get("colors.ghost") == "off" end },
+            { type = "slider", key = "colors.ghostDelay", label = "Ghost wait", since = "2.7", min = 0.2, max = 3, step = 0.1, unit = "s",
+              desc = "How long the ghost stays after a drop before it goes, even while more hits land.",
+              disabled = function(get) return get("colors.ghost") == "off" end },
+        } },
         { label = "Class icons", desc = "On the portrait rings of the player, target and focus frames.", items = {
             { type = "dropdown", key = "portraits.icons", label = "Icon style",
               choices = UF.IconStyleChoices,
@@ -3204,6 +3344,15 @@ ns.OPTIONS = { pages = {
                 return DaylightUI.L["Install the Jiberish Fabled Icons addon to unlock more class icon styles."]
             end },
             classIconPicker,
+        } },
+        { label = "NPC portraits", desc = "What NPCs show in the portrait of every frame that has one, whatever that frame's own portrait is.", items = {
+            { type = "toggle", key = "portraits.npc", label = "NPC portraits", since = "2.8",
+              desc = "NPCs show the portrait picked below on every frame. When off, each frame shows NPCs the way its own portrait setting does." },
+            { type = "dropdown", key = "portraits.npcLook", label = "NPC portrait look", since = "2.8",
+              choices = UF.NpcLookChoices,
+              desc = "The NPC's face, its 3D model, or icons: creatures you can fight show an icon for their kind (beast, undead, demon and more), "
+                  .. "and friendly NPCs a friendly one. Plugins such as Chibi Portraits add their own icons here.",
+              disabled = function(get) return get("portraits.npc") ~= true end },
         } },
     } },
 
@@ -3222,6 +3371,15 @@ ns.OPTIONS = { pages = {
               desc = "When a cast is interrupted, the bar stays full for a moment and says Interrupted." },
             { type = "toggle", key = "casts.channelTicks", label = "Channel ticks", since = "2.2.2",
               desc = "Thin lines on your cast bar where each tick of a channel lands (Drain Life, Mind Flay, Arcane Missiles, Penance...), so you can stop it right after one." },
+            { type = "toggle", key = "casts.instant", label = "Show instant casts", since = "2.8",
+              search = "instant gcd global cooldown",
+              desc = "Your cast bar also comes out for spells with no cast time, running over the global cooldown. With the swing timer inside the cast bar, only while no swing is on it.",
+              disabled = off("playerCastbar.enabled") },
+            { type = "dropdown", key = "casts.instantFill", label = "Instant cast direction", since = "2.8",
+              values = { drain = "Empties from full", fill = "Fills up, like a cast" }, order = { "drain", "fill" },
+              search = "instant gcd global cooldown fill drain",
+              desc = "Empties from full tells an instant apart from a cast at a glance. Fills up runs it the way a cast goes.",
+              disabled = off("casts.instant") },
             { type = "button", label = "Cast bar gradients", text = "Edit",
               desc = "Opens the Gradients page, where the Casts pairs are.",
               hidden = fillIsNot("casts.fill", "pair"),
@@ -3282,16 +3440,21 @@ ns.OPTIONS = { pages = {
               order = { "swinging", "combat", "always" },
               desc = "While swinging: each bar only while its swing runs, gone between swings. In combat: all your bars while you're fighting. A bar detached on its own has its own.",
               disabled = off("swing.enabled") },
+            { type = "toggle", key = "swing.inCast", label = "Swing timer inside the cast bar", since = "2.8",
+              search = "all in one single combined merge cast bar swing split",
+              desc = "One bar for swings and casts, in your cast bar's place and size. Your main hand fills it, an off hand splits it in two, a shot takes all of it, and a cast covers it until the cast ends. Move it with your cast bar in /dui unlock. Bars detached on their own join it too, and go back when this is off.",
+              disabled = function(get) return get("swing.enabled") ~= true or get("playerCastbar.enabled") == false end },
             { type = "toggle", key = "swing.attach", invert = true, label = "Detach as group",
               desc = "Takes the bars out from under the player frame so you can move them together (/dui unlock); they slide out of their own box. When off, they hang under the player frame, under the cast bar while it hangs there, even with the cast bar detached. With your cast bar between your frame and the target's, they fan out under it instead, each a little wider.",
               disabled = function(get)
-                  return get("swing.enabled") ~= true
+                  return get("swing.enabled") ~= true or inCast(get)
               end },
             { type = "slider", key = "swing.width", label = "Swing timer width", min = 80, max = 500, step = 1,
               desc = "How wide the swing timer bars are. Only when detached as a group. Hung under the player frame, the bars match its width.",
               disabled = groupAttached },
             { type = "slider", key = "swing.height", label = "Swing timer height", min = 6, max = 30, step = 1, unit = "px",
-              desc = "How tall each swing timer bar is.", disabled = off("swing.enabled") },
+              desc = "How tall each swing timer bar is. Inside the cast bar, it's as tall as the cast bar.",
+              disabled = function(get) return get("swing.enabled") ~= true or inCast(get) end },
             barRows("swing.media.bar", "the swing timer", "Swing timer", off("swing.enabled"))[1],
             barRows("swing.media.bar", "the swing timer", "Swing timer", off("swing.enabled"))[2],
             DaylightUI.Options.EndRows({ name = "Swing timer", disabled = groupAttached, note = "Hung under the frame it follows the frame's own ends.",
@@ -3305,23 +3468,24 @@ ns.OPTIONS = { pages = {
                         note = "Only when detached as a group.",
                         disabled = function(get) return groupAttached(get) or (get("swing.slant") ~= true and get("swing.slantLeft") ~= true) end })[2],
             { type = "toggle", key = "swing.showIcon", label = "Swing timer weapon icon",
-              desc = "The weapon's picture at the start of each bar. Only when detached as a group.", disabled = groupAttached },
+              desc = "The weapon's picture at the start of each bar. Only when detached as a group or inside the cast bar.", disabled = groupHung },
             { type = "slider", key = "swing.textSize", label = "Swing timer text size", min = 6, max = 24, step = 1,
               desc = "The hand and time on each bar. Attached under the cast bar, it's kept small enough for the bar.",
               disabled = off("swing.enabled") },
             fontRow("swing.media.font", "Swing timer font", "The swing timer's hand and time", off("swing.enabled")),
             { type = "toggle", key = "swing.reverseFill", label = "Swing timer fills right to left",
-              desc = "The bars fill from the right. Only when detached as a group.", disabled = groupAttached },
+              desc = "The bars fill from the right. Only when detached as a group or inside the cast bar.", disabled = groupHung },
             { type = "slider", key = "swing.spacing", label = "Swing timer spacing", min = 0, max = 10, step = 1, unit = "px",
               desc = "The gap between the swing timer bars. Only when detached as a group.", disabled = groupAttached },
             { type = "toggle", key = "swing.growUp", label = "Swing timers grow upward",
               desc = "Main hand at the bottom, the others above it. Only when detached as a group.",
               disabled = groupAttached },
             strataRow("swing.strata", "Swing timer layer", "The layer the swing timer draws in when detached, as a group or a bar on its own.",
-                off("swing.enabled"), " Hung under the player frame or the cast bar, it draws with them instead."),
+                function(get) return get("swing.enabled") ~= true or inCast(get) end,
+                " Hung under the player frame or the cast bar, or inside the cast bar, it draws with them instead."),
         } },
         DaylightUI.Fade.Card("swing.fade.", nil, off("swing.enabled"), "Swing timer", { noFloat = true }),
-        shellCard("swing", "swing.enabled", true),
+        restWhile(shellCard("swing", "swing.enabled", true), inCast),
         DaylightUI.Options.BarFxCard({ module = "UnitFrames", choices = {
             { id = "swing", label = "Swing timer", base = "swing.barFx.", kind = "swing", gate = off("swing.enabled") },
         } }),
@@ -3542,7 +3706,7 @@ ns.OPTIONS = { pages = {
               desc = "Your swing timers move with the personal display, keeping their own look and spot. Only swing timers detached from the player frame follow it: turn on Detach as group, or detach a bar on its own, on the Swing Timer page.",
               disabled = function(get)
                   if get("personal.enabled") ~= true then return true end
-                  if get("swing.attach") == false then return false end
+                  if get("swing.attach") == false and not inCast(get) then return false end
                   for _, hand in ipairs(SWING_HANDS) do
                       if get("swing.bars." .. hand[1] .. ".detach") == true then return false end
                   end

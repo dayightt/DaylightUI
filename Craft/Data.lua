@@ -240,9 +240,36 @@ Data.schematics = {}
 
 -- Set when a read meets an item the client hasn't loaded yet (a material's name, a
 -- made item's quality, level or link). GET_ITEM_INFO_RECEIVED fires for every item
--- anywhere, so the list only reads again for it while this is set.
+-- anywhere, so the list only reads again for an item in Data.waits (Data.Arrived).
 Data.unloaded = false
-function Data.Unloaded() Data.unloaded = true end
+Data.waits = {}   -- itemID -> true: items the last read met unloaded
+Data.tries = {}   -- itemID -> how many times its arrival read the list again
+Data.ITEM_TRIES = 3
+
+function Data.Unloaded(itemID)
+    Data.unloaded = true
+    if type(itemID) == "number" and not DUI.IsSecret(itemID) then Data.waits[itemID] = true end
+end
+
+-- A whole read starts over: it notes again whatever it still finds unloaded.
+function Data.ForgetWaits()
+    Data.unloaded = false
+    wipe(Data.waits)
+end
+
+-- GET_ITEM_INFO_RECEIVED: whether the list should be read again for this item.
+-- Only an item the last read waited for, only when it really loaded, and only a
+-- few times per item: an item the server never sends (or sends without a name)
+-- would otherwise read the whole list again every time it answers, and asking
+-- for its name again makes it answer again.
+function Data.Arrived(itemID, success)
+    if type(itemID) ~= "number" or DUI.IsSecret(itemID) or not Data.waits[itemID] then return false end
+    Data.waits[itemID] = nil
+    if success == false then return false end
+    local n = (Data.tries[itemID] or 0) + 1
+    Data.tries[itemID] = n
+    return n <= Data.ITEM_TRIES
+end
 
 local function schematic(id)
     local s = Data.schematics[id]
@@ -257,10 +284,24 @@ end
 -- The cached schematic, for other parts that only read it.
 function Data.Schematic(id) return schematic(id) end
 
+-- During one read of the list each item is counted once: most recipes share a
+-- few materials (cloth, thread), and counting the bags for each of them on every
+-- craft was most of a read. Outside a read (the tracker, the recipe side) every
+-- count is read fresh.
+local counted, countedAt
 local function have(itemID)
-    if C_Item and type(C_Item.GetItemCount) == "function" then return num(C_Item.GetItemCount(itemID)) or 0 end
-    return 0
+    if counted and countedAt ~= GetTime() then counted = nil end   -- a read that broke off
+    local n = counted and counted[itemID]
+    if n then return n end
+    n = 0
+    if C_Item and type(C_Item.GetItemCount) == "function" then n = num(C_Item.GetItemCount(itemID)) or 0 end
+    if counted then counted[itemID] = n end
+    return n
 end
+
+local countsTable = {}
+local function beginCounts() counted, countedAt = wipe(countsTable), GetTime() end
+local function endCounts() counted = nil end
 
 -- { { itemID, name, icon, quality, need, have } } in the game's slot order. Slots the
 -- crafting form hides (optional reagents) are skipped.
@@ -273,7 +314,7 @@ function Data.Materials(id)
         local itemID = type(first) == "table" and num(first.itemID)
         if itemID and slot.hiddenInCraftingForm ~= true and slot.required ~= false then
             local name = C_Item and C_Item.GetItemNameByID and str(C_Item.GetItemNameByID(itemID))
-            if not name then Data.Unloaded() end
+            if not name then Data.Unloaded(itemID) end
             out[#out + 1] = { itemID = itemID, name = name, need = num(slot.quantityRequired) or 1, have = have(itemID),
                 icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID) or nil,
                 quality = C_Item and C_Item.GetItemQualityByID and num(C_Item.GetItemQualityByID(itemID)) or nil }
@@ -316,7 +357,7 @@ function Data.OutputLevel(id)
     if not (item and C_Item and type(C_Item.GetItemInfo) == "function") then return nil end
     local _, _, _, level = C_Item.GetItemInfo(item)
     level = num(level)
-    if not level then Data.Unloaded() end
+    if not level then Data.Unloaded(item) end
     return level
 end
 
@@ -335,7 +376,7 @@ function Data.OutputQuality(id)
     local item = s and num(s.outputItemID)
     if item and C_Item and type(C_Item.GetItemQualityByID) == "function" then
         local q = num(C_Item.GetItemQualityByID(item))
-        if not q then Data.Unloaded() end
+        if not q then Data.Unloaded(item) end
         return q
     end
     return nil
@@ -438,6 +479,7 @@ end
 -- can make move with them, so those are read again in place. Returns whether any did.
 function Data.Recount(data)
     local moved = false
+    beginCounts()
     for id, r in pairs(type(data) == "table" and data.byID or {}) do
         local count = num(call("GetCraftableCount", id)) or 0
         if count ~= r.count then r.count, moved = count, true end
@@ -446,7 +488,22 @@ function Data.Recount(data)
             if n ~= m.have then m.have, moved = n, true end
         end
     end
+    endCounts()
     return moved
+end
+
+-- Whether a list read earlier still holds the same recipes the way they read now:
+-- the same profession at the same skill (a skill point recolors recipes), the same
+-- number of recipes, your own both times, and not read half way through a switch.
+-- Then the game's list event after a craft only moved counts (Data.Recount).
+function Data.Same(data)
+    local was = type(data) == "table" and data.shape
+    if not was or was.partial or was.viewing or Data.Changing() or Data.Viewing() ~= nil then return false end
+    local now = Data.Profession()
+    if not (now and now.id == was.id and now.skill == was.skill and now.bonus == was.bonus and now.max == was.max) then
+        return false
+    end
+    return #recipeIDs() == was.n
 end
 
 -- Everything the list needs: { prof, sections = { { id, name, order, recipes } }, byID }.
@@ -456,7 +513,13 @@ function Data.Read()
     if not data.prof then return data end
     local inLine = TS() and type(TS().IsRecipeInSkillLine) == "function"
     local cats, bySection = {}, {}
-    for _, id in ipairs(recipeIDs()) do
+    local ids = recipeIDs()
+    local p = data.prof
+    -- Kept apart from data.prof, which the header writes a new skill into.
+    data.shape = { id = p.id, skill = p.skill, bonus = p.bonus, max = p.max, n = #ids, partial = Data.Changing(),
+        viewing = Data.Viewing() ~= nil }
+    beginCounts()
+    for _, id in ipairs(ids) do
         local r = num(id) and call("GetRecipeInfo", id)
         if type(r) == "table" and r.learned == true and r.isDummyRecipe ~= true
             and (not inLine or call("IsRecipeInSkillLine", id, data.prof.id) ~= false) then
@@ -482,6 +545,7 @@ function Data.Read()
             data.byID[id] = recipe
         end
     end
+    endCounts()
     table.sort(data.sections, function(a, b)
         if a.order ~= b.order then return a.order < b.order end
         return a.name < b.name

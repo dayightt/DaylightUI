@@ -30,6 +30,9 @@ local function tipWorld()
             local fs = _G[name .. "TextLeft" .. i] or self:CreateFontString(name .. "TextLeft" .. i)
             _G[name .. "TextLeft" .. i] = fs
             fs:SetText(left)
+            local rs = _G[name .. "TextRight" .. i] or self:CreateFontString(name .. "TextRight" .. i)
+            _G[name .. "TextRight" .. i] = rs
+            rs:SetText(right)
             self.__rows[i] = { left = left, right = right, color = color }
         end
         function tip:AddLine(text, r, g, b) put(self, text, nil, { r, g, b }) end
@@ -94,20 +97,23 @@ T.test("ah tooltip: nothing for an item never seen, or with no ruleset", functio
     T.isnil(M.Tooltip.Lines(link(HERB), false, 1))
 end)
 
-T.test("ah tooltip: Shift prices the whole stack, and the hint says so", function()
+-- Like the game's own sell price line: the whole stack at rest, one item with
+-- Shift, so the Auction and Vendor lines always agree.
+T.test("ah tooltip: a stack is priced whole, Shift prices one, as the vendor line", function()
     local M = load()
     M.Store.Record("US-PvE", tostring(HERB), 100, 60, NOW - 120)
     _G.C_Container = { GetContainerItemInfo = function() return { stackCount = 20 } end }
     local rows = fill(link(HERB), true)
-    T.deq(lefts(rows), { "Auction", "Seen 2 min ago  ·  Shift: the whole stack" })
+    T.deq(lefts(rows), { "Auction, stack of 20", "Seen 2 min ago  ·  Shift: one item" })
+    T.eq(rows[2].right, DaylightUI.Widgets.Money(2000), "the whole stack without Shift")
     stub.shift = true
     rows = fill(link(HERB), true)
     stub.shift = nil
-    T.deq(lefts(rows), { "Auction", "Seen 2 min ago" })
-    T.eq(rows[2].right, DaylightUI.Widgets.Money(2000))
+    T.deq(lefts(rows), { "Auction, each", "Seen 2 min ago" })
+    T.eq(rows[2].right, DaylightUI.Widgets.Money(100), "one item with Shift")
 end)
 
-T.test("ah tooltip: Shift over a combined bag stack prices what the tile shows", function()
+T.test("ah tooltip: a combined bag stack is priced as the tile shows", function()
     -- The bags show 20 + 20 + 11 of an item as one tile of 51; the tooltip's
     -- slot is only the first 20.
     local M = load()
@@ -116,9 +122,7 @@ T.test("ah tooltip: Shift over a combined bag stack prices what the tile shows",
     local tile = { dluiCount = 51 }
     local getOwner = GameTooltip.GetOwner
     GameTooltip.GetOwner = function() return tile end
-    stub.shift = true
     local rows = fill(link(HERB), true)
-    stub.shift = nil
     GameTooltip.GetOwner = getOwner
     T.eq(rows[2].right, DaylightUI.Widgets.Money(5100), "51 of them, as the tile says")
 end)
@@ -129,6 +133,33 @@ T.test("ah tooltip: the lines go in once when the post-call runs twice", functio
     fill(link(HERB))
     M.Tooltip.OnItem(GameTooltip, { hyperlink = link(HERB) })
     T.deq(lefts(GameTooltip.__rows), { "Auction", "Seen 1 min ago" })
+end)
+
+-- Seen by a player: Auctionator labels its line "Auction" too, and that hid
+-- Daylight UI's lines until Shift renamed Auctionator's to "Auction x20".
+T.test("ah tooltip: another addon's Auction line doesn't hide these", function()
+    local M = load()
+    M.Store.Record("US-PvE", tostring(HERB), 100, 60, NOW)
+    local tip = GameTooltip
+    tip:ClearLines()
+    tip.__link = link(HERB)
+    tip:AddLine("Peacebloom")
+    tip:AddDoubleLine("Auction", "49s")
+    for _, fn in ipairs(post[0] or {}) do fn(tip, { type = 0, hyperlink = link(HERB) }) end
+    T.deq(lefts(tip.__rows), { "Auction", "Auction", "Seen 1 min ago" })
+    T.eq(tip.__rows[3].right, DaylightUI.Widgets.Money(100), "Daylight UI's own price after Auctionator's")
+end)
+
+T.test("ah tooltip: a stack's Usual line names the count too", function()
+    local M = load()
+    M.Store.Record("US-PvE", tostring(HERB), 100, 60, NOW)
+    M.Setting = function() return true end
+    _G.C_Container = { GetContainerItemInfo = function() return { stackCount = 20 } end }
+    T.deq(lefts(fill(link(HERB), true)), { "Auction, stack of 20", "Usual, stack of 20", "Seen 1 min ago  ·  Shift: one item" })
+    stub.shift = true
+    local rows = fill(link(HERB), true)
+    stub.shift = nil
+    T.deq(lefts(rows), { "Auction, each", "Usual, each", "Seen 1 min ago" })
 end)
 
 -- Seen by a player: a recipe's tooltip showed the auction price of the item it
@@ -180,15 +211,15 @@ T.test("ah tooltip: the options switch the price lines off one by one", function
     local off = {}
     M.Setting = function(key) if off[key] then return false end return true end
     off.tooltipUsual = true
-    T.deq(lefts(fill(link(HERB), true)), { "Auction", "Seen 2 min ago  ·  Shift: the whole stack" })
+    T.deq(lefts(fill(link(HERB), true)), { "Auction, stack of 20", "Seen 2 min ago  ·  Shift: one item" })
     off.tooltipAge = true
-    T.deq(lefts(fill(link(HERB), true)), { "Auction", "Shift: the whole stack" })
+    T.deq(lefts(fill(link(HERB), true)), { "Auction, stack of 20", "Shift: one item" })
     off.tooltipStack = true
     stub.shift = true
     local rows = fill(link(HERB), true)
     stub.shift = nil
-    T.deq(lefts(rows), { "Auction" })
-    T.eq(rows[2].right, DaylightUI.Widgets.Money(100), "Shift does nothing with the stack switch off")
+    T.deq(lefts(rows), { "Auction, each" })
+    T.eq(rows[2].right, DaylightUI.Widgets.Money(100), "one item, Shift or not, with the stack switch off")
     off.tooltip = true
     T.deq(lefts(fill(link(HERB), true)), {})
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))

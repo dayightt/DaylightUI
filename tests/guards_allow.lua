@@ -163,7 +163,7 @@ return {
         ["DaylightUI_Bags/Slots.lua"] = 1,
         ["DaylightUI_Bags/Stack.lua"] = 1,
         ["DaylightUI_Bags/Swap.lua"] = 5,
-        ["DaylightUI_Bags/Viewer.lua"] = 2,
+        ["DaylightUI_Bags/Viewer.lua"] = 1,
         ["DaylightUI_Bags/Window.lua"] = 1,
         ["DaylightUI_Buffs/Auras.lua"] = 2,
         ["DaylightUI_Buffs/Bar.lua"] = 31,
@@ -238,7 +238,7 @@ return {
         ["DaylightUI_UnitFrames/GroupParts.lua"] = 4,
         ["DaylightUI_UnitFrames/Indicators.lua"] = 2,
         ["DaylightUI_UnitFrames/Texts.lua"] = 1,
-        ["DaylightUI_UnitFrames/UnitFrames.lua"] = 3,
+        ["DaylightUI_UnitFrames/UnitFrames.lua"] = 4,
         ["Dots.lua"] = 6,
         ["DotsDraw.lua"] = 1,
         ["EditMode.lua"] = 5,
@@ -281,7 +281,7 @@ return {
         ["Sound.lua"] = 1,
         ["DaylightUI_Tooltip/Rich/Panel.lua"] = 1, -- reads: UnitIsUnit for a portrait event's unit, may be refused
         ["DaylightUI_Tooltip/Rich/Rich.lua"] = 1, -- reads: the unit's difficulty for you, may be refused
-        ["Style.lua"] = 23, -- reads: sizes that may be secret (a slant compares them before skipping a layout)
+        ["Style.lua"] = 21, -- reads: sizes that may be secret (a slant compares them before skipping a layout)
         ["Taint.lua"] = 5,
         ["Threat.lua"] = 6, -- reads: the raid roster's main tank and another tank's threat state, either may be refused
         ["Tour.lua"] = 5,

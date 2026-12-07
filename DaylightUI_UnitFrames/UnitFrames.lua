@@ -29,6 +29,11 @@ for _, k in ipairs(ns.MEDIA_FRAMES) do
         m.fonts[t] = p .. ".font." .. t
         Media.RegisterSlot(m.fonts[t], "UnitFrames", k .. ".media." .. t .. "Font", "font")
     end
+    -- The level badge's number, on frames that have one. With "general" it uses the name font.
+    if type(ns.DEFAULTS[k].levelCircle) == "boolean" then
+        m.fonts.level = p .. ".font.level"
+        Media.RegisterSlot(m.fonts.level, "UnitFrames", k .. ".media.levelFont", "font", m.fonts.name)
+    end
     UF.MEDIA[k] = m
 end
 local function barAndFont(id, key)
@@ -212,6 +217,9 @@ UF.CREST_COLORS = { gold = { 0.94, 0.77, 0.31 }, silver = { 0.84, 0.86, 0.90 } }
 -- crest's color instead, and the status icons stand this far off its outer end.
 UF.BARE_ICON_GAP = 3
 UF.CREST_SIZE = 22
+-- With the elite dragon off the crest sits on the portrait's outer top corner,
+-- this share of the ring's radius out and up: the PvP flag's spot, mirrored.
+UF.CREST_RING = 0.82
 -- The helm as a share of the crest: inside the ring, or alone (its art's helm
 -- is 52 of 64 px, so the helm itself spans the whole crest).
 UF.CREST_EMBLEM = 0.72
@@ -455,7 +463,7 @@ UF.REZ_SIZE = 18
 -- How long the game leaves a rez offer open, in seconds.
 UF.REZ_OFFER = 60
 UF.READY_HOLD = 10
-UF.TAB_MAX = 0.6  -- fraction of the frame; longer names are cut short with "..."
+UF.TAB_MAX = 0.6  -- fraction of the frame; longer names lose letters (UF.WriteName)
 -- The name tab's border: half the frame's, but never too thin for the band.
 UF.TAB_BORDER = function(px) return math.max(3, math.floor(px / 2 + 0.5)) end
 
@@ -717,13 +725,174 @@ function UF.ClassIcon(token, style, picks)
     if own then return DUI.MEDIA .. own, 0, 1, 0, 1 end
 end
 
+-- A class icon for a player whose class the game keeps secret (battlegrounds).
+-- The class can't pick a file or look up the player's icon picks, and the
+-- client refuses a secret file name. So the portrait gets a copy per class,
+-- each with that class's icon, each in a clipping window hung off the end of
+-- an invisible bar whose value is the secret class id. Class X's window sits
+-- (id - X) slots right of the portrait, so only the right class's window
+-- covers it; the pictures stay on the portrait and the others clip away.
+-- Built the first time a hidden class shows, so only in battlegrounds.
+UF.HIDDEN_MAX_ID = 11 -- the highest class id (druid)
+
+local function hiddenIcons(p)
+    if p.hiddenIcons then return p.hiddenIcons end
+    local sel = CreateFrame("StatusBar", nil, p)
+    sel:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    sel:SetStatusBarColor(0, 0, 0, 0)
+    sel:SetMinMaxValues(0, UF.HIDDEN_MAX_ID)
+    local h = { sel = sel, wins = {}, icons = {}, masks = {}, slot = 0 }
+    local fill = sel:GetStatusBarTexture()
+    for token in pairs(DUI.Gradients.CLASS_IDS) do
+        if UF.CLASS_ICONS[token] then
+            local win = CreateFrame("Frame", nil, p)
+            win:SetClipsChildren(true)
+            local icon = win:CreateTexture(nil, "ARTWORK")
+            icon:SetPoint("CENTER", p, "CENTER", 0, 0)
+            local mask = win:CreateMaskTexture()
+            mask:SetPoint("CENTER", p, "CENTER", 0, 0)
+            icon:AddMaskTexture(mask)
+            h.wins[token], h.icons[token], h.masks[token] = win, icon, mask
+        end
+    end
+    h.fill = fill
+    p.hiddenIcons = h
+    return h
+end
+
+function UF.HideHiddenIcons(p)
+    local h = p.hiddenIcons
+    if not h then return end
+    h.sel:Hide()
+    for _, win in pairs(h.wins) do win:Hide() end
+end
+
+-- Shows the copies for secret class id on f's portrait.
+function UF.ShowHiddenIcons(f, id)
+    local p = f.portrait
+    local h = hiddenIcons(p)
+    -- A slot as big as anything the crop lets show, so a window covers it.
+    local slot = math.ceil(math.max(p.classSize or 0, p.maskW or 0, p.maskH or 0)) + 2
+    if slot ~= h.slot then
+        h.slot = slot
+        h.sel:SetSize(UF.HIDDEN_MAX_ID * slot, slot)
+        h.sel:ClearAllPoints()
+        h.sel:SetPoint("LEFT", p, "CENTER", -slot / 2, 0)
+        for token, win in pairs(h.wins) do
+            local off = -(DUI.Gradients.CLASS_IDS[token] - 1) * slot
+            win:ClearAllPoints()
+            win:SetPoint("TOPRIGHT", h.fill, "TOPRIGHT", off, 0)
+            win:SetPoint("BOTTOMRIGHT", h.fill, "BOTTOMRIGHT", off, 0)
+            win:SetWidth(slot)
+        end
+    end
+    h.sel:SetValue(id)
+    h.sel:Show()
+    local mirror = f.spec.slant == "left"
+    for token, win in pairs(h.wins) do
+        local icon, mask = h.icons[token], h.masks[token]
+        local file, l, r, t, b = UF.ClassIcon(token, f.iconStyle, f.classIcons)
+        icon:SetTexture(file)
+        if mirror then l, r = r, l end
+        icon:SetTexCoord(l or 0, r or 1, t or 0, b or 1)
+        icon:SetSize(p.classSize, p.classSize)
+        mask:SetTexture(p.maskFile, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetSize(p.maskW, p.maskH)
+        icon:Show()
+        -- Over the portrait's own icon, under the ring.
+        win:SetFrameLevel(p:GetFrameLevel() + 1)
+        win:Show()
+    end
+end
+
+local function isSecret(v) return issecretvalue ~= nil and issecretvalue(v) end
+
+-- NPC portraits: one pick for what NPCs show on every frame with a portrait,
+-- over the frame's own portrait setting: their face, their model, or a set of
+-- icons (Daylight UI's own, or a plugin's from DaylightUI.API's
+-- AddNpcPortraits). An icon set is a creature icon for anything you can
+-- attack, by its creature type, and one friendly icon for the rest. The type
+-- icons sit on a 4 x 4 sheet where cell N is creature type ID N, so a type the
+-- game keeps secret (PvP, restricted maps) still picks its cell, since
+-- SetSpriteSheetCell takes a secret cell. Types without an icon of their own
+-- share the nearest one, and "Not specified" is the plain hostile icon. A
+-- mirrored copy of the sheet serves a portrait at a frame's right end.
+UF.NPC_CELLS, UF.NPC_UNKNOWN = 16, 10
+UF.NPC_ICONS = {
+    daylight = { friendly = DUI.MEDIA .. "npc\\friendly.png", foes = DUI.MEDIA .. "npc\\sheet.png",
+                 foesMirror = DUI.MEDIA .. "npc\\sheet-flip.png", size = 256 },
+}
+-- Menu words, translated by the options window like every menu's.
+UF.NPC_LOOKS = { ["2d"] = "2D portrait", ["3d"] = "3D portrait", daylight = "Daylight UI icons" }
+UF.NPC_LOOK_ORDER = { "2d", "3d", "daylight" }
+
+local function pluginNpcSets()
+    local R = DUI.APIReport
+    return type(R) == "table" and R.NpcPortraits and R.NpcPortraits() or {}
+end
+
+-- The NPC portrait menu: the built-in looks, then each plugin's sets. A saved
+-- pick whose plugin is off still reads by its name.
+function UF.NpcLookChoices()
+    local values, order = {}, {}
+    for _, k in ipairs(UF.NPC_LOOK_ORDER) do values[k], order[#order + 1] = UF.NPC_LOOKS[k], k end
+    for _, s in ipairs(pluginNpcSets()) do values[s.key], order[#order + 1] = s.label, s.key end
+    local saved = DUI:Get("UnitFrames", "portraits.npcLook")
+    if type(saved) == "string" and not values[saved] then values[saved] = saved:match(":(.+)$") or saved end
+    return values, order
+end
+
+-- The icon set for a pick: Daylight UI's own, or a plugin's. A plugin that's
+-- off leaves Daylight UI's in its place until it's back.
+function UF.NpcIconSet(look)
+    for _, s in ipairs(pluginNpcSets()) do
+        if s.key == look then return s end
+    end
+    return UF.NPC_ICONS[look] or UF.NPC_ICONS.daylight
+end
+
+-- What u shows in f's portrait as an NPC: "2d", "3d", "icons", or nil when the
+-- frame shows it its own way (NPC portraits off, a player, a sample).
+function UF.NpcLook(f, u)
+    local look = f.npcLook
+    if type(look) ~= "string" or f.test or type(u) ~= "string" then return nil end
+    local isPlayer = UnitIsPlayer(u)
+    if isSecret(isPlayer) or isPlayer ~= false or UnitExists(u) ~= true then return nil end
+    if look == "2d" or look == "3d" then return look end
+    return "icons"
+end
+
+-- Puts u's NPC icon from f's picked set on tex.
+function UF.NpcIcon(f, tex, u, mirror)
+    local set = UF.NpcIconSet(f.npcLook)
+    local attack = UnitCanAttack("player", u)
+    if isSecret(attack) or attack ~= true then
+        tex:SetTexture(set.friendly)
+        if mirror then tex:SetTexCoord(1, 0, 0, 1) else tex:SetTexCoord(0, 1, 0, 1) end
+        return
+    end
+    local _, id = UnitCreatureType(u)
+    if not isSecret(id) and (type(id) ~= "number" or id < 1 or id > UF.NPC_CELLS or id % 1 ~= 0) then
+        id = UF.NPC_UNKNOWN
+    end
+    tex:SetTexture(mirror and set.foesMirror or set.foes)
+    tex:SetSpriteSheetCell(id, 4, 4, set.size, set.size)
+end
+
+-- Hands a frame the portrait settings it draws with (portraits = the saved
+-- portraits table, nil for none).
+function UF.WearIcons(f, portraits)
+    local p = type(portraits) == "table" and portraits or nil
+    f.iconStyle, f.classIcons = p and p.icons, p and p.classIcons
+    f.npcLook = p and p.npc == true and (p.npcLook or "daylight") or nil
+end
+
 -- For other areas (chat whisper portraits): a class's icon as the unit frames'
 -- Class icons setting picks it (Daylight UI's own, or a Jiberish style).
 function DUI.ClassIcon(token)
     return UF.ClassIcon(token, DUI:Get("UnitFrames", "portraits.icons"), DUI:Get("UnitFrames", "portraits.classIcons"))
 end
 
-local function isSecret(v) return issecretvalue ~= nil and issecretvalue(v) end
 
 -- Incoming heals and absorbs: bars hung off the end of the health fill (heals
 -- first, absorbs after), fed the client's amounts untouched since they may be
@@ -827,11 +996,11 @@ function UF.Build(f, spec)
     UF.HookTooltip(f)
     -- Its own copy of the spec's shell options, since UF.ApplyShell and the
     -- aggro colors write into them and raid tiles share one spec.
-    local opts
-    if spec.shell then
-        opts = {}
-        for key, v in pairs(spec.shell) do opts[key] = v end
-    end
+    local opts = {}
+    for key, v in pairs(spec.shell or {}) do opts[key] = v end
+    -- Aggro can color its border from a secret flag: the border glow readies
+    -- its alarm ring before a fight.
+    opts.glowAlarm = true
     Style.Shell(f, opts)
     local media = UF.MediaOf(spec)
     f.media = media
@@ -894,7 +1063,7 @@ function UF.Build(f, spec)
         f.tabClip:SetFrameLevel(overlay:GetFrameLevel() + 1)
         f.tab = CreateFrame("Frame", nil, f.tabClip)
         f.tab:SetFrameLevel(overlay:GetFrameLevel() + 1)
-        Style.Shell(f.tab, { borderPx = UF.TAB_BORDER })
+        Style.Shell(f.tab, { borderPx = UF.TAB_BORDER, glowAlarm = true })
         if spec.slant then Style.Slant(f.tab, nil, 0) end
         f.nameText = Style.Text(f.tab, 12, "CENTER", media.fonts.name)
     else
@@ -1065,22 +1234,32 @@ end
 -- portrait changes level: its offset is noted the first time it is seen, before
 -- the portrait moves, and set again outright, so the ring stays over the band
 -- whether or not the client moves children along with their parent.
+-- A frame's level, or nil for one the game has locked: its own frames can sit
+-- inside Daylight UI's (an aura icon it draws there) and refuse every call from
+-- an addon while auras are secret. Those are left where the game puts them.
+local function levelOf(frame)
+    local ok, level = pcall(frame.GetFrameLevel, frame)
+    if ok and type(level) == "number" and not isSecret(level) then return level end
+end
 local function noteLevels(frame)
     for _, c in ipairs({ frame:GetChildren() }) do
-        if type(c.levelOffset) == "nil" then c.levelOffset = c:GetFrameLevel() - frame:GetFrameLevel() end
-        noteLevels(c)
+        local level = levelOf(c)
+        if level then
+            if type(c.levelOffset) == "nil" then c.levelOffset = level - frame:GetFrameLevel() end
+            noteLevels(c)
+        end
     end
 end
 -- A frame a player placed in Layers keeps its level (c.layerOwn).
 local function relevel(frame)
     for _, c in ipairs({ frame:GetChildren() }) do
-        if c.levelOffset and not c.layerOwn then
+        if c.levelOffset and not c.layerOwn and levelOf(c) then
             c:SetFrameLevel(frame:GetFrameLevel() + c.levelOffset)
             relevel(c)
         end
     end
 end
-UF.NoteLevels, UF.Relevel = noteLevels, relevel
+UF.NoteLevels, UF.Relevel, UF.LevelOf = noteLevels, relevel, levelOf
 
 -- Puts the portrait, and the status icons that ride on it, on the frame or in
 -- its holder. Pieces inside the secure frame can't be anchored to a frame of
@@ -1369,6 +1548,43 @@ function UF.MeasureText(fs, text)
     if type(sw) == "number" and not isSecret(sw) then return sw end
 end
 
+-- The room a name has, kept as it's given: read back from the text it can
+-- come back secret once the text has shown a secret name. A secret name
+-- can't be measured or shortened, so it gets no width at all and the client
+-- never cuts it with "..." (the game hides only first names, which fit),
+-- unless Max name length caps it.
+function UF.NameWidth(f, w)
+    f.nameRoom = w
+    local n = f.nameLimitLen
+    if f.nameSecret and not (f.spec and f.spec.group) and not (type(n) == "number" and n > 0) then w = 0 end
+    f.nameText:SetWidth(w)
+end
+
+-- Writes a unit's name and sizes what holds it. A name too wide for its room
+-- loses whole letters off its end, never ending in "...".
+function UF.WriteName(f, full)
+    local function write(text)
+        local name = UF.NameText(f, UF.LimitName(text, f.nameLimitLen))
+        f.nameSecret = isSecret(name)
+        f.nameText:SetText(name)
+        if f.tab then UF.SizeTab(f, name) elseif f.nameTag then UF.SizeNameTag(f, name) end
+        return name
+    end
+    local name = write(full)
+    if isSecret(full) or type(full) ~= "string" then return name end
+    local function fits(text)
+        local sw, room = UF.MeasureText(f.nameText, text), f.nameRoom
+        return not sw or type(room) ~= "number" or room <= 1 or sw <= room
+    end
+    local plain = UF.LimitName(full, f.nameLimitLen)
+    if fits(plain) then return name end
+    for n = (strlenutf8 and strlenutf8(plain) or #plain) - 1, 1, -1 do
+        local cut = UF.LimitName(plain, n)
+        if fits(cut) or n == 1 then return write(cut) end
+    end
+    return name
+end
+
 function UF.NameCap(f, w)
     local n = f.nameLimitLen
     if not f.nameSecret or type(n) ~= "number" or n <= 0 then return w end
@@ -1401,8 +1617,7 @@ function UF.SizeNameTag(f, name)
     end
     w = Pixel.Snap(f, math.max(30, w))
     tag:SetWidth(w)
-    -- A name too long for the tab is cut short with "...".
-    f.nameText:SetWidth(math.max(1, w - extra + 2))
+    UF.NameWidth(f, math.max(1, w - extra + 2))
 end
 
 -- The tab sits where the name would, flush on the tile's edge above or below
@@ -1546,8 +1761,11 @@ end
 
 -- Writes a piece's own (or General's, for nil) border, corners and shadow into
 -- shell s. The next Slant lays it out. Returns its border in px.
-function UF.WriteShell(s, own)
+-- part: the piece's border settings, own or not: its Border glow menu lives
+-- there and is read whichever border it wears.
+function UF.WriteShell(s, own, part)
     if s then
+        s.opts.glowFrom = type(part) == "table" and part or nil
         s.opts.borderPx = own and tonumber(own.borderPx) or nil
         s.opts.cornerPx = own and tonumber(own.cornerPx) or nil
         s.opts.shadowPx = own and tonumber(own.shadowPx) or nil
@@ -1570,6 +1788,12 @@ function UF.ApplyShell(f, cfg)
     s.opts.borderAlpha = own and tonumber(own.borderAlpha) or base.borderAlpha
     -- Its own Border color and Shadow color (Style.RestColors).
     s.opts.colorsFrom = own
+    -- Its Border glow menu, read whether or not the border is its own.
+    local part = type(cfg.shell) == "table" and cfg.shell or nil
+    s.opts.glowFrom = part
+    -- Glow color "the unit's class or reaction" asks which pair that is.
+    f.glowKeyOf = f.glowKeyOf or function() return UF.GradientKey(f) end
+    s.opts.glowKey = f.glowKeyOf
     local tabPx = UF.TAB_BORDER
     if own then
         local px = tonumber(own.borderPx) or 0
@@ -1590,8 +1814,10 @@ function UF.ApplyShell(f, cfg)
                 ts.opts.cornerPx = own and tonumber(own.cornerPx) or nil
                 ts.opts.shadowPx = nil
             end
-            -- The tab and tags wear the frame's border colors.
+            -- The tab and tags wear the frame's border colors and its glow; a
+            -- style's power line wears the power bar's.
             ts.opts.colorsFrom = own
+            ts.opts.glowFrom = tab == f.line and (type(cfg.glowPower) == "table" and cfg.glowPower or nil) or part
             ts.opts.borderAlpha = own and tonumber(own.borderAlpha) or nil
         end
     end
@@ -1825,6 +2051,7 @@ function UF.Layout(f, cfg, text, keepSize)
     f.showMarker, f.showClassification = cfg.showMarker, cfg.showClassification
     f.crestCircle = cfg.crestCircle ~= false
     f.eliteOutline = cfg.eliteOutline ~= false
+    f.eliteDragon = cfg.eliteDragon ~= false
     if f.markerSpot then
         -- At a spot (tiles, a party button in corner mode, or moved): small.
         f.markerSize = cfg.markerSize or UF.CORNER_ICON
@@ -1952,6 +2179,7 @@ function UF.Layout(f, cfg, text, keepSize)
         if f.cost then f.cost:Hide() end
     end
     f.showThreat = cfg.showThreat ~= false
+    f.threatGlow, f.threatRingGlow = cfg.threatGlow == true, cfg.threatRingGlow == true
     f.threatKept = nil   -- a new layout or setting: the threat look is drawn again
     UF.LayoutPrediction(f)
 
@@ -1960,6 +2188,7 @@ function UF.Layout(f, cfg, text, keepSize)
     f.healthFormat = cfg.healthText or "percent"
     f.percentSign = cfg.percentSign == true
     f.hideFullHealth = cfg.hideFullHealth == true
+    f.showDead = cfg.showDead ~= false
     f.powerFormat = cfg.powerFormat or "value"
     f.powerPercentSign = cfg.powerPercentSign == true
     f.hideFullPower = cfg.hideFullPower == true
@@ -2003,7 +2232,13 @@ function UF.Layout(f, cfg, text, keepSize)
     UF.LayoutPortrait(f, cfg)
     UF.PlacePortraitClick(f)
     if f.backdrop then UF.LayoutBackdrop(f, cfg, side, cut) end
-    f.crestOnTab = not (f.portrait and f.portrait:IsShown())
+    -- The crest at home: nowhere beside the dragon, on the portrait's corner with
+    -- the dragon off, else on the name tab, which then keeps room for it.
+    f.crestSpot = ns.Spots.Valid(cfg.crestPos) and cfg.crestPos or nil
+    f.crestNudge = { x = tonumber(cfg.crestX) or 0, y = tonumber(cfg.crestY) or 0 }
+    local ringed = ((f.portrait and f.portrait:IsShown()) or f.portraitAway) and true or false
+    f.crestOnRing = ringed and not f.eliteDragon and not f.iconsStay and not f.crestSpot
+    f.crestOnTab = not f.crestSpot and not f.crestOnRing and not (ringed and f.eliteDragon)
     f.showLevel, f.showLeader, f.showResting = cfg.showLevel ~= false, cfg.showLeader ~= false, cfg.showResting ~= false
     f.levelCircle = cfg.levelCircle ~= false
     f.showPvP = cfg.showPvP ~= false
@@ -2012,6 +2247,9 @@ function UF.Layout(f, cfg, text, keepSize)
     f.levelSpot = ns.Spots.Valid(cfg.levelPos) and cfg.levelPos or nil
     f.levelFoot = cfg.levelPos == "foot"
     f.levelNudge = { x = tonumber(cfg.levelX) or 0, y = tonumber(cfg.levelY) or 0 }
+    -- The level number's own size (0 fits it to the badge) and color.
+    f.levelPx = tonumber(cfg.levelTextSize) or 0
+    f.levelColorMode, f.levelCustom = cfg.levelColor, cfg.levelCustom
     -- The resting Zzz: at home on the ring or name tab, or any Spots spot.
     f.restSpot = ns.Spots.Valid(cfg.restPos) and cfg.restPos or nil
     f.restNudge = { x = tonumber(cfg.restX) or 0, y = tonumber(cfg.restY) or 0 }
@@ -2054,15 +2292,31 @@ function UF.Layout(f, cfg, text, keepSize)
         -- ring shows elite status instead.
         local outerRight = f.spec.slant == "left"
         f.crest:ClearAllPoints()
-        -- With no tab showing (a backdrop, or the name on the bar) the badge sits
-        -- on the frame's own outer corner, out of the tab's clip so none of it is
-        -- cut off. It is the elite's one sign there in a fight, when aggro takes
-        -- the border.
-        local onFrame = f.backdropOn or not f.tab:IsShown()
-        local on = onFrame and f or f.tab
-        f.crest:SetParent(onFrame and f.overlay or f.tabClip)
-        f.crest:SetPoint("CENTER", on, "TOP" .. (outerRight and "RIGHT" or "LEFT"), 0, 0)
-        f.crest:SetFrameLevel(f.tab:GetFrameLevel() + 4)
+        if f.crestSpot then
+            -- Moved to a spot of its own, like the level badge.
+            local at = ns.Spots.Layout(f.crestSpot, "center", ns.AuraGroups.Box(f, cfg), f.crestNudge)
+            f.crest:SetParent(f.overlay)
+            f.crest:SetPoint(at.point, f, at.relPoint, at.x, at.y)
+            f.crest:SetFrameLevel(f.tab:GetFrameLevel() + 4)
+        elseif f.crestOnRing then
+            -- It rides with the portrait's icons, so it follows a portrait placed
+            -- on its own.
+            local p = f.portrait
+            local R = p:GetWidth() / 2
+            f.crest:SetParent(f.status)
+            f.crest:SetPoint("CENTER", p, "CENTER", (outerRight and 1 or -1) * R * UF.CREST_RING, R * UF.CREST_RING)
+            f.crest:SetFrameLevel(f.status:GetFrameLevel() + 1)
+        else
+            -- With no tab showing (a backdrop, or the name on the bar) the badge sits
+            -- on the frame's own outer corner, out of the tab's clip so none of it is
+            -- cut off. It is the elite's one sign there in a fight, when aggro takes
+            -- the border.
+            local onFrame = f.backdropOn or not f.tab:IsShown()
+            local on = onFrame and f or f.tab
+            f.crest:SetParent(onFrame and f.overlay or f.tabClip)
+            f.crest:SetPoint("CENTER", on, "TOP" .. (outerRight and "RIGHT" or "LEFT"), 0, 0)
+            f.crest:SetFrameLevel(f.tab:GetFrameLevel() + 4)
+        end
         f.crest:SetSize(UF.CREST_SIZE, UF.CREST_SIZE)
         UF.CrestLook(f)
     end
@@ -2078,6 +2332,9 @@ function UF.Layout(f, cfg, text, keepSize)
     f.fxCfg = cfg
     DUI.BarFx.Apply(f.health)
     if f.power then DUI.BarFx.Apply(f.power) end
+    -- The ghost bars take the new shape (UF.LayGhost).
+    UF.LayGhost(f.health)
+    if f.power then UF.LayGhost(f.power) end
     UF.Painted(f)
 end
 
@@ -2358,9 +2615,12 @@ function UF.RingShape(f, cfg)
     local free = UF.PORTRAIT_FREE[f.spec.unit] and cfg.portraitAt == "free"
     -- An options preview has no holder, so a portrait on its own leaves it,
     -- as a power bar on its own does.
+    -- away: the portrait it leaves off, so what rides with it (the crest) stays
+    -- off the preview too instead of falling back onto the bar.
+    local away = (free and not holder and mode ~= "none" and cfg.enabled ~= false) and true or false
     if free and not holder then mode = "none" end
     free = (free and mode ~= "none" and cfg.enabled ~= false) and true or false
-    local ring = { mode = mode, free = free }
+    local ring = { mode = mode, free = free, away = away }
     if mode == "none" then return ring end
     local outerRight = f.spec.slant == "left"
     local portraitScale = tonumber(cfg.portraitScale) or 1
@@ -2444,6 +2704,7 @@ function UF.LayoutPortrait(f, cfg)
     f.ringInset = 0
     f.ringReach = 0
     f.portraitOverlap = 0
+    f.portraitAway = nil
     local shell = Style.GetShell(f)
     if shell then shell.opts.coveredEnd, shell.opts.noLit = nil, nil end
     if not p then
@@ -2454,7 +2715,8 @@ function UF.LayoutPortrait(f, cfg)
     local ring = UF.RingShape(f, cfg)
     local mode = ring.mode
     f.portraitFree = ring.free
-    f.iconsStay = f.portraitFree and cfg.portraitIconsStay == true
+    f.portraitAway = ring.away or nil
+    f.iconsStay = (f.portraitFree or f.portraitAway) and cfg.portraitIconsStay == true
     UF.HomePortrait(f)
     if holder then
         holder.want = f.portraitFree
@@ -2552,6 +2814,12 @@ function UF.LayoutPortrait(f, cfg)
     p.model:ClearAllPoints()
     -- How big the ring's soft shadow is next to the one it was drawn with.
     local shadowK = UF.RingShadow(f, cfg)
+    -- The border glow takes the shadow's place round the classic ring, in a
+    -- halo drawn for the ring's shape that reaches the glow's size past it.
+    -- The shadow's own art scaled up lit half the frame.
+    f.glowPortrait = type(cfg.glowPortrait) == "table" and cfg.glowPortrait or nil
+    local ringGlow = not socket and UF.RingGlow(f, true) or nil
+    local glowReach = ringGlow and Pixel.Px(at, ringGlow.px)
     local edge = flat and 0 or 2
     if shapeArt then
         -- The opening is the outer shape scaled down, so one image of it
@@ -2565,6 +2833,8 @@ function UF.LayoutPortrait(f, cfg)
         p.shadow:SetTexture(glow)
         p.halo:SetTexture(glow)
         p.mask:SetSize(box + 2 * D, box)
+        -- A plain copy of the crop, for a hidden class's icon copies.
+        p.maskFile, p.maskW, p.maskH = hole, box + 2 * D, box
         p.disc:SetSize(box + edge + 2 * D, box + edge)
         if socket then
             -- Black from the frame's band in to the picture: the gap and the
@@ -2573,6 +2843,10 @@ function UF.LayoutPortrait(f, cfg)
             p.disc:SetSize(back + 2 * D, back)
         end
         local shadow = half * (2 + 2.2 * (shadowK or 0))
+        if ringGlow then
+            shadow = 2 * (half + glowReach)
+            p.shadow:SetTexture(DUI.ShellGlow.RingArt(shapeArt, half, glowReach))
+        end
         p.shadow:SetSize(shadow + 2 * D, shadow)
         p.halo:SetSize(UF.SQUARE_HALO * half + 2 * D, UF.SQUARE_HALO * half)
         p.haloPeak = UF.HALO_ALPHA * UF.SQUARE_HALO_DIM
@@ -2589,6 +2863,10 @@ function UF.LayoutPortrait(f, cfg)
         p.shadow:SetTexture(DUI.MEDIA .. "crest-glow.png")
         p.halo:SetTexture(DUI.MEDIA .. "crest-glow.png")
         local shadow = R * (2 + 0.6 * (shadowK or 0))
+        if ringGlow then
+            shadow = 2 * (R + glowReach)
+            p.shadow:SetTexture(DUI.ShellGlow.RingArt(nil, R, glowReach))
+        end
         p.shadow:SetSize(shadow, shadow)
         p.halo:SetSize(UF.HALO_SIZE * R, UF.HALO_SIZE * R)
         p.haloPeak = UF.HALO_ALPHA
@@ -2601,6 +2879,8 @@ function UF.LayoutPortrait(f, cfg)
             p.mask:SetTexture(ns.Socket.DISC, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         end
         p.mask:SetSize(2 * inner, 2 * inner)
+        p.maskFile = socket and ns.Socket.DISC or DUI.MEDIA .. "crest-disc.png"
+        p.maskW, p.maskH = 2 * inner, 2 * inner
         -- The model's corners reach just under the ring's outer edge.
         -- Never past the ring's outer edge, where the frame's band begins.
         local side = 2 * Rk * math.min(1 / math.sqrt(2), math.max(0.97 / math.sqrt(2), UF.RIM_SOLID * rimOuter + 0.001))
@@ -2624,7 +2904,19 @@ function UF.LayoutPortrait(f, cfg)
         p.fill:SetSwipeTexture(f.ringFile)
     end
     -- One shadow: the socket's, under the join, replaces the ring's own.
-    p.shadow:SetShown(not socket and type(shadowK) == "number")
+    p.shadow:SetShown(not socket and (ringGlow or type(shadowK) == "number") and true or false)
+    if ringGlow then
+        -- The ring sweeps the glow's two colors across itself, its light too.
+        local lo, hi = DUI.ShellGlow.Colors(ringGlow, Style.GetShell(f), f.ringGlowOver)
+        DUI.ShellGlow.PaintOne(p.shadow, lo, hi, ringGlow.a)
+        p.shadow:SetBlendMode(ringGlow.blend)
+    else
+        p.shadow:SetVertexColor(0, 0, 0, 0.8)
+        p.shadow:SetBlendMode("BLEND")
+    end
+    -- A shadow falls a pixel down; a glow is light all round, as thick on top.
+    p.shadow:ClearAllPoints()
+    p.shadow:SetPoint("CENTER", p, "CENTER", 0, ringGlow and 0 or -1)
     -- The socket's black backing reaches out to the frame's band, so the aggro
     -- glow goes above it there, or the backing hides it right round the ring.
     p.halo:SetDrawLayer("BACKGROUND", socket and 1 or -7)
@@ -2647,7 +2939,10 @@ function UF.LayoutPortrait(f, cfg)
     -- ring's end they're removed once the ring reaches past the corner's curve
     -- along the bar's top and bottom edges (a small ring leaves them showing).
     -- A square's inner side is straight, so it covers them all the way down.
-    local top = f:GetHeight() / 2 + math.abs(f.portraitY)
+    -- The caps sit inside the border, so a thick border's are well within a
+    -- ring that doesn't reach past the corner along the frame's outer edge.
+    local T = shell and Pixel.Px(f, Style.BorderPx(f)) or 0
+    local top = f:GetHeight() / 2 + math.abs(f.portraitY) - T
     local corner = Pixel.Px(f, shell and shell.opts.cornerPx or DUI:Get("general", "cornerPx") or 0)
     local along = shapeArt and (half + D) or math.sqrt(math.max(0, R * R - top * top))
     if shell and half > top and along - off >= corner then
@@ -2775,13 +3070,48 @@ local function ringColors(f, mode)
     return mode, lo, hi, sr, sg, sb
 end
 
+-- The classic ring's border glow: the portrait's own menu, else the frame's.
+-- nil with the 2.0 look (its ring is the frame's border, lit there).
+function UF.RingGlow(f, classic)
+    local Glow = DUI.ShellGlow
+    local s = Style.GetShell(f)
+    if not (Glow and s) or (f.socketOn and not classic) then return nil end
+    if f.glowPortrait then return Glow.OfPart(f.glowPortrait) end
+    return Glow.Of(s)
+end
+
+-- A glow in the unit's own colors follows the unit: a new target, a changed
+-- reaction. Colors only, so it runs in a fight too.
+function UF.PaintUnitGlow(f)
+    local key = UF.GradientKey(f)
+    if f.glowKeySeen == key then return end
+    f.glowKeySeen = key
+    local s = Style.GetShell(f)
+    if not s then return end
+    local body, ring = s.opts.glowFrom, f.glowPortrait
+    if not ((type(body) == "table" and body.glowColor == "unit") or (ring and ring.glowColor == "unit")) then return end
+    Style.PaintShellColors(s)
+    ns.Socket.Repaint(f)
+end
+
 function UF.PaintRing(f)
     local p = f.portrait
     if not (p and p:IsShown()) then return end
     local mode, lo, hi, sr, sg, sb = ringColors(f)
     local file, lit = f.ringFile or UF.RING_FILE, f.ringLitFile or UF.RING_LIT_FILE
+    local glow = not UF.Owned(f, "ring") and UF.RingGlow(f)
+    local glo, ghi
+    if glow then
+        -- The ring's light, which the layout painted for the unit it had then.
+        glo, ghi = DUI.ShellGlow.Colors(glow, Style.GetShell(f), f.ringGlowOver)
+        DUI.ShellGlow.PaintOne(p.shadow, glo, ghi, glow.a)
+    end
     if UF.Owned(f, "ring") then
         -- A plugin colors the ring; the threat band and pulse over it stay.
+    elseif glow and glow.lit then
+        -- The border glow lights the ring itself, in its two colors.
+        p.ring:SetTexture(lit)
+        DUI.ShellGlow.PaintOne(p.ring, glo, ghi, 1)
     elseif type(sr) ~= "nil" then
         p.ring:SetTexture(lit)
         p.ring:SetVertexColor(sr, sg, sb, 1)
@@ -2921,6 +3251,17 @@ function UF.UpdateBackdrop(f)
         Style.Gradient(b.fade, "HORIZONTAL", k[1], k[2], k[3], 0, k[1], k[2], k[3], 1)
     end
     local mode = f.backdropMode
+    -- An NPC wears the NPC portrait pick over the frame's own.
+    local npc = not sample and mode ~= "none" and UF.NpcLook(f, u)
+    if npc == "icons" then
+        UF.NpcIcon(f, b.art, u, outerRight)
+        b.model:Hide()
+        b.art:Show()
+        b.fade:Show()
+        return
+    elseif npc then
+        mode = npc
+    end
     if mode == "class" then
         local isPlayer, token
         if sample then
@@ -2964,7 +3305,8 @@ function UF.UpdateBackdrop(f)
     b.fade:Hide()
 end
 
--- Class icons for players, faces for NPCs or when the class is secret.
+-- Class icons for players, the NPC portrait pick for NPCs, faces when the
+-- class is secret.
 function UF.UpdatePortrait(f)
     if f.backdrop then UF.UpdateBackdrop(f) end
     local p = f.portrait
@@ -2974,6 +3316,19 @@ function UF.UpdatePortrait(f)
     -- A sample shows its class icon. Faces and models come from you.
     local u = sample and "player" or f.unitToken
     local mode = f.portraitMode
+    UF.HideHiddenIcons(p)
+    -- An NPC wears the NPC portrait pick over the frame's own.
+    local npc = not sample and UF.NpcLook(f, u)
+    if npc == "icons" then
+        UF.NpcIcon(f, p.icon, u, f.spec.slant == "left")
+        p.model:Hide()
+        p.rim:Hide()
+        p.icon:SetSize(p.classSize, p.classSize)
+        p.icon:Show()
+        return
+    elseif npc then
+        mode = npc
+    end
     if mode == "class" then
         local isPlayer, token
         if sample then
@@ -2994,6 +3349,15 @@ function UF.UpdatePortrait(f)
             p.icon:SetTexCoord(l, r, t, b)
             p.icon:SetSize(p.classSize, p.classSize)
             p.icon:Show()
+            return
+        end
+        local hiddenID
+        if not sample then hiddenID = DUI.Gradients.HiddenClassID(u) end
+        if type(hiddenID) ~= "nil" and p.maskFile then
+            p.model:Hide()
+            p.rim:Hide()
+            p.icon:Hide()
+            UF.ShowHiddenIcons(f, hiddenID)
             return
         end
         mode = "2d"
@@ -3055,13 +3419,13 @@ function UF.PlaceBarName(f)
     end
     f.nameText:ClearAllPoints()
     UF.PlaceText(f.nameText, outer, f.health, outer, sign * (pad + markerW), 0, f.barNameX, f.barNameY)
-    f.nameText:SetWidth(UF.NameCap(f, math.max(1, f:GetWidth() * 0.5 - pad - markerW)))
+    UF.NameWidth(f, UF.NameCap(f, math.max(1, f:GetWidth() * 0.5 - pad - markerW)))
     f.nameText:SetJustifyH(outer)
 end
 
 -- A name row: the name at the row's outer end, after the raid marker (and the crest
 -- when it sits there), level with the health number at the inner end, which
--- keeps the rest of the row. A long name is cut short with "...".
+-- keeps the rest of the row. A long name loses letters to fit (UF.WriteName).
 function UF.PlaceRowName(f)
     local outerRight = f.spec.slant == "left"
     local outer = outerRight and "RIGHT" or "LEFT"
@@ -3074,7 +3438,7 @@ function UF.PlaceRowName(f)
     end
     f.nameText:ClearAllPoints()
     f.nameText:SetPoint("BOTTOM" .. outer, f.tab, "BOTTOM" .. outer, sign * (crestW + markerW), UF.ROW_TEXT_LIFT)
-    f.nameText:SetWidth(UF.NameCap(f, math.max(1, f.tab:GetWidth() * UF.ROW_NAME_SHARE - crestW - markerW)))
+    UF.NameWidth(f, UF.NameCap(f, math.max(1, f.tab:GetWidth() * UF.ROW_NAME_SHARE - crestW - markerW)))
     f.nameText:SetJustifyH(outer)
 end
 
@@ -3096,7 +3460,7 @@ function UF.PlaceCardName(f)
     f.nameText:ClearAllPoints()
     f.nameText:SetPoint("TOP" .. outer, f, "TOP" .. outer, sign * (T + pad + crestW + markerW) + f.barNameX,
         -(T + pad) + f.barNameY)
-    f.nameText:SetWidth(UF.NameCap(f, math.max(1, f:GetWidth() * UF.CARD_NAME_SHARE - crestW - markerW)))
+    UF.NameWidth(f, UF.NameCap(f, math.max(1, f:GetWidth() * UF.CARD_NAME_SHARE - crestW - markerW)))
     f.nameText:SetJustifyH(outer)
 end
 
@@ -3144,10 +3508,13 @@ function UF.SizeTab(f, name)
         w = fw - (f.tabInset or 0) - (f.cut or 0)
     elseif f.tabWidth == "fixed" then
         w = math.min(f.tabWidthPx or 90, fw)
-    elseif isSecret(name) or name == nil then
-        w = fw * 0.5
+    elseif isSecret(name) then
+        -- Can't be measured: the whole frame, so it shows whole (UF.NameWidth).
+        w = fw - (f.tabInset or 0) - (f.cut or 0)
         local cap = UF.NameCap(f, 0)
         if cap > 0 then w = math.min(w, cap + extra) end
+    elseif type(name) == "nil" then
+        w = fw * 0.5
     else
         -- Measure the name at its natural width, then fit it to the tab.
         local sw = UF.MeasureText(f.nameText, name)
@@ -3156,8 +3523,7 @@ function UF.SizeTab(f, name)
     end
     w = Pixel.Snap(f, math.max(30, w))
     f.tab:SetWidth(w)
-    -- A name too long for the tab is cut short with "...".
-    f.nameText:SetWidth(math.max(1, w - extra + 2))
+    UF.NameWidth(f, math.max(1, w - extra + 2))
     -- The marker sits at the tab's inner end and the crest at its outer end.
     -- The name is centered in what's left, or held to one side of it.
     local outerRight = f.spec.slant == "left"
@@ -3215,8 +3581,10 @@ function UF.GroupToken(unit)
 end
 
 -- A unit's class, read from its group token when the client hides it for this
--- one (in an instance, the target's target). nil when unknown.
+-- one (in an instance, the target's target). nil when unknown, and for a
+-- group tile waiting with no unit: the game refuses a missing one.
 local function classOf(unit)
+    if type(unit) ~= "string" then return nil end
     local _, token = UnitClass(unit)
     if isSecret(token) then
         token = nil
@@ -3286,6 +3654,10 @@ local function segment(f, kind, level)
     return s
 end
 
+-- A bar like the incoming heal's own (angled end, wedge), for a heal look to
+-- draw with.
+function UF.NewHealSegment(f) return segment(f, "heals", 1) end
+
 function UF.CreatePrediction(f)
     f.heals = segment(f, "heals", 1)
     f.healsOther = segment(f, "heals", 1)
@@ -3307,6 +3679,7 @@ function UF.CreatePrediction(f)
         else
             f.heals:SetWidth(w); f.healsOther:SetWidth(w); f.absorbs:SetWidth(w); f.healAbsorbs:SetWidth(w)
         end
+        if f.healLook then ns.HealLook.Size(f, w, h) end
     end)
 end
 
@@ -3342,10 +3715,10 @@ end
 -- Health filling bottom to top (fillVertical): heals and shields stack upward
 -- from the fill's top edge and the overshield comes down from the top. No
 -- angled ends on a tile.
-local function layoutPredictionVertical(f)
+function UF.LayChainUp(f, list)
     local h = f.health:GetHeight()
     local anchor = f.health:GetStatusBarTexture()
-    for _, s in ipairs(chainOf(f)) do
+    for _, s in ipairs(list) do
         s:ClearAllPoints()
         s:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 0, 0)
         s:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, 0)
@@ -3356,6 +3729,11 @@ local function layoutPredictionVertical(f)
         s.wedge:Hide()
         anchor = s:GetStatusBarTexture()
     end
+end
+
+local function layoutPredictionVertical(f)
+    local h = f.health:GetHeight()
+    UF.LayChainUp(f, chainOf(f))
     local o = f.overshield
     if o then
         o:ClearAllPoints()
@@ -3387,6 +3765,7 @@ local function layoutPredictionVertical(f)
     f.healsOther:SetShown(f.predictHeals and f.splitHeals)
     f.absorbs:SetShown(f.predictAbsorbs)
     ha:SetShown(f.healAbsorbsOn)
+    ns.HealLook.Apply(f)
 end
 
 -- The shield's texture per the Colors page: stripes (the default, and the
@@ -3421,12 +3800,17 @@ function UF.StylePrediction(f)
     f.overshieldReverse = c.overshieldReverse == true
     f.splitHeals = c.ownHealPaint == "custom"
     f.healAbsorbsOn = c.healAbsorbs == true and f.predictHeals == true
+    -- The look a heal wears (flat: this block), and the colors it paints with.
+    local HL = ns.HealLook
+    f.healStyle = HL.STYLES[c.healStyle] and c.healStyle or "flat"
+    f.healPaint, f.ownHealPaint = hc, nil
     if f.heals then
         if f.splitHeals then
-            paintSegment(f.heals, type(c.ownHealColor) == "table" and c.ownHealColor or P.ownHeals.color, P.ownHeals.alpha)
-            paintSegment(f.healsOther, hc, P.heals.alpha)
+            f.ownHealPaint = type(c.ownHealColor) == "table" and c.ownHealColor or P.ownHeals.color
+            paintSegment(f.heals, f.ownHealPaint, HL.BlockAlpha(f.healStyle, P.ownHeals.alpha))
+            paintSegment(f.healsOther, hc, HL.BlockAlpha(f.healStyle, P.heals.alpha))
         else
-            paintSegment(f.heals, hc, P.heals.alpha)
+            paintSegment(f.heals, hc, HL.BlockAlpha(f.healStyle, P.heals.alpha))
         end
     end
     local file, tile = UF.ShieldTexture(c.absorbStyle)
@@ -3462,23 +3846,37 @@ function UF.StylePrediction(f)
     end
 end
 
--- Lays the heals, shields and overshield over f.health, whose fill's edge
--- (Style.AngleFill, set just before) they copy.
-function UF.LayoutPrediction(f)
-    UF.StylePrediction(f)
-    if f.health:GetOrientation() == "VERTICAL" then return layoutPredictionVertical(f) end
-    for _, s in ipairs({ f.heals, f.healsOther, f.absorbs, f.overshield, f.healAbsorbs }) do s:SetOrientation("HORIZONTAL") end
+-- Which way a frame's health fills, and its fill's angled edge as AngleFill
+-- last set it: growLeft, cut (0 when square), under, edge.
+function UF.FillLean(f)
     local growLeft = f.growLeft
     if type(growLeft) ~= "boolean" then growLeft = f.spec.slant == "left" end
-    local lead = growLeft and "LEFT" or "RIGHT"
-    local back = growLeft and "RIGHT" or "LEFT"
+    local edge, c, under = Style.GetFillAngle(f.health)
+    return growLeft, edge and c or 0, under, edge
+end
+
+-- With Overheal on, a heal runs on past the frame's end, so only the end it
+-- starts from cuts it. Its own fill leans at the same angle as that end, so
+-- the overheal keeps the frame's shape. Overheal off: both ends cut it.
+function UF.ClipOverheal(f, tex, growLeft)
+    if not f.spec.slant then return end
+    local only = f.overhealOn ~= false and (growLeft and "right" or "left") or nil
+    Style.Clip(f, tex, "inner", nil, only)
+    Style.LayoutSlant(f)
+end
+
+-- Lays bars end to end off the health fill's edge, each with its wedge.
+-- Returns the edge's cut and whether the fill grows leftward.
+function UF.LayChain(f, list)
     -- Each segment's edge copies the health fill's own (laid out just before):
     -- which end it runs toward, how far it leans, and whether it's flipped.
-    local edge, c, under = Style.GetFillAngle(f.health)
-    c = edge and c or 0
+    local growLeft, c, under, edge = UF.FillLean(f)
+    local lead = growLeft and "LEFT" or "RIGHT"
+    local back = growLeft and "RIGHT" or "LEFT"
     local w = f.health:GetWidth()
     local anchor = f.health:GetStatusBarTexture()
-    for _, s in ipairs(chainOf(f)) do
+    for _, s in ipairs(list) do
+        s:SetOrientation("HORIZONTAL")
         s:ClearAllPoints()
         s:SetPoint("TOP" .. back, anchor, "TOP" .. lead, 0, 0)
         s:SetPoint("BOTTOM" .. back, anchor, "BOTTOM" .. lead, 0, 0)
@@ -3504,6 +3902,7 @@ function UF.LayoutPrediction(f)
         -- A texture takes three masks, so the wedge keeps only the clip of the
         -- end the fill runs toward: it sits at the fill's edge, never near the
         -- end the fill starts from.
+        if s == f.heals or s == f.healsOther then UF.ClipOverheal(f, s:GetStatusBarTexture(), growLeft) end
         local wtex, em = wedge:GetStatusBarTexture(), Style.GetFillMask(s)
         if f.spec.slant then
             Style.Clip(f, wtex, "inner", nil, growLeft and "left" or "right")
@@ -3521,6 +3920,18 @@ function UF.LayoutPrediction(f)
         -- The next segment starts where this one's fill ends.
         anchor = s:GetStatusBarTexture()
     end
+    return c, growLeft
+end
+
+-- Lays the heals, shields and overshield over f.health, whose fill's edge
+-- (Style.AngleFill, set just before) they copy.
+function UF.LayoutPrediction(f)
+    UF.StylePrediction(f)
+    if f.health:GetOrientation() == "VERTICAL" then return layoutPredictionVertical(f) end
+    for _, s in ipairs({ f.heals, f.healsOther, f.absorbs, f.overshield, f.healAbsorbs }) do s:SetOrientation("HORIZONTAL") end
+    local c, growLeft = UF.LayChain(f, chainOf(f))
+    local lead = growLeft and "LEFT" or "RIGHT"
+    local w = f.health:GetWidth()
     -- The overshield fills from the frame's end back over the health (or, when
     -- reversed, from where the health starts). Its line sits on the edge it
     -- grows from.
@@ -3558,6 +3969,7 @@ function UF.LayoutPrediction(f)
     f.heals.wedge:SetShown(c > 0 and f.predictHeals)
     f.healsOther.wedge:SetShown(c > 0 and others)
     f.absorbs.wedge:SetShown(c > 0 and f.predictAbsorbs)
+    ns.HealLook.Apply(f)
 end
 
 -- Your DoTs' remaining damage (DUI.Dots): a veil over the end of the health
@@ -3711,20 +4123,21 @@ end
 
 -- The incoming heal, capped at UF.HEAL_OVERFLOW, and 0 for others. With your
 -- heals apart: yours, then everyone else's, and with no split to be had the
--- whole heal as everyone else's. May be secret, so they only go to the bars.
--- Without the calculator, the whole heal.
+-- whole heal as everyone else's. The third is the whole heal either way. May
+-- be secret, so they only go to the bars. Without the calculator, the whole
+-- heal.
 function UF.Heals(f, u, calc)
     local all
     if calc and calc.GetIncomingHeals then
         local fits, mine, others = calc:GetIncomingHeals()
         if type(fits) ~= "nil" then
-            if f.splitHeals and type(mine) ~= "nil" and type(others) ~= "nil" then return mine, others end
+            if f.splitHeals and type(mine) ~= "nil" and type(others) ~= "nil" then return mine, others, fits end
             all = fits
         end
     end
     if type(all) == "nil" then all = amount(UnitGetIncomingHeals, u) end
-    if f.splitHeals then return 0, all end
-    return all, 0
+    if f.splitHeals then return 0, all, all end
+    return all, 0, all
 end
 
 -- The heal absorb left after incoming heals, held to the health. May be
@@ -3741,13 +4154,15 @@ function UF.UpdatePrediction(f, max)
     if f.test then return end
     local u = f.unitToken
     -- No "x and amount or 0": an amount may be secret and can't be tested.
-    local heals, absorbs, over, others, healAbsorbs = 0, 0, nil, 0, 0
+    local heals, absorbs, over, others, healAbsorbs, whole = 0, 0, nil, 0, 0, 0
     local calc = (f.predictHeals or f.predictAbsorbs) and filledCalc(f, u) or nil
-    if f.predictHeals then heals, others = UF.Heals(f, u, calc) end
+    if f.predictHeals then heals, others, whole = UF.Heals(f, u, calc) end
     if f.predictAbsorbs then absorbs, over = UF.Absorbs(f, u, calc) end
     if f.healAbsorbsOn then healAbsorbs = UF.HealAbsorbs(calc) end
     if type(max) == "nil" then max = UnitHealthMax(u) end
     UF.SetPrediction(f, max, heals, absorbs, others, healAbsorbs)
+    local look = f.healLook
+    if look and look.style then ns.HealLook.Feed(f, u, max, heals, others, whole, type(calc) ~= "nil") end
     local o = f.overshield
     if o then
         if f.predictAbsorbs and f.overshieldOn ~= false and type(over) ~= "nil" then
@@ -3856,6 +4271,49 @@ function UF.RingFill(f, on, snap)
     end)
 end
 
+-- One shell's glow in color c for now, or its own colors again (nil).
+local function glowOver(s, c)
+    if not s or s.opts.glowOver == c then return end
+    s.opts.glowOver = c
+    Style.PaintShellColors(s)
+end
+
+-- Your frame's glows in the fight's color, each by its own switch and apart
+-- from the red outline: the frame's and its name tab's (threatGlow), the
+-- portrait's wherever it sits (threatRingGlow). c nil: their own colors. A
+-- secret flag can't be shown on them, so they keep their own colors then.
+-- Lighting up and going out run along the glow (Ignite); this is where the
+-- run ends, and with motion off it happens at once.
+function UF.LightGlows(f, c)
+    local body = f.threatGlow and c or nil
+    local ring = f.threatRingGlow and c or nil
+    local wasBody, wasRing = f.litBody, f.litRing
+    if body == wasBody and ring == wasRing then
+        if not ns.Ignite.Running(f) then UF.SetGlows(f, body, ring) end
+        return
+    end
+    f.litBody, f.litRing = body, ring
+    if not ns.Ignite.Run(f, body, ring, wasBody, wasRing) then UF.SetGlows(f, body, ring) end
+end
+
+-- The glows' colors at once: body for the frame and its tab, ring for the
+-- portrait.
+function UF.SetGlows(f, body, ring)
+    glowOver(Style.GetShell(f), body)
+    if f.tab then glowOver(Style.GetShell(f.tab), body) end
+    local p = f.portrait
+    if not p then return end
+    local s = Style.GetShell(f)
+    -- Both joins, so a portrait moved in or out of the frame keeps no stale
+    -- color. The one showing is painted by Socket.Threat right after.
+    if s and s.join then s.join.glowOver = ring end
+    if p.own then p.own.glowOver = ring end
+    if f.ringGlowOver ~= ring then
+        f.ringGlowOver = ring
+        if not f.socketOn then UF.PaintRing(f) end   -- the classic ring lights itself
+    end
+end
+
 -- level is "aggro" or nil. flag (used instead) is a secret "is tanking"
 -- boolean, which the client's setters turn into aggro or nothing.
 function UF.ApplyThreat(f, level, flag)
@@ -3864,6 +4322,7 @@ function UF.ApplyThreat(f, level, flag)
     -- With no ring drawn (None) the frame's border or tab takes the color.
     local ring = p and p:IsShown() and not p.noRing
     local red = UF.THREAT_COLORS.aggro
+    UF.LightGlows(f, level and UF.THREAT_COLORS[level] or nil)
     if not f.showThreat then level, flag = nil, nil end
     local c = level and UF.THREAT_COLORS[level]
     if p then
@@ -4124,7 +4583,8 @@ function UF.CreateStatus(f)
     st.skull:SetTexture(DUI.MEDIA .. "status-skull.png")
     st.skull:SetPoint("CENTER", st.icons.level, "CENTER", 0, 0)
     st.skull:Hide()
-    st.levelText = Style.Text(st, 10, "CENTER", UF.MediaOf(f.spec).fonts.name)
+    local fonts = UF.MediaOf(f.spec).fonts
+    st.levelText = Style.Text(st, 10, "CENTER", fonts.level or fonts.name)
     -- The font's digits carry extra space on their right and sit high in the
     -- line, so the box is nudged to center the glyphs themselves.
     st.levelText:SetPoint("CENTER", st.icons.level, "CENTER", UF.LEVEL_NUDGE[1], UF.LEVEL_NUDGE[2])
@@ -4149,6 +4609,27 @@ function UF.PaintLevelBadge(f, c)
     local st = f.status
     st.levelBadgeColor = c
     DUI.Palette.Paint(st.icons.level, "SetVertexColor", c, f.levelCircle == false and 0 or 1)
+end
+
+-- Whether a cast bar or swing timer hangs from this frame's bottom edge.
+function UF.BarUnder(f)
+    local unit = f.spec and f.spec.unit
+    local db = ns.module and ns.module.db
+    if type(db) ~= "table" or (unit ~= "player" and unit ~= "target" and unit ~= "focus") then return false end
+    local cast = db[unit .. "Castbar"]
+    if type(cast) ~= "table" then return false end
+    local at = ns.CastBar.At(unit, cast)
+    -- The player's bar can hang from a power bar standing on its own instead.
+    local fromPower = unit == "player" and cast.from == "power"
+        and type(db.player) == "table" and db.player.powerAt == "free"
+    if cast.enabled ~= false and not fromPower and (at == "below" or at == "slide") then return true end
+    -- The swing timers hang under the player frame unless they fan out under
+    -- the middle cast bar, stand under the personal display, are detached or
+    -- sit inside the cast bar, wherever that is.
+    local swing = db.swing
+    return unit == "player" and type(swing) == "table" and swing.enabled ~= false and swing.attach ~= false
+        and not (swing.inCast == true and cast.enabled ~= false)
+        and (at ~= "middle" or cast.enabled == false) and not fromPower and not ns.Personal.Docks("swing")
 end
 
 -- With a portrait: crown on top, Zzz on the outer shoulder, PvP at the outer
@@ -4188,11 +4669,17 @@ function UF.LayoutStatus(f, cfg)
         icons.leader:SetPoint("CENTER", p, "CENTER", ln.x, R * 0.98 + ln.y)
         icons.rest:SetPoint("CENTER", p, "CENTER", out * R * 0.82, R * 0.82)
         icons.pvp:SetPoint("CENTER", p, "CENTER", out * R * 0.82, -R * 0.82)
-        if f.socketOn and f.socketJoinX and not f.levelFoot then
+        -- A cast bar or swing timer hanging from the bottom edge would lie
+        -- under the tag there, so it takes the top join instead.
+        local edge, joinX = "BOTTOM", f.socketJoinX
+        if f.socketOn and not f.levelFoot and f.socketJoinTopX and UF.BarUnder(f) then
+            edge, joinX = "TOP", f.socketJoinTopX
+        end
+        if f.socketOn and joinX and not f.levelFoot then
             -- Set into the frame: a slanted tag on the join, where the ring
-            -- meets the bar's bottom edge, leaning like the frame's end.
+            -- meets the bar's edge, leaning like the frame's end.
             local outer = outerRight and "RIGHT" or "LEFT"
-            icons.level:SetPoint("CENTER", f, "BOTTOM" .. outer, -out * f.socketJoinX, 0)
+            icons.level:SetPoint("CENTER", f, edge .. outer, -out * joinX, 0)
             if not f.levelSpot then
                 local z = R * (scale.level or 1)
                 icons.level:SetTexture(UF.LEVEL_TAG_FILE)
@@ -4229,7 +4716,7 @@ function UF.LayoutStatus(f, cfg)
         local badge = (f.showLevel ~= false and not f.levelSpot) and icons.level:GetWidth() / 2 or 0
         local gap = out * (badge + UF.BARE_ICON_GAP)
         -- The crown is level with the elite badge on the outer top corner.
-        local crest = (f.crest and f.showClassification) and UF.CREST_SIZE / 2 or 0
+        local crest = (f.crest and f.showClassification and not f.crestSpot) and UF.CREST_SIZE / 2 or 0
         local top = out * (math.max(badge, crest) + UF.BARE_ICON_GAP)
         icons.leader:SetPoint("TOP" .. inner, f, "TOP" .. outer, top + ln.x, ln.y)
         icons.rest:SetPoint(inner, f, outer, gap, 0)
@@ -4293,7 +4780,13 @@ function UF.LayoutStatus(f, cfg)
         st.levelBare = bare
         Style.DressText(st.levelText, nil, bare and { outline = "OUTLINE" } or nil)
     end
-    Style.SetTextSize(st.levelText, bare and math.floor(textPx * UF.LEVEL_BARE_TEXT + 0.5) or textPx)
+    -- A picked size is used as it is, on the badge, the tag or alone.
+    if (f.levelPx or 0) > 0 then
+        textPx = f.levelPx
+    elseif bare then
+        textPx = math.floor(textPx * UF.LEVEL_BARE_TEXT + 0.5)
+    end
+    Style.SetTextSize(st.levelText, textPx)
     local b = icons.level:GetHeight() * (bare and UF.LEVEL_BARE_SKULL or UF.SKULL_SIZE)
     st.skull:SetSize(b, b)
 end
@@ -4418,7 +4911,6 @@ function UF.UpdateStatus(f, sample, animate)
     st.skull:SetShown(skull)
     st.levelText:SetShown(show and not skull)
     if not show or skull then return end
-    local c = UF.LEVEL_SELF_COLOR
     if isSecret(level) then
         st.shownLevel = nil
         st.levelText:SetFormattedText("%d", level)
@@ -4431,18 +4923,54 @@ function UF.UpdateStatus(f, sample, animate)
         end
         st.shownLevel = level
         st.levelText:SetText(level)
-        if u ~= "player" then
-            -- A sample has no unit, just its level.
-            local dc = DUI.LevelColor(not sample and u or nil, level)
-            if dc then
-                -- Painted straight away: the status pass runs for every frame and tile.
-                local r, g, b = Style.Lighten(dc.r, dc.g, dc.b, UF.LEVEL_LIFT)
-                st.levelText:SetTextColor(r, g, b)
+    end
+    UF.PaintLevel(f, u, sample, level)
+end
+
+-- The level number's color. The frame's own pick (white, the class color or
+-- one color) wins; otherwise yours is white and anyone else's shows how hard
+-- they'd be for you. Painted straight away: the status pass runs for every
+-- frame and tile.
+function UF.PaintLevel(f, u, sample, level)
+    local fs, mode = f.status.levelText, f.levelColorMode
+    if mode == "custom" and type(f.levelCustom) == "table" then
+        fs:SetTextColor(f.levelCustom[1], f.levelCustom[2], f.levelCustom[3])
+        return
+    elseif mode == "class" then
+        local r, g, b
+        if sample then
+            if sample.class then r, g, b = Style.ClassTextColor(sample.class) else r, g, b = UF.ReactionColor(sample.reaction) end
+        elseif u then
+            -- A class the game hides (battlegrounds) comes as secret numbers,
+            -- which can be painted but not lightened.
+            local hr, hg, hb = UF.HiddenClassColor(f)
+            if type(hr) ~= "nil" then
+                fs:SetTextColor(hr, hg, hb)
                 return
             end
+            local isPlayer = UnitIsPlayer(u)
+            if isSecret(isPlayer) or isPlayer then
+                -- A class that can't be read stays white, never the bars' gray.
+                r, g, b = Style.ClassTextColor(classOf(u))
+            else
+                -- An NPC has no class: its reaction color, like its name.
+                local reaction = UnitReaction(u, "player")
+                if not isSecret(reaction) and reaction ~= nil then r, g, b = UF.UnitColor(u) end
+            end
+        end
+        if type(r) == "number" and not isSecret(r) then
+            fs:SetTextColor(Style.Lighten(r, g, b, UF.LEVEL_LIFT))
+            return
+        end
+    elseif mode ~= "white" and u ~= "player" and not isSecret(level) then
+        -- A sample has no unit, just its level.
+        local dc = DUI.LevelColor(not sample and u or nil, level)
+        if dc then
+            fs:SetTextColor(Style.Lighten(dc.r, dc.g, dc.b, UF.LEVEL_LIFT))
+            return
         end
     end
-    DUI.Palette.Paint(st.levelText, "SetTextColor", c, 1)
+    DUI.Palette.Paint(fs, "SetTextColor", UF.LEVEL_SELF_COLOR, 1)
 end
 
 -- The corner crown (frames without a status set, like raid tiles). animate:
@@ -4672,12 +5200,12 @@ function UF.UpdateRole(f, sample)
 end
 
 -- Your own frame goes red while you're in combat, the way a target's does
--- while it's on you.
+-- while it's on you. It follows the fight's start and end events, like the
+-- game's own player frame: the unit's combat flag can lag them, still off as
+-- the fight starts and still on after it ends.
 function UF.UpdateCombat(f)
     if not f.spec.combat or f.test then return end
-    local fighting = UnitAffectingCombat(f.unitToken)
-    if isSecret(fighting) then fighting = InCombatLockdown() end
-    UF.ApplyThreat(f, fighting == true and "aggro" or nil)
+    UF.ApplyThreat(f, UF.fighting and "aggro" or nil)
 end
 
 -- Dead, ghost or offline, or nil. Each flag may be secret, and a secret one
@@ -4690,6 +5218,12 @@ local function flag(fn, u)
 end
 
 UF.STATE_TEXT = { offline = DUI.L["OFFLINE"], ghost = DUI.L["GHOST"], dead = DUI.L["DEAD"] }
+
+-- The word a health text shows for this state, or nil when the frame's Show DEAD is off.
+function UF.StateWord(f, state)
+    if state == "dead" and f.showDead == false then return nil end
+    return UF.STATE_TEXT[state]
+end
 
 function UF.UnitState(u)
     local isPlayer = UnitIsPlayer(u)
@@ -4704,14 +5238,315 @@ function UF.UnitState(u)
     return nil
 end
 
-function UF.UpdateHealth(f, instant)
+-- Ghost bar (Look > Ghost bar): when a health or power bar drops, the part
+-- just lost stays behind the fill for a moment, then drains or fades away.
+-- A helper bar of the same shape, never seen, keeps the old value: the
+-- game's values go straight into its SetValue, so a secret one is never read.
+-- The ghost is two textures under the fill (BORDER) over the helper's fill,
+-- in the bar's own colors with a white lift over them. Only the part past
+-- the fill shows, so a rise shows nothing. Built the first time it's on.
+--
+-- Only the game's value events start a wait (UF.GhostHit); polls and other
+-- updates only move where it ends (UF.GhostTrack). The wait is a game timer
+-- and the drain is the client's own glide, so no Lua runs per frame except
+-- for a fade's few steps.
+local Motion = DUI.Motion
+
+UF.GHOST_ALPHA = 0.35 -- the ghost's opacity, so the bar's empty part still shows through
+UF.GHOST_LIFT = 0.3   -- the white lift's share of it
+UF.GHOST_FADE = Motion.SLOW
+UF.GHOST_DEMO = { every = 2.5, hit = 0.2 } -- a sample's made-up hit: how often, and how much of the bar
+local GHOST_HELPER = "Interface\\Buttons\\WHITE8X8"
+
+-- power: a power bar, which "Power" and "Health and power" cover.
+function UF.GhostOn(power)
+    local w = UF.colors and UF.colors.ghost
+    return w == "both" or w == (power and "power" or "health")
+end
+
+local function ghostDelay()
+    local d = UF.colors and UF.colors.ghostDelay
+    return type(d) == "number" and d or 0
+end
+
+-- The ghost's masks: the helper's angled end, then the fill's own (its
+-- clipped ends) but not the fill's angled end, which sits where the ghost
+-- starts. A texture takes three at most.
+local ghostMasks = {}
+local function maskGhost(st, tex)
+    local fill = st.bar:GetStatusBarTexture()
+    local edge = Style.GetFillMask(st.bar)
+    for m in pairs(ghostMasks) do ghostMasks[m] = nil end
+    local n = 0
+    for _, from in ipairs({ st.helper:GetStatusBarTexture(), fill }) do
+        for i = 1, from:GetNumMaskTextures() do
+            local m = from:GetMaskTexture(i)
+            if m and m ~= edge and not ghostMasks[m] and n < 3 then
+                ghostMasks[m] = true
+                n = n + 1
+            end
+        end
+    end
+    for i = tex:GetNumMaskTextures(), 1, -1 do
+        local m = tex:GetMaskTexture(i)
+        if m and not ghostMasks[m] then tex:RemoveMaskTexture(m) elseif m then ghostMasks[m] = false end
+    end
+    for m, add in pairs(ghostMasks) do
+        if add then tex:AddMaskTexture(m) end
+    end
+end
+
+-- The helper lies the bar's way, with the bar's angled end: once built, and
+-- after each layout of its frame (UF.Layout, the personal display's).
+local function layGhost(st)
+    local bar, h = st.bar, st.helper
+    h:SetOrientation(bar:GetOrientation())
+    h:SetReverseFill(bar:GetReverseFill() == true)
+    Style.AngleFill(h, Style.GetFillAngle(bar))
+    maskGhost(st, st.tex)
+    maskGhost(st, st.lift)
+end
+
+function UF.LayGhost(bar)
+    local st = bar.ghost
+    if st and st.on then layGhost(st) end
+end
+
+-- The bar's colors as last painted: the color its painter gave the ghost
+-- (st.r, g, b), the sweep's middle, the fill's pair, or a color the client
+-- keeps secret, passed straight back. k: how far a fade has left it (1 when
+-- unfaded). The alpha rides in the color, since the client drops SetAlpha on
+-- a texture wearing a gradient.
+local function paintGhost(st, k)
+    local bar, t = st.bar, st.tex
+    local a = UF.GHOST_ALPHA * (k or 1)
+    st.lift:SetVertexColor(1, 1, 1, a * UF.GHOST_LIFT)
+    local _, sweep = Style.BarGrainOf(bar)
+    local lo, hi = Style.FillColors(bar:GetStatusBarTexture())
+    if type(st.r) ~= "nil" then
+        t:SetVertexColor(st.r, st.g, st.b, a)
+    elseif sweep then
+        local r, g, b = Style.FlatSweep()
+        t:SetVertexColor(r, g, b, a)
+    elseif lo and lo[1] == hi[1] and lo[2] == hi[2] and lo[3] == hi[3] then
+        t:SetVertexColor(lo[1], lo[2], lo[3], a)
+    elseif lo then
+        local o = DUI.Gradients and DUI.Gradients.Orientation() or "HORIZONTAL"
+        Style.Gradient(t, o, lo[1], lo[2], lo[3], a, hi[1], hi[2], hi[3], a)
+    else
+        local r, g, b = bar:GetStatusBarColor()
+        t:SetVertexColor(r, g, b, a)
+    end
+end
+
+-- After a paint of the bar (UF.PaintHealth, UF.PaintPower). A fading ghost
+-- takes the new colors at its next fade step; a clear one at its next hit.
+function UF.PaintGhost(bar)
+    local st = bar.ghost
+    if st and st.on and not (st.fading or st.clear) then paintGhost(st) end
+end
+
+-- Hidden until the next hit. The helper's new value draws a frame late, so a
+-- ghost lit again now would flash at its old size.
+local function clearGhost(st)
+    st.fading, st.clear = nil, true
+    st.tex:Hide()
+    st.lift:Hide()
+end
+
+-- One game timer per ghost at a time. st.due is when the wait ends: a later
+-- due only moves it, and the timer, once it fires, waits out what's left.
+-- st.gen drops a timer that was stopped.
+local function wake(st)
+    local gen = st.gen
+    C_Timer.After(math.max(0, st.due - GetTime()), function()
+        if st.gen ~= gen or not st.due then return end
+        if st.due > GetTime() then return wake(st) end
+        st.due = nil
+        st.onDue(st)
+    end)
+end
+
+local function waitGhost(st, delay, fn)
+    st.onDue = fn
+    local waiting = type(st.due) == "number"
+    st.due = GetTime() + delay
+    if not waiting then wake(st) end
+end
+
+local function stopGhost(st)
+    st.gen, st.due, st.holding = (st.gen or 0) + 1, nil, nil
+    if st.fading then
+        Motion.Tween(st, 0, 0, 0)
+        clearGhost(st)
+    end
+end
+
+local holdGhost
+
+-- A sample's next made-up hit, while it's on screen.
+local function demoLater(st)
+    if not (st.demo and Motion.On()) then return end
+    waitGhost(st, UF.GHOST_DEMO.every, function()
+        if not (st.demo and st.on and st.helper:IsVisible()) then return end
+        local max = st.demoMax
+        st.helper:SetValue(math.min(max, st.to + max * UF.GHOST_DEMO.hit))
+        holdGhost(st)
+    end)
+end
+
+-- The wait is over: the helper glides down to the bar's value (the client's
+-- glide), or the ghost fades and the helper then takes the value, clear.
+local function drainGhost(st)
+    st.holding = nil
+    if UF.colors and UF.colors.ghostDrain == "fade" then
+        st.fading = true
+        Motion.Tween(st, 1, 0, UF.GHOST_FADE, function(k) paintGhost(st, k) end, function()
+            clearGhost(st)
+            st.helper:SetValue(st.to)
+            demoLater(st)
+        end)
+        return
+    end
+    Style.GlideBar(st.helper, st.to)
+    demoLater(st)
+end
+
+function holdGhost(st)
+    st.holding, st.fading, st.clear = true, nil, nil
+    st.tex:Show()
+    st.lift:Show()
+    paintGhost(st)
+    waitGhost(st, ghostDelay(), drainGhost)
+end
+
+local function buildGhost(bar)
+    local h = CreateFrame("StatusBar", nil, bar)
+    h:SetAllPoints(bar)
+    h:SetAlpha(0)
+    h:SetStatusBarTexture(GHOST_HELPER)
+    h:SetMinMaxValues(0, 1)
+    h:SetValue(0)
+    local st = { bar = bar, helper = h }
+    for i, key in ipairs({ "tex", "lift" }) do
+        local t = bar:CreateTexture(nil, "BORDER", nil, i - 1)
+        Style.TrackBar(t, "fill", Style.BarSlot(bar))
+        t:SetAllPoints(h:GetStatusBarTexture())
+        st[key] = t
+    end
+    st.lift:SetBlendMode("ADD")
+    h:SetScript("OnShow", function() if st.demo and not st.due then demoLater(st) end end)
+    bar.ghost = st
+    return st
+end
+
+-- The bar's range, set wherever the bar's is. The first time the option is
+-- on it builds the ghost; once it's off it puts it away.
+function UF.GhostRange(bar, max, power)
+    local st = bar.ghost
+    if not UF.GhostOn(power) then
+        if st and st.on then
+            stopGhost(st)
+            st.on, st.demo = false, nil
+            st.tex:Hide()
+            st.lift:Hide()
+        end
+        return
+    end
+    st = st or buildGhost(bar)
+    if not st.on then
+        st.on, st.fresh, st.clear = true, true, nil
+        st.tex:Show()
+        st.lift:Show()
+        layGhost(st)
+        paintGhost(st)
+    end
+    st.helper:SetMinMaxValues(0, max)
+end
+
+-- The helper takes the fill's value with no ghost: a new unit, a sample, a
+-- fill growing in. glide: the fill glides there, so the helper does too.
+function UF.GhostFollow(bar, v, glide)
+    local st = bar.ghost
+    if not (st and st.on) then return end
+    st.to, st.fresh, st.demo = v, nil, nil
+    stopGhost(st)
+    if glide then Style.GlideBar(st.helper, v) else st.helper:SetValue(v) end
+end
+
+-- A plain rise needs no ghost: the helper already lies under the fill.
+local function rose(st, v)
+    local was = st.to
+    return type(v) == "number" and type(was) == "number" and not isSecret(v) and not isSecret(was) and v >= was
+end
+
+-- A game event moved the bar to v (maybe secret). The helper keeps the old
+-- value until the wait is over, so a drop shows the part just lost; a heal
+-- can't be told apart while secret, but it hides behind the fill. A hit
+-- while it waits only moves where it ends, so the ghost drains one wait
+-- after the hit that started it, even under steady hits and heals.
+function UF.GhostHit(bar, v)
+    local st = bar.ghost
+    if not (st and st.on) then return end
+    if st.fresh or not Motion.On() then return UF.GhostFollow(bar, v) end
+    if rose(st, v) then return UF.GhostTrack(bar, v) end
+    st.to = v
+    if not (st.holding or st.fading) then holdGhost(st) end
+end
+
+-- Any other update of the bar (a poll, a max change): it starts no wait. A
+-- ghost waiting or fading ends at v; otherwise the helper is there already.
+function UF.GhostTrack(bar, v)
+    local st = bar.ghost
+    if not (st and st.on) then return end
+    st.to = v
+    if not (st.holding or st.fading or st.demo) then st.helper:SetValue(v) end
+end
+
+-- A power bar's type. A new one (a druid form) is a different bar, so the
+-- helper takes its value at once.
+function UF.GhostToken(bar, token, v)
+    local st = bar.ghost
+    if not (st and st.on) or isSecret(token) then return end
+    if type(st.token) ~= "nil" and st.token ~= token then UF.GhostFollow(bar, v) end
+    st.token = token
+end
+
+-- A test mode or options sample: plain numbers of ours. A sample never
+-- changes, so it shows a made-up hit every few seconds.
+function UF.GhostSample(bar, max, v, power)
+    UF.GhostRange(bar, max, power)
+    local st = bar.ghost
+    if not (st and st.on) then return end
+    if st.demo and st.to == v and st.demoMax == max then return end
+    UF.GhostFollow(bar, v)
+    st.demo, st.demoMax = true, max
+    demoLater(st)
+end
+
+-- hit: UNIT_HEALTH, the only update that starts a ghost's wait.
+function UF.UpdateHealth(f, instant, hit)
     local u = f.unitToken
     -- A new unit (a swap): the previous one's death fade must not carry over.
     if instant and f.moments then ns.Moments.Still(f) end
     local max = UnitHealthMax(u)
     Style.SetBarRange(f.health, 0, max)
+    UF.GhostRange(f.health, max)
+    local hp = UnitHealth(u)
     -- Arriving (Arrive.lua): the fill keeps growing whatever comes in.
-    if f.arriving and GetTime() < f.arriving then Style.GlideBar(f.health, UnitHealth(u)) else Style.SetBarValue(f.health, UnitHealth(u), instant) end
+    if f.arriving and GetTime() < f.arriving then
+        Style.GlideBar(f.health, hp)
+        UF.GhostFollow(f.health, hp, true)
+    else
+        Style.SetBarValue(f.health, hp, instant)
+        if instant then
+            UF.GhostFollow(f.health, hp)
+        elseif hit then
+            UF.GhostHit(f.health, hp)
+        else
+            UF.GhostTrack(f.health, hp)
+        end
+    end
     UF.ApplyGradient(f)
     -- A change of state recolors the bar (gray while dead or away).
     if instant then UF.UpdatePrediction(f, max) else UF.PredictSoon(f, max) end
@@ -4731,7 +5566,7 @@ function UF.UpdateHealth(f, instant)
     if not f.percentText:IsShown() then return end
     if state then
         if not fading and not ns.Moments.Breathing(f) then f.percentText:SetAlpha(1) end
-        f.percentText:SetText(UF.STATE_TEXT[state])
+        f.percentText:SetText(UF.StateWord(f, state) or "")
     else
         -- The client does the formatting (4.1K, 62), so a secret value is fine.
         UF.WriteHealth(f.percentText, f.healthFormat, u, f.percentSign, f.hideFullHealth)
@@ -4822,9 +5657,13 @@ function UF.UpdatePower(f, instant)
     -- event for every tile is skipped. The druid mana strip still needs it.
     if not f.power or (not f.power:IsShown() and not f.altMana) then return end
     local u = f.unitToken
-    f.power:SetMinMaxValues(0, UnitPowerMax(u))
-    UF.FeedPower(f, UnitPower(u), instant)
+    local max = UnitPowerMax(u)
+    f.power:SetMinMaxValues(0, max)
+    UF.GhostRange(f.power, max, true)
+    local v = UnitPower(u)
+    UF.FeedPower(f, v, instant, "track")
     local _, token = UnitPowerType(u)
+    UF.GhostToken(f.power, token, v)
     UF.PaintPower(f.power, token, u, f)
     DUI.BarFx.SetPower(f.power, token, f.fxWhere, u, UF.FxCfg(f, "power"))
     if f.powerText:IsShown() then UF.WritePower(f.powerText, f.powerFormat, u, f.hideFullPower, f.powerPercentSign) end
@@ -4893,7 +5732,7 @@ function UF.UpdatePowerValue(f)
     ns.Texts.Update(f, "power")
     if not f.power or (not f.power:IsShown() and not f.altMana) then return end
     local u = f.unitToken
-    UF.FeedPower(f, UnitPower(u))
+    UF.FeedPower(f, UnitPower(u), nil, "hit")
     if f.powerText:IsShown() then UF.WritePower(f.powerText, f.powerFormat, u, f.hideFullPower, f.powerPercentSign) end
     if f.altMana then UF.FeedAltMana(f.altMana) end
 end
@@ -4998,15 +5837,13 @@ function UF.UpdateIdentity(f)
     if f.state then r, g, b = UF.StateColor(f.state) end
     UF.PaintHealth(f, r, g, b)
     UF.ApplyHiddenClass(f)
+    UF.PaintUnitGlow(f)
     UF.PaintRing(f)   -- a tapped or changed reaction changes its pair
     UF.PaintName(f, r, g, b)
     -- A group button reads its group's switch (your own button included).
     local element = f.spec and (f.spec.group or f.spec.names) or nil
-    local name = UF.NameText(f, UF.LimitName(DUI.UnitName(u, element), f.nameLimitLen))
-    f.nameSecret = isSecret(name)
-    f.nameText:SetText(name)
     UF.ApplyCrest(f, UnitClassification(u))
-    if f.tab then UF.SizeTab(f, name) elseif f.nameTag then UF.SizeNameTag(f, name) end
+    local name = UF.WriteName(f, DUI.UnitName(u, element))
     if f.nameCapped ~= f.nameSecret and not f.tab and f.tileName then
         -- A small frame's name (target of target, pet, tiles) placed at a spot.
         f.nameCapped = f.nameSecret
@@ -5026,6 +5863,9 @@ function UF.FlagsChanged(f)
         if type(sig) == "number" and sig == f.flagSig then return end
     end
     UF.UpdateIdentity(f)
+    -- An NPC that turns hostile (or friendly) swaps its NPC icon. Only an NPC
+    -- wearing icons redraws: a model reset on every combat flag would flicker.
+    if UF.NpcLook(f, f.unitToken) == "icons" then UF.UpdatePortrait(f) end
 end
 
 -- A player outside the group whose class the client hides (enemies in a
@@ -5072,10 +5912,11 @@ function UF.ApplyCrest(f, c)
             DUI.Palette.Paint(f.crest.glow, "SetVertexColor", col, 0.8)
             DUI.Palette.Paint(f.tabEdge, "SetVertexColor", col, 1)
         end
-        -- With a portrait a dragon wraps the ring. The badge is only for frames
-        -- without one, and goes with the tab.
+        -- With a portrait a dragon wraps the ring and the badge stays away. With
+        -- the dragon switched off the badge shows there too.
         local p = f.portrait
-        local onRing = (f.crestShown and p and p:IsShown()) and true or false
+        local ringed = ((p and p:IsShown()) or f.portraitAway) and true or false
+        local onRing = (f.crestShown and ringed and f.eliteDragon) and true or false
         if p then
             p.elite:SetShown(onRing)
             p.eliteColor = onRing and UF.ELITE_RING_COLORS[kind] or nil
@@ -5083,10 +5924,11 @@ function UF.ApplyCrest(f, c)
             UF.PaintElite(f)
         end
         local tabShown = f.tab:IsShown() or f.backdropOn == true
-        f.crest:SetShown(f.crestShown and not onRing)
+        -- A preview without its portrait on its own leaves that portrait's crest off.
+        f.crest:SetShown(f.crestShown and not onRing and not (f.portraitAway and f.crestOnRing))
         -- With no ring and no tab the frame's own border takes the badge's color
         -- too, until aggro paints it.
-        local edge = (f.crestShown and f.eliteOutline and not onRing and not tabShown) and UF.CREST_COLORS[kind] or nil
+        local edge = (f.crestShown and f.eliteOutline and not ringed and not tabShown) and UF.CREST_COLORS[kind] or nil
         if edge ~= f.eliteEdge then
             f.eliteEdge = edge
             if f.threatShell and not f.threatOn then UF.PaintEliteEdge(f, f.threatShell) end
@@ -5174,6 +6016,8 @@ local function copyPaint(m, host)
         local v
         if host.paintMana then v = UF.FullManaAlpha(u, a, hi, host.paintHealth) else v = UF.FullHealthAlpha(u, a, hi) end
         m:SetAlpha(v)
+    elseif how == "ends" then
+        m:SetAlpha(UF.PowerEndsAlpha(host.paintUnit, host.paintA * k, host.paintB * k, host.paintEmpty, host.paintFull))
     elseif how == "plain" then
         m:SetAlpha(host.paintA * k)
     end
@@ -5273,15 +6117,73 @@ function UF.FullManaAlpha(u, a, hi, health)
     return hi
 end
 
+-- "Fade when empty" / "Fade when full" on a power bar with its own fade, while
+-- its power reads secret (ns.PowerEndsCap): lo at each end that's on, hi in
+-- between, so the game decides where the power is. One curve per step of lo and hi.
+local secretAlpha   -- below, with paintAlpha
+UF.endsCurves = {}
+local function endsCurve(lo, hi, empty, full)
+    local l, t = math.floor(lo * 100 + 0.5), math.floor(hi * 100 + 0.5)
+    local key = ((empty and 2 or 0) + (full and 1 or 0)) * 1000000 + t * 1000 + l
+    local c = UF.endsCurves[key]
+    if type(c) == "nil" then
+        c = false
+        if C_CurveUtil and C_CurveUtil.CreateCurve then
+            local made = C_CurveUtil.CreateCurve()
+            if made then
+                if Enum and Enum.LuaCurveType and made.SetType then DUI.SafeCall(made.SetType, made, Enum.LuaCurveType.Linear) end
+                made:AddPoint(0, (empty and l or t) / 100)
+                made:AddPoint(0.001, t / 100)
+                made:AddPoint(0.999, t / 100)
+                made:AddPoint(1, (full and l or t) / 100)
+                c = made
+            end
+        end
+        UF.endsCurves[key] = c
+    end
+    return c
+end
+
+function UF.PowerEndsAlpha(u, lo, hi, empty, full)
+    local c = endsCurve(lo, hi, empty, full)
+    if c and UnitPowerPercent then return UnitPowerPercent(u, nil, false, c) end
+    return hi
+end
+
+-- A curve's answer is secret, and a frame that can't take one keeps its plain
+-- alpha instead: true when it was set.
+local function setCurved(f, a) return pcall(f.SetAlpha, f, a) end
+
+-- The free power bar's paint while its power is secret and it may be fading
+-- at an end. When its own Visible rule fades it anyway, the plain alpha does.
+local function paintEnds(f, owner, m)
+    local unit = owner.spec and owner.spec.unit
+    local s = unit and ns.powerEnds and ns.powerEnds[unit]
+    if not (s and s.on and s.secret) then return false end
+    local hi = DUI.Fade.Opacity("UnitFrames", unit .. ".powerFade")
+    if m >= hi or (type(s.goal) == "number" and s.goal < hi) then return false end
+    local u = owner.unitToken or unit
+    local a = UF.PowerEndsAlpha(u, m, hi, s.empty, s.full)
+    if not setCurved(f, a) then return false end
+    f.paintHow, f.paintA, f.paintB = "ends", m, hi
+    f.paintUnit, f.paintEmpty, f.paintFull = u, s.empty, s.full
+    secretAlpha(f, hi, true)
+    return true
+end
+
 -- Sets a frame the range check leaves alone; m is the fade's alpha. The full
 -- health and mana waits are only for the player and pet frames and the pieces
 -- that fade with them (f.fadeOf: a free power bar, a portrait on its own). A
 -- party or raid tile on "player" fades by its group's settings.
 local fullPaths = {}   -- unit -> { "<unit>.fade.fullHealth", "<unit>.fade", "<unit>.fade.fullMana" }
-local secretAlpha   -- below, with paintAlpha
 local function setFaded(f, m)
     local owner = f.fadeOf or f
     local u = owner.unitToken
+    -- A piece with a fade of its own isn't held by the frame's wait.
+    if f ~= owner and ns.FadesAlone(owner, f) then
+        u = nil
+        if f == owner.freePower and not owner.test and paintEnds(f, owner, m) then return end
+    end
     if not owner.test and not owner.group and type(u) == "string" and (ns.FADE_FULL_HEALTH[u] or ns.FADE_FULL_MANA[u]) then
         local paths = fullPaths[u]
         if not paths then
@@ -5295,7 +6197,7 @@ local function setFaded(f, m)
             if m < hi then
                 local a
                 if mana then a = UF.FullManaAlpha(u, m, hi, health) else a = UF.FullHealthAlpha(u, m, hi) end
-                if pcall(f.SetAlpha, f, a) then
+                if setCurved(f, a) then
                     f.paintHow, f.paintA, f.paintB = "full", m, hi
                     f.paintUnit, f.paintMana, f.paintHealth = u, mana, health
                     secretAlpha(f, hi, true)
@@ -5511,6 +6413,8 @@ function UF.SamplePrediction(f, s)
     local mine = heals
     if f.splitHeals then mine = heals / 2 end
     UF.SetPrediction(f, 100, mine, f.predictAbsorbs and (s.absorbs or 0) or 0, heals - mine, s.healAbsorbs or 0)
+    local look = f.healLook
+    if look and look.style then ns.HealLook.Sample(f, 100 - (s.health or 100), mine, heals) end
     local o = f.overshield
     if not o then return end
     local over = f.predictAbsorbs and f.overshieldOn ~= false and type(s.overshield) == "number"
@@ -5531,13 +6435,16 @@ function UF.ShowSample(f)
     f.state = nil
     UF.PaintHealth(f, r, g, b, s.health)
     UF.ApplyHiddenClass(f)
+    UF.PaintUnitGlow(f)
     Style.SetBarRange(f.health, 0, 100)
     Style.SetBarValue(f.health, s.health, true)
+    UF.GhostSample(f.health, 100, s.health)
     UF.SamplePrediction(f, s)
     UF.UpdateDots(f)
     if f.power then
         f.power:SetMinMaxValues(0, 100)
         Style.SetBarValue(f.power, s.power or 0, true)
+        UF.GhostSample(f.power, 100, s.power or 0, true)
         UF.PaintPower(f.power, s.powerToken or "MANA", f.unitToken, f)
         if f.powerText:IsShown() then
             UF.WriteSamplePower(f.powerText, f.powerFormat, s.power, s.powerValue, f.powerPercentSign, f.hideFullPower,
@@ -5545,9 +6452,6 @@ function UF.ShowSample(f)
         end
     end
     UF.PaintName(f, r, g, b)
-    local name = UF.NameText(f, UF.LimitName(s.name, f.nameLimitLen))
-    f.nameSecret = false
-    f.nameText:SetText(name)
     if f.percentText:IsShown() then
         UF.WriteSampleHealth(f.percentText, f.healthFormat, s.health, s.healthValue, f.percentSign, f.hideFullHealth)
     end
@@ -5558,7 +6462,7 @@ function UF.ShowSample(f)
         f.markerShown = shown
     end
     UF.ApplyCrest(f, s.classification)
-    if f.tab then UF.SizeTab(f, name) elseif f.nameTag then UF.SizeNameTag(f, name) end
+    UF.WriteName(f, s.name)
     UF.UpdatePortrait(f)
     UF.ApplyThreat(f, s.threat)
     UF.ShowThreatTag(f, s.threatPct, s.threat)
@@ -5601,7 +6505,7 @@ function UF.UpdateAll(f, instant)
 end
 
 local UNIT_EVENTS = {
-    UNIT_HEALTH = UF.UpdateHealth,
+    UNIT_HEALTH = function(f) UF.UpdateHealth(f, nil, true) end,
     UNIT_MAXHEALTH = UF.UpdateHealth,
     -- Fires on every change. UNIT_POWER_UPDATE is a slower copy of it and isn't
     -- wired, since it doubled the work. This keeps the color, text and druid
@@ -5675,14 +6579,31 @@ end
 -- Drops (a spell, rage decay) and secret values go straight to the bar.
 UF.POWER_GLIDE = 2
 local watched, gliding = {}, {}   -- UF.WatchPower's frames, and the ones currently gliding
-function UF.FeedPower(f, v, instant)
+-- The power bar's ghost. ghost: "hit" from UNIT_POWER_FREQUENT (UF.GhostHit),
+-- "track" from the other events (UF.GhostTrack), nil from the polls, which
+-- leave it alone: the event for the same change does it.
+local function ghostPower(f, v, instant, ghost)
+    if instant then
+        UF.GhostFollow(f.power, v)
+    elseif ghost == "hit" then
+        UF.GhostHit(f.power, v)
+    elseif ghost then
+        UF.GhostTrack(f.power, v)
+    end
+end
+
+function UF.FeedPower(f, v, instant, ghost)
+    -- The ghost first, since a poll may have fed this value already. A gain
+    -- that glides in leaves it alone until it lands (UF.StepGlide).
+    local old = f.polledPower
+    local gain = not instant and not isSecret(v) and old and v > old and f.unitToken ~= "player"
+    if not gain then ghostPower(f, v, instant, ghost) end
     if isSecret(v) then
         f.polledPower, f.glideTo = nil, nil
         Style.SetBarValue(f.power, v, instant)
         return
     end
     if v == f.polledPower and not instant then return end
-    local old = f.polledPower
     f.polledPower = v
     if not instant and old and v > old and f.unitToken ~= "player" then
         local from = f.glideTo and f.glideShown or old
@@ -5697,11 +6618,13 @@ end
 
 function UF.StepGlide(f, dt)
     local shown = f.glideShown + f.glideRate * dt
-    if shown >= f.glideTo then
+    local landed = shown >= f.glideTo
+    if landed then
         shown, f.glideTo = f.glideTo, nil
     end
     f.glideShown = shown
     f.power:SetValue(shown)
+    if landed then UF.GhostTrack(f.power, shown) end
 end
 
 -- Everyone else's power bars (target, focus, party, 40 raid tiles) share one
@@ -5730,6 +6653,7 @@ function UF.WatchPower(f, on)
                 UF.StepGlide(g, dt)
             else
                 g.power:SetValue(g.glideTo)   -- out of sight, so land at once
+                UF.GhostTrack(g.power, g.glideTo)
                 g.glideTo, gliding[g] = nil, nil
             end
         end

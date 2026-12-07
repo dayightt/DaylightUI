@@ -344,7 +344,7 @@ end
 function Group:WearIcons(b)
     local _, _, d = self.opts.config()
     local p = d and d.portraits
-    b.iconStyle, b.classIcons = p and p.icons, p and p.classIcons
+    UF.WearIcons(b, p)
 end
 
 -- The button's aura containers: dispel and the aura groups. Containers on a
@@ -433,8 +433,7 @@ function Group:Create()
     local o = self.opts
     local holder = CreateFrame("Frame", o.name .. "Holder", UIParent)
     local h = self:MakeHeader(o.name .. "Header", holder)
-    h:SetAttribute("groupBy", "GROUP")
-    h:SetAttribute("groupingOrder", "1,2,3,4,5,6,7,8")
+    Group.SetSort(h, "GROUP", Group.GROUP_ORDER)
     h:SetAttribute("maxColumns", math.ceil(o.maxCount / Group.PER_GROUP))
     h:SetAttribute("unitsPerColumn", Group.PER_GROUP)
     -- Members top to bottom, lines as columns, left to right.
@@ -446,15 +445,28 @@ function Group:Create()
     for i = 1, o.groupHeaders or 0 do
         local gh = self:MakeHeader(o.name .. "Group" .. i .. "Header", holder)
         gh:SetAttribute("groupFilter", tostring(i))
-        gh:SetAttribute("groupBy", "ASSIGNEDROLE")
-        gh:SetAttribute("groupingOrder", Group.ROLE_ORDER)
-        gh:SetAttribute("sortMethod", "INDEX")
+        Group.SetSort(gh, "ASSIGNEDROLE", Group.ROLE_ORDER, "INDEX")
         gh:SetAttribute("unitsPerColumn", Group.PER_GROUP)
         gh:SetAttribute("maxColumns", 1)
         self.headers[i] = gh
     end
     self.holder, self.header = holder, h
     return holder
+end
+
+-- A header's grouping and sort. A shown header updates on every attribute set
+-- and splits its order whenever it groups, so the order goes on before the
+-- grouping and comes off after it. Protected, out of combat only.
+Group.GROUP_ORDER = "1,2,3,4,5,6,7,8"
+function Group.SetSort(h, groupBy, order, method)
+    if groupBy then
+        h:SetAttribute("groupingOrder", order)
+        h:SetAttribute("groupBy", groupBy)
+    else
+        h:SetAttribute("groupBy", nil)
+        h:SetAttribute("groupingOrder", nil)
+    end
+    if method then h:SetAttribute("sortMethod", method) end
 end
 
 -- The headers' growth for a direction. Protected, out of combat only.
@@ -484,17 +496,11 @@ function Group:ApplyDirection(cfg)
     local per = Group.PerLine(cfg)
     local sort = Group.SORT_ATTRS[cfg.sortBy]
     if sort then
-        h:SetAttribute("groupBy", sort.groupBy)
-        h:SetAttribute("groupingOrder", sort.groupingOrder)
-        h:SetAttribute("sortMethod", sort.sortMethod)
+        Group.SetSort(h, sort.groupBy, sort.groupingOrder, sort.sortMethod)
     elseif per == Group.PER_GROUP then
-        h:SetAttribute("groupBy", "GROUP")
-        h:SetAttribute("groupingOrder", "1,2,3,4,5,6,7,8")
-        h:SetAttribute("sortMethod", "INDEX")
+        Group.SetSort(h, "GROUP", Group.GROUP_ORDER, "INDEX")
     else
-        h:SetAttribute("groupBy", nil)
-        h:SetAttribute("groupingOrder", nil)
-        h:SetAttribute("sortMethod", "INDEX")
+        Group.SetSort(h, nil, nil, "INDEX")
     end
     -- Raid groups shown: 1 to n (showing all leaves the filter off).
     local groups = math.ceil(self.opts.maxCount / Group.PER_GROUP)

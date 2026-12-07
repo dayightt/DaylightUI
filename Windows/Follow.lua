@@ -155,6 +155,20 @@ local function park(def)
     end
 end
 
+-- Closes one of the game's windows from Daylight UI's code. Never HideUIPanel:
+-- from addon code the game's panel manager runs under the addon's taint and writes
+-- down which window holds which side of the screen, and the game's next
+-- ShowUIPanel reads that first and ran tainted (the world map's quest pins were
+-- then blocked, out of a fight too). A plain Hide leaves the side marked taken,
+-- and the game's next ShowUIPanel clears it in its own run. A protected window
+-- can't be hidden in a fight: false, and it stays open.
+function Win.HideGame(g)
+    if type(g) ~= "table" or not g:IsShown() then return true end
+    if InCombatLockdown() and g:IsProtected() then return false end
+    g:Hide()
+    return true
+end
+
 -- Temporarily hand a parked, shown window back to the game. Out of combat
 -- only. It gets parked again once it hides.
 function Follow.Lend(def, kind)

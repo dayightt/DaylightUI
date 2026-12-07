@@ -1,6 +1,8 @@
 -- Loot sparkles: lootable quest objects keep their sparkle. The game only draws
 -- it with the outline mode off, and a graphics preset turns the outline back
--- on, so the settings are set again a moment after any graphics change.
+-- on, so the settings are set again a moment after a preset. One the player
+-- changes by hand is theirs from then on: the outline also draws their own
+-- character's highlight, and taking it back made that vanish after a second.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -21,11 +23,14 @@ Sparkles.CVARS = {
 Sparkles.FALLBACK = { outlineModeShowLootEffectWhenDisabled = "0", graphicsOutlineMode = "2",
     OutlineEngineMode = "2", raidGraphicsOutlineMode = "2", RAIDOutlineEngineMode = "2" }
 Sparkles.DELAY = 1   -- seconds after a graphics change: a preset sets many settings at once
+-- The game's graphics quality slider writes these after the settings it holds.
+Sparkles.PRESETS = { graphicsquality = true, raidgraphicsquality = true }
 
 local watched = {}
-for name in pairs(Sparkles.CVARS) do watched[name:lower()] = true end
+for name in pairs(Sparkles.CVARS) do watched[name:lower()] = name end
 
-local mod, applied, pending
+local mod, applied, pending, preset
+local changed = {}
 
 local function get(name)
     if type(GetCVar) ~= "function" then return nil end
@@ -50,25 +55,57 @@ local function wanted() return mod and mod.db and mod.db.lootSparkles == true en
 
 -- With `keep`, the player just turned it on, so their old values are saved
 -- (ns.KeepCVar) and restored when it's turned off. Nothing saved means the game's default.
+-- A setting the player set by hand while this was on is skipped both ways: never
+-- taken back, and left as they have it when this is turned off.
 local function apply(on, keep)
     applied = on
-    if keep then for name in pairs(Sparkles.CVARS) do ns.KeepCVar(name) end end
+    if keep then
+        for name in pairs(Sparkles.CVARS) do
+            ns.SetOwnCVar(name, nil)   -- a fresh yes: the sparkle takes them again
+            ns.KeepCVar(name)
+        end
+    end
     DUI.AfterCombat(function()
         if wanted() ~= on then return end   -- switched again while waiting
         for name, v in pairs(Sparkles.CVARS) do
-            set(name, on and v or (ns.GiveBackCVar(name) or default(name)))
+            if ns.OwnCVar(name) ~= nil then
+                if not on then ns.SetOwnCVar(name, nil); ns.GiveBackCVar(name) end
+            else
+                set(name, on and v or (ns.GiveBackCVar(name) or default(name)))
+            end
         end
     end, "qol:sparkles")
 end
 
--- A graphics change (the player's or a preset's): apply the sparkle setting again once it settles.
+-- Once the changes settle: a preset gets the sparkle settings again; a setting
+-- changed on its own (console, the game's options) is the player's choice.
+local function settle()
+    pending = false
+    local wasPreset = preset
+    preset = false
+    local names = changed
+    changed = {}
+    if not wanted() then return end
+    if wasPreset then apply(true) return end
+    for name in pairs(names) do
+        local v = get(name)
+        if v ~= nil and v ~= Sparkles.CVARS[name] and ns.OwnCVar(name) == nil then ns.SetOwnCVar(name, v) end
+    end
+end
+
 local function onCVar(_, name)
-    if not wanted() or pending or type(name) ~= "string" or not watched[name:lower()] then return end
+    if not wanted() or type(name) ~= "string" then return end
+    local key = name:lower()
+    if Sparkles.PRESETS[key] then
+        preset = true
+    elseif watched[key] then
+        changed[watched[key]] = true
+    else
+        return
+    end
+    if pending then return end
     pending = true
-    C_Timer.After(Sparkles.DELAY, function()
-        pending = false
-        if wanted() then apply(true) end
-    end)
+    C_Timer.After(Sparkles.DELAY, settle)
 end
 
 -- Only acts when the setting changes (or on login while it is on), so a player

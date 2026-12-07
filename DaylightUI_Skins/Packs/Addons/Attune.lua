@@ -100,11 +100,20 @@ local function tileOf(node)
     t.head:SetSize(A.HEAD, A.HEAD)
     t.head:SetPoint("BOTTOM", node, "TOP", 0, r - 1)
     t.head:Hide()
-    -- On hover the ring gets a step lighter, like a talent icon.
-    node:HookScript("OnEnter", function() t.over = true; AT.PaintTile(node) end)
-    node:HookScript("OnLeave", function() t.over = nil; AT.PaintTile(node) end)
     AT.tiles[node] = t
     return t
+end
+
+-- On hover the ring gets a step lighter, like a talent icon. Attune sets a new
+-- OnEnter and OnLeave each time it draws a step, which drops hooks, so they're
+-- hooked again whenever its handler changed. Its hover on a goal step recolors
+-- the backdrop, and a texture's color carries its alpha, so it's hidden again.
+local function hookHover(node, t)
+    local enter = node:GetScript("OnEnter")
+    if t.hooked and enter == t.hooked then return end
+    node:HookScript("OnEnter", function() t.over = true; ns.Kit.Backdrop(node); AT.PaintTile(node) end)
+    node:HookScript("OnLeave", function() t.over = nil; ns.Kit.Backdrop(node); AT.PaintTile(node) end)
+    t.hooked = node:GetScript("OnEnter")
 end
 
 -- Line color by level: 2 done, 1 ready, 0 not.
@@ -169,14 +178,18 @@ local function words(id, state)
     end
 end
 
--- One step, after it's drawn: backdrop hidden, a tile and lines added.
-function AT.Dress(node)
+-- One step, after it's drawn: backdrop hidden, a tile and lines added. known is
+-- the state read at its last draw (a restyle): once hidden, the backdrop reads
+-- clear, since a texture's alpha is its vertex color's alpha.
+function AT.Dress(node, known)
     local name = node:GetName()
     local id = type(name) == "string" and name:match(AT.NODE .. "(.+)$")
     if not id then return end
+    -- Read the state before hiding the backdrop, or every step reads as a spacer.
+    local state = known or AT.StateOf(node)
     ns.Kit.Backdrop(node)
-    local state = AT.StateOf(node)
     local t = tileOf(node)
+    hookHover(node, t)
     local was = AT.state[name]
     AT.state[name] = state
     t.state = state
@@ -312,8 +325,8 @@ end
 -- Style changed: redo every shown step. Goes through the skin's own guard, so a
 -- broken or disabled skin stops this too.
 function AT.Restyle()
-    for node in pairs(AT.tiles) do
-        if node:IsShown() then AT.Dress(node) end
+    for node, t in pairs(AT.tiles) do
+        if node:IsShown() then AT.Dress(node, t.state) end
     end
 end
 

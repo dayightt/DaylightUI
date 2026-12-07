@@ -147,7 +147,9 @@ function PART.health(f, u, fs, s)
     -- Dead, ghost or offline: show the word, unless a status part already does.
     if f.state then
         if fs.wants.status then return nil end
-        return INK.LABEL, "%s", ns.UF.STATE_TEXT[f.state]
+        local word = ns.UF.StateWord(f, f.state)
+        if not word then return nil end
+        return INK.LABEL, "%s", word
     end
     return INK.VALUE, DUI.Health.Format(fs.healthFormat or "value", u, true)
 end

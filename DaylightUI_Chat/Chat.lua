@@ -611,7 +611,8 @@ local inputMouse = {} -- each box's mouse state as last set (Chat.Input)
 
 local function placeInput(eb, at, rel, force)
     -- Daylight chat box: the game's edit box goes over its footer field.
-    local field = at == "bottom" and ns.Box.On() and ns.Box.HasFooter() and ns.Box.Field()
+    -- A plugin's own spot for it (API ChatInput) wins over the footer.
+    local field = ns.Box.On() and (ns.Box.InputFrame() or (at == "bottom" and ns.Box.HasFooter() and ns.Box.Field()))
     if field then
         if not force and anchoredTo(eb, field, 2) and ebAt[eb] == "field" then return end
         ebAt[eb] = "field"
@@ -681,7 +682,8 @@ function Chat.Layout()
     local inputH = Chat.InputAt() == "below" and (Chat.GAP + Chat.TAB_ROOM) or 0
     if not Chat.sizing then holder:SetSize(2 * inset + width, panelH + inputH) end
     -- Background on or off and its opacity (the border follows it).
-    panel:SetShown(cfg.panelShown)
+    -- A plugin standing in for the chat draws its own panel.
+    panel:SetShown(cfg.panelShown and not ns.Box.StoodIn())
     local s = Style.GetShell(panel)
     local back = Style.BackAlpha(LOOK)
     if s then s.opts.bgAlpha = back end
@@ -1041,6 +1043,16 @@ local function typing()
 end
 Chat.Typing = typing
 
+-- The box you type in now, else the main window's (where Enter opens).
+function Chat.TypingBox()
+    for eb in pairs(ebAt) do
+        local shown = eb:IsShown()
+        if (secret(shown) or shown) and focused(eb) then return eb end
+    end
+    local cf = _G.DEFAULT_CHAT_FRAME or _G.ChatFrame1
+    return type(cf) == "table" and (cf.editBox or _G[(cf.GetName and cf:GetName() or "") .. "EditBox"]) or nil
+end
+
 -- Typing anywhere in the chat: its edit box, or a reply on the whisper card (which
 -- is parented to the panel, so a fade would take it away mid-word).
 local function writing() return typing() or ns.Convo.Typing() end
@@ -1291,6 +1303,7 @@ function Chat.Input(dt)
         end
         ns.Feel.InputColor(eb, typing)
         Chat.ShortHeader(eb, typing)
+        if typing then Chat.PlaceLegend(eb) end
     end
     if ns.Box.On() then ns.Box.Typing(any) end
     inputBusy = any or easing
@@ -1300,6 +1313,41 @@ end
 -- and every focus of a typing box (Enter, a click, the radial's Chat) goes
 -- through it. Its button hints hang under the box on that chat frame, which
 -- stays shown (chat is Classic then, Box.On), so Daylight UI draws none of its own.
+-- With the box at the top, over the tabs, those hints hung over the chat's
+-- lines, so they go above the box then, unless that's off the screen (the
+-- chat moved to the top of it): there they stay where the game puts them.
+-- The game hangs them once, when it first makes them (its chat footer's
+-- legend, FloatingChatFrameMixin:CreateFooter), so they're looked at while typing.
+Chat.LEGEND_GAP = 2
+local legendMoved = setmetatable({}, { __mode = "k" }) -- legend -> the box it was put above
+
+-- Is there room on the screen above the box for the hints?
+local function roomAbove(eb, legend)
+    local top, h, screen = eb:GetTop(), legend:GetHeight(), UIParent:GetTop()
+    if secret(top) or secret(h) or secret(screen) or not (top and h and screen) then return false end
+    local need = (top + Chat.LEGEND_GAP) * eb:GetEffectiveScale() + h * legend:GetEffectiveScale()
+    return need <= screen * UIParent:GetEffectiveScale()
+end
+
+function Chat.PlaceLegend(eb)
+    local cf = eb.chatFrame
+    local footer = type(cf) == "table" and cf.footer
+    local legend = type(footer) == "table" and footer.inputLegend
+    if type(legend) ~= "table" or not legend.SetPoint then return end
+    local p, rel = legend:GetPoint(1)
+    if secret(p) or secret(rel) then return end
+    if ebAt[eb] == "top" and roomAbove(eb, legend) then
+        if legendMoved[legend] == eb and p == "BOTTOMLEFT" and rel == eb then return end
+        legendMoved[legend] = eb
+        legend:ClearAllPoints()
+        legend:SetPoint("BOTTOMLEFT", eb, "TOPLEFT", 0, Chat.LEGEND_GAP)
+    elseif legendMoved[legend] then
+        -- Back where the game hangs it.
+        legendMoved[legend] = nil
+        legend:ClearAllPoints()
+        legend:SetPoint("TOPLEFT", eb, "BOTTOMLEFT")
+    end
+end
 
 function Chat.Step(dt)
     inputSince = inputSince + (dt or 0)
@@ -1433,6 +1481,9 @@ function Chat.Build(mod)
         if scope == "Chat" and path == "sideHides" then Chat.WakeSide() end
     end)
     DUI.On("StyleChanged", function() Chat.Refresh(mod) end)
+    DUI.On("StandInChanged", function(what)
+        if what == "chat" then DUI.AfterCombat(function() Chat.Refresh(mod) end, "chat:standin") end
+    end)
     -- Controller mode on or off swaps the chat style (Box.On), at once.
     DUI.On("PadChanged", function() DUI.AfterCombat(function() Chat.Refresh(mod) end, "chat:pad") end)
     Chat.Refresh(mod)

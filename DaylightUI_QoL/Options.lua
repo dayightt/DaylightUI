@@ -11,6 +11,7 @@ ns.CAMERA_SLIDER = setmetatable({ type = "slider", key = "cameraZoom", label = "
 
 -- Battleground timer rows do nothing while the whole feature is off.
 local function bgOff(get) return get("bgTimers") ~= true end
+local bgLook = DaylightUI.Options.LookRows("bgFrame", bgOff, "2.8")
 
 -- The loot feed page's pieces.
 local LOOT_MOVER = "qol.loot"
@@ -280,6 +281,7 @@ ns.OPTIONS = { pages = {
               desc = "The chips' short names and seconds.",
               disabled = function(get) return bgOff(get) or get("bgChips") == false end },
         } },
+        { label = "Battleground borders and background", items = bgLook },
         { label = "Error messages", items = {
             { type = "toggle", key = "quietErrors", label = "Quiet error messages",
               desc = "Hides the red text and voice line from pressing a button too soon: not enough rage, mana or energy, not ready yet, out of range, no target. The useful ones still show: bags full, interrupted, line of sight, quest messages." },

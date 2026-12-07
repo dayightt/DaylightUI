@@ -133,7 +133,7 @@ T.test("target mirrors the player: left cut, reverse fill, tab on the right", fu
     T.eq((f.tab:GetPoint(1)), "BOTTOMRIGHT")
 end)
 
-T.test("the tab fits the name, and a secret name gets a fixed width", function()
+T.test("the tab fits the name, and a secret name gets the whole frame, uncut", function()
     local DUI, ns = login()
     DUI:Set("UnitFrames", "targetAuras.debuffs", false)  -- no column cap here
     local f = ns.frames.target
@@ -145,7 +145,8 @@ T.test("the tab fits the name, and a secret name gets a fixed width", function()
     T.truthy(f.tab:GetWidth() > short, "longer name, wider tab")
     stub.units.target.name = stub.Secret("Boss")
     stub.FireEvent("PLAYER_TARGET_CHANGED")
-    T.near(f.tab:GetWidth(), DaylightUI.Pixel.Snap(f, f:GetWidth() * 0.5))
+    T.near(f.tab:GetWidth(), DaylightUI.Pixel.Snap(f, f:GetWidth() - (f.tabInset or 0) - (f.cut or 0)))
+    T.eq(f.nameText:GetWidth(), 0, "no width, so the client never ends it in \"...\"")
 end)
 
 T.test("the big health number sits in the inner corner", function()
@@ -540,4 +541,265 @@ T.test("unlock mode draws frames piece by piece so a dragged frame never vanishe
     T.falsy(f.fadeWhole, "a repaint while unlocked keeps it off")
     DUI.Movers.Lock()
     T.truthy(f.fadeWhole, "back to one picture once locked")
+end)
+
+T.test("a power bar on its own can have its own fade", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10, level = 20 }
+    end)
+    stub.RunTimers()
+    local function settle()
+        stub.Advance(3)
+        stub.RunTimers()
+        DUI.Fade.Step()
+        for _ = 1, 120 do stub.RunOnUpdate(DUI.Fade.driver, 1 / 60) end
+    end
+    local f = ns.frames.player
+    local h = f.freePower
+    T.eq(DUI:Get("UnitFrames", "player.powerOwnFade"), false, "off by default: it fades with the frame, as before")
+    DUI:Set("UnitFrames", "player.powerAt", "free")
+    DUI:Set("UnitFrames", "player.fade.mode", "always")
+    DUI:Set("UnitFrames", "player.fade.alpha", 0)
+    DUI:Set("UnitFrames", "player.fade.delay", 0)
+    settle()
+    T.eq(f:GetAlpha(), 0, "the frame fades")
+    T.eq(h:GetAlpha(), 0, "its own fade off: the power bar goes with it")
+
+    -- Its own fade on, set to never fade: it stays while the frame is faded.
+    DUI:Set("UnitFrames", "player.powerOwnFade", true)
+    settle()
+    T.eq(f:GetAlpha(), 0, "the frame still fades")
+    T.eq(h:GetAlpha(), 1, "the power bar keeps its own fade")
+
+    -- The other way round: the frame stays, the bar fades by its own rules.
+    DUI:Set("UnitFrames", "player.fade.mode", "never")
+    DUI:Set("UnitFrames", "player.powerFade.mode", "always")
+    DUI:Set("UnitFrames", "player.powerFade.alpha", 0.3)
+    DUI:Set("UnitFrames", "player.powerFade.delay", 0)
+    settle()
+    T.eq(f:GetAlpha(), 1, "the frame stays")
+    T.near(h:GetAlpha(), 0.3, 0.01, "the power bar rests at its own faded opacity")
+
+    -- The frame's full health wait is the frame's: it doesn't hold the bar.
+    DUI:Set("UnitFrames", "player.fade.mode", "always")
+    DUI:Set("UnitFrames", "player.fade.fullHealth", true)
+    settle()
+    T.near(h:GetAlpha(), 0.3, 0.01, "hurt, the frame waits; the power bar follows its own fade")
+
+    -- Both pieces out with their own fades: each keeps its own, the frame its.
+    DUI:Set("UnitFrames", "player.fade.fullHealth", false)
+    DUI:Set("UnitFrames", "player.fade.mode", "always")
+    DUI:Set("UnitFrames", "player.portraitAt", "free")
+    DUI:Set("UnitFrames", "player.portraitOwnFade", true)
+    settle()
+    T.eq(f:GetAlpha(), 0, "the frame fades")
+    T.eq(f.portraitHolder:GetAlpha(), 1, "the portrait keeps its own")
+    T.near(h:GetAlpha(), 0.3, 0.01, "the power bar keeps its own")
+
+    -- Off again: back with the frame.
+    DUI:Set("UnitFrames", "player.powerOwnFade", false)
+    settle()
+    T.eq(h:GetAlpha(), f:GetAlpha(), "back to fading with the frame")
+
+    -- Inside the frame, its own fade does nothing.
+    DUI:Set("UnitFrames", "player.powerOwnFade", true)
+    DUI:Set("UnitFrames", "player.powerAt", "inside")
+    settle()
+    T.falsy(h:IsShown(), "the bar on its own is gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("a power bar on its own can fade when empty or when full, in a fight too", function()
+    local DUI, ns = stub.Load({ module = true })
+    -- Power is plain out of a fight and secret in one, where the game reads
+    -- it through a curve (UnitPowerPercent).
+    local function plain(v) if type(v) == "table" then return rawget(v, "__value") end return v end
+    local me = { name = "Stabby", class = "ROGUE", isPlayer = true, health = 10, maxHealth = 10, level = 20,
+                 powerType = 3, powerToken = "ENERGY", power = 100, maxPower = 100 }
+    stub.SetUnits({ player = me })
+    local saved = { curves = _G.C_CurveUtil, pct = _G.UnitPowerPercent }
+    _G.C_CurveUtil = { CreateCurve = function()
+        local c = { pts = {} }
+        function c:AddPoint(x, y) self.pts[#self.pts + 1] = { x, y } end
+        function c:Eval(x)
+            for i = 2, #self.pts do
+                local a, b = self.pts[i - 1], self.pts[i]
+                if x <= b[1] then return a[2] + (b[2] - a[2]) * (x - a[1]) / (b[1] - a[1]) end
+            end
+            return self.pts[#self.pts][2]
+        end
+        return c
+    end }
+    _G.UnitPowerPercent = function(u, _, _, curve)
+        local x = stub.units[u]
+        return curve:Eval(x.power / x.maxPower)
+    end
+    stub.WrapSecrets()
+    stub.RunTimers()
+    local function run() for _ = 1, 120 do stub.RunOnUpdate(DUI.Fade.driver, 1 / 60) end end
+    local function settle(secs)
+        stub.Advance(secs or 3)
+        stub.RunTimers()
+        DUI.Fade.Step()
+        run()
+    end
+    local function setPower(v, token)
+        me.power = v
+        stub.FireEvent("UNIT_POWER_FREQUENT", "player", token or me.powerToken)
+        stub.FireEvent("UNIT_POWER_UPDATE", "player", token or me.powerToken)
+    end
+    local ok, err = pcall(function()
+        local f = ns.frames.player
+        local h = f.freePower
+        local function alpha() return plain(h:GetAlpha()) end
+        T.eq(DUI:Get("UnitFrames", "player.powerFade.empty"), false, "off by default")
+        T.eq(DUI:Get("UnitFrames", "player.powerFade.full"), false, "off by default")
+        DUI:Set("UnitFrames", "player.powerAt", "free")
+        DUI:Set("UnitFrames", "player.powerOwnFade", true)
+        DUI:Set("UnitFrames", "player.powerFade.alpha", 0.2)
+        DUI:Set("UnitFrames", "player.powerFade.delay", 2)
+        settle()
+        T.eq(alpha(), 1, "Visible on Always, both off: full energy stays")
+
+        -- Its own trigger: fades at full whatever Visible says, after the delay.
+        DUI:Set("UnitFrames", "player.powerFade.full", true)
+        settle(0)
+        settle(1)
+        T.eq(alpha(), 1, "full: waits for the delay first")
+        settle()
+        T.near(alpha(), 0.2, 0.01, "full energy: faded to its faded opacity")
+        setPower(60)
+        settle(0)
+        T.eq(alpha(), 1, "spent: back at once")
+        settle()
+        T.eq(alpha(), 1, "short and steady: stays")
+        setPower(0)
+        settle()
+        T.eq(alpha(), 1, "empty with only Fade when full on: stays")
+        DUI:Set("UnitFrames", "player.powerFade.empty", true)
+        settle(0)
+        settle()
+        T.near(alpha(), 0.2, 0.01, "empty with Fade when empty on: faded")
+
+        -- The mouse still brings it back.
+        h.__over = true
+        settle(0)
+        T.eq(alpha(), 1, "under the mouse: shown")
+        h.__over = nil
+
+        -- In a fight power is secret: the game's curve decides, nothing compared.
+        stub.EnterCombat()
+        setPower(60)
+        settle()
+        T.eq(alpha(), 1, "in a fight, short and steady (secret): shown")
+        T.eq(h.paintHow, "ends", "in a fight the curve decides, nothing compared")
+        setPower(100)
+        settle(0)
+        settle(1)
+        T.eq(alpha(), 1, "in a fight, full (secret): waits for the delay")
+        settle()
+        T.near(alpha(), 0.2, 0.01, "in a fight, full and quiet (secret): faded")
+        setPower(40)
+        settle(0)
+        T.eq(alpha(), 1, "in a fight, spent (secret): back at once")
+        stub.LeaveCombat()
+
+        -- Visible's own fade still works in the middle of the bar.
+        DUI:Set("UnitFrames", "player.powerFade.mode", "always")
+        DUI:Set("UnitFrames", "player.powerFade.delay", 0)
+        setPower(50)
+        settle()
+        T.near(alpha(), 0.2, 0.01, "Fade until mouseover, half energy: faded by Visible")
+        DUI:Set("UnitFrames", "player.powerFade.mode", "never")
+
+        DUI:Set("UnitFrames", "player.powerFade.empty", false)
+        DUI:Set("UnitFrames", "player.powerFade.full", false)
+        setPower(100)
+        settle()
+        T.eq(alpha(), 1, "both off again: stays at full")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+    _G.C_CurveUtil, _G.UnitPowerPercent = saved.curves, saved.pct
+    if not ok then error(err, 0) end
+end)
+
+T.test("the power bar's empty and full rows wake its faded opacity and delay", function()
+    local DUI = login()
+    stub.RunTimers()
+    local page = DUI.Options.FindRow("UnitFrames", "player.powerAt").page
+    local rows = {}
+    for _, g in ipairs(page.groups) do
+        for _, item in ipairs(g.items or {}) do
+            if item.key then rows[item.key] = item end
+        end
+    end
+    T.truthy(rows["player.powerFade.empty"], "Fade when empty row")
+    T.truthy(rows["player.powerFade.full"], "Fade when full row")
+    DUI:Set("UnitFrames", "player.powerAt", "free")
+    DUI:Set("UnitFrames", "player.powerOwnFade", true)
+    local function get(k) return DUI:Get("UnitFrames", k) end
+    T.truthy(rows["player.powerFade.alpha"].disabled(get), "Visible on Always: faded opacity dimmed")
+    DUI:Set("UnitFrames", "player.powerFade.full", true)
+    T.falsy(rows["player.powerFade.alpha"].disabled(get), "Fade when full on: faded opacity works")
+    T.falsy(rows["player.powerFade.delay"].disabled(get), "and the delay")
+end)
+
+T.test("the target's power bar on its own fades by its own rules, and joins a fade group", function()
+    local DUI, ns = login(function()
+        stub.units.target = { name = "Boar", class = "WARRIOR", health = 10, maxHealth = 10, level = 10, canAttack = true }
+    end)
+    stub.RunTimers()
+    local F = DUI.Fade
+    local function settle()
+        stub.Advance(3)
+        stub.RunTimers()
+        F.Step()
+        for _ = 1, 120 do stub.RunOnUpdate(F.driver, 1 / 60) end
+    end
+    local f = ns.frames.target
+    DUI:Set("UnitFrames", "target.powerAt", "free")
+    DUI:Set("UnitFrames", "target.powerOwnFade", true)
+    DUI:Set("UnitFrames", "target.powerFade.mode", "always")
+    DUI:Set("UnitFrames", "target.powerFade.alpha", 0.4)
+    DUI:Set("UnitFrames", "target.powerFade.delay", 0)
+    settle()
+    T.near(f.freePower:GetAlpha(), 0.4, 0.01, "its own faded opacity")
+
+    -- Offered in a fade group while it's out, its own switch on or off.
+    DUI:Set("UnitFrames", "target.powerOwnFade", false)
+    local id = F.NewGroup("Bars")
+    local member = "UnitFrames:target.powerFade"
+    local function offered() for _, k in ipairs((F.AddMenu(id))) do if k == member then return true end end return false end
+    T.truthy(offered(), "on its own: offered")
+    DUI:Set("UnitFrames", "target.powerAt", "inside")
+    T.falsy(offered(), "inside the frame: not offered")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("a power bar's own fade card shows only while the bar is on its own", function()
+    local DUI = login()
+    stub.RunTimers()
+    for _, unit in ipairs({ "player", "target", "focus" }) do
+        local page = DUI.Options.FindRow("UnitFrames", unit .. ".powerAt").page
+        local row, card
+        for _, g in ipairs(page.groups) do
+            for _, item in ipairs(g.items or {}) do
+                if item.key == unit .. ".powerOwnFade" then row, card = item, g end
+            end
+        end
+        T.truthy(row, unit .. ": the switch is there")
+        T.eq(card.label, "Power bar fade")
+        local function anyShown()
+            for _, item in ipairs(card.items) do
+                if not DUI.Options.IsHidden(page, item) then return true end
+            end
+            return false
+        end
+        T.falsy(anyShown(), unit .. ": hidden while the bar is inside the frame")
+        DUI:Set("UnitFrames", unit .. ".powerAt", "free")
+        T.truthy(anyShown(), unit .. ": shown once it's on its own")
+        DUI:Set("UnitFrames", unit .. ".showPower", false)
+        T.falsy(anyShown(), unit .. ": hidden with the power bar off")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

@@ -418,7 +418,8 @@ function Fade.Goal(e, now)
         if mode == "combat" then e.fought = true end
     end
     if e.cap then
-        local c = e.cap()
+        -- The cap is told the goal it would lower, so it can tell its own fade from the mode's.
+        local c = e.cap(goal)
         if type(c) == "number" and c < goal then goal = c end
     end
     return goal, pace
@@ -1034,6 +1035,16 @@ function Fade.Hold(key, on)
     -- Repaint with its frames re-read, since the area's list may have changed
     -- meanwhile (the chat's style switched).
     if not on then readFrames(e); paint(e) end
+end
+
+-- Paints an area's frames now, its list read again: for a frame that changed
+-- areas. Resting at full an area never reads its list, so a frame joining it
+-- would keep the alpha its old area gave it.
+function Fade.Repaint(key)
+    local e = entries[key]
+    if not e then return end
+    readFrames(e)
+    paint(e)
 end
 
 -- Keeps an area shown while any reason (why) asks: it eases to its opacity, and back once none do.
@@ -1691,8 +1702,11 @@ Fade.CARD_LABEL = "Opacity & fade"
 -- from its panel). It goes first, and the rows below it only count while it's on.
 -- opts.noTarget: hides Show with a target and Only enemies, for an area that
 -- only shows while you have a target anyway (the target frame).
+-- opts.alsoFades(get): true when the area fades for a reason of its own even
+-- with Visible on Always (a power bar at full), so its fade rows still count.
 function Fade.Items(prefix, extra, disabled, name, opts)
     local noFloat = opts ~= nil and opts.noFloat == true
+    local alsoFades = opts ~= nil and opts.alsoFades or nil
     local noTarget = opts ~= nil and opts.noTarget == true
     local own = opts ~= nil and opts.own or nil
     local function areaOff(get) return disabled ~= nil and disabled(get) == true end
@@ -1700,6 +1714,7 @@ function Fade.Items(prefix, extra, disabled, name, opts)
     local function fades(get)
         local m = get(prefix .. "mode")
         return m == "ooc" or m == "combat" or m == "always" or (m == "float" and not noFloat)
+            or (alsoFades ~= nil and alsoFades(get) == true)
     end
     local function off(get) return pageOff(get) or not fades(get) end
     local values, order = {}, {}
@@ -2089,7 +2104,9 @@ local function areaId(a) return a.scope .. ":" .. a.prefix:sub(1, -2) end
 -- fade switched off (the XP bar following the panel).
 local function usable(a)
     if areaOff(a) then return false end
-    if a.own and a.get(a.own.key) ~= true then return false end
+    -- An area whose own switch is off fades with its parent, so it can't join a
+    -- group, unless joining one is how it leaves that parent (own.groupAlone).
+    if a.own and a.own.groupAlone ~= true and a.get(a.own.key) ~= true then return false end
     return true
 end
 

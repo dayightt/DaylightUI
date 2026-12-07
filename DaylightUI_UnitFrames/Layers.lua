@@ -70,12 +70,21 @@ end
 local HEALTH = part("health", "Health bar", function(f) return f.health end,
     { glue = function(f)
         local heals, others, absorbs, mood = f.heals, f.healsOther, f.absorbs, happinessOf(f)
+        -- A heal look's own bars, once one is picked.
+        local fit, fitWedge, fitOther, otherWedge, lineGate, glowGate = ns.HealLook.Frames(f)
         return { DUI.Style.GetShell(f), heals, heals and heals.wedge, others, others and others.wedge,
-                 absorbs, absorbs and absorbs.wedge, f.healAbsorbs, f.overshield, mood and mood.band }
+                 absorbs, absorbs and absorbs.wedge, f.healAbsorbs, f.overshield, mood and mood.band,
+                 fit, fitWedge, fitOther, otherWedge, lineGate, glowGate }
     end })
 local function power(unit)
     return part("power", "Power bar", function(f) return f.freePower and powerFree(unit) and f.freePower or f.power end,
-        { free = function(f) return f.freePower ~= nil and powerFree(unit) end,
+        { -- The cast bar inside the frame covers the power bar, so it moves with it
+          -- and stays on top. With the power bar on its own the cast sits below.
+          glue = function(f)
+              if f.insideCast and not (f.freePower and powerFree(unit)) then return { f.insideCast } end
+              return {}
+          end,
+          free = function(f) return f.freePower ~= nil and powerFree(unit) end,
           mover = function() return ns.PowerBar.KeyFor(unit) end })
 end
 -- On the frame, the portrait's socket ring (2.0 look), its icon set and the
@@ -268,8 +277,9 @@ local function topOf(frame)
     local top = frame:GetFrameLevel()
     if gameOwned(frame) then return top + 2 end
     -- A frame inside it that Layers placed is a part of its own.
+    -- So is one the game has locked: its level can't be read or set.
     for _, c in ipairs({ frame:GetChildren() }) do
-        if not c.layerOwn then top = math.max(top, topOf(c)) end
+        if not c.layerOwn and ns.UF.LevelOf(c) then top = math.max(top, topOf(c)) end
     end
     return top
 end
@@ -277,7 +287,7 @@ local function lowOf(frame)
     local low = frame:GetFrameLevel()
     if gameOwned(frame) then return low end
     for _, c in ipairs({ frame:GetChildren() }) do
-        if not c.layerOwn then low = math.min(low, lowOf(c)) end
+        if not c.layerOwn and ns.UF.LevelOf(c) then low = math.min(low, lowOf(c)) end
     end
     return low
 end
@@ -465,6 +475,11 @@ function Layers.ApplyTo(f, unit)
         for i, key in ipairs(stack) do rank[key] = #stack - i + 1 end
     end
     local base = f:GetFrameLevel()
+    -- The border's corner caps go back to the border's own keeping first: placing
+    -- or restoring the border below puts them where it has them.
+    local shell = DUI.Style.GetShell(f)
+    local caps = shell and shell.over
+    if caps then caps.layerOwn = nil end
     local placed = {}
     for _, part in ipairs(parts) do
         local s = Layers.Saved(unit, part.key)
@@ -472,7 +487,7 @@ function Layers.ApplyTo(f, unit)
         local frames = partFrames(f, part, order)
         local glue = glueOf(f, part)
         if #frames > 0 and order then
-            placed[#placed + 1] = { frames = frames, glue = glue, order = order }
+            placed[#placed + 1] = { frames = frames, glue = glue, order = order, part = part }
         else
             for _, frame in ipairs(frames) do restore(frame) end
             for _, g in ipairs(glue) do restore(g) end
@@ -492,7 +507,7 @@ function Layers.ApplyTo(f, unit)
         for _, x in ipairs(e.frames) do if x.layerHome == nil then x.layerHome = x:GetFrameLevel() end end
         for _, x in ipairs(e.glue) do if x.layerHome == nil then x.layerHome = x:GetFrameLevel() end end
     end
-    local prevTop
+    local prevTop, bordered
     for _, e in ipairs(placed) do
         local main = e.frames[1]
         local home = main.layerHome or main:GetFrameLevel()
@@ -514,6 +529,16 @@ function Layers.ApplyTo(f, unit)
         for _, g in ipairs(e.glue) do
             setLevel(g, level + g.layerGap)
             top = math.max(top, topOf(g))
+        end
+        -- The caps round off the corners of the bars inside the border. They come
+        -- with the health bar, so a power bar placed over it (inside the frame, with
+        -- its cast bar) covered them with its square corners. They go just over it.
+        if e.part.key == "health" then bordered = true end
+        if e.part.key == "power" and bordered and caps and ns.UF.LevelOf(caps) and caps:GetFrameLevel() <= top
+            and e.frames[1]:GetParent() == f then
+            top = top + 1
+            caps:SetFrameLevel(top)
+            caps.layerOwn = true
         end
         prevTop = top
     end

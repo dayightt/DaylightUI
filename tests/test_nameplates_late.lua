@@ -2490,6 +2490,75 @@ T.test("nameplates: missing health opacity lets the world show through the empty
     if not ok then error(err, 0) end
 end)
 
+-- The empty part's color, without its alpha.
+local function backRGB(bar)
+    local r, g, b = DaylightUI.Style.BarBack(bar):GetVertexColor()
+    return { r, g, b }
+end
+
+T.test("nameplates: the empty part of health and power bars takes Bar background color and brightness, as on unit frames", function()
+    login()
+    DaylightUI:Set("general", "smoothBars", false)
+    local mob = stub.units.nameplate1
+    mob.power, mob.maxPower = 40, 100
+    local p = added("nameplate1")
+    DaylightUI:Set("Nameplates", "power", true)
+    stub.RunTimers()
+    local S = DaylightUI.Style
+    T.eq(DaylightUI:Get("Nameplates", "backMode"), "dim", "the dimmed bar color by default, as ever")
+    T.near(DaylightUI:Get("Nameplates", "backBrightness"), S.BAR_BACK_DIM, 0.001, "at the usual brightness")
+    local before, powerBefore = backRGB(p.health), backRGB(p.power.bar)
+    -- Twice the brightness: the empty part keeps the bar's color, twice as bright.
+    DaylightUI:Set("Nameplates", "backBrightness", S.BAR_BACK_DIM * 2)
+    stub.RunTimers()
+    local now = backRGB(p.health)
+    for i = 1, 3 do T.near(now[i], before[i] * 2, 0.002, "health back, channel " .. i) end
+    local pw = backRGB(p.power.bar)
+    for i = 1, 3 do T.near(pw[i], powerBefore[i] * 2, 0.002, "power back, channel " .. i) end
+    -- One color, on every way of coloring the bar.
+    DaylightUI:Set("Nameplates", "backColor", { 0.1, 0.2, 0.3 })
+    DaylightUI:Set("Nameplates", "backMode", "custom")
+    for _, mode in ipairs({ "classGradient", "class", "gradient", "custom", "customGradient" }) do
+        DaylightUI:Set("Nameplates", "healthColor", mode)
+        stub.RunTimers()
+        T.rgb(backRGB(p.health), { 0.1, 0.2, 0.3 }, mode)
+    end
+    T.rgb(backRGB(p.power.bar), { 0.1, 0.2, 0.3 }, "power")
+    stub.FireEvent("UNIT_FACTION", "nameplate1")
+    stub.RunTimers()
+    T.rgb(backRGB(p.health), { 0.1, 0.2, 0.3 }, "a repaint keeps it")
+    T.near(S.BarBack(p.health):GetAlpha(), S.BAR_BACK_ALPHA, 0.001, "at the usual opacity")
+    -- Back to the default: as before.
+    DaylightUI:Set("Nameplates", "backMode", "dim")
+    DaylightUI:Set("Nameplates", "backBrightness", S.BAR_BACK_DIM)
+    DaylightUI:Set("Nameplates", "healthColor", "class")
+    stub.RunTimers()
+    T.rgb(backRGB(p.health), before, "the usual look back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("nameplates: Bar background color reaches a threat-colored bar and a plugin's fill", function()
+    login()
+    local p = added("nameplate1")
+    DaylightUI:Set("Nameplates", "backColor", { 0.1, 0.2, 0.3 })
+    DaylightUI:Set("Nameplates", "backMode", "custom")
+    stub.RunTimers()
+    local Plate = stub.nameplates.Plate
+    local owned = Plate.Owned
+    Plate.Owned = function(part) return part == "healthFill" end
+    local ok, err = pcall(function()
+        Plate.UpdateBarColor(p)
+        T.rgb(backRGB(p.health), { 0.1, 0.2, 0.3 }, "a plugin's fill")
+    end)
+    Plate.Owned = owned
+    if not ok then error(err, 0) end
+    Plate.PaintThreatBar(p, Plate.Cfg(p))
+    T.rgb(backRGB(p.health), { 0.1, 0.2, 0.3 }, "a threat pair")
+    Plate.PaintKindBar(p.health, Plate.Cfg(p), { 0.9, 0.5, 0.1 })
+    T.rgb(backRGB(p.health), { 0.1, 0.2, 0.3 }, "a special mob's color")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: target arrows (off by default) point at your target from both sides or over it, and its name can be bigger", function()
     login()
     local p = added("nameplate1")
@@ -3013,6 +3082,29 @@ T.test("nameplates: the General page has a menu for each end of the health bar",
     T.eq(S.EndGlyph("right", true, false), "slash", "the shipped right end reads / as before")
 end)
 
+T.test("nameplates: a thick round border's band runs round the inner curve", function()
+    login()
+    DaylightUI:Set("general", "borderPx", 3)
+    DaylightUI:Set("general", "cornerPx", 24)
+    stub.RunTimers()
+    local p = added("nameplate1")
+    local b = p.body
+    stub.nameplates.Body.Layout(b)
+    local g = b.geo
+    T.truthy(g.heavy and g.R > g.T, "a thick border, rounder than it is thick")
+    local F = b.fillet.TOPLEFT:GetWidth()
+    -- The dark cap alone left the inner line a wedge at each corner.
+    local cap = b.bandCap.TOPLEFT
+    T.truthy(cap and cap:IsShown(), "a band-colored cap over the dark one")
+    T.near(cap:GetWidth(), F + g.one, 1e-6, "a pixel outside the inner curve")
+    T.rgb({ cap:GetVertexColor() }, { b.layers.band.mid:GetVertexColor() }, "in the band's color")
+    T.truthy(select(2, cap:GetDrawLayer()) > select(2, b.fillet.TOPLEFT:GetDrawLayer()), "drawn over the dark cap")
+    DaylightUI:Set("general", "cornerPx", 0)
+    stub.RunTimers()
+    stub.nameplates.Body.Layout(b)
+    T.falsy(cap:IsShown(), "square corners: no caps")
+end)
+
 T.test("nameplates: the body wears General's border color and shadow color", function()
     login()
     local S = DaylightUI.Style
@@ -3094,4 +3186,178 @@ T.test("nameplates: a party member's quest log changing reads nothing", function
     Plate.QuestSig = real
     if not ok then error(err, 0) end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The border glow on plates: the lit border and the halos only (no core line),
+-- no masks, and a Border glow menu of their own.
+T.test("nameplates: the border is the light, with halos, no core, no masks; the plates' own Border glow turns it off or picks its own", function()
+    login()
+    local p = added("nameplate1")
+    local s0, m0 = drawCost(p)
+    local outline = p.body.layers.outline
+    local r0, g0, b0 = outline.left:GetVertexColor()
+    DaylightUI:Set("general", "glowColor", "custom")
+    DaylightUI:Set("general", "glowCustom", { 0.1, 0.8, 0.8 })
+    DaylightUI:Set("general", "glow", "neon")
+    stub.RunTimers()
+    local g = p.body.glow
+    T.rgb({ outline.left:GetVertexColor() }, { 0.1, 0.8, 0.8 }, "the plate's border is lit in the glow's color")
+    T.rgb({ p.body.layers.band.left:GetVertexColor() }, { 0.1, 0.8, 0.8 }, "its band too")
+    DaylightUI:Set("general", "glowColor", "border")
+    stub.RunTimers()
+    T.truthy(g and g.wide and g.wide.TOP:IsShown(), "the wide halo")
+    T.truthy(g.tight and g.tight.TOP:IsShown(), "the tight one")
+    T.isnil(g.core, "no core line on a plate")
+    T.falsy(p.body.shadow.TOP:IsShown(), "in the shadow's place")
+    local u = DaylightUI.Pixel.Px(p.body.holder, 1)
+    local _, _, _, _, y = g.wide.TOP:GetPoint(2)
+    T.near(y, DaylightUI:Get("general", "glowPx") * u, 1e-6, "its reach")
+    local s, m = drawCost(p)
+    T.eq(m, m0, "no masked texture added")
+    T.truthy(s <= s0 + 16, "at most the two halos' pieces, got " .. s .. " from " .. s0)
+    -- Threat on the border turns the glow on Match the border.
+    stub.nameplates.Body.SetColors(p.body, { 1, 0, 0 }, { 0.5, 0, 0 })
+    local r, gg, b = g.wide.TOPLEFT:GetVertexColor()
+    T.rgb({ r, gg, b }, { 1, 0, 0 }, "aggro")
+    T.rgb({ outline.left:GetVertexColor() }, { 1, 0, 0 }, "and the border shows aggro, not the light")
+    T.rgb({ p.body.layers.band.left:GetVertexColor() }, { 0.5, 0, 0 })
+    stub.nameplates.Body.SetColors(p.body, nil, nil)
+    DaylightUI:Set("Nameplates", "plateGlow.glowPart", "off")
+    stub.RunTimers()
+    T.falsy(g.wide.TOP:IsShown(), "the plates' own Off: none")
+    T.truthy(p.body.shadow.TOP:IsShown(), "the shadow back")
+    T.rgb({ outline.left:GetVertexColor() }, { r0, g0, b0 }, "the plain border back")
+    -- Their own style, with General's off.
+    DaylightUI:Set("general", "glow", "off")
+    DaylightUI:Set("Nameplates", "plateGlow.glowPart", "soft")
+    DaylightUI:Set("Nameplates", "plateGlow.glowPx", 5)
+    stub.RunTimers()
+    T.truthy(g.wide.TOP:IsShown(), "the plates' own Soft glows with General off")
+    _, _, _, _, y = g.wide.TOP:GetPoint(2)
+    T.near(y, 5 * u, 1e-6, "at its own size")
+end)
+
+T.test("nameplates: Light the border off keeps a plate's border as it is, with the halos lit around it", function()
+    login()
+    local p = added("nameplate1")
+    local outline, band = p.body.layers.outline, p.body.layers.band
+    local r0, g0, b0, a0 = outline.left:GetVertexColor()
+    local br, bg, bb, ba = band.left:GetVertexColor()
+    local lit0 = select(4, p.body.lit:GetVertexColor())
+    DaylightUI:Set("general", "glowColor", "custom")
+    DaylightUI:Set("general", "glowCustom", { 0.1, 0.8, 0.8 })
+    DaylightUI:Set("general", "glowLit", false)
+    DaylightUI:Set("general", "glow", "neon")
+    stub.RunTimers()
+    local g = p.body.glow
+    T.truthy(g and g.wide and g.wide.TOP:IsShown(), "the wide halo")
+    T.rgb({ g.wide.TOPLEFT:GetVertexColor() }, { 0.1, 0.8, 0.8 }, "lit in the glow's color")
+    T.truthy(g.tight and g.tight.TOP:IsShown(), "the tight one")
+    T.falsy(p.body.shadow.TOP:IsShown(), "in the shadow's place")
+    local r, gg, b, a = outline.left:GetVertexColor()
+    T.rgb({ r, gg, b }, { r0, g0, b0 }, "the plate's border keeps its color")
+    T.near(a, a0, 1e-6, "and its opacity")
+    r, gg, b, a = band.left:GetVertexColor()
+    T.rgb({ r, gg, b }, { br, bg, bb }, "its band too")
+    T.near(a, ba, 1e-6)
+    T.near(select(4, p.body.lit:GetVertexColor()), lit0, 1e-6, "the pale line along the band stays")
+    -- Threat still shows on the border.
+    stub.nameplates.Body.SetColors(p.body, { 1, 0, 0 }, { 0.5, 0, 0 })
+    T.rgb({ outline.left:GetVertexColor() }, { 1, 0, 0 }, "aggro on the border")
+    stub.nameplates.Body.SetColors(p.body, nil, nil)
+    T.rgb({ outline.left:GetVertexColor() }, { r0, g0, b0 }, "and back")
+    DaylightUI:Set("general", "glowLit", true)
+    stub.RunTimers()
+    T.rgb({ outline.left:GetVertexColor() }, { 0.1, 0.8, 0.8 }, "on again: the border is the light")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("nameplates: a see-through plate (a real shell) glows through the shell path", function()
+    login()
+    local p = added("nameplate1")
+    DaylightUI:Set("general", "glow", "soft")
+    DaylightUI:Set("general", "borderAlpha", 0.5)
+    stub.RunTimers()
+    local sh = DaylightUI.Style.GetShell(p.hp)
+    T.truthy(sh.glow and sh.glow.wide.TOP:IsShown(), "the shell glows")
+    DaylightUI:Set("Nameplates", "plateGlow.glowPart", "off")
+    stub.RunTimers()
+    T.falsy(sh.glow.wide.TOP:IsShown(), "and follows the plates' own Border glow")
+end)
+
+-- The plates' own borders and shadows: General's until their global style is
+-- switched off, then their own, on the lean rings and the see-through shell.
+T.test("nameplates: plates take their own border and shadow once their global style is off", function()
+    login()
+    local p = added("nameplate1")
+    local body = p.body
+    local Px = DaylightUI.Pixel.Px
+    local u = Px(body.holder, 1)
+    local outline = body.layers.outline
+    local T0, R0 = body.T, body.radius
+    local r0, g0, b0 = outline.left:GetVertexColor()
+    local _, _, _, _, s0 = body.shadow.TOP:GetPoint(2)
+    -- Switching it off changes nothing by itself.
+    DaylightUI:Set("Nameplates", "frameStyle.global", false)
+    stub.RunTimers()
+    T.near(body.T, T0, 1e-6, "same thickness right after the switch")
+    T.near(body.radius, R0, 1e-6, "same corners")
+    T.rgb({ outline.left:GetVertexColor() }, { r0, g0, b0 }, "same color")
+    -- Its own values.
+    DaylightUI:Set("Nameplates", "frameStyle.borderPx", 5)
+    DaylightUI:Set("Nameplates", "frameStyle.cornerPx", 0)
+    DaylightUI:Set("Nameplates", "frameStyle.borderColor", "custom")
+    DaylightUI:Set("Nameplates", "frameStyle.borderCustom", { 0.2, 0.6, 0.9 })
+    DaylightUI:Set("Nameplates", "frameStyle.shadowPx", 9)
+    stub.RunTimers()
+    T.near(body.T, 5 * u, 1e-6, "its own thickness, as the slider says")
+    T.near(body.radius, 0, 1e-6, "its own corners")
+    T.rgb({ outline.left:GetVertexColor() }, { 0.2, 0.6, 0.9 }, "its own border color")
+    local _, _, _, _, s1 = body.shadow.TOP:GetPoint(2)
+    T.near(s1, 9 * u, 1e-6, "its own shadow size")
+    T.near(p.cast.body.radius, 0, 1e-6, "the cast bar under it follows")
+    -- General no longer reaches the plates.
+    DaylightUI:Set("general", "borderColor", "custom")
+    DaylightUI:Set("general", "borderCustom", { 0.9, 0.1, 0.1 })
+    DaylightUI:Set("general", "shadowPx", 2)
+    stub.RunTimers()
+    T.rgb({ outline.left:GetVertexColor() }, { 0.2, 0.6, 0.9 }, "General's color stays off the plates")
+    _, _, _, _, s1 = body.shadow.TOP:GetPoint(2)
+    T.near(s1, 9 * u, 1e-6, "and General's shadow size")
+    -- A see-through border of their own uses the real shell, in the plates' look.
+    T.falsy(body.shellMode, "solid so far")
+    DaylightUI:Set("Nameplates", "frameStyle.borderAlpha", 0.5)
+    stub.RunTimers()
+    T.truthy(body.shellMode, "their own Border opacity makes the plate see-through")
+    local sh = DaylightUI.Style.GetShell(p.hp)
+    T.rgb((DaylightUI.Style.RestColors(sh)), { 0.2, 0.6, 0.9 }, "the shell wears the plates' color")
+    T.eq(DaylightUI.Style.ShellLook(sh).borderPx, 5, "and their thickness")
+    DaylightUI:Set("Nameplates", "frameStyle.borderAlpha", 1)
+    -- Back on the global style: General's again.
+    DaylightUI:Set("Nameplates", "frameStyle.global", true)
+    stub.RunTimers()
+    T.falsy(body.shellMode, "solid again")
+    T.near(body.T, T0, 1e-6, "General's thickness back")
+    T.rgb({ outline.left:GetVertexColor() }, { 0.9, 0.1, 0.1 }, "General's color back")
+end)
+
+T.test("nameplates: the page has the border and shadow rows, without a second glow or a background", function()
+    login()
+    local keys = {}
+    for _, page in ipairs(stub.nameplates.OPTIONS.pages) do
+        for _, group in ipairs(page.groups or {}) do
+            for _, item in ipairs(group.items or {}) do if item.key then keys[item.key] = true end end
+        end
+    end
+    for _, k in ipairs({ "global", "heavyBorder", "gradientBorder", "borderPx", "cornerPx", "borderAlpha", "borderColor",
+                         "borderCustom", "shadowPx", "shadowAlpha", "shadowColor", "shadowCustom" }) do
+        T.truthy(keys["frameStyle." .. k], "row " .. k)
+    end
+    T.isnil(keys["frameStyle.glowPart"], "the plates' Border glow stays the one on the page")
+    T.isnil(keys["frameStyle.windowAlpha"], "no background opacity: Missing health opacity is the plates'")
+    T.isnil(keys["frameStyle.windowTint"])
+    -- General's Apply to all turns the plates' own look back off.
+    DaylightUI:Set("Nameplates", "frameStyle.global", false)
+    DaylightUI.Options.ApplyGlobalStyle()
+    T.eq(DaylightUI:Get("Nameplates", "frameStyle.global"), true, "Apply global style reaches the plates")
 end)

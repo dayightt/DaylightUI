@@ -35,6 +35,13 @@ end
 
 local isSecret = DUI.IsSecret
 
+-- The spell name's and time's own settings (castSpell, castTime).
+local function textCfg(kind)
+    local t = ns.cfg and ns.cfg[kind == "time" and "castTime" or "castSpell"]
+    return type(t) == "table" and t or {}
+end
+local function textOn(kind) return textCfg(kind).show ~= false end
+
 -- A piece claimed by a plugin (DaylightUI.API's Paint, kind "platecast": the
 -- same pieces as the unit frames' "castbar") is left to it.
 local function owned(part)
@@ -176,7 +183,13 @@ local function writeTime(c)
     else
         c.timeKey = nil
     end
-    c.time:SetFormattedText("%.1f", left)
+    -- Left out of the whole cast: the total can be secret too, so both go whole.
+    local total = c.timeTotal and d.GetTotalDuration and d:GetTotalDuration() or nil
+    if type(total) ~= "nil" then
+        c.time:SetFormattedText("%.1f / %.1f", left, total)
+    else
+        c.time:SetFormattedText("%.1f", left)
+    end
 end
 
 ticker:SetScript("OnUpdate", function(self, dt)
@@ -251,23 +264,73 @@ function Cast.Layout(p)
     -- The fill's moving edge carries the same angle (its one mask).
     ns.Body.FitBar(c.body, c.bar)
     local size = math.max(8, math.floor(h * Cast.TEXT + 0.5))
-    Style.SetTextSize(c.text, size)
-    Style.SetTextSize(c.time, size)
+    local spell, time = textCfg("spell"), textCfg("time")
+    local function own(t) local n = tonumber(t.size) or 0; return n > 0 and n or size end
+    Style.SetTextSize(c.text, own(spell))
+    Style.SetTextSize(c.time, own(time))
     Style.SetTextSize(c.target, size)
+    DUI.Palette.Paint(c.text, "SetTextColor", type(spell.color) == "table" and spell.color or Style.INK.VALUE, 1)
+    DUI.Palette.Paint(c.time, "SetTextColor", type(time.color) == "table" and time.color or Style.INK.VALUE, 1)
+    c.timeTotal = time.format == "total"
+    c.spellOn, c.timeOn = spell.show ~= false, time.show ~= false
+    if not c.spellOn then c.text:Hide() end
+    if not c.timeOn then c.time:Hide() end
     -- The time text sits inside the angled end, inset from where the slant meets the
     -- text's bottom edge. This bar's cut runs from its top to its bottom, both
     -- carrying the health bar's line further in than its own end.
     local g = c.body.geo
     local edge = g and (g.cutTop + g.lean * (0.5 + Cast.TEXT * 0.5)) or 0
+    local rightPad, leftPad = T + 2 + edge, 3
+    local sPos, tPos = spell.pos or "left", time.pos or "right"
+    local sx, sy = tonumber(spell.x) or 0, tonumber(spell.y) or 0
+    local tx, ty = tonumber(time.x) or 0, tonumber(time.y) or 0
     c.time:ClearAllPoints()
-    c.time:SetPoint("RIGHT", c, "RIGHT", -(T + 2 + edge), 0)
+    if tPos == "left" then
+        c.time:SetJustifyH("LEFT")
+        c.time:SetPoint("LEFT", c.bar, "LEFT", leftPad + tx, ty)
+    elseif tPos == "center" then
+        c.time:SetJustifyH("CENTER")
+        c.time:SetPoint("CENTER", c.bar, "CENTER", tx, ty)
+    else
+        c.time:SetJustifyH("RIGHT")
+        c.time:SetPoint("RIGHT", c, "RIGHT", -rightPad + tx, ty)
+    end
+    -- The target's name sits left of the time while the time is at the right end,
+    -- else at that end itself.
+    local timeRight = c.timeOn and tPos == "right"
     c.target:ClearAllPoints()
-    c.target:SetPoint("RIGHT", c.time, "LEFT", -4, 0)
+    if timeRight then
+        c.target:SetPoint("RIGHT", c.time, "LEFT", -4, -ty)
+    else
+        c.target:SetPoint("RIGHT", c.bar, "RIGHT", -(rightPad - 3), 0)
+    end
+    -- What sits at the right end, for a spell name on the left to stop at. Its width
+    -- can be secret (the target's name is), which is fine to anchor to; nothing
+    -- reads it back.
+    local rightOf = (cfg.castTarget ~= false and c.target) or (timeRight and c.time) or nil
+    local timeLeft = c.timeOn and tPos == "left"
     c.text:ClearAllPoints()
-    c.text:SetPoint("LEFT", c.bar, "LEFT", 3, 0)
-    -- The spell name gives way to the target's name. Its width can be secret (the
-    -- name is), which is fine to anchor to; nothing reads it back.
-    c.text:SetPoint("RIGHT", cfg.castTarget ~= false and c.target or c.time, "LEFT", -3, 0)
+    c.text:SetJustifyH(sPos == "right" and "RIGHT" or sPos == "center" and "CENTER" or "LEFT")
+    if sPos == "left" then
+        c.text:SetPoint("LEFT", c.bar, "LEFT", leftPad + sx, sy)
+        if rightOf then
+            c.text:SetPoint("RIGHT", rightOf, "LEFT", -3, sy - (rightOf == c.time and ty or 0))
+        else
+            c.text:SetPoint("RIGHT", c, "RIGHT", -rightPad + sx, sy)
+        end
+    elseif sPos == "right" and timeLeft then
+        c.text:SetPoint("LEFT", c.time, "RIGHT", 4, sy - ty)
+        c.text:SetPoint("RIGHT", c, "RIGHT", -rightPad + sx, sy)
+    elseif sPos == "center" then
+        -- The same room on both sides, so it reads as centered on the whole bar.
+        local room = math.max(leftPad, rightPad)
+        c.text:SetPoint("LEFT", c, "LEFT", room + sx, sy)
+        c.text:SetPoint("RIGHT", c, "RIGHT", -room + sx, sy)
+    else
+        c.text:SetPoint("LEFT", c.bar, "LEFT", leftPad + sx, sy)
+        c.text:SetPoint("RIGHT", c, "RIGHT", -rightPad + sx, sy)
+    end
+    c.text:SetWordWrap(false)
 end
 
 local WHITE = CreateColor(1, 1, 1, 1)
@@ -346,8 +409,9 @@ function Cast.Update(p)
     c.bar:SetTimerDuration(duration, Enum.StatusBarInterpolation.Immediate,
         channel and dir.RemainingTime or dir.ElapsedTime)
     c.text:SetText(name)
+    c.text:SetShown(textOn("spell"))
     c.icon:SetTexture(texture)
-    c.time:Show()
+    c.time:SetShown(textOn("time"))
     Cast.UpdateTarget(c, u)
     Cast.Unkick(p)
     paintFill(c, channel)
@@ -431,10 +495,11 @@ function Cast.ShowSample(p, s)
         DUI.Interrupt.HideMark(m)
     end
     c.text:SetText(s.text)
+    c.text:SetShown(textOn("spell"))
     c.icon:SetTexture(s.icon)
-    c.time:SetText(s.time)
+    c.time:SetText(textCfg("time").format == "total" and (s.time .. " / " .. (s.total or "2.2")) or s.time)
     c.timeKey = nil
-    c.time:Show()
+    c.time:SetShown(textOn("time"))
     if ns.cfg.castTarget ~= false and s.target then
         c.target:SetText(s.target)
         c.target:SetTextColor(Style.ClassTextColor(s.targetClass))

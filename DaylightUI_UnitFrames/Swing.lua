@@ -297,7 +297,7 @@ local function placeLine(row, share)
         return
     end
     -- Every bar spans the holder, inside its border.
-    local w = (row.alone and row.pod or row.holder):GetWidth() - 2 * Pixel.Px(row, ST.BorderOf(row.holder))
+    local w = (row.alone and row.pod or row.holder):GetWidth() - 2 * Pixel.Px(row, ST.BorderOf(row.holder, row.alone))
     if type(w) ~= "number" or w <= 0 then return end
     local x = math.max(0, math.min(w * share, w - (row.endCut or 0) - ST.LINE_W))
     if row.bar:GetReverseFill() then x = w - x - ST.LINE_W end
@@ -338,6 +338,13 @@ local function attackOn(row)
     return h.shooting == true
 end
 
+-- Whether a swing that's due is worth waiting for. Not once a cast started
+-- during it: a cast holds the swing back and the client says nothing about
+-- the new timing, so the bar goes until the next swing is reported.
+local function late(row)
+    return not row.cast and attackOn(row)
+end
+
 -- The swing is due but hasn't come (the target is out of reach, you face
 -- away, a slow made it longer than the bar thought): while the attack is on,
 -- the bar waits full instead of leaving, and the next swing or the attack's
@@ -364,8 +371,9 @@ local function onUpdate_(row, dt)
     -- Landed: empty, and hidden once the grace period ends with no new swing.
     if row.graceUntil then
         if now < row.graceUntil then return end
-        if attackOn(row) then return wait(row) end
+        if late(row) then return wait(row) end
         idle(row)
+        row.cast = nil
         if h.cfg and h.cfg.visibility == "swinging" then ST.Restack(h) else ST.UpdateShown(h) end
         return
     end
@@ -378,7 +386,7 @@ local function onUpdate_(row, dt)
         row.time:SetText("")
         return
     end
-    if left <= 0 and attackOn(row) then
+    if left <= 0 and late(row) then
         wait(row)
         return
     end
@@ -401,6 +409,7 @@ onUpdate = onUpdate_
 local function start(row, dur)
     if type(dur) ~= "number" or dur <= 0 or dur ~= dur then return end
     row.start, row.dur, row.tick, row.graceUntil, row.held, row.waiting = GetTime(), dur, 0, nil, nil, nil
+    row.cast = nil
     row.bar:SetValue(0)
     row.time:SetFormattedText("%.1f", dur)
     if cueOn(row) then
@@ -442,8 +451,10 @@ local function setIcon(row)
 end
 
 -- The swing bars' border in px: their own (swing.shell), else General's.
-local function borderOf(h)
-    local own = ns.UF.OwnShell(h and h.cfg)
+local function borderOf(h, alone)
+    -- Inside the cast bar the bars wear the cast bar's border (a bar on its
+    -- own keeps the swing timer's).
+    local own = ns.UF.OwnShell(h and (h.merge and not alone and h.castCfg or h.cfg))
     return own and tonumber(own.borderPx) or DUI.DB.General().borderPx
 end
 ST.BorderOf = borderOf
@@ -466,6 +477,7 @@ local function createRow(holder, def)
     row.icon = overlay:CreateTexture(nil, "ARTWORK")
     Style.CropIcon(row.icon)
     row.icon:Hide()
+    row.overlay = overlay
     row.label = Style.Text(overlay, 10, "LEFT", ns.UF.MEDIA.swing.font)
     row.time = Style.Text(overlay, 10, "RIGHT", ns.UF.MEDIA.swing.font)
     if not def.melee then
@@ -512,6 +524,7 @@ local function live(row) return row.start ~= nil or row.graceUntil ~= nil or row
 -- A bar on its own follows its own When to show.
 local function wanted(h, row, keep)
     if not usable(h, row) then return false end
+    if h.merge and not row.alone and ST.MergeSide(h) ~= (row.def.melee and "melee" or "ranged") then return false end
     if keep and row:IsShown() then return true end
     if h.test then return true end
     local vis = rowCfg(h, row).visibility
@@ -566,10 +579,12 @@ function ST.UpdateShown(h)
         if row.alone then podTo(row, h.enabled and h.cfg ~= nil and wanted(h, row) or false) end
     end
     if wantShown(h) then
+        -- Inside the cast bar a swing takes the bar back from an instant.
+        if h.merge and h.castbar then ns.CastBar.YieldInstant(h.castbar) end
         -- Sliding back under: bring it out again from where it is.
         if h:IsShown() and h.slide.goal == 0 then h.slide:To(1) end
         h:Show()
-    elseif h:IsShown() and (h.column or h.together or h.fan) and h:IsVisible() then
+    elseif h:IsShown() and (h.column or h.together or h.fan or h.merge) and h:IsVisible() then
         h.slide:To(0)
     else
         h:Hide()
@@ -745,12 +760,36 @@ local function attackStopped(h, melee)
     end
 end
 
+-- You started a cast or a channel: every swing under way is held back by it,
+-- so none of them waits full when it runs out, and a bar already waiting
+-- goes. Auto Shot and a wand's Shoot are the swing itself, not a cast over it.
+local function castStarted(h, spellID)
+    spellID = plain(spellID)
+    for _, id in ipairs(ST.AUTO_REPEAT) do
+        if spellID == id then return end
+    end
+    local now = GetTime()
+    for _, row in ipairs(h.rows) do
+        if live(row) then
+            row.cast = true
+            if row.waiting then
+                row.waiting = nil
+                row.graceUntil = now + (row.def.melee and ST.GRACE or ST.RANGED_GRACE)
+                row:SetScript("OnUpdate", onUpdate)
+            end
+        end
+    end
+end
+
 local function onEvent(h, event, ...)
     if event == "PLAYER_SWING" then
         local dur, swingType = ...
         local row = h.byType[swingType]
         if row and h.enabled and not h.test and usable(h, row) then
             local was = row.start or row.graceUntil or row.waiting
+            local side = row.def.melee and "melee" or "ranged"
+            -- Inside the cast bar the newest swing's side takes the bar.
+            if h.merge and not row.alone and ST.MergeSide(h) ~= side then was = nil end
             -- In combat the length can be secret, so use the hand's speed, else
             -- the last one seen, to keep the bar going.
             local d = plain(dur)
@@ -760,8 +799,9 @@ local function onEvent(h, event, ...)
                 if type(d) ~= "number" or d <= 0 then d = row.lastDur end
             end
             row.lastDur = d or row.lastDur
+            h.mergeSide = side
             start(row, d)
-            if not was and h.cfg.visibility == "swinging" then ST.Restack(h) else ST.UpdateShown(h) end
+            if not was and (h.merge or h.cfg.visibility == "swinging") then ST.Restack(h) else ST.UpdateShown(h) end
         end
     elseif event == "PLAYER_SWING_RANGE_UPDATE" then
         local swingType, inRange, checks = ...
@@ -788,6 +828,9 @@ local function onEvent(h, event, ...)
         attackStopped(h, true)
         attackStopped(h, false)
         ST.UpdateShown(h)
+    elseif event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START" then
+        local unit, _, spellID = ...
+        if plain(unit) == "player" then castStarted(h, spellID) end
     elseif event == "PLAYER_STARTED_MOVING" then
         h.moving = true
     elseif event == "PLAYER_STOPPED_MOVING" then
@@ -840,6 +883,8 @@ function ST.Create()
     end
     for _, e in ipairs(EVENTS) do DUI.SafeCall(h.RegisterEvent, h, e) end
     DUI.SafeCall(h.RegisterUnitEvent, h, "UNIT_ATTACK_SPEED", "player")
+    DUI.SafeCall(h.RegisterUnitEvent, h, "UNIT_SPELLCAST_START", "player")
+    DUI.SafeCall(h.RegisterUnitEvent, h, "UNIT_SPELLCAST_CHANNEL_START", "player")
     if #ST.QueueList() > 0 then DUI.SafeCall(h.RegisterEvent, h, "ACTIONBAR_UPDATE_STATE") end
     h:SetScript("OnEvent", onEvent)
     -- Hung under the player frame, the bars slide out from under it (or from
@@ -847,7 +892,8 @@ function ST.Create()
     -- kept up while leaving are restacked. While the cast bar also slides,
     -- each of its steps already re-hangs these bars.
     h.slide = DUI.Motion.Slider(function(sl)
-        if h.together then return ST.Unroll(h) end
+        if h.merge == "hung" then return ST.MergeSlide(h) end
+        if h.together or h.merge then return ST.Unroll(h) end
         if h.fan then return ST.Fan(h) end
         local cb = h.castbar
         if sl.t and cb and cb.column and cb:IsVisible() and cb.slide:Moving() then return end
@@ -868,7 +914,7 @@ function ST.Create()
             ST.Restack(self)
             return
         end
-        if (self.column and self.column.f:IsVisible()) or self.together or self.fan then
+        if (self.column and self.column.f:IsVisible()) or self.together or self.fan or self.merge then
             self.slide:Jump(0)
             self.slide:To(1)
         end
@@ -884,6 +930,13 @@ function ST.Create()
         if not h.fan then return end
         ST.FanShape(h)
         ST.Fan(h)
+    end, { parent = h, dur = DUI.Motion.FAST, p = 0 })
+    -- Inside the cast bar: 0 while one hand has the bar, 1 once two share it,
+    -- and the bars fade away under a cast (1) and back (0).
+    h.split = DUI.Motion.Slider(function() ST.MergeApply(h) end, { parent = h, dur = DUI.Motion.FAST, p = 0,
+        done = function(sl) if sl.p == 0 then ST.MergeClosed(h) end end })
+    h.cover = DUI.Motion.Slider(function(sl)
+        if h.merge then h.inner:SetAlpha(1 - sl.p) end
     end, { parent = h, dur = DUI.Motion.FAST, p = 0 })
     h:Hide()
     return h
@@ -929,7 +982,7 @@ function ST.Restack(h)
     end
     -- Leaving (the last swing is over): the visible bars stay as they are while
     -- they slide back under the frame or into their box.
-    local keep = (h.column ~= nil or h.together or h.fan) and h:IsVisible() and not wantShown(h)
+    local keep = (h.column ~= nil or h.together or h.fan or h.merge) and h:IsVisible() and not wantShown(h)
     local n, m = 0, 0
     local shown = {}
     for _, row in ipairs(h.rows) do
@@ -944,7 +997,12 @@ function ST.Restack(h)
             local show = wanted(h, row, keep)
             row:SetShown(show)
             if usable(h, row) then m = m + 1 end
-            if show then
+            if show and h.merge then
+                -- Inside the cast bar they sit side by side (ST.MergeApply).
+                row:SetHeight(height)
+                n = n + 1
+                shown[#shown + 1] = row
+            elseif show then
                 row:ClearAllPoints()
                 if h.fan then
                     -- Fanning out under the cast bar: each centered, with its
@@ -967,7 +1025,8 @@ function ST.Restack(h)
     end
     -- Rows whose borders overlap don't cast shadows on each other, since one
     -- may draw under the other and its shadow would lie over that border.
-    local touching = step == height - T
+    local touching = step == height - T and not h.merge
+    if h.merge then ST.MergeRows(h, shown) end
     for i, row in ipairs(shown) do
         local before, after = touching and i > 1, touching and i < #shown
         if up then Style.Seams(row, after, before) else Style.Seams(row, before, after) end
@@ -975,6 +1034,7 @@ function ST.Restack(h)
     -- Detached, the box is as tall as every bar that could show, so it (and the
     -- mover saved by its center) doesn't jump between swings.
     if not h.attached and not h.fan then n = m end
+    if h.merge then n = 1 end
     h:SetHeight(math.max(1, n * height + math.max(0, n - 1) * (step - height)))
     ST.Place(h)
     checkRange(h)
@@ -1016,7 +1076,7 @@ function ST.BoxClip(h)
     end
     clip:SetFrameStrata(h:GetFrameStrata())
     local M = ns.CastBar.CLIP_MARGIN
-    local up = h.cfg and h.cfg.growUp == true
+    local up = h.cfg and h.cfg.growUp == true and not h.merge
     clip:ClearAllPoints()
     clip:SetPoint("TOPLEFT", h, "TOPLEFT", -M, up and M or 0)
     clip:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", M, up and 0 or -M)
@@ -1028,7 +1088,7 @@ end
 function ST.Unroll(h)
     local p = h.slide.p
     local off = (1 - p) * h:GetHeight()
-    if h.cfg and h.cfg.growUp == true then off = -off end
+    if h.cfg and h.cfg.growUp == true and not h.merge then off = -off end
     h.inner:ClearAllPoints()
     h.inner:SetPoint("TOPLEFT", h, "TOPLEFT", 0, off)
     h.inner:SetPoint("BOTTOMRIGHT", h, "BOTTOMRIGHT", 0, off)
@@ -1057,10 +1117,12 @@ function ST.Place(h)
     for _, row in ipairs(h.rows) do
         if not row.alone then row.leftCut = nil end
         if row.alone then
-            shapeRow(h, row, row.cfg or h.cfg, row.rowHeight or height, Pixel.Px(row, borderOf(h)), ns.UF.SLANT)
+            shapeRow(h, row, row.cfg or h.cfg, row.rowHeight or height, Pixel.Px(row, borderOf(h, true)), ns.UF.SLANT)
         end
     end
-    if h.fan then
+    if h.merge then
+        ST.MergePlace(h)
+    elseif h.fan then
         -- Under the cast bar between the frames: in a clip whose top is the
         -- cast bar's bottom, so the bars fold out from under it.
         h.column = nil
@@ -1102,6 +1164,11 @@ function ST.Place(h)
     for _, row in ipairs(h.rows) do
         row.label:ClearAllPoints()
         row.label:SetPoint("LEFT", row.bar, "LEFT", ns.CastBar.PAD + (row.iconLead or 0) + (row.leftCut or 0) + (h.fan and row.endCut or 0), 0)
+        -- A half of the bar is short: the name ends before the time.
+        if h.merge and not row.alone then
+            row.label:SetPoint("RIGHT", row.time, "LEFT", -ns.CastBar.PAD, 0)
+            row.label:SetWordWrap(false)
+        end
     end
 end
 
@@ -1332,12 +1399,327 @@ function ST.Hang(h)
     ST.PlaceTimes(h)
 end
 
+-- Inside the cast bar (swing.inCast): one bar in the cast bar's spot. One hand
+-- has the whole bar, two share it side by side with an angled seam between
+-- them, and a ranged shot takes all of it. A cast covers it: the bars fade
+-- away under the cast bar and come back when it goes.
+-- One frame (h.mergeBox) draws the border, back, glow and shadow for the whole
+-- bar, the way the cast bar draws its own, so the two look the same when they
+-- swap. The bars inside it are only their fills, and the seam (h.mergeSeam) is
+-- a sliver of border where two fills meet.
+ST.SPLIT_TEXT = 0.7   -- how far apart the halves are before the right one shows its text
+
+-- Whether a side ("melee" or "ranged") has a bar to show now.
+local function sideHas(h, side)
+    for _, row in ipairs(h.rows) do
+        if not row.alone and (row.def.melee and "melee" or "ranged") == side and usable(h, row) then
+            if h.test or h.cfg.visibility ~= "swinging" or live(row) then return true end
+        end
+    end
+    return false
+end
+
+-- Which side has the bar: the newest swing's while it has something to show,
+-- else the other. Melee until a shot is fired, and in test mode.
+function ST.MergeSide(h)
+    local want = (not h.test and h.mergeSide) or "melee"
+    if sideHas(h, want) then return want end
+    local other = want == "melee" and "ranged" or "melee"
+    if sideHas(h, other) then return other end
+    return want
+end
+
+-- Whether the bars are up or about to be, so the cast bar takes their place
+-- instead of sliding out over them.
+function ST.MergeUp(h)
+    return h.merge ~= nil and wantShown(h)
+end
+
+-- The cast bar's border size on every bar and on the seam, so each fill sits
+-- exactly inside the box's border. No shadow: the box has the only one.
+function ST.MergeShell(h)
+    local g = DUI.DB.General()
+    local c = ns.UF.OwnShell(h.castCfg)
+    local t = h.mergeShell or {}
+    h.mergeShell = t
+    for k in pairs(t) do t[k] = nil end
+    if c then for k, v in pairs(c) do t[k] = v end end
+    t.own = true
+    t.borderPx = tonumber(t.borderPx) or g.borderPx
+    t.cornerPx = tonumber(t.cornerPx) or g.cornerPx
+    t.shadowPx = 0
+    return t
+end
+
+-- The frame that draws the whole bar's border, back, glow and shadow.
+local function mergeBox(h)
+    local f = h.mergeBox
+    if not f then
+        f = CreateFrame("Frame", nil, h.inner)
+        Style.Shell(f)
+        Style.Slant(f, nil, 0)
+        h.mergeBox = f
+    end
+    return f
+end
+
+-- The seam between two fills: a frame one border wide, so its two angled
+-- edges are one line of border. Only that border shows, and only between the
+-- box's top and bottom border: a piece around it cuts off the rest, so the
+-- seam runs into the border instead of across it.
+local function mergeSeam(h)
+    local f = h.mergeSeam
+    if not f then
+        local cut = CreateFrame("Frame", nil, h.inner)
+        cut:SetClipsChildren(true)
+        h.mergeSeamCut = cut
+        f = CreateFrame("Frame", nil, cut)
+        Style.Shell(f, { noBackground = true, noBevel = true, noLit = true, glowOff = true })
+        Style.Slant(f, nil, 0)
+        f:Hide()
+        h.mergeSeam = f
+    end
+    return f
+end
+
+-- A bar inside the merged bar is only its fill: the box draws the rest once
+-- for all of them. Out of it, the bar wears its own border again.
+local function bare(row, on)
+    local s = Style.GetShell(row)
+    if not s then return end
+    local o, v = s.opts, on and true or nil
+    if o.noBorder == v then return end
+    o.noBorder, o.noBackground, o.noBevel, o.glowOff = v, v, v, v
+    Style.Shell(row)
+end
+
+-- A half's name and time, faded out while it is only a sliver.
+local function halfText(row, on)
+    if row.textOn == on then return end
+    local was = row.textOn
+    row.textOn = on
+    if was == nil and on then return end
+    DUI.Motion.Fade(row.overlay, on and 0 or 1, on and 1 or 0, DUI.Motion.FAST)
+end
+
+-- One bar of the merged bar: x in from the box's left, w wide, its two ends
+-- angled or not, each leaning the usual way or under.
+local function mergeShape(h, row, x, w, left, leftFlip, right, rightFlip, cut, T, H)
+    if cut <= 0 then left, right = false, false end
+    local side = left and right and "both" or right and "right" or left and "left" or nil
+    local under = ns.UF.UnderOf(right, left, rightFlip, leftFlip)
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", h.inner, "TOPLEFT", x, 0)
+    row:SetWidth(w)
+    Style.Seams(row, false, false)
+    Style.Slant(row, side, cut, nil, under)
+    -- The fill's moving edge takes the angle of the end it runs toward.
+    local edge
+    if h.cfg.reverseFill == true then edge = left and "left" or nil else edge = right and "right" or nil end
+    Style.AngleFill(row.bar, edge, cut * (H - 2 * T) / H, ns.UF.EdgeUnder(under, edge))
+    row.endCut, row.leftCut = right and cut or 0, left and cut or nil
+    row.trim, row.timeTrim = nil, nil
+    placeRowFill(row)
+    -- The icon starts past a left angle: the box's own end, or the seam.
+    if (row.iconLead or 0) > 0 then
+        row.icon:ClearAllPoints()
+        row.icon:SetPoint("TOPLEFT", row, "TOPLEFT", T + (row.leftCut or 0), -T)
+    end
+end
+
+-- Lays the bars out in the box for where the split is (h.split.p). The seam
+-- leans like the bar's right end, at the bar's angle, and the two bars overlap
+-- by the seam's width so their slanted borders are one line.
+function ST.MergeApply(h)
+    local box, list = h.box, h.mergeRows
+    if not (h.merge and box and list and list[1]) then return end
+    local UF = ns.UF
+    local T = Pixel.Px(h, borderOf(h))
+    local H = h.rowHeight or 12
+    local W = box.W or h:GetWidth()
+    local ends, under = box.ends, box.under
+    local cut = ends and Pixel.Snap(h, H * (box.k or 0)) or 0
+    if cut <= 0 then ends, under, cut = nil, nil, 0 end
+    local hasL, hasR = UF.HasEnd(ends, "left"), UF.HasEnd(ends, "right")
+    local flipL = hasL and (under == "left" or under == "both")
+    local flipR = hasR and (under == "right" or under == "both")
+    local a, b = list[1], list[2]
+    local line = mergeSeam(h)
+    halfText(a, true)
+    if not b then
+        line:Hide()
+        mergeShape(h, a, 0, W, hasL, flipL, hasR, flipR, cut, T, H)
+        return
+    end
+    local cc = h.castCfg
+    local seam = cut > 0 and cut or Pixel.Snap(h, H * UF.AngleOf(cc and cc.ownAngle, cc and cc.lean))
+    local p = h.split.p
+    local half = (seam + T) / 2
+    local xs = Pixel.Snap(h, (W - half) + (W / 2 - (W - half)) * p)
+    mergeShape(h, a, 0, xs + half, hasL, flipL, true, flipR, seam, T, H)
+    mergeShape(h, b, xs - half, W - (xs - half), true, not flipR, hasR, flipR, seam, T, H)
+    halfText(b, p >= ST.SPLIT_TEXT)
+    -- The seam lies where the two bars overlap: the main hand's right edge and
+    -- the off hand's left edge are its two sides.
+    line:ClearAllPoints()
+    line:SetPoint("TOPLEFT", h.inner, "TOPLEFT", xs - half, 0)
+    line:SetSize(seam + T, H)
+    Style.Slant(line, seam > 0 and "both" or nil, seam, nil, seam > 0 and UF.UnderOf(true, true, flipR, not flipR) or nil)
+    line:Show()
+end
+
+-- Which bars share the box: one, or two side by side. A right half that is
+-- leaving stays while the bar closes over it.
+function ST.MergeRows(h, shown)
+    local list = h.mergeRows or {}
+    h.mergeRows = list
+    local a, b = shown[1], shown[2]
+    if b then
+        list[1], list[2] = a, b
+        if h:IsVisible() then h.split:To(1) else h.split:Jump(1) end
+    elseif a and list[2] and list[1] == a and h.split.p > 0 and h:IsVisible() then
+        local gone = list[2]
+        if not gone.alone then
+            gone:Show()
+            gone:SetHeight(a:GetHeight())
+        end
+        h.split:To(0)
+    else
+        local gone = list[2]
+        list[1], list[2] = a, nil
+        if gone then halfText(gone, true) end
+        h.split:Jump(0)
+    end
+    ST.MergeApply(h)
+end
+
+-- The bar has closed over the half that left.
+function ST.MergeClosed(h)
+    local list = h.mergeRows
+    local gone = list and list[2]
+    if not (h.merge and gone) then return end
+    list[2] = nil
+    if not gone.alone and not wanted(h, gone) then gone:Hide() end
+    halfText(gone, true)
+    ST.MergeApply(h)
+end
+
+-- Hung with the cast bar: tucked up under the frame by what's left of the slide.
+function ST.MergeSlide(h)
+    local box = h.box
+    if not (h.merge == "hung" and box and box.f) then return end
+    h:ClearAllPoints()
+    h:SetPoint("TOPLEFT", box.f, "BOTTOMLEFT", box.inL, box.lift + h:GetHeight() * (1 - h.slide.p))
+end
+
+-- Puts the holder on the cast bar's spot and reads the box's shape from it.
+-- Hung under the player frame it is a box of its own where the cast bar sits
+-- when it is out, its ends on the frame's line. Anywhere else it lies on the
+-- cast bar's own box and wears its ends.
+function ST.MergePlace(h)
+    local cb = h.castbar
+    h.column = nil
+    local box = h.box or {}
+    h.box = box
+    local H = h.rowHeight or 12
+    local c = cb.column
+    if h.merge == "hung" and c then
+        local f, inL, lift, W = ns.CastBar.BoxOut(cb)
+        local clip = ST.Clip(h, cb.clip or UIParent)
+        if h:GetParent() ~= clip then h:SetParent(clip) end
+        clip:ClearAllPoints()
+        clip:SetAllPoints(clip:GetParent())
+        h.clipUnder = false
+        box.f, box.inL, box.lift, box.W = f, inL, lift, W
+        if c.own then
+            box.ends, box.under, box.k = c.own.ends, c.own.under, c.own.k
+        else
+            local fH = c.fH
+            box.ends, box.under = c.slant and f.ends or nil, nil
+            box.k = (type(fH) == "number" and fH > 0) and (f.endCut or f.cut or 0) / fH or 0
+        end
+        h:SetWidth(W)
+        h:SetFrameLevel(f:GetFrameLevel() + 1)
+        ST.MergeSlide(h)
+    else
+        local clip = ST.BoxClip(h)
+        if h:GetParent() ~= clip then h:SetParent(clip) end
+        local W = cb:GetWidth()
+        if type(W) ~= "number" or W <= 0 then W = (h.castCfg and tonumber(h.castCfg.width)) or h.cfg.width end
+        h:ClearAllPoints()
+        h:SetPoint("TOPLEFT", cb, "TOPLEFT")
+        h:SetPoint("TOPRIGHT", cb, "TOPRIGHT")
+        h:SetWidth(W)
+        local sl = Style.GetSlant(cb)
+        local on = sl ~= nil and not sl.ref and sl.side ~= nil and (sl.cut or 0) > 0
+        box.f, box.W = nil, W
+        box.ends, box.under = on and sl.side or nil, on and sl.under or nil
+        box.k = (on and H > 0) and sl.cut / H or 0
+        h:SetFrameLevel(cb:GetFrameLevel() + 1)
+        ST.Unroll(h)
+    end
+    -- The box wears what the cast bar wears: its border, corners, shadow, colors
+    -- and Border glow.
+    local frame = mergeBox(h)
+    local castCfg = h.castCfg
+    ns.UF.WriteShell(Style.GetShell(frame), ns.UF.OwnShell(castCfg), castCfg and castCfg.shell)
+    -- A size of its own: an angled end is laid out from the height.
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", h.inner, "TOPLEFT")
+    frame:SetSize(box.W, H)
+    -- Under the fills, which stand one level above their holder.
+    frame:SetFrameLevel(h.inner:GetFrameLevel())
+    Style.LevelShell(frame)
+    local cut = box.ends and Pixel.Snap(h, H * (box.k or 0)) or 0
+    Style.Slant(frame, cut > 0 and box.ends or nil, cut, nil, box.under)
+    -- Laid out again: the box can change size while its ends stay the same.
+    Style.Shell(frame)
+    frame:Show()
+    local line = mergeSeam(h)
+    ns.UF.WriteShell(Style.GetShell(line), ST.MergeShell(h), nil)
+    local T, one = Pixel.Px(h, borderOf(h)), Pixel.Px(h, 1)
+    local cutOff = h.mergeSeamCut
+    cutOff:ClearAllPoints()
+    cutOff:SetPoint("TOPLEFT", h.inner, "TOPLEFT", 0, -(T - one))
+    cutOff:SetSize(box.W, math.max(0, H - 2 * (T - one)))
+    cutOff:SetFrameLevel(h.inner:GetFrameLevel() + 1)
+    line:SetFrameLevel(h.inner:GetFrameLevel() + 1)
+    Style.LevelShell(line)
+    ST.MergeApply(h)
+    ST.PlaceTimes(h)
+end
+
+-- Out of the cast bar: everything the merged bar set goes back.
+function ST.MergeOff(h)
+    if h.mergeBox then h.mergeBox:Hide() end
+    if h.mergeSeam then h.mergeSeam:Hide() end
+    if not h.mergeRows then return end
+    h.mergeRows, h.box = nil, nil
+    h.split:Jump(0)
+    h.cover:Jump(0)
+    h.inner:SetAlpha(1)
+    for _, row in ipairs(h.rows) do
+        if row.textOn ~= nil then
+            row.textOn = nil
+            DUI.Motion.Fade(row.overlay, row.overlay:GetAlpha(), 1, DUI.Motion.FAST)
+        end
+        row.label:ClearAllPoints()
+    end
+end
+
 -- Sized and placed from the settings: hung under the player frame's column
 -- (see ST.Place), or on its own mover.
-function ST.Layout(h, cfg, castbar)
+function ST.Layout(h, cfg, castbar, castCfg)
     if not h then return end
     local g = DUI.DB.General()
     h.cfg, h.enabled = cfg, cfg.enabled
+    -- Inside the cast bar (swing.inCast): one bar in the cast bar's spot, at
+    -- its size and with its border. "hung" under the player frame with it,
+    -- else a "box" laid on the cast bar's own.
+    local merge = cfg.inCast == true and cfg.enabled == true and castbar ~= nil and castbar.enabled == true
+        and not castbar.preview
+    h.castCfg = castCfg
+    h.merge = merge and (castbar.column and "hung" or "box") or nil
     local c = cfg.colors
     if type(c) == "table" then
         ST.COLORS.main, ST.COLORS.off, ST.COLORS.ranged = c.main, c.off, c.ranged
@@ -1360,36 +1742,54 @@ function ST.Layout(h, cfg, castbar)
     -- the swing bars hung. Only bars on their own follow the personal display
     -- when docked, keeping all of this (Personal.Dock).
     -- With the cast bar between the frames (and shown), they fan out under it.
-    local fan = cfg.attach and castbar ~= nil and castbar.middle == true and castbar.enabled == true
-    local hung = not fan and cfg.attach and castbar ~= nil and castbar.under ~= nil
+    local fan = not merge and cfg.attach and castbar ~= nil and castbar.middle == true and castbar.enabled == true
+    local hung = not merge and not fan and cfg.attach and castbar ~= nil and castbar.under ~= nil
     local fanKey = fan and ns.frames and ns.frames.player and ns.frames.player.moverKey
-    h:SetScale(DUI.Movers.Scale((hung and castbar.under.moverKey) or fanKey or "unitframes.swing"))
+    if merge then
+        h:SetScale(castbar:GetScale())
+    else
+        h:SetScale(DUI.Movers.Scale((hung and castbar.under.moverKey) or fanKey or "unitframes.swing"))
+    end
     -- Its own border, corners and shadow on every bar (swing.shell), else General's.
     local own = ns.UF.OwnShell(cfg)
-    for _, row in ipairs(h.rows) do ns.UF.WriteShell(Style.GetShell(row), own) end
+    local inside = merge and ST.MergeShell(h) or nil
+    local bars = type(cfg.bars) == "table" and cfg.bars or {}
+    for _, row in ipairs(h.rows) do
+        local half = inside ~= nil
+        if half then
+            ns.UF.WriteShell(Style.GetShell(row), inside, nil)
+        else
+            ns.UF.WriteShell(Style.GetShell(row), own, cfg.shell)
+        end
+        bare(row, half)
+    end
     local T = Pixel.Px(h, borderOf(h))
     -- The height is the bar's own and the border goes around it, like the free
     -- power bar. A height that included the border left nothing on smaller
     -- screens, where the same 8 px are twice as thick in UI units.
     h.rowHeight = 2 * Pixel.Snap(h, cfg.height / 2) + 2 * T
+    if merge then
+        local tall = castbar.column and castbar.column.height or castbar:GetHeight()
+        if type(tall) == "number" and tall > 0 then h.rowHeight = tall end
+    end
     h.castbar = castbar
     h.attached = hung
     h.fan = fan or nil
     -- Detached as a group, the bars slide out of their own box.
-    h.together = not hung and not fan
+    h.together = not hung and not fan and not merge
     -- Hung under a frame or fanned under the cast bar, the bars draw with what
     -- they hang from. Detached they take their own strata.
     local strata = ns.StrataOf(cfg)
-    if fan then strata = castbar:GetFrameStrata()
+    if fan or merge then strata = castbar:GetFrameStrata()
     elseif hung then strata = castbar.under:GetFrameStrata() end
     h:SetFrameStrata(strata)
     if h.boxClip then h.boxClip:SetFrameStrata(strata) end
-    if not h.together then
+    if not (h.together or h.merge == "box") then
         h.inner:ClearAllPoints()
         h.inner:SetAllPoints(h)
         if h.boxClip then h.boxClip.cut = false; h.boxClip:SetClipsChildren(false) end
     end
-    if not h.attached and not h.fan then h:SetWidth(2 * Pixel.Snap(h, cfg.width / 2)) end
+    if not h.attached and not h.fan and not merge then h:SetWidth(2 * Pixel.Snap(h, cfg.width / 2)) end
     -- The column changes when a cast starts or ends, so re-hang then.
     if castbar and not h.hooked then
         h.hooked = true
@@ -1397,18 +1797,27 @@ function ST.Layout(h, cfg, castbar)
         castbar:HookScript("OnHide", function() ST.Place(h) end)
         -- And follow it as it slides.
         castbar.moved = function() ST.Hang(h) end
-        castbar.onUp = function(up) h.room:To(up and 1 or 0) end
+        -- Inside the cast bar a cast covers the swings instead of moving them.
+        castbar.onUp = function(up)
+            if h.merge then h.cover:To(up and 1 or 0) else h.room:To(up and 1 or 0) end
+        end
+    end
+    if castbar then castbar.covers = merge and function() return ST.MergeUp(h) end or nil end
+    if merge then
+        if not h.cover:Moving() then h.cover:Jump(castbar.up and 1 or 0) end
+    else
+        ST.MergeOff(h)
     end
     -- Laid out with no slide under way: straight to where a cast up or none puts them.
     if not h.room:Moving() then h.room:Jump(castbar and castbar.up and 1 or 0) end
     -- Each bar detached on its own gets its own piece, mover
-    -- and settings (swing.bars.<hand>).
-    local bars = type(cfg.bars) == "table" and cfg.bars or {}
+    -- and settings (swing.bars.<hand>). Inside the cast bar every hand is in
+    -- the one bar: its detach switch waits until the swing timer is out again.
     local grouped = false
     for _, row in ipairs(h.rows) do
         local key = row.def.key
         local own = type(bars[key]) == "table" and bars[key] or nil
-        local alone = own ~= nil and own.detach == true
+        local alone = not merge and own ~= nil and own.detach == true
         if row.alone and not alone then
             -- Back in the group: its piece goes away and the row returns.
             row.pop:Jump(0)
@@ -1416,15 +1825,19 @@ function ST.Layout(h, cfg, castbar)
             row.pod:SetAlpha(row.pod.fadeNow or 1)
         end
         row.alone, row.cfg = alone or nil, alone and own or nil
-        local parent = alone and row.pod or h
-        if row:GetParent() ~= parent then row:SetParent(parent) end
+        local parent = alone and row.pod or (merge and h.inner) or h
+        if row:GetParent() ~= parent then
+            row:SetParent(parent)
+            -- A new parent moves the row's level: its border goes back under it.
+            Style.LevelShell(row)
+        end
         local on = cfg.enabled and (not row.def.setting or cfg[row.def.setting]) and true or false
         if not alone and on then grouped = true end
         local mover = ST.MOVERS[key]
         if alone then
             row.pod:SetScale(DUI.Movers.Scale(mover))
             row.pod:SetFrameStrata(ns.StrataOf(cfg))
-            local rT = Pixel.Px(row.pod, borderOf(h))
+            local rT = Pixel.Px(row.pod, borderOf(h, true))
             row.rowHeight = 2 * Pixel.Snap(row.pod, own.height / 2) + 2 * rT
             row.pod:SetSize(2 * Pixel.Snap(row.pod, own.width / 2), row.rowHeight)
         else
@@ -1432,18 +1845,21 @@ function ST.Layout(h, cfg, castbar)
         end
         DUI.Movers.Suspend(mover, not (alone and on))
     end
-    DUI.Movers.Suspend("unitframes.swing", h.attached or h.fan or not grouped)
+    DUI.Movers.Suspend("unitframes.swing", h.attached or h.fan or merge or not grouped)
     for _, row in ipairs(h.rows) do
         local rc = row.cfg or cfg
-        local rT = row.alone and Pixel.Px(row.pod, borderOf(h)) or T
+        local rT = row.alone and Pixel.Px(row.pod, borderOf(h, true)) or T
         local inner = (row.rowHeight or h.rowHeight) - 2 * rT
         -- Its own Text size. Hung under the cast bar, no taller than a row allows.
         local size = rc.textSize or 12
-        local hungRow = (h.attached or h.fan) and not row.alone
+        local hungRow = (h.attached or h.fan or merge) and not row.alone
         if hungRow then size = math.max(6, math.min(size, math.floor(inner * ST.TEXT_SHARE + 0.5))) end
-        local iconSize = (not hungRow and rc.showIcon) and inner or 0
+        -- The weapon icon and the fill's direction need a bar with ends of
+        -- its own: detached, or inside the cast bar.
+        local free = not hungRow or merge
+        local iconSize = (free and rc.showIcon) and inner or 0
         row.iconLead = iconSize
-        row.bar:SetReverseFill(not hungRow and rc.reverseFill == true)
+        row.bar:SetReverseFill(free and rc.reverseFill == true)
         row.icon:ClearAllPoints()
         if iconSize > 0 then
             row.icon:SetSize(iconSize, iconSize)

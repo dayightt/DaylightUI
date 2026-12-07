@@ -113,8 +113,8 @@ ns.OPTIONS = { pages = {
               desc = "Adds what the item has usually cost over the last two weeks, under its auction price." },
             { type = "toggle", key = "tooltipAge", label = "How old the auction price is", disabled = tipOff,
               desc = "Adds when the price was seen, like \"Seen 2 h ago\", so you know how fresh it is." },
-            { type = "toggle", key = "tooltipStack", label = "Shift for the whole stack", disabled = tipOff,
-              desc = "Holding Shift over a stack in your bags prices the whole stack instead of one." },
+            { type = "toggle", key = "tooltipStack", label = "Price the whole stack", disabled = tipOff,
+              desc = "A stack in your bags is priced whole, as the vendor price; hold Shift for one item." },
         } },
         { label = "Price memory", items = {
             { type = "slider", key = "keepDays", label = "Days to keep an unseen price", min = 7, max = 120, step = 1,

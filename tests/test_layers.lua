@@ -238,6 +238,32 @@ T.test("layers: the frame's border moves with its health bar", function()
     T.eq(shell:GetFrameLevel() - f.health:GetFrameLevel(), gap, "back")
 end)
 
+T.test("layers: the border's corner caps stay over the power bar inside the frame", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    local over = DUI.Style.GetShell(f).over
+    T.truthy(over:GetFrameLevel() > ns.Layers.TopOf(f.power), "untouched: the caps round the bar's corners off")
+    -- Any change to the list places every part. The power bar goes a step over
+    -- the health bar and its border, and its square corners covered the round ones.
+    place(ns, "target", "name", "portrait")
+    T.truthy(f.power:GetFrameLevel() > f.health:GetFrameLevel(), "the power bar still draws over the health bar")
+    T.truthy(over:GetFrameLevel() > ns.Layers.TopOf(f.power), "the caps are over the power bar")
+    local name = f.tabClip and f.tab:IsShown() and f.tabClip or f.layerCarriers.name
+    T.truthy(ns.Layers.LowOf(name) > over:GetFrameLevel(), "and under the part above it")
+    -- Under the health bar, the border's own place already covers it.
+    place(ns, "target", "power", "health", true)
+    T.truthy(over:GetFrameLevel() > ns.Layers.TopOf(f.power), "under the health bar too")
+    -- A power bar standing on its own has its own border: the frame's caps stay put.
+    set("target.powerAt", "free")
+    place(ns, "target", "power", "health")
+    local shell = DUI.Style.GetShell(f)
+    T.eq(over:GetFrameLevel() - shell:GetFrameLevel(), 11, "on its own: the caps sit where the border puts them")
+    ns.Layers.Reset("target")
+    stub.RunTimers()
+    T.eq(over:GetFrameLevel(), f:GetFrameLevel() + 10, "reset: back where they were")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("layers: incoming heals, absorbs and the overshield stay over the health bar wherever it moves", function()
     for _, unit in ipairs({ "player", "target" }) do
         local _, ns = freeTarget()
@@ -256,6 +282,36 @@ T.test("layers: incoming heals, absorbs and the overshield stay over the health 
             T.eq(b:GetFrameLevel() - f.health:GetFrameLevel(), gaps[what], unit .. " " .. what .. " back")
         end
     end
+end)
+
+-- The cast bar inside the target or focus frame covers its power bar. Raising
+-- the power bar in the list once left the cast bar under it, seen dark through
+-- the empty power bar's back (a player's screenshot).
+T.test("layers: the cast bar inside the frame stays over its power bar wherever the bar moves", function()
+    for _, unit in ipairs({ "target", "focus" }) do
+        local _, ns = login()
+        local f, h = ns.frames[unit], ns[unit .. "Castbar"]
+        T.eq(h.into, f.power, unit .. " cast bar sits in the power bar")
+        local gap = h:GetFrameLevel() - f.power:GetFrameLevel()
+        T.truthy(gap > 0, unit .. " over the power bar to start")
+        place(ns, unit, "power")
+        T.eq(h:GetFrameLevel() - f.power:GetFrameLevel(), gap, unit .. " keeps its gap on top")
+        ns.Layers.Reset(unit)
+        stub.RunTimers()
+        T.eq(h:GetFrameLevel() - f.power:GetFrameLevel(), gap, unit .. " back")
+    end
+end)
+
+T.test("layers: the preview's inside cast bar stays over its power bar too", function()
+    local _, ns = login()
+    place(ns, "target", "power")
+    local s = ns.PageSample.New("target", UIParent)
+    s.Refresh(400, 200)
+    local f = s.f
+    local h = f.insideCast
+    T.truthy(h, "the preview has its inside bar")
+    T.truthy(h:GetFrameLevel() > f.power:GetFrameLevel(), "over the preview's power bar")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 -- A hunter's pet: the live frame's happiness square is ns.happiness, and its
@@ -485,5 +541,24 @@ T.test("layers: moving one part leaves every other pair drawing the same way rou
             stub.RunTimers()
         end
     end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("layers: a frame the game has locked inside a part is left out, and the parts still take their places", function()
+    local _, ns, f = freeTarget()
+    local L = ns.Layers
+    -- The game's own frames turn up inside Daylight UI's (an aura icon it draws
+    -- there) and refuse every call from an addon while auras are secret.
+    local inHealth = CreateFrame("Frame", nil, f.health)
+    local inPortrait = CreateFrame("Frame", nil, f.portraitHolder)
+    inHealth.__forbidden, inPortrait.__forbidden = true, true
+    place(ns, "target", "power", "portrait")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(L.LowOf(f.freePower) > L.TopOf(f.portraitHolder), "power over the whole portrait")
+    place(ns, "target", "health", "power")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.truthy(L.LowOf(f.health) > L.TopOf(f.freePower), "health over the power bar")
+    L.Reset("target")
+    stub.RunTimers()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

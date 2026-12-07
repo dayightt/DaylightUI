@@ -57,7 +57,8 @@ function Listing.Load()
     Listing.cat = a and a.categoryID or Listing.cat
     Listing.sel = {}
     for _, id in ipairs(e.activityIDs) do Listing.sel[id] = true end
-    Listing.npf = e.newPlayerFriendly == true
+    -- In chat lockdown the listing's switches read secret; Plain gives nil then.
+    Listing.npf = Data().Plain(e.newPlayerFriendly) == true
     local style = Data().Plain(e.generalPlaystyle)
     if Data().PlaystyleWord(style) then Listing.style = style end
     return true
@@ -80,7 +81,7 @@ function Listing.Changed()
     local was = {}
     for _, id in ipairs(e.activityIDs) do was[id] = true end
     for _, id in ipairs(ids) do if not was[id] then return true end end
-    if (e.newPlayerFriendly == true) ~= (Listing.npf == true) then return true end
+    if (Data().Plain(e.newPlayerFriendly) == true) ~= (Listing.npf == true) then return true end
     if Data().Plain(e.generalPlaystyle) ~= Listing.style then return true end
     local note = Data().Plain(e.comment)
     if type(note) == "string" and note ~= Listing.NoteText() then return true end

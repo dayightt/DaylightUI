@@ -484,6 +484,115 @@ local function chainLooks(key, value)
     end
 end
 
+-- A color kept on the chain. A copy, so a pick never writes into the default.
+local function chainColor(key, item)
+    chain(key, item)
+    local read = item.get
+    item.get = function()
+        local c = read()
+        return c and { c[1], c[2], c[3], c[4] }
+    end
+    return item
+end
+
+-- The group background's rows: the panel, then its border as an action bar's look has it.
+local function panelOn(set, id) return Data.ChainValue(set, id, "panel") == true end
+local function panelBordered(set, id) return panelOn(set, id) and Data.PanelStyle(set, id) ~= "none" end
+local function panelGlows(set, id)
+    local v = Data.ChainValue(set, id, "panelGlow")
+    return panelBordered(set, id) and (v == "soft" or v == "neon")
+end
+local function panelGlowIs(...)
+    local wanted = { ... }
+    return function(set, id)
+        if not panelGlows(set, id) then return false end
+        local v = Data.ChainValue(set, id, "panelGlowColor")
+        for _, w in ipairs(wanted) do if v == w then return true end end
+        return false
+    end
+end
+local function panelRows()
+    local style = chain("panelStyle", { type = "dropdown", label = "Border style",
+        values = { daylight = "Daylight", flat = "Flat", none = "None" }, order = { "daylight", "flat", "none" },
+        desc = "Daylight is the warm band inside a dark outline, Flat a plain outline. With None the panel is a plain fill." })
+    style.get = function()
+        local set, id = picked()
+        if id then return Data.PanelStyle(set, id) end
+    end
+    local pickStyle = style.set
+    style.set = function(v)
+        -- The old Border switch is spent once a style is picked.
+        local set, id = picked()
+        if id then Data.SetChainValue(set, id, "panelBorder", true) end
+        pickStyle(v)
+    end
+    -- Unset, the thickness is General's, read off the panel on screen.
+    local thick = chain("panelBorderPx", { type = "slider", label = "Border thickness", min = 1, max = 12, step = 1, unit = "px",
+        desc = "How thick the border around the panel is. It starts at the thickness on General > Appearance." })
+    local readThick = thick.get
+    thick.get = function()
+        local set, id = picked()
+        if not id then return nil end
+        local own = readThick()
+        if own ~= nil then return own end
+        local f = Ed().Panels()[Data.Root(set, id)]
+        local px = f and DUI.Style.BorderPx(f) or DUI.DB.GENERAL_DEFAULTS.borderPx
+        return math.max(1, math.min(12, math.floor(px + 0.5)))
+    end
+    -- A glow style brings its own size and strength, as on the options pages.
+    local glow = chain("panelGlow", { type = "dropdown", label = "Border glow",
+        values = { general = "Same as General", off = "Off", soft = "Soft", neon = "Neon" },
+        order = { "general", "off", "soft", "neon" },
+        desc = "Same as General follows General > Appearance > Border glow, and Off keeps it plain. Soft or Neon gives the panel a glow of its own, with its own color, size and strength in the rows below." })
+    local pickGlow = glow.set
+    glow.set = function(v)
+        local set, id = picked()
+        local preset = DUI.ShellGlow and DUI.ShellGlow.PRESETS[v]
+        if id and preset then
+            Data.SetChainValue(set, id, "panelGlowPx", preset.px)
+            Data.SetChainValue(set, id, "panelGlowAlpha", preset.a)
+        end
+        pickGlow(v)
+    end
+    return {
+        { head = L["Group background"], show = always },
+        { show = always, item = chain("panel", { type = "toggle", label = "Show",
+            desc = "A panel behind the whole group, so its spells sit on one strip." }) },
+        { show = panelOn, item = chainColor("panelColor", { type = "color", alpha = true, label = "Color",
+            desc = "Color and opacity of the panel behind the group." }) },
+        { show = panelOn, item = chain("panelPad", { type = "slider", label = "Padding",
+            min = 0, max = 16, step = 1, unit = "px",
+            desc = "How far the panel reaches past the spells on every side." }) },
+        { show = panelOn, item = style },
+        { show = panelBordered, item = thick },
+        { show = panelOn, item = chain("panelCorners", { type = "dropdown", label = "Corners",
+            values = { round = "Rounded", square = "Square" }, order = { "round", "square" },
+            desc = "Rounded follows the corner size on General > Appearance." }) },
+        { show = panelBordered, item = chain("panelShadow", { type = "toggle", label = "Shadow",
+            desc = "A soft shadow round the panel." }) },
+        { show = panelBordered, item = chain("panelBorderColor", { type = "dropdown", label = "Border color",
+            values = { shell = "Default", accent = "Accent color", class = "Class color", custom = "One color" },
+            order = { "shell", "accent", "class", "custom" }, desc = "The edge around the panel." }) },
+        { show = function(set, id) return panelBordered(set, id) and Data.ChainValue(set, id, "panelBorderColor") == "custom" end,
+          item = chainColor("panelBorderCustom", { type = "color", label = "Custom border color",
+            desc = "The border color when Border color is One color." }) },
+        { show = panelBordered, item = glow },
+        { show = panelGlows, item = chain("panelGlowColor", { type = "dropdown", label = "Glow color",
+            values = { border = "Match the border", accent = "Accent color", class = "Class color", classGradient = "Class gradient",
+                       daylight = "Daylight gradient", custom = "One color", custom2 = "Two colors" },
+            order = { "border", "accent", "class", "classGradient", "daylight", "custom", "custom2" },
+            desc = "What the border and its glow are lit in. Match the border follows the border's color." }) },
+        { show = panelGlowIs("custom", "custom2"), item = chainColor("panelGlowCustom", { type = "color", label = "Custom glow color",
+            desc = "The glow, when Glow color is One color, and the left end of Two colors." }) },
+        { show = panelGlowIs("custom2"), item = chainColor("panelGlowCustom2", { type = "color", label = "Second glow color",
+            desc = "The right end of the glow, when Glow color is Two colors." }) },
+        { show = panelGlows, item = chain("panelGlowPx", { type = "slider", label = "Glow size", min = 2, max = 32, step = 1, unit = "px",
+            desc = "How far the glow reaches past the border, in screen pixels." }) },
+        { show = panelGlows, item = chain("panelGlowAlpha", { type = "slider", label = "Glow strength", min = 0.05, max = 1, step = 0.05,
+            unit = "%", desc = "How bright the glow is at the border's edge." }) },
+    }
+end
+
 local COLOR_MODES = { values = { block = "Group's", solid = "Solid", gradient = "Gradient" },
     order = { "block", "solid", "gradient" } }
 -- A bar's fill can also run through colors picked for it.
@@ -796,6 +905,7 @@ Card.ROWS = {
           item = { type = "button", key = "cdm.card.back", label = "Swap with the one after", text = "Move back",
             desc = "Trades places with the spell after it in the group. Each keeps its own look and options.",
             func = swapWith(after), disabled = function() return after() == nil end } },
+        { panelRows = true },
         { head = L["When to show"], show = always },
         { show = always, item = chain("combat", { type = "toggle", label = "Only in combat",
             desc = "The whole group shows only during a fight." }) },
@@ -819,6 +929,18 @@ Card.ROWS = {
             desc = "Frees it right where it is, with everything hanging off it.", func = unhook } },
     },
 }
+
+-- The group background's rows go in at their marker.
+do
+    local rows = Card.ROWS.chain
+    for i = #rows, 1, -1 do
+        if rows[i].panelRows then
+            table.remove(rows, i)
+            local group = panelRows()
+            for k = #group, 1, -1 do table.insert(rows, i, group[k]) end
+        end
+    end
+end
 
 -- Put each glow's color rows in where glowColorRows left its marker.
 for _, rows in pairs(Card.ROWS) do

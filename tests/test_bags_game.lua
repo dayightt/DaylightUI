@@ -340,9 +340,11 @@ T.test("bags: a tracked currency's click opens Currency; Shift links it while ty
         end,
     }
     local mods, typing = {}, false
-    local isMod, toggle, util = _G.IsModifiedClick, _G.ToggleCharacter, _G.ChatFrameUtil
+    local isMod, util = _G.IsModifiedClick, _G.ChatFrameUtil
+    local follow = DaylightUI.Char.Follow
+    local toggle = follow.TogglePage
     _G.IsModifiedClick = function(k) if k == nil then return next(mods) ~= nil end return mods[k] == true end
-    _G.ToggleCharacter = function(page) opened = page end
+    follow.TogglePage = function(page) opened = page end
     _G.ChatFrameUtil = { InsertLink = function(link) if typing then linked = link; return true end return false end }
     ns.Window.UpdateFooter(f)
     local badge = f.currencySlots[1]
@@ -380,8 +382,47 @@ T.test("bags: a tracked currency's click opens Currency; Shift links it while ty
     local said = table.concat(lines, " / ")
     T.truthy(said:find("token", 1, true), "the currency's own tooltip")
     T.truthy(said:find("Shift-click", 1, true), "then the Shift-click hint: " .. said)
-    _G.IsModifiedClick, _G.ToggleCharacter, _G.ChatFrameUtil = isMod, toggle, util
+    _G.IsModifiedClick, _G.ChatFrameUtil = isMod, util
+    follow.TogglePage = toggle
     _G.C_CurrencyInfo = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game's tracked currency opens the Currency page from a shut window too.
+-- From Daylight UI's code that would run the game's panel code tainted
+-- (test_panel_taint), so a secure button over the hovered currency clicks the
+-- game's own character button first, and the click then turns the page.
+T.test("bags: a tracked currency opens a shut character window through the game's own button", function()
+    local ns = login()
+    local f = open(ns)
+    _G.C_CurrencyInfo = { GetBackpackCurrencyInfo = function(i) return i == 1 and
+        { name = "Badge", quantity = 42, iconFileID = 999, currencyTypesID = 7 } or nil end }
+    ns.Window.UpdateFooter(f)
+    local cf = CreateFrame("Frame", "CharacterFrame", UIParent)
+    cf:Hide()
+    CreateFrame("Button", "CharacterMicroButton", UIParent)
+    local follow = DaylightUI.Char.Follow
+    local toggle, asked = follow.TogglePage, {}
+    follow.TogglePage = function(page) asked[#asked + 1] = page end
+    local badge = f.currencySlots[1]
+    badge.GetLeft, badge.GetBottom = function() return 500 end, function() return 300 end
+    badge:GetScript("OnEnter")(badge)
+    local b = _G.DaylightUIBagCurrency
+    T.truthy(b and b:IsShown(), "a secure button over the currency")
+    T.eq(b:GetAttribute("type1"), "macro")
+    T.eq(b:GetAttribute("macrotext1"), "/click CharacterMicroButton", "shut: the game's own button opens it")
+    T.falsy(b:GetAttribute("type2"), "a right-click does nothing")
+    -- Opened since the hover (C): the click only turns the page.
+    cf:Show()
+    b:GetScript("PreClick")(b, "LeftButton")
+    T.falsy(b:GetAttribute("type1"), "open: no secure click")
+    b:GetScript("PostClick")(b, "LeftButton")
+    T.deq(asked, { "TokenFrame" }, "then the Currency page")
+    stub.EnterCombat()
+    T.falsy(b:IsShown(), "gone as a fight starts")
+    stub.LeaveCombat()
+    follow.TogglePage = toggle
+    _G.C_CurrencyInfo, _G.CharacterFrame, _G.CharacterMicroButton = nil, nil, nil
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -540,6 +581,82 @@ T.test("bags: a strip bag's right-click sets what it holds and what skips it; Cl
     menu.pick("sell0")
     T.truthy(w.sellBackpack, "the backpack's own switch")
     T.truthy(ns.Junk.BagSkipped(0))
+    done()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game saves a bag's flags on the server: its read gives the old value
+-- until BAG_SLOT_FLAGS_UPDATED. The menus stay open and read back at once, so a
+-- reagent bag skipped by Clean Up "doesn't respond" to the first click, and the
+-- second looked unticked "however once it actually does nothing" (ticket).
+local function slowFlags(w)
+    local waiting = {}
+    C_Container.SetBagSlotFlag = function(bag, flag, on)
+        waiting[#waiting + 1] = function() w.flags[bag .. ":" .. flag] = on end
+    end
+    C_Container.SetBackpackAutosortDisabled = function(on)
+        waiting[#waiting + 1] = function() w.cleanBackpack = on end
+    end
+    return function(lost)
+        local now = waiting
+        waiting = {}
+        if lost then return end
+        for _, fn in ipairs(now) do fn() end
+        stub.FireEvent("BAG_SLOT_FLAGS_UPDATED", 5)
+    end
+end
+
+T.test("bags: a bag's Clean Up and Sell junk switches follow each click while the game saves them", function()
+    local ns = login()
+    local w = flagWorld()
+    local answer = slowFlags(w)
+    w.flags["5:1"] = true   -- the reagent bag skipped by Clean Up
+    open(ns)
+    DaylightUI:Set("Bags", "showSlots", true); stub.RunTimers()
+    local menu, done = catchMenu()
+    local reagent = ns.Slots.strip.slots[5]
+    T.eq(reagent.bag, 5)
+    reagent:GetScript("OnClick")(reagent, "RightButton")
+    DaylightUI.Widgets.menuOwner = reagent   -- the caught menu counts as open
+    T.truthy(menu.opts.checked("clean"), "skipped to begin with")
+    menu.pick("clean")
+    T.falsy(menu.opts.checked("clean"), "the first click takes the tick off at once")
+    T.falsy(ns.Keep.Skipped(5), "Clean Up sorts it from now")
+    menu.keys = nil
+    answer()
+    T.falsy(w.flags["5:1"], "the game saved it off")
+    T.truthy(menu.keys, "the game's answer draws the open menu again")
+    T.falsy(menu.opts.checked("clean"))
+    -- Clicks faster than the game answers: each one flips what the menu shows.
+    menu.pick("clean")
+    T.truthy(menu.opts.checked("clean"), "on")
+    menu.pick("clean")
+    T.falsy(menu.opts.checked("clean"), "off")
+    menu.pick("clean")
+    T.truthy(menu.opts.checked("clean"), "on again")
+    answer()
+    T.truthy(w.flags["5:1"], "the game ends where the last click left it")
+    T.truthy(menu.opts.checked("clean"))
+    -- The Clean Up button's list: the backpack and Sell junk the same way.
+    local sort = ns.window.sort
+    sort:GetScript("OnClick")(sort, "RightButton")
+    DaylightUI.Widgets.menuOwner = sort
+    menu.pick("bag0")
+    T.truthy(menu.opts.checked("bag0"), "the backpack ticks at once")
+    menu.pick("sell5")
+    T.truthy(menu.opts.checked("sell5"), "Sell junk ticks at once")
+    T.truthy(ns.Junk.BagSkipped(5), "and Sell junk leaves it alone from now")
+    answer()
+    T.truthy(w.cleanBackpack and w.flags["5:64"], "both saved")
+    -- A write the game never answers: after a moment the menu shows the game's own value.
+    menu.pick("bag0")
+    T.falsy(menu.opts.checked("bag0"))
+    answer(true)
+    menu.keys = nil
+    stub.RunTimers()
+    T.truthy(menu.keys, "drawn again")
+    T.truthy(menu.opts.checked("bag0"), "the game's value: still skipped")
+    DaylightUI.Widgets.menuOwner = nil
     done()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

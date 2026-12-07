@@ -145,6 +145,40 @@ Looks.KINDS = {
         box = function(parent) return Looks.Reminders(parent) end,
         apply = function(k, set) set("Buffs", "settings.reminder.enabled", k == "on") end,
     },
+    -- New in 2.7.0, off for everyone until picked. Soft only switches it on: a
+    -- style picked already (Neon) stays.
+    borderGlow = {
+        title = "Border glow",
+        desc = "New: a soft light around Daylight UI's frames and windows, in your border's colors, in place of the dark shadow. Want it on?",
+        keys = { "soft", "off" }, new = "soft",
+        ref = { "general", "glow" },
+        shown = function(v) return (v == nil or v == "off") and "off" or "soft" end,
+        available = function() return DUI.ShellGlow ~= nil end,
+        box = function(parent) return Looks.Glow(parent) end,
+        apply = function(k, set)
+            local now = DUI:Get("general", "glow")
+            if k == "off" then
+                if now ~= "off" then set("general", "glow", "off") end
+            elseif now == "off" or now == nil then
+                set("general", "glow", "soft")
+            end
+        end,
+    },
+    -- New in 2.8, off for everyone until picked: your cast bar shows spells
+    -- with no cast time too.
+    instantCasts = {
+        title = "Instant casts",
+        desc = "New: your cast bar can show spells with no cast time too. It comes out full and empties over the global cooldown. Want it on?",
+        keys = { "on", "off" }, new = "on",
+        ref = { "UnitFrames", "casts.instant" },
+        shown = function(v) return v == true and "on" or "off" end,
+        available = function()
+            local ns = moduleNs("UnitFrames")
+            return type(ns) == "table" and type(ns.Sample) == "table" and type(ns.Sample.InstantLooks) == "function"
+        end,
+        box = function(parent) return moduleNs("UnitFrames").Sample.InstantLooks(parent) end,
+        apply = function(k, set) set("UnitFrames", "casts.instant", k == "on") end,
+    },
 }
 
 -- The nameplates' preview: a few friendly players' names over the world, in
@@ -384,6 +418,34 @@ function Looks.Reminders(parent)
         local p = Row.Preview(f)
         p:SetPoint("CENTER", f, "CENTER", 0, 0)
         return p
+    end)
+end
+
+-- The border glow's preview: a frame in the standard look with the Soft glow,
+-- and the same frame with its plain shadow.
+Looks.GLOW_H = 64
+Looks.GLOW_FRAME_W, Looks.GLOW_FRAME_H = 168, 30
+Looks.GLOW_FILL = 0.72
+Looks.GLOW_LOOKS = {
+    { key = "soft", name = "Soft glow", line = "Borders light up, with a soft light around them." },
+    { key = "off", name = "Off", line = "The dark shadow, as before." },
+}
+function Looks.Glow(parent)
+    return pair(parent, Looks.GLOW_LOOKS, Looks.GLOW_H, function(key, f)
+        local fr = CreateFrame("Frame", nil, f)
+        fr:SetSize(Looks.GLOW_FRAME_W, Looks.GLOW_FRAME_H)
+        fr:SetPoint("CENTER", f, "CENTER", 0, 0)
+        -- The standard look with its own Border glow, whatever the player's is.
+        local part = DUI.DB.GlowDefaults()
+        part.glowPart = key == "soft" and "soft" or "off"
+        Style.Shell(fr, { colorsFrom = Style.LookDefaults({}), glowFrom = part })
+        local bar = Style.Bar(fr)
+        bar:SetAllPoints(fr)
+        bar:SetValue(Looks.GLOW_FILL)
+        local _, token = UnitClass("player")
+        local r, g, b = Style.ClassColor(token)
+        if r then Style.SetBarColor(bar, r, g, b) end
+        return fr
     end)
 end
 

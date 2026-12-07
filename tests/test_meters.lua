@@ -504,7 +504,7 @@ local function raid(n, me)
     return list
 end
 
-T.test("meters: a row shows its rank, the player's spec icon, the name and \"total (rate, share)\"", function()
+T.test("meters: a row shows its rank, the player's spec icon, the name and \"rate (total, share)\"", function()
     login()
     local M = stub.infopanel.Meter
     stub.meter.sources = { { name = "Kaladin", classFilename = "WARRIOR", specIconID = 132355,
@@ -2140,6 +2140,19 @@ T.test("meter options: one Meters page; the second meter's and threat meter's pa
     T.eq(metersPage().label, "Meters")
     T.eq(DaylightUI.Movers.OptionsOf("infopanel.threat"), "InfoPanel.meter", "the threat meter's handle opens it")
     T.eq(stub.infopanel.ThreatMeter.PAGE, "InfoPanel.meter")
+end)
+
+-- A player's report (#184): the options said the total is the first number and
+-- per second follows in brackets, while a bar reads "330 (2.6K, 18%)".
+T.test("meter options: the totals and per second texts tell the order a bar shows", function()
+    login()
+    local M = stub.infopanel.Meter
+    stub.meter.sources = { { name = "Kaladin", classFilename = "WARRIOR", totalAmount = 2640, amountPerSecond = 330 } }
+    stub.meter.total = 14667
+    M.Draw()
+    T.eq(stub.Text(mainRows()[1].amount), "330 (2.6K, 18%)", "per second first")
+    T.truthy(row("win.showRate").desc:find("the first number", 1, true), "per second says it comes first")
+    T.truthy(row("win.showTotal").desc:find("in brackets after the per second", 1, true), "the total says it follows")
 end)
 
 T.test("meter options: every row checks out (defaults, kinds, descriptions)", function()

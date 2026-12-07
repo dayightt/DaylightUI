@@ -604,6 +604,27 @@ function Motion.Spring(key, dur, step, done)
     end, done)
 end
 
+-- A plain clock for a move that shapes its own curves (a fuse running along a
+-- glow): step gets the seconds so far and the plain progress (0 to 1).
+function Motion.Clock(key, dur, step, done)
+    Motion.Tween(key, 0, 1, dur, function(e)
+        local p = 1 - (1 - math.min(1, math.max(0, e))) ^ (1 / 3)
+        step(p * dur, p)
+    end, done)
+end
+
+-- Ease in and out (cubic): slow away, quick through the middle, slow to rest.
+function Motion.InOut(p)
+    if p < 0.5 then return 4 * p * p * p end
+    local q = -2 * p + 2
+    return 1 - q * q * q / 2
+end
+
+-- Ease out (cubic): quick away, settling into place.
+function Motion.Out(p)
+    return 1 - (1 - p) ^ 3
+end
+
 -- The shared tween driver (nil until the first tween). Tests run it.
 function Motion.Driver() return driver end
 

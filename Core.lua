@@ -10,7 +10,7 @@ DUI.ADDON_NAME = ADDON_NAME
 
 -- What the core files define. If one is missing at login (an update caught
 -- halfway) a single line is printed. tests/test_guards.lua keeps this in sync.
-DUI.CORE_PARTS = { "DB", "Pixel", "Style", "Palette", "Tips", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "Media", "Health", "Weapons", "Threat", "Interrupt", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
+DUI.CORE_PARTS = { "DB", "Pixel", "Style", "ShellGlow", "Palette", "Tips", "GameFonts", "DamageText", "Motion", "Sound", "Pad", "Media", "Health", "Weapons", "Threat", "Interrupt", "Dodges", "Spots", "Dots", "PrivateAuras", "Taint", "Watchdog", "BugReport", "PlateReport", "Gradients", "BarFx", "Movers",
     "GameMovers", "PTRButton", "QuestieAside", "PrettyAside", "OpenMap", "CombatText", "Fade", "FadeUpgrade", "EditMode", "Options", "OptionsTheme", "Widgets", "SampleStrip",
     "OptionsNav", "OptionsResults", "OptionsPanel", "Installer", "InstallerDraft", "InstallerPages", "InstallerCards", "InstallerScreen",
     "InstallerUI", "InstallerChrome", "InstallerSteps", "InstallerPlugins", "InstallerLooks", "InstallerDuel", "Welcome", "Clashes", "Profiles", "Alts", "Plugins", "APIReport", "Donators", "Notes", "TestBox", "Win", "Tour" }
@@ -212,12 +212,58 @@ local function initial(word)
     return letter and (letter .. ".") or word
 end
 
--- first and last written in a style. No last name (most creatures) or a
--- secret one (it can't be cut or joined): the first name as given.
+-- A name's words, and the first letters of the capitalized ones as initials.
+-- Small joining words ("of", "the") have no initial.
+local function nameWords(text)
+    local words = {}
+    for w in text:gmatch("%S+") do words[#words + 1] = w end
+    return words
+end
+local function initialsOf(words, from, to)
+    local out = {}
+    for i = from, to do
+        local letter = words[i]:match("^[%z\1-\127\194-\244][\128-\191]*")
+        if letter and letter:lower() ~= letter then out[#out + 1] = letter .. "." end
+    end
+    return table.concat(out, " ")
+end
+
+-- A long name made short: its last word whole and the words before it as
+-- initials, so "Scarlet Crusade Commander" reads "S. C. Commander". One word,
+-- or a secret name (it can't be looked at): as given.
+function DUI.ShortenName(text)
+    if not plainString(text) then return text end
+    local words = nameWords(text)
+    if #words < 2 then return text end
+    local lead = initialsOf(words, 1, #words - 1)
+    return lead ~= "" and (lead .. " " .. words[#words]) or words[#words]
+end
+
+-- A name with no last name of its own (a creature: "Veteran Guard Thomas")
+-- in a style: its last word stands for the last name. "first" and "full"
+-- keep it whole, so a mob's name never shrinks to its first word.
+local function styleOneName(name, style)
+    local words = nameWords(name)
+    if #words < 2 or style == "first" or style == "full" then return name end
+    if style == "last" then return words[#words] end
+    if style == "initialLast" then return DUI.ShortenName(name) end
+    local tail = initialsOf(words, 2, #words)
+    if style == "firstInitial" then return tail ~= "" and (words[1] .. " " .. tail) or name end
+    if style == "initials" then
+        local all = initialsOf(words, 1, #words)
+        return all ~= "" and all or name
+    end
+    return name
+end
+
+-- first and last written in a style. A secret name (it can't be cut or
+-- joined): the first name as given. No last name (most creatures): the
+-- first name's own words in the style.
 function DUI.StyleName(first, last, style)
-    if style == "first" or type(first) ~= "string" or type(last) ~= "string" then return first end
-    if issecretvalue and (issecretvalue(first) or issecretvalue(last)) then return first end
-    if first == "" or last == "" then return first end
+    if not plainString(first) then return first end
+    if issecretvalue and issecretvalue(last) then return first end
+    if type(last) ~= "string" or last == "" then return styleOneName(first, style) end
+    if style == "first" then return first end
     if style == "last" then return last end
     if style == "initialLast" then return initial(first) .. " " .. last end
     if style == "firstInitial" then return first .. " " .. initial(last) end

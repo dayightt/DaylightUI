@@ -536,3 +536,82 @@ T.test("book spend: Apply keeps its full width after looking at the other set an
     T.near(page.actions.frame:GetWidth(), stripW, 0.5, "the strip as wide as before")
     T.truthy(undo(page):IsShown(), "Undo back beside it")
 end)
+
+-- A priest's swap back to Primary put Mind Flay and Devouring Plague over a
+-- macro and into an empty button. The client takes the spells a swap teaches
+-- again as new and pushes them onto the bars (bookworld's SwapBars), so a
+-- switch from the talents page holds that push off, and the player's own value
+-- for it comes back once the switch is over.
+local PRIEST = {
+    vampiric = 15286, flay = 15407, form = 15473, mending = 33076,
+}
+local function priestBars()
+    local function spell(id) return { texture = "tex" .. id, spellID = id } end
+    return {
+        [1] = { [1] = spell(585), [2] = spell(8092), [3] = spell(PRIEST.vampiric),
+                [4] = { texture = "macro", macro = 7 }, [62] = spell(PRIEST.flay), [63] = spell(PRIEST.form) },
+        [2] = { [1] = spell(585), [2] = spell(8092), [62] = spell(PRIEST.mending) },
+    }, {
+        [1] = { PRIEST.vampiric, PRIEST.flay, PRIEST.form },
+        [2] = { PRIEST.mending },
+    }
+end
+
+local function switchTo(page, g)
+    page.sets[g]:Click()
+    frame(2)
+    page.actions.buttons[1]:Click()
+    frame(10)
+end
+
+T.test("book spend: a talent set switch never puts the spells it teaches again over your buttons", function()
+    local bars, relearn = priestBars()
+    local ns = load({ tree = { left = 3 }, dual = true, bars = bars, relearn = relearn })
+    local page = openTalents(ns)
+    switchTo(page, 2)
+    T.eq(BW.state.active, 2, "on Secondary")
+    T.isnil(stub.slots[5], "Secondary's empty button stays empty")
+    switchTo(page, 1)
+    T.eq(BW.state.active, 1, "back on Primary")
+    T.eq(stub.slots[4] and stub.slots[4].macro, 7, "Primary's macro in button 4 stays")
+    T.isnil(stub.slots[5], "Primary's empty button 5 stays empty")
+    T.isnil(stub.slots[6], "and button 6")
+    T.eq(stub.slots[3] and stub.slots[3].spellID, PRIEST.vampiric, "Vampiric Embrace where it was")
+    T.eq(BW.state.cvars[BW.PUSH_CVAR], "1", "the game's own push is back on after the switch")
+    T.isnil(DaylightUI.DB.Root().pushWas, "nothing left to put back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("book spend: the push setting comes back after a reload mid-switch, and one left off stays off", function()
+    local bars, relearn = priestBars()
+    local ns = load({ tree = { left = 3 }, dual = true, bars = bars, relearn = relearn })
+    local page = openTalents(ns)
+    page.sets[2]:Click()
+    frame(2)
+    BW.state.interrupt = true   -- the cast never ends: as if the game reloaded under it
+    page.actions.buttons[1]:Click()
+    T.eq(BW.state.cvars[BW.PUSH_CVAR], "0", "held off while the switch casts")
+    T.eq(DaylightUI.DB.Root().pushWas, "1", "the player's value kept in saved data")
+    -- A reload before the switch ends: the game keeps its setting, the saved data too.
+    local saved = DaylightUIDB
+    stub.Load({ before = function()
+        BW.world({ tree = { left = 3 }, dual = true, bars = bars, relearn = relearn })()
+        BW.state.cvars[BW.PUSH_CVAR] = "0"
+        DaylightUIDB = saved
+    end })
+    T.eq(BW.state.cvars[BW.PUSH_CVAR], "1", "put back at the next login")
+    T.isnil(DaylightUI.DB.Root().pushWas)
+    ns = stub.book
+    page = openTalents(ns)
+    page.sets[2]:Click()
+    frame(2)
+    -- A player who turned the push off: never touched.
+    BW.state.interrupt = nil
+    BW.state.cvars[BW.PUSH_CVAR] = "0"
+    BW.state.cvarWrites = {}
+    page.actions.buttons[1]:Click()
+    frame(10)
+    T.eq(#BW.state.cvarWrites, 0, "an off setting is never written")
+    T.eq(BW.state.cvars[BW.PUSH_CVAR], "0")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

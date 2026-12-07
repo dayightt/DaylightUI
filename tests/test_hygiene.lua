@@ -554,6 +554,7 @@ local DAYLIGHT_OK = {
     ["DaylightUI_UnitFrames/Colors.lua"] = "your bar's Daylight gradient setting (its missing part in the purple)",
     ["DaylightUI_Quests/Look.lua"] = "the focus mode \"daylight\" choice",
     ["DaylightUI_UnitFrames/UnitFrames.lua"] = "the portrait ring's \"daylight\" choice",
+    ["ShellGlow.lua"] = "the border glow's \"Daylight gradient\" Glow color choice",
     ["DaylightUI_ActionBars/Cooldowns.lua"] = "a gradient bar's missing part",
     ["DaylightUI_ActionBars/CdmCard.lua"] = "the bar color's Daylight default",
 }

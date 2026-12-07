@@ -144,6 +144,10 @@ function ns.TakePluginStyles()
     end
     if ns.StyleRowsChanged then ns.StyleRowsChanged() end
 end
+-- A plugin's NPC portraits arriving or changing redraw every portrait.
+DUI.On("NpcPortraitsChanged", function()
+    if ns.module then ns.Refresh(ns.module, "portraits") end
+end)
 DUI.On("FrameStylesChanged", function()
     DUI.SafeCall(ns.TakePluginStyles)
     if ns.module then DUI.AfterCombat(function() ns.Refresh(ns.module) end, "UnitFrames.frameStyles") end
@@ -408,11 +412,12 @@ function ns.Refresh(mod, path, hold)
             if reach >= FRAMES or units[spec.unit] then
                 local f = ns.frames[spec.unit]
                 local cfg, text = ns.ConfigFor(db, spec)
-                f.iconStyle, f.classIcons = db.portraits.icons, db.portraits.classIcons
+                UF.WearIcons(f, db.portraits)
                 f.rangeFade = spec.range and db.range.enabled or false
                 f.rangeAlpha = UF.RangeAlpha(db.range, false)
                 f.rangePick = UF.RangePick(db.range)
                 UF.Layout(f, cfg, text)
+                ns.PlaceOwnFades(f)
                 local on = cfg.enabled
                 ns.SetEnabled(f, on)
                 UF.UpdateAll(f, true)
@@ -463,7 +468,7 @@ function ns.Refresh(mod, path, hold)
         ns.DruidBars.Layout(db.druid)
         CB.Layout(ns.playerCastbar, db.playerCastbar)
         CB.PipsUp(ns.playerCastbar, ns.DruidBars.Room() > 0)
-        ns.Swing.Layout(ns.swing, db.swing, ns.playerCastbar)
+        ns.Swing.Layout(ns.swing, db.swing, ns.playerCastbar, db.playerCastbar)
         ns.Personal.Dock()
         ns.Personal.PlaceAuras()
         Auras.Apply(ns.auras, db.targetAuras)
@@ -847,6 +852,70 @@ local function registerEvents()
     DUI.RegisterEvent("RAID_TARGET_UPDATE", function() later(markers) end)
 end
 
+-- Pieces out on their own that can follow a fade of their own instead of
+-- their frame's: the frame's field holding the piece, the field saying it's
+-- out, and its settings (<unit>.<kind>OwnFade, <unit>.<kind>Fade).
+ns.OWN_FADE = {
+    portrait = { holder = "portraitHolder", out = "portraitFree" },
+    power = { holder = "freePower", out = "powerFree" },
+}
+ns.OWN_FADE_ORDER = { "portrait", "power" }
+
+-- Whether frame f's piece (a kind above) follows its own fade. Read from the
+-- saved table: the fade asks every tick.
+function ns.OwnFade(f, kind)
+    if not f[ns.OWN_FADE[kind].out] then return false end
+    local db = ns.module and ns.module.db
+    local cfg = db and db[f.spec.unit]
+    if type(cfg) == "table" and cfg[kind .. "OwnFade"] == true then return true end
+    -- In a fade group it fades with the group, its own switch on or off.
+    return DUI.Fade.GroupOf("UnitFrames", f.spec.unit .. "." .. kind .. "Fade") ~= nil
+end
+
+function ns.PortraitOwnFade(f) return ns.OwnFade(f, "portrait") end
+
+-- Whether piece p of frame f has left the frame's fade for its own.
+function ns.FadesAlone(f, p)
+    for _, kind in ipairs(ns.OWN_FADE_ORDER) do
+        if p == f[ns.OWN_FADE[kind].holder] and ns.OwnFade(f, kind) then return true end
+    end
+    return false
+end
+
+-- A piece just moved between its frame's fade and its own: both areas paint
+-- at once, so it doesn't keep the alpha the other one gave it.
+function ns.PlaceOwnFades(f)
+    f.ownFade = f.ownFade or {}
+    for _, kind in ipairs(ns.OWN_FADE_ORDER) do
+        if f[ns.OWN_FADE[kind].holder] then
+            local own = ns.OwnFade(f, kind)
+            local make = f.ownFadeArea and f.ownFadeArea[kind]
+            if own and make then
+                f.ownFadeArea[kind] = nil
+                make()
+            end
+            local was = f.ownFade[kind]
+            if was ~= own then
+                f.ownFade[kind] = own
+                -- The first layout: the areas paint by themselves.
+                if was ~= nil then
+                    DUI.Fade.Repaint("UnitFrames." .. f.spec.unit)
+                    DUI.Fade.Repaint("UnitFrames." .. kind .. "." .. f.spec.unit)
+                end
+            end
+        end
+    end
+end
+
+-- A piece put in a fade group or taken out of one changes areas too.
+DUI.On("SettingChanged", function(scope, path)
+    if scope ~= "general" or path ~= "fadeGroups" or not ns.frames then return end
+    for _, unit in ipairs({ "player", "target", "focus" }) do
+        local f = ns.frames[unit]
+        if f then ns.PlaceOwnFades(f) end
+    end
+end)
+
 -- Units whose fade can wait for full health (the Fade card's "fullHealth").
 ns.FADE_FULL_HEALTH = { player = true, pet = true }
 
@@ -944,6 +1013,95 @@ function ns.FadeWake(unit)
     end
 end
 
+-- "Fade when empty" and "Fade when full" (<unit>.powerFade.empty / .full): a
+-- power bar on its own, with its own fade, fades while its power sits at an
+-- end, whatever Visible says, its delay after it got there. Out of a fight the
+-- power is plain and read each fade tick. In a fight (and under the client's
+-- restrictions) it reads secret and can't be compared: the bar may fade once
+-- its power events have been quiet for the delay, and at paint time the game
+-- decides through a curve whether the power is at an end (UF.PowerEndsAlpha),
+-- so a bar resting halfway stays shown.
+ns.powerEnds = {}   -- unit -> { since, at, goal, on, secret, empty, full }
+local endsWatch = {}
+
+local function endsState(unit)
+    local s = ns.powerEnds[unit]
+    if not s then
+        s = {}
+        ns.powerEnds[unit] = s
+    end
+    return s
+end
+
+-- Power events only while a switch is on and the bar fades by its own rules.
+local function watchEnds(unit, on)
+    local w = endsWatch[unit]
+    if ((w and w.on) or false) == on then return end
+    if not w then
+        w = CreateFrame("Frame")
+        w:SetScript("OnEvent", function(_, event, _, kind)
+            local s = endsState(unit)
+            if event == "UNIT_POWER_FREQUENT" then
+                -- A druid's mana ticking under her energy isn't the bar's power.
+                if not isSecret(kind) and kind ~= nil then
+                    local _, token = UnitPowerType(unit)
+                    if not isSecret(token) and token ~= nil and token ~= kind then return end
+                end
+            else
+                s.since = nil   -- another power or another unit: wait again
+            end
+            s.at = GetTime()
+        end)
+        endsWatch[unit] = w
+    end
+    w.on = on
+    if on then
+        w:RegisterUnitEvent("UNIT_POWER_FREQUENT", unit)
+        w:RegisterUnitEvent("UNIT_DISPLAYPOWER", unit)
+        if unit == "target" then w:RegisterEvent("PLAYER_TARGET_CHANGED") end
+        if unit == "focus" then w:RegisterEvent("PLAYER_FOCUS_CHANGED") end
+    else
+        w:UnregisterAllEvents()
+        ns.powerEnds[unit] = nil
+    end
+end
+
+-- The cap for frame f's power bar area: its faded opacity while the power
+-- rests at an end, else nothing. goal is where the area's own rules put it.
+function ns.PowerEndsCap(f, unit)
+    local path = unit .. ".powerFade"
+    local area = { key = "UnitFrames.power." .. unit, scope = "UnitFrames", path = path }
+    return function(goal)
+        local t = DUI:Get("UnitFrames", path)
+        local empty = type(t) == "table" and t.empty == true
+        local full = type(t) == "table" and t.full == true
+        local on = (empty or full) and not f.test and ns.OwnFade(f, "power")
+        watchEnds(unit, on)
+        if not on then return nil end
+        local s = endsState(unit)
+        s.goal, s.on, s.empty, s.full = goal, false, empty, full
+        local _, alpha, _, delay = DUI.Fade.Read(area)
+        local now = GetTime()
+        local v, max = UnitPower(unit), UnitPowerMax(unit)
+        local quiet
+        if type(v) == "number" and type(max) == "number" and not isSecret(v) and not isSecret(max) then
+            s.secret = false
+            if not ((empty and v <= 0) or (full and max > 0 and v >= max)) then
+                s.since = nil
+                return nil
+            end
+            s.since = s.since or now
+            quiet = now - s.since >= delay
+        else
+            s.secret, s.since = true, nil
+            quiet = now - (s.at or 0) >= delay
+        end
+        if not quiet then return nil end
+        s.on = true
+        return alpha
+    end
+end
+
 -- Each standalone power bar's unlock handle: its name and first spot. The
 -- target's and focus's start just under their frame, clear of a cast bar there.
 local POWER_MOVERS = {
@@ -1006,10 +1164,45 @@ function ns.Build(mod)
             end
             -- The pieces fade by the frame's own rules (its full health or mana wait).
             for i = 2, #list do list[i].fadeOf = f end
+            -- A portrait or power bar on its own with a fade of its own leaves
+            -- the frame's list for its own area (the lists are kept and refilled).
+            local without = {}
+            local function frameList()
+                local alone = false
+                for i = 2, #list do
+                    if ns.FadesAlone(f, list[i]) then alone = true; break end
+                end
+                if not alone then return list end
+                local n = 0
+                for i = 1, #list do
+                    if i == 1 or not ns.FadesAlone(f, list[i]) then n = n + 1; without[n] = list[i] end
+                end
+                for i = #without, n + 1, -1 do without[i] = nil end
+                return without
+            end
             DUI.Fade.Register{ key = "UnitFrames." .. spec.unit, scope = "UnitFrames", path = spec.unit .. ".fade",
-                page = "UnitFrames." .. spec.unit, frames = function() return list end, paint = UF.PaintFade, whole = true,
+                page = "UnitFrames." .. spec.unit, frames = frameList, paint = UF.PaintFade, whole = true,
                 float = ns.FLOAT[spec.unit],
                 wake = ns.FadeWake(spec.unit) }
+            -- Each piece's own area is made the first time it's wanted
+            -- (ns.PlaceOwnFades), so players who never use it pay nothing a tick.
+            f.ownFadeArea = {}
+            for kind, info in pairs(ns.OWN_FADE) do
+                local h = f[info.holder]
+                if h then
+                    local mine = {}
+                    f.ownFadeArea[kind] = function()
+                        DUI.Fade.Register{ key = "UnitFrames." .. kind .. "." .. spec.unit, scope = "UnitFrames",
+                            path = spec.unit .. "." .. kind .. "Fade",
+                            cap = kind == "power" and ns.PowerEndsCap(f, spec.unit) or nil,
+                            page = "UnitFrames." .. spec.unit, paint = UF.PaintFade, whole = true, float = false,
+                            frames = function()
+                                mine[1] = ns.OwnFade(f, kind) and h or nil
+                                return mine
+                            end }
+                    end
+                end
+            end
         end
         -- The target's cast bar covers its power bar and follows the angled end.
         local target = ns.frames.target

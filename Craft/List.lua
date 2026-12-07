@@ -23,7 +23,7 @@ List.TOP = 76         -- height of search and chips
 List.SEARCH_Y = 10    -- search row (Rarity colors beside it)
 List.CHIPS_Y = 46     -- chip row (a second row below when Slot doesn't fit)
 List.EVENTS = { "TRADE_SKILL_LIST_UPDATE", "BAG_UPDATE_DELAYED", "NEW_RECIPE_LEARNED", "GET_ITEM_INFO_RECEIVED",
-    "TRADE_SKILL_FAVORITES_CHANGED", "TRACKED_RECIPE_UPDATE", "PLAYER_TALENT_UPDATE" }
+    "TRADE_SKILL_FAVORITES_CHANGED", "TRACKED_RECIPE_UPDATE", "PLAYER_TALENT_UPDATE", "SKILL_LINES_CHANGED" }
 List.ITEM_WAIT = 0.2  -- s to let item info settle before re-reading the list
 
 
@@ -575,13 +575,18 @@ function List.Build(pane)
 end
 
 -- Item info arrives (GET_ITEM_INFO_RECEIVED fires for any item, often many in a row):
--- read once things settle, and only while the list still waits for an item. Bags
--- moving only change counts.
-function List.OnEvent(event)
+-- read once things settle, and only for an item the list waits for. Bags moving only
+-- change counts. The game's list event comes after every craft too, and a skill
+-- line changes with any skill point: the whole list is read again only when the
+-- profession's skill or its recipes changed (Data.Same), else counts are.
+function List.OnEvent(event, itemID, success)
     if event == "GET_ITEM_INFO_RECEIVED" then
-        if ns.Data.unloaded then List.Soon(List.ITEM_WAIT) end
+        local pane = List.pane
+        if pane and pane:IsVisible() and ns.Data.Arrived(itemID, success) then List.Soon(List.ITEM_WAIT) end
     elseif event == "BAG_UPDATE_DELAYED" then
         List.Soon(0, true)
+    elseif event == "TRADE_SKILL_LIST_UPDATE" or event == "SKILL_LINES_CHANGED" then
+        List.Soon(0, "list")
     else
         List.Soon(0)
     end
@@ -652,8 +657,8 @@ function List.Fill(pane)
         List.slot, List.inSlot = nil, nil
         List.slots = ns.Data.Slots()
     end
-    List.whole = nil
-    ns.Data.unloaded = false
+    List.whole, List.check = nil, nil
+    ns.Data.ForgetWaits()
     List.data = ns.Data.Read()
     if List.slot then List.inSlot = ns.Data.Filtered() end
     paintSlot(pane)
@@ -665,11 +670,12 @@ end
 -- next frame (or `wait` s later for item info), only while shown, keeping the scroll.
 -- One read covers the burst: a sooner request replaces a later pending one.
 -- `counts`: only the bags moved, so the counts are read again in place, and nothing
--- is redrawn when none changed. Any other request in the burst reads everything.
+-- is redrawn when none changed; "list": the same, unless the list itself changed
+-- (Data.Same). Any other request in the burst reads everything.
 function List.Soon(wait, counts)
     local pane = List.pane
     if not (pane and pane:IsVisible()) then return end
-    if not counts then List.whole = true end
+    if counts == "list" then List.check = true elseif not counts then List.whole = true end
     wait = wait or 0
     local at = GetTime() + wait
     if List.pending and List.pending <= at then return end
@@ -678,10 +684,12 @@ function List.Soon(wait, counts)
         if List.pending ~= at then return end
         List.pending = nil
         if not pane:IsVisible() or ns.Data.Changing() then return end
+        -- With a slot picked the game's filtered list may only now hold the pick.
         local whole = List.whole or not List.data
-        List.whole = nil
+            or (List.check and (List.slot ~= nil or not ns.Data.Same(List.data)))
+        List.whole, List.check = nil, nil
         if whole then
-            ns.Data.unloaded = false
+            ns.Data.ForgetWaits()
             List.data = ns.Data.Read()
             if List.slot then List.inSlot = ns.Data.Filtered() end
         elseif not ns.Data.Recount(List.data) then

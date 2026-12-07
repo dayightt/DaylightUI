@@ -81,7 +81,7 @@ PageSample.PARTS = {
     -- A classic portrait on the frame is nudged off its place; set into the
     -- frame (2.0) it stays at the frame's end, and on its own it moves in
     -- unlock mode instead.
-    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitBox", "%s.portraitLook", "%s.portraitRing", "%s.portraitRingWidth",
+    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitBox", "%s.portraitLook", "%s.portraitShade", "%s.portraitRing", "%s.portraitRingWidth",
                                                        "%s.portraitDragon", "%s.portraitDragonColor", "%s.portraitScale", "%s.portraitX", "%s.portraitY" },
       move = { home = true, x = "%s.portraitX", y = "%s.portraitY" },
       moveIf = function(f) return f.portraitNudge == true end },
@@ -104,8 +104,9 @@ PageSample.PARTS = {
       move = { home = true, x = "%s.powerTextX", y = "%s.powerTextY" } },
     { label = "Raid marker", at = at("marker"), keys = { "%s.showMarker", "%s.markerSize", "%s.markerPos" },
       move = { spot = "%s.markerPos", x = "%s.markerX", y = "%s.markerY" }, size = { s = "%s.markerSize" } },
-    { label = "Elite crest", at = at("crest"), keys = { "%s.showClassification", "%s.crestCircle", "%s.eliteOutline" } },
-    { label = "Level", at = status("level"), keys = { "%s.showLevel", "%s.levelPos", "%s.levelCircle" },
+    { label = "Elite crest", at = at("crest"), keys = { "%s.showClassification", "%s.eliteDragon", "%s.crestCircle", "%s.eliteOutline", "%s.crestPos" },
+      move = { spot = "%s.crestPos", x = "%s.crestX", y = "%s.crestY" } },
+    { label = "Level", at = status("level"), keys = { "%s.showLevel", "%s.levelPos", "%s.levelCircle", "%s.levelTextSize", "%s.levelColor", "%s.media.levelFont" },
       move = { spot = "%s.levelPos", x = "%s.levelX", y = "%s.levelY" } },
     -- With the name or portrait. A party button's moves to a spot (UF.IconSpot).
     { label = "Leader crown", at = status("leader"), keys = { "%s.showLeader", "%s.leaderSize", "%s.leaderPos" },
@@ -491,7 +492,7 @@ local function refreshSingle(s, width, maxH)
     ns.Sample.UseSettings(d)
     local f = s.f
     local cfg, text = ns.ConfigFor(d, f.spec)
-    f.iconStyle, f.classIcons = d.portraits.icons, d.portraits.classIcons
+    UF.WearIcons(f, d.portraits)
     f:SetScale(1)
     f:SetSize(2 * Pixel.Snap(f, cfg.width / 2), 2 * Pixel.Snap(f, cfg.height / 2))
     UF.Layout(f, cfg, text, true)
@@ -1112,7 +1113,13 @@ function PageSample.NewCasts(parent)
     function s.Refresh(width, maxH)
         for kind, h in pairs(s.bars) do if kind ~= s.view then h:Hide() end end
         s.bars[s.view] = s.bars[s.view] or castBar(s.frame, s.view)
-        return drawCast(s, s.bars[s.view], s.view, width, maxH, PageSample.CHIP_ROOM)
+        local used = drawCast(s, s.bars[s.view], s.view, width, maxH, PageSample.CHIP_ROOM)
+        -- Show instant casts just switched on: your bar plays one.
+        local d = db()
+        local on = type(d) == "table" and type(d.casts) == "table" and d.casts.instant == true
+        if on and s.instantWas == false and s.view == "player" then ns.CastBar.PlayInstant(s.bars.player) end
+        s.instantWas = on
+        return used
     end
     -- Display only: each bar's own settings are on its frame's page.
     function s.Parts() return {} end

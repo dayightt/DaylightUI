@@ -806,7 +806,7 @@ function CD.SkinItem(item)
         p.bar = bar
         p.slot = CreateFrame("Frame", nil, item)
         p.slot:SetFrameLevel(math.max(0, bar:GetFrameLevel() - 1))
-        p.barShell = Style.Shell(p.slot, { borderPx = CD.BarBorder, heavyMinPx = CD.BAR_HEAVY_MIN })
+        p.barShell = Style.Shell(p.slot, { borderPx = CD.BarBorder, heavyMinPx = CD.BAR_HEAVY_MIN, glowFrom = Skin.CdmLook })
         p.back = bar:CreateTexture(nil, "BACKGROUND", nil, -8)
         p.back:SetAllPoints(bar)
         Style.TrackBack(p.back, ns.MEDIA.bars.cdm)
@@ -984,6 +984,8 @@ function CD.Refresh()
     for item in pairs(skinned) do
         DUI.SafeCall(CD.StyleText, item)
         DUI.SafeCall(CD.Place, item)
+        -- A bar's border follows the look too (its Border glow).
+        DUI.SafeCall(CD.PlaceSlot, item)
     end
     if ns.BuffBars then DUI.SafeCall(ns.BuffBars.SyncClocks) end
 end
