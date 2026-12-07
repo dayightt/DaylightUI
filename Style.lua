@@ -1402,9 +1402,17 @@ local function sameColor(a, b)
 end
 
 -- The accent's pair in the form a shell takes ({ lo, hi }), one table per pair.
+-- A custom gradient of three or more colors also hands its stops along, so a
+-- border's top and bottom run through every one (edge.paint below). Daylight's
+-- own sweep keeps its two-color border shape even when softened.
 local shellPair = {}
+local edge = {}   -- a border edge's stop pieces (filled in by putColor's helpers below)
 local function accentShellPair(lo, hi)
-    if shellPair[1] ~= lo or shellPair[2] ~= hi then shellPair = { lo, hi } end
+    local stops = nil
+    if accentKey() ~= "gradient" then stops = Style.AccentStops() end
+    if shellPair[1] ~= lo or shellPair[2] ~= hi or shellPair.stops ~= stops then
+        shellPair = { lo, hi, stops = stops }
+    end
     return shellPair
 end
 
@@ -1483,6 +1491,10 @@ local function eachLitFromBoolean(list, flag, on, lit)
 end
 
 function Style.ShellColorsFromBoolean(s, flag, border, band)
+    -- The client picks one color per piece here, so the edges' stop pieces
+    -- step aside for the edges themselves until the next paint.
+    edge.off(s.border.TOP); edge.off(s.border.BOTTOM)
+    edge.off(s.band.TOP); edge.off(s.band.BOTTOM)
     local c = boolColors(s, border, band, shellLook(s).borderAlpha)
     local Glow = DUI.ShellGlow
     local lo, hi
@@ -1718,7 +1730,105 @@ local function sweepColors(sweep, a)
     return c[1], c[2]
 end
 
+-- A border's top or bottom along a sweep of three or more colors. A texture's
+-- gradient has only two ends, so pieces are laid over the edge, each a quarter
+-- of it with its own two-color gradient, as a bar's stops are (Style.PaintBarStops):
+-- three and five colors land exactly on the quarters, four are read there. The
+-- edge itself goes clear under them and they copy its clip, cut corner and
+-- visibility. Made the first time an edge needs them, so a shell on any other
+-- accent makes none.
+edge.of, edge.PIECES = setmetatable({}, { __mode = "k" }), 4
+
+function edge.pin(t, tex, halves, i)
+    local function at(x)
+        if x == 0 then return tex, "LEFT" end
+        if x == 1 then return tex, "RIGHT" end
+        if x == 0.5 then return tex, "CENTER" end
+        return x < 0.5 and halves[1] or halves[2], "CENTER"
+    end
+    local a, ap = at((i - 1) / edge.PIECES)
+    local b, bp = at(i / edge.PIECES)
+    t:ClearAllPoints()
+    t:SetPoint("TOP", tex, "TOP")
+    t:SetPoint("BOTTOM", tex, "BOTTOM")
+    t:SetPoint("LEFT", a, ap)
+    t:SetPoint("RIGHT", b, bp)
+end
+
+function edge.build(tex)
+    local e = edge.of[tex]
+    if e then return e end
+    local parent = tex:GetParent()
+    local layer, sub = tex:GetDrawLayer()
+    e = { pieces = {}, halves = {} }
+    -- Only anchors: hidden regions are still laid out.
+    for i = 1, 2 do
+        local h = parent:CreateTexture()
+        h:Hide()
+        e.halves[i] = h
+    end
+    e.halves[1]:SetPoint("TOPLEFT", tex, "TOPLEFT")
+    e.halves[1]:SetPoint("BOTTOMRIGHT", tex, "BOTTOM")
+    e.halves[2]:SetPoint("TOPLEFT", tex, "TOP")
+    e.halves[2]:SetPoint("BOTTOMRIGHT", tex, "BOTTOMRIGHT")
+    for i = 1, edge.PIECES do
+        local t = parent:CreateTexture(nil, layer, nil, sub)
+        t:SetTexture(WHITE)
+        t:Hide()
+        edge.pin(t, tex, e.halves, i)
+        -- An angled end's masks, now and at every layout.
+        Style.ClipLike(t, tex)
+        e.pieces[i] = t
+    end
+    -- A cut bottom-right corner (tooltip cards) cuts the bottom's last piece too.
+    local frame = parent.GetParent and parent:GetParent()
+    if frame and Style.GetCut(frame) > 0 then Style.CutCorner(frame, Style.GetCut(frame), unpack(e.pieces)) end
+    edge.of[tex] = e
+    return e
+end
+
+-- The pieces show while the edge does, painted along stops at alpha a.
+function edge.paint(tex, stops, a)
+    local e = edge.build(tex)
+    tex:SetVertexColor(1, 1, 1, 0)
+    local shown = tex:IsShown()
+    for i, t in ipairs(e.pieces) do
+        local r1, g1, b1 = Style.StopsAt(stops, (i - 1) / edge.PIECES)
+        local r2, g2, b2 = Style.StopsAt(stops, i / edge.PIECES)
+        t:SetVertexColor(1, 1, 1, a)
+        Style.Gradient(t, "HORIZONTAL", r1, g1, b1, a, r2, g2, b2, a)
+        t:SetShown(shown)
+    end
+    e.on = true
+end
+
+-- Back to the edge's own color (another color was painted on it).
+function edge.off(tex)
+    local e = edge.of[tex]
+    if not (e and e.on) then return end
+    e.on = nil
+    for _, t in ipairs(e.pieces) do t:Hide() end
+end
+
+-- The pieces of an edge, for code that hides or cuts the edge with them (a
+-- shell style's hidden groups).
+function Style.EdgePieces(tex)
+    local e = tex and edge.of[tex]
+    return e and e.pieces or nil
+end
+
 local function putColor(tex, key, r, g2, b2, a2, sweep)
+    local stops = sweep and sweep.stops
+    if key == "TOP" or key == "BOTTOM" then
+        -- Not on a small icon's lean shell: the client builds those in aura
+        -- buttons that take no new textures while auras are secret.
+        local parent = stops and tex:GetParent()
+        if stops and tex.SetGradient and not (parent and parent.lean) then
+            edge.paint(tex, stops, a2)
+            return
+        end
+        edge.off(tex)
+    end
     if sweep and tex.SetGradient then
         local p, q = sweep[1], sweep[2]
         if key == "TOP" or key == "BOTTOM" then
@@ -1791,6 +1901,9 @@ function Style.PaintShellColors(s)
             pair = s.litPair or {}
             s.litPair = pair
             pair[1], pair[2] = lo, hi
+            -- Lit in the accent's own ends (the same tables): its middle colors too.
+            local alo, ahi = Style.AccentPair()
+            pair.stops = (lo == alo and hi == ahi) and accentShellPair(alo, ahi).stops or nil
         end
         bc, dc, sweepBorder, sweepBand = lo, lo, pair, pair
         if ba > 0 then ba = 1 end
@@ -1816,6 +1929,9 @@ function Style.PaintShellColors(s)
         Glow.ClearBoolean(s)
         Glow.Paint(s)
     end
+    -- opts.onPaint(s): its owner's own colors on pieces of the border (a roll
+    -- card's quality corners), put back after every paint of the shell.
+    if opts.onPaint then opts.onPaint(s) end
 end
 
 -- The shadow's color and strength alone, no layout (a Shadow color change).
@@ -2103,9 +2219,11 @@ local function piecesOf(s, group, out)
     if group == "border" then
         all(s.border); all(s.fillet); all(s.slantFill); all(s.lineSlant)
         if s.cutEdge then add(s.cutEdge.outline) end
+        all(Style.EdgePieces(s.border.TOP)); all(Style.EdgePieces(s.border.BOTTOM))
     elseif group == "band" then
         all(s.band); all(s.bandCap); all(s.bandSlant); add(s.lit)
         if s.cutEdge then add(s.cutEdge.band) end
+        all(Style.EdgePieces(s.band.TOP)); all(Style.EdgePieces(s.band.BOTTOM))
     elseif group == "shadow" then
         all(s.shadow)
         -- The border glow lies where the shadow does and goes with it.
@@ -2388,6 +2506,45 @@ local function bandCapFor(s, key)
     return cap
 end
 
+-- A frame's size as plain numbers, or nil when it can't be read or is secret.
+-- (pcall because a shell on a client-owned aura button may not be able to read
+-- its size. A frame sized from an aura container reads back a secret number,
+-- which is still type "number" but can't be compared.)
+local function plainSize(f)
+    local okW, w = pcall(f.GetWidth, f)
+    local okH, h = pcall(f.GetHeight, f)
+    if not (okW and okH) or type(w) ~= "number" or type(h) ~= "number" or isSecret(w) or isSecret(h) then return nil end
+    return w, h
+end
+
+-- A shell's border (T), its outer corner curve (R) and the inner curve that
+-- rounds off its contents (F), from its settings and its size now.
+local function shellCurve(s, g)
+    local T = DUI.Pixel.Px(s, shellBorderPx(s))
+    -- The corner curve is its own size, so a thick border can stay nearly
+    -- square and a thin one can still be very round.
+    local R = DUI.Pixel.Px(s, s.opts.cornerPx or g.cornerPx)
+    local w, h = plainSize(s)
+    local sized = w and h and w > 0 and h > 0
+    -- Never rounder than half the frame's smaller side, or the shape breaks.
+    if sized then R = math.min(R, math.min(w, h) / 2) end
+    -- Past about 3.4x the border thickness the corner caps would poke outside
+    -- the curve, so the curve stops growing there.
+    if T > 0 then R = math.min(R, T * 3.4) end
+    local F = math.max(0, R - T)
+    -- The inner curve rounds off the contents' corners. With a thick border
+    -- and a big rounding it grew past a thin bar's height and ate its ends, so
+    -- it stays within a quarter of the inside's smaller side. Its center
+    -- then sits nearer the corner than the outline's.
+    if sized then F = math.min(F, math.max(0, math.min(w, h) - 2 * T) / 4) end
+    -- Keep the outline's outer curve on the same center as the inner one. When
+    -- the inner curve was held back above, an outer curve left at full size
+    -- thinned the outline at each corner, which on small pieces like combo
+    -- pips looked like broken corners.
+    if R > T then R = math.min(R, T + F) end
+    return T, R, F
+end
+
 function Style.LayoutShell(s)
     layoutCount = layoutCount + 1
     s.dirty = false
@@ -2403,38 +2560,15 @@ function Style.LayoutShell(s)
     if was then was.laid = false end
     if s.cutEdge then layoutCutEdge(s, Style.GetCut(s:GetParent())) end
     local g = shellLook(s)
-    local borderPx = shellBorderPx(s)
-    local T = DUI.Pixel.Px(s, borderPx)
-    -- The corner curve is its own size, so a thick border can stay nearly
-    -- square and a thin one can still be very round.
-    local R = DUI.Pixel.Px(s, s.opts.cornerPx or g.cornerPx)
-    -- Never rounder than half the frame's smaller side, or the shape breaks.
-    -- (pcall because a shell on a client-owned aura button may not be able to read
-    -- its size. A frame sized from an aura container reads back a secret number,
-    -- which is still type "number" but can't be compared, so skip it.)
-    local ok, w = pcall(s.GetWidth, s)
-    local okH, h = pcall(s.GetHeight, s)
-    ok = ok and okH
-    local secret = ok and (isSecret(w) or isSecret(h))
-    if ok and not secret and type(w) == "number" and type(h) == "number" and w > 0 and h > 0 then
-        R = math.min(R, math.min(w, h) / 2)
+    local T, R, F = shellCurve(s, g)
+    -- A ring drawn just outside another shell (opts.around) curves around that
+    -- shell's own corner, a border wider, so the two stay evenly apart.
+    local inner = s.opts.around and s.opts.around()
+    if inner then
+        local _, Ri = shellCurve(inner, shellLook(inner))
+        F = Ri
+        R = Ri > 0 and Ri + T or 0
     end
-    -- Past about 3.4x the border thickness the corner caps would poke outside
-    -- the curve, so the curve stops growing there.
-    if T > 0 then R = math.min(R, T * 3.4) end
-    local F = math.max(0, R - T)
-    -- The inner curve rounds off the contents' corners. With a thick border
-    -- and a big rounding it grew past a thin bar's height and ate its ends, so
-    -- it stays within a quarter of the inside's smaller side. Its center (C)
-    -- then sits nearer the corner than the outline's.
-    if ok and not secret and type(w) == "number" and type(h) == "number" and w > 0 and h > 0 then
-        F = math.min(F, math.max(0, math.min(w, h) - 2 * T) / 4)
-    end
-    -- Keep the outline's outer curve on the same center as the inner one. When
-    -- the inner curve was held back above, an outer curve left at full size
-    -- thinned the outline at each corner, which on small pieces like combo
-    -- pips looked like broken corners.
-    if R > T then R = math.min(R, T + F) end
     local C = T + F
     s.radius = R -- the angled end's masks stay clear of the curve (LayoutSlant)
     -- A shell's own shadow size, color and strength (a glow is a colored shadow),
@@ -2601,8 +2735,7 @@ function Style.LayoutShell(s)
     -- The border glow, in the shadow's place (ShellGlow.lua).
     local Glow = DUI.ShellGlow
     if Glow then Glow.Layout(s, geo) end
-    local sw = (ok and not secret and type(w) == "number") and w or nil
-    local shh = (ok and not secret and type(h) == "number") and h or nil
+    local sw, shh = plainSize(s)
     if s.lean then
         Style.PaintShellColors(s)
         applyShellStyle(s, g, T, R, S, sw, shh)
@@ -2706,14 +2839,6 @@ DUI.On("RepaintCore", lookMoved)
 local SLANT_KEYS = { "side", "cut", "under", "hasRef", "refFrame", "refH", "drop", "dropL", "dropR", "fw", "fh",
     "fu", "sw", "sh", "su", "border", "heavy", "corner", "shadow", "shadowA", "look", "gen", "edgeCut", "seam" }
 local slantNow = {}
-
--- A frame's size as plain numbers, or nil when it can't be read or is secret.
-local function plainSize(f)
-    local okW, w = pcall(f.GetWidth, f)
-    local okH, h = pcall(f.GetHeight, f)
-    if not (okW and okH) or type(w) ~= "number" or type(h) ~= "number" or isSecret(w) or isSecret(h) then return nil end
-    return w, h
-end
 
 -- Fills t with the slant's inputs now. False when one can't be read (a secret
 -- size), so nothing is skipped then.
@@ -3020,6 +3145,11 @@ function Style.CutShell(frame, size)
     Style.CutCorner(frame, size, s.bg, s.bevelBottom, s.slantFill and s.slantFill.right,
         b.BOTTOM, b.RIGHT, b.BOTTOMRIGHT, band.BOTTOM, band.RIGHT, band.BOTTOMRIGHT,
         sh.BOTTOM, sh.RIGHT, sh.BOTTOMRIGHT, f.BOTTOMRIGHT, s.bandCap.BOTTOMRIGHT)
+    -- The bottom's stop pieces (a gradient accent of three or more colors).
+    for _, tex in ipairs({ b.BOTTOM, band.BOTTOM }) do
+        local pieces = Style.EdgePieces(tex)
+        if pieces then Style.CutCorner(frame, size, unpack(pieces)) end
+    end
     -- The border glow's rings are cut with the shadow.
     for _, set in pairs(s.glow or {}) do
         if type(set) == "table" and set.BOTTOMRIGHT then

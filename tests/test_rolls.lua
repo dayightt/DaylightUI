@@ -702,6 +702,62 @@ T.test("rolls card: the quality line is the card's top edge", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A thick border with the glow on: the line is the whole top edge, as thick as
+-- the corners it rounds into, which fade from it into the sides however the
+-- shell is painted.
+T.test("rolls card: the quality line is as thick as a thick border, glow on", function()
+    local S, RW = rollsLogin()
+    local D = DaylightUI
+    D:Set("general", "borderPx", 4)
+    D:Set("general", "heavyBorder", false)
+    D:Set("general", "glow", "soft")
+    stub.RunTimers()
+    RW.Drop({ name = "Traveler's Leggings", quality = 2, players = SEVEN })
+    stub.RunTimers()
+    local card = S.RollStack.Cards()[1]
+    local Style = D.Style
+    local s = Style.GetShell(card)
+    local b = s.border
+    local function check(what)
+        -- Its top and its bottom both lie on the top border's.
+        local up, down = false, false
+        for i = 1, card.line:GetNumPoints() do
+            local point, rel, relPoint, x, y = card.line:GetPoint(i)
+            if rel == b.TOP and (x or 0) == 0 and (y or 0) == 0 then
+                if point:find("^TOP") and relPoint:find("^TOP") then up = true end
+                if point:find("^BOTTOM") and relPoint:find("^BOTTOM") then down = true end
+            end
+        end
+        T.truthy(up, what .. ": the line starts at the top border's top")
+        T.truthy(down, what .. ": and fills it to its bottom")
+        local lo, hi = D.Gradients.PairFrom(S.LootRoll.QualityColor(card.drop.quality) or Style.INK.VALUE)
+        local a, z = D.Gradients.PaintRGBOf(lo, hi)
+        -- Each top corner fades down from the line's end into its side's
+        -- color: no hard edge where the curve meets the side.
+        local function fades(corner, side, c, name)
+            local gr = rawget(corner, "__gradient")
+            T.truthy(gr and gr[1] == "VERTICAL", what .. ": the " .. name .. " corner fades top to bottom")
+            T.rgb({ gr[3].r, gr[3].g, gr[3].b }, c, what .. ": the " .. name .. " corner's top is the line's end")
+            local sr, sg, sb, sa = side:GetVertexColor()
+            T.rgb({ gr[2].r, gr[2].g, gr[2].b }, { sr, sg, sb }, what .. ": its bottom is its side's color")
+            T.near(gr[2].a, sa, 1e-6, what .. ": and its side's strength")
+        end
+        fades(b.TOPLEFT, b.LEFT, a, "top left")
+        fades(b.TOPRIGHT, b.RIGHT, z, "top right")
+    end
+    check("shown")
+    -- The border grows: the line grows with it.
+    D:Set("general", "borderPx", 6)
+    stub.RunTimers()
+    check("a thicker border")
+    -- The shell repainted by itself (a highlight cleared, a glow repaint).
+    Style.PaintShellColors(s)
+    check("a repaint of the shell alone")
+    Style.LayoutShell(s)
+    check("a layout of the shell alone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rolls card: everyone passed, a tie and no result each say so", function()
     local S, RW = rollsLogin()
     local C = S.RollCard
