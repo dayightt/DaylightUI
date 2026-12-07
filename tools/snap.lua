@@ -368,6 +368,18 @@ local RECIPES = {
         DUI.SetTestSolo({ "datatexts" })
         DUI.SetTestMode(true)
     end },
+    bgtimers = { about = "the battleground timers sample [own: their own thick custom border]", open = function(DUI, arg)
+        if arg == "own" then
+            DUI:Set("QoL", "bgFrame.global", false)
+            DUI:Set("QoL", "bgFrame.heavyBorder", true)
+            DUI:Set("QoL", "bgFrame.borderPx", 5)
+            DUI:Set("QoL", "bgFrame.borderColor", "custom")
+            DUI:Set("QoL", "bgFrame.borderCustom", { 0.85, 0.25, 0.2 })
+        end
+        DUI.SetTestSolo({ "bgtimers" })
+        DUI.SetTestMode(true)
+        return _G.DaylightUIBgTimers
+    end },
     campfire = { about = "sitting by a campfire: the seconds left", open = function()
         stub.SetAuras("player", "HELPFUL", { { spellId = 1229739, name = "Welcoming Campfire",
             expirationTime = GetTime() + 60, duration = 60 } })

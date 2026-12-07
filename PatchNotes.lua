@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", new = {
+        { "Battlegrounds", "The battleground timers can have their own borders, shadows and background (QoL > Battlegrounds)" },
+    } },
     { version = "2.7", date = "2026-12-06", summary = "Border glow, a ghost bar on unit frames, nameplate borders and cast text, and lots of fixes.", new = {
         { "General", "Border glow: borders can light up with a soft or neon glow, for everything or frame by frame (General > Appearance)" },
         { "Unit frames", "Ghost bar: health or power you just lost lingers behind the bar, then drains away (Unit Frames > Look)" },

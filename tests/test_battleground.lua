@@ -976,3 +976,28 @@ T.test("options: Size scales the halves and chips with the unlock handle's own",
     DUI:Set("QoL", "bgScale", 1.5)
     T.near(holder():GetScale(), base * 1.5, 0.001)
 end)
+
+T.test("options: the halves and chips wear their own borders once off the global style", function()
+    local DUI = login()
+    enterAV()
+    stub.SetPoi(AV_MAP, 202, { textureIndex = TEX.tower.hc })
+    stub.RunTimers()
+    local chip, half = shownChips()[1], holder().sides.Alliance
+    T.truthy(chip and chip.shell and half.shell, "both have a shell")
+    local RED = { 0.9, 0.1, 0.1 }
+    local function border(s) local r, g, b = s.border.LEFT:GetVertexColor(); return { r, g, b } end
+    local before = border(chip.shell)
+    DUI:Set("QoL", "bgFrame.global", false)
+    stub.RunTimers()
+    T.rgb(border(chip.shell), before, "switching off changes nothing by itself")
+    DUI:Set("QoL", "bgFrame.borderColor", "custom")
+    DUI:Set("QoL", "bgFrame.borderCustom", RED)
+    DUI:Set("QoL", "bgFrame.borderPx", 4)
+    stub.RunTimers()
+    T.rgb(border(chip.shell), RED, "the chip's own color")
+    T.rgb(border(half.shell), RED, "the half's own color")
+    T.eq(chip.shell.opts.look[2], "bgFrame")
+    DUI:Set("QoL", "bgFrame.global", true)
+    stub.RunTimers()
+    T.rgb(border(chip.shell), before, "back on General's")
+end)
