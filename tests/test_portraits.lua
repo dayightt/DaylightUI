@@ -33,8 +33,9 @@ T.test("players get their class icon in a ring over the outer end", function()
     T.truthy(p.icon:GetWidth() > p.mask:GetWidth(), "overfills, cropped evenly by the round mask")
 end)
 
-T.test("NPCs, and players whose class is secret, show their face", function()
-    local _, ns = login()
+T.test("NPCs with NPC icons off, and players whose class is secret, show their face", function()
+    local DUI, ns = login()
+    DUI:Set("UnitFrames", "portraits.npcIcons", false)
     local f = ns.frames.target
     stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, class = "WARRIOR" }
     ns.UF.UpdateAll(f, true)
@@ -2528,7 +2529,8 @@ T.test("in a fight, every frame draws its own face again when the client redraws
         stub.units.target = { name = "Ogre", guid = OGRE, isPlayer = false, reaction = 2, health = 5, maxHealth = 10 }
         stub.units.targettarget = { name = "Healy", guid = HEAL, isPlayer = true, class = "PRIEST", reaction = 5, health = 5, maxHealth = 10 }
     end)
-    -- The target keeps its default (an NPC's face); the others show faces too.
+    -- The target keeps its default (an NPC's face, with NPC icons off); the others show faces too.
+    DUI:Set("UnitFrames", "portraits.npcIcons", false)
     DUI:Set("UnitFrames", "focus.portrait", "2d")
     DUI:Set("UnitFrames", "targettarget.portrait", "2d")
     stub.RunTimers()

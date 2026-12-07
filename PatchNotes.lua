@@ -13,6 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Battlegrounds", "The battleground timers and start countdown bar can have their own borders, shadows and background (QoL > Battlegrounds)" },
+        { "Unit frames", "With Daylight UI's class icons, enemies show an icon for what they are (beast, undead, demon and more) and friendly NPCs a friendly one, instead of their face. Switch it on or off with Icons for NPCs (Unit Frames > Look > Class icons)" },
     }, fixed = {
         { "General", "Borders with a lot of corner rounding no longer show a see-through line at the ends of each corner, or a dark wedge inside it on thick borders" },
         { "Unit frames", "With a frame's Layers changed, the power bar no longer covers the rounded corners of the frame's border" },

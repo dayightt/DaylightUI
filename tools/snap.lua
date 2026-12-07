@@ -163,6 +163,18 @@ local RECIPES = {
         stub.FireEvent("PLAYER_TARGET_CHANGED")
         stub.EnterCombat()
     end },
+    npcicons = { about = "NPC icons: a beast target and a friendly focus [square: square portraits]", open = function(DUI, arg)
+        for _, id in ipairs({ "player", "target", "focus" }) do
+            if arg == "square" then DUI:Set("UnitFrames", id .. ".portraitShape", "square") end
+        end
+        stub.units.target = { name = "Timber Wolf", health = 640, maxHealth = 1000, reaction = 2, level = 12,
+                              isPlayer = false, creatureType = "Beast", creatureTypeID = 1 }
+        stub.units.focus = { name = "Innkeeper Farley", health = 1000, maxHealth = 1000, reaction = 5, level = 30,
+                             isPlayer = false, creatureType = "Humanoid", creatureTypeID = 7 }
+        stub.FireEvent("PLAYER_TARGET_CHANGED")
+        stub.FireEvent("PLAYER_FOCUS_CHANGED")
+        stub.EnterCombat()
+    end },
     portraitlooks = { about ="player and target faces, square portraits in a fight: [classic|socket],[normal|hairline|none],[square|wide|tall]", open = function(DUI, arg)
         local look, width, box = string.match(arg or "", "^(%a*),?(%a*),?(%a*)$")
         for _, id in ipairs({ "player", "target" }) do

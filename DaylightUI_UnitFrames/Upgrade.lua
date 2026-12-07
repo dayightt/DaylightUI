@@ -682,6 +682,15 @@ ns.UPGRADE_STEPS[29] = function(uf, _, _, run)
     if uf.swing.cleaveOwn == nil then uf.swing.cleaveOwn = false end
 end
 
+-- 30: NPCs got icons for their creature type on Daylight UI's icon style. A
+-- profile from before keeps their faces, unless it uses the Chibi Portraits
+-- plugin's style, which already showed its own NPC icons.
+ns.UPGRADE_STEPS[30] = function(uf, _, _, run)
+    if run.from <= 0 then return end
+    if type(uf.portraits) ~= "table" then uf.portraits = {} end
+    if uf.portraits.npcIcons == nil and uf.portraits.icons ~= "chibi" then uf.portraits.npcIcons = false end
+end
+
 -- p: a profile's data { modules = {...}, positions = {...}, general = {...} }.
 -- Each step also gets this run: from = the last step done before it (0 for a
 -- new profile), picked = settings an earlier step set from the player's own

@@ -408,7 +408,7 @@ function ns.Refresh(mod, path, hold)
             if reach >= FRAMES or units[spec.unit] then
                 local f = ns.frames[spec.unit]
                 local cfg, text = ns.ConfigFor(db, spec)
-                f.iconStyle, f.classIcons = db.portraits.icons, db.portraits.classIcons
+                f.iconStyle, f.classIcons, f.npcIcons = db.portraits.icons, db.portraits.classIcons, db.portraits.npcIcons
                 f.rangeFade = spec.range and db.range.enabled or false
                 f.rangeAlpha = UF.RangeAlpha(db.range, false)
                 f.rangePick = UF.RangePick(db.range)

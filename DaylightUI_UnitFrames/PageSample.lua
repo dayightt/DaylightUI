@@ -492,7 +492,7 @@ local function refreshSingle(s, width, maxH)
     ns.Sample.UseSettings(d)
     local f = s.f
     local cfg, text = ns.ConfigFor(d, f.spec)
-    f.iconStyle, f.classIcons = d.portraits.icons, d.portraits.classIcons
+    f.iconStyle, f.classIcons, f.npcIcons = d.portraits.icons, d.portraits.classIcons, d.portraits.npcIcons
     f:SetScale(1)
     f:SetSize(2 * Pixel.Snap(f, cfg.width / 2), 2 * Pixel.Snap(f, cfg.height / 2))
     UF.Layout(f, cfg, text, true)

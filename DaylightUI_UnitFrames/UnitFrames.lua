@@ -800,13 +800,47 @@ function UF.ShowHiddenIcons(f, id)
     end
 end
 
+local function isSecret(v) return issecretvalue ~= nil and issecretvalue(v) end
+
+-- NPC icons with Daylight UI's own icon style: a creature icon for anything
+-- you can attack, by its creature type, and one friendly icon for the rest.
+-- The type icons sit on a 4 x 4 sheet where cell N is creature type ID N, so a
+-- type the game keeps secret (PvP, restricted maps) still picks its cell, since
+-- SetSpriteSheetCell takes a secret cell. Types without an icon of their own
+-- share the nearest one, and "Not specified" is the plain hostile icon. A
+-- mirrored copy of the sheet serves a portrait at a frame's right end.
+UF.NPC_SHEET, UF.NPC_SHEET_FLIP = "npc\\sheet.png", "npc\\sheet-flip.png"
+UF.NPC_FRIENDLY = "npc\\friendly.png"
+UF.NPC_CELLS, UF.NPC_CELL_PX, UF.NPC_UNKNOWN = 16, 256, 10
+
+-- Puts u's NPC icon on tex and returns true, or returns false when f's
+-- portraits show faces for NPCs (a player, another icon style, the setting off).
+function UF.NpcIcon(f, tex, u, mirror)
+    if f.npcIcons == false or (f.iconStyle or "daylight") ~= "daylight" or type(u) ~= "string" then return false end
+    local isPlayer = UnitIsPlayer(u)
+    if isSecret(isPlayer) or isPlayer ~= false or UnitExists(u) ~= true then return false end
+    local attack = UnitCanAttack("player", u)
+    if isSecret(attack) or attack ~= true then
+        tex:SetTexture(DUI.MEDIA .. UF.NPC_FRIENDLY)
+        if mirror then tex:SetTexCoord(1, 0, 0, 1) else tex:SetTexCoord(0, 1, 0, 1) end
+        return true
+    end
+    local _, id = UnitCreatureType(u)
+    if not isSecret(id) and (type(id) ~= "number" or id < 1 or id > UF.NPC_CELLS or id % 1 ~= 0) then
+        id = UF.NPC_UNKNOWN
+    end
+    tex:SetTexture(DUI.MEDIA .. (mirror and UF.NPC_SHEET_FLIP or UF.NPC_SHEET))
+    local px = UF.NPC_CELL_PX
+    tex:SetSpriteSheetCell(id, 4, 4, px, px)
+    return true
+end
+
 -- For other areas (chat whisper portraits): a class's icon as the unit frames'
 -- Class icons setting picks it (Daylight UI's own, or a Jiberish style).
 function DUI.ClassIcon(token)
     return UF.ClassIcon(token, DUI:Get("UnitFrames", "portraits.icons"), DUI:Get("UnitFrames", "portraits.classIcons"))
 end
 
-local function isSecret(v) return issecretvalue ~= nil and issecretvalue(v) end
 
 -- Incoming heals and absorbs: bars hung off the end of the health fill (heals
 -- first, absorbs after), fed the client's amounts untouched since they may be
@@ -3112,6 +3146,12 @@ function UF.UpdateBackdrop(f)
             b.fade:Show()
             return
         end
+        if not sample and UF.NpcIcon(f, b.art, u, outerRight) then
+            b.model:Hide()
+            b.art:Show()
+            b.fade:Show()
+            return
+        end
         mode = "2d"
     end
     if mode == "3d" then
@@ -3164,6 +3204,13 @@ function UF.UpdatePortrait(f)
             -- A ring on the right (the target) mirrors its icon to face inward.
             if f.spec.slant == "left" then l, r = r, l end
             p.icon:SetTexCoord(l, r, t, b)
+            p.icon:SetSize(p.classSize, p.classSize)
+            p.icon:Show()
+            return
+        end
+        if not sample and UF.NpcIcon(f, p.icon, u, f.spec.slant == "left") then
+            p.model:Hide()
+            p.rim:Hide()
             p.icon:SetSize(p.classSize, p.classSize)
             p.icon:Show()
             return
@@ -5540,6 +5587,9 @@ function UF.FlagsChanged(f)
         if type(sig) == "number" and sig == f.flagSig then return end
     end
     UF.UpdateIdentity(f)
+    -- An NPC that turns hostile (or friendly) swaps its NPC icon. Only class
+    -- icon portraits redraw: a model reset on every combat flag would flicker.
+    if f.portraitMode == "class" and f.npcIcons ~= false then UF.UpdatePortrait(f) end
 end
 
 -- A player outside the group whose class the client hides (enemies in a

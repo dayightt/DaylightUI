@@ -3287,6 +3287,9 @@ ns.OPTIONS = { pages = {
               choices = UF.IconStyleChoices,
               desc = "Daylight UI's own icons, the Classic class icons, or with the Jiberish Fabled Icons addon installed, its Fabled styles "
                   .. "(art by JiberishUI and its artists, read from that addon's own folder)." },
+            { type = "toggle", key = "portraits.npcIcons", label = "Icons for NPCs", since = "2.8",
+              desc = "Creatures you can fight show an icon for their kind (beast, undead, demon and more), and friendly NPCs a friendly one. Off: they show their face.",
+              hidden = function(get) local s = get("portraits.icons"); return s ~= "daylight" and s ~= "chibi" end },
             { type = "text", label = function()
                 if UF.HasIconPack() then
                     return DaylightUI.L["Jiberish Fabled Icons is installed. Pick an icon for each class below, any style or one of its specs. The first icon on each line follows the Icon style."]
