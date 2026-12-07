@@ -306,6 +306,8 @@ ns.DEFAULTS = {
                overshield = true, overshieldReverse = false, overshieldPaint = "shield",
                overshieldColor = { 0.85, 0.92, 1.0 }, overshieldStyle = "shield",
                dotTint = { 0, 0, 0, 0.45 },
+               -- Ghost bar (UF.GhostOn): off, "health", "power" or "both"; how it goes and its wait in seconds.
+               ghost = "off", ghostDrain = "drain", ghostDelay = 0.8,
                dispelMagic = { 0.25, 0.55, 0.95 }, dispelCurse = { 0.62, 0.3, 0.9 },
                dispelDisease = { 0.7, 0.5, 0.18 }, dispelPoison = { 0.3, 0.7, 0.25 },
                dead = { 0.42, 0.42, 0.44 }, offline = { 0.42, 0.42, 0.44 }, tapped = { 0.42, 0.42, 0.44 },
