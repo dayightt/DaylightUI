@@ -7566,3 +7566,20 @@ T.test("chat daylight: a tab's refill adds only the lines the box keeps", functi
     T.eq(texts[#texts - Box.MAX + 1], "line " .. Box.TRIM, "the oldest the box keeps")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Like a browser's tab (#330): the same as the tile's X, no confirm.
+T.test("chat whispers: a middle-click closes a tile, the conversation kept", function()
+    daylight()
+    local CH = stub.chatModule
+    whisper("hi", "Thornwick")
+    stub.RunTimers()
+    local tile = shownTiles()[1]
+    fakeTooltip()
+    tile:GetScript("OnClick")(tile, "MiddleButton")
+    stub.RunTimers()
+    runMotion(1)
+    T.eq(#shownTiles(), 0, "gone")
+    T.truthy(CH.Talk.Get("w:Thornwick"), "still in the hub")
+    T.falsy(CH.Convo.Showing("w:Thornwick"), "its conversation didn't open")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
