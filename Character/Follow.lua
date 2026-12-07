@@ -4,9 +4,9 @@
 -- sight. This window shows while that one is open, on the same page. A frame
 -- under a hidden parent never gets OnShow, so it's polled with one IsShown per frame.
 --
--- The X and tabs go through ToggleCharacter so the two can't disagree. In combat
--- the game refuses HideUIPanel from addons, so the X fades this window at once
--- and closes the game's after combat.
+-- Tabs go through ToggleCharacter so the two can't disagree; the X hides the
+-- game's window (Win.HideGame). In combat the X fades this window at once and
+-- closes the game's after combat.
 
 local _, DUI = ...
 DUI.Char = DUI.Char or {}   -- the character window's own namespace
@@ -88,7 +88,11 @@ function Follow.Close()
         DUI.AfterCombat(Follow.Sync, "characterSync")
         return
     end
-    if g:IsShown() then ToggleCharacter(g.activeSubframe or "PaperDollFrame")
+    -- Hidden, not toggled: ToggleCharacter from here closes it through HideUIPanel,
+    -- which leaves the game's panel manager tainted (Win.HideGame).
+    if g:IsShown() then
+        DUI.Win.HideGame(g)
+        if Follow.override == false then Follow.override = nil end
     elseif Follow.override == true then Follow.override = nil end   -- opened alone (Follow.OpenAlone)
 end
 
@@ -98,7 +102,7 @@ function Follow.Sync()
     local want = Follow.override
     Follow.override = nil
     if not g then return end
-    if want == false and g:IsShown() then ToggleCharacter(g.activeSubframe or "PaperDollFrame") end
+    if want == false and g:IsShown() then DUI.Win.HideGame(g) end
     if want == true and not g:IsShown() then
         local p = ns.Window.PageInfo(ns.window and ns.window.current or "character")
         ToggleCharacter(p and p.frame or "PaperDollFrame")

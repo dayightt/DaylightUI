@@ -110,7 +110,7 @@ local function shut(f)
     Win.Close(f)
 end
 
--- Close this one now; the game's closes its own way (HideUIPanel), deferred until after
+-- Close this one now and the game's with it (Win.HideGame), deferred until after
 -- combat only if the game ever makes its frame protected.
 function Lfg.Close()
     local f = Lfg.frame
@@ -121,11 +121,11 @@ function Lfg.Close()
     if InCombatLockdown() and g:IsProtected() then
         DUI.AfterCombat(function()
             local now = Lfg.Game()
-            if now and now:IsShown() and not Win.IsOpen(Lfg.frame) then HideUIPanel(now) end
+            if now and now:IsShown() and not Win.IsOpen(Lfg.frame) then Win.HideGame(now) end
         end, "lfg:close")
         return
     end
-    HideUIPanel(g)
+    Win.HideGame(g)
 end
 
 -- Which window opens, Daylight UI's or the game's own (Win.Swap): the header's swap
@@ -151,11 +151,11 @@ function Lfg.TakeBack()
     local g = Lfg.Game()
     if not (Lfg.follow and g and g:IsShown()) or Win.Followers.Parked(Lfg.follow, "lfg") then return end
     local tab = GAME_TABS[g.selectedTab]
-    HideUIPanel(g)
+    Win.HideGame(g)
     Win.Followers.Tick()
     if not Win.Followers.Parked(Lfg.follow, "lfg") then return end
     if tab then Lfg.page = tab end
-    ShowUIPanel(g)
+    g:Show()
 end
 
 -- The game's window sits under this one (or will when it opens), so the Skins

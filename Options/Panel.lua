@@ -1304,7 +1304,7 @@ DUI.On("Login", function()
         b:SetWidth(220)
         b:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -16)
         b:SetScript("OnClick", function()
-            if SettingsPanel and HideUIPanel then HideUIPanel(SettingsPanel) end
+            if SettingsPanel then DUI.Win.HideGame(SettingsPanel) end
             Panel.Show()
         end)
         Settings.RegisterAddOnCategory(Settings.RegisterCanvasLayoutCategory(f, "DaylightUI"))
