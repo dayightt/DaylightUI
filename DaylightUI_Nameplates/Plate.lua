@@ -30,8 +30,11 @@ DUI.Media.RegisterSlot(Plate.MEDIA.bars.execute, "Nameplates", "media.execute", 
 
 -- Never thicker than half the bar's own height, or a thin bar (friendly ones by
 -- default) is all border and no visible fill.
+-- General's border is sized for windows: a plate wears half of it, never under 3.
+function Plate.GeneralBorder(px) return math.max(3, math.floor(px * 0.5 + 0.5)) end
+-- The plates' own Border thickness is the real one.
 Plate.BORDER = function(px, h)
-    local t = math.max(3, math.floor(px * 0.5 + 0.5))
+    local t = Style.LookOwn(ns.Body.LOOK) and px or Plate.GeneralBorder(px)
     if type(h) == "number" and h > 0 then
         t = math.min(t, math.max(1, math.floor((h - 2) / 2)))
     end

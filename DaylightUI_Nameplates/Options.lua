@@ -128,6 +128,10 @@ ns.OPTIONS = { pages = {
               disabled = function(get) return get("slant") == false and get("slantLeft") ~= true end },
             unpack(DaylightUI.Options.GlowPartRows("plateGlow.", "plates")),
         } },
+        -- The same rows as General > Appearance, for the plates alone. Their Border
+        -- glow is the row above and their backing is Missing health opacity.
+        { label = "Borders and shadows",
+          items = since("2.7", DaylightUI.Options.LookRows("frameStyle", nil, nil, nil, true)) },
         { label = "Clicking and stacking", items = {
             { type = "slider", key = "clickPad", label = "Click area", min = 0, max = 20, step = 1, unit = "px",
               desc = "How far past the name and bar a click still selects the unit." },

@@ -1139,6 +1139,8 @@ end
 -- the section's own look table (Style.LookOf). Switching it off starts the
 -- section from General's values (Style.lua). extra: more rows that belong to
 -- the section's own look (a border color), shown only while it's off too.
+-- borderOnly: just the border and shadow rows, for a piece with no window
+-- background and a Border glow menu elsewhere (nameplates).
 local function lookOff(path) return function(get) return get(path .. ".global") ~= false end end
 
 -- The Border color and Shadow color rows, each with its One color picker under
@@ -1345,7 +1347,7 @@ function Options.GlowPartRows(prefix, kind, dis, hide, unit)
     return rows
 end
 
-function Options.LookRows(path, dis, since, extra)
+function Options.LookRows(path, dis, since, extra, borderOnly)
     local off = lookOff(path)
     local colors = { Options.BorderColorRows(path .. ".", "section") }
     local function row(item)
@@ -1358,7 +1360,8 @@ function Options.LookRows(path, dis, since, extra)
     end
     local rows = {
         { type = "toggle", key = path .. ".global", label = "Use Daylight UI global style", since = "2.2", disabled = dis,
-          desc = "When on, this wears the borders, shadows and background set on General > Appearance, like every Daylight UI window. Turn it off to give it its own in the rows below." },
+          desc = borderOnly and "When on, this wears the borders and shadows set on General > Appearance. Turn it off to give it its own in the rows below."
+              or "When on, this wears the borders, shadows and background set on General > Appearance, like every Daylight UI window. Turn it off to give it its own in the rows below." },
         row({ type = "toggle", key = path .. ".heavyBorder", label = "Heavy border",
               desc = "Adds a warm band inside the black outline, lit along the top. When off, the border is a plain dark line." }),
         row({ type = "toggle", key = path .. ".gradientBorder", label = "Accent gradient border",
@@ -1380,6 +1383,10 @@ function Options.LookRows(path, dis, since, extra)
               desc = "How dark the shadow around it is." }),
         row(colors[3]), row(colors[4]),
     }
+    if borderOnly then
+        for _, item in ipairs(extra or {}) do rows[#rows + 1] = row(item) end
+        return rows
+    end
     -- Its own Border glow, whether or not it wears the global style.
     for _, item in ipairs(Options.GlowPartRows(path .. ".", "section", dis)) do rows[#rows + 1] = item end
     for _, item in ipairs({

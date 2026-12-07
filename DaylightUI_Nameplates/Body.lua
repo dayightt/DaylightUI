@@ -24,7 +24,19 @@ local LEFT_KEYS = { "TOPLEFT", "BOTTOMLEFT", "left" }
 local RIGHT_KEYS = { "TOPRIGHT", "BOTTOMRIGHT", "right" }
 local EDGES = { "TOP", "BOTTOM", "LEFT", "RIGHT" }
 
-local function general() return DUI.DB.General() end
+-- The plates' border, corner and shadow settings: their own while their global
+-- style is off, else General's. Read at paint time.
+Body.LOOK = { "Nameplates", "frameStyle" }
+local function general() return Style.LookOf(Body.LOOK) or DUI.DB.General() end
+
+-- On General's style a plate wears half of General's thickness, and the plates'
+-- own Border thickness is the real one. So the first switch to their own look
+-- starts the slider at what the plates showed, and nothing jumps.
+function Body.StartOwn()
+    if not Style.LookOwn(Body.LOOK) or DUI:Get("Nameplates", "frameStyle.sized") == true then return end
+    DUI:Set("Nameplates", "frameStyle.sized", true)
+    DUI:Set("Nameplates", "frameStyle.borderPx", ns.Plate.GeneralBorder(DUI.DB.General().borderPx))
+end
 
 local function texture(parent, layer, sublevel, file, key)
     local t = parent:CreateTexture(nil, layer, nil, sublevel)
@@ -388,7 +400,11 @@ local function shellLayout(b, px, clear)
     local opts = b.shellOpts or {}
     b.shellOpts = opts
     opts.borderPx, opts.flat, opts.noBevel, opts.noBorder = px, o.flat, true, o.noBorder
-    opts.bgAlpha = clear and math.min(Style.BACKGROUND_ALPHA, clear) or nil
+    -- The plates' look gives the border and shadow only. The backing keeps its
+    -- own color and strength (Missing health opacity), never a window's.
+    opts.look = Body.LOOK
+    opts.bgColor = Style.BACKGROUND
+    opts.bgAlpha = clear and math.min(Style.BACKGROUND_ALPHA, clear) or Style.BACKGROUND_ALPHA
     opts.borderColor, opts.bandColor = b.borderColor, b.bandColor
     opts.glowFrom = DUI:Get("Nameplates", "plateGlow")
     local first = not b.shell

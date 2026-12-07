@@ -17,6 +17,7 @@ DUI.PatchNotes = {
         { "Unit frames", "Turn off the elite dragon (and a square portrait's gold frame) on the target to show the small elite crest instead, and drag the crest anywhere in Design mode" },
         { "Unit frames", "A portrait or power bar moved off its frame can have its own fade, so it stays while the frame fades or fades on its own (each frame's Portrait fade and Power bar fade cards), or join a fade group on General > Fade" },
         { "Plugins", "Plugins can show and change Daylight UI's settings in their own windows, and keep their own fonts when Daylight UI's font is on the game's text" },
+        { "Nameplates", "Nameplates can have their own borders and shadows, apart from the rest of the UI: thickness, corners, opacity, color and shadow (Nameplates > General, Borders and shadows)" },
         { "Cooldown Manager", "Group background: a panel behind a whole group of spells, like the action bars' Bar background, with its own color, border and padding (a group's card, Group tab)" },
     }, changed = {
         { "Cooldown Manager", "All the Cooldown Manager's icon settings (shape, border, glow, zoom, text and cooldown shade) are on its own options page now, not mixed in with the action bars" },
