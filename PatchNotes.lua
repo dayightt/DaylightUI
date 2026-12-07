@@ -26,6 +26,7 @@ DUI.PatchNotes = {
         { "Unit frames", "With a frame's Layers changed, the power bar no longer covers the rounded corners of the frame's border" },
         { "Unit frames", "A classic portrait on a thick, rounded border no longer has bits of the frame's corners drawn over it, and its glow is as thick on top as below" },
         { "Unit frames", "The outline around your target's party and raid frame now curves around the frame's rounded corners instead of sitting square outside them" },
+        { "Unit frames", "With the portrait moved off its frame, the options preview no longer shows the elite crest on the bar: like in play, it stays with the portrait" },
         { "Proc Alerts", "Overpower's alert no longer lights up for warriors who haven't learned Overpower yet" },
         { "Proc Alerts", "The proc you're setting up is picked at the top of the Proc Alerts page, above the settings it changes" },
         { "Character", "Stats like critical strike now update while the character window is open when a buff, talent point or weapon skill changes them" },

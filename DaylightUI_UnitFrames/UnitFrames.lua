@@ -2203,7 +2203,7 @@ function UF.Layout(f, cfg, text, keepSize)
     -- the dragon off, else on the name tab, which then keeps room for it.
     f.crestSpot = ns.Spots.Valid(cfg.crestPos) and cfg.crestPos or nil
     f.crestNudge = { x = tonumber(cfg.crestX) or 0, y = tonumber(cfg.crestY) or 0 }
-    local ringed = (f.portrait and f.portrait:IsShown()) and true or false
+    local ringed = ((f.portrait and f.portrait:IsShown()) or f.portraitAway) and true or false
     f.crestOnRing = ringed and not f.eliteDragon and not f.iconsStay and not f.crestSpot
     f.crestOnTab = not f.crestSpot and not f.crestOnRing and not (ringed and f.eliteDragon)
     f.showLevel, f.showLeader, f.showResting = cfg.showLevel ~= false, cfg.showLeader ~= false, cfg.showResting ~= false
@@ -2582,9 +2582,12 @@ function UF.RingShape(f, cfg)
     local free = UF.PORTRAIT_FREE[f.spec.unit] and cfg.portraitAt == "free"
     -- An options preview has no holder, so a portrait on its own leaves it,
     -- as a power bar on its own does.
+    -- away: the portrait it leaves off, so what rides with it (the crest) stays
+    -- off the preview too instead of falling back onto the bar.
+    local away = (free and not holder and mode ~= "none" and cfg.enabled ~= false) and true or false
     if free and not holder then mode = "none" end
     free = (free and mode ~= "none" and cfg.enabled ~= false) and true or false
-    local ring = { mode = mode, free = free }
+    local ring = { mode = mode, free = free, away = away }
     if mode == "none" then return ring end
     local outerRight = f.spec.slant == "left"
     local portraitScale = tonumber(cfg.portraitScale) or 1
@@ -2668,6 +2671,7 @@ function UF.LayoutPortrait(f, cfg)
     f.ringInset = 0
     f.ringReach = 0
     f.portraitOverlap = 0
+    f.portraitAway = nil
     local shell = Style.GetShell(f)
     if shell then shell.opts.coveredEnd, shell.opts.noLit = nil, nil end
     if not p then
@@ -2678,7 +2682,8 @@ function UF.LayoutPortrait(f, cfg)
     local ring = UF.RingShape(f, cfg)
     local mode = ring.mode
     f.portraitFree = ring.free
-    f.iconsStay = f.portraitFree and cfg.portraitIconsStay == true
+    f.portraitAway = ring.away or nil
+    f.iconsStay = (f.portraitFree or f.portraitAway) and cfg.portraitIconsStay == true
     UF.HomePortrait(f)
     if holder then
         holder.want = f.portraitFree
@@ -5863,7 +5868,7 @@ function UF.ApplyCrest(f, c)
         -- With a portrait a dragon wraps the ring and the badge stays away. With
         -- the dragon switched off the badge shows there too.
         local p = f.portrait
-        local ringed = (p and p:IsShown()) and true or false
+        local ringed = ((p and p:IsShown()) or f.portraitAway) and true or false
         local onRing = (f.crestShown and ringed and f.eliteDragon) and true or false
         if p then
             p.elite:SetShown(onRing)
@@ -5872,7 +5877,8 @@ function UF.ApplyCrest(f, c)
             UF.PaintElite(f)
         end
         local tabShown = f.tab:IsShown() or f.backdropOn == true
-        f.crest:SetShown(f.crestShown and not onRing)
+        -- A preview without its portrait on its own leaves that portrait's crest off.
+        f.crest:SetShown(f.crestShown and not onRing and not (f.portraitAway and f.crestOnRing))
         -- With no ring and no tab the frame's own border takes the badge's color
         -- too, until aggro paints it.
         local edge = (f.crestShown and f.eliteOutline and not ringed and not tabShown) and UF.CREST_COLORS[kind] or nil
