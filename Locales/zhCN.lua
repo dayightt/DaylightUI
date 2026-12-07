@@ -10437,5 +10437,6 @@ L["New bar animations"] = "新的计量条动画"
 L["Bar animations"] = "计量条动画"
 L["Here is each one, in your accent color. Pick one for any bar on a unit frame's page, Bars tab, under Bar animation."] = "这里逐一展示了这些效果，并使用了你的强调色。可在任一单位框体页面的“计量条”标签页 > 计量条动画 中挑选。"
 L["Find them in /dui > Unit Frames > any frame > Bars tab"] = "可在 /dui > 单位框体 > 任一框体 > 计量条 标签页 中找到它们。"
+L["The border runs around both."] = "边框环绕头像与计量条，二者连为一体。"
 
 end)
