@@ -765,3 +765,44 @@ T.test("procs: a check while a flare is up makes no garbage and repaints nothing
     local f = ns.Flares.live.overpower
     T.truthy(f.info.left and f.info.left > 0 and f.info.left <= 5, "time left " .. tostring(f.info.left))
 end)
+
+-- A character who hasn't trained a proc's spell never sees its alert, whatever
+-- the game says about that spell: ready, instant, free, a dodge's combo point,
+-- a parry or a block.
+T.test("procs: no alert for a spell the character hasn't learned, every class", function()
+    local classes = {}
+    for _, p in ipairs(stub.procs and stub.procs.Data.PROCS or {}) do classes[p.class] = true end
+    if not next(classes) then
+        for _, c in ipairs({ "WARRIOR", "MAGE", "DRUID", "SHAMAN", "PALADIN", "PRIEST", "ROGUE", "HUNTER", "WARLOCK" }) do
+            classes[c] = true
+        end
+    end
+    classes.GEAR = nil
+    for class in pairs(classes) do
+        local ns = load(class, {}, function()
+            for id in pairs(stub.knownSpells) do stub.knownSpells[id] = nil end
+        end)
+        stub.EnterCombat()
+        local ids = {}
+        for _, list in pairs(ns.Data.RANKS) do
+            for _, id in ipairs(list) do ids[#ids + 1] = id end
+        end
+        -- Slow and full price first, so a change would count as a proc.
+        for _, id in ipairs(ids) do
+            usable(id, false); stub.castTimes[id] = 2500; stub.spellCosts[id] = { { cost = 100 } }
+        end
+        step()
+        for _, id in ipairs(ids) do
+            usable(id, true); stub.castTimes[id] = 0; stub.spellCosts[id] = { { cost = 0 } }
+        end
+        myDodge()
+        stub.FireEvent("UNIT_COMBAT", "player", "PARRY", "", 0, 1)
+        stub.FireEvent("UNIT_COMBAT", "player", "BLOCK", "", 0, 1)
+        stub.FireEvent("SPELL_UPDATE_USABLE")
+        step(); step(0.4)
+        for _, p in ipairs(ns.Data.Mine()) do
+            T.falsy(ns.Flares.Shown(p.key), class .. ": " .. p.key .. " lit though not learned")
+        end
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+end)
