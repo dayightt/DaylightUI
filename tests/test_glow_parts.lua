@@ -220,9 +220,27 @@ local function ringLight(ns, f)
     return f.portrait.shadow
 end
 
-local function fight(on)
+-- The portrait's own outline: its join's, or the classic ring itself.
+local function ringOutline(ns, f)
+    local j = f.socketOn and ns.Socket.Join(f)
+    if j then return j.outline end
+    return f.portrait.ring
+end
+
+-- Runs the motion kit's moves (a glow lighting up) for secs, or to their end.
+local function play(secs)
+    local d = DaylightUI.Motion.Driver()
+    for _ = 1, math.floor((secs or 2) * 60 + 0.5) do
+        if not (d and d:GetScript("OnUpdate")) then return end
+        stub.RunOnUpdate(d, 1 / 60)
+    end
+end
+
+-- A fight starts or ends, and the glows settle.
+local function fight(on, secs)
     if on then stub.EnterCombat() else stub.LeaveCombat() end
     stub.RunTimers()
+    play(secs)
 end
 
 T.test("Red glow in combat: both off for every profile, and a fight leaves every glow in its own color", function()
@@ -253,6 +271,7 @@ for _, case in ipairs({
         T.rgb(rgbOf(light), TEAL, "its own color out of a fight")
         fight(true)
         T.rgb(rgbOf(ringLight(ns, f)), red, "red in the fight")
+        T.rgb(rgbOf(ringOutline(ns, f)), red, "the glow lights the ring, so it turns red with it")
         T.rgb(rgbOf(s.glow.wide.LEFT), TEAL, "the frame's glow keeps its color")
         T.isnil(s.opts.borderColor, "the frame's outline stays normal")
         T.rgb(rgbOf(s.border.LEFT), TEAL, "still lit by its own glow")
@@ -271,12 +290,38 @@ T.test("Red frame glow in combat: the frame's glow and its name tab's turn red, 
     fight(true)
     T.rgb(rgbOf(s.glow.wide.LEFT), red, "the frame's glow is red")
     T.rgb(rgbOf(ts.glow.wide.LEFT), red, "the tab's too")
+    T.rgb(rgbOf(s.border.LEFT), red, "the glow lights the outline, so it turns red with it")
+    T.rgb(rgbOf(ts.border.LEFT), red, "the tab's outline too")
     T.rgb(rgbOf(ringLight(ns, f)), TEAL, "the portrait's keeps its color")
     fight(false)
     T.rgb(rgbOf(s.glow.wide.LEFT), TEAL, "back after the fight")
     T.rgb(rgbOf(ts.glow.wide.LEFT), TEAL, "the tab's too")
     T.eq(#stub.errors, 0)
 end)
+
+for _, case in ipairs({ { "set into the frame", {} }, { "detached", { portraitAt = "free" } }, { "classic ring", { portraitLook = "classic" } } }) do
+    T.test("Red glow in combat with Light the border off, portrait " .. case[1] .. ": only the light turns red, every outline keeps its color", function()
+        local set = { threatGlow = true, threatRingGlow = true, showThreat = false }
+        for k, v in pairs(case[2]) do set[k] = v end
+        local DUI, ns, f = redGlowWorld(set)
+        DUI:Set("general", "glowLit", false)
+        stub.RunTimers()
+        ns.UF.UpdateAll(f, true)
+        local red = ns.UF.THREAT_COLORS.aggro
+        local s = DUI.Style.GetShell(f)
+        local outline = rgbOf(s.border.LEFT)
+        fight(true)
+        T.rgb(rgbOf(s.glow.wide.LEFT), red, "the frame's light is red")
+        T.rgb(rgbOf(ringLight(ns, f)), red, "the portrait's light is red")
+        T.rgb(rgbOf(s.border.LEFT), outline, "the outline keeps its own color")
+        local ring = rgbOf(ringOutline(ns, f))
+        T.falsy(math.abs(ring[1] - red[1]) < 0.01 and math.abs(ring[2] - red[2]) < 0.01, "the ring isn't red")
+        fight(false)
+        T.rgb(rgbOf(s.glow.wide.LEFT), TEAL, "back after the fight")
+        T.rgb(rgbOf(ringOutline(ns, f)), ring, "the ring looks the same as in the fight")
+        T.eq(#stub.errors, 0)
+    end)
+end
 
 T.test("Red glow in combat: turned on or off mid-fight, it shows once the fight ends; with the outline on too, all three are red", function()
     local DUI, ns, f = redGlowWorld()
@@ -298,6 +343,172 @@ T.test("Red glow in combat: turned on or off mid-fight, it shows once the fight 
     fight(true)
     T.rgb(rgbOf(s.glow.wide.LEFT), TEAL, "switched off: its own color in the next fight")
     T.rgb(rgbOf(ringLight(ns, f)), red, "the portrait's still red")
+    T.eq(#stub.errors, 0)
+end)
+
+-- Ignite: the red runs out from the portrait along the glow like a lit fuse,
+-- and cools back to it after the fight. Copies of the glow's rings, masked to
+-- each side of a moving front, draw it; the shell's own rings wait hidden.
+local function front(s)
+    local m = s.fuse.behind
+    local _, _, _, x = m:GetPoint(1)
+    local _, _, _, x2 = m:GetPoint(2)
+    return (x + x2) / 2
+end
+
+local function near(a, b) return math.abs(a[1] - b[1]) < 0.01 and math.abs(a[2] - b[2]) < 0.01 and math.abs(a[3] - b[3]) < 0.01 end
+
+T.test("Ignite: a fight's red runs from the portrait along the frame's glow, a spark at its front, then rests red", function()
+    local DUI, ns, f = redGlowWorld({ threatGlow = true, showThreat = false })
+    local red = ns.UF.THREAT_COLORS.aggro
+    local s = DUI.Style.GetShell(f)
+    local w = DaylightUI.ShellGlow.Width(s)
+    fight(true, 0)
+    T.truthy(s.fuse and s.fuse.on, "a fuse runs")
+    T.falsy(s.glow.wide.LEFT:IsShown(), "the glow's own ring waits hidden")
+    T.truthy(s.fuse.newWide.LEFT:IsShown() and s.fuse.oldWide.LEFT:IsShown(), "its copies draw it")
+    T.rgb(rgbOf(s.fuse.newWide.LEFT), red, "red behind the front")
+    T.rgb(rgbOf(s.fuse.oldWide.LEFT), TEAL, "its own color ahead")
+    local x0 = front(s)
+    T.truthy(x0 > 0 and x0 < w * 0.2, "it starts at the portrait")
+    play(0.1)
+    local x1 = front(s)
+    T.truthy(x1 > x0 + w * 0.3, "it runs along quickly")
+    local _, spark = rgbOf(s.fuse.spark.TOP)
+    T.truthy(spark > 0, "a spark lights its front")
+    T.truthy(x1 < w, "still on its way")
+    local border = rgbOf(s.border.LEFT)
+    T.falsy(near(border, red) and near(border, TEAL), "the lit outline is catching too")
+    play(0.3)
+    T.truthy(front(s) >= w, "it reaches past the far end")
+    play()
+    T.falsy(s.fuse.on, "the fuse is done")
+    T.truthy(s.glow.wide.LEFT:IsShown(), "the glow's own ring is back")
+    T.falsy(s.fuse.newWide.LEFT:IsShown() or s.fuse.spark.TOP:IsShown(), "the copies are gone")
+    T.rgb(rgbOf(s.glow.wide.LEFT), red, "red at rest")
+    T.rgb(rgbOf(s.border.LEFT), red, "the lit outline too")
+    T.isnil(s.opts.litOver, "nothing left part way")
+    T.eq(#stub.errors, 0)
+end)
+
+T.test("Ignite: after the fight the red cools from the far end back to the portrait", function()
+    local DUI, ns, f = redGlowWorld({ threatGlow = true, showThreat = false })
+    local red = ns.UF.THREAT_COLORS.aggro
+    local s = DUI.Style.GetShell(f)
+    local w = DaylightUI.ShellGlow.Width(s)
+    fight(true)
+    fight(false, 0)
+    T.truthy(s.fuse.on, "a fuse runs back")
+    T.rgb(rgbOf(s.fuse.newWide.LEFT), red, "red behind the front")
+    T.rgb(rgbOf(s.fuse.oldWide.LEFT), TEAL, "its own color where it has cooled")
+    local x0 = front(s)
+    T.truthy(x0 >= w, "it starts at the far end")
+    play(0.2)
+    local x1 = front(s)
+    T.truthy(x1 < x0 and x1 > 0, "it moves back toward the portrait")
+    play()
+    T.falsy(s.fuse.on, "done")
+    T.rgb(rgbOf(s.glow.wide.LEFT), TEAL, "its own color at rest")
+    T.rgb(rgbOf(s.border.LEFT), TEAL, "the outline too")
+    T.eq(#stub.errors, 0)
+end)
+
+T.test("Ignite: a fight that ends while the red is still running cools from where it got to", function()
+    local DUI, ns, f = redGlowWorld({ threatGlow = true, showThreat = false })
+    local s = DUI.Style.GetShell(f)
+    local w = DaylightUI.ShellGlow.Width(s)
+    fight(true, 0.05)
+    local x = front(s)
+    T.truthy(x < w, "part way")
+    fight(false, 0)
+    T.truthy(math.abs(front(s) - x) < 1, "the cooling starts where the red was, no jump")
+    play()
+    T.rgb(rgbOf(s.glow.wide.LEFT), TEAL, "its own color at rest")
+    fight(true, 0)
+    fight(false, 0)
+    fight(true)
+    T.rgb(rgbOf(s.glow.wide.LEFT), ns.UF.THREAT_COLORS.aggro, "in and out at once still rests on the last")
+    T.falsy(s.fuse.on)
+    T.eq(#stub.errors, 0)
+end)
+
+T.test("Ignite: threat updates and a new layout while it runs change nothing it ends on", function()
+    local DUI, ns, f = redGlowWorld({ threatGlow = true, threatRingGlow = true, showThreat = false })
+    local red = ns.UF.THREAT_COLORS.aggro
+    local s = DUI.Style.GetShell(f)
+    fight(true, 0.05)
+    local x = front(s)
+    ns.UF.ApplyThreat(f, "aggro")
+    ns.UF.ApplyThreat(f, "aggro")
+    T.truthy(s.fuse.on and front(s) == x, "a repeat of the same color leaves the run alone")
+    ns.UF.UpdateAll(f, true)
+    play(1 / 60)
+    T.falsy(s.glow.wide.LEFT:IsShown(), "a layout's ring is hidden again at the next step: the copies draw it")
+    play()
+    T.truthy(s.glow.wide.LEFT:IsShown(), "the glow's own ring back at the end")
+    T.rgb(rgbOf(s.glow.wide.LEFT), red)
+    T.rgb(rgbOf(ringLight(ns, f)), red)
+    for _, k in ipairs({ "newWide", "oldWide", "spark" }) do
+        for _, tex in pairs(s.fuse[k]) do T.falsy(tex:IsShown(), k .. " hidden") end
+    end
+    T.eq(#stub.errors, 0)
+end)
+
+T.test("Ignite with Light the border off: only the light runs, the outline never changes", function()
+    local DUI, ns, f = redGlowWorld({ threatGlow = true, threatRingGlow = true, showThreat = false })
+    DUI:Set("general", "glowLit", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    local red = ns.UF.THREAT_COLORS.aggro
+    local s = DUI.Style.GetShell(f)
+    local outline = rgbOf(s.border.LEFT)
+    fight(true, 0)
+    T.truthy(s.fuse and s.fuse.on, "the light still runs")
+    for _ = 1, 6 do
+        play(0.05)
+        T.rgb(rgbOf(s.border.LEFT), outline, "the outline keeps its color all the way")
+    end
+    play()
+    T.rgb(rgbOf(s.glow.wide.LEFT), red, "the light rests red")
+    fight(false, 0.1)
+    T.rgb(rgbOf(s.border.LEFT), outline, "and on the way back")
+    play()
+    T.rgb(rgbOf(s.glow.wide.LEFT), TEAL)
+    T.eq(#stub.errors, 0)
+end)
+
+for _, case in ipairs({ { "set into the frame", {} }, { "detached", { portraitAt = "free" } }, { "classic ring", { portraitLook = "classic" } } }) do
+    T.test("Ignite, portrait " .. case[1] .. ": the portrait's glow catches first and cools last", function()
+        local set = { threatRingGlow = true, showThreat = false }
+        for k, v in pairs(case[2]) do set[k] = v end
+        local DUI, ns, f = redGlowWorld(set)
+        local red = ns.UF.THREAT_COLORS.aggro
+        fight(true, 0)
+        T.rgb(rgbOf(ringLight(ns, f)), TEAL, "not yet: the spark is just leaving it")
+        play(0.1)
+        T.rgb(rgbOf(ringLight(ns, f)), red, "lit as the front passes")
+        play()
+        fight(false, 0.15)
+        T.rgb(rgbOf(ringLight(ns, f)), red, "still red while the far end cools")
+        play()
+        T.rgb(rgbOf(ringLight(ns, f)), TEAL, "cooled last")
+        T.eq(#stub.errors, 0)
+    end)
+end
+
+T.test("Ignite with motion off: the glows swap at once", function()
+    local DUI, ns, f = redGlowWorld({ threatGlow = true, threatRingGlow = true, showThreat = false })
+    DUI:Set("general", "motion", false)
+    stub.RunTimers()
+    local red = ns.UF.THREAT_COLORS.aggro
+    local s = DUI.Style.GetShell(f)
+    fight(true, 0)
+    T.falsy(s.fuse and s.fuse.on, "no fuse")
+    T.truthy(s.glow.wide.LEFT:IsShown())
+    T.rgb(rgbOf(s.glow.wide.LEFT), red, "red at once")
+    T.rgb(rgbOf(ringLight(ns, f)), red, "the portrait's too")
+    fight(false, 0)
+    T.rgb(rgbOf(s.glow.wide.LEFT), TEAL, "back at once")
     T.eq(#stub.errors, 0)
 end)
 

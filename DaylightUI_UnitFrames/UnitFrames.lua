@@ -4209,11 +4209,25 @@ end
 -- from the red outline: the frame's and its name tab's (threatGlow), the
 -- portrait's wherever it sits (threatRingGlow). c nil: their own colors. A
 -- secret flag can't be shown on them, so they keep their own colors then.
+-- Lighting up and going out run along the glow (Ignite); this is where the
+-- run ends, and with motion off it happens at once.
 function UF.LightGlows(f, c)
     local body = f.threatGlow and c or nil
+    local ring = f.threatRingGlow and c or nil
+    local wasBody, wasRing = f.litBody, f.litRing
+    if body == wasBody and ring == wasRing then
+        if not ns.Ignite.Running(f) then UF.SetGlows(f, body, ring) end
+        return
+    end
+    f.litBody, f.litRing = body, ring
+    if not ns.Ignite.Run(f, body, ring, wasBody, wasRing) then UF.SetGlows(f, body, ring) end
+end
+
+-- The glows' colors at once: body for the frame and its tab, ring for the
+-- portrait.
+function UF.SetGlows(f, body, ring)
     glowOver(Style.GetShell(f), body)
     if f.tab then glowOver(Style.GetShell(f.tab), body) end
-    local ring = f.threatRingGlow and c or nil
     local p = f.portrait
     if not p then return end
     local s = Style.GetShell(f)
@@ -4537,9 +4551,11 @@ function UF.BarUnder(f)
         and type(db.player) == "table" and db.player.powerAt == "free"
     if cast.enabled ~= false and not fromPower and (at == "below" or at == "slide") then return true end
     -- The swing timers hang under the player frame unless they fan out under
-    -- the middle cast bar, stand under the personal display or are detached.
+    -- the middle cast bar, stand under the personal display, are detached or
+    -- sit inside the cast bar, wherever that is.
     local swing = db.swing
     return unit == "player" and type(swing) == "table" and swing.enabled ~= false and swing.attach ~= false
+        and not (swing.inCast == true and cast.enabled ~= false)
         and (at ~= "middle" or cast.enabled == false) and not fromPower and not ns.Personal.Docks("swing")
 end
 

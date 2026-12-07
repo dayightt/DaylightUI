@@ -199,6 +199,32 @@ local RECIPES = {
         if where == "classic" then DUI:Set("UnitFrames", "player.portraitLook", "classic") end
         stub.EnterCombat()
     end },
+    ignite = { about = "the player's red glows lighting up in a fight and cooling after it (--gif): [free|classic],[nolit: Light the border off],[neon]", film = { open = 0.3, play = 2.2 }, open = function(DUI, arg)
+        local where, lit, style = string.match(arg or "", "^(%a*),?(%a*),?(%a*)$")
+        DUI:Set("general", "glow", style == "neon" and "neon" or "soft")
+        DUI:Set("general", "glowColor", "custom")
+        DUI:Set("general", "glowCustom", { 0.1, 0.8, 0.8 })
+        if lit == "nolit" then DUI:Set("general", "glowLit", false) end
+        DUI:Set("UnitFrames", "player.threatGlow", true)
+        DUI:Set("UnitFrames", "player.threatRingGlow", true)
+        DUI:Set("UnitFrames", "player.showThreat", false)
+        if where == "free" then DUI:Set("UnitFrames", "player.portraitAt", "free") end
+        if where == "classic" then DUI:Set("UnitFrames", "player.portraitLook", "classic") end
+        stub.RunTimers()
+        return DUI:GetModule("UnitFrames").ns.frames.player
+    end, play = function()
+        -- In the fight for a second, then out of it.
+        stub.EnterCombat()
+        local t = 0
+        local clock = CreateFrame("Frame")
+        clock:SetScript("OnUpdate", function(self, dt)
+            t = t + dt
+            if t >= 1 then
+                self:SetScript("OnUpdate", nil)
+                stub.LeaveCombat()
+            end
+        end)
+    end },
     partyglow = { about = "test mode's party with a border glow round its portraits: [soft|neon|...][,classic|thin: thin ring, no line, straight|hairline: a classic hairline ring with its own glow]", open = function(DUI, arg)
         local style, how = string.match(arg or "", "^(%a*),?(%a*)$")
         if how == "classic" then DUI:Set("UnitFrames", "party.portraitLook", "classic") end
@@ -370,6 +396,28 @@ local RECIPES = {
         DUI.SetTestMode(true)
         stub.RunTimers()
     end },
+    instant = { about = "an instant on your cast bar (Show instant casts): full, its light halfway across [middle: between the frames]", open = function(DUI, arg)
+        if arg == "middle" then DUI:Set("UnitFrames", "playerCastbar.at", "middle") end
+        DUI:Set("UnitFrames", "casts.instant", true)
+        stub.RunTimers()
+        stub.spells = { [2136] = { name = "Fire Blast" } }
+        C_Spell.GetSpellCooldown = function() return { isActive = true, isEnabled = true, startTime = 0, duration = 0 } end
+        C_Spell.GetSpellCooldownDuration = function()
+            local d = C_DurationUtil.CreateDuration()
+            d:SetTimeSpan(GetTime(), GetTime() + 1.5)
+            return d
+        end
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 2136)
+        local ns = DUI:GetModule("UnitFrames").ns
+        local h = ns.playerCastbar
+        local d = DUI.Motion.Driver()
+        for _ = 1, 6 do if d then stub.RunOnUpdate(d, 1 / 60) end end
+        h.slide:Jump(1)
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetPoint("TOPLEFT", ns.frames.player, "TOPLEFT", -80, 60)
+        box:SetPoint("BOTTOMRIGHT", ns.frames.player, "BOTTOMRIGHT", 40, -80)
+        return box
+    end },
     druidbars = { about = "a druid's form bars by the player frame, a cast up: [under|over|pills][,cat|bear] (default under, caster form)", before = function()
         stub.units.player = { name = "Tester", isPlayer = true, class = "DRUID", powerType = 0, powerToken = "MANA",
                               mana = 640, maxMana = 1000, power = 0, maxPower = 100, health = 800, maxHealth = 1000 }
@@ -401,6 +449,44 @@ local RECIPES = {
         if ns.frames.pet then ns.frames.pet:Hide() end
         box:SetPoint("TOPLEFT", ns.frames.player, "TOPLEFT", -80, 70)
         box:SetPoint("BOTTOMRIGHT", ns.frames.player, "BOTTOMRIGHT", 40, -90)
+        return box
+    end },
+    swingcast = { about = "the swing timer inside the cast bar: [dual|main|ranged|cast|off][,below|above|middle|free] (off: its own bars)", before = function()
+        stub.units.player = { name = "Tester", isPlayer = true, class = "WARRIOR", powerType = 1, powerToken = "RAGE",
+                              power = 40, maxPower = 100, health = 800, maxHealth = 1000 }
+    end, open = function(DUI, arg)
+        local kind, at = (arg or ""):match("^([^,]*),?(.*)$")
+        if kind == "" then kind = "dual" end
+        if at == "" then at = "below" end
+        stub.swing.speeds = { 2.6, 1.8, 3.0 }
+        stub.FireEvent("UNIT_ATTACK_SPEED", "player")
+        DUI:Set("UnitFrames", "swing.inCast", kind ~= "off")
+        DUI:Set("UnitFrames", "swing.visibility", "always")
+        DUI:Set("UnitFrames", "swing.ranged", kind == "ranged" or kind == "off")
+        if kind == "main" then DUI:Set("UnitFrames", "swing.offHand", false) end
+        if kind == "ranged" then
+            DUI:Set("UnitFrames", "swing.mainHand", false)
+            DUI:Set("UnitFrames", "swing.offHand", false)
+        end
+        if at ~= "below" then DUI:Set("UnitFrames", "playerCastbar.at", at) end
+        stub.RunTimers()
+        local ns = DUI:GetModule("UnitFrames").ns
+        local h, cb = ns.swing, ns.playerCastbar
+        if kind == "cast" then
+            stub.units.player.cast = { name = "Slam", notInterruptible = false, duration = stub.Duration(1.5) }
+            stub.FireEvent("UNIT_SPELLCAST_START", "player")
+            stub.Advance(0.6)
+        else
+            DUI.SetTestMode(true)
+        end
+        stub.RunTimers()
+        for _, s in ipairs({ h.slide, h.split, h.cover, cb.slide }) do stub.RunOnUpdate(s.driver, 1) end
+        local d = DUI.Motion.Driver()
+        for _ = 1, 30 do if d then stub.RunOnUpdate(d, 1 / 60) end end
+        local on = (at == "below" or at == "above") and ns.frames.player or cb
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetPoint("TOPLEFT", on, "TOPLEFT", -30, at == "above" and 60 or 20)
+        box:SetPoint("BOTTOMRIGHT", on, "BOTTOMRIGHT", 30, at == "below" and -50 or -30)
         return box
     end },
     padhud = { about = "the game's controller bars in the Daylight look [held: the left trigger's bar grown]", open = function(DUI, mode)
@@ -621,8 +707,16 @@ local RECIPES = {
     glowwelcome = { about = "the 2.7.0 welcome's border glow slide, as a returning player meets it", open = function(DUI)
         DUI.Welcome.Show(5); stub.RunTimers(); return _G.DaylightUIInstaller
     end },
-    welcome = { about = "the 2.0 welcome's news slide, as a returning player meets it", open = function(DUI)
-        DUI.Welcome.Show(); stub.RunTimers(); return _G.DaylightUIInstaller
+    welcome = { about = "the 2.0 welcome's news slide, as a returning player meets it [instant: the instant casts slide, an instant playing]", open = function(DUI, arg)
+        if arg ~= "instant" then DUI.Welcome.Show(); stub.RunTimers(); return _G.DaylightUIInstaller end
+        DUI.Welcome.Show(6)
+        stub.RunTimers()
+        local bar = DUI.Welcome.Page().picker.box.bars.on
+        DUI:GetModule("UnitFrames").ns.CastBar.PlayInstant(bar, true)
+        bar.playing = nil   -- held mid-play for the picture
+        local d = DUI.Motion.Driver()
+        for _ = 1, 6 do if d then stub.RunOnUpdate(d, 1 / 60) end end
+        return _G.DaylightUIInstaller
     end },
     screen = { about = "the setup guide's small screen, 440 wide [healer|immersive|blueprint|calm|float|sides|middle]", guide = true,
         open = function(DUI, arg)

@@ -53,6 +53,7 @@ Personal.lua
 Arrive.lua
 Moments.lua
 Socket.lua
+Ignite.lua
 Upgrade.lua
 Units.lua
 TestMode.lua
