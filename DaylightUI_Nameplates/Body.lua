@@ -113,7 +113,9 @@ function Body.New(frame, opts)
     over:SetFrameLevel(frame:GetFrameLevel() + 10)
     b.over = over
     b.fillet = {}
-    for _, key in ipairs(CORNERS) do b.fillet[key] = texture(over, "OVERLAY", 7, ART.FILLET, key) end
+    for _, key in ipairs(CORNERS) do b.fillet[key] = texture(over, "OVERLAY", 6, ART.FILLET, key) end
+    -- A thick border's caps in the band's color, made when first needed (Body.Layout).
+    b.bandCap = {}
     return b
 end
 
@@ -372,6 +374,11 @@ function Body.Paint(b)
         else
             DUI.Palette.Paint(f, "SetVertexColor", bc, a)
         end
+        local cap = b.bandCap[key]
+        if cap then
+            local c = sweepBand and (key:find("LEFT") and sweepBand.lo or sweepBand.hi) or nc
+            DUI.Palette.Paint(cap, "SetVertexColor", c, a)
+        end
     end
     if spec then
         Glow.PaintRing(gl.wide, glo, ghi, spec.a, spec.blend)
@@ -524,7 +531,22 @@ function Body.Layout(b, cutTop, cutBottom, leftTop, leftBottom)
         f:SetSize(F, F)
         f:SetPoint(key, s, key, sign[1] * T, sign[2] * T)
         local sharp = (key:find("RIGHT") and r or l).angled
-        f:SetShown(F > 0 and T > 0 and not o.noBorder and not sharp)
+        local capped = F > 0 and T > 0 and not o.noBorder and not sharp
+        f:SetShown(capped)
+        -- On a thick border the dark cap alone swelled the inner line into a wedge
+        -- at each corner. The band's own cap lies over it, a pixel outside the inner
+        -- curve, so the line stays one pixel wide all the way round.
+        local cap = b.bandCap[key]
+        if capped and g.heavy then
+            if not cap then
+                cap = texture(b.over, "OVERLAY", 7, ART.FILLET, key)
+                b.bandCap[key] = cap
+            end
+            cap:ClearAllPoints()
+            cap:SetSize(F + one, F + one)
+            cap:SetPoint(key, s, key, sign[1] * (T - one), sign[2] * (T - one))
+        end
+        if cap then cap:SetShown(capped and g.heavy) end
     end
     placeShadow(b)
     if placeGlow(b) then hideSet(b.shadow) end

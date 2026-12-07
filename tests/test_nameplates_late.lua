@@ -3082,6 +3082,29 @@ T.test("nameplates: the General page has a menu for each end of the health bar",
     T.eq(S.EndGlyph("right", true, false), "slash", "the shipped right end reads / as before")
 end)
 
+T.test("nameplates: a thick round border's band runs round the inner curve", function()
+    login()
+    DaylightUI:Set("general", "borderPx", 3)
+    DaylightUI:Set("general", "cornerPx", 24)
+    stub.RunTimers()
+    local p = added("nameplate1")
+    local b = p.body
+    stub.nameplates.Body.Layout(b)
+    local g = b.geo
+    T.truthy(g.heavy and g.R > g.T, "a thick border, rounder than it is thick")
+    local F = b.fillet.TOPLEFT:GetWidth()
+    -- The dark cap alone left the inner line a wedge at each corner.
+    local cap = b.bandCap.TOPLEFT
+    T.truthy(cap and cap:IsShown(), "a band-colored cap over the dark one")
+    T.near(cap:GetWidth(), F + g.one, 1e-6, "a pixel outside the inner curve")
+    T.rgb({ cap:GetVertexColor() }, { b.layers.band.mid:GetVertexColor() }, "in the band's color")
+    T.truthy(select(2, cap:GetDrawLayer()) > select(2, b.fillet.TOPLEFT:GetDrawLayer()), "drawn over the dark cap")
+    DaylightUI:Set("general", "cornerPx", 0)
+    stub.RunTimers()
+    stub.nameplates.Body.Layout(b)
+    T.falsy(cap:IsShown(), "square corners: no caps")
+end)
+
 T.test("nameplates: the body wears General's border color and shadow color", function()
     login()
     local S = DaylightUI.Style

@@ -1290,7 +1290,7 @@ function Style.Shell(frame, opts)
         se:SetTexture(WHITE)
         s.shadow[key] = se
     end
-    s.slantFill, s.band, s.bandSlant, s.lineSlant, s.fillet = {}, {}, {}, {}, {}
+    s.slantFill, s.band, s.bandSlant, s.lineSlant, s.fillet, s.bandCap = {}, {}, {}, {}, {}, {}
     if s.lean then
         -- Made now, its glow is made with it: a client's aura button takes no
         -- new textures later while auras are secret.
@@ -1344,7 +1344,7 @@ function Style.FinishShell(frame, s, outline)
         s.over:SetAllPoints(frame)
         s.over:SetFrameLevel(frame:GetFrameLevel() + 10)
         s.over:EnableMouse(false)
-        for _, key in ipairs(CORNER_KEYS) do s.fillet[key] = cornerTexture(s.over, "OVERLAY", 7, FILLET, key) end
+        for _, key in ipairs(CORNER_KEYS) do s.fillet[key] = cornerTexture(s.over, "OVERLAY", 6, FILLET, key) end
     end
     shellOf[frame] = s
     shells[s] = true
@@ -1493,12 +1493,14 @@ function Style.ShellColorsFromBoolean(s, flag, border, band)
         eachLitFromBoolean(s.slantFill, flag, c.onB, lit)
         eachLitFromBoolean(s.lineSlant, flag, c.onB, lit)
         eachLitFromBoolean(s.band, flag, c.onD, lit)
+        eachLitFromBoolean(s.bandCap, flag, c.onD, lit)
         eachLitFromBoolean(s.bandSlant, flag, c.onD, lit)
     else
         eachFromBoolean(s.border, flag, c.onB, c.offB)
         eachFromBoolean(s.slantFill, flag, c.onB, c.offB)
         eachFromBoolean(s.lineSlant, flag, c.onB, c.offB)
         eachFromBoolean(s.band, flag, c.onD, c.offD)
+        eachFromBoolean(s.bandCap, flag, c.onD, c.offD)
         eachFromBoolean(s.bandSlant, flag, c.onD, c.offD)
     end
     if s.glow then Glow.FromBoolean(s, flag, border) end
@@ -1802,6 +1804,7 @@ function Style.PaintShellColors(s)
     if cut then putColor(cut.outline, "BOTTOMRIGHT", r, g2, b, ba, sweepBorder) end
     r, g2, b = dc[1], dc[2], dc[3]
     for key, tex in pairs(s.band) do putColor(tex, key, r, g2, b, ba, sweepBand) end
+    for key, tex in pairs(s.bandCap) do putColor(tex, key, r, g2, b, ba, sweepBand) end
     for side, tex in pairs(s.bandSlant) do putColor(tex, side, r, g2, b, ba, sweepBand) end
     if cut then putColor(cut.band, "BOTTOMRIGHT", r, g2, b, ba, sweepBand) end
     if s.join then Style.PaintJoin(s.join, s) end
@@ -2096,7 +2099,7 @@ local function piecesOf(s, group, out)
         all(s.border); all(s.fillet); all(s.slantFill); all(s.lineSlant)
         if s.cutEdge then add(s.cutEdge.outline) end
     elseif group == "band" then
-        all(s.band); all(s.bandSlant); add(s.lit)
+        all(s.band); all(s.bandCap); all(s.bandSlant); add(s.lit)
         if s.cutEdge then add(s.cutEdge.band) end
     elseif group == "shadow" then
         all(s.shadow)
@@ -2354,6 +2357,27 @@ local function paintShadowColors(s, g)
     sh.RIGHT:SetGradient("HORIZONTAL", full, none)
 end
 
+-- A thick border's own corner cap. The dark cap rounds the contents' corner
+-- off in the outline's color, which is right for a plain border but left a
+-- thick one's inner line swelling into a wedge at each corner. This one lies
+-- over it in the band's color, a pixel outside the inner curve, so the line
+-- stays one pixel wide all the way round. Made the first time a shell needs it.
+local function bandCapFor(s, key)
+    local cap = s.bandCap[key]
+    if cap then return cap end
+    cap = cornerTexture(s.over, "OVERLAY", 7, FILLET, key)
+    s.bandCap[key] = cap
+    -- A frame already angled or cut gave its pieces their masks before this one.
+    local frame = s:GetParent()
+    local sl = Style.GetSlant(frame)
+    if sl and sl.shelled then
+        Style.Clip(frame, cap, "outer")
+        Style.Near(frame, cap, END_OF[key])
+    end
+    if s.cutEdge and key == "BOTTOMRIGHT" then Style.CutCorner(frame, Style.GetCut(frame), cap) end
+    return cap
+end
+
 function Style.LayoutShell(s)
     layoutCount = layoutCount + 1
     s.dirty = false
@@ -2487,6 +2511,17 @@ function Style.LayoutShell(s)
         -- The band's ring stops a pixel short of the contents (its inner
         -- black line is the outline's ring).
         hole(s, c, key, C, F > 0 and (F + one) or 0)
+        local capOn = heavy and F > 0 and s.over ~= nil and not sharpAt(angled, key)
+            and END_OF[key] ~= s.opts.coveredEnd
+        local cap = capOn and bandCapFor(s, key) or s.bandCap[key]
+        if cap then
+            if capOn then
+                cap:ClearAllPoints()
+                cap:SetSize(F + one, F + one)
+                cap:SetPoint(key, s, key, sign[1] * (T - one), sign[2] * (T - one))
+            end
+            cap:SetShown(capOn)
+        end
     end
     local e = one + Rb
     -- Like the outline: at a sharp end the band's top and bottom run out to the
@@ -2782,6 +2817,10 @@ function Style.Slant(frame, side, cut, ref, under)
                 Style.Clip(frame, s.fillet[key], "outer")
                 Style.Near(frame, s.fillet[key], END_OF[key])
             end
+            for key, cap in pairs(s.bandCap) do
+                Style.Clip(frame, cap, "outer")
+                Style.Near(frame, cap, END_OF[key])
+            end
             for key, tex in pairs(s.band) do
                 Style.Clip(frame, tex, "band")
                 Style.Near(frame, tex, END_OF[key])
@@ -2970,7 +3009,7 @@ function Style.CutShell(frame, size)
     local b, band, sh, f = s.border, s.band, s.shadow, s.fillet
     Style.CutCorner(frame, size, s.bg, s.bevelBottom, s.slantFill and s.slantFill.right,
         b.BOTTOM, b.RIGHT, b.BOTTOMRIGHT, band.BOTTOM, band.RIGHT, band.BOTTOMRIGHT,
-        sh.BOTTOM, sh.RIGHT, sh.BOTTOMRIGHT, f.BOTTOMRIGHT)
+        sh.BOTTOM, sh.RIGHT, sh.BOTTOMRIGHT, f.BOTTOMRIGHT, s.bandCap.BOTTOMRIGHT)
     -- The border glow's rings are cut with the shadow.
     for _, set in pairs(s.glow or {}) do
         if type(set) == "table" and set.BOTTOMRIGHT then

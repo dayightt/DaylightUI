@@ -732,6 +732,36 @@ T.test("a corner piece keeps its ring whole beside the hole's mask", function()
     T.eq(ring.__masks[1].__wrap, "CLAMPTOWHITE", "a ring corner's too")
 end)
 
+T.test("a thick border's band runs round the inner curve, its dark line one pixel wide", function()
+    local DUI = stub.Load()
+    local f = CreateFrame("Frame", nil, UIParent)
+    local s = DUI.Style.Shell(f, { borderPx = 8, cornerPx = 24, bandColor = { 0.2, 0.8, 0.8 } })
+    s:SetSize(300, 300)
+    DUI.Style.LayoutShell(s)
+    local T8, one = DUI.Pixel.Px(s, 8), DUI.Pixel.Px(s, 1)
+    local F = s.fillet.TOPLEFT:GetWidth()
+    -- The cap over the contents' corner was all outline color, so the dark line
+    -- between the band and the contents swelled into a wedge at each corner.
+    local cap = s.bandCap.TOPLEFT
+    T.truthy(cap and cap:IsShown(), "a band-colored cap over the dark one")
+    T.near(cap:GetWidth(), F + one, 1e-6, "one pixel outside the inner curve")
+    local _, _, _, x, y = cap:GetPoint(1)
+    T.near(x, T8 - one, 1e-6); T.near(y, -(T8 - one), 1e-6)
+    T.rgb({ cap:GetVertexColor() }, { 0.2, 0.8, 0.8 }, "in the band's color")
+    T.truthy(cap:GetDrawLayer() == "OVERLAY" and select(2, cap:GetDrawLayer()) > select(2, s.fillet.TOPLEFT:GetDrawLayer()),
+        "drawn over the dark cap")
+    T.eq(cap.__wrap, "CLAMP")
+    -- A curve inside the border needs none, nor does a thin (flat) border.
+    s.opts.cornerPx = 4
+    DUI.Style.LayoutShell(s)
+    T.falsy(cap:IsShown(), "no inner curve, no cap")
+    local thin = DUI.Style.Shell(CreateFrame("Frame", nil, UIParent), { borderPx = 2, cornerPx = 24 })
+    thin:SetSize(300, 300)
+    DUI.Style.LayoutShell(thin)
+    T.truthy(thin.fillet.TOPLEFT:IsShown())
+    T.falsy(thin.bandCap.TOPLEFT, "a thin border has no band: none made")
+end)
+
 T.test("a combo pip's thin border stays even round its corners", function()
     local DUI = stub.Load()
     local f = CreateFrame("Frame", nil, UIParent)
