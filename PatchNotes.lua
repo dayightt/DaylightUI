@@ -39,6 +39,7 @@ DUI.PatchNotes = {
         { "Action bars", "A button border thicker than 2px keeps the Border color you picked all the way through, instead of turning brown inside (black stays black)" },
         { "Tooltips", "After a dungeon fight, the little labels at the top of an item tooltip (Plate, Binds when picked up...) no longer run into each other" },
         { "General", "Opening the world map, a profession or another game window no longer throws a blocked-action error after you closed one of Daylight UI's windows or used its button in the game menu" },
+        { "Talents", "Switching talent sets from the talents window no longer drops the spells the switch teaches you again (Mind Flay, Devouring Plague...) over your macros and empty buttons" },
     } },
     { version = "2.6.4", date = "2026-12-06", summary = "Crisp angled bar ends, Slosh as liquid in glass, and a big batch of fixes.", changed = {
         { "Bar animations", "Slosh is now liquid in glass: hits and heals send a wave along the bar, with bubbles and foam" },
