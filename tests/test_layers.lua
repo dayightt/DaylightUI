@@ -94,6 +94,27 @@ T.test("layers: a raid marker gets a frame of its own, and reset puts it back", 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The combat swords stand in the Zzz's place, so they ride in its row: given
+-- an order, the Zzz's own frame carries them too, and reset puts both back.
+T.test("layers: the combat swords move with the resting Zzz", function()
+    local _, ns = login()
+    set("player.showCombat", true)
+    local f = ns.frames.player
+    local icons = f.status.icons
+    local home = icons.rest:GetParent()
+    T.eq(icons.combat:GetParent(), home, "together to start")
+    place(ns, "player", "rest", "health")   -- down to just over the bar
+    local c = icons.rest:GetParent()
+    T.truthy(c ~= home, "the Zzz has a frame of its own")
+    T.eq(icons.combat:GetParent(), c, "the swords are in it too")
+    T.truthy(c:GetFrameLevel() > ns.Layers.TopOf(f.health), "over the bar")
+    ns.Layers.Reset("player")
+    stub.RunTimers()
+    T.eq(icons.rest:GetParent(), home, "the Zzz back")
+    T.eq(icons.combat:GetParent(), home, "the swords back with it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("layers: buffs and debuffs are layered on their own", function()
     local _, ns = freeTarget()
     place(ns, "target", "debuffs", "buffs")

@@ -104,19 +104,20 @@ local POWER_TEXT = part("powerText", "Power text", function(f) return f.powerTex
 local MARKER = part("marker", "Raid marker", function(f) return f.marker end, { region = true })
 local CREST = part("crest", "Elite crest", function(f) return f.crest end)
 -- The portrait's icons ride 6 levels over it (UF.HomePortrait), each moving to
--- a frame of its own once given an order.
+-- a frame of its own once given an order. more(st): what goes along with it.
 local function statusIcon(key, label, name, more)
     return part(key, label, function(f)
         local st = f.status
         if not (st and st.icons[name]) then return nil end
-        if more then return { st.icons[name], st.levelText, st.skull } end
+        if more then return { st.icons[name], more(st) } end
         return st.icons[name]
     end, { region = true })
 end
-local LEVEL = statusIcon("level", "Level", "level", true)
+local LEVEL = statusIcon("level", "Level", "level", function(st) return st.levelText, st.skull end)
 local LEADER = statusIcon("leader", "Leader crown", "leader")
 local PVP = statusIcon("pvp", "PvP flag", "pvp")
-local REST = statusIcon("rest", "Resting", "rest")
+-- The combat swords stand in the Zzz's place, so they ride in its row too.
+local REST = statusIcon("rest", "Resting", "rest", function(st) return st.icons.combat end)
 local function debuffs(unit) return part("debuffs", "Debuffs", auraRow(unit, "debuffs")) end
 local function buffs(unit) return part("buffs", "Buffs", auraRow(unit, "buffs")) end
 local function castbar(unit, field)

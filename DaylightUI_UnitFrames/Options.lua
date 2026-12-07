@@ -2463,7 +2463,7 @@ local function framePage(id, label, desc, opts)
         extras[#extras + 1] = { type = "toggle", key = k("showResting"), label = "Resting",
             desc = "Zzz on your portrait ring while you rest in an inn or city.", disabled = shown }
         extras[#extras + 1] = { type = "toggle", key = k("showCombat"), label = "Combat icon", since = "2.6.5",
-            desc = "Red crossed swords while you're in combat, in the resting Zzz's spot (they take its place during a fight). They move and size with the Zzz.",
+            desc = "Red crossed swords while you're in combat, in the resting Zzz's spot (they take its place during a fight). They move, size and layer with the Zzz.",
             disabled = shown }
         extras[#extras + 1] = { type = "slider", key = k("restSize"), label = "Resting size", min = 0.5, max = 2, step = 0.05, unit = "%",
             desc = "How big the resting Zzz is.", disabled = shown }
