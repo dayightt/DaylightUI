@@ -262,11 +262,12 @@ end
 
 -- Resizing: while the grip drags (live) the rows only stretch to the new width; when it
 -- lets go the page fills again, so text wraps to what it now has.
-function Mail.Resized(_, _, live)
+function Mail.Resized(w, _, live)
     local f = Mail.frame
     if not (f and Win.IsOpen(f)) then return end
     if f.current == "inbox" then
         local I = ns.Inbox
+        I.FitList(w)
         if live then
             if I.list and I.list.stack then I.list.stack:Stretch() end
             if I.letter and I.letter.stack then I.letter.stack:Stretch() end

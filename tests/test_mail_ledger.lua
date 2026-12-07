@@ -143,6 +143,44 @@ T.test("ledger: a buy's won letter read hours later still only checks it (no sec
     T.eq(#Ledger.Recent(), 1)
 end)
 
+-- A commodity bought from several sellers at once is one buy live, then one won
+-- letter per seller, each with its own part. None of them equals the total.
+T.test("ledger: a commodity bought from several sellers is one buy, whatever its letters", function()
+    local Ledger = load({ money = 1000000 })
+    MW.OpenAH()
+    MW.BuyCommodity({ name = "Jagged Arrow", itemID = 3030, count = 2000, unit = 6, sellers = { 1000, 600, 400 } })
+    MW.Settle()
+    MW.CloseAH()
+    MW.Open()
+    MW.Deliver()
+    T.eq(#MW.Inbox(), 3, "three letters")
+    T.eq(kinds(Ledger).buys, -12000, "booked once")
+    T.eq(#Ledger.Recent(), 1)
+    local it = Ledger.Range("session").items[1]
+    T.eq(it.boughtN, 2000)
+    MW.Leave()
+    MW.Open()
+    T.eq(kinds(Ledger).buys, -12000, "still once on the next visit")
+end)
+
+-- A busy trader posts many auctions between a buy and reading its letter. Every post
+-- books a deposit, which once pushed the live buy out of the recent entries.
+T.test("ledger: a buy's won letter read after hundreds of posts still only checks it", function()
+    local Ledger = load({ money = 10000000 })
+    MW.OpenAH()
+    MW.BuyCommodity({ name = "Murloc Eye", itemID = 730, count = 20, unit = 80 })
+    MW.Settle()
+    for _ = 1, Ledger.KEEP + 5 do
+        MW.Post({ name = "Mystery Meat", itemID = 12037, count = 1, deposit = 10, price = 500 })
+        MW.Settle()
+    end
+    MW.CloseAH()
+    MW.Open()
+    MW.Deliver()
+    T.eq(kinds(Ledger).buys, -1600, "booked once")
+    T.eq(#Ledger.Data().live, 0, "the letter paid it off")
+end)
+
 -- The client counts a letter's days left on its own clock, so two reads a moment
 -- apart can land a second either side of an hour. The same won letter must still
 -- be booked once.
