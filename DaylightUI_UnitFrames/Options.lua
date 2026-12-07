@@ -3307,9 +3307,9 @@ ns.OPTIONS = { pages = {
             classIconPicker,
         } },
         { label = "NPC portraits", desc = "What NPCs show in the portrait of every frame that has one, whatever that frame's own portrait is.", items = {
-            { type = "toggle", key = "portraits.npc", label = "Own portraits for NPCs", since = "2.8",
+            { type = "toggle", key = "portraits.npc", label = "NPC portraits", since = "2.8",
               desc = "NPCs show the portrait picked below on every frame. When off, each frame shows NPCs the way its own portrait setting does." },
-            { type = "dropdown", key = "portraits.npcLook", label = "NPC portrait", since = "2.8",
+            { type = "dropdown", key = "portraits.npcLook", label = "NPC portrait look", since = "2.8",
               choices = UF.NpcLookChoices,
               desc = "The NPC's face, its 3D model, or icons: creatures you can fight show an icon for their kind (beast, undead, demon and more), "
                   .. "and friendly NPCs a friendly one. Plugins such as Chibi Portraits add their own icons here.",
