@@ -413,7 +413,7 @@ function ns.Refresh(mod, path, hold)
                 f.rangeAlpha = UF.RangeAlpha(db.range, false)
                 f.rangePick = UF.RangePick(db.range)
                 UF.Layout(f, cfg, text)
-                ns.PlacePortraitFade(f)
+                ns.PlaceOwnFades(f)
                 local on = cfg.enabled
                 ns.SetEnabled(f, on)
                 UF.UpdateAll(f, true)
@@ -848,42 +848,67 @@ local function registerEvents()
     DUI.RegisterEvent("RAID_TARGET_UPDATE", function() later(markers) end)
 end
 
--- Whether frame f's portrait, out on its own, follows its own fade
--- (<unit>.portraitOwnFade) instead of the frame's. Read from the saved table:
--- the fade asks every tick.
-function ns.PortraitOwnFade(f)
-    if not f.portraitFree then return false end
+-- Pieces out on their own that can follow a fade of their own instead of
+-- their frame's: the frame's field holding the piece, the field saying it's
+-- out, and its settings (<unit>.<kind>OwnFade, <unit>.<kind>Fade).
+ns.OWN_FADE = {
+    portrait = { holder = "portraitHolder", out = "portraitFree" },
+    power = { holder = "freePower", out = "powerFree" },
+}
+ns.OWN_FADE_ORDER = { "portrait", "power" }
+
+-- Whether frame f's piece (a kind above) follows its own fade. Read from the
+-- saved table: the fade asks every tick.
+function ns.OwnFade(f, kind)
+    if not f[ns.OWN_FADE[kind].out] then return false end
     local db = ns.module and ns.module.db
     local cfg = db and db[f.spec.unit]
-    if type(cfg) == "table" and cfg.portraitOwnFade == true then return true end
+    if type(cfg) == "table" and cfg[kind .. "OwnFade"] == true then return true end
     -- In a fade group it fades with the group, its own switch on or off.
-    return DUI.Fade.GroupOf("UnitFrames", f.spec.unit .. ".portraitFade") ~= nil
+    return DUI.Fade.GroupOf("UnitFrames", f.spec.unit .. "." .. kind .. "Fade") ~= nil
 end
 
--- The portrait just moved between its frame's fade and its own: both areas
--- paint at once, so it doesn't keep the alpha the other one gave it.
-function ns.PlacePortraitFade(f)
-    if not f.portraitHolder then return end
-    local own = ns.PortraitOwnFade(f)
-    if own and f.portraitFadeArea then
-        local make = f.portraitFadeArea
-        f.portraitFadeArea = nil
-        make()
+function ns.PortraitOwnFade(f) return ns.OwnFade(f, "portrait") end
+
+-- Whether piece p of frame f has left the frame's fade for its own.
+function ns.FadesAlone(f, p)
+    for _, kind in ipairs(ns.OWN_FADE_ORDER) do
+        if p == f[ns.OWN_FADE[kind].holder] and ns.OwnFade(f, kind) then return true end
     end
-    if f.portraitFadeOwn == own then return end
-    local was = f.portraitFadeOwn
-    f.portraitFadeOwn = own
-    if was == nil then return end   -- the first layout: the areas paint by themselves
-    DUI.Fade.Repaint("UnitFrames." .. f.spec.unit)
-    DUI.Fade.Repaint("UnitFrames.portrait." .. f.spec.unit)
+    return false
 end
 
--- A portrait put in a fade group or taken out of one changes areas too.
+-- A piece just moved between its frame's fade and its own: both areas paint
+-- at once, so it doesn't keep the alpha the other one gave it.
+function ns.PlaceOwnFades(f)
+    f.ownFade = f.ownFade or {}
+    for _, kind in ipairs(ns.OWN_FADE_ORDER) do
+        if f[ns.OWN_FADE[kind].holder] then
+            local own = ns.OwnFade(f, kind)
+            local make = f.ownFadeArea and f.ownFadeArea[kind]
+            if own and make then
+                f.ownFadeArea[kind] = nil
+                make()
+            end
+            local was = f.ownFade[kind]
+            if was ~= own then
+                f.ownFade[kind] = own
+                -- The first layout: the areas paint by themselves.
+                if was ~= nil then
+                    DUI.Fade.Repaint("UnitFrames." .. f.spec.unit)
+                    DUI.Fade.Repaint("UnitFrames." .. kind .. "." .. f.spec.unit)
+                end
+            end
+        end
+    end
+end
+
+-- A piece put in a fade group or taken out of one changes areas too.
 DUI.On("SettingChanged", function(scope, path)
     if scope ~= "general" or path ~= "fadeGroups" or not ns.frames then return end
-    for unit in pairs(UF.PORTRAIT_FREE) do
+    for _, unit in ipairs({ "player", "target", "focus" }) do
         local f = ns.frames[unit]
-        if f then ns.PlacePortraitFade(f) end
+        if f then ns.PlaceOwnFades(f) end
     end
 end)
 
@@ -1046,19 +1071,18 @@ function ns.Build(mod)
             end
             -- The pieces fade by the frame's own rules (its full health or mana wait).
             for i = 2, #list do list[i].fadeOf = f end
-            -- A portrait on its own with a fade of its own leaves the frame's
-            -- list for its own area (both lists kept, refilled only on a change).
-            local h = f.portraitHolder
-            local without, mine = {}, {}
+            -- A portrait or power bar on its own with a fade of its own leaves
+            -- the frame's list for its own area (the lists are kept and refilled).
+            local without = {}
             local function frameList()
-                if not (h and ns.PortraitOwnFade(f)) then
-                    mine[1] = nil
-                    return list
+                local alone = false
+                for i = 2, #list do
+                    if ns.FadesAlone(f, list[i]) then alone = true; break end
                 end
-                mine[1] = h
+                if not alone then return list end
                 local n = 0
                 for i = 1, #list do
-                    if list[i] ~= h then n = n + 1; without[n] = list[i] end
+                    if i == 1 or not ns.FadesAlone(f, list[i]) then n = n + 1; without[n] = list[i] end
                 end
                 for i = #without, n + 1, -1 do without[i] = nil end
                 return without
@@ -1067,16 +1091,22 @@ function ns.Build(mod)
                 page = "UnitFrames." .. spec.unit, frames = frameList, paint = UF.PaintFade, whole = true,
                 float = ns.FLOAT[spec.unit],
                 wake = ns.FadeWake(spec.unit) }
-            -- The portrait's own area is made the first time it's wanted
-            -- (ns.PlacePortraitFade), so players who never use it pay nothing a tick.
-            if h then
-                f.portraitFadeArea = function()
-                    DUI.Fade.Register{ key = "UnitFrames.portrait." .. spec.unit, scope = "UnitFrames", path = spec.unit .. ".portraitFade",
-                        page = "UnitFrames." .. spec.unit, paint = UF.PaintFade, whole = true, float = false,
-                        frames = function()
-                            mine[1] = ns.PortraitOwnFade(f) and h or nil
-                            return mine
-                        end }
+            -- Each piece's own area is made the first time it's wanted
+            -- (ns.PlaceOwnFades), so players who never use it pay nothing a tick.
+            f.ownFadeArea = {}
+            for kind, info in pairs(ns.OWN_FADE) do
+                local h = f[info.holder]
+                if h then
+                    local mine = {}
+                    f.ownFadeArea[kind] = function()
+                        DUI.Fade.Register{ key = "UnitFrames." .. kind .. "." .. spec.unit, scope = "UnitFrames",
+                            path = spec.unit .. "." .. kind .. "Fade",
+                            page = "UnitFrames." .. spec.unit, paint = UF.PaintFade, whole = true, float = false,
+                            frames = function()
+                                mine[1] = ns.OwnFade(f, kind) and h or nil
+                                return mine
+                            end }
+                    end
                 end
             end
         end

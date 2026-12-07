@@ -2303,24 +2303,31 @@ local function framePage(id, label, desc, opts)
     if opts.tab then groups[#groups + 1] = tabCard(id, noTabStyle) end
     groups[#groups + 1] = DaylightUI.Fade.Card(id .. ".fade.", fadeExtra, shown, nil,
         { noFloat = ns.FLOAT[id] == false, noTarget = ns.WITH_TARGET[id] == true })
-    if opts.portraitFree then
-        -- A portrait on its own can fade apart from its frame. Its rows wait for
-        -- the switch on top, and the card shows only while the portrait is out.
-        local who = id:sub(1, 1):upper() .. id:sub(2)
-        local function noPortrait(get)
-            return shown(get) or get(k("portrait")) == "none" or get(k("portraitAt")) ~= "free"
-        end
-        local card = DaylightUI.Fade.Card(id .. ".portraitFade.", nil, noPortrait, who .. " portrait",
+    -- A portrait or power bar on its own can fade apart from its frame. Its rows
+    -- wait for the switch on top, and the card shows only while the piece is out.
+    local who = id:sub(1, 1):upper() .. id:sub(2)
+    local function ownFadeCard(kind, name, cardLabel, toggle, desc, off, inFrame)
+        local card = DaylightUI.Fade.Card(id .. "." .. kind .. "Fade.", nil, off, who .. " " .. name,
             { noFloat = true, noTarget = ns.WITH_TARGET[id] == true, own =
-              { type = "toggle", key = k("portraitOwnFade"), label = "Portrait has its own fade", groupAlone = true,
-                desc = "When off, the portrait fades with its frame. When on, it follows the settings here, so it can stay while the frame fades or fade while the frame stays. Put in a fade group (General > Fade), it fades with the group either way." } })
-        card.label = "Portrait fade"
-        local function inFrame(get) return get(k("portraitAt")) ~= "free" end
+              { type = "toggle", key = k(kind .. "OwnFade"), label = toggle, groupAlone = true, desc = desc } })
+        card.label = cardLabel
         for _, item in ipairs(card.items) do
             local hide = item.hidden
             item.hidden = hide and function(get) return inFrame(get) or hide(get) == true end or inFrame
         end
         groups[#groups + 1] = card
+    end
+    if opts.portraitFree then
+        ownFadeCard("portrait", "portrait", "Portrait fade", "Portrait has its own fade",
+            "When off, the portrait fades with its frame. When on, it follows the settings here, so it can stay while the frame fades or fade while the frame stays. Put in a fade group (General > Fade), it fades with the group either way.",
+            function(get) return shown(get) or get(k("portrait")) == "none" or get(k("portraitAt")) ~= "free" end,
+            function(get) return get(k("portraitAt")) ~= "free" end)
+    end
+    if opts.powerFree then
+        ownFadeCard("power", "power bar", "Power bar fade", "Power bar has its own fade",
+            "When off, the power bar fades with its frame. When on, it follows the settings here, so it can stay while the frame fades or fade while the frame stays. Put in a fade group (General > Fade), it fades with the group either way.",
+            function(get) return powerOff(get) or get(k("powerAt")) ~= "free" end,
+            function(get) return get(k("showPower")) == false or get(k("powerAt")) ~= "free" end)
     end
     groups[#groups + 1] = { label = "Text", items = ordered(text, TEXT_ORDER) }
     local extras = {}

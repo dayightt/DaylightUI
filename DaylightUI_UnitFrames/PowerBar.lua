@@ -95,6 +95,8 @@ function PB.Pick(f, cfg)
     elseif f.powerLine then
         where = "line"
     end
+    -- Read by its own fade (ns.OwnFade): only a bar out on its own has one.
+    if f.freePower then f.powerFree = where == "free" end
     local holders = { free = f.freePower, line = f.line }
     local h = holders[where]
     if where ~= "inside" and not h then return where end

@@ -15,7 +15,7 @@ DUI.PatchNotes = {
         { "General", "Border glow: borders light up with a soft or neon glow, in your border's colors or your own. Set it for everything on General > Appearance, or give each frame, power bar, portrait, bar and the nameplates their own" },
         { "Unit frames", "Turn off the dark shading round the edge of a 2.0 portrait's picture (each frame's Portrait card)" },
         { "Unit frames", "Turn off the elite dragon (and a square portrait's gold frame) on the target to show the small elite crest instead, and drag the crest anywhere in Design mode" },
-        { "Unit frames", "A portrait moved off its frame can have its own fade, so it stays while the frame fades or fades on its own (each frame's Portrait fade card), or join a fade group on General > Fade" },
+        { "Unit frames", "A portrait or power bar moved off its frame can have its own fade, so it stays while the frame fades or fades on its own (each frame's Portrait fade and Power bar fade cards), or join a fade group on General > Fade" },
         { "Plugins", "Plugins can show and change Daylight UI's settings in their own windows, and keep their own fonts when Daylight UI's font is on the game's text" },
         { "Cooldown Manager", "Group background: a panel behind a whole group of spells, like the action bars' Bar background, with its own color, border and padding (a group's card, Group tab)" },
     }, changed = {

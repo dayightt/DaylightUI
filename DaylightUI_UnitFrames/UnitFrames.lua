@@ -5368,8 +5368,8 @@ local secretAlpha   -- below, with paintAlpha
 local function setFaded(f, m)
     local owner = f.fadeOf or f
     local u = owner.unitToken
-    -- A portrait with a fade of its own isn't held by the frame's wait.
-    if f == owner.portraitHolder and ns.PortraitOwnFade(owner) then u = nil end
+    -- A piece with a fade of its own isn't held by the frame's wait.
+    if f ~= owner and ns.FadesAlone(owner, f) then u = nil end
     if not owner.test and not owner.group and type(u) == "string" and (ns.FADE_FULL_HEALTH[u] or ns.FADE_FULL_MANA[u]) then
         local paths = fullPaths[u]
         if not paths then
