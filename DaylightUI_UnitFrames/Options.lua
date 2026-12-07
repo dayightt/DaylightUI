@@ -1334,6 +1334,9 @@ end
 
 -- The swing timer's group rows that only apply detached as a group.
 local function groupAttached(get) return get("swing.enabled") ~= true or get("swing.attach") == true or inCast(get) end
+-- Its rows that apply detached as a group and inside the cast bar, but not
+-- hung under the frame.
+local function groupHung(get) return get("swing.enabled") ~= true or (get("swing.attach") == true and not inCast(get)) end
 
 -- Each swing bar detached on its own: a "Settings for" card showing one bar's
 -- rows at a time (swing.bars.<hand>), each with its own handle in /dui unlock.
@@ -3460,13 +3463,13 @@ ns.OPTIONS = { pages = {
                         note = "Only when detached as a group.",
                         disabled = function(get) return groupAttached(get) or (get("swing.slant") ~= true and get("swing.slantLeft") ~= true) end })[2],
             { type = "toggle", key = "swing.showIcon", label = "Swing timer weapon icon",
-              desc = "The weapon's picture at the start of each bar. Only when detached as a group.", disabled = groupAttached },
+              desc = "The weapon's picture at the start of each bar. Only when detached as a group or inside the cast bar.", disabled = groupHung },
             { type = "slider", key = "swing.textSize", label = "Swing timer text size", min = 6, max = 24, step = 1,
               desc = "The hand and time on each bar. Attached under the cast bar, it's kept small enough for the bar.",
               disabled = off("swing.enabled") },
             fontRow("swing.media.font", "Swing timer font", "The swing timer's hand and time", off("swing.enabled")),
             { type = "toggle", key = "swing.reverseFill", label = "Swing timer fills right to left",
-              desc = "The bars fill from the right. Only when detached as a group.", disabled = groupAttached },
+              desc = "The bars fill from the right. Only when detached as a group or inside the cast bar.", disabled = groupHung },
             { type = "slider", key = "swing.spacing", label = "Swing timer spacing", min = 0, max = 10, step = 1, unit = "px",
               desc = "The gap between the swing timer bars. Only when detached as a group.", disabled = groupAttached },
             { type = "toggle", key = "swing.growUp", label = "Swing timers grow upward",

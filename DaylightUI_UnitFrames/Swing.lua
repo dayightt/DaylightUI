@@ -1513,11 +1513,18 @@ local function mergeShape(h, row, x, w, left, leftFlip, right, rightFlip, cut, T
     row:SetWidth(w)
     Style.Seams(row, false, false)
     Style.Slant(row, side, cut, nil, under)
-    local edge = right and "right" or nil
+    -- The fill's moving edge takes the angle of the end it runs toward.
+    local edge
+    if h.cfg.reverseFill == true then edge = left and "left" or nil else edge = right and "right" or nil end
     Style.AngleFill(row.bar, edge, cut * (H - 2 * T) / H, ns.UF.EdgeUnder(under, edge))
     row.endCut, row.leftCut = right and cut or 0, left and cut or nil
     row.trim, row.timeTrim = nil, nil
     placeRowFill(row)
+    -- The icon starts past a left angle: the box's own end, or the seam.
+    if (row.iconLead or 0) > 0 then
+        row.icon:ClearAllPoints()
+        row.icon:SetPoint("TOPLEFT", row, "TOPLEFT", T + (row.leftCut or 0), -T)
+    end
 end
 
 -- Lays the bars out in the box for where the split is (h.split.p). The seam
@@ -1847,9 +1854,12 @@ function ST.Layout(h, cfg, castbar, castCfg)
         local size = rc.textSize or 12
         local hungRow = (h.attached or h.fan or merge) and not row.alone
         if hungRow then size = math.max(6, math.min(size, math.floor(inner * ST.TEXT_SHARE + 0.5))) end
-        local iconSize = (not hungRow and rc.showIcon) and inner or 0
+        -- The weapon icon and the fill's direction need a bar with ends of
+        -- its own: detached, or inside the cast bar.
+        local free = not hungRow or merge
+        local iconSize = (free and rc.showIcon) and inner or 0
         row.iconLead = iconSize
-        row.bar:SetReverseFill(not hungRow and rc.reverseFill == true)
+        row.bar:SetReverseFill(free and rc.reverseFill == true)
         row.icon:ClearAllPoints()
         if iconSize > 0 then
             row.icon:SetSize(iconSize, iconSize)

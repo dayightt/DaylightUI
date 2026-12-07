@@ -1898,6 +1898,69 @@ T.test("swing in the cast bar: hands detached on their own join the one bar, and
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Which end a bar's moving fill edge is angled at ("left", "right" or nil).
+local function fillEdge(bar)
+    local tex = bar:GetStatusBarTexture()
+    for i = 1, tex:GetNumMaskTextures() do
+        local m = tex:GetMaskTexture(i)
+        if m.cutting and m.added and m.side then return m.side end
+    end
+end
+
+T.test("swing in the cast bar: the weapon icon and fill right to left work in the one bar", function()
+    local _, ns = merged(function() stub.swing.speeds = { 2.6, 1.8, 0 } end)
+    local h = ns.swing
+    local r = rows(h)
+    local Pixel = DaylightUI.Pixel
+    settle(h)
+    T.eq(h.split.p, 1, "two hands share the bar")
+    -- Hung under the frame on its own bars, neither applies. Inside the cast bar both do.
+    T.falsy(r.main.icon:IsShown(), "no icon until it is switched on")
+    T.eq(r.main.bar.__reverse, false)
+    T.eq(fillEdge(r.main.bar), "right", "the main hand's fill runs toward the seam")
+    DaylightUI:Set("UnitFrames", "swing.showIcon", true)
+    stub.RunTimers()
+    settle(h)
+    local B = Pixel.Px(h, ns.Swing.BorderOf(h))
+    local H = r.main:GetHeight()
+    T.truthy(r.main.icon:IsShown(), "the main hand's weapon"); T.truthy(r.off.icon:IsShown(), "and the off hand's")
+    T.eq(r.main.icon.__texture, "tex:16"); T.eq(r.off.icon.__texture, "tex:17")
+    T.near(r.main.icon:GetWidth(), H - 2 * B, 1e-6, "as tall as the fill"); T.near(r.main.icon:GetHeight(), H - 2 * B, 1e-6)
+    local p, rel, rp, x, y = r.main.icon:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, r.main); T.eq(rp, "TOPLEFT")
+    T.near(x, B + (r.main.leftCut or 0), 1e-6, "at the start of its half"); T.near(y, -B, 1e-6)
+    -- The off hand's half starts at the seam: its icon stands past the seam's angle.
+    local seam = DaylightUI.Style.GetSlant(r.off).cut
+    T.truthy(seam > 0 and r.off.leftCut == seam, "the off hand's left end is the seam")
+    local _, orel, _, ox = r.off.icon:GetPoint(1)
+    T.eq(orel, r.off); T.near(ox, B + seam, 1e-6, "past the seam")
+    -- Each name starts past its icon.
+    local _, _, _, lx = r.off.label:GetPoint(1)
+    T.near(lx, ns.CastBar.PAD + r.off.iconLead + seam, 1e-6, "the name clears the icon")
+    T.near(r.off.iconLead, H - 2 * B, 1e-6)
+    -- Right to left: both halves fill from their right, the moving edge at the left end's angle.
+    DaylightUI:Set("UnitFrames", "swing.reverseFill", true)
+    stub.RunTimers()
+    settle(h)
+    T.eq(r.main.bar.__reverse, true); T.eq(r.off.bar.__reverse, true)
+    T.eq(fillEdge(r.off.bar), "left", "the off hand's fill runs toward the seam")
+    local ml = DaylightUI.Style.GetSlant(r.main)
+    local mainLeft = ml and (ml.side == "left" or ml.side == "both")
+    T.eq(fillEdge(r.main.bar), mainLeft and "left" or nil, "the main hand's toward the bar's own left end")
+    -- One hand alone, and a shot: the same switches on the whole bar.
+    stub.swing.speeds = { 2.6, 0, 0 }
+    stub.FireEvent("UNIT_ATTACK_SPEED", "player")
+    stub.RunTimers()
+    settle(h)
+    T.truthy(r.main.icon:IsShown()); T.eq(r.main.bar.__reverse, true)
+    -- Out of the cast bar, hung under the frame: neither applies, as before.
+    DaylightUI:Set("UnitFrames", "swing.inCast", false)
+    stub.RunTimers()
+    T.falsy(r.main.icon:IsShown(), "hung on its own bars: no icon, as before")
+    T.eq(r.main.bar.__reverse, false, "and left to right, as before")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("swing in the cast bar: the cast bar leaves at its fast fade, and the next cast is up at once", function()
     local _, ns = merged(nil, "always")
     local h, cb = ns.swing, ns.playerCastbar
@@ -1982,15 +2045,25 @@ T.test("swing timer options: inside the cast bar grays the rows it replaces; Sho
     DUI:Set("UnitFrames", "swing.shell.own", true)
     DUI:Set("UnitFrames", "casts.instant", true)
     local replaced = { "swing.attach", "swing.width", "swing.height", "swing.spacing", "swing.growUp", "swing.slantLeft",
-                       "swing.slant", "swing.ownAngle", "swing.showIcon", "swing.reverseFill", "swing.strata",
+                       "swing.slant", "swing.ownAngle", "swing.strata",
                        "swing.shell.own", "swing.shell.borderPx", "swing.shell.shadowPx" }
     local kept = { "swing.visibility", "swing.textSize", "swing.media.bar", "swing.media.font", "swing.fill",
-                   "swing.mainHand", "swing.offHand", "swing.ranged", "swing.showText", "swing.queue" }
+                   "swing.mainHand", "swing.offHand", "swing.ranged", "swing.showText", "swing.queue",
+                   "swing.showIcon", "swing.reverseFill" }
     for _, key in ipairs(replaced) do T.falsy(gray(key), key .. ": live with the swing timer on its own") end
     DUI:Set("UnitFrames", "swing.inCast", true)
     for _, key in ipairs(replaced) do T.truthy(gray(key), key .. ": the cast bar decides it now") end
     for _, key in ipairs(kept) do T.falsy(gray(key), key .. ": still the swing timer's own") end
     T.falsy(gray("casts.instant"), "instants still show while the bar is empty")
+    -- The icon and fill direction rest while the bars hang under the frame, and work inside the cast bar.
+    DUI:Set("UnitFrames", "swing.attach", true)
+    T.falsy(gray("swing.showIcon"), "the weapon icon works in the one bar"); T.falsy(gray("swing.reverseFill"))
+    T.truthy(row("swing.showIcon").item.desc:find("inside the cast bar", 1, true), "and its row says so")
+    T.truthy(row("swing.reverseFill").item.desc:find("inside the cast bar", 1, true))
+    DUI:Set("UnitFrames", "swing.inCast", false)
+    T.truthy(gray("swing.showIcon"), "hung under the frame: no icon, as before"); T.truthy(gray("swing.reverseFill"))
+    DUI:Set("UnitFrames", "swing.inCast", true)
+    DUI:Set("UnitFrames", "swing.attach", false)
     T.truthy(row("casts.instant").item.desc:find("no swing is on it", 1, true), "Show instant casts says when")
     T.truthy(gray("personal.swing"), "nothing of its own to follow the personal display")
     -- A hand detached on its own is in the one bar too: its detach row rests,
