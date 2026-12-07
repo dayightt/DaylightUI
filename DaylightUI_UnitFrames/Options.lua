@@ -474,7 +474,7 @@ end
 local TEXT_ORDER = {
     showName = 10, lastNames = 11, nameOnBar = 12, namePos = 13, nameAlign = 14, nameTag = 15, nameX = 16, nameY = 17,
     nameColor = 18, nameCustom = 19, nameLimitLen = 20, ["media.nameFont"] = 21, ["size.name"] = 22,
-    showPercent = 30, healthText = 31, percentSign = 32, hideFullHealth = 33, healthTextPos = 33, percentColor = 34, percentCustom = 35,
+    showPercent = 30, healthText = 31, percentSign = 32, hideFullHealth = 33, showDead = 33, healthTextPos = 33, percentColor = 34, percentCustom = 35,
     ["media.healthFont"] = 36, ["size.percent"] = 37, bigNumber = 38, ["size.big"] = 39, healthTextX = 40, healthTextY = 41,
     showPowerText = 50, powerFormat = 51, powerPercentSign = 52, hideFullPower = 53, powerTextPos = 54,
     ["media.powerFont"] = 55, ["size.power"] = 56, powerTextX = 57, powerTextY = 58,
@@ -2211,6 +2211,11 @@ local function framePage(id, label, desc, opts)
         text[#text + 1] = { type = "toggle", key = k("hideFullHealth"), invert = true, label = "Show health text at full",
             desc = "The health text shows at full health too. When off, it disappears while the unit is at full.",
             disabled = offAny(k("enabled"), k("showPercent")) }
+        if id == "target" then
+            text[#text + 1] = { type = "toggle", key = k("showDead"), label = "Show DEAD",
+                desc = "A dead target's health text says DEAD. When off, it goes blank.",
+                disabled = offAny(k("enabled"), k("showPercent")) }
+        end
         text[#text + 1] = { type = "dropdown", key = k("healthTextPos"), label = "Health text position",
             values = UF.POWER_TEXT_POS, order = UF.POWER_TEXT_POS_ORDER,
             desc = "Where along the health bar the health text sits. The left / right nudge moves it from there.",

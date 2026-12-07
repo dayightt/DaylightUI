@@ -2156,6 +2156,7 @@ function UF.Layout(f, cfg, text, keepSize)
     f.healthFormat = cfg.healthText or "percent"
     f.percentSign = cfg.percentSign == true
     f.hideFullHealth = cfg.hideFullHealth == true
+    f.showDead = cfg.showDead ~= false
     f.powerFormat = cfg.powerFormat or "value"
     f.powerPercentSign = cfg.powerPercentSign == true
     f.hideFullPower = cfg.hideFullPower == true
@@ -5173,6 +5174,12 @@ end
 
 UF.STATE_TEXT = { offline = DUI.L["OFFLINE"], ghost = DUI.L["GHOST"], dead = DUI.L["DEAD"] }
 
+-- The word a health text shows for this state, or nil when the frame's Show DEAD is off.
+function UF.StateWord(f, state)
+    if state == "dead" and f.showDead == false then return nil end
+    return UF.STATE_TEXT[state]
+end
+
 function UF.UnitState(u)
     local isPlayer = UnitIsPlayer(u)
     local player = not isSecret(isPlayer) and isPlayer == true
@@ -5514,7 +5521,7 @@ function UF.UpdateHealth(f, instant, hit)
     if not f.percentText:IsShown() then return end
     if state then
         if not fading and not ns.Moments.Breathing(f) then f.percentText:SetAlpha(1) end
-        f.percentText:SetText(UF.STATE_TEXT[state])
+        f.percentText:SetText(UF.StateWord(f, state) or "")
     else
         -- The client does the formatting (4.1K, 62), so a secret value is fine.
         UF.WriteHealth(f.percentText, f.healthFormat, u, f.percentSign, f.hideFullHealth)

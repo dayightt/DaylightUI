@@ -317,6 +317,32 @@ T.test("the target dying: a breath rises off the frame and DEAD fades in", funct
     T.falsy(t:IsShown(), "and is gone")
 end)
 
+T.test("Show DEAD off: a target dying or swapped to a corpse leaves the health text blank", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    T.eq(DUI:Get("UnitFrames", "target.showDead"), true, "on by default")
+    DUI:Set("UnitFrames", "target.showDead", false)
+    settle(DUI)
+    stub.units.target.health = 0
+    stub.units.target.dead = true
+    stub.FireEvent("UNIT_HEALTH", "target")
+    T.eq(stub.Text(f.percentText), "", "no DEAD as it dies")
+    settle(DUI)
+    T.eq(stub.Text(f.percentText), "", "nor once the breath is gone")
+    stub.units.target = { name = "Corpse", isPlayer = false, reaction = 2, level = 30, dead = true,
+                          health = 0, maxHealth = 100, power = 0, maxPower = 100 }
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    T.eq(stub.Text(f.percentText), "", "a corpse targeted")
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 30,
+                          health = 50, maxHealth = 100, pct = 50, power = 0, maxPower = 100 }
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    T.truthy(stub.Text(f.percentText) ~= "", "a living target still shows its health")
+    stub.units.target = { name = "Ghosty", isPlayer = true, class = "MAGE", ghost = true, dead = true,
+                          health = 0, maxHealth = 100, power = 0, maxPower = 100 }
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    T.eq(stub.Text(f.percentText), DUI.L["GHOST"], "GHOST is not DEAD: it stays")
+end)
+
 -- Hide at full health reads its alpha off a curve. The fake game has none, so this
 -- one answers with the unit's `pct` (0 = at full, hidden).
 local function withCurve(fn)
