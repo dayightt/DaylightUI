@@ -4332,3 +4332,36 @@ T.test("character: opening the window fills its page once", function()
     T.eq(n, 1, "reopened mid-fade")
     P.Refresh = refresh
 end)
+
+-- The game's sheet redraws on these too (PaperDollFrame_OnEvent): a buff, a
+-- talent point, weapon skill, a damage modifier or a speed change moves a stat
+-- with no UNIT_STATS or COMBAT_RATING_UPDATE to say so.
+T.test("character page: a stat changed by a buff, talent or weapon skill shows while the window is open", function()
+    local _, ns = charPage()
+    local page = openChar(ns)
+    stub.RunTimers()
+    local events = { { "UNIT_AURA", "player" }, { "UNIT_ATTACK", "player" }, { "CHARACTER_POINTS_CHANGED", -1 },
+        { "PLAYER_TALENT_UPDATE" }, { "PLAYER_DAMAGE_DONE_MODS", "player" }, { "SPEED_UPDATE" } }
+    for i, e in ipairs(events) do
+        CW.state.stats.crit = 20 + i
+        stub.FireEvent(unpack(e))
+        stub.RunTimers()
+        T.eq(statRow(page, "attack", "crit").value:GetText(), string.format("%.2f%%", 20 + i), e[1])
+    end
+end)
+
+T.test("character page: a burst of buff changes redraws only the stats, once", function()
+    local _, ns = charPage()
+    openChar(ns)
+    stub.RunTimers()
+    local P, S = ns.CharacterPage, ns.Slots
+    local stats, slots = 0, 0
+    local rs, paint = P.RefreshStats, S.Paint
+    P.RefreshStats = function(...) stats = stats + 1; return rs(...) end
+    S.Paint = function(...) slots = slots + 1; return paint(...) end
+    for _ = 1, 10 do stub.FireEvent("UNIT_AURA", "player") end
+    stub.RunTimers()
+    P.RefreshStats, S.Paint = rs, paint
+    T.eq(stats, 1, "one stats redraw a frame")
+    T.eq(slots, 0, "the gear is left alone")
+end)

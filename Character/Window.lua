@@ -45,6 +45,12 @@ Window.EVENTS = { "PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED", "UPDATE_
     "UNIT_MAXHEALTH", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER", "UNIT_SPELL_HASTE", "SPELL_POWER_CHANGED",
     "ENCHANT_SPELL_COMPLETED" }   -- the enchant flash
 
+-- These move a stat with no stat event of their own (a buff's crit, a talent
+-- point, weapon skill), as on the game's sheet. Buffs change often in a fight,
+-- so they redraw only the open page's stats, at most once a frame.
+Window.STAT_EVENTS = { UNIT_AURA = true, UNIT_ATTACK = true, CHARACTER_POINTS_CHANGED = true,
+    PLAYER_TALENT_UPDATE = true, PLAYER_DAMAGE_DONE_MODS = true, SPEED_UPDATE = true }
+
 -- id -> page definition.
 Window.pages = {}
 
@@ -298,6 +304,19 @@ function Window.Refresh(now)
     if def and def.Refresh and page then def.Refresh(page) end
 end
 
+local statsPending = false
+function Window.RefreshStats()
+    if statsPending then return end
+    statsPending = true
+    C_Timer.After(0, function()
+        statsPending = false
+        local f = ns.window
+        local def = f and f.current and Window.pages[f.current]
+        local page = def and f.pages[f.current]
+        if page and f:IsShown() and def.RefreshStats then def.RefreshStats(page) end
+    end)
+end
+
 -- The cursor changes on every unit or object the mouse passes over. Only
 -- picking up or dropping an item triggers a full refresh, since it can change
 -- bags and the ammo count. Swapping the held item only re-lights matching slots.
@@ -369,6 +388,7 @@ function Window.OnEvent(_, event, ...)
         DUI.Pad.Refresh(f)   -- A's hint follows a spell starting or stopping its wait for an item
         return
     end
+    if Window.STAT_EVENTS[event] then return Window.RefreshStats() end
     if not Window.Wants(f.current, event) then return end
     local def = f.current and Window.pages[f.current]
     if def and def.OnEvent then def.OnEvent(f.pages[f.current], event, ...) end
@@ -388,6 +408,7 @@ end
 local function listen(f)
     held = holding()   -- the opening refresh shows it
     for _, e in ipairs(Window.EVENTS) do register(f, e) end
+    for e in pairs(Window.STAT_EVENTS) do register(f, e) end
     for _, def in pairs(Window.pages) do
         for _, e in ipairs(def.events or {}) do register(f, e) end
         for _, e in ipairs(def.petEvents or {}) do register(f, e) end
