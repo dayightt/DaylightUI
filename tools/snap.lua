@@ -153,7 +153,17 @@ local RECIPES = {
         stub.FireEvent("PLAYER_TARGET_CHANGED")
         stub.EnterCombat()
     end },
-    portraitlooks = { about = "player and target faces, square portraits in a fight: [classic|socket],[normal|hairline|none],[square|wide|tall]", open = function(DUI, arg)
+    bgportrait = { about = "a battleground: you and an enemy player whose classes the game hides, class icons [round|square]", open = function(DUI, arg)
+        for _, id in ipairs({ "player", "target" }) do
+            if arg == "square" then DUI:Set("UnitFrames", id .. ".portraitShape", "square") end
+        end
+        stub.units.player.classHidden = true
+        stub.units.target = { name = "Moo", health = 640, maxHealth = 1000, reaction = 2, level = 60, isPlayer = true,
+                              class = "DRUID", classHidden = true, power = 40, maxPower = 100 }
+        stub.FireEvent("PLAYER_TARGET_CHANGED")
+        stub.EnterCombat()
+    end },
+    portraitlooks = { about ="player and target faces, square portraits in a fight: [classic|socket],[normal|hairline|none],[square|wide|tall]", open = function(DUI, arg)
         local look, width, box = string.match(arg or "", "^(%a*),?(%a*),?(%a*)$")
         for _, id in ipairs({ "player", "target" }) do
             DUI:Set("UnitFrames", id .. ".portrait", "2d")
@@ -208,6 +218,20 @@ local RECIPES = {
         end
         DUI:GetModule("UnitFrames").ns.Socket.Ask()
         return _G.DaylightUIAsk
+    end },
+    playerlevel = { about = "the player frame's level badge in test mode, cast bar and swing timers up: [ring|foot|any spot] [,classic]", open = function(DUI, arg)
+        local pos, look = (arg or ""):match("^([^,]*),?(.*)$")
+        DUI:Set("UnitFrames", "player.showLevel", true)
+        if pos ~= "" then DUI:Set("UnitFrames", "player.levelPos", pos) end
+        if look ~= "" then DUI:Set("UnitFrames", "player.portraitLook", look) end
+        stub.RunTimers()
+        DUI.SetTestMode(true)
+        stub.RunTimers()
+        local f = DUI:GetModule("UnitFrames").ns.frames.player
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetPoint("TOPLEFT", f, "TOPLEFT", -90, 60)
+        box:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 30, -70)
+        return box
     end },
     midcast = { about = "the player's cast bar between the frames, the swing timers fanning out under it", open = function(DUI)
         DUI:Set("UnitFrames", "playerCastbar.at", "middle")
@@ -535,7 +559,13 @@ local RECIPES = {
         local set = D.Current()
         D.AddChain(set, { 11, 12, 13 }, "icon", -60, -100)
         -- "panel": the group's background on, its rows on the Group tab.
-        if tab == "panel" then D.SetChainValue(set, 11, "panel", true); tab = "chain" end
+        if tab == "panel" then
+            D.SetChainValue(set, 11, "panel", true)
+            D.SetChainValue(set, 11, "panelBorderColor", "custom")
+            D.SetChainValue(set, 11, "panelBorderCustom", { 0.9, 0.5, 0.2 })
+            D.SetChainValue(set, 11, "panelGlow", "soft")
+            tab = "chain"
+        end
         Ed.Select(12)
         if tab then AB.CdmCard.SetTab(tab) end
         return _G.DaylightUICdmEditor
@@ -579,6 +609,19 @@ local RECIPES = {
         stub.RunTimers()
         stub.nameplates.Sample.zoom = 3     -- big enough to judge a 4 px bar
         DUI.OptionsPanel.Show(which == "friendly" and "Nameplates.friendly" or "Nameplates.bars")
+        return _G.DaylightUIOptions
+    end },
+    platecast = { about = "the nameplates' Cast Bar page, zoomed in [custom: the spell name centered and big, the time on the left as left / total]", open = function(DUI, which)
+        if which == "custom" then
+            DUI:Set("Nameplates", "castSpell.pos", "center")
+            DUI:Set("Nameplates", "castSpell.size", 13)
+            DUI:Set("Nameplates", "castSpell.color", { 1, 0.85, 0.5 })
+            DUI:Set("Nameplates", "castTime.pos", "left")
+            DUI:Set("Nameplates", "castTime.format", "total")
+        end
+        stub.RunTimers()
+        stub.nameplates.Sample.zoom = 2
+        DUI.OptionsPanel.Show("Nameplates.cast")
         return _G.DaylightUIOptions
     end },
     keys2 = { about = "Bind keys (Quick Keybind) with the Key 1 / Key 2 chips on Key 2, buttons with one and two keys", open = function(DUI)

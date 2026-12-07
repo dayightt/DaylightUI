@@ -105,6 +105,21 @@ function BarFx.Colors(s)
     return twoColors(Style.FillColors(s.bar:GetStatusBarTexture()))
 end
 
+-- Colors the player picked (accent, class, custom) rather than the bar's own.
+-- The styles that light the fill mix their light toward white so it glows on
+-- the bar's own colors; a picked color keeps only this share of that white, or
+-- it would come out too pale to see.
+BarFx.PICKED_WHITE = 0.3
+function BarFx.Picked(s)
+    local mode = BarFx.Get(s, "colors")
+    return mode ~= nil and mode ~= "bar"
+end
+
+-- How much white a style mixes into its light: its own amount, less when picked.
+function BarFx.White(s, k)
+    return BarFx.Picked(s) and k * BarFx.PICKED_WHITE or k
+end
+
 -- Every color Flow rolls when there are more than two (a custom gradient
 -- accent), left to right, or nil.
 function BarFx.Stops(s)

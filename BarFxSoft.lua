@@ -35,7 +35,14 @@ BarFx.TILE_WIDE, BarFx.TILE_THIN = 256, 128
 local WHITE, BLACK = { 1, 1, 1 }, { 0, 0, 0 }
 local Mix, Pin, Lean = BarFx.Mix, BarFx.Pin, BarFx.Lean
 
-local function hotOf(hi) return Mix(hi, BarFx.HOT, BarFx.HOT_MIX) end
+local function hotOf(s, hi) return Mix(hi, BarFx.HOT, BarFx.White(s, BarFx.HOT_MIX)) end
+
+-- Picked colors (BarFx.Picked): the first one, for the layers that take it.
+-- The bar's own colors: the second, as everywhere else.
+local function firstOf(s, lo, hi)
+    if BarFx.Picked(s) and lo then return lo end
+    return hi
+end
 
 -- ---- What every soft style is made of ----
 
@@ -452,10 +459,17 @@ BarFx.Add("slosh", function() return L["Slosh"] end, {
         hi = BarFx.LightOf(hi)
         masks(s, p)
         p.alpha = alpha
-        p.glowColor = Mix(hi, WHITE, 0.6)
+        p.glowColor = Mix(hi, WHITE, BarFx.White(s, 0.6))
         p.dim:SetVertexColor(0, 0, 0, 0)
-        p.rest[p.patterns[1].tex] = { WHITE, 0.50 }
-        p.rest[p.patterns[2].tex] = { WHITE, 0.38 }
+        -- The light in the water stays white on the bar's own colors; picked
+        -- ones tint it, the first color and the second each one pattern.
+        local first, second = WHITE, WHITE
+        if BarFx.Picked(s) then
+            first = Mix(firstOf(s, lo, hi), WHITE, BarFx.White(s, 0.6))
+            second = p.glowColor
+        end
+        p.rest[p.patterns[1].tex] = { first, 0.50 }
+        p.rest[p.patterns[2].tex] = { second, 0.38 }
         p.rest[p.bubbles] = { WHITE, BarFx.BUBBLES_REST, "bubbles" }
         p.rest[p.depth] = { WHITE, 1 }
         p.rest[p.dim] = { BLACK, 0, "dim" }
@@ -503,13 +517,14 @@ BarFx.Add("molten", function() return L["Molten"] end, {
     paint = function(s, p, lo, hi, alpha)
         hi = BarFx.LightOf(hi)
         masks(s, p)
-        local hot = hotOf(hi)
+        local hot = hotOf(s, hi)
+        local first = firstOf(s, lo, hi)
         p.alpha = alpha
-        p.lineColor = Mix(hi, WHITE, 0.3)
+        p.lineColor = Mix(first, WHITE, BarFx.White(s, 0.3))
         p.rest = {
             [p.patterns[1].tex] = { WHITE, 1 },   -- the crust is black in the image
             [p.patterns[2].tex] = { hot, 0.50, "seams" },
-            [p.patterns[3].tex] = { hot, 0.20, "seamsB" },
+            [p.patterns[3].tex] = { hotOf(s, first), 0.20, "seamsB" },
             [p.depth] = { WHITE, 1 },
             -- The end at half the mock-up's light: at full, a player bar's end washed out white.
             [p.glow] = { hot, 0.20, "glow" },
@@ -557,13 +572,14 @@ BarFx.Add("cinders", function() return L["Cinders"] end, {
     paint = function(s, p, lo, hi, alpha)
         hi = BarFx.LightOf(hi)
         masks(s, p)
-        local hot = hotOf(hi)
+        local hot = hotOf(s, hi)
+        local first = firstOf(s, lo, hi)
         p.alpha = alpha
-        p.lineColor = Mix(hi, WHITE, 0.3)
+        p.lineColor = Mix(first, WHITE, BarFx.White(s, 0.3))
         p.rest = {
             [p.depth] = { WHITE, 1 },
             -- The end at half the mock-up's light, like Molten's.
-            [p.glow] = { hot, 0.21, "glow" },
+            [p.glow] = { hotOf(s, first), 0.21, "glow" },
             [p.motes] = { hot, BarFx.MOTES_REST, "motes" },
             [p.bloom] = { hot, 0.30 },
         }

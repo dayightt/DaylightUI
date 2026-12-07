@@ -611,7 +611,8 @@ local inputMouse = {} -- each box's mouse state as last set (Chat.Input)
 
 local function placeInput(eb, at, rel, force)
     -- Daylight chat box: the game's edit box goes over its footer field.
-    local field = at == "bottom" and ns.Box.On() and ns.Box.HasFooter() and ns.Box.Field()
+    -- A plugin's own spot for it (API ChatInput) wins over the footer.
+    local field = ns.Box.On() and (ns.Box.InputFrame() or (at == "bottom" and ns.Box.HasFooter() and ns.Box.Field()))
     if field then
         if not force and anchoredTo(eb, field, 2) and ebAt[eb] == "field" then return end
         ebAt[eb] = "field"
@@ -681,7 +682,8 @@ function Chat.Layout()
     local inputH = Chat.InputAt() == "below" and (Chat.GAP + Chat.TAB_ROOM) or 0
     if not Chat.sizing then holder:SetSize(2 * inset + width, panelH + inputH) end
     -- Background on or off and its opacity (the border follows it).
-    panel:SetShown(cfg.panelShown)
+    -- A plugin standing in for the chat draws its own panel.
+    panel:SetShown(cfg.panelShown and not ns.Box.StoodIn())
     local s = Style.GetShell(panel)
     local back = Style.BackAlpha(LOOK)
     if s then s.opts.bgAlpha = back end
@@ -1040,6 +1042,16 @@ local function typing()
     return false
 end
 Chat.Typing = typing
+
+-- The box you type in now, else the main window's (where Enter opens).
+function Chat.TypingBox()
+    for eb in pairs(ebAt) do
+        local shown = eb:IsShown()
+        if (secret(shown) or shown) and focused(eb) then return eb end
+    end
+    local cf = _G.DEFAULT_CHAT_FRAME or _G.ChatFrame1
+    return type(cf) == "table" and (cf.editBox or _G[(cf.GetName and cf:GetName() or "") .. "EditBox"]) or nil
+end
 
 -- Typing anywhere in the chat: its edit box, or a reply on the whisper card (which
 -- is parented to the panel, so a fade would take it away mid-word).
@@ -1433,6 +1445,9 @@ function Chat.Build(mod)
         if scope == "Chat" and path == "sideHides" then Chat.WakeSide() end
     end)
     DUI.On("StyleChanged", function() Chat.Refresh(mod) end)
+    DUI.On("StandInChanged", function(what)
+        if what == "chat" then DUI.AfterCombat(function() Chat.Refresh(mod) end, "chat:standin") end
+    end)
     -- Controller mode on or off swaps the chat style (Box.On), at once.
     DUI.On("PadChanged", function() DUI.AfterCombat(function() Chat.Refresh(mod) end, "chat:pad") end)
     Chat.Refresh(mod)

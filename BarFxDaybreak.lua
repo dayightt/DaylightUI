@@ -127,6 +127,13 @@ local function lightOf(hi)
 end
 BarFx.DaybreakLight = lightOf
 
+-- A picked color, mostly itself with a little of the warm light, or it would
+-- come out nearly white like the bar's own.
+local function pickedLight(s, c)
+    local lift, w = BarFx.DAYBREAK_LIFT, BarFx.White(s, 1 - BarFx.DAYBREAK_MIX)
+    return c[1] + (lift[1] - c[1]) * w, c[2] + (lift[2] - c[2]) * w, c[3] + (lift[3] - c[3]) * w
+end
+
 local function paint(s, p, lo, hi, alpha)
     -- The bar's own colors unknown (secret, as on a health bar colored by its
     -- health): the accent's light, like Comet, so the bar still moves.
@@ -134,11 +141,17 @@ local function paint(s, p, lo, hi, alpha)
     local fill = s.bar:GetStatusBarTexture()
     for _, t in ipairs(p.layers) do Style.SameMasks(t, fill, true) end
     local r, g, b = lightOf(hi)
+    -- Picked colors: the sun in the second, a hit's or heal's light in the first.
+    local rr, rg, rb = r, g, b
+    if BarFx.Picked(s) then
+        r, g, b = pickedLight(s, hi)
+        rr, rg, rb = pickedLight(s, lo or hi)
+    end
     p.light = p.light or {}
-    p.light[1], p.light[2], p.light[3] = r, g, b
+    p.light[1], p.light[2], p.light[3] = rr, rg, rb
     p.idle:SetVertexColor(r, g, b, alpha)
     -- A reaction keeps the strength it started with, in the new color.
-    p.react:SetVertexColor(r, g, b, p.reactAlpha or alpha)
+    p.react:SetVertexColor(rr, rg, rb, p.reactAlpha or alpha)
     if p.phase and not BarFx.Get(s, "react") then clearReaction(s, p) end
 end
 

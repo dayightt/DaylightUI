@@ -2490,6 +2490,75 @@ T.test("nameplates: missing health opacity lets the world show through the empty
     if not ok then error(err, 0) end
 end)
 
+-- The empty part's color, without its alpha.
+local function backRGB(bar)
+    local r, g, b = DaylightUI.Style.BarBack(bar):GetVertexColor()
+    return { r, g, b }
+end
+
+T.test("nameplates: the empty part of health and power bars takes Bar background color and brightness, as on unit frames", function()
+    login()
+    DaylightUI:Set("general", "smoothBars", false)
+    local mob = stub.units.nameplate1
+    mob.power, mob.maxPower = 40, 100
+    local p = added("nameplate1")
+    DaylightUI:Set("Nameplates", "power", true)
+    stub.RunTimers()
+    local S = DaylightUI.Style
+    T.eq(DaylightUI:Get("Nameplates", "backMode"), "dim", "the dimmed bar color by default, as ever")
+    T.near(DaylightUI:Get("Nameplates", "backBrightness"), S.BAR_BACK_DIM, 0.001, "at the usual brightness")
+    local before, powerBefore = backRGB(p.health), backRGB(p.power.bar)
+    -- Twice the brightness: the empty part keeps the bar's color, twice as bright.
+    DaylightUI:Set("Nameplates", "backBrightness", S.BAR_BACK_DIM * 2)
+    stub.RunTimers()
+    local now = backRGB(p.health)
+    for i = 1, 3 do T.near(now[i], before[i] * 2, 0.002, "health back, channel " .. i) end
+    local pw = backRGB(p.power.bar)
+    for i = 1, 3 do T.near(pw[i], powerBefore[i] * 2, 0.002, "power back, channel " .. i) end
+    -- One color, on every way of coloring the bar.
+    DaylightUI:Set("Nameplates", "backColor", { 0.1, 0.2, 0.3 })
+    DaylightUI:Set("Nameplates", "backMode", "custom")
+    for _, mode in ipairs({ "classGradient", "class", "gradient", "custom", "customGradient" }) do
+        DaylightUI:Set("Nameplates", "healthColor", mode)
+        stub.RunTimers()
+        T.rgb(backRGB(p.health), { 0.1, 0.2, 0.3 }, mode)
+    end
+    T.rgb(backRGB(p.power.bar), { 0.1, 0.2, 0.3 }, "power")
+    stub.FireEvent("UNIT_FACTION", "nameplate1")
+    stub.RunTimers()
+    T.rgb(backRGB(p.health), { 0.1, 0.2, 0.3 }, "a repaint keeps it")
+    T.near(S.BarBack(p.health):GetAlpha(), S.BAR_BACK_ALPHA, 0.001, "at the usual opacity")
+    -- Back to the default: as before.
+    DaylightUI:Set("Nameplates", "backMode", "dim")
+    DaylightUI:Set("Nameplates", "backBrightness", S.BAR_BACK_DIM)
+    DaylightUI:Set("Nameplates", "healthColor", "class")
+    stub.RunTimers()
+    T.rgb(backRGB(p.health), before, "the usual look back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("nameplates: Bar background color reaches a threat-colored bar and a plugin's fill", function()
+    login()
+    local p = added("nameplate1")
+    DaylightUI:Set("Nameplates", "backColor", { 0.1, 0.2, 0.3 })
+    DaylightUI:Set("Nameplates", "backMode", "custom")
+    stub.RunTimers()
+    local Plate = stub.nameplates.Plate
+    local owned = Plate.Owned
+    Plate.Owned = function(part) return part == "healthFill" end
+    local ok, err = pcall(function()
+        Plate.UpdateBarColor(p)
+        T.rgb(backRGB(p.health), { 0.1, 0.2, 0.3 }, "a plugin's fill")
+    end)
+    Plate.Owned = owned
+    if not ok then error(err, 0) end
+    Plate.PaintThreatBar(p, Plate.Cfg(p))
+    T.rgb(backRGB(p.health), { 0.1, 0.2, 0.3 }, "a threat pair")
+    Plate.PaintKindBar(p.health, Plate.Cfg(p), { 0.9, 0.5, 0.1 })
+    T.rgb(backRGB(p.health), { 0.1, 0.2, 0.3 }, "a special mob's color")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: target arrows (off by default) point at your target from both sides or over it, and its name can be bigger", function()
     login()
     local p = added("nameplate1")

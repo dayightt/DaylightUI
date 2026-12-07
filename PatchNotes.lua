@@ -15,15 +15,17 @@ DUI.PatchNotes = {
         { "General", "Border glow: borders light up with a soft or neon glow, in your border's colors or your own. Set it for everything on General > Appearance, or give each frame, power bar, portrait, bar and the nameplates their own" },
         { "Unit frames", "Turn off the dark shading round the edge of a 2.0 portrait's picture (each frame's Portrait card)" },
         { "Unit frames", "Turn off the elite dragon (and a square portrait's gold frame) on the target to show the small elite crest instead, and drag the crest anywhere in Design mode" },
-        { "Unit frames", "A portrait or power bar moved off its frame can have its own fade, so it stays while the frame fades or fades on its own (each frame's Portrait fade and Power bar fade cards), or join a fade group on General > Fade" },
+        { "Unit frames", "A portrait or power bar moved off its frame can have its own fade, so it stays while the frame fades or fades on its own (each frame's Portrait fade and Power bar fade cards), or join a fade group on General > Fade. A power bar on its own can also fade when it's empty or full" },
         { "Plugins", "Plugins can show and change Daylight UI's settings in their own windows, and keep their own fonts when Daylight UI's font is on the game's text" },
+        { "Plugins", "Plugins can draw the whole chat their own way, with Daylight UI's tabs, filters, history and whispers still working underneath" },
         { "Nameplates", "Pick the color and brightness of the empty part of nameplate health and power bars, as on the unit frames (Nameplates > General, Size and look)" },
+        { "Nameplates", "Set the spell name and time on nameplate cast bars on their own: show or hide, size, position, nudge and color, and the time as left or left / total (Nameplates > Cast Bar, Cast bar text)" },
         { "Nameplates", "Nameplates can have their own borders and shadows, apart from the rest of the UI: thickness, corners, opacity, color and shadow (Nameplates > General, Borders and shadows)" },
         { "Cooldown Manager", "Group background: a panel behind a whole group of spells, like the action bars' Bar background, with its own color, padding and border: style, thickness, corners, shadow, color and glow (a group's card, Group tab)" },
     }, changed = {
         { "Cooldown Manager", "All the Cooldown Manager's icon settings (shape, border, glow, zoom, text and cooldown shade) are on its own options page now, not mixed in with the action bars" },
         { "General", "Color softness now softens your accent color instead of class, reaction and power colors, which keep the softness they had (General > Appearance, Color)" },
-        { "Tooltip", "Very simple tooltips have no border line above their color line: the class, enemy or item color is the top edge now" },
+        { "Tooltip", "Very simple tooltips and loot roll cards have no border line above their color line: the class, enemy or item color is the top edge now" },
     }, fixed = {
         { "Unit frames", "No more error on party and raid frames with class-colored health text after someone left the group" },
         { "Unit frames", "Players in a battleground show their class icon on the portrait, in your icon style and picks, not their face" },
@@ -38,7 +40,7 @@ DUI.PatchNotes = {
         { "Unit frames", "The level tag on a set-in portrait moves to the frame's top edge while a cast bar or swing timers hang under the frame, instead of covering them" },
         { "Action bars", "A button border thicker than 2px keeps the Border color you picked all the way through, instead of turning brown inside (black stays black)" },
         { "Tooltips", "After a dungeon fight, the little labels at the top of an item tooltip (Plate, Binds when picked up...) no longer run into each other" },
-        { "General", "Opening the world map, a profession or another game window no longer throws a blocked-action error after you closed one of Daylight UI's windows or used its button in the game menu" },
+        { "General", "Opening the world map, a profession or another game window no longer throws a blocked-action error after you closed one of Daylight UI's windows, opened your character window from the info panel or a currency in the bag, or used Daylight UI's button in the game menu" },
         { "Talents", "Switching talent sets from the talents window no longer drops the spells the switch teaches you again (Mind Flay, Devouring Plague...) over your macros and empty buttons" },
     } },
     { version = "2.6.4", date = "2026-12-06", summary = "Crisp angled bar ends, Slosh as liquid in glass, and a big batch of fixes.", changed = {
