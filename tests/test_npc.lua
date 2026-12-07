@@ -941,6 +941,35 @@ T.test("npc: the header's swap icon hands the talk to the game's window and it s
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The game fills its vendor as it shows, while it still waits shrunk under the
+-- aside holder, where words measure far too wide. Seen in game: after the swap
+-- the Merchant tab's line ran across the whole screen and prices were missing.
+T.test("npc: the swap hands over the open vendor with its tabs and prices at their real size", function()
+    stub.Load({ before = NW.world({}), skins = true })
+    local N = stub.npc.Window
+    NW.Merchant()
+    frame()
+    T.eq(MerchantFrame:GetParent(), DaylightUI.Win.Followers.aside, "held aside while ours shows")
+    T.truthy(MerchantFrameTab1:GetWidth() > 200, "the game sized its tab while shrunk")
+    N.frame.swap:Click()
+    frame(10)
+    T.eq(MerchantFrame:GetParent(), UIParent, "the game's vendor is back")
+    T.eq(#NW.Calls("CloseMerchant"), 0, "the same vendor")
+    for i, words in ipairs(NW.TAB_NAMES) do
+        T.eq(_G["MerchantFrameTab" .. i]:GetWidth(), #words * 7 + NW.TAB_SIDES, words .. " tab fits its word")
+    end
+    local water = MerchantItem1MoneyFrame   -- 25 copper
+    T.truthy(water.CopperButton:IsShown(), "a copper price shows")
+    T.eq(water.CopperButton:GetWidth(), 2 * 7 + NW.COIN_ICON)
+    local pack = MerchantItem3MoneyFrame    -- 2 gold 50 silver
+    T.truthy(pack.GoldButton:IsShown() and pack.SilverButton:IsShown(), "gold and silver both show")
+    T.truthy(MerchantMoneyFrame:GetWidth() < NW.MONEY_MAX, "your money is its real width")
+    local s = stub.skins.Kit.ShellOf(MerchantFrame)
+    T.truthy(s, "dressed in the Daylight UI look")
+    if s and s.radius then T.truthy(s.radius < 40, "its border and corners stay thin") end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("npc: switched off, the game's vendor's link switches back to Daylight UI's at once", function()
     local N = loadOff()
     T.isnil(N.frame, "nothing built while the game's are picked")
