@@ -1326,7 +1326,8 @@ local function strataRow(key, label, what, dis, more, withFrame)
 end
 
 -- The swing timer inside the cast bar (swing.inCast): one bar in the cast
--- bar's spot and size, so the group's own size and placement rows rest.
+-- bar's spot and size, with its border and layer, so the swing timer's own
+-- size, placement, border and detach rows rest.
 local function inCast(get)
     return get("swing.enabled") == true and get("swing.inCast") == true and get("playerCastbar.enabled") ~= false
 end
@@ -1338,16 +1339,6 @@ local function groupAttached(get) return get("swing.enabled") ~= true or get("sw
 -- rows at a time (swing.bars.<hand>), each with its own handle in /dui unlock.
 local SWING_HANDS = { { "main", "Main hand", "swing.mainHand" }, { "off", "Off hand", "swing.offHand" },
                       { "ranged", "Ranged", "swing.ranged" } }
-
--- Inside the cast bar the border and layer are the cast bar's too, unless a
--- hand detached on its own still wears the swing timer's.
-local function castBarOwns(get)
-    if not inCast(get) then return false end
-    for _, hand in ipairs(SWING_HANDS) do
-        if get("swing.bars." .. hand[1] .. ".detach") == true then return false end
-    end
-    return true
-end
 
 -- A card whose rows also rest while the rule holds.
 local function restWhile(card, rule)
@@ -1367,16 +1358,17 @@ local function swingBarCard()
         local function gone(get)
             return get("swing.enabled") ~= true or get(show) ~= true
         end
-        local function dis(get) return gone(get) or get(b("detach")) ~= true end
         -- Its own size and look rows appear once it's detached. While attached,
-        -- the group's rows above set those.
-        local function attached(get) return get(b("detach")) ~= true end
+        -- the group's rows above set those. Inside the cast bar every hand is
+        -- in the one bar, detached or not.
+        local function attached(get) return get(b("detach")) ~= true or inCast(get) end
+        local function dis(get) return gone(get) or attached(get) end
         -- Name and time apply while attached too, under the group's switch for both.
-        local function textOff(get) return gone(get) or (get(b("detach")) ~= true and get("swing.showText") ~= true) end
+        local function textOff(get) return gone(get) or (attached(get) and get("swing.showText") ~= true) end
         choices[#choices + 1] = { id = key, label = name, items = {
             { type = "toggle", key = b("detach"), label = "Detach the " .. lower .. " bar",
-              desc = "Takes the " .. lower .. " bar out of the group onto a handle of its own (/dui unlock), with the settings below. It rises into place as it fades in.",
-              disabled = gone },
+              desc = "Takes the " .. lower .. " bar out of the group onto a handle of its own (/dui unlock), with the settings below. It rises into place as it fades in. Not while the swing timer is inside the cast bar: every hand is in that one bar.",
+              disabled = function(get) return gone(get) or inCast(get) end },
             { type = "dropdown", key = b("visibility"), label = name .. " bar visibility",
               values = { swinging = "While swinging", combat = "In combat", always = "Always" },
               order = { "swinging", "combat", "always" },
@@ -3442,7 +3434,7 @@ ns.OPTIONS = { pages = {
               disabled = off("swing.enabled") },
             { type = "toggle", key = "swing.inCast", label = "Swing timer inside the cast bar", since = "2.8",
               search = "all in one single combined merge cast bar swing split",
-              desc = "One bar for swings and casts, in your cast bar's place and size. Your main hand fills it, an off hand splits it in two, a shot takes all of it, and a cast covers it until the cast ends. Move it with your cast bar in /dui unlock. When off, the swing timer keeps its own bars.",
+              desc = "One bar for swings and casts, in your cast bar's place and size. Your main hand fills it, an off hand splits it in two, a shot takes all of it, and a cast covers it until the cast ends. Move it with your cast bar in /dui unlock. Bars detached on their own join it too, and go back when this is off.",
               disabled = function(get) return get("swing.enabled") ~= true or get("playerCastbar.enabled") == false end },
             { type = "toggle", key = "swing.attach", invert = true, label = "Detach as group",
               desc = "Takes the bars out from under the player frame so you can move them together (/dui unlock); they slide out of their own box. When off, they hang under the player frame, under the cast bar while it hangs there, even with the cast bar detached. With your cast bar between your frame and the target's, they fan out under it instead, each a little wider.",
@@ -3481,11 +3473,11 @@ ns.OPTIONS = { pages = {
               desc = "Main hand at the bottom, the others above it. Only when detached as a group.",
               disabled = groupAttached },
             strataRow("swing.strata", "Swing timer layer", "The layer the swing timer draws in when detached, as a group or a bar on its own.",
-                function(get) return get("swing.enabled") ~= true or castBarOwns(get) end,
+                function(get) return get("swing.enabled") ~= true or inCast(get) end,
                 " Hung under the player frame or the cast bar, or inside the cast bar, it draws with them instead."),
         } },
         DaylightUI.Fade.Card("swing.fade.", nil, off("swing.enabled"), "Swing timer", { noFloat = true }),
-        restWhile(shellCard("swing", "swing.enabled", true), castBarOwns),
+        restWhile(shellCard("swing", "swing.enabled", true), inCast),
         DaylightUI.Options.BarFxCard({ module = "UnitFrames", choices = {
             { id = "swing", label = "Swing timer", base = "swing.barFx.", kind = "swing", gate = off("swing.enabled") },
         } }),

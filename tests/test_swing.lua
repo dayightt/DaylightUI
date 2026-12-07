@@ -1848,6 +1848,56 @@ T.test("swing in the cast bar: an instant shows while the bar is empty, and a sw
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("swing in the cast bar: hands detached on their own join the one bar, and go back when it is switched off", function()
+    local _, ns = login(function() stub.swing.speeds = { 2.6, 1.8, 0 } end, "default")
+    local h, cb = ns.swing, ns.playerCastbar
+    local r = rows(h)
+    local Movers = DaylightUI.Movers
+    -- Both hands on handles of their own, sized by hand, and instants on.
+    DaylightUI:Set("UnitFrames", "swing.bars.main.detach", true)
+    DaylightUI:Set("UnitFrames", "swing.bars.main.width", 200)
+    DaylightUI:Set("UnitFrames", "swing.bars.off.detach", true)
+    DaylightUI:Set("UnitFrames", "swing.bars.off.width", 110)
+    DaylightUI:Set("UnitFrames", "casts.instant", true)
+    stub.RunTimers()
+    T.truthy(r.main.alone and r.off.alone, "on their own to start with")
+    T.eq(r.main:GetParent(), r.main.pod)
+    DaylightUI:Set("UnitFrames", "swing.inCast", true)
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.falsy(r.main.alone, "the main hand is in the one bar"); T.falsy(r.off.alone, "and the off hand")
+    T.eq(r.main:GetParent(), h.inner); T.eq(r.off:GetParent(), h.inner)
+    T.falsy(r.main.pod:IsShown()); T.falsy(r.off.pod:IsShown(), "their own pieces are away")
+    T.truthy(Movers.Get(ns.Swing.MOVERS.main).suspended, "no handle of its own while inside")
+    T.truthy(Movers.Get(ns.Swing.MOVERS.off).suspended)
+    -- Mid swing with both hands: the bar is theirs, split in two.
+    stub.FireEvent("PLAYER_SWING", 2.6, Enum.PlayerSwingType.MainHand)
+    stub.FireEvent("PLAYER_SWING", 1.8, Enum.PlayerSwingType.OffHand)
+    settle(h)
+    T.truthy(h:IsShown(), "the one bar is up")
+    T.truthy(r.main:IsShown() and r.off:IsShown(), "both halves")
+    T.eq(h.split.p, 1, "split")
+    T.near(r.main:GetHeight(), select(5, ns.CastBar.BoxOut(cb)), 1e-6, "at the cast bar's height, not its own")
+    T.truthy(DaylightUI.Style.GetShell(r.main).opts.noBorder, "a fill inside the box's one border")
+    -- An instant pressed mid swing stays off the bar.
+    local undo = instants()
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 2136)
+    local instant, cover = cb.instant, h.cover.goal
+    undo()
+    T.isnil(instant, "no instant over the swings")
+    T.eq(cover, 0, "the swings stay up")
+    -- Switched off: each hand is back on its own handle, as it was set.
+    DaylightUI:Set("UnitFrames", "swing.inCast", false)
+    stub.RunTimers()
+    T.eq(DaylightUI:Get("UnitFrames", "swing.bars.main.detach"), true, "its detach switch was never touched")
+    T.truthy(r.main.alone and r.off.alone, "on their own again")
+    T.eq(r.main:GetParent(), r.main.pod); T.eq(r.off:GetParent(), r.off.pod)
+    T.near(r.main.pod:GetWidth(), 200, 1, "its own width"); T.near(r.off.pod:GetWidth(), 110, 1)
+    T.isnil(DaylightUI.Style.GetShell(r.main).opts.noBorder, "its own border again")
+    T.falsy(Movers.Get(ns.Swing.MOVERS.main).suspended, "and its handle")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("swing in the cast bar: the cast bar leaves at its fast fade, and the next cast is up at once", function()
     local _, ns = merged(nil, "always")
     local h, cb = ns.swing, ns.playerCastbar
@@ -1935,8 +1985,7 @@ T.test("swing timer options: inside the cast bar grays the rows it replaces; Sho
                        "swing.slant", "swing.ownAngle", "swing.showIcon", "swing.reverseFill", "swing.strata",
                        "swing.shell.own", "swing.shell.borderPx", "swing.shell.shadowPx" }
     local kept = { "swing.visibility", "swing.textSize", "swing.media.bar", "swing.media.font", "swing.fill",
-                   "swing.mainHand", "swing.offHand", "swing.ranged", "swing.showText", "swing.queue",
-                   "swing.bars.off.detach" }
+                   "swing.mainHand", "swing.offHand", "swing.ranged", "swing.showText", "swing.queue" }
     for _, key in ipairs(replaced) do T.falsy(gray(key), key .. ": live with the swing timer on its own") end
     DUI:Set("UnitFrames", "swing.inCast", true)
     for _, key in ipairs(replaced) do T.truthy(gray(key), key .. ": the cast bar decides it now") end
@@ -1944,11 +1993,23 @@ T.test("swing timer options: inside the cast bar grays the rows it replaces; Sho
     T.falsy(gray("casts.instant"), "instants still show while the bar is empty")
     T.truthy(row("casts.instant").item.desc:find("no swing is on it", 1, true), "Show instant casts says when")
     T.truthy(gray("personal.swing"), "nothing of its own to follow the personal display")
-    -- A hand detached on its own still wears the swing timer's border and layer.
+    -- A hand detached on its own is in the one bar too: its detach row rests,
+    -- its own size rows hide, and its name and time switches stay.
+    T.truthy(gray("swing.bars.off.detach"), "every hand is in the one bar")
+    T.truthy(row("swing.bars.off.detach").item.desc:find("inside the cast bar", 1, true), "and the row says why")
+    DUI:Set("UnitFrames", "swing.inCast", false)
     DUI:Set("UnitFrames", "swing.bars.off.detach", true)
-    T.falsy(gray("swing.shell.own")); T.falsy(gray("swing.shell.borderPx")); T.falsy(gray("swing.strata"))
-    T.truthy(gray("swing.width"), "the group's rows stay the cast bar's")
+    DUI:Set("UnitFrames", "swing.bars.main.detach", true)
+    -- The card shows the main hand's rows.
+    local wide = row("swing.bars.main.width")
+    T.falsy(O.IsHidden(wide.page, wide.item), "detached: its own width row shows")
+    DUI:Set("UnitFrames", "swing.inCast", true)
+    T.truthy(O.IsHidden(wide.page, wide.item), "inside the cast bar it has no size of its own")
+    T.truthy(gray("swing.shell.own")); T.truthy(gray("swing.shell.borderPx")); T.truthy(gray("swing.strata"))
+    T.falsy(gray("swing.bars.off.showName"), "its name switch still applies")
+    T.truthy(row("swing.inCast").item.desc:find("detached", 1, true), "the switch says detached bars join it")
     DUI:Set("UnitFrames", "swing.bars.off.detach", false)
+    DUI:Set("UnitFrames", "swing.bars.main.detach", false)
     -- Nothing to sit in, or nothing to put there.
     DUI:Set("UnitFrames", "playerCastbar.enabled", false)
     T.truthy(gray("swing.inCast"), "no cast bar")

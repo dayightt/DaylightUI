@@ -1748,8 +1748,7 @@ function ST.Layout(h, cfg, castbar, castCfg)
     local inside = merge and ST.MergeShell(h) or nil
     local bars = type(cfg.bars) == "table" and cfg.bars or {}
     for _, row in ipairs(h.rows) do
-        local b = bars[row.def.key]
-        local half = inside ~= nil and not (type(b) == "table" and b.detach == true)
+        local half = inside ~= nil
         if half then
             ns.UF.WriteShell(Style.GetShell(row), inside, nil)
         else
@@ -1805,12 +1804,13 @@ function ST.Layout(h, cfg, castbar, castCfg)
     -- Laid out with no slide under way: straight to where a cast up or none puts them.
     if not h.room:Moving() then h.room:Jump(castbar and castbar.up and 1 or 0) end
     -- Each bar detached on its own gets its own piece, mover
-    -- and settings (swing.bars.<hand>).
+    -- and settings (swing.bars.<hand>). Inside the cast bar every hand is in
+    -- the one bar: its detach switch waits until the swing timer is out again.
     local grouped = false
     for _, row in ipairs(h.rows) do
         local key = row.def.key
         local own = type(bars[key]) == "table" and bars[key] or nil
-        local alone = own ~= nil and own.detach == true
+        local alone = not merge and own ~= nil and own.detach == true
         if row.alone and not alone then
             -- Back in the group: its piece goes away and the row returns.
             row.pop:Jump(0)
