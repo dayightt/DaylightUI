@@ -197,6 +197,110 @@ T.test("ring: aggro's band color still wins on the band; the glow follows it onl
     T.truthy(j.glow.__vertexFromBoolean, "the client picks it")
 end)
 
+-- Your frame's "Red frame glow in combat" and "Red portrait glow in combat":
+-- whatever the Glow color, that glow turns red in a fight and back after it.
+-- Each has its own switch, apart from "Red ring in combat" (the outline).
+local TEAL = { 0.1, 0.8, 0.8 }
+local function redGlowWorld(set)
+    local DUI, ns = stub.Load({ module = true })
+    glowOn(DUI)
+    DUI:Set("general", "glowColor", "custom")
+    DUI:Set("general", "glowCustom", { TEAL[1], TEAL[2], TEAL[3] })
+    for k, v in pairs(set or {}) do DUI:Set("UnitFrames", "player." .. k, v) end
+    stub.RunTimers()
+    local f = player(DUI, ns)
+    return DUI, ns, f
+end
+
+-- The portrait's light: a ring set into the frame or detached has a join of
+-- its own, the classic ring lights its shadow.
+local function ringLight(ns, f)
+    local j = f.socketOn and ns.Socket.Join(f)
+    if j then return j.glow end
+    return f.portrait.shadow
+end
+
+local function fight(on)
+    if on then stub.EnterCombat() else stub.LeaveCombat() end
+    stub.RunTimers()
+end
+
+T.test("Red glow in combat: both off for every profile, and a fight leaves every glow in its own color", function()
+    local DUI, ns, f = redGlowWorld()
+    T.eq(DUI:Get("UnitFrames", "player.threatGlow"), false, "frame glow off")
+    T.eq(DUI:Get("UnitFrames", "player.threatRingGlow"), false, "portrait glow off")
+    fight(true)
+    local s = DUI.Style.GetShell(f)
+    T.rgb(rgbOf(s.glow.wide.LEFT), TEAL, "the frame's glow keeps its color")
+    T.truthy(ringLight(ns, f):IsShown(), "the portrait glows")
+    T.rgb(rgbOf(ringLight(ns, f)), TEAL, "in its own color")
+    T.eq(#stub.errors, 0)
+end)
+
+for _, case in ipairs({
+    { "set into the frame", {} },
+    { "detached", { portraitAt = "free" } },
+    { "classic ring", { portraitLook = "classic" } },
+}) do
+    T.test("Red portrait glow in combat, " .. case[1] .. ": only the portrait's glow turns red, the frame stays as it is", function()
+        local set = { threatRingGlow = true, showThreat = false }
+        for k, v in pairs(case[2]) do set[k] = v end
+        local DUI, ns, f = redGlowWorld(set)
+        local red = ns.UF.THREAT_COLORS.aggro
+        local s = DUI.Style.GetShell(f)
+        local light = ringLight(ns, f)
+        T.truthy(light:IsShown(), "the portrait glows")
+        T.rgb(rgbOf(light), TEAL, "its own color out of a fight")
+        fight(true)
+        T.rgb(rgbOf(ringLight(ns, f)), red, "red in the fight")
+        T.rgb(rgbOf(s.glow.wide.LEFT), TEAL, "the frame's glow keeps its color")
+        T.isnil(s.opts.borderColor, "the frame's outline stays normal")
+        T.rgb(rgbOf(s.border.LEFT), TEAL, "still lit by its own glow")
+        fight(false)
+        T.rgb(rgbOf(ringLight(ns, f)), TEAL, "back after the fight")
+        T.eq(#stub.errors, 0)
+    end)
+end
+
+T.test("Red frame glow in combat: the frame's glow and its name tab's turn red, the portrait's stays", function()
+    local DUI, ns, f = redGlowWorld({ threatGlow = true, showThreat = false })
+    local red = ns.UF.THREAT_COLORS.aggro
+    local s = DUI.Style.GetShell(f)
+    local ts = f.tab and f.tab:IsShown() and DUI.Style.GetShell(f.tab)
+    T.truthy(ts and ts.glow and ts.glow.on, "the name tab glows")
+    fight(true)
+    T.rgb(rgbOf(s.glow.wide.LEFT), red, "the frame's glow is red")
+    T.rgb(rgbOf(ts.glow.wide.LEFT), red, "the tab's too")
+    T.rgb(rgbOf(ringLight(ns, f)), TEAL, "the portrait's keeps its color")
+    fight(false)
+    T.rgb(rgbOf(s.glow.wide.LEFT), TEAL, "back after the fight")
+    T.rgb(rgbOf(ts.glow.wide.LEFT), TEAL, "the tab's too")
+    T.eq(#stub.errors, 0)
+end)
+
+T.test("Red glow in combat: turned on or off mid-fight, it shows once the fight ends; with the outline on too, all three are red", function()
+    local DUI, ns, f = redGlowWorld()
+    local red = ns.UF.THREAT_COLORS.aggro
+    local s = DUI.Style.GetShell(f)
+    fight(true)
+    DUI:Set("UnitFrames", "player.threatGlow", true)
+    DUI:Set("UnitFrames", "player.threatRingGlow", true)
+    stub.RunTimers()
+    fight(false)
+    T.rgb(rgbOf(s.glow.wide.LEFT), TEAL, "out of the fight, its own color")
+    fight(true)
+    T.rgb(rgbOf(s.glow.wide.LEFT), red, "the next fight: red")
+    T.rgb(rgbOf(ringLight(ns, f)), red, "the portrait's too")
+    T.rgb(rgbOf(s.border.LEFT), red, "the outline, from Red ring in combat")
+    DUI:Set("UnitFrames", "player.threatGlow", false)
+    stub.RunTimers()
+    fight(false)
+    fight(true)
+    T.rgb(rgbOf(s.glow.wide.LEFT), TEAL, "switched off: its own color in the next fight")
+    T.rgb(rgbOf(ringLight(ns, f)), red, "the portrait's still red")
+    T.eq(#stub.errors, 0)
+end)
+
 local ABW = require("abworld")
 local SHAPES = { "circle", "diamond", "hexagon", "octagon", "shield" }
 

@@ -1886,7 +1886,7 @@ function Style.PaintJoin(j, s)
     -- into a frame takes its end's color so it meets the frame's lit border.
     local spec = Glow and Glow.OfJoin(j, s)
     local lo, hi
-    if spec and not highlit then lo, hi = Glow.Colors(spec, s) end
+    if spec and not highlit then lo, hi = Glow.Colors(spec, s, j.glowOver) end
     j.litNow = lo and true or false
     local la = ba > 0 and 1 or 0
     local function paintLit(t)
@@ -1940,9 +1940,11 @@ function Style.PaintJoinGlow(j, s)
     local Glow = DUI.ShellGlow
     local spec = Glow and Glow.OfJoin(j, s)
     if not (spec and j.glow) then return end
-    local lo, hi = Glow.Colors(spec, s)
+    local over = j.glowOver
+    local lo, hi = Glow.Colors(spec, s, over)
     local c = j.side == "right" and hi or lo
-    local border = spec.color == "border"
+    -- A color its owner lights it in for now wins over aggro and a flag.
+    local border = spec.color == "border" and over == nil
     local aggro = border and j.color
     if aggro then c = j.color end
     local function paint(t, a)
@@ -1988,7 +1990,7 @@ function Style.JoinBandFromBoolean(j, s, flag, color)
     local spec = Glow and Glow.OfJoin(j, s)
     local o = s.opts
     if spec and not (o.borderColor or o.bandColor or o.borderPair) then
-        local lo, hi = Glow.Colors(spec, s)
+        local lo, hi = Glow.Colors(spec, s, j.glowOver)
         local e = j.side == "right" and hi or lo
         if j.sweep then e = { (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (lo[3] + hi[3]) / 2 } end
         local l = j.litRest

@@ -33,9 +33,9 @@ T.test("players get their class icon in a ring over the outer end", function()
     T.truthy(p.icon:GetWidth() > p.mask:GetWidth(), "overfills, cropped evenly by the round mask")
 end)
 
-T.test("NPCs with NPC icons off, and players whose class is secret, show their face", function()
+T.test("NPCs with NPC portraits off, and players whose class is secret, show their face", function()
     local DUI, ns = login()
-    DUI:Set("UnitFrames", "portraits.npcIcons", false)
+    DUI:Set("UnitFrames", "portraits.npc", false)
     local f = ns.frames.target
     stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, class = "WARRIOR" }
     ns.UF.UpdateAll(f, true)
@@ -2529,8 +2529,8 @@ T.test("in a fight, every frame draws its own face again when the client redraws
         stub.units.target = { name = "Ogre", guid = OGRE, isPlayer = false, reaction = 2, health = 5, maxHealth = 10 }
         stub.units.targettarget = { name = "Healy", guid = HEAL, isPlayer = true, class = "PRIEST", reaction = 5, health = 5, maxHealth = 10 }
     end)
-    -- The target keeps its default (an NPC's face, with NPC icons off); the others show faces too.
-    DUI:Set("UnitFrames", "portraits.npcIcons", false)
+    -- The target keeps its default (an NPC's face, with NPC portraits off); the others show faces too.
+    DUI:Set("UnitFrames", "portraits.npc", false)
     DUI:Set("UnitFrames", "focus.portrait", "2d")
     DUI:Set("UnitFrames", "targettarget.portrait", "2d")
     stub.RunTimers()
@@ -3081,5 +3081,49 @@ T.test("a portrait on its own can join a fade group, own fade switch on or off",
     F.LeaveGroup(id, member)
     settle()
     T.eq(h:GetAlpha(), 1, "out of the group: back with its frame")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("classic ring on a thick border: the corner caps it covers don't draw over it, its glow sits centered", function()
+    local DUI, ns = login()
+    local UF, Style = ns.UF, DUI.Style
+    -- A player's party: a hairline classic ring on a 7 px border rounded 10 px,
+    -- its own soft glow. The caps sit inside the border, so the ring covered
+    -- them, yet they drew over the class icon at the frame's end.
+    DUI:Set("UnitFrames", "player.portraitLook", "classic")
+    DUI:Set("UnitFrames", "player.portraitRingWidth", "hairline")
+    DUI:Set("UnitFrames", "player.portraitScale", 0.95)
+    DUI:Set("UnitFrames", "player.portraitX", -1)
+    DUI:Set("UnitFrames", "player.height", 36)
+    DUI:Set("UnitFrames", "player.shell.own", true)
+    DUI:Set("UnitFrames", "player.shell.borderPx", 7)
+    DUI:Set("UnitFrames", "player.shell.cornerPx", 10)
+    DUI:Set("UnitFrames", "player.glowPortrait.glowPart", "soft")
+    stub.RunTimers()
+    local f = ns.frames.player
+    UF.UpdateAll(f, true)
+    local s = Style.GetShell(f)
+    T.truthy(s.over and s.over:GetFrameLevel() > f.portrait:GetFrameLevel(), "the caps are over the ring")
+    local inner = f.spec.slant == "left" and "RIGHT" or "LEFT"
+    for key, cap in pairs(s.fillet) do
+        if string.find(key, inner) then
+            T.falsy(cap:IsShown(), key .. ": hidden under the ring")
+        else
+            T.truthy(cap:IsShown(), key .. ": the far end keeps its round corner")
+        end
+    end
+    -- The glow reaches as far past the ring at the top as at the bottom.
+    local p = f.portrait
+    T.truthy(p.shadow:IsShown())
+    local _, _, _, x, y = p.shadow:GetPoint(1)
+    T.eq(x, 0); T.eq(y, 0, "centered on the ring")
+    -- Its dark shadow keeps the drop.
+    DUI:Set("UnitFrames", "player.glowPortrait.glowPart", "off")
+    DUI:Set("UnitFrames", "player.portraitShadowFixed", true)
+    stub.RunTimers()
+    UF.UpdateAll(f, true)
+    T.truthy(p.shadow:IsShown())
+    _, _, _, x, y = p.shadow:GetPoint(1)
+    T.eq(y, -1, "a shadow falls a pixel down")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

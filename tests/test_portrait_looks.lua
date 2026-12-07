@@ -189,7 +189,7 @@ T.test("the target's face looks toward its bar, the player's stays, after a swap
     local c = DUI.Style.ICON_CROP
     local t, pl = ns.frames.target, ns.frames.player
     set(DUI, "player.portrait", "2d")
-    set(DUI, "portraits.npcIcons", false)   -- an NPC target shows its face
+    set(DUI, "portraits.npc", false)   -- an NPC target shows its face
     UF.UpdateAll(t, true)
     UF.UpdateAll(pl, true)
     local tc, pc = t.portrait.icon.__texCoord, pl.portrait.icon.__texCoord

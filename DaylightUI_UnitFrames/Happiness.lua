@@ -129,6 +129,8 @@ local function barTextures(f)
         add(f.overshield:GetStatusBarTexture())
         add(f.overshield.glow)
     end
+    -- A heal look's own pieces (HealLook.lua loads after this file).
+    if f.healLook then ns.HealLook.Clipped(f, add) end
     return t
 end
 

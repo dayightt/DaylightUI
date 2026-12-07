@@ -492,7 +492,7 @@ local function refreshSingle(s, width, maxH)
     ns.Sample.UseSettings(d)
     local f = s.f
     local cfg, text = ns.ConfigFor(d, f.spec)
-    f.iconStyle, f.classIcons, f.npcIcons = d.portraits.icons, d.portraits.classIcons, d.portraits.npcIcons
+    UF.WearIcons(f, d.portraits)
     f:SetScale(1)
     f:SetSize(2 * Pixel.Snap(f, cfg.width / 2), 2 * Pixel.Snap(f, cfg.height / 2))
     UF.Layout(f, cfg, text, true)
@@ -1113,7 +1113,13 @@ function PageSample.NewCasts(parent)
     function s.Refresh(width, maxH)
         for kind, h in pairs(s.bars) do if kind ~= s.view then h:Hide() end end
         s.bars[s.view] = s.bars[s.view] or castBar(s.frame, s.view)
-        return drawCast(s, s.bars[s.view], s.view, width, maxH, PageSample.CHIP_ROOM)
+        local used = drawCast(s, s.bars[s.view], s.view, width, maxH, PageSample.CHIP_ROOM)
+        -- Show instant casts just switched on: your bar plays one.
+        local d = db()
+        local on = type(d) == "table" and type(d.casts) == "table" and d.casts.instant == true
+        if on and s.instantWas == false and s.view == "player" then ns.CastBar.PlayInstant(s.bars.player) end
+        s.instantWas = on
+        return used
     end
     -- Display only: each bar's own settings are on its frame's page.
     function s.Parts() return {} end

@@ -344,7 +344,7 @@ end
 function Group:WearIcons(b)
     local _, _, d = self.opts.config()
     local p = d and d.portraits
-    b.iconStyle, b.classIcons, b.npcIcons = p and p.icons, p and p.classIcons, p and p.npcIcons
+    UF.WearIcons(b, p)
 end
 
 -- The button's aura containers: dispel and the aura groups. Containers on a

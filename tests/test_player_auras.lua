@@ -447,3 +447,64 @@ T.test("icons per row: a set number shapes the row and caps it by rows; 0 fits t
     DUI:Set("UnitFrames", "playerAuras.debuffPerRow", 0)
     T.eq(set.debuffRow, fits, "back to the frame's width")
 end)
+-- The player's buff row switched on with a filter, for the tests below:
+-- a setting changed on the options page reaches the icons already showing.
+local function playerBuffs(DUI, ns, filter)
+    DUI:Set("UnitFrames", "playerAuras.buffs", true)
+    DUI:Set("UnitFrames", "playerAuras.buffFilter", filter)
+    stub.RunTimers()
+    local c = ns.playerAuras and ns.playerAuras.buffs
+    T.truthy(c, "the player's buff row is made")
+    return c
+end
+
+for _, filter in ipairs({ "all", "mine" }) do
+    T.test("player buffs (" .. filter .. "): a size change reaches the icons", function()
+        local DUI, ns = login()
+        local c = playerBuffs(DUI, ns, filter)
+        local key = filter == "all" and "buffs" or "mine"
+        local g = c.__groups[key]
+        T.truthy(g and g.button, "the shown group has a button")
+        DUI:Set("UnitFrames", "playerAuras.buffSize", 34)
+        stub.RunTimers()
+        T.eq(g.layout.elementWidth, 34, "the layout")
+        T.eq(g.button:GetWidth(), 34, "the icon already made")
+    end)
+
+    T.test("player buffs (" .. filter .. "): time left off reaches the icons", function()
+        local DUI, ns = login()
+        local c = playerBuffs(DUI, ns, filter)
+        local key = filter == "all" and "buffs" or "mine"
+        local btn = c.__groups[key].button
+        DUI:Set("UnitFrames", "playerAuras.buffTimers", false)
+        stub.RunTimers()
+        T.eq(btn.__timeOpts.textFormatter, DUI.Style.DurationFormatter(0), "writes nothing")
+    end)
+end
+
+T.test("player buffs saved on (mine) at login: size and time left changes reach the icons", function()
+    local DUI, ns = login(function()
+        DaylightUIDB = nil
+    end)
+    DUI:Set("UnitFrames", "playerAuras.buffs", true)
+    DUI:Set("UnitFrames", "playerAuras.buffFilter", "mine")
+    DUI:Set("UnitFrames", "playerAuras.buffSize", 25)
+    DUI:Set("UnitFrames", "playerAuras.buffY", 2)
+    stub.RunTimers()
+    local sv = DaylightUIDB
+    sv.profileData[DUI.DB.ActiveName()].unsaved = nil
+    stub.FireEvent("PLAYER_LOGOUT")
+    DUI, ns = login(function() DaylightUIDB = sv end)
+    stub.RunTimers()
+    local c = ns.playerAuras.buffs
+    local g = c.__groups.mine
+    T.truthy(g and g.button, "the mine group is there")
+    T.eq(g.button:GetWidth(), 25, "built at the saved size")
+    DUI:Set("UnitFrames", "playerAuras.buffSize", 34)
+    stub.RunTimers()
+    T.eq(g.layout.elementWidth, 34, "the layout")
+    T.eq(g.button:GetWidth(), 34, "the icon")
+    DUI:Set("UnitFrames", "playerAuras.buffTimers", false)
+    stub.RunTimers()
+    T.eq(g.button.__timeOpts.textFormatter, DUI.Style.DurationFormatter(0), "time left off")
+end)

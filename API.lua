@@ -2097,6 +2097,35 @@ function View.AddGlowStyle(v, key, spec)
     return true
 end
 
+-- NPC portraits (1.27): me.AddNpcPortraits(key, { label, friendly, foes,
+-- foesMirror, size }) adds a set of NPC pictures to Unit Frames > Look > NPC
+-- portraits as "Plugin:key". friendly = one picture for every NPC you can't
+-- attack; foes = a 4 x 4 sheet where cell N is creature type ID N (the game
+-- picks the cell itself, so a secret type still draws); foesMirror = the same
+-- sheet flipped, for a portrait at a frame's right end; size = one cell's
+-- pixels. Called again, it updates the set.
+local npcPortraits = {}
+function Report.NpcPortraits() return npcPortraits end
+function View.AddNpcPortraits(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label) or not str(spec.friendly)
+        or not str(spec.foes) or type(spec.size) ~= "number" or spec.size <= 0 then
+        chat(L["%s: NPC portraits need a key, a label, a friendly picture, a sheet of foes and its cell size."], v.name)
+        return false
+    end
+    local full = v.name .. ":" .. key
+    local entry
+    for _, x in ipairs(npcPortraits) do if x.key == full then entry = x end end
+    if not entry then
+        entry = { key = full, owner = v.name }
+        npcPortraits[#npcPortraits + 1] = entry
+        Report.Count(v.name, "npcportraits")
+    end
+    entry.label, entry.friendly, entry.foes = spec.label, spec.friendly, spec.foes
+    entry.foesMirror, entry.size = str(spec.foesMirror), math.floor(spec.size + 0.5)
+    DUI.Fire("NpcPortraitsChanged")
+    return true
+end
+
 -- Shell styles (1.20): me.AddShellStyle(key, { label, desc, hide, layout, lean })
 -- adds a way to draw every shell (border, band, shadow, background, bevel) to
 -- General > Borders and shadows, as "Plugin:key". Daylight UI hides the piece

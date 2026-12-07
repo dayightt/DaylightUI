@@ -373,7 +373,7 @@ local function paintGap(socket, join, shell)
     local gspec = not (shell.opts.borderColor or shell.opts.bandColor or shell.opts.borderPair)
         and DUI.ShellGlow and DUI.ShellGlow.OfJoin(join, shell)
     if gspec then
-        local glo, ghi = DUI.ShellGlow.Colors(gspec, shell)
+        local glo, ghi = DUI.ShellGlow.Colors(gspec, shell, join.glowOver)
         bc = join.side == "right" and ghi or glo
     end
     DUI.Palette.Paint(socket.gap, "SetVertexColor", bc, 1)

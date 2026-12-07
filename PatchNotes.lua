@@ -13,7 +13,9 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Battlegrounds", "The battleground timers and start countdown bar can have their own borders, shadows and background (QoL > Battlegrounds)" },
-        { "Unit frames", "With Daylight UI's class icons, enemies show an icon for what they are (beast, undead, demon and more) and friendly NPCs a friendly one, instead of their face. Switch it on or off with Icons for NPCs (Unit Frames > Look > Class icons)" },
+        { "Unit frames", "NPC portraits: pick what NPCs show in every portrait, whatever the frame's own portrait is: their face, their 3D model, or Daylight UI's icons, where enemies show what they are (beast, undead, demon and more) and friendly NPCs a friendly one. Plugins like Chibi Portraits add their own (Unit Frames > Look > NPC portraits)" },
+        { "Unit frames", "Red glow in combat: your player frame's border glow and your portrait's glow can each turn red in a fight, whatever their glow color, apart from the red ring (Unit Frames > Player)" },
+        { "Unit frames", "New looks for a heal on its way: Glow tip fades in to a bright line that turns gold when the heal is bigger than the health missing, and Flow shows arrows drifting toward where the health will land. The flat block stays unless you pick one (Unit Frames > Look > Heals and shields > Incoming heal look)" },
     }, fixed = {
         { "General", "Borders with a lot of corner rounding no longer show a see-through line at the ends of each corner, or a dark wedge inside it on thick borders" },
         { "Unit frames", "With a frame's Layers changed, the power bar no longer covers the rounded corners of the frame's border" },

@@ -174,7 +174,7 @@ function Glow.Lit(s)
     if not spec then return nil end
     local o = s.opts
     if o.borderColor or o.bandColor or o.borderPair then return nil end
-    return Glow.Colors(spec, s)
+    return Glow.Colors(spec, s, o.glowOver)
 end
 
 local function isColor(c)
@@ -230,8 +230,10 @@ local function unitPair(key)
 end
 
 -- The glow's two ends ({ r, g, b } each, left and right; the same table for
--- one color). Never written into.
-function Glow.Colors(spec, s)
+-- one color). Never written into. over: a color its owner lights it in for
+-- now, whatever the Glow color (a unit frame's red in a fight).
+function Glow.Colors(spec, s, over)
+    if isColor(over) then return over, over end
     local mode = spec.color
     if mode == "accent" then return accentEnds(spec) end
     -- The unit's own pair: its owner names the pair (opts.glowKey, a key of
@@ -372,7 +374,7 @@ function Glow.Paint(s)
     if not g or not g.on then return end
     local spec = Glow.Of(s)
     if not spec then return end
-    local lo, hi = Glow.Colors(spec, s)
+    local lo, hi = Glow.Colors(spec, s, s.opts.glowOver)
     paintRing(g.wide, lo, hi, spec.a, spec.blend)
     if g.tight and spec.tight > 0 then paintRing(g.tight, lo, hi, spec.tight, spec.blend) end
     if g.core then

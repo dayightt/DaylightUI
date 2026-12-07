@@ -953,6 +953,7 @@ function Widget:SetColorTexture(r, g, b, a) self.__color = { r, g, b, a }; self.
 -- game). Tests opt in with stub.AlphaRule since older tests read SetAlpha's own value.
 function Widget:SetVertexColor(r, g, b, a)
     self.__vertex = { r, g, b, a }; self.__gradient = nil
+    self.__vertexFromBoolean = nil
     self.__vertexAlpha = stub.AlphaRule and rawget(self, "__type") == "Texture" and a or nil
 end
 -- The same one alpha reads back as the vertex color's 4th value, so a texture
@@ -980,7 +981,13 @@ function Widget:SetGradient(o, a, b)
     if not color(b) then error("bad argument #3 to 'SetGradient' (Usage: self:SetGradient(orientation, minColor, maxColor))", 2) end
     self.__gradient = { o, a, b }
 end
-function Widget:SetVertexColorFromBoolean(v, t, f) self.__vertexFromBoolean = { v, t, f } end
+-- Like the client, the color it picks really lands (true -> t, false -> f),
+-- and a plain SetVertexColor afterwards replaces it.
+function Widget:SetVertexColorFromBoolean(v, t, f)
+    local c = stub.Plain(v) and t or f
+    if type(c) == "table" and type(c.r) == "number" then self:SetVertexColor(c.r, c.g, c.b, c.a) end
+    self.__vertexFromBoolean = { v, t, f }
+end
 -- FontString
 function Widget:SetFont(path, size, flags, extra)
     -- SimpleHTML:SetFont(textType, fontFile, height [, flags])
@@ -1259,6 +1266,8 @@ do
     -- Tiling across: a texture repeated at its file's width instead of stretched.
     function Widget:SetHorizTile(on) self.__horizTile = on == true end
     function Widget:GetHorizTile() return self.__horizTile == true end
+    function Widget:SetVertTile(on) self.__vertTile = on == true end
+    function Widget:GetVertTile() return self.__vertTile == true end
 end
 -- As the client's Button:Click: PreClick, OnClick, PostClick, in order. A test's
 -- click counts as the player's, so it is a hardware event while its scripts run.
@@ -5254,7 +5263,7 @@ stub.MODULE_DIR = "DaylightUI_UnitFrames/"
 stub.ACTIONBARS_FILES = { "Defaults.lua", "Shape.lua", "Skin.lua", "Hide.lua", "Menus.lua", "Totems.lua", "Park.lua", "Paging.lua", "Buttons.lua", "Ping.lua", "RankUp.lua", "Keys.lua", "Small.lua", "PadSkin.lua", "Bars.lua",
                           "Cooldowns.lua", "BuffBars.lua", "CdmData.lua", "CdmTether.lua", "CdmSpells.lua", "CdmCustom.lua", "CdmEffects.lua", "CdmWindow.lua", "CdmRows.lua", "CdmOwn.lua",
                           "CdmAuras.lua", "CdmBars.lua", "CdmEditor.lua", "CdmCard.lua", "CdmImport.lua", "CdmSwitch.lua", "CdmGuide.lua", "Diag.lua", "Options.lua", "Module.lua" }
-stub.MODULE_FILES = { "Defaults.lua", "UnitFrames.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "Blizzard.lua",
+stub.MODULE_FILES = { "Defaults.lua", "UnitFrames.lua", "Colors.lua", "CastBar.lua", "Swing.lua", "HealSpells.lua", "AuraLists.lua", "Auras.lua", "AuraGroups.lua", "Indicators.lua", "Texts.lua", "Looks.lua", "Combo.lua", "Happiness.lua", "HealLook.lua", "Blizzard.lua",
                       "GroupParts.lua", "GroupPrivate.lua", "Group.lua", "Raid.lua", "PartyPets.lua", "PartyTargets.lua", "PartyCasts.lua", "Party.lua", "Arena.lua", "Leader.lua", "Pull.lua", "ClickCast.lua", "ClickBinder.lua", "ClickCastPage.lua", "AuraListsPage.lua", "PowerBar.lua", "FormModel.lua", "DruidBars.lua", "Personal.lua", "Arrive.lua", "Moments.lua", "Socket.lua", "Upgrade.lua", "Units.lua", "TestMode.lua", "Sample.lua", "PageSample.lua", "Sweep.lua", "Layers.lua", "Options.lua", "Module.lua" }
 
 -- Each file is read and compiled once per run (false = not on disk). Every Load

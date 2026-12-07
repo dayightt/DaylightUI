@@ -69,7 +69,7 @@ function Sample.Layout(box)
     for _, unit in ipairs(Sample.UNITS) do
         local f = box.frames[unit]
         local cfg, text = ns.ConfigFor(db, f.spec)
-        f.iconStyle, f.classIcons, f.npcIcons = db.portraits.icons, db.portraits.classIcons, db.portraits.npcIcons
+        UF.WearIcons(f, db.portraits)
         f:SetScale(1)
         f:SetSize(2 * Pixel.Snap(f, cfg.width / 2), 2 * Pixel.Snap(f, cfg.height / 2))
         UF.Layout(f, cfg, text, true)
@@ -147,7 +147,7 @@ function Sample.LayoutLooks(box, width)
         cfg.portraitLook = look.key
         cfg.portraitAt = "frame"
         cfg.style = "daylight"
-        f.iconStyle, f.classIcons, f.npcIcons = D.portraits.icons, D.portraits.classIcons, D.portraits.npcIcons
+        UF.WearIcons(f, D.portraits)
         f:SetScale(1)
         f:SetSize(2 * Pixel.Snap(f, cfg.width / 2), 2 * Pixel.Snap(f, cfg.height / 2))
         UF.Layout(f, cfg, text, true)

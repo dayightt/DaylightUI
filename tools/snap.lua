@@ -131,6 +131,40 @@ local RECIPES = {
         stub.FireEvent("UNIT_SPELLCAST_START", "player")
         stub.RunTimers()
     end },
+    heallook = { about = "an incoming heal on the player frame in a look: [glow|flow|flat][,over: bigger than the health missing][,raid: test mode's raid][,split: your heals in their own color]", open = function(DUI, arg)
+        local look, a, b = string.match(arg or "", "^(%a*),?(%a*),?(%a*)$")
+        local has = { [a or ""] = true, [b or ""] = true }
+        stub.HealCalc()
+        DUI:Set("UnitFrames", "colors.healStyle", (look ~= "" and look) or "glow")
+        if has.split then DUI:Set("UnitFrames", "colors.ownHealPaint", "custom") end
+        DUI:Set("UnitFrames", "player.portrait", "none")
+        if has.raid then
+            DUI.SetTestMode(true)
+            DUI.SetTestSolo({ "raid" })
+            stub.RunTimers()
+            local box = CreateFrame("Frame", nil, UIParent)
+            box:SetPoint("TOPLEFT", DUI:GetModule("UnitFrames").ns.Raid.holder, "TOPLEFT", -20, 20)
+            box:SetPoint("BOTTOMRIGHT", DUI:GetModule("UnitFrames").ns.Raid.holder, "BOTTOMRIGHT", 20, -20)
+            return box
+        end
+        local p = stub.units.player
+        p.maxHealth, p.absorbs = 1000, 0
+        if has.over then p.health, p.incoming = 840, 400 else p.health, p.incoming = 460, 240 end
+        if has.split then p.incomingMine = p.incoming / 2 end
+        stub.EnterCombat()
+        -- The fake game sizes nothing from its anchors, so the heal bars learn
+        -- the health bar's size here, as the client tells them.
+        local pf = DaylightUIFrame_player
+        local T = DUI.Pixel.Px(pf, DUI.Style.BorderPx(pf))
+        pf.health:GetScript("OnSizeChanged")(pf.health, pf:GetWidth() - 2 * T, pf:GetHeight() - 2 * T - pf.power:GetHeight() - 2)
+        stub.FireEvent("UNIT_HEALTH", "player")
+        stub.FireEvent("UNIT_HEAL_PREDICTION", "player")
+        stub.RunTimers()
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetPoint("TOPLEFT", DaylightUIFrame_player, "TOPLEFT", -30, 30)
+        box:SetPoint("BOTTOMRIGHT", DaylightUIFrame_player, "BOTTOMRIGHT", 60, -30)
+        return box
+    end },
     portraits = { about ="player and target in a fight, Socket: [round|square|angled|classic|free][,border px][,light]", open = function(DUI, arg)
         local how, px, ring, nolevel, grad = string.match(arg or "", "^(%a*),?(%d*),?(%a*),?(%a*),?(%a*)$")
         if grad == "grad" then
@@ -152,6 +186,71 @@ local RECIPES = {
                               class = "WARRIOR", power = 40, maxPower = 100, classification = how == "classic" and "elite" or nil }
         stub.FireEvent("PLAYER_TARGET_CHANGED")
         stub.EnterCombat()
+    end },
+    redglow = { about = "the player in a fight, Soft glow in one teal color: [frame|ring|both|none] red glows,[free|classic],[noring: no red ring]", open = function(DUI, arg)
+        local which, where, noring = string.match(arg or "", "^(%a*),?(%a*),?(%a*)$")
+        DUI:Set("general", "glow", "soft")
+        DUI:Set("general", "glowColor", "custom")
+        DUI:Set("general", "glowCustom", { 0.1, 0.8, 0.8 })
+        DUI:Set("UnitFrames", "player.threatGlow", which == "frame" or which == "both")
+        DUI:Set("UnitFrames", "player.threatRingGlow", which == "ring" or which == "both")
+        DUI:Set("UnitFrames", "player.showThreat", noring ~= "noring")
+        if where == "free" then DUI:Set("UnitFrames", "player.portraitAt", "free") end
+        if where == "classic" then DUI:Set("UnitFrames", "player.portraitLook", "classic") end
+        stub.EnterCombat()
+    end },
+    partyglow = { about = "test mode's party with a border glow round its portraits: [soft|neon|...][,classic|thin: thin ring, no line, straight|hairline: a classic hairline ring with its own glow]", open = function(DUI, arg)
+        local style, how = string.match(arg or "", "^(%a*),?(%a*)$")
+        if how == "classic" then DUI:Set("UnitFrames", "party.portraitLook", "classic") end
+        if how == "thin" then
+            DUI:Set("UnitFrames", "party.portraitRingWidth", "thin")
+            DUI:Set("UnitFrames", "party.portraitRingLine", false)
+            DUI:Set("UnitFrames", "party.portraitShade", false)
+            DUI:Set("UnitFrames", "party.slant", false)
+        end
+        if how == "hairline" then
+            -- A classic hairline ring with its own soft glow in the unit's
+            -- color, on a thick accent border, as a player had it.
+            DUI:Set("general", "accent", "customGradient")
+            DUI:Set("general", "accentGradient.c1", { 0.51, 0.23, 0.67 })
+            DUI:Set("general", "accentGradient.c2", { 0.25, 0.63, 0.64 })
+            DUI:Set("general", "borderColor", "accent")
+            DUI:Set("general", "borderPx", 4)
+            DUI:Set("general", "shadowPx", 0)
+            DUI:Set("general", "heavyBorder", false)
+            DUI:Set("UnitFrames", "party.portraitLook", "classic")
+            DUI:Set("UnitFrames", "party.portraitRingWidth", "hairline")
+            DUI:Set("UnitFrames", "party.portraitRingLine", false)
+            DUI:Set("UnitFrames", "party.portraitRing", "light")
+            DUI:Set("UnitFrames", "party.portraitShade", false)
+            DUI:Set("UnitFrames", "party.slant", false)
+            DUI:Set("UnitFrames", "party.glowPortrait.glowColor", "unit")
+            DUI:Set("UnitFrames", "party.glowPortrait.glowPart", "soft")
+            DUI:Set("UnitFrames", "party.shell.borderPx", 7)
+            DUI:Set("UnitFrames", "party.shell.cornerPx", 10)
+            DUI:Set("UnitFrames", "party.shell.shadowPx", 3)
+        end
+        -- Test mode closes in a fight, so the glow without glowSetUp's pull.
+        style = style ~= "" and style or "soft"
+        DUI:Set("general", "glow", style)
+        DUI:Set("general", "glowPx", DUI.ShellGlow.PRESETS[style].px)
+        DUI:Set("general", "glowAlpha", DUI.ShellGlow.PRESETS[style].a)
+        stub.RunTimers()
+        DUI.SetTestSolo({ "party" })
+        stub.RunTimers()
+        local holder = DUI:GetModule("UnitFrames").ns.Party.holder
+        do local ns=DUI:GetModule("UnitFrames").ns; local f=ns.Party.preview[2]
+          local s=DUI.Style.GetShell(f)
+          local out={"tile="..f:GetFrameLevel(), "shell="..s:GetFrameLevel(), "caps="..(s.over and s.over:GetFrameLevel() or -1)}
+          for _,k in ipairs({"portrait","health","power","overlay","status","socket","tab","glowBox","textFrame"}) do
+            local x=f[k]; if type(x)=="table" and x.GetFrameLevel then out[#out+1]=k.."="..x:GetFrameLevel() end end
+          for i,c in ipairs({s:GetChildren()}) do out[#out+1]="shellkid"..i.."="..c:GetFrameLevel() end
+          print("LEVELS "..table.concat(out," "))
+        end
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetPoint("TOPLEFT", holder, "TOPLEFT", -40, 30)
+        box:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", 20, -30)
+        return box
     end },
     bgportrait = { about = "a battleground: you and an enemy player whose classes the game hides, class icons [round|square]", open = function(DUI, arg)
         for _, id in ipairs({ "player", "target" }) do
@@ -1701,6 +1800,10 @@ local function dump(w)
     d.desaturated = rawget(w, "__desaturated")
     d.atlas = rawget(w, "__atlas")
     d.wrap = rawget(w, "__wrap")
+    d.horizTile, d.vertTile = rawget(w, "__horizTile") or nil, rawget(w, "__vertTile") or nil
+    -- A leaned texture: how far its top and bottom corners are moved sideways.
+    local vo = rawget(w, "__vertexOffsets")
+    if vo then d.lean = { plain(vo[1] and vo[1][1]) or 0, plain(vo[2] and vo[2][1]) or 0 } end
     if rawget(w, "__masks") then
         d.masks = {}
         for _, m in ipairs(w.__masks) do d.masks[#d.masks + 1] = idOf(m) end

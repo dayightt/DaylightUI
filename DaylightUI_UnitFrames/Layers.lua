@@ -70,8 +70,11 @@ end
 local HEALTH = part("health", "Health bar", function(f) return f.health end,
     { glue = function(f)
         local heals, others, absorbs, mood = f.heals, f.healsOther, f.absorbs, happinessOf(f)
+        -- A heal look's own bars, once one is picked.
+        local fit, fitWedge, fitOther, otherWedge, lineGate, glowGate = ns.HealLook.Frames(f)
         return { DUI.Style.GetShell(f), heals, heals and heals.wedge, others, others and others.wedge,
-                 absorbs, absorbs and absorbs.wedge, f.healAbsorbs, f.overshield, mood and mood.band }
+                 absorbs, absorbs and absorbs.wedge, f.healAbsorbs, f.overshield, mood and mood.band,
+                 fit, fitWedge, fitOther, otherWedge, lineGate, glowGate }
     end })
 local function power(unit)
     return part("power", "Power bar", function(f) return f.freePower and powerFree(unit) and f.freePower or f.power end,

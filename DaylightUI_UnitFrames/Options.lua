@@ -2439,6 +2439,14 @@ local function framePage(id, label, desc, opts)
         extras[#extras + 1] = { type = "toggle", key = k("showThreat"), label = "Red ring in combat",
             desc = "Your portrait ring, or your name tab without a portrait, turns red while you're in combat.",
             disabled = shown }
+        extras[#extras + 1] = { type = "toggle", key = k("threatGlow"), label = "Red frame glow in combat", since = "2.8",
+            search = "border glow aggro",
+            desc = "Your frame's border glow, and its name tab's, turns red while you're in combat, whatever its Glow color. Needs a Border glow on the frame (here or on General).",
+            disabled = shown }
+        extras[#extras + 1] = { type = "toggle", key = k("threatRingGlow"), label = "Red portrait glow in combat", since = "2.8",
+            search = "border glow aggro ring",
+            desc = "Your portrait's border glow turns red while you're in combat, set into the frame or on its own, whatever its Glow color. Needs a Border glow on the portrait.",
+            disabled = function(get) return shown(get) or get(k("portrait")) == "none" end }
     end
     if opts.groupThreat then
         extras[#extras + 1] = { type = "toggle", key = k("showThreat"), label = "Aggro colors",
@@ -3234,6 +3242,9 @@ ns.OPTIONS = { pages = {
         { label = "Heals and shields", desc = "The bars that hang off the end of the health for incoming heals and absorb shields. An overshield (a shield bigger than the health missing) follows the shield.", items = {
             { type = "color", key = "colors.healColor", label = "Incoming heals",
               desc = "The color of the stretch past the health for heals on their way. With your heals in their own color, this is everyone else's." },
+            { type = "dropdown", key = "colors.healStyle", label = "Incoming heal look", since = "2.8",
+              values = { flat = "Flat", glow = "Glow tip", flow = "Flow" }, order = { "flat", "glow", "flow" },
+              desc = "How a heal on its way is drawn past the health. Flat is a solid block. Glow tip fades in and ends in a bright line, and a heal bigger than the health missing turns the line gold. Flow is a dim stretch with arrows drifting toward where the health will land." },
             { type = "dropdown", key = "colors.ownHealPaint", label = "Your heals", since = "2.5",
               values = { heals = "Same as incoming heals", custom = "One color" }, order = { "heals", "custom" },
               desc = "Your own heals on their way in the incoming heals' color, or in a color of their own, shown before everyone else's." },
@@ -3287,9 +3298,6 @@ ns.OPTIONS = { pages = {
               choices = UF.IconStyleChoices,
               desc = "Daylight UI's own icons, the Classic class icons, or with the Jiberish Fabled Icons addon installed, its Fabled styles "
                   .. "(art by JiberishUI and its artists, read from that addon's own folder)." },
-            { type = "toggle", key = "portraits.npcIcons", label = "Icons for NPCs", since = "2.8",
-              desc = "Creatures you can fight show an icon for their kind (beast, undead, demon and more), and friendly NPCs a friendly one. Off: they show their face.",
-              hidden = function(get) local s = get("portraits.icons"); return s ~= "daylight" and s ~= "chibi" end },
             { type = "text", label = function()
                 if UF.HasIconPack() then
                     return DaylightUI.L["Jiberish Fabled Icons is installed. Pick an icon for each class below, any style or one of its specs. The first icon on each line follows the Icon style."]
@@ -3297,6 +3305,15 @@ ns.OPTIONS = { pages = {
                 return DaylightUI.L["Install the Jiberish Fabled Icons addon to unlock more class icon styles."]
             end },
             classIconPicker,
+        } },
+        { label = "NPC portraits", desc = "What NPCs show in the portrait of every frame that has one, whatever that frame's own portrait is.", items = {
+            { type = "toggle", key = "portraits.npc", label = "Own portraits for NPCs", since = "2.8",
+              desc = "NPCs show the portrait picked below on every frame. When off, each frame shows NPCs the way its own portrait setting does." },
+            { type = "dropdown", key = "portraits.npcLook", label = "NPC portrait", since = "2.8",
+              choices = UF.NpcLookChoices,
+              desc = "The NPC's face, its 3D model, or icons: creatures you can fight show an icon for their kind (beast, undead, demon and more), "
+                  .. "and friendly NPCs a friendly one. Plugins such as Chibi Portraits add their own icons here.",
+              disabled = function(get) return get("portraits.npc") ~= true end },
         } },
     } },
 
@@ -3315,6 +3332,10 @@ ns.OPTIONS = { pages = {
               desc = "When a cast is interrupted, the bar stays full for a moment and says Interrupted." },
             { type = "toggle", key = "casts.channelTicks", label = "Channel ticks", since = "2.2.2",
               desc = "Thin lines on your cast bar where each tick of a channel lands (Drain Life, Mind Flay, Arcane Missiles, Penance...), so you can stop it right after one." },
+            { type = "toggle", key = "casts.instant", label = "Show instant casts", since = "2.8",
+              search = "instant gcd global cooldown",
+              desc = "Your cast bar also comes out for spells with no cast time: full, then emptying over the global cooldown. A real cast still fills up.",
+              disabled = off("playerCastbar.enabled") },
             { type = "button", label = "Cast bar gradients", text = "Edit",
               desc = "Opens the Gradients page, where the Casts pairs are.",
               hidden = fillIsNot("casts.fill", "pair"),

@@ -802,37 +802,84 @@ end
 
 local function isSecret(v) return issecretvalue ~= nil and issecretvalue(v) end
 
--- NPC icons with Daylight UI's own icon style: a creature icon for anything
--- you can attack, by its creature type, and one friendly icon for the rest.
--- The type icons sit on a 4 x 4 sheet where cell N is creature type ID N, so a
--- type the game keeps secret (PvP, restricted maps) still picks its cell, since
+-- NPC portraits: one pick for what NPCs show on every frame with a portrait,
+-- over the frame's own portrait setting: their face, their model, or a set of
+-- icons (Daylight UI's own, or a plugin's from DaylightUI.API's
+-- AddNpcPortraits). An icon set is a creature icon for anything you can
+-- attack, by its creature type, and one friendly icon for the rest. The type
+-- icons sit on a 4 x 4 sheet where cell N is creature type ID N, so a type the
+-- game keeps secret (PvP, restricted maps) still picks its cell, since
 -- SetSpriteSheetCell takes a secret cell. Types without an icon of their own
 -- share the nearest one, and "Not specified" is the plain hostile icon. A
 -- mirrored copy of the sheet serves a portrait at a frame's right end.
-UF.NPC_SHEET, UF.NPC_SHEET_FLIP = "npc\\sheet.png", "npc\\sheet-flip.png"
-UF.NPC_FRIENDLY = "npc\\friendly.png"
-UF.NPC_CELLS, UF.NPC_CELL_PX, UF.NPC_UNKNOWN = 16, 256, 10
+UF.NPC_CELLS, UF.NPC_UNKNOWN = 16, 10
+UF.NPC_ICONS = {
+    daylight = { friendly = DUI.MEDIA .. "npc\\friendly.png", foes = DUI.MEDIA .. "npc\\sheet.png",
+                 foesMirror = DUI.MEDIA .. "npc\\sheet-flip.png", size = 256 },
+}
+-- Menu words, translated by the options window like every menu's.
+UF.NPC_LOOKS = { ["2d"] = "2D portrait", ["3d"] = "3D portrait", daylight = "Daylight UI icons" }
+UF.NPC_LOOK_ORDER = { "2d", "3d", "daylight" }
 
--- Puts u's NPC icon on tex and returns true, or returns false when f's
--- portraits show faces for NPCs (a player, another icon style, the setting off).
-function UF.NpcIcon(f, tex, u, mirror)
-    if f.npcIcons == false or (f.iconStyle or "daylight") ~= "daylight" or type(u) ~= "string" then return false end
+local function pluginNpcSets()
+    local R = DUI.APIReport
+    return type(R) == "table" and R.NpcPortraits and R.NpcPortraits() or {}
+end
+
+-- The NPC portrait menu: the built-in looks, then each plugin's sets. A saved
+-- pick whose plugin is off still reads by its name.
+function UF.NpcLookChoices()
+    local values, order = {}, {}
+    for _, k in ipairs(UF.NPC_LOOK_ORDER) do values[k], order[#order + 1] = UF.NPC_LOOKS[k], k end
+    for _, s in ipairs(pluginNpcSets()) do values[s.key], order[#order + 1] = s.label, s.key end
+    local saved = DUI:Get("UnitFrames", "portraits.npcLook")
+    if type(saved) == "string" and not values[saved] then values[saved] = saved:match(":(.+)$") or saved end
+    return values, order
+end
+
+-- The icon set for a pick: Daylight UI's own, or a plugin's. A plugin that's
+-- off leaves Daylight UI's in its place until it's back.
+function UF.NpcIconSet(look)
+    for _, s in ipairs(pluginNpcSets()) do
+        if s.key == look then return s end
+    end
+    return UF.NPC_ICONS[look] or UF.NPC_ICONS.daylight
+end
+
+-- What u shows in f's portrait as an NPC: "2d", "3d", "icons", or nil when the
+-- frame shows it its own way (NPC portraits off, a player, a sample).
+function UF.NpcLook(f, u)
+    local look = f.npcLook
+    if type(look) ~= "string" or f.test or type(u) ~= "string" then return nil end
     local isPlayer = UnitIsPlayer(u)
-    if isSecret(isPlayer) or isPlayer ~= false or UnitExists(u) ~= true then return false end
+    if isSecret(isPlayer) or isPlayer ~= false or UnitExists(u) ~= true then return nil end
+    if look == "2d" or look == "3d" then return look end
+    return "icons"
+end
+
+-- Puts u's NPC icon from f's picked set on tex.
+function UF.NpcIcon(f, tex, u, mirror)
+    local set = UF.NpcIconSet(f.npcLook)
     local attack = UnitCanAttack("player", u)
     if isSecret(attack) or attack ~= true then
-        tex:SetTexture(DUI.MEDIA .. UF.NPC_FRIENDLY)
+        tex:SetTexture(set.friendly)
         if mirror then tex:SetTexCoord(1, 0, 0, 1) else tex:SetTexCoord(0, 1, 0, 1) end
-        return true
+        return
     end
     local _, id = UnitCreatureType(u)
     if not isSecret(id) and (type(id) ~= "number" or id < 1 or id > UF.NPC_CELLS or id % 1 ~= 0) then
         id = UF.NPC_UNKNOWN
     end
-    tex:SetTexture(DUI.MEDIA .. (mirror and UF.NPC_SHEET_FLIP or UF.NPC_SHEET))
-    local px = UF.NPC_CELL_PX
-    tex:SetSpriteSheetCell(id, 4, 4, px, px)
-    return true
+    tex:SetTexture(mirror and set.foesMirror or set.foes)
+    tex:SetSpriteSheetCell(id, 4, 4, set.size, set.size)
+end
+
+-- Hands a frame the portrait settings it draws with (portraits = the saved
+-- portraits table, nil for none).
+function UF.WearIcons(f, portraits)
+    local p = type(portraits) == "table" and portraits or nil
+    f.iconStyle, f.classIcons = p and p.icons, p and p.classIcons
+    f.npcLook = p and p.npc == true and (p.npcLook or "daylight") or nil
 end
 
 -- For other areas (chat whisper portraits): a class's icon as the unit frames'
@@ -2073,6 +2120,7 @@ function UF.Layout(f, cfg, text, keepSize)
         if f.cost then f.cost:Hide() end
     end
     f.showThreat = cfg.showThreat ~= false
+    f.threatGlow, f.threatRingGlow = cfg.threatGlow == true, cfg.threatRingGlow == true
     f.threatKept = nil   -- a new layout or setting: the threat look is drawn again
     UF.LayoutPrediction(f)
 
@@ -2791,7 +2839,7 @@ function UF.LayoutPortrait(f, cfg)
     p.shadow:SetShown(not socket and (ringGlow or type(shadowK) == "number") and true or false)
     if ringGlow then
         -- The ring sweeps the glow's two colors across itself, its light too.
-        local lo, hi = DUI.ShellGlow.Colors(ringGlow, Style.GetShell(f))
+        local lo, hi = DUI.ShellGlow.Colors(ringGlow, Style.GetShell(f), f.ringGlowOver)
         DUI.ShellGlow.PaintOne(p.shadow, lo, hi, ringGlow.a)
         p.shadow:SetBlendMode(ringGlow.blend)
     else
@@ -2820,7 +2868,10 @@ function UF.LayoutPortrait(f, cfg)
     -- ring's end they're removed once the ring reaches past the corner's curve
     -- along the bar's top and bottom edges (a small ring leaves them showing).
     -- A square's inner side is straight, so it covers them all the way down.
-    local top = f:GetHeight() / 2 + math.abs(f.portraitY)
+    -- The caps sit inside the border, so a thick border's are well within a
+    -- ring that doesn't reach past the corner along the frame's outer edge.
+    local T = shell and Pixel.Px(f, Style.BorderPx(f)) or 0
+    local top = f:GetHeight() / 2 + math.abs(f.portraitY) - T
     local corner = Pixel.Px(f, shell and shell.opts.cornerPx or DUI:Get("general", "cornerPx") or 0)
     local along = shapeArt and (half + D) or math.sqrt(math.max(0, R * R - top * top))
     if shell and half > top and along - off >= corner then
@@ -2982,7 +3033,7 @@ function UF.PaintRing(f)
         -- A plugin colors the ring; the threat band and pulse over it stay.
     elseif glow then
         -- The border glow lights the ring itself, in its two colors.
-        local glo, ghi = DUI.ShellGlow.Colors(glow, Style.GetShell(f))
+        local glo, ghi = DUI.ShellGlow.Colors(glow, Style.GetShell(f), f.ringGlowOver)
         p.ring:SetTexture(lit)
         DUI.ShellGlow.PaintOne(p.ring, glo, ghi, 1)
         -- Its light too, which the layout painted for the unit it had then.
@@ -3126,6 +3177,17 @@ function UF.UpdateBackdrop(f)
         Style.Gradient(b.fade, "HORIZONTAL", k[1], k[2], k[3], 0, k[1], k[2], k[3], 1)
     end
     local mode = f.backdropMode
+    -- An NPC wears the NPC portrait pick over the frame's own.
+    local npc = not sample and mode ~= "none" and UF.NpcLook(f, u)
+    if npc == "icons" then
+        UF.NpcIcon(f, b.art, u, outerRight)
+        b.model:Hide()
+        b.art:Show()
+        b.fade:Show()
+        return
+    elseif npc then
+        mode = npc
+    end
     if mode == "class" then
         local isPlayer, token
         if sample then
@@ -3142,12 +3204,6 @@ function UF.UpdateBackdrop(f)
             b.art:SetTexture(file)
             if outerRight then l, r = r, l end
             b.art:SetTexCoord(l, r, t, bt)
-            b.art:Show()
-            b.fade:Show()
-            return
-        end
-        if not sample and UF.NpcIcon(f, b.art, u, outerRight) then
-            b.model:Hide()
             b.art:Show()
             b.fade:Show()
             return
@@ -3175,7 +3231,8 @@ function UF.UpdateBackdrop(f)
     b.fade:Hide()
 end
 
--- Class icons for players, faces for NPCs or when the class is secret.
+-- Class icons for players, the NPC portrait pick for NPCs, faces when the
+-- class is secret.
 function UF.UpdatePortrait(f)
     if f.backdrop then UF.UpdateBackdrop(f) end
     local p = f.portrait
@@ -3186,6 +3243,18 @@ function UF.UpdatePortrait(f)
     local u = sample and "player" or f.unitToken
     local mode = f.portraitMode
     UF.HideHiddenIcons(p)
+    -- An NPC wears the NPC portrait pick over the frame's own.
+    local npc = not sample and UF.NpcLook(f, u)
+    if npc == "icons" then
+        UF.NpcIcon(f, p.icon, u, f.spec.slant == "left")
+        p.model:Hide()
+        p.rim:Hide()
+        p.icon:SetSize(p.classSize, p.classSize)
+        p.icon:Show()
+        return
+    elseif npc then
+        mode = npc
+    end
     if mode == "class" then
         local isPlayer, token
         if sample then
@@ -3204,13 +3273,6 @@ function UF.UpdatePortrait(f)
             -- A ring on the right (the target) mirrors its icon to face inward.
             if f.spec.slant == "left" then l, r = r, l end
             p.icon:SetTexCoord(l, r, t, b)
-            p.icon:SetSize(p.classSize, p.classSize)
-            p.icon:Show()
-            return
-        end
-        if not sample and UF.NpcIcon(f, p.icon, u, f.spec.slant == "left") then
-            p.model:Hide()
-            p.rim:Hide()
             p.icon:SetSize(p.classSize, p.classSize)
             p.icon:Show()
             return
@@ -3516,6 +3578,10 @@ local function segment(f, kind, level)
     return s
 end
 
+-- A bar like the incoming heal's own (angled end, wedge), for a heal look to
+-- draw with.
+function UF.NewHealSegment(f) return segment(f, "heals", 1) end
+
 function UF.CreatePrediction(f)
     f.heals = segment(f, "heals", 1)
     f.healsOther = segment(f, "heals", 1)
@@ -3537,6 +3603,7 @@ function UF.CreatePrediction(f)
         else
             f.heals:SetWidth(w); f.healsOther:SetWidth(w); f.absorbs:SetWidth(w); f.healAbsorbs:SetWidth(w)
         end
+        if f.healLook then ns.HealLook.Size(f, w, h) end
     end)
 end
 
@@ -3572,10 +3639,10 @@ end
 -- Health filling bottom to top (fillVertical): heals and shields stack upward
 -- from the fill's top edge and the overshield comes down from the top. No
 -- angled ends on a tile.
-local function layoutPredictionVertical(f)
+function UF.LayChainUp(f, list)
     local h = f.health:GetHeight()
     local anchor = f.health:GetStatusBarTexture()
-    for _, s in ipairs(chainOf(f)) do
+    for _, s in ipairs(list) do
         s:ClearAllPoints()
         s:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 0, 0)
         s:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, 0)
@@ -3586,6 +3653,11 @@ local function layoutPredictionVertical(f)
         s.wedge:Hide()
         anchor = s:GetStatusBarTexture()
     end
+end
+
+local function layoutPredictionVertical(f)
+    local h = f.health:GetHeight()
+    UF.LayChainUp(f, chainOf(f))
     local o = f.overshield
     if o then
         o:ClearAllPoints()
@@ -3617,6 +3689,7 @@ local function layoutPredictionVertical(f)
     f.healsOther:SetShown(f.predictHeals and f.splitHeals)
     f.absorbs:SetShown(f.predictAbsorbs)
     ha:SetShown(f.healAbsorbsOn)
+    ns.HealLook.Apply(f)
 end
 
 -- The shield's texture per the Colors page: stripes (the default, and the
@@ -3651,12 +3724,17 @@ function UF.StylePrediction(f)
     f.overshieldReverse = c.overshieldReverse == true
     f.splitHeals = c.ownHealPaint == "custom"
     f.healAbsorbsOn = c.healAbsorbs == true and f.predictHeals == true
+    -- The look a heal wears (flat: this block), and the colors it paints with.
+    local HL = ns.HealLook
+    f.healStyle = HL.STYLES[c.healStyle] and c.healStyle or "flat"
+    f.healPaint, f.ownHealPaint = hc, nil
     if f.heals then
         if f.splitHeals then
-            paintSegment(f.heals, type(c.ownHealColor) == "table" and c.ownHealColor or P.ownHeals.color, P.ownHeals.alpha)
-            paintSegment(f.healsOther, hc, P.heals.alpha)
+            f.ownHealPaint = type(c.ownHealColor) == "table" and c.ownHealColor or P.ownHeals.color
+            paintSegment(f.heals, f.ownHealPaint, HL.BlockAlpha(f.healStyle, P.ownHeals.alpha))
+            paintSegment(f.healsOther, hc, HL.BlockAlpha(f.healStyle, P.heals.alpha))
         else
-            paintSegment(f.heals, hc, P.heals.alpha)
+            paintSegment(f.heals, hc, HL.BlockAlpha(f.healStyle, P.heals.alpha))
         end
     end
     local file, tile = UF.ShieldTexture(c.absorbStyle)
@@ -3692,23 +3770,27 @@ function UF.StylePrediction(f)
     end
 end
 
--- Lays the heals, shields and overshield over f.health, whose fill's edge
--- (Style.AngleFill, set just before) they copy.
-function UF.LayoutPrediction(f)
-    UF.StylePrediction(f)
-    if f.health:GetOrientation() == "VERTICAL" then return layoutPredictionVertical(f) end
-    for _, s in ipairs({ f.heals, f.healsOther, f.absorbs, f.overshield, f.healAbsorbs }) do s:SetOrientation("HORIZONTAL") end
+-- Which way a frame's health fills, and its fill's angled edge as AngleFill
+-- last set it: growLeft, cut (0 when square), under, edge.
+function UF.FillLean(f)
     local growLeft = f.growLeft
     if type(growLeft) ~= "boolean" then growLeft = f.spec.slant == "left" end
-    local lead = growLeft and "LEFT" or "RIGHT"
-    local back = growLeft and "RIGHT" or "LEFT"
+    local edge, c, under = Style.GetFillAngle(f.health)
+    return growLeft, edge and c or 0, under, edge
+end
+
+-- Lays bars end to end off the health fill's edge, each with its wedge.
+-- Returns the edge's cut and whether the fill grows leftward.
+function UF.LayChain(f, list)
     -- Each segment's edge copies the health fill's own (laid out just before):
     -- which end it runs toward, how far it leans, and whether it's flipped.
-    local edge, c, under = Style.GetFillAngle(f.health)
-    c = edge and c or 0
+    local growLeft, c, under, edge = UF.FillLean(f)
+    local lead = growLeft and "LEFT" or "RIGHT"
+    local back = growLeft and "RIGHT" or "LEFT"
     local w = f.health:GetWidth()
     local anchor = f.health:GetStatusBarTexture()
-    for _, s in ipairs(chainOf(f)) do
+    for _, s in ipairs(list) do
+        s:SetOrientation("HORIZONTAL")
         s:ClearAllPoints()
         s:SetPoint("TOP" .. back, anchor, "TOP" .. lead, 0, 0)
         s:SetPoint("BOTTOM" .. back, anchor, "BOTTOM" .. lead, 0, 0)
@@ -3751,6 +3833,18 @@ function UF.LayoutPrediction(f)
         -- The next segment starts where this one's fill ends.
         anchor = s:GetStatusBarTexture()
     end
+    return c, growLeft
+end
+
+-- Lays the heals, shields and overshield over f.health, whose fill's edge
+-- (Style.AngleFill, set just before) they copy.
+function UF.LayoutPrediction(f)
+    UF.StylePrediction(f)
+    if f.health:GetOrientation() == "VERTICAL" then return layoutPredictionVertical(f) end
+    for _, s in ipairs({ f.heals, f.healsOther, f.absorbs, f.overshield, f.healAbsorbs }) do s:SetOrientation("HORIZONTAL") end
+    local c, growLeft = UF.LayChain(f, chainOf(f))
+    local lead = growLeft and "LEFT" or "RIGHT"
+    local w = f.health:GetWidth()
     -- The overshield fills from the frame's end back over the health (or, when
     -- reversed, from where the health starts). Its line sits on the edge it
     -- grows from.
@@ -3788,6 +3882,7 @@ function UF.LayoutPrediction(f)
     f.heals.wedge:SetShown(c > 0 and f.predictHeals)
     f.healsOther.wedge:SetShown(c > 0 and others)
     f.absorbs.wedge:SetShown(c > 0 and f.predictAbsorbs)
+    ns.HealLook.Apply(f)
 end
 
 -- Your DoTs' remaining damage (DUI.Dots): a veil over the end of the health
@@ -3941,20 +4036,21 @@ end
 
 -- The incoming heal, capped at UF.HEAL_OVERFLOW, and 0 for others. With your
 -- heals apart: yours, then everyone else's, and with no split to be had the
--- whole heal as everyone else's. May be secret, so they only go to the bars.
--- Without the calculator, the whole heal.
+-- whole heal as everyone else's. The third is the whole heal either way. May
+-- be secret, so they only go to the bars. Without the calculator, the whole
+-- heal.
 function UF.Heals(f, u, calc)
     local all
     if calc and calc.GetIncomingHeals then
         local fits, mine, others = calc:GetIncomingHeals()
         if type(fits) ~= "nil" then
-            if f.splitHeals and type(mine) ~= "nil" and type(others) ~= "nil" then return mine, others end
+            if f.splitHeals and type(mine) ~= "nil" and type(others) ~= "nil" then return mine, others, fits end
             all = fits
         end
     end
     if type(all) == "nil" then all = amount(UnitGetIncomingHeals, u) end
-    if f.splitHeals then return 0, all end
-    return all, 0
+    if f.splitHeals then return 0, all, all end
+    return all, 0, all
 end
 
 -- The heal absorb left after incoming heals, held to the health. May be
@@ -3971,13 +4067,15 @@ function UF.UpdatePrediction(f, max)
     if f.test then return end
     local u = f.unitToken
     -- No "x and amount or 0": an amount may be secret and can't be tested.
-    local heals, absorbs, over, others, healAbsorbs = 0, 0, nil, 0, 0
+    local heals, absorbs, over, others, healAbsorbs, whole = 0, 0, nil, 0, 0, 0
     local calc = (f.predictHeals or f.predictAbsorbs) and filledCalc(f, u) or nil
-    if f.predictHeals then heals, others = UF.Heals(f, u, calc) end
+    if f.predictHeals then heals, others, whole = UF.Heals(f, u, calc) end
     if f.predictAbsorbs then absorbs, over = UF.Absorbs(f, u, calc) end
     if f.healAbsorbsOn then healAbsorbs = UF.HealAbsorbs(calc) end
     if type(max) == "nil" then max = UnitHealthMax(u) end
     UF.SetPrediction(f, max, heals, absorbs, others, healAbsorbs)
+    local look = f.healLook
+    if look and look.style then ns.HealLook.Feed(f, u, max, heals, others, whole, calc ~= nil) end
     local o = f.overshield
     if o then
         if f.predictAbsorbs and f.overshieldOn ~= false and type(over) ~= "nil" then
@@ -4086,6 +4184,35 @@ function UF.RingFill(f, on, snap)
     end)
 end
 
+-- One shell's glow in color c for now, or its own colors again (nil).
+local function glowOver(s, c)
+    if not s or s.opts.glowOver == c then return end
+    s.opts.glowOver = c
+    Style.PaintShellColors(s)
+end
+
+-- Your frame's glows in the fight's color, each by its own switch and apart
+-- from the red outline: the frame's and its name tab's (threatGlow), the
+-- portrait's wherever it sits (threatRingGlow). c nil: their own colors. A
+-- secret flag can't be shown on them, so they keep their own colors then.
+function UF.LightGlows(f, c)
+    local body = f.threatGlow and c or nil
+    glowOver(Style.GetShell(f), body)
+    if f.tab then glowOver(Style.GetShell(f.tab), body) end
+    local ring = f.threatRingGlow and c or nil
+    local p = f.portrait
+    if not p then return end
+    local s = Style.GetShell(f)
+    -- Both joins, so a portrait moved in or out of the frame keeps no stale
+    -- color. The one showing is painted by Socket.Threat right after.
+    if s and s.join then s.join.glowOver = ring end
+    if p.own then p.own.glowOver = ring end
+    if f.ringGlowOver ~= ring then
+        f.ringGlowOver = ring
+        if not f.socketOn then UF.PaintRing(f) end   -- the classic ring lights itself
+    end
+end
+
 -- level is "aggro" or nil. flag (used instead) is a secret "is tanking"
 -- boolean, which the client's setters turn into aggro or nothing.
 function UF.ApplyThreat(f, level, flag)
@@ -4094,6 +4221,7 @@ function UF.ApplyThreat(f, level, flag)
     -- With no ring drawn (None) the frame's border or tab takes the color.
     local ring = p and p:IsShown() and not p.noRing
     local red = UF.THREAT_COLORS.aggro
+    UF.LightGlows(f, level and UF.THREAT_COLORS[level] or nil)
     if not f.showThreat then level, flag = nil, nil end
     local c = level and UF.THREAT_COLORS[level]
     if p then
@@ -5587,9 +5715,9 @@ function UF.FlagsChanged(f)
         if type(sig) == "number" and sig == f.flagSig then return end
     end
     UF.UpdateIdentity(f)
-    -- An NPC that turns hostile (or friendly) swaps its NPC icon. Only class
-    -- icon portraits redraw: a model reset on every combat flag would flicker.
-    if f.portraitMode == "class" and f.npcIcons ~= false then UF.UpdatePortrait(f) end
+    -- An NPC that turns hostile (or friendly) swaps its NPC icon. Only an NPC
+    -- wearing icons redraws: a model reset on every combat flag would flicker.
+    if UF.NpcLook(f, f.unitToken) == "icons" then UF.UpdatePortrait(f) end
 end
 
 -- A player outside the group whose class the client hides (enemies in a
@@ -6136,6 +6264,8 @@ function UF.SamplePrediction(f, s)
     local mine = heals
     if f.splitHeals then mine = heals / 2 end
     UF.SetPrediction(f, 100, mine, f.predictAbsorbs and (s.absorbs or 0) or 0, heals - mine, s.healAbsorbs or 0)
+    local look = f.healLook
+    if look and look.style then ns.HealLook.Sample(f, 100 - (s.health or 100), mine, heals) end
     local o = f.overshield
     if not o then return end
     local over = f.predictAbsorbs and f.overshieldOn ~= false and type(s.overshield) == "number"

@@ -35,6 +35,16 @@ CB.SLIDE = 0.2        -- seconds the bar under the player frame takes to slide o
 CB.CLIP_MARGIN = 30   -- the slide's clip reaches this far past the frame's sides, for shadows
 CB.AT_GAP = 6         -- gap between a frame and a cast bar above or below it
 
+-- Instant casts (casts.instant): your bar comes out full on a spell with no
+-- cast time and empties over the global cooldown, so you see each one go off
+-- and when the next can. Forever reports the global cooldown on 29515; 61304,
+-- the one newer clients use, answers nothing here.
+CB.GCD_SPELL = 29515
+CB.INSTANT_MIN = 1.0   -- the shortest global cooldown: a spell sooner than this didn't start one
+CB.INSTANT_GAP = 0.15  -- after the global cooldown the bar waits this long for a queued spell
+CB.LIGHT_W = 68        -- the light that runs across the bar as an instant goes off
+CB.LIGHT_ALPHA = 0.75
+
 -- Where each bar may sit (setting "at"), default first. The player's hangs
 -- under its frame ("below", sliding out), the target's and focus's cover the
 -- power bar ("power"). Any of them can sit above or below its frame at its own
@@ -391,6 +401,7 @@ function CB.Create(unit, attachTo, into, opts)
         self.elapsed = 0
         local d = self.duration
         if d then CB.WriteTime(self, d) end
+        if self.instant then CB.InstantTick(self) end
     end)
     return h
 end
@@ -1314,6 +1325,7 @@ end
 -- of vanishing.
 function CB.Stop(h, glide)
     h.duration = nil
+    CB.LightOff(h)
     CB.UpdateKickMark(h)
     CB.SetUp(h, false)
     if glide and h.column and h:IsVisible() then
@@ -1366,7 +1378,10 @@ end
 -- it's held only a new cast takes it over. ... is the event's payload (an
 -- interrupt's 4th value is who kicked it, possibly secret).
 function CB.OnEvent(h, event, ...)
-    if event == "UNIT_SPELLCAST_SUCCEEDED" then return CB.BatchMade(h, (select(3, ...))) end
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        CB.BatchMade(h, (select(3, ...)))
+        return CB.Instant(h, select(2, ...))
+    end
     if event == "UPDATE_TRADESKILL_CAST_STOPPED" then
         if not h.batch then return end
         h.batch = nil
@@ -1378,6 +1393,11 @@ function CB.OnEvent(h, event, ...)
     end
     local start = event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START"
     if start then CB.Unkick(h) end
+    -- A cast that started is never taken for an instant when it succeeds.
+    if start and h.kind == "player" then
+        local guid = select(2, ...)
+        if not isSecret(guid) then h.castGuid = guid end
+    end
     if event == "UNIT_SPELLCAST_INTERRUPTED" and h:IsShown() and not h.test then
         -- The stop event can arrive first and start a fade out. Bring it back
         -- at once, before the kick hides the bar under its pieces.
@@ -1533,8 +1553,11 @@ function CB.ShowSample(h, cast)
         cast = { text = last.name, value = cast.value, icon = last.icon or cast.icon }
     end
     h.sampleSpell = cast.text
+    h.sampleCast = cast
+    h.playing = nil
     h.test = true
-    h.duration = nil
+    h.duration, h.instant = nil, nil
+    CB.LightOff(h)
     CB.PlaceTicks(h, cast.ticks or 0)
     h.bar:SetMinMaxValues(0, 1)
     h.bar:SetValue(cast.value)
@@ -1655,6 +1678,144 @@ function CB.BatchMade(h, spell)
     end
 end
 
+-- Whether the global cooldown runs. isActive is never secret; its start and
+-- length are in a fight, so they're never read.
+local function gcdRunning()
+    local read = C_Spell and C_Spell.GetSpellCooldown
+    if type(read) ~= "function" then return false end
+    local info = read(CB.GCD_SPELL)
+    return type(info) == "table" and not isSecret(info.isActive) and info.isActive == true
+end
+
+-- One of your spells went off (UNIT_SPELLCAST_SUCCEEDED). An instant one
+-- that started the global cooldown takes your bar. A cast's own success
+-- carries the castGUID its start had, so it's never taken for an instant; a
+-- channel's can come before its start, and the channel then takes over.
+-- Auto Shot and wand shots repeat on their own and never show. A spell sooner
+-- than INSTANT_MIN after the last instant didn't start the global cooldown.
+function CB.Instant(h, guid, spell)
+    if h.kind ~= "player" or h.preview or not h.enabled or CB.cfg.instant ~= true then return end
+    if h.test or h.batch or h.holding or (CB.elsewhere and h.unit == "player") then return end
+    if isSecret(guid) or isSecret(spell) or type(spell) ~= "number" then return end
+    if type(guid) ~= "nil" and guid == h.castGuid then return end
+    local rep = C_Spell and C_Spell.IsAutoRepeatSpell
+    if type(rep) == "function" then
+        local auto = rep(spell)
+        if isSecret(auto) or auto == true then return end
+    end
+    local u = h.unit
+    if type(u) ~= "string" then return end
+    if type((UnitCastingInfo(u))) ~= "nil" or type((UnitChannelInfo(u))) ~= "nil" then return end
+    if not gcdRunning() then return end
+    local was = h.instant
+    if was and GetTime() - was.at < CB.INSTANT_MIN then return end
+    h.instant = { spell = spell, at = GetTime() }
+    CB.ShowInstant(h, type(was) ~= "nil" and h:IsShown(), true)
+end
+
+-- Draws the instant on the bar: full, emptying over the global cooldown (the
+-- client runs the fill), the spell's name and icon, no time. refill: one
+-- came right after another, so the bar eases back up instead of jumping.
+-- false when the client has no global cooldown to show.
+function CB.ShowInstant(h, refill, light)
+    local i = h.instant
+    local get = C_Spell and C_Spell.GetSpellCooldownDuration
+    local d = i and type(get) == "function" and get(CB.GCD_SPELL) or nil
+    if type(d) == "nil" then
+        h.instant = nil
+        return false
+    end
+    local how = Enum.StatusBarInterpolation
+    h.bar:SetTimerDuration(d, refill and how.ExponentialEaseOut or how.Immediate,
+        Enum.StatusBarTimerDirection.RemainingTime)
+    h.duration, h.notInterruptible, h.channel, h.spellID = nil, false, false, i.spell
+    i.ended = nil
+    CB.PlaceTicks(h, 0)
+    local name = C_Spell.GetSpellName and C_Spell.GetSpellName(i.spell)
+    h.text:SetText(showsName(h) and name or "")
+    CB.SetTime(h, "")
+    if h.icon then h.icon:SetTexture(C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(i.spell) or nil) end
+    CB.ApplyColor(h)
+    if h.column and h:IsShown() and h.slide.goal == 0 then h.slide:To(1) end
+    showBar(h)
+    if light then CB.Light(h) end
+    return true
+end
+
+-- From the bar's own ticker, only while it shows: once the global cooldown
+-- is over and no spell followed within INSTANT_GAP, the bar goes as a cast does.
+function CB.InstantTick(h)
+    local i = h.instant
+    if gcdRunning() then
+        i.ended = nil
+        return
+    end
+    i.ended = i.ended or GetTime()
+    if GetTime() - i.ended < CB.INSTANT_GAP then return end
+    h.instant = nil
+    CB.Refresh(h, true)
+end
+
+-- A light runs once across the bar, kept inside its angled ends by the fill's
+-- own clip.
+function CB.Light(h)
+    local t = h.light
+    if not t then
+        t = h.bar:CreateTexture(nil, "OVERLAY", nil, 6)
+        t:SetTexture(DUI.MEDIA .. "glow.png")
+        t:SetBlendMode("ADD")
+        Style.ClipLike(t, h.bar:GetStatusBarTexture())
+        t:Hide()
+        h.light = t
+    end
+    local tall = h.bar:GetHeight()
+    t:SetHeight((isSecret(tall) or type(tall) ~= "number") and 1 or math.max(1, tall))
+    DUI.Motion.Sweep(t, h.bar, { width = CB.LIGHT_W, dur = DUI.Motion.NORMAL, alpha = CB.LIGHT_ALPHA,
+        color = Style.INK.TEXT, inside = true })
+end
+
+-- A preview of an instant on a sample bar (the Cast Bars page, the setup
+-- guide): the same look over a global cooldown of its own, then the bar's
+-- frozen sample again. The spell is one of the player's class.
+CB.PREVIEW_GCD = 1.5
+CB.INSTANT_SAMPLES = { ROGUE = 1752, MAGE = 2136, PRIEST = 589, DRUID = 8921, HUNTER = 3044,
+                       WARRIOR = 1715, PALADIN = 20271, WARLOCK = 172, SHAMAN = 8042 }
+
+function CB.SampleInstant()
+    local _, token = UnitClass("player")
+    local id = (not isSecret(token) and CB.INSTANT_SAMPLES[token]) or CB.INSTANT_SAMPLES.MAGE
+    local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+    local icon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)
+    return name or DUI.L["Instant cast"], icon
+end
+
+function CB.PlayInstant(h)
+    local C = rawget(_G, "C_DurationUtil")
+    if type(C) ~= "table" or type(C.CreateDuration) ~= "function" then return end
+    local name, icon = CB.SampleInstant()
+    local d = C.CreateDuration()
+    d:SetTimeSpan(GetTime(), GetTime() + CB.PREVIEW_GCD)
+    h.bar:SetTimerDuration(d, Enum.StatusBarInterpolation.Immediate, Enum.StatusBarTimerDirection.RemainingTime)
+    h.text:SetText(showsName(h) and name or "")
+    CB.SetTime(h, "")
+    if h.icon then h.icon:SetTexture(icon) end
+    CB.Light(h)
+    h.playing = (h.playing or 0) + 1
+    local mine = h.playing
+    C_Timer.After(CB.PREVIEW_GCD + CB.INSTANT_GAP, function()
+        if h.playing ~= mine then return end
+        h.playing = nil
+        if h.test and h.sampleCast then CB.ShowSample(h, h.sampleCast) end
+    end)
+end
+
+function CB.LightOff(h)
+    local t = h.light
+    if not t then return end
+    DUI.Motion.Tween(t, 0, 0, 0)
+    t:Hide()
+end
+
 -- How many times each channel hits, every rank, so the bar can mark where the
 -- next tick lands and the player stops a channel without losing one. Penance's
 -- count is not yet seen in game.
@@ -1732,6 +1893,7 @@ function CB.Refresh(h, glide)
     end
     if h.test then return end
     h.holding = nil
+    if not h.enabled or (CB.elsewhere and h.unit == "player") or CB.cfg.instant ~= true then h.instant = nil end
     if not h.enabled or (CB.elsewhere and h.unit == "player") then CB.Stop(h); return end
     local u = h.unit
     if type(u) ~= "string" then CB.Stop(h); return end
@@ -1755,9 +1917,15 @@ function CB.Refresh(h, glide)
         if type(real) ~= "nil" then h.batch = nil end
     end
     if type(real) == "nil" then
+        -- An instant's global cooldown still running (a failed press, a setting) keeps it up.
+        if h.instant and gcdRunning() and CB.ShowInstant(h, false, false) then return end
+        h.instant = nil
         if not CB.BatchWait(h) then CB.Stop(h, glide) end
         return
     end
+    -- A real cast or channel always wins over an instant.
+    h.instant = nil
+    CB.LightOff(h)
     if type(name) == "nil" then name = real end
     local duration, count = batch, nil
     if batch then

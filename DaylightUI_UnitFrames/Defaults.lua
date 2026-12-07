@@ -52,7 +52,7 @@ end
 ns.DEFAULTS = {
     player = { enabled = true, texts = textSlots(), namePos = "bar", nameX = 0, nameY = 0, nameColor = "global", nameCustom = { 1, 1, 1 }, percentColor = "white", percentCustom = { 1, 1, 1 }, nameLimitLen = 0, tabHeight = 16, portraitScale = 1, portraitAt = "frame", portraitIconsStay = false, portraitOwnFade = false, portraitFade = DaylightUI.Fade.Defaults(), width = 187, height = 43, showPower = true, powerHeight = 11, powerAt = "inside", powerOwnFade = false, powerFade = DaylightUI.Fade.Defaults({ empty = false, full = false }), powerWidth = 187, powerSlant = true, powerSlantBoth = false, powerSlantUnder = false, powerSlantUnderLeft = false, powerOwnAngle = false, powerLean = 0.21, showName = true, nameOnBar = false, showPercent = true,
                slant = true, bigNumber = true, healthText = "value", percentSign = false, hideFullHealth = false, reverseFill = false, portrait = "class", portraitRing = "class", portraitShape = "round", portraitLook = "socket", portraitShade = true, portraitRingWidth = "normal", portraitRingLine = true, portraitBox = "square", portraitX = 0, portraitY = 0, portraitShadowFixed = false, portraitDragon = false, portraitDragonColor = "class",
-               predictHeals = true, predictAbsorbs = true, showThreat = true,
+               predictHeals = true, predictAbsorbs = true, showThreat = true, threatGlow = false, threatRingGlow = false,
                showLevel = false, levelCircle = true, levelPos = "ring", levelX = 0, levelY = 0, showLeader = true, showResting = true, showPvP = true, pvpSize = 1, leaderSize = 1, restSize = 1, restPos = "home", restX = 0, restY = 0, showPowerText = false, powerFormat = "value", powerPercentSign = false, hideFullPower = false, powerTextPos = "inner", healthTextPos = "inner", healthTextX = 0, healthTextY = 0, powerTextX = 0, powerTextY = 0, druidMana = true,
                costPreview = true, costColor = { 0, 0, 0 }, costAlpha = 0.45, regenSweep = "off", regenTicks = false, fade = DaylightUI.Fade.Defaults({ fullHealth = false, fullMana = false, target = true }) },
     target = { enabled = true, texts = textSlots(), namePos = "bar", nameX = 0, nameY = 0, nameColor = "global", nameCustom = { 1, 1, 1 }, percentColor = "white", percentCustom = { 1, 1, 1 }, nameLimitLen = 0, tabHeight = 16, portraitScale = 1, portraitAt = "frame", portraitIconsStay = false, portraitOwnFade = false, portraitFade = DaylightUI.Fade.Defaults(), markerSize = 16, width = 187, height = 43, showPower = true, powerHeight = 11, powerAt = "inside", powerOwnFade = false, powerFade = DaylightUI.Fade.Defaults({ empty = false, full = false }), powerWidth = 187, powerSlant = true, powerSlantBoth = false, powerSlantUnder = false, powerSlantUnderLeft = false, powerOwnAngle = false, powerLean = 0.21, showName = true, nameOnBar = false, showPercent = true,
@@ -112,6 +112,9 @@ ns.DEFAULTS = {
               kickStyle = "blade", kickedBy = true, kickedByPos = "right", kickMark = false,
               -- channelTicks: lines on your own bar where each tick of a channel lands.
               channelTicks = false,
+              -- instant: your bar also shows spells with no cast time, full,
+              -- then emptying over the global cooldown.
+              instant = false,
               -- spellColors: your own spells in a color of their own, a list
               -- of { name, icon, color }, matched by name (every rank).
               spellColors = {} },
@@ -225,7 +228,7 @@ ns.DEFAULTS = {
              -- the raid tile's size plus the extras.
              pets = { show = false, at = "right", perLine = 5, extraWidth = 0, extraHeight = 0 } },
     raidText = { name = 10, percent = 10 },
-    portraits = { icons = "daylight", classIcons = {}, npcIcons = true },   -- classIcons: a pick per class token; npcIcons: creature icons for NPCs (UF.NpcIcon)
+    portraits = { icons = "daylight", classIcons = {}, npc = true, npcLook = "daylight" },   -- classIcons: a pick per class token; npc/npcLook: what NPCs show on every portrait (UF.NpcLook)
     range = { enabled = true, alpha = 0.45, groupOwn = false, alphaGroup = 0.45, spell = "none" },
     -- The leader drawer beside the group frames (Leader.lua).
     leader = { enabled = true, show = "tank", opens = "auto", slim = false },
@@ -301,7 +304,7 @@ ns.DEFAULTS = {
                rageStance = false, rageBattle = { 0.95, 0.28, 0.2 }, rageDefensive = { 0.38, 0.6, 0.92 },
                rageBerserker = { 1.0, 0.6, 0.16 },
                threat = "health", threatColor = { 0.92, 0.2, 0.18 }, threatWarn = { 1.0, 0.55, 0.12 },
-               healColor = { 0.55, 0.95, 0.6 }, absorbColor = { 0.85, 0.92, 1.0 }, absorbStyle = "stripes", overheal = true,
+               healColor = { 0.55, 0.95, 0.6 }, healStyle = "flat", absorbColor = { 0.85, 0.92, 1.0 }, absorbStyle = "stripes", overheal = true,
                ownHealPaint = "heals", ownHealColor = { 0.5, 1, 0 }, healAbsorbs = false, healAbsorbColor = ink(INK.BAD),
                overshield = true, overshieldReverse = false, overshieldPaint = "shield",
                overshieldColor = { 0.85, 0.92, 1.0 }, overshieldStyle = "shield",
