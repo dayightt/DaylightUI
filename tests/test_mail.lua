@@ -1590,6 +1590,30 @@ T.test("mail: the ledger is wide enough for its left column and the grip's resiz
     T.eq(renders, 1, "end: the page fills again")
 end)
 
+-- A player widened the mailbox to read long auction subjects, and only the letter side grew.
+T.test("inbox: widening the mailbox widens the letter list too, and keeps it on the next visit", function()
+    local ns = load()
+    MW.Open()
+    frame(20)
+    local list = ns.Inbox.list
+    T.near(list:GetWidth(), ns.Inbox.LIST_W, 1, "the window's own size keeps the list as it was")
+    ns.module.db.sizes = { inbox = { 900, 560 } }   -- what the grip saves
+    ns.Window.Resized(900, 560, true)
+    local w = list:GetWidth()
+    T.truthy(w >= ns.Inbox.LIST_W + 100, "live: the list grows with the window, got " .. tostring(w))
+    T.near(list.foot.frame:GetWidth(), w - 2 * ns.Inbox.EDGE, 1, "Collect all spans the wider list")
+    ns.Window.Resized(900, 560, false)
+    T.near(list:GetWidth(), w, 1)
+    MW.Leave()
+    frame(40)
+    MW.Open()
+    frame(20)
+    T.near(list:GetWidth(), w, 1, "opened again at the saved size")
+    ns.Window.ResetSpot()
+    frame(20)
+    T.near(list:GetWidth(), ns.Inbox.LIST_W, 1, "reset: back to the list's own width")
+end)
+
 T.test("send: the letter's text area has the outline an input has, lit by hover and focus", function()
     local ns = load({ letters = {} })
     MW.Open()

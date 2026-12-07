@@ -28,11 +28,12 @@ end
 
 local function nextShown(DUI) return DUI.InstallerUI.Frame().next:IsShown() end
 -- Past the last pick: the bar animations slide needs none; the border glow
--- comes last and is left off.
+-- and instant casts come last and are left off.
 local function toEnd(DUI)
-    for _ = 1, 6 do
+    for _ = 1, 7 do
         if not DUI.Welcome.Running() then return end
-        if DUI.Welcome.Slide() == "borderGlow" then press(DUI.Welcome.Page().picker.cards.off) end
+        local slide = DUI.Welcome.Slide()
+        if slide == "borderGlow" or slide == "instantCasts" then press(DUI.Welcome.Page().picker.cards.off) end
         DUI.Welcome.Next()
     end
 end
@@ -285,7 +286,7 @@ T.test("welcome: after the 2.0 welcome, an update brings Proc Alerts first, with
     T.truthy(DUI.Welcome.Due(), "the welcome is due again")
     stub.RunTimers()
     T.truthy(DUI.Welcome.Running(), "shown at login")
-    T.eq(#DUI.Welcome.Slides(2), 3, "Proc Alerts, then the bar animations and the border glow")
+    T.eq(#DUI.Welcome.Slides(2), 4, "Proc Alerts, then the bar animations, the border glow and instant casts")
     T.eq(DUI.Welcome.Slide(), "procAlerts", "no news, no looks picked before")
     T.isnil(stub.Asked(), "no second question on top of it")
     local picker = DUI.Welcome.Page().picker
@@ -327,9 +328,10 @@ T.test("welcome: Off keeps Proc Alerts off; closing it early writes nothing and 
     SlashCmdList.DAYLIGHTUI("welcome")
     T.eq(DUI.Welcome.Slide(), "news")
     local list = DUI.Welcome.Slides()
-    T.eq(list[#list - 2], "procAlerts")
-    T.eq(list[#list - 1], "barFx")
-    T.eq(list[#list], "borderGlow")
+    T.eq(list[#list - 3], "procAlerts")
+    T.eq(list[#list - 2], "barFx")
+    T.eq(list[#list - 1], "borderGlow")
+    T.eq(list[#list], "instantCasts")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -356,7 +358,7 @@ T.test("welcome: with Proc Alerts switched off in the AddOns list, only the bar 
     local DUI = sawWelcome({ procs = false })
     stub.RunTimers()
     T.eq(DUI.Welcome.Slide(), "barFx", "no Proc Alerts slide")
-    T.eq(#DUI.Welcome.Slides(2), 2, "the bar animations, then the border glow")
+    T.eq(#DUI.Welcome.Slides(2), 3, "the bar animations, then the border glow and instant casts")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -627,7 +629,7 @@ T.test("welcome 2.4.2: a switch starts off when the player had turned it off, an
     T.eq(DUI:Get("InfoPanel", "xpGain"), false, "the X writes nothing")
     T.truthy(DUI.Welcome.Due(), "asks again next login")
     SlashCmdList.DAYLIGHTUI("whatsnew")
-    T.eq(DUI.Welcome.Slide(), "borderGlow", "/dui whatsnew opens the newest slide")
+    T.eq(DUI.Welcome.Slide(), "instantCasts", "/dui whatsnew opens the newest slide")
     T.eq(#DUI.Welcome.Slides(DUI.Welcome.VERSION - 1), 1)
     closeWindow()
     DUI.Welcome.Show(4)
@@ -657,8 +659,8 @@ end)
 T.test("welcome 2.4.2: with neither module, nothing is due", function()
     local DUI = saw24({ buffs = false, infopanel = false })
     stub.RunTimers()
-    T.eq(DUI.Welcome.Slide(), "borderGlow", "no 2.4.2 page, only the border glow")
-    T.eq(#DUI.Welcome.Slides(4), 1)
+    T.eq(DUI.Welcome.Slide(), "borderGlow", "no 2.4.2 page, only the border glow and instant casts")
+    T.eq(#DUI.Welcome.Slides(4), 2)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -762,7 +764,7 @@ T.test("welcome 2.7.0: a returning player is asked about the border glow, both d
     stub.RunTimers()
     T.truthy(DUI.Welcome.Running(), "shown at login")
     T.eq(DUI.Welcome.Slide(), "borderGlow", "no news, nothing seen before")
-    T.eq(#DUI.Welcome.Slides(5), 1)
+    T.eq(#DUI.Welcome.Slides(5), 2, "then instant casts")
     local picker = DUI.Welcome.Page().picker
     local S = DUI.Style
     local soft = S.GetShell(picker.box.frames.soft.art)
@@ -775,6 +777,8 @@ T.test("welcome 2.7.0: a returning player is asked about the border glow, both d
     press(picker.cards.soft)
     T.eq(DUI:Get("general", "glow"), "off", "not written yet")
     DUI.Welcome.Next()
+    T.eq(DUI.Welcome.Slide(), "instantCasts", "instant casts after it")
+    toEnd(DUI)
     T.falsy(DUI.Welcome.Running(), "done")
     T.eq(DUI:Get("general", "glow"), "soft", "Soft is written")
     T.falsy(DUI.Welcome.Due(), "once per account")
@@ -789,8 +793,7 @@ T.test("welcome 2.7.0: Off writes nothing, closing early writes nothing and asks
     T.eq(DUI:Get("general", "glow"), "off", "the X writes nothing")
     T.truthy(DUI.Welcome.Due(), "asks again next login")
     DUI.Welcome.Show(5)
-    press(DUI.Welcome.Page().picker.cards.off)
-    DUI.Welcome.Next()
+    toEnd(DUI)
     T.eq(DUI:Get("general", "glow"), "off")
     stub.FireEvent("PLAYER_LOGOUT")
     local p = DaylightUIDB.profileData["DPS/Tank"]
@@ -820,5 +823,78 @@ T.test("guide: the border glow question picks through the draft", function()
     T.truthy(D.Picked("general", "glow"))
     D.Revert()
     T.eq(DUI:Get("general", "glow"), "off", "closing the guide puts it back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- 2.8: instant casts on your cast bar, off for everyone until picked. An
+-- account that saw 2.7's welcome is asked once; a new player in Make it mine.
+local function saw27()
+    local DUI = stub.Load({ module = true, tooltip = true, procs = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "MAGE", isPlayer = true } })
+        DaylightUIDB = { version = "2.7", notesSeen = "2.7", installerSeen = true, barFxAsked = true,
+                         portraitLookAsked = true, welcome = 6,
+                         profileData = { ["DPS/Tank"] = { general = {}, positions = {},
+                             modules = { UnitFrames = { groupFrames = 20 }, Procs = { enabled = true } } } } }
+    end })
+    DUI.Installer.Mark("installed")
+    DUI.Installer.MarkSeen()
+    stub.Dismiss()
+    return DUI
+end
+
+T.test("welcome: after 2.7's welcome only the instant casts slide shows, and Show them switches it on", function()
+    local DUI = saw27()
+    T.eq(DUI:Get("UnitFrames", "casts.instant"), false, "off until picked")
+    T.truthy(DUI.Welcome.Due(), "due after the update")
+    stub.RunTimers()
+    T.truthy(DUI.Welcome.Running(), "shown at login")
+    T.eq(DUI.Welcome.Slide(), "instantCasts", "no news, only what's new since")
+    T.eq(#DUI.Welcome.Slides(6), 1)
+    local box = DUI.Welcome.Page().picker.box
+    T.truthy(box.bars and box.bars.on, "your cast bar drawn in the On look")
+    T.eq(box.bars.on.bar.__timer and box.bars.on.bar.__timer[3], Enum.StatusBarTimerDirection.RemainingTime,
+        "playing an instant: full, then emptying")
+    -- The fake game runs every timer at once, so the preview's end has come:
+    -- play one more, as the card's ticker does in play.
+    DUI:GetModule("UnitFrames").ns.CastBar.PlayInstant(box.bars.on, true)
+    local d = DUI.Motion.Driver()
+    for _ = 1, 12 do if d then stub.RunOnUpdate(d, 1 / 60) end end
+    T.truthy(box.bars.on:IsVisible(), "the bar shows while it plays")
+    T.truthy(box.bars.on:GetAlpha() > 0.5, "faded in: " .. tostring(box.bars.on:GetAlpha()))
+    T.eq(#(box.bars.on.tickLines or {}) == 0 or not box.bars.on.tickLines[1]:IsShown(), true, "no channel ticks on it")
+    -- Closing early writes nothing and asks again.
+    press(DUI.Welcome.Page().picker.cards.on)
+    closeWindow()
+    T.eq(DUI:Get("UnitFrames", "casts.instant"), false, "nothing written before Finish")
+    T.truthy(DUI.Welcome.Due(), "asks again next login")
+    DUI.Welcome.Show(6)
+    T.eq(DUI.Welcome.Slide(), "instantCasts")
+    press(DUI.Welcome.Page().picker.cards.on)
+    DUI.Welcome.Next()
+    T.falsy(DUI.Welcome.Running(), "done")
+    T.eq(DUI:Get("UnitFrames", "casts.instant"), true, "Show them switches it on")
+    T.falsy(DUI.Welcome.Due(), "once per account")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("guide: Make it mine asks about instant casts, Quick setup doesn't", function()
+    local DUI = stub.Load({ module = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "ROGUE", isPlayer = true } })
+    end })
+    stub.RunTimers()
+    local I, D = DUI.Installer, DUI.InstallerDraft
+    if not I.flow then I.Show() end
+    I.Start("tour")
+    local q = I.QuestionById("instantCasts")
+    T.truthy(q, "the instant casts question")
+    T.eq(q.part, "Frames", "with the cast bar")
+    T.eq(I.Answer(q), "off", "a new player starts with it off")
+    I.Pick(q, "on")
+    T.eq(DUI:Get("UnitFrames", "casts.instant"), true)
+    T.truthy(D.Picked("UnitFrames", "casts.instant"))
+    D.Revert()
+    T.eq(DUI:Get("UnitFrames", "casts.instant"), false, "closing the guide puts it back")
+    I.Start("quick", "DPS/Tank")
+    T.isnil(I.QuestionById("instantCasts"), "Quick setup leaves it off without asking")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

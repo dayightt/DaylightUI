@@ -100,10 +100,62 @@ local function anyCase(word)
     return (string.gsub(literal(word), "%a", function(ch) return "[" .. string.lower(ch) .. string.upper(ch) .. "]" end))
 end
 
--- Word boundaries: bytes 128 and up (accented or non-Latin letters in UTF-8)
--- count as part of a word, so accented words match whole and never inside a
--- longer word. %w only covers English letters.
-local WORD_IN, WORD_OUT = "%f[%w\128-\255]", "%f[^%w\128-\255]"
+-- Whole words. Only scripts that put spaces between words have word edges: a
+-- word in English, French, German, Russian or Greek never matches inside a
+-- longer one. Chinese and Japanese have no spaces and Korean sticks endings onto
+-- names, so a word in them matches anywhere, and their punctuation (【】，。)
+-- is an edge like a space. Lua patterns read bytes, so the check is done here.
+local byte, sub = string.byte, string.sub
+
+-- Is the character starting at byte i a letter or digit of a spaced script?
+local function letterAt(s, i)
+    local b = byte(s, i)
+    if not b then return false end
+    if b < 128 then
+        return (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
+    end
+    if b >= 195 and b <= 212 then
+        -- U+00C0 to U+052F: accented Latin, Greek, Cyrillic (but not × and ÷).
+        local cp = (b - 192) * 64 + (byte(s, i + 1) or 128) - 128
+        return cp ~= 0xD7 and cp ~= 0xF7 and cp <= 0x52F
+    end
+    if b == 225 then
+        -- U+1E00 to U+1EFF: more accented Latin (Vietnamese).
+        local b2 = byte(s, i + 1)
+        return b2 ~= nil and b2 >= 184 and b2 <= 187
+    end
+    return false
+end
+
+-- The first byte of the character that ends just before byte i.
+local function charBefore(s, i)
+    local j = i - 1
+    while j > 1 and i - j < 4 do
+        local b = byte(s, j)
+        if b < 128 or b >= 192 then break end
+        j = j - 1
+    end
+    return j
+end
+
+-- A word's pattern with whether each end needs an edge: only an end that is
+-- itself a letter does, so "$$$", "@name" and Chinese words match anywhere.
+local function wordEntry(pattern, word)
+    return { pattern = pattern, head = letterAt(word, 1), tail = letterAt(word, charBefore(word, #word + 1)) }
+end
+
+-- Where entry next matches as a whole word in s, from byte init on.
+local function findWord(s, entry, init)
+    while true do
+        local a, b = string.find(s, entry.pattern, init)
+        if not a then return nil end
+        if not (entry.head and a > 1 and letterAt(s, charBefore(s, a)))
+            and not (entry.tail and letterAt(s, b + 1)) then
+            return a, b
+        end
+        init = a + 1
+    end
+end
 
 local function hex(r, g, b) return DUI.Win.Parts.Hex({ r, g, b }) end
 
@@ -146,12 +198,9 @@ function Extras.SpamRemove(word)
     end
 end
 
--- Word boundaries only work next to a letter or digit; "$$$" has none.
 local function spamPattern(word)
-    local p = literal(spamKey(word))
-    if string.find(word, "^[%w\128-\255]") then p = WORD_IN .. p end
-    if string.find(word, "[%w\128-\255]$") then p = p .. WORD_OUT end
-    return p
+    local key = spamKey(word)
+    return wordEntry(literal(key), key)
 end
 
 -- Patterns are rebuilt only when the setting changes.
@@ -173,7 +222,7 @@ function Extras.IsSpam(kind, sender, text, guid, body)
     if body then
         local said = string.gsub(plainLower(body), "%s+", " ")
         for _, p in ipairs(ownWords()) do
-            if string.find(said, p) then return true end
+            if findWord(said, p, 1) then return true end
         end
     end
     if cfg.spamAds ~= false then
@@ -203,7 +252,9 @@ end
 function Extras.Words()
     local words = {}
     if not cfg then return words end
-    for w in string.gmatch(cfg.alertWords or "", "[^,]+") do
+    -- Chinese and Japanese lists are split by their own commas too.
+    local typed = string.gsub(string.gsub(cfg.alertWords or "", "，", ","), "、", ",")
+    for w in string.gmatch(typed, "[^,]+") do
         w = string.match(w, "^%s*(.-)%s*$")
         if #w >= 2 then words[#words + 1] = w end
     end
@@ -224,7 +275,7 @@ function Extras.AlertPatterns()
     local words = cfg.alertWords or ""
     if built.words == words and built.me == me then return built.list end
     local list = {}
-    for _, w in ipairs(Extras.Words()) do list[#list + 1] = WORD_IN .. anyCase(w) .. WORD_OUT end
+    for _, w in ipairs(Extras.Words()) do list[#list + 1] = wordEntry(anyCase(w), w) end
     built.words, built.me, built.list = words, me, list
     return list
 end
@@ -251,9 +302,16 @@ local function alert(text, kind, sender, guid)
     local on, lit = hex(Extras.MentionColor()), 0
     text = outsideLinks(text, function(seg)
         for _, p in ipairs(patterns) do
-            local n
-            seg, n = string.gsub(seg, p, on .. "%0|r")
-            lit = lit + n
+            local out, pos = {}, 1
+            local a, b = findWord(seg, p, 1)
+            while a do
+                out[#out + 1] = sub(seg, pos, a - 1)
+                out[#out + 1] = on .. sub(seg, a, b) .. "|r"
+                lit, pos = lit + 1, b + 1
+                a, b = findWord(seg, p, pos)
+            end
+            out[#out + 1] = sub(seg, pos)
+            seg = table.concat(out)
         end
         return seg
     end)

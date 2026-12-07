@@ -682,6 +682,29 @@ ns.UPGRADE_STEPS[29] = function(uf, _, _, run)
     if uf.swing.cleaveOwn == nil then uf.swing.cleaveOwn = false end
 end
 
+-- 30: NPC portraits, one look for NPCs on every frame (icons for their creature
+-- type, for new profiles). A profile from before keeps each frame's own way.
+-- One using the Chibi Portraits plugin's class icons already showed its NPC
+-- icons on class icon frames, so it keeps them through the plugin's set,
+-- unless a 2D or 3D frame would then change too.
+local function hasFacePortrait(uf)
+    for k, cfg in pairs(uf) do
+        if k ~= "player" and type(cfg) == "table" and (cfg.portrait == "2d" or cfg.portrait == "3d") then return true end
+    end
+    return false
+end
+ns.UPGRADE_STEPS[30] = function(uf, _, _, run)
+    if run.from <= 0 then return end
+    if type(uf.portraits) ~= "table" then uf.portraits = {} end
+    local p = uf.portraits
+    if p.npc ~= nil then return end
+    if p.icons == "chibi" and not hasFacePortrait(uf) then
+        p.npc, p.npcLook = true, "ChibiPortraits:chibi"
+    else
+        p.npc = false
+    end
+end
+
 -- p: a profile's data { modules = {...}, positions = {...}, general = {...} }.
 -- Each step also gets this run: from = the last step done before it (0 for a
 -- new profile), picked = settings an earlier step set from the player's own

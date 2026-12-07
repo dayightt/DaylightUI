@@ -340,9 +340,11 @@ T.test("bags: a tracked currency's click opens Currency; Shift links it while ty
         end,
     }
     local mods, typing = {}, false
-    local isMod, toggle, util = _G.IsModifiedClick, _G.ToggleCharacter, _G.ChatFrameUtil
+    local isMod, util = _G.IsModifiedClick, _G.ChatFrameUtil
+    local follow = DaylightUI.Char.Follow
+    local toggle = follow.TogglePage
     _G.IsModifiedClick = function(k) if k == nil then return next(mods) ~= nil end return mods[k] == true end
-    _G.ToggleCharacter = function(page) opened = page end
+    follow.TogglePage = function(page) opened = page end
     _G.ChatFrameUtil = { InsertLink = function(link) if typing then linked = link; return true end return false end }
     ns.Window.UpdateFooter(f)
     local badge = f.currencySlots[1]
@@ -380,8 +382,47 @@ T.test("bags: a tracked currency's click opens Currency; Shift links it while ty
     local said = table.concat(lines, " / ")
     T.truthy(said:find("token", 1, true), "the currency's own tooltip")
     T.truthy(said:find("Shift-click", 1, true), "then the Shift-click hint: " .. said)
-    _G.IsModifiedClick, _G.ToggleCharacter, _G.ChatFrameUtil = isMod, toggle, util
+    _G.IsModifiedClick, _G.ChatFrameUtil = isMod, util
+    follow.TogglePage = toggle
     _G.C_CurrencyInfo = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game's tracked currency opens the Currency page from a shut window too.
+-- From Daylight UI's code that would run the game's panel code tainted
+-- (test_panel_taint), so a secure button over the hovered currency clicks the
+-- game's own character button first, and the click then turns the page.
+T.test("bags: a tracked currency opens a shut character window through the game's own button", function()
+    local ns = login()
+    local f = open(ns)
+    _G.C_CurrencyInfo = { GetBackpackCurrencyInfo = function(i) return i == 1 and
+        { name = "Badge", quantity = 42, iconFileID = 999, currencyTypesID = 7 } or nil end }
+    ns.Window.UpdateFooter(f)
+    local cf = CreateFrame("Frame", "CharacterFrame", UIParent)
+    cf:Hide()
+    CreateFrame("Button", "CharacterMicroButton", UIParent)
+    local follow = DaylightUI.Char.Follow
+    local toggle, asked = follow.TogglePage, {}
+    follow.TogglePage = function(page) asked[#asked + 1] = page end
+    local badge = f.currencySlots[1]
+    badge.GetLeft, badge.GetBottom = function() return 500 end, function() return 300 end
+    badge:GetScript("OnEnter")(badge)
+    local b = _G.DaylightUIBagCurrency
+    T.truthy(b and b:IsShown(), "a secure button over the currency")
+    T.eq(b:GetAttribute("type1"), "macro")
+    T.eq(b:GetAttribute("macrotext1"), "/click CharacterMicroButton", "shut: the game's own button opens it")
+    T.falsy(b:GetAttribute("type2"), "a right-click does nothing")
+    -- Opened since the hover (C): the click only turns the page.
+    cf:Show()
+    b:GetScript("PreClick")(b, "LeftButton")
+    T.falsy(b:GetAttribute("type1"), "open: no secure click")
+    b:GetScript("PostClick")(b, "LeftButton")
+    T.deq(asked, { "TokenFrame" }, "then the Currency page")
+    stub.EnterCombat()
+    T.falsy(b:IsShown(), "gone as a fight starts")
+    stub.LeaveCombat()
+    follow.TogglePage = toggle
+    _G.C_CurrencyInfo, _G.CharacterFrame, _G.CharacterMicroButton = nil, nil, nil
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

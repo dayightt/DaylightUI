@@ -773,12 +773,14 @@ T.test("a secret marker index is still drawn", function()
     T.falsy(f.marker:IsShown(), "a secret 'no marker' shows nothing")
 end)
 
-T.test("long names cap the tab and are cut short to fit it", function()
+T.test("long names cap the tab and lose letters to fit it", function()
     local f, ns = make(TARGET, TCFG)
     stub.units.target = { name = "Archmage Arugal The Very Long Named", isPlayer = false, reaction = 2 }
     ns.UF.UpdateIdentity(f)
-    T.near(f.tab:GetWidth(), DaylightUI.Pixel.Snap(f, f:GetWidth() * ns.UF.TAB_MAX))
+    local cap = f:GetWidth() * ns.UF.TAB_MAX
+    T.truthy(f.tab:GetWidth() <= cap + 1 and f.tab:GetWidth() > cap - 8, "the tab at its cap")
     T.truthy(f.nameText:GetWidth() < f.tab:GetWidth(), "name fits inside the tab")
+    T.truthy(f.nameText:GetStringWidth() <= f.nameRoom, "its letters fit its room")
     stub.units.target.name = "Wolf"
     ns.UF.UpdateIdentity(f)
     T.truthy(f.tab:GetWidth() < f:GetWidth() * 0.4, "short names shrink the tab again")
@@ -1032,12 +1034,16 @@ T.test("bar ends: on a flipped end, heals, shields, overheal and overshield lean
             T.truthy(#(tex.__masks or {}) <= 3)
         end
     end
-    -- The overheal past the frame's end is cut by that end: the left end leans under.
-    local clipped = false
-    for _, m in ipairs(f.heals:GetStatusBarTexture().__masks or {}) do
-        if m.__texture:find("mask%-trail%-r%-sharp") then clipped = true end
-    end
-    T.truthy(clipped, "overheal is cut along the flipped end")
+    -- The overheal runs on past the end it grows toward (left), leaning with
+    -- its own flipped edge; only the end it starts from cuts it.
+    local cuts = {}
+    for _, m in ipairs(f.heals:GetStatusBarTexture().__masks or {}) do cuts[#cuts + 1] = m.__texture end
+    local mine = table.concat(cuts, " ")
+    -- The flipped left end's cut is the trail-r image; the heal's own edge
+    -- (the small one) leans the same way.
+    T.falsy(mine:find("mask%-trail%-r%-sharp%-64"), "the end it runs toward lets the overheal out: " .. mine)
+    T.truthy(mine:find("mask%-slant%-r%-sharp%-64"), "the start end still cuts it: " .. mine)
+    T.truthy(mine:find("mask%-trail%-r%-sharp%-32"), "its own flipped edge: " .. mine)
     -- The overshield and its line stay inside both ends.
     T.eq(#(f.overshield:GetStatusBarTexture().__masks or {}), 2)
     -- Class layers and the DoT veil fit in three masks with both ends angled.
@@ -1319,6 +1325,32 @@ T.test("an overheal shows past the health's end, capped by the client at a quart
     f.healCalc = nil
     ns.UF.UpdatePrediction(f)
     T.eq(f.heals.__value, raw, "no calculator: the heal as the game gives it, as before")
+end)
+
+-- The Overheal switch changed nothing on angled frames: the heal ran past the
+-- end, but the frame's end cut it off, so it never showed.
+T.test("an overheal is drawn past an angled end, and cut there with Overheal off", function()
+    local f, ns = make(TARGET, TCFG)
+    -- The frame's end cuts on the heal: every mask but its own angled edge.
+    local function frameCuts()
+        local own, n = DaylightUI.Style.GetFillMask(f.heals), 0
+        for _, m in ipairs(f.heals:GetStatusBarTexture().__masks or {}) do
+            if m ~= own then n = n + 1 end
+        end
+        return n
+    end
+    T.truthy(f.spec.slant, "an angled frame")
+    ns.UF.LayoutPrediction(f)
+    local on = frameCuts()
+    local saved = ns.UF.colors
+    ns.UF.colors = { overheal = false }
+    ns.UF.LayoutPrediction(f)
+    local off = frameCuts()
+    T.truthy(off >= 1, "Overheal off: the end it runs toward cuts the heal")
+    T.eq(on, off - 1, "Overheal on: that end lets the heal out past the frame")
+    ns.UF.colors = saved
+    ns.UF.LayoutPrediction(f)
+    T.eq(frameCuts(), on, "back on")
 end)
 
 T.test("filling upward, the overshield's line is turned to lie along the top, not squashed sideways", function()
@@ -2676,7 +2708,8 @@ T.test("unit frames: the pet's name stays on its bar by default; Name on the bar
     ns.UF.UpdateAll(f, true)
     T.truthy(f.tab:IsShown(), "the tab shows")
     T.eq(f.nameText:GetParent(), f.tab, "the name in it")
-    T.eq(f.nameText:GetText(), "Grezzik")
+    -- The pet's small tab holds what fits of it (letters off the end, no "...").
+    T.truthy(f.nameText:GetText():find("^Grez"), f.nameText:GetText())
     local p, rel2, rp = f.tab:GetPoint(1)
     T.eq(rel2, f, "on the frame")
     T.truthy(p:find("^BOTTOM") and rp:find("^TOP"), "sitting on its top edge")
@@ -3349,5 +3382,31 @@ T.test("the player frame counts down the PvP flag's timer like the game's own", 
     stub.FireEvent("UNIT_FACTION", "player")
     stub.RunTimers()
     T.isnil(f.status.pvpEnd, "free-for-all: no countdown")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("unit frames: a name too long for its room loses letters, never ends in \"...\"", function()
+    local DUI, ns = stub.Load({ module = true })
+    stub.units.target = { name = "Veteran Guard Thomasson", reaction = 5, level = 30, health = 80, maxHealth = 100 }
+    local f = ns.frames.target
+    local function shown() return (f.nameText:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") end
+    for _, onBar in ipairs({ true, false }) do
+        DUI:Set("UnitFrames", "target.nameOnBar", onBar)
+        stub.RunTimers()
+        ns.UF.UpdateAll(f, true)
+        local where = "name on the bar: " .. tostring(onBar)
+        T.truthy(#shown() < 23 and shown():sub(1, 9) == "Veteran G", "letters off its end, " .. where .. ": " .. shown())
+        T.truthy(ns.UF.MeasureText(f.nameText, shown()) <= f.nameRoom, "and it fits, " .. where)
+        T.truthy(ns.UF.MeasureText(f.nameText, shown() .. "x") > f.nameRoom, "as many as fit, " .. where)
+    end
+    -- A name that fits stays whole.
+    stub.units.target.name = "Hogger"
+    ns.UF.UpdateAll(f, true)
+    T.eq(shown(), "Hogger")
+    -- A hidden name can't be measured: no width, so the client never cuts it.
+    stub.units.target.name = stub.Secret("Veteran Guard Thomasson")
+    ns.UF.UpdateAll(f, true)
+    T.truthy(issecretvalue(f.nameText:GetText()), "secret kept")
+    T.eq(f.nameText:GetWidth(), 0, "unbounded")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

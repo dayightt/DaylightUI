@@ -335,32 +335,46 @@ function Tip.LightOf(s, c, pair)
     return m.out
 end
 
--- Lays the top light along a shell's top, inside its border (nil hides it).
--- owner: the frame the shell dresses, for its border thickness.
+-- Lays the top light along a shell's top in place of its top border, so the
+-- color is the only line there (nil hides it and gives the border back). The
+-- top corners take the light's two ends so it rounds into the sides.
 function Tip.PaintLight(s, owner, pair)
     s.lightPair = pair
     local t = s.tipLight
+    local b = s.border
     if not pair then
-        if t and t:IsShown() then t:Hide() end
+        if t and t:IsShown() then
+            t:Hide()
+            if b and b.TOP then b.TOP:SetAlpha(1) end
+        end
         return
     end
     if not t then
         t = s:CreateTexture(nil, "OVERLAY", nil, 7)
         t:SetTexture(Tip.WHITE)
         s.tipLight = t
-    end
-    local edge = DUI.Pixel.Px(owner, Style.BorderPx(owner))
-    if t.edge ~= edge then
-        t.edge = edge
-        t:ClearAllPoints()
-        t:SetPoint("TOPLEFT", s, "TOPLEFT", edge, -edge)
-        t:SetPoint("TOPRIGHT", s, "TOPRIGHT", -edge, -edge)
+        -- Along the top edge's own spot: it runs between the corner curves
+        -- and follows every layout of the shell.
+        if b and b.TOP then
+            t:SetPoint("TOPLEFT", b.TOP, "TOPLEFT")
+            t:SetPoint("TOPRIGHT", b.TOP, "TOPRIGHT")
+        else
+            t:SetPoint("TOPLEFT", s, "TOPLEFT")
+            t:SetPoint("TOPRIGHT", s, "TOPRIGHT")
+        end
         t:SetHeight(ns.RichPanel.LIGHT_H)
     end
+    if b and b.TOP then b.TOP:SetAlpha(0) end
+    local lo, hi = pair[1], pair[2]
     if t.pair ~= pair then
         t.pair = pair
-        local lo, hi = pair[1], pair[2]
         Style.Gradient(t, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
+    end
+    -- Painting the shell's colors puts the corners back to the border's, so
+    -- they are tinted again on every call (the shell is painted just before).
+    if b and b.TOPLEFT then
+        b.TOPLEFT:SetVertexColor(lo[1], lo[2], lo[3], 1)
+        b.TOPRIGHT:SetVertexColor(hi[1], hi[2], hi[3], 1)
     end
     if not t:IsShown() then t:Show() end
 end

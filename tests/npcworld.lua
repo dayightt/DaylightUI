@@ -149,6 +149,103 @@ local function measured(fs)
     return w
 end
 
+-- The game's vendor parts sized from their words (Mainline/MerchantFrame.xml):
+-- its tabs (PanelTabButtonTemplate: the tab's OnShow runs PanelTemplates_TabResize,
+-- SharedUIPanelTemplates.lua), each item's price and the player's money
+-- (SmallMoneyFrameTemplate, sized by MoneyFrame_Update, which keeps gold but
+-- drops silver and copper past the frame's maxDisplayWidth, MoneyFrame.lua).
+NW.TAB_SIDES = 20        -- TAB_SIDES_PADDING
+NW.MONEY_MAX = 120       -- MerchantFrame.lua's MAX_MONEY_DISPLAY_WIDTH
+NW.COIN_ICON = 13
+NW.TAB_NAMES = { "Merchant", "Buyback" }
+
+local function tabResize(tab, padding, _, minWidth, maxWidth)
+    tab.Text:SetWidth(0)
+    local width = measured(tab.Text) + NW.TAB_SIDES + (padding or 0)
+    minWidth = minWidth or (tab.Left:GetWidth() + tab.Right:GetWidth())
+    if maxWidth and width > maxWidth then width = maxWidth
+    elseif minWidth and width < minWidth then width = minWidth end
+    tab.Text:SetWidth(width - NW.TAB_SIDES - (padding or 0))
+    tab:SetWidth(width)
+end
+
+local function coinsUpdate(frame, money, forceShow)
+    frame.lastArgMoney, frame.lastArgForceShow, frame.staticMoney = money, forceShow, money
+    local amounts = { math.floor(money / 10000), math.floor(money % 10000 / 100), money % 100 }
+    local width, max = NW.COIN_ICON, frame.maxDisplayWidth
+    for i, b in ipairs(frame.coins) do
+        b.Text:SetText(tostring(amounts[i]))
+        b:SetWidth(measured(b.Text) + NW.COIN_ICON)
+        local show = amounts[i] > 0 and (i == 1 or not max or width + b:GetWidth() <= max)
+        if show then width = width + b:GetWidth() end
+        b:SetShown(show)
+    end
+    frame:SetWidth(width)
+end
+
+local function moneyFrame(name, parent)
+    local m = CreateFrame("Frame", name, parent)
+    m:SetSize(NW.MONEY_MAX, 13)
+    m.coins = {}
+    for i, coin in ipairs({ "Gold", "Silver", "Copper" }) do
+        local b = CreateFrame("Button", name .. coin .. "Button", m)
+        b.Text = b:CreateFontString(nil, "OVERLAY")
+        m[coin .. "Button"], m.coins[i] = b, b
+    end
+    return m
+end
+
+-- The game's vendor fill as it shows (MerchantFrame_OnShow -> MerchantFrame_Update).
+function NW.FillMerchant(f)
+    for i = 1, 10 do
+        local m = _G["MerchantItem" .. i .. "MoneyFrame"]
+        local it = S().merchant.items[i]
+        if it then
+            m.maxDisplayWidth = NW.MONEY_MAX
+            MoneyFrame_Update(m:GetName(), it.price or 0)
+            m:Show()
+        else
+            m:Hide()
+        end
+    end
+    MoneyFrame_Update(_G.MerchantMoneyFrame, GetMoney())
+end
+
+local function merchantParts(f)
+    f.numTabs = #NW.TAB_NAMES
+    for i, words in ipairs(NW.TAB_NAMES) do
+        local tab = CreateFrame("Button", "MerchantFrameTab" .. i, f)
+        tab:SetSize(80, 32)
+        tab.Text = tab:CreateFontString(nil, "OVERLAY")
+        tab.Text:SetText(words)
+        tab.Left = tab:CreateTexture(nil, "BACKGROUND")
+        tab.Left:SetWidth(10)
+        tab.Right = tab:CreateTexture(nil, "BACKGROUND")
+        tab.Right:SetWidth(10)
+        tab:SetScript("OnShow", function(self)
+            local p = self:GetParent()
+            PanelTemplates_TabResize(self, p.tabPadding, nil, p.minTabWidth, p.maxTabWidth)
+        end)
+    end
+    for i = 1, 10 do
+        local item = CreateFrame("Frame", nil, f)
+        moneyFrame("MerchantItem" .. i .. "MoneyFrame", item):Hide()
+    end
+    moneyFrame("MerchantMoneyFrame", f)
+    f:HookScript("OnShow", NW.FillMerchant)
+    local baseMoney, baseTabs = _G.MoneyFrame_Update, _G.PanelTemplates_TabResize
+    _G.MoneyFrame_Update = function(frame, money, forceShow)
+        local m = type(frame) == "string" and _G[frame] or frame
+        if type(m) == "table" and m.coins then return coinsUpdate(m, money or 0, forceShow) end
+        if baseMoney then return baseMoney(frame, money, forceShow) end
+    end
+    _G.PanelTemplates_TabResize = tabResize
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function()
+        _G.MoneyFrame_Update, _G.PanelTemplates_TabResize = baseMoney, baseTabs
+    end
+end
+
 -- What the game's OnShow sizes from its text (ClassTrainerFrame_OnShow ->
 -- ClassTrainerFrame_Update): the filter button fits its words
 -- (DropdownTextMixin:UpdateText, resizeToText with 60 padding), and each row's
@@ -733,6 +830,7 @@ function NW.world(spec)
             merchant = { items = {}, junk = 0, repair = 0, buyback = {} },
             trainer = { services = {}, filter = { available = true, unavailable = true, used = false } } }
         buildFrames()
+        merchantParts(_G.MerchantFrame)
         installGossip()
         installQuest()
         installMerchant()

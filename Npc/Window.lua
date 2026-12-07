@@ -1150,6 +1150,37 @@ function Npc.TrainerFit(f)
     end)
 end
 
+-- The game's vendor, like its trainer, fills itself as it shows while still
+-- shrunk under the aside holder: its tabs grew wider than the screen, and
+-- prices dropped their silver and copper for want of room. Once lent back, each tab and price is sized
+-- again by the game's own rule. The whole shop isn't refilled: that writes the
+-- item buttons' prices from Daylight UI's code, and the game's buy click then
+-- reads them back tainted.
+function Npc.MerchantFit(f)
+    if type(f) ~= "table" or not f:IsShown() then return end
+    local name = f.GetName and f:GetName()
+    if type(PanelTemplates_TabResize) == "function" and type(f.numTabs) == "number" then
+        for i = 1, f.numTabs do
+            local tab = (type(f.Tabs) == "table" and f.Tabs[i]) or (type(name) == "string" and _G[name .. "Tab" .. i]) or nil
+            -- As the tab's own OnShow does (PanelTabButtonMixin).
+            if type(tab) == "table" and type(tab.Text) == "table" and tab:IsVisible() then
+                local p = tab:GetParent() or f
+                DUI.SafeCall(PanelTemplates_TabResize, tab, p.tabPadding, nil, p.minTabWidth, p.maxTabWidth)
+            end
+        end
+    end
+    if type(MoneyFrame_Update) ~= "function" then return end
+    -- Each price again with the money and choices the game last gave it.
+    local function money(m)
+        if type(m) == "table" and m:IsShown() and type(m.lastArgMoney) == "number" then
+            DUI.SafeCall(MoneyFrame_Update, m, m.lastArgMoney, m.lastArgForceShow)
+        end
+    end
+    for i = 1, 12 do money(_G["MerchantItem" .. i .. "MoneyFrame"]) end
+    money(_G.MerchantBuyBackItemMoneyFrame)
+    money(_G.MerchantMoneyFrame)
+end
+
 local function beastTraining()
     local T = Enum and Enum.TrainerType
     return T ~= nil and C_Trainer ~= nil and C_Trainer.GetTrainerType ~= nil and C_Trainer.GetTrainerType() == T.Pet
@@ -1162,8 +1193,9 @@ function Npc.GiveAway()
     Npc.Close()
     for kind in pairs(Npc.frames) do
         local open = Win.Followers.Parked(Npc.follow, kind)
-        if Win.Followers.Release(Npc.follow, kind) and open and kind == "trainer" then
-            Npc.TrainerFit(_G.ClassTrainerFrame)
+        if Win.Followers.Release(Npc.follow, kind) and open then
+            if kind == "trainer" then Npc.TrainerFit(_G.ClassTrainerFrame) end
+            if kind == "merchant" then Npc.MerchantFit(_G.MerchantFrame) end
         end
     end
 end

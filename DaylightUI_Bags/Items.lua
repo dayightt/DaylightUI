@@ -1207,12 +1207,19 @@ local function readUnusable(bag, slot, link)
     -- Not loaded yet: the tooltip is a single red "Retrieving item information" line.
     -- Unknown for now; the slot's fill after loading asks again.
     if C_Item.GetItemInfo and C_Item.GetItemInfo(link) == nil then return nil end
-    local _, _, _, _, _, classID = C_Item.GetItemInfoInstant(link)
+    local itemID, _, _, _, _, classID = C_Item.GetItemInfoInstant(link)
     if classID == Items.RECIPE then
         -- A recipe's tooltip includes the crafted item's lines (its level in red too),
-        -- so ask the game whether the recipe can be learned instead.
-        if not C_Item.IsUsableItem then return false, true end
-        local ok, usable = pcall(C_Item.IsUsableItem, link)
+        -- so ask the game whether the recipe can be learned instead. IsUsableItem
+        -- says no to anything lying in the bank, and the answer is kept per link,
+        -- so it would follow the recipe into the bags: CanUseItem asks about the
+        -- character alone.
+        local ask, what = C_Item.IsUsableItem, link
+        if type(itemID) == "number" and C_PlayerInfo and C_PlayerInfo.CanUseItem then
+            ask, what = C_PlayerInfo.CanUseItem, itemID
+        end
+        if not ask then return false, true end
+        local ok, usable = pcall(ask, what)
         if not ok or isSecret(usable) then return nil end
         if not usable then return true, true end
         local low = recipeSkillTooLow(bag, slot)
@@ -1268,7 +1275,7 @@ end
 
 -- After leveling or learning a skill or recipe (Items.ForgetUsable): re-check the
 -- tint only, no fill. all = every slot with an item; otherwise only slots that
--- can change in a fight (red ones, and recipes whose IsUsableItem is cheap),
+-- can change in a fight (red ones, and recipes whose CanUseItem is cheap),
 -- since weapon skill rises often there and gear needs a tooltip read.
 function Items.Retint(btn, all)
     if btn.dluiShown == nil then return end

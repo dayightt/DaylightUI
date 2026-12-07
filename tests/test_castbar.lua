@@ -176,14 +176,18 @@ T.test("a secret interruptible flag picks the empty part's color too", function(
     local h, ns = setup()
     local Style = DaylightUI.Style
     local lc, k = ns.CastBar.cfg.locked, Style.BAR_BACK_DIM
+    local back = Style.BarBack(h.bar)
+    -- The empty part's own color, from a cast with a plain flag.
+    stub.units.player = { cast = { name = "X", notInterruptible = false, duration = stub.Duration(1) } }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player")
+    local w = { back.__vertex[1], back.__vertex[2], back.__vertex[3] }
     stub.units.player = { cast = { name = "X", notInterruptible = stub.Secret(true), duration = stub.Duration(1) } }
     stub.FireEvent("UNIT_SPELLCAST_START", "player")
-    local back = Style.BarBack(h.bar)
     local v = back.__vertexFromBoolean
     T.truthy(v, "the empty part's color from the secret flag")
     T.near(v[2].r, lc[1] * k, 1e-6); T.near(v[2].g, lc[2] * k, 1e-6); T.near(v[2].b, lc[3] * k, 1e-6)
-    local w = back.__vertex
     T.near(v[3].r, w[1], 1e-6); T.near(v[3].g, w[2], 1e-6); T.near(v[3].b, w[3], 1e-6)
+    T.near(back.__vertex[1], lc[1] * k, 1e-6, "a locked cast shows the locked color, as the client picks it")
 end)
 
 T.test("a craft looks like any other cast, never the locked gray", function()
@@ -1908,4 +1912,300 @@ T.test("a cast bar below its frame carries on the frame's angled edge", function
     local _, _, _, x = t:GetPoint(1)
     T.near(x, (l - r) / 2, 0.6, "shifted to sit under the frame")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Instant casts (casts.instant): your bar comes out full on a spell with no
+-- cast time and empties over the global cooldown (Forever's GCD spell 29515).
+-- state.on = the GCD is running; state.secret = its start and length secret,
+-- as in a fight under restrictions (isActive never is).
+local GCD = 29515
+local function gcdWorld(state)
+    local DUI, ns = stub.Load({ module = true })
+    stub.RunTimers()
+    local saved = { C_Spell.GetSpellCooldown, C_Spell.GetSpellCooldownDuration, C_Spell.IsAutoRepeatSpell,
+                    C_Spell.GetSpellTexture, stub.spells }
+    stub.spells = { [2136] = { name = "Fire Blast" }, [1449] = { name = "Arcane Explosion" }, [133] = { name = "Fireball" },
+                    [75] = { name = "Auto Shot" }, [5019] = { name = "Shoot" }, [2687] = { name = "Bloodrage" },
+                    [5143] = { name = "Arcane Missiles" } }
+    C_Spell.GetSpellCooldown = function(id)
+        local on = id == GCD and state.on == true
+        local s, l = on and GetTime() or 0, on and 1.5 or 0
+        if state.secret then s, l = stub.Secret(s), stub.Secret(l) end
+        return { isActive = on, isEnabled = true, startTime = s, duration = l }
+    end
+    C_Spell.GetSpellCooldownDuration = function(id)
+        if id ~= GCD or state.on ~= true then return nil end
+        local d = C_DurationUtil.CreateDuration()
+        d:SetTimeSpan(GetTime(), GetTime() + 1.5)
+        return d
+    end
+    C_Spell.IsAutoRepeatSpell = function(id) return id == 75 or id == 5019 end
+    C_Spell.GetSpellTexture = function(id) return 1000 + id end
+    stub.units.player = stub.units.player or { name = "Tester" }
+    stub.units.player.cast, stub.units.player.channel = nil, nil
+    local sweeps = 0
+    local sweep = DUI.Motion.Sweep
+    local w = { DUI = DUI, ns = ns, h = ns.playerCastbar, state = state }
+    -- Only the light on your bar counts: other pieces sweep too.
+    DUI.Motion.Sweep = function(tex, ...)
+        if tex == w.h.light then sweeps = sweeps + 1 end
+        return sweep(tex, ...)
+    end
+    local n = 0
+    function w.sweeps() return sweeps end
+    -- An instant goes off: the GCD starts, then the client says it succeeded.
+    function w.press(id, guid)
+        n = n + 1
+        state.on = true
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", guid or ("Cast-" .. n), id)
+    end
+    function w.tick(seconds)
+        local d = DUI.Motion.Driver()
+        for _ = 1, math.ceil((seconds or 0.1) / 0.05) do
+            stub.Advance(0.05)
+            stub.RunOnUpdate(w.h, 0.06)
+            if d then stub.RunOnUpdate(d, 0.05) end
+            if w.h.slide.driver:IsShown() then stub.RunOnUpdate(w.h.slide.driver, 0.05) end
+        end
+    end
+    function w.restore()
+        C_Spell.GetSpellCooldown, C_Spell.GetSpellCooldownDuration, C_Spell.IsAutoRepeatSpell = saved[1], saved[2], saved[3]
+        C_Spell.GetSpellTexture, stub.spells = saved[4], saved[5]
+        DUI.Motion.Sweep = sweep
+    end
+    return w
+end
+
+local function lit(h) return h.light ~= nil and h.light:IsShown() end
+
+T.test("instant casts: off as shipped, and a 2.7 profile shows nothing on an instant", function()
+    local w = gcdWorld({})
+    T.eq(w.DUI:Get("UnitFrames", "casts.instant"), false, "off for everyone")
+    w.press(2136)
+    T.falsy(w.h:IsShown(), "an instant leaves the bar away")
+    T.eq(w.sweeps(), 0)
+    w.restore()
+end)
+
+T.test("instant casts: an instant slides your bar out full, then it empties over the global cooldown", function()
+    local w = gcdWorld({})
+    w.DUI:Set("UnitFrames", "casts.instant", true)
+    stub.RunTimers()
+    local h = w.h
+    w.press(2136)
+    T.truthy(h:IsShown(), "it comes out")
+    T.eq(h.slide.goal, 1, "sliding out from under your frame")
+    T.eq(h.bar.__timer[3], Enum.StatusBarTimerDirection.RemainingTime, "full, then emptying")
+    T.eq(h.bar.__timer[2], Enum.StatusBarInterpolation.Immediate, "at once")
+    T.near(h.bar.__timer[1]:GetTotalDuration(), 1.5, 1e-6, "over the global cooldown")
+    T.eq(stub.Text(h.text), "Fire Blast")
+    T.eq(timeText(h), "", "no time: a global cooldown is too short to read")
+    T.eq(w.sweeps(), 1, "a light runs across it")
+    T.truthy(lit(h))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    w.restore()
+end)
+
+T.test("instant casts: back to back the bar stays out and fills again", function()
+    local w = gcdWorld({})
+    w.DUI:Set("UnitFrames", "casts.instant", true)
+    stub.RunTimers()
+    local h = w.h
+    w.press(2136)
+    w.tick(1.45)
+    -- The GCD ends and the queued spell goes off a moment later.
+    w.state.on = false
+    w.tick(0.05)
+    T.eq(h.slide.goal, 1, "no slide back in the moment between two")
+    w.press(1449)
+    T.eq(h.slide.goal, 1)
+    T.truthy(h:IsShown())
+    T.eq(stub.Text(h.text), "Arcane Explosion")
+    T.eq(h.bar.__timer[2], Enum.StatusBarInterpolation.ExponentialEaseOut, "refills with an ease")
+    T.eq(h.bar.__timer[3], Enum.StatusBarTimerDirection.RemainingTime)
+    T.eq(w.sweeps(), 2, "the light runs again")
+    w.restore()
+end)
+
+T.test("instant casts: the global cooldown ends, the bar slides back", function()
+    local w = gcdWorld({})
+    w.DUI:Set("UnitFrames", "casts.instant", true)
+    stub.RunTimers()
+    local h = w.h
+    w.press(2136)
+    w.tick(1.5)
+    w.state.on = false
+    w.tick(0.4)
+    T.eq(h.slide.goal, 0, "back under your frame")
+    T.isnil(h.instant)
+    w.tick(0.5)
+    T.falsy(h:IsShown(), "and away")
+    w.restore()
+end)
+
+T.test("instant casts: a hard cast is never shown as an instant, and takes over at once", function()
+    local w = gcdWorld({})
+    w.DUI:Set("UnitFrames", "casts.instant", true)
+    stub.RunTimers()
+    local h = w.h
+    local you = stub.units.player
+    you.cast = { name = "Fireball", spellID = 133, duration = stub.Duration(3) }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-F", 133)
+    T.eq(h.bar.__timer[3], Enum.StatusBarTimerDirection.ElapsedTime)
+    w.tick(3)
+    -- Its cast may already be gone by the time the client says it succeeded.
+    you.cast = nil
+    w.press(133, "Cast-F")
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "player", "Cast-F", 133)
+    T.isnil(h.instant, "a cast's own success isn't an instant")
+    T.eq(w.sweeps(), 0)
+    T.eq(h.slide.goal, 0, "it slides back as a cast does")
+    -- An instant, then a cast mid-GCD: the cast wins at once.
+    w.tick(1)
+    w.press(2136)
+    T.truthy(h.instant)
+    you.cast = { name = "Fireball", spellID = 133, duration = stub.Duration(3) }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-G", 133)
+    T.isnil(h.instant)
+    T.eq(h.bar.__timer[3], Enum.StatusBarTimerDirection.ElapsedTime, "fills up as a cast")
+    T.eq(h.bar.__timer[2], Enum.StatusBarInterpolation.Immediate)
+    T.eq(stub.Text(h.text), "Fireball")
+    T.falsy(lit(h), "no light on a cast")
+    w.restore()
+end)
+
+T.test("instant casts: a channel whose success comes first shows as a channel", function()
+    local w = gcdWorld({})
+    w.DUI:Set("UnitFrames", "casts.instant", true)
+    stub.RunTimers()
+    local h = w.h
+    w.press(5143, "Cast-M")
+    stub.units.player.channel = { name = "Arcane Missiles", spellID = 5143, duration = stub.Duration(5) }
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player", "Cast-M", 5143)
+    T.isnil(h.instant)
+    T.eq(stub.Text(h.text), "Arcane Missiles")
+    T.eq(h.bar.__timer[3], Enum.StatusBarTimerDirection.RemainingTime)
+    T.falsy(lit(h), "the light goes with it")
+    -- Ending the channel mid-GCD doesn't turn it into an instant.
+    stub.units.player.channel = nil
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_STOP", "player", "Cast-M", 5143)
+    T.isnil(h.instant)
+    T.eq(h.slide.goal, 0)
+    w.restore()
+end)
+
+T.test("instant casts: Auto Shot, wand shots and spells off the global cooldown show nothing", function()
+    local w = gcdWorld({})
+    w.DUI:Set("UnitFrames", "casts.instant", true)
+    stub.RunTimers()
+    local h = w.h
+    w.press(75)
+    w.press(5019)
+    T.falsy(h:IsShown(), "auto-repeat shots never")
+    w.state.on = false
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-B", 2687)
+    T.falsy(h:IsShown(), "no global cooldown: nothing")
+    w.press(2136)
+    w.tick(0.4)
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-C", 2687)
+    T.eq(stub.Text(h.text), "Fire Blast", "one pressed early in the GCD leaves the bar as it is")
+    T.eq(w.sweeps(), 1)
+    w.restore()
+end)
+
+T.test("instant casts: in a PvP match with the cooldown secret it still drains", function()
+    local w = gcdWorld({ secret = true })
+    w.DUI:Set("UnitFrames", "casts.instant", true)
+    stub.RunTimers()
+    stub.EnterCombat()
+    stub.SetRestriction("PvPMatch", true)
+    local h = w.h
+    w.press(2136)
+    T.truthy(h:IsShown())
+    T.eq(h.bar.__timer[3], Enum.StatusBarTimerDirection.RemainingTime)
+    w.tick(1.5)
+    w.state.on = false
+    w.tick(0.4)
+    T.eq(h.slide.goal, 0, "the end is found without reading a secret")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.SetRestriction("PvPMatch", false)
+    w.restore()
+end)
+
+T.test("instant casts: never over the fishing water, test mode or a turned off cast bar", function()
+    local w = gcdWorld({})
+    w.DUI:Set("UnitFrames", "casts.instant", true)
+    stub.RunTimers()
+    local h, CB = w.h, w.ns.CastBar
+    w.DUI.Fire("CastElsewhere", true)
+    w.press(2136)
+    T.falsy(h:IsShown(), "the fishing water shows your cast")
+    w.DUI.Fire("CastElsewhere", false)
+    w.tick(1.6)
+    CB.ShowSample(h, w.ns.Test.CASTS.player)
+    w.press(2136)
+    T.eq(stub.Text(h.text), "Holy Light", "test mode's sample stays")
+    CB.HideSample(h)
+    w.tick(1.6)
+    w.state.on = false
+    w.tick(0.5)
+    w.DUI:Set("UnitFrames", "playerCastbar.enabled", false)
+    stub.RunTimers()
+    w.press(2136)
+    T.falsy(h:IsShown(), "your cast bar turned off")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    w.restore()
+end)
+
+T.test("instant casts: the Cast Bars page switch turns it on and off at once", function()
+    local w = gcdWorld({})
+    local DUI, ns, h = w.DUI, w.ns, w.h
+    local row = DUI.Options.FindRow("UnitFrames", "casts.instant")
+    T.truthy(row, "a row on the Cast Bars page")
+    T.eq(row.item.label, "Show instant casts")
+    T.truthy(row.item.search and row.item.search:find("global cooldown"), "found by global cooldown")
+    -- The page's sample plays one when it's switched on.
+    local s = ns.PageSample.NewCasts(UIParent)
+    s.Refresh(400, 200)
+    local bar = s.bars.player
+    T.eq(bar.bar.__timer, nil, "a frozen sample while off")
+    DUI.Options.Set(row.page, row.item, true)
+    stub.RunTimers()
+    T.eq(DUI:Get("UnitFrames", "casts.instant"), true)
+    s.Refresh(400, 200)
+    T.eq(bar.bar.__timer and bar.bar.__timer[3], Enum.StatusBarTimerDirection.RemainingTime, "the sample drains")
+    T.truthy(lit(bar), "with its light")
+    w.press(2136)
+    T.truthy(h:IsShown(), "on at once")
+    DUI.Options.Set(row.page, row.item, false)
+    stub.RunTimers()
+    T.isnil(h.instant, "off while one shows: it goes")
+    T.falsy(h:IsShown() and h:GetAlpha() > 0, "at once, as any setting change puts a bar away")
+    w.restore()
+end)
+
+T.test("instant casts: Fills up runs the bar the way a cast goes", function()
+    local w = gcdWorld({})
+    local DUI, h = w.DUI, w.h
+    T.eq(DUI:Get("UnitFrames", "casts.instantFill"), "drain", "empties from full as shipped")
+    local row = DUI.Options.FindRow("UnitFrames", "casts.instantFill")
+    T.truthy(row, "a row under Show instant casts")
+    DUI:Set("UnitFrames", "casts.instant", true)
+    DUI:Set("UnitFrames", "casts.instantFill", "fill")
+    stub.RunTimers()
+    w.press(2136)
+    T.eq(h.bar.__timer[3], Enum.StatusBarTimerDirection.ElapsedTime, "fills up")
+    T.eq(w.sweeps(), 1, "the light still marks it as an instant")
+    w.tick(1.45)
+    w.state.on = false
+    w.tick(0.05)
+    w.press(1449)
+    T.eq(h.bar.__timer[2], Enum.StatusBarInterpolation.Immediate, "back to back it starts over from empty")
+    T.eq(h.bar.__timer[3], Enum.StatusBarTimerDirection.ElapsedTime)
+    -- The page's sample and the guide's preview go the same way.
+    local s = w.ns.PageSample.NewCasts(UIParent)
+    s.Refresh(400, 200)
+    w.ns.CastBar.PlayInstant(s.bars.player)
+    T.eq(s.bars.player.bar.__timer[3], Enum.StatusBarTimerDirection.ElapsedTime)
+    w.restore()
 end)

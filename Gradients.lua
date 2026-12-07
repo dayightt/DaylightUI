@@ -570,9 +570,10 @@ function Gradients.PaintPair(tex, lo, hi, alpha)
 end
 
 -- Fills a status bar with a gradient built from one color { r, g, b }.
-function Gradients.PaintFrom(bar, rgb)
+-- paintBack as in Gradients.Paint.
+function Gradients.PaintFrom(bar, rgb, paintBack)
     local lo, hi = Gradients.PairFrom(rgb)
-    Style.SetBarColor(bar, Gradients.MidOf(lo, hi))
+    ;(paintBack or Style.SetBarColor)(bar, Gradients.MidOf(lo, hi))
     bar:SetStatusBarColor(1, 1, 1, 1)
     Gradients.PaintPair(bar:GetStatusBarTexture(), lo, hi)
 end

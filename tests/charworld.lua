@@ -97,20 +97,21 @@ local function buildFrames(spec)
             if _G[n] then _G[n]:SetShown(n == name) end
         end
     end
-    -- The game's (Camelot/CharacterFrame.lua), with Show/Hide for the panel calls.
+    -- The game's (Camelot/CharacterFrame.lua): closing and opening go through the
+    -- panel calls, a page switch on an open window doesn't.
     _G.ToggleCharacter = function(tab, onlyShow)
         record("ToggleCharacter", { tab, onlyShow })
         local sub = _G[tab]
         if type(sub) ~= "table" or sub.hidden then return end
         if cf:IsShown() then
             if sub:IsShown() then
-                if not onlyShow then cf:Hide() end
+                if not onlyShow then if _G.HideUIPanel then HideUIPanel(cf) else cf:Hide() end end
             else
                 cf:ShowSubFrame(tab)
             end
         else
             cf:ShowSubFrame(tab)
-            cf:Show()
+            if _G.ShowUIPanel then ShowUIPanel(cf) else cf:Show() end
         end
     end
     _G.SetUIPanelAttribute = function(f, key, value)

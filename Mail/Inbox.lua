@@ -21,6 +21,7 @@ local Inbox = {}
 ns.Inbox = Inbox
 
 Inbox.LIST_W = 300
+Inbox.LIST_SHARE = 0.5   -- share of the width the grip adds that goes to the list
 Inbox.EDGE = 12
 Inbox.TOP = 76           -- height of search and chips over the list
 Inbox.CHIPS_Y = 46
@@ -990,7 +991,6 @@ function Inbox.Build(page)
 
     letter.stack = Win.Parts.Stack(letter, { top = 12, bottom = Inbox.FOOT })
     letter.foot = Win.Parts.Footer(letter, { equal = true })
-    list.foot.frame:SetWidth(Inbox.LIST_W - 2 * Inbox.EDGE)
     -- An equal-share footer reads its width, which a frame anchored on two sides may not
     -- know yet on first fill. Set it explicitly, and again when the window resizes.
     local function fitFoot(w)
@@ -999,6 +999,7 @@ function Inbox.Build(page)
         foot:SetPoint("BOTTOMLEFT", letter, "BOTTOMLEFT", Win.Parts.EDGE, 12)
         foot:SetWidth(math.max(1, w - 2 * Win.Parts.EDGE))
     end
+    Inbox.FitList(ns.Window.W)
     fitFoot(ns.Window.W - Inbox.LIST_W - 1)
     letter:SetScript("OnSizeChanged", function(_, w)
         if type(w) ~= "number" or w <= 0 then return end
@@ -1037,8 +1038,25 @@ end
 -- next frame, only while shown.
 Inbox.Soon = Win.Soon(function() return Inbox.list end, function() Inbox.Render() end)
 
+-- The list grows by a share of the width the window gained, so a wider mailbox
+-- shows more of each subject, not only a wider letter.
+function Inbox.ListWidth(w)
+    local base = ns.Window.W
+    return Inbox.LIST_W + math.floor(math.max(0, (tonumber(w) or base) - base) * Inbox.LIST_SHARE)
+end
+
+function Inbox.FitList(w)
+    local list = Inbox.list
+    if not list then return end
+    local lw = Inbox.ListWidth(w)
+    list:SetWidth(lw)
+    if list.foot then list.foot.frame:SetWidth(lw - 2 * Inbox.EDGE) end
+end
+
 function Inbox.Fill()
     S.full = false
+    local sizer = ns.Window.sizer
+    Inbox.FitList(sizer and sizer.Size("inbox") or ns.Window.W)
     Inbox.Render()
 end
 

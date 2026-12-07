@@ -209,8 +209,9 @@ class Snap:
         """The region's pixels (RGBA, w x h), or None for art we can't draw."""
         tex = n.get("texture")
         bar = self.nodes.get(self.fills.get(n["id"]))
-        if bar and not tex and not n.get("color"):   # a bar's fill: the bar's texture and color
-            tex = bar["bar"].get("texture")
+        if bar and not n.get("color"):   # a bar's fill: the bar's texture and color
+            tex = tex or bar["bar"].get("texture")
+            # SetStatusBarColor is the fill's vertex color in the client.
             if not n.get("vertex") and not n.get("gradient") and bar["bar"].get("color"):
                 n = dict(n, vertex=bar["bar"]["color"])
         if n.get("textureId") and not tex and not n.get("color"):
@@ -260,7 +261,19 @@ class Snap:
                 if flipy:
                     crop = crop.transpose(Image.FLIP_TOP_BOTTOM)
                 src = crop
-            img = src.resize((w, h), Image.BILINEAR)
+            if n.get("horizTile") or n.get("vertTile"):
+                # Repeated at the file's own size along one side, stretched across the other.
+                s = (n.get("scale") or 1) * self.k
+                if n.get("horizTile"):
+                    one = src.resize((max(1, round(src.size[0] * s)), h), Image.BILINEAR)
+                else:
+                    one = src.resize((w, max(1, round(src.size[1] * s))), Image.BILINEAR)
+                img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                for x in range(0, w, one.size[0]) if n.get("horizTile") else [0]:
+                    for y in range(0, h, one.size[1]) if n.get("vertTile") else [0]:
+                        img.paste(one, (x, y))
+            else:
+                img = src.resize((w, h), Image.BILINEAR)
         else:
             return None
         if n.get("desaturated"):
@@ -363,6 +376,18 @@ class Snap:
             img = self.texture(n, w, h)
             if img is None:
                 continue
+            lean = n.get("lean")
+            if lean and (lean[0] or lean[1]):
+                # SetVertexOffset on the top or bottom corners: each row slides sideways.
+                s = (n.get("scale") or 1) * self.k
+                top, bottom = lean[0] * s, lean[1] * s
+                lo, hi = min(top, bottom, 0), max(top, bottom, 0)
+                wide = Image.new("RGBA", (w + round(hi - lo), h), (0, 0, 0, 0))
+                for y in range(h):
+                    dx = top + (bottom - top) * (y + 0.5) / h
+                    wide.paste(img.crop((0, y, w, y + 1)), (round(dx - lo), y))
+                img = wide
+                box = (box[0] + round(lo), box[1], box[2] + round(hi), box[3])
             img = self.mask(n, box, img)
             a = n.get("alpha", 1)
             if a < 1:

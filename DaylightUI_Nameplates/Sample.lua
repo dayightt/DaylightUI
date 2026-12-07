@@ -156,7 +156,7 @@ local function castOf(p) return p.cast end
 local function castBox(p) return { w = p.cast:GetWidth(), h = p.cast:GetHeight(), padX = 0, padY = 0 } end
 Sample.PARTS = {
     { label = "Health bar", at = at("hp"),
-      keys = { "width", "height", "reverseFill", "slant", "slantUnder", "slantLeft", "slantUnderLeft", "slantAngle", "scale", "media.health", "healthColor", "healthCustom",
+      keys = { "width", "height", "reverseFill", "slant", "slantUnder", "slantLeft", "slantUnderLeft", "slantAngle", "scale", "media.health", "healthColor", "healthCustom", "backMode", "backColor", "backBrightness",
                "bossBar", "bossColor", "rareBar", "rareColor", "questBar", "questColor", "casterBar", "casterColor",
                "predictHeals", "predictAbsorbs", "dotTint", "execute", "executePct", "executeStyle",
                "threat", "threatBar", "threatBorder", "threatGlow", "threatPulse", "threatFill",
@@ -387,18 +387,18 @@ local function paintBar(p, c, u, pct, t)
         Plate.PaintClassLayers(p, nil, nil)
         return
     end
-    Style.SetBarColor(bar, r, g, b)
+    Plate.SetBarColor(bar, r, g, b)
     if c.healthColor == "gradient" and not onBar and not (u.kind and c[Plate.KIND_COLOR[u.kind]]) then
-        Style.SetBarColor(bar, DUI.Health.GradientAt(pct / 100))
+        Plate.SetBarColor(bar, DUI.Health.GradientAt(pct / 100))
     end
     -- Boss, rare or caster in its own color (Plate.MobKind), threat over it.
     local kc = u.kind and not onBar and c[Plate.KIND_COLOR[u.kind]] or nil
     if kc then
-        Style.SetBarColor(bar, Style.Soften(kc[1], kc[2], kc[3]))
+        Plate.SetBarColor(bar, Style.Soften(kc[1], kc[2], kc[3]))
         Plate.PaintKindBar(bar, c, kc)
     end
-    if c.healthColor == "classGradient" and not onBar and not kc then DUI.Gradients.Paint(bar, u.key) end
-    if c.healthColor == "customGradient" and not onBar and not kc then DUI.Gradients.PaintStops(bar, c.healthGradient) end
+    if c.healthColor == "classGradient" and not onBar and not kc then DUI.Gradients.Paint(bar, u.key, Plate.SetBarColor) end
+    if c.healthColor == "customGradient" and not onBar and not kc then DUI.Gradients.PaintStops(bar, c.healthGradient, Plate.SetBarColor) end
     if onBar then Plate.PaintThreatBar(p, c) end
     Plate.PaintClassLayers(p, nil, nil)
 end

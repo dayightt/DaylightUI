@@ -258,14 +258,19 @@ T.test("procs options: the General page's size, opacity and switch reach every a
     T.falsy(ns.Flares.Shown("overpower"), "and shows none")
 end)
 
--- One switch for every alert, where the page opens: without it at the top,
--- turning them off looked like ticking off each proc one by one.
-T.test("procs options: the switch for every alert leads the Proc Alerts page, and off dims the rest", function()
+-- The alert being edited comes first, across the whole page, so every card
+-- below reads as its settings. The switch for every alert keeps a card of its own.
+T.test("procs options: the Alert picker leads the Proc Alerts page, and the switch for every alert dims the rest", function()
     load()
     local Options = DaylightUI.Options
     local p = page("alerts")
-    local first = p.groups[1].items[1]
-    T.eq(first.key, "enabled", "the first row")
+    T.eq(p.groups[1].items[1].label, "Alert", "the picker is the first row")
+    T.truthy(DaylightUI.Widgets.IsWide(p.groups[1], p), "its card spans the page")
+    local first
+    for _, group in ipairs(p.groups) do
+        for _, item in ipairs(group.items) do if item.key == "enabled" then first = item end end
+    end
+    T.truthy(first, "the switch for every alert is still on the page")
     T.eq(first.type, "toggle")
     T.eq(first.label, "Show proc alerts")
     for _, group in ipairs(page("general").groups) do

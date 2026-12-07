@@ -543,9 +543,13 @@ local function takesMouse(f)
     end)
 end
 
+-- Where the halves', chips' and start bar's border, shadow and background
+-- come from (Style.LookOf): General's, or their own on the QoL page.
+local LOOK = { "QoL", "bgFrame" }
+
 local function newChip()
     local c = CreateFrame("Frame", nil, holder)
-    Style.Shell(c)
+    c.shell = Style.Shell(c, { look = LOOK })
     c.icon = c:CreateTexture(nil, "ARTWORK")
     c.icon:SetTexture(Bg.ICON_ART)
     local ink = Style.INK.TEXT
@@ -704,7 +708,7 @@ end
 local function newHalf(side)
     local h = CreateFrame("Frame", nil, holder)
     h:SetSize((Bg.SIDE_W + Bg.SIDE_OVERLAP) / 2, Bg.SIDE_H)
-    Style.Shell(h)
+    h.shell = Style.Shell(h, { look = LOOK })
     -- Both cuts lean the same way so the halves sit side by side on one even
     -- seam; mirrored ends would open a V between them.
     if side == ALLY then
@@ -1103,7 +1107,7 @@ function startBar()
     if holder.start then return holder.start end
     local bar = Style.Bar(holder)
     bar:SetSize(Bg.WIDTH, Bg.BAR_H)
-    Style.Shell(bar)
+    bar.shell = Style.Shell(bar, { look = LOOK })
     Style.Slant(bar, "right", Bg.CUT)
     Style.AngleFill(bar, "right", Bg.CUT)
     Style.PaintAccentBar(bar)

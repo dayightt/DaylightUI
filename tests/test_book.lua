@@ -154,7 +154,7 @@ T.test("book: our X closes the game's book too", function()
     settle()
     T.eq(open(B), false)
     T.eq(PlayerSpellsFrame:IsShown(), false)
-    T.eq(#BW.Calls("HideUIPanel"), 1)
+    T.eq(#BW.Calls("HideUIPanel"), 0, "hidden, never through the panel manager (test_panel_taint)")
 end)
 
 T.test("book: Escape and a loading screen close ours with the game's", function()

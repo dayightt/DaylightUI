@@ -153,14 +153,18 @@ local function shut(f)
     if Win.IsOpen(f) then Win.Close(f) end
 end
 
--- Close this one now; the game's closes its own way (HideUIPanel; MailFrame_Hide
--- belongs to the interaction and runs when the client closes it).
+-- Close this one now and the game's with it (Win.HideGame; MailFrame_Hide
+-- belongs to the interaction and runs when the client closes it). An open letter
+-- goes first: the mailbox's own OnHide closes it with HideUIPanel, which would run
+-- from here, under Daylight UI's taint.
 function Mail.Close()
     local f = Mail.frame
     if not f then return end
     shut(f)
     local g = Mail.Game()
-    if g and g:IsShown() then HideUIPanel(g) end
+    if not (g and g:IsShown()) then return end
+    Win.HideGame(Mail.Letter())
+    Win.HideGame(g)
 end
 
 -- Which mailbox opens, Daylight UI's or the game's own (Win.Swap): the header's
@@ -184,7 +188,7 @@ function Mail.TakeBack()
     if not (def and DUI.mailOwnWindow) then return end
     if InCombatLockdown() then return DUI.AfterCombat(Mail.TakeBack, "mail:takeback") end
     local l = Mail.Letter()
-    if l and l:IsShown() and not Win.Followers.Parked(def, "letter") then HideUIPanel(l) end
+    if l and l:IsShown() and not Win.Followers.Parked(def, "letter") then Win.HideGame(l) end
     local g = Mail.Game()
     if g and g:IsShown() and not Win.Followers.Parked(def, "mail") then Win.Followers.Reclaim(def, "mail") end
 end
@@ -258,11 +262,12 @@ end
 
 -- Resizing: while the grip drags (live) the rows only stretch to the new width; when it
 -- lets go the page fills again, so text wraps to what it now has.
-function Mail.Resized(_, _, live)
+function Mail.Resized(w, _, live)
     local f = Mail.frame
     if not (f and Win.IsOpen(f)) then return end
     if f.current == "inbox" then
         local I = ns.Inbox
+        I.FitList(w)
         if live then
             if I.list and I.list.stack then I.list.stack:Stretch() end
             if I.letter and I.letter.stack then I.letter.stack:Stretch() end

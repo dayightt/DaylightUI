@@ -1078,6 +1078,14 @@ T.test("raid sizes: Raid 10, 20 and 40 pages; one that's the same as Raid 10 is 
     T.eq(O.IsHidden(page, show), true, "Show: on Raid 10's page")
     T.falsy(find(page, function(it) return it.key == "raid.fade.mode" end), "no fade card")
     T.falsy(find(page, function(it) return it.key == "leader.enabled" end), "no leader tools")
+    -- The leader tools work in a party too, so they live under Extras, not on a raid page.
+    T.falsy(find(ten, function(it) return it.key == "leader.enabled" end), "not on Raid 10 either")
+    local lead = O.GetPage("UnitFrames.leader")
+    T.eq(lead.section, "QoL", "an Extras page")
+    T.eq(#O.ValidatePage(lead), 0)
+    for _, key in ipairs({ "leader.enabled", "leader.show", "leader.opens", "leader.slim", "pull.enabled" }) do
+        T.truthy(find(lead, function(it) return it.key == key end), key)
+    end
     T.truthy(find(ten, function(it) return it.key == "raid.fade.mode" end), "Raid 10 keeps the fade")
     -- Same as Raid 10: grayed out, nothing written.
     T.eq(O.IsDisabled(page, width), true, "follows 10: grayed out")

@@ -717,6 +717,107 @@ T.test("a big rounding on a thick border keeps the inner curve off thin bars", f
     T.near(s.border.TOPLEFT:GetWidth(), 24 * u, 1e-6, "and its full outline rounding")
 end)
 
+T.test("a corner piece keeps its ring whole beside the hole's mask", function()
+    local DUI = stub.Load()
+    local f = CreateFrame("Frame", nil, UIParent)
+    local s = DUI.Style.Shell(f, { borderPx = 2, cornerPx = 24 })
+    s:SetSize(200, 200)
+    DUI.Style.LayoutShell(s)
+    -- The hole's mask covers only the inner curve. Clamped, the clear pixels where
+    -- the curve touches the mask's edge ran on across the border, a see-through
+    -- strip at each end of the corner.
+    T.eq(s.holes[s.border.TOPLEFT].__wrap, "CLAMPTOWHITE", "solid outside the mask")
+    local ring = UIParent:CreateTexture()
+    DUI.Style.RingCorner(ring, "TOPLEFT", 4, "x")
+    T.eq(ring.__masks[1].__wrap, "CLAMPTOWHITE", "a ring corner's too")
+end)
+
+T.test("a border glow's round corners are cleared under the frame", function()
+    local DUI = stub.Load()
+    local Style = DUI.Style
+    DUI:Set("general", "glow", "neon")
+    stub.RunTimers()
+    local function panel(opts)
+        local f = CreateFrame("Frame", nil, UIParent)
+        f:SetSize(300, 60)
+        local s = Style.Shell(f, opts)
+        s:SetSize(300, 60)
+        Style.LayoutShell(s)
+        return s, f
+    end
+    -- A see-through panel with big round corners, as a bar's background. The
+    -- halo's corner art is solid from the curve's center out to the outline, so
+    -- it showed through the panel as a colored square in every corner.
+    local s = panel({ borderPx = 4, cornerPx = 24, flat = true, bgAlpha = 0.6, borderAlpha = 0.8 })
+    local R, one = s.geo.R, DUI.Pixel.Px(s, 1)
+    T.truthy(R > DUI.Pixel.Px(s, 4), "a curve wider than the border")
+    for _, ring in ipairs({ "wide", "tight" }) do
+        for key, at in pairs({ TOPLEFT = { "BOTTOMRIGHT", 1, -1 }, BOTTOMRIGHT = { "TOPLEFT", -1, 1 } }) do
+            local c = s.glow[ring][key]
+            local h = (s.holes or {})[c]
+            local what = ring .. " " .. key
+            T.truthy(c:IsShown() and h and h.added, what .. ": its inside is masked away")
+            T.eq(c:GetNumMaskTextures(), 1, what)
+            T.eq(h.__wrap, "CLAMPTOWHITE", what .. ": the halo past the mask stays whole")
+            -- Round the curve's center, a pixel short of the outline's outer edge.
+            T.near(h:GetWidth(), R - one, 1e-6, what)
+            local p, _, rp, x, y = h:GetPoint(1)
+            T.eq(p, at[1], what); T.eq(rp, key, what)
+            T.near(x, at[2] * R, 1e-6, what); T.near(y, at[3] * R, 1e-6, what)
+        end
+    end
+    T.falsy((s.holes or {})[s.shadow.TOPLEFT], "the shadow's own corners stay as they were")
+    -- Square corners lie under the border only: no mask, and one made is taken off.
+    s.opts.cornerPx = 0
+    Style.LayoutShell(s)
+    T.eq(s.glow.wide.TOPLEFT:GetNumMaskTextures(), 0, "squared off: the mask goes")
+    local sq = panel({ borderPx = 4, cornerPx = 0, flat = true })
+    T.falsy((sq.holes or {})[sq.glow.wide.TOPLEFT], "a square corner never gets one")
+    -- An angled end is sharp: only the round end's corners are cleared.
+    local a, af = panel({ borderPx = 4, cornerPx = 24, flat = true })
+    Style.Slant(af, "right", 10)
+    Style.LayoutShell(a)
+    T.eq(a.glow.wide.TOPLEFT:GetNumMaskTextures(), 1, "the round end")
+    T.falsy((a.holes or {})[a.glow.wide.BOTTOMRIGHT] and a.holes[a.glow.wide.BOTTOMRIGHT].added, "the angled end")
+    -- A cut corner's ring already wears the cut's mask: both fit.
+    local c, cf = panel({ borderPx = 4, cornerPx = 24, flat = true })
+    T.noerror(function()
+        Style.CutShell(cf, 10)
+        Style.LayoutShell(c)
+    end)
+    T.truthy(c.glow.wide.BOTTOMRIGHT:GetNumMaskTextures() <= 3)
+end)
+
+T.test("a thick border's band runs round the inner curve, its dark line one pixel wide", function()
+    local DUI = stub.Load()
+    local f = CreateFrame("Frame", nil, UIParent)
+    local s = DUI.Style.Shell(f, { borderPx = 8, cornerPx = 24, bandColor = { 0.2, 0.8, 0.8 } })
+    s:SetSize(300, 300)
+    DUI.Style.LayoutShell(s)
+    local T8, one = DUI.Pixel.Px(s, 8), DUI.Pixel.Px(s, 1)
+    local F = s.fillet.TOPLEFT:GetWidth()
+    -- The cap over the contents' corner was all outline color, so the dark line
+    -- between the band and the contents swelled into a wedge at each corner.
+    local cap = s.bandCap.TOPLEFT
+    T.truthy(cap and cap:IsShown(), "a band-colored cap over the dark one")
+    T.near(cap:GetWidth(), F + one, 1e-6, "one pixel outside the inner curve")
+    local _, _, _, x, y = cap:GetPoint(1)
+    T.near(x, T8 - one, 1e-6); T.near(y, -(T8 - one), 1e-6)
+    T.rgb({ cap:GetVertexColor() }, { 0.2, 0.8, 0.8 }, "in the band's color")
+    T.truthy(cap:GetDrawLayer() == "OVERLAY" and select(2, cap:GetDrawLayer()) > select(2, s.fillet.TOPLEFT:GetDrawLayer()),
+        "drawn over the dark cap")
+    T.eq(cap.__wrap, "CLAMP")
+    -- A curve inside the border needs none, nor does a thin (flat) border.
+    s.opts.cornerPx = 4
+    DUI.Style.LayoutShell(s)
+    T.falsy(cap:IsShown(), "no inner curve, no cap")
+    local thin = DUI.Style.Shell(CreateFrame("Frame", nil, UIParent), { borderPx = 2, cornerPx = 24 })
+    thin:SetSize(300, 300)
+    DUI.Style.LayoutShell(thin)
+    T.truthy(thin.fillet.TOPLEFT:IsShown())
+    T.falsy(thin.bandCap.TOPLEFT, "a thin border has no band: none made")
+end)
+
 T.test("a combo pip's thin border stays even round its corners", function()
     local DUI = stub.Load()
     local f = CreateFrame("Frame", nil, UIParent)
@@ -1913,4 +2014,74 @@ T.test("a fill's angled edge fades over about one screen pixel at any size", fun
         T.eq(DUI.Style.SlantImage(true, "right", false, cut, bar), trail.__texture,
             "a piece masked by hand past the edge matches it")
     end
+end)
+
+-- The accent eased toward its own gray by k, the way Color softness draws it.
+local function eased(c, k)
+    local gray = c[1] * 0.299 + c[2] * 0.587 + c[3] * 0.114
+    return { c[1] + (gray - c[1]) * k, c[2] + (gray - c[2]) * k, c[3] + (gray - c[3]) * k }
+end
+
+T.test("color softness eases every kind of accent, and nothing at 0", function()
+    local DUI = stub.Load()
+    local S = DUI.Style
+    T.eq(DUI:Get("general", "accentSoftness"), 0, "starts at 0: no accent changes by itself")
+    DUI:Set("general", "accent", "custom")
+    DUI:Set("general", "accentColor", { 1, 0, 0 })
+    stub.RunTimers()
+    T.rgb({ S.Accent() }, { 1, 0, 0 }, "untouched at 0")
+    DUI:Set("general", "accentSoftness", 0.5)
+    stub.RunTimers()
+    T.rgb({ S.Accent() }, eased({ 1, 0, 0 }, 0.5), "a single color")
+    T.rgb({ S.Pop() }, eased({ 1, 0, 0 }, 0.5), "numbers that pop")
+
+    DUI:Set("general", "accent", "customGradient")
+    DUI:Set("general", "accentGradient.count", 2)
+    DUI:Set("general", "accentGradient.c1", { 1, 0, 0 })
+    DUI:Set("general", "accentGradient.c2", { 0, 0, 1 })
+    stub.RunTimers()
+    local a, b = S.AccentPair()
+    T.rgb(a, eased({ 1, 0, 0 }, 0.5), "a shape's first end"); T.rgb(b, eased({ 0, 0, 1 }, 0.5), "and its last")
+    T.rgb({ S.AccentAt(0) }, eased({ 1, 0, 0 }, 0.5), "a list's first row")
+    local m = eased({ 0.5, 0, 0.5 }, 0.5)
+    T.rgb({ S.Accent() }, m, "text takes the eased middle, eased once")
+    T.rgb(S.CustomAccentStops()[1], { 1, 0, 0 }, "the setup guide's swatch keeps the colors picked")
+
+    DUI:Set("general", "accent", "gradient")
+    stub.RunTimers()
+    local lo, hi = S.AccentPair()
+    T.rgb(lo, eased(S.GRADIENT_SHAPE[1], 0.5), "Daylight's sweep: a shape's ends")
+    T.rgb(hi, eased(S.GRADIENT_SHAPE[2], 0.5))
+    T.rgb({ S.AccentAt(1) }, eased(S.SWEEP[4], 0.5), "a list still runs the whole sweep")
+    T.eq(#S.AccentStops(), 4, "a bar draws the sweep's colors, eased, in place of its image")
+    T.rgb({ S.Accent() }, eased(S.GRADIENT_MID, 0.5), "text its middle")
+    local bar = CreateFrame("StatusBar", nil, UIParent)
+    bar:SetStatusBarTexture("Interface/Buttons/WHITE8x8")
+    S.PaintAccentBar(bar)
+    T.truthy(bar:GetStatusBarTexture():GetTexture() ~= S.GRADIENT_FILE, "never the unsoftened image")
+end)
+
+T.test("color softness eases the class gradient accent but leaves class colors alone", function()
+    local DUI, S, lo, hi = classGradientLogin("MAGE")
+    local classBefore = { S.ClassColor("MAGE") }
+    local pairBefore = { S.ClassPair().lo[1], S.ClassPair().hi[3] }
+    DUI:Set("general", "accentSoftness", 0.4)
+    stub.RunTimers()
+    local a, b = S.AccentPair()
+    T.rgb(a, eased(lo, 0.4), "the dark end"); T.rgb(b, eased(hi, 0.4), "the light end")
+    T.rgb({ S.Accent() }, eased({ (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (lo[3] + hi[3]) / 2 }, 0.4))
+    T.rgb({ S.ClassColor("MAGE") }, classBefore, "bars' class colors don't follow it")
+    T.eq(S.ClassPair().lo[1], pairBefore[1], "a class-pair glow doesn't either")
+    T.eq(S.ClassPair().hi[3], pairBefore[2])
+    DUI:Set("general", "softness", 0.6)
+    stub.RunTimers()
+    T.rgb(({ S.AccentPair() })[1], eased(lo, 0.4), "the bars' own softness never reaches the accent")
+end)
+
+T.test("an existing profile's softened bars stay as they were", function()
+    local DUI = stub.Load({ before = function() DaylightUIDB = { general = { softness = 0.5 } } end })
+    local grey = 0.299
+    T.rgb({ DUI.Style.Soften(1, 0, 0) },
+        { (1 + (grey - 1) * 0.5) * 0.95, grey * 0.5 * 0.95, grey * 0.5 * 0.95 }, "their own softness kept on bars")
+    T.eq(DUI:Get("general", "accentSoftness"), 0, "and their accent untouched")
 end)

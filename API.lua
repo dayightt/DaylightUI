@@ -65,7 +65,9 @@ local PASSED_ON = { "StyleChanged", "SettingChanged", "TestModeChanged", "Unlock
     -- 1.7
     "AfkScreenShown", "AfkScreenHidden",
     -- 1.23
-    "ChatTabsChanged", "CampfireShown", "CampfireHidden", "SetupShown", "SetupClosed" }
+    "ChatTabsChanged", "CampfireShown", "CampfireHidden", "SetupShown", "SetupClosed",
+    -- 1.26 (chat)
+    "ChatUnreadChanged", "ChatChannelChanged", "ChatWhispersChanged" }
 local passedOn = {}
 for _, name in ipairs(PASSED_ON) do passedOn[name] = true end
 -- The only events Daylight UI's windows may send (Report.Event).
@@ -169,6 +171,10 @@ function API.Off(handle)
     end
     if type(handle) == "table" and handle.gameFrame == true then
         if Report.DropGameFrame then Report.DropGameFrame(handle) end
+        return
+    end
+    if type(handle) == "table" and handle.chatPiece == true then
+        if Report.DropChatPiece then Report.DropChatPiece(handle) end
         return
     end
     if type(handle) == "table" and handle.standIn == true then
@@ -1156,7 +1162,117 @@ function API.SelectChatTab(index)
     local B = chatBox()
     if not (B and type(index) == "number" and B.Tabs()[index]) then return false end
     DUI.SafeCall(B.Pick, index, true)
+    -- A click also makes the tab where you talk: the typing box follows it.
+    DUI.SafeCall(DUI:GetModule("Chat").ns.Tabs.TalkHere, index)
     return true
+end
+
+-- A chat a plugin draws whole (1.26). The calls below are the chat's own
+-- actions, each the same code a click runs; all are false with the chat off
+-- or in its Classic look.
+local function chatNs()
+    if not chatBox() then return nil end
+    return DUI:GetModule("Chat").ns
+end
+local function tabIndex(i)
+    local B = chatBox()
+    return B and type(i) == "number" and B.Tabs()[i] ~= nil
+end
+
+-- A panel's message frame ("main" or "side"), to place and size. Links,
+-- time stamps, fades, the scroll bar and the "Newest" pill live on it.
+function API.ChatLines(pane)
+    local B = chatBox()
+    if not B then return nil end
+    local P = pane == "main" and B.main or pane == "side" and B.side or nil
+    return P and P.frame or nil
+end
+
+function API.RenameChatTab(index, name)
+    local ns = chatNs()
+    if not (ns and tabIndex(index) and str(name)) then return false end
+    DUI.SafeCall(ns.Tabs.Rename, index, name)
+    return ns.Box.Tabs()[index].name == name
+end
+
+-- A new tab at the end (combat: the combat log's, one at most; side: on the
+-- second panel). Its index, or false.
+function API.AddChatTab(combat, side)
+    local ns = chatNs()
+    if not ns or (combat and ns.Tabs.HasCombat()) then return false end
+    local ok, n = DUI.SafeReturn(ns.Tabs.Add, combat and true or nil, side and true or nil)
+    return ok and n or false
+end
+
+-- The corner panel always keeps a tab: removing its last one is false.
+function API.RemoveChatTab(index)
+    local ns = chatNs()
+    if not (ns and tabIndex(index)) then return false end
+    local n = #ns.Box.Tabs()
+    DUI.SafeCall(ns.Tabs.Remove, index)
+    return #ns.Box.Tabs() < n
+end
+
+function API.MoveChatTab(from, to)
+    local ns = chatNs()
+    if not (ns and tabIndex(from) and tabIndex(to)) or from == to then return false end
+    return (DUI.SafeCall(ns.Tabs.MoveTo, from, to))
+end
+
+-- To the second panel (on) or back to the corner one.
+function API.SetChatTabSide(index, on)
+    local ns = chatNs()
+    if not (ns and tabIndex(index)) then return false end
+    local ok, done = DUI.SafeReturn(ns.Tabs.SetSide, index, on and true or nil)
+    return ok and done == true
+end
+
+-- The window of switches for what a tab shows.
+function API.ShowChatChannels(index)
+    local ns = chatNs()
+    if not (ns and tabIndex(index)) then return false end
+    return (DUI.SafeCall(ns.Filter.Open, index))
+end
+
+-- The header icons as calls. The chat menu isn't one: the game's own button
+-- has to take that click (me.ChatMenuButton).
+local CHAT_ACTIONS = {
+    whispers = function(ns) ns.Hub.Toggle() end,
+    voice = function(ns) ns.Box.ToggleVoice() end,
+    copy = function(ns) ns.Copy.Show(ns.Box.main.frame) end,
+    lock = function() DUI:Set("Chat", "locked", not DUI:Get("Chat", "locked")) end,
+    options = function() DUI.OptionsPanel.Show("Chat.chat") end,
+}
+function API.ChatAction(name)
+    local ns, fn = chatNs(), CHAT_ACTIONS[name]
+    if not (ns and fn) then return false end
+    return (DUI.SafeCall(fn, ns))
+end
+
+-- Whisper conversations' unread lines, the number on the bubble.
+function API.ChatWhispersUnread()
+    local ns = chatNs()
+    if not ns then return 0 end
+    local ok, n = DUI.SafeReturn(ns.Talk.Unread)
+    return ok and n or 0
+end
+
+-- Where the typing box talks: { type, target, color = { r, g, b } }, the
+-- channel's number as target. Nil when the game keeps it secret.
+function API.ChatChannel()
+    local ns = chatNs()
+    local eb = ns and ns.Chat.TypingBox()
+    if type(eb) ~= "table" or not eb.GetAttribute then return nil end
+    -- Plain reads: a secret answer is only looked at by type, never compared.
+    local kind = eb:GetAttribute("chatType")
+    if type(kind) ~= "string" or (issecretvalue and issecretvalue(kind)) then return nil end
+    local target
+    if kind == "CHANNEL" then
+        local t = eb:GetAttribute("channelTarget")
+        if not (issecretvalue and issecretvalue(t)) then target = t end
+    end
+    local _, color = ns.Feel.ChannelColor(eb)
+    return { type = kind, target = target, color = color }
 end
 
 -- The frame placed under a mover key (1.7): "unitframes.player",
@@ -1978,6 +2094,35 @@ function View.AddGlowStyle(v, key, spec)
     local lap = type(spec.lap) == "number" and math.max(0.5, math.min(20, spec.lap)) or 3
     if not DUI.Motion.GLOW_STYLES[full] then Report.Count(v.name, "glowstyles") end
     DUI.Widgets.AddGlowStyle(full, spec.label, lap, spec.draw)
+    return true
+end
+
+-- NPC portraits (1.27): me.AddNpcPortraits(key, { label, friendly, foes,
+-- foesMirror, size }) adds a set of NPC pictures to Unit Frames > Look > NPC
+-- portraits as "Plugin:key". friendly = one picture for every NPC you can't
+-- attack; foes = a 4 x 4 sheet where cell N is creature type ID N (the game
+-- picks the cell itself, so a secret type still draws); foesMirror = the same
+-- sheet flipped, for a portrait at a frame's right end; size = one cell's
+-- pixels. Called again, it updates the set.
+local npcPortraits = {}
+function Report.NpcPortraits() return npcPortraits end
+function View.AddNpcPortraits(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label) or not str(spec.friendly)
+        or not str(spec.foes) or type(spec.size) ~= "number" or spec.size <= 0 then
+        chat(L["%s: NPC portraits need a key, a label, a friendly picture, a sheet of foes and its cell size."], v.name)
+        return false
+    end
+    local full = v.name .. ":" .. key
+    local entry
+    for _, x in ipairs(npcPortraits) do if x.key == full then entry = x end end
+    if not entry then
+        entry = { key = full, owner = v.name }
+        npcPortraits[#npcPortraits + 1] = entry
+        Report.Count(v.name, "npcportraits")
+    end
+    entry.label, entry.friendly, entry.foes = spec.label, spec.friendly, spec.foes
+    entry.foesMirror, entry.size = str(spec.foesMirror), math.floor(spec.size + 0.5)
+    DUI.Fire("NpcPortraitsChanged")
     return true
 end
 
@@ -2815,6 +2960,8 @@ local STAND_INS = {
     meter = "meter",
     combattext = { "general", "sct.enabled" },
     buffs = false, debuffs = false, campfireCount = false,
+    -- 1.26: the chat's panels, tab rows, header icons and typing box shell.
+    chat = false,
 }
 API.STAND_INS = {}
 for what in pairs(STAND_INS) do API.STAND_INS[#API.STAND_INS + 1] = what end
@@ -3321,6 +3468,34 @@ function API.ClientFont()
     local G = DUI.GameFonts
     return G and G.ClientFont and G.ClientFont() or STANDARD_TEXT_FONT
 end
+
+-- The game's typing box and chat menu button over a plugin's own frames
+-- (1.26): the box sits over it as over the footer, and the menu button lies
+-- unseen over the plugin's icon, so the click and the language pick stay the
+-- game's own. One plugin each; API.Off gives them back to Daylight UI's.
+local chatPieces = {} -- "input" | "menu" -> handle
+local function chatPiece(v, which, frame)
+    if type(frame) ~= "table" or type(frame.GetObjectType) ~= "function" then return nil end
+    local x = chatPieces[which]
+    if x then
+        if x.owner ~= v.name then chat(L["%s and %s both want to change %s; %s keeps it."], x.owner, v.name, "chat " .. which, x.owner) end
+        return nil
+    end
+    local mod = DUI:GetModule("Chat")
+    local B = mod and type(mod.ns) == "table" and mod.ns.Box
+    if type(B) ~= "table" then return nil end
+    local h = { chatPiece = true, which = which, owner = v.name, box = B }
+    chatPieces[which] = h
+    DUI.SafeCallAs(v.name, which == "input" and B.SetInputFrame or B.SetMenuFrame, frame)
+    return h
+end
+function Report.DropChatPiece(h)
+    if chatPieces[h.which] ~= h then return end
+    chatPieces[h.which] = nil
+    DUI.SafeCall(h.which == "input" and h.box.SetInputFrame or h.box.SetMenuFrame, nil)
+end
+function View.ChatInput(v, frame) return chatPiece(v, "input", frame) end
+function View.ChatMenuButton(v, frame) return chatPiece(v, "menu", frame) end
 
 -- The chat box's tabs out of the row while a plugin draws its own (1.23).
 -- One plugin at a time; the tabs come back when it says false or logs out.

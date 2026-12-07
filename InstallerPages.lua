@@ -220,6 +220,13 @@ Pages.PARTS = {
           },
           ask = "Where should your cast bar sit?",
           what = "The cast bar fills up while you cast a spell." },
+        { id = "instantCasts", short = "Instant casts", look = "instantCasts",
+          labels = { on = "Show them", off = "Casts only" },
+          subs = { on = "Your bar comes out full and empties over the global cooldown.",
+                   off = "The bar comes out only while you cast, as before." },
+          new = { on = true },
+          ask = "Show instant spells on your cast bar?",
+          what = "Spells with no cast time can show on your cast bar too, so you see each one go off and when you can press the next." },
     } },
     { id = "bars", title = "Action bars", needs = "ActionBars", questions = {
         { id = "bars", short = "Action bars", draw = "screen", screen = "bars",

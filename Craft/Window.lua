@@ -593,10 +593,9 @@ end
 
 Craft.Place, Craft.Shut = place, shut   -- the small view window (View.lua) uses the same spot
 
--- Close this one now; the game's closes its own way (HideUIPanel, whose OnHide closes
--- the trade skill). In combat HideUIPanel does nothing from addon code
--- (CheckProtectedFunctionsAllowed), so close the trade skill instead and the game's
--- frame hides itself on TRADE_SKILL_CLOSE.
+-- Close this one now and the game's with it (Win.HideGame; its OnHide closes the
+-- trade skill). In a fight the trade skill is closed instead and the game's frame
+-- hides itself on TRADE_SKILL_CLOSE.
 function Craft.Close()
     local f = Craft.frame
     if not f then return end
@@ -608,11 +607,11 @@ function Craft.Close()
         if C_TradeSkillUI and C_TradeSkillUI.CloseTradeSkill then C_TradeSkillUI.CloseTradeSkill() end
         DUI.AfterCombat(function()
             local now = Craft.Game()
-            if now and now:IsShown() and not Win.IsOpen(Craft.frame) then HideUIPanel(now) end
+            if now and now:IsShown() and not Win.IsOpen(Craft.frame) then Win.HideGame(now) end
         end, "craft:close")
         return
     end
-    HideUIPanel(g)
+    Win.HideGame(g)
 end
 
 -- Guild list or NPC crafting: the game's own window, for now.

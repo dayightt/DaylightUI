@@ -560,6 +560,37 @@ T.test("tooltip: Very simple keeps a thin plain border and puts the color in a l
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("tooltip: Very simple's top line takes the place of the top border", function()
+    local Tip = login(function() stub.qualities = { rare = 3 } end)
+    local s = Tip.Shell(GameTooltip)
+    DaylightUI:Set("Tooltip", "style", "verysimple")
+    stub.RunTimers()
+    show(GameTooltip, Enum.TooltipDataType.Item, function(t) t.__link = "rare" end)
+    local b, t = s.border, s.tipLight
+    T.eq(b.TOP:GetAlpha(), 0, "no border line above the color")
+    local _, rel, _, _, y = t:GetPoint(1)
+    T.eq(rel, b.TOP, "the color lies where the top border was")
+    T.eq(y or 0, 0)
+    local function corners(what)
+        local lo, hi = s.lightPair[1], s.lightPair[2]
+        local r1 = b.TOPLEFT:GetVertexColor()
+        local r2 = b.TOPRIGHT:GetVertexColor()
+        T.near(r1, lo[1], 1e-6, what .. ": the top left corner takes the line's start")
+        T.near(r2, hi[1], 1e-6, what .. ": the top right its end")
+    end
+    corners("shown")
+    -- A General change repaints every shell's colors, then the tooltip's.
+    DaylightUI:Set("general", "borderAlpha", 0.8)
+    stub.RunTimers()
+    corners("after a repaint")
+    T.eq(b.TOP:GetAlpha(), 0)
+    DaylightUI:Set("Tooltip", "style", "simple")
+    stub.RunTimers()
+    T.eq(b.TOP:GetAlpha(), 1, "Simple: the top border is back")
+    T.near(b.TOPLEFT:GetVertexColor(), 0.3, 1e-6, "in rare's color, corners too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("tooltip: Very simple's compare tab is plain with its own top line", function()
     local Tip = login(function() stub.qualities = { rare = 3 } end)
     DaylightUI:Set("Tooltip", "style", "verysimple")

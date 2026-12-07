@@ -212,7 +212,8 @@ function Skin.PaintShape(st, border, band)
     if spec then
         -- Match the border: a highlight first, then the border's own color, the
         -- accent on Daylight UI's dark outline. At rest the shape's border is
-        -- itself the light; a highlight shows in its own color.
+        -- itself the light (unless Light the border is off); a highlight shows
+        -- in its own color.
         local lo, hi
         if spec.color ~= "border" then
             lo, hi = DUI.ShellGlow.Colors(spec, nil)
@@ -231,7 +232,7 @@ function Skin.PaintShape(st, border, band)
             end
         end
         DUI.ShellGlow.PaintOne(st.shapeShadow, lo, hi, spec.a)
-        if not border then
+        if not border and spec.lit then
             DUI.ShellGlow.PaintOne(st.shapeOuter, lo, hi, 1)
             DUI.ShellGlow.PaintOne(st.shapeBand, lo, hi, 1)
         end

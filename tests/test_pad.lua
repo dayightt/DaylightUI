@@ -771,7 +771,7 @@ end
 
 T.test("pad options: each row is one stop, its control and reset arrow skipped", function()
     local DUI, pf, marks = optionsOnPad()
-    local row = rowWhere(pf, function(r) return r.item.key == "softness" end)
+    local row = rowWhere(pf, function(r) return r.item.key == "accentSoftness" end)
     T.truthy(marks.focus[row], "the row is a stop")
     T.truthy(marks.ignored[row.control], "its slider isn't")
     T.truthy(marks.ignored[row.reset], "nor its reset arrow")
@@ -781,8 +781,8 @@ end)
 
 T.test("pad options: the D-pad moves freely; A picks a slider up, then left and right slide it until A or B puts it down", function()
     local DUI, pf = optionsOnPad()
-    local row = rowWhere(pf, function(r) return r.item.key == "softness" end)
-    local before = DUI:Get("general", "softness")
+    local row = rowWhere(pf, function(r) return r.item.key == "accentSoftness" end)
+    local before = DUI:Get("general", "accentSoftness")
     row.OnSmartNavSelect()
     T.truthy(row.hl:IsShown(), "lit as under the mouse")
     T.eq(stub.overrides.PADDRIGHT, nil, "just landing on it leaves left and right to the D-pad")
@@ -795,13 +795,13 @@ T.test("pad options: the D-pad moves freely; A picks a slider up, then left and 
     right:GetScript("OnClick")(right, "LeftButton", true)
     right:GetScript("OnClick")(right, "LeftButton", false)
     local step = row.item.step or 1
-    T.eq(DUI:Get("general", "softness"), math.min(row.item.max, before + step), "one step right")
+    T.eq(DUI:Get("general", "accentSoftness"), math.min(row.item.max, before + step), "one step right")
     -- Repeats while held, stops on release.
-    local v = DUI:Get("general", "softness")
+    local v = DUI:Get("general", "accentSoftness")
     local left = _G[stub.overrides.PADDLEFT.click]
     left:GetScript("OnClick")(left, "LeftButton", true)
     stub.RunTimers()
-    T.truthy(DUI:Get("general", "softness") < v - step / 2, "held: more than one step")
+    T.truthy(DUI:Get("general", "accentSoftness") < v - step / 2, "held: more than one step")
     left:GetScript("OnClick")(left, "LeftButton", false)
     local said = {}
     for _, r in ipairs(DUI.Pad.HintList(DUI.OptionsPanel.Frame())) do said[#said + 1] = r[2] end
@@ -843,7 +843,7 @@ end)
 T.test("pad options: Y puts a changed row back; LB and RB step the page's tabs or pages", function()
     local DUI, pf = optionsOnPad()
     local f = DUI.OptionsPanel.Frame()
-    local row = rowWhere(pf, function(r) return r.item.key == "softness" end)
+    local row = rowWhere(pf, function(r) return r.item.key == "accentSoftness" end)
     local start = DUI.Options.Get(row.page, row.item)
     DUI.Options.Set(row.page, row.item, start == row.item.max and row.item.min or row.item.max)
     stub.RunTimers()   -- a General change repaints the frame on the next timer

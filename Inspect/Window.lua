@@ -108,7 +108,7 @@ end
 -- hidden with it (Win.Shut).
 local function shut(f) Win.Shut(f) end
 
--- Close this one now; the game's closes its own way (HideUIPanel, whose OnHide clears
+-- Close this one now and the game's with it (Win.HideGame; its OnHide clears
 -- the inspect), after combat if addon code can't close it during.
 function Insp.Close()
     local f = Insp.frame
@@ -119,11 +119,11 @@ function Insp.Close()
     if InCombatLockdown() then
         DUI.AfterCombat(function()
             local now = Insp.Game()
-            if now and now:IsShown() and not Win.IsOpen(Insp.frame) then HideUIPanel(now) end
+            if now and now:IsShown() and not Win.IsOpen(Insp.frame) then Win.HideGame(now) end
         end, "inspect:close")
         return
     end
-    HideUIPanel(g)
+    Win.HideGame(g)
 end
 
 -- Which inspect window opens, Daylight UI's or the game's own (Win.Swap): the header's

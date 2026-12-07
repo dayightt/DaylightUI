@@ -418,7 +418,8 @@ function Fade.Goal(e, now)
         if mode == "combat" then e.fought = true end
     end
     if e.cap then
-        local c = e.cap()
+        -- The cap is told the goal it would lower, so it can tell its own fade from the mode's.
+        local c = e.cap(goal)
         if type(c) == "number" and c < goal then goal = c end
     end
     return goal, pace
@@ -1701,8 +1702,11 @@ Fade.CARD_LABEL = "Opacity & fade"
 -- from its panel). It goes first, and the rows below it only count while it's on.
 -- opts.noTarget: hides Show with a target and Only enemies, for an area that
 -- only shows while you have a target anyway (the target frame).
+-- opts.alsoFades(get): true when the area fades for a reason of its own even
+-- with Visible on Always (a power bar at full), so its fade rows still count.
 function Fade.Items(prefix, extra, disabled, name, opts)
     local noFloat = opts ~= nil and opts.noFloat == true
+    local alsoFades = opts ~= nil and opts.alsoFades or nil
     local noTarget = opts ~= nil and opts.noTarget == true
     local own = opts ~= nil and opts.own or nil
     local function areaOff(get) return disabled ~= nil and disabled(get) == true end
@@ -1710,6 +1714,7 @@ function Fade.Items(prefix, extra, disabled, name, opts)
     local function fades(get)
         local m = get(prefix .. "mode")
         return m == "ooc" or m == "combat" or m == "always" or (m == "float" and not noFloat)
+            or (alsoFades ~= nil and alsoFades(get) == true)
     end
     local function off(get) return pageOff(get) or not fades(get) end
     local values, order = {}, {}

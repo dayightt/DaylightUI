@@ -204,4 +204,5 @@ ns.DEFAULTS = {
     bgSideHeight = 24,
     bgChipWidth = 46,
     bgChipHeight = 32,
+    bgFrame = DaylightUI.Style.LookDefaults(), -- the halves', chips' and start bar's border, shadow and background, or General's
 }
