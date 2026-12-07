@@ -338,6 +338,13 @@ local function attackOn(row)
     return h.shooting == true
 end
 
+-- Whether a swing that's due is worth waiting for. Not once a cast started
+-- during it: a cast holds the swing back and the client says nothing about
+-- the new timing, so the bar goes until the next swing is reported.
+local function late(row)
+    return not row.cast and attackOn(row)
+end
+
 -- The swing is due but hasn't come (the target is out of reach, you face
 -- away, a slow made it longer than the bar thought): while the attack is on,
 -- the bar waits full instead of leaving, and the next swing or the attack's
@@ -364,8 +371,9 @@ local function onUpdate_(row, dt)
     -- Landed: empty, and hidden once the grace period ends with no new swing.
     if row.graceUntil then
         if now < row.graceUntil then return end
-        if attackOn(row) then return wait(row) end
+        if late(row) then return wait(row) end
         idle(row)
+        row.cast = nil
         if h.cfg and h.cfg.visibility == "swinging" then ST.Restack(h) else ST.UpdateShown(h) end
         return
     end
@@ -378,7 +386,7 @@ local function onUpdate_(row, dt)
         row.time:SetText("")
         return
     end
-    if left <= 0 and attackOn(row) then
+    if left <= 0 and late(row) then
         wait(row)
         return
     end
@@ -401,6 +409,7 @@ onUpdate = onUpdate_
 local function start(row, dur)
     if type(dur) ~= "number" or dur <= 0 or dur ~= dur then return end
     row.start, row.dur, row.tick, row.graceUntil, row.held, row.waiting = GetTime(), dur, 0, nil, nil, nil
+    row.cast = nil
     row.bar:SetValue(0)
     row.time:SetFormattedText("%.1f", dur)
     if cueOn(row) then
@@ -745,6 +754,27 @@ local function attackStopped(h, melee)
     end
 end
 
+-- You started a cast or a channel: every swing under way is held back by it,
+-- so none of them waits full when it runs out, and a bar already waiting
+-- goes. Auto Shot and a wand's Shoot are the swing itself, not a cast over it.
+local function castStarted(h, spellID)
+    spellID = plain(spellID)
+    for _, id in ipairs(ST.AUTO_REPEAT) do
+        if spellID == id then return end
+    end
+    local now = GetTime()
+    for _, row in ipairs(h.rows) do
+        if live(row) then
+            row.cast = true
+            if row.waiting then
+                row.waiting = nil
+                row.graceUntil = now + (row.def.melee and ST.GRACE or ST.RANGED_GRACE)
+                row:SetScript("OnUpdate", onUpdate)
+            end
+        end
+    end
+end
+
 local function onEvent(h, event, ...)
     if event == "PLAYER_SWING" then
         local dur, swingType = ...
@@ -788,6 +818,9 @@ local function onEvent(h, event, ...)
         attackStopped(h, true)
         attackStopped(h, false)
         ST.UpdateShown(h)
+    elseif event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START" then
+        local unit, _, spellID = ...
+        if plain(unit) == "player" then castStarted(h, spellID) end
     elseif event == "PLAYER_STARTED_MOVING" then
         h.moving = true
     elseif event == "PLAYER_STOPPED_MOVING" then
@@ -840,6 +873,8 @@ function ST.Create()
     end
     for _, e in ipairs(EVENTS) do DUI.SafeCall(h.RegisterEvent, h, e) end
     DUI.SafeCall(h.RegisterUnitEvent, h, "UNIT_ATTACK_SPEED", "player")
+    DUI.SafeCall(h.RegisterUnitEvent, h, "UNIT_SPELLCAST_START", "player")
+    DUI.SafeCall(h.RegisterUnitEvent, h, "UNIT_SPELLCAST_CHANNEL_START", "player")
     if #ST.QueueList() > 0 then DUI.SafeCall(h.RegisterEvent, h, "ACTIONBAR_UPDATE_STATE") end
     h:SetScript("OnEvent", onEvent)
     -- Hung under the player frame, the bars slide out from under it (or from

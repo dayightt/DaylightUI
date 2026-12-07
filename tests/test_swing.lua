@@ -1279,6 +1279,103 @@ T.test("swing: Auto Shot on, a late shot keeps the ranged bar up until it stops"
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Seen in game: swing, cast a spell, and the bar sat full long after the cast.
+-- A cast holds the swing back, so the bar's timing is off and "ready, waiting"
+-- is no longer true.
+local function fight(speeds)
+    local _, ns = login(function() stub.swing.speeds = speeds or { 2.0, 0, 0 } end, "default")
+    stub.units.player.combat = true
+    stub.FireEvent("PLAYER_REGEN_DISABLED")
+    stub.FireEvent("PLAYER_ENTER_COMBAT")
+    return ns, ns.swing, rows(ns.swing)
+end
+
+local function pass(h, row, seconds)
+    for _ = 1, math.floor(seconds / 0.1 + 0.5) do
+        stub.Advance(0.1)
+        stub.RunOnUpdate(row, 0.1)
+        stub.RunOnUpdate(h.slide.driver, 0.1)
+    end
+end
+
+T.test("swing: a cast during a swing lets the bar go when it runs out, instead of sitting full", function()
+    local _, h, r = fight()
+    local main = r.main
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    -- A short cast right after the swing, over before the swing is due.
+    pass(h, main, 0.3)
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-1", 1464)
+    T.truthy(main.start, "the bar runs on through the cast")
+    pass(h, main, 1.0)
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "player", "Cast-1", 1464)
+    pass(h, main, 1.5)
+    T.falsy(main.waiting, "not waiting full: the cast pushed the swing back")
+    T.falsy(h:IsShown(), "gone until the next swing")
+    -- The next swing runs as usual, and with no cast a late one waits again.
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    T.truthy(h:IsShown() and main.start, "the next swing shows")
+    pass(h, main, 2.5)
+    T.truthy(main.waiting, "no cast this time: a late swing waits full")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing: a cast that outlasts the swing, and a channel, never leave the bar full", function()
+    local _, h, r = fight()
+    local main = r.main
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    pass(h, main, 0.5)
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-1", 2060)
+    pass(h, main, 3.0)
+    T.falsy(main.waiting, "due mid-cast: not waiting full")
+    T.falsy(h:IsShown(), "gone")
+    stub.FireEvent("UNIT_SPELLCAST_STOP", "player", "Cast-1", 2060)
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    pass(h, main, 0.5)
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player", "Cast-2", 740)
+    pass(h, main, 3.0)
+    T.falsy(main.waiting, "a channel counts too")
+    T.falsy(h:IsShown(), "gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing: a cast started while the bar waits full lets it go", function()
+    local _, h, r = fight()
+    local main = r.main
+    stub.FireEvent("PLAYER_SWING", 2.0, Enum.PlayerSwingType.MainHand)
+    pass(h, main, 2.5)
+    T.truthy(main.waiting, "out of reach: waiting full")
+    -- Someone else's cast changes nothing.
+    stub.FireEvent("UNIT_SPELLCAST_START", "target", "Cast-9", 133)
+    pass(h, main, 0.5)
+    T.truthy(main.waiting, "the target's cast: still waiting")
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-1", 2060)
+    pass(h, main, 0.5)
+    T.falsy(main.waiting, "your own cast: no longer waiting")
+    T.falsy(h:IsShown(), "gone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("swing: a cast during a shot lets the ranged bar go, Auto Shot's own cast doesn't", function()
+    local ns, h, r = fight({ 2.6, 0, 3.0 })
+    local ranged = r.ranged
+    local late = 3.0 + 2 * ns.Swing.RANGED_GRACE
+    stub.FireEvent("START_AUTOREPEAT_SPELL")
+    stub.FireEvent("PLAYER_SWING", 3.0, Enum.PlayerSwingType.Ranged)
+    pass(h, ranged, 1.0)
+    -- Auto Shot and a wand's Shoot are the swing itself, not a cast over it.
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-1", 75)
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-2", 5019)
+    pass(h, ranged, late)
+    T.truthy(ranged.waiting, "Auto Shot's own cast: a late shot still waits full")
+    stub.FireEvent("PLAYER_SWING", 3.0, Enum.PlayerSwingType.Ranged)
+    pass(h, ranged, 1.0)
+    stub.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-3", 19434)
+    pass(h, ranged, late)
+    T.falsy(ranged.waiting, "a cast held the shot back: not waiting full")
+    T.falsy(ranged:IsShown(), "gone until the next shot")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Seen in game on the cast bar above it: hung under the player frame each bar's
 -- angled end carries on the frame's slope, well inside the bar this far down,
 -- and a fill run to the bar's border looked full before the swing landed.
