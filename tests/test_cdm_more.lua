@@ -4857,6 +4857,43 @@ T.test("cdm custom: a buff already up doesn't slide in again when the client reb
     stub.knownSpells = {}
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- A full aura update rebuilds the buttons too (ProcessUnitAuraUpdate marks
+-- FullAuraRebuild), and the server sends them out of a fight (looting): the buff
+-- blinked out and dropped in again though it never fell off.
+T.test("cdm custom: a buff already up doesn't slide in again on a full aura update (" .. shape .. ")", function()
+    local DUI, AB, D, set = customRows()
+    plainAuras()
+    stub.SetUnits({ player = { class = "PALADIN" } })
+    AB.CdmSpells.PALADIN = { { 20375, 20915, aura = true } }
+    stub.knownSpells = { [20375] = true }
+    AB.CdmCustom.Forget()
+    D.AddPiece(set, "seal", shape, 0, 0)
+    stub.SetAuras("player", "HELPFUL", { { spellId = 20375, name = "Seal of Command" } })
+    refresh(AB)
+    stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
+    local h = shape == "bar" and AB.CdmBars.AuraFrame("seal") or AB.CdmAuras.Frame("seal")
+    local btn = (h.buttons and h.buttons[1]) or (h.parts and next(h.parts))
+    T.truthy(btn and btn.cdmSlide, "its button has the slide")
+    -- A small update leaves the slide alone: a buff landing then is news.
+    stub.FireEvent("UNIT_AURA", "player", { addedAuras = {} })
+    T.falsy(btn.cdmSlideHeld, "a small update: still slides")
+    for _, unit in ipairs({ "player", "target" }) do
+        stub.FireEvent("UNIT_AURA", unit, { isFullUpdate = true })
+        T.truthy(btn.cdmSlideHeld, unit .. " full update: still for the rebuild")
+        stub.AuraVisible(btn, false); stub.AuraVisible(btn, true)
+        stub.RunTimers()
+        T.falsy(btn.cdmSlideHeld, unit .. ": tuned back after it")
+        T.eq(btn.cdmSlideKey, "slide", unit .. ": a buff landing later still slides in")
+    end
+    -- In a fight the flag is secret and the buttons locked.
+    stub.EnterCombat()
+    stub.FireEvent("UNIT_AURA", "player", { isFullUpdate = true })
+    T.falsy(btn.cdmSlideHeld, "left alone in a fight")
+    stub.LeaveCombat(); stub.RunTimers()
+    stub.knownSpells = {}
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
 end
 
 -- The Seal as an icon with "Glow when not active" on, no seal up, and no glow:
