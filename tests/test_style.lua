@@ -717,6 +717,21 @@ T.test("a big rounding on a thick border keeps the inner curve off thin bars", f
     T.near(s.border.TOPLEFT:GetWidth(), 24 * u, 1e-6, "and its full outline rounding")
 end)
 
+T.test("a corner piece keeps its ring whole beside the hole's mask", function()
+    local DUI = stub.Load()
+    local f = CreateFrame("Frame", nil, UIParent)
+    local s = DUI.Style.Shell(f, { borderPx = 2, cornerPx = 24 })
+    s:SetSize(200, 200)
+    DUI.Style.LayoutShell(s)
+    -- The hole's mask covers only the inner curve. Clamped, the clear pixels where
+    -- the curve touches the mask's edge ran on across the border, a see-through
+    -- strip at each end of the corner.
+    T.eq(s.holes[s.border.TOPLEFT].__wrap, "CLAMPTOWHITE", "solid outside the mask")
+    local ring = UIParent:CreateTexture()
+    DUI.Style.RingCorner(ring, "TOPLEFT", 4, "x")
+    T.eq(ring.__masks[1].__wrap, "CLAMPTOWHITE", "a ring corner's too")
+end)
+
 T.test("a combo pip's thin border stays even round its corners", function()
     local DUI = stub.Load()
     local f = CreateFrame("Frame", nil, UIParent)

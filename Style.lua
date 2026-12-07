@@ -1525,7 +1525,10 @@ local function hole(s, tex, key, R, r)
     end
     if not h then
         h = s:CreateMaskTexture()
-        h:SetTexture(HOLE[key], "CLAMP", "CLAMP")
+        -- Solid outside its own square. The mask covers only the inner curve, and
+        -- clamped, the clear pixels where the curve touches the mask's edge ran on
+        -- across the border: a see-through strip at each end of a round corner.
+        h:SetTexture(HOLE[key], "CLAMPTOWHITE", "CLAMPTOWHITE")
         s.holes[tex] = h
     end
     local sign = FILLET_SIGN[key]
@@ -1557,7 +1560,7 @@ function Style.RingCorner(tex, key, r, file)
     tex:SetTexCoord(unpack(CORNER_COORDS[key]))
     if not h then
         h = tex:GetParent():CreateMaskTexture()
-        h:SetTexture(HOLE[key], "CLAMP", "CLAMP")
+        h:SetTexture(HOLE[key], "CLAMPTOWHITE", "CLAMPTOWHITE")
         ringHoles[tex] = h
     end
     h:ClearAllPoints()
