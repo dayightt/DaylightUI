@@ -1141,3 +1141,17 @@ T.test("a sort changed with the raid on screen never leaves the header grouping 
     set("raid.sortBy", "group")
     T.eq(h:GetAttribute("groupBy"), "GROUP")
 end)
+
+T.test("a tile left with no unit lays out with class-colored health text", function()
+    local DUI, ns = login()
+    DUI:Set("UnitFrames", "party.percentColor", "class")
+    local b = partyButton(ns, 1, "party1")
+    -- The member leaves: the header takes the unit off the dressed tile, as it
+    -- does for every spare it keeps ready.
+    b:SetAttribute("unit", nil)
+    T.isnil(b.unitToken, "it waits with no unit")
+    -- A General change repaints and lays out every tile, empty ones too.
+    DUI:Set("general", "font", "fira")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

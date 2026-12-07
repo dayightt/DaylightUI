@@ -720,6 +720,86 @@ function UF.ClassIcon(token, style, picks)
     if own then return DUI.MEDIA .. own, 0, 1, 0, 1 end
 end
 
+-- A class icon for a player whose class the game keeps secret (battlegrounds).
+-- The class can't pick a file or look up the player's icon picks, and the
+-- client refuses a secret file name. So the portrait gets a copy per class,
+-- each with that class's icon, each in a clipping window hung off the end of
+-- an invisible bar whose value is the secret class id. Class X's window sits
+-- (id - X) slots right of the portrait, so only the right class's window
+-- covers it; the pictures stay on the portrait and the others clip away.
+-- Built the first time a hidden class shows, so only in battlegrounds.
+UF.HIDDEN_MAX_ID = 11 -- the highest class id (druid)
+
+local function hiddenIcons(p)
+    if p.hiddenIcons then return p.hiddenIcons end
+    local sel = CreateFrame("StatusBar", nil, p)
+    sel:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    sel:SetStatusBarColor(0, 0, 0, 0)
+    sel:SetMinMaxValues(0, UF.HIDDEN_MAX_ID)
+    local h = { sel = sel, wins = {}, icons = {}, masks = {}, slot = 0 }
+    local fill = sel:GetStatusBarTexture()
+    for token in pairs(DUI.Gradients.CLASS_IDS) do
+        if UF.CLASS_ICONS[token] then
+            local win = CreateFrame("Frame", nil, p)
+            win:SetClipsChildren(true)
+            local icon = win:CreateTexture(nil, "ARTWORK")
+            icon:SetPoint("CENTER", p, "CENTER", 0, 0)
+            local mask = win:CreateMaskTexture()
+            mask:SetPoint("CENTER", p, "CENTER", 0, 0)
+            icon:AddMaskTexture(mask)
+            h.wins[token], h.icons[token], h.masks[token] = win, icon, mask
+        end
+    end
+    h.fill = fill
+    p.hiddenIcons = h
+    return h
+end
+
+function UF.HideHiddenIcons(p)
+    local h = p.hiddenIcons
+    if not h then return end
+    h.sel:Hide()
+    for _, win in pairs(h.wins) do win:Hide() end
+end
+
+-- Shows the copies for secret class id on f's portrait.
+function UF.ShowHiddenIcons(f, id)
+    local p = f.portrait
+    local h = hiddenIcons(p)
+    -- A slot as big as anything the crop lets show, so a window covers it.
+    local slot = math.ceil(math.max(p.classSize or 0, p.maskW or 0, p.maskH or 0)) + 2
+    if slot ~= h.slot then
+        h.slot = slot
+        h.sel:SetSize(UF.HIDDEN_MAX_ID * slot, slot)
+        h.sel:ClearAllPoints()
+        h.sel:SetPoint("LEFT", p, "CENTER", -slot / 2, 0)
+        for token, win in pairs(h.wins) do
+            local off = -(DUI.Gradients.CLASS_IDS[token] - 1) * slot
+            win:ClearAllPoints()
+            win:SetPoint("TOPRIGHT", h.fill, "TOPRIGHT", off, 0)
+            win:SetPoint("BOTTOMRIGHT", h.fill, "BOTTOMRIGHT", off, 0)
+            win:SetWidth(slot)
+        end
+    end
+    h.sel:SetValue(id)
+    h.sel:Show()
+    local mirror = f.spec.slant == "left"
+    for token, win in pairs(h.wins) do
+        local icon, mask = h.icons[token], h.masks[token]
+        local file, l, r, t, b = UF.ClassIcon(token, f.iconStyle, f.classIcons)
+        icon:SetTexture(file)
+        if mirror then l, r = r, l end
+        icon:SetTexCoord(l or 0, r or 1, t or 0, b or 1)
+        icon:SetSize(p.classSize, p.classSize)
+        mask:SetTexture(p.maskFile, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetSize(p.maskW, p.maskH)
+        icon:Show()
+        -- Over the portrait's own icon, under the ring.
+        win:SetFrameLevel(p:GetFrameLevel() + 1)
+        win:Show()
+    end
+end
+
 -- For other areas (chat whisper portraits): a class's icon as the unit frames'
 -- Class icons setting picks it (Daylight UI's own, or a Jiberish style).
 function DUI.ClassIcon(token)
@@ -2600,6 +2680,8 @@ function UF.LayoutPortrait(f, cfg)
         p.shadow:SetTexture(glow)
         p.halo:SetTexture(glow)
         p.mask:SetSize(box + 2 * D, box)
+        -- A plain copy of the crop, for a hidden class's icon copies.
+        p.maskFile, p.maskW, p.maskH = hole, box + 2 * D, box
         p.disc:SetSize(box + edge + 2 * D, box + edge)
         if socket then
             -- Black from the frame's band in to the picture: the gap and the
@@ -2644,6 +2726,8 @@ function UF.LayoutPortrait(f, cfg)
             p.mask:SetTexture(ns.Socket.DISC, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         end
         p.mask:SetSize(2 * inner, 2 * inner)
+        p.maskFile = socket and ns.Socket.DISC or DUI.MEDIA .. "crest-disc.png"
+        p.maskW, p.maskH = 2 * inner, 2 * inner
         -- The model's corners reach just under the ring's outer edge.
         -- Never past the ring's outer edge, where the frame's band begins.
         local side = 2 * Rk * math.min(1 / math.sqrt(2), math.max(0.97 / math.sqrt(2), UF.RIM_SOLID * rimOuter + 0.001))
@@ -3058,6 +3142,7 @@ function UF.UpdatePortrait(f)
     -- A sample shows its class icon. Faces and models come from you.
     local u = sample and "player" or f.unitToken
     local mode = f.portraitMode
+    UF.HideHiddenIcons(p)
     if mode == "class" then
         local isPlayer, token
         if sample then
@@ -3078,6 +3163,15 @@ function UF.UpdatePortrait(f)
             p.icon:SetTexCoord(l, r, t, b)
             p.icon:SetSize(p.classSize, p.classSize)
             p.icon:Show()
+            return
+        end
+        local hiddenID
+        if not sample then hiddenID = DUI.Gradients.HiddenClassID(u) end
+        if type(hiddenID) ~= "nil" and p.maskFile then
+            p.model:Hide()
+            p.rim:Hide()
+            p.icon:Hide()
+            UF.ShowHiddenIcons(f, hiddenID)
             return
         end
         mode = "2d"
@@ -3299,8 +3393,10 @@ function UF.GroupToken(unit)
 end
 
 -- A unit's class, read from its group token when the client hides it for this
--- one (in an instance, the target's target). nil when unknown.
+-- one (in an instance, the target's target). nil when unknown, and for a
+-- group tile waiting with no unit: the game refuses a missing one.
 local function classOf(unit)
+    if type(unit) ~= "string" then return nil end
     local _, token = UnitClass(unit)
     if isSecret(token) then
         token = nil
@@ -4235,6 +4331,25 @@ function UF.PaintLevelBadge(f, c)
     DUI.Palette.Paint(st.icons.level, "SetVertexColor", c, f.levelCircle == false and 0 or 1)
 end
 
+-- Whether a cast bar or swing timer hangs from this frame's bottom edge.
+function UF.BarUnder(f)
+    local unit = f.spec and f.spec.unit
+    local db = ns.module and ns.module.db
+    if type(db) ~= "table" or (unit ~= "player" and unit ~= "target" and unit ~= "focus") then return false end
+    local cast = db[unit .. "Castbar"]
+    if type(cast) ~= "table" then return false end
+    local at = ns.CastBar.At(unit, cast)
+    -- The player's bar can hang from a power bar standing on its own instead.
+    local fromPower = unit == "player" and cast.from == "power"
+        and type(db.player) == "table" and db.player.powerAt == "free"
+    if cast.enabled ~= false and not fromPower and (at == "below" or at == "slide") then return true end
+    -- The swing timers hang under the player frame unless they fan out under
+    -- the middle cast bar, stand under the personal display or are detached.
+    local swing = db.swing
+    return unit == "player" and type(swing) == "table" and swing.enabled ~= false and swing.attach ~= false
+        and (at ~= "middle" or cast.enabled == false) and not fromPower and not ns.Personal.Docks("swing")
+end
+
 -- With a portrait: crown on top, Zzz on the outer shoulder, PvP at the outer
 -- hip (clear of an attached cast bar and swing timers), level at the foot.
 -- Without: crown and Zzz above the name tab, the PvP flag beside the tab, level
@@ -4272,11 +4387,17 @@ function UF.LayoutStatus(f, cfg)
         icons.leader:SetPoint("CENTER", p, "CENTER", ln.x, R * 0.98 + ln.y)
         icons.rest:SetPoint("CENTER", p, "CENTER", out * R * 0.82, R * 0.82)
         icons.pvp:SetPoint("CENTER", p, "CENTER", out * R * 0.82, -R * 0.82)
-        if f.socketOn and f.socketJoinX and not f.levelFoot then
+        -- A cast bar or swing timer hanging from the bottom edge would lie
+        -- under the tag there, so it takes the top join instead.
+        local edge, joinX = "BOTTOM", f.socketJoinX
+        if f.socketOn and not f.levelFoot and f.socketJoinTopX and UF.BarUnder(f) then
+            edge, joinX = "TOP", f.socketJoinTopX
+        end
+        if f.socketOn and joinX and not f.levelFoot then
             -- Set into the frame: a slanted tag on the join, where the ring
-            -- meets the bar's bottom edge, leaning like the frame's end.
+            -- meets the bar's edge, leaning like the frame's end.
             local outer = outerRight and "RIGHT" or "LEFT"
-            icons.level:SetPoint("CENTER", f, "BOTTOM" .. outer, -out * f.socketJoinX, 0)
+            icons.level:SetPoint("CENTER", f, edge .. outer, -out * joinX, 0)
             if not f.levelSpot then
                 local z = R * (scale.level or 1)
                 icons.level:SetTexture(UF.LEVEL_TAG_FILE)

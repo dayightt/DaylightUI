@@ -934,10 +934,13 @@ function Widget:GetAtlas() return self.__atlas end
 function Widget:SetTexCoord(...) self.__texCoord = { ... } end
 function Widget:GetTexCoord() return unpack(self.__texCoord or { 0, 0, 0, 1, 1, 0, 1, 1 }) end
 -- Takes a secret cell, as in game; a missing one (plain or secret) errors.
-function Widget:SetSpriteSheetCell(cell, rows, cols)
+-- __sheet = { rows, cols, cellWidth, cellHeight }. Seen in game on a 1024 sheet
+-- of 256-pixel cells: without the cell size it drew the whole sheet (__wholeSheet).
+function Widget:SetSpriteSheetCell(cell, rows, cols, cellW, cellH)
     local v = isSecret(cell) and rawget(cell, "__value") or cell
     if type(v) ~= "number" then error("SetSpriteSheetCell: bad cell", 2) end
-    self.__cell, self.__sheet = cell, { rows, cols }
+    self.__cell, self.__sheet = cell, { rows, cols, cellW, cellH }
+    self.__wholeSheet = cellW == nil or cellH == nil
 end
 function Widget:SetBlendMode(m) self.__blend = m end
 function Widget:GetBlendMode() return self.__blend or "BLEND" end
@@ -1561,6 +1564,10 @@ function Widget:SetTexture(p, wrapH, wrapV, filter)
     if p ~= nil and kind ~= "string" and kind ~= "number" and not isSecret(p) then
         error("bad argument #1 to 'SetTexture' (string expected, got " .. kind .. ")", 2)
     end
+    -- The docs say it takes secrets, but the client refuses a secret file name
+    -- (seen in game, a battleground player's hidden class joined into a path).
+    -- A secret file id (a cast's icon) is fine.
+    if isSecret(p) and type(rawget(p, "__value")) == "string" then error("Texture:SetTexture(): Cannot set texture to a secret string value.", 2) end
     self.__texture = p; self.__wrap = wrapH; self.__filter = filter; self.__atlas = nil; return true
 end
 function Widget:GetTexture() return self.__texture end
@@ -2370,6 +2377,8 @@ _G.UnitClassBase = function(u)
     return x.class, id
 end
 _G.UnitClass = function(u)
+    -- The game refuses a missing unit (seen in game on a spare group tile).
+    if u == nil then error("bad argument #1 to 'UnitClass' (Usage: local className, classFilename, classID = UnitClass(unit))", 2) end
     local token, id = UnitClassBase(u)
     if token ~= nil then return token, token, id end
 end
