@@ -2978,6 +2978,22 @@ T.test("info panel: the drawer stays open while its addon menu is", function()
     DaylightUI:Set("InfoPanel", "map.drawer", false)
 end)
 
+T.test("info panel: the drawer stays open while the controller's D-pad is in the panel", function()
+    login(withCompartment)
+    local D, P = stub.infopanel.Drawer, stub.infopanel.Panel
+    D.Collect()
+    P.PadFocus(P.holder, true)
+    D.Toggle()
+    stub.Advance(D.LINGER + 1)
+    D.Watch()
+    T.truthy(D.IsOpen(), "no mouse over it, but the D-pad is on its squares")
+    P.PadFocus(P.holder, false)
+    stub.Advance(D.LINGER + 1)
+    D.Watch()
+    T.falsy(D.IsOpen(), "closes once the D-pad leaves the panel")
+    DaylightUI:Set("InfoPanel", "map.drawer", false)
+end)
+
 T.test("info panel: a drawer square dragged along the strip takes its new place, kept", function()
     login(withCompartment)
     local D = stub.infopanel.Drawer
