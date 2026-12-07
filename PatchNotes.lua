@@ -19,6 +19,7 @@ DUI.PatchNotes = {
         { "Plugins", "Plugins can show and change Daylight UI's settings in their own windows, and keep their own fonts when Daylight UI's font is on the game's text" },
         { "Nameplates", "Nameplates can have their own borders and shadows, apart from the rest of the UI: thickness, corners, opacity, color and shadow (Nameplates > General, Borders and shadows)" },
         { "Cooldown Manager", "Group background: a panel behind a whole group of spells, like the action bars' Bar background, with its own color, border and padding (a group's card, Group tab)" },
+        { "Unit frames", "Ghost bar: the health or power you just lost stays behind the bar for a moment, then drains or fades away (Unit Frames > Look, off at first)" },
     }, changed = {
         { "Cooldown Manager", "All the Cooldown Manager's icon settings (shape, border, glow, zoom, text and cooldown shade) are on its own options page now, not mixed in with the action bars" },
     }, fixed = {
@@ -30,6 +31,13 @@ DUI.PatchNotes = {
         { "Unit frames", "The cast bar inside the target and focus frames no longer shows dark under the power bar when the power bar was moved up in Layers" },
         { "Unit frames", "No more error in dungeons, raids and battlegrounds when a frame has parts reordered in Layers" },
         { "Action bars", "A button border thicker than 2px keeps the Border color you picked all the way through, instead of turning brown inside (black stays black)" },
+        { "Loot feed", "Cooking's skill-up shows the Cooking icon instead of a purple gem, and every profession gets its own icon" },
+        { "Controller", "Picking Bind from a menu (a bag item's Y menu) keeps the bind prompt open instead of closing it at once" },
+        { "Controller", "Chat's button hints sit above the typing box instead of over the chat's lines" },
+        { "Controller", "New spell ranks go on the controller bars too, and their spells come back after a talent set switch" },
+        { "Controller", "Every missing-buff icon can be reached with Select, and X hides one" },
+        { "Controller", "The roll window opens above the controller bars instead of covering them" },
+        { "Controller", "The minimap's addon drawer stays open while you move through it with the D-pad" },
     } },
     { version = "2.6.4", date = "2026-12-06", summary = "Crisp angled bar ends, Slosh as liquid in glass, and a big batch of fixes.", changed = {
         { "Bar animations", "Slosh is now liquid in glass: hits and heals send a wave along the bar, with bubbles and foam" },
