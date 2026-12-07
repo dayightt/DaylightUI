@@ -2306,9 +2306,9 @@ local function framePage(id, label, desc, opts)
     -- A portrait or power bar on its own can fade apart from its frame. Its rows
     -- wait for the switch on top, and the card shows only while the piece is out.
     local who = id:sub(1, 1):upper() .. id:sub(2)
-    local function ownFadeCard(kind, name, cardLabel, toggle, desc, off, inFrame)
-        local card = DaylightUI.Fade.Card(id .. "." .. kind .. "Fade.", nil, off, who .. " " .. name,
-            { noFloat = true, noTarget = ns.WITH_TARGET[id] == true, own =
+    local function ownFadeCard(kind, name, cardLabel, toggle, desc, off, inFrame, extra, alsoFades)
+        local card = DaylightUI.Fade.Card(id .. "." .. kind .. "Fade.", extra, off, who .. " " .. name,
+            { noFloat = true, noTarget = ns.WITH_TARGET[id] == true, alsoFades = alsoFades, own =
               { type = "toggle", key = k(kind .. "OwnFade"), label = toggle, groupAlone = true, desc = desc } })
         card.label = cardLabel
         for _, item in ipairs(card.items) do
@@ -2327,7 +2327,12 @@ local function framePage(id, label, desc, opts)
         ownFadeCard("power", "power bar", "Power bar fade", "Power bar has its own fade",
             "When off, the power bar fades with its frame. When on, it follows the settings here, so it can stay while the frame fades or fade while the frame stays. Put in a fade group (General > Fade), it fades with the group either way.",
             function(get) return powerOff(get) or get(k("powerAt")) ~= "free" end,
-            function(get) return get(k("showPower")) == false or get(k("powerAt")) ~= "free" end)
+            function(get) return get(k("showPower")) == false or get(k("powerAt")) ~= "free" end,
+            { { type = "toggle", key = k("powerFade.empty"), label = "Fade power bar when empty",
+                desc = "Fades the power bar while its power is at 0 (rage after a fight), whatever Visible says, and brings it back as soon as it rises. Uses the faded opacity and delay above." },
+              { type = "toggle", key = k("powerFade.full"), label = "Fade power bar when full",
+                desc = "Fades the power bar while its mana or energy is full, whatever Visible says, and brings it back as soon as you spend some. Uses the faded opacity and delay above." } },
+            function(get) return get(k("powerFade.empty")) == true or get(k("powerFade.full")) == true end)
     end
     groups[#groups + 1] = { label = "Text", items = ordered(text, TEXT_ORDER) }
     local extras = {}

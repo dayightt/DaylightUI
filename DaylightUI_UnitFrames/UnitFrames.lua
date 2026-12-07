@@ -5381,6 +5381,8 @@ local function copyPaint(m, host)
         local v
         if host.paintMana then v = UF.FullManaAlpha(u, a, hi, host.paintHealth) else v = UF.FullHealthAlpha(u, a, hi) end
         m:SetAlpha(v)
+    elseif how == "ends" then
+        m:SetAlpha(UF.PowerEndsAlpha(host.paintUnit, host.paintA * k, host.paintB * k, host.paintEmpty, host.paintFull))
     elseif how == "plain" then
         m:SetAlpha(host.paintA * k)
     end
@@ -5480,17 +5482,73 @@ function UF.FullManaAlpha(u, a, hi, health)
     return hi
 end
 
+-- "Fade when empty" / "Fade when full" on a power bar with its own fade, while
+-- its power reads secret (ns.PowerEndsCap): lo at each end that's on, hi in
+-- between, so the game decides where the power is. One curve per step of lo and hi.
+local secretAlpha   -- below, with paintAlpha
+UF.endsCurves = {}
+local function endsCurve(lo, hi, empty, full)
+    local l, t = math.floor(lo * 100 + 0.5), math.floor(hi * 100 + 0.5)
+    local key = ((empty and 2 or 0) + (full and 1 or 0)) * 1000000 + t * 1000 + l
+    local c = UF.endsCurves[key]
+    if type(c) == "nil" then
+        c = false
+        if C_CurveUtil and C_CurveUtil.CreateCurve then
+            local made = C_CurveUtil.CreateCurve()
+            if made then
+                if Enum and Enum.LuaCurveType and made.SetType then DUI.SafeCall(made.SetType, made, Enum.LuaCurveType.Linear) end
+                made:AddPoint(0, (empty and l or t) / 100)
+                made:AddPoint(0.001, t / 100)
+                made:AddPoint(0.999, t / 100)
+                made:AddPoint(1, (full and l or t) / 100)
+                c = made
+            end
+        end
+        UF.endsCurves[key] = c
+    end
+    return c
+end
+
+function UF.PowerEndsAlpha(u, lo, hi, empty, full)
+    local c = endsCurve(lo, hi, empty, full)
+    if c and UnitPowerPercent then return UnitPowerPercent(u, nil, false, c) end
+    return hi
+end
+
+-- A curve's answer is secret, and a frame that can't take one keeps its plain
+-- alpha instead: true when it was set.
+local function setCurved(f, a) return pcall(f.SetAlpha, f, a) end
+
+-- The free power bar's paint while its power is secret and it may be fading
+-- at an end. When its own Visible rule fades it anyway, the plain alpha does.
+local function paintEnds(f, owner, m)
+    local unit = owner.spec and owner.spec.unit
+    local s = unit and ns.powerEnds and ns.powerEnds[unit]
+    if not (s and s.on and s.secret) then return false end
+    local hi = DUI.Fade.Opacity("UnitFrames", unit .. ".powerFade")
+    if m >= hi or (type(s.goal) == "number" and s.goal < hi) then return false end
+    local u = owner.unitToken or unit
+    local a = UF.PowerEndsAlpha(u, m, hi, s.empty, s.full)
+    if not setCurved(f, a) then return false end
+    f.paintHow, f.paintA, f.paintB = "ends", m, hi
+    f.paintUnit, f.paintEmpty, f.paintFull = u, s.empty, s.full
+    secretAlpha(f, hi, true)
+    return true
+end
+
 -- Sets a frame the range check leaves alone; m is the fade's alpha. The full
 -- health and mana waits are only for the player and pet frames and the pieces
 -- that fade with them (f.fadeOf: a free power bar, a portrait on its own). A
 -- party or raid tile on "player" fades by its group's settings.
 local fullPaths = {}   -- unit -> { "<unit>.fade.fullHealth", "<unit>.fade", "<unit>.fade.fullMana" }
-local secretAlpha   -- below, with paintAlpha
 local function setFaded(f, m)
     local owner = f.fadeOf or f
     local u = owner.unitToken
     -- A piece with a fade of its own isn't held by the frame's wait.
-    if f ~= owner and ns.FadesAlone(owner, f) then u = nil end
+    if f ~= owner and ns.FadesAlone(owner, f) then
+        u = nil
+        if f == owner.freePower and not owner.test and paintEnds(f, owner, m) then return end
+    end
     if not owner.test and not owner.group and type(u) == "string" and (ns.FADE_FULL_HEALTH[u] or ns.FADE_FULL_MANA[u]) then
         local paths = fullPaths[u]
         if not paths then
@@ -5504,7 +5562,7 @@ local function setFaded(f, m)
             if m < hi then
                 local a
                 if mana then a = UF.FullManaAlpha(u, m, hi, health) else a = UF.FullHealthAlpha(u, m, hi) end
-                if pcall(f.SetAlpha, f, a) then
+                if setCurved(f, a) then
                     f.paintHow, f.paintA, f.paintB = "full", m, hi
                     f.paintUnit, f.paintMana, f.paintHealth = u, mana, health
                     secretAlpha(f, hi, true)

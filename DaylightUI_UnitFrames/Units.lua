@@ -1009,6 +1009,95 @@ function ns.FadeWake(unit)
     end
 end
 
+-- "Fade when empty" and "Fade when full" (<unit>.powerFade.empty / .full): a
+-- power bar on its own, with its own fade, fades while its power sits at an
+-- end, whatever Visible says, its delay after it got there. Out of a fight the
+-- power is plain and read each fade tick. In a fight (and under the client's
+-- restrictions) it reads secret and can't be compared: the bar may fade once
+-- its power events have been quiet for the delay, and at paint time the game
+-- decides through a curve whether the power is at an end (UF.PowerEndsAlpha),
+-- so a bar resting halfway stays shown.
+ns.powerEnds = {}   -- unit -> { since, at, goal, on, secret, empty, full }
+local endsWatch = {}
+
+local function endsState(unit)
+    local s = ns.powerEnds[unit]
+    if not s then
+        s = {}
+        ns.powerEnds[unit] = s
+    end
+    return s
+end
+
+-- Power events only while a switch is on and the bar fades by its own rules.
+local function watchEnds(unit, on)
+    local w = endsWatch[unit]
+    if ((w and w.on) or false) == on then return end
+    if not w then
+        w = CreateFrame("Frame")
+        w:SetScript("OnEvent", function(_, event, _, kind)
+            local s = endsState(unit)
+            if event == "UNIT_POWER_FREQUENT" then
+                -- A druid's mana ticking under her energy isn't the bar's power.
+                if not isSecret(kind) and kind ~= nil then
+                    local _, token = UnitPowerType(unit)
+                    if not isSecret(token) and token ~= nil and token ~= kind then return end
+                end
+            else
+                s.since = nil   -- another power or another unit: wait again
+            end
+            s.at = GetTime()
+        end)
+        endsWatch[unit] = w
+    end
+    w.on = on
+    if on then
+        w:RegisterUnitEvent("UNIT_POWER_FREQUENT", unit)
+        w:RegisterUnitEvent("UNIT_DISPLAYPOWER", unit)
+        if unit == "target" then w:RegisterEvent("PLAYER_TARGET_CHANGED") end
+        if unit == "focus" then w:RegisterEvent("PLAYER_FOCUS_CHANGED") end
+    else
+        w:UnregisterAllEvents()
+        ns.powerEnds[unit] = nil
+    end
+end
+
+-- The cap for frame f's power bar area: its faded opacity while the power
+-- rests at an end, else nothing. goal is where the area's own rules put it.
+function ns.PowerEndsCap(f, unit)
+    local path = unit .. ".powerFade"
+    local area = { key = "UnitFrames.power." .. unit, scope = "UnitFrames", path = path }
+    return function(goal)
+        local t = DUI:Get("UnitFrames", path)
+        local empty = type(t) == "table" and t.empty == true
+        local full = type(t) == "table" and t.full == true
+        local on = (empty or full) and not f.test and ns.OwnFade(f, "power")
+        watchEnds(unit, on)
+        if not on then return nil end
+        local s = endsState(unit)
+        s.goal, s.on, s.empty, s.full = goal, false, empty, full
+        local _, alpha, _, delay = DUI.Fade.Read(area)
+        local now = GetTime()
+        local v, max = UnitPower(unit), UnitPowerMax(unit)
+        local quiet
+        if type(v) == "number" and type(max) == "number" and not isSecret(v) and not isSecret(max) then
+            s.secret = false
+            if not ((empty and v <= 0) or (full and max > 0 and v >= max)) then
+                s.since = nil
+                return nil
+            end
+            s.since = s.since or now
+            quiet = now - s.since >= delay
+        else
+            s.secret, s.since = true, nil
+            quiet = now - (s.at or 0) >= delay
+        end
+        if not quiet then return nil end
+        s.on = true
+        return alpha
+    end
+end
+
 -- Each standalone power bar's unlock handle: its name and first spot. The
 -- target's and focus's start just under their frame, clear of a cast bar there.
 local POWER_MOVERS = {
@@ -1101,6 +1190,7 @@ function ns.Build(mod)
                     f.ownFadeArea[kind] = function()
                         DUI.Fade.Register{ key = "UnitFrames." .. kind .. "." .. spec.unit, scope = "UnitFrames",
                             path = spec.unit .. "." .. kind .. "Fade",
+                            cap = kind == "power" and ns.PowerEndsCap(f, spec.unit) or nil,
                             page = "UnitFrames." .. spec.unit, paint = UF.PaintFade, whole = true, float = false,
                             frames = function()
                                 mine[1] = ns.OwnFade(f, kind) and h or nil
