@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Battlegrounds", "The battleground timers and start countdown bar can have their own borders, shadows and background (QoL > Battlegrounds)" },
     }, fixed = {
         { "General", "Borders with a lot of corner rounding no longer show a see-through line at the ends of each corner, or a dark wedge inside it on thick borders" },
+        { "Unit frames", "With a frame's Layers changed, the power bar no longer covers the rounded corners of the frame's border" },
         { "Proc Alerts", "Overpower's alert no longer lights up for warriors who haven't learned Overpower yet" },
         { "Proc Alerts", "The proc you're setting up is picked at the top of the Proc Alerts page, above the settings it changes" },
         { "Character", "Stats like critical strike now update while the character window is open when a buff, talent point or weapon skill changes them" },

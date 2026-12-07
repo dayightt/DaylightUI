@@ -472,6 +472,11 @@ function Layers.ApplyTo(f, unit)
         for i, key in ipairs(stack) do rank[key] = #stack - i + 1 end
     end
     local base = f:GetFrameLevel()
+    -- The border's corner caps go back to the border's own keeping first: placing
+    -- or restoring the border below puts them where it has them.
+    local shell = DUI.Style.GetShell(f)
+    local caps = shell and shell.over
+    if caps then caps.layerOwn = nil end
     local placed = {}
     for _, part in ipairs(parts) do
         local s = Layers.Saved(unit, part.key)
@@ -479,7 +484,7 @@ function Layers.ApplyTo(f, unit)
         local frames = partFrames(f, part, order)
         local glue = glueOf(f, part)
         if #frames > 0 and order then
-            placed[#placed + 1] = { frames = frames, glue = glue, order = order }
+            placed[#placed + 1] = { frames = frames, glue = glue, order = order, part = part }
         else
             for _, frame in ipairs(frames) do restore(frame) end
             for _, g in ipairs(glue) do restore(g) end
@@ -499,7 +504,7 @@ function Layers.ApplyTo(f, unit)
         for _, x in ipairs(e.frames) do if x.layerHome == nil then x.layerHome = x:GetFrameLevel() end end
         for _, x in ipairs(e.glue) do if x.layerHome == nil then x.layerHome = x:GetFrameLevel() end end
     end
-    local prevTop
+    local prevTop, bordered
     for _, e in ipairs(placed) do
         local main = e.frames[1]
         local home = main.layerHome or main:GetFrameLevel()
@@ -521,6 +526,16 @@ function Layers.ApplyTo(f, unit)
         for _, g in ipairs(e.glue) do
             setLevel(g, level + g.layerGap)
             top = math.max(top, topOf(g))
+        end
+        -- The caps round off the corners of the bars inside the border. They come
+        -- with the health bar, so a power bar placed over it (inside the frame, with
+        -- its cast bar) covered them with its square corners. They go just over it.
+        if e.part.key == "health" then bordered = true end
+        if e.part.key == "power" and bordered and caps and ns.UF.LevelOf(caps) and caps:GetFrameLevel() <= top
+            and e.frames[1]:GetParent() == f then
+            top = top + 1
+            caps:SetFrameLevel(top)
+            caps.layerOwn = true
         end
         prevTop = top
     end
