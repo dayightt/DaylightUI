@@ -1569,3 +1569,24 @@ T.test("lfg: /who typed in chat opens the Who page, closed or open on another pa
     T.eq(f.tab, "list", "the key still opens on the last page")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- In chat lockdown your listing's New player friendly reads secret (the game's API
+-- docs: only activityIDs never is). The client errors on comparing it; the fake
+-- game's secrets can't trap a compare with true, so this checks each read goes
+-- through Data.Plain first.
+T.test("lfg: a secret New player friendly on your listing is never compared", function()
+    local ns = load()
+    LW.state.entry = { activityIDs = { 1 }, newPlayerFriendly = stub.Secret(true) }
+    local plain, handed = ns.Data.Plain, 0
+    ns.Data.Plain = function(v)
+        if issecretvalue(v) then handed = handed + 1 end
+        return plain(v)
+    end
+    T.truthy(ns.Listing.Load(), "your listing read")
+    T.eq(handed, 1, "Load checked it before comparing")
+    T.falsy(ns.Listing.npf, "unknown counts as off")
+    ns.Listing.Changed()
+    T.eq(handed, 2, "so did Changed")
+    ns.Data.Plain = plain
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

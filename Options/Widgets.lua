@@ -1740,15 +1740,17 @@ function W.DressClose(b)
     x:SetTexture(MEDIA .. "ui-close.png")
     x:SetSize(W.CLOSE_ICON, W.CLOSE_ICON)
     x:SetPoint("CENTER", b, "CENTER", 0, 0)
-    local down = false
-    local function paint(over)
-        if over then W.Tint(x, { Style.Accent() }) else W.Tint(x, Style.INK.LABEL) end
+    local down, over = false, false
+    local function paint(lit)
+        if lit then W.Tint(x, { Style.Accent() }) else W.Tint(x, Style.INK.LABEL) end
         x:SetAlpha(down and 0.6 or 1)
     end
-    b:HookScript("OnEnter", function() paint(true) end)
-    b:HookScript("OnLeave", function() down = false; paint(false) end)
+    -- Hover is kept from enter and leave: while the game's window shows a secret,
+    -- its button's IsMouseOver answers a secret that can't be tested.
+    b:HookScript("OnEnter", function() over = true; paint(true) end)
+    b:HookScript("OnLeave", function() over, down = false, false; paint(false) end)
     b:HookScript("OnMouseDown", function() down = true; paint(true) end)
-    b:HookScript("OnMouseUp", function() down = false; paint(b:IsMouseOver() == true) end)
+    b:HookScript("OnMouseUp", function() down = false; paint(over) end)
     b:HookScript("PostClick", function() if DUI.Sound then DUI.Sound.Play("click") end end)
     paint(false)
     return x
