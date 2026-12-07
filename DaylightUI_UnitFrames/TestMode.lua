@@ -94,8 +94,12 @@ function Test.Start()
         end
     end
     local casts = DUI.TestPartShown("castbars")
-    if casts and cfg and cfg.playerCastbar.enabled then CB.ShowSample(ns.playerCastbar, Test.CASTS.player) end
-    if cfg and cfg.swing.enabled and DUI.TestPartShown("swing") then ns.Swing.ShowSample(ns.swing) end
+    local swings = cfg and cfg.swing.enabled and DUI.TestPartShown("swing")
+    -- With the swing timer inside the cast bar, its sample has the bar: a
+    -- sample cast over it would hide the two halves.
+    local inside = swings and ns.swing and ns.swing.merge
+    if casts and cfg and cfg.playerCastbar.enabled and not inside then CB.ShowSample(ns.playerCastbar, Test.CASTS.player) end
+    if swings then ns.Swing.ShowSample(ns.swing) end
     if DUI.TestPartShown("personal") then ns.Personal.ShowSample() end
     ns.Arena.ShowSamples()
     if casts and cfg and cfg.targetCastbar.enabled and ns.frames.target.test then

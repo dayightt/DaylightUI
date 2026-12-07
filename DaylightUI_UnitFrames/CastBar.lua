@@ -1712,9 +1712,10 @@ end
 -- than INSTANT_MIN after the last instant didn't start the global cooldown.
 function CB.Instant(h, guid, spell)
     if h.kind ~= "player" or h.preview or not h.enabled or CB.cfg.instant ~= true then return end
-    -- With the swing timers inside the bar, an instant every global cooldown
-    -- would keep covering them.
-    if h.covers then return end
+    -- With the swing timers inside the bar, a swing on it keeps the bar: an
+    -- instant every global cooldown would keep covering it. An empty bar is
+    -- the instant's.
+    if h.covers and h.covers() then return end
     if h.test or h.batch or h.holding or (CB.elsewhere and h.unit == "player") then return end
     if isSecret(guid) or isSecret(spell) or type(spell) ~= "number" then return end
     if type(guid) ~= "nil" and guid == h.castGuid then return end
@@ -1731,6 +1732,14 @@ function CB.Instant(h, guid, spell)
     if was and GetTime() - was.at < CB.INSTANT_MIN then return end
     h.instant = { spell = spell, at = GetTime() }
     CB.ShowInstant(h, type(was) ~= "nil" and h:IsShown(), true)
+end
+
+-- The swing timers inside the bar have a swing to show: an instant gives the
+-- bar back to them, leaving the way a cast does.
+function CB.YieldInstant(h)
+    if not h.instant then return end
+    h.instant = nil
+    CB.Refresh(h, true)
 end
 
 -- Which way an instant runs (casts.instantFill): emptying from full, or
