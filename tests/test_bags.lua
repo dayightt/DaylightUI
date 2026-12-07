@@ -1764,6 +1764,35 @@ T.test("bags: a recipe already learned wears the red in every language, though t
     _G.ITEM_SPELL_KNOWN = was
 end)
 
+T.test("bags: a recipe that lies in the bank isn't red, nor once it's moved to the bags", function()
+    local ns = login()
+    local Items = ns.Items
+    -- Seen in game (Manual: Potent Anti-Venom, First Aid high enough): IsUsableItem
+    -- says no while it lies in the bank and yes in the bags, and the answer is kept
+    -- per link. CanUseItem gives the same answer in both places.
+    local WHITE = { r = 1, g = 1, b = 1 }
+    local link, BANK = "|Hitem:1|h", 6
+    world.bind[link] = world.bind[link] or 1
+    local inBank = true
+    C_Item.GetItemInfoInstant = function() return 255728, "Recipe", "First Aid", "", 1, Items.RECIPE, 7 end
+    C_Item.IsUsableItem = function() return not inBank end
+    local canUse, learnable = C_PlayerInfo.CanUseItem, true
+    C_PlayerInfo.CanUseItem = function(id) return id == 255728 and learnable end
+    _G.C_TooltipInfo = { GetBagItem = function()
+        return { lines = { { leftText = "Manual: Potent Anti-Venom", leftColor = WHITE } } }
+    end }
+    Items.ForgetUsable()
+    T.eq(Items.Unusable(BANK, 1, { hyperlink = link }), false, "in the bank: it can be learned, not red")
+    inBank = false
+    T.eq(Items.Unusable(0, 1, { hyperlink = link }), false, "moved to the bags: still not red")
+    -- One the character can't learn yet is red wherever it lies.
+    learnable = false
+    Items.ForgetUsable()
+    T.eq(Items.Unusable(BANK, 1, { hyperlink = link }), true, "can't be learned: red in the bank")
+    T.eq(Items.Unusable(0, 1, { hyperlink = link }), true, "and in the bags")
+    C_PlayerInfo.CanUseItem, C_Item.IsUsableItem, _G.C_TooltipInfo = canUse, nil, nil
+end)
+
 T.test("bags: an item not loaded yet isn't judged usable or not until it loads", function()
     local ns = login()
     -- Before it loads, the game's tooltip is one red line ("Retrieving item information").
