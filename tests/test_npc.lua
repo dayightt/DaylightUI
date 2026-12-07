@@ -2301,6 +2301,27 @@ T.test("npc shop game: an item marked red still buys, on a left or right click",
     T.deq(NW.Calls("BuyMerchantItem")[2], { 2 }, "a right-click buys too")
 end)
 
+-- In the game's shop a click with a key held never buys, on either button:
+-- Ctrl+right-click shows the item on you, Shift+right-click links it.
+T.test("npc shop game: Ctrl+right-click on a tile dresses up, it doesn't buy", function()
+    local N = load()
+    NW.Merchant({ items = { { name = "Fine Robe", price = 10 } } })
+    frame(); settle()
+    local t = tilesOf(N)
+    local dressed
+    local was = _G.HandleModifiedItemClick
+    _G.HandleModifiedItemClick = function(link)
+        if IsModifiedClick("DRESSUP") then dressed = link; return true end
+        return false
+    end
+    stub.ctrl = true
+    t[1]:Click("RightButton")
+    stub.ctrl = false
+    _G.HandleModifiedItemClick = was
+    T.truthy(dressed, "it goes on you")
+    T.eq(#NW.Calls("BuyMerchantItem"), 0, "and nothing is bought")
+end)
+
 T.test("npc shop game: a currency sold in a container shows the container", function()
     local N = load()
     NW.Merchant({ items = { { name = "Raw", price = 10, currencyID = 42, container = { name = "Pouch of Marks", texture = 99, amount = 3 } } } })

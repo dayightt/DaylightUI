@@ -722,7 +722,7 @@ local function tiles(list)
                 nameColor = red and Shop.BAD or gone and Style.INK.OFF or nil, quest = it.quest,
                 tooltip = tileTip, compare = not it.buyback and "always" or nil,
                 leave = tileLeave, link = it.link,
-                onClick = tileClick, onRightClick = tileClick,   -- right-click buys, as in the game's shop
+                onClick = tileClick,   -- either button: a click with a key held links or dresses up first (Parts)
                 onReceive = Shop.SellCursor, shopItem = it,
                 onDrag = not ns.Window.state.sample and tileDrag or nil }
         end
