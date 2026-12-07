@@ -3534,6 +3534,95 @@ T.test("cdm auras: an aura icon left out of the form you're in goes away, back i
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A druid's Demoralizing Roar set to Bear Form only, Buff up Hide, Buff missing
+-- Show with its glow: in caster form the missing debuff still showed, glowing.
+for _, shape in ipairs({ "icon", "bar" }) do
+    T.test("cdm auras: a missing buff left out of the form you're in stays out of sight (" .. shape .. ")", function()
+        local DUI, AB, E, D, set = auraWorld(false)
+        plainAuras()
+        DUI.DB.General().motion = false
+        stub.units.player = stub.units.player or { name = "Tester" }
+        stub.units.player.class = "DRUID"
+        local form = 1
+        local spells = { 5487, 768 }
+        _G.GetNumShapeshiftForms = function() return #spells end
+        _G.GetShapeshiftFormInfo = function(i) return 136000 + i, form == i, true, spells[i] end
+        if shape == "bar" then set.pieces[41].shape = "bar" end
+        T.truthy(D.SetSpellValue(set, 41, "hideActive", true))
+        T.truthy(D.SetSpellValue(set, 41, "missing", true))
+        T.truthy(D.SetSpellValue(set, 41, "missingGlow", true))
+        T.truthy(D.SetSpellValue(set, 41, "hideInCaster", true))
+        T.truthy(D.SetSpellValue(set, 41, "hideInCat", true))
+        -- The player's group slid over when a buff drops.
+        T.truthy(D.SetChainValue(set, 41, "collapse", true))
+        stub.auras.player = { HELPFUL = {} }
+        stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+        AB.CdmRows.Refresh(); stub.RunTimers()
+        local piece = frameOf(41)
+        -- Seen: the piece and something drawn in it (a bar goes see-through
+        -- inside its piece), its glow included.
+        local function seen()
+            if not (piece:IsShown() and piece:GetEffectiveAlpha() > 0) then return false end
+            for _, c in ipairs({ piece:GetChildren() }) do
+                if c:IsShown() and c:GetEffectiveAlpha() > 0 then return true end
+            end
+            return false
+        end
+        T.truthy(seen(), "Bear Form, debuff missing: shown")
+        form = 0
+        stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+        T.falsy(seen(), "caster form: out of sight")
+        stub.FireEvent("PLAYER_TARGET_CHANGED"); stub.RunTimers()
+        AB.CdmAuras.AuraChanged(); stub.RunTimers()
+        T.falsy(seen(), "a new target or aura doesn't bring it back")
+        stub.FireEvent("PLAYER_REGEN_DISABLED"); stub.RunTimers()
+        T.falsy(seen(), "nor a fight starting")
+        form = 1
+        stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+        T.truthy(seen(), "back in Bear Form: back")
+        stub.FireEvent("PLAYER_REGEN_ENABLED"); stub.RunTimers()
+        noCategories()
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
+-- The same with the game's own buff item for it: while the debuff is missing a
+-- stand-in shows in its place, and that one ignored the form.
+T.test("cdm auras: the stand-in for a missing game buff stays out of a form it's left out of", function()
+    local DUI, AB, E, D, set, _, _, icons = auraWorld(false, { 31 })
+    withCategories({ [2] = { 31, 41 } }, { [2] = { 31, 41 } })
+    _G.C_CooldownViewer.GetCooldownViewerCooldownInfo = function(id) return { spellID = 100 + id, selfAura = false } end
+    place(D, set, 31, 1, 2)
+    DUI.DB.General().motion = false
+    stub.units.player = stub.units.player or { name = "Tester" }
+    stub.units.player.class = "DRUID"
+    local form = 1
+    local spells = { 5487, 768 }
+    _G.GetNumShapeshiftForms = function() return #spells end
+    _G.GetShapeshiftFormInfo = function(i) return 136000 + i, form == i, true, spells[i] end
+    T.truthy(D.SetSpellValue(set, 31, "hideActive", true))
+    T.truthy(D.SetSpellValue(set, 31, "missing", true))
+    T.truthy(D.SetSpellValue(set, 31, "missingGlow", true))
+    T.truthy(D.SetSpellValue(set, 31, "hideInCaster", true))
+    T.truthy(D.SetChainValue(set, 31, "collapse", true))
+    icons[1]:SetIsActive(false)
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    AB.CdmRows.Refresh(); stub.RunTimers()
+    local ph = AB.CdmOwn.PlaceholderFrame(31, "icon")
+    local function seen() return ph ~= nil and ph:IsVisible() and ph:GetEffectiveAlpha() > 0 end
+    T.truthy(seen(), "Bear Form, missing: the stand-in shows")
+    form = 0
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    T.falsy(seen(), "caster form: out of sight")
+    stub.FireEvent("PLAYER_TARGET_CHANGED"); stub.RunTimers()
+    T.falsy(seen(), "a new target doesn't bring it back")
+    form = 1
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    T.truthy(seen(), "back in Bear Form: back")
+    noCategories()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- selfAura false doesn't mean "on the target": Battle Shout says false because
 -- it reaches the party. The game looks on you, then your target, whatever it says
 -- (scanUnits in CooldownViewerItemData.lua), and so does the addon.
