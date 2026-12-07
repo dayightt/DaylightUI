@@ -381,9 +381,9 @@ UF.STATUS = {
     rest = { file = "status-rest.png", size = 0.48, color = { 0.6, 0.75, 1.0 } },
     level = { file = "status-level.png", size = 0.8 },
     pvp = { file = "status-pvp.png", size = 0.66 },
-    -- In combat (your own frame, Combat icon on): thin crossed swords in red, in
+    -- In combat (your own frame, Combat icon on): crossed swords in red, in
     -- the Zzz's spot and size, unlike the PvP flag's bold badge.
-    combat = { file = "ui-data-combat.png", size = 0.48, color = { 0.9, 0.2, 0.2 } },
+    combat = { file = "status-combat.png", size = 0.48, color = { 0.9, 0.2, 0.2 } },
 }
 -- PvP flagged: crossed swords, tinted by faction (Horde red, Alliance blue,
 -- neither or unknown a soft gray).
