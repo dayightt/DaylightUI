@@ -2846,6 +2846,9 @@ function UF.LayoutPortrait(f, cfg)
         p.shadow:SetVertexColor(0, 0, 0, 0.8)
         p.shadow:SetBlendMode("BLEND")
     end
+    -- A shadow falls a pixel down; a glow is light all round, as thick on top.
+    p.shadow:ClearAllPoints()
+    p.shadow:SetPoint("CENTER", p, "CENTER", 0, ringGlow and 0 or -1)
     -- The socket's black backing reaches out to the frame's band, so the aggro
     -- glow goes above it there, or the backing hides it right round the ring.
     p.halo:SetDrawLayer("BACKGROUND", socket and 1 or -7)
@@ -4075,7 +4078,7 @@ function UF.UpdatePrediction(f, max)
     if type(max) == "nil" then max = UnitHealthMax(u) end
     UF.SetPrediction(f, max, heals, absorbs, others, healAbsorbs)
     local look = f.healLook
-    if look and look.style then ns.HealLook.Feed(f, u, max, heals, others, whole, calc ~= nil) end
+    if look and look.style then ns.HealLook.Feed(f, u, max, heals, others, whole, type(calc) ~= "nil") end
     local o = f.overshield
     if o then
         if f.predictAbsorbs and f.overshieldOn ~= false and type(over) ~= "nil" then
