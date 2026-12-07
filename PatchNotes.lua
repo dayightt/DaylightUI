@@ -25,6 +25,7 @@ DUI.PatchNotes = {
         { "General", "Border glow no longer shows as a colored square inside each rounded corner of a see-through frame, like an action bar's background" },
         { "Unit frames", "With a frame's Layers changed, the power bar no longer covers the rounded corners of the frame's border" },
         { "Unit frames", "A classic portrait on a thick, rounded border no longer has bits of the frame's corners drawn over it, and its glow is as thick on top as below" },
+        { "Unit frames", "The outline around your target's party and raid frame now curves around the frame's rounded corners instead of sitting square outside them" },
         { "Proc Alerts", "Overpower's alert no longer lights up for warriors who haven't learned Overpower yet" },
         { "Proc Alerts", "The proc you're setting up is picked at the top of the Proc Alerts page, above the settings it changes" },
         { "Character", "Stats like critical strike now update while the character window is open when a buff, talent point or weapon skill changes them" },
@@ -33,6 +34,8 @@ DUI.PatchNotes = {
         { "Swing timer", "The swing timer no longer sits full after you cast a spell mid-swing: it goes until your next swing" },
         { "Cooldown Manager", "A spell added by ID times the rank you've trained, so Prayer of Mending added by another rank's ID shows its cooldown" },
         { "Bags", "Baganator imports bring over more groups: mounts, pets, ore, fish and other short type words, and long lists of names" },
+        { "Unit frames", "A name too long for its frame is shortened to initials but the last word (\"V. G. Thomas\") instead of being cut off with \"...\"" },
+        { "General", "Name styles like F. Last now work on NPC names too: an NPC's last word counts as its last name" },
     } },
     { version = "2.7", date = "2026-12-06", summary = "Border glow, a ghost bar on unit frames, nameplate borders and cast text, and lots of fixes.", new = {
         { "General", "Border glow: borders can light up with a soft or neon glow, for everything or frame by frame (General > Appearance)" },

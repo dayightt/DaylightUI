@@ -2168,17 +2168,7 @@ Plate.SHORT_ROOM = 0.22 -- share of the bar kept for the health text (each end f
 function Plate.ShortName(text, c)
     if not (c and c.shortNames == true) or type(text) ~= "string" or isSecret(text) then return text end
     if (strlenutf8 and strlenutf8(text) or #text) <= Plate.SHORT_AT then return text end
-    local words = {}
-    for w in text:gmatch("%S+") do words[#words + 1] = w end
-    if #words < 2 then return text end
-    local out = {}
-    for i = 1, #words - 1 do
-        local first = words[i]:match("^[%z\1-\127\194-\244][\128-\191]*")
-        -- A lowercase joining word ("of", "the") is dropped, not made an initial.
-        if first and first:lower() ~= first then out[#out + 1] = first .. "." end
-    end
-    out[#out + 1] = words[#words]
-    return table.concat(out, " ")
+    return DUI.ShortenName(text)
 end
 
 -- The name, each letter in the unit's gradient when chosen (not on a name a

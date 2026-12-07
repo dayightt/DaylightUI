@@ -3351,3 +3351,25 @@ T.test("the player frame counts down the PvP flag's timer like the game's own", 
     T.isnil(f.status.pvpEnd, "free-for-all: no countdown")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("unit frames: a long name too wide for its room shortens its first words to initials, not to \"...\"", function()
+    local DUI, ns = stub.Load({ module = true })
+    stub.units.target = { name = "Veteran Guard Thomasson", reaction = 5, level = 30, health = 80, maxHealth = 100 }
+    local f = ns.frames.target
+    local function shown() return (f.nameText:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") end
+    for _, onBar in ipairs({ true, false }) do
+        DUI:Set("UnitFrames", "target.nameOnBar", onBar)
+        stub.RunTimers()
+        ns.UF.UpdateAll(f, true)
+        T.eq(shown(), "V. G. Thomasson", "shortened to fit, name on the bar: " .. tostring(onBar))
+    end
+    -- A name that fits stays whole.
+    stub.units.target.name = "Hogger"
+    ns.UF.UpdateAll(f, true)
+    T.eq(shown(), "Hogger")
+    -- A hidden name can't be cut: it shows as the game gives it.
+    stub.units.target.name = stub.Secret("Veteran Guard Thomasson")
+    ns.UF.UpdateAll(f, true)
+    T.truthy(issecretvalue(f.nameText:GetText()), "secret kept")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
