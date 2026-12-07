@@ -29,6 +29,11 @@ for _, k in ipairs(ns.MEDIA_FRAMES) do
         m.fonts[t] = p .. ".font." .. t
         Media.RegisterSlot(m.fonts[t], "UnitFrames", k .. ".media." .. t .. "Font", "font")
     end
+    -- The level badge's number, on frames that have one. With "general" it uses the name font.
+    if type(ns.DEFAULTS[k].levelCircle) == "boolean" then
+        m.fonts.level = p .. ".font.level"
+        Media.RegisterSlot(m.fonts.level, "UnitFrames", k .. ".media.levelFont", "font", m.fonts.name)
+    end
     UF.MEDIA[k] = m
 end
 local function barAndFont(id, key)
@@ -2187,6 +2192,9 @@ function UF.Layout(f, cfg, text, keepSize)
     f.levelSpot = ns.Spots.Valid(cfg.levelPos) and cfg.levelPos or nil
     f.levelFoot = cfg.levelPos == "foot"
     f.levelNudge = { x = tonumber(cfg.levelX) or 0, y = tonumber(cfg.levelY) or 0 }
+    -- The level number's own size (0 fits it to the badge) and color.
+    f.levelPx = tonumber(cfg.levelTextSize) or 0
+    f.levelColorMode, f.levelCustom = cfg.levelColor, cfg.levelCustom
     -- The resting Zzz: at home on the ring or name tab, or any Spots spot.
     f.restSpot = ns.Spots.Valid(cfg.restPos) and cfg.restPos or nil
     f.restNudge = { x = tonumber(cfg.restX) or 0, y = tonumber(cfg.restY) or 0 }
@@ -4485,7 +4493,8 @@ function UF.CreateStatus(f)
     st.skull:SetTexture(DUI.MEDIA .. "status-skull.png")
     st.skull:SetPoint("CENTER", st.icons.level, "CENTER", 0, 0)
     st.skull:Hide()
-    st.levelText = Style.Text(st, 10, "CENTER", UF.MediaOf(f.spec).fonts.name)
+    local fonts = UF.MediaOf(f.spec).fonts
+    st.levelText = Style.Text(st, 10, "CENTER", fonts.level or fonts.name)
     -- The font's digits carry extra space on their right and sit high in the
     -- line, so the box is nudged to center the glyphs themselves.
     st.levelText:SetPoint("CENTER", st.icons.level, "CENTER", UF.LEVEL_NUDGE[1], UF.LEVEL_NUDGE[2])
@@ -4679,7 +4688,13 @@ function UF.LayoutStatus(f, cfg)
         st.levelBare = bare
         Style.DressText(st.levelText, nil, bare and { outline = "OUTLINE" } or nil)
     end
-    Style.SetTextSize(st.levelText, bare and math.floor(textPx * UF.LEVEL_BARE_TEXT + 0.5) or textPx)
+    -- A picked size is used as it is, on the badge, the tag or alone.
+    if (f.levelPx or 0) > 0 then
+        textPx = f.levelPx
+    elseif bare then
+        textPx = math.floor(textPx * UF.LEVEL_BARE_TEXT + 0.5)
+    end
+    Style.SetTextSize(st.levelText, textPx)
     local b = icons.level:GetHeight() * (bare and UF.LEVEL_BARE_SKULL or UF.SKULL_SIZE)
     st.skull:SetSize(b, b)
 end
@@ -4804,7 +4819,6 @@ function UF.UpdateStatus(f, sample, animate)
     st.skull:SetShown(skull)
     st.levelText:SetShown(show and not skull)
     if not show or skull then return end
-    local c = UF.LEVEL_SELF_COLOR
     if isSecret(level) then
         st.shownLevel = nil
         st.levelText:SetFormattedText("%d", level)
@@ -4817,18 +4831,54 @@ function UF.UpdateStatus(f, sample, animate)
         end
         st.shownLevel = level
         st.levelText:SetText(level)
-        if u ~= "player" then
-            -- A sample has no unit, just its level.
-            local dc = DUI.LevelColor(not sample and u or nil, level)
-            if dc then
-                -- Painted straight away: the status pass runs for every frame and tile.
-                local r, g, b = Style.Lighten(dc.r, dc.g, dc.b, UF.LEVEL_LIFT)
-                st.levelText:SetTextColor(r, g, b)
+    end
+    UF.PaintLevel(f, u, sample, level)
+end
+
+-- The level number's color. The frame's own pick (white, the class color or
+-- one color) wins; otherwise yours is white and anyone else's shows how hard
+-- they'd be for you. Painted straight away: the status pass runs for every
+-- frame and tile.
+function UF.PaintLevel(f, u, sample, level)
+    local fs, mode = f.status.levelText, f.levelColorMode
+    if mode == "custom" and type(f.levelCustom) == "table" then
+        fs:SetTextColor(f.levelCustom[1], f.levelCustom[2], f.levelCustom[3])
+        return
+    elseif mode == "class" then
+        local r, g, b
+        if sample then
+            if sample.class then r, g, b = Style.ClassTextColor(sample.class) else r, g, b = UF.ReactionColor(sample.reaction) end
+        elseif u then
+            -- A class the game hides (battlegrounds) comes as secret numbers,
+            -- which can be painted but not lightened.
+            local hr, hg, hb = UF.HiddenClassColor(f)
+            if type(hr) ~= "nil" then
+                fs:SetTextColor(hr, hg, hb)
                 return
             end
+            local isPlayer = UnitIsPlayer(u)
+            if isSecret(isPlayer) or isPlayer then
+                -- A class that can't be read stays white, never the bars' gray.
+                r, g, b = Style.ClassTextColor(classOf(u))
+            else
+                -- An NPC has no class: its reaction color, like its name.
+                local reaction = UnitReaction(u, "player")
+                if not isSecret(reaction) and reaction ~= nil then r, g, b = UF.UnitColor(u) end
+            end
+        end
+        if type(r) == "number" and not isSecret(r) then
+            fs:SetTextColor(Style.Lighten(r, g, b, UF.LEVEL_LIFT))
+            return
+        end
+    elseif mode ~= "white" and u ~= "player" and not isSecret(level) then
+        -- A sample has no unit, just its level.
+        local dc = DUI.LevelColor(not sample and u or nil, level)
+        if dc then
+            fs:SetTextColor(Style.Lighten(dc.r, dc.g, dc.b, UF.LEVEL_LIFT))
+            return
         end
     end
-    DUI.Palette.Paint(st.levelText, "SetTextColor", c, 1)
+    DUI.Palette.Paint(fs, "SetTextColor", UF.LEVEL_SELF_COLOR, 1)
 end
 
 -- The corner crown (frames without a status set, like raid tiles). animate:

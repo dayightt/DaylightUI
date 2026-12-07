@@ -18,6 +18,7 @@ DUI.PatchNotes = {
         { "Unit frames", "Red glow in combat: your player frame's border glow and your portrait's glow can each turn red in a fight, whatever their glow color, apart from the red ring (Unit Frames > Player)" },
         { "Unit frames", "New looks for a heal on its way: Glow tip fades in to a bright line that turns gold when the heal is bigger than the health missing, and Flow shows arrows drifting toward where the health will land. The flat block stays unless you pick one (Unit Frames > Look > Heals and shields > Incoming heal look)" },
         { "Unit frames", "Instant casts: your cast bar can show spells with no cast time too, emptying from full (or filling up, if you pick) over the global cooldown. Off unless you switch it on (Unit Frames > Cast Bars)" },
+        { "Unit frames", "Level number: pick its own font, size and color on each frame. Besides the usual difficulty colors it can be white, the class color or a color of your own (Unit Frames > Player, Target and the other frames with a level)" },
     }, fixed = {
         { "General", "Borders with a lot of corner rounding no longer show a see-through line at the ends of each corner, or a dark wedge inside it on thick borders" },
         { "General", "Border glow no longer shows as a colored square inside each rounded corner of a see-through frame, like an action bar's background" },

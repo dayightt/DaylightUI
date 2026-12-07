@@ -106,7 +106,7 @@ PageSample.PARTS = {
       move = { spot = "%s.markerPos", x = "%s.markerX", y = "%s.markerY" }, size = { s = "%s.markerSize" } },
     { label = "Elite crest", at = at("crest"), keys = { "%s.showClassification", "%s.eliteDragon", "%s.crestCircle", "%s.eliteOutline", "%s.crestPos" },
       move = { spot = "%s.crestPos", x = "%s.crestX", y = "%s.crestY" } },
-    { label = "Level", at = status("level"), keys = { "%s.showLevel", "%s.levelPos", "%s.levelCircle" },
+    { label = "Level", at = status("level"), keys = { "%s.showLevel", "%s.levelPos", "%s.levelCircle", "%s.levelTextSize", "%s.levelColor", "%s.media.levelFont" },
       move = { spot = "%s.levelPos", x = "%s.levelX", y = "%s.levelY" } },
     -- With the name or portrait. A party button's moves to a spot (UF.IconSpot).
     { label = "Leader crown", at = status("leader"), keys = { "%s.showLeader", "%s.leaderSize", "%s.leaderPos" },

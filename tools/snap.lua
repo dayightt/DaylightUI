@@ -326,6 +326,30 @@ local RECIPES = {
         DUI:GetModule("UnitFrames").ns.Socket.Ask()
         return _G.DaylightUIAsk
     end },
+    leveltext = { about = "player and target level numbers with their own look: [size px][,font][,white|class|custom][,bare: circle off][,classic]", open = function(DUI, arg)
+        local px, font, color, bare, look = string.match(arg or "", "^(%d*),?(%w*),?(%a*),?(%a*),?(%a*)$")
+        DUI:Set("UnitFrames", "player.showLevel", true)
+        for _, id in ipairs({ "player", "target" }) do
+            if px ~= "" then DUI:Set("UnitFrames", id .. ".levelTextSize", tonumber(px)) end
+            if font ~= "" then DUI:Set("UnitFrames", id .. ".media.levelFont", font) end
+            if color ~= "" then
+                DUI:Set("UnitFrames", id .. ".levelCustom", { 0.35, 0.85, 1 })
+                DUI:Set("UnitFrames", id .. ".levelColor", color)
+            end
+            if bare == "bare" then DUI:Set("UnitFrames", id .. ".levelCircle", false) end
+            if look == "classic" then DUI:Set("UnitFrames", id .. ".portraitLook", "classic") end
+        end
+        stub.units.target = { name = "Defias Thug", health = 640, maxHealth = 1000, reaction = 2, level = 20,
+                              class = "WARRIOR", power = 40, maxPower = 100 }
+        stub.FireEvent("PLAYER_TARGET_CHANGED")
+        stub.UnitWatch()   -- the game's unit watch shows the target frame
+        stub.RunTimers()
+        local frames = DUI:GetModule("UnitFrames").ns.frames
+        local box = CreateFrame("Frame", nil, UIParent)
+        box:SetPoint("TOPLEFT", frames.player, "TOPLEFT", -90, 60)
+        box:SetPoint("BOTTOMRIGHT", frames.target, "BOTTOMRIGHT", 90, -70)
+        return box
+    end },
     playerlevel = { about = "the player frame's level badge in test mode, cast bar and swing timers up: [ring|foot|any spot] [,classic]", open = function(DUI, arg)
         local pos, look = (arg or ""):match("^([^,]*),?(.*)$")
         DUI:Set("UnitFrames", "player.showLevel", true)

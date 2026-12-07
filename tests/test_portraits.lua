@@ -1002,6 +1002,131 @@ T.test("Level circle off: the number alone, outlined and a little bigger; the sk
     stub.AlphaRule = nil
 end)
 
+T.test("Level text size: 0 fits the badge, a picked size is used as it is", function()
+    local DUI, ns = login()
+    local f = ns.frames.target
+    local st = f.status
+    local scale = DUI.DB.General().fontScale or 1
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27 }
+    ns.UF.UpdateAll(f, true)
+    local fit = st.levelText.__font[2]
+    DUI:Set("UnitFrames", "target.levelTextSize", 17)
+    stub.RunTimers()
+    T.eq(st.levelText.__font[2], 17 * scale, "the picked size")
+    -- Circle off makes a fitted number bigger, never a picked one.
+    DUI:Set("UnitFrames", "target.levelCircle", false)
+    stub.RunTimers()
+    T.eq(st.levelText.__font[2], 17 * scale, "the picked size without the circle too")
+    T.truthy(tostring(st.levelText.__font[3]):find("OUTLINE"), "still its dark edge")
+    DUI:Set("UnitFrames", "target.levelCircle", true)
+    -- The round badge and the set-in portrait's tag fit the number differently:
+    -- a picked size wins on both.
+    DUI:Set("UnitFrames", "target.portraitLook", "classic")
+    stub.RunTimers()
+    T.eq(st.levelText.__font[2], 17 * scale, "on the classic look's badge")
+    DUI:Set("UnitFrames", "target.portraitLook", "socket")
+    DUI:Set("UnitFrames", "target.levelTextSize", 0)
+    stub.RunTimers()
+    T.eq(st.levelText.__font[2], fit, "0 fits it to the badge again")
+end)
+
+T.test("Level text color: by difficulty until the frame picks white, the class color or one color", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Me", isPlayer = true, class = "HUNTER", level = 25 }
+    end)
+    local Style = DUI.Style
+    local f = ns.frames.target
+    local st = f.status
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27, difficulty = 3 }
+    ns.UF.UpdateAll(f, true)
+    local c = QuestDifficultyColors.verydifficult
+    local hard = { Style.Lighten(c.r, c.g, c.b, ns.UF.LEVEL_LIFT) }
+    T.rgb(st.levelText.__textColor, hard, "by difficulty to start with")
+    DUI:Set("UnitFrames", "target.levelCustom", { 0.2, 0.6, 0.9 })
+    stub.RunTimers()
+    T.rgb(st.levelText.__textColor, hard, "a custom color alone changes nothing")
+    DUI:Set("UnitFrames", "target.levelColor", "custom")
+    stub.RunTimers()
+    T.rgb(st.levelText.__textColor, { 0.2, 0.6, 0.9 }, "one color")
+    -- In a fight the level can be secret: the picked color still paints it.
+    stub.units.target.level = stub.Secret(30)
+    ns.UF.UpdateStatus(f)
+    T.eq(st.levelText.__text.secretFormat, "%d", "a secret level still shows")
+    T.rgb(st.levelText.__textColor, { 0.2, 0.6, 0.9 }, "in the picked color")
+    stub.units.target.level = 27
+    DUI:Set("UnitFrames", "target.levelColor", "white")
+    stub.RunTimers()
+    T.rgb(st.levelText.__textColor, ns.UF.LEVEL_SELF_COLOR, "white, whatever the difficulty")
+    -- Class color: a player's class, lifted like the difficulty colors.
+    stub.units.target = { name = "Frosty", isPlayer = true, class = "MAGE", level = 27 }
+    DUI:Set("UnitFrames", "target.levelColor", "class")
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    local mr, mg, mb = Style.ClassColor("MAGE")
+    T.rgb(st.levelText.__textColor, { Style.Lighten(mr, mg, mb, ns.UF.LEVEL_LIFT) }, "the class color")
+    DUI:Set("UnitFrames", "target.levelColor", "difficulty")
+    stub.RunTimers()
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27, difficulty = 3 }
+    ns.UF.UpdateAll(f, true)
+    T.rgb(st.levelText.__textColor, hard, "back to difficulty")
+    -- Your own frame: white by default, then its own pick, apart from the target's.
+    local p = ns.frames.player
+    DUI:Set("UnitFrames", "player.showLevel", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(p, true)
+    T.rgb(p.status.levelText.__textColor, ns.UF.LEVEL_SELF_COLOR, "your own level in white")
+    DUI:Set("UnitFrames", "player.levelColor", "custom")
+    DUI:Set("UnitFrames", "player.levelCustom", { 1, 0.5, 0 })
+    stub.RunTimers()
+    T.rgb(p.status.levelText.__textColor, { 1, 0.5, 0 }, "your own pick")
+    T.rgb(st.levelText.__textColor, hard, "the target keeps its own")
+    DUI:Set("UnitFrames", "player.levelColor", "class")
+    stub.RunTimers()
+    local pr, pg, pb = Style.ClassColor("HUNTER")
+    T.rgb(p.status.levelText.__textColor, { Style.Lighten(pr, pg, pb, ns.UF.LEVEL_LIFT) }, "your own class color")
+    -- A class the game won't tell (a secret one in a fight) stays white, never the bars' gray.
+    local class = _G.UnitClass
+    _G.UnitClass = function(u) return stub.Secret("Hunter"), stub.Secret("HUNTER"), stub.Secret(3) end
+    ns.UF.UpdateStatus(p)
+    _G.UnitClass = class
+    local w = Style.INK.VALUE
+    T.rgb(p.status.levelText.__textColor, { Style.Lighten(w[1], w[2], w[3], ns.UF.LEVEL_LIFT) }, "an unknown class: white")
+end)
+
+T.test("Level text font: the name font until the level gets its own", function()
+    local DUI, ns = login()
+    local Style = DUI.Style
+    local f = ns.frames.target
+    local st = f.status
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27 }
+    ns.UF.UpdateAll(f, true)
+    T.eq(st.levelText:GetFont(), Style.FONT, "General's font to start with")
+    DUI:Set("UnitFrames", "target.media.nameFont", "bangers")
+    stub.RunTimers()
+    T.eq(st.levelText:GetFont(), Style.FONTS.bangers.file, "the name font, as before")
+    DUI:Set("UnitFrames", "target.media.levelFont", "lato")
+    stub.RunTimers()
+    T.eq(st.levelText:GetFont(), Style.FontFileOf("lato"), "its own font")
+    T.eq(f.nameText:GetFont(), Style.FONTS.bangers.file, "the name keeps its own")
+    DUI:Set("UnitFrames", "target.media.levelFont", "general")
+    stub.RunTimers()
+    T.eq(st.levelText:GetFont(), Style.FONTS.bangers.file, "General: back with the name font")
+end)
+
+T.test("Level text rows: a default and a row on every page with a level", function()
+    local DUI = login()
+    for _, id in ipairs({ "player", "target", "focus", "party", "targettarget", "pet" }) do
+        for _, key in ipairs({ "levelTextSize", "levelColor", "levelCustom", "media.levelFont" }) do
+            local path = id .. "." .. key
+            T.truthy(DUI:Get("UnitFrames", path) ~= nil, path .. " has a default")
+            T.truthy(DUI.Options.FindRow("UnitFrames", path), path .. " has a row")
+        end
+        T.eq(DUI:Get("UnitFrames", id .. ".levelTextSize"), 0, id .. ": fits the badge unless picked")
+        T.eq(DUI:Get("UnitFrames", id .. ".levelColor"), "difficulty", id .. ": by difficulty unless picked")
+        T.eq(DUI:Get("UnitFrames", id .. ".media.levelFont"), "general", id .. ": the name font unless picked")
+    end
+end)
+
 T.test("the level badge matches the ring and keeps its size without a portrait", function()
     local DUI, ns = login()
     -- The round badge: a portrait set into its frame wears a tag instead.
