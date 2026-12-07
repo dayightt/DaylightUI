@@ -36,14 +36,8 @@ function P.Watch()
     end
     wrap("HideUIPanel", function(f) if f then f:Hide() end end)
     wrap("ShowUIPanel", function(f) if f then f:Show() end end)
-    -- The game's ToggleCharacter ends in HideUIPanel/ShowUIPanel on CharacterFrame.
-    if type(_G.ToggleCharacter) == "function" then
-        local real = _G.ToggleCharacter
-        _G.ToggleCharacter = function(...)
-            if fromAddon() and not P.by then P.by = "ToggleCharacter(" .. tostring((...)) .. ")" end
-            return real(...)
-        end
-    end
+    -- The game's ToggleCharacter (charworld) reaches these when it opens or closes
+    -- the window; a page switch on an open one doesn't.
 end
 
 -- The game's M key: a secure ShowUIPanel of the map, run tainted when the panel
@@ -161,8 +155,118 @@ T.test("panel taint: the game menu's Daylight UI button leaves the world map's o
     T.isnil(P.PressM(), "M afterwards")
 end)
 
+-- Opening the character window from Daylight UI's own code: a bag's currency,
+-- a data text, the reopen after a fight, the currency transfer.
+local function charWorld(spec)
+    local CW = require("charworld")
+    stub.Load({ before = CW.world(spec or {}), character = true })
+    frame(5)
+    return stub.character
+end
+
+-- Lets the character window follow and finish fading.
+local function settle(ns)
+    ns.Follow.Tick()
+    frame(5)
+    if ns.window then stub.FinishFade(ns.window) end
+end
+
+local function pressC(ns, page)
+    stub.inSecure = stub.inSecure + 1
+    ToggleCharacter(page or "PaperDollFrame")
+    stub.inSecure = stub.inSecure - 1
+    settle(ns)
+end
+
+local function open(ns) return ns.window ~= nil and ns.window:IsShown() == true end
+
+T.test("panel taint: a page asked for from Daylight UI's code (a bag's currency) never runs the panel manager", function()
+    local ns = charWorld()
+    local F = ns.Follow
+    -- Shut: Daylight UI's window opens on the page by itself.
+    P.Watch()
+    T.truthy(F.TogglePage("TokenFrame"), "done")
+    settle(ns)
+    T.isnil(P.PressM(), "opened from shut")
+    T.truthy(open(ns), "the character window opened")
+    T.eq(ns.window.current, "currency", "on the Currency page")
+    -- Asked again: it closes.
+    T.truthy(F.TogglePage("TokenFrame"))
+    settle(ns)
+    T.falsy(open(ns), "a second click closes it")
+    T.isnil(P.PressM(), "closed alone")
+    -- Open the game's way on another page: the click switches the page.
+    pressC(ns, "PaperDollFrame")
+    P.Watch()
+    T.truthy(F.TogglePage("TokenFrame"))
+    settle(ns)
+    T.eq(CharacterFrame.activeSubframe, "TokenFrame", "the game's page switched")
+    T.eq(ns.window.current, "currency")
+    T.isnil(P.PressM(), "page switch")
+    -- Already on it: closes both.
+    T.truthy(F.TogglePage("TokenFrame"))
+    settle(ns)
+    T.falsy(CharacterFrame:IsShown(), "the game's window closed")
+    T.falsy(open(ns))
+    T.isnil(P.PressM(), "closed from open")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("panel taint: C pressed in a fight after the X leaves the window open after it without the panel manager", function()
+    local ns = charWorld()
+    local F = ns.Follow
+    pressC(ns)
+    T.truthy(open(ns))
+    stub.EnterCombat()
+    F.Close()                 -- the X in combat: this one shuts, the game's waits
+    settle(ns)
+    pressC(ns)                  -- C: the game's hidden window closes, the player wanted it open
+    T.falsy(CharacterFrame:IsShown())
+    T.truthy(open(ns), "opened at once")
+    P.Watch()
+    stub.LeaveCombat()
+    settle(ns)
+    T.isnil(P.PressM(), "after the fight")
+    T.truthy(open(ns), "still open after the fight")
+    -- C again opens the game's (out of sight), and the two agree.
+    pressC(ns)
+    T.truthy(CharacterFrame:IsShown())
+    T.truthy(open(ns))
+    pressC(ns)
+    T.falsy(CharacterFrame:IsShown())
+    T.falsy(open(ns), "and close together")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("panel taint: the currency transfer never opens a shut game window from Daylight UI's code", function()
+    local ns = charWorld()
+    local F = ns.Follow
+    -- Opened alone (a bag's currency): the game's window is shut.
+    F.TogglePage("TokenFrame")
+    settle(ns)
+    P.Watch()
+    T.falsy(F.Unpark("TokenFrame"), "no transfer from a shut game window")
+    T.falsy(CharacterFrame:IsShown())
+    T.isnil(P.PressM(), "transfer from shut")
+    F.Close()
+    settle(ns)
+    -- Opened the game's way: the game's window comes on screen on its page.
+    pressC(ns, "PaperDollFrame")
+    P.Watch()
+    T.truthy(F.Unpark("TokenFrame"), "the transfer")
+    T.eq(CharacterFrame.activeSubframe, "TokenFrame")
+    T.truthy(CharacterFrame:IsShown())
+    T.isnil(P.PressM(), "transfer from open")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The rest of the windows (spellbook, inspect, the settings link) have no world
--- here that opens them cheaply; this reads every shipped file instead.
+-- here that opens them cheaply; this reads every shipped file instead. The game's
+-- toggles end in the panel calls too (ToggleFriendsFrame, ToggleWorldMap and
+-- OpenWorldMap through ShowUIPanel). C_Map.OpenWorldMap is left out: it fires
+-- WORLD_MAP_OPEN, and the map's own handler opens it.
+local PANEL_CALLS = { "HideUIPanel", "ShowUIPanel", "ToggleUIPanel", "SetUIPanelShown", "ToggleFriendsFrame",
+                      "ToggleSocialUI", "ToggleWorldMap", "OpenWorldMap", "ToggleGuildFrame", "ToggleQuestLog" }
 T.test("panel taint: no shipped file calls the game's panel functions on a game window", function()
     local out = {}
     local list = io.popen('git ls-files "*.lua"')
@@ -172,9 +276,17 @@ T.test("panel taint: no shipped file calls the game's panel functions on a game 
             for line in io.lines(path) do
                 n = n + 1
                 local code = " " .. line:gsub("%-%-.*$", "")
-                for _, fn in ipairs({ "HideUIPanel", "ShowUIPanel", "ToggleUIPanel", "SetUIPanelShown" }) do
-                    if code:find("[^%w_:.]" .. fn .. "%s*%(") then out[#out + 1] = path .. ":" .. n .. " " .. fn end
+                for _, fn in ipairs(PANEL_CALLS) do
+                    if code:find("[^%w_:.]" .. fn .. "%s*%(") or code:find("_G%." .. fn .. "[^%w_]") then
+                        out[#out + 1] = path .. ":" .. n .. " " .. fn
+                    end
                 end
+                -- ToggleCharacter only switches the page of an open window (onlyShow).
+                local bad = code:find("_G%.ToggleCharacter[^%w_]") or code:find("[^%w_:.]ToggleCharacter%s*,")
+                for args in code:gmatch("[^%w_:.]ToggleCharacter%s*(%b())") do
+                    if not args:find(",%s*true%s*%)$") then bad = true end
+                end
+                if bad then out[#out + 1] = path .. ":" .. n .. " ToggleCharacter" end
             end
         end
     end

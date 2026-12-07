@@ -665,6 +665,15 @@ T.test("character follow: our X in combat: ours fades now, the game's closes aft
     T.eq(ns.window:IsShown(), false)
 end)
 
+-- The game's own key press: secure, so its panel calls run in a fight too.
+local function pressC(page)
+    stub.inSecure = stub.inSecure + 1
+    ToggleCharacter(page or "PaperDollFrame")
+    stub.inSecure = stub.inSecure - 1
+end
+
+-- After the fight the game's window stays shut and ours open by itself: opening
+-- the game's from Daylight UI's code would run its panel code tainted (test_panel_taint).
 T.test("character follow: C after our X in combat opens it again at once", function()
     local F, ns = following()
     openGame(F)
@@ -672,21 +681,25 @@ T.test("character follow: C after our X in combat opens it again at once", funct
     F.Close()
     F.Tick()
     stub.FinishFade(ns.window)
-    ToggleCharacter("PaperDollFrame")   -- C: the game shuts its own, which was still open out of sight
+    pressC()   -- C: the game shuts its own, which was still open out of sight
     F.Tick()
     T.eq(ns.window:IsShown(), true, "one press opens ours")
     stub.LeaveCombat()
-    T.eq(CharacterFrame:IsShown(), true, "the game's catches up after the fight")
-    T.isnil(F.override)
+    T.eq(CharacterFrame:IsShown(), false, "the game's stays shut, never opened from addon code")
     F.Tick()
+    T.eq(ns.window:IsShown(), true, "ours stays open")
+    pressC()   -- C opens the game's out of sight: the two agree again
+    F.Tick()
+    T.eq(CharacterFrame:IsShown(), true)
     T.eq(ns.window:IsShown(), true)
-    ToggleCharacter("PaperDollFrame")   -- C again closes both
+    T.isnil(F.override)
+    pressC()   -- and C closes both
     F.Tick()
     stub.FinishFade(ns.window)
     T.eq(ns.window:IsShown(), false)
 end)
 
-T.test("character follow: opened from addon code in a fight, the game's follows after", function()
+T.test("character follow: opened from addon code in a fight, it stays open by itself after", function()
     local F, ns = following()
     stub.EnterCombat()
     T.eq(F.Ready(), true)
@@ -695,7 +708,8 @@ T.test("character follow: opened from addon code in a fight, the game's follows 
     T.eq(ns.window:IsShown(), true, "ours opens now")
     T.eq(#CW.Calls("ToggleCharacter"), 0, "no call into the game in combat")
     stub.LeaveCombat()
-    T.eq(CharacterFrame:IsShown(), true, "the game's opens after the fight")
+    T.eq(CharacterFrame:IsShown(), false, "the game's stays shut")
+    T.eq(#CW.Calls("ToggleCharacter"), 0, "nor after it")
     F.Tick()
     T.eq(ns.window:IsShown(), true)
     stub.EnterCombat()
@@ -705,6 +719,8 @@ T.test("character follow: opened from addon code in a fight, the game's follows 
     T.eq(ns.window:IsShown(), false, "a second click closes it")
     stub.LeaveCombat()
     T.eq(CharacterFrame:IsShown(), false)
+    F.Tick()
+    T.eq(ns.window:IsShown(), false)
 end)
 
 T.test("character follow: our tab switches the game's page too", function()
