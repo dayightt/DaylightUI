@@ -165,6 +165,43 @@ T.test("journal: steps aside while another addon's panel covers the quest log", 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A player's report (#275): with Shortest Path Forever, picking its Nearby
+-- services tab in the quest log left the journal on top, and the panel under it
+-- see-through. ForeverCore's shared quest log tabs (QuestLogTabs.Select) hide the
+-- log's own content frames and show the addon's panel, a child of the log at its
+-- level + 20, made before the map first opens; its tabs are the log's children too.
+T.test("journal: steps aside for another addon's quest log tab, whose panel and tab stay visible", function()
+    local J = load()
+    local qm = QuestMapFrame
+    qm.ContentFrames = { qm.QuestsFrame }
+    local panel = CreateFrame("Frame", "ShortestPathForeverServicesPanel", qm)
+    panel:SetAllPoints(qm)
+    panel:SetFrameLevel(qm:GetFrameLevel() + 20)
+    panel:Hide()
+    local tab = CreateFrame("Button", "ShortestPathForeverServicesTab", qm)
+    tab:SetSize(32, 32)
+    local f = open(J)
+    T.eq(J.holder:IsShown(), true)
+    T.eq(qm.QuestsFrame:GetAlpha(), 0, "the game's own list still under the journal")
+    T.eq(panel:GetAlpha(), 1, "another addon's panel is never made see-through")
+    T.eq(tab:GetAlpha(), 1, "nor its tab")
+    -- Its tab picked: the log's own frames hide, its panel shows.
+    for _, c in ipairs(qm.ContentFrames) do c:Hide() end
+    panel:Show()
+    stub.RunOnUpdate(J.holder, 0.02)
+    T.eq(J.holder:IsShown(), false, "the journal steps aside at once")
+    T.eq(panel:IsVisible(), true)
+    T.eq(panel:GetEffectiveAlpha(), 1, "the picked panel can be seen")
+    -- The Quests tab again (QuestLogTabs.ShowQuests): the journal comes back.
+    panel:Hide()
+    qm.QuestsFrame:Show()
+    stub.RunTickers()
+    T.eq(J.holder:IsShown(), true, "back on the Quests tab")
+    T.eq(f:IsVisible(), true)
+    T.eq(qm.QuestsFrame:GetAlpha(), 0)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A player's report: with a map addon (Leatrix Maps) the quest list covered half
 -- of the map's X. The map's border buttons stay clickable: the journal starts
 -- below them when they overlap its top, and back up when they don't.
