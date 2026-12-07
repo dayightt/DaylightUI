@@ -42,6 +42,7 @@ DUI.PatchNotes = {
         { "Unit frames", "The level tag on a set-in portrait moves to the frame's top edge while a cast bar or swing timers hang under the frame, instead of covering them" },
         { "Action bars", "A button border thicker than 2px keeps the Border color you picked all the way through, instead of turning brown inside (black stays black)" },
         { "Tooltips", "After a dungeon fight, the little labels at the top of an item tooltip (Plate, Binds when picked up...) no longer run into each other" },
+        { "Bar animations", "Animation colors now show on every style, not just Flow: a picked color is no longer washed out to near white, and both colors of a pair show (the end in the second, the edge and the hit or heal light in the first)" },
         { "General", "Opening the world map, a profession or another game window no longer throws a blocked-action error after you closed one of Daylight UI's windows, opened your character window from the info panel or a currency in the bag, or used Daylight UI's button in the game menu" },
         { "Talents", "Switching talent sets from the talents window no longer drops the spells the switch teaches you again (Mind Flay, Devouring Plague...) over your macros and empty buttons" },
         { "Loot feed", "Cooking's skill-up shows the Cooking icon instead of a purple gem, and every profession gets its own icon" },
