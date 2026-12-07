@@ -20,6 +20,7 @@ DUI.PatchNotes = {
         { "Character", "Stats like critical strike now update while the character window is open when a buff, talent point or weapon skill changes them" },
         { "Unit frames", "The leader tools and pull timer settings moved from the Raid 10 page to their own page under Extras, since they work in a party too" },
         { "Unit frames", "Your portrait's red ring in combat turns red when a fight starts and back when it ends, instead of the other way round" },
+        { "Cooldown Manager", "A spell added by ID times the rank you've trained, so Prayer of Mending added by another rank's ID shows its cooldown" },
         { "Bags", "Baganator imports bring over more groups: mounts, pets, ore, fish and other short type words, and long lists of names" },
     } },
     { version = "2.7", date = "2026-12-06", summary = "Border glow, a ghost bar on unit frames, nameplate borders and cast text, and lots of fixes.", new = {

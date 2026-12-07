@@ -6375,3 +6375,25 @@ T.test("cdm fade: Only when something changes brings the layout back on a cooldo
     noCategories()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- A player added Prayer of Mending by ID, a rank they hadn't trained (and a rank
+-- id from another version of the game), and its icon never showed a cooldown: it
+-- timed that one id, which the bars never cast. An added spell that is a rank of a
+-- listed spell, or has its name, times the rank you know, like the listed one.
+T.test("cdm facts: a spell added by ID times the rank you know, not the id typed", function()
+    local _, AB = editorWorld()
+    stub.SetUnits({ player = { class = "PRIEST" } })
+    AB.CdmSpells.PRIEST = { { 401859, 1240826, 1240827, cd = true, aura = true } }
+    stub.knownSpells = { [401859] = true, [1240826] = true }
+    stub.spells = { [401859] = { name = "Prayer of Mending" }, [1240826] = { name = "Prayer of Mending" },
+                    [1240827] = { name = "Prayer of Mending" }, [48113] = { name = "Prayer of Mending" } }
+    realFacts()
+    local Own, C = AB.CdmOwn, AB.CdmCustom
+    T.eq(Own.TimedSpell("s1240827"), 1240826, "rank 3 typed, rank 2 known")
+    T.eq(Own.TimedSpell("s48113"), 1240826, "an id from another version, by its name")
+    T.truthy(C.IsAdded("s48113"), "still a spell added by ID")
+    T.truthy(C.Ranks("s48113")[401859], "watched by every rank")
+    stub.knownSpells[1240827] = true
+    stub.FireEvent("SPELLS_CHANGED")
+    T.eq(Own.TimedSpell("s48113"), 1240827, "rank 3 once trained")
+end)
