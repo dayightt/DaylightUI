@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased" },
+    { version = "Unreleased", fixed = {
+        { "Action bars", "An imported profile's bars land where its maker put them, instead of piling up on top of each other at the bottom of the screen. A bar you move for the first time also stays put after the next loading screen" },
+    } },
     { version = "2.8", date = "2026-12-07", summary = "NPC portraits, a swing timer inside the cast bar, instant casts, red combat glows, new heal looks and a big pile of fixes.", new = {
         { "Unit frames", "NPC portraits: pick what NPCs show in every portrait, whatever the frame's own portrait is: their face, their 3D model, or Daylight UI's icons, where enemies show what they are (beast, undead, demon and more) and friendly NPCs a friendly one. Plugins like Chibi Portraits add their own (Unit Frames > Look > NPC portraits)" },
         { "Unit frames", "Red glow in combat: your player frame's border glow and your portrait's glow can each turn red in a fight, whatever their glow color, apart from the red ring. The red runs out from your portrait along the glow like a lit fuse, and cools back after the fight (Unit Frames > Player)" },

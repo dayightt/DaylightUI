@@ -1507,6 +1507,10 @@ function Profiles.CopyActionBarPositions(from, to)
         local bar = string.match(k, "^actionbars%.([^%.]+)$")
         if bar and src.positions["actionbars.old." .. bar] == nil then dst.positions["actionbars.old." .. bar] = nil end
     end
+    -- Whether the spots were already converted to the new bars goes with them.
+    local bars = type(src.modules.ActionBars) == "table" and src.modules.ActionBars or {}
+    if type(dst.modules.ActionBars) ~= "table" then dst.modules.ActionBars = {} end
+    dst.modules.ActionBars.spotsConverted = bars.spotsConverted
 end
 
 -- Adds a ready-made profile (Profiles.AddPreset). It always starts from the
