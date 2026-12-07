@@ -176,14 +176,18 @@ T.test("a secret interruptible flag picks the empty part's color too", function(
     local h, ns = setup()
     local Style = DaylightUI.Style
     local lc, k = ns.CastBar.cfg.locked, Style.BAR_BACK_DIM
+    local back = Style.BarBack(h.bar)
+    -- The empty part's own color, from a cast with a plain flag.
+    stub.units.player = { cast = { name = "X", notInterruptible = false, duration = stub.Duration(1) } }
+    stub.FireEvent("UNIT_SPELLCAST_START", "player")
+    local w = { back.__vertex[1], back.__vertex[2], back.__vertex[3] }
     stub.units.player = { cast = { name = "X", notInterruptible = stub.Secret(true), duration = stub.Duration(1) } }
     stub.FireEvent("UNIT_SPELLCAST_START", "player")
-    local back = Style.BarBack(h.bar)
     local v = back.__vertexFromBoolean
     T.truthy(v, "the empty part's color from the secret flag")
     T.near(v[2].r, lc[1] * k, 1e-6); T.near(v[2].g, lc[2] * k, 1e-6); T.near(v[2].b, lc[3] * k, 1e-6)
-    local w = back.__vertex
     T.near(v[3].r, w[1], 1e-6); T.near(v[3].g, w[2], 1e-6); T.near(v[3].b, w[3], 1e-6)
+    T.near(back.__vertex[1], lc[1] * k, 1e-6, "a locked cast shows the locked color, as the client picks it")
 end)
 
 T.test("a craft looks like any other cast, never the locked gray", function()
