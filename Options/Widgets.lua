@@ -5232,6 +5232,9 @@ function W.Tag(parent, font)
     t.text:SetPoint("CENTER", t, "CENTER", 0, 0)
     t.text:SetWordWrap(false)
     function t.Set(text, color, edge)
+        -- Pooled on the tooltip card: a mob's secret creature type left the
+        -- text unmeasurable, and every later tag came out the same width.
+        Style.ClearSecret(t.text)
         t.text:SetText(Style.Upper(text or ""))
         local c = color or Style.INK.LABEL
         DUI.Palette.Paint(t.text, "SetTextColor", c, 1)

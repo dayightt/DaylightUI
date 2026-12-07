@@ -4219,6 +4219,22 @@ function Style.ApplyFont(fs)
     gaveFile[fs], gaveSize[fs], gaveFlags[fs], gaveShadow[fs] = file, size, flags, shadow
 end
 
+-- A text made with Style.Text that once showed a secret keeps reading as one
+-- after it gets plain text again: its text and width come back secret (seen in
+-- game). Pooled texts reused for plain words call this first. SetToDefaults
+-- clears it but takes the font, shadow and justify with it, so those go back on.
+-- Returns true when it had to clear something.
+function Style.ClearSecret(fs)
+    if type(fs.HasAnySecretAspect) ~= "function" or fs:HasAnySecretAspect() ~= true then return false end
+    local justify = fs:GetJustifyH()
+    fs:SetToDefaults()
+    fs:SetShadowOffset(Style.TEXT_SHADOW[1], Style.TEXT_SHADOW[2])
+    fs:SetDrawLayer("OVERLAY")
+    if justify then fs:SetJustifyH(justify) end
+    Style.ApplyFont(fs)
+    return true
+end
+
 -- A General change repaints every text in every closed window once per slider
 -- step, so only those whose result changed are written. Computed in full each
 -- time so no setting can be missed here.

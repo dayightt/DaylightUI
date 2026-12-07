@@ -3824,6 +3824,24 @@ T.test("a card text that once showed a secret draws plain text and coins again w
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("a header tag that once showed a secret is measured again when reused", function()
+    foreignLogin()
+    local W = DaylightUI.Widgets
+    local Style = DaylightUI.Style
+    -- A mob's card in a dungeon wrote a secret creature type into a pooled
+    -- tag; an item card then reused it (every tag came out the same width).
+    local tag = W.Tag(UIParent)
+    tag.Set(stub.Secret("Humanoid"), Style.INK.LABEL)
+    tag.Set("Binds when picked up", Style.INK.LABEL)
+    T.falsy(tag.text:HasAnySecretAspect(), "the tag's text is plain again")
+    T.truthy(tag.text.__font, "its font back on")
+    local short = W.Tag(UIParent)
+    short.Set("Plate", Style.INK.LABEL)
+    T.truthy(tag:GetWidth() > short:GetWidth(), "a long tag is wider than a short one: "
+        .. tag:GetWidth() .. " vs " .. short:GetWidth())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("other addons: a score popped; Questie's rows as a quest", function()
     foreignLogin()
     local p = withAddon({ "Aelindra" }, function(t)
