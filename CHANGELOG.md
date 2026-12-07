@@ -1,3 +1,39 @@
+# DaylightUI 2.7
+
+Border glow, a ghost bar on unit frames, nameplate borders and cast text, and lots of fixes.
+
+## New
+- General: Border glow: borders can light up with a soft or neon glow, for everything or frame by frame (General > Appearance)
+- Unit frames: Ghost bar: health or power you just lost lingers behind the bar, then drains away (Unit Frames > Look)
+- Unit frames: Turn off the target's elite dragon or a 2.0 portrait's dark edge, and move the elite crest in Design mode
+- Unit frames: A portrait or power bar moved off its frame can fade on its own, and a lone power bar can fade when empty or full
+- Nameplates: Nameplates get their own borders and shadows, an empty-bar color, and settings for the cast bar's spell name and time
+- Cooldown Manager: Group background: a panel behind a whole group of spells, with its own color and border
+- Chat: Middle-click a whisper tile to close it, like a browser tab
+- Plugins: Plugins can show Daylight UI's settings in their own windows and draw the whole chat their own way
+
+## Changed
+- Cooldown Manager: The Cooldown Manager's icon settings have their own options page, apart from the action bars
+- General: Color softness now softens your accent color; class, reaction and power colors keep the softness they had
+- Tooltip: Very simple tooltips and loot roll cards use their class or item color as the top edge, with no line above it
+
+## Fixed
+- General: Opening the world map or a profession window no longer gives a blocked-action error after using some of Daylight UI's windows
+- Unit frames: Fixed errors on party and raid frames after someone left, in dungeons with frame parts reordered, and when re-sorting raid frames
+- Unit frames: Players in a battleground show their class icon on the portrait instead of their face
+- Unit frames: The level tag and the target's inside cast bar no longer cover or hide under other parts of the frame
+- Options: Picking a color no longer freezes the game for a moment
+- Talents: Switching talent sets no longer puts relearned spells (Mind Flay, Devouring Plague...) over your macros
+- Overpower: Overpower no longer lights up when a mob you aren't targeting dodged your Cleave or Whirlwind
+- Guild: The guild window's chat shows what was said while you were offline again
+- Auction House: Item tooltips say whether the Auction price is for the stack or each item, and show it next to Auctionator's
+- Bar animations: Animation colors show on every style, not just Flow, without being washed out to white
+- Action bars: A button border thicker than 2px keeps the color you picked all the way through
+- Tooltips: After a dungeon fight, the little labels at the top of an item tooltip no longer run into each other
+- Loot rolls: Ctrl-clicking a roll's item in a fight opens the dressing room once the fight ends
+- Loot feed: Each profession's skill-up shows its own icon instead of a purple gem
+- Controller: Bind from a menu, chat hints, new spell ranks, missing-buff icons, the roll window and the minimap drawer all work as they should
+
 # DaylightUI 2.6.4
 
 Crisp angled bar ends, Slosh as liquid in glass, and a big batch of fixes.
