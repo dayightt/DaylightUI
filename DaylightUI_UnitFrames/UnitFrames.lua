@@ -463,7 +463,7 @@ UF.REZ_SIZE = 18
 -- How long the game leaves a rez offer open, in seconds.
 UF.REZ_OFFER = 60
 UF.READY_HOLD = 10
-UF.TAB_MAX = 0.6  -- fraction of the frame; longer names are cut short with "..."
+UF.TAB_MAX = 0.6  -- fraction of the frame; longer names lose letters (UF.WriteName)
 -- The name tab's border: half the frame's, but never too thin for the band.
 UF.TAB_BORDER = function(px) return math.max(3, math.floor(px / 2 + 0.5)) end
 
@@ -1533,25 +1533,40 @@ function UF.MeasureText(fs, text)
 end
 
 -- The room a name has, kept as it's given: read back from the text it can
--- come back secret once the text has shown a secret name.
+-- come back secret once the text has shown a secret name. A secret name
+-- can't be measured or shortened, so it gets no width at all and the client
+-- never cuts it with "..." (the game hides only first names, which fit),
+-- unless Max name length caps it.
 function UF.NameWidth(f, w)
     f.nameRoom = w
+    local n = f.nameLimitLen
+    if f.nameSecret and not (f.spec and f.spec.group) and not (type(n) == "number" and n > 0) then w = 0 end
     f.nameText:SetWidth(w)
 end
 
--- A plain name too wide for its room keeps its last word and shortens the
--- words before it to initials ("V. G. Thomas") rather than being cut with
--- "...". full is the name before the letter limit; the text and what holds
--- it are already sized for the whole name.
-function UF.FitName(f, full)
-    if isSecret(full) or type(full) ~= "string" or type(f.nameRoom) ~= "number" then return end
-    local sw = UF.MeasureText(f.nameText, UF.LimitName(full, f.nameLimitLen))
-    if not sw or sw <= f.nameRoom then return end
-    local short = DUI.ShortenName(full)
-    if short == full then return end
-    local name = UF.NameText(f, UF.LimitName(short, f.nameLimitLen))
-    f.nameText:SetText(name)
-    if f.tab then UF.SizeTab(f, name) elseif f.nameTag then UF.SizeNameTag(f, name) end
+-- Writes a unit's name and sizes what holds it. A name too wide for its room
+-- loses whole letters off its end, never ending in "...".
+function UF.WriteName(f, full)
+    local function write(text)
+        local name = UF.NameText(f, UF.LimitName(text, f.nameLimitLen))
+        f.nameSecret = isSecret(name)
+        f.nameText:SetText(name)
+        if f.tab then UF.SizeTab(f, name) elseif f.nameTag then UF.SizeNameTag(f, name) end
+        return name
+    end
+    local name = write(full)
+    if isSecret(full) or type(full) ~= "string" then return name end
+    local function fits(text)
+        local sw, room = UF.MeasureText(f.nameText, text), f.nameRoom
+        return not sw or type(room) ~= "number" or room <= 1 or sw <= room
+    end
+    local plain = UF.LimitName(full, f.nameLimitLen)
+    if fits(plain) then return name end
+    for n = (strlenutf8 and strlenutf8(plain) or #plain) - 1, 1, -1 do
+        local cut = UF.LimitName(plain, n)
+        if fits(cut) or n == 1 then return write(cut) end
+    end
+    return name
 end
 
 function UF.NameCap(f, w)
@@ -1586,7 +1601,6 @@ function UF.SizeNameTag(f, name)
     end
     w = Pixel.Snap(f, math.max(30, w))
     tag:SetWidth(w)
-    -- A name too long for the tab is cut short with "...".
     UF.NameWidth(f, math.max(1, w - extra + 2))
 end
 
@@ -3393,7 +3407,7 @@ end
 
 -- A name row: the name at the row's outer end, after the raid marker (and the crest
 -- when it sits there), level with the health number at the inner end, which
--- keeps the rest of the row. A long name is cut short with "...".
+-- keeps the rest of the row. A long name loses letters to fit (UF.WriteName).
 function UF.PlaceRowName(f)
     local outerRight = f.spec.slant == "left"
     local outer = outerRight and "RIGHT" or "LEFT"
@@ -3476,10 +3490,13 @@ function UF.SizeTab(f, name)
         w = fw - (f.tabInset or 0) - (f.cut or 0)
     elseif f.tabWidth == "fixed" then
         w = math.min(f.tabWidthPx or 90, fw)
-    elseif isSecret(name) or name == nil then
-        w = fw * 0.5
+    elseif isSecret(name) then
+        -- Can't be measured: the whole frame, so it shows whole (UF.NameWidth).
+        w = fw - (f.tabInset or 0) - (f.cut or 0)
         local cap = UF.NameCap(f, 0)
         if cap > 0 then w = math.min(w, cap + extra) end
+    elseif type(name) == "nil" then
+        w = fw * 0.5
     else
         -- Measure the name at its natural width, then fit it to the tab.
         local sw = UF.MeasureText(f.nameText, name)
@@ -3488,7 +3505,6 @@ function UF.SizeTab(f, name)
     end
     w = Pixel.Snap(f, math.max(30, w))
     f.tab:SetWidth(w)
-    -- A name too long for the tab is cut short with "...".
     UF.NameWidth(f, math.max(1, w - extra + 2))
     -- The marker sits at the tab's inner end and the crest at its outer end.
     -- The name is centered in what's left, or held to one side of it.
@@ -5797,13 +5813,8 @@ function UF.UpdateIdentity(f)
     UF.PaintName(f, r, g, b)
     -- A group button reads its group's switch (your own button included).
     local element = f.spec and (f.spec.group or f.spec.names) or nil
-    local full = DUI.UnitName(u, element)
-    local name = UF.NameText(f, UF.LimitName(full, f.nameLimitLen))
-    f.nameSecret = isSecret(name)
-    f.nameText:SetText(name)
     UF.ApplyCrest(f, UnitClassification(u))
-    if f.tab then UF.SizeTab(f, name) elseif f.nameTag then UF.SizeNameTag(f, name) end
-    UF.FitName(f, full)
+    local name = UF.WriteName(f, DUI.UnitName(u, element))
     if f.nameCapped ~= f.nameSecret and not f.tab and f.tileName then
         -- A small frame's name (target of target, pet, tiles) placed at a spot.
         f.nameCapped = f.nameSecret
@@ -6412,9 +6423,6 @@ function UF.ShowSample(f)
         end
     end
     UF.PaintName(f, r, g, b)
-    local name = UF.NameText(f, UF.LimitName(s.name, f.nameLimitLen))
-    f.nameSecret = false
-    f.nameText:SetText(name)
     if f.percentText:IsShown() then
         UF.WriteSampleHealth(f.percentText, f.healthFormat, s.health, s.healthValue, f.percentSign, f.hideFullHealth)
     end
@@ -6425,8 +6433,7 @@ function UF.ShowSample(f)
         f.markerShown = shown
     end
     UF.ApplyCrest(f, s.classification)
-    if f.tab then UF.SizeTab(f, name) elseif f.nameTag then UF.SizeNameTag(f, name) end
-    UF.FitName(f, s.name)
+    UF.WriteName(f, s.name)
     UF.UpdatePortrait(f)
     UF.ApplyThreat(f, s.threat)
     UF.ShowThreatTag(f, s.threatPct, s.threat)

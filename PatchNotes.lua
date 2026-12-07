@@ -36,7 +36,7 @@ DUI.PatchNotes = {
         { "Swing timer", "The swing timer no longer sits full after you cast a spell mid-swing: it goes until your next swing" },
         { "Cooldown Manager", "A spell added by ID times the rank you've trained, so Prayer of Mending added by another rank's ID shows its cooldown" },
         { "Bags", "Baganator imports bring over more groups: mounts, pets, ore, fish and other short type words, and long lists of names" },
-        { "Unit frames", "A name too long for its frame is shortened to initials but the last word (\"V. G. Thomas\") instead of being cut off with \"...\"" },
+        { "Unit frames", "A name too long for its frame no longer ends in \"...\": it shows as many letters as fit" },
         { "General", "Name styles like F. Last now work on NPC names too: an NPC's last word counts as its last name" },
     } },
     { version = "2.7", date = "2026-12-06", summary = "Border glow, a ghost bar on unit frames, nameplate borders and cast text, and lots of fixes.", new = {

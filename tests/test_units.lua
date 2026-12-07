@@ -133,7 +133,7 @@ T.test("target mirrors the player: left cut, reverse fill, tab on the right", fu
     T.eq((f.tab:GetPoint(1)), "BOTTOMRIGHT")
 end)
 
-T.test("the tab fits the name, and a secret name gets a fixed width", function()
+T.test("the tab fits the name, and a secret name gets the whole frame, uncut", function()
     local DUI, ns = login()
     DUI:Set("UnitFrames", "targetAuras.debuffs", false)  -- no column cap here
     local f = ns.frames.target
@@ -145,7 +145,8 @@ T.test("the tab fits the name, and a secret name gets a fixed width", function()
     T.truthy(f.tab:GetWidth() > short, "longer name, wider tab")
     stub.units.target.name = stub.Secret("Boss")
     stub.FireEvent("PLAYER_TARGET_CHANGED")
-    T.near(f.tab:GetWidth(), DaylightUI.Pixel.Snap(f, f:GetWidth() * 0.5))
+    T.near(f.tab:GetWidth(), DaylightUI.Pixel.Snap(f, f:GetWidth() - (f.tabInset or 0) - (f.cut or 0)))
+    T.eq(f.nameText:GetWidth(), 0, "no width, so the client never ends it in \"...\"")
 end)
 
 T.test("the big health number sits in the inner corner", function()

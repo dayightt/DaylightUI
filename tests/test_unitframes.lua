@@ -773,12 +773,14 @@ T.test("a secret marker index is still drawn", function()
     T.falsy(f.marker:IsShown(), "a secret 'no marker' shows nothing")
 end)
 
-T.test("long names cap the tab and are cut short to fit it", function()
+T.test("long names cap the tab and lose letters to fit it", function()
     local f, ns = make(TARGET, TCFG)
     stub.units.target = { name = "Archmage Arugal The Very Long Named", isPlayer = false, reaction = 2 }
     ns.UF.UpdateIdentity(f)
-    T.near(f.tab:GetWidth(), DaylightUI.Pixel.Snap(f, f:GetWidth() * ns.UF.TAB_MAX))
+    local cap = f:GetWidth() * ns.UF.TAB_MAX
+    T.truthy(f.tab:GetWidth() <= cap + 1 and f.tab:GetWidth() > cap - 8, "the tab at its cap")
     T.truthy(f.nameText:GetWidth() < f.tab:GetWidth(), "name fits inside the tab")
+    T.truthy(f.nameText:GetStringWidth() <= f.nameRoom, "its letters fit its room")
     stub.units.target.name = "Wolf"
     ns.UF.UpdateIdentity(f)
     T.truthy(f.tab:GetWidth() < f:GetWidth() * 0.4, "short names shrink the tab again")
@@ -2676,7 +2678,8 @@ T.test("unit frames: the pet's name stays on its bar by default; Name on the bar
     ns.UF.UpdateAll(f, true)
     T.truthy(f.tab:IsShown(), "the tab shows")
     T.eq(f.nameText:GetParent(), f.tab, "the name in it")
-    T.eq(f.nameText:GetText(), "Grezzik")
+    -- The pet's small tab holds what fits of it (letters off the end, no "...").
+    T.truthy(f.nameText:GetText():find("^Grez"), f.nameText:GetText())
     local p, rel2, rp = f.tab:GetPoint(1)
     T.eq(rel2, f, "on the frame")
     T.truthy(p:find("^BOTTOM") and rp:find("^TOP"), "sitting on its top edge")
@@ -3352,7 +3355,7 @@ T.test("the player frame counts down the PvP flag's timer like the game's own", 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("unit frames: a long name too wide for its room shortens its first words to initials, not to \"...\"", function()
+T.test("unit frames: a name too long for its room loses letters, never ends in \"...\"", function()
     local DUI, ns = stub.Load({ module = true })
     stub.units.target = { name = "Veteran Guard Thomasson", reaction = 5, level = 30, health = 80, maxHealth = 100 }
     local f = ns.frames.target
@@ -3361,15 +3364,19 @@ T.test("unit frames: a long name too wide for its room shortens its first words 
         DUI:Set("UnitFrames", "target.nameOnBar", onBar)
         stub.RunTimers()
         ns.UF.UpdateAll(f, true)
-        T.eq(shown(), "V. G. Thomasson", "shortened to fit, name on the bar: " .. tostring(onBar))
+        local where = "name on the bar: " .. tostring(onBar)
+        T.truthy(#shown() < 23 and shown():sub(1, 9) == "Veteran G", "letters off its end, " .. where .. ": " .. shown())
+        T.truthy(ns.UF.MeasureText(f.nameText, shown()) <= f.nameRoom, "and it fits, " .. where)
+        T.truthy(ns.UF.MeasureText(f.nameText, shown() .. "x") > f.nameRoom, "as many as fit, " .. where)
     end
     -- A name that fits stays whole.
     stub.units.target.name = "Hogger"
     ns.UF.UpdateAll(f, true)
     T.eq(shown(), "Hogger")
-    -- A hidden name can't be cut: it shows as the game gives it.
+    -- A hidden name can't be measured: no width, so the client never cuts it.
     stub.units.target.name = stub.Secret("Veteran Guard Thomasson")
     ns.UF.UpdateAll(f, true)
     T.truthy(issecretvalue(f.nameText:GetText()), "secret kept")
+    T.eq(f.nameText:GetWidth(), 0, "unbounded")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
