@@ -160,6 +160,23 @@ T.test("procs: Overpower lights only for the combo point your own dodged attack 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A low-level warrior who hasn't trained Overpower still gets the dodge's combo
+-- point: no flare for a spell they can't cast, until they learn it.
+T.test("procs: no Overpower flare for a warrior who doesn't know it", function()
+    local ns = load("WARRIOR", {}, function() stub.knownSpells[OVERPOWER] = nil end)
+    stub.EnterCombat()
+    usable(OVERPOWER, false)
+    step()
+    myDodge(); step()
+    T.falsy(ns.Flares.Shown("overpower"), "not trained: a dodge lights nothing")
+    step(6)
+    stub.knownSpells[OVERPOWER] = true
+    stub.FireEvent("SPELLS_CHANGED"); step()
+    myDodge(); step()
+    T.truthy(ns.Flares.Shown("overpower"), "trained: the next dodge lights it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Where the count reads plain, a gained point opens the window and the point
 -- gone closes it.
 T.test("procs: a plain combo point opens and closes the Overpower window", function()

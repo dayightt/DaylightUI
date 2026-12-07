@@ -127,9 +127,10 @@ end
 -- combo point it gives you, in every stance.
 local dodgedAt = nil
 
--- When the dodge window opened, while it's open.
-local function dodgeOpen(p, now)
-    if not (p.afterDodge and dodgedAt and now - dodgedAt < p.dur) then return nil end
+-- When the dodge window opened, while it's open. A warrior who hasn't trained
+-- Overpower still gets the dodge's combo point, so it counts only once known.
+local function dodgeOpen(p, g, now)
+    if not (p.afterDodge and g.id and dodgedAt and now - dodgedAt < p.dur) then return nil end
     return dodgedAt
 end
 
@@ -151,7 +152,7 @@ CHECKS.usable = function(p, g, now)
             end
         end
     end
-    local dodged = not on and dodgeOpen(p, now)
+    local dodged = not on and dodgeOpen(p, g, now)
     if dodged then on, read = true, true end
     if not read then return end       -- secret or unknown: keep the last answer
     if on and p.combatOnly and not inCombat then on = false end
