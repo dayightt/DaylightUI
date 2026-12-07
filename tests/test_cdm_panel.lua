@@ -68,7 +68,7 @@ test("cdm panel: color, border and padding are the group's own", function()
     T.eq(f.opts.bgAlpha, 0.6, "the bar background's own default color")
     T.falsy(f.opts.noBorder, "a border by default")
     T.truthy(D.SetChainValue(set, 12, "panelColor", { 0.2, 0.4, 0.6, 0.5 }), "set from any spell in the group")
-    T.truthy(D.SetChainValue(set, 11, "panelBorder", false))
+    T.truthy(D.SetChainValue(set, 11, "panelStyle", "none"))
     T.truthy(D.SetChainValue(set, 11, "panelPad", 10))
     settledPass(w.AB)
     T.near(f.opts.bgColor[2], 0.4); T.eq(f.opts.bgAlpha, 0.5)
@@ -188,16 +188,42 @@ test("cdm panel: the group's card has its rows, the details only while it's on",
     local show = rows["cdm.card.chain.panel"]
     T.truthy(show, "the switch is on the Group tab")
     T.eq(show.item.get(), false, "off")
-    for _, key in ipairs({ "panelColor", "panelBorder", "panelPad" }) do
-        local row = rows["cdm.card.chain." .. key]
-        T.truthy(row, key .. " has a row")
-        T.falsy(row.show(w.set, 11, p), key .. " hides while the panel is off")
+    local function shows(key) return rows["cdm.card.chain." .. key].show(w.set, 11, p) end
+    local ALL = { "panelColor", "panelPad", "panelStyle", "panelBorderPx", "panelCorners", "panelShadow",
+        "panelBorderColor", "panelBorderCustom", "panelGlow", "panelGlowColor", "panelGlowCustom", "panelGlowCustom2",
+        "panelGlowPx", "panelGlowAlpha" }
+    for _, key in ipairs(ALL) do
+        T.truthy(rows["cdm.card.chain." .. key], key .. " has a row")
+        T.falsy(shows(key), key .. " hides while the panel is off")
     end
     show.item.set(true)
     T.eq(w.D.ChainValue(w.set, 11, "panel"), true)
-    for _, key in ipairs({ "panelColor", "panelBorder", "panelPad" }) do
-        T.truthy(rows["cdm.card.chain." .. key].show(w.set, 11, p), key .. " shows once it's on")
+    for _, key in ipairs({ "panelColor", "panelPad", "panelStyle", "panelBorderPx", "panelCorners", "panelShadow",
+        "panelBorderColor", "panelGlow" }) do
+        T.truthy(shows(key), key .. " shows once it's on")
     end
+    -- The detail rows wait for the pick that needs them.
+    T.falsy(shows("panelBorderCustom"), "no custom border color until One color is picked")
+    rows["cdm.card.chain.panelBorderColor"].item.set("custom")
+    T.truthy(shows("panelBorderCustom"))
+    for _, key in ipairs({ "panelGlowColor", "panelGlowCustom", "panelGlowCustom2", "panelGlowPx", "panelGlowAlpha" }) do
+        T.falsy(shows(key), key .. " waits for a glow of its own")
+    end
+    rows["cdm.card.chain.panelGlow"].item.set("neon")
+    T.eq(w.D.ChainValue(w.set, 11, "panelGlowPx"), w.DUI.ShellGlow.PRESETS.neon.px, "Neon brings its own size")
+    T.near(w.D.ChainValue(w.set, 11, "panelGlowAlpha"), w.DUI.ShellGlow.PRESETS.neon.a, nil, "and strength")
+    T.truthy(shows("panelGlowColor")); T.truthy(shows("panelGlowPx")); T.truthy(shows("panelGlowAlpha"))
+    T.falsy(shows("panelGlowCustom"), "the glow's own color waits for One color")
+    rows["cdm.card.chain.panelGlowColor"].item.set("custom2")
+    T.truthy(shows("panelGlowCustom")); T.truthy(shows("panelGlowCustom2"))
+    -- No border: nothing about a border is left to set.
+    rows["cdm.card.chain.panelStyle"].item.set("none")
+    for _, key in ipairs({ "panelBorderPx", "panelShadow", "panelBorderColor", "panelBorderCustom", "panelGlow",
+        "panelGlowColor", "panelGlowPx" }) do
+        T.falsy(shows(key), key .. " hides with no border")
+    end
+    T.truthy(shows("panelCorners"), "the fill still has corners")
+    T.truthy(rows["cdm.card.chain.panelBorderPx"].item.get() >= 1, "thickness reads General's until set")
     -- The color row hands out a copy, so a pick never writes into the shared default.
     local c = rows["cdm.card.chain.panelColor"].item.get()
     c[1] = 1
@@ -218,4 +244,81 @@ test("cdm panel: an unchanged layout pass makes no more garbage with a panel", f
     end
     local without, with = grown(false), grown(true)
     T.truthy(with - without < 1, string.format("200 passes: %.2f KB with a panel, %.2f KB without", with, without))
+end)
+
+test("cdm panel: border style, thickness, corners, shadow and color are the group's own", function()
+    local w = world()
+    local D, set, Style = w.D, w.set, w.DUI.Style
+    local f = panelFrame(1, 11)
+    local o = f.opts
+    T.eq(D.PanelStyle(set, 11), "daylight")
+    T.isnil(o.flat); T.isnil(o.borderPx, "General's thickness until set"); T.isnil(o.cornerPx); T.isnil(o.shadowAlpha)
+    T.isnil(o.borderColor, "the shell's own border color")
+    local function set1(key, value)
+        T.truthy(D.SetChainValue(set, 11, key, value), key)
+        settledPass(w.AB)
+    end
+    set1("panelStyle", "flat"); T.eq(o.flat, true, "a plain outline"); T.falsy(o.noBorder)
+    set1("panelBorderPx", 5); T.eq(o.borderPx, 5)
+    set1("panelCorners", "square"); T.eq(o.cornerPx, 0)
+    set1("panelShadow", false); T.eq(o.shadowAlpha, 0)
+    set1("panelBorderColor", "custom"); set1("panelBorderCustom", { 0.1, 0.9, 0.3 })
+    T.near(o.borderColor[2], 0.9, nil, "one color"); T.near(o.bandColor[2], 0.9 * Style.BAND_K, nil, "its band a shade darker")
+    set1("panelBorderColor", "class")
+    local r = Style.ClassColor(select(2, UnitClass("player")))
+    T.near(o.borderColor[1], r, nil, "your class color")
+    set1("panelBorderColor", "shell"); T.isnil(o.borderColor, "back to the shell's own")
+    set1("panelStyle", "none")
+    T.eq(o.noBorder, true); T.eq(o.borderPx, 0); T.eq(o.shadowAlpha, 0, "no border: a plain fill")
+    T.falsy(D.SetChainValue(set, 11, "panelStyle", "dotted"), "a bad style is refused")
+    -- A layout saved with the first version's Border switch off still has no border.
+    set.chains[11].panelStyle = nil
+    set.chains[11].panelBorder = false
+    T.eq(D.PanelStyle(set, 11), "none")
+end)
+
+test("cdm panel: an accent border follows the accent when it changes", function()
+    local w = world()
+    local f = panelFrame(1, 11)
+    w.DUI:Set("general", "accent", "custom")
+    w.DUI:Set("general", "accentColor", { 0.2, 0.4, 0.8 })
+    T.truthy(w.D.SetChainValue(w.set, 11, "panelBorderColor", "accent"))
+    stub.RunTimers(); settledPass(w.AB); settledPass(w.AB)
+    local r, g = w.DUI.Style.Accent()
+    T.near(f.opts.borderColor[1], r, nil, "painted in the accent"); T.near(f.opts.borderColor[2], g)
+    w.DUI:Set("general", "accent", "daylight")
+    stub.RunTimers(); settledPass(w.AB); settledPass(w.AB)
+    local r2 = w.DUI.Style.Accent()
+    T.truthy(math.abs(r2 - r) > 0.01, "the accent did change")
+    T.near(f.opts.borderColor[1], r2, nil, "repainted, not kept from before")
+end)
+
+test("cdm panel: its border glow is its own part, following General until set", function()
+    local w = world()
+    local D, set = w.D, w.set
+    local f = panelFrame(1, 11)
+    local part = f.opts.glowFrom
+    T.eq(type(part), "table", "a named part, so a window's rule never switches it off")
+    T.eq(part.glowPart, "general"); T.eq(part.glowColor, "border")
+    T.truthy(D.SetChainValue(set, 11, "panelGlow", "neon"))
+    T.truthy(D.SetChainValue(set, 11, "panelGlowColor", "custom2"))
+    T.truthy(D.SetChainValue(set, 11, "panelGlowCustom", { 1, 0, 0 }))
+    T.truthy(D.SetChainValue(set, 11, "panelGlowCustom2", { 0, 0, 1 }))
+    T.truthy(D.SetChainValue(set, 11, "panelGlowPx", 20))
+    T.truthy(D.SetChainValue(set, 11, "panelGlowAlpha", 0.35))
+    settledPass(w.AB)
+    T.eq(part.glowPart, "neon"); T.eq(part.glowColor, "custom2")
+    T.eq(part.glowCustom[1], 1); T.eq(part.glowCustom2[3], 1); T.eq(part.glowPx, 20)
+    T.near(part.glowAlpha, 0.35, nil, "a strength between the steps is kept, not rounded to 0 or 1")
+    local spec = w.DUI.ShellGlow.Of(f.shell)
+    T.truthy(spec, "the shell glows")
+    T.truthy(D.SetChainValue(set, 11, "panelGlowAlpha", 5)); T.eq(D.ChainValue(set, 11, "panelGlowAlpha"), 1, "kept in range")
+    T.truthy(D.SetChainValue(set, 11, "panelGlow", "off"))
+    settledPass(w.AB)
+    T.isnil(w.DUI.ShellGlow.Of(f.shell), "off: plain")
+    -- The other group's panel keeps following General.
+    D.AddChain(set, { 21, 22 }, "icon", 0, -200)
+    D.SetChainValue(set, 21, "panel", true)
+    settledPass(w.AB)
+    T.eq(panelFrame(1, 21).opts.glowFrom.glowPart, "general")
 end)
