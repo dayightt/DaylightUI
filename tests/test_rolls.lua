@@ -673,6 +673,35 @@ T.test("rolls card: text colors follow the look rules", function()
     T.rgb(rgbOf(card.time), Style.INK.WARN, "the last quarter warns")
 end)
 
+T.test("rolls card: the quality line is the card's top edge", function()
+    local S, RW = rollsLogin()
+    RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    stub.RunTimers()
+    local card = S.RollStack.Cards()[1]
+    local Style = DaylightUI.Style
+    local b = Style.GetShell(card).border
+    T.eq(b.TOP:GetAlpha(), 0, "no border line above the quality line")
+    local _, rel = card.line:GetPoint(1)
+    T.eq(rel, b.TOP, "the line lies where the top border was")
+    local function tinted(what)
+        local r1, g1, b1 = b.TOPLEFT:GetVertexColor()
+        local r2, g2, b2 = b.TOPRIGHT:GetVertexColor()
+        local border = Style.BORDER
+        T.truthy(not (r1 == border[1] and g1 == border[2] and b1 == border[3]), what .. ": the top left corner is the line's")
+        T.truthy(not (r2 == border[1] and g2 == border[2] and b2 == border[3]), what .. ": the top right too")
+    end
+    tinted("shown")
+    -- A General change repaints every shell's colors, then the rolls.
+    DaylightUI:Set("general", "borderAlpha", 0.8)
+    stub.RunTimers()
+    tinted("after a repaint")
+    T.eq(b.TOP:GetAlpha(), 0)
+    DaylightUI:Set("Skins", "rolls.qualityLine", false)
+    stub.RunTimers()
+    T.eq(b.TOP:GetAlpha(), 1, "no quality line: the top border is back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rolls card: everyone passed, a tie and no result each say so", function()
     local S, RW = rollsLogin()
     local C = S.RollCard

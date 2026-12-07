@@ -216,12 +216,14 @@ function RollCard.New(parent)
     Style.Shell(card, { window = true })
     card.boxes = {}
 
-    -- The quality pair along the top, inside the border.
-    local edge = Pixel.Px(card, 1)
+    -- The quality pair along the top, in place of the top border (topEdge):
+    -- on the border's own spot, so it follows every layout of the shell.
+    local shell = Style.GetShell(card)
+    local top = shell and shell.border and shell.border.TOP
     card.line = card:CreateTexture(nil, "OVERLAY", nil, 6)
     card.line:SetTexture("Interface\\Buttons\\WHITE8X8")
-    card.line:SetPoint("TOPLEFT", card, "TOPLEFT", edge, -edge)
-    card.line:SetPoint("TOPRIGHT", card, "TOPRIGHT", -edge, -edge)
+    card.line:SetPoint("TOPLEFT", top or card, "TOPLEFT")
+    card.line:SetPoint("TOPRIGHT", top or card, "TOPRIGHT")
     card.line:SetHeight(Pixel.Px(card, ns.LootRoll.LINE))
 
     -- The light that crosses a won roll.
@@ -765,6 +767,36 @@ local function qualityColor(drop)
     return ns.LootRoll.QualityColor(drop.quality) or { Style.INK.VALUE[1], Style.INK.VALUE[2], Style.INK.VALUE[3] }
 end
 
+-- The quality line is the card's top edge: no border line runs above it, and
+-- the top corners take its two ends so it rounds into the sides. Painting the
+-- shell puts the corners back to the border's, so this runs on every fill.
+local function topEdge(card, drop)
+    local s = Style.GetShell(card)
+    local b = s and s.border
+    if not (b and b.TOP) then return end
+    local on = card.line:IsShown()
+    b.TOP:SetAlpha(on and 0 or 1)
+    local tint = on and not owned("line")
+    if tint then
+        local lo, hi = DUI.Gradients.PairFrom(qualityColor(drop))
+        local a, z = DUI.Gradients.PaintRGBOf(lo, hi)
+        b.TOPLEFT:SetVertexColor(a[1], a[2], a[3], 1)
+        b.TOPRIGHT:SetVertexColor(z[1], z[2], z[3], 1)
+    elseif card.cornersTinted then
+        Style.PaintShellColors(s)
+    end
+    card.cornersTinted = tint
+end
+
+-- A General change has just repainted every shell, corners included.
+DUI.On("StyleChanged", function()
+    local St = ns.RollStack
+    if not St then return end
+    for _, card in ipairs(St.Cards()) do
+        if card.drop then topEdge(card, card.drop) end
+    end
+end)
+
 -- The item's quality on the icon's edge, the name and the top line.
 local function paintHead(card, drop)
     local color = qualityColor(drop)
@@ -848,6 +880,7 @@ function RollCard.Fill(card, drop, look)
         card.opened = nil
     end
     card.line:SetShown(s.qualityLine ~= false)
+    topEdge(card, drop)
     local i, n
     if drop.twin then i, n = drop.twin[1], drop.twin[2] else i, n = ns.RollData.TwinIndex(drop) end
     card.dup:SetText((s.twins ~= false and n > 1) and RollCard.TEXT.twin:format(i, n) or "")
@@ -977,6 +1010,7 @@ end
 function RollCard.Repaint(card)
     if not card.drop then return end
     paintHead(card, card.drop)
+    topEdge(card, card.drop)
     card.timer.painted = nil
     RollCard.Tick(card, GetTime())
 end
