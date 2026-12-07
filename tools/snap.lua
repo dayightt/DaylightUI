@@ -224,8 +224,12 @@ local RECIPES = {
             DUI:Set("UnitFrames", "party.portraitRing", "light")
             DUI:Set("UnitFrames", "party.portraitShade", false)
             DUI:Set("UnitFrames", "party.slant", false)
+            DUI:Set("UnitFrames", "party.height", 36)
+            DUI:Set("UnitFrames", "party.portraitScale", 0.95)
+            DUI:Set("UnitFrames", "party.portraitX", -1)
             DUI:Set("UnitFrames", "party.glowPortrait.glowColor", "unit")
             DUI:Set("UnitFrames", "party.glowPortrait.glowPart", "soft")
+            DUI:Set("UnitFrames", "party.shell.own", true)
             DUI:Set("UnitFrames", "party.shell.borderPx", 7)
             DUI:Set("UnitFrames", "party.shell.cornerPx", 10)
             DUI:Set("UnitFrames", "party.shell.shadowPx", 3)
@@ -239,14 +243,6 @@ local RECIPES = {
         DUI.SetTestSolo({ "party" })
         stub.RunTimers()
         local holder = DUI:GetModule("UnitFrames").ns.Party.holder
-        do local ns=DUI:GetModule("UnitFrames").ns; local f=ns.Party.preview[2]
-          local s=DUI.Style.GetShell(f)
-          local out={"tile="..f:GetFrameLevel(), "shell="..s:GetFrameLevel(), "caps="..(s.over and s.over:GetFrameLevel() or -1)}
-          for _,k in ipairs({"portrait","health","power","overlay","status","socket","tab","glowBox","textFrame"}) do
-            local x=f[k]; if type(x)=="table" and x.GetFrameLevel then out[#out+1]=k.."="..x:GetFrameLevel() end end
-          for i,c in ipairs({s:GetChildren()}) do out[#out+1]="shellkid"..i.."="..c:GetFrameLevel() end
-          print("LEVELS "..table.concat(out," "))
-        end
         local box = CreateFrame("Frame", nil, UIParent)
         box:SetPoint("TOPLEFT", holder, "TOPLEFT", -40, 30)
         box:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", 20, -30)

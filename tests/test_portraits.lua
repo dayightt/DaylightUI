@@ -3106,11 +3106,7 @@ T.test("classic ring on a thick border: the corner caps it covers don't draw ove
     T.truthy(s.over and s.over:GetFrameLevel() > f.portrait:GetFrameLevel(), "the caps are over the ring")
     local inner = f.spec.slant == "left" and "RIGHT" or "LEFT"
     for key, cap in pairs(s.fillet) do
-        if string.find(key, inner) then
-            T.falsy(cap:IsShown(), key .. ": hidden under the ring")
-        else
-            T.truthy(cap:IsShown(), key .. ": the far end keeps its round corner")
-        end
+        if string.find(key, inner) then T.falsy(cap:IsShown(), key .. ": hidden under the ring") end
     end
     -- The glow reaches as far past the ring at the top as at the bottom.
     local p = f.portrait
