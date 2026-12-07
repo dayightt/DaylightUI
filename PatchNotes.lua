@@ -13,11 +13,14 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", new = {
         { "Battlegrounds", "The battleground timers and start countdown bar can have their own borders, shadows and background (QoL > Battlegrounds)" },
+        { "General", "Border glow: a new Light the border switch. Turn it off to keep your own border color, with only the glow around it lit (General > Appearance > Border glow)" },
         { "Unit frames", "NPC portraits: pick what NPCs show in every portrait, whatever the frame's own portrait is: their face, their 3D model, or Daylight UI's icons, where enemies show what they are (beast, undead, demon and more) and friendly NPCs a friendly one. Plugins like Chibi Portraits add their own (Unit Frames > Look > NPC portraits)" },
         { "Unit frames", "Red glow in combat: your player frame's border glow and your portrait's glow can each turn red in a fight, whatever their glow color, apart from the red ring (Unit Frames > Player)" },
         { "Unit frames", "New looks for a heal on its way: Glow tip fades in to a bright line that turns gold when the heal is bigger than the health missing, and Flow shows arrows drifting toward where the health will land. The flat block stays unless you pick one (Unit Frames > Look > Heals and shields > Incoming heal look)" },
+        { "Unit frames", "Instant casts: your cast bar can show spells with no cast time too, emptying from full (or filling up, if you pick) over the global cooldown. Off unless you switch it on (Unit Frames > Cast Bars)" },
     }, fixed = {
         { "General", "Borders with a lot of corner rounding no longer show a see-through line at the ends of each corner, or a dark wedge inside it on thick borders" },
+        { "General", "Border glow no longer shows as a colored square inside each rounded corner of a see-through frame, like an action bar's background" },
         { "Unit frames", "With a frame's Layers changed, the power bar no longer covers the rounded corners of the frame's border" },
         { "Unit frames", "A classic portrait on a thick, rounded border no longer has bits of the frame's corners drawn over it, and its glow is as thick on top as below" },
         { "Proc Alerts", "Overpower's alert no longer lights up for warriors who haven't learned Overpower yet" },

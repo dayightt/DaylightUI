@@ -102,6 +102,8 @@ local NAME_COLORS = { global = "Same as the Look page", white = "White", class =
 local NAME_COLOR_ORDER = { "global", "white", "class", "classGradient", "custom" }
 local TEXT_COLORS = { white = "White", class = "Class color", custom = "One color" }
 local TEXT_COLOR_ORDER = { "white", "class", "custom" }
+local LEVEL_COLORS = { difficulty = "By difficulty", white = "White", class = "Class color", custom = "One color" }
+local LEVEL_COLOR_ORDER = { "difficulty", "white", "class", "custom" }
 local function notCustom(key) return function(get) return get(key) ~= "custom" end end
 
 -- A "Show % sign" row: off with its text, and grayed while the format isn't Percent.
@@ -1323,13 +1325,38 @@ local function strataRow(key, label, what, dis, more, withFrame)
              desc = what .. STRATA_HOW .. (more or ""), disabled = dis }
 end
 
+-- The swing timer inside the cast bar (swing.inCast): one bar in the cast
+-- bar's spot and size, so the group's own size and placement rows rest.
+local function inCast(get)
+    return get("swing.enabled") == true and get("swing.inCast") == true and get("playerCastbar.enabled") ~= false
+end
+
 -- The swing timer's group rows that only apply detached as a group.
-local function groupAttached(get) return get("swing.enabled") ~= true or get("swing.attach") == true end
+local function groupAttached(get) return get("swing.enabled") ~= true or get("swing.attach") == true or inCast(get) end
 
 -- Each swing bar detached on its own: a "Settings for" card showing one bar's
 -- rows at a time (swing.bars.<hand>), each with its own handle in /dui unlock.
 local SWING_HANDS = { { "main", "Main hand", "swing.mainHand" }, { "off", "Off hand", "swing.offHand" },
                       { "ranged", "Ranged", "swing.ranged" } }
+
+-- Inside the cast bar the border and layer are the cast bar's too, unless a
+-- hand detached on its own still wears the swing timer's.
+local function castBarOwns(get)
+    if not inCast(get) then return false end
+    for _, hand in ipairs(SWING_HANDS) do
+        if get("swing.bars." .. hand[1] .. ".detach") == true then return false end
+    end
+    return true
+end
+
+-- A card whose rows also rest while the rule holds.
+local function restWhile(card, rule)
+    for _, item in ipairs(card.items) do
+        local was = item.disabled
+        item.disabled = function(get) return rule(get) or (was ~= nil and was(get) == true) end
+    end
+    return card
+end
 local SWING_BAR_FIELDS = { "visibility", "width", "height", "textSize", "showName", "showTime", "showIcon", "slant", "slantUnder", "slantUnderLeft", "ownAngle", "lean", "reverseFill" }
 local function swingBarCard()
     local choices = {}
@@ -2396,6 +2423,18 @@ local function framePage(id, label, desc, opts)
             desc = "Nudges the level badge sideways. Not while it sits on or under the portrait.", unit = "px", disabled = function(get) return levelOff(get) or portraitSpot(get(k("levelPos"))) end }
         extras[#extras + 1] = { type = "slider", key = k("levelY"), label = "Level up / down", min = -50, max = 50, step = 1,
             desc = "Nudges the level badge up or down. Not while it sits on or under the portrait.", unit = "px", disabled = function(get) return levelOff(get) or portraitSpot(get(k("levelPos"))) end }
+        extras[#extras + 1] = DaylightUI.Options.MediaPick("font", m("levelFont"), "Level text font",
+            "The level number on this frame. General uses this frame's name font.",
+            { since = "2.8", disabled = levelOff, follows = { slot = UF.MEDIA[id].fonts.name, label = "Name font" } })
+        extras[#extras + 1] = { type = "slider", key = k("levelTextSize"), label = "Level text size", since = "2.8", min = 0, max = 24, step = 1,
+            desc = "How big the level number is. 0 fits it to its badge.", disabled = levelOff }
+        extras[#extras + 1] = { type = "dropdown", key = k("levelColor"), label = "Level text color", since = "2.8",
+            values = LEVEL_COLORS, order = LEVEL_COLOR_ORDER,
+            desc = "By difficulty shows how hard the unit is for you, with your own level in white. Or white, the unit's class color, or one you pick.",
+            disabled = levelOff }
+        extras[#extras + 1] = { type = "color", key = k("levelCustom"), label = "Custom level text color", since = "2.8",
+            desc = "The level number's color when Level text color is One color.",
+            hidden = notCustom(k("levelColor")), disabled = levelOff }
         iconRow({ type = "toggle", key = k("showLeader"), label = "Leader crown",
             desc = "A crown on top of the portrait ring (or over the name tab) for the party or raid leader.", disabled = shown })
         iconRow({ type = "slider", key = k("leaderSize"), label = "Leader crown size", min = 0.5, max = 2, step = 0.05, unit = "%",
@@ -3334,8 +3373,13 @@ ns.OPTIONS = { pages = {
               desc = "Thin lines on your cast bar where each tick of a channel lands (Drain Life, Mind Flay, Arcane Missiles, Penance...), so you can stop it right after one." },
             { type = "toggle", key = "casts.instant", label = "Show instant casts", since = "2.8",
               search = "instant gcd global cooldown",
-              desc = "Your cast bar also comes out for spells with no cast time: full, then emptying over the global cooldown. A real cast still fills up.",
-              disabled = off("playerCastbar.enabled") },
+              desc = "Your cast bar also comes out for spells with no cast time, running over the global cooldown. Not shown while the swing timer is inside the cast bar (Swing Timer page).",
+              disabled = function(get) return get("playerCastbar.enabled") ~= true or inCast(get) end },
+            { type = "dropdown", key = "casts.instantFill", label = "Instant cast direction", since = "2.8",
+              values = { drain = "Empties from full", fill = "Fills up, like a cast" }, order = { "drain", "fill" },
+              search = "instant gcd global cooldown fill drain",
+              desc = "Empties from full tells an instant apart from a cast at a glance. Fills up runs it the way a cast goes.",
+              disabled = off("casts.instant") },
             { type = "button", label = "Cast bar gradients", text = "Edit",
               desc = "Opens the Gradients page, where the Casts pairs are.",
               hidden = fillIsNot("casts.fill", "pair"),
@@ -3396,16 +3440,21 @@ ns.OPTIONS = { pages = {
               order = { "swinging", "combat", "always" },
               desc = "While swinging: each bar only while its swing runs, gone between swings. In combat: all your bars while you're fighting. A bar detached on its own has its own.",
               disabled = off("swing.enabled") },
+            { type = "toggle", key = "swing.inCast", label = "Swing timer inside the cast bar", since = "2.8",
+              search = "all in one single combined merge cast bar swing split",
+              desc = "One bar for swings and casts, in your cast bar's place and size. Your main hand fills it, an off hand splits it in two, a shot takes all of it, and a cast covers it until the cast ends. Move it with your cast bar in /dui unlock. When off, the swing timer keeps its own bars.",
+              disabled = function(get) return get("swing.enabled") ~= true or get("playerCastbar.enabled") == false end },
             { type = "toggle", key = "swing.attach", invert = true, label = "Detach as group",
               desc = "Takes the bars out from under the player frame so you can move them together (/dui unlock); they slide out of their own box. When off, they hang under the player frame, under the cast bar while it hangs there, even with the cast bar detached. With your cast bar between your frame and the target's, they fan out under it instead, each a little wider.",
               disabled = function(get)
-                  return get("swing.enabled") ~= true
+                  return get("swing.enabled") ~= true or inCast(get)
               end },
             { type = "slider", key = "swing.width", label = "Swing timer width", min = 80, max = 500, step = 1,
               desc = "How wide the swing timer bars are. Only when detached as a group. Hung under the player frame, the bars match its width.",
               disabled = groupAttached },
             { type = "slider", key = "swing.height", label = "Swing timer height", min = 6, max = 30, step = 1, unit = "px",
-              desc = "How tall each swing timer bar is.", disabled = off("swing.enabled") },
+              desc = "How tall each swing timer bar is. Inside the cast bar, it's as tall as the cast bar.",
+              disabled = function(get) return get("swing.enabled") ~= true or inCast(get) end },
             barRows("swing.media.bar", "the swing timer", "Swing timer", off("swing.enabled"))[1],
             barRows("swing.media.bar", "the swing timer", "Swing timer", off("swing.enabled"))[2],
             DaylightUI.Options.EndRows({ name = "Swing timer", disabled = groupAttached, note = "Hung under the frame it follows the frame's own ends.",
@@ -3432,10 +3481,11 @@ ns.OPTIONS = { pages = {
               desc = "Main hand at the bottom, the others above it. Only when detached as a group.",
               disabled = groupAttached },
             strataRow("swing.strata", "Swing timer layer", "The layer the swing timer draws in when detached, as a group or a bar on its own.",
-                off("swing.enabled"), " Hung under the player frame or the cast bar, it draws with them instead."),
+                function(get) return get("swing.enabled") ~= true or castBarOwns(get) end,
+                " Hung under the player frame or the cast bar, or inside the cast bar, it draws with them instead."),
         } },
         DaylightUI.Fade.Card("swing.fade.", nil, off("swing.enabled"), "Swing timer", { noFloat = true }),
-        shellCard("swing", "swing.enabled", true),
+        restWhile(shellCard("swing", "swing.enabled", true), castBarOwns),
         DaylightUI.Options.BarFxCard({ module = "UnitFrames", choices = {
             { id = "swing", label = "Swing timer", base = "swing.barFx.", kind = "swing", gate = off("swing.enabled") },
         } }),
@@ -3656,7 +3706,7 @@ ns.OPTIONS = { pages = {
               desc = "Your swing timers move with the personal display, keeping their own look and spot. Only swing timers detached from the player frame follow it: turn on Detach as group, or detach a bar on its own, on the Swing Timer page.",
               disabled = function(get)
                   if get("personal.enabled") ~= true then return true end
-                  if get("swing.attach") == false then return false end
+                  if get("swing.attach") == false and not inCast(get) then return false end
                   for _, hand in ipairs(SWING_HANDS) do
                       if get("swing.bars." .. hand[1] .. ".detach") == true then return false end
                   end

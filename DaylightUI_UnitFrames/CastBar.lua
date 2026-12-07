@@ -326,7 +326,11 @@ function CB.Create(unit, attachTo, into, opts)
     h.slide = DUI.Motion.Slider(function() CB.Hang(h) end, { parent = h, dur = CB.SLIDE,
         done = function(s) if s.p == 0 then h:Hide() end end })
     h:HookScript("OnShow", function(self)
-        if self.column and self.column.f:IsVisible() then
+        if self.covers and self.covers() then
+            -- The swing timers stand in its spot: it takes their place at once
+            -- instead of sliding out across them.
+            self.slide:Jump(1)
+        elseif self.column and self.column.f:IsVisible() then
             self.slide:Jump(0)
             self.slide:To(1)
         else
@@ -589,6 +593,19 @@ function CB.Depth(h)
     local c = h.column
     if not c then return nil end
     return c.fH - c.lift + c.height * h.slide.p
+end
+
+-- Where a bar hung under its frame sits when it is all the way out, as a box
+-- of its own under the frame's angled edge: the frame, how far in from its
+-- left, how far up past its bottom, and the box's width and height. For what
+-- stands in its spot (the swing timers inside the cast bar).
+function CB.BoxOut(h)
+    local c = h.column
+    if not c then return nil end
+    local f = c.f
+    local inL, inR = 0, 0
+    if c.own or c.slant then inL, inR = CB.EdgeInset(f, c.fH - c.lift) end
+    return f, inL, c.lift, f:GetWidth() - inL - inR, c.height
 end
 
 -- A cast bar's own angle (cut per height) when its switch is on, else nil:
@@ -1328,7 +1345,7 @@ function CB.Stop(h, glide)
     CB.LightOff(h)
     CB.UpdateKickMark(h)
     CB.SetUp(h, false)
-    if glide and h.column and h:IsVisible() then
+    if glide and h.column and h:IsVisible() and not (h.covers and h.covers()) then
         h.slide:To(0)
     elseif glide and h:IsVisible() then
         h.slide:Jump(1)
@@ -1695,6 +1712,9 @@ end
 -- than INSTANT_MIN after the last instant didn't start the global cooldown.
 function CB.Instant(h, guid, spell)
     if h.kind ~= "player" or h.preview or not h.enabled or CB.cfg.instant ~= true then return end
+    -- With the swing timers inside the bar, an instant every global cooldown
+    -- would keep covering them.
+    if h.covers then return end
     if h.test or h.batch or h.holding or (CB.elsewhere and h.unit == "player") then return end
     if isSecret(guid) or isSecret(spell) or type(spell) ~= "number" then return end
     if type(guid) ~= "nil" and guid == h.castGuid then return end
@@ -1713,10 +1733,17 @@ function CB.Instant(h, guid, spell)
     CB.ShowInstant(h, type(was) ~= "nil" and h:IsShown(), true)
 end
 
--- Draws the instant on the bar: full, emptying over the global cooldown (the
--- client runs the fill), the spell's name and icon, no time. refill: one
--- came right after another, so the bar eases back up instead of jumping.
--- false when the client has no global cooldown to show.
+-- Which way an instant runs (casts.instantFill): emptying from full, or
+-- filling up like a cast.
+function CB.InstantFills() return CB.cfg.instantFill == "fill" end
+function CB.InstantWay()
+    local dir = Enum.StatusBarTimerDirection
+    return CB.InstantFills() and dir.ElapsedTime or dir.RemainingTime
+end
+
+-- Draws the instant on the bar over the global cooldown (the client runs the
+-- fill), the spell's name and icon, no time. refill: one came right after
+-- another. false when the client has no global cooldown to show.
 function CB.ShowInstant(h, refill, light)
     local i = h.instant
     local get = C_Spell and C_Spell.GetSpellCooldownDuration
@@ -1725,9 +1752,10 @@ function CB.ShowInstant(h, refill, light)
         h.instant = nil
         return false
     end
-    local how = Enum.StatusBarInterpolation
-    h.bar:SetTimerDuration(d, refill and how.ExponentialEaseOut or how.Immediate,
-        Enum.StatusBarTimerDirection.RemainingTime)
+    -- Emptying, one right after another eases back up to full; filling, it
+    -- starts again from empty, as a cast does.
+    local how, fill = Enum.StatusBarInterpolation, CB.InstantFills()
+    h.bar:SetTimerDuration(d, (refill and not fill) and how.ExponentialEaseOut or how.Immediate, CB.InstantWay())
     h.duration, h.notInterruptible, h.channel, h.spellID = nil, false, false, i.spell
     i.ended = nil
     CB.PlaceTicks(h, 0)
@@ -1774,9 +1802,10 @@ function CB.Light(h)
         color = Style.INK.TEXT, inside = true })
 end
 
--- A preview of an instant on a sample bar (the Cast Bars page, the setup
--- guide): the same look over a global cooldown of its own, then the bar's
--- frozen sample again. The spell is one of the player's class.
+-- A preview of an instant on a sample bar: the same look over a global
+-- cooldown of its own, a spell of the player's class. Then the Cast Bars
+-- page's bar goes back to its frozen sample; with away (the setup guide's
+-- card) the bar fades in for it and out after, as it comes and goes in play.
 CB.PREVIEW_GCD = 1.5
 CB.INSTANT_SAMPLES = { ROGUE = 1752, MAGE = 2136, PRIEST = 589, DRUID = 8921, HUNTER = 3044,
                        WARRIOR = 1715, PALADIN = 20271, WARLOCK = 172, SHAMAN = 8042 }
@@ -1789,13 +1818,15 @@ function CB.SampleInstant()
     return name or DUI.L["Instant cast"], icon
 end
 
-function CB.PlayInstant(h)
+function CB.PlayInstant(h, away)
     local C = rawget(_G, "C_DurationUtil")
     if type(C) ~= "table" or type(C.CreateDuration) ~= "function" then return end
     local name, icon = CB.SampleInstant()
+    CB.PlaceTicks(h, 0)
+    if away then DUI.Motion.AlphaTo(h, 1, DUI.Motion.FAST) end
     local d = C.CreateDuration()
     d:SetTimeSpan(GetTime(), GetTime() + CB.PREVIEW_GCD)
-    h.bar:SetTimerDuration(d, Enum.StatusBarInterpolation.Immediate, Enum.StatusBarTimerDirection.RemainingTime)
+    h.bar:SetTimerDuration(d, Enum.StatusBarInterpolation.Immediate, CB.InstantWay())
     h.text:SetText(showsName(h) and name or "")
     CB.SetTime(h, "")
     if h.icon then h.icon:SetTexture(icon) end
@@ -1805,7 +1836,11 @@ function CB.PlayInstant(h)
     C_Timer.After(CB.PREVIEW_GCD + CB.INSTANT_GAP, function()
         if h.playing ~= mine then return end
         h.playing = nil
-        if h.test and h.sampleCast then CB.ShowSample(h, h.sampleCast) end
+        if away then
+            DUI.Motion.AlphaTo(h, 0, DUI.Motion.FAST)
+        elseif h.test and h.sampleCast then
+            CB.ShowSample(h, h.sampleCast)
+        end
     end)
 end
 
