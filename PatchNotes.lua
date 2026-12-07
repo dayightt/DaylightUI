@@ -21,6 +21,7 @@ DUI.PatchNotes = {
         { "Swing timer", "Swing timer inside the cast bar: one bar for your swings and casts, so there is only one to place. Your main hand fills it, an off hand splits it in two, a ranged shot takes all of it, and a cast covers it until the cast ends. Off unless you switch it on (Unit Frames > Swing Timer)" },
         { "Unit frames", "Level number: pick its own font, size and color on each frame. Besides the usual difficulty colors it can be white, the class color or a color of your own (Unit Frames > Player, Target and the other frames with a level)" },
         { "Unit frames", "Show DEAD: turn it off and a dead target's health text goes blank instead of saying DEAD (Unit Frames > Target)" },
+        { "Info panel", "At the level cap with no reputation watched, the empty experience bar can step aside and the minimap moves up into its place. On for new profiles, off for yours until you switch it on (Info Panel > Experience bar > Hide when there's nothing to show)" },
     }, fixed = {
         { "General", "Borders with a lot of corner rounding no longer show a see-through line at the ends of each corner, or a dark wedge inside it on thick borders" },
         { "General", "Border glow no longer shows as a colored square inside each rounded corner of a see-through frame, like an action bar's background" },

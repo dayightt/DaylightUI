@@ -3734,6 +3734,11 @@ _G.UnitIsGroupLeader = function(u)
     return x ~= nil and x.leader == true
 end
 _G.UnitLevel = function(u) local x = U(u); return x and x.level end
+-- The game always has these; a level 1 character with no XP yet. Tests that
+-- care set their own (tests/panelworld.lua).
+_G.UnitXP = function() return 0 end
+_G.UnitXPMax = function() return 400 end
+_G.GetXPExhaustion = function() return nil end
 _G.UnitGroupRolesAssigned = function(u) local x = U(u); return (x and x.role) or "NONE" end
 -- Texture coords for each role's circle on the client's own sheet. The numbers
 -- don't matter here, only that a known role returns some.

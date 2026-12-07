@@ -829,6 +829,16 @@ function DB.KeepQuestItems(p)
     if p.modules.Bags.questDone == nil then p.modules.Bags.questDone = false end
 end
 
+-- The experience bar now steps aside at the level cap when no reputation is
+-- watched. A profile from before keeps its empty bar where it was.
+function DB.KeepEmptyXPBar(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.InfoPanel) ~= "table" then p.modules.InfoPanel = {} end
+    local ip = p.modules.InfoPanel
+    if type(ip.xp) ~= "table" then ip.xp = {} end
+    if ip.xp.hideEmpty == nil then ip.xp.hideEmpty = false end
+end
+
 -- Bar ends became one setting per end. Where one switch covered both ends,
 -- the saved choice is split so each end looks as it did: the data bar's
 -- angled (now its left end) gives its right end the same, and the loot
@@ -923,6 +933,10 @@ local function migrate(sv)
         if type(p) == "table" and not p.bgTimersOff1 then
             p.bgTimersOff1 = true
             DB.BgTimersOff(p)
+        end
+        if type(p) == "table" and not p.xpEmpty1 then
+            p.xpEmpty1 = true
+            DB.KeepEmptyXPBar(p)
         end
         if type(p) == "table" and not p.barEnds1 then
             p.barEnds1 = true
@@ -1023,7 +1037,7 @@ local function point()
     if type(pd[DB.activeName]) ~= "table" then DB.activeName = DB.Fallback() end
     if type(pd[DB.activeName]) ~= "table" then
         -- The account's first profile. Whatever the setup guide saves comes from this.
-        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, unsaved = true,
+        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, xpEmpty1 = true, unsaved = true,
                               general = {},
                               modules = DB.StandardStart() }
         pd[DB.activeName].general.localFont = DB.NonLatinClient() or nil
