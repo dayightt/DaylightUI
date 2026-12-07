@@ -17,6 +17,8 @@ DUI.PatchNotes = {
         { "Unit frames", "Turn off the elite dragon (and a square portrait's gold frame) on the target to show the small elite crest instead, and drag the crest anywhere in Design mode" },
         { "Unit frames", "A portrait moved off its frame can have its own fade, so it stays while the frame fades or fades on its own (each frame's Portrait fade card), or join a fade group on General > Fade" },
         { "Plugins", "Plugins can show and change Daylight UI's settings in their own windows, and keep their own fonts when Daylight UI's font is on the game's text" },
+    }, changed = {
+        { "Cooldown Manager", "All the Cooldown Manager's icon settings (shape, border, glow, zoom, text and cooldown shade) are on its own options page now, not mixed in with the action bars" },
     }, fixed = {
         { "Options", "Picking a color, like a threat or class gradient color, no longer freezes the game for a moment when the color window opens and when you click Okay" },
         { "Auction House", "Item tooltips say whether the Auction price is for the whole stack or each item, and the price shows even when Auctionator adds its own" },

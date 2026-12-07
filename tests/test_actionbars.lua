@@ -1500,10 +1500,58 @@ T.test("action bars: Settings for and Copy look from on the options page", funct
     copy.func()
     T.isnil(DUI:Get("ActionBars", "barLooks.left.border"), "copied from All bars: none of its own")
     T.eq(border.get(), 5)
-    pick.set("cdm")
-    T.truthy(find("Show keybinds").hidden(function() end), "keybind rows aren't the Cooldown Manager's")
-    T.falsy(border.hidden(function() end), "its border is")
+    local values = pick.choices()
+    T.isnil(values.cdm, "the Cooldown Manager's look is on its own page")
     pick.set("all")
+end)
+
+T.test("action bars: the Cooldown Manager's icon look is on the Cooldown Manager page", function()
+    local DUI = login()
+    local page
+    for _, pg in DUI.Options.Pages() do
+        if pg.id == "cdm.layout" then page = pg end
+    end
+    local rows = {}
+    for _, g in ipairs(page.groups) do
+        for _, it in ipairs(g.items) do
+            if it.label then rows[it.label] = it end
+        end
+    end
+    T.isnil(rows["Icon look"], "no button sending you to the Action Bars page")
+    for _, label in ipairs({ "Button shape", "Border style", "Border thickness", "Corners", "Button shadow",
+        "Border glow", "Glow color", "Border color", "Custom border color", "Icon zoom", "Copy look from",
+        "Keybind color", "Short keybinds", "Stack count size", "Stack count color", "Show cooldown numbers",
+        "Cooldown number size", "Cooldown number color", "Cooldown shade color", "Cooldown shade opacity",
+        "Cooldown edge" }) do
+        T.truthy(rows[label], label)
+    end
+    for _, label in ipairs({ "Settings for", "Show keybinds", "Macro name size", "Show spell costs", "Pressed color" }) do
+        T.isnil(rows[label], label .. " isn't the Cooldown Manager's")
+    end
+    -- The rows write the Cooldown Manager's own look, never every bar's.
+    DUI:Set("ActionBars", "look.border", 3)
+    local border = rows["Border thickness"]
+    T.eq(border.get(), 3, "follows every bar's until it has its own")
+    border.set(5)
+    T.eq(DUI:Get("ActionBars", "barLooks.cdm.border"), 5, "its own")
+    T.eq(DUI:Get("ActionBars", "look.border"), 3, "every bar's untouched")
+    T.eq(border.default(), 3, "resets to every bar's")
+    rows["Border glow"].set("neon")
+    T.eq(DUI:Get("ActionBars", "barLooks.cdm.glowPart"), "neon", "Border glow: the Cooldown Manager's own")
+    T.isnil(DUI:Get("ActionBars", "look.glowPart") ~= "general" and true or nil, "every bar's glow untouched")
+    -- Its keybind rows follow its own keybind switch.
+    DUI:Set("ActionBars", "cdmKeybinds", false)
+    T.truthy(rows["Keybind color"].disabled(function(k) return DUI:Get("ActionBars", k) end), "keys off: color waits")
+    -- Copy a bar's look onto it.
+    DUI:Set("ActionBars", "barLooks.bar2.zoom", 0.3)
+    rows["Copy look from"].set("bar2")
+    rows["Copy the look"].func()
+    T.eq(DUI:Get("ActionBars", "barLooks.cdm.zoom"), 0.3, "bar 2's look copied")
+    T.isnil(DUI:Get("ActionBars", "barLooks.cdm.border"), "replaced, not merged")
+    local get = function(k) return DUI:Get("ActionBars", k) end
+    T.falsy(border.disabled(get), "open with the Cooldown Manager on")
+    DUI:Set("ActionBars", "cooldowns", false)
+    T.truthy(border.disabled(get), "waits while the Cooldown Manager is off")
 end)
 
 T.test("action bars: a thick border's band follows the button's own border color", function()
