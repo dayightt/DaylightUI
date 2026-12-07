@@ -67,7 +67,7 @@ end
 
 -- The tab's corner icons (leader, rest, PvP) hang off the tab, so they come
 -- in with it instead of over the body.
-local TAB_ICONS = { "leader", "rest", "pvp" }
+local TAB_ICONS = { "leader", "rest", "combat", "pvp" }
 local function tabIcons(f, a)
     local icons = f.status and f.status.icons
     if not icons then return end

@@ -376,6 +376,9 @@ UF.STATUS = {
     rest = { file = "status-rest.png", size = 0.48, color = { 0.6, 0.75, 1.0 } },
     level = { file = "status-level.png", size = 0.8 },
     pvp = { file = "status-pvp.png", size = 0.66 },
+    -- In combat (your own frame, Combat icon on): thin crossed swords in red, in
+    -- the Zzz's spot and size, unlike the PvP flag's bold badge.
+    combat = { file = "ui-data-combat.png", size = 0.48, color = { 0.9, 0.2, 0.2 } },
 }
 -- PvP flagged: crossed swords, tinted by faction (Horde red, Alliance blue,
 -- neither or unknown a soft gray).
@@ -761,6 +764,7 @@ do
     P.Role("unit.pvp.neutral", UF.PVP_NEUTRAL)
     P.Role("unit.leader", UF.STATUS.leader.color)
     P.Role("unit.rest", UF.STATUS.rest.color)
+    P.Role("unit.combat", UF.STATUS.combat.color)
 end
 -- An overshield: a shield bigger than the missing health. The part that doesn't
 -- fit runs back over the health from the frame's end, striped like any shield,
@@ -2018,6 +2022,7 @@ function UF.Layout(f, cfg, text, keepSize)
     f.crestOnRing = ringed and not f.eliteDragon and not f.iconsStay and not f.crestSpot
     f.crestOnTab = not f.crestSpot and not f.crestOnRing and not (ringed and f.eliteDragon)
     f.showLevel, f.showLeader, f.showResting = cfg.showLevel ~= false, cfg.showLeader ~= false, cfg.showResting ~= false
+    f.showCombat = cfg.showCombat == true
     f.levelCircle = cfg.levelCircle ~= false
     f.showPvP = cfg.showPvP ~= false
     -- "ring" means on the portrait (the socket's tag on the join), "foot" the
@@ -4369,6 +4374,11 @@ function UF.LayoutStatus(f, cfg)
         icons.rest:ClearAllPoints()
         icons.rest:SetPoint(at.point, f, at.relPoint, at.x, at.y)
     end
+    -- The combat swords stand in the Zzz's place, at its size, wherever it is.
+    local rw, rh = icons.rest:GetSize()
+    icons.combat:SetSize(rw, rh)
+    icons.combat:ClearAllPoints()
+    icons.combat:SetPoint("CENTER", icons.rest, "CENTER", 0, 0)
     local nudge = f.levelTagged and UF.LEVEL_NUDGE_TAG or onRing and UF.LEVEL_NUDGE or UF.LEVEL_NUDGE_BARE
     st.levelText:ClearAllPoints()
     st.levelText:SetPoint("CENTER", icons.level, "CENTER", nudge[1], nudge[2])
@@ -4467,23 +4477,28 @@ function UF.UpdateStatus(f, sample, animate)
         return
     end
     local u = f.unitToken
-    local leader, resting, pvp, faction
+    local leader, resting, pvp, faction, fighting
     if sample then
         leader = sample.leader == true
         resting = sample.rest == true
+        fighting = sample.combat == true
         pvp = sample.pvp == true
         faction = sample.faction
     elseif u then
         -- An empty group slot has no unit, and these checks refuse a nil one.
         leader = plainFlag(UnitIsGroupLeader, u)
         resting = u == "player" and plainFlag(IsResting)
+        fighting = u == "player" and UF.fighting == true
         pvp = plainFlag(UnitIsPVP, u)
         faction = pvp and select(1, plain(UnitFactionGroup, u))
     end
     -- When moved to a spot, the crown is the corner one (UF.UpdateLeader).
     showIcon(st.icons.leader, f.showLeader and leader and not f.leaderSpot
         and not (f.hideLeaderFight and UF.fighting), animate)
-    showIcon(st.icons.rest, f.showResting and resting == true, animate)
+    -- In a fight the combat swords take the Zzz's place, as on the game's frame.
+    local swords = f.showCombat and fighting == true
+    showIcon(st.icons.combat, swords, animate)
+    showIcon(st.icons.rest, f.showResting and resting == true and not swords, animate)
     showIcon(st.icons.pvp, f.showPvP and pvp, animate)
     if f.showPvP and pvp then
         local c = (faction and UF.PVP_COLORS[faction]) or UF.PVP_NEUTRAL
