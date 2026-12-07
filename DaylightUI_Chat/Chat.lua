@@ -1291,6 +1291,7 @@ function Chat.Input(dt)
         end
         ns.Feel.InputColor(eb, typing)
         Chat.ShortHeader(eb, typing)
+        if typing then Chat.PlaceLegend(eb) end
     end
     if ns.Box.On() then ns.Box.Typing(any) end
     inputBusy = any or easing
@@ -1300,6 +1301,41 @@ end
 -- and every focus of a typing box (Enter, a click, the radial's Chat) goes
 -- through it. Its button hints hang under the box on that chat frame, which
 -- stays shown (chat is Classic then, Box.On), so Daylight UI draws none of its own.
+-- With the box at the top, over the tabs, those hints hung over the chat's
+-- lines, so they go above the box then, unless that's off the screen (the
+-- chat moved to the top of it): there they stay where the game puts them.
+-- The game hangs them once, when it first makes them (its chat footer's
+-- legend, FloatingChatFrameMixin:CreateFooter), so they're looked at while typing.
+Chat.LEGEND_GAP = 2
+local legendMoved = setmetatable({}, { __mode = "k" }) -- legend -> the box it was put above
+
+-- Is there room on the screen above the box for the hints?
+local function roomAbove(eb, legend)
+    local top, h, screen = eb:GetTop(), legend:GetHeight(), UIParent:GetTop()
+    if secret(top) or secret(h) or secret(screen) or not (top and h and screen) then return false end
+    local need = (top + Chat.LEGEND_GAP) * eb:GetEffectiveScale() + h * legend:GetEffectiveScale()
+    return need <= screen * UIParent:GetEffectiveScale()
+end
+
+function Chat.PlaceLegend(eb)
+    local cf = eb.chatFrame
+    local footer = type(cf) == "table" and cf.footer
+    local legend = type(footer) == "table" and footer.inputLegend
+    if type(legend) ~= "table" or not legend.SetPoint then return end
+    local p, rel = legend:GetPoint(1)
+    if secret(p) or secret(rel) then return end
+    if ebAt[eb] == "top" and roomAbove(eb, legend) then
+        if legendMoved[legend] == eb and p == "BOTTOMLEFT" and rel == eb then return end
+        legendMoved[legend] = eb
+        legend:ClearAllPoints()
+        legend:SetPoint("BOTTOMLEFT", eb, "TOPLEFT", 0, Chat.LEGEND_GAP)
+    elseif legendMoved[legend] then
+        -- Back where the game hangs it.
+        legendMoved[legend] = nil
+        legend:ClearAllPoints()
+        legend:SetPoint("TOPLEFT", eb, "BOTTOMLEFT")
+    end
+end
 
 function Chat.Step(dt)
     inputSince = inputSince + (dt or 0)
