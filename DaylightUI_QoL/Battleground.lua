@@ -543,8 +543,8 @@ local function takesMouse(f)
     end)
 end
 
--- Where the halves' and chips' border, shadow and background come from
--- (Style.LookOf): General's, or their own on the QoL page.
+-- Where the halves', chips' and start bar's border, shadow and background
+-- come from (Style.LookOf): General's, or their own on the QoL page.
 local LOOK = { "QoL", "bgFrame" }
 
 local function newChip()
@@ -1107,7 +1107,7 @@ function startBar()
     if holder.start then return holder.start end
     local bar = Style.Bar(holder)
     bar:SetSize(Bg.WIDTH, Bg.BAR_H)
-    Style.Shell(bar)
+    bar.shell = Style.Shell(bar, { look = LOOK })
     Style.Slant(bar, "right", Bg.CUT)
     Style.AngleFill(bar, "right", Bg.CUT)
     Style.PaintAccentBar(bar)

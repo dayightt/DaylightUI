@@ -1001,3 +1001,20 @@ T.test("options: the halves and chips wear their own borders once off the global
     stub.RunTimers()
     T.rgb(border(chip.shell), before, "back on General's")
 end)
+
+T.test("options: the start bar wears the same borders as the halves and chips", function()
+    local DUI = login()
+    gameTimer()
+    enterAV()
+    startIn(60)
+    stub.RunTimers()
+    local bar = holder().start
+    T.truthy(bar and bar.shell, "the start bar has a shell")
+    local RED = { 0.9, 0.1, 0.1 }
+    DUI:Set("QoL", "bgFrame.global", false)
+    DUI:Set("QoL", "bgFrame.borderColor", "custom")
+    DUI:Set("QoL", "bgFrame.borderCustom", RED)
+    stub.RunTimers()
+    local r, g, b = bar.shell.border.LEFT:GetVertexColor()
+    T.rgb({ r, g, b }, RED, "the start bar's own color")
+end)

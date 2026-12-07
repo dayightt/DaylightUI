@@ -368,13 +368,17 @@ local RECIPES = {
         DUI.SetTestSolo({ "datatexts" })
         DUI.SetTestMode(true)
     end },
-    bgtimers = { about = "the battleground timers sample [own: their own thick custom border]", open = function(DUI, arg)
-        if arg == "own" then
+    bgtimers = { about = "the battleground timers sample [own: their own thick custom border] [start: the start bar, own border]", settle = 1, open = function(DUI, arg)
+        if arg == "own" or arg == "start" then
             DUI:Set("QoL", "bgFrame.global", false)
             DUI:Set("QoL", "bgFrame.heavyBorder", true)
             DUI:Set("QoL", "bgFrame.borderPx", 5)
             DUI:Set("QoL", "bgFrame.borderColor", "custom")
             DUI:Set("QoL", "bgFrame.borderCustom", { 0.85, 0.25, 0.2 })
+        end
+        if arg == "start" or arg == "startplain" then
+            stub.qol.Battleground.PreviewStart()
+            return _G.DaylightUIBgTimers.start
         end
         DUI.SetTestSolo({ "bgtimers" })
         DUI.SetTestMode(true)
