@@ -154,6 +154,8 @@ local function clockFor(id)
     local h = clocks[id]
     if h then return h end
     if InCombatLockdown() or not ns.CdmAuras then return nil end
+    -- Self debuffs are drawn by Blizzard's own bar items and CdmRows, so a hidden clock holder isn't needed.
+    if ns.CdmAuras.SelfDebuff and ns.CdmAuras.SelfDebuff(id) then return nil end
     h = CreateFrame("Frame", nil, UIParent)
     h.w, h.h, h.size = BB.CLOCK_W, 18, CD.TEXT
     h.layoutFor, h.init = clockLayout, initClock
