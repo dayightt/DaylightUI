@@ -87,3 +87,65 @@ T.test("bags: the Hearthstone shows no counts even with alts carrying one", func
     T.eq(#rows(ns, { id = 6948 }), 0, "no counts under the Hearthstone")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- The counts are added in one of the item's post-calls, and the game shows
+-- the tooltip after all of them. Showing it from here built the rich card
+-- mid-refill, before the sell price was painted: the price drew the game's
+-- way, then grew a frame later.
+T.test("bags: adding the counts never shows the tooltip itself", function()
+    local ns = login()
+    bags(ns, { { 4306, 20 } })
+    bank(ns, { { 4306, 56 } })
+    GameTooltip:Show()
+    local shows, show = 0, GameTooltip.Show
+    GameTooltip.Show = function(self, ...) shows = shows + 1 return show(self, ...) end
+    local r = rows(ns, { id = 4306 })
+    GameTooltip.Show = show
+    T.truthy(#r > 0, "counts under the tooltip")
+    T.eq(shows, 0, "the game's own Show comes after the post-calls")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The junk line and the done quest line come from post-calls too, so they
+-- leave the Show to the game as well.
+local function shown(fill)
+    GameTooltip:Show()
+    local shows, show, add = 0, GameTooltip.Show, GameTooltip.AddLine
+    local added = {}
+    GameTooltip.Show = function(self, ...) shows = shows + 1 return show(self, ...) end
+    GameTooltip.AddLine = function(_, text) added[#added + 1] = text end
+    fill()
+    GameTooltip.Show, GameTooltip.AddLine = show, add
+    return shows, added
+end
+
+T.test("bags: the junk lines never show the tooltip themselves", function()
+    local ns = login()
+    local marked, keeps = ns.Categories.IsMarkedJunk, ns.ItemTree.Keeps
+    ns.Categories.IsMarkedJunk = function(id) return id == 8 end
+    ns.ItemTree.Keeps = function() return false end
+    local shows, added = shown(function() ns.Junk.OnTip(GameTooltip, { id = 8 }) end)
+    T.eq(#added, 1, "the junk line")
+    T.eq(shows, 0, "marked junk: the game's own Show comes after the post-calls")
+    -- Only the cheapest-junk line, on an item not marked.
+    local slot, getOwner, window = {}, GameTooltip.GetOwner, ns.window
+    ns.window = { cheapest = slot, cheapValue = 1 }
+    GameTooltip.GetOwner = function() return slot end
+    shows, added = shown(function() ns.Junk.OnTip(GameTooltip, { id = 9 }) end)
+    GameTooltip.GetOwner, ns.window = getOwner, window
+    ns.Categories.IsMarkedJunk, ns.ItemTree.Keeps = marked, keeps
+    T.eq(#added, 1, "the cheapest junk line")
+    T.eq(shows, 0, "cheapest only: the game's own Show comes after the post-calls")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: the done quest line never shows the tooltip itself", function()
+    local ns = login()
+    local slot, getOwner = { dluiQuestDone = 704 }, GameTooltip.GetOwner
+    GameTooltip.GetOwner = function() return slot end
+    local shows, added = shown(function() ns.QuestNeed.OnTip(GameTooltip, { id = 704 }) end)
+    GameTooltip.GetOwner = getOwner
+    T.eq(#added, 1, "the done quest line")
+    T.eq(shows, 0, "the game's own Show comes after the post-calls")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

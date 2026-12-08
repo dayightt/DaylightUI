@@ -333,9 +333,12 @@ function Saved.OnTip(tip, data)
         total = total + account
     end
     Tips.Person(L["Total"], tostring(total), Tips.LABEL)
+    -- No Show here: this runs as one of the item's post-calls, and the game's
+    -- ProcessInfo shows the tooltip after all of them. A Show from here built
+    -- the rich card in the middle of a refill, before the Tooltip module's
+    -- post-call had painted the sell price, so the price was drawn the game's
+    -- way and then, a frame later, Daylight UI's (bigger).
     Tips.Flush(tip)
-    -- Refit to the new lines, but only if the tooltip is already showing.
-    if tip.Show and tip:IsShown() then tip:Show() end
 end
 
 -- Who's saved
