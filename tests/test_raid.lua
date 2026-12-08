@@ -293,6 +293,22 @@ T.test("raid tiles show a role icon from the role a member picked", function()
     T.falsy(b.roleIcon:IsShown(), "the option turns it off")
 end)
 
+T.test("raid tile corner icons draw over the shell's rounded corner caps", function()
+    local DUI, ns = login()
+    local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton7", ns.Raid.header)
+    b:SetAttribute("unit", "raid13")
+    stub.units.raid13 = { name = "Shallan", isPlayer = true, class = "MAGE", role = "TANK" }
+    ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+    local caps = DUI.Style.GetShell(b).over
+    T.truthy(caps, "the tile has corner caps")
+    for _, k in ipairs({ "roleIcon", "leaderIcon", "marker", "readyIcon", "summonIcon", "rezIcon" }) do
+        if b[k] then
+            T.truthy(b[k]:GetParent():GetFrameLevel() > caps:GetFrameLevel(), k .. " over the corner caps")
+        end
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("raid tile icons: spot, size, and hide options", function()
     local DUI, ns = login()
     local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton6", ns.Raid.header)

@@ -30,6 +30,7 @@ DUI.PatchNotes = {
         { "Action bars", "Controller buttons keep working when another add-on draws its own edges on them, instead of stopping with an error mid-fight" },
         { "NPC window", "Items the vendor shows in red, like food above your level, can be bought again" },
         { "Loot rolls", "The winner's name shows in their own class color, not yours" },
+        { "Unit frames", "Role, leader, ready check and raid marker icons in a party or raid frame's corner draw over the frame's rounded corner, instead of the corner's edge cutting across them" },
         { "Unit frames", "Target of Target's name no longer runs under its health text when that shows more than a percent" },
         { "Tooltips", "An item's sell price no longer jumps from small to big a moment after the tooltip opens when it has item counts, junk or quest lines, and NPC and object tooltips with quest lines no longer redraw twice" },
         { "Fonts", "Russian and other non-Latin letters show in the options, chat, whispers, guild chat, the copy box and patch notes with the Game font, instead of empty boxes" },
