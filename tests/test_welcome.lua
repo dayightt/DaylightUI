@@ -27,13 +27,13 @@ local function returning(uf)
 end
 
 local function nextShown(DUI) return DUI.InstallerUI.Frame().next:IsShown() end
--- Past the last pick: the bar animations slide needs none; the border glow
--- and instant casts come last and are left off.
+-- Past the last pick: the bar animations slide needs none; the border glow,
+-- instant casts and NPC icons come last and are left off.
 local function toEnd(DUI)
-    for _ = 1, 7 do
+    for _ = 1, 9 do
         if not DUI.Welcome.Running() then return end
         local slide = DUI.Welcome.Slide()
-        if slide == "borderGlow" or slide == "instantCasts" then press(DUI.Welcome.Page().picker.cards.off) end
+        if slide == "borderGlow" or slide == "instantCasts" or slide == "npcIcons" then press(DUI.Welcome.Page().picker.cards.off) end
         DUI.Welcome.Next()
     end
 end
@@ -286,7 +286,7 @@ T.test("welcome: after the 2.0 welcome, an update brings Proc Alerts first, with
     T.truthy(DUI.Welcome.Due(), "the welcome is due again")
     stub.RunTimers()
     T.truthy(DUI.Welcome.Running(), "shown at login")
-    T.eq(#DUI.Welcome.Slides(2), 4, "Proc Alerts, then the bar animations, the border glow and instant casts")
+    T.eq(#DUI.Welcome.Slides(2), 5, "Proc Alerts, then the bar animations, the border glow, instant casts and NPC icons")
     T.eq(DUI.Welcome.Slide(), "procAlerts", "no news, no looks picked before")
     T.isnil(stub.Asked(), "no second question on top of it")
     local picker = DUI.Welcome.Page().picker
@@ -328,10 +328,11 @@ T.test("welcome: Off keeps Proc Alerts off; closing it early writes nothing and 
     SlashCmdList.DAYLIGHTUI("welcome")
     T.eq(DUI.Welcome.Slide(), "news")
     local list = DUI.Welcome.Slides()
-    T.eq(list[#list - 3], "procAlerts")
-    T.eq(list[#list - 2], "barFx")
-    T.eq(list[#list - 1], "borderGlow")
-    T.eq(list[#list], "instantCasts")
+    T.eq(list[#list - 4], "procAlerts")
+    T.eq(list[#list - 3], "barFx")
+    T.eq(list[#list - 2], "borderGlow")
+    T.eq(list[#list - 1], "instantCasts")
+    T.eq(list[#list], "npcIcons")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -358,7 +359,7 @@ T.test("welcome: with Proc Alerts switched off in the AddOns list, only the bar 
     local DUI = sawWelcome({ procs = false })
     stub.RunTimers()
     T.eq(DUI.Welcome.Slide(), "barFx", "no Proc Alerts slide")
-    T.eq(#DUI.Welcome.Slides(2), 3, "the bar animations, then the border glow and instant casts")
+    T.eq(#DUI.Welcome.Slides(2), 4, "the bar animations, then the border glow, instant casts and NPC icons")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -629,7 +630,7 @@ T.test("welcome 2.4.2: a switch starts off when the player had turned it off, an
     T.eq(DUI:Get("InfoPanel", "xpGain"), false, "the X writes nothing")
     T.truthy(DUI.Welcome.Due(), "asks again next login")
     SlashCmdList.DAYLIGHTUI("whatsnew")
-    T.eq(DUI.Welcome.Slide(), "instantCasts", "/dui whatsnew opens the newest slide")
+    T.eq(DUI.Welcome.Slide(), "npcIcons", "/dui whatsnew opens the newest slide")
     T.eq(#DUI.Welcome.Slides(DUI.Welcome.VERSION - 1), 1)
     closeWindow()
     DUI.Welcome.Show(4)
@@ -659,8 +660,8 @@ end)
 T.test("welcome 2.4.2: with neither module, nothing is due", function()
     local DUI = saw24({ buffs = false, infopanel = false })
     stub.RunTimers()
-    T.eq(DUI.Welcome.Slide(), "borderGlow", "no 2.4.2 page, only the border glow and instant casts")
-    T.eq(#DUI.Welcome.Slides(4), 2)
+    T.eq(DUI.Welcome.Slide(), "borderGlow", "no 2.4.2 page, only the border glow, instant casts and NPC icons")
+    T.eq(#DUI.Welcome.Slides(4), 3)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -764,7 +765,7 @@ T.test("welcome 2.7.0: a returning player is asked about the border glow, both d
     stub.RunTimers()
     T.truthy(DUI.Welcome.Running(), "shown at login")
     T.eq(DUI.Welcome.Slide(), "borderGlow", "no news, nothing seen before")
-    T.eq(#DUI.Welcome.Slides(5), 2, "then instant casts")
+    T.eq(#DUI.Welcome.Slides(5), 3, "then instant casts and NPC icons")
     local picker = DUI.Welcome.Page().picker
     local S = DUI.Style
     local soft = S.GetShell(picker.box.frames.soft.art)
@@ -849,7 +850,7 @@ T.test("welcome: after 2.7's welcome only the instant casts slide shows, and Sho
     stub.RunTimers()
     T.truthy(DUI.Welcome.Running(), "shown at login")
     T.eq(DUI.Welcome.Slide(), "instantCasts", "no news, only what's new since")
-    T.eq(#DUI.Welcome.Slides(6), 1)
+    T.eq(#DUI.Welcome.Slides(6), 2, "then NPC icons")
     local box = DUI.Welcome.Page().picker.box
     T.truthy(box.bars and box.bars.on, "your cast bar drawn in the On look")
     T.eq(box.bars.on.bar.__timer and box.bars.on.bar.__timer[3], Enum.StatusBarTimerDirection.RemainingTime,
@@ -870,6 +871,9 @@ T.test("welcome: after 2.7's welcome only the instant casts slide shows, and Sho
     DUI.Welcome.Show(6)
     T.eq(DUI.Welcome.Slide(), "instantCasts")
     press(DUI.Welcome.Page().picker.cards.on)
+    DUI.Welcome.Next()
+    T.eq(DUI.Welcome.Slide(), "npcIcons", "NPC icons after it")
+    press(DUI.Welcome.Page().picker.cards.off)
     DUI.Welcome.Next()
     T.falsy(DUI.Welcome.Running(), "done")
     T.eq(DUI:Get("UnitFrames", "casts.instant"), true, "Show them switches it on")
@@ -897,4 +901,90 @@ T.test("guide: Make it mine asks about instant casts, Quick setup doesn't", func
     I.Start("quick", "DPS/Tank")
     T.isnil(I.QuestionById("instantCasts"), "Quick setup leaves it off without asking")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- 2.8 put creature icons on NPC portraits; profiles from before keep NPC faces.
+-- An account that saw 2.8's welcome is asked once, but only where the icons
+-- fit: a frame showing class icons in Daylight UI's or a Jiberish style, and
+-- no frame showing 2D or 3D faces.
+local function saw28(uf)
+    local DUI = stub.Load({ module = true, tooltip = true, procs = true, before = function()
+        stub.SetUnits({ player = { name = "Me", class = "MAGE", isPlayer = true } })
+        local mods = { groupFrames = 99, portraits = { npc = false } }
+        for k, v in pairs(uf or {}) do mods[k] = v end
+        DaylightUIDB = { version = "2.8", notesSeen = "2.8", installerSeen = true, barFxAsked = true,
+                         portraitLookAsked = true, welcome = 7,
+                         profileData = { ["DPS/Tank"] = { general = {}, positions = {},
+                             modules = { UnitFrames = mods, Procs = { enabled = true } } } } }
+    end })
+    DUI.Installer.Mark("installed")
+    DUI.Installer.MarkSeen()
+    stub.Dismiss()
+    return DUI
+end
+
+T.test("welcome: after 2.8's welcome, class icon users are asked about NPC icons; Show them turns them on", function()
+    local DUI = saw28()
+    T.eq(DUI:Get("UnitFrames", "portraits.npc"), false, "faces until picked")
+    T.truthy(DUI.Welcome.Due(), "due after the update")
+    stub.RunTimers()
+    T.truthy(DUI.Welcome.Running(), "shown at login")
+    T.eq(DUI.Welcome.Slide(), "npcIcons", "only what's new since")
+    T.eq(#DUI.Welcome.Slides(7), 1)
+    local box = DUI.Welcome.Page().picker.box
+    T.truthy(box.frames and box.frames.on and box.frames.off, "both looks drawn")
+    -- Closing early writes nothing and asks again.
+    press(DUI.Welcome.Page().picker.cards.on)
+    closeWindow()
+    T.eq(DUI:Get("UnitFrames", "portraits.npc"), false, "nothing written before Finish")
+    T.truthy(DUI.Welcome.Due(), "asks again next login")
+    DUI.Welcome.Show(7)
+    press(DUI.Welcome.Page().picker.cards.on)
+    DUI.Welcome.Next()
+    T.falsy(DUI.Welcome.Running(), "done")
+    T.eq(DUI:Get("UnitFrames", "portraits.npc"), true, "NPC icons on")
+    T.eq(DUI:Get("UnitFrames", "portraits.npcLook"), "daylight")
+    T.falsy(DUI.Welcome.Due(), "once per account")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("welcome: Keep faces leaves NPC portraits off", function()
+    local DUI = saw28()
+    stub.RunTimers()
+    T.eq(DUI.Welcome.Slide(), "npcIcons")
+    press(DUI.Welcome.Page().picker.cards.off)
+    DUI.Welcome.Next()
+    T.falsy(DUI.Welcome.Running())
+    T.eq(DUI:Get("UnitFrames", "portraits.npc"), false)
+    T.falsy(DUI.Welcome.Due())
+end)
+
+T.test("welcome: a Jiberish icon style is asked about NPC icons too", function()
+    local DUI = saw28({ portraits = { npc = false, icons = "fabledrealm" } })
+    T.truthy(DUI.Welcome.Due())
+    T.eq(DUI.Welcome.Slides(7)[1], "npcIcons")
+end)
+
+T.test("welcome: no NPC icons question with 2D or 3D faces, Classic icons, or icons already on", function()
+    local cases = {
+        { "a 2D target", { target = { portrait = "2d" } } },
+        { "a 3D focus", { focus = { portrait = "3d" } } },
+        { "Classic icons", { portraits = { npc = false, icons = "game" } } },
+        { "a plugin's icons", { portraits = { npc = false, icons = "ChibiPortraits:chibi" } } },
+        { "NPC icons already on", { portraits = { npc = true } } },
+        { "class icons only where no NPC shows up", { target = { portrait = "none" }, focus = { portrait = "none" } } },
+    }
+    for _, c in ipairs(cases) do
+        local DUI = saw28(c[2])
+        T.eq(#DUI.Welcome.Slides(7), 0, c[1] .. ": not asked")
+        T.falsy(DUI.Welcome.Due(), c[1] .. ": nothing due")
+        T.eq(DUI.DB.Root().welcome, DUI.Welcome.VERSION, c[1] .. ": marked seen")
+    end
+end)
+
+T.test("welcome: a new profile in 2.8's style has NPC icons on and is never asked", function()
+    local DUI = stub.Load({ module = true })
+    stub.RunTimers()
+    T.eq(DUI:Get("UnitFrames", "portraits.npc"), true)
+    T.falsy(DUI.Welcome.Running())
 end)

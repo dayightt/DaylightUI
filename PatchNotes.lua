@@ -13,6 +13,7 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased", changed = {
         { "Unit frames", "Portrait size now goes up to 250%, from 150% (Unit Frames > each frame > Portrait)" },
+        { "Unit frames", "If your portraits show class icons, the What's new window asks once whether NPCs should show the new NPC icons too. Nothing changes until you pick" },
     }, fixed = {
         { "Action bars", "An imported profile's bars land where its maker put them, instead of piling up on top of each other at the bottom of the screen. A bar you move for the first time also stays put after the next loading screen" },
     } },
