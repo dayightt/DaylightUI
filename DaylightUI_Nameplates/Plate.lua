@@ -1846,7 +1846,9 @@ end
 -- name, by default a player's in their class color and anyone else's white, so
 -- you see at a glance who each mob is on. In a PvP match the name and class can
 -- be secret: the name goes whole to SetText and a secret class reads as unknown.
--- Redrawn on the mob's own UNIT_TARGET only, so nothing runs while it holds.
+-- Redrawn on the mob's own UNIT_TARGET, and asked again after its other events
+-- (Plate.MobTargetSoon), since the client doesn't send UNIT_TARGET for every
+-- plate's mob. Nothing runs while the mob does nothing.
 function Plate.MobTargetSize(p, c)
     local own = tonumber(c.mobTargetSize) or 0
     if own > 0 then return own end
@@ -1884,6 +1886,40 @@ function Plate.UpdateMobTarget(p)
     fs:SetText(name)
     Plate.PaintMobTarget(fs, tu)
     fs:Show()
+end
+
+-- The client leaves out UNIT_TARGET for some plates' mobs, so a mob that pulled
+-- or turned on someone else kept no line or the old name. Its health, threat,
+-- flag and cast events (Plate.MOB_TARGET_HINTS) ask again, every plate that
+-- had one at most once per MOB_TARGET_GAP, together on one timer.
+Plate.MOB_TARGET_GAP = 0.2
+Plate.MOB_TARGET_HINTS = {
+    UNIT_HEALTH = true, UNIT_THREAT_LIST_UPDATE = true, UNIT_FLAGS = true,
+    UNIT_SPELLCAST_START = true, UNIT_SPELLCAST_STOP = true,
+    UNIT_SPELLCAST_CHANNEL_START = true, UNIT_SPELLCAST_CHANNEL_STOP = true,
+}
+local targetDue, targetQueued = {}, false
+
+local function recheckTargets()
+    targetQueued = false
+    for p, unit in pairs(targetDue) do
+        targetDue[p] = nil
+        if p.unit == unit then DUI.SafeCall(Plate.UpdateMobTarget, p) end
+    end
+end
+
+function Plate.MobTargetSoon(p)
+    if not p.mobTargetOn or targetDue[p] then return end
+    targetDue[p] = p.unit
+    if not targetQueued then
+        targetQueued = true
+        C_Timer.After(Plate.MOB_TARGET_GAP, recheckTargets)
+    end
+end
+
+-- A plate leaving forgets its pending ask.
+function Plate.ForgetMobTarget(p)
+    targetDue[p] = nil
 end
 
 -- Your threat on the mob as a % (threatPct, enemy plates only): the game's scaled
@@ -3629,6 +3665,7 @@ local THREAT_EVENTS = { UNIT_THREAT_LIST_UPDATE = true }
 
 function Plate.OnEvent(p, event, unit, ...)
     if not p.unit then return end
+    if p.mobTargetOn and Plate.MOB_TARGET_HINTS[event] then Plate.MobTargetSoon(p) end
     local what = Plate.UNIT_EVENTS[event]
     if what == "health" then
         Plate.UpdateCorpse(p)
@@ -3762,6 +3799,7 @@ function Plate.Uninstall(p)
     p.questKindNow, p.questRNow = nil, nil
     p.level:SetText("")
     p.threatPct:Hide()
+    Plate.ForgetMobTarget(p)
     p.mobTarget:SetText("")
     p.mobTarget:Hide()
     p.dragon:Hide()
