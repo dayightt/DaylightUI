@@ -140,7 +140,7 @@ function Order.Word(kind)
     return nil
 end
 
--- Buckets, top of the list first. A later rating can slot in between by adding a number.
+-- Buckets, top of the list first.
 Order.MINE, Order.FRIEND, Order.GUILD, Order.REST = 1, 2, 3, 4
 
 function Order.Rank(r)

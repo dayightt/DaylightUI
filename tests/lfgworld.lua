@@ -346,6 +346,17 @@ local function install()
     -- stays tainted, and every later read by the game's finder runs tainted.
     local cache = {}
     _G.CVarCallbackRegistry = { cvarValueCache = cache, cachable = { disableSuggestedLevelActivityFilter = true } }
+    -- Its readers, as CvarUtil.lua's: other code loaded with this world (the action
+    -- buttons' countdown switch) reads through them.
+    function CVarCallbackRegistry:GetCVarValue(k)
+        local v = self.cvarValueCache[k]
+        if v == nil then v = S().cvars[k] end
+        return v
+    end
+    function CVarCallbackRegistry:GetCVarValueBool(k)
+        local v = self:GetCVarValue(k)
+        return v ~= nil and v ~= "0"
+    end
     _G.SetCVar = function(k, v)
         S().cvars[k] = tostring(v == true and "1" or v == false and "0" or v)
         if CVarCallbackRegistry.cachable[k] then

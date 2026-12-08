@@ -31,8 +31,7 @@ Rows.DOT = 7          -- status dot
 -- newcomer icon on the first line, "dungeon · zone · playstyle" under it, the note
 -- under that behind its icon. The role badges keep one column at the same spot on
 -- every row, whether or not the row has an action button after them.
-Rows.STRIP = 2        -- left free at the row's left edge
-Rows.LEFT = 8         -- from the strip to the text
+Rows.LEFT = 8         -- from the row's left edge to the text
 Rows.MARK = 14        -- a friend's or guild member's icon before the name
 Rows.MARK_GAP = 4
 Rows.LEVEL_GAP = 6    -- from the name to its level
@@ -447,7 +446,7 @@ local function paintLead(b, spec, h)
     if note then block = block + Rows.LINE_GAP + math.max(lineH(b.note, Style.SIZE.small), Rows.NOTE_ICON) end
     local top = math.floor((h - block) / 2 + 0.5)
     local mid = -(top + two / 2)
-    local left = Rows.STRIP + Rows.LEFT
+    local left = Rows.LEFT
     b.mark:ClearAllPoints()
     b.mark:SetPoint("LEFT", b, "TOPLEFT", left, -(top + hName / 2))
     b.nameX = left + (spec.mark and (Rows.MARK + Rows.MARK_GAP) or 0)

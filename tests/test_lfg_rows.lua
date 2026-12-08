@@ -110,7 +110,8 @@ T.test("lfg: a group row leads with its leader, then one tan line", function()
     T.truthy(sub:find(Hex(Style.INK.GOOD) .. "Relaxed|r", 1, true), "the playstyle keeps its color")
     p, rel, rp = row.sub:GetPoint(1)
     T.eq(p, "TOPLEFT"); T.eq(rel, row.name); T.eq(rp, "BOTTOMLEFT", "under the name")
-    T.eq(select(4, row.name:GetPoint(1)), ns.Rows.STRIP + ns.Rows.LEFT, "the strip's room kept at the left edge")
+    T.eq(select(4, row.name:GetPoint(1)), 8, "the name starts 8 px in, no empty room before it")
+    T.eq(ns.Rows.STRIP, nil, "no strip left for a rating mark")
     -- A player listed alone looks the same.
     local solo = rowOf(ns, 19)
     T.eq(bare(solo.name:GetText()), "Sela")
@@ -410,7 +411,7 @@ T.test("lfg: a friend or guild member's row carries its icon and the hover names
     T.truthy(ends(friend.mark.icon:GetTexture(), "ui-friend.png"), "a friend's")
     T.eq(guild.mark:GetWidth(), ns.Rows.MARK)
     T.rgb(tint(guild.mark.icon), DaylightUI.Style.INK.LABEL)
-    local left = ns.Rows.STRIP + ns.Rows.LEFT
+    local left = 8
     T.eq(select(4, guild.mark:GetPoint(1)), left, "the mark at the left")
     T.eq(select(4, guild.name:GetPoint(1)), left + ns.Rows.MARK + ns.Rows.MARK_GAP, "the name after it")
     T.falsy(other.mark:IsShown(), "no slot for the rest")
