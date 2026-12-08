@@ -172,11 +172,21 @@ end)
 T.test("lfg: the role squares live in the panel", function()
     local ns = find()
     local page = ns.Browse.page
-    T.isnil(page.needs, "no role squares in the toolbar")
     local c = openPanel(ns)
+    local function under(f, top)
+        while f do
+            if f == top then return true end
+            f = f:GetParent()
+        end
+        return false
+    end
+    for _, child in ipairs({ page:GetChildren() }) do
+        T.isnil(child.role, "no role square on the toolbar")
+    end
     for _, role in ipairs({ "TANK", "HEALER", "DAMAGER" }) do
         T.truthy(c.need[role] and c.need[role]:IsShown(), "groups that need a " .. role)
         T.truthy(c.roles[role] and c.roles[role]:IsShown(), "players who can be a " .. role)
+        T.truthy(under(c.need[role], ns.Panel.frame) and under(c.roles[role], ns.Panel.frame), "inside the panel")
     end
     T.truthy(c.has.TANK and c.has.HEALER, "groups that have a tank or a healer")
     T.isnil(c.has.DAMAGER, "no have damage (LFG Forever has none)")
@@ -326,6 +336,39 @@ T.test("lfg: players by level range, either end empty", function()
     T.eq(shown(ns), "1,11,12,13,2,3")
 end)
 
+-- 30 typed in "from", 16 in "to", then a click elsewhere: no Enter. As the game's own
+-- level boxes (LevelRangeFrameMixin:FixLevelRange) and LFG Forever (on Search, on
+-- restore, on apply), the low end comes down to the high one.
+T.test("lfg: a low level above the high one is fixed when the box loses focus, on a set and after a reload", function()
+    local ns = all()
+    local c = openPanel(ns)
+    local function typed(box, text)
+        box:SetText(text)
+        box:GetScript("OnTextChanged")(box, true)
+    end
+    typed(c.lo, "30")
+    typed(c.hi, "16")
+    T.eq(ns.Filters.state.levels.min, 30, "while typing it isn't touched")
+    c.hi:GetScript("OnEditFocusLost")(c.hi)
+    frame(2)
+    T.eq(ns.Filters.state.levels.min, 16, "lowered once the box lets go")
+    T.eq(c.lo:GetText(), "16", "and the box shows it")
+    T.eq(shown(ns), "1,2,3", "nobody between 16 and 16 here, but the range is real")
+    -- A set saved by hand with the ends the wrong way round.
+    ns.Filters.Sets()
+    table.insert(DaylightUI.DB.Root().lfg.sets, { name = "Odd", filters = { levels = { min = 40, max = 20 } } })
+    T.truthy(ns.Filters.ApplySet("Odd"))
+    T.eq(ns.Filters.state.levels.min, 20, "a set is fixed as it's applied")
+    T.eq(ns.Filters.state.levels.max, 20)
+    -- The character's saved filters, the same.
+    ns.Filters.CharTable().filters = { levels = { min = 50, max = 12 } }
+    ns.Filters.Load()
+    T.eq(ns.Filters.state.levels.min, 12, "fixed on load")
+    -- No high end: nothing to fix.
+    ns.Filters.Apply({ levels = { min = 30, max = 0 } })
+    T.eq(ns.Filters.state.levels.min, 30)
+end)
+
 T.test("lfg: players by class, All and None", function()
     local ns = all()
     local c = openPanel(ns)
@@ -366,6 +409,19 @@ T.test("lfg: playstyle narrows groups and players both", function()
     press(c.styles[1])
     press(c.styles[2])
     T.eq(shown(ns), "1,11,12,13,2,3", "none ticked: no filter")
+end)
+
+-- Not reachable today (Data.Result reads the counts plain), but a secret counts table
+-- must never be indexed: the rule lets the group through, as LFG Forever's does.
+T.test("lfg: a group whose role counts read secret passes the role filters", function()
+    local ns = all()
+    local F = ns.Filters
+    local s = F.Defaults()
+    s.need.TANK, s.has.HEALER = true, true
+    local r = { id = 9, acts = { 798 }, counts = stub.Secret({ TANK = 1, HEALER = 0, DAMAGER = 1 }), members = {} }
+    local ok, kept = pcall(F.Keep, r, s)
+    T.truthy(ok, tostring(kept))
+    T.truthy(kept, "let through")
 end)
 
 T.test("lfg: a filtered-out group that changes does not come back", function()
@@ -473,6 +529,45 @@ T.test("lfg: several activities can be ticked and the button reads N activities"
     frame(20)
     local s = LW.Calls("Search")
     T.eq(#s[#s][2], #ns.Data.Filtered(2), "Refresh searches the ticked activities")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Listed for Ragefire Chasm, the list narrowed to it; then Wailing Caverns ticked.
+-- Refresh and the Search key send the ticked activities (LFG Forever sends the ticked
+-- ids whenever any are ticked), never the listing's.
+T.test("lfg: Refresh and the Search key send the ticked activities while narrowed to your listing", function()
+    local ns = find({ results = world(), level = 15 })
+    local B = ns.Browse
+    B.Listed({ 798 })
+    frame(20)
+    T.eq(table.concat(B.narrow or {}, ","), "798", "narrowed to the listing")
+    openActs(ns)
+    click(menuRow("Wailing Caverns"))
+    closeMenu()
+    T.truthy(B.stale, "a tick the last search didn't ask for lights Refresh")
+    press(B.page.refresh)
+    local s = LW.Calls("Search")
+    T.eq(table.concat(s[#s][2], ","), "799", "Refresh asks for the ticked one")
+    frame(20)
+    T.eq(shown(ns), "13,2", "and its groups show")
+    -- The Search key, the same (a new listing's search starts with nothing ticked).
+    B.Listed({ 798 })
+    frame(20)
+    T.eq(B.page.act.text:GetText(), "Ragefire Chasm", "narrowed again")
+    openActs(ns)
+    click(menuRow("Wailing Caverns"))
+    closeMenu()
+    local b = _G[ns.Window.SEARCH_KEY]
+    stub.Key(function() b:GetScript("OnClick")(b, "LeftButton", true) end)
+    s = LW.Calls("Search")
+    T.eq(table.concat(s[#s][2], ","), "799", "the Search key too")
+    frame(20)
+    -- Nothing ticked: Refresh keeps to the listing's activities.
+    B.Listed({ 798 })
+    frame(20)
+    press(B.page.refresh)
+    s = LW.Calls("Search")
+    T.eq(table.concat(s[#s][2], ","), "798", "the listing's while nothing is ticked")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -632,6 +727,40 @@ T.test("lfg: picking a set applies it without searching", function()
     T.eq(#LW.Calls("Search"), before, "no search")
 end)
 
+-- The x that deletes a set shows on the row under the mouse only (LFG Forever's menu
+-- rows hide theirs until hovered), and deletes that row's set.
+T.test("lfg: a saved set's x shows on the hovered row and deletes that set", function()
+    local ns = all()
+    local c = openPanel(ns)
+    local F = ns.Filters
+    F.SaveSet("First")
+    F.SaveSet("Second")
+    F.SaveSet("Third")
+    press(c.saved)
+    local function xOn()
+        for _, r in ipairs(menuRows()) do
+            for _, child in ipairs({ r:GetChildren() }) do
+                if child:IsShown() and child.setName then return r.text:GetText() end
+            end
+        end
+    end
+    T.isnil(xOn(), "no x before the mouse is on a row")
+    local first = menuRow("First")
+    first:GetScript("OnEnter")(first)
+    T.eq(xOn(), "First", "on the hovered row")
+    local second = menuRow("Second")
+    second:GetScript("OnEnter")(second)
+    T.eq(xOn(), "Second", "it follows the mouse")
+    local x
+    for _, child in ipairs({ second:GetChildren() }) do if child.setName then x = child end end
+    x:GetScript("OnClick")(x, "LeftButton")
+    frame(5)
+    local names = {}
+    for _, e in ipairs(F.Sets()) do names[#names + 1] = e.name end
+    T.eq(table.concat(names, ","), "First,Third", "that set is gone")
+    closeMenu()
+end)
+
 T.test("lfg: Reset clears every filter and the button reads Filters", function()
     local ns = all()
     local c = openPanel(ns)
@@ -648,23 +777,56 @@ T.test("lfg: Reset clears every filter and the button reads Filters", function()
     T.eq(shown(ns), "1,11,12,13,2,3", "every listing back")
 end)
 
-T.test("lfg: a language pick searches again with it as the search's language", function()
+-- The menu's click is not a key or mouse press the game counts (it blocked a search
+-- from the activity menu's click): a pick lights Refresh, as a saved set does, and
+-- Refresh searches with it (LFG Forever waits for Search too).
+T.test("lfg: a language pick lights Refresh and the next search sends it", function()
     local ns = all({ languages = { "enUS", "deDE", "frFR" }, defaultLanguages = { enUS = true } })
     local c = openPanel(ns)
+    local B = ns.Browse
     local s = LW.Calls("Search")
     T.isnil(s[#s][3], "no language sent while only your own is ticked")
     local before = #s
     press(c.lang)
     T.eq(DaylightUI.Widgets.menuOwner, c.lang)
-    local de = menuRow("deDE")
+    local de = menuRow("German")
     T.truthy(de, "the game's languages listed")
-    T.truthy(menuRow("enUS"), "your own too")
-    stub.Key(function() click(de) end)
+    local en = menuRow("English")
+    T.truthy(en, "your own too")
+    -- The hover piece over a locked row says why, and lets clicks through to the row.
+    local tip
+    for _, child in ipairs({ en:GetChildren() }) do if child:IsShown() and child.name then tip = child end end
+    T.truthy(tip, "a locked row has its hover piece")
+    T.falsy(tip:IsMouseClickEnabled(), "which never swallows a click")
+    click(de)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(#LW.Calls("Search"), before, "no search from the menu's click")
+    T.truthy(B.stale, "Refresh lights")
+    T.truthy(B.page.refresh.active, "and shows it")
+    click(menuRow("French"))
+    click(menuRow("French"))
+    T.eq(#LW.Calls("Search"), before, "nor from more picks")
+    closeMenu()
+    press(B.page.refresh)
     s = LW.Calls("Search")
-    T.eq(#s, before + 1, "searched again")
+    T.eq(#s, before + 1, "Refresh searches")
     T.truthy(s[#s][3] and s[#s][3].deDE and s[#s][3].enUS, "German with your own language")
     T.falsy(s[#s][3].frFR)
+    T.falsy(B.stale, "Refresh is out again")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game has no word for a language on some clients: its English name, never its code.
+T.test("lfg: a language the game has no word for reads in English, not its code", function()
+    local ns = all({ languages = { "enUS", "deDE", "esMX", "zhTW" }, defaultLanguages = { enUS = true } })
+    _G.LFG_LIST_LANGUAGE_DEDE = nil
+    T.eq(ns.Filters.LanguageName("deDE"), "German")
+    T.eq(ns.Filters.LanguageName("esMX"), "Spanish (Latin American)")
+    T.eq(ns.Filters.LanguageName("zhTW"), "Chinese (Traditional)")
+    _G.LFG_LIST_LANGUAGE_DEDE = "Deutsch"
+    T.eq(ns.Filters.LanguageName("deDE"), "Deutsch", "the game's own word first")
+    _G.LFG_LIST_LANGUAGE_DEDE = nil
+    T.eq(ns.Filters.LanguageName("xxXX"), "xxXX", "a code nobody knows stays as it is")
 end)
 
 T.test("lfg: Role Check starts the game's role check for a leader or assistant, rests 2 s, and is off for anyone else", function()
@@ -747,21 +909,71 @@ T.test("lfg: show all levels leaves the game's level switch alone, so the game's
     T.eq(#LW.Calls("GameSearch"), 1, "the game's own search went out")
 end)
 
-T.test("lfg: a player who had show all levels on keeps it on", function()
+-- Show all levels for a player from the last release (2.8), where Daylight UI's switch
+-- WAS the game's CVar disableSuggestedLevelActivityFilter. Each character keeps what
+-- the game's switch says for it, on every profile, whoever logs in first, until the
+-- player flips Daylight UI's own switch. Whether the client keeps the CVar per account
+-- or per character isn't in the game's source, so the worst case is played: per
+-- character, two characters on one profile with different values.
+local function lastRelease(cvar, name, saved)
     local before = LW.world({ results = world(), level = 14 })
     stub.Load({ before = function()
         before()
-        LW.state.cvars.disableSuggestedLevelActivityFilter = "1"   -- set in an earlier version, through the game's CVar
-        DaylightUIDB.profileData["DPS/Tank"].unitFramesUpgrade = 1   -- a profile from an earlier version
+        _G.DaylightUIDB = saved or require("release_check").Copy(require("release_data").saved)
+        stub.playerName = name or "Tester"
+        stub.PLAYER_GUID = name and ("Player-1-0000" .. string.upper(name)) or "Player-1-0000TEST"
+        LW.state.cvars.disableSuggestedLevelActivityFilter = cvar
     end })
-    local ns = stub.lfg
-    T.truthy(ns.Window.AllLevels(), "still on")
-    T.eq(DaylightUI.DB.Active().modules.GroupFinder.allLevels, true, "kept in Daylight UI's own setting")
-    T.truthy(tContains(ns.Data.Filtered(2), 800), "Scarlet Monastery still listed")
-    T.truthy(DaylightUI.DB.Active().lfgLevels1, "copied once")
-    -- Off in the game: off here too.
-    local before2 = LW.world({ results = world(), level = 14 })
-    stub.Load({ before = before2 })
-    T.falsy(stub.lfg.Window.AllLevels(), "off")
-    T.falsy(DaylightUI.DB.Active().modules.GroupFinder.allLevels)
+    return stub.lfg
+end
+
+local function relog(cvar, name)
+    DaylightUI.DB.OnLogout()
+    return lastRelease(cvar, name, DaylightUIDB)
+end
+
+T.test("lfg: show all levels from the last release stays as each character had it", function()
+    local ns = lastRelease("1")
+    T.truthy(ns.Window.AllLevels(), "on, as the game's switch had it")
+    T.truthy(tContains(ns.Data.Filtered(2), 800), "Scarlet Monastery listed at level 14")
+    -- A second character on the same profile, its own switch off.
+    ns = relog("0", "Other")
+    T.falsy(ns.Window.AllLevels(), "off for the character that had it off")
+    T.falsy(tContains(ns.Data.Filtered(2), 800))
+    ns = relog("1")
+    T.truthy(ns.Window.AllLevels(), "and on again for the first")
+    -- Another profile picked for this character (a profile switch reloads).
+    local p = DaylightUIDB.profileData
+    p.Second = require("release_check").Copy(p[DaylightUI.DB.ActiveName()])
+    DaylightUI.DB.Character().profile = "Second"
+    ns = relog("1")
+    T.eq(DaylightUI.DB.ActiveName(), "Second", "on the other profile")
+    T.truthy(ns.Window.AllLevels(), "on there too")
+    ns = relog("0", "Other")
+    T.falsy(ns.Window.AllLevels(), "and off for the other character")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    stub.playerName, stub.PLAYER_GUID = "Tester", "Player-1-0000TEST"
+end)
+
+-- The game's own window can flip its switch (the swap icon, or the game opening its
+-- search with every level): Daylight UI's follows it, as it did in 2.8, until the
+-- player flips Daylight UI's own. Ticks clear and Refresh lights, as for a flip of ours.
+T.test("lfg: show all levels follows the game's own switch until the player flips Daylight UI's", function()
+    local ns = find({ results = world(), level = 14 })
+    local B = ns.Browse
+    T.falsy(ns.Window.AllLevels(), "a new player: off, like the game's")
+    LW.AsGame(function() SetCVar("disableSuggestedLevelActivityFilter", "1") end)
+    frame(2)
+    T.truthy(ns.Window.AllLevels(), "the game's switch turned on: so is Daylight UI's")
+    T.truthy(tContains(ns.Data.Filtered(2), 800), "Scarlet Monastery listed")
+    T.truthy(B.stale, "Refresh lights")
+    -- Flipped in Daylight UI's own menu: from now on it's Daylight UI's.
+    ns.Window.SetAllLevels(false)
+    T.falsy(ns.Window.AllLevels())
+    LW.AsGame(function() SetCVar("disableSuggestedLevelActivityFilter", "0") end)
+    LW.AsGame(function() SetCVar("disableSuggestedLevelActivityFilter", "1") end)
+    frame(2)
+    T.falsy(ns.Window.AllLevels(), "the player's own pick stays")
+    T.eq(DaylightUI.DB.Active().modules.GroupFinder.allLevels, false, "kept in the profile")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

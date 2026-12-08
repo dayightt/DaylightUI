@@ -5,8 +5,8 @@
 -- Three parts, top to bottom: the groups (roles they still need or have, classes
 -- they have or not), the players listed alone (roles, level, class), then the rest
 -- (playstyle, languages, saved sets, Role Check, text added to the whispers).
--- Every change narrows the list at once (Filters.Changed); only a language pick
--- asks the server again.
+-- Every change narrows the list at once (Filters.Changed); a language pick lights
+-- Refresh, since only the server can answer it.
 
 local _, DUI = ...
 DUI.Lfg = DUI.Lfg or {}
@@ -133,13 +133,15 @@ local function classMenu(owner, key)
     end })
 end
 
--- A locked language's row says why it can't be unticked.
+-- A locked language's row says why it can't be unticked. Hover only: a click goes
+-- through to the row.
 local lockTip
 local function lockOver(row, key)
     local locked = key and Panel.lockedNow and Panel.lockedNow[key]
     if not lockTip then
         lockTip = CreateFrame("Frame", nil, row)
         lockTip:EnableMouse(true)
+        lockTip:SetMouseClickEnabled(false)
         lockTip:SetScript("OnEnter", function(self)
             W().Tooltip(self, self.name or "", L["Your game's language is always searched."])
         end)
@@ -228,16 +230,21 @@ function Panel.SetsMenu(owner)
         keys[#keys + 1] = e.name
         values[e.name] = (e.name:gsub("|", "||"))
     end
-    -- Only the row under the mouse carries the x.
-    local hovered
+    -- The x shows on the row under the mouse only. A row filled for another choice
+    -- (scrolled, or another menu) loses it.
+    local rowFor = {}
     W().OpenMenu(owner, keys, values, F().applied, function(k)
         if F().ApplySet(k) then
             DUI.Print(string.format(L["Group finder: set \"%s\" applied."], (k:gsub("|", "||"))))
         end
-    end, 180, { onHover = function(k) hovered = k end, over = function(row, key)
-        if key == nil then return deleteOver(row, nil) end
-        deleteOver(row, key)
-    end })
+    end, 180, {
+        over = function(row, key)
+            deleteOver(row, nil)
+            for k, r in pairs(rowFor) do if r == row then rowFor[k] = nil end end
+            if key ~= nil then rowFor[key] = row end
+        end,
+        onHover = function(k) if rowFor[k] then deleteOver(rowFor[k], k) end end,
+    })
 end
 
 -- Save: a name in Daylight UI's own box. A name already used asks before it
@@ -387,6 +394,7 @@ local function build(page)
             onChange = function(_, user) if user then levels(false) end end })
         e:SetWidth(Panel.BOX)
         e:SetScript("OnEnterPressed", function(self) self:ClearFocus(); levels(true) end)
+        e:HookScript("OnEditFocusLost", function() levels(true) end)
         c[key] = e
     end
     h.dash = label(h, "-")

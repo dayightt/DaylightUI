@@ -15,7 +15,6 @@ DUI:RegisterModule("GroupFinder", {
     options = ns.OPTIONS,
     OnEnable = function(mod)
         ns.module = mod
-        DUI.SafeCall(ns.UpgradeLevels, DUI.DB.Active())
         ns.Window.SwapInit()
         ns.Listing.WatchRole()
         if ns.Window.Ours() then ns.Window.Build(mod) end

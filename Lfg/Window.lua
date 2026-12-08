@@ -308,16 +308,33 @@ function Lfg.Apply()
 end
 
 -- Header gear: the game finder's options menu (LFGListingOptionsButton), one switch to
--- show every activity, not just those suggested for the player's level. Daylight UI's
--- own setting `allLevels`, never the game's CVar disableSuggestedLevelActivityFilter:
--- the game keeps that CVar in CVarCallbackRegistry's cache, which takes the value as
--- written, so one written from add-on code stays tainted and the game's own finder
--- reads it (LFGUtil_GetFilteredActivities) and gets its search refused.
+-- show every activity, not just those suggested for the player's level. Daylight UI
+-- never writes the game's CVar disableSuggestedLevelActivityFilter: the game keeps it
+-- in CVarCallbackRegistry's cache, which takes the value as written, so one written
+-- from add-on code stays tainted and the game's own finder reads it
+-- (LFGUtil_GetFilteredActivities) and gets its search refused.
+--
+-- Setting `allLevels`: "game" (the default) reads the game's own switch, as earlier
+-- versions did, so each character keeps what it had there and the two switches agree;
+-- true or false once the player flips Daylight UI's, which then is its own.
 Lfg.ALL_LEVELS = "disableSuggestedLevelActivityFilter"
 Lfg.OPTIONS_ICON = "ui-options.png"
 Lfg.MENU_W = 220
 
-function Lfg.AllLevels() return ns.Setting("allLevels") == true end
+-- Reading a CVar taints nothing; it's plain and never refused.
+local function gameAllLevels()
+    return type(GetCVarBool) == "function" and GetCVarBool(Lfg.ALL_LEVELS) == true
+end
+
+local function followsGame()
+    local v = ns.Setting("allLevels")
+    return v ~= true and v ~= false
+end
+
+function Lfg.AllLevels()
+    if followsGame() then return gameAllLevels() end
+    return ns.Setting("allLevels") == true
+end
 
 -- The switch was flipped: the categories and activities are read again for the new
 -- filter and the open page is drawn again. Ticked activities are cleared, as the game's
@@ -343,19 +360,11 @@ function Lfg.SetAllLevels(on)
     Lfg.LevelsChanged()
 end
 
--- Earlier versions kept the switch in the game's CVar: a profile that had it on keeps
--- it on in its own setting. Once per profile; reading a CVar taints nothing.
-function ns.UpgradeLevels(p)
-    if type(p) ~= "table" or p.lfgLevels1 then return end
-    p.lfgLevels1 = true
-    if type(GetCVarBool) ~= "function" then return end
-    local ok, on = pcall(GetCVarBool, Lfg.ALL_LEVELS)
-    if not ok or on ~= true then return end
-    if type(p.modules) ~= "table" then p.modules = {} end
-    if type(p.modules.GroupFinder) ~= "table" then p.modules.GroupFinder = {} end
-    p.modules.GroupFinder.allLevels = true
-end
-DUI.DB.RegisterUpgrade(ns.UpgradeLevels)
+-- The game's own switch flipped (its window, or its search opened with every level):
+-- followed while Daylight UI's hasn't been flipped.
+DUI.RegisterEvent("CVAR_UPDATE", function(_, name)
+    if name == Lfg.ALL_LEVELS and ns.module and followsGame() then Lfg.LevelsChanged() end
+end)
 
 function Lfg.OptionsMenu(owner)
     local W = DUI.Widgets

@@ -1,7 +1,7 @@
 -- What Find a group's filters keep, and what they remember. The rules are LFG Forever's
 -- (its list panel), applied as soon as a filter changes instead of on the next search;
--- only the language pick goes to the server (C_LFGList.Search's language argument),
--- since a listing carries no language.
+-- only the languages go to the server (C_LFGList.Search's language argument), since a
+-- listing carries no language: a change there lights Refresh.
 --
 -- Every rule lets a listing through when it can't read what it needs (a secret or
 -- missing field), except "Only with" classes, which needs to see each class it asks
@@ -91,7 +91,13 @@ function Filters.Clean(t)
             for _, c in ipairs(Filters.Classes()) do if t[key][c] == true then s[key][c] = true end end
         end
     end
-    if type(t.levels) == "table" then s.levels = { min = level(t.levels.min), max = level(t.levels.max) } end
+    if type(t.levels) == "table" then
+        local lo, hi = level(t.levels.min), level(t.levels.max)
+        -- A low end above the high one comes down to it, as the game's level boxes do
+        -- (no high end: nothing to fix).
+        if hi > 0 and lo > hi then lo = hi end
+        s.levels = { min = lo, max = hi }
+    end
     if type(t.languages) == "table" then
         for code, on in pairs(t.languages) do
             if type(code) == "string" and on == true then s.languages[code] = true end
@@ -190,9 +196,31 @@ function Filters.Locked(offered)
     return locked
 end
 
+-- A language's name: the game's own word for it, else its English name (some clients
+-- have no LFG_LIST_LANGUAGE_* word), else the code. The two Chinese and the two
+-- Spanish share one LFG_LIST_LANGUAGE word, so those take the game's words that tell
+-- them apart.
+Filters.LANGUAGES = {
+    DEDE = { "LFG_LIST_LANGUAGE_DEDE", L["German"] },
+    ENUS = { "LFG_LIST_LANGUAGE_ENUS", L["English"] },
+    ESES = { "ESES", L["Spanish (EU)"] },
+    ESMX = { "ESMX", L["Spanish (Latin American)"] },
+    FRFR = { "LFG_LIST_LANGUAGE_FRFR", L["French"] },
+    ITIT = { "LFG_LIST_LANGUAGE_ITIT", L["Italian"] },
+    KOKR = { "LFG_LIST_LANGUAGE_KOKR", L["Korean"] },
+    PTBR = { "LFG_LIST_LANGUAGE_PTBR", L["Portuguese"] },
+    RURU = { "LFG_LIST_LANGUAGE_RURU", L["Russian"] },
+    ZHCN = { "LOCALE_DISPLAY_NAME_ZHCN", L["Chinese (Simplified)"] },
+    ZHTW = { "LOCALE_DISPLAY_NAME_ZHTW", L["Chinese (Traditional)"] },
+}
+
 function Filters.LanguageName(code)
-    local name = type(code) == "string" and _G["LFG_LIST_LANGUAGE_" .. string.upper(code)]
-    return (type(name) == "string" and name ~= "") and name or code
+    if type(code) ~= "string" then return code end
+    local up = string.upper(code)
+    local known = Filters.LANGUAGES[up]
+    local name = _G[known and known[1] or ("LFG_LIST_LANGUAGE_" .. up)]
+    if type(name) == "string" and name ~= "" then return name end
+    return known and known[2] or code
 end
 
 function Filters.LanguageOn(code, locked)
@@ -279,7 +307,7 @@ end
 local function groupRoles(r, s)
     if not (anyTrue(s.need, Filters.ROLES) or anyTrue(s.has, Filters.HAS)) then return true end
     local counts = r.counts
-    if type(counts) ~= "table" then return true end
+    if secret(counts) or type(counts) ~= "table" then return true end   -- never index a secret table
     local slots, read = nil, false
     for _, role in ipairs(Filters.ROLES) do
         local have = plain(counts[role])
@@ -363,8 +391,9 @@ function Filters.Changed()
     if ns.Panel then ns.Panel.Paint() end
 end
 
--- The level boxes: empty is 0. fix (Enter): a low end above the high one is lowered
--- to it; while typing it isn't, or "2" on the way to "20" would be rewritten.
+-- The level boxes: empty is 0. fix (Enter, or the box let go): a low end above the
+-- high one is lowered to it; while typing it isn't, or "2" on the way to "20" would be
+-- rewritten.
 function Filters.SetLevels(lo, hi, fix)
     lo, hi = level(tonumber(lo)), level(tonumber(hi))
     if fix ~= false and lo > 0 and hi > 0 and lo > hi then lo = hi end
@@ -372,8 +401,8 @@ function Filters.SetLevels(lo, hi, fix)
     Filters.Changed()
 end
 
--- Languages decide what the server sends: a change asks the server again, as a
--- click on the pick. Without a search behind it (nothing searched yet), Refresh lights.
+-- Languages decide what the server sends, so a change lights Refresh. Never a search
+-- from the menu's click: the game doesn't count it as the player's press.
 local function languagesMoved(before)
     local a, b = Filters.LanguageArg(before), Filters.LanguageArg()
     local function key(t)
@@ -392,7 +421,7 @@ function Filters.SetLanguage(code, on)
     if Filters.Locked()[code] then return end
     Filters.state.languages[code] = on == true or nil
     Filters.Changed()
-    if languagesMoved(before) and ns.Browse then ns.Browse.LanguagesChanged(true) end
+    if languagesMoved(before) and ns.Browse then ns.Browse.LanguagesChanged() end
 end
 
 function Filters.SetAllLanguages(on)
@@ -401,7 +430,7 @@ function Filters.SetAllLanguages(on)
     Filters.state.languages = {}
     if on then for _, code in ipairs(Filters.Offered()) do if not locked[code] then Filters.state.languages[code] = true end end end
     Filters.Changed()
-    if languagesMoved(before) and ns.Browse then ns.Browse.LanguagesChanged(true) end
+    if languagesMoved(before) and ns.Browse then ns.Browse.LanguagesChanged() end
 end
 
 -- Puts a whole set of filters in place (a saved set, Reset). Never searches: when
@@ -410,7 +439,7 @@ function Filters.Apply(s)
     local before = Filters.Copy(Filters.state)
     Filters.state = Filters.Clean(s)
     Filters.Changed()
-    if languagesMoved(before) and ns.Browse then ns.Browse.LanguagesChanged(false) end
+    if languagesMoved(before) and ns.Browse then ns.Browse.LanguagesChanged() end
 end
 
 -- Reset: every filter back to nothing narrowing, and the whisper additions emptied.

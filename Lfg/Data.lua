@@ -82,10 +82,9 @@ function Data.LevelColor(a)
     return Style.INK.VALUE
 end
 
--- The gear's "Show all levels", Daylight UI's own setting (Window.lua says why not the
--- game's CVar).
+-- The gear's "Show all levels" (Window.lua: Lfg.AllLevels).
 local function filterOff()
-    return ns.Setting ~= nil and ns.Setting("allLevels") == true
+    return ns.Window ~= nil and ns.Window.AllLevels() == true
 end
 
 -- A category's activities at the player's level (LFGUtil_GetFilteredActivities): the

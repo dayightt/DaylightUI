@@ -254,7 +254,6 @@ return {
         ["Legacy/Progress.lua"] = 1,
         ["Legacy/Trees.lua"] = 1,
         ["Lfg/Data.lua"] = 5,
-        ["Lfg/Window.lua"] = 1,
         ["Mail/Inbox.lua"] = 2,
         ["Mail/Ledger.lua"] = 1,
         ["Mail/LedgerPage.lua"] = 4,

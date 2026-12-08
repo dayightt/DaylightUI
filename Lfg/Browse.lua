@@ -65,18 +65,25 @@ function Browse.PickCategory()
     return cats[1] and cats[1].id or nil
 end
 
--- Like LFGBrowse_DoSearch: every activity in the category at the player's level.
--- Picking an activity only narrows what's shown (Browse.Render) and never searches
--- again, because the game blocked a search from the menu's click.
+-- Like LFGBrowse_DoSearch: the ticked activities, else every activity in the category
+-- at the player's level. only: the activities to ask for while nothing is ticked (your
+-- listing's); ticked ones always win, as LFG Forever's Search sends them. Picking an
+-- activity only narrows what's shown (Browse.Render) and never searches again,
+-- because the game blocked a search from the menu's click.
+local function sentWas(acts)
+    Browse.sent = {}
+    for _, id in ipairs(acts or {}) do Browse.sent[id] = true end
+end
+
 function Browse.Search(only)
     Browse.Restore()
     local cat = Browse.PickCategory()
     if cat ~= Browse.cat then Browse.acts = {} end
     Browse.cat = cat
     if not cat then return Browse.Render() end
+    if #Browse.acts > 0 then only = nil end
     local acts = only or (#Browse.acts > 0 and { unpack(Browse.acts) }) or Data().Filtered(cat)
-    Browse.sent = {}
-    for _, id in ipairs(acts) do Browse.sent[id] = true end
+    sentWas(acts)
     Browse.searching, Browse.failed, Browse.open = true, false, nil
     Browse.searched, Browse.ours, Browse.narrow, Browse.stale = true, true, only, nil
     -- No answer at all (the server dropped it): failed after Browse.TIMEOUT, so the
@@ -92,19 +99,18 @@ function Browse.Search(only)
 end
 
 -- The languages picked changed. The server answers only the languages it's asked
--- for, so a click on the pick asks again (when something was searched); otherwise
--- (a saved set, Reset) Refresh lights, as for a level change.
-function Browse.LanguagesChanged(clicked)
+-- for, so what's shown is out of date: Refresh lights, as for a level change.
+function Browse.LanguagesChanged()
     if not Browse.page then return end
-    if clicked and Browse.searched and Browse.cat and not Browse.searching then return Browse.Refresh() end
     if Browse.searched then
         Browse.stale = true
         Browse.PaintChips()
     end
 end
 
--- Refresh repeats what's shown (only the listing's activities while narrowed to them);
--- Show all searches the whole category. Two buttons, never one that changes meaning.
+-- Refresh repeats what's shown (the ticked activities, else only the listing's while
+-- narrowed to them); Show all searches the whole category. Two buttons, never one that
+-- changes meaning.
 function Browse.Refresh() Browse.Search(Browse.narrow) end
 function Browse.ShowAll() Browse.Search() end
 
@@ -131,6 +137,7 @@ function Browse.Listed(acts)
     if a then Browse.cat = a.categoryID end
     Browse.acts, Browse.open = {}, nil
     Browse.Remember()
+    sentWas(Browse.narrow)
     Browse.searching, Browse.failed, Browse.searched = true, false, true
     Browse.waitFor = (Browse.waitFor or 0) + 1
     local mine = Browse.waitFor
