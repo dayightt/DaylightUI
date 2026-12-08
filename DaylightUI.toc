@@ -111,6 +111,7 @@ Windows\Room.lua
 Windows\Follow.lua
 Windows\Swap.lua
 Windows\Parts.lua
+Windows\Side.lua
 Windows\Keys.lua
 Windows\Cast.lua
 Tour.lua
@@ -163,6 +164,8 @@ Inspect\Defaults.lua
 Inspect\Model.lua
 Inspect\Gear.lua
 Inspect\Talents.lua
+Inspect\Stats.lua
+Inspect\StatsPanel.lua
 Inspect\Window.lua
 Inspect\Options.lua
 Inspect\Module.lua

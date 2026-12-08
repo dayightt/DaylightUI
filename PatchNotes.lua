@@ -16,6 +16,7 @@ DUI.PatchNotes = {
         { "Group finder", "Friends and guild members are marked and listed first, and solo players can be sorted by level, class or role" },
         { "Group finder", "Filters beside the list: groups that need or have a role or class, players by role, level and class, playstyle and language, with sets you can save. Tick several dungeons at once and star your favorites" },
         { "Group finder", "A key to search again while the window is open (Key Bindings > Daylight UI)" },
+        { "Inspect", "A panel beside the inspect window adds up what their gear gives, like hit, crit, attack and spell power, stats and armor, next to yours. Show or hide it with the new button on the window's header" },
     }, changed = {
         { "Group finder", "A calmer list that leads with the player: name and level, then one line for the dungeon, zone and playstyle. A listing's age and size are in its tooltip" },
         { "Unit frames", "Portrait size now goes up to 250%, from 150% (Unit Frames > each frame > Portrait)" },
@@ -27,6 +28,7 @@ DUI.PatchNotes = {
         { "Cooldown Manager", "Slide over works for buffs the game has no icon for, like single seals: a buff that ran out gives up its spot, in fights too" },
         { "Action bars", "Controller buttons keep working when another add-on draws its own edges on them, instead of stopping with an error mid-fight" },
         { "NPC window", "Items the vendor shows in red, like food above your level, can be bought again" },
+        { "Loot rolls", "The winner's name shows in their own class color, not yours" },
         { "Unit frames", "Target of Target's name no longer runs under its health text when that shows more than a percent" },
         { "Tooltips", "An item's sell price no longer jumps from small to big a moment after the tooltip opens when it has item counts, junk or quest lines, and NPC and object tooltips with quest lines no longer redraw twice" },
         { "Fonts", "Russian and other non-Latin letters show in the options, chat, whispers, guild chat, the copy box and patch notes with the Game font, instead of empty boxes" },

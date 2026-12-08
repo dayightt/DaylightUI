@@ -30,6 +30,7 @@ local function home(f)
     if type(f.GetLeft) ~= "function" or type(f.GetTop) ~= "function" then return nil end
     local l, t = f:GetLeft(), f:GetTop()
     local w = num(f.goalW) and f.goalW or f:GetWidth()
+    if num(f.sideW) then w = w + f.sideW end   -- a panel hung on its right edge (Win.Side)
     local h = num(f.goalH) and f.goalH or f:GetHeight()
     if not (num(l) and num(t) and num(w) and num(h)) then return nil end
     local k = f:GetEffectiveScale() / UIParent:GetEffectiveScale()

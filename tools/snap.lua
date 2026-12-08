@@ -1024,6 +1024,55 @@ local RECIPES = {
         BW.Open(tab == "talents" and BW.TALENTS or BW.SPELLBOOK)
         return _G.DaylightUIBook
     end },
+    ["inspect-stats"] = { about = "the inspect window on a geared rogue with their stats beside it [hidden: the panel off]", world = "inspectworld",
+        before = function(IW)
+            local CW = require("charworld")
+            local function it(name, q, stats, set) return CW.item(name, { quality = q, level = 71, stats = stats, set = set }) end
+            IW.world({ stats = true, itemLevel = { target = 70.6 },
+                units = {
+                    player = { name = "Daylight", class = "WARRIOR", level = 60, isPlayer = true, guid = "Player-1" },
+                    target = { name = "Shadowstep", class = "ROGUE", level = 60, isPlayer = true, guid = "Player-2" },
+                },
+                sets = { [181] = { name = "Nightslayer Armor", items = { 1, 2, 3, 4, 5, 6, 7, 8 } },
+                    [143] = { name = "Devilsaur Armor", items = { 1, 2 } } },
+                char = { items = { Head = CW.item("Lionheart Helm", { quality = 4, stats = { ITEM_MOD_STRENGTH_SHORT = 18,
+                    ITEM_MOD_STAMINA_SHORT = 31, ITEM_MOD_HIT_RATING_SHORT = 10, ITEM_MOD_CRIT_RATING_SHORT = 14, RESISTANCE0_NAME = 565 } }) } },
+                gear = { target = {
+                    [1] = it("Nightslayer Cover", 4, { ITEM_MOD_AGILITY_SHORT = 20, ITEM_MOD_STAMINA_SHORT = 18, RESISTANCE0_NAME = 148 }, 181),
+                    [2] = it("Mark of Fordring", 3, { ITEM_MOD_CRIT_RATING_SHORT = 14, ITEM_MOD_ATTACK_POWER_SHORT = 26 }),
+                    [3] = it("Nightslayer Shoulder Pads", 4, { ITEM_MOD_AGILITY_SHORT = 18, ITEM_MOD_STAMINA_SHORT = 13, RESISTANCE0_NAME = 136 }, 181),
+                    [5] = it("Nightslayer Chestpiece", 4, { ITEM_MOD_AGILITY_SHORT = 20, ITEM_MOD_STAMINA_SHORT = 17, RESISTANCE0_NAME = 200 }, 181),
+                    [6] = it("Nightslayer Belt", 4, { ITEM_MOD_AGILITY_SHORT = 17, ITEM_MOD_STAMINA_SHORT = 10, RESISTANCE0_NAME = 105 }, 181),
+                    [7] = it("Devilsaur Leggings", 3, { ITEM_MOD_STAMINA_SHORT = 12, ITEM_MOD_ATTACK_POWER_SHORT = 46, ITEM_MOD_CRIT_RATING_SHORT = 14, RESISTANCE0_NAME = 152 }, 143),
+                    [8] = it("Nightslayer Boots", 4, { ITEM_MOD_AGILITY_SHORT = 13, ITEM_MOD_STAMINA_SHORT = 18, RESISTANCE0_NAME = 120 }, 181),
+                    [10] = it("Devilsaur Gauntlets", 3, { ITEM_MOD_STAMINA_SHORT = 9, ITEM_MOD_ATTACK_POWER_SHORT = 28, ITEM_MOD_CRIT_RATING_SHORT = 14, RESISTANCE0_NAME = 103 }, 143),
+                    [11] = it("Blackstone Ring", 3, { ITEM_MOD_STAMINA_SHORT = 6, ITEM_MOD_ATTACK_POWER_SHORT = 20, ITEM_MOD_HIT_RATING_SHORT = 10 }),
+                    [12] = it("Cutthroat's Signet", 3, { ITEM_MOD_AGILITY_SHORT = 14, ITEM_MOD_HIT_RATING_SHORT = 10, ITEM_MOD_STAMINA_SHORT = 8 }),
+                    [16] = it("Core Hound Tooth", 4, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 51, ITEM_MOD_ATTACK_POWER_SHORT = 20, ITEM_MOD_CRIT_RATING_SHORT = 14 }),
+                } } })()
+            local key = "Daylight-" .. tostring(GetRealmName and GetRealmName() or "")
+            DaylightUIDB.characters = { [key] = { install = "installed" } }
+        end, open = function(_, arg, IW)
+            local stub = require("stub")
+            if arg == "hidden" then DaylightUI:Set("Inspect", "stats", false) end
+            IW.Inspect("target")
+            for _ = 1, 40 do
+                stub.RunTimers()
+                DaylightUI.Win.Followers.Tick()
+                local d = DaylightUI.Win.Feel.Driver()
+                if d then stub.RunOnUpdate(d, 1 / 30) end
+                local m = DaylightUI.Motion.Driver()
+                if m then stub.RunOnUpdate(m, 1 / 30) end
+            end
+            local f = _G.DaylightUIInspect
+            f:ClearAllPoints()
+            f:SetPoint("CENTER", UIParent, "CENTER", -120, 0)
+            -- Crop to the window and the panel beside it.
+            local box = CreateFrame("Frame", nil, UIParent)
+            box:SetPoint("TOPLEFT", f, "TOPLEFT")
+            box:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 236, 0)
+            return box
+        end },
     craft = { about = "the profession window on Tailoring", world = "craftworld", before = function(PW)
         PW.world({})()
     end, open = function(_, _, PW)

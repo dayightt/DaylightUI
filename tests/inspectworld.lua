@@ -135,8 +135,8 @@ end
 
 -- spec: gear = { [unit] = { [slotId] = CW.item(...) } }, itemLevel = { [unit] = n },
 -- tree = BW.NewTree spec for the inspected tree (default: the Warrior's),
--- late = no links until IW.Arrive, units = stub.SetUnits table (default: you and a
--- target Warrior), enabled = the module's switch (default true), char = CW.world's
+-- sets = CW.SETS (item sets), late = no links until IW.Arrive, units = stub.SetUnits table (default: you and a
+-- target Warrior), enabled = the module's switch (default true), stats = its stats panel (nil: as an old profile), char = CW.world's
 -- spec, book = BW.world's spec.
 function IW.world(spec)
     spec = spec or {}
@@ -146,12 +146,21 @@ function IW.world(spec)
         IW.state = { calls = {}, gear = spec.gear or {}, itemLevel = spec.itemLevel or {}, ready = {}, late = spec.late }
         _G.InspectFrame = nil
         install()
+        -- Their items are found by the item calls too (stats, sets, info).
+        CW.others = function()
+            local out = {}
+            for unit, list in pairs(IW.state.gear) do
+                if IW.state.ready[unit] then out[#out + 1] = list end
+            end
+            return out
+        end
+        CW.SETS = spec.sets or {}
         BW.trees[IW.CONFIG] = BW.NewTree(spec.tree or {})
         stub.SetUnits(spec.units or {
             player = { name = "Me", class = "MAGE", level = 60, isPlayer = true, guid = "Player-1" },
             target = { name = "Garrick", lastName = "Stone", class = "WARRIOR", level = 60, isPlayer = true, guid = "Player-2" },
         })
-        DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { Inspect = { enabled = spec.enabled ~= false } } } } }
+        DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { Inspect = { enabled = spec.enabled ~= false, stats = spec.stats } } } } }
     end
 end
 
