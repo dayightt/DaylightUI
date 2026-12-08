@@ -278,8 +278,8 @@ T.test("lfg: the Who page still shows its own last results after a lookup", func
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- Whether a frame that registers during an event's dispatch still hears that event is
--- in no source (stub.MidDispatch), so this runs both ways.
+-- A frame registered during an event's dispatch doesn't hear it (seen in game); this
+-- runs the old way too, so the code never leans on either.
 for _, mode in ipairs({ "hears", "deaf" }) do
     T.test("lfg: a /who typed in chat during a lookup still opens the Who page (mid-dispatch " .. mode .. ")", function()
         local ns = load()

@@ -23,11 +23,11 @@
 --     come with them (a guild or zone holding the same words) is UNKNOWN:
 --     world{ whoExtra = rows } adds them. Anything else answers world{ who } or
 --     LW.WHO, and a /who typed in chat answers LW.CROWD (or LW.ChatWho's rows).
---     Whether an answer with SetWhoToUi off ever goes to chat lines instead of
---     WHO_LIST_UPDATE is UNKNOWN (no game Lua says; seen in game: a typed /who did
---     fire it and open the window): world{ smallToChat = true } sends an answer of
---     LW.WHO_TO_CHAT rows or fewer to chat, the default fires the event for every
---     answer. world{ whoHold = true } holds every answer until LW.WhoAnswer().
+--     With SetWhoToUi off an answer with no rows goes to chat lines only, no
+--     WHO_LIST_UPDATE (seen in game, `/dui lfgprobe whochat`); a big one
+--     fires the event (a typed /who opens the window, seen in game). One of 1 to
+--     LW.WHO_TO_CHAT rows is UNKNOWN: world{ smallToChat = true } sends it to chat,
+--     the default fires the event. world{ whoHold = true } holds every answer until LW.WhoAnswer().
 --   * The game's Who list (WhoList.lua LFGWhoListMixin) listens to WHO_LIST_UPDATE
 --     from its OnLoad and ends every answer with PanelTemplates_SetTab(LFGParentFrame,
 --     3) and ShowUIPanel(LFGParentFrame) when C_SocialUI.IsSystemEnabled() is false
@@ -249,11 +249,12 @@ local function whoRows(text, origin)
 end
 
 -- The server's answer arrives: the client's one result list is replaced, then it
--- comes as WHO_LIST_UPDATE (with world{ smallToChat }: a short answer with SetWhoToUi
--- off goes to chat instead).
+-- comes as WHO_LIST_UPDATE, or with SetWhoToUi off as chat lines when it has no rows
+-- (or, with world{ smallToChat }, a few).
 local function whoAnswer(q)
     S().whoResults = whoRows(q.text, q.origin)
-    if S().smallToChat and not S().whoToUi and #S().whoResults <= LW.WHO_TO_CHAT then
+    local n = #S().whoResults
+    if not S().whoToUi and (n == 0 or (S().smallToChat and n <= LW.WHO_TO_CHAT)) then
         record("WhoChat", q.text)
         return
     end
@@ -573,11 +574,9 @@ local function install()
         GetNumWhoResults = function() return #S().whoResults, #S().whoResults end,
         GetWhoInfo = function(i) return S().whoResults[i] end,
         SetWhoToUi = function(on) record("SetWhoToUi", on); S().whoToUi = on end,
-        -- Sorts the client's one list and answers with WHO_LIST_UPDATE. Inferred, not
-        -- stated: the game's own Sort menu calls only SortWho (WhoList.lua
-        -- LFGWhoListFilterUtil.InitSortOptions, SetSortChecked) and its list redraws
-        -- only on that event (LFGWhoListMixin:OnEvent), so the game's Sort would show
-        -- nothing without it.
+        -- Sorts the client's one list and answers with WHO_LIST_UPDATE (seen in game,
+        -- `/dui lfgprobe whosort`; the game's own Sort menu relies on it:
+        -- WhoList.lua InitSortOptions calls only SortWho).
         SortWho = function(mode, up)
             if issecretvalue(mode) then error("SortWho: secret argument", 2) end
             record("SortWho", mode, up)

@@ -25,3 +25,26 @@ T.test("FinishFade settles the feelOwner's windows", function()
     stub.feelOwner = nil
     T.eq(settled, f)
 end)
+
+-- A frame that registers while the event is being handed out misses it (seen in game);
+-- MidDispatch("hears") is the old way, for code that must work either way.
+for _, mode in ipairs({ "deaf", "hears" }) do
+    T.test("a frame registered during an event's dispatch: " .. mode, function()
+        stub.Reset()
+        if mode == "hears" then stub.MidDispatch(mode) end
+        local heard = 0
+        local a = CreateFrame("Frame")
+        local b = CreateFrame("Frame")
+        b:SetScript("OnEvent", function() heard = heard + 1 end)
+        -- B gave the event up and takes it back, as Lookup gives it back to the game's list.
+        b:RegisterEvent("WHO_LIST_UPDATE")
+        b:UnregisterEvent("WHO_LIST_UPDATE")
+        a:RegisterEvent("WHO_LIST_UPDATE")
+        a:SetScript("OnEvent", function() b:RegisterEvent("WHO_LIST_UPDATE") end)
+        stub.FireEvent("WHO_LIST_UPDATE")
+        T.eq(heard, mode == "deaf" and 0 or 1, "the first time")
+        stub.FireEvent("WHO_LIST_UPDATE")
+        T.eq(heard, mode == "deaf" and 1 or 2, "the next one")
+        T.eq(b:IsEventRegistered("WHO_LIST_UPDATE"), true)
+    end)
+end

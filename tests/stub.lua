@@ -542,7 +542,13 @@ local function checkEvent(e)
     if src:find("tests[/\\]") then return end
     error("Attempt to register unknown event \"" .. tostring(e) .. "\"", 3)
 end
-function Widget:RegisterEvent(e) checkEvent(e); self.__events[e] = true; listen(self, e) end
+-- Each registration keeps the count of registrations so far, so an event being handed
+-- out can pass over frames that joined after it started (stub.FireEvent).
+local registrations = 0
+local function registered(self, e)
+    if not self.__events[e] then registrations = registrations + 1; self.__events[e] = registrations end
+end
+function Widget:RegisterEvent(e) checkEvent(e); registered(self, e); listen(self, e) end
 -- stub.UnitEventsKeepPlayer(): a guess about the client, not seen in game, off
 -- unless a test turns it on (until the next stub.Reset). A unit event registered
 -- for a party or raid token keeps following the player who held that token
@@ -575,14 +581,14 @@ function stub.UnitEventsKeepPlayer()
 end
 function Widget:RegisterUnitEvent(e, ...)
     checkEvent(e)
-    self.__events[e] = true
+    registered(self, e)
     listen(self, e)
     self.__unitEvents[e] = { ... }
     if stub.unitEventsKeepPlayer then keepPlayers(self, e, ...) end
 end
 function Widget:UnregisterEvent(e) self.__events[e] = nil; self.__unitEvents[e] = nil end
 function Widget:UnregisterAllEvents() self.__events = {}; self.__unitEvents = {} end
-function Widget:IsEventRegistered(e) return self.__events[e] == true end
+function Widget:IsEventRegistered(e) return self.__events[e] ~= nil end
 function Widget:SetIgnoreParentAlpha(on) self.__ignoreParentAlpha = on and true or false end
 function Widget:IsIgnoringParentAlpha() return self.__ignoreParentAlpha == true end
 function Widget:SetSize(w, h) guard(self, "SetSize"); self.__w, self.__h = w, h end
@@ -2190,16 +2196,11 @@ function stub.FireEvent(event, ...)
     local b = byEvent[event]
     if not b then return end
     local list = b.list
-    -- Whether a frame that registers for an event while that same event is being
-    -- handed out still hears it is UNKNOWN: no game source says (LFG Forever's
-    -- wholookup.lua says the same). stub.MidDispatch("deaf") makes such a frame miss
-    -- it; the default lets it hear it when it comes later in the list. Code must work
-    -- both ways (tests/test_lfg_lookup.lua runs both).
-    local heard
-    if stub.midDispatch == "deaf" then
-        heard = {}
-        for _, f in ipairs(list) do if f.__events[event] then heard[f] = true end end
-    end
+    -- A frame that registers for an event while that same event is being handed out
+    -- does not hear it (no game source says; seen in game, `/dui lfgprobe
+    -- whoname`: a frame registered inside a WHO_LIST_UPDATE handler missed it).
+    -- stub.MidDispatch("hears") is the old way, for a test that must work either way.
+    local upTo = stub.midDispatch ~= "hears" and registrations or math.huge
     if b.dirty then
         -- Creation order, as a scan of every widget would find them. Widgets
         -- from an earlier world (stub.Reset) drop out.
@@ -2213,7 +2214,8 @@ function stub.FireEvent(event, ...)
     end
     for i = 1, #list do
         local f = list[i]
-        if f.__events[event] and f.__scripts.OnEvent and (not heard or heard[f]) then
+        local at = f.__events[event]
+        if at and at <= upTo and f.__scripts.OnEvent then
             local filter = f.__unitEvents[event]
             local pass = true
             if filter and #filter > 0 then
