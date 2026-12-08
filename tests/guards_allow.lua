@@ -104,6 +104,7 @@ return {
         ["BugReport.lua"] = 2,
         ["Character/Gear.lua"] = 8,
         ["Character/Model.lua"] = 8,
+        ["Inspect/Stats.lua"] = 2,   -- stat rates (secret under restrictions) and item info: reads the client may refuse
         ["Character/Pages/Character.lua"] = 1,
         ["Character/Pages/Pet.lua"] = 2,
         ["Character/Pages/PvP.lua"] = 5,

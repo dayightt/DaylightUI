@@ -18,7 +18,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "missingEnchants", label = "Missing enchants",
               desc = "An amber No enchant line under their gear that could carry an enchant but has none." },
             { type = "toggle", key = "stats", label = "Their stats beside the window",
-              desc = "A panel beside the inspect window adds up what their gear gives: hit, crit, attack and spell power, stats and armor, next to yours. The button on the window's header shows or hides it too." },
+              desc = "A panel beside the inspect window adds up what their gear gives: hit, crit, attack and spell power, stats and armor, with their attributes turned into what their class gets from them. The button on the window's header shows or hides it too." },
             DUI.NameStyleOption("inspect", "in the window's title"),
         } },
         { label = "Borders and background", items = lookRows },

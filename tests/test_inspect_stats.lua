@@ -2,7 +2,7 @@ local stub = require("stub")
 local CW = require("charworld")
 local IW = require("inspectworld")
 
--- The stats beside the inspect window: what their gear gives against yours
+-- The stats beside the inspect window: what their gear gives
 -- (Inspect/Stats.lua, Inspect/StatsPanel.lua, Windows/Side.lua).
 
 local function load(spec)
@@ -87,19 +87,89 @@ T.test("stats: every stat the game reports gets a row, an unknown key lands unde
     _G.ITEM_MOD_NEW_THING_SHORT = nil
 end)
 
-T.test("stats: vs you is their total minus yours, green up, soft red down", function()
+T.test("stats: only their gear, no comparison with yours", function()
     local _, _, side = opened({ gear = rogue(), sets = SETS, char = mine() })
-    local INK = DaylightUI.Style.INK
     local hit = row(side, "ITEM_MOD_HIT_RATING_SHORT")
     T.eq(hit.them:GetText(), "20")
-    T.eq(hit.diff:GetText(), "+15")
-    T.rgb({ hit.diff:GetTextColor() }, INK.GOOD)
-    local str = row(side, "ITEM_MOD_STRENGTH_SHORT")
-    T.truthy(str, "a stat only you have still shows, theirs 0")
-    T.eq(str.them:GetText(), "0")
-    T.eq(str.diff:GetText(), "-20")
-    T.rgb({ str.diff:GetTextColor() }, INK.DAMAGE)
     T.rgb({ hit.them:GetTextColor() }, { DaylightUI.Style.Pop() }, "their number pops")
+    T.isnil(hit.diff, "no vs you column")
+    T.isnil(side.panel.diffHead, "no vs you heading")
+    T.isnil(row(side, "ITEM_MOD_STRENGTH_SHORT"), "a stat only you have gets no row")
+end)
+
+-- The game's stat list can name one resistance twice, under its old and new name.
+T.test("stats: a resistance named twice on one item counts once, under one row", function()
+    local gear = rogue()
+    gear.target[15] = CW.item("Fireproof Cloak", { stats = { RESISTANCE2_NAME = 13, ITEM_MOD_FIRE_RESISTANCE_SHORT = 13 } })
+    local _, _, side = opened({ gear = gear, sets = SETS })
+    T.eq(row(side, "RESISTANCE2_NAME").them:GetText(), "13")
+    T.isnil(row(side, "ITEM_MOD_FIRE_RESISTANCE_SHORT"), "no second fire resistance row under Other")
+end)
+
+-- Their gear's attributes turned into what the character sheet shows, for their class.
+local function attrs(class, level, offhand)
+    local gear = { target = {
+        [1] = CW.item("Helm of Might", { stats = { ITEM_MOD_STRENGTH_SHORT = 50, ITEM_MOD_STAMINA_SHORT = 30 } }),
+        [7] = CW.item("Legplates", { stats = { ITEM_MOD_AGILITY_SHORT = 40, ITEM_MOD_INTELLECT_SHORT = 20 } }),
+        [17] = offhand,
+    } }
+    local units = {
+        player = { name = "Me", class = "MAGE", level = 60, isPlayer = true, guid = "Player-1" },
+        target = { name = "Garrick", class = class, level = level or 60, isPlayer = true, guid = "Player-2" },
+    }
+    return opened({ gear = gear, units = units })
+end
+local function num(side, key) local r = row(side, key); return r and r.them:GetText() end
+
+T.test("stats: a warrior's strength, agility and stamina turn into attack power, armor, health and crit", function()
+    local _, _, side = attrs("WARRIOR", 60, CW.item("Aegis", { loc = "INVTYPE_SHIELD" }))
+    T.eq(num(side, "ITEM_MOD_ATTACK_POWER_SHORT"), "100", "2 per strength")
+    T.eq(num(side, "ITEM_MOD_RANGED_ATTACK_POWER_SHORT"), "40", "1 per agility, ranged only")
+    T.eq(num(side, "RESISTANCE0_NAME"), "80", "2 armor per agility")
+    T.eq(num(side, "ITEM_MOD_BLOCK_VALUE_SHORT"), "2", "1 block value per 20 strength, with a shield")
+    T.eq(num(side, "HEALTH"), "300", "10 health per stamina")
+    T.isnil(row(side, "MANA"), "a warrior has no mana")
+    T.eq(num(side, "CRIT_PCT"), "2.0%", "20 agility per 1% at 60")
+    T.eq(num(side, "DODGE_PCT"), "2.0%")
+    T.isnil(row(side, "SPELL_CRIT_PCT"), "no spell crit from intellect for a warrior")
+    T.eq(row(side, "HEALTH").group, "attributes")
+end)
+
+T.test("stats: a rogue gets attack power from agility too, a mage mana and spell crit", function()
+    local _, _, side = attrs("ROGUE", 60)
+    T.eq(num(side, "ITEM_MOD_ATTACK_POWER_SHORT"), "90", "1 per strength and 1 per agility")
+    T.eq(num(side, "CRIT_PCT"), "1.4%", "29 agility per 1%")
+    T.isnil(row(side, "ITEM_MOD_BLOCK_VALUE_SHORT"), "no shield, no block value")
+    local _, _, mage = attrs("MAGE", 60)
+    T.eq(num(mage, "MANA"), "300", "15 mana per intellect")
+    T.eq(num(mage, "SPELL_CRIT_PCT"), "0.3%", "59.5 intellect per 1%")
+    T.eq(num(mage, "ITEM_MOD_ATTACK_POWER_SHORT"), "50", "1 per strength")
+end)
+
+T.test("stats: crit from agility below 60 only when the game can say (your class and level)", function()
+    local _, _, side = attrs("WARRIOR", 40)
+    T.isnil(row(side, "CRIT_PCT"), "a level 40 warrior's rate isn't known to a mage")
+    T.eq(num(side, "ITEM_MOD_ATTACK_POWER_SHORT"), "100", "attack power doesn't change with level")
+    _G.GetCritChanceFromStat = function(stat, n) return stat == 2 and n * 0.0005 or 0 end
+    _G.GetDodgeChanceFromAttribute = function() return 0 end
+    local _, _, mage = attrs("MAGE", 60)
+    T.eq(num(mage, "CRIT_PCT"), "2.0%", "your own class and level: the game's own rate (0.05 per agility)")
+    _G.GetCritChanceFromStat, _G.GetDodgeChanceFromAttribute = nil, nil
+end)
+
+T.test("stats: hovering a converted stat says what it came from", function()
+    local _, _, side = attrs("WARRIOR", 60)
+    local ap = row(side, "ITEM_MOD_ATTACK_POWER_SHORT")
+    T.eq(ap.piece.data.from[1].name, "From Strength")
+    T.eq(ap.piece.data.from[1].n, 100)
+end)
+
+T.test("stats: a key the game has no word for reads like one, a zero stat stays out", function()
+    local gear = rogue()
+    gear.target[2] = CW.item("Odd Choker", { stats = { ITEM_MOD_STRANGE_THING_SHORT = 3, ITEM_MOD_SPIRIT_SHORT = 0 } })
+    local _, _, side = opened({ gear = gear, sets = SETS })
+    T.eq(row(side, "ITEM_MOD_STRANGE_THING_SHORT").name:GetText(), "Strange Thing")
+    T.isnil(row(side, "ITEM_MOD_SPIRIT_SHORT"), "0 spirit is no stat")
 end)
 
 T.test("stats: late links add once", function()
@@ -165,7 +235,7 @@ T.test("stats: Room counts the panel", function()
     T.eq(f.sideW, 0, "none while hidden")
 end)
 
-T.test("stats: hovering a stat lists the items that give it, and yours", function()
+T.test("stats: hovering a stat lists the items that give it", function()
     local _, _, side = opened({ gear = rogue(), sets = SETS, char = mine() })
     local lines = {}
     local Tips = DaylightUI.Tips
@@ -177,6 +247,7 @@ T.test("stats: hovering a stat lists the items that give it, and yours", functio
     local all = table.concat(lines, "|")
     T.truthy(all:find("Nightslayer Cover", 1, true), all)
     T.truthy(all:find("Devilsaur Gauntlets", 1, true), all)
+    T.falsy(all:find("You=", 1, true), "nothing of yours: " .. all)
 end)
 
 T.test("stats: off with the game's window", function()
@@ -217,7 +288,6 @@ T.test("stats: hit and crit read from Equip lines, in percent like the tooltip, 
     local crit = row(side, "CRIT_PCT")
     T.truthy(crit, "crit in percent")
     T.eq(crit.them:GetText(), "1.0%")
-    T.eq(crit.diff:GetText(), "-1.0%", "you have 2%")
     T.eq(row(side, "HIT_PCT").them:GetText(), "2.0%", "melee and spell hit are one stat on Forever")
     T.eq(row(side, "SPELL_CRIT_PCT").them:GetText(), "1.0%")
     T.eq(row(side, "ITEM_MOD_ATTACK_POWER_SHORT").them:GetText(), "46", "a plain stat and an Equip one add up")

@@ -16,7 +16,7 @@ DUI.PatchNotes = {
         { "Group finder", "Friends and guild members are marked and listed first, and solo players can be sorted by level, class or role" },
         { "Group finder", "Filters beside the list: groups that need or have a role or class, players by role, level and class, playstyle and language, with sets you can save. Tick several dungeons at once and star your favorites" },
         { "Group finder", "A key to search again while the window is open (Key Bindings > Daylight UI)" },
-        { "Inspect", "A panel beside the inspect window adds up what their gear gives, like hit, crit, attack and spell power, stats and armor, next to yours. Show or hide it with the new button on the window's header" },
+        { "Inspect", "A panel beside the inspect window adds up what their gear gives, like hit, crit, attack and spell power, stats and armor, with their strength, agility, stamina and intellect turned into the attack power, crit, armor and health their class gets from them. Show or hide it with the new button on the window's header" },
     }, changed = {
         { "Group finder", "A calmer list that leads with the player: name and level, then one line for the dungeon, zone and playstyle. A listing's age and size are in its tooltip" },
         { "Unit frames", "Portrait size now goes up to 250%, from 150% (Unit Frames > each frame > Portrait)" },
