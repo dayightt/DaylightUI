@@ -718,7 +718,15 @@ function Custom.KeyOfAuraSpell(sid)
     return auraKeys[sid]
 end
 
--- The highest rank you know, or nil.
+-- The pet's spellbook. Your pet's own spells (Spell Lock, Seduction, Sacrifice)
+-- are only known there: asked without it, the client says you don't know them.
+local function petBank()
+    local banks = Enum and Enum.SpellBookSpellBank
+    return banks and banks.Pet or 1
+end
+
+-- The highest rank you know, or nil. A pet spell counts while the pet that has it
+-- is out.
 function Custom.Learned(id)
     local f = Custom.Family(id)
     if not f then return nil end
@@ -733,6 +741,13 @@ function Custom.Learned(id)
             for i = #f.ids, 1, -1 do
                 local ok, yes = pcall(known, f.ids[i])
                 if ok and plain(yes) == true then v = f.ids[i]; break end
+            end
+            if not v and not f.pet then
+                local bank = petBank()
+                for i = #f.ids, 1, -1 do
+                    local ok, yes = pcall(known, f.ids[i], bank)
+                    if ok and plain(yes) == true then v = f.ids[i]; break end
+                end
             end
         end
         learned[id] = v

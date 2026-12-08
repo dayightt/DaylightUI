@@ -3705,7 +3705,13 @@ _G.GetTotemInfo = function(slot)
     return true, "", 0, 0, 0, 1, spell
 end
 _G.C_SpellBook = _G.C_SpellBook or {}
-C_SpellBook.IsSpellKnown = function(id) return stub.knownSpells[id] == true end
+-- stub.knownPetSpells[id] = true: known in the pet's spellbook (bank 1) only, as
+-- the client answers for your pet's own spells.
+stub.knownPetSpells = {}
+C_SpellBook.IsSpellKnown = function(id, bank)
+    if bank == 1 then return stub.knownPetSpells[id] == true end
+    return stub.knownSpells[id] == true
+end
 _G.C_Spell = _G.C_Spell or {}
 -- stub.spells[id] = { name, desc } is what C_Spell says about a spell.
 C_Spell.GetSpellDescription = function(id) local s = stub.spells and stub.spells[id]; return s and s.desc or "" end

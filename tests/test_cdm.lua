@@ -4681,6 +4681,37 @@ T.test("cdm custom: Frenzy is offered and watched on your pet by the pet's buff"
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Your pet's own spells are known only in the pet's spellbook: asked without it,
+-- the client says you don't know Spell Lock (seen on Forever, 2026-12-08). They
+-- count as learned while the pet that has them is out, at its highest rank.
+T.test("cdm custom: a warlock's pet spells count as learned from the pet's spellbook", function()
+    loadWorld({ actionbars = true })
+    stub.SetUnits({ player = { class = "WARLOCK" }, pet = { name = "Felhunter" } })
+    local C = stub.actionbars.CdmCustom
+    stub.knownSpells = {}
+    stub.knownPetSpells = { [19244] = true, [19647] = true }
+    C.Forget()
+    local listed = {}
+    for _, e in ipairs(C.Tray()) do listed[e.id] = e end
+    T.truthy(listed.s19244, "Spell Lock is in the tray")
+    T.eq(C.Learned("s19244"), 19647, "its highest rank")
+    T.eq(C.SpellOf("s19244"), 19647)
+    T.eq(C.Track("s19244"), "cooldown")
+    T.truthy(C.Entry("s19244"), "drawn once placed")
+    T.falsy(listed.s6358, "Seduction isn't, with the Felhunter out")
+    -- The Succubus replaces it.
+    stub.knownPetSpells = { [6358] = true }
+    C.Forget()
+    listed = {}
+    for _, e in ipairs(C.Tray()) do listed[e.id] = e end
+    T.truthy(listed.s6358, "Seduction is in the tray")
+    T.falsy(listed.s19244, "Spell Lock left with the Felhunter")
+    T.falsy(C.Entry("s19244"))
+    stub.knownPetSpells = {}
+    C.Forget()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- A player's report: Improved Stormstrike placed as an icon showed no time,
 -- and its card says the game makes no icon for the buff. The game's row lists
 -- the passive talent (1223031); the buff is another spell, 1238931, that nobody
