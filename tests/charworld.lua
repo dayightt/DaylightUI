@@ -26,6 +26,17 @@ function CW.ItemId(x)
     return 10000 + n
 end
 
+-- An item's tooltip data lines: its name, its permanent enchant (type 15), then its
+-- Equip sentences (fields.equip = { "Improves your chance to hit by 1%." }). An item
+-- still loading (fields.loading) has its name only.
+function CW.TipLines(x)
+    local lines = { { type = 0, leftText = x.name } }
+    if x.loading then return lines end
+    if x.enchant then lines[#lines + 1] = { type = 15, leftText = string.format(ENCHANTED_TOOLTIP_LINE, x.enchant) } end
+    for _, text in ipairs(x.equip or {}) do lines[#lines + 1] = { type = 0, leftText = "Equip: " .. text } end
+    return lines
+end
+
 -- The game's English words for the stats items carry (GlobalStrings), and item sets.
 CW.STAT_WORDS = {
     ITEM_MOD_STRENGTH_SHORT = "Strength", ITEM_MOD_AGILITY_SHORT = "Agility", ITEM_MOD_STAMINA_SHORT = "Stamina",
@@ -180,16 +191,13 @@ local function installInventory()
     -- (TooltipDataLineType ItemEnchantmentPermanent = 15), worded through the
     -- game's GlobalStrings ENCHANTED_TOOLTIP_LINE ("Enchanted: %s").
     _G.ENCHANTED_TOOLTIP_LINE = _G.ENCHANTED_TOOLTIP_LINE or "Enchanted: %s"
+    _G.ITEM_SPELL_TRIGGER_ONEQUIP = _G.ITEM_SPELL_TRIGGER_ONEQUIP or "Equip:"
     _G.C_TooltipInfo = _G.C_TooltipInfo or {}
     C_TooltipInfo.GetInventoryItem = function(_, id)
         local x = it(id)
         if not x then return nil end
         CW.tipReads = (CW.tipReads or 0) + 1
-        local lines = { { type = 0, leftText = x.name } }
-        if x.enchant then
-            lines[2] = { type = 15, leftText = string.format(ENCHANTED_TOOLTIP_LINE, x.enchant) }
-        end
-        return { lines = lines }
+        return { lines = CW.TipLines(x) }
     end
     -- An empty ammo slot isn't nil in this client (in game it showed a gray box
     -- with "1"): it gives a count of 1 and something for its id. The game's own
@@ -238,7 +246,7 @@ local function installInventory()
     C_Item.GetItemStats = function(link)
         if issecretvalue(link) then error("bad argument: secret", 2) end
         local x = type(link) == "string" and find(link)
-        if not (x and x.stats) then return nil end
+        if not (x and x.stats) or x.loading then return nil end
         local out = {}
         for k, v in pairs(x.stats) do out[k] = v end
         return out

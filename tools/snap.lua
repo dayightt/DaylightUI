@@ -1027,7 +1027,8 @@ local RECIPES = {
     ["inspect-stats"] = { about = "the inspect window on a geared rogue with their stats beside it [hidden: the panel off]", world = "inspectworld",
         before = function(IW)
             local CW = require("charworld")
-            local function it(name, q, stats, set) return CW.item(name, { quality = q, level = 71, stats = stats, set = set }) end
+            local function it(name, q, stats, set, equip) return CW.item(name, { quality = q, level = 71, stats = stats, set = set, equip = equip }) end
+            local CRIT, HIT = "Improves your chance to get a critical strike by 1%.", "Improves your chance to hit by 1%."
             IW.world({ stats = true, itemLevel = { target = 70.6 },
                 units = {
                     player = { name = "Daylight", class = "WARRIOR", level = 60, isPlayer = true, guid = "Player-1" },
@@ -1036,19 +1037,19 @@ local RECIPES = {
                 sets = { [181] = { name = "Nightslayer Armor", items = { 1, 2, 3, 4, 5, 6, 7, 8 } },
                     [143] = { name = "Devilsaur Armor", items = { 1, 2 } } },
                 char = { items = { Head = CW.item("Lionheart Helm", { quality = 4, stats = { ITEM_MOD_STRENGTH_SHORT = 18,
-                    ITEM_MOD_STAMINA_SHORT = 31, ITEM_MOD_HIT_RATING_SHORT = 10, ITEM_MOD_CRIT_RATING_SHORT = 14, RESISTANCE0_NAME = 565 } }) } },
+                    ITEM_MOD_STAMINA_SHORT = 31, RESISTANCE0_NAME = 565 }, equip = { HIT, CRIT } }) } },
                 gear = { target = {
                     [1] = it("Nightslayer Cover", 4, { ITEM_MOD_AGILITY_SHORT = 20, ITEM_MOD_STAMINA_SHORT = 18, RESISTANCE0_NAME = 148 }, 181),
-                    [2] = it("Mark of Fordring", 3, { ITEM_MOD_CRIT_RATING_SHORT = 14, ITEM_MOD_ATTACK_POWER_SHORT = 26 }),
+                    [2] = it("Mark of Fordring", 3, { ITEM_MOD_ATTACK_POWER_SHORT = 26 }, nil, { "Improves your chance to get a critical strike by 1.0%." }),
                     [3] = it("Nightslayer Shoulder Pads", 4, { ITEM_MOD_AGILITY_SHORT = 18, ITEM_MOD_STAMINA_SHORT = 13, RESISTANCE0_NAME = 136 }, 181),
                     [5] = it("Nightslayer Chestpiece", 4, { ITEM_MOD_AGILITY_SHORT = 20, ITEM_MOD_STAMINA_SHORT = 17, RESISTANCE0_NAME = 200 }, 181),
                     [6] = it("Nightslayer Belt", 4, { ITEM_MOD_AGILITY_SHORT = 17, ITEM_MOD_STAMINA_SHORT = 10, RESISTANCE0_NAME = 105 }, 181),
-                    [7] = it("Devilsaur Leggings", 3, { ITEM_MOD_STAMINA_SHORT = 12, ITEM_MOD_ATTACK_POWER_SHORT = 46, ITEM_MOD_CRIT_RATING_SHORT = 14, RESISTANCE0_NAME = 152 }, 143),
+                    [7] = it("Devilsaur Leggings", 3, { ITEM_MOD_STAMINA_SHORT = 12, ITEM_MOD_ATTACK_POWER_SHORT = 46, RESISTANCE0_NAME = 152 }, 143, { CRIT }),
                     [8] = it("Nightslayer Boots", 4, { ITEM_MOD_AGILITY_SHORT = 13, ITEM_MOD_STAMINA_SHORT = 18, RESISTANCE0_NAME = 120 }, 181),
-                    [10] = it("Devilsaur Gauntlets", 3, { ITEM_MOD_STAMINA_SHORT = 9, ITEM_MOD_ATTACK_POWER_SHORT = 28, ITEM_MOD_CRIT_RATING_SHORT = 14, RESISTANCE0_NAME = 103 }, 143),
-                    [11] = it("Blackstone Ring", 3, { ITEM_MOD_STAMINA_SHORT = 6, ITEM_MOD_ATTACK_POWER_SHORT = 20, ITEM_MOD_HIT_RATING_SHORT = 10 }),
-                    [12] = it("Cutthroat's Signet", 3, { ITEM_MOD_AGILITY_SHORT = 14, ITEM_MOD_HIT_RATING_SHORT = 10, ITEM_MOD_STAMINA_SHORT = 8 }),
-                    [16] = it("Core Hound Tooth", 4, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 51, ITEM_MOD_ATTACK_POWER_SHORT = 20, ITEM_MOD_CRIT_RATING_SHORT = 14 }),
+                    [10] = it("Devilsaur Gauntlets", 3, { ITEM_MOD_STAMINA_SHORT = 9, ITEM_MOD_ATTACK_POWER_SHORT = 28, RESISTANCE0_NAME = 103 }, 143, { CRIT }),
+                    [11] = it("Blackstone Ring", 3, { ITEM_MOD_STAMINA_SHORT = 6, ITEM_MOD_ATTACK_POWER_SHORT = 20 }, nil, { HIT }),
+                    [12] = it("Cutthroat's Signet", 3, { ITEM_MOD_AGILITY_SHORT = 14, ITEM_MOD_STAMINA_SHORT = 8 }, nil, { HIT }),
+                    [16] = it("Core Hound Tooth", 4, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 51, ITEM_MOD_ATTACK_POWER_SHORT = 20 }, nil, { CRIT }),
                 } } })()
             local key = "Daylight-" .. tostring(GetRealmName and GetRealmName() or "")
             DaylightUIDB.characters = { [key] = { install = "installed" } }

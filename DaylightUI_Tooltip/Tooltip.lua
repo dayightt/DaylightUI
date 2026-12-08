@@ -1026,36 +1026,9 @@ function Tip.AddID(tip, label, id)
 end
 
 -- Short green stats, an idea from EasyGreenStats: an item's "Equip:" sentence in
--- a few words, "Equip: Improves your chance to hit by 1%." -> "+1% Hit".
--- English only (matches the game's sentences). Anything else (procs, use
--- effects, set bonuses) is left as is. Each entry is a pattern for the text
--- after "Equip: " and its short form (%1, %2 = captures). A percent may
--- have a decimal: Forever writes some as "1.0%".
-Tip.GREEN_STATS = {
-    { "^Improves your chance to hit with spells by (%d+%.?%d*)%%%.$", "+%1%% Spell Hit" },
-    { "^Improves your chance to get a critical strike with spells by (%d+%.?%d*)%%%.$", "+%1%% Spell Crit" },
-    { "^Improves your chance to hit by (%d+%.?%d*)%%%.$", "+%1%% Hit" },
-    { "^Improves your chance to get a critical strike by (%d+%.?%d*)%%%.$", "+%1%% Crit" },
-    { "^Increases your attack speed by (%d+%.?%d*)%%%.$", "+%1%% Attack Speed" },
-    { "^Increases damage and healing done by magical spells and effects by up to (%d+)%.$", "+%1 Spell Power" },
-    { "^Increases healing done by spells and effects by up to (%d+)%.$", "+%1 Healing" },
-    { "^Increases healing done by up to (%d+) and damage done by up to (%d+) for all magical spells and effects%.$", "+%1 Healing\n+%2 Spell Damage" },
-    { "^Increases damage done by (%a+) spells and effects by up to (%d+)%.$", "+%2 %1 Damage" },
-    { "^Restores (%d+) mana per 5 sec%.$", "+%1 Mana per 5 sec" },
-    { "^Restores (%d+) health per 5 sec%.$", "+%1 Health per 5 sec" },
-    { "^Restores (%d+) health every 5 sec%.$", "+%1 Health per 5 sec" },
-    { "^Increases attack power by (%d+)%.$", "+%1 Attack Power" },
-    { "^Increases ranged attack power by (%d+)%.$", "+%1 Ranged Attack Power" },
-    { "^%+(%d+) Attack Power%.$", "+%1 Attack Power" },
-    { "^%+(%d+) ranged Attack Power%.$", "+%1 Ranged Attack Power" },
-    { "^Increased Defense %+(%d+)%.$", "+%1 Defense" },
-    { "^Increases your chance to dodge an attack by (%d+%.?%d*)%%%.$", "+%1%% Dodge" },
-    { "^Increases your chance to parry an attack by (%d+%.?%d*)%%%.$", "+%1%% Parry" },
-    { "^Increases your chance to block attacks with a shield by (%d+%.?%d*)%%%.$", "+%1%% Block" },
-    { "^Increases the block value of your shield by (%d+)%.$", "+%1 Block Value" },
-    { "^Decreases the magical resistances of your spell targets by (%d+)%.$", "+%1 Spell Penetration" },
-    { "^Increased ([%a%- ]+) %+(%d+)%.$", "+%2 %1 Skill" },
-}
+-- a few words, "Equip: Improves your chance to hit by 1%." -> "+1% Hit". The list is
+-- the core's (DUI.ItemStats), shared with the inspect window's stats panel.
+Tip.GREEN_STATS = DUI.ItemStats.SENTENCES
 
 -- Short form of one tooltip line (plain text; ShortenStats colors it), or nil to leave it.
 function Tip.ShortStat(text)
@@ -1065,12 +1038,7 @@ function Tip.ShortStat(text)
 end
 
 -- The same for an effect's own words (after "Equip:", or a set bonus's), or nil.
-function Tip.ShortText(rest)
-    if type(rest) ~= "string" then return nil end
-    for _, s in ipairs(Tip.GREEN_STATS) do
-        if rest:find(s[1]) then return (rest:gsub(s[1], s[2])) end
-    end
-end
+function Tip.ShortText(rest) return DUI.ItemStats.Short(rest) end
 
 -- A color per stat: each school (damage and resistance) by its element, melee
 -- stats warm, caster stats blue and violet, defense steel, healing and health

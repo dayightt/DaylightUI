@@ -35,6 +35,7 @@ Style.lua
 ShellGlow.lua
 Palette.lua
 Tips.lua
+ItemStats.lua
 GameFonts.lua
 DamageText.lua
 Motion.lua

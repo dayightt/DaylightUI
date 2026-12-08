@@ -14,20 +14,22 @@ ns.Stats = Stats
 local secret = DUI.IsSecret
 
 -- Stat keys are the game's own global string names (C_Item.GetItemStats), so a label
--- is always the game's word in the client's language. Keys not listed here still
--- show, under Other.
+-- is the game's word in the client's language, and Daylight UI's own for what the
+-- Equip sentences give in percent (DUI.ItemStats). Keys not listed here still show,
+-- under Other.
 DUI.WithLanguage(function()
     Stats.GROUPS = {
-        { id = "attack", label = L["Attack"], keys = { "ITEM_MOD_ATTACK_POWER_SHORT", "ITEM_MOD_RANGED_ATTACK_POWER_SHORT",
+        { id = "attack", label = L["Attack"], keys = { "HIT_PCT", "CRIT_PCT", "HASTE_PCT", "ITEM_MOD_ATTACK_POWER_SHORT", "ITEM_MOD_RANGED_ATTACK_POWER_SHORT",
             "ITEM_MOD_HIT_RATING_SHORT", "ITEM_MOD_HIT_MELEE_RATING_SHORT", "ITEM_MOD_HIT_RANGED_RATING_SHORT",
             "ITEM_MOD_CRIT_RATING_SHORT", "ITEM_MOD_CRIT_MELEE_RATING_SHORT", "ITEM_MOD_CRIT_RANGED_RATING_SHORT",
             "ITEM_MOD_HASTE_RATING_SHORT", "ITEM_MOD_EXPERTISE_RATING_SHORT", "ITEM_MOD_ARMOR_PENETRATION_RATING_SHORT" } },
-        { id = "spell", label = L["Spell"], keys = { "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT",
+        { id = "spell", label = L["Spell"], keys = { "SPELL_CRIT_PCT", "ITEM_MOD_SPELL_POWER_SHORT", "ITEM_MOD_SPELL_DAMAGE_DONE_SHORT",
             "ITEM_MOD_SPELL_HEALING_DONE_SHORT", "ITEM_MOD_HIT_SPELL_RATING_SHORT", "ITEM_MOD_CRIT_SPELL_RATING_SHORT",
             "ITEM_MOD_MANA_REGENERATION_SHORT", "ITEM_MOD_SPELL_PENETRATION_SHORT" } },
         { id = "attributes", label = L["Attributes"], keys = { "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_AGILITY_SHORT",
             "ITEM_MOD_STAMINA_SHORT", "ITEM_MOD_INTELLECT_SHORT", "ITEM_MOD_SPIRIT_SHORT" } },
         { id = "defense", label = L["Defense"], keys = { "RESISTANCE0_NAME", "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT",
+            "DODGE_PCT", "PARRY_PCT", "BLOCK_PCT",
             "ITEM_MOD_DODGE_RATING_SHORT", "ITEM_MOD_PARRY_RATING_SHORT", "ITEM_MOD_BLOCK_RATING_SHORT",
             "ITEM_MOD_BLOCK_VALUE_SHORT", "RESISTANCE6_NAME", "RESISTANCE2_NAME", "RESISTANCE3_NAME", "RESISTANCE4_NAME",
             "RESISTANCE5_NAME", "RESISTANCE1_NAME" } },
@@ -45,33 +47,66 @@ function Stats.GroupOf(key)
     for _, g in ipairs(Stats.GROUPS) do
         for _, k in ipairs(g.keys) do if k == key then return g.id end end
     end
+    if key:find("^SCHOOL_") then return "spell" end
+    if key:find("^SKILL_") then return "attack" end
     return "other"
 end
 
+function Stats.IsPercent(key) return DUI.ItemStats.PERCENT[key] == true end
+
 function Stats.Label(key)
+    local own = DUI.ItemStats.Label(key)
+    if own then return own end
     local word = _G[key]
     if type(word) == "string" and word ~= "" and not secret(word) then return word end
     return (key:gsub("^ITEM_MOD_", ""):gsub("_SHORT$", ""):gsub("_", " "):lower())
 end
 
--- An item's stats, kept per link (links of the same item with another enchant differ).
+-- The words after "Equip:" on a worn item's tooltip, and whether the tooltip had
+-- loaded (more than its name).
+local function equipLines(unit, slot)
+    local get = C_TooltipInfo and C_TooltipInfo.GetInventoryItem
+    if not (get and unit and slot) then return {}, false end
+    local data = get(unit, slot)
+    local lines = type(data) == "table" and type(data.lines) == "table" and data.lines or {}
+    local out = {}
+    for _, line in ipairs(lines) do
+        local words = DUI.ItemStats.EquipWords(line.leftText)
+        if words then out[#out + 1] = words end
+    end
+    return out, #lines > 1
+end
+
+-- An item's stats: the game's stat list, with its Equip sentences over it. The same
+-- bonus can be in both (a number in the list, a sentence on the tooltip): the
+-- sentence wins, and a percent one leaves out the list's number for it
+-- (DUI.ItemStats.COVERS), so nothing counts twice. Kept per link once the item has
+-- loaded (links of the same item with another enchant differ).
 Stats.cache = {}
-function Stats.Of(link)
+function Stats.Of(link, unit, slot)
     if type(link) ~= "string" or secret(link) then return nil end
     local got = Stats.cache[link]
-    if got ~= nil then return got or nil end
+    if got then return got end
     local get = C_Item and C_Item.GetItemStats
     local raw = type(get) == "function" and get(link) or nil
     local out = {}
     if type(raw) == "table" then
         for key, n in pairs(raw) do
-            if type(key) == "string" and type(n) == "number" and not Stats.SKIP[key] and not key:find("^EMPTY_SOCKET") then
+            if type(key) == "string" and type(n) == "number" and not secret(n) and not Stats.SKIP[key]
+                and not key:find("^EMPTY_SOCKET") then
                 out[key] = n
             end
         end
     end
-    -- An item still loading reports nothing: ask again next time.
-    if next(out) or type(raw) == "table" then Stats.cache[link] = out end
+    local lines, loaded = equipLines(unit, slot)
+    local said = {}
+    for _, words in ipairs(lines) do DUI.ItemStats.Read(words, said) end
+    for key, n in pairs(said) do
+        for _, other in ipairs(DUI.ItemStats.COVERS[key] or {}) do out[other] = nil end
+        out[key] = n
+    end
+    -- An item still loading has no stats and a bare tooltip yet: read it again next time.
+    if type(raw) == "table" and loaded then Stats.cache[link] = out end
     return out
 end
 
@@ -116,8 +151,8 @@ local function setInfo(id)
     return type(name) == "string" and name or nil, type(items) == "table" and #items or nil
 end
 
--- Gear.All's entries summed: totals by key, the items behind each, and the sets worn.
-function Stats.Sum(all)
+-- Gear.All's entries for unit summed: totals by key, the items behind each, and the sets worn.
+function Stats.Sum(all, unit)
     local totals, from, sets, byId = {}, {}, {}, {}
     local function add(key, n, e)
         totals[key] = (totals[key] or 0) + n
@@ -126,7 +161,7 @@ function Stats.Sum(all)
     end
     for key, e in pairs(all) do
         if not e.empty and e.link and not Stats.NO_SLOTS[key] then
-            for k, n in pairs(Stats.Of(e.link) or {}) do add(k, n, e) end
+            for k, n in pairs(Stats.Of(e.link, unit, e.id) or {}) do add(k, n, e) end
             for k, n in pairs(Stats.FromEnchant(e.enchant)) do add(k, n, e) end
             local id = setOf(e.link)
             if id then
@@ -150,5 +185,5 @@ function Stats.Sum(all)
 end
 
 function Stats.Read(unit)
-    return Stats.Sum(DUI.Char.Gear.All(nil, unit))
+    return Stats.Sum(DUI.Char.Gear.All(nil, unit), unit)
 end

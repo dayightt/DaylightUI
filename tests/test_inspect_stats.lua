@@ -193,6 +193,50 @@ T.test("stats: setting off, the window opens without it", function()
     T.eq(f.sideW, 0)
 end)
 
+-- On Forever hit and crit are Equip sentences in percent ("Equip: Improves your chance
+-- to get a critical strike by 1.0%."), shown "+1.0% Crit" on the tooltip; the game's
+-- stat list may hold a number of its own for the same bonus.
+local function percents()
+    return { target = {
+        [2] = CW.item("Mark of Fordring", { stats = { ITEM_MOD_ATTACK_POWER_SHORT = 26, ITEM_MOD_CRIT_RATING_SHORT = 14 },
+            equip = { "Improves your chance to get a critical strike by 1.0%." } }),
+        [11] = CW.item("Blackstone Ring", { stats = { ITEM_MOD_STAMINA_SHORT = 6, ITEM_MOD_HIT_RATING_SHORT = 10 },
+            equip = { "Improves your chance to hit by 1%.", "Increases attack power by 20." } }),
+        [12] = CW.item("Band of Accuria", { stats = { ITEM_MOD_HIT_RATING_SHORT = 26 },
+            equip = { "Improves your chance to hit with spells by 1.0%." } }),
+        [3] = CW.item("Mantle of Prophecy", { stats = { ITEM_MOD_SPELL_POWER_SHORT = 33 },
+            equip = { "Increases damage and healing done by magical spells and effects by up to 33.",
+                "Improves your chance to get a critical strike with spells by 1%." } }),
+        [13] = CW.item("Odd Charm", { stats = { ITEM_MOD_HIT_RATING_SHORT = 7 } }),
+    } }
+end
+
+T.test("stats: hit and crit read from Equip lines, in percent like the tooltip, never counted twice", function()
+    local _, _, side = opened({ gear = percents(), char = { items = { Head = CW.item("Lionheart Helm",
+        { equip = { "Improves your chance to get a critical strike by 2%." } }) } } })
+    local crit = row(side, "CRIT_PCT")
+    T.truthy(crit, "crit in percent")
+    T.eq(crit.them:GetText(), "1.0%")
+    T.eq(crit.diff:GetText(), "-1.0%", "you have 2%")
+    T.eq(row(side, "HIT_PCT").them:GetText(), "2.0%", "melee and spell hit are one stat on Forever")
+    T.eq(row(side, "SPELL_CRIT_PCT").them:GetText(), "1.0%")
+    T.eq(row(side, "ITEM_MOD_ATTACK_POWER_SHORT").them:GetText(), "46", "a plain stat and an Equip one add up")
+    T.eq(row(side, "ITEM_MOD_SPELL_POWER_SHORT").them:GetText(), "33", "the same bonus in both lists counts once")
+    T.isnil(row(side, "ITEM_MOD_CRIT_RATING_SHORT"), "no crit number beside the percent")
+    T.eq(row(side, "ITEM_MOD_HIT_RATING_SHORT").them:GetText(), "7", "an item with hit only as a number keeps it")
+end)
+
+T.test("stats: an item still loading is read again once it has loaded", function()
+    local gear = percents()
+    gear.target[2].loading = true
+    local ns, _, side = opened({ gear = gear })
+    T.isnil(row(side, "CRIT_PCT"), "nothing to read yet")
+    gear.target[2].loading = nil
+    ns.Window.Refill()
+    frame(40)
+    T.eq(row(side, "CRIT_PCT").them:GetText(), "1.0%")
+end)
+
 -- Existing players: the panel is new, so a profile from before keeps the window as it was.
 T.test("stats: an old profile keeps the window as it was, a new one has the panel", function()
     local Check = require("release_check")

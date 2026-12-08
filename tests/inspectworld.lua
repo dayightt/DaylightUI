@@ -118,9 +118,7 @@ local function install()
         if unit == "player" or unit == nil then return tip(unit, id) end
         local x = theirs(unit, id)
         if not x then return nil end
-        local lines = { { type = 0, leftText = x.name } }
-        if x.enchant then lines[2] = { type = 15, leftText = string.format(ENCHANTED_TOOLTIP_LINE, x.enchant) } end
-        return { lines = lines }
+        return { lines = CW.TipLines(x) }
     end
     local level = C_Item.GetDetailedItemLevelInfo
     C_Item.GetDetailedItemLevelInfo = function(link)

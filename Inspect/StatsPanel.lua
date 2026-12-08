@@ -24,7 +24,14 @@ local function fmt(n)
     return tostring(n)
 end
 
-local function signed(n) return (n > 0 and "+" or "") .. fmt(n) end
+-- Hit and crit are in percent, like the item tooltips: one decimal ("1.0%").
+local function pct(n)
+    if type(n) ~= "number" then return "" end
+    return string.format("%.1f%%", n)
+end
+local function fmtOf(key) return ns.Stats.IsPercent(key) and pct or fmt end
+
+local function signed(n, f) return (n > 0 and "+" or "") .. f(n) end
 
 -- One stat: name on the left, their number, then the difference.
 local function makeStat(parent)
@@ -60,9 +67,10 @@ function Panel.Tip(b)
         for _, line in ipairs(Panel.SetLines(d.set)) do Tips.Text(line.text, line.on and Style.INK.GOOD or Style.INK.OFF) end
     else
         Tips.Title(ns.Stats.Label(d.key))
-        for _, it in ipairs(d.from or {}) do Tips.Line(it.name or "", fmt(it.n)) end
+        local f = fmtOf(d.key)
+        for _, it in ipairs(d.from or {}) do Tips.Line(it.name or "", f(it.n)) end
         Tips.Gap()
-        Tips.Line(L["You"], fmt(d.mine))
+        Tips.Line(L["You"], f(d.mine))
     end
     Tips.Flush()
     GameTooltip:Show()
@@ -110,9 +118,9 @@ local function build(p)
 end
 
 -- Who was last filled in: a new player counts up from zero, late links from before.
-local function counter(fs, n, fresh, M)
-    if fresh then M.CountTo(fs, nil, fmt); M.CountTo(fs, 0, fmt) end
-    M.CountTo(fs, n, fmt)
+local function counter(fs, n, fresh, M, f)
+    if fresh then M.CountTo(fs, nil, f); M.CountTo(fs, 0, f) end
+    M.CountTo(fs, n, f)
 end
 
 local function fill(p)
@@ -151,10 +159,11 @@ local function fill(p)
                 b.data = { key = key, from = theirs.from[key], mine = me }
                 b.name:SetText(ns.Stats.Label(key))
                 Style.InkText(b.name, "LABEL")
-                counter(b.them, them, fresh, M)
+                local f = fmtOf(key)
+                counter(b.them, them, fresh, M, f)
                 Style.InkText(b.them, "pop")
-                local d = them - me
-                b.diff:SetText(d ~= 0 and signed(d) or "")
+                local d = math.floor((them - me) * 10 + 0.5) / 10   -- percents add up in tenths
+                b.diff:SetText(d ~= 0 and signed(d, f) or "")
                 Style.InkText(b.diff, d > 0 and "GOOD" or "DAMAGE")
                 p.drawn[#p.drawn + 1] = { key = key, group = g.id, piece = b, name = b.name, them = b.them, diff = b.diff }
             end
