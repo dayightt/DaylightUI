@@ -1240,8 +1240,9 @@ function Rows.Update()
             end
             -- Daylight UI's aura holder (icon or bar). Whether its buff is up is the
             -- game's own item's to say, else the holder's where it really knows
-            -- (CdmAuras.Knows). A buff nothing can tell about is drawn and nothing
-            -- more: every option that needs its state stays off.
+            -- (CdmAuras.Knows). With no game item at all (its row hidden, a buff the
+            -- game's layout leaves out, a seal of its own), the holder's own client
+            -- button is the word (CdmAuras.CanSay), so its options work all the same.
             local holder = item and ns.CdmAuras and (HOLDS[drawn[id]] and item
                 or drawn[id] == "aura and cooldown icon" and ns.CdmAuras.Frame(id))
             local closedNow = false
@@ -1257,6 +1258,9 @@ function Rows.Update()
                     up = ns.CdmAuras.Read(holder)
                     knows = up ~= nil
                 end
+                local selfWord = not knows and not hasRow and ns.CdmAuras.CanSay(holder)
+                holder.selfWord = selfWord or nil
+                if selfWord then knows = true end
                 tracked[id] = knows or hasRow
                 local hide = knows and Fx.Get(p, "hideActive") == true
                 local sound = knows and Fx.Get(p, "buffSound") ~= "none"

@@ -15,6 +15,10 @@ DUI.PatchNotes = {
         { "Unit frames", "Portrait size now goes up to 250%, from 150% (Unit Frames > each frame > Portrait)" },
         { "Unit frames", "If your portraits show class icons, the What's new window asks once whether NPCs should show the new NPC icons too. Nothing changes until you pick" },
     }, fixed = {
+        { "Cooldown Manager", "Bars follow the Smooth bars setting and slide instead of jumping" },
+        { "Cooldown Manager", "Bars and icons no longer fade in again every time a fight starts" },
+        { "Cooldown Manager", "Slide over works for buffs the game has no icon for, like single seals: a buff that ran out gives up its spot, in fights too" },
+        { "Action bars", "Controller buttons keep working when another add-on draws its own edges on them, instead of stopping with an error mid-fight" },
         { "NPC window", "Items the vendor shows in red, like food above your level, can be bought again" },
         { "Unit frames", "Target of Target's name no longer runs under its health text when that shows more than a percent" },
         { "Tooltips", "An item's sell price no longer jumps from small to big a moment after the tooltip opens when it has item counts, junk or quest lines, and NPC and object tooltips with quest lines no longer redraw twice" },

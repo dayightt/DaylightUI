@@ -4423,7 +4423,9 @@ T.test("cdm recast glow: lights when the next cast would land as the debuff ends
     AB.CdmRows.Refresh(); stub.RunTimers()
     local h = shape == "bar" and AB.CdmBars.AuraFrame(41) or AB.CdmAuras.Frame(41)
     T.truthy(h.wantsClip, "it times its debuff from your cast")
-    T.falsy(h.wantsUp, "and asks nobody whether it's up")
+    -- With no game item, its own button answers (Slide over is on by default);
+    -- the recast glow below must still run on the cast's clock alongside it.
+    T.truthy(h.selfWord, "its own button says whether it's up")
     stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 141)
     AB.CdmRows.Refresh(); stub.RunTimers()
     T.falsy(AB.CdmEffects.GlowShown(h), "18 s left: not yet")

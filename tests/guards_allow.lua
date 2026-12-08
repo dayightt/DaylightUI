@@ -131,7 +131,7 @@ return {
         ["DaylightUI_ActionBars/CdmCustom.lua"] = 17,
         ["DaylightUI_ActionBars/CdmData.lua"] = 1,
         ["DaylightUI_ActionBars/CdmEditor.lua"] = 2,
-        ["DaylightUI_ActionBars/CdmEffects.lua"] = 15,
+        ["DaylightUI_ActionBars/CdmEffects.lua"] = 14,
         ["DaylightUI_ActionBars/CdmImport.lua"] = 10,
         ["DaylightUI_ActionBars/CdmOwn.lua"] = 11,
         ["DaylightUI_ActionBars/CdmRows.lua"] = 2,
