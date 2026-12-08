@@ -707,7 +707,11 @@ local RECIPES = {
     glowwelcome = { about = "the 2.7.0 welcome's border glow slide, as a returning player meets it", open = function(DUI)
         DUI.Welcome.Show(5); stub.RunTimers(); return _G.DaylightUIInstaller
     end },
-    welcome = { about = "the 2.0 welcome's news slide, as a returning player meets it [instant: the instant casts slide, an instant playing]", open = function(DUI, arg)
+    welcome = { about = "the 2.0 welcome's news slide, as a returning player meets it [instant: the instant casts slide, an instant playing] [npc: the NPC icons slide]", open = function(DUI, arg)
+        if arg == "npc" then
+            DUI:Set("UnitFrames", "portraits.npc", false)
+            DUI.Welcome.Show(7); stub.RunTimers(); return _G.DaylightUIInstaller
+        end
         if arg ~= "instant" then DUI.Welcome.Show(); stub.RunTimers(); return _G.DaylightUIInstaller end
         DUI.Welcome.Show(6)
         stub.RunTimers()
@@ -754,8 +758,32 @@ local RECIPES = {
             stub.RunTimers()
             return _G.LootFrame
         end, play = function(_, _, LW) LW.Take(_G.LootFrame, 3) end },
-    rolls = { about = "loot roll cards: one waiting on you, one picked, one won [raid: one card, 40 players, 16 picked]", world = "rollworld",
+    rolls = { about = "loot roll cards: one waiting on you, one picked, one won [raid: one card, 40 players, 16 picked] [glow|neon: with that border glow on]", world = "rollworld",
         before = function(RW) RW.Install(); RW.GameFrames() end, open = function(DUI, mode, RW)
+            if mode == "glow" or mode == "neon" then
+                local style = mode == "neon" and "neon" or "soft"
+                DUI:Set("general", "glow", style)
+                DUI:Set("general", "glowPx", DUI.ShellGlow.PRESETS[style].px)
+                DUI:Set("general", "glowAlpha", DUI.ShellGlow.PRESETS[style].a)
+                -- A player's look: a black border at 0.8, big corners, no shadow, Light the border off.
+                DUI:Set("general", "borderPx", 4)
+                DUI:Set("general", "cornerPx", 24)
+                DUI:Set("general", "shadowPx", 0)
+                DUI:Set("general", "shadowAlpha", 0)
+                DUI:Set("general", "heavyBorder", false)
+                DUI:Set("general", "borderColor", "custom")
+                DUI:Set("general", "borderCustom", { 0, 0, 0 })
+                DUI:Set("general", "borderAlpha", 0.8)
+                DUI:Set("general", "glowLit", false)
+                DUI:Set("general", "glowAlpha", 0.75)
+                DUI:Set("general", "glowPx", 9)
+                DUI:Set("general", "glowColor", "accent")
+                DUI:Set("general", "accent", "customGradient")
+                DUI:Set("general", "accentGradient.count", 2)
+                DUI:Set("general", "accentGradient.c1", { 0.506, 0.227, 0.675 })
+                DUI:Set("general", "accentGradient.c2", { 0.255, 0.631, 0.643 })
+                mode = nil
+            end
             stub.RunTimers()
             if mode == "raid" then
                 local raid = {}
@@ -1195,8 +1223,8 @@ local RECIPES = {
         settle()
         return f
     end },
-    lfg = { about = "the group finder's List yourself [group: leading a party of 3] [find: Find a group] [listed: listed, Find narrowed to it]", world = "lfgworld", before = function(LW)
-        LW.world({})()
+    lfg = { about = "the group finder's List yourself [group: leading a party of 3] [find: Find a group] [listed: listed, Find narrowed to it] [filters: Find a group with the filter panel open]", world = "lfgworld", before = function(LW)
+        LW.world({ languages = { "enUS", "deDE", "frFR", "esES" }, defaultLanguages = { enUS = true } })()
     end, open = function(_, how, LW)
         local Win = DaylightUI.Win
         local function settle()
@@ -1211,7 +1239,15 @@ local RECIPES = {
         end
         LW.Toggle(1)
         settle()
-        stub.Key(function() stub.lfg.Window.ShowTab(how == "find" and "find" or "list", true) end)
+        stub.Key(function() stub.lfg.Window.ShowTab((how == "find" or how == "filters") and "find" or "list", true) end)
+        if how == "filters" then
+            settle()
+            local ns = stub.lfg
+            stub.Key(function() ns.Panel.Toggle() end)
+            ns.Filters.state.need.HEALER = true
+            ns.Filters.state.styles[4] = false
+            ns.Filters.Changed()
+        end
         if how == "listed" then
             local L = stub.lfg.Listing
             for _, b in ipairs(L.page.stack.used) do

@@ -11,10 +11,17 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", changed = {
+    { version = "Unreleased", new = {
+        { "Group finder", "Ask to join a group or invite a player with one click, with your own message (Extras > Group Finder > Whispers). The first whisper asks before it sends" },
+        { "Group finder", "Friends and guild members are marked and listed first, and solo players can be sorted by level, class or role" },
+        { "Group finder", "Filters beside the list: groups that need or have a role or class, players by role, level and class, playstyle and language, with sets you can save. Tick several dungeons at once and star your favorites" },
+        { "Group finder", "A key to search again while the window is open (Key Bindings > Daylight UI)" },
+    }, changed = {
+        { "Group finder", "A calmer list that leads with the player: name and level, then one line for the dungeon, zone and playstyle. A listing's age and size are in its tooltip" },
         { "Unit frames", "Portrait size now goes up to 250%, from 150% (Unit Frames > each frame > Portrait)" },
         { "Unit frames", "If your portraits show class icons, the What's new window asks once whether NPCs should show the new NPC icons too. Nothing changes until you pick" },
     }, fixed = {
+        { "Auction House", "Switching to the game's own Auction House window no longer stretches its Buy tab across the bottom of the screen" },
         { "Cooldown Manager", "Bars follow the Smooth bars setting and slide instead of jumping" },
         { "Cooldown Manager", "Bars and icons no longer fade in again every time a fight starts" },
         { "Cooldown Manager", "Slide over works for buffs the game has no icon for, like single seals: a buff that ran out gives up its spot, in fights too" },
