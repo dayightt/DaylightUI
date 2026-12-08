@@ -4842,7 +4842,7 @@ T.test("rich tooltip: Shift over a stack puts one item's price in the foot", fun
     end
     T.eq(foot(), W.Money(1750), "the stack at rest")
     shift = true
-    T.eq(foot(), W.Money(250) .. " each", "one item with Shift")
+    T.eq(foot(), W.Money(250), "one item with Shift, no 'each'")
     shift = false
     T.eq(foot(), W.Money(1750), "the stack again")
     C_Item.GetItemInfo, _G.IsShiftKeyDown, _G.SELL_PRICE, Enum.TooltipDataLineType = unpack(was, 1, 4)

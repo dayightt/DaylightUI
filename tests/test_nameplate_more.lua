@@ -703,6 +703,45 @@ T.test("nameplates: the mob's target name follows every change, in a fight too",
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The client leaves out UNIT_TARGET for some plates' mobs (ticket: a pull of
+-- harpies, only one showing who it was on). The mob's other events ask again.
+T.test("nameplates: the mob's target shows though the client never sends UNIT_TARGET for it", function()
+    login()
+    DaylightUI:Set("Nameplates", "mobTarget", true)
+    stub.RunTimers()
+    stub.units.party1 = { name = "Jaina", class = "MAGE", isPlayer = true, reaction = 5 }
+    local p1, p2 = added("nameplate1"), added("nameplate2")
+    T.falsy(p1.mobTarget:IsShown(), "not on anyone yet")
+    -- Both pull at once: health and threat arrive, no UNIT_TARGET.
+    stub.EnterCombat()
+    stub.units.nameplate1target = stub.units.player
+    stub.units.nameplate2target = stub.units.player
+    stub.FireEvent("UNIT_THREAT_LIST_UPDATE", "nameplate1")
+    stub.FireEvent("UNIT_HEALTH", "nameplate2")
+    stub.FireEvent("UNIT_HEALTH", "nameplate1")
+    stub.RunTimers()
+    T.truthy(p1.mobTarget:IsShown(), "found after a threat update")
+    T.eq(stub.Plain(p1.mobTarget:GetText()), "Me")
+    T.truthy(p2.mobTarget:IsShown(), "found after a health tick")
+    T.eq(stub.Plain(p2.mobTarget:GetText()), "Me")
+    -- One turns on the mage, the other drops its target: still no UNIT_TARGET.
+    stub.units.nameplate1target = stub.units.party1
+    stub.units.nameplate2target = nil
+    stub.FireEvent("UNIT_HEALTH", "nameplate2")
+    stub.FireEvent("UNIT_FLAGS", "nameplate1")
+    stub.RunTimers()
+    T.eq(stub.Plain(p1.mobTarget:GetText()), "Jaina", "the new target, not the old name")
+    T.falsy(p2.mobTarget:IsShown(), "no target: the old name is gone")
+    -- A plate taken away before its ask runs leaves nothing on the next mob there.
+    stub.units.nameplate2target = stub.units.player
+    stub.FireEvent("UNIT_HEALTH", "nameplate2")
+    stub.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate2")
+    stub.RunTimers()
+    T.falsy(p2.mobTarget:IsShown(), "gone with its plate")
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("nameplates: the mob's target in a PvP match, where an enemy's name and class are secret", function()
     login()
     stub.units.nameplate1 = { name = "Horde Rogue", hostile = true, reaction = 2, isPlayer = true, class = "ROGUE",

@@ -314,13 +314,10 @@ function Junk.OnTip(tip, data)
     local cheap = Junk.CheapText(tip.GetOwner and tip:GetOwner())
     if cheap then tip:AddLine(cheap, c[1], c[2], c[3]) end
     local text = Junk.TipText(data.id)
-    if not text then
-        if cheap and tip.Show and tip:IsShown() then tip:Show() end
-        return
-    end
+    -- No Show here: this runs as one of the item's post-calls, and the game
+    -- shows the tooltip after all of them (see Saved.OnTip).
+    if not text then return end
     tip:AddLine(text, c[1], c[2], c[3])
-    -- Refit to the new line, but only if the tooltip is already showing (same as GiverTips.lua).
-    if tip.Show and tip:IsShown() then tip:Show() end
 end
 
 local tipHooked = false

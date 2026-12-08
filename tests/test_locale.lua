@@ -189,6 +189,13 @@ T.test("the key set holds the options' and the guide's own text", function()
     T.truthy(keys["Robe of the Evening Star"], "the tooltip sample item name")
     T.truthy(keys["Daylight UI's own card, laid out in rows."], "a tooltip looks sample line")
     T.truthy(keys["Cast, cost and range"], "a tooltip layout piece label")
+    -- The pair previews' names and lines and the welcome's own slides are drawn
+    -- through L too, so the key set must hold them.
+    T.truthy(keys["Borders light up, with a soft light around them."], "a border glow look's line")
+    T.truthy(keys["Icons only"], "a spell cost look's name")
+    T.truthy(keys["No reminders."], "a missing buffs look's line")
+    T.truthy(keys["New bar animations"], "the welcome's bar animations slide")
+    T.truthy(keys["The border runs around both."], "a portrait look's line from the module's own Sample.lua")
     T.truthy(keys["Blackmaw Hold"], "a map pin fallback dungeon name")
     T.truthy(keys["Powderfuse Port"], "a map pin fallback travel destination name")
 end)

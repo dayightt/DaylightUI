@@ -1788,8 +1788,12 @@ AddOns list and on download sites what needs Daylight UI.
 ```
 
 Inside Daylight UI the tag is left off (your section already sits under Plugins), so this one
-shows as "Raid Notes". A plugin without the tag still runs, but General > Plugins says its name
-doesn't follow the rule.
+shows as "Raid Notes". An addon that requires Daylight UI (`Dependencies` or `RequiredDeps`) is a
+plugin, and without the tag Daylight UI refuses it: it still loads, but `RegisterPlugin`,
+`RegisterModule`, `API.For` and `API.On` do nothing for it, and the player gets one line in chat saying
+how it should be named. The `DaylightUI_` folder names are Daylight UI's own, and an addon in one is
+refused the same way. An addon that only lists Daylight UI in `OptionalDeps` keeps working, and
+General > Plugins says when its name doesn't follow the rule.
 
 `Category` puts every plugin under one "DaylightUI Plugins" heading in the game's AddOns list, next
 to Daylight UI's own. `Group` is your addon's folder name, spelled exactly. The game only reads

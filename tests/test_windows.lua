@@ -293,6 +293,50 @@ T.test("windows: header tabs: the picked one lit, a click picks and tells, the t
     T.truthy(x and x < -40, "the title's right end moved in past the tabs")
 end)
 
+T.test("windows: a tab's glow rises, rests about 2 s, fades, and a new one takes over", function()
+    local DUI = stub.Load()
+    local Win, M = DUI.Win, DUI.Motion
+    local f = Win.New({ name = "DaylightUIGlowTabWindow", w = 400, h = 300 })
+    Win.Tabs(f, { { id = "a", text = "Alpha" }, { id = "b", text = "Whispers" } }, function() end)
+    Win.PickTab(f, "a")
+    local tab = f.tabs[2]
+    T.truthy(tab.Glow, "every tab can glow")
+    local function step(seconds)
+        for _ = 1, math.floor(seconds * 30 + 0.5) do
+            local d = M.Driver()
+            if d then stub.RunOnUpdate(d, 1 / 30) end
+        end
+    end
+    tab.Glow()
+    local g = tab.glow
+    T.truthy(g and g:IsShown(), "the light shows")
+    T.eq(g:GetBlendMode(), "ADD")
+    step(M.SLOW + 0.1)
+    T.near(g:GetAlpha(), DUI.Widgets.TAB_GLOW_ALPHA, 0.01, "risen at the slow speed")
+    stub.RunTimers()   -- its rest ends: the fade starts
+    step(M.SLOW / 2)
+    local mid = g:GetAlpha()
+    T.truthy(mid > 0.05 and mid < DUI.Widgets.TAB_GLOW_ALPHA - 0.05, "fading: " .. mid)
+    -- A second whisper while it fades: it rises again from where it is, and the
+    -- first fade's end must not hide it.
+    tab.Glow()
+    step(M.SLOW + 0.1)
+    T.near(g:GetAlpha(), DUI.Widgets.TAB_GLOW_ALPHA, 0.01, "lit again for the newer whisper")
+    T.truthy(g:IsShown(), "still shown")
+    stub.RunTimers()   -- the newer one's rest
+    step(M.SLOW + 0.1)
+    T.near(g:GetAlpha(), 0, 0.01, "faded")
+    T.falsy(g:IsShown(), "hidden once dark")
+    -- Motion off: no easing, the same rest, nothing left running.
+    DUI:Set("general", "motion", false)
+    stub.RunTimers()
+    tab.Glow()
+    T.near(g:GetAlpha(), DUI.Widgets.TAB_GLOW_ALPHA, 0.01, "lit at once")
+    stub.RunTimers()
+    T.falsy(g:IsShown(), "dark at once after its rest")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("windows: tabs refit their labels on show and on a style change, so a wide font never overlaps them", function()
     local DUI = stub.Load()
     local Win = DUI.Win

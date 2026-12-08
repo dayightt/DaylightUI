@@ -2,10 +2,11 @@
 -- layout slot with a client AuraContainer inside: given a unit, filter and spell ids,
 -- the client finds the aura and draws the button only while it's up. Its buttons are
 -- never read. Whether the aura is up is the game's own Cooldown Manager item's to
--- say (CdmRows asks it). A holder answers by itself only for what it really knows:
--- the pet, a debuff it counts from your own casts, an aura the game never hides, and
--- a buff or debuff anyone's cast counts for (its own button says, A.WatchShown).
--- Any other buff with no item of the game's is drawn and nothing more.
+-- say (CdmRows asks it). A holder answers by itself for what it really knows: the
+-- pet, a debuff it counts from your own casts, an aura the game never hides, and a
+-- buff or debuff anyone's cast counts for. A buff no item of the game's answers for
+-- (h.selfWord) is answered the same way as that last one: read plainly where auras
+-- are, and in a fight its own button says (A.WatchShown).
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -309,7 +310,6 @@ local function placeButton(h, btn)
     if not parts then return end
     local function try(fn, ...) pcall(fn, ...) end
     local size = h.size
-    ns.CdmEffects.TuneSlide(btn)
     local T = Pixel.Px(h, Skin.BORDER_PX)
     try(parts.box.ClearAllPoints, parts.box)
     try(parts.box.SetPoint, parts.box, "TOPLEFT", btn, "TOPLEFT", 0, 0)
@@ -387,7 +387,8 @@ local function initButton(h, btn)
     if parts.box then placeButton(h, btn) end
     if btn.SetMouseMotionEnabled then try(btn.SetMouseMotionEnabled, btn, false) end
     ns.CdmEffects.MakeSlide(btn, h)
-    if h.anyCaster then A.WatchShown(h, btn) end
+    -- Any holder may come to need its button's word (A.CanSay), so every one listens.
+    A.WatchShown(h, btn)
 end
 
 -- The client plays a button's shown animations as it comes up for an aura and stops
@@ -668,7 +669,7 @@ function A.Over(h, icon, size, text)
     h.under:Hide()
     h.underBox:Hide()
     h.underOn = false
-    h.overIcon = true    -- buff fades in over the icon without the drop (Fx.TuneSlide)
+    h.overIcon = true    -- buff fades in over the icon without the drop (Fx.SlideUp)
     -- Anchor to the icon's parent, not the icon. Fx.Dip resizes the icon when it
     -- goes on cooldown, and the locked client button just slid along with it.
     local spot = icon:GetParent() or icon
@@ -1150,10 +1151,11 @@ local function carried(h)
     return true
 end
 
--- Whether the holder's aura is up, for the few holders that can say so themselves:
--- the pet piece, a weapon enchant, the pieces counted from your own casts, and an
--- aura the game never hides (read by its id, in a fight too). Every other buff is the game's own item's
--- to answer (CdmRows); without one nobody knows, and this returns nil.
+-- Whether the holder's aura is up, for the holders that can say so themselves: the
+-- pet piece, a weapon enchant, the pieces counted from your own casts, an aura the
+-- game never hides (read by its id, in a fight too), a buff anyone's cast counts
+-- for, and a buff no game item answers for (h.selfWord, set by CdmRows). Every other
+-- buff is the game's own item's to answer (CdmRows), and this returns nil.
 function A.IsUp(h)
     if type(h) ~= "table" then return nil end
     if h.petWatch then
@@ -1186,8 +1188,9 @@ function A.IsUp(h)
         end
         return h.up
     end
-    if h.anyCaster and not h.neverSecret then
-        -- Anyone's copy counts. Where auras are plain, read it.
+    if (h.anyCaster or h.selfWord) and not h.neverSecret then
+        -- Anyone's copy counts (or the one buff nothing else answers for). Where
+        -- auras are plain, read it.
         if readable() then
             h.up = found(h)
             moment = moment + 1
@@ -1203,6 +1206,10 @@ function A.IsUp(h)
         if shown or (h.playedAt or 0) > (h.plainAt or 0) then
             h.up = shown
             if not shown then h.carryEnds = nil end
+        elseif h.selfWord and not h.anyCaster and h.plainAt == nil then
+            -- Never read plainly and its button hasn't spoken: nobody knows yet, so
+            -- a silent button isn't a down (it would put out Glow to recast).
+            h.up = nil
         else
             h.up = carried(h)
         end
@@ -1216,6 +1223,14 @@ end
 -- Whether the holder can tell by itself if it's up, in a fight too (A.IsUp).
 function A.Knows(h)
     return type(h) == "table" and (h.face ~= nil or h.neverSecret == true or h.anyCaster == true)
+end
+
+-- Whether the holder can answer for its buff when no game item does: it has the
+-- client's containers, so its aura reads plainly where auras are and its own button
+-- says up or down in a fight (A.WatchShown). A custom piece placed mid-fight has
+-- none until the fight ends.
+function A.CanSay(h)
+    return type(h) == "table" and h.face == nil and type(h.containers) == "table" and h.containers[1] ~= nil
 end
 
 -- The aura read straight off the unit: true or false where auras read plainly,
@@ -1246,7 +1261,7 @@ function A.AuraChanged()
             end
             paintFace(h)
             if h.wantsUp and h.up ~= was then moved = true end
-        elseif h.wantsUp and (h.neverSecret or h.anyCaster) and h:IsShown() then
+        elseif h.wantsUp and (h.neverSecret or h.anyCaster or h.selfWord) and h:IsShown() then
             local was = h.up
             if A.IsUp(h) ~= was then moved = true end
         elseif h.reads and readable() then

@@ -110,20 +110,24 @@ local function fileOf(t)
     return t[1] == "TITLE" and W.TITLE or W.BODY
 end
 
-function W.TrackFont(fs, font, size, parent)
+function W.TrackFont(fs, font, size, parent, shadow)
     local slot = parent and Style.WindowSlotOf(parent) or nil
-    if font == W.BODY then tracked[fs] = { "BODY", size, slot }
-    elseif font == W.TITLE then tracked[fs] = { "TITLE", size, slot } end
+    if font == W.BODY then tracked[fs] = { "BODY", size, slot, shadow }
+    elseif font == W.TITLE then tracked[fs] = { "TITLE", size, slot, shadow } end
     return tracked[fs] and fileOf(tracked[fs]) or font
 end
 
 DUI.On("RepaintCore", function()
-    for fs, t in pairs(tracked) do fs:SetFont(fileOf(t), t[2], "") end
+    for fs, t in pairs(tracked) do Style.SetFace(fs, fileOf(t), t[2], "", t[4]) end
 end)
+
+local function setTrackedFont(fs, font, size, parent, shadow)
+    Style.SetFace(fs, W.TrackFont(fs, font, size, parent, shadow), size, "", shadow)
+end
 
 function W.Font(parent, font, size, color, justify, layer)
     local fs = parent:CreateFontString(nil, layer or "OVERLAY")
-    fs:SetFont(W.TrackFont(fs, font, size, parent), size, "")
+    setTrackedFont(fs, font, size, parent, 0.7)
     fs:SetShadowOffset(1, -1)
     fs:SetShadowColor(0, 0, 0, 0.7)
     -- Through the palette, so a theme's color reaches text made before it.
@@ -2039,8 +2043,7 @@ function W.Input(parent, opts)
     inputs[e] = true
     e:SetHeight(h)
     e:SetAutoFocus(false)
-    e:SetFont(W.BODY, size, "")
-    W.TrackFont(e, W.BODY, size)
+    setTrackedFont(e, W.BODY, size, nil, 0)
     W.TextColor(e, C.text)
     e:SetJustifyH(opts.justify or "LEFT")
     -- The client lets a full box delete a selection but then drops the key that
@@ -2278,8 +2281,7 @@ function W.TextArea(parent, opts)
     end
     edit:SetMultiLine(true)
     edit:SetAutoFocus(false)
-    edit:SetFont(W.BODY, SIZE.body, "")
-    W.TrackFont(edit, W.BODY, SIZE.body)
+    setTrackedFont(edit, W.BODY, SIZE.body, nil, 0)
     W.TextColor(edit, C.text)
     edit:SetWidth(opts.width or 400)
     if opts.maxLetters then edit:SetMaxLetters(opts.maxLetters) end
@@ -2446,6 +2448,10 @@ function W.TabLook(b, s, text, opts)
     return s
 end
 
+-- b.Glow()'s light: how far it reaches past the tab, how tall, how bright, and
+-- how long it rests lit between rising and fading (Motion.SLOW each way).
+W.TAB_GLOW_OUT, W.TAB_GLOW_H, W.TAB_GLOW_ALPHA, W.TAB_GLOW_REST = 6, 22, 0.55, 1.2
+
 function W.Tab(parent, text, opts)
     opts = opts or {}
     local b = CreateFrame("Button", nil, parent)
@@ -2459,6 +2465,36 @@ function W.Tab(parent, text, opts)
         b.off = on and true or nil
         b:SetEnabled(not on)
         b.Paint(false)
+    end
+    -- Something new arrived on the tab's page (a whisper): a soft light under the
+    -- label rises, rests and fades, about 2 s, each time this is called, picked
+    -- or not. Nothing runs while it rests dark.
+    function b.Glow()
+        local g = b.glow
+        if not g then
+            g = b:CreateTexture(nil, "BACKGROUND")
+            g:SetTexture(MEDIA .. "glow.png")
+            g:SetBlendMode("ADD")
+            g:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", -W.TAB_GLOW_OUT, -W.TAB_GLOW_OUT)
+            g:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", W.TAB_GLOW_OUT, -W.TAB_GLOW_OUT)
+            g:SetHeight(W.TAB_GLOW_H)
+            g:SetAlpha(0)
+            b.glow = g
+        end
+        local M = DUI.Motion
+        local function set(a) g:SetAlpha(a * W.TAB_GLOW_ALPHA) end
+        Style.PaintAccent(g, 1)
+        g:Show()
+        -- A newer call takes over: the older one's rest ends without fading.
+        b.glowGen = (b.glowGen or 0) + 1
+        local gen = b.glowGen
+        local from = (g:GetAlpha() or 0) / W.TAB_GLOW_ALPHA
+        M.Tween(g, from, 1, M.SLOW, set, function()
+            C_Timer.After(W.TAB_GLOW_REST, function()
+                if b.glowGen ~= gen then return end
+                M.Tween(g, 1, 0, M.SLOW, set, function() if b.glowGen == gen then g:Hide() end end)
+            end)
+        end)
     end
     -- Width fits the text plus padding. The line follows resizes.
     function b.FitWidth(pad, min)
@@ -3874,7 +3910,7 @@ local function fillRow(r, n)
     r.text:SetText(values[k])
     -- Previews: a font in its own face, a texture as a strip.
     local file = opts.fetch and opts.fetch(k)
-    r.text:SetFont((opts.preview == "font" and file) or W.BODY, SIZE.body, "")
+    Style.SetFace(r.text, (opts.preview == "font" and file) or W.BODY, SIZE.body, "", 0.7)
     if opts.preview == "bar" and file then
         r.swatch:SetTexture(file)
         r.swatch:SetVertexColor(0.45, 0.45, 0.5, 1)
@@ -3904,11 +3940,11 @@ local function fillRow(r, n)
     -- The player's accent, read now, not the fixed Daylight sweep.
     if picked then Style.PaintAccent(r.check) end
     if title then
-        r.text:SetFont(W.BODY, SIZE.small, "")
+        Style.SetFace(r.text, W.BODY, SIZE.small, "", 0.7)
         r.text:SetText(DUI.Style.Upper(values[k] or ""))
         W.TextAccent(r.text)
     elseif hint then
-        r.text:SetFont(W.BODY, SIZE.small, "")
+        Style.SetFace(r.text, W.BODY, SIZE.small, "", 0.7)
         W.TextColor(r.text, Style.INK.LABEL)
     elseif open.armed == k then
         r.text:SetText(L["Click again"])
@@ -4558,8 +4594,7 @@ end
 -- A full-width paragraph with no control.
 function W.text(row, page, item)
     local fs = row.label
-    fs:SetFont(W.BODY, SIZE.body, "")
-    W.TrackFont(fs, W.BODY, SIZE.body)
+    setTrackedFont(fs, W.BODY, SIZE.body, nil, 0.7)
     W.TextColor(fs, C.dim)
     fs:ClearAllPoints()
     fs:SetPoint("TOPLEFT", row, "TOPLEFT", W.PAD, -8)

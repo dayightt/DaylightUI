@@ -714,6 +714,10 @@ local function start(open)
     local w = Drawer.strip:GetWidth() or minW
     local share = fullW > minW and math.min(1, math.max(0, (w - minW) / (fullW - minW))) or 1
     Drawer.open = open
+    -- The open strip takes the mouse, gaps between squares too, so nothing on
+    -- the map under it (the clock, its secure button laid over it a strata up)
+    -- answers hover or clicks meant for the drawer. Closing lets go at once.
+    Drawer.strip:EnableMouse(open)
     if was then
         -- Find the point on the new curve matching the current width.
         a.t = open and Motion.NORMAL * (1 - (1 - share) ^ (1 / 3)) or Motion.CLOSE * (1 - share ^ (1 / 3))

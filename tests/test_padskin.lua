@@ -150,3 +150,39 @@ T.test("padskin: a plugin's error in Redress doesn't break the game's press", fu
     T.truthy(#stub.errors > 0, "the error is still reported")
     done()
 end)
+
+-- A player's report: on a face button the game's template masks the auto attack
+-- flash with both its shape masks, and the skin added its own shape: the client's
+-- limit of three, so a plugin's mask on it errored on every redraw.
+T.test("padskin: the flash keeps only the skin's own mask, however often the look goes on", function()
+    local DUI, main = setup(true)
+    local PadSkin = stub.actionbars.PadSkin
+    local face = main.PageUnit.actionBars.rightBar.actionButtons[6]
+    local dpad = main.PageUnit.actionBars.rightBar.actionButtons[1]
+    for _ = 1, 5 do PadSkin.Apply() end
+    T.eq(face.Flash:GetNumMaskTextures(), 1, "the round shape's mask only")
+    T.eq(face.Flash:GetMaskTexture(1), Skin().GetParts(face).shapeMask)
+    T.eq(dpad.Flash:GetNumMaskTextures(), 0, "a square button's flash, like its icon, takes none")
+    T.eq(face.icon:GetNumMaskTextures(), 1, "the icon's masks don't pile up either")
+    local ok, err = pcall(face.Flash.AddMaskTexture, face.Flash, face:CreateMaskTexture())
+    T.truthy(ok, "room left for another mask: " .. tostring(err))
+    done()
+end)
+
+-- The same report: a plugin's hook on the skin's Apply errored on one controller
+-- button, and every button after it was left in the game's art.
+T.test("padskin: a plugin's error in Apply on one button leaves the rest dressed", function()
+    local DUI = stub.Load({ actionbars = true, before = ABW.world })
+    local main = Fake.Install()
+    controller(true)
+    local bad = main.PageUnit.actionBars.rightBar.actionButtons[6]
+    hooksecurefunc(Skin(), "Apply", function(b) if b == bad then error("a plugin's bug") end end)
+    stub.errors = {}
+    DUI.Fire("PadChanged")
+    for _, b in ipairs(main.PageUnit.actionBars.bottomBar.actionButtons) do
+        T.truthy(Skin().IsSkinned(b), "a later bar's button")
+    end
+    T.truthy(Skin().IsSkinned(main.PageUnit.RightClassAction), "the class flyout buttons too")
+    T.truthy(#stub.errors > 0, "the error is still reported")
+    done()
+end)

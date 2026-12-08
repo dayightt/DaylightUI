@@ -1354,6 +1354,37 @@ local function chatTab(ns)
     return ns.Chat.page
 end
 
+T.test("chat: the game font preserves Russian letters on an English client", function()
+    local originalLocale, originalFace, originalFactory = _G.GetLocale, _G.STANDARD_TEXT_FONT, _G.CreateFontFamily
+    local ok, err = pcall(function()
+        _G.GetLocale = function() return "enUS" end
+        _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+        local ns = load(chatSpec({ enabled = true }))
+        _G.CreateFontFamily = function(name, definitions)
+            local family = CreateFont(name)
+            local members = {}
+            for _, definition in ipairs(definitions) do
+                local member = CreateFont(nil)
+                member:SetFont(definition.file, definition.height, definition.flags)
+                members[definition.alphabet] = member
+            end
+            family:SetFont(definitions[1].file, definitions[1].height, definitions[1].flags)
+            rawset(family, "GetFontObjectForAlphabet", function(_, alphabet) return members[alphabet] end)
+            return family
+        end
+        DaylightUI:Set("general", "font", "game")
+        DaylightUI.Style.PickFont()
+        local page = chatTab(ns)
+        local family = page.log:GetFontObject()
+        T.truthy(family and family.GetFontObjectForAlphabet, "the chat log uses an alphabet font family")
+        T.eq(family:GetFontObjectForAlphabet("roman"):GetFont(), "Fonts\\FRIZQT__.TTF")
+        T.eq(family:GetFontObjectForAlphabet("russian"):GetFont(), "Fonts\\FRIZQT___CYR.TTF")
+    end)
+    _G.GetLocale, _G.STANDARD_TEXT_FONT, _G.CreateFontFamily = originalLocale, originalFace, originalFactory
+    if not ok then error(err, 0) end
+    clean()
+end)
+
 T.test("chat: hovering an item link in a line shows its tooltip; a name link or a secret one doesn't", function()
     local ns = load(chatSpec())
     local page = chatTab(ns)

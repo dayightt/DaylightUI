@@ -11,7 +11,7 @@
 ## Category: DaylightUI
 ## X-Curse-Project-ID: 1712997
 ## X-Wago-ID: n6VYLONd
-## Version: 2.8
+## Version: 2.8.1
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## SavedVariables: DaylightUIDB
 ## AddonCompartmentFunc: DaylightUI_OpenOptions
@@ -35,6 +35,7 @@ Style.lua
 ShellGlow.lua
 Palette.lua
 Tips.lua
+ItemStats.lua
 GameFonts.lua
 DamageText.lua
 Motion.lua
@@ -111,6 +112,7 @@ Windows\Room.lua
 Windows\Follow.lua
 Windows\Swap.lua
 Windows\Parts.lua
+Windows\Side.lua
 Windows\Keys.lua
 Windows\Cast.lua
 Tour.lua
@@ -163,6 +165,8 @@ Inspect\Defaults.lua
 Inspect\Model.lua
 Inspect\Gear.lua
 Inspect\Talents.lua
+Inspect\Stats.lua
+Inspect\StatsPanel.lua
 Inspect\Window.lua
 Inspect\Options.lua
 Inspect\Module.lua
@@ -184,10 +188,17 @@ Craft\Options.lua
 Craft\Module.lua
 Lfg\Defaults.lua
 Lfg\Data.lua
+Lfg\Lookup.lua
+Lfg\Names.lua
+Lfg\Say.lua
+Lfg\Order.lua
+Lfg\Filters.lua
 Lfg\Rows.lua
+Lfg\Panel.lua
 Lfg\Browse.lua
 Lfg\Listing.lua
 Lfg\Who.lua
+Lfg\Whispers.lua
 Lfg\Window.lua
 Lfg\Options.lua
 Lfg\Module.lua

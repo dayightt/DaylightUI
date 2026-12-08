@@ -2105,7 +2105,7 @@ local function framePage(id, label, desc, opts)
         end
     end
     if opts.portrait then
-        frame[#frame + 1] = { type = "slider", key = k("portraitScale"), label = "Portrait size", min = 0.6, max = 1.5, step = 0.05, unit = "%",
+        frame[#frame + 1] = { type = "slider", key = k("portraitScale"), label = "Portrait size", min = 0.6, max = 2.5, step = 0.05, unit = "%",
             desc = "How big the portrait ring is next to the frame's height.",
             disabled = function(get) return shown(get) or tooShort(get) end, hidden = onCard }
         -- Only the classic portrait on the frame moves: set into the frame it

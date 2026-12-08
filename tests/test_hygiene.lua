@@ -58,12 +58,25 @@ end)
 
 -- Every control comes from Options/Widgets.lua so they all look the same.
 -- The close X's art is easy to spot, and only the builders may draw it.
-local CLOSE_ART_OK = { ["Options/Widgets.lua"] = true, ["DaylightUI_Skins/Kit.lua"] = true }
+-- true = the whole file; a string = only the one line holding it may use the art.
+local CLOSE_ART_OK = { ["Options/Widgets.lua"] = true, ["DaylightUI_Skins/Kit.lua"] = true,
+    -- Remove on a whisper row: the X art on a row action (W.IconButton, 24 px, tan,
+    -- accent on hover) beside Location and Invite, as the approved mock-up draws all
+    -- three. W.DeleteButton is smaller, rounded and turns red, so it would stand apart.
+    ["Lfg/Whispers.lua"] = 'id = "remove", icon = "ui-close.png"' }
 
 T.test("hygiene: no hand-built close X (use W.Close)", function()
     local bad = {}
     for _, path in ipairs(shippedFiles()) do
-        if not CLOSE_ART_OK[path] and (read(path) or ""):find("ui-close.png", 1, true) then bad[#bad + 1] = path end
+        local ok = CLOSE_ART_OK[path]
+        if ok ~= true then
+            for line in (read(path) or ""):gmatch("[^\r\n]+") do
+                if line:find("ui-close.png", 1, true) and not (type(ok) == "string" and line:find(ok, 1, true)) then
+                    bad[#bad + 1] = path
+                    break
+                end
+            end
+        end
     end
     T.eq(table.concat(bad, ", "), "", "draw the X with W.Close")
 end)

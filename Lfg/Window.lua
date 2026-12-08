@@ -1,5 +1,5 @@
--- Group finder window with three tabs: List yourself (Listing.lua, first), Find a group
--- (Browse.lua) and Who (Who.lua). The game still runs its group finder: its key, the
+-- Group finder window with four tabs: List yourself (Listing.lua, first), Find a group
+-- (Browse.lua), Who (Who.lua) and Whispers (Whispers.lua). The game still runs its group finder: its key, the
 -- micro button and the queue eye open LFGParentFrame (Blizzard_GroupFinder_VanillaStyle),
 -- which is parked under the kit's hidden frame (Win.Follow). This window shows in its
 -- place and closes with it, and closing this one hides the game's.
@@ -21,10 +21,10 @@ local Lfg = {}
 ns.Window = Lfg
 
 Lfg.NAME = "DaylightUILfg"
-Lfg.W, Lfg.H = 460, 560
-Lfg.MIN_H = 420   -- min height for the resize grip (min width is Lfg.W)
+Lfg.W, Lfg.H = 540, 560   -- wide enough for the title beside four tabs and the header icons
+Lfg.MIN_H = 420   -- min height for the resize grip (min width is the page's own: Lfg.W, Find a group Lfg.FindWidth())
 Lfg.ICON = "Interface\\Icons\\INV_Misc_GroupLooking"
-Lfg.PAGES = { "list", "find", "who" }
+Lfg.PAGES = { "list", "find", "who", "whispers" }
 
 Lfg.page = "list"   -- page to open on: the last one shown this session; List yourself first, like the game
 
@@ -73,6 +73,27 @@ function Lfg.Listed()
     if Lfg.frame and Win.IsOpen(Lfg.frame) then Lfg.ShowTab("find") end
 end
 
+-- The Search key (Bindings.xml): a key bound to this button, so the key press is a
+-- click and the search it starts is allowed (a binding's own script calling
+-- C_LFGList.Search is refused, as LFG Forever found). Only while the window is open:
+-- opening the game's finder from add-on code would taint it. Shown with no size, so
+-- nothing can be clicked by the mouse; its name is saved with the player's key.
+Lfg.SEARCH_KEY = "DaylightUILfgSearchKey"
+
+function Lfg.SearchKey()
+    local f = Lfg.frame
+    if not (f and Win.IsOpen(f)) or not ns.Browse or ns.Browse.searching then return end
+    if Lfg.page ~= "find" then Lfg.ShowTab("find") end
+    ns.Browse.Refresh()
+end
+
+do
+    local key = CreateFrame("Button", Lfg.SEARCH_KEY, UIParent)
+    key:RegisterForClicks("LeftButtonDown")
+    key:SetScript("OnClick", function() Lfg.SearchKey() end)
+    _G["BINDING_NAME_CLICK " .. Lfg.SEARCH_KEY .. ":LeftButton"] = L["Group Finder: Search"]
+end
+
 -- Open, close, follow the game's frame
 
 local function spot() return Lfg.spot and Lfg.spot.Get() end
@@ -92,6 +113,8 @@ function Lfg.Open(page)
     if page then Lfg.page = page end
     Lfg.Header()
     if Win.IsOpen(f) then return Lfg.ShowTab(Lfg.page) end
+    -- Ask for the guild roster once per opening, so guild members' marks are current.
+    ns.Order.Wake()
     place(f)
     Lfg.ShowTab(Lfg.page)
     Win.Open(f)
@@ -177,11 +200,11 @@ function Lfg.SwapInit()
         apply = apply })
 end
 
--- /who typed in chat: the answer comes in, then the game's ShowWhoPanel puts its
--- window on the Who tab (3) and shows it. This window opens on its own last page,
--- so right after an answer it takes the game's Who tab instead: when it opens
--- (Lfg.Changed), or a frame later when it was open already (which of the game's
--- two steps runs first isn't known).
+-- /who typed in chat: the answer comes in, then the game's Who list puts its window
+-- on the Who tab (3) and shows it (WhoList.lua). This window opens on its own last
+-- page, so right after an answer it takes the game's Who tab instead: when it opens
+-- (Lfg.Changed), or a frame later when it was open already. Location's own answer
+-- (Lookup.lua) never counts: it must leave the window where the player has it.
 Lfg.WHO_TAB = 3
 Lfg.WHO_WAIT = 1   -- s after an answer that the game's window opening counts as its
 function Lfg.WhoAsked()
@@ -194,9 +217,23 @@ function Lfg.FollowWho()
     if Win.IsOpen(f) and Lfg.page ~= "who" then Lfg.ShowTab("who") end
 end
 DUI.RegisterEvent("WHO_LIST_UPDATE", function()
+    if ns.Lookup and ns.Lookup.Mine() then return end
     Lfg.whoAt = GetTime()
     C_Timer.After(0, function() DUI.SafeCall(Lfg.FollowWho) end)
 end)
+
+-- A /who answer the game's Who list couldn't hear (Location held its event): this
+-- window opens on Who, as the game's list would have opened the game's window
+-- (WhoList.lua UpdateWhoList, when C_SocialUI.IsSystemEnabled() is false).
+function Lfg.ShowWho()
+    if not (Lfg.frame and Lfg.Ours()) then return end
+    local S = type(C_SocialUI) == "table" and C_SocialUI or nil
+    if S and type(S.IsSystemEnabled) == "function" then
+        local ok, on = DUI.SafeReturn(S.IsSystemEnabled)
+        if ok and on == true then return end
+    end
+    Lfg.Open("who")
+end
 
 -- Follower callback: the game's frame shown or hidden.
 function Lfg.Changed(_, shown)
@@ -213,7 +250,12 @@ end
 -- row is picked.
 Lfg.side = {}
 function Lfg.Span() return DUI.Social.Detail.SPAN end
-local function width(id) return Lfg.W + (Lfg.side[id] and Lfg.Span() or 0) end
+
+-- Find a group opens wide enough for its list (the window less its two edges) to hold
+-- groups and solo players side by side; the other tabs slide back to Lfg.W.
+function Lfg.FindWidth() return ns.Browse.SPLIT_W + 2 * Win.Parts.EDGE end
+local function own(id) return id == "find" and Lfg.FindWidth() or Lfg.W end
+local function width(id) return own(id) + (Lfg.side[id] and Lfg.Span() or 0) end
 
 -- The detail card of a page opened or closed: the window makes room on its right (or
 -- gives it back), easing like a change of page. Pages lay out for the width they are
@@ -257,7 +299,8 @@ function Lfg.Resized(_, _, live)
     end
     if f.current == "find" then ns.Browse.Render(nil, true)
     elseif f.current == "list" then ns.Listing.Render(); ns.Listing.FitNote()
-    elseif f.current == "who" then ns.Who.Render() end
+    elseif f.current == "who" then ns.Who.Render()
+    elseif f.current == "whispers" then ns.Whispers.Render() end
 end
 
 -- Right-click on the header (or /dui reset): back to the game's spot and size.
@@ -275,44 +318,74 @@ function Lfg.Apply()
     Win.Repaint(f)
     if Win.IsOpen(f) then
         Lfg.Header()
-        if f.current == "find" then ns.Browse.Render(nil, true)
+        if f.current == "find" then
+            ns.Browse.Render(nil, true)
+            if ns.Panel then ns.Panel.Paint() end   -- its labels and words in the new font and colors
         elseif f.current == "list" then ns.Listing.Render()
-        elseif f.current == "who" then ns.Who.Render() end
+        elseif f.current == "who" then ns.Who.Render()
+        elseif f.current == "whispers" then ns.Whispers.Render() end
     end
     if Lfg.follow then Win.Followers.WriteWidth(Lfg.follow) end
 end
 
 -- Header gear: the game finder's options menu (LFGListingOptionsButton), one switch to
--- show every activity, not just those suggested for the player's level (the game's own
--- CVar disableSuggestedLevelActivityFilter; CVAR_UPDATE redraws).
+-- show every activity, not just those suggested for the player's level. Daylight UI
+-- never writes the game's CVar disableSuggestedLevelActivityFilter: the game keeps it
+-- in CVarCallbackRegistry's cache, which takes the value as written, so one written
+-- from add-on code stays tainted and the game's own finder reads it
+-- (LFGUtil_GetFilteredActivities) and gets its search refused.
+--
+-- Setting `allLevels`: "game" (the default) reads the game's own switch, as earlier
+-- versions did, so each character keeps what it had there and the two switches agree;
+-- true or false once the player flips Daylight UI's, which then is its own.
 Lfg.ALL_LEVELS = "disableSuggestedLevelActivityFilter"
 Lfg.OPTIONS_ICON = "ui-options.png"
 Lfg.MENU_W = 220
 
-function Lfg.AllLevels()
-    local ok, on = pcall(GetCVarBool, Lfg.ALL_LEVELS)
-    return ok and on == true
+-- Reading a CVar taints nothing; it's plain and never refused.
+local function gameAllLevels()
+    return type(GetCVarBool) == "function" and GetCVarBool(Lfg.ALL_LEVELS) == true
 end
 
--- The switch was flipped (here, or in the game's own window): the categories and activities
--- are read again for the new filter and the open page is drawn again. The client says
--- so with CVAR_UPDATE, but that is not relied on: the menu calls this itself, straight
--- after SetCVar. What Find a group already shows was searched with the old filter's
--- activities, and searching needs a click, so its Refresh lights up instead of searching.
+local function followsGame()
+    local v = ns.Setting("allLevels")
+    return v ~= true and v ~= false
+end
+
+function Lfg.AllLevels()
+    if followsGame() then return gameAllLevels() end
+    return ns.Setting("allLevels") == true
+end
+
+-- The switch was flipped: the categories and activities are read again for the new
+-- filter and the open page is drawn again. Ticked activities are cleared, as the game's
+-- own menu does when its filter changes. What Find a group already shows was searched
+-- with the old filter's activities, and searching needs a click, so its Refresh lights
+-- up instead of searching.
 function Lfg.LevelsChanged()
     ns.Data.Forget()
-    if ns.Browse and ns.Browse.searched then ns.Browse.stale = true end
+    local B = ns.Browse
+    if B then
+        if B.acts and #B.acts > 0 then
+            B.acts = {}
+            B.Remember()
+        end
+        if B.searched then B.stale = true end
+    end
     local f = Lfg.frame
     if f and Win.IsOpen(f) then Lfg.Apply() end
 end
 
--- A game setting, so it's written out of a fight only.
 function Lfg.SetAllLevels(on)
-    DUI.AfterCombat(function()
-        DUI.SafeCall(SetCVar, Lfg.ALL_LEVELS, on and "1" or "0")
-        Lfg.LevelsChanged()
-    end, "lfg:levels")
+    DUI:Set("GroupFinder", "allLevels", on == true)
+    Lfg.LevelsChanged()
 end
+
+-- The game's own switch flipped (its window, or its search opened with every level):
+-- followed while Daylight UI's hasn't been flipped.
+DUI.RegisterEvent("CVAR_UPDATE", function(_, name)
+    if name == Lfg.ALL_LEVELS and ns.module and followsGame() then Lfg.LevelsChanged() end
+end)
 
 function Lfg.OptionsMenu(owner)
     local W = DUI.Widgets
@@ -375,11 +448,13 @@ function Lfg.Build(mod)
     Win.AddPage(f, "find", { Build = ns.Browse.Build, Fill = ns.Browse.Fill, pieces = ns.Browse.Pieces, w = width("find"), h = Lfg.H })
     Win.AddPage(f, "list", { Build = ns.Listing.Build, Fill = ns.Listing.Fill, pieces = ns.Listing.Pieces, w = Lfg.W, h = Lfg.H })
     Win.AddPage(f, "who", { Build = ns.Who.Build, Fill = ns.Who.Fill, pieces = ns.Who.Pieces, w = width("who"), h = Lfg.H })
+    Win.AddPage(f, "whispers", { Build = ns.Whispers.Build, Fill = ns.Whispers.Fill, pieces = ns.Whispers.Pieces, w = Lfg.W, h = Lfg.H })
     for _, id in ipairs(Lfg.PAGES) do Win.Build(f, id) end
     f.gear = Win.HeaderIcon(f, Lfg.OPTIONS_ICON, OPTIONS or L["Options"], Lfg.OptionsMenu)
     if Lfg.swap then Lfg.swap.Icon(f) end   -- left of the gear: the game's own window instead
     Win.Tabs(f, { { id = "list", text = L["List yourself"] }, { id = "find", text = L["Find a group"] },
-        { id = "who", text = WHO or L["Who"] } }, function(id) Lfg.ShowTab(id, true) end)
+        { id = "who", text = WHO or L["Who"] }, { id = "whispers", text = L["Whispers"] } },
+        function(id) Lfg.ShowTab(id, true) end)
     Lfg.PadKeys(f)
     Win.Drag(f, { save = Lfg.SaveSpot, reset = Lfg.ResetSpot })
     Win.WheelScale(f, function() return ns.Setting("scale") end, function(v) DUI:Set("GroupFinder", "scale", v) end)
@@ -389,9 +464,6 @@ function Lfg.Build(mod)
         save = Lfg.SaveSpot, resized = Lfg.Resized, follow = function() return Lfg.follow end })
     DUI.Movers.onResetAll[#DUI.Movers.onResetAll + 1] = Lfg.ResetSpot   -- /dui reset
     DUI.RegisterEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE", function() Lfg.Header() end)
-    DUI.RegisterEvent("CVAR_UPDATE", function(_, name)
-        if name == Lfg.ALL_LEVELS then Lfg.LevelsChanged() end
-    end)
     -- The game shows its browse page for some activities (LFG_LIST_SHOW_SEARCH, and its own
     -- code searches them): open on Find a group.
     DUI.RegisterEvent("LFG_LIST_SHOW_SEARCH", function(_, acts)

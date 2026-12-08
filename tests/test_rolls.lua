@@ -624,7 +624,7 @@ T.test("rolls card: a press rolls with the game's number and the buttons go", fu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("rolls card: a line per pick, best roll first, the winner in the accent", function()
+T.test("rolls card: a line per pick, best roll first, the winner's roll in the accent", function()
     local S, RW = rollsLogin()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
     local picks = { { "Bram Holloway", "need", 91 }, { "Kaelith Dawnmere", "need", 64 }, { "Mira Calloway", "need", 72 },
@@ -641,7 +641,11 @@ T.test("rolls card: a line per pick, best roll first, the winner in the accent",
     T.eq(lineOf(card, "greed"), "Sera 98   Tomas 37   Ilyra 22")
     T.eq(lineOf(card, "pass"), "Doran", "a pass has no number")
     local pop = DaylightUI.Win.Parts.Hex({ Style.Pop() })
-    T.truthy(card.groups.need.text:GetText():find(pop .. "Bram", 1, true), "the winner in the accent")
+    -- The accent can be your own class's colors: a winner of another class keeps theirs.
+    local warrior = DaylightUI.Win.Parts.Hex({ Style.ClassTextColor("WARRIOR") })
+    T.truthy(warrior ~= pop, "the accent here differs from the winner's class")
+    T.truthy(card.groups.need.text:GetText():find(warrior .. "Bram|r " .. pop .. "91", 1, true),
+        "the winner's name in their class color, their roll in the accent")
     T.near(card.groups.pass.frame:GetAlpha(), S.RollCard.DIM, 0.01, "the Pass line dimmed")
     T.truthy(card.sum:GetText():find("Bram", 1, true))
     DaylightUI:Set("general", "lastNames.rolls", true)

@@ -707,7 +707,11 @@ local RECIPES = {
     glowwelcome = { about = "the 2.7.0 welcome's border glow slide, as a returning player meets it", open = function(DUI)
         DUI.Welcome.Show(5); stub.RunTimers(); return _G.DaylightUIInstaller
     end },
-    welcome = { about = "the 2.0 welcome's news slide, as a returning player meets it [instant: the instant casts slide, an instant playing]", open = function(DUI, arg)
+    welcome = { about = "the 2.0 welcome's news slide, as a returning player meets it [instant: the instant casts slide, an instant playing] [npc: the NPC icons slide]", open = function(DUI, arg)
+        if arg == "npc" then
+            DUI:Set("UnitFrames", "portraits.npc", false)
+            DUI.Welcome.Show(7); stub.RunTimers(); return _G.DaylightUIInstaller
+        end
         if arg ~= "instant" then DUI.Welcome.Show(); stub.RunTimers(); return _G.DaylightUIInstaller end
         DUI.Welcome.Show(6)
         stub.RunTimers()
@@ -754,8 +758,32 @@ local RECIPES = {
             stub.RunTimers()
             return _G.LootFrame
         end, play = function(_, _, LW) LW.Take(_G.LootFrame, 3) end },
-    rolls = { about = "loot roll cards: one waiting on you, one picked, one won [raid: one card, 40 players, 16 picked]", world = "rollworld",
+    rolls = { about = "loot roll cards: one waiting on you, one picked, one won [raid: one card, 40 players, 16 picked] [glow|neon: with that border glow on]", world = "rollworld",
         before = function(RW) RW.Install(); RW.GameFrames() end, open = function(DUI, mode, RW)
+            if mode == "glow" or mode == "neon" then
+                local style = mode == "neon" and "neon" or "soft"
+                DUI:Set("general", "glow", style)
+                DUI:Set("general", "glowPx", DUI.ShellGlow.PRESETS[style].px)
+                DUI:Set("general", "glowAlpha", DUI.ShellGlow.PRESETS[style].a)
+                -- A player's look: a black border at 0.8, big corners, no shadow, Light the border off.
+                DUI:Set("general", "borderPx", 4)
+                DUI:Set("general", "cornerPx", 24)
+                DUI:Set("general", "shadowPx", 0)
+                DUI:Set("general", "shadowAlpha", 0)
+                DUI:Set("general", "heavyBorder", false)
+                DUI:Set("general", "borderColor", "custom")
+                DUI:Set("general", "borderCustom", { 0, 0, 0 })
+                DUI:Set("general", "borderAlpha", 0.8)
+                DUI:Set("general", "glowLit", false)
+                DUI:Set("general", "glowAlpha", 0.75)
+                DUI:Set("general", "glowPx", 9)
+                DUI:Set("general", "glowColor", "accent")
+                DUI:Set("general", "accent", "customGradient")
+                DUI:Set("general", "accentGradient.count", 2)
+                DUI:Set("general", "accentGradient.c1", { 0.506, 0.227, 0.675 })
+                DUI:Set("general", "accentGradient.c2", { 0.255, 0.631, 0.643 })
+                mode = nil
+            end
             stub.RunTimers()
             if mode == "raid" then
                 local raid = {}
@@ -996,6 +1024,56 @@ local RECIPES = {
         BW.Open(tab == "talents" and BW.TALENTS or BW.SPELLBOOK)
         return _G.DaylightUIBook
     end },
+    ["inspect-stats"] = { about = "the inspect window on a geared rogue with their stats beside it [hidden: the panel off]", world = "inspectworld",
+        before = function(IW)
+            local CW = require("charworld")
+            local function it(name, q, stats, set, equip) return CW.item(name, { quality = q, level = 71, stats = stats, set = set, equip = equip }) end
+            local CRIT, HIT = "Improves your chance to get a critical strike by 1%.", "Improves your chance to hit by 1%."
+            IW.world({ stats = true, itemLevel = { target = 70.6 },
+                units = {
+                    player = { name = "Daylight", class = "WARRIOR", level = 60, isPlayer = true, guid = "Player-1" },
+                    target = { name = "Shadowstep", class = "ROGUE", level = 60, isPlayer = true, guid = "Player-2" },
+                },
+                sets = { [181] = { name = "Nightslayer Armor", items = { 1, 2, 3, 4, 5, 6, 7, 8 } },
+                    [143] = { name = "Devilsaur Armor", items = { 1, 2 } } },
+                char = { items = { Head = CW.item("Lionheart Helm", { quality = 4, stats = { ITEM_MOD_STRENGTH_SHORT = 18,
+                    ITEM_MOD_STAMINA_SHORT = 31, RESISTANCE0_NAME = 565 }, equip = { HIT, CRIT } }) } },
+                gear = { target = {
+                    [1] = it("Nightslayer Cover", 4, { ITEM_MOD_AGILITY_SHORT = 20, ITEM_MOD_STAMINA_SHORT = 18, RESISTANCE0_NAME = 148 }, 181),
+                    [2] = it("Mark of Fordring", 3, { ITEM_MOD_ATTACK_POWER_SHORT = 26 }, nil, { "Improves your chance to get a critical strike by 1.0%." }),
+                    [3] = it("Nightslayer Shoulder Pads", 4, { ITEM_MOD_AGILITY_SHORT = 18, ITEM_MOD_STAMINA_SHORT = 13, RESISTANCE0_NAME = 136 }, 181),
+                    [5] = it("Nightslayer Chestpiece", 4, { ITEM_MOD_AGILITY_SHORT = 20, ITEM_MOD_STAMINA_SHORT = 17, RESISTANCE0_NAME = 200 }, 181),
+                    [6] = it("Nightslayer Belt", 4, { ITEM_MOD_AGILITY_SHORT = 17, ITEM_MOD_STAMINA_SHORT = 10, RESISTANCE0_NAME = 105 }, 181),
+                    [7] = it("Devilsaur Leggings", 3, { ITEM_MOD_STAMINA_SHORT = 12, ITEM_MOD_ATTACK_POWER_SHORT = 46, RESISTANCE0_NAME = 152 }, 143, { CRIT }),
+                    [8] = it("Nightslayer Boots", 4, { ITEM_MOD_AGILITY_SHORT = 13, ITEM_MOD_STAMINA_SHORT = 18, RESISTANCE0_NAME = 120 }, 181),
+                    [10] = it("Devilsaur Gauntlets", 3, { ITEM_MOD_STAMINA_SHORT = 9, ITEM_MOD_ATTACK_POWER_SHORT = 28, RESISTANCE0_NAME = 103 }, 143, { CRIT }),
+                    [11] = it("Blackstone Ring", 3, { ITEM_MOD_STAMINA_SHORT = 6, ITEM_MOD_ATTACK_POWER_SHORT = 20 }, nil, { HIT }),
+                    [12] = it("Cutthroat's Signet", 3, { ITEM_MOD_AGILITY_SHORT = 14, ITEM_MOD_STAMINA_SHORT = 8 }, nil, { HIT }),
+                    [16] = it("Core Hound Tooth", 4, { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 51, ITEM_MOD_ATTACK_POWER_SHORT = 20 }, nil, { CRIT }),
+                } } })()
+            local key = "Daylight-" .. tostring(GetRealmName and GetRealmName() or "")
+            DaylightUIDB.characters = { [key] = { install = "installed" } }
+        end, open = function(_, arg, IW)
+            local stub = require("stub")
+            if arg == "hidden" then DaylightUI:Set("Inspect", "stats", false) end
+            IW.Inspect("target")
+            for _ = 1, 40 do
+                stub.RunTimers()
+                DaylightUI.Win.Followers.Tick()
+                local d = DaylightUI.Win.Feel.Driver()
+                if d then stub.RunOnUpdate(d, 1 / 30) end
+                local m = DaylightUI.Motion.Driver()
+                if m then stub.RunOnUpdate(m, 1 / 30) end
+            end
+            local f = _G.DaylightUIInspect
+            f:ClearAllPoints()
+            f:SetPoint("CENTER", UIParent, "CENTER", -120, 0)
+            -- Crop to the window and the panel beside it.
+            local box = CreateFrame("Frame", nil, UIParent)
+            box:SetPoint("TOPLEFT", f, "TOPLEFT")
+            box:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 236, 0)
+            return box
+        end },
     craft = { about = "the profession window on Tailoring", world = "craftworld", before = function(PW)
         PW.world({})()
     end, open = function(_, _, PW)
@@ -1195,8 +1273,8 @@ local RECIPES = {
         settle()
         return f
     end },
-    lfg = { about = "the group finder's List yourself [group: leading a party of 3] [find: Find a group] [listed: listed, Find narrowed to it]", world = "lfgworld", before = function(LW)
-        LW.world({})()
+    lfg = { about = "the group finder's List yourself [group: leading a party of 3] [find: Find a group] [listed: listed, Find narrowed to it] [filters: Find a group with the filter panel open] [whispers: the Whispers tab, one Location found, one not found, one searching]", world = "lfgworld", before = function(LW)
+        LW.world({ languages = { "enUS", "deDE", "frFR", "esES" }, defaultLanguages = { enUS = true } })()
     end, open = function(_, how, LW)
         local Win = DaylightUI.Win
         local function settle()
@@ -1211,7 +1289,38 @@ local RECIPES = {
         end
         LW.Toggle(1)
         settle()
-        stub.Key(function() stub.lfg.Window.ShowTab(how == "find" and "find" or "list", true) end)
+        stub.Key(function() stub.lfg.Window.ShowTab((how == "find" or how == "filters") and "find" or how == "whispers" and "whispers" or "list", true) end)
+        if how == "whispers" then
+            local ns = stub.lfg
+            local who = { ["Player-1"] = { "PRIEST", 14 }, ["Player-2"] = { "HUNTER", 15 }, ["Player-3"] = { "DRUID", 16 }, ["Player-4"] = { "MAGE", 22 } }
+            _G.GetPlayerInfoByGUID = function(g) local p = who[g]; if p then return p[1], p[1], "", "", 2, "", "", p[2] end end
+            ns.Order.Kind = function(name) return ({ ["Mira Dawnsong"] = "friend", ["Tuk Ironhide"] = "guild" })[name] end
+            local id = 0
+            local function say(text, name, guid)
+                id = id + 1
+                stub.FireEvent("CHAT_MSG_WHISPER", text, name, "", "", name, "", 0, 0, "", 0, id, guid)
+            end
+            say("is the healer spot still open?", "Sela Moonbrook", "Player-3")
+            say("lf more dps? 22 mage here, have all spells", "Tovik Ashmantle", "Player-4")
+            say("I can tank RFC, just finished my quests", "Tuk Ironhide", "Player-2")
+            say("can heal WC if you still need one :)", "Mira Dawnsong", "Player-1")
+            settle()
+            stub.Key(function() ns.Lookup.Ask("Tuk Ironhide") end)
+            settle()
+            stub.Key(function() ns.Lookup.Ask("Sela Moonbrook") end)
+            settle()
+            LW.state.whoHold = true
+            stub.Key(function() ns.Lookup.Ask("Tovik Ashmantle") end)
+            settle()
+        end
+        if how == "filters" then
+            settle()
+            local ns = stub.lfg
+            stub.Key(function() ns.Panel.Toggle() end)
+            ns.Filters.state.need.HEALER = true
+            ns.Filters.state.styles[4] = false
+            ns.Filters.Changed()
+        end
         if how == "listed" then
             local L = stub.lfg.Listing
             for _, b in ipairs(L.page.stack.used) do

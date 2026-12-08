@@ -1044,6 +1044,12 @@ function UF.Build(f, spec)
     overlay:SetAllPoints(f)
     overlay:SetFrameLevel(f.health:GetFrameLevel() + 3)
     f.overlay = overlay
+    -- Icons that sit in the frame's corners need to be over the shell's rounded
+    -- corner caps (frame level + 10), or the corner's curve draws across them.
+    local badges = CreateFrame("Frame", nil, f)
+    badges:SetAllPoints(f)
+    badges:SetFrameLevel(f:GetFrameLevel() + 11)
+    f.badges = badges
     f.percentText = Style.Text(overlay, 12, "RIGHT", media.fonts.health)
     if f.power then
         -- A small number on the power bar's inner end (off by default).
@@ -1075,7 +1081,7 @@ function UF.Build(f, spec)
     end
     if spec.marker then
         -- The raid marker sits in the name tab, before the name.
-        f.marker = (f.tab or overlay):CreateTexture(nil, "OVERLAY")
+        f.marker = (f.tab or badges):CreateTexture(nil, "OVERLAY")
         f.marker:SetTexture(UF.MARKER_SHEET)
         f.marker:SetSize(UF.MARKER_SIZE, UF.MARKER_SIZE)
         f.marker:Hide()
@@ -1084,7 +1090,7 @@ function UF.Build(f, spec)
     UF.CreatePrediction(f)
     if spec.dots then UF.CreateDots(f) end
     if spec.leaderIcon or spec.cornerIcons then
-        f.leaderIcon = overlay:CreateTexture(nil, "OVERLAY", nil, 2)
+        f.leaderIcon = badges:CreateTexture(nil, "OVERLAY", nil, 2)
         f.leaderIcon:SetTexture(DUI.MEDIA .. UF.STATUS.leader.file)
         local c = UF.STATUS.leader.color
         DUI.Palette.Paint(f.leaderIcon, "SetVertexColor", c, 1)
@@ -1092,12 +1098,12 @@ function UF.Build(f, spec)
     end
     -- A ready check answer (UF.UpdateReady), for party and raid buttons.
     if spec.group then
-        f.readyIcon = overlay:CreateTexture(nil, "OVERLAY", nil, 3)
+        f.readyIcon = badges:CreateTexture(nil, "OVERLAY", nil, 3)
         f.readyIcon:Hide()
-        f.summonIcon = overlay:CreateTexture(nil, "OVERLAY", nil, 3)
+        f.summonIcon = badges:CreateTexture(nil, "OVERLAY", nil, 3)
         f.summonIcon:SetTexture(DUI.MEDIA .. UF.SUMMON_FILE)
         f.summonIcon:Hide()
-        f.rezIcon = overlay:CreateTexture(nil, "OVERLAY", nil, 3)
+        f.rezIcon = badges:CreateTexture(nil, "OVERLAY", nil, 3)
         f.rezIcon:SetTexture(DUI.MEDIA .. UF.REZ_FILE)
         f.rezIcon:Hide()
     end
@@ -1105,7 +1111,7 @@ function UF.Build(f, spec)
     -- badge in a free corner. A portrait frame's lives in the status set below,
     -- next to the others.
     if spec.role and (not spec.portrait or spec.cornerIcons) then
-        f.roleIcon = overlay:CreateTexture(nil, "OVERLAY", nil, 2)
+        f.roleIcon = badges:CreateTexture(nil, "OVERLAY", nil, 2)
         f.roleIcon:SetTexture(UF.ROLE_ICON_TEXTURE)
         f.roleIcon:Hide()
     end
@@ -1435,6 +1441,27 @@ function UF.CornerPad(f, spot)
     return 1
 end
 
+-- The room a small frame's name leaves for its health text: samples of the
+-- chosen format (Health.FormatSample) for a full bar of UF.HEALTH_ROOM_VALUE
+-- and for one hurt to UF.HEALTH_ROOM_HURT percent ("Missing health" reads "-0"
+-- when full but "-3.2K" in a fight), the wider measured in the health text's
+-- font, plus a gap, and never less than UF.HEALTH_ROOM (what a percent alone
+-- always had). A sample is plain text, so it measures in combat too, when the
+-- real health may be secret.
+UF.HEALTH_ROOM, UF.HEALTH_ROOM_VALUE, UF.HEALTH_ROOM_GAP, UF.HEALTH_ROOM_HURT = 26, 10000, 4, 68
+function UF.HealthTextRoom(f, cfg)
+    if not f.percentText then return UF.HEALTH_ROOM end
+    local format, sign = cfg.healthText or "percent", cfg.percentSign == true
+    local widest
+    for _, pct in ipairs({ 100, UF.HEALTH_ROOM_HURT }) do
+        local fmt, a, b = DUI.Health.FormatSample(format, pct, UF.HEALTH_ROOM_VALUE * pct / 100, sign)
+        local w = UF.MeasureText(f.percentText, fmt:format(a, b))
+        if w and (not widest or w > widest) then widest = w end
+    end
+    if not widest then return UF.HEALTH_ROOM end
+    return math.max(UF.HEALTH_ROOM, math.ceil(widest) + UF.HEALTH_ROOM_GAP)
+end
+
 -- A tile's name: inside the health bar, clear of the angled end. A tall tile
 -- (UF.TALL_TILE or more) puts it along the top and the health text along the
 -- bottom so the two never meet. SetTileName stores what PlaceTileName needs (a
@@ -1476,6 +1503,7 @@ function UF.SetTileName(f, cfg, text)
             UF.ApplyShell(f, cfg)   -- give the new tab this frame's tab border
         end
     end
+    f.tileName.healthRoom = UF.HealthTextRoom(f, cfg)
     f.tallTile = (f.spec.group and cfg.height >= UF.TALL_TILE) == true
     -- A frame that isn't a compact tile keeps its health text at the inner end
     -- (a tall one without the big number puts it along the bottom), so the name
@@ -1659,10 +1687,12 @@ function UF.PlaceTileName(f)
     if t.pos ~= "bar" and ns.Spots.Valid(t.pos) then return placeNameAtSpot(f, t) end
     local leftPad = 3 + (t.cutL or 0)
     local rightPad = 3 + (t.cutR or 0)
-    -- Target of target and pet: clear of the health text, when it's shown.
+    -- Target of target and pet: clear of the health text, when it's shown, as
+    -- wide as its format makes it ("4,100 | 62%" needs far more than "62").
     local textLeft = (f.spec.slant == "left") ~= (t.healthOuter == true)
     if not f.spec.group and t.showPercent then
-        if t.healthOuter and textLeft then leftPad = leftPad + 26 else rightPad = rightPad + 26 end
+        local room = t.healthRoom or UF.HEALTH_ROOM
+        if textLeft then leftPad = leftPad + room else rightPad = rightPad + room end
     end
     if t.outerHalf then
         local half = f:GetWidth() * 0.5

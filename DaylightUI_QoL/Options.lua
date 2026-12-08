@@ -126,7 +126,7 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "fastLoot", label = "Faster looting",
               desc = "When auto loot is on, everything is picked up at once instead of one item at a time." },
             { type = "toggle", key = "lootSparkles", label = "Show quest item sparkles",
-              desc = "Lootable quest objects sparkle, and so do quest givers (the game has no setting for one alone). The game only sparkles with its outline around what you point at off, so this keeps that outline off. Turning this off puts the outline back; the sparkle may stay until you restart the game." },
+              desc = "Lootable quest objects sparkle, and so do quest givers (the game has no setting for one alone). Your outline mode and Self Highlight are left as you set them. Turning this off may leave the sparkle until you restart the game." },
         } },
         { label = "Cursor ring", items = {
             { type = "toggle", key = "cursorRing", label = "Ring around the cursor",

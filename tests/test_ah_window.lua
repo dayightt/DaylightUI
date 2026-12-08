@@ -15,7 +15,28 @@ local LINEN = 2589
 -- loads the addon on demand the first time (ADDON_LOADED inside the load,
 -- before the show) and ShowUIPanel's it; _HIDE HideUIPanel's it. Its OnHide
 -- calls C_AuctionHouse.CloseAuctionHouse(): hiding the frame closes the AH.
+-- The game's tab sizing (Mainline/SharedUIPanelTemplates.lua) and the AH tabs'
+-- own numbers (Shared/Blizzard_AuctionHouseTab.lua).
+local TAB_SIDES_PADDING, AH_TAB_PADDING, AH_MIN_TAB = 20, 20, 70
+local AH_TABS = { "Buy", "Sell", "Auctions" }
+local function tabResize(tab, padding, absoluteSize, minWidth, maxWidth)
+    tab.Text:SetWidth(0)
+    local width = tab.Text:GetStringWidth() + TAB_SIDES_PADDING + (padding or 0)
+    minWidth = minWidth or (tab.Left:GetWidth() + tab.Right:GetWidth())
+    if absoluteSize then width = absoluteSize
+    elseif maxWidth and width > maxWidth then width = maxWidth
+    elseif minWidth and width < minWidth then width = minWidth end
+    tab.Text:SetWidth(width - TAB_SIDES_PADDING - (padding or 0))
+    tab:SetWidth(width)
+end
+local function ahTabOnShow(self) PanelTemplates_TabResize(self, AH_TAB_PADDING, nil, AH_MIN_TAB) end
+local function ahTabWidth(words) return math.max(AH_MIN_TAB, #words * 7 + TAB_SIDES_PADDING + AH_TAB_PADDING) end
+
 local function gameAH()
+    local base = _G.PanelTemplates_TabResize
+    _G.PanelTemplates_TabResize = tabResize
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function() _G.PanelTemplates_TabResize = base end
     local world = CreateFrame("Frame")
     world:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_SHOW")
     world:RegisterEvent("PLAYER_INTERACTION_MANAGER_FRAME_HIDE")
@@ -30,6 +51,22 @@ local function gameAH()
                 -- Blizzard_AuctionHouseSearchBar.lua: SetSearchText is SearchBox:SetText
                 f.SearchBar = CreateFrame("Frame", nil, f)
                 f.SearchBar.SearchBox = CreateFrame("EditBox", nil, f.SearchBar)
+                -- Buy, Sell, Auctions (AuctionHouseFrameDisplayModeTabTemplate): each
+                -- sizes itself to its word as it shows (AuctionHouseFrameTabMixin:OnShow).
+                f.Tabs = {}
+                for i, words in ipairs(AH_TABS) do
+                    local tab = CreateFrame("Button", "AuctionHouseFrameTab" .. i, f)
+                    tab:SetSize(10, 32)
+                    tab.Text = tab:CreateFontString(nil, "OVERLAY")
+                    tab.Text:SetText(words)
+                    tab.Left = tab:CreateTexture(nil, "BACKGROUND")
+                    tab.Left:SetWidth(10)
+                    tab.Right = tab:CreateTexture(nil, "BACKGROUND")
+                    tab.Right:SetWidth(10)
+                    tab.OnShow = ahTabOnShow
+                    tab:SetScript("OnShow", function(self) self:OnShow() end)
+                    f.Tabs[i] = tab
+                end
                 f:Hide()
                 f:SetScript("OnHide", function() C_AuctionHouse.CloseAuctionHouse() end)
                 stub.FireEvent("ADDON_LOADED", "Blizzard_AuctionHouseUI")
@@ -146,6 +183,24 @@ T.test("ah window: the swap icon hands the AH to the game's window, its link bri
     T.truthy(A.Window.IsOpen(), "ours is back, the AH still open")
     T.eq(game():GetParent(), aside())
     T.truthy(AHW.IsOpen())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- From a player's screenshot: after the swap the game's Buy tab ran across the
+-- whole screen. Its tabs size themselves to their word as they show, and while
+-- held aside (scale 0.001) a word measures hundreds of times too wide.
+T.test("ah window: the swap hands over the game's AH with its tabs at their real size", function()
+    local A = load()
+    AHW.Open()
+    frame(A)
+    T.eq(game():GetParent(), aside(), "held aside while ours shows")
+    T.truthy(game().Tabs[1]:GetWidth() > 200, "the game sized its tab while shrunk")
+    click(A.Window.frame.swap)
+    settle(A)
+    T.eq(game():GetParent(), UIParent, "the game's window is back")
+    for i, words in ipairs(AH_TABS) do
+        T.eq(game().Tabs[i]:GetWidth(), ahTabWidth(words), words .. " tab fits its word, at least the game's 70")
+    end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

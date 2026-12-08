@@ -659,8 +659,9 @@ end
 -- no icon to ask until a fight starts, but out of one auras read plainly, so the
 -- buff can be told all the time: its options work and the card keeps offering them.
 -- A row that's hidden for good, or a buff the game's layout still hides, has no icon
--- in a fight either. Those stay drawn and nothing more, in town too, since an option
--- that works in town and not in a fight reads as broken.
+-- in a fight either. There the holder's own client button is the word: the aura
+-- read plainly in town, and in a fight its button coming up or going (the same tell
+-- a buff anyone can cast uses), so the options work there too.
 local THORNS = 467
 local PACK = 17007   -- Leader of the Pack: on no group list, so only the game's icon can tell it
 local NO_ICON = {
@@ -688,10 +689,29 @@ T.test("cdm game: a buff with no game icon to ask right now, " .. case[1] .. " (
         return shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
     end
     if not case[2] then
-        T.eq(R.Tracked(id), false, "nothing can tell in a fight: the card leaves the rows out")
-        T.falsy(Fx.GlowShown(holder()), "and no glow in town either")
-        CW.Aura("player", PACK, { duration = 600 }); stub.RunTimers()
-        T.eq(R.Tracked(id), false, "the same while it's up")
+        local function button()
+            for _, k in ipairs(holder().containers) do
+                if k.unit == "player" and k.filter == "HELPFUL" then return k.c.__groups.a.button end
+            end
+        end
+        T.truthy(R.Tracked(id), "its own button answers: the card offers Hide, the glows and the sounds")
+        T.truthy(Fx.GlowShown(holder()), "not up, read plainly in town: the missing glow")
+        CW.Aura("player", PACK, { duration = 600 }); stub.AuraVisible(button(), true); stub.RunTimers()
+        T.truthy(R.Tracked(id), "still offered while it's up")
+        T.falsy(Fx.GlowShown(holder()), "up: no glow")
+        stub.Advance(1)
+        stub.EnterCombat(); stub.FireEvent("PLAYER_IN_COMBAT_CHANGED", true)
+        -- The client hands every button its aura again as a fight starts.
+        stub.AuraVisible(button(), false); stub.AuraVisible(button(), true); stub.RunTimers()
+        T.falsy(Fx.GlowShown(holder()), "up in a fight: no glow")
+        stub.Advance(5)
+        CW.Unaura("player", PACK); stub.AuraVisible(button(), false); stub.RunTimers()
+        T.truthy(Fx.GlowShown(holder()), "dropped in a fight: its button went, so the glow")
+        stub.Advance(5)
+        CW.Aura("player", PACK, { duration = 600 }); stub.AuraVisible(button(), true); stub.RunTimers()
+        T.falsy(Fx.GlowShown(holder()), "back up in the fight: no glow")
+        stub.LeaveCombat(); stub.FireEvent("PLAYER_IN_COMBAT_CHANGED", false); stub.RunTimers()
+        T.truthy(R.Tracked(id), "still offered after the fight")
         T.eq(#stub.errors, 0, tostring(stub.errors[1]))
         return
     end
@@ -731,9 +751,9 @@ end
 end
 
 -- A spell placed a moment ago has its card drawn before a pass has looked at it.
--- Once the pass finds nothing can tell its buff, the card is drawn again, so it
--- shows the same rows now as when the spell is picked again later.
-T.test("cdm game: the card is drawn again once a just-placed buff has been looked at", function()
+-- With no game icon for its buff, the pass finds its own button answers, so the
+-- rows the card already offers stay and it isn't drawn again for nothing.
+T.test("cdm game: a just-placed buff with no game icon keeps its card's rows once looked at", function()
     local DUI, AB, D, R = classWorld("DRUID", PACK, { PACK }, true)
     local id = CW.ID(PACK, BUFFS)
     local Ed, Card = AB.CdmEditor, AB.CdmCard
@@ -746,11 +766,10 @@ T.test("cdm game: the card is drawn again once a just-placed buff has been looke
     local draws, draw = 0, Card.Draw
     Card.Draw = function(...) draws = draws + 1; return draw(...) end
     R.Refresh(); stub.RunTimers()
-    T.eq(R.Tracked(id), false, "the pass found nothing to ask")
-    T.truthy(draws > 0, "and the card was drawn again")
-    local n = draws
+    T.eq(R.Tracked(id), true, "the pass found its own button to ask")
+    T.eq(draws, 0, "the card already offered its rows")
     R.Refresh(); stub.RunTimers()
-    T.eq(draws, n, "not again while nothing changed")
+    T.eq(draws, 0, "nor again while nothing changed")
     Card.Draw = draw
     Ed.Close()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -789,12 +808,11 @@ T.test("cdm game: a set glow color shows the row's reset arrow, and the arrow pu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- With nothing to tell the buff, the card says why its up and missing options are
--- gone. Without a word, a buff row hidden in Edit Mode looked like options that had
--- vanished in an update.
-for _, case in ipairs({ { "its row is hidden", "Tracked Buffs row is set to Hidden" },
-                        { "the game's layout hides the buff", "makes no icon for this buff" } }) do
-T.test("cdm game: the card says why a buff has no up or missing options, " .. case[1], function()
+-- A buff row hidden in Edit Mode, or a buff the game's layout leaves out, once left
+-- the card with a note in place of its up and missing options. Its own button
+-- answers now, so the options are there and the note isn't.
+for _, case in ipairs({ { "its row is hidden" }, { "the game's layout hides the buff" } }) do
+T.test("cdm game: the card keeps a buff's up and missing options with no game icon, " .. case[1], function()
     local DUI, AB, D, R = classWorld("DRUID", PACK, { PACK }, case[1] ~= "its row is hidden")
     if case[1] == "its row is hidden" then
         CW.Setting("BuffIconCooldownViewer", "VisibleSetting", Enum.CooldownViewerVisibleSetting.Hidden); stub.RunTimers()
@@ -806,13 +824,16 @@ T.test("cdm game: the card says why a buff has no up or missing options, " .. ca
     D.Changed()
     Ed.Select(id)
     R.Refresh(); stub.RunTimers()
-    T.eq(R.Tracked(id), false)
+    T.eq(R.Tracked(id), true)
     Card.SetTab("show")
-    local note
-    for _, r in ipairs(Card.ROWS.show) do if r.box == "note" then note = r.frame end end
-    T.truthy(note and note:IsShown(), "the note is on the Behavior tab")
-    local text = note.text:GetText() or ""
-    T.truthy(text:find(case[2], 1, true), text)
+    local set = D.Current()
+    local note, up
+    for _, r in ipairs(Card.ROWS.show) do
+        if r.box == "note" then note = r end
+        if r.item and r.item.key == "cdm.card.buffUp" then up = r end
+    end
+    T.falsy(note.show(set, id, set.pieces[id]), "no note on the Behavior tab")
+    T.truthy(up.show(set, id, set.pieces[id]), "Buff up's Visibility is offered")
     Ed.Close()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -864,7 +885,7 @@ T.test("cdm game: Touch of Weakness from a rank the game's row doesn't list isn'
     local h = shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
     T.truthy(h.ids[TOUCH_3], "watching rank 3's buff")
     T.falsy(Fx.GlowShown(h), "the buff is up: no missing glow from the item's silence")
-    T.eq(R.Tracked(id), false, "nothing can tell in a fight, so the card leaves the state rows out")
+    T.truthy(R.Tracked(id), "its own button answers in a fight, so the card keeps the state rows")
     stub.LeaveCombat()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

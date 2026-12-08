@@ -831,17 +831,28 @@ end
 -- ---------------------------------------------------------------------
 
 DT.HEARTH = 6948
+-- Every item that takes you to your home location, the plain one first:
+-- Forever added the Scarlet Hearthstone, which a player may carry instead.
+DT.HEARTHS = { DT.HEARTH, 284163 }
+
+-- The hearthstone in the bags (the first of DT.HEARTHS found), or nil.
+function DT.HearthItem()
+    local count = api("C_Item", "GetItemCount") or _G.GetItemCount
+    for _, id in ipairs(DT.HEARTHS) do
+        if num(call(count, id)) > 0 then return id end
+    end
+end
 
 function DT.ReadHearth()
     if sample() then return L["Goldshire"], 754, true end
     local home = call(_G.GetBindLocation)
     home = type(known(home)) == "string" and home or nil
-    local start, dur = call(api("C_Container", "GetItemCooldown"), DT.HEARTH)
+    local item = DT.HearthItem()
+    local start, dur = call(api("C_Container", "GetItemCooldown"), item or DT.HEARTH)
     start, dur = num(start), num(dur)
     -- ignore the global cooldown (1.5 s max), which the item also reports
     local left = (dur > 1.5 and start > 0) and math.max(0, start + dur - GetTime()) or 0
-    local have = num(call(api("C_Item", "GetItemCount") or _G.GetItemCount, DT.HEARTH)) > 0
-    return home, left, have
+    return home, left, item ~= nil, item
 end
 
 local caster
@@ -856,12 +867,14 @@ end
 -- Places the secure button on mouseover. Skipped in combat or without a
 -- Hearthstone in the bags.
 function DT.HearthOver(slot)
-    local _, _, have = DT.ReadHearth()
+    local _, _, have, item = DT.ReadHearth()
     if not have or sample() then return end
     local c = hearthCaster()
-    if not c or (c.button and c.button.row == slot and c.button:IsShown()) then return end
+    local use = "/use item:" .. item
+    local b = c and c.button
+    if not c or (b and b.row == slot and b:IsShown() and b:GetAttribute("macrotext1") == use) then return end
     c.over = slot
-    c.Over(slot, { type1 = "macro", macrotext1 = "/use item:" .. DT.HEARTH })
+    c.Over(slot, { type1 = "macro", macrotext1 = use })
 end
 
 -- The guild window only ever opens through a secure /click on the guild micro

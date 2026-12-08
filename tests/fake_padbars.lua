@@ -42,6 +42,8 @@ local function makeButton(parent, name)
     b.CircleMask, b.SquareMask = b:CreateMaskTexture(), b:CreateMaskTexture()
     b.CircleMask:Hide(); b.SquareMask:Hide()
     b.icon:AddMaskTexture(b.CircleMask); b.icon:AddMaskTexture(b.SquareMask)
+    -- The template masks the auto attack flash with both too (ActionBarButton.xml).
+    b.Flash:AddMaskTexture(b.CircleMask); b.Flash:AddMaskTexture(b.SquareMask)
     b.SpecialActionIcon = b:CreateTexture(); b.SpecialActionIcon:Hide()
     b.SpecialActionIcon:AddMaskTexture(b.CircleMask)
     b.SpecialActionIcon.__points = { { "ALL", b } }

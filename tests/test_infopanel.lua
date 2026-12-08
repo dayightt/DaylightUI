@@ -2886,6 +2886,29 @@ T.test("info panel: the open drawer's buttons sit over the clock after the map i
     D.Close(true)
 end)
 
+-- A ticket: with the drawer open over the clock, the mouse fell through the
+-- strip's background and the gaps between squares onto the clock. Its hover
+-- then laid the Time text's secure button over it a strata up, over the
+-- drawer's squares too, so a click on them opened the alarm window instead.
+T.test("info panel: the open drawer's background takes the mouse over the clock", function()
+    login()
+    local D, Map = stub.infopanel.Drawer, stub.infopanel.Minimap
+    local btn = CreateFrame("Button", "LibDBIcon10_OverClockBack", Minimap)
+    btn.icon = btn:CreateTexture(nil, "ARTWORK")
+    D.Collect()
+    T.falsy(D.strip:IsShown(), "closed at first")
+    D.Toggle()
+    settleDrawer(D)
+    T.truthy(D.strip:IsShown(), "open")
+    T.truthy(D.strip:IsMouseEnabled(), "the strip takes the mouse, gaps included")
+    T.eq(D.strip:GetFrameStrata(), Map.clock:GetFrameStrata(), "same strata as the clock")
+    T.truthy(D.strip:GetFrameLevel() > Map.clock:GetFrameLevel(), "and over it: the clock never sees the mouse there")
+    D.Toggle()
+    T.falsy(D.strip:IsMouseEnabled(), "closing lets the map have the mouse back at once")
+    settleDrawer(D)
+    T.falsy(D.strip:IsShown(), "closed")
+end)
+
 T.test("info panel: an addon's button made late goes in the drawer without opening it", function()
     login()
     local D = stub.infopanel.Drawer

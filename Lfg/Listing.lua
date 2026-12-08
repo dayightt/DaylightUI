@@ -587,7 +587,9 @@ function Listing.PaintFooter()
     local list = { { text = listed and (LFG_LIST_UPDATE or L["Update"]) or L["List me"], primary = true,
         off = why ~= nil or not Listing.Changed(), onClick = Listing.Post } }
     if listed then
-        list[2] = { text = L["Unlist"], tone = "no", off = not can, onClick = Listing.Unlist }
+        -- Unlist shares the short rest with Ask to Join and Invite, as on the Find card.
+        list[2] = { text = L["Unlist"], tone = "no", off = not can,
+            onClick = function() if ns.Say.Rested() then Listing.Unlist() end end }
     else
         list[2] = { text = L["Clear"], off = next(Listing.sel) == nil, onClick = Listing.Clear }
     end

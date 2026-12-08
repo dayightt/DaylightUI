@@ -1026,35 +1026,9 @@ function Tip.AddID(tip, label, id)
 end
 
 -- Short green stats, an idea from EasyGreenStats: an item's "Equip:" sentence in
--- a few words, "Equip: Improves your chance to hit by 1%." -> "+1% Hit".
--- English only (matches the game's sentences). Anything else (procs, use
--- effects, set bonuses) is left as is. Each entry is a pattern for the text
--- after "Equip: " and its short form (%1, %2 = captures).
-Tip.GREEN_STATS = {
-    { "^Improves your chance to hit with spells by (%d+)%%%.$", "+%1%% Spell Hit" },
-    { "^Improves your chance to get a critical strike with spells by (%d+)%%%.$", "+%1%% Spell Crit" },
-    { "^Improves your chance to hit by (%d+)%%%.$", "+%1%% Hit" },
-    { "^Improves your chance to get a critical strike by (%d+)%%%.$", "+%1%% Crit" },
-    { "^Increases your attack speed by (%d+)%%%.$", "+%1%% Attack Speed" },
-    { "^Increases damage and healing done by magical spells and effects by up to (%d+)%.$", "+%1 Spell Power" },
-    { "^Increases healing done by spells and effects by up to (%d+)%.$", "+%1 Healing" },
-    { "^Increases healing done by up to (%d+) and damage done by up to (%d+) for all magical spells and effects%.$", "+%1 Healing\n+%2 Spell Damage" },
-    { "^Increases damage done by (%a+) spells and effects by up to (%d+)%.$", "+%2 %1 Damage" },
-    { "^Restores (%d+) mana per 5 sec%.$", "+%1 Mana per 5 sec" },
-    { "^Restores (%d+) health per 5 sec%.$", "+%1 Health per 5 sec" },
-    { "^Restores (%d+) health every 5 sec%.$", "+%1 Health per 5 sec" },
-    { "^Increases attack power by (%d+)%.$", "+%1 Attack Power" },
-    { "^Increases ranged attack power by (%d+)%.$", "+%1 Ranged Attack Power" },
-    { "^%+(%d+) Attack Power%.$", "+%1 Attack Power" },
-    { "^%+(%d+) ranged Attack Power%.$", "+%1 Ranged Attack Power" },
-    { "^Increased Defense %+(%d+)%.$", "+%1 Defense" },
-    { "^Increases your chance to dodge an attack by (%d+)%%%.$", "+%1%% Dodge" },
-    { "^Increases your chance to parry an attack by (%d+)%%%.$", "+%1%% Parry" },
-    { "^Increases your chance to block attacks with a shield by (%d+)%%%.$", "+%1%% Block" },
-    { "^Increases the block value of your shield by (%d+)%.$", "+%1 Block Value" },
-    { "^Decreases the magical resistances of your spell targets by (%d+)%.$", "+%1 Spell Penetration" },
-    { "^Increased ([%a%- ]+) %+(%d+)%.$", "+%2 %1 Skill" },
-}
+-- a few words, "Equip: Improves your chance to hit by 1%." -> "+1% Hit". The list is
+-- the core's (DUI.ItemStats), shared with the inspect window's stats panel.
+Tip.GREEN_STATS = DUI.ItemStats.SENTENCES
 
 -- Short form of one tooltip line (plain text; ShortenStats colors it), or nil to leave it.
 function Tip.ShortStat(text)
@@ -1064,12 +1038,7 @@ function Tip.ShortStat(text)
 end
 
 -- The same for an effect's own words (after "Equip:", or a set bonus's), or nil.
-function Tip.ShortText(rest)
-    if type(rest) ~= "string" then return nil end
-    for _, s in ipairs(Tip.GREEN_STATS) do
-        if rest:find(s[1]) then return (rest:gsub(s[1], s[2])) end
-    end
-end
+function Tip.ShortText(rest) return DUI.ItemStats.Short(rest) end
 
 -- A color per stat: each school (damage and resistance) by its element, melee
 -- stats warm, caster stats blue and violet, defense steel, healing and health
@@ -1408,7 +1377,8 @@ local function sellCoins(text)
     return out or nil
 end
 
--- each: one item's price when Shift asks for it (Tip.EachPrice), else nil.
+-- each: one item's price when Shift asks for it (Tip.EachPrice), else nil:
+-- the whole stack's, as the game prints it.
 local coinsMemo = newMemo()
 function Tip.PaintCoins(tip, each)
     local n = tip.NumLines and plain(tip:NumLines())
@@ -1420,7 +1390,9 @@ function Tip.PaintCoins(tip, each)
         if type(text) == "string" and text:find("|A:coin-", 1, true) then
             local out
             if isSellText(text) then
-                local coins = each and L["%s each"]:format(DUI.Widgets.Money(each)) or sellCoins(text)
+                -- One item's price, coins alone, read the same way as the Auction
+                -- House's line for it.
+                local coins = each and DUI.Widgets.Money(each) or sellCoins(text)
                 if coins then Tip.PutVendor(tip, i, coins) end
             else
                 out = memoGet(coinsMemo, text)
@@ -1539,7 +1511,7 @@ function Tip.AddQuestPrice(tip, data)
     if not price then return end
     -- Shift over a stack: one of them, as the bags show it.
     local one = price > each and IsShiftKeyDown and IsShiftKeyDown()
-    local coins = one and L["%s each"]:format(DUI.Widgets.Money(each)) or DUI.Widgets.Money(price)
+    local coins = DUI.Widgets.Money(one and each or price)
     if Tip.HasLine(tip, L["Vendor"], coins) then return end
     local a, b = Style.INK.TEXT, Style.INK.VALUE
     tip:AddDoubleLine(L["Vendor"], coins, a[1], a[2], a[3], b[1], b[2], b[3])

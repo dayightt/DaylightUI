@@ -1358,7 +1358,7 @@ T.test("chat: copy text is plain: no colors, links shown as their words, no icon
 end)
 
 T.test("chat: the copy window holds the tab's lines, secret ones left out", function()
-    login()
+    local DUI = login()
     local Copy = stub.chatModule.Copy
     ChatFrame1.lines = {}
     ChatFrame1:AddMessage("|cffffffffone|r", 1, 1, 1)
@@ -1370,10 +1370,21 @@ T.test("chat: the copy window holds the tab's lines, secret ones left out", func
     ChatFrame1:AddMessage(stub.Secret("x"), 1, 1, 1)
     ChatFrame1:AddMessage("|Hitem:1|h two|h", 1, 1, 1)
     T.eq(Copy.Text(ChatFrame1), want, "chat colors kept, links as words")
-    Copy.Show(ChatFrame1)
-    local box = _G.DaylightUIChatCopy
-    T.truthy(box:IsShown(), "shown")
-    T.eq(box.edit.__text, want)
+    local originalSetFace, faceCalls = DUI.Style.SetFace, {}
+    DUI.Style.SetFace = function(fs, ...)
+        faceCalls[fs] = (faceCalls[fs] or 0) + 1
+        return originalSetFace(fs, ...)
+    end
+    local ok, err = pcall(function()
+        Copy.Show(ChatFrame1)
+        local box = _G.DaylightUIChatCopy
+        T.truthy(box:IsShown(), "shown")
+        T.eq(box.edit.__text, want)
+        T.truthy((faceCalls[box.edit] or 0) >= 2,
+            "the copy window reapplies its font through Style.SetFace")
+    end)
+    DUI.Style.SetFace = originalSetFace
+    if not ok then error(err, 0) end
 end)
 
 T.test("chat: the copy window is wide, and fits a small screen", function()
@@ -5848,30 +5859,59 @@ T.test("chat daylight: the footer shows only while you type, the lines rising fo
 end)
 
 T.test("chat: a whisper to a name with letters beyond English is made one; plain names left to the game", function()
-    login()
-    local Tell = stub.chatModule.Tell
-    T.eq(select(1, Tell.Parse("/w Lephoque Mapoussé hi")), "Lephoque Mapoussé")
-    T.eq(select(2, Tell.Parse("/w Lephoque Mapoussé hi there")), "hi there")
-    T.isnil(Tell.Parse("/w Lephoque Mapoussé"), "still typing the last name")
-    T.isnil(Tell.Parse("/w Bob Smith hi"), "plain English names: the game's")
-    T.isnil(Tell.Parse("/w Zoë hi"), "one word, not Chinese/Korean: still typing")
-    T.isnil(Tell.Parse("/w 김 철수"), "Korean: still typing the last name")
-    T.eq(select(1, Tell.Parse("/w 김 철수 안녕")), "김 철수", "Korean: first and last name")
-    T.eq(select(2, Tell.Parse("/w 张 三 你好")), "你好", "Chinese: the message after both")
-    -- The box after a space: the game's own methods make it a whisper.
-    local eb = ChatFrame1EditBox
-    local got = {}
-    function eb:SetTellTarget(t) got.target = t end
-    function eb:SetChatType(t) got.type = t end
-    function eb:UpdateHeader() got.header = true end
-    eb:SetText("/w Lephoque Mapoussé hi")
-    eb:GetScript("OnKeyDown")(eb, "SPACE")
-    stub.RunTimers()
-    T.eq(got.target, "Lephoque Mapoussé")
-    T.eq(got.type, "WHISPER")
-    T.eq(eb:GetText(), "hi", "the message left in the box")
-    T.truthy(got.header)
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    local originalLocale, originalFace, originalFactory = _G.GetLocale, _G.STANDARD_TEXT_FONT, _G.CreateFontFamily
+    local ok, err = pcall(function()
+        _G.GetLocale = function() return "enUS" end
+        _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+        local DUI = login(function()
+            _G.CreateFontFamily = function(name, definitions)
+                local family, members = CreateFont(name), {}
+                for _, definition in ipairs(definitions) do
+                    local member = CreateFont(nil)
+                    member:SetFont(definition.file, definition.height, definition.flags)
+                    members[definition.alphabet] = member
+                end
+                family:SetFont(definitions[1].file, definitions[1].height, definitions[1].flags)
+                rawset(family, "GetFontObjectForAlphabet", function(_, alphabet) return members[alphabet] end)
+                return family
+            end
+        end)
+        DUI:Set("general", "font", "game")
+        DUI.Style.PickFont()
+        local Tell = stub.chatModule.Tell
+        T.eq(select(1, Tell.Parse("/w Lephoque Mapoussé hi")), "Lephoque Mapoussé")
+        T.eq(select(2, Tell.Parse("/w Lephoque Mapoussé hi there")), "hi there")
+        T.isnil(Tell.Parse("/w Lephoque Mapoussé"), "still typing the last name")
+        T.isnil(Tell.Parse("/w Bob Smith hi"), "plain English names: the game's")
+        T.isnil(Tell.Parse("/w Zoë hi"), "one word, not Chinese/Korean: still typing")
+        T.isnil(Tell.Parse("/w 김 철수"), "Korean: still typing the last name")
+        T.eq(select(1, Tell.Parse("/w 김 철수 안녕")), "김 철수", "Korean: first and last name")
+        T.eq(select(2, Tell.Parse("/w 张 三 你好")), "你好", "Chinese: the message after both")
+        -- The box after a space: the game's own methods make it a whisper.
+        local eb = ChatFrame1EditBox
+        local got = {}
+        function eb:SetTellTarget(t) got.target = t end
+        function eb:SetChatType(t) got.type = t end
+        function eb:UpdateHeader()
+            got.header = true
+            self.header:SetFont(STANDARD_TEXT_FONT, 14, "")
+            self.header:SetFontObject(nil)
+        end
+        eb:SetText("/w Lephoque Mapoussé hi")
+        eb:GetScript("OnKeyDown")(eb, "SPACE")
+        stub.RunTimers()
+        T.eq(got.target, "Lephoque Mapoussé")
+        T.eq(got.type, "WHISPER")
+        T.eq(eb:GetText(), "hi", "the message left in the box")
+        T.truthy(got.header)
+        T.eq(eb.header:GetFont(), DaylightUI.Style.FONT, "the game-font path is restored after UpdateHeader")
+        local family = eb.header:GetFontObject()
+        T.truthy(family and family.GetFontObjectForAlphabet, "the header keeps a font family")
+        T.eq(family:GetFontObjectForAlphabet("russian"):GetFont(), "Fonts\\FRIZQT___CYR.TTF")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+    _G.GetLocale, _G.STANDARD_TEXT_FONT, _G.CreateFontFamily = originalLocale, originalFace, originalFactory
+    if not ok then error(err, 0) end
 end)
 
 T.test("chat daylight: lines in Russian, Chinese and Korean are never taken for gold adverts; money signs still are", function()

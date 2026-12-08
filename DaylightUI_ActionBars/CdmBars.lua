@@ -96,11 +96,26 @@ end
 
 -- Cooldown bars ----------------------------------------------------------
 
+-- Smooth bars (General > Appearance, with Motion effects) eases every Daylight UI bar
+-- here, as Style.SetBarValue does for the rest. The client does the easing, so a
+-- secret value or a duration object is fine.
+function B.Smooth()
+    local g = DUI.DB and DUI.DB.General and DUI.DB.General()
+    return type(g) == "table" and g.smoothBars and g.motion ~= false and true or false
+end
+
+-- How the client should move a bar to its next value: eased with Smooth bars, else at once.
+function B.Interp()
+    local I = type(_G.Enum) == "table" and _G.Enum.StatusBarInterpolation
+    if type(I) ~= "table" then return nil end
+    if B.Smooth() and I.ExponentialEaseOut then return I.ExponentialEaseOut end
+    return I.Immediate
+end
+
 local function enums()
     local E = _G.Enum
-    local I = type(E) == "table" and E.StatusBarInterpolation
     local D = type(E) == "table" and E.StatusBarTimerDirection
-    return type(I) == "table" and I.Immediate or nil, type(D) == "table" and D.ElapsedTime or nil
+    return B.Interp(), type(D) == "table" and D.ElapsedTime or nil
 end
 
 -- Charge lines cut the bar into one piece per charge. The bar's own fill is the
@@ -140,7 +155,8 @@ local function segmented(f, most, count, d)
         f.next:SetMinMaxValues(0, 1)
     end
     f.Bar:SetMinMaxValues(0, most)
-    f.Bar:SetValue(count)
+    -- A charge used or back glides with Smooth bars, the recharge piece riding its edge.
+    Style.SetBarValue(f.Bar, count)
     local edge = f.Bar:GetStatusBarTexture()
     f.next:ClearAllPoints()
     f.next:SetPoint("TOPLEFT", edge, "TOPRIGHT", 0, 0)
@@ -578,12 +594,48 @@ local function layoutFor(h)
     return { layoutIndex = 1, elementWidth = h.w, elementHeight = h.h, elementSpacing = 0 }
 end
 
+-- The bar handed to the client, emptying as the aura runs out like the game's buff
+-- bars, eased with Smooth bars. The client's own code takes the ease only when it
+-- updates an aura already shown, never as one lands or after a rebuild (Assignment
+-- in Blizzard_CustomAuraButton.lua ApplyDurationBar), and handing the bar over
+-- again counts as an update. So it's handed over again once a buff is up and the
+-- button is free (after restrictions), and when Smooth bars changes.
+local function handBar(h, btn, parts)
+    local smooth = B.Smooth()
+    local opts = {}
+    local E = type(Enum) == "table" and Enum or {}
+    local D, I = E.StatusBarTimerDirection, E.StatusBarInterpolation
+    if type(D) == "table" and D.RemainingTime then opts.direction = D.RemainingTime end
+    if smooth and type(I) == "table" and I.ExponentialEaseOut then opts.interpolation = I.ExponentialEaseOut end
+    local U = _G.C_AuraContainerUtil
+    if type(U) == "table" and type(U.ProcessCustomAuraButtonDurationBarOptions) == "function" then
+        local ok, o = pcall(U.ProcessCustomAuraButtonDurationBarOptions, opts)
+        if ok and type(o) == "table" then opts = o end
+    end
+    local ok = DUI.SafeCall(btn.SetDurationBar, btn, parts.bar, opts)
+    if not ok then h.err = "SetDurationBar failed"; return end
+    parts.smooth = smooth
+end
+
+-- A buff came up on one of the bar's buttons (told by its slide, CdmEffects.MakeSlide):
+-- ease its fill from now on. Waits a frame so it never runs inside the client's own
+-- update.
+local function shownUp(h, btn)
+    local parts = h.parts and h.parts[btn]
+    if not (parts and parts.smooth) then return end
+    C_Timer.After(0, function()
+        DUI.AfterRestrictions(function() DUI.SafeCall(handBar, h, btn, parts) end,
+            "cdm:aurabar:ease:" .. tostring(btn))
+    end)
+end
+
 -- Places the button's pieces to match the holder's (the BuffBars layout): icon inside
 -- its border, bar after it inside its border, time at the bar's right, fill in the
 -- block's color. Only inside initializeFrame or after restrictions, since the client
 -- locks the button otherwise.
 function B.LayoutButton(h, btn, parts)
-    ns.CdmEffects.TuneSlide(btn)
+    -- Smooth bars switched since the bar was handed to the client.
+    if parts.smooth ~= nil and parts.smooth ~= B.Smooth() then handBar(h, btn, parts) end
     local w, hh = h.w, h.h
     btn:SetSize(w, hh)
     local p = CD.Parts(h)
@@ -739,23 +791,14 @@ local function initButton(h, btn)
     h.parts = h.parts or {}
     h.parts[btn] = parts
     try(btn.SetIcon, btn, parts.icon)
-    -- Empties as the aura runs out, like the game's buff bars.
-    local opts = {}
-    local D = type(Enum) == "table" and Enum.StatusBarTimerDirection
-    if type(D) == "table" and D.RemainingTime then opts.direction = D.RemainingTime end
-    local U = _G.C_AuraContainerUtil
-    if type(U) == "table" and type(U.ProcessCustomAuraButtonDurationBarOptions) == "function" then
-        local ok, o = pcall(U.ProcessCustomAuraButtonDurationBarOptions, opts)
-        if ok and type(o) == "table" then opts = o end
-    end
-    local ok = try(btn.SetDurationBar, btn, parts.bar, opts)
-    if not ok then h.err = "SetDurationBar failed" end
+    handBar(h, btn, parts)
+    h.onShown = shownUp
     -- The client's time as M:SS, like every other bar.
     try(Style.SetAuraTime, btn, parts.time, nil, Style.ClockFormatter())
     try(btn.SetApplicationCount, btn, parts.count)
     ns.CdmEffects.MakeSlide(btn, h)
     if h.isShield then watchShown(h, btn) end
-    if h.anyCaster then ns.CdmAuras.WatchShown(h, btn) end
+    ns.CdmAuras.WatchShown(h, btn)
     DUI.SafeCall(B.LayoutButton, h, btn, parts)
 end
 
@@ -790,9 +833,8 @@ function B.MakeFace(h)
             f.span = f.span or U.CreateDuration()
             f.span:SetTimeFromStart(start, dur)
             local E = type(Enum) == "table" and Enum or {}
-            local I = E.StatusBarInterpolation and E.StatusBarInterpolation.Immediate
             local D = E.StatusBarTimerDirection and E.StatusBarTimerDirection.RemainingTime
-            DUI.SafeCall(bar.SetTimerDuration, bar, f.span, I, D)
+            DUI.SafeCall(bar.SetTimerDuration, bar, f.span, B.Interp(), D)
             t:SetCooldown(start, dur)
         else
             bar:SetMinMaxValues(0, 1)

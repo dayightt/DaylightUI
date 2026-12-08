@@ -26,6 +26,28 @@ function CW.ItemId(x)
     return 10000 + n
 end
 
+-- An item's tooltip data lines: its name, its permanent enchant (type 15), then its
+-- Equip sentences (fields.equip = { "Improves your chance to hit by 1%." }). An item
+-- still loading (fields.loading) has its name only.
+function CW.TipLines(x)
+    local lines = { { type = 0, leftText = x.name } }
+    if x.loading then return lines end
+    if x.enchant then lines[#lines + 1] = { type = 15, leftText = string.format(ENCHANTED_TOOLTIP_LINE, x.enchant) } end
+    for _, text in ipairs(x.equip or {}) do lines[#lines + 1] = { type = 0, leftText = "Equip: " .. text } end
+    return lines
+end
+
+-- The game's English words for the stats items carry (GlobalStrings), and item sets.
+CW.STAT_WORDS = {
+    ITEM_MOD_STRENGTH_SHORT = "Strength", ITEM_MOD_AGILITY_SHORT = "Agility", ITEM_MOD_STAMINA_SHORT = "Stamina",
+    ITEM_MOD_INTELLECT_SHORT = "Intellect", ITEM_MOD_SPIRIT_SHORT = "Spirit",
+    ITEM_MOD_HIT_RATING_SHORT = "Hit", ITEM_MOD_CRIT_RATING_SHORT = "Critical Strike",
+    ITEM_MOD_ATTACK_POWER_SHORT = "Attack Power", ITEM_MOD_SPELL_POWER_SHORT = "Spell Power",
+    ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = "Defense", ITEM_MOD_MANA_REGENERATION_SHORT = "Mana Regeneration",
+    ITEM_MOD_DAMAGE_PER_SECOND_SHORT = "Damage Per Second", RESISTANCE0_NAME = "Armor", RESISTANCE2_NAME = "Fire Resistance",
+}
+CW.SETS = {}
+
 function CW.item(name, fields)
     local it = { name = name, quality = 3, level = 60 }
     for k, v in pairs(fields or {}) do it[k] = v end
@@ -169,16 +191,13 @@ local function installInventory()
     -- (TooltipDataLineType ItemEnchantmentPermanent = 15), worded through the
     -- game's GlobalStrings ENCHANTED_TOOLTIP_LINE ("Enchanted: %s").
     _G.ENCHANTED_TOOLTIP_LINE = _G.ENCHANTED_TOOLTIP_LINE or "Enchanted: %s"
+    _G.ITEM_SPELL_TRIGGER_ONEQUIP = _G.ITEM_SPELL_TRIGGER_ONEQUIP or "Equip:"
     _G.C_TooltipInfo = _G.C_TooltipInfo or {}
     C_TooltipInfo.GetInventoryItem = function(_, id)
         local x = it(id)
         if not x then return nil end
         CW.tipReads = (CW.tipReads or 0) + 1
-        local lines = { { type = 0, leftText = x.name } }
-        if x.enchant then
-            lines[2] = { type = 15, leftText = string.format(ENCHANTED_TOOLTIP_LINE, x.enchant) }
-        end
-        return { lines = lines }
+        return { lines = CW.TipLines(x) }
     end
     -- An empty ammo slot isn't nil in this client (in game it showed a gray box
     -- with "1"): it gives a count of 1 and something for its id. The game's own
@@ -199,9 +218,15 @@ local function installInventory()
     end
     _G.UnitUsesAmmo = function() return S().usesAmmo == true end
     _G.GetAverageItemLevel = function() return S().stats.avg + 1, S().stats.avg, 0 end
+    -- Yours, then anyone else's the inspect world holds (CW.others()).
     local function find(link)
         for _, x in pairs(S().items) do
             if string.find(link, "[" .. x.name .. "]", 1, true) then return x end
+        end
+        for _, list in ipairs(CW.others and CW.others() or {}) do
+            for _, x in pairs(list) do
+                if string.find(link, "[" .. x.name .. "]", 1, true) then return x end
+            end
         end
     end
     C_Item.GetDetailedItemLevelInfo = function(link)
@@ -214,12 +239,34 @@ local function installInventory()
             for _, it in pairs(S().items) do if CW.ItemId(it) == link then x = it end end
             if x then link = "|cffa335ee|Hitem:" .. link .. "|h[" .. x.name .. "]|h|r" end
         else x = find(link) end
-        if x then return x.name, link, x.quality, x.level, 1, "Armor", x.subType end
+        if x then return x.name, link, x.quality, x.level, 1, "Armor", x.subType, 1, "", "", 0, 4, 0, 1, 0, x.set end
     end
-    -- An item's class and subclass ids (fields.weapon: 2 bow, 3 gun, 18 crossbow, 16 thrown).
+    -- An item's stats as the game reports them: fields.stats = { ITEM_MOD_X_SHORT = n }.
+    -- Refuses a secret argument like the real one; nil when the item has none.
+    C_Item.GetItemStats = function(link)
+        if issecretvalue(link) then error("bad argument: secret", 2) end
+        local x = type(link) == "string" and find(link)
+        if not (x and x.stats) or x.loading then return nil end
+        local out = {}
+        for k, v in pairs(x.stats) do out[k] = v end
+        return out
+    end
+    -- Item sets: CW.SETS[id] = { name, items = { itemID, ... } }.
+    _G.C_LootJournal = _G.C_LootJournal or {}
+    C_LootJournal.GetItemSetItems = function(id)
+        local set = CW.SETS[id]
+        if not set then return nil end
+        local out = {}
+        for i, itemID in ipairs(set.items) do out[i] = { itemID = itemID } end
+        return out
+    end
+    C_Item.GetItemSetInfo = function(id) return CW.SETS[id] and CW.SETS[id].name end
+    for key, word in pairs(CW.STAT_WORDS) do _G[key] = word end
+    -- An item's class and subclass ids (fields.weapon: 2 bow, 3 gun, 18 crossbow, 16 thrown),
+    -- and where it's worn (fields.loc: "INVTYPE_SHIELD").
     C_Item.GetItemInfoInstant = function(link)
         local x = find(link)
-        if x then return CW.ItemId(x), "Weapon", "", "", 0, x.weapon and 2 or 4, x.weapon or 0 end
+        if x then return CW.ItemId(x), "Weapon", "", x.loc or "", 0, x.weapon and 2 or 4, x.weapon or 0 end
     end
     _G.ITEM_QUALITY_COLORS = { [0] = { r = 0.62, g = 0.62, b = 0.62 }, [1] = { r = 1, g = 1, b = 1 },
         [2] = { r = 0.12, g = 1, b = 0 }, [3] = { r = 0, g = 0.44, b = 0.87 }, [4] = { r = 0.64, g = 0.21, b = 0.93 },
@@ -659,6 +706,7 @@ end
 function CW.world(spec)
     spec = spec or {}
     return function()
+        CW.others, CW.SETS = nil, spec.itemSets or {}
         CW.state = {
             calls = {}, panel = {}, items = {}, stats = CW.defaultStats(), usesAmmo = spec.usesAmmo,
             titles = spec.titles or {}, sets = spec.sets or {}, title = spec.title, role = spec.role, specId = spec.specId,

@@ -1825,6 +1825,8 @@ return {
           },
           ["since"] = 1700000000,
         },
+        ["lfg"] = {
+        },
         ["lootLog"] = {
         },
         ["mailName"] = "Me",
@@ -1845,7 +1847,7 @@ return {
     },
     ["damageFont"] = "Interface\\AddOns\\DaylightUI\\Media\\fonts\\ExpresswayFree.ttf",
     ["lastVersion"] = "test",
-    ["notesSeen"] = "2.8",
+    ["notesSeen"] = "2.8.1",
     ["oneStandard"] = true,
     ["profileData"] = {
       ["DPS/Tank"] = {
@@ -1858,6 +1860,7 @@ return {
         },
         ["gradients1"] = true,
         ["hiddenBars1"] = true,
+        ["inspectStats1"] = true,
         ["lastLightOff1"] = true,
         ["localFont1"] = true,
         ["mapBox1"] = true,
@@ -2306,7 +2309,7 @@ return {
                 },
               },
             },
-            ["groupFrames"] = 30,
+            ["groupFrames"] = 31,
             ["party"] = {
               ["barFx"] = {
                 ["health"] = {
@@ -2433,6 +2436,11 @@ return {
         ["xpStops1"] = true,
       },
     },
+    ["qolCVars"] = {
+    },
+    ["qolOwnCVars"] = {
+    },
+    ["sparkleOutlineBack"] = true,
     ["uiSoundsMuted"] = {
       [567422] = true,
       [567433] = true,
@@ -2450,7 +2458,7 @@ return {
       [567512] = true,
     },
     ["version"] = 2,
-    ["welcome"] = 7,
+    ["welcome"] = 8,
   },
   ["values"] = {
     ["ActionBars.bagBar"] = "hidden",
@@ -3520,6 +3528,7 @@ return {
     ["Chat.width"] = 428,
     ["Chat.worldChannelsFirst"] = true,
     ["GroupFinder.activitySort"] = "level",
+    ["GroupFinder.allLevels"] = "game",
     ["GroupFinder.enabled"] = true,
     ["GroupFinder.frameStyle.borderAlpha"] = 1,
     ["GroupFinder.frameStyle.borderColor"] = "shell",
@@ -3558,8 +3567,13 @@ return {
     ["GroupFinder.frameStyle.windowTintColor.1"] = 0.078,
     ["GroupFinder.frameStyle.windowTintColor.2"] = 0.078,
     ["GroupFinder.frameStyle.windowTintColor.3"] = 0.09,
+    ["GroupFinder.inviteMessage"] = "",
+    ["GroupFinder.marks"] = true,
     ["GroupFinder.playstyle"] = 0,
     ["GroupFinder.scale"] = 1,
+    ["GroupFinder.showNotes"] = true,
+    ["GroupFinder.soloSort"] = "newest",
+    ["GroupFinder.whisperLog"] = 200,
     ["Guild.enabled"] = true,
     ["Guild.frameStyle.borderAlpha"] = 1,
     ["Guild.frameStyle.borderColor"] = "shell",
@@ -4190,6 +4204,7 @@ return {
     ["Inspect.frameStyle.windowTintColor.3"] = 0.09,
     ["Inspect.missingEnchants"] = false,
     ["Inspect.scale"] = 1,
+    ["Inspect.stats"] = true,
     ["Legacy.enabled"] = true,
     ["Legacy.frameStyle.borderAlpha"] = 1,
     ["Legacy.frameStyle.borderColor"] = "shell",
@@ -11543,5 +11558,5 @@ return {
     ["general.windowTintColor.2"] = 0.078,
     ["general.windowTintColor.3"] = 0.09,
   },
-  ["version"] = "2.8",
+  ["version"] = "2.8.1",
 }

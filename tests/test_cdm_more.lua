@@ -1586,6 +1586,9 @@ T.test("cdm bars: an Essential cooldown in a bar block is our bar, filled by the
     w.durs[111] = d
     cdEvent()
     T.truthy(f.Bar.__timer and f.Bar.__timer[1] == d, "the cooldown's duration object")
+    -- It stepped once a second with Smooth bars on (on by default), where every
+    -- other bar glides.
+    T.eq(f.Bar.__timer[2], Enum.StatusBarInterpolation.ExponentialEaseOut, "eased with Smooth bars")
     T.eq(f.Bar.__timer[3], Enum.StatusBarTimerDirection.ElapsedTime, "fills up as it comes back")
     T.eq(w.ignoreGCD, true)
     -- The global cooldown alone: full, no timer.
@@ -1602,6 +1605,7 @@ T.test("cdm bars: an Essential cooldown in a bar block is our bar, filled by the
     w.chargeDurs[111] = cd2
     cdEvent()
     T.isnil(f.Bar.__timer, "the bar itself holds the charges")
+    T.eq(f.Bar.__interp, Enum.StatusBarInterpolation.ExponentialEaseOut, "a charge used or back glides")
     T.eq(select(2, f.Bar:GetMinMaxValues()), 3)
     T.truthy(f.next and f.next:IsShown() and f.next.__timer and f.next.__timer[1] == cd2, "the recharge piece")
     T.near(f.next:GetWidth(), 60, 0.01, "one charge wide")
@@ -1864,7 +1868,11 @@ T.test("cdm: Shield Block and Holy Shield in the cooldown row show their charges
     T.truthy(btn and btn.__count, "the client draws the charges left")
     -- On cast it moved oddly: the buff dropped in over the same spell's icon.
     -- Over the addon's icon it only fades in.
-    T.eq(btn.cdmSlideKey, "fade", "no drop over the cooldown icon")
+    stub.AuraVisible(btn, true)
+    local fade = h.containers[1].c.__duiMotion and h.containers[1].c.__duiMotion.slideIn
+    T.truthy(fade and fade:IsPlaying(), "it fades in")
+    T.deq({ fade.jump:GetOffset() }, { 0, 0 }, "no drop over the cooldown icon")
+    stub.AuraVisible(btn, false)
     -- Then it went down 2px and back up: going on cooldown the icon dips (shrinks
     -- and springs back) and the buff's button, its size locked, rode along. The
     -- buff now sits on the icon's spot instead.
@@ -4696,6 +4704,78 @@ T.test("cdm custom: a buff of ours that's down slides out of its group; one we c
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A paladin's Seal of Righteousness and Seal of Command side by side with Slide over
+-- and Grow from Middle, the game's Seals row hidden, so no game item answers for
+-- either. A seal that ran out kept its spot as an empty bar, out of a fight and in
+-- one. Each piece's own client button is the word now: read plainly out of a fight,
+-- and in one (auras secret) the button coming up or going.
+local SOR, SOC = 20154, 20375
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm custom: with no game item, a seal that ran out gives its spot up, in a fight too (" .. shape .. ")", function()
+    local DUI, AB, D, set = customRows()
+    DUI.DB.General().motion = false
+    stub.SetUnits({ player = { class = "PALADIN" } })
+    AB.CdmSpells.PALADIN = { { SOR, 20287, aura = true }, { SOC, 20915, aura = true } }
+    stub.knownSpells = { [SOR] = true, [SOC] = true }
+    AB.CdmCustom.Forget()
+    local a, b = "s" .. SOR, "s" .. SOC
+    D.AddPiece(set, a, shape, 0, 0)
+    D.AddPiece(set, b, shape, 0, -96)
+    D.Hook(set, b, a, "right")
+    D.SetTrack(set, a, "aura"); D.SetTrack(set, b, "aura")
+    T.truthy(D.SetChainValue(set, a, "grow", "center"))
+    local full = D.Layout(set)
+    local w = full[a].w
+    local gap = full[b].x - w
+    local middle = (w + gap) / 2
+    local function holder(id)
+        return shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+    end
+    local function button(id) return holder(id).containers[1].c.__groups.a.button end
+    -- Out of a fight: Righteousness up, Command not.
+    stub.auras.player = { HELPFUL = { { spellId = SOR } } }
+    refresh(AB)
+    T.eq(AB.CdmRows.DrawnBy(a), "aura " .. shape); T.eq(AB.CdmRows.DrawnBy(b), "aura " .. shape)
+    stub.AuraVisible(button(a), true); stub.RunTimers()
+    local fa, fb = pieceFrame(1, a), pieceFrame(1, b)
+    T.truthy(AB.CdmRows.Tracked(a) and AB.CdmRows.Tracked(b), "each one's own button answers")
+    T.eq(fa.goalX, middle, "Command ran out: Righteousness moves to the middle")
+    -- Swapped: Command up, Righteousness gone.
+    stub.Advance(30)
+    stub.auras.player = { HELPFUL = { { spellId = SOC } } }
+    stub.AuraVisible(button(a), false); stub.AuraVisible(button(b), true)
+    AB.CdmAuras.AuraChanged(); stub.RunTimers()
+    T.eq(fb.goalX, middle, "Righteousness ran out: Command moves to the middle")
+    -- A fight starts with Command up. Auras are secret now, and the client hands
+    -- every button its aura again.
+    stub.Advance(5)
+    stub.EnterCombat()
+    stub.AuraVisible(button(b), false); stub.AuraVisible(button(b), true); stub.RunTimers()
+    T.eq(fb.goalX, middle, "the fight starts: Command still up, alone in the middle")
+    -- Mid-fight: Command runs out, Righteousness goes up.
+    stub.Advance(5)
+    stub.auras.player = { HELPFUL = { { spellId = SOR } } }
+    stub.AuraVisible(button(b), false); stub.RunTimers()
+    stub.AuraVisible(button(a), true); stub.RunTimers()
+    T.eq(fa.goalX, middle, "Command ran out in the fight: Righteousness in the middle")
+    T.eq(holder(b).up, false); T.eq(holder(a).up, true)
+    -- Both run out: neither shows, nothing else to center.
+    stub.Advance(5)
+    stub.auras.player = { HELPFUL = {} }
+    stub.AuraVisible(button(a), false); stub.RunTimers()
+    T.eq(holder(a).up, false, "both down in the fight")
+    stub.LeaveCombat(); stub.RunTimers()
+    -- Keep its spot still keeps a missing seal's spot.
+    T.truthy(D.SetSpellValue(set, b, "missing", true))
+    stub.auras.player = { HELPFUL = { { spellId = SOR } } }
+    stub.AuraVisible(button(a), true)
+    refresh(AB)
+    T.eq(fa.goalX, full[a].x, "Keep its spot: Command's spot stays, Righteousness in its own")
+    stub.knownSpells = {}
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+end
+
 -- A mage's Missile Barrage hung above Arcane Blast: while its buff was down it
 -- waited, still listening, right on top of Arcane Blast, so a proc in a fight came
 -- up there and the two icons sat on each other. Hung left, the same.
@@ -4819,12 +4899,14 @@ T.test("cdm custom: the Blessing wears Blessing of Might's own icon as an icon a
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- The client rebuilds every button of its aura containers on a fight's end, the
--- unit's flags changing and entering the world (FullAuraRefreshEvents in
--- Blizzard_CustomAuraContainer.lua): each is let go and handed its aura again, which
--- plays its shown animation. A buff up all along slid in again as if it had landed.
-for _, shape in ipairs({ "icon", "bar" }) do
-T.test("cdm custom: a buff already up doesn't slide in again when the client rebuilds its buttons (" .. shape .. ")", function()
+-- The client rebuilds every button of its aura containers on a fight's start and
+-- end, the unit's flags changing, entering the world and a full aura update
+-- (FullAuraRefreshEvents in Blizzard_CustomAuraContainer.lua, ProcessUnitAuraUpdate):
+-- each is let go and handed its aura again at once, which plays its shown
+-- animations. A buff up all along slid in again as if it had landed, and at a
+-- fight's start, with the button locked, nothing could still it: the bar dimmed
+-- and came back as the fight began.
+local function sealPiece(shape)
     local DUI, AB, D, set = customRows()
     plainAuras()
     stub.SetUnits({ player = { class = "PALADIN" } })
@@ -4836,65 +4918,86 @@ T.test("cdm custom: a buff already up doesn't slide in again when the client reb
     refresh(AB)
     stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
     local h = shape == "bar" and AB.CdmBars.AuraFrame("seal") or AB.CdmAuras.Frame("seal")
-    local btn = (h.buttons and h.buttons[1]) or (h.parts and next(h.parts))
-    T.truthy(btn and btn.cdmSlide, "its button has the slide")
-    T.eq(btn.cdmSlideKey, "slide")
-    for _, ev in ipairs({ { "PLAYER_REGEN_ENABLED" }, { "PLAYER_ENTERING_WORLD" }, { "UNIT_FLAGS", "player" } }) do
-        stub.FireEvent(ev[1], ev[2])
-        T.truthy(btn.cdmSlideHeld, ev[1] .. ": still for the rebuild")
-        -- The client's rebuild, on its next update: let go, then shown again.
-        stub.AuraVisible(btn, false); stub.AuraVisible(btn, true)
-        stub.RunTimers()
-        T.falsy(btn.cdmSlideHeld, ev[1] .. ": tuned back after it")
-        T.eq(btn.cdmSlideKey, "slide", ev[1] .. ": a buff landing later still slides in")
-    end
-    -- In a fight the buttons are locked: stilled there, they'd stay still all fight.
-    stub.EnterCombat()
-    stub.FireEvent("UNIT_FLAGS", "player")
-    T.falsy(btn.cdmSlideHeld, "left alone in a fight")
-    stub.LeaveCombat(); stub.RunTimers()
-    T.eq(btn.cdmSlideKey, "slide")
-    stub.knownSpells = {}
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
+    local btn = h and h.containers[1].c.__groups.a.button
+    return DUI, AB, h, btn
+end
 
--- A full aura update rebuilds the buttons too (ProcessUnitAuraUpdate marks
--- FullAuraRebuild), and the server sends them out of a fight (looting): the buff
--- blinked out and dropped in again though it never fell off.
-T.test("cdm custom: a buff already up doesn't slide in again on a full aura update (" .. shape .. ")", function()
-    local DUI, AB, D, set = customRows()
-    plainAuras()
-    stub.SetUnits({ player = { class = "PALADIN" } })
-    AB.CdmSpells.PALADIN = { { 20375, 20915, aura = true } }
-    stub.knownSpells = { [20375] = true }
-    AB.CdmCustom.Forget()
-    D.AddPiece(set, "seal", shape, 0, 0)
-    stub.SetAuras("player", "HELPFUL", { { spellId = 20375, name = "Seal of Command" } })
-    refresh(AB)
-    stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
-    local h = shape == "bar" and AB.CdmBars.AuraFrame("seal") or AB.CdmAuras.Frame("seal")
-    local btn = (h.buttons and h.buttons[1]) or (h.parts and next(h.parts))
-    T.truthy(btn and btn.cdmSlide, "its button has the slide")
-    -- A small update leaves the slide alone: a buff landing then is news.
-    stub.FireEvent("UNIT_AURA", "player", { addedAuras = {} })
-    T.falsy(btn.cdmSlideHeld, "a small update: still slides")
-    for _, unit in ipairs({ "player", "target" }) do
-        stub.FireEvent("UNIT_AURA", unit, { isFullUpdate = true })
-        T.truthy(btn.cdmSlideHeld, unit .. " full update: still for the rebuild")
-        stub.AuraVisible(btn, false); stub.AuraVisible(btn, true)
-        stub.RunTimers()
-        T.falsy(btn.cdmSlideHeld, unit .. ": tuned back after it")
-        T.eq(btn.cdmSlideKey, "slide", unit .. ": a buff landing later still slides in")
+for _, shape in ipairs({ "icon", "bar" }) do
+T.test("cdm custom: a buff already up doesn't slide in again when the client rebuilds its buttons, a fight's start too (" .. shape .. ")", function()
+    local DUI, AB, h, btn = sealPiece(shape)
+    T.truthy(btn and btn.cdmSlide, "its button tells when it comes up")
+    local box = btn.cdmSlide.box
+    T.eq(box, h.containers[1].c, "the slide runs on the container, a frame that never locks")
+    -- The buff lands: it slides in.
+    stub.AuraVisible(btn, true); stub.RunTimers()
+    T.eq(btn.cdmSlide.slid, 1, "a buff landing slides in")
+    local g = box.__duiMotion and box.__duiMotion.slideIn
+    T.truthy(g and g:IsPlaying())
+    T.deq({ g.jump:GetOffset() }, { 0, AB.CdmEffects.SLIDE }, "dropping in")
+    -- The client's rebuilds out of a fight: let go and shown again in one go.
+    for _, ev in ipairs({ { "PLAYER_REGEN_ENABLED" }, { "PLAYER_ENTERING_WORLD" }, { "UNIT_FLAGS", "player" },
+                          { "UNIT_AURA", "player", { isFullUpdate = true } } }) do
+        stub.Advance(5)
+        stub.FireEvent(ev[1], ev[2], ev[3])
+        stub.AuraVisible(btn, false); stub.AuraVisible(btn, true); stub.RunTimers()
+        T.eq(btn.cdmSlide.slid, 1, ev[1] .. ": no slide for the rebuild")
     end
-    -- In a fight the flag is secret and the buttons locked.
+    -- A fight's start rebuilds them too, the button already locked.
+    stub.Advance(5)
     stub.EnterCombat()
-    stub.FireEvent("UNIT_AURA", "player", { isFullUpdate = true })
-    T.falsy(btn.cdmSlideHeld, "left alone in a fight")
+    stub.AuraVisible(btn, false); stub.AuraVisible(btn, true); stub.RunTimers()
+    T.eq(btn.cdmSlide.slid, 1, "no fade in as the fight starts")
+    -- Mid-fight the buff falls off and lands again: that's news, and slides.
+    stub.AuraVisible(btn, false)
+    stub.Advance(2)
+    stub.AuraVisible(btn, true); stub.RunTimers()
+    T.eq(btn.cdmSlide.slid, 2, "a buff landing in the fight still slides in")
+    T.truthy(g:IsPlaying())
+    -- Motion effects off: nothing moves.
+    DUI.DB.General().motion = false
+    stub.AuraVisible(btn, false); stub.Advance(2); stub.AuraVisible(btn, true); stub.RunTimers()
+    T.eq(btn.cdmSlide.slid, 2, "Motion effects off: no slide")
+    DUI.DB.General().motion = nil
     stub.LeaveCombat(); stub.RunTimers()
     stub.knownSpells = {}
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 end
+
+-- The aura bar stepped once a second with Smooth bars on, where every other bar
+-- glides. The client takes the bar's ease only when it updates an aura already up
+-- (ApplyDurationBar uses Immediate on a new aura), so Daylight UI hands the bar over
+-- again once the buff is up and the button is free.
+T.test("cdm custom: an aura bar eases its fill with Smooth bars, and stops when it's off", function()
+    local DUI, AB, h, btn = sealPiece("bar")
+    local I = Enum.StatusBarInterpolation
+    T.truthy(btn and btn.__bar, "the client fills the bar")
+    T.eq(btn.__barOpts.interpolation, I.ExponentialEaseOut, "eased with Smooth bars (on by default)")
+    T.eq(btn.__barOpts.direction, Enum.StatusBarTimerDirection.RemainingTime, "still emptying as it runs out")
+    -- A buff landing: handed over again so the ease takes.
+    btn.__barOpts = nil
+    stub.AuraVisible(btn, true); stub.RunTimers()
+    T.eq(btn.__barOpts and btn.__barOpts.interpolation, I.ExponentialEaseOut, "handed over again as it lands")
+    -- In a fight the button is locked: handed over once the fight ends.
+    stub.EnterCombat()
+    stub.AuraVisible(btn, false); stub.Advance(2)
+    btn.__barOpts = nil
+    stub.AuraVisible(btn, true); stub.RunTimers()
+    T.isnil(btn.__barOpts, "left alone while locked")
+    stub.LeaveCombat(); stub.RunTimers()
+    T.eq(btn.__barOpts and btn.__barOpts.interpolation, I.ExponentialEaseOut, "after the fight")
+    -- Smooth bars off (a General change repaints): the bar goes back to stepping.
+    DUI.DB.General().smoothBars = false
+    DUI.Fire("StyleChanged")
+    refresh(AB)
+    T.isnil(btn.__barOpts.interpolation, "Smooth bars off: no ease")
+    btn.__barOpts = nil
+    stub.AuraVisible(btn, false); stub.Advance(2); stub.AuraVisible(btn, true); stub.RunTimers()
+    T.isnil(btn.__barOpts, "nothing to hand over again")
+    DUI.DB.General().smoothBars = nil
+    stub.knownSpells = {}
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
 
 -- The Seal as an icon with "Glow when not active" on, no seal up, and no glow:
 -- the aura holders never said whether the buff was down.
@@ -4923,8 +5026,10 @@ T.test("cdm custom: Glow when not active lights our aura icon and bar while the 
     T.falsy(Fx.GlowShown(h), "a seal up: no glow")
     local btn = h.buttons and h.buttons[1]
     T.truthy(btn and btn.cdmSlide, "its button slides in as the aura lands")
-    T.eq(btn.cdmSlideOn, true)
-    T.eq(btn.cdmSlideKey, "slide", "a buff-only icon still drops in")
+    stub.AuraVisible(btn, true); stub.RunTimers()
+    local slide = h.containers[1].c.__duiMotion and h.containers[1].c.__duiMotion.slideIn
+    T.deq({ slide.jump:GetOffset() }, { 0, AB.CdmEffects.SLIDE }, "a buff-only icon still drops in")
+    stub.AuraVisible(btn, false)
     -- In a fight the lookups come back empty, so the last answer holds.
     stub.EnterCombat()
     stub.FireEvent("UNIT_AURA", "player", {}); refresh(AB)
@@ -6155,11 +6260,11 @@ T.test("cdm state: a piece finds the game's buff item of its spell, and its down
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- A buff the game has no item for and hides in fights: nothing can say whether it's
--- up, so it's drawn while it's up and nothing more. Its glows, Hide and sounds stay
--- off everywhere (a glow that works in town and not in a fight reads as a bug), and
--- the card leaves those rows out.
-T.test("cdm state: a buff nothing can tell about is drawn and nothing more, its state rows left out (icon and bar)", function()
+-- A buff the game has no item for, its aura secret in fights. It was drawn while up
+-- and nothing more, so Slide over, its glows, Hide and sounds did nothing. Its own
+-- client button answers now: the aura read plainly out of a fight, and in one the
+-- button coming up or going.
+T.test("cdm state: a buff no game item answers for is told by its own button, in a fight too (icon and bar)", function()
     local DUI, AB, E, D, set = auraWorld(false)
     DUI.DB.General().motion = false
     T.truthy(D.SetSpellValue(set, 41, "missingGlow", true))
@@ -6170,23 +6275,33 @@ T.test("cdm state: a buff nothing can tell about is drawn and nothing more, its 
     end
     for _, shape in ipairs({ "icon", "bar" }) do
         if shape == "bar" then D.SetShape(set, 41, "bar") end
-        -- Down, and readable out of a fight: still not asked.
+        -- Down, read plainly out of a fight.
         stub.auras.player = { HELPFUL = {} }
         AB.CdmRows.Refresh(); stub.RunTimers()
         local h = shape == "bar" and AB.CdmBars.AuraFrame(41) or AB.CdmAuras.Frame(41)
         T.truthy(h and h:IsShown(), shape .. ": drawn")
-        T.eq(AB.CdmRows.Tracked(41), false, shape .. ": nothing tells its state")
-        T.isnil(h.up, shape .. ": no answer rather than a guessed one")
-        T.falsy(AB.CdmEffects.GlowShown(h), shape .. ": no missing glow out of a fight")
-        T.falsy(h.hideUp, shape .. ": its button isn't hidden, it's all there is to see")
+        T.eq(AB.CdmRows.Tracked(41), true, shape .. ": its own button tells its state")
+        T.eq(h.up, false, shape .. ": down")
+        T.truthy(AB.CdmEffects.GlowShown(h), shape .. ": the missing glow out of a fight")
+        T.truthy(h.hideUp, shape .. ": Buff up Hide takes its button")
+        stub.Advance(1)
         stub.EnterCombat()
         stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "c-" .. shape, 141); stub.RunTimers()
-        T.isnil(h.up, shape .. ": your cast says nothing about it")
-        T.falsy(AB.CdmEffects.GlowShown(h), shape .. ": nor a glow in one")
-        stub.LeaveCombat()
-        for _, key in ipairs({ "cdm.card.buffUp", "cdm.card.upGlow", "cdm.card.buffSound",
-            "cdm.card.buffEndSound", "cdm.card.missingGlow" }) do
-            T.falsy(row(key).show(set, 41, set.pieces[41]), shape .. ": " .. key .. " left out of the card")
+        T.eq(h.up, false, shape .. ": your cast says nothing about it; still down")
+        T.truthy(AB.CdmEffects.GlowShown(h), shape .. ": the glow in a fight too")
+        -- It lands in the fight: the client's button comes up.
+        local btn = h.containers[1].c.__groups.a.button
+        stub.Advance(1)
+        stub.AuraVisible(btn, true); stub.RunTimers()
+        T.eq(h.up, true, shape .. ": its button came up")
+        T.falsy(AB.CdmEffects.GlowShown(h), shape .. ": no glow")
+        stub.Advance(1)
+        stub.AuraVisible(btn, false); stub.RunTimers()
+        T.eq(h.up, false, shape .. ": its button went")
+        T.truthy(AB.CdmEffects.GlowShown(h), shape .. ": glows again")
+        stub.LeaveCombat(); stub.RunTimers()
+        for _, key in ipairs({ "cdm.card.buffUp", "cdm.card.buffSound", "cdm.card.buffEndSound" }) do
+            T.truthy(row(key).show(set, 41, set.pieces[41]), shape .. ": " .. key .. " on the card")
         end
         T.truthy(row("cdm.card.buffDown").show(set, 41, set.pieces[41]), shape .. ": Show or Hide while missing stays")
     end

@@ -233,3 +233,112 @@ T.test("npc portraits: profiles from before keep what NPCs showed", function()
     pt = fresh.modules.UnitFrames.portraits
     T.truthy(pt == nil or pt.npc == nil, "a new profile gets the default")
 end)
+
+-- At login the saved profile is already filled with today's defaults when the
+-- upgrade runs, so a bare table (above) isn't what a real player brings.
+-- The release snapshot loads every module, and the fake game lacks a few of the
+-- other modules' game calls: only the unit frames' own errors count here.
+local function ufError()
+    for _, e in ipairs(stub.errors) do
+        if tostring(e):find("UnitFrames", 1, true) then return tostring(e) end
+    end
+end
+
+local function savedFrom(groupFrames)
+    local data = require("release_data")
+    local function copy(v)
+        if type(v) ~= "table" then return v end
+        local out = {}
+        for k, x in pairs(v) do out[k] = copy(x) end
+        return out
+    end
+    local saved = copy(data.saved)
+    local uf = saved.profileData["DPS/Tank"].modules.UnitFrames
+    T.truthy(uf.groupFrames >= 30, "the snapshot is from 2.8 or later")
+    uf.groupFrames = groupFrames
+    return saved
+end
+
+T.test("npc portraits: a player from 2.7 logging in keeps each frame's own portrait for NPCs", function()
+    -- Where 2.7 left the counter: step 30 (NPC portraits) hasn't run.
+    local DUI = require("release_check").Load(savedFrom(29))
+    local ns = DUI:GetModule("UnitFrames").ns
+    T.eq(DUI:Get("UnitFrames", "portraits.npc"), false, "NPC portraits stay off, as before 2.8")
+    T.eq(DUI.DB.Active().modules.UnitFrames.groupFrames, #ns.UPGRADE_STEPS)
+    local f = ns.frames.target
+    stub.units.target = wolf()
+    ns.UF.UpdateAll(f, true)
+    T.isnil(ns.UF.NpcLook(f, "target"), "the target's own portrait setting draws the wolf")
+    T.isnil(ufError(), ufError())
+end)
+
+-- 2.8's step 30 already ran on these and left NPC portraits on. The core's
+-- one-time 2.8 change saved the experience bar's empty switch off in every
+-- profile from before 2.8: that tells them from a profile made in 2.8.
+local function from27(saved)
+    local mods = saved.profileData["DPS/Tank"].modules
+    mods.InfoPanel = mods.InfoPanel or {}
+    mods.InfoPanel.xp = { hideEmpty = false }
+    return mods.UnitFrames
+end
+
+T.test("npc portraits: a 2.7 profile that already ran 2.8 gets NPC portraits back off", function()
+    local saved = savedFrom(30)
+    from27(saved)
+    local DUI = require("release_check").Load(saved)
+    local ns = DUI:GetModule("UnitFrames").ns
+    T.eq(DUI:Get("UnitFrames", "portraits.npc"), false, "each frame's own portrait again")
+    local f = ns.frames.target
+    stub.units.target = wolf()
+    ns.UF.UpdateAll(f, true)
+    T.isnil(ns.UF.NpcLook(f, "target"))
+    T.isnil(ufError(), ufError())
+end)
+
+T.test("npc portraits: a 2.7 profile whose player picked an NPC look in 2.8 keeps it", function()
+    local saved = savedFrom(30)
+    from27(saved).portraits = { npcLook = "3d" }
+    local DUI = require("release_check").Load(saved)
+    T.eq(DUI:Get("UnitFrames", "portraits.npc"), true, "their own pick stays on")
+    T.eq(DUI:Get("UnitFrames", "portraits.npcLook"), "3d")
+    -- One who turned them off stays off.
+    saved = savedFrom(30)
+    from27(saved).portraits = { npc = false }
+    DUI = require("release_check").Load(saved)
+    T.eq(DUI:Get("UnitFrames", "portraits.npc"), false)
+    T.eq(DUI:Get("UnitFrames", "portraits.npcLook"), "daylight")
+end)
+
+T.test("npc portraits: a profile made in 2.8 keeps NPC portraits on", function()
+    local DUI = require("release_check").Load(savedFrom(30))
+    local ns = DUI:GetModule("UnitFrames").ns
+    T.eq(DUI:Get("UnitFrames", "portraits.npc"), true)
+    T.eq(DUI:Get("UnitFrames", "portraits.npcLook"), "daylight")
+    T.eq(DUI.DB.Active().modules.UnitFrames.groupFrames, #ns.UPGRADE_STEPS, "the new step ran on it")
+end)
+
+T.test("swing timer: a player from 2.6.2 logging in keeps one color for every queued attack", function()
+    -- Where 2.6.2 left the counter: step 29 (Cleave's own color) hasn't run.
+    local DUI = require("release_check").Load(savedFrom(28))
+    T.eq(DUI:Get("UnitFrames", "swing.cleaveOwn"), false, "Cleave keeps the queued color")
+    T.isnil(ufError(), ufError())
+end)
+
+-- The same trap in older unit frame steps: each setting below came with its
+-- step, so at a real login the default was already filled in and the step
+-- kept it. A player updating from that far back gets what the step meant.
+T.test("upgrade steps 6, 8, 14 and 24 work on a profile filled with defaults at login", function()
+    local saved = savedFrom(5)
+    local uf = saved.profileData["DPS/Tank"].modules.UnitFrames
+    uf.combo = { gradient = true }                  -- step 6: the old Gradient switch
+    uf.playerCastbar = { attach = false }           -- step 8: a detached cast bar
+    uf.targetCastbar = { width = 300 }              -- step 14: a width of the player's own
+    uf.raid = { height = 40 }                       -- step 24: a tall raid tile
+    local DUI = require("release_check").Load(saved)
+    local get = function(k) return DUI:Get("UnitFrames", k) end
+    T.eq(get("combo.colorMode"), "gradient", "the combo points keep their gradient")
+    T.eq(get("playerCastbar.at"), "free", "the cast bar stays detached")
+    T.eq(get("targetCastbar.fitFrame"), false, "the target's cast bar keeps its own width")
+    T.eq(get("raid.healthTextPos"), "center", "a tall raid tile keeps its health text in the middle")
+    T.isnil(ufError(), ufError())
+end)
