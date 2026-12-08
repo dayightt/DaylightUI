@@ -2448,6 +2448,10 @@ function W.TabLook(b, s, text, opts)
     return s
 end
 
+-- b.Glow()'s light: how far it reaches past the tab, how tall, how bright, and
+-- how long it rests lit between rising and fading (Motion.SLOW each way).
+W.TAB_GLOW_OUT, W.TAB_GLOW_H, W.TAB_GLOW_ALPHA, W.TAB_GLOW_REST = 6, 22, 0.55, 1.2
+
 function W.Tab(parent, text, opts)
     opts = opts or {}
     local b = CreateFrame("Button", nil, parent)
@@ -2461,6 +2465,36 @@ function W.Tab(parent, text, opts)
         b.off = on and true or nil
         b:SetEnabled(not on)
         b.Paint(false)
+    end
+    -- Something new arrived on the tab's page (a whisper): a soft light under the
+    -- label rises, rests and fades, about 2 s, each time this is called, picked
+    -- or not. Nothing runs while it rests dark.
+    function b.Glow()
+        local g = b.glow
+        if not g then
+            g = b:CreateTexture(nil, "BACKGROUND")
+            g:SetTexture(MEDIA .. "glow.png")
+            g:SetBlendMode("ADD")
+            g:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", -W.TAB_GLOW_OUT, -W.TAB_GLOW_OUT)
+            g:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", W.TAB_GLOW_OUT, -W.TAB_GLOW_OUT)
+            g:SetHeight(W.TAB_GLOW_H)
+            g:SetAlpha(0)
+            b.glow = g
+        end
+        local M = DUI.Motion
+        local function set(a) g:SetAlpha(a * W.TAB_GLOW_ALPHA) end
+        Style.PaintAccent(g, 1)
+        g:Show()
+        -- A newer call takes over: the older one's rest ends without fading.
+        b.glowGen = (b.glowGen or 0) + 1
+        local gen = b.glowGen
+        local from = (g:GetAlpha() or 0) / W.TAB_GLOW_ALPHA
+        M.Tween(g, from, 1, M.SLOW, set, function()
+            C_Timer.After(W.TAB_GLOW_REST, function()
+                if b.glowGen ~= gen then return end
+                M.Tween(g, 1, 0, M.SLOW, set, function() if b.glowGen == gen then g:Hide() end end)
+            end)
+        end)
     end
     -- Width fits the text plus padding. The line follows resizes.
     function b.FitWidth(pad, min)

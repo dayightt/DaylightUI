@@ -17,7 +17,20 @@
 --   * Search answers a frame later (LFG_LIST_SEARCH_RESULTS_RECEIVED, 0.4 s in
 --     game). GetFilteredSearchResults returns the last search's results.
 --   * SendWho answers a frame later (WHO_LIST_UPDATE). SetWhoToUi is one switch
---     for the whole client.
+--     for the whole client. A quoted name ('"Mira Dawnsong"') finds only that
+--     player (LW.PEOPLE and LW.WHO), with or without a "-Realm" after the name;
+--     anything else answers LW.WHO, and a /who typed in chat answers LW.CROWD.
+--     With SetWhoToUi off, an answer of LW.WHO_TO_CHAT rows or fewer goes to chat
+--     lines instead of WHO_LIST_UPDATE (the classic client's way; the number is a
+--     guess). world{ whoHold = true } holds every answer until LW.WhoAnswer().
+--   * The game's Who list (WhoList.lua LFGWhoListMixin) listens to WHO_LIST_UPDATE
+--     from its OnLoad and ends every answer with PanelTemplates_SetTab(LFGParentFrame,
+--     3) and ShowUIPanel(LFGParentFrame); its page's OnShow/OnHide flip SetWhoToUi.
+--     LFGParentFrame's OnShow shows the page of its selectedTab
+--     (Blizzard_LFGVanilla_ParentFrame.lua). Taken away with UnregisterEvent, the
+--     event isn't delivered.
+--   * C_GameRules.IsGameRuleActive(Enum.GameRule.IngameWhoListDisabled): the game's
+--     /who does nothing while it's on (SlashCommands.lua). LW.state.rules[rule] = true.
 --   * A new listing needs a playstyle (Enum.LFGEntryGeneralPlaystyle 1-4). The
 --     game's page keeps List off without one (GROUP_FINDER_PLAYSTYLE_REQUIRED);
 --     that the client refuses one without it (LFG_LIST_ENTRY_CREATION_FAILED) is a
@@ -84,6 +97,24 @@ LW.WHO = {
     { fullName = "Lava Flows", fullGuildName = "Stormcallers", level = 14, raceStr = "Windshaper Skyborne", classStr = "Shaman", area = "Boulder Lode Mine", filename = "SHAMAN" },
 }
 
+-- Players online that only a /who by name finds (a whisper's sender). The server
+-- sends a name with a realm on the end for some ("-Forever"), and an empty zone
+-- for one it can't place.
+LW.PEOPLE = {
+    { fullName = "Mira Dawnsong", fullGuildName = "", level = 14, raceStr = "Human", classStr = "Priest", area = "Westfall", filename = "PRIEST" },
+    { fullName = "Tuk Ironhide-Forever", fullGuildName = "", level = 15, raceStr = "Dwarf", classStr = "Hunter", area = "Loch Modan", filename = "HUNTER" },
+    { fullName = "Sela Moonbrook", fullGuildName = "", level = 16, raceStr = "Night Elf", classStr = "Druid", area = "", filename = "DRUID" },
+}
+
+-- What a /who typed in chat answers: enough rows that the game shows its Who list
+-- rather than chat lines.
+LW.CROWD = {}
+for i = 1, 6 do
+    LW.CROWD[i] = { fullName = "Crowd Member" .. string.char(64 + i), fullGuildName = "", level = 60, raceStr = "Orc",
+        classStr = "Warrior", area = "Orgrimmar", filename = "WARRIOR" }
+end
+LW.WHO_TO_CHAT = 3
+
 local function result(id)
     for _, r in ipairs(S().results) do if r.id == id then return r end end
     return nil
@@ -138,6 +169,17 @@ local function frame()
     end)
     who:SetScript("OnShow", function() C_FriendList.SetWhoToUi(true) end)
     who:SetScript("OnHide", function() C_FriendList.SetWhoToUi(false) end)
+    -- LFGParentFrameMixin:OnShow: the page of the tab picked last shows.
+    p:SetScript("OnShow", function(self) LW.SetTab(self.selectedTab or 1) end)
+    -- LFGWhoListMixin: every answer, asked by anyone, turns the window to Who and shows it.
+    who:RegisterEvent("WHO_LIST_UPDATE")
+    who:SetScript("OnEvent", function()
+        asGame(function()
+            record("GameWhoList")
+            p.selectedTab = 3   -- PanelTemplates_SetTab: only the tab, not the page
+            ShowUIPanel(p)
+        end)
+    end)
     record("Loaded")
     stub.FireEvent("ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
     return p
@@ -171,17 +213,48 @@ end
 
 function LW.Close() asGame(function() HideUIPanel(frame()) end) end
 
--- /who typed in chat: the answer comes a frame later, and the game's ShowWhoPanel
--- (FriendsFrame.lua) puts its window on the Who tab and shows it.
-function LW.ChatWho()
-    C_Timer.After(0, function()
-        stub.FireEvent("WHO_LIST_UPDATE")
-        asGame(function()
-            local p = frame()
-            p.selectedTab = 3
-            if p:IsShown() then LW.SetTab(3) else ShowUIPanel(p); LW.SetTab(3) end
-        end)
-    end)
+-- /who typed in chat (SlashCommands.lua): the game's own SendWho, origin Chat. Its
+-- answer (rows, LW.CROWD by default) comes a frame later, and the game's Who list
+-- puts its window on the Who tab and shows it.
+function LW.ChatWho(rows, text)
+    frame()
+    S().chatRows = rows or LW.CROWD
+    asGame(function() C_FriendList.SendWho(text or "60", Enum.SocialWhoOrigin.Chat) end)
+end
+
+-- Who a /who asks about answers. A quoted name finds that player only, also when
+-- the server adds a "-Realm".
+local function whoRows(text, origin)
+    if origin == Enum.SocialWhoOrigin.Chat then return S().chatRows or LW.CROWD end
+    local name = type(text) == "string" and text:match('^"(.*)"$')
+    if not name then return LW.WHO end
+    name = name:lower()
+    local out = {}
+    for _, list in ipairs({ LW.WHO, S().people }) do
+        for _, w in ipairs(list) do
+            local full = w.fullName:lower()
+            if full == name or full:match("^(.-)%-[^%-]*$") == name then out[#out + 1] = w end
+        end
+    end
+    return out
+end
+
+-- The server's answer arrives: the client's one result list is replaced, then a short
+-- answer with SetWhoToUi off goes to chat, anything else comes as WHO_LIST_UPDATE.
+local function whoAnswer(q)
+    S().whoResults = whoRows(q.text, q.origin)
+    if not S().whoToUi and #S().whoResults <= LW.WHO_TO_CHAT then
+        record("WhoChat", q.text)
+        return
+    end
+    stub.FireEvent("WHO_LIST_UPDATE")
+end
+
+-- world{ whoHold = true }: the oldest held answer arrives now.
+function LW.WhoAnswer()
+    local q = table.remove(S().whoQueue, 1)
+    if q then whoAnswer(q) end
+    return q ~= nil
 end
 
 -- The player types a note into the game's box (a hardware event, in the game's code).
@@ -480,16 +553,31 @@ local function install()
     local who = keep(_G, "C_FriendList")
     _G.C_FriendList = setmetatable({
         SendWho = function(text, origin)
+            if issecretvalue(text) then error("SendWho: secret argument", 2) end
             if not stub.HardwareOnly("C_FriendList.SendWho") then return end
             record("SendWho", text, origin)
-            C_Timer.After(0, function() stub.FireEvent("WHO_LIST_UPDATE") end)
+            local q = { text = text, origin = origin }
+            if S().whoHold then table.insert(S().whoQueue, q); return end
+            C_Timer.After(0, function() whoAnswer(q) end)
         end,
-        GetNumWhoResults = function() return #LW.WHO, #LW.WHO end,
-        GetWhoInfo = function(i) return LW.WHO[i] end,
+        GetNumWhoResults = function() return #S().whoResults, #S().whoResults end,
+        GetWhoInfo = function(i) return S().whoResults[i] end,
         SetWhoToUi = function(on) record("SetWhoToUi", on); S().whoToUi = on end,
         SortWho = function(mode, up) record("SortWho", mode, up) end,
     }, { __index = who or nil })
     Enum.SocialWhoOrigin = Enum.SocialWhoOrigin or { Unknown = 0, Social = 1, Chat = 2, Item = 3 }
+    -- The game's rules (C_GameRules): the world's own for the Who list's switch, the
+    -- rest passed on. The rule's number is made up; only its name is the game's.
+    Enum.GameRule = Enum.GameRule or {}
+    Enum.GameRule.IngameWhoListDisabled = Enum.GameRule.IngameWhoListDisabled or 9001
+    local rules = keep(_G, "C_GameRules")
+    _G.C_GameRules = setmetatable({
+        IsGameRuleActive = function(rule)
+            if issecretvalue(rule) then error("IsGameRuleActive: secret argument", 2) end
+            if S().rules[rule] ~= nil then return S().rules[rule] == true end
+            return rules and rules.IsGameRuleActive and rules.IsGameRuleActive(rule) or false
+        end,
+    }, { __index = rules or nil })
 end
 
 -- spec: results (default LW.Sample()), level (14), roles, enabled (the module's
@@ -504,6 +592,7 @@ function LW.world(spec)
         LW.state = { calls = {}, results = spec.results or LW.Sample(), level = (spec.level == nil) and 14 or (spec.level or nil),
             roles = spec.roles or { tank = false, healer = false, dps = true }, cvars = {}, lag = spec.lag == true,
             secured = spec.secured ~= false,
+            whoResults = LW.WHO, people = spec.people or LW.PEOPLE, whoHold = spec.whoHold == true, whoQueue = {}, rules = {},
             languages = spec.languages or { "enUS" }, defaultLanguages = spec.defaultLanguages or { enUS = true } }
         _G.LFGParentFrame, _G.LFGListingFrame, _G.LFGBrowseFrame, _G.LFGWhoListFrame, _G.LFGListingComment = nil, nil, nil, nil, nil
         install()

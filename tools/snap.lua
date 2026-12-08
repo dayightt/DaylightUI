@@ -1273,7 +1273,7 @@ local RECIPES = {
         settle()
         return f
     end },
-    lfg = { about = "the group finder's List yourself [group: leading a party of 3] [find: Find a group] [listed: listed, Find narrowed to it] [filters: Find a group with the filter panel open]", world = "lfgworld", before = function(LW)
+    lfg = { about = "the group finder's List yourself [group: leading a party of 3] [find: Find a group] [listed: listed, Find narrowed to it] [filters: Find a group with the filter panel open] [whispers: the Whispers tab, one Location found, one not found, one searching]", world = "lfgworld", before = function(LW)
         LW.world({ languages = { "enUS", "deDE", "frFR", "esES" }, defaultLanguages = { enUS = true } })()
     end, open = function(_, how, LW)
         local Win = DaylightUI.Win
@@ -1289,7 +1289,30 @@ local RECIPES = {
         end
         LW.Toggle(1)
         settle()
-        stub.Key(function() stub.lfg.Window.ShowTab((how == "find" or how == "filters") and "find" or "list", true) end)
+        stub.Key(function() stub.lfg.Window.ShowTab((how == "find" or how == "filters") and "find" or how == "whispers" and "whispers" or "list", true) end)
+        if how == "whispers" then
+            local ns = stub.lfg
+            local who = { ["Player-1"] = { "PRIEST", 14 }, ["Player-2"] = { "HUNTER", 15 }, ["Player-3"] = { "DRUID", 16 }, ["Player-4"] = { "MAGE", 22 } }
+            _G.GetPlayerInfoByGUID = function(g) local p = who[g]; if p then return p[1], p[1], "", "", 2, "", "", p[2] end end
+            ns.Order.Kind = function(name) return ({ ["Mira Dawnsong"] = "friend", ["Tuk Ironhide"] = "guild" })[name] end
+            local id = 0
+            local function say(text, name, guid)
+                id = id + 1
+                stub.FireEvent("CHAT_MSG_WHISPER", text, name, "", "", name, "", 0, 0, "", 0, id, guid)
+            end
+            say("is the healer spot still open?", "Sela Moonbrook", "Player-3")
+            say("lf more dps? 22 mage here, have all spells", "Tovik Ashmantle", "Player-4")
+            say("I can tank RFC, just finished my quests", "Tuk Ironhide", "Player-2")
+            say("can heal WC if you still need one :)", "Mira Dawnsong", "Player-1")
+            settle()
+            stub.Key(function() ns.Lookup.Ask("Tuk Ironhide") end)
+            settle()
+            stub.Key(function() ns.Lookup.Ask("Sela Moonbrook") end)
+            settle()
+            LW.state.whoHold = true
+            stub.Key(function() ns.Lookup.Ask("Tovik Ashmantle") end)
+            settle()
+        end
         if how == "filters" then
             settle()
             local ns = stub.lfg

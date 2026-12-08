@@ -58,7 +58,10 @@ end)
 
 -- Every control comes from Options/Widgets.lua so they all look the same.
 -- The close X's art is easy to spot, and only the builders may draw it.
-local CLOSE_ART_OK = { ["Options/Widgets.lua"] = true, ["DaylightUI_Skins/Kit.lua"] = true }
+local CLOSE_ART_OK = { ["Options/Widgets.lua"] = true, ["DaylightUI_Skins/Kit.lua"] = true,
+    -- Remove on a whisper row: the X art on a W.IconButton beside Location and Invite,
+    -- not a close button.
+    ["Lfg/Whispers.lua"] = true }
 
 T.test("hygiene: no hand-built close X (use W.Close)", function()
     local bad = {}

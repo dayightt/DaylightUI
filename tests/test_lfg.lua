@@ -172,7 +172,12 @@ T.test("lfg: the game's key opens ours in its place, on List yourself (the first
     local f = open(ns)
     T.truthy(DaylightUI.Win.IsOpen(f), "ours open")
     T.eq(LFGParentFrame:GetParent(), DaylightUI.Win.Followers.hidden, "the game's frame is parked")
-    T.eq(#f.tabs, 3)
+    T.eq(#f.tabs, 4, "List yourself, Find a group, Who, Whispers")
+    -- The window grows by what the fourth tab takes, so the title keeps the room it had
+    -- beside three tabs at 460 (squeezed, the game cuts it to "G..."; the fake game
+    -- doesn't cut text, and the snap checks the real fonts).
+    local fourth = f.tabs[4]:GetWidth() + DaylightUI.Win.TAB_GAP
+    T.truthy(f:GetWidth() - fourth >= 460, "room for the title: " .. f:GetWidth() .. " wide, the fourth tab takes " .. fourth)
     T.eq(f.tabs[1].id, "list", "List yourself first")
     T.eq(f.tab, "list")
     T.eq(f.title:GetText(), "Group Finder")

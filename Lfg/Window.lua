@@ -1,5 +1,5 @@
--- Group finder window with three tabs: List yourself (Listing.lua, first), Find a group
--- (Browse.lua) and Who (Who.lua). The game still runs its group finder: its key, the
+-- Group finder window with four tabs: List yourself (Listing.lua, first), Find a group
+-- (Browse.lua), Who (Who.lua) and Whispers (Whispers.lua). The game still runs its group finder: its key, the
 -- micro button and the queue eye open LFGParentFrame (Blizzard_GroupFinder_VanillaStyle),
 -- which is parked under the kit's hidden frame (Win.Follow). This window shows in its
 -- place and closes with it, and closing this one hides the game's.
@@ -21,10 +21,10 @@ local Lfg = {}
 ns.Window = Lfg
 
 Lfg.NAME = "DaylightUILfg"
-Lfg.W, Lfg.H = 460, 560
+Lfg.W, Lfg.H = 540, 560   -- wide enough for the title beside four tabs and the header icons
 Lfg.MIN_H = 420   -- min height for the resize grip (min width is Lfg.W)
 Lfg.ICON = "Interface\\Icons\\INV_Misc_GroupLooking"
-Lfg.PAGES = { "list", "find", "who" }
+Lfg.PAGES = { "list", "find", "who", "whispers" }
 
 Lfg.page = "list"   -- page to open on: the last one shown this session; List yourself first, like the game
 
@@ -200,11 +200,11 @@ function Lfg.SwapInit()
         apply = apply })
 end
 
--- /who typed in chat: the answer comes in, then the game's ShowWhoPanel puts its
--- window on the Who tab (3) and shows it. This window opens on its own last page,
--- so right after an answer it takes the game's Who tab instead: when it opens
--- (Lfg.Changed), or a frame later when it was open already (which of the game's
--- two steps runs first isn't known).
+-- /who typed in chat: the answer comes in, then the game's Who list puts its window
+-- on the Who tab (3) and shows it (WhoList.lua). This window opens on its own last
+-- page, so right after an answer it takes the game's Who tab instead: when it opens
+-- (Lfg.Changed), or a frame later when it was open already. Location's own answer
+-- (Lookup.lua) never counts: it must leave the window where the player has it.
 Lfg.WHO_TAB = 3
 Lfg.WHO_WAIT = 1   -- s after an answer that the game's window opening counts as its
 function Lfg.WhoAsked()
@@ -217,6 +217,7 @@ function Lfg.FollowWho()
     if Win.IsOpen(f) and Lfg.page ~= "who" then Lfg.ShowTab("who") end
 end
 DUI.RegisterEvent("WHO_LIST_UPDATE", function()
+    if ns.Lookup and ns.Lookup.Mine() then return end
     Lfg.whoAt = GetTime()
     C_Timer.After(0, function() DUI.SafeCall(Lfg.FollowWho) end)
 end)
@@ -280,7 +281,8 @@ function Lfg.Resized(_, _, live)
     end
     if f.current == "find" then ns.Browse.Render(nil, true)
     elseif f.current == "list" then ns.Listing.Render(); ns.Listing.FitNote()
-    elseif f.current == "who" then ns.Who.Render() end
+    elseif f.current == "who" then ns.Who.Render()
+    elseif f.current == "whispers" then ns.Whispers.Render() end
 end
 
 -- Right-click on the header (or /dui reset): back to the game's spot and size.
@@ -302,7 +304,8 @@ function Lfg.Apply()
             ns.Browse.Render(nil, true)
             if ns.Panel then ns.Panel.Paint() end   -- its labels and words in the new font and colors
         elseif f.current == "list" then ns.Listing.Render()
-        elseif f.current == "who" then ns.Who.Render() end
+        elseif f.current == "who" then ns.Who.Render()
+        elseif f.current == "whispers" then ns.Whispers.Render() end
     end
     if Lfg.follow then Win.Followers.WriteWidth(Lfg.follow) end
 end
@@ -427,11 +430,13 @@ function Lfg.Build(mod)
     Win.AddPage(f, "find", { Build = ns.Browse.Build, Fill = ns.Browse.Fill, pieces = ns.Browse.Pieces, w = width("find"), h = Lfg.H })
     Win.AddPage(f, "list", { Build = ns.Listing.Build, Fill = ns.Listing.Fill, pieces = ns.Listing.Pieces, w = Lfg.W, h = Lfg.H })
     Win.AddPage(f, "who", { Build = ns.Who.Build, Fill = ns.Who.Fill, pieces = ns.Who.Pieces, w = width("who"), h = Lfg.H })
+    Win.AddPage(f, "whispers", { Build = ns.Whispers.Build, Fill = ns.Whispers.Fill, pieces = ns.Whispers.Pieces, w = Lfg.W, h = Lfg.H })
     for _, id in ipairs(Lfg.PAGES) do Win.Build(f, id) end
     f.gear = Win.HeaderIcon(f, Lfg.OPTIONS_ICON, OPTIONS or L["Options"], Lfg.OptionsMenu)
     if Lfg.swap then Lfg.swap.Icon(f) end   -- left of the gear: the game's own window instead
     Win.Tabs(f, { { id = "list", text = L["List yourself"] }, { id = "find", text = L["Find a group"] },
-        { id = "who", text = WHO or L["Who"] } }, function(id) Lfg.ShowTab(id, true) end)
+        { id = "who", text = WHO or L["Who"] }, { id = "whispers", text = L["Whispers"] } },
+        function(id) Lfg.ShowTab(id, true) end)
     Lfg.PadKeys(f)
     Win.Drag(f, { save = Lfg.SaveSpot, reset = Lfg.ResetSpot })
     Win.WheelScale(f, function() return ns.Setting("scale") end, function(v) DUI:Set("GroupFinder", "scale", v) end)

@@ -188,6 +188,7 @@ Craft\Options.lua
 Craft\Module.lua
 Lfg\Defaults.lua
 Lfg\Data.lua
+Lfg\Lookup.lua
 Lfg\Names.lua
 Lfg\Say.lua
 Lfg\Order.lua
@@ -197,6 +198,7 @@ Lfg\Panel.lua
 Lfg\Browse.lua
 Lfg\Listing.lua
 Lfg\Who.lua
+Lfg\Whispers.lua
 Lfg\Window.lua
 Lfg\Options.lua
 Lfg\Module.lua

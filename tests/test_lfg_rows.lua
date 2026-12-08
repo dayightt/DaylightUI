@@ -129,7 +129,7 @@ end)
 T.test("lfg: the role badges sit in one column whatever the row's text", function()
     local long = { id = 30, activityIDs = { 799 }, age = 5, comment = "a long note that runs and runs past where the badges are",
         generalPlaystyle = 3, members = {
-            { name = "Bartholomew Thunderstrike-Silvermoon Highlands", classFilename = "PALADIN", level = 16, assignedRole = "TANK",
+            { name = "Bartholomew Thunderstrike-Silvermoon Highlands of the Eastern Kingdoms", classFilename = "PALADIN", level = 16, assignedRole = "TANK",
               areaName = "The Stonetalon Mountains and the long road south" } } }
     local ns = find({ results = sample(nil, { long }) })
     listed(1)

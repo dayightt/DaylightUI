@@ -5,7 +5,9 @@
 -- the list (Social's, DUI.Social.Detail) with what is known of them and Whisper and
 -- Invite; click again to close it. Right-click offers the same at the cursor. Who results are routed to this page
 -- only while it shows (C_FriendList.SetWhoToUi, which is one client-wide switch; the
--- game's page does the same).
+-- game's page does the same). The client keeps one result list, which Location's
+-- lookup (Lookup.lua) also fills, so this page draws its own copy of the last answer
+-- that wasn't the lookup's.
 
 local _, DUI = ...
 DUI.Lfg = DUI.Lfg or {}
@@ -26,6 +28,23 @@ local function Card() return DUI.Social.Detail end
 local function Data() return ns.Data end
 
 local function friends() return type(C_FriendList) == "table" and C_FriendList or nil end
+
+local function lookupsOwn() return ns.Lookup ~= nil and ns.Lookup.Mine() end
+
+-- This page's last answer: { list, total }, nil before any.
+local kept
+
+function Who.Results()
+    if not kept then return {}, 0 end
+    return kept.list, kept.total
+end
+
+-- Every answer but the lookup's, read when it comes, whether the page shows or not.
+DUI.RegisterEvent("WHO_LIST_UPDATE", function()
+    if lookupsOwn() then return end
+    local list, total = Data().Who()
+    kept = { list = list, total = total }
+end)
 
 -- A /who from the search box (Enter) or a tab click. Empty search = everyone at the
 -- player's level.
@@ -107,7 +126,7 @@ end
 function Who.Render(page)
     page = page or Who.page
     if not (page and page:IsShown()) then return end
-    local list, total = Data().Who()
+    local list, total = Who.Results()
     Who.list = list
     local s = page.stack
     s:Begin()
@@ -172,10 +191,13 @@ function Who.Build(page)
         if F and F.SetWhoToUi then DUI.SafeCall(F.SetWhoToUi, true) end
     end)
     page:HookScript("OnHide", function()
+        -- A lookup still waiting needs its answer in the list; it switches this back itself.
+        if ns.Lookup and ns.Lookup.Busy() then return end
         local F = friends()
         if F and F.SetWhoToUi then DUI.SafeCall(F.SetWhoToUi, false) end
     end)
     DUI.RegisterEvent("WHO_LIST_UPDATE", function()
+        if lookupsOwn() then return end
         Who.searching = false
         -- Closed but the page still counts as shown: only draw while visible (opening fills it).
         -- Fresh results: rows lift in one after another.

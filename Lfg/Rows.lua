@@ -24,6 +24,12 @@ Rows.MEMBERS = 10     -- members listed by name, as the game's own tooltip; bigg
 Rows.ACTION_W = 24                          -- a row's quick-action button (Invite on a friend), at its right end
 Rows.ACTION_INSET = 8                   -- from the row's right edge
 Rows.ACTION_ICON = "ui-data-social.png"
+Rows.ACTION_GAP = 4                     -- between a row's buttons when it has several
+Rows.AGE_GAP = 8                        -- from the age to the buttons after it
+Rows.WHERE_ICON = 12                    -- the location icon before a row's "where"
+Rows.WHERE_ICON_GAP = 3
+Rows.WHERE_FILE = "ui-data-location.png"
+Rows.BREATHE_LOW = 0.45                 -- a waiting word breathes between this and full
 Rows.LINE_GAP = 3     -- space between a row's lines
 Rows.DOT = 7          -- status dot
 
@@ -107,6 +113,43 @@ end
 
 -- Row
 
+-- The action table drawn by a row's i-th button: spec.actions[i], or spec.action for
+-- the first when the row has only one.
+local function actionOf(b, i)
+    local spec = b.spec
+    if not spec then return nil end
+    if spec.actions then return spec.actions[i] end
+    return i == 1 and spec.action or nil
+end
+
+-- A quick action at the row's right end (Invite on a friend), shown only when the
+-- row's spec has one: W.IconButton (tan, accent on hover, its name after a short
+-- rest). The row's own light follows the mouse onto it, so the row doesn't go dark
+-- under its own button. A row with several (spec.actions) makes the others the first
+-- time it needs them.
+function Rows.MakeAction(b, i)
+    local act = W().IconButton(b, Rows.ACTION_ICON,
+        function()
+            local a = actionOf(b, i)
+            if not a then return nil end
+            -- A button that can't be used right now and has nothing to say about why.
+            if a.off and a.silentOff then return nil end
+            local words, more = a.tip, a.desc
+            if type(words) == "function" then words, more = words() end
+            if type(more) == "function" then more = more() end
+            return words, more
+        end,
+        function()
+            local a = actionOf(b, i)
+            if a and a.onClick then a.onClick(b) end
+        end, Rows.ACTION_W)
+    act:SetPoint("RIGHT", b, "RIGHT", -Rows.ACTION_INSET, 0)
+    act:HookScript("OnEnter", function() Win.Parts.Light(b.hi, true) end)
+    act:HookScript("OnLeave", function() Win.Parts.Light(b.hi, b:IsMouseOver() == true) end)
+    act:Hide()
+    return act
+end
+
 local function makeRow(parent)
     local b = CreateFrame("Button", nil, parent)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -159,26 +202,7 @@ local function makeRow(parent)
     b.note:SetWordWrap(false)
     b.note:SetPoint("TOPLEFT", b.sub, "BOTTOMLEFT", 0, -3)
     Style.InkText(b.note, "TEXT")
-    -- A quick action at the row's right end (Invite on a friend), shown only when the
-    -- row's spec has one: W.IconButton (tan, accent on hover, its name after a short
-    -- rest). The row's own light follows the mouse onto it, so the row doesn't go dark
-    -- under its own button.
-    local act = W().IconButton(b, Rows.ACTION_ICON,
-        function()
-            local a = b.spec and b.spec.action
-            if not a then return nil end
-            local more = a.desc
-            if type(more) == "function" then more = more() end
-            return a.tip, more
-        end,
-        function()
-            local a = b.spec and b.spec.action
-            if a and a.onClick then a.onClick(b) end
-        end, Rows.ACTION_W)
-    act:SetPoint("RIGHT", b, "RIGHT", -Rows.ACTION_INSET, 0)
-    act:HookScript("OnEnter", function() Win.Parts.Light(b.hi, true) end)
-    act:HookScript("OnLeave", function() Win.Parts.Light(b.hi, b:IsMouseOver() == true) end)
-    act:Hide()
+    local act = Rows.MakeAction(b, 1)
     -- Done (a group already asked): a check in the good color over the icon, the two
     -- cross-fading.
     act.check = act:CreateTexture(nil, "OVERLAY")
@@ -188,8 +212,9 @@ local function makeRow(parent)
     act.check:SetAlpha(0)
     act.check:Hide()
     b.action = act
+    b.actions = { act }
     -- The grip stretches the list: a listing's name is cut again for the new width.
-    function b.Stretch(w) if b.spec and b.spec.lead then Rows.FitName(b, w) end end
+    function b.Stretch(w) if b.spec and type(b.spec.lead) ~= "nil" then Rows.FitName(b, w) end end
     b:SetScript("OnEnter", function(self)
         Win.Parts.Light(self.hi, true)
         if self.spec and self.spec.onEnter then self.spec.onEnter(self) end
@@ -243,6 +268,14 @@ end
 -- text, plus level, newcomers (the game's newcomer icon), mark (a Media icon before
 -- the name) with markTip (its word on hover); sub is its one tan line and note sits
 -- behind the note icon.
+-- actions = { action, ... }: several buttons in place of one, drawn right to left
+-- (actions[1] at the right end), Rows.ACTION_GAP apart, each action also taking id,
+-- silentOff (no tooltip while off) and tip as a function giving tip and desc. A lead
+-- row with actions has no badge column; its age sits left of the buttons.
+-- where = { text, color, icon (the location icon before it), breathe }: a word after
+-- the level on a lead row (where the player is).
+-- secret = true: the row holds a secret (a hidden name or message), so it is never
+-- compared with what was drawn and is always painted again.
 -- Bumped when the look is repainted (fonts and their heights), so every row is
 -- painted again then.
 local rowGen = 0
@@ -253,10 +286,24 @@ local SAME = { "kind", "height", "text", "color", "sub", "subColor", "note", "va
 
 -- Whether two specs draw the same row (colors are compared as tables: a fresh
 -- table only costs a repaint).
+local function sameAction(x, y)
+    if (x ~= nil) ~= (y ~= nil) then return false end
+    return x == nil or (x.icon == y.icon and x.off == y.off and x.done == y.done and x.id == y.id)
+end
+
 local function sameRow(a, b)
+    -- A secret is never compared: the row is simply painted again.
+    if a.secret or b.secret then return false end
     for _, k in ipairs(SAME) do if a[k] ~= b[k] then return false end end
-    if (a.action ~= nil) ~= (b.action ~= nil) then return false end
-    if a.action and (a.action.icon ~= b.action.icon or a.action.off ~= b.action.off or a.action.done ~= b.action.done) then return false end
+    if not sameAction(a.action, b.action) then return false end
+    if (a.actions ~= nil) ~= (b.actions ~= nil) then return false end
+    if a.actions then
+        if #a.actions ~= #b.actions then return false end
+        for i, x in ipairs(a.actions) do if not sameAction(x, b.actions[i]) then return false end end
+    end
+    local wa, wb = a.where, b.where
+    if (wa ~= nil) ~= (wb ~= nil) then return false end
+    if wa and (wa.text ~= wb.text or wa.color ~= wb.color or wa.icon ~= wb.icon or wa.breathe ~= wb.breathe) then return false end
     local ra, rb = a.roles, b.roles
     if (ra ~= nil) ~= (rb ~= nil) then return false end
     if ra then
@@ -268,15 +315,40 @@ local function sameRow(a, b)
     return true
 end
 
+-- A size read back from a text: nil when it isn't a plain number (a text showing a
+-- secret measures secret too).
+local function plainNumber(v)
+    if type(v) ~= "number" or DUI.IsSecret(v) then return nil end
+    return v
+end
+
 local function lineH(fs, size)
-    local v = fs:GetStringHeight()
-    return (type(v) == "number" and v > 0) and v or size + 2
+    local v = plainNumber(fs:GetStringHeight())
+    return (v and v > 0) and v or size + 2
 end
 
 -- The quick action: its icon, off when it can't be used, and the check once done,
 -- cross-fading when the same listing turns done.
 local function paintAction(b, spec, prev)
-    local a = spec.action
+    -- The buttons after the first (spec.actions): their icon and whether they can be used.
+    local list = spec.actions
+    local n = list and #list or 0
+    for i = 2, math.max(n, #b.actions) do
+        local x = list and list[i]
+        local btn = b.actions[i]
+        if x and not btn then
+            btn = Rows.MakeAction(b, i)
+            b.actions[i] = btn
+        end
+        if btn then
+            btn:SetShown(x ~= nil)
+            if x then
+                btn.SetIcon(x.icon or Rows.ACTION_ICON)
+                btn.SetOff(x.off == true)
+            end
+        end
+    end
+    local a = list and list[1] or (not list and spec.action) or nil
     local act = b.action
     act:SetShown(a ~= nil)
     if not a then return end
@@ -396,36 +468,85 @@ local function leadPieces(b)
     b.mark = mark
 end
 
--- A listing's name is as wide as it needs, cut with "..." where the level and the
--- newcomer icon after it would run into the badge column.
+-- A listing's name is as wide as it needs, cut with "..." where the level, the
+-- newcomer icon and the "where" after it would run into the badge column. A name
+-- showing a secret measures secret: it is left as wide as it is.
 function Rows.FitName(b, w)
     w = w or b:GetWidth()
     b.name:SetWidth(0)
     if type(w) ~= "number" or w <= 0 or not b.nameX then return end
     local extra = 0
     if b.level:IsShown() then
-        local lw = b.level:GetStringWidth()
-        extra = extra + Rows.LEVEL_GAP + (type(lw) == "number" and lw or 0)
+        extra = extra + Rows.LEVEL_GAP + (plainNumber(b.level:GetStringWidth()) or 0)
     end
     if b.newcomer:IsShown() then extra = extra + Rows.NEWCOMER_GAP + Rows.NEWCOMER end
+    if b.where and b.where:IsShown() then
+        extra = extra + Rows.LEVEL_GAP + (plainNumber(b.where:GetStringWidth()) or 0)
+        if b.whereIcon:IsShown() then extra = extra + Rows.WHERE_ICON + Rows.WHERE_ICON_GAP end
+    end
     local room = w - b.nameX - b.textRight - extra
-    local sw = b.name:GetStringWidth()
-    if type(sw) == "number" and sw > room then b.name:SetWidth(math.max(1, room)) end
+    local sw = plainNumber(b.name:GetStringWidth())
+    if sw and sw > room then b.name:SetWidth(math.max(1, room)) end
+end
+
+-- A word that waits on an answer ("Searching...") breathes until the answer comes,
+-- the row is painted without it, or the row is no longer seen.
+local function breathe(b, on)
+    local M = DUI.Motion
+    local fs = b.where
+    local function set(a) fs:SetAlpha(a) end
+    if not (on and M and M.On()) then
+        if b.breathing then
+            b.breathing = nil
+            if M then M.Tween(fs, 1, 1, 0, set) end
+        end
+        fs:SetAlpha(1)
+        return
+    end
+    if b.breathing then return end
+    b.breathing = true
+    local function go(to)
+        if not (b.breathing and M.On() and b:IsVisible()) then
+            b.breathing = nil
+            fs:SetAlpha(1)
+            return
+        end
+        local from = to == 1 and Rows.BREATHE_LOW or 1
+        M.Tween(fs, from, to, M.SLOW * 2, set, function() go(from) end)
+    end
+    go(Rows.BREATHE_LOW)
+end
+
+-- The pieces only a row with a "where" has, made the first time.
+local function wherePieces(b)
+    if b.where then return end
+    b.where = Style.Text(b, Style.SIZE.small, "LEFT")
+    b.where:SetWordWrap(false)
+    b.whereIcon = b:CreateTexture(nil, "ARTWORK")
+    b.whereIcon:SetTexture(DUI.MEDIA .. Rows.WHERE_FILE)
+    b.whereIcon:SetSize(Rows.WHERE_ICON, Rows.WHERE_ICON)
+    b.whereIcon:Hide()
+end
+
+-- Text for SetText: a secret is passed on as it is, never tested.
+local function shown(v)
+    if type(v) == "nil" then return "" end
+    return v
 end
 
 local function paintLead(b, spec, h)
     leadPieces(b)
     b.dot:Hide()
-    b.age:SetText("")
     Style.SetTextSize(b.name, Style.SIZE.head)
     b.name:SetText(spec.lead)
     DUI.Palette.Paint(b.name, "SetTextColor", spec.color or Style.INK.VALUE, 1)
-    b.level:SetText(spec.level or "")
-    b.level:SetShown(spec.level ~= nil)
+    local hasLevel = type(spec.level) ~= "nil"
+    b.level:SetText(shown(spec.level))
+    b.level:SetShown(hasLevel)
     Style.InkText(b.level, "LABEL")
     b.newcomer:SetShown(spec.newcomers == true)
     b.newcomer:SetDesaturated(spec.dim == true)   -- as the game's list does for a delisted group
-    b.sub:SetText(spec.sub or "")
+    b.sub:SetText(shown(spec.sub))
     DUI.Palette.Paint(b.sub, "SetTextColor", spec.subColor or Style.INK.LABEL, 1)
     b.sub:Show()
     local note = spec.note ~= nil
@@ -472,17 +593,58 @@ local function paintLead(b, spec, h)
     b.value:ClearAllPoints()
     b.value:SetPoint("RIGHT", b, "TOPRIGHT", -colRight, mid)
     local col = Rows.BADGE_COL
-    local vw = b.value:GetStringWidth()
-    if (spec.value or "") ~= "" and type(vw) == "number" then col = math.max(col, vw) end
+    local vw = plainNumber(b.value:GetStringWidth())
+    if (spec.value or "") ~= "" and vw then col = math.max(col, vw) end
     b.textRight = colRight + col + Rows.TEXT_GAP
     b.action:ClearAllPoints()
     b.action:SetPoint("RIGHT", b, "TOPRIGHT", -Rows.ACTION_INSET, mid)
+    b.age:ClearAllPoints()
+    if spec.actions then
+        -- Several buttons, right to left, and the age left of them; no badge column.
+        local right = Rows.ACTION_INSET
+        local last
+        for i = 1, #spec.actions do
+            local btn = b.actions[i]
+            btn:ClearAllPoints()
+            btn:SetPoint("RIGHT", b, "TOPRIGHT", -right, mid)
+            right = right + Rows.ACTION_W + Rows.ACTION_GAP
+            last = btn
+        end
+        if last then right = right - Rows.ACTION_GAP + Rows.AGE_GAP end
+        b.age:SetText(spec.age or "")
+        if last then b.age:SetPoint("RIGHT", last, "LEFT", -Rows.AGE_GAP, 0)
+        else b.age:SetPoint("RIGHT", b, "TOPRIGHT", -Rows.ACTION_INSET, mid) end
+        local aw = (spec.age or "") ~= "" and plainNumber(b.age:GetStringWidth()) or nil
+        b.textRight = right + (aw and (aw + Rows.TEXT_GAP) or 0)
+    else
+        b.age:SetText("")
+        b.age:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -8, 4)
+    end
     b.name:ClearAllPoints()
     b.name:SetPoint("TOPLEFT", b, "TOPLEFT", b.nameX, -top)
     b.level:ClearAllPoints()
     b.level:SetPoint("BOTTOMLEFT", b.name, "BOTTOMRIGHT", Rows.LEVEL_GAP, 1)
     b.newcomer:ClearAllPoints()
-    b.newcomer:SetPoint("LEFT", spec.level and b.level or b.name, "RIGHT", Rows.NEWCOMER_GAP, 0)
+    b.newcomer:SetPoint("LEFT", hasLevel and b.level or b.name, "RIGHT", Rows.NEWCOMER_GAP, 0)
+    -- Where the player is, after the level: an optional icon, then the word.
+    local wh = spec.where
+    if wh or b.where then
+        wherePieces(b)
+        b.where:SetShown(wh ~= nil)
+        b.whereIcon:SetShown(wh ~= nil and wh.icon == true)
+        if wh then
+            b.where:SetText(wh.text or "")
+            DUI.Palette.Paint(b.where, "SetTextColor", wh.color or Style.INK.TEXT, 1)
+            DUI.Palette.Paint(b.whereIcon, "SetVertexColor", Style.INK.LABEL, 1)
+            local after = hasLevel and b.level or b.name
+            local gap = Rows.LEVEL_GAP + (wh.icon and (Rows.WHERE_ICON + Rows.WHERE_ICON_GAP) or 0)
+            b.where:ClearAllPoints()
+            b.where:SetPoint("BOTTOMLEFT", after, "BOTTOMRIGHT", gap, hasLevel and 0 or 1)
+            b.whereIcon:ClearAllPoints()
+            b.whereIcon:SetPoint("RIGHT", b.where, "LEFT", -Rows.WHERE_ICON_GAP, 0)
+        end
+        breathe(b, wh ~= nil and wh.breathe == true)
+    end
     b.sub:ClearAllPoints()
     b.sub:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -Rows.LINE_GAP)
     b.sub:SetPoint("RIGHT", b, "RIGHT", -b.textRight, 0)
@@ -518,7 +680,7 @@ function Rows.Row(stack, spec)
     -- that shows the same thing keeps what it drew: painting every row's texts,
     -- colors and anchors again took up to 26 ms in a long list.
     if prev and b.rowGen == rowGen and sameRow(prev, spec) then
-        if spec.lead then Rows.FitName(b) end   -- the list may be wider or narrower now
+        if type(spec.lead) ~= "nil" then Rows.FitName(b) end   -- the list may be wider or narrower now
         b.restAlpha = spec.dim and 0.5 or 1
         b:SetAlpha(b.restAlpha)
         Win.Parts.Light(b.hi, b:IsMouseOver() == true, true)
@@ -529,7 +691,7 @@ function Rows.Row(stack, spec)
     b.shine:SetHeight(h)
     b.sep:SetShown(spec.sep == true)
     paintAction(b, spec, prev)
-    if spec.lead then paintLead(b, spec, h) else paintPlain(b, spec, h) end
+    if type(spec.lead) ~= "nil" then paintLead(b, spec, h) else paintPlain(b, spec, h) end
     -- A list that lifts in (Win.Feel.Stagger) fades each row to its restAlpha.
     b.restAlpha = spec.dim and 0.5 or 1
     b:SetAlpha(b.restAlpha)
@@ -671,7 +833,7 @@ end
 
 -- Whisper / Invite at the cursor (W.OpenMenu; Invite only when the game would allow it).
 function Rows.Menu(owner, name, canInvite)
-    if type(name) ~= "string" then return end
+    if type(name) ~= "string" or DUI.IsSecret(name) then return end
     local keys, values = { "whisper" }, { whisper = WHISPER or L["Whisper"] }
     if canInvite then
         keys[2] = "invite"

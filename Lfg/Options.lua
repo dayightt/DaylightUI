@@ -103,7 +103,12 @@ ns.OPTIONS = { pages = {
               end,
               desc = "The order of players listed alone, after your friends and guild members." },
         } },
-        { label = "Whispers", items = { messages } },
+        { label = "Whispers", items = {
+            { type = "slider", key = "whisperLog", label = "Whispers kept", min = 50, max = 500, step = 50,
+              search = "whisper whispers tab log history messages kept",
+              desc = "How many whispers the Whispers tab lists, newest first. When it is full, the oldest one goes. The list starts empty after a reload or logout." },
+            messages,
+        } },
         { label = "Borders and background", items = lookRows },
     } },
 } }
