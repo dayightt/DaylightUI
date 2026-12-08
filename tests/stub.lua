@@ -1017,6 +1017,7 @@ function Widget:SetFontObject(font, obj)
     self.__fontObject = font
     if font ~= nil and rawget(self, "__type") == "FontString" then self.__font = nil end
 end
+function Widget:GetFontObject() return self.__fontObject end
 -- Like the client, an edit box's text change runs its OnTextChanged.
 function Widget:SetText(t)
     -- The client refuses text on a FontString with no font yet. Tests opt in with

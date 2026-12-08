@@ -1815,6 +1815,50 @@ local function fontFamilies()
     return made
 end
 
+local function withLocale(locale, fn)
+    local before = _G.GetLocale
+    _G.GetLocale = function() return locale end
+    local ok, err = pcall(fn)
+    _G.GetLocale = before
+    _G.CreateFontFamily = nil
+    if not ok then error(err, 0) end
+end
+
+T.test("widgets: the game font preserves Russian letters on an English client", function()
+    withLocale("enUS", function()
+        local original = _G.STANDARD_TEXT_FONT
+        local ok, err = pcall(function()
+            _G.STANDARD_TEXT_FONT = "Fonts\\FRIZQT__.TTF"
+            local DUI = stub.Load()
+            fontFamilies()
+            DUI:Set("general", "font", "game")
+            DUI.Style.PickFont()
+            local W = DUI.Widgets
+            local row = CreateFrame("Frame", nil, UIParent)
+            row.label = W.Font(row, W.BODY, 13)
+            W.text(row, nil, nil)
+            local input = W.Input(UIParent, {})
+            local area = W.TextArea(UIParent, {})
+            local texts = { row.label, input, area.edit }
+            for _, fs in ipairs(texts) do
+                local family = fs:GetFontObject()
+                T.truthy(family and family.GetFontObjectForAlphabet, "the widget uses an alphabet font family")
+                T.eq(family:GetFontObjectForAlphabet("roman"):GetFont(), "Fonts\\FRIZQT__.TTF")
+                T.eq(family:GetFontObjectForAlphabet("russian"):GetFont(), "Fonts\\FRIZQT___CYR.TTF")
+            end
+            DUI.Fire("RepaintCore")
+            for _, fs in ipairs(texts) do
+                local family = fs:GetFontObject()
+                T.truthy(family and family.GetFontObjectForAlphabet, "repaint keeps the font family")
+                T.eq(rawget(fs, "__font"), nil, "the family remains effective after repaint")
+                T.eq(family:GetFontObjectForAlphabet("russian"):GetFont(), "Fonts\\FRIZQT___CYR.TTF")
+            end
+        end)
+        _G.STANDARD_TEXT_FONT = original
+        if not ok then error(err, 0) end
+    end)
+end)
+
 -- A text as the client keeps it: a plain SetFont fixes its face for good, and a
 -- font object set on it after that no longer changes it.
 local function clientText()
@@ -1876,6 +1920,26 @@ T.test("fonts: a text that already got a plain font elsewhere still gets the pic
     _G.CreateFontFamily = nil
 end)
 
+T.test("fonts: a fallback member reported by GetFont keeps its family", function()
+    local DUI = stub.Load()
+    fontFamilies()
+    local fs = clientText()
+    local file = "Fonts\\FRIZQT__.TTF"
+    local getFont = fs.GetFont
+    rawset(fs, "GetFont", function(self)
+        local family = self:GetFontObject()
+        if family and family.GetFontObjectForAlphabet then
+            return family:GetFontObjectForAlphabet("russian"):GetFont()
+        end
+        return getFont(self)
+    end)
+    DUI.Style.SetFace(fs, file, 14, "OUTLINE", 0.5)
+    T.eq(fs:GetFont(), "Fonts\\FRIZQT___CYR.TTF", "the client reports the active Russian member")
+    T.eq(rawget(fs, "__font"), nil, "the fallback family was not flattened")
+    T.truthy(fs:GetFontObject().GetFontObjectForAlphabet, "the family remains attached")
+    _G.CreateFontFamily = nil
+end)
+
 -- A family is a named font object, so the game lists it with its own (GetFonts).
 -- "Use this font for the game's text" walked it on every addon that loaded (at
 -- login, opening the auction house) and put the Appearance font on it: the chat's
@@ -1902,15 +1966,6 @@ T.test("game text: Daylight UI's own font families keep their font", function()
     _G.STANDARD_TEXT_FONT, _G.DAMAGE_TEXT_FONT, _G.GetFonts, _G.GameFontNormal = nil, nil, nil, nil
     _G.CreateFontFamily = nil
 end)
-
-local function withLocale(locale, fn)
-    local before = _G.GetLocale
-    _G.GetLocale = function() return locale end
-    local ok, err = pcall(fn)
-    _G.GetLocale = before
-    _G.CreateFontFamily = nil
-    if not ok then error(err, 0) end
-end
 
 T.test("fonts: on a Russian client a font with no Russian letters hands over to one that has them", function()
     withLocale("ruRU", function()
