@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Unit frames", "Portrait size now goes up to 250%, from 150% (Unit Frames > each frame > Portrait)" },
         { "Unit frames", "If your portraits show class icons, the What's new window asks once whether NPCs should show the new NPC icons too. Nothing changes until you pick" },
     }, fixed = {
+        { "QoL", "Quest item sparkles no longer switch off the game's outline, so your character's Self Highlight works with them. If they turned it off before, your outline setting is put back once" },
         { "Mailbox", "With Postal or Postalmax on, the mailbox opens as the game's own, so their buttons and panels work" },
         { "Unlock mode", "Dragging your player frame in unlock mode no longer makes it vanish until you reload" },
         { "Nameplates", "The enemy's target line shows on every mob in a pull and follows when a mob switches targets, instead of only on some plates" },

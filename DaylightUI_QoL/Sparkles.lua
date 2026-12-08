@@ -1,8 +1,8 @@
--- Loot sparkles: lootable quest objects keep their sparkle. The game only draws
--- it with the outline mode off, and a graphics preset turns the outline back
--- on, so the settings are set again a moment after a preset. One the player
--- changes by hand is theirs from then on: the outline also draws their own
--- character's highlight, and taking it back made that vanish after a second.
+-- Loot sparkles: lootable quest objects keep their sparkle. One game setting
+-- does it, and a graphics preset turns it off, so it is set again a moment
+-- after a preset. If the player changes it by hand, it is theirs from then on.
+-- The outline mode is never touched: it also draws the character's Self
+-- Highlight outline, and the sparkle shows with the outline on.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -14,14 +14,12 @@ ns.features[#ns.features + 1] = Sparkles
 -- The game settings, and the value each needs for the sparkle.
 Sparkles.CVARS = {
     outlineModeShowLootEffectWhenDisabled = "1",
-    graphicsOutlineMode = "0",
-    OutlineEngineMode = "0",
-    raidGraphicsOutlineMode = "0",
-    RAIDOutlineEngineMode = "0",
 }
 -- What switching it off puts back when the client can't say its own default.
-Sparkles.FALLBACK = { outlineModeShowLootEffectWhenDisabled = "0", graphicsOutlineMode = "2",
-    OutlineEngineMode = "2", raidGraphicsOutlineMode = "2", RAIDOutlineEngineMode = "2" }
+Sparkles.FALLBACK = { outlineModeShowLootEffectWhenDisabled = "0" }
+-- Older versions also turned these off, which took away the Self Highlight
+-- outline. Each one still at that "0" gets the player's own value back once.
+Sparkles.OUTLINE = { "graphicsOutlineMode", "OutlineEngineMode", "raidGraphicsOutlineMode", "RAIDOutlineEngineMode" }
 Sparkles.DELAY = 1   -- seconds after a graphics change: a preset sets many settings at once
 -- The game's graphics quality slider writes these after the settings it holds.
 Sparkles.PRESETS = { graphicsquality = true, raidgraphicsquality = true }
@@ -108,11 +106,29 @@ local function onCVar(_, name)
     C_Timer.After(Sparkles.DELAY, settle)
 end
 
+-- The outline settings an older version held: the kept value goes back while
+-- the setting is still the "0" it wrote, and a value the player set since stays.
+local function outlineBack()
+    local root = DUI.DB.Root()
+    if root.sparkleOutlineBack then return end
+    DUI.AfterCombat(function()
+        if root.sparkleOutlineBack then return end
+        for _, name in ipairs(Sparkles.OUTLINE) do
+            local own = ns.OwnCVar(name)
+            ns.SetOwnCVar(name, nil)
+            local v = ns.GiveBackCVar(name)
+            if own == nil and v ~= nil and get(name) == "0" then set(name, v) end
+        end
+        root.sparkleOutlineBack = true
+    end, "qol:sparkleoutline")
+end
+
 -- Only acts when the setting changes (or on login while it is on), so a player
 -- who never touches it keeps their own game settings.
 function Sparkles.Enable(m)
     mod = m
     DUI.RegisterEvent("CVAR_UPDATE", onCVar)
+    outlineBack()
     if wanted() then apply(true) else applied = false end
 end
 

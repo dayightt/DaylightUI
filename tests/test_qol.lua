@@ -555,14 +555,19 @@ T.test("qol: two buttons, chat buttons and locked buttons are not pressed", func
     _G.C_GossipInfo, _G.IsShiftKeyDown = nil, nil
 end)
 
--- Loot sparkles: the outline mode goes off so lootable quest objects sparkle.
+-- Loot sparkles: one game setting makes lootable quest objects sparkle. The
+-- outline mode stays the player's: it also draws their Self Highlight outline.
 
-local function sparkleSetup(setting)
-    local cvars, log = {}, {}
+local SPARK = "outlineModeShowLootEffectWhenDisabled"
+local OUTLINES = { "graphicsOutlineMode", "OutlineEngineMode", "raidGraphicsOutlineMode", "RAIDOutlineEngineMode" }
+
+local function sparkleSetup(setting, before)
+    local cvars, log = { graphicsOutlineMode = "2", OutlineEngineMode = "2",
+        raidGraphicsOutlineMode = "2", RAIDOutlineEngineMode = "2", [SPARK] = "0" }, {}
     _G.GetCVar = function(k) return cvars[k] end
     _G.SetCVar = function(k, v) cvars[k] = v; log[#log + 1] = k .. "=" .. v end
     _G.GetCVarDefault = function(k) return ({ graphicsOutlineMode = "2", OutlineEngineMode = "2" })[k] or "0" end
-    stub.Load({ qol = true })
+    stub.Load({ qol = true, before = before and function() before(cvars) end })
     local m = DaylightUI:GetModule("QoL")
     m.db.lootSparkles = setting
     return m, cvars, log
@@ -572,65 +577,71 @@ local function sparklesDone()
     _G.GetCVar, _G.SetCVar, _G.GetCVarDefault = nil, nil, nil
 end
 
-T.test("qol: loot sparkles set the outline settings when turned on, and the game's back when off", function()
-    local m, cvars, log = sparkleSetup(false)
-    m.db.lootSparkles = true
-    m:OnSettingChanged()
-    T.eq(cvars.outlineModeShowLootEffectWhenDisabled, "1")
-    T.eq(cvars.graphicsOutlineMode, "0")
-    T.eq(cvars.OutlineEngineMode, "0")
-    T.eq(cvars.raidGraphicsOutlineMode, "0")
-    T.eq(cvars.RAIDOutlineEngineMode, "0")
-    m.db.lootSparkles = false
-    m:OnSettingChanged()
-    T.eq(cvars.outlineModeShowLootEffectWhenDisabled, "0")
-    T.eq(cvars.graphicsOutlineMode, "2")
-    T.eq(cvars.OutlineEngineMode, "2")
-    sparklesDone()
-end)
-
-T.test("qol: loot sparkles off gives back what the player had, not the defaults", function()
-    local m, cvars = sparkleSetup(false)
-    cvars.graphicsOutlineMode, cvars.OutlineEngineMode = "1", "3"
-    m.db.lootSparkles = true
-    m:OnSettingChanged()
-    T.eq(cvars.graphicsOutlineMode, "0")
-    cvars.graphicsOutlineMode = "2"   -- a graphics preset; ours goes on again
-    stub.FireEvent("CVAR_UPDATE", "graphicsOutlineMode", "2")
-    stub.FireEvent("CVAR_UPDATE", "graphicsQuality", "7")
-    stub.RunTimers()
-    m.db.lootSparkles = false
-    m:OnSettingChanged()
-    T.eq(cvars.graphicsOutlineMode, "1")
-    T.eq(cvars.OutlineEngineMode, "3")
-    T.eq(cvars.RAIDOutlineEngineMode, "0", "nothing kept: the game's default")
-    sparklesDone()
-end)
-
-T.test("qol: loot sparkles leave the game's settings alone while off", function()
-    local m, _, log = sparkleSetup(false)
-    m:OnSettingChanged()
-    stub.FireEvent("CVAR_UPDATE", "graphicsOutlineMode", "2")
-    stub.RunTimers()
-    T.eq(#log, 0)
-    sparklesDone()
-end)
+local function outlinesWritten(log)
+    for _, line in ipairs(log) do
+        for _, name in ipairs(OUTLINES) do
+            if line:find(name .. "=", 1, true) == 1 then return line end
+        end
+    end
+end
 
 -- A preset, as the game's Graphics.lua commits it: each setting it holds, then
--- graphicsQuality last.
+-- graphicsQuality last. It turns the sparkle off and the outline on.
 local function sparklePreset(cvars)
+    cvars[SPARK] = "0"
+    stub.FireEvent("CVAR_UPDATE", SPARK, "0")
     cvars.graphicsOutlineMode = "2"
     stub.FireEvent("CVAR_UPDATE", "graphicsOutlineMode", "2")
     stub.FireEvent("CVAR_UPDATE", "graphicsQuality", "7")
 end
 
-T.test("qol: loot sparkles come back after a graphics preset turns the outline on", function()
+T.test("qol: loot sparkles turn the sparkle on, and the game's default back when off", function()
     local m, cvars = sparkleSetup(false)
+    m.db.lootSparkles = true
+    m:OnSettingChanged()
+    T.eq(cvars[SPARK], "1")
+    m.db.lootSparkles = false
+    m:OnSettingChanged()
+    T.eq(cvars[SPARK], "0")
+    sparklesDone()
+end)
+
+-- Ticket: the sparkles set the outline mode to off, which took the character's
+-- Self Highlight outline away. Two other Forever addons tested in game that the
+-- sparkle shows with the outline on.
+T.test("qol: loot sparkles never touch the outline mode, so Self Highlight stays", function()
+    local m, cvars, log = sparkleSetup(false)
     m.db.lootSparkles = true
     m:OnSettingChanged()
     sparklePreset(cvars)
     stub.RunTimers()
-    T.eq(cvars.graphicsOutlineMode, "0")
+    T.eq(cvars[SPARK], "1", "the preset's sparkle off is set back")
+    m.db.lootSparkles = false
+    m:OnSettingChanged()
+    T.isnil(outlinesWritten(log), "an outline setting was written")
+    for _, name in ipairs(OUTLINES) do T.eq(cvars[name], "2", name) end
+    sparklesDone()
+end)
+
+T.test("qol: loot sparkles off gives back what the player had, not the default", function()
+    local m, cvars = sparkleSetup(false)
+    cvars[SPARK] = "1"
+    m.db.lootSparkles = true
+    m:OnSettingChanged()
+    sparklePreset(cvars)
+    stub.RunTimers()
+    m.db.lootSparkles = false
+    m:OnSettingChanged()
+    T.eq(cvars[SPARK], "1")
+    sparklesDone()
+end)
+
+T.test("qol: loot sparkles leave the game's settings alone while off", function()
+    local m, cvars, log = sparkleSetup(false)
+    m:OnSettingChanged()
+    sparklePreset(cvars)
+    stub.RunTimers()
+    T.eq(#log, 0)
     sparklesDone()
 end)
 
@@ -641,73 +652,62 @@ T.test("qol: loot sparkles wait for combat to end", function()
     stub.EnterCombat()
     sparklePreset(cvars)
     stub.RunTimers()
-    T.eq(cvars.graphicsOutlineMode, "2", "not in combat")
+    T.eq(cvars[SPARK], "0", "not in combat")
     stub.LeaveCombat()
     stub.RunTimers()
-    T.eq(cvars.graphicsOutlineMode, "0")
+    T.eq(cvars[SPARK], "1")
     sparklesDone()
 end)
 
--- Ticket: "/console graphicsOutlineMode 2" showed the character's outline for
--- about two seconds, then the sparkles took the outline mode back to 0.
-T.test("qol: loot sparkles never take back an outline mode the player sets", function()
+T.test("qol: loot sparkles never take back a sparkle setting the player sets", function()
     local m, cvars = sparkleSetup(false)
-    cvars.graphicsOutlineMode = "1"
     m.db.lootSparkles = true
     m:OnSettingChanged()
-    T.eq(cvars.graphicsOutlineMode, "0")
-    cvars.graphicsOutlineMode = "2"   -- typed in the console, no preset with it
-    stub.FireEvent("CVAR_UPDATE", "graphicsOutlineMode", "2")
+    cvars[SPARK] = "0"   -- typed in the console, no preset with it
+    stub.FireEvent("CVAR_UPDATE", SPARK, "0")
     stub.RunTimers()
-    T.eq(cvars.graphicsOutlineMode, "2", "the player's own choice stays")
+    T.eq(cvars[SPARK], "0", "the player's own choice stays")
     m:OnSettingChanged()
     stub.RunTimers()
-    T.eq(cvars.graphicsOutlineMode, "2", "still theirs on the next refresh")
-    sparklePreset(cvars)   -- even a preset now: the setting is theirs
-    cvars.graphicsOutlineMode = "1"
-    stub.FireEvent("CVAR_UPDATE", "graphicsOutlineMode", "1")
+    T.eq(cvars[SPARK], "0", "still theirs on the next refresh")
+    sparklePreset(cvars)
     stub.RunTimers()
-    T.eq(cvars.graphicsOutlineMode, "1")
-    T.eq(cvars.OutlineEngineMode, "0", "the ones the player left alone are still held")
+    T.eq(cvars[SPARK], "0", "even after a preset")
     m.db.lootSparkles = false
     m:OnSettingChanged()
-    T.eq(cvars.graphicsOutlineMode, "1", "off leaves the player's latest value")
-    T.eq(cvars.OutlineEngineMode, "2", "and puts the rest back")
+    T.eq(cvars[SPARK], "0", "off leaves the player's latest value")
     sparklesDone()
 end)
 
-T.test("qol: loot sparkles keep the player's outline mode after a reload", function()
+T.test("qol: loot sparkles keep their setting after a reload", function()
     local m, cvars = sparkleSetup(false)
     m.db.lootSparkles = true
     m:OnSettingChanged()
-    cvars.graphicsOutlineMode = "2"
-    stub.FireEvent("CVAR_UPDATE", "graphicsOutlineMode", "2")
-    stub.RunTimers()
+    cvars[SPARK] = "0"
     local saved = DaylightUIDB
     stub.Load({ qol = true, before = function() _G.DaylightUIDB = saved end })   -- /reload
     stub.RunTimers()
     T.eq(DaylightUI:GetModule("QoL").db.lootSparkles, true, "the saved switch came through")
+    T.eq(cvars[SPARK], "1")
     T.eq(cvars.graphicsOutlineMode, "2")
-    T.eq(cvars.OutlineEngineMode, "0")
     sparklesDone()
 end)
 
-T.test("qol: loot sparkles turned on again take the outline mode again", function()
+T.test("qol: loot sparkles turned on again take the setting again", function()
     local m, cvars = sparkleSetup(false)
     m.db.lootSparkles = true
     m:OnSettingChanged()
-    cvars.graphicsOutlineMode = "2"
-    stub.FireEvent("CVAR_UPDATE", "graphicsOutlineMode", "2")
+    cvars[SPARK] = "0"
+    stub.FireEvent("CVAR_UPDATE", SPARK, "0")
     stub.RunTimers()
     m.db.lootSparkles = false
     m:OnSettingChanged()
-    T.eq(cvars.graphicsOutlineMode, "2")
     m.db.lootSparkles = true
     m:OnSettingChanged()
-    T.eq(cvars.graphicsOutlineMode, "0", "a fresh yes to the sparkle")
+    T.eq(cvars[SPARK], "1", "a fresh yes to the sparkle")
     m.db.lootSparkles = false
     m:OnSettingChanged()
-    T.eq(cvars.graphicsOutlineMode, "2", "and gives back what the player had then")
+    T.eq(cvars[SPARK], "0", "and gives back what the player had then")
     sparklesDone()
 end)
 
@@ -722,7 +722,44 @@ T.test("qol: loot sparkles don't take their own writes for the player's", functi
     stub.RunTimers()
     sparklePreset(cvars)
     stub.RunTimers()
-    T.eq(cvars.graphicsOutlineMode, "0", "still held: nothing was the player's")
+    T.eq(cvars[SPARK], "1", "still held: nothing was the player's")
+    sparklesDone()
+end)
+
+-- An account saved by an older version with the sparkles on: it turned the four
+-- outline settings to "0" and kept the player's values. Each still at that "0"
+-- goes back once; one the player set since, or marked as theirs, stays.
+T.test("qol: loot sparkles give back the outline mode an older version turned off, once", function()
+    local m, cvars, log = sparkleSetup(true, function(c)
+        c.graphicsOutlineMode, c.OutlineEngineMode, c.raidGraphicsOutlineMode, c.RAIDOutlineEngineMode = "0", "0", "1", "0"
+        c[SPARK] = "1"
+        _G.DaylightUIDB = _G.DaylightUIDB or {}
+        DaylightUIDB.qolCVars = { graphicsOutlineMode = "2", OutlineEngineMode = "2",
+            raidGraphicsOutlineMode = "2", RAIDOutlineEngineMode = "1", [SPARK] = "0", showTutorials = "1" }
+        DaylightUIDB.qolOwnCVars = { RAIDOutlineEngineMode = "0" }
+    end)
+    stub.RunTimers()
+    T.eq(cvars.graphicsOutlineMode, "2", "the player's outline is back")
+    T.eq(cvars.OutlineEngineMode, "2")
+    T.eq(cvars.raidGraphicsOutlineMode, "1", "set by the player since: stays")
+    T.eq(cvars.RAIDOutlineEngineMode, "0", "marked as the player's own: stays")
+    T.eq(cvars[SPARK], "1", "the sparkle stays on")
+    local root = DaylightUI.DB.Root()
+    for _, name in ipairs(OUTLINES) do
+        T.isnil(root.qolCVars[name], name .. " no longer kept")
+        T.isnil(root.qolOwnCVars[name], name .. " no longer the player's own")
+    end
+    T.eq(root.qolCVars[SPARK], "0", "the sparkle's kept value stays for switching off")
+    T.eq(root.qolCVars.showTutorials, "1", "another switch's kept value stays")
+    -- Once only: a player who turns the outline off again keeps it off.
+    cvars.graphicsOutlineMode = "0"
+    m:OnEnable()
+    stub.RunTimers()
+    T.eq(cvars.graphicsOutlineMode, "0")
+    m.db.lootSparkles = false
+    m:OnSettingChanged()
+    T.eq(cvars[SPARK], "0")
+    T.eq(cvars.graphicsOutlineMode, "0", "switching off leaves the outline alone")
     sparklesDone()
 end)
 
