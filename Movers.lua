@@ -731,15 +731,20 @@ local function holdIn(e, x)
     return math.max(-room, math.min(room, x))
 end
 
+-- Saves (x, y), a CENTER offset, on the grid unless exact.
+local function saveAt(e, x, y, exact)
+    if DUI.DB.General().gridSnap and not exact then
+        x, y = Movers.OnGrid(x), Movers.OnGrid(y)
+    end
+    store(e, holdIn(e, x), y)
+end
+
 -- exact keeps the position as is, off the grid (a nudge or typed position).
 function Movers.Save(key, exact)
     local e = entries[key]
     local x, y = liveOffset(moverFrame(e))
     if not x then return end
-    if DUI.DB.General().gridSnap and not exact then
-        x, y = Movers.OnGrid(x), Movers.OnGrid(y)
-    end
-    store(e, holdIn(e, x), y)
+    saveAt(e, x, y, exact)
 end
 
 -- Puts a piece at (x, y), a CENTER offset, the way a move by hand saves it,
@@ -904,10 +909,11 @@ function Movers.FrameRects()
     return out
 end
 
--- The snap a dragged mover would take now, or nil (Shift held).
-local function snapFor(e, others)
+-- The snap a dragged mover would take now, or nil (Shift held). mover: what
+-- the mouse is moving (the handle).
+local function snapFor(e, others, mover)
     if shiftDown() then return nil end
-    local rect = rectOf(moverFrame(e))
+    local rect = rectOf(mover or moverFrame(e))
     if not rect then return nil end
     return Movers.Magnet(rect, others)
 end
@@ -954,14 +960,56 @@ function Movers.ShowGuides(gx, gy)
     end
 end
 
+-- Dragging moves the handle, never the frame itself: the frame is put under
+-- the handle with a plain SetPoint each frame, the way a following proxy's
+-- is. A player frame handed to the game's own StartMoving vanished at the
+-- start of the drag, its handle with it, and stayed gone. So before a drag
+-- the handle comes off the frame and stands on its own, the same size.
+local function liftHandle(e, h)
+    if e.proxy then return end
+    local x, y = liveOffset(h)
+    local w, hh = Movers.SizeOf(e.key)
+    if not (x and w and hh and w > 0 and hh > 0) then return end
+    local r = ratio(h)
+    h:ClearAllPoints()
+    h:SetSize(w / r, hh / r)
+    h:SetPoint("CENTER", UIParent, "CENTER", x / r, y / r)
+end
+
+-- Puts the frame where its handle is now (out of combat: the frame may be protected).
+local function underHandle(e, h, x, y)
+    if e.proxy or InCombatLockdown() then return end
+    if not x then x, y = liveOffset(h) end
+    if x then place(e.frame, x, y) end
+end
+
+-- A drop: saved where the handle was let go (where the frame is, if the
+-- handle can't say), then the handle hangs over its frame again. A drop with
+-- no spot to read puts the frame back on its own spot, so a drag never leaves
+-- a frame where it can't be seen.
+local function drop(e, h)
+    local x, y = liveOffset(h)
+    if not x and not e.proxy then x, y = liveOffset(e.frame) end
+    if x then
+        saveAt(e, x, y)
+    elseif not e.proxy then
+        Movers.Apply(e.key)
+        for _, c in ipairs(e.crew or {}) do
+            if not c[1].proxy then Movers.Apply(c[1].key) end
+        end
+        e.crew, e.from = nil, nil
+    end
+    if not e.proxy then Movers.PlaceHandle(e, h) end
+end
+
 -- A drop with a guide lit: glide the rest of the way quickly (moving the frame
 -- each step, out of combat, which unlock mode already is), then save exactly
 -- there, off the grid, with a soft tick. Grabbing it mid-glide cancels the
 -- glide.
 local function glide(e, h, mover, dx, dy)
-    local x0, y0 = liveOffset(moverFrame(e))
+    local x0, y0 = liveOffset(mover)
     local cx, cy = mover:GetCenter()
-    if not (x0 and cx) then Movers.Save(e.key); return end
+    if not (x0 and cx) then drop(e, h); return end
     local r = ratio(mover)
     local token = {}
     h.glide = token
@@ -969,12 +1017,14 @@ local function glide(e, h, mover, dx, dy)
         if h.glide ~= token or InCombatLockdown() then return end
         mover:ClearAllPoints()
         mover:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx + dx * p / r, cy + dy * p / r)
+        underHandle(e, h, x0 + dx * p, y0 + dy * p)
         follow(e, x0 + dx * p, y0 + dy * p)
         moveCrew(e, x0 + dx * p, y0 + dy * p)
     end, function()
         if h.glide ~= token then return end
         h.glide = nil
         store(e, holdIn(e, x0 + dx), y0 + dy)
+        if not e.proxy then Movers.PlaceHandle(e, h) end
         if DUI.Sound then DUI.Sound.Play("snap") end
     end)
 end
@@ -1084,7 +1134,7 @@ end
 local function makeHandle(e)
     local h = CreateFrame("Frame", nil, UIParent)
     h:SetFrameStrata("DIALOG")
-    h:SetMovable(e.proxy)
+    h:SetMovable(true)
     h:SetClampedToScreen(true)
     h:EnableMouse(true)
     h:RegisterForDrag("LeftButton")
@@ -1107,7 +1157,8 @@ local function makeHandle(e)
     h.lock:SetSize(Movers.LOCK_ICON, Movers.LOCK_ICON)
     h.lock:SetPoint("TOPLEFT", h, "TOPLEFT", 3, -3)
     h.lock:Hide()
-    local mover = e.proxy and h or e.frame
+    -- The mouse moves the handle; the frame follows it (liftHandle).
+    local mover = h
     -- A plain click opens the editor and a drag moves the frame and saves. The
     -- game never starts a drag for a click that doesn't move, so a click is told
     -- apart on mouse-up by whether a drag began.
@@ -1119,27 +1170,25 @@ local function makeHandle(e)
         h.moving = true
         h.glide = nil
         mark(e)
+        liftHandle(e, h)
         mover:StartMoving()
         -- Snapping to other frames: their positions are read once here.
         h.others = DUI.DB.General().magnet ~= false and otherRects(e.key, e.crew) or nil
-        -- A following proxy's real frame tracks the handle as it moves, the rest of a
-        -- group follows the piece, and the magnet's guides show the snap it would take.
-        if e.follow or e.onDrag or h.others or e.crew then
-            h:SetScript("OnUpdate", function()
-                if e.follow or e.onDrag then
-                    local x, y = liveOffset(h)
-                    if x then follow(e, x, y) end
-                end
-                if e.crew then
-                    local x, y = liveOffset(mover)
-                    if x then moveCrew(e, x, y) end
-                end
-                if h.others then
-                    local _, _, gx, gy = snapFor(e, h.others)
-                    Movers.ShowGuides(gx, gy)
-                end
-            end)
-        end
+        -- The frame (or a following proxy's real frame) tracks the handle as it
+        -- moves, the rest of a group follows the piece, and the magnet's guides
+        -- show the snap it would take. Only while dragging.
+        h:SetScript("OnUpdate", function()
+            local x, y = liveOffset(h)
+            if x then
+                underHandle(e, h, x, y)
+                if e.follow or e.onDrag then follow(e, x, y) end
+                if e.crew then moveCrew(e, x, y) end
+            end
+            if h.others then
+                local _, _, gx, gy = snapFor(e, h.others, mover)
+                Movers.ShowGuides(gx, gy)
+            end
+        end)
     end)
     h:SetScript("OnDragStop", function()
         if Movers.Locked(e.key) then return end
@@ -1147,11 +1196,12 @@ local function makeHandle(e)
         h:SetScript("OnUpdate", nil)
         mover:StopMovingOrSizing()
         mover:SetUserPlaced(false)
+        underHandle(e, h)
         local dx, dy
-        if h.others then dx, dy = snapFor(e, h.others) end
+        if h.others then dx, dy = snapFor(e, h.others, mover) end
         h.others = nil
         Movers.ShowGuides(nil, nil)
-        if dx or dy then glide(e, h, mover, dx or 0, dy or 0) else Movers.Save(e.key) end
+        if dx or dy then glide(e, h, mover, dx or 0, dy or 0) else drop(e, h) end
     end)
     -- The wheel sizes the piece, and the label briefly shows the size.
     if Movers.Scalable(e.key) then
