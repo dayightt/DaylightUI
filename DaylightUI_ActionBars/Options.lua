@@ -505,6 +505,18 @@ for _, g in ipairs({
       items = DaylightUI.Fade.Items("bagBarFade.", nil, unless("bagBar", "shown"), "Bag bar") },
     { label = "Micro menu fade", desc = "When the shown micro menu fades and how far.",
       items = DaylightUI.Fade.Items("microMenuFade.", nil, unless("microMenu", "shown"), "Micro menu") },
+    -- A tab of their own, with Controller bars fade below, shown only with the controller.
+    { label = "Controller bars", tab = "Controller", desc = "The game's controller bars, in the Gamepad profile.", items = {
+        { type = "toggle", key = "padTargetMarks", label = "Targeting markers",
+          desc = "The green L and red R above the controller bars, which show which shoulder button targets friends and which targets enemies. When off, they're hidden for a cleaner look; the buttons work the same.",
+          hidden = function() return not (DaylightUI.Pad.On() and DaylightUI.Pad.Profile()) end },
+        { type = "toggle", key = "padTriggerHints", label = "Trigger hints",
+          desc = "The LT, RT and LT+RT under the left, right and bottom controller bars, which show the triggers that bring each bar up. When off, they're hidden for a cleaner look; the triggers work the same.",
+          hidden = function() return not (DaylightUI.Pad.On() and DaylightUI.Pad.Profile()) end },
+        { type = "toggle", key = "padClassHints", label = "Class button hints",
+          desc = "The LB+LT and RB+RT under the round class buttons beside the bottom bar: paladin, druid and warrior spells, hunter and warlock pets. When off, they're hidden for a cleaner look; the buttons work the same.",
+          hidden = function() return not (DaylightUI.Pad.On() and DaylightUI.Pad.Profile()) end },
+    } },
     { label = "Controller bars fade", desc = "When the game's controller bars fade and how far, with its controller mode on.",
       items = (function()
           -- Off for a mouse player, so General's Fade page leaves it out too.

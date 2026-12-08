@@ -186,3 +186,120 @@ T.test("padskin: a plugin's error in Apply on one button leaves the rest dressed
     T.truthy(#stub.errors > 0, "the error is still reported")
     done()
 end)
+
+local function findRow(label)
+    for _, page in ipairs(stub.actionbars.OPTIONS.pages) do
+        for _, g in ipairs(page.groups or {}) do
+            for _, it in ipairs(g.items or {}) do if it.label == label then return it end end
+        end
+    end
+end
+
+T.test("padskin: the green L and red R targeting markers can be hidden, shown by default", function()
+    local DUI, main = setup(true)
+    local unit = main.PageUnit
+    for _, key in ipairs(stub.actionbars.PadSkin.MARKS) do
+        T.eq(unit[key]:GetAlpha(), 1, key .. " shown at first")
+    end
+    DUI:Set("ActionBars", "padTargetMarks", false)
+    stub.RunTimers()
+    for _, key in ipairs(stub.actionbars.PadSkin.MARKS) do
+        T.eq(unit[key]:GetAlpha(), 0, key .. " hidden")
+    end
+    -- The game swaps the icons while a targeting bar is up and lights the pressed side.
+    main:SetShoulderIcons("gamepad-targeting-shortcuts", "gamepad-targeting-hostile")
+    main:UpdateShoulderHighlight(true, true)
+    T.eq(unit.LeftShoulderIcon:GetAlpha(), 0, "still hidden after the game's swap")
+    T.eq(unit.LeftShoulderHighlight:GetAlpha(), 0, "the pressed highlight too")
+    DUI:Set("ActionBars", "padTargetMarks", true)
+    stub.RunTimers()
+    T.eq(unit.RightShoulderBackground:GetAlpha(), 1, "back on")
+    done()
+end)
+
+T.test("padskin: the Targeting markers row shows in the Gamepad profile only", function()
+    local DUI = setup(true)
+    local row = findRow("Targeting markers")
+    T.truthy(row, "listed")
+    T.truthy(row.hidden(function() end), "not in another profile")
+    DaylightUI.DB.General().padFeatures = true
+    T.falsy(row.hidden(function() end), "in the Gamepad profile")
+    _G.InputUtil.IsGamepadUIEnabled = function() return false end
+    T.truthy(row.hidden(function() end), "not with the game's controller mode off")
+    DaylightUI.DB.General().padFeatures = nil
+    done()
+end)
+
+T.test("padskin: the controller settings have a tab of their own, only with the controller", function()
+    local function shownTabs(P)
+        local names = {}
+        for _, b in ipairs(P.Tabs().buttons) do
+            if b:IsShown() then names[b.text:GetText()] = true end
+        end
+        return names
+    end
+    local DUI = setup(true)
+    DaylightUI.DB.General().padFeatures = true
+    local P = DUI.OptionsPanel
+    P.Show("ActionBars.bars")
+    local pf = P.PageFrame()
+    T.truthy(shownTabs(P).Controller, "a Controller tab")
+    P.SetTab("Controller")
+    P.Show("ActionBars.bars")
+    local lit = P.JumpTo({ "padTargetMarks" })
+    T.eq(pf.tab, "Controller", "the Targeting markers row is on it")
+    T.eq(#lit, 1)
+    P.JumpTo({ "padTriggerHints" })
+    T.eq(pf.tab, "Controller", "Trigger hints too")
+    P.JumpTo({ "padClassHints" })
+    T.eq(pf.tab, "Controller", "Class button hints too")
+    lit = P.JumpTo({ "padBarsFade.mode" })
+    T.eq(pf.tab, "Controller", "Controller bars fade with it")
+    DaylightUI.DB.General().padFeatures = nil
+    done()
+    DUI = setup(false)
+    P = DUI.OptionsPanel
+    P.Show("ActionBars.bars")
+    T.falsy(shownTabs(P).Controller, "no Controller tab for a mouse player")
+    done()
+end)
+
+T.test("padskin: the LT, RT and LT+RT hints can be hidden, shown by default", function()
+    local DUI, main = setup(true)
+    local unit = main.PageUnit
+    for _, key in ipairs(stub.actionbars.PadSkin.HINTS) do
+        T.eq(unit[key]:GetAlpha(), 1, key .. " shown at first")
+    end
+    DUI:Set("ActionBars", "padTriggerHints", false)
+    stub.RunTimers()
+    unit:ShowModifierIcons(false)
+    unit:ShowModifierIcons(true)
+    for _, key in ipairs(stub.actionbars.PadSkin.HINTS) do
+        T.eq(unit[key]:GetAlpha(), 0, key .. " hidden, also after the game shows it again")
+    end
+    T.eq(unit.LeftShoulderIcon:GetAlpha(), 1, "the targeting markers have their own switch")
+    DUI:Set("ActionBars", "padTriggerHints", true)
+    stub.RunTimers()
+    T.eq(unit.CenteredIcons:GetAlpha(), 1, "back on")
+    done()
+end)
+
+T.test("padskin: the LB+LT and RB+RT class button hints can be hidden, shown by default", function()
+    local DUI, main = setup(true)
+    local unit = main.PageUnit
+    for _, key in ipairs(stub.actionbars.PadSkin.CLASS_HINTS) do
+        T.eq(unit[key]:GetAlpha(), 1, key .. " shown at first")
+    end
+    DUI:Set("ActionBars", "padClassHints", false)
+    stub.RunTimers()
+    unit.LeftInputPrompt:Show()
+    unit.RightInputPrompt:Show()
+    for _, key in ipairs(stub.actionbars.PadSkin.CLASS_HINTS) do
+        T.eq(unit[key]:GetAlpha(), 0, key .. " hidden, also when its button shows it")
+    end
+    T.eq(unit.CenteredIcons:GetAlpha(), 1, "the trigger hints have their own switch")
+    DUI:Set("ActionBars", "padClassHints", true)
+    stub.RunTimers()
+    T.eq(unit.LeftInputPrompt:GetAlpha(), 1, "back on")
+    done()
+end)

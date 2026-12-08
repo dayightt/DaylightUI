@@ -151,6 +151,39 @@ function F.Install()
     stance.BackgroundWatermark:SetAtlas("gamepad-actionbar-stance-backing")
     main.PageUnit.LeftClassAction = makeButton(main.PageUnit, "PadFakeLeftClass")
     main.PageUnit.RightClassAction = makeButton(main.PageUnit, "PadFakeRightClass")
+    -- The green L and red R targeting markers above the bars (MainActionBarFrame.xml):
+    -- the game only changes their atlas and shows or hides the pressed highlight.
+    local unit = main.PageUnit
+    for _, side in ipairs({ "Left", "Right" }) do
+        unit[side .. "ShoulderBackground"] = unit:CreateTexture()
+        unit[side .. "ShoulderIcon"] = unit:CreateTexture()
+        unit[side .. "ShoulderHighlight"] = unit:CreateTexture()
+        unit[side .. "ShoulderHighlight"]:Hide()
+    end
+    function main:SetShoulderIcons(left, right)
+        unit.LeftShoulderIcon:SetAtlas(left, true)
+        unit.RightShoulderIcon:SetAtlas(right, true)
+    end
+    function main:UpdateShoulderHighlight(left, down)
+        unit[(left and "Left" or "Right") .. "ShoulderHighlight"]:SetShown(down)
+    end
+    main:SetShoulderIcons("gamepad-targeting-friendly", "gamepad-targeting-hostile")
+    -- The LT, RT and LT+RT hints (ActionBarTemplates.xml), moved onto their bars by
+    -- PageUnit.lua and shown or hidden by ShowModifierIcons.
+    local bars = unit.actionBars
+    unit.LeftIcon = CreateFrame("Frame", nil, bars.leftBar)
+    unit.RightIcon = CreateFrame("Frame", nil, bars.rightBar)
+    unit.CenteredIcons = CreateFrame("Frame", nil, bars.bottomBar)
+    unit.ModifierIcons = { unit.LeftIcon, unit.RightIcon, unit.CenteredIcons }
+    function unit:ShowModifierIcons(show)
+        for _, icon in pairs(self.ModifierIcons) do icon:SetShown(show) end
+    end
+    -- The LB+LT and RB+RT hints (MainActionBarFrame.xml), shown and hidden with their
+    -- class button (ClassActionFlyout.lua).
+    unit.LeftInputPrompt = CreateFrame("Frame", nil, unit)
+    unit.RightInputPrompt = CreateFrame("Frame", nil, unit)
+    unit.LeftInputPrompt:Hide()
+    unit.RightInputPrompt:Hide()
     return main
 end
 
