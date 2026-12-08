@@ -224,6 +224,10 @@ function LW.Close() asGame(function() HideUIPanel(frame()) end) end
 -- /who typed in chat (SlashCommands.lua): the game's own SendWho, origin Chat. Its
 -- answer (rows, LW.CROWD by default) comes a frame later, and the game's Who list
 -- puts its window on the Who tab and shows it.
+-- The client no longer has this chat line (see the report window above).
+function LW.ChatLineGone(id) S().goneLines[id] = true end
+function LW.Unreportable(on) S().unreportable = on end
+
 function LW.ChatWho(rows, text)
     frame()
     S().chatRows = rows or LW.CROWD
@@ -597,6 +601,27 @@ local function install()
     local social = keep(_G, "C_SocialUI")
     _G.C_SocialUI = setmetatable({ IsSystemEnabled = function() return false end }, { __index = social or nil })
     Enum.SocialWhoOrigin = Enum.SocialWhoOrigin or { Unknown = 0, Social = 1, Chat = 2, Item = 3 }
+    -- The game's report window. A chat line's player location (PlayerLocation.lua
+    -- CreateFromChatLineID) or a character's (CreateFromGUID); ReportType numbers from
+    -- ReportSystemConstantsDocumentation. When the client stops counting a chat line as
+    -- valid (C_ChatInfo.IsValidChatLine) is UNKNOWN: LW.ChatLineGone(id) drops one.
+    Enum.ReportType = Enum.ReportType or {}
+    Enum.ReportType.Chat, Enum.ReportType.Friend = 0, 8
+    _G.PlayerLocation = {
+        CreateFromChatLineID = function(_, id) return { chatLineID = id } end,
+        CreateFromGUID = function(_, guid) return { guid = guid } end,
+    }
+    _G.C_ReportSystem = { CanReportPlayer = function(loc)
+        if issecretvalue(loc) or type(loc) ~= "table" then error("CanReportPlayer: bad location") end
+        return not S().unreportable
+    end }
+    _G.ReportInfo = { CreateReportInfoFromType = function(_, t) return { reportType = t } end }
+    _G.ReportFrame = { InitiateReport = function(_, info, name, loc, bnet) record("Report", info.reportType, name, loc, bnet) end }
+    local chat = keep(_G, "C_ChatInfo")
+    _G.C_ChatInfo = setmetatable({ IsValidChatLine = function(id)
+        if issecretvalue(id) then error("IsValidChatLine: secret") end
+        return type(id) == "number" and not S().goneLines[id]
+    end }, { __index = chat or nil })
     -- The game's rules (C_GameRules): the world's own for the Who list's switch, the
     -- rest passed on. The rule's number is made up; only its name is the game's.
     Enum.GameRule = Enum.GameRule or {}
@@ -623,7 +648,7 @@ function LW.world(spec)
         LW.state = { calls = {}, results = spec.results or LW.Sample(), level = (spec.level == nil) and 14 or (spec.level or nil),
             roles = spec.roles or { tank = false, healer = false, dps = true }, cvars = {}, lag = spec.lag == true,
             secured = spec.secured ~= false,
-            whoResults = spec.who or LW.WHO, who = spec.who, whoExtra = spec.whoExtra, smallToChat = spec.smallToChat == true,
+            goneLines = {}, whoResults = spec.who or LW.WHO, who = spec.who, whoExtra = spec.whoExtra, smallToChat = spec.smallToChat == true,
             people = spec.people or LW.PEOPLE, whoHold = spec.whoHold == true, whoQueue = {}, rules = {},
             languages = spec.languages or { "enUS" }, defaultLanguages = spec.defaultLanguages or { enUS = true } }
         _G.LFGParentFrame, _G.LFGListingFrame, _G.LFGBrowseFrame, _G.LFGWhoListFrame, _G.LFGListingComment = nil, nil, nil, nil, nil

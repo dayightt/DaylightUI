@@ -82,10 +82,11 @@ local function senderInfo(guid)
     return readable(class), plainNumber(level)
 end
 
--- Logs one whisper. text, name and guid may be secret.
-function Whispers.Add(text, name, guid)
+-- Logs one whisper. text, name and guid may be secret; lineID never is (the chat line,
+-- for Report).
+function Whispers.Add(text, name, guid, lineID)
     local class, level = senderInfo(guid)
-    local e = { text = text, name = name, guid = guid, class = class, level = level, at = GetTime() }
+    local e = { text = text, name = name, guid = guid, lineID = plainNumber(lineID), class = class, level = level, at = GetTime() }
     table.insert(log, 1, e)
     Whispers.Trim()
     DUI.Fire("LfgWhisper")
@@ -117,8 +118,8 @@ end
 -- Only whispers to the player: not their own (WHISPER_INFORM), not Battle.net's.
 DUI.RegisterEvent("CHAT_MSG_WHISPER", function(_, ...)
     local text, name = ...
-    local guid = select(12, ...)
-    Whispers.Add(text, name, guid)
+    local lineID, guid = select(11, ...)
+    Whispers.Add(text, name, guid, lineID)
 end)
 
 -- The setting lowered: trimmed at once, in a fight too (only Daylight UI's own rows change).
@@ -229,6 +230,10 @@ function Whispers.Menu(owner, e, name)
     if canInvite(name) then add("invite", INVITE or L["Invite"]) end
     if ns.Order.KindOfGuid(e.guid) ~= "friend" then add("friend", L["Add friend"]) end
     add("ignore", IGNORE or L["Ignore"])
+    local S = social()
+    local report = S and S.WhisperReport and S.WhisperReport(e.guid, e.lineID)
+    if report == "Chat" then add("report", REPORT_CHAT or L["Report chat"])
+    elseif report then add("report", REPORT_IN_WORLD_PLAYER or L["Report player"]) end
     add("copy", COPY_CHARACTER_NAME or L["Copy character name"])
     DUI.Widgets.OpenMenu(owner, keys, values, nil, function(k)
         local S = social()
@@ -236,6 +241,7 @@ function Whispers.Menu(owner, e, name)
         elseif k == "invite" then Whispers.Invite(name)
         elseif k == "friend" and S then S.AddFriend(name)
         elseif k == "ignore" and S then S.Ignore(name)
+        elseif k == "report" and S then S.ReportWhisper(name, e.guid, e.lineID)
         elseif k == "copy" and S then S.CopyName(name) end
     end, nil, { atCursor = true, whisper = { whisper = { name = name } } })
 end

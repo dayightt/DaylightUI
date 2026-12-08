@@ -688,8 +688,8 @@ end)
 
 -- LFG Forever opens the game's player menu on a whisper row; Daylight UI builds its own
 -- (W.OpenMenu) with what its other player menus offer (Social's recent allies): Whisper,
--- Invite, Add friend, Ignore, Copy character name. Report stays out of the finder.
-T.test("lfg: right-click offers Whisper, Invite, Add friend, Ignore and Copy name", function()
+-- Invite, Add friend, Ignore, Report, Copy character name.
+T.test("lfg: right-click offers Whisper, Invite, Add friend, Ignore, Report and Copy name", function()
     local ns = load()
     people()
     open(ns)
@@ -708,7 +708,7 @@ T.test("lfg: right-click offers Whisper, Invite, Add friend, Ignore and Copy nam
     local row = rows(ns)[1]
     row:GetScript("OnClick")(row, "RightButton")
     T.truthy(got, "a menu")
-    T.eq(table.concat(got.keys, ","), "whisper,invite,friend,ignore,copy")
+    T.eq(table.concat(got.keys, ","), "whisper,invite,friend,ignore,report,copy")
     T.truthy(got.opts and got.opts.atCursor, "at the cursor")
     for _, k in ipairs(got.keys) do T.truthy(type(got.values[k]) == "string" and got.values[k] ~= "", k .. " has a word") end
     got.onPick("invite")
@@ -724,7 +724,7 @@ T.test("lfg: right-click offers Whisper, Invite, Add friend, Ignore and Copy nam
     got = nil
     row = rows(ns)[1]
     row:GetScript("OnClick")(row, "RightButton")
-    T.eq(table.concat(got.keys, ","), "whisper,friend,ignore,copy", "no Invite when the game would refuse it")
+    T.eq(table.concat(got.keys, ","), "whisper,friend,ignore,report,copy", "no Invite when the game would refuse it")
     -- Already a friend (by guid): no Add friend.
     local FL = C_FriendList
     local isFriend, legacy = FL.IsFriend, FL.IsLegacyFriendSystemEnabled
@@ -733,7 +733,7 @@ T.test("lfg: right-click offers Whisper, Invite, Add friend, Ignore and Copy nam
     ns.Order.Forget()
     got = nil
     row:GetScript("OnClick")(row, "RightButton")
-    T.eq(table.concat(got.keys, ","), "whisper,ignore,copy", "a friend already: no Add friend")
+    T.eq(table.concat(got.keys, ","), "whisper,ignore,report,copy", "a friend already: no Add friend")
     FL.IsFriend, FL.IsLegacyFriendSystemEnabled = isFriend, legacy
     for k, fn in pairs(was) do SD[k] = fn end
     DaylightUI.Widgets.OpenMenu = openMenu
@@ -973,5 +973,76 @@ T.test("lfg: the options page sets how many whispers are kept", function()
     for _, hit in ipairs(DaylightUI.Options.Search("whispers kept")) do if hit.item.key == "whisperLog" then found = true end end
     T.truthy(found, "the options search finds it")
     T.eq(ns.DEFAULTS.whisperLog, 200)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Report as the game's player menu does on a chat name (UnitPopupMenuFriend: Report Chat
+-- while the whisper's chat line is still there, by the line; Report Player by the
+-- character once it isn't), offered only when C_ReportSystem.CanReportPlayer says so.
+local function menuOf(ns)
+    local got
+    local openMenu = DaylightUI.Widgets.OpenMenu
+    DaylightUI.Widgets.OpenMenu = function(owner, keys, values, current, onPick)
+        got = { keys = keys, values = values, onPick = onPick }
+    end
+    local row = rows(ns)[1]
+    row:GetScript("OnClick")(row, "RightButton")
+    DaylightUI.Widgets.OpenMenu = openMenu
+    return got
+end
+local function has(keys, k)
+    for _, v in ipairs(keys) do if v == k then return true end end
+    return false
+end
+
+T.test("lfg: Report on a whisper reports its chat line, or the player once the line is gone", function()
+    local ns = load()
+    people()
+    open(ns)
+    tab(ns, "whispers")
+    whisper("lfg rfc?", "Gorrak Stonefist", "Player-1-0001")
+    local line = lineID
+    frame(5)
+    local got = menuOf(ns)
+    T.truthy(has(got.keys, "report"), "Report offered")
+    T.truthy(type(got.values.report) == "string" and got.values.report ~= "", "with a word")
+    got.onPick("report")
+    local r = LW.Calls("Report")
+    T.eq(#r, 1, "the game's report window opened")
+    T.eq(r[1][1], Enum.ReportType.Chat, "a chat report")
+    T.eq(r[1][2], "Gorrak Stonefist")
+    T.eq(r[1][3].chatLineID, line, "by the whisper's chat line")
+    T.eq(r[1][4], false, "not a Battle.net report")
+    -- The chat line gone: the player, by the character.
+    LW.ChatLineGone(line)
+    got = menuOf(ns)
+    T.truthy(has(got.keys, "report"), "still offered")
+    got.onPick("report")
+    r = LW.Calls("Report")
+    T.eq(#r, 2)
+    T.eq(r[2][1], Enum.ReportType.Friend, "a player report")
+    T.eq(r[2][3].guid, "Player-1-0001", "by the character")
+    -- The game says no: not offered.
+    LW.Unreportable(true)
+    got = menuOf(ns)
+    T.falsy(has(got.keys, "report"), "not offered when the game can't report them")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: Report on a whisper with a secret guid goes by its chat line, never errors", function()
+    local ns = load()
+    people()
+    open(ns)
+    tab(ns, "whispers")
+    whisper("hi", "Gorrak Stonefist", stub.Secret("Player-1-0001"))
+    local line = lineID
+    frame(5)
+    local got = menuOf(ns)
+    if got then
+        T.truthy(has(got.keys, "report"), "the line still reports")
+        LW.ChatLineGone(line)
+        got = menuOf(ns)
+        T.falsy(got and has(got.keys, "report"), "no line and no plain guid: nothing to report by")
+    end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
