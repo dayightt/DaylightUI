@@ -90,6 +90,7 @@ Donators.LIST = {
     "Värsta Twisten",
     "Popelz",
     "Blazeflurryx",
+    "Wozinak",
     "HappyS",
     "ramnokri",
     "Shady",
