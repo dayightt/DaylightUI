@@ -792,6 +792,17 @@ local function registerEvents()
     -- them up a raid slot, tiles kept missing the incoming heals of the player
     -- who moved onto their token, and a sort change (which hands every tile a
     -- new token, so registers it again) brought them back.
+    local function redrawTile(b)
+        UF.RegisterUnitEvents(b)
+        ns.GroupParts.PointAuras(b)
+        UF.UpdateAll(b, true)   -- status, crown and role included
+        ns.GroupParts.UpdateTargetMark(b)
+        if b.pet then
+            UF.RegisterUnitEvents(b.pet)
+            ns.PartyPets.Refresh(b.pet)
+        end
+        if b.ptarget then ns.PartyTargets.Refresh(b.ptarget) end
+    end
     local function roster()
         for _, f in pairs(ns.frames) do
             if not f.test then
@@ -809,15 +820,7 @@ local function registerEvents()
                 UF.UpdateRole(b)
             elseif UnitExists(b.unitToken) then
                 b.rosterWho = who
-                UF.RegisterUnitEvents(b)
-                ns.GroupParts.PointAuras(b)
-                UF.UpdateAll(b, true)   -- status, crown and role included
-                ns.GroupParts.UpdateTargetMark(b)
-                if b.pet then
-                    UF.RegisterUnitEvents(b.pet)
-                    ns.PartyPets.Refresh(b.pet)
-                end
-                if b.ptarget then ns.PartyTargets.Refresh(b.ptarget) end
+                redrawTile(b)
             else
                 b.rosterWho = nil
                 ns.GroupParts.PointAuras(b)
@@ -843,6 +846,21 @@ local function registerEvents()
         members = now
         later(roster)
     end)
+    -- After a loading screen the game's own group frames redraw in full
+    -- (CompactUnitFrame on PLAYER_ENTERING_WORLD): what changed while you were
+    -- loading, and members the client only learned about once you were in (a
+    -- battleground filling, a party zoning in after you), send no event of
+    -- their own, so a tile kept what it drew before. Each tile is drawn again,
+    -- its unit events registered anew.
+    local function enteredWorld()
+        for _, b in ns.Group.Buttons() do
+            if not b.test and type(b.unitToken) == "string" and UnitExists(b.unitToken) then
+                b.rosterWho = ns.WhoOn(b.unitToken)
+                redrawTile(b)
+            end
+        end
+    end
+    DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() later(enteredWorld) end)
     -- Marking several mobs in a row (a marking macro) sends a burst of these,
     -- each one asking every frame and tile: one pass on the next frame.
     local function markers()

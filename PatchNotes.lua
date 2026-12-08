@@ -15,6 +15,11 @@ DUI.PatchNotes = {
         { "Unit frames", "Portrait size now goes up to 250%, from 150% (Unit Frames > each frame > Portrait)" },
         { "Unit frames", "If your portraits show class icons, the What's new window asks once whether NPCs should show the new NPC icons too. Nothing changes until you pick" },
     }, fixed = {
+        { "Unit frames", "NPC portraits are off again for everyone who had Daylight UI before 2.8, as they were meant to be: NPCs show the way each frame's own Portrait setting says. Turn them on under Unit Frames > Look > NPC portraits" },
+        { "Unit frames", "Debuffs you can remove, like a mage's curses, no longer go missing from a friendly target's frame when its debuff rows are full" },
+        { "Unit frames", "Left-clicking your unit frames targets again when a click-cast binding from an older save was stuck on them while the Click-casting page showed none" },
+        { "Unit frames", "Party and raid frames no longer stay blank, or miss incoming heals, for someone who arrived after a loading screen" },
+        { "Swing timer", "Updating from 2.6.2 or older keeps one color for every queued attack, as before" },
         { "Action bars", "An imported profile's bars land where its maker put them, instead of piling up on top of each other at the bottom of the screen. A bar you move for the first time also stays put after the next loading screen" },
     } },
     { version = "2.8", date = "2026-12-07", summary = "NPC portraits, a swing timer inside the cast bar, instant casts, red combat glows, new heal looks and a big pile of fixes.", new = {

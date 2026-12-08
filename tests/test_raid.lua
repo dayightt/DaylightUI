@@ -1584,3 +1584,37 @@ T.test("a raid spot saved by its center keeps the tiles where they were", functi
     T.near(saved.ax, 100 - fw / 2, 1, "the old box's left edge")
     T.near(saved.ay, 50 + fh / 2, 1, "and its top")
 end)
+
+-- After a loading screen the game's own group frames (CompactUnitFrame,
+-- PLAYER_ENTERING_WORLD) redraw in full: members the client only learns about
+-- once you're in send no event of their own.
+T.test("raid tiles after a loading screen: a member drawn before the client knew them is drawn in full", function()
+    local _, ns = login()
+    stub.HealCalc()
+    stub.SetGroup(true, true, 10)
+    -- Drawn while the client still had nothing on them (the game's "Unknown").
+    stub.units.raid3 = { name = "Unknown", isPlayer = true, class = "PRIEST", health = 1, maxHealth = 1, incoming = 0 }
+    local b = tile(ns, "raid3")
+    T.eq(b.nameText.__text, "Unknown")
+    -- Known once the loading screen is gone, a heal on its way, and no unit event.
+    local m = stub.units.raid3
+    m.name, m.health, m.maxHealth, m.incoming = "Teft", 60, 100, 20
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    T.eq(b.nameText.__text, "Teft", "the name")
+    T.eq(stub.Plain(b.health.__value), 60, "the health")
+    T.eq(stub.Plain(b.heals.__value), 20, "the heal on its way")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("raid tiles after a loading screen: a tile the header emptied stays quiet", function()
+    local _, ns = login()
+    stub.SetGroup(true, true, 10)
+    stub.units.raid3 = { name = "Teft", isPlayer = true, class = "PRIEST", health = 50, maxHealth = 100 }
+    local b = tile(ns, "raid3")
+    b:SetAttribute("unit", nil)
+    stub.units.raid3 = nil
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)

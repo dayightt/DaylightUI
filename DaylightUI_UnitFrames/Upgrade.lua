@@ -272,7 +272,9 @@ end
 ns.UPGRADE_STEPS[6] = function(uf)
     local combo = uf.combo
     if type(combo) ~= "table" then return end
-    if combo.gradient == true and combo.colorMode == nil then combo.colorMode = "gradient" end
+    -- colorMode came with this step, so a value already there is the default
+    -- filled in at login, never a pick.
+    if combo.gradient == true then combo.colorMode = "gradient" end
     combo.gradient = nil
 end
 
@@ -306,7 +308,9 @@ ns.UPGRADE_STEPS[8] = function(uf)
     for _, key in ipairs({ "playerCastbar", "targetCastbar", "focusCastbar" }) do
         local c = uf[key]
         if type(c) == "table" then
-            if c.attach == false and c.at == nil then c.at = "free" end
+            -- at came with this step: a value already there is the default
+            -- filled in at login.
+            if c.attach == false then c.at = "free" end
             c.attach = nil
         end
     end
@@ -693,22 +697,81 @@ local function hasFacePortrait(uf)
     end
     return false
 end
-ns.UPGRADE_STEPS[30] = function(uf, _, _, run)
-    if run.from <= 0 then return end
+local function keepNpcFaces(uf)
     if type(uf.portraits) ~= "table" then uf.portraits = {} end
     local p = uf.portraits
-    if p.npc ~= nil then return end
     if p.icons == "chibi" and not hasFacePortrait(uf) then
         p.npc, p.npcLook = true, "ChibiPortraits:chibi"
     else
         p.npc = false
     end
 end
+ns.UPGRADE_STEPS[30] = function(uf, _, _, run)
+    if run.from <= 0 then return end
+    if type(uf.portraits) ~= "table" then uf.portraits = {} end
+    if uf.portraits.npc ~= nil then return end
+    keepNpcFaces(uf)
+end
+
+-- Whether a profile is older than 2.8: the core's one-time 2.8 change saved
+-- the experience bar's "hide when empty" switch off in every profile from
+-- before it (DB.KeepEmptyXPBar), while one made since leaves it unset.
+local function before28(p)
+    local ip = type(p) == "table" and type(p.modules) == "table" and p.modules.InfoPanel
+    local xp = type(ip) == "table" and ip.xp
+    return type(xp) == "table" and xp.hideEmpty == false
+end
+
+-- 31: at login the profile already holds today's defaults when the steps run,
+-- so steps 29 and 30 found Cleave's color and NPC portraits filled in (on) and
+-- left them on for profiles from before. Neither setting existed then, so a
+-- profile that hasn't run them gets what they meant. One that ran step 30
+-- already, made before 2.8, gets its NPC portraits back off too, unless the
+-- player picked a look of their own since (still on, still the default look).
+-- The same trap caught step 14 (fitFrame filled in on) and step 24
+-- (healthTextPos filled in as "inner"); their inputs are still there, so they
+-- are done here for profiles that hadn't run them.
+local OLD_CAST_WIDTH = { targetCastbar = 240, focusCastbar = 200 }   -- the widths when step 14 shipped
+ns.UPGRADE_STEPS[31] = function(uf, _, _, run)
+    if run.from <= 0 then return end
+    if run.from < 14 then
+        for key, w in pairs(OLD_CAST_WIDTH) do
+            local bar = uf[key]
+            if type(bar) == "table" and type(bar.width) == "number" and bar.width ~= w then bar.fitFrame = false end
+        end
+    end
+    if run.from < 24 then
+        local look = type(uf.look) == "table" and uf.look.style or nil
+        local tall = (ns.UF and ns.UF.TALL_TILE) or 36
+        for _, id in ipairs({ "party", "raid", "raid20", "raid40" }) do
+            local t = uf[id]
+            if type(t) == "table" and (t.healthTextPos == nil or t.healthTextPos == "inner") then
+                local c = ns.WithDefaults(t, ns.DEFAULTS[id] or {})
+                local style = c.style == "global" and look or c.style
+                if (tonumber(c.height) or 0) >= tall and c.bigNumber ~= true and style ~= "ribbon" then
+                    t.healthTextPos = "center"
+                end
+            end
+        end
+    end
+    if run.from < 29 then
+        if type(uf.swing) ~= "table" then uf.swing = {} end
+        uf.swing.cleaveOwn = false
+    end
+    if run.from < 30 then
+        keepNpcFaces(uf)
+    elseif run.from == 30 and before28(run.profile) then
+        local p = type(uf.portraits) == "table" and uf.portraits or {}
+        local on = p.npc == nil or p.npc == true
+        local look = p.npcLook == nil or p.npcLook == "daylight"
+        if on and look then keepNpcFaces(uf) end
+    end
+end
 
 -- p: a profile's data { modules = {...}, positions = {...}, general = {...} }.
 -- Each step also gets this run: from = the last step done before it (0 for a
 -- new profile), picked = settings an earlier step set from the player's own
--- older choices ("targetAuras.buffSpot" = true).
+-- older choices ("targetAuras.buffSpot" = true), profile = p itself.
 function ns.UpgradeGroupFrames(p)
     if type(p) ~= "table" then return end
     if type(p.modules) ~= "table" then p.modules = {} end
@@ -719,7 +782,7 @@ function ns.UpgradeGroupFrames(p)
         uf = {}
         p.modules.UnitFrames = uf
     end
-    local run = { from = tonumber(uf.groupFrames) or 0, picked = {} }
+    local run = { from = tonumber(uf.groupFrames) or 0, picked = {}, profile = p }
     for i = run.from + 1, #ns.UPGRADE_STEPS do
         ns.UPGRADE_STEPS[i](uf, p.positions, p.general, run)
         uf.groupFrames = i

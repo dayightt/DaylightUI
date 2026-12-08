@@ -822,15 +822,56 @@ local function perRowOf(set, kind)
     return math.max(1, math.floor(((set[kind .. "Row"] or s[1]) + gap) / (s[1] + gap)))
 end
 
--- The wanted counts per group in turn, cut to what `rows` lines can hold.
-local function capCounts(set, kind, want, rows)
+-- The wanted counts per group, cut to what `rows` lines can hold. Groups claim
+-- room in turn: in list order, or in `order` (group indexes) when given.
+local function capCounts(set, kind, want, rows, order)
     local room = rows and rows * perRowOf(set, kind) or math.huge
     local out = {}
-    for i, n in ipairs(want) do
+    for i = 1, #want do out[i] = 0 end
+    if not order then
+        order = {}
+        for i = 1, #want do order[i] = i end
+    end
+    for _, i in ipairs(order) do
+        local n = want[i] or 0
         out[i] = math.min(n, room)
         room = room - out[i]
     end
     return out
+end
+
+-- Whether the row's unit is one you can't attack and that exists: a friend,
+-- yourself. Nil when it can't be read (no container, a stand-in, a secret).
+local function helpable(set)
+    local c = set.debuffs
+    if not c or plain[c] or type(c.GetUnit) ~= "function" then return nil end
+    local unit = c:GetUnit()
+    if type(unit) ~= "string" then return nil end
+    local exists = UnitExists(unit)
+    if DUI.IsSecret(exists) then return nil end
+    if exists ~= true then return false end
+    local enemy = UnitCanAttack("player", unit)
+    if DUI.IsSecret(enemy) then return nil end
+    return enemy ~= true
+end
+
+-- The order the debuff groups claim room in. The list's own order lets the
+-- rest go before the ones you can dispel, so an enemy (nothing to dispel)
+-- keeps every icon. On someone you can help the ones you can dispel go
+-- first: with the rows short the rest took all the room, and a curse a mage
+-- can remove showed on a warrior's frame but not on the mage's.
+local function debuffOrder(set)
+    if not set.helpable then return nil end
+    local groups = groupsOf(set, "debuff")
+    local cure, rest
+    for i, g in ipairs(groups) do
+        if g.key == "cure" then cure = i elseif g.key == "rest" then rest = i end
+    end
+    if not (cure and rest) or cure < rest then return nil end
+    local order = {}
+    for i = 1, #groups do order[i] = i end
+    order[rest], order[cure] = cure, rest
+    return order
 end
 
 -- Sets how many of each group can show (Auras.Height reserves their rows).
@@ -838,8 +879,10 @@ end
 function Auras.Limit(set)
     if not set or not set.want then return end
     local rows = set.rows or {}
+    local h = helpable(set)
+    if h ~= nil then set.helpable = h end
     set.counts = {
-        debuff = capCounts(set, "debuff", set.want.debuff, rows.debuff),
+        debuff = capCounts(set, "debuff", set.want.debuff, rows.debuff, debuffOrder(set)),
         buff = capCounts(set, "buff", set.want.buff, rows.buff),
     }
     local d = set.debuffs
@@ -936,6 +979,10 @@ end
 -- Call this whenever the unit behind "target" changes.
 function Auras.Refresh(set)
     if not set then return end
+    -- A friend or an enemy now: which debuff group claims the room first.
+    -- Only the two groups' counts swap, so the rows keep their height.
+    local h = helpable(set)
+    if h ~= nil and h ~= set.helpable then Auras.Limit(set) end
     for _, c in ipairs({ set.debuffs, set.buffs }) do
         if c and c.UpdateAllAuras then DUI.SafeCall(c.UpdateAllAuras, c) end
     end
