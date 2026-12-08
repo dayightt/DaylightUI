@@ -15,6 +15,10 @@ DUI.PatchNotes = {
         { "Unit frames", "Portrait size now goes up to 250%, from 150% (Unit Frames > each frame > Portrait)" },
         { "Unit frames", "If your portraits show class icons, the What's new window asks once whether NPCs should show the new NPC icons too. Nothing changes until you pick" },
     }, fixed = {
+        { "NPC window", "Items the vendor shows in red, like food above your level, can be bought again" },
+        { "Unit frames", "Target of Target's name no longer runs under its health text when that shows more than a percent" },
+        { "Tooltips", "An item's sell price no longer jumps from small to big a moment after the tooltip opens when it has item counts, junk or quest lines, and NPC and object tooltips with quest lines no longer redraw twice" },
+        { "Fonts", "Russian and other non-Latin letters show in the options, chat, whispers, guild chat, the copy box and patch notes with the Game font, instead of empty boxes" },
         { "QoL", "Quest item sparkles no longer switch off the game's outline, so your character's Self Highlight works with them. If they turned it off before, your outline setting is put back once" },
         { "Mailbox", "With Postal or Postalmax on, the mailbox opens as the game's own, so their buttons and panels work" },
         { "Unlock mode", "Dragging your player frame in unlock mode no longer makes it vanish until you reload" },
