@@ -1621,6 +1621,33 @@ T.test("data texts: hearthstone shows home and its cooldown; out of combat a sec
     _G.GetBindLocation, _G.C_Item.GetItemCount = nil, nil
 end)
 
+-- A ticket: clicking the Hearthstone text used nothing. Forever added the
+-- Scarlet Hearthstone (284163); a player carrying it instead of the plain one
+-- got no secure button, since the text only ever looked for item 6948.
+T.test("data texts: hearthstone uses the Scarlet Hearthstone when that's the one in the bags", function()
+    local asked = {}
+    local DUI = login(nil, function()
+        _G.GetBindLocation = function() return "Goldshire" end
+        _G.C_Container.GetItemCooldown = function(id) asked[#asked + 1] = id; return 0, 0, 1 end
+        _G.C_Item = _G.C_Item or {}
+        _G.C_Item.GetItemCount = function(id) return id == 284163 and 1 or 0 end
+    end)
+    DUI:Set("InfoPanel", "data.slot4", "hearth")
+    stub.RunTimers()
+    measureLikeTheGame()
+    T.eq(shown()[4], "Goldshire")
+    T.eq(asked[#asked], 284163, "the cooldown read from the stone that's carried")
+    local sl = DT().slots[4]
+    sl.GetLeft, sl.GetBottom = function() return 1700 end, function() return 900 end
+    hover(4)
+    T.falsy(tipText():find("No Hearthstone", 1, true), "it counts as a Hearthstone")
+    local b = _G.DaylightUIDataHearth
+    T.truthy(b and b:IsShown(), "a secure button over the slot")
+    T.eq(b:GetAttribute("type1"), "macro")
+    T.eq(b:GetAttribute("macrotext1"), "/use item:284163", "using the stone that's in the bags")
+    _G.GetBindLocation, _G.C_Item.GetItemCount = nil, nil
+end)
+
 -- LibDataBroker-1.1 as the real one works: objects behind a proxy, where every
 -- attribute write fires LibDataBroker_AttributeChanged.
 local function fakeBroker()

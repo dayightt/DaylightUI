@@ -15,6 +15,8 @@ DUI.PatchNotes = {
         { "Unit frames", "Portrait size now goes up to 250%, from 150% (Unit Frames > each frame > Portrait)" },
         { "Unit frames", "If your portraits show class icons, the What's new window asks once whether NPCs should show the new NPC icons too. Nothing changes until you pick" },
     }, fixed = {
+        { "Info panel", "Icons in the minimap's addon drawer that sit over the clock can be clicked again: the clock took those clicks" },
+        { "Info panel", "The Hearthstone data text works with the Scarlet Hearthstone too: a click uses whichever one is in your bags" },
         { "Tooltip", "Item stats written with a decimal, like 1.0% hit, now shorten to a stat line like the rest instead of staying a long Equip sentence" },
         { "Tooltip", "With Shift held over a stack, the Vendor and Auction prices read the same, without an extra \"each\"" },
         { "Unit frames", "NPC portraits are off again for everyone who had Daylight UI before 2.8, as they were meant to be: NPCs show the way each frame's own Portrait setting says. Turn them on under Unit Frames > Look > NPC portraits" },
