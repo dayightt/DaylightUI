@@ -140,6 +140,28 @@ end)
 -- - Inside ADDON_RESTRICTION_STATE_CHANGED the client still answers "not active".
 -- - FocusGamepad/UnfocusGamepad are called on the frame gaining or losing focus.
 -- ---------------------------------------------------------------------
+-- The game's FrameShown and FrameHidden end with RefreshFocus, which fires
+-- Gamepad.RefreshFrameFocus; tests that need it install EventRegistry (events()).
+local function refreshed()
+    if _G.EventRegistry and _G.EventRegistry.TriggerEvent then
+        _G.EventRegistry:TriggerEvent("Gamepad.RefreshFrameFocus")
+    end
+end
+
+-- A small EventRegistry: callbacks registered from now on get the game's events.
+local function events()
+    local cbs = {}
+    _G.EventRegistry = {
+        RegisterCallback = function(_, event, fn, owner)
+            cbs[event] = cbs[event] or {}
+            table.insert(cbs[event], { fn, owner })
+        end,
+        TriggerEvent = function(_, event, ...)
+            for _, c in ipairs(cbs[event] or {}) do c[1](c[2], ...) end
+        end,
+    }
+end
+
 local function strict(on)
     local m = { calls = {}, shown = {}, refused = 0 }
     m.shownFrames = m.shown   -- the game's own name for its list
@@ -163,6 +185,7 @@ local function strict(on)
         self.calls[#self.calls + 1] = { "shown", frame, focus }
         table.insert(self.shown, frame)
         if focus or not self.focused then self:Focus(frame) end
+        refreshed()
     end
     -- The game's FrameHidden: with no shown window left to focus, its controller
     -- bindings go back to the core set, and the action bar's listener then calls
@@ -175,10 +198,12 @@ local function strict(on)
         for i, f in ipairs(self.shown) do
             if f == frame then table.remove(self.shown, i); break end
         end
+        if #self.shown == was then return false end
         if self.focused == frame then self:Focus(self.shown[1]) end
         local left = false
         for _, f in ipairs(self.shown) do if f:IsShown() then left = true end end
-        if #self.shown < was and not left then self.toCore = self.toCore + 1 end
+        if not left then self.toCore = self.toCore + 1 end
+        refreshed()
     end
     _G.GamepadMode = { FrameControlsManager = m }
     _G.InputUtil = { IsGamepadUIEnabled = function() return on end }
@@ -1270,6 +1295,146 @@ T.test("pad: a game popup that waits for the D-pad gets Select from the leader c
     m:FrameHidden(popup)
     popup:Hide()
     GamepadMode.PopupHandler = nil
+    DUI.DB.General().padFeatures = false
+    Pad.HudChanged()
+    clearAll()
+end)
+
+T.test("pad: the game's Select opening the hidden raid manager goes to Daylight UI's Select instead", function()
+    local DUI = stub.Load()
+    local m = fresh(strict(true)) or GamepadMode.FrameControlsManager
+    -- No other window open: the setup guide closed.
+    if _G.DaylightUIInstaller then _G.DaylightUIInstaller:Hide(); stub.RunTimers() end
+    local Pad = DUI.Pad
+    DUI.DB.General().padFeatures = true
+    -- The game's raid manager as Daylight UI keeps it: shown, under a hidden parent.
+    local veil = CreateFrame("Frame", nil, UIParent)
+    veil:Hide()
+    local crfm = CreateFrame("Frame", "CompactRaidFrameManager", veil)
+    crfm:Show()
+    -- What the game's own Select binding runs in a group (CRFM.lua).
+    _G.CompactRaidFrameManager_Expand = function() GamepadMode.FrameControlsManager:FrameShown(crfm) end
+    events()
+    local piece = CreateFrame("Frame", "PadHudRaidPiece", UIParent)
+    CreateFrame("Button", nil, piece):SetSize(10, 10)
+    piece.has = true
+    Pad.Follow(piece, function() Pad.Leaving(piece) end, true)
+    Pad.HudAdd(piece, function() return piece.has end)
+    piece:Show()
+    Pad.HudChanged()
+    CompactRaidFrameManager_Expand()
+    stub.RunTimers()
+    T.falsy(has(m, crfm), "the unseen manager isn't left open")
+    T.eq(m:GetActiveFrame(), piece, "Select went to the first piece")
+    Pad.Leaving(piece)
+    -- With the leader tab up, the press opens the leader card as Daylight UI's Select does.
+    local tab = CreateFrame("Button", "DaylightUILeaderTab", UIParent)
+    local card = CreateFrame("Frame", "DaylightUILeaderCard", tab)
+    CreateFrame("Button", nil, card):SetSize(10, 10)
+    card:Hide()
+    Pad.Follow(card, function() Pad.Leaving(card); card:Hide() end)
+    local clicks = 0
+    tab:SetScript("OnClick", function() clicks = clicks + 1; card:Show() end)
+    tab:Show()
+    -- The manager never leaves the game's list empty: watch every FrameHidden.
+    local hide, emptied = m.FrameHidden, false
+    m.FrameHidden = function(self, f, ...)
+        local r = hide(self, f, ...)
+        if f == crfm and #self.shownFrames == 0 then emptied = true end
+        return r
+    end
+    CompactRaidFrameManager_Expand()
+    stub.RunTimers()
+    T.eq(clicks, 1, "the leader tab was clicked")
+    T.eq(m:GetActiveFrame(), card, "the card has the D-pad")
+    T.falsy(has(m, crfm), "and then the manager is off the list")
+    T.falsy(emptied, "never emptied by taking the manager off")
+    Pad.Leaving(card); card:Hide()
+    stub.RunTimers()
+    -- Opened in a fight it stays listed (nothing changes the game's list in a fight);
+    -- afterwards it is the only window listed, and Select is Daylight UI's again.
+    tab:Hide()
+    stub.EnterCombat()
+    -- The game's own secure code lists it (this stand-in refuses addon calls in a fight).
+    CompactRaidFrameManager_Expand()
+    table.insert(m.shownFrames, crfm); m.focused = crfm
+    stub.RunTimers()
+    T.truthy(has(m, crfm), "left alone in the fight")
+    stub.LeaveCombat()
+    stub.RunTimers()
+    Pad.HudChanged()
+    T.truthy(has(m, crfm), "still listed: taking it off would empty the list")
+    T.truthy(Pad.HudBound(), "Select is bound to Daylight UI's Select")
+    stub.PressKey(Pad.KeyOf("MENU_LEFT"))
+    stub.RunTimers()
+    T.eq(m:GetActiveFrame(), piece, "the press went to the first piece")
+    T.falsy(has(m, crfm), "and the manager came off after it")
+    T.falsy(emptied)
+    Pad.Leaving(piece)
+    stub.RunTimers()
+    m.FrameHidden = hide
+    tab:Show()
+    -- A manager the player can see is left alone.
+    tab:Hide()
+    veil:Show()
+    CompactRaidFrameManager_Expand()
+    stub.RunTimers()
+    T.truthy(has(m, crfm), "a visible manager stays the game's")
+    m:FrameHidden(crfm)
+    _G.CompactRaidFrameManager_Expand, _G.CompactRaidFrameManager, _G.EventRegistry = nil, nil, nil
+    DUI.DB.General().padFeatures = false
+    Pad.HudChanged()
+    clearAll()
+end)
+
+T.test("pad: with the controller on at login, the game's Select binding still reaches Daylight UI's Select", function()
+    local DUI = stub.Load()
+    local m = fresh(strict(true)) or GamepadMode.FrameControlsManager
+    if _G.DaylightUIInstaller then _G.DaylightUIInstaller:Hide(); stub.RunTimers() end
+    local Pad = DUI.Pad
+    DUI.DB.General().padFeatures = true
+    local veil = CreateFrame("Frame", nil, UIParent)
+    veil:Hide()
+    local crfm = CreateFrame("Frame", "CompactRaidFrameManager", veil)
+    crfm:Show()
+    _G.CompactRaidFrameManager_Expand = function() GamepadMode.FrameControlsManager:FrameShown(crfm) end
+    -- The game set its Select binding up at login (CRFM.lua
+    -- CompactRaidFrameManager_SetupExpandBinding keeps the function it was given).
+    local bound = _G.CompactRaidFrameManager_Expand
+    events()
+    local piece = CreateFrame("Frame", "PadHudLoginPiece", UIParent)
+    CreateFrame("Button", nil, piece):SetSize(10, 10)
+    piece.has = true
+    Pad.Follow(piece, function() Pad.Leaving(piece) end, true)
+    Pad.HudAdd(piece, function() return piece.has end)
+    piece:Show()
+    Pad.HudChanged()
+    T.eq(_G.CompactRaidFrameManager_Expand, bound, "Daylight UI leaves the game's function alone")
+    -- The first press runs the function the binding kept.
+    bound()
+    stub.RunTimers()
+    T.falsy(has(m, crfm), "the unseen manager isn't left open")
+    T.eq(m:GetActiveFrame(), piece, "Select went to the first piece")
+    Pad.Leaving(piece)
+    stub.RunTimers()
+    -- And again, with the leader tab up: one click, the card gets the D-pad.
+    local tab = CreateFrame("Button", "DaylightUILeaderTab", UIParent)
+    local card = CreateFrame("Frame", "DaylightUILeaderCard", tab)
+    CreateFrame("Button", nil, card):SetSize(10, 10)
+    card:Hide()
+    Pad.Follow(card, function() Pad.Leaving(card); card:Hide() end)
+    local clicks = 0
+    tab:SetScript("OnClick", function() clicks = clicks + 1; card:Show() end)
+    tab:Show()
+    bound()
+    stub.RunTimers()
+    T.eq(clicks, 1, "the leader tab was clicked once")
+    T.eq(m:GetActiveFrame(), card, "the card has the D-pad")
+    T.falsy(has(m, crfm), "and then the manager is off the list")
+    Pad.Leaving(card); card:Hide()
+    stub.RunTimers()
+    tab:Hide()
+    _G.CompactRaidFrameManager_Expand, _G.CompactRaidFrameManager, _G.EventRegistry = nil, nil, nil
     DUI.DB.General().padFeatures = false
     Pad.HudChanged()
     clearAll()
