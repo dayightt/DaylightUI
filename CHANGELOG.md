@@ -1,3 +1,32 @@
+# DaylightUI 2.8.1
+
+A reworked group finder with filters, one-click whispers and a Whispers tab, a stats panel for inspect, and a big pile of fixes.
+
+## New
+- Group finder: A calmer list with filters, saved filter sets and favorite dungeons, and friends and guild members listed first
+- Group finder: Ask to join or invite with one click and your own message (Extras > Group Finder > Whispers)
+- Group finder: A Whispers tab lists everyone who whispered you, with their zone and an Invite button
+- Inspect: A stats panel beside the inspect window adds up their gear: hit, crit, attack and spell power, armor and health
+
+## Changed
+- Unit frames: Portrait size goes up to 250%. With class icon portraits, you're asked once whether NPCs get NPC icons too
+
+## Fixed
+- Cooldown Manager: Bars slide smoothly, don't fade in again at every pull, and seals and other iconless buffs slide over
+- Action bars: Controller buttons no longer stop with an error mid-fight when another add-on draws on them
+- Action bars: An imported profile's bars land where its maker put them, instead of piling up at the bottom
+- Unit frames: NPC portraits are off again for players from before 2.8, as they were meant to be
+- Unit frames: Party and raid frames no longer stay blank after a loading screen, and left-click targets again
+- Unit frames: Debuffs you can remove no longer go missing on a friendly target when its debuff rows are full
+- Nameplates: The enemy's target line shows on every mob in a pull and follows when one switches targets
+- Unlock mode: Dragging your player frame no longer makes it vanish until you reload
+- Fonts: Russian and other non-Latin letters show with the Game font instead of empty boxes
+- Mailbox: Works with Postal and Postalmax again: the mailbox opens as the game's own
+- NPC window: Items the vendor shows in red, like food above your level, can be bought again
+- Auction House: Switching to the game's own Auction House no longer stretches its Buy tab across the screen
+- QoL: Quest item sparkles no longer switch off your character's Self Highlight outline
+- Little touches: A key to search the group finder again, roll winners in their own class color, group frame corner icons over the rounded corner, Target of Target's name clear of its health text, steadier item tooltip prices, minimap drawer icons over the clock clickable again, and the Scarlet Hearthstone in the Hearthstone data text
+
 # DaylightUI 2.8
 
 NPC portraits, a swing timer inside the cast bar, instant casts, red combat glows, new heal looks and a big pile of fixes.
