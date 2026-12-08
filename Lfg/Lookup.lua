@@ -4,8 +4,17 @@
 -- The game's Who list (LFGWhoListFrame, WhoList.lua) listens to WHO_LIST_UPDATE always
 -- and ends every answer by turning the group finder to its Who tab and showing it. So
 -- while the question is out, that event is taken away from the list when it is hidden
--- and listening, and given back once the answer has been read. A list the player has
--- open keeps listening: it shows the answer, which is what it is open for.
+-- and listening, and given back a frame after the answer has been read (never inside
+-- the answer's own dispatch: whether the list would then hear that very answer is
+-- unknown). A list the player has open keeps listening: it shows the answer, which is
+-- what it is open for.
+--
+-- Any answer while the question is out is its answer, and the player's row is found
+-- by name among its rows. When that answer didn't name them (not found, given up, or
+-- a /who typed just before the click came first), the lookup's own answer may still
+-- come: for LATE seconds the list stays deaf and an answer naming only that player
+-- (or no one) is dropped. Any other answer the list couldn't hear is a /who someone
+-- typed, and Daylight UI's window shows it on Who as the game's list would.
 --
 -- Only ever asked from a click: SendWho is restricted, and whether it works from a
 -- timer or an event is unknown, so nothing here asks again on its own.
@@ -18,7 +27,8 @@ local L = DUI.L
 local Lookup = {}
 ns.Lookup = Lookup
 
-Lookup.WAIT = 5    -- s to wait for the answer; one that comes later goes to chat as any /who's
+Lookup.WAIT = 5    -- s to wait for the answer
+Lookup.LATE = 30   -- s a late answer is still kept away from the game's Who list (a guess: how late the server can be is unknown)
 Lookup.MAX = 50    -- rows the server sends at most (MAX_WHOS_FROM_SERVER)
 
 local WHO_EVENT = "WHO_LIST_UPDATE"
@@ -28,6 +38,9 @@ local secret = DUI.IsSecret
 local answers = {}
 -- The question out: { key, slot, at = GetTime(), answered }.
 local question
+-- A question that ended without an answer naming the player: { slot, at }. Its own answer
+-- may still come.
+local late
 -- The game's Who list while its event is taken away.
 local hushed
 -- Whether the WHO_LIST_UPDATE being handled now is the lookup's own answer.
@@ -106,10 +119,33 @@ local function setToUi(on)
     if F and F.SetWhoToUi then DUI.SafeCall(F.SetWhoToUi, on) end
 end
 
+-- The game's list hears again once nothing of the lookup's can still come.
+local function release()
+    if question or late then return end
+    giveBack()
+end
+
+-- Measured by the clock, as the wait for the answer is.
+local function lateEnds(l)
+    local left = Lookup.LATE - (GetTime() - l.at)
+    C_Timer.After(left > 0 and left or 0, function()
+        if late ~= l then return end
+        if GetTime() - l.at < Lookup.LATE then return lateEnds(l) end
+        late = nil
+        release()
+    end)
+end
+
+local function stayLate(slot)
+    late = { slot = slot, at = GetTime() }
+    lateEnds(late)
+end
+
 local function finish(q)
     if question ~= q then return end
     question = nil
-    giveBack()
+    if not q.answered then stayLate(q.slot) end
+    release()
     if not whoShows() then setToUi(false) end
     fire(q.key)
 end
@@ -136,24 +172,49 @@ local function names(fullName, slot)
     return key ~= nil and key:lower() == slot
 end
 
--- Reads the answer in the client's list: whether it is the lookup's (empty, or every
--- row is the player), and their zone. A /who typed in chat meanwhile answers with
--- other names, and is left to the game.
-local function read(slot)
+-- The rows of the answer in the client's list, as many as can be read.
+local function eachRow(fn)
     local F = friends()
-    if not (F and F.GetNumWhoResults and F.GetWhoInfo) then return false end
+    if not (F and F.GetNumWhoResults and F.GetWhoInfo) then return end
     local ok, count = DUI.SafeReturn(F.GetNumWhoResults)
-    if not ok or secret(count) or type(count) ~= "number" then return false end
-    local area
+    if not ok or secret(count) or type(count) ~= "number" then return end
     for i = 1, math.min(count, Lookup.MAX) do
         local got, info = DUI.SafeReturn(F.GetWhoInfo, i)
-        if not (got and type(info) == "table" and names(info.fullName, slot)) then return false end
-        if area == nil then
-            local zone = plainString(info.area)
-            if zone and zone ~= "" then area = zone end
-        end
+        if fn(got and type(info) == "table" and info or nil) then return end
     end
-    return true, area
+end
+
+-- Whether the answer names the player, and their zone (nil when empty or hidden).
+local function read(slot)
+    local found, area = false, nil
+    eachRow(function(info)
+        if not (info and names(info.fullName, slot)) then return false end
+        found = true
+        local zone = plainString(info.area)
+        if zone and zone ~= "" then area = zone end
+        return true
+    end)
+    return found, area
+end
+
+-- Whether the answer names no one but the player: what a late answer to them looks like.
+local function onlyThem(slot)
+    local only = true
+    eachRow(function(info)
+        if info and names(info.fullName, slot) then return false end
+        only = false
+        return true
+    end)
+    return only
+end
+
+-- A /who someone typed while the game's list couldn't hear: shown where the game's
+-- list would have shown it, a frame later (the Who page reads it in this dispatch).
+local function showTyped()
+    C_Timer.After(0, function()
+        local W = ns.Window
+        if W and type(W.ShowWho) == "function" then DUI.SafeCall(W.ShowWho) end
+    end)
 end
 
 -- Registered before the window's and the Who page's handlers (this file loads first),
@@ -162,29 +223,23 @@ DUI.RegisterEvent(WHO_EVENT, function()
     mine = false
     local q = question
     if q and not q.answered then
-        local ours, area = read(q.slot)
-        if ours then
-            mine = true
-            q.answered = true
-            answers[q.slot] = { area = area, time = now() }
-            fire(q.key)
-            -- The event goes back a frame later: given back inside this dispatch, the
-            -- game's list might still hear this very answer.
-            C_Timer.After(0, function() finish(q) end)
-            return
-        end
+        mine = true
+        q.answered = true
+        late = nil
+        local found, area = read(q.slot)
+        answers[q.slot] = { area = area, time = now() }
+        if not found then stayLate(q.slot) end
+        fire(q.key)
+        C_Timer.After(0, function() finish(q) end)
+        return
     end
-    -- Someone else's answer (a /who typed in chat) while the game's list can't hear:
-    -- give it back at once so the game shows it, and take it away again next frame
-    -- while the question is still waiting.
-    if hushed then
-        giveBack()
-        if q and not q.answered then
-            C_Timer.After(0, function()
-                if question == q and not q.answered then hush() end
-            end)
-        end
+    if late and onlyThem(late.slot) then
+        mine = true
+        late = nil
+        C_Timer.After(0, release)
+        return
     end
+    if hushed then showTyped() end
 end)
 
 -- During a WHO_LIST_UPDATE: true when it is the lookup's own answer, which no page
@@ -192,6 +247,14 @@ end)
 function Lookup.Mine() return mine end
 
 function Lookup.Busy() return question ~= nil end
+
+-- The Who page sent its own /who: the next answer is the page's, so a late answer is
+-- no longer waited for and the game's list hears again (unless a question is out).
+function Lookup.WhoSent()
+    if not late then return end
+    late = nil
+    release()
+end
 
 -- The game's /who does nothing while its rules switch the Who list off.
 local function whoOff()
@@ -213,11 +276,12 @@ function Lookup.Ask(name)
     if not (F and F.SendWho and F.SetWhoToUi) then return false end
     local q = { key = key, slot = slot, at = GetTime() }
     question = q
+    late = nil
     hush()
     -- Answers to the list, not chat lines, as the game's Who page asks while it shows.
     setToUi(true)
     local origin = Enum and Enum.SocialWhoOrigin and Enum.SocialWhoOrigin.Social
-    -- The quoted full name finds the player; the name tags don't (LFG Forever's test).
+    -- The quoted full name finds the player; the n- and x- name tags don't (found in the client).
     if not DUI.SafeCall(F.SendWho, '"' .. key .. '"', origin) then
         finish(q)
         return false

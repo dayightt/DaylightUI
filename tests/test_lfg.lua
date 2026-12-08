@@ -1174,6 +1174,36 @@ T.test("lfg: the corner grip resizes the window: more room, the text its size", 
     T.falsy(ns.module.db.sizes, "and the size forgotten")
 end)
 
+-- The window was 460 wide before the Whispers tab; a size saved then (460 to 539)
+-- opens at today's least width, and nothing else saved moves.
+T.test("lfg: a size saved before the window grew opens at its least width, every page laid out", function()
+    for _, w in ipairs({ 460, 500, 539 }) do
+        local ns = load()
+        ns.module.db.sizes = { all = { w, 600 } }
+        ns.Window.SaveSpot(600, 700)
+        local spot = { ns.module.db.spot[1], ns.module.db.spot[2] }
+        local f = open(ns)
+        for _, id in ipairs(ns.Window.PAGES) do
+            tab(ns, id)
+            T.eq(f.current, id)
+            T.near(f:GetWidth(), ns.Window.W, 0.5, w .. " saved: " .. id .. " opens at the least width")
+            T.near(f:GetHeight(), 600, 0.5, id .. " keeps the saved height")
+            local stack = f.pages[id].stack
+            if stack then
+                T.truthy(stack:Width() > 0 and stack:Width() <= f:GetWidth(), id .. "'s list fits the window: " .. stack:Width())
+                for _, b in ipairs(stack.pieces or {}) do
+                    if not b.col then T.near(b:GetWidth(), stack:Width(), 0.5, id .. ": a row as wide as the list") end
+                end
+            end
+        end
+        T.eq(ns.module.db.sizes.all[1], w, "the saved width isn't rewritten")
+        T.eq(ns.module.db.sizes.all[2], 600, "nor the height")
+        T.eq(ns.module.db.spot[1], spot[1], "the spot stays")
+        T.eq(ns.module.db.spot[2], spot[2])
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
+end)
+
 T.test("lfg: the card is as wide as Social's, and the members each get their own line", function()
     local ns = load()
     local f = open(ns)

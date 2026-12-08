@@ -181,7 +181,6 @@ T.test("lfg: a whisper is logged with its sender's class and level", function()
     T.eq(log[1].level, 22, "and the level")
     T.eq(log[2].class, "WARRIOR"); T.eq(log[2].level, 15)
     T.eq(log[1].guid, "Player-1-0002")
-    T.eq(type(log[1].lineID), "number", "the chat line it came on")
     T.eq(who.calls, 3, "asked once per whisper, when it came")
     -- Drawing the list asks again for nothing.
     open(ns)
@@ -324,6 +323,35 @@ T.test("lfg: the log works with the Chat module off", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The Chat module also handles CHAT_MSG_WHISPER (its own window, threads): each
+-- whisper is still logged once, lights the tab once and makes one row.
+T.test("lfg: with the Chat module loaded each whisper is logged once", function()
+    local world = LW.world({})
+    stub.Load({ chat = true, before = function()
+        world()
+        stub.units.player = { name = "Me", class = "SHAMAN", isPlayer = true }
+    end })
+    local ns = stub.lfg
+    people()
+    T.truthy(stub.chatModule and stub.chatModule.Chat, "the Chat module is loaded")
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    local f = open(ns)
+    local lit = 0
+    for _, t in ipairs(f.tabs) do if t.id == "whispers" then t.Glow = function() lit = lit + 1 end end end
+    tab(ns, "whispers")
+    whisper("lfm deadmines", "Gorrak Stonefist", "Player-1-0001")
+    frame(10)
+    T.eq(#ns.Whispers.Log(), 1, "logged once")
+    T.eq(lit, 1, "the tab lit once")
+    T.eq(#rows(ns), 1, "one row")
+    whisper("still need a healer?", "Gorrak Stonefist", "Player-1-0001")
+    frame(10)
+    T.eq(#ns.Whispers.Log(), 2)
+    T.eq(lit, 2)
+    T.eq(#rows(ns), 2)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Task 19: the tab and its rows
 
 T.test("lfg: the Whispers tab lists each whisper as a Find a group row", function()
@@ -408,58 +436,75 @@ T.test("lfg: the Whispers tab lists each whisper as a Find a group row", functio
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- A fake friend list and guild roster (refusing a secret name, as the game does).
-local function withMarks(spec, fn)
+-- A whisper carries its sender's guid, so the marks are asked by guid, the calls the
+-- game's own social code asks (SocialQueue.lua: IsFriend, IsGuildMember; Camelot
+-- FriendsFrame.lua: a Battle.net account in this game). Each refuses a secret guid.
+local function withGuidMarks(spec, fn)
     local FL = _G.C_FriendList
-    local was = { IsInGuild = _G.IsInGuild, C_GuildInfo = _G.C_GuildInfo, BNGetNumFriends = _G.BNGetNumFriends,
-        GetFriendInfo = FL.GetFriendInfo, IsLegacy = FL.IsLegacyFriendSystemEnabled }
-    local function plainName(n)
-        if type(n) ~= "string" or issecretvalue(n) then error("bad argument: a name must be a plain string", 2) end
+    local was = { IsInGuild = _G.IsInGuild, IsGuildMember = _G.IsGuildMember, IsFriend = FL.IsFriend,
+        IsLegacy = FL.IsLegacyFriendSystemEnabled, BN = _G.C_BattleNet, GetFriendInfo = FL.GetFriendInfo,
+        C_GuildInfo = _G.C_GuildInfo }
+    local calls = 0
+    local function plainGuid(g)
+        if type(g) ~= "string" or issecretvalue(g) then error("bad argument: a guid must be a plain string", 3) end
+        calls = calls + 1
     end
     _G.IsInGuild = function() return true end
-    _G.C_GuildInfo = setmetatable({ MemberExistsByName = function(n) plainName(n); return (spec.guild or {})[n] == true end,
-        GuildRoster = function() end }, { __index = was.C_GuildInfo })
-    FL.GetFriendInfo = function(n)
-        plainName(n)
-        if (spec.friends or {})[n] then return { name = n, connected = true } end
-    end
+    _G.IsGuildMember = function(g) plainGuid(g); return (spec.guild or {})[g] == true end
+    FL.IsFriend = function(g) plainGuid(g); return (spec.friends or {})[g] == true end
     FL.IsLegacyFriendSystemEnabled = function() return true end
-    _G.BNGetNumFriends = function() return 0, 0 end
+    -- No name is anyone's: a mark can only come from the guid.
+    FL.GetFriendInfo = function() return nil end
+    _G.C_GuildInfo = setmetatable({ MemberExistsByName = function() return false end, GuildRoster = function() end },
+        { __index = was.C_GuildInfo })
+    _G.C_BattleNet = setmetatable({ GetGameAccountInfoByGUID = function(g)
+        plainGuid(g)
+        return (spec.bnet or {})[g]
+    end }, { __index = was.BN })
     stub.lfg.Order.Forget()
-    local ok, err = pcall(fn)
-    _G.IsInGuild, _G.C_GuildInfo, _G.BNGetNumFriends = was.IsInGuild, was.C_GuildInfo, was.BNGetNumFriends
-    FL.GetFriendInfo, FL.IsLegacyFriendSystemEnabled = was.GetFriendInfo, was.IsLegacy
+    local ok, err = pcall(fn, function() return calls end)
+    _G.IsInGuild, _G.IsGuildMember, _G.C_BattleNet, _G.C_GuildInfo = was.IsInGuild, was.IsGuildMember, was.BN, was.C_GuildInfo
+    FL.IsFriend, FL.IsLegacyFriendSystemEnabled, FL.GetFriendInfo = was.IsFriend, was.IsLegacy, was.GetFriendInfo
     stub.lfg.Order.Forget()
     if not ok then error(err, 0) end
 end
 
-T.test("lfg: a friend's and a guild member's whisper carry their marks", function()
+T.test("lfg: a whisper's marks are asked by its guid", function()
     local ns = load()
     people()
-    withMarks({ friends = { ["Mirelle Dawnwhisper"] = true }, guild = { ["Gorrak Stonefist"] = true } }, function()
-        whisper("can heal", "Mirelle Dawnwhisper", "Player-1-0003")
+    local wow = { clientProgram = "WoW", wowProjectID = WOW_PROJECT_ID, characterName = "Sela" }
+    local elsewhere = { clientProgram = "WoW", wowProjectID = (WOW_PROJECT_ID or 18) + 1, characterName = "Robb" }
+    withGuidMarks({ guild = { ["Player-1-0001"] = true }, friends = { ["Player-1-0003"] = true },
+        bnet = { ["Player-1-0004"] = wow, ["Player-1-0002"] = elsewhere } }, function(calls)
         whisper("can tank", "Gorrak Stonefist", "Player-1-0001")
-        whisper("dps here", "Tovik Ashmantle", "Player-1-0002")
+        whisper("can heal", "Mirelle Dawnwhisper", "Player-1-0003")
+        whisper("bnet", "Sela Brightwater", "Player-1-0004")
+        whisper("other game", "Robb Starkweather", "Player-1-0002")
         stub.WrapSecrets()
         stub.SetRestriction("Chat", true)
-        whisper("hidden", "Gorrak Stonefist", "Player-1-0001")   -- a secret name is never asked about
+        whisper("hidden", "Gorrak Stonefist", "Player-1-0001")
         stub.SetRestriction("Chat", false)
         open(ns)
         tab(ns, "whispers")
         local list = rows(ns)
-        T.eq(#list, 4)
-        local hidden, tovik, gorrak, mirelle = list[1], list[2], list[3], list[4]
-        T.truthy(gorrak.mark:IsShown() and ends(gorrak.mark.icon:GetTexture(), "ui-guild.png"), "the guild mark")
-        T.truthy(mirelle.mark:IsShown() and ends(mirelle.mark.icon:GetTexture(), "ui-friend.png"), "the friend mark")
-        T.falsy(tovik.mark and tovik.mark:IsShown(), "no mark for anyone else")
-        T.falsy(hidden.mark and hidden.mark:IsShown(), "none for a hidden name")
+        T.eq(#list, 5)
+        local hidden, robb, sela, mirelle, gorrak = list[1], list[2], list[3], list[4], list[5]
+        local function marked(b, file) return b.mark and b.mark:IsShown() and ends(b.mark.icon:GetTexture(), file) end
+        T.truthy(marked(gorrak, "ui-guild.png"), "a guild member, by guid")
+        T.truthy(marked(mirelle, "ui-friend.png"), "a friend, by guid")
+        T.truthy(marked(sela, "ui-friend.png"), "a Battle.net friend's character in this game")
+        T.falsy(robb.mark and robb.mark:IsShown(), "a Battle.net friend in another game isn't marked")
+        T.falsy(hidden.mark and hidden.mark:IsShown(), "a hidden guid is never asked about")
+        T.truthy(calls() > 0)
         T.eq(gorrak.spec.markTip, ns.Order.Word("guild"), "its word on hover")
         T.eq(select(4, gorrak.name:GetPoint(1)), ns.Rows.LEFT + ns.Rows.MARK + ns.Rows.MARK_GAP, "the name after the mark")
-        -- Marks switched off: none.
+        -- Marks switched off: none, and nothing asked.
         DaylightUI:Set("GroupFinder", "marks", false)
         frame(5)
+        local before = calls()
         ns.Whispers.Render()
         for _, b in ipairs(rows(ns)) do T.falsy(b.mark and b.mark:IsShown(), "no marks when off") end
+        T.eq(calls(), before, "no friend or guild call while marks are off")
     end)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -532,15 +577,21 @@ T.test("lfg: Invite invites a readable name, rests with Ask to Join's 2 s, and i
     T.eq(#LW.Calls("InviteUnit"), 1, "rests 2 s")
     T.truthy(ns.Say.Rest() > 0, "the rest Ask to Join uses")
     stub.Advance(ns.Say.REST + 0.1)
+    frame(2)   -- the rest's one timer lights it again
+    gorrak = button(rows(ns)[2], "invite")
     stub.Key(function() gorrak:Click() end)
     T.eq(#LW.Calls("InviteUnit"), 2, "then it invites")
     -- An Ask to Join just sent rests this one too.
     stub.Advance(ns.Say.REST + 0.1)
+    frame(2)
     T.truthy(ns.Say.Rested(), "an Ask to Join went out")
+    frame(1)
+    tovik = button(rows(ns)[1], "invite")
     stub.Key(function() tovik:Click() end)
     T.eq(#LW.Calls("InviteUnit"), 2, "Invite waits for it")
     -- In a group, not leading: the game would refuse, so Invite is dimmed and does nothing.
     stub.Advance(ns.Say.REST + 0.1)
+    frame(2)
     LW.Group(3, false)
     frame(5)
     list = rows(ns)
@@ -556,6 +607,48 @@ T.test("lfg: Invite invites a readable name, rests with Ask to Join's 2 s, and i
     whisper("talking to myself", "Me", "Player-1-0004")
     frame(5)
     T.truthy(button(rows(ns)[1], "invite").off, "no invite to yourself")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- LFG Forever grays its links while the rest lasts. Here Invite (Whispers and Find a
+-- group) and Ask to Join are dimmed, and one timer lights them again: no ticker, nothing
+-- per frame.
+T.test("lfg: during the 2 s rest Invite and Ask to Join are dimmed, one timer lights them again", function()
+    local ns = load()
+    people()
+    _G.C_ChatInfo = _G.C_ChatInfo or {}
+    C_ChatInfo.SendChatMessage = function() end
+    open(ns)
+    tab(ns, "find")
+    tab(ns, "whispers")
+    whisper("inv pls", "Gorrak Stonefist", "Player-1-0001")
+    frame(5)
+    local function askButtons()
+        local out = {}
+        for _, b in ipairs(ns.Browse.page.stack.used) do
+            if b:IsShown() and b.spec and b.spec.kind == "group" and b.spec.action and not b.spec.action.done then
+                out[#out + 1] = b.action
+            end
+        end
+        return out
+    end
+    local tickers = #stub.tickers
+    local inv = button(rows(ns)[1], "invite")
+    T.falsy(inv.off)
+    stub.Key(function() inv:Click() end)
+    T.eq(#LW.Calls("InviteUnit"), 1)
+    frame(1)
+    T.truthy(button(rows(ns)[1], "invite").off, "Invite dimmed while resting")
+    tab(ns, "find")
+    local asks = askButtons()
+    T.truthy(#asks > 0, "Find a group has rows to ask")
+    for _, b in ipairs(asks) do T.truthy(b.off, "Ask to Join / Invite dimmed while resting") end
+    T.eq(#stub.tickers, tickers, "no ticker")
+    stub.Advance(ns.Say.REST + 0.05)
+    frame(2)
+    for _, b in ipairs(askButtons()) do T.falsy(b.off, "lit again once the rest is over") end
+    tab(ns, "whispers")
+    T.falsy(button(rows(ns)[1], "invite").off, "Invite lit again")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -593,7 +686,10 @@ T.test("lfg: hovering a row shows the whole message, cut at 1000 bytes with the 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("lfg: right-click offers Whisper and Invite", function()
+-- LFG Forever opens the game's player menu on a whisper row; Daylight UI builds its own
+-- (W.OpenMenu) with what its other player menus offer (Social's recent allies): Whisper,
+-- Invite, Add friend, Ignore, Copy character name. Report stays out of the finder.
+T.test("lfg: right-click offers Whisper, Invite, Add friend, Ignore and Copy name", function()
     local ns = load()
     people()
     open(ns)
@@ -602,23 +698,44 @@ T.test("lfg: right-click offers Whisper and Invite", function()
     frame(5)
     local got
     local openMenu = DaylightUI.Widgets.OpenMenu
-    DaylightUI.Widgets.OpenMenu = function(owner, keys, values, current, onPick)
-        got = { keys = keys, values = values, onPick = onPick }
+    DaylightUI.Widgets.OpenMenu = function(owner, keys, values, current, onPick, width, opts)
+        got = { keys = keys, values = values, onPick = onPick, opts = opts }
     end
+    local SD = DaylightUI.Social.Data
+    local did = {}
+    local was = { AddFriend = SD.AddFriend, Ignore = SD.Ignore, CopyName = SD.CopyName }
+    for k in pairs(was) do SD[k] = function(name) did[#did + 1] = k .. ":" .. tostring(name) end end
     local row = rows(ns)[1]
     row:GetScript("OnClick")(row, "RightButton")
     T.truthy(got, "a menu")
-    T.eq(table.concat(got.keys, ","), "whisper,invite")
+    T.eq(table.concat(got.keys, ","), "whisper,invite,friend,ignore,copy")
+    T.truthy(got.opts and got.opts.atCursor, "at the cursor")
+    for _, k in ipairs(got.keys) do T.truthy(type(got.values[k]) == "string" and got.values[k] ~= "", k .. " has a word") end
     got.onPick("invite")
     T.eq(#LW.Calls("InviteUnit"), 1, "Invite from the menu")
     got.onPick("whisper")
-    -- Not leading a group: Whisper only.
+    got.onPick("friend")
+    got.onPick("ignore")
+    got.onPick("copy")
+    T.eq(table.concat(did, ","), "AddFriend:Gorrak Stonefist,Ignore:Gorrak Stonefist,CopyName:Gorrak Stonefist")
+    -- Not leading a group: no Invite.
     LW.Group(3, false)
     frame(5)
     got = nil
     row = rows(ns)[1]
     row:GetScript("OnClick")(row, "RightButton")
-    T.eq(table.concat(got.keys, ","), "whisper", "no Invite when the game would refuse it")
+    T.eq(table.concat(got.keys, ","), "whisper,friend,ignore,copy", "no Invite when the game would refuse it")
+    -- Already a friend (by guid): no Add friend.
+    local FL = C_FriendList
+    local isFriend, legacy = FL.IsFriend, FL.IsLegacyFriendSystemEnabled
+    FL.IsFriend = function(g) return g == "Player-1-0001" end
+    FL.IsLegacyFriendSystemEnabled = function() return true end
+    ns.Order.Forget()
+    got = nil
+    row:GetScript("OnClick")(row, "RightButton")
+    T.eq(table.concat(got.keys, ","), "whisper,ignore,copy", "a friend already: no Add friend")
+    FL.IsFriend, FL.IsLegacyFriendSystemEnabled = isFriend, legacy
+    for k, fn in pairs(was) do SD[k] = fn end
     DaylightUI.Widgets.OpenMenu = openMenu
     -- A left click does nothing.
     row:GetScript("OnClick")(row, "LeftButton")
@@ -720,7 +837,8 @@ T.test("lfg: each whisper lights the Whispers tab once, also while it shows", fu
     whisper("hidden", "Robb Starkweather", "Player-1-0002")
     stub.SetRestriction("Chat", false)
     T.eq(lit, 4, "a hidden one too")
-    -- Closed: still lit, for when it opens.
+    -- Closed: each whisper still calls the tab's Glow. This counts the calls only; what the
+    -- light itself does is W.Tab's (tests/test_lag.lua checks it leaves nothing running).
     ns.Window.Close()
     frame(20)
     whisper("closed", "Gorrak Stonefist", "Player-1-0001")

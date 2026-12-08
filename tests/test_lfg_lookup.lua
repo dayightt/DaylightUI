@@ -139,41 +139,48 @@ T.test("lfg: one lookup at a time: every Location is off while one is out", func
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("lfg: no answer in 5 s puts Location back, and a late answer opens nothing", function()
-    local ns = load({ whoHold = true })
-    local f = open(ns)
-    local L = ns.Lookup
-    ns.Window.Close()
-    frame(20)
-    T.falsy(LFGParentFrame:IsShown(), "both windows closed")
-    T.eq(ask(ns, "Mira Dawnsong"), true)
-    T.falsy(LFGWhoListFrame:IsEventRegistered("WHO_LIST_UPDATE"), "the game's hidden Who list hears nothing while it's out")
-    frame(5)
-    T.eq(L.State("Mira Dawnsong"), "searching", "still waiting before 5 s")
-    stub.Advance(L.WAIT + 0.1)
-    frame(2)
-    T.isnil(L.State("Mira Dawnsong"), "given up: Location as before")
-    T.falsy(L.Busy())
-    T.truthy(LFGWhoListFrame:IsEventRegistered("WHO_LIST_UPDATE"), "the game's Who list listens again")
-    T.eq(last("SetWhoToUi")[1], false, "/who answers go to chat again")
-    -- The server answers after all.
-    LW.WhoAnswer()
-    frame(20)
-    T.falsy(LFGParentFrame:IsShown(), "the game's window stays closed")
-    T.falsy(DaylightUI.Win.IsOpen(f), "so does Daylight UI's")
-    T.isnil(L.State("Mira Dawnsong"), "a late answer isn't read")
-    -- Given up with an earlier answer: that answer shows again.
-    LW.state.whoHold = false
-    ask(ns, "Mira Dawnsong")
-    frame(2)
-    T.eq(L.State("Mira Dawnsong"), "found")
-    LW.state.whoHold = true
-    ask(ns, "Mira Dawnsong")
-    stub.Advance(L.WAIT + 0.1)
-    frame(2)
-    T.eq(L.State("Mira Dawnsong"), "found", "the last answer stays")
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
+-- Whether the client sends a short answer to chat lines once SetWhoToUi is off is
+-- unknown (lfgworld's smallToChat), so this runs both ways.
+for _, toChat in ipairs({ false, true }) do
+    T.test("lfg: no answer in 5 s puts Location back, and a late answer opens nothing" .. (toChat and " (short answers to chat)" or " (every answer an event)"), function()
+        local ns = load({ whoHold = true, smallToChat = toChat })
+        local f = open(ns)
+        local L = ns.Lookup
+        ns.Window.Close()
+        frame(20)
+        T.falsy(LFGParentFrame:IsShown(), "both windows closed")
+        T.eq(ask(ns, "Mira Dawnsong"), true)
+        T.falsy(LFGWhoListFrame:IsEventRegistered("WHO_LIST_UPDATE"), "the game's hidden Who list hears nothing while it's out")
+        frame(5)
+        T.eq(L.State("Mira Dawnsong"), "searching", "still waiting before 5 s")
+        stub.Advance(L.WAIT + 0.1)
+        frame(2)
+        T.isnil(L.State("Mira Dawnsong"), "given up: Location as before")
+        T.falsy(L.Busy())
+        T.eq(last("SetWhoToUi")[1], false, "/who answers go to chat again")
+        -- The server answers after all.
+        LW.WhoAnswer()
+        frame(20)
+        T.falsy(LFGParentFrame:IsShown(), "the game's window stays closed")
+        T.falsy(DaylightUI.Win.IsOpen(f), "so does Daylight UI's")
+        T.eq(#LW.Calls("GameWhoList"), 0, "the game's Who list never saw it")
+        T.isnil(L.State("Mira Dawnsong"), "a late answer isn't read")
+        stub.Advance(L.LATE + 1)
+        frame(2)
+        T.truthy(LFGWhoListFrame:IsEventRegistered("WHO_LIST_UPDATE"), "the game's Who list listens again")
+        -- Given up with an earlier answer: that answer shows again.
+        LW.state.whoHold = false
+        ask(ns, "Mira Dawnsong")
+        frame(2)
+        T.eq(L.State("Mira Dawnsong"), "found")
+        LW.state.whoHold = true
+        ask(ns, "Mira Dawnsong")
+        stub.Advance(L.WAIT + 0.1)
+        frame(2)
+        T.eq(L.State("Mira Dawnsong"), "found", "the last answer stays")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
 
 T.test("lfg: a name /who doesn't find reads Not found", function()
     local ns = load()
@@ -271,46 +278,97 @@ T.test("lfg: the Who page still shows its own last results after a lookup", func
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("lfg: a /who typed in chat during a lookup still opens the Who page", function()
-    local ns = load()
+-- Whether a frame that registers during an event's dispatch still hears that event is
+-- in no source (stub.MidDispatch), so this runs both ways.
+for _, mode in ipairs({ "hears", "deaf" }) do
+    T.test("lfg: a /who typed in chat during a lookup still opens the Who page (mid-dispatch " .. mode .. ")", function()
+        local ns = load()
+        stub.MidDispatch(mode)
+        local f = open(ns)
+        local start = home(ns)
+        tab(ns, start)
+        ns.Window.Close()
+        frame(20)
+        -- The lookup's answer first, the typed /who's in the same frame.
+        T.eq(ask(ns, "Mira Dawnsong"), true)
+        LW.ChatWho()
+        frame(20)
+        T.eq(ns.Lookup.State("Mira Dawnsong"), "found", "the lookup got its answer")
+        T.truthy(DaylightUI.Win.IsOpen(f), "the typed /who opens the window")
+        T.eq(f.tab, "who", "on Who")
+        T.eq(#rows(ns.Who.page.stack, "person"), #LW.CROWD, "with the typed /who's answer")
+        T.eq(last("SetWhoToUi")[1], true, "the Who page showing keeps /who answers coming to it")
+        T.truthy(LFGWhoListFrame:IsEventRegistered("WHO_LIST_UPDATE"))
+        ns.Window.Close()
+        frame(20)
+        stub.Advance(5)
+        -- Typed a moment after the lookup's answer was read.
+        ask(ns, "Mira Dawnsong")
+        frame(20)
+        LW.ChatWho()
+        frame(20)
+        T.truthy(DaylightUI.Win.IsOpen(f))
+        T.eq(f.tab, "who")
+        T.eq(#rows(ns.Who.page.stack, "person"), #LW.CROWD)
+        T.truthy(LFGWhoListFrame:IsEventRegistered("WHO_LIST_UPDATE"))
+        T.isnil(blocked(), tostring(blocked()))
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+end
+
+-- LFG Forever's rule (wholookup.lua's OnEvent): any answer while the question is out is
+-- its answer. So a /who typed just before the click whose answer comes first is taken
+-- as the lookup's, and the lookup's own answer after it opens nothing.
+T.test("lfg: a /who answered before the lookup's is taken as the lookup's, as LFG Forever does", function()
+    local ns = load({ whoHold = true })
     local f = open(ns)
     local start = home(ns)
     tab(ns, start)
-    ns.Window.Close()
-    frame(20)
-    -- The lookup's answer first, the typed /who's in the same frame.
-    T.eq(ask(ns, "Mira Dawnsong"), true)
-    LW.ChatWho()
-    frame(20)
-    T.eq(ns.Lookup.State("Mira Dawnsong"), "found", "the lookup got its answer")
-    T.truthy(DaylightUI.Win.IsOpen(f), "the typed /who opens the window")
-    T.eq(f.tab, "who", "on Who")
-    T.eq(#rows(ns.Who.page.stack, "person"), #LW.CROWD, "with the typed /who's answer")
-    T.eq(last("SetWhoToUi")[1], true, "the Who page showing keeps /who answers coming to it")
-    T.truthy(LFGWhoListFrame:IsEventRegistered("WHO_LIST_UPDATE"))
-    ns.Window.Close()
-    frame(20)
-    stub.Advance(5)
-    -- The typed /who's answer first, the lookup's after it.
-    LW.ChatWho({ LW.CROWD[1], LW.CROWD[2], LW.CROWD[3], LW.CROWD[4] })
+    LW.ChatWho({})   -- an empty /who, typed just before the click
     T.eq(ask(ns, "Tuk Ironhide"), true)
+    LW.WhoAnswer()   -- the typed one's answer
+    frame(2)
+    T.eq(ns.Lookup.State("Tuk Ironhide"), "notfound", "read as the lookup's")
+    LW.WhoAnswer()   -- the lookup's own, after it
     frame(20)
-    T.eq(ns.Lookup.State("Tuk Ironhide"), "found", "the lookup still gets its own")
-    T.truthy(DaylightUI.Win.IsOpen(f), "the typed /who opens the window")
-    T.eq(f.tab, "who")
-    T.eq(#rows(ns.Who.page.stack, "person"), 4, "showing the typed /who's answer, not the lookup's")
+    T.eq(f.tab, start, "the window stays where it was")
+    T.eq(#LW.Calls("GameWhoList"), 0, "the game's Who list saw neither")
+    T.eq(ns.Lookup.State("Tuk Ironhide"), "notfound")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A quoted name finds the player; whether the server also sends others whose guild or
+-- zone hold the same words is unknown (lfgworld's whoExtra).
+T.test("lfg: a lookup's answer with other players in it is still the lookup's", function()
+    local ns = load({ whoExtra = { LW.WHO[2], LW.WHO[1] } })
+    local f = open(ns)
+    local start = home(ns)
+    tab(ns, start)
+    local shown = #LW.Calls("ShowUIPanel")
+    T.eq(ask(ns, "Mira Dawnsong"), true)
+    frame(20)
+    local state, zone = ns.Lookup.State("Mira Dawnsong")
+    T.eq(state, "found")
+    T.eq(zone, "Westfall", "the player's own row, found by name")
+    T.eq(f.tab, start, "the window isn't turned to Who")
+    T.eq(#LW.Calls("GameWhoList"), 0, "the game's Who list never saw it")
+    T.eq(#LW.Calls("ShowUIPanel"), shown)
+    -- Others only: Not found, and still nothing opens.
+    stub.Advance(5)
+    T.eq(ask(ns, "Nobody Anywhere"), true)
+    frame(20)
+    T.eq(ns.Lookup.State("Nobody Anywhere"), "notfound")
+    T.eq(f.tab, start)
+    T.eq(#LW.Calls("GameWhoList"), 0)
+    -- The window closed: it stays closed.
     ns.Window.Close()
     frame(20)
     stub.Advance(5)
-    -- Typed a moment after the lookup's answer was read.
-    ask(ns, "Mira Dawnsong")
+    ask(ns, "Tuk Ironhide")
     frame(20)
-    LW.ChatWho()
-    frame(20)
-    T.truthy(DaylightUI.Win.IsOpen(f))
-    T.eq(f.tab, "who")
-    T.truthy(LFGWhoListFrame:IsEventRegistered("WHO_LIST_UPDATE"))
-    T.isnil(blocked(), tostring(blocked()))
+    T.eq(ns.Lookup.State("Tuk Ironhide"), "found")
+    T.falsy(DaylightUI.Win.IsOpen(f))
+    T.falsy(LFGParentFrame:IsShown())
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -374,5 +432,72 @@ T.test("lfg: with the game's own window open on Who, a lookup leaves it listenin
     T.eq(ns.Lookup.State("Mira Dawnsong"), "found")
     T.eq(last("SetWhoToUi")[1], true, "the shown list keeps its answers")
     T.truthy(LFGParentFrame:IsShown())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Who's Sort (Lfg/Who.lua). The game's SortWho re-sorts the client's one list and
+-- answers with WHO_LIST_UPDATE (lfgworld says where that comes from), and that list
+-- holds Location's answer after a lookup: Sort orders the page's own last answer.
+local MIXED = {
+    { fullName = "Zed Ashwalker", fullGuildName = "", level = 12, raceStr = "Orc", classStr = "Warrior", area = "Durotar", filename = "WARRIOR" },
+    { fullName = "Abby Lightfoot", fullGuildName = "", level = 18, raceStr = "Human", classStr = "Mage", area = "Elwynn Forest", filename = "MAGE" },
+    { fullName = "Mog Fenwhistle", fullGuildName = "", level = 9, raceStr = "Gnome", classStr = "Druid", area = "Dun Morogh", filename = "DRUID" },
+}
+
+T.test("lfg: Who's Sort changes the order on screen", function()
+    local ns = load({ who = MIXED })
+    open(ns)
+    tab(ns, "who")
+    T.eq(whoNames(ns), "Zed Ashwalker, Abby Lightfoot, Mog Fenwhistle", "the server's order")
+    ns.Who.Sort("name")
+    frame(5)
+    T.eq(whoNames(ns), "Abby Lightfoot, Mog Fenwhistle, Zed Ashwalker", "by name")
+    ns.Who.Sort("level")
+    frame(5)
+    T.eq(whoNames(ns), "Mog Fenwhistle, Zed Ashwalker, Abby Lightfoot", "by level")
+    ns.Who.Sort("class")
+    frame(5)
+    T.eq(whoNames(ns), "Mog Fenwhistle, Abby Lightfoot, Zed Ashwalker", "by class")
+    T.truthy(bare(ns.Who.page.found:GetText()):find("3 found", 1, true), bare(ns.Who.page.found:GetText()))
+    -- The next answer comes sorted the same way.
+    ns.Who.Sort("name")
+    stub.Key(function() ns.Who.Send("") end)
+    frame(5)
+    T.eq(whoNames(ns), "Abby Lightfoot, Mog Fenwhistle, Zed Ashwalker", "a new answer keeps the pick")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("lfg: Who's Sort after a lookup still shows the page's own list", function()
+    local ns = load({ who = MIXED })
+    local f = open(ns)
+    tab(ns, "who")
+    tab(ns, home(ns))
+    T.eq(ask(ns, "Mira Dawnsong"), true)
+    frame(20)
+    T.eq(ns.Lookup.State("Mira Dawnsong"), "found")
+    tab(ns, "who")
+    ns.Who.Sort("name")
+    frame(20)
+    T.eq(whoNames(ns), "Abby Lightfoot, Mog Fenwhistle, Zed Ashwalker", "the page's list, sorted, not the looked-up player")
+    T.eq(f.tab, "who")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A Who page search right after a lookup that found no one: its answer (empty here)
+-- is the page's, not the lookup's late one.
+T.test("lfg: a Who search right after a Not found lookup still gets its answer", function()
+    local ns = load({ who = {} })
+    local f = open(ns)
+    tab(ns, home(ns))
+    T.eq(ask(ns, "Nobody Anywhere"), true)
+    frame(5)
+    T.eq(ns.Lookup.State("Nobody Anywhere"), "notfound")
+    tab(ns, "who")   -- the first visit asks for your level
+    T.falsy(ns.Who.searching, "the tab's own /who got its answer")
+    stub.Key(function() ns.Who.Send("Nobody") end)
+    frame(5)
+    T.falsy(ns.Who.searching, "the answer came")
+    T.truthy(ns.Who.page.note:IsShown(), "No one matches.")
+    T.eq(f.tab, "who")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

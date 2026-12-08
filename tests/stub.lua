@@ -2190,6 +2190,16 @@ function stub.FireEvent(event, ...)
     local b = byEvent[event]
     if not b then return end
     local list = b.list
+    -- Whether a frame that registers for an event while that same event is being
+    -- handed out still hears it is UNKNOWN: no game source says (LFG Forever's
+    -- wholookup.lua says the same). stub.MidDispatch("deaf") makes such a frame miss
+    -- it; the default lets it hear it when it comes later in the list. Code must work
+    -- both ways (tests/test_lfg_lookup.lua runs both).
+    local heard
+    if stub.midDispatch == "deaf" then
+        heard = {}
+        for _, f in ipairs(list) do if f.__events[event] then heard[f] = true end end
+    end
     if b.dirty then
         -- Creation order, as a scan of every widget would find them. Widgets
         -- from an earlier world (stub.Reset) drop out.
@@ -2203,7 +2213,7 @@ function stub.FireEvent(event, ...)
     end
     for i = 1, #list do
         local f = list[i]
-        if f.__events[event] and f.__scripts.OnEvent then
+        if f.__events[event] and f.__scripts.OnEvent and (not heard or heard[f]) then
             local filter = f.__unitEvents[event]
             local pass = true
             if filter and #filter > 0 then
@@ -2227,6 +2237,12 @@ function stub.FireEvent(event, ...)
             end
         end
     end
+end
+
+function stub.MidDispatch(mode)
+    stub.midDispatch = mode
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function() stub.midDispatch = nil end
 end
 
 function stub.RunOnUpdate(frame, dt)

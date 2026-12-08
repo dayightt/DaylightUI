@@ -83,10 +83,9 @@ local function senderInfo(guid)
 end
 
 -- Logs one whisper. text, name and guid may be secret.
-function Whispers.Add(text, name, guid, lineID)
+function Whispers.Add(text, name, guid)
     local class, level = senderInfo(guid)
-    local e = { text = text, name = name, guid = guid, lineID = plainNumber(lineID), class = class, level = level,
-        at = GetTime() }
+    local e = { text = text, name = name, guid = guid, class = class, level = level, at = GetTime() }
     table.insert(log, 1, e)
     Whispers.Trim()
     DUI.Fire("LfgWhisper")
@@ -118,8 +117,8 @@ end
 -- Only whispers to the player: not their own (WHISPER_INFORM), not Battle.net's.
 DUI.RegisterEvent("CHAT_MSG_WHISPER", function(_, ...)
     local text, name = ...
-    local lineID, guid = select(11, ...)
-    Whispers.Add(text, name, guid, lineID)
+    local guid = select(12, ...)
+    Whispers.Add(text, name, guid)
 end)
 
 -- The setting lowered: trimmed at once, in a fight too (only Daylight UI's own rows change).
@@ -180,7 +179,9 @@ local function actionsOf(e, name)
         { id = "remove", icon = "ui-close.png", tip = REMOVE or L["Remove"], onClick = function() Whispers.Remove(e) end },
     }
     if not name then return out end
-    out[#out + 1] = { id = "invite", icon = "ui-plus.png", tip = INVITE or L["Invite"], off = not canInvite(name),
+    -- Dimmed, too, while the rest shared with Ask to Join lasts.
+    out[#out + 1] = { id = "invite", icon = "ui-plus.png", tip = INVITE or L["Invite"],
+        off = not canInvite(name) or ns.Say.Rest() > 0,
         onClick = function() Whispers.Invite(name) end }
     local K = lookup()
     -- The game's rule that turns the Who list off takes Location away: its /who would be refused.
@@ -196,9 +197,10 @@ local function actionsOf(e, name)
     return out
 end
 
-local function markOf(name)
-    if not name or ns.Setting("marks") == false then return nil end
-    local kind = ns.Order.Kind(name)
+-- Asked by the whisper's guid (Order.KindOfGuid), never by a guess at the name's spelling.
+local function markOf(guid)
+    if ns.Setting("marks") == false then return nil end
+    local kind = ns.Order.KindOfGuid(guid)
     return kind and Whispers.MARK_ICON[kind], kind and ns.Order.Word(kind)
 end
 
@@ -215,6 +217,29 @@ function Whispers.Cut(text)
     return string.sub(text, 1, cut) .. (readable(_G.CONTINUED) or "...")
 end
 
+-- Right-click: what Daylight UI's other player menus offer (Social's recent allies),
+-- built with W.OpenMenu rather than the game's player menu.
+local function social() return DUI.Social and DUI.Social.Data end
+
+function Whispers.Menu(owner, e, name)
+    if not name then return end
+    local keys, values = {}, {}
+    local function add(k, v) keys[#keys + 1] = k; values[k] = v end
+    add("whisper", WHISPER or L["Whisper"])
+    if canInvite(name) then add("invite", INVITE or L["Invite"]) end
+    if ns.Order.KindOfGuid(e.guid) ~= "friend" then add("friend", L["Add friend"]) end
+    add("ignore", IGNORE or L["Ignore"])
+    add("copy", COPY_CHARACTER_NAME or L["Copy character name"])
+    DUI.Widgets.OpenMenu(owner, keys, values, nil, function(k)
+        local S = social()
+        if k == "whisper" then data().Whisper(name)
+        elseif k == "invite" then Whispers.Invite(name)
+        elseif k == "friend" and S then S.AddFriend(name)
+        elseif k == "ignore" and S then S.Ignore(name)
+        elseif k == "copy" and S then S.CopyName(name) end
+    end, nil, { atCursor = true, whisper = { whisper = { name = name } } })
+end
+
 local function tip(owner, e, name)
     if not GameTooltip then return end
     local T = DUI.Tips
@@ -229,7 +254,7 @@ local function tip(owner, e, name)
     end
     if name then
         T.Gap()
-        T.Hint(L["Right-click: whisper or invite"])
+        T.Hint(L["Right-click: more"])
     end
     T.Flush(GameTooltip)
     GameTooltip:Show()
@@ -243,7 +268,7 @@ local function rowOf(s, e)
     if name then lead = ns.Rows.Named(name, e.class)
     elseif type(e.name) == "nil" then lead = ""
     else lead = e.name end   -- secret: shown as it came
-    local mark, markTip = markOf(name)
+    local mark, markTip = markOf(e.guid)
     local level = plainNumber(e.level)
     local hidden = secret(e.name) or secret(e.text)
     return ns.Rows.Row(s, { kind = "whisper", height = ns.Rows.GROUP, id = e, entry = e, sep = true, secret = hidden or nil,
@@ -252,7 +277,7 @@ local function rowOf(s, e)
         sub = e.text, subColor = Style.INK.TEXT, age = ns.Rows.Age(GetTime() - e.at),
         actions = actionsOf(e, name),
         onEnter = function(b) tip(b, e, name) end,
-        onMenu = function(b) if name then ns.Rows.Menu(b, name, canInvite(name)) end end })
+        onMenu = function(b) Whispers.Menu(b, e, name) end })
 end
 
 -- ease: a whisper just came while the list shows, so its row lifts in and the others
@@ -292,9 +317,11 @@ function Whispers.Build(page)
             if page:IsVisible() then Whispers.Render(page) end
         end)
     end
-    DUI.On("LfgLookup", function()
-        if page:IsVisible() then Whispers.Render(page) end
-    end)
+    for _, name in ipairs({ "LfgLookup", "LfgRest" }) do
+        DUI.On(name, function()
+            if page:IsVisible() then Whispers.Render(page) end
+        end)
+    end
 end
 
 function Whispers.Fill(page)

@@ -222,6 +222,19 @@ DUI.RegisterEvent("WHO_LIST_UPDATE", function()
     C_Timer.After(0, function() DUI.SafeCall(Lfg.FollowWho) end)
 end)
 
+-- A /who answer the game's Who list couldn't hear (Location held its event): this
+-- window opens on Who, as the game's list would have opened the game's window
+-- (WhoList.lua UpdateWhoList, when C_SocialUI.IsSystemEnabled() is false).
+function Lfg.ShowWho()
+    if not (Lfg.frame and Lfg.Ours()) then return end
+    local S = type(C_SocialUI) == "table" and C_SocialUI or nil
+    if S and type(S.IsSystemEnabled) == "function" then
+        local ok, on = DUI.SafeReturn(S.IsSystemEnabled)
+        if ok and on == true then return end
+    end
+    Lfg.Open("who")
+end
+
 -- Follower callback: the game's frame shown or hidden.
 function Lfg.Changed(_, shown)
     local f = Lfg.frame

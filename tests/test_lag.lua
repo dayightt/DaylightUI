@@ -131,6 +131,41 @@ T.test("idle in a fight with meter windows out: no new per-frame work, within th
     stub.SetGroup(false)
 end)
 
+-- A whisper lights the group finder's Whispers tab for about 2 s. Before any whisper
+-- and once the light has faded, it leaves nothing running.
+T.test("idle: the Whispers tab's glow costs nothing when no whisper comes", function()
+    local LW = require("lfgworld")
+    -- The core alone, where the group finder lives: with the Chat module a whisper is
+    -- also one more chat line, whose fade is the chat's own cost.
+    local DUI = stub.Load({ before = LW.world() })
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    LW.Toggle(4)
+    settle()
+    local f = DUI.Lfg.Window.frame
+    T.truthy(f, "the group finder is built")
+    local tab
+    for _, t in ipairs(f.tabs) do if t.id == "whispers" then tab = t end end
+    T.falsy(tab.glow, "nothing made before a whisper")
+    local function counted()
+        local n = {}
+        for _, d in ipairs(drivers()) do n[#n + 1] = d.src .. ":" .. d.line end
+        table.sort(n)
+        return table.concat(n, ", ")
+    end
+    if jit then jit.off(); jit.flush() end
+    local quiet, before = frames(120, 1 / 60, true), counted()
+    stub.FireEvent("CHAT_MSG_WHISPER", "lfm?", "Gorrak Stonefist", "", "", "Gorrak Stonefist", "", 0, 0, "", 0, 1, "")
+    T.truthy(tab.glow and tab.glow:IsShown(), "the whisper lights the tab")
+    settle()   -- it rises, then rests on a timer
+    settle()   -- and fades
+    T.falsy(tab.glow:IsShown(), "faded out and hidden")
+    local after, now = frames(120, 1 / 60, true), counted()
+    if jit then jit.on() end
+    T.eq(now, before, "no frame left running after the glow")
+    T.truthy(after <= quiet * 1.05 + 20, string.format("idle work after the glow %d, before %d", after, quiet))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("no ticker runs faster than the fade's 0.1 s", function()
     stub.Load(ALL)
     stub.FireEvent("PLAYER_ENTERING_WORLD")

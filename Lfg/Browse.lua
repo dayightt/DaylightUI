@@ -493,13 +493,15 @@ function acts.unlist() if ns.Listing and ns.Say.Rested() then ns.Listing.Unlist(
 function Browse.Action(r)
     if r.mine or r.delisted or type(r.leader.name) ~= "string" then return nil end
     local function done() Browse.Render(nil, true) end
+    -- Both share a short rest (Say.REST), dimmed while it lasts.
+    local resting = ns.Say.Rest() > 0
     if r.solo then
-        return { icon = "ui-plus.png", tip = INVITE or L["Invite"], off = not Data().CanInvite(r),
+        return { icon = "ui-plus.png", tip = INVITE or L["Invite"], off = resting or not Data().CanInvite(r),
             onClick = function() ns.Say.Invite(r, done) end }
     end
     if ns.Say.Asked(r.id) then return { icon = "ui-chat.png", done = true, tip = L["Asked"] } end
     return { icon = "ui-chat.png", tip = L["Ask to Join"], desc = function() return ns.Say.Preview(r) end,
-        onClick = function() ns.Say.Ask(r, done) end }
+        off = resting or nil, onClick = function() ns.Say.Ask(r, done) end }
 end
 
 -- A friend's or guild member's mark (plain names only: the friend and guild calls
@@ -780,6 +782,10 @@ function Browse.Build(page)
             else Browse.Soon() end
         end)
     end
+    -- The shared rest began or ended: the row buttons it dims show it.
+    DUI.On("LfgRest", function()
+        if page:IsVisible() then Browse.Render(nil, true) end
+    end)
 end
 
 -- On show: the last search's results (the game's or this window's). A search needs a

@@ -58,10 +58,21 @@ function Say.Rest()
     return math.max(0, Say.REST - (GetTime() - restAt))
 end
 
--- Starts the rest. False, doing nothing, while still resting.
+-- Starts the rest. False, doing nothing, while still resting. "LfgRest" fires as it
+-- starts and once as it ends (one timer), so the buttons that share it dim meanwhile.
+local function restEnds(at)
+    C_Timer.After(math.max(0, Say.REST - (GetTime() - at)), function()
+        if restAt ~= at then return end
+        if Say.Rest() > 0 then return restEnds(at) end
+        DUI.Fire("LfgRest", false)
+    end)
+end
+
 function Say.Rested()
     if Say.Rest() > 0 then return false end
     restAt = GetTime()
+    DUI.Fire("LfgRest", true)
+    restEnds(restAt)
     return true
 end
 

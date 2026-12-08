@@ -117,6 +117,34 @@ function Order.Kind(name)
     return k or nil
 end
 
+-- The same by a character's guid, for a whisper, which carries one (a listing carries
+-- only names). The calls the game's own social code asks (SocialQueue.lua:
+-- IsGuildMember, C_FriendList.IsFriend while the friend system is on) and a Battle.net
+-- account playing this game (Camelot FriendsFrame.lua's test). Each refuses a secret
+-- guid, so only a plain one is asked about.
+local function inThisGame(info)
+    if type(info) ~= "table" then return false end
+    local wow = _G.BNET_CLIENT_WOW or (DUI.Social and DUI.Social.Data and DUI.Social.Data.CLIENT_WOW) or "WoW"
+    return info.clientProgram == wow and info.wowProjectID == WOW_PROJECT_ID
+end
+
+function Order.KindOfGuid(guid)
+    guid = plainString(guid)
+    if not guid then return nil end
+    if ns.Setting and ns.Setting("marks") == false then return nil end
+    local k = known[guid]
+    if k == nil then
+        local FL = type(C_FriendList) == "table" and C_FriendList or nil
+        local BN = type(C_BattleNet) == "table" and C_BattleNet or nil
+        if call(IsInGuild) == true and call(_G.IsGuildMember, guid) == true then k = "guild"
+        elseif FL and call(FL.IsLegacyFriendSystemEnabled) == true and call(FL.IsFriend, guid) == true then k = "friend"
+        elseif BN and inThisGame(call(BN.GetGameAccountInfoByGUID, guid)) then k = "friend"
+        else k = false end
+        known[guid] = k
+    end
+    return k or nil
+end
+
 -- Asks the server for the guild roster when the finder opens: the client may have
 -- none until a guild window has shown, and then no guild member would be marked.
 -- The answer comes back as GUILD_ROSTER_UPDATE, which clears the cache.

@@ -1,5 +1,5 @@
 -- Who page: a search box (the game's /who syntax: name, zone, class, guild, level or a
--- range like "20-25"), a Sort chip (name, class, level via C_FriendList.SortWho), how
+-- range like "20-25"), a Sort chip (name, class, level), how
 -- many the server found, then the results: name in class color with guild, level, race
 -- and class below and zone on the right. Click picks one and opens a detail card beside
 -- the list (Social's, DUI.Social.Detail) with what is known of them and Whisper and
@@ -7,7 +7,8 @@
 -- only while it shows (C_FriendList.SetWhoToUi, which is one client-wide switch; the
 -- game's page does the same). The client keeps one result list, which Location's
 -- lookup (Lookup.lua) also fills, so this page draws its own copy of the last answer
--- that wasn't the lookup's.
+-- that wasn't the lookup's, and sorts that copy itself: the client's SortWho would
+-- sort its one list, the lookup's answer included.
 
 local _, DUI = ...
 DUI.Lfg = DUI.Lfg or {}
@@ -39,11 +40,36 @@ function Who.Results()
     return kept.list, kept.total
 end
 
--- Every answer but the lookup's, read when it comes, whether the page shows or not.
+-- Ascending, as the game's sort starts; ties by name. Values the client couldn't give
+-- plainly sort last.
+local SORT_FIELD = { name = "name", class = "class", level = "level" }
+
+local function low(v)
+    if type(v) == "string" then return v:lower() end
+    return v
+end
+
+local function sorted(list, mode)
+    local field = SORT_FIELD[mode]
+    if not field then return list end
+    local out = {}
+    for i, p in ipairs(list) do out[i] = p end
+    table.sort(out, function(a, b)
+        local x, y = low(a[field]), low(b[field])
+        if x ~= nil and y == nil then return true end
+        if x == nil and y ~= nil then return false end
+        if x == y or type(x) ~= type(y) then return (low(a.name) or "") < (low(b.name) or "") end
+        return x < y
+    end)
+    return out
+end
+
+-- Every answer but the lookup's, read when it comes, whether the page shows or not,
+-- in the order the player picked.
 DUI.RegisterEvent("WHO_LIST_UPDATE", function()
     if lookupsOwn() then return end
     local list, total = Data().Who()
-    kept = { list = list, total = total }
+    kept = { list = sorted(list, Who.sort), total = total }
 end)
 
 -- A /who from the search box (Enter) or a tab click. Empty search = everyone at the
@@ -55,6 +81,7 @@ function Who.Send(text)
     if text == "" then text = tostring(Data().Level()) end
     Who.asked = text
     Who.searching = true
+    if ns.Lookup and ns.Lookup.WhoSent then ns.Lookup.WhoSent() end
     local origin = Enum and Enum.SocialWhoOrigin and Enum.SocialWhoOrigin.Social
     DUI.SafeCall(F.SendWho, text, origin)
     Who.Render()
@@ -62,8 +89,7 @@ end
 
 function Who.Sort(mode)
     Who.sort = mode
-    local F = friends()
-    if F and F.SortWho then DUI.SafeCall(F.SortWho, mode) end
+    if kept then kept.list = sorted(kept.list, mode) end
     Who.Render()
 end
 
