@@ -201,17 +201,19 @@ end
 -- What each class gets from a point of a stat, as the game's own stat tooltips list
 -- it on Forever (DEFAULT_ and <CLASS>_STRENGTH/AGILITY_TOOLTIP): attack power from
 -- strength and agility, ranged attack power from agility, block value from strength
--- for shield classes, mana from intellect for those with mana. The game gives these
+-- for shield classes, mana from intellect for those with mana. Ranged attack power is
+-- 2 per agility for warriors on Forever (seen from the game's own rate), so rogues,
+-- who share their ranged rule, get 2 too. The game gives these
 -- numbers only for the player's own character (GetAttackPowerForStat and the like), so
 -- the classic rates are written out here. crit, dodge and spell are stat points per 1%
 -- at level 60 and up; they change with level, so below 60 they're only known when
 -- their class and level are the player's own (the game's numbers then).
 Stats.CLASS = {
-    WARRIOR = { ap = 2, rap = 1, block = true, crit = 20, dodge = 20 },
+    WARRIOR = { ap = 2, rap = 2, block = true, crit = 20, dodge = 20 },
     PALADIN = { ap = 2, block = true, mana = true, crit = 20, dodge = 20, spell = 54 },
     SHAMAN = { ap = 2, block = true, mana = true, crit = 20, dodge = 20, spell = 59.2 },
     DRUID = { ap = 2, mana = true, crit = 20, dodge = 20, spell = 60 },
-    ROGUE = { ap = 1, apAgi = 1, rap = 1, crit = 29, dodge = 14.5 },
+    ROGUE = { ap = 1, apAgi = 1, rap = 2, crit = 29, dodge = 14.5 },
     HUNTER = { ap = 1, apAgi = 1, rap = 2, mana = true, crit = 53, dodge = 26.5 },
     MAGE = { ap = 1, mana = true, crit = 20, dodge = 20, spell = 59.5 },
     PRIEST = { ap = 1, mana = true, crit = 20, dodge = 20, spell = 59.2 },
@@ -219,7 +221,7 @@ Stats.CLASS = {
 }
 Stats.ARMOR_PER_AGILITY = 2      -- the game's own, all classes
 Stats.BLOCK_VALUE_PER_STRENGTH = 20
-Stats.HEALTH_PER_STAMINA = 10    -- when the game won't say for them
+Stats.HEALTH_PER_STAMINA = 15    -- when the game won't say for them (15 at 60 on Forever)
 
 -- A plain positive number from a game call, or nil (secret, missing, refused).
 local function ask(fn, ...)
