@@ -22,7 +22,7 @@ ns.Window = Lfg
 
 Lfg.NAME = "DaylightUILfg"
 Lfg.W, Lfg.H = 540, 560   -- wide enough for the title beside four tabs and the header icons
-Lfg.MIN_H = 420   -- min height for the resize grip (min width is Lfg.W)
+Lfg.MIN_H = 420   -- min height for the resize grip (min width is the page's own: Lfg.W, Find a group Lfg.FindWidth())
 Lfg.ICON = "Interface\\Icons\\INV_Misc_GroupLooking"
 Lfg.PAGES = { "list", "find", "who", "whispers" }
 
@@ -250,7 +250,12 @@ end
 -- row is picked.
 Lfg.side = {}
 function Lfg.Span() return DUI.Social.Detail.SPAN end
-local function width(id) return Lfg.W + (Lfg.side[id] and Lfg.Span() or 0) end
+
+-- Find a group opens wide enough for its list (the window less its two edges) to hold
+-- groups and solo players side by side; the other tabs slide back to Lfg.W.
+function Lfg.FindWidth() return ns.Browse.SPLIT_W + 2 * Win.Parts.EDGE end
+local function own(id) return id == "find" and Lfg.FindWidth() or Lfg.W end
+local function width(id) return own(id) + (Lfg.side[id] and Lfg.Span() or 0) end
 
 -- The detail card of a page opened or closed: the window makes room on its right (or
 -- gives it back), easing like a change of page. Pages lay out for the width they are

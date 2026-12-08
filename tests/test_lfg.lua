@@ -260,7 +260,7 @@ T.test("lfg: a wide window puts groups and solo players side by side", function(
     tab(ns, "find")
     local stack = ns.Browse.page.stack
     local list = rows(stack, "group")
-    for _, b in ipairs(list) do T.falsy(b.col, "one column at the window's own width") end
+    T.truthy(#list > 0 and list[1].col ~= nil, "side by side at Find a group's own width")
     -- The fake game has no layout: the list's width is given, as a grip drag would.
     stack.scroll.GetWidth = function() return ns.Browse.SPLIT_W + 40 end
     ns.Browse.Render(nil, true)
@@ -1186,7 +1186,8 @@ T.test("lfg: a size saved before the window grew opens at its least width, every
         for _, id in ipairs(ns.Window.PAGES) do
             tab(ns, id)
             T.eq(f.current, id)
-            T.near(f:GetWidth(), ns.Window.W, 0.5, w .. " saved: " .. id .. " opens at the least width")
+            local least = id == "find" and ns.Window.FindWidth() or ns.Window.W
+            T.near(f:GetWidth(), least, 0.5, w .. " saved: " .. id .. " opens at its least width")
             T.near(f:GetHeight(), 600, 0.5, id .. " keeps the saved height")
             local stack = f.pages[id].stack
             if stack then
@@ -1202,6 +1203,36 @@ T.test("lfg: a size saved before the window grew opens at its least width, every
         T.eq(ns.module.db.spot[2], spot[2])
         T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     end
+end)
+
+-- Find a group opens wide enough for groups and solo players side by side, and the
+-- window slides back to its own width on the other tabs.
+T.test("lfg: Find a group opens side by side and the window slides back on the other tabs", function()
+    local ns = load()
+    local f = open(ns)
+    local W = ns.Window
+    T.eq(W.FindWidth(), ns.Browse.SPLIT_W + 2 * DaylightUI.Win.Parts.EDGE, "the list reaches the side-by-side width")
+    tab(ns, "find")
+    T.near(f:GetWidth(), W.FindWidth(), 0.5, "Find a group at the side-by-side width")
+    T.truthy(ns.Browse.page.stack:Width() >= ns.Browse.SPLIT_W, "its list wide enough: " .. ns.Browse.page.stack:Width())
+    T.truthy(ns.Browse.split, "groups and solo players side by side")
+    for _, id in ipairs({ "list", "who", "whispers" }) do
+        tab(ns, "find")
+        stub.Key(function() W.ShowTab(id, true) end)
+        T.near(f.goalW, W.W, 0.5, id .. ": slides back toward its own width")
+        T.truthy(f:GetWidth() > W.W + 1, id .. ": not a jump")
+        frame(20)
+        T.near(f:GetWidth(), W.W, 0.5, id .. ": back at its own width")
+    end
+    -- A saved size narrower than that: Find a group still opens side by side, the
+    -- others keep the saved width.
+    ns.module.db.sizes = { all = { 600, 560 } }
+    tab(ns, "find")
+    T.near(f:GetWidth(), W.FindWidth(), 0.5)
+    tab(ns, "list")
+    T.near(f:GetWidth(), 600, 0.5, "the saved width on the other tabs")
+    T.eq(ns.module.db.sizes.all[1], 600, "nothing saved is rewritten")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("lfg: the card is as wide as Social's, and the members each get their own line", function()
