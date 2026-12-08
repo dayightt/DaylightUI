@@ -184,7 +184,12 @@ Craft\Options.lua
 Craft\Module.lua
 Lfg\Defaults.lua
 Lfg\Data.lua
+Lfg\Names.lua
+Lfg\Say.lua
+Lfg\Order.lua
+Lfg\Filters.lua
 Lfg\Rows.lua
+Lfg\Panel.lua
 Lfg\Browse.lua
 Lfg\Listing.lua
 Lfg\Who.lua

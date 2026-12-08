@@ -49,9 +49,12 @@ local function rows(stack, kind)
     return out
 end
 
+-- A row's line as it reads, color codes taken out.
+local function bare(s) return ((s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+
 local function texts(list, field)
     local out = {}
-    for _, b in ipairs(list) do out[#out + 1] = b[field or "name"]:GetText() end
+    for _, b in ipairs(list) do out[#out + 1] = bare(b[field or "name"]:GetText()) end
     return table.concat(out, " | ")
 end
 
@@ -233,14 +236,16 @@ T.test("lfg: Find a group's tab searches the dungeons at your level and lists gr
     T.eq(table.concat(s[2], ","), "798,799", "Scarlet Monastery is above your level")
     local list = rows(ns.Browse.page.stack, "group")
     T.eq(#list, 3)
-    T.eq(texts(list), "Ragefire Chasm | Wailing Caverns | Ragefire Chasm", "the group first (alone), then solo players")
-    T.truthy(list[2].sub:GetText():find("Sela", 1, true), "a solo player who can tank before one who can't")
+    T.eq(texts(list), "Gorrak Stonefist | Sela | Ularanu Seachaser", "each row leads with its leader: the group first (alone), then solo players")
+    T.eq(texts(list, "sub"), "Ragefire Chasm · Westfall · Relaxed | Wailing Caverns · The Barrens | Ragefire Chasm",
+        "then what they're doing, where and how")
+    T.eq(list[2].spec.result.leader.name, "Sela", "solo players newest first: Sela listed 40 s ago, before 20 min")
     -- The group's five slots: filled when taken, rings when open.
     local open = 0
     for _, b in ipairs(list[1].badges) do if b:IsShown() and b.art:GetAlpha() < 1 then open = open + 1 end end
     T.eq(open, 2, "two damage places open")
-    T.eq(list[1].age:GetText(), "just now")
-    T.eq(list[3].age:GetText(), "20 min")
+    T.eq(list[1].age:GetText(), "", "the age moved to the tooltip")
+    T.eq(list[3].age:GetText(), "")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -310,14 +315,14 @@ T.test("lfg: picking an activity narrows the list without searching again", func
     local before = #LW.Calls("Search")
     ns.Browse.page.act:Click()
     local wc
-    for i = 1, 4 do
+    for i = 1, 6 do
         local r = DaylightUI.Widgets.MenuRow(i)
-        if r and r:IsShown() and r.text:GetText() == "Wailing Caverns" then wc = r end
+        if r and r:IsShown() and string.find(r.text:GetText() or "", "Wailing Caverns", 1, true) then wc = r end
     end
     T.truthy(wc, "Wailing Caverns in the menu")
     wc:Click()
     T.eq(#LW.Calls("Search"), before, "no second search")
-    T.eq(texts(rows(ns.Browse.page.stack, "group")), "Wailing Caverns")
+    T.eq(texts(rows(ns.Browse.page.stack, "group")), "Sela", "only Sela is listed for Wailing Caverns")
     T.eq(ns.Browse.page.act.text:GetText(), "Wailing Caverns")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -410,7 +415,9 @@ T.test("lfg: the leader's zone shows on the row, the tooltip and the card", func
     T.falsy(lines["In the group"]:find("Westfall", 1, true), "the zone is the leader's alone")
 end)
 
-T.test("lfg: the sub line colors level, zone and playstyle; the note has its own line", function()
+-- The row is calm: only the playstyle keeps its color on the tan line; the level is
+-- tan beside the name, the zone tan too.
+T.test("lfg: only the playstyle keeps its color on the tan line; the note has its own line", function()
     local ns = load()
     open(ns)
     tab(ns, "find")
@@ -418,8 +425,10 @@ T.test("lfg: the sub line colors level, zone and playstyle; the note has its own
     local list = rows(ns.Browse.page.stack, "group")
     local row, quiet = list[1], list[3]
     local sub = row.sub:GetText()
-    T.truthy(sub:find(Hex({ Style.Accent() }) .. "15|r", 1, true), "the level pops: " .. sub)
-    T.truthy(sub:find(Hex(Style.INK.WARN) .. "Westfall|r", 1, true), "the zone: " .. sub)
+    T.eq(row.level:GetText(), "15", "the level beside the name, not on the line")
+    T.falsy(sub:find(Hex({ Style.Accent() }), 1, true), "nothing in the accent: " .. sub)
+    T.falsy(sub:find(Hex(Style.INK.WARN), 1, true), "the zone is tan like the rest: " .. sub)
+    T.truthy(sub:find("Westfall", 1, true), "the zone: " .. sub)
     T.truthy(sub:find(Hex(Style.INK.GOOD) .. "Relaxed|r", 1, true), "the playstyle: " .. sub)
     T.falsy(sub:find("need dps", 1, true), "the note left the sub line")
     T.eq(row.note:GetText(), "need dps")
@@ -484,8 +493,8 @@ T.test("lfg: a new listing shows on Find even when the game's search missed it",
     T.eq(ns.Window.page, "find", "the window went to Find a group")
     local mine = mineRows(ns)
     T.eq(#mine, 1, "your listing is on the list without a Refresh")
-    T.truthy(mine[1].spec.text:find(listed, 1, true), "it names the activity you listed")
-    T.truthy(mine[1].spec.sub:find(DaylightUI.UnitName("player"), 1, true), "it names you")
+    T.truthy(mine[1].spec.sub:find(listed, 1, true), "it names the activity you listed")
+    T.truthy(mine[1].spec.lead:find(DaylightUI.UnitName("player"), 1, true), "it leads with you")
     T.truthy(mine[1].spec.sub:find("Barrens", 1, true), "and where you are")
     -- Its card still offers Edit and Unlist.
     click(mine[1])
@@ -732,7 +741,7 @@ T.test("lfg: tick an activity, write a note, List me: listed, and Find a group s
     T.eq(f.tab, "find", "the window goes to Find a group")
     T.truthy(f.sub:GetText():find("Ragefire Chasm", 1, true), "the header says what you're listed for")
     local list = rows(ns.Browse.page.stack, "group")
-    T.truthy(list[1].name:GetText():find("Your listing", 1, true), "yours first")
+    T.truthy(list[1].sub:GetText():find("Your listing", 1, true), "yours first")
     T.eq(ns.Data.Entry().comment, "hello", "the note came from the game's box")
     T.isnil(blocked(), tostring(blocked()))
 end)
@@ -1198,33 +1207,6 @@ T.test("lfg: group and person rows have a line under them; a picked activity is 
     T.truthy(acts[1].pick:IsShown(), "picked: the wash")
 end)
 
-T.test("lfg: the role squares keep the groups that still want that role", function()
-    local ns = load()
-    open(ns)
-    tab(ns, "find")
-    local B = ns.Browse
-    local all = #rows(B.page.stack, "group")
-    T.truthy(all >= 3)
-    local function names() local out = {} for _, b in ipairs(rows(B.page.stack, "group")) do out[#out + 1] = b.spec.result.id end return out end
-    local seen = {}
-    for _, id in ipairs(names()) do seen[id] = true end
-    -- Ask for a role nobody wants: only your own listing (none here) would stay.
-    local tank = B.page.needs[1]
-    tank:GetScript("OnClick")(tank)
-    frame(2)
-    local some = #rows(B.page.stack, "group")
-    T.truthy(some < all, "fewer groups with a tank wanted: " .. some .. " of " .. all)
-    for _, b in ipairs(rows(B.page.stack, "group")) do
-        local r = b.spec.result
-        local ok
-        if r.solo then ok = (r.roles or {}).tank else local _, open = ns.Data.Places(r); ok = open.TANK > 0 end
-        T.truthy(ok, "a row that wants or offers a tank")
-    end
-    tank:GetScript("OnClick")(tank)
-    frame(2)
-    T.eq(#rows(B.page.stack, "group"), all, "off again: all of them")
-end)
-
 T.test("lfg: List yourself keeps its settings in one panel with a line between the rows", function()
     local ns = load()
     open(ns)
@@ -1464,7 +1446,7 @@ T.test("lfg: a ten-player group shows every member by name, on the card and the 
 end)
 
 T.test("lfg: a raid too big to name shows how many of each class are in", function()
-    local ns = load({ results = bigGroup(12, 900), level = 60 })
+    local ns = load({ results = bigGroup(12, 839), level = 60 })
     open(ns)
     tab(ns, "find")
     stub.Key(function() ns.Browse.PickCat(114) end)

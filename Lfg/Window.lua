@@ -73,6 +73,27 @@ function Lfg.Listed()
     if Lfg.frame and Win.IsOpen(Lfg.frame) then Lfg.ShowTab("find") end
 end
 
+-- The Search key (Bindings.xml): a key bound to this button, so the key press is a
+-- click and the search it starts is allowed (a binding's own script calling
+-- C_LFGList.Search is refused, as LFG Forever found). Only while the window is open:
+-- opening the game's finder from add-on code would taint it. Shown with no size, so
+-- nothing can be clicked by the mouse; its name is saved with the player's key.
+Lfg.SEARCH_KEY = "DaylightUILfgSearchKey"
+
+function Lfg.SearchKey()
+    local f = Lfg.frame
+    if not (f and Win.IsOpen(f)) or not ns.Browse or ns.Browse.searching then return end
+    if Lfg.page ~= "find" then Lfg.ShowTab("find") end
+    ns.Browse.Refresh()
+end
+
+do
+    local key = CreateFrame("Button", Lfg.SEARCH_KEY, UIParent)
+    key:RegisterForClicks("LeftButtonDown")
+    key:SetScript("OnClick", function() Lfg.SearchKey() end)
+    _G["BINDING_NAME_CLICK " .. Lfg.SEARCH_KEY .. ":LeftButton"] = L["Group Finder: Search"]
+end
+
 -- Open, close, follow the game's frame
 
 local function spot() return Lfg.spot and Lfg.spot.Get() end
@@ -92,6 +113,8 @@ function Lfg.Open(page)
     if page then Lfg.page = page end
     Lfg.Header()
     if Win.IsOpen(f) then return Lfg.ShowTab(Lfg.page) end
+    -- Ask for the guild roster once per opening, so guild members' marks are current.
+    ns.Order.Wake()
     place(f)
     Lfg.ShowTab(Lfg.page)
     Win.Open(f)
@@ -275,7 +298,9 @@ function Lfg.Apply()
     Win.Repaint(f)
     if Win.IsOpen(f) then
         Lfg.Header()
-        if f.current == "find" then ns.Browse.Render(nil, true)
+        if f.current == "find" then
+            ns.Browse.Render(nil, true)
+            if ns.Panel then ns.Panel.Paint() end   -- its labels and words in the new font and colors
         elseif f.current == "list" then ns.Listing.Render()
         elseif f.current == "who" then ns.Who.Render() end
     end
@@ -283,36 +308,54 @@ function Lfg.Apply()
 end
 
 -- Header gear: the game finder's options menu (LFGListingOptionsButton), one switch to
--- show every activity, not just those suggested for the player's level (the game's own
--- CVar disableSuggestedLevelActivityFilter; CVAR_UPDATE redraws).
+-- show every activity, not just those suggested for the player's level. Daylight UI's
+-- own setting `allLevels`, never the game's CVar disableSuggestedLevelActivityFilter:
+-- the game keeps that CVar in CVarCallbackRegistry's cache, which takes the value as
+-- written, so one written from add-on code stays tainted and the game's own finder
+-- reads it (LFGUtil_GetFilteredActivities) and gets its search refused.
 Lfg.ALL_LEVELS = "disableSuggestedLevelActivityFilter"
 Lfg.OPTIONS_ICON = "ui-options.png"
 Lfg.MENU_W = 220
 
-function Lfg.AllLevels()
-    local ok, on = pcall(GetCVarBool, Lfg.ALL_LEVELS)
-    return ok and on == true
-end
+function Lfg.AllLevels() return ns.Setting("allLevels") == true end
 
--- The switch was flipped (here, or in the game's own window): the categories and activities
--- are read again for the new filter and the open page is drawn again. The client says
--- so with CVAR_UPDATE, but that is not relied on: the menu calls this itself, straight
--- after SetCVar. What Find a group already shows was searched with the old filter's
--- activities, and searching needs a click, so its Refresh lights up instead of searching.
+-- The switch was flipped: the categories and activities are read again for the new
+-- filter and the open page is drawn again. Ticked activities are cleared, as the game's
+-- own menu does when its filter changes. What Find a group already shows was searched
+-- with the old filter's activities, and searching needs a click, so its Refresh lights
+-- up instead of searching.
 function Lfg.LevelsChanged()
     ns.Data.Forget()
-    if ns.Browse and ns.Browse.searched then ns.Browse.stale = true end
+    local B = ns.Browse
+    if B then
+        if B.acts and #B.acts > 0 then
+            B.acts = {}
+            B.Remember()
+        end
+        if B.searched then B.stale = true end
+    end
     local f = Lfg.frame
     if f and Win.IsOpen(f) then Lfg.Apply() end
 end
 
--- A game setting, so it's written out of a fight only.
 function Lfg.SetAllLevels(on)
-    DUI.AfterCombat(function()
-        DUI.SafeCall(SetCVar, Lfg.ALL_LEVELS, on and "1" or "0")
-        Lfg.LevelsChanged()
-    end, "lfg:levels")
+    DUI:Set("GroupFinder", "allLevels", on == true)
+    Lfg.LevelsChanged()
 end
+
+-- Earlier versions kept the switch in the game's CVar: a profile that had it on keeps
+-- it on in its own setting. Once per profile; reading a CVar taints nothing.
+function ns.UpgradeLevels(p)
+    if type(p) ~= "table" or p.lfgLevels1 then return end
+    p.lfgLevels1 = true
+    if type(GetCVarBool) ~= "function" then return end
+    local ok, on = pcall(GetCVarBool, Lfg.ALL_LEVELS)
+    if not ok or on ~= true then return end
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.GroupFinder) ~= "table" then p.modules.GroupFinder = {} end
+    p.modules.GroupFinder.allLevels = true
+end
+DUI.DB.RegisterUpgrade(ns.UpgradeLevels)
 
 function Lfg.OptionsMenu(owner)
     local W = DUI.Widgets
@@ -389,9 +432,6 @@ function Lfg.Build(mod)
         save = Lfg.SaveSpot, resized = Lfg.Resized, follow = function() return Lfg.follow end })
     DUI.Movers.onResetAll[#DUI.Movers.onResetAll + 1] = Lfg.ResetSpot   -- /dui reset
     DUI.RegisterEvent("LFG_LIST_ACTIVE_ENTRY_UPDATE", function() Lfg.Header() end)
-    DUI.RegisterEvent("CVAR_UPDATE", function(_, name)
-        if name == Lfg.ALL_LEVELS then Lfg.LevelsChanged() end
-    end)
     -- The game shows its browse page for some activities (LFG_LIST_SHOW_SEARCH, and its own
     -- code searches them): open on Find a group.
     DUI.RegisterEvent("LFG_LIST_SHOW_SEARCH", function(_, acts)

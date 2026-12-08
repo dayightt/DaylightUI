@@ -10,11 +10,12 @@ DUI:RegisterModule("GroupFinder", {
     order = 129,
     section = "QoL", pageOrder = 133, windowCard = true,   -- a card on Extras > Windows
     ns = ns,
-    parts = { "Data", "Rows", "Browse", "Listing", "Who", "Window" },
+    parts = { "Data", "Names", "Say", "Order", "Filters", "Rows", "Panel", "Browse", "Listing", "Who", "Window" },
     defaults = ns.DEFAULTS,
     options = ns.OPTIONS,
     OnEnable = function(mod)
         ns.module = mod
+        DUI.SafeCall(ns.UpgradeLevels, DUI.DB.Active())
         ns.Window.SwapInit()
         ns.Listing.WatchRole()
         if ns.Window.Ours() then ns.Window.Build(mod) end

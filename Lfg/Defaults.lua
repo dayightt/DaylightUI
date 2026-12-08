@@ -9,5 +9,10 @@ ns.DEFAULTS = {
     scale = 1,
     activitySort = "level",   -- List yourself: sort activities by suggested level ("level") or A to Z ("name")
     playstyle = 0,   -- List yourself: the playstyle picked last (Enum.LFGEntryGeneralPlaystyle), 0 = none yet
+    showNotes = true,   -- Find a group: each group's note on its own line
+    marks = true,       -- Find a group: a friend's or guild member's icon before the name
+    soloSort = "newest",   -- Find a group: players listed alone, one of Order.SOLO_SORTS
+    inviteMessage = "",    -- whispered after an Invite; "" = Say.INVITE_DEFAULT
+    allLevels = false,     -- the gear's "Show all levels": activities past the player's level too
     frameStyle = DaylightUI.Style.LookDefaults(), -- borders, shadows and background, or General's (Style.LookOf)
 }

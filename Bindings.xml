@@ -3,4 +3,8 @@
     <Binding name="DAYLIGHTUI_SHOWALL" category="BINDING_HEADER_DAYLIGHTUI">
         if DaylightUI and DaylightUI.FadeShowAll then DaylightUI.FadeShowAll() end
     </Binding>
+    <!-- Searches the group finder again while its window is open. A key bound to a button
+         clicks it, and only a click may search (Lfg.SearchKey, named in Lfg/Window.lua). -->
+    <Binding name="CLICK DaylightUILfgSearchKey:LeftButton" category="BINDING_HEADER_DAYLIGHTUI">
+    </Binding>
 </Bindings>

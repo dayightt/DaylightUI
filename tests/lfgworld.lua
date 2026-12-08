@@ -60,7 +60,7 @@ LW.ACTIVITIES = {
     [799] = { fullName = "Wailing Caverns", shortName = "", categoryID = 2, groupFinderActivityGroupID = 285, minLevelSuggestion = 12, maxLevelSuggestion = 25, maxNumPlayers = 5, displayType = 1, orderIndex = 1 },
     [800] = { fullName = "Scarlet Monastery", shortName = "", categoryID = 2, groupFinderActivityGroupID = 285, minLevelSuggestion = 26, maxLevelSuggestion = 45, maxNumPlayers = 5, displayType = 1, orderIndex = 2 },
     [801] = { fullName = "Upper Blackrock Spire", shortName = "", categoryID = 2, groupFinderActivityGroupID = 285, minLevelSuggestion = 55, maxLevelSuggestion = 60, maxNumPlayers = 10, displayType = 1, orderIndex = 3 },
-    [900] = { fullName = "Molten Core", shortName = "", categoryID = 114, groupFinderActivityGroupID = 290, minLevelSuggestion = 60, maxLevelSuggestion = 60, maxNumPlayers = 40, displayType = 2, orderIndex = 0 },
+    [839] = { fullName = "Molten Core", shortName = "", categoryID = 114, groupFinderActivityGroupID = 290, minLevelSuggestion = 60, maxLevelSuggestion = 60, maxNumPlayers = 40, displayType = 2, orderIndex = 0 },
     [950] = { fullName = "The Barrens", shortName = "", categoryID = 116, groupFinderActivityGroupID = 300, minLevelSuggestion = 10, maxLevelSuggestion = 25, maxNumPlayers = 5, displayType = 1, orderIndex = 0 },
     [990] = { fullName = "Custom", shortName = "", categoryID = 120, groupFinderActivityGroupID = 0, minLevelSuggestion = 0, maxLevelSuggestion = 0, maxNumPlayers = 0, displayType = 6, orderIndex = 0 },
 }
@@ -213,6 +213,16 @@ function LW.Update(id, change)
     stub.FireEvent("LFG_LIST_SEARCH_RESULT_UPDATED", id)
 end
 
+-- A boss fight starts (on) or ends: the encounter restriction and chat lockdown, as
+-- in game. In chat lockdown every listing read reads secret by the game's docs
+-- (SecretInChatMessagingLockdown on GetSearchResultInfo and GetSearchResultPlayerInfo),
+-- all but the ids GetFilteredSearchResults hands out.
+function LW.BossFight(on)
+    stub.WrapSecrets()   -- the faked C_LFGList answers secrets like the client's
+    stub.SetRestriction("Encounter", on)
+    stub.SetRestriction("Chat", on)
+end
+
 local original = {}
 local function keep(t, name)
     local key = tostring(t) .. name
@@ -255,6 +265,24 @@ local function setEntry(t, created)
             S().searched = { cat = a and a.categoryID, acts = { unpack(S().entry.activityIDs) } }
             C_Timer.After(0, function() stub.FireEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED") end)
         end
+    end)
+    return true
+end
+
+-- The game's own Browse search (LFGBrowse_DoSearch, Blizzard_LFGVanilla_Browse.lua) on a
+-- click of its own button: with nothing ticked it reads the level switch through
+-- LFGUtil_GetFilteredActivities, from the CVar cache. A tainted slot taints the rest of
+-- the click, and C_LFGList.Search (HasRestrictions) is then refused.
+function LW.GameBrowseSearch(cat)
+    local cache = CVarCallbackRegistry.cvarValueCache
+    local secure, by = issecurevariable(cache, "disableSuggestedLevelActivityFilter")
+    if not secure then
+        stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: " .. tostring(by) .. " tainted C_LFGList.Search (the level switch's cached value)"
+        return false
+    end
+    asGame(function()
+        record("GameSearch", cat, filtered(cat))
+        S().searched = { cat = cat }
     end)
     return true
 end
@@ -311,9 +339,19 @@ local function install()
         if S().cvars[k] ~= nil then return S().cvars[k] == "1" end
         return cvar and cvar(k) or false
     end
-    -- The client tells everyone a CVar changed (CVAR_UPDATE, name and value).
+    -- The client tells everyone a CVar changed (CVAR_UPDATE, name and value). The game's
+    -- CVarCallbackRegistry (CvarUtil.lua) keeps the finder's level switch in its cache
+    -- (Blizzard_LFGVanilla_ParentFrame.lua: SetCVarCachable) and stores the new value
+    -- in the event without checking issecure(): written from add-on code, the slot
+    -- stays tainted, and every later read by the game's finder runs tainted.
+    local cache = {}
+    _G.CVarCallbackRegistry = { cvarValueCache = cache, cachable = { disableSuggestedLevelActivityFilter = true } }
     _G.SetCVar = function(k, v)
         S().cvars[k] = tostring(v == true and "1" or v == false and "0" or v)
+        if CVarCallbackRegistry.cachable[k] then
+            cache[k] = S().cvars[k]
+            stub.Mark(cache, k, (stub.inSecure or 0) == 0 and "DaylightUI" or nil)
+        end
         stub.FireEvent("CVAR_UPDATE", k, S().cvars[k])
     end
     -- The game's playstyle words (GlobalStrings, as the dropdown shows them in game).
@@ -382,9 +420,18 @@ local function install()
         end,
         Search = function(cat, filter, preferred, lang, cross, adv, acts)
             if not stub.HardwareOnly("C_LFGList.Search") then return end
-            record("Search", cat, acts)
+            record("Search", cat, acts, lang)
             S().searched = { cat = cat, acts = acts }
             C_Timer.After(0, function() stub.FireEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED") end)
+        end,
+        -- The game's languages, as its own menu reads them (LFGList.lua,
+        -- LFGListSearchPanel_SetupLanguageFilter): a list of locale codes, and a set of
+        -- the ones always searched (shown ticked and locked).
+        GetAvailableLanguageSearchFilter = function() return { unpack(S().languages) } end,
+        GetDefaultLanguageSearchFilter = function()
+            local out = {}
+            for k, v in pairs(S().defaultLanguages) do out[k] = v end
+            return out
         end,
         GetFilteredSearchResults = function()
             local q = S().searched
@@ -437,14 +484,16 @@ end
 -- spec: results (default LW.Sample()), level (14), roles, enabled (the module's
 -- switch, default true here since the tests are about Daylight UI's window), lag (a
 -- search right after you list leaves your listing out), secured (false: an account
--- without an authenticator).
+-- without an authenticator), languages and defaultLanguages (the search's language
+-- lists; your own alone by default).
 function LW.world(spec)
     spec = spec or {}
     return function()
         LW.DUNGEONS = {}
         LW.state = { calls = {}, results = spec.results or LW.Sample(), level = (spec.level == nil) and 14 or (spec.level or nil),
             roles = spec.roles or { tank = false, healer = false, dps = true }, cvars = {}, lag = spec.lag == true,
-            secured = spec.secured ~= false }
+            secured = spec.secured ~= false,
+            languages = spec.languages or { "enUS" }, defaultLanguages = spec.defaultLanguages or { enUS = true } }
         _G.LFGParentFrame, _G.LFGListingFrame, _G.LFGBrowseFrame, _G.LFGWhoListFrame, _G.LFGListingComment = nil, nil, nil, nil, nil
         install()
         DaylightUIDB = { profileData = { ["DPS/Tank"] = { modules = { GroupFinder = { enabled = spec.enabled ~= false } } } } }
