@@ -15,6 +15,7 @@ DUI.PatchNotes = {
         { "Unit frames", "Portrait size now goes up to 250%, from 150% (Unit Frames > each frame > Portrait)" },
         { "Unit frames", "If your portraits show class icons, the What's new window asks once whether NPCs should show the new NPC icons too. Nothing changes until you pick" },
     }, fixed = {
+        { "Mailbox", "With Postal or Postalmax on, the mailbox opens as the game's own, so their buttons and panels work" },
         { "Unlock mode", "Dragging your player frame in unlock mode no longer makes it vanish until you reload" },
         { "Nameplates", "The enemy's target line shows on every mob in a pull and follows when a mob switches targets, instead of only on some plates" },
         { "Info panel", "Icons in the minimap's addon drawer that sit over the clock can be clicked again: the clock took those clicks" },

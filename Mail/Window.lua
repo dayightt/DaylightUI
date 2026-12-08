@@ -215,7 +215,7 @@ function Mail.InitSwap()
     Mail.swap = Win.Swap({
         scope = "Mailbox",
         game = Mail.Game,
-        blocked = function() return DUI.mailMogul == true end,
+        blocked = function() return DUI.mailMogul == true or DUI.mailAside ~= nil end,
         apply = Mail.Pick,
     })
 end
@@ -225,6 +225,15 @@ end
 function Mail.Changed(kind, shown)
     if kind ~= "mail" then return end
     local f = Mail.frame
+    -- A mailbox addon that builds on the game's window (Postal) may load after
+    -- login: looked for again as each mailbox opens, and the game's is handed over.
+    if shown and DUI.mailOwnWindow and not DUI.mailAside then
+        DUI.mailAside = ns.OtherMailbox()
+        if DUI.mailAside then
+            DUI.mailOwnWindow = false
+            if Mail.swap then Mail.swap.Paint() end   -- the way back to this window goes too
+        end
+    end
     if shown and not DUI.mailOwnWindow then return Mail.GiveAway() end
     if shown then return Mail.Open() end
     if Win.IsOpen(f) then shut(f) end
