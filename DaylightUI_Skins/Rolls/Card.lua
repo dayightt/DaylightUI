@@ -403,14 +403,15 @@ local function groupFor(card, kind)
 end
 
 -- One player on a pick line, as text: the name in its class color, then the
--- roll; the winner both in the accent. Plain is the same without colors, to
--- measure.
+-- roll, the winner's in the accent. The name stays in its class color even for
+-- the winner, since the accent can be your own class's colors. Plain is the
+-- same without colors, to measure.
 local function entry(p, drop)
     local T, INK = RollCard.TEXT, Style.INK
     local name = p.self and T.you or shownName(p, drop)
     local won = drop.winner == p.key
     local pop = { Style.Pop() }
-    local text = hex(won and pop or { Style.ClassTextColor(p.class) }) .. name .. "|r"
+    local text = hex({ Style.ClassTextColor(p.class) }) .. name .. "|r"
     local plain = name
     if p.roll then
         text = text .. " " .. hex(won and pop or INK.VALUE) .. p.roll .. "|r"
