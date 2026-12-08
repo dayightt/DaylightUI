@@ -15,6 +15,8 @@ DUI.PatchNotes = {
         { "Unit frames", "Portrait size now goes up to 250%, from 150% (Unit Frames > each frame > Portrait)" },
         { "Unit frames", "If your portraits show class icons, the What's new window asks once whether NPCs should show the new NPC icons too. Nothing changes until you pick" },
     }, fixed = {
+        { "Tooltip", "Item stats written with a decimal, like 1.0% hit, now shorten to a stat line like the rest instead of staying a long Equip sentence" },
+        { "Tooltip", "With Shift held over a stack, the Vendor and Auction prices read the same, without an extra \"each\"" },
         { "Unit frames", "NPC portraits are off again for everyone who had Daylight UI before 2.8, as they were meant to be: NPCs show the way each frame's own Portrait setting says. Turn them on under Unit Frames > Look > NPC portraits" },
         { "Unit frames", "Debuffs you can remove, like a mage's curses, no longer go missing from a friendly target's frame when its debuff rows are full" },
         { "Unit frames", "Left-clicking your unit frames targets again when a click-cast binding from an older save was stuck on them while the Click-casting page showed none" },

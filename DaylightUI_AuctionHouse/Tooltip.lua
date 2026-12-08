@@ -1,7 +1,7 @@
 -- The price lines on item tooltips: what the cheapest one cost when it was last
 -- seen at the Auction House, its usual price, and how old that is. A stack is
--- priced whole, one item with Shift, as the vendor line, and the label says
--- which. Nothing for an item never seen.
+-- priced whole, one item with Shift, as the vendor line, and a stack's label
+-- says how many. Nothing for an item never seen.
 --
 -- The lines are added here rather than by the Tooltip module, so they show
 -- with that module off too. The game fills an item tooltip again every 0.2 s
@@ -115,11 +115,13 @@ function Tooltip.Read(link, held, stack, rkey, now)
     local isStack = type(stack) == "number" and stack > 1
     local count = (wholeStack and not held and isStack) and stack or 1
     local INK = DUI.Style.INK
-    -- The label says how many the price is for whenever the item stacks:
-    -- another addon's line for the same item may price a different amount.
+    -- A stack's price names its count: another addon's line for the same item
+    -- may price one. With Shift both lines price one item and read plain, as
+    -- the Vendor line does. "each" stays only when the stack switch is off and
+    -- the Vendor line above still prices the whole stack.
     local function label(word, stackOf, each)
         if count > 1 then return string.format(stackOf, count) end
-        return isStack and each or word
+        return (isStack and not held) and each or word
     end
     local rows = {}
     rows[1] = { label(L["Auction"], L["Auction, stack of %d"], L["Auction, each"]),

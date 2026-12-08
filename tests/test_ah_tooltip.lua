@@ -109,7 +109,7 @@ T.test("ah tooltip: a stack is priced whole, Shift prices one, as the vendor lin
     stub.shift = true
     rows = fill(link(HERB), true)
     stub.shift = nil
-    T.deq(lefts(rows), { "Auction, each", "Seen 2 min ago" })
+    T.deq(lefts(rows), { "Auction", "Seen 2 min ago" }, "one item with Shift reads plain, as the Vendor line")
     T.eq(rows[2].right, DaylightUI.Widgets.Money(100), "one item with Shift")
 end)
 
@@ -159,7 +159,7 @@ T.test("ah tooltip: a stack's Usual line names the count too", function()
     stub.shift = true
     local rows = fill(link(HERB), true)
     stub.shift = nil
-    T.deq(lefts(rows), { "Auction, each", "Usual, each", "Seen 1 min ago" })
+    T.deq(lefts(rows), { "Auction", "Usual", "Seen 1 min ago" })
 end)
 
 -- Seen by a player: a recipe's tooltip showed the auction price of the item it
@@ -215,10 +215,11 @@ T.test("ah tooltip: the options switch the price lines off one by one", function
     off.tooltipAge = true
     T.deq(lefts(fill(link(HERB), true)), { "Auction, stack of 20", "Shift: one item" })
     off.tooltipStack = true
+    T.deq(lefts(fill(link(HERB), true)), { "Auction, each" }, "one item while the Vendor line prices the stack: it says so")
     stub.shift = true
     local rows = fill(link(HERB), true)
     stub.shift = nil
-    T.deq(lefts(rows), { "Auction, each" })
+    T.deq(lefts(rows), { "Auction" }, "Shift: both lines one item, plain")
     T.eq(rows[2].right, DaylightUI.Widgets.Money(100), "one item, Shift or not, with the stack switch off")
     off.tooltip = true
     T.deq(lefts(fill(link(HERB), true)), {})

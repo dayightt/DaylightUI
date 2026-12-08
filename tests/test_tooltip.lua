@@ -1614,6 +1614,24 @@ T.test("tooltip: short item stats, on out of the box, procs left alone", functio
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Forever writes some percents with a decimal (Ban'thok Sash: "by 1.0%."),
+-- seen in a player's picture: the sentence stayed long beside short stats.
+T.test("tooltip: short item stats read a percent with a decimal", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 11662, hyperlink = "sash" }, {
+        "Ban'thok Sash",
+        "Equip: Improves your chance to hit by 1.0%.",
+        "Equip: Improves your chance to get a critical strike with spells by 1.5%.",
+    })
+    local function words(i) return (at(i):GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+    T.eq(words(2), "+1.0% Hit")
+    T.eq(words(3), "+1.5% Spell Crit")
+    local Tip = stub.tooltip.Tooltip
+    T.eq(Tip.ShortText("Improves your chance to hit by 1.0%."), "+1.0% Hit", "the Rich card reads it the same way")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- Pawn (and stat or price addons like it) fills a hidden tooltip of its own,
 -- owned by UIParent with ANCHOR_NONE and never placed, to read an item's
 -- stats from the game's sentences. Shortened lines there read as no stats.
@@ -1777,11 +1795,11 @@ T.test("tooltip: Shift over a stack shows one item's vendor price", function()
     shift = true
     potions(20)
     T.eq(at(2):GetText(), "Vendor")
-    T.eq(at(2, "Right"):GetText(), W.Money(25) .. " each", "Shift: one of them")
+    T.eq(at(2, "Right"):GetText(), W.Money(25), "Shift: one of them, coins alone like the Auction line")
     T.eq(GameTooltip:NumLines(), 2, "the line changes, none added")
     potions(1)
     T.eq(at(2):GetText(), "Vendor")
-    T.eq(at(2, "Right"):GetText(), W.Money(25), "a single one has no 'each'")
+    T.eq(at(2, "Right"):GetText(), W.Money(25), "a single one")
     shift = false
     potions(20)
     T.eq(at(2):GetText(), "Vendor")
@@ -1796,7 +1814,7 @@ T.test("tooltip: Shift over a stack shows one item's vendor price", function()
     shift = true
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
     T.eq(at(2):GetText(), "Vendor")
-    T.eq(at(2, "Right"):GetText(), W.Money(25) .. " each", "a reward with Shift: one")
+    T.eq(at(2, "Right"):GetText(), W.Money(25), "a reward with Shift: one")
     GameTooltip.infoList = nil
 
     -- A price the game hides keeps the game's line.
@@ -1888,7 +1906,7 @@ T.test("tooltip: Vendor on the left and its coins on the right, like the Auction
     shift = true
     potions(20)
     T.eq(at(2):GetText(), "Vendor")
-    T.eq(at(2, "Right"):GetText(), W.Money(25) .. " each", "Shift: one of them, on the right")
+    T.eq(at(2, "Right"):GetText(), W.Money(25), "Shift: one of them, on the right")
     shift = false
 
     -- A quest reward of five potions, which the game prints no price for.
@@ -1903,7 +1921,7 @@ T.test("tooltip: Vendor on the left and its coins on the right, like the Auction
     T.eq(GameTooltip:NumLines(), 2, "never added twice")
     shift = true
     fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
-    T.eq(at(2, "Right"):GetText(), W.Money(25) .. " each", "a reward with Shift: one")
+    T.eq(at(2, "Right"):GetText(), W.Money(25), "a reward with Shift: one")
     GameTooltip.infoList = nil
 
     -- Very simple is the same line.
