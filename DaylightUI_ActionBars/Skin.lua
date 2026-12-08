@@ -352,12 +352,40 @@ function Skin.LookFor(key)
     if key == nil then return shared end
     local L = looks[key]
     if L then return L end
-    if key == "padRound" then
+    -- The game's controller bars: their own look (Action Bars > Controller), with the
+    -- shapes their Button shapes pick sets. Mixed (the default) is what they had
+    -- before it: the shape picked for All bars when there is one, else the game's
+    -- round face buttons ("padRound") and square D-pad sides. Any other pick gives
+    -- every button that one shape.
+    if key == "pad" or key == "padRound" then
+        local db = ns.Settings()
+        local mode = db and db.padShape or "mixed"
+        local base = Skin.LookFor("padLook")
+        local shape = mode
+        if mode == "mixed" or not (mode == "square" or Skin.SHAPES[mode]) then
+            shape = Skin.ShapeOf(base) or (key == "padRound" and "circle" or "square")
+        end
+        if base.shape == shape then
+            L = base
+        else
+            L = {}
+            for k, v in pairs(base) do L[k] = v end
+            L.shape = shape
+        end
+        looks[key] = L
+        return L
+    end
+    -- The controller bars' look rows set barLooks.pad.
+    if key == "padLook" then
+        local db = ns.Settings()
+        local over = db and type(db.barLooks) == "table" and db.barLooks.pad
         L = shared
-        if not Skin.ShapeOf(shared) then
+        if type(over) == "table" and next(over) ~= nil then
             L = {}
             for k, v in pairs(shared) do L[k] = v end
-            L.shape = "circle"
+            for k, v in pairs(over) do
+                if shared[k] ~= nil and type(v) == type(shared[k]) then L[k] = v end
+            end
         end
         looks[key] = L
         return L
@@ -575,11 +603,12 @@ function Skin.SetBar(btn, key) barOf[btn] = key end
 -- (Skin.UpdateState).
 local ownButtons = setmetatable({}, { __mode = "k" })
 function Skin.SetOwn(btn) ownButtons[btn] = true end
--- A controller button gets the bars' shared look, round where the game's is (the
--- face buttons) unless every button already has a shape.
+-- A controller button gets the controller bars' look (barLooks.pad over the
+-- shared one, on Action Bars > Controller), the face buttons ("round") with the
+-- shape Button shapes gives them.
 function Skin.SetPad(btn, round)
     padButtons[btn] = true
-    barOf[btn] = round and "padRound" or nil
+    barOf[btn] = round and "padRound" or "pad"
 end
 
 -- a = the button's slot when the caller already has it.
