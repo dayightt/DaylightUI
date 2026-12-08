@@ -11,7 +11,9 @@
 local _, DUI = ...
 
 DUI.PatchNotes = {
-    { version = "Unreleased", fixed = {
+    { version = "Unreleased", changed = {
+        { "Unit frames", "Portrait size now goes up to 250%, from 150% (Unit Frames > each frame > Portrait)" },
+    }, fixed = {
         { "Action bars", "An imported profile's bars land where its maker put them, instead of piling up on top of each other at the bottom of the screen. A bar you move for the first time also stays put after the next loading screen" },
     } },
     { version = "2.8", date = "2026-12-07", summary = "NPC portraits, a swing timer inside the cast bar, instant casts, red combat glows, new heal looks and a big pile of fixes.", new = {

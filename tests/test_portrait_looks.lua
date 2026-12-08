@@ -333,3 +333,48 @@ T.test("socket: the level tag moves to the top join while a bar hangs under the 
     T.eq(relPoint, "TOPRIGHT", "on its top join")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+T.test("Portrait size goes past 150%, and at its largest the bars still have room and clear the portrait", function()
+    local DUI, ns = login(units)
+    local UF, O = ns.UF, DUI.Options
+    local function row(pageId, label)
+        for _, g in ipairs(O.GetPage(pageId).groups) do
+            for _, it in ipairs(g.items) do
+                if it.label == label then return it end
+            end
+        end
+    end
+    for _, id in ipairs({ "player", "target", "focus", "party" }) do
+        local size = row("UnitFrames." .. id, "Portrait size")
+        T.truthy(size, id)
+        T.eq(size.max, 2.5, id .. ": the slider's top")
+        T.eq(size.min, 0.6, id .. ": its bottom stays")
+    end
+    for _, look in ipairs({ "classic", "socket" }) do
+        for _, shape in ipairs({ "round", "square", "angled" }) do
+            for _, id in ipairs({ "player", "target" }) do
+                local f = ns.frames[id]
+                local side = f.spec.slant == "left" and "RIGHT" or "LEFT"
+                set(DUI, id .. ".portraitLook", look)
+                set(DUI, id .. ".portraitShape", shape)
+                set(DUI, id .. ".portraitScale", 1.5)
+                UF.UpdateAll(f, true)
+                local before = sideGap(f, f.health, side)
+                set(DUI, id .. ".portraitScale", 2.5)
+                UF.UpdateAll(f, true)
+                local what = look .. " " .. shape .. " " .. id
+                local gap = sideGap(f, f.health, side)
+                T.truthy(gap > before + 5, what .. ": the health bar moves in as the portrait grows")
+                -- A straight side meets the bar on its whole height. A round one
+                -- lets the bar's corners run a little under the curve, at any size.
+                if shape ~= "round" then
+                    T.near(gap, f.ringInset, 0.6, what .. ": the health bar starts at its inner side")
+                end
+                T.truthy(f:GetWidth() - gap >= f:GetWidth() / 3,
+                    what .. ": the health bar keeps a third of the frame, has " .. (f:GetWidth() - gap) .. " of " .. f:GetWidth())
+                set(DUI, id .. ".portraitScale", 1)
+            end
+        end
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
