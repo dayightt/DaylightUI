@@ -26,7 +26,7 @@
 -- })
 -- DaylightUI:RegisterModule("MyPluginBars", { plugin = "MyPlugin", label = "Bars", options = ..., OnEnable = ... })
 
-local _, DUI = ...
+local ADDON_NAME, DUI = ...
 local L = DUI.L
 
 local Plugins = {}
@@ -94,6 +94,82 @@ function Plugins.SplitTitle(title)
     return title, false
 end
 
+-- Only real plugins run. An addon that requires Daylight UI is a plugin, and its
+-- name in the AddOns list must carry the tag; the DaylightUI_ folder names belong
+-- to Daylight UI alone, so nothing else can pass for part of it. A refused addon
+-- still loads (the client loads it before Daylight UI can say no), but what it
+-- asks of Daylight UI does nothing, with one line in chat. Addons that only use
+-- Daylight UI when it's there aren't plugins and aren't held to the name.
+
+-- The folders Daylight UI ships (the core and its modules, as .pkgmeta packs
+-- them) and the developer's own.
+Plugins.OWN = { DaylightUI = true, DaylightUI_Dev = true,
+    DaylightUI_UnitFrames = true, DaylightUI_ActionBars = true, DaylightUI_InfoPanel = true,
+    DaylightUI_Buffs = true, DaylightUI_Tooltip = true, DaylightUI_QoL = true, DaylightUI_Nameplates = true,
+    DaylightUI_Skins = true, DaylightUI_Chat = true, DaylightUI_Bags = true, DaylightUI_Quests = true,
+    DaylightUI_AuctionHouse = true, DaylightUI_Procs = true }
+
+function Plugins.Own(folder) return Plugins.OWN[folder] == true end
+
+-- The addon folder a call into Daylight UI came from: the first one on the
+-- stack that isn't Daylight UI's own (a plugin's function run by Daylight UI's
+-- code is still the plugin). Nil when the stack can't be read.
+function Plugins.Caller()
+    if type(debugstack) ~= "function" then return nil end
+    local stack = debugstack(2, 40, 0)
+    if type(stack) ~= "string" or DUI.IsSecret(stack) then return nil end
+    for folder in string.gmatch(stack, "[Aa][Dd][Dd][Oo][Nn][Ss][/\\]([^/\\\"%]]+)[/\\]") do
+        if not Plugins.Own(folder) then return folder end
+    end
+    return nil
+end
+
+-- Whether an addon lists Daylight UI among the addons it can't run without. The
+-- client's docs give one string back, older clients one per addon: both are read.
+local function requiresUs(folder)
+    local get = C_AddOns and C_AddOns.GetAddOnDependencies
+    if type(get) ~= "function" then return false end
+    local got = { DUI.SafeReturn(get, folder) }
+    if not got[1] then return false end
+    for i = 2, table.maxn(got) do
+        local v = got[i]
+        if type(v) == "string" then
+            for name in string.gmatch(v, "[^,%s]+") do
+                if name == ADDON_NAME then return true end
+            end
+        end
+    end
+    return false
+end
+
+local judged = {} -- folder -> false (runs) or the line said in chat
+
+-- Why the addon at folder is refused, or nil when it runs.
+function Plugins.WhyRefused(folder)
+    if not folder or Plugins.Own(folder) then return nil end
+    local why = judged[folder]
+    if why == nil then
+        local title = meta(folder, "Title")
+        local bare, tagged = Plugins.SplitTitle(title or folder)
+        why = false
+        if string.lower(string.sub(folder, 1, #ADDON_NAME + 1)) == string.lower(ADDON_NAME) .. "_" then
+            why = string.format(L["%s is in a folder named like Daylight UI's own (%s), so Daylight UI doesn't run it."],
+                bare, folder)
+        elseif not tagged and requiresUs(folder) then
+            why = string.format(L["%s isn't named as a Daylight UI plugin, so Daylight UI doesn't run it. Its name in the AddOns list should read \"%s %s\"."],
+                bare, bare, Plugins.TAG)
+        end
+        judged[folder] = why
+        if why then DUI.Print(why) end
+    end
+    return why or nil
+end
+
+-- Why the addon calling right now is refused, or nil.
+function Plugins.Refused()
+    return Plugins.WhyRefused(Plugins.Caller())
+end
+
 local function color(v)
     if type(v) == "table" and type(v[1]) == "number" and type(v[2]) == "number" and type(v[3]) == "number" then
         return { v[1], v[2], v[3] }
@@ -134,8 +210,11 @@ function Plugins.Register(name, spec, extra)
         section = "plugin:" .. name,
         modules = {},
     }
+    local refused = Plugins.Refused()
     local ok, why = Plugins.Fits(p.needs, p.title)
-    if not ok then
+    if refused then
+        p.off, p.why = true, refused
+    elseif not ok then
         p.off, p.why = true, why
         DUI.Print(why)
     else

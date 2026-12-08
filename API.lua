@@ -118,6 +118,7 @@ end
 -- Returns a handle, or nil (with one line in chat) for an unknown event or a
 -- missing function. owner is the plugin's name, used in its errors.
 function API.On(event, fn, owner)
+    if DUI.Plugins.Refused() then return nil end
     if not (FRAME_EVENTS[event] or passedOn[event] or OWN_EVENTS[event]) then
         DUI.Print(string.format(L["%s: DaylightUI has no event called %s."], str(owner) or L["an addon"], tostring(event)))
         return nil
@@ -1737,8 +1738,13 @@ DUI.On("Login", function() if next(pending) then placePending() end end)
 
 local View = {}
 
+-- What a refused addon (Plugins.Refused) gets from API.For: every call does
+-- nothing and returns nil, so its code runs on without an error.
+Report.deadView = setmetatable({}, { __index = function() return function() end end })
+
 function API.For(name)
     if not str(name) then return nil end
+    if DUI.Plugins.Refused() then return Report.deadView end
     local v = views[name]
     if not v then
         v = { name = name }

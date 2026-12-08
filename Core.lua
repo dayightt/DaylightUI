@@ -853,6 +853,8 @@ local modules, moduleOrder = {}, {}
 function DUI:RegisterModule(name, def)
     assert(type(name) == "string" and name ~= "", "module name required")
     assert(not modules[name], "module already registered: " .. name)
+    -- An addon that isn't a proper plugin gets its table back and nothing more.
+    if DUI.Plugins and DUI.Plugins.Refused() then return def end
     def.name = name
     modules[name] = def
     moduleOrder[#moduleOrder + 1] = name
