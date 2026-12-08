@@ -115,13 +115,30 @@ end
 -- scale a label measures hundreds of times wider than on screen, since text
 -- can't be drawn that small, so a button refitted there came back wider than
 -- the screen. Once the window is at its real scale again, each one is sized
--- to its label as the game would.
+-- to its label as the game would. The game's panel tabs size themselves to their
+-- word as they show, so they came back as wide as the screen too (the Auction
+-- House's Buy tab); each shown one runs its own sizing again.
+local function isPanelTab(f)
+    return type(f.Text) == "table" and type(f.Left) == "table" and type(f.Right) == "table"
+        and type(f.IsVisible) == "function" and f:IsVisible()
+end
+
+local function refitTab(tab)
+    if type(tab.OnShow) == "function" then return DUI.SafeCall(tab.OnShow, tab) end
+    if type(PanelTemplates_TabResize) ~= "function" then return end
+    -- As PanelTabButtonMixin:OnShow does.
+    local p = tab:GetParent() or {}
+    DUI.SafeCall(PanelTemplates_TabResize, tab, p.tabPadding, nil, p.minTabWidth, p.maxTabWidth)
+end
+
 local function refit(frame, depth)
     if depth > 8 or type(frame.GetChildren) ~= "function" then return end
     for _, child in ipairs({ frame:GetChildren() }) do
         if type(child.FitToText) == "function" and type(child.GetTextWidth) == "function" then
             local w, pad, now = child:GetTextWidth(), child.fitTextWidthPadding or 0, child:GetWidth()
             if plain(w) and plain(pad) and plain(now) and w > 0 and now > w + pad then child:SetWidth(w + pad) end
+        elseif isPanelTab(child) then
+            refitTab(child)
         end
         refit(child, depth + 1)
     end
