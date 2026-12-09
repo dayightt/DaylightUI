@@ -346,3 +346,96 @@ T.test("padskin: the LB+LT and RB+RT class button hints can be hidden, shown by 
     T.eq(unit.LeftInputPrompt:GetAlpha(), 1, "back on")
     done()
 end)
+
+T.test("padskin: compact bars take two rows, class buttons beside LT+RT's, and the lifted frames come down", function()
+    local DUI, main = setup(true)
+    local unit = main.PageUnit
+    DaylightUI.DB.General().padFeatures = true
+    local PadSkin = stub.actionbars.PadSkin
+    -- Where a piece sits from the bars' middle, through the CENTER anchors the game uses.
+    local function at(f)
+        if f == unit or f == main then return { 0, 0 } end
+        local p, rel, _, x, y = f:GetPoint(1)
+        T.eq(p, "CENTER")
+        local base = at(rel)
+        return { base[1] + (x or 0), base[2] + (y or 0) }
+    end
+    -- The stub doesn't lay frames out: the bars' box and the bottom anchor's middle, as the game measures them.
+    local w = UIParent:GetWidth()
+    function main:GetLeft() return w / 2 - 328 end
+    function main:GetRight() return w / 2 + 328 end
+    function main:GetBottom() return 0 end
+    function main:GetTop() return 202 end
+    function unit.BottomCenteredAnchor:GetCenter() return w / 2, 101 - 58 end
+    local keys = { "TopCenteredAnchor", "LeftCenteredAnchor", "RightCenteredAnchor", "BottomCenteredAnchor",
+                   "LeftClassAction", "RightClassAction", "LeftInputPrompt", "RightInputPrompt" }
+    local before = {}
+    for _, k in ipairs(keys) do before[k] = at(unit[k]) end
+    local boxBefore = DUI.Movers.PadBars()
+    T.truthy(boxBefore, "the bars' box")
+    DUI:Set("ActionBars", "padCompact", true)
+    stub.RunTimers()
+    local top, left, right, bottom = at(unit.TopCenteredAnchor), at(unit.LeftCenteredAnchor),
+        at(unit.RightCenteredAnchor), at(unit.BottomCenteredAnchor)
+    T.eq(bottom[1], before.BottomCenteredAnchor[1]); T.eq(bottom[2], before.BottomCenteredAnchor[2], "LT+RT's bar stays put")
+    T.eq(left[2], top[2]); T.eq(right[2], top[2], "LT, top and RT in one row")
+    T.eq(top[1], bottom[1], "the top bar right over LT+RT's")
+    T.truthy(top[2] < before.TopCenteredAnchor[2], "the row is lower than the game's top bar")
+    local ew, eh = PadSkin.BAR_EXPANDED[1], PadSkin.BAR_EXPANDED[2]
+    local cw, ch = PadSkin.BAR_COLLAPSED[1], PadSkin.BAR_COLLAPSED[2]
+    T.truthy(top[1] - left[1] >= (ew + cw) / 2, "a grown bar never runs into the one beside it")
+    T.truthy(right[1] - top[1] >= (ew + cw) / 2)
+    T.truthy(top[2] - bottom[2] >= (eh + ch) / 2, "nor into the one under it")
+    local lc, rc = at(unit.LeftClassAction), at(unit.RightClassAction)
+    T.eq(lc[2], bottom[2]); T.eq(rc[2], bottom[2], "class buttons beside LT+RT's bar")
+    T.truthy(bottom[1] - lc[1] >= ew / 2 + PadSkin.CLASS_SIZE / 2, "clear of it, even grown")
+    T.truthy(rc[1] - bottom[1] >= ew / 2 + PadSkin.CLASS_SIZE / 2)
+    T.truthy(top[2] - eh / 2 > lc[2] + PadSkin.CLASS_SIZE / 2, "and under the row above")
+    T.truthy(lc[2] - PadSkin.CLASS_SIZE / 2 > before.LeftClassAction[2], "higher than the game hangs them")
+    local lp = at(unit.LeftInputPrompt)
+    T.eq(lp[1], lc[1]); T.eq(lp[2], lc[2] - PadSkin.HINT_DROP, "each hint under its class button")
+    local box = DUI.Movers.PadBars()
+    T.truthy(box.t < boxBefore.t, "the frames lifted above the bars sit lower")
+    T.truthy(box.l < boxBefore.l and box.r > boxBefore.r, "the wider row is in the box")
+    -- Another profile: its switch is hidden there, so it's off.
+    DaylightUI.DB.General().padFeatures = nil
+    PadSkin.Layout()
+    T.eq(at(unit.TopCenteredAnchor)[2], before.TopCenteredAnchor[2], "put back outside the Gamepad profile")
+    T.isnil(PadSkin.Box(main), "no compact box for the lift")
+    DaylightUI.DB.General().padFeatures = true
+    PadSkin.Layout()
+    T.eq(at(unit.LeftCenteredAnchor)[2], top[2], "compact again in the Gamepad profile")
+    -- The game's own compact layout (Edit Mode) wins.
+    main.useCompactLayout = true
+    PadSkin.Layout()
+    T.eq(at(unit.TopCenteredAnchor)[2], before.TopCenteredAnchor[2], "put back for the game's compact layout")
+    T.eq(DUI.Movers.PadBars().t, boxBefore.t)
+    main.useCompactLayout = nil
+    PadSkin.Layout()
+    T.eq(at(unit.LeftCenteredAnchor)[2], top[2], "compact again")
+    -- Not in a fight: the class buttons are secure.
+    stub.EnterCombat()
+    DUI:Set("ActionBars", "padCompact", false)
+    stub.RunTimers()
+    T.eq(at(unit.LeftClassAction)[2], lc[2], "waits for the fight's end")
+    stub.LeaveCombat()
+    stub.RunTimers()
+    for _, k in ipairs(keys) do
+        local now = at(unit[k])
+        T.eq(now[1], before[k][1], k .. " back"); T.eq(now[2], before[k][2], k .. " back")
+    end
+    T.eq(DUI.Movers.PadBars().t, boxBefore.t, "the lift as before")
+    DaylightUI.DB.General().padFeatures = nil
+    done()
+end)
+
+T.test("padskin: the compact switch is on the Controller tab, in the Gamepad profile", function()
+    local DUI = setup(true)
+    DaylightUI.DB.General().padFeatures = true
+    local P = DUI.OptionsPanel
+    P.Show("ActionBars.bars")
+    local lit = P.JumpTo({ "padCompact" })
+    T.eq(#lit, 1)
+    DaylightUI.DB.General().padFeatures = nil
+    done()
+end)

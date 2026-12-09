@@ -408,13 +408,20 @@ Movers.PAD_GAP = 8
 
 -- The game's controller bars, in the same units and from the same center as
 -- the defaults, or nil while there are none on screen. Their size is fixed
--- (656x202 in the game's MainActionBarFrame.xml): a vehicle, a possess or
+-- (656x202 in the game's MainActionBarFrame.xml) unless Movers.PadBarsBox says otherwise: a vehicle, a possess or
 -- override bar and the special bar swap the buttons inside the same frame,
 -- so only Edit Mode moves or scales it (EDIT_MODE_LAYOUTS_UPDATED, below).
+-- A layout of Daylight UI's own (the action bars' compact controller bars) sets
+-- Movers.PadBarsBox, a function returning the box its buttons take (left, right,
+-- top, bottom in the bars' units), or nil for the game's frame.
 local function padBars()
     local bars = _G.GamepadMainActionBarFrame
     if not (DUI.Pad and DUI.Pad.Features()) or type(bars) ~= "table" or not bars:IsShown() then return nil end
     local l, r, t, b = bars:GetLeft(), bars:GetRight(), bars:GetTop(), bars:GetBottom()
+    if type(Movers.PadBarsBox) == "function" then
+        local ok, bl, br, bt, bb = DUI.SafeReturn(Movers.PadBarsBox, bars)
+        if ok and bl then l, r, t, b = bl, br, bt, bb end
+    end
     if not (finite(l) and finite(r) and finite(t) and finite(b)) then return nil end
     local k = ratio(bars)
     local cx, cy = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
