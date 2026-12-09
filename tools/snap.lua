@@ -40,6 +40,36 @@ end
 -- Each recipe: before (the test world, optional), open(DUI, arg) -> the frame to crop to (nil = the whole screen).
 -- For --gif, optional film = { open = s, play = s }: how long each part is filmed (1.2 s each by default).
 local RECIPES = {
+    readycheck = { about = "the game's ready check in the window look [raid: a difficulty line too]", before = function()
+        local f = CreateFrame("Frame", "ReadyCheckFrame", UIParent)
+        f:SetSize(323, 112); f:SetPoint("CENTER", UIParent, "CENTER", 0, -10); f:SetFrameStrata("DIALOG"); f:Hide()
+        local l = CreateFrame("Frame", "ReadyCheckListenerFrame", f)
+        l:SetAllPoints(f); l:Hide()
+        l.Text = l:CreateFontString("ReadyCheckFrameText", "ARTWORK")
+        l.TitleContainer = CreateFrame("Frame", nil, l)
+        l.TitleContainer.TitleText = l.TitleContainer:CreateFontString(nil, "OVERLAY")
+        l.TitleContainer.TitleText:SetText("Ready Check")
+        l.PortraitContainer = CreateFrame("Frame", nil, l)
+        l.PortraitContainer:SetSize(1, 1); l.PortraitContainer:SetPoint("TOPLEFT", l, "TOPLEFT", 0, 0)
+        l.PortraitContainer.Portrait = l.PortraitContainer:CreateTexture("ReadyCheckPortrait", "BACKGROUND")
+        l.PortraitContainer.Portrait:SetTexture(134400)
+        for key, words in pairs({ Yes = "Ready", No = "Not Ready" }) do
+            local b = CreateFrame("Button", "ReadyCheckFrame" .. key .. "Button", l)
+            local fs = b:CreateFontString(nil, "ARTWORK")
+            fs:SetPoint("CENTER", b, "CENTER", 0, 0)
+            fs:SetText(words)
+            function b:GetFontString() return fs end
+            l[key .. "Button"] = b
+        end
+    end, open = function(_, arg)
+        local l = ReadyCheckListenerFrame
+        l.Text:SetText("Kaladan Lightsdawn has initiated a ready check."
+            .. (arg == "raid" and "\nRaid Difficulty: Normal" or ""))
+        ReadyCheckFrame:Show(); l:Show()
+        stub.FireEvent("READY_CHECK", "Kaladan Lightsdawn", 30)
+        stub.RunTimers()
+        return ReadyCheckFrame
+    end },
     ui = { about = "the screen after login: unit frames, bars, panel, chat", open = function() end },
     raidpets = { about = "test mode's raid of 20 with the pets on [left|free: that spot] [wide: pets 20 px wider, 6 shorter]", open = function(DUI, arg)
         local ns = DUI:GetModule("UnitFrames").ns
