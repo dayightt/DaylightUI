@@ -722,17 +722,25 @@ local INFO_SPELLS = { "spellID", "overrideSpellID", "overrideTooltipSpellID", "l
 -- What the game's buff items for these spell ids say: up when any of them is up,
 -- down when the ones that answer are all down, nil when none does. A piece can
 -- stand for several of the game's buffs (a paladin's Aura or Seal: any one counts),
--- so one item alone isn't the answer.
+-- so one item alone isn't the answer. And one of the game's items can stand for
+-- several spells (CdmAuras.Lumps): its up doesn't say which, so it's no answer.
 local function buffUp(ids)
-    local up
+    local A = ns.CdmAuras
+    local up, unsure
     for sid in pairs(ids or {}) do
         local item = buffItems[sid]
         if item then
             local v = itemUp(item, true)
-            if v == true then return true end
-            if v == false then up = false end
+            if v == true then
+                local cid = num(item.cooldownID)
+                if not (A and cid and A.Lumps(cid, ids)) then return true end
+                unsure = true
+            elseif v == false then
+                up = false
+            end
         end
     end
+    if unsure then return nil end
     return up
 end
 
