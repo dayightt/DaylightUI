@@ -192,6 +192,11 @@ local function tile(i)
     -- A small X on hover closes the tile. The conversation stays in the hub and a
     -- new whisper brings the tile back.
     b.close = W().Close(b, function() Tiles.CloseTile(b) end, Tiles.CLOSE, 8)
+    -- A middle-click on the X closes the tile too, as it does on the rest of it.
+    b.close:RegisterForClicks("LeftButtonUp", "MiddleButtonUp")
+    -- The window X's wider reach (W.CloseReach) is for headers. Here it ran past
+    -- the tile's top and left edges and over its letter: the X takes its own box.
+    b.close:SetHitRectInsets(0, 0, 0, 0)
     b.close:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
     b.close:SetFrameLevel(b:GetFrameLevel() + Tiles.SLICES + 1)
     b.close:SetAlpha(0)

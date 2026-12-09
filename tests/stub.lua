@@ -1103,7 +1103,8 @@ function Widget:ClearDispelTypeTextures()
     self.__dispels, self.__dispel = nil, nil
 end
 function Widget:SetHitRectInsets(l, r, t, b) self.__hitRect = { l, r, t, b } end
-function Widget:RegisterForClicks(...) self.__clicks = { ... } end
+-- __clickTypes keeps the list: EnableMouse writes __clicks over it.
+function Widget:RegisterForClicks(...) self.__clicks = { ... }; self.__clickTypes = { ... } end
 function Widget:RegisterForDrag(...) self.__drag = { ... } end
 function Widget:SetUnit(u) self.__modelUnit = u end
 function Widget:SetCamDistanceScale(s) self.__camScale = s end
