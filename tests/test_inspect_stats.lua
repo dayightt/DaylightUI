@@ -309,10 +309,17 @@ end)
 
 -- Existing players: the panel is new, so a profile from before keeps the window as it was.
 T.test("stats: an old profile keeps the window as it was, a new one has the panel", function()
+    -- A profile from before the panel: the last release's saved data with the
+    -- step not done yet (the snapshot is from the release that brought it).
     local Check = require("release_check")
-    local data = require("release_data")
-    local DUI = Check.Load(data.saved)
-    T.eq(DUI:Get("Inspect", "stats"), false, "a profile from the last release starts with it off")
+    local saved = require("release_data").saved
+    local was = {}
+    for name, p in pairs(saved.profileData or {}) do
+        if type(p) == "table" then was[name] = p.inspectStats1; p.inspectStats1 = nil end
+    end
+    local DUI = Check.Load(saved)   -- loads a copy
+    for name, v in pairs(was) do saved.profileData[name].inspectStats1 = v end
+    T.eq(DUI:Get("Inspect", "stats"), false, "a profile from before the panel starts with it off")
     local pd = DaylightUIDB.profileData
     local name = DUI.DB.activeName
     T.eq(pd[name].inspectStats1, true)
